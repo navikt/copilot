@@ -3,9 +3,11 @@ package provider
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -207,4 +209,120 @@ func TestApplyOpenCodeHooksDropsRepoGatesWhenProjectConfigOff(t *testing.T) {
 			t.Errorf("%s: hooks = %s, want repo gate %v", env, got, wantRepo)
 		}
 	}
+}
+
+func allowExecDirs(args []string) []string {
+	var dirs []string
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == "--allow-exec" {
+			dirs = append(dirs, args[i+1])
+		}
+	}
+	return dirs
+}
+
+func TestAllowExecOwnScriptDirs(t *testing.T) {
+	prev := OpenCodeHookBridge
+	t.Cleanup(func() { OpenCodeHookBridge = prev; versionCache.Delete("opencode") })
+
+	// macOS temp dirs sit behind a /var symlink, which the guard refuses.
+	tmp := func(t *testing.T) string {
+		d, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	// setup isolates HOME and XDG_DATA_HOME (data) and returns the home dir.
+	setup := func(t *testing.T, data string) string {
+		home := tmp(t)
+		t.Setenv("HOME", home)
+		t.Setenv("NAV_PILOT_CONFIG", filepath.Join(home, ".nav-pilot", "config.toml"))
+		if data == "" {
+			data = filepath.Join(home, ".local", "share")
+		}
+		t.Setenv("XDG_DATA_HOME", data)
+		hooksDir := filepath.Join(home, ".copilot", "hooks")
+		if err := os.MkdirAll(hooksDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		OpenCodeHookBridge = func(domain.ResolvedConfig) HookBridge {
+			return HookBridge{
+				Post:     []BridgeHook{{Name: "r", Argv: []string{"/bin/true"}}},
+				ReadDirs: []string{hooksDir, home, "/"},
+			}
+		}
+		return home
+	}
+	run := func(t *testing.T, project, version string) []string {
+		versionCache.Store("opencode", versionAnswer{version, nil, time.Hour})
+		_, args := applyOpenCodeHooks(domain.ResolvedConfig{ProjectDir: project}, nil, nil)
+		return allowExecDirs(args)
+	}
+
+	t.Run("plugin dirs only", func(t *testing.T) {
+		home := setup(t, "")
+		proj := tmp(t)
+		if got, want := run(t, proj, "1.18.35\n"), []string{openCodePluginDir()}; !slices.Equal(got, want) {
+			t.Errorf("v1: --allow-exec = %v, want %v", got, want)
+		}
+		want := []string{filepath.Join(openCodePluginDir(), "v2")}
+		got := run(t, proj, "opencode v2.0.24\n")
+		if !slices.Equal(got, want) {
+			t.Errorf("v2: --allow-exec = %v, want %v", got, want)
+		}
+		for _, d := range got {
+			if d == OpenCodeHookStateDir() || strings.HasPrefix(d, filepath.Join(home, ".copilot")) {
+				t.Errorf("must never get --allow-exec: %s", d)
+			}
+		}
+	})
+
+	t.Run("XDG_DATA_HOME inside project", func(t *testing.T) {
+		proj := tmp(t)
+		setup(t, filepath.Join(proj, "data"))
+		r, w, _ := os.Pipe()
+		old := os.Stderr
+		os.Stderr = w
+		got := run(t, proj, "1.18.35\n")
+		os.Stderr = old
+		w.Close()
+		out, _ := io.ReadAll(r)
+		if len(got) != 0 {
+			t.Errorf("--allow-exec = %v, want none", got)
+		}
+		if !strings.Contains(string(out), "will not run under cplt") || !strings.Contains(string(out), "XDG_DATA_HOME") {
+			t.Errorf("want a visible warning, got %q", out)
+		}
+	})
+
+	t.Run("symlinked parent grants the real path", func(t *testing.T) {
+		real := tmp(t)
+		link := filepath.Join(tmp(t), "link")
+		if err := os.Symlink(real, link); err != nil {
+			t.Fatal(err)
+		}
+		setup(t, link)
+		want := []string{filepath.Join(real, "nav-pilot", "opencode-plugin")}
+		if got := run(t, tmp(t), "1.18.35\n"); !slices.Equal(got, want) {
+			t.Errorf("--allow-exec = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("allow-write forms", func(t *testing.T) {
+		d := tmp(t)
+		dir := filepath.Join(d, "p")
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		other := tmp(t)
+		for _, args := range [][]string{{"--allow-write", d}, {"--allow-write=" + d}, {"--allow-write-state", d}} {
+			if got, why := ownExecDir(dir, other, args); got != "" || why == "" {
+				t.Errorf("%v: got %q, want skipped", args, got)
+			}
+		}
+		if got, why := ownExecDir(dir, other, []string{"--allow-write=" + other}); got != dir || why != "" {
+			t.Errorf("unrelated write path: got %q (%s), want %q", got, why, dir)
+		}
+	})
 }

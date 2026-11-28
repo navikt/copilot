@@ -4,6 +4,10 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner, pro
 
 ## 2026-11-28
 
+### Eksplisitt kjøretilgang til nav-pilots egne skript i cplt
+
+- **cplt**: Når nav-pilot starter OpenCode gjennom cplt, sender den nå `--allow-exec` for sin egen plugin-mappe (`$XDG_DATA_HOME/nav-pilot/opencode-plugin`, eller `/v2`), siden cplt ikke lenger gir automatisk kjøretilgang til skript fra mapper agenten kan skrive til (navikt/cplt#1284). Ligger mappen bak en symlenke, får den løste stien tilgangen. Ligger den inne i prosjektet eller i en skrivesti, hoppes tildelingen over, og nav-pilot advarer om at OpenCode-pluginen ikke kjører under cplt. `~/.copilot/hooks` gir cplt selv kjøretilgang til.
+
 ### `nav-pilot sync` beholder modellvalg fra klienten
 
 - **`nav-pilot sync` og `nav-pilot doctor`**: Når en klient (som `/subagents` i Copilot CLI) setter eller fjerner `model:` i frontmatteren til en installert agentfil, og det er den eneste endringen i filen, oppdaterer `nav-pilot sync` filen fra kilden uten å melde konflikt og beholder klientens valg. Andre endringer i agentfilen håndteres som før. `nav-pilot doctor` viser når modellen er satt av klienten (#3154).
