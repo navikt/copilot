@@ -157,3 +157,88 @@ func TestCopyDir_Success(t *testing.T) {
 		t.Errorf("CopyDir didn't copy file: %v", err)
 	}
 }
+
+func TestCheckConflict_ClientOwnedAgentFrontmatter(t *testing.T) {
+	// CheckConflict is used for untracked and conflicted files during install;
+	// it must still report a conflict when an agent file differs only in model:
+	// so installArtifact does not silently overwrite a local file without .orig.
+	tests := []struct {
+		name         string
+		fileName     string
+		source       string
+		target       string
+		wantConflict bool
+	}{
+		{
+			name:         "agent client adds model is still conflict for untracked install",
+			fileName:     "nav-pilot.agent.md",
+			source:       "---\nname: nav-pilot\n---\n\nBody\n",
+			target:       "---\nname: nav-pilot\nmodel: mai-code-2-flash\n---\n\nBody\n",
+			wantConflict: true,
+		},
+		{
+			name:         "agent client removes model is still conflict for untracked install",
+			fileName:     "nav-pilot.agent.md",
+			source:       "---\nname: nav-pilot\nmodel: Claude Opus 5.5\n---\n\nBody\n",
+			target:       "---\nname: nav-pilot\n---\n\nBody\n",
+			wantConflict: true,
+		},
+		{
+			name:         "agent client changes model is still conflict for untracked install",
+			fileName:     "nav-pilot.agent.md",
+			source:       "---\nname: nav-pilot\nmodel: Claude Opus 5.5\n---\n\nBody\n",
+			target:       "---\nname: nav-pilot\nmodel: mai-code-2-flash\n---\n\nBody\n",
+			wantConflict: true,
+		},
+		{
+			name:         "agent body edit is conflict",
+			fileName:     "nav-pilot.agent.md",
+			source:       "---\nname: nav-pilot\n---\n\nBody\n",
+			target:       "---\nname: nav-pilot\n---\n\nEdited body\n",
+			wantConflict: true,
+		},
+		{
+			name:         "agent model plus body edit is conflict",
+			fileName:     "nav-pilot.agent.md",
+			source:       "---\nname: nav-pilot\n---\n\nBody\n",
+			target:       "---\nname: nav-pilot\nmodel: mai-code-2-flash\n---\n\nEdited body\n",
+			wantConflict: true,
+		},
+		{
+			name:         "agent other frontmatter key edit is conflict",
+			fileName:     "nav-pilot.agent.md",
+			source:       "---\nname: nav-pilot\ndescription: A\n---\n\nBody\n",
+			target:       "---\nname: nav-pilot\ndescription: B\n---\n\nBody\n",
+			wantConflict: true,
+		},
+		{
+			name:         "non-agent markdown model edit is conflict",
+			fileName:     "guide.instructions.md",
+			source:       "---\nname: guide\n---\n\nBody\n",
+			target:       "---\nname: guide\nmodel: mai-code-2-flash\n---\n\nBody\n",
+			wantConflict: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srcDir := t.TempDir()
+			dstDir := t.TempDir()
+			src := filepath.Join(srcDir, tt.fileName)
+			dst := filepath.Join(dstDir, tt.fileName)
+			if err := os.WriteFile(src, []byte(tt.source), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(dst, []byte(tt.target), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			c, err := CheckConflict(dst, src, false)
+			if err != nil {
+				t.Fatalf("CheckConflict error = %v", err)
+			}
+			if (c != nil) != tt.wantConflict {
+				t.Errorf("CheckConflict = %v, wantConflict = %v", c, tt.wantConflict)
+			}
+		})
+	}
+}
