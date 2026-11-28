@@ -208,34 +208,64 @@ func applyOpenCodeHooks(r domain.ResolvedConfig, env []string, cpltArgs []string
 		"--pass-env", HookStateDirEnv,
 		"--pass-env", ClientStartedEnv,
 		"--pass-env", MCPBlockedEnv)
-	if isOwnExecDir(pluginDir) {
+	// ~/.copilot/hooks in ReadDirs needs no --allow-exec: cplt grants it itself
+	// (navikt/cplt#1284), and an explicit grant overlaps the writable ~/.copilot.
+	if ok, why := ownExecDirOK(pluginDir, r.ProjectDir, cpltArgs); ok {
 		cpltArgs = append(cpltArgs, "--allow-exec", pluginDir)
+	} else if Verbose {
+		fmt.Fprintf(os.Stderr, "nav-pilot: no --allow-exec for %s: %s\n", pluginDir, why)
 	}
 	for _, d := range b.ReadDirs {
 		cpltArgs = append(cpltArgs, "--allow-read", d)
-		if isOwnExecDir(d) {
-			cpltArgs = append(cpltArgs, "--allow-exec", d)
-		}
 	}
 	env, checkFlags := withActionCheckServer(r, env)
 	return env, append(cpltArgs, checkFlags...)
 }
 
-// isOwnExecDir reports whether dir is an existing, non-symlink directory safe
-// to pass to cplt --allow-exec (never empty, "/" or $HOME).
-func isOwnExecDir(dir string) bool {
+// ownExecDirOK reports whether dir may get cplt --allow-exec: an existing
+// directory with no symlink anywhere in its path, not "/" or $HOME, and not
+// inside the project or an --allow-write path in args (cplt would refuse the
+// whole launch on such an overlap, e.g. from an inherited XDG_DATA_HOME).
+// Otherwise it returns the reason; callers skip the grant and go on.
+func ownExecDirOK(dir, project string, args []string) (bool, string) {
 	if dir == "" {
-		return false
+		return false, "empty"
 	}
 	clean := filepath.Clean(dir)
 	if clean == string(filepath.Separator) {
-		return false
+		return false, "root"
 	}
 	if home, err := os.UserHomeDir(); err == nil && home != "" && clean == filepath.Clean(home) {
-		return false
+		return false, "home"
 	}
-	fi, err := os.Lstat(clean)
-	return err == nil && fi.IsDir()
+	real, err := filepath.EvalSymlinks(clean)
+	if err != nil || real != clean {
+		return false, "missing or reached through a symlink"
+	}
+	if fi, err := os.Stat(real); err != nil || !fi.IsDir() {
+		return false, "not a directory"
+	}
+	if project == "" {
+		project, _ = os.Getwd()
+	}
+	roots := []string{project}
+	for i := 0; i+1 < len(args); i++ {
+		if strings.HasPrefix(args[i], "--allow-write") {
+			roots = append(roots, args[i+1])
+		}
+	}
+	for _, r := range roots {
+		if r == "" {
+			continue
+		}
+		if rr, err := filepath.EvalSymlinks(r); err == nil {
+			r = rr
+		}
+		if rel, err := filepath.Rel(r, real); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return false, "inside project or write path " + r
+		}
+	}
+	return true, ""
 }
 
 // writeHooksBridgePlugin writes the plugin, only when it differs, so two

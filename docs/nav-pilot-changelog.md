@@ -6,7 +6,7 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner, pro
 
 ### Eksplisitt kjøretilgang til nav-pilots egne skript i cplt
 
-- **cplt**: Når nav-pilot starter OpenCode eller Copilot gjennom cplt, sender den nå `--allow-exec` eksplisitt for sine egne skriptmapper (`~/.local/share/nav-pilot/opencode-plugin` og `~/.copilot/hooks`, når de finnes), siden cplt ikke lenger gir automatisk kjøretilgang til skript fra konfigurasjonsfiler agenten kan skrive til (navikt/cplt#1284).
+- **cplt**: Når nav-pilot starter OpenCode gjennom cplt, sender den nå `--allow-exec` for sin egen plugin-mappe (`$XDG_DATA_HOME/nav-pilot/opencode-plugin`, eller `/v2`), siden cplt ikke lenger gir automatisk kjøretilgang til skript fra mapper agenten kan skrive til (navikt/cplt#1284). Mappen hoppes over uten feil hvis den ligger bak en symlenke eller inne i prosjektet. `~/.copilot/hooks` gir cplt selv kjøretilgang til.
 
 ## 2026-11-26
 

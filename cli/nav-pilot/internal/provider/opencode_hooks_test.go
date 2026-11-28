@@ -221,66 +221,79 @@ func allowExecDirs(args []string) []string {
 }
 
 func TestAllowExecOwnScriptDirs(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
-	t.Setenv("NAV_PILOT_CONFIG", filepath.Join(home, ".nav-pilot", "config.toml"))
-
 	prev := OpenCodeHookBridge
 	t.Cleanup(func() { OpenCodeHookBridge = prev; versionCache.Delete("opencode") })
 
-	hooksDir := filepath.Join(home, ".copilot", "hooks")
-	if got := copilotHooksExecFlags(); got != nil {
-		t.Fatalf("copilotHooksExecFlags without dir = %v, want nil", got)
-	}
-	if err := os.MkdirAll(hooksDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := copilotHooksExecFlags(), []string{"--allow-exec", hooksDir}; !slices.Equal(got, want) {
-		t.Fatalf("copilotHooksExecFlags = %v, want %v", got, want)
-	}
-
-	missingDir := filepath.Join(home, ".copilot", "missing-hooks")
-	linkDir := filepath.Join(home, ".copilot", "symlink-hooks")
-	if err := os.Symlink(hooksDir, linkDir); err != nil {
-		t.Fatal(err)
-	}
-
-	OpenCodeHookBridge = func(domain.ResolvedConfig) HookBridge {
-		return HookBridge{
-			Post:     []BridgeHook{{Name: "r", Argv: []string{"/bin/true"}}},
-			ReadDirs: []string{hooksDir, missingDir, linkDir, home, "/"},
+	// macOS temp dirs sit behind a /var symlink, which the guard refuses.
+	tmp := func(t *testing.T) string {
+		d, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
 		}
+		return d
+	}
+	// setup isolates HOME and XDG_DATA_HOME (data) and returns the home dir.
+	setup := func(t *testing.T, data string) string {
+		home := tmp(t)
+		t.Setenv("HOME", home)
+		t.Setenv("NAV_PILOT_CONFIG", filepath.Join(home, ".nav-pilot", "config.toml"))
+		if data == "" {
+			data = filepath.Join(home, ".local", "share")
+		}
+		t.Setenv("XDG_DATA_HOME", data)
+		hooksDir := filepath.Join(home, ".copilot", "hooks")
+		if err := os.MkdirAll(hooksDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		OpenCodeHookBridge = func(domain.ResolvedConfig) HookBridge {
+			return HookBridge{
+				Post:     []BridgeHook{{Name: "r", Argv: []string{"/bin/true"}}},
+				ReadDirs: []string{hooksDir, home, "/"},
+			}
+		}
+		return home
+	}
+	run := func(t *testing.T, project, version string) []string {
+		versionCache.Store("opencode", versionAnswer{version, nil, time.Hour})
+		_, args := applyOpenCodeHooks(domain.ResolvedConfig{ProjectDir: project}, nil, nil)
+		return allowExecDirs(args)
 	}
 
-	cases := []struct {
-		version string
-		want    []string
-	}{
-		{"1.18.35\n", []string{openCodePluginDir(), hooksDir}},
-		{"opencode v2.0.24\n", []string{filepath.Join(openCodePluginDir(), "v2"), hooksDir}},
-	}
-	for _, tc := range cases {
-		versionCache.Store("opencode", versionAnswer{tc.version, nil, time.Hour})
-		_, cpltArgs := applyOpenCodeHooks(domain.ResolvedConfig{}, nil, nil)
-		got := allowExecDirs(cpltArgs)
-		if !slices.Equal(got, tc.want) {
-			t.Errorf("%q: --allow-exec dirs = %v, want %v", strings.TrimSpace(tc.version), got, tc.want)
+	t.Run("plugin dirs only", func(t *testing.T) {
+		home := setup(t, "")
+		proj := tmp(t)
+		if got, want := run(t, proj, "1.18.35\n"), []string{openCodePluginDir()}; !slices.Equal(got, want) {
+			t.Errorf("v1: --allow-exec = %v, want %v", got, want)
 		}
-		if slices.Contains(got, OpenCodeHookStateDir()) {
-			t.Errorf("%q: writable hook state dir must never get --allow-exec", strings.TrimSpace(tc.version))
+		want := []string{filepath.Join(openCodePluginDir(), "v2")}
+		got := run(t, proj, "opencode v2.0.24\n")
+		if !slices.Equal(got, want) {
+			t.Errorf("v2: --allow-exec = %v, want %v", got, want)
 		}
-	}
+		for _, d := range got {
+			if d == OpenCodeHookStateDir() || strings.HasPrefix(d, filepath.Join(home, ".copilot")) {
+				t.Errorf("must never get --allow-exec: %s", d)
+			}
+		}
+	})
 
-	// Symlink at ~/.copilot/hooks is refused.
-	if err := os.RemoveAll(hooksDir); err != nil {
-		t.Fatal(err)
-	}
-	target := t.TempDir()
-	if err := os.Symlink(target, hooksDir); err != nil {
-		t.Fatal(err)
-	}
-	if got := copilotHooksExecFlags(); got != nil {
-		t.Fatalf("copilotHooksExecFlags for symlink = %v, want nil", got)
-	}
+	t.Run("XDG_DATA_HOME inside project", func(t *testing.T) {
+		proj := tmp(t)
+		setup(t, filepath.Join(proj, "data"))
+		if got := run(t, proj, "1.18.35\n"); len(got) != 0 {
+			t.Errorf("--allow-exec = %v, want none", got)
+		}
+	})
+
+	t.Run("symlinked parent", func(t *testing.T) {
+		real := tmp(t)
+		link := filepath.Join(tmp(t), "link")
+		if err := os.Symlink(real, link); err != nil {
+			t.Fatal(err)
+		}
+		setup(t, link)
+		if got := run(t, tmp(t), "1.18.35\n"); len(got) != 0 {
+			t.Errorf("--allow-exec = %v, want none", got)
+		}
+	})
 }

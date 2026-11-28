@@ -511,7 +511,7 @@ func LaunchCopilotStaged(r domain.ResolvedConfig, s StagedLaunch) error {
 		return err
 	}
 	spec.cpltArgs = append(spec.cpltArgs, ideBridgeFlags()...)
-	spec.cpltArgs = append(spec.cpltArgs, copilotHooksExecFlags()...)
+	// cplt grants read+exec on ~/.copilot/hooks itself (navikt/cplt#1284).
 	// Both cplt launch paths must honor copilot_auth_mode, so the staged Tier 2
 	// launch applies it exactly as the legacy path (LaunchCopilotResolved) does.
 	spec.env, err = applyCopilotAuthMode(spec.env, r.CopilotAuthMode)
