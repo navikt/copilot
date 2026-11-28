@@ -3,6 +3,7 @@ package provider
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -280,20 +281,48 @@ func TestAllowExecOwnScriptDirs(t *testing.T) {
 	t.Run("XDG_DATA_HOME inside project", func(t *testing.T) {
 		proj := tmp(t)
 		setup(t, filepath.Join(proj, "data"))
-		if got := run(t, proj, "1.18.35\n"); len(got) != 0 {
+		r, w, _ := os.Pipe()
+		old := os.Stderr
+		os.Stderr = w
+		got := run(t, proj, "1.18.35\n")
+		os.Stderr = old
+		w.Close()
+		out, _ := io.ReadAll(r)
+		if len(got) != 0 {
 			t.Errorf("--allow-exec = %v, want none", got)
+		}
+		if !strings.Contains(string(out), "will not run under cplt") || !strings.Contains(string(out), "XDG_DATA_HOME") {
+			t.Errorf("want a visible warning, got %q", out)
 		}
 	})
 
-	t.Run("symlinked parent", func(t *testing.T) {
+	t.Run("symlinked parent grants the real path", func(t *testing.T) {
 		real := tmp(t)
 		link := filepath.Join(tmp(t), "link")
 		if err := os.Symlink(real, link); err != nil {
 			t.Fatal(err)
 		}
 		setup(t, link)
-		if got := run(t, tmp(t), "1.18.35\n"); len(got) != 0 {
-			t.Errorf("--allow-exec = %v, want none", got)
+		want := []string{filepath.Join(real, "nav-pilot", "opencode-plugin")}
+		if got := run(t, tmp(t), "1.18.35\n"); !slices.Equal(got, want) {
+			t.Errorf("--allow-exec = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("allow-write forms", func(t *testing.T) {
+		d := tmp(t)
+		dir := filepath.Join(d, "p")
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		other := tmp(t)
+		for _, args := range [][]string{{"--allow-write", d}, {"--allow-write=" + d}, {"--allow-write-state", d}} {
+			if got, why := ownExecDir(dir, other, args); got != "" || why == "" {
+				t.Errorf("%v: got %q, want skipped", args, got)
+			}
+		}
+		if got, why := ownExecDir(dir, other, []string{"--allow-write=" + other}); got != dir || why != "" {
+			t.Errorf("unrelated write path: got %q (%s), want %q", got, why, dir)
 		}
 	})
 }

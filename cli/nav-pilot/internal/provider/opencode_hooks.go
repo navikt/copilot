@@ -210,10 +210,10 @@ func applyOpenCodeHooks(r domain.ResolvedConfig, env []string, cpltArgs []string
 		"--pass-env", MCPBlockedEnv)
 	// ~/.copilot/hooks in ReadDirs needs no --allow-exec: cplt grants it itself
 	// (navikt/cplt#1284), and an explicit grant overlaps the writable ~/.copilot.
-	if ok, why := ownExecDirOK(pluginDir, r.ProjectDir, cpltArgs); ok {
-		cpltArgs = append(cpltArgs, "--allow-exec", pluginDir)
-	} else if Verbose {
-		fmt.Fprintf(os.Stderr, "nav-pilot: no --allow-exec for %s: %s\n", pluginDir, why)
+	if real, why := ownExecDir(pluginDir, r.ProjectDir, cpltArgs); why == "" {
+		cpltArgs = append(cpltArgs, "--allow-exec", real)
+	} else {
+		fmt.Fprintf(os.Stderr, "%s nav-pilot's OpenCode plugin (redaction, loop guard, gates) will not run under cplt: --allow-exec for %s skipped (%s). Set XDG_DATA_HOME to a directory outside the project and any --allow-write path, or unset it.\n", domain.Yellow("⚠"), pluginDir, why)
 	}
 	for _, d := range b.ReadDirs {
 		cpltArgs = append(cpltArgs, "--allow-read", d)
@@ -222,36 +222,49 @@ func applyOpenCodeHooks(r domain.ResolvedConfig, env []string, cpltArgs []string
 	return env, append(cpltArgs, checkFlags...)
 }
 
-// ownExecDirOK reports whether dir may get cplt --allow-exec: an existing
-// directory with no symlink anywhere in its path, not "/" or $HOME, and not
-// inside the project or an --allow-write path in args (cplt would refuse the
-// whole launch on such an overlap, e.g. from an inherited XDG_DATA_HOME).
-// Otherwise it returns the reason; callers skip the grant and go on.
-func ownExecDirOK(dir, project string, args []string) (bool, string) {
+// ownExecDir resolves dir (symlinks included) and returns the real path to
+// pass to cplt --allow-exec, or a reason it must not get one: missing, not a
+// directory, "/" or $HOME, or inside the project or a writable path in args
+// (--allow-write, --allow-write-state, with " " or "=" before the path); cplt
+// would refuse the whole launch on such an overlap, e.g. from an inherited
+// XDG_DATA_HOME. The caller skips the grant and warns. A symlink in the path
+// is fine: the agent cannot repoint links in unwritable parents.
+func ownExecDir(dir, project string, args []string) (string, string) {
 	if dir == "" {
-		return false, "empty"
+		return "", "empty path"
 	}
-	clean := filepath.Clean(dir)
-	if clean == string(filepath.Separator) {
-		return false, "root"
-	}
-	if home, err := os.UserHomeDir(); err == nil && home != "" && clean == filepath.Clean(home) {
-		return false, "home"
-	}
-	real, err := filepath.EvalSymlinks(clean)
-	if err != nil || real != clean {
-		return false, "missing or reached through a symlink"
+	real, err := filepath.EvalSymlinks(filepath.Clean(dir))
+	if err != nil {
+		return "", "missing"
 	}
 	if fi, err := os.Stat(real); err != nil || !fi.IsDir() {
-		return false, "not a directory"
+		return "", "not a directory"
+	}
+	if real == string(filepath.Separator) {
+		return "", "root"
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		if h, err := filepath.EvalSymlinks(home); err == nil {
+			home = h
+		}
+		if real == filepath.Clean(home) {
+			return "", "home"
+		}
 	}
 	if project == "" {
 		project, _ = os.Getwd()
 	}
 	roots := []string{project}
-	for i := 0; i+1 < len(args); i++ {
-		if strings.HasPrefix(args[i], "--allow-write") {
-			roots = append(roots, args[i+1])
+	for i, a := range args {
+		if !strings.HasPrefix(a, "--allow-write") {
+			continue
+		}
+		if _, v, ok := strings.Cut(a, "="); ok {
+			roots = append(roots, v)
+		} else if a == "--allow-write" || a == "--allow-write-state" {
+			if i+1 < len(args) {
+				roots = append(roots, args[i+1])
+			}
 		}
 	}
 	for _, r := range roots {
@@ -262,10 +275,10 @@ func ownExecDirOK(dir, project string, args []string) (bool, string) {
 			r = rr
 		}
 		if rel, err := filepath.Rel(r, real); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return false, "inside project or write path " + r
+			return "", "inside project or write path " + r
 		}
 	}
-	return true, ""
+	return real, ""
 }
 
 // writeHooksBridgePlugin writes the plugin, only when it differs, so two
