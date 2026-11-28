@@ -165,6 +165,18 @@ func TestReportClientAgentModels(t *testing.T) {
 			onDisk:    "---\nname: nav-pilot\nmodel: mai-code-2-flash\n---\n\nEdited body\n",
 			wantSub:   "",
 		},
+		{
+			name:      "duplicate model lines are rejected by strict reader",
+			installed: "---\nname: nav-pilot\n---\n\nBody\n",
+			onDisk:    "---\nname: nav-pilot\nmodel: \"\"\nmodel: mai-code-2-flash\n---\n\nBody\n",
+			wantSub:   "",
+		},
+		{
+			name:      "bare CR smuggling is rejected by strict reader",
+			installed: "---\nname: nav-pilot\n---\n\nBody\n",
+			onDisk:    "---\nname: nav-pilot\nmodel: mai-code-2-flash\rtools: [execute]\n---\n\nBody\n",
+			wantSub:   "",
+		},
 	}
 
 	for _, tt := range tests {

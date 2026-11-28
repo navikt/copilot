@@ -1742,21 +1742,23 @@ func isClientOnlyAgentEdit(rootDir string, f InstalledFile) bool {
 	if err != nil || rawHash == f.Hash {
 		return false
 	}
+	data, err := os.ReadFile(localFull)
+	if err != nil {
+		return false
+	}
+	stripped, _, ok := source.ParseClientAgentFrontmatter(data)
+	if !ok {
+		return false
+	}
 	if f.BaseHash != "" {
-		baseHash, err := source.StrippedAgentHash(localFull)
-		return err == nil && baseHash == f.BaseHash
+		return source.BytesHash(source.NormalizeMarkdown(stripped)) == f.BaseHash
 	}
 	// Legacy state file without BaseHash: matches when the originally installed
 	// file had no client-owned keys and the client added one.
 	if f.Hash == "" {
 		return false
 	}
-	data, err := os.ReadFile(localFull)
-	if err != nil {
-		return false
-	}
-	stripped, ok := source.StripClientAgentFrontmatter(data)
-	return ok && source.BytesHash(stripped) == f.Hash
+	return source.BytesHash(stripped) == f.Hash
 }
 
 // checkSyncFile compares a single file/dir between target and source.
@@ -1765,25 +1767,28 @@ func checkSyncFile(targetDir, sourceDir string, sf syncFile) (*syncUpdate, error
 	sourceFull := filepath.Join(sourceDir, sf.sourcePath)
 
 	if sf.tracked != nil && isClientOnlyAgentEdit(targetDir, *sf.tracked) {
-		localBase, err := source.StrippedAgentHash(localFull)
+		localData, err := os.ReadFile(localFull)
 		if err != nil {
-			return nil, fmt.Errorf("hashing local: %w", err)
+			return nil, fmt.Errorf("reading local: %w", err)
 		}
-		sourceBase, err := source.StrippedAgentHash(sourceFull)
-		if err != nil {
-			return nil, fmt.Errorf("hashing source: %w", err)
+		if strippedLocal, _, ok := source.ParseClientAgentFrontmatter(localData); ok {
+			localBase := source.BytesHash(source.NormalizeMarkdown(strippedLocal))
+			sourceBase, err := source.StrippedAgentHash(sourceFull)
+			if err != nil {
+				return nil, fmt.Errorf("hashing source: %w", err)
+			}
+			if localBase == sourceBase {
+				return nil, nil
+			}
+			return &syncUpdate{
+				Path:               sf.localPath,
+				SourcePath:         sf.sourcePath,
+				SourceRoot:         sourceDir,
+				CurrentHash:        localBase,
+				SourceHash:         sourceBase,
+				PreserveClientKeys: true,
+			}, nil
 		}
-		if localBase == sourceBase {
-			return nil, nil
-		}
-		return &syncUpdate{
-			Path:               sf.localPath,
-			SourcePath:         sf.sourcePath,
-			SourceRoot:         sourceDir,
-			CurrentHash:        localBase,
-			SourceHash:         sourceBase,
-			PreserveClientKeys: true,
-		}, nil
 	}
 
 	localHash, err := comparableArtifactHash(localFull, sf.isDir)

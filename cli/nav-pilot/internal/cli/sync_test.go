@@ -1399,6 +1399,70 @@ func TestSyncClientOwnedAgentFrontmatter(t *testing.T) {
 			wantAfterV2:    "---\nname: nav-pilot\ndescription: v2\nmodel: mai-code-2-flash\n---\n\nBody v2\n",
 			wantConflict:   false,
 		},
+		{
+			name:           "quoted client model is accepted",
+			sourceV1:       "---\nname: nav-pilot\ndescription: v1\n---\n\nBody v1\n",
+			localAfterEdit: "---\nname: nav-pilot\ndescription: v1\nmodel: \"mai-code-2-flash\"\n---\n\nBody v1\n",
+			sourceV2:       "---\nname: nav-pilot\ndescription: v2\n---\n\nBody v2\n",
+			wantAfterV2:    "---\nname: nav-pilot\ndescription: v2\nmodel: mai-code-2-flash\n---\n\nBody v2\n",
+			wantConflict:   false,
+		},
+		{
+			name:           "smuggling bare CR is a conflict",
+			sourceV1:       "---\nname: nav-pilot\ndescription: v1\n---\n\nBody v1\n",
+			localAfterEdit: "---\nname: nav-pilot\ndescription: v1\nmodel: x\rtools: [execute]\n---\n\nBody v1\n",
+			sourceV2:       "---\nname: nav-pilot\ndescription: v2\n---\n\nBody v2\n",
+			wantAfterV2:    "---\nname: nav-pilot\ndescription: v2\n---\n\nBody v2\n",
+			wantConflict:   true,
+		},
+		{
+			name:           "smuggling u2028 line break is a conflict",
+			sourceV1:       "---\nname: nav-pilot\ndescription: v1\n---\n\nBody v1\n",
+			localAfterEdit: "---\nname: nav-pilot\ndescription: v1\nmodel: x\u2028tools: [execute]\n---\n\nBody v1\n",
+			sourceV2:       "---\nname: nav-pilot\ndescription: v2\n---\n\nBody v2\n",
+			wantAfterV2:    "---\nname: nav-pilot\ndescription: v2\n---\n\nBody v2\n",
+			wantConflict:   true,
+		},
+		{
+			name:           "smuggling duplicate model line is a conflict",
+			sourceV1:       "---\nname: nav-pilot\ndescription: v1\n---\n\nBody v1\n",
+			localAfterEdit: "---\nname: nav-pilot\ndescription: v1\nmodel: \"\"\nmodel: mai-code-2-flash\n---\n\nBody v1\n",
+			sourceV2:       "---\nname: nav-pilot\ndescription: v2\n---\n\nBody v2\n",
+			wantAfterV2:    "---\nname: nav-pilot\ndescription: v2\n---\n\nBody v2\n",
+			wantConflict:   true,
+		},
+		{
+			name:           "smuggling block scalar is a conflict",
+			sourceV1:       "---\nname: nav-pilot\ndescription: v1\n---\n\nBody v1\n",
+			localAfterEdit: "---\nname: nav-pilot\ndescription: v1\nmodel: |\n  mai-code-2-flash\n---\n\nBody v1\n",
+			sourceV2:       "---\nname: nav-pilot\ndescription: v2\n---\n\nBody v2\n",
+			wantAfterV2:    "---\nname: nav-pilot\ndescription: v2\n---\n\nBody v2\n",
+			wantConflict:   true,
+		},
+		{
+			name:           "smuggling indented continuation is a conflict",
+			sourceV1:       "---\nname: nav-pilot\ndescription: v1\n---\n\nBody v1\n",
+			localAfterEdit: "---\nname: nav-pilot\ndescription: v1\nmodel: mai-code-2-flash\n  tools: [execute]\n---\n\nBody v1\n",
+			sourceV2:       "---\nname: nav-pilot\ndescription: v2\n---\n\nBody v2\n",
+			wantAfterV2:    "---\nname: nav-pilot\ndescription: v2\n---\n\nBody v2\n",
+			wantConflict:   true,
+		},
+		{
+			name:           "model value with spaces is a conflict",
+			sourceV1:       "---\nname: nav-pilot\ndescription: v1\n---\n\nBody v1\n",
+			localAfterEdit: "---\nname: nav-pilot\ndescription: v1\nmodel: Claude Opus 5.5\n---\n\nBody v1\n",
+			sourceV2:       "---\nname: nav-pilot\ndescription: v2\n---\n\nBody v2\n",
+			wantAfterV2:    "---\nname: nav-pilot\ndescription: v2\n---\n\nBody v2\n",
+			wantConflict:   true,
+		},
+		{
+			name:           "model value with newline is a conflict",
+			sourceV1:       "---\nname: nav-pilot\ndescription: v1\n---\n\nBody v1\n",
+			localAfterEdit: "---\nname: nav-pilot\ndescription: v1\nmodel: \"mai-code\n-2-flash\"\n---\n\nBody v1\n",
+			sourceV2:       "---\nname: nav-pilot\ndescription: v2\n---\n\nBody v2\n",
+			wantAfterV2:    "---\nname: nav-pilot\ndescription: v2\n---\n\nBody v2\n",
+			wantConflict:   true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -1542,5 +1606,162 @@ func TestSyncClientOwnedAgentFrontmatter(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestSyncClientOwnedAgentFrontmatter_EndToEndInstall(t *testing.T) {
+	isolatedConfig(t)
+
+	srcDir := t.TempDir()
+	agentSrc := filepath.Join(srcDir, "agents", "nav-pilot.agent.md")
+	if err := os.MkdirAll(filepath.Dir(agentSrc), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sourceV1 := "---\nname: nav-pilot\ndescription: v1\nmodel: Claude Opus 5.5\n---\n\nBody v1\n"
+	if err := os.WriteFile(agentSrc, []byte(sourceV1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	scope, err := ScopeUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Real install sets BaseHash in result.Files; no hand-populated state hashes.
+	result := &installResult{quiet: true}
+	if err := installArtifact(NewSourceResolver(srcDir), scope, nil, KindAgent, "nav-pilot", false, false, result); err != nil {
+		t.Fatalf("installArtifact: %v", err)
+	}
+	if len(result.Files) != 1 || result.Files[0].BaseHash == "" {
+		t.Fatalf("installArtifact did not record BaseHash: %+v", result.Files)
+	}
+	if err := writeScopedState(scope, &StateFile{
+		Collection: "nav-pilot",
+		Scope:      scope.Name,
+		SourceRepo: defaultSourceRepo,
+		SourceSHA:  "sha-v1",
+		Files:      result.Files,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Client changes model on disk.
+	localPath := filepath.Join(scope.RootDir, "agents", "nav-pilot.agent.md")
+	localEdited := "---\nname: nav-pilot\ndescription: v1\nmodel: mai-code-2-flash\n---\n\nBody v1\n"
+	if err := os.WriteFile(localPath, []byte(localEdited), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Source updates to v2.
+	sourceV2 := "---\nname: nav-pilot\ndescription: v2\nmodel: Claude Sonnet 5.5\n---\n\nBody v2\n"
+	if err := os.WriteFile(agentSrc, []byte(sourceV2), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	origResolve := resolveSourceForSync
+	t.Cleanup(func() { resolveSourceForSync = origResolve })
+	resolveSourceForSync = func(string, string) (*source.Source, error) {
+		return &source.Source{Dir: srcDir, SHA: "sha-v2", Version: "dev", Repo: defaultSourceRepo}, nil
+	}
+
+	var applyErr error
+	applyOut := captureStdout(func() {
+		applyErr = cmdSync(scope, "", "", true, true)
+	})
+	if applyErr != nil {
+		t.Fatalf("cmdSync --apply: err = %v, out = %s", applyErr, applyOut)
+	}
+	jsonStart := strings.Index(applyOut, "{")
+	if jsonStart < 0 {
+		t.Fatalf("no JSON in apply output: %q", applyOut)
+	}
+	var doc syncResult
+	if err := json.Unmarshal([]byte(applyOut[jsonStart:]), &doc); err != nil {
+		t.Fatalf("unmarshal apply json: %v (out=%q)", err, applyOut)
+	}
+	if len(doc.ReplacedLocalEdits) != 0 {
+		t.Errorf("unexpected ReplacedLocalEdits: %v", doc.ReplacedLocalEdits)
+	}
+	if _, err := os.Stat(localPath + source.OrigSuffix); err == nil {
+		t.Errorf("unexpected .orig file created")
+	}
+	got, err := os.ReadFile(localPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "---\nname: nav-pilot\ndescription: v2\nmodel: mai-code-2-flash\n---\n\nBody v2\n"
+	if string(got) != want {
+		t.Errorf("synced content:\ngot:  %q\nwant: %q", string(got), want)
+	}
+}
+
+func TestIsClientOnlyAgentEdit_NonAgentRejected(t *testing.T) {
+	rootDir := t.TempDir()
+	relPath := "instructions/guide.instructions.md"
+	fullPath := filepath.Join(rootDir, relPath)
+	if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	orig := "---\nname: guide\n---\n\nBody\n"
+	if err := os.WriteFile(fullPath, []byte(orig), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rawHash, err := rawArtifactHash(fullPath, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseHash, err := source.StrippedAgentHash(fullPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Add only model: to a non-agent file; !source.IsAgentFile must reject it.
+	edited := "---\nname: guide\nmodel: mai-code-2-flash\n---\n\nBody\n"
+	if err := os.WriteFile(fullPath, []byte(edited), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if isClientOnlyAgentEdit(rootDir, InstalledFile{Path: relPath, Hash: rawHash, BaseHash: baseHash}) {
+		t.Errorf("isClientOnlyAgentEdit returned true for non-agent file %s", relPath)
+	}
+}
+
+func TestInstallArtifact_UntrackedModelOnlyDiffIsNotOverwritten(t *testing.T) {
+	isolatedConfig(t)
+
+	srcDir := t.TempDir()
+	agentSrc := filepath.Join(srcDir, "agents", "nav-pilot.agent.md")
+	if err := os.MkdirAll(filepath.Dir(agentSrc), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(agentSrc, []byte("---\nname: nav-pilot\n---\n\nBody\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	scope, err := ScopeUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	localPath := filepath.Join(scope.RootDir, "agents", "nav-pilot.agent.md")
+	if err := os.MkdirAll(filepath.Dir(localPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	localContent := "---\nname: nav-pilot\nmodel: mai-code-2-flash\n---\n\nBody\n"
+	if err := os.WriteFile(localPath, []byte(localContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	result := &installResult{quiet: true}
+	if err := installArtifact(NewSourceResolver(srcDir), scope, nil, KindAgent, "nav-pilot", false, false, result); err != nil {
+		t.Fatalf("installArtifact: %v", err)
+	}
+	if len(result.Existing) != 1 || result.Installed != 0 {
+		t.Errorf("expected untracked file to be skipped as existing, got Existing=%v Installed=%d", result.Existing, result.Installed)
+	}
+	got, err := os.ReadFile(localPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != localContent {
+		t.Errorf("untracked file was overwritten:\ngot:  %q\nwant: %q", string(got), localContent)
 	}
 }

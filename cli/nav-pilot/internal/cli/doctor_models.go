@@ -324,12 +324,8 @@ func clientAgentModels(scope *InstallScope) []clientAgentModel {
 		if err != nil {
 			continue
 		}
-		fm, _, ok := source.SplitFrontmatter(data)
-		if !ok {
-			continue
-		}
-		model, found := source.ExtractFrontmatterValue(fm, "model")
-		if !found || model == "" {
+		_, model, ok := source.ParseClientAgentFrontmatter(data)
+		if !ok || model == "" {
 			continue
 		}
 		_, agent := artifactOfPath(f.Path)

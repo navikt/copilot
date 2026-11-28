@@ -2,6 +2,7 @@ package source
 
 import (
 	"bytes"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -244,58 +245,121 @@ func StripClientAgentFrontmatter(data []byte) ([]byte, bool) {
 	return reassembleFrontmatter(StripFrontmatterKeys(fm, ClientOwnedAgentFrontmatterKeys), body), true
 }
 
-// MergeClientFrontmatter updates sourceData while keeping localData's values
-// for [ClientOwnedAgentFrontmatterKeys]. When the source itself sets one of
-// those keys (such as `model`), the client's value wins — including when the
-// client removed the key, in which case it stays absent.
+// validClientModelRe restricts client-written model IDs to a single-line scalar
+// token so YAML line breaks, comments, flow collections or block scalars cannot
+// smuggle other frontmatter keys (such as tools:).
+var validClientModelRe = regexp.MustCompile(`^[A-Za-z0-9._:/@+-]{1,100}$`)
+
+// hasNonLFLineBreak reports whether b contains a bare CR or a YAML 1.2 /
+// Unicode line break (NEL, LS, PS) after CRLF normalization.
+func hasNonLFLineBreak(b []byte) bool {
+	if bytes.IndexByte(b, '\r') >= 0 {
+		return true
+	}
+	return strings.ContainsAny(string(b), "\u0085\u2028\u2029")
+}
+
+// ParseClientAgentFrontmatter strictly parses an installed agent file for
+// client-owned frontmatter edits. It fails closed (ok=false) if the frontmatter
+// is missing, contains bare \r or other non-\n line breaks, has duplicate or
+// non-standard model: keys, has indented continuation lines after model:, or
+// has a model value outside [validClientModelRe] (optionally in matching
+// quotes). When the file has no model: line (client removed it), model is ""
+// and ok is true.
+func ParseClientAgentFrontmatter(data []byte) (stripped []byte, model string, ok bool) {
+	norm := bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
+	fm, body, hasFM := SplitFrontmatter(norm)
+	if !hasFM {
+		return nil, "", false
+	}
+	header := norm[:len(norm)-len(body)]
+	if hasNonLFLineBreak(header) {
+		return nil, "", false
+	}
+	trimmedOpen := bytes.TrimLeft(header, " \t\n")
+	if firstNL := bytes.IndexByte(trimmedOpen, '\n'); firstNL < 0 || len(bytes.Trim(trimmedOpen[len("---"):firstNL], " \t")) > 0 {
+		return nil, "", false
+	}
+
+	lines := bytes.Split(fm, []byte("\n"))
+	var out [][]byte
+	modelCount := 0
+
+	for i, line := range lines {
+		trimmed := bytes.TrimRight(line, " \t")
+		if len(trimmed) > 0 && trimmed[0] != ' ' && trimmed[0] != '\t' {
+			if colonIdx := bytes.IndexByte(trimmed, ':'); colonIdx > 0 {
+				rawKey := string(trimmed[:colonIdx])
+				normKey := strings.Trim(strings.TrimSpace(rawKey), `"'`)
+				if normKey == "model" {
+					if rawKey != "model" {
+						return nil, "", false
+					}
+					modelCount++
+					if modelCount > 1 {
+						return nil, "", false
+					}
+					for j := i + 1; j < len(lines); j++ {
+						if len(lines[j]) == 0 {
+							continue
+						}
+						if lines[j][0] == ' ' || lines[j][0] == '\t' {
+							if len(bytes.Trim(lines[j], " \t")) > 0 {
+								return nil, "", false
+							}
+							continue
+						}
+						break
+					}
+					rawVal := string(trimmed[colonIdx+1:])
+					if len(rawVal) == 0 || (rawVal[0] != ' ' && rawVal[0] != '\t') {
+						return nil, "", false
+					}
+					val := strings.Trim(rawVal, " \t")
+					if len(val) >= 2 && ((val[0] == '"' && val[len(val)-1] == '"') || (val[0] == '\'' && val[len(val)-1] == '\'')) {
+						val = val[1 : len(val)-1]
+					}
+					if !validClientModelRe.MatchString(val) {
+						return nil, "", false
+					}
+					model = val
+					continue
+				}
+			}
+		}
+		out = append(out, line)
+	}
+
+	strippedFM := bytes.Join(out, []byte("\n"))
+	strippedFM = bytes.TrimRight(strippedFM, "\n")
+	if len(strippedFM) > 0 {
+		strippedFM = append(strippedFM, '\n')
+	}
+	return reassembleFrontmatter(strippedFM, body), model, true
+}
+
+// MergeClientFrontmatter updates sourceData while keeping localData's validated
+// value for [ClientOwnedAgentFrontmatterKeys]. When the source itself sets one
+// of those keys (such as `model`), the client's value wins — including when the
+// client removed the key, in which case it stays absent. Fails closed to
+// sourceData if localData does not pass [ParseClientAgentFrontmatter].
 func MergeClientFrontmatter(sourceData, localData []byte) []byte {
 	srcFM, srcBody, srcHasFM := SplitFrontmatter(sourceData)
 	if !srcHasFM {
 		return sourceData
 	}
-	localFM, _, localHasFM := SplitFrontmatter(localData)
+	_, clientModel, ok := ParseClientAgentFrontmatter(localData)
+	if !ok {
+		return sourceData
+	}
 
 	// Strip client-owned keys from source first so the client's value (or
 	// absence) always wins over the source's value.
 	mergedFM := StripFrontmatterKeys(srcFM, ClientOwnedAgentFrontmatterKeys)
-	if localHasFM {
-		if clientLines := extractFrontmatterKeys(localFM, ClientOwnedAgentFrontmatterKeys); len(clientLines) > 0 {
-			mergedFM = append(mergedFM, clientLines...)
-		}
+	if clientModel != "" {
+		mergedFM = append(mergedFM, []byte("model: "+clientModel+"\n")...)
 	}
 	return reassembleFrontmatter(mergedFM, srcBody)
-}
-
-func extractFrontmatterKeys(fm []byte, keys []string) []byte {
-	if len(keys) == 0 || len(fm) == 0 {
-		return nil
-	}
-	keySet := make(map[string]bool, len(keys))
-	for _, k := range keys {
-		keySet[k] = true
-	}
-
-	lines := bytes.Split(fm, []byte("\n"))
-	var out [][]byte
-	taking := false
-	for _, line := range lines {
-		trimmed := bytes.TrimRight(line, " \t")
-		if len(trimmed) > 0 && trimmed[0] != ' ' && trimmed[0] != '\t' {
-			taking = false
-			if colonIdx := bytes.IndexByte(trimmed, ':'); colonIdx > 0 {
-				if keySet[string(trimmed[:colonIdx])] {
-					taking = true
-					out = append(out, line)
-				}
-			}
-		} else if taking && len(trimmed) > 0 {
-			out = append(out, line)
-		}
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	return append(bytes.Join(out, []byte("\n")), '\n')
 }
 
 // reassembleFrontmatter joins frontmatter and body without inserting an extra

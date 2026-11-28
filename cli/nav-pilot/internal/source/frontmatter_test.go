@@ -433,6 +433,12 @@ func TestMergeClientFrontmatter(t *testing.T) {
 			local:  "---\nmodel: mai-code-2-flash\n---\n\nBody v1\n",
 			want:   "Plain body v2\n",
 		},
+		{
+			name:   "smuggled bare CR fails closed to source",
+			source: "---\nname: nav-pilot\n---\n\nBody v2\n",
+			local:  "---\nname: nav-pilot\nmodel: x\rtools: [execute]\n---\n\nBody v1\n",
+			want:   "---\nname: nav-pilot\n---\n\nBody v2\n",
+		},
 	}
 
 	for _, tt := range tests {
@@ -440,6 +446,128 @@ func TestMergeClientFrontmatter(t *testing.T) {
 			got := string(MergeClientFrontmatter([]byte(tt.source), []byte(tt.local)))
 			if got != tt.want {
 				t.Errorf("MergeClientFrontmatter:\ngot:  %q\nwant: %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestParseClientAgentFrontmatter(t *testing.T) {
+	tests := []struct {
+		name      string
+		input     string
+		wantModel string
+		wantOK    bool
+	}{
+		{
+			name:      "valid unquoted model",
+			input:     "---\nname: nav-pilot\nmodel: mai-code-2-flash\n---\n\nBody\n",
+			wantModel: "mai-code-2-flash",
+			wantOK:    true,
+		},
+		{
+			name:      "valid double-quoted model",
+			input:     "---\nname: nav-pilot\nmodel: \"anthropic/claude-opus-4.5:latest\"\n---\n\nBody\n",
+			wantModel: "anthropic/claude-opus-4.5:latest",
+			wantOK:    true,
+		},
+		{
+			name:      "valid single-quoted model",
+			input:     "---\nname: nav-pilot\nmodel: 'gpt-5.1_preview+1@nav'\n---\n\nBody\n",
+			wantModel: "gpt-5.1_preview+1@nav",
+			wantOK:    true,
+		},
+		{
+			name:      "valid CRLF file",
+			input:     "---\r\nname: nav-pilot\r\nmodel: mai-code-2-flash\r\n---\r\n\r\nBody\r\n",
+			wantModel: "mai-code-2-flash",
+			wantOK:    true,
+		},
+		{
+			name:      "no model line (client removed model)",
+			input:     "---\nname: nav-pilot\n---\n\nBody\n",
+			wantModel: "",
+			wantOK:    true,
+		},
+		{
+			name:   "bare CR smuggling",
+			input:  "---\nname: nav-pilot\nmodel: x\rtools: [execute]\n---\n\nBody\n",
+			wantOK: false,
+		},
+		{
+			name:   "NEL line break smuggling",
+			input:  "---\nname: nav-pilot\nmodel: x\u0085tools: [execute]\n---\n\nBody\n",
+			wantOK: false,
+		},
+		{
+			name:   "LS u2028 line break smuggling",
+			input:  "---\nname: nav-pilot\nmodel: x\u2028tools: [execute]\n---\n\nBody\n",
+			wantOK: false,
+		},
+		{
+			name:   "PS u2029 line break smuggling",
+			input:  "---\nname: nav-pilot\nmodel: x\u2029tools: [execute]\n---\n\nBody\n",
+			wantOK: false,
+		},
+		{
+			name:   "duplicate model lines",
+			input:  "---\nname: nav-pilot\nmodel: mai-code-2-flash\nmodel: gpt-5\n---\n\nBody\n",
+			wantOK: false,
+		},
+		{
+			name:   "duplicate empty then valid model",
+			input:  "---\nname: nav-pilot\nmodel: \"\"\nmodel: mai-code-2-flash\n---\n\nBody\n",
+			wantOK: false,
+		},
+		{
+			name:   "block scalar literal",
+			input:  "---\nname: nav-pilot\nmodel: |\n  mai-code-2-flash\n---\n\nBody\n",
+			wantOK: false,
+		},
+		{
+			name:   "block scalar folded",
+			input:  "---\nname: nav-pilot\nmodel: >-\n  mai-code-2-flash\n---\n\nBody\n",
+			wantOK: false,
+		},
+		{
+			name:   "indented continuation after scalar",
+			input:  "---\nname: nav-pilot\nmodel: mai-code-2-flash\n  tools: [execute]\n---\n\nBody\n",
+			wantOK: false,
+		},
+		{
+			name:   "value with spaces",
+			input:  "---\nname: nav-pilot\nmodel: Claude Opus 5.5\n---\n\nBody\n",
+			wantOK: false,
+		},
+		{
+			name:   "quoted value with newline",
+			input:  "---\nname: nav-pilot\nmodel: \"mai-code\n-2-flash\"\n---\n\nBody\n",
+			wantOK: false,
+		},
+		{
+			name:   "mismatched quotes",
+			input:  "---\nname: nav-pilot\nmodel: \"mai-code-2-flash'\n---\n\nBody\n",
+			wantOK: false,
+		},
+		{
+			name:   "empty quoted value",
+			input:  "---\nname: nav-pilot\nmodel: \"\"\n---\n\nBody\n",
+			wantOK: false,
+		},
+		{
+			name:   "bare CR on opening delimiter",
+			input:  "---\rtools: [execute]\nname: nav-pilot\nmodel: x\n---\n\nBody\n",
+			wantOK: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, gotModel, gotOK := ParseClientAgentFrontmatter([]byte(tt.input))
+			if gotOK != tt.wantOK {
+				t.Errorf("ParseClientAgentFrontmatter ok = %v, want %v (model=%q)", gotOK, tt.wantOK, gotModel)
+			}
+			if gotOK && gotModel != tt.wantModel {
+				t.Errorf("ParseClientAgentFrontmatter model = %q, want %q", gotModel, tt.wantModel)
 			}
 		})
 	}

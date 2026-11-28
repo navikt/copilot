@@ -431,12 +431,5 @@ func CheckConflict(targetPath, sourcePath string, isDir bool) (*Conflict, error)
 	if currentHash == newHash {
 		return nil, nil
 	}
-	if !isDir && IsAgentFile(targetPath) {
-		currentBase, err1 := StrippedAgentHash(targetPath)
-		newBase, err2 := StrippedAgentHash(sourcePath)
-		if err1 == nil && err2 == nil && currentBase == newBase {
-			return nil, nil
-		}
-	}
 	return &Conflict{Path: targetPath, Current: currentHash, New: newHash}, nil
 }

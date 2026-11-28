@@ -159,6 +159,9 @@ func TestCopyDir_Success(t *testing.T) {
 }
 
 func TestCheckConflict_ClientOwnedAgentFrontmatter(t *testing.T) {
+	// CheckConflict is used for untracked and conflicted files during install;
+	// it must still report a conflict when an agent file differs only in model:
+	// so installArtifact does not silently overwrite a local file without .orig.
 	tests := []struct {
 		name         string
 		fileName     string
@@ -167,25 +170,25 @@ func TestCheckConflict_ClientOwnedAgentFrontmatter(t *testing.T) {
 		wantConflict bool
 	}{
 		{
-			name:         "agent client adds model",
+			name:         "agent client adds model is still conflict for untracked install",
 			fileName:     "nav-pilot.agent.md",
 			source:       "---\nname: nav-pilot\n---\n\nBody\n",
 			target:       "---\nname: nav-pilot\nmodel: mai-code-2-flash\n---\n\nBody\n",
-			wantConflict: false,
+			wantConflict: true,
 		},
 		{
-			name:         "agent client removes model",
+			name:         "agent client removes model is still conflict for untracked install",
 			fileName:     "nav-pilot.agent.md",
 			source:       "---\nname: nav-pilot\nmodel: Claude Opus 5.5\n---\n\nBody\n",
 			target:       "---\nname: nav-pilot\n---\n\nBody\n",
-			wantConflict: false,
+			wantConflict: true,
 		},
 		{
-			name:         "agent client changes model",
+			name:         "agent client changes model is still conflict for untracked install",
 			fileName:     "nav-pilot.agent.md",
 			source:       "---\nname: nav-pilot\nmodel: Claude Opus 5.5\n---\n\nBody\n",
 			target:       "---\nname: nav-pilot\nmodel: mai-code-2-flash\n---\n\nBody\n",
-			wantConflict: false,
+			wantConflict: true,
 		},
 		{
 			name:         "agent body edit is conflict",
