@@ -200,18 +200,42 @@ func applyOpenCodeHooks(r domain.ResolvedConfig, env []string, cpltArgs []string
 	if w := cpltExecRootWarning(b.Bin); launcher == "cplt" && len(b.Post) > 0 && w != "" {
 		fmt.Fprintf(os.Stderr, "%s %s\n", domain.Yellow("⚠"), w)
 	}
+	pluginDir := filepath.Dir(plugin)
 	cpltArgs = append(cpltArgs,
-		"--allow-read", filepath.Dir(plugin),
+		"--allow-read", pluginDir,
 		cpltStateWriteFlag(), OpenCodeHookStateDir(),
 		"--pass-env", OpenCodeHooksEnv,
 		"--pass-env", HookStateDirEnv,
 		"--pass-env", ClientStartedEnv,
 		"--pass-env", MCPBlockedEnv)
+	if isOwnExecDir(pluginDir) {
+		cpltArgs = append(cpltArgs, "--allow-exec", pluginDir)
+	}
 	for _, d := range b.ReadDirs {
 		cpltArgs = append(cpltArgs, "--allow-read", d)
+		if isOwnExecDir(d) {
+			cpltArgs = append(cpltArgs, "--allow-exec", d)
+		}
 	}
 	env, checkFlags := withActionCheckServer(r, env)
 	return env, append(cpltArgs, checkFlags...)
+}
+
+// isOwnExecDir reports whether dir is an existing, non-symlink directory safe
+// to pass to cplt --allow-exec (never empty, "/" or $HOME).
+func isOwnExecDir(dir string) bool {
+	if dir == "" {
+		return false
+	}
+	clean := filepath.Clean(dir)
+	if clean == string(filepath.Separator) {
+		return false
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" && clean == filepath.Clean(home) {
+		return false
+	}
+	fi, err := os.Lstat(clean)
+	return err == nil && fi.IsDir()
 }
 
 // writeHooksBridgePlugin writes the plugin, only when it differs, so two

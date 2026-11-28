@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -206,5 +207,80 @@ func TestApplyOpenCodeHooksDropsRepoGatesWhenProjectConfigOff(t *testing.T) {
 		if !strings.Contains(got, "user-gate") || strings.Contains(got, "repo-gate") != wantRepo {
 			t.Errorf("%s: hooks = %s, want repo gate %v", env, got, wantRepo)
 		}
+	}
+}
+
+func allowExecDirs(args []string) []string {
+	var dirs []string
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == "--allow-exec" {
+			dirs = append(dirs, args[i+1])
+		}
+	}
+	return dirs
+}
+
+func TestAllowExecOwnScriptDirs(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
+	t.Setenv("NAV_PILOT_CONFIG", filepath.Join(home, ".nav-pilot", "config.toml"))
+
+	prev := OpenCodeHookBridge
+	t.Cleanup(func() { OpenCodeHookBridge = prev; versionCache.Delete("opencode") })
+
+	hooksDir := filepath.Join(home, ".copilot", "hooks")
+	if got := copilotHooksExecFlags(); got != nil {
+		t.Fatalf("copilotHooksExecFlags without dir = %v, want nil", got)
+	}
+	if err := os.MkdirAll(hooksDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := copilotHooksExecFlags(), []string{"--allow-exec", hooksDir}; !slices.Equal(got, want) {
+		t.Fatalf("copilotHooksExecFlags = %v, want %v", got, want)
+	}
+
+	missingDir := filepath.Join(home, ".copilot", "missing-hooks")
+	linkDir := filepath.Join(home, ".copilot", "symlink-hooks")
+	if err := os.Symlink(hooksDir, linkDir); err != nil {
+		t.Fatal(err)
+	}
+
+	OpenCodeHookBridge = func(domain.ResolvedConfig) HookBridge {
+		return HookBridge{
+			Post:     []BridgeHook{{Name: "r", Argv: []string{"/bin/true"}}},
+			ReadDirs: []string{hooksDir, missingDir, linkDir, home, "/"},
+		}
+	}
+
+	cases := []struct {
+		version string
+		want    []string
+	}{
+		{"1.18.35\n", []string{openCodePluginDir(), hooksDir}},
+		{"opencode v2.0.24\n", []string{filepath.Join(openCodePluginDir(), "v2"), hooksDir}},
+	}
+	for _, tc := range cases {
+		versionCache.Store("opencode", versionAnswer{tc.version, nil, time.Hour})
+		_, cpltArgs := applyOpenCodeHooks(domain.ResolvedConfig{}, nil, nil)
+		got := allowExecDirs(cpltArgs)
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%q: --allow-exec dirs = %v, want %v", strings.TrimSpace(tc.version), got, tc.want)
+		}
+		if slices.Contains(got, OpenCodeHookStateDir()) {
+			t.Errorf("%q: writable hook state dir must never get --allow-exec", strings.TrimSpace(tc.version))
+		}
+	}
+
+	// Symlink at ~/.copilot/hooks is refused.
+	if err := os.RemoveAll(hooksDir); err != nil {
+		t.Fatal(err)
+	}
+	target := t.TempDir()
+	if err := os.Symlink(target, hooksDir); err != nil {
+		t.Fatal(err)
+	}
+	if got := copilotHooksExecFlags(); got != nil {
+		t.Fatalf("copilotHooksExecFlags for symlink = %v, want nil", got)
 	}
 }

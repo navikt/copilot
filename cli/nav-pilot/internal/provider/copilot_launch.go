@@ -380,6 +380,7 @@ func LaunchCopilotResolved(resolved domain.ResolvedConfig) error {
 	var checkFlags []string
 	spec.env, checkFlags = withActionCheckServer(resolved, env)
 	spec.cpltArgs = append(checkFlags, ideBridgeFlags()...)
+	spec.cpltArgs = append(spec.cpltArgs, copilotHooksExecFlags()...)
 	if guard != nil {
 		// The prompt path for a local session is a 127.0.0.1 hop to the guard,
 		// which cplt blocks by default. Name the port so it survives — and so
@@ -502,6 +503,27 @@ func copilotLocalEnv(env []string, m local.Model, guardURL string) []string {
 // It doubles as the mark of such a session: nav-pilot's own hooks read it to
 // tell that the local guard already watches this session's tool calls.
 const LocalProviderAPIKey = "nav-pilot"
+
+// copilotHooksDir is where nav-pilot installs user-scope Copilot hooks and
+// their scripts (~/.copilot/hooks).
+func copilotHooksDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".copilot", "hooks")
+}
+
+// copilotHooksExecFlags returns --allow-exec for ~/.copilot/hooks when it
+// exists as a directory (navikt/cplt#1284). cplt keeps ~/.copilot/hooks on its
+// host-persistence deny list, so the agent cannot write there.
+func copilotHooksExecFlags() []string {
+	dir := copilotHooksDir()
+	if !isOwnExecDir(dir) {
+		return nil
+	}
+	return []string{"--allow-exec", dir}
+}
 
 // copilotSpec is the Tier 1 copilot launch, before the per-machine cpltArgs
 // (action check, IDE bridge, local guard port) LaunchCopilotResolved adds.

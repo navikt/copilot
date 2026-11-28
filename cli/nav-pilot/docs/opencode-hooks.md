@@ -17,7 +17,7 @@ Copilot CLI runs nav-pilot's hooks from `~/.copilot/hooks/` and `.github/hooks/c
 - The hooks to run go to the plugin as JSON in `NAV_PILOT_OPENCODE_HOOKS`:
   - the built-in hooks, with the same `key=value` settings their Copilot entries carry, because the sandbox denies `~/.nav-pilot`;
   - nav-pilot's own `preToolUse` entries, read from the user's Copilot hook files and from the repo's `copilot-hooks.json` (entries without the `navPilot` marker are the user's and are not read).
-- Under cplt, the launch passes the plugin's directory as `--allow-read` and the hook state directory (`…/opencode-hook-state`, via `NAV_PILOT_HOOK_STATE_DIR`) as `--allow-write`. When a user-scope gate is installed, `~/.copilot/hooks` is also `--allow-read`. The three variables are passed with `--pass-env`.
+- Under cplt, the launch passes the plugin's directory as `--allow-read` and `--allow-exec`, and the hook state directory (`…/opencode-hook-state`, via `NAV_PILOT_HOOK_STATE_DIR`) as `--allow-write` (or `--allow-write-state`). When a user-scope gate is installed, `~/.copilot/hooks` is also `--allow-read` and `--allow-exec`. The three variables are passed with `--pass-env`.
 - A plain `opencode` started without nav-pilot does not load the plugin.
 
 The plugin maps OpenCode's tools to the names and argument keys Copilot uses, because that is what the gates and their matchers expect:
