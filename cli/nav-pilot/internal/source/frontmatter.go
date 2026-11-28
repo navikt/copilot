@@ -222,6 +222,96 @@ func TransformPromptFrontmatter(fm []byte) []byte {
 	return StripFrontmatterKeys(fm, []string{"name"})
 }
 
+// ClientOwnedAgentFrontmatterKeys lists frontmatter keys that an AI client
+// (such as Copilot CLI's /subagents) may write into an installed agent file.
+// Sync preserves the client's value (or absence) for these keys instead of
+// treating the change as a conflict or overwriting it.
+var ClientOwnedAgentFrontmatterKeys = []string{"model"}
+
+// IsAgentFile reports whether path is an agent markdown file.
+func IsAgentFile(path string) bool {
+	return strings.HasSuffix(strings.ToLower(path), KindAgent.Suffix)
+}
+
+// StripClientAgentFrontmatter removes [ClientOwnedAgentFrontmatterKeys] from
+// an agent file's frontmatter, preserving the rest of the file verbatim.
+// Returns (data, false) when the file has no frontmatter.
+func StripClientAgentFrontmatter(data []byte) ([]byte, bool) {
+	fm, body, ok := SplitFrontmatter(data)
+	if !ok {
+		return data, false
+	}
+	return reassembleFrontmatter(StripFrontmatterKeys(fm, ClientOwnedAgentFrontmatterKeys), body), true
+}
+
+// MergeClientFrontmatter updates sourceData while keeping localData's values
+// for [ClientOwnedAgentFrontmatterKeys]. When the source itself sets one of
+// those keys (such as `model`), the client's value wins — including when the
+// client removed the key, in which case it stays absent.
+func MergeClientFrontmatter(sourceData, localData []byte) []byte {
+	srcFM, srcBody, srcHasFM := SplitFrontmatter(sourceData)
+	if !srcHasFM {
+		return sourceData
+	}
+	localFM, _, localHasFM := SplitFrontmatter(localData)
+
+	// Strip client-owned keys from source first so the client's value (or
+	// absence) always wins over the source's value.
+	mergedFM := StripFrontmatterKeys(srcFM, ClientOwnedAgentFrontmatterKeys)
+	if localHasFM {
+		if clientLines := extractFrontmatterKeys(localFM, ClientOwnedAgentFrontmatterKeys); len(clientLines) > 0 {
+			mergedFM = append(mergedFM, clientLines...)
+		}
+	}
+	return reassembleFrontmatter(mergedFM, srcBody)
+}
+
+func extractFrontmatterKeys(fm []byte, keys []string) []byte {
+	if len(keys) == 0 || len(fm) == 0 {
+		return nil
+	}
+	keySet := make(map[string]bool, len(keys))
+	for _, k := range keys {
+		keySet[k] = true
+	}
+
+	lines := bytes.Split(fm, []byte("\n"))
+	var out [][]byte
+	taking := false
+	for _, line := range lines {
+		trimmed := bytes.TrimRight(line, " \t")
+		if len(trimmed) > 0 && trimmed[0] != ' ' && trimmed[0] != '\t' {
+			taking = false
+			if colonIdx := bytes.IndexByte(trimmed, ':'); colonIdx > 0 {
+				if keySet[string(trimmed[:colonIdx])] {
+					taking = true
+					out = append(out, line)
+				}
+			}
+		} else if taking && len(trimmed) > 0 {
+			out = append(out, line)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return append(bytes.Join(out, []byte("\n")), '\n')
+}
+
+// reassembleFrontmatter joins frontmatter and body without inserting an extra
+// blank line, so round-tripping through [SplitFrontmatter] is exact.
+func reassembleFrontmatter(fm, body []byte) []byte {
+	var buf bytes.Buffer
+	buf.WriteString("---\n")
+	buf.Write(fm)
+	if len(fm) > 0 && fm[len(fm)-1] != '\n' {
+		buf.WriteByte('\n')
+	}
+	buf.WriteString("---\n")
+	buf.Write(body)
+	return buf.Bytes()
+}
+
 // Reassemble combines frontmatter and body back into a complete file.
 // If fm is nil or empty, returns just the body.
 func Reassemble(fm, body []byte) []byte {

@@ -2,6 +2,12 @@
 
 Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner, prompts og samlinger.
 
+## 2026-11-28
+
+### `nav-pilot sync` beholder modellvalg fra klienten
+
+- **`nav-pilot sync` og `nav-pilot doctor`**: Når en klient (som `/subagents` i Copilot CLI) setter eller fjerner `model:` i frontmatteren til en installert agentfil, og det er den eneste endringen i filen, oppdaterer `nav-pilot sync` filen fra kilden uten å melde konflikt og beholder klientens valg. Andre endringer i agentfilen håndteres som før. `nav-pilot doctor` viser når modellen er satt av klienten (#3154).
+
 ## 2026-11-26
 
 ### nav-pilot-agenten ser MCP-serverne dine

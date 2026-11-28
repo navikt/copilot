@@ -72,6 +72,46 @@ func NormalizedFileHash(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil))[:16], nil
 }
 
+// StrippedAgentHash hashes an agent file after stripping
+// [ClientOwnedAgentFrontmatterKeys] and normalizing markdown content.
+func StrippedAgentHash(path string) (string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	stripped, _ := StripClientAgentFrontmatter(data)
+	return BytesHash(NormalizeMarkdown(stripped)), nil
+}
+
+// WriteFileAtomic writes data to dst atomically via temp file + rename,
+// refusing symlinks within boundary.
+func WriteFileAtomic(dst string, data []byte, boundary string) error {
+	if err := CheckSymlink(dst, boundary); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(dst), ".nav-pilot-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	tmp.Close()
+
+	return os.Rename(tmpPath, dst)
+}
+
 // OrigSuffix marks the copy of a locally edited file that nav-pilot saved
 // before replacing it. It is the user's, not part of the artifact: [DirHash]
 // leaves it out and [CopyDir] leaves it in place.
@@ -390,6 +430,13 @@ func CheckConflict(targetPath, sourcePath string, isDir bool) (*Conflict, error)
 	}
 	if currentHash == newHash {
 		return nil, nil
+	}
+	if !isDir && IsAgentFile(targetPath) {
+		currentBase, err1 := StrippedAgentHash(targetPath)
+		newBase, err2 := StrippedAgentHash(sourcePath)
+		if err1 == nil && err2 == nil && currentBase == newBase {
+			return nil, nil
+		}
 	}
 	return &Conflict{Path: targetPath, Current: currentHash, New: newHash}, nil
 }

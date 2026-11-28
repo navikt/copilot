@@ -401,3 +401,46 @@ func TestOpenCodeToolPermission(t *testing.T) {
 		}
 	}
 }
+
+func TestMergeClientFrontmatter(t *testing.T) {
+	tests := []struct {
+		name   string
+		source string
+		local  string
+		want   string
+	}{
+		{
+			name:   "client sets model, source has none",
+			source: "---\nname: nav-pilot\ndescription: v2\n---\n\nBody v2\n",
+			local:  "---\nname: nav-pilot\ndescription: v1\nmodel: mai-code-2-flash\n---\n\nBody v1\n",
+			want:   "---\nname: nav-pilot\ndescription: v2\nmodel: mai-code-2-flash\n---\n\nBody v2\n",
+		},
+		{
+			name:   "client removes model, source has model",
+			source: "---\nname: nav-pilot\nmodel: Claude Opus 5.5\n---\n\nBody v2\n",
+			local:  "---\nname: nav-pilot\n---\n\nBody v1\n",
+			want:   "---\nname: nav-pilot\n---\n\nBody v2\n",
+		},
+		{
+			name:   "source sets model, client value wins",
+			source: "---\nname: nav-pilot\nmodel: Claude Opus 5.5\n---\n\nBody v2\n",
+			local:  "---\nname: nav-pilot\nmodel: mai-code-2-flash\n---\n\nBody v1\n",
+			want:   "---\nname: nav-pilot\nmodel: mai-code-2-flash\n---\n\nBody v2\n",
+		},
+		{
+			name:   "source has no frontmatter",
+			source: "Plain body v2\n",
+			local:  "---\nmodel: mai-code-2-flash\n---\n\nBody v1\n",
+			want:   "Plain body v2\n",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := string(MergeClientFrontmatter([]byte(tt.source), []byte(tt.local)))
+			if got != tt.want {
+				t.Errorf("MergeClientFrontmatter:\ngot:  %q\nwant: %q", got, tt.want)
+			}
+		})
+	}
+}

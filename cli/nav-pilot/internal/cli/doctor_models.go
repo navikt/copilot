@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -228,6 +229,7 @@ func reportModelPins() (scope *InstallScope, pins []pinnedModel, catalogue []str
 		return nil, nil, nil
 	}
 	pins = installedModelPins(scope)
+	defer reportClientAgentModels(os.Stdout, scope)
 	if len(pins) == 0 {
 		fmt.Printf("    %s No installed agent pins a model (all inherit the client's)\n", green("✓"))
 		return
@@ -296,4 +298,52 @@ func reportModelPins() (scope *InstallScope, pins []pinnedModel, catalogue []str
 // matching against the state file's own path form.
 func relPathForAgent(scope *InstallScope, name string) string {
 	return scope.RelPath(source.KindAgent.Dir, name+source.KindAgent.Suffix)
+}
+
+type clientAgentModel struct {
+	Agent string
+	Model string
+}
+
+// clientAgentModels returns tracked agents whose only local change from what
+// nav-pilot installed is a client-set `model:` frontmatter key.
+func clientAgentModels(scope *InstallScope) []clientAgentModel {
+	if scope == nil {
+		return nil
+	}
+	state, err := readScopedState(scope)
+	if err != nil || state == nil {
+		return nil
+	}
+	var out []clientAgentModel
+	for _, f := range state.Files {
+		if !isClientOnlyAgentEdit(scope.RootDir, f) {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(scope.RootDir, f.Path))
+		if err != nil {
+			continue
+		}
+		fm, _, ok := source.SplitFrontmatter(data)
+		if !ok {
+			continue
+		}
+		model, found := source.ExtractFrontmatterValue(fm, "model")
+		if !found || model == "" {
+			continue
+		}
+		_, agent := artifactOfPath(f.Path)
+		if agent == "" {
+			agent = strings.TrimSuffix(filepath.Base(f.Path), source.KindAgent.Suffix)
+		}
+		out = append(out, clientAgentModel{Agent: agent, Model: model})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Agent < out[j].Agent })
+	return out
+}
+
+func reportClientAgentModels(w io.Writer, scope *InstallScope) {
+	for _, m := range clientAgentModels(scope) {
+		fmt.Fprintf(w, "    %s %s: model set by client: %s\n", dim("-"), m.Agent, m.Model)
+	}
 }
