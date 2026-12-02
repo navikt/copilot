@@ -16,7 +16,7 @@
         "ui"
       ],
       "filePath": "agents/accessibility.agent.md",
-      "contentHash": "03d2ec6ccc4a2101b95b549546e4b42b610282cd6b370dcc25369b25df72f770",
+      "contentHash": "58c52471139c6f721e6f951f96e007b4178e559a0ce796573ac5315ceb5aac72",
       "useCases": [
         "Converting Tailwind to Aksel tokens",
         "Responsive layouts"
@@ -75,7 +75,7 @@
       "displayName": "@forfatter",
       "description": "Norsk teknisk redaktør, tekstforfatter eller innholdsdesigner: klarspråk, KI-markører, anglisismer, fagtermer, mikrotekst.",
       "filePath": "agents/forfatter.agent.md",
-      "contentHash": "81d4560449214a21214d98a7a50847f0f2cb5e1372a24d1071a404ed8c3042e6",
+      "contentHash": "d1af966a1482ea025f806f2bd4d83b6acdc52a3c0fcf393bfb5f98b5c882177d",
       "useCases": [
         "Adding PostgreSQL/Kafka",
         "Creating Kafka event consumers",
@@ -140,7 +140,7 @@
         "infrastructure"
       ],
       "filePath": "agents/nav-pilot.agent.md",
-      "contentHash": "c4a2067e7b34ece25fcbef82b998f74a286b81b48ee3aae0dace335200669dc9",
+      "contentHash": "8f07c63c6265339f62d9881cbf19678bf20a77be03e6eb19b50666c971a72e9a",
       "useCases": [
         "Adding PostgreSQL/Kafka",
         "Troubleshooting deployments",
@@ -220,7 +220,7 @@
         "vulnerability"
       ],
       "filePath": "agents/security-champion.agent.md",
-      "contentHash": "fb9fd0c8f1432dad316ef6d9b4ec56074f4bf335dd6f63c46666776360ab6ba8",
+      "contentHash": "75f3acba9ed456a1cbb187669d7c2d11d4a8f7f762c123f1ed8f9a03b70c4f86",
       "useCases": [
         "Creating .nais/app.yaml manifests",
         "Azure AD integration",
@@ -487,7 +487,7 @@
       "type": "prompt",
       "name": "golang-service",
       "displayName": "#golang-service",
-      "description": "Scaffold ein Go HTTP-teneste med NAIS-mønster, pgx, sqlc og slog",
+      "description": "Scaffold en Go HTTP-tjeneste med NAIS-mønster, pgx, sqlc og slog",
       "tags": [
         "nais",
         "kubernetes",
@@ -495,7 +495,7 @@
         "infrastructure"
       ],
       "filePath": "prompts/golang-service.prompt.md",
-      "contentHash": "42a31083e83b52eaa6dd970b8921c6c3be1d82516c96ba747d6042f9ffb3462c",
+      "contentHash": "79b4fa72f05c31dfafb503be9fd3808b9b0c32c9e8c9c9be74e44262c22e861e",
       "installUrl": "vscode:chat-prompt/install?url=https://raw.githubusercontent.com/navikt/copilot/main/prompts/golang-service.prompt.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/prompts/golang-service.prompt.md"
     },
@@ -519,9 +519,9 @@
       "type": "prompt",
       "name": "ktor-endpoint",
       "displayName": "#ktor-endpoint",
-      "description": "Generer ein Ktor-rute med autentisering, validering og feilhåndtering",
+      "description": "Generer en Ktor-rute med autentisering, validering og feilhåndtering",
       "filePath": "prompts/ktor-endpoint.prompt.md",
-      "contentHash": "19f9709a094b034ea627f41a0febaf1ab1d51cf59b8832aae0587842c9375da7",
+      "contentHash": "90dbedfe564b5098b47c00bcf2980d318ebfe2b84f5bfcbe47c087e06767065a",
       "installUrl": "vscode:chat-prompt/install?url=https://raw.githubusercontent.com/navikt/copilot/main/prompts/ktor-endpoint.prompt.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/prompts/ktor-endpoint.prompt.md"
     },
@@ -537,7 +537,7 @@
         "infrastructure"
       ],
       "filePath": "prompts/nais-manifest.prompt.md",
-      "contentHash": "2fd90d5d10e9b31d36d99c03080e1edcf084279275fe3c84a0690e0c8b6eaa93",
+      "contentHash": "887655a1d3848e14eef32e81949a9e791fcba6a5b9287cee4eed2daacf59fb18",
       "installUrl": "vscode:chat-prompt/install?url=https://raw.githubusercontent.com/navikt/copilot/main/prompts/nais-manifest.prompt.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/prompts/nais-manifest.prompt.md"
     },
@@ -767,7 +767,7 @@
       "displayName": "ktor-scaffold",
       "description": "Scaffold et nytt Ktor-prosjekt med Kotliquery, Flyway, Koin og Nais-konfigurasjon",
       "filePath": "skills/ktor-scaffold/SKILL.md",
-      "contentHash": "2cd6b7744d5b595542746e77b6a2232655430a7cd4f0b5037894ecc25cba493f",
+      "contentHash": "20dce73ecfec623324740bb2fe07a9ccae70a48904f85a7a4ac853e81891fc2d",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/ktor-scaffold/SKILL.md"
     },
@@ -1105,7 +1105,7 @@
       "displayName": "security-review",
       "description": "Bruk før commit, push eller pull request for å sjekke at koden er trygg å merge",
       "filePath": "skills/security-review/SKILL.md",
-      "contentHash": "1ca2b3675d0e6d097a669d08fa88185197cf9b7d5c648808a286ec8f4ce75d0a",
+      "contentHash": "1b137235e81d8d3ad82d8af8af6821165a1cc9a7b6de82044d7ba1d24e623727",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/security-review/SKILL.md"
     },
@@ -1115,7 +1115,7 @@
       "displayName": "spring-boot-scaffold",
       "description": "Scaffold et nytt Spring Boot Kotlin-prosjekt med Nais-konfigurasjon, Flyway og standard Nav-mønstre",
       "filePath": "skills/spring-boot-scaffold/SKILL.md",
-      "contentHash": "7c6a02e8c2cff43d0bac13804b564aa4b3aa789dec25aa3cefd4b9bd71659ce6",
+      "contentHash": "21b0abb29bf78265d65d75fc4d3ffff72a325bed6b05e35abc9f9285da46ca53",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/spring-boot-scaffold/SKILL.md"
     },

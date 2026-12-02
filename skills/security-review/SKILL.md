@@ -92,7 +92,7 @@ spec:
         - host: api.external-service.no  # only if strictly necessary
 ```
 
-## OWASP Top 10 Checks
+## OWASP Top 10:2025 Checks
 
 ### A01: Broken Access Control
 
@@ -113,7 +113,7 @@ fun getVedtak(@PathVariable id: UUID): ResponseEntity<VedtakDTO> {
 fun getVedtak(@PathVariable id: UUID) = vedtakService.findById(id)
 ```
 
-### A03: Injection
+### A05: Injection
 
 ```kotlin
 // ✅ Correct — parameterized query
@@ -123,7 +123,7 @@ jdbcTemplate.query("SELECT * FROM bruker WHERE fnr = ?", mapper, fnr)
 jdbcTemplate.query("SELECT * FROM bruker WHERE fnr = '$fnr'", mapper)
 ```
 
-### A05: Security Misconfiguration
+### A02: Security Misconfiguration
 
 ```kotlin
 // ✅ Correct — CORS only for known domains
@@ -138,7 +138,7 @@ fun corsFilter() = CorsFilter(CorsConfiguration().apply {
 allowedOrigins = listOf("*")
 ```
 
-### A07: Cross-Site Scripting (XSS)
+### A05: Injection — Cross-Site Scripting (XSS)
 
 ```tsx
 // ✅ Correct — React escapes automatically
@@ -148,7 +148,7 @@ allowedOrigins = listOf("*")
 <div dangerouslySetInnerHTML={{ __html: userInput }} />
 ```
 
-### A08: Insecure Deserialization
+### A08: Software or Data Integrity Failures — Insecure Deserialization
 
 ```kotlin
 // ✅ Correct — validate input after deserialization
@@ -164,7 +164,7 @@ objectMapper.apply {
 }
 ```
 
-### A09: Logging & Monitoring
+### A09: Security Logging and Alerting Failures
 
 ```kotlin
 // ✅ Correct — structured logging with correlation ID, no PII

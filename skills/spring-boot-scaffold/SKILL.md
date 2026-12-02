@@ -228,7 +228,7 @@ RUN gradle dependencies --no-daemon
 COPY src ./src
 RUN gradle bootJar --no-daemon
 
-FROM gcr.io/distroless/java21-debian12:nonroot
+FROM europe-north1-docker.pkg.dev/cgr-nav/pull-through/nav.no/jre:openjdk-21
 WORKDIR /app
 COPY --from=build /app/build/libs/*.jar app.jar
 ENTRYPOINT ["java", "-jar", "app.jar"]

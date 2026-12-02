@@ -112,12 +112,12 @@ Ordlista over termer som alltid står på engelsk, og over de som er greie på n
 
 ### Sammensatte ord med engelske termer
 
-Bruk bindestrek:
+Skriv vanlige sammensetninger i ett ord. Bruk bindestrek etter forkortelser og egennavn:
 
 ```
-✅ image-bygg, bug-backlog, CI-pipeline, deploy-steg
+✅ imagebygg, deploysteg, CI-pipeline, PR-er
 ✅ Postgres-operatoren, Kafka-topicet, GitHub-repoet
-❌ Postgres operatoren, Kafka topicet, GitHub repoet (særskrivingsfeil)
+❌ image-bygg, deploy-steg, Postgres operatoren, Kafka topicet, GitHub repoet (særskrivingsfeil)
 ```
 
 ## Anglisismer

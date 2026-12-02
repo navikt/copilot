@@ -1,6 +1,6 @@
 ---
 name: ktor-scaffold
-description: Scaffold eit nytt Ktor-prosjekt med Kotliquery, Flyway, Koin og Nais-konfigurasjon
+description: Scaffold et nytt Ktor-prosjekt med Kotliquery, Flyway, Koin og Nais-konfigurasjon
 license: MIT
 compatibility: Kotlin with Ktor on Nais
 metadata:
@@ -61,7 +61,7 @@ my-service/
 
 ```toml
 [versions]
-kotlin = "2.3.20"
+kotlin = "2.4.21"
 ktor = "3.4.2"
 kotliquery = "1.9.1"
 hikaricp = "7.0.2"
@@ -110,7 +110,7 @@ mock-oauth2-server = { module = "no.nav.security:mock-oauth2-server", version.re
 
 ```kotlin
 plugins {
-    kotlin("jvm") version "2.1.10"
+    kotlin("jvm") version "2.4.21"
     id("com.gradleup.shadow") version "9.0.0-beta6"
 }
 
