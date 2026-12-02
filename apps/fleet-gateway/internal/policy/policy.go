@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Audit display caps: method and tool length, and tools/call names listed per batch.
@@ -257,37 +258,40 @@ func rpcMethodTool(rawMethod, params json.RawMessage) (method, tool string, ambi
 	if len(params) == 0 {
 		return method, "", false
 	}
-	tool, ambiguous = paramString(params, "name")
+	tool, _, ambiguous = paramString(params, "name")
 	return method, tool, ambiguous
 }
 
 // paramString reads params[key] as a string. ambiguous is set for a
-// case-variant or duplicate key; a missing or non-string value reads as "".
-func paramString(params json.RawMessage, key string) (val string, ambiguous bool) {
+// case-variant or duplicate key. A missing value reads as "" with isString
+// true; a present non-string value reads as "" with isString false.
+func paramString(params json.RawMessage, key string) (val string, isString, ambiguous bool) {
 	dec := json.NewDecoder(bytes.NewReader(params))
 	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
-		return "", false
+		return "", true, false
 	}
 	var skip, raw json.RawMessage
 	var seen bool
 	for dec.More() {
 		k, err := dec.Token()
 		if err != nil {
-			return "", false
+			return "", true, false
 		}
 		if auditKeyAmbiguous(k, key, &seen) {
-			return "", true
+			return "", true, true
 		}
 		dst := &skip
 		if k == key {
 			dst = &raw
 		}
 		if dec.Decode(dst) != nil {
-			return "", false
+			return "", true, false
 		}
 	}
-	_ = json.Unmarshal(raw, &val)
-	return val, false
+	if raw == nil {
+		return "", true, false
+	}
+	return val, string(raw) != "null" && json.Unmarshal(raw, &val) == nil, false
 }
 
 // Extensions are the MCP extensions a route opts into in the fleet-control
@@ -314,17 +318,25 @@ func extensionDecision(body []byte, ext Extensions) string {
 		}
 		var method string
 		_ = json.Unmarshal(m, &method)
-		switch strings.ToLower(sanitizeAuditMethod(method)) {
-		case "skills/list", "skills/get", "resources/directory/read":
+		method = sanitizeAuditMethod(method)
+		switch {
+		case hasPrefixFold(method, "skills/") || strings.EqualFold(method, "resources/directory/read"):
 			if !ext.Skills {
 				return ReasonExtension
 			}
-		case "resources/read":
-			uri, ambiguous := paramString(params, "uri")
-			if ambiguous {
+		case strings.EqualFold(method, "resources/read"):
+			uri, isString, ambiguous := paramString(params, "uri")
+			if ambiguous || !isString {
 				return ReasonAmbiguous
 			}
-			if !ext.Apps && strings.HasPrefix(strings.ToLower(strings.TrimSpace(uri)), "ui:") {
+			// Upstream may trim spaces or control characters before it parses the scheme.
+			uri = strings.Map(func(r rune) rune {
+				if unicode.IsControl(r) || unicode.IsSpace(r) {
+					return -1
+				}
+				return r
+			}, uri)
+			if !ext.Apps && hasPrefixFold(uri, "ui:") {
 				return ReasonExtension
 			}
 		}
@@ -525,6 +537,19 @@ func sanitizeAuditMethod(method string) string {
 		b.WriteRune(r)
 	}
 	return b.String()
+}
+
+// hasPrefixFold is strings.HasPrefix under Unicode case folding, as
+// strings.EqualFold, so U+017F matches s.
+func hasPrefixFold(s, prefix string) bool {
+	for _, p := range prefix {
+		r, n := utf8.DecodeRuneInString(s)
+		if n == 0 || !strings.EqualFold(string(r), string(p)) {
+			return false
+		}
+		s = s[n:]
+	}
+	return true
 }
 
 // ProtocolVersion caps MCP-Protocol-Version at 32 bytes and quotes it like
