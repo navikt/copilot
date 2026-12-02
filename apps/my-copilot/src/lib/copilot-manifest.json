@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T15:01:56.358Z",
+  "generatedAt": "2026-12-02T15:11:32.466Z",
   "items": [
     {
       "id": "accessibility-agent",
@@ -575,7 +575,7 @@
       "filePath": ".github/instructions/kotlin.instructions.md",
       "repoPath": "instructions/kotlin.instructions.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/kotlin.instructions.md",
-      "contentHash": "fa1ef11a38871b512d0d65577f4a132de6c054abd932d48a2244974f235480dc",
+      "contentHash": "25fd1dc64410c4238d5edd6180b3e9ae2dc65a7f1dc8bb03115c94990a0c9bd0",
       "installUrl": "/install/instructions?url=vscode%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fkotlin.instructions.md",
       "insidersInstallUrl": "/install/instructions?url=vscode-insiders%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fkotlin.instructions.md",
       "applyTo": "**/*.kt",

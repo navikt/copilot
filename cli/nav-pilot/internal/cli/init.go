@@ -133,7 +133,7 @@ func templateAgentsMD(ds DetectedStack) string {
 	}
 	if ds.Node {
 		pm := nodePackageManager(ds.RepoDir)
-		b.WriteString(pm + " test" + strings.Repeat(" ", 15-len(pm)) + "# Run tests\n")
+		b.WriteString(pm + " run test" + strings.Repeat(" ", 11-len(pm)) + "# Run tests\n")
 		b.WriteString(pm + " run build" + strings.Repeat(" ", 10-len(pm)) + "# Build\n")
 		b.WriteString(pm + " run lint" + strings.Repeat(" ", 11-len(pm)) + "# Lint\n")
 	}
@@ -235,7 +235,7 @@ func templateReviewInstructions(ds DetectedStack) string {
 	if ds.Kotlin {
 		b.WriteString("## Kotlin\n\n")
 		b.WriteString("- Parameterized SQL queries (`?` or named params), never string concatenation\n")
-		b.WriteString("- Use Kotest matchers (`shouldBe`) in tests\n")
+		b.WriteString("- Use the test and assertion libraries the repo already uses\n")
 		b.WriteString("- Prefer sealed classes for state modeling\n\n")
 	}
 	if ds.Node {

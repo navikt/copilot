@@ -152,9 +152,10 @@ class ResourceRepositoryExposed(private val db: Database) : ResourceRepository {
     }
 }
 
+val db = Database.connect(PostgresDataSourceBuilder.dataSource)
 ```
 
-Exposed's `transaction {}` is thread-bound too. From coroutines, use `newSuspendedTransaction(Dispatchers.IO, db) {}`, not `transaction {}`.
+Exposed's `transaction {}` is thread-bound too and blocks the thread when called from a coroutine. In coroutines on Exposed 1.x, use `withContext(Dispatchers.IO) { suspendTransaction(db) { } }`; on 0.x the name is `newSuspendedTransaction`.
 
 ### Transaction Patterns
 
@@ -457,7 +458,7 @@ logger.error(exception) { "Failed to process event" }
 
 ### Testing
 
-Use Kotest for test structure and assertions, and `TestRapid` for rivers:
+Use the repo's test library (Kotest below), and `TestRapid` for rivers:
 
 ```kotlin
 class ServiceTest {
@@ -764,7 +765,7 @@ class ResourceRepositorySliceTest {
 
 ### ✅ Always
 
-- Use Flyway for database migrations, with versioned scripts
+- Versioned SQL migrations with the repo's tool, e.g. Flyway
 - Preserve existing code structure when making targeted fixes — don't rename, restructure, or refactor working code beyond the task at hand
 
 ### ⚠️ Ask First

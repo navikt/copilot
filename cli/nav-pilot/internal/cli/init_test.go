@@ -83,15 +83,27 @@ func TestDetectStack(t *testing.T) {
 }
 
 func TestNodePackageManager(t *testing.T) {
-	dir := t.TempDir()
-	if got := nodePackageManager(dir); got != "npm" {
-		t.Errorf("no lockfile: got %q, want npm", got)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "pnpm-lock.yaml"), nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if got := nodePackageManager(dir); got != "pnpm" {
-		t.Errorf("pnpm-lock.yaml: got %q, want pnpm", got)
+	for _, tc := range []struct{ lockfile, want string }{
+		{"pnpm-lock.yaml", "pnpm"},
+		{"yarn.lock", "yarn"},
+		{"bun.lock", "bun"},
+		{"bun.lockb", "bun"},
+		{"package-lock.json", "npm"},
+		{"", "npm"},
+	} {
+		dir := t.TempDir()
+		if tc.lockfile != "" {
+			if err := os.WriteFile(filepath.Join(dir, tc.lockfile), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := nodePackageManager(dir); got != tc.want {
+			t.Errorf("%q: got %q, want %q", tc.lockfile, got, tc.want)
+		}
+		out := templateAgentsMD(DetectedStack{Name: "x", Node: true, RepoDir: dir})
+		if !strings.Contains(out, tc.want+" run test") {
+			t.Errorf("%q: AGENTS.md lacks %q run test", tc.lockfile, tc.want)
+		}
 	}
 }
 
