@@ -429,7 +429,7 @@
       "type": "instruction",
       "name": "testing-typescript",
       "displayName": "Testing/Typescript Development",
-      "description": "TypeScript-specific test patterns for Nav: Vitest, mocking, async, and React component testing.",
+      "description": "TypeScript-specific test patterns for Nav: mocking, async, and React component testing. The examples use Vitest and Testing Library.",
       "tags": [
         "testing",
         "jest",
@@ -437,7 +437,7 @@
         "quality"
       ],
       "filePath": "instructions/testing-typescript.instructions.md",
-      "contentHash": "cca7d67dbf6e87ac523087816177af84beef3218086291ef2fb23ea92b2f5087",
+      "contentHash": "257ccf9c1d34e1f286cbae008e1eb1588628c13c9d08645d58f530110277a114",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/testing-typescript.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/testing-typescript.instructions.md"
     },
@@ -1101,7 +1101,7 @@
       "displayName": "rust-development",
       "description": "Idiomatisk Rust-utvikling med cargo, clippy, error handling, async/tokio, unsafe og testing",
       "filePath": "skills/rust-development/SKILL.md",
-      "contentHash": "1b98a4c1653e164a2ca4acad3c2f5d8ce0c72f07b2bee6ca3418ca99cc2df2f3",
+      "contentHash": "cfd3894c2721b6f6f52a218968efcaa2278fa3369d7fc68afb8a6b181021ba61",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/rust-development/SKILL.md"
     },

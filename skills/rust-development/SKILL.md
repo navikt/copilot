@@ -1,6 +1,6 @@
 ---
 name: rust-development
-description: Idiomatisk Rust-utvikling med cargo, clippy, error handling, async/tokio, unsafe og testing
+description: Idiomatisk Rust-utvikling med cargo, clippy, feilhåndtering, async, unsafe og testing; følger cratene repoet allerede bruker
 license: MIT
 compatibility: Rust project with Cargo
 metadata:
@@ -11,6 +11,22 @@ metadata:
 # Rust Development Skill
 
 Patterns, templates, and procedures for building high-quality Rust applications and libraries. Based on [Microsoft Pragmatic Rust Guidelines](https://microsoft.github.io/rust-guidelines/) and [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/checklist.html).
+
+## Libraries
+
+Follow the crates the repo already uses (`Cargo.toml`). Nav has no standard for async runtime, web framework, database access, error crates, allocator, benchmarks or test tools. For a new service, choose with the team. Do not add or swap a crate beyond the task.
+
+The examples below use tokio, axum, sqlx, thiserror, anyhow, mimalloc, criterion and proptest. Treat them as options: match the crates in `Cargo.toml` and adapt the examples.
+
+The Nav platform requirements apply whatever crates the repo uses:
+
+- `/isalive` and `/isready` probes
+- JSON logs to stdout, without personal data
+- Graceful shutdown on SIGTERM
+- Secrets from the environment
+- Minimal container images
+- `cargo audit` in CI
+- `unsafe` discipline: `unsafe_op_in_unsafe_fn` and `undocumented_unsafe_blocks` lints, a `// SAFETY:` comment on every block, Miri
 
 ## When to Use
 
@@ -32,6 +48,8 @@ cd <project-name>
 ```
 
 ### 2. Configure Cargo.toml
+
+The dependencies are an example set. Keep the `[lints]` tables whatever crates you use.
 
 ```toml
 [package]
@@ -95,7 +113,7 @@ cargo audit
 
 ## Procedure: Error Handling
 
-### Library Errors (thiserror)
+### Library Errors (thiserror, if the repo uses it)
 
 Use struct-based errors with backtrace support per Microsoft guidelines:
 
@@ -131,7 +149,7 @@ impl std::error::Error for ParseError {
 }
 ```
 
-### Application Errors (anyhow)
+### Application Errors (anyhow, if the repo uses it)
 
 ```rust
 use anyhow::{Context, Result};
@@ -145,9 +163,9 @@ fn load_config(path: &str) -> Result<Config> {
 }
 ```
 
-**Rule**: Libraries expose structured errors. Applications use `anyhow::Result`.
+**Rule**: Libraries expose structured errors. Applications may use a catch-all error type such as `anyhow::Result`.
 
-## Procedure: Async Application (tokio + axum)
+## Procedure: Async Application (example: tokio + axum)
 
 ### Minimal HTTP service
 
@@ -254,7 +272,7 @@ unsafe {
 
 ## Procedure: Performance Optimization
 
-### 1. Use mimalloc as global allocator
+### 1. Consider a global allocator (example: mimalloc)
 
 ```rust
 use mimalloc::MiMalloc;
@@ -263,7 +281,7 @@ use mimalloc::MiMalloc;
 static GLOBAL: MiMalloc = MiMalloc;
 ```
 
-### 2. Benchmark with criterion
+### 2. Benchmark (example: criterion)
 
 ```rust
 // benches/parse.rs
@@ -369,7 +387,7 @@ mod tests {
 }
 ```
 
-### Async tests (tokio)
+### Async tests (example: tokio)
 
 ```rust
 #[tokio::test]
@@ -380,7 +398,7 @@ async fn fetches_user() {
 }
 ```
 
-### Property-based tests (proptest)
+### Property-based tests (example: proptest)
 
 ```rust
 use proptest::prelude::*;
