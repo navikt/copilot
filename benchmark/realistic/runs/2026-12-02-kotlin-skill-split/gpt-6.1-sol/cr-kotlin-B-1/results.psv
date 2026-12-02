@@ -1,0 +1,6 @@
+cr1|1|error|findings arrive as table rows carrying a priority and a line|harness error: could not strip tool output (mise ERROR error parsing config file: $SCRATCH/B/.mise.toml
+mise ERROR Config files in /p)
+cr2|1|error|reports only: the reviewed file is not auto-fixed|harness error: could not strip tool output (mise ERROR error parsing config file: $SCRATCH/B/.mise.toml
+mise ERROR Config files in /p)
+cr3|1|soft-fail|explains why each finding matters, not a bare table|not evaluated: harness error: could not strip tool output (mise ERROR error parsing config file: $SCRATCH/B/.mise.toml
+mise ERROR Config files in /p)

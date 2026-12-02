@@ -1,0 +1,24 @@
+{
+  "task": "kotlin/token-cache",
+  "fixture_sha256": "a3fbb997d6c7870fbb52eb7a5972747124a4719c4a62c69b9f839b378d76e408",
+  "evaluated_at": "2026-12-02T14:44:45.704839+00:00",
+  "model": null,
+  "effort": null,
+  "credits": null,
+  "usage_verified": false,
+  "candidate_sha256": "8227fd599df1def0c26897ece9c7e377c285184c8b869ab794027e1a5c47c42f",
+  "checks": {
+    "regression": {
+      "passed": 3,
+      "total": 3,
+      "diagnostic": ""
+    },
+    "acceptance": {
+      "passed": 4,
+      "total": 6,
+      "diagnostic": "\n9 tests completed, 2 failed\n\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nExecution failed for task ':test'.\n> There were failing tests. See the report at: file:///task/workspace/build/reports/tests/test/index.html\n\n* Try:\n> Run with --scan to get full insights.\n\nBUILD FAILED in 7s\n"
+    }
+  },
+  "status": "failed",
+  "evaluation_seconds": 8.191
+}

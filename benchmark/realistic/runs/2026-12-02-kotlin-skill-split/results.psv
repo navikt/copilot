@@ -1,0 +1,17 @@
+model|fixture|arm|n|valid|pass|invalid|pass_ci95|median_credits|skill_opened|instructions_opened_by_tool
+gpt-6.1-sol|cr-kotlin|A|5|4|4|1|40-100 %|9.701|0/5|4/5
+gpt-6.1-sol|cr-kotlin|B|5|4|4|1|40-100 %|9.965|2/5|2/5
+gpt-6.1-sol|kotlin-cursor-debug|A|3|3|3|0|29-100 %|13.232|0/3|3/3
+gpt-6.1-sol|kotlin-cursor-debug|B|3|3|3|0|29-100 %|12.905|3/3|3/3
+gpt-6.1-sol|kotlin-status-feature|A|3|3|3|0|29-100 %|15.058|0/3|3/3
+gpt-6.1-sol|kotlin-status-feature|B|3|3|3|0|29-100 %|11.425|3/3|3/3
+gpt-6.1-sol|kotlin-token-cache|A|3|3|2|0|9-99 %|26.716|0/3|2/3
+gpt-6.1-sol|kotlin-token-cache|B|3|3|2|0|9-99 %|19.469|3/3|2/3
+mai-code-2-flash|cr-kotlin|A|5|5|4|0|28-99 %|2.579|0/5|2/5
+mai-code-2-flash|cr-kotlin|B|5|5|4|0|28-99 %|2.559|0/5|4/5
+mai-code-2-flash|kotlin-cursor-debug|A|5|5|5|0|48-100 %|0.345|0/5|5/5
+mai-code-2-flash|kotlin-cursor-debug|B|5|5|5|0|48-100 %|0.476|2/5|4/5
+mai-code-2-flash|kotlin-status-feature|A|5|5|5|0|48-100 %|0.359|0/5|5/5
+mai-code-2-flash|kotlin-status-feature|B|5|5|5|0|48-100 %|0.508|5/5|5/5
+mai-code-2-flash|kotlin-token-cache|A|5|4|0|1|0-60 %|0.905|0/5|5/5
+mai-code-2-flash|kotlin-token-cache|B|5|5|2|0|5-85 %|0.784|2/5|5/5
