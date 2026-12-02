@@ -20,6 +20,7 @@ import (
 
 	"github.com/navikt/copilot/fleet-gateway/internal/httpx"
 	"github.com/navikt/copilot/fleet-gateway/internal/metrics"
+	"github.com/navikt/copilot/fleet-gateway/internal/policy"
 	"github.com/navikt/copilot/fleet-gateway/internal/routing"
 )
 
@@ -69,6 +70,8 @@ type routesSnapshot struct {
 		// toolRisk is decoded apart (decodeToolRisk) so the routes hash, and
 		// with it every stored snapshot, stays as before #2964.
 		toolRisk map[string]string
+		// extensions is decoded apart too, for the same reason.
+		extensions policy.Extensions
 	} `json:"routes"`
 }
 
@@ -378,7 +381,7 @@ func snapshotRoutes(snap routesSnapshot) ([]routing.Route, error) {
 			return nil, fmt.Errorf("route %q: enabled is required", r.Path)
 		}
 		enabled := *r.Enabled
-		pr := routing.Route{Route: r.Path, Team: r.Namespace, Target: r.Target, UpstreamURL: r.UpstreamURL, Enabled: &enabled, Tools: r.Tools, ToolRisk: r.toolRisk}
+		pr := routing.Route{Route: r.Path, Team: r.Namespace, Target: r.Target, UpstreamURL: r.UpstreamURL, Enabled: &enabled, Tools: r.Tools, ToolRisk: r.toolRisk, Extensions: r.extensions}
 		// Same rules as the Git file; passAllTools is operator-only and never comes from fleet-control.
 		if err := routing.ApplyToolPolicy(&pr); err != nil {
 			return nil, err
@@ -400,10 +403,20 @@ func decodeToolRisk(raw []byte, snap *routesSnapshot) {
 	}
 	for i, route := range doc.Routes {
 		var r struct {
-			ToolRisk map[string]any `json:"tool_risk"`
+			ToolRisk   map[string]any `json:"tool_risk"`
+			Extensions []any          `json:"extensions"`
 		}
 		if json.Unmarshal(route, &r) != nil {
 			continue
+		}
+		// extensions is read as leniently: an unknown or non-string entry enables nothing.
+		for _, e := range r.Extensions {
+			switch e {
+			case "skills":
+				snap.Routes[i].extensions.Skills = true
+			case "apps":
+				snap.Routes[i].extensions.Apps = true
+			}
 		}
 		for tool, v := range r.ToolRisk {
 			if s, ok := v.(string); ok {

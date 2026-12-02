@@ -8,6 +8,12 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner, pro
 
 - **`@kafka`-agenten**: Er faset ut. Bruk `kafka`-skillen i stedet: `/kafka` i GitHub Copilot, `$kafka` i nav-pilot. Agenten er nå bare en henvisning til skillen og slettes 1. januar 2027. Skillen har fått det som bare sto i agenten: Need-eksempel, `requireAll`, test som ignorerer ugyldige hendelser, feiltest, berikings- og aggregeringsmønster og råd om å spørre før du legger nye felt til eksisterende hendelser (del av #3181).
 
+### Go-instruksjonen følger repoets bibliotekvalg
+
+- **`golang`-instruksjonen**: Den styrer ikke lenger mot bestemte biblioteker (pgx, sqlc, goose, viper, Chi/Gin, errgroup, testcontainers), og forbudet mot GORM er fjernet. Ny regel: følg bibliotekene repoet allerede har i `go.mod`, og velg sammen med teamet for en ny tjeneste. Nais-kravene står fortsatt i fila: prober, JSON-logg til stdout uten personopplysninger, Texas/TokenX, hemmeligheter fra miljøet, SIGTERM-nedstenging, Chainguard-images og versjonerte SQL-migreringer. Fila er kortet ned fra 547 til 166 linjer.
+- **Ny skill `go-patterns`**: Generelle Go-mønstre (feilhåndtering, navngiving, grensesnitt, context, tester, prosjektoppsett) er flyttet hit. Instruksjonen sier hvordan skillen installeres hvis den mangler.
+- **`golang-service`-prompten**: Den foreslår ikke lenger pgx, sqlc og goose, og eksemplet logger nå feil fra `srv.Shutdown` (del av #3184 og #3183). `nav-pilot sync` henter de nye filene.
+
 ### nav-auth bruker Texas for TokenX og tokenvalidering
 
 - **`nav-auth`-skillen**: Viste manuell TokenX-veksling med egen klient-assertion og manuell JWT-validering mot JWKS. Nå går veksling, maskintokener og validering gjennom Texas (`NAIS_TOKEN_EXCHANGE_ENDPOINT`, `NAIS_TOKEN_ENDPOINT`, `NAIS_TOKEN_INTROSPECTION_ENDPOINT`). TokenX-detaljene står bare i `tokenx-auth`, og beskrivelsene til de to skillene overlapper ikke lenger (del av #3178).

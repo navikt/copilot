@@ -1,10 +1,15 @@
 {
   "displayName": "Go on NAIS",
-  "description": "Go-mønstre for Nav-tjenester på Nais: pgx, sqlc, slog, stdlib HTTP og Chainguard Docker",
+  "description": "Go-regler for Nav-tjenester på Nais: prober, JSON-logging, nedstenging, Chainguard-images og bibliotekvalg som følger repoet",
   "domain": "backend",
-  "tags": ["go", "nais", "pgx", "sqlc", "slog"],
+  "tags": [
+    "go",
+    "nais",
+    "slog",
+    "chainguard"
+  ],
   "examples": [
-    "Lag en Go HTTP-tjeneste med pgx og sqlc for dp-inntekt",
+    "Lag en Go HTTP-tjeneste for dp-inntekt med Nais-prober og ryddig nedstenging",
     "Sett opp slog med strukturert logging og OpenTelemetry-integrasjon"
   ]
 }

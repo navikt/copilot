@@ -411,7 +411,7 @@ func (g *Handler) MCP(route routing.Route) http.HandlerFunc {
 			return
 		}
 
-		pd := policy.Decide(r.Method, route.AllowedTools, r.Header, reqBody)
+		pd := policy.Decide(r.Method, route.AllowedTools, route.Extensions, r.Header, reqBody)
 		rpcMethod, toolName, scanIncomplete, headerMismatch = pd.Method, pd.Tool, pd.ScanIncomplete, pd.HeaderMismatch
 		rawTool = pd.RawTool
 		decision, decisionReason = "allow", pd.Reason
@@ -915,6 +915,9 @@ func writeToolDenied(w http.ResponseWriter, reason string) {
 	status, code, msg := http.StatusForbidden, -32602, "tool is not allowed on this route"
 	if reason == reasonAmbiguous {
 		status, code, msg = http.StatusBadRequest, -32600, "invalid_request: ambiguous JSON-RPC body"
+	}
+	if reason == policy.ReasonExtension {
+		msg = "skills and MCP Apps methods are not enabled on this route"
 	}
 	httpx.WriteJSON(w, status, map[string]any{
 		"jsonrpc": "2.0",

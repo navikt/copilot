@@ -1,0 +1,45 @@
+# Profil: rolle og team
+
+## Kort fortalt
+
+Hver bruker har én felles, frivillig profil med rolle og GitHub-team. Profilen lagres i Postgres (`budget_profiles`) per GitHub-brukernavn.
+
+I dag bruker selvbetjent budsjettpåfyll profilen. Senere bruker selvbetjent tildeling av GitHub Copilot-lisens samme profil (Planlagt (#3225)). Produktområde slås opp fra Teamkatalogen ved lesing og lagres aldri per person (Planlagt (#3225)). Hvis profillageret er nede, lykkes lisenstildelingen likevel og hendelsen logges (Planlagt (#3225)).
+
+## Hvor rolle og team håndteres
+
+| Ansvar | Sted | Merknad |
+| --- | --- | --- |
+| SQL-tabell og `CHECK` på rolle | `apps/copilot-api/internal/budget/migrations/001_budget.sql` | Tabellen `budget_profiles` med `github_login`, `team_id` og `role`. |
+| Go-pakke for profil, roller og teamvalg | `apps/copilot-api/internal/profile/profile.go` | `profile.Roles`, `profile.TeamOther`, `profile.Read`, `(*profile.Handlers).ValidTeam`, `profile.Handlers` og HTTP-handlere. |
+| Ruter for `/profile` og `/profile/options` | `apps/copilot-api/internal/api/router/router.go` og `apps/copilot-api/internal/profile/profile.go` | `GET`/`PUT /api/v1/copilot/profile` og `GET /api/v1/copilot/profile/options` bak `perUser`. |
+| Alias-ruter under `/budget` | `apps/copilot-api/internal/budget/http.go` | `GET`/`PUT /api/v1/copilot/budget/profile` peker på samme `profile.Handlers`, `GET /api/v1/copilot/budget/options` henter roller og team fra `internal/profile`. |
+| Bruk ved budsjettpåfyll | `apps/copilot-api/internal/budget/budget_raise.go` | Leser profil via `profile.Read`, validerer team via `IsValidTeam`, og svarer `409 profile_required` hvis profil mangler. |
+| BFF-ruter i `my-copilot` | `apps/my-copilot/src/app/api/budget/options/route.ts`, `apps/my-copilot/src/app/api/budget/profile/route.ts`, `apps/my-copilot/src/app/api/budget/proxy.ts` | Videresender til `copilot-api` med OBO-token. |
+| UI-skjema og visningsnavn | `apps/my-copilot/src/components/budget-raise.tsx` (`ProfileSection`) og `apps/my-copilot/src/lib/budget-raise.ts` (`LABELS`) | Viser og lagrer team og rolle på `/min-side/budsjett`. |
+| Felles `ProfileFields`-komponent | Planlagt (#3225) | Skal gjenbrukes mellom budsjettpåfyll og selvbetjent lisens. |
+| Selvbetjent lisens og produktområde fra Teamkatalogen | Planlagt (#3225) | Slår opp produktområde ved lesing uten å lagre per person. |
+| BigQuery og innsikt på team | `apps/copilot-api/internal/bigquery/team_spend.go`, `apps/copilot-api/internal/bigquery/team_usage_composition.go`, `apps/copilot-api/internal/bigquery/team_year.go` | Grupperer på GitHub `team_id` fra `user_teams` i BigQuery, ikke fra `budget_profiles`. Ingen BigQuery-spørring eller admin-side grupperer på `role` eller leser `budget_profiles`. |
+| `nav-pilot` | `cli/nav-pilot` | Kaller ikke `/budget/profile` eller `/profile`. |
+
+## Slik legger du til en rolle
+
+1. Legg til en ny SQL-migrasjon i `apps/copilot-api/internal/budget/migrations/` som oppdaterer `CHECK`-begrensningen på `budget_profiles.role`.
+2. Legg til samme kode i `Roles` i `apps/copilot-api/internal/profile/profile.go`. `TestRolesMatchMigrationCheck` feiler hvis koden og migrasjonen ikke samsvarer.
+3. Legg til norsk visningsnavn i `LABELS` i `apps/my-copilot/src/lib/budget-raise.ts`.
+4. Oppdater oversikten i `copilot-intern` (`underlag/datainnsamling.md`).
+
+## Slik endrer du tilhørighet
+
+Tilhørighet er i dag brukerens GitHub-team i `navikt` pluss verdien `annet` (`profile.TeamOther`, visningsnavn «Annet/ukjent»).
+
+Hvis kilde eller validering for tilhørighet skal endres:
+
+- Oppdater `TeamSource`, `Teams` og `ValidTeam` i `apps/copilot-api/internal/profile/profile.go`.
+- Oppdater klienten som leverer `TeamSource` i `apps/copilot-api/main.go`.
+- Oppdater visning og hjelpetekst i `apps/my-copilot/src/components/budget-raise.tsx` og `apps/my-copilot/src/lib/budget-raise.ts`.
+- Hvis verdiformatet for `team_id` endres, vurder om eksisterende rader i `budget_profiles` og `budget_raises` må migreres eller håndteres som utgåtte verdier (slik `LeftTeamID` gjør i dag).
+
+## Personvern
+
+Datagrunnlag, formål og lagringstid står i `copilot-intern` under `underlag/datainnsamling.md` §2b. Eiers beslutning er at profilen er frivillig: brukeren velger selv om rolle og team skal oppgis. Tabellen lagrer kun GitHub-brukernavn, ikke NAVident eller e-post, og produktområde skal aldri lagres per person (Planlagt (#3225)).
