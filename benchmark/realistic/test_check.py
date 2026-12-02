@@ -30,7 +30,17 @@ class EvaluatorTests(unittest.TestCase):
             direct_manifest = prepare("typescript/feature", direct, "gpt-6-luna", "medium", direct_worker=True)
             self.assertEqual(direct_manifest["agent"], "default")
             self.assertFalse((direct / "workspace/.github/agents").exists())
-            self.assertEqual(len(list((direct / "workspace/.github/instructions").glob("*.instructions.md"))), 16)
+            self.assertEqual(len(list((direct / "workspace/.github/instructions").glob("*.instructions.md"))),
+                             len(list((ROOT.parent.parent / "instructions").glob("*.instructions.md"))))
+            self.assertFalse((first / "workspace/.github/skills").exists())
+            self.assertTrue(manifest["agent_inputs"].endswith("no other workspace agents or skills"))
+            with_skills = Path(temporary) / "skills"
+            skills_manifest = prepare("typescript/feature", with_skills, "mai-code-2-flash", "low", skills=True)
+            self.assertTrue((with_skills / "workspace/.github/skills/ktor-scaffold/SKILL.md").is_file())
+            self.assertEqual(sorted(p.name for p in (with_skills / "workspace/.github/skills").iterdir()),
+                             sorted(p.parent.name for p in (ROOT.parent.parent / "skills").glob("*/SKILL.md")))
+            self.assertIn("all repo skills/ in .github/skills", skills_manifest["agent_inputs"])
+            self.assertIn(".github/skills/ktor-scaffold/SKILL.md", skills_manifest["workspace_files"])
             result = evaluate_attempt(first)
             self.assertEqual(result["status"], "failed")
             self.assertEqual(result["task"], "typescript/incident")

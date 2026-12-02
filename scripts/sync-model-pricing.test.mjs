@@ -27,7 +27,9 @@ import {
   parsePricingTables,
   parseFootnotes,
   parsePromotionEndDate,
+  parseRegularPrice,
   findUnresolvedPromotions,
+  findExpiredPromotions,
   setDocPricingDate,
 } from "./sync-model-pricing.mjs";
 
@@ -349,6 +351,66 @@ test("the pricing date is found when the sentence wraps before the date", () => 
 
 test("a doc without the sentence is an error, not a silent no-op", () => {
   assert.throws(() => setDocPricingDate("ingen priser her", "2026-09-03"));
+});
+
+test("parseRegularPrice extracts post-promotion pricing from footnotes", () => {
+  assert.deepEqual(
+    parseRegularPrice(
+      "Gemini 4 Carbon is available at the promotional pricing of $2.00 per 1M input tokens, $0.10 per 1M cached input tokens, and $10.00 per 1M output tokens until December 1, 2026. Starting December 1, 2026, pricing is $4.00 per 1M input tokens, $0.20 per 1M cached input tokens, and $20.00 per 1M output tokens.",
+    ),
+    { input: 4, cachedInput: 0.2, output: 20 },
+  );
+  assert.deepEqual(
+    parseRegularPrice(
+      "Starting May 17, 2027, pricing is $1.00 per 1M input tokens, $0.05 per 1M cached input tokens, $1.25 per 1M cache write tokens, and $5.00 per 1M output tokens.",
+    ),
+    { input: 1, cachedInput: 0.05, cacheWrite: 1.25, output: 5 },
+  );
+  assert.equal(
+    parseRegularPrice(
+      "Gemini 4 Argon is available at the promotional pricing of $2.00 per 1M input tokens, $0.10 per 1M cached input tokens, and $10.00 per 1M output tokens until December 1, 2026.",
+    ),
+    undefined,
+  );
+});
+
+test("findExpiredPromotions lists promotions strictly before asOfDate", () => {
+  const models = [
+    {
+      model: "Carbon (Default)",
+      provider: "Google",
+      input: 2,
+      cachedInput: 0.1,
+      output: 10,
+      promotionEndsOn: "2026-12-01",
+      regularPrice: { input: 4, cachedInput: 0.2, output: 20 },
+    },
+    {
+      model: "Argon (Default)",
+      provider: "Google",
+      input: 2,
+      cachedInput: 0.1,
+      output: 10,
+      promotionEndsOn: "2026-12-01",
+    },
+    {
+      model: "Flash (Default)",
+      provider: "Google",
+      input: 0.75,
+      cachedInput: 0.075,
+      output: 3.75,
+      promotionEndsOn: "2026-12-31",
+    },
+  ];
+  assert.deepEqual(findExpiredPromotions(models, "2026-12-01"), []);
+  const expired = findExpiredPromotions(models, "2026-12-02");
+  assert.deepEqual(
+    expired.map((m) => ({ model: m.model, hasRegularPrice: m.hasRegularPrice })),
+    [
+      { model: "Carbon (Default)", hasRegularPrice: true },
+      { model: "Argon (Default)", hasRegularPrice: false },
+    ],
+  );
 });
 
 test("API model metadata: a tier suffix rename is not a retirement, a removal is", async () => {

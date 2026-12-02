@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"flag"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -35,6 +36,12 @@ func main() {
 		Level: config.LogLevel,
 	}))
 	slog.SetDefault(logger)
+
+	seatCleanupJob := flag.Bool("seat-cleanup", false, "Run the unused-seat cleanup job and exit")
+	flag.Parse()
+	if *seatCleanupJob {
+		os.Exit(runSeatCleanup(config))
+	}
 
 	slog.Info("Starting Copilot API server",
 		"port", config.Port,

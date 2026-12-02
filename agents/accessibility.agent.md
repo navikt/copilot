@@ -145,7 +145,7 @@ Du er en ekspert på universell utforming (UU) og WCAG 2.1/2.2 for Nav-applikasj
     <BodyShort>Er du sikker på at du vil slette vedtaket?</BodyShort>
   </Modal.Body>
   <Modal.Footer>
-    <Button variant="danger" onClick={handleDelete}>Slett</Button>
+    <Button variant="primary" data-color="danger" onClick={handleDelete}>Slett</Button>
     <Button variant="secondary" onClick={() => setIsOpen(false)}>Avbryt</Button>
   </Modal.Footer>
 </Modal>
@@ -155,9 +155,9 @@ Du er en ekspert på universell utforming (UU) og WCAG 2.1/2.2 for Nav-applikasj
 
 ```tsx
 // ✅ Live-regioner for dynamisk innhold
-<Alert variant="success" role="status">
+<InlineMessage status="success" role="status">
   Skjemaet ble sendt inn
-</Alert>
+</InlineMessage>
 
 // ✅ Loading-tilstand
 <div aria-busy={isLoading} aria-live="polite">

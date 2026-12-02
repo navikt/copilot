@@ -106,10 +106,14 @@ func (s *server) resolve(ctx context.Context, kind string) (*model.Snapshot, err
 		}
 		return nil, errDBUnavailable
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	pubTimeout := s.publishTimeout
+	if pubTimeout == 0 {
+		pubTimeout = 5 * time.Second
+	}
+	pubCtx, cancel := context.WithTimeout(ctx, pubTimeout)
 	defer cancel()
 	start := time.Now()
-	snap, err := box.Publish(ctx, kind, buildSnapshot)
+	snap, err := box.Publish(pubCtx, kind, buildSnapshot)
 	if err == nil {
 		metrics.SnapshotBuildDuration.WithLabelValues(kind).Observe(time.Since(start).Seconds())
 		metrics.SnapshotBytes.WithLabelValues(kind).Set(float64(len(snap.Items)))
@@ -119,7 +123,9 @@ func (s *server) resolve(ctx context.Context, kind string) (*model.Snapshot, err
 		slog.Error("snapshot rebuild failed", "kind", kind, "error", err)
 		// The stored snapshot is still the newest, so it counts as checked.
 		// Only without the database does lastGood serve, and its checked_at ages.
-		stored, lerr := box.LatestSnapshot(ctx, kind)
+		fbCtx, fbCancel := context.WithTimeout(ctx, 2*time.Second)
+		defer fbCancel()
+		stored, lerr := box.LatestSnapshot(fbCtx, kind)
 		if lerr != nil || stored == nil {
 			if snap = last.Load(); snap == nil {
 				return nil, err

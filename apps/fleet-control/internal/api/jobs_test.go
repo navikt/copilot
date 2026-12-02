@@ -926,8 +926,27 @@ func TestRealPostgresKillSwitchOperatorSetStays(t *testing.T) {
 	if c := sw("team-b", "B111111", `{"scope":"team:team-a","on":true,"reason":"incident"}`); c != 204 {
 		t.Fatalf("operator sets team-a: %d", c)
 	}
+	readSwitch := func() (reason, setBy string, setAt time.Time, byOp bool) {
+		t.Helper()
+		if err := e.db.pool.QueryRow(context.Background(),
+			`SELECT reason, set_by, set_at, set_by_operator FROM runtime_kill_switches WHERE scope = 'team:team-a'`,
+		).Scan(&reason, &setBy, &setAt, &byOp); err != nil {
+			t.Fatalf("read switch: %v", err)
+		}
+		return
+	}
+	_, _, opSetAt, _ := readSwitch()
 	if c := sw("team-a", "A111111", `{"scope":"team","on":true,"reason":"again"}`); c != 204 {
 		t.Fatalf("team re-sets: %d", c)
+	}
+	if reason, setBy, setAt, byOp := readSwitch(); reason != "incident" || setBy != "B111111" || !setAt.Equal(opSetAt) || !byOp {
+		t.Errorf("team overwrote operator switch: reason=%q set_by=%q set_at=%v (want %v) by_op=%v", reason, setBy, setAt, opSetAt, byOp)
+	}
+	if c := sw("team-b", "B111111", `{"scope":"team:team-a","on":true,"reason":"updated"}`); c != 204 {
+		t.Fatalf("operator updates team-a: %d", c)
+	}
+	if reason, setBy, _, byOp := readSwitch(); reason != "updated" || setBy != "B111111" || !byOp {
+		t.Errorf("operator update did not stick: reason=%q set_by=%q by_op=%v", reason, setBy, byOp)
 	}
 	if c := sw("team-a", "A111111", `{"scope":"team","on":false}`); c != 403 {
 		t.Errorf("team cleared the operator's switch: %d", c)
@@ -941,6 +960,21 @@ func TestRealPostgresKillSwitchOperatorSetStays(t *testing.T) {
 	}
 	if c, _ := e.claim(tok(2)); c != 200 {
 		t.Errorf("claim after clear: %d", c)
+	}
+	if c := sw("team-a", "A111111", `{"scope":"team","on":true,"reason":"self"}`); c != 204 {
+		t.Fatalf("team sets own switch: %d", c)
+	}
+	if c := sw("team-a", "A111111", `{"scope":"team","on":true,"reason":"self2"}`); c != 204 {
+		t.Fatalf("team updates own switch: %d", c)
+	}
+	if reason, setBy, _, byOp := readSwitch(); reason != "self2" || setBy != "A111111" || byOp {
+		t.Errorf("team update of own switch: reason=%q set_by=%q by_op=%v", reason, setBy, byOp)
+	}
+	if c := sw("team-b", "B111111", `{"scope":"team:team-a","on":true,"reason":"escalated"}`); c != 204 {
+		t.Fatalf("operator upgrades team switch: %d", c)
+	}
+	if reason, setBy, _, byOp := readSwitch(); reason != "escalated" || setBy != "B111111" || !byOp {
+		t.Errorf("operator upgrade: reason=%q set_by=%q by_op=%v", reason, setBy, byOp)
 	}
 }
 

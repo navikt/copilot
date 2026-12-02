@@ -41,6 +41,7 @@ const (
 	ReasonOverSnapshotBudget        = "OverSnapshotBudget"
 	ReasonOverTeamBudget            = "OverTeamBudget"
 	ReasonPersonTokenRequired       = "PersonTokenRequired"
+	ReasonProfileRevoked            = "ProfileRevoked"
 	ReasonReasonRequired            = "ReasonRequired"
 	ReasonRegistryNameNotYours      = "RegistryNameNotYours"
 	ReasonRegistryNameTaken         = "RegistryNameTaken"
