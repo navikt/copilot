@@ -1,0 +1,24 @@
+{
+  "task": "kotlin/token-cache",
+  "fixture_sha256": "a3fbb997d6c7870fbb52eb7a5972747124a4719c4a62c69b9f839b378d76e408",
+  "evaluated_at": "2026-12-02T14:37:02.795488+00:00",
+  "model": null,
+  "effort": null,
+  "credits": null,
+  "usage_verified": false,
+  "candidate_sha256": "84690b036b9cc6fda9a19088672875c4c9c123b604db485701ed7a91e84d34c1",
+  "checks": {
+    "regression": {
+      "passed": 3,
+      "total": 3,
+      "diagnostic": ""
+    },
+    "acceptance": {
+      "passed": 6,
+      "total": 6,
+      "diagnostic": ""
+    }
+  },
+  "status": "completed",
+  "evaluation_seconds": 12.638
+}

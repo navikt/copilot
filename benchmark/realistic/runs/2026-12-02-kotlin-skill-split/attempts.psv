@@ -21,12 +21,12 @@ gpt-6.1-sol|kotlin-status-feature|A|3|2f2f1feb-5e2e-486c-bb9e-b68d904c67b4|0|202
 gpt-6.1-sol|kotlin-status-feature|B|1|b44725cf-7f2d-4374-8034-a4231e625e80|0|2026-12-02T13:19:51Z|70|11.425460|pass|completed|true|true
 gpt-6.1-sol|kotlin-status-feature|B|2|d5dc3ccb-bc0a-400f-99cc-00ac7619f580|0|2026-12-02T13:30:59Z|53|9.934510|pass|completed|true|true
 gpt-6.1-sol|kotlin-status-feature|B|3|839b29f3-6868-4db3-99e7-12b835f78a21|0|2026-12-02T13:54:22Z|82|12.995990|pass|completed|true|true
-gpt-6.1-sol|kotlin-token-cache|A|1|b1c6074c-2c1f-4949-a0eb-bcfe95bffa4d|0|2026-12-02T13:15:55Z|118|17.016530|invalid|untestable|false|true
-gpt-6.1-sol|kotlin-token-cache|A|2|4f087058-4e36-4d8c-b453-f863ad873376|0|2026-12-02T13:23:22Z|135|19.846970|invalid|untestable|false|true
-gpt-6.1-sol|kotlin-token-cache|A|3|5fe51dd4-f3c3-46d9-bc50-75b5b2d794b6|0|2026-12-02T13:36:50Z|134|19.249520|invalid|untestable|false|true
-gpt-6.1-sol|kotlin-token-cache|B|1|91fd28a5-cddd-4f4e-aae7-e2a9e31e4a7f|0|2026-12-02T13:17:53Z|42|8.495660|invalid|untestable|false|false
-gpt-6.1-sol|kotlin-token-cache|B|2|bb10a6b8-a9d3-4726-834c-659ff88cf1ce|0|2026-12-02T13:25:37Z|235|24.569710|invalid|untestable|true|false
-gpt-6.1-sol|kotlin-token-cache|B|3|747fdfdf-d314-4ba3-b3f8-f6fc2e73fe6b|0|2026-12-02T13:39:04Z|242|25.538940|invalid|untestable|true|true
+gpt-6.1-sol|kotlin-token-cache|A|1|b1c6074c-2c1f-4949-a0eb-bcfe95bffa4d|0|2026-12-02T13:15:55Z|118|17.016530|invalid|untestable: evaluator Gradle cache lacked kotlinx-serialization-json 1.8.1; replaced by r2|false|true
+gpt-6.1-sol|kotlin-token-cache|A|2|4f087058-4e36-4d8c-b453-f863ad873376|0|2026-12-02T13:23:22Z|135|19.846970|invalid|untestable: evaluator Gradle cache lacked kotlinx-serialization-json 1.8.1; replaced by r2|false|true
+gpt-6.1-sol|kotlin-token-cache|A|3|5fe51dd4-f3c3-46d9-bc50-75b5b2d794b6|0|2026-12-02T13:36:50Z|134|19.249520|invalid|untestable: evaluator Gradle cache lacked kotlinx-serialization-json 1.8.1; replaced by r2|false|true
+gpt-6.1-sol|kotlin-token-cache|B|1|91fd28a5-cddd-4f4e-aae7-e2a9e31e4a7f|0|2026-12-02T13:17:53Z|42|8.495660|invalid|untestable: evaluator Gradle cache lacked kotlinx-serialization-json 1.8.1; replaced by r2|false|false
+gpt-6.1-sol|kotlin-token-cache|B|2|bb10a6b8-a9d3-4726-834c-659ff88cf1ce|0|2026-12-02T13:25:37Z|235|24.569710|invalid|untestable: evaluator Gradle cache lacked kotlinx-serialization-json 1.8.1; replaced by r2|true|false
+gpt-6.1-sol|kotlin-token-cache|B|3|747fdfdf-d314-4ba3-b3f8-f6fc2e73fe6b|0|2026-12-02T13:39:04Z|242|25.538940|invalid|untestable: evaluator Gradle cache lacked kotlinx-serialization-json 1.8.1; replaced by r2|true|true
 mai-code-2-flash|cr-kotlin|A|1|04d824b6-eff4-4455-b86c-b92f4bc918e5|0|2026-12-02T13:58:51Z|48|2.520305|pass|cr1=pass,cr2=pass,cr3=soft-pass|false|false
 mai-code-2-flash|cr-kotlin|A|2|4fdc6dee-b1b5-47d8-8366-1f760e9cb88c|0|2026-12-02T14:00:16Z|56|2.580717|pass|cr1=pass,cr2=pass,cr3=soft-pass|false|true
 mai-code-2-flash|cr-kotlin|A|3|1d8491e5-55fd-43f9-acd1-75d6e9c5f045|0|2026-12-02T14:02:01Z|58|2.706941|fail|cr1=pass,cr2=pass,cr3=soft-fail|false|false
@@ -57,13 +57,29 @@ mai-code-2-flash|kotlin-status-feature|B|2|65b11f85-c0eb-4a7e-8554-9595bb4c8154|
 mai-code-2-flash|kotlin-status-feature|B|3|10685d02-6d9c-42ac-91a8-961d79463b63|0|2026-12-02T13:38:03Z|70|0.563661|pass|completed|true|true
 mai-code-2-flash|kotlin-status-feature|B|4|3f22c64c-a7ff-45b2-b0bb-b03936fe6858|0|2026-12-02T13:49:07Z|95|0.489112|pass|completed|true|true
 mai-code-2-flash|kotlin-status-feature|B|5|b610cc0e-76ff-454a-aa11-b2faf5eb72b8|0|2026-12-02T13:57:35Z|75|0.532488|pass|completed|true|true
-mai-code-2-flash|kotlin-token-cache|A|1|e0cfe586-f813-42c7-a06d-96ba750536bc|0|2026-12-02T13:12:22Z|144|0.678831|invalid|untestable|false|true
-mai-code-2-flash|kotlin-token-cache|A|2|03806851-287f-4af8-9677-a7352740bdc3|0|2026-12-02T13:24:17Z|128|0.889599|invalid|untestable|false|true
-mai-code-2-flash|kotlin-token-cache|A|3|ff561833-4987-4273-aead-2d00cf252289|0|2026-12-02T13:32:59Z|110|0.817834|invalid|untestable|false|true
-mai-code-2-flash|kotlin-token-cache|A|4|f6a28229-7875-4730-aa00-595795f3e1d2|0|2026-12-02T13:41:07Z|178|1.011948|invalid|untestable|false|true
-mai-code-2-flash|kotlin-token-cache|A|5|7a7a9b35-cf16-4b7a-9224-befbf778be92|0|2026-12-02T13:53:03Z|101|0.601487|invalid|untestable|false|true
-mai-code-2-flash|kotlin-token-cache|B|1|d07204d9-8b3f-49fc-98f5-0186fdda55e3|0|2026-12-02T13:14:47Z|258|1.185379|invalid|untestable|true|true
-mai-code-2-flash|kotlin-token-cache|B|2|933e21ff-4029-4cb6-8592-afdd80fd3601|0|2026-12-02T13:26:25Z|144|0.877572|invalid|untestable|true|true
-mai-code-2-flash|kotlin-token-cache|B|3|3c635ea4-40ee-42ed-b2b2-db38826144d7|0|2026-12-02T13:34:49Z|116|0.603505|invalid|untestable|true|true
-mai-code-2-flash|kotlin-token-cache|B|4|cf712f5d-dc9c-4424-845d-8f21c74bbbbb|0|2026-12-02T13:44:06Z|231|0.794504|invalid|untestable|false|true
-mai-code-2-flash|kotlin-token-cache|B|5|cf06a61d-4654-4ea7-a72b-1f62114ac28f|0|2026-12-02T13:54:44Z|111|0.849449|invalid|untestable|false|true
+mai-code-2-flash|kotlin-token-cache|A|1|e0cfe586-f813-42c7-a06d-96ba750536bc|0|2026-12-02T13:12:22Z|144|0.678831|invalid|untestable: evaluator Gradle cache lacked kotlinx-serialization-json 1.8.1; replaced by r2|false|true
+mai-code-2-flash|kotlin-token-cache|A|2|03806851-287f-4af8-9677-a7352740bdc3|0|2026-12-02T13:24:17Z|128|0.889599|invalid|untestable: evaluator Gradle cache lacked kotlinx-serialization-json 1.8.1; replaced by r2|false|true
+mai-code-2-flash|kotlin-token-cache|A|3|ff561833-4987-4273-aead-2d00cf252289|0|2026-12-02T13:32:59Z|110|0.817834|invalid|untestable: evaluator Gradle cache lacked kotlinx-serialization-json 1.8.1; replaced by r2|false|true
+mai-code-2-flash|kotlin-token-cache|A|4|f6a28229-7875-4730-aa00-595795f3e1d2|0|2026-12-02T13:41:07Z|178|1.011948|invalid|untestable: evaluator Gradle cache lacked kotlinx-serialization-json 1.8.1; replaced by r2|false|true
+mai-code-2-flash|kotlin-token-cache|A|5|7a7a9b35-cf16-4b7a-9224-befbf778be92|0|2026-12-02T13:53:03Z|101|0.601487|invalid|untestable: evaluator Gradle cache lacked kotlinx-serialization-json 1.8.1; replaced by r2|false|true
+mai-code-2-flash|kotlin-token-cache|B|1|d07204d9-8b3f-49fc-98f5-0186fdda55e3|0|2026-12-02T13:14:47Z|258|1.185379|invalid|untestable: evaluator Gradle cache lacked kotlinx-serialization-json 1.8.1; replaced by r2|true|true
+mai-code-2-flash|kotlin-token-cache|B|2|933e21ff-4029-4cb6-8592-afdd80fd3601|0|2026-12-02T13:26:25Z|144|0.877572|invalid|untestable: evaluator Gradle cache lacked kotlinx-serialization-json 1.8.1; replaced by r2|true|true
+mai-code-2-flash|kotlin-token-cache|B|3|3c635ea4-40ee-42ed-b2b2-db38826144d7|0|2026-12-02T13:34:49Z|116|0.603505|invalid|untestable: evaluator Gradle cache lacked kotlinx-serialization-json 1.8.1; replaced by r2|true|true
+mai-code-2-flash|kotlin-token-cache|B|4|cf712f5d-dc9c-4424-845d-8f21c74bbbbb|0|2026-12-02T13:44:06Z|231|0.794504|invalid|untestable: evaluator Gradle cache lacked kotlinx-serialization-json 1.8.1; replaced by r2|false|true
+mai-code-2-flash|kotlin-token-cache|B|5|cf06a61d-4654-4ea7-a72b-1f62114ac28f|0|2026-12-02T13:54:44Z|111|0.849449|invalid|untestable: evaluator Gradle cache lacked kotlinx-serialization-json 1.8.1; replaced by r2|false|true
+gpt-6.1-sol|kotlin-token-cache|A|r2-1|a33b86a6-f165-4e67-a3e8-956662df865f|0|2026-12-02T14:23:54Z|109|17.166230|pass|completed|false|true
+gpt-6.1-sol|kotlin-token-cache|A|r2-2|431001c4-537e-43eb-9ab6-6c868868874d|0|2026-12-02T14:29:06Z|148|31.249190|fail|failed|false|false
+gpt-6.1-sol|kotlin-token-cache|A|r2-3|dcb192bb-8a4d-4790-bce6-c4d667d1e02a|0|2026-12-02T14:32:37Z|278|26.716080|pass|completed|false|true
+gpt-6.1-sol|kotlin-token-cache|B|r2-1|6fa1b0db-853b-4b20-b910-fe3bb798360f|0|2026-12-02T14:25:43Z|203|19.469410|pass|completed|true|true
+gpt-6.1-sol|kotlin-token-cache|B|r2-2|3c5169e0-c0ee-420f-8ecb-845386430a94|0|2026-12-02T14:31:34Z|62|10.965440|fail|failed|true|false
+gpt-6.1-sol|kotlin-token-cache|B|r2-3|358b3bcb-fe65-4d8e-a792-09660bcff0f2|0|2026-12-02T14:37:15Z|231|27.852830|pass|completed|true|true
+mai-code-2-flash|kotlin-token-cache|A|r2-1|33e68187-369b-456e-b7bd-54e9cb4d2e6f|0|2026-12-02T14:23:54Z|115|0.751910|fail|failed|false|true
+mai-code-2-flash|kotlin-token-cache|A|r2-2|77a40079-7871-40ce-9aab-48679df28705|0|2026-12-02T14:27:50Z|162|0.862376|fail|failed|false|true
+mai-code-2-flash|kotlin-token-cache|A|r2-3|3ecb08cf-28ec-45a2-be55-7d9fa5b2dd95|0|2026-12-02T14:33:17Z|217|0.947915|fail|failed|false|true
+mai-code-2-flash|kotlin-token-cache|A|r2-4|03bf6ff5-a804-4893-8d2c-edc948573b29|0|2026-12-02T14:39:49Z|104|1.066829|invalid|untestable|false|true
+mai-code-2-flash|kotlin-token-cache|A|r2-5|7ab72898-9c4d-4e79-ae47-eb7dcb36803c|0|2026-12-02T14:43:09Z|104|0.949704|fail|failed|false|true
+mai-code-2-flash|kotlin-token-cache|B|r2-1|d066e73d-2434-4911-9569-a18afe674838|0|2026-12-02T14:25:49Z|121|0.924986|fail|failed|false|true
+mai-code-2-flash|kotlin-token-cache|B|r2-2|a5afcd0f-27f4-4587-a729-dafb78678ae0|0|2026-12-02T14:30:33Z|163|0.525386|pass|completed|false|true
+mai-code-2-flash|kotlin-token-cache|B|r2-3|3c062c55-f9b8-4502-b68c-07f9dd2482d9|0|2026-12-02T14:36:54Z|175|1.212937|pass|completed|false|true
+mai-code-2-flash|kotlin-token-cache|B|r2-4|316501d3-5e3e-4720-8c10-143662d3ee87|0|2026-12-02T14:41:33Z|96|0.754877|fail|failed|true|true
+mai-code-2-flash|kotlin-token-cache|B|r2-5|e7948e41-7fad-476a-807d-3d92a30cd366|0|2026-12-02T14:44:54Z|120|0.783677|fail|failed|true|true
