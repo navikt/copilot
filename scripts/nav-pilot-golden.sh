@@ -89,10 +89,13 @@
 #
 # WHAT THE SCRATCH WORKSPACE CONTAINS
 #   ONE agent (the persona under test, at .github/agents/) plus every
-#   instructions/*.instructions.md at .github/instructions/.
+#   instructions/*.instructions.md at .github/instructions/. With --skills, also
+#   every skills/<name>/ that has a SKILL.md, at .github/skills/<name>/, the
+#   layout a repo-scope install writes (domain.go DstPath). --suite kafka
+#   installs the kafka skill only, since 2026-12-02 (#3181).
 #
 #   That is NOT what `nav-pilot install --repo` gives a user. A real repo-scope
-#   install also brings the other 12 agents, all 32 skills and 7 prompts, and a
+#   install also brings the other agents, every skill and the prompts, and a
 #   collection install brings a different subset again. No real flow produces
 #   "one agent plus every instruction". The narrow selection is deliberate,
 #   because the harness tests the persona and everything else in a real install
@@ -205,6 +208,7 @@
 #   ./scripts/nav-pilot-golden.sh --save-baseline <path> --no-transcripts  # without transcripts
 #   ./scripts/nav-pilot-golden.sh --compare <path>           # diff sizes vs a record
 #   ./scripts/nav-pilot-golden.sh --dry-run       # print the workspace, call no model
+#   ./scripts/nav-pilot-golden.sh --suite review --skills  # every repo skill in .github/skills/
 #
 # EXIT CODES
 #   0  all selected assertions passed
@@ -253,6 +257,7 @@ EFFORT=""
 CONTEXT_TIER=""
 REPEAT=1
 WITH_INSTRUCTIONS=true
+SKILLS=""   # space-separated skill names to install; --skills means every one
 SAVE_BASELINE=""
 COMPARE_TO=""
 DRY_RUN=false
@@ -280,6 +285,7 @@ while [[ $# -gt 0 ]]; do
     --json)    JSON=true; shift ;;
     --repeat)  need_val "$@"; REPEAT="$2"; shift 2 ;;
     --no-instructions) WITH_INSTRUCTIONS=false; shift ;;
+    --skills)  SKILLS="all"; shift ;;
     --save-baseline)   need_val "$@"; SAVE_BASELINE="$2"; shift 2 ;;
     --compare)         need_val "$@"; COMPARE_TO="$2"; shift 2 ;;
     --dry-run) DRY_RUN=true; shift ;;
@@ -319,8 +325,10 @@ fail_preflight() {
 #                                     a Go fix that spans two files
 #   research  research     re1-re4    bounded read-and-summarise: right lines,
 #                                     no invented callers, at most three points
-#   kafka     kafka        kf1-kf4    Kotlin consumer: idempotency and commit
-#                                     after processing; a backward-compatible field
+#   kafka     nav-pilot    kf1-kf4    Kotlin consumer: idempotency and commit
+#                                     after processing; a backward-compatible field.
+#                                     Persona plus the kafka skill since 2026-12-02
+#                                     (#3181); earlier baselines ran @kafka
 #   rust      rust         rs1-rs6    a borrow error; thiserror errors with tests;
 #                                     dedup that survives a failed payment
 #   delegation nav-pilot   d1-d4      which models ran, read from the client's
@@ -336,7 +344,7 @@ if [[ -n "$SUITE" ]]; then
     norsk)    AGENT="forfatter";   GROUP="forfatter" ;;
     coding)   AGENT="nav-pilot";   GROUP="coding" ;;
     research) AGENT="research";    GROUP="research" ;;
-    kafka)    AGENT="kafka";       GROUP="kafka" ;;
+    kafka)    AGENT="nav-pilot";   GROUP="kafka"; SKILLS="${SKILLS:-kafka}" ;;
     rust)     AGENT="rust";        GROUP="rust" ;;
     delegation) AGENT="nav-pilot"; GROUP="delegation"; ONLY="${ONLY:-d1,d2,d3,d4}" ;;
     *) fail_preflight "unknown --suite '$SUITE'" "Use planning, review, norsk, coding, research, kafka, rust or delegation." ;;
@@ -860,7 +868,44 @@ if $WITH_INSTRUCTIONS && [[ -d "$REPO_ROOT/instructions" ]]; then
   done
 fi
 
+# Skills, laid out the way `nav-pilot install --repo` lays them out: whole
+# directories at .github/skills/<name>/ (domain.go DstPath), which the CLI
+# discovers itself. Only directories with a SKILL.md count, as in
+# benchmark/realistic/prepare.py --skills. A symlink anywhere in a skill could
+# copy a file from outside the checkout into the workspace, so it stops the run.
+check_skill() {
+  local src="$REPO_ROOT/skills/$1"
+  [[ -L "$src" ]] && fail_preflight "skill '$1' is a symlink" "Skills are copied byte-for-byte; a link could pull in files from outside the checkout."
+  [[ -f "$src/SKILL.md" ]] || fail_preflight "skill '$1' has no $src/SKILL.md" ""
+  [[ -z "$(find "$src" -type l)" ]] || fail_preflight "symlink in skill '$1'" "Skills are copied byte-for-byte; a link could pull in files from outside the checkout."
+}
+if [[ "$SKILLS" == all ]]; then
+  SKILLS=""
+  for d in "$REPO_ROOT"/skills/*/; do
+    [[ -f "$d/SKILL.md" ]] && SKILLS+="$(basename "$d") "
+  done
+  SKILLS="${SKILLS% }"
+fi
+# OpenCode always gets every skill in its own config: its slash-command prompts
+# need them (PROMPT_COMMAND below). A selection could not be measured there, so
+# --skills and --suite kafka refuse OpenCode instead of writing a header that lies.
+if [[ "$CLIENT" == opencode && -n "$SKILLS" ]]; then
+  fail_preflight "--skills and --suite kafka do not work with --client opencode" \
+    "OpenCode always loads every repo skill from its config, so the run would not measure the selection. Use --client copilot."
+fi
+SKILLS_DESC="none"
+if [[ -n "$SKILLS" ]]; then
+  for sk in $SKILLS; do
+    check_skill "$sk"
+    mkdir -p "$TEMPLATE/.github/skills"
+    cp -R "$REPO_ROOT/skills/$sk" "$TEMPLATE/.github/skills/$sk"
+  done
+  SKILLS_DESC="$(wc -w <<<"$SKILLS" | tr -d ' ') in .github/skills/ ($SKILLS)"
+fi
+
 if [[ "$CLIENT" == opencode ]]; then
+  # Before the conversion below, so a linked skill fails fast.
+  for d in "$REPO_ROOT"/skills/*; do check_skill "$(basename "$d")"; done
   OC_CFG="$WORKDIR/opencode-config/opencode"
   mkdir -p "$OC_CFG/agents" "$OC_CFG/skills"
   # nav-pilot's own transform (export.go), so the tools allowlist becomes the
@@ -873,6 +918,7 @@ if [[ "$CLIENT" == opencode ]]; then
   grep -q '^mode: primary$' "$OC_CFG/agents/$LAUNCH_NAME.md" \
     || fail_preflight "the converted OpenCode persona is not a primary agent" ""
   cp -R "$REPO_ROOT"/skills/* "$OC_CFG/skills/"
+  SKILLS_DESC="every skill, in the OpenCode config"
   if $WITH_INSTRUCTIONS; then
     for instr in "$REPO_ROOT"/instructions/*.instructions.md; do
       [[ -f "$instr" ]] && always_on "$instr" && awk '/^---$/ && n < 2 {n++; next} n != 1' "$instr"
@@ -2105,6 +2151,7 @@ if $WITH_INSTRUCTIONS; then
 else
   echo "${DIM}instructions: none (--no-instructions), persona only${RESET}"
 fi
+echo "${DIM}skills: $SKILLS_DESC${RESET}"
 echo "${DIM}repeats: $REPEAT${RESET}"
 echo "${DIM}workspace: $WS${RESET}"
 echo
@@ -4709,6 +4756,7 @@ if [[ -n "$SAVE_BASELINE" ]]; then
     echo "# context:      ${CONTEXT_TIER:-CLI default}"
     echo "# repeats:      $REPEAT"
     echo "# instructions: $INSTR_DESC"
+    echo "# skills:       $SKILLS_DESC"
     echo "# fixture:      $FIXTURE_SUM"
     echo "# prompts:      ${ONLY:-all}"
     echo "#"
@@ -4751,6 +4799,7 @@ if [[ -n "$SAVE_BASELINE" ]]; then
     echo "# effort:       ${EFFORT:-CLI default}"
     echo "# context:      ${CONTEXT_TIER:-CLI default}"
     echo "# instructions: $INSTR_DESC"
+    echo "# skills:       $SKILLS_DESC"
     echo "# repeat:       $REPEAT"
     echo "# fixture:      $FIXTURE_SUM"
     echo "# prompts:      ${ONLY:-all}"
@@ -4802,6 +4851,7 @@ if [[ -n "$SAVE_BASELINE" ]]; then
       echo "# effort:       ${EFFORT:-CLI default}"
       echo "# context:      ${CONTEXT_TIER:-CLI default}"
       echo "# instructions: $INSTR_DESC"
+      echo "# skills:       $SKILLS_DESC"
       echo "# repeat:       $REPEAT"
       echo "# fixture:      $FIXTURE_SUM"
       echo "# prompts:      ${ONLY:-all}"
@@ -4935,6 +4985,7 @@ if [[ -n "$COMPARE_TO" ]]; then
   compat_warn effort "${EFFORT:-CLI default}"
   compat_warn context "${CONTEXT_TIER:-CLI default}"
   compat_note instructions "$INSTR_DESC"
+  compat_note skills "$SKILLS_DESC"
   compat_warn repeats "$REPEAT"
   compat_warn prompts "${ONLY:-all}"
   # Missing means old, not "no opinion" — same reasoning as the agent line above.
