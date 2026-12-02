@@ -251,6 +251,7 @@ npm audit fix
 | `@security-champion` | Threat modeling, compliance questions, Nav security architecture |
 | `$nav-auth` | JWT validation, TokenX, ID-porten, Maskinporten |
 | `$nais` | Nais manifest, accessPolicy, secrets setup |
+| [references/nav-security-reference.md](references/nav-security-reference.md) | Golden Path, Nais security features, CEF audit logging, GDPR, input and upload validation, secure coding examples, checklists, Slack channels and tools |
 | [sikkerhet.nav.no](https://sikkerhet.nav.no) | Nav Golden Path, authoritative security guidance |
 
 ## Review contract
