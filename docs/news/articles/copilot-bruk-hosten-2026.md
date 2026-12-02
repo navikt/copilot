@@ -16,7 +16,7 @@ tags:
 - Rundt 750 personer brukte Copilot i november, 6 % flere enn i september. De bruker det også på flere dager i måneden.
 - Agentmodus i chat økte fra rundt 210 til rundt 300 brukere, og interaksjonene ble omtrent tredoblet. Kodefullføring og de gamle chatmodusene går tilbake.
 - Folk bytter til nye modellversjoner innen en måned, og de gamle går til null. Nå slår vi av gamle modeller to til tre uker etter at en ny versjon kommer.
-- Copilot-økter startet gjennom nav-pilot ble mer enn doblet fra oktober til november.
+- Copilot-sesjoner startet gjennom nav-pilot ble mer enn doblet fra oktober til november.
 - Kostnaden etter rabatt økte 26 %, til rundt 82 000 dollar i november. Det er rundt 110 dollar per aktiv bruker, opp fra rundt 90 i september.
 
 ## Hva som endret seg
@@ -35,10 +35,10 @@ tags:
 
 ## nav-pilot
 
-nav-pilot sender telemetri om øktene den starter. Tallene gjelder bare økter startet gjennom nav-pilot, ikke all Copilot-bruk i Nav.
+nav-pilot sender telemetri om sesjonene den starter. Tallene gjelder bare sesjoner startet gjennom nav-pilot, ikke all Copilot-bruk i Nav.
 
-- Antall Copilot-økter gjennom nav-pilot ble mer enn doblet, fra 766 i oktober til 1 609 i november. OpenCode-øktene falt fra 401 til 293.
-- En typisk Copilot-økt står åpen i rundt en time og har rundt 20 turer.
+- Antall Copilot-sesjoner gjennom nav-pilot ble mer enn doblet, fra 766 i oktober til 1 609 i november. OpenCode-sesjonene falt fra 401 til 293.
+- En typisk Copilot-sesjon står åpen i rundt en time og har rundt 20 turer.
 - Agenten leser mer enn den skriver: over halvparten av verktøykallene er lesing og søk i koden.
 - Oppstart feiler sjeldnere enn før, men fortsatt i rundt 9 % av forsøkene. Vi ser på årsakene.
 - De fleste installerer Navs agenter, skills og instrukser for seg selv, ikke i repoet. Av rundt 310 maskiner med nav-pilot i november hadde over 9 av 10 en installasjon for brukeren og rundt 1 av 3 en installasjon i et repo.
@@ -63,4 +63,4 @@ Vi skanner repoene i navikt hver dag etter filer som tilpasser Copilot. Skanning
 
 ## Slik måler vi
 
-Tallene kommer fra GitHubs bruks- og faktureringsdata for Copilot i Nav fra nav-pilots telemetri og fra en daglig skanning av repoene i navikt. Denne saken viser bare summer for hele Nav, ikke tall for enkeltpersoner eller team. nav-pilot-tallene teller økter, ikke personer. Beløpene er i amerikanske dollar, etter rabatt og avrundet. En aktiv bruker er en person med målt Copilot-aktivitet i måneden.
+Tallene kommer fra GitHubs bruks- og faktureringsdata for Copilot i Nav, fra nav-pilots telemetri og fra en daglig skanning av repoene i navikt. Denne saken viser bare summer for hele Nav, ikke tall for enkeltpersoner eller team. nav-pilot-tallene teller sesjoner, ikke personer. Beløpene er i amerikanske dollar, etter rabatt og avrundet. En aktiv bruker er en person med målt Copilot-aktivitet i måneden.
