@@ -140,6 +140,11 @@ func TestSelectAbortsOnSeatWithoutLogin(t *testing.T) {
 	if _, err := Select(now, padded(s), fresh()); err == nil {
 		t.Fatal("want error for seat without login")
 	}
+	noID := seat("someone", daysAgo(400), nil)
+	noID.Assignee.ID = 0
+	if _, err := Select(now, padded(noID), fresh()); err == nil {
+		t.Fatal("want error for seat without ID")
+	}
 }
 
 func TestSelectAbortsOverCap(t *testing.T) {

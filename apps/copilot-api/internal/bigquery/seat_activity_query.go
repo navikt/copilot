@@ -19,10 +19,11 @@ type SeatActivity struct {
 func seatActivitySQL(table string) string {
 	return fmt.Sprintf(`WITH u AS (
 SELECT day, JSON_VALUE(raw_record,'$.user_id') user_id FROM %s
-WHERE scope IN ('enterprise','organization') AND day >= DATE_SUB(CURRENT_DATE(), INTERVAL 60 DAY))
+WHERE scope IN ('enterprise','organization') AND day >= DATE_SUB(CURRENT_DATE(), INTERVAL 60 DAY)
+  AND JSON_VALUE(raw_record,'$.user_id') IS NOT NULL)
 SELECT 'day' kind, FORMAT_DATE('%%Y-%%m-%%d', day) d, '' user_id FROM u GROUP BY day
 UNION ALL
-SELECT 'user', FORMAT_DATE('%%Y-%%m-%%d', MAX(day)), user_id FROM u WHERE user_id IS NOT NULL GROUP BY user_id
+SELECT 'user', FORMAT_DATE('%%Y-%%m-%%d', MAX(day)), user_id FROM u GROUP BY user_id
 ORDER BY kind, d`, table)
 }
 
