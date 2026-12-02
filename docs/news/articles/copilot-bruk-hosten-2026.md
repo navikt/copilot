@@ -35,7 +35,7 @@ tags:
 - Flere jobber i agentmodus. Er du ny, start med [nav-pilot](/nav-pilot), som setter opp Copilot CLI for Nav.
 - Les [god praksis](/praksis) for hvordan du gir agenten nok kontekst og holder kontroll på endringene.
 - Velg modell etter oppgaven. [Modelloversikten](/modeller) viser hva som finnes, og [prisene](/priser) hva de koster.
-- Fra 2. desember er standardbudsjettet 150 dollar per person i måneden, ned fra 800. Rundt 80 % brukte mindre enn det i november. Trenger du mer, øker du selv på [budsjettsiden](/min-side/budsjett). Les mer i [saken om budsjettet](/nyheter/budsjett-for-premium-foresporsler-fra-1-desember).
+- Fra 2. desember er standardbudsjettet 150 dollar per person i måneden. Trenger du mer, øker du selv på [budsjettsiden](/min-side/budsjett). Les mer i [saken om budsjettet](/nyheter/budsjett-for-premium-foresporsler-fra-1-desember).
 
 ## Slik måler vi
 
