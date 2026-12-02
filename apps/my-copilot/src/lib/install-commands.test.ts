@@ -416,19 +416,19 @@ describe("getNavPilotAddCommand", () => {
   });
 
   it("includes --type to avoid ambiguity when names overlap across types", () => {
-    const kafkaAgent: Agent = {
+    const rustAgent: Agent = {
       ...base,
       type: "agent",
-      id: "kafka-agent",
-      name: "kafka-agent",
-      filePath: ".github/agents/kafka.agent.md",
-      repoPath: "agents/kafka.agent.md",
-      rawGitHubUrl: "https://raw.githubusercontent.com/navikt/copilot/main/.github/agents/kafka.agent.md",
+      id: "rust-agent",
+      name: "rust-agent",
+      filePath: ".github/agents/rust.agent.md",
+      repoPath: "agents/rust.agent.md",
+      rawGitHubUrl: "https://raw.githubusercontent.com/navikt/copilot/main/.github/agents/rust.agent.md",
       tools: [],
     };
-    const result = getNavPilotAddCommand(kafkaAgent)!;
-    expect(result.repo).toBe("nav-pilot install kafka --type agent --repo");
-    expect(result.user).toBe("nav-pilot install kafka --type agent --user");
+    const result = getNavPilotAddCommand(rustAgent)!;
+    expect(result.repo).toBe("nav-pilot install rust --type agent --repo");
+    expect(result.user).toBe("nav-pilot install rust --type agent --user");
   });
 });
 

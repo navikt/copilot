@@ -97,17 +97,10 @@
         "streaming"
       ],
       "filePath": "agents/kafka.agent.md",
-      "contentHash": "18ec70b433ba1ae9227cdebed826ceca3bc6fc145b2668e3664eeef3acab61da",
+      "contentHash": "4f43d93d829b11f649afc46739dbb7954be6c7376c2120a00f80ed3c998abe4c",
       "useCases": [
-        "Adding PostgreSQL/Kafka",
         "Creating Kafka event consumers",
-        "Designing event schemas",
-        "Health endpoints",
-        "Business metrics",
-        "OpenTelemetry tracing",
-        "Network policies",
-        "Secrets management",
-        "GDPR compliance"
+        "Designing event schemas"
       ],
       "installUrl": "vscode:chat-agent/install?url=https://raw.githubusercontent.com/navikt/copilot/main/agents/kafka.agent.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/agents/kafka.agent.md"
@@ -140,7 +133,7 @@
         "infrastructure"
       ],
       "filePath": "agents/nav-pilot.agent.md",
-      "contentHash": "0c897b24be336ff271d879a9626f1748a232c685b115f3972947ca6f81bfdae7",
+      "contentHash": "87c96769880c4ba4d83a1faaf340fdfae3d469f56e008b3f2900e4dba93c16cd",
       "useCases": [
         "Adding PostgreSQL/Kafka",
         "Troubleshooting deployments",
@@ -166,7 +159,7 @@
       "displayName": "@research-agent",
       "description": "Utforsker kodebaser, undersøker problemer og samler kontekst før implementering",
       "filePath": "agents/research.agent.md",
-      "contentHash": "bfd27dcb2ee26f091fbc71c847ebdf211ee307dc6c41d565ea73a5ae8667ba32",
+      "contentHash": "8610e613873bde4af89c9172b15930c24b82c557c8bb2c5c4867b5ca57e54777",
       "useCases": [
         "Creating .nais/app.yaml manifests",
         "Azure AD integration",
@@ -737,7 +730,7 @@
       "displayName": "kafka",
       "description": "Rapids \u0026 Rivers, eventdrevet arkitektur, Kafka-mønstre og schema-design for Nav-applikasjoner",
       "filePath": "skills/kafka/SKILL.md",
-      "contentHash": "bfd327e844354979637a884b9d294738f3c00216b2d5148328eed20f5011629e",
+      "contentHash": "f0e207ba1a7c7505138cccebbfaccfaf839f75c89d7266737db07773ae2080e1",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/kafka/SKILL.md"
     },

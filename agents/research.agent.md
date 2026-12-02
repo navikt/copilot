@@ -63,7 +63,7 @@ GitHub Research (via MCP):
 | `$nais` | Platform and deployment specifics |
 | `@security-champion-agent` | Security patterns and vulnerabilities |
 | `@aksel-agent` | Design system patterns |
-| `@kafka-agent` | Event-driven architecture patterns |
+| `$kafka` | Event-driven architecture patterns |
 | `$observability-setup` | Monitoring and logging patterns |
 
 ## Core Philosophy

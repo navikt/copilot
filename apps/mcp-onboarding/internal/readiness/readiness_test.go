@@ -183,7 +183,6 @@ func TestSuggestCustomizations_TypeScript(t *testing.T) {
 func TestSuggestCustomizations_Kotlin(t *testing.T) {
 	manifest := &discovery.CustomizationsManifest{
 		Agents: []discovery.Customization{
-			{Name: "kafka-agent", DisplayName: "@kafka-agent", Type: "agent", InstallURL: "vscode:..."},
 			{Name: "security-champion-agent", DisplayName: "@security-champion", Type: "agent", InstallURL: "vscode:..."},
 			{Name: "nais-platform", DisplayName: "@nais-platform", Type: "agent", InstallURL: "vscode:..."},
 			{Name: "observability", DisplayName: "@observability", Type: "agent", InstallURL: "vscode:..."},
@@ -192,6 +191,9 @@ func TestSuggestCustomizations_Kotlin(t *testing.T) {
 			{Name: "kotlin", DisplayName: "kotlin", Type: "instruction", InstallURL: "vscode:..."},
 			{Name: "testing", DisplayName: "testing", Type: "instruction", InstallURL: "vscode:..."},
 			{Name: "database", DisplayName: "database", Type: "instruction", InstallURL: "vscode:..."},
+		},
+		Skills: []discovery.Customization{
+			{Name: "kafka", DisplayName: "kafka", Type: "skill", InstallURL: "vscode:..."},
 		},
 	}
 
@@ -206,8 +208,8 @@ func TestSuggestCustomizations_Kotlin(t *testing.T) {
 	if !names["kotlin"] {
 		t.Error("expected kotlin suggestion for Kotlin repo")
 	}
-	if !names["@kafka-agent"] {
-		t.Error("expected kafka-agent suggestion for Kotlin repo")
+	if !names["kafka"] {
+		t.Error("expected kafka skill suggestion for Kotlin repo")
 	}
 }
 
@@ -427,7 +429,6 @@ func TestRecommend_KtorSpecific(t *testing.T) {
 func TestSuggestCustomizations_SpringBoot(t *testing.T) {
 	manifest := &discovery.CustomizationsManifest{
 		Agents: []discovery.Customization{
-			{Name: "kafka-agent", DisplayName: "@kafka-agent", Type: "agent", InstallURL: "vscode:..."},
 			{Name: "security-champion-agent", DisplayName: "@security-champion", Type: "agent", InstallURL: "vscode:..."},
 			{Name: "nais-platform", DisplayName: "@nais-platform", Type: "agent", InstallURL: "vscode:..."},
 			{Name: "observability", DisplayName: "@observability", Type: "agent", InstallURL: "vscode:..."},

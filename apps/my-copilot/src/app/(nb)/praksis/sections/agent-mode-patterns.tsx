@@ -42,12 +42,12 @@ export default function AgentModePatterns() {
           <div className="flex items-center gap-2 mb-2">
             <LinkIcon className="text-green-700" aria-hidden />
             <Heading size="small" level="3">
-              <NextLink href="/verktoy?item=kafka-agent" className="hover:underline">
-                @kafka-agent
+              <NextLink href="/verktoy?item=kafka" className="hover:underline">
+                /kafka
               </NextLink>
             </Heading>
           </div>
-          <BodyShort className="text-gray-600 text-sm mb-2">Kafka og hendelser</BodyShort>
+          <BodyShort className="text-gray-600 text-sm mb-2">Kafka og hendelser (skill)</BodyShort>
           <ul className="space-y-1 text-xs">
             <li>• Rapids & Rivers-mønstre</li>
             <li>• Hendelsesdrevet arkitektur</li>

@@ -33,14 +33,6 @@ export const NAV_PILOT_MODEL_CHOICES: NavPilotModelChoice[] = [
     source: "https://github.com/navikt/copilot/blob/main/docs/golden-baselines/2026-11-modellvalg-resultat.md",
   },
   {
-    purpose: "Kafka-agent",
-    primary: "GPT-6 Luna",
-    fallbacks: ["GPT-6 Sol", "GPT-5.3-Codex"],
-    reason:
-      "Besto alle 30 sjekker i kodesuiten på Medium for omtrent 1,7 credits, mot omtrent 28 med GPT-6 Sol. Claude Haiku 5.5 Low ga ingen målbar forskjell 8. oktober (p = 0,84; første måling p = 1,0). Oppgavene var små, så Sol er reserve.",
-    users: ["@kafka"],
-  },
-  {
     purpose: "Rust-agent",
     primary: "Claude Haiku 5.5",
     fallbacks: ["GPT-6 Luna", "GPT-5.3-Codex"],

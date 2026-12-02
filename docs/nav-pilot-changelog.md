@@ -4,6 +4,10 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner, pro
 
 ## 2026-12-02
 
+### @kafka er erstattet av kafka-skillen
+
+- **`@kafka`-agenten**: Er faset ut. Bruk `kafka`-skillen i stedet: `/kafka` i GitHub Copilot, `$kafka` i nav-pilot. Agenten er nå bare en henvisning til skillen og slettes 1. januar 2027. Skillen har fått det som bare sto i agenten: Need-eksempel, `requireAll`, test som ignorerer ugyldige hendelser, feiltest, berikings- og aggregeringsmønster og råd om å spørre før du legger nye felt til eksisterende hendelser (del av #3181).
+
 ### nav-auth bruker Texas for TokenX og tokenvalidering
 
 - **`nav-auth`-skillen**: Viste manuell TokenX-veksling med egen klient-assertion og manuell JWT-validering mot JWKS. Nå går veksling, maskintokener og validering gjennom Texas (`NAIS_TOKEN_EXCHANGE_ENDPOINT`, `NAIS_TOKEN_ENDPOINT`, `NAIS_TOKEN_INTROSPECTION_ENDPOINT`). TokenX-detaljene står bare i `tokenx-auth`, og beskrivelsene til de to skillene overlapper ikke lenger (del av #3178).

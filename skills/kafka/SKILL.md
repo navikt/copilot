@@ -33,6 +33,8 @@ kubectl exec -it <pod> -n <namespace> -- ls -la /var/run/secrets/nais.io/kafka/
 kubectl logs -n <namespace> <pod> --tail=50 | grep -i "event\|kafka\|river"
 ```
 
+`kafka-console-consumer` and `kafka-topics` are not in the pod. Install the Kafka CLI tools locally to use them.
+
 ## Setting Up Kafka
 
 ### Nais Manifest
@@ -150,7 +152,8 @@ validate { packet ->
     packet.requireKey("transaction_id", "amount")
     packet.require("amount", JsonNode::asDouble)
     packet.require("processed_at", JsonNode::asLocalDateTime)
-    packet.requireAny("user_id", "session_id")
+    packet.requireAny("user_id", "session_id") // at least one must exist
+    packet.requireAll("first_name", "last_name") // every field must exist
     packet.interestedIn("metadata", "correlation_id")
 }
 ```
@@ -172,6 +175,23 @@ fun publishUserCreatedEvent(user: User, context: MessageContext) {
     )
     context.publish(event.toJson())
 }
+```
+
+### Sending a Need
+
+A Need asks other services on the rapid to answer with data. A service that can solve the need adds the answer and publishes the message again.
+
+```kotlin
+context.publish(
+    JsonMessage.newNeed(
+        listOf("user_permissions"),
+        mapOf(
+            "@event_name" to "need_user_permissions",
+            "user_id" to userId,
+            "@created_at" to LocalDateTime.now()
+        )
+    ).toJson()
+)
 ```
 
 ### Event Metadata
@@ -205,6 +225,11 @@ Always include standard metadata:
 // Option 2: Version field
 "@event_name" to "user_created",
 "@version" to 2
+
+// Accept both versions while consumers migrate
+precondition { packet ->
+    packet.requireAny("@event_name", listOf("user_created", "user_created_v2"))
+}
 ```
 
 ## Testing with TestRapid
@@ -241,11 +266,28 @@ class UserCreatedRiverTest {
     }
 
     @Test
-    fun `publishes downstream event`() {
-        testRapid.sendTestMessage(/* ... */)
+    fun `ignores events without user_id`() {
+        testRapid.sendTestMessage("""{"@event_name": "user_created", "email": "user@nav.no"}""")
+
+        assertEquals(0, userRepository.count())
+    }
+
+    @Test
+    fun `publishes need for user permissions`() {
+        testRapid.sendTestMessage(/* valid user_created event as above */)
 
         val published = testRapid.inspektør.message(0)
         assertEquals("need_user_permissions", published["@event_name"].asText())
+        assertEquals("12345", published["user_id"].asText())
+    }
+
+    @Test
+    fun `rethrows when the database fails`() {
+        UserCreatedRiver(testRapid, FailingUserRepository())
+
+        assertThrows<Exception> {
+            testRapid.sendTestMessage(/* valid user_created event as above */)
+        }
     }
 }
 ```
@@ -300,6 +342,10 @@ override fun onPacket(packet: JsonMessage, context: MessageContext) {
 }
 ```
 
+## Common Patterns
+
+Enrichment (add data and publish a new event) and aggregation (publish when a threshold is reached): see [references/patterns.md](references/patterns.md).
+
 ## Gotchas
 
 - Changing `KAFKA_CONSUMER_GROUP_ID` causes reprocessing of all messages
@@ -326,6 +372,7 @@ override fun onPacket(packet: JsonMessage, context: MessageContext) {
 - Changing consumer group IDs
 - Publishing high-volume events (> 1000/sec)
 - Modifying event schemas (breaking changes)
+- Adding new fields to existing events
 
 ### 🚫 Never
 
@@ -334,3 +381,8 @@ override fun onPacket(packet: JsonMessage, context: MessageContext) {
 - Change consumer group without migration plan
 - Publish PII in event payloads without encryption
 - Ignore `onError` handler in Rivers
+
+## See Also
+
+- `nais`: Kafka pool configuration in the Nais manifest
+- `observability-setup`: consumer lag monitoring and event metrics
