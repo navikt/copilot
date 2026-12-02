@@ -2,11 +2,13 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -72,7 +74,10 @@ func (n *slackNotifier) notify(text string) {
 }
 
 func (n *slackNotifier) send(text string) error {
-	body, _ := json.Marshal(map[string]string{"text": text})
+	body, _ := json.Marshal(map[string]string{
+		"channel": cmp.Or(strings.TrimSpace(os.Getenv("SLACK_CHANNEL")), "#github-copilot-alerts"),
+		"text":    text,
+	})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, n.url, bytes.NewReader(body))

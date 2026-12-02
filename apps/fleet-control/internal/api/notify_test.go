@@ -13,17 +13,22 @@ import (
 
 // fakeSlack records each posted text and answers with code.
 type fakeSlack struct {
-	mu    sync.Mutex
-	texts []string
-	code  int
+	mu       sync.Mutex
+	texts    []string
+	channels []string
+	code     int
 }
 
 func (f *fakeSlack) start(t *testing.T) (*slackNotifier, *sync.WaitGroup) {
 	t.Helper()
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var m struct{ Text string }
+		var m struct {
+			Channel string
+			Text    string
+		}
 		_ = json.NewDecoder(r.Body).Decode(&m)
 		f.mu.Lock()
+		f.channels = append(f.channels, m.Channel)
 		f.texts = append(f.texts, m.Text)
 		f.mu.Unlock()
 		w.WriteHeader(f.code)
@@ -62,6 +67,37 @@ func TestServerNoticeEscapes(t *testing.T) {
 	if got := serverNotice("revoke", "a", "b", 1, "platform"); !strings.Contains(got, "trukket tilbake") || !strings.Contains(got, "plattformteamet") {
 		t.Fatalf("revoke notice = %s", got)
 	}
+}
+
+func TestSlackChannel(t *testing.T) {
+	t.Run("default", func(t *testing.T) {
+		t.Setenv("SLACK_CHANNEL", "")
+		f := &fakeSlack{code: 200}
+		n, wg := f.start(t)
+		wg.Add(1)
+		n.notify("hi")
+		wg.Wait()
+		f.mu.Lock()
+		got := f.channels
+		f.mu.Unlock()
+		if len(got) != 1 || got[0] != "#github-copilot-alerts" {
+			t.Fatalf("channels = %q, want [#github-copilot-alerts]", got)
+		}
+	})
+	t.Run("override", func(t *testing.T) {
+		t.Setenv("SLACK_CHANNEL", "#custom-alerts")
+		f := &fakeSlack{code: 200}
+		n, wg := f.start(t)
+		wg.Add(1)
+		n.notify("hi")
+		wg.Wait()
+		f.mu.Lock()
+		got := f.channels
+		f.mu.Unlock()
+		if len(got) != 1 || got[0] != "#custom-alerts" {
+			t.Fatalf("channels = %q, want [#custom-alerts]", got)
+		}
+	})
 }
 
 func TestSlackFailureIsCounted(t *testing.T) {

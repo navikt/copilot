@@ -3,6 +3,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -54,7 +55,7 @@ func run() error {
 		// FLEET_CONTROL_OPERATOR_TEAM is the platform team: it approves MCP servers,
 		// may revoke them anywhere and sets the global job kill switch. Unset: nobody can.
 		OperatorTeam:    strings.TrimSpace(os.Getenv("FLEET_CONTROL_OPERATOR_TEAM")),
-		SlackWebhookURL: os.Getenv("FLEET_SLACK_WEBHOOK_URL"),
+		SlackWebhookURL: cmp.Or(os.Getenv("FLEET_SLACK_WEBHOOK_URL"), os.Getenv("apiUrl")),
 	})
 	if err != nil {
 		return err
