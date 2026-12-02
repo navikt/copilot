@@ -1026,6 +1026,12 @@ func TestRealPostgresRuntimeBlockedByRevokedGrantOrServer(t *testing.T) {
 				e.exec(`UPDATE servers SET status = 'published', published_version = 2 WHERE namespace = 'copilot' AND name = 'dolly'`)
 			},
 		},
+		{
+			name: "published server version has no route",
+			breakFn: func(e *jobEnv) {
+				e.exec(`UPDATE server_versions SET registry = '{"name":"no.nav.copilot/dolly"}'::jsonb, route_path = NULL, target = NULL, upstream_url = NULL, tools = NULL WHERE namespace = 'copilot' AND name = 'dolly' AND version = 1`)
+			},
+		},
 	}
 
 	for _, tc := range cases {

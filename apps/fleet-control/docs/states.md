@@ -176,7 +176,7 @@ Kill switches in `runtime_kill_switches`, scope `global` or `team:<name>`
 
 | # | From | Event | To | Actor | Preconditions | Audit | HTTP |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| J1 | none | `POST agentjobs` | queued | person in ns, or app of a published profile in ns | jobScope: unknown client 401 `UnknownClient`, other ns 404 (`api/apis_jobs.go:163-178`); live profile with active grants: profile not revoked/blocked, approved, verified, unexpired, every grant unrevoked and its MCP server published with no version revoked at or after the grant (`:84-141`, `:352-377`, `:420-426`); delegated orderer needs issuer and subject, else 503 `OrdererUnknown` (`:389-391`); same name and spec returns existing, other spec 409 `AlreadyExists` (`:394-411`); kill switch off, else 503 `KillSwitchOn` (`:413-420`) | `job_created` (`:445`) | 201 (200 on idempotent retry) |
+| J1 | none | `POST agentjobs` | queued | person in ns, or app of a published profile in ns | jobScope: unknown client 401 `UnknownClient`, other ns 404 (`api/apis_jobs.go:164-179`); live profile with active grants: profile not revoked/blocked, approved, verified, unexpired, every grant unrevoked and its MCP server published with a route and no version revoked at or after the grant (`:84-141`, `:353-379`, `:429-435`); delegated orderer needs issuer and subject, else 503 `OrdererUnknown` (`:391-393`); same name and spec returns existing, other spec 409 `AlreadyExists` (`:396-413`); kill switch off, else 503 `KillSwitchOn` (`:419-428`) | `job_created` (`:446`) | 201 (200 on idempotent retry) |
 | J2 | queued | `POST /runtime/v1/claim` | leased | runtime (system) | team in runtime's teams, no kill switch, `jobProfileLive` (bound profile generation and all its grants and servers live), oldest first (`api/jobs.go:307-308`, `:349-354`); same token returns the same lease after rechecking `jobProfileLive`, else 410 `LeaseEnded` (`:380-397`) | `job_claimed` (`:368`) | 200 |
 | J3 | leased | heartbeat, command continue | leased (lease extended), or `cancel` if `jobProfileLive` is false | runtime | lease held and not expired, else 410 `LeaseEnded` or 404 (`:400-418`); dead profile, revoked grant or revoked/unpublished server turns `continue` into `cancel` (`:436-451`) | none on continue (`:462-463`); `job_cancel` + `cancel_delivered` when profile/grants die | 200 |
 | J4 | leased | heartbeat, command cancel | leased, lease capped at one TTL | runtime | as J3 | `cancel_delivered` on first delivery (`:466-477`) | 200 |
@@ -186,7 +186,7 @@ Kill switches in `runtime_kill_switches`, scope `global` or `team:<name>`
 | J8 | leased | `complete` | succeeded | runtime | as J3, and `jobProfileLive` true | `job_succeeded` | 200 |
 | J9 | leased | `fail` | failed | runtime | as J3, and `jobProfileLive` true | `job_failed` | 200 |
 | J10 | leased | lease expires (sweeper or claim) | killed / cancelled / queued (requeue, attempts left) / failed | system | `SKIP LOCKED` sweep (`:214-254`); `NOT EXISTS (jobProfileLive)` cancels instead of requeueing (`:243`) | `lease_expired` with `after` (`:249`) | n/a |
-| J11 | queued | `POST …/termination` Cancel | cancelled | orderer (same client and subject) | jobScope (`api/apis_jobs.go:463`, checks profile only, not individual grants/servers); mode and reason ≤ 500, else 400 (`:470-473`); own job by name, else 404 (`:476-479`) | `job_cancel` (`api/jobs.go:168`) | 200 |
+| J11 | queued | `POST …/termination` Cancel | cancelled | orderer (same client and subject) | jobScope (`api/apis_jobs.go:464`, checks profile only, not individual grants/servers); mode and reason ≤ 500, else 400 (`:471-474`); own job by name, else 404 (`:477-480`) | `job_cancel` (`api/jobs.go:168`) | 200 |
 | J12 | queued | termination Kill | killed | orderer | as J11 | `job_kill` | 200 |
 | J13 | leased | termination Cancel or Kill | leased, command set | orderer | as J11; kill already set, else 409 `AlreadyKilling` (`api/jobs.go:158-161`) | `job_cancel`/`job_kill` | 200 |
 | J14 | terminal | termination | unchanged | orderer | 409 `JobNotActive` (`api/jobs.go:162-163`) | none | 409 |
@@ -245,10 +245,12 @@ Questions for the walkthrough, most important first.
    `ApproverNoOid` check that servers have (`:219-221`), so an empty oid
    reaches the `::uuid` cast at `api/apis_agents.go:914` (likely 500, not
    verified). Align?
-5. **Jobs outlive their profile.** J1 checks the profile is live, but J2
-   (`api/jobs.go:334-337`) and J3 do not. A job queued before a profile is
-   revoked or expires still runs. Should revoke or expiry cancel queued jobs,
-   or should claim check the profile?
+5. **Queued jobs stay `queued` after their profile or a grant dies.** J2
+   (`api/jobs.go:350-354`, `:380-397`), J3 (`:436-451`), J7-J9 (`:496-508`),
+   and J10 (`:243`) all check `jobProfileLive`, so a dead profile, revoked
+   grant, or revoked/unpublished server never runs or requeues. Queued jobs
+   still sit in `queued` instead of moving to `cancelled`; should revoke or
+   expiry cancel them eagerly?
 6. **Profile expiry is never written.** Expiry is computed at read time; the
    client id is released only when someone claims the same id
    (`api/apis_agents.go:744-754`, a marked shortcut). Is a sweeper needed

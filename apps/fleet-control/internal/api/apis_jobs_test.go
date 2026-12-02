@@ -304,6 +304,14 @@ func TestRealPostgresCreateJobBlockedByRevokedGrantOrServer(t *testing.T) {
 				}
 			},
 		},
+		{
+			name: "published server version has no route",
+			breakFn: func(t *testing.T, db *DB) {
+				if _, err := db.pool.Exec(context.Background(), `UPDATE server_versions SET registry = '{"name":"no.nav.copilot/dolly"}'::jsonb, route_path = NULL, target = NULL, upstream_url = NULL, tools = NULL WHERE namespace = 'copilot' AND name = 'dolly' AND version = 1`); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
 	}
 
 	for _, tc := range cases {
