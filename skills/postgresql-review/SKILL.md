@@ -120,12 +120,16 @@ WHERE av.antall > 1;
 
 ```sql
 -- Ranking within group
-SELECT
-    bruker_id,
-    vedtak_id,
-    opprettet_dato,
-    ROW_NUMBER() OVER (PARTITION BY bruker_id ORDER BY opprettet_dato DESC) AS rn
-FROM vedtak
+-- A window alias cannot be used in WHERE of the same SELECT; filter in an outer query
+SELECT bruker_id, vedtak_id, opprettet_dato
+FROM (
+    SELECT
+        bruker_id,
+        vedtak_id,
+        opprettet_dato,
+        ROW_NUMBER() OVER (PARTITION BY bruker_id ORDER BY opprettet_dato DESC) AS rn
+    FROM vedtak
+) ranked
 WHERE rn = 1;  -- Latest vedtak per user
 
 -- Running total
@@ -182,7 +186,7 @@ HikariDataSource().apply {
         ?: "jdbc:postgresql://${System.getenv("DB_HOST")}:5432/${System.getenv("DB_DATABASE")}"
     username = System.getenv("DB_USERNAME")
     password = System.getenv("DB_PASSWORD")
-    maximumPoolSize = 5       // Nais: start low, scale up as needed
+    maximumPoolSize = 5       // Start low: max replicas (HPA max + rollout surge) × pool size < max_connections, with margin
     minimumIdle = 1
     connectionTimeout = 10_000
     idleTimeout = 300_000
@@ -212,7 +216,7 @@ UPDATE stor_tabell SET ny_kolonne = true WHERE id BETWEEN $1 AND $2;
 - [ ] Are we avoiding `SELECT *` in production code?
 - [ ] Do we have `LIMIT` on queries that can return many rows?
 - [ ] Are JSONB columns indexed with GIN?
-- [ ] Is connection pool size appropriate (5-10 for Nais)?
+- [ ] Does pool size follow the connection pool rule in `database.instructions.md` (max replicas, HPA max plus rollout surge, × pool size < `max_connections`, with margin for reserved connections)?
 - [ ] Are migrations on large tables run with `CONCURRENTLY`?
 
 ## Review contract

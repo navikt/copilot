@@ -8,6 +8,12 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner, pro
 
 - **Instruksjoner og skills**: Arbeidsflyteksemplene i `github-actions` og `docker`-instruksjonene og i skillene `nav-plan`, `nav-dekoratoren` og `playwright-testing` refererer nå til actions med full commit-SHA og versjon i kommentar, slik `github-actions`-instruksjonen selv krever. Versjonene er de samme som repoets egne arbeidsflyter bruker. Eksemplene for `nais/deploy` peker nå på v3 (#3176).
 
+### Rettet databaseråd i agentoppsettet
+
+- **Tilkoblingspool**: Agenter, skills og instruksjoner oppga ulike faste poolstørrelser (3, 5, 10, 5–10 og 25). Nå gjelder én regel, i `database.instructions.md`: maks replicas (HPA-maks pluss surge ved utrulling) × poolstørrelse skal være mindre enn databasens `max_connections`, med margin for reserverte tilkoblinger. Start lavt.
+- **`postgresql-review`**: Eksempelet med `ROW_NUMBER()` filtrerer nå i en ytre spørring. `WHERE rn = 1` på aliaset i samme `SELECT` er ugyldig SQL.
+- **`flyway-migration`**: Eksempelet legger hver `CREATE INDEX CONCURRENTLY` i sin egen migrering, slik `database.instructions.md` sier. Begge sier nå at Flyway selv kjører slike filer utenfor en transaksjon, og at `flyway.postgresql.transactional.lock=false` hindrer at låsen blokkerer (#3176).
+
 ## 2026-11-28
 
 ### Eksplisitt kjøretilgang til nav-pilots egne skript i cplt
