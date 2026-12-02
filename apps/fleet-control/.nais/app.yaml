@@ -90,6 +90,8 @@ spec:
     outbound:
       external:
         - host: console.nav.cloud.nais.io
+        # Slack webhook for notices (slack-webhook secret, ROS FG-14).
+        - host: hooks.slack.com
     inbound:
       rules:
         - application: fleet-gateway
