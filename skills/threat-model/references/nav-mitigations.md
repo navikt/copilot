@@ -15,12 +15,18 @@ spec:
 ```
 
 ```kotlin
-// Validate token claims in application code
+// Validate token claims in application code (after signature verification)
 fun validateToken(claims: JWTClaimsSet) {
     require(claims.issuer == expectedIssuer) { "Invalid issuer" }
     require(expectedAudience in claims.audience) { "Invalid audience" }
     require(claims.expirationTime.after(Date())) { "Token expired" }
-    validateAzp(claims) // for M2M tokens
+}
+
+// On endpoints restricted to specific pre-authorized apps (permissions.roles in nais.yaml)
+fun requireAppRole(claims: JWTClaimsSet, requiredRole: String) {
+    require(claims.getStringClaim("idtyp") == "app") { "Not an M2M token" }
+    val roles = claims.getStringListClaim("roles").orEmpty()
+    require(requiredRole in roles) { "Missing required role: $requiredRole" }
 }
 ```
 
