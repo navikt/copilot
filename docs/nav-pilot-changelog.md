@@ -4,6 +4,12 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner, pro
 
 ## 2026-12-02
 
+### Go-instruksjonen følger repoets bibliotekvalg
+
+- **`golang`-instruksjonen**: Den styrer ikke lenger mot bestemte biblioteker (pgx, sqlc, goose, viper, Chi/Gin, errgroup, testcontainers), og forbudet mot GORM er fjernet. Ny regel: følg bibliotekene repoet allerede har i `go.mod`, og velg sammen med teamet for en ny tjeneste. Nais-kravene står fortsatt i fila: prober, JSON-logg til stdout uten personopplysninger, Texas/TokenX, hemmeligheter fra miljøet, SIGTERM-nedstenging, Chainguard-images og versjonerte SQL-migreringer. Fila er kortet ned fra 547 til om lag 165 linjer.
+- **Ny skill `go-patterns`**: Generelle Go-mønstre (feilhåndtering, navngiving, grensesnitt, context, tester, prosjektoppsett) er flyttet hit. Instruksjonen sier hvordan skillen installeres hvis den mangler.
+- **`golang-service`-prompten**: Den foreslår ikke lenger pgx, sqlc og goose, og eksemplet logger nå feil fra `srv.Shutdown` (del av #3184 og #3183). `nav-pilot sync` henter de nye filene.
+
 ### Rettet feil råd om retry i Kafka-skillen
 
 - **`kafka`-skillen og `kafka`-agenten**: De påsto at Kafka prøver meldingen på nytt uten at noe krasjer. Rapids & Rivers har ingen retry i prosessen: et unntak fra `onPacket` stopper rapiden, og meldingen leses på nytt etter at podden har startet om. Midlertidige feil kan kastes videre (gjør håndtererne idempotente). Permanente feil må ikke kastes videre, ellers går podden i krasjløkke. Eksemplet bruker nå `@created_at` begge steder (del av #3181).

@@ -1,6 +1,6 @@
 ---
 name: golang-service
-description: Scaffold en Go HTTP-tjeneste med NAIS-mønster, pgx, sqlc og slog
+description: Scaffold en Go HTTP-tjeneste med NAIS-mønster, prober, slog og ryddig nedstenging
 model: GPT-6 Luna
 ---
 
@@ -18,13 +18,13 @@ Generate a Go service with:
 
 1. **`cmd/<service>/main.go`** — Entry point with HTTP server, health endpoints, graceful shutdown
 2. **`internal/api/handlers.go`** — HTTP handlers as closures accepting dependencies
-3. **`internal/database/`** — pgx connection pool setup
-4. **`sql/queries/*.sql`** — sqlc query definitions
-5. **`sql/migrations/001_initial.sql`** — goose migration
-6. **`sqlc.yaml`** — sqlc configuration
-7. **`.nais/app.yaml`** — NAIS manifest with PostgreSQL. If that file already exists for a
+3. **`internal/database/`** — Connection pool setup, using the database library in `go.mod`. For a new service, ask which library the team wants before choosing one
+4. **`sql/migrations/`** — A first versioned SQL migration, in the migration tool the repo uses (or the team picks)
+5. **`.nais/app.yaml`** — NAIS manifest with PostgreSQL. If that file already exists for a
    different application, write `.nais/<app-name>.yaml` rather than editing it.
-8. **`Dockerfile`** — Multi-stage with Chainguard base images
+6. **`Dockerfile`** — Multi-stage with Chainguard base images
+
+Follow `instructions/golang.instructions.md` for the Nav platform rules and the `$go-patterns` skill for Go idioms. If the skill is missing, install it with `nav-pilot install go-patterns` and follow standard Go conventions meanwhile.
 
 ## Patterns
 
@@ -85,7 +85,9 @@ func main() {
     log.Info("shutting down")
     shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
     defer cancel()
-    srv.Shutdown(shutdownCtx)
+    if err := srv.Shutdown(shutdownCtx); err != nil {
+        log.Error("shutdown failed", "error", err)
+    }
 }
 ```
 
