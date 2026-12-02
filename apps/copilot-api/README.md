@@ -73,6 +73,10 @@ The full route list lives in [`internal/api/router/router.go`](internal/api/rout
 
 - `GET /api/v1/copilot/profile/options`, `GET|PUT /api/v1/copilot/profile`: User profile (role and GitHub team, per user). See [Profil: rolle og team](../../docs/profil-rolle-og-team.md).
 
+#### Seat cleanup job
+
+`copilot-api --seat-cleanup` runs as the NaisJob `copilot-seat-cleanup` (`.nais/seat-cleanup.yaml`), Mondays at 06:00 UTC. It removes directly assigned seats with no activity in 30 days that are older than 30 days. GitHub's `last_activity_at` and BigQuery `user_metrics` must both show no activity; either one showing activity keeps the seat. The two are joined on GitHub user ID. It removes nothing if a source fails, BigQuery's newest day is more than 3 days old, a day is missing between the cutoff and the newest day, or the removals would exceed 10 % of seats. It is a dry run unless `SEAT_CLEANUP_REMOVE=true` (`seat_cleanup_remove` in `.nais/{cluster}.yaml`, `false` in both clusters) and the cluster is `prod-gcp`. Each real removal is logged at info with login and reason. Logic and tests: `internal/seatcleanup`. Trust boundary: `SECURITY.md`.
+
 #### Budget
 
 - `GET /api/v1/copilot/budget`: The caller's budget (per user)

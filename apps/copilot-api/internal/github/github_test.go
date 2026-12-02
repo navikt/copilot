@@ -162,3 +162,35 @@ func TestGetRepositoryContributorsPinsOwner(t *testing.T) {
 		t.Fatalf("err = %v, want ErrOwnerNotAllowed", err)
 	}
 }
+
+func TestListCopilotSeats(t *testing.T) {
+	pages := map[string]string{
+		"1": `{"total_seats":2,"seats":[{"created_at":"2026-01-01T00:00:00Z","assignee":{"id":1,"login":"a"}}]}`,
+		"2": `{"total_seats":2,"seats":[{"created_at":"2026-01-01T00:00:00Z","last_activity_at":"2026-11-01T00:00:00Z","assignee":{"login":"b"},"assigning_team":{"slug":"t"}}]}`,
+		"3": `{"total_seats":2,"seats":[]}`,
+	}
+	short := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/orgs/navikt/copilot/billing/seats" || r.Method != http.MethodGet {
+			w.WriteHeader(http.StatusTeapot)
+			return
+		}
+		page := r.URL.Query().Get("page")
+		if short && page == "2" {
+			page = "3"
+		}
+		_, _ = w.Write([]byte(pages[page]))
+	}))
+	defer srv.Close()
+	g := &Client{httpClient: &http.Client{Transport: rewrite{srv}}, org: "navikt",
+		token: "inst", tokenExpiry: time.Now().Add(time.Hour)}
+
+	seats, err := g.ListCopilotSeats(context.Background())
+	if err != nil || len(seats) != 2 || seats[1].AssigningTeam == nil || seats[1].LastActivityAt == nil || seats[0].LastActivityAt != nil || seats[0].Assignee.ID != 1 {
+		t.Fatalf("seats=%+v err=%v", seats, err)
+	}
+	short = true
+	if _, err := g.ListCopilotSeats(context.Background()); err == nil {
+		t.Fatal("want error when pages do not add up to total_seats")
+	}
+}
