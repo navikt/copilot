@@ -4,6 +4,11 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner, pro
 
 ## 2026-12-02
 
+### TypeScript-testing og Rust følger repoets bibliotekvalg
+
+- **`testing-typescript`-instruksjonen**: Vitest og Testing Library er eksempler, ikke standard. Ny regel, med samme ordlyd som i Go og Kotlin: følg bibliotekene repoet allerede har (`package.json`), finn pakkebehandler ut fra låsefilen, og velg sammen med teamet for en ny tjeneste. Kjøreeksempelet bruker repoets egen testkommando, ikke alltid `pnpm`.
+- **`rust-development`-skillen**: tokio, axum, sqlx, thiserror, anyhow, mimalloc, criterion og proptest er valg, ikke krav; følg `Cargo.toml`. Nais-kravene står fast og er samlet øverst: `/isalive` og `/isready`, JSON-logg uten personopplysninger, SIGTERM-nedstenging, hemmeligheter fra miljøet, minimale images, `cargo audit` og `unsafe`-disiplin (lintene, `// SAFETY:`, Miri). `rust`-agenten er uendret (del av #3184).
+
 ### Kotlin-instruksjonen følger repoets bibliotekvalg
 
 - **`kotlin`-instruksjonen**: Den kaller ikke lenger Kotliquery «Nav-standarden». Ny regel, med samme ordlyd som i Go: følg bibliotekene repoet allerede har, og velg sammen med teamet for en ny tjeneste. Exposed og Ktor DI har fått egne korte eksempler ved siden av Kotliquery og Koin. Regelen om at transaksjoner er trådbundne gjelder fortsatt, uansett bibliotek. Nais-kravene står fast.
