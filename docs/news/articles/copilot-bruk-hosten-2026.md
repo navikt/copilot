@@ -3,7 +3,7 @@ title: "Copilot i Nav høsten 2026: mer agentbruk, nyere modeller og høyere kos
 date: 2026-12-02
 author: starefossen
 category: nav
-excerpt: "I november brukte rundt 750 personer Copilot i Nav. Agentmodus vokser, gamle chatmoduser forsvinner, og kostnaden økte til rundt 82 000 dollar i november."
+excerpt: "I november brukte rundt 750 personer Copilot i Nav. Agentmodus vokser, gamle chatmoduser brukes nesten ikke lenger, og kostnaden økte til rundt 82 000 dollar i november."
 tags:
   - copilot
   - bruk
@@ -38,7 +38,7 @@ tags:
 nav-pilot sender telemetri om sesjonene den starter. Tallene gjelder bare sesjoner startet gjennom nav-pilot, ikke all Copilot-bruk i Nav.
 
 - Antall Copilot-sesjoner gjennom nav-pilot ble mer enn doblet, fra 766 i oktober til 1 609 i november. Sesjonene i OpenCode, en annen agentklient nav-pilot kan starte, falt fra 401 til 293.
-- Halvparten av Copilot-sesjonene står åpne i mer enn en time, og halvparten har mer enn rundt 20 runder. En runde er ett svar fra modellen.
+- En vanlig Copilot-sesjon (medianen) står åpen i rundt en time og har rundt 20 runder. En runde er ett svar fra modellen.
 - Agenten leser mer enn den skriver: over halvparten av verktøykallene er lesing og søk i koden.
 - Oppstart feilet i rundt 9 % av forsøkene i november, ned fra rundt 12 % i oktober. Vi ser på årsakene.
 - De fleste installerer Navs agenter, skills og instrukser for seg selv, ikke i repoet. Av rundt 310 maskiner med nav-pilot i november hadde over 9 av 10 en installasjon for brukeren og rundt 1 av 3 en installasjon i et repo.
