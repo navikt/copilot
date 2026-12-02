@@ -16,8 +16,8 @@ I dag bruker selvbetjent budsjettpåfyll profilen. Senere bruker selvbetjent til
 | Alias-ruter under `/budget` | `apps/copilot-api/internal/budget/http.go` | `GET`/`PUT /api/v1/copilot/budget/profile` peker på samme `profile.Handlers`, `GET /api/v1/copilot/budget/options` henter roller og team fra `internal/profile`. |
 | Bruk ved budsjettpåfyll | `apps/copilot-api/internal/budget/budget_raise.go` | Leser profil via `profile.Read`, validerer team via `IsValidTeam`, og svarer `409 profile_required` hvis profil mangler. |
 | BFF-ruter i `my-copilot` | `apps/my-copilot/src/app/api/budget/options/route.ts`, `apps/my-copilot/src/app/api/budget/profile/route.ts`, `apps/my-copilot/src/app/api/budget/proxy.ts` | Videresender til `copilot-api` med OBO-token. |
-| UI-skjema og visningsnavn | `apps/my-copilot/src/components/budget-raise.tsx` (`ProfileSection`) og `apps/my-copilot/src/lib/budget-raise.ts` (`LABELS`) | Viser og lagrer team og rolle på `/min-side/budsjett`. |
-| Felles `ProfileFields`-komponent | Planlagt (#3225) | Skal gjenbrukes mellom budsjettpåfyll og selvbetjent lisens. |
+| UI-skjema og visningsnavn | `apps/my-copilot/src/components/profile-fields.tsx` (`ProfileFields`) og `apps/my-copilot/src/lib/budget-raise.ts` (`LABELS`) | Viser og lagrer team og rolle på `/min-side/budsjett`. |
+| Felles `ProfileFields`-komponent | `apps/my-copilot/src/components/profile-fields.tsx` | Brukes av `budget-raise.tsx` (`ProfileSection`) og skal gjenbrukes av selvbetjent lisens (#3225). |
 | Selvbetjent lisens og produktområde fra Teamkatalogen | Planlagt (#3225) | Slår opp produktområde ved lesing uten å lagre per person. |
 | BigQuery og innsikt på team | `apps/copilot-api/internal/bigquery/team_spend.go`, `apps/copilot-api/internal/bigquery/team_usage_composition.go`, `apps/copilot-api/internal/bigquery/team_year.go` | Grupperer på GitHub `team_id` fra `user_teams` i BigQuery, ikke fra `budget_profiles`. Ingen BigQuery-spørring eller admin-side grupperer på `role` eller leser `budget_profiles`. |
 | `nav-pilot` | `cli/nav-pilot` | Kaller ikke `/budget/profile` eller `/profile`. |
@@ -37,7 +37,7 @@ Hvis kilde eller validering for tilhørighet skal endres:
 
 - Oppdater `TeamSource`, `Teams` og `ValidTeam` i `apps/copilot-api/internal/profile/profile.go`.
 - Oppdater klienten som leverer `TeamSource` i `apps/copilot-api/main.go`.
-- Oppdater visning og hjelpetekst i `apps/my-copilot/src/components/budget-raise.tsx` og `apps/my-copilot/src/lib/budget-raise.ts`.
+- Oppdater visning og hjelpetekst i `apps/my-copilot/src/components/profile-fields.tsx`, `apps/my-copilot/src/components/budget-raise.tsx` og `apps/my-copilot/src/lib/budget-raise.ts`.
 - Hvis verdiformatet for `team_id` endres, vurder om eksisterende rader i `budget_profiles` og `budget_raises` må migreres eller håndteres som utgåtte verdier (slik `LeftTeamID` gjør i dag).
 
 ## Personvern
