@@ -70,7 +70,7 @@ object PostgresDataSourceBuilder {
     val dataSource by lazy {
         HikariDataSource().apply {
             jdbcUrl = getOrThrow(DB_URL_KEY)
-            maximumPoolSize = 5 // Start low; pool size: see the connection pool rule in database.instructions.md
+            maximumPoolSize = 5 // Start low: max replicas (HPA max + rollout surge) × pool size < max_connections, with margin
             minimumIdle = 1
         }
     }

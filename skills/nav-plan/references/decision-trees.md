@@ -109,7 +109,7 @@ gcp:
 
 ```kotlin
 HikariDataSource().apply {
-    maximumPoolSize = 3      // Start smått!
+    maximumPoolSize = 5      // Start low: max replicas (HPA max + rollout surge) × pool size < max_connections, with margin
     minimumIdle = 1
     connectionTimeout = 10_000
     idleTimeout = 300_000

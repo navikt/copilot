@@ -74,7 +74,7 @@ CREATE INDEX CONCURRENTLY idx_users_created_at ON users(created_at DESC);
 CREATE INDEX CONCURRENTLY idx_users_name ON users(name);
 ```
 
-Put each `CREATE INDEX CONCURRENTLY` in its own migration with nothing else in it. It cannot run inside a transaction, and a failed run leaves an invalid index that must be dropped before a retry.
+Put each `CREATE INDEX CONCURRENTLY` in its own migration with nothing else in it. It cannot run inside a transaction. Flyway detects `CREATE|DROP [UNIQUE] INDEX CONCURRENTLY` and runs such a file outside a transaction, so `executeInTransaction=false` is not needed. Flyway's default transactional lock can block `CONCURRENTLY`; set `flyway.postgresql.transactional.lock=false`. A failed run leaves an invalid index that must be dropped before a retry.
 
 ## Adding Foreign Keys
 
@@ -118,7 +118,7 @@ fun createDataSource(jdbcUrl: String): HikariDataSource {
         this.jdbcUrl = jdbcUrl
         username = System.getenv("DATABASE_USERNAME")
         password = System.getenv("DATABASE_PASSWORD")
-        maximumPoolSize = 5 // Start low; pool size: see the connection pool rule in database.instructions.md
+        maximumPoolSize = 5 // Start low: max replicas (HPA max + rollout surge) × pool size < max_connections, with margin
         minimumIdle = 1
         idleTimeout = 60000
         maxLifetime = 600000
@@ -150,5 +150,5 @@ fun main() {
 2. **Use CONCURRENTLY for indexes**: Avoid locking tables in production; one `CREATE INDEX CONCURRENTLY` per migration
 3. **Test migrations on dev first**: Always test before production
 4. **Keep migrations small**: One logical change per migration
-5. **Use transactions**: Wrap changes in BEGIN/COMMIT when possible
+5. **Do not add BEGIN/COMMIT**: Flyway wraps each migration in a transaction. `CREATE/DROP INDEX CONCURRENTLY` is the exception and runs without one
 6. **Add rollback notes**: Comment how to manually rollback if needed
