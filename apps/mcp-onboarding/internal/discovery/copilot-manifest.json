@@ -96,17 +96,10 @@
         "streaming"
       ],
       "filePath": "agents/kafka.agent.md",
-      "contentHash": "18ec70b433ba1ae9227cdebed826ceca3bc6fc145b2668e3664eeef3acab61da",
+      "contentHash": "4f43d93d829b11f649afc46739dbb7954be6c7376c2120a00f80ed3c998abe4c",
       "useCases": [
-        "Adding PostgreSQL/Kafka",
         "Creating Kafka event consumers",
-        "Designing event schemas",
-        "Health endpoints",
-        "Business metrics",
-        "OpenTelemetry tracing",
-        "Network policies",
-        "Secrets management",
-        "GDPR compliance"
+        "Designing event schemas"
       ],
       "installUrl": "vscode:chat-agent/install?url=https://raw.githubusercontent.com/navikt/copilot/main/agents/kafka.agent.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/agents/kafka.agent.md"
@@ -139,7 +132,7 @@
         "infrastructure"
       ],
       "filePath": "agents/nav-pilot.agent.md",
-      "contentHash": "0c897b24be336ff271d879a9626f1748a232c685b115f3972947ca6f81bfdae7",
+      "contentHash": "87c96769880c4ba4d83a1faaf340fdfae3d469f56e008b3f2900e4dba93c16cd",
       "useCases": [
         "Adding PostgreSQL/Kafka",
         "Troubleshooting deployments",
@@ -165,7 +158,7 @@
       "displayName": "@research-agent",
       "description": "Utforsker kodebaser, undersøker problemer og samler kontekst før implementering",
       "filePath": "agents/research.agent.md",
-      "contentHash": "bfd27dcb2ee26f091fbc71c847ebdf211ee307dc6c41d565ea73a5ae8667ba32",
+      "contentHash": "8610e613873bde4af89c9172b15930c24b82c557c8bb2c5c4867b5ca57e54777",
       "useCases": [
         "Creating .nais/app.yaml manifests",
         "Azure AD integration",
@@ -239,7 +232,7 @@
       "displayName": "Accessibility (UU)",
       "description": "WCAG 2.1 AA, semantisk HTML, ARIA, Aksel a11y-patterns, keyboard-navigasjon.",
       "filePath": "instructions/accessibility.instructions.md",
-      "contentHash": "c3715d3fc2782a5b9784bb74f48765aa10a23014c2a5906a4a71da0e116bc5c6",
+      "contentHash": "c1351e0429147151be552b3dbe5a85687e6288bdb70533a88c6a3c54336dd8ac",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/accessibility.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/accessibility.instructions.md"
     },
@@ -259,7 +252,7 @@
       "displayName": "Database Development",
       "description": "Flyway migration standards, PostgreSQL schema patterns, safe alterations.",
       "filePath": "instructions/database.instructions.md",
-      "contentHash": "9908423716a78dbd8d6d452356d61ef9be169071bfd1304c0891df674708fe91",
+      "contentHash": "88409a46c2ce03ef7eecdce6754c32e13027162fe3b4bebf53d6cc8197a54276",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/database.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/database.instructions.md"
     },
@@ -295,7 +288,7 @@
         "infrastructure"
       ],
       "filePath": "instructions/github-actions.instructions.md",
-      "contentHash": "d8f0001b66f37ea24534d26bb704b37c5f56d2c67fa81486db50256a914de844",
+      "contentHash": "bfb5ca0d3aa0d5b2717a11b5033d730c611bcbf4f6885baa89f11a2d72331b8b",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/github-actions.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/github-actions.instructions.md"
     },
@@ -343,7 +336,7 @@
         "ui"
       ],
       "filePath": "instructions/nextjs-aksel.instructions.md",
-      "contentHash": "0b83049114a7b86a5ae7e4cd848517f89537b10576dc0462898cc2604ddec748",
+      "contentHash": "aca6c64fa5852d25558d92bc17dfd26dd542fb04eba3941bbc82207c5cc80a5a",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/nextjs-aksel.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/nextjs-aksel.instructions.md"
     },
@@ -380,7 +373,7 @@
         "ui"
       ],
       "filePath": "instructions/performance.instructions.md",
-      "contentHash": "cde5b75a73890cbce5f05a084474d956b794878fb7dcbd3812cff537e4527d64",
+      "contentHash": "41cd41a4a5afb32844b0b70d0e2e8917aa804bd00ec9b28f04ab4fe017be7485",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/performance.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/performance.instructions.md"
     },
@@ -412,7 +405,7 @@
         "vulnerability"
       ],
       "filePath": "instructions/security-owasp.instructions.md",
-      "contentHash": "6bf402be7e13189ff681e0c66006e6770227f14551f7e5e462953cedcdcbec81",
+      "contentHash": "2b46ac936bb39bc5b04cdc474dd7038df4d637eb0a98548176a4dedd8fbc0dba",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/security-owasp.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/security-owasp.instructions.md"
     },
@@ -428,7 +421,7 @@
         "security"
       ],
       "filePath": "instructions/testing-kotlin.instructions.md",
-      "contentHash": "183e7a28acecdbb569111f723631d52991b2d2cb097c484c7a92cd5fdd9b143c",
+      "contentHash": "6c7f23814c15a3f0ff005cbf90e5b84ebfe82b239dc5f10c5fd423c872a794f3",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/testing-kotlin.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/testing-kotlin.instructions.md"
     },
@@ -444,7 +437,7 @@
         "quality"
       ],
       "filePath": "instructions/testing-typescript.instructions.md",
-      "contentHash": "6c6055340a9d075cf520e77ab64983b65c11593984db7a3d263bdc6f2fbec1b2",
+      "contentHash": "cca7d67dbf6e87ac523087816177af84beef3218086291ef2fb23ea92b2f5087",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/testing-typescript.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/testing-typescript.instructions.md"
     },
@@ -459,7 +452,7 @@
         "backend"
       ],
       "filePath": "instructions/testing.instructions.md",
-      "contentHash": "ca2a23744bef3a2c3dafcd7470c5566c1abd2b9592f326a6ff13e37ae1ec3831",
+      "contentHash": "925032d6de1e3ed96636b8bfa2dcac249b156d68786cd63f39c66cdbcf7f5bc4",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/testing.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/testing.instructions.md"
     }
@@ -760,9 +753,15 @@
       "displayName": "kafka",
       "description": "Rapids \u0026 Rivers, eventdrevet arkitektur, Kafka-mønstre og schema-design for Nav-applikasjoner",
       "filePath": "skills/kafka/SKILL.md",
-      "contentHash": "bfd327e844354979637a884b9d294738f3c00216b2d5148328eed20f5011629e",
+      "contentHash": "30d858f94ed9b8426bf61d0bac628bfdc456f561018bf93e9771dcb9fb0ea50f",
       "installUrl": "",
-      "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/kafka/SKILL.md"
+      "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/kafka/SKILL.md",
+      "references": [
+        {
+          "path": "references/patterns.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/kafka/references/patterns.md"
+        }
+      ]
     },
     {
       "type": "skill",

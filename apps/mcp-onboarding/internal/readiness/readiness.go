@@ -311,7 +311,7 @@ func SuggestCustomizations(contents *RepoContents, manifest *discovery.Customiza
 			suggestions = appendMatching(suggestions, manifest, "instruction", "kotlin",
 				"Your repo uses Kotlin/Java — this provides Ktor patterns, sealed class configs, and database conventions that follow the repo's library")
 		}
-		suggestions = appendMatching(suggestions, manifest, "agent", "kafka-agent",
+		suggestions = appendMatching(suggestions, manifest, "skill", "kafka",
 			"Provides Rapids & Rivers pattern guidance for Kafka event handling in JVM projects")
 	}
 

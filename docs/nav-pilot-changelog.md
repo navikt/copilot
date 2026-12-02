@@ -11,6 +11,15 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner, pro
 - **`kotlin-app-config`**: Konfig-eksemplet falt tilbake til `localhost` når en miljøvariabel manglet. Nå stopper appen ved oppstart.
 - **`nav-pilot init`**: Skriver testkommandoer for pakkebehandleren repoet bruker (ut fra låsefilen), ikke alltid `pnpm` (del av #3184).
 
+### Testinstruksjonene treffer testfilene dine
+
+- **Globber**: `testing-kotlin` traff ingen filer (`**/*.test.{kt,kts}`); den følger nå Kotlin-konvensjonen `**/*Test.kt` og `**/src/test/**/*.kt`. `testing-typescript` tar også `*.spec.ts` og `*.spec.tsx`. `nextjs-aksel`, `performance` og `accessibility` gjelder nå også Next.js-prosjekter med `app/` utenfor `src/`. `database` tar også Go-migreringer i `migrations/` og Flyway-filer som ikke er SQL.
+- **`testing`-instruksjonen**: Den er nå språknøytral (dekningskrav og grenser). Spring-, Kotest- og Vitest-reglene ligger i språkfilene, og Playwright-eksemplene er erstattet med en henvisning til `$playwright-testing`. Ingen handling kreves; `nav-pilot sync` henter de nye filene (del av #3182).
+
+### @kafka er erstattet av kafka-skillen
+
+- **`@kafka`-agenten**: Er faset ut. Bruk `kafka`-skillen i stedet: `/kafka` i GitHub Copilot, `$kafka` i nav-pilot. Agenten er nå bare en henvisning til skillen og slettes 1. januar 2027. Skillen har fått det som bare sto i agenten: Need-eksempel, `requireAll`, test som ignorerer ugyldige hendelser, feiltest, berikings- og aggregeringsmønster og råd om å spørre før du legger nye felt til eksisterende hendelser (del av #3181).
+
 ### Go-instruksjonen følger repoets bibliotekvalg
 
 - **`golang`-instruksjonen**: Den styrer ikke lenger mot bestemte biblioteker (pgx, sqlc, goose, viper, Chi/Gin, errgroup, testcontainers), og forbudet mot GORM er fjernet. Ny regel: følg bibliotekene repoet allerede har i `go.mod`, og velg sammen med teamet for en ny tjeneste. Nais-kravene står fortsatt i fila: prober, JSON-logg til stdout uten personopplysninger, Texas/TokenX, hemmeligheter fra miljøet, SIGTERM-nedstenging, Chainguard-images og versjonerte SQL-migreringer. Fila er kortet ned fra 547 til 166 linjer.

@@ -166,7 +166,7 @@ export default function PrepareForSuccess() {
                 <strong>Aktivering:</strong> @agent-name
               </BodyShort>
               <BodyShort size="small" className="text-gray-600">
-                <strong>Eksempel:</strong> @aksel-agent, @kafka-agent, @code-review
+                <strong>Eksempel:</strong> @aksel-agent, @research-agent, @code-review
               </BodyShort>
               <BodyShort size="small" className="text-gray-600">
                 <strong>Filformat:</strong>{" "}

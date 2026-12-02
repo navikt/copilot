@@ -31,14 +31,14 @@ func TestRemoveOrphansDeletesWhatTheSourceStoppedShipping(t *testing.T) {
 	}
 
 	renamedAway := write("agents/lokal-arbeider.agent.md", "the old name")
-	edited := write("agents/kafka.agent.md", "the developer changed this")
+	edited := write("agents/rust.agent.md", "the developer changed this")
 	kept := write("agents/local-worker.agent.md", "the new name")
 
 	prior := &StateFile{Files: []domain.InstalledFile{
 		{Path: "agents/lokal-arbeider.agent.md", Hash: renamedAway},
 		// Recorded with the hash it had when nav-pilot wrote it, which is not
 		// what is on disk now.
-		{Path: "agents/kafka.agent.md", Hash: "sha256:something-else"},
+		{Path: "agents/rust.agent.md", Hash: "sha256:something-else"},
 		{Path: "agents/local-worker.agent.md", Hash: kept},
 	}}
 	_ = edited
@@ -51,7 +51,7 @@ func TestRemoveOrphansDeletesWhatTheSourceStoppedShipping(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "agents/lokal-arbeider.agent.md")); !os.IsNotExist(err) {
 		t.Error("the renamed-away artifact is still installed")
 	}
-	for _, keep := range []string{"agents/kafka.agent.md", "agents/local-worker.agent.md"} {
+	for _, keep := range []string{"agents/rust.agent.md", "agents/local-worker.agent.md"} {
 		if _, err := os.Stat(filepath.Join(root, keep)); err != nil {
 			t.Errorf("%s should have been left alone: %v", keep, err)
 		}

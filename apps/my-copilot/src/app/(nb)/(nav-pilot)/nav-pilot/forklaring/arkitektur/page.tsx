@@ -46,7 +46,7 @@ const LAYERS = [
   },
   {
     label: "Agenten @nav-pilot",
-    desc: "Én inngang som velger fase og skill. Sender videre til @kafka og @security-champion, og laster $nav-auth og $nais.",
+    desc: "Én inngang som velger fase og skill. Sender videre til @security-champion, og laster $kafka, $nav-auth og $nais.",
   },
   {
     label: "Skills",
