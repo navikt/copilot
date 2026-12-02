@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T16:19:52.257Z",
+  "generatedAt": "2026-12-02T20:33:33.869Z",
   "items": [
     {
       "id": "accessibility-agent",
@@ -695,7 +695,7 @@
       "filePath": ".github/instructions/testing-typescript.instructions.md",
       "repoPath": "instructions/testing-typescript.instructions.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/testing-typescript.instructions.md",
-      "contentHash": "cca7d67dbf6e87ac523087816177af84beef3218086291ef2fb23ea92b2f5087",
+      "contentHash": "257ccf9c1d34e1f286cbae008e1eb1588628c13c9d08645d58f530110277a114",
       "installUrl": "/install/instructions?url=vscode%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Ftesting-typescript.instructions.md",
       "insidersInstallUrl": "/install/instructions?url=vscode-insiders%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Ftesting-typescript.instructions.md",
       "applyTo": "**/*.test.ts,**/*.test.tsx,**/*.spec.ts,**/*.spec.tsx"
@@ -1813,13 +1813,13 @@
     {
       "id": "rust-development",
       "name": "rust-development",
-      "description": "Idiomatisk Rust-utvikling med cargo, clippy, error handling, async/tokio, unsafe og testing",
+      "description": "Idiomatisk Rust-utvikling med cargo, clippy, feilhåndtering, async, unsafe og testing; følger cratene repoet allerede bruker",
       "type": "skill",
       "domain": "backend",
       "filePath": "skills/rust-development/SKILL.md",
       "repoPath": "skills/rust-development/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/rust-development/SKILL.md",
-      "contentHash": "1b98a4c1653e164a2ca4acad3c2f5d8ce0c72f07b2bee6ca3418ca99cc2df2f3",
+      "contentHash": "cfd3894c2721b6f6f52a218968efcaa2278fa3369d7fc68afb8a6b181021ba61",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["rust", "cargo", "clippy", "async", "tokio"],
