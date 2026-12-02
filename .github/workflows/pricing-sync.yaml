@@ -373,6 +373,12 @@ jobs:
       pull-requests: write
       issues: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # ratchet:actions/setup-node@v7.1.0
+        with:
+          node-version: 24
+
       - name: Enable auto-merge on open sync PRs
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         env:
@@ -413,3 +419,56 @@ jobs:
           else
             gh issue create --title "$title" --label observability --body-file "$body"
           fi
+
+      - name: Open or update issues for expired promotions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          expired=$(GH_TOKEN='' node scripts/sync-model-pricing.mjs --expired-promotions)
+          count=$(printf '%s' "$expired" | jq 'length')
+          if [ "$count" -eq 0 ]; then
+            echo "No expired promotions."
+            exit 0
+          fi
+
+          gh label create observability --force >/dev/null 2>&1 || true
+          open_issues=$(gh issue list --label observability --state open --limit 100 --json number,title)
+          checked_date=$(TZ=Europe/Oslo date +%F)
+
+          printf '%s' "$expired" | jq -c '.[]' | while IFS= read -r item; do
+            model=$(printf '%s' "$item" | jq -r '.model')
+            provider=$(printf '%s' "$item" | jq -r '.provider')
+            ends_on=$(printf '%s' "$item" | jq -r '.promotionEndsOn')
+            has_regular=$(printf '%s' "$item" | jq -r '.hasRegularPrice')
+            title="observability: utløpt kampanjepris for $model"
+            body="$RUNNER_TEMP/expired-promo.md"
+
+            if [ "$has_regular" = "true" ]; then
+              reg_in=$(printf '%s' "$item" | jq -r '.regularPrice.input')
+              reg_cached=$(printf '%s' "$item" | jq -r '.regularPrice.cachedInput')
+              reg_out=$(printf '%s' "$item" | jq -r '.regularPrice.output')
+              status_line="/priser og kostnadsberegningene bruker nå ordinær pris fra fotnoten (\$$reg_in / \$$reg_cached / \$$reg_out per 1M tokens)."
+            else
+              status_line="GitHub oppgir ingen ordinær pris i fotnoten. /priser beholder listeprisen og merker modellen som «Kampanje utløpt, ordinær pris ikke oppgitt»."
+            fi
+
+            cat > "$body" <<EOF
+          GitHubs prisside oppgir fortsatt kampanjepris for **$model** ($provider) med sluttdato **$ends_on**.
+
+          $status_line
+
+          Sjekk [GitHub Copilot Models and Pricing](https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing) og lukk dette issuet når GitHub har oppdatert prissiden og synken har gått gjennom.
+
+          Sist sjekket: $checked_date ([workflow-kjøring]($RUN_URL))
+          EOF
+
+            existing=$(printf '%s' "$open_issues" | jq -r --arg title "$title" '.[] | select(.title == $title) | .number' | head -n 1)
+            if [ -n "$existing" ]; then
+              gh issue edit "$existing" --body-file "$body"
+            else
+              gh issue create --title "$title" --label observability --body-file "$body"
+            fi
+          done
