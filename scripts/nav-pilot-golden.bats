@@ -1051,6 +1051,34 @@ EOF
   rm -rf "$dir" "$dir2"
 }
 
+# A link in a skill could copy files from outside the checkout into the
+# workspace. Both forms stop preflight: a linked file and a linked directory.
+# The test skills live in the checkout's skills/ for one run and are removed
+# right after, pass or fail.
+@test "skills: a symlinked file or skill directory stops preflight" {
+  local base="$BATS_TEST_DIRNAME/../skills" f="zz-golden-linkfile-$$" d="zz-golden-linkdir-$$"
+  mkdir -p "$base/$f" "$BATS_TEST_TMPDIR/real"
+  echo x >"$base/$f/SKILL.md"
+  echo x >"$BATS_TEST_TMPDIR/real/SKILL.md"
+  ln -s "$BATS_TEST_TMPDIR/real/SKILL.md" "$base/$f/extra.md"
+  run bash "$SCRIPT" --suite review --skills --dry-run
+  rm -rf "${base:?}/$f"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"symlink in skill '$f'"* ]]
+  ln -s "$BATS_TEST_TMPDIR/real" "$base/$d"
+  run bash "$SCRIPT" --suite review --skills --dry-run
+  rm -f "${base:?}/$d"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"skill '$d' is a symlink"* ]]
+}
+
+# OpenCode always loads every skill, so a selection is refused, not mislabelled.
+@test "skills: --suite kafka with --client opencode stops preflight" {
+  run bash "$SCRIPT" --suite kafka --client opencode --model gpt-6-luna --dry-run
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"do not work with --client opencode"* ]]
+}
+
 # The kafka suite measures nav-pilot with the kafka skill (#3181), not
 # agents/kafka.agent.md, which becomes a stub.
 @test "kafka suite: nav-pilot persona and only the kafka skill" {

@@ -95,7 +95,7 @@
 #   installs the kafka skill only, since 2026-12-02 (#3181).
 #
 #   That is NOT what `nav-pilot install --repo` gives a user. A real repo-scope
-#   install also brings the other 12 agents, all 32 skills and 7 prompts, and a
+#   install also brings the other agents, every skill and the prompts, and a
 #   collection install brings a different subset again. No real flow produces
 #   "one agent plus every instruction". The narrow selection is deliberate,
 #   because the harness tests the persona and everything else in a real install
@@ -868,6 +868,41 @@ if $WITH_INSTRUCTIONS && [[ -d "$REPO_ROOT/instructions" ]]; then
   done
 fi
 
+# Skills, laid out the way `nav-pilot install --repo` lays them out: whole
+# directories at .github/skills/<name>/ (domain.go DstPath), which the CLI
+# discovers itself. Only directories with a SKILL.md count, as in
+# benchmark/realistic/prepare.py --skills. A symlink anywhere in a skill could
+# copy a file from outside the checkout into the workspace, so it stops the run.
+check_skill() {
+  local src="$REPO_ROOT/skills/$1"
+  [[ -L "$src" ]] && fail_preflight "skill '$1' is a symlink" "Skills are copied byte-for-byte; a link could pull in files from outside the checkout."
+  [[ -f "$src/SKILL.md" ]] || fail_preflight "skill '$1' has no $src/SKILL.md" ""
+  [[ -z "$(find "$src" -type l)" ]] || fail_preflight "symlink in skill '$1'" "Skills are copied byte-for-byte; a link could pull in files from outside the checkout."
+}
+if [[ "$SKILLS" == all ]]; then
+  SKILLS=""
+  for d in "$REPO_ROOT"/skills/*/; do
+    [[ -f "$d/SKILL.md" ]] && SKILLS+="$(basename "$d") "
+  done
+  SKILLS="${SKILLS% }"
+fi
+# OpenCode always gets every skill in its own config: its slash-command prompts
+# need them (PROMPT_COMMAND below). A selection could not be measured there, so
+# --skills and --suite kafka refuse OpenCode instead of writing a header that lies.
+if [[ "$CLIENT" == opencode && -n "$SKILLS" ]]; then
+  fail_preflight "--skills and --suite kafka do not work with --client opencode" \
+    "OpenCode always loads every repo skill from its config, so the run would not measure the selection. Use --client copilot."
+fi
+SKILLS_DESC="none"
+if [[ -n "$SKILLS" ]]; then
+  for sk in $SKILLS; do
+    check_skill "$sk"
+    mkdir -p "$TEMPLATE/.github/skills"
+    cp -R "$REPO_ROOT/skills/$sk" "$TEMPLATE/.github/skills/$sk"
+  done
+  SKILLS_DESC="$(wc -w <<<"$SKILLS" | tr -d ' ') in .github/skills/ ($SKILLS)"
+fi
+
 if [[ "$CLIENT" == opencode ]]; then
   OC_CFG="$WORKDIR/opencode-config/opencode"
   mkdir -p "$OC_CFG/agents" "$OC_CFG/skills"
@@ -880,37 +915,15 @@ if [[ "$CLIENT" == opencode ]]; then
     || fail_preflight "could not convert $PERSONA for OpenCode" "Run: (cd cli/nav-pilot && go run ./internal/cmd/golden-opencode-agent $PERSONA $LAUNCH_NAME)"
   grep -q '^mode: primary$' "$OC_CFG/agents/$LAUNCH_NAME.md" \
     || fail_preflight "the converted OpenCode persona is not a primary agent" ""
+  for d in "$REPO_ROOT"/skills/*; do check_skill "$(basename "$d")"; done
   cp -R "$REPO_ROOT"/skills/* "$OC_CFG/skills/"
+  SKILLS_DESC="every skill, in the OpenCode config"
   if $WITH_INSTRUCTIONS; then
     for instr in "$REPO_ROOT"/instructions/*.instructions.md; do
       [[ -f "$instr" ]] && always_on "$instr" && awk '/^---$/ && n < 2 {n++; next} n != 1' "$instr"
     done >"$OC_CFG/AGENTS.md"
   fi
   $DRY_RUN || oc_isolate "$WORKDIR/opencode" "$WORKDIR/opencode-config"
-fi
-
-# Skills, laid out the way `nav-pilot install --repo` lays them out: whole
-# directories at .github/skills/<name>/ (domain.go DstPath), which the CLI
-# discovers itself. Only directories with a SKILL.md count, as in
-# benchmark/realistic/prepare.py --skills. A symlink anywhere in a skill could
-# copy a file from outside the checkout into the workspace, so it stops the run.
-if [[ "$SKILLS" == all ]]; then
-  SKILLS=""
-  for d in "$REPO_ROOT"/skills/*/; do
-    [[ -f "$d/SKILL.md" ]] && SKILLS+="$(basename "$d") "
-  done
-  SKILLS="${SKILLS% }"
-fi
-SKILLS_DESC="none"
-if [[ -n "$SKILLS" ]]; then
-  for sk in $SKILLS; do
-    src="$REPO_ROOT/skills/$sk"
-    [[ -f "$src/SKILL.md" && ! -L "$src" ]] || fail_preflight "skill '$sk' has no $src/SKILL.md" ""
-    [[ -z "$(find "$src" -type l)" ]] || fail_preflight "symlink in skill '$sk'" "Skills are copied byte-for-byte; a link could pull in files from outside the checkout."
-    mkdir -p "$TEMPLATE/.github/skills"
-    cp -R "$src" "$TEMPLATE/.github/skills/$sk"
-  done
-  SKILLS_DESC="$(wc -w <<<"$SKILLS" | tr -d ' ') in .github/skills/ ($SKILLS)"
 fi
 
 # One string, used both in the --save-baseline header and in the --compare
