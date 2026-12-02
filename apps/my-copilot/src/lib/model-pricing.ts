@@ -1,7 +1,7 @@
 /**
  * GitHub Copilot model pricing data.
  * Source: https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing
- * Last updated: 2026-11-19
+ * Last updated: 2026-12-02
  *
  * All prices are per 1 million tokens in USD.
  * 1 AI credit = $0.01 USD.
@@ -315,16 +315,6 @@ export const MODEL_PRICING: ModelPrice[] = [
     output: 10,
   },
   {
-    model: "Claude Opus 4.8 (fast mode) (preview) (Default)",
-    provider: "Anthropic",
-    category: "Powerful",
-    status: "GA",
-    input: 10,
-    cachedInput: 1,
-    cacheWrite: 12.5,
-    output: 50,
-  },
-  {
     model: "Claude Fable 5 (Default)",
     provider: "Anthropic",
     category: "Powerful",
@@ -451,4 +441,4 @@ export const MODEL_PRICING: ModelPrice[] = [
 ];
 
 export const PRICING_SOURCE_URL = "https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing";
-export const PRICING_LAST_UPDATED = "2026-11-19";
+export const PRICING_LAST_UPDATED = "2026-12-02";
