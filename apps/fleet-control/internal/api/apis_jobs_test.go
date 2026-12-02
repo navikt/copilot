@@ -13,17 +13,29 @@ const appClientID = "55555555-5555-4555-8555-555555555555"
 // delegated is a person's OBO token obtained by the app appClientID.
 func delegated(ident string) string { return "user:" + appClientID + ":" + ident }
 
-// liveProfile stores a published, verified, unexpired profile for clientID.
+// liveProfile stores a published, verified, unexpired profile for clientID
+// with an active grant on a published copilot/dolly server.
 func liveProfile(t *testing.T, db *DB, ns, name, clientID, risk string) {
 	t.Helper()
 	spec := `{"identity":{"app":"studio-api","cluster":"dev-gcp","entraClientID":"` + clientID + `"},"mode":"Delegated","grants":[{"serverRef":{"group":"fleet.nav.no","kind":"MCPServer","namespace":"copilot","name":"dolly"},"allowedTools":["hent"],"maxRisk":"` + risk + `"}],"quota":{}}`
 	ctx := context.Background()
+	if _, err := db.pool.Exec(ctx, `INSERT INTO servers (namespace, name, published_version, status) VALUES ('copilot', 'dolly', 1, 'published') ON CONFLICT DO NOTHING`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, `INSERT INTO server_versions (namespace, name, version, route_path, target, upstream_url, enabled, tools, submitted_by, published_at, approved_via)
+		VALUES ('copilot', 'dolly', 1, '/mcp/copilot/dolly', 'http://dolly', 'http://dolly', true, ARRAY['hent'], 'seed', now(), 'seed') ON CONFLICT DO NOTHING`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := db.pool.Exec(ctx, `INSERT INTO agent_profile_resources (namespace, name, published_generation, published_client_id) VALUES ($1, $2, 1, $3::uuid)`, ns, name, clientID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.pool.Exec(ctx, `INSERT INTO agent_profile_generations (namespace, name, generation, spec, spec_hash, entra_client_id, submitted_by, submitted_by_kind,
-		approved_at, expires_at, identity_verified_at, grant_hashes) VALUES ($1, $2, 1, $3::jsonb, 'v1:x', $4::uuid, 'A111111', 'User', now(), now() + interval '1 day', now(), '{}')`,
+		approved_at, expires_at, identity_verified_at, grant_hashes) VALUES ($1, $2, 1, $3::jsonb, 'v1:x', $4::uuid, 'A111111', 'User', now(), now() + interval '1 day', now(), '{"copilot/dolly":"v1:grant-dolly"}')`,
 		ns, name, spec, clientID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, `INSERT INTO agent_profile_grants (namespace, name, generation, server, content_hash, granted_by, granted_at)
+		VALUES ($1, $2, 1, 'copilot/dolly', 'v1:grant-dolly', 'A222222', now())`, ns, name); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -230,5 +242,154 @@ func TestRealPostgresProfileStatusExpiredByDBTime(t *testing.T) {
 	}
 	if c := condOf(obj.Status.Conditions, "Ready"); c.Reason != "Expired" {
 		t.Errorf("status ignores the DB clock: %+v, want Expired", c)
+	}
+}
+
+// A revoked grant, revoked/unpublished MCP server, or server version revoked
+// after the grant blocks job creation (person and delegated app) while reads
+// and termination of existing jobs keep working (#3115).
+func TestRealPostgresCreateJobBlockedByRevokedGrantOrServer(t *testing.T) {
+	cases := []struct {
+		name  string
+		breakFn func(t *testing.T, db *DB)
+	}{
+		{
+			name: "grant revoked",
+			breakFn: func(t *testing.T, db *DB) {
+				if _, err := db.pool.Exec(context.Background(), `UPDATE agent_profile_grants SET revoked_at = clock_timestamp() WHERE server = 'copilot/dolly'`); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+		{
+			name: "server revoked",
+			breakFn: func(t *testing.T, db *DB) {
+				if _, err := db.pool.Exec(context.Background(), `UPDATE servers SET status = 'revoked' WHERE namespace = 'copilot' AND name = 'dolly'`); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := db.pool.Exec(context.Background(), `UPDATE server_versions SET revoked_at = clock_timestamp() WHERE namespace = 'copilot' AND name = 'dolly' AND version = 1`); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+		{
+			name: "server unpublished draft",
+			breakFn: func(t *testing.T, db *DB) {
+				if _, err := db.pool.Exec(context.Background(), `UPDATE servers SET status = 'draft', published_version = NULL WHERE namespace = 'copilot' AND name = 'dolly'`); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+		{
+			name: "server revoked after grant then republished",
+			breakFn: func(t *testing.T, db *DB) {
+				ctx := context.Background()
+				if _, err := db.pool.Exec(ctx, `UPDATE server_versions SET revoked_at = clock_timestamp() WHERE namespace = 'copilot' AND name = 'dolly' AND version = 1`); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := db.pool.Exec(ctx, `INSERT INTO server_versions (namespace, name, version, route_path, target, upstream_url, enabled, tools, submitted_by, published_at, approved_via)
+					VALUES ('copilot', 'dolly', 2, '/mcp/copilot/dolly', 'http://dolly', 'http://dolly', true, ARRAY['hent'], 'seed', now(), 'seed')`); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := db.pool.Exec(ctx, `UPDATE servers SET status = 'published', published_version = 2 WHERE namespace = 'copilot' AND name = 'dolly'`); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+		{
+			name: "published server version blocked",
+			breakFn: func(t *testing.T, db *DB) {
+				if _, err := db.pool.Exec(context.Background(), `UPDATE server_versions SET blocked = true WHERE namespace = 'copilot' AND name = 'dolly' AND version = 1`); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+		{
+			name: "published server version has no route",
+			breakFn: func(t *testing.T, db *DB) {
+				if _, err := db.pool.Exec(context.Background(), `UPDATE server_versions SET registry = '{"name":"no.nav.copilot/dolly"}'::jsonb, route_path = NULL, target = NULL, upstream_url = NULL, tools = NULL WHERE namespace = 'copilot' AND name = 'dolly' AND version = 1`); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newApisEnv(t)
+			liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
+			base := nsBase + "team-a/agentjobs"
+
+			// Create one job per orderer while live.
+			e.want(201, "POST", base, person("A111111"), jobJSON("team-a", "person-job", studioRef))
+			e.want(201, "POST", base, delegated("B444444"), jobJSON("team-a", "app-job", ""))
+
+			tc.breakFn(t, e.db)
+
+			// New job creation is blocked for both person and delegated app.
+			e.want(422, "POST", base, person("A111111"), jobJSON("team-a", "person-new", studioRef))
+			e.want(422, "POST", base, delegated("B444444"), jobJSON("team-a", "app-new", ""))
+
+			// Reading and terminating existing jobs still work for both.
+			e.want(200, "GET", base, person("A111111"), "")
+			e.want(200, "GET", base+"/person-job", person("A111111"), "")
+			e.want(200, "POST", base+"/person-job/termination", person("A111111"), `{"mode":"Cancel","reason":"stop"}`)
+
+			e.want(200, "GET", base, delegated("B444444"), "")
+			e.want(200, "GET", base+"/app-job", delegated("B444444"), "")
+			e.want(200, "POST", base+"/app-job/termination", delegated("B444444"), `{"mode":"Cancel","reason":"stop"}`)
+		})
+	}
+}
+
+// A server version revoked strictly before the grant does not block jobs
+// once a newer version is published (#3115).
+func TestRealPostgresCreateJobAllowsPriorServerRevoke(t *testing.T) {
+	e := newApisEnv(t)
+	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
+	ctx := context.Background()
+	if _, err := e.db.pool.Exec(ctx, `UPDATE server_versions SET revoked_at = now() - interval '1 hour' WHERE namespace = 'copilot' AND name = 'dolly' AND version = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.pool.Exec(ctx, `INSERT INTO server_versions (namespace, name, version, route_path, target, upstream_url, enabled, tools, submitted_by, published_at, approved_via)
+		VALUES ('copilot', 'dolly', 2, '/mcp/copilot/dolly', 'http://dolly', 'http://dolly', true, ARRAY['hent'], 'seed', now(), 'seed')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.pool.Exec(ctx, `UPDATE servers SET status = 'published', published_version = 2 WHERE namespace = 'copilot' AND name = 'dolly'`); err != nil {
+		t.Fatal(err)
+	}
+	base := nsBase + "team-a/agentjobs"
+	e.want(201, "POST", base, person("A111111"), jobJSON("team-a", "ok-person", studioRef))
+	e.want(201, "POST", base, delegated("B444444"), jobJSON("team-a", "ok-app", ""))
+}
+
+// Rows written by older versions (empty/malformed grant_hashes or spec.grants,
+// missing agent_profile_grants, mismatched hash) fail closed (#3115).
+func TestRealPostgresCreateJobFailsClosedOnMalformedRows(t *testing.T) {
+	cases := []struct {
+		name string
+		sql  string
+	}{
+		{"empty grant_hashes", `UPDATE agent_profile_generations SET grant_hashes = '{}'::jsonb`},
+		{"non-object grant_hashes", `UPDATE agent_profile_generations SET grant_hashes = '[]'::jsonb`},
+		{"null json grant_hashes", `UPDATE agent_profile_generations SET grant_hashes = 'null'::jsonb`},
+		{"empty spec grants", `UPDATE agent_profile_generations SET spec = jsonb_set(spec, '{grants}', '[]'::jsonb)`},
+		{"missing spec grants", `UPDATE agent_profile_generations SET spec = spec - 'grants'`},
+		{"spec grant missing from grant_hashes", `UPDATE agent_profile_generations SET spec = jsonb_set(spec, '{grants}', spec->'grants' || '[{"serverRef":{"group":"fleet.nav.no","kind":"MCPServer","namespace":"copilot","name":"other"},"allowedTools":["x"],"maxRisk":"Read"}]'::jsonb)`},
+		{"missing agent_profile_grants row", `DELETE FROM agent_profile_grants`},
+		{"mismatched grant content_hash", `UPDATE agent_profile_grants SET content_hash = 'v1:other'`},
+		{"empty grant_hashes value", `UPDATE agent_profile_generations SET grant_hashes = '{"copilot/dolly":""}'::jsonb`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newApisEnv(t)
+			liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
+			if _, err := e.db.pool.Exec(context.Background(), tc.sql); err != nil {
+				t.Fatal(err)
+			}
+			base := nsBase + "team-a/agentjobs"
+			e.want(422, "POST", base, person("A111111"), jobJSON("team-a", "p", studioRef))
+			e.want(422, "POST", base, delegated("B444444"), jobJSON("team-a", "a", ""))
+		})
 	}
 }
