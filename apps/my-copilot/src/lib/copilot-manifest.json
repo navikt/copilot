@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T14:37:53.916Z",
+  "generatedAt": "2026-12-02T14:56:59.669Z",
   "items": [
     {
       "id": "accessibility-agent",
@@ -211,42 +211,23 @@
       "filePath": ".github/agents/kafka.agent.md",
       "repoPath": "agents/kafka.agent.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/agents/kafka.agent.md",
-      "contentHash": "18ec70b433ba1ae9227cdebed826ceca3bc6fc145b2668e3664eeef3acab61da",
+      "contentHash": "4f43d93d829b11f649afc46739dbb7954be6c7376c2120a00f80ed3c998abe4c",
       "installUrl": "/install/agent?url=vscode%3Achat-agent%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fagents%2Fkafka.agent.md",
       "insidersInstallUrl": "/install/agent?url=vscode-insiders%3Achat-agent%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fagents%2Fkafka.agent.md",
-      "tools": [
-        "execute",
-        "read",
-        "edit",
-        "grep",
-        "glob",
-        "web_fetch",
-        "todo",
-        "github/get_file_contents",
-        "github/search_code",
-        "github/search_repositories",
-        "github/list_commits",
-        "github/issue_read",
-        "github/list_issues",
-        "github/search_issues",
-        "github/pull_request_read",
-        "github/search_pull_requests"
-      ],
-      "model": ["GPT-6 Luna"],
-      "agentReferences": ["security-champion-agent"],
+      "tools": [],
       "tags": ["kafka", "events", "rapids-rivers", "streaming"],
       "examples": [
         {
-          "prompt": "@kafka-agent Lag en Rapids & Rivers consumer for sykmeldingshendelser i syfosmmanuell-backend",
+          "prompt": "/kafka Lag en Rapids & Rivers consumer for sykmeldingshendelser i syfosmmanuell-backend",
           "scenario": "Opprett event consumer"
         },
         {
-          "prompt": "@kafka-agent Design et event-skjema for dagpengevedtak i dp-inntekt",
+          "prompt": "/kafka Design et event-skjema for dagpengevedtak i dp-inntekt",
           "scenario": "Lag event-skjema"
         }
       ],
       "deprecated": true,
-      "deprecatedMessage": "Bruk /kafka skill i stedet. Agenten har ingen verktøybegrensning som rettferdiggjør agent-formatet."
+      "deprecatedMessage": "Bruk kafka-skillen (/kafka eller $kafka) i stedet. Agenten slettes 2027-01-01."
     },
     {
       "id": "nav-pilot-opus",
@@ -287,17 +268,11 @@
       "filePath": ".github/agents/nav-pilot.agent.md",
       "repoPath": "agents/nav-pilot.agent.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/agents/nav-pilot.agent.md",
-      "contentHash": "0c897b24be336ff271d879a9626f1748a232c685b115f3972947ca6f81bfdae7",
+      "contentHash": "87c96769880c4ba4d83a1faaf340fdfae3d469f56e008b3f2900e4dba93c16cd",
       "installUrl": "/install/agent?url=vscode%3Achat-agent%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fagents%2Fnav-pilot.agent.md",
       "insidersInstallUrl": "/install/agent?url=vscode-insiders%3Achat-agent%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fagents%2Fnav-pilot.agent.md",
       "tools": [],
-      "agentReferences": [
-        "accessibility-agent",
-        "aksel-agent",
-        "kafka-agent",
-        "research-agent",
-        "security-champion-agent"
-      ],
+      "agentReferences": ["accessibility-agent", "aksel-agent", "research-agent", "security-champion-agent"],
       "tags": ["planning", "architecture", "scaffold", "onboarding", "nav-pilot"],
       "examples": [
         {
@@ -331,7 +306,7 @@
       "filePath": ".github/agents/research.agent.md",
       "repoPath": "agents/research.agent.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/agents/research.agent.md",
-      "contentHash": "bfd27dcb2ee26f091fbc71c847ebdf211ee307dc6c41d565ea73a5ae8667ba32",
+      "contentHash": "8610e613873bde4af89c9172b15930c24b82c557c8bb2c5c4867b5ca57e54777",
       "installUrl": "/install/agent?url=vscode%3Achat-agent%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fagents%2Fresearch.agent.md",
       "insidersInstallUrl": "/install/agent?url=vscode-insiders%3Achat-agent%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fagents%2Fresearch.agent.md",
       "tools": [
@@ -356,7 +331,7 @@
         "github/list_branches"
       ],
       "model": ["GPT-6 Luna"],
-      "agentReferences": ["aksel-agent", "kafka-agent", "security-champion-agent"],
+      "agentReferences": ["aksel-agent", "security-champion-agent"],
       "tags": ["research", "analysis", "codebase-exploration"],
       "examples": [
         {
@@ -1237,10 +1212,16 @@
       "filePath": "skills/kafka/SKILL.md",
       "repoPath": "skills/kafka/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/kafka/SKILL.md",
-      "contentHash": "bfd327e844354979637a884b9d294738f3c00216b2d5148328eed20f5011629e",
+      "contentHash": "30d858f94ed9b8426bf61d0bac628bfdc456f561018bf93e9771dcb9fb0ea50f",
       "installUrl": null,
       "insidersInstallUrl": null,
-      "tags": ["kafka", "events", "rapids-rivers", "streaming", "event-driven"]
+      "tags": ["kafka", "events", "rapids-rivers", "streaming", "event-driven"],
+      "references": [
+        {
+          "path": "references/patterns.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/kafka/references/patterns.md"
+        }
+      ]
     },
     {
       "id": "klarsprak",

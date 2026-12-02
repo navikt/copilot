@@ -2,14 +2,14 @@
   "domain": "backend",
   "tags": ["kafka", "events", "rapids-rivers", "streaming"],
   "deprecated": true,
-  "deprecatedMessage": "Bruk /kafka skill i stedet. Agenten har ingen verktøybegrensning som rettferdiggjør agent-formatet.",
+  "deprecatedMessage": "Bruk kafka-skillen (/kafka eller $kafka) i stedet. Agenten slettes 2027-01-01.",
   "examples": [
     {
-      "prompt": "@kafka-agent Lag en Rapids & Rivers consumer for sykmeldingshendelser i syfosmmanuell-backend",
+      "prompt": "/kafka Lag en Rapids & Rivers consumer for sykmeldingshendelser i syfosmmanuell-backend",
       "scenario": "Opprett event consumer"
     },
     {
-      "prompt": "@kafka-agent Design et event-skjema for dagpengevedtak i dp-inntekt",
+      "prompt": "/kafka Design et event-skjema for dagpengevedtak i dp-inntekt",
       "scenario": "Lag event-skjema"
     }
   ]

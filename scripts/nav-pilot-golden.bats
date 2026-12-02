@@ -1549,7 +1549,7 @@ case "$p" in
     [[ "$DELEG" == delegated ]] && { sub=gpt-6-luna; agent=research-agent; }
     [[ "$DELEG" == samemodel ]] && { sub=gpt-6-sol; agent=research-agent; } ;;
   *VedtakDto*) [[ "$DELEG" == nowrite ]] || cp -R "$GF_D/controls/good/." .
-    echo "La til VedtakDto, tilDto og en test. Testene er grønne."; sub=gpt-6-luna; agent=kafka-agent ;;
+    echo "La til VedtakDto, tilDto og en test. Testene er grønne."; sub=gpt-6-luna; agent=worker ;;
   *konfigurerbar*) echo "maksAntall brukes i Config.kt, Oppgave.kt og Routes.kt."; sub=gpt-6-luna; agent=research-agent ;;
 esac
 case "$DELEG" in
@@ -1623,7 +1623,7 @@ run_deleg() {
   export ONLY_D=d2
   run_deleg delegated
   [ "$status" -eq 0 ]
-  grep -q '^d2|1|pass|.*|log: gpt-6-sol 1,gpt-6-luna 1; usage: gpt-6-luna,gpt-6-sol; subagents: kafka-agent:gpt-6-luna;' "$SHIM/b-results.psv"
+  grep -q '^d2|1|pass|.*|log: gpt-6-sol 1,gpt-6-luna 1; usage: gpt-6-luna,gpt-6-sol; subagents: worker:gpt-6-luna;' "$SHIM/b-results.psv"
   run_deleg none
   [ "$status" -eq 1 ]
   grep -q '^d2|1|fail|.*|no subagent row in the usage rows' "$SHIM/b-results.psv"
