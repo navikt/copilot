@@ -146,6 +146,8 @@ Migrations run at startup under an advisory lock (`db.go`). During a rolling dep
 - A destructive change (drop or rename a column or table, `SET NOT NULL`, a narrower check) takes two releases. Release 1 stops the code from using the old shape. Release 2, after release 1 runs everywhere, removes it.
 - An image from before the migration must still start, read and write. If it cannot, the migration is wrong, not the image.
 
+Name new files in `internal/store/migrations/` with a UTC timestamp prefix: `YYYYMMDDTHHMM_<slug>.sql` (for example `20261126T0752_pending_expiry.sql`). Timestamps sort after the existing `001_`–`014_` files, which stay unchanged so applied rows in `schema_migrations` still match. `TestMigrationPrefixesUnique` fails if two files share a prefix or if a new file uses a sequential number.
+
 Existing migrations, checked against the rule (#2761):
 
 | Migration     | Verdict                                                                                                                                                                                                                                                              |

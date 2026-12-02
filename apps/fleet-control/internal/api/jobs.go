@@ -127,16 +127,20 @@ var (
 // jobStore is implemented by *DB.
 type jobStore interface {
 	SetJobCommand(ctx context.Context, by caller, team string, id int64, cmd, reason string) error
-	SetKillSwitch(ctx context.Context, actor, scope string, on bool, reason string, byOperator bool) error
+	SetKillSwitch(ctx context.Context, by caller, scope string, on bool, reason string, byOperator bool) error
 	Claim(ctx context.Context, runtime string, teams []string, token string, ttl time.Duration) (*Lease, error)
 	Heartbeat(ctx context.Context, runtime, leaseID string, ttl time.Duration) (HeartbeatResponse, error)
 	Finish(ctx context.Context, runtime, leaseID string, ok bool, code, message string) error
 }
 
-// jobAudit keeps NAVident, kind, oid and client ID in their own columns
+// jobAuditRow keeps NAVident, kind, oid and client ID in their own columns
 // (#2763); a caller without an oid (runtime, /admin/v1) leaves it empty.
+func jobAuditRow(by caller, action, team string, id int64, detail any) store.AuditRow {
+	return store.AuditRow{Actor: by.Ident, ActorKind: by.Kind, ActorOid: by.Oid, ActorClientID: by.ClientID, Action: action, Namespace: team, Name: "job/" + strconv.FormatInt(id, 10), Detail: detail}
+}
+
 func jobAudit(ctx context.Context, tx pgx.Tx, by caller, action, team string, id int64, detail map[string]any) error {
-	return store.InsertAudit(ctx, tx, store.AuditRow{Actor: by.Ident, ActorKind: by.Kind, ActorOid: by.Oid, ActorClientID: by.ClientID, Action: action, Namespace: team, Name: "job/" + strconv.FormatInt(id, 10), Detail: detail})
+	return store.InsertAudit(ctx, tx, jobAuditRow(by, action, team, id, detail))
 }
 
 // SetJobCommand cancels or kills one job. A queued job stops at once; a
@@ -170,13 +174,19 @@ func (d *DB) SetJobCommand(ctx context.Context, by caller, team string, id int64
 }
 
 // killSwitchLock is the advisory lock key: SetKillSwitch holds it
-// exclusively, a job insert shared.
+// exclusively; job insert, claim and lease expiry hold it shared.
 const killSwitchLock = `hashtextextended('fleet-control/kill-switch', 0)`
 
-// SetKillSwitch turns a team or the global kill switch on or off. While on,
-// no job in scope is claimed and every leased one is killed on its next
-// heartbeat. A switch the operator team set only the operator team clears.
-func (d *DB) SetKillSwitch(ctx context.Context, actor, scope string, on bool, reason string, byOperator bool) error {
+// SetKillSwitch turns a team or the global kill switch on or off. Turning a
+// switch on cancels queued jobs in scope with an audit row each; while on,
+// no job in scope is created or claimed and leased ones are killed on
+// heartbeat, finish or lease expiry. A switch the operator team set only the
+// operator team clears.
+func (d *DB) SetKillSwitch(ctx context.Context, by caller, scope string, on bool, reason string, byOperator bool) error {
+	team, isTeam := strings.CutPrefix(scope, "team:")
+	if scope != "global" && (!isTeam || team == "") {
+		return refuse(http.StatusBadRequest, ReasonBadRequest, "scope must be global or team:<name>")
+	}
 	return pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(`+killSwitchLock+`)`); err != nil {
 			return err
@@ -184,9 +194,10 @@ func (d *DB) SetKillSwitch(ctx context.Context, actor, scope string, on bool, re
 		var tag pgconn.CommandTag
 		var err error
 		if on {
-			// The operator's mark sticks once set, so a team cannot downgrade it by setting the switch again.
+			// An operator-set switch stays untouched when a team re-sets it, keeping its reason, set_by and operator mark.
 			tag, err = tx.Exec(ctx, `INSERT INTO runtime_kill_switches (scope, reason, set_by, set_by_operator) VALUES ($1, $2, $3, $4)
-				ON CONFLICT (scope) DO UPDATE SET reason = $2, set_by = $3, set_at = now(), set_by_operator = runtime_kill_switches.set_by_operator OR $4`, scope, reason, actor, byOperator)
+				ON CONFLICT (scope) DO UPDATE SET reason = $2, set_by = $3, set_at = now(), set_by_operator = runtime_kill_switches.set_by_operator OR $4
+				WHERE NOT runtime_kill_switches.set_by_operator OR $4`, scope, reason, by.Ident, byOperator)
 		} else {
 			var operatorSet bool
 			err = tx.QueryRow(ctx, `SELECT set_by_operator FROM runtime_kill_switches WHERE scope = $1 FOR UPDATE`, scope).Scan(&operatorSet)
@@ -204,13 +215,44 @@ func (d *DB) SetKillSwitch(ctx context.Context, actor, scope string, on bool, re
 		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
-		team, _ := strings.CutPrefix(scope, "team:")
-		return store.InsertAudit(ctx, tx, store.AuditRow{Actor: actor, Action: "kill_switch", Namespace: team, Name: scope, Detail: map[string]any{"scope": scope, "on": on, "reason": reason}})
+		if err = store.InsertAudit(ctx, tx, store.AuditRow{Actor: by.Ident, ActorKind: by.Kind, ActorOid: by.Oid, ActorClientID: by.ClientID, Action: "kill_switch", Namespace: team, Name: scope, Detail: map[string]any{"scope": scope, "on": on, "reason": reason}}); err != nil {
+			return err
+		}
+		if !on {
+			return nil
+		}
+		type cancelledJob struct {
+			id   int64
+			team string
+		}
+		rows, err := tx.Query(ctx, `UPDATE runtime_jobs SET state = 'cancelled', command = 'cancel', updated_at = now()
+			WHERE id IN (SELECT id FROM runtime_jobs WHERE state = 'queued' AND ($1 = 'global' OR 'team:' || team = $1) ORDER BY id FOR UPDATE)
+			RETURNING id, team`, scope)
+		if err != nil {
+			return err
+		}
+		jobs, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (cancelledJob, error) {
+			var j cancelledJob
+			return j, row.Scan(&j.id, &j.team)
+		})
+		if err != nil {
+			return err
+		}
+		detail, err := json.Marshal(map[string]any{"before": "queued", "after": "cancelled", "kill_switch": scope, "reason": reason})
+		if err != nil {
+			return err
+		}
+		audits := make([]store.AuditRow, len(jobs))
+		for i, j := range jobs {
+			audits[i] = jobAuditRow(by, "job_cancel", j.team, j.id, json.RawMessage(detail))
+		}
+		return store.InsertAudits(ctx, tx, audits)
 	})
 }
 
 // expireLeases ends leases past expiry. Their jobs go back to the queue or
-// fail per on_expiry; a job with a pending cancel or kill does not return.
+// fail per on_expiry; a job with a pending cancel or kill, an active kill
+// switch, or a dead profile does not return.
 func expireLeases(ctx context.Context, tx pgx.Tx) (int, error) {
 	rows, err := tx.Query(ctx, `UPDATE runtime_leases SET ended_at = now()
 		WHERE id IN (SELECT id FROM runtime_leases WHERE ended_at IS NULL AND expires_at <= now() FOR UPDATE SKIP LOCKED)
@@ -235,10 +277,18 @@ func expireLeases(ctx context.Context, tx pgx.Tx) (int, error) {
 	if err := rows.Err(); err != nil {
 		return 0, err
 	}
+	if len(all) == 0 {
+		return 0, nil
+	}
+	// Shared lock against SetKillSwitch: an expiring lease cannot requeue a
+	// job after SetKillSwitch has scanned queued jobs.
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(`+killSwitchLock+`)`); err != nil {
+		return 0, err
+	}
 	for _, e := range all {
 		var team, state string
 		if err := tx.QueryRow(ctx, `UPDATE runtime_jobs j SET updated_at = now(), state = CASE
-				WHEN command = 'kill' THEN 'killed'
+				WHEN command = 'kill' OR EXISTS (SELECT 1 FROM runtime_kill_switches k WHERE k.scope IN ('global', 'team:' || j.team)) THEN 'killed'
 				WHEN command = 'cancel' THEN 'cancelled'
 				WHEN NOT EXISTS (`+jobProfileLive+`) THEN 'cancelled'
 				WHEN on_expiry = 'requeue' AND attempts < max_attempts THEN 'queued'
@@ -347,6 +397,11 @@ func (d *DB) Claim(ctx context.Context, runtime string, teams []string, token st
 		if leased {
 			return nil
 		}
+		// Shared lock against SetKillSwitch: a switch being turned on is seen
+		// before a queued job can be leased (#3150).
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(`+killSwitchLock+`)`); err != nil {
+			return err
+		}
 		err := tx.QueryRow(ctx, `SELECT id, team, attempts + 1 FROM runtime_jobs j
 			WHERE state = 'queued' AND team = ANY($1)
 			  AND NOT EXISTS (SELECT 1 FROM runtime_kill_switches k WHERE k.scope IN ('global', 'team:' || j.team))
@@ -381,15 +436,17 @@ func (d *DB) leaseByToken(ctx context.Context, runtime, token string) (*Lease, e
 	var l Lease
 	var params string
 	var ended *time.Time
-	var expired, live bool
-	err := d.pool.QueryRow(ctx, `SELECT l.id::text, `+strings.ReplaceAll(ttlSQL, "expires_at", "l.expires_at")+`, l.expires_at, l.ended_at, l.expires_at <= clock_timestamp(), EXISTS (`+jobProfileLive+`), j.id, j.team, j.kind, j.params::text, j.attempts
+	var expired, killed, live bool
+	err := d.pool.QueryRow(ctx, `SELECT l.id::text, `+strings.ReplaceAll(ttlSQL, "expires_at", "l.expires_at")+`, l.expires_at, l.ended_at, l.expires_at <= clock_timestamp(),
+		j.command = 'kill' OR EXISTS (SELECT 1 FROM runtime_kill_switches k WHERE k.scope IN ('global', 'team:' || j.team)),
+		EXISTS (`+jobProfileLive+`), j.id, j.team, j.kind, j.params::text, j.attempts
 		FROM runtime_leases l JOIN runtime_jobs j ON j.id = l.job_id WHERE l.runtime = $1 AND l.claim_token = $2`, runtime, token).
-		Scan(&l.LeaseID, &l.LeaseTTLSeconds, &l.LeaseExpiresAt, &ended, &expired, &live, &l.JobID, &l.Team, &l.Kind, &params, &l.Attempt)
+		Scan(&l.LeaseID, &l.LeaseTTLSeconds, &l.LeaseExpiresAt, &ended, &expired, &killed, &live, &l.JobID, &l.Team, &l.Kind, &params, &l.Attempt)
 	if err != nil {
 		return nil, err
 	}
-	// Expired (not yet swept) or dead profile/grants count as ended, as in heartbeat and finish.
-	if ended != nil || expired || !live {
+	// Expired, killed, under an active kill switch, or with a dead profile/grants counts as ended, as in heartbeat and finish.
+	if ended != nil || expired || killed || !live {
 		return nil, refuse(http.StatusGone, ReasonLeaseEnded, "lease has ended; claim with a new token")
 	}
 	l.Params = json.RawMessage(params)
@@ -716,7 +773,7 @@ func putKillSwitch(operatorTeam string) adminHandler {
 		default:
 			return refuse(http.StatusBadRequest, ReasonBadRequest, "scope must be team, team:<name> or global")
 		}
-		if err := js.SetKillSwitch(r.Context(), actor, scope, req.On, req.Reason, byOperator); err != nil {
+		if err := js.SetKillSwitch(r.Context(), caller{Ident: actor}, scope, req.On, req.Reason, byOperator); err != nil {
 			return err
 		}
 		w.WriteHeader(http.StatusNoContent)

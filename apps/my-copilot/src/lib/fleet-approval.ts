@@ -57,6 +57,7 @@ export const REASON_TEXT: Record<string, ((c: ReasonContext) => string) | null> 
   OverSnapshotBudget: null,
   OverTeamBudget: null,
   PersonTokenRequired: null,
+  ProfileRevoked: null,
   ReasonRequired: null,
   RegistryNameNotYours: null,
   RegistryNameTaken: null,

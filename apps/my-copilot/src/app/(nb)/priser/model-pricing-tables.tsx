@@ -1,9 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { BodyShort, Checkbox, CheckboxGroup, HStack, Search, VStack } from "@navikt/ds-react";
-import { MODEL_PRICING } from "@/lib/model-pricing";
+import { MODEL_PRICING, PRICING_LAST_UPDATED } from "@/lib/model-pricing";
 import type { ModelPrice } from "@/lib/model-pricing";
+import { getOsloDate, resolveModelPricing } from "@/lib/model-pricing-helpers";
+import type { ResolvedModelPrice } from "@/lib/model-pricing-helpers";
 import { isNavAllowedModel, normalizeModelName } from "@/lib/model-policy";
 import { ModelCategoryIcon, ModelProviderIcon } from "@/components/model-icons";
 import { ScrollRegion } from "@/components/scroll-region";
@@ -120,12 +122,25 @@ function SortableHeader({
   );
 }
 
+const subscribe = () => () => {};
+const getClientOsloDate = () => getOsloDate();
+const getServerOsloDate = () => PRICING_LAST_UPDATED;
+
 /** With `only`, the table shows just those models (names without price-tier suffix) and no filters. */
-export function ModelPricingTables({ only }: { only?: string[] } = {}) {
-  const navModels = useMemo(
-    () => (only ? ALL_NAV_MODELS.filter((model) => only.includes(normalizeModelName(model.model))) : ALL_NAV_MODELS),
-    [only]
-  );
+export function ModelPricingTables({
+  only,
+  asOfDate,
+  models: sourceModels,
+}: { only?: string[]; asOfDate?: string; models?: readonly ModelPrice[] } = {}) {
+  // /priser is statically prerendered (cacheComponents: true), so SSR uses
+  // PRICING_LAST_UPDATED and the client switches to today's Oslo date after hydration.
+  const clientOsloDate = useSyncExternalStore(subscribe, getClientOsloDate, getServerOsloDate);
+  const effectiveDate = asOfDate ?? clientOsloDate;
+  const navModels: ResolvedModelPrice[] = useMemo(() => {
+    const baseModels = sourceModels ?? ALL_NAV_MODELS;
+    const scoped = only ? baseModels.filter((model) => only.includes(normalizeModelName(model.model))) : baseModels;
+    return resolveModelPricing(scoped, effectiveDate);
+  }, [sourceModels, only, effectiveDate]);
   const [search, setSearch] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("provider");
   const [sortDirection, setSortDirection] = useState<SortDirection>("ascending");
@@ -388,7 +403,7 @@ export function ModelPricingTables({ only }: { only?: string[] } = {}) {
                             <span className="font-medium" style={{ color: "#1e293b" }}>
                               {model.model}
                             </span>
-                            {model.promotionEndsOn && (
+                            {model.promotionState === "active" && model.promotionEndsOn && (
                               <span
                                 className="inline-block rounded-full font-medium align-middle"
                                 style={{
@@ -401,6 +416,21 @@ export function ModelPricingTables({ only }: { only?: string[] } = {}) {
                                 }}
                               >
                                 Kampanjepris t.o.m. {promotionEndFormat.format(new Date(model.promotionEndsOn))}
+                              </span>
+                            )}
+                            {model.promotionState === "expired-unknown" && (
+                              <span
+                                className="inline-block rounded-full font-medium align-middle"
+                                style={{
+                                  fontSize: "0.6875rem",
+                                  color: "#991b1b",
+                                  background: "rgba(239, 68, 68, 0.14)",
+                                  marginInlineStart: "var(--ax-space-8)",
+                                  paddingBlock: "var(--ax-space-2)",
+                                  paddingInline: "var(--ax-space-8)",
+                                }}
+                              >
+                                Kampanje utløpt, ordinær pris ikke oppgitt
                               </span>
                             )}
                           </td>

@@ -14,8 +14,8 @@ under `/apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/`
 | Kind | Stored states | Derived states | Transitions |
 | --- | --- | --- | --- |
 | MCPServer | 3: `draft`, `published`, `revoked` | pending (live or expired), blocked generation | 11 |
-| AgentProfile | 3: draft (never published), published, revoked | pending (live or expired), expired approval, revoked grant | 10 |
-| AgentJob | 6: `queued`, `leased`, `succeeded`, `failed`, `cancelled`, `killed` | command `continue`/`cancel`/`kill`, kill switch | 14 |
+| AgentProfile | 3: draft (never published), published, revoked | pending (live or expired), blocked generation, expired approval, revoked grant | 10 |
+| AgentJob | 6: `queued`, `leased`, `succeeded`, `failed`, `cancelled`, `killed` | command `continue`/`cancel`/`kill`, kill switch | 15 |
 
 Common rules:
 
@@ -37,7 +37,9 @@ Common rules:
   `Expired` (`api/agents.go:96-97`).
 - **Blocked content.** Any submission whose hash equals a blocked
   generation's hash is 422 `ContentBlocked`
-  (`api/servers_lifecycle.go:30-39`).
+  (`api/servers_lifecycle.go:30-39`, `api/agents_lifecycle.go`). For
+  `AgentProfile`, every full revocation blocks the generation, and granting a
+  pending generation also refuses blocked content.
 - **No delete.** `DELETE` is 405 `MethodNotAllowed`: revoke instead
   (`api/apis.go:282`).
 
@@ -116,7 +118,7 @@ column with `draft/approved/expired/revoked` was dropped
 | Draft | `published_generation IS NULL`, `pending_generation` set | Never published. |
 | Partially granted | pending, some rows in `agent_profile_grants` | Waits for the remaining server owner teams. |
 | Published | `published_generation` set, `revoked = false` | Live, if also verified and not expired. |
-| Revoked | `revoked = true`, generation `revoked_at` | Stopped. A new submission restarts it. |
+| Revoked | `revoked = true`, generation `revoked_at` and `blocked = true` | Stopped; the revoked generation is blocked and `pending_generation` is cleared. A new submission with different content restarts it. |
 | Expired approval | derived: `expires_at <= now()`, 6 months from the oldest grant (`api/agents.go:89`, `api/apis_agents.go:962-967`) | Not stored. Condition `Expired`/`ApprovalExpired` (`api/apis_agents.go:688`, `:728-737`). |
 | Revoked grant | `agent_profile_grants.revoked_at` | One server's grant removed; profile stays published. |
 | + Pending expired | derived, 30 days (`api/apis_agents.go:509`) | `PendingApproval` stays `True` (`:735`). |
@@ -135,13 +137,13 @@ Conditions (`api/apis_agents.go:690-740`): `Published`, `PendingApproval`
 
 | # | From | Event | To | Actor | Preconditions | Audit | HTTP |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| P1 | none | `POST agentprofiles` | Draft | profile's owner team | member of ns (`api/apis_agents.go:339`); spec valid (`:108-162`); every granted server published behind the gateway with the tools, else 422 (`:178-196`); identity verified when a verifier is set, else 422 (`:353-362`); name free, else 409 `AlreadyExists` (`:780-782`); not blocked (`:806`); client id not live elsewhere, else 409 `ClientIDInUse` (`:812-819`); issuer configured, else 503 `IssuerNotConfigured` (`:828-830`) | `agent_profile_submitted` (`:840`) | 201 |
-| P2 | any | `PUT`, same spec as live pending or published, not revoked | unchanged | owner team | (`:796-804`) | `metadata_updated` (`:803`) | 200 |
-| P3 | any (Draft, Published, Revoked, Expired) | `PUT`, new spec | same + pending (replaces older pending; its grants lapse) | owner team | as P1 plus resourceVersion (`:789`) | `agent_profile_submitted` | 200 |
-| P4 | pending | `POST …/approval` with `serverRef`, not the last grant | Partially granted | owner team of the granted MCP server | grantTeamGuard: profile team gets 403 `NotServerOwnerTeam`, others 404 (`:381-391`); grantVisible 404 before any state is revealed (`:848-861`, `:872`); pending generation, else 409 `GenerationNotPending` (`:875-877`); grant in generation, else 409 `GrantNotInGeneration` (`:882-887`); not expired (P6); grant hash matches, else 409 `ContentHashMismatch` (`:899-900`); submitter is a User with oid, else 403 `SubmitterNotPerson` (`:901-902`); granter is not the submitter, else 403 `SelfApproval` (`:903-904`); server still published with the tools (`:907-912`); not granted twice, else 409 `AlreadyGranted` (`:918-920`) | `agent_profile_access_granted` (`:921`) | 200 |
-| P5 | pending | grant, last one | Published, pending cleared, `revoked = false` | owner team of the server | as P4; all servers locked and rechecked (`:935-942`); no grant revoked and no server revoked since its grant, else 409 `GrantRevokedSinceApproval` (`:943-951`); client id free, else 409 `ClientIDInUse` (`:955-961`); sets `expires_at` (`:963-967`) | `agent_profile_access_granted` + `agent_profile_published` (`:968`) | 200 |
-| P6 | pending expired | grant | unchanged; earlier grants lapse | owner team of the server | as P4 up to the expiry check | `approval_expired` (`:892-897`) | 410 `Expired` |
-| P7 | Published | `POST …/revocation` without `serverRef` | Revoked, client id released | profile's owner team or platform team | operatorOr (`:426`); reason (`:431`); published and not revoked, else 409 `NotPublished` (`:989-991`) | `agent_profile_revoked` (`:1007-1013`) | 200 |
+| P1 | none | `POST agentprofiles` | Draft | profile's owner team | member of ns (`api/agents_http.go`); spec valid (`api/agents_validate.go`); every granted server published behind the gateway with the tools, else 422; identity verified when a verifier is set, else 422; name free, else 409 `AlreadyExists`; not blocked or previously revoked content, else 422 `ContentBlocked` (`api/agents_lifecycle.go`); client id not live elsewhere, else 409 `ClientIDInUse`; issuer configured, else 503 `IssuerNotConfigured` | `agent_profile_submitted` | 201 |
+| P2 | any | `PUT`, same spec as live pending or published, not revoked | unchanged | owner team | (`api/agents_lifecycle.go`) | `metadata_updated` | 200 |
+| P3 | any (Draft, Published, Revoked, Expired) | `PUT`, new spec | same + pending (replaces older pending; its grants lapse) | owner team | as P1 plus resourceVersion | `agent_profile_submitted` | 200 |
+| P4 | pending | `POST …/approval` with `serverRef`, not the last grant | Partially granted | owner team of the granted MCP server | grantTeamGuard: profile team gets 403 `NotServerOwnerTeam`, others 404 (`api/agents_http.go`); grantVisible 404 before any state is revealed (`api/agents_lifecycle.go`); pending generation, else 409 `GenerationNotPending`; grant in generation, else 409 `GrantNotInGeneration`; created after the latest revocation, else 409 `ProfileRevoked`; not expired (P6); grant hash and `spec_hash` valid, else 409 `ContentHashMismatch`; submitter is a User with oid, else 403 `SubmitterNotPerson`; granter is not the submitter, else 403 `SelfApproval`; not blocked or previously revoked content, else 422 `ContentBlocked`; server still published with the tools; not granted twice, else 409 `AlreadyGranted` | `agent_profile_access_granted` | 200 |
+| P5 | pending | grant, last one | Published, pending cleared, `revoked = false` | owner team of the server | as P4; all servers locked and rechecked; no grant revoked and no server revoked since its grant, else 409 `GrantRevokedSinceApproval`; client id free, else 409 `ClientIDInUse`; sets `expires_at` | `agent_profile_access_granted` + `agent_profile_published` | 200 |
+| P6 | pending expired | grant | unchanged; earlier grants lapse | owner team of the server | as P4 up to the expiry check | `approval_expired` | 410 `Expired` |
+| P7 | Published | `POST …/revocation` without `serverRef` | Revoked, pending cleared, generation blocked, client id released | profile's owner team or platform team | operatorOr (`api/agents_http.go`); reason; published and not revoked, else 409 `NotPublished` (`api/agents_lifecycle.go`) | `agent_profile_revoked` with `reason`, `blocked: true`, `by` | 200 |
 | P8 | Published | `POST …/revocation` with `serverRef` | Published, grant revoked | owner team of the server | grantTeamGuard (`:424`); grantVisible (`:985`); published (`:989`); active grant, else 409 `NoActiveGrant` (`:993-1000`) | `agent_profile_access_revoked` (`:1005`) | 200 |
 | P9 | Published | time passes 6 months | Expired (derived) | system (no write) | client id released lazily on the next claim of the same id (`:744-754`); jobs refuse it (`api/apis_jobs.go:84-85`) | none | n/a |
 | P10 | none | dev seed | Draft by `System`, needs resubmit | system | dev clusters only (`api/agents.go:167`) | `agent_profile_submitted` (`api/apis_agents.go:1035`) | n/a |
@@ -177,26 +179,28 @@ Kill switches in `runtime_kill_switches`, scope `global` or `team:<name>`
 | # | From | Event | To | Actor | Preconditions | Audit | HTTP |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | J1 | none | `POST agentjobs` | queued | person in ns, or app of a published profile in ns | jobScope: unknown client 401 `UnknownClient`, other ns 404 (`api/apis_jobs.go:164-179`); live profile with active grants: profile not revoked/blocked, approved, verified, unexpired, every grant unrevoked and its MCP server published with a route and no version revoked at or after the grant (`:84-141`, `:353-379`, `:429-435`); delegated orderer needs issuer and subject, else 503 `OrdererUnknown` (`:391-393`); same name and spec returns existing, other spec 409 `AlreadyExists` (`:396-413`); kill switch off, else 503 `KillSwitchOn` (`:419-428`) | `job_created` (`:446`) | 201 (200 on idempotent retry) |
-| J2 | queued | `POST /runtime/v1/claim` | leased | runtime (system) | team in runtime's teams, no kill switch, `jobProfileLive` (bound profile generation and all its grants and servers live), oldest first (`api/jobs.go:307-308`, `:349-354`); same token returns the same lease after rechecking `jobProfileLive`, else 410 `LeaseEnded` (`:380-397`) | `job_claimed` (`:368`) | 200 |
-| J3 | leased | heartbeat, command continue | leased (lease extended), or `cancel` if `jobProfileLive` is false | runtime | lease held and not expired, else 410 `LeaseEnded` or 404 (`:400-418`); dead profile, revoked grant or revoked/unpublished server turns `continue` into `cancel` (`:436-451`) | none on continue (`:462-463`); `job_cancel` + `cancel_delivered` when profile/grants die | 200 |
-| J4 | leased | heartbeat, command cancel | leased, lease capped at one TTL | runtime | as J3 | `cancel_delivered` on first delivery (`:466-477`) | 200 |
-| J5 | leased | heartbeat, command kill or kill switch on | killed, lease ended | runtime | as J3 (`:429-461`) | `kill_delivered` (`:460`) | 200 |
-| J6 | leased | `complete`/`fail`, kill pending or switch on | killed | runtime | as J3; kill wins over the reported result (`:486-508`) | `job_killed` (`:516`) | 200 |
-| J7 | leased | `complete`/`fail`, cancel pending or `jobProfileLive` false | cancelled | runtime | as J3 (`:496-505`) | `job_cancelled` | 200 |
+| J2 | queued | `POST /runtime/v1/claim` | leased | runtime (system) | team in runtime's teams, shared kill-switch lock, no kill switch, `jobProfileLive` (bound profile generation and all its grants and servers live), oldest first (`api/jobs.go:357-358`, `:402-409`); same token returns the same lease, or 410 `LeaseEnded` if ended, expired, killed, under a kill switch, or `jobProfileLive` is false (`:373-399`, `:435-454`) | `job_claimed` (`:423`) | 200 |
+| J3 | leased | heartbeat, command continue | leased (lease extended), or `cancel` if `jobProfileLive` is false | runtime | lease held and not expired, else 410 `LeaseEnded` or 404 (`:457-475`); dead profile, revoked grant or revoked/unpublished server turns `continue` into `cancel` (`:493-508`) | none on continue (`:519-520`); `job_cancel` + `cancel_delivered` when profile/grants die | 200 |
+| J4 | leased | heartbeat, command cancel | leased, lease capped at one TTL | runtime | as J3 | `cancel_delivered` on first delivery (`:523-534`) | 200 |
+| J5 | leased | heartbeat, command kill or kill switch on | killed, lease ended | runtime | as J3 (`:486-518`) | `kill_delivered` (`:517`) | 200 |
+| J6 | leased | `complete`/`fail`, kill pending or switch on | killed | runtime | as J3; kill wins over the reported result (`:549-565`) | `job_killed` (`:573`) | 200 |
+| J7 | leased | `complete`/`fail`, cancel pending or `jobProfileLive` false | cancelled | runtime | as J3 (`:553-562`) | `job_cancelled` | 200 |
 | J8 | leased | `complete` | succeeded | runtime | as J3, and `jobProfileLive` true | `job_succeeded` | 200 |
 | J9 | leased | `fail` | failed | runtime | as J3, and `jobProfileLive` true | `job_failed` | 200 |
-| J10 | leased | lease expires (sweeper or claim) | killed / cancelled / queued (requeue, attempts left) / failed | system | `SKIP LOCKED` sweep (`:214-254`); `NOT EXISTS (jobProfileLive)` cancels instead of requeueing (`:243`) | `lease_expired` with `after` (`:249`) | n/a |
-| J11 | queued | `POST …/termination` Cancel | cancelled | orderer (same client and subject) | jobScope (`api/apis_jobs.go:464`, checks profile only, not individual grants/servers); mode and reason ≤ 500, else 400 (`:471-474`); own job by name, else 404 (`:477-480`) | `job_cancel` (`api/jobs.go:168`) | 200 |
+| J10 | leased | lease expires (sweeper or claim) | killed / cancelled / queued (requeue, attempts left) / failed | system | `SKIP LOCKED` sweep under shared kill-switch lock; active kill switch kills instead of requeueing, and `NOT EXISTS (jobProfileLive)` cancels instead of requeueing (`api/jobs.go:256-304`, `:291-293`) | `lease_expired` with `after` (`:299`) | n/a |
+| J11 | queued | `POST …/termination` Cancel | cancelled | orderer (same client and subject) | jobScope (`api/apis_jobs.go:464`, checks profile only, not individual grants/servers); mode and reason ≤ 500, else 400 (`:471-474`); own job by name, else 404 (`:477-480`) | `job_cancel` (`api/jobs.go:172`) | 200 |
 | J12 | queued | termination Kill | killed | orderer | as J11 | `job_kill` | 200 |
-| J13 | leased | termination Cancel or Kill | leased, command set | orderer | as J11; kill already set, else 409 `AlreadyKilling` (`api/jobs.go:158-161`) | `job_cancel`/`job_kill` | 200 |
-| J14 | terminal | termination | unchanged | orderer | 409 `JobNotActive` (`api/jobs.go:162-163`) | none | 409 |
+| J13 | leased | termination Cancel or Kill | leased, command set | orderer | as J11; kill already set, else 409 `AlreadyKilling` (`api/jobs.go:162-165`) | `job_cancel`/`job_kill` | 200 |
+| J14 | terminal | termination | unchanged | orderer | 409 `JobNotActive` (`api/jobs.go:166-167`) | none | 409 |
+| J15 | queued | `PUT /admin/v1/jobs/{namespace}/kill-switch` (`on: true`) | cancelled | team member or platform team | exclusive kill-switch lock; team scope cancels that team's queued jobs, global cancels all queued jobs (`api/jobs.go:185-251`) | `kill_switch` (`:218`) + batched `job_cancel` per job (`:245-249`) | 204 |
 
 Kill switch: `PUT /admin/v1/jobs/{namespace}/kill-switch`
-(`api/handlers.go:36`), reason required (`api/jobs.go:662`); the global switch
+(`api/handlers.go:36`), reason required (`api/jobs.go:753`); the global switch
 and other teams' switches need the operator team, else 403
-`NotOperatorTeam` (`:671`); a switch the operator team set only it clears
-(`:199-201`). Audit `kill_switch` (`:208`). It changes no job state directly:
-it blocks J1 and J2 and turns J3 into J5.
+`NotOperatorTeam` (`:763`); a switch the operator team set only it clears
+(`:209-211`). Audit `kill_switch` (`:217`). Turning a switch on cancels every
+queued job in scope with a `job_cancel` audit row each (J15), blocks J1 and J2
+under the shared kill-switch lock, and kills leased jobs on J5, J6 and J10.
 
 ```mermaid
 stateDiagram-v2
@@ -208,7 +212,7 @@ stateDiagram-v2
     leased --> cancelled: J7 / J10
     leased --> succeeded: J8
     leased --> failed: J9 / J10
-    queued --> cancelled: J11
+    queued --> cancelled: J11 / J15
     queued --> killed: J12
     succeeded --> [*]
     failed --> [*]
@@ -269,12 +273,15 @@ Questions for the walkthrough, most important first.
    (`store/migrations/009_identity_retention.sql:45-78`). One stored state
    per kind?
 9. **Blocked only on revoke for servers.** Servers block at revocation
-   (`block: true`, `api/servers_lifecycle.go:277`); profile generations have
-   a `blocked` column (`005_v1alpha1.sql:78`) but no API sets it. Missing, or
-   dead column?
-10. **Kill switch leaves queued jobs queued.** A switch blocks claims
-    (`api/jobs.go:336`) but does not cancel queued jobs; they run when it is
-    turned off. Intended?
+   (`block: true`, `api/servers_lifecycle.go`). Answered for `AgentProfile` in
+   #3151: every full revocation of a profile version sets `blocked = true`
+   (no opt-in flag) and clears `pending_generation`, and `grantProfile`
+   refuses blocked content and pending generations created at or before the
+   latest revocation.
+10. **Kill switch cancels queued jobs (resolved in #3150).** Turning a switch on
+    cancels queued jobs in scope with a `job_cancel` audit row each (J15),
+    `Claim` takes the shared kill-switch lock (J2), and `expireLeases` kills
+    in-scope leases instead of requeueing them (J10).
 11. **Legacy approvals escalate forever.** A server whose published
     generation has `approved_via IS NULL` escalates every change
     (`api/servers_lifecycle.go:152-154`) and cannot be rolled back to.
