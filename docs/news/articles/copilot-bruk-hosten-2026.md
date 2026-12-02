@@ -32,7 +32,7 @@ tags:
 
 ## nav-pilot
 
-nav-pilot sender anonym telemetri om øktene den starter. Tallene gjelder bare økter startet gjennom nav-pilot, ikke all Copilot-bruk i Nav.
+nav-pilot sender telemetri om øktene den starter. Tallene gjelder bare økter startet gjennom nav-pilot, ikke all Copilot-bruk i Nav.
 
 - Antall Copilot-økter gjennom nav-pilot ble mer enn doblet, fra 766 i oktober til 1 609 i november. OpenCode-øktene falt fra 401 til 293.
 - En typisk Copilot-økt varer rundt en time og har rundt 20 turer.
