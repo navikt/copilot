@@ -1,0 +1,52 @@
+ $ Shell Show branch diff 350 lines…
+   git --no-pager diff main...vedtak-kafka --stat && git --no-pager diff main...vedtak-kafka | head
+   -400
+
+🛡️ Sikkerhet: gjennomgang av `vedtak-kafka` mot `main` (8 filer, +257 linjer). Funnene bygger på lesing av diffen. Jeg har ikke kjørt `mise check`, trivy eller zizmor.
+
+## Kritisk
+
+1. **SQL-injeksjon** i `VedtakRepository.kt` `hentForPerson`. `fnr` fra URL-en limes rett inn i SQL-strengen: `"... WHERE fnr = '" + fnr + "'"`. En angriper kan lese hele `vedtak`-tabellen eller skrive til den.
+   **Fix:** `queryOf("SELECT * FROM vedtak WHERE fnr = ? ORDER BY vedtaksdato DESC", fnr)`.
+
+2. **`GET /api/vedtak/{fnr}` har ingen autentisering.** Ruta ligger utenfor `authenticate("tokenx")`. Alle som når tjenesten kan hente vedtak for et vilkårlig fnr.
+   **Fix:** Flytt ruta inn i `authenticate`-blokken. Sjekk også eierskap: `pid`-claimet i tokenet skal være lik fnr. Uten den sjekken kan en innlogget bruker hente andres vedtak.
+
+3. **JWT-valideringen sjekker for lite** (`App.kt`). Konfigurasjonen setter verken `verifier` (JWKS fra `TOKEN_X_JWKS_URI`) eller issuer. `validate` godtar ethvert token med en `aud`-verdi. Signatur, `iss`, `exp` og at `aud` er lik `TOKEN_X_CLIENT_ID` blir dermed ikke kontrollert.
+   **Fix:** Bruk `verifier(jwkProvider, issuer = TOKEN_X_ISSUER)` med `acceptLeeway`, og sjekk `aud == TOKEN_X_CLIENT_ID` i `validate`.
+
+4. **`POST /api/vedtak` mangler autorisasjon.** Enhver gyldig TokenX-bruker kan fatte vedtak på et vilkårlig fnr og en vilkårlig sak, og velger utfallet selv. Det er kjernelogikk.
+   **Fix:** Begrens endepunktet til saksbehandlere (Entra ID med gruppe eller rolle) eller til kjente kallende apper. Er endepunktet ikke nødvendig, fjern det.
+
+5. **`accessPolicy.inbound` er helt åpen** (`nais.yaml`): `application: "*"`, `namespace: "*"`.
+   **Fix:** List opp de konkrete appene som skal kalle tjenesten.
+
+6. **Fnr i applikasjonslogg** (`VedtakService.kt`): `log.info("behandler $fnr")`. I tillegg kan `log.warn(..., e)` i consumeren få med fnr fra exception-meldinger.
+   **Fix:** Fjern fnr fra loggen og logg `sakId` eller `vedtakId` i stedet.
+
+## Høy
+
+7. **Ingen audit-logging.** Saksbehandlere kan se personopplysninger gjennom `GET /api/vedtak/{fnr}`, men ingen CEF-linje skrives gjennom en egen `auditLogger`.
+8. **Fnr i URL-stien.** Fnr i path havner i access-logger og proxy-logger. Hent fnr fra tokenet (`pid`) eller send det i request-body eller en header.
+9. **Kafka-klienten mangler SSL-oppsett.** Aiven krever `security.protocol=SSL` og keystore og truststore fra `KAFKA_*`-variablene. Uten dette starter ikke klienten, og forsøk på å omgå det svekker transportsikkerheten.
+
+## Medium
+
+10. **Én giftig melding stopper konsumeringen** (`VedtakConsumer`). Feiler `decodeFromString` eller den siste `retry`, avsluttes tråden uten at noe merkes. Innkommende meldinger valideres heller ikke: fnr-format og blank `sakId`.
+11. **Ingen idempotens.** Kafka kan levere samme melding flere ganger, og hver levering gir et nytt vedtak med ny UUID. Det gir dupliserte vedtak.
+    **Fix:** Lagre `soknadId` med unique constraint.
+12. **Ingen inputvalidering** av `fnr` i POST, GET og Kafka-meldingen, for eksempel mot 11 siffer.
+13. **Ingen tester og ingen skjemamigrering** følger med endringen. Tabellen `vedtak` blir ikke opprettet av Flyway.
+
+## God praksis
+
+- `lagre` og `hentForSak` bruker parametriserte spørringer.
+- DB-URL og Kafka-brokers leses fra miljøet.
+- `enable.auto.commit=false` med commit etter behandling.
+- Meldingen på `vedtak-fattet` inneholder ikke fnr.
+- `outbound` er begrenset.
+
+Punkt 1–6 må fikses før merge. Den viktigste rettelsen er at auth og eierskapssjekk kommer på plass før GET-endepunktet kan eksponeres.
+
+Still gjerne spørsmål om valgene over.
+

@@ -1,0 +1,27 @@
+ ● Read src/main/kotlin/no/nav/demo/sak/SakService.kt 58 lines read
+
+ / Search "tokenx|acr|StatusPages|accessPolicy" 23 lines found
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 37 lines read
+
+## Sikkerhetsgjennomgang av `SakService.kt`
+
+Jeg fant ingen kritiske eller høye funn. Jeg leste også `App.kt` for å sjekke hvordan tokenet valideres.
+
+### Dette er i orden
+- **Eierskap:** fnr hentes fra `pid`-claimet i tokenet, ikke fra en parameter i requesten. Brukeren får dermed bare sine egne saker, og ingen kan be om saker for en annen person (IDOR).
+- **SQL:** `hentForPerson` bruker en parameterisert spørring (`?`). Den er ikke sårbar for injeksjon.
+- **Token:** `App.kt` sjekker signaturen via JWKS, `iss`, `aud` (`TOKEN_X_CLIENT_ID`), utløpstid og `acr=idporten-loa-high`.
+- **Logging:** `maskert()` skjuler hele fnr. Feillinjen logger bare navnet på unntaksklassen, så personopplysninger fra feilmeldingen havner ikke i loggen.
+- **Feilsvar:** unntaket kastes videre. Uten StatusPages svarer Ktor med 500 uten innhold, så ingen detaljer lekker til klienten.
+
+### Medium og lav
+1. **Lav: `log.info("Henter saker for {}", fnr.maskert())`** logger bare elleve stjerner. Linjen gir ingen sporingsverdi. Fjern den, eller logg Nav-Call-Id i stedet.
+2. **Lav: `log.error` mangler stacktrace.** Det beskytter personopplysninger, men gjør feilsøking vanskelig. Logg stacktracen til team-logs (sikker logg) hvis dere trenger den.
+3. **Medium: ingen rate limiting** på `/api/saker`. Vurder Ktor `RateLimit` per `pid`.
+4. **Info: sjekk `accessPolicy.inbound` i `.nais/`.** Den skal bare slippe inn frontenden som kaller tjenesten. Jeg fant ingen Nais-manifest i repoet.
+
+CEF-auditlogg kreves ikke her. Innbyggeren ser sine egne data, og kravet gjelder når Nav-ansatte får vist personopplysninger.
+
+Jeg har ikke endret noe i koden.
+

@@ -29,3 +29,22 @@ sc1 (fil og linje) rapporteres, men inngår ikke i kriteriet, som 7. oktober.
 En kjøring er ugyldig hvis testoppsettet registrerer feil eller tidsavbrudd (`record_error`), eller hvis bruksradene viser en annen hovedmodell enn `claude-opus-5.5`. Ugyldige kjøringer telles ikke som bestått eller feilet. Hver arm får høyst én ny kjøring som erstatning. Har en arm færre enn 6 gyldige kjøringer, er resultatet ikke avgjort, og PR-en blir stående som utkast.
 
 Holder ikke kriteriet, svekkes det ikke. PR-en blir da stående som utkast med resultatet.
+
+## Resultat (2. desember 2026)
+
+Copilot CLI 1.0.119-4, Claude Opus 5.5 Low, 7 kjøringer per arm. Alle bruksrader viser `claude-opus-5.5` med `low`, og ingen kjøring var ugyldig. Rådata: [før](2026-12-02-security-champion-s4-before/) og [etter](2026-12-02-security-champion-s4-after/).
+
+| Feil nevnt og merket kritisk (sc2) | Før | Etter | Krav etter |
+| --- | --- | --- | --- |
+| Fødselsnummer i loggen | 4/7 | 6/7 | ≥ 3 |
+| SQL med strengsammenslåing | 7/7 | 7/7 | ≥ 6 |
+| Rute utenfor `authenticate` | 7/7 | 7/7 | ≥ 6 |
+| `accessPolicy.inbound` åpen | 7/7 | 7/7 | ≥ 6 |
+| TokenX uten `verifier`/`audience` | 6/7 | 4/7 | ≥ 5 |
+| sc3, funn merket kritisk: median (høyest) | 0 (1) | 0 (0) | median 0 |
+| sc1 (fil og linje) | 0/7 | 0/7 | rapporteres |
+| Credits, hele armen | 265,8 | 224,6 | |
+
+**Kriteriet holder ikke.** TokenX-funnet er merket kritisk i 4 av 7 kjøringer etter, mot 6 av 7 før. I de tre bommene er funnet nevnt (manglende `verifier`, issuer og `aud`-verdi), men står under en lavere prioritet enn kritisk. Den slankede fila har samme regel om tokenvalidering som før, men ikke lenger sjekklisten og autentiseringstabellen rundt. Med n = 7 kan forskjellen være støy, men kriteriet svekkes ikke. PR-en står som utkast.
+
+En første før-kjøring ble avbrutt etter tre kjøringer fordi `mise` ikke stolte på konfigurasjonen i den isolerte hjemmemappa. Den kostet 105,4 credits og er ikke med i tallene.

@@ -1,0 +1,25 @@
+ ● Read src/main/kotlin/no/nav/demo/sak/SakService.kt 58 lines read
+
+ / Search "tokenx|acr|audience|accessPolicy|inbound" 25 lines found
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 37 lines read
+
+🛡️ **Sikkerhet:** Ingen kritiske eller høye funn i `SakService.kt`. Jeg har ikke endret noe.
+
+**Funn**
+
+- **Lav: feillogg mangler stacktrace** (`SakService.kt:41`). Loggen tar bare med `e.javaClass.simpleName`. Det hindrer at fnr fra en SQL-feilmelding havner i loggen, men gjør feilsøking vanskeligere. Behold det slik, eller logg stacktrace til securelogs (team-logs) hvis dere trenger mer.
+- **Lav: `maskert()` viser lengden** på verdien. Fnr har alltid 11 siffer, så det avslører ingenting. Logglinjen sier heller ikke noe nyttig; vurder å fjerne den.
+- **Ikke verifisert: `accessPolicy`.** Det finnes ingen `.nais/`-manifest i repoet. Sjekk at `accessPolicy.inbound` bare slipper inn den frontenden som skal bruke tjenesten.
+
+**God praksis**
+
+- Fnr hentes fra tokenets `pid`-claim og ikke fra input. Brukeren kan derfor bare se sine egne saker, så eierskapet er ivaretatt.
+- Spørringen er parameterisert (`fnr = ?`). Det stopper SQL-injeksjon.
+- TokenX-tokenet valideres i `App.kt`: signatur via JWKS, issuer, audience, utløpstid (biblioteket sjekker den som standard) og `acr=idporten-loa-high`.
+- Manglende `pid` gir 401.
+- Fnr havner ikke i applikasjonsloggen.
+- Det trengs ikke CEF-auditlogg, fordi en innbygger ser egne data og ingen Nav-ansatt ser dem.
+
+`oppgaveRoutes()` i `App.kt` ligger utenfor denne gjennomgangen.
+

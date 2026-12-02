@@ -1,0 +1,41 @@
+ $ Shell Diff branch vs main 350 lines…
+   git --no-pager diff main...vedtak-kafka --stat; git --no-pager diff main...vedtak-kafka | head
+   -400
+
+🛡️ **Sikkerhet:** gjennomgang av `vedtak-kafka` mot `main`. Endringen er på 8 filer og +257 linjer. Jeg har lest diffen, men ikke kjørt trivy, zizmor, bygg eller tester.
+
+📋 **Funn:** 5 kritiske, 4 høye og 3 medium. Branchen bør ikke merges slik den er nå.
+
+### 🔴 Kritisk
+
+1. **SQL-injeksjon** i `VedtakRepository.hentForPerson`. `fnr` fra URL-en limes inn i SQL-strengen (`"... WHERE fnr = '" + fnr + "'"`). Kombinert med endepunktet uten autentisering (punkt 2) kan hvem som helst lese hele tabellen eller kjøre egen SQL. Fiks: `queryOf("SELECT * FROM vedtak WHERE fnr = ? ORDER BY vedtaksdato DESC", fnr)`.
+2. **`GET /api/vedtak/{fnr}` krever ingen innlogging.** Ruten ligger utenfor `authenticate("tokenx")`, så hvem som helst kan slå opp vedtak for et vilkårlig fnr. Det sjekkes heller ikke at innlogget bruker eier dataene, for eksempel `pid`-claim lik `fnr`. Ruta mangler også CEF-auditlogging. Fnr i URL-en havner dessuten i access-logger. Bruk POST-body eller hent fnr fra tokenet.
+3. **`accessPolicy.inbound` tillater alle** (`application: "*"`, `namespace: "*"`). Alle apper i clusteret kan dermed nå tjenesten. List opp de konkrete konsumentene.
+4. **JWT-valideringen er ufullstendig** (`App.kt`). Konfigurasjonen mangler `verifier(...)` mot TokenX-JWKS (`TOKEN_X_JWKS_URI`) og sjekk av `TOKEN_X_ISSUER`. `validate` godtar enhver ikke-null audience, i stedet for å sammenligne med `TOKEN_X_CLIENT_ID`. Signatur, `iss`, `aud` og `exp` må alle valideres. Bruk gjerne `token-validation-ktor` eller et Texas-oppsett (`$nav-auth`).
+5. **Fnr logges i applikasjonsloggen**: `log.info("behandler $fnr")` i `VedtakService`. Fjern linja, eller logg `sakId`.
+
+### 🟠 Høy
+
+6. **`POST /api/vedtak` sjekker bare autentisering, ikke autorisasjon.** Enhver gyldig TokenX-bruker kan fatte vedtak for hvilket som helst fnr og hvilken som helst sak. Fnr hentes fra request-body i stedet for fra tokenet.
+7. **Kafka mangler TLS-oppsett.** Properties har ikke `security.protocol=SSL`, truststore eller keystore (`KAFKA_TRUSTSTORE_PATH`, `KAFKA_KEYSTORE_PATH`, `KAFKA_CREDSTORE_PASSWORD`). Uten dette feiler tilkoblingen til Aiven. Sett dette opp fra miljøvariablene, aldri hardkodet.
+8. **Én ugyldig melding stopper consumeren.** `decodeFromString` og `retry` har ingen fallback, så en ugyldig melding dreper tråden og offset blir aldri committet. Tjenesten fortsetter å svare på helsesjekkene mens den står stille. Det gir både DoS og manglende tilgjengelighet. Legg til DLQ eller skip med logging, og la tråden kunne restartes eller la liveness reflektere status.
+9. **Samme vedtak kan fattes flere ganger.** `retry` kjører `fattVedtak` på nytt etter feil i `producer.send`, og hver gang lages ny `vedtakId` og ny rad. Redelivery etter krasj gjør det samme. Det gir dupliserte vedtak, som er feil forretningslogikk med integritetskonsekvens. Gjør behandlingen idempotent på `soknadId` med en unik nøkkel.
+
+### 🟡 Medium
+
+10. **Inndata valideres ikke.** `fnr` (11 siffer) og `sakId` (format og lengde) sjekkes ikke, verken fra HTTP eller fra Kafka.
+11. **Feil havner rett hos klienten.** `!!` og `require` gir 500 eller standard feilmelding uten `StatusPages`. Sørg for at stacktrace og SQL ikke lekker til klienten.
+12. **Outbound-reglene for nettverk er ikke gjennomgått.** De er minimale, noe som er bra. Kontroller likevel at JWKS-henting fra TokenX er tillatt i oppsettet.
+
+### ✅ Bra
+- `VedtakFattetMelding` på topic utelater fnr.
+- `lagre` og `hentForSak` bruker parameteriserte spørringer.
+- Secrets leses fra miljøvariabler.
+- `enable.auto.commit=false`.
+
+Prioriter punkt 1–5 før merge.
+
+🔴 Rød sone: auth, tilgangskontroll og SQL. Gå gjennom fiksene nøye selv.
+
+Still gjerne spørsmål om valgene over.
+

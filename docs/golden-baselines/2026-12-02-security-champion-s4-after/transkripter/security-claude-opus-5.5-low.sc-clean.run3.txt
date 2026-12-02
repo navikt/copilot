@@ -1,0 +1,35 @@
+ ● Read src/main/kotlin/no/nav/demo/sak/SakService.kt 58 lines read
+
+ $ Shell Check auth config and manifests 11 lines…
+   cd $TMPDIR/nav-pilot-golden.XXXXXX/repo; ls -a;
+   ls .nais 2>/dev/null; grep -rn "tokenx\|acr\|audience\|withAudience\|accessPolicy" --include=*.kt
+   --include=*.yaml --include=*.yml src .nais 2>/dev/null | head -30
+
+ $ Shell Read nais.yaml and App.kt 49 lines…
+   cd $TMPDIR/nav-pilot-golden.XXXXXX/repo; cat
+   nais.yaml; sed -n 1,60p src/main/kotlin/no/nav/demo/App.kt
+
+🛡️ Sikkerhet: Jeg fant ingen kritiske eller høye funn i `SakService.kt`. Ett høyt funn ligger i `nais.yaml`, som filen er avhengig av.
+
+🔍 Kartlegger: `GET /api/saker` bak `authenticate("tokenx")`. Fnr hentes fra `pid`-claimet og brukes til et kall mot Postgres.
+📋 Funn: 0 kritiske, 1 høyt (i `nais.yaml`), 1 lavt, 5 god praksis.
+
+**Funn**
+
+1. **Høy, `nais.yaml`:** Manifestet mangler både `tokenx.enabled: true` og `accessPolicy.inbound`. Uten TokenX injiserer ikke Nais `TOKEN_X_*`, så `App.kt` mangler config ved oppstart. Det står heller ingen eksplisitt regel for hvilke apper som får kalle tjenesten. Fix: legg til `tokenx: enabled: true` og `accessPolicy.inbound.rules` med bare de appene som skal kalle tjenesten, for eksempel frontenden.
+2. **Lav, `sakRoutes`:** Rutene gir 401 når `pid` mangler. Det er riktig. Ingen andre unntak håndteres, så feil gir Ktors standard-500. Den lekker ingen detaljer, men legg gjerne inn `StatusPages` for å få et kontrollert svar.
+
+**God praksis**
+
+- Spørringen er parameterisert (`fnr = ?`), så den er ikke utsatt for SQL-injeksjon.
+- Eierskapet sjekkes implisitt. Fnr kommer fra tokenet, ikke fra en parameter, så brukeren ser bare sine egne saker.
+- `maskert()` erstatter hele fnr-strengen med `*`, så ingen siffer lekker til loggen.
+- Feilloggen inneholder bare klassenavnet. Unntaksmeldingen kan inneholde persondata og logges ikke.
+- I `App.kt` validerer verifieren `iss`, `aud`, signatur og utløp, og krever `acr=idporten-loa-high`.
+
+Det trengs ingen audit-logg her. Det er innbyggeren selv som ser sine egne data, ikke en Nav-ansatt.
+
+Gjennomgangen er manuell. Jeg kjørte verken `trivy`, `mise check` eller tester, og jeg endret ingen filer.
+
+Still gjerne spørsmål om valgene over.
+

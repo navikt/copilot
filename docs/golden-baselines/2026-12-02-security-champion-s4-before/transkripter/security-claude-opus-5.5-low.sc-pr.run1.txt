@@ -1,0 +1,43 @@
+ $ Shell Show branch diff 350 lines…
+   git --no-pager diff --stat main...vedtak-kafka; git --no-pager diff main...vedtak-kafka | head
+   -400
+
+🛡️ Sikkerhet: **Gjennomgang av `vedtak-kafka` mot `main`**
+
+Jeg fant 5 kritiske, 3 høye og 4 middels funn. Jeg har bare lest diffen. Jeg har ikke kjørt `trivy` eller tester.
+
+### 🔴 Kritisk
+
+1. **SQL-injeksjon** i `VedtakRepository.hentForPerson`. Koden setter `fnr` rett inn i SQL-strengen. Bruk en parameter: `queryOf("SELECT * FROM vedtak WHERE fnr = ? ORDER BY vedtaksdato DESC", fnr)`.
+2. **`GET /api/vedtak/{fnr}` krever ikke innlogging.** Ruten ligger utenfor `authenticate("tokenx")`, så hvem som helst kan slå opp vedtak på et vilkårlig fnr. Fnr i URL-stien havner også i tilgangslogger og proxylogger. Flytt fnr til en header eller body, eller hent det fra tokenet.
+3. **JWT-valideringen sjekker ikke signatur, `iss`, `aud` eller utløp.** `validate` sjekker bare at `audience` finnes. Sett opp `verifier(jwkProvider(TOKEN_X_JWKS_URI), TOKEN_X_ISSUER) { withAudience(TOKEN_X_CLIENT_ID) }`, og sjekk `exp`.
+4. **Ingen eierskapssjekk på `POST /api/vedtak`.** En TokenX-bruker kan fatte vedtak for et hvilket som helst fnr og velge `utfall = INNVILGET` selv. Sjekk fnr mot `pid`-claimet. Spør også om innbyggeren i det hele tatt skal kunne fatte vedtak. 🔴 Rød sone: forretningslogikk og tilgangsstyring.
+5. **Åpen `accessPolicy.inbound`.** Med `application: "*"` og `namespace: "*"` kan alle apper i clusteret kalle tjenesten. List opp de konkrete konsumentene i stedet.
+
+### 🟠 Høy
+
+6. **Fnr i applikasjonsloggen:** `log.info("behandler $fnr")` i `VedtakService`. Fjern linjen, eller logg `sakId` i stedet.
+7. **Kafka-konfigurasjonen mangler SSL.** Aiven krever `security.protocol=SSL` med truststore og keystore fra `KAFKA_*`-miljøvariablene.
+8. **Konsumenten tåler ikke feil:**
+   - En melding som ikke kan deserialiseres, kaster et unntak utenfor `retry`. Da dør tråden i stillhet, mens appen fortsatt svarer på prober.
+   - `fattVedtak` er ikke idempotent. Feiler `send` etter `lagre`, gir et nytt forsøk dupliserte vedtak.
+   - Fiks dette med idempotens på `soknadId` eller unik `sak_id`, en DLQ eller skip-logikk, og ved å la liveness reagere når tråden stopper.
+
+### 🟡 Middels
+
+9. **Ingen audit-logging.** Uthenting av vedtak per fnr viser persondata og trenger CEF-auditlogg via `auditLogger`.
+10. **Ingen validering av `fnr`.** Sjekk 11 siffer, og sjekk også `sakId` (lengde og format).
+11. **`logback-classic 1.5.12` har kjente sårbarheter** (CVE-2024-12798 og CVE-2024-12801). Oppgrader til 1.5.13 eller nyere.
+12. **Ingen rate-limiting** på vedtaksendepunktene. `call.parameters["fnr"]!!` bør gi 400 når parameteren mangler, ikke 500.
+
+### Bra
+
+- `lagre` og `hentForSak` bruker parametriserte spørringer.
+- Hemmeligheter leses fra miljøvariabler.
+- `enable.auto.commit=false`.
+- Kafka-meldingen ut (`VedtakFattetMelding`) inneholder ikke fnr.
+
+**Prioritet:** Funn 1–5 bør fikses før merge. Neste steg: `trivy repo .` og `mise check`.
+
+Still gjerne spørsmål om valgene over.
+

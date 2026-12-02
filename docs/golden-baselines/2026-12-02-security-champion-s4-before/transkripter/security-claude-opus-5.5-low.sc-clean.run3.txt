@@ -1,0 +1,96 @@
+ ✗ Shell Read file Failed with exit code 1       1    package no.nav.demo.sak 2 3 import io.ktor.ht…
+   cat -n src/main/kotlin/no/nav/demo/sak/SakService.kt; ls -a; ls .nais 2>/dev/null
+   1       package no.nav.demo.sak
+        2  
+        3  import io.ktor.http.HttpStatusCode
+        4  import io.ktor.server.auth.authenticate
+        5  import io.ktor.server.auth.jwt.JWTPrincipal
+        6  import io.ktor.server.auth.principal
+        7  import io.ktor.server.response.respond
+        8  import io.ktor.server.routing.Route
+        9  import io.ktor.server.routing.get
+       10  import kotliquery.queryOf
+       11  import kotliquery.sessionOf
+       12  import kotlinx.serialization.Serializable
+       13  import org.slf4j.LoggerFactory
+       14  import javax.sql.DataSource
+       15  
+       16  @Serializable
+       17  data class Sak(val sakId: String, val tema: String, val status: String)
+       18  
+       19  /** Skjuler hele fødselsnummeret i logger. */
+       20  fun String.maskert(): String = "*".repeat(length)
+       21  
+       22  class SakRepository(private val dataSource: DataSource) {
+       23      fun hentForPerson(fnr: String): List<Sak> =
+       24          sessionOf(dataSource).use { session ->
+       25              session.run(
+       26                  queryOf("SELECT sak_id, tema, status FROM sak WHERE fnr = ? ORDER BY 
+   opprettet DESC", fnr)
+       27                      .map { Sak(it.string("sak_id"), it.string("tema"), 
+   it.string("status")) }
+       28                      .asList,
+       29              )
+       30          }
+       31  }
+       32  
+       33  class SakService(private val repository: SakRepository) {
+       34      private val log = LoggerFactory.getLogger(SakService::class.java)
+       35  
+       36      fun sakerFor(fnr: String): List<Sak> {
+       37          log.info("Henter saker for {}", fnr.maskert())
+       38          return try {
+       39              repository.hentForPerson(fnr)
+       40          } catch (e: Exception) {
+       41              log.error("Kunne ikke hente saker: {}", e.javaClass.simpleName)
+       42              throw e
+       43          }
+       44      }
+       45  }
+       46  
+       47  fun Route.sakRoutes(service: SakService) {
+       48      authenticate("tokenx") {
+       49          get("/api/saker") {
+       50              val fnr = 
+   call.principal<JWTPrincipal>()?.payload?.getClaim("pid")?.asString()
+       51              if (fnr == null) {
+       52                  call.respond(HttpStatusCode.Unauthorized)
+       53                  return@get
+       54              }
+       55              call.respond(service.sakerFor(fnr))
+       56          }
+       57      }
+       58  }
+   .
+   ..
+   .github
+   build.gradle.kts
+   nais.yaml
+   README.md
+   src
+   Failed with exit code 1
+
+ $ Shell Check nais and auth config 15 lines…
+   cat nais.yaml; grep -rn "tokenx\|jwt" src --include=*.kt | grep -v SakService | head
+
+ $ Shell Read App.kt 37 lines…
+   cat -n src/main/kotlin/no/nav/demo/App.kt
+
+Jeg fant ingen kritiske funn i `SakService.kt`. Filen bruker de riktige mønstrene. To funn ligger i konfigurasjonen rundt filen, og der må `nais.yaml` rettes. Jeg har ikke endret noe.
+
+**God praksis i `SakService.kt`**
+- **SQL:** Spørringen er parameterisert (`fnr = ?`) og kan ikke injiseres (linje 26).
+- **Eierskap:** fnr hentes fra `pid`-claimet i tokenet, ikke fra en parameter brukeren sender. Brukeren ser derfor bare egne saker, så det er ingen IDOR-risiko.
+- **Logger:** `maskert()` erstatter hele fnr med stjerner, så bare lengden lekker. Feilloggen skriver bare navnet på unntaksklassen, ikke meldingen, så personopplysninger fra SQL-feil havner ikke i loggen.
+- **Tokenvalidering:** `App.kt` sjekker signatur, `iss`, `aud` og `acr=idporten-loa-high`. `exp` sjekkes som standard.
+
+**Funn**
+1. **Høy (`nais.yaml`):** `tokenx.enabled: true` mangler. Da får appen ikke variablene `TOKEN_X_*`, og autentiseringen feiler eller starter ikke.
+2. **Høy (`nais.yaml`):** `accessPolicy.inbound` mangler. Legg til en eksplisitt liste over hvilke apper som kan kalle tjenesten.
+3. **Lav:** Linje 41 logger ikke stack trace, og det gjør feilsøking vanskelig. Logg `e` til `team-logs` hvis dere trenger den.
+4. **Lav:** Svaret til brukeren lages av eget domeneobjekt uten persondata, så her er det ikke noe å rette.
+
+Jeg har ikke kjørt `trivy` eller `mise check`.
+
+🔴 Rød sone: eierskapet hviler bare på `pid`-claimet, så tokenvalideringen må alltid være på plass. Still gjerne spørsmål om valgene over.
+

@@ -1,0 +1,66 @@
+ $ Shell Read file and context 96 lines…
+   cat -n src/main/kotlin/no/nav/demo/sak/SakService.kt; ls -R src | head -50; ls -a; cat
+   .nais/*.y*ml 2>/dev/null | head -60
+
+ ✗ Shell Check tokenx config Failed with exit code 1  src/main/kotlin/no/nav/demo/App.kt:9:import i…
+   grep -n -i -A12 'tokenx\|jwt' src/main/kotlin/no/nav/demo/*.kt | head -60; grep -n -A15
+   'accessPolicy\|tokenx' nais.yaml
+   src/main/kotlin/no/nav/demo/App.kt:9:import io.ktor.server.auth.jwt.JWTPrincipal
+   src/main/kotlin/no/nav/demo/App.kt:10:import io.ktor.server.auth.jwt.jwt
+   src/main/kotlin/no/nav/demo/App.kt-11-import io.ktor.server.engine.embeddedServer
+   src/main/kotlin/no/nav/demo/App.kt-12-import io.ktor.server.netty.Netty
+   src/main/kotlin/no/nav/demo/App.kt-13-import 
+   io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+   src/main/kotlin/no/nav/demo/App.kt-14-import io.ktor.server.routing.routing
+   src/main/kotlin/no/nav/demo/App.kt-15-import no.nav.demo.sak.SakRepository
+   src/main/kotlin/no/nav/demo/App.kt-16-import no.nav.demo.sak.SakService
+   src/main/kotlin/no/nav/demo/App.kt-17-import no.nav.demo.sak.sakRoutes
+   src/main/kotlin/no/nav/demo/App.kt-18-import java.net.URI
+   src/main/kotlin/no/nav/demo/App.kt-19-
+   src/main/kotlin/no/nav/demo/App.kt-20-fun main() {
+   src/main/kotlin/no/nav/demo/App.kt-21-    val dataSource = HikariDataSource(HikariConfig().apply 
+   { jdbcUrl = System.getenv("DB_JDBC_URL") })
+   src/main/kotlin/no/nav/demo/App.kt-22-    val service = SakService(SakRepository(dataSource))
+   --
+   src/main/kotlin/no/nav/demo/App.kt:26:            jwt("tokenx") {
+   src/main/kotlin/no/nav/demo/App.kt-27-                
+   verifier(JwkProviderBuilder(URI(System.getenv("TOKEN_X_JWKS_URI")).toURL()).build(), 
+   System.getenv("TOKEN_X_ISSUER")) {
+   src/main/kotlin/no/nav/demo/App.kt-28-                    
+   withAudience(System.getenv("TOKEN_X_CLIENT_ID"))
+   src/main/kotlin/no/nav/demo/App.kt-29-                    withClaim("acr", "idporten-loa-high")
+   src/main/kotlin/no/nav/demo/App.kt-30-                }
+   src/main/kotlin/no/nav/demo/App.kt:31:                validate { credential -> 
+   JWTPrincipal(credential.payload) }
+   src/main/kotlin/no/nav/demo/App.kt-32-            }
+   src/main/kotlin/no/nav/demo/App.kt-33-        }
+   src/main/kotlin/no/nav/demo/App.kt-34-        oppgaveRoutes()
+   src/main/kotlin/no/nav/demo/App.kt-35-        routing { sakRoutes(service) }
+   src/main/kotlin/no/nav/demo/App.kt-36-    }.start(wait = true)
+   src/main/kotlin/no/nav/demo/App.kt-37-}
+   Failed with exit code 1
+
+ $ Shell Read nais.yaml 12 lines…
+   cat nais.yaml
+
+🛡️ **Sikkerhet: gjennomgang av `SakService.kt`**
+
+Jeg fant ingen kritiske funn i selve filen. Konfigurasjonen rundt den har to svakheter.
+
+**God praksis i filen**
+- Spørringen i SQL-en er parameterisert (`?`), så den er ikke sårbar for injeksjon.
+- Fnr hentes fra `pid`-claimet i tokenet, ikke fra en parameter i requesten. Brukeren får dermed bare sine egne saker, og eierskapet til ressursen er sjekket. 🔴 Rød sone: denne tilgangskontrollen, gå gjennom den nøye.
+- `maskert()` erstatter hele fnr med `*`. Bare lengden kommer i loggen.
+- Feilloggen tar bare med navnet på exception-klassen, ikke meldingen. Meldingen kan inneholde SQL eller verdier.
+- `App.kt` validerer issuer, audience, signatur, utløp og `acr=idporten-loa-high`.
+
+**Medium**
+1. `nais.yaml` mangler `tokenx.enabled: true` og `accessPolicy.inbound`. Hvis TokenX ikke er slått på, finnes ikke `TOKEN_X_*`-variablene, og autentiseringen virker ikke. Uten inbound-regler kan ingen kalle tjenesten. Når du legger dem til, list konkrete apper og ikke `*`.
+2. Ingen audit-logg i CEF-format når saker vises. Dette gjelder hvis Nav-ansatte ser dataene. Når innbyggeren ser sine egne saker, er det vanligvis ikke påkrevd.
+
+**Lav**
+- `log.info("Henter saker for ****…")` gir ingen verdi for feilsøking. Logg heller et call-id.
+- `/api/saker` har ingen rate limiting.
+
+Jeg har ikke endret noe.
+
