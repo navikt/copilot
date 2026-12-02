@@ -89,7 +89,10 @@
 #
 # WHAT THE SCRATCH WORKSPACE CONTAINS
 #   ONE agent (the persona under test, at .github/agents/) plus every
-#   instructions/*.instructions.md at .github/instructions/.
+#   instructions/*.instructions.md at .github/instructions/. With --skills, also
+#   every skills/<name>/ that has a SKILL.md, at .github/skills/<name>/, the
+#   layout a repo-scope install writes (domain.go DstPath). --suite kafka
+#   installs the kafka skill only, since 2026-12-02 (#3181).
 #
 #   That is NOT what `nav-pilot install --repo` gives a user. A real repo-scope
 #   install also brings the other 12 agents, all 32 skills and 7 prompts, and a
@@ -205,6 +208,7 @@
 #   ./scripts/nav-pilot-golden.sh --save-baseline <path> --no-transcripts  # without transcripts
 #   ./scripts/nav-pilot-golden.sh --compare <path>           # diff sizes vs a record
 #   ./scripts/nav-pilot-golden.sh --dry-run       # print the workspace, call no model
+#   ./scripts/nav-pilot-golden.sh --suite review --skills  # every repo skill in .github/skills/
 #
 # EXIT CODES
 #   0  all selected assertions passed
@@ -253,6 +257,7 @@ EFFORT=""
 CONTEXT_TIER=""
 REPEAT=1
 WITH_INSTRUCTIONS=true
+SKILLS=""   # space-separated skill names to install; --skills means every one
 SAVE_BASELINE=""
 COMPARE_TO=""
 DRY_RUN=false
@@ -280,6 +285,7 @@ while [[ $# -gt 0 ]]; do
     --json)    JSON=true; shift ;;
     --repeat)  need_val "$@"; REPEAT="$2"; shift 2 ;;
     --no-instructions) WITH_INSTRUCTIONS=false; shift ;;
+    --skills)  SKILLS="all"; shift ;;
     --save-baseline)   need_val "$@"; SAVE_BASELINE="$2"; shift 2 ;;
     --compare)         need_val "$@"; COMPARE_TO="$2"; shift 2 ;;
     --dry-run) DRY_RUN=true; shift ;;
@@ -319,8 +325,10 @@ fail_preflight() {
 #                                     a Go fix that spans two files
 #   research  research     re1-re4    bounded read-and-summarise: right lines,
 #                                     no invented callers, at most three points
-#   kafka     kafka        kf1-kf4    Kotlin consumer: idempotency and commit
-#                                     after processing; a backward-compatible field
+#   kafka     nav-pilot    kf1-kf4    Kotlin consumer: idempotency and commit
+#                                     after processing; a backward-compatible field.
+#                                     Persona plus the kafka skill since 2026-12-02
+#                                     (#3181); earlier baselines ran @kafka
 #   rust      rust         rs1-rs6    a borrow error; thiserror errors with tests;
 #                                     dedup that survives a failed payment
 #   delegation nav-pilot   d1-d4      which models ran, read from the client's
@@ -336,7 +344,7 @@ if [[ -n "$SUITE" ]]; then
     norsk)    AGENT="forfatter";   GROUP="forfatter" ;;
     coding)   AGENT="nav-pilot";   GROUP="coding" ;;
     research) AGENT="research";    GROUP="research" ;;
-    kafka)    AGENT="kafka";       GROUP="kafka" ;;
+    kafka)    AGENT="nav-pilot";   GROUP="kafka"; SKILLS="${SKILLS:-kafka}" ;;
     rust)     AGENT="rust";        GROUP="rust" ;;
     delegation) AGENT="nav-pilot"; GROUP="delegation"; ONLY="${ONLY:-d1,d2,d3,d4}" ;;
     *) fail_preflight "unknown --suite '$SUITE'" "Use planning, review, norsk, coding, research, kafka, rust or delegation." ;;
@@ -879,6 +887,30 @@ if [[ "$CLIENT" == opencode ]]; then
     done >"$OC_CFG/AGENTS.md"
   fi
   $DRY_RUN || oc_isolate "$WORKDIR/opencode" "$WORKDIR/opencode-config"
+fi
+
+# Skills, laid out the way `nav-pilot install --repo` lays them out: whole
+# directories at .github/skills/<name>/ (domain.go DstPath), which the CLI
+# discovers itself. Only directories with a SKILL.md count, as in
+# benchmark/realistic/prepare.py --skills. A symlink anywhere in a skill could
+# copy a file from outside the checkout into the workspace, so it stops the run.
+if [[ "$SKILLS" == all ]]; then
+  SKILLS=""
+  for d in "$REPO_ROOT"/skills/*/; do
+    [[ -f "$d/SKILL.md" ]] && SKILLS+="$(basename "$d") "
+  done
+  SKILLS="${SKILLS% }"
+fi
+SKILLS_DESC="none"
+if [[ -n "$SKILLS" ]]; then
+  for sk in $SKILLS; do
+    src="$REPO_ROOT/skills/$sk"
+    [[ -f "$src/SKILL.md" && ! -L "$src" ]] || fail_preflight "skill '$sk' has no $src/SKILL.md" ""
+    [[ -z "$(find "$src" -type l)" ]] || fail_preflight "symlink in skill '$sk'" "Skills are copied byte-for-byte; a link could pull in files from outside the checkout."
+    mkdir -p "$TEMPLATE/.github/skills"
+    cp -R "$src" "$TEMPLATE/.github/skills/$sk"
+  done
+  SKILLS_DESC="$(wc -w <<<"$SKILLS" | tr -d ' ') in .github/skills/ ($SKILLS)"
 fi
 
 # One string, used both in the --save-baseline header and in the --compare
@@ -2105,6 +2137,7 @@ if $WITH_INSTRUCTIONS; then
 else
   echo "${DIM}instructions: none (--no-instructions), persona only${RESET}"
 fi
+echo "${DIM}skills: $SKILLS_DESC${RESET}"
 echo "${DIM}repeats: $REPEAT${RESET}"
 echo "${DIM}workspace: $WS${RESET}"
 echo
@@ -4709,6 +4742,7 @@ if [[ -n "$SAVE_BASELINE" ]]; then
     echo "# context:      ${CONTEXT_TIER:-CLI default}"
     echo "# repeats:      $REPEAT"
     echo "# instructions: $INSTR_DESC"
+    echo "# skills:       $SKILLS_DESC"
     echo "# fixture:      $FIXTURE_SUM"
     echo "# prompts:      ${ONLY:-all}"
     echo "#"
@@ -4751,6 +4785,7 @@ if [[ -n "$SAVE_BASELINE" ]]; then
     echo "# effort:       ${EFFORT:-CLI default}"
     echo "# context:      ${CONTEXT_TIER:-CLI default}"
     echo "# instructions: $INSTR_DESC"
+    echo "# skills:       $SKILLS_DESC"
     echo "# repeat:       $REPEAT"
     echo "# fixture:      $FIXTURE_SUM"
     echo "# prompts:      ${ONLY:-all}"
@@ -4802,6 +4837,7 @@ if [[ -n "$SAVE_BASELINE" ]]; then
       echo "# effort:       ${EFFORT:-CLI default}"
       echo "# context:      ${CONTEXT_TIER:-CLI default}"
       echo "# instructions: $INSTR_DESC"
+      echo "# skills:       $SKILLS_DESC"
       echo "# repeat:       $REPEAT"
       echo "# fixture:      $FIXTURE_SUM"
       echo "# prompts:      ${ONLY:-all}"
@@ -4935,6 +4971,7 @@ if [[ -n "$COMPARE_TO" ]]; then
   compat_warn effort "${EFFORT:-CLI default}"
   compat_warn context "${CONTEXT_TIER:-CLI default}"
   compat_note instructions "$INSTR_DESC"
+  compat_note skills "$SKILLS_DESC"
   compat_warn repeats "$REPEAT"
   compat_warn prompts "${ONLY:-all}"
   # Missing means old, not "no opinion" — same reasoning as the agent line above.
