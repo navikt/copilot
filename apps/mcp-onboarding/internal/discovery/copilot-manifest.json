@@ -364,7 +364,7 @@
       "displayName": "Output Style",
       "description": "Felles skriveregler for output: lengde, tetthet, tegnsetting og presedens over bevisst KI-bruk. Ordlistene over KI-markører ligger i klarsprak-skillen.",
       "filePath": "instructions/output-style.instructions.md",
-      "contentHash": "cd7eac017f0d4d2a1c4146c5586899336a67c8e46fc819f994ec71730a57daf6",
+      "contentHash": "792e5b8412cbbf2a176adc8e49794943b526c9fb22696613c4c1f28047b7b372",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/output-style.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/output-style.instructions.md"
     },

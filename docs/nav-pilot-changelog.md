@@ -2,6 +2,12 @@
 
 Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner, prompts og samlinger.
 
+## 2026-12-02
+
+### Klarspråk-regelen gjelder ikke chatsvar
+
+- **`output-style`-instruksjonen**: Den ba om å laste `klarsprak` for chatsvar på mer enn et par avsnitt. Det stemte ikke med skillen, som bare gjelder tekst som havner i en fil eller blir publisert. Chatsvar er nå unntatt. Ingen handling kreves; `nav-pilot sync` henter den nye teksten.
+
 ## 2026-11-28
 
 ### Eksplisitt kjøretilgang til nav-pilots egne skript i cplt
