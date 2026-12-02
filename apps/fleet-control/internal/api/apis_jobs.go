@@ -78,11 +78,66 @@ type boundProfile struct {
 	write bool // some grant allows more than Read
 }
 
+// liveProfileSQL checks the profile and its published generation. Used by
+// jobScope so a delegated app can still read and terminate existing jobs
+// after a single grant or MCP server is revoked.
 const liveProfileSQL = `SELECT r.namespace, r.name, g.generation, g.spec::text
 	FROM agent_profile_resources r
 	JOIN agent_profile_generations g ON g.namespace = r.namespace AND g.name = r.name AND g.generation = r.published_generation
 	WHERE NOT r.revoked AND g.revoked_at IS NULL AND NOT g.blocked AND g.approved_at IS NOT NULL
 	  AND g.identity_verified_at IS NOT NULL AND g.expires_at > now() AND `
+
+// profileGrantsLiveSQL requires every grant on generation g (at least one) to
+// have an unrevoked agent_profile_grants row matching g.grant_hashes, a
+// published MCP server with a live published version, and no server version
+// revoked at or after the grant. Rows with empty, missing or malformed
+// grant_hashes or spec.grants fail closed.
+const profileGrantsLiveSQL = `(
+	jsonb_typeof(g.grant_hashes) = 'object'
+	AND EXISTS (SELECT 1 FROM jsonb_object_keys(CASE WHEN jsonb_typeof(g.grant_hashes) = 'object' THEN g.grant_hashes ELSE '{}'::jsonb END))
+	AND jsonb_typeof(g.spec->'grants') = 'array'
+	AND jsonb_array_length(CASE WHEN jsonb_typeof(g.spec->'grants') = 'array' THEN g.spec->'grants' ELSE '[]'::jsonb END) > 0
+	AND NOT EXISTS (
+		SELECT 1
+		FROM jsonb_array_elements(CASE WHEN jsonb_typeof(g.spec->'grants') = 'array' THEN g.spec->'grants' ELSE '[]'::jsonb END) gr
+		WHERE COALESCE(gr->'serverRef'->>'namespace', '') = ''
+		   OR COALESCE(gr->'serverRef'->>'name', '') = ''
+		   OR NOT ((CASE WHEN jsonb_typeof(g.grant_hashes) = 'object' THEN g.grant_hashes ELSE '{}'::jsonb END) ? ((gr->'serverRef'->>'namespace') || '/' || (gr->'serverRef'->>'name')))
+	)
+	AND NOT EXISTS (
+		SELECT 1
+		FROM jsonb_object_keys(CASE WHEN jsonb_typeof(g.grant_hashes) = 'object' THEN g.grant_hashes ELSE '{}'::jsonb END) k
+		WHERE NOT EXISTS (
+			SELECT 1
+			FROM agent_profile_grants a
+			JOIN servers s
+			  ON s.namespace = split_part(k, '/', 1)
+			 AND s.name = split_part(k, '/', 2)
+			 AND k = s.namespace || '/' || s.name
+			JOIN server_versions pv
+			  ON pv.namespace = s.namespace
+			 AND pv.name = s.name
+			 AND pv.version = s.published_version
+			WHERE a.namespace = g.namespace
+			  AND a.name = g.name
+			  AND a.generation = g.generation
+			  AND a.server = k
+			  AND a.revoked_at IS NULL
+			  AND NULLIF(g.grant_hashes->>k, '') IS NOT NULL
+			  AND a.content_hash = g.grant_hashes->>k
+			  AND s.status = 'published'
+			  AND pv.revoked_at IS NULL
+			  AND NOT pv.blocked
+			  AND NOT EXISTS (
+				SELECT 1
+				FROM server_versions v
+				WHERE v.namespace = s.namespace
+				  AND v.name = s.name
+				  AND v.revoked_at >= a.granted_at
+			  )
+		)
+	)
+)`
 
 func scanLiveProfile(row pgx.Row) (*boundProfile, error) {
 	var p boundProfile
@@ -294,7 +349,7 @@ func createJobV1(w http.ResponseWriter, r *http.Request, c caller, db *DB) error
 	if len(in.Metadata.Labels) > 0 || len(in.Metadata.Annotations) > 0 {
 		return invalid("metadata", "labels and annotations are not supported on AgentJob")
 	}
-	p := app
+	var p *boundProfile
 	ref := in.Spec.AgentProfile
 	switch {
 	case app != nil && ref != nil && (ref.Namespace != app.Namespace || ref.Name != app.Name):
@@ -305,9 +360,17 @@ func createJobV1(w http.ResponseWriter, r *http.Request, c caller, db *DB) error
 		if ref.Namespace != ns {
 			return invalid("spec.agentProfile", "must be a profile in %s", ns)
 		}
-		p, err = scanLiveProfile(db.pool.QueryRow(ctx, liveProfileSQL+`r.namespace = $1 AND r.name = $2`, ref.Namespace, ref.Name))
+		p, err = scanLiveProfile(db.pool.QueryRow(ctx, liveProfileSQL+profileGrantsLiveSQL+` AND r.namespace = $1 AND r.name = $2`, ref.Namespace, ref.Name))
 		if errors.Is(err, pgx.ErrNoRows) {
-			return invalid("spec.agentProfile", "%s/%s is not a published agent profile", ref.Namespace, ref.Name)
+			return invalid("spec.agentProfile", "%s/%s is not a published agent profile with active grants", ref.Namespace, ref.Name)
+		}
+		if err != nil {
+			return err
+		}
+	default:
+		p, err = scanLiveProfile(db.pool.QueryRow(ctx, liveProfileSQL+profileGrantsLiveSQL+` AND r.published_client_id = $1::uuid AND g.entra_client_id = $1::uuid AND r.namespace = $2 AND r.name = $3`, c.ClientID, app.Namespace, app.Name))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return invalid("spec.agentProfile", "%s/%s is not a published agent profile with active grants", app.Namespace, app.Name)
 		}
 		if err != nil {
 			return err
@@ -361,6 +424,13 @@ func createJobV1(w http.ResponseWriter, r *http.Request, c caller, db *DB) error
 		}
 		if switched {
 			return stErr(http.StatusServiceUnavailable, ReasonKillSwitchOn, "the kill switch is on for %s", ns)
+		}
+		var live bool
+		if liveErr := tx.QueryRow(ctx, `SELECT EXISTS (`+liveProfileSQL+profileGrantsLiveSQL+` AND r.namespace = $1 AND r.name = $2 AND g.generation = $3)`, p.Namespace, p.Name, p.Generation).Scan(&live); liveErr != nil {
+			return liveErr
+		}
+		if !live {
+			return invalid("spec.agentProfile", "%s/%s is not a published agent profile with active grants", p.Namespace, p.Name)
 		}
 		insErr := tx.QueryRow(ctx, `INSERT INTO runtime_jobs (team, kind, params, on_expiry, max_attempts, created_by, created_by_kind, created_by_client_id, created_by_oid,
 				name, submitted_spec, orderer_client_id, orderer_subject, agent_profile_generation, orderer_issuer, orderer_client, orderer_sub)

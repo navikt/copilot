@@ -301,10 +301,11 @@ func sweepIntervalFromEnv() (time.Duration, error) {
 
 // jobProfileLive is true when the agent profile named in job j's spec is
 // still published at the generation the job was bound to, approved,
-// unrevoked and unexpired. A job without a profile or a bound generation
-// (rows from before v1alpha1) is never live.
+// unrevoked, unexpired, and all of its grants and granted MCP servers
+// remain live. A job without a profile or a bound generation (rows from
+// before v1alpha1) is never live.
 const jobProfileLive = liveProfileSQL + `r.namespace = j.submitted_spec->'agentProfile'->>'namespace' AND r.name = j.submitted_spec->'agentProfile'->>'name'
-	AND g.generation = j.agent_profile_generation`
+	AND g.generation = j.agent_profile_generation AND ` + profileGrantsLiveSQL
 
 // jobLive reports whether job id's profile is live (jobProfileLive).
 func jobLive(ctx context.Context, tx pgx.Tx, id int64) (bool, error) {
@@ -380,15 +381,15 @@ func (d *DB) leaseByToken(ctx context.Context, runtime, token string) (*Lease, e
 	var l Lease
 	var params string
 	var ended *time.Time
-	var expired bool
-	err := d.pool.QueryRow(ctx, `SELECT l.id::text, `+strings.ReplaceAll(ttlSQL, "expires_at", "l.expires_at")+`, l.expires_at, l.ended_at, l.expires_at <= clock_timestamp(), j.id, j.team, j.kind, j.params::text, j.attempts
+	var expired, live bool
+	err := d.pool.QueryRow(ctx, `SELECT l.id::text, `+strings.ReplaceAll(ttlSQL, "expires_at", "l.expires_at")+`, l.expires_at, l.ended_at, l.expires_at <= clock_timestamp(), EXISTS (`+jobProfileLive+`), j.id, j.team, j.kind, j.params::text, j.attempts
 		FROM runtime_leases l JOIN runtime_jobs j ON j.id = l.job_id WHERE l.runtime = $1 AND l.claim_token = $2`, runtime, token).
-		Scan(&l.LeaseID, &l.LeaseTTLSeconds, &l.LeaseExpiresAt, &ended, &expired, &l.JobID, &l.Team, &l.Kind, &params, &l.Attempt)
+		Scan(&l.LeaseID, &l.LeaseTTLSeconds, &l.LeaseExpiresAt, &ended, &expired, &live, &l.JobID, &l.Team, &l.Kind, &params, &l.Attempt)
 	if err != nil {
 		return nil, err
 	}
-	// Expired but not yet swept counts as ended, as in heartbeat and finish.
-	if ended != nil || expired {
+	// Expired (not yet swept) or dead profile/grants count as ended, as in heartbeat and finish.
+	if ended != nil || expired || !live {
 		return nil, refuse(http.StatusGone, ReasonLeaseEnded, "lease has ended; claim with a new token")
 	}
 	l.Params = json.RawMessage(params)

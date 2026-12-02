@@ -176,17 +176,17 @@ Kill switches in `runtime_kill_switches`, scope `global` or `team:<name>`
 
 | # | From | Event | To | Actor | Preconditions | Audit | HTTP |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| J1 | none | `POST agentjobs` | queued | person in ns, or app of a published profile in ns | jobScope: unknown client 401 `UnknownClient`, other ns 404 (`api/apis_jobs.go:108-124`); live profile: not revoked, not blocked, approved, verified, not expired (`:81-85`, `:297-315`); delegated orderer needs issuer and subject, else 503 `OrdererUnknown` (`:327-329`); same name and spec returns existing, other spec 409 `AlreadyExists` (`:332-349`); kill switch off, else 503 `KillSwitchOn` (`:355-364`) | `job_created` (`:375`) | 201 (200 on idempotent retry) |
-| J2 | queued | `POST /runtime/v1/claim` | leased | runtime (system) | team in runtime's teams, no kill switch, oldest first (`api/jobs.go:334-337`); same token returns the same lease (`:307-333`) | `job_claimed` (`:351`) | 200 |
-| J3 | leased | heartbeat, command continue | leased (lease extended) | runtime | lease held and not expired, else 410 `LeaseEnded` or 404 (`:383-401`) | none (`:429-430`) | 200 |
-| J4 | leased | heartbeat, command cancel | leased, lease capped at one TTL | runtime | as J3 | `cancel_delivered` on first delivery (`:431-444`) | 200 |
-| J5 | leased | heartbeat, command kill or kill switch on | killed, lease ended | runtime | as J3 (`:412-428`) | `kill_delivered` (`:427`) | 200 |
-| J6 | leased | `complete`/`fail`, kill pending or switch on | killed | runtime | as J3; kill wins over the reported result (`:463-471`) | `job_killed` (`:479`) | 200 |
-| J7 | leased | `complete`/`fail`, cancel pending | cancelled | runtime | as J3 | `job_cancelled` | 200 |
-| J8 | leased | `complete` | succeeded | runtime | as J3 | `job_succeeded` | 200 |
-| J9 | leased | `fail` | failed | runtime | as J3 | `job_failed` | 200 |
-| J10 | leased | lease expires (sweeper or claim) | killed / cancelled / queued (requeue, attempts left) / failed | system | `SKIP LOCKED` sweep (`:214-253`) | `lease_expired` with `after` (`:248`) | n/a |
-| J11 | queued | `POST …/termination` Cancel | cancelled | orderer (same client and subject) | jobScope (`api/apis_jobs.go:393`); mode and reason ≤ 500, else 400 (`:400-403`); own job by name, else 404 (`:406-409`) | `job_cancel` (`api/jobs.go:168`) | 200 |
+| J1 | none | `POST agentjobs` | queued | person in ns, or app of a published profile in ns | jobScope: unknown client 401 `UnknownClient`, other ns 404 (`api/apis_jobs.go:163-178`); live profile with active grants: profile not revoked/blocked, approved, verified, unexpired, every grant unrevoked and its MCP server published with no version revoked at or after the grant (`:84-141`, `:352-377`, `:420-426`); delegated orderer needs issuer and subject, else 503 `OrdererUnknown` (`:389-391`); same name and spec returns existing, other spec 409 `AlreadyExists` (`:394-411`); kill switch off, else 503 `KillSwitchOn` (`:413-420`) | `job_created` (`:445`) | 201 (200 on idempotent retry) |
+| J2 | queued | `POST /runtime/v1/claim` | leased | runtime (system) | team in runtime's teams, no kill switch, `jobProfileLive` (bound profile generation and all its grants and servers live), oldest first (`api/jobs.go:307-308`, `:349-354`); same token returns the same lease after rechecking `jobProfileLive`, else 410 `LeaseEnded` (`:380-397`) | `job_claimed` (`:368`) | 200 |
+| J3 | leased | heartbeat, command continue | leased (lease extended), or `cancel` if `jobProfileLive` is false | runtime | lease held and not expired, else 410 `LeaseEnded` or 404 (`:400-418`); dead profile, revoked grant or revoked/unpublished server turns `continue` into `cancel` (`:436-451`) | none on continue (`:462-463`); `job_cancel` + `cancel_delivered` when profile/grants die | 200 |
+| J4 | leased | heartbeat, command cancel | leased, lease capped at one TTL | runtime | as J3 | `cancel_delivered` on first delivery (`:466-477`) | 200 |
+| J5 | leased | heartbeat, command kill or kill switch on | killed, lease ended | runtime | as J3 (`:429-461`) | `kill_delivered` (`:460`) | 200 |
+| J6 | leased | `complete`/`fail`, kill pending or switch on | killed | runtime | as J3; kill wins over the reported result (`:486-508`) | `job_killed` (`:516`) | 200 |
+| J7 | leased | `complete`/`fail`, cancel pending or `jobProfileLive` false | cancelled | runtime | as J3 (`:496-505`) | `job_cancelled` | 200 |
+| J8 | leased | `complete` | succeeded | runtime | as J3, and `jobProfileLive` true | `job_succeeded` | 200 |
+| J9 | leased | `fail` | failed | runtime | as J3, and `jobProfileLive` true | `job_failed` | 200 |
+| J10 | leased | lease expires (sweeper or claim) | killed / cancelled / queued (requeue, attempts left) / failed | system | `SKIP LOCKED` sweep (`:214-254`); `NOT EXISTS (jobProfileLive)` cancels instead of requeueing (`:243`) | `lease_expired` with `after` (`:249`) | n/a |
+| J11 | queued | `POST …/termination` Cancel | cancelled | orderer (same client and subject) | jobScope (`api/apis_jobs.go:463`, checks profile only, not individual grants/servers); mode and reason ≤ 500, else 400 (`:470-473`); own job by name, else 404 (`:476-479`) | `job_cancel` (`api/jobs.go:168`) | 200 |
 | J12 | queued | termination Kill | killed | orderer | as J11 | `job_kill` | 200 |
 | J13 | leased | termination Cancel or Kill | leased, command set | orderer | as J11; kill already set, else 409 `AlreadyKilling` (`api/jobs.go:158-161`) | `job_cancel`/`job_kill` | 200 |
 | J14 | terminal | termination | unchanged | orderer | 409 `JobNotActive` (`api/jobs.go:162-163`) | none | 409 |
