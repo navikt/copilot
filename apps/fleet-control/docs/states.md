@@ -15,7 +15,7 @@ under `/apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/`
 | --- | --- | --- | --- |
 | MCPServer | 3: `draft`, `published`, `revoked` | pending (live or expired), blocked generation | 11 |
 | AgentProfile | 3: draft (never published), published, revoked | pending (live or expired), expired approval, revoked grant | 10 |
-| AgentJob | 6: `queued`, `leased`, `succeeded`, `failed`, `cancelled`, `killed` | command `continue`/`cancel`/`kill`, kill switch | 14 |
+| AgentJob | 6: `queued`, `leased`, `succeeded`, `failed`, `cancelled`, `killed` | command `continue`/`cancel`/`kill`, kill switch | 15 |
 
 Common rules:
 
@@ -177,7 +177,7 @@ Kill switches in `runtime_kill_switches`, scope `global` or `team:<name>`
 | # | From | Event | To | Actor | Preconditions | Audit | HTTP |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | J1 | none | `POST agentjobs` | queued | person in ns, or app of a published profile in ns | jobScope: unknown client 401 `UnknownClient`, other ns 404 (`api/apis_jobs.go:108-124`); live profile: not revoked, not blocked, approved, verified, not expired (`:81-85`, `:297-315`); delegated orderer needs issuer and subject, else 503 `OrdererUnknown` (`:327-329`); same name and spec returns existing, other spec 409 `AlreadyExists` (`:332-349`); kill switch off, else 503 `KillSwitchOn` (`:355-364`) | `job_created` (`:375`) | 201 (200 on idempotent retry) |
-| J2 | queued | `POST /runtime/v1/claim` | leased | runtime (system) | team in runtime's teams, no kill switch, oldest first (`api/jobs.go:334-337`); same token returns the same lease (`:307-333`) | `job_claimed` (`:351`) | 200 |
+| J2 | queued | `POST /runtime/v1/claim` | leased | runtime (system) | team in runtime's teams, shared kill-switch lock, no kill switch, live profile, oldest first (`api/jobs.go:391-400`); same token returns the same lease (`:364-390`) | `job_claimed` (`:414`) | 200 |
 | J3 | leased | heartbeat, command continue | leased (lease extended) | runtime | lease held and not expired, else 410 `LeaseEnded` or 404 (`:383-401`) | none (`:429-430`) | 200 |
 | J4 | leased | heartbeat, command cancel | leased, lease capped at one TTL | runtime | as J3 | `cancel_delivered` on first delivery (`:431-444`) | 200 |
 | J5 | leased | heartbeat, command kill or kill switch on | killed, lease ended | runtime | as J3 (`:412-428`) | `kill_delivered` (`:427`) | 200 |
@@ -185,18 +185,20 @@ Kill switches in `runtime_kill_switches`, scope `global` or `team:<name>`
 | J7 | leased | `complete`/`fail`, cancel pending | cancelled | runtime | as J3 | `job_cancelled` | 200 |
 | J8 | leased | `complete` | succeeded | runtime | as J3 | `job_succeeded` | 200 |
 | J9 | leased | `fail` | failed | runtime | as J3 | `job_failed` | 200 |
-| J10 | leased | lease expires (sweeper or claim) | killed / cancelled / queued (requeue, attempts left) / failed | system | `SKIP LOCKED` sweep (`:214-253`) | `lease_expired` with `after` (`:248`) | n/a |
+| J10 | leased | lease expires (sweeper or claim) | killed / cancelled / queued (requeue, attempts left) / failed | system | `SKIP LOCKED` sweep under shared kill-switch lock; active kill switch kills instead of requeueing (`api/jobs.go:248-295`) | `lease_expired` with `after` (`:291`) | n/a |
 | J11 | queued | `POST …/termination` Cancel | cancelled | orderer (same client and subject) | jobScope (`api/apis_jobs.go:393`); mode and reason ≤ 500, else 400 (`:400-403`); own job by name, else 404 (`:406-409`) | `job_cancel` (`api/jobs.go:168`) | 200 |
 | J12 | queued | termination Kill | killed | orderer | as J11 | `job_kill` | 200 |
 | J13 | leased | termination Cancel or Kill | leased, command set | orderer | as J11; kill already set, else 409 `AlreadyKilling` (`api/jobs.go:158-161`) | `job_cancel`/`job_kill` | 200 |
 | J14 | terminal | termination | unchanged | orderer | 409 `JobNotActive` (`api/jobs.go:162-163`) | none | 409 |
+| J15 | queued | `PUT /admin/v1/jobs/{namespace}/kill-switch` (`on: true`) | cancelled | team member or platform team | exclusive kill-switch lock; team scope cancels that team's queued jobs, global cancels all queued jobs (`api/jobs.go:181-243`) | `kill_switch` (`:213`) + `job_cancel` per job (`:237`) | 204 |
 
 Kill switch: `PUT /admin/v1/jobs/{namespace}/kill-switch`
-(`api/handlers.go:36`), reason required (`api/jobs.go:662`); the global switch
+(`api/handlers.go:36`), reason required (`api/jobs.go:744`); the global switch
 and other teams' switches need the operator team, else 403
-`NotOperatorTeam` (`:671`); a switch the operator team set only it clears
-(`:199-201`). Audit `kill_switch` (`:208`). It changes no job state directly:
-it blocks J1 and J2 and turns J3 into J5.
+`NotOperatorTeam` (`:754`); a switch the operator team set only it clears
+(`:205-207`). Audit `kill_switch` (`:213`). Turning a switch on cancels every
+queued job in scope with a `job_cancel` audit row each (J15), blocks J1 and J2
+under the shared kill-switch lock, and kills leased jobs on J5, J6 and J10.
 
 ```mermaid
 stateDiagram-v2
@@ -208,7 +210,7 @@ stateDiagram-v2
     leased --> cancelled: J7 / J10
     leased --> succeeded: J8
     leased --> failed: J9 / J10
-    queued --> cancelled: J11
+    queued --> cancelled: J11 / J15
     queued --> killed: J12
     succeeded --> [*]
     failed --> [*]
@@ -270,9 +272,10 @@ Questions for the walkthrough, most important first.
    (`block: true`, `api/servers_lifecycle.go:277`); profile generations have
    a `blocked` column (`005_v1alpha1.sql:78`) but no API sets it. Missing, or
    dead column?
-10. **Kill switch leaves queued jobs queued.** A switch blocks claims
-    (`api/jobs.go:336`) but does not cancel queued jobs; they run when it is
-    turned off. Intended?
+10. **Kill switch cancels queued jobs (resolved in #3150).** Turning a switch on
+    cancels queued jobs in scope with a `job_cancel` audit row each (J15),
+    `Claim` takes the shared kill-switch lock (J2), and `expireLeases` kills
+    in-scope leases instead of requeueing them (J10).
 11. **Legacy approvals escalate forever.** A server whose published
     generation has `approved_via IS NULL` escalates every change
     (`api/servers_lifecycle.go:152-154`) and cannot be rolled back to.

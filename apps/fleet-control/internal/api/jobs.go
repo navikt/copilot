@@ -170,13 +170,19 @@ func (d *DB) SetJobCommand(ctx context.Context, by caller, team string, id int64
 }
 
 // killSwitchLock is the advisory lock key: SetKillSwitch holds it
-// exclusively, a job insert shared.
+// exclusively; job insert, claim and lease expiry hold it shared.
 const killSwitchLock = `hashtextextended('fleet-control/kill-switch', 0)`
 
-// SetKillSwitch turns a team or the global kill switch on or off. While on,
-// no job in scope is claimed and every leased one is killed on its next
-// heartbeat. A switch the operator team set only the operator team clears.
+// SetKillSwitch turns a team or the global kill switch on or off. Turning a
+// switch on cancels queued jobs in scope with an audit row each; while on,
+// no job in scope is created or claimed and leased ones are killed on
+// heartbeat, finish or lease expiry. A switch the operator team set only the
+// operator team clears.
 func (d *DB) SetKillSwitch(ctx context.Context, actor, scope string, on bool, reason string, byOperator bool) error {
+	team, isTeam := strings.CutPrefix(scope, "team:")
+	if scope != "global" && (!isTeam || team == "") {
+		return refuse(http.StatusBadRequest, ReasonBadRequest, "scope must be global or team:<name>")
+	}
 	return pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(`+killSwitchLock+`)`); err != nil {
 			return err
@@ -204,13 +210,41 @@ func (d *DB) SetKillSwitch(ctx context.Context, actor, scope string, on bool, re
 		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
-		team, _ := strings.CutPrefix(scope, "team:")
-		return store.InsertAudit(ctx, tx, store.AuditRow{Actor: actor, Action: "kill_switch", Namespace: team, Name: scope, Detail: map[string]any{"scope": scope, "on": on, "reason": reason}})
+		if err = store.InsertAudit(ctx, tx, store.AuditRow{Actor: actor, Action: "kill_switch", Namespace: team, Name: scope, Detail: map[string]any{"scope": scope, "on": on, "reason": reason}}); err != nil {
+			return err
+		}
+		if !on {
+			return nil
+		}
+		type cancelledJob struct {
+			id   int64
+			team string
+		}
+		rows, err := tx.Query(ctx, `UPDATE runtime_jobs SET state = 'cancelled', command = 'cancel', updated_at = now()
+			WHERE id IN (SELECT id FROM runtime_jobs WHERE state = 'queued' AND ($1 = 'global' OR 'team:' || team = $1) ORDER BY id FOR UPDATE)
+			RETURNING id, team`, scope)
+		if err != nil {
+			return err
+		}
+		jobs, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (cancelledJob, error) {
+			var j cancelledJob
+			return j, row.Scan(&j.id, &j.team)
+		})
+		if err != nil {
+			return err
+		}
+		for _, j := range jobs {
+			if err = jobAudit(ctx, tx, caller{Ident: actor}, "job_cancel", j.team, j.id, map[string]any{"before": "queued", "after": "cancelled", "kill_switch": scope, "reason": reason}); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 
 // expireLeases ends leases past expiry. Their jobs go back to the queue or
-// fail per on_expiry; a job with a pending cancel or kill does not return.
+// fail per on_expiry; a job with a pending cancel or kill, an active kill
+// switch, or a dead profile does not return.
 func expireLeases(ctx context.Context, tx pgx.Tx) (int, error) {
 	rows, err := tx.Query(ctx, `UPDATE runtime_leases SET ended_at = now()
 		WHERE id IN (SELECT id FROM runtime_leases WHERE ended_at IS NULL AND expires_at <= now() FOR UPDATE SKIP LOCKED)
@@ -235,10 +269,18 @@ func expireLeases(ctx context.Context, tx pgx.Tx) (int, error) {
 	if err := rows.Err(); err != nil {
 		return 0, err
 	}
+	if len(all) == 0 {
+		return 0, nil
+	}
+	// Shared lock against SetKillSwitch: an expiring lease cannot requeue a
+	// job after SetKillSwitch has scanned queued jobs.
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(`+killSwitchLock+`)`); err != nil {
+		return 0, err
+	}
 	for _, e := range all {
 		var team, state string
 		if err := tx.QueryRow(ctx, `UPDATE runtime_jobs j SET updated_at = now(), state = CASE
-				WHEN command = 'kill' THEN 'killed'
+				WHEN command = 'kill' OR EXISTS (SELECT 1 FROM runtime_kill_switches k WHERE k.scope IN ('global', 'team:' || j.team)) THEN 'killed'
 				WHEN command = 'cancel' THEN 'cancelled'
 				WHEN NOT EXISTS (`+jobProfileLive+`) THEN 'cancelled'
 				WHEN on_expiry = 'requeue' AND attempts < max_attempts THEN 'queued'
@@ -345,6 +387,11 @@ func (d *DB) Claim(ctx context.Context, runtime string, teams []string, token st
 		}
 		if leased {
 			return nil
+		}
+		// Shared lock against SetKillSwitch: a switch being turned on is seen
+		// before a queued job can be leased (#3150).
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(`+killSwitchLock+`)`); err != nil {
+			return err
 		}
 		err := tx.QueryRow(ctx, `SELECT id, team, attempts + 1 FROM runtime_jobs j
 			WHERE state = 'queued' AND team = ANY($1)
