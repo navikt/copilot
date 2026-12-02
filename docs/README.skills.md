@@ -41,7 +41,7 @@ at den nye skillen gir bedre resultater.
 | **mcp-server-authoring** | Skriv, test og registrer MCP-servere som kjører bak fleet-gateway på Nais, med Texas-auth, verktøydesign for agenter, ROS og OWASP MCP Top 10 | [`skills/mcp-server-authoring/`](../skills/mcp-server-authoring/SKILL.md) |
 | **nais** | Nais-deployment, GCP-ressurser, pod-lifecycle og feilsøking på plattformen | [`skills/nais/`](../skills/nais/SKILL.md) |
 | **nav-architecture-review** | Generer Architecture Decision Records (ADR) med flerperspektiv-review tilpasset Nav | [`skills/nav-architecture-review/`](../skills/nav-architecture-review/SKILL.md) |
-| **nav-auth** | Entra ID, TokenX, ID-porten, Maskinporten og JWT-validering for Nav-applikasjoner | [`skills/nav-auth/`](../skills/nav-auth/SKILL.md) |
+| **nav-auth** | Oversikt over Entra ID, ID-porten og Maskinporten i Nais, tokenvalidering via Texas og M2M-sjekk av azp. Bruk tokenx-auth for TokenX. | [`skills/nav-auth/`](../skills/nav-auth/SKILL.md) |
 | **nav-deep-interview** | Strukturert intervju som avdekker blindsoner i Nav-prosjekter — personvern, auth, avhengigheter og observerbarhet | [`skills/nav-deep-interview/`](../skills/nav-deep-interview/SKILL.md) |
 | **nav-dekoratoren** | Integrer, konfigurer og revider Nav Dekoratøren – felles header og footer for nav.no-applikasjoner. Bruk når et team skal ta i bruk Dekoratøren, sjekke en eksisterende integrasjon, oppdatere konfigurasjon, legge til breadcrumbs/språkvelger/analytics (Innblikk), håndtere samtykke (ekomloven), CSP eller feilsøke integrasjon mot dekoratøren. | [`skills/nav-dekoratoren/`](../skills/nav-dekoratoren/SKILL.md) |
 | **nav-plan** | Arkitekturplanlegging med beslutningstrær for auth, kommunikasjon, database og Nais-konfigurasjon | [`skills/nav-plan/`](../skills/nav-plan/SKILL.md) |
@@ -59,7 +59,7 @@ at den nye skillen gir bedre resultater.
 | **spring-boot-scaffold** | Scaffold et nytt Spring Boot Kotlin-prosjekt med Nais-konfigurasjon, Flyway og standard Nav-mønstre | [`skills/spring-boot-scaffold/`](../skills/spring-boot-scaffold/SKILL.md) |
 | **terse-mode** | Kompakt output-stil som kutter fyllord og beholder teknisk substans — spar output-tokens uten å miste nøyaktighet. | [`skills/terse-mode/`](../skills/terse-mode/SKILL.md) |
 | **threat-model** | STRIDE-A trusselmodellering for Nais-mikrotjenester — dataflyt, tillitsgrenser og risikovurdering | [`skills/threat-model/`](../skills/threat-model/SKILL.md) |
-| **tokenx-auth** | Tjeneste-til-tjeneste-autentisering med TokenX token exchange i Nais | [`skills/tokenx-auth/`](../skills/tokenx-auth/SKILL.md) |
+| **tokenx-auth** | TokenX i Nais – token exchange og validering av innkommende TokenX-tokens via Texas. Bruk nav-auth for Entra ID, ID-porten og Maskinporten. | [`skills/tokenx-auth/`](../skills/tokenx-auth/SKILL.md) |
 | **web-design-reviewer** | Visuell inspeksjon av nettsider for å identifisere og fikse designproblemer. Trigges av forespørsler som "sjekk designet", "gå gjennom UI-en", "fiks layouten", "finn designfeil". Finner problemer med responsivt design, tilgjengelighet, visuell konsistens og layout, og fikser dem i kildekoden. | [`skills/web-design-reviewer/`](../skills/web-design-reviewer/SKILL.md) |
 | **workstation-security** | Sikkerhetssjekk for macOS-utviklermaskiner — brannmur, SSH, Git, hemmeligheter, nettverk og Nav-plattformverktøy | [`skills/workstation-security/`](../skills/workstation-security/SKILL.md) |
 <!-- END GENERATED TABLE -->

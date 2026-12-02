@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T12:21:16.326Z",
+  "generatedAt": "2026-12-02T13:08:31.086Z",
   "items": [
     {
       "id": "accessibility-agent",
@@ -1355,13 +1355,13 @@
     {
       "id": "nav-auth",
       "name": "nav-auth",
-      "description": "Entra ID, TokenX, ID-porten, Maskinporten og JWT-validering for Nav-applikasjoner",
+      "description": "Oversikt over Entra ID, ID-porten og Maskinporten i Nais, tokenvalidering via Texas og M2M-sjekk av azp. Bruk tokenx-auth for TokenX.",
       "type": "skill",
       "domain": "auth",
       "filePath": "skills/nav-auth/SKILL.md",
       "repoPath": "skills/nav-auth/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nav-auth/SKILL.md",
-      "contentHash": "884c6504d5ee55e3e34380dcd3db53b90dba7612f752be610fb85401084dd8f5",
+      "contentHash": "91eb3bbbc5e4ff1b10783dc8a2b30446e12712fcb75490c108726303b54a66be",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["auth", "azure-ad", "tokenx", "id-porten", "maskinporten", "jwt", "oasis"]
@@ -1995,13 +1995,13 @@
     {
       "id": "tokenx-auth",
       "name": "tokenx-auth",
-      "description": "Tjeneste-til-tjeneste-autentisering med TokenX token exchange i Nais",
+      "description": "TokenX i Nais – token exchange og validering av innkommende TokenX-tokens via Texas. Bruk nav-auth for Entra ID, ID-porten og Maskinporten.",
       "type": "skill",
       "domain": "auth",
       "filePath": "skills/tokenx-auth/SKILL.md",
       "repoPath": "skills/tokenx-auth/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/tokenx-auth/SKILL.md",
-      "contentHash": "643235e2538fad09ee09e6f6dd22d3d4b681a6dc38c64fb2f692e4331a952985",
+      "contentHash": "000323763d97a6b2d4b10faef7f13e6f3d210283b41ddb4babe5fdf25f2ae760",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["tokenx", "auth", "service-to-service", "nais"],

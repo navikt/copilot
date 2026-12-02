@@ -1,6 +1,6 @@
 ---
 name: nav-auth
-description: Entra ID, TokenX, ID-porten, Maskinporten og JWT-validering for Nav-applikasjoner
+description: Oversikt over Entra ID, ID-porten og Maskinporten i Nais, tokenvalidering via Texas og M2M-sjekk av azp. Bruk tokenx-auth for TokenX.
 license: MIT
 compatibility: Application on Nais with authentication needs
 metadata:
@@ -15,7 +15,7 @@ Patterns for authentication and authorization in Nav applications. Covers Entra 
 ## When to Use
 
 - Adding authentication to a Nais application
-- Implementing service-to-service calls with TokenX
+- Choosing an identity provider (for TokenX details use `tokenx-auth`)
 - Validating JWT tokens (Entra ID, ID-porten)
 - Setting up machine-to-machine auth with Maskinporten
 - Debugging auth failures
@@ -52,35 +52,9 @@ azure:
     tenant: nav.no
 ```
 
-**Environment Variables** (auto-injected): `AZURE_APP_CLIENT_ID`, `AZURE_APP_CLIENT_SECRET`, `AZURE_APP_WELL_KNOWN_URL`, `AZURE_OPENID_CONFIG_ISSUER`, `AZURE_OPENID_CONFIG_JWKS_URI`
+**Environment Variables** (auto-injected): `AZURE_APP_CLIENT_ID`, `AZURE_APP_PRE_AUTHORIZED_APPS`, plus the Texas endpoints `NAIS_TOKEN_ENDPOINT`, `NAIS_TOKEN_EXCHANGE_ENDPOINT`, `NAIS_TOKEN_INTROSPECTION_ENDPOINT`. Never read `AZURE_APP_CLIENT_SECRET` or JWKS yourself.
 
-**Kotlin/Ktor**:
-
-```kotlin
-install(Authentication) {
-    jwt("azureAd") {
-        verifier(azureAdConfiguration.jwksUri)
-        validate { credential ->
-            val audience = credential.payload.audience
-            val roles = credential.payload.getClaim("roles")?.asList(String::class.java)
-
-            if (audience.contains(expectedAudience)) {
-                JWTPrincipal(credential.payload)
-            } else null
-        }
-    }
-}
-
-routing {
-    authenticate("azureAd") {
-        get("/api/internal") {
-            val principal = call.principal<JWTPrincipal>()
-            val userId = principal?.payload?.subject
-            call.respond(data)
-        }
-    }
-}
-```
+**Kotlin/Ktor**: validate the token through Texas (see [Token Validation and Machine Tokens](#token-validation-and-machine-tokens)), then check `azp` and `roles`.
 
 **TypeScript/Next.js with `@navikt/oasis`**:
 
@@ -125,9 +99,16 @@ accessPolicy:
         namespace: team-downstream
 ```
 
-**Environment Variables**: `TOKEN_X_WELL_KNOWN_URL`, `TOKEN_X_CLIENT_ID`, `TOKEN_X_PRIVATE_JWK`
+**Environment Variables** (Texas): `NAIS_TOKEN_EXCHANGE_ENDPOINT`, `NAIS_TOKEN_INTROSPECTION_ENDPOINT`
 
-**TypeScript with `@navikt/oasis`**:
+Exchange and validation go through [Texas](https://doc.nais.io/auth/reference/#texas), the Nais token sidecar. Do not sign client assertions or verify TokenX tokens yourself. The `tokenx-auth` skill owns the TokenX details: request bodies, Ktor client, inbound validation and tests. In short:
+
+- Exchange: POST `{"identity_provider": "tokenx", "target": "<cluster>:<namespace>:<app>", "user_token": "<token>"}` to `NAIS_TOKEN_EXCHANGE_ENDPOINT`.
+- Validate inbound: POST `{"identity_provider": "tokenx", "token": "<token>"}` to `NAIS_TOKEN_INTROSPECTION_ENDPOINT` and accept only `active: true`.
+- `target` comes from your code or config, never from the request.
+- A Texas error or outage fails the request with 5xx; never let the call through.
+
+**TypeScript with `@navikt/oasis`** (calls Texas for you):
 
 ```typescript
 import { requestOboToken, getToken } from "@navikt/oasis";
@@ -136,7 +117,7 @@ export async function GET(request: Request) {
   const token = getToken(request);
   if (!token) return new Response("Unauthorized", { status: 401 });
 
-  // TokenX audience: "cluster:namespace:app-name"
+  // TokenX target: "cluster:namespace:app-name", fixed in code
   const obo = await requestOboToken(token, "dev-gcp:team-namespace:downstream-service");
   if (!obo.ok) return new Response("Token exchange failed", { status: 403 });
 
@@ -148,26 +129,7 @@ export async function GET(request: Request) {
 }
 ```
 
-> **Note**: `@navikt/oasis` auto-caches OBO tokens. Entra ID audience uses different format: `"api://dev-gcp.namespace.app-name/.default"`
-
-**Kotlin Token Exchange**:
-
-```kotlin
-suspend fun exchangeToken(token: String, targetApp: String): String {
-    val response = httpClient.submitForm(
-        url = System.getenv("TOKEN_X_TOKEN_ENDPOINT"),
-        formParameters = Parameters.build {
-            append("grant_type", "urn:ietf:params:oauth:grant-type:token-exchange")
-            append("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer")
-            append("client_assertion", createClientAssertion())
-            append("subject_token_type", "urn:ietf:params:oauth:token-type:jwt")
-            append("subject_token", token)
-            append("audience", "dev-gcp:team-namespace:$targetApp")
-        }
-    )
-    return response.body<TokenResponse>().access_token
-}
-```
+> **Note**: Texas caches exchanged tokens. Entra ID OBO also goes through `NAIS_TOKEN_EXCHANGE_ENDPOINT` with `identity_provider: "entra_id"` and target `"api://dev-gcp.namespace.app-name/.default"` ([docs](https://doc.nais.io/auth/entra-id/how-to/consume-obo/)).
 
 ### 3. ID-porten (Citizens)
 
@@ -195,55 +157,29 @@ maskinporten:
       - name: "nav:example/scope"
 ```
 
-## JWT Validation Pattern
+## Token Validation and Machine Tokens
 
-### OpenID configuration
-
-```kotlin
-private val azureAdConfiguration: OpenIdConfiguration by lazy {
-    runBlocking {
-        httpClient.get(System.getenv("AZURE_APP_WELL_KNOWN_URL")).body()
-    }
-}
-
-data class OpenIdConfiguration(
-    val issuer: String,
-    val jwks_uri: String,
-    val token_endpoint: String
-)
-```
-
-### Full validation: issuer, audience, expiration
+Validate inbound tokens through Texas instead of fetching JWKS and checking signatures yourself ([reference](https://doc.nais.io/auth/reference/#texas)):
 
 ```kotlin
-install(Authentication) {
-    jwt("azureAd") {
-        verifier(JwkProvider(azureAdConfiguration.jwks_uri))
+// POST {"identity_provider": "entra_id", "token": token} to NAIS_TOKEN_INTROSPECTION_ENDPOINT.
+// identity_provider is "tokenx", "idporten" or "entra_id" depending on who issued the token.
+val result: Map<String, Any?> = httpClient.post(System.getenv("NAIS_TOKEN_INTROSPECTION_ENDPOINT")) {
+    contentType(ContentType.Application.Json)
+    setBody(mapOf("identity_provider" to "entra_id", "token" to token))
+}.body() // expectSuccess = true: a Texas error throws and gives 5xx, never 401 or 200
 
-        validate { credential ->
-            // Validate issuer
-            if (credential.payload.issuer != azureAdConfiguration.issuer) {
-                return@validate null
-            }
-
-            // Validate audience
-            val audience = credential.payload.audience
-            if (!audience.contains(expectedAudience)) {
-                return@validate null
-            }
-
-            // Validate expiration
-            if (credential.payload.expiresAt?.before(Date()) == true) {
-                return@validate null
-            }
-
-            JWTPrincipal(credential.payload)
-        }
-    }
-}
+if (result["active"] != true) return null // reject: expired, wrong issuer, bad signature
+// The claims are in result; check azp and roles (below) before granting access.
 ```
 
-**TypeScript/Next.js with `@navikt/oasis`**:
+- The response is always HTTP 200: `active: true` with the claims, or `active: false` with `error`.
+- Texas checks the signature and standard claims. Your app still checks `azp`, `roles` or `groups`.
+- Never log the token or the whole response. Log `error` and claims you need.
+
+Machine tokens (no user) come from `NAIS_TOKEN_ENDPOINT`: `identity_provider: "entra_id"` with target `"api://<cluster>.<namespace>.<app>/.default"` ([docs](https://doc.nais.io/auth/entra-id/how-to/consume-m2m/)), or `identity_provider: "maskinporten"` with target set to the scope ([docs](https://doc.nais.io/auth/maskinporten/how-to/consume/)).
+
+**TypeScript/Next.js with `@navikt/oasis`** (validates through Texas):
 
 ```typescript
 import { validateToken, parseAzureUserToken } from "@navikt/oasis";
@@ -397,13 +333,13 @@ describe("auth middleware", () => {
 |---------|----------|
 | "Invalid audience" | Verify `AZURE_APP_CLIENT_ID` matches expected audience |
 | "Token expired" | Implement token refresh; check system time sync |
-| TokenX exchange fails | Check access policies, that target has TokenX enabled, and that the client assertion is correctly formed |
-| JWKS retrieval fails | Cache JWKS with TTL; handle refresh on validation failure |
+| TokenX exchange fails | Check access policies, that target has TokenX enabled, and that `target` is `cluster:namespace:app` |
+| Texas returns 5xx or is unreachable | Fail the request with 5xx; never accept the token |
 
 ## Gotchas
 
 - `accessPolicy` and auth validation must match — drift means dead code or missing rules
-- `@navikt/oasis` auto-caches OBO tokens — don't add your own cache layer
+- Texas caches exchanged tokens — don't add your own cache layer
 - Entra ID M2M tokens have `sub == oid` — detect this to apply `azp` validation
 - TokenX audience format differs from Entra ID OBO (`cluster:ns:app` vs `api://.../.default`)
 - Never log full JWT tokens — only log claims you need for debugging
@@ -412,14 +348,13 @@ describe("auth middleware", () => {
 
 ### ✅ Always
 
-- Validate JWT issuer, audience, expiration, and signature
+- Validate every inbound token through Texas introspection and accept only `active: true`
 - Validate `azp` against pre-authorized apps for M2M tokens
 - Cross-check auth code against `.nais/` accessPolicy inbound rules
 - Use HTTPS only for token transmission
 - Define explicit `accessPolicy` for authenticated services
 - Keep token lifetimes short and refresh rather than extend
 - Apply least privilege: minimal access policies and scopes
-- Support key rotation (refresh JWKS, never pin a single key)
 - Log authentication attempts for monitoring, failures with context
 - Use environment variables from Nais (never hardcode)
 
