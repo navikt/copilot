@@ -14,14 +14,9 @@ class UserCreatedRiver(
         val userId = packet["user_id"].asText()
         val permissions = permissionService.getPermissions(userId)
 
-        context.publish(
-            JsonMessage.newMessage(
-                packet.toMap() + mapOf(
-                    "@event_name" to "user_created_with_permissions",
-                    "permissions" to permissions
-                )
-            ).toJson()
-        )
+        packet["@event_name"] = "user_created_with_permissions"
+        packet["permissions"] = permissions
+        context.publish(packet.toJson())
     }
 }
 ```

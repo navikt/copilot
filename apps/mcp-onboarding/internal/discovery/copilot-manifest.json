@@ -754,7 +754,7 @@
       "displayName": "kafka",
       "description": "Rapids \u0026 Rivers, eventdrevet arkitektur, Kafka-mønstre og schema-design for Nav-applikasjoner",
       "filePath": "skills/kafka/SKILL.md",
-      "contentHash": "f0e207ba1a7c7505138cccebbfaccfaf839f75c89d7266737db07773ae2080e1",
+      "contentHash": "30d858f94ed9b8426bf61d0bac628bfdc456f561018bf93e9771dcb9fb0ea50f",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/kafka/SKILL.md",
       "references": [

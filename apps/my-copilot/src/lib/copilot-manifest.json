@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T14:40:56.655Z",
+  "generatedAt": "2026-12-02T14:45:22.025Z",
   "items": [
     {
       "id": "accessibility-agent",
@@ -1212,7 +1212,7 @@
       "filePath": "skills/kafka/SKILL.md",
       "repoPath": "skills/kafka/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/kafka/SKILL.md",
-      "contentHash": "f0e207ba1a7c7505138cccebbfaccfaf839f75c89d7266737db07773ae2080e1",
+      "contentHash": "30d858f94ed9b8426bf61d0bac628bfdc456f561018bf93e9771dcb9fb0ea50f",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["kafka", "events", "rapids-rivers", "streaming", "event-driven"],

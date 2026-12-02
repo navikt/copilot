@@ -152,8 +152,9 @@ validate { packet ->
     packet.requireKey("transaction_id", "amount")
     packet.require("amount", JsonNode::asDouble)
     packet.require("processed_at", JsonNode::asLocalDateTime)
-    packet.requireAny("user_id", "session_id") // at least one must exist
-    packet.requireAll("first_name", "last_name") // every field must exist
+    packet.requireKey("user_id", "first_name", "last_name") // every key must exist
+    packet.requireAny("channel", listOf("web", "app")) // value must be one of these
+    packet.requireAll("roles", listOf("reader", "writer")) // array must contain every value
     packet.interestedIn("metadata", "correlation_id")
 }
 ```
@@ -179,16 +180,14 @@ fun publishUserCreatedEvent(user: User, context: MessageContext) {
 
 ### Sending a Need
 
-A Need asks other services on the rapid to answer with data. A service that can solve the need adds the answer and publishes the message again.
+A Need asks other services on the rapid to answer with data. A service that can solve the need adds the answer and publishes the message again. `newNeed` sets `@event_name` to `behov` and the needs to `@behov`, so do not put `@event_name` in the map.
 
 ```kotlin
 context.publish(
     JsonMessage.newNeed(
         listOf("user_permissions"),
         mapOf(
-            "@event_name" to "need_user_permissions",
-            "user_id" to userId,
-            "@created_at" to LocalDateTime.now()
+            "user_id" to userId
         )
     ).toJson()
 )
@@ -277,7 +276,8 @@ class UserCreatedRiverTest {
         testRapid.sendTestMessage(/* valid user_created event as above */)
 
         val published = testRapid.inspektør.message(0)
-        assertEquals("need_user_permissions", published["@event_name"].asText())
+        assertEquals("behov", published["@event_name"].asText())
+        assertEquals("user_permissions", published["@behov"][0].asText())
         assertEquals("12345", published["user_id"].asText())
     }
 
