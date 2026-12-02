@@ -1,6 +1,6 @@
 ---
 name: ktor-endpoint
-description: Generer ein Ktor-rute med autentisering, validering og feilhåndtering
+description: Generer en Ktor-rute med autentisering, validering og feilhåndtering
 model: GPT-6 Luna
 ---
 
