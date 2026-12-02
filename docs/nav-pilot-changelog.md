@@ -4,6 +4,13 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner, pro
 
 ## 2026-12-02
 
+### Kotlin-instruksjonen følger repoets bibliotekvalg
+
+- **`kotlin`-instruksjonen**: Den kaller ikke lenger Kotliquery «Nav-standarden». Ny regel, med samme ordlyd som i Go: følg bibliotekene repoet allerede har, og velg sammen med teamet for en ny tjeneste. Exposed og Ktor DI har fått egne korte eksempler ved siden av Kotliquery og Koin. Regelen om at transaksjoner er trådbundne gjelder fortsatt, uansett bibliotek. Nais-kravene står fast.
+- **`ktor-scaffold`, `kotlin-app-config`, `java-to-kotlin`, `nav-plan`, `code-review` og `ktor-endpoint`**: Database, DI og konfig er valg, ikke standarder. `ktor-scaffold` bruker Kotliquery, Flyway og Koin bare for et tomt nytt repo uten teamvalg.
+- **`kotlin-app-config`**: Konfig-eksemplet falt tilbake til `localhost` når en miljøvariabel manglet. Nå stopper appen ved oppstart.
+- **`nav-pilot init`**: Skriver testkommandoer for pakkebehandleren repoet bruker (ut fra låsefilen), ikke alltid `pnpm` (del av #3184).
+
 ### Testinstruksjonene treffer testfilene dine
 
 - **Globber**: `testing-kotlin` traff ingen filer (`**/*.test.{kt,kts}`); den følger nå Kotlin-konvensjonen `**/*Test.kt` og `**/src/test/**/*.kt`. `testing-typescript` tar også `*.spec.ts` og `*.spec.tsx`. `nextjs-aksel`, `performance` og `accessibility` gjelder nå også Next.js-prosjekter med `app/` utenfor `src/`. `database` tar også Go-migreringer i `migrations/` og Flyway-filer som ikke er SQL.

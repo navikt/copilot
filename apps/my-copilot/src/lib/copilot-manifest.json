@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T15:14:31.135Z",
+  "generatedAt": "2026-12-02T15:33:08.830Z",
   "items": [
     {
       "id": "accessibility-agent",
@@ -130,7 +130,7 @@
       "filePath": ".github/agents/code-review.agent.md",
       "repoPath": "agents/code-review.agent.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/agents/code-review.agent.md",
-      "contentHash": "9d50afc2daa1a11c7749a9370f080455acfa7638d25fc9f46895482acaf3a20d",
+      "contentHash": "b0f80e958c5c7c6d646aabefb46480806940c7ac1329b653363b66d3acd704ae",
       "installUrl": "/install/agent?url=vscode%3Achat-agent%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fagents%2Fcode-review.agent.md",
       "insidersInstallUrl": "/install/agent?url=vscode-insiders%3Achat-agent%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fagents%2Fcode-review.agent.md",
       "tools": [
@@ -544,13 +544,13 @@
     {
       "id": "kotlin",
       "name": "Kotlin Backend Development",
-      "description": "Ktor and Rapids & Rivers, Spring Boot, Kotliquery/HikariCP, auth, and testing.",
+      "description": "Ktor and Rapids & Rivers, Spring Boot, database access (the repo's own library), auth, and testing.",
       "type": "instruction",
       "domain": "backend",
       "filePath": ".github/instructions/kotlin.instructions.md",
       "repoPath": "instructions/kotlin.instructions.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/kotlin.instructions.md",
-      "contentHash": "635a66934d756fb4697a5d0e434b71a4caae00ac06fd958dad884100c1b64c32",
+      "contentHash": "fc8ef4420d45d73d9af56921e84a18d804ab939e00829ca43acf7b99e2870c63",
       "installUrl": "/install/instructions?url=vscode%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fkotlin.instructions.md",
       "insidersInstallUrl": "/install/instructions?url=vscode-insiders%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fkotlin.instructions.md",
       "applyTo": "**/*.kt",
@@ -789,7 +789,7 @@
       "filePath": ".github/prompts/ktor-endpoint.prompt.md",
       "repoPath": "prompts/ktor-endpoint.prompt.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/prompts/ktor-endpoint.prompt.md",
-      "contentHash": "90dbedfe564b5098b47c00bcf2980d318ebfe2b84f5bfcbe47c087e06767065a",
+      "contentHash": "adabaceeff6f29cc82f4b921aa77f9c82d93fdd847bd198164382aa5c75c15b5",
       "installUrl": "/install/prompt?url=vscode%3Achat-prompt%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fprompts%2Fktor-endpoint.prompt.md",
       "insidersInstallUrl": "/install/prompt?url=vscode-insiders%3Achat-prompt%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fprompts%2Fktor-endpoint.prompt.md",
       "invocation": "#ktor-endpoint",
@@ -1188,7 +1188,7 @@
       "filePath": "skills/java-to-kotlin/SKILL.md",
       "repoPath": "skills/java-to-kotlin/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/java-to-kotlin/SKILL.md",
-      "contentHash": "b646e646c61be8871ce8a6bbdc389b0910b7a3691e0cd9a3a54c652919015281",
+      "contentHash": "5aacd5b9e3b6a18cd6456070ff8dc7787d9f5522a36d0f50da30860c9c6d3b66",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["kotlin", "java", "migration", "refactoring", "ktor", "spring"],
@@ -1264,7 +1264,7 @@
       "filePath": "skills/kotlin-app-config/SKILL.md",
       "repoPath": "skills/kotlin-app-config/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/kotlin-app-config/SKILL.md",
-      "contentHash": "ea6651cebef6be6a58069df6de2be1a2a248af41a0fd556382c90f4a02e63394",
+      "contentHash": "ec827bd97dca74a17514cffcd90b7a4ee52c1f885bdbb85473bc938f8d74c15d",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["kotlin", "configuration", "sealed-class", "environment"],
@@ -1273,23 +1273,23 @@
     {
       "id": "ktor-scaffold",
       "name": "ktor-scaffold",
-      "description": "Scaffold et nytt Ktor-prosjekt med Kotliquery, Flyway, Koin og Nais-konfigurasjon",
+      "description": "Scaffold et nytt Ktor-prosjekt med database, migreringer, DI og Nais-konfigurasjon",
       "type": "skill",
       "domain": "backend",
       "filePath": "skills/ktor-scaffold/SKILL.md",
       "repoPath": "skills/ktor-scaffold/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/ktor-scaffold/SKILL.md",
-      "contentHash": "0d05f39b87faf6f6b69cbc7ca09053707ec7899745e88deb7ae4e14ee5b5c5ce",
+      "contentHash": "8fb3f1cda868242e432c5248e0d76ce2d6b24f4dc0f26aaf4cb696f3881d41e6",
       "installUrl": null,
       "insidersInstallUrl": null,
-      "tags": ["kotlin", "ktor", "scaffold", "nais", "kotliquery"],
+      "tags": ["kotlin", "ktor", "scaffold", "nais"],
       "examples": [
         {
           "prompt": "Scaffold en ny Ktor-tjeneste for dp-behandling med database og Kafka",
           "scenario": "Ny tjeneste med full stack"
         },
         {
-          "prompt": "Lag boilerplate for en Ktor API med Kotliquery og Flyway",
+          "prompt": "Lag boilerplate for en Ktor API med database og migreringer",
           "scenario": "API-tjeneste med database"
         }
       ]
@@ -1463,7 +1463,7 @@
       "filePath": "skills/nav-plan/SKILL.md",
       "repoPath": "skills/nav-plan/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nav-plan/SKILL.md",
-      "contentHash": "fe825f79eda47ac64da5c49176d927fd017d3461ae69fc0007359b2dad12fc54",
+      "contentHash": "f4f98acf0cf39284b05e3f9b70d91dbfbbfa457a04b25a1541a8797f2d24bd7c",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["planning", "architecture", "scaffold", "nais", "nav-pilot", "modernization", "migration"],

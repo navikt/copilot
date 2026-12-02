@@ -1,16 +1,28 @@
 ---
 name: ktor-scaffold
-description: Scaffold et nytt Ktor-prosjekt med Kotliquery, Flyway, Koin og Nais-konfigurasjon
+description: Scaffold et nytt Ktor-prosjekt med database, migreringer, DI og Nais-konfigurasjon
 license: MIT
 compatibility: Kotlin with Ktor on Nais
 metadata:
   domain: backend
-  tags: kotlin ktor scaffold nais kotliquery
+  tags: kotlin ktor scaffold nais
 ---
 
 # Ktor Project Scaffold
 
-Scaffold a new Kotlin/Ktor service following Nav's standard patterns. This skill composes patterns from existing Nav skills and instructions.
+Scaffold a new Kotlin/Ktor service on Nais. This skill composes patterns from existing Nav skills and instructions.
+
+## Choose the libraries first
+
+Nav has no standard for database access, DI, test tools or config. Before generating files, check the team's other repos or ask:
+
+- **Database:** Kotliquery or Exposed (both with HikariCP)
+- **Migrations:** Flyway or the team's own tool (versioned SQL either way)
+- **DI:** constructor injection, Koin or Ktor DI (`ktor-server-di`)
+
+The files below use Kotliquery, Flyway and Koin. Use that default only for an empty new repo where the team has no preference; otherwise swap in the team's choice (see `instructions/kotlin.instructions.md` for Exposed and Ktor DI examples).
+
+The Nais requirements stay fixed: Texas/TokenX, probes, JSON logging without personal data, SIGTERM shutdown, secrets from env and a minimal image.
 
 ## Related Skills
 

@@ -342,7 +342,7 @@ func TestGenerateAgentsMD_KtorProject(t *testing.T) {
 		"testApplication",
 		"Rapids & Rivers",
 		"ApplicationBuilder pattern",
-		"Kotliquery",
+		"database library the repo already uses",
 	}
 	for _, check := range checks {
 		if !strings.Contains(output, check) {

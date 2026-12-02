@@ -101,6 +101,16 @@ func keyDirectories(dir string) []string {
 	return dirs
 }
 
+// nodePackageManager picks the package manager from the repo's lockfile, npm if none.
+func nodePackageManager(dir string) string {
+	for _, l := range []struct{ file, pm string }{{"pnpm-lock.yaml", "pnpm"}, {"yarn.lock", "yarn"}, {"bun.lock", "bun"}, {"bun.lockb", "bun"}} {
+		if _, err := os.Stat(filepath.Join(dir, l.file)); err == nil {
+			return l.pm
+		}
+	}
+	return "npm"
+}
+
 // ─── Templates ──────────────────────────────────────────────────────────────
 
 func templateAgentsMD(ds DetectedStack) string {
@@ -122,9 +132,10 @@ func templateAgentsMD(ds DetectedStack) string {
 		b.WriteString("./gradlew build     # Build\n")
 	}
 	if ds.Node {
-		b.WriteString("pnpm test           # Run tests\n")
-		b.WriteString("pnpm build          # Build\n")
-		b.WriteString("pnpm lint           # Lint\n")
+		pm := nodePackageManager(ds.RepoDir)
+		b.WriteString(pm + " run test" + strings.Repeat(" ", 11-len(pm)) + "# Run tests\n")
+		b.WriteString(pm + " run build" + strings.Repeat(" ", 10-len(pm)) + "# Build\n")
+		b.WriteString(pm + " run lint" + strings.Repeat(" ", 11-len(pm)) + "# Lint\n")
 	}
 	if !ds.Go && !ds.Kotlin && !ds.Node {
 		b.WriteString("# TODO: Add build and test commands\n")
@@ -224,7 +235,7 @@ func templateReviewInstructions(ds DetectedStack) string {
 	if ds.Kotlin {
 		b.WriteString("## Kotlin\n\n")
 		b.WriteString("- Parameterized SQL queries (`?` or named params), never string concatenation\n")
-		b.WriteString("- Use Kotest matchers (`shouldBe`) in tests\n")
+		b.WriteString("- Use the test and assertion libraries the repo already uses\n")
 		b.WriteString("- Prefer sealed classes for state modeling\n\n")
 	}
 	if ds.Node {

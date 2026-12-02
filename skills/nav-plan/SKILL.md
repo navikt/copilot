@@ -209,7 +209,7 @@ spec:
 │   ├── api/
 │   │   └── Routes.kt
 │   ├── db/
-│   │   └── Repository.kt  # Kotliquery
+│   │   └── Repository.kt  # repoets DB-bibliotek
 │   └── kafka/
 │       └── Consumer.kt    # Rapids & Rivers
 ├── src/main/resources/

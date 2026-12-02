@@ -18,7 +18,7 @@ Generate a Ktor route with:
 
 1. **Route definition** with authentication
 2. **Request validation** with error responses
-3. **Database interaction** via Kotliquery
+3. **Database interaction** with the library the repo already uses (check `build.gradle.kts` for Kotliquery, Exposed or similar; ask if none is there)
 4. **Error handling** with proper HTTP status codes
 5. **Structured logging**
 
@@ -93,7 +93,7 @@ data class CreateResourceRequest(
 data class ValidationError(val errors: List<String>)
 ```
 
-### Repository (Kotliquery)
+### Repository (Kotliquery example; use the repo's own library)
 
 ```kotlin
 class ResourceRepository(private val dataSource: DataSource) {
