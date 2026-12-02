@@ -616,6 +616,236 @@ func TestRealPostgresAgentProfileV1(t *testing.T) {
 	e.noOidLeak()
 }
 
+// publishProfileWithPending publishes assistant gen 1 (copilot/dolly=hent)
+// and leaves gen 2 (adding team-b/kodeverk=lookup) pending.
+func publishProfileWithPending(e *apisEnv) (base string, gen1, gen2 AgentProfileV1) {
+	e.t.Helper()
+	e.publish("copilot", "dolly", "C222222", "hent")
+	e.publish("team-b", "kodeverk", "B444444", "lookup")
+	base = nsBase + "aksel-studio/agentprofiles/assistant"
+	p := decodeProfile(e.t, e.want(201, "POST", nsBase+"aksel-studio/agentprofiles", person("A111111"), profileJSON("aksel-studio", "assistant", "", "copilot/dolly=hent")))
+	e.want(200, "POST", base+"/approval", person("C222222"), grantBody(1, "copilot/dolly", p.Status.Grants[0].ContentHash))
+	gen1 = decodeProfile(e.t, e.want(200, "GET", base, person("A555555"), ""))
+	gen2 = decodeProfile(e.t, e.want(200, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", gen1.Metadata.ResourceVersion, "copilot/dolly=hent", "team-b/kodeverk=lookup")))
+	return base, gen1, gen2
+}
+
+// Every full profile revoke blocks the generation and clears pending_generation
+// with no opt-in flag; single-grant revoke does neither (#3151).
+func TestRealPostgresRevokeProfileBlocksAndClearsPending(t *testing.T) {
+	e := newApisEnv(t)
+	ctx := context.Background()
+	base, _, _ := publishProfileWithPending(e)
+
+	// No opt-in block flag exists on profile revocation.
+	e.wantReason(400, ReasonBadRequest, "POST", base+"/revocation", person("P999999"), `{"reason":"incident","block":true}`)
+	e.wantReason(400, ReasonBadRequest, "POST", base+"/revocation", person("P999999"), `{"reason":"incident","block":false}`)
+
+	// Single-grant revoke leaves the profile generation unblocked and pending intact.
+	e.want(200, "POST", base+"/revocation", person("C222222"), `{"reason":"pause grant","serverRef":{"group":"fleet.nav.no","kind":"MCPServer","namespace":"copilot","name":"dolly"}}`)
+	var blocked bool
+	var pending *int
+	if err := e.db.pool.QueryRow(ctx, `SELECT g.blocked, r.pending_generation
+		FROM agent_profile_resources r
+		JOIN agent_profile_generations g ON g.namespace = r.namespace AND g.name = r.name AND g.generation = 1
+		WHERE r.namespace = 'aksel-studio' AND r.name = 'assistant'`).Scan(&blocked, &pending); err != nil {
+		t.Fatal(err)
+	}
+	if blocked || pending == nil || *pending != 2 {
+		t.Fatalf("single-grant revoke changed block/pending: blocked=%v pending=%v", blocked, pending)
+	}
+
+	// Full profile revoke sets blocked=true and clears pending_generation.
+	e.want(200, "POST", base+"/revocation", person("P999999"), `{"reason":"incident"}`)
+	if err := e.db.pool.QueryRow(ctx, `SELECT g.blocked, r.pending_generation
+		FROM agent_profile_resources r
+		JOIN agent_profile_generations g ON g.namespace = r.namespace AND g.name = r.name AND g.generation = 1
+		WHERE r.namespace = 'aksel-studio' AND r.name = 'assistant'`).Scan(&blocked, &pending); err != nil {
+		t.Fatal(err)
+	}
+	if !blocked || pending != nil {
+		t.Fatalf("full revoke must block gen 1 and clear pending: blocked=%v pending=%v", blocked, pending)
+	}
+	var auditBlocked bool
+	if err := e.db.pool.QueryRow(ctx, `SELECT (detail->>'blocked')::boolean FROM audit_events
+		WHERE action = 'agent_profile_revoked' AND namespace = 'aksel-studio' AND name = 'assistant'
+		ORDER BY id DESC LIMIT 1`).Scan(&auditBlocked); err != nil || !auditBlocked {
+		t.Fatalf("agent_profile_revoked audit must record blocked=true: %v %v", auditBlocked, err)
+	}
+
+	// Resubmitting the revoked content is refused with ContentBlocked.
+	cur := decodeProfile(t, e.want(200, "GET", base, person("A555555"), ""))
+	e.wantReason(422, ReasonContentBlocked, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", cur.Metadata.ResourceVersion, "copilot/dolly=hent"))
+
+	// Restarting with different content succeeds and lifts Revoked.
+	gen3 := decodeProfile(t, e.want(200, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", cur.Metadata.ResourceVersion, "team-b/kodeverk=lookup")))
+	e.want(200, "POST", base+"/approval", person("B444444"), grantBody(int(gen3.Metadata.Generation), "team-b/kodeverk", gen3.Status.Grants[0].ContentHash))
+	pub := decodeProfile(t, e.want(200, "GET", base, person("A555555"), ""))
+	if pub.Status.PublishedGeneration != int(gen3.Metadata.Generation) || condOf(pub.Status.Conditions, "Revoked").Status != "False" {
+		t.Fatalf("restart with new content must publish: %+v", pub.Status)
+	}
+
+	// Owner-team full revoke also blocks the published generation and clears pending.
+	e.want(200, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", pub.Metadata.ResourceVersion, "copilot/dolly=hent", "team-b/kodeverk=lookup"))
+	e.want(200, "POST", base+"/revocation", person("A555555"), `{"reason":"owner stop"}`)
+	if err := e.db.pool.QueryRow(ctx, `SELECT g.blocked, r.pending_generation
+		FROM agent_profile_resources r
+		JOIN agent_profile_generations g ON g.namespace = r.namespace AND g.name = r.name AND g.generation = $1
+		WHERE r.namespace = 'aksel-studio' AND r.name = 'assistant'`, int(gen3.Metadata.Generation)).Scan(&blocked, &pending); err != nil {
+		t.Fatal(err)
+	}
+	if !blocked || pending != nil {
+		t.Fatalf("owner full revoke must block gen %d and clear pending: blocked=%v pending=%v", gen3.Metadata.Generation, blocked, pending)
+	}
+}
+
+// Rows revoked by older versions (blocked=false, revoked_at NULL, or empty
+// spec_hash) fail closed on resubmit (#3151).
+func TestRealPostgresRevokeProfileLegacyRowBlocked(t *testing.T) {
+	e := newApisEnv(t)
+	ctx := context.Background()
+	base, _, _ := publishProfileWithPending(e)
+	e.want(200, "POST", base+"/revocation", person("P999999"), `{"reason":"incident"}`)
+	cur := decodeProfile(t, e.want(200, "GET", base, person("A555555"), ""))
+
+	// Older version set revoked_at without blocked=true; stays blocked even after restart lifts r.revoked.
+	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_generations SET blocked = false WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 1`); err != nil {
+		t.Fatal(err)
+	}
+	e.wantReason(422, ReasonContentBlocked, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", cur.Metadata.ResourceVersion, "copilot/dolly=hent"))
+	gen3 := decodeProfile(t, e.want(200, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", cur.Metadata.ResourceVersion, "team-b/kodeverk=lookup")))
+	e.want(200, "POST", base+"/approval", person("B444444"), grantBody(int(gen3.Metadata.Generation), "team-b/kodeverk", gen3.Status.Grants[0].ContentHash))
+	pub := decodeProfile(t, e.want(200, "GET", base, person("A555555"), ""))
+	e.wantReason(422, ReasonContentBlocked, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", pub.Metadata.ResourceVersion, "copilot/dolly=hent"))
+
+	// Restore revoked state on gen 1 to test remaining legacy/corrupt row shapes.
+	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_resources SET published_generation = 1, pending_generation = NULL, revoked = true WHERE namespace = 'aksel-studio' AND name = 'assistant'`); err != nil {
+		t.Fatal(err)
+	}
+	cur = decodeProfile(t, e.want(200, "GET", base, person("A555555"), ""))
+
+	// Older/broken row has r.revoked=true with neither blocked nor revoked_at set.
+	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_generations SET revoked_at = NULL WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 1`); err != nil {
+		t.Fatal(err)
+	}
+	e.wantReason(422, ReasonContentBlocked, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", cur.Metadata.ResourceVersion, "copilot/dolly=hent"))
+
+	// Empty spec_hash on a blocked/revoked generation fails closed even for different content.
+	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_generations SET spec_hash = '' WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 1`); err != nil {
+		t.Fatal(err)
+	}
+	e.wantReason(422, ReasonContentBlocked, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", cur.Metadata.ResourceVersion, "team-b/kodeverk=lookup"))
+
+	// Migrated v0: hash on a revoked generation still blocks the same spec on resubmit.
+	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_generations SET spec_hash = 'v0:sha256:legacy' WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 1`); err != nil {
+		t.Fatal(err)
+	}
+	e.wantReason(422, ReasonContentBlocked, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", cur.Metadata.ResourceVersion, "copilot/dolly=hent"))
+
+	// Corrupt spec on a non-v1 hash fails closed even for different content.
+	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_generations SET spec = '{}'::jsonb WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 1`); err != nil {
+		t.Fatal(err)
+	}
+	e.wantReason(422, ReasonContentBlocked, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", cur.Metadata.ResourceVersion, "team-b/kodeverk=lookup"))
+}
+
+// grantProfile refuses blocked content even if a pending generation exists
+// after revocation (for example written by an older pod during rollout) (#3151).
+func TestRealPostgresGrantProfileRefusesBlockedContent(t *testing.T) {
+	e := newApisEnv(t)
+	ctx := context.Background()
+	base, _, _ := publishProfileWithPending(e)
+	e.want(200, "POST", base+"/revocation", person("P999999"), `{"reason":"incident"}`)
+
+	// Insert a post-revoke pending generation (gen 3) copying gen 1's blocked content.
+	if _, err := e.db.pool.Exec(ctx, `INSERT INTO agent_profile_generations (namespace, name, generation, spec, spec_hash, entra_client_id,
+		submitted_by, submitted_by_kind, submitted_by_oid, identity_verified_at, grant_hashes, identity_issuer, identity_subject, created_at)
+		SELECT namespace, name, 3, spec, spec_hash, entra_client_id, submitted_by, submitted_by_kind, submitted_by_oid, identity_verified_at,
+		grant_hashes, identity_issuer, identity_subject, clock_timestamp() + interval '1 second'
+		FROM agent_profile_generations WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_resources SET pending_generation = 3 WHERE namespace = 'aksel-studio' AND name = 'assistant'`); err != nil {
+		t.Fatal(err)
+	}
+	cur := decodeProfile(t, e.want(200, "GET", base, person("A555555"), ""))
+	grantHash := cur.Status.Grants[0].ContentHash
+	e.wantReason(422, ReasonContentBlocked, "POST", base+"/approval", person("C222222"), grantBody(3, "copilot/dolly", grantHash))
+
+	// Also refused when the revoked generation came from an older version (blocked=false, revoked_at set).
+	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_generations SET blocked = false WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 1`); err != nil {
+		t.Fatal(err)
+	}
+	e.wantReason(422, ReasonContentBlocked, "POST", base+"/approval", person("C222222"), grantBody(3, "copilot/dolly", grantHash))
+
+	// A pending generation with an empty spec_hash fails closed.
+	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_generations SET spec_hash = '' WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 3`); err != nil {
+		t.Fatal(err)
+	}
+	e.wantReason(409, ReasonContentHashMismatch, "POST", base+"/approval", person("C222222"), grantBody(3, "copilot/dolly", grantHash))
+}
+
+// grantProfile refuses a pending generation created at or before the latest
+// revoke, including legacy rows where pending_generation stayed set or
+// revoked_at is NULL (#3151).
+func TestRealPostgresGrantProfileRefusesPreRevokePending(t *testing.T) {
+	e := newApisEnv(t)
+	ctx := context.Background()
+	base, _, gen2 := publishProfileWithPending(e)
+	e.want(200, "POST", base+"/revocation", person("P999999"), `{"reason":"incident"}`)
+
+	hashFor := map[string]string{}
+	for _, g := range gen2.Status.Grants {
+		hashFor[g.ServerRef.key()] = g.ContentHash
+	}
+
+	// Simulate an older version that left pending_generation=2 set on revoke.
+	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_resources SET pending_generation = 2 WHERE namespace = 'aksel-studio' AND name = 'assistant'`); err != nil {
+		t.Fatal(err)
+	}
+	e.wantReason(409, ReasonProfileRevoked, "POST", base+"/approval", person("B444444"), grantBody(2, "team-b/kodeverk", hashFor["team-b/kodeverk"]))
+
+	// Exact tie: created_at == max(revoked_at) is also refused.
+	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_generations g SET created_at = r.revoked_at
+		FROM agent_profile_generations r
+		WHERE g.namespace = 'aksel-studio' AND g.name = 'assistant' AND g.generation = 2
+		  AND r.namespace = g.namespace AND r.name = g.name AND r.generation = 1`); err != nil {
+		t.Fatal(err)
+	}
+	e.wantReason(409, ReasonProfileRevoked, "POST", base+"/approval", person("B444444"), grantBody(2, "team-b/kodeverk", hashFor["team-b/kodeverk"]))
+
+	// Even if resource.revoked is false, a pending generation at or before max(revoked_at) is refused.
+	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_resources SET revoked = false WHERE namespace = 'aksel-studio' AND name = 'assistant'`); err != nil {
+		t.Fatal(err)
+	}
+	e.wantReason(409, ReasonProfileRevoked, "POST", base+"/approval", person("B444444"), grantBody(2, "team-b/kodeverk", hashFor["team-b/kodeverk"]))
+
+	// Legacy/corrupt row: revoked=true with NULL revoked_at fails closed even if created_at is in the future.
+	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_resources SET revoked = true WHERE namespace = 'aksel-studio' AND name = 'assistant'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_generations SET revoked_at = NULL WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_generations SET created_at = now() + interval '1 hour' WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 2`); err != nil {
+		t.Fatal(err)
+	}
+	e.wantReason(409, ReasonProfileRevoked, "POST", base+"/approval", person("B444444"), grantBody(2, "team-b/kodeverk", hashFor["team-b/kodeverk"]))
+
+	// Multi-revoke legacy/corrupt row: gen 1 has an old revoked_at, gen 2 is published
+	// and revoked=true without revoked_at on gen 2, and gen 3 (different content) was
+	// created after gen 1's revoke.
+	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_generations SET revoked_at = now() - interval '1 hour' WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 1`); err != nil {
+		t.Fatal(err)
+	}
+	cur := decodeProfile(t, e.want(200, "GET", base, person("A555555"), ""))
+	gen3 := decodeProfile(t, e.want(200, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", cur.Metadata.ResourceVersion, "team-b/kodeverk=lookup")))
+	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_resources SET published_generation = 2, pending_generation = $1, revoked = true WHERE namespace = 'aksel-studio' AND name = 'assistant'`, int(gen3.Metadata.Generation)); err != nil {
+		t.Fatal(err)
+	}
+	e.wantReason(409, ReasonProfileRevoked, "POST", base+"/approval", person("B444444"), grantBody(int(gen3.Metadata.Generation), "team-b/kodeverk", gen3.Status.Grants[0].ContentHash))
+}
+
 func TestRealPostgresSeededProfileNeedsPerson(t *testing.T) {
 	e := newApisEnv(t)
 	e.publish("copilot", "dolly", "C222222", "hent")
