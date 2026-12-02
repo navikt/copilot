@@ -1,7 +1,7 @@
 ---
 name: Kotlin Testing
 description: "Kotlin-spesifikke testmønstre for Nav: Kotest-matchers, TestRapid, Testcontainers og MockOAuth2Server."
-applyTo: "{**/*Test.kt,**/src/test/**/*.kt}"
+applyTo: "**/*Test.kt,**/src/test/**/*.kt"
 ---
 
 # Kotlin Testing (Kotest & JUnit 5)

@@ -1,7 +1,7 @@
 ---
 name: Testing Standards
 description: "Felles testprinsipper for Nav: dekningskrav, hva som skal testes og grenser. Språkspesifikke mønstre finnes i egne instruksjoner for Kotlin og TypeScript."
-applyTo: "{**/*Test.kt,**/src/test/**/*.kt,**/*.{test,spec}.{ts,tsx}}"
+applyTo: "**/*Test.kt,**/src/test/**/*.kt,**/*.test.ts,**/*.test.tsx,**/*.spec.ts,**/*.spec.tsx"
 ---
 
 # Testing Standards

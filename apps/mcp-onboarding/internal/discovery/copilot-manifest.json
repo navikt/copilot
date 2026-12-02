@@ -240,7 +240,7 @@
       "displayName": "Accessibility (UU)",
       "description": "WCAG 2.1 AA, semantisk HTML, ARIA, Aksel a11y-patterns, keyboard-navigasjon.",
       "filePath": "instructions/accessibility.instructions.md",
-      "contentHash": "4be4a3f7f6aa54c094d345cd0bc9594c371c400be541e4c20e262c53da9ab43d",
+      "contentHash": "c1351e0429147151be552b3dbe5a85687e6288bdb70533a88c6a3c54336dd8ac",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/accessibility.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/accessibility.instructions.md"
     },
@@ -260,7 +260,7 @@
       "displayName": "Database Development",
       "description": "Flyway migration standards, PostgreSQL schema patterns, safe alterations.",
       "filePath": "instructions/database.instructions.md",
-      "contentHash": "baefeef9f19dcab56590da58ab8d8f320d2abe176b7079505ddcf29010402183",
+      "contentHash": "88409a46c2ce03ef7eecdce6754c32e13027162fe3b4bebf53d6cc8197a54276",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/database.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/database.instructions.md"
     },
@@ -296,7 +296,7 @@
         "infrastructure"
       ],
       "filePath": "instructions/github-actions.instructions.md",
-      "contentHash": "d8f0001b66f37ea24534d26bb704b37c5f56d2c67fa81486db50256a914de844",
+      "contentHash": "bfb5ca0d3aa0d5b2717a11b5033d730c611bcbf4f6885baa89f11a2d72331b8b",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/github-actions.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/github-actions.instructions.md"
     },
@@ -344,7 +344,7 @@
         "ui"
       ],
       "filePath": "instructions/nextjs-aksel.instructions.md",
-      "contentHash": "e48c5ca065854ff8b51e23d1516b42f6de8fd9fdc636a7939109297e6eb69c8e",
+      "contentHash": "aca6c64fa5852d25558d92bc17dfd26dd542fb04eba3941bbc82207c5cc80a5a",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/nextjs-aksel.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/nextjs-aksel.instructions.md"
     },
@@ -381,7 +381,7 @@
         "ui"
       ],
       "filePath": "instructions/performance.instructions.md",
-      "contentHash": "65520c32d7377000de50fea07f2431cab44449b695dc222258b0c5c9077463ec",
+      "contentHash": "41cd41a4a5afb32844b0b70d0e2e8917aa804bd00ec9b28f04ab4fe017be7485",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/performance.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/performance.instructions.md"
     },
@@ -413,7 +413,7 @@
         "vulnerability"
       ],
       "filePath": "instructions/security-owasp.instructions.md",
-      "contentHash": "3829d8b32cac8b700b657f8996c4b44e20f90cceae3e611f93fb66555ad0bf40",
+      "contentHash": "f811400273112b68dc38a926ed774ca1caaa204d5c8a9679175a9f2d140b50cd",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/security-owasp.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/security-owasp.instructions.md"
     },
@@ -429,7 +429,7 @@
         "security"
       ],
       "filePath": "instructions/testing-kotlin.instructions.md",
-      "contentHash": "ec65f1023375ce870d16f57f1d69f1f98e95b68113628fdb261d131b7ad7f82a",
+      "contentHash": "6c7f23814c15a3f0ff005cbf90e5b84ebfe82b239dc5f10c5fd423c872a794f3",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/testing-kotlin.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/testing-kotlin.instructions.md"
     },
@@ -445,7 +445,7 @@
         "quality"
       ],
       "filePath": "instructions/testing-typescript.instructions.md",
-      "contentHash": "2e6f42ccddb069f2a3805a8c72f87cebff3838287a6750ed187d3238b0d9e5eb",
+      "contentHash": "cca7d67dbf6e87ac523087816177af84beef3218086291ef2fb23ea92b2f5087",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/testing-typescript.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/testing-typescript.instructions.md"
     },
@@ -460,7 +460,7 @@
         "backend"
       ],
       "filePath": "instructions/testing.instructions.md",
-      "contentHash": "8360cca49f40451ee784954a455c3731a13ce203f7f4a228891b5c19d735fbd0",
+      "contentHash": "925032d6de1e3ed96636b8bfa2dcac249b156d68786cd63f39c66cdbcf7f5bc4",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/testing.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/testing.instructions.md"
     }

@@ -1,7 +1,7 @@
 ---
 name: TypeScript Testing
 description: "TypeScript-spesifikke testmønstre for Nav: Vitest, mocking, async og React-komponenttesting."
-applyTo: "**/*.{test,spec}.{ts,tsx}"
+applyTo: "**/*.test.ts,**/*.test.tsx,**/*.spec.ts,**/*.spec.tsx"
 ---
 
 # TypeScript Testing (Vitest)
