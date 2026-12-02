@@ -435,7 +435,6 @@ jobs:
           fi
 
           gh label create observability --force >/dev/null 2>&1 || true
-          open_issues=$(gh issue list --label observability --state open --limit 100 --json number,title)
           checked_date=$(TZ=Europe/Oslo date +%F)
 
           printf '%s' "$expired" | jq -c '.[]' | while IFS= read -r item; do
@@ -449,8 +448,13 @@ jobs:
             if [ "$has_regular" = "true" ]; then
               reg_in=$(printf '%s' "$item" | jq -r '.regularPrice.input')
               reg_cached=$(printf '%s' "$item" | jq -r '.regularPrice.cachedInput')
+              reg_cache_write=$(printf '%s' "$item" | jq -r '.regularPrice.cacheWrite // empty')
               reg_out=$(printf '%s' "$item" | jq -r '.regularPrice.output')
-              status_line="/priser og kostnadsberegningene bruker nå ordinær pris fra fotnoten (\$$reg_in / \$$reg_cached / \$$reg_out per 1M tokens)."
+              if [ -n "$reg_cache_write" ]; then
+                status_line="/priser og kostnadsberegningene bruker nå ordinær pris fra fotnoten (\$$reg_in / \$$reg_cached / \$$reg_cache_write / \$$reg_out per 1M tokens)."
+              else
+                status_line="/priser og kostnadsberegningene bruker nå ordinær pris fra fotnoten (\$$reg_in / \$$reg_cached / \$$reg_out per 1M tokens)."
+              fi
             else
               status_line="GitHub oppgir ingen ordinær pris i fotnoten. /priser beholder listeprisen og merker modellen som «Kampanje utløpt, ordinær pris ikke oppgitt»."
             fi
@@ -465,10 +469,10 @@ jobs:
           Sist sjekket: $checked_date ([workflow-kjøring]($RUN_URL))
           EOF
 
-            existing=$(printf '%s' "$open_issues" | jq -r --arg title "$title" '.[] | select(.title == $title) | .number' | head -n 1)
+            existing=$(gh issue list --label observability --state open --search "\"$title\" in:title" --json number,title </dev/null | jq -r --arg title "$title" '.[] | select(.title == $title) | .number' | head -n 1)
             if [ -n "$existing" ]; then
-              gh issue edit "$existing" --body-file "$body"
+              gh issue edit "$existing" --body-file "$body" </dev/null
             else
-              gh issue create --title "$title" --label observability --body-file "$body"
+              gh issue create --title "$title" --label observability --body-file "$body" </dev/null
             fi
           done
