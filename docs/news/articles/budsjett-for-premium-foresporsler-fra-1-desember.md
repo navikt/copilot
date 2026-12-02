@@ -1,8 +1,8 @@
 ---
-title: "Fra 2. desember: 150 USD i måneden til premium-forespørsler i Copilot"
+title: "Fra 2. desember: 150 USD i måneden til AI Credits i Copilot"
 date: 2026-12-02
 category: copilot
-excerpt: "Standardbudsjettet for premium-forespørsler går fra 800 til 150 USD per person per måned. De fleste merker ingenting, og du kan selv øke budsjettet."
+excerpt: "Standardbudsjettet for AI Credits går fra 800 til 150 USD per person per måned. De fleste merker ingenting, og du kan selv øke budsjettet."
 tags:
   - copilot
   - budsjett
@@ -12,12 +12,12 @@ cli: true
 
 ## Kort fortalt
 
-Fra 2. desember er standardbudsjettet for premium-forespørsler i Copilot 150 USD
+Fra 2. desember er standardbudsjettet for AI Credits i Copilot 150 USD
 per person per måned. Før var det 800 USD.
 
 Rundt 80 % av brukerne brukte mindre enn 150 USD i november, og
-merker ingenting. Er budsjettet brukt opp, stopper premium-modellene. Modellene
-som er inkludert i lisensen, virker som før.
+merker ingenting. Er budsjettet brukt opp, stopper chat og agenter som bruker AI Credits.
+Kodefullføring og Next Edit-forslag bruker ikke AI Credits og virker som før.
 
 ## Hvorfor
 

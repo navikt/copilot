@@ -201,6 +201,9 @@ func (e *jobEnv) replaceGen1() {
 		approved_at, expires_at, identity_verified_at, grant_hashes)
 		SELECT namespace, name, 2, spec, 'v1:y', entra_client_id, submitted_by, submitted_by_kind, now(), now() + interval '1 day', now(), grant_hashes
 		FROM agent_profile_generations WHERE generation = 1`)
+	e.exec(`INSERT INTO agent_profile_grants (namespace, name, generation, server, content_hash, granted_by, granted_at)
+		SELECT namespace, name, 2, server, content_hash, granted_by, now()
+		FROM agent_profile_grants WHERE generation = 1`)
 	e.exec(`UPDATE agent_profile_generations SET revoked_at = now() WHERE generation = 1`)
 	e.exec(`UPDATE agent_profile_resources SET published_generation = 2`)
 }
@@ -1483,5 +1486,173 @@ func TestRealPostgresKillSwitchCancelsManyQueuedJobs(t *testing.T) {
 			t.Errorf("audit log subject = %v, want user/%s oid=%s client_id=%s", sub, by.Ident, by.Oid, by.ClientID)
 			break
 		}
+	}
+}
+
+// Revoking a grant, revoking/unpublishing an MCP server, or revoking a server
+// version after the grant blocks claim, leaseByToken retry, heartbeat, finish,
+// and lease expiry requeue (#3115).
+func TestRealPostgresRuntimeBlockedByRevokedGrantOrServer(t *testing.T) {
+	cases := []struct {
+		name    string
+		breakFn func(e *jobEnv)
+	}{
+		{
+			name: "single grant revoked",
+			breakFn: func(e *jobEnv) {
+				e.exec(`UPDATE agent_profile_grants SET revoked_at = clock_timestamp() WHERE server = 'copilot/dolly'`)
+			},
+		},
+		{
+			name: "one of two grants revoked",
+			breakFn: func(e *jobEnv) {
+				e.exec(`INSERT INTO servers (namespace, name, published_version, status) VALUES ('copilot', 'other', 1, 'published')`)
+				e.exec(`INSERT INTO server_versions (namespace, name, version, route_path, target, upstream_url, enabled, tools, submitted_by, published_at, approved_via)
+					VALUES ('copilot', 'other', 1, '/mcp/copilot/other', 'http://other', 'http://other', true, ARRAY['hent'], 'seed', now(), 'seed')`)
+				e.exec(`UPDATE agent_profile_generations SET
+					spec = jsonb_set(spec, '{grants}', spec->'grants' || '[{"serverRef":{"group":"fleet.nav.no","kind":"MCPServer","namespace":"copilot","name":"other"},"allowedTools":["hent"],"maxRisk":"Read"}]'::jsonb),
+					grant_hashes = grant_hashes || '{"copilot/other":"v1:grant-other"}'::jsonb`)
+				e.exec(`INSERT INTO agent_profile_grants (namespace, name, generation, server, content_hash, granted_by, granted_at, revoked_at)
+					VALUES ('team-a', 'studio', 1, 'copilot/other', 'v1:grant-other', 'A222222', now(), clock_timestamp())`)
+			},
+		},
+		{
+			name: "server revoked",
+			breakFn: func(e *jobEnv) {
+				e.exec(`UPDATE servers SET status = 'revoked' WHERE namespace = 'copilot' AND name = 'dolly'`)
+				e.exec(`UPDATE server_versions SET revoked_at = clock_timestamp() WHERE namespace = 'copilot' AND name = 'dolly' AND version = 1`)
+			},
+		},
+		{
+			name: "server unpublished draft",
+			breakFn: func(e *jobEnv) {
+				e.exec(`UPDATE servers SET status = 'draft', published_version = NULL WHERE namespace = 'copilot' AND name = 'dolly'`)
+			},
+		},
+		{
+			name: "server revoked after grant then republished",
+			breakFn: func(e *jobEnv) {
+				e.exec(`UPDATE server_versions SET revoked_at = clock_timestamp() WHERE namespace = 'copilot' AND name = 'dolly' AND version = 1`)
+				e.exec(`INSERT INTO server_versions (namespace, name, version, route_path, target, upstream_url, enabled, tools, submitted_by, published_at, approved_via)
+					VALUES ('copilot', 'dolly', 2, '/mcp/copilot/dolly', 'http://dolly', 'http://dolly', true, ARRAY['hent'], 'seed', now(), 'seed')`)
+				e.exec(`UPDATE servers SET status = 'published', published_version = 2 WHERE namespace = 'copilot' AND name = 'dolly'`)
+			},
+		},
+		{
+			name: "published server version has no route",
+			breakFn: func(e *jobEnv) {
+				e.exec(`UPDATE server_versions SET registry = '{"name":"no.nav.copilot/dolly"}'::jsonb, route_path = NULL, target = NULL, upstream_url = NULL, tools = NULL WHERE namespace = 'copilot' AND name = 'dolly' AND version = 1`)
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name+"/claim", func(t *testing.T) {
+			e := newJobEnv(t)
+			id := e.createJob(`{"kind":"review"}`)
+			tc.breakFn(e)
+			if code, _ := e.claim(tok(1)); code != 204 {
+				t.Fatalf("claim: got %d, want 204", code)
+			}
+			if st, _ := e.state(id); st != "queued" {
+				t.Fatalf("state: %s, want queued", st)
+			}
+		})
+
+		t.Run(tc.name+"/leaseByToken_retry", func(t *testing.T) {
+			e := newJobEnv(t)
+			e.createJob(`{"kind":"review"}`)
+			if code, _ := e.claim(tok(1)); code != 200 {
+				t.Fatalf("initial claim: %d", code)
+			}
+			tc.breakFn(e)
+			if code, _ := e.claim(tok(1)); code != http.StatusGone {
+				t.Fatalf("retry claim with same token: got %d, want 410", code)
+			}
+		})
+
+		t.Run(tc.name+"/heartbeat", func(t *testing.T) {
+			e := newJobEnv(t)
+			id := e.createJob(`{"kind":"review"}`)
+			code, l := e.claim(tok(1))
+			if code != 200 {
+				t.Fatalf("claim: %d", code)
+			}
+			tc.breakFn(e)
+			if code, cmd := e.heartbeat(l.LeaseID); code != 200 || cmd != cmdCancel {
+				t.Fatalf("heartbeat: got %d %q, want 200 %q", code, cmd, cmdCancel)
+			}
+			var cmd string
+			if err := e.db.pool.QueryRow(context.Background(), `SELECT command FROM runtime_jobs WHERE id = $1`, id).Scan(&cmd); err != nil || cmd != cmdCancel {
+				t.Fatalf("job command: %q %v", cmd, err)
+			}
+		})
+
+		t.Run(tc.name+"/finish", func(t *testing.T) {
+			e := newJobEnv(t)
+			id := e.createJob(`{"kind":"review"}`)
+			_, l := e.claim(tok(1))
+			tc.breakFn(e)
+			if rec := do(t, e.h, http.MethodPost, "/runtime/v1/complete", runtimeID, `{"lease_id":"`+l.LeaseID+`","code":"ok"}`); rec.Code != 204 {
+				t.Fatalf("complete: %d %s", rec.Code, rec.Body)
+			}
+			if st, _ := e.state(id); st != "cancelled" {
+				t.Fatalf("state after complete: %s, want cancelled", st)
+			}
+		})
+
+		t.Run(tc.name+"/expiry", func(t *testing.T) {
+			e := newJobEnv(t)
+			id := e.createJob(`{"kind":"review"}`)
+			if code, _ := e.claim(tok(1)); code != 200 {
+				t.Fatalf("claim: %d", code)
+			}
+			tc.breakFn(e)
+			e.exec(`UPDATE runtime_leases SET expires_at = now() - interval '1 second'`)
+			if _, err := e.db.SweepLeases(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if st, _ := e.state(id); st != "cancelled" {
+				t.Fatalf("state after expiry: %s, want cancelled", st)
+			}
+		})
+	}
+}
+
+// A retried claim with the same token fails with 410 after the profile is revoked (#3115).
+func TestRealPostgresLeaseByTokenAfterProfileRevoked(t *testing.T) {
+	e := newJobEnv(t)
+	e.createJob(`{"kind":"review"}`)
+	if code, _ := e.claim(tok(1)); code != 200 {
+		t.Fatalf("initial claim: %d", code)
+	}
+	e.exec(`UPDATE agent_profile_resources SET revoked = true`)
+	if code, _ := e.claim(tok(1)); code != http.StatusGone {
+		t.Fatalf("retry claim after profile revoke: got %d, want 410", code)
+	}
+}
+
+// Rows from older versions (empty/malformed grant_hashes, missing grants,
+// NULL submitted_spec or agent_profile_generation) fail closed on runtime paths (#3115).
+func TestRealPostgresRuntimeFailsClosedOnOldRows(t *testing.T) {
+	cases := []struct {
+		name string
+		sql  string
+	}{
+		{"empty grant_hashes", `UPDATE agent_profile_generations SET grant_hashes = '{}'::jsonb`},
+		{"non-object grant_hashes", `UPDATE agent_profile_generations SET grant_hashes = '[]'::jsonb`},
+		{"missing agent_profile_grants", `DELETE FROM agent_profile_grants`},
+		{"null submitted_spec", `UPDATE runtime_jobs SET submitted_spec = NULL`},
+		{"null agent_profile_generation", `UPDATE runtime_jobs SET agent_profile_generation = NULL`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newJobEnv(t)
+			e.createJob(`{"kind":"review"}`)
+			e.exec(tc.sql)
+			if code, _ := e.claim(tok(1)); code != 204 {
+				t.Fatalf("claim: got %d, want 204", code)
+			}
+		})
 	}
 }

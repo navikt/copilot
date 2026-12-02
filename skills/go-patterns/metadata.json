@@ -1,0 +1,13 @@
+{
+  "description": "Go-idiomer for Nav-tjenester på Nais, som feilhåndtering, navngiving, grensesnitt, context, samtidighet, tester og prosjektoppsett. Bruk når du skriver eller endrer Go-kode og trenger mønstre utover Nais-kravene",
+  "domain": "backend",
+  "tags": ["go", "golang", "errors", "testing", "concurrency"],
+  "references": [
+    "references/errors-and-naming.md",
+    "references/handlers-and-interfaces.md",
+    "references/concurrency-testing-layout.md"
+  ],
+  "examples": [
+    "Hvordan bør jeg pakke inn og sjekke feil i Go-tjenesten min?"
+  ]
+}
