@@ -1,6 +1,7 @@
 "use client";
 
-import { Box, Button, ErrorSummary, LocalAlert, Select, VStack } from "@navikt/ds-react";
+import { Box, Button, Select, VStack } from "@navikt/ds-react";
+import { Errors, type FieldErrors, Message } from "@/components/form-feedback";
 import { useEffect, useRef, useState } from "react";
 import { type BudgetProfile, errorMessage, label } from "@/lib/budget-raise";
 
@@ -13,19 +14,9 @@ export interface ProfileFieldsProps {
   options: ProfileOptions;
   profile?: BudgetProfile;
   onSaved?: (profile: BudgetProfile) => void;
-  submitLabel?: string;
-  endpoint?: string;
 }
 
-type FieldErrors = Partial<Record<string, string>>;
-
-export function ProfileFields({
-  options,
-  profile,
-  onSaved,
-  submitLabel = "Lagre profil",
-  endpoint = "/api/budget/profile",
-}: ProfileFieldsProps) {
+export function ProfileFields({ options, profile, onSaved }: ProfileFieldsProps) {
   const [teamId, setTeamId] = useState(profile?.teamId || profile?.suggestedTeamId || "");
   const [role, setRole] = useState(profile?.role ?? "");
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -46,7 +37,7 @@ export function ProfileFields({
     if (Object.keys(next).length) return;
     setBusy(true);
     try {
-      const res = await fetch(endpoint, {
+      const res = await fetch("/api/budget/profile", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ teamId, role }),
@@ -63,39 +54,20 @@ export function ProfileFields({
     }
   }
 
-  const errorEntries = Object.entries(errors).filter(([, v]) => v);
-
   return (
     <VStack gap="space-16">
       <div aria-live="polite">
-        {result === "saved" && (
-          <LocalAlert status="success">
-            <LocalAlert.Header>
-              <LocalAlert.Title as="h3">Profilen er lagret</LocalAlert.Title>
-            </LocalAlert.Header>
-          </LocalAlert>
-        )}
+        {result === "saved" && <Message status="success" title="Profilen er lagret" />}
         {result && result !== "saved" && (
-          <LocalAlert status="error">
-            <LocalAlert.Header>
-              <LocalAlert.Title as="h3">Profilen ble ikke lagret</LocalAlert.Title>
-            </LocalAlert.Header>
-            <LocalAlert.Content>{errorMessage(result.error)}</LocalAlert.Content>
-          </LocalAlert>
+          <Message status="error" title="Profilen ble ikke lagret">
+            {errorMessage(result.error)}
+          </Message>
         )}
       </div>
       <form onSubmit={save} noValidate>
         <Box className="max-w-xl">
           <VStack gap="space-20">
-            {errorEntries.length > 0 && (
-              <ErrorSummary ref={summaryRef} heading="Rett dette før du sender inn:">
-                {errorEntries.map(([id, msg]) => (
-                  <ErrorSummary.Item key={id} href={`#${id}`}>
-                    {msg}
-                  </ErrorSummary.Item>
-                ))}
-              </ErrorSummary>
-            )}
+            <Errors errors={errors} refEl={summaryRef} />
             <Select
               id="profil-team"
               label="Team"
@@ -131,7 +103,7 @@ export function ProfileFields({
             </Select>
             <div>
               <Button type="submit" variant="secondary" loading={busy}>
-                {submitLabel}
+                Lagre profil
               </Button>
             </div>
           </VStack>

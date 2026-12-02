@@ -4,12 +4,10 @@ import {
   BodyShort,
   Box,
   Button,
-  ErrorSummary,
   Detail,
   HGrid,
   Heading,
   List,
-  LocalAlert,
   ProgressBar,
   Select,
   Skeleton,
@@ -30,6 +28,7 @@ import {
   statusLabel,
   usd,
 } from "@/lib/budget-raise";
+import { Errors, type FieldErrors, Message } from "@/components/form-feedback";
 import { ProfileFields } from "@/components/profile-fields";
 
 // "AI Credits" stays as GitHub's name for the billing unit (ORDBOK.md).
@@ -52,41 +51,6 @@ const timeFmt = new Intl.DateTimeFormat("nb-NO", {
   hour: "2-digit",
   minute: "2-digit",
 });
-
-type FieldErrors = Partial<Record<string, string>>;
-
-function Errors({ errors, refEl }: { errors: FieldErrors; refEl: React.RefObject<HTMLDivElement | null> }) {
-  const entries = Object.entries(errors).filter(([, v]) => v);
-  if (entries.length === 0) return null;
-  return (
-    <ErrorSummary ref={refEl} heading="Rett dette før du sender inn:">
-      {entries.map(([id, msg]) => (
-        <ErrorSummary.Item key={id} href={`#${id}`}>
-          {msg}
-        </ErrorSummary.Item>
-      ))}
-    </ErrorSummary>
-  );
-}
-
-function Message({
-  status,
-  title,
-  children,
-}: {
-  status: "success" | "warning" | "error" | "announcement";
-  title: string;
-  children?: React.ReactNode;
-}) {
-  return (
-    <LocalAlert status={status}>
-      <LocalAlert.Header>
-        <LocalAlert.Title as="h3">{title}</LocalAlert.Title>
-      </LocalAlert.Header>
-      {children && <LocalAlert.Content>{children}</LocalAlert.Content>}
-    </LocalAlert>
-  );
-}
 
 function Panel({ children }: { children: React.ReactNode }) {
   return (
