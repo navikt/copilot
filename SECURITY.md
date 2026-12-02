@@ -82,9 +82,10 @@ The NaisJob `copilot-seat-cleanup` (`apps/copilot-api/.nais/seat-cleanup.yaml`) 
 
 - Inputs: the seat list from GitHub (`GET /orgs/navikt/copilot/billing/seats`, including `last_activity_at` and `assigning_team`) and per-user activity from BigQuery `copilot_metrics.user_metrics`, written by copilot-metrics. No HTTP input; the job serves nothing.
 - It removes a seat only when both sources show no activity in 30 days and the seat is older than 30 days. Activity in either source keeps the seat.
-- It fails closed: a GitHub or BigQuery error, a seat list that does not add up to `total_seats`, missing activity data, or a newest day more than 3 days old removes nothing and exits non-zero. More than 10 % of seats in one run aborts with no removals.
+- The sources are joined on the GitHub user ID (`assignee.id` against `$.user_id`), so a renamed user still matches.
+- It fails closed: a GitHub or BigQuery error, a seat list that does not add up to `total_seats`, a missing day in `user_metrics` between the 30-day cutoff and the newest day, or a newest day more than 3 days old removes nothing and exits non-zero. More than 10 % of seats in one run aborts with no removals.
 - Team-assigned seats and seats pending cancellation are never removed. Removals go one user at a time through `DELETE /orgs/navikt/copilot/billing/selected_users` and stop at the first error, logging how many went through.
-- It is a dry run unless `SEAT_CLEANUP_REMOVE` is `true`. Info logs hold counts only; logins appear at debug level.
+- It is a dry run unless `SEAT_CLEANUP_REMOVE` is exactly `true` and `NAIS_CLUSTER_NAME` is `prod-gcp`; dev never removes. Each real removal is logged at info with login and reason. Dry-run logins appear only at debug.
 
 copilot-api validates the Azure AD JWT (signature, issuer, audience, expiry) and checks the `azp` claim against the pre-authorized apps list. It fails closed if that list is empty.
 
