@@ -280,7 +280,7 @@
       "displayName": "Dockerfile Standards",
       "description": "Multi-stage builds, distroless base images, layer caching, non-root.",
       "filePath": "instructions/docker.instructions.md",
-      "contentHash": "d29c19982baad0d4212ad124e38ba4d4eb4c5ad04049580555bd64ccd0f5e060",
+      "contentHash": "3301a7f3360d0daf54a1ea143e77ec80e628903c9fd6994f39dca6cc700b723f",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/docker.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/docker.instructions.md"
     },
@@ -296,7 +296,7 @@
         "infrastructure"
       ],
       "filePath": "instructions/github-actions.instructions.md",
-      "contentHash": "6799f9ac75b7806eb5c0a70542ebdd41d321d546bc51b9efdc633834122af020",
+      "contentHash": "d8f0001b66f37ea24534d26bb704b37c5f56d2c67fa81486db50256a914de844",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/github-actions.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/github-actions.instructions.md"
     },
@@ -853,7 +853,7 @@
       "displayName": "nav-dekoratoren",
       "description": "Integrer, konfigurer og revider Nav Dekoratøren – felles header og footer for nav.no-applikasjoner",
       "filePath": "skills/nav-dekoratoren/SKILL.md",
-      "contentHash": "3f5ec888d70bf87fb4127015334db5d8cf98840c22a93271b85e0d7f29afda51",
+      "contentHash": "471e3cce325e016d5f9944eba0889ff8f1837250db876b7e9d85770b6c773bb5",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nav-dekoratoren/SKILL.md",
       "references": [
@@ -885,7 +885,7 @@
       "displayName": "nav-plan",
       "description": "Arkitekturplanlegging med beslutningstrær for auth, kommunikasjon, database, Nais-konfigurasjon og moderniseringsmønstre",
       "filePath": "skills/nav-plan/SKILL.md",
-      "contentHash": "2417a4df28cfa4d4158726442162dad7f889cfa69a644ac80fef9990b778aa44",
+      "contentHash": "fe825f79eda47ac64da5c49176d927fd017d3461ae69fc0007359b2dad12fc54",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nav-plan/SKILL.md",
       "references": [
@@ -993,7 +993,7 @@
       "displayName": "playwright-testing",
       "description": "Generer og kjør Playwright E2E-tester for webapplikasjoner med page objects, auth fixtures og tilgjengelighetstester",
       "filePath": "skills/playwright-testing/SKILL.md",
-      "contentHash": "140d1b9aa77d47b7802872d04db78b2b543a44a919f49382a65822bfaa24d62d",
+      "contentHash": "e943357fcf54863a0f2632104a2808eb2e7deb32bee7d89b6a954899d110f2eb",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/playwright-testing/SKILL.md"
     },
