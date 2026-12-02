@@ -6,7 +6,7 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner, pro
 
 ### Kotlin-eksempler flyttet til skillen `kotlin-patterns`
 
-- **`kotlin.instructions.md`**: Fila er kortet fra 741 til 112 linjer. Alle harde regler for Ktor, Spring Boot og begge står fortsatt i fila. Eksempelkoden ligger i den nye skillen `kotlin-patterns`, i `references/ktor.md` og `references/spring.md`. Instruksjonen sier hvilken referanse du skal lese for hvert rammeverk. Mangler skillen, kjør `nav-pilot install` (#3180).
+- **`kotlin.instructions.md`**: Fila er kortet ned fra 741 til 111 linjer. Alle harde regler står fortsatt i fila: de for Ktor, de for Spring Boot og de felles. Eksempelkoden ligger i den nye skillen `kotlin-patterns`, i `references/ktor.md` og `references/spring.md`. Instruksjonen sier hvilken referanse du skal lese for hvert rammeverk. Mangler skillen, kjør `nav-pilot install` (#3180).
 
 ### Rettelser i agenter, skills og prompts
 
