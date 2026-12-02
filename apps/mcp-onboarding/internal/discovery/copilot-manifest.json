@@ -296,7 +296,7 @@
         "infrastructure"
       ],
       "filePath": "instructions/github-actions.instructions.md",
-      "contentHash": "33a43d0f41b956d5b31b95ad43d05de70cd515b986ca6c8e30c319bdd6a16da4",
+      "contentHash": "d8f0001b66f37ea24534d26bb704b37c5f56d2c67fa81486db50256a914de844",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/github-actions.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/github-actions.instructions.md"
     },

@@ -18,7 +18,7 @@ Usage: `gh actions-lock .github/workflows/myWorkflow.yaml`
 ```yaml
 # Example on pinning actions to a commit SHA:
 - uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
-- uses: nais/deploy/actions/deploy@bf80eb8dba46797adb4909901e629bca8595a027 # v2
+- uses: nais/deploy/actions/deploy@427e29c94d911626a023a76f402f6dcae1f840b7 # v3
 ```
 
 ## Minimal Permissions
