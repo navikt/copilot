@@ -23,7 +23,7 @@ spec:
     - secret: copilot-api
   env:
     - name: "LOG_LEVEL"
-      value: "{{log_level}}"
+      value: "INFO"
     - name: "GITHUB_ORG"
       value: "navikt"
     - name: "COPILOT_METRICS_DATASET"

@@ -812,6 +812,7 @@ type SeatListing struct {
 	LastActivityAt          *time.Time `json:"last_activity_at"`
 	PendingCancellationDate *string    `json:"pending_cancellation_date"`
 	Assignee                struct {
+		ID    int64  `json:"id"`
 		Login string `json:"login"`
 	} `json:"assignee"`
 	// Non-nil when the seat comes from a team; selected_users cannot remove those.

@@ -165,7 +165,7 @@ func TestGetRepositoryContributorsPinsOwner(t *testing.T) {
 
 func TestListCopilotSeats(t *testing.T) {
 	pages := map[string]string{
-		"1": `{"total_seats":2,"seats":[{"created_at":"2026-01-01T00:00:00Z","assignee":{"login":"a"}}]}`,
+		"1": `{"total_seats":2,"seats":[{"created_at":"2026-01-01T00:00:00Z","assignee":{"id":1,"login":"a"}}]}`,
 		"2": `{"total_seats":2,"seats":[{"created_at":"2026-01-01T00:00:00Z","last_activity_at":"2026-11-01T00:00:00Z","assignee":{"login":"b"},"assigning_team":{"slug":"t"}}]}`,
 		"3": `{"total_seats":2,"seats":[]}`,
 	}
@@ -186,7 +186,7 @@ func TestListCopilotSeats(t *testing.T) {
 		token: "inst", tokenExpiry: time.Now().Add(time.Hour)}
 
 	seats, err := g.ListCopilotSeats(context.Background())
-	if err != nil || len(seats) != 2 || seats[1].AssigningTeam == nil || seats[1].LastActivityAt == nil || seats[0].LastActivityAt != nil {
+	if err != nil || len(seats) != 2 || seats[1].AssigningTeam == nil || seats[1].LastActivityAt == nil || seats[0].LastActivityAt != nil || seats[0].Assignee.ID != 1 {
 		t.Fatalf("seats=%+v err=%v", seats, err)
 	}
 	short = true

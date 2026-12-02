@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	bqstore "github.com/navikt/copilot/apps/copilot-api/internal/bigquery"
 	"github.com/navikt/copilot/apps/copilot-api/internal/github"
 )
 
@@ -15,9 +16,13 @@ var now = time.Date(2026, 12, 2, 6, 0, 0, 0, time.UTC)
 
 func daysAgo(n int) time.Time { return now.AddDate(0, 0, -n) }
 
+var nextID int64 = 1000
+
 func seat(login string, created time.Time, last *time.Time) github.SeatListing {
 	s := github.SeatListing{CreatedAt: created, LastActivityAt: last}
 	s.Assignee.Login = login
+	nextID++
+	s.Assignee.ID = nextID
 	return s
 }
 
@@ -30,8 +35,17 @@ func padded(seats ...github.SeatListing) []github.SeatListing {
 	return seats
 }
 
-func fresh() Activity {
-	return Activity{LatestDay: daysAgo(1).Format(time.DateOnly), LastActive: map[string]string{}}
+// days returns every day from 40 to newest days ago.
+func days(newest int) []string {
+	var d []string
+	for i := 40; i >= newest; i-- {
+		d = append(d, daysAgo(i).Format(time.DateOnly))
+	}
+	return d
+}
+
+func fresh() bqstore.SeatActivity {
+	return bqstore.SeatActivity{Days: days(1), LastActive: map[string]string{}}
 }
 
 func TestSelectGitHubActivityBoundaries(t *testing.T) {
@@ -56,8 +70,9 @@ func TestSelectBigQueryActivityBoundaries(t *testing.T) {
 		remove bool
 	}{{29, false}, {30, false}, {31, true}} {
 		act := fresh()
-		act.LastActive["u"] = daysAgo(tc.days).Format(time.DateOnly)
-		p, err := Select(now, padded(seat("U", daysAgo(400), nil)), act) // login case differs
+		s := seat("renamed", daysAgo(400), nil)
+		act.LastActive[fmt.Sprint(s.Assignee.ID)] = daysAgo(tc.days).Format(time.DateOnly) // joined on ID, not login
+		p, err := Select(now, padded(s), act)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -99,17 +114,31 @@ func TestSelectSkipsTeamAndPending(t *testing.T) {
 	}
 }
 
-func TestSelectAbortsOnMissingOrStaleData(t *testing.T) {
+func TestSelectAbortsOnMissingStaleOrIncompleteData(t *testing.T) {
 	seats := padded(seat("u", daysAgo(400), nil))
-	for name, latest := range map[string]string{
-		"missing": "", "garbage": "x", "4 days old": daysAgo(4).Format(time.DateOnly),
+	hole := days(1)
+	hole = append(hole[:20], hole[21:]...) // drops 20 days ago, inside the window
+	for name, d := range map[string][]string{
+		"missing": nil, "garbage": {"x"}, "4 days old": days(4), "hole in window": hole,
 	} {
-		if _, err := Select(now, seats, Activity{LatestDay: latest}); err == nil {
+		if _, err := Select(now, seats, bqstore.SeatActivity{Days: d}); err == nil {
 			t.Errorf("%s: want error", name)
 		}
 	}
-	if _, err := Select(now, seats, Activity{LatestDay: daysAgo(3).Format(time.DateOnly)}); err != nil {
+	if _, err := Select(now, seats, bqstore.SeatActivity{Days: days(3)}); err != nil {
 		t.Errorf("3 days old: %v", err)
+	}
+	early := append([]string{daysAgo(50).Format(time.DateOnly)}, days(1)...) // hole before the window is fine
+	early = append(early[:2], early[3:]...)
+	if _, err := Select(now, seats, bqstore.SeatActivity{Days: early}); err != nil {
+		t.Errorf("hole before window: %v", err)
+	}
+}
+
+func TestSelectAbortsOnSeatWithoutLogin(t *testing.T) {
+	s := seat("", daysAgo(400), nil)
+	if _, err := Select(now, padded(s), fresh()); err == nil {
+		t.Fatal("want error for seat without login")
 	}
 }
 

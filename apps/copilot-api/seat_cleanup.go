@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"time"
@@ -13,12 +13,35 @@ import (
 	"github.com/navikt/copilot/apps/copilot-api/internal/seatcleanup"
 )
 
-// runSeatCleanup is the --seat-cleanup NaisJob. It removes seats only when
-// SEAT_CLEANUP_REMOVE is exactly "true"; anything else is a dry run.
+// removalEnabled is true only for SEAT_CLEANUP_REMOVE exactly "true" in
+// prod-gcp; everything else is a dry run, and why says which.
+func removalEnabled(flag, cluster string) (ok bool, why string) {
+	switch {
+	case flag != "true":
+		return false, "SEAT_CLEANUP_REMOVE is not \"true\""
+	case cluster != "prod-gcp":
+		return false, "removal only runs in prod-gcp"
+	}
+	return true, "SEAT_CLEANUP_REMOVE is \"true\" in prod-gcp"
+}
+
+// unassignResult accepts a removal only when GitHub cancelled exactly one seat.
+func unassignResult(res *github.UnassignResult, err error) error {
+	if err != nil {
+		return err
+	}
+	if res == nil || res.SeatsCancelled != 1 {
+		return fmt.Errorf("GitHub cancelled %v seats, want 1", res)
+	}
+	return nil
+}
+
+// runSeatCleanup is the --seat-cleanup NaisJob.
 func runSeatCleanup(cfg *config.Config) int {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
-	remove := os.Getenv("SEAT_CLEANUP_REMOVE") == "true"
+	remove, why := removalEnabled(os.Getenv("SEAT_CLEANUP_REMOVE"), os.Getenv("NAIS_CLUSTER_NAME"))
+	slog.Info("Seat cleanup mode", "dry_run", !remove, "why", why)
 
 	gh, err := github.New(cfg.GitHubOrg, cfg.GitHubAppID, cfg.GitHubAppPrivateKey, cfg.GitHubInstallationID)
 	if err != nil {
@@ -41,22 +64,18 @@ func runSeatCleanup(cfg *config.Config) int {
 		slog.Error("Seat cleanup aborted: list seats", "error", err)
 		return 1
 	}
-	latest, last, err := bq.GetSeatActivity(ctx)
+	act, err := bq.GetSeatActivity(ctx)
 	if err != nil {
 		slog.Error("Seat cleanup aborted: read activity", "error", err)
 		return 1
 	}
-	return seatCleanup(ctx, time.Now(), seats, seatcleanup.Activity{LatestDay: latest, LastActive: last}, remove,
+	return seatCleanup(ctx, time.Now(), seats, *act, remove,
 		func(ctx context.Context, login string) error {
-			res, err := gh.UnassignUserFromCopilot(ctx, login)
-			if err == nil && res.SeatsCancelled != 1 {
-				err = errors.New("GitHub cancelled no seat")
-			}
-			return err
+			return unassignResult(gh.UnassignUserFromCopilot(ctx, login))
 		})
 }
 
-func seatCleanup(ctx context.Context, now time.Time, seats []github.SeatListing, act seatcleanup.Activity, remove bool,
+func seatCleanup(ctx context.Context, now time.Time, seats []github.SeatListing, act bqstore.SeatActivity, remove bool,
 	unassign func(context.Context, string) error) int {
 	plan, err := seatcleanup.Select(now, seats, act)
 	if err != nil {
@@ -65,11 +84,11 @@ func seatCleanup(ctx context.Context, now time.Time, seats []github.SeatListing,
 	}
 	slog.Info("Seat cleanup plan", "dry_run", !remove, "seats", plan.Total, "unused", len(plan.Remove),
 		"active", plan.Active, "new", plan.New, "team_assigned_skipped", plan.Team, "pending_cancellation", plan.Pending,
-		"activity_latest_day", act.LatestDay)
-	for _, login := range plan.Remove {
-		slog.Debug("Seat cleanup: unused seat", "login", login)
-	}
+		"activity_days", len(act.Days))
 	if !remove {
+		for _, login := range plan.Remove {
+			slog.Debug("Seat cleanup: would remove", "login", login)
+		}
 		return 0
 	}
 	n, err := seatcleanup.Remove(ctx, plan.Remove, unassign)
