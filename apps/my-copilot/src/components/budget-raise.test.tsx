@@ -60,6 +60,9 @@ describe("BudgetRaisePage", () => {
     expect(screen.getByText(/Du har brukt 120 USD av 150 USD/)).toBeInTheDocument();
     expect(screen.getByText(/Du kan fylle på 4 ganger til/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Fyll på 150 USD" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Fortell mer (valgfritt)")).toHaveAccessibleDescription(
+      /Ikke skriv personopplysninger eller saksopplysninger, for teksten lagres med påfyllet\./
+    );
   });
 
   it("shows stat boxes and says when the saved team has been left", async () => {
