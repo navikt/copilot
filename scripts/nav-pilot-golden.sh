@@ -904,6 +904,8 @@ if [[ -n "$SKILLS" ]]; then
 fi
 
 if [[ "$CLIENT" == opencode ]]; then
+  # Before the conversion below, so a linked skill fails fast.
+  for d in "$REPO_ROOT"/skills/*; do check_skill "$(basename "$d")"; done
   OC_CFG="$WORKDIR/opencode-config/opencode"
   mkdir -p "$OC_CFG/agents" "$OC_CFG/skills"
   # nav-pilot's own transform (export.go), so the tools allowlist becomes the
@@ -915,7 +917,6 @@ if [[ "$CLIENT" == opencode ]]; then
     || fail_preflight "could not convert $PERSONA for OpenCode" "Run: (cd cli/nav-pilot && go run ./internal/cmd/golden-opencode-agent $PERSONA $LAUNCH_NAME)"
   grep -q '^mode: primary$' "$OC_CFG/agents/$LAUNCH_NAME.md" \
     || fail_preflight "the converted OpenCode persona is not a primary agent" ""
-  for d in "$REPO_ROOT"/skills/*; do check_skill "$(basename "$d")"; done
   cp -R "$REPO_ROOT"/skills/* "$OC_CFG/skills/"
   SKILLS_DESC="every skill, in the OpenCode config"
   if $WITH_INSTRUCTIONS; then

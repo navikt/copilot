@@ -1052,24 +1052,42 @@ EOF
 }
 
 # A link in a skill could copy files from outside the checkout into the
-# workspace. Both forms stop preflight: a linked file and a linked directory.
-# The test skills live in the checkout's skills/ for one run and are removed
-# right after, pass or fail.
-@test "skills: a symlinked file or skill directory stops preflight" {
-  local base="$BATS_TEST_DIRNAME/../skills" f="zz-golden-linkfile-$$" d="zz-golden-linkdir-$$"
-  mkdir -p "$base/$f" "$BATS_TEST_TMPDIR/real"
-  echo x >"$base/$f/SKILL.md"
+# workspace. Both forms stop preflight, a linked file and a linked directory,
+# on the Copilot path and on the OpenCode path. The skills live in a minimal
+# copy of the repo under BATS_TEST_TMPDIR (REPO_ROOT follows the script), so
+# the checkout's skills/ is never touched.
+link_repo() {
+  R="$BATS_TEST_TMPDIR/repo"
+  mkdir -p "$R/skills/$1" "$BATS_TEST_TMPDIR/real"
+  cp -R "$BATS_TEST_DIRNAME" "$R/scripts"
+  cp -R "$BATS_TEST_DIRNAME/../agents" "$BATS_TEST_DIRNAME/../instructions" "$R/"
+  echo x >"$R/skills/$1/SKILL.md"
   echo x >"$BATS_TEST_TMPDIR/real/SKILL.md"
-  ln -s "$BATS_TEST_TMPDIR/real/SKILL.md" "$base/$f/extra.md"
-  run bash "$SCRIPT" --suite review --skills --dry-run
-  rm -rf "${base:?}/$f"
+  ln -s "$BATS_TEST_TMPDIR/real/SKILL.md" "$R/skills/$1/extra.md"
+}
+
+@test "skills: a symlinked file or skill directory stops preflight" {
+  link_repo linkfile
+  run bash "$R/scripts/nav-pilot-golden.sh" --suite review --skills --dry-run
   [ "$status" -eq 2 ]
-  [[ "$output" == *"symlink in skill '$f'"* ]]
-  ln -s "$BATS_TEST_TMPDIR/real" "$base/$d"
-  run bash "$SCRIPT" --suite review --skills --dry-run
-  rm -f "${base:?}/$d"
+  [[ "$output" == *"symlink in skill 'linkfile'"* ]]
+  rm -rf "$R/skills/linkfile"
+  ln -s "$BATS_TEST_TMPDIR/real" "$R/skills/linkdir"
+  run bash "$R/scripts/nav-pilot-golden.sh" --suite review --skills --dry-run
   [ "$status" -eq 2 ]
-  [[ "$output" == *"skill '$d' is a symlink"* ]]
+  [[ "$output" == *"skill 'linkdir' is a symlink"* ]]
+}
+
+@test "skills: OpenCode's copy of every skill stops on a link too" {
+  link_repo linkfile
+  run bash "$R/scripts/nav-pilot-golden.sh" --suite review --client opencode --model gpt-6-luna --dry-run
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"symlink in skill 'linkfile'"* ]]
+  rm -rf "$R/skills/linkfile"
+  ln -s "$BATS_TEST_TMPDIR/real" "$R/skills/linkdir"
+  run bash "$R/scripts/nav-pilot-golden.sh" --suite review --client opencode --model gpt-6-luna --dry-run
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"skill 'linkdir' is a symlink"* ]]
 }
 
 # OpenCode always loads every skill, so a selection is refused, not mislabelled.
