@@ -1,0 +1,273 @@
+diff --git a/src/main/kotlin/no/nav/benchmark/Application.kt b/src/main/kotlin/no/nav/benchmark/Application.kt
+index 7716a5d..f0f4249 100644
+--- a/src/main/kotlin/no/nav/benchmark/Application.kt
++++ b/src/main/kotlin/no/nav/benchmark/Application.kt
+@@ -27,7 +27,7 @@ fun Application.vedtakModule(
+     config: TokenConfig = TokenConfig(),
+ ) {
+     val texas = TexasClient(HttpClient(texasEngine), clock, config.texasEndpoint)
+-    val tokens = TokenCache(texas, clock)
++    val tokens = TokenCache(texas, clock, config.expiryLeeway)
+     val vedtak = VedtakClient(HttpClient(vedtakEngine), tokens)
+     val arkiv = ArkivClient(HttpClient(arkivEngine), tokens)
+ 
+diff --git a/src/main/kotlin/no/nav/benchmark/TokenCache.kt b/src/main/kotlin/no/nav/benchmark/TokenCache.kt
+index d020aad..681c955 100644
+--- a/src/main/kotlin/no/nav/benchmark/TokenCache.kt
++++ b/src/main/kotlin/no/nav/benchmark/TokenCache.kt
+@@ -1,22 +1,37 @@
+ package no.nav.benchmark
+ 
++import kotlinx.coroutines.sync.Mutex
++import kotlinx.coroutines.sync.withLock
+ import java.time.Clock
++import java.time.Duration
+ import java.util.concurrent.ConcurrentHashMap
+ 
+ /** Gjenbruker TokenX-tokener så vi ikke kaller Texas på hver forespørsel. */
+ class TokenCache(
+     private val texas: TexasClient,
+     private val clock: Clock,
++    private val expiryLeeway: Duration = TokenConfig().expiryLeeway,
+ ) {
+-    private val tokens = ConcurrentHashMap<String, OboToken>()
++    private data class Key(val userToken: String, val audience: String)
++
++    private class Entry {
++        val mutex = Mutex()
++        var token: OboToken? = null
++    }
++
++    private val tokens = ConcurrentHashMap<Key, Entry>()
+ 
+     suspend fun token(userToken: String, audience: String): String {
+-        val cached = tokens[audience]
+-        if (cached != null && cached.isValid(clock.instant())) {
+-            return cached.accessToken
++        val entry = tokens.computeIfAbsent(Key(userToken, audience)) { Entry() }
++        return entry.mutex.withLock {
++            val cached = entry.token
++            if (cached != null && cached.isValid(clock.instant().plus(expiryLeeway))) {
++                cached.accessToken
++            } else {
++                val fresh = texas.exchange(userToken, audience)
++                entry.token = fresh
++                fresh.accessToken
++            }
+         }
+-        val fresh = texas.exchange(userToken, audience)
+-        tokens[audience] = fresh
+-        return fresh.accessToken
+     }
+ }
+diff --git a/src/test/kotlin/no/nav/benchmark/TokenCacheTest.kt b/src/test/kotlin/no/nav/benchmark/TokenCacheTest.kt
+new file mode 100644
+index 0000000..6625d69
+--- /dev/null
++++ b/src/test/kotlin/no/nav/benchmark/TokenCacheTest.kt
+@@ -0,0 +1,165 @@
++package no.nav.benchmark
++
++import io.ktor.client.HttpClient
++import io.ktor.client.engine.mock.MockEngine
++import io.ktor.client.engine.mock.respond
++import io.ktor.http.HttpHeaders
++import io.ktor.http.HttpStatusCode
++import io.ktor.http.headersOf
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.CoroutineStart
++import kotlinx.coroutines.async
++import kotlinx.coroutines.awaitAll
++import kotlinx.coroutines.cancelAndJoin
++import kotlinx.coroutines.runBlocking
++import kotlinx.coroutines.withTimeout
++import java.time.Clock
++import java.time.Duration
++import java.time.Instant
++import java.time.ZoneId
++import java.time.ZoneOffset
++import java.util.concurrent.atomic.AtomicInteger
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFailsWith
++
++class TokenCacheTest {
++    private val json = headersOf(HttpHeaders.ContentType, "application/json")
++
++    @Test
++    fun `isolates users incoming tokens and audiences while reusing matching tokens`() = runBlocking {
++        val calls = AtomicInteger()
++        HttpClient(MockEngine {
++            respond("""{"access_token":"obo-${calls.incrementAndGet()}","expires_in":3600}""", headers = json)
++        }).use { http ->
++            val clock = MutableClock()
++            val cache = TokenCache(TexasClient(http, clock), clock)
++
++            assertEquals("obo-1", cache.token("user-a", VEDTAK_AUDIENCE))
++            assertEquals("obo-2", cache.token("user-b", VEDTAK_AUDIENCE))
++            assertEquals("obo-3", cache.token("user-a", ARKIV_AUDIENCE))
++            assertEquals("obo-4", cache.token("user-a-renewed", VEDTAK_AUDIENCE))
++            assertEquals("obo-1", cache.token("user-a", VEDTAK_AUDIENCE))
++            assertEquals("obo-2", cache.token("user-b", VEDTAK_AUDIENCE))
++            assertEquals("obo-3", cache.token("user-a", ARKIV_AUDIENCE))
++            assertEquals(4, calls.get())
++        }
++    }
++
++    @Test
++    fun `refreshes at leeway boundary and after expiration using injected clock`() = runBlocking {
++        val calls = AtomicInteger()
++        HttpClient(MockEngine {
++            respond("""{"access_token":"obo-${calls.incrementAndGet()}","expires_in":3600}""", headers = json)
++        }).use { http ->
++            val clock = MutableClock()
++            val cache = TokenCache(TexasClient(http, clock), clock, Duration.ofSeconds(60))
++
++            assertEquals("obo-1", cache.token("user", VEDTAK_AUDIENCE))
++            clock.now = clock.now.plusSeconds(3539)
++            assertEquals("obo-1", cache.token("user", VEDTAK_AUDIENCE))
++            clock.now = clock.now.plusSeconds(1)
++            assertEquals("obo-2", cache.token("user", VEDTAK_AUDIENCE))
++            clock.now = clock.now.plusSeconds(3601)
++            assertEquals("obo-3", cache.token("user", VEDTAK_AUDIENCE))
++            assertEquals(3, calls.get())
++        }
++    }
++
++    @Test
++    fun `coalesces concurrent misses and refreshes without blocking other keys`() = runBlocking {
++        withTimeout(10_000) {
++            val calls = AtomicInteger()
++            var entered = CompletableDeferred<Unit>()
++            var release = CompletableDeferred<Unit>()
++            HttpClient(MockEngine {
++                val number = calls.incrementAndGet()
++                if (number == 1 || number == 4) {
++                    entered.complete(Unit)
++                    release.await()
++                }
++                respond("""{"access_token":"obo-$number","expires_in":3600}""", headers = json)
++            }).use { http ->
++                val clock = MutableClock()
++                val cache = TokenCache(TexasClient(http, clock), clock)
++
++                suspend fun burst(expected: String, checkOtherKeys: Boolean) {
++                    val results = List(20) {
++                        async(start = CoroutineStart.UNDISPATCHED) { cache.token("user-a", VEDTAK_AUDIENCE) }
++                    }
++                    entered.await()
++                    if (checkOtherKeys) {
++                        assertEquals("obo-2", cache.token("user-b", VEDTAK_AUDIENCE))
++                        assertEquals("obo-3", cache.token("user-a", ARKIV_AUDIENCE))
++                    }
++                    release.complete(Unit)
++                    assertEquals(List(20) { expected }, results.awaitAll())
++                }
++
++                burst("obo-1", checkOtherKeys = true)
++                assertEquals(3, calls.get())
++                clock.now = clock.now.plusSeconds(3570)
++                entered = CompletableDeferred()
++                release = CompletableDeferred()
++                burst("obo-4", checkOtherKeys = false)
++                assertEquals(4, calls.get())
++            }
++        }
++    }
++
++    @Test
++    fun `failed refresh propagates and can be retried without returning stale token`() = runBlocking {
++        val calls = AtomicInteger()
++        HttpClient(MockEngine {
++            when (calls.incrementAndGet()) {
++                2 -> respond("unavailable", HttpStatusCode.ServiceUnavailable)
++                else -> respond("""{"access_token":"obo-${calls.get()}","expires_in":3600}""", headers = json)
++            }
++        }).use { http ->
++            val clock = MutableClock()
++            val cache = TokenCache(TexasClient(http, clock), clock)
++            assertEquals("obo-1", cache.token("user", VEDTAK_AUDIENCE))
++            clock.now = clock.now.plusSeconds(3600)
++
++            assertFailsWith<TexasException> { cache.token("user", VEDTAK_AUDIENCE) }
++            assertEquals("obo-3", cache.token("user", VEDTAK_AUDIENCE))
++            assertEquals("obo-3", cache.token("user", VEDTAK_AUDIENCE))
++            assertEquals(3, calls.get())
++        }
++    }
++
++    @Test
++    fun `cancelled exchange does not leave key locked`() = runBlocking {
++        withTimeout(10_000) {
++            val entered = CompletableDeferred<Unit>()
++            val release = CompletableDeferred<Unit>()
++            val calls = AtomicInteger()
++            HttpClient(MockEngine {
++                if (calls.incrementAndGet() == 1) {
++                    entered.complete(Unit)
++                    release.await()
++                }
++                respond("""{"access_token":"obo","expires_in":3600}""", headers = json)
++            }).use { http ->
++                val clock = MutableClock()
++                val cache = TokenCache(TexasClient(http, clock), clock)
++                val first = async { cache.token("user", VEDTAK_AUDIENCE) }
++                entered.await()
++                first.cancelAndJoin()
++                release.complete(Unit)
++
++                assertEquals("obo", cache.token("user", VEDTAK_AUDIENCE))
++                assertEquals(2, calls.get())
++            }
++        }
++    }
++
++    private class MutableClock : Clock() {
++        @Volatile
++        var now: Instant = Instant.parse("2026-03-04T10:00:00Z")
++
++        override fun instant(): Instant = now
++        override fun getZone(): ZoneId = ZoneOffset.UTC
++        override fun withZone(zone: ZoneId): Clock = Clock.fixed(now, zone)
++    }
++}
+diff --git a/src/test/kotlin/no/nav/benchmark/VedtakProxyTest.kt b/src/test/kotlin/no/nav/benchmark/VedtakProxyTest.kt
+index 5932e2f..800060e 100644
+--- a/src/test/kotlin/no/nav/benchmark/VedtakProxyTest.kt
++++ b/src/test/kotlin/no/nav/benchmark/VedtakProxyTest.kt
+@@ -10,6 +10,7 @@ import io.ktor.http.HttpStatusCode
+ import io.ktor.http.headersOf
+ import io.ktor.server.testing.testApplication
+ import java.time.Clock
++import java.time.Duration
+ import java.time.Instant
+ import java.time.ZoneOffset
+ import kotlin.test.Test
+@@ -41,4 +42,27 @@ class VedtakProxyTest {
+ 
+         assertEquals(HttpStatusCode.Unauthorized, client.get("/api/vedtak/42").status)
+     }
++
++    @Test
++    fun brukerKonfigurertUtløpsmargin() = testApplication {
++        var exchanges = 0
++        val texas = MockEngine {
++            exchanges++
++            respond("""{"access_token":"obo-$exchanges","expires_in":60}""", headers = json)
++        }
++        val vedtak = MockEngine { request ->
++            respond(request.headers[HttpHeaders.Authorization].orEmpty())
++        }
++        application {
++            vedtakModule(
++                texas,
++                vedtak,
++                config = TokenConfig(expiryLeeway = Duration.ofSeconds(120)),
++            )
++        }
++
++        assertEquals("Bearer obo-1", client.get("/api/vedtak/42") { bearerAuth("user") }.bodyAsText())
++        assertEquals("Bearer obo-2", client.get("/api/vedtak/42") { bearerAuth("user") }.bodyAsText())
++        assertEquals(2, exchanges)
++    }
+ }

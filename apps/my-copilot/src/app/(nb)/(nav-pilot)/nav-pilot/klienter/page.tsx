@@ -619,7 +619,7 @@ export default function Klienter() {
             </a>
             ). Så lenge lista over tillatte leverandører som nav-pilot setter ved oppstart gjelder, må modellen være en
             GitHub Copilot-modell eller den lokale modellen. Utvidelser og konfig som endres senere, er ikke dekket.
-            Valget kan gi en dyrere modell og flere premiumforespørsler. Betyr kostnaden noe, sjekk hvilken modell
+            Valget kan gi en dyrere modell og høyere forbruk av AI Credits. Betyr kostnaden noe, sjekk hvilken modell
             underagenten kjører på, og skriv i oppdraget at modellen ikke skal byttes. Lager du agentpakker: modellen du
             setter i agentfila, er et råd, ikke en garanti.
           </li>

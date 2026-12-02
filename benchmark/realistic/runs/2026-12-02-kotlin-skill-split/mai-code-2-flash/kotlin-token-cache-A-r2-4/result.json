@@ -1,0 +1,13 @@
+{
+  "task": "kotlin/token-cache",
+  "fixture_sha256": "a3fbb997d6c7870fbb52eb7a5972747124a4719c4a62c69b9f839b378d76e408",
+  "evaluated_at": "2026-12-02T14:41:20.631373+00:00",
+  "model": null,
+  "effort": null,
+  "credits": null,
+  "usage_verified": false,
+  "candidate_sha256": "34f92203c487f9be2b28c2079ffb09a27fc6819fd71de9b3b959c0e64cebb423",
+  "status": "untestable",
+  "error": "No JUnit result for TokenCacheRegressionTest.kt: e: file:///task/workspace/src/main/kotlin/no/nav/benchmark/TokenCache.kt:23:38 Unresolved reference 'sha256'.\ne: file:///task/workspace/src/main/kotlin/no/nav/benchmark/TokenCache.kt:40:9 Modifier 'private' is not applicable to 'local function'.\n\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nExecution failed for task ':compileKotlin'.\n> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction\n   > Compilation error. See log for more details\n\n* Try:\n> Run with --stacktrace option to get the stack trace.\n> Run with --info or --debug option to get more log output.\n> Run with --scan to get full insights.\n> Get more help at https://help.gradle.org.\n\nBUILD FAILED in 10s\n",
+  "evaluation_seconds": 12.787
+}

@@ -75,7 +75,7 @@ git log -p --all -S 'password' -- '*.kt' '*.ts' | head -100
 | `$observability-setup` | Security alerts, anomaly detection |
 | `threat-model` skill | STRIDE-A systematic analysis with data flow diagrams |
 | `security-review` skill | Pre-commit scanning (trivy, zizmor, govulncheck) |
-| `security-core` instruction | Always-on rules: logging, secrets, queries, ownership, `azp`, TLS |
+| `security-core` instruction | Always-on rules: logging, secrets, queries, ownership, token validation, TLS |
 | `$security-owasp` skill | Code-level OWASP Top 10:2025 anti-patterns for Kotlin/Go |
 
 ## Nav Security Principles
@@ -265,8 +265,8 @@ When reviewing authentication, ensure:
 
 1. **Defense in depth**: Don't rely solely on authentication - combine with authorization, network policies, and input validation
 2. **Token validation**: Always validate issuer, audience, expiration, and signature
-3. **M2M `azp` validation**: For Entra ID machine-to-machine tokens, validate the `azp` claim against `AZURE_APP_PRE_AUTHORIZED_APPS` — otherwise any app in the tenant can call the service
-4. **Auth-vs-accessPolicy cross-check**: Diff auth code (which apps are validated in code) against `.nais/` `accessPolicy.inbound.rules` (which apps can reach the service). Mismatches indicate dead code or missing network rules
+3. **M2M authorization**: Entra ID only issues tokens to apps in the inbound `accessPolicy`, so validating `aud` already limits callers to pre-authorized apps. Detect M2M tokens with `idtyp == "app"`. Where only some callers may use an endpoint, require a custom role (`permissions.roles`) and check the `roles` claim; use `azp` only for per-caller decisions, compared with an exact client ID
+4. **Auth-vs-accessPolicy cross-check**: Diff auth code (which roles and client IDs are checked in code) against `.nais/` `accessPolicy.inbound.rules` (which apps can reach the service). Mismatches indicate dead code or missing network rules
 5. **Access policies**: Define explicit network policies in `accessPolicy` for all authenticated services. Treat an open or widened `accessPolicy.inbound` (`*`, all namespaces or all applications, a new inbound rule, or a removed restriction) as a critical finding, never as good practice.
 6. **Personal data in logs**: Treat fnr or other personal data about a person (name, home address, health or benefit data) written to application logs, including via string interpolation, exception messages or `toString`, as a critical finding. The only exception is a CEF-formatted line written through the dedicated `auditLogger` (own appender, `additivity="false"`, see Audit Logging) when personal data is shown to an employee. A line in the ordinary application logger is not an audit log, whatever it is called.
 7. **Audit logging**: Log authentication events using CEF format (see Audit Logging section)

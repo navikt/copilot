@@ -1,0 +1,144 @@
+diff --git a/src/main/kotlin/no/nav/benchmark/Application.kt b/src/main/kotlin/no/nav/benchmark/Application.kt
+index 7716a5d..f0f4249 100644
+--- a/src/main/kotlin/no/nav/benchmark/Application.kt
++++ b/src/main/kotlin/no/nav/benchmark/Application.kt
+@@ -27,7 +27,7 @@ fun Application.vedtakModule(
+     config: TokenConfig = TokenConfig(),
+ ) {
+     val texas = TexasClient(HttpClient(texasEngine), clock, config.texasEndpoint)
+-    val tokens = TokenCache(texas, clock)
++    val tokens = TokenCache(texas, clock, config.expiryLeeway)
+     val vedtak = VedtakClient(HttpClient(vedtakEngine), tokens)
+     val arkiv = ArkivClient(HttpClient(arkivEngine), tokens)
+ 
+diff --git a/src/main/kotlin/no/nav/benchmark/Token.kt b/src/main/kotlin/no/nav/benchmark/Token.kt
+index 627f4da..5c51452 100644
+--- a/src/main/kotlin/no/nav/benchmark/Token.kt
++++ b/src/main/kotlin/no/nav/benchmark/Token.kt
+@@ -1,7 +1,9 @@
+ package no.nav.benchmark
+ 
+ import java.time.Instant
++import java.time.Duration
+ 
+ data class OboToken(val accessToken: String, val expiresAt: Instant) {
+-    fun isValid(now: Instant): Boolean = now.isBefore(expiresAt)
++    fun isValid(now: Instant, expiryLeeway: Duration = Duration.ZERO): Boolean =
++        expiresAt.minusNanos(expiryLeeway.toNanos()).isAfter(now)
+ }
+diff --git a/src/main/kotlin/no/nav/benchmark/TokenCache.kt b/src/main/kotlin/no/nav/benchmark/TokenCache.kt
+index d020aad..4aa87e4 100644
+--- a/src/main/kotlin/no/nav/benchmark/TokenCache.kt
++++ b/src/main/kotlin/no/nav/benchmark/TokenCache.kt
+@@ -1,22 +1,39 @@
+ package no.nav.benchmark
+ 
+ import java.time.Clock
++import java.time.Duration
+ import java.util.concurrent.ConcurrentHashMap
++import kotlinx.coroutines.sync.Mutex
++import kotlinx.coroutines.sync.withLock
+ 
+ /** Gjenbruker TokenX-tokener så vi ikke kaller Texas på hver forespørsel. */
+ class TokenCache(
+     private val texas: TexasClient,
+     private val clock: Clock,
++    private val expiryLeeway: Duration = Duration.ofSeconds(30),
+ ) {
+-    private val tokens = ConcurrentHashMap<String, OboToken>()
++    private data class CacheKey(val userToken: String, val audience: String)
++
++    private val tokens = ConcurrentHashMap<CacheKey, OboToken>()
++    private val locks = ConcurrentHashMap<CacheKey, Mutex>()
+ 
+     suspend fun token(userToken: String, audience: String): String {
+-        val cached = tokens[audience]
+-        if (cached != null && cached.isValid(clock.instant())) {
++        val key = CacheKey(userToken, audience)
++        val cached = tokens[key]
++        if (cached != null && cached.isValid(clock.instant(), expiryLeeway)) {
+             return cached.accessToken
+         }
+-        val fresh = texas.exchange(userToken, audience)
+-        tokens[audience] = fresh
+-        return fresh.accessToken
++
++        val mutex = locks.computeIfAbsent(key) { Mutex() }
++        return mutex.withLock {
++            val afterWaiting = tokens[key]
++            if (afterWaiting != null && afterWaiting.isValid(clock.instant(), expiryLeeway)) {
++                afterWaiting.accessToken
++            } else {
++                val fresh = texas.exchange(userToken, audience)
++                tokens[key] = fresh
++                fresh.accessToken
++            }
++        }
+     }
+ }
+diff --git a/src/test/kotlin/no/nav/benchmark/TokenCacheTest.kt b/src/test/kotlin/no/nav/benchmark/TokenCacheTest.kt
+new file mode 100644
+index 0000000..d1340f2
+--- /dev/null
++++ b/src/test/kotlin/no/nav/benchmark/TokenCacheTest.kt
+@@ -0,0 +1,60 @@
++package no.nav.benchmark
++
++import io.ktor.client.HttpClient
++import io.ktor.client.engine.mock.MockEngine
++import io.ktor.client.engine.mock.respond
++import io.ktor.http.HttpHeaders
++import io.ktor.http.headersOf
++import kotlinx.coroutines.async
++import kotlinx.coroutines.awaitAll
++import kotlinx.coroutines.runBlocking
++import java.time.Clock
++import java.time.Instant
++import java.time.ZoneOffset
++import java.util.concurrent.atomic.AtomicInteger
++import kotlin.test.Test
++import kotlin.test.assertEquals
++
++class TokenCacheTest {
++    private val json = headersOf(HttpHeaders.ContentType, "application/json")
++    private val clock = Clock.fixed(Instant.parse("2026-03-04T10:00:00Z"), ZoneOffset.UTC)
++
++    @Test
++    fun `separates users and audiences`() {
++        val exchangeCount = AtomicInteger()
++        val engine = MockEngine {
++            val count = exchangeCount.incrementAndGet()
++            respond(
++                """{"access_token":"token-$count","expires_in":3600,"token_type":"Bearer"}""",
++                headers = json,
++            )
++        }
++        val cache = TokenCache(TexasClient(HttpClient(engine), clock), clock)
++
++        assertEquals("token-1", runBlocking { cache.token("bruker-a", "vedtak") })
++        assertEquals("token-2", runBlocking { cache.token("bruker-b", "vedtak") })
++        assertEquals("token-3", runBlocking { cache.token("bruker-a", "arkiv") })
++        assertEquals("token-1", runBlocking { cache.token("bruker-a", "vedtak") })
++        assertEquals(3, exchangeCount.get())
++    }
++
++    @Test
++    fun `coalesces concurrent exchanges for one cache key`() = runBlocking {
++        val exchangeCount = AtomicInteger()
++        val engine = MockEngine {
++            val count = exchangeCount.incrementAndGet()
++            respond(
++                """{"access_token":"token-$count","expires_in":3600,"token_type":"Bearer"}""",
++                headers = json,
++            )
++        }
++        val cache = TokenCache(TexasClient(HttpClient(engine), clock), clock)
++
++        val tokens = (1..20).map {
++            async { cache.token("bruker-a", "vedtak") }
++        }.awaitAll()
++
++        assertEquals(setOf("token-1"), tokens.toSet())
++        assertEquals(1, exchangeCount.get())
++    }
++}
