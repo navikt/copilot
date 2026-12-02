@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/multitracer"
@@ -31,6 +32,8 @@ func OpenDB(ctx context.Context, dsn string) (*DB, error) {
 	// pgx defaults to max(4, NumCPU), which is the node's cores. 10 per pod keeps
 	// 3 pods (2 replicas plus a rolling surge) at 30, well under max_connections 100 (#2893).
 	cfg.MaxConns = 10
+	cfg.ConnConfig.ConnectTimeout = 2 * time.Second
+	cfg.HealthCheckPeriod = 15 * time.Second
 	cfg.ConnConfig.Tracer = multitracer.New(store.PendingAudit, metrics.DBTracer{})
 	cfg.BeforeClose = store.PendingAudit.Forget
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)

@@ -14,6 +14,7 @@ import (
 	"github.com/charmbracelet/huh"
 	"github.com/navikt/copilot/cli/nav-pilot/internal/agentpakke"
 	providerpkg "github.com/navikt/copilot/cli/nav-pilot/internal/provider"
+	"github.com/navikt/copilot/cli/nav-pilot/internal/source"
 )
 
 // syncResult holds the outcome of a sync check for machine-readable output.
@@ -85,11 +86,12 @@ type syncPinBump struct {
 }
 
 type syncUpdate struct {
-	Path        string `json:"path"`
-	SourcePath  string `json:"-"` // resolved source path, not serialized
-	SourceRoot  string `json:"-"` // the checkout SourcePath is relative to
-	CurrentHash string `json:"current_hash"`
-	SourceHash  string `json:"source_hash"`
+	Path               string `json:"path"`
+	SourcePath         string `json:"-"` // resolved source path, not serialized
+	SourceRoot         string `json:"-"` // the checkout SourcePath is relative to
+	CurrentHash        string `json:"current_hash"`
+	SourceHash         string `json:"source_hash"`
+	PreserveClientKeys bool   `json:"-"` // keep client-owned frontmatter keys when applying
 }
 
 // errUpdatesAvailable is returned when sync finds updates but --apply is not set.
@@ -536,7 +538,7 @@ func syncScope(scope *InstallScope, ref, sourceRepo, adopted string, apply, json
 		}
 		if u != nil {
 			updates = append(updates, *u)
-			if sf.tracked != nil && !navPilotOwns(scope.RootDir, *sf.tracked) {
+			if sf.tracked != nil && !u.PreserveClientKeys && !navPilotOwns(scope.RootDir, *sf.tracked) {
 				editedPaths = append(editedPaths, sf.localPath)
 			}
 		}
@@ -1725,10 +1727,69 @@ func autoDetectSyncFiles(targetDir string, resolver *SourceResolver) ([]syncFile
 	return files, "", nil
 }
 
+// isClientOnlyAgentEdit reports whether a tracked agent file differs on disk
+// from what nav-pilot last installed only in client-owned frontmatter keys
+// ([source.ClientOwnedAgentFrontmatterKeys]).
+func isClientOnlyAgentEdit(rootDir string, f InstalledFile) bool {
+	if f.Status == fileStatusConflict || strings.HasSuffix(f.Path, "/") || !source.IsAgentFile(f.Path) {
+		return false
+	}
+	localFull := filepath.Join(rootDir, f.Path)
+	if err := source.CheckSymlink(localFull, rootDir); err != nil {
+		return false
+	}
+	rawHash, err := rawArtifactHash(localFull, false)
+	if err != nil || rawHash == f.Hash {
+		return false
+	}
+	data, err := os.ReadFile(localFull)
+	if err != nil {
+		return false
+	}
+	stripped, _, ok := source.ParseClientAgentFrontmatter(data)
+	if !ok {
+		return false
+	}
+	if f.BaseHash != "" {
+		return source.BytesHash(source.NormalizeMarkdown(stripped)) == f.BaseHash
+	}
+	// Legacy state file without BaseHash: matches when the originally installed
+	// file had no client-owned keys and the client added one.
+	if f.Hash == "" {
+		return false
+	}
+	return source.BytesHash(stripped) == f.Hash
+}
+
 // checkSyncFile compares a single file/dir between target and source.
 func checkSyncFile(targetDir, sourceDir string, sf syncFile) (*syncUpdate, error) {
 	localFull := filepath.Join(targetDir, sf.localPath)
 	sourceFull := filepath.Join(sourceDir, sf.sourcePath)
+
+	if sf.tracked != nil && isClientOnlyAgentEdit(targetDir, *sf.tracked) {
+		localData, err := os.ReadFile(localFull)
+		if err != nil {
+			return nil, fmt.Errorf("reading local: %w", err)
+		}
+		if strippedLocal, _, ok := source.ParseClientAgentFrontmatter(localData); ok {
+			localBase := source.BytesHash(source.NormalizeMarkdown(strippedLocal))
+			sourceBase, err := source.StrippedAgentHash(sourceFull)
+			if err != nil {
+				return nil, fmt.Errorf("hashing source: %w", err)
+			}
+			if localBase == sourceBase {
+				return nil, nil
+			}
+			return &syncUpdate{
+				Path:               sf.localPath,
+				SourcePath:         sf.sourcePath,
+				SourceRoot:         sourceDir,
+				CurrentHash:        localBase,
+				SourceHash:         sourceBase,
+				PreserveClientKeys: true,
+			}, nil
+		}
+	}
 
 	localHash, err := comparableArtifactHash(localFull, sf.isDir)
 	if err != nil {
@@ -1748,7 +1809,36 @@ func checkSyncFile(targetDir, sourceDir string, sf syncFile) (*syncUpdate, error
 func applySyncUpdate(scope *InstallScope, sourceDir string, u syncUpdate) error {
 	sourceFull := filepath.Join(sourceDir, u.SourcePath)
 	targetFull := filepath.Join(scope.RootDir, u.Path)
+	if u.PreserveClientKeys {
+		return copyAgentPreservingClientKeys(sourceFull, targetFull, scope.RootDir)
+	}
 	return copyArtifact(sourceFull, targetFull, scope.RootDir, strings.HasSuffix(u.Path, "/"))
+}
+
+// copyAgentPreservingClientKeys writes sourceFull to targetFull while keeping
+// the client-owned frontmatter keys from targetFull. When the source itself
+// sets a client-owned key (such as `model`), the client's value wins.
+func copyAgentPreservingClientKeys(sourceFull, targetFull, boundary string) error {
+	if fi, err := os.Lstat(sourceFull); err != nil {
+		return err
+	} else if fi.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("refusing to copy symlink: %s", sourceFull)
+	}
+	if fi, err := os.Lstat(targetFull); err != nil {
+		return err
+	} else if fi.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("refusing to read symlink: %s", targetFull)
+	}
+	sourceData, err := os.ReadFile(sourceFull)
+	if err != nil {
+		return err
+	}
+	localData, err := os.ReadFile(targetFull)
+	if err != nil {
+		return err
+	}
+	merged := source.MergeClientFrontmatter(sourceData, localData)
+	return source.WriteFileAtomic(targetFull, merged, boundary)
 }
 
 // updateScopedStateHashes updates the state file with new hashes after applying updates.
@@ -1758,21 +1848,33 @@ func updateScopedStateHashes(scope *InstallScope, updates []syncUpdate, revision
 		return nil // no state file, nothing to update
 	}
 
-	updateMap := make(map[string]bool)
+	updateMap := make(map[string]syncUpdate, len(updates))
 	for _, u := range updates {
-		updateMap[u.Path] = true
+		updateMap[u.Path] = u
 	}
 
 	for i, f := range state.Files {
-		if !updateMap[f.Path] {
+		u, ok := updateMap[f.Path]
+		if !ok {
 			continue
 		}
-		path := filepath.Join(scope.RootDir, f.Path)
-		hash, err := rawArtifactHash(path, strings.HasSuffix(f.Path, "/"))
+		isDir := strings.HasSuffix(f.Path, "/")
+		// When client-owned frontmatter keys were preserved, hash the source
+		// file so later syncs still recognize the client's keys as client-set.
+		hashPath := filepath.Join(scope.RootDir, f.Path)
+		if u.PreserveClientKeys && u.SourceRoot != "" && u.SourcePath != "" {
+			hashPath = filepath.Join(u.SourceRoot, u.SourcePath)
+		}
+		hash, err := rawArtifactHash(hashPath, isDir)
 		if err != nil {
 			continue
 		}
 		state.Files[i].Hash = hash
+		if !isDir && source.IsAgentFile(f.Path) {
+			if bh, err := source.StrippedAgentHash(hashPath); err == nil {
+				state.Files[i].BaseHash = bh
+			}
+		}
 		state.Files[i].Status = ""
 		// The revision this content came from, which is what a later sync needs
 		// to tell an edit from an older install (#729).
@@ -1822,6 +1924,11 @@ func clearResolvedConflicts(scope *InstallScope, resolver *SourceResolver, confl
 			rawHash, _ := rawArtifactHash(localFull, isDir)
 			if rawHash != "" {
 				state.Files[i].Hash = rawHash
+			}
+			if !isDir && source.IsAgentFile(f.Path) {
+				if bh, err := source.StrippedAgentHash(localFull); err == nil {
+					state.Files[i].BaseHash = bh
+				}
 			}
 		}
 	}

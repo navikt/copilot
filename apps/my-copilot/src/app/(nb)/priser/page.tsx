@@ -74,9 +74,9 @@ export default function PriserPage() {
                 konteksten passerer terskelen i navnet
               </li>
               <li>
-                <strong>Kampanjepris</strong> betyr at prisen i tabellen gjelder til datoen som står i merket, og så går
-                modellen tilbake til standardpris. GitHub oppgir ikke standardprisen. For GPT-5.6 Sol er kampanjen 50 %
-                av standardpris, så fra 4. september 2026 blir prisen etter alt å dømme $4.00 input og $20.00 output.
+                <strong>Kampanjepris</strong> betyr at prisen i tabellen gjelder til og med datoen i merket. Dagen etter
+                går tabellen over til ordinær pris dersom GitHub oppgir den i fotnoten; ellers merkes modellen med at
+                kampanjen er utløpt og at ordinær pris ikke er oppgitt.
               </li>
               <li>Opus er 67 % dyrere enn Sonnet. Bruk Opus kun for komplekse arkitekturbeslutninger</li>
             </BodyShort>
