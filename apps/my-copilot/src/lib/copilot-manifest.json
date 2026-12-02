@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T12:06:15.141Z",
+  "generatedAt": "2026-12-02T12:37:19.441Z",
   "items": [
     {
       "id": "accessibility-agent",
@@ -575,7 +575,7 @@
       "filePath": ".github/instructions/kotlin.instructions.md",
       "repoPath": "instructions/kotlin.instructions.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/kotlin.instructions.md",
-      "contentHash": "8b794f47dc475ecadee5b856be03487d527190b4dfc24076159d7fba6d7b2fe4",
+      "contentHash": "735268a574ea7d340827d0a0c883e8d161c988e39bc04330523e640b2fbb8756",
       "installUrl": "/install/instructions?url=vscode%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fkotlin.instructions.md",
       "insidersInstallUrl": "/install/instructions?url=vscode-insiders%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fkotlin.instructions.md",
       "applyTo": "**/*.kt",
@@ -1263,16 +1263,26 @@
     {
       "id": "kotlin-patterns",
       "name": "kotlin-patterns",
-      "description": "Kodeeksempler for Kotlin-backend i Nav. Ktor og Rapids & Rivers (io.ktor i build.gradle.kts) står i references/ktor.md; Spring Boot (org.springframework.boot) står i references/spring.md.",
+      "description": "Kodeeksempler for Kotlin-backend i Nav. Ktor og Rapids & Rivers står i references/ktor.md; Spring Boot står i references/spring.md.",
       "type": "skill",
       "domain": "backend",
       "filePath": "skills/kotlin-patterns/SKILL.md",
       "repoPath": "skills/kotlin-patterns/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/kotlin-patterns/SKILL.md",
-      "contentHash": "6b6657ad288dc182b0c5ac0b2eaea923a953a5e3fc5cbb3d51387b5fc8600ad6",
+      "contentHash": "0bda5a09f21abf67aece063e9c7d4926ef74603594a8e8589a4184852ef80e71",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["kotlin", "ktor", "rapids-rivers", "spring-boot", "backend"],
+      "examples": [
+        {
+          "prompt": "Legg til et nytt endepunkt i denne Ktor-tjenesten",
+          "scenario": "Ktor-mønstre fra references/ktor.md"
+        },
+        {
+          "prompt": "Lag en ny controller med ProblemDetail-feilhåndtering i Spring Boot-appen",
+          "scenario": "Spring Boot-mønstre fra references/spring.md"
+        }
+      ],
       "references": [
         {
           "path": "references/ktor.md",

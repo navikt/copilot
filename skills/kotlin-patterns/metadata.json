@@ -1,5 +1,5 @@
 {
-  "description": "Kodeeksempler for Kotlin-backend i Nav. Ktor og Rapids & Rivers (io.ktor i build.gradle.kts) står i references/ktor.md; Spring Boot (org.springframework.boot) står i references/spring.md.",
+  "description": "Kodeeksempler for Kotlin-backend i Nav. Ktor og Rapids & Rivers står i references/ktor.md; Spring Boot står i references/spring.md.",
   "domain": "backend",
   "tags": [
     "kotlin",
@@ -7,6 +7,16 @@
     "rapids-rivers",
     "spring-boot",
     "backend"
+  ],
+  "examples": [
+    {
+      "prompt": "Legg til et nytt endepunkt i denne Ktor-tjenesten",
+      "scenario": "Ktor-mønstre fra references/ktor.md"
+    },
+    {
+      "prompt": "Lag en ny controller med ProblemDetail-feilhåndtering i Spring Boot-appen",
+      "scenario": "Spring Boot-mønstre fra references/spring.md"
+    }
   ],
   "references": [
     "references/ktor.md",

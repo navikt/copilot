@@ -6,11 +6,10 @@ applyTo: "**/*.kt"
 
 Kotlin backend rules for Nav: Ktor and Rapids & Rivers, Spring Boot, database access, auth, testing, and error handling. The examples are in the `$kotlin-patterns` skill.
 
-**Pick the framework from `build.gradle.kts`.**
+> **Pick one half.** A file path cannot tell Ktor from Spring Boot, so this file covers both. Decide from the file itself: `RapidApplication`, `routing`, `River`, `embeddedServer` means Ktor; `@RestController`, `@Service`, `@SpringBootApplication` means Spring Boot. Apply the matching half and ignore the other.
 
-- `io.ktor` in `build.gradle.kts` means Ktor (and Rapids & Rivers): follow the shared rules and the Ktor rules below, and read `references/ktor.md` in [$kotlin-patterns](../skills/kotlin-patterns/) before writing Ktor code.
-- `org.springframework.boot` in `build.gradle.kts` means Spring Boot: follow the shared rules and the Spring rules below, and read `references/spring.md` in [$kotlin-patterns](../skills/kotlin-patterns/) before writing Spring code.
-- No build file in reach? Decide from the code: `RapidApplication`, `routing`, `River`, `embeddedServer` means Ktor; `@RestController`, `@Service`, `@SpringBootApplication` means Spring Boot. Ignore the rules for the other framework.
+- Ktor (and Rapids & Rivers): load the `kotlin-patterns` skill and read its `references/ktor.md` before writing Ktor code.
+- Spring Boot: load the `kotlin-patterns` skill and read its `references/spring.md` before writing Spring code.
 
 If `$kotlin-patterns` is not installed, the rules below still apply, but the example code for application structure, configuration, database access, routing, shutdown, Rapids & Rivers, observability, Spring layers and testing is missing. Install it with `nav-pilot install` or from [ki-utvikling.nav.no/verktoy](https://ki-utvikling.nav.no/verktoy).
 
@@ -100,7 +99,7 @@ Ktor is the most widely used framework for new Kotlin backends in Nav, but Sprin
 
 | Type | Name | When to use |
 |------|------|-------------|
-| Skill | [$kotlin-patterns](../skills/kotlin-patterns/) | Ktor and Spring Boot example code (`references/ktor.md`, `references/spring.md`) |
+| Skill | `$kotlin-patterns` | Ktor and Spring Boot example code (`references/ktor.md`, `references/spring.md`) |
 | Skill | [$kotlin-app-config](../skills/kotlin-app-config/) | Sealed class configuration pattern (Dev/Prod/Local) |
 | Skill | [$ktor-scaffold](../skills/ktor-scaffold/) | Scaffolding a new Ktor service with full stack |
 | Skill | [$spring-boot-scaffold](../skills/spring-boot-scaffold/) | Scaffolding a new Spring Boot Kotlin project |
