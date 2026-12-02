@@ -41,7 +41,16 @@ nav-pilot sender telemetri om øktene den starter. Tallene gjelder bare økter s
 - En typisk Copilot-økt står åpen i rundt en time og har rundt 20 turer.
 - Agenten leser mer enn den skriver: over halvparten av verktøykallene er lesing og søk i koden.
 - Oppstart feiler sjeldnere enn før, men fortsatt i rundt 9 % av forsøkene. Vi ser på årsakene.
-- `klarsprak` er skillen agenten laster oftest.
+- Agenten laster skills selv i 9 av 10 tilfeller. `klarsprak` er skillen den laster oftest.
+
+## Copilot-oppsett i repoene
+
+Vi skanner repoene i navikt hver dag etter filer som tilpasser Copilot. Tallene gjelder repoer som ikke er arkivert og har fått endringer de siste 30 dagene.
+
+- Andelen aktive repoer med Copilot-oppsett økte fra 26 % i september til 29 % nå (fra 487 til 630 repoer).
+- `AGENTS.md` er blitt vanligere: fra 169 til 291 repoer.
+- `.github/copilot-instructions.md` er fortsatt vanligst, med 310 repoer.
+- 154 repoer har egne skills, og 55 har egne instrukser for Copilot Code Review.
 
 ## Hva det betyr for deg som utvikler
 
@@ -53,4 +62,4 @@ nav-pilot sender telemetri om øktene den starter. Tallene gjelder bare økter s
 
 ## Slik måler vi
 
-Tallene kommer fra GitHubs bruks- og faktureringsdata for Copilot i Nav og fra nav-pilots telemetri. Denne saken viser bare summer for hele Nav, ikke tall for enkeltpersoner eller team. nav-pilot-tallene teller økter, ikke personer. Beløpene er i amerikanske dollar, etter rabatt og avrundet. En aktiv bruker er en person med målt Copilot-aktivitet i måneden.
+Tallene kommer fra GitHubs bruks- og faktureringsdata for Copilot i Nav fra nav-pilots telemetri og fra en daglig skanning av repoene i navikt. Denne saken viser bare summer for hele Nav, ikke tall for enkeltpersoner eller team. nav-pilot-tallene teller økter, ikke personer. Beløpene er i amerikanske dollar, etter rabatt og avrundet. En aktiv bruker er en person med målt Copilot-aktivitet i måneden.
