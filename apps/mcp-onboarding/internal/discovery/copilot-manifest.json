@@ -312,7 +312,7 @@
         "infrastructure"
       ],
       "filePath": "instructions/golang.instructions.md",
-      "contentHash": "f64a0de511059e8032c11e2395d03569bf96942eb3db6a95a25469cc09c61517",
+      "contentHash": "666af861c7288110fada39ca4d4a4a5ad44f891190b115bb87fd3f532ba673c4",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/golang.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/golang.instructions.md"
     },
@@ -495,7 +495,7 @@
         "infrastructure"
       ],
       "filePath": "prompts/golang-service.prompt.md",
-      "contentHash": "f72faad65af3848d9766e8f0b03f28538e12c23de71ddbcf03079b526570552b",
+      "contentHash": "de65e5f90f14aeb17ecaa426d4b11f5076fa5a2f86069e1c437cc57b979bc81a",
       "installUrl": "vscode:chat-prompt/install?url=https://raw.githubusercontent.com/navikt/copilot/main/prompts/golang-service.prompt.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/prompts/golang-service.prompt.md"
     },
@@ -691,9 +691,9 @@
       "type": "skill",
       "name": "go-patterns",
       "displayName": "go-patterns",
-      "description": "Go-idiomer for Nav-tjenester på Nais, som feilhåndtering, navngiving, grensesnitt, context, samtidighet, tester og prosjektoppsett",
+      "description": "Go-idiomer for Nav-tjenester på Nais, som feilhåndtering, navngiving, grensesnitt, context, samtidighet, tester og prosjektoppsett. Bruk når du skriver eller endrer Go-kode og trenger mønstre utover Nais-kravene",
       "filePath": "skills/go-patterns/SKILL.md",
-      "contentHash": "cb08f40b2d6339ccd4a266c629ba44ce8ad1b8f988f2e76d46504feeebed10a9",
+      "contentHash": "9b3e2834d63652288dcd9d7e16251acd475bdb373ee2ebebbf7e8171f3ce52b3",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/go-patterns/SKILL.md",
       "references": [

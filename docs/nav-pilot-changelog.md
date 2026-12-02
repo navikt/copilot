@@ -6,7 +6,7 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner, pro
 
 ### Go-instruksjonen følger repoets bibliotekvalg
 
-- **`golang`-instruksjonen**: Den styrer ikke lenger mot bestemte biblioteker (pgx, sqlc, goose, viper, Chi/Gin, errgroup, testcontainers), og forbudet mot GORM er fjernet. Ny regel: følg bibliotekene repoet allerede har i `go.mod`, og velg sammen med teamet for en ny tjeneste. Nais-kravene står fortsatt i fila: prober, JSON-logg til stdout uten personopplysninger, Texas/TokenX, hemmeligheter fra miljøet, SIGTERM-nedstenging, Chainguard-images og versjonerte SQL-migreringer. Fila er kortet ned fra 547 til om lag 165 linjer.
+- **`golang`-instruksjonen**: Den styrer ikke lenger mot bestemte biblioteker (pgx, sqlc, goose, viper, Chi/Gin, errgroup, testcontainers), og forbudet mot GORM er fjernet. Ny regel: følg bibliotekene repoet allerede har i `go.mod`, og velg sammen med teamet for en ny tjeneste. Nais-kravene står fortsatt i fila: prober, JSON-logg til stdout uten personopplysninger, Texas/TokenX, hemmeligheter fra miljøet, SIGTERM-nedstenging, Chainguard-images og versjonerte SQL-migreringer. Fila er kortet ned fra 547 til 166 linjer.
 - **Ny skill `go-patterns`**: Generelle Go-mønstre (feilhåndtering, navngiving, grensesnitt, context, tester, prosjektoppsett) er flyttet hit. Instruksjonen sier hvordan skillen installeres hvis den mangler.
 - **`golang-service`-prompten**: Den foreslår ikke lenger pgx, sqlc og goose, og eksemplet logger nå feil fra `srv.Shutdown` (del av #3184 og #3183). `nav-pilot sync` henter de nye filene.
 

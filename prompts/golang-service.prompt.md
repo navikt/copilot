@@ -11,6 +11,7 @@ Scaffold a Go HTTP service for the NAIS platform.
 ## Input
 
 Describe what the service does, what resources it manages, and any external integrations.
+Name the database library and the migration tool. If they are missing and `go.mod` does not show them, ask before generating.
 
 ## Output
 
@@ -18,13 +19,13 @@ Generate a Go service with:
 
 1. **`cmd/<service>/main.go`** — Entry point with HTTP server, health endpoints, graceful shutdown
 2. **`internal/api/handlers.go`** — HTTP handlers as closures accepting dependencies
-3. **`internal/database/`** — Connection pool setup, using the database library in `go.mod`. For a new service, ask which library the team wants before choosing one
-4. **`sql/migrations/`** — A first versioned SQL migration, in the migration tool the repo uses (or the team picks)
+3. **`internal/database/`** — Database setup with the library from the input or `go.mod`
+4. **`sql/migrations/`** — A first versioned SQL migration, in the migration tool from the input or the repo
 5. **`.nais/app.yaml`** — NAIS manifest with PostgreSQL. If that file already exists for a
    different application, write `.nais/<app-name>.yaml` rather than editing it.
 6. **`Dockerfile`** — Multi-stage with Chainguard base images
 
-Follow `instructions/golang.instructions.md` for the Nav platform rules and the `$go-patterns` skill for Go idioms. If the skill is missing, install it with `nav-pilot install go-patterns` and follow standard Go conventions meanwhile.
+Follow `golang.instructions.md` for the Nav platform rules and the `$go-patterns` skill for Go idioms. If the skill is missing, install it with `nav-pilot install go-patterns` and follow standard Go conventions meanwhile.
 
 ## Patterns
 
@@ -51,12 +52,12 @@ func main() {
 
     cfg := loadConfig()
 
-    pool, err := newPool(context.Background(), cfg.DatabaseURL)
+    db, err := openDB(context.Background(), cfg.DatabaseURL)
     if err != nil {
         log.Error("connecting to database", "error", err)
         os.Exit(1)
     }
-    defer pool.Close()
+    defer db.Close()
 
     mux := http.NewServeMux()
 
@@ -66,7 +67,7 @@ func main() {
     mux.Handle("GET /metrics", promhttp.Handler())
 
     // Application routes
-    // mux.HandleFunc("GET /api/v1/...", handleList(pool, log))
+    // mux.HandleFunc("GET /api/v1/...", handleList(db, log))
 
     srv := &http.Server{Addr: ":" + cfg.Port, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 

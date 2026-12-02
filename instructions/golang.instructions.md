@@ -67,6 +67,8 @@ log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
 
 Service-to-service and on-behalf-of calls use Texas (TokenX, Entra ID, Maskinporten) as Nais injects it. Do not hand-roll token exchange. See `$tokenx-auth` and `$nav-auth`.
 
+Validate inbound tokens through Texas (`NAIS_TOKEN_INTROSPECTION_ENDPOINT`). Fail closed: an invalid token gives 401, but a Texas error or timeout gives 5xx, never 401 and never a pass.
+
 ## Configuration and Secrets
 
 - Read config and secrets from environment variables that Nais injects. A required variable that is missing stops startup (fail closed), it never falls back to a default.

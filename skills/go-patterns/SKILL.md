@@ -1,6 +1,6 @@
 ---
 name: go-patterns
-description: Go-idiomer for Nav-tjenester på Nais, som feilhåndtering, navngiving, grensesnitt, context, samtidighet, tester og prosjektoppsett
+description: Go-idiomer for Nav-tjenester på Nais, som feilhåndtering, navngiving, grensesnitt, context, samtidighet, tester og prosjektoppsett. Bruk når du skriver eller endrer Go-kode og trenger mønstre utover Nais-kravene
 license: MIT
 compatibility: Go application
 metadata:
@@ -10,7 +10,7 @@ metadata:
 
 # Go Patterns
 
-Go idioms that back `instructions/golang.instructions.md`. The Nav platform rules (probes, logging, shutdown, secrets, images, migrations) live in that instruction file, not here. Follow the libraries the repo already uses (`go.mod`); for a new service, choose with the team.
+Go idioms that back `golang.instructions.md`. The Nav platform rules (probes, logging, shutdown, secrets, images, migrations) live in that instruction file, not here. Follow the libraries the repo already uses (`go.mod`); for a new service, choose with the team.
 
 ## Router
 
