@@ -150,3 +150,20 @@ func TestApisNotifiesEachAction(t *testing.T) {
 		}
 	}
 }
+
+func TestSlackSendErrorHidesWebhookURL(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	hook := srv.URL + "/services/T000/B000/secret-token"
+	srv.Close()
+	n := newSlackNotifier(hook)
+	err := n.send("hi")
+	if err == nil {
+		t.Fatal("send to a closed server succeeded")
+	}
+	if strings.Contains(err.Error(), "secret-token") || strings.Contains(err.Error(), srv.URL) {
+		t.Fatalf("error leaks the webhook URL: %v", err)
+	}
+	if err := newSlackNotifier("http://bad host/secret-token").send("hi"); err == nil || strings.Contains(err.Error(), "secret-token") {
+		t.Fatalf("bad URL error = %v, want URL-free error", err)
+	}
+}
