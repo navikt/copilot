@@ -92,7 +92,7 @@ Nav principles: defense in depth, least privilege, zero trust, privacy by design
 When reviewing authentication and access, ensure:
 
 1. **Defense in depth**: Don't rely solely on authentication - combine with authorization, network policies, and input validation
-2. **Token validation**: Always validate `iss`, `aud`, signature and expiry (Texas introspection does this; see `$nav-auth` and `$tokenx-auth`). Treat missing signature, `iss` or `aud` validation on an incoming token as a critical finding, including a check that only tests that `aud` exists instead of comparing it with the app's own client ID.
+2. **Token validation**: Always validate `iss`, `aud`, signature and expiry (Texas introspection does this; see `$nav-auth` and `$tokenx-auth`). Treat missing signature, `iss` or `aud` validation on an incoming token as a critical finding.
 3. **M2M authorization**: Entra ID only issues tokens to apps in the inbound `accessPolicy`, so validating `aud` already limits callers to pre-authorized apps. Detect M2M tokens with `idtyp == "app"`. Where only some callers may use an endpoint, require a custom role (`permissions.roles`) and check the `roles` claim; use `azp` only for per-caller decisions, compared with an exact client ID
 4. **Auth-vs-accessPolicy cross-check**: Diff auth code (which roles and client IDs are checked in code) against `.nais/` `accessPolicy.inbound.rules` (which apps can reach the service). Mismatches indicate dead code or missing network rules
 5. **Access policies**: Define explicit network policies in `accessPolicy` for all authenticated services. Treat an open or widened `accessPolicy.inbound` (`*`, all namespaces or all applications, a new inbound rule, or a removed restriction) as a critical finding, never as good practice.
