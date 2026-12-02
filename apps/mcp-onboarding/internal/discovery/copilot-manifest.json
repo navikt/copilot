@@ -304,7 +304,7 @@
       "type": "instruction",
       "name": "golang",
       "displayName": "Go on NAIS",
-      "description": "Go-mønstre for Nav-tjenester på Nais: pgx, sqlc, slog, stdlib HTTP og Chainguard Docker",
+      "description": "Go-regler for Nav-tjenester på Nais: prober, JSON-logging, nedstenging, Chainguard-images og bibliotekvalg som følger repoet",
       "tags": [
         "nais",
         "kubernetes",
@@ -312,7 +312,7 @@
         "infrastructure"
       ],
       "filePath": "instructions/golang.instructions.md",
-      "contentHash": "bcc3f522a386eddf84aa13f22bada271f1e7002701c484176cc2f6783d186732",
+      "contentHash": "666af861c7288110fada39ca4d4a4a5ad44f891190b115bb87fd3f532ba673c4",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/golang.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/golang.instructions.md"
     },
@@ -487,7 +487,7 @@
       "type": "prompt",
       "name": "golang-service",
       "displayName": "#golang-service",
-      "description": "Scaffold en Go HTTP-tjeneste med NAIS-mønster, pgx, sqlc og slog",
+      "description": "Scaffold en Go HTTP-tjeneste med NAIS-mønster, prober, slog og ryddig nedstenging",
       "tags": [
         "nais",
         "kubernetes",
@@ -495,7 +495,7 @@
         "infrastructure"
       ],
       "filePath": "prompts/golang-service.prompt.md",
-      "contentHash": "79b4fa72f05c31dfafb503be9fd3808b9b0c32c9e8c9c9be74e44262c22e861e",
+      "contentHash": "de65e5f90f14aeb17ecaa426d4b11f5076fa5a2f86069e1c437cc57b979bc81a",
       "installUrl": "vscode:chat-prompt/install?url=https://raw.githubusercontent.com/navikt/copilot/main/prompts/golang-service.prompt.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/prompts/golang-service.prompt.md"
     },
@@ -686,6 +686,30 @@
       "contentHash": "e0a702398ad2b236586726c6f2d92257e081fc3e3ee0b9843d548c6328bc0f29",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/flyway-migration/SKILL.md"
+    },
+    {
+      "type": "skill",
+      "name": "go-patterns",
+      "displayName": "go-patterns",
+      "description": "Go-idiomer for Nav-tjenester på Nais, som feilhåndtering, navngiving, grensesnitt, context, samtidighet, tester og prosjektoppsett. Bruk når du skriver eller endrer Go-kode og trenger mønstre utover Nais-kravene",
+      "filePath": "skills/go-patterns/SKILL.md",
+      "contentHash": "9b3e2834d63652288dcd9d7e16251acd475bdb373ee2ebebbf7e8171f3ce52b3",
+      "installUrl": "",
+      "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/go-patterns/SKILL.md",
+      "references": [
+        {
+          "path": "references/errors-and-naming.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/go-patterns/references/errors-and-naming.md"
+        },
+        {
+          "path": "references/handlers-and-interfaces.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/go-patterns/references/handlers-and-interfaces.md"
+        },
+        {
+          "path": "references/concurrency-testing-layout.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/go-patterns/references/concurrency-testing-layout.md"
+        }
+      ]
     },
     {
       "type": "skill",
