@@ -112,12 +112,12 @@ Ordlista over termer som alltid står på engelsk, og over de som er greie på n
 
 ### Sammensatte ord med engelske termer
 
-Bruk bindestrek:
+Skriv vanlige sammensetninger i ett ord. Bruk bindestrek etter forkortelser og egennavn:
 
 ```
-✅ image-bygg, bug-backlog, CI-pipeline, deploy-steg
+✅ imagebygg, deploysteg, CI-pipeline, PR-er
 ✅ Postgres-operatoren, Kafka-topicet, GitHub-repoet
-❌ Postgres operatoren, Kafka topicet, GitHub repoet (særskrivingsfeil)
+❌ image-bygg, deploy-steg, Postgres operatoren, Kafka topicet, GitHub repoet (særskrivingsfeil)
 ```
 
 ## Anglisismer
@@ -290,7 +290,7 @@ Følg Designsystemets tverretatlige retningslinjer for tekst i digitale tjeneste
 - **Bekreftelser**: "Endringene er lagret" ikke "Operasjonen ble gjennomført"
 - **Lenketekst**: Beskrivende, ikke "klikk her" eller "les mer"
 - Bruk norsk tallformat: mellomrom som tusenskilletegn ("151 354"), mellomrom før prosenttegn ("20 %")
-- Sammensatte ord: "aksepteringsrate", "kodelinjer", "editorbruk". Bindestrek ved engelsk+norsk: "CLI-brukere", "PR-er"
+- Sammensatte ord: "aksepteringsrate", "kodelinjer", "editorbruk". Bindestrek ved forkortelser: "CLI-brukere", "PR-er"
 
 ## Før og etter
 
@@ -434,7 +434,7 @@ Svar med:
 
 - Følg klarspråk-prinsippene: det viktigste først, aktiv form, konkret språk
 - Behold etablerte engelske fagtermer
-- Bruk bindestrek i sammensatte ord med engelske termer
+- Skriv sammensatte ord i ett ord. Bruk bindestrek bare ved forkortelser, tall og egennavn
 - Vær konsekvent i formvalg gjennom hele teksten
 
 ### ⚠️ Spør først
