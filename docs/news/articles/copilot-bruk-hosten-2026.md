@@ -15,7 +15,8 @@ tags:
 
 - Rundt 750 personer brukte Copilot i november, 6 % flere enn i september. De bruker det også på flere dager i måneden.
 - Agentmodus i chat økte fra rundt 210 til rundt 300 brukere, og interaksjonene ble omtrent tredoblet. Kodefullføring og de gamle chatmodusene går tilbake.
-- Folk bytter til nye modellversjoner innen en måned, og de gamle går til null.
+- Folk bytter til nye modellversjoner innen en måned, og de gamle går til null. Nå slår vi av gamle modeller to til tre uker etter at en ny versjon kommer.
+- Copilot-økter startet gjennom nav-pilot ble mer enn doblet fra oktober til november.
 - Kostnaden etter rabatt økte 26 %, til rundt 82 000 dollar i november. Det er rundt 110 dollar per aktiv bruker, opp fra rundt 90 i september.
 
 ## Hva som endret seg
@@ -26,7 +27,9 @@ tags:
 
 **Flest bruker Copilot i en editor.** I november brukte rundt 500 personer Copilot i en editor og rundt 410 i terminalen. Copilot CLI er likevel den mest brukte enkeltklienten, foran VS Code og JetBrains-editorene. Antall CLI-brukere gikk litt ned fra september.
 
-**Folk tar i bruk nye modeller raskt.** Claude Sonnet 5 og Claude Opus 5 gikk fra flere hundre brukere til null da nyere versjoner kom. GPT-6.1 Sol gikk fra under ti til rundt 600 brukere. Derfor slår vi av gamle modeller to til tre uker etter at en ny versjon er tilgjengelig, og nav-pilot bytter standardmodell samtidig.
+**Folk tar i bruk nye modeller raskt.** Claude Sonnet 5 og Claude Opus 5 gikk fra flere hundre brukere til null da nyere versjoner kom. GPT-6.1 Sol gikk fra under ti til rundt 600 brukere.
+
+**Gamle modeller slås av etter to til tre uker.** Siden nesten alle bytter raskt, holder vi ikke lenger gamle versjoner åpne. Når en ny modellversjon er tilgjengelig, slår vi av den gamle etter to til tre uker. nav-pilot bytter standardmodell samtidig.
 
 **Kostnaden vokser raskere enn antall brukere.** Kostnaden økte fra rundt 65 000 dollar i september til rundt 82 000 i november.
 
@@ -35,10 +38,10 @@ tags:
 nav-pilot sender telemetri om øktene den starter. Tallene gjelder bare økter startet gjennom nav-pilot, ikke all Copilot-bruk i Nav.
 
 - Antall Copilot-økter gjennom nav-pilot ble mer enn doblet, fra 766 i oktober til 1 609 i november. OpenCode-øktene falt fra 401 til 293.
-- En typisk Copilot-økt varer rundt en time og har rundt 20 turer.
+- En typisk Copilot-økt står åpen i rundt en time og har rundt 20 turer.
 - Agenten leser mer enn den skriver: over halvparten av verktøykallene er lesing og søk i koden.
-- Oppstart feiler sjeldnere enn før, men fortsatt i rundt 9 % av forsøkene. Det jobber vi med.
-- Klarspråk er skillen som brukes mest.
+- Oppstart feiler sjeldnere enn før, men fortsatt i rundt 9 % av forsøkene. Vi ser på årsakene.
+- `klarsprak` er skillen agenten laster oftest.
 
 ## Hva det betyr for deg som utvikler
 
@@ -50,4 +53,4 @@ nav-pilot sender telemetri om øktene den starter. Tallene gjelder bare økter s
 
 ## Slik måler vi
 
-Tallene kommer fra GitHubs bruks- og faktureringsdata for Copilot i Nav og fra nav-pilots telemetri. Denne saken viser bare summer for hele Nav, ikke tall for enkeltpersoner eller team. Beløpene er i amerikanske dollar, etter rabatt og avrundet. En aktiv bruker er en person med målt Copilot-aktivitet i måneden.
+Tallene kommer fra GitHubs bruks- og faktureringsdata for Copilot i Nav og fra nav-pilots telemetri. Denne saken viser bare summer for hele Nav, ikke tall for enkeltpersoner eller team. nav-pilot-tallene teller økter, ikke personer. Beløpene er i amerikanske dollar, etter rabatt og avrundet. En aktiv bruker er en person med målt Copilot-aktivitet i måneden.
