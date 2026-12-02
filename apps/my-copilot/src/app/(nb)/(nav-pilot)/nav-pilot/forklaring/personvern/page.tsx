@@ -41,8 +41,8 @@ export default function Personvern() {
           <BodyLong>
             Når en Copilot-sesjon du startet med nav-pilot er ferdig, teller nav-pilot hva sesjonen gjorde: hvilke
             skills og agenter fra agentpakken som ble brukt, hvilke av Copilots innebygde verktøy som ble kalt og om
-            kallene gikk bra, antall runder, varighet, tokens, premium requests og kostnad per KI-modell. Tallene hentes
-            fra Copilots egen logg over sesjonen. Andre Copilot-sesjoner leses ikke, heller ikke en du har startet med
+            kallene gikk bra, antall runder, varighet, tokens, AI Credits og kostnad per KI-modell. Tallene hentes fra
+            Copilots egen logg over sesjonen. Andre Copilot-sesjoner leses ikke, heller ikke en du har startet med
             copilot ved siden av. Det du skrev, svarene, verktøyresultatene og filnavnene tas ikke med. Andre skills,
             agenter og verktøy telles som «annet», uten navn. Disse tallene har ikke maskinnummeret.
           </BodyLong>
