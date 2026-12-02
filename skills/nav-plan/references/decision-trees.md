@@ -109,7 +109,7 @@ gcp:
 
 ```kotlin
 HikariDataSource().apply {
-    maximumPoolSize = 3      // Start smått!
+    maximumPoolSize = 5      // Start low: max replicas (HPA max + rollout surge) × pool size < max_connections, with margin
     minimumIdle = 1
     connectionTimeout = 10_000
     idleTimeout = 300_000
@@ -118,7 +118,7 @@ HikariDataSource().apply {
 }
 ```
 
-**Tommelregel:** `maxPoolSize = antall_replicas × 3 < max_connections (100)`
+**Tommelregel:** maks replicas (HPA-maks pluss surge ved utrulling) × poolstørrelse < `max_connections`, med margin for reserverte tilkoblinger. Minste Cloud SQL-instans har 25 som standard. Regelen står i `instructions/database.instructions.md`.
 
 ### Flyway-migrasjoner
 

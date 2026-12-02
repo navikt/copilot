@@ -241,7 +241,7 @@ object Database {
         jdbcUrl = config.url
         username = config.username
         password = config.password
-        maximumPoolSize = 10
+        maximumPoolSize = 5 // Start low: max replicas (HPA max + rollout surge) × pool size < max_connections, with margin
         minimumIdle = 2
     }
 
