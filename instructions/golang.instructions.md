@@ -165,7 +165,7 @@ func NewPool(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
         return nil, fmt.Errorf("parsing database config: %w", err)
     }
 
-    config.MaxConns = 25
+    config.MaxConns = 5 // Start low: max replicas (HPA max + rollout surge) × pool size < max_connections, with margin
     config.MinConns = 2
 
     pool, err := pgxpool.NewWithConfig(ctx, config)
