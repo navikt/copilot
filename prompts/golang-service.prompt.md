@@ -1,6 +1,6 @@
 ---
 name: golang-service
-description: Scaffold ein Go HTTP-teneste med NAIS-mønster, pgx, sqlc og slog
+description: Scaffold en Go HTTP-tjeneste med NAIS-mønster, pgx, sqlc og slog
 model: GPT-6 Luna
 ---
 
