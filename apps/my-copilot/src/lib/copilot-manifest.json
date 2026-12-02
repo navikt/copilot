@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T11:36:46.545Z",
+  "generatedAt": "2026-12-02T12:21:16.326Z",
   "items": [
     {
       "id": "accessibility-agent",
@@ -211,7 +211,7 @@
       "filePath": ".github/agents/kafka.agent.md",
       "repoPath": "agents/kafka.agent.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/agents/kafka.agent.md",
-      "contentHash": "743153095326cb245a1f3221c661a7cfcd2911f9b7ed12590e777c051086f227",
+      "contentHash": "18ec70b433ba1ae9227cdebed826ceca3bc6fc145b2668e3664eeef3acab61da",
       "installUrl": "/install/agent?url=vscode%3Achat-agent%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fagents%2Fkafka.agent.md",
       "insidersInstallUrl": "/install/agent?url=vscode-insiders%3Achat-agent%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fagents%2Fkafka.agent.md",
       "tools": [
@@ -1208,7 +1208,7 @@
       "filePath": "skills/kafka/SKILL.md",
       "repoPath": "skills/kafka/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/kafka/SKILL.md",
-      "contentHash": "17ebbc88c85f02427a544ffce9d08afb839ec4e32335555bec1ee8d5f7bcd211",
+      "contentHash": "bfd327e844354979637a884b9d294738f3c00216b2d5148328eed20f5011629e",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["kafka", "events", "rapids-rivers", "streaming", "event-driven"]
