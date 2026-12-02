@@ -300,29 +300,37 @@ authenticate("azureAd") {
 
 ## Machine-to-Machine (M2M) Validation
 
-When accepting Entra ID M2M tokens (`sub == oid`), always validate `azp` against `AZURE_APP_PRE_AUTHORIZED_APPS`:
+Entra ID only issues a token for your API to apps listed in your inbound `accessPolicy` ("Before issuing a token, Entra ID will check that the consumer is authorized to access your API application", [Nais docs](https://doc.nais.io/auth/entra-id/how-to/secure/#application-access)). Validating `iss`, `aud` (equal to `AZURE_APP_CLIENT_ID`), signature and expiry is therefore enough to know the caller is pre-authorized. Checking `azp` against `AZURE_APP_PRE_AUTHORIZED_APPS` repeats that check and is not required.
+
+- **Detect M2M tokens with `idtyp`.** A token is machine-to-machine if and only if `idtyp == "app"` ([reference](https://doc.nais.io/auth/entra-id/reference/)).
+- **Restrict endpoints with roles.** When only some pre-authorized apps may call an endpoint, grant a custom role in the inbound rule (`permissions.roles`) and check the `roles` claim on that endpoint.
+- **Use `azp` for per-caller decisions.** Compare `azp` with a client ID from config when one specific app gets different behaviour (for example, trusting a header only from one caller). Compare exact client IDs, never names or prefixes.
+
+```yaml
+# .nais/nais.yaml
+azure:
+  application:
+    enabled: true
+accessPolicy:
+  inbound:
+    rules:
+      - application: batch-job
+        permissions:
+          roles:
+            - "vedtak:write"
+```
 
 ```kotlin
-// ✅ Correct — validate azp against pre-authorized apps
-validate { credentials ->
-    if (!erMaskinTilMaskin(credentials)) return@validate null
-
-    val azpClaim = credentials.payload.getClaim("azp").asString()
-    val preAuthorizedApp = preAuthorizedApps
-        .firstOrNull { it.clientId == azpClaim }
-        ?: return@validate null  // reject unknown callers
-
-    JWTPrincipal(credentials.payload)
-}
-
-// ❌ Wrong — accepts ANY app in the Entra ID tenant
-validate { credentials ->
-    if (!erMaskinTilMaskin(credentials)) return@validate null
-    JWTPrincipal(credentials.payload)  // no azp check!
+// ✅ Endpoint limited to callers with the vedtak:write role
+fun ApplicationCall.krevRolle(rolle: String) {
+    val payload = principal<JWTPrincipal>()?.payload ?: throw UnauthorizedException()
+    val erApp = payload.getClaim("idtyp").asString() == "app"
+    val roller = payload.getClaim("roles").asList(String::class.java).orEmpty()
+    if (!erApp || rolle !in roller) throw ForbiddenException()
 }
 ```
 
-Cross-check auth code against `.nais/nais.yaml` `accessPolicy.inbound.rules` — every app allowed at network level should also be validated at token level.
+Cross-check auth code against `.nais/nais.yaml` `accessPolicy.inbound.rules`: every role or client ID the code checks must exist in the inbound rules, and an inbound rule nobody uses should be removed.
 
 ## Testing
 
@@ -404,7 +412,7 @@ describe("auth middleware", () => {
 
 - `accessPolicy` and auth validation must match — drift means dead code or missing rules
 - `@navikt/oasis` auto-caches OBO tokens — don't add your own cache layer
-- Entra ID M2M tokens have `sub == oid` — detect this to apply `azp` validation
+- Detect Entra ID M2M tokens with `idtyp == "app"`, not `sub == oid`
 - TokenX audience format differs from Entra ID OBO (`cluster:ns:app` vs `api://.../.default`)
 - Never log full JWT tokens — only log claims you need for debugging
 
@@ -413,7 +421,7 @@ describe("auth middleware", () => {
 ### ✅ Always
 
 - Validate JWT issuer, audience, expiration, and signature
-- Validate `azp` against pre-authorized apps for M2M tokens
+- Check `roles` (from `permissions.roles`) on endpoints that only some pre-authorized apps may call
 - Cross-check auth code against `.nais/` accessPolicy inbound rules
 - Use HTTPS only for token transmission
 - Define explicit `accessPolicy` for authenticated services

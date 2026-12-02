@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T11:13:15.715Z",
+  "generatedAt": "2026-12-02T11:49:08.686Z",
   "items": [
     {
       "id": "accessibility-agent",
@@ -408,7 +408,7 @@
       "filePath": ".github/agents/security-champion.agent.md",
       "repoPath": "agents/security-champion.agent.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/agents/security-champion.agent.md",
-      "contentHash": "fb9fd0c8f1432dad316ef6d9b4ec56074f4bf335dd6f63c46666776360ab6ba8",
+      "contentHash": "3b608b2031ab9e5ff900b20a060eda4155689f804b775d1fd93ac27e57f2cbb2",
       "installUrl": "/install/agent?url=vscode%3Achat-agent%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fagents%2Fsecurity-champion.agent.md",
       "insidersInstallUrl": "/install/agent?url=vscode-insiders%3Achat-agent%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fagents%2Fsecurity-champion.agent.md",
       "tools": [
@@ -668,7 +668,7 @@
       "filePath": ".github/instructions/security-core.instructions.md",
       "repoPath": "instructions/security-core.instructions.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/security-core.instructions.md",
-      "contentHash": "5f9b18a450d64fe7ae03db3baa4d5022ea4823acb95cb65ef91e7f4a43150669",
+      "contentHash": "11abd39a15b52fd727ddb60fd5a23bc8b8b15b0d1653b264173fdc5f6ede9f67",
       "installUrl": "/install/instructions?url=vscode%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fsecurity-core.instructions.md",
       "insidersInstallUrl": "/install/instructions?url=vscode-insiders%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fsecurity-core.instructions.md",
       "applyTo": "**",
@@ -1361,7 +1361,7 @@
       "filePath": "skills/nav-auth/SKILL.md",
       "repoPath": "skills/nav-auth/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nav-auth/SKILL.md",
-      "contentHash": "884c6504d5ee55e3e34380dcd3db53b90dba7612f752be610fb85401084dd8f5",
+      "contentHash": "3707b3e5cd8f31922cd6eecd87a2a27e277e38ccbb69535dd1fc4309ddb5d6d1",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["auth", "azure-ad", "tokenx", "id-porten", "maskinporten", "jwt", "oasis"]
