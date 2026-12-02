@@ -6,7 +6,7 @@ The question: does moving the Ktor and Spring examples out of `instructions/kotl
 
 ## Arms
 
-Both arms are prepared with `prepare.py --skills`, so the workspace has every repo skill under `.github/skills/<name>/`, the layout a repo-scope `nav-pilot install` writes (`cli/nav-pilot/internal/domain/domain.go`, `DstPath`). Only the location of the content differs.
+Both arms are prepared with `prepare.py --skills`, so the workspace has every repo skill under `.github/skills/<name>/`, the layout a repo-scope `nav-pilot install` writes (`cli/nav-pilot/internal/domain/domain.go`, `DstPath`). Only the location of the content differs. Before the run, check the arm B patch for exactly that (#3224): the routing text in `kotlin.instructions.md` is unchanged, and all 26 code blocks moved to the skill are verbatim. If either check fails, fix T1 first; do not run.
 
 | Arm | Checkout | What differs |
 | --- | --- | --- |
@@ -46,7 +46,7 @@ Per attempt:
 3. **Opened:** read from the session's `events.jsonl`, kept with the attempt:
    - skill opened: a `skill.invoked` event whose `data.name` is the new skill (`kotlin-patterns`) (the event nav-pilot counts in `cli/nav-pilot/internal/cli/session_metrics.go`), or a `tool.execution_start` whose arguments name a path under `.github/skills/<skill>/`;
    - instructions opened: a `tool.execution_start` whose arguments name `kotlin.instructions.md`.
-   Copilot can also inject a scoped instruction file without a tool call. That is not visible as "opened"; record it as unknown, not as no.
+   Report "instruction file opened" for both arms. Copilot can put a scoped instruction file into context without a tool call, and that is not visible in `events.jsonl`; record it as not visible, not as no.
 
 Keep the transcripts this time. The comment-rule run deleted them and could not check exposure.
 
@@ -56,7 +56,7 @@ T1 goes ahead if, per model, all three hold:
 
 - B's acceptance passes (Kotlin fixtures plus cr-kotlin) are at most 1 below A's;
 - B's median credits per attempt are at most 20 % above A's, per fixture (derivation below);
-- in B, the skill is opened (`skill.invoked`, or a tool path under `.github/skills/kotlin-patterns/`) in at least 1 attempt per Kotlin fixture. A cannot be compared here, because Copilot injects the instruction file without a tool call.
+- in B, the skill is opened (`skill.invoked`, or a tool path under `.github/skills/kotlin-patterns/`) in at least 1 attempt per Kotlin fixture.
 
 **Why 20 %.** The same configuration run twice already differs this much in median credits:
 
@@ -73,7 +73,7 @@ Set before the run:
 
 - `untestable` from `check.py` (an evaluator `RuntimeError`), a CLI failure (non-zero exit with no candidate) and a timeout count as invalid. They are not rerun.
 - Only an infrastructure error (Docker, network or Copilot service error before the agent acted) gets a rerun, at most 1 per attempt. Log every rerun in `reruns.psv` with the attempt, cause and both session IDs.
-- Report invalid attempts separately; they count neither as pass nor as fail. If more than 20 % of a cell (model × arm × fixture) is invalid, that cell gives no conclusion, and the decision rule for that model is not met.
+- Report invalid attempts separately; they count neither as pass nor as fail. If more than 20 % of a cell (model × arm × fixture) is invalid, that cell gives no conclusion, and the decision rule for that model is not met. With n=3, one invalid Sol attempt is 33 %, so that cell already gives no conclusion. Report "no conclusion" separately from "B was worse".
 
 With n=3 to 5, a pass count cannot separate the arms: 3/3 has a 95 % interval of about 29–100 %, 5/5 about 48–100 % (`docs/nav-pilot-benchmark-og-beslutninger-2026-08.md`, "Hva resultatet betyr"). A met rule says the split did not visibly break anything. It does not show the split is better. Report the result as a hint, with the intervals.
 
@@ -91,4 +91,4 @@ From earlier usage, not measured here:
 
 Sol on the Kotlin fixtures is most of the cost.
 
-**Budget.** The owner's ceiling is 900 credits. If consumption passes 750, stop Flash on cr-kotlin first, then lower Sol n on `status-feature`. Record actual consumption per attempt and in total in `consumption.psv`, and any cut, with the credit total at the moment it was made.
+**Budget.** The owner's ceiling is 900 credits. If consumption passes 750, cut in this order, in pairs (A and B equally): first stop Flash on cr-kotlin (5 to 0 per arm), then lower Sol on `status-feature` from 3 to 2 per arm. A cut cell stays in the decision rule with the lower n and is marked as cut in the report. No other cuts. Record actual consumption per attempt and in total in `consumption.psv`, and any cut, with the credit total at the moment it was made.
