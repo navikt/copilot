@@ -1,0 +1,47 @@
+# Removes unused Copilot seats (#3218): no activity in 30 days, seat older than
+# 30 days. See internal/seatcleanup. Dry run unless seat_cleanup_remove is "true".
+apiVersion: nais.io/v1
+kind: Naisjob
+metadata:
+  name: copilot-seat-cleanup
+  namespace: copilot
+spec:
+  image: {{image}}
+  # 06:00 UTC on Mondays.
+  schedule: "0 6 * * 1"
+  concurrencyPolicy: Forbid
+  activeDeadlineSeconds: 1800
+  backoffLimit: 0
+  command:
+    - /app/copilot-api
+    - --seat-cleanup
+  observability:
+    logging:
+      destinations:
+        - id: loki
+  envFrom:
+    - secret: copilot-api
+  env:
+    - name: "LOG_LEVEL"
+      value: "{{log_level}}"
+    - name: "GITHUB_ORG"
+      value: "navikt"
+    - name: "COPILOT_METRICS_DATASET"
+      value: "copilot_metrics"
+    - name: "SEAT_CLEANUP_REMOVE"
+      value: "{{seat_cleanup_remove}}"
+  gcp:
+    bigQueryDatasets:
+      - name: copilot_metrics
+        permission: READ
+  accessPolicy:
+    outbound:
+      external:
+        - host: api.github.com
+        - host: bigquery.googleapis.com
+  resources:
+    limits:
+      memory: "256Mi"
+    requests:
+      cpu: "50m"
+      memory: "64Mi"

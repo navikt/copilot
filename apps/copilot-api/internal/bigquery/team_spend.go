@@ -591,3 +591,34 @@ func (c *CachedBigQueryClient) GetGitHubTeams(ctx context.Context) ([]GitHubTeam
 		return c.client.GetGitHubTeams(ctx)
 	})
 }
+
+// GetSeatActivity returns the newest day in user_metrics and, per lower-cased
+// login, the last day with a row in the past 60 days (YYYY-MM-DD). Any row
+// counts as activity, the widest reading, so the seat cleanup keeps more seats.
+func (bq *BigQueryClient) GetSeatActivity(ctx context.Context) (string, map[string]string, error) {
+	q := bq.client.Query(fmt.Sprintf(`WITH u AS (
+SELECT day, LOWER(JSON_VALUE(raw_record,'$.user_login')) login FROM %s
+WHERE scope IN ('enterprise','organization') AND day >= DATE_SUB(CURRENT_DATE(), INTERVAL 60 DAY))
+SELECT login, FORMAT_DATE('%%Y-%%m-%%d', MAX(day)) last_day, FORMAT_DATE('%%Y-%%m-%%d', (SELECT MAX(day) FROM u)) latest
+FROM u WHERE login IS NOT NULL GROUP BY login`, bq.tableRef(bq.metricsDataset, "user_metrics")))
+	it, err := q.Read(ctx)
+	if err != nil {
+		return "", nil, fmt.Errorf("read seat activity: %w", err)
+	}
+	latest, last := "", map[string]string{}
+	for {
+		var row struct {
+			Login   string `bigquery:"login"`
+			LastDay string `bigquery:"last_day"`
+			Latest  string `bigquery:"latest"`
+		}
+		err := it.Next(&row)
+		if errors.Is(err, iterator.Done) {
+			return latest, last, nil
+		}
+		if err != nil {
+			return "", nil, fmt.Errorf("read seat activity: %w", err)
+		}
+		latest, last[row.Login] = row.Latest, row.LastDay
+	}
+}

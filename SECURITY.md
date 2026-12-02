@@ -78,6 +78,14 @@ copilot-api endpoints that reach external services:
 - `GET|PUT|POST /api/v1/copilot/budget*`, budget and budget raises (raises are **mutating**)
 - `GET /api/v1/admin/billing/*`, admin billing views (admin only, `auth.RequireAdmin`)
 
+The NaisJob `copilot-seat-cleanup` (`apps/copilot-api/.nais/seat-cleanup.yaml`) runs the same image with `--seat-cleanup` and is the one write path with no user behind it. It uses the copilot-api secret and its existing `organization_copilot_seat_management: write` permission, nothing new. Its trust boundary:
+
+- Inputs: the seat list from GitHub (`GET /orgs/navikt/copilot/billing/seats`, including `last_activity_at` and `assigning_team`) and per-user activity from BigQuery `copilot_metrics.user_metrics`, written by copilot-metrics. No HTTP input; the job serves nothing.
+- It removes a seat only when both sources show no activity in 30 days and the seat is older than 30 days. Activity in either source keeps the seat.
+- It fails closed: a GitHub or BigQuery error, a seat list that does not add up to `total_seats`, missing activity data, or a newest day more than 3 days old removes nothing and exits non-zero. More than 10 % of seats in one run aborts with no removals.
+- Team-assigned seats and seats pending cancellation are never removed. Removals go one user at a time through `DELETE /orgs/navikt/copilot/billing/selected_users` and stop at the first error, logging how many went through.
+- It is a dry run unless `SEAT_CLEANUP_REMOVE` is `true`. Info logs hold counts only; logins appear at debug level.
+
 copilot-api validates the Azure AD JWT (signature, issuer, audience, expiry) and checks the `azp` claim against the pre-authorized apps list. It fails closed if that list is empty.
 
 ## Authentication flow
