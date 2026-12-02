@@ -241,7 +241,7 @@ object Database {
         jdbcUrl = config.url
         username = config.username
         password = config.password
-        maximumPoolSize = 10
+        maximumPoolSize = 5 // Start low; pool size: see the connection pool rule in database.instructions.md
         minimumIdle = 2
     }
 

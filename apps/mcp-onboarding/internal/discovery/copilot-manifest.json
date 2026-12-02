@@ -140,7 +140,7 @@
         "infrastructure"
       ],
       "filePath": "agents/nav-pilot.agent.md",
-      "contentHash": "c4a2067e7b34ece25fcbef82b998f74a286b81b48ee3aae0dace335200669dc9",
+      "contentHash": "6cd7e58f0dc577e2236630000e99e989547ae7e2f0653e81dc8b810fb12c9352",
       "useCases": [
         "Adding PostgreSQL/Kafka",
         "Troubleshooting deployments",
@@ -260,7 +260,7 @@
       "displayName": "Database Development",
       "description": "Flyway migration standards, PostgreSQL schema patterns, safe alterations.",
       "filePath": "instructions/database.instructions.md",
-      "contentHash": "9fc5267c1dc9dd01c3a859e88f050cc5d62dd2a9aebdf97c6776b5bf523858f9",
+      "contentHash": "024f627384cf34c8cd9c3d8a8549b5e12bfd631e91bdcc12a7fa3cdc97f1043e",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/database.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/database.instructions.md"
     },
@@ -312,7 +312,7 @@
         "infrastructure"
       ],
       "filePath": "instructions/golang.instructions.md",
-      "contentHash": "49ac99c6740220c6fe769968c029eeebbfa051a1829c5a97ae90ab9c9f467812",
+      "contentHash": "79244e955b093fc69a77ddf6e663a4921f869e43872ab395554fe5c3e5a1d424",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/golang.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/golang.instructions.md"
     },
@@ -327,7 +327,7 @@
         "backend"
       ],
       "filePath": "instructions/kotlin.instructions.md",
-      "contentHash": "b5a426974a5e4ab688682ef50b2191a3437c648ba1ff97b6324c28ccd9e41a8f",
+      "contentHash": "f7d125d25beda070bfe4264c56bac4d71cf41ed7b328844b6694902eb766e81a",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/kotlin.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/kotlin.instructions.md"
     },
@@ -683,7 +683,7 @@
       "displayName": "flyway-migration",
       "description": "Databasemigrasjonsmønstre med Flyway og versjonerte SQL-skript",
       "filePath": "skills/flyway-migration/SKILL.md",
-      "contentHash": "6c5eebc88484b687dafab5d848f16b3cffa6345e19eb3e12428b167da4e23293",
+      "contentHash": "411af434b44aed5c0fecf35f6b78d42b41e3078f8b78139f9420b3f3111f1c47",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/flyway-migration/SKILL.md"
     },
@@ -767,7 +767,7 @@
       "displayName": "ktor-scaffold",
       "description": "Scaffold et nytt Ktor-prosjekt med Kotliquery, Flyway, Koin og Nais-konfigurasjon",
       "filePath": "skills/ktor-scaffold/SKILL.md",
-      "contentHash": "2cd6b7744d5b595542746e77b6a2232655430a7cd4f0b5037894ecc25cba493f",
+      "contentHash": "bcb9219297b57dba8fbe7995ca51949b69f9736cd2922533ac8f4f95c7071fa0",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/ktor-scaffold/SKILL.md"
     },
@@ -1003,7 +1003,7 @@
       "displayName": "postgresql-review",
       "description": "PostgreSQL query review, optimalisering og beste praksis for Nav-applikasjoner",
       "filePath": "skills/postgresql-review/SKILL.md",
-      "contentHash": "17bc0df37d1449b44250011efab3f832da002afe5e232c8fdb050f811e53d5df",
+      "contentHash": "111d3fb2b9c61f3fac97752eb610088e7f87f0b2d0a89a31e9b329b71bd41446",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/postgresql-review/SKILL.md"
     },

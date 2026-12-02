@@ -118,7 +118,7 @@ HikariDataSource().apply {
 }
 ```
 
-**Tommelregel:** `maxPoolSize = antall_replicas × 3 < max_connections (100)`
+**Tommelregel:** maks replicas (HPA-maks pluss surge ved utrulling) × poolstørrelse < `max_connections`, med margin for reserverte tilkoblinger. Minste Cloud SQL-instans har 25 som standard. Regelen står i `instructions/database.instructions.md`.
 
 ### Flyway-migrasjoner
 

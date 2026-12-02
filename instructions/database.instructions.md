@@ -182,7 +182,7 @@ object PostgresDataSourceBuilder {
     val dataSource by lazy {
         HikariDataSource().apply {
             jdbcUrl = getOrThrow(DB_URL_KEY)
-            maximumPoolSize = 5 // Start low in K8s; scale up if needed
+            maximumPoolSize = 5 // Start low; see the connection pool rule below
             minimumIdle = 1
         }
     }
@@ -201,6 +201,19 @@ fun main() {
     // Start application
 }
 ```
+
+### Connection Pool Size
+
+Size the pool from a rule, not a fixed number:
+
+```text
+max replicas × pool size < max_connections, with a margin for reserved connections
+```
+
+- **Max replicas** is the HPA maximum (`replicas.max`) plus the extra pods that run during a rollout (surge).
+- **`max_connections`** depends on the Cloud SQL tier. The smallest tier defaults to 25, and some connections are reserved. See [Nais: database max connections](https://doc.nais.io/persistence/cloudsql/reference/#database-max-connections).
+- Count every pool that connects to the same database, including jobs and other apps.
+- Start low and raise the pool only when metrics show waiting for connections.
 
 ## PostgreSQL Query Optimization
 
