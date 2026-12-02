@@ -240,7 +240,7 @@ spec:
   resources:
     limits:
       memory: 512Mi # Maximum memory (hard limit)
-      cpu: 500m # Maximum CPU (can burst)
+      # No CPU limit: it throttles the app even when the node has spare CPU. Set requests only.
     requests:
       memory: 256Mi # Reserved memory
       cpu: 100m # Reserved CPU

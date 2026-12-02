@@ -4,6 +4,18 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner, pro
 
 ## 2026-12-02
 
+### nav-auth bruker Texas for TokenX og tokenvalidering
+
+- **`nav-auth`-skillen**: Viste manuell TokenX-veksling med egen klient-assertion og manuell JWT-validering mot JWKS. Nå går veksling, maskintokener og validering gjennom Texas (`NAIS_TOKEN_EXCHANGE_ENDPOINT`, `NAIS_TOKEN_ENDPOINT`, `NAIS_TOKEN_INTROSPECTION_ENDPOINT`). TokenX-detaljene står bare i `tokenx-auth`, og beskrivelsene til de to skillene overlapper ikke lenger (del av #3178).
+
+### Rettet feil råd om retry i Kafka-skillen
+
+- **`kafka`-skillen og `kafka`-agenten**: De påsto at Kafka prøver meldingen på nytt uten at noe krasjer. Rapids & Rivers har ingen retry i prosessen: et unntak fra `onPacket` stopper rapiden, og meldingen leses på nytt etter at podden har startet om. Midlertidige feil kan kastes videre (gjør håndtererne idempotente). Permanente feil må ikke kastes videre, ellers går podden i krasjløkke. Eksemplet bruker nå `@created_at` begge steder (del av #3181).
+
+### Rettelser i agenter, skills og prompts
+
+- **Agenter, skills og prompts**: Eksempler og råd som motsa Navs egne retningslinjer er rettet (#3176). Nais-eksemplet i `security-champion` har ikke lenger CPU-grense. `forfatter` skriver «imagebygg» og «deploysteg» som `norwegian-text`. `accessibility` bruker Aksel v8 (`data-color="danger"`, `InlineMessage`). `security-review` bruker OWASP Top 10:2025. `spring-boot-scaffold` bruker Chainguard-image fra Navs register, og `ktor-scaffold` har én Kotlin-versjon. Beskrivelser på nynorsk er skrevet om til bokmål.
+
 ### Klarspråk-regelen gjelder ikke chatsvar
 
 - **`output-style`-instruksjonen**: Den ba om å laste `klarsprak` for chatsvar på mer enn et par avsnitt. Det stemte ikke med skillen, som bare gjelder tekst som havner i en fil eller blir publisert. Chatsvar er nå unntatt. Ingen handling kreves; `nav-pilot sync` henter den nye teksten.

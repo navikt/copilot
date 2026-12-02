@@ -551,20 +551,15 @@ function RaiseSection({
                 </option>
               ))}
             </Select>
-            <VStack gap="space-8">
-              <Message status="warning" title="Ikke skriv personopplysninger eller saksopplysninger">
-                Teksten lagres med påfyllet. Skriv om arbeidet, ikke om brukere, saker eller kolleger.
-              </Message>
-              <Textarea
-                id="pafyll-fritekst"
-                label="Fortell mer (valgfritt)"
-                description="For eksempel hva du jobber med eller vil prøve ut."
-                value={freeText}
-                onChange={(e) => setFreeText(e.target.value)}
-                maxLength={options.freeTextMax}
-                error={errors["pafyll-fritekst"]}
-              />
-            </VStack>
+            <Textarea
+              id="pafyll-fritekst"
+              label="Fortell mer (valgfritt)"
+              description="For eksempel hva du jobber med eller vil prøve ut. Ikke skriv personopplysninger eller saksopplysninger, for teksten lagres med påfyllet."
+              value={freeText}
+              onChange={(e) => setFreeText(e.target.value)}
+              maxLength={options.freeTextMax}
+              error={errors["pafyll-fritekst"]}
+            />
             <div>
               <Button type="submit" loading={busy}>
                 Fyll på {usd(options.stepUsd)}
