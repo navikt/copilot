@@ -213,7 +213,7 @@
         "vulnerability"
       ],
       "filePath": "agents/security-champion.agent.md",
-      "contentHash": "ed6834d9f84c2d53d88d59caa9efa6603be2185202cd5fa08e5ad057699b706b",
+      "contentHash": "02c879faf56a48de3e989aefe70b218937aa13ee90819a18cdbfe9b58d60a32a",
       "useCases": [
         "Creating .nais/app.yaml manifests",
         "Azure AD integration",
@@ -1128,9 +1128,15 @@
       "displayName": "security-review",
       "description": "Bruk før commit, push eller pull request for å sjekke at koden er trygg å merge",
       "filePath": "skills/security-review/SKILL.md",
-      "contentHash": "269a863002facfaf8d1eb322a19f9ab74b660b0271f2de3095740f77d2c81c58",
+      "contentHash": "17e8b12c06f999384c68e72867bfac9b878c4629eecda8e0848fb956461c8c5b",
       "installUrl": "",
-      "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/security-review/SKILL.md"
+      "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/security-review/SKILL.md",
+      "references": [
+        {
+          "path": "references/nav-security-reference.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/security-review/references/nav-security-reference.md"
+        }
+      ]
     },
     {
       "type": "skill",
