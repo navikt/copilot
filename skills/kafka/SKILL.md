@@ -118,7 +118,7 @@ class UserCreatedRiver(
         val userId = packet["user_id"].asText()
         val email = packet["email"].asText()
         val name = packet["name"].asText()
-        val createdAt = packet["created_at"].asLocalDateTime()
+        val createdAt = packet["@created_at"].asLocalDateTime()
 
         userRepository.save(User(id = userId, email = email, name = name, createdAt = createdAt))
     }
@@ -259,13 +259,18 @@ override fun onPacket(packet: JsonMessage, context: MessageContext) {
     try {
         processEvent(packet)
     } catch (e: TemporaryException) {
-        throw e // Let Kafka retry
+        throw e // Pod restarts and re-reads the message
     } catch (e: PermanentException) {
         logger.error("Permanent error processing event", e)
         dlqProducer.send(eventName = "user_created", originalMessage = packet.toJson(), error = e.message)
     }
 }
 ```
+
+Rapids & Rivers has no in-process retry. `River` catches only `MessageProblems.MessageException` (parse and validation errors); any other exception from `onPacket` propagates. `KafkaRapid` commits offsets up to the last successful record, rethrows, closes the consumer and stops the rapid. The pod restarts and re-reads the failed message.
+
+- Temporary errors: rethrow. The pod restarts and re-reads, so handlers must be idempotent.
+- Permanent errors: do not rethrow. Send to a DLQ, or log and skip. A message that always fails crash-loops the pod.
 
 ### Idempotency
 

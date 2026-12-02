@@ -1034,6 +1034,85 @@ EOF
   while IFS= read -r opts; do [[ "$opts" == *" -Dorg.gradle.daemon=false"* ]]; done <"$SHIM/gradle-opts"
 }
 
+# Skills are off by default; --skills copies every skills/<name>/ with a
+# SKILL.md to .github/skills/<name>/ byte-for-byte, as a repo-scope install does.
+@test "skills: none by default, every repo skill with --skills" {
+  run bash "$SCRIPT" --suite review --dry-run --keep
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"skills: none"* ]]
+  dir="$(sed -n 's/.*transcripts kept in //p' <<<"$output")"
+  [ ! -e "$dir/template/.github/skills" ]
+  run bash "$SCRIPT" --suite review --skills --dry-run --keep
+  [ "$status" -eq 0 ]
+  dir2="$(sed -n 's/.*transcripts kept in //p' <<<"$output")"
+  want="$(cd "$BATS_TEST_DIRNAME/../skills" && for d in */; do [[ -f "$d/SKILL.md" ]] && echo "${d%/}"; done)"
+  [ "$(ls "$dir2/template/.github/skills")" == "$want" ]
+  diff -r "$BATS_TEST_DIRNAME/../skills/kafka" "$dir2/template/.github/skills/kafka"
+  rm -rf "$dir" "$dir2"
+}
+
+# A link in a skill could copy files from outside the checkout into the
+# workspace. Both forms stop preflight, a linked file and a linked directory,
+# on the Copilot path and on the OpenCode path. The skills live in a minimal
+# copy of the repo under BATS_TEST_TMPDIR (REPO_ROOT follows the script), so
+# the checkout's skills/ is never touched.
+link_repo() {
+  R="$BATS_TEST_TMPDIR/repo"
+  mkdir -p "$R/skills/$1" "$BATS_TEST_TMPDIR/real"
+  cp -R "$BATS_TEST_DIRNAME" "$R/scripts"
+  cp -R "$BATS_TEST_DIRNAME/../agents" "$BATS_TEST_DIRNAME/../instructions" "$R/"
+  echo x >"$R/skills/$1/SKILL.md"
+  echo x >"$BATS_TEST_TMPDIR/real/SKILL.md"
+  ln -s "$BATS_TEST_TMPDIR/real/SKILL.md" "$R/skills/$1/extra.md"
+}
+
+@test "skills: a symlinked file or skill directory stops preflight" {
+  link_repo linkfile
+  run bash "$R/scripts/nav-pilot-golden.sh" --suite review --skills --dry-run
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"symlink in skill 'linkfile'"* ]]
+  rm -rf "$R/skills/linkfile"
+  ln -s "$BATS_TEST_TMPDIR/real" "$R/skills/linkdir"
+  run bash "$R/scripts/nav-pilot-golden.sh" --suite review --skills --dry-run
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"skill 'linkdir' is a symlink"* ]]
+}
+
+@test "skills: OpenCode's copy of every skill stops on a link too" {
+  link_repo linkfile
+  run bash "$R/scripts/nav-pilot-golden.sh" --suite review --client opencode --model gpt-6-luna --dry-run
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"symlink in skill 'linkfile'"* ]]
+  rm -rf "$R/skills/linkfile"
+  ln -s "$BATS_TEST_TMPDIR/real" "$R/skills/linkdir"
+  run bash "$R/scripts/nav-pilot-golden.sh" --suite review --client opencode --model gpt-6-luna --dry-run
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"skill 'linkdir' is a symlink"* ]]
+}
+
+# OpenCode always loads every skill, so a selection is refused, not mislabelled.
+@test "skills: --suite kafka with --client opencode stops preflight" {
+  run bash "$SCRIPT" --suite kafka --client opencode --model gpt-6-luna --dry-run
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"do not work with --client opencode"* ]]
+}
+
+# The kafka suite measures nav-pilot with the kafka skill (#3181), not
+# agents/kafka.agent.md, which becomes a stub.
+@test "kafka suite: nav-pilot persona and only the kafka skill" {
+  make_bench_shim
+  printf '#!/bin/bash\nexit 0\n' >"$SHIM/gradle"
+  chmod +x "$SHIM/gradle"
+  # The fake gradle fails the fixture controls, which run after the workspace
+  # is laid out, so the exit status is not the point here; the workspace is.
+  GRADLE_OPTS= PATH="$SHIM:$PATH" run /bin/bash "$SCRIPT" --suite kafka --dry-run --keep
+  dir="$(sed -n 's/.*transcripts kept in //p' <<<"$output")"
+  [ "$(ls "$dir/template/.github/agents")" == "golden-nav-pilot.agent.md" ]
+  grep -q '^name: golden-nav-pilot$' "$dir/template/.github/agents/golden-nav-pilot.agent.md"
+  [ "$(ls "$dir/template/.github/skills")" == "kafka" ]
+  rm -rf "$dir"
+}
+
 @test "planning t7/t7b: no privacy interview on a migration, privacy raised for fnr on Kafka" {
   run_suite good --agent nav-pilot --only 7,7b
   [ "$status" -eq 0 ]

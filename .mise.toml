@@ -135,6 +135,10 @@ done
 description = "Check a PR body against the template, as CI does: pr:body-check -- <file|-> or -- --pr <N>"
 run = "python3 scripts/pr-body-check.py"
 
+[tasks."testdata:scan"]
+description = "Fail on UUIDs or Nav hostnames in test data that are not in .github/testdata-allowlist.txt"
+run = "sh scripts/testdata-scan.sh"
+
 # ─── Pricing ──────────────────────────────────────────────────────────────────
 
 [tasks."pricing:check"]

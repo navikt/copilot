@@ -184,9 +184,10 @@ func (d *DB) SetKillSwitch(ctx context.Context, actor, scope string, on bool, re
 		var tag pgconn.CommandTag
 		var err error
 		if on {
-			// The operator's mark sticks once set, so a team cannot downgrade it by setting the switch again.
+			// An operator-set switch stays untouched when a team re-sets it, keeping its reason, set_by and operator mark.
 			tag, err = tx.Exec(ctx, `INSERT INTO runtime_kill_switches (scope, reason, set_by, set_by_operator) VALUES ($1, $2, $3, $4)
-				ON CONFLICT (scope) DO UPDATE SET reason = $2, set_by = $3, set_at = now(), set_by_operator = runtime_kill_switches.set_by_operator OR $4`, scope, reason, actor, byOperator)
+				ON CONFLICT (scope) DO UPDATE SET reason = $2, set_by = $3, set_at = now(), set_by_operator = runtime_kill_switches.set_by_operator OR $4
+				WHERE NOT runtime_kill_switches.set_by_operator OR $4`, scope, reason, actor, byOperator)
 		} else {
 			var operatorSet bool
 			err = tx.QueryRow(ctx, `SELECT set_by_operator FROM runtime_kill_switches WHERE scope = $1 FOR UPDATE`, scope).Scan(&operatorSet)

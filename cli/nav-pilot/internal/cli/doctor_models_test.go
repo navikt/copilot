@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/navikt/copilot/cli/nav-pilot/internal/source"
@@ -130,5 +131,100 @@ func TestChatModelIDSkipsEmbeddings(t *testing.T) {
 	want := []string{"claude-sonnet-5", "gpt-5.6-luna"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("chat model ids = %v, want %v", got, want)
+	}
+}
+
+func TestReportClientAgentModels(t *testing.T) {
+	tests := []struct {
+		name      string
+		installed string
+		onDisk    string
+		wantSub   string
+	}{
+		{
+			name:      "untouched agent with source model",
+			installed: "---\nname: nav-pilot\nmodel: Claude Opus 5.5\n---\n\nBody\n",
+			onDisk:    "---\nname: nav-pilot\nmodel: Claude Opus 5.5\n---\n\nBody\n",
+			wantSub:   "",
+		},
+		{
+			name:      "client set model",
+			installed: "---\nname: nav-pilot\n---\n\nBody\n",
+			onDisk:    "---\nname: nav-pilot\nmodel: mai-code-2-flash\n---\n\nBody\n",
+			wantSub:   "nav-pilot: model set by client: mai-code-2-flash",
+		},
+		{
+			name:      "client removed model",
+			installed: "---\nname: nav-pilot\nmodel: Claude Opus 5.5\n---\n\nBody\n",
+			onDisk:    "---\nname: nav-pilot\n---\n\nBody\n",
+			wantSub:   "",
+		},
+		{
+			name:      "body edit plus model is not reported as client-only",
+			installed: "---\nname: nav-pilot\n---\n\nBody\n",
+			onDisk:    "---\nname: nav-pilot\nmodel: mai-code-2-flash\n---\n\nEdited body\n",
+			wantSub:   "",
+		},
+		{
+			name:      "duplicate model lines are rejected by strict reader",
+			installed: "---\nname: nav-pilot\n---\n\nBody\n",
+			onDisk:    "---\nname: nav-pilot\nmodel: \"\"\nmodel: mai-code-2-flash\n---\n\nBody\n",
+			wantSub:   "",
+		},
+		{
+			name:      "bare CR smuggling is rejected by strict reader",
+			installed: "---\nname: nav-pilot\n---\n\nBody\n",
+			onDisk:    "---\nname: nav-pilot\nmodel: mai-code-2-flash\rtools: [execute]\n---\n\nBody\n",
+			wantSub:   "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			isolatedConfig(t)
+			scope, err := ScopeUser()
+			if err != nil {
+				t.Fatal(err)
+			}
+			relPath := "agents/nav-pilot.agent.md"
+			localPath := filepath.Join(scope.RootDir, relPath)
+			if err := os.MkdirAll(filepath.Dir(localPath), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(localPath, []byte(tt.installed), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			rawHash, err := rawArtifactHash(localPath, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			baseHash, err := source.StrippedAgentHash(localPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := writeScopedState(scope, &StateFile{
+				Collection: "nav-pilot",
+				Scope:      scope.Name,
+				Files:      []InstalledFile{{Path: relPath, Hash: rawHash, BaseHash: baseHash}},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(localPath, []byte(tt.onDisk), 0o644); err != nil {
+				t.Fatal(err)
+			}
+
+			var buf strings.Builder
+			reportClientAgentModels(&buf, scope)
+			got := buf.String()
+			if tt.wantSub == "" {
+				if got != "" {
+					t.Errorf("expected no output, got %q", got)
+				}
+				return
+			}
+			if !strings.Contains(got, tt.wantSub) {
+				t.Errorf("output %q does not contain %q", got, tt.wantSub)
+			}
+		})
 	}
 }

@@ -43,18 +43,20 @@ copilot-api serves an unauthenticated route group of its own, `/public/v1/`, reg
 - `GET /public/v1/videos/{id}`, metadata for one published video
 - `GET /public/v1/videos/{id}/play`, playback URL for the HLS master
 - `GET /public/v1/videos/{id}/captions`, caption track URL for one video
+- `GET /public/v1/fact`, the front page's «Dagens innsikt»: one finished sentence and a link, built from Nav-wide aggregates (rules in `internal/api/public/public_fact.go`)
 
 The group serves published entries from the video manifest only, and no Copilot, billing or user data. The handlers validate their own input: the feed rejects a `limit` outside 1-50 and a `cursor` that is not a non-negative integer, every id must match `^[a-z0-9][a-z0-9-]{1,63}$`, and the detail and play endpoints are rate limited to 60 requests per minute per client IP.
 
 ### Zone 2: protected (Azure AD auth required)
 
-Pages and API routes that show organization-level Copilot data (`PRIVATE_PAGE_PATHS` and `PRIVATE_API_PATHS` in `apps/my-copilot/src/proxy.ts`):
+Pages and API routes that show organization-level Copilot data (`PRIVATE_PAGE_PATHS` and `PRIVATE_API_PATHS` in `apps/my-copilot/src/lib/private-paths.ts`, re-exported by `src/proxy.ts`):
 
-- `/statistikk`, `/innsikt/team`, `/innsikt/forbruk`, `/innsikt/bruk`, `/innsikt/tilpasninger`, `/innsikt/trender`, usage and insight pages (BigQuery)
+- `/statistikk`, `/innsikt/team`, `/innsikt/forbruk`, `/innsikt/bruk`, `/innsikt/tilpasninger`, `/innsikt/nav-pilot`, `/innsikt/trender`, `/innsikt/undersokelser`, usage and insight pages (BigQuery)
 - `/admin`, admin page
 - `/adopsjon`, adoption metrics (BigQuery)
 - `/kostnad`, billing overview (GitHub API)
 - `/abonnement`, seat management (GitHub API, **mutating**)
+- `/min-side`, the user's own budget (`/min-side/budsjett`)
 - `/nav-pilot/undersokelse`, survey results
 - `/api/*` and `/statistikk/json`, all private API routes (including `/api/copilot` for seat management)
 
@@ -72,6 +74,18 @@ copilot-api endpoints that reach external services:
 - `GET /api/v1/copilot/usage/*`, BigQuery usage data
 - `GET /api/v1/copilot/adoption/*`, BigQuery adoption data
 - `GET /api/v1/copilot/customizations/*`, BigQuery customization data
+- `GET /api/v1/copilot/mimir/telemetry`, BigQuery nav-pilot telemetry
+- `GET|PUT|POST /api/v1/copilot/budget*`, budget and budget raises (raises are **mutating**)
+- `GET /api/v1/admin/billing/*`, admin billing views (admin only, `auth.RequireAdmin`)
+
+The NaisJob `copilot-seat-cleanup` (`apps/copilot-api/.nais/seat-cleanup.yaml`) runs the same image with `--seat-cleanup` and is the one write path with no user behind it. It uses the copilot-api secret and its existing `organization_copilot_seat_management: write` permission, nothing new. Its trust boundary:
+
+- Inputs: the seat list from GitHub (`GET /orgs/navikt/copilot/billing/seats`, including `last_activity_at` and `assigning_team`) and per-user activity from BigQuery `copilot_metrics.user_metrics`, written by copilot-metrics. No HTTP input; the job serves nothing.
+- It removes a seat only when both sources show no activity in 30 days and the seat is older than 30 days. Activity in either source keeps the seat.
+- The sources are joined on the GitHub user ID (`assignee.id` against `$.user_id`), so a renamed user still matches.
+- It fails closed: a GitHub or BigQuery error, a seat list that does not add up to `total_seats`, a missing day in `user_metrics` between the 30-day cutoff and the newest day, or a newest day more than 3 days old removes nothing and exits non-zero. More than 10 % of seats in one run aborts with no removals.
+- Team-assigned seats and seats pending cancellation are never removed. Removals go one user at a time through `DELETE /orgs/navikt/copilot/billing/selected_users` and stop at the first error, logging how many went through.
+- It is a dry run unless `SEAT_CLEANUP_REMOVE` is exactly `true` and `NAIS_CLUSTER_NAME` is `prod-gcp`; dev never removes. Each real removal is logged at info with login and reason. Dry-run logins appear only at debug.
 
 copilot-api validates the Azure AD JWT (signature, issuer, audience, expiry) and checks the `azp` claim against the pre-authorized apps list. It fails closed if that list is empty.
 
@@ -187,7 +201,7 @@ nav-pilot ──(GitHub token)──▶ copilot-cli ──(M2M token via Texas)�
 > `accessPolicy.inbound.rules` — no manual secret step). The token must also be
 > an app token (`idtyp=app` or the `access_as_application` role, with no
 > NAVident or e-mail). Trust is scoped to read-only `GET`s on the per-user
-> usage routes (`onBehalfOfRoutes` in `identity_onbehalfof.go`). A user token
+> usage routes (`onBehalfOfRoutes` in `internal/auth/identity_onbehalfof.go`). A user token
 > carrying the header gets 401. The header value is format-validated against
 > GitHub's username rules before being accepted. If copilot-cli is not
 > a pre-authorized inbound app the trust path stays disabled (fails closed).
@@ -243,12 +257,12 @@ Inbound is public via ingress, and Wonderwall enforces auth on the protected rou
 
 | Input | Validation | File |
 |-------|-----------|------|
-| GitHub username (path param) | Regex: `^[a-zA-Z0-9]([a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$` | `github_handlers.go` |
-| SAML identity (path param) | Non-empty, max 254 chars, no `/` | `github_handlers.go` |
-| Request body (POST /seats) | `http.MaxBytesReader` 1KB limit, JSON decode | `github_handlers.go` |
+| GitHub username (path param) | Regex: `^[a-zA-Z0-9]([a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$` | `internal/api/copilot/github_handlers.go` |
+| SAML identity (path param) | Non-empty, max 254 chars, no `/` | `internal/api/copilot/github_handlers.go` |
+| Request body (POST /seats) | `http.MaxBytesReader` 1KB limit, JSON decode | `internal/api/copilot/github_handlers.go` |
 | BigQuery `days` param | Integer, range 1–365 | `internal/api/copilot/bigquery_handlers.go` |
-| BigQuery table/view refs | Server-side only (from config, not user input) | `bigquery.go` |
-| BigQuery day filter | Parameterized query (`@days`) | `bigquery.go` |
+| BigQuery table/view refs | Server-side only (from config, not user input) | `internal/bigquery/bigquery.go` |
+| BigQuery day filter | Parameterized query (`@days`) | `internal/bigquery/bigquery.go` |
 
 ## Audit logging
 
@@ -333,11 +347,11 @@ Every team MCP server must validate the OBO token, check that `azp` is `fleet-ga
 
 - **Consent.** Remembered 30 days per `NAVident`, `client_id` and route via `CONSENT_TTL`. `/revoke` clears it. DCR clients show as unverified on the consent page.
 - **Session store and refresh tokens.** Sessions live in Postgres via `SESSION_STORE=postgres` and are capped at 12 hours via `SESSION_MAX_AGE`. Postgres holds sessions, consent records and DCR clients sealed with `RT_KEYS` using AES-256-GCM, plus the revoked-token denylist. With client-encrypted refresh tokens, the Entra refresh token is sealed inside the client refresh token, and short-lived server-side copies also exist in authorization-code records (60 s, single use) and in the rotated token pair kept for the refresh grace window (`REFRESH_GRACE_WINDOW`, 30 s).
-- **Tool allowlist.** Other routes in `pilot-routes.<env>.yaml` list their allowed tools, and the gateway rejects other `tools/call` requests and ambiguous JSON-RPC bodies. The onboarding route (`copilot/onboarding`) in `pilot-routes.prod.yaml` still sets `passAllTools: true` while its tool list is pending, so tool enforcement and ambiguous-body rejection do not apply there yet. MCP `readOnlyHint` is untrusted and never a security boundary.
+- **Tool allowlist.** In dev and prod the gateway reads routes from fleet-control (`routes_source: fleet-control`); each route lists its allowed tools, and the gateway rejects other `tools/call` requests and ambiguous JSON-RPC bodies. A route with `passAllTools: true` skips tool enforcement and ambiguous-body rejection. `pilot-routes.prod.yaml` is frozen (`routes_freeze_test.go`) and only pins the primary resource; its onboarding route (`copilot/onboarding`) now has an explicit tool list. MCP `readOnlyHint` is untrusted and never a security boundary.
 - **Who approves in fleet-control (owner decision 2026-11-26, #2634, #2752).** Any Nais team submits MCP servers in its own namespace (Nais Console membership; others get 404, the platform team included). Only `FLEET_CONTROL_OPERATOR_TEAM` (`copilot` in dev and prod) approves a change that adds access, in every namespace, and its member may approve their own submission (audit `outcome: self_approved`); there is no four-eyes rule. A change that adds no access publishes on submit (`auto_published`, `approvedBy: auto`, changed fields); `model.Classify` decides and treats an unknown field as an escalation. Owner teams grant agent profiles access to their own server, revoke it and roll back to a generation the platform team approved (`approved_via` set). The platform team may revoke in any namespace with a required reason (`by: platform`). Fails closed: unset operator team means nobody approves (logged at startup), a Console lookup failure is 503. The database cannot check membership; the API enforces it. The ROS must state that one person in the platform team can both submit and approve.
 - **Egress.** The gateway may reach any pod in a team namespace (namespaces with a `team` label; platform namespaces are excluded) through the NetworkPolicy `fleet-gateway-egress`, so a new MCP server needs no gateway manifest change (owner decision 2026-11-25, #2985). Nais drops outbound rules with `application: "*"`, hence a plain NetworkPolicy. ROS delta: the gateway can reach any team pod whose own policy allows it. The controls are the receiver's inbound accessPolicy, the receiver's `azp` validation, and fleet-control as the only source of upstream URLs, so write access to fleet-control is a key control. The runbook lists the receiver checks before a route goes live; known gaps are in #2995. External egress stays limited to the hosts in `.nais/app.yaml`.
 - **Audit.** Every MCP request writes one `audit mcp` line in OpenID AuthZEN shape to stdout with `NAVident`, route, tool and decision. Tool arguments and tokens are never logged. Owner decision 2026-11-18: audit lines go to Loki; retention measured at 90 days or more, but the limit is not confirmed by the platform team. All teams can read them, owner-accepted.
-- **Kill switches.** Disable one route with `enabled: false` in `pilot-routes.<env>.yaml`, or stop all `/mcp/*` routes with `GATEWAY_DISABLED=true` returning `503`. Procedures are in [apps/fleet-gateway/docs/runbook.md](apps/fleet-gateway/docs/runbook.md).
+- **Kill switches.** Disable one route with «Avpubliser» in `/fleet` (owner team or platform team) or at once with `GATEWAY_DISABLED_ROUTES`, which works without fleet-control, or stop all `/mcp/*` routes with `GATEWAY_DISABLED=true` returning `503`. Procedures are in [apps/fleet-gateway/docs/runbook.md](apps/fleet-gateway/docs/runbook.md).
 
 ### Accepted risks
 

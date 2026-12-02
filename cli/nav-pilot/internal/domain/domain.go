@@ -629,6 +629,11 @@ type InstalledFile struct {
 	// (#729). Both look identical to a hash comparison, and telling a user they
 	// changed a file they never touched is how a warning stops being read.
 	Revision string `json:"revision,omitempty"`
+	// BaseHash is the normalized hash of an agent file with client-owned
+	// frontmatter keys stripped, recorded at install/sync time so sync can tell
+	// a client-only edit (such as `model:`) from a body or other-key edit even
+	// when the source itself sets that key.
+	BaseHash string `json:"base_hash,omitempty"`
 	// Unknown carries every key of this entry that the running binary does not
 	// understand, and writes it back out unchanged.
 	//

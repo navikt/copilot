@@ -380,6 +380,7 @@ func LaunchCopilotResolved(resolved domain.ResolvedConfig) error {
 	var checkFlags []string
 	spec.env, checkFlags = withActionCheckServer(resolved, env)
 	spec.cpltArgs = append(checkFlags, ideBridgeFlags()...)
+	// cplt grants read+exec on ~/.copilot/hooks itself (navikt/cplt#1284).
 	if guard != nil {
 		// The prompt path for a local session is a 127.0.0.1 hop to the guard,
 		// which cplt blocks by default. Name the port so it survives — and so

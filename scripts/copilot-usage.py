@@ -4,12 +4,14 @@
 from __future__ import annotations  # macOS /usr/bin/python3 is 3.9
 
 import argparse
+from datetime import datetime
 import json
 import re
 import sqlite3
 import sys
 import tempfile
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 
 USAGE_COLUMNS = (
@@ -70,20 +72,26 @@ def export_rows(
 PRICING_TS = Path(__file__).resolve().parent.parent / "apps/my-copilot/src/lib/model-pricing.ts"
 
 
-def load_prices(path: Path) -> dict[str, list[tuple[int, tuple[float, ...]]]]:
+def load_prices(path: Path, as_of: str | None = None) -> dict[str, list[tuple[int, tuple[float, ...]]]]:
     """model-pricing.ts as {model id: [(tier limit, (input, cache read, cache write, output))]}.
 
     USD per 1M tokens. "GPT-6 Luna (Default, ≤ 272K)" becomes gpt-6-luna with
     limit 272000; its "Long context" entry is the price above that. A model
-    without cacheWrite pays the input price for cache writes.
+    without cacheWrite pays the input price for cache writes. Expired promotions
+    use regularPrice from the day after promotionEndsOn when present.
     """
+    today = as_of or datetime.now(ZoneInfo("Europe/Oslo")).date().isoformat()
     base: dict[str, tuple[int, tuple[float, ...]]] = {}
     long: dict[str, tuple[float, ...]] = {}
-    for block in re.findall(r'\{[^{}]*model: "[^{}]*\}', path.read_text()):
+    for block in re.findall(r'\{(?:[^{}]|\{[^{}]*\})*model: "(?:[^{}]|\{[^{}]*\})*\}', path.read_text()):
         name = re.search(r'model: "([^"]+)"', block).group(1)
+        reg_match = re.search(r"\bregularPrice:\s*\{([^{}]*)\}", block)
+        top = block[: reg_match.start()] + block[reg_match.end() :] if reg_match else block
+        promo_match = re.search(r'\bpromotionEndsOn:\s*"(\d{4}-\d{2}-\d{2})"', top)
+        price_src = reg_match.group(1) if (promo_match and promo_match.group(1) < today and reg_match) else top
 
         def num(key: str, required: bool = True) -> float | None:
-            m = re.search(rf"\b{key}: ([0-9.]+)", block)
+            m = re.search(rf"\b{key}: ([0-9.]+)", price_src)
             if not m and required:
                 sys.exit(f"{path}: {name} has no {key}")
             return float(m.group(1)) if m else None
@@ -234,6 +242,18 @@ def selftest() -> None:
             '{ model: "Fake One (Default, ≤ 100K)", input: 1, cachedInput: 0.1, cacheWrite: 1.25, output: 10 },\n'
         )
         assert load_prices(ts)["fake-one"] == prices["fake-one"]
+
+        # Expired promotion switches to regularPrice from the day after promotionEndsOn;
+        # without regularPrice it keeps the listed price.
+        ts.write_text(
+            '{ model: "Promo With Regular (Default)", input: 2, cachedInput: 0.1, output: 10, '
+            'promotionEndsOn: "2026-12-01", regularPrice: { input: 4, cachedInput: 0.2, output: 20 } },\n'
+            '{ model: "Promo Without Regular (Default)", input: 2, cachedInput: 0.1, output: 10, '
+            'promotionEndsOn: "2026-12-01" },\n'
+        )
+        assert load_prices(ts, as_of="2026-12-01")["promo-with-regular"] == [(10**12, (2, 0.1, 2, 10))]
+        assert load_prices(ts, as_of="2026-12-02")["promo-with-regular"] == [(10**12, (4, 0.2, 4, 20))]
+        assert load_prices(ts, as_of="2026-12-02")["promo-without-regular"] == [(10**12, (2, 0.1, 2, 10))]
 
         def exits(text: str, needle: str) -> None:
             ts.write_text(text)

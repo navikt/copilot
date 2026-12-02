@@ -310,7 +310,13 @@ func installArtifact(resolver *SourceResolver, scope *InstallScope, stateHashes 
 	if err != nil {
 		return fmt.Errorf("hashing installed %s %s: %w", kind.Name, name, err)
 	}
-	result.Files = append(result.Files, InstalledFile{Path: relPath, Hash: hash})
+	entry := InstalledFile{Path: relPath, Hash: hash}
+	if !art.IsDir && source.IsAgentFile(relPath) {
+		if bh, err := source.StrippedAgentHash(dst); err == nil {
+			entry.BaseHash = bh
+		}
+	}
+	result.Files = append(result.Files, entry)
 
 	// A hook is the one kind whose file on disk does nothing on its own: the
 	// CLI runs it only once an entry points at it. Activation sits here rather
