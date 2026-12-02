@@ -1,0 +1,41 @@
+---
+title: "Copilot i Nav høsten 2026: mer agent, nyere modeller, høyere kostnad"
+date: 2026-12-02
+author: starefossen
+category: nav
+excerpt: "Fra september til november brukte rundt 750 utviklere Copilot hver måned. Agentmodus vokser, gamle chatmoduser forsvinner, og kostnaden økte til rundt 82 000 dollar i november."
+tags:
+  - copilot
+  - bruk
+  - kostnad
+  - modeller
+---
+
+## Kort fortalt
+
+- Rundt 750 personer brukte Copilot i november, 6 % flere enn i september. De bruker det også på flere dager i måneden.
+- Agentmodus i chat økte fra rundt 210 til rundt 300 brukere, og interaksjonene ble omtrent tredoblet. Kodefullføring og de gamle chatmodusene går tilbake.
+- Folk bytter til nye modellversjoner innen en måned, og de gamle går til null.
+- Kostnaden økte 26 %, til rundt 82 000 dollar i november. Det er rundt 110 dollar per aktiv bruker, opp fra rundt 90 i september.
+
+## Hva som endret seg
+
+**Mer bruk per person.** Antall brukere økte lite, men hver bruker gjør mer. Fra oktober til november økte interaksjonene 44 %, mens antall brukere økte 3 %. Andelen av månedens brukere som er innom på en vanlig hverdag, økte også.
+
+**Agentmodus tar over.** Agentmodus i chat gikk fra rundt 210 brukere i september og oktober til rundt 300 i november. Kodefullføring falt fra rundt 320 til rundt 250 brukere. Ask og egendefinerte chatmoduser er nesten borte.
+
+**Terminalen er den største klienten.** I november brukte flest Copilot CLI, rundt 415 personer. Deretter kom VS Code og JetBrains-editorene.
+
+**Nye modeller tas i bruk raskt.** Claude Sonnet 5 og Claude Opus 5 gikk fra flere hundre brukere til null da nyere versjoner kom. GPT-6.1 Sol gikk fra under ti til rundt 600 brukere. Det er Opus- og Gemini-familiene som har vokst mest.
+
+**Kostnaden vokser raskere enn antall brukere.** Kostnaden økte fra rundt 65 000 dollar i september til rundt 82 000 i november.
+
+## Hva det betyr for deg som utvikler
+
+- Arbeidet skjer i agentmodus og i terminalen. Er du ny, start med [nav-pilot](/nav-pilot), som setter opp Copilot CLI for Nav.
+- Les [god praksis](/praksis) for hvordan du gir agenten nok kontekst og holder kontroll på endringene.
+- Velg modell etter oppgaven. En stor modell på en liten oppgave koster mer uten å gi bedre svar. [Modelloversikten](/modeller) viser hva som finnes.
+
+## Slik måler vi
+
+Tallene kommer fra GitHubs bruks- og faktureringsdata for Copilot i Nav. Vi ser bare på summer for hele Nav, aldri på enkeltpersoner eller team. Beløpene er i amerikanske dollar og avrundet. En aktiv bruker er en person med målt Copilot-aktivitet i måneden.
