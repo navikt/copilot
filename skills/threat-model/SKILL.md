@@ -130,7 +130,7 @@ Can an attacker impersonate a legitimate user or service?
 
 **Nav-specific threats:**
 - Stolen or leaked JWT tokens used to access APIs
-- Missing `azp` (authorized party) validation on M2M tokens
+- Endpoint reachable by every pre-authorized app when only some should have access
 - ID-porten session fixation or token replay
 - Forged `sub` claim in test environments leaking to prod
 - Missing `iss` and `aud` validation
@@ -138,19 +138,19 @@ Can an attacker impersonate a legitimate user or service?
 **Detection patterns:**
 
 ```kotlin
-// ✅ Correct — validate azp against pre-authorized apps
-fun validateAzp(token: JWTClaimsSet) {
-    val azp = token.getStringClaim("azp")
-    val preAuthorized = System.getenv("AZURE_APP_PRE_AUTHORIZED_APPS")
-    require(azp in parsePreAuthorizedApps(preAuthorized)) {
-        "Unauthorized client: $azp"
+// ✅ Correct — require app token and custom role (permissions.roles in nais.yaml)
+fun requireAppRole(token: JWTClaimsSet, requiredRole: String) {
+    val isApp = token.getStringClaim("idtyp") == "app"
+    val roles = token.getStringListClaim("roles").orEmpty()
+    require(isApp && requiredRole in roles) {
+        "Missing required app role: $requiredRole"
     }
 }
 
-// ❌ Vulnerable — only checks signature, not authorized party
+// ❌ Vulnerable — only checks expiry; missing iss, aud, signature, and role check
 fun validateToken(token: JWTClaimsSet) {
     require(token.expirationTime.after(Date())) { "Token expired" }
-    // Missing: azp, iss, aud validation
+    // Missing: iss, aud, signature validation (and roles check on restricted endpoints)
 }
 ```
 
@@ -386,7 +386,7 @@ Document every identified threat in this format:
 ```markdown
 | ID | Element | STRIDE | Threat | Severity | Mitigation | Status |
 |----|---------|--------|--------|----------|------------|--------|
-| T1 | API Gateway | S | Forged JWT bypasses auth | Critical | Validate `iss`, `aud`, `exp`, `azp` claims | ☐ |
+| T1 | API Gateway | S | Forged JWT bypasses auth | Critical | Validate `iss`, `aud`, signature, and `exp` | ☐ |
 | T2 | dp-soknad-api | T | Unvalidated request body | High | Add `@Valid` + request DTO with constraints | ☐ |
 | T3 | Kafka producer | T | Unsigned messages | Medium | Enable schema registry validation | ☐ |
 | T4 | dp-soknad-api | R | No audit trail for vedtak | High | Add structured audit logging with actor + correlationId | ☐ |
@@ -403,7 +403,7 @@ Document every identified threat in this format:
 
 Map threats to concrete Nav platform mitigations. Six areas to cover:
 
-1. **Authentication** — Wonderwall sidecar + JWT claim validation (`iss`, `aud`, `exp`, `azp`)
+1. **Authentication** — Wonderwall sidecar + JWT validation (`iss`, `aud`, signature, `exp`) and `roles` check for restricted M2M endpoints
 2. **Authorization** — Resource-level ownership checks using sealed class principals (Borger/Saksbehandler/SystemBruker)
 3. **Network (Zero-Trust)** — Nais `accessPolicy` inbound/outbound allow-lists, egress restrictions
 4. **Data Protection** — Input validation (Bean Validation / Zod), output DTOs (omit internal fields, PII)
@@ -430,7 +430,7 @@ Ordered list of mitigations, grouped by priority:
 
 ```markdown
 ### P0 — Fix Immediately
-- [ ] T1: Validate JWT claims (iss, aud, azp) on all protected endpoints
+- [ ] T1: Validate JWT (iss, aud, signature, exp) on all protected endpoints
 - [ ] T8: Add resource-level ownership check on GET /vedtak/{id}
 
 ### P1 — Fix Before Launch
