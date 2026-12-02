@@ -38,7 +38,7 @@ tags:
 nav-pilot sender telemetri om sesjonene den starter. Tallene gjelder bare sesjoner startet gjennom nav-pilot, ikke all Copilot-bruk i Nav.
 
 - Antall Copilot-sesjoner gjennom nav-pilot ble mer enn doblet, fra 766 i oktober til 1 609 i november. OpenCode-sesjonene falt fra 401 til 293.
-- En typisk Copilot-sesjon står åpen i rundt en time og har rundt 20 turer.
+- En typisk Copilot-sesjon står åpen i rundt en time og brukeren sender rundt 20 meldinger til agenten.
 - Agenten leser mer enn den skriver: over halvparten av verktøykallene er lesing og søk i koden.
 - Oppstart feiler sjeldnere enn før, men fortsatt i rundt 9 % av forsøkene. Vi ser på årsakene.
 - De fleste installerer Navs agenter, skills og instrukser for seg selv, ikke i repoet. Av rundt 310 maskiner med nav-pilot i november hadde over 9 av 10 en installasjon for brukeren og rundt 1 av 3 en installasjon i et repo.
