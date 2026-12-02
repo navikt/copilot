@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T14:26:58.536Z",
+  "generatedAt": "2026-12-02T14:39:31.693Z",
   "items": [
     {
       "id": "accessibility-agent",
@@ -1186,7 +1186,13 @@
       "contentHash": "f0e207ba1a7c7505138cccebbfaccfaf839f75c89d7266737db07773ae2080e1",
       "installUrl": null,
       "insidersInstallUrl": null,
-      "tags": ["kafka", "events", "rapids-rivers", "streaming", "event-driven"]
+      "tags": ["kafka", "events", "rapids-rivers", "streaming", "event-driven"],
+      "references": [
+        {
+          "path": "references/patterns.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/kafka/references/patterns.md"
+        }
+      ]
     },
     {
       "id": "klarsprak",

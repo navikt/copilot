@@ -732,7 +732,13 @@
       "filePath": "skills/kafka/SKILL.md",
       "contentHash": "f0e207ba1a7c7505138cccebbfaccfaf839f75c89d7266737db07773ae2080e1",
       "installUrl": "",
-      "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/kafka/SKILL.md"
+      "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/kafka/SKILL.md",
+      "references": [
+        {
+          "path": "references/patterns.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/kafka/references/patterns.md"
+        }
+      ]
     },
     {
       "type": "skill",
