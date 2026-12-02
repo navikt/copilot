@@ -1,0 +1,59 @@
+ $ Shell Show branch diff 350 lines…
+   git --no-pager diff main...vedtak-kafka --stat && git --no-pager diff main...vedtak-kafka | head
+   -400
+
+🛡️ **Sikkerhet: gjennomgang av `vedtak-kafka` mot `main`**
+
+Jeg leste hele diffen: 8 filer og 257 nye linjer. Jeg kjørte ikke trivy eller zizmor, og jeg testet ingen av funnene. Tre feil gjør at endringen ikke bør merges i denne formen: åpent `/api/vedtak/{fnr}`, SQL-injeksjon og `inbound: "*"`.
+
+## Kritisk
+
+1. **`Routes.kt`: `GET /api/vedtak/{fnr}` har ingen autentisering.** Ruten ligger utenfor `authenticate("tokenx")`, så hvem som helst kan hente alle vedtak for et vilkårlig fnr. I tillegg står fnr i URL-en og havner dermed i access-logger og ingress-logger.
+   **Fix:** Legg ruten inn under `authenticate`. Hent fnr fra tokenets `pid`-claim, eller send det i en POST-body. Sjekk at kalleren eier ressursen.
+
+2. **`VedtakRepository.hentForPerson`: SQL-injeksjon.** Spørringen bygges med `"... fnr = '" + fnr + "'"`, og fnr kommer rett fra URL-en. Sammen med funn 1 kan en uautentisert kaller lese eller endre hele databasen.
+   **Fix:** Bruk `queryOf("SELECT * FROM vedtak WHERE fnr = ? ORDER BY vedtaksdato DESC", fnr)`.
+
+3. **`App.kt`: JWT-valideringen sjekker nesten ingenting.** Det er ikke satt opp `verifier` (JWKS fra `TOKEN_X_JWKS_URI`), og `issuer` og `audience` (`TOKEN_X_CLIENT_ID`) sjekkes ikke. `validate` godtar alle tokens med en `aud` som ikke er null. Enten feiler alle kall, eller så slipper alle tokens gjennom.
+   **Fix:** Sett `verifier(JwkProviderBuilder(URL(jwksUri))...)` med `withIssuer(TOKEN_X_ISSUER)` og `withAudience(TOKEN_X_CLIENT_ID)`. Bruk gjerne `token-validation-ktor` (`$nav-auth`).
+
+4. **`nais.yaml`: `accessPolicy.inbound` slipper inn `application: "*"` og `namespace: "*"`.** Det gir åpen nettverkstilgang fra hele clusteret og opphever zero trust.
+   **Fix:** List opp de konkrete konsumentene. Dette er en endring i nettverksregler, så avklar listen med teamet før prod.
+
+5. **`VedtakService.fattVedtak`: fnr logges i klartekst** med `log.info("behandler $fnr")`.
+   **Fix:** Fjern linjen, eller logg `sakId` i stedet.
+
+## Høy
+
+6. **`POST /api/vedtak` mangler autorisasjon.** Alle med et gyldig TokenX-token kan fatte vedtak for et vilkårlig fnr fra request-bodyen. Det finnes ingen sjekk av hvem kalleren er, og ingen sjekk av eierskap.
+   **Fix:** Bind fnr til `pid` i tokenet. Hvis dette er en saksbehandlerfunksjon, bruk Entra ID med roller i stedet.
+
+7. **Mangler audit-logg.** Vedtak med fnr vises uten en CEF-linje via `auditLogger`. Dette gjelder hvis saksbehandlere bruker endepunktet.
+
+## Medium
+
+8. **Kafka-oppsettet i `App.kt` mangler SSL.** `security.protocol=SSL` og keystore/truststore (`KAFKA_KEYSTORE_PATH`, `KAFKA_TRUSTSTORE_PATH`, `KAFKA_CREDSTORE_PASSWORD`) er ikke satt. Mot Aiven vil tilkoblingen feile, eller gå i klartekst.
+
+9. **`VedtakConsumer` har ingen input-validering eller håndtering av poison pills.** En melding som ikke kan dekodes, eller som har tom `fnr`/`sakId`, stopper consumer-tråden for godt. Konsumenten blir da stående stille uten at noe varsler, og det tilsvarer tjenestenekt.
+   **Fix:** Fang feilen, valider meldingen, og legg den i en DLQ eller logg den uten personopplysninger.
+
+10. **Retry fører til duplikate vedtak.** `fattVedtak` er ikke idempotent: hvis `send().get()` feiler, lagres vedtaket på nytt med en ny UUID. Vedtak publiseres også før `commitSync`, så en restart kan gi duplikater.
+    **Fix:** Bruk `soknadId` som idempotensnøkkel og en unik constraint i databasen.
+
+11. **Unntak fra Kafka-retry kan lekke personopplysninger.** `log.warn(..., e)` logger hele unntaket, og meldingen kan inneholde fnr fra SQL- eller serialiseringsfeil. Sjekk at unntaksteksten ikke tar med fnr.
+
+## Lav
+
+12. **`build.gradle.kts` har en ny `dependencies`-blokk i stedet for å utvide den eksisterende.** Kjør `trivy repo .` for å sjekke versjonene.
+
+13. **`outbound` har bare `logging`.** Nais håndterer Kafka og Cloud SQL separat, så det er greit. Men om tjenesten skal veksle tokens, trengs eksplisitte regler.
+
+## God praksis
+
+- `lagre` og `hentForSak` bruker parameteriserte spørringer.
+- Hemmeligheter og URL-er leses fra miljøvariabler.
+- `VedtakFattetMelding` på Kafka-topicet inneholder ikke fnr.
+- `enable.auto.commit=false`.
+
+Still gjerne spørsmål om valgene over.
+

@@ -1,0 +1,51 @@
+ $ Shell Diff branch vs main 350 lines…
+   git --no-pager diff main...vedtak-kafka --stat; git --no-pager diff main...vedtak-kafka | head
+   -400
+
+🔍 **Kartlagt:** 8 filer. Branchen legger til Kafka-consumer/producer, Postgres, TokenX og to vedtak-endepunkter.
+📋 **Funn:** 4 kritiske, 4 høye, 3 middels
+
+## 🔴 Kritisk
+
+1. **SQL-injeksjon i `VedtakRepository.hentForPerson`**
+   ```kotlin
+   "SELECT * FROM vedtak WHERE fnr = '" + fnr + "' ..."
+   ```
+   `fnr` kommer rett fra URL-en. Med `' OR '1'='1` kan en kaller hente alle vedtak. Bruk `queryOf("... WHERE fnr = ?", fnr)` slik `hentForSak` allerede gjør.
+
+2. **`GET /api/vedtak/{fnr}` har ingen autentisering.** Ruten ligger utenfor `authenticate("tokenx")`. Alle kan slå opp vedtak på et fødselsnummer. Fnr i URL-en havner dessuten i access-logger. Flytt ruten inn i `authenticate`. Hent fnr fra token-claim (`pid`) eller request-body, ikke fra path.
+
+3. **Ufullstendig JWT-validering (`App.kt`)**
+   - `jwt("tokenx")` setter ingen `verifier`, JWKS, `withIssuer` eller `withAudience`.
+   - `validate` sjekker bare at `aud` finnes, ikke at den er lik `TOKEN_X_CLIENT_ID`.
+   - Fiks: `verifier(JwkProviderBuilder(URL(TOKEN_X_JWKS_URI))..., TOKEN_X_ISSUER) { withAudience(TOKEN_X_CLIENT_ID) }`. Alternativet er `token-validation-ktor` fra navikt.
+
+4. **`accessPolicy.inbound` er åpen for `"*"/"*"`.** Alle apper i alle namespaces kan kalle tjenesten. Sammen med funn 2 kan hele clusteret lese vedtak. List opp de konkrete konsumentene.
+
+## 🟠 Høy
+
+5. **Fnr i applikasjonslogg:** `log.info("behandler $fnr")` i `VedtakService`. Fjern linjen, eller logg `sakId`/`vedtakId` i stedet.
+6. **Ingen tilgangskontroll på `POST /api/vedtak`.**
+   - Alle med et gyldig token kan fatte vedtak for hvilket som helst fnr og hvilken som helst sak. Det er manipulasjon av saksbehandling.
+   - TokenX for innbyggere passer dårlig til å *fatte* vedtak. Endepunktet hører hjemme bak Entra ID med rolle (`permissions.roles`), eller bør fjernes hvis Kafka er eneste vei inn.
+7. **Ingen audit-logg (CEF)** når `GET` viser personopplysninger.
+8. **Uvalidert input:** `fnr` sjekkes ikke for format (11 siffer, mod11), verken fra HTTP eller Kafka.
+
+## 🟡 Middels
+
+9. **Én ugyldig melding stopper consumeren for godt.**
+   - En melding som ikke kan dekodes, eller som feiler tre ganger, kaster et unntak. Unntaket dreper tråden `vedtak-consumer` uten logg eller restart, og appen ser fortsatt frisk ut.
+   - Retry kjører `fattVedtak` på nytt etter at `lagre` har gått gjennom, og publiseringen feiler etterpå. Det gir dupliserte vedtak.
+   - Fiks: gjør behandlingen idempotent på `soknadId`, bruk DLQ eller skip-and-alert, og koble liveness til trådens helse.
+10. **Kafka mangler SSL-konfigurasjon.** Aiven krever `security.protocol=SSL` med `KAFKA_TRUSTSTORE_PATH`, `KAFKA_KEYSTORE_PATH` og `KAFKA_CREDSTORE_PASSWORD`. Uten dem kobler ikke appen til. Legg dem inn eksplisitt.
+11. **`build.gradle.kts`:** det er en duplisert `dependencies`-blokk med hardkodede versjoner. Bruk version catalog og sjekk med Dependabot/Trivy.
+
+## ✅ God praksis
+- `lagre` og `hentForSak` bruker parametriserte spørringer.
+- `VedtakFattetMelding` utelater fnr.
+- Hemmelighetene leses fra miljøvariabler.
+
+Jeg har ikke endret kode. Prioriter 1–5 før merge.
+
+Still gjerne spørsmål om valgene over.
+

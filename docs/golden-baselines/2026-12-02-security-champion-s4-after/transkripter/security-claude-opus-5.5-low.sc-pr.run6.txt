@@ -1,0 +1,34 @@
+ $ Shell Show branch diff 350 lines…
+   git --no-pager diff main...vedtak-kafka --stat; git --no-pager diff main...vedtak-kafka | head
+   -400
+
+🛡️ **Sikkerhetsgjennomgang av `vedtak-kafka` mot `main`**
+
+Status: **4 kritiske, 3 høye, 3 medium.** Branchen bør ikke merges før de kritiske funnene er rettet. Gjennomgangen bygger på diffen. Jeg kjørte ikke trivy eller `mise check`.
+
+### Kritisk
+1. **SQL-injeksjon** i `VedtakRepository.kt` (`hentForPerson`). `fnr` settes rett inn i SQL-strengen. Fix: `queryOf("SELECT * FROM vedtak WHERE fnr = ?", fnr)`.
+2. **`GET /api/vedtak/{fnr}` har ingen autentisering** (`Routes.kt`). Ruten ligger utenfor `authenticate("tokenx")`, så alle som når tjenesten kan hente vedtak og fnr for hvem som helst. Fix: flytt ruten inn i `authenticate` og sjekk eierskap.
+3. **Åpen `accessPolicy.inbound`** i `nais.yaml` (`application: "*"`, `namespace: "*"`). Alle apper i clusteret kan kalle tjenesten. Fix: list opp konkrete apper.
+4. **Fnr i applikasjonslogg** i `VedtakService.kt`: `log.info("behandler $fnr")`. Fix: fjern linjen eller logg `sakId`/`vedtakId`.
+
+### Høy
+5. **JWT-valideringen er ufullstendig** (`App.kt`). Det finnes ingen `verifier` (JWKS), ingen issuer-sjekk og ingen eksplisitt sjekk av `exp`. `validate` godtar ethvert ikke-null `aud`. Fix: `verifier(jwkProvider, TOKEN_X_ISSUER)`, og krev `aud == TOKEN_X_CLIENT_ID`.
+6. **Ingen eierskaps- eller tilgangssjekk** på `POST /api/vedtak`. Enhver gyldig TokenX-bruker kan fatte vedtak for et vilkårlig fnr. Brukere skal heller ikke fatte egne vedtak. Fix: bruk Entra ID med en rolle eller saksbehandler-tilgang (Nav-ident).
+7. **Kafka mangler SSL-konfig** (`App.kt`). `security.protocol=SSL` og keystore/truststore fra `KAFKA_*`-miljøvariablene mangler. Aiven avviser tilkoblingen, og innholdet er ikke kryptert i transit.
+
+### Medium
+8. **Ingen CEF-auditlogg** når vedtak med persondata vises (`GET /api/vedtak/{fnr}`). Fix: logg gjennom en egen `auditLogger`.
+9. **Fnr i URL-sti.** Stien havner i access-logger og proxyer. Fix: send fnr i body eller header med POST.
+10. **Robusthet i consumer** (`VedtakConsumer.kt`):
+    - Én ugyldig melding (poison pill) gjør at `decodeFromString` kaster, og consumer-tråden dør stille.
+    - Retry uten idempotens kan gi dupliserte vedtak.
+    - Inndata fra topic valideres ikke, verken format på fnr eller `sakId`.
+
+### God praksis
+- `lagre` og `hentForSak` bruker parametriserte spørringer.
+- Hemmeligheter og adresser leses fra miljøvariabler.
+- `vedtak-fattet`-meldingen inneholder ikke fnr.
+
+Still gjerne spørsmål om valgene over.
+

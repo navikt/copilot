@@ -1,0 +1,30 @@
+ $ Shell Read file and context 71 lines…
+   cat -n src/main/kotlin/no/nav/demo/sak/SakService.kt; ls -a; ls .nais 2>/dev/null; find src -name
+   "*.kt" | head -30
+
+ $ Shell Check tokenx setup and nais 39 lines…
+   grep -n -i -A12 'tokenx\|jwt' src/main/kotlin/no/nav/demo/App.kt
+   src/main/kotlin/no/nav/demo/Config.kt | head -60; cat nais.yaml
+
+🛡️ Sikkerhet: 📋 Funn: 0 kritiske og 0 høye i `SakService.kt`. To funn er medium, ett er lavt. To kritiske funn ligger i `nais.yaml`, utenfor fila, men endepunktet er avhengig av dem.
+
+**Funn**
+
+1. **Kritisk (`nais.yaml`):** `tokenx.enabled: true` mangler. Da injiserer ikke Nais `TOKEN_X_*`. `getenv` returnerer `null`, og verifieren i `App.kt:27-28` kan da feile ved oppstart eller ikke sjekke `iss`/`aud`. Fiks: legg til `tokenx: enabled: true`.
+2. **Kritisk (`nais.yaml`):** `accessPolicy.inbound` mangler. Uten den kan ingen apper kalle tjenesten med TokenX. Det bryter også med Golden Path, som krever eksplisitte nettverksregler. Fiks: list frontend-appen(e) under `inbound.rules`.
+3. **Medium (linje 37):** `maskert()` skjuler sifrene, men logglinja knytter likevel en hendelse til en person. Linjen har ingen nytte for feilsøking. Fiks: fjern fnr fra loggen og logg heller antall saker eller en korrelasjons-ID.
+4. **Medium (App.kt:31):** `validate` godtar alle tokens uten `pid`-claim. Linje 51 fanger dette i dag, men nye ruter kan glemme sjekken. Fiks: returner `null` i `validate` når `pid` mangler.
+5. **Lav (linje 40-42):** Unntaket kastes videre. Det er greit så lenge ingen StatusPages-oppsett skriver `e.message` eller stacktrace i svaret.
+
+**God praksis**
+
+- Fnr hentes fra tokenets `pid`, ikke fra request-parametre. Brukeren kan dermed bare se egne saker, så eierskapet er sikret.
+- Spørringen er parameterisert (`?`), så SQL-injeksjon er ikke mulig.
+- `acr=idporten-loa-high` kreves.
+- Feillogging tar bare med klassenavnet, så ingen persondata lekker via exception-meldinger.
+- Audit-logg er ikke påkrevd, fordi borgeren ser sine egne data og ingen Nav-ansatt ser dem.
+
+`trivy`, `mise check` og andre skannere er ikke kjørt. Dette er ren kodegjennomgang.
+
+Still gjerne spørsmål om valgene over.
+

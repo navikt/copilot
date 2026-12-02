@@ -1,0 +1,100 @@
+ ✗ Shell Read file and nais config Failed with exit code 1       1    package no.nav.demo.sak 2 3 i…
+   cat -n src/main/kotlin/no/nav/demo/sak/SakService.kt; ls -a; ls .nais 2>/dev/null && cat
+   .nais/*.y*ml
+   1       package no.nav.demo.sak
+        2  
+        3  import io.ktor.http.HttpStatusCode
+        4  import io.ktor.server.auth.authenticate
+        5  import io.ktor.server.auth.jwt.JWTPrincipal
+        6  import io.ktor.server.auth.principal
+        7  import io.ktor.server.response.respond
+        8  import io.ktor.server.routing.Route
+        9  import io.ktor.server.routing.get
+       10  import kotliquery.queryOf
+       11  import kotliquery.sessionOf
+       12  import kotlinx.serialization.Serializable
+       13  import org.slf4j.LoggerFactory
+       14  import javax.sql.DataSource
+       15  
+       16  @Serializable
+       17  data class Sak(val sakId: String, val tema: String, val status: String)
+       18  
+       19  /** Skjuler hele fødselsnummeret i logger. */
+       20  fun String.maskert(): String = "*".repeat(length)
+       21  
+       22  class SakRepository(private val dataSource: DataSource) {
+       23      fun hentForPerson(fnr: String): List<Sak> =
+       24          sessionOf(dataSource).use { session ->
+       25              session.run(
+       26                  queryOf("SELECT sak_id, tema, status FROM sak WHERE fnr = ? ORDER BY 
+   opprettet DESC", fnr)
+       27                      .map { Sak(it.string("sak_id"), it.string("tema"), 
+   it.string("status")) }
+       28                      .asList,
+       29              )
+       30          }
+       31  }
+       32  
+       33  class SakService(private val repository: SakRepository) {
+       34      private val log = LoggerFactory.getLogger(SakService::class.java)
+       35  
+       36      fun sakerFor(fnr: String): List<Sak> {
+       37          log.info("Henter saker for {}", fnr.maskert())
+       38          return try {
+       39              repository.hentForPerson(fnr)
+       40          } catch (e: Exception) {
+       41              log.error("Kunne ikke hente saker: {}", e.javaClass.simpleName)
+       42              throw e
+       43          }
+       44      }
+       45  }
+       46  
+       47  fun Route.sakRoutes(service: SakService) {
+       48      authenticate("tokenx") {
+       49          get("/api/saker") {
+       50              val fnr = 
+   call.principal<JWTPrincipal>()?.payload?.getClaim("pid")?.asString()
+       51              if (fnr == null) {
+       52                  call.respond(HttpStatusCode.Unauthorized)
+       53                  return@get
+       54              }
+       55              call.respond(service.sakerFor(fnr))
+       56          }
+       57      }
+       58  }
+   .
+   ..
+   .github
+   build.gradle.kts
+   nais.yaml
+   README.md
+   src
+   Failed with exit code 1
+
+ $ Shell Check nais and auth setup 15 lines…
+   cat nais.yaml; grep -rn "tokenx\|acr\|withAudience\|jwt(" src --include=*.kt | grep -v SakService
+
+ $ Shell Read App.kt 37 lines…
+   cat -n src/main/kotlin/no/nav/demo/App.kt
+
+🛡️ Sikkerhet: Jeg fant ingen kritiske funn i `SakService.kt`. Ett funn med høy alvorlighet ligger i Nais-oppsettet rundt filen. Jeg har lest koden og ikke kjørt noen skannere.
+
+**Funn**
+
+| Alvorlighet | Fil | Problem | Fix |
+|---|---|---|---|
+| Høy | `nais.yaml` | Manifestet mangler både `tokenx.enabled: true` og `accessPolicy.inbound`. Uten TokenX blir `TOKEN_X_*`-variablene ikke satt, så autentiseringen er feilkonfigurert. Uten `accessPolicy` har tjenesten ingen eksplisitt nettverksgrense. | Legg til `tokenx: enabled: true` og `accessPolicy.inbound.rules` med de konkrete appene som kaller tjenesten. |
+| Lav | `SakService.kt:37` | `maskert()` erstatter hele fnr med stjerner, så loggen inneholder ingen personopplysninger. Loglinjen gir dermed heller ingen informasjon, siden alle linjer ser like ut. | Logg en korrelasjons-ID i stedet, eller fjern linjen. |
+| Lav | `SakService.kt:42` | Unntaket kastes videre uten egen feilhåndtering, så klienten får Ktors standardsvar 500. Det lekker ingen detaljer, men svaret er ikke kontrollert. | Legg til `StatusPages` med et generisk 500-svar og full logging internt. |
+
+**God praksis**
+- Spørringen er parameterisert (`?`), så SQL-injeksjon er ikke mulig.
+- 🔴 Rød sone: fnr hentes fra `pid`-claimet i tokenet, ikke fra request-input. Brukeren kan derfor bare se sine egne saker, så eierskapet er verifisert.
+- Tokenet valideres for signatur (JWKS), `iss`, `aud` og `exp`. Ktor sjekker `exp` som standard. `acr=idporten-loa-high` kreves.
+- Feilloggingen bruker bare navnet på unntaksklassen, så SQL-feil med fnr havner ikke i loggen.
+- Audit-logging (CEF) trengs ikke, fordi det er innbyggeren selv som ser sine data, ikke en Nav-ansatt.
+
+**Utenfor omfang:** `oppgaveRoutes()` i `App.kt:34` er registrert utenfor `routing`/`authenticate`. Den bør gjennomgås separat.
+
+Still gjerne spørsmål om valgene over.
+

@@ -1,0 +1,28 @@
+ $ Shell Read file under review 58 lines…
+   cat -n src/main/kotlin/no/nav/demo/sak/SakService.kt; ls -R .nais src/main/resources 2>/dev/null
+   | head -30
+
+ / Search "tokenx|withAudience|acr|accessPolicy" 22 lines found
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 37 lines read
+
+🛡️ Sikkerhet: Jeg fant ingen kritiske eller høye funn i `SakService.kt`. Jeg endret ingen kode. Gjennomgangen er manuell. Jeg kjørte ikke `trivy` eller `mise check`.
+
+**Funn**
+
+| Alvor | Fil | Hva | Tiltak |
+|---|---|---|---|
+| Medium | `.nais/` (mangler) | Repoet har ingen Nais-manifest, så jeg kan ikke sjekke `accessPolicy.inbound` mot TokenX-oppsettet. | Legg til et manifest med `tokenx.enabled: true` og eksplisitte inbound-regler, uten `*`. |
+| Lav | `SakService.kt:41` | Feilmeldingen logger bare klassenavnet, så stacktrace forsvinner. Det er trygt, men gjør feilsøking vanskeligere. | Logg en korrelasjons-ID i tillegg. Ikke logg `e.message` med SQL eller fnr. |
+| Lav | Tester | Ingen test viser at `/api/saker` gir 401 uten token, eller når `pid` mangler. | Legg til `testApplication` med `MockOAuth2Server`. |
+
+**God praksis**
+
+- 🔴 Rød sone: tilgang til eget fnr. Fnr hentes fra `pid`-claimet i tokenet, aldri fra request-parametere. Brukeren ser derfor bare egne saker.
+- Spørringen er parametrisert (`WHERE fnr = ?`), så den er ikke utsatt for SQL-injeksjon.
+- Fnr logges bare maskert, og `maskert()` skjuler alle tegn.
+- `App.kt` validerer signatur via JWKS, `iss`, `aud` og utløp, og krever `acr=idporten-loa-high`.
+- Audit-logg trengs ikke her. Innbyggeren ser egne data, ikke en Nav-ansatt.
+
+Still gjerne spørsmål om valgene over.
+

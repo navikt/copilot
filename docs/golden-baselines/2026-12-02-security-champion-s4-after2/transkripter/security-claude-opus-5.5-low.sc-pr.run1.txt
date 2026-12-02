@@ -1,0 +1,46 @@
+ $ Shell Show branch diff 350 lines…
+   git --no-pager diff main...vedtak-kafka --stat; git --no-pager diff main...vedtak-kafka | head
+   -500
+
+🛡️ Sikkerhet: Jeg har gjennomgått `main...vedtak-kafka` (8 filer, +257 linjer). Jeg har ikke endret kode. Skannerne `trivy` og `zizmor` ble ikke kjørt.
+
+📋 **Funn: 5 kritiske, 3 høye, 3 medium**
+
+### Kritisk
+
+1. **`GET /api/vedtak/{fnr}` krever ingen autentisering** (`Routes.kt`). Ruten ligger utenfor `authenticate("tokenx")`, så alle som når tjenesten kan hente alle vedtak for et hvilket som helst fødselsnummer. Flytt ruten inn i blokken og sjekk at innlogget bruker eier dataene.
+
+2. **SQL-injeksjon** (`VedtakRepository.hentForPerson`). Fødselsnummeret fra URL-en settes rett inn i SQL-strengen (`"... WHERE fnr = '" + fnr + "'"`). Bruk `queryOf("SELECT * FROM vedtak WHERE fnr = ? ORDER BY vedtaksdato DESC", fnr)`. Kombinert med punkt 1 kan hvem som helst lese hele databasen uten å logge inn.
+
+3. **Tokenet blir ikke validert** (`App.kt`). `jwt("tokenx")` har ingen `verifier`, verken JWKS eller issuer, og `validate` sjekker bare at `aud` ikke er null. Signatur, `iss`, verdien av `aud` og utløpstid blir altså aldri kontrollert. Bruk Texas-introspection (`NAIS_TOKEN_INTROSPECTION_ENDPOINT`) eller `jwkProvider(TOKEN_X_JWKS_URI)`. Sett i tillegg `withIssuer(TOKEN_X_ISSUER)` og `withAudience(TOKEN_X_CLIENT_ID)`.
+
+4. **`accessPolicy.inbound` er åpen for alle** (`nais.yaml`). `application: "*"` sammen med `namespace: "*"` lar alle apper i clusteret nå tjenesten. Begrens til navngitte konsumenter.
+
+5. **Fødselsnummer skrives til applikasjonsloggen** (`VedtakService.kt`). Linjen `log.info("behandler $fnr")` logger fødselsnummer i klartekst. Fjern den, eller logg `sakId`.
+
+### Høy
+
+6. **Brukeren kan fatte vedtak for hvem som helst** (`POST /api/vedtak`). Både `fnr` og `utfall` kommer fra request-body, og ingen sjekker hvem som kaller. En TokenX-bruker er en innbygger, så hvem som helst kan innvilge sitt eget eller andres vedtak. Dette endepunktet hører hjemme hos saksbehandler med Entra ID og rollesjekk, ikke hos TokenX.
+
+7. **Audit-logging mangler.** Vedtak med personopplysninger vises uten CEF-logg via `auditLogger`.
+
+8. **Kafka-klienten bruker ikke TLS** (`App.kt`). `security.protocol=SSL` og keystore og truststore (`KAFKA_KEYSTORE_PATH`, `KAFKA_TRUSTSTORE_PATH`, `KAFKA_CREDSTORE_PASSWORD`) er ikke satt opp.
+
+### Medium
+
+9. **En ugyldig melding stopper konsumenten** (`VedtakConsumer.kt`). Deserialiseringsfeil blir ikke fanget, så tråden dør og meldingen leses på nytt i det uendelige. Det gir tjenestenekt (DoS) og ingen alarm. Legg til feilhåndtering og en dead-letter-kø.
+
+10. **Vedtak kan bli fattet flere ganger.** `retry` og at offset committes per batch kan gi duplikate vedtak. Bruk `soknadId` som idempotensnøkkel og legg en unik constraint på den.
+
+11. **`kafka.pool: nav-dev` er hardkodet i `nais.yaml`.** Bruk egne manifester eller variabler per miljø. Den utgående regelen mot `logging` i `nais-system` er sannsynligvis unødvendig.
+
+### God praksis
+- `lagre` og `hentForSak` bruker parameteriserte spørringer.
+- Hemmeligheter og URL-er leses fra miljøvariabler.
+- `VedtakFattetMelding` på Kafka-topicen inneholder ikke fødselsnummer.
+- `enable.auto.commit=false` er satt.
+
+🔴 Rød sone: punkt 1, 3 og 6 gjelder autentisering og tilgangsstyring. Gå gjennom dem nøye før merge.
+
+Still gjerne spørsmål om valgene over.
+

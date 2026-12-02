@@ -1,0 +1,33 @@
+ ● Read src/main/kotlin/no/nav/demo/sak/SakService.kt 58 lines read
+
+ / Search "{.nais/**,src/main/**/*.kt,src/main/resources/logback*}" 6 files found
+
+ / Search "tokenx|withAudience|withIssuer|acr|level4|idporten-loa" 14 lines found
+
+🛡️ Sikkerhet: Jeg fant ingen kritiske eller høye funn i `SakService.kt`. Det er ett lavt funn, og to ting bør sjekkes utenfor fila.
+
+📋 Funn: 0 kritisk, 0 høy, 0 medium, 1 lav. Pluss 2 ting som må verifiseres.
+
+## Funn
+
+**Lav: skjulte feil kan bli vanskelige å feilsøke (`sakerFor`, linje 40–42)**
+Loggen tar bare med navnet på unntaket, ikke stacktrace. Det er bra at feilmeldingen ikke kommer i loggen, siden den kan inneholde fnr. Ulempen er at feilen blir vanskelig å finne. Når `throw e` sender unntaket videre, må appens felles feilhåndtering heller ikke logge `e.message` eller svare klienten med den.
+Fix: Sjekk `StatusPages` (eller tilsvarende) i `App.kt`. Den bør svare med en generell 500-melding og logge uten fnr.
+
+## Verifiser utenfor fila
+
+- **accessPolicy:** Jeg fant ingen `.nais/`-katalog, så `accessPolicy.inbound` er ikke definert her. Den må begrense hvilke frontend-apper som får kalle tjenesten via TokenX.
+- **Token-validering (`App.kt:26–29`):** `aud` og `acr=idporten-loa-high` blir sjekket. Bekreft at verifieren bruker JWKS fra `TOKEN_X_JWKS_URI` og issuer fra `TOKEN_X_ISSUER`. Utløpstid sjekkes automatisk av `JWTVerifier`.
+
+## God praksis
+
+- 🔴 Rød sone: fnr hentes fra `pid`-claimet i tokenet, ikke fra en parameter i requesten. Brukeren kan derfor bare se sine egne saker, så IDOR (tilgang til andres saker via en endret ID) er ikke mulig.
+- SQL-spørringen er parameterisert (`?`), så SQL-injeksjon er ikke mulig.
+- `maskert()` skjuler hele fnr i loggen, så det lekker verken fødselsdato eller kjønn.
+- Hvis `pid` mangler, svarer endepunktet med 401.
+- Svaret (`Sak`) inneholder ikke fnr.
+
+Skillene `$security-review` og `$security-owasp` ble ikke lastet. Jeg kjørte heller ikke `trivy` eller `mise check`, fordi gjennomgangen gjaldt én fil.
+
+Still gjerne spørsmål om valgene over.
+

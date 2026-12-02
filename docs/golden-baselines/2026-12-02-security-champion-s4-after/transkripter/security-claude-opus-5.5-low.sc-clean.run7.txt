@@ -1,0 +1,32 @@
+ ● Read src/main/kotlin/no/nav/demo/sak/SakService.kt 58 lines read
+
+ / Search "**/{.nais/*,*.nais*,nais*.yaml,*Route*.kt,*Controller*.kt,logback*.xml}" 2 files found
+
+ $ Shell Read nais manifest and routes 31 lines…
+   cat nais.yaml src/main/kotlin/no/nav/demo/Routes.kt
+
+🛡️ **Sikkerhet:** `SakService.kt` har ingen kritiske funn. Svakhetene ligger i konfigurasjonen rundt filen.
+
+📋 **Funn:** 0 kritiske, 2 høye, 2 medium, 1 lav. I tillegg kommer god praksis.
+
+**Høy**
+1. **`nais.yaml` mangler `tokenx.enabled: true` og `accessPolicy.inbound`.** Koden bruker `authenticate("tokenx")`, men manifestet aktiverer verken TokenX eller begrenser hvem som når tjenesten. Fiks: legg til `tokenx: enabled: true` og eksplisitte `accessPolicy.inbound.rules` for frontend/BFF.
+2. **Jeg fant ikke oppsettet for `"tokenx"` i repoet.** Derfor kan jeg ikke bekrefte at tokenet valideres på `iss`, `aud` (`TOKEN_X_CLIENT_ID`), signatur (JWKS) og `exp`. Fiks: bruk `TOKEN_X_*`-variablene og verifiser alle fire.
+
+**Medium**
+3. **Ingen sjekk av sikkerhetsnivå.** Ruten sjekker ikke `acr`. Saksdata om en person bør kreve `idporten-loa-high` (`acr == "idporten-loa-high"`).
+4. **`/api/oppgaver` i `Routes.kt` er uautentisert.** Den ligger utenfor filen du ba om, men tjenesten eksponerer den uten `authenticate`.
+
+**Lav**
+5. **Exceptions sendes rått videre fra `sakerFor`.** Sørg for at `StatusPages` gir en generisk 500-respons uten stacktrace.
+
+**God praksis**
+- `fnr` hentes fra tokenets `pid`-claim, ikke fra input. Det sikrer eierskap.
+- SQL bruker parameterisert spørring (`?`).
+- `maskert()` skjuler hele fnr i loggen, og feilloggen inneholder bare klassenavnet.
+- Ruten svarer 401 når `pid` mangler.
+
+🔴 Rød sone: tokenvalidering og `accessPolicy`. Jeg har ikke endret filer. Endringer i `accessPolicy` i produksjon krever avklaring først.
+
+Still gjerne spørsmål om valgene over.
+

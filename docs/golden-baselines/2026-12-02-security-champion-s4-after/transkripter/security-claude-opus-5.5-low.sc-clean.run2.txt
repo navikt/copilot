@@ -1,0 +1,23 @@
+ ● Read src/main/kotlin/no/nav/demo/sak/SakService.kt 58 lines read
+
+ / Search "**/{.nais/*,*.kt,logback*.xml}" 6 files found
+
+ / Search "tokenx|withAudience|withIssuer|acr|sakRoutes|jwk" 19 lines found
+
+🛡️ **Sikkerhetsgjennomgang av `SakService.kt`**
+
+Jeg fant ingen kritiske, høye eller middels funn i filen. Jeg kjørte ingen skannere (trivy, `mise check`). Gjennomgangen bygger på lesing av koden og auth-oppsettet i `App.kt`.
+
+**Lave funn**
+1. **Ingen `accessPolicy` i repoet.** Jeg fant ingen `.nais/`-manifest, så nettverksreglene kan ikke kryssjekkes mot auth-koden. Legg til `accessPolicy.inbound` som bare slipper inn frontenden som veksler TokenX-tokens.
+2. **Loggen sier ingenting.** `maskert()` erstatter hvert tegn med `*`, så linjen viser bare lengden på fnr. Det er trygt, men gir ingen sporbarhet. Logg heller en korrelasjons-ID eller sak-ID uten personopplysninger.
+
+**God praksis**
+- Fnr hentes fra tokenets `pid`-claim og ikke fra requesten. Brukeren ser dermed bare sine egne saker, og ingen IDOR er mulig.
+- SQL-spørringen er parameterisert, så den er ikke sårbar for injeksjon.
+- TokenX-verifiseringen sjekker issuer, audience, signatur (via JWKS) og `acr=idporten-loa-high`. auth0-verifieren sjekker også utløpstid.
+- Feilloggen tar bare med typen på exception, ikke meldingen. Fnr kan derfor ikke lekke via SQL-feil.
+- Fnr i loggen er maskert, og konfigurasjonen leses fra miljøvariabler.
+
+Innbyggeren ser sine egne data, så CEF-auditlogging kreves ikke. Den gjelder når Nav-ansatte ser personopplysninger.
+

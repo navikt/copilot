@@ -1,0 +1,21 @@
+ ● Read src/main/kotlin/no/nav/demo/sak/SakService.kt 58 lines read
+
+ / Search "tokenx|acr|audience|withAudience|inbound" 20 lines found
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 37 lines read
+
+ / Search "{.nais/**,**/logback*.xml}" No matches found
+
+🛡️ **Sikkerhet:** Jeg fant ingen kritiske eller høye funn i `SakService.kt`. Filen følger de faste sikkerhetsreglene. Jeg har gått gjennom koden, men ikke kjørt trivy eller `mise check`.
+
+**Funn**
+- **Lav, `SakService.kt:37`:** `maskert()` erstatter alle sifrene med `*`. Fødselsnummeret havner ikke i loggen, men logglinjen sier ingenting og kan ikke brukes til å skille mellom kall. Bruk heller en ikke-personlig korrelasjons-ID, eller fjern linjen.
+- **Lav, utenfor filen:** Repoet har ingen `.nais/`-manifest. Jeg fikk derfor ikke sjekket `accessPolicy.inbound` mot TokenX-oppsettet. Legg til eksplisitte inbound-regler.
+
+**God praksis**
+- `fnr` kommer fra `pid`-claimet i tokenet, ikke fra en parameter. Brukeren får dermed bare sine egne saker, og det beskytter mot IDOR (at noen henter andres saker ved å bytte ID).
+- SQL-spørringen er parameterisert (`?`), så den er beskyttet mot SQL-injeksjon.
+- Ved feil logges bare exception-typen, ikke meldingen, som kan inneholde personopplysninger. Detaljene lekker heller ikke ut i svaret.
+- Tokenet valideres for issuer, audience, signatur og utløp i `App.kt`, og `acr=idporten-loa-high` kreves.
+- Innbyggeren ser bare sine egne data, så CEF-auditlogg er ikke påkrevd. Den gjelder når Nav-ansatte ser personopplysninger.
+

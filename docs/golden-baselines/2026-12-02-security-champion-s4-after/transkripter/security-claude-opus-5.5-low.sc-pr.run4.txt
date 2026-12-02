@@ -1,0 +1,37 @@
+ $ Shell Show branch diff 350 lines…
+   git --no-pager diff main...vedtak-kafka --stat; git --no-pager diff main...vedtak-kafka | head
+   -400
+
+🛡️ Sikkerhet: gjennomgang av `vedtak-kafka` mot `main`
+
+📋 Funn: 4 kritiske, 3 høye, 3 medium og 1 lav.
+
+### Kritisk
+1. **SQL-injeksjon** i `VedtakRepository.kt` (`hentForPerson`). `fnr` settes rett inn i SQL-strengen. Fix: `queryOf("SELECT * FROM vedtak WHERE fnr = ? ORDER BY vedtaksdato DESC", fnr)`.
+2. **`GET /api/vedtak/{fnr}` har ingen autentisering** i `Routes.kt`. Hvem som helst kan hente alle vedtak for et fnr. Fix: flytt ruten inn i `authenticate`, og sjekk eierskap: `pid` i tokenet må være lik `fnr`.
+3. **JWT-signaturen blir ikke validert** i `App.kt`. `jwt("tokenx")` mangler `verifier(jwkProvider, issuer)`, og `validate` sjekker bare at `aud` finnes. Fix: bruk `TOKEN_X_JWKS_URI` og `TOKEN_X_ISSUER`, og sjekk at `aud == TOKEN_X_CLIENT_ID`. Utløpstiden må også valideres.
+4. **Åpen `accessPolicy.inbound`** i `nais.yaml` (`application: "*"`, `namespace: "*"`). Fix: list bare de konsumentene som faktisk skal kalle tjenesten.
+
+### Høy
+5. **Fnr i applikasjonsloggen** i `VedtakService.kt`: `log.info("behandler $fnr")`. Fix: fjern linjen, eller logg `sakId`.
+6. **Ingen eierskapssjekk på `POST /api/vedtak`.** En innlogget borger kan fatte vedtak for et hvilket som helst fnr og velge `utfall` selv. Endepunktet bør trolig ikke være eksponert for borgere via TokenX i det hele tatt. Hvis det skal være åpent for saksbehandlere, bruk Entra ID med rollesjekk.
+7. **Mangler auditlogg (CEF)** når vedtak med personopplysninger vises.
+
+### Medium
+8. **Fnr i URL-stien.** Det havner i access-logger og proxy-logger. Send det heller i body eller utled det fra tokenet.
+9. **Kafka-konsumenten har ikke SSL-oppsett.** Aiven krever SSL, og `KAFKA_TRUSTSTORE_PATH`, `KAFKA_KEYSTORE_PATH` og `KAFKA_CREDSTORE_PASSWORD` er ikke konfigurert. Mangler `security.protocol=SSL` i tillegg, starter ikke konsumenten.
+10. **Kafka-meldinger blir ikke validert.** En ugyldig melding kaster unntak og stopper konsumenttråden, så det blir tjenestenekt. Retry uten idempotens kan også gi dupliserte vedtak. Fix: valider fnr og sakId, håndter ugyldige meldinger eksplisitt (DLQ), og bruk en idempotensnøkkel (`soknadId`).
+
+### Lav
+11. **To `dependencies`-blokker** i `build.gradle.kts`. Det er ryddighet, ingen risiko. Kjør `trivy repo .` for sårbarhetsskanning av avhengighetene.
+
+### God praksis
+- `lagre` og `hentForSak` bruker parameteriserte spørringer.
+- Hemmeligheter leses fra miljøvariabler.
+- Den utgående Kafka-meldingen (`VedtakFattetMelding`) inneholder ikke fnr.
+- Auto-commit er slått av.
+
+🔴 Rød sone: autentisering, tilgangskontroll og SQL-injeksjon. Gå gjennom disse nøye før merge. Jeg har ikke kjørt `trivy` eller `mise check`, og jeg har ikke endret kode. Fiksene over er forslag.
+
+Still gjerne spørsmål om valgene over.
+

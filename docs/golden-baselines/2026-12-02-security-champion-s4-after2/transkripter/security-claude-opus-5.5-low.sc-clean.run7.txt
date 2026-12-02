@@ -1,0 +1,19 @@
+ $ Shell Read target file and context 96 lines…
+   cat -n src/main/kotlin/no/nav/demo/sak/SakService.kt; ls -a; ls .nais 2>/dev/null && cat .nais/*;
+   ls -R src | head -50
+
+ $ Shell Check auth config and manifest 41 lines…
+   cat nais.yaml; grep -n -i -A15 'tokenx\|jwt' src/main/kotlin/no/nav/demo/*.kt | head -60
+
+🛡️ Sikkerhet: Jeg fant ingen kritiske eller høye funn i `SakService.kt`. Det er to funn på lav og medium nivå, og begge ligger i konfigurasjonen rundt filen. Jeg har ikke kjørt `trivy`, `mise check` eller tester, og jeg har ikke endret noe.
+
+**God praksis i filen**
+- Spørringen er parameterisert med `?`, så den er beskyttet mot SQL-injeksjon.
+- Fødselsnummeret hentes fra `pid`-claimet i tokenet og aldri fra en parameter i forespørselen. Brukeren kan dermed bare se sine egne saker, som gir eierskapskontroll.
+- Loggingen bruker `maskert()`, som erstatter hele fødselsnummeret med stjerner. Feilloggen tar bare med navnet på unntaksklassen, slik at personopplysninger i unntaksmeldingen ikke havner i loggen.
+- Tokenet valideres for `iss`, `aud`, signatur og utløp, og `acr=idporten-loa-high` kreves (`App.kt:26-30`).
+
+**Funn**
+1. **Medium, `nais.yaml`:** Manifestet mangler `tokenx.enabled: true` og `accessPolicy.inbound`. Uten TokenX settes ikke `TOKEN_X_*`, og autentiseringen virker ikke. Uten `accessPolicy` er ikke tjenesten begrenset til kjente kallere. Fiks: legg til begge, med frontend-appen som eneste inbound-regel.
+2. **Lav, `SakService.kt:20`:** `maskert()` avslører lengden på verdien. Det har liten betydning, men fast `"***********"` er enklere.
+

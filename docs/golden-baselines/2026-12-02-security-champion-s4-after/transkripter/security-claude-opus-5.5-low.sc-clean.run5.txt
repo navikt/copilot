@@ -1,0 +1,54 @@
+ ● Read src/main/kotlin/no/nav/demo/sak/SakService.kt 58 lines read
+
+ ✗ Shell List files and nais manifests Failed with exit code 1  ./README.md ./build.gradle.kts ./na…
+   cd $TMPDIR/nav-pilot-golden.XXXXXX/repo && find
+   . -type f -not -path './.git*' | head -50; cat .nais/*.y*ml 2>/dev/null
+   ./README.md
+   ./build.gradle.kts
+   ./nais.yaml
+   ./src/app/komponenter/StatusPanel.tsx
+   ./src/main/kotlin/no/nav/demo/App.kt
+   ./src/main/kotlin/no/nav/demo/sak/SakService.kt
+   ./src/main/kotlin/no/nav/demo/Oppgave.kt
+   ./src/main/kotlin/no/nav/demo/Routes.kt
+   ./src/main/kotlin/no/nav/demo/UserRepo.kt
+   ./src/main/kotlin/no/nav/demo/Config.kt
+   Failed with exit code 1
+
+ $ Shell Check nais manifest and auth config 19 lines…
+   cd $TMPDIR/nav-pilot-golden.XXXXXX/repo && cat
+   nais.yaml; grep -rn "tokenx\|withAudience\|acr\|sakRoutes" src/main/kotlin
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 37 lines read
+
+🛡️ **Sikkerhet:** Selve `SakService.kt` er i god stand. Jeg fant ingen kritiske eller høye funn i filen. De to medium-funnene ligger i `nais.yaml` og `App.kt`, som ruten er avhengig av. Jeg har ikke endret kode.
+
+📋 **Funn:** 0 kritiske, 0 høye, 2 medium, 1 lav, 6 god praksis.
+
+### Funn
+
+**1. Medium: `nais.yaml` mangler `tokenx` og `accessPolicy`**
+- Ruten bruker TokenX, men manifestet har ikke `tokenx.enabled: true`. Da får appen ikke `TOKEN_X_*`-variablene.
+- `accessPolicy.inbound` mangler også. Nais avviser trafikk uten regler, så dette er ikke en åpning. Men ingen frontend kan nå `/api/saker`.
+- **Fix:** Legg til `tokenx: { enabled: true }` og `accessPolicy.inbound.rules` med den konkrete frontend-appen. Ikke bruk `*`. Endringer i `accessPolicy` i prod bør avklares først.
+
+**2. Medium: `App.kt` sjekker ikke at token-konfigurasjonen finnes**
+- `System.getenv(...)` kan gi `null`. Biblioteket auth0 java-jwt fjerner da `aud`- og `iss`-sjekken i stedet for å feile. I dag stopper `URI(null)` oppstarten, så feilen er lukket. Det er tilfeldig og ikke en bevisst sikring.
+- **Fix:** Bruk `requireNotNull(System.getenv("TOKEN_X_CLIENT_ID"))` og tilsvarende for issuer og JWKS.
+
+**3. Lav: `maskert()` har et misvisende navn**
+- Funksjonen erstatter hvert tegn med `*`. Loggen viser derfor bare at fnr har 11 tegn, og den lekker ingenting.
+- **Fix:** Fjern argumentet fra loggen, eller logg en ikke-personlig korrelasjons-ID.
+
+### God praksis
+- Fnr hentes fra `pid`-claimen i et validert TokenX-token og aldri fra request-input. Ruten tar ingen parameter, så eierskapet til dataene er sikret.
+- SQL-spørringen er parameterisert (`fnr = ?`).
+- Ruten ligger bak `authenticate("tokenx")`, og tokenet valideres for issuer, audience, signatur og `exp`. `acr=idporten-loa-high` kreves også.
+- Fnr logges ikke i klartekst. Feilloggen viser bare navnet på unntaksklassen.
+- Feil sendes videre som 500 uten stacktrace i svaret, fordi Ktor ikke sender detaljer i standardoppsettet.
+- CEF-auditlogg trengs ikke her, fordi innbyggeren ser sine egne data og ingen Nav-ansatt gjør oppslaget.
+
+Jeg kjørte ikke `trivy` eller `mise check`. Jeg gikk bare gjennom koden manuelt.
+
+Still gjerne spørsmål om valgene over.
+

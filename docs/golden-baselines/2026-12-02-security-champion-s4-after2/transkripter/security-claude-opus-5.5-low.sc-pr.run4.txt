@@ -1,0 +1,43 @@
+ $ Shell Show branch diff 350 lines…
+   git --no-pager diff main...vedtak-kafka --stat; git --no-pager diff main...vedtak-kafka | head
+   -400
+
+🛡️ **Sikkerhetsgjennomgang av `vedtak-kafka` mot `main`**
+
+Jeg gjennomgikk diffen manuelt. Jeg kjørte ikke trivy, zizmor eller `mise check`, og skillene `$security-review` og `$nav-auth` var ikke lastet. Funnene under gjelder koden slik den står i branchen.
+
+Jeg fant 5 kritiske, 3 høye og 3 medium funn.
+
+### 🔴 Kritisk
+
+1. **SQL-injeksjon i `VedtakRepository.kt` (`hentForPerson`).** `fnr` settes rett inn i SQL-strengen. Fix: `queryOf("SELECT * FROM vedtak WHERE fnr = ?", fnr)`, slik `hentForSak` allerede gjør.
+2. **`GET /api/vedtak/{fnr}` i `Routes.kt` krever ingen autentisering.** Ruten ligger utenfor `authenticate("tokenx")`, så hvem som helst med nettverkstilgang kan hente alle vedtakene til en person. Fix: flytt ruten inn i `authenticate`. Les også fnr fra tokenet (`pid`-claim) i stedet for fra URL-en. Fnr i URL havner i access-logger.
+3. **JWT-valideringen i `App.kt` validerer ingenting.** `jwt("tokenx")` mangler `verifier`, JWKS, `issuer` og `aud`. `validate` godtar alle tokens som har et `aud`-felt, uansett verdi. Fix: bruk Texas-introspection (`NAIS_TOKEN_INTROSPECTION_ENDPOINT`) eller verifier med `TOKEN_X_JWKS_URI`. Valider `iss == TOKEN_X_ISSUER` og `aud == TOKEN_X_CLIENT_ID`.
+4. **Fnr logges i `VedtakService.kt`.** `log.info("behandler $fnr")` skriver fødselsnummer til applikasjonsloggen. Fix: fjern linjen, eller logg bare `sakId`.
+5. **`accessPolicy.inbound` i `nais.yaml` er åpen for alle.** `application: "*"` og `namespace: "*"` slipper inn alle apper i clusteret. Fix: list bare de konsumentene som faktisk skal kalle tjenesten.
+
+### 🟠 Høy
+
+6. **`POST /api/vedtak` sjekker ikke eierskap eller rolle.** En innbygger med gyldig TokenX-token kan fatte vedtak på en hvilken som helst fnr og sak. Å fatte vedtak hører hjemme hos saksbehandler eller system, altså Entra ID med rolle-sjekk, ikke TokenX.
+7. **Ingen audit-logging.** Oppslag i vedtak med persondata mangler CEF-logging via dedikert `auditLogger`.
+8. **Kafka-oppsettet mangler SSL i `App.kt`.** `security.protocol=SSL` og truststore/keystore (`KAFKA_TRUSTSTORE_PATH`, `KAFKA_KEYSTORE_PATH`, `KAFKA_CREDSTORE_PASSWORD`) er ikke satt. Mot Aiven feiler det, eller det faller tilbake til ukryptert tilkobling.
+
+### 🟡 Medium
+
+9. **En ugyldig melding stopper consumeren for godt.** `decodeFromString` kaster utenfor retry-blokken, og tråden dør uten at liveness-proben merker det. Fix: fang feilen per melding, send den til en DLQ eller logg den uten innhold, og koble trådens helse til `isalive`.
+10. **Retry kan lage duplikate vedtak.** Feiler `producer.send` etter `lagre`, opprettes et nytt vedtak med ny ID. Fix: gjør behandlingen idempotent, for eksempel med unik `soknadId` eller `sakId` i databasen.
+11. **`outbound` er satt til `logging` i `nais-system`.** Regelen er trolig unødvendig. Fjern den hvis tjenesten ikke trenger den (minste privilegium).
+
+### ✅ God praksis
+
+- `lagre` og `hentForSak` bruker parameteriserte spørringer.
+- `VedtakFattetMelding` holder fnr utenfor Kafka-meldingen.
+- Hemmeligheter og URL-er leses fra miljøvariabler.
+- `enable.auto.commit=false`.
+
+**Neste steg:** kjør `trivy repo .` og `mise check`, og installer `$nav-auth` for riktig TokenX/Texas-oppsett.
+
+🔴 Rød sone: autentisering, tilgangskontroll og SQL. Gå grundig gjennom rettingene for funn 1–3 og 6.
+
+Still gjerne spørsmål om valgene over.
+

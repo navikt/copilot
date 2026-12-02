@@ -4,6 +4,11 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner, pro
 
 ## 2026-12-02
 
+### security-champion er slanket
+
+- **`@security-champion`-agenten**: Gikk fra 963 til 131 linjer. Agenten har nå en arbeidsflyt for sikkerhetsgjennomgang og de harde reglene for prioritering, tokenvalidering, `accessPolicy` og personopplysninger i logger. Eksempler og oppslagsstoff (Golden Path, Nais-sikkerhet, CEF-revisjonslogg, GDPR, filopplasting, sikker koding, sjekklister, Slack-kanaler og verktøy) er flyttet til `references/nav-security-reference.md` i `security-review`-skillen. Mangler en skill, sier agenten hvilken og hvordan den installeres. Brødteksten er på engelsk (#179). `nav-pilot sync` henter de nye filene.
+- **Rettet råd**: Eksemplet satte `X-XSS-Protection: 1; mode=block`. OWASP anbefaler å slå filteret av (`0`) og bruke CSP. Nais-eksemplet hadde et `securityContext`-felt som ikke finnes i `Application`-spesifikasjonen; Nais setter dette selv. Gradle-eksemplet brukte en plugin for versjonskataloger som ikke trengs. Verktøynavnene `run_in_terminal`, `grep_search` og `semantic_search` er byttet til verktøyene agenten har.
+
 ### TypeScript-testing og Rust følger repoets bibliotekvalg
 
 - **`testing-typescript`-instruksjonen**: Vitest og Testing Library er eksempler, ikke standard. Ny regel, med samme ordlyd som i Go og Kotlin: følg bibliotekene repoet allerede har (`package.json`), finn pakkebehandler ut fra låsefilen, og velg sammen med teamet for en ny tjeneste. Kjøreeksempelet bruker repoets egen testkommando, ikke alltid `pnpm`.

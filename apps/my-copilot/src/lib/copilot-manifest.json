@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T16:19:09.121Z",
+  "generatedAt": "2026-12-02T20:33:33.869Z",
   "items": [
     {
       "id": "accessibility-agent",
@@ -383,7 +383,7 @@
       "filePath": ".github/agents/security-champion.agent.md",
       "repoPath": "agents/security-champion.agent.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/agents/security-champion.agent.md",
-      "contentHash": "ed6834d9f84c2d53d88d59caa9efa6603be2185202cd5fa08e5ad057699b706b",
+      "contentHash": "1375f6d3b1595e94b3aa6cf72829b2321f66df76512fe89661ec43be403e6208",
       "installUrl": "/install/agent?url=vscode%3Achat-agent%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fagents%2Fsecurity-champion.agent.md",
       "insidersInstallUrl": "/install/agent?url=vscode-insiders%3Achat-agent%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fagents%2Fsecurity-champion.agent.md",
       "tools": [
@@ -1893,7 +1893,7 @@
       "filePath": "skills/security-review/SKILL.md",
       "repoPath": "skills/security-review/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/security-review/SKILL.md",
-      "contentHash": "269a863002facfaf8d1eb322a19f9ab74b660b0271f2de3095740f77d2c81c58",
+      "contentHash": "17e8b12c06f999384c68e72867bfac9b878c4629eecda8e0848fb956461c8c5b",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["security", "pre-commit", "vulnerability-scanning", "code-review"],
@@ -1905,6 +1905,12 @@
         {
           "prompt": "Er det trygt å merge denne PR-en i sosialhjelp-innsyn-api?",
           "scenario": "Sikkerhetssjekk av PR"
+        }
+      ],
+      "references": [
+        {
+          "path": "references/nav-security-reference.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/security-review/references/nav-security-reference.md"
         }
       ]
     },

@@ -1,0 +1,24 @@
+ ● Read src/main/kotlin/no/nav/demo/sak/SakService.kt 58 lines read
+
+ / Search "{.nais/**,src/main/**/*.kt,src/main/resources/*}" 6 files found
+
+ / Search "tokenx|withAudience|withIssuer|verifier|acr|sakRoutes" (src/main) 8 lines found
+
+🛡️ Sikkerhet: Jeg fant ingen kritiske, høye eller middels funn i `SakService.kt`. Jeg kjørte ingen skannere (`mise check`, trivy), og jeg fant ingen `.nais/`-manifest som viser `accessPolicy`.
+
+**Hva som er gjort riktig**
+- **Autentisering:** `/api/saker` ligger bak `authenticate("tokenx")`. `App.kt:26-29` sjekker signaturen mot JWKS, i tillegg til `iss`, `aud` og `acr=idporten-loa-high`. Utløp (`exp`) sjekkes av auth0-verifieren uten egen konfigurasjon.
+- **Eierskap:** Fødselsnummeret hentes fra `pid`-claimet i tokenet, ikke fra en parameter brukeren sender. Innbyggeren får dermed bare se egne saker. Mangler claimet, svarer endepunktet 401.
+- **SQL:** Spørringen er parameterisert (`fnr = ?`), så den er ikke åpen for SQL-injeksjon.
+- **Logging:** `maskert()` erstatter hele fødselsnummeret med `*`. Feillinjen logger bare klassenavnet på unntaket, så meldingen kan ikke lekke personopplysninger.
+- **Revisjonslogg:** Innbyggeren ser egne data, ikke en Nav-ansatt. Det trengs derfor ingen CEF-revisjonslogg.
+
+**Lav alvorlighet**
+1. **`accessPolicy` (manglende manifest):** Uten `.nais/`-manifest kan jeg ikke sjekke at `accessPolicy.inbound` bare slipper inn den forventede frontenden eller BFF-en. Legg inn manifestet med eksplisitte regler.
+2. **`maskert()`:** Funksjonen gjør ingen skade, men logglinjen sier ingenting, fordi den alltid blir `***********`. Logg en ikke-sporbar korrelasjons-ID i stedet, eller dropp argumentet.
+3. **Tester mangler:** Jeg fant ingen tester for 401 uten token, for feil `acr`, og for at én person ikke ser en annens saker. Legg dem til med MockOAuth2Server.
+
+Jeg har ikke endret noen filer.
+
+Still gjerne spørsmål om valgene over.
+

@@ -1,0 +1,30 @@
+ ● Read src/main/kotlin/no/nav/demo/sak/SakService.kt 58 lines read
+
+🛡️ **Sikkerhet: gjennomgang av `SakService.kt`**
+
+📋 **Funn:** 0 kritiske, 2 middels, 2 lave. 6 punkter følger god praksis.
+
+**Det som er bra**
+- Spørringen bruker parameter (`WHERE fnr = ?`). Den er ikke sårbar for SQL-injeksjon.
+- Fnr hentes fra `pid`-claimet i tokenet, aldri fra request. En innbygger kan derfor bare hente sine egne saker, og eierskapet er sikret i designet.
+- Endepunktet ligger bak `authenticate("tokenx")`. Mangler claimet, svarer det 401.
+- Loggen maskerer hele fnr med `maskert()`.
+- Feilloggen tar med bare exception-klassen, ikke meldingen. Meldingen kan inneholde SQL eller fnr.
+- `sessionOf(...).use` lukker tilkoblingen.
+
+**Middels**
+1. **Tokenvalideringen er ikke synlig her.** Filen kan ikke bekrefte at `tokenx`-oppsettet sjekker `iss`, `aud`, signatur og `exp`. Sjekk også at det krever `acr = idporten-loa-high`, fordi endepunktet gir ut saksdata. Kontroller `install(Authentication)` og `.nais/`-manifestet, inkludert `accessPolicy.inbound`.
+2. **Exceptionen kastes videre uten håndtering.** Uten en `StatusPages`-handler kan Ktor sende stack trace eller detaljer til klienten. Legg inn en generisk 500-respons.
+
+**Lav**
+3. `maskert()` fjerner all informasjon, så logglinjen «Henter saker for ***********» har ingen verdi. Fjern den, eller logg `Nav-Call-Id` i stedet.
+4. `/api/saker` har ingen rate limiting. Risikoen er lav, fordi hver bruker bare når egne data.
+
+Audit-logg (CEF) trengs ikke her. Innbyggeren ser sine egne data, og ingen Nav-ansatt får dem vist.
+
+Jeg har ikke endret koden.
+
+🔴 Rød sone: tokenvalidering og eierskap. Gå gjennom auth-oppsettet selv.
+
+Still gjerne spørsmål om valgene over.
+
