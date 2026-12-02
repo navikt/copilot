@@ -11,9 +11,11 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/navikt/copilot/apps/copilot-api/internal/auth"
@@ -46,6 +48,8 @@ func (emailResolver) Resolve(_ context.Context, u *auth.User, _ *http.Request) (
 	return &auth.ResolvedIdentity{GitHubUsername: strings.TrimSuffix(u.Email, "@nav.no"), Source: "test"}, nil
 }
 
+var testSchemaSeq atomic.Int64
+
 func openProfileTestDB(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
@@ -55,20 +59,41 @@ func openProfileTestDB(t *testing.T) *pgxpool.Pool {
 	if dsn == "" {
 		t.Skip("TEST_DATABASE_URL not set")
 	}
-	pool, err := pgxpool.New(context.Background(), dsn)
+	schema := fmt.Sprintf("profile_test_%d_%d", os.Getpid(), testSchemaSeq.Add(1))
+	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(pool.Close)
-	if _, err := pool.Exec(context.Background(), "DROP SCHEMA public CASCADE; CREATE SCHEMA public"); err != nil {
-		t.Fatal(err)
-	}
-	sqlBytes, err := os.ReadFile(filepath.Join("..", "budget", "migrations", "001_budget.sql"))
+	cfg.ConnConfig.RuntimeParams["search_path"] = schema
+	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(context.Background(), string(sqlBytes)); err != nil {
+	ident := pgx.Identifier{schema}.Sanitize()
+	if _, err := pool.Exec(context.Background(), "CREATE SCHEMA "+ident); err != nil {
+		pool.Close()
 		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), "DROP SCHEMA IF EXISTS "+ident+" CASCADE")
+		pool.Close()
+	})
+	files, err := filepath.Glob(filepath.Join("..", "budget", "migrations", "*.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) == 0 {
+		t.Fatal("no budget migrations found")
+	}
+	slices.Sort(files)
+	for _, f := range files {
+		sqlBytes, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(context.Background(), string(sqlBytes)); err != nil {
+			t.Fatalf("migration %s: %v", filepath.Base(f), err)
+		}
 	}
 	return pool
 }
@@ -110,17 +135,31 @@ func (e *profileEnv) count(sql string, args ...any) int {
 }
 
 func TestRolesMatchMigrationCheck(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("..", "budget", "migrations", "001_budget.sql"))
+	pattern := filepath.Join("..", "budget", "migrations", "*.sql")
+	files, err := filepath.Glob(pattern)
 	if err != nil {
-		t.Fatalf("read migration: %v", err)
+		t.Fatalf("glob migrations: %v", err)
 	}
-	re := regexp.MustCompile(`CHECK\s*\(\s*role\s+IN\s*\(([^)]+)\)\s*\)`)
-	m := re.FindSubmatch(raw)
-	if m == nil {
-		t.Fatalf("role CHECK constraint not found in 001_budget.sql")
+	if len(files) == 0 {
+		t.Fatalf("no migrations found matching %s", pattern)
+	}
+	slices.Sort(files)
+	re := regexp.MustCompile(`(?i)CHECK\s*\(\s*role\s+IN\s*\(([^)]+)\)\s*\)`)
+	var lastList []byte
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatalf("read migration %s: %v", f, err)
+		}
+		if matches := re.FindAllSubmatch(raw, -1); len(matches) > 0 {
+			lastList = matches[len(matches)-1][1]
+		}
+	}
+	if lastList == nil {
+		t.Fatalf("role CHECK constraint not found in %s", pattern)
 	}
 	valRe := regexp.MustCompile(`'([^']+)'`)
-	matches := valRe.FindAllSubmatch(m[1], -1)
+	matches := valRe.FindAllSubmatch(lastList, -1)
 	var sqlRoles []string
 	for _, vm := range matches {
 		sqlRoles = append(sqlRoles, string(vm[1]))

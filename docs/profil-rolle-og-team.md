@@ -11,7 +11,7 @@ I dag bruker selvbetjent budsjettpåfyll profilen. Senere bruker selvbetjent til
 | Ansvar | Sted | Merknad |
 | --- | --- | --- |
 | SQL-tabell og `CHECK` på rolle | `apps/copilot-api/internal/budget/migrations/001_budget.sql` | Tabellen `budget_profiles` med `github_login`, `team_id` og `role`. |
-| Go-pakke for profil, roller og teamvalg | `apps/copilot-api/internal/profile/profile.go` | `profile.Roles`, `profile.TeamOther`, `profile.Read`, `profile.ValidTeam`, `profile.Handlers` og HTTP-handlere. |
+| Go-pakke for profil, roller og teamvalg | `apps/copilot-api/internal/profile/profile.go` | `profile.Roles`, `profile.TeamOther`, `profile.Read`, `(*profile.Handlers).ValidTeam`, `profile.Handlers` og HTTP-handlere. |
 | Ruter for `/profile` og `/profile/options` | `apps/copilot-api/internal/api/router/router.go` og `apps/copilot-api/internal/profile/profile.go` | `GET`/`PUT /api/v1/copilot/profile` og `GET /api/v1/copilot/profile/options` bak `perUser`. |
 | Alias-ruter under `/budget` | `apps/copilot-api/internal/budget/http.go` | `GET`/`PUT /api/v1/copilot/budget/profile` peker på samme `profile.Handlers`, `GET /api/v1/copilot/budget/options` henter roller og team fra `internal/profile`. |
 | Bruk ved budsjettpåfyll | `apps/copilot-api/internal/budget/budget_raise.go` | Leser profil via `profile.Read`, validerer team via `IsValidTeam`, og svarer `409 profile_required` hvis profil mangler. |

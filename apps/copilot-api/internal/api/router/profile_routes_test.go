@@ -88,3 +88,29 @@ func TestProfileAndBudgetAliasRoutesReachHandlers(t *testing.T) {
 		}
 	}
 }
+
+func TestProfileRoutesNilRaiseReturns503(t *testing.T) {
+	cfg := &config.Config{BudgetTimeZone: "Europe/Oslo", BudgetDefaultUSD: 150}
+	chain := auth.NewIdentityResolverChain(stubEmailResolver{})
+	h := router.API(cfg, nil, nil, nil, nil, chain, nil)
+
+	for _, tc := range []struct {
+		method string
+		path   string
+	}{
+		{http.MethodGet, "/api/v1/copilot/profile"},
+		{http.MethodPut, "/api/v1/copilot/profile"},
+		{http.MethodGet, "/api/v1/copilot/profile/options"},
+	} {
+		req := httptest.NewRequest(tc.method, tc.path, nil)
+		req = req.WithContext(context.WithValue(req.Context(), auth.UserContextKey, &auth.User{Email: "ola@nav.no"}))
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		var out map[string]any
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		typ, _ := out["type"].(string)
+		if rec.Code != http.StatusServiceUnavailable || !strings.HasSuffix(typ, "budget_writes_unavailable") {
+			t.Errorf("%s %s with nil raise: got %d %v, want 503 budget_writes_unavailable", tc.method, tc.path, rec.Code, out)
+		}
+	}
+}
