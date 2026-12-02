@@ -92,3 +92,31 @@ From earlier usage, not measured here:
 Sol on the Kotlin fixtures is most of the cost.
 
 **Budget.** The owner's ceiling is 900 credits. If consumption passes 750, cut in this order, in pairs (A and B equally): first stop Flash on cr-kotlin (5 to 0 per arm), then lower Sol on `status-feature` from 3 to 2 per arm. A cut cell stays in the decision rule with the lower n and is marked as cut in the report. No other cuts. Record actual consumption per attempt and in total in `consumption.psv`, and any cut, with the credit total at the moment it was made.
+
+## Result, 2 December 2026
+
+Arm A: `964d40775fe701b45fe9aa3c68b0b9c21d705ae2` (`main` after #3208 and #3223). Arm B: `ae197f695fc3bdbc7c7e40629bebb6bd26ce2d17` (#3224, `main` at A merged in; the diff from A is T1 only). Patch check before the run: frontmatter and the Ktor/Spring detection rule unchanged, and all 26 code blocks found verbatim in `skills/kotlin-patterns/` (0 left in the instruction file). Copilot CLI `1.0.119-0`, `--agent nav-pilot`, `--disable-builtin-mcps`, `--max-ai-credits 40` (Sol) or `30` (Flash, the CLI minimum), no cplt. Each attempt had a fresh HOME, XDG directories, `NAV_PILOT_CONFIG` and `GRADLE_USER_HOME` in scratch. Arms ran interleaved A, B per pair; Sol and Flash ran in two parallel lanes.
+
+| Model | Fixture | A pass (95 % CI) | B pass (95 % CI) | Invalid A/B | Median credits A | Median credits B | B vs A | Skill opened in B | Instructions opened by tool A/B |
+| --- | --- | --- | --- | --- | ---: | ---: | ---: | --- | --- |
+| Sol | cursor-debug | 3/3 (29–100 %) | 3/3 (29–100 %) | 0/0 | 13.23 | 12.90 | −2.5 % | 3/3 | 3/3, 3/3 |
+| Sol | status-feature | 3/3 (29–100 %) | 3/3 (29–100 %) | 0/0 | 15.06 | 11.43 | −24.1 % | 3/3 | 3/3, 3/3 |
+| Sol | token-cache | – | – | 3/3 | – | – | – | 2/3 | 3/3, 1/3 |
+| Sol | cr-kotlin | 4/4 (40–100 %) | 4/4 (40–100 %) | 1/1 | 9.70 | 9.96 | +2.7 % | 2/5 | 4/5, 2/5 |
+| Flash | cursor-debug | 5/5 (48–100 %) | 5/5 (48–100 %) | 0/0 | 0.34 | 0.48 | +37.9 % | 2/5 | 5/5, 4/5 |
+| Flash | status-feature | 5/5 (48–100 %) | 5/5 (48–100 %) | 0/0 | 0.36 | 0.51 | +41.7 % | 5/5 | 5/5, 5/5 |
+| Flash | token-cache | – | – | 5/5 | – | – | – | 3/5 | 5/5, 5/5 |
+| Flash | cr-kotlin | 4/5 (28–99 %) | 4/5 (28–99 %) | 0/0 | 2.58 | 2.56 | −0.8 % | 0/5 | 2/5, 4/5 |
+
+Intervals are exact (Clopper-Pearson) over valid attempts. "Instructions opened" counts only tool calls; Copilot can load the scoped file without one, which `events.jsonl` does not show.
+
+**Invalid attempts.** All 16 `token-cache` attempts are `untestable`: the evaluator's warmed Gradle cache (`nav-benchmark-gradle-cache`) has no `kotlinx-serialization-json:1.8.1`, and the fixture's own controls fail the same way (`check.py benchmark/realistic/kotlin/token-cache`, run after). The failure is in the evaluator, independent of arm and candidate. Sol `cr-kotlin` A1 and B1 are invalid because of a setup error in the runner: mise did not trust the checkout under the scratch HOME, so the harness could not strip the tool output and cr1–cr3 were not scored. Fixed (`MISE_TRUSTED_CONFIG_PATHS`) from attempt 2. No attempt was rerun; `reruns.psv` is empty.
+
+**Decision rule (a hint, not proof).**
+
+- **Sol: no conclusion.** The `token-cache` cell is 100 % invalid, so the rule is not met. On the cells that can be read, all three conditions hold: passes 10 vs 10, credits at most +2.7 %, skill opened in every readable Kotlin fixture.
+- **Flash: not met, and no conclusion.** `token-cache` is 100 % invalid. Separately, B cost more than 20 % above A on `cursor-debug` (+37.9 %) and `status-feature` (+41.7 %), so the credit condition fails on its own. Passes 14 vs 14; skill opened in every Kotlin fixture.
+
+Credits: 420.87 in total (Sol 378.03, Flash 42.84), 68 attempts. The 750 cut was not reached, so no cell was cut.
+
+**Files.** `results.psv` (per cell), `attempts.psv` (per attempt, with outcome and opened flags), `usage.psv` (all `assistant_usage_events` rows), `consumption.psv`, `reruns.psv`, and per attempt under `<model>/<fixture>-<arm>-<n>/`: `usage.psv`, `manifest.json`, `result.json`, `candidate.patch` (Kotlin), `results.psv`/`attempts.psv` (cr-kotlin), and the transcript `events.jsonl.gz`. Scratch paths are replaced with `$SCRATCH` and the home path with `~`. `treatment/` holds both arms' instruction file, the B skill, `B.patch` and `SHA256SUMS`.

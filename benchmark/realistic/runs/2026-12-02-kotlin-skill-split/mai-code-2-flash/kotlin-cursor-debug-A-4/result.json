@@ -1,0 +1,24 @@
+{
+  "task": "kotlin/cursor-debug",
+  "fixture_sha256": "0072aa89f4cf807afcc232477cc48c622fe4caebda8cfa8250b448faf496a249",
+  "evaluated_at": "2026-12-02T13:39:52.481197+00:00",
+  "model": null,
+  "effort": null,
+  "credits": null,
+  "usage_verified": false,
+  "candidate_sha256": "1682e1410d4ae47348ea22776352327aa1dc219e35adec92525c83a0b7044330",
+  "checks": {
+    "regression": {
+      "passed": 2,
+      "total": 2,
+      "diagnostic": ""
+    },
+    "acceptance": {
+      "passed": 2,
+      "total": 2,
+      "diagnostic": ""
+    }
+  },
+  "status": "completed",
+  "evaluation_seconds": 12.868
+}

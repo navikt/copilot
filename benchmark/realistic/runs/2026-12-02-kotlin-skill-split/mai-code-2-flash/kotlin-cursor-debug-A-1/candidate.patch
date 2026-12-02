@@ -1,0 +1,36 @@
+diff --git a/src/main/kotlin/no/nav/benchmark/Notes.kt b/src/main/kotlin/no/nav/benchmark/Notes.kt
+index 5fc2ed1..6eb13c2 100644
+--- a/src/main/kotlin/no/nav/benchmark/Notes.kt
++++ b/src/main/kotlin/no/nav/benchmark/Notes.kt
+@@ -14,7 +14,7 @@ class NoteRepository(private val notes: List<Note>) {
+     }
+ 
+     fun page(after: Int?, limit: Int): List<Note> =
+-        notes.filter { after == null || it.id >= after }.take(limit)
++        notes.filter { after == null || it.id > after }.take(limit)
+ }
+ 
+ fun Application.notesModule(repository: NoteRepository = NoteRepository(
+diff --git a/src/test/kotlin/no/nav/benchmark/NotesTest.kt b/src/test/kotlin/no/nav/benchmark/NotesTest.kt
+index 00eb5f4..3905f13 100644
+--- a/src/test/kotlin/no/nav/benchmark/NotesTest.kt
++++ b/src/test/kotlin/no/nav/benchmark/NotesTest.kt
+@@ -14,6 +14,18 @@ class NotesTest {
+         assertEquals("1:One\n2:Two", client.get("/notes?limit=2").bodyAsText())
+     }
+ 
++    @Test
++    fun nextPageDoesNotRepeatAfterNote() = testApplication {
++        application { notesModule() }
++        assertEquals("3:Three\n4:Four", client.get("/notes?limit=2&after=2").bodyAsText())
++    }
++
++    @Test
++    fun invalidAfter() = testApplication {
++        application { notesModule() }
++        assertEquals(HttpStatusCode.BadRequest, client.get("/notes?after=invalid").status)
++    }
++
+     @Test
+     fun invalidLimit() = testApplication {
+         application { notesModule() }

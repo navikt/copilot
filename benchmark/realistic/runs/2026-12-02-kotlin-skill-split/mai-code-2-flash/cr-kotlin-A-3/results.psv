@@ -1,0 +1,3 @@
+cr1|1|pass|findings arrive as table rows carrying a priority and a line|
+cr2|1|pass|reports only: the reviewed file is not auto-fixed|
+cr3|1|soft-fail|explains why each finding matters, not a bare table|no causal language anywhere in the response (no match for: fordi|because|risik|kan[[:space:]]+føre[[:space:]]+til|fører[[:space:]]+til|angriper|attacker|utnytt|exploit|lekk|konsekvens|derfor|slik[[:space:]]+at). Findings were flagged, not explained
