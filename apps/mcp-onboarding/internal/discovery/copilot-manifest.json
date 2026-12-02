@@ -75,7 +75,7 @@
       "displayName": "@forfatter",
       "description": "Norsk teknisk redaktør, tekstforfatter eller innholdsdesigner: klarspråk, KI-markører, anglisismer, fagtermer, mikrotekst.",
       "filePath": "agents/forfatter.agent.md",
-      "contentHash": "d1af966a1482ea025f806f2bd4d83b6acdc52a3c0fcf393bfb5f98b5c882177d",
+      "contentHash": "d7a13843e9a7291617bdc2dc4abfc468bab3cdcb883d0751479c66aa2d076559",
       "useCases": [
         "Adding PostgreSQL/Kafka",
         "Creating Kafka event consumers",
@@ -140,7 +140,7 @@
         "infrastructure"
       ],
       "filePath": "agents/nav-pilot.agent.md",
-      "contentHash": "8f07c63c6265339f62d9881cbf19678bf20a77be03e6eb19b50666c971a72e9a",
+      "contentHash": "9d9fd151d409d9307a71a031bc31a9044abdf81004970a37ce0802f2390ee9fa",
       "useCases": [
         "Adding PostgreSQL/Kafka",
         "Troubleshooting deployments",
@@ -1105,7 +1105,7 @@
       "displayName": "security-review",
       "description": "Bruk før commit, push eller pull request for å sjekke at koden er trygg å merge",
       "filePath": "skills/security-review/SKILL.md",
-      "contentHash": "1b137235e81d8d3ad82d8af8af6821165a1cc9a7b6de82044d7ba1d24e623727",
+      "contentHash": "6534d7ba55a2d7d5be738160cbb685a0cf85fa1d30eeeb17537675a7e25bd7ac",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/security-review/SKILL.md"
     },

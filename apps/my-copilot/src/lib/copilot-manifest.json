@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T10:44:44.945Z",
+  "generatedAt": "2026-12-02T11:00:42.904Z",
   "items": [
     {
       "id": "accessibility-agent",
@@ -173,7 +173,7 @@
       "filePath": ".github/agents/forfatter.agent.md",
       "repoPath": "agents/forfatter.agent.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/agents/forfatter.agent.md",
-      "contentHash": "d1af966a1482ea025f806f2bd4d83b6acdc52a3c0fcf393bfb5f98b5c882177d",
+      "contentHash": "d7a13843e9a7291617bdc2dc4abfc468bab3cdcb883d0751479c66aa2d076559",
       "installUrl": "/install/agent?url=vscode%3Achat-agent%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fagents%2Fforfatter.agent.md",
       "insidersInstallUrl": "/install/agent?url=vscode-insiders%3Achat-agent%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fagents%2Fforfatter.agent.md",
       "tools": ["read", "edit", "grep", "glob", "todo", "github/get_file_contents", "github/search_code"],
@@ -287,7 +287,7 @@
       "filePath": ".github/agents/nav-pilot.agent.md",
       "repoPath": "agents/nav-pilot.agent.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/agents/nav-pilot.agent.md",
-      "contentHash": "8f07c63c6265339f62d9881cbf19678bf20a77be03e6eb19b50666c971a72e9a",
+      "contentHash": "9d9fd151d409d9307a71a031bc31a9044abdf81004970a37ce0802f2390ee9fa",
       "installUrl": "/install/agent?url=vscode%3Achat-agent%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fagents%2Fnav-pilot.agent.md",
       "insidersInstallUrl": "/install/agent?url=vscode-insiders%3Achat-agent%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fagents%2Fnav-pilot.agent.md",
       "tools": [],
@@ -1883,7 +1883,7 @@
       "filePath": "skills/security-review/SKILL.md",
       "repoPath": "skills/security-review/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/security-review/SKILL.md",
-      "contentHash": "1b137235e81d8d3ad82d8af8af6821165a1cc9a7b6de82044d7ba1d24e623727",
+      "contentHash": "6534d7ba55a2d7d5be738160cbb685a0cf85fa1d30eeeb17537675a7e25bd7ac",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["security", "pre-commit", "vulnerability-scanning", "code-review"],

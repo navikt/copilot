@@ -113,16 +113,6 @@ fun getVedtak(@PathVariable id: UUID): ResponseEntity<VedtakDTO> {
 fun getVedtak(@PathVariable id: UUID) = vedtakService.findById(id)
 ```
 
-### A05: Injection
-
-```kotlin
-// ✅ Correct — parameterized query
-jdbcTemplate.query("SELECT * FROM bruker WHERE fnr = ?", mapper, fnr)
-
-// ❌ Wrong — string concatenation
-jdbcTemplate.query("SELECT * FROM bruker WHERE fnr = '$fnr'", mapper)
-```
-
 ### A02: Security Misconfiguration
 
 ```kotlin
@@ -136,6 +126,16 @@ fun corsFilter() = CorsFilter(CorsConfiguration().apply {
 
 // ❌ Wrong — open CORS
 allowedOrigins = listOf("*")
+```
+
+### A05: Injection
+
+```kotlin
+// ✅ Correct — parameterized query
+jdbcTemplate.query("SELECT * FROM bruker WHERE fnr = ?", mapper, fnr)
+
+// ❌ Wrong — string concatenation
+jdbcTemplate.query("SELECT * FROM bruker WHERE fnr = '$fnr'", mapper)
 ```
 
 ### A05: Injection — Cross-Site Scripting (XSS)
