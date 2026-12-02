@@ -4,6 +4,10 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner, pro
 
 ## 2026-12-02
 
+### Klarspråk-regelen gjelder ikke chatsvar
+
+- **`output-style`-instruksjonen**: Den ba om å laste `klarsprak` for chatsvar på mer enn et par avsnitt. Det stemte ikke med skillen, som bare gjelder tekst som havner i en fil eller blir publisert. Chatsvar er nå unntatt. Ingen handling kreves; `nav-pilot sync` henter den nye teksten.
+
 ### Eksempler i instruksjoner og skills bruker SHA-låste actions
 
 - **Instruksjoner og skills**: Arbeidsflyteksemplene i `github-actions` og `docker`-instruksjonene og i skillene `nav-plan`, `nav-dekoratoren` og `playwright-testing` refererer nå til actions med full commit-SHA og versjon i kommentar, slik `github-actions`-instruksjonen selv krever. Versjonene er de samme som repoets egne arbeidsflyter bruker. Eksemplene for `nais/deploy` peker nå på v3 (#3176).
