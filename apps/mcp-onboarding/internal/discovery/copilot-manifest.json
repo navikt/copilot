@@ -326,7 +326,7 @@
         "backend"
       ],
       "filePath": "instructions/kotlin.instructions.md",
-      "contentHash": "25fd1dc64410c4238d5edd6180b3e9ae2dc65a7f1dc8bb03115c94990a0c9bd0",
+      "contentHash": "fc8ef4420d45d73d9af56921e84a18d804ab939e00829ca43acf7b99e2870c63",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/kotlin.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/kotlin.instructions.md"
     },

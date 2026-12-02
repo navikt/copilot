@@ -141,10 +141,6 @@ object ResourceTable : LongIdTable("resource") {
 }
 
 class ResourceRepositoryExposed(private val db: Database) : ResourceRepository {
-    override fun save(entity: Resource): Long = transaction(db) {
-        ResourceTable.insertAndGetId { it[name] = entity.name }.value
-    }
-
     override fun findById(id: Long): Resource? = transaction(db) {
         ResourceTable.selectAll().where { ResourceTable.id eq id }
             .map { Resource(id = it[ResourceTable.id].value, name = it[ResourceTable.name]) }
@@ -155,7 +151,7 @@ class ResourceRepositoryExposed(private val db: Database) : ResourceRepository {
 val db = Database.connect(PostgresDataSourceBuilder.dataSource)
 ```
 
-Exposed's `transaction {}` is thread-bound too and blocks the thread when called from a coroutine. In coroutines on Exposed 1.x, use `withContext(Dispatchers.IO) { suspendTransaction(db) { } }`; on 0.x the name is `newSuspendedTransaction`.
+`transaction {}` blocks the thread in a coroutine. On Exposed 1.x use `withContext(Dispatchers.IO) { suspendTransaction(db) { } }`; on 0.x the name is `newSuspendedTransaction`.
 
 ### Transaction Patterns
 
@@ -234,7 +230,7 @@ object Database {
 
 ### Dependency Injection
 
-For small apps, constructor injection without a framework is simplest. Larger apps use Koin or Ktor DI (`ktor-server-di`, Ktor 3.2+), equal options.
+Small apps: plain constructor injection. Larger apps: Koin or Ktor DI (`ktor-server-di`, Ktor 3.2+), equal options.
 
 #### Koin
 
@@ -292,7 +288,6 @@ fun Application.main() {
     }
 }
 
-// Resolve in routes
 fun Application.resourceRoutes() {
     val service: ResourceService by dependencies
     routing {
