@@ -1,6 +1,6 @@
 ---
 name: tokenx-auth
-description: Tjeneste-til-tjeneste-autentisering med TokenX token exchange i Nais
+description: TokenX i Nais – token exchange og validering av innkommende TokenX-tokens via Texas. Bruk nav-auth for Entra ID, ID-porten og Maskinporten.
 license: MIT
 compatibility: Application on Nais with TokenX
 metadata:
@@ -90,12 +90,13 @@ class UserServiceClient(
     private val httpClient: HttpClient,
     private val userServiceUrl: String
 ) {
-    suspend fun getUser(userId: String, userToken: String): User {
+    // The user's identity travels only inside the exchanged token, never in the URL
+    suspend fun getCurrentUser(userToken: String): User {
         // NAIS_CLUSTER_NAME is injected by Nais, e.g. "dev-gcp" or "prod-gcp"
         val target = "${System.getenv("NAIS_CLUSTER_NAME")}:team-user:user-service"
         val exchangedToken = texas.exchange(userToken, target)
 
-        return httpClient.get("$userServiceUrl/api/users/$userId") {
+        return httpClient.get("$userServiceUrl/api/users/me") {
             bearerAuth(exchangedToken)
         }.body()
     }
@@ -104,7 +105,7 @@ class UserServiceClient(
 
 ## 4. Validating Inbound Tokens
 
-POST the token to `NAIS_TOKEN_INTROSPECTION_ENDPOINT` ([docs](https://doc.nais.io/auth/tokenx/how-to/secure/)). The response is always HTTP 200: `active: true` with the token's claims, or `active: false` with an `error`.
+POST the token to `NAIS_TOKEN_INTROSPECTION_ENDPOINT` ([docs](https://doc.nais.io/auth/tokenx/how-to/secure/)). For a valid or invalid token the response is HTTP 200: `active: true` with the token's claims, or `active: false` with an `error`. Other status codes mean a bad request or a Texas failure.
 
 Texas checks the signature, `iss`, `aud` (your TokenX client id), `exp`, `iat` and `nbf`. Your app must still check:
 
@@ -165,9 +166,10 @@ fun main() {
 
         routing {
             authenticate("tokenx") {
-                get("/api/users/{id}") {
+                // "me": the user comes from the validated token (pid), never from the path
+                get("/api/users/me") {
                     val principal = call.principal<TokenXPrincipal>()!!
-                    call.respond(userServiceClient.getUser(call.parameters["id"]!!, principal.token))
+                    call.respond(userServiceClient.getCurrentUser(principal.token))
                 }
             }
         }
@@ -223,4 +225,5 @@ For tests that need real signed JWTs, [navikt/mock-oauth2-server](https://github
 - [ ] Texas outages give 5xx, not 401
 - [ ] No hand-written JWT validation or client assertions
 - [ ] Tokens not logged or exposed
+- [ ] Never a fødselsnummer (`pid`) in a URL: it ends up in ingress and proxy logs. Read it from the token, or send it in a POST body
 - [ ] HTTPS enforced for all calls

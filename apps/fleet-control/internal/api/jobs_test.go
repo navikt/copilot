@@ -8,12 +8,19 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/multitracer"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/navikt/copilot/fleet-control/internal/metrics"
+	"github.com/navikt/copilot/fleet-control/internal/store"
 )
 
 const (
@@ -511,7 +518,7 @@ func TestRealPostgresCancel(t *testing.T) {
 func TestRealPostgresKillSwitches(t *testing.T) {
 	e := newJobEnv(t)
 	id := e.createJob(`{"kind":"review"}`)
-	e.createJob(`{"kind":"review"}`)
+	queued := e.createJob(`{"kind":"review"}`)
 	_, l := e.claim(tok(1))
 	sw := func(team, ident, body string) int {
 		return do(t, e.h, http.MethodPut, "/admin/v1/jobs/"+team+"/kill-switch", userTok(ident), body).Code
@@ -525,6 +532,12 @@ func TestRealPostgresKillSwitches(t *testing.T) {
 	if c := sw("team-a", "A111111", `{"scope":"team","on":true,"reason":"incident"}`); c != 204 {
 		t.Fatalf("team switch: %d", c)
 	}
+	if st, _ := e.state(queued); st != "cancelled" {
+		t.Errorf("queued job after team switch: %s, want cancelled", st)
+	}
+	if got := fmt.Sprint(e.audit(queued)); got != "[job_created job_cancel]" {
+		t.Errorf("queued job audit: %s", got)
+	}
 	if c, cmd := e.heartbeat(l.LeaseID); c != 200 || cmd != cmdKill {
 		t.Errorf("team switch delivery: %d %s", c, cmd)
 	}
@@ -534,9 +547,13 @@ func TestRealPostgresKillSwitches(t *testing.T) {
 	if c := sw("team-a", "A111111", `{"scope":"team","on":false}`); c != 204 {
 		t.Fatalf("team switch off: %d", c)
 	}
-	c, l2 := e.claim(tok(3))
-	if c != 200 {
-		t.Fatalf("claim after switch off: %d", c)
+	if c, _ := e.claim(tok(3)); c != 204 {
+		t.Fatalf("cancelled job resumed after switch off: %d", c)
+	}
+	after := e.createJob(`{"kind":"review"}`)
+	c, l2 := e.claim(tok(4))
+	if c != 200 || l2.JobID != after {
+		t.Fatalf("claim fresh job after switch off: %d %+v", c, l2)
 	}
 	if c := sw("team-b", "B111111", `{"scope":"global","on":true,"reason":"incident"}`); c != 204 {
 		t.Fatalf("global switch: %d", c)
@@ -551,6 +568,9 @@ func TestRealPostgresKillSwitches(t *testing.T) {
 	}
 	if st, _ := e.state(id); st != "killed" {
 		t.Errorf("state %s", st)
+	}
+	if st, _ := e.state(after); st != "killed" {
+		t.Errorf("after state %s", st)
 	}
 }
 
@@ -1005,5 +1025,463 @@ func TestRealPostgresKillSwitchBlocksInFlightCreate(t *testing.T) {
 	}
 	if c := <-code; c != 503 {
 		t.Fatalf("create during kill switch: %d, want 503", c)
+	}
+}
+
+// Turning a kill switch on cancels every queued job in scope (including
+// older-version rows with NULL fields) with a job_cancel audit row each (#3150).
+func TestRealPostgresKillSwitchCancelsQueuedJobs(t *testing.T) {
+	e := newJobEnv(t)
+	ctx := context.Background()
+	liveProfile(t, e.db, "team-b", "studio", "66666666-6666-4666-8666-666666666666", "Read")
+	sw := func(team, ident, body string) int {
+		return do(t, e.h, http.MethodPut, "/admin/v1/jobs/"+team+"/kill-switch", userTok(ident), body).Code
+	}
+	createLegacy := func(team string) int64 {
+		var id int64
+		if err := e.db.pool.QueryRow(ctx, `INSERT INTO runtime_jobs (team, kind, params, on_expiry, max_attempts, created_by) VALUES ($1, 'review', '{}', 'requeue', 3, 'A111111') RETURNING id`, team).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	createTeamB := func() int64 {
+		id := createLegacy("team-b")
+		if _, err := e.db.pool.Exec(ctx, `UPDATE runtime_jobs SET submitted_spec = '{"agentProfile":{"namespace":"team-b","name":"studio"}}', agent_profile_generation = 1 WHERE id = $1`, id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	checkCancelled := func(id int64, wantActor, wantTeam, wantScope, wantReason string) {
+		t.Helper()
+		var st, cmd string
+		if err := e.db.pool.QueryRow(ctx, `SELECT state, command FROM runtime_jobs WHERE id = $1`, id).Scan(&st, &cmd); err != nil {
+			t.Fatal(err)
+		}
+		if st != "cancelled" || cmd != cmdCancel {
+			t.Errorf("job %d: state=%s command=%s, want cancelled/cancel", id, st, cmd)
+		}
+		var actor, ns, detailRaw string
+		err := e.db.pool.QueryRow(ctx, `SELECT actor, namespace, detail::text FROM audit_events WHERE action = 'job_cancel' AND name = $1`, fmt.Sprintf("job/%d", id)).Scan(&actor, &ns, &detailRaw)
+		if err != nil {
+			t.Fatalf("job %d cancel audit: %v", id, err)
+		}
+		var detail map[string]any
+		if err := json.Unmarshal([]byte(detailRaw), &detail); err != nil {
+			t.Fatal(err)
+		}
+		if actor != wantActor || ns != wantTeam || detail["before"] != "queued" || detail["after"] != "cancelled" || detail["kill_switch"] != wantScope || detail["reason"] != wantReason {
+			t.Errorf("job %d cancel audit: actor=%q ns=%q detail=%v", id, actor, ns, detail)
+		}
+	}
+
+	aDone := e.createJob(`{"kind":"review"}`)
+	_, lDone := e.claim(tok(1))
+	if rec := do(t, e.h, http.MethodPost, "/runtime/v1/complete", runtimeID, `{"lease_id":"`+lDone.LeaseID+`","code":"ok"}`); rec.Code != 204 {
+		t.Fatalf("complete: %d", rec.Code)
+	}
+	aLeased := e.createJob(`{"kind":"review"}`)
+	if c, _ := e.claim(tok(2)); c != 200 {
+		t.Fatalf("claim leased: %d", c)
+	}
+	aQueued1 := e.createJob(`{"kind":"review"}`)
+	aQueued2 := e.createJob(`{"kind":"review"}`)
+	aLegacy := createLegacy("team-a")
+	bQueued := createTeamB()
+	bLegacy := createLegacy("team-b")
+
+	// Team switch cancels only team-a's queued jobs (including legacy NULL rows).
+	if c := sw("team-a", "A111111", `{"scope":"team","on":true,"reason":"team incident"}`); c != 204 {
+		t.Fatalf("team-a switch on: %d", c)
+	}
+	for _, id := range []int64{aQueued1, aQueued2, aLegacy} {
+		checkCancelled(id, "A111111", "team-a", "team:team-a", "team incident")
+	}
+	if st, _ := e.state(aDone); st != "succeeded" {
+		t.Errorf("terminal job touched: %s", st)
+	}
+	if st, _ := e.state(aLeased); st != "leased" {
+		t.Errorf("leased job state: %s", st)
+	}
+	for _, id := range []int64{bQueued, bLegacy} {
+		if st, _ := e.state(id); st != "queued" {
+			t.Errorf("other team job %d touched: %s", id, st)
+		}
+	}
+	// Turning team-a off leaves cancelled jobs dead.
+	if c := sw("team-a", "A111111", `{"scope":"team","on":false}`); c != 204 {
+		t.Fatalf("team-a switch off: %d", c)
+	}
+	if c, _ := e.claim(tok(3)); c != 204 {
+		t.Errorf("cancelled team-a job claimed after switch off: %d", c)
+	}
+
+	// Global switch cancels queued jobs across every team (including legacy rows).
+	aFresh := e.createJob(`{"kind":"review"}`)
+	if c := sw("team-b", "B111111", `{"scope":"global","on":true,"reason":"global stop"}`); c != 204 {
+		t.Fatalf("global switch on: %d", c)
+	}
+	checkCancelled(aFresh, "B111111", "team-a", "global", "global stop")
+	checkCancelled(bQueued, "B111111", "team-b", "global", "global stop")
+	checkCancelled(bLegacy, "B111111", "team-b", "global", "global stop")
+
+	// Re-setting an active switch does not duplicate cancel audit rows.
+	if c := sw("team-b", "B111111", `{"scope":"global","on":true,"reason":"still down"}`); c != 204 {
+		t.Fatalf("global switch re-set: %d", c)
+	}
+	var cancelRows int
+	if err := e.db.pool.QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE action = 'job_cancel'`).Scan(&cancelRows); err != nil || cancelRows != 6 {
+		t.Errorf("job_cancel audit rows: %d, err=%v, want 6", cancelRows, err)
+	}
+
+	// Turning global off does not revive cancelled jobs in either team.
+	if c := sw("team-b", "B111111", `{"scope":"global","on":false}`); c != 204 {
+		t.Fatalf("global switch off: %d", c)
+	}
+	if c, _ := e.claim(tok(4)); c != 204 {
+		t.Errorf("team-a claim after global off: %d", c)
+	}
+	if rec := do(t, e.h, http.MethodPost, "/runtime/v1/claim", secondRuntimeID, `{"claim_token":"`+tok(5)+`"}`); rec.Code != 204 {
+		t.Errorf("team-b claim after global off: %d", rec.Code)
+	}
+
+	// Invalid scopes fail closed when SetKillSwitch is called directly.
+	for _, bad := range []string{"", "team:", "other"} {
+		if err, ok := errors.AsType[*apiError](e.db.SetKillSwitch(ctx, caller{Ident: "A111111"}, bad, true, "x", true)); !ok || err.code != http.StatusBadRequest {
+			t.Errorf("scope %q: got %v, want 400", bad, err)
+		}
+	}
+}
+
+// An expiring lease in scope of an active kill switch is killed instead of
+// requeued, and an in-flight switch blocks requeue via the shared lock (#3150).
+func TestRealPostgresExpiryDuringKillSwitchKillsJob(t *testing.T) {
+	for name, tc := range map[string]struct {
+		team, ident, body string
+		legacy            bool
+	}{
+		"team":       {"team-a", "A111111", `{"scope":"team","on":true,"reason":"stop"}`, false},
+		"global":     {"team-b", "B111111", `{"scope":"global","on":true,"reason":"stop"}`, false},
+		"legacy row": {"team-a", "A111111", `{"scope":"team","on":true,"reason":"stop"}`, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newJobEnv(t)
+			ctx := context.Background()
+			id := e.createJob(`{"kind":"review","on_expiry":"requeue","max_attempts":3}`)
+			if c, _ := e.claim(tok(1)); c != 200 {
+				t.Fatalf("claim: %d", c)
+			}
+			if tc.legacy {
+				e.exec(`UPDATE runtime_jobs SET submitted_spec = NULL, agent_profile_generation = NULL`)
+			}
+			if c := do(t, e.h, http.MethodPut, "/admin/v1/jobs/"+tc.team+"/kill-switch", userTok(tc.ident), tc.body).Code; c != 204 {
+				t.Fatalf("switch on: %d", c)
+			}
+			e.exec(`UPDATE runtime_leases SET expires_at = now() - interval '1 second'`)
+			if n, err := e.db.SweepLeases(ctx); err != nil || n != 1 {
+				t.Fatalf("sweep: %d %v", n, err)
+			}
+			if st, _ := e.state(id); st != "killed" {
+				t.Fatalf("job state after expiry under kill switch: %s, want killed", st)
+			}
+			var after string
+			if err := e.db.pool.QueryRow(ctx, `SELECT detail->>'after' FROM audit_events WHERE action = 'lease_expired' AND name = $1`, fmt.Sprintf("job/%d", id)).Scan(&after); err != nil || after != "killed" {
+				t.Errorf("lease_expired audit after=%q err=%v", after, err)
+			}
+			offBody := `{"scope":"team","on":false}`
+			if name == "global" {
+				offBody = `{"scope":"global","on":false}`
+			}
+			if c := do(t, e.h, http.MethodPut, "/admin/v1/jobs/"+tc.team+"/kill-switch", userTok(tc.ident), offBody).Code; c != 204 {
+				t.Fatalf("switch off: %d", c)
+			}
+			if c, _ := e.claim(tok(2)); c != 204 {
+				t.Errorf("killed job claimed after switch off: %d", c)
+			}
+		})
+	}
+
+	t.Run("unrelated team switch still requeues", func(t *testing.T) {
+		e := newJobEnv(t)
+		id := e.createJob(`{"kind":"review","on_expiry":"requeue","max_attempts":3}`)
+		if c, _ := e.claim(tok(1)); c != 200 {
+			t.Fatalf("claim: %d", c)
+		}
+		if c := do(t, e.h, http.MethodPut, "/admin/v1/jobs/team-b/kill-switch", userTok("B111111"), `{"scope":"team","on":true,"reason":"b only"}`).Code; c != 204 {
+			t.Fatalf("team-b switch on: %d", c)
+		}
+		e.exec(`UPDATE runtime_leases SET expires_at = now() - interval '1 second'`)
+		if n, err := e.db.SweepLeases(context.Background()); err != nil || n != 1 {
+			t.Fatalf("sweep: %d %v", n, err)
+		}
+		if st, _ := e.state(id); st != "queued" {
+			t.Fatalf("team-a job under team-b switch: %s, want queued", st)
+		}
+	})
+
+	t.Run("in-flight switch blocks requeue", func(t *testing.T) {
+		e := newJobEnv(t)
+		ctx := context.Background()
+		id := e.createJob(`{"kind":"review","on_expiry":"requeue","max_attempts":3}`)
+		if c, _ := e.claim(tok(1)); c != 200 {
+			t.Fatalf("claim: %d", c)
+		}
+		e.exec(`UPDATE runtime_leases SET expires_at = now() - interval '1 second'`)
+		tx, err := e.db.pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(`+killSwitchLock+`)`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO runtime_kill_switches (scope, reason, set_by) VALUES ('team:team-a', 'x', 'A111111')`); err != nil {
+			t.Fatal(err)
+		}
+		type result struct {
+			n   int
+			err error
+		}
+		done := make(chan result, 1)
+		go func() {
+			n, sweepErr := e.db.SweepLeases(ctx)
+			done <- result{n, sweepErr}
+		}()
+		for deadline := time.Now().Add(5 * time.Second); ; {
+			var waiting bool
+			if err = e.db.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted)`).Scan(&waiting); err != nil {
+				t.Fatal(err)
+			}
+			if waiting {
+				break
+			}
+			select {
+			case r := <-done:
+				t.Fatalf("SweepLeases did not wait for the kill-switch lock: %+v", r)
+			default:
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("SweepLeases never reached the kill-switch lock")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		if err = tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		r := <-done
+		if r.err != nil || r.n != 1 {
+			t.Fatalf("SweepLeases: %+v", r)
+		}
+		if st, _ := e.state(id); st != "killed" {
+			t.Fatalf("job state after in-flight switch: %s, want killed", st)
+		}
+	})
+}
+
+// A switch set while a claim is in flight is seen by that claim: Claim takes
+// the shared kill-switch lock before selecting a queued job (#3150).
+func TestRealPostgresKillSwitchBlocksInFlightClaim(t *testing.T) {
+	e := newJobEnv(t)
+	ctx := context.Background()
+	id := e.createJob(`{"kind":"review"}`)
+	tx, err := e.db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(`+killSwitchLock+`)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO runtime_kill_switches (scope, reason, set_by) VALUES ('team:team-a', 'x', 'A111111')`); err != nil {
+		t.Fatal(err)
+	}
+	code := make(chan int, 1)
+	go func() {
+		c, _ := e.claim(tok(1))
+		code <- c
+	}()
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		var waiting bool
+		if err = e.db.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted)`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			break
+		}
+		select {
+		case c := <-code:
+			t.Fatalf("claim did not wait for the kill-switch lock: %d", c)
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("claim never reached the kill-switch lock")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err = tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if c := <-code; c != 204 {
+		t.Fatalf("claim during kill switch: %d, want 204", c)
+	}
+	if st, _ := e.state(id); st != "queued" {
+		t.Fatalf("job was leased despite in-flight switch: %s", st)
+	}
+}
+
+// leaseByToken treats an active kill switch in scope or a pending kill command
+// as ended (410 LeaseEnded), so claim retries cannot hand out a live lease (#3150).
+func TestRealPostgresLeaseByTokenEndedOnKillOrSwitch(t *testing.T) {
+	for name, tc := range map[string]struct {
+		act      func(t *testing.T, e *jobEnv, id int64)
+		wantGone bool
+	}{
+		"team switch": {
+			act: func(t *testing.T, e *jobEnv, _ int64) {
+				if c := do(t, e.h, http.MethodPut, "/admin/v1/jobs/team-a/kill-switch", userTok("A111111"), `{"scope":"team","on":true,"reason":"stop"}`).Code; c != 204 {
+					t.Fatalf("team switch: %d", c)
+				}
+			},
+			wantGone: true,
+		},
+		"global switch": {
+			act: func(t *testing.T, e *jobEnv, _ int64) {
+				if c := do(t, e.h, http.MethodPut, "/admin/v1/jobs/team-b/kill-switch", userTok("B111111"), `{"scope":"global","on":true,"reason":"stop"}`).Code; c != 204 {
+					t.Fatalf("global switch: %d", c)
+				}
+			},
+			wantGone: true,
+		},
+		"kill command": {
+			act: func(t *testing.T, e *jobEnv, id int64) {
+				if err := e.command("team-a", "A111111", id, cmdKill); err != nil {
+					t.Fatalf("kill command: %v", err)
+				}
+			},
+			wantGone: true,
+		},
+		"unrelated team switch": {
+			act: func(t *testing.T, e *jobEnv, _ int64) {
+				if c := do(t, e.h, http.MethodPut, "/admin/v1/jobs/team-b/kill-switch", userTok("B111111"), `{"scope":"team","on":true,"reason":"b only"}`).Code; c != 204 {
+					t.Fatalf("team-b switch: %d", c)
+				}
+			},
+			wantGone: false,
+		},
+		"cancel command": {
+			act: func(t *testing.T, e *jobEnv, id int64) {
+				if err := e.command("team-a", "A111111", id, cmdCancel); err != nil {
+					t.Fatalf("cancel command: %v", err)
+				}
+			},
+			wantGone: false,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newJobEnv(t)
+			id := e.createJob(`{"kind":"review"}`)
+			c, l := e.claim(tok(1))
+			if c != 200 {
+				t.Fatalf("initial claim: %d", c)
+			}
+			tc.act(t, e, id)
+			gotCode, gotLease := e.claim(tok(1))
+			_, directErr := e.db.leaseByToken(context.Background(), runtimeID, tok(1))
+			if tc.wantGone {
+				if gotCode != http.StatusGone {
+					t.Errorf("claim retry: got %d, want 410", gotCode)
+				}
+				if apiErr, ok := errors.AsType[*apiError](directErr); !ok || apiErr.code != http.StatusGone || apiErr.reason != ReasonLeaseEnded {
+					t.Errorf("leaseByToken: got %v, want 410 %s", directErr, ReasonLeaseEnded)
+				}
+				return
+			}
+			if gotCode != http.StatusOK || gotLease.LeaseID != l.LeaseID {
+				t.Errorf("claim retry: got %d %+v, want 200 lease %s", gotCode, gotLease, l.LeaseID)
+			}
+			if directErr != nil {
+				t.Errorf("leaseByToken: unexpected error %v", directErr)
+			}
+		})
+	}
+}
+
+type auditInsertCounter struct {
+	n atomic.Int64
+}
+
+func (c *auditInsertCounter) TraceQueryStart(ctx context.Context, _ *pgx.Conn, d pgx.TraceQueryStartData) context.Context {
+	if strings.Contains(d.SQL, "INSERT INTO audit_events") {
+		c.n.Add(1)
+	}
+	return ctx
+}
+
+func (*auditInsertCounter) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+// SetKillSwitch batches per-job cancel audit inserts into a single statement so
+// a large queued backlog cannot time out the switch (#3150).
+func TestRealPostgresKillSwitchCancelsManyQueuedJobs(t *testing.T) {
+	e := newJobEnv(t)
+	ctx := context.Background()
+	const count = 500
+	if _, err := e.db.pool.Exec(ctx, `INSERT INTO runtime_jobs (team, kind, params, on_expiry, max_attempts, created_by)
+		SELECT 'team-a', 'review', '{}'::jsonb, 'requeue', 3, 'A111111' FROM generate_series(1, $1)`, count); err != nil {
+		t.Fatal(err)
+	}
+
+	var counter auditInsertCounter
+	cfg, err := pgxpool.ParseConfig(os.Getenv("TEST_DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
+	cfg.ConnConfig.Tracer = multitracer.New(store.PendingAudit, metrics.DBTracer{}, &counter)
+	cfg.BeforeClose = store.PendingAudit.Forget
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	tracedDB := &DB{Store: store.New(pool), pool: pool}
+
+	lines := captureAuditLines(t)
+	const reason = `backlog: "quoted" 'incident' \ stop`
+	by := caller{Ident: "A111111", Kind: "User", Oid: testOid("A111111"), ClientID: adminID}
+	if err := tracedDB.SetKillSwitch(ctx, by, "team:team-a", true, reason, false); err != nil {
+		t.Fatalf("SetKillSwitch: %v", err)
+	}
+	if got := counter.n.Load(); got != 2 {
+		t.Errorf("INSERT INTO audit_events statements = %d, want 2 (1 kill_switch + 1 batched job_cancel)", got)
+	}
+	var cancelled int
+	if err := e.db.pool.QueryRow(ctx, `SELECT count(*) FROM runtime_jobs WHERE team = 'team-a' AND state = 'cancelled' AND command = 'cancel'`).Scan(&cancelled); err != nil || cancelled != count {
+		t.Errorf("cancelled jobs = %d, err=%v, want %d", cancelled, err, count)
+	}
+	var audited int
+	if err := e.db.pool.QueryRow(ctx, `SELECT count(*) FROM audit_events
+		WHERE action = 'job_cancel' AND namespace = 'team-a'
+		  AND actor = $1 AND actor_kind = $2 AND actor_oid = $3::uuid AND actor_client_id = $4
+		  AND detail->>'before' = 'queued' AND detail->>'after' = 'cancelled' AND detail->>'kill_switch' = 'team:team-a' AND detail->>'reason' = $5`,
+		by.Ident, by.Kind, by.Oid, by.ClientID, reason).Scan(&audited); err != nil || audited != count {
+		t.Errorf("job_cancel audit rows = %d, err=%v, want %d", audited, err, count)
+	}
+	var switchAudited int
+	if err := e.db.pool.QueryRow(ctx, `SELECT count(*) FROM audit_events
+		WHERE action = 'kill_switch' AND namespace = 'team-a' AND name = 'team:team-a'
+		  AND actor = $1 AND actor_kind = $2 AND actor_oid = $3::uuid AND actor_client_id = $4`,
+		by.Ident, by.Kind, by.Oid, by.ClientID).Scan(&switchAudited); err != nil || switchAudited != 1 {
+		t.Errorf("kill_switch audit rows = %d, err=%v, want 1", switchAudited, err)
+	}
+	logged := lines()
+	if len(logged) != count+1 {
+		t.Errorf("committed audit log lines = %d, want %d", len(logged), count+1)
+	}
+	for _, l := range logged {
+		sub := l["subject"].(map[string]any)
+		props := sub["properties"].(map[string]any)
+		if sub["type"] != "user" || sub["id"] != by.Ident || props["oid"] != by.Oid || props["client_id"] != by.ClientID {
+			t.Errorf("audit log subject = %v, want user/%s oid=%s client_id=%s", sub, by.Ident, by.Oid, by.ClientID)
+			break
+		}
 	}
 }

@@ -23,9 +23,9 @@ type AuditRow struct {
 	Detail                                    any
 }
 
-// InsertAudit is the only writer of audit_events. The `audit fleet-control`
-// line is logged by AuditTracer once the transaction commits, so Loki holds
-// the trail after the database prunes it (#2762).
+// InsertAudit and InsertAudits are the only writers of audit_events. The
+// `audit fleet-control` line is logged by AuditTracer once the transaction
+// commits, so Loki holds the trail after the database prunes it (#2762).
 func InsertAudit(ctx context.Context, tx pgx.Tx, r AuditRow) error {
 	var detail *string
 	if r.Detail != nil {
@@ -67,6 +67,108 @@ func InsertAudit(ctx context.Context, tx pgx.Tx, r AuditRow) error {
 	return nil
 }
 
+type auditWireRow struct {
+	Actor         string          `json:"actor"`
+	Action        string          `json:"action"`
+	Namespace     string          `json:"namespace"`
+	Name          string          `json:"name"`
+	Version       *int            `json:"version,omitempty"`
+	Detail        json.RawMessage `json:"detail,omitempty"`
+	ActorKind     string          `json:"actor_kind,omitempty"`
+	ActorOid      string          `json:"actor_oid,omitempty"`
+	ActorClientID string          `json:"actor_client_id,omitempty"`
+	ResourceKind  string          `json:"resource_kind,omitempty"`
+	Generation    *int            `json:"generation,omitempty"`
+}
+
+// InsertAudits inserts rows into audit_events in a single statement and queues
+// each row with PendingAudit for post-commit logging.
+func InsertAudits(ctx context.Context, tx pgx.Tx, rows []AuditRow) error {
+	switch len(rows) {
+	case 0:
+		return nil
+	case 1:
+		return InsertAudit(ctx, tx, rows[0])
+	}
+	wire := make([]auditWireRow, len(rows))
+	var hasKind, hasOid, hasClient, hasResKind, hasGen bool
+	for i, r := range rows {
+		var detail json.RawMessage
+		if r.Detail != nil {
+			raw, err := json.Marshal(r.Detail)
+			if err != nil {
+				return err
+			}
+			detail = raw
+		}
+		wire[i] = auditWireRow{
+			Actor:         r.Actor,
+			Action:        r.Action,
+			Namespace:     r.Namespace,
+			Name:          r.Name,
+			Version:       r.Version,
+			Detail:        detail,
+			ActorKind:     r.ActorKind,
+			ActorOid:      r.ActorOid,
+			ActorClientID: r.ActorClientID,
+			ResourceKind:  r.ResourceKind,
+			Generation:    r.Generation,
+		}
+		hasKind = hasKind || r.ActorKind != ""
+		hasOid = hasOid || r.ActorOid != ""
+		hasClient = hasClient || r.ActorClientID != ""
+		hasResKind = hasResKind || r.ResourceKind != ""
+		hasGen = hasGen || r.Generation != nil
+	}
+	payload, err := json.Marshal(wire)
+	if err != nil {
+		return err
+	}
+	cols := []string{"actor", "action", "namespace", "name", "version", "detail"}
+	defs := []string{"actor text", "action text", "namespace text", "name text", "version int", "detail jsonb"}
+	for _, c := range []struct {
+		col, typ string
+		set      bool
+	}{
+		{"actor_kind", "text", hasKind},
+		{"actor_oid", "uuid", hasOid},
+		{"actor_client_id", "text", hasClient},
+		{"resource_kind", "text", hasResKind},
+		{"generation", "int", hasGen},
+	} {
+		if c.set {
+			cols = append(cols, c.col)
+			defs = append(defs, c.col+" "+c.typ)
+		}
+	}
+	colList := strings.Join(cols, ", ")
+	dbRows, err := tx.Query(ctx, "INSERT INTO audit_events ("+colList+") SELECT "+colList+" FROM jsonb_to_recordset($1::jsonb) AS t("+strings.Join(defs, ", ")+") RETURNING at", string(payload))
+	if err != nil {
+		return err
+	}
+	defer dbRows.Close()
+	logged := make([]loggedAudit, 0, len(rows))
+	for dbRows.Next() {
+		var at time.Time
+		if err := dbRows.Scan(&at); err != nil {
+			return err
+		}
+		if len(logged) < len(rows) {
+			logged = append(logged, loggedAudit{at, rows[len(logged)]})
+		} else {
+			return fmt.Errorf("audit batch returned more rows than inserted (%d)", len(rows))
+		}
+	}
+	if err := dbRows.Err(); err != nil {
+		return err
+	}
+	if len(logged) != len(rows) {
+		return fmt.Errorf("audit batch returned %d timestamps for %d rows", len(logged), len(rows))
+	}
+	PendingAudit.add(tx.Conn(), logged...)
+	return nil
+}
+
 type loggedAudit struct {
 	at time.Time
 	r  AuditRow
@@ -90,10 +192,10 @@ func (t *AuditTracer) Forget(c *pgx.Conn) {
 	delete(t.pending, c)
 }
 
-func (t *AuditTracer) add(c *pgx.Conn, e loggedAudit) {
+func (t *AuditTracer) add(c *pgx.Conn, entries ...loggedAudit) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.pending[c] = append(t.pending[c], e)
+	t.pending[c] = append(t.pending[c], entries...)
 }
 
 type traceSQL struct{}
