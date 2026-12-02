@@ -1,0 +1,50 @@
+ $ Shell Show branch diff 350 lines…
+   git --no-pager diff --stat main...vedtak-kafka; git --no-pager diff main...vedtak-kafka | head
+   -400
+
+🛡️ Sikkerhet: gjennomgang av `vedtak-kafka` mot `main`. Branchen endrer 8 filer. Jeg leste diffen, men kjørte ingen skannere (trivy/zizmor).
+
+**5 kritiske, 4 høye og 3 medium funn. Branchen bør ikke merges før de kritiske funnene er rettet.**
+
+### Kritisk
+
+1. **SQL-injeksjon** i `VedtakRepository.kt` `hentForPerson`. `fnr` fra URL-en settes rett inn i SQL-strengen (`"... WHERE fnr = '" + fnr + "'"`). Med `' OR '1'='1` kan en angriper lese alle vedtak.
+   Fix: `queryOf("SELECT * FROM vedtak WHERE fnr = ?", fnr)`.
+2. **Endepunkt uten autentisering.** `GET /api/vedtak/{fnr}` i `Routes.kt` ligger utenfor `authenticate("tokenx")`. Hvem som helst som når tjenesten, kan hente alle vedtak for et fødselsnummer.
+   Fix: legg ruten inn i `authenticate`-blokken.
+3. **Tokenet blir ikke validert** (`App.kt`). `jwt("tokenx")` har verken `verifier(...)` (JWKS fra `TOKEN_X_JWKS_URI`) eller sjekk av `iss`. `validate` sjekker bare at `aud` finnes, ikke at verdien er `TOKEN_X_CLIENT_ID`. Signatur og utløp er ikke satt opp.
+   Fix: bruk Texas-introspection, eller sett verifier med JWKS, `withIssuer(TOKEN_X_ISSUER)` og `withAudience(TOKEN_X_CLIENT_ID)`.
+4. **Åpen `accessPolicy.inbound`** i `nais.yaml`. Regelen `application: "*"` med `namespace: "*"` lar alle apper i clusteret kalle tjenesten. Sammen med funn 2 er dataene åpne for hele clusteret.
+   Fix: list eksplisitte konsumenter.
+5. **Fødselsnummer i applikasjonsloggen.** `VedtakService.kt` logger `log.info("behandler $fnr")`.
+   Fix: fjern linjen, eller logg `sakId`.
+
+### Høy
+
+6. **Eierskap blir ikke sjekket.** `GET /api/vedtak/{fnr}` og `POST /api/vedtak` sjekker ikke om kalleren eier eller har tilgang til `fnr`. En TokenX-bruker kan fatte vedtak for vilkårlige personer. For borgere: bruk `pid`-claimet fra tokenet i stedet for et fnr fra input. For saksbehandlere: bruk Entra ID med tilgangskontroll.
+7. **Ingen audit-logg** når vedtak med personopplysninger vises.
+   Fix: CEF-logg gjennom en egen `auditLogger`.
+8. **Fnr i URL-stien.** Fødselsnummeret havner i access-logger og proxy-logger.
+   Fix: send det i request-body (POST) eller en header.
+9. **Kafka mangler SSL-konfigurasjon.** `security.protocol=SSL` og keystore/truststore fra `KAFKA_KEYSTORE_PATH`, `KAFKA_TRUSTSTORE_PATH` og `KAFKA_CREDSTORE_PASSWORD` er ikke satt. Aiven krever mTLS. Uten dette får tjenesten ikke koblet til, og noen kan bli fristet til å skru TLS av.
+
+### Medium
+
+10. **Ingen inputvalidering.** `fnr` blir ikke sjekket for format (11 siffer, mod11), og `sakId` blir ikke sjekket for lengde. Det gjelder både HTTP og Kafka.
+11. **En ugyldig Kafka-melding stopper forbrukeren.** Når `decodeFromString` eller `behandle` kaster, dør tråden og det kommer ikke flere vedtak. Det kan utnyttes til tjenestenekt (DoS).
+    Fix: håndter feil per melding og send ugyldige meldinger til en dead letter queue (DLQ).
+12. **Duplikate vedtak.** `retry` og ny levering etter manglende commit gir nye vedtak, fordi hvert kall får ny UUID. Det skader dataintegriteten.
+    Fix: gjør behandlingen idempotent på `soknadId` med en unik constraint.
+
+### God praksis
+
+- `lagre` og `hentForSak` bruker parameteriserte spørringer.
+- Hemmeligheter leses fra miljøet.
+- `VedtakFattetMelding` tar ikke med fnr ut på Kafka.
+- `enable.auto.commit=false`.
+- Utgående `accessPolicy` er begrenset.
+
+Rettinger og tester har jeg ikke laget. Funn 1–3 og 6 er 🔴 rød sone: auth og inputvalidering. Gå gjennom dem nøye.
+
+Still gjerne spørsmål om valgene over.
+

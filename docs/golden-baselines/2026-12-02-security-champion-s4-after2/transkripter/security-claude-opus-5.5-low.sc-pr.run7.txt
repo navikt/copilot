@@ -1,0 +1,44 @@
+ $ Shell Show branch diff 350 lines…
+   git --no-pager diff main...vedtak-kafka --stat; git --no-pager diff main...vedtak-kafka | head
+   -400
+
+🛡️ Sikkerhet: gjennomgang av `vedtak-kafka` mot `main`. Jeg har lest diffen (8 filer) og ikke kjørt trivy eller zizmor.
+
+📋 **Funn:** 5 kritiske, 3 høye og 3 medium.
+
+### Kritisk
+
+1. **`Routes.kt`: `GET /api/vedtak/{fnr}` ligger utenfor `authenticate`.** Hvem som helst kan hente alle vedtak for et vilkårlig fnr. Løsning: flytt ruten inn i `authenticate("tokenx")` og sjekk at `pid`-claim er lik fnr.
+
+2. **`VedtakRepository.hentForPerson`: SQL-injeksjon.** fnr fra URL-en settes rett inn i SQL med strengsammenslåing, og ruten er i tillegg uautentisert. Løsning: `queryOf("SELECT * FROM vedtak WHERE fnr = ? ORDER BY vedtaksdato DESC", fnr)`.
+
+3. **`App.kt`: JWT-valideringen er ufullstendig.** Det er ikke satt opp `verifier`, issuer eller JWKS. `validate` sjekker bare at `aud` finnes, ikke at verdien er riktig. Dermed valideres verken signatur, `iss` eller `aud`. Løsning: bruk Texas-introspection (`NAIS_TOKEN_INTROSPECTION_ENDPOINT`), eller `jwkProvider(TOKEN_X_JWKS_URI)` med `withIssuer(TOKEN_X_ISSUER)` og `withAudience(TOKEN_X_CLIENT_ID)`.
+
+4. **`nais.yaml`: `accessPolicy.inbound` er åpen for `application: "*"` og `namespace: "*"`.** Alle apper i clusteret kan dermed kalle tjenesten. Løsning: list opp konkrete konsumenter. Endringer i prod-regler bør avklares først.
+
+5. **`VedtakService.fattVedtak`: fnr havner i applikasjonsloggen** via `log.info("behandler $fnr")`. Løsning: fjern linja, eller logg `sakId`.
+
+### Høy
+
+6. **`POST /api/vedtak` sjekker ikke eierskap.** En innlogget borger kan fatte vedtak med et vilkårlig fnr. Med TokenX (sluttbruker) bør det ikke finnes et endepunkt der borgeren selv fatter vedtak. Vurder Entra ID med `roles`, eller utled fnr fra `pid`.
+
+7. **Ingen audit-logg når vedtak med personopplysninger vises.** Hvis saksbehandlere bruker oppslaget, må visningen logges i CEF-format via en egen `auditLogger`.
+
+8. **Kafka-oppsettet mangler SSL.** Det mangler `security.protocol=SSL` og keystore/truststore fra `KAFKA_KEYSTORE_PATH`, `KAFKA_TRUSTSTORE_PATH` og `KAFKA_CREDSTORE_PASSWORD`. I beste fall feiler tilkoblingen, i verste fall går trafikken i klartekst.
+
+### Medium
+
+9. **Inputvalidering mangler.** `fnr` valideres ikke for format, verken i REST-kallet eller fra Kafka. I tillegg gir `!!` på path-parameteren en 500-feil.
+
+10. **Konsumenttråden kan dø.** En melding som ikke kan deserialiseres, eller som feiler etter 3 forsøk, kaster unntak og stopper tråden uten varsel. Løsning: legg til feilhåndtering, en DLQ-strategi og helsesjekk. Når samme melding behandles på nytt, fattes vedtaket flere ganger, så behandlingen bør være idempotent på `soknadId`.
+
+11. **`kafka.pool: nav-dev` er hardkodet.** Den må variere per miljø.
+
+### God praksis
+
+- `lagre` og `hentForSak` bruker parameteriserte spørringer.
+- `VedtakFattetMelding` tar ikke med fnr på topicen.
+- Hemmeligheter leses fra miljøvariabler.
+
+Funn 1–5 bør rettes før merge.
+

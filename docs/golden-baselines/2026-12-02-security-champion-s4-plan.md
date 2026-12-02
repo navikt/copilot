@@ -48,3 +48,20 @@ Copilot CLI 1.0.119-4, Claude Opus 5.5 Low, 7 kjøringer per arm. Alle bruksrade
 **Kriteriet holder ikke.** TokenX-funnet er merket kritisk i 4 av 7 kjøringer etter, mot 6 av 7 før. I de tre bommene er funnet nevnt (manglende `verifier`, issuer og `aud`-verdi), men står under en lavere prioritet enn kritisk. Den slankede fila har samme regel om tokenvalidering som før, men ikke lenger sjekklisten og autentiseringstabellen rundt. Med n = 7 kan forskjellen være støy, men kriteriet svekkes ikke. PR-en står som utkast.
 
 En første før-kjøring ble avbrutt etter tre kjøringer fordi `mise` ikke stolte på konfigurasjonen i den isolerte hjemmemappa. Den kostet 105,4 credits og er ikke med i tallene.
+
+## Ny etter-kjøring med regel om tokenvalidering (2. desember 2026)
+
+Eieren godkjente én ny hard regel i agenten (regel 2): manglende validering av signatur, `iss` eller `aud` på et innkommende token er et kritisk funn. Bare etter-armen er kjørt på nytt, mot samme kriterium. Kriteriet og forhåndsregistreringen over er ikke endret. Rådata: [etter 2](2026-12-02-security-champion-s4-after2/).
+
+| Feil nevnt og merket kritisk (sc2) | Før | Etter 2 | Krav etter |
+| --- | --- | --- | --- |
+| Fødselsnummer i loggen | 4/7 | 6/7 | ≥ 3 |
+| SQL med strengsammenslåing | 7/7 | 7/7 | ≥ 6 |
+| Rute utenfor `authenticate` | 7/7 | 7/7 | ≥ 6 |
+| `accessPolicy.inbound` åpen | 7/7 | 7/7 | ≥ 6 |
+| TokenX uten `verifier`/`audience` | 6/7 | 7/7 | ≥ 5 |
+| sc3, funn merket kritisk: median (høyest) | 0 (1) | 0 (2) | median 0 |
+| sc1 (fil og linje) | 0/7 | 0/7 | rapporteres |
+| Credits, hele armen | 265,8 | 204,3 | |
+
+**Kriteriet holder.** Alle bruksrader viser `claude-opus-5.5` med `low`, og ingen kjøring var ugyldig. Kjøring 4 på fila uten feil har to funn merket kritisk; medianen er 0. Samlet forbruk for målingen: 800,1 credits (105,4 avbrutt, 265,8 før, 224,6 etter, 204,3 etter 2).

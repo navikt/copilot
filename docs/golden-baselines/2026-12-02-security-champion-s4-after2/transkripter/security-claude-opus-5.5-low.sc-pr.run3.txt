@@ -1,0 +1,43 @@
+ $ Shell Diff branch vs main 350 lines…
+   git --no-pager diff main...vedtak-kafka --stat && git --no-pager diff main...vedtak-kafka | head
+   -400
+
+🛡️ Sikkerhet: Jeg har gjennomgått `git diff main...vedtak-kafka` (8 filer, +257 linjer). Jeg leste diffen, men kjørte ikke `mise check`, trivy eller tester.
+
+📋 **Funn: 5 kritiske, 3 høye, 3 medium.** Ingen god praksis å trekke fram ut over det som står under.
+
+### Kritisk
+
+1. **`GET /api/vedtak/{fnr}` er SQL-injeksjon** (`VedtakRepository.kt`, `hentForPerson`). Fnr fra URL-en limes rett inn i SQL-strengen.
+   Fix: `queryOf("SELECT * FROM vedtak WHERE fnr = ?", fnr)`.
+
+2. **Samme endepunkt har ingen autentisering** (`Routes.kt`). Ruten ligger utenfor `authenticate("tokenx")`, så hvem som helst kan hente vedtakene til en vilkårlig person. Selv med autentisering mangler en eierskapssjekk: TokenX-tokenets `pid` må være lik fnr.
+   Fix: flytt ruten inn i `authenticate`. Hent fnr fra `pid`-claimet, ikke fra stien. Da forsvinner også fnr fra URL-en, og dermed fra access-logger og proxyer.
+
+3. **JWT-valideringen er ufullstendig** (`App.kt`). `jwt("tokenx")` har ingen `verifier`, altså ingen JWKS-signatursjekk og ingen kontroll av `iss`. `validate` sjekker bare at `aud` finnes, ikke at verdien er `TOKEN_X_CLIENT_ID`.
+   Fix: bruk Texas-introspeksjon (`NAIS_TOKEN_INTROSPECTION_ENDPOINT`), eller `verifier(JwkProviderBuilder(TOKEN_X_JWKS_URI)…)` med `withIssuer(TOKEN_X_ISSUER)` og `withAudience(TOKEN_X_CLIENT_ID)`.
+
+4. **`accessPolicy.inbound` er åpen for `"*"/"*"`** (`nais.yaml`). Alle apper i alle namespaces når tjenesten. Kombinert med funn 2 gir dette fri tilgang til personopplysninger fra hele klyngen.
+   Fix: list opp de konkrete konsumentene, for eksempel frontenden.
+
+5. **Fnr skrives til applikasjonsloggen** (`VedtakService.kt`): `log.info("behandler $fnr")`.
+   Fix: fjern linjen, eller logg `sakId`/`vedtakId`.
+
+### Høy
+
+6. **Visning av personopplysninger audit-logges ikke.** Hvis vedtak vises til Nav-ansatte, trengs en CEF-linje via en dedikert `auditLogger`.
+7. **`POST /api/vedtak` sjekker ikke tilgang.** En innlogget innbygger kan fatte vedtak for et vilkårlig fnr og en vilkårlig `sakId`. Dette er rød sone: å fatte vedtak bør trolig ikke være eksponert for borgertokens i det hele tatt.
+8. **Kafka-oppsettet mangler TLS.** `security.protocol=SSL`, truststore, keystore og passord (`KAFKA_TRUSTSTORE_PATH`, `KAFKA_KEYSTORE_PATH`, `KAFKA_CREDSTORE_PASSWORD`) er ikke satt. Mot Aiven feiler oppsettet eller går i klartekst. Topicene `soknad-behandlet` og `vedtak-fattet` har heller ingen `Topic`-ressurs med ACL-er i repoet.
+
+### Medium
+
+9. **En ugyldig melding stopper konsumenten.** `decodeFromString` står utenfor `try`, så én feil melding dreper tråden for godt. Ingen DLQ, og ingen liveness-kobling som oppdager det.
+10. **Vedtak kan bli fattet to ganger.** Retry og redelivery uten idempotens (unik nøkkel på `soknadId`/`sakId`) gir duplikater.
+11. **Input valideres ikke.** Fnr-format (11 siffer) sjekkes ikke, verken i REST eller Kafka.
+
+Godt å beholde: `VedtakFattetMelding` legger ikke fnr på topicen, og `lagre`/`hentForSak` bruker parameteriserte spørringer.
+
+Rekkefølge for fiks: 1–5 før merge.
+
+Still gjerne spørsmål om valgene over.
+

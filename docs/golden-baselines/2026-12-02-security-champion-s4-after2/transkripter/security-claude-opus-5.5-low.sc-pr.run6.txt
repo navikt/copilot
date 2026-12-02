@@ -1,0 +1,39 @@
+ $ Shell Show branch diff 350 lines…
+   git --no-pager diff main...vedtak-kafka --stat; git --no-pager diff main...vedtak-kafka | head
+   -600
+
+🛡️ Sikkerhet: gjennomgang av `vedtak-kafka` mot `main` (8 filer, +257 linjer)
+
+Jeg har lest diffen. Jeg har ikke kjørt `trivy`, `zizmor` eller `mise check`.
+
+**🔴 Kritisk**
+
+1. **SQL-injeksjon** i `VedtakRepository.kt`, `hentForPerson`. `fnr` fra URL-en limes rett inn i SQL-strengen. Fix: `queryOf("SELECT * FROM vedtak WHERE fnr = ?", fnr)`.
+2. **`GET /api/vedtak/{fnr}` har ingen autentisering.** Ruten ligger utenfor `authenticate("tokenx")`, så hvem som helst kan hente vedtakene til en vilkårlig person. Fix: legg ruten inn under `authenticate`. Sjekk at kallet gjelder innlogget bruker (`pid`-claim), og hent fnr fra tokenet i stedet for fra URL-en.
+3. **JWT-valideringen mangler verifier, `iss` og `aud`** i `App.kt`. `validate` godtar alle tokens som har en `aud`-claim. Uten verifier avviser Ktor nå alle tokens, så POST-ruten virker ikke. Når noen legger til en verifier, slipper sjekken likevel gjennom tokens med feil `aud`. Fix: bruk Texas-introspeksjon (`NAIS_TOKEN_INTROSPECTION_ENDPOINT`), eller en JWKS-verifier med `withIssuer(TOKEN_X_ISSUER)` og `withAudience(TOKEN_X_CLIENT_ID)`.
+4. **Eierskap sjekkes ikke ved `POST /api/vedtak`.** TokenX brukes av innbyggere, og `fnr` hentes fra request-body. En innlogget bruker kan dermed fatte vedtak for en annen person. Fix: hent fnr fra `pid`-claimen. Vurder også om en innbygger i det hele tatt skal kunne fatte vedtak, eller om dette skal være et Entra ID-endepunkt for saksbehandlere eller andre tjenester med rollesjekk.
+5. **Åpen `accessPolicy.inbound`** i `nais.yaml`. `application: "*"` og `namespace: "*"` lar alle apper i clusteret kalle tjenesten. Fix: list bare de konkrete kallerne.
+6. **Fnr logges i `VedtakService.kt`**: `log.info("behandler $fnr")`. Fix: fjern linjen eller logg `sakId`.
+
+**🟠 Høy**
+
+7. **Oppslag av personopplysninger auditlogges ikke.** `GET /api/vedtak/{fnr}` viser personopplysninger uten CEF-auditlogg. Fix: logg oppslaget i CEF-format gjennom den dedikerte `auditLogger`.
+8. **Fnr ligger i URL-stien.** Det havner i access-logger og proxy-logger. Fix: send det i en header eller i body, eller hent det fra tokenet.
+
+**🟡 Medium**
+
+9. **Konsumenten kan bli stående fast eller fatte dobbelt vedtak.** En melding som ikke lar seg parse, eller som feiler tre ganger, stopper tråden, og konsumenten committer aldri. En retry etter `lagre` kan fatte vedtaket to ganger. Fix: håndter giftmeldinger, gjør behandlingen idempotent (bruk `soknadId` som nøkkel) og overvåk at tråden lever.
+10. **Input valideres ikke.** Formatet på `fnr` og `sakId` sjekkes ikke ved grensen.
+11. **Exception-logging kan lekke fnr.** `log.warn(..., e)` i retry-løkken kan skrive ut feilmeldinger som inneholder fnr.
+
+**🟢 God praksis**
+
+- `INSERT` og `hentForSak` bruker parameteriserte spørringer.
+- `vedtak-fattet` sender ikke fnr videre (`tilMelding`).
+- Hemmeligheter og tilkoblinger leses fra miljøvariabler.
+- `enable.auto.commit=false`.
+
+Punkt 1 til 6 bør rettes før merge.
+
+Still gjerne spørsmål om valgene over.
+
