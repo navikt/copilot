@@ -1,6 +1,6 @@
 {
   "displayName": "Sikkerhetskjerne",
-  "description": "Sikkerhetsregler som alltid gjelder: ingen hemmeligheter eller personopplysninger i logger, hemmeligheter fra miljøet, parameteriserte spørringer, eierskapssjekk, azp-validering og TLS",
+  "description": "Sikkerhetsregler som alltid gjelder: ingen hemmeligheter eller personopplysninger i logger, hemmeligheter fra miljøet, parameteriserte spørringer, eierskapssjekk, token-validering og TLS",
   "domain": "auth",
   "tags": ["security", "owasp", "secrets", "logging", "pii"],
   "examples": [

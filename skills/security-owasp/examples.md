@@ -68,7 +68,7 @@ export async function GET() {
 - Verify ownership and scope on every resource, not only at login.
 - Deny by default when authorization data is missing or ambiguous.
 - For SSRF, allowlist outbound hosts, require HTTPS, and block loopback and metadata addresses.
-- For M2M tokens, validate `azp` against pre-authorized apps.
+- For M2M tokens, detect app tokens with `idtyp == "app"` and restrict endpoints to specific callers with `permissions.roles` and the `roles` claim (use `azp` only for per-caller decisions compared with an exact client ID).
 
 ## A02: Security Misconfiguration
 

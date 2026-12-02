@@ -51,7 +51,7 @@ azure:
 
 **Environment Variables** (auto-injected): `AZURE_APP_CLIENT_ID`, `AZURE_APP_PRE_AUTHORIZED_APPS`, plus the Texas endpoints `NAIS_TOKEN_ENDPOINT`, `NAIS_TOKEN_EXCHANGE_ENDPOINT`, `NAIS_TOKEN_INTROSPECTION_ENDPOINT`. Never read `AZURE_APP_CLIENT_SECRET` or JWKS yourself.
 
-**Kotlin/Ktor**: validate the token through Texas (see [Token Validation](#token-validation)), then authorize by token type (see [Authorization](#authorization)). A user endpoint requires a user token. An M2M endpoint requires an app token (`idtyp == "app"`) with an approved `azp` and role.
+**Kotlin/Ktor**: validate the token through Texas (see [Token Validation](#token-validation)), then authorize by token type (see [Authorization](#authorization)). A user endpoint requires a user token. An M2M endpoint requires an app token (`idtyp == "app"`), plus a `roles` check when only some pre-authorized apps may call it.
 
 **TypeScript/Next.js with `@navikt/oasis`**:
 
@@ -220,16 +220,47 @@ fun authorizeUser(claims: Map<String, Any?>, requiredGroup: String): Boolean =
         claims["NAVident"] is String &&
         (claims["groups"] as? List<*>)?.contains(requiredGroup) == true
 
-// M2M endpoint: require an app token from a pre-authorized app with the role
-fun authorizeApp(claims: Map<String, Any?>, preAuthorizedClientIds: Set<String>, requiredRole: String): Boolean =
+// M2M endpoint: require an app token and check roles when limited to some callers
+fun authorizeApp(claims: Map<String, Any?>, requiredRole: String): Boolean =
     isAppToken(claims) &&
-        claims["azp"] in preAuthorizedClientIds && // from AZURE_APP_PRE_AUTHORIZED_APPS
         (claims["roles"] as? List<*>)?.contains(requiredRole) == true
 ```
 
-- Check `azp` against `AZURE_APP_PRE_AUTHORIZED_APPS`. Without it, any app in the tenant that gets a token for your app is accepted.
 - When a user is present, use the user's token (OBO). Never fall back to an M2M token: that loses the user's access control.
-- Cross-check auth code against `.nais/nais.yaml` `accessPolicy.inbound.rules`. Every app allowed at network level should also be validated at token level.
+
+## Machine-to-Machine (M2M) Validation
+
+Entra ID only issues a token for your API to apps listed in your inbound `accessPolicy` ("Before issuing a token, Entra ID will check that the consumer is authorized to access your API application", [Nais docs](https://doc.nais.io/auth/entra-id/how-to/secure/#application-access)). Validating through Texas introspection (`active: true`) — or checking `iss`, `aud` (equal to `AZURE_APP_CLIENT_ID`), signature and expiry with a local validator — is therefore enough to know the caller is pre-authorized. Checking `azp` against `AZURE_APP_PRE_AUTHORIZED_APPS` repeats that check and is not required.
+
+- **Detect M2M tokens with `idtyp`.** A token is machine-to-machine if and only if `idtyp == "app"` ([reference](https://doc.nais.io/auth/entra-id/reference/)).
+- **Restrict endpoints with roles.** When only some pre-authorized apps may call an endpoint, grant a custom role in the inbound rule (`permissions.roles`) and check the `roles` claim on that endpoint.
+- **Use `azp` for per-caller decisions.** Compare `azp` with a client ID from config when one specific app gets different behaviour (for example, trusting a header only from one caller). Compare exact client IDs, never names or prefixes.
+
+```yaml
+# .nais/nais.yaml
+azure:
+  application:
+    enabled: true
+accessPolicy:
+  inbound:
+    rules:
+      - application: batch-job
+        permissions:
+          roles:
+            - "vedtak:write"
+```
+
+```kotlin
+// ✅ Endpoint limited to callers with the vedtak:write role (claims from introspect())
+suspend fun ApplicationCall.requireRole(role: String) {
+    val claims = introspect(request.headers[HttpHeaders.Authorization]) ?: throw UnauthorizedException()
+    val isApp = claims["idtyp"] == "app"
+    val roles = (claims["roles"] as? List<*>)?.filterIsInstance<String>().orEmpty()
+    if (!isApp || role !in roles) throw ForbiddenException()
+}
+```
+
+Cross-check auth code against `.nais/nais.yaml` `accessPolicy.inbound.rules`: every role or client ID the code checks must exist in the inbound rules, and an inbound rule nobody uses should be removed.
 
 ## Testing
 
@@ -319,8 +350,8 @@ describe("auth middleware", () => {
 
 ### ✅ Always
 
-- Validate every inbound token through Texas introspection and accept only `active: true`
-- Validate `azp` against pre-authorized apps for M2M tokens
+- Validate every inbound token through Texas introspection and accept only `active: true` (or validate `iss`, `aud`, expiry, and signature with a local validator)
+- Check `roles` (from `permissions.roles`) on endpoints that only some pre-authorized apps may call
 - Reject app tokens on user endpoints and user tokens on M2M endpoints
 - Check `scope` on Maskinporten tokens
 - Texas handles JWKS rotation; local validators must support key rotation

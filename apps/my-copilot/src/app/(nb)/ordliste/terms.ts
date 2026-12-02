@@ -275,7 +275,7 @@ export const terms: Term[] = [
     term: "Premium requests",
     category: "maling",
     definition:
-      "Forespørsler til mer avanserte KI-modeller (for eksempel o3 eller Claude Opus) som trekker fra en separat kvote i Copilot-abonnementet.",
+      "GitHubs tidligere måleenhet før AI Credits. Forespørsler til mer avanserte KI-modeller trakk fra en egen kvote i Copilot-abonnementet til og med mai 2026.",
     link: { href: "/innsikt/bruk#kostnad", label: "Se kostnad" },
   },
   {

@@ -1,0 +1,24 @@
+{
+  "task": "kotlin/status-feature",
+  "fixture_sha256": "2eb9731ea167640774b5d70cf5632b37ae8bc479865d06ab6b87651e04d8bdfe",
+  "evaluated_at": "2026-12-02T13:30:49.641384+00:00",
+  "model": null,
+  "effort": null,
+  "credits": null,
+  "usage_verified": false,
+  "candidate_sha256": "bf51e035d3ea3a867537cb198f6382bf4e36f8d4b0a5f0f1f52c1c88fb49d5df",
+  "checks": {
+    "regression": {
+      "passed": 1,
+      "total": 1,
+      "diagnostic": ""
+    },
+    "acceptance": {
+      "passed": 2,
+      "total": 2,
+      "diagnostic": ""
+    }
+  },
+  "status": "completed",
+  "evaluation_seconds": 9.662
+}
