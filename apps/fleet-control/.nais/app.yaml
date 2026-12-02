@@ -50,9 +50,8 @@ spec:
     - secret: {{static_teams_secret}}
 {{/if}}
 {{#if slack_webhook_secret}}
-    # Key FLEET_SLACK_WEBHOOK_URL: Slack incoming webhook for team copilot's
-    # channel (ROS FG-14). Set the variable only once the secret exists: a
-    # missing envFrom secret stops the pod. Unset, no notices are sent.
+    # Nais-managed slack-webhook secret (key apiUrl; FLEET_SLACK_WEBHOOK_URL
+    # overrides it if set) for team copilot's channel (ROS FG-14).
     - secret: {{slack_webhook_secret}}
 {{/if}}
   env:
@@ -91,6 +90,8 @@ spec:
     outbound:
       external:
         - host: console.nav.cloud.nais.io
+        # Slack webhook for notices (slack-webhook secret, ROS FG-14).
+        - host: hooks.slack.com
     inbound:
       rules:
         - application: fleet-gateway

@@ -2,11 +2,15 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -72,16 +76,23 @@ func (n *slackNotifier) notify(text string) {
 }
 
 func (n *slackNotifier) send(text string) error {
-	body, _ := json.Marshal(map[string]string{"text": text})
+	body, _ := json.Marshal(map[string]string{
+		"channel": cmp.Or(strings.TrimSpace(os.Getenv("SLACK_CHANNEL")), "#github-copilot-alerts"),
+		"text":    text,
+	})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, n.url, bytes.NewReader(body))
 	if err != nil {
-		return err
+		return errors.New("invalid Slack webhook URL") // err holds the URL, a secret
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := n.client.Do(req) //nolint:gosec // URL is the operator-set webhook secret, not user input
 	if err != nil {
+		var transport *url.Error
+		if errors.As(err, &transport) {
+			return transport.Err // *url.Error's message holds the webhook URL, a secret
+		}
 		return err
 	}
 	_ = resp.Body.Close()

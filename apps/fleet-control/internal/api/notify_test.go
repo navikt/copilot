@@ -13,17 +13,22 @@ import (
 
 // fakeSlack records each posted text and answers with code.
 type fakeSlack struct {
-	mu    sync.Mutex
-	texts []string
-	code  int
+	mu       sync.Mutex
+	texts    []string
+	channels []string
+	code     int
 }
 
 func (f *fakeSlack) start(t *testing.T) (*slackNotifier, *sync.WaitGroup) {
 	t.Helper()
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var m struct{ Text string }
+		var m struct {
+			Channel string
+			Text    string
+		}
 		_ = json.NewDecoder(r.Body).Decode(&m)
 		f.mu.Lock()
+		f.channels = append(f.channels, m.Channel)
 		f.texts = append(f.texts, m.Text)
 		f.mu.Unlock()
 		w.WriteHeader(f.code)
@@ -62,6 +67,37 @@ func TestServerNoticeEscapes(t *testing.T) {
 	if got := serverNotice("revoke", "a", "b", 1, "platform"); !strings.Contains(got, "trukket tilbake") || !strings.Contains(got, "plattformteamet") {
 		t.Fatalf("revoke notice = %s", got)
 	}
+}
+
+func TestSlackChannel(t *testing.T) {
+	t.Run("default", func(t *testing.T) {
+		t.Setenv("SLACK_CHANNEL", "")
+		f := &fakeSlack{code: 200}
+		n, wg := f.start(t)
+		wg.Add(1)
+		n.notify("hi")
+		wg.Wait()
+		f.mu.Lock()
+		got := f.channels
+		f.mu.Unlock()
+		if len(got) != 1 || got[0] != "#github-copilot-alerts" {
+			t.Fatalf("channels = %q, want [#github-copilot-alerts]", got)
+		}
+	})
+	t.Run("override", func(t *testing.T) {
+		t.Setenv("SLACK_CHANNEL", "#custom-alerts")
+		f := &fakeSlack{code: 200}
+		n, wg := f.start(t)
+		wg.Add(1)
+		n.notify("hi")
+		wg.Wait()
+		f.mu.Lock()
+		got := f.channels
+		f.mu.Unlock()
+		if len(got) != 1 || got[0] != "#custom-alerts" {
+			t.Fatalf("channels = %q, want [#custom-alerts]", got)
+		}
+	})
 }
 
 func TestSlackFailureIsCounted(t *testing.T) {
@@ -112,5 +148,22 @@ func TestApisNotifiesEachAction(t *testing.T) {
 				t.Fatalf("code %d: notice %d = %q, want %q", code, i, texts[i], w)
 			}
 		}
+	}
+}
+
+func TestSlackSendErrorHidesWebhookURL(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	hook := srv.URL + "/services/T000/B000/secret-token"
+	srv.Close()
+	n := newSlackNotifier(hook)
+	err := n.send("hi")
+	if err == nil {
+		t.Fatal("send to a closed server succeeded")
+	}
+	if strings.Contains(err.Error(), "secret-token") || strings.Contains(err.Error(), srv.URL) {
+		t.Fatalf("error leaks the webhook URL: %v", err)
+	}
+	if err := newSlackNotifier("http://bad host/secret-token").send("hi"); err == nil || strings.Contains(err.Error(), "secret-token") {
+		t.Fatalf("bad URL error = %v, want URL-free error", err)
 	}
 }
