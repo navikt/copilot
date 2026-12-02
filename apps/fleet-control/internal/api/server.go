@@ -243,6 +243,8 @@ type server struct {
 	verifier identityVerifier
 	// notifier posts MCPServer changes to Slack; nil sends nothing.
 	notifier *slackNotifier
+	// publishTimeout overrides the default 5s snapshot Publish timeout in tests.
+	publishTimeout time.Duration
 }
 
 func newServer() *server {

@@ -2,9 +2,12 @@ package store
 
 import (
 	"context"
+	"fmt"
+	"io/fs"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -401,4 +404,84 @@ func TestMigration012BackfillIdentity(t *testing.T) {
 		count(*) FILTER (WHERE orderer_issuer IS NULL AND orderer_client IS NULL AND orderer_sub IS NULL) FROM runtime_jobs`, testIssuer, appClientID).Scan(&withOrderer, &persons); err != nil || withOrderer != 1 || persons != 1 {
 		t.Fatalf("jobs: delegated %d person %d %v", withOrderer, persons, err)
 	}
+}
+
+func checkMigrationNames(names []string) error {
+	seen := make(map[string]string, len(names))
+	for _, name := range names {
+		prefix, rest, ok := strings.Cut(name, "_")
+		if !ok || prefix == "" || rest == "" || rest == ".sql" {
+			return fmt.Errorf("migration %q: want <prefix>_<name>.sql", name)
+		}
+		if prev, dup := seen[prefix]; dup {
+			return fmt.Errorf("duplicate migration prefix %q: %s and %s", prefix, prev, name)
+		}
+		seen[prefix] = name
+		if isLegacyMigrationPrefix(prefix) {
+			continue
+		}
+		if len(prefix) != len("20060102T1504") {
+			return fmt.Errorf("migration %q: new migrations must use a UTC timestamp prefix (YYYYMMDDTHHMM_<name>.sql)", name)
+		}
+		ts, err := time.Parse("20060102T1504", prefix)
+		if err != nil || ts.Year() < 2000 {
+			return fmt.Errorf("migration %q: invalid UTC timestamp prefix %q", name, prefix)
+		}
+	}
+	return nil
+}
+
+func isLegacyMigrationPrefix(prefix string) bool {
+	if len(prefix) != 3 {
+		return false
+	}
+	for i := range len(prefix) {
+		if prefix[i] < '0' || prefix[i] > '9' {
+			return false
+		}
+	}
+	return prefix >= "001" && prefix <= "014"
+}
+
+func TestMigrationPrefixesUnique(t *testing.T) {
+	entries, err := fs.ReadDir(migrationFS, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) == 0 {
+		t.Fatal("no embedded migrations found")
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	if err := checkMigrationNames(names); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("accepts timestamp after legacy", func(t *testing.T) {
+		if err := checkMigrationNames([]string{"014_platform_approval.sql", "20261126T0752_example.sql"}); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+	t.Run("rejects duplicate legacy prefix", func(t *testing.T) {
+		if err := checkMigrationNames([]string{"013_pending_expiry.sql", "013_other.sql"}); err == nil {
+			t.Fatal("want error on duplicate prefix")
+		}
+	})
+	t.Run("rejects duplicate timestamp prefix", func(t *testing.T) {
+		if err := checkMigrationNames([]string{"20261126T0752_a.sql", "20261126T0752_b.sql"}); err == nil {
+			t.Fatal("want error on duplicate timestamp prefix")
+		}
+	})
+	t.Run("rejects new sequential prefix", func(t *testing.T) {
+		if err := checkMigrationNames([]string{"015_new_table.sql"}); err == nil {
+			t.Fatal("want error on new sequential prefix")
+		}
+	})
+	t.Run("rejects invalid timestamp", func(t *testing.T) {
+		if err := checkMigrationNames([]string{"20261399T9999_bad.sql"}); err == nil {
+			t.Fatal("want error on invalid timestamp")
+		}
+	})
 }

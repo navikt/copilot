@@ -1,5 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import type { ModelPrice } from "@/lib/model-pricing";
 import PriserPage from "./page";
+import { ModelPricingTables } from "./model-pricing-tables";
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/priser",
@@ -75,19 +77,108 @@ describe("prissiden", () => {
   });
 
   it("viser kampanjepris og cache write for synlige modeller", () => {
-    render(<PriserPage />);
+    const fixtures: ModelPrice[] = [
+      {
+        model: "Fixture Promo (Default)",
+        provider: "Google",
+        category: "Lightweight",
+        status: "GA",
+        input: 0.25,
+        cachedInput: 0.025,
+        output: 1.5,
+        promotionEndsOn: "2026-12-31",
+        note: "Fixture Promo is available at promotional pricing through December 31, 2026.",
+      },
+      {
+        model: "Fixture Cache (Default, ≤ 272K)",
+        provider: "OpenAI",
+        category: "Powerful",
+        status: "GA",
+        input: 2,
+        cachedInput: 0.2,
+        cacheWrite: 2.5,
+        output: 12,
+      },
+      {
+        model: "Fixture Cache (Long context, 272K)",
+        provider: "OpenAI",
+        category: "Powerful",
+        status: "GA",
+        input: 4,
+        cachedInput: 0.4,
+        cacheWrite: 5,
+        output: 24,
+      },
+      {
+        model: "Fixture No Cache Write (Default)",
+        provider: "OpenAI",
+        category: "Powerful",
+        status: "GA",
+        input: 1.75,
+        cachedInput: 0.175,
+        output: 14,
+      },
+    ];
+
+    render(<ModelPricingTables models={fixtures} asOfDate="2026-12-02" />);
 
     const promotion = screen.getByText("Kampanjepris t.o.m. 31. desember 2026");
     expect(promotion.closest("td")).toHaveAccessibleName(
-      "Gemini 3.8 Flash (Default) Kampanjepris t.o.m. 31. desember 2026"
+      "Fixture Promo (Default) Kampanjepris t.o.m. 31. desember 2026"
     );
     expect(promotion).not.toHaveAttribute("title");
     expect(promotion).not.toHaveAttribute("aria-label");
     expect(promotion).not.toHaveAttribute("aria-describedby");
     expect(promotion).toHaveAccessibleDescription("");
     expect(document.body.textContent).not.toContain("promotional pricing");
-    expect(within(radFor("GPT-6 Sol (Default, ≤ 272K)")).getByText("$2.50")).toBeInTheDocument();
-    expect(within(radFor("GPT-6 Sol (Long context, 272K)")).getByText("$5.00")).toBeInTheDocument();
-    expect(within(radFor("GPT-5.3-Codex (Default)")).getByText("—")).toBeInTheDocument();
+    expect(within(radFor("Fixture Cache (Default, ≤ 272K)")).getByText("$2.50")).toBeInTheDocument();
+    expect(within(radFor("Fixture Cache (Long context, 272K)")).getByText("$5.00")).toBeInTheDocument();
+    expect(within(radFor("Fixture No Cache Write (Default)")).getByText("—")).toBeInTheDocument();
+  });
+
+  it("bytter til ordinær pris dagen etter utløpt kampanje når den er oppgitt, og merker modeller uten", () => {
+    const fixtures: ModelPrice[] = [
+      {
+        model: "Fixture Regular (Default)",
+        provider: "Google",
+        category: "Powerful",
+        status: "GA",
+        input: 2,
+        cachedInput: 0.1,
+        output: 10,
+        promotionEndsOn: "2026-12-01",
+        regularPrice: { input: 4, cachedInput: 0.2, output: 20 },
+      },
+      {
+        model: "Fixture Unknown (Default)",
+        provider: "Google",
+        category: "Versatile",
+        status: "GA",
+        input: 2,
+        cachedInput: 0.1,
+        output: 10,
+        promotionEndsOn: "2026-12-01",
+      },
+    ];
+
+    const { rerender } = render(<ModelPricingTables models={fixtures} asOfDate="2026-12-01" />);
+
+    const regularBefore = radFor("Fixture Regular (Default)");
+    expect(within(regularBefore).getByText("Kampanjepris t.o.m. 1. desember 2026")).toBeInTheDocument();
+    expect(within(regularBefore).getByText("$2.00")).toBeInTheDocument();
+    expect(within(regularBefore).getByText("$10.00")).toBeInTheDocument();
+
+    rerender(<ModelPricingTables models={fixtures} asOfDate="2026-12-02" />);
+
+    const regularAfter = radFor("Fixture Regular (Default)");
+    expect(within(regularAfter).queryByText(/Kampanje/)).toBeNull();
+    expect(within(regularAfter).getByText("$4.00")).toBeInTheDocument();
+    expect(within(regularAfter).getByText("$0.20")).toBeInTheDocument();
+    expect(within(regularAfter).getByText("$20.00")).toBeInTheDocument();
+
+    const unknownAfter = radFor("Fixture Unknown (Default)");
+    expect(within(unknownAfter).getByText("Kampanje utløpt, ordinær pris ikke oppgitt")).toBeInTheDocument();
+    expect(within(unknownAfter).getByText("$2.00")).toBeInTheDocument();
+    expect(within(unknownAfter).getByText("$10.00")).toBeInTheDocument();
   });
 });

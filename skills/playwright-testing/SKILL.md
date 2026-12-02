@@ -232,15 +232,15 @@ e2e:
   runs-on: ubuntu-latest
   timeout-minutes: 10
   steps:
-    - uses: actions/checkout@v4
-    - uses: actions/setup-node@v4
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
         node-version: 22
         cache: pnpm
     - run: pnpm install --frozen-lockfile
     - run: pnpm exec playwright install --with-deps chromium
     - run: pnpm exec playwright test
-    - uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: failure()
       with:
         name: playwright-report

@@ -36,6 +36,7 @@
   "OverSnapshotBudget",
   "OverTeamBudget",
   "PersonTokenRequired",
+  "ProfileRevoked",
   "ReasonRequired",
   "RegistryNameNotYours",
   "RegistryNameTaken",
