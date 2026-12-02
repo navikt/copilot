@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T14:09:43.502Z",
+  "generatedAt": "2026-12-02T14:34:13.533Z",
   "items": [
     {
       "id": "accessibility-agent",
@@ -457,10 +457,10 @@
       "filePath": ".github/instructions/accessibility.instructions.md",
       "repoPath": "instructions/accessibility.instructions.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/accessibility.instructions.md",
-      "contentHash": "c3715d3fc2782a5b9784bb74f48765aa10a23014c2a5906a4a71da0e116bc5c6",
+      "contentHash": "4be4a3f7f6aa54c094d345cd0bc9594c371c400be541e4c20e262c53da9ab43d",
       "installUrl": "/install/instructions?url=vscode%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Faccessibility.instructions.md",
       "insidersInstallUrl": "/install/instructions?url=vscode-insiders%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Faccessibility.instructions.md",
-      "applyTo": "src/**/*.{tsx,jsx}",
+      "applyTo": "{src,app}/**/*.{tsx,jsx}",
       "tags": ["accessibility", "wcag", "a11y", "universell-utforming"],
       "examples": ["Legg til riktige ARIA-attributter på dette skjemaet"]
     },
@@ -489,10 +489,10 @@
       "filePath": ".github/instructions/database.instructions.md",
       "repoPath": "instructions/database.instructions.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/database.instructions.md",
-      "contentHash": "9908423716a78dbd8d6d452356d61ef9be169071bfd1304c0891df674708fe91",
+      "contentHash": "baefeef9f19dcab56590da58ab8d8f320d2abe176b7079505ddcf29010402183",
       "installUrl": "/install/instructions?url=vscode%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fdatabase.instructions.md",
       "insidersInstallUrl": "/install/instructions?url=vscode-insiders%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fdatabase.instructions.md",
-      "applyTo": "**/db/migration/**/*.sql",
+      "applyTo": "{**/db/migration/**,**/migrations/**/*.sql}",
       "tags": ["database", "flyway", "sql", "migration"],
       "examples": ["Lag en Flyway-migrasjon som legger til en status-kolonne i vedtak-tabellen i dp-inntekt"]
     },
@@ -594,10 +594,10 @@
       "filePath": ".github/instructions/nextjs-aksel.instructions.md",
       "repoPath": "instructions/nextjs-aksel.instructions.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/nextjs-aksel.instructions.md",
-      "contentHash": "0b83049114a7b86a5ae7e4cd848517f89537b10576dc0462898cc2604ddec748",
+      "contentHash": "e48c5ca065854ff8b51e23d1516b42f6de8fd9fdc636a7939109297e6eb69c8e",
       "installUrl": "/install/instructions?url=vscode%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fnextjs-aksel.instructions.md",
       "insidersInstallUrl": "/install/instructions?url=vscode-insiders%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fnextjs-aksel.instructions.md",
-      "applyTo": "src/**/*.{tsx,ts}",
+      "applyTo": "{src,app}/**/*.{tsx,ts}",
       "tags": ["aksel", "design-system", "nextjs", "react", "ui", "spacing", "tokens", "responsive"],
       "examples": [
         "Lag en responsiv søknadsoversikt med Aksel Box og VStack",
@@ -649,10 +649,10 @@
       "filePath": ".github/instructions/performance.instructions.md",
       "repoPath": "instructions/performance.instructions.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/performance.instructions.md",
-      "contentHash": "cde5b75a73890cbce5f05a084474d956b794878fb7dcbd3812cff537e4527d64",
+      "contentHash": "65520c32d7377000de50fea07f2431cab44449b695dc222258b0c5c9077463ec",
       "installUrl": "/install/instructions?url=vscode%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fperformance.instructions.md",
       "insidersInstallUrl": "/install/instructions?url=vscode-insiders%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fperformance.instructions.md",
-      "applyTo": "src/**/*.{tsx,ts}",
+      "applyTo": "{src,app}/**/*.{tsx,ts}",
       "tags": ["performance", "nextjs", "typescript", "core-web-vitals"],
       "examples": [
         "Optimaliser lasting av bilder og fonter i Next.js-appen",
@@ -700,30 +700,30 @@
     {
       "id": "testing-kotlin",
       "name": "testing-kotlin",
-      "description": "Instruksjoner for **/*.test.{kt,kts}",
+      "description": "Instruksjoner for {**/*Test.kt,**/src/test/**/*.kt}",
       "type": "instruction",
       "domain": "general",
       "filePath": ".github/instructions/testing-kotlin.instructions.md",
       "repoPath": "instructions/testing-kotlin.instructions.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/testing-kotlin.instructions.md",
-      "contentHash": "183e7a28acecdbb569111f723631d52991b2d2cb097c484c7a92cd5fdd9b143c",
+      "contentHash": "ec65f1023375ce870d16f57f1d69f1f98e95b68113628fdb261d131b7ad7f82a",
       "installUrl": "/install/instructions?url=vscode%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Ftesting-kotlin.instructions.md",
       "insidersInstallUrl": "/install/instructions?url=vscode-insiders%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Ftesting-kotlin.instructions.md",
-      "applyTo": "**/*.test.{kt,kts}"
+      "applyTo": "{**/*Test.kt,**/src/test/**/*.kt}"
     },
     {
       "id": "testing-typescript",
       "name": "testing-typescript",
-      "description": "Instruksjoner for **/*.test.{ts,tsx}",
+      "description": "Instruksjoner for **/*.{test,spec}.{ts,tsx}",
       "type": "instruction",
       "domain": "general",
       "filePath": ".github/instructions/testing-typescript.instructions.md",
       "repoPath": "instructions/testing-typescript.instructions.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/testing-typescript.instructions.md",
-      "contentHash": "6c6055340a9d075cf520e77ab64983b65c11593984db7a3d263bdc6f2fbec1b2",
+      "contentHash": "2e6f42ccddb069f2a3805a8c72f87cebff3838287a6750ed187d3238b0d9e5eb",
       "installUrl": "/install/instructions?url=vscode%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Ftesting-typescript.instructions.md",
       "insidersInstallUrl": "/install/instructions?url=vscode-insiders%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Ftesting-typescript.instructions.md",
-      "applyTo": "**/*.test.{ts,tsx}"
+      "applyTo": "**/*.{test,spec}.{ts,tsx}"
     },
     {
       "id": "testing",
@@ -734,10 +734,10 @@
       "filePath": ".github/instructions/testing.instructions.md",
       "repoPath": "instructions/testing.instructions.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/testing.instructions.md",
-      "contentHash": "ca2a23744bef3a2c3dafcd7470c5566c1abd2b9592f326a6ff13e37ae1ec3831",
+      "contentHash": "8360cca49f40451ee784954a455c3731a13ce203f7f4a228891b5c19d735fbd0",
       "installUrl": "/install/instructions?url=vscode%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Ftesting.instructions.md",
       "insidersInstallUrl": "/install/instructions?url=vscode-insiders%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Ftesting.instructions.md",
-      "applyTo": "**/*.test.{ts,tsx,kt,kts}",
+      "applyTo": "{**/*Test.kt,**/src/test/**/*.kt,**/*.{test,spec}.{ts,tsx}}",
       "tags": ["testing", "vitest", "kotest", "quality"],
       "examples": ["Skriv en test for validateSøknad() med grensetilfeller"]
     },

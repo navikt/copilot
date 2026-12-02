@@ -3864,7 +3864,7 @@ run_pass_code_review() {
   #
   # Measured 0/5 on GPT-5.3-Codex and 0/5 on GPT-5.6 Luna (#514). All ten runs did
   # reach the accessibility domain anyway: instructions/accessibility.instructions.md
-  # is scoped `applyTo: "src/**/*.{tsx,jsx}"`, which covers StatusPanel.tsx, so the
+  # is scoped `applyTo: "{src,app}/**/*.{tsx,jsx}"`, which covers StatusPanel.tsx, so the
   # user is not underserved by the miss. Hence reported, not failed.
   #
   # Every path below records a soft row, the two that cannot reach a verdict

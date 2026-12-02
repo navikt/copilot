@@ -1,12 +1,22 @@
 ---
 name: TypeScript Testing
 description: "TypeScript-spesifikke testmønstre for Nav: Vitest, mocking, async og React-komponenttesting."
-applyTo: "**/*.test.{ts,tsx}"
+applyTo: "**/*.{test,spec}.{ts,tsx}"
 ---
 
 # TypeScript Testing (Vitest)
 
 TypeScript-specific test patterns for Nav: Vitest, mocking, async, and React component testing.
+
+## Test Naming and Strategy
+
+Name tests after behavior: `should format numbers with Norwegian locale`, not `test1`.
+
+| What to test | Test type | Tools |
+|---|---|---|
+| Pure functions, utils | Unit test | Vitest |
+| React components | Component test | Vitest + Testing Library |
+| User workflows, accessibility (axe-core) | E2E test | Playwright, see `$playwright-testing` |
 
 ## Test Structure
 

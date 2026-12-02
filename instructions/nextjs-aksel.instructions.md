@@ -1,6 +1,6 @@
 ---
 description: "Next.js App Router og Aksel: versjonstilpassede API-er, server-/klientgrenser, data, autentisering, CSS og tilgjengelighet via aksel-builder."
-applyTo: "src/**/*.{tsx,ts}"
+applyTo: "{src,app}/**/*.{tsx,ts}"
 ---
 
 # Next.js and Aksel
