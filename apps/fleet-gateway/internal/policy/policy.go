@@ -257,30 +257,115 @@ func rpcMethodTool(rawMethod, params json.RawMessage) (method, tool string, ambi
 	if len(params) == 0 {
 		return method, "", false
 	}
+	tool, ambiguous = paramString(params, "name")
+	return method, tool, ambiguous
+}
+
+// paramString reads params[key] as a string. ambiguous is set for a
+// case-variant or duplicate key; a missing or non-string value reads as "".
+func paramString(params json.RawMessage, key string) (val string, ambiguous bool) {
 	dec := json.NewDecoder(bytes.NewReader(params))
 	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
-		return method, "", false
+		return "", false
 	}
-	var skip, name json.RawMessage
+	var skip, raw json.RawMessage
 	var seen bool
 	for dec.More() {
-		key, err := dec.Token()
+		k, err := dec.Token()
 		if err != nil {
-			return method, "", false
+			return "", false
 		}
-		if auditKeyAmbiguous(key, "name", &seen) {
-			return method, "", true
+		if auditKeyAmbiguous(k, key, &seen) {
+			return "", true
 		}
 		dst := &skip
-		if key == "name" {
-			dst = &name
+		if k == key {
+			dst = &raw
 		}
 		if dec.Decode(dst) != nil {
-			return method, "", false
+			return "", false
 		}
 	}
-	_ = json.Unmarshal(name, &tool)
-	return method, tool, false
+	_ = json.Unmarshal(raw, &val)
+	return val, false
+}
+
+// Extensions are the MCP extensions a route opts into in the fleet-control
+// snapshot. The zero value, and every route from the Git file, denies them.
+type Extensions struct {
+	// Skills allows skills/list, skills/get and resources/directory/read.
+	Skills bool
+	// Apps allows resources/read of a ui:// resource.
+	Apps bool
+}
+
+// extensionDecision returns "" when every member of body keeps to ext,
+// ReasonExtension when one does not, and ReasonAmbiguous when the body cannot
+// be read without guessing. It
+// runs on every route, pass_all included. A method is matched after the same
+// sanitizing and case folding as the audit, and an unreadable body or params.uri
+// is refused, so upstream never runs a call the
+// scan did not see.
+func extensionDecision(body []byte, ext Extensions) string {
+	member := func(dec *json.Decoder) string {
+		m, params, ok := auditScanObject(dec)
+		if !ok {
+			return ReasonAmbiguous
+		}
+		var method string
+		_ = json.Unmarshal(m, &method)
+		switch strings.ToLower(sanitizeAuditMethod(method)) {
+		case "skills/list", "skills/get", "resources/directory/read":
+			if !ext.Skills {
+				return ReasonExtension
+			}
+		case "resources/read":
+			uri, ambiguous := paramString(params, "uri")
+			if ambiguous {
+				return ReasonAmbiguous
+			}
+			if !ext.Apps && strings.HasPrefix(strings.ToLower(strings.TrimSpace(uri)), "ui:") {
+				return ReasonExtension
+			}
+		}
+		return ""
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	tok, err := dec.Token()
+	if err != nil {
+		return ReasonAmbiguous
+	}
+	switch tok {
+	case json.Delim('{'):
+		if r := member(dec); r != "" {
+			return r
+		}
+	case json.Delim('['):
+		for dec.More() {
+			tok, err := dec.Token()
+			if err != nil {
+				return ReasonAmbiguous
+			}
+			if tok != json.Delim('{') {
+				if !auditSkip(dec, tok) {
+					return ReasonAmbiguous
+				}
+				continue
+			}
+			if r := member(dec); r != "" {
+				return r
+			}
+		}
+		if tok, err := dec.Token(); err != nil || tok != json.Delim(']') {
+			return ReasonAmbiguous
+		}
+	default:
+		return ReasonAmbiguous
+	}
+	if !auditAtEOF(dec) {
+		return ReasonAmbiguous
+	}
+	return ""
 }
 
 // Tool policy decision reasons, logged in the audit line.
@@ -294,6 +379,9 @@ const (
 	ReasonHeaderMismatch = "header_mismatch"
 	// ReasonRisk denies a tool above the caller's max_risk (#2964).
 	ReasonRisk = "risk_exceeded"
+	// ReasonExtension denies a skills or MCP Apps (ui://) method the route has
+	// not opted into, or a body that cannot be read for one.
+	ReasonExtension = "extension_not_enabled"
 )
 
 // toolPolicyDecision decides a POST body against a route's tool allowlist,
@@ -463,8 +551,9 @@ type Decision struct {
 }
 
 // Decide applies the tool policy to a request whose Mcp-* headers already
-// passed HeadersValid. allowed is the route's tool allowlist; nil passes all.
-func Decide(httpMethod string, allowed map[string]bool, h http.Header, body []byte) Decision {
+// passed HeadersValid. allowed is the route's tool allowlist; nil passes all
+// tools. ext gates skills and MCP Apps methods on every route.
+func Decide(httpMethod string, allowed map[string]bool, ext Extensions, h http.Header, body []byte) Decision {
 	d := Decision{Allow: true, Reason: reasonPassAll}
 	if httpMethod != http.MethodPost && allowed != nil {
 		d.Reason = reasonNotCall
@@ -481,6 +570,10 @@ func Decide(httpMethod string, allowed map[string]bool, h http.Header, body []by
 	d.Method, d.Tool, d.ScanIncomplete = audit.method, audit.tool, audit.incomplete
 	d.RawTool = audit.rawTool
 	d.HeaderMismatch = mcpHeadersMismatch(h, audit)
+	if r := extensionDecision(body, ext); r != "" {
+		d.Allow, d.Reason = false, r
+		return d
+	}
 	if allowed == nil {
 		return d
 	}
