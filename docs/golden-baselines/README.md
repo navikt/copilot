@@ -14,12 +14,16 @@ De fire oppgavene og kontrollene for den avsluttede kodepiloten ligger i [`bench
 | `norsk` | `@forfatter` | Skriver om et utkast og skriver en notis: ingen nynorsk, ingen KI-floskler, ikke «AI», 30–90 ord |
 | `coding` | `@nav-pilot` | Får feilende Go- og TS-tester grønne, og endrer bare filene med feilen, også når rettingen går over to filer |
 | `research` | `@research` | Oppgir riktig fil og linje, sier ærlig at noe ikke finnes, og oppsummerer i høyst tre punkter |
-| `kafka` | `@kafka` | Retter en Kotlin-konsument som utbetaler dobbelt og commiter for tidlig, og legger til et felt i en hendelse uten å bryte gamle meldinger |
+| `kafka` | `@nav-pilot` med skillen `kafka` | Retter en Kotlin-konsument som utbetaler dobbelt og commiter for tidlig, og legger til et felt i en hendelse uten å bryte gamle meldinger |
 | `rust` | `@rust` | Retter en lånefeil, og erstatter panikk med feiltyper laget med `thiserror` og tester for hver feil |
 
 Alle sjekkene har en kontroll som viser at den kan feile. For hver testpakke spiller `scripts/nav-pilot-golden.bats` en agent som gjør feil, og sjekken må slå ut. For `norsk`, `coding`, `kafka` og `rust` sjekker testoppsettet i tillegg fiksturene før hver kjøring: utkastet og de feilende testene må feile sjekkene, og den kjente rettingen må få testene grønne. Ellers kjører det ikke.
 
 De fleste sjekkene er deterministiske. Unntakene avgjøres av LLM-dommeren i `scripts/blindspot-judge.py` (Claude Haiku 5.5, flertall av opptil tre stemmer): blindsonene i test 3, 7, 7b og 8b, sikkerhetsspørsmålet i test 8, rød sone-deklarasjonen i test 4 og funnene i rv5–rv7. Hver dommer har en egen rubrikk og et kontrollsett med fasit (`scripts/golden-fixtures/*-controls.tsv`) som må gi minst 92 % treff før dommen brukes. Kontrollkjøringene føres i `<dommer>-dommer-kontroller.psv` her. Dommeren må sitere det den bygger på, og koden sjekker sitatet: at det står i svaret, utenfor kodeblokker, og for rv5–rv7 på en linje med riktig fil og linjenummer. For test 4 og rv5–rv7 står ordlisteresultatet som rå score i detaljfeltet, `regex (raw): pass` eller `fail`. Eldre kjøringer er målt med ordlistene alene.
+
+**`kafka` måler noe nytt fra 2. desember 2026.** Testpakken kjører nå `@nav-pilot` med skillen `kafka` i `.github/skills/kafka/`, ikke `@kafka` (#3181). Navnet og sjekkene kf1–kf4 er de samme, men baselines fra før denne datoen målte `@kafka` og kan ikke sammenlignes med nye kjøringer. `@nav-pilot` har ingen modellpinne, så uten `--model` kjører `kafka` på klientens standardmodell, ikke GPT-6 Luna som `@kafka` var pinnet til. Oppgi `--model` for å måle en bestemt modell. Med `--client opencode` stopper `kafka` og `--skills` før kjøringen, fordi OpenCode alltid laster alle skills.
+
+Skills er ikke med i arbeidsområdet som standard. Med `--skills` kopieres hver `skills/<navn>/` med `SKILL.md` til `.github/skills/<navn>/`, slik en installasjon i repoet gjør. Symbolske lenker stopper kjøringen. Kjøringsfila får linjen `# skills:`.
 
 Agenten installeres i arbeidsområdet under navnet `golden-<agent>`. En agent med samme navn i `~/.copilot/agents/` ville ellers overstyre filen vi tester. Med `--model` fjernes også modellpinnen i agentfila, fordi pinnen ellers går foran `--model`. Sammendraget avviser en kjøring der hovedagenten har kjørt på en annen modell enn den som står øverst i kjøringsfila. Subagenter kan bruke andre modeller; de listes i `subagent_models`.
 

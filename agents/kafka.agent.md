@@ -413,15 +413,14 @@ fun `handles database errors gracefully`() {
 
 ### Retries
 
-Rapids & Rivers handles retries automatically via Kafka consumer configuration:
+Rapids & Rivers has no in-process retry: an exception from `onPacket` stops the rapid, and the pod re-reads the message after restart. Rethrow only temporary errors (make handlers idempotent); never rethrow permanent ones, or the pod crash-loops:
 
 ```kotlin
-// Kafka will retry failed messages based on consumer config
 override fun onPacket(packet: JsonMessage, context: MessageContext) {
     try {
         processEvent(packet)
     } catch (e: TemporaryException) {
-        // Let it fail - Kafka will retry
+        // Let it fail - pod restarts and re-reads the message
         throw e
     } catch (e: PermanentException) {
         // Log and continue - don't block the stream

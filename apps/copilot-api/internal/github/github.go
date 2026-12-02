@@ -805,3 +805,58 @@ func (g *Client) IsActiveOrgMember(ctx context.Context, login string) (bool, err
 	}
 	return active, nil
 }
+
+// SeatListing is one seat from GET /orgs/{org}/copilot/billing/seats.
+type SeatListing struct {
+	CreatedAt               time.Time  `json:"created_at"`
+	LastActivityAt          *time.Time `json:"last_activity_at"`
+	PendingCancellationDate *string    `json:"pending_cancellation_date"`
+	Assignee                struct {
+		ID    int64  `json:"id"`
+		Login string `json:"login"`
+	} `json:"assignee"`
+	// Non-nil when the seat comes from a team; selected_users cannot remove those.
+	AssigningTeam *struct {
+		Slug string `json:"slug"`
+	} `json:"assigning_team"`
+}
+
+// ListCopilotSeats returns every seat in the org. It fails unless the pages
+// add up to total_seats, so a caller never acts on a partial list.
+func (g *Client) ListCopilotSeats(ctx context.Context) ([]SeatListing, error) {
+	var seats []SeatListing
+	for page := 1; ; page++ {
+		u := fmt.Sprintf("https://api.github.com/orgs/%s/copilot/billing/seats?per_page=100&page=%d", g.org, page)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+		if err != nil {
+			return nil, fmt.Errorf("create request: %w", err)
+		}
+		if err := g.setAuthHeaders(req); err != nil {
+			return nil, err
+		}
+		resp, err := g.httpClient.Do(req)
+		if err != nil {
+			return nil, fmt.Errorf("execute request: %w", err)
+		}
+		var body struct {
+			TotalSeats int           `json:"total_seats"`
+			Seats      []SeatListing `json:"seats"`
+		}
+		if resp.StatusCode != http.StatusOK {
+			resp.Body.Close()
+			return nil, fmt.Errorf("GitHub API returned %d", resp.StatusCode)
+		}
+		err = json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&body)
+		resp.Body.Close()
+		if err != nil {
+			return nil, fmt.Errorf("decode response: %w", err)
+		}
+		seats = append(seats, body.Seats...)
+		if len(body.Seats) == 0 || len(seats) >= body.TotalSeats {
+			if len(seats) != body.TotalSeats {
+				return nil, fmt.Errorf("listed %d seats, GitHub reports %d", len(seats), body.TotalSeats)
+			}
+			return seats, nil
+		}
+	}
+}

@@ -8,6 +8,10 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner, pro
 
 - **`kotlin.instructions.md`**: Fila er kortet ned fra 741 til 111 linjer. Alle harde regler står fortsatt i fila: de for Ktor, de for Spring Boot og de felles. Eksempelkoden ligger i den nye skillen `kotlin-patterns`, i `references/ktor.md` og `references/spring.md`. Instruksjonen sier hvilken referanse du skal lese for hvert rammeverk. Mangler skillen, kjør `nav-pilot install` (#3180).
 
+### Rettet feil råd om retry i Kafka-skillen
+
+- **`kafka`-skillen og `kafka`-agenten**: De påsto at Kafka prøver meldingen på nytt uten at noe krasjer. Rapids & Rivers har ingen retry i prosessen: et unntak fra `onPacket` stopper rapiden, og meldingen leses på nytt etter at podden har startet om. Midlertidige feil kan kastes videre (gjør håndtererne idempotente). Permanente feil må ikke kastes videre, ellers går podden i krasjløkke. Eksemplet bruker nå `@created_at` begge steder (del av #3181).
+
 ### Rettelser i agenter, skills og prompts
 
 - **Agenter, skills og prompts**: Eksempler og råd som motsa Navs egne retningslinjer er rettet (#3176). Nais-eksemplet i `security-champion` har ikke lenger CPU-grense. `forfatter` skriver «imagebygg» og «deploysteg» som `norwegian-text`. `accessibility` bruker Aksel v8 (`data-color="danger"`, `InlineMessage`). `security-review` bruker OWASP Top 10:2025. `spring-boot-scaffold` bruker Chainguard-image fra Navs register, og `ktor-scaffold` har én Kotlin-versjon. Beskrivelser på nynorsk er skrevet om til bokmål.
