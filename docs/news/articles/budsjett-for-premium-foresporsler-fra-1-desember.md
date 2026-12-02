@@ -1,6 +1,6 @@
 ---
-title: "Fra 1. desember: 150 USD i måneden til premium-forespørsler i Copilot"
-date: 2026-11-27
+title: "Fra 2. desember: 150 USD i måneden til premium-forespørsler i Copilot"
+date: 2026-12-02
 category: copilot
 excerpt: "Standardbudsjettet for premium-forespørsler går fra 800 til 150 USD per person per måned. De fleste merker ingenting, og du kan selv øke budsjettet."
 tags:
@@ -8,19 +8,16 @@ tags:
   - budsjett
   - kostnad
 cli: true
-draft: true
 ---
 
 ## Kort fortalt
 
-Fra 1. desember er standardbudsjettet for premium-forespørsler i Copilot 150 USD
-per person per måned. I dag er det 800 USD.
+Fra 2. desember er standardbudsjettet for premium-forespørsler i Copilot 150 USD
+per person per måned. Før var det 800 USD.
 
-Over 80 % av brukerne bruker mindre enn 150 USD i måneden (tall fra oktober), og
+Rundt 80 % av brukerne brukte mindre enn 150 USD i november, og
 merker ingenting. Er budsjettet brukt opp, stopper premium-modellene. Modellene
 som er inkludert i lisensen, virker som før.
-
-Endringen gjelder fra 1. desember, forutsatt at du kan øke budsjettet selv. Hvis ikke, gjelder den fra 1. januar.
 
 ## Hvorfor
 
