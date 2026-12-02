@@ -65,7 +65,7 @@ npm login --registry=https://npm.pkg.github.com --auth-type=legacy
 ### 2.2 GitHub Actions
 
 ```yaml
-- uses: actions/setup-node@v4
+- uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
   with:
       registry-url: "https://npm.pkg.github.com"
 

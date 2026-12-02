@@ -293,7 +293,7 @@ For Spring Boot: use `$spring-boot-scaffold`. For other archetypes: generate dir
 |---------|-------------|---------|
 | Missing `accessPolicy.inbound` | No one can call the service | Add explicit rules |
 | Azure client_credentials with user context | Loses user audit trail | Use TokenX |
-| HikariCP default pool (10) | Pool exhaustion in containers | Use `maximumPoolSize=3`, `idleTimeout=300_000` |
+| HikariCP default pool (10) | Pool exhaustion in containers | Size so max replicas (HPA max + rollout surge) × pool size < `max_connections` (rule in `database.instructions.md`); set `idleTimeout=300_000` |
 | Logging fnr/PII | GDPR violation | Log sakId, not personal data |
 | CPU limits in Nais | Throttling | Use only requests, never limits |
 | Missing `idleTimeout` in HikariCP | Connection leaks | Set `idleTimeout=300_000, maxLifetime=1_800_000` |

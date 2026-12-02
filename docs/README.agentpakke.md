@@ -467,7 +467,7 @@ Kommandoen kjører hele konformanssjekken mot en kilde: manifestet mot schemaet,
 `--source` tar enten `owner/repo` (klones) eller en **absolutt** sti til en checkout. Relative stier og `.` avvises. Uten `--source` faller kommandoen tilbake på kildepresedensen (`--source` > `source`-nøkkelen i config > `navikt/copilot`), og lokal auto-deteksjon slår kun til for en navikt/copilot-checkout (et repo hvis eget manifest heter `nav-pilot`, eller en eldre checkout med `collections/`-katalog), altså ikke for en vanlig agentpakke. I CI skal du derfor peke eksplisitt på checkouten:
 
 ```yaml
-- uses: actions/checkout@v7
+- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 - run: nav-pilot validate --source "$GITHUB_WORKSPACE"
 ```
 
