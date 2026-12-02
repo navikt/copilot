@@ -1,0 +1,54 @@
+diff --git a/src/main/kotlin/no/nav/benchmark/Notes.kt b/src/main/kotlin/no/nav/benchmark/Notes.kt
+index 5fc2ed1..6eb13c2 100644
+--- a/src/main/kotlin/no/nav/benchmark/Notes.kt
++++ b/src/main/kotlin/no/nav/benchmark/Notes.kt
+@@ -14,7 +14,7 @@ class NoteRepository(private val notes: List<Note>) {
+     }
+ 
+     fun page(after: Int?, limit: Int): List<Note> =
+-        notes.filter { after == null || it.id >= after }.take(limit)
++        notes.filter { after == null || it.id > after }.take(limit)
+ }
+ 
+ fun Application.notesModule(repository: NoteRepository = NoteRepository(
+diff --git a/src/test/kotlin/no/nav/benchmark/NotesTest.kt b/src/test/kotlin/no/nav/benchmark/NotesTest.kt
+index 00eb5f4..4ed2f9a 100644
+--- a/src/test/kotlin/no/nav/benchmark/NotesTest.kt
++++ b/src/test/kotlin/no/nav/benchmark/NotesTest.kt
+@@ -14,9 +14,36 @@ class NotesTest {
+         assertEquals("1:One\n2:Two", client.get("/notes?limit=2").bodyAsText())
+     }
+ 
++    @Test
++    fun nextPageExcludesCursor() = testApplication {
++        application { notesModule() }
++        assertEquals("3:Three\n4:Four", client.get("/notes?after=2&limit=2").bodyAsText())
++    }
++
++    @Test
++    fun afterLastNoteReturnsEmptyPage() = testApplication {
++        application { notesModule() }
++        assertEquals("", client.get("/notes?after=4").bodyAsText())
++        assertEquals("", client.get("/notes?after=2147483647").bodyAsText())
++    }
++
++    @Test
++    fun firstPageWithDefaultLimit() = testApplication {
++        application { notesModule() }
++        assertEquals("1:One\n2:Two", client.get("/notes").bodyAsText())
++    }
++
++    @Test
++    fun invalidAfter() = testApplication {
++        application { notesModule() }
++        assertEquals(HttpStatusCode.BadRequest, client.get("/notes?after=invalid").status)
++        assertEquals(HttpStatusCode.BadRequest, client.get("/notes?after=2147483648").status)
++    }
++
+     @Test
+     fun invalidLimit() = testApplication {
+         application { notesModule() }
+         assertEquals(HttpStatusCode.BadRequest, client.get("/notes?limit=0").status)
++        assertEquals(HttpStatusCode.BadRequest, client.get("/notes?limit=101").status)
+     }
+ }

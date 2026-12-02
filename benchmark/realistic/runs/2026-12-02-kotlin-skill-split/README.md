@@ -92,3 +92,37 @@ From earlier usage, not measured here:
 Sol on the Kotlin fixtures is most of the cost.
 
 **Budget.** The owner's ceiling is 900 credits. If consumption passes 750, cut in this order, in pairs (A and B equally): first stop Flash on cr-kotlin (5 to 0 per arm), then lower Sol on `status-feature` from 3 to 2 per arm. A cut cell stays in the decision rule with the lower n and is marked as cut in the report. No other cuts. Record actual consumption per attempt and in total in `consumption.psv`, and any cut, with the credit total at the moment it was made.
+
+## Result, 2 December 2026
+
+Arm A: `964d40775fe701b45fe9aa3c68b0b9c21d705ae2` (`main` after #3208 and #3223). Arm B: `ae197f695fc3bdbc7c7e40629bebb6bd26ce2d17` (#3224, `main` at A merged in; the diff from A is T1 only). Patch check before the run: frontmatter and the Ktor/Spring detection rule unchanged, and all 26 code blocks found verbatim in `skills/kotlin-patterns/` (0 left in the instruction file). Copilot CLI `1.0.119-0`, `--agent nav-pilot`, `--disable-builtin-mcps`, `--max-ai-credits 40` (Sol) or `30` (Flash, the CLI minimum), no cplt. Each attempt had a fresh HOME, XDG directories, `NAV_PILOT_CONFIG` and `GRADLE_USER_HOME` in scratch. Arms ran interleaved A, B per pair; Sol and Flash ran in two parallel lanes.
+
+| Model | Fixture | A pass (95 % CI) | B pass (95 % CI) | Invalid A/B | Median credits A | Median credits B | B vs A | Skill opened in B | Instructions opened by tool A/B |
+| --- | --- | --- | --- | --- | ---: | ---: | ---: | --- | --- |
+| Sol | cursor-debug | 3/3 (29–100 %) | 3/3 (29–100 %) | 0/0 | 13.23 | 12.90 | −2.5 % | 3/3 | 3/3, 3/3 |
+| Sol | status-feature | 3/3 (29–100 %) | 3/3 (29–100 %) | 0/0 | 15.06 | 11.43 | −24.1 % | 3/3 | 3/3, 3/3 |
+| Sol | token-cache (r2) | 2/3 (9–99 %) | 2/3 (9–99 %) | 0/0 | 26.72 | 19.47 | −27.1 % | 3/3 | 2/3, 2/3 |
+| Sol | cr-kotlin | 4/4 (40–100 %) | 4/4 (40–100 %) | 1/1 | 9.70 | 9.96 | +2.7 % | 2/5 | 4/5, 2/5 |
+| Flash | cursor-debug | 5/5 (48–100 %) | 5/5 (48–100 %) | 0/0 | 0.34 | 0.48 | +37.9 % | 2/5 | 5/5, 4/5 |
+| Flash | status-feature | 5/5 (48–100 %) | 5/5 (48–100 %) | 0/0 | 0.36 | 0.51 | +41.7 % | 5/5 | 5/5, 5/5 |
+| Flash | token-cache (r2) | 0/4 (0–60 %) | 2/5 (5–85 %) | 1/0 | 0.91 | 0.78 | −13.4 % | 2/5 | 5/5, 5/5 |
+| Flash | cr-kotlin | 4/5 (28–99 %) | 4/5 (28–99 %) | 0/0 | 2.58 | 2.56 | −0.8 % | 0/5 | 2/5, 4/5 |
+
+Intervals are exact (Clopper-Pearson) over valid attempts. "Instructions opened" counts only tool calls; Copilot can load the scoped file without one, which `events.jsonl` does not show.
+
+**token-cache was run again (r2).** In the first run all 16 `token-cache` attempts were `untestable`: the evaluator's Gradle cache volume `nav-benchmark-gradle-cache` had no `kotlinx-serialization-json:1.8.1`, and the fixture's own controls failed the same way. They stay in `attempts.psv` as invalid and are not re-scored. The owner decided on 2 December 2026 to warm the cache and run `token-cache` again with the same arms and n. The warm-up (the `kotlin/README.md` command for `token-cache` only) added three modules to the volume: `io.ktor:ktor-client-mock-jvm:3.1.3`, `org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1` and `org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.8.1`. Before any model call, the fixture controls gave the expected result: the initial state and `invalid-1` to `invalid-6` fail acceptance, and the solution passes acceptance and regression. The new attempts are in `<model>/kotlin-token-cache-<arm>-r2-<n>/`.
+
+**Other invalid attempts.** Flash `token-cache` r2 A4 is `untestable`: the candidate does not compile (`Unresolved reference 'sha256'`). Sol `cr-kotlin` A1 and B1 are invalid because of a setup error in the runner: mise did not trust the checkout under the scratch HOME, so the harness could not strip the tool output and cr1–cr3 were not scored. That was fixed from attempt 2. Each of these cells is 1/5 invalid, which is 20 % and within the limit. No attempt was rerun under the infrastructure rule; `reruns.psv` is empty.
+
+**Decision rule (a hint, not proof).**
+
+- **Sol: met.** Passes 12 vs 12. B's median credits are at most +2.7 % above A's per fixture (cr-kotlin), and lower on all three Kotlin fixtures. The skill was opened in every B attempt on all three Kotlin fixtures. The split did not visibly break anything for Sol. It does not show that B is better: 3/3 has a 95 % interval of 29–100 %.
+- **Flash: not met.** Passes 14 vs 16, and the skill was opened in at least one attempt per Kotlin fixture. But B's median credits were more than 20 % above A's on `cursor-debug` (+37.9 %) and `status-feature` (+41.7 %). This is "B was worse" on cost, not "no conclusion". Flash is cheap, so the absolute difference is 0.13–0.15 credits per attempt.
+
+Credits: 563.07 in total, of which 420.87 in the first run and 142.20 in the `token-cache` rerun. The 750 cut was not reached, so no cell was cut.
+
+**Files.** `results.psv` (per cell, `token-cache` from r2), `attempts.psv` (per attempt, with outcome and opened flags), `usage.psv` (all `assistant_usage_events` rows), `consumption.psv`, `reruns.psv`, and per attempt under `<model>/<fixture>-<arm>-<n>/`: `usage.psv`, `result.json`, `candidate.patch` (Kotlin), `results.psv`/`attempts.psv` (cr-kotlin), and the transcript `events.jsonl.gz`. The per-attempt `manifest.json` files were removed: their SHA-256 lines trip gitleaks. The hashes can be recreated by running `prepare.py` at the arm SHA. In the r2 files only the login name is replaced, with `USER`, case-sensitive and on word boundaries. In the first run's files the scratch path is `$SCRATCH`, the home path is `~`, and the login name is `USER`, case-insensitive. The first run's raw logs were deleted before that could be redone. `treatment/` holds both arms' instruction file, the B skill, `B.patch` and `SHA256SUMS`.
+
+## Beslutning
+
+Eier valgte 2026-12-02 å følge regelen strengt: den er ikke oppfylt for MAI Code 2 Flash, så Kotlin forblir én fil. #3224 (arm B) er lukket uten merge, og `cli/nav-pilot/DESIGN.md` står uendret. Beslutningen er ført i beslutningsloggen i copilot-intern.
