@@ -180,7 +180,7 @@ Only 34% of Nav developers agree that AI code passes review without extra work �
 | -------- | -------------------------------------------------- |
 | 🟡       | `ApplicationBuilder` pattern for module setup      |
 | 🟡       | Sealed class config (`Dev` / `Prod` / `Local`)     |
-| 🟡       | Kotliquery with HikariCP for database access       |
+| 🟡       | Database and DI follow the library the repo uses   |
 | 🟡       | Rapids & Rivers: validate required keys in `River` |
 | 💭       | Error wrapping with `Result` or sealed classes     |
 

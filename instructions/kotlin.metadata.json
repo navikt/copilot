@@ -1,6 +1,6 @@
 {
   "displayName": "Kotlin Backend Development",
-  "description": "Ktor and Rapids & Rivers, Spring Boot, Kotliquery/HikariCP, auth, and testing.",
+  "description": "Ktor and Rapids & Rivers, Spring Boot, database access (the repo's own library), auth, and testing.",
   "domain": "backend",
   "tags": ["kotlin", "ktor", "spring", "backend"],
   "examples": [

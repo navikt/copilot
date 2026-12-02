@@ -304,7 +304,7 @@ Backend-tjeneste for brukeradministrasjon.
 
 ## Code Standards
 - Sealed classes for konfigurasjon
-- Kotliquery for database-tilgang
+- Databasetilgang med biblioteket repoet allerede bruker
 - Skriv tester for alle public APIs
 
 ## Deployment
@@ -379,7 +379,7 @@ Du er en erfaren QA-ingeniør som skriver tester.
 
 ## Prosjektstruktur
 - Tester ligger i \`__tests__/\` eller \`*.test.ts\`
-- Bruk Jest og React Testing Library
+- Bruk testverktøyene prosjektet allerede har
 
 ## Grenser
 ✅ **Alltid:** Skriv til test-filer, kjør tester før commit

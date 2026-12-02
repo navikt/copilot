@@ -46,11 +46,11 @@ const FILE_TREE: FileEntry[] = [
     when: "Når du ber om sikkerhetsgjennomgang av koden din",
   },
   {
-    name: "instructions/kotlin-ktor.instructions.md",
+    name: "instructions/kotlin.instructions.md",
     type: "instruction",
-    description: "Kodestandarder for Kotlin/Ktor",
+    description: "Kodestandarder for Kotlin (Ktor og Spring Boot)",
     detail:
-      "Alltid aktiv i Kotlin-filer. Forteller Copilot om sealed classes, Kotliquery-mønstre, ApplicationBuilder og feilhåndtering, uten at du trenger å spørre.",
+      "Lastes når du jobber i Kotlin-filer. Forteller Copilot om sealed classes, ApplicationBuilder, feilhåndtering og databasetilgang med biblioteket repoet allerede bruker.",
     when: "Automatisk i alle .kt-filer (applyTo-mønster)",
   },
   {

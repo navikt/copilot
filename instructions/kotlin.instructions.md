@@ -10,6 +10,12 @@ Kotlin backend patterns for Nav: Ktor and Rapids & Rivers, Spring Boot, database
 
 # Kotlin Backend Standards
 
+## Libraries
+
+Follow the libraries the repo already uses (`build.gradle.kts`). Nav has no standard for database access, DI, test tools, config or HTTP. For a new service, choose with the team. Do not add or swap a library beyond the task.
+
+The Nav platform requirements below apply whatever libraries the repo uses.
+
 ## Ktor and Rapids & Rivers
 
 ### Application Structure
@@ -61,9 +67,11 @@ val config = when (environment) {
 }
 ```
 
-### Database Access (Kotliquery)
+### Database Access
 
-Use Kotliquery with HikariCP connection pooling. This is Nav's standard — not JPA/Hibernate.
+Use HikariCP with a small pool. Kotliquery and Exposed below are equal options.
+
+#### Kotliquery
 
 ```kotlin
 object PostgresDataSourceBuilder {
@@ -124,6 +132,26 @@ private fun Row.toEntity() = Entity(
     createdAt = localDateTime("created_at"),
 )
 ```
+
+#### Exposed
+
+```kotlin
+object ResourceTable : LongIdTable("resource") {
+    val name = varchar("name", 255)
+}
+
+class ResourceRepositoryExposed(private val db: Database) : ResourceRepository {
+    override fun findById(id: Long): Resource? = transaction(db) {
+        ResourceTable.selectAll().where { ResourceTable.id eq id }
+            .map { Resource(id = it[ResourceTable.id].value, name = it[ResourceTable.name]) }
+            .singleOrNull()
+    }
+}
+
+val db = Database.connect(PostgresDataSourceBuilder.dataSource)
+```
+
+`transaction {}` blocks the thread in a coroutine. On Exposed 1.x use `withContext(Dispatchers.IO) { suspendTransaction(db) { } }`; on 0.x the name is `newSuspendedTransaction`.
 
 ### Transaction Patterns
 
@@ -200,10 +228,11 @@ object Database {
 > **⚠️** ThreadLocal does not propagate to new coroutines. This approach only works
 > when all code in the transaction block runs on the same thread without suspend calls.
 
-### Dependency Injection (Koin)
+### Dependency Injection
 
-For small apps, constructor injection without a framework is simplest — pass dependencies directly.
-For larger apps with many services and repositories, Koin keeps the wiring manageable:
+Small apps: plain constructor injection. Larger apps: Koin or Ktor DI (`ktor-server-di`, Ktor 3.2+), equal options.
+
+#### Koin
 
 ```kotlin
 // Module definition
@@ -245,6 +274,25 @@ fun `should process user`() {
     service.create(testUser) shouldNotBe null
 
     stopKoin()
+}
+```
+
+#### Ktor DI
+
+```kotlin
+fun Application.main() {
+    dependencies {
+        provide<DataSource> { Database.dataSource(config.database) }
+        provide<ResourceRepository> { ResourceRepositoryPostgres(resolve()) }
+        provide { ResourceService(resolve()) }
+    }
+}
+
+fun Application.resourceRoutes() {
+    val service: ResourceService by dependencies
+    routing {
+        get("/api/resources") { call.respond(service.findAll()) }
+    }
 }
 ```
 
@@ -405,7 +453,7 @@ logger.error(exception) { "Failed to process event" }
 
 ### Testing
 
-Use Kotest for test structure and assertions, and `TestRapid` for rivers:
+Use the repo's test library (Kotest below), and `TestRapid` for rivers:
 
 ```kotlin
 class ServiceTest {
@@ -712,7 +760,7 @@ class ResourceRepositorySliceTest {
 
 ### ✅ Always
 
-- Use Flyway for database migrations, with versioned scripts
+- Versioned SQL migrations with the repo's tool, e.g. Flyway
 - Preserve existing code structure when making targeted fixes — don't rename, restructure, or refactor working code beyond the task at hand
 
 ### ⚠️ Ask First

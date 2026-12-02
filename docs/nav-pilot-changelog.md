@@ -9,6 +9,13 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner, pro
 - **`@security-champion`-agenten**: Gikk fra 963 til 129 linjer. Agenten har nå en arbeidsflyt for sikkerhetsgjennomgang og de harde reglene for prioritering, tokenvalidering, `accessPolicy` og personopplysninger i logger. Eksempler og oppslagsstoff (Golden Path, Nais-sikkerhet, CEF-revisjonslogg, GDPR, filopplasting, sikker koding, sjekklister, Slack-kanaler og verktøy) er flyttet til `references/nav-security-reference.md` i `security-review`-skillen. Mangler en skill, sier agenten hvilken og hvordan den installeres. Brødteksten er på engelsk (#179). `nav-pilot sync` henter de nye filene.
 - **Rettet råd**: Eksemplet satte `X-XSS-Protection: 1; mode=block`. OWASP anbefaler å slå filteret av (`0`) og bruke CSP. Nais-eksemplet hadde et `securityContext`-felt som ikke finnes i `Application`-spesifikasjonen; Nais setter dette selv. Gradle-eksemplet brukte en plugin for versjonskataloger som ikke trengs. Verktøynavnene `run_in_terminal`, `grep_search` og `semantic_search` er byttet til verktøyene agenten har.
 
+### Kotlin-instruksjonen følger repoets bibliotekvalg
+
+- **`kotlin`-instruksjonen**: Den kaller ikke lenger Kotliquery «Nav-standarden». Ny regel, med samme ordlyd som i Go: følg bibliotekene repoet allerede har, og velg sammen med teamet for en ny tjeneste. Exposed og Ktor DI har fått egne korte eksempler ved siden av Kotliquery og Koin. Regelen om at transaksjoner er trådbundne gjelder fortsatt, uansett bibliotek. Nais-kravene står fast.
+- **`ktor-scaffold`, `kotlin-app-config`, `java-to-kotlin`, `nav-plan`, `code-review` og `ktor-endpoint`**: Database, DI og konfig er valg, ikke standarder. `ktor-scaffold` bruker Kotliquery, Flyway og Koin bare for et tomt nytt repo uten teamvalg.
+- **`kotlin-app-config`**: Konfig-eksemplet falt tilbake til `localhost` når en miljøvariabel manglet. Nå stopper appen ved oppstart.
+- **`nav-pilot init`**: Skriver testkommandoer for pakkebehandleren repoet bruker (ut fra låsefilen), ikke alltid `pnpm` (del av #3184).
+
 ### Testinstruksjonene treffer testfilene dine
 
 - **Globber**: `testing-kotlin` traff ingen filer (`**/*.test.{kt,kts}`); den følger nå Kotlin-konvensjonen `**/*Test.kt` og `**/src/test/**/*.kt`. `testing-typescript` tar også `*.spec.ts` og `*.spec.tsx`. `nextjs-aksel`, `performance` og `accessibility` gjelder nå også Next.js-prosjekter med `app/` utenfor `src/`. `database` tar også Go-migreringer i `migrations/` og Flyway-filer som ikke er SQL.
