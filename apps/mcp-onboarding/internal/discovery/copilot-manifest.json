@@ -437,7 +437,7 @@
         "quality"
       ],
       "filePath": "instructions/testing-typescript.instructions.md",
-      "contentHash": "c7da36e85df02e68001553d54cf652ef31a99213cdfd73f2a51d3f34dc9644cd",
+      "contentHash": "257ccf9c1d34e1f286cbae008e1eb1588628c13c9d08645d58f530110277a114",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/testing-typescript.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/testing-typescript.instructions.md"
     },

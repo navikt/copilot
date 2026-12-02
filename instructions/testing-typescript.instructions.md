@@ -110,9 +110,11 @@ describe("MetricCard", () => {
 
 ## Run Tests
 
-Use the repo's own test script, with the package manager the lockfile shows (`pnpm`, `npm`, `yarn` or `bun`):
+Use the repo's own `test` script, with the package manager the lockfile shows. Use `run`, because `bun test` starts Bun's own runner and ignores the script. npm needs `--` before arguments:
 
 ```bash
-<package-manager> test
-<package-manager> test --coverage
+pnpm test --coverage
+yarn test --coverage
+npm test -- --coverage
+bun run test --coverage
 ```

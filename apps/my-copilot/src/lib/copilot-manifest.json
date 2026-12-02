@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T16:06:21.533Z",
+  "generatedAt": "2026-12-02T16:19:09.121Z",
   "items": [
     {
       "id": "accessibility-agent",
@@ -695,7 +695,7 @@
       "filePath": ".github/instructions/testing-typescript.instructions.md",
       "repoPath": "instructions/testing-typescript.instructions.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/testing-typescript.instructions.md",
-      "contentHash": "c7da36e85df02e68001553d54cf652ef31a99213cdfd73f2a51d3f34dc9644cd",
+      "contentHash": "257ccf9c1d34e1f286cbae008e1eb1588628c13c9d08645d58f530110277a114",
       "installUrl": "/install/instructions?url=vscode%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Ftesting-typescript.instructions.md",
       "insidersInstallUrl": "/install/instructions?url=vscode-insiders%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Ftesting-typescript.instructions.md",
       "applyTo": "**/*.test.ts,**/*.test.tsx,**/*.spec.ts,**/*.spec.tsx"
