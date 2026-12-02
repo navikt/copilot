@@ -4,6 +4,10 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner, pro
 
 ## 2026-12-02
 
+### Kotlin-eksempler flyttet til skillen `kotlin-patterns`
+
+- **`kotlin.instructions.md`**: Fila er kortet fra 741 til 112 linjer. Alle harde regler for Ktor, Spring Boot og begge står fortsatt i fila. Eksempelkoden ligger i den nye skillen `kotlin-patterns`, i `references/ktor.md` og `references/spring.md`. Instruksjonen sier hvilken referanse du skal lese, ut fra `build.gradle.kts`. Mangler skillen, kjør `nav-pilot install` (#3180).
+
 ### Rettelser i agenter, skills og prompts
 
 - **Agenter, skills og prompts**: Eksempler og råd som motsa Navs egne retningslinjer er rettet (#3176). Nais-eksemplet i `security-champion` har ikke lenger CPU-grense. `forfatter` skriver «imagebygg» og «deploysteg» som `norwegian-text`. `accessibility` bruker Aksel v8 (`data-color="danger"`, `InlineMessage`). `security-review` bruker OWASP Top 10:2025. `spring-boot-scaffold` bruker Chainguard-image fra Navs register, og `ktor-scaffold` har én Kotlin-versjon. Beskrivelser på nynorsk er skrevet om til bokmål.

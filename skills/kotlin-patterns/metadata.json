@@ -1,0 +1,15 @@
+{
+  "description": "Kodeeksempler for Kotlin-backend i Nav. Ktor og Rapids & Rivers (io.ktor i build.gradle.kts) står i references/ktor.md; Spring Boot (org.springframework.boot) står i references/spring.md.",
+  "domain": "backend",
+  "tags": [
+    "kotlin",
+    "ktor",
+    "rapids-rivers",
+    "spring-boot",
+    "backend"
+  ],
+  "references": [
+    "references/ktor.md",
+    "references/spring.md"
+  ]
+}

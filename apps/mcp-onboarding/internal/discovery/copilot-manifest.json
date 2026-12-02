@@ -327,7 +327,7 @@
         "backend"
       ],
       "filePath": "instructions/kotlin.instructions.md",
-      "contentHash": "635a66934d756fb4697a5d0e434b71a4caae00ac06fd958dad884100c1b64c32",
+      "contentHash": "8b794f47dc475ecadee5b856be03487d527190b4dfc24076159d7fba6d7b2fe4",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/kotlin.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/kotlin.instructions.md"
     },
@@ -760,6 +760,26 @@
       "contentHash": "ea6651cebef6be6a58069df6de2be1a2a248af41a0fd556382c90f4a02e63394",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/kotlin-app-config/SKILL.md"
+    },
+    {
+      "type": "skill",
+      "name": "kotlin-patterns",
+      "displayName": "kotlin-patterns",
+      "description": "Kodeeksempler for Kotlin-backend i Nav. Ktor og Rapids \u0026 Rivers (io.ktor i build.gradle.kts) står i references/ktor.md; Spring Boot (org.springframework.boot) står i references/spring.md.",
+      "filePath": "skills/kotlin-patterns/SKILL.md",
+      "contentHash": "6b6657ad288dc182b0c5ac0b2eaea923a953a5e3fc5cbb3d51387b5fc8600ad6",
+      "installUrl": "",
+      "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/kotlin-patterns/SKILL.md",
+      "references": [
+        {
+          "path": "references/ktor.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/kotlin-patterns/references/ktor.md"
+        },
+        {
+          "path": "references/spring.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/kotlin-patterns/references/spring.md"
+        }
+      ]
     },
     {
       "type": "skill",
