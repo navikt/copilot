@@ -20,11 +20,13 @@ import {
   type Budget,
   type BudgetOptions,
   type BudgetProfile,
+  type Loaded,
   type RaiseResult,
   errorMessage,
   hasOwnBudget,
   raisesLeft,
   label,
+  load,
   statusLabel,
   usd,
 } from "@/lib/budget-raise";
@@ -32,18 +34,6 @@ import { Errors, type FieldErrors, Message } from "@/components/form-feedback";
 import { ProfileFields } from "@/components/profile-fields";
 
 // "AI Credits" stays as GitHub's name for the billing unit (ORDBOK.md).
-
-type Loaded<T> = { data: T } | { error: string };
-
-async function load<T>(url: string): Promise<Loaded<T>> {
-  try {
-    const res = await fetch(url, { cache: "no-store" });
-    const body = await res.json().catch(() => ({}));
-    return res.ok ? { data: body as T } : { error: (body as { error?: string }).error ?? "failed" };
-  } catch {
-    return { error: "failed" };
-  }
-}
 
 const timeFmt = new Intl.DateTimeFormat("nb-NO", {
   day: "numeric",

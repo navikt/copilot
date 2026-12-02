@@ -4,7 +4,7 @@
 
 Hver bruker har én felles, frivillig profil med rolle og GitHub-team. Profilen lagres i Postgres (`budget_profiles`) per GitHub-brukernavn.
 
-I dag bruker selvbetjent budsjettpåfyll profilen. Senere bruker selvbetjent tildeling av GitHub Copilot-lisens samme profil (Planlagt (#3225)). Produktområde slås opp fra Teamkatalogen ved lesing og lagres aldri per person (Planlagt (#3225)). Hvis profillageret er nede, lykkes lisenstildelingen likevel og hendelsen logges (Planlagt (#3225)).
+Selvbetjent budsjettpåfyll og selvbetjent tildeling av GitHub Copilot-lisens bruker samme profil. På lisenssiden er profilen et valgfritt steg ved aktivering, og den som har lisens uten lagret profil, får et dytt. Ingen blir stoppet. Lisenstildelingen kaller ikke profillageret, så den lykkes selv om profillageret er nede. Da viser siden ikke profildelen. Logging av slike feil er Planlagt (#3225). Produktområde slås opp fra Teamkatalogen ved lesing og lagres aldri per person (Planlagt (#3225)).
 
 ## Hvor rolle og team håndteres
 
@@ -17,8 +17,9 @@ I dag bruker selvbetjent budsjettpåfyll profilen. Senere bruker selvbetjent til
 | Bruk ved budsjettpåfyll | `apps/copilot-api/internal/budget/budget_raise.go` | Leser profil via `profile.Read`, validerer team via `IsValidTeam`, og svarer `409 profile_required` hvis profil mangler. |
 | BFF-ruter i `my-copilot` | `apps/my-copilot/src/app/api/budget/options/route.ts`, `apps/my-copilot/src/app/api/budget/profile/route.ts`, `apps/my-copilot/src/app/api/budget/proxy.ts` | Videresender til `copilot-api` med OBO-token. |
 | UI-skjema og visningsnavn | `apps/my-copilot/src/components/profile-fields.tsx` (`ProfileFields`) og `apps/my-copilot/src/lib/budget-raise.ts` (`LABELS`) | Viser og lagrer team og rolle på `/min-side/budsjett`. |
-| Felles `ProfileFields`-komponent | `apps/my-copilot/src/components/profile-fields.tsx` | Brukes av `budget-raise.tsx` (`ProfileSection`) og skal gjenbrukes av selvbetjent lisens (#3225). |
-| Selvbetjent lisens og produktområde fra Teamkatalogen | Planlagt (#3225) | Slår opp produktområde ved lesing uten å lagre per person. |
+| Felles `ProfileFields`-komponent | `apps/my-copilot/src/components/profile-fields.tsx` | Brukes av `budget-raise.tsx` (`ProfileSection`) og `subscription.tsx` (`SeatProfile`). |
+| Selvbetjent lisens | `apps/my-copilot/src/components/subscription.tsx` (`SeatProfile`) | Uten lisens: valgfritt steg ved «Aktiver Copilot». Med lisens og uten lagret profil: dytt med skjemaet. Skjules når profilen finnes, eller når `/api/budget/options` eller `/api/budget/profile` feiler. Aktiveringen venter ikke på profilen. |
+| Produktområde fra Teamkatalogen | Planlagt (#3225) | Slår opp produktområde ved lesing uten å lagre per person. |
 | BigQuery og innsikt på team | `apps/copilot-api/internal/bigquery/team_spend.go`, `apps/copilot-api/internal/bigquery/team_usage_composition.go`, `apps/copilot-api/internal/bigquery/team_year.go` | Grupperer på GitHub `team_id` fra `user_teams` i BigQuery, ikke fra `budget_profiles`. Ingen BigQuery-spørring eller admin-side grupperer på `role` eller leser `budget_profiles`. |
 | `nav-pilot` | `cli/nav-pilot` | Kaller ikke `/budget/profile` eller `/profile`. |
 
