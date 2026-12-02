@@ -239,7 +239,7 @@ func newBudgetEnv(t *testing.T, dsn string) *budgetEnv {
 		t.Fatal(err)
 	}
 	h.limiter.per = 1000
-	h.teams = fakeTeams{mine: []string{"team-b"}}
+	h.profiles.SetTeams(fakeTeams{mine: []string{"team-b"}})
 	h.now = func() time.Time { return time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC) }
 	t.Cleanup(func() {
 		if h.store.pool != nil {
@@ -446,10 +446,11 @@ func TestBudgetRaiseTrustBoundaries(t *testing.T) {
 	if code, _ := e.do("POST", "/api/v1/copilot/budget/raises?user=kari", "ola", "k3", `{"category":"koding","expectedValue":"spare_tid"}`); code != 201 || len(e.gh.budgets["kari"]) != 0 {
 		t.Errorf("query user must be ignored: %d %v", code, e.gh.budgets)
 	}
-	// Missing idempotency key, unknown category, long free text.
+	// Missing idempotency key, unknown category, unknown team, long free text.
 	for _, c := range []struct{ key, body string }{
 		{"", `{"category":"koding","expectedValue":"spare_tid"}`},
 		{"k4", `{"category":"x","expectedValue":"spare_tid"}`},
+		{"k4b", `{"category":"koding","expectedValue":"spare_tid","teamId":"nope"}`},
 		{"k5", `{"category":"koding","expectedValue":"spare_tid","freeText":"` + strings.Repeat("ø", 501) + `"}`},
 	} {
 		if code, _ := e.do("POST", "/api/v1/copilot/budget/raises", "ola", c.key, c.body); code != 400 {
@@ -560,34 +561,6 @@ func TestBudgetRaiseUnavailable(t *testing.T) {
 	r.ServeHTTP(rec, req)
 	if rec.Code != 503 {
 		t.Errorf("unconfigured: %d", rec.Code)
-	}
-}
-
-func TestBudgetTeamsFromGitHub(t *testing.T) {
-	e := newBudgetEnv(t, openBudgetTestDB(t))
-	code, out := e.do("GET", "/api/v1/copilot/budget/options", "ola", "", "")
-	if teams := out["teams"].([]any); code != 200 || len(teams) != 2 || teams[0].(map[string]any)["id"] != "annet" || teams[1].(map[string]any)["name"] != "Team B" {
-		t.Fatalf("options: %d %v", code, out)
-	}
-	for team, want := range map[string]int{"team-b": 200, "team-a": 400, "annet": 200, "nope": 400, "0b0d1c3e-1111-4222-8333-444455556666": 400} {
-		if code, _ := e.do("PUT", "/api/v1/copilot/budget/profile", "ola", "", `{"teamId":"`+team+`","role":"utvikler"}`); code != want {
-			t.Errorf("profile team %s: %d, want %d", team, code, want)
-		}
-	}
-	if code, _ := e.do("POST", "/api/v1/copilot/budget/raises", "ola", "k1", `{"category":"koding","expectedValue":"spare_tid","teamId":"nope"}`); code != 400 {
-		t.Errorf("raise with unknown team: %d", code)
-	}
-	// Two teams: no suggestion. Team source down: only «annet» accepted.
-	e.h.teams = fakeTeams{mine: []string{"team-a", "team-b"}}
-	if _, out := e.do("GET", "/api/v1/copilot/budget/profile", "kari", "", ""); out["suggestedTeamId"] != nil {
-		t.Errorf("suggestion with two teams: %v", out)
-	}
-	e.h.teams = fakeTeams{err: fmt.Errorf("bq down")}
-	if code, _ := e.do("PUT", "/api/v1/copilot/budget/profile", "kari", "", `{"teamId":"team-b","role":"utvikler"}`); code != 400 {
-		t.Errorf("team source down must fail closed: %d", code)
-	}
-	if code, _ := e.do("PUT", "/api/v1/copilot/budget/profile", "kari", "", `{"teamId":"annet","role":"utvikler"}`); code != 200 {
-		t.Errorf("annet with team source down: %d", code)
 	}
 }
 
@@ -791,7 +764,8 @@ func TestBudgetRaiseAcrossReplicas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h2.now, h2.teams, h2.limiter.per = e.h.now, e.h.teams, 1000
+	h2.now, h2.limiter.per = e.h.now, 1000
+	h2.profiles.SetTeams(e.h.profiles.TeamSource())
 	t.Cleanup(func() {
 		if h2.store.pool != nil {
 			h2.store.pool.Close()
@@ -877,7 +851,8 @@ func TestBudgetRaiseStaleListAcrossReplicas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h2.now, h2.teams = e.h.now, e.h.teams
+	h2.now = e.h.now
+	h2.profiles.SetTeams(e.h.profiles.TeamSource())
 	t.Cleanup(func() {
 		if h2.store.pool != nil {
 			h2.store.pool.Close()
@@ -960,43 +935,15 @@ func TestBudgetRaiseReadBackExact(t *testing.T) {
 	}
 }
 
-func TestBudgetBodyStrict(t *testing.T) {
-	e := newBudgetEnv(t, openBudgetTestDB(t))
-	ok := `{"teamId":"annet","role":"utvikler"}`
-	for name, body := range map[string]string{
-		"concatenated": ok + `{"teamId":"team-a","role":"leder"}`,
-		"garbage":      ok + `xyz`,
-		"oversized":    ok + strings.Repeat(" ", 9<<10) + "x",
-	} {
-		if code, _ := e.do("PUT", "/api/v1/copilot/budget/profile", "ola", "", body); code != 400 {
-			t.Errorf("%s: %d", name, code)
-		}
-	}
-	if e.count("SELECT count(*) FROM budget_profiles") != 0 {
-		t.Error("a rejected body must not be saved")
-	}
-}
-
 func TestBudgetRaiseProfileTeamRevalidated(t *testing.T) {
 	e := newBudgetEnv(t, openBudgetTestDB(t))
-	e.profile("ola")                                    // team-b
-	e.h.teams = fakeTeams{activity: []string{"team-b"}} // ola is in no team now, team-b only in recent activity
+	e.profile("ola")                                               // team-b
+	e.h.profiles.SetTeams(fakeTeams{activity: []string{"team-b"}}) // ola is in no team now, team-b only in recent activity
 	if code, out := e.do("GET", "/api/v1/copilot/budget/profile", "ola", "", ""); code != 200 || out["teamId"] != "annet" || out["leftTeamId"] != "team-b" {
 		t.Errorf("left team must read as annet: %d %v", code, out)
 	}
 	if code, _ := e.raise("ola", "k1"); code != 201 || e.count("SELECT count(*) FROM budget_raises WHERE team_id = 'annet'") != 1 {
 		t.Errorf("left team must raise as annet: %d", code)
-	}
-}
-
-func TestBudgetNewRosterTeamNotInOrgList(t *testing.T) {
-	e := newBudgetEnv(t, openBudgetTestDB(t))
-	e.h.teams = fakeTeams{mine: []string{"team-ny"}} // in the roster, not yet in the cached org list
-	if code, _ := e.do("PUT", "/api/v1/copilot/budget/profile", "ola", "", `{"teamId":"team-ny","role":"utvikler"}`); code != 200 {
-		t.Errorf("a roster team must be selectable before the org list catches up: %d", code)
-	}
-	if _, out := e.do("GET", "/api/v1/copilot/budget/profile", "ola", "", ""); out["leftTeamId"] != nil {
-		t.Errorf("a new roster team is not left: %v", out)
 	}
 }
 
@@ -1007,44 +954,9 @@ func TestBudgetRaiseReplayBeforeTeamCheck(t *testing.T) {
 	if code, _ := e.do("POST", "/api/v1/copilot/budget/raises", "ola", "k1", body); code != 201 {
 		t.Fatalf("first raise: %d", code)
 	}
-	e.h.teams = fakeTeams{mine: []string{"team-a"}} // left team-b, then the client retries
+	e.h.profiles.SetTeams(fakeTeams{mine: []string{"team-a"}}) // left team-b, then the client retries
 	if code, out := e.do("POST", "/api/v1/copilot/budget/raises", "ola", "k1", body); code != 200 || out["replayed"] != true || len(e.gh.writes) != 1 {
 		t.Errorf("retry must replay, not fail on team: %d %v writes=%d", code, out, len(e.gh.writes))
-	}
-}
-
-func TestBudgetTeamLookupsStayUnderBFFDeadline(t *testing.T) {
-	e := newBudgetEnv(t, openBudgetTestDB(t))
-	const d = 300 * time.Millisecond
-	e.h.teams = fakeTeams{mine: []string{"team-b"}, delay: d}
-	start := time.Now()
-	if code, _ := e.do("GET", "/api/v1/copilot/budget/options", "ola", "", ""); code != 200 || time.Since(start) >= 2*d {
-		t.Errorf("roster and names must load concurrently: %d in %v", code, time.Since(start))
-	}
-	start = time.Now()
-	if code, _ := e.do("PUT", "/api/v1/copilot/budget/profile", "ola", "", `{"teamId":"team-b","role":"utvikler"}`); code != 200 || time.Since(start) >= 2*d {
-		t.Errorf("validation must not wait for display names: %d in %v", code, time.Since(start))
-	}
-}
-
-func TestBudgetProfileRoleOnlySaveDuringOutage(t *testing.T) {
-	e := newBudgetEnv(t, openBudgetTestDB(t))
-	e.profile("ola") // team-b
-	e.h.teams = fakeTeams{err: fmt.Errorf("bq down")}
-	if code, _ := e.do("PUT", "/api/v1/copilot/budget/profile", "ola", "", `{"teamId":"team-b","role":"leder"}`); code != 200 {
-		t.Errorf("unchanged saved team must be accepted during an outage: %d", code)
-	}
-	if code, _ := e.do("PUT", "/api/v1/copilot/budget/profile", "ola", "", `{"teamId":"team-a","role":"leder"}`); code != 400 {
-		t.Errorf("a changed team must still fail closed: %d", code)
-	}
-}
-
-func TestBudgetProfileTeamSourceDownIsNotLeft(t *testing.T) {
-	e := newBudgetEnv(t, openBudgetTestDB(t))
-	e.profile("ola") // team-b
-	e.h.teams = fakeTeams{err: fmt.Errorf("bq down")}
-	if code, out := e.do("GET", "/api/v1/copilot/budget/profile", "ola", "", ""); code != 200 || out["teamId"] != "team-b" || out["leftTeamId"] != nil {
-		t.Errorf("an outage must not say the user left: %d %v", code, out)
 	}
 }
 
@@ -1143,7 +1055,8 @@ func TestBudgetRaiseWriteSerialisedWithReserve(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h2.now, h2.teams = e.h.now, e.h.teams
+	h2.now = e.h.now
+	h2.profiles.SetTeams(e.h.profiles.TeamSource())
 	t.Cleanup(func() {
 		if h2.store.pool != nil {
 			h2.store.pool.Close()
@@ -1209,7 +1122,8 @@ func (e *budgetEnv) secondReplica() (*BudgetRaiseHandlers, func(key string) int)
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	h2.now, h2.teams = e.h.now, e.h.teams
+	h2.now = e.h.now
+	h2.profiles.SetTeams(e.h.profiles.TeamSource())
 	e.t.Cleanup(func() {
 		if h2.store.pool != nil {
 			h2.store.pool.Close()

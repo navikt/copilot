@@ -11,6 +11,7 @@ import (
 	"github.com/navikt/copilot/apps/copilot-api/internal/auth"
 	"github.com/navikt/copilot/apps/copilot-api/internal/budget"
 	"github.com/navikt/copilot/apps/copilot-api/internal/config"
+	"github.com/navikt/copilot/apps/copilot-api/internal/profile"
 )
 
 // API creates the main API router for /api/v1/. identityChain is
@@ -112,9 +113,10 @@ func API(config *config.Config, bqHandlers *copilot.Handlers, adminHandlers *adm
 
 	// Enterprise budget endpoints
 	mux.HandleFunc("GET /api/v1/copilot/budget", budgetAPI(perUser(httpx.NilSafe(budgetHandlers, func(h *budget.BudgetHandlers) http.HandlerFunc { return h.HandleGetBudget }))))
-	// Personal budget raises (internal/budget). Own 503 when Postgres or the
-	// write token is missing, so the rest of the API is unaffected.
+	// Personal budget raises (internal/budget) and user profile (internal/profile).
+	// Own 503 when Postgres or the write token is missing, so the rest of the API is unaffected.
 	budget.RegisterRaiseRoutes(mux, raise, perUser)
+	profile.RegisterRoutes(mux, raise.Profile(), perUser)
 	mux.HandleFunc("GET /api/v1/copilot/budget/global", budgetAPI(httpx.NilSafe(budgetHandlers, func(h *budget.BudgetHandlers) http.HandlerFunc { return h.HandleGetGlobalBudget })))
 
 	return mux

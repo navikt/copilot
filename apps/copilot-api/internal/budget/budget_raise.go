@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	bqstore "github.com/navikt/copilot/apps/copilot-api/internal/bigquery"
 	"hash/fnv"
 	"io"
 	"io/fs"
@@ -30,6 +29,7 @@ import (
 
 	"github.com/navikt/copilot/apps/copilot-api/internal/config"
 	"github.com/navikt/copilot/apps/copilot-api/internal/github"
+	"github.com/navikt/copilot/apps/copilot-api/internal/profile"
 )
 
 // Personal budget and self-service raises. Design: copilot-intern
@@ -41,11 +41,9 @@ const (
 	budgetCapUSD      = 750 // F6/F7: personal ceiling
 	budgetFreeTextMax = 500 // F10
 	budgetRatePerMin  = 10  // chapter 6: 429 rate_limited
-	budgetTeamOther   = "annet"
 )
 
 var (
-	budgetRoles          = []string{"utvikler", "designer", "produkteier", "leder", "analytiker", "annet"}
 	budgetCategories     = []string{"koding", "feilsoking", "testing", "dokumentasjon", "analyse_data", "laering", "annet"}
 	budgetExpectedValues = []string{"spare_tid", "levere_raskere", "bedre_kvalitet", "laere", "utforske", "annet"}
 	githubLoginPattern   = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$`)
@@ -172,10 +170,10 @@ type SeatLookup interface {
 
 type BudgetRaiseHandlers struct {
 	store        *budgetStore
-	writer       *budgetWriter // nil: no write token, raises answer 503
-	seats        SeatLookup    // nil: licence check impossible, raises answer 503
-	teams        TeamSource    // nil: only «annet» is selectable
-	mode         string        // off | dry_run | on (F18)
+	writer       *budgetWriter     // nil: no write token, raises answer 503
+	seats        SeatLookup        // nil: licence check impossible, raises answer 503
+	profiles     *profile.Handlers // user profile and team options
+	mode         string            // off | dry_run | on (F18)
 	defaultUSD   int
 	loc          *time.Location
 	open         bool
@@ -199,10 +197,19 @@ func newBudgetRaiseHandlers(cfg *config.Config, writer *budgetWriter, seats Seat
 		open: cfg.BudgetRaisesOpen, testUsers: cfg.BudgetTestUsers, now: time.Now,
 		limiter: &loginLimiter{per: budgetRatePerMin, window: time.Minute, seen: map[string]*loginWindow{}},
 	}
+	h.profiles = profile.NewHandlers(h.store.get, nil, func(login string) bool { return h.limiter.allow(login, h.now()) })
 	if writer != nil {
 		writer.owns = h.ownsBudget
 	}
 	return h, nil
+}
+
+// Profile returns the shared profile handlers, or nil when raises are unconfigured.
+func (h *BudgetRaiseHandlers) Profile() *profile.Handlers {
+	if h == nil {
+		return nil
+	}
+	return h.profiles
 }
 
 // loginLimiter is a fixed-window request counter per GitHub login.
@@ -281,169 +288,16 @@ func decodeStrict(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
-// TeamSource lists GitHub org teams (owner decision on #2704: the charged team
-// is a GitHub team slug, not Teamkatalogen). CachedBigQueryClient implements it.
-type TeamSource interface {
-	GetGitHubTeams(ctx context.Context) ([]bqstore.GitHubTeam, error)
-	GetRosterTeams(ctx context.Context, login string) ([]string, error)
-}
-
-// budgetTeams is the caller's selectable list: their own GitHub teams plus
-// «annet/ukjent». If the team source is down, only «annet» is offered and
-// accepted (fails closed), and known is false: membership is unknown, which
-// is not the same as having left a team.
-func (h *BudgetRaiseHandlers) budgetTeams(ctx context.Context, login string) (teams []bqstore.GitHubTeam, known bool) {
-	teams = []bqstore.GitHubTeam{{Slug: budgetTeamOther, Name: "Annet/ukjent"}}
-	if h.teams == nil {
-		return teams, false
-	}
-	// Names only label the list, so they load alongside the roster: two cold
-	// 12 s queries in a row would pass the BFF's 15 s deadline.
-	names := make(chan []bqstore.GitHubTeam, 1)
-	go func() {
-		all, err := h.teams.GetGitHubTeams(ctx)
-		if err != nil {
-			slog.Warn("GitHub team names unavailable for budget options", "error", err)
-		}
-		names <- all
-	}()
-	mine, known := h.myTeams(ctx, login)
-	if !known {
-		return teams, false
-	}
-	all := <-names
-	for _, slug := range mine {
-		name := slug
-		if i := slices.IndexFunc(all, func(t bqstore.GitHubTeam) bool { return t.Slug == slug }); i >= 0 {
-			name = all[i].Name
-		}
-		teams = append(teams, bqstore.GitHubTeam{Slug: slug, Name: name})
-	}
-	return teams, true
-}
-
-// myTeams reads the caller's roster teams; known is false when membership
-// could not be read.
-func (h *BudgetRaiseHandlers) myTeams(ctx context.Context, login string) (mine []string, known bool) {
-	if h.teams == nil {
-		return nil, false
-	}
-	mine, err := h.teams.GetRosterTeams(ctx, login)
-	if err != nil {
-		slog.Warn("User's GitHub teams unavailable for budget options", "error", err)
-		return nil, false
-	}
-	return mine, true
-}
-
-// validTeam reports whether slug is selectable now, from the roster alone
-// (display names are not needed to validate); known is false when membership
-// could not be read (then only «annet» is valid).
-func (h *BudgetRaiseHandlers) validTeam(ctx context.Context, login, slug string) (valid, known bool) {
-	if slug == budgetTeamOther {
-		return true, true
-	}
-	mine, known := h.myTeams(ctx, login)
-	return slices.Contains(mine, slug), known
-}
-
-func (h *BudgetRaiseHandlers) isValidTeam(ctx context.Context, login, slug string) bool {
-	ok, _ := h.validTeam(ctx, login, slug)
-	return ok
-}
-
-type budgetProfile struct {
-	TeamID string `json:"teamId"`
-	Role   string `json:"role"`
-	Exists bool   `json:"exists"`
-	// SuggestedTeamID is the caller's own GitHub team when they are in
-	// exactly one; only set while no profile is stored.
-	SuggestedTeamID string `json:"suggestedTeamId,omitempty"`
-	// LeftTeamID is a saved team the caller is no longer in; TeamID is then «annet».
-	LeftTeamID string `json:"leftTeamId,omitempty"`
-}
+// TeamSource aliases profile.TeamSource for callers wiring budget raises.
+type TeamSource = profile.TeamSource
 
 func (h *BudgetRaiseHandlers) handleOptions(w http.ResponseWriter, r *http.Request, login string) {
-	teams, _ := h.budgetTeams(r.Context(), login)
+	teams, _ := h.profiles.Teams(r.Context(), login)
 	respondJSON(w, map[string]any{
-		"roles": budgetRoles, "categories": budgetCategories, "expectedValues": budgetExpectedValues,
+		"roles": profile.Roles, "categories": budgetCategories, "expectedValues": budgetExpectedValues,
 		"teams":   teams,
 		"stepUsd": budgetStepUSD, "capUsd": budgetCapUSD, "defaultUsd": h.defaultUSD, "freeTextMax": budgetFreeTextMax,
 	}, http.StatusOK)
-}
-
-func readProfile(ctx context.Context, q interface {
-	QueryRow(context.Context, string, ...any) pgx.Row
-}, login string) (budgetProfile, error) {
-	var p budgetProfile
-	err := q.QueryRow(ctx, "SELECT team_id, role FROM budget_profiles WHERE github_login = $1", login).Scan(&p.TeamID, &p.Role)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return budgetProfile{}, nil // missing row: defaults
-	}
-	p.Exists = err == nil
-	return p, err
-}
-
-func (h *BudgetRaiseHandlers) handleGetProfile(w http.ResponseWriter, r *http.Request, login string) {
-	pool, err := h.store.get(r.Context())
-	if err != nil {
-		dbUnavailable(w, err)
-		return
-	}
-	p, err := readProfile(r.Context(), pool, login)
-	if err != nil {
-		dbUnavailable(w, err)
-		return
-	}
-	if !p.Exists && h.teams != nil {
-		if mine, err := h.teams.GetRosterTeams(r.Context(), login); err == nil && len(mine) == 1 && h.isValidTeam(r.Context(), login, mine[0]) {
-			p.SuggestedTeamID = mine[0]
-		}
-	}
-	// Only a known membership can say the user left; an outage keeps the saved team.
-	if p.Exists {
-		if valid, known := h.validTeam(r.Context(), login, p.TeamID); !valid && known {
-			p.LeftTeamID, p.TeamID = p.TeamID, budgetTeamOther
-		}
-	}
-	noCacheControl(w)
-	respondJSON(w, p, http.StatusOK)
-}
-
-func (h *BudgetRaiseHandlers) handlePutProfile(w http.ResponseWriter, r *http.Request, login string) {
-	var in struct {
-		TeamID string `json:"teamId"`
-		Role   string `json:"role"`
-	}
-	if !decodeStrict(w, r, &in) {
-		return
-	}
-	pool, err := h.store.get(r.Context())
-	if err != nil {
-		dbUnavailable(w, err)
-		return
-	}
-	valid, known := h.validTeam(r.Context(), login, in.TeamID)
-	if !valid && !known {
-		// Membership unavailable: keeping the saved team unchanged is allowed,
-		// so a role-only save works during an outage.
-		saved, err := readProfile(r.Context(), pool, login)
-		if err != nil {
-			dbUnavailable(w, err)
-			return
-		}
-		valid = saved.Exists && saved.TeamID == in.TeamID
-	}
-	if !valid || !slices.Contains(budgetRoles, in.Role) {
-		respondError(w, "invalid_request", "Unknown team or role", http.StatusBadRequest)
-		return
-	}
-	if _, err = pool.Exec(r.Context(), `INSERT INTO budget_profiles (github_login, team_id, role) VALUES ($1, $2, $3)
-		ON CONFLICT (github_login) DO UPDATE SET team_id = EXCLUDED.team_id, role = EXCLUDED.role, updated_at = now()`, login, in.TeamID, in.Role); err != nil {
-		dbUnavailable(w, err)
-		return
-	}
-	respondJSON(w, budgetProfile{TeamID: in.TeamID, Role: in.Role, Exists: true}, http.StatusOK)
 }
 
 type raiseView struct {
@@ -548,7 +402,7 @@ func (h *BudgetRaiseHandlers) handleRaise(w http.ResponseWriter, r *http.Request
 		}
 	}
 	if !slices.Contains(budgetCategories, in.Category) || !slices.Contains(budgetExpectedValues, in.ExpectedValue) ||
-		(in.TeamID != "" && !h.isValidTeam(r.Context(), login, in.TeamID)) || (in.FreeText != nil && !validFreeText(*in.FreeText)) {
+		(in.TeamID != "" && !h.profiles.IsValidTeam(r.Context(), login, in.TeamID)) || (in.FreeText != nil && !validFreeText(*in.FreeText)) {
 		respondError(w, "invalid_request", "Unknown category, team or expected value, or free text too long", http.StatusBadRequest)
 		return
 	}
@@ -636,22 +490,22 @@ func (h *BudgetRaiseHandlers) raise(w http.ResponseWriter, r *http.Request, acto
 		dbUnavailable(w, err)
 		return
 	}
-	profile, err := readProfile(ctx, pool, target)
+	p, err := profile.Read(ctx, pool, target)
 	if err != nil {
 		dbUnavailable(w, err)
 		return
 	}
-	if !profile.Exists && !admin {
+	if !p.Exists && !admin {
 		respondError(w, "profile_required", "Fill in your profile first", http.StatusConflict)
 		return
 	}
 	if in.TeamID == "" {
-		in.TeamID = budgetTeamOther
+		in.TeamID = profile.TeamOther
 		// A saved team the user has since left counts as «annet».
-		if profile.Exists && h.isValidTeam(ctx, target, profile.TeamID) {
-			in.TeamID = profile.TeamID
+		if p.Exists && h.profiles.IsValidTeam(ctx, target, p.TeamID) {
+			in.TeamID = p.TeamID
 		}
-	} else if !h.isValidTeam(ctx, target, in.TeamID) {
+	} else if !h.profiles.IsValidTeam(ctx, target, in.TeamID) {
 		respondError(w, "invalid_request", "Team is not one of yours", http.StatusBadRequest)
 		return
 	}
@@ -1107,7 +961,7 @@ func NewBudgetRaiseHandlersFromConfig(cfg *config.Config, seats SeatLookup, team
 	slog.Info("Budget raises configured", "writes", config.ParseBudgetWrites(cfg.BudgetWrites), "write_token", tok != nil, "database", cfg.BudgetDatabaseURL != "")
 	h, err := newBudgetRaiseHandlers(cfg, writer, seats)
 	if h != nil {
-		h.teams = teams
+		h.profiles.SetTeams(teams)
 	}
 	return h, err
 }

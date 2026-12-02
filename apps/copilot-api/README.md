@@ -30,7 +30,7 @@ nav-pilot → copilot-cli → Texas (M2M) → copilot-api → GitHub/BigQuery
 
 ### Protected (requires Azure AD OBO token)
 
-The full route list lives in [`internal/api/router/router.go`](internal/api/router/router.go) and [`internal/budget/http.go`](internal/budget/http.go). Main groups:
+The full route list lives in [`internal/api/router/router.go`](internal/api/router/router.go), [`internal/budget/http.go`](internal/budget/http.go), and [`internal/profile/profile.go`](internal/profile/profile.go). Main groups:
 
 #### Usage Metrics
 
@@ -69,11 +69,15 @@ The full route list lives in [`internal/api/router/router.go`](internal/api/rout
 - `GET /api/v1/copilot/saml/{identity}`: Resolve GitHub username from SAML identity
 - `GET /api/v1/copilot/repo-contributors`: Repository file contributors
 
+#### Profile
+
+- `GET /api/v1/copilot/profile/options`, `GET|PUT /api/v1/copilot/profile`: User profile (role and GitHub team, per user). See [Profil: rolle og team](../../docs/profil-rolle-og-team.md).
+
 #### Budget
 
 - `GET /api/v1/copilot/budget`: The caller's budget (per user)
 - `GET /api/v1/copilot/budget/global`: Global budget
-- `GET /api/v1/copilot/budget/options`, `GET|PUT /api/v1/copilot/budget/profile`, `GET|POST /api/v1/copilot/budget/raises`: Budget raises (per user)
+- `GET /api/v1/copilot/budget/options`, `GET|PUT /api/v1/copilot/budget/profile` (alias for `/api/v1/copilot/profile`), `GET|POST /api/v1/copilot/budget/raises`: Budget raises (per user)
 
 #### Admin (requires admin)
 
