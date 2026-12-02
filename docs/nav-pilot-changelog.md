@@ -2,6 +2,12 @@
 
 Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner, prompts og samlinger.
 
+## 2026-12-02
+
+### Eksempler i instruksjoner og skills bruker SHA-låste actions
+
+- **Instruksjoner og skills**: Arbeidsflyteksemplene i `github-actions` og `docker`-instruksjonene og i skillene `nav-plan`, `nav-dekoratoren` og `playwright-testing` refererer nå til actions med full commit-SHA og versjon i kommentar, slik `github-actions`-instruksjonen selv krever. Versjonene er de samme som repoets egne arbeidsflyter bruker. Eksemplene for `nais/deploy` peker nå på v3 (#3176).
+
 ## 2026-11-28
 
 ### Eksplisitt kjøretilgang til nav-pilots egne skript i cplt
