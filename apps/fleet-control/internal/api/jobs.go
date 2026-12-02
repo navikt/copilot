@@ -233,12 +233,21 @@ func (d *DB) SetKillSwitch(ctx context.Context, actor, scope string, on bool, re
 		if err != nil {
 			return err
 		}
-		for _, j := range jobs {
-			if err = jobAudit(ctx, tx, caller{Ident: actor}, "job_cancel", j.team, j.id, map[string]any{"before": "queued", "after": "cancelled", "kill_switch": scope, "reason": reason}); err != nil {
-				return err
+		detail, err := json.Marshal(map[string]any{"before": "queued", "after": "cancelled", "kill_switch": scope, "reason": reason})
+		if err != nil {
+			return err
+		}
+		audits := make([]store.AuditRow, len(jobs))
+		for i, j := range jobs {
+			audits[i] = store.AuditRow{
+				Actor:     actor,
+				Action:    "job_cancel",
+				Namespace: j.team,
+				Name:      "job/" + strconv.FormatInt(j.id, 10),
+				Detail:    json.RawMessage(detail),
 			}
 		}
-		return nil
+		return store.InsertAudits(ctx, tx, audits)
 	})
 }
 
@@ -427,15 +436,17 @@ func (d *DB) leaseByToken(ctx context.Context, runtime, token string) (*Lease, e
 	var l Lease
 	var params string
 	var ended *time.Time
-	var expired bool
-	err := d.pool.QueryRow(ctx, `SELECT l.id::text, `+strings.ReplaceAll(ttlSQL, "expires_at", "l.expires_at")+`, l.expires_at, l.ended_at, l.expires_at <= clock_timestamp(), j.id, j.team, j.kind, j.params::text, j.attempts
+	var expired, killed bool
+	err := d.pool.QueryRow(ctx, `SELECT l.id::text, `+strings.ReplaceAll(ttlSQL, "expires_at", "l.expires_at")+`, l.expires_at, l.ended_at, l.expires_at <= clock_timestamp(),
+		j.command = 'kill' OR EXISTS (SELECT 1 FROM runtime_kill_switches k WHERE k.scope IN ('global', 'team:' || j.team)),
+		j.id, j.team, j.kind, j.params::text, j.attempts
 		FROM runtime_leases l JOIN runtime_jobs j ON j.id = l.job_id WHERE l.runtime = $1 AND l.claim_token = $2`, runtime, token).
-		Scan(&l.LeaseID, &l.LeaseTTLSeconds, &l.LeaseExpiresAt, &ended, &expired, &l.JobID, &l.Team, &l.Kind, &params, &l.Attempt)
+		Scan(&l.LeaseID, &l.LeaseTTLSeconds, &l.LeaseExpiresAt, &ended, &expired, &killed, &l.JobID, &l.Team, &l.Kind, &params, &l.Attempt)
 	if err != nil {
 		return nil, err
 	}
-	// Expired but not yet swept counts as ended, as in heartbeat and finish.
-	if ended != nil || expired {
+	// Expired, killed, or under an active kill switch counts as ended, as in heartbeat and finish.
+	if ended != nil || expired || killed {
 		return nil, refuse(http.StatusGone, ReasonLeaseEnded, "lease has ended; claim with a new token")
 	}
 	l.Params = json.RawMessage(params)

@@ -8,12 +8,19 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/multitracer"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/navikt/copilot/fleet-control/internal/metrics"
+	"github.com/navikt/copilot/fleet-control/internal/store"
 )
 
 const (
@@ -1284,5 +1291,143 @@ func TestRealPostgresKillSwitchBlocksInFlightClaim(t *testing.T) {
 	}
 	if st, _ := e.state(id); st != "queued" {
 		t.Fatalf("job was leased despite in-flight switch: %s", st)
+	}
+}
+
+// leaseByToken treats an active kill switch in scope or a pending kill command
+// as ended (410 LeaseEnded), so claim retries cannot hand out a live lease (#3150).
+func TestRealPostgresLeaseByTokenEndedOnKillOrSwitch(t *testing.T) {
+	for name, tc := range map[string]struct {
+		act      func(t *testing.T, e *jobEnv, id int64)
+		wantGone bool
+	}{
+		"team switch": {
+			act: func(t *testing.T, e *jobEnv, _ int64) {
+				if c := do(t, e.h, http.MethodPut, "/admin/v1/jobs/team-a/kill-switch", userTok("A111111"), `{"scope":"team","on":true,"reason":"stop"}`).Code; c != 204 {
+					t.Fatalf("team switch: %d", c)
+				}
+			},
+			wantGone: true,
+		},
+		"global switch": {
+			act: func(t *testing.T, e *jobEnv, _ int64) {
+				if c := do(t, e.h, http.MethodPut, "/admin/v1/jobs/team-b/kill-switch", userTok("B111111"), `{"scope":"global","on":true,"reason":"stop"}`).Code; c != 204 {
+					t.Fatalf("global switch: %d", c)
+				}
+			},
+			wantGone: true,
+		},
+		"kill command": {
+			act: func(t *testing.T, e *jobEnv, id int64) {
+				if err := e.command("team-a", "A111111", id, cmdKill); err != nil {
+					t.Fatalf("kill command: %v", err)
+				}
+			},
+			wantGone: true,
+		},
+		"unrelated team switch": {
+			act: func(t *testing.T, e *jobEnv, _ int64) {
+				if c := do(t, e.h, http.MethodPut, "/admin/v1/jobs/team-b/kill-switch", userTok("B111111"), `{"scope":"team","on":true,"reason":"b only"}`).Code; c != 204 {
+					t.Fatalf("team-b switch: %d", c)
+				}
+			},
+			wantGone: false,
+		},
+		"cancel command": {
+			act: func(t *testing.T, e *jobEnv, id int64) {
+				if err := e.command("team-a", "A111111", id, cmdCancel); err != nil {
+					t.Fatalf("cancel command: %v", err)
+				}
+			},
+			wantGone: false,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newJobEnv(t)
+			id := e.createJob(`{"kind":"review"}`)
+			c, l := e.claim(tok(1))
+			if c != 200 {
+				t.Fatalf("initial claim: %d", c)
+			}
+			tc.act(t, e, id)
+			gotCode, gotLease := e.claim(tok(1))
+			_, directErr := e.db.leaseByToken(context.Background(), runtimeID, tok(1))
+			if tc.wantGone {
+				if gotCode != http.StatusGone {
+					t.Errorf("claim retry: got %d, want 410", gotCode)
+				}
+				if apiErr, ok := errors.AsType[*apiError](directErr); !ok || apiErr.code != http.StatusGone || apiErr.reason != ReasonLeaseEnded {
+					t.Errorf("leaseByToken: got %v, want 410 %s", directErr, ReasonLeaseEnded)
+				}
+				return
+			}
+			if gotCode != http.StatusOK || gotLease.LeaseID != l.LeaseID {
+				t.Errorf("claim retry: got %d %+v, want 200 lease %s", gotCode, gotLease, l.LeaseID)
+			}
+			if directErr != nil {
+				t.Errorf("leaseByToken: unexpected error %v", directErr)
+			}
+		})
+	}
+}
+
+type auditInsertCounter struct {
+	n atomic.Int64
+}
+
+func (c *auditInsertCounter) TraceQueryStart(ctx context.Context, _ *pgx.Conn, d pgx.TraceQueryStartData) context.Context {
+	if strings.Contains(d.SQL, "INSERT INTO audit_events") {
+		c.n.Add(1)
+	}
+	return ctx
+}
+
+func (*auditInsertCounter) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+// SetKillSwitch batches per-job cancel audit inserts into a single statement so
+// a large queued backlog cannot time out the switch (#3150).
+func TestRealPostgresKillSwitchCancelsManyQueuedJobs(t *testing.T) {
+	e := newJobEnv(t)
+	ctx := context.Background()
+	const count = 500
+	if _, err := e.db.pool.Exec(ctx, `INSERT INTO runtime_jobs (team, kind, params, on_expiry, max_attempts, created_by)
+		SELECT 'team-a', 'review', '{}'::jsonb, 'requeue', 3, 'A111111' FROM generate_series(1, $1)`, count); err != nil {
+		t.Fatal(err)
+	}
+
+	var counter auditInsertCounter
+	cfg, err := pgxpool.ParseConfig(os.Getenv("TEST_DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
+	cfg.ConnConfig.Tracer = multitracer.New(store.PendingAudit, metrics.DBTracer{}, &counter)
+	cfg.BeforeClose = store.PendingAudit.Forget
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	tracedDB := &DB{Store: store.New(pool), pool: pool}
+
+	lines := captureAuditLines(t)
+	const reason = `backlog: "quoted" 'incident' \ stop`
+	if err := tracedDB.SetKillSwitch(ctx, "A111111", "team:team-a", true, reason, false); err != nil {
+		t.Fatalf("SetKillSwitch: %v", err)
+	}
+	if got := counter.n.Load(); got != 2 {
+		t.Errorf("INSERT INTO audit_events statements = %d, want 2 (1 kill_switch + 1 batched job_cancel)", got)
+	}
+	var cancelled int
+	if err := e.db.pool.QueryRow(ctx, `SELECT count(*) FROM runtime_jobs WHERE team = 'team-a' AND state = 'cancelled' AND command = 'cancel'`).Scan(&cancelled); err != nil || cancelled != count {
+		t.Errorf("cancelled jobs = %d, err=%v, want %d", cancelled, err, count)
+	}
+	var audited int
+	if err := e.db.pool.QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE action = 'job_cancel' AND namespace = 'team-a' AND actor = 'A111111' AND detail->>'before' = 'queued' AND detail->>'after' = 'cancelled' AND detail->>'kill_switch' = 'team:team-a' AND detail->>'reason' = $1`, reason).Scan(&audited); err != nil || audited != count {
+		t.Errorf("job_cancel audit rows = %d, err=%v, want %d", audited, err, count)
+	}
+	logged := lines()
+	if len(logged) != count+1 {
+		t.Errorf("committed audit log lines = %d, want %d", len(logged), count+1)
 	}
 }

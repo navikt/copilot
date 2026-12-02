@@ -66,6 +66,14 @@ func TestRealPostgresAuditLogOnlyAfterCommit(t *testing.T) {
 	}); err == nil {
 		t.Fatal("commit of aborted transaction succeeded")
 	}
+	if err := pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
+		if err := store.InsertAudits(ctx, tx, []store.AuditRow{row, row}); err != nil {
+			return err
+		}
+		return boom
+	}); !errors.Is(err, boom) {
+		t.Fatal(err)
+	}
 	if got := lines(); len(got) != 0 {
 		t.Fatalf("rolled-back writes logged %d lines: %v", len(got), got)
 	}
