@@ -4,6 +4,13 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner, pro
 
 ## 2026-12-02
 
+### Kotlin-instruksjonen følger repoets bibliotekvalg
+
+- **`kotlin`-instruksjonen**: Den kaller ikke lenger Kotliquery «Nav-standarden». Ny regel, med samme ordlyd som i Go: følg bibliotekene repoet allerede har, og velg sammen med teamet for en ny tjeneste. Exposed og Ktor DI har fått egne korte eksempler ved siden av Kotliquery og Koin. Regelen om at transaksjoner er trådbundne gjelder fortsatt, uansett bibliotek. Nais-kravene står fast.
+- **`ktor-scaffold`, `kotlin-app-config`, `java-to-kotlin`, `nav-plan`, `code-review` og `ktor-endpoint`**: Database, DI og konfig er valg, ikke standarder. `ktor-scaffold` bruker Kotliquery, Flyway og Koin bare for et tomt nytt repo uten teamvalg.
+- **`kotlin-app-config`**: Konfig-eksemplet falt tilbake til `localhost` når en miljøvariabel manglet. Nå stopper appen ved oppstart.
+- **`nav-pilot init`**: Skriver testkommandoer for pakkebehandleren repoet bruker (ut fra låsefilen), ikke alltid `pnpm` (del av #3184).
+
 ### Go-instruksjonen følger repoets bibliotekvalg
 
 - **`golang`-instruksjonen**: Den styrer ikke lenger mot bestemte biblioteker (pgx, sqlc, goose, viper, Chi/Gin, errgroup, testcontainers), og forbudet mot GORM er fjernet. Ny regel: følg bibliotekene repoet allerede har i `go.mod`, og velg sammen med teamet for en ny tjeneste. Nais-kravene står fortsatt i fila: prober, JSON-logg til stdout uten personopplysninger, Texas/TokenX, hemmeligheter fra miljøet, SIGTERM-nedstenging, Chainguard-images og versjonerte SQL-migreringer. Fila er kortet ned fra 547 til 166 linjer.

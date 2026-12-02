@@ -10,7 +10,7 @@ metadata:
 
 # Java to Kotlin Migration
 
-Systematic conversion of Java codebases to idiomatic Kotlin, with framework-aware transformations for Nav services. Covers the full journey from faithful translation through nullability audit, collection migration, and idiomatic transforms — plus framework-specific patterns for Spring→Ktor, JPA→Kotliquery, JUnit→Kotest, and Lombok elimination.
+Systematic conversion of Java codebases to idiomatic Kotlin, with framework-aware transformations for Nav services. Covers the full journey from faithful translation through nullability audit, collection migration, and idiomatic transforms — plus framework-specific patterns for Spring→Ktor, JPA→plain SQL (Kotliquery as one example), JUnit→Kotest, and Lombok elimination.
 
 ## When to Use
 
@@ -207,10 +207,10 @@ val config = Config(
 |--------|------|
 | `@RestController` | `routing { }` with `get/post/put/delete` |
 | `@Service` | Plain class with constructor injection |
-| `@Repository` (JPA) | `using(sessionOf(dataSource))` pattern |
+| `@Repository` (JPA) | The repo's DB library (Kotliquery `using(sessionOf(dataSource))`, Exposed, or keep Spring Data) |
 | `@Autowired` | Constructor parameters (no annotations) |
 | `@Configuration` | Sealed class config pattern |
-| `application.yml` | `System.getenv()` or `konfig` library |
+| `application.yml` | `System.getenv()` or the repo's config library |
 
 ```java
 // Spring Boot controller
@@ -254,6 +254,8 @@ fun Route.userRoutes(userService: UserService) {
 ```
 
 ### Hibernate/JPA → Kotliquery
+
+Kotliquery is one option. Exposed, Spring JDBC or keeping Spring Data are equally valid: follow what the team already uses. The example shows Kotliquery.
 
 ```java
 // JPA entity + repository
@@ -450,7 +452,7 @@ Convert bottom-up: dependencies before dependents. Keep mixed Java/Kotlin builds
 
 1. **Models/DTOs** — data classes, straightforward wins
 2. **Utilities** — extension functions, small scope
-3. **Repositories** — Kotliquery migration
+3. **Repositories** — migrate to the team's chosen DB library
 4. **Services** — business logic, may have complex nullability
 5. **Controllers/Routes** — framework migration (Spring→Ktor)
 6. **Configuration** — sealed class patterns

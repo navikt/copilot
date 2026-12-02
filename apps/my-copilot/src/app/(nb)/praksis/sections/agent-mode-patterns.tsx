@@ -166,7 +166,7 @@ description: Skriver tester for dette prosjektet
 - Watch mode: pnpm test --watch
 
 ## Testing
-- Testrammeverk: Jest + React Testing Library
+- Testrammeverk: det prosjektet allerede bruker
 - Mål: 80% coverage på nye filer
 
 ## Prosjektstruktur

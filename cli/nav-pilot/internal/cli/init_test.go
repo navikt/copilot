@@ -82,6 +82,19 @@ func TestDetectStack(t *testing.T) {
 	}
 }
 
+func TestNodePackageManager(t *testing.T) {
+	dir := t.TempDir()
+	if got := nodePackageManager(dir); got != "npm" {
+		t.Errorf("no lockfile: got %q, want npm", got)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "pnpm-lock.yaml"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := nodePackageManager(dir); got != "pnpm" {
+		t.Errorf("pnpm-lock.yaml: got %q, want pnpm", got)
+	}
+}
+
 func TestStackLabel(t *testing.T) {
 	tests := []struct {
 		name  string

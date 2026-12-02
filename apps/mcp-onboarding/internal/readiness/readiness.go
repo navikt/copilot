@@ -180,7 +180,7 @@ func recommend(c *RepoContents) []string {
 	if !c.HasTestConfig {
 		rec := "Add test infrastructure — agents need a runnable test suite to verify their changes. Without tests, agents cannot validate correctness and are more likely to introduce regressions."
 		if langs["TypeScript"] || langs["JavaScript"] {
-			rec += " Add jest.config.js or vitest.config.ts with comprehensive test coverage."
+			rec += " Add a test runner config (for example jest.config.js or vitest.config.ts) with comprehensive test coverage."
 		}
 		recs = append(recs, rec)
 	}
@@ -221,13 +221,13 @@ func recommend(c *RepoContents) []string {
 	if c.InstructionsCount == 0 {
 		rec := "Add scoped instructions in .github/instructions/ — use applyTo patterns to give Copilot file-specific guidance."
 		if isNextJS(c) {
-			rec += " For Next.js: create instructions for *.tsx (component patterns, Server vs Client Components), *.test.tsx (React Testing Library), and *.css (Tailwind/Aksel tokens)."
+			rec += " For Next.js: create instructions for *.tsx (component patterns, Server vs Client Components), *.test.tsx (the repo's test tools), and *.css (Tailwind/Aksel tokens)."
 		}
 		if isSpringBoot(c) {
-			rec += " For Spring Boot: create instructions for *.kt (Kotlin conventions, sealed classes), *Test.kt (MockK, AssertJ, test slices), and *.sql (Flyway migration naming)."
+			rec += " For Spring Boot: create instructions for *.kt (Kotlin conventions, sealed classes), *Test.kt (the repo's test and mocking tools, test slices), and *.sql (Flyway migration naming)."
 		}
 		if isKtor(c) {
-			rec += " For Ktor: create instructions for *.kt (routing DSL, Kotliquery patterns) and *Test.kt (testApplication usage)."
+			rec += " For Ktor: create instructions for *.kt (routing DSL, the repo's database library) and *Test.kt (testApplication usage)."
 		}
 		recs = append(recs, rec)
 	}
@@ -306,17 +306,17 @@ func SuggestCustomizations(contents *RepoContents, manifest *discovery.Customiza
 				"Your repo uses Kotlin — this provides coding conventions, sealed classes, and testing patterns applicable to Spring Boot projects")
 		case isKtor(contents):
 			suggestions = appendMatching(suggestions, manifest, "instruction", "kotlin",
-				"Your repo uses Kotlin/Ktor — this provides Ktor routing patterns, ApplicationBuilder conventions, and Kotliquery database patterns")
+				"Your repo uses Kotlin/Ktor — this provides Ktor routing patterns, ApplicationBuilder conventions, and database patterns for the library the repo uses")
 		default:
 			suggestions = appendMatching(suggestions, manifest, "instruction", "kotlin",
-				"Your repo uses Kotlin/Java — this provides Ktor patterns, sealed class configs, and Kotliquery conventions")
+				"Your repo uses Kotlin/Java — this provides Ktor patterns, sealed class configs, and database conventions that follow the repo's library")
 		}
 		suggestions = appendMatching(suggestions, manifest, "agent", "kafka-agent",
 			"Provides Rapids & Rivers pattern guidance for Kafka event handling in JVM projects")
 	}
 
 	suggestions = appendMatching(suggestions, manifest, "instruction", "testing",
-		"Testing instructions applicable to all Nav projects — patterns for Jest, Kotest, and integration tests")
+		"Testing instructions applicable to all Nav projects — test patterns that follow the repo's own test tools")
 
 	suggestions = appendMatching(suggestions, manifest, "agent", "security-champion-agent",
 		"Security review agent for all Nav repos — OWASP, dependency scanning, secrets management")

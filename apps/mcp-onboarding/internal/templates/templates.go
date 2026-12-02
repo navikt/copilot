@@ -145,7 +145,7 @@ func writeCodeStandards(b *strings.Builder, info *RepoInfo) {
 		case info.isKtor():
 			b.WriteString("- Follow Kotlin coding conventions\n")
 			b.WriteString("- Use sealed classes for environment configuration (Dev/Prod/Local)\n")
-			b.WriteString("- Use Kotliquery with HikariCP for database access\n")
+			b.WriteString("- Use the database library the repo already uses, with HikariCP\n")
 			b.WriteString("- ApplicationBuilder pattern for bootstrapping\n")
 			b.WriteString("- Write tests for all public APIs\n\n")
 		default:
@@ -177,7 +177,7 @@ func writeStackSpecificGuidance(b *strings.Builder, info *RepoInfo) {
 		b.WriteString("- Prefer Server Components; add `'use client'` only for interactivity\n")
 		b.WriteString("- Use Nav Design System (`@navikt/ds-react`) spacing tokens, never Tailwind padding/margin\n")
 		b.WriteString("- Use responsive `Box` props (`paddingBlock`, `paddingInline`) with breakpoints (`xs`, `sm`, `md`, `lg`)\n")
-		b.WriteString("- Test components with React Testing Library; test utilities with Jest\n\n")
+		b.WriteString("- Test components and utilities with the test tools the repo already uses\n\n")
 	}
 
 	if info.isSpringBoot() {
@@ -189,7 +189,7 @@ func writeStackSpecificGuidance(b *strings.Builder, info *RepoInfo) {
 		b.WriteString("### Testing\n\n")
 		b.WriteString("- `@WebMvcTest` for controller tests (mocks service layer)\n")
 		b.WriteString("- `@DataJpaTest` for repository integration tests\n")
-		b.WriteString("- MockK for unit test mocking, AssertJ for assertions\n")
+		b.WriteString("- Use the mocking and assertion libraries the repo already uses\n")
 		b.WriteString("- Descriptive test names with backticks: `` fun `GET should return 404 when not found`() ``\n\n")
 		b.WriteString("### Configuration\n\n")
 		b.WriteString("- `application.yml` for config, `@ConfigurationProperties` for type-safe binding\n")

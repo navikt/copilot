@@ -10,6 +10,12 @@ Kotlin backend patterns for Nav: Ktor and Rapids & Rivers, Spring Boot, database
 
 # Kotlin Backend Standards
 
+## Libraries
+
+Follow the libraries the repo already uses (`build.gradle.kts`). Nav has no standard for database access, DI, test tools, config or HTTP. For a new service, choose with the team. Do not add or swap a library beyond the task.
+
+The Nav platform requirements below apply whatever libraries the repo uses.
+
 ## Ktor and Rapids & Rivers
 
 ### Application Structure
@@ -61,9 +67,11 @@ val config = when (environment) {
 }
 ```
 
-### Database Access (Kotliquery)
+### Database Access
 
-Use Kotliquery with HikariCP connection pooling. This is Nav's standard — not JPA/Hibernate.
+Use HikariCP with a small pool. Kotliquery and Exposed below are equal options.
+
+#### Kotliquery
 
 ```kotlin
 object PostgresDataSourceBuilder {
@@ -124,6 +132,29 @@ private fun Row.toEntity() = Entity(
     createdAt = localDateTime("created_at"),
 )
 ```
+
+#### Exposed
+
+```kotlin
+object ResourceTable : LongIdTable("resource") {
+    val name = varchar("name", 255)
+}
+
+class ResourceRepositoryExposed(private val db: Database) : ResourceRepository {
+    override fun save(entity: Resource): Long = transaction(db) {
+        ResourceTable.insertAndGetId { it[name] = entity.name }.value
+    }
+
+    override fun findById(id: Long): Resource? = transaction(db) {
+        ResourceTable.selectAll().where { ResourceTable.id eq id }
+            .map { Resource(id = it[ResourceTable.id].value, name = it[ResourceTable.name]) }
+            .singleOrNull()
+    }
+}
+
+```
+
+Exposed's `transaction {}` is thread-bound too. From coroutines, use `newSuspendedTransaction(Dispatchers.IO, db) {}`, not `transaction {}`.
 
 ### Transaction Patterns
 
@@ -200,10 +231,11 @@ object Database {
 > **⚠️** ThreadLocal does not propagate to new coroutines. This approach only works
 > when all code in the transaction block runs on the same thread without suspend calls.
 
-### Dependency Injection (Koin)
+### Dependency Injection
 
-For small apps, constructor injection without a framework is simplest — pass dependencies directly.
-For larger apps with many services and repositories, Koin keeps the wiring manageable:
+For small apps, constructor injection without a framework is simplest. Larger apps use Koin or Ktor DI (`ktor-server-di`, Ktor 3.2+), equal options.
+
+#### Koin
 
 ```kotlin
 // Module definition
@@ -245,6 +277,26 @@ fun `should process user`() {
     service.create(testUser) shouldNotBe null
 
     stopKoin()
+}
+```
+
+#### Ktor DI
+
+```kotlin
+fun Application.main() {
+    dependencies {
+        provide<DataSource> { Database.dataSource(config.database) }
+        provide<ResourceRepository> { ResourceRepositoryPostgres(resolve()) }
+        provide { ResourceService(resolve()) }
+    }
+}
+
+// Resolve in routes
+fun Application.resourceRoutes() {
+    val service: ResourceService by dependencies
+    routing {
+        get("/api/resources") { call.respond(service.findAll()) }
+    }
 }
 ```
 

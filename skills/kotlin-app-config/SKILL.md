@@ -10,7 +10,9 @@ metadata:
 
 # Kotlin Application Configuration Skill
 
-This skill provides patterns for type-safe environment configuration using Kotlin sealed classes.
+This skill provides patterns for type-safe environment configuration. Nav has no standard config library: follow what the repo uses. The sealed class pattern needs no dependency; Konfig and hotlibs are equal options.
+
+Whatever the pattern, a missing required variable in dev or prod must fail at startup. Never fall back to `localhost` outside local runs.
 
 ## Sealed Class Configuration Pattern
 
@@ -71,7 +73,7 @@ fun main() {
 }
 ```
 
-## With Konfig Library
+## Option: Konfig Library
 
 ```kotlin
 import com.natpryce.konfig.*
@@ -96,21 +98,18 @@ val config = EnvironmentVariables()
 
 val appConfig = AppConfig(
     database = DatabaseConfig(
-        url = config.getOrNull(Key("DATABASE_URL", stringType))
-            ?: "jdbc:postgresql://localhost:5432/myapp"
+        url = config[Key("DATABASE_URL", stringType)] // throws Misconfiguration at startup if missing
     ),
     kafka = KafkaConfig(
-        brokers = config.getOrNull(Key("KAFKA_BROKERS", stringType))
-            ?: "localhost:9092"
+        brokers = config[Key("KAFKA_BROKERS", stringType)]
     ),
     azure = AzureConfig(
-        issuer = config.getOrNull(Key("AZURE_OPENID_CONFIG_ISSUER", stringType))
-            ?: "http://localhost:8080/azuread"
+        issuer = config[Key("AZURE_OPENID_CONFIG_ISSUER", stringType)]
     )
 )
 ```
 
-## Alternative: Sealed Interface Pattern (navikt/hotlibs)
+## Option: Sealed Interface Pattern (navikt/hotlibs)
 
 Production pattern from [navikt/hotlibs](https://github.com/navikt/hotlibs) supporting multiple cluster types:
 

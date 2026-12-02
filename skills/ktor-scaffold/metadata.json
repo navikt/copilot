@@ -1,14 +1,14 @@
 {
-  "description": "Scaffold et nytt Ktor-prosjekt med Kotliquery, Flyway, Koin og Nais-konfigurasjon",
+  "description": "Scaffold et nytt Ktor-prosjekt med database, migreringer, DI og Nais-konfigurasjon",
   "domain": "backend",
-  "tags": ["kotlin", "ktor", "scaffold", "nais", "kotliquery"],
+  "tags": ["kotlin", "ktor", "scaffold", "nais"],
   "examples": [
     {
       "prompt": "Scaffold en ny Ktor-tjeneste for dp-behandling med database og Kafka",
       "scenario": "Ny tjeneste med full stack"
     },
     {
-      "prompt": "Lag boilerplate for en Ktor API med Kotliquery og Flyway",
+      "prompt": "Lag boilerplate for en Ktor API med database og migreringer",
       "scenario": "API-tjeneste med database"
     }
   ]
