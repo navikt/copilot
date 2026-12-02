@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import PriserPage from "./page";
+import { ModelPricingTables } from "./model-pricing-tables";
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/priser",
@@ -75,7 +76,7 @@ describe("prissiden", () => {
   });
 
   it("viser kampanjepris og cache write for synlige modeller", () => {
-    render(<PriserPage />);
+    render(<ModelPricingTables asOfDate="2026-12-02" />);
 
     const promotion = screen.getByText("Kampanjepris t.o.m. 31. desember 2026");
     expect(promotion.closest("td")).toHaveAccessibleName(
@@ -89,5 +90,27 @@ describe("prissiden", () => {
     expect(within(radFor("GPT-6 Sol (Default, ≤ 272K)")).getByText("$2.50")).toBeInTheDocument();
     expect(within(radFor("GPT-6 Sol (Long context, 272K)")).getByText("$5.00")).toBeInTheDocument();
     expect(within(radFor("GPT-5.3-Codex (Default)")).getByText("—")).toBeInTheDocument();
+  });
+
+  it("bytter til ordinær pris dagen etter utløpt kampanje når den er oppgitt, og merker modeller uten", () => {
+    const { rerender } = render(<ModelPricingTables asOfDate="2026-12-01" />);
+
+    const carbonBefore = radFor("Gemini 4 Carbon (Default)");
+    expect(within(carbonBefore).getByText("Kampanjepris t.o.m. 1. desember 2026")).toBeInTheDocument();
+    expect(within(carbonBefore).getByText("$2.00")).toBeInTheDocument();
+    expect(within(carbonBefore).getByText("$10.00")).toBeInTheDocument();
+
+    rerender(<ModelPricingTables asOfDate="2026-12-02" />);
+
+    const carbonAfter = radFor("Gemini 4 Carbon (Default)");
+    expect(within(carbonAfter).queryByText(/Kampanje/)).toBeNull();
+    expect(within(carbonAfter).getByText("$4.00")).toBeInTheDocument();
+    expect(within(carbonAfter).getByText("$0.20")).toBeInTheDocument();
+    expect(within(carbonAfter).getByText("$20.00")).toBeInTheDocument();
+
+    const argonAfter = radFor("Gemini 4 Argon (Default)");
+    expect(within(argonAfter).getByText("Kampanje utløpt, ordinær pris ikke oppgitt")).toBeInTheDocument();
+    expect(within(argonAfter).getByText("$2.00")).toBeInTheDocument();
+    expect(within(argonAfter).getByText("$10.00")).toBeInTheDocument();
   });
 });
