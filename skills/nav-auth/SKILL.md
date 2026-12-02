@@ -1,6 +1,6 @@
 ---
 name: nav-auth
-description: Oversikt over Entra ID, ID-porten og Maskinporten i Nais, tokenvalidering via Texas og M2M-sjekk av azp. Bruk tokenx-auth for TokenX.
+description: Oversikt over Entra ID, ID-porten og Maskinporten i Nais, tokenvalidering via Texas og autorisering av bruker- og M2M-tokener. Bruk tokenx-auth for TokenX.
 license: MIT
 compatibility: Application on Nais with authentication needs
 metadata:
@@ -32,9 +32,6 @@ curl -s "https://login.microsoftonline.com/nav.no/.well-known/openid-configurati
 # Check auth env var names in pod (works with distroless/Chainguard, values hidden)
 kubectl get pod <pod> -n <namespace> -o jsonpath='{range .spec.containers[0].env[*]}{.name}{"\n"}{end}' | grep -E 'AZURE|TOKEN_X|IDPORTEN'
 # Or use Nais Console: https://console.nav.cloud.nais.io -> App -> Env vars
-
-# Test if JWKS endpoint is reachable
-curl -s "$AZURE_OPENID_CONFIG_JWKS_URI" | jq '.keys | length'
 ```
 
 ## Authentication Types
@@ -54,7 +51,7 @@ azure:
 
 **Environment Variables** (auto-injected): `AZURE_APP_CLIENT_ID`, `AZURE_APP_PRE_AUTHORIZED_APPS`, plus the Texas endpoints `NAIS_TOKEN_ENDPOINT`, `NAIS_TOKEN_EXCHANGE_ENDPOINT`, `NAIS_TOKEN_INTROSPECTION_ENDPOINT`. Never read `AZURE_APP_CLIENT_SECRET` or JWKS yourself.
 
-**Kotlin/Ktor**: validate the token through Texas (see [Token Validation and Machine Tokens](#token-validation-and-machine-tokens)), then check `azp` and `roles`.
+**Kotlin/Ktor**: validate the token through Texas (see [Token Validation](#token-validation)), then authorize by token type (see [Authorization](#authorization)). A user endpoint requires a user token. An M2M endpoint requires an app token (`idtyp == "app"`) with an approved `azp` and role.
 
 **TypeScript/Next.js with `@navikt/oasis`**:
 
@@ -62,19 +59,22 @@ azure:
 import { validateAzureToken } from "@navikt/oasis";
 
 export async function GET(request: Request) {
-  const token = getToken(request);
+  const token = getBearerToken(request);
   if (!token) return new Response("Unauthorized", { status: 401 });
 
+  // Checks signature, issuer, audience and expiry against Entra ID's JWKS
   const validation = await validateAzureToken(token);
-  if (!validation.ok) return new Response("Forbidden", { status: 403 });
+  if (!validation.ok) return new Response("Unauthorized", { status: 401 });
 
-  const userId = validation.payload.sub;
-  return Response.json({ userId });
+  // User endpoint: reject app (M2M) tokens
+  if (validation.payload.idtyp === "app") return new Response("Forbidden", { status: 403 });
+
+  return Response.json({ userId: validation.payload.NAVident });
 }
 
-function getToken(request: Request): string | null {
-  const auth = request.headers.get("Authorization");
-  return auth?.replace("Bearer ", "") ?? null;
+function getBearerToken(request: Request): string | null {
+  const match = request.headers.get("Authorization")?.match(/^Bearer (\S+)$/);
+  return match?.[1] ?? null;
 }
 ```
 
@@ -129,7 +129,7 @@ export async function GET(request: Request) {
 }
 ```
 
-> **Note**: Texas caches exchanged tokens. Entra ID OBO also goes through `NAIS_TOKEN_EXCHANGE_ENDPOINT` with `identity_provider: "entra_id"` and target `"api://dev-gcp.namespace.app-name/.default"` ([docs](https://doc.nais.io/auth/entra-id/how-to/consume-obo/)).
+> **Note**: Texas caches exchanged tokens. Entra ID OBO also goes through `NAIS_TOKEN_EXCHANGE_ENDPOINT` with `identity_provider: "entra_id"` and target `"<cluster>:<namespace>:<app>"`. The older form `"api://<cluster>.<namespace>.<app>/.default"` also works ([docs](https://doc.nais.io/auth/entra-id/how-to/consume-obo/)).
 
 ### 3. ID-porten (Citizens)
 
@@ -143,7 +143,7 @@ idporten:
     level: Level4 # or Level3
 ```
 
-ID-porten sidecar handles authentication. Application receives validated JWT with fødselsnummer in claims.
+The login proxy handles the login flow and forwards the user's token in the `Authorization` header. It does not validate the token for you: the app must validate every request through Texas introspection with `identity_provider: "idporten"`, or with `validateIdportenToken` from `@navikt/oasis` ([docs](https://doc.nais.io/auth/explanations/#login-proxy)). Check `acr` if you require a security level. `pid` is the fødselsnummer: never log it.
 
 ### 4. Maskinporten (External Organizations)
 
@@ -157,108 +157,76 @@ maskinporten:
       - name: "nav:example/scope"
 ```
 
-## Token Validation and Machine Tokens
+To expose an API to external organizations, validate the incoming token through Texas introspection with `identity_provider: "maskinporten"`. Texas checks the signature, issuer and expiry, not `scope` and not `aud`. The app must check that `scope` contains the scope the endpoint requires, and that `aud` matches if the API is audience-restricted ([docs](https://doc.nais.io/auth/maskinporten/how-to/secure/)).
 
-Validate inbound tokens through Texas instead of fetching JWKS and checking signatures yourself ([reference](https://doc.nais.io/auth/reference/#texas)):
+## Token Validation
+
+Validate inbound tokens through Texas ([reference](https://doc.nais.io/auth/reference/#texas)). Texas handles JWKS rotation. If you use a local validator instead (`@navikt/oasis`, `token-support`), it must support key rotation. Never write your own.
 
 ```kotlin
-// POST {"identity_provider": "entra_id", "token": token} to NAIS_TOKEN_INTROSPECTION_ENDPOINT.
-// identity_provider is "tokenx", "idporten" or "entra_id" depending on who issued the token.
-val result: Map<String, Any?> = httpClient.post(System.getenv("NAIS_TOKEN_INTROSPECTION_ENDPOINT")) {
-    contentType(ContentType.Application.Json)
-    setBody(mapOf("identity_provider" to "entra_id", "token" to token))
-}.body() // expectSuccess = true: a Texas error throws and gives 5xx, never 401 or 200
+// One identity provider per route, hardcoded. Never take it from the request.
+const val IDENTITY_PROVIDER = "entra_id" // "tokenx", "idporten" or "maskinporten" on other routes
 
-if (result["active"] != true) return null // reject: expired, wrong issuer, bad signature
-// The claims are in result; check azp and roles (below) before granting access.
+// httpClient is created with expectSuccess = true: a Texas error (4xx, 5xx, network) throws and gives 5xx
+suspend fun introspect(authorization: String?): Map<String, Any?>? {
+    val token = authorization?.removePrefix("Bearer ")?.takeIf { authorization.startsWith("Bearer ") && it.isNotBlank() }
+        ?: return null // missing or malformed header: 401, Texas is not called
+    val result: Map<String, Any?> = httpClient.post(System.getenv("NAIS_TOKEN_INTROSPECTION_ENDPOINT")) {
+        contentType(ContentType.Application.Json)
+        setBody(mapOf("identity_provider" to IDENTITY_PROVIDER, "token" to token))
+    }.body()
+    return result.takeIf { it["active"] == true } // active: false gives 401
+}
 ```
 
-- The response is always HTTP 200: `active: true` with the claims, or `active: false` with `error`.
-- Texas checks the signature and standard claims. Your app still checks `azp`, `roles` or `groups`.
-- Never log the token or the whole response. Log `error` and claims you need.
+- For a valid or invalid token Texas answers 200: `active: true` with the claims, or `active: false` with `error`. Other status codes (such as 415 or 422) mean a bad request or Texas failure; with `expectSuccess = true` they throw.
+- Texas checks the signature and standard claims. Your app still authorizes: see below, and `scope` for Maskinporten.
+- Never log the token, the whole response, or claims that identify a person (`NAVident`, `name`, `pid`). Log `error`.
 
-Machine tokens (no user) come from `NAIS_TOKEN_ENDPOINT`: `identity_provider: "entra_id"` with target `"api://<cluster>.<namespace>.<app>/.default"` ([docs](https://doc.nais.io/auth/entra-id/how-to/consume-m2m/)), or `identity_provider: "maskinporten"` with target set to the scope ([docs](https://doc.nais.io/auth/maskinporten/how-to/consume/)).
+Machine tokens for outbound calls come from `NAIS_TOKEN_ENDPOINT`: `identity_provider: "entra_id"` with target `"<cluster>:<namespace>:<app>"` ([docs](https://doc.nais.io/auth/entra-id/how-to/consume-m2m/)), or `identity_provider: "maskinporten"` with target set to the scope ([docs](https://doc.nais.io/auth/maskinporten/how-to/consume/)).
 
-**TypeScript/Next.js with `@navikt/oasis`** (validates through Texas):
+**TypeScript/Next.js with `@navikt/oasis`**: oasis validates locally against the provider's JWKS, not through Texas. Validate first, then read claims. `parseAzureUserToken` only decodes the token and must never be the only check.
 
 ```typescript
-import { validateToken, parseAzureUserToken } from "@navikt/oasis";
+import { validateAzureToken, parseAzureUserToken } from "@navikt/oasis";
 
-// Simple validation (any issuer configured in Nais)
-const validation = await validateToken(token);
-if (!validation.ok) {
-  return new Response("Invalid token", { status: 401 });
-}
+const validation = await validateAzureToken(token);
+if (!validation.ok) return new Response("Unauthorized", { status: 401 });
 
-// Azure-specific validation with user info parsing
-const azure = await parseAzureUserToken(token);
-if (!azure.ok) {
-  return new Response("Invalid Azure token", { status: 401 });
-}
-
-const { name, NAVident, preferred_username } = azure;
-console.log(`User: ${name} (${NAVident})`);
+// Safe to parse only after validation succeeded
+const user = parseAzureUserToken(token);
+if (!user.ok) return new Response("Forbidden", { status: 403 }); // not a user token
 ```
 
-## Authorization Patterns
+## Authorization
 
-### Role-based access control
+Entra ID issues two kinds of tokens ([claims](https://doc.nais.io/auth/entra-id/reference/#claims)):
+
+- **User token** (OBO or login): has `NAVident` and `groups`. Has no `roles`.
+- **App token** (M2M): has `idtyp == "app"` and `roles`. Has no `NAVident`.
+
+Decide per endpoint which kind it accepts, and reject the other:
 
 ```kotlin
-fun Route.requireRole(role: String, build: Route.() -> Unit): Route {
-    val route = createChild(object : RouteSelector() {
-        override fun evaluate(context: RoutingResolveContext, segmentIndex: Int) = RouteSelectorEvaluation.Constant
-    })
+// claims = the map from introspect() above
+fun isAppToken(claims: Map<String, Any?>) = claims["idtyp"] == "app"
 
-    route.intercept(ApplicationCallPipeline.Features) {
-        val principal = call.principal<JWTPrincipal>()
-        val roles = principal?.payload?.getClaim("roles")?.asList(String::class.java) ?: emptyList()
+// User endpoint: require a user token and check groups
+fun authorizeUser(claims: Map<String, Any?>, requiredGroup: String): Boolean =
+    !isAppToken(claims) &&
+        claims["NAVident"] is String &&
+        (claims["groups"] as? List<*>)?.contains(requiredGroup) == true
 
-        if (!roles.contains(role)) {
-            call.respond(HttpStatusCode.Forbidden, "Missing required role: $role")
-            finish()
-        }
-    }
-
-    route.build()
-    return route
-}
-
-// Usage
-authenticate("azureAd") {
-    requireRole("admin") {
-        post("/api/admin/users") {
-            // Only accessible with admin role
-        }
-    }
-}
+// M2M endpoint: require an app token from a pre-authorized app with the role
+fun authorizeApp(claims: Map<String, Any?>, preAuthorizedClientIds: Set<String>, requiredRole: String): Boolean =
+    isAppToken(claims) &&
+        claims["azp"] in preAuthorizedClientIds && // from AZURE_APP_PRE_AUTHORIZED_APPS
+        (claims["roles"] as? List<*>)?.contains(requiredRole) == true
 ```
 
-## Machine-to-Machine (M2M) Validation
-
-When accepting Entra ID M2M tokens (`sub == oid`), always validate `azp` against `AZURE_APP_PRE_AUTHORIZED_APPS`:
-
-```kotlin
-// ✅ Correct — validate azp against pre-authorized apps
-validate { credentials ->
-    if (!erMaskinTilMaskin(credentials)) return@validate null
-
-    val azpClaim = credentials.payload.getClaim("azp").asString()
-    val preAuthorizedApp = preAuthorizedApps
-        .firstOrNull { it.clientId == azpClaim }
-        ?: return@validate null  // reject unknown callers
-
-    JWTPrincipal(credentials.payload)
-}
-
-// ❌ Wrong — accepts ANY app in the Entra ID tenant
-validate { credentials ->
-    if (!erMaskinTilMaskin(credentials)) return@validate null
-    JWTPrincipal(credentials.payload)  // no azp check!
-}
-```
-
-Cross-check auth code against `.nais/nais.yaml` `accessPolicy.inbound.rules` — every app allowed at network level should also be validated at token level.
+- Check `azp` against `AZURE_APP_PRE_AUTHORIZED_APPS`. Without it, any app in the tenant that gets a token for your app is accepted.
+- When a user is present, use the user's token (OBO). Never fall back to an M2M token: that loses the user's access control.
+- Cross-check auth code against `.nais/nais.yaml` `accessPolicy.inbound.rules`. Every app allowed at network level should also be validated at token level.
 
 ## Testing
 
@@ -307,7 +275,7 @@ describe("auth middleware", () => {
   it("should accept valid Azure token", async () => {
     vi.mocked(validateAzureToken).mockResolvedValue({
       ok: true,
-      payload: { sub: "user-123", aud: "client-id" },
+      payload: { sub: "user-123", aud: "client-id", NAVident: "Z999999" },
     });
 
     const response = await GET(mockRequest("valid-token"));
@@ -322,7 +290,7 @@ describe("auth middleware", () => {
     });
 
     const response = await GET(mockRequest("invalid-token"));
-    expect(response.status).toBe(403);
+    expect(response.status).toBe(401);
   });
 });
 ```
@@ -333,14 +301,14 @@ describe("auth middleware", () => {
 |---------|----------|
 | "Invalid audience" | Verify `AZURE_APP_CLIENT_ID` matches expected audience |
 | "Token expired" | Implement token refresh; check system time sync |
-| TokenX exchange fails | Check access policies, that target has TokenX enabled, and that `target` is `cluster:namespace:app` |
+| TokenX exchange fails | Check access policies, that target has TokenX enabled, and that `target` is `<cluster>:<namespace>:<app>` |
 | Texas returns 5xx or is unreachable | Fail the request with 5xx; never accept the token |
 
 ## Gotchas
 
 - `accessPolicy` and auth validation must match — drift means dead code or missing rules
 - Texas caches exchanged tokens — don't add your own cache layer
-- Entra ID M2M tokens have `sub == oid` — detect this to apply `azp` validation
+- Entra ID M2M tokens have `idtyp == "app"` and `roles`; user tokens have `NAVident` and `groups`. Do not use `sub == oid` to tell them apart
 - TokenX audience format differs from Entra ID OBO (`cluster:ns:app` vs `api://.../.default`)
 - Never log full JWT tokens — only log claims you need for debugging
 
@@ -350,6 +318,9 @@ describe("auth middleware", () => {
 
 - Validate every inbound token through Texas introspection and accept only `active: true`
 - Validate `azp` against pre-authorized apps for M2M tokens
+- Reject app tokens on user endpoints and user tokens on M2M endpoints
+- Check `scope` on Maskinporten tokens
+- Texas handles JWKS rotation; local validators must support key rotation
 - Cross-check auth code against `.nais/` accessPolicy inbound rules
 - Use HTTPS only for token transmission
 - Define explicit `accessPolicy` for authenticated services

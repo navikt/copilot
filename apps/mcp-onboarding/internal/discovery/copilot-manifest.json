@@ -823,7 +823,7 @@
       "displayName": "nav-auth",
       "description": "Entra ID, TokenX, ID-porten, Maskinporten og JWT-validering for Nav-applikasjoner",
       "filePath": "skills/nav-auth/SKILL.md",
-      "contentHash": "91eb3bbbc5e4ff1b10783dc8a2b30446e12712fcb75490c108726303b54a66be",
+      "contentHash": "dc09d2c4665fcac8ede9af7ef14c7f92aef0ad4786b04638994d0c920f15f247",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nav-auth/SKILL.md"
     },
@@ -1151,7 +1151,7 @@
       "displayName": "tokenx-auth",
       "description": "Tjeneste-til-tjeneste-autentisering med TokenX token exchange i Nais",
       "filePath": "skills/tokenx-auth/SKILL.md",
-      "contentHash": "000323763d97a6b2d4b10faef7f13e6f3d210283b41ddb4babe5fdf25f2ae760",
+      "contentHash": "7fea83be8f90e086c080b724ed6b1caf037f122b7e2d1fd659e564614a172759",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/tokenx-auth/SKILL.md"
     },

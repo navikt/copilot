@@ -91,11 +91,13 @@ class UserServiceClient(
     private val userServiceUrl: String
 ) {
     suspend fun getUser(userId: String, userToken: String): User {
+        // userId comes from the request: encode it so it cannot change the path
+        val encodedId = userId.encodeURLPathPart()
         // NAIS_CLUSTER_NAME is injected by Nais, e.g. "dev-gcp" or "prod-gcp"
         val target = "${System.getenv("NAIS_CLUSTER_NAME")}:team-user:user-service"
         val exchangedToken = texas.exchange(userToken, target)
 
-        return httpClient.get("$userServiceUrl/api/users/$userId") {
+        return httpClient.get("$userServiceUrl/api/users/$encodedId") {
             bearerAuth(exchangedToken)
         }.body()
     }
@@ -104,7 +106,7 @@ class UserServiceClient(
 
 ## 4. Validating Inbound Tokens
 
-POST the token to `NAIS_TOKEN_INTROSPECTION_ENDPOINT` ([docs](https://doc.nais.io/auth/tokenx/how-to/secure/)). The response is always HTTP 200: `active: true` with the token's claims, or `active: false` with an `error`.
+POST the token to `NAIS_TOKEN_INTROSPECTION_ENDPOINT` ([docs](https://doc.nais.io/auth/tokenx/how-to/secure/)). For a valid or invalid token the response is HTTP 200: `active: true` with the token's claims, or `active: false` with an `error`. Other status codes mean a bad request or a Texas failure.
 
 Texas checks the signature, `iss`, `aud` (your TokenX client id), `exp`, `iat` and `nbf`. Your app must still check:
 
@@ -167,7 +169,10 @@ fun main() {
             authenticate("tokenx") {
                 get("/api/users/{id}") {
                     val principal = call.principal<TokenXPrincipal>()!!
-                    call.respond(userServiceClient.getUser(call.parameters["id"]!!, principal.token))
+                    val id = call.parameters["id"] ?: return@get call.respond(HttpStatusCode.BadRequest)
+                    // The user may only read their own data (no IDOR). Adjust if your API has other rules.
+                    if (id != principal.claims["pid"]) return@get call.respond(HttpStatusCode.Forbidden)
+                    call.respond(userServiceClient.getUser(id, principal.token))
                 }
             }
         }
