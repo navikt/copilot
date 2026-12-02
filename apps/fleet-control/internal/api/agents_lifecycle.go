@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -76,7 +77,7 @@ func (d *DB) insertProfileGeneration(ctx context.Context, c caller, m ObjectMeta
 				return auditV1(ctx, tx, c, "metadata_updated", "AgentProfile", ns, name, nil, map[string]any{"labels": m.Labels, "annotations": m.Annotations})
 			}
 		}
-		if err := blockedContent(ctx, tx, "agent_profile_generations", ns, name, hashes); err != nil {
+		if err := blockedProfileContent(ctx, tx, ns, name, hashes); err != nil {
 			return err
 		}
 		if err := releaseExpiredClientIDs(ctx, tx, spec.Identity.EntraClientID); err != nil {
@@ -158,6 +159,9 @@ func (d *DB) grantProfile(ctx context.Context, c caller, ns, name string, gen in
 			// Before the expiry check: only a grant in this generation may write an approval_expired row.
 			return conflict("serverRef", ReasonGrantNotInGeneration, "generation %d grants nothing on %s", gen, ref.key())
 		}
+		if err = approvableProfileAfterRevoke(ctx, tx, row, g.CreatedAt); err != nil {
+			return err
+		}
 		now, err := txNow(ctx, tx)
 		if err != nil {
 			return err
@@ -169,12 +173,22 @@ func (d *DB) grantProfile(ctx context.Context, c caller, ns, name string, gen in
 			return auditV1(ctx, tx, c, "approval_expired", "AgentProfile", ns, name, &gen, map[string]any{"outcome": "expired", "server": ref.key(), "contentHash": want, "expiresAt": g.pendingExpiresAt()})
 		}
 		switch {
-		case want != hash || !strings.HasPrefix(hash, canon.Prefix):
+		case want != hash || !strings.HasPrefix(hash, canon.Prefix) || !strings.HasPrefix(g.Hash, canon.Prefix):
 			return conflict("contentHash", ReasonContentHashMismatch, "contentHash does not match the grant on %s", ref.key())
 		case g.SubKind != "User" || g.SubOid == nil:
 			return stErr(http.StatusForbidden, ReasonSubmitterNotPerson, "the pending generation has no person as submitter; a person must submit it again")
 		case *g.SubOid == c.Oid || g.SubName == c.Ident:
 			return stErr(http.StatusForbidden, ReasonSelfApproval, "the submitter cannot grant access to their own profile")
+		}
+		hashes, err := canon.Hashes(g.Spec)
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(hashes, g.Hash) {
+			hashes = append(hashes, g.Hash)
+		}
+		if err = blockedProfileContent(ctx, tx, ns, name, hashes); err != nil {
+			return err
 		}
 		// FOR SHARE waits for, and blocks, a concurrent server write.
 		if _, err = tx.Exec(ctx, `SELECT 1 FROM servers WHERE namespace = $1 AND name = $2 FOR SHARE`, ref.Namespace, ref.Name); err != nil {
@@ -246,8 +260,83 @@ func (d *DB) grantProfile(ctx context.Context, c caller, ns, name string, gen in
 	return err
 }
 
+// blockedProfileContent is 422 when any of hashes matches a blocked or revoked
+// generation on this profile. Every revoke of a profile blocks its content;
+// older rows without blocked=true, with a non-v1 hash (e.g. migrated v0:), or
+// with an empty/unparseable spec_hash fail closed.
+func blockedProfileContent(ctx context.Context, tx pgx.Tx, ns, name string, hashes []string) error {
+	errBlocked := invalid("spec", "this content is blocked and can never be published again").because(ReasonContentBlocked)
+	if len(hashes) == 0 || slices.Contains(hashes, "") {
+		return errBlocked
+	}
+	rows, err := tx.Query(ctx, `SELECT g.spec_hash, g.spec::text FROM agent_profile_generations g
+		JOIN agent_profile_resources r ON r.namespace = g.namespace AND r.name = g.name
+		WHERE g.namespace = $1 AND g.name = $2
+		  AND (g.blocked OR g.revoked_at IS NOT NULL OR (r.revoked AND (g.generation = r.published_generation OR r.published_generation IS NULL)))`, ns, name)
+	if err != nil {
+		return err
+	}
+	type blockedRow struct {
+		Hash string
+		Spec string
+	}
+	list, err := pgx.CollectRows(rows, pgx.RowToStructByPos[blockedRow])
+	if err != nil {
+		return err
+	}
+	for _, b := range list {
+		if b.Hash == "" || slices.Contains(hashes, b.Hash) {
+			return errBlocked
+		}
+		if !strings.HasPrefix(b.Hash, canon.Prefix) {
+			var spec AgentProfileSpec
+			if err = json.Unmarshal([]byte(b.Spec), &spec); err != nil {
+				return errBlocked
+			}
+			spec, err = validateProfileSpec(spec)
+			if err != nil {
+				return errBlocked
+			}
+			legacyHashes, err := canon.Hashes(spec)
+			if err != nil || len(legacyHashes) == 0 {
+				return errBlocked
+			}
+			for _, lh := range legacyHashes {
+				if slices.Contains(hashes, lh) {
+					return errBlocked
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// approvableProfileAfterRevoke refuses pending generations created at or before
+// the latest revocation. It does not rely on revoke clearing pending_generation:
+// rows written by older versions may still carry a pre-revoke pending generation
+// or have revoked=true without revoked_at on the revoked generation, and both
+// fail closed.
+func approvableProfileAfterRevoke(ctx context.Context, tx pgx.Tx, row profileRow, created time.Time) error {
+	var after bool
+	if err := tx.QueryRow(ctx, `SELECT CASE
+		WHEN $4 AND ($5::int IS NULL OR NOT EXISTS (
+			SELECT 1 FROM agent_profile_generations
+			WHERE namespace = $1 AND name = $2 AND generation = $5 AND revoked_at IS NOT NULL
+		)) THEN false
+		WHEN $4 THEN COALESCE($3 > max(revoked_at), false)
+		ELSE COALESCE($3 > max(revoked_at), true)
+	END FROM agent_profile_generations WHERE namespace = $1 AND name = $2`, row.NS, row.Name, created, row.Revoked, row.Published).Scan(&after); err != nil {
+		return err
+	}
+	if after {
+		return nil
+	}
+	return conflict("generation", ReasonProfileRevoked, "profile was revoked; submit a new generation to restart it")
+}
+
 // revokeProfileV1 revokes the whole published profile, or with ref only
-// that grant. Final for the generation: a restart is a new submission.
+// that grant. Every full revoke blocks the generation and clears any pending
+// generation: a restart is a new submission with different content.
 func (d *DB) revokeProfileV1(ctx context.Context, c caller, by, ns, name, reason string, ref *TypedRef) error {
 	return pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
 		row, err := scanProfileRow(tx.QueryRow(ctx, `SELECT `+profileRowCols+` FROM agent_profile_resources r WHERE r.namespace = $1 AND r.name = $2 FOR UPDATE`, ns, name))
@@ -277,13 +366,13 @@ func (d *DB) revokeProfileV1(ctx context.Context, c caller, by, ns, name, reason
 			}
 			return auditV1(ctx, tx, c, "agent_profile_access_revoked", "AgentProfile", ns, name, row.Published, map[string]any{"reason": reason, "server": ref.key()})
 		}
-		if _, err := tx.Exec(ctx, `UPDATE agent_profile_resources SET revoked = true, published_client_id = NULL WHERE namespace = $1 AND name = $2`, ns, name); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE agent_profile_resources SET revoked = true, pending_generation = NULL, published_client_id = NULL WHERE namespace = $1 AND name = $2`, ns, name); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE agent_profile_generations SET revoked_at = now() WHERE namespace = $1 AND name = $2 AND generation = $3`, ns, name, *row.Published); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE agent_profile_generations SET revoked_at = clock_timestamp(), blocked = true WHERE namespace = $1 AND name = $2 AND generation = $3`, ns, name, *row.Published); err != nil {
 			return err
 		}
-		return auditV1(ctx, tx, c, "agent_profile_revoked", "AgentProfile", ns, name, row.Published, map[string]any{"reason": reason, "by": by})
+		return auditV1(ctx, tx, c, "agent_profile_revoked", "AgentProfile", ns, name, row.Published, map[string]any{"reason": reason, "blocked": true, "by": by})
 	})
 }
 

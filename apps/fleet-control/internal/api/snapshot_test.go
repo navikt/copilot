@@ -252,6 +252,53 @@ func TestHandlers(t *testing.T) {
 	}
 }
 
+type blockingPublishStore struct {
+	*fakeStore
+	fallbackCtxErr error
+	fallbackHasDL  bool
+}
+
+func (b *blockingPublishStore) Publish(ctx context.Context, _ string, _ func(string, []model.Server, *model.Snapshot) (*model.Snapshot, error)) (*model.Snapshot, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func (b *blockingPublishStore) LatestSnapshot(ctx context.Context, kind string) (*model.Snapshot, error) {
+	b.fallbackCtxErr = ctx.Err()
+	_, b.fallbackHasDL = ctx.Deadline()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return b.fakeStore.LatestSnapshot(ctx, kind)
+}
+
+func TestResolveFallbackUsesFreshContext(t *testing.T) {
+	stored, err := buildSnapshot("routes", testServers(2), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bs := &blockingPublishStore{
+		fakeStore: &fakeStore{snapshots: map[string]*model.Snapshot{"routes": stored}},
+	}
+	srv := newServer()
+	srv.publishTimeout = 20 * time.Millisecond
+	srv.store.Store(&storeBox{bs})
+
+	rec := get(t, srv.routes(testAuthz(t), "", nil, nil), "/internal/v1/snapshots/routes", "")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "s1") {
+		t.Fatalf("fallback after publish timeout: %d %s", rec.Code, rec.Body)
+	}
+	if bs.fallbackCtxErr != nil {
+		t.Errorf("fallback ctx was already done: %v", bs.fallbackCtxErr)
+	}
+	if !bs.fallbackHasDL {
+		t.Error("fallback ctx must have a deadline")
+	}
+	if srv.lastGood["routes"].Load() == nil {
+		t.Error("stored fallback must become lastGood")
+	}
+}
+
 // A revoke must reach the gateway even when it removes the last live route:
 // the route stays in the snapshot as disabled, never silently dropped (#2688).
 func TestRevokedRoutesStayDisabled(t *testing.T) {
