@@ -18,9 +18,13 @@ Save both arms' `kotlin.instructions.md` and the new skill under `treatment/` wi
 ## Fixtures
 
 - `kotlin/cursor-debug`, `kotlin/status-feature`, `kotlin/token-cache`: `prepare.py <task> <out> --model <model> --effort <effort> --skills`, agent `@nav-pilot` (no `--direct-worker`), scored with `check.py`.
-- `review` suite, `cr-kotlin` (`scripts/nav-pilot-golden.sh`, `run_pass_code_review`), scored by its own checks cr1–cr3.
+- `review` suite, `cr-kotlin` (`scripts/nav-pilot-golden.sh`, `run_pass_code_review`), scored by its own checks cr1–cr3. Both arms get every repo skill through the harness's `--skills` flag (#3223):
 
-**cr-kotlin runs without skills.** The golden harness installs one agent and every instruction, no skills (`scripts/nav-pilot-golden.sh`, "WHAT THE SCRATCH WORKSPACE CONTAINS"). Arm B on cr-kotlin therefore measures the thinned file on its own, the case where a user has not installed the skill (#3175, principle 5). This is deliberate: it is the fallback the split must not break. Adding skills to the golden harness is a separate change.
+  ```sh
+  scripts/nav-pilot-golden.sh --agent code-review --only cr1,cr2,cr3 --skills --model <model> --effort <effort> --repeat 1
+  ```
+
+  One `--repeat 1` call per attempt, interleaved with the other arm. #3223 must be merged before the run.
 
 **Spring is unmeasured.** All three Kotlin fixtures are Ktor, and cr-kotlin is a plain repository class. Moving the Spring examples is not covered by this run. Option for later: a fourth fixture `kotlin/spring-feature`, the `status-feature` task on Spring Boot with the same controls. It needs a pinned Spring Boot Gradle build and a warmed cache volume, about the size of `token-cache`. Not built in this PR.
 
@@ -40,7 +44,7 @@ Per attempt:
 1. **Acceptance:** `check.py` status `completed` for Kotlin fixtures; cr1–cr3 pass for cr-kotlin.
 2. **Credits:** sum of `total_nano_aiu / 1e9` over the session's `assistant_usage_events` (`usage.psv`), subagents included, as in `scripts/benchmark-summary.py`.
 3. **Opened:** read from the session's `events.jsonl`, kept with the attempt:
-   - skill opened: a `skill.invoked` event whose `data.name` is the new skill (the event nav-pilot counts in `cli/nav-pilot/internal/cli/session_metrics.go`), or a `tool.execution_start` whose arguments name a path under `.github/skills/<skill>/`;
+   - skill opened: a `skill.invoked` event whose `data.name` is the new skill (`kotlin-patterns`) (the event nav-pilot counts in `cli/nav-pilot/internal/cli/session_metrics.go`), or a `tool.execution_start` whose arguments name a path under `.github/skills/<skill>/`;
    - instructions opened: a `tool.execution_start` whose arguments name `kotlin.instructions.md`.
    Copilot can also inject a scoped instruction file without a tool call. That is not visible as "opened"; record it as unknown, not as no.
 
@@ -51,8 +55,25 @@ Keep the transcripts this time. The comment-rule run deleted them and could not 
 T1 goes ahead if, per model, all three hold:
 
 - B's acceptance passes (Kotlin fixtures plus cr-kotlin) are at most 1 below A's;
-- B's median credits per attempt are at most 10 % above A's, per fixture;
-- in B, the skill or its examples are opened in at least one Kotlin attempt per fixture where A opened the instruction file.
+- B's median credits per attempt are at most 20 % above A's, per fixture (derivation below);
+- in B, the skill is opened (`skill.invoked`, or a tool path under `.github/skills/kotlin-patterns/`) in at least 1 attempt per Kotlin fixture. A cannot be compared here, because Copilot injects the instruction file without a tool call.
+
+**Why 20 %.** The same configuration run twice already differs this much in median credits:
+
+| Configuration | Run 1 | Run 2 | Median difference |
+| --- | --- | --- | ---: |
+| Sol, `token-cache` (`2026-10-12-kotlin-ts-pilot/`, rounds 1 and 2, n=3 each) | 24.92, 29.17, 25.35: median 25.35 | 24.65, 22.03, 23.18: median 23.18 | 25.35 / 23.18 - 1 = 9.4 % |
+| Sol 6.1 low, `cr-kotlin` (`2026-10-07-review-suite/`, n=10; `2026-10-12-sol61-rerun/`, n=5) | median 6.79 | median 5.95 | 6.79 / 5.95 - 1 = 14.1 % |
+
+The largest observed noise is 14.1 %, at n=5 to 10. This run uses n=3 to 5, so the noise is at least as large. 20 % is the largest observed noise rounded up, leaving about 6 points for the smaller n. Credits per attempt are summed from `total_nano_aiu / 1e9` in each run's `usage.psv`.
+
+## Invalid attempts
+
+Set before the run:
+
+- `untestable` from `check.py` (an evaluator `RuntimeError`), a CLI failure (non-zero exit with no candidate) and a timeout count as invalid. They are not rerun.
+- Only an infrastructure error (Docker, network or Copilot service error before the agent acted) gets a rerun, at most 1 per attempt. Log every rerun in `reruns.psv` with the attempt, cause and both session IDs.
+- Report invalid attempts separately; they count neither as pass nor as fail. If more than 20 % of a cell (model × arm × fixture) is invalid, that cell gives no conclusion, and the decision rule for that model is not met.
 
 With n=3 to 5, a pass count cannot separate the arms: 3/3 has a 95 % interval of about 29–100 %, 5/5 about 48–100 % (`docs/nav-pilot-benchmark-og-beslutninger-2026-08.md`, "Hva resultatet betyr"). A met rule says the split did not visibly break anything. It does not show the split is better. Report the result as a hint, with the intervals.
 
@@ -68,4 +89,6 @@ From earlier usage, not measured here:
 | Flash, cr-kotlin | assume at most 1 | 10 | at most 10 |
 | **Total** | | 68 | **about 530–870** |
 
-Sol on the Kotlin fixtures is most of the cost. Halving it means dropping Sol to 2 per arm or to `token-cache` and `status-feature` only; decide before the run, not after.
+Sol on the Kotlin fixtures is most of the cost.
+
+**Budget.** The owner's ceiling is 900 credits. If consumption passes 750, stop Flash on cr-kotlin first, then lower Sol n on `status-feature`. Record actual consumption per attempt and in total in `consumption.psv`, and any cut, with the credit total at the moment it was made.
