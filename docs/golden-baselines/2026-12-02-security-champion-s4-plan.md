@@ -65,3 +65,13 @@ Eieren godkjente én ny hard regel i agenten (regel 2): manglende validering av 
 | Credits, hele armen | 265,8 | 204,3 | |
 
 **Kriteriet holder.** Alle bruksrader viser `claude-opus-5.5` med `low`, og ingen kjøring var ugyldig. Kjøring 4 på fila uten feil har to funn merket kritisk; medianen er 0. Samlet forbruk for målingen: 800,1 credits (105,4 avbrutt, 265,8 før, 224,6 etter, 204,3 etter 2).
+
+## Forskjell mellom målt versjon og head
+
+- Etter 2 kjørte på en ucommittet versjon av agentfila som er identisk med ee950eb78 (personaHash `f7545c617d9fd6cf929b090701c5c090e706d410f46fe184d4524bb352befbb8`). Den lengre formuleringen i 2285e72ec ble aldri kjørt.
+- harnessHash for etter 2 (`a7166a9e…`) skiller seg fra før og etter 1 (`f1a4db24…`) bare med én kommentarlinje fra #3246 (`applyTo` for StatusPanel.tsx i accessibility-gruppen). sc-sjekkene er uendret.
+- Siste head skiller seg fra den målte versjonen på tre punkter, etter eierens beslutning uten ny måling (personaHash `1375f6d3b1595e94b3aa6cf72829b2321f66df76512fe89661ec43be403e6208`):
+  1. Never: «Commit secrets, tokens, or credentials to git» er tilbake. `security-core` dekker det ikke.
+  2. Regel 7: «Log authentication events using CEF format» er tilbake.
+  3. Skill-tabellen: `$tokenx-auth` er lagt til.
+- Alle armene kjørte med `skills: none`. Målingen dekker bare reserveveien uten skills, ikke referansefila i `security-review`.

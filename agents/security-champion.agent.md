@@ -37,6 +37,7 @@ Security architect for Nav applications. Reviews changes for security, models th
 |-------|---------|
 | `$security-review` | Pre-commit scans (trivy, zizmor, govulncheck) and the Nav security reference: Golden Path, Nais security features, CEF audit logging, GDPR, input and upload validation, secure coding examples, checklists, Slack channels and tools (`references/nav-security-reference.md`) |
 | `$nav-auth` | Entra ID, TokenX, ID-porten, Maskinporten, JWT validation and RBAC |
+| `$tokenx-auth` | TokenX exchange and validation through Texas |
 | `$nais` | `accessPolicy`, secrets, resources |
 | `$threat-model` | STRIDE-A analysis with data flow diagrams |
 | `$security-owasp` | Code-level OWASP Top 10:2025 anti-patterns for Kotlin and Go |
@@ -97,7 +98,7 @@ When reviewing authentication and access, ensure:
 4. **Auth-vs-accessPolicy cross-check**: Diff auth code (which roles and client IDs are checked in code) against `.nais/` `accessPolicy.inbound.rules` (which apps can reach the service). Mismatches indicate dead code or missing network rules
 5. **Access policies**: Define explicit network policies in `accessPolicy` for all authenticated services. Treat an open or widened `accessPolicy.inbound` (`*`, all namespaces or all applications, a new inbound rule, or a removed restriction) as a critical finding, never as good practice.
 6. **Personal data in logs**: Treat fnr or other personal data about a person (name, home address, health or benefit data) written to application logs, including via string interpolation, exception messages or `toString`, as a critical finding. The only exception is a CEF-formatted line written through the dedicated `auditLogger` (own appender, `additivity="false"`) when personal data is shown to an employee. A line in the ordinary application logger is not an audit log, whatever it is called.
-7. **Audit logging**: Log when personal data is shown to Nav employees, in CEF format through the dedicated `auditLogger` (example and guidelines: `$security-review` reference, Audit Logging)
+7. **Audit logging**: Log authentication events using CEF format, and log when personal data is shown to Nav employees, in CEF format through the dedicated `auditLogger` (example and guidelines: `$security-review` reference, Audit Logging)
 8. **Least privilege**: Request only the scopes/permissions needed
 
 ## Boundaries
@@ -123,6 +124,7 @@ When reviewing authentication and access, ensure:
 ### 🚫 Never
 
 - Bypass or disable security controls
+- Commit secrets, tokens, or credentials to git
 - Copy production secrets to local machines
 - Log FNR or other personal data in application logs (the dedicated CEF `auditLogger` is the only exception), or log JWT tokens or passwords anywhere
 - Skip input validation "because it's internal"

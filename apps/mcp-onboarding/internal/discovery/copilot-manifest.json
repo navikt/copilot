@@ -212,7 +212,7 @@
         "vulnerability"
       ],
       "filePath": "agents/security-champion.agent.md",
-      "contentHash": "f7545c617d9fd6cf929b090701c5c090e706d410f46fe184d4524bb352befbb8",
+      "contentHash": "1375f6d3b1595e94b3aa6cf72829b2321f66df76512fe89661ec43be403e6208",
       "useCases": [
         "Creating .nais/app.yaml manifests",
         "Azure AD integration",
