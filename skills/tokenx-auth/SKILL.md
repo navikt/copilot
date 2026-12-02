@@ -90,14 +90,13 @@ class UserServiceClient(
     private val httpClient: HttpClient,
     private val userServiceUrl: String
 ) {
-    suspend fun getUser(userId: String, userToken: String): User {
-        // userId comes from the request: encode it so it cannot change the path
-        val encodedId = userId.encodeURLPathPart()
+    // The user's identity travels only inside the exchanged token, never in the URL
+    suspend fun getCurrentUser(userToken: String): User {
         // NAIS_CLUSTER_NAME is injected by Nais, e.g. "dev-gcp" or "prod-gcp"
         val target = "${System.getenv("NAIS_CLUSTER_NAME")}:team-user:user-service"
         val exchangedToken = texas.exchange(userToken, target)
 
-        return httpClient.get("$userServiceUrl/api/users/$encodedId") {
+        return httpClient.get("$userServiceUrl/api/users/me") {
             bearerAuth(exchangedToken)
         }.body()
     }
@@ -167,12 +166,10 @@ fun main() {
 
         routing {
             authenticate("tokenx") {
-                get("/api/users/{id}") {
+                // "me": the user comes from the validated token (pid), never from the path
+                get("/api/users/me") {
                     val principal = call.principal<TokenXPrincipal>()!!
-                    val id = call.parameters["id"] ?: return@get call.respond(HttpStatusCode.BadRequest)
-                    // The user may only read their own data (no IDOR). Adjust if your API has other rules.
-                    if (id != principal.claims["pid"]) return@get call.respond(HttpStatusCode.Forbidden)
-                    call.respond(userServiceClient.getUser(id, principal.token))
+                    call.respond(userServiceClient.getCurrentUser(principal.token))
                 }
             }
         }
@@ -228,4 +225,5 @@ For tests that need real signed JWTs, [navikt/mock-oauth2-server](https://github
 - [ ] Texas outages give 5xx, not 401
 - [ ] No hand-written JWT validation or client assertions
 - [ ] Tokens not logged or exposed
+- [ ] Never a fødselsnummer (`pid`) in a URL: it ends up in ingress and proxy logs. Read it from the token, or send it in a POST body
 - [ ] HTTPS enforced for all calls

@@ -68,8 +68,10 @@ export async function GET(request: Request) {
 
   // User endpoint: reject app (M2M) tokens
   if (validation.payload.idtyp === "app") return new Response("Forbidden", { status: 403 });
+  const navIdent = validation.payload.NAVident;
+  if (typeof navIdent !== "string") return new Response("Forbidden", { status: 403 });
 
-  return Response.json({ userId: validation.payload.NAVident });
+  return Response.json({ userId: navIdent });
 }
 
 function getBearerToken(request: Request): string | null {
@@ -117,9 +119,10 @@ export async function GET(request: Request) {
   const token = getToken(request);
   if (!token) return new Response("Unauthorized", { status: 401 });
 
-  // TokenX target: "cluster:namespace:app-name", fixed in code
+  // TokenX target: "<cluster>:<namespace>:<app>", fixed in code
   const obo = await requestOboToken(token, "dev-gcp:team-namespace:downstream-service");
-  if (!obo.ok) return new Response("Token exchange failed", { status: 403 });
+  // Texas error or outage: 5xx, not 403
+  if (!obo.ok) return new Response("Token exchange failed", { status: 502 });
 
   // Service-to-service calls within the cluster use HTTP (internal traffic never leaves the mesh)
   const response = await fetch("http://downstream-service/api/data", {
@@ -157,7 +160,7 @@ maskinporten:
       - name: "nav:example/scope"
 ```
 
-To expose an API to external organizations, validate the incoming token through Texas introspection with `identity_provider: "maskinporten"`. Texas checks the signature, issuer and expiry, not `scope` and not `aud`. The app must check that `scope` contains the scope the endpoint requires, and that `aud` matches if the API is audience-restricted ([docs](https://doc.nais.io/auth/maskinporten/how-to/secure/)).
+To expose an API to external organizations, validate the incoming token through Texas introspection with `identity_provider: "maskinporten"`. Texas checks the signature, issuer and expiry, not `scope` and not `aud`. The app must split `scope` on whitespace and check that the list contains the exact scope the endpoint requires (no substring match), and that `aud` matches if the API is audience-restricted ([docs](https://doc.nais.io/auth/maskinporten/how-to/secure/)).
 
 ## Token Validation
 
@@ -179,7 +182,7 @@ suspend fun introspect(authorization: String?): Map<String, Any?>? {
 }
 ```
 
-- For a valid or invalid token Texas answers 200: `active: true` with the claims, or `active: false` with `error`. Other status codes (such as 415 or 422) mean a bad request or Texas failure; with `expectSuccess = true` they throw.
+- For a valid or invalid token Texas answers 200: `active: true` with the claims, or `active: false` with `error`. 400 means a bad request and 500 a Texas failure; with `expectSuccess = true` both throw.
 - Texas checks the signature and standard claims. Your app still authorizes: see below, and `scope` for Maskinporten.
 - Never log the token, the whole response, or claims that identify a person (`NAVident`, `name`, `pid`). Log `error`.
 
@@ -244,7 +247,7 @@ class AuthenticationTest {
         val token = mockOAuth2Server.issueToken(
             issuerId = "azuread",
             subject = "test-user",
-            claims = mapOf("preferred_username" to "test@nav.no", "roles" to listOf("user"))
+            claims = mapOf("NAVident" to "Z999999", "groups" to listOf("test-group-id"))
         )
 
         val response = client.get("/api/protected") { bearerAuth(token.serialize()) }
@@ -286,7 +289,7 @@ describe("auth middleware", () => {
     vi.mocked(validateAzureToken).mockResolvedValue({
       ok: false,
       error: new Error("Invalid signature"),
-      errorType: "token validation failed",
+      errorType: "unknown",
     });
 
     const response = await GET(mockRequest("invalid-token"));
@@ -309,8 +312,8 @@ describe("auth middleware", () => {
 - `accessPolicy` and auth validation must match — drift means dead code or missing rules
 - Texas caches exchanged tokens — don't add your own cache layer
 - Entra ID M2M tokens have `idtyp == "app"` and `roles`; user tokens have `NAVident` and `groups`. Do not use `sub == oid` to tell them apart
-- TokenX audience format differs from Entra ID OBO (`cluster:ns:app` vs `api://.../.default`)
-- Never log full JWT tokens — only log claims you need for debugging
+- TokenX and Entra ID OBO both use target `<cluster>:<namespace>:<app>`; Entra ID also accepts `api://<cluster>.<namespace>.<app>/.default`
+- Never log tokens or claims that identify a person (`NAVident`, `name`, `pid`); log only non-personal claims such as `azp` or `error`
 
 ## Boundaries
 
