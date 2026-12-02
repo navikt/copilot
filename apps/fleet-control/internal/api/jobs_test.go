@@ -1112,7 +1112,7 @@ func TestRealPostgresKillSwitchCancelsQueuedJobs(t *testing.T) {
 
 	// Invalid scopes fail closed when SetKillSwitch is called directly.
 	for _, bad := range []string{"", "team:", "other"} {
-		if err, ok := errors.AsType[*apiError](e.db.SetKillSwitch(ctx, "A111111", bad, true, "x", true)); !ok || err.code != http.StatusBadRequest {
+		if err, ok := errors.AsType[*apiError](e.db.SetKillSwitch(ctx, caller{Ident: "A111111"}, bad, true, "x", true)); !ok || err.code != http.StatusBadRequest {
 			t.Errorf("scope %q: got %v, want 400", bad, err)
 		}
 	}
@@ -1412,7 +1412,8 @@ func TestRealPostgresKillSwitchCancelsManyQueuedJobs(t *testing.T) {
 
 	lines := captureAuditLines(t)
 	const reason = `backlog: "quoted" 'incident' \ stop`
-	if err := tracedDB.SetKillSwitch(ctx, "A111111", "team:team-a", true, reason, false); err != nil {
+	by := caller{Ident: "A111111", Kind: "User", Oid: testOid("A111111"), ClientID: adminID}
+	if err := tracedDB.SetKillSwitch(ctx, by, "team:team-a", true, reason, false); err != nil {
 		t.Fatalf("SetKillSwitch: %v", err)
 	}
 	if got := counter.n.Load(); got != 2 {
@@ -1423,11 +1424,30 @@ func TestRealPostgresKillSwitchCancelsManyQueuedJobs(t *testing.T) {
 		t.Errorf("cancelled jobs = %d, err=%v, want %d", cancelled, err, count)
 	}
 	var audited int
-	if err := e.db.pool.QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE action = 'job_cancel' AND namespace = 'team-a' AND actor = 'A111111' AND detail->>'before' = 'queued' AND detail->>'after' = 'cancelled' AND detail->>'kill_switch' = 'team:team-a' AND detail->>'reason' = $1`, reason).Scan(&audited); err != nil || audited != count {
+	if err := e.db.pool.QueryRow(ctx, `SELECT count(*) FROM audit_events
+		WHERE action = 'job_cancel' AND namespace = 'team-a'
+		  AND actor = $1 AND actor_kind = $2 AND actor_oid = $3::uuid AND actor_client_id = $4
+		  AND detail->>'before' = 'queued' AND detail->>'after' = 'cancelled' AND detail->>'kill_switch' = 'team:team-a' AND detail->>'reason' = $5`,
+		by.Ident, by.Kind, by.Oid, by.ClientID, reason).Scan(&audited); err != nil || audited != count {
 		t.Errorf("job_cancel audit rows = %d, err=%v, want %d", audited, err, count)
+	}
+	var switchAudited int
+	if err := e.db.pool.QueryRow(ctx, `SELECT count(*) FROM audit_events
+		WHERE action = 'kill_switch' AND namespace = 'team-a' AND name = 'team:team-a'
+		  AND actor = $1 AND actor_kind = $2 AND actor_oid = $3::uuid AND actor_client_id = $4`,
+		by.Ident, by.Kind, by.Oid, by.ClientID).Scan(&switchAudited); err != nil || switchAudited != 1 {
+		t.Errorf("kill_switch audit rows = %d, err=%v, want 1", switchAudited, err)
 	}
 	logged := lines()
 	if len(logged) != count+1 {
 		t.Errorf("committed audit log lines = %d, want %d", len(logged), count+1)
+	}
+	for _, l := range logged {
+		sub := l["subject"].(map[string]any)
+		props := sub["properties"].(map[string]any)
+		if sub["type"] != "user" || sub["id"] != by.Ident || props["oid"] != by.Oid || props["client_id"] != by.ClientID {
+			t.Errorf("audit log subject = %v, want user/%s oid=%s client_id=%s", sub, by.Ident, by.Oid, by.ClientID)
+			break
+		}
 	}
 }

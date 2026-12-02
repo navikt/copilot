@@ -127,16 +127,20 @@ var (
 // jobStore is implemented by *DB.
 type jobStore interface {
 	SetJobCommand(ctx context.Context, by caller, team string, id int64, cmd, reason string) error
-	SetKillSwitch(ctx context.Context, actor, scope string, on bool, reason string, byOperator bool) error
+	SetKillSwitch(ctx context.Context, by caller, scope string, on bool, reason string, byOperator bool) error
 	Claim(ctx context.Context, runtime string, teams []string, token string, ttl time.Duration) (*Lease, error)
 	Heartbeat(ctx context.Context, runtime, leaseID string, ttl time.Duration) (HeartbeatResponse, error)
 	Finish(ctx context.Context, runtime, leaseID string, ok bool, code, message string) error
 }
 
-// jobAudit keeps NAVident, kind, oid and client ID in their own columns
+// jobAuditRow keeps NAVident, kind, oid and client ID in their own columns
 // (#2763); a caller without an oid (runtime, /admin/v1) leaves it empty.
+func jobAuditRow(by caller, action, team string, id int64, detail any) store.AuditRow {
+	return store.AuditRow{Actor: by.Ident, ActorKind: by.Kind, ActorOid: by.Oid, ActorClientID: by.ClientID, Action: action, Namespace: team, Name: "job/" + strconv.FormatInt(id, 10), Detail: detail}
+}
+
 func jobAudit(ctx context.Context, tx pgx.Tx, by caller, action, team string, id int64, detail map[string]any) error {
-	return store.InsertAudit(ctx, tx, store.AuditRow{Actor: by.Ident, ActorKind: by.Kind, ActorOid: by.Oid, ActorClientID: by.ClientID, Action: action, Namespace: team, Name: "job/" + strconv.FormatInt(id, 10), Detail: detail})
+	return store.InsertAudit(ctx, tx, jobAuditRow(by, action, team, id, detail))
 }
 
 // SetJobCommand cancels or kills one job. A queued job stops at once; a
@@ -178,7 +182,7 @@ const killSwitchLock = `hashtextextended('fleet-control/kill-switch', 0)`
 // no job in scope is created or claimed and leased ones are killed on
 // heartbeat, finish or lease expiry. A switch the operator team set only the
 // operator team clears.
-func (d *DB) SetKillSwitch(ctx context.Context, actor, scope string, on bool, reason string, byOperator bool) error {
+func (d *DB) SetKillSwitch(ctx context.Context, by caller, scope string, on bool, reason string, byOperator bool) error {
 	team, isTeam := strings.CutPrefix(scope, "team:")
 	if scope != "global" && (!isTeam || team == "") {
 		return refuse(http.StatusBadRequest, ReasonBadRequest, "scope must be global or team:<name>")
@@ -192,7 +196,7 @@ func (d *DB) SetKillSwitch(ctx context.Context, actor, scope string, on bool, re
 		if on {
 			// The operator's mark sticks once set, so a team cannot downgrade it by setting the switch again.
 			tag, err = tx.Exec(ctx, `INSERT INTO runtime_kill_switches (scope, reason, set_by, set_by_operator) VALUES ($1, $2, $3, $4)
-				ON CONFLICT (scope) DO UPDATE SET reason = $2, set_by = $3, set_at = now(), set_by_operator = runtime_kill_switches.set_by_operator OR $4`, scope, reason, actor, byOperator)
+				ON CONFLICT (scope) DO UPDATE SET reason = $2, set_by = $3, set_at = now(), set_by_operator = runtime_kill_switches.set_by_operator OR $4`, scope, reason, by.Ident, byOperator)
 		} else {
 			var operatorSet bool
 			err = tx.QueryRow(ctx, `SELECT set_by_operator FROM runtime_kill_switches WHERE scope = $1 FOR UPDATE`, scope).Scan(&operatorSet)
@@ -210,7 +214,7 @@ func (d *DB) SetKillSwitch(ctx context.Context, actor, scope string, on bool, re
 		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
-		if err = store.InsertAudit(ctx, tx, store.AuditRow{Actor: actor, Action: "kill_switch", Namespace: team, Name: scope, Detail: map[string]any{"scope": scope, "on": on, "reason": reason}}); err != nil {
+		if err = store.InsertAudit(ctx, tx, store.AuditRow{Actor: by.Ident, ActorKind: by.Kind, ActorOid: by.Oid, ActorClientID: by.ClientID, Action: "kill_switch", Namespace: team, Name: scope, Detail: map[string]any{"scope": scope, "on": on, "reason": reason}}); err != nil {
 			return err
 		}
 		if !on {
@@ -239,13 +243,7 @@ func (d *DB) SetKillSwitch(ctx context.Context, actor, scope string, on bool, re
 		}
 		audits := make([]store.AuditRow, len(jobs))
 		for i, j := range jobs {
-			audits[i] = store.AuditRow{
-				Actor:     actor,
-				Action:    "job_cancel",
-				Namespace: j.team,
-				Name:      "job/" + strconv.FormatInt(j.id, 10),
-				Detail:    json.RawMessage(detail),
-			}
+			audits[i] = jobAuditRow(by, "job_cancel", j.team, j.id, json.RawMessage(detail))
 		}
 		return store.InsertAudits(ctx, tx, audits)
 	})
@@ -773,7 +771,7 @@ func putKillSwitch(operatorTeam string) adminHandler {
 		default:
 			return refuse(http.StatusBadRequest, ReasonBadRequest, "scope must be team, team:<name> or global")
 		}
-		if err := js.SetKillSwitch(r.Context(), actor, scope, req.On, req.Reason, byOperator); err != nil {
+		if err := js.SetKillSwitch(r.Context(), caller{Ident: actor}, scope, req.On, req.Reason, byOperator); err != nil {
 			return err
 		}
 		w.WriteHeader(http.StatusNoContent)

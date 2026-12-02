@@ -177,26 +177,26 @@ Kill switches in `runtime_kill_switches`, scope `global` or `team:<name>`
 | # | From | Event | To | Actor | Preconditions | Audit | HTTP |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | J1 | none | `POST agentjobs` | queued | person in ns, or app of a published profile in ns | jobScope: unknown client 401 `UnknownClient`, other ns 404 (`api/apis_jobs.go:108-124`); live profile: not revoked, not blocked, approved, verified, not expired (`:81-85`, `:297-315`); delegated orderer needs issuer and subject, else 503 `OrdererUnknown` (`:327-329`); same name and spec returns existing, other spec 409 `AlreadyExists` (`:332-349`); kill switch off, else 503 `KillSwitchOn` (`:355-364`) | `job_created` (`:375`) | 201 (200 on idempotent retry) |
-| J2 | queued | `POST /runtime/v1/claim` | leased | runtime (system) | team in runtime's teams, shared kill-switch lock, no kill switch, live profile, oldest first (`api/jobs.go:400-409`); same token returns the same lease, or 410 `LeaseEnded` if ended, expired, killed or under a kill switch (`:373-399`, `:435-454`) | `job_claimed` (`:423`) | 200 |
-| J3 | leased | heartbeat, command continue | leased (lease extended) | runtime | lease held and not expired, else 410 `LeaseEnded` or 404 (`:457-475`) | none (`:519-520`) | 200 |
-| J4 | leased | heartbeat, command cancel | leased, lease capped at one TTL | runtime | as J3 | `cancel_delivered` on first delivery (`:521-534`) | 200 |
-| J5 | leased | heartbeat, command kill or kill switch on | killed, lease ended | runtime | as J3 (`:486-518`) | `kill_delivered` (`:517`) | 200 |
-| J6 | leased | `complete`/`fail`, kill pending or switch on | killed | runtime | as J3; kill wins over the reported result (`:557-565`) | `job_killed` (`:573`) | 200 |
+| J2 | queued | `POST /runtime/v1/claim` | leased | runtime (system) | team in runtime's teams, shared kill-switch lock, no kill switch, live profile, oldest first (`api/jobs.go:398-407`); same token returns the same lease, or 410 `LeaseEnded` if ended, expired, killed or under a kill switch (`:371-397`, `:433-452`) | `job_claimed` (`:421`) | 200 |
+| J3 | leased | heartbeat, command continue | leased (lease extended) | runtime | lease held and not expired, else 410 `LeaseEnded` or 404 (`:455-473`) | none (`:517-518`) | 200 |
+| J4 | leased | heartbeat, command cancel | leased, lease capped at one TTL | runtime | as J3 | `cancel_delivered` on first delivery (`:519-532`) | 200 |
+| J5 | leased | heartbeat, command kill or kill switch on | killed, lease ended | runtime | as J3 (`:484-516`) | `kill_delivered` (`:515`) | 200 |
+| J6 | leased | `complete`/`fail`, kill pending or switch on | killed | runtime | as J3; kill wins over the reported result (`:555-563`) | `job_killed` (`:571`) | 200 |
 | J7 | leased | `complete`/`fail`, cancel pending | cancelled | runtime | as J3 | `job_cancelled` | 200 |
 | J8 | leased | `complete` | succeeded | runtime | as J3 | `job_succeeded` | 200 |
 | J9 | leased | `fail` | failed | runtime | as J3 | `job_failed` | 200 |
-| J10 | leased | lease expires (sweeper or claim) | killed / cancelled / queued (requeue, attempts left) / failed | system | `SKIP LOCKED` sweep under shared kill-switch lock; active kill switch kills instead of requeueing (`api/jobs.go:257-305`) | `lease_expired` with `after` (`:300`) | n/a |
-| J11 | queued | `POST …/termination` Cancel | cancelled | orderer (same client and subject) | jobScope (`api/apis_jobs.go:393`); mode and reason ≤ 500, else 400 (`:400-403`); own job by name, else 404 (`:406-409`) | `job_cancel` (`api/jobs.go:168`) | 200 |
+| J10 | leased | lease expires (sweeper or claim) | killed / cancelled / queued (requeue, attempts left) / failed | system | `SKIP LOCKED` sweep under shared kill-switch lock; active kill switch kills instead of requeueing (`api/jobs.go:255-303`) | `lease_expired` with `after` (`:298`) | n/a |
+| J11 | queued | `POST …/termination` Cancel | cancelled | orderer (same client and subject) | jobScope (`api/apis_jobs.go:393`); mode and reason ≤ 500, else 400 (`:400-403`); own job by name, else 404 (`:406-409`) | `job_cancel` (`api/jobs.go:172`) | 200 |
 | J12 | queued | termination Kill | killed | orderer | as J11 | `job_kill` | 200 |
-| J13 | leased | termination Cancel or Kill | leased, command set | orderer | as J11; kill already set, else 409 `AlreadyKilling` (`api/jobs.go:158-161`) | `job_cancel`/`job_kill` | 200 |
-| J14 | terminal | termination | unchanged | orderer | 409 `JobNotActive` (`api/jobs.go:162-163`) | none | 409 |
-| J15 | queued | `PUT /admin/v1/jobs/{namespace}/kill-switch` (`on: true`) | cancelled | team member or platform team | exclusive kill-switch lock; team scope cancels that team's queued jobs, global cancels all queued jobs (`api/jobs.go:181-252`) | `kill_switch` (`:213`) + batched `job_cancel` per job (`:240-250`) | 204 |
+| J13 | leased | termination Cancel or Kill | leased, command set | orderer | as J11; kill already set, else 409 `AlreadyKilling` (`api/jobs.go:162-165`) | `job_cancel`/`job_kill` | 200 |
+| J14 | terminal | termination | unchanged | orderer | 409 `JobNotActive` (`api/jobs.go:166-167`) | none | 409 |
+| J15 | queued | `PUT /admin/v1/jobs/{namespace}/kill-switch` (`on: true`) | cancelled | team member or platform team | exclusive kill-switch lock; team scope cancels that team's queued jobs, global cancels all queued jobs (`api/jobs.go:185-250`) | `kill_switch` (`:217`) + batched `job_cancel` per job (`:244-248`) | 204 |
 
 Kill switch: `PUT /admin/v1/jobs/{namespace}/kill-switch`
-(`api/handlers.go:36`), reason required (`api/jobs.go:755`); the global switch
+(`api/handlers.go:36`), reason required (`api/jobs.go:753`); the global switch
 and other teams' switches need the operator team, else 403
-`NotOperatorTeam` (`:765`); a switch the operator team set only it clears
-(`:205-207`). Audit `kill_switch` (`:213`). Turning a switch on cancels every
+`NotOperatorTeam` (`:763`); a switch the operator team set only it clears
+(`:209-211`). Audit `kill_switch` (`:217`). Turning a switch on cancels every
 queued job in scope with a `job_cancel` audit row each (J15), blocks J1 and J2
 under the shared kill-switch lock, and kills leased jobs on J5, J6 and J10.
 
