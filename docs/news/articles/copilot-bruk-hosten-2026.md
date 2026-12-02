@@ -26,7 +26,7 @@ tags:
 
 **Flest bruker Copilot i en editor.** I november brukte rundt 500 personer Copilot i en editor og rundt 410 i terminalen. Copilot CLI er likevel den mest brukte enkeltklienten, foran VS Code og JetBrains-editorene. Antall CLI-brukere gikk litt ned fra september.
 
-**Folk tar i bruk nye modeller raskt.** Claude Sonnet 5 og Claude Opus 5 gikk fra flere hundre brukere til null da nyere versjoner kom. GPT-6.1 Sol gikk fra under ti til rundt 600 brukere.
+**Folk tar i bruk nye modeller raskt.** Claude Sonnet 5 og Claude Opus 5 gikk fra flere hundre brukere til null da nyere versjoner kom. GPT-6.1 Sol gikk fra under ti til rundt 600 brukere. Derfor slår vi av gamle modeller to til tre uker etter at en ny versjon er tilgjengelig, og nav-pilot bytter standardmodell samtidig.
 
 **Kostnaden vokser raskere enn antall brukere.** Kostnaden økte fra rundt 65 000 dollar i september til rundt 82 000 i november.
 
@@ -34,6 +34,7 @@ tags:
 
 - Flere jobber i agentmodus. Er du ny, start med [nav-pilot](/nav-pilot), som setter opp Copilot CLI for Nav.
 - Les [god praksis](/praksis) for hvordan du gir agenten nok kontekst og holder kontroll på endringene.
+- Når en ny modellversjon kommer, har du to til tre uker før den gamle slås av. nav-pilot bytter standardmodell for deg.
 - Velg modell etter oppgaven. [Modelloversikten](/modeller) viser hva som finnes, og [prisene](/priser) hva de koster.
 - Fra 2. desember er standardbudsjettet 150 dollar per person i måneden. Trenger du mer, øker du selv på [budsjettsiden](/min-side/budsjett). Les mer i [saken om budsjettet](/nyheter/budsjett-for-premium-foresporsler-fra-1-desember).
 
