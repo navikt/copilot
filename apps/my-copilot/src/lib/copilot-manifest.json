@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T11:49:08.686Z",
+  "generatedAt": "2026-12-02T13:38:44.022Z",
   "items": [
     {
       "id": "accessibility-agent",
@@ -662,7 +662,7 @@
     {
       "id": "security-core",
       "name": "Sikkerhetskjerne",
-      "description": "Sikkerhetsregler som alltid gjelder: ingen hemmeligheter eller personopplysninger i logger, hemmeligheter fra miljøet, parameteriserte spørringer, eierskapssjekk, azp-validering og TLS",
+      "description": "Sikkerhetsregler som alltid gjelder: ingen hemmeligheter eller personopplysninger i logger, hemmeligheter fra miljøet, parameteriserte spørringer, eierskapssjekk, token-validering og TLS",
       "type": "instruction",
       "domain": "auth",
       "filePath": ".github/instructions/security-core.instructions.md",
@@ -687,7 +687,7 @@
       "filePath": ".github/instructions/security-owasp.instructions.md",
       "repoPath": "instructions/security-owasp.instructions.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/security-owasp.instructions.md",
-      "contentHash": "3829d8b32cac8b700b657f8996c4b44e20f90cceae3e611f93fb66555ad0bf40",
+      "contentHash": "6bf402be7e13189ff681e0c66006e6770227f14551f7e5e462953cedcdcbec81",
       "installUrl": "/install/instructions?url=vscode%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fsecurity-owasp.instructions.md",
       "insidersInstallUrl": "/install/instructions?url=vscode-insiders%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fsecurity-owasp.instructions.md",
       "applyTo": "**/*.{kt,go,java,ts,tsx}",
@@ -1841,7 +1841,7 @@
       "filePath": "skills/security-owasp/SKILL.md",
       "repoPath": "skills/security-owasp/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/security-owasp/SKILL.md",
-      "contentHash": "d17dc35c154950d0ecc4384c0f3e85a9b9440396b707e532d373a15ddd117191",
+      "contentHash": "dc727b24938c846e6cabc2fedd107ca5eb4167278885e0ff35e1e23c19c42698",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["security", "owasp", "kotlin", "go", "java", "nodejs", "nais", "supply-chain"],
@@ -1883,7 +1883,7 @@
       "filePath": "skills/security-review/SKILL.md",
       "repoPath": "skills/security-review/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/security-review/SKILL.md",
-      "contentHash": "1ca2b3675d0e6d097a669d08fa88185197cf9b7d5c648808a286ec8f4ce75d0a",
+      "contentHash": "52119769cde242a6e56253d5a765c81b7244fa898ad448d95134d68f138ecb40",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["security", "pre-commit", "vulnerability-scanning", "code-review"],
@@ -1971,7 +1971,7 @@
       "filePath": "skills/threat-model/SKILL.md",
       "repoPath": "skills/threat-model/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/threat-model/SKILL.md",
-      "contentHash": "9372aa1408daf28a0aee94c4263fd81e916240813df3a54e18ce98970a6287b1",
+      "contentHash": "8eb61159e99d3f8550ffadbcedd8311d5e2abb3dce9f1cf48a2bd621b4a568d5",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["threat-modeling", "stride", "security", "nais", "architecture"],
