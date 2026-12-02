@@ -30,6 +30,16 @@ tags:
 
 **Kostnaden vokser raskere enn antall brukere.** Kostnaden økte fra rundt 65 000 dollar i september til rundt 82 000 i november.
 
+## nav-pilot
+
+nav-pilot sender anonym telemetri om øktene den starter. Tallene gjelder bare økter startet gjennom nav-pilot, ikke all Copilot-bruk i Nav.
+
+- Antall Copilot-økter gjennom nav-pilot ble mer enn doblet, fra 766 i oktober til 1 609 i november. OpenCode-øktene falt fra 401 til 293.
+- En typisk Copilot-økt varer rundt en time og har rundt 20 turer.
+- Agenten leser mer enn den skriver: over halvparten av verktøykallene er lesing og søk i koden.
+- Oppstart feiler sjeldnere enn før, men fortsatt i rundt 9 % av forsøkene. Det jobber vi med.
+- Klarspråk er skillen som brukes mest.
+
 ## Hva det betyr for deg som utvikler
 
 - Flere jobber i agentmodus. Er du ny, start med [nav-pilot](/nav-pilot), som setter opp Copilot CLI for Nav.
@@ -40,4 +50,4 @@ tags:
 
 ## Slik måler vi
 
-Tallene kommer fra GitHubs bruks- og faktureringsdata for Copilot i Nav. Denne saken viser bare summer for hele Nav, ikke tall for enkeltpersoner eller team. Beløpene er i amerikanske dollar, etter rabatt og avrundet. En aktiv bruker er en person med målt Copilot-aktivitet i måneden.
+Tallene kommer fra GitHubs bruks- og faktureringsdata for Copilot i Nav og fra nav-pilots telemetri. Denne saken viser bare summer for hele Nav, ikke tall for enkeltpersoner eller team. Beløpene er i amerikanske dollar, etter rabatt og avrundet. En aktiv bruker er en person med målt Copilot-aktivitet i måneden.
