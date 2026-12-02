@@ -1,12 +1,39 @@
 ---
 name: Kotlin Testing
 description: "Kotlin-spesifikke testmønstre for Nav: Kotest-matchers, TestRapid, Testcontainers og MockOAuth2Server."
-applyTo: "**/*.test.{kt,kts}"
+applyTo: "**/*Test.kt,**/src/test/**/*.kt"
 ---
 
 # Kotlin Testing (Kotest & JUnit 5)
 
 Kotlin-specific test patterns for Nav: Kotest-matchers, TestRapid, Testcontainers, and MockOAuth2Server.
+
+## Test Naming
+
+```kotlin
+// Good: describes behavior
+`should create user when valid data provided`
+`should throw exception when email is invalid`
+`should publish event after successful processing`
+
+// Bad: not descriptive
+`test1`
+`createUserTest`
+`testValidation`
+```
+
+## Test Strategy
+
+| What to test | Test type | Tools |
+|---|---|---|
+| Pure functions, utils | Unit test | Kotest |
+| Controller + validation | Slice test | `@WebMvcTest` + MockkBean |
+| Repository + SQL | Slice test | `@DataJpaTest` + Testcontainers |
+| Full API flow | Integration test | `@SpringBootTest` + Testcontainers |
+
+- **Unit**: Business logic, data transformations, formatting.
+- **Slice** (`@WebMvcTest`, `@DataJpaTest`): Faster than full integration, tests one layer.
+- **Integration** (`@SpringBootTest`): Auth flow, multi-layer, real DB.
 
 ## Test Structure
 

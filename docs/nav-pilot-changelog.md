@@ -4,6 +4,11 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner, pro
 
 ## 2026-12-02
 
+### Testinstruksjonene treffer testfilene dine
+
+- **Globber**: `testing-kotlin` traff ingen filer (`**/*.test.{kt,kts}`); den følger nå Kotlin-konvensjonen `**/*Test.kt` og `**/src/test/**/*.kt`. `testing-typescript` tar også `*.spec.ts` og `*.spec.tsx`. `nextjs-aksel`, `performance` og `accessibility` gjelder nå også Next.js-prosjekter med `app/` utenfor `src/`. `database` tar også Go-migreringer i `migrations/` og Flyway-filer som ikke er SQL.
+- **`testing`-instruksjonen**: Den er nå språknøytral (dekningskrav og grenser). Spring-, Kotest- og Vitest-reglene ligger i språkfilene, og Playwright-eksemplene er erstattet med en henvisning til `$playwright-testing`. Ingen handling kreves; `nav-pilot sync` henter de nye filene (del av #3182).
+
 ### @kafka er erstattet av kafka-skillen
 
 - **`@kafka`-agenten**: Er faset ut. Bruk `kafka`-skillen i stedet: `/kafka` i GitHub Copilot, `$kafka` i nav-pilot. Agenten er nå bare en henvisning til skillen og slettes 1. januar 2027. Skillen har fått det som bare sto i agenten: Need-eksempel, `requireAll`, test som ignorerer ugyldige hendelser, feiltest, berikings- og aggregeringsmønster og råd om å spørre før du legger nye felt til eksisterende hendelser (del av #3181).
