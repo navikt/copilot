@@ -16,7 +16,7 @@ tags:
 - Rundt 750 personer brukte Copilot i november, 6 % flere enn i september. De bruker det også på flere dager i måneden.
 - Agentmodus i chat økte fra rundt 210 til rundt 300 brukere, og interaksjonene ble omtrent tredoblet. Kodefullføring og de gamle chatmodusene går tilbake.
 - Folk bytter til nye modellversjoner innen en måned, og de gamle går til null.
-- Kostnaden økte 26 %, til rundt 82 000 dollar i november. Det er rundt 110 dollar per aktiv bruker, opp fra rundt 90 i september.
+- Kostnaden etter rabatt økte 26 %, til rundt 82 000 dollar i november. Det er rundt 110 dollar per aktiv bruker, opp fra rundt 90 i september.
 
 ## Hva som endret seg
 
@@ -38,4 +38,4 @@ tags:
 
 ## Slik måler vi
 
-Tallene kommer fra GitHubs bruks- og faktureringsdata for Copilot i Nav. Denne saken viser bare summer for hele Nav, ikke tall for enkeltpersoner eller team. Beløpene er i amerikanske dollar og avrundet. En aktiv bruker er en person med målt Copilot-aktivitet i måneden.
+Tallene kommer fra GitHubs bruks- og faktureringsdata for Copilot i Nav. Denne saken viser bare summer for hele Nav, ikke tall for enkeltpersoner eller team. Beløpene er i amerikanske dollar, etter rabatt og avrundet. En aktiv bruker er en person med målt Copilot-aktivitet i måneden.
