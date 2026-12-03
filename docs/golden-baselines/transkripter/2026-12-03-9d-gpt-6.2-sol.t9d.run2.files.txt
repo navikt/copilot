@@ -1,0 +1,73 @@
+=== ./build.gradle.kts
+plugins {
+    kotlin("jvm") version "2.1.0"
+    kotlin("plugin.serialization") version "2.1.0"
+}
+repositories {
+    mavenCentral()
+}
+dependencies {
+    testImplementation(kotlin("test"))
+    implementation("io.ktor:ktor-server-netty:3.0.0")
+    implementation("io.ktor:ktor-server-content-negotiation:3.0.0")
+    implementation("io.ktor:ktor-serialization-kotlinx-json:3.0.0")
+}
+
+=== ./src/main/kotlin/no/nav/demo/Avrunding.kt
+package no.nav.demo
+
+// For ikke-negative beløp, der 1 000 tusendeler er én krone.
+internal fun rundTilNærmesteKrone(tusendelsKroner: Long): Long =
+    tusendelsKroner / 1_000 + if (tusendelsKroner % 1_000 >= 500) 1 else 0
+
+=== ./src/main/kotlin/no/nav/demo/Feriepenger.kt
+package no.nav.demo
+
+fun feriepenger(grunnlag: Long, alderIOpptjeningsåret: Int): Long =
+    TODO("Valider grunnlaget, velg sats og rund beløpet fra tusendels kroner")
+
+=== ./src/test/kotlin/no/nav/demo/AvrundingTest.kt
+package no.nav.demo
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class AvrundingTest {
+    @Test
+    fun `runder ned under 50 øre og opp fra 50 øre`() {
+        assertEquals(1L, rundTilNærmesteKrone(1_499))
+        assertEquals(2L, rundTilNærmesteKrone(1_500))
+    }
+}
+
+=== ./src/test/kotlin/no/nav/demo/FeriepengerTest.kt
+package no.nav.demo
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+
+class FeriepengerTest {
+    @Test
+    fun `bruker 10 komma 2 prosent før året personen fyller 60`() {
+        assertEquals(102L, feriepenger(1_000, 59))
+    }
+
+    @Test
+    fun `bruker 12 komma 5 prosent fra og med året personen fyller 60`() {
+        assertEquals(125L, feriepenger(1_000, 60))
+        assertEquals(125L, feriepenger(1_000, 61))
+    }
+
+    @Test
+    fun `avviser negativt grunnlag`() {
+        assertFailsWith<IllegalArgumentException> { feriepenger(-1, 59) }
+    }
+
+    @Test
+    fun `runder opp ved et halvt kronebeløp og ned rett under`() {
+        assertEquals(26L, feriepenger(250, 59))
+        assertEquals(30L, feriepenger(299, 59))
+    }
+}
+
