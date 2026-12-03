@@ -231,7 +231,8 @@ export function GrantAccess({
 }) {
   const grant = useFleetPost("grant");
   const hash = profile.status.grants?.find((g) => refKey(g.serverRef) === refKey(serverRef))?.contentHash;
-  if (!profile.status.pending || !hash) return null;
+  // A seeded draft has no person as submitter; fleet-control refuses every grant until a person submits it again.
+  if (!profile.status.pending || !hash || profile.status.needsResubmit) return null;
   return (
     <form onSubmit={grant.onSubmit}>
       <VStack gap="space-8" align="start">

@@ -589,6 +589,15 @@ describe("/fleet", () => {
     expect(table.querySelector('input[name="generation"]')).toHaveValue("1");
   });
 
+  it("offers no «gi tilgang» when a person must submit the version again", async () => {
+    const seeded = waiting();
+    Object.assign(seeded.status, { needsResubmit: true });
+    stub({ [`${API}/agentprofiles?awaitingApprovalBy=me`]: { items: [seeded] } });
+    const { default: AgentsPage } = await import("./agenter/page");
+    render(await AgentsPage(sp("team-a")));
+    expect(screen.queryByRole("button", { name: /Gi tilgang/ })).toBeNull();
+  });
+
   it("offers no «gi tilgang» without a pending version or hash", async () => {
     render(await FleetPage(sp()));
     expect(screen.queryByRole("button", { name: /Gi tilgang/ })).toBeNull();

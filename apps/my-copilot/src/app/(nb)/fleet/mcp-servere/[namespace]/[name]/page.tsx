@@ -25,8 +25,8 @@ export default async function ServerPage({ params, searchParams }: Props) {
   const submitted = (await searchParams)?.sendt === "1";
   if (!isName(namespace) || !isName(name)) notFound();
   const navFor = teamNavLoader(namespace);
-  // The server and its history are for the owner team only. Anyone else gets 404
-  // and sees the catalogue entry; an unpublished server stays «Fant ikke siden».
+  // The server and its history are for the owner team and the platform team. Anyone else
+  // gets 404 and sees the catalogue entry; an unpublished server stays «Fant ikke siden».
   const result = await fleetLoad(async () => {
     // Only a 404 on the server itself means another team's server; whoami and history must not decide.
     const server = await fleetApi.server(namespace, name).catch((err: unknown) => {

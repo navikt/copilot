@@ -8,9 +8,9 @@ import (
 
 // --- handlers ---
 
-func listProfilesNS(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
+func (s *server) listProfilesNS(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
 	ns := r.PathValue("namespace")
-	if err := memberOf(c, ns); err != nil {
+	if err := s.teamReader(c, ns); err != nil {
 		return err
 	}
 	items, err := db.profileObjects(r.Context(), ns)
@@ -35,12 +35,14 @@ func listAwaitingProfiles(w http.ResponseWriter, r *http.Request, c caller, db *
 	return nil
 }
 
-func getProfile(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
+func (s *server) getProfile(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
+	// The owner team and the platform team read the whole profile.
+	reader := s.teamReader(c, ns) == nil
 	// A non-member learns nothing from timing: a hidden profile and a missing
 	// one both cost this one query (#2696). Like excerpt, it reads the pending
 	// generation when there is one.
-	if !c.in(ns) {
+	if !reader {
 		var shared bool
 		if err := db.pool.QueryRow(r.Context(), `SELECT EXISTS (SELECT 1 FROM agent_profile_resources r
 			JOIN agent_profile_generations g ON g.namespace = r.namespace AND g.name = r.name AND g.generation = COALESCE(r.pending_generation, r.published_generation)
@@ -58,7 +60,7 @@ func getProfile(w http.ResponseWriter, r *http.Request, c caller, db *DB) error 
 		return errV1NotFound
 	case err != nil:
 		return err
-	case c.in(ns):
+	case reader:
 		w.Header().Set("ETag", `"`+obj.Metadata.ResourceVersion+`"`)
 		writeObject(w, http.StatusOK, obj)
 		return nil
@@ -105,9 +107,9 @@ func excerpt(obj AgentProfileV1, c caller) (AgentProfileV1, bool) {
 	return out, true
 }
 
-func getProfileGeneration(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
+func (s *server) getProfileGeneration(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
-	if err := memberOf(c, ns); err != nil {
+	if err := s.teamReader(c, ns); err != nil {
 		return err
 	}
 	n, err := pathGeneration(r)
