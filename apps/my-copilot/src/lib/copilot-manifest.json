@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-03T12:36:36.255Z",
+  "generatedAt": "2026-12-03T13:16:12.922Z",
   "items": [
     {
       "id": "accessibility-agent",
@@ -848,13 +848,13 @@
     {
       "id": "aksel-builder",
       "name": "aksel-builder",
-      "description": "Build and refactor UI with Aksel, Nav's design system. Use for frontend tasks involving Aksel, Nav/Navikt, or @navikt/ds- and @navikt/aksel-packages, and for Figma-to-code with Aksel. Covers components, layout, tokens, theming, icons, Tailwind, accessibility, and migrations. Do not use when the user opts out of Aksel.",
+      "description": "Bygg og refaktorer brukergrensesnitt med Aksel, Navs designsystem. Bruk for frontend-oppgaver med Aksel, Nav/Navikt eller @navikt/ds- og @navikt/aksel-pakker, og for Figma til kode med Aksel. Dekker komponenter, layout, tokens, theming, ikoner, Tailwind, tilgjengelighet og migreringer. Ikke bruk når brukeren velger bort Aksel.",
       "type": "skill",
       "domain": "frontend",
       "filePath": "skills/aksel-builder/SKILL.md",
       "repoPath": "skills/aksel-builder/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/aksel-builder/SKILL.md",
-      "contentHash": "d43c8b603a0ac88bc99d28319ad3f500dd66677cdaaa43f5667b243b440c2635",
+      "contentHash": "d6754e9c5d7206f17fd4ae1b5e2f63a5194a98f44bede4abdb07ae05ea447c09",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": [
@@ -1221,7 +1221,7 @@
       "filePath": "skills/kafka/SKILL.md",
       "repoPath": "skills/kafka/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/kafka/SKILL.md",
-      "contentHash": "30d858f94ed9b8426bf61d0bac628bfdc456f561018bf93e9771dcb9fb0ea50f",
+      "contentHash": "16d964c32c150e99a96e5b72d8e3328cf792859956b67e4aa9383409faaf0250",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["kafka", "events", "rapids-rivers", "streaming", "event-driven"],
@@ -1528,7 +1528,7 @@
       "filePath": "skills/nav-troubleshoot/SKILL.md",
       "repoPath": "skills/nav-troubleshoot/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nav-troubleshoot/SKILL.md",
-      "contentHash": "b3a8bbbc715524b0fb136fc7c6bee2b1a1571152fd6fff84b66c66bd8efaf25b",
+      "contentHash": "649d0428ec23ad12616c37ce9aeabb9e0a00733bab272dadc226ebeb4ca566d6",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["troubleshooting", "diagnostics", "nais", "kubernetes", "nav-pilot"],
