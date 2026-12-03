@@ -6,7 +6,7 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner og s
 
 ### Utviklingsbygg sender ikke telemetri som standard
 
-- Sett `NAV_PILOT_TELEMETRY_DEV=1` for å sende fra et utviklingsbygg til produksjonsendepunktet ved feilsøking. Release-bygg sender som før, og eksisterende valg for å slå av telemetri gjelder fortsatt. Tester og benchmark-kjøringer sender ingenting til Nav (#3350).
+- Sett `NAV_PILOT_TELEMETRY_DEV=1` for å sende telemetri fra et utviklingsbygg ved feilsøking. Release-bygg sender som standard. Valgene for å slå av telemetri gjelder fortsatt. `NAV_PILOT_BENCH_MANIFEST` slår av telemetri i både release- og utviklingsbygg, også når utviklingsbygget er satt til å sende (#3350).
 
 ### forfatter er slanket
 

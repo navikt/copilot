@@ -5,8 +5,8 @@
 Release-bygg sender telemetri som standard. Utviklingsbygg sender bare hvis du setter
 `NAV_PILOT_TELEMETRY_DEV=1` for feilsøking. De bruker da samme produksjonsendepunkt som
 release-bygg, med de samme overstyringene. `DO_NOT_TRACK=1` og
-`NAV_PILOT_TELEMETRY_ENABLED=false` overstyrer også denne aktiveringen. Tester og
-benchmark-kjøringer sender ingenting til Nav.
+`NAV_PILOT_TELEMETRY_ENABLED=false` overstyrer også denne aktiveringen.
+En kjøring med `NAV_PILOT_BENCH_MANIFEST` sender ingen telemetri, uansett bygg.
 
 ## 1. Hva samles inn?
 
@@ -278,9 +278,9 @@ Klassifisering prioriterer:
   - **Pseudonym, ikke anonym:** inneholder ikke hostname, sti eller MAC i klartekst, men er stabil per maskin og kan knyttes til en person sammen med andre data (f.eks. `nav.repo` på Copilot CLI- og opencode-spor). Regnes derfor som personopplysning
 
 **Usendte metrikker:**
-- Den siste sendingen fra en kommando legges i `~/.nav-pilot/telemetry-spool/`. Rett etter at kommandoen er ferdig, sender en egen prosess den (se «Ved avslutning» under). Det den ikke rekker, sender neste nav-pilot i bakgrunnen
+- Den siste sendingen fra en kommando legges i en kø under `~/.nav-pilot/telemetry-spool/`. Hver kombinasjon av byggtype og endepunkt har sin egen kø. En egen prosess sender fila etter at kommandoen er ferdig. Det den ikke rekker, sender neste kjøring med samme byggtype og endepunkt. Eldre filer uten kjent endepunkt sendes ikke.
 - Filene inneholder de samme metrikkene som ellers ville blitt sendt, og ikke noe mer
-- Filer eldre enn sju dager slettes usendt, og det ligger aldri mer enn 50 filer der
+- Når en kø behandles, slettes filer eldre enn sju dager og de eldste filene ut over 50 usendt.
 - Slår du av telemetrien, slettes mappa ved neste kjøring, og ingenting i den sendes
 
 **Dataoppbevaring:**
@@ -421,7 +421,7 @@ $ nav-pilot list
 
 ### Dashboard-eksempler (Grafana / Prometheus)
 
-> **Tell ikke utviklerbygg som enheter.** Lokale bygg, tester og benchmark-kjøringer sender `version="dev"`, ofte fra en ny Linux-maskin hver gang. Filtrer dem bort med `version!="dev"` i spørringer mot `nav_pilot_info`, ellers kan antallet enheter hoppe i uker med mange slike kjøringer (#3197). Arkivet i copilot-metrics filtrerer dem allerede bort.
+> **Tell ikke utviklingsbygg som enheter.** Historiske målinger og målinger fra utviklingsbygg der telemetri er slått på, kan ha `version="dev"`. Filtrer dem bort med `version!="dev"` i spørringer mot `nav_pilot_info` (#3197). Arkivet i copilot-metrics gjør det allerede.
 
 > **Viktig: bruk `sum_over_time`, ikke `increase()`.** Seriene har ingen etikett per prosess,
 > så alle kjøringer på en maskin skriver til samme serie, og hver starter på sin egen 1.

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -92,15 +93,104 @@ func TestSpoolRoundTrip(t *testing.T) {
 // Turned off means nothing waiting in the spool is sent either.
 func TestSpoolRemovedWhenOff(t *testing.T) {
 	t.Setenv("NAV_PILOT_CONFIG", filepath.Join(t.TempDir(), "config.toml"))
-	d := spoolDir()
+	d := spoolDir("dev", defaultTelemetryEndpoint)
 	os.MkdirAll(d, 0o700)
 	os.WriteFile(filepath.Join(d, "1-1.pb"), []byte("x"), 0o600)
 	t.Setenv("DO_NOT_TRACK", "1")
 	if _, err := InitTelemetry(t.Context(), "dev", "false"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(d); !os.IsNotExist(err) {
+	if _, err := os.Stat(spoolRoot()); !os.IsNotExist(err) {
 		t.Errorf("spool still there with DO_NOT_TRACK: %v", err)
+	}
+}
+
+func TestSpoolSendsOnlyToItsBuildAndEndpoint(t *testing.T) {
+	const release = "2026.12.03-120000-abcdef0"
+	for _, tc := range []struct {
+		name, writer, sender string
+		sameEndpoint         bool
+	}{
+		{name: "dev to release", writer: "dev", sender: release},
+		{name: "release to dev", writer: release, sender: "dev"},
+		{name: "same endpoint across builds", writer: "dev", sender: release, sameEndpoint: true},
+		{name: "same build after endpoint change", writer: release, sender: release},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			telemetryOn(t)
+			var posts atomic.Int32
+			collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				posts.Add(1)
+			}))
+			defer collector.Close()
+			original := collector.URL + "/v1/metrics"
+			other := collector.URL + "/other/metrics"
+			if tc.sameEndpoint {
+				other = original
+			}
+			t.Setenv("NAV_PILOT_TELEMETRY_ENDPOINT", original)
+			writer, err := InitTelemetry(t.Context(), tc.writer, "false")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := writer.Shutdown(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			legacy := filepath.Join(spoolRoot(), "1-1.pb")
+			if err := os.WriteFile(legacy, []byte("unknown endpoint"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("NAV_PILOT_TELEMETRY_ENDPOINT", other)
+			SendSpool(tc.sender)
+			if got := posts.Load(); got != 0 {
+				t.Fatalf("detached sender made %d posts from a different queue", got)
+			}
+			reader, err := InitTelemetry(t.Context(), tc.sender, "false")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer reader.Shutdown(t.Context())
+			select {
+			case <-reader.(*otelTelemetry).spoolSent:
+			case <-time.After(5 * time.Second):
+				t.Fatal("startup spool drain did not finish")
+			}
+			if got := posts.Load(); got != 0 {
+				t.Fatalf("startup sender made %d posts from a different queue", got)
+			}
+			t.Setenv("NAV_PILOT_TELEMETRY_ENDPOINT", original)
+			SendSpool(tc.writer)
+			if got := posts.Load(); got != 1 {
+				t.Fatalf("original sender made %d posts, want one", got)
+			}
+			if _, err := os.Stat(legacy); err != nil {
+				t.Fatalf("legacy spool entry was touched: %v", err)
+			}
+		})
+	}
+}
+
+func TestSpoolDoesNotFollowRedirects(t *testing.T) {
+	dir := t.TempDir()
+	queued := filepath.Join(dir, "1-1.pb")
+	if err := os.WriteFile(queued, []byte("export"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var redirected atomic.Bool
+	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/metrics" {
+			http.Redirect(w, r, "/other/metrics", http.StatusTemporaryRedirect)
+			return
+		}
+		redirected.Store(true)
+	}))
+	defer collector.Close()
+	sendSpool(t.Context(), dir, collector.URL+"/v1/metrics", collector.Client())
+	if redirected.Load() {
+		t.Fatal("spool sender followed a redirect to a different endpoint")
+	}
+	if _, err := os.Stat(queued); err != nil {
+		t.Fatalf("redirected export was not left for retry: %v", err)
 	}
 }
 
@@ -248,10 +338,6 @@ func TestSpoolClaim(t *testing.T) {
 // so the child sends the file instead of it being left claimed, unsent.
 func TestShutdownGivesClaimBack(t *testing.T) {
 	telemetryOn(t)
-	d := spoolDir()
-	os.MkdirAll(d, 0o700)
-	f := filepath.Join(d, "1-1.pb")
-	os.WriteFile(f, []byte("x"), 0o600)
 	arrived := make(chan struct{}, 1)
 	hole := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		io.ReadAll(r.Body) // so the server sees the client hang up
@@ -262,7 +348,12 @@ func TestShutdownGivesClaimBack(t *testing.T) {
 		<-r.Context().Done()
 	}))
 	defer hole.Close()
-	t.Setenv("NAV_PILOT_TELEMETRY_ENDPOINT", hole.URL)
+	endpoint := hole.URL + "/"
+	t.Setenv("NAV_PILOT_TELEMETRY_ENDPOINT", endpoint)
+	d := spoolDir("dev", endpoint)
+	os.MkdirAll(d, 0o700)
+	f := filepath.Join(d, "1-1.pb")
+	os.WriteFile(f, []byte("x"), 0o600)
 
 	r, err := InitTelemetry(t.Context(), "dev", "false")
 	if err != nil {

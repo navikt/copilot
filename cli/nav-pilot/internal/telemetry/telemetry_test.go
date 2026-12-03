@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/navikt/copilot/cli/nav-pilot/internal/local"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
@@ -17,16 +18,19 @@ import (
 func TestTelemetryExportByBuild(t *testing.T) {
 	const release = "2026.12.03-120000-abcdef0"
 	for _, tc := range []struct {
-		name, version, optIn string
-		enable, wantSend     bool
+		name, version           string
+		optIn, enable, wantSend bool
+		benchmark               bool
 	}{
 		{name: "dev", version: "dev", enable: true},
 		{name: "empty version", enable: true},
 		{name: "non-release", version: "v0.0.0-local", enable: true},
-		{name: "dev opt-in", version: "dev", optIn: "1", enable: true, wantSend: true},
+		{name: "dev opt-in", version: "dev", optIn: true, enable: true, wantSend: true},
 		{name: "release", version: release, enable: true, wantSend: true},
+		{name: "release benchmark", version: release, enable: true, benchmark: true},
+		{name: "opted-in dev benchmark", version: "dev", optIn: true, enable: true, benchmark: true},
 		{name: "test binary release", version: release},
-		{name: "test binary dev opt-in", version: "dev", optIn: "1"},
+		{name: "test binary dev opt-in", version: "dev", optIn: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var posts atomic.Int32
@@ -40,7 +44,12 @@ func TestTelemetryExportByBuild(t *testing.T) {
 			t.Setenv("NAV_PILOT_CONFIG", filepath.Join(t.TempDir(), "config.toml"))
 			t.Setenv("NAV_PILOT_TELEMETRY_ENDPOINT", collector.URL+"/v1/metrics")
 			t.Setenv("DO_NOT_TRACK", "")
-			t.Setenv("NAV_PILOT_TELEMETRY_DEV", tc.optIn)
+			SetDevOptIn(tc.optIn)
+			t.Cleanup(func() { SetDevOptIn(false) })
+			t.Setenv(local.BenchManifestEnv, "")
+			if tc.benchmark {
+				t.Setenv(local.BenchManifestEnv, filepath.Join(t.TempDir(), "models.json"))
+			}
 			if tc.enable {
 				t.Setenv("NAV_PILOT_TELEMETRY_ENABLED", "")
 			}
@@ -50,6 +59,9 @@ func TestTelemetryExportByBuild(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer recorder.Shutdown(t.Context())
+			if _, noop := recorder.(NoopRecorder); tc.benchmark && !noop {
+				t.Fatal("benchmark initialized a telemetry exporter")
+			}
 			if exporter, ok := recorder.(interface{ ForceFlush(context.Context) error }); ok {
 				if err := exporter.ForceFlush(t.Context()); err != nil {
 					t.Fatal(err)
@@ -57,6 +69,9 @@ func TestTelemetryExportByBuild(t *testing.T) {
 			}
 			if got := posts.Load() > 0; got != tc.wantSend {
 				t.Errorf("sent telemetry = %t, want %t", got, tc.wantSend)
+			}
+			if tc.benchmark && BuildTelemetryEnabled(tc.version) {
+				t.Error("benchmark enabled telemetry for the spool sender or launched clients")
 			}
 		})
 	}

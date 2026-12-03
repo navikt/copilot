@@ -1,6 +1,10 @@
 package telemetry
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/navikt/copilot/cli/nav-pilot/internal/local"
+)
 
 const copilotOTelEndpointOverride = "NAV_PILOT_COPILOT_OTEL_ENDPOINT"
 
@@ -20,6 +24,9 @@ const copilotOTelEndpointOverride = "NAV_PILOT_COPILOT_OTEL_ENDPOINT"
 func clientTelemetryOptedOut(version string) bool { return !BuildTelemetryEnabled(version) }
 
 func ApplyCopilotOTelEnv(env []string, cliVersion string) ([]string, bool) {
+	if local.BenchmarkRun() {
+		return SetEnvValue(env, "COPILOT_OTEL_ENABLED", "false")
+	}
 	if clientTelemetryOptedOut(cliVersion) {
 		return env, false
 	}

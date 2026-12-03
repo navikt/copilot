@@ -140,7 +140,7 @@ func (s *sessionTelemetry) RecordCopilotSession(c telemetrypkg.CopilotSession) {
 }
 
 func TestRecordCopilotSessions(t *testing.T) {
-	t.Setenv("NAV_PILOT_TELEMETRY_DEV", "1")
+	enableDevTelemetry(t)
 	const s1 = "11111111-1111-4111-8111-111111111111"
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -328,7 +328,7 @@ func TestLaunchClientFailedRegistersNoSession(t *testing.T) {
 // A resumed session nav-pilot never read is baselined at launch: only what
 // comes after counts (#1639).
 func TestBaselineCopilotSession(t *testing.T) {
-	t.Setenv("NAV_PILOT_TELEMETRY_DEV", "1")
+	enableDevTelemetry(t)
 	const s1 = "11111111-1111-4111-8111-111111111111"
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -382,7 +382,7 @@ func TestBaselineCopilotSession(t *testing.T) {
 // arrived at all after #1648). The other tests create the directory first and
 // could not see this.
 func TestBaselineCopilotSessionNewSessionWithoutDir(t *testing.T) {
-	t.Setenv("NAV_PILOT_TELEMETRY_DEV", "1")
+	enableDevTelemetry(t)
 	const s1 = "33333333-3333-4333-8333-333333333333"
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -423,7 +423,7 @@ func TestBaselineCopilotSessionNewSessionWithoutDir(t *testing.T) {
 // #1649: work done in a session without nav-pilot between two nav-pilot
 // launches is never counted.
 func TestBaselineCopilotSessionMovesAnExistingMarker(t *testing.T) {
-	t.Setenv("NAV_PILOT_TELEMETRY_DEV", "1")
+	enableDevTelemetry(t)
 	const s1 = "11111111-1111-4111-8111-111111111111"
 	home := t.TempDir()
 	t.Setenv("HOME", home)

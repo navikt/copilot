@@ -35,6 +35,9 @@ const (
 	BenchAllowOrgsEnv = "NAV_PILOT_BENCH_ALLOW_ORGS"
 )
 
+// BenchmarkRun reports whether the process was given a benchmark manifest.
+func BenchmarkRun() bool { return os.Getenv(BenchManifestEnv) != "" }
+
 // SourceBench is the manifest named by NAV_PILOT_BENCH_MANIFEST.
 const SourceBench Source = "bench"
 

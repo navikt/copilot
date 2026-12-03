@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/go-logr/logr/funcr"
 	"github.com/navikt/copilot/cli/nav-pilot/internal/artifacts"
+	"github.com/navikt/copilot/cli/nav-pilot/internal/local"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
@@ -25,7 +27,13 @@ import (
 	"go.opentelemetry.io/otel/sdk/resource"
 )
 
-var otelDiagnosticsOnce sync.Once
+var (
+	otelDiagnosticsOnce sync.Once
+	devTelemetryOptIn   bool
+)
+
+// SetDevOptIn captures the process's dev telemetry opt-in at startup.
+func SetDevOptIn(optIn bool) { devTelemetryOptIn = optIn }
 
 // configureOTelDiagnostics installs global OTel error handler and logger so
 // that export failures are routed through DebugLog (visible only when DEBUG is
@@ -136,8 +144,7 @@ type otelTelemetry struct {
 	projectType      string
 }
 
-// telemetryEndpoint is where exports go.
-func telemetryEndpoint() string {
+func telemetryEndpoint() (string, error) {
 	endpoint := strings.TrimSpace(os.Getenv("NAV_PILOT_TELEMETRY_ENDPOINT"))
 	if endpoint == "" {
 		endpoint = strings.TrimSpace(os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"))
@@ -145,20 +152,32 @@ func telemetryEndpoint() string {
 	if endpoint == "" {
 		endpoint = defaultTelemetryEndpoint
 	}
-	return endpoint
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return "", fmt.Errorf("invalid OTLP metrics endpoint: expected an HTTP or HTTPS URL with a host")
+	}
+	// Match the OTLP HTTP exporter's scheme, host and path for spool replays.
+	path := strings.TrimSpace(u.Path)
+	if path == "" {
+		path = "/"
+	}
+	return (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: path}).String(), nil
 }
 
 func InitTelemetry(ctx context.Context, cliVersion string, rtkInstalled string) (Recorder, error) {
 	if !TelemetryEnabled() {
 		// Turned off: what an earlier run left unsent is not sent either.
-		if d := spoolDir(); d != "" {
+		if d := spoolRoot(); d != "" {
 			os.RemoveAll(d)
 		}
 		return NoopRecorder{}, nil
 	}
-	if !buildAllowsTelemetry(cliVersion) {
-		// A local build should leave any pending release exports alone.
+	if !buildAllowsTelemetry(cliVersion, devTelemetryOptIn) {
 		return NoopRecorder{}, nil
+	}
+	endpoint, err := telemetryEndpoint()
+	if err != nil {
+		return NoopRecorder{}, err
 	}
 	configureOTelDiagnostics()
 
@@ -175,11 +194,9 @@ func InitTelemetry(ctx context.Context, cliVersion string, rtkInstalled string) 
 	execCtx := normalizeTelemetryDimension(executionContext, "unknown")
 	projType := normalizeTelemetryDimension(detectProjectType(), "na")
 
-	endpoint := telemetryEndpoint()
-
-	dir := spoolDir()
+	dir := spoolDir(cliVersion, endpoint)
 	spool := newSpoolTransport(&http.Transport{Proxy: http.ProxyFromEnvironment}, dir)
-	client := &http.Client{Transport: spool, Timeout: 10 * time.Second}
+	client := &http.Client{Transport: spool, Timeout: 10 * time.Second, CheckRedirect: noTelemetryRedirect}
 	// What the child of an earlier run did not send. Sent before any export
 	// of this run's own (spoolTransport.ready).
 	// Exit ends it, and Shutdown waits for that, so a file it claimed is
@@ -198,9 +215,7 @@ func InitTelemetry(ctx context.Context, cliVersion string, rtkInstalled string) 
 	opts := []otlpmetrichttp.Option{
 		otlpmetrichttp.WithTemporalitySelector(temporalityFor),
 		otlpmetrichttp.WithHTTPClient(client),
-	}
-	if endpoint != "" {
-		opts = append(opts, otlpmetrichttp.WithEndpointURL(endpoint))
+		otlpmetrichttp.WithEndpointURL(endpoint),
 	}
 
 	exporter, err := otlpmetrichttp.New(ctx, opts...)
@@ -425,13 +440,13 @@ func TelemetryEnabled() bool {
 	}
 }
 
-// BuildTelemetryEnabled also checks whether this build may send telemetry.
+// BuildTelemetryEnabled applies both the user's preference and the build and benchmark gates.
 func BuildTelemetryEnabled(version string) bool {
-	return TelemetryEnabled() && buildAllowsTelemetry(version)
+	return TelemetryEnabled() && buildAllowsTelemetry(version, devTelemetryOptIn)
 }
 
-func buildAllowsTelemetry(version string) bool {
-	return artifacts.VersionParseable(version) || os.Getenv("NAV_PILOT_TELEMETRY_DEV") == "1"
+func buildAllowsTelemetry(version string, devOptIn bool) bool {
+	return !local.BenchmarkRun() && (artifacts.VersionParseable(version) || devOptIn)
 }
 
 func detectExecutionContext() string {

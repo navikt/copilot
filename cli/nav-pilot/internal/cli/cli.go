@@ -1398,6 +1398,7 @@ func Main(info BuildInfo) {
 	startedFresh = freshAfterReexec()
 	applyE2ESeams(&info)
 	Version = info.Version
+	telemetrypkg.SetDevOptIn(os.Getenv("NAV_PILOT_TELEMETRY_DEV") == "1")
 	if len(os.Args) > 1 && os.Args[1] == "hook" {
 		runHookCommand(os.Args[2:], os.Stdin, os.Stdout)
 		return

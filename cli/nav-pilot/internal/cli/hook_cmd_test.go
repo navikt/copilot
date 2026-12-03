@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/navikt/copilot/cli/nav-pilot/internal/hook"
 	"github.com/navikt/copilot/cli/nav-pilot/internal/source"
 )
 
@@ -200,7 +201,7 @@ func TestHookTelemetryReachesTheNextLaunch(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("DO_NOT_TRACK", "")
 	t.Setenv("NAV_PILOT_TELEMETRY_ENABLED", "")
-	t.Setenv("NAV_PILOT_TELEMETRY_DEV", "1")
+	enableDevTelemetry(t)
 	writeTestConfig(t, "version = 1\n")
 	for range 4 {
 		runHookCommand([]string{"loop-guard"}, strings.NewReader(loopPayload), io.Discard)
@@ -223,6 +224,22 @@ func TestHookTelemetryReachesTheNextLaunch(t *testing.T) {
 	}
 	if left, _ := filepath.Glob(filepath.Join(hookStateDir(), "*", "nav-pilot-hook-events*")); len(left) != 0 {
 		t.Errorf("spool left after the launch: %v", left)
+	}
+}
+
+func TestDefaultDevLaunchLeavesPendingHookEvents(t *testing.T) {
+	isolatedConfig(t)
+	t.Setenv("DO_NOT_TRACK", "")
+	t.Setenv("NAV_PILOT_TELEMETRY_ENABLED", "true")
+	if err := hook.Spool(hookStateDir(), "release-session", []string{"loop_guard cycle"}); err != nil {
+		t.Fatal(err)
+	}
+	syncBuiltinHooks(ResolvedConfig{Client: "copilot"})
+	recordHookEvents()
+	var got []string
+	hook.DrainSpool(hookStateDir(), func(event []string) { got = append(got, strings.Join(event, " ")) })
+	if strings.Join(got, ",") != "loop_guard cycle" {
+		t.Fatalf("pending events = %q, want the release event", got)
 	}
 }
 

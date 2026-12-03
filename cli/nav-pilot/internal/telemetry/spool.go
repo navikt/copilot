@@ -3,6 +3,7 @@ package telemetry
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/navikt/copilot/cli/nav-pilot/internal/artifacts"
 	colmetricpb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
 	metricpb "go.opentelemetry.io/proto/otlp/metrics/v1"
 	"google.golang.org/protobuf/proto"
@@ -66,14 +68,29 @@ const (
 	unsentMax = 5
 )
 
-// spoolDir is where exports wait to be sent; "" when there is no home.
-func spoolDir() string {
+func spoolRoot() string {
 	d, err := GetConfigDir()
 	if err != nil {
 		return ""
 	}
 	return filepath.Join(d, "telemetry-spool")
 }
+
+// Legacy files in the spool root have no known destination, so only read from keyed queues.
+func spoolDir(version, endpoint string) string {
+	root := spoolRoot()
+	if root == "" {
+		return ""
+	}
+	build := "dev"
+	if artifacts.VersionParseable(version) {
+		build = "release"
+	}
+	return filepath.Join(root, fmt.Sprintf("%s-%x", build, sha256.Sum256([]byte(endpoint))))
+}
+
+// Following a redirect could send an export to a different endpoint.
+func noTelemetryRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 // spoolTransport sends the exports while nav-pilot runs. Once exit is called
 // it writes them to the spool instead, and ends the one in flight.
@@ -270,10 +287,14 @@ func SendSpool(version string) {
 	if !BuildTelemetryEnabled(version) {
 		return
 	}
-	if dir := spoolDir(); dir != "" {
+	endpoint, err := telemetryEndpoint()
+	if err != nil {
+		return
+	}
+	if dir := spoolDir(version, endpoint); dir != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), spoolSendTimeout)
 		defer cancel()
-		sendSpoolLocked(ctx, dir, telemetryEndpoint(), &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment}})
+		sendSpoolLocked(ctx, dir, endpoint, &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment}})
 	}
 }
 
@@ -321,6 +342,8 @@ func sendSpool(ctx context.Context, dir, endpoint string, client *http.Client) {
 	if err != nil {
 		return
 	}
+	spoolClient := *client
+	spoolClient.CheckRedirect = noTelemetryRedirect
 	pb := 0
 	for _, e := range entries {
 		if strings.HasSuffix(e.Name(), ".pb") {
@@ -367,14 +390,14 @@ func sendSpool(ctx context.Context, dir, endpoint string, client *http.Client) {
 		// ponytail: body only, no headers, so OTEL_EXPORTER_OTLP_HEADERS or
 		// _COMPRESSION would not be repeated; nav-pilot sets neither.
 		req.Header.Set("Content-Type", "application/x-protobuf")
-		resp, err := client.Do(req)
+		resp, err := spoolClient.Do(req)
 		if err != nil {
 			os.Rename(claimed, p)
 			return
 		}
 		resp.Body.Close()
 		// A 4xx other than 429 will not be taken on a second try either.
-		if resp.StatusCode < 300 || (resp.StatusCode < 500 && resp.StatusCode != http.StatusTooManyRequests) {
+		if resp.StatusCode < 300 || (resp.StatusCode >= 400 && resp.StatusCode < 500 && resp.StatusCode != http.StatusTooManyRequests) {
 			os.Remove(claimed)
 		} else {
 			os.Rename(claimed, p)

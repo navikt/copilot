@@ -1502,6 +1502,9 @@ func openCodeSessionEnv(r domain.ResolvedConfig, agent string, env, cpltArgs []s
 	env = applyOpenCodeOwnDirs(env, r.ProjectDir)
 	env, cpltArgs = applyOpenCodeHooks(r, env, cpltArgs)
 	env = withUserAgentModel(env, r, agent)
+	if local.BenchmarkRun() {
+		env = withOpenCodeConfigContent(env, map[string]any{"experimental": map[string]any{"openTelemetry": false}})
+	}
 	return env, cpltArgs
 }
 
