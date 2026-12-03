@@ -25,7 +25,7 @@ import {
   Tag,
   VStack,
 } from "@navikt/ds-react";
-import { hasCondition, refKey } from "@/lib/fleet-names";
+import { actorName, hasCondition, refKey } from "@/lib/fleet-names";
 import type { AgentProfile, AuditEvent, FleetProblem, MCPServer } from "@/lib/fleet-control";
 import { type TagVariant, agentStatus, categoryLabel, date, serverShortNext, serverStatus } from "./fleet-status";
 
@@ -403,7 +403,7 @@ export function Historikk({ events }: { events: AuditEvent[] }) {
                 <Table.Row key={i}>
                   <Table.DataCell>{date(e.at)}</Table.DataCell>
                   <Table.DataCell>{ACTIONS[e.action] ?? e.action}</Table.DataCell>
-                  <Table.DataCell>{e.actor.name}</Table.DataCell>
+                  <Table.DataCell>{actorName(e.actor)}</Table.DataCell>
                   <Table.DataCell>{e.generation ?? "–"}</Table.DataCell>
                 </Table.Row>
               ))}

@@ -59,9 +59,12 @@ type versionRow struct {
 	CreatedAt                  time.Time
 	Blocked                    bool
 	SubOid, RegName, ApprovOid *string
+	SubDisplay, ApprovDisplay  *string
 }
 
-func (v versionRow) submitter() *Actor { return &Actor{Kind: deref(v.SubKind), Name: v.SubName} }
+func (v versionRow) submitter() *Actor {
+	return &Actor{Kind: deref(v.SubKind), Name: v.SubName, DisplayName: deref(v.SubDisplay)}
+}
 
 func (v versionRow) expiresAt() time.Time { return v.CreatedAt.Add(pendingValidity) }
 
@@ -78,7 +81,7 @@ func (v versionRow) approver() *Actor {
 		return nil
 	}
 	// Approval is by a person: /admin/v1 and v1alpha1 both take a person's token.
-	return &Actor{Kind: "User", Name: *v.ApprovedBy}
+	return &Actor{Kind: "User", Name: *v.ApprovedBy, DisplayName: deref(v.ApprovDisplay)}
 }
 
 func deref(s *string) string {
@@ -92,9 +95,10 @@ func loadVersion(ctx context.Context, q store.Querier, ns, name string, version 
 	var v versionRow
 	var spec string
 	err := q.QueryRow(ctx, `SELECT v.version, COALESCE(v.spec, `+legacySpecSQL+`)::text, v.spec_hash, v.submitted_by_kind, v.submitted_by,
-		v.approved_by, v.approved_at, v.published_at, v.revoked_at, v.blocked, v.submitted_by_oid::text, v.registry->>'name', v.approved_by_oid::text, v.created_at
+		v.approved_by, v.approved_at, v.published_at, v.revoked_at, v.blocked, v.submitted_by_oid::text, v.registry->>'name', v.approved_by_oid::text, v.created_at,
+		(SELECT n.name FROM person_names n WHERE n.ident = v.submitted_by), (SELECT n.name FROM person_names n WHERE n.ident = v.approved_by)
 		FROM server_versions v WHERE v.namespace = $1 AND v.name = $2 AND v.version = $3`, ns, name, version).
-		Scan(&v.Version, &spec, &v.Hash, &v.SubKind, &v.SubName, &v.ApprovedBy, &v.ApprovedAt, &v.PublishedAt, &v.RevokedAt, &v.Blocked, &v.SubOid, &v.RegName, &v.ApprovOid, &v.CreatedAt)
+		Scan(&v.Version, &spec, &v.Hash, &v.SubKind, &v.SubName, &v.ApprovedBy, &v.ApprovedAt, &v.PublishedAt, &v.RevokedAt, &v.Blocked, &v.SubOid, &v.RegName, &v.ApprovOid, &v.CreatedAt, &v.SubDisplay, &v.ApprovDisplay)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return v, errV1NotFound
 	}

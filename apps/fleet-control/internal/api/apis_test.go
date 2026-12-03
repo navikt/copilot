@@ -1113,3 +1113,22 @@ func (s staticTeams) Teams(_ context.Context, id string) ([]string, error) {
 func has(members []string, id string) bool {
 	return slices.ContainsFunc(members, func(m string) bool { return strings.EqualFold(m, id) })
 }
+
+// The name claim of the caller's own token is stored on a write and returned
+// next to the NAVident; a person with no stored name keeps only the ident.
+func TestRealPostgresActorDisplayName(t *testing.T) {
+	e := newApisEnv(t)
+	named := `claims:{"azp":"` + adminID + `","NAVident":"A111111","preferred_username":"A111111","tid":"` + testTenant + `","oid":"` + testOid("A111111") + `","name":"Kari-Testesen"}`
+	m := decodeServer(t, e.want(201, "POST", nsBase+"team-a/mcpservers", named, serverJSON("team-a", "svc", "", "t")))
+	if got := m.Status.Pending.SubmittedBy; got.Name != "A111111" || got.DisplayName != "Kari-Testesen" {
+		t.Fatalf("submitter: %+v", got)
+	}
+	m = decodeServer(t, e.want(200, "POST", nsBase+"team-a/mcpservers/svc/approval", person("P999999"), approval(1, m.Status.Pending.ContentHash)))
+	if got := m.Status.ApprovedBy; got.Name != "P999999" || got.DisplayName != "" {
+		t.Fatalf("approver without a name claim keeps only the ident: %+v", got)
+	}
+	out := e.want(200, "GET", nsBase+"team-a/mcpservers/svc/history", person("A111111"), "")
+	if !strings.Contains(out, `"displayName":"Kari-Testesen"}`) {
+		t.Fatalf("history: %s", out)
+	}
+}
