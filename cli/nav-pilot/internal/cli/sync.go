@@ -456,6 +456,9 @@ func syncScope(scope *InstallScope, ref, sourceRepo, adopted string, apply, json
 	var foreignPaths []string
 	var editedPaths []string
 	var editedRemovals []string
+	// The state record of each removal judged unedited, re-checked right
+	// before the delete so an edit made in between is not lost (#3331).
+	cleanRemovals := map[string]InstalledFile{}
 	var keptHooks []string
 	// A hook is its script and what registers it, and a hook the source
 	// dropped goes or stays as one: if either file changed since nav-pilot
@@ -523,6 +526,8 @@ func syncScope(scope *InstallScope, ref, sourceRepo, adopted string, apply, json
 			// the file was edited, so its copy is saved too.
 			if sf.tracked != nil && (sf.tracked.Hash == "" || !safeToRemove(scope.RootDir, *sf.tracked)) {
 				editedRemovals = append(editedRemovals, sf.localPath)
+			} else if sf.tracked != nil {
+				cleanRemovals[sf.localPath] = *sf.tracked
 			}
 			deletedPaths = append(deletedPaths, sf.localPath)
 			continue
@@ -864,6 +869,9 @@ func syncScope(scope *InstallScope, ref, sourceRepo, adopted string, apply, json
 				continue
 			}
 			warnRemovedLocalEdits(scope, p, saved)
+		} else if changedSinceScan(scope, cleanRemovals, p) {
+			fmt.Fprintf(os.Stderr, "%s Kept %s: it changed during the sync. Run sync again to save your copy.\n", yellow("⚠"), p)
+			continue
 		}
 		var rmErr error
 		if strings.HasSuffix(p, "/") {
@@ -2170,4 +2178,11 @@ var askSyncDeletions = func(title string) (bool, error) {
 	err := huh.NewConfirm().Title(title).Affirmative("Apply").Negative("Cancel").
 		Value(&ok).WithTheme(navTheme()).Run()
 	return ok, err
+}
+
+// changedSinceScan reports whether a removal judged unedited at scan time has
+// changed since, so the delete must not go ahead (#3331).
+func changedSinceScan(scope *InstallScope, clean map[string]InstalledFile, p string) bool {
+	t, ok := clean[p]
+	return ok && !navPilotOwns(scope.RootDir, t)
 }

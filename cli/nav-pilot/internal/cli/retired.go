@@ -97,6 +97,8 @@ type retiredOrphan struct {
 	// Artifact is the artifact the file belongs to: the skill directory
 	// ("skills/aksel-spacing") or the file itself for a one-file kind.
 	Artifact string
+	// Blob is the hash the file matched when it was found.
+	Blob string
 }
 
 // findRetiredOrphans returns the installed artifacts the source has retired,
@@ -141,7 +143,7 @@ func findRetiredOrphans(scope *InstallScope, sourceDir string, pakke *agentpakke
 		for _, b := range blobs {
 			if b == have {
 				found = append(found, retiredOrphan{Path: srcPath, Local: local, Replacement: m.replacementFor(srcPath),
-					Artifact: strings.TrimSuffix(srcPath, file) + strings.SplitN(file, "/", 2)[0]})
+					Artifact: strings.TrimSuffix(srcPath, file) + strings.SplitN(file, "/", 2)[0], Blob: have})
 				break
 			}
 		}
@@ -207,6 +209,17 @@ func kindForPath(srcPath string, layout *agentpakke.Layout) (*source.ArtifactKin
 func removeRetiredOrphans(scope *InstallScope, orphans []retiredOrphan, quiet bool) int {
 	removed := 0
 	for _, o := range orphans {
+		// Check again right before the delete: an edit made since the scan is
+		// the user's work (#3331). Lstat, so a symlink is never followed here.
+		if fi, err := os.Lstat(o.Local); err == nil {
+			data, rerr := os.ReadFile(o.Local)
+			if !fi.Mode().IsRegular() || rerr != nil || blobHash(data) != o.Blob {
+				if !quiet {
+					fmt.Printf("  %s %s changed during the sync and was kept\n", yellow("⚠"), o.Path)
+				}
+				continue
+			}
+		}
 		err := os.Remove(o.Local)
 		if err != nil && !os.IsNotExist(err) {
 			if !quiet {

@@ -127,10 +127,63 @@ func TestRetiredSweepDoesNotCountAlreadyDeletedFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	orphans := []retiredOrphan{
-		{Path: "agents/finnes.agent.md", Local: finnes},
+		{Path: "agents/finnes.agent.md", Local: finnes, Blob: blobHash([]byte("x"))},
 		{Path: "agents/alt-slettet.agent.md", Local: filepath.Join(agentsDir, "alt-slettet.agent.md")},
 	}
 	if got := removeRetiredOrphans(scope, orphans, true); got != 1 {
 		t.Errorf("telte %d fjernede, ventet 1: den andre var borte fra før", got)
+	}
+}
+
+// En fil som endres mellom skanning og sletting er brukerens og skal stå (#3331).
+func TestRetiredSweepKeepsFileChangedAfterScan(t *testing.T) {
+	scope, agentDir := userScopeWithAgents(t)
+	published := []byte("published body\n")
+	local := filepath.Join(agentDir, "auth.agent.md")
+	if err := os.WriteFile(local, published, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sourceDir := t.TempDir()
+	writeRetired(t, sourceDir, `{"paths":{"agents/auth.agent.md":["`+blobHash(published)+`"]}}`)
+	orphans := findRetiredOrphans(scope, sourceDir, nil)
+	if len(orphans) != 1 {
+		t.Fatalf("orphans = %+v, want one", orphans)
+	}
+	if err := os.WriteFile(local, []byte("my edit\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := removeRetiredOrphans(scope, orphans, true); got != 0 {
+		t.Errorf("removed %d, want 0", got)
+	}
+	if _, err := os.Stat(local); err != nil {
+		t.Errorf("edited file was deleted: %v", err)
+	}
+}
+
+// Samme for den sporede slettestien: en ren fil som endres etter skanningen.
+func TestTrackedRemovalChangedAfterScan(t *testing.T) {
+	root := t.TempDir()
+	scope := ScopeRepo(root)
+	rel := filepath.Join(".github", "agents", "a.agent.md")
+	full := filepath.Join(root, rel)
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(full, []byte("orig"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	hash, err := source.RawArtifactHash(full, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clean := map[string]InstalledFile{rel: {Path: rel, Hash: hash}}
+	if changedSinceScan(scope, clean, rel) {
+		t.Fatal("untouched file reported as changed")
+	}
+	if err := os.WriteFile(full, []byte("edited"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !changedSinceScan(scope, clean, rel) {
+		t.Error("edited file not reported as changed: the delete would lose it")
 	}
 }
