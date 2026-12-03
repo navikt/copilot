@@ -271,6 +271,8 @@ class ResourceController(
 
 ## Test with MockOAuth2Server + Testcontainers
 
+For Spring Boot slice and integration test examples, see `references/kotlin-testing-examples.md` in the `ktor-scaffold` skill (section "Spring Boot tests").
+
 ```kotlin
 package no.nav.myapp.controller
 
