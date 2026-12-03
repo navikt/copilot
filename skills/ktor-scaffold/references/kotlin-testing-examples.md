@@ -63,7 +63,7 @@ value shouldBeLessThanOrEqual 100
 ## Testing Kafka Events (TestRapid)
 
 ```kotlin
-import no.nav.helse.rapids_rivers.testsupport.TestRapid
+import com.github.navikt.tbd_libs.rapids_and_rivers.test_support.TestRapid
 
 class EventHandlerTest {
     private val testRapid = TestRapid()
@@ -91,17 +91,22 @@ class EventHandlerTest {
 ## Testing with Testcontainers
 
 ```kotlin
-import org.testcontainers.containers.PostgreSQLContainer
+import com.zaxxer.hikari.HikariDataSource
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
+import org.flywaydb.core.Flyway
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
+import org.testcontainers.postgresql.PostgreSQLContainer
 
 @Testcontainers
 class RepositoryTest {
     companion object {
         @Container
-        val postgres = PostgreSQLContainer<Nothing>("postgres:15").apply {
-            withDatabaseName("testdb")
-        }
+        val postgres = PostgreSQLContainer("postgres:15").withDatabaseName("testdb")
     }
 
     private lateinit var dataSource: HikariDataSource
@@ -124,6 +129,11 @@ class RepositoryTest {
         repository = RepositoryPostgres(dataSource)
     }
 
+    @AfterEach
+    fun tearDown() {
+        if (::dataSource.isInitialized) dataSource.close()
+    }
+
     @Test
     fun `should save and retrieve entity`() {
         val entity = Entity(name = "test")
@@ -139,8 +149,18 @@ class RepositoryTest {
 
 ## Testing Authentication (MockOAuth2Server)
 
+Load the application module in `testApplication` and configure its JWT verifier to use the mock issuer.
+
 ```kotlin
+import io.kotest.matchers.shouldBe
+import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.get
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.testing.testApplication
 import no.nav.security.mock.oauth2.MockOAuth2Server
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
 
 class AuthenticationTest {
     private val mockOAuth2Server = MockOAuth2Server()
@@ -156,7 +176,7 @@ class AuthenticationTest {
     }
 
     @Test
-    fun `should authenticate with valid token`() {
+    fun `should authenticate with valid token`() = testApplication {
         val token = mockOAuth2Server.issueToken(
             issuerId = "azuread",
             subject = "test-user",
@@ -171,3 +191,8 @@ class AuthenticationTest {
     }
 }
 ```
+
+## Spring Boot tests
+
+- [MVC slice test with `@WebMvcTest`](https://github.com/spring-projects/spring-boot/blob/v3.5.16/spring-boot-project/spring-boot-docs/src/main/kotlin/org/springframework/boot/docs/testing/springbootapplications/springmvctests/MyControllerTests.kt) loads one controller and mocks its service.
+- [Integration test with `@SpringBootTest` and `@AutoConfigureMockMvc`](https://github.com/spring-projects/spring-boot/blob/v3.5.16/spring-boot-project/spring-boot-docs/src/main/kotlin/org/springframework/boot/docs/testing/springbootapplications/withmockenvironment/MyMockMvcTests.kt) loads the full application context and tests requests without starting an HTTP server.

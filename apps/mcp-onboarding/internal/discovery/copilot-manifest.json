@@ -702,7 +702,7 @@
       "displayName": "ktor-scaffold",
       "description": "Scaffold et nytt Ktor-prosjekt med database, migreringer, DI og Nais-konfigurasjon",
       "filePath": "skills/ktor-scaffold/SKILL.md",
-      "contentHash": "8189666430503d79e40560584d272f10cf38f9df861f260d5893bfb749cf528d",
+      "contentHash": "fbb1dc3962792eed06707a8a03264dce7ea1991480739f29d3e71d7b39eb27c0",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/ktor-scaffold/SKILL.md",
       "references": [
@@ -1068,7 +1068,7 @@
       "displayName": "spring-boot-scaffold",
       "description": "Scaffold et nytt Spring Boot Kotlin-prosjekt med Nais-konfigurasjon, Flyway og standard Nav-mønstre",
       "filePath": "skills/spring-boot-scaffold/SKILL.md",
-      "contentHash": "21b0abb29bf78265d65d75fc4d3ffff72a325bed6b05e35abc9f9285da46ca53",
+      "contentHash": "5432d6fbc6847e7b40b66b284219473ca820863effd86f2223d8ccbf5909ec2d",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/spring-boot-scaffold/SKILL.md"
     },

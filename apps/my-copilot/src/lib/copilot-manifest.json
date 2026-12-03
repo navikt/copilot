@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-03T15:53:04.130Z",
+  "generatedAt": "2026-12-03T16:22:45.653Z",
   "items": [
     {
       "id": "accessibility-agent",
@@ -1164,7 +1164,7 @@
       "filePath": "skills/ktor-scaffold/SKILL.md",
       "repoPath": "skills/ktor-scaffold/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/ktor-scaffold/SKILL.md",
-      "contentHash": "8189666430503d79e40560584d272f10cf38f9df861f260d5893bfb749cf528d",
+      "contentHash": "fbb1dc3962792eed06707a8a03264dce7ea1991480739f29d3e71d7b39eb27c0",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["kotlin", "ktor", "scaffold", "nais"],
@@ -1820,7 +1820,7 @@
       "filePath": "skills/spring-boot-scaffold/SKILL.md",
       "repoPath": "skills/spring-boot-scaffold/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/spring-boot-scaffold/SKILL.md",
-      "contentHash": "21b0abb29bf78265d65d75fc4d3ffff72a325bed6b05e35abc9f9285da46ca53",
+      "contentHash": "5432d6fbc6847e7b40b66b284219473ca820863effd86f2223d8ccbf5909ec2d",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["spring-boot", "kotlin", "scaffold", "nais", "project-setup"],
