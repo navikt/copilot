@@ -19,7 +19,7 @@ import {
   VStack,
 } from "@navikt/ds-react";
 import { PersonIcon } from "@navikt/aksel-icons";
-import { refKey } from "@/lib/fleet-names";
+import { actorName, refKey } from "@/lib/fleet-names";
 import type { AgentProfile, MCPServer, ServerRef } from "@/lib/fleet-control";
 import { APPROVER } from "@/lib/fleet-approval";
 import { ActionError, CardList, FleetTable, linkClass, useFleetPost } from "./fleet-ui";
@@ -153,12 +153,12 @@ export function ServerInbox({
                     <BodyShort size="small">versjon {p.generation}</BodyShort>
                   </HStack>
                   <HStack gap="space-8" align="center">
-                    <Initials name={mine ? myName : undefined} />
+                    <Initials name={mine ? myName : p.submittedBy?.displayName} />
                     <BodyShort size="small">
                       {(mine
                         ? `Sendt inn av ${myName ? `${myName} (deg)` : "deg"}`
                         : p.submittedBy
-                          ? `Sendt inn av ${p.submittedBy.name}`
+                          ? `Sendt inn av ${actorName(p.submittedBy)}`
                           : "Ingen person sendte inn") + (ago ? ` ${ago}` : "")}
                     </BodyShort>
                   </HStack>

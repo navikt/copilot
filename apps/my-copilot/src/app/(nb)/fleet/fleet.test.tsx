@@ -27,6 +27,7 @@ import AgentPage from "./agenter/[namespace]/[name]/page";
 import OldRoutePage from "./ruter/[namespace]/[name]/page";
 import CatalogPage from "./katalog/page";
 import { ServerInbox } from "./inbox";
+import { Historikk } from "./fleet-ui";
 import type { MCPServer } from "@/lib/fleet-control";
 
 const API = "/apis/fleet.nav.no/v1alpha1";
@@ -1019,7 +1020,7 @@ describe("ServerInbox avatars", () => {
     expect(screen.queryByRole("button", { name: "Godkjenn" })).toBeNull();
     expect(screen.getByText("Venter på:")).toBeInTheDocument();
   });
-  it("shows a person icon for someone else, since fleet-control only has the NAVident", () => {
+  it("shows a person icon for someone else when fleet-control has no name, only the NAVident", () => {
     const { container } = render(
       <ServerInbox servers={[by("F123456")]} me="Z990001" myName="Hans Kristian Flaatten" />
     );
@@ -1027,6 +1028,28 @@ describe("ServerInbox avatars", () => {
     const avatar = container.querySelector("[aria-hidden]")!;
     expect(avatar.querySelector("svg")).not.toBeNull();
     expect(avatar.textContent).toBe("");
+  });
+  it("shows someone else's name and initials when fleet-control has it, the NAVident otherwise", () => {
+    const s = by("F123456");
+    s.status.pending!.submittedBy = { name: "F123456", displayName: "Ola Testmann" };
+    const { container } = render(<ServerInbox servers={[s]} me="Z990001" />);
+    expect(screen.getByText(/^Sendt inn av Ola Testmann for \d+ dager siden$/)).toBeInTheDocument();
+    expect(container.textContent).not.toContain("F123456");
+    expect(container.querySelector("[aria-hidden]")!.textContent).toBe("OT");
+  });
+  it("shows the history actor's name, falling back to the NAVident", () => {
+    const at = new Date().toISOString();
+    render(
+      <Historikk
+        events={[
+          { at, action: "draft_submitted", actor: { kind: "User", name: "F123456", displayName: "Ola Testmann" } },
+          { at, action: "approved_published", actor: { kind: "User", name: "G654321" } },
+        ]}
+      />
+    );
+    expect(screen.getByText("Ola Testmann")).toBeInTheDocument();
+    expect(screen.queryByText("F123456")).toBeNull();
+    expect(screen.getByText("G654321")).toBeInTheDocument();
   });
   const initials = (myName?: string) =>
     render(<ServerInbox servers={[by("Z990001")]} me="Z990001" myName={myName} />).container.querySelector(

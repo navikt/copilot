@@ -35,6 +35,8 @@ type Actor struct {
 	Kind     string `json:"kind,omitempty"`
 	Name     string `json:"name"`
 	ClientID string `json:"clientID,omitempty"`
+	// DisplayName is the person's name from person_names, empty when unknown.
+	DisplayName string `json:"displayName,omitempty"`
 }
 
 // ObjectMeta is the metadata every resource carries. On POST and PUT the
@@ -199,7 +201,7 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
-		ident, email, oid, azp, err := a.Orderer(ctx, r.Header.Get("Authorization"), adminClientID, delegated)
+		ident, email, oid, azp, displayName, err := a.Orderer(ctx, r.Header.Get("Authorization"), adminClientID, delegated)
 		if errors.Is(err, auth.ErrUnauthorized) {
 			writeStatus(w, r, kind, stErr(http.StatusUnauthorized, ReasonPersonTokenRequired, "a person's token with NAVident and oid is required"))
 			return
@@ -222,6 +224,12 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 		if db == nil {
 			writeStatus(w, r, kind, errDBUnavailable)
 			return
+		}
+		if r.Method != http.MethodGet && displayName != "" {
+			// A missing name only costs the UI a fallback to the ident; never block the write.
+			if err := db.rememberName(ctx, ident, displayName); err != nil {
+				slog.WarnContext(ctx, "store display name failed", "error", err)
+			}
 		}
 		writeStatus(w, r, kind, h(w, r.WithContext(ctx), c, db))
 	}

@@ -20,7 +20,7 @@ import {
   Tag,
   VStack,
 } from "@navikt/ds-react";
-import { refKey } from "@/lib/fleet-names";
+import { actorName, refKey } from "@/lib/fleet-names";
 import type { AgentProfile, AuditEvent, ServerRef } from "@/lib/fleet-control";
 import { CardList, Detaljer, FleetTable, Historikk, StatusTag, type TeamData, linkClass } from "./fleet-ui";
 import { agentNextStep, agentStatus, date, n } from "./fleet-status";
@@ -182,7 +182,7 @@ function grantGiven(grants: NonNullable<AgentProfile["status"]["grants"]>, ref: 
   const st = grants.find((s) => refKey(s.serverRef) === refKey(ref));
   if (["AccessRevoked", "ServerRevoked"].includes(st?.reason ?? "")) return "tilgang fjernet";
   if (st?.granted)
-    return ["tilgang gitt", st.grantedBy && `av ${st.grantedBy.name}`, st.grantedAt && date(st.grantedAt)]
+    return ["tilgang gitt", st.grantedBy && `av ${actorName(st.grantedBy)}`, st.grantedAt && date(st.grantedAt)]
       .filter(Boolean)
       .join(" ");
   return "ikke gitt tilgang";
