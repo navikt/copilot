@@ -152,11 +152,17 @@ EXPOSE 8080
 ```dockerfile
 # ✅ Chainguard images run as non-root by default; no USER instruction needed
 
-# ✅ For other base images, run as non-root
-USER nonroot                          # distroless
-USER 1001                             # numeric UID
-RUN adduser --system --uid 1001 app   # Alpine: create the account...
-USER app                              # ...then switch to it
+# ✅ For other base images, run as non-root. Pick one of these alternatives:
+
+# Alternative 1, distroless
+USER nonroot
+
+# Alternative 2, numeric UID
+USER 1001
+
+# Alternative 3, Alpine: create the account as root, then switch
+RUN adduser --system --uid 1001 app
+USER app
 
 # ✅ Minimal COPY: only the artifact into the final stage
 COPY --from=build /app/build/libs/app.jar .
