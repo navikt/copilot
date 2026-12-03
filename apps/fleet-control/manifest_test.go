@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"text/template"
@@ -58,14 +60,59 @@ func TestFleetControlManifest(t *testing.T) {
 	}
 
 	t.Run("rejects unsafe configuration", func(t *testing.T) {
-		app := decodeManifestApplication(t, renderManifest(t, source, dev))
-		if err := checkManifestApplication(app, true); err == nil {
+		withIngress := maps.Clone(prod)
+		withIngress["ingresses"] = []any{fleetControlDevIngress}
+		if err := checkManifestApplication(decodeManifestApplication(t, renderManifest(t, source, withIngress)), true); err == nil {
 			t.Fatal("accepted a production Application with an ingress")
+		}
+		// One field or rule at a time in the rendered dev rules.
+		devApp := func() manifestApplication {
+			app := decodeManifestApplication(t, renderManifest(t, source, dev))
+			app.Spec.AccessPolicy.Inbound.Rules = slices.Clone(app.Spec.AccessPolicy.Inbound.Rules)
+			return app
+		}
+		for name, mutate := range map[string]func(*manifestApplication){
+			"duplicate cross-cluster rule": func(a *manifestApplication) {
+				r := a.Spec.AccessPolicy.Inbound.Rules
+				a.Spec.AccessPolicy.Inbound.Rules = append(slices.Clone(r), maps.Clone(r[len(r)-1]))
+			},
+			"wrong application": func(a *manifestApplication) {
+				a.Spec.AccessPolicy.Inbound.Rules[len(a.Spec.AccessPolicy.Inbound.Rules)-1] = map[string]string{"application": "x", "namespace": "copilot", "cluster": "prod-gcp"}
+			},
+			"wrong namespace": func(a *manifestApplication) {
+				a.Spec.AccessPolicy.Inbound.Rules[len(a.Spec.AccessPolicy.Inbound.Rules)-1] = map[string]string{"application": "my-copilot", "namespace": "other", "cluster": "prod-gcp"}
+			},
+			"extra field": func(a *manifestApplication) {
+				a.Spec.AccessPolicy.Inbound.Rules[len(a.Spec.AccessPolicy.Inbound.Rules)-1]["extra"] = "x"
+			},
+		} {
+			app := devApp()
+			mutate(&app)
+			if err := checkManifestApplication(app, false); err == nil {
+				t.Errorf("dev accepted a bad cross-cluster rule (%s)", name)
+			}
 		}
 		// Through the rendered YAML, so a broken binding of the rules turns the test red.
 		const anchor = "        - application: my-copilot\n          namespace: copilot\n"
 		if !strings.Contains(source, anchor) {
 			t.Fatal("app.yaml no longer has the my-copilot inbound rule the control builds on")
+		}
+		// The dev-only variable must not make prod render the cross-cluster rule.
+		leaked := maps.Clone(prod)
+		leaked["my_copilot_inbound_cluster"] = "prod-gcp"
+		if err := checkManifestApplication(decodeManifestApplication(t, renderManifest(t, source, leaked)), true); err == nil {
+			t.Error("prod accepted the dev cross-cluster rule")
+		}
+		// Dev without the variable has no prod my-copilot rule, so dev must refuse it too.
+		noRule := maps.Clone(dev)
+		noRule["my_copilot_inbound_cluster"] = nil
+		if err := checkManifestApplication(decodeManifestApplication(t, renderManifest(t, source, noRule)), false); err == nil {
+			t.Error("dev accepted a manifest without the prod my-copilot rule")
+		}
+		wrong := maps.Clone(dev)
+		wrong["my_copilot_inbound_cluster"] = "dev-gcp"
+		if err := checkManifestApplication(decodeManifestApplication(t, renderManifest(t, source, wrong)), false); err == nil {
+			t.Error("dev accepted a cross-cluster rule for another cluster")
 		}
 		for name, rule := range map[string]string{
 			"empty cluster": "          cluster: \"\"\n",
@@ -96,7 +143,17 @@ func checkManifestApplication(app manifestApplication, prod bool) error {
 			return fmt.Errorf("spec.ingresses = %q, want [%q]", urls, fleetControlDevIngress)
 		}
 	}
+	// Dev: exactly one rule names another cluster, prod my-copilot (#3321).
+	var crossCluster []map[string]string
+	for _, rule := range app.Spec.AccessPolicy.Inbound.Rules {
+		if _, present := rule["cluster"]; present {
+			crossCluster = append(crossCluster, rule)
+		}
+	}
 	if !prod {
+		if len(crossCluster) != 1 || crossCluster[0]["application"] != "my-copilot" || crossCluster[0]["namespace"] != "copilot" || crossCluster[0]["cluster"] != "prod-gcp" || len(crossCluster[0]) != 3 {
+			return fmt.Errorf("dev must have exactly one cross-cluster inbound rule, my-copilot/copilot/prod-gcp, got %v", crossCluster)
+		}
 		return nil
 	}
 	for i, rule := range app.Spec.AccessPolicy.Inbound.Rules {
