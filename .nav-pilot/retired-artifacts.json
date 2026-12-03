@@ -67,13 +67,16 @@
       "efdc557ce469bd239a6558b5ea025907f9e864f9"
     ],
     "prompts/golang-service.metadata.json": [
-      "c79aba80fda9c3461a6197d221e4f63d3c98117c"
+      "c79aba80fda9c3461a6197d221e4f63d3c98117c",
+      "ea37da9e3415a8301322d863d425c59797aa477b"
     ],
     "prompts/golang-service.prompt.md": [
       "0f468b54ef0b441ab4cafc2d54b0c1570cecb99d",
+      "2e932d028ba5208502605d62163d424a3e599cc3",
       "47f59740cc17662bcd3859d9ae01ba0bb5532693",
       "51f5ddf294ebb8c437b005ec3e0449a48b69398b",
       "78e13c73a4d31923c51cd683bff3610741adbaac",
+      "80255ade60a9f020051a19cd2c4783a59fc3efcf",
       "f85bc7000c182224b97e9199ee5db581d4a7f2cb"
     ],
     "prompts/kafka-topic.metadata.json": [
@@ -88,6 +91,8 @@
       "febb05be7d3b4c83082ae5f5ed53bf8c51b0c93a"
     ],
     "prompts/ktor-endpoint.prompt.md": [
+      "1294aaca9936ff69f08c0a4204d6704eb5a40ff1",
+      "2c94e6956c96631671f9e983f98a16136d63db6f",
       "485550b721ff3a7916bbbe7fe1299b28ffe25afd",
       "5433cddfee43008db560ceb1d4d95db7a23a24b0",
       "59e7f19b9212bad084241458981dd6632b6e5ff9"
@@ -98,6 +103,7 @@
     "prompts/nais-manifest.prompt.md": [
       "33a3ffe275f7982c9cd32cfb043b6dd4c50ea0cc",
       "7cc18ec22634fd8b8c8247a97641694699aa37d8",
+      "b1e916788a32678be0e9d595dbbe9a84f7d68a9f",
       "cdd41ad96d7218e97a155d3a1b578c6ff59b585d",
       "e00afb865f3f6639a45b393f0d767bcc32f1da2a",
       "f12d16c414f2f26a1631d379f9afdcc4e0e6a767"
