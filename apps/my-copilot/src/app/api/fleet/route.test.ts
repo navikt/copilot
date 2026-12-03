@@ -411,7 +411,9 @@ describe("POST /api/fleet", () => {
     });
     fetch.mockResolvedValueOnce(Response.json(current));
     fetch.mockResolvedValueOnce(status(409, "OverTeamBudget", "routes of team team-a would be too big"));
-    await expect((await post(edit)).json()).resolves.toMatchObject({ error: expect.stringContaining("(OverTeamBudget)") });
+    await expect((await post(edit)).json()).resolves.toMatchObject({
+      error: expect.stringContaining("(OverTeamBudget)"),
+    });
     fetch.mockResolvedValueOnce(Response.json(current));
     fetch.mockResolvedValueOnce(status(422, "Invalid", "tools must be unique", ["spec.allowedTools"]));
     res = await post(edit);
