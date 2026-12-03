@@ -287,6 +287,8 @@ func TestRealPostgresMCPServerLifecycle(t *testing.T) {
 	}
 	e.want(404, "GET", base+"/svc/history", person("B444444"), "")
 	e.want(404, "GET", base+"/nope/history", person("A111111"), "")
+	// The platform team approves, so it reads the history the server page shows.
+	e.want(200, "GET", base+"/svc/history", person("P999999"), "")
 	g := decodeServer(t, e.want(200, "GET", base+"/svc/generations/1", person("A111111"), ""))
 	if g.Status.ContentHash != hash || len(g.Spec.AllowedTools) != 2 {
 		t.Fatalf("generation 1: %+v", g)
