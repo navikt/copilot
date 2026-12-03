@@ -9,6 +9,11 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner, pro
 - **`kafka`- og `nav-troubleshoot`-skillene**: Rådene brukte `kubectl exec ... env/ls/wget`, som feiler på Navs minimale images uten skall. Nå leses nøkkelnavn fra podspesifikasjonen og secreten (bare navn, aldri verdier), monteringer fra `kubectl describe pod`, og JWKS hentes med `curl` fra egen maskin. Trengs nettverket til poden, brukes `kubectl debug` med en midlertidig container (#3178).
 - **`@worker`, `@local-worker` og `aksel-builder`**: Beskrivelsene er oversatt til norsk. Ordene som styrer valg av agent og skill (Aksel, `@navikt/ds-`, Figma, Tailwind) er beholdt (#3178).
 
+### database-instruksjonen er slanket og eneste kilde
+
+- **`database`-instruksjonen**: Gikk fra 338 til 83 linjer. Alle databaseregler står nå her og bare her: navngiving, aldri endre en migrering, `CONCURRENTLY` i egen migrering, poolstørrelse, `EXPLAIN` og testing. Instruksjonen er ikke lenger låst til Flyway: bruk migreringsverktøyet repoet har. Eksempler er flyttet til `flyway-migration` (ny `references/schema-patterns.md`), og spørringsmønstre ligger i `postgresql-review`.
+- **`flyway-migration` og `postgresql-review`**: Gjentok regler fra instruksjonen. Nå peker de dit og beholder eksemplene. `nav-pilot sync` henter de nye filene (del av #3183).
+
 ### Observability, API-design og tilgjengelighet følger repoets bibliotekvalg
 
 - **`observability-setup`- og `api-design`-skillene**: Micrometer, OpenTelemetry-API-et og springdoc-openapi er eksempler, ikke standard. Samme regel som i Kotlin og Go: følg bibliotekene repoet allerede har, og velg sammen med teamet for en ny tjeneste. `/metrics`, JSON-logg og OTel-autoinstrumenteringen i Nais står fast.
