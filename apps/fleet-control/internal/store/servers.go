@@ -127,7 +127,8 @@ type SpecWithRegistry func(spec, registry json.RawMessage) (json.RawMessage, str
 // change, has a registry name or registry data already, was never approved,
 // has a route other than the one s's gateway remote names, or when another
 // server holds the registry name in any case (also if it claims the name
-// during the fill) or the new content was blocked or revoked before: team
+// during the fill), the new content was blocked or revoked before, or a
+// blocked or revoked version has no hash yet: team
 // data always wins.
 func fillRegistry(ctx context.Context, tx pgx.Tx, s model.Server, withRegistry SpecWithRegistry) (bool, error) {
 	path := s.GatewayPath
@@ -150,6 +151,7 @@ func fillRegistry(ctx context.Context, tx pgx.Tx, s model.Server, withRegistry S
 		WHERE s.namespace = $1 AND s.name = $2 AND s.status = 'published' AND s.pending_version IS NULL
 		  AND s.registry_name IS NULL AND v.registry IS NULL AND v.approved_via IS NOT NULL AND v.route_path = $4
 		  AND NOT EXISTS (SELECT 1 FROM servers o WHERE lower(o.registry_name) = lower($3))
+		  AND NOT EXISTS (SELECT 1 FROM server_versions r WHERE r.namespace = s.namespace AND r.name = s.name AND (r.revoked_at IS NOT NULL OR r.blocked) AND r.spec_hash IS NULL)
 		FOR UPDATE OF s`, s.Namespace, s.Name, s.RegistryName, path).Scan(&cur, &next, &spec)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
