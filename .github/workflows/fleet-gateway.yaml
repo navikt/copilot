@@ -46,6 +46,7 @@ jobs:
       check-on-pr: true
       nais-team: copilot
       nais-clusters: '["dev-gcp", "prod-gcp"]'
+      deploy-prod-after-dev: true
 
   echo:
     name: fleet-echo
