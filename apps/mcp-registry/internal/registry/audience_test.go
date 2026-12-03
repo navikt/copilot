@@ -9,9 +9,8 @@ import (
 const audienceStatic = `{"servers":[{"name":"io.github.navikt/aud","description":"Audience test server","version":"1","remotes":[{"type":"streamable-http","url":"https://mcp.example.com/mcp"}]%s}]}`
 const audienceSub = `{"name":"io.github.navikt/aud","description":"Audience test server","version":"1","owner":"team-a","remotes":[{"type":"streamable-http","url":"https://mcp.example.com/mcp"}]%s}`
 
-// validateAllowlistBytes runs the allowlist.json path: the same decode and
-// validation as validateAllowListFile and Store.Reload.
-func validateAllowlistBytes(b []byte) error {
+// validateSnapshotBytes runs the snapshot decoder and validator.
+func validateSnapshotBytes(b []byte) error {
 	data, err := DecodeStaticRegistry(b)
 	if err != nil {
 		return err
@@ -20,7 +19,7 @@ func validateAllowlistBytes(b []byte) error {
 }
 
 // TestAudience_BothPathsShareOneValidator feeds the same audience to
-// allowlist.json and the write API. Each must accept or reject alike, and a
+// snapshot validation and the write API. Each must accept or reject alike, and a
 // rejection must carry validateAudience's own message, proving both call it.
 func TestAudience_BothPathsShareOneValidator(t *testing.T) {
 	cases := []struct {
@@ -50,10 +49,10 @@ func TestAudience_BothPathsShareOneValidator(t *testing.T) {
 			if tc.audience != "" {
 				field = `,"audience":` + tc.audience
 			}
-			staticErr := validateAllowlistBytes([]byte(strings.Replace(audienceStatic, "%s", field, 1)))
+			staticErr := validateSnapshotBytes([]byte(strings.Replace(audienceStatic, "%s", field, 1)))
 			_, _, subErr := ValidateSubmission([]byte(strings.Replace(audienceSub, "%s", field, 1)))
 			if (staticErr == nil) != tc.ok || (subErr == nil) != tc.ok {
-				t.Fatalf("want ok=%v, allowlist err=%v, submission err=%v", tc.ok, staticErr, subErr)
+				t.Fatalf("want ok=%v, snapshot err=%v, submission err=%v", tc.ok, staticErr, subErr)
 			}
 			if tc.ok {
 				return
@@ -67,7 +66,7 @@ func TestAudience_BothPathsShareOneValidator(t *testing.T) {
 				t.Fatalf("validateAudience accepted %s that both paths rejected", tc.audience)
 			}
 			if !strings.HasSuffix(staticErr.Error(), want.Error()) || !strings.HasSuffix(subErr.Error(), want.Error()) {
-				t.Fatalf("paths did not reject through validateAudience (%q):\nallowlist: %v\nsubmission: %v", want, staticErr, subErr)
+				t.Fatalf("paths did not reject through validateAudience (%q):\nsnapshot: %v\nsubmission: %v", want, staticErr, subErr)
 			}
 		})
 	}

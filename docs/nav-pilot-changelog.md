@@ -8,6 +8,10 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner og s
 
 - Sett `NAV_PILOT_TELEMETRY_DEV=1` for å sende telemetri fra et utviklingsbygg ved feilsøking. Release-bygg sender som standard. Valgene for å slå av telemetri gjelder fortsatt. `NAV_PILOT_BENCH_MANIFEST` slår av telemetri i både release- og utviklingsbygg, også når utviklingsbygget er satt til å sende (#3350).
 
+### sync sletter ikke en fil du endrer underveis
+
+- **`nav-pilot sync --apply`**: Sjekker innholdet i en fil på nytt rett før den slettes. Har du endret fila etter at sync så på den, blir den stående, og sync sier fra. Med `--json` står fila under `kept`. Gjelder det en fil som er fjernet fra kilden, lagrer neste sync kopien din som `.orig` før den fjerner fila. En pensjonert fil du har endret, blir bare stående (Closes #3331).
+
 ### Oppdatert råd om caching i Next.js 16
 
 - **`performance`-instruksjonen og `aksel-builder`-skillen**: Anbefaler nå `use cache` med `cacheLife` og `cacheTag` i Next.js 16. Det krever `cacheComponents: true`. `unstable_cache` står som alternativ for eldre versjoner (Closes #3301).
@@ -1246,7 +1250,7 @@ Protokollen ligger i `docs/nav-pilot-benchmark-og-beslutninger-2026-08.md`, fore
 
 ## 2026-08-20
 
-- **IntelliJ MCP-server oppdatert til 2026.2.1** i `apps/mcp-registry/allowlist.json` (#430).
+- **IntelliJ MCP-server oppdatert til 2026.2.1** i MCP-registeret (#430).
 
 ## 2026-08-17
 

@@ -18,7 +18,6 @@ import { PILOT_SERVERS, enableCommand } from "./servers";
 
 const PROD_ROUTES_URL = "https://github.com/navikt/copilot/blob/main/apps/fleet-gateway/pilot-routes.prod.yaml";
 const AKSEL_ID = "io.github.navikt/aksel-mcp";
-const ALLOWLIST_URL = "https://github.com/navikt/copilot/blob/main/apps/mcp-registry/allowlist.json";
 
 type Point = { title: string; text: string; icon: typeof LinkIcon };
 
@@ -206,9 +205,11 @@ export function PilotServerCards({ compact, tools = {} }: { compact?: boolean; t
                         </a>
                       </li>
                       <li>
-                        Oppføringen i MCP-registeret i{" "}
-                        <a href={ALLOWLIST_URL} className={linkClass}>
-                          apps/mcp-registry/allowlist.json
+                        <a
+                          href={`https://mcp-registry.nav.no/v0.1/servers/${encodeURIComponent(server.id)}/versions/latest`}
+                          className={linkClass}
+                        >
+                          Oppføringen i MCP-registeret
                         </a>
                       </li>
                       {"inboundPrUrl" in server && (

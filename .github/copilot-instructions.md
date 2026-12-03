@@ -8,7 +8,7 @@ Monorepo for Nav's Copilot ecosystem and AI developer tooling:
 - `apps/copilot-survey`: Go service and PostgreSQL store for anonymous surveys (Zone 3 internal backend)
 - `apps/copilot-metrics`: Go batch job for GitHub Copilot usage and billing metrics
 - `apps/copilot-adoption`: Go batch job scanning `navikt` repositories for AI adoption
-- `apps/mcp-registry`: Go service serving the Nav MCP allowlist
+- `apps/mcp-registry`: Go service serving the MCP registry snapshot from fleet-control
 - `apps/mcp-onboarding`: Go reference MCP server with OAuth 2.1 and PKCE
 - `cli/nav-pilot`: Go CLI that installs customizations and launches Copilot or OpenCode
 - `agents/`, `skills/`, `instructions/`, `hooks/`: Distributable customizations synced to Nav repositories

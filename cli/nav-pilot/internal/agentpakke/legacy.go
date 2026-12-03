@@ -83,7 +83,6 @@ func SynthesizeLegacy(collection string) *Manifest {
 			Agents:       "agents",
 			Skills:       "skills",
 			Instructions: "instructions",
-			Prompts:      "prompts",
 			Hooks:        "hooks",
 		},
 		Policies: &Policies{Propose: &Propose{Cplt: defaultCpltProposal()}},

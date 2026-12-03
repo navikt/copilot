@@ -9,7 +9,6 @@ import (
 	"maps"
 	"net"
 	"net/url"
-	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -22,7 +21,7 @@ var serverNameRegex = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9.-]*/[a-zA-Z0-9]
 var hostRegex = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
 var tagRegex = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
-// DecodeStaticRegistry decodes allowlist.json and rejects unknown fields.
+// DecodeStaticRegistry decodes a registry snapshot and rejects unknown fields.
 func DecodeStaticRegistry(data []byte) (StaticRegistryData, error) {
 	var staticData StaticRegistryData
 	dec := json.NewDecoder(bytes.NewReader(data))
@@ -38,21 +37,6 @@ func DecodeStaticRegistry(data []byte) (StaticRegistryData, error) {
 		return StaticRegistryData{}, errors.New("unexpected trailing data after JSON object")
 	}
 	return staticData, nil
-}
-
-// ValidateAllowListFile validates allowlist.json in the working directory.
-func ValidateAllowListFile() error {
-	data, err := os.ReadFile("allowlist.json")
-	if err != nil {
-		return fmt.Errorf("cannot read allowlist.json: %v", err)
-	}
-
-	staticData, err := DecodeStaticRegistry(data)
-	if err != nil {
-		return fmt.Errorf("invalid JSON format: %v", err)
-	}
-
-	return ValidateRegistry(&staticData)
 }
 
 // ValidateRegistry validates every entry of a static registry.
@@ -598,8 +582,7 @@ func isLoopbackHost(host string) bool {
 }
 
 // Submission is the strict shape of an entry submitted through the write API.
-// Static allowlist.json entries are PR-reviewed and may use the richer
-// StaticServerData shape; submissions and the DB rows they produce may not.
+// Fleet-control snapshot entries may use the richer StaticServerData shape.
 type Submission struct {
 	Name        string      `json:"name"`
 	Description string      `json:"description"`
@@ -650,7 +633,7 @@ const (
 	MaxTeamSlugLen = 63 // a Nais team is a Kubernetes namespace, a DNS label
 )
 
-// validateAudience is the one check for audience, shared by allowlist.json
+// validateAudience is the one check for audience, shared by snapshot validation
 // and the write API so the two cannot drift. nil means visible to everyone.
 func validateAudience(a *Audience) error {
 	if a == nil {
@@ -678,7 +661,7 @@ func validateAudience(a *Audience) error {
 const maxProtocolVersions = 10
 
 // validateProtocolVersions is the one check for protocolVersions, shared by
-// allowlist.json and the write API. nil means unknown. Format only: a new MCP
+// snapshot validation and the write API. nil means unknown. Format only: a new MCP
 // revision must not need a registry release.
 func validateProtocolVersions(v []string) error {
 	if v == nil {

@@ -186,12 +186,10 @@ func ownerFallbackAllowed(cluster string) error {
 	return nil
 }
 
-// seedFromEnv imports SEED_ROUTES_FILE and SEED_ALLOWLIST_FILE when both are
-// set. An empty database gets everything; a populated one only gets
-// allowlist.json entries it lacks, and a failure there is logged, not fatal.
+// seedFromEnv imports routes only into an empty database.
 func seedFromEnv(ctx context.Context, db *DB, cluster string) error {
-	routesPath, allowlistPath := os.Getenv("SEED_ROUTES_FILE"), os.Getenv("SEED_ALLOWLIST_FILE")
-	if routesPath == "" || allowlistPath == "" {
+	routesPath := os.Getenv("SEED_ROUTES_FILE")
+	if routesPath == "" {
 		return nil
 	}
 	populated, err := db.HasServers(ctx)
@@ -199,53 +197,21 @@ func seedFromEnv(ctx context.Context, db *DB, cluster string) error {
 		return err
 	}
 	if populated {
-		if importErr := importMissing(ctx, db, cluster, routesPath, allowlistPath); importErr != nil {
-			slog.Error("seed import of missing allowlist entries failed; keeping the current servers", "error", importErr)
-		}
 		return nil
 	}
 	routes, err := os.ReadFile(routesPath) //nolint:gosec // operator-set path baked into the image
 	if err != nil {
 		return err
 	}
-	allowlist, err := os.ReadFile(allowlistPath) //nolint:gosec // operator-set path baked into the image
-	if err != nil {
-		return err
-	}
-	servers, err := seedServers(cluster, routes, allowlist)
+	servers, err := seedServers(cluster, routes)
 	if err != nil {
 		return fmt.Errorf("seed: %w", err)
 	}
-	seeded, err := db.Seed(ctx, servers, routesPath+" + "+allowlistPath)
+	seeded, err := db.Seed(ctx, servers, routesPath)
 	if err != nil {
 		return fmt.Errorf("seed: %w", err)
 	}
 	slog.Info("seed", "imported", seeded, "servers", len(servers))
-	return nil
-}
-
-// importMissing adds the allowlist.json entries the database lacks, so a
-// catalogue entry merged after the first seed reaches fleet-control.
-func importMissing(ctx context.Context, db *DB, cluster, routesPath, allowlistPath string) error {
-	routes, err := os.ReadFile(routesPath) //nolint:gosec // operator-set path baked into the image
-	if err != nil {
-		return err
-	}
-	allowlist, err := os.ReadFile(allowlistPath) //nolint:gosec // operator-set path baked into the image
-	if err != nil {
-		return err
-	}
-	servers, err := seedServers(cluster, routes, allowlist)
-	if err != nil {
-		return err
-	}
-	imported, err := db.ImportMissing(ctx, servers, allowlistPath)
-	if err != nil {
-		return err
-	}
-	if len(imported) > 0 {
-		slog.Info("seed imported missing allowlist entries", "imported", imported)
-	}
 	return nil
 }
 

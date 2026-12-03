@@ -16,19 +16,12 @@ import (
 	"github.com/navikt/copilot/mcp-registry/internal/registry"
 )
 
-// Static entries come from allowlist.json unless REGISTRY_SOURCE is
-// fleet-control (#2641). Then the file is still loaded at startup and serves
-// until the first good snapshot, and whenever fleet-control never answers.
-// REGISTRY_SOURCE=shadow fetches the snapshot the same way but keeps serving
-// allowlist.json; it only logs and counts the differences (#2765).
-const (
-	registrySourceGit          = "git"
-	registrySourceFleetControl = "fleet-control"
-	registrySourceShadow       = "shadow"
+// FleetControlSyncInterval is the registry snapshot polling interval.
+const FleetControlSyncInterval = 30 * time.Second
 
-	FleetControlSyncInterval = 30 * time.Second
-	maxSnapshotBytes         = 4 << 20
-	maxTexasBytes            = 64 << 10
+const (
+	maxSnapshotBytes = 4 << 20
+	maxTexasBytes    = 64 << 10
 )
 
 var errNotModified = errors.New("snapshot not modified")
@@ -37,7 +30,6 @@ var errNotModified = errors.New("snapshot not modified")
 type FleetControlRegistry struct {
 	baseURL, tokenEndpoint, audience string
 	client                           *http.Client
-	shadow                           bool // serve allowlist.json, compare only
 
 	lastSuccess time.Time // guarded by Store.reloadMu; process start until the first good fetch
 
@@ -45,19 +37,10 @@ type FleetControlRegistry struct {
 	generation int64
 }
 
-// FleetControlFromEnv returns nil for REGISTRY_SOURCE=git (the default) and
-// an error for anything it cannot use, so a bad config stops startup.
+// FleetControlFromEnv validates the snapshot and Texas configuration at startup.
 func FleetControlFromEnv() (*FleetControlRegistry, error) {
-	src := strings.TrimSpace(os.Getenv("REGISTRY_SOURCE"))
-	switch src {
-	case "", registrySourceGit:
-		return nil, nil
-	case registrySourceFleetControl, registrySourceShadow:
-	default:
-		return nil, fmt.Errorf("unsupported REGISTRY_SOURCE %q (git, shadow or fleet-control)", src)
-	}
 	f := &FleetControlRegistry{
-		shadow:        src == registrySourceShadow,
+
 		lastSuccess:   time.Now(),
 		baseURL:       strings.TrimRight(strings.TrimSpace(os.Getenv("FLEET_CONTROL_URL")), "/"),
 		tokenEndpoint: strings.TrimSpace(os.Getenv("NAIS_TOKEN_ENDPOINT")),
@@ -69,11 +52,11 @@ func FleetControlFromEnv() (*FleetControlRegistry, error) {
 	}
 	for name, v := range map[string]string{"FLEET_CONTROL_URL": f.baseURL, "NAIS_TOKEN_ENDPOINT": f.tokenEndpoint} {
 		if u, err := url.Parse(v); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return nil, fmt.Errorf("REGISTRY_SOURCE=%s needs a valid %s", src, name)
+			return nil, fmt.Errorf("fleet-control needs a valid %s", name)
 		}
 	}
 	if f.audience == "" {
-		return nil, fmt.Errorf("REGISTRY_SOURCE=%s needs FLEET_CONTROL_AUDIENCE", src)
+		return nil, errors.New("fleet-control needs FLEET_CONTROL_AUDIENCE")
 	}
 	return f, nil
 }
@@ -110,27 +93,26 @@ func (f *FleetControlRegistry) m2mToken(ctx context.Context) (string, error) {
 
 // fetch wraps load with the fetch metrics: failures counted, age since the last
 // good fetch (200 or 304) exported.
-func (f *FleetControlRegistry) fetch(ctx context.Context, parse func([]byte, time.Time) ([]registry.ServerResponse, map[string]bool, error)) ([]registry.ServerResponse, map[string]bool, error) {
-	servers, names, err := f.load(ctx, parse)
+func (f *FleetControlRegistry) fetch(ctx context.Context, parse func([]byte, time.Time) ([]registry.ServerResponse, error)) ([]registry.ServerResponse, error) {
+	servers, err := f.load(ctx, parse)
 	if err == nil || errors.Is(err, errNotModified) {
 		f.lastSuccess = time.Now()
 	} else {
 		fleetControlFetchFailures.Inc()
 	}
 	fleetControlSnapshotAge.Set(time.Since(f.lastSuccess).Seconds())
-	return servers, names, err
+	return servers, err
 }
 
-// load fetches the snapshot and validates it with parse, the same path as
-// allowlist.json. errNotModified means 304; any other error: keep what you have.
-func (f *FleetControlRegistry) load(ctx context.Context, parse func([]byte, time.Time) ([]registry.ServerResponse, map[string]bool, error)) ([]registry.ServerResponse, map[string]bool, error) {
+// load validates the snapshot before advancing its ETag and generation.
+func (f *FleetControlRegistry) load(ctx context.Context, parse func([]byte, time.Time) ([]registry.ServerResponse, error)) ([]registry.ServerResponse, error) {
 	token, err := f.m2mToken(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.baseURL+"/internal/v1/snapshots/registry", nil)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	if f.etag != "" {
@@ -138,21 +120,21 @@ func (f *FleetControlRegistry) load(ctx context.Context, parse func([]byte, time
 	}
 	resp, err := f.client.Do(req) //nolint:gosec // URL validated at startup
 	if err != nil {
-		return nil, nil, fmt.Errorf("fleet-control request: %w", err)
+		return nil, fmt.Errorf("fleet-control request: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	switch {
 	case resp.StatusCode == http.StatusNotModified && f.etag != "":
-		return nil, nil, errNotModified
+		return nil, errNotModified
 	case resp.StatusCode != http.StatusOK:
-		return nil, nil, fmt.Errorf("fleet-control: status %d", resp.StatusCode)
+		return nil, fmt.Errorf("fleet-control: status %d", resp.StatusCode)
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxSnapshotBytes+1))
 	if err != nil {
-		return nil, nil, fmt.Errorf("read snapshot: %w", err)
+		return nil, fmt.Errorf("read snapshot: %w", err)
 	}
 	if len(raw) > maxSnapshotBytes {
-		return nil, nil, errors.New("snapshot too large")
+		return nil, errors.New("snapshot too large")
 	}
 	var snap struct {
 		SchemaVersion int             `json:"schema_version"`
@@ -160,23 +142,23 @@ func (f *FleetControlRegistry) load(ctx context.Context, parse func([]byte, time
 		Servers       json.RawMessage `json:"servers"`
 	}
 	if err = json.Unmarshal(raw, &snap); err != nil {
-		return nil, nil, fmt.Errorf("parse snapshot: %w", err)
+		return nil, fmt.Errorf("parse snapshot: %w", err)
 	}
 	if snap.SchemaVersion != 1 {
-		return nil, nil, fmt.Errorf("unsupported snapshot schema_version %d", snap.SchemaVersion)
+		return nil, fmt.Errorf("unsupported snapshot schema_version %d", snap.SchemaVersion)
 	}
 	if snap.Generation < f.generation {
-		return nil, nil, fmt.Errorf("snapshot generation %d is older than %d", snap.Generation, f.generation)
+		return nil, fmt.Errorf("snapshot generation %d is older than %d", snap.Generation, f.generation)
 	}
-	// Items are allowlist.json entries; parse rejects an empty list.
+	// Snapshot validation rejects an empty list.
 	doc, err := json.Marshal(map[string]json.RawMessage{"servers": snap.Servers})
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	servers, names, err := parse(doc, time.Now().UTC())
+	servers, err := parse(doc, time.Now().UTC())
 	if err != nil {
-		return nil, nil, fmt.Errorf("fleet-control snapshot: %w", err)
+		return nil, fmt.Errorf("fleet-control snapshot: %w", err)
 	}
 	f.etag, f.generation = resp.Header.Get("ETag"), snap.Generation
-	return servers, names, nil
+	return servers, nil
 }

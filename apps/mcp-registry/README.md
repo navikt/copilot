@@ -6,26 +6,22 @@ Public registry service for Nav-approved MCP servers, implementing the [MCP Regi
 
 ## Architecture
 
-The registry serves the static `allowlist.json` merged with approved entries from Postgres. Without a database (`DB_URL` or `PGHOST` unset) it serves the static source only (`allowlist.json`, or fleet-control's snapshot, see `REGISTRY_SOURCE`). Decisions behind it: [MCP gateway plan and decisions log](https://github.com/navikt/copilot/issues/2351).
+Dev and prod serve the [fleet-control snapshot](#fleet-control-source). Manage catalogue entries in [Fleet](#adding-servers).
 
-- **Read path**: approved entries from Postgres are merged with `allowlist.json` and cached. A background refresher reloads them. On a name collision the static entry wins. If a reload fails, the last good set keeps serving; if the database never answered, only static entries are served.
-- **Write path**: `POST /api/v1/entries` submits an entry as a pending version. `POST /api/v1/entries/{name}/approve` or `/reject` decides it. Every step writes an audit row, including a `supersede` row when a newer version replaces an earlier one.
+- **Legacy write API**: `POST /api/v1/entries` submits a pending version. `POST /api/v1/entries/{name}/approve` or `/reject` decides it. Each step writes an audit row, including a `supersede` row when a newer version replaces an earlier one. This API stores entries in its own database and does not publish to the public catalogue.
 - **Database**: Nais Postgres (`.nais/postgres.yaml`, Postgres 18, `spec.uses.postgres`). Connection settings come from the libpq `PG*` environment variables with TLS client certificates, no password. Migrations run with the unprefixed admin credentials; the running app uses the `READWRITE_` credentials. `DB_URL` overrides both for local runs and tests. The connection goes through PgBouncer in transaction mode, so the app uses the simple query protocol and keeps no session state.
 - **Migrations**: applied at startup, each inside a transaction holding a Postgres transaction-level advisory lock (`pg_advisory_xact_lock`), so only one replica migrates at a time.
-- **Static source**: `REGISTRY_SOURCE` is `git` (default, `allowlist.json` only), `shadow` (#2765) or `fleet-control` (dev #2641, prod since the shadow diff held at 0). See [fleet-control source](#fleet-control-source).
-- **Startup and outage**: if the database is unreachable, reads serve the static source and the last loaded database entries, writes answer 503, and the app retries connect and migrate in the background with backoff. It does not exit.
+- **Database outage**: legacy writes answer 503 while the app retries connection and migration. Reads continue from the fleet-control snapshot.
 - **Auth**: the bearer token is checked with Texas introspection. App tokens (`idtyp` = `app`) are rejected, and a NAVident is required. The token `azp` must be in `ALLOWED_WRITE_AZP`, a list of `cluster:namespace:app` names resolved through Nais `AZURE_APP_PRE_AUTHORIZED_APPS` (the manifest sets `{{cluster}}:copilot:my-copilot`; the Entra app uses `tenant: nav.no`). An empty list rejects every write with 403. The free-text reason an admin gives when rejecting an entry is not logged. A 401 is logged without its cause; a 403 logs the rejected `azp`, or the NAVident of a non-admin. Approve and reject also require membership in `ADMIN_GROUP_ID` (team copilot in dev and prod).
 - **Personal data**: rows store the NAVident, never the email. Audit rows are deleted after 90 days. Version rows are kept, but `submitted_by` is cleared after 90 days. `registry_entries.owner_navident` is kept while the entry exists, because it decides who may update the entry; this exception to the 90-day rule belongs in the privacy document ([#2092](https://github.com/navikt/copilot/issues/2092)).
 
 ## fleet-control source
 
-With `fleet-control`, `allowlist.json` serves until the first good snapshot from `FLEET_CONTROL_URL/internal/v1/snapshots/registry`. The snapshot is fetched every 30 seconds with `If-None-Match` and an M2M token from Texas (`NAIS_TOKEN_ENDPOINT`, audience `FLEET_CONTROL_AUDIENCE`). Entries are validated like `allowlist.json`. A snapshot over 4 MiB, malformed, empty or invalid, an older generation, or a fleet-control or Texas failure keeps the current set.
+mcp-registry fetches `FLEET_CONTROL_URL/internal/v1/snapshots/registry` at startup and every 30 seconds. It sends `If-None-Match` after the first ETag and gets its app token from Texas (`NAIS_TOKEN_ENDPOINT`, audience `FLEET_CONTROL_AUDIENCE`).
 
-With `shadow`, the same fetch and validation run, but `allowlist.json` keeps serving. Differences in server names are logged (`Shadow fleet-control snapshot differs from allowlist.json`) and exported as `registry_fleet_control_shadow_diff{side="only_allowlist|only_fleet_control"}`.
+`GET /v0.1/servers` returns `200` with an empty list until the first valid snapshot. A fetch failure, a snapshot over 4 MiB, an older generation, or a malformed, empty or invalid snapshot leaves the last good list in place.
 
-Metrics: `registry_fleet_control_snapshot_age_seconds` (since the last good fetch, 200 or 304) and `registry_fleet_control_fetch_failures_total`. Alerts `McpRegistrySnapshotStale` (age over 10 minutes) and `McpRegistrySnapshotFetchFailing` (failures for 15 minutes) are in `.nais/app.yaml`; the pod log line says what failed.
-
-Prod runs `fleet-control`. Rollback: set `registry_source: shadow` in `.nais/prod-gcp.yaml`; `allowlist.json` serves again and the diff metric resumes. New `allowlist.json` entries reach fleet-control at its next start (import of missing entries); changes and removals of existing entries do not, see [Adding Servers](#adding-servers).
+Check the pod log for the fetch or validation error. `.nais/app.yaml` alerts on `registry_fleet_control_snapshot_age_seconds` (age over 10 minutes) and `registry_fleet_control_fetch_failures_total` (failures for 15 minutes). A successful 200 or 304 resets the age.
 
 ## Endpoints
 
@@ -43,6 +39,8 @@ Prod runs `fleet-control`. Rollback: set `registry_source: shadow` in `.nais/pro
 
 **Environment Variables:**
 
+- `FLEET_CONTROL_URL`, `FLEET_CONTROL_AUDIENCE`, `NAIS_TOKEN_ENDPOINT` - Required snapshot and Texas configuration
+- `NAIS_TOKEN_INTROSPECTION_ENDPOINT` - Texas endpoint for the legacy write API
 - `PORT` (default: `8080`) - Server port
 - `LOG_LEVEL` (default: `INFO`) - `DEBUG` | `INFO` | `WARN` | `ERROR`
 - `LOGGED_ENDPOINTS` (default: `/,/v0.1/servers`) - Comma-separated endpoint paths to log
@@ -54,23 +52,22 @@ Audit and version rows record the caller's NAVident, never the email address. An
 
 ### Domain Template Variables
 
-URLs in `allowlist.json` support template variables for environment-specific domains:
-
-- `{{domain_internal}}` → replaced with `DOMAIN_INTERNAL` value
-- `{{domain_external}}` → replaced with `DOMAIN_EXTERNAL` value
+Remote URLs in the fleet-control snapshot are gateway URLs and use `{{domain_internal}}` for the environment-specific domain, replaced with the `DOMAIN_INTERNAL` value. `{{domain_external}}` is rejected on write.
 
 Example:
 
 ```json
 {
-  "remotes": [{ "type": "streamable-http", "url": "https://my-server.{{domain_internal}}/mcp" }]
+  "remotes": [{ "type": "streamable-http", "url": "https://fleet-gateway.{{domain_internal}}/mcp/team-a/my-server" }]
 }
 ```
 
-- In dev: `https://my-server.intern.dev.nav.no/mcp`
-- In prod: `https://my-server.intern.nav.no/mcp`
+- In dev: `https://fleet-gateway.intern.dev.nav.no/mcp/team-a/my-server`
+- In prod: `https://fleet-gateway.intern.nav.no/mcp/team-a/my-server`
 
 ## Development
+
+Set `FLEET_CONTROL_URL`, `FLEET_CONTROL_AUDIENCE`, and `NAIS_TOKEN_ENDPOINT` before starting the service locally. The tests use local snapshot and token fixtures.
 
 ```bash
 mise run version  # Generate version string
@@ -79,7 +76,6 @@ mise run dev      # Run with DEBUG logging
 mise run test     # Run tests with verbose output
 mise run check    # Run all checks (fmt, vet, staticcheck, lint, test)
 mise run build    # Build binary to bin/mcp-registry
-mise run validate # Validate allowlist.json by starting server
 ```
 
 **Available tasks:** Run `mise tasks` to see all available commands.
@@ -93,11 +89,11 @@ Automatic via GitHub Actions on merge to main.
 
 ## Setup
 
-For user-facing setup instructions (enterprise admin configuration, IDE setup, Copilot CLI), see the [main README](../../README.md#mcp-registry--server-discovery).
+For user-facing MCP documentation, see [Hvor du finner hva](../../README.md#hvor-du-finner-hva) in the main README.
 
 ## Registry Format (v0.1)
 
-`allowlist.json` structure follows the [MCP Server JSON Schema](https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json):
+Snapshot entries follow the [MCP Server JSON Schema](https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json):
 
 ```json
 {
@@ -155,15 +151,13 @@ Names follow reverse-DNS with exactly one `/`:
 
 ## Adding Servers
 
-Servers behind fleet-gateway: set the registry entry (name, title, description, website, repository, tags, remotes) in `/fleet` when you register or edit the server. New access is approved by team copilot, and prod mcp-registry serves the entry from fleet-control's snapshot. New external servers (not behind fleet-gateway) use the steps below. fleet-control imports only entries it does not have yet, so editing or deleting an existing entry in `allowlist.json` alone does not reach prod. Until the `/fleet` form handles external servers ([#3349](https://github.com/navikt/copilot/issues/3349)), team copilot changes one with `PUT` or removes it with `revocation` on `mcpservers` in the fleet-control API, and makes the same change in `allowlist.json` so the fallback and a rollback to `shadow` stay in step.
+For servers behind fleet-gateway, fill in the registry fields when you register or edit the server in [Fleet](https://ki-utvikling.nav.no/fleet). Team copilot reviews new access under «Til godkjenning». fleet-control publishes approved entries in its next registry snapshot.
 
-1. Edit `allowlist.json`
-2. Run `mise run check` to validate
-3. Submit PR (requires security review)
+For external and local servers, contact team copilot for a security review. Until Fleet supports external registrations in the UI ([#3349](https://github.com/navikt/copilot/issues/3349)), team copilot uses the [fleet-control MCPServer API](../fleet-control/README.md) to create or update an entry, and `revocation` to remove it.
 
 **Required fields**: `name`, `description`, `version`
 
-**Optional fields**: `status` (default: `active`), `publishedAt`, `remotes`, `packages`, `setupInstructions`, `sandboxHosts`, `toolRisk`, `audience`, `protocolVersions`
+**Optional fields**: `status` (default: `active`), `publishedAt`, `remotes`, `packages`, `setupInstructions`, `sandboxHosts`, `toolRisk`, `audience`, `protocolVersions`, `owner`
 
 `setupInstructions` is an array of `{ "title", "description", "commands" }` steps, shown with copyable commands in Min Copilot.
 
@@ -171,13 +165,11 @@ Servers behind fleet-gateway: set the registry entry (name, title, description, 
 
 `toolRisk` classes the tools in `tools` that do more than read, as `{"tool": "write|external|host-exec"}`. A tool without an entry is a read. `write` changes the repo or project, `external` has a visible effect in another system (an issue, a PR, a file in Figma, outbound traffic), and `host-exec` runs on the user's machine outside cplt's sandbox (a terminal command in IntelliJ, say). It is served under `_meta."io.github.navikt/registry".toolRisk`. `nav-pilot mcp enable` turns on read and write tools and leaves external and host-exec tools off until the user picks them. Every key must be in `tools`, and a server on localhost must list its tools.
 
-`audience` names the Nais teams a server is meant for, as `{"teams": ["team-a", "team-b"]}`. It is served unchanged under `_meta."io.github.navikt/registry".audience`. A server without `audience` is meant for everyone. This is visibility, not access control: the registry stays public and unauthenticated, so the team list is public too, and clients such as nav-pilot decide what to show. Name the teams explicitly; the registry does not derive them from `owner`. `teams` must hold 1 to 50 unique slugs matching `^[a-z0-9-]+$`, at most 63 characters each. `allowlist.json` and the write API (`POST /api/v1/entries`, field `audience` next to `owner`) share one validator. As with other fields, `allowlist.json` ignores unknown keys and the write API rejects them.
+`audience` names the Nais teams a server is meant for, as `{"teams": ["team-a", "team-b"]}`. It is served unchanged under `_meta."io.github.navikt/registry".audience`. A server without `audience` is meant for everyone. This is visibility, not access control: the registry stays public and unauthenticated, so the team list is public too, and clients such as nav-pilot decide what to show. Name the teams explicitly; the registry does not derive them from `owner`. `teams` must hold 1 to 50 unique slugs matching `^[a-z0-9-]+$`, at most 63 characters each. Set it in the fleet-control registry entry. Snapshot validation and the legacy write API (`POST /api/v1/entries`, field `audience` next to `owner`) share the same validator.
 
-`protocolVersions` lists the MCP protocol revisions the server supports, as dated strings: `["2026-07-28"]`. It is served unchanged under `_meta."io.github.navikt/registry".protocolVersions`. The official `server.json` schema (2025-12-11) has no field for this, so it lives in the Nav extension. Leave it out when unknown. nav-pilot uses it to set OpenCode's per-server `protocol`: `2026-07-28` alone pins that revision, a list that also has older revisions gets `auto`. The list must hold 1 to 10 unique `YYYY-MM-DD` dates. Only the format is checked, so a new MCP revision needs no registry release. `allowlist.json` and the write API (field `protocolVersions`) share one validator.
+`protocolVersions` lists the MCP protocol revisions the server supports, as dated strings: `["2026-07-28"]`. It is served unchanged under `_meta."io.github.navikt/registry".protocolVersions`. The official `server.json` schema (2025-12-11) has no field for this, so it lives in the Nav extension. Leave it out when unknown. nav-pilot uses it to set OpenCode's per-server `protocol`: `2026-07-28` alone pins that revision, a list that also has older revisions gets `auto`. The list must hold 1 to 10 unique `YYYY-MM-DD` dates. Only the format is checked, so a new MCP revision needs no registry release. Snapshot validation and the legacy write API (field `protocolVersions`) share the same validator.
 
-`owner`, `gateway` and `toolHashes` are reserved in `_meta."io.github.navikt/registry"` ([#2101](https://github.com/navikt/copilot/pull/2101)) but cannot be set in `allowlist.json` yet. `owner` is the Nais team that answers for the server, `gateway` is the MCP gateway route that fronts a team server, and `toolHashes` pins each tool to a sha256 of its name, description and input schema (not enforced yet).
-
-Postgres is the second source next to `allowlist.json`: teams submit gateway MCP servers through the write API, and admins approve them. Gateway MCP servers are now registered in `/fleet` on ki-utvikling and approved by team copilot under «Til godkjenning» (`/fleet/godkjenning`), stored in fleet-control ([#2099](https://github.com/navikt/copilot/issues/2099)). Prod mcp-registry serves fleet-control's snapshot (`registry_source: fleet-control`; shadow phase in [#2765](https://github.com/navikt/copilot/issues/2765)). New external servers start as PRs to `allowlist.json`. See the [MCP gateway plan](https://github.com/navikt/copilot/issues/2351).
+`owner` is the Nais team responsible for the server. Use a Nais team slug in the fleet-control registry entry or in the legacy write API, where it is required. The snapshot exposes it under `_meta."io.github.navikt/registry".owner`. The reserved `gateway` and `toolHashes` fields describe the gateway route and the SHA-256 of each tool's name, description and input schema. The registry does not enforce them ([#2101](https://github.com/navikt/copilot/pull/2101)).
 
 ### Remote Servers (HTTP)
 
@@ -188,7 +180,7 @@ For MCP servers accessible over the network via Streamable HTTP or SSE:
   "name": "io.github.navikt/my-server",
   "description": "My remote MCP server.",
   "version": "1.0.0",
-  "remotes": [{ "type": "streamable-http", "url": "https://my-server.{{domain_internal}}/mcp" }]
+  "remotes": [{ "type": "streamable-http", "url": "https://fleet-gateway.{{domain_internal}}/mcp/team-a/my-server" }]
 }
 ```
 
@@ -293,7 +285,7 @@ For MCP servers that run locally as processes (e.g. via `pnpm dlx`), use the `pa
   "name": "io.github.navikt/dual-mcp",
   "description": "MCP server available both remotely and locally.",
   "version": "1.0.0",
-  "remotes": [{ "type": "streamable-http", "url": "https://dual-mcp.{{domain_internal}}/mcp" }],
+  "remotes": [{ "type": "streamable-http", "url": "https://dual-mcp.example.com/mcp" }],
   "packages": [
     {
       "registryType": "npm",
@@ -302,6 +294,7 @@ For MCP servers that run locally as processes (e.g. via `pnpm dlx`), use the `pa
     }
   ]
 }
+```
 
 ## Metrics
 

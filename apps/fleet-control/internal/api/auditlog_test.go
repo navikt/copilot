@@ -118,8 +118,8 @@ func fmtJSON(v any) string { b, _ := json.Marshal(v); return string(b) }
 func TestRealPostgresAuditActorKindAndClientID(t *testing.T) {
 	e := newApisEnv(t)
 	ctx := context.Background()
-	routes, allowlist := readSeedFiles(t, "prod")
-	servers, err := seedServers("prod-gcp", routes, allowlist)
+	routes := readSeedRoutes(t, "prod")
+	servers, err := seedServers("prod-gcp", routes)
 	if err != nil {
 		t.Fatal(err)
 	}

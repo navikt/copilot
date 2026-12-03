@@ -1,26 +1,37 @@
 package server
 
 import (
+	_ "embed"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/navikt/copilot/mcp-registry/internal/registry"
 )
 
-func testConfig() *Config {
-	cfg := &Config{
-		DomainInternal: "intern.dev.nav.no",
-		DomainExternal: "ekstern.dev.nav.no",
+//go:embed testdata/snapshot-servers.json
+var snapshotFixture []byte
+
+func testConfig(t *testing.T) *Config {
+	t.Helper()
+	return configWithSnapshot(t, snapshotFixture)
+}
+
+func configWithSnapshot(t *testing.T, raw []byte) *Config {
+	t.Helper()
+	cfg := &Config{DomainInternal: "intern.dev.nav.no", DomainExternal: "ekstern.dev.nav.no"}
+	cfg.Store = NewStore(cfg, nil)
+	servers, err := cfg.Store.parseSnapshot(raw, time.Now())
+	if err != nil {
+		t.Fatal(err)
 	}
-	cfg.Store = NewStore(cfg, "../../allowlist.json", nil)
+	cfg.Store.servers = servers
 	return cfg
 }
 
@@ -70,7 +81,7 @@ func TestServersListHandler(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/v0.1/servers", nil)
 	w := httptest.NewRecorder()
 
-	serversListHandler(w, req, testConfig())
+	serversListHandler(w, req, testConfig(t))
 
 	resp := w.Result()
 	defer func() { _ = resp.Body.Close() }()
@@ -131,7 +142,7 @@ func TestServersListHandler_MethodNotAllowed(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/v0.1/servers", nil)
 	w := httptest.NewRecorder()
 
-	serversListHandler(w, req, testConfig())
+	serversListHandler(w, req, testConfig(t))
 
 	resp := w.Result()
 	defer func() { _ = resp.Body.Close() }()
@@ -143,7 +154,7 @@ func TestServersListHandler_MethodNotAllowed(t *testing.T) {
 
 func TestServersListHandler_GitHubRemoteOrder(t *testing.T) {
 	w := httptest.NewRecorder()
-	serversListHandler(w, httptest.NewRequest(http.MethodGet, "/v0.1/servers", nil), testConfig())
+	serversListHandler(w, httptest.NewRequest(http.MethodGet, "/v0.1/servers", nil), testConfig(t))
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", w.Code)
 	}
@@ -168,7 +179,7 @@ func TestServersListHandler_Options(t *testing.T) {
 	req := httptest.NewRequest(http.MethodOptions, "/v0.1/servers", nil)
 	w := httptest.NewRecorder()
 
-	serversListHandler(w, req, testConfig())
+	serversListHandler(w, req, testConfig(t))
 
 	resp := w.Result()
 	defer func() { _ = resp.Body.Close() }()
@@ -188,7 +199,7 @@ func TestServerVersionHandler_Latest(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/v0.1/servers/"+encodedName+"/versions/latest", nil)
 	w := httptest.NewRecorder()
 
-	serverVersionHandler(w, req, testConfig())
+	serverVersionHandler(w, req, testConfig(t))
 
 	resp := w.Result()
 	defer func() { _ = resp.Body.Close() }()
@@ -223,7 +234,7 @@ func TestServerVersionHandler_SpecificVersion(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/v0.1/servers/"+encodedName+"/versions/1.0.0", nil)
 	w := httptest.NewRecorder()
 
-	serverVersionHandler(w, req, testConfig())
+	serverVersionHandler(w, req, testConfig(t))
 
 	resp := w.Result()
 	defer func() { _ = resp.Body.Close() }()
@@ -254,7 +265,7 @@ func TestServerVersionHandler_LatestShortPath(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/v0.1/servers/"+encodedName+"/latest", nil)
 	w := httptest.NewRecorder()
 
-	serverVersionHandler(w, req, testConfig())
+	serverVersionHandler(w, req, testConfig(t))
 
 	resp := w.Result()
 	defer func() { _ = resp.Body.Close() }()
@@ -289,7 +300,7 @@ func TestServerVersionHandler_NotFound(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/v0.1/servers/"+encodedName+"/versions/latest", nil)
 	w := httptest.NewRecorder()
 
-	serverVersionHandler(w, req, testConfig())
+	serverVersionHandler(w, req, testConfig(t))
 
 	resp := w.Result()
 	defer func() { _ = resp.Body.Close() }()
@@ -303,7 +314,7 @@ func TestServerVersionHandler_InvalidPath(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/v0.1/servers/invalid-path", nil)
 	w := httptest.NewRecorder()
 
-	serverVersionHandler(w, req, testConfig())
+	serverVersionHandler(w, req, testConfig(t))
 
 	resp := w.Result()
 	defer func() { _ = resp.Body.Close() }()
@@ -435,7 +446,7 @@ func TestCORSHeaders(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/v0.1/servers", nil)
 	w := httptest.NewRecorder()
 
-	serversListHandler(w, req, testConfig())
+	serversListHandler(w, req, testConfig(t))
 
 	resp := w.Result()
 	defer func() { _ = resp.Body.Close() }()
@@ -453,33 +464,8 @@ func TestCORSHeaders(t *testing.T) {
 	}
 }
 
-func withTempAllowlist(t *testing.T, allowlistJSON string) func() {
-	t.Helper()
-	origDir, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("failed to get working directory: %v", err)
-	}
-	tmpDir := t.TempDir()
-	if err := os.WriteFile(tmpDir+"/allowlist.json", []byte(allowlistJSON), 0600); err != nil {
-		t.Fatalf("failed to write temp allowlist.json: %v", err)
-	}
-	// testConfig reads ../../allowlist.json, the app root seen from this package.
-	workDir := filepath.Join(tmpDir, "internal", "server")
-	if err := os.MkdirAll(workDir, 0o700); err != nil {
-		t.Fatalf("failed to create work dir: %v", err)
-	}
-	if err := os.Chdir(workDir); err != nil {
-		t.Fatalf("failed to chdir: %v", err)
-	}
-	return func() {
-		if err := os.Chdir(origDir); err != nil {
-			t.Fatalf("failed to restore working directory: %v", err)
-		}
-	}
-}
-
 func TestServersListHandler_PackageServers(t *testing.T) {
-	allowlist := `{
+	snapshot := `{
 		"servers": [
 			{
 				"name": "io.github.test/remote-server",
@@ -502,13 +488,12 @@ func TestServersListHandler_PackageServers(t *testing.T) {
 			}
 		]
 	}`
-	cleanup := withTempAllowlist(t, allowlist)
-	defer cleanup()
+	cfg := configWithSnapshot(t, []byte(snapshot))
 
 	req := httptest.NewRequest(http.MethodGet, "/v0.1/servers", nil)
 	w := httptest.NewRecorder()
 
-	serversListHandler(w, req, testConfig())
+	serversListHandler(w, req, cfg)
 
 	resp := w.Result()
 	defer func() { _ = resp.Body.Close() }()
@@ -572,7 +557,7 @@ func TestServersListHandler_PackageServers(t *testing.T) {
 }
 
 func TestServerVersionHandler_PackageServer(t *testing.T) {
-	allowlist := `{
+	snapshot := `{
 		"servers": [
 			{
 				"name": "io.github.test/stdio-server",
@@ -591,15 +576,14 @@ func TestServerVersionHandler_PackageServer(t *testing.T) {
 			}
 		]
 	}`
-	cleanup := withTempAllowlist(t, allowlist)
-	defer cleanup()
+	cfg := configWithSnapshot(t, []byte(snapshot))
 
 	serverName := "io.github.test/stdio-server"
 	encodedName := url.PathEscape(serverName)
 	req := httptest.NewRequest(http.MethodGet, "/v0.1/servers/"+encodedName+"/versions/latest", nil)
 	w := httptest.NewRecorder()
 
-	serverVersionHandler(w, req, testConfig())
+	serverVersionHandler(w, req, cfg)
 
 	resp := w.Result()
 	defer func() { _ = resp.Body.Close() }()
@@ -663,7 +647,7 @@ func TestServerVersionHandler_PackageServer(t *testing.T) {
 }
 
 func TestServerVersionHandler_PackageArguments(t *testing.T) {
-	allowlist := `{
+	snapshot := `{
 		"servers": [
 			{
 				"name": "io.github.test/browser-mcp",
@@ -686,15 +670,14 @@ func TestServerVersionHandler_PackageArguments(t *testing.T) {
 			}
 		]
 	}`
-	cleanup := withTempAllowlist(t, allowlist)
-	defer cleanup()
+	cfg := configWithSnapshot(t, []byte(snapshot))
 
 	serverName := "io.github.test/browser-mcp"
 	encodedName := url.PathEscape(serverName)
 	req := httptest.NewRequest(http.MethodGet, "/v0.1/servers/"+encodedName+"/versions/latest", nil)
 	w := httptest.NewRecorder()
 
-	serverVersionHandler(w, req, testConfig())
+	serverVersionHandler(w, req, cfg)
 
 	resp := w.Result()
 	defer func() { _ = resp.Body.Close() }()
@@ -792,7 +775,7 @@ func TestPlaywrightRecipeReturnedByListAndVersion(t *testing.T) {
 		{
 			Type:  "named",
 			Name:  "--blocked-origins",
-			Value: "*.intern.nav.no;*.intern.dev.nav.no;*.ansatt.nav.no;*.ansatt.dev.nav.no;*.ekstern.dev.nav.no;*.nav.no;*.nais.io;*.adeo.no",
+			Value: "*.intern.example.com;*.intern.dev.example.com;*.ansatt.example.com;*.ansatt.dev.example.com;*.ekstern.dev.example.com;*.example.org;*.example.net;*.example.com",
 		},
 		{Type: "named", Name: "--block-service-workers"},
 	}
@@ -889,7 +872,7 @@ func TestPlaywrightRecipeReturnedByListAndVersion(t *testing.T) {
 
 	listRequest := httptest.NewRequest(http.MethodGet, "/v0.1/servers", nil)
 	listRecorder := httptest.NewRecorder()
-	serversListHandler(listRecorder, listRequest, testConfig())
+	serversListHandler(listRecorder, listRequest, testConfig(t))
 	if listRecorder.Code != http.StatusOK {
 		t.Fatalf("expected list response 200, got %d: %s", listRecorder.Code, listRecorder.Body.String())
 	}
@@ -915,7 +898,7 @@ func TestPlaywrightRecipeReturnedByListAndVersion(t *testing.T) {
 		nil,
 	)
 	versionRecorder := httptest.NewRecorder()
-	serverVersionHandler(versionRecorder, versionRequest, testConfig())
+	serverVersionHandler(versionRecorder, versionRequest, testConfig(t))
 	if versionRecorder.Code != http.StatusOK {
 		t.Fatalf("expected version response 200, got %d: %s", versionRecorder.Code, versionRecorder.Body.String())
 	}
@@ -930,7 +913,7 @@ func TestPlaywrightRecipeReturnedByListAndVersion(t *testing.T) {
 // registry serves it as an extra sandbox host for nav-pilot to ask about.
 func TestFigmaSandboxHostsServed(t *testing.T) {
 	rec := httptest.NewRecorder()
-	serversListHandler(rec, httptest.NewRequest(http.MethodGet, "/v0.1/servers", nil), testConfig())
+	serversListHandler(rec, httptest.NewRequest(http.MethodGet, "/v0.1/servers", nil), testConfig(t))
 	var list registry.ServerListResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
 		t.Fatalf("failed to parse list response: %v", err)
@@ -951,7 +934,7 @@ func TestFigmaSandboxHostsServed(t *testing.T) {
 // registry must serve its class so nav-pilot leaves it off.
 func TestToolRiskServed(t *testing.T) {
 	rec := httptest.NewRecorder()
-	serversListHandler(rec, httptest.NewRequest(http.MethodGet, "/v0.1/servers", nil), testConfig())
+	serversListHandler(rec, httptest.NewRequest(http.MethodGet, "/v0.1/servers", nil), testConfig(t))
 	var list registry.ServerListResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
 		t.Fatalf("failed to parse list response: %v", err)
@@ -972,7 +955,7 @@ func TestToolRiskServed(t *testing.T) {
 // registry's response _meta: it must travel with the server.json.
 func TestNaisBrokerServed(t *testing.T) {
 	rec := httptest.NewRecorder()
-	serversListHandler(rec, httptest.NewRequest(http.MethodGet, "/v0.1/servers", nil), testConfig())
+	serversListHandler(rec, httptest.NewRequest(http.MethodGet, "/v0.1/servers", nil), testConfig(t))
 	var list struct {
 		Servers []struct {
 			Server map[string]json.RawMessage `json:"server"`
@@ -1000,7 +983,7 @@ func TestNaisBrokerServed(t *testing.T) {
 
 func TestServersListHandler_KodeverkTitle(t *testing.T) {
 	w := httptest.NewRecorder()
-	serversListHandler(w, httptest.NewRequest(http.MethodGet, "/v0.1/servers", nil), testConfig())
+	serversListHandler(w, httptest.NewRequest(http.MethodGet, "/v0.1/servers", nil), testConfig(t))
 	var response registry.ServerListResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
 		t.Fatal(err)
@@ -1019,7 +1002,7 @@ func TestServersListHandler_KodeverkTitle(t *testing.T) {
 // nav-pilot writes the first remote for new entries, so the gateway must come first.
 func TestServersListHandler_OnboardingGatewayFirst(t *testing.T) {
 	w := httptest.NewRecorder()
-	serversListHandler(w, httptest.NewRequest(http.MethodGet, "/v0.1/servers", nil), testConfig())
+	serversListHandler(w, httptest.NewRequest(http.MethodGet, "/v0.1/servers", nil), testConfig(t))
 	var response registry.ServerListResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
 		t.Fatal(err)
@@ -1029,8 +1012,8 @@ func TestServersListHandler_OnboardingGatewayFirst(t *testing.T) {
 			continue
 		}
 		r := sr.Server.Remotes
-		if len(r) != 2 || !strings.Contains(r[0].URL, "/mcp/copilot/onboarding") || !strings.Contains(r[1].URL, "mcp-onboarding.") {
-			t.Fatalf("remotes = %+v, want gateway then direct", r)
+		if len(r) != 1 || !strings.Contains(r[0].URL, "/mcp/copilot/onboarding") {
+			t.Fatalf("remotes = %+v, want gateway remote only", r)
 		}
 		return
 	}

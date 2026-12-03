@@ -132,6 +132,19 @@ func TestStoreIfNewerNeverGoesBack(t *testing.T) {
 	}
 }
 
+func TestReadyAfterRouteOnlySeed(t *testing.T) {
+	servers, err := seedServers("prod-gcp", readSeedRoutes(t, "prod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := newServer()
+	srv.store.Store(&storeBox{&fakeStore{servers: servers, snapshots: map[string]*model.Snapshot{}}})
+	h := srv.routes(testAuthz(t), "", nil, nil)
+	if rec := get(t, h, "/ready", ""); rec.Code != http.StatusOK {
+		t.Fatalf("readiness after seeding routes alone: %d %s", rec.Code, rec.Body)
+	}
+}
+
 func TestReadyUsesCachedSnapshots(t *testing.T) {
 	fs := &fakeStore{servers: testServers(3), snapshots: map[string]*model.Snapshot{}}
 	srv := newServer()
@@ -500,5 +513,24 @@ func TestSnapshotGolden(t *testing.T) {
 		if s.ETag != want {
 			t.Errorf("%s etag %s, want %s", kind, s.ETag, want)
 		}
+	}
+}
+
+// lookupFails: the registry is empty and the stored-snapshot lookup fails too.
+type lookupFails struct{ *fakeStore }
+
+func (lookupFails) LatestSnapshot(context.Context, string) (*model.Snapshot, error) {
+	return nil, errors.New("down")
+}
+
+func TestReadyFailsWhenEmptyRegistryAndDatabaseDown(t *testing.T) {
+	servers, err := seedServers("prod-gcp", readSeedRoutes(t, "prod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := newServer()
+	srv.store.Store(&storeBox{lookupFails{&fakeStore{servers: servers, snapshots: map[string]*model.Snapshot{}}}})
+	if rec := get(t, srv.routes(testAuthz(t), "", nil, nil), "/ready", ""); rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("ready with empty registry and failing lookup: %d", rec.Code)
 	}
 }

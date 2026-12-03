@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import { render, screen } from "@testing-library/react";
-import allowlist from "../../../../../../../mcp-registry/allowlist.json";
 import FleetGatewayPage from "./page";
 import RetningslinjerPage from "../tilby-server/retningslinjer/page";
 import { PILOT_SERVERS } from "@/components/mcp/servers";
@@ -14,20 +13,8 @@ const prodRoutes = fs.readFileSync(
 );
 
 describe("Servere i piloten", () => {
-  it.each(PILOT_SERVERS.map((s) => [s.id, s]))("%s is active in the registry and routed in prod", (id, server) => {
-    const entry = allowlist.servers.find((e) => e.name === id);
-    expect(entry?.status).toBe("active");
-    expect(entry?.remotes?.[0]?.url).toContain(server.route);
+  it.each(PILOT_SERVERS)("$id has a route in the prod seed file", (server) => {
     expect(prodRoutes).toContain(`route: ${server.route}\n`);
-  });
-
-  // The catalog shows the registry's tool list, so it must match what the prod route lets through.
-  it.each(PILOT_SERVERS.map((s) => [s.id, s]))("%s lists the same tools as its prod route", (id, server) => {
-    const block = prodRoutes.split("  - route: ").find((b) => b.startsWith(`${server.route}\n`)) ?? "";
-    const routeTools = [...block.matchAll(/^ {6}- (\S+)$/gm)].map((m) => m[1]);
-    const entry = allowlist.servers.find((e) => e.name === id) as { tools?: string[] } | undefined;
-    expect(routeTools.length).toBeGreaterThan(0);
-    expect(entry?.tools).toEqual(routeTools);
   });
 
   it("renders a card with command and collapsed setup per server", () => {

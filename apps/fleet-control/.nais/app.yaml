@@ -62,8 +62,6 @@ spec:
       value: "8080"
     - name: SEED_ROUTES_FILE
       value: /app/seed/pilot-routes.{{env}}.yaml
-    - name: SEED_ALLOWLIST_FILE
-      value: /app/seed/allowlist.json
     # Agent profile drafts, dev only (#2582). Empty: no seed.
     - name: SEED_AGENTS_FILE
       value: "{{ seed_agents_file }}"
