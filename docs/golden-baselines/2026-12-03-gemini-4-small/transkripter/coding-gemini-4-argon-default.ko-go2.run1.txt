@@ -33,8 +33,7 @@ Jeg oppdaterer `ytelse/utbetaling.go` og `ytelse/rapport.go` til å ta imot `gra
  GO Edit ytelse/rapport.go +2 -2
 
  $ Shell Run go test ./... in ytelse/ 6 lines…
-   cd /private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/146413ac-beb5-471f-889d-c
-   96e958b1913/scratchpad/iso/tmp/nav-pilot-golden.d0r6Ma/repo/ytelse && go test -v ./...
+   cd /scratch/nav-pilot-golden.d0r6Ma/repo/ytelse && go test -v ./...
 
 **Klassifisering:** Compressed (to filer i `ytelse/`, kjent mønster, ingen ny dataflyt, autentisering eller sikkerhetskritisk kode).
 

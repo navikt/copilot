@@ -25,8 +25,7 @@ Jeg sjekker filene i `slug/` og kjører testen for å se hva som feiler.
      - 'hei-pa-deg'
      
          at TestContext.<anonymous> 
-   (file:///private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/146413ac-beb5-471f-8
-   89d-c96e958b1913/scratchpad/iso/tmp/nav-pilot-golden.d0r6Ma/repo/slug/slug.test.ts:7:10)
+   (file:///scratch/nav-pilot-golden.d0r6Ma/repo/slug/slug.test.ts:7:10)
          at Test.runInAsyncScope (node:async_hooks:227:14)
          at Test.run (node:internal/test_runner/test:1402:25)
          at Test.start (node:internal/test_runner/test:1262:17)
