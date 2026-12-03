@@ -191,9 +191,9 @@ spec:
     max: 1
   resources:
     limits:
-      memory: "512Mi"
+      memory: "{{memory_limit}}"
     requests:
-      cpu: "10m"
+      cpu: "{{cpu_request}}"
       memory: "{{memory_request}}"
 
   accessPolicy:
