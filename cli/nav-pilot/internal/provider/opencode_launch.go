@@ -1542,13 +1542,7 @@ func launchOpenCodeViaCplt(spec cpltLaunch) error {
 		defer func() {
 			u, sessions := readOpenCodeUsage(openCodeUsageDir(spec.projectDir), since)
 			telemetryRecorder.RecordClientUsage(u)
-			for _, s := range sessions {
-				// opencode writes no shutdown type of its own; how cplt ended is the closest (#3230).
-				if s.ShutdownType == "" {
-					s.ShutdownType = exitGroup(err)
-				}
-				telemetryRecorder.RecordCopilotSession(s)
-			}
+			recordOpenCodeSessions(sessions, err)
 		}()
 	}
 	err = launchViaCplt(spec)
@@ -1584,4 +1578,15 @@ func openCodeClientRan(env []string) bool {
 		return true
 	}
 	return os.Remove(filepath.Join(dir, "client-started-"+id)) == nil
+}
+
+// recordOpenCodeSessions records opencode sessions after a launch. opencode
+// writes no shutdown type of its own; how cplt ended is the closest (#3230).
+func recordOpenCodeSessions(sessions []telemetry.CopilotSession, launchErr error) {
+	for _, s := range sessions {
+		if s.ShutdownType == "" {
+			s.ShutdownType = exitGroup(launchErr)
+		}
+		telemetryRecorder.RecordCopilotSession(s)
+	}
 }
