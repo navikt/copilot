@@ -74,12 +74,7 @@
       "displayName": "@forfatter",
       "description": "Norsk teknisk redaktør, tekstforfatter eller innholdsdesigner: klarspråk, KI-markører, anglisismer, fagtermer, mikrotekst.",
       "filePath": "agents/forfatter.agent.md",
-      "contentHash": "d7a13843e9a7291617bdc2dc4abfc468bab3cdcb883d0751479c66aa2d076559",
-      "useCases": [
-        "Adding PostgreSQL/Kafka",
-        "Creating Kafka event consumers",
-        "Designing event schemas"
-      ],
+      "contentHash": "c4e12e814b1be6992916c7dac0643d3d20d70398204e1314aca5092d735d97c2",
       "installUrl": "vscode:chat-agent/install?url=https://raw.githubusercontent.com/navikt/copilot/main/agents/forfatter.agent.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/agents/forfatter.agent.md"
     },
