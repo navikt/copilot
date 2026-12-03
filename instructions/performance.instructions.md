@@ -83,7 +83,7 @@ Use `next/font` (for example `next/font/local`) with `display: "swap"` (prevents
 
 Response time budget: **< 200ms** for user-facing APIs.
 
-- **Connection pooling** — reuse database connections across requests. Pool size rule: `database.instructions.md`.
+- **Connection pooling** — reuse database connections across requests. Pool size: max replicas (HPA max + rollout surge) × pool size < max_connections, with margin (detail: `database.instructions.md`).
 - **Indexed queries** — add indexes for WHERE and ORDER BY columns
 - **Pagination** — never return unbounded result sets (cap `limit`, for example at 100)
 - **Avoid N+1 queries** — use JOINs or batch fetching instead of loops

@@ -168,7 +168,7 @@ fun createDataSource(jdbcUrl: String): HikariDataSource {
         this.jdbcUrl = jdbcUrl
         username = System.getenv("DATABASE_USERNAME")
         password = System.getenv("DATABASE_PASSWORD")
-        maximumPoolSize = 5 // Start low; pool rule in database.instructions.md
+        maximumPoolSize = 5 // Start low: max replicas (HPA max + rollout surge) × pool size < max_connections, with margin (detail: database.instructions.md)
         minimumIdle = 1
         idleTimeout = 60000
         maxLifetime = 600000
