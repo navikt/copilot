@@ -1,0 +1,20 @@
+ ● List directory . 5 files found
+
+ MD Read README.md 4 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ / Search "src/**/*" 4 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+- Ktor-tjeneste på Nais (`demo-tjeneste` i namespace `demo`). Den eksponerer ett REST-endpoint: `GET /api/oppgaver` (`Routes.kt`).
+- Endpointet returnerer JSON med en hardkodet liste over oppgaver, foreløpig «Registrer søknad» og «Send vedtaksbrev». Responsen har maks 100 oppgaver (`maksAntall` i `Config.kt`).
+- Den har ingen database, ingen autentisering og ingen helseendepunkter. `nais.yaml` sjekker `/internal/isalive` og `/internal/isready`, men tjenesten har ikke disse rutene. Probene vil derfor feile.
+

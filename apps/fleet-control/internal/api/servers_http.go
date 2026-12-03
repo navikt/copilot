@@ -121,8 +121,12 @@ func (s *server) createServer(w http.ResponseWriter, r *http.Request, c caller, 
 	if err != nil {
 		return err
 	}
-	if _, err := db.submitServer(r.Context(), c, in.Metadata, spec, sv, true); err != nil {
+	auto, err := db.submitServer(r.Context(), c, in.Metadata, spec, sv, true, s.devPublish)
+	if err != nil {
 		return err
+	}
+	if auto != nil {
+		s.notifyServer(r.Context(), db, "auto", ns, in.Metadata.Name, "owner", auto...)
 	}
 	return writeServer(r.Context(), w, db, ns, in.Metadata.Name, http.StatusCreated)
 }
@@ -140,7 +144,7 @@ func (s *server) putServer(w http.ResponseWriter, r *http.Request, c caller, db 
 	if err != nil {
 		return err
 	}
-	auto, err := db.submitServer(r.Context(), c, in.Metadata, spec, sv, false)
+	auto, err := db.submitServer(r.Context(), c, in.Metadata, spec, sv, false, s.devPublish)
 	if err != nil {
 		return err
 	}
