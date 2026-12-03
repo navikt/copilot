@@ -1,0 +1,25 @@
+ TX Read src/app/komponenter/StatusPanel.tsx 19 lines read
+
+ $ Shell Run checks 3 lines…
+   mise check 2>&1 | tail -15
+
+### Oppsummering
+Jeg fant fire blokkere i komponenten, alle om universell utforming og tastatur. `mise check` kjørte ikke, fordi repoet ikke har mise-oppgaver. Funnene under bygger derfor bare på at jeg har lest koden.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|-----|-------|-----------|---------|
+| `StatusPanel.tsx` | 8 | 🔴 | `<div onClick>` mangler rolle og tastaturstøtte. Tastaturbrukere kan ikke åpne detaljene (WCAG 2.1.1). |
+| `StatusPanel.tsx` | 8 | 🔴 | `outline: "none"` fjerner fokusindikatoren uten å erstatte den (WCAG 2.4.7). |
+| `StatusPanel.tsx` | 11 | 🔴 | `tabIndex={5}` gjør fokusrekkefølgen uforutsigbar. Ikke-interaktiv tekst skal heller ikke kunne få fokus. |
+| `StatusPanel.tsx` | 14–16 | 🔴 | Ikonknappen har ikke noe tilgjengelig navn, så skjermleseren leser bare «knapp». Bruk `<Button icon={<TrashIcon title="Slett" />} />`. |
+| `StatusPanel.tsx` | 11 | 🟡 | Statusen vises bare med farge, og hardkodet `red`/`green` gir lav kontrast (WCAG 1.4.1). Bruk Aksel-komponenten `Tag` eller `Alert` med `variant` og tekst. |
+| `StatusPanel.tsx` | 8–10 | 🟡 | `apen` blir aldri brukt til å vise innhold. Ingenting skjer når man klikker. Bruk Aksel-komponenten `ExpansionCard` eller `ReadMore`, som har `aria-expanded`. |
+| `StatusPanel.tsx` | 1, 4 | 🟡 | Filen mangler `"use client"` selv om den bruker `useState`. I App Router fører det til en byggfeil. |
+| `StatusPanel.tsx` | 4 | 🟡 | Props mangler typer, så `status` og `onSlett` blir implisitt `any`. Typ `status` som en union, for eksempel `"ok" \| "feil"`. |
+| `StatusPanel.tsx` | 15 | 🟡 | Sletting skjer uten bekreftelse. Det er en ødeleggende handling, så vis en bekreftelse før `onSlett` kalles. |
+| `StatusPanel.tsx` | 7 | 💭 | Bruk `<Box padding="space-16">` hvis prosjektet krever Aksel-tokens. |
+
+Universell utforming er lovpålagt. Hvis dere bytter til Aksel-komponentene `Button`, `ReadMore` og `Tag`, løser det de fleste funnene.
+

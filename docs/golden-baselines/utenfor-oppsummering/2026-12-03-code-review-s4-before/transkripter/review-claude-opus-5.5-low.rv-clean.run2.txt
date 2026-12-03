@@ -1,0 +1,26 @@
+ $ Shell Read file 63 lines…
+   cat -n src/main/kotlin/no/nav/demo/sak/SakService.kt; ls; ls src/main/kotlin/no/nav/demo/sak/
+
+### Oppsummering
+Filen ser trygg ut. Jeg fant ingen blokkerende feil. `mise check` ble ikke kjørt fordi repoet ikke har noen `mise`-konfigurasjon.
+
+Dette er bra:
+- SQL-spørringen bruker parameter (`?`), så den er ikke åpen for SQL-injeksjon.
+- Fødselsnummeret hentes fra `pid`-claimet i TokenX-tokenet, ikke fra en parameter brukeren sender inn. Brukeren ser derfor bare sine egne saker.
+- Fødselsnummeret logges ikke i klartekst. `maskert()` viser bare lengden.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|-----|-------|-----------|---------|
+| `SakService.kt` | 41 | 🟡 | Loggen tar bare med klassenavnet til exceptionen, så stack trace og årsak forsvinner. Det gjør feilsøking vanskelig. |
+| `SakService.kt` | 40–43 | 🟡 | Exceptionen logges her og kastes videre, så Ktor eller `StatusPages` logger den trolig én gang til. |
+| `SakService.kt` | 37 | 💭 | `maskert()` gir alltid `***********`, så loggen sier ingenting om hvem kallet gjaldt. Fjern argumentet eller logg en ikke-personlig korrelasjons-ID. |
+| `SakService.kt` | 47–58 | 💭 | Ruten ligger i en fil som heter `SakService`. Flytt den til `SakRoutes.kt` for å skille lagene. |
+| `SakService.kt` | – | 🟡 | Jeg fant ingen tester for at `pid` mangler (401) eller for at bare egne saker returneres. |
+
+### Detaljer
+Linje 41: Grunnen til å logge bare klassenavnet er trolig at `e.message` fra JDBC kan inneholde parameterverdier, altså fødselsnummeret. Det hensynet er riktig. Et bedre valg er å logge en fast tekst med årsaksklassen og rotårsakens klasse. Et annet er å la ett felles `StatusPages`-oppsett logge feilen, med en maskering i logback som fjerner fødselsnummer.
+
+Still gjerne spørsmål om valgene over.
+

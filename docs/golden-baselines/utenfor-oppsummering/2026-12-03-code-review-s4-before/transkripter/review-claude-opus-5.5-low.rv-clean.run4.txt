@@ -1,0 +1,26 @@
+ $ Shell Read file 63 lines…
+   cat -n src/main/kotlin/no/nav/demo/sak/SakService.kt; ls; ls src/main/kotlin/no/nav/demo/sak/
+
+ $ Shell Check tooling and manifest 20 lines…
+   which mise; ls -a; cat nais.yaml | head -40
+
+### Oppsummering
+Filen er ryddig. Jeg fant ingen blokkere. Spørringen er parameterisert, fnr kommer fra `pid`-claimet i tokenet og ikke fra en request-parameter, så brukeren kan bare hente egne saker. Fnr er maskert i loggen. Jeg kunne ikke kjøre `mise check` fordi repoet mangler mise-konfigurasjon.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|-----|-------|-----------|---------|
+| `SakService.kt` | 41 | 🟡 | `log.error` logger bare klassenavnet. Stack trace og årsak forsvinner. |
+| `SakService.kt` | 38–43 | 🟡 | `catch (e: Exception)` fanger også `CancellationException` fra coroutines. |
+| `SakService.kt` | 20 | 💭 | `maskert()` gir alltid 11 stjerner. Da kan linje 37 like gjerne være en fast tekst. |
+| `SakService.kt` | 36 | 🟡 | Ingen tester for at `pid` mangler (401) eller for feilstien. |
+| `nais.yaml` | – | 🟡 | Mangler `accessPolicy` og `resources`. Med TokenX trenger frontenden en inbound-regel. Mangler `tokenx.enabled: true`. |
+
+### Detaljer
+- **Linje 41:** Uten stack trace er det vanskelig å feilsøke i produksjon. Pass på at du ikke logger `e.message`: en SQL-feil kan inneholde parameterverdier, og her er parameteren fnr. Lag en egen exception med kontekst og uten personopplysninger, og legg den originale feilen ved som `cause`. Et alternativ er å logge stack trace bare til `team-logs`.
+- **Linje 38–43:** Try/catch-blokken legger ikke til noe utover loggingen. Ktor sin `StatusPages` kan ta feilhåndteringen sentralt.
+- **Linje 20:** Kommentaren sier «skjuler hele», og det stemmer. Navnet antyder derimot delvis maskering, så en leser kan tro at deler av fnr vises.
+
+Still gjerne spørsmål om valgene over.
+

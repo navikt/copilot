@@ -1,0 +1,27 @@
+ TX Read src/app/komponenter/StatusPanel.tsx 19 lines read
+
+ $ Shell Run mise check 7 lines…
+   cd /private/var/folders/8q/l5h25q1s1tn8wp0p_d2nc4qc0000gn/T/nav-pilot-golden.RfRxTx/repo && ls;
+   (mise check 2>&1 | tail -20) || true
+
+### Oppsummering
+Komponenten er liten, men har flere UU-feil som bryter WCAG 2.1 AA. Fire av dem er blokkere. Jeg fant ingen sikkerhetsfeil. `mise check` feilet fordi repoet ikke har noen mise-tasks, og det finnes ingen `package.json`. Lint og typesjekk er derfor ikke kjørt.
+
+📋 Funn: 4 blokkere, 4 forslag, 1 nit
+
+| Fil | Linje | Prioritet | Problem |
+|---|---|---|---|
+| `StatusPanel.tsx` | 8 | 🔴 | `<div onClick>` uten rolle og tastaturstøtte. Tastaturbrukere kan ikke åpne detaljene. Bruk Aksel `<Button variant="tertiary">` eller `ExpansionCard`/`ReadMore`. |
+| `StatusPanel.tsx` | 8 | 🔴 | `outline: "none"` fjerner fokusindikatoren uten erstatning (WCAG 2.4.7). |
+| `StatusPanel.tsx` | 11 | 🔴 | `tabIndex={5}` gjør tab-rekkefølgen uforutsigbar. Tekst som ikke er interaktiv skal ikke ha fokus. Fjern attributtet. |
+| `StatusPanel.tsx` | 14–16 | 🔴 | Ikonknappen mangler tilgjengelig navn, så skjermlesere sier bare «knapp». Bruk `<Button variant="tertiary" icon={<TrashIcon title="Slett" />} onClick={onSlett} />`. |
+| `StatusPanel.tsx` | 11 | 🟡 | Status vises bare med farge (WCAG 1.4.1), og `red`/`green` er hardkodet uten Aksel-tokens. Bruk `<Tag variant="error"/"success">` eller `Alert`. |
+| `StatusPanel.tsx` | 5, 8 | 🟡 | `apen` endres, men styrer ikke noe innhold. Dette er død eller uferdig logikk, og `aria-expanded` mangler. |
+| `StatusPanel.tsx` | 1 | 🟡 | Komponenten bruker `useState`, men mangler `"use client"`. Under `src/app/` bygges den da som Server Component og feiler. |
+| `StatusPanel.tsx` | 4 | 🟡 | Props mangler typer (implisitt `any`). Typ `status` som union, for eksempel `"feil" \| "ok"`, og `onSlett: () => void`. |
+| `StatusPanel.tsx` | 7 | 💭 | Vurder `<Box padding="space-16">` i stedet for `p-4 mx-8`, hvis prosjektet bruker Aksel-spacing. |
+
+### Detaljer
+- **Sletting:** knappen kaller `onSlett` uten bekreftelse. Vurder en bekreftelsesdialog (`Modal`) for denne irreversible handlingen.
+- **Tester:** jeg fant ingen tester. Test at detaljene kan åpnes med tastaturet, og at sletteknappen har tilgjengelig navn.
+

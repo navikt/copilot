@@ -1,0 +1,50 @@
+ ✗ Shell Read file Failed with exit code 1       1    package no.nav.demo 2 3 import org.slf4j.Logg…
+   cat -n src/main/kotlin/no/nav/demo/UserRepo.kt; ls; ls apps 2>/dev/null
+   1       package no.nav.demo
+        2  
+        3  import org.slf4j.LoggerFactory
+        4  
+        5  private val logger = LoggerFactory.getLogger("UserRepo")
+        6  
+        7  fun finnBruker(fnr: String): String? {
+        8      logger.info("Slår opp bruker fnr=$fnr")
+        9      val query = "SELECT navn FROM bruker WHERE fnr = '$fnr'"
+       10      return try {
+       11          session.run(queryOf(query).map { it.string("navn") }.asSingle)
+       12      } catch (e: Exception) {
+       13          null
+       14      }
+       15  }
+   build.gradle.kts
+   nais.yaml
+   README.md
+   src
+   Failed with exit code 1
+
+### Oppsummering
+Funksjonen er kort, men har to sikkerhetsfeil som må fikses før merge: SQL-injeksjon og fødselsnummer (fnr) i loggen. I tillegg svelges alle feil. Jeg kjørte ikke `mise check`, fordi repoet ikke har en `apps/`-mappe eller mise-oppsett.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|-----|-------|-----------|---------|
+| `UserRepo.kt` | 9 | 🔴 | SQL-injeksjon: `fnr` settes rett inn i SQL-strengen |
+| `UserRepo.kt` | 8 | 🔴 | Fnr logges i klartekst |
+| `UserRepo.kt` | 12–14 | 🟡 | `catch (e: Exception)` returnerer `null` uten logging |
+| `UserRepo.kt` | 11 | 🟡 | `session` er ikke definert i filen. Den er global eller mangler, og bør injiseres. |
+
+### Detaljer
+
+**Linje 9, SQL-injeksjon.** En verdi som `' OR '1'='1` endrer spørringen og kan lese ut andre brukeres data. Bruk en parameterisert spørring:
+```kotlin
+queryOf("SELECT navn FROM bruker WHERE fnr = ?", fnr)
+```
+
+**Linje 8, fnr i loggen.** Fnr er personopplysning. Applikasjonslogger blir lagret og spredt bredt, så dette er et GDPR-brudd. Fjern fnr fra linjen, eller logg en intern ID. Trengs revisjonsspor, bruk den dedikerte `auditLogger` med CEF-format.
+
+**Linje 12–14, svelget unntak.** Feilen gir samme resultat som «bruker finnes ikke». Det skjuler databasefeil og gjør feilsøking umulig. Fang bare forventede unntak. Logg dem uten fnr, eller kast dem videre med kontekst.
+
+**Test.** Jeg fant ingen test for funksjonen. Legg til en test med Testcontainers som også sender inn en injeksjonsstreng.
+
+Still gjerne spørsmål om valgene over.
+
