@@ -20,7 +20,7 @@ import (
 )
 
 // Per-request worst-case memory: body 1 MiB + ReadAll growth + json.Compact copy => ~4 MiB.
-// With MaxConcurrentUpstream = 2 this stays far below GOMEMLIMIT 200 MiB.
+// With MaxConcurrentUpstream = 2 this stays far below GOMEMLIMIT 100 MiB.
 const (
 	MaxUpstreamBodyBytes  = 1 << 20 // 1 MiB
 	MaxConcurrentUpstream = 2

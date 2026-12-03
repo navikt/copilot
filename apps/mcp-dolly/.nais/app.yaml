@@ -38,14 +38,7 @@ spec:
   # CONFIRM_KEYS and USER_HASH_KEY; the owner creates this secret in each cluster.
   envFrom:
     - secret: mcp-dolly-keys
-  # Nais Postgres (.nais/postgres.yaml) injects PGURL; the app falls back to it when MCP_DOLLY_DATABASE_URL is unset.
-  uses:
-    postgres:
-      - name: mcp-dolly
   env:
-    # Used tokens and the daily quota live in Postgres; if it is down, create_order refuses and read tools still work.
-    - name: MCP_DOLLY_STORE
-      value: postgres
     - name: PORT
       value: "8080"
     - name: LOG_LEVEL
@@ -59,7 +52,7 @@ spec:
     - name: MCP_DOLLY_CREATE_ORDER_TWO_STEP
       value: "{{create_order_two_step}}"
     - name: GOMEMLIMIT
-      value: "200MiB"
+      value: "100MiB"
     # MCP 2026-07-28 is the target. Initialize-era clients (OpenCode default)
     # are served until this date; unset means 2026-07-28 only. See echo/mcp2026.go.
     # Legacy cutoff decided in #2351; kept in sync across MCP server manifests.
