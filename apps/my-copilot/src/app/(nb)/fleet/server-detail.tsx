@@ -74,8 +74,8 @@ export function ServerDetail({
     <VStack gap="space-24">
       {submitted && <SubmittedAlert server={server} />}
       {/* Only when something waits, as in the list (#3121); version numbers stay in the approval box. */}
-      {serverShortNext(server) && <BodyLong>Neste steg: {serverShortNext(server)}.</BodyLong>}
-      <ServerActions server={server} me={me} myName={myName} approver={approver} />
+      {serverShortNext(server) && !pendingExpired && <BodyLong>Neste steg: {serverShortNext(server)}.</BodyLong>}
+      <ServerActions server={server} me={me} myName={myName} approver={approver} expired={pendingExpired} />
       {pending?.spec && (
         <VStack gap="space-8">
           <HStack justify="space-between" align="end" gap="space-8">
@@ -473,11 +473,13 @@ function ServerActions({
   me,
   myName,
   approver = false,
+  expired = false,
 }: {
   server: MCPServer;
   me?: string;
   myName?: string;
   approver?: boolean;
+  expired?: boolean;
 }) {
   const approve = useFleetPost("approve");
   const { namespace, name } = server.metadata;
@@ -489,6 +491,18 @@ function ServerActions({
       <input type="hidden" name="name" value={name} />
     </>
   );
+  // fleet-control answers 410 on an expired version, so no approve button; the owner team sends a new one.
+  if (pending?.contentHash && expired)
+    return (
+      <Box background="default" borderWidth="1" borderColor="warning" borderRadius="12" padding="space-20">
+        <VStack gap="space-8">
+          <Heading level="2" size="medium">
+            Versjon {pending.generation} er utløpt
+          </Heading>
+          <BodyShort>Fristen for å godkjenne versjonen er ute. Send inn en ny versjon.</BodyShort>
+        </VStack>
+      </Box>
+    );
   return pending?.contentHash ? (
     <Box background="default" borderWidth="1" borderColor="warning" borderRadius="12" padding="space-20">
       <VStack gap="space-12" align={{ xs: "stretch", md: "start" }}>
@@ -557,15 +571,17 @@ function Versions({
   const isRevoked = hasCondition(server, "Revoked");
   const current = hasCondition(server, "Published") && !isRevoked ? publishedGeneration : undefined;
   const rolledBack = events.find((e) => e.action === "rolled_back");
-  const requested = Object.keys(generations)
-    .map(Number)
-    .sort((a, b) => b - a);
+  const fetched = Object.keys(generations).map(Number);
+  const last = Math.max(0, ...fetched, ...events.map((e) => e.generation ?? 0), server.metadata.generation ?? 0);
+  const requested = Array.from({ length: last }, (_, i) => last - i);
   return (
     <VStack gap="space-8">
       <Heading level="2" size="medium">
         Versjoner
       </Heading>
-      {versionsTruncated && <BodyShort>Viser de 50 nyeste versjonene og versjonen i bruk.</BodyShort>}
+      {versionsTruncated && (
+        <BodyShort>Du kan lese innholdet i de 50 nyeste versjonene og i versjonen som er i bruk.</BodyShort>
+      )}
       {requested.length === 0 ? (
         <BodyShort>Ingen versjon er publisert ennå.</BodyShort>
       ) : (
@@ -580,7 +596,8 @@ function Versions({
             const revoked =
               history.some((event) => event.action === "revoked") || (isRevoked && generation === publishedGeneration);
             const publishedEvent = publication ?? rollback;
-            const published = !!publishedEvent || snapshot?.approved;
+            // Only a publication in the history proves a rollback target; the snapshot's approval is for the label.
+            const published = !!publishedEvent;
             const event = publishedEvent ?? history.find((event) => event.action === "draft_submitted");
             const inUse = generation === current;
             const waiting = generation === pending?.generation;
@@ -590,7 +607,7 @@ function Versions({
             else if (inUse) status = "I bruk";
             else if (waiting && pendingExpired) status = "Utløpt, må sendes inn på nytt";
             else if (waiting) status = "Venter på godkjenning";
-            else if (published) status = "Publisert tidligere";
+            else if (published || snapshot?.approved) status = "Publisert tidligere";
             else if (snapshot?.imported || history.some((event) => event.action === "seed_published"))
               status = "Fra importen";
             else if (snapshot?.submitted) status = "Aldri publisert";
@@ -622,7 +639,11 @@ function Versions({
                     {snapshot?.spec ? (
                       <Versjoner next={snapshot.spec} />
                     ) : (
-                      <BodyShort>Vi fikk ikke hentet innholdet i denne versjonen.</BodyShort>
+                      <BodyShort>
+                        {generation in generations
+                          ? "Vi fikk ikke hentet innholdet i denne versjonen."
+                          : "Innholdet i eldre versjoner hentes ikke på denne siden."}
+                      </BodyShort>
                     )}
                   </ExpansionCard.Content>
                 </ExpansionCard>

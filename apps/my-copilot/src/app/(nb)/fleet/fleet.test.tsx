@@ -774,6 +774,7 @@ describe("/fleet", () => {
           { at: T, actor: { name: "A1" }, action: "revoked", generation: 8 },
           { at: T, actor: { name: "A1" }, action: "rolled_back", generation: 7 },
           { at: T, actor: { name: "A1" }, action: "approved_published", generation: 5 },
+          { at: T, actor: { name: "A1" }, action: "approved_published", generation: 2 },
           { at: T, actor: { name: "A1" }, action: "draft_submitted", generation: 3 },
         ],
       },
@@ -824,16 +825,23 @@ describe("/fleet", () => {
       .mock.calls.map(([url]) => String(url))
       .filter((url) => url.includes("/generations/"));
     expect(requests).toEqual([...newest, 2, 3].map((n) => `http://fc${serverPath}/generations/${n}`));
-    expect(screen.getByText("Viser de 50 nyeste versjonene og versjonen i bruk.")).toBeVisible();
+    expect(
+      screen.getByText("Du kan lese innholdet i de 50 nyeste versjonene og i versjonen som er i bruk.")
+    ).toBeVisible();
     const list = screen.getByRole("list", { name: "Versjoner" });
     const rows = within(list).getAllByRole("listitem");
-    expect(rows.map((row) => row.querySelector("h3")?.textContent)).toEqual([
-      ...newest.map((n) => `Versjon ${n} Ukjent status`),
-      "Versjon 3 Venter på godkjenning",
-      "Versjon 2 I bruk",
-    ]);
+    expect(rows.map((row) => row.querySelector("h3")?.textContent)).toEqual(
+      Array.from({ length: 55 }, (_, i) => {
+        const n = 55 - i;
+        return `Versjon ${n} ${n === 3 ? "Venter på godkjenning" : n === 2 ? "I bruk" : n === 1 ? "Publisert tidligere" : "Ukjent status"}`;
+      })
+    );
     fireEvent.click(within(rows[0]).getByRole("button", { expanded: false }));
     expect(within(rows[0]).getByText("Vi fikk ikke hentet innholdet i denne versjonen.")).toBeVisible();
+    fireEvent.click(within(rows[54]).getByRole("button", { expanded: false }));
+    expect(within(rows[54]).getByText("Innholdet i eldre versjoner hentes ikke på denne siden.")).toBeVisible();
+    // An older published version is still listed; its rollback dialog says the difference cannot be shown.
+    expect(within(rows[54]).getByRole("button", { name: "Bruk denne versjonen" })).toBeVisible();
   });
 
   it("starts at metadata.generation when it is higher than the history and dedupes published and pending", async () => {
@@ -846,7 +854,7 @@ describe("/fleet", () => {
       .filter((url) => url.includes("/generations/"));
     expect(requests).toEqual([5, 4, 3, 2, 1].map((n) => `http://fc${serverPath}/generations/${n}`));
     expect(screen.getByRole("heading", { name: "Versjon 5 Ukjent status" })).toBeVisible();
-    expect(screen.queryByText("Viser de 50 nyeste versjonene og versjonen i bruk.")).not.toBeInTheDocument();
+    expect(screen.queryByText(/de 50 nyeste versjonene/)).not.toBeInTheDocument();
   });
 
   it("recognizes an approved snapshot as previously published with an empty history", async () => {
@@ -856,7 +864,8 @@ describe("/fleet", () => {
     });
     render(await ServerPage(params("team-a", "docs")));
     const row = screen.getByRole("heading", { name: "Versjon 1 Publisert tidligere" }).closest("li")!;
-    expect(within(row).getByRole("button", { name: "Bruk denne versjonen" })).toBeVisible();
+    // The snapshot's approval only labels it: a revocation may have left the history, so no rollback button.
+    expect(within(row).queryByRole("button", { name: "Bruk denne versjonen" })).toBeNull();
   });
 
   it("shows an expired pending version as requiring resubmission", async () => {
@@ -870,6 +879,9 @@ describe("/fleet", () => {
     render(await ServerPage(params("team-a", "docs")));
     expect(screen.getByRole("heading", { name: "Versjon 3 Utløpt, må sendes inn på nytt" })).toBeVisible();
     expect(screen.queryByRole("heading", { name: "Versjon 3 Venter på godkjenning" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Versjon 3 er utløpt" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Godkjenn versjon/ })).toBeNull();
+    expect(screen.queryByText(/Neste steg/)).toBeNull();
   });
 
   it("shows effective risk changes in the rollback diff when allowed tools are unchanged", async () => {
