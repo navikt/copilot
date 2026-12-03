@@ -9,6 +9,7 @@ import (
 
 	"github.com/navikt/copilot/apps/copilot-api/internal/auth"
 	bqstore "github.com/navikt/copilot/apps/copilot-api/internal/bigquery"
+	"github.com/navikt/copilot/apps/copilot-api/internal/budget"
 	"github.com/navikt/copilot/apps/copilot-api/internal/config"
 )
 
@@ -16,8 +17,9 @@ import (
 // A new admin route that skips requireAdmin fails here.
 func TestAdminRoutesGuarded(t *testing.T) {
 	const group = "11111111-2222-3333-4444-555555555555"
-	// nil BigQuery handlers: an admin who gets through sees the 503 stub.
-	router := API(&config.Config{}, nil, nil, nil, nil, nil, nil)
+	// nil BigQuery handlers and nil raise handlers: an admin who gets
+	// through sees a 503 stub.
+	router := API(&config.Config{}, nil, nil, nil, nil, auth.NewIdentityResolverChain(loginResolver{}), nil)
 	cases := []struct {
 		name string
 		env  string
@@ -35,6 +37,18 @@ func TestAdminRoutesGuarded(t *testing.T) {
 		}
 		paths = append(paths, r.path)
 	}
+	budgetPaths := map[string]bool{}
+	for _, r := range budget.AdminRoutes(nil, noWrap) {
+		if !strings.HasPrefix(r.Path, "/api/v1/admin/") {
+			t.Errorf("%s is not under /api/v1/admin/", r.Path)
+		}
+		p := strings.ReplaceAll(r.Path, "{id}", "00000000-0000-0000-0000-000000000000")
+		budgetPaths[p] = true
+		paths = append(paths, p)
+	}
+	if len(budgetPaths) != 3 {
+		t.Fatalf("budget admin routes: %v", budgetPaths)
+	}
 	for _, tc := range cases {
 		for _, p := range paths {
 			t.Run(tc.name+" "+p, func(t *testing.T) {
@@ -46,7 +60,52 @@ func TestAdminRoutesGuarded(t *testing.T) {
 				if rec.Code != tc.want {
 					t.Fatalf("got %d, want %d", rec.Code, tc.want)
 				}
+				// Budget routes are Postgres only: their 503 is not the BigQuery stub.
+				if budgetPaths[p] && strings.Contains(rec.Body.String(), "BigQuery") {
+					t.Fatalf("budget admin route depends on BigQuery: %s", rec.Body.String())
+				}
 			})
+		}
+	}
+}
+
+// loginResolver resolves every authenticated user to one login.
+type loginResolver struct{}
+
+func (loginResolver) CanResolve(u *auth.User, _ *http.Request) bool { return u != nil }
+func (loginResolver) Resolve(context.Context, *auth.User, *http.Request) (*auth.ResolvedIdentity, error) {
+	return &auth.ResolvedIdentity{GitHubUsername: "admin", Source: "test"}, nil
+}
+
+// TestAdminRoutesIgnoreOnBehalfOf: X-On-Behalf-Of never grants admin access.
+// RequireAdmin reads the token's groups, not the resolved identity, and no
+// admin route may be an on-behalf-of route.
+func TestAdminRoutesIgnoreOnBehalfOf(t *testing.T) {
+	const group = "11111111-2222-3333-4444-555555555555"
+	t.Setenv(auth.AdminGroupEnv, group)
+	obo := auth.NewOnBehalfOfIdentityResolver(map[string]bool{"cli": true})
+	router := API(&config.Config{}, nil, nil, nil, nil, auth.NewIdentityResolverChain(obo), nil)
+	var paths []string
+	for _, r := range adminRoutes() {
+		paths = append(paths, r.path)
+	}
+	for _, r := range budget.AdminRoutes(nil, noWrap) {
+		paths = append(paths, strings.ReplaceAll(r.Path, "{id}", "00000000-0000-0000-0000-000000000000"))
+	}
+	for _, p := range auth.OnBehalfOfRoutePatterns() {
+		if strings.Contains(p, "/api/v1/admin/") {
+			t.Errorf("admin route in onBehalfOfRoutes: %s", p)
+		}
+	}
+	for _, p := range paths {
+		req := httptest.NewRequest(http.MethodGet, p, nil)
+		req.Header.Set("X-On-Behalf-Of", "some-admin")
+		// An app token from the trusted intermediary: no groups, no NAVident.
+		req = req.WithContext(context.WithValue(req.Context(), auth.UserContextKey, &auth.User{AZP: "cli", Roles: []string{"access_as_application"}}))
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s: got %d, want 404", p, rec.Code)
 		}
 	}
 }
@@ -130,3 +189,6 @@ func (m *adminQuerier) GetBudgetDays(_ context.Context) ([]bqstore.BudgetDay, er
 func (m *adminQuerier) GetHighConsumers(_ context.Context) ([]bqstore.HighConsumerMonth, error) {
 	return []bqstore.HighConsumerMonth{}, nil
 }
+
+// noWrap stands in for perUser where only the route paths are read.
+func noWrap(h http.HandlerFunc) http.HandlerFunc { return h }

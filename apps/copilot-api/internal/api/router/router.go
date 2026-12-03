@@ -100,6 +100,10 @@ func API(config *config.Config, bqHandlers *copilot.Handlers, adminHandlers *adm
 		h := adminBQ(httpx.NilSafe(adminHandlers, r.handler))
 		adminMux.HandleFunc("GET "+r.path, h)
 	}
+	// Budget raises (PRD #3254): Postgres only, so not behind adminBQ.
+	for _, r := range budget.AdminRoutes(raise, perUser) {
+		adminMux.HandleFunc("GET "+r.Path, r.Handler)
+	}
 	mux.Handle("/api/v1/admin/", auth.RequireAdmin(adminMux))
 
 	// GitHub API endpoints

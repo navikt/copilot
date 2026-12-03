@@ -215,7 +215,13 @@ func (emailResolver) Resolve(_ context.Context, u *auth.User, _ *http.Request) (
 // identity resolution, admin override behind auth.RequireAdmin.
 func newRaiseRouter(chain *auth.IdentityResolverChain, raise *BudgetRaiseHandlers) http.Handler {
 	mux := http.NewServeMux()
-	RegisterRaiseRoutes(mux, raise, func(h http.HandlerFunc) http.HandlerFunc { return auth.RequireResolvedIdentity(chain, h) })
+	perUser := func(h http.HandlerFunc) http.HandlerFunc { return auth.RequireResolvedIdentity(chain, h) }
+	RegisterRaiseRoutes(mux, raise, perUser)
+	adminMux := http.NewServeMux()
+	for _, r := range AdminRoutes(raise, perUser) {
+		adminMux.HandleFunc("GET "+r.Path, r.Handler)
+	}
+	mux.Handle("/api/v1/admin/", auth.RequireAdmin(adminMux))
 	return mux
 }
 
