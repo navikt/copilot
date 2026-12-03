@@ -313,6 +313,8 @@ export async function GET() {
 
 ### ISR (Incremental Static Regeneration)
 
+Route segment `revalidate` only works when Cache Components is off. With `cacheComponents: true` it is removed; set the lifetime with `cacheLife` inside `'use cache'` instead.
+
 ```tsx
 // Page revalidates every 60 seconds
 export const revalidate = 60;
