@@ -13,7 +13,7 @@ import (
 
 func (s *server) listServersNS(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
 	ns := r.PathValue("namespace")
-	if err := s.serverReader(c, ns); err != nil {
+	if err := s.teamReader(c, ns); err != nil {
 		return err
 	}
 	return writeServerList(r.Context(), w, db, []string{ns})
@@ -42,9 +42,10 @@ func (s *server) isPlatform(c caller) bool {
 	return s.operatorTeam != "" && c.in(s.operatorTeam)
 }
 
-// serverReader lets the owner team and the platform team, which approves
-// in every namespace, read an MCPServer. Anyone else gets 404.
-func (s *server) serverReader(c caller, ns string) error {
+// teamReader lets the owner team and the platform team, which approves
+// in every namespace, read a team's MCP servers and agent profiles, with
+// their generations and history. It grants no write. Anyone else gets 404.
+func (s *server) teamReader(c caller, ns string) error {
 	if s.isPlatform(c) {
 		return nil
 	}
@@ -62,7 +63,7 @@ func writeServerList(ctx context.Context, w http.ResponseWriter, db *DB, teams [
 
 func (s *server) getServerV1(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
-	if err := s.serverReader(c, ns); err != nil {
+	if err := s.teamReader(c, ns); err != nil {
 		return err
 	}
 	return writeServer(r.Context(), w, db, ns, name, http.StatusOK)
@@ -80,7 +81,7 @@ func writeServer(ctx context.Context, w http.ResponseWriter, db *DB, ns, name st
 
 func (s *server) getServerGeneration(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
-	if err := s.serverReader(c, ns); err != nil {
+	if err := s.teamReader(c, ns); err != nil {
 		return err
 	}
 	n, err := pathGeneration(r)

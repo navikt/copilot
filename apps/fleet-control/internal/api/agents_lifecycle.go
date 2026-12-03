@@ -153,6 +153,10 @@ func (d *DB) grantProfile(ctx context.Context, c caller, ns, name string, gen in
 		if err != nil {
 			return err
 		}
+		// First, so a seeded draft names the real reason instead of a hash or state conflict.
+		if g.SubKind != "User" || g.SubOid == nil {
+			return stErr(http.StatusForbidden, ReasonSubmitterNotPerson, "the pending generation has no person as submitter; a person must submit it again")
+		}
 		want, ok := g.GrantHashes[ref.key()]
 		i := slices.IndexFunc(g.Spec.Grants, func(gr AgentGrantV1) bool { return gr.ServerRef.key() == ref.key() })
 		if !ok || i < 0 {
@@ -175,8 +179,6 @@ func (d *DB) grantProfile(ctx context.Context, c caller, ns, name string, gen in
 		switch {
 		case want != hash || !strings.HasPrefix(hash, canon.Prefix) || !strings.HasPrefix(g.Hash, canon.Prefix):
 			return conflict("contentHash", ReasonContentHashMismatch, "contentHash does not match the grant on %s", ref.key())
-		case g.SubKind != "User" || g.SubOid == nil:
-			return stErr(http.StatusForbidden, ReasonSubmitterNotPerson, "the pending generation has no person as submitter; a person must submit it again")
 		case *g.SubOid == c.Oid || g.SubName == c.Ident:
 			return stErr(http.StatusForbidden, ReasonSelfApproval, "the submitter cannot grant access to their own profile")
 		}
