@@ -4,6 +4,10 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner, pro
 
 ## 2026-12-03
 
+### code-review er slanket
+
+- **`@code-review`-agenten**: Gikk fra 270 til 241 linjer. De harde reglene står fortsatt i agenten. Kodeeksemplene er erstattet av korte regler og henvisninger: SQL og logger til `references/nav-security-reference.md` i `security-review`-skillen, Go-feilhåndtering til `go-patterns`, SHA-pinning til `github-actions`-instruksjonen. Nye linjer: forkastede feil (`result, _ :=`) i Go er et funn, og actions-låsefila godtas som alternativ til SHA-pinning. Agentnavnene i tabellen er rettet (`@security-champion`, `@accessibility`, `@aksel`), og `run_in_terminal` er byttet til `execute`. Mangler en skill, sier agenten hvilken.
+
 ### Oppstartsfeil viser årsaken
 
 - **Telemetri**: `nav_pilot_launch_error_total` har fått etiketten `exit_group` med en grov gruppe for hvordan klienten avsluttet (`exit_1`, `exit_2`, `exit_126`, `exit_127`, `exit_other`, `start_failed`, ellers `na`). For opencode-økter er `shutdown_type` nå denne gruppen, eller `routine` og `signal`, i stedet for alltid `unset`. Ingen stier eller feilmeldinger sendes (#3230).
