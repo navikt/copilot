@@ -1,5 +1,5 @@
 // Package auth validates Entra tokens through Texas, and resolves team
-// membership through the Nais Console API or a dev-only static list.
+// membership through the Nais Console API or a local-only static list.
 package auth
 
 import (
