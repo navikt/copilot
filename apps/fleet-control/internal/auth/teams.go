@@ -95,7 +95,7 @@ func (UnboundTeams) Teams(context.Context, string) ([]string, error) { return ni
 // (NAIS_SERVICE_ACCOUNT_TOKEN_PATH) it is the Nais Console API. Otherwise it
 // reads FLEET_CONTROL_STATIC_TEAMS, a JSON object of team to member emails,
 // from the fleet-control-static-teams secret, in dev only. Neither set means
-// no members in dev-*, and unboundTeams elsewhere.
+// UnboundTeams (503) in every cluster.
 func TeamsFromEnv(cluster string) (TeamDirectory, error) {
 	raw := os.Getenv("FLEET_CONTROL_STATIC_TEAMS")
 	if path := strings.TrimSpace(os.Getenv("NAIS_SERVICE_ACCOUNT_TOKEN_PATH")); path != "" {
@@ -104,14 +104,11 @@ func TeamsFromEnv(cluster string) (TeamDirectory, error) {
 		}
 		return newConsoleTeams(consoleTeamsURL, path), nil
 	}
-	if raw == "" && !DevCluster(cluster) {
-		// Prod before the Console binding exists: start, but fail every lookup closed (503).
+	if raw == "" {
+		// No source yet: start, but fail every lookup closed (503), not as an empty list.
 		return UnboundTeams{}, nil
 	}
 	t := staticTeams{}
-	if raw == "" {
-		return t, nil
-	}
 	if !DevCluster(cluster) {
 		return nil, fmt.Errorf("FLEET_CONTROL_STATIC_TEAMS is for dev only, refused in cluster %q", cluster)
 	}
