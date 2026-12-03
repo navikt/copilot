@@ -12,6 +12,9 @@ spec:
     min: {{replicas_min}}
     max: {{replicas_max}}
     cpuThresholdPercentage: {{cpu_threshold}}
+  # In-memory single-use set and quota: never two serving pods during a deploy.
+  strategy:
+    type: Recreate
   resources:
     limits:
       memory: {{memory_limit}}
