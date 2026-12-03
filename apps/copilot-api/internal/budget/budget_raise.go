@@ -755,11 +755,16 @@ func (h *BudgetRaiseHandlers) reserve(ctx context.Context, pool *pgxpool.Pool, r
 			stale = nil
 		}
 		if len(stale) > 0 {
-			wrote = true
-			if err := h.settleStale(ctx, tx, rv.target, stale, &own); err != nil {
+			settled, err := h.settleStale(ctx, tx, rv.target, stale, &own)
+			if err != nil {
 				return err
 			}
+			wrote = settled > 0
 			plan.ownID = own.ownID
+			if settled < len(stale) && replayID == "" {
+				code = "raise_in_progress"
+				return nil
+			}
 		}
 		foreign := own.foreign
 
@@ -926,7 +931,11 @@ func (h *BudgetRaiseHandlers) write(ctx context.Context, pool *pgxpool.Pool, tar
 // matchesWrite: the listed budget is exactly what we sent: user scope, amount,
 // expiry, SKU, and the configured type when there is one.
 func matchesWrite(b ghBudget, budgetType string, amount int, expires time.Time) bool {
-	return b.BudgetScope == "user" && b.Amount == float64(amount) && strings.HasPrefix(b.ExpiresAt, expires.Format(time.DateOnly)) &&
+	return b.Amount == float64(amount) && matchesBudget(b, budgetType, expires)
+}
+
+func matchesBudget(b ghBudget, budgetType string, expires time.Time) bool {
+	return b.BudgetScope == "user" && strings.HasPrefix(b.ExpiresAt, expires.Format(time.DateOnly)) &&
 		b.SKU == "ai_credits" && (budgetType == "" || b.BudgetType == budgetType)
 }
 
@@ -1052,39 +1061,64 @@ func (h *BudgetRaiseHandlers) readOwnership(ctx context.Context, tx pgx.Tx, logi
 	return own, nil
 }
 
-// settleStale reconciles stuck pending raises against the GitHub list, under
-// the caller's lock: applied if GitHub holds our budget for it (adopting an
-// identical unrecorded one), failed otherwise. Audited, no GitHub write.
-func (h *BudgetRaiseHandlers) settleStale(ctx context.Context, tx pgx.Tx, login string, stale []staleRow, own *ownership) error {
+const budgetPendingWrittenCutoff = time.Hour
+
+// settleStale reconciles pending raises under the caller's lock. A recorded
+// write can only be confirmed by its own ID, which GitHub may list late.
+func (h *BudgetRaiseHandlers) settleStale(ctx context.Context, tx pgx.Tx, login string, stale []staleRow, own *ownership) (int, error) {
+	settled := 0
 	for _, p := range stale {
+		var writtenID string
+		var pastCutoff bool
+		// Ownership is stored before verification; the audit can have the ID
+		// even if storing ownership failed, or if the write was a PATCH.
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(
+			(SELECT a.github_budget_id FROM budget_audit a WHERE a.raise_id = r.id AND a.action IN ('raise', 'admin_override') AND NOT a.dry_run ORDER BY a.id DESC LIMIT 1),
+			g.github_budget_id, ''), r.created_at <= now() - $2::interval
+			FROM budget_raises r LEFT JOIN budget_github g
+				ON g.github_login = r.github_login AND g.month = r.month AND g.amount_usd = r.budget_set_usd AND g.deleted_at IS NULL
+			WHERE r.id = $1`, p.id, budgetPendingWrittenCutoff.String()).Scan(&writtenID, &pastCutoff); err != nil {
+			return 0, err
+		}
 		status := "failed"
 		// Its own month and expiry, not this request's: it may be last month's.
 		pExpires := p.month.AddDate(0, 1, 0)
-		// Already ours (only the result was not recorded): applied if GitHub
-		// holds at least what it sent, since a later raise may have raised it.
+		budgetID := writtenID
 		for _, b := range own.owned {
-			if h.writer != nil && b.BudgetScope == "user" && b.Amount >= float64(p.amount) && strings.HasPrefix(b.ExpiresAt, pExpires.Format(time.DateOnly)) &&
-				b.SKU == "ai_credits" && (h.writer.budgetType == "" || b.BudgetType == h.writer.budgetType) {
-				status = "applied"
+			if (writtenID == "" || b.ID == writtenID) && h.writer != nil && b.Amount >= float64(p.amount) && matchesBudget(b, h.writer.budgetType, pExpires) {
+				budgetID, status = b.ID, "applied"
+				break
 			}
 		}
-		// The only foreign budget we may adopt is one that matches exactly
-		// what the dead raise sent: our amount and our expiry.
-		if status != "applied" && len(own.foreign) == 1 && own.ownID == "" && h.writer != nil && matchesWrite(own.foreign[0], h.writer.budgetType, p.amount, pExpires) {
-			if err := recordOwnBudget(ctx, tx, login, p.month, own.foreign[0].ID, p.amount, pExpires); err != nil {
-				return err
+		if status != "applied" && h.writer != nil {
+			for i, b := range own.foreign {
+				knownMatch := writtenID != "" && b.ID == writtenID && b.Amount >= float64(p.amount) && matchesBudget(b, h.writer.budgetType, pExpires)
+				unrecordedMatch := writtenID == "" && len(own.foreign) == 1 && own.ownID == "" && matchesWrite(b, h.writer.budgetType, p.amount, pExpires)
+				if !knownMatch && !unrecordedMatch {
+					continue
+				}
+				if err := recordOwnBudget(ctx, tx, login, p.month, b.ID, p.amount, pExpires); err != nil {
+					return 0, err
+				}
+				own.ownID, own.owned = b.ID, append(own.owned, b)
+				own.foreign = slices.Delete(own.foreign, i, i+1)
+				budgetID, status = b.ID, "applied"
+				break
 			}
-			own.ownID, own.owned, own.foreign, status = own.foreign[0].ID, append(own.owned, own.foreign[0]), nil, "applied"
+		}
+		if status == "failed" && writtenID != "" && !pastCutoff {
+			continue
 		}
 		// Audit the recovered outcome first, in the same transaction.
-		if _, err := tx.Exec(ctx, `INSERT INTO budget_audit (raise_id, actor, action, budget_set_usd, github_budget_id, dry_run) VALUES ($1, 'system', 'retry', $2, NULLIF($3, ''), false)`, p.id, p.amount, own.ownID); err != nil {
-			return err
+		if _, err := tx.Exec(ctx, `INSERT INTO budget_audit (raise_id, actor, action, budget_set_usd, github_budget_id, dry_run) VALUES ($1, 'system', 'retry', $2, NULLIF($3, ''), false)`, p.id, p.amount, budgetID); err != nil {
+			return 0, err
 		}
 		if _, err := tx.Exec(ctx, "UPDATE budget_raises SET status = $2 WHERE id = $1 AND status = 'pending'", p.id, status); err != nil {
-			return err
+			return 0, err
 		}
+		settled++
 	}
-	return nil
+	return settled, nil
 }
 
 // budgetReconcileBatch bounds the users one reconcile pass handles.
@@ -1208,8 +1242,8 @@ func (h *BudgetRaiseHandlers) reconcileUser(ctx context.Context, pool *pgxpool.P
 		if err != nil {
 			return false, err
 		}
-		settled = len(stale)
-		return true, h.settleStale(ctx, tx, login, stale, &own)
+		settled, err = h.settleStale(ctx, tx, login, stale, &own)
+		return settled > 0, err
 	})
 	if err != nil {
 		return 0, err

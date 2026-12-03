@@ -9,7 +9,12 @@ vi.mock("@/lib/backend-api", async (orig) => ({
 import { BackendApiError, backendRequest } from "@/lib/backend-api";
 import { POST } from "./route";
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 const req = (body: unknown, key: string | null = "k1") =>
   new Request("http://x/api/budget/raises", {
@@ -34,6 +39,38 @@ describe("POST /api/budget/raises", () => {
   it("refuses a request without an idempotency key", async () => {
     expect((await POST(req({}, null))).status).toBe(400);
     expect(backendRequest).not.toHaveBeenCalled();
+  });
+
+  it("reports a backend fetch timeout as a pending raise", async () => {
+    const actual = await vi.importActual<typeof import("@/lib/backend-api")>("@/lib/backend-api");
+    vi.mocked(backendRequest).mockImplementationOnce(actual.backendRequest);
+    vi.stubEnv("NAIS_CLUSTER_NAME", "");
+    vi.stubEnv("NAIS_TOKEN_EXCHANGE_ENDPOINT", "");
+    const aborted = vi.fn();
+    vi.stubGlobal(
+      "fetch",
+      (_url: string, { signal }: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          signal?.addEventListener(
+            "abort",
+            () => {
+              aborted();
+              reject(signal.reason);
+            },
+            { once: true }
+          );
+        })
+    );
+    vi.useFakeTimers();
+
+    const response = POST(req({ category: "koding", expectedValue: "spare_tid" }));
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(aborted).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(20_000);
+
+    const res = await response;
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: "github_error", raise: { status: "pending" } });
   });
 
   it.each([

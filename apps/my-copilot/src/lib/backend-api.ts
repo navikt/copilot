@@ -29,6 +29,13 @@ export class BackendApiError extends Error {
   }
 }
 
+export class BackendRequestTimeoutError extends Error {
+  constructor() {
+    super("Backend request timed out");
+    this.name = "BackendRequestTimeoutError";
+  }
+}
+
 function getCopilotApiAudience(): string {
   // Azure AD OBO audience format: api://<cluster>.<namespace>.<app-name>/.default
   // The /.default scope is required by Entra ID for OBO token exchange
@@ -50,7 +57,7 @@ async function fetchWithTimeout(
   input: RequestInfo | URL,
   init: RequestInit,
   timeoutMs: number,
-  timeoutMessage: string
+  timeoutError: string | Error
 ): Promise<Response> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
@@ -58,8 +65,8 @@ async function fetchWithTimeout(
   try {
     return await fetch(input, { ...init, signal: controller.signal });
   } catch (err) {
-    if (err instanceof Error && err.name === "AbortError") {
-      throw new Error(timeoutMessage);
+    if (controller.signal.aborted) {
+      throw typeof timeoutError === "string" ? new Error(timeoutError) : timeoutError;
     }
     throw err;
   } finally {
@@ -132,7 +139,11 @@ async function doExchangeToken(userToken: string, target: string): Promise<strin
 /**
  * Call backend API with OBO token (or directly in local dev)
  */
-async function backendRequest<T>(path: string, userToken: string, options: RequestInit = {}): Promise<T> {
+async function backendRequest<T>(
+  path: string,
+  userToken: string,
+  { minTimeoutMs = 0, ...options }: RequestInit & { minTimeoutMs?: number } = {}
+): Promise<T> {
   const headers: Record<string, string> = {
     ...((options.headers as Record<string, string>) || {}),
     "Content-Type": "application/json",
@@ -149,8 +160,8 @@ async function backendRequest<T>(path: string, userToken: string, options: Reque
       ...options,
       headers,
     },
-    BACKEND_REQUEST_TIMEOUT_MS,
-    "Backend request timed out"
+    Math.max(BACKEND_REQUEST_TIMEOUT_MS, minTimeoutMs),
+    new BackendRequestTimeoutError()
   );
 
   if (!response.ok) {

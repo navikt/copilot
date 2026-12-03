@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -949,6 +950,17 @@ func TestBudgetRaiseReadBackExact(t *testing.T) {
 	}
 }
 
+func TestBudgetRaiseVerifyRetrySchedule(t *testing.T) {
+	h, err := newBudgetRaiseHandlers(&config.Config{BudgetTimeZone: "Europe/Oslo"}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second}
+	if !slices.Equal(h.verifyRetryDelays, want) {
+		t.Fatalf("verify retry delays = %v, want %v", h.verifyRetryDelays, want)
+	}
+}
+
 func TestBudgetRaiseReadBackMissing(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
@@ -978,7 +990,49 @@ func TestBudgetRaiseReadBackMissing(t *testing.T) {
 			if n := e.count("SELECT count(*) FROM budget_raises WHERE status = $1", tc.status); n != 1 {
 				t.Errorf("want one %s raise, got %d", tc.status, n)
 			}
+			if tc.status == "pending" {
+				e.exec("UPDATE budget_raises SET created_at = now() - interval '3 minutes'")
+				if code, out := e.raise("ola", "k1"); code != 200 || out["raise"].(map[string]any)["status"] != "applied" {
+					t.Errorf("same-key retry should confirm the written ID once listed, got %d %v", code, out)
+				}
+			}
 		})
+	}
+}
+
+func TestBudgetReconcileMissingWrittenIDDoesNotAdopt(t *testing.T) {
+	e := newBudgetEnv(t, openBudgetTestDB(t))
+	e.profile("ola")
+	e.h.verifyRetryDelays = []time.Duration{0, 0, 0}
+	e.gh.hideLists = 4
+	if code, out := e.raise("ola", "k1"); code != 502 || out["raise"].(map[string]any)["status"] != "pending" {
+		t.Fatalf("want pending write, got %d %v", code, out)
+	}
+	// Simulate a process stopping after recording ownership but before the final audit update.
+	e.exec("UPDATE budget_audit SET github_budget_id = NULL WHERE action = 'raise'")
+	e.gh.budgets["ola"][0].ID = "foreign"
+	e.exec("UPDATE budget_raises SET created_at = now() - interval '3 minutes'")
+	if n, err := e.h.reconcileStuck(context.Background()); err != nil || n != 0 {
+		t.Errorf("reconcileStuck = %d, %v; want 0, nil", n, err)
+	}
+	if code, out := e.raise("ola", "k1"); code != 200 || out["raise"].(map[string]any)["status"] != "pending" {
+		t.Errorf("same-key retry should remain pending, got %d %v", code, out)
+	}
+	if code, _ := e.raise("ola", "k2"); code != http.StatusConflict || len(e.gh.writes) != 1 {
+		t.Errorf("new raise should be refused without another write, got %d and %v", code, e.gh.writes)
+	}
+	e.exec("UPDATE budget_raises SET created_at = now() - interval '2 hours'")
+	if n, err := e.h.reconcileStuck(context.Background()); err != nil || n != 1 {
+		t.Errorf("reconcileStuck after cutoff = %d, %v; want 1, nil", n, err)
+	}
+	if n := e.count("SELECT count(*) FROM budget_raises WHERE status = 'failed'"); n != 1 {
+		t.Errorf("failed raises = %d, want 1", n)
+	}
+	if n := e.count("SELECT count(*) FROM budget_github WHERE github_budget_id = 'b1' AND deleted_at IS NULL"); n != 1 {
+		t.Error("the written ID must remain the owned budget")
+	}
+	if n := e.count("SELECT count(*) FROM budget_github WHERE github_budget_id = 'foreign'"); n != 0 {
+		t.Error("the matching foreign budget must not be adopted")
 	}
 }
 
