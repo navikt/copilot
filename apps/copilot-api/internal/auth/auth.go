@@ -483,6 +483,23 @@ func BearerAuth(validate func(string) (*User, error), surveyClientIDs []string) 
 	}
 }
 
+// Optional runs authMiddleware only when the request carries an Authorization
+// header. Requests without one proceed anonymously; requests with an invalid
+// token still fail closed with 401. Use only on explicitly public-or-logged-in
+// routes (POST /api/v1/feedback).
+func Optional(authMiddleware func(http.Handler) http.Handler) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		authed := authMiddleware(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Authorization") == "" {
+				next.ServeHTTP(w, r)
+				return
+			}
+			authed.ServeHTTP(w, r)
+		})
+	}
+}
+
 // UserFromContext extracts the authenticated user from request context
 func UserFromContext(ctx context.Context) (*User, bool) {
 	user, ok := ctx.Value(UserContextKey).(*User)

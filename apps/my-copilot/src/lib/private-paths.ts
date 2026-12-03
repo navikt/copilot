@@ -22,8 +22,8 @@ export const PRIVATE_PAGE_PATHS = [
 export const PRIVATE_API_PATHS = ["/api", "/statistikk/json"];
 
 // Public API routes: exempt from the token check. They must also be listed in
-// autoLoginIgnorePaths in .nais/app.yaml, or Wonderwall blocks them. None today.
-export const PUBLIC_API_PATHS: string[] = [];
+// autoLoginIgnorePaths in .nais/app.yaml, or Wonderwall blocks them.
+export const PUBLIC_API_PATHS: string[] = ["/api/feedback"];
 
 const under = (paths: string[], pathname: string) => paths.some((p) => pathname === p || pathname.startsWith(p + "/"));
 

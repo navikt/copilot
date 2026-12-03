@@ -26,6 +26,7 @@ import (
 
 	"github.com/navikt/copilot/apps/copilot-api/internal/budget"
 	"github.com/navikt/copilot/apps/copilot-api/internal/config"
+	"github.com/navikt/copilot/apps/copilot-api/internal/feedback"
 	"github.com/navikt/copilot/apps/copilot-api/internal/github"
 )
 
@@ -165,6 +166,11 @@ func main() {
 		budgetHandlers.SetRaises(raiseHandlers)
 	}
 
+	feedbackHandlers, err := feedback.NewHandlers(raiseHandlers.Pool(), config.BudgetTimeZone)
+	if err != nil {
+		slog.Error("Feedback disabled", "error", err)
+	}
+
 	// Build the IdentityResolver chain (see identity.go) that determines "who
 	// is this caller, as a GitHub username?" independent of which mechanism
 	// (SAML or copilot-cli's trusted X-On-Behalf-Of header) authenticated the
@@ -232,8 +238,14 @@ func main() {
 	))
 
 	// Protected API endpoints — wrapped with OTel tracing
+	apiHandler := router.API(config, bqHandlers, adminHandlers, ghHandlers, budgetHandlers, identityChain, raiseHandlers, feedbackHandlers)
 	mux.Handle("/api/v1/", traceAPI(
-		loggingMiddleware(config, authMiddleware(identityMiddleware(router.API(config, bqHandlers, adminHandlers, ghHandlers, budgetHandlers, identityChain, raiseHandlers)))),
+		loggingMiddleware(config, authMiddleware(identityMiddleware(apiHandler))),
+	))
+	// POST /api/v1/feedback accepts both logged-in (OBO token) and anonymous
+	// public requests. All other /api/v1/ routes stay behind authMiddleware.
+	mux.Handle("POST /api/v1/feedback", traceAPI(
+		loggingMiddleware(config, auth.Optional(authMiddleware)(identityMiddleware(apiHandler))),
 	))
 
 	// copilot-survey looks up a nav-pilot user's Nav e-mail here. Not under

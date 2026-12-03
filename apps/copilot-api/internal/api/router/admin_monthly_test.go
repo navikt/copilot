@@ -28,7 +28,7 @@ func TestAdminMonthlyRouteRequiresAdmin(t *testing.T) {
 		{[]string{"other"}, "", http.StatusNotFound, nil},
 	} {
 		bq := &adminQuerier{}
-		router := API(&config.Config{}, nil, admin.New(admin.Deps{BQ: bq}), nil, nil, auth.NewIdentityResolverChain(), nil)
+		router := API(&config.Config{}, nil, admin.New(admin.Deps{BQ: bq}), nil, nil, auth.NewIdentityResolverChain(), nil, nil)
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/billing/monthly"+tc.query, nil)
 		req = req.WithContext(context.WithValue(req.Context(), auth.UserContextKey, &auth.User{Groups: tc.groups}))
 		rec := httptest.NewRecorder()

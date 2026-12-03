@@ -216,6 +216,14 @@ func (h *BudgetRaiseHandlers) Profile() *profile.Handlers {
 	return h.profiles
 }
 
+// Pool returns the shared Postgres pool getter, or nil when unconfigured.
+func (h *BudgetRaiseHandlers) Pool() func(context.Context) (*pgxpool.Pool, error) {
+	if h == nil {
+		return nil
+	}
+	return h.store.get
+}
+
 // loginLimiter is a fixed-window request counter per GitHub login.
 // shortcut: per replica (max 2), so the real limit is up to 2x; move to
 // Postgres if abuse shows up.

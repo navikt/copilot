@@ -4,6 +4,7 @@ import { FooterMessage } from "@/components/footer-message";
 import { HashAnchorScroll } from "@/components/hash-anchor-scroll";
 import { Innblikk } from "@/components/innblikk";
 import { SiteHeader, type HeaderLabels } from "@/components/navigation/site-nav";
+import { PageFeedbackShell } from "@/components/tilbakemelding";
 import { getUser, isAdmin } from "@/lib/auth";
 import { BodyShort, Box, HStack, Link, Theme } from "@navikt/ds-react";
 import { Inter } from "next/font/google";
@@ -62,7 +63,9 @@ export async function SiteShell({
             </Box>
           </header>
         </Theme>
-        <div className="bg-gray-100 flex-1 min-h-0">{children}</div>
+        <div className="bg-gray-100 flex-1 min-h-0">
+          {lang === "nb" ? <PageFeedbackShell>{children}</PageFeedbackShell> : children}
+        </div>
         <Theme theme="dark" hasBackground>
           <HStack
             asChild
