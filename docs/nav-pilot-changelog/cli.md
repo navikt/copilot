@@ -821,12 +821,6 @@ Gjelder deg som har installert agenter fra en annen pakke enn navikt/copilot, fo
 - **Tier 1 copilot fikk en default-modellerklæring**: Den stagede Tier 2-stien falt allerede tilbake på en pakke-erklært modell for begge klienter. Tier 1 copilot, som er standardoppsettet, var den eneste stien uten noen erklæring. Verdien er `inherit`, ikke en modell-id og ikke `auto`, slik at argv er byte-identisk på alle stier og valget av faktisk verdi forblir en egen beslutning (#490).
 - **Brukeren får nå vite hvilken modell hen kjører på**.
 
-## 2026-08-30
-
-### CI: gitleaks blokkerte alle PR-er mot main
-
-- **Modellmanifestet allowlistet på main**: Gitleaks-jobben henter hele historikken, men bruker `.gitleaks.toml` fra branchen som er sjekket ut. Regelen som dekker `cli/nav-pilot/internal/local/models.json` fantes bare på `local-inference` (#483), så alle brancher ut fra `main` så commitene i historikken, manglet regelen og feilet. Regelen er kopiert uendret til `main`. Skanneomfanget er ikke rørt (#489).
-
 ## 2026-08-28
 
 ### nav-pilot: Tier 2-revisjonen pinnes, per-launch-staging pensjoneres

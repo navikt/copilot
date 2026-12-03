@@ -1,6 +1,6 @@
 # Øvrig historikk
 
-Tidligere oppføringer om nettappen, spørreundersøkelser, bruksstatistikk og annet arbeid utenfor nav-pilot.
+Tidligere oppføringer om nettappen, spørreundersøkelser, bruksstatistikk og annet arbeid utenfor nav-pilot. Ikke legg til nye oppføringer her.
 
 ## 2026-10-14
 
@@ -37,6 +37,12 @@ Tidligere oppføringer om nettappen, spørreundersøkelser, bruksstatistikk og a
 - **Prisdata synket etter drift**: `mise run pricing:check` fantes, men sto i ingen workflow, så `model-pricing.ts` drev fra GitHubs publiserte tall uten at noen oppdaget det. GPT-5.6 Sol gikk fra $5,00/$30,00 til $2,00/$10,00, Gemini 3.6 Flash halverte seg, og MAI-Code-1.1-Flash og Gemini 3.7 Flash manglet. Korreksjonen velter to konklusjoner i `docs/modellvalg.md`, som ikke er rettet i samme PR (#486).
 - **Daglig drift-workflow**: Kjører daglig og åpner PR med regenerert fil når tallene flytter seg. Den gater bevisst ikke PR-er: priser er tredjepartsdata på GitHubs tidsplan, og en påkrevd sjekk ville gjort deres prisendring til rødt bygg på `main` for den som pushet neste gang (#486).
 - **Prissiden åpnet**: `/priser` var lukket ved et uhell. Ruta står ikke i `PRIVATE_PAGE_PATHS`, men manglet også i `autoLoginIgnorePaths` og fikk dermed Wonderwalls auto-login-redirect. Siden er en server-komponent uten datahenting og viser kun GitHubs offentlige modellpriser. Lagt til i navigasjon og `sitemap.ts` med etiketten «Modellpriser» (#495).
+
+## 2026-08-30
+
+### CI: gitleaks blokkerte alle PR-er mot main
+
+- **Modellmanifestet allowlistet på main**: Gitleaks-jobben henter hele historikken, men bruker `.gitleaks.toml` fra branchen som er sjekket ut. Regelen som dekker `cli/nav-pilot/internal/local/models.json` fantes bare på `local-inference` (#483), så alle brancher ut fra `main` så commitene i historikken, manglet regelen og feilet. Regelen er kopiert uendret til `main`. Skanneomfanget er ikke rørt (#489).
 
 ## 2026-08-28
 
