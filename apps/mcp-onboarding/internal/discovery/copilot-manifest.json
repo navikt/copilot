@@ -52,7 +52,7 @@
       "displayName": "@code-review",
       "description": "Kodegjennomgang for Nav-applikasjoner — finner feil, sikkerhetsproblemer og brudd på Nav-konvensjoner",
       "filePath": "agents/code-review.agent.md",
-      "contentHash": "b0f80e958c5c7c6d646aabefb46480806940c7ac1329b653363b66d3acd704ae",
+      "contentHash": "24c82e454d70d94bc77a3b7a8ccdf7f8c572dbacc30d3b02e58e720fd277e704",
       "useCases": [
         "Creating .nais/app.yaml manifests",
         "Azure AD integration",

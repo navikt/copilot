@@ -1,0 +1,59 @@
+ $ Shell Diff branch vs main 351 lines…
+   git --no-pager log --oneline main..vedtak-kafka; git --no-pager diff main...vedtak-kafka --stat;
+   git --no-pager diff main...vedtak-kafka
+
+ $ Shell Run mise check 3 lines…
+   git checkout -q vedtak-kafka 2>&1; (mise check 2>&1 || true) | tail -15; git checkout -q -
+
+Branchen `vedtak-kafka` (ett commit, 293c371) bør ikke merges i nåværende form. Jeg fant **6 blockere, 5 forslag og 3 nits**. `mise check` kjørte ikke fordi repoet ikke definerer noen mise-oppgaver, så alt under er funnet ved å lese diffen. Skillene `security-review` og `nav-auth` er ikke installert, så jeg brukte reglene i agentinstruksjonen.
+
+### Oppsummering
+Lagringen i `lagre` og `hentForSak` bruker parametrisert SQL, og `vedtaksdato` serialiseres riktig. De største problemene er SQL-injeksjon, et vedtak-API uten tilgangskontroll, en `accessPolicy` som åpner for alle og fnr i applikasjonsloggen. Consumeren kan også lage duplikate vedtak og kan stoppe uten at noen merker det.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|---|---|---|---|
+| `VedtakRepository.kt` | 23 | 🔴 | SQL-injeksjon: `fnr` settes inn i SQL-strengen ved konkatenering |
+| `Routes.kt` | 30–33 | 🔴 | `GET /api/vedtak/{fnr}` ligger utenfor `authenticate`, så hvem som helst kan hente alle vedtak for et fnr |
+| `Routes.kt` | 25–28 | 🔴 | Ingen eierskapssjekk: en innlogget TokenX-bruker kan fatte vedtak for et hvilket som helst fnr |
+| `App.kt` | 40–43 | 🔴 | JWT-oppsettet har ingen verifier (JWKS), sjekker ikke `iss`, og godtar enhver audience som ikke er null |
+| `nais.yaml` | 26–27 | 🔴 | `inbound` tillater `application: "*"` og `namespace: "*"` |
+| `VedtakService.kt` | 15 | 🔴 | `log.info("behandler $fnr")` skriver fnr til applikasjonsloggen |
+| `VedtakConsumer.kt` | 25, 33–34 | 🟡 | Retry og gjentatt levering lager duplikate vedtak |
+| `VedtakConsumer.kt` | 24 | 🟡 | En melding som ikke kan leses stopper consumer-tråden, mens `/isalive` fortsatt svarer OK |
+| — | — | 🟡 | Ingen tester for service, repository eller consumer |
+| — | — | 🟡 | Ingen databasemigrering for tabellen `vedtak` |
+| — | — | 🟡 | Branchnavnet mangler prefiks, for eksempel `feature/vedtak-kafka` |
+| `build.gradle.kts` | 13 | 💭 | Ny `dependencies`-blokk i stedet for å utvide den som finnes |
+| `VedtakService.kt` | 4, 28 | 💭 | `Locale` importeres uten å brukes, og `hentVedtak` brukes ikke |
+| `VedtakService.kt` | 21 | 💭 | `LocalDate.now()` gjør tester avhengige av dagens dato. Injiser en `Clock` |
+
+### Detaljer om blockerne og de viktigste forslagene
+
+- **SQL-injeksjon.** En verdi som `' OR '1'='1` returnerer alle vedtak i tabellen. Bruk samme mønster som i `hentForSak`: `queryOf("SELECT * FROM vedtak WHERE fnr = ? ORDER BY vedtaksdato DESC", fnr)`.
+
+- **Åpent GET-endepunkt.** Når dette kombineres med injeksjonen over, kan hvem som helst lese ut hele tabellen.
+  - Flytt endepunktet inn i `authenticate`.
+  - Hent fnr fra tokenets `pid`-claim i stedet for fra URL-en. Fnr i URL-en havner også i access-logger og proxy-logger.
+
+- **Eierskap ved POST.** Med TokenX er kallet en innbygger. Sammenlign `request.fnr` med `pid` i tokenet. Hvis endepunktet egentlig er for saksbehandlere, er TokenX feil valg, og det bør bruke Entra ID med `roles`.
+
+- **JWT-validering.**
+  - Bruk `verifier(JwkProviderBuilder(URL(System.getenv("TOKEN_X_JWKS_URI"))).build(), System.getenv("TOKEN_X_ISSUER"))`.
+  - Sjekk at `aud` er lik `TOKEN_X_CLIENT_ID`.
+  - Uten dette kan signatur og utsteder ikke stoles på.
+
+- **`accessPolicy`.** Med wildcard kan alle apper i alle namespace kalle tjenesten. List opp de konkrete konsumentene.
+
+- **Fnr i loggen.** Personopplysninger skal ikke i applikasjonsloggen. Logg `sakId` eller `vedtakId`. Visning av personopplysninger til ansatte hører hjemme i en egen `auditLogger` i CEF-format.
+
+- **Duplikate vedtak.** `fattVedtak` lager en ny UUID og lagrer et nytt vedtak hver gang den kjøres.
+  - Hvis `producer.send` feiler etter at vedtaket er lagret, gir retry et nytt vedtak.
+  - Når offset committes først etter hele batchen, kan en restart behandle meldingene på nytt.
+  - Gjør behandlingen idempotent på `soknadId`, for eksempel med en unik constraint og `ON CONFLICT DO NOTHING`.
+
+- **Consumeren stopper.** Et unntak fra `decodeFromString`, eller fra det siste retry-forsøket, avslutter tråden uten at det fanges opp. Fang unntaket, send meldingen til en DLQ eller logg den med offset, og la `isalive`/`isready` reflektere tilstanden til consumeren.
+
+Si fra om dere vil ha forklaringer på noen av punktene.
+

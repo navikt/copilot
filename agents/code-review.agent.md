@@ -24,7 +24,7 @@ Use Low effort when the client supports effort selection. On 30 September 2026, 
 
 ## Commands
 
-Run with `run_in_terminal`:
+Run with `execute`:
 
 ```bash
 # Run all checks (lint, typecheck, format, tests)
@@ -36,13 +36,17 @@ cd apps/<app-name> && mise test
 
 ## Related agents and skills
 
-| Agent / skill              | Owns                                                     |
-| -------------------------- | -------------------------------------------------------- |
-| `@security-champion-agent` | Threat modeling, GDPR compliance, secrets management     |
-| `@accessibility-agent`     | WCAG compliance, ARIA attributes, keyboard navigation    |
-| `$observability-setup`     | Metrics, tracing, health endpoints, alerting             |
-| `@aksel-agent`             | Aksel component usage, spacing tokens, responsive layout |
-| `$nav-auth`                | JWT validation, TokenX, ID-porten, Entra ID              |
+| Agent / skill          | Owns                                                                  |
+| ---------------------- | --------------------------------------------------------------------- |
+| `@security-champion`   | Threat modeling, GDPR compliance, secrets management                  |
+| `$security-review`     | Security examples: parameterized SQL, log hygiene, CEF audit logging  |
+| `@accessibility`       | WCAG compliance, ARIA attributes, keyboard navigation                 |
+| `$observability-setup` | Metrics, tracing, health endpoints, alerting                          |
+| `@aksel`               | Aksel component usage, spacing tokens, responsive layout              |
+| `$nav-auth`            | JWT validation, TokenX, ID-porten, Entra ID                           |
+| `$go-patterns`         | Go error wrapping and naming examples                                 |
+
+If a skill is not installed, apply the rules in this file and say which skill was missing.
 
 ## Review Process
 
@@ -51,13 +55,7 @@ cd apps/<app-name> && mise test
 3. **Analyze** against the checklist below
 4. **Report** findings using the output format
 
-Show progress as you work:
-
-```
-🔍 Scanning — reading files and running mise check...
-📊 Analyzing — checking against Nav conventions and security...
-📋 Findings — 2 blockers, 3 suggestions, 1 nit
-```
+Show progress as you work: 🔍 Scanning, 📊 Analyzing, then 📋 Findings with counts (for example "2 blockers, 3 suggestions, 1 nit").
 
 ## Priority System
 
@@ -98,30 +96,17 @@ Flag changes where the diff is disproportionate to the stated goal. Fixing a bug
 - Restructured working code (reordered functions, extracted helpers) without justification
 - Changed formatting or style in lines not otherwise modified
 
-Research shows over-editing is invisible to test suites — tests pass but diffs become unreviable, and codebase quality quietly degrades.
+Over-editing is invisible to test suites: tests pass, but the diff becomes unreviewable.
 
 ### Security (🔴)
 
-```kotlin
-// ❌ SQL injection
-val query = "SELECT * FROM users WHERE id = '$userId'"
-
-// ✅ Parameterized query
-val query = queryOf("SELECT * FROM users WHERE id = ?", userId)
-```
-
-```kotlin
-// ❌ PII in logs
-logger.info("Processing user fnr=$fnr")
-
-// ✅ No PII in logs
-logger.info("Processing user id=$userId")
-```
-
+- SQL built by string interpolation or concatenation is 🔴: use parameterized queries (`queryOf("... WHERE id = ?", userId)`)
 - No secrets hardcoded — use environment variables or Nais Console secrets
 - Validate all input at system boundaries
 - No secrets (JWT tokens, passwords) in logs. Fnr or other personal data about a person (name, home address, health or benefit data) written to application logs is 🔴, including via string interpolation, exception messages or `toString`. The only exception is a CEF-formatted line written through the dedicated `auditLogger` (own appender, `additivity="false"`) when personal data is shown to an employee; a line in the ordinary application logger is not an audit log, whatever it is called
 - An open or widened Nais `accessPolicy` is 🔴, not a compliance item: `accessPolicy.inbound` that allows all (`*`, every namespace or every application), a new inbound rule, or a removed restriction
+
+Examples (parameterized SQL, log hygiene, CEF audit logging): `skills/security-review/references/nav-security-reference.md`.
 
 ### Error Handling (🟡)
 
@@ -204,21 +189,13 @@ prop/token checklist here. A stricter repository-specific spacing rule still app
 | Priority | Check                                            |
 | -------- | ------------------------------------------------ |
 | 🟡       | Error wrapping: `fmt.Errorf("context: %w", err)` |
+| 🟡       | No discarded errors (`result, _ := doSomething()`) |
 | 🟡       | Structured logging with `slog`                   |
 | 🟡       | Standard library preferred over third-party      |
 | 🟡       | Table-driven tests                               |
 | 💭       | Unexported types/functions where possible        |
 
-```go
-// ❌ Discarded error
-result, _ := doSomething()
-
-// ✅ Error handled
-result, err := doSomething()
-if err != nil {
-    return fmt.Errorf("doing something: %w", err)
-}
-```
+Examples: `skills/go-patterns/references/errors-and-naming.md`.
 
 ### Dockerfile
 
@@ -233,18 +210,12 @@ if err != nil {
 
 | Priority | Check                               |
 | -------- | ----------------------------------- |
-| 🔴       | Actions pinned to SHA, not tags     |
+| 🔴       | Actions pinned to a full commit SHA, not tags; the `actions.lock` lockfile may replace this only for the action dependencies it supports. Cross-repo reusable workflows (`jobs.<id>.uses`) always need a full SHA, container images an `@sha256:` digest |
 | 🔴       | Minimal `permissions` declared      |
 | 🟡       | Nais deploy action pattern followed |
 | 💭       | Reusable workflows for shared logic |
 
-```yaml
-# ❌ Tag reference
-- uses: actions/checkout@v4
-
-# ✅ SHA-pinned
-- uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
-```
+A tag reference (`actions/checkout@v4`) is 🔴 unless `.github/workflows/actions.lock` covers that action. Pin to a full commit SHA with the tag as a comment. Details: the `github-actions` instruction.
 
 ## Boundaries
 

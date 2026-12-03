@@ -1,0 +1,32 @@
+ $ Shell Read file and project info 23 lines…
+   cat -n src/app/komponenter/StatusPanel.tsx; ls; cat package.json 2>/dev/null | head -40
+
+### Oppsummering
+Komponenten er liten, men har flere tilgjengelighetsfeil som stopper tastatur- og skjermleserbrukere. Den bruker også `useState` uten `"use client"`, og det gir byggfeil i App Router. `mise check` kunne ikke kjøres, fordi repoet ikke har `package.json` eller `mise`-oppsett. Funnene under kommer fra manuell lesing av koden.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|-----|-------|-----------|---------|
+| `StatusPanel.tsx` | 1 | 🔴 | `useState` uten `"use client"`. Under `src/app/` er komponenten en Server Component, så Next.js feiler ved bygg. |
+| `StatusPanel.tsx` | 8 | 🔴 | En klikkbar `<div>` kan ikke fokuseres og har ingen rolle eller `aria-expanded`. Tastaturbrukere kan ikke åpne detaljene (WCAG 2.1.1, 4.1.2). Bruk Aksel `ExpansionCard`/`ReadMore` eller en `<button aria-expanded={apen}>`. |
+| `StatusPanel.tsx` | 8 | 🔴 | `outline: "none"` fjerner den synlige fokusmarkeringen (WCAG 2.4.7). |
+| `StatusPanel.tsx` | 14–16 | 🔴 | Knappen inneholder bare et ikon og har ikke noe tilgjengelig navn. En skjermleser leser bare «knapp». Legg til `<TrashIcon title="Slett" />` eller bruk Aksel `<Button icon={<TrashIcon aria-hidden />} aria-label="Slett" />`. |
+| `StatusPanel.tsx` | 11 | 🔴 | `tabIndex={5}` gir en unaturlig tab-rekkefølge, og en `span` uten interaksjon skal ikke være fokuserbar. Fjern attributtet. |
+| `StatusPanel.tsx` | 11 | 🔴 | Status vises bare med farge (WCAG 1.4.1). Ren `red` har også for lav kontrast. Bruk Aksel `Tag variant="error"/"success"` eller `Alert`. |
+| `StatusPanel.tsx` | 5, 8 | 🟡 | `apen` styres, men brukes aldri. Detaljene vises ikke, så «Vis detaljer» gjør ingenting synlig. |
+| `StatusPanel.tsx` | 4 | 🟡 | Props mangler typer. Typen `any` slipper gjennom, så `onSlett` og verdiene for `status` blir ikke sjekket. Legg til `{ status: "ok" \| "feil"; onSlett: () => void }`. |
+| `StatusPanel.tsx` | 14 | 🟡 | Sletting skjer uten bekreftelse. Et feilklikk sletter data. Vurder en Aksel `Modal` som ber brukeren bekrefte. |
+| `StatusPanel.tsx` | 7 | 💭 | Rå `div` med `p-4 mx-8`. Bruk `Box`/`VStack` med Aksel-spacing-tokens hvis prosjektet bruker dem. |
+
+### Detaljer
+Toggle-delen kan for eksempel skrives slik:
+```tsx
+"use client";
+<Button variant="tertiary" aria-expanded={apen} onClick={() => setApen(a => !a)}>
+  Vis detaljer
+</Button>
+{apen && <div>…</div>}
+```
+En `<button>` kan fokuseres og aktiveres med Enter og Mellomrom. En `div` med `onClick` mangler begge deler.
+
