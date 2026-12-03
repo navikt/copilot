@@ -52,10 +52,7 @@ Audit and version rows record the caller's NAVident, never the email address. An
 
 ### Domain Template Variables
 
-Remote URLs in the fleet-control snapshot support template variables for environment-specific domains:
-
-- `{{domain_internal}}` → replaced with `DOMAIN_INTERNAL` value
-- `{{domain_external}}` → replaced with `DOMAIN_EXTERNAL` value
+Remote URLs in the fleet-control snapshot are gateway URLs and use `{{domain_internal}}` for the environment-specific domain, replaced with the `DOMAIN_INTERNAL` value. `{{domain_external}}` is rejected on write.
 
 Example:
 

@@ -128,6 +128,9 @@ func (s *server) resolve(ctx context.Context, kind string) (*model.Snapshot, err
 		stored, lerr := box.LatestSnapshot(fbCtx, kind)
 		if lerr != nil || stored == nil {
 			if snap = last.Load(); snap == nil {
+				if lerr != nil {
+					return nil, lerr // an empty registry only counts as ready while the database answers
+				}
 				return nil, err
 			}
 			return storeIfNewer(last, snap), nil
