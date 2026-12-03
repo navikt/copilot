@@ -2,6 +2,8 @@
 
 Use the test tools already in the repo. These snippets show JUnit 5 lifecycle hooks and Kotest assertions as options. Adapt the imports, fixtures and application setup to the repo.
 
+The JUnit `@Test` examples need the JUnit Jupiter engine on the test runtime classpath, for example `testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine")` with a version from the repo's JUnit BOM or catalog. The Kotest runner alone does not run them.
+
 ## Test Structure
 
 ```kotlin
