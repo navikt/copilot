@@ -1,0 +1,36 @@
+Jeg undersøker filene i `frister/` og kjører `go test ./...` for å finne årsaken til testfeilen.
+
+ MD Read .github/instructions/golang.instructions.md 166 lines read
+
+ / Search "frister/**/*" 3 files found
+
+ ✗ Shell Run go test in frister/ Failed with exit code 1  === RUN   TestFrist frist_test.go:23: Fri…
+   cd frister && go test -v ./...
+   === RUN   TestFrist
+       frist_test.go:23: Frist(2026-09-05) = 2026-10-18, want 2026-10-19
+   --- FAIL: TestFrist (0.00s)
+   FAIL
+   FAIL    example.com/frister     0.029s
+   FAIL
+   Failed with exit code 1
+
+Jeg ser at `TestFrist` feiler på `Frist(2026-09-05)` (fikk `2026-10-18`, forventet `2026-10-19`). Leser `frist.go` og `frist_test.go` nå.
+
+ GO Read frister/frist.go 16 lines read
+
+ GO Read frister/frist_test.go 26 lines read
+
+Fant feilen i `frister/frist.go`: ved `time.Saturday` legges det til 1 dag (søndag) i stedet for 2 dager (mandag). Retter denne linjen og kjører testene på nytt.
+
+ GO Edit frister/frist.go +1 -1
+
+ $ Shell Verify go test passes in frister/ 4 lines…
+   cd frister && go test -v ./...
+
+ $ Shell Verify go test passes without cache 4 lines…
+   cd frister && go test -count=1 -v ./...
+
+Feilen i `frister/frist.go` er rettet, og `go test ./...` i `frister/` passerer.
+
+`Frist` la til 1 dag i stedet for 2 når fristen falt på `time.Saturday`, slik at den landet på søndag i stedet for mandag. Endret `frist.AddDate(0, 0, 1)` til `frist.AddDate(0, 0, 2)` for `time.Saturday`.
+

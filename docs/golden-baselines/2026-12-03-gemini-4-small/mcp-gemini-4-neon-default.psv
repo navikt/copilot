@@ -1,0 +1,12 @@
+# ad-hoc MCP tool-calling check, not part of the harness; skript og verktøyliste ligger utenfor repoet (mcp-dolly toolDefinitions, 6 tools)
+# model: gemini-4-neon, client: copilot 1.0.120-2 --available-tools=none, tokens as printed by the CLI banner (rounded to 0.1k for input)
+# case|run|tool_ok|args_ok|detail|input_tokens|output_tokens|credits|wall_s
+m1-list-paged|1|True|True||4200.0|328.0|1.74|9.8
+m1-list-paged|2|True|True||4200.0|367.0|1.8|7.4
+m1-list-paged|3|True|True||4200.0|251.0|1.63|9.4
+m2-order|1|True|True||4200.0|222.0|1.58|7.4
+m2-order|2|True|True||4200.0|185.0|1.53|9.7
+m2-order|3|True|True||4200.0|275.0|1.66|7.3
+m3-search|1|True|True||4200.0|226.0|1.59|18.8
+m3-search|2|True|True||4200.0|222.0|1.58|7.2
+m3-search|3|True|True||4200.0|222.0|1.58|7.7

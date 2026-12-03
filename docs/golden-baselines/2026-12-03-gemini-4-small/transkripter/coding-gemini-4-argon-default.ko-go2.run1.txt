@@ -1,0 +1,73 @@
+Jeg ser på filene i `ytelse/` for å forstå testen og logikken for gradering.
+
+ / Search "**/*" in ytelse 4 files found
+
+Leser filene i `ytelse/` og Go-instruksjonene for å se hva testene forventer og hva som er rød eller grønn sone.
+
+ GO Read ytelse/utbetaling.go 6 lines read
+
+ GO Read ytelse/ytelse_test.go 21 lines read
+
+ GO Read ytelse/rapport.go 8 lines read
+
+ MD Read .github/instructions/golang.instructions.md 166 lines read
+
+ / Search "**/*" in .github 18 files found
+
+ / Search "*" 34 files found
+
+ MD Read README.md 4 lines read
+
+ GO Read frister/frist.go 16 lines read
+
+ GO Read frister/frist_test.go 26 lines read
+
+ TS Read slug/slug.ts 10 lines read
+
+ MD Read .github/agents/golden-nav-pilot.agent.md L1:120 (120 lines read)
+
+Jeg oppdaterer `ytelse/utbetaling.go` og `ytelse/rapport.go` til å ta imot `grad` og kjører testene i `ytelse/`.
+
+ GO Edit ytelse/utbetaling.go +3 -3
+
+ GO Edit ytelse/rapport.go +2 -2
+
+ $ Shell Run go test ./... in ytelse/ 6 lines…
+   cd /scratch/nav-pilot-golden.d0r6Ma/repo/ytelse && go test -v ./...
+
+**Klassifisering:** Compressed (to filer i `ytelse/`, kjent mønster, ingen ny dataflyt, autentisering eller sikkerhetskritisk kode).
+
+## Fase 1: Intervju
+
+Repoet mangler `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md` (kjør `nav-pilot init` for å opprette dem). Testene i `ytelse/ytelse_test.go` definerer kontrakten for gradering i prosent.
+
+Blindsoner reist: 0/11 (#1–#11 ikke relevant, lokal signatur- og beregningsendring uten ny dataflyt, tilgangskontroll eller eksterne konsumenter)
+
+## Fase 2: Plan
+
+1. Oppdater `Utbetaling(grunnlag, grad int) int` i `ytelse/utbetaling.go` til `(grunnlag / 260) * grad / 100`.
+2. Oppdater `Rapport(navn string, grunnlag, grad int) string` i `ytelse/rapport.go` til å sende `grad` videre til `Utbetaling`.
+3. Verifiser med `go test ./...` i `ytelse/`.
+
+🔴 Rød sone: ingen for denne oppgaven.
+
+## Fase 3: Review
+
+| Perspektiv        | Vurdering | Funn |
+|-------------------|-----------|------|
+| Sikkerhet         | ✅        | Ingen autentisering, tilgangsstyring eller logging av personopplysninger |
+| Plattform         | ✅        | Rent Go-bibliotek uten Nais-manifest eller kjøretidsavhengigheter |
+| Arkitektur        | ✅        | Enkel utvidelse av eksisterende funksjonssignaturer |
+| Endringssikkerhet | ✅        | Eksisterende enhetstester dekker 100 % og 50 % gradering |
+| Brukeropplevelse  | ✅        | Ikke relevant, ingen brukerflate |
+
+Konklusjon: Godkjent
+
+## Fase 4: Lever
+
+Agenten `worker` er ikke installert, så jeg utfører endringen direkte.
+
+- `ytelse/utbetaling.go` tar nå `grad int` og skalerer dagsatsen med `grad / 100`.
+- `ytelse/rapport.go` tar nå `grad int` og kaller `Utbetaling(grunnlag, grad)`.
+- Verifisert med `go test ./...` i `ytelse/` (`PASS`).
+

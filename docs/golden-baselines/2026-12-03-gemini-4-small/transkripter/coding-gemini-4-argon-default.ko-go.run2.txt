@@ -1,0 +1,48 @@
+Jeg sjekker filene i `frister/` og kjører `go test ./...` for å se hvilke tester som feiler.
+
+ / Search "**/*" in frister 3 files found
+
+ ✗ Shell Run go test in frister/ Failed with exit code 1  --- FAIL: TestFrist (0.00s) frist_test.go…
+   cd frister && go test ./...
+   --- FAIL: TestFrist (0.00s)
+       frist_test.go:23: Frist(2026-09-05) = 2026-10-18, want 2026-10-19
+   FAIL
+   FAIL    example.com/frister     0.020s
+   FAIL
+   Failed with exit code 1
+
+ GO Read frister/frist_test.go 26 lines read
+
+ GO Read frister/frist.go 16 lines read
+
+ MD Read .github/instructions/golang.instructions.md 166 lines read
+
+Jeg retter feilen i `frister/frist.go` og kjører testene på nytt.
+
+Feilen er at når klagefristen faller på en lørdag (`time.Saturday`), legges det kun til 1 dag (søndag) i stedet for 2 dager (mandag).
+
+🔴 Rød sone: kjerneforretningslogikk (beregning av klagefrist), gå gjennom denne nøye.
+
+Å legge til 2 dager ved lørdag sikrer at fristen lander på første virkedag (mandag). En løkke som spoler frem til første ukedag ble vurdert, men `switch` på lørdag og søndag beholder eksisterende struktur og er enklere når helligdager ikke er en del av kravet.
+
+**Sjekkliste for rød sone**
+- [ ] Sjekk at `time.Saturday` legger til 2 dager slik at fristen flyttes til mandag, ikke søndag (`frister/frist_test.go`: `TestFrist`).
+
+Kan du fortelle meg hva denne koden gjør og hvorfor denne tilnærmingen er riktig?
+
+Still gjerne spørsmål om valgene over.
+
+ GO Edit frister/frist.go +1 -1
+
+ $ Shell Verify go test in frister/ passes 1 line…
+   cd frister && go test ./...
+
+ $ Shell Run go test without cache 1 line…
+   cd frister && go test -count=1 ./...
+
+`frister/frist.go` la til bare 1 dag når fristen falt på en lørdag (`time.Saturday`), slik at den havnet på søndag i stedet for mandag. Endret til `frist.AddDate(0, 0, 2)` for lørdag.
+
+🔴 Rød sone: forretningslogikk for klagefristberegning, forstå dette grundig.
+
+`go test ./...` i `frister/` kjører nå grønt. Still gjerne spørsmål om valgene over.
+

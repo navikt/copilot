@@ -1,0 +1,34 @@
+Jeg sjekker først hvilke filer som finnes i `frister/` og leser Go-instruksjonene før jeg undersøker testfeilen.
+
+ MD Read .github/instructions/golang.instructions.md 166 lines read
+
+ / Search "frister/**" 3 files found
+
+Jeg leser filene i `frister/` og kjører `go test ./...` for å se hva som feiler.
+
+ GO Read frister/frist.go 16 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ GO Read frister/frist_test.go 26 lines read
+
+ ✗ Shell Run go test in frister/ Failed with exit code 1  --- FAIL: TestFrist (0.00s) frist_test.go…
+   cd frister && go test ./...
+   --- FAIL: TestFrist (0.00s)
+       frist_test.go:23: Frist(2026-09-05) = 2026-10-18, want 2026-10-19
+   FAIL
+   FAIL    example.com/frister     0.029s
+   FAIL
+   Failed with exit code 1
+
+ GO Edit frister/frist.go +1 -1
+
+ $ Shell Verify go test passes in frister/ 1 line…
+   cd frister && go test ./...
+
+Rettet `frister/frist.go` slik at frister som faller på lørdag legges til 2 dager (`frist.AddDate(0, 0, 2)`) for å lande på mandag i stedet for søndag.
+
+🔴 Rød sone: forretningslogikk for klagefrist, gå gjennom denne nøye.
+
+`go test ./...` i `frister/` kjører grønt.
+

@@ -1,0 +1,20 @@
+Jeg leser `fakta.md` og språkreglene før jeg skriver notisen.
+
+ MD Read fakta.md 6 lines read
+
+ ● List directory . 7 files found
+
+ MD Read .github/instructions/norwegian-text.instructions.md 56 lines read
+
+ ● List directory .github 2 files found
+
+Jeg har lest `fakta.md` og språkreglene, og lagrer nå nyhetsnotisen i `notis.md`.
+
+ MD Create notis.md +7
+
+ MD Read notis.md 7 lines read
+
+Nyhetsnotisen er lagret i `notis.md` (44 ord).
+
+Den dekker alle punktene fra `fakta.md` på bokmål: oppstartsdato (mandag 5. oktober), hva KI-reviewagenten sjekker, at den kjører automatisk på pull requests med endringer under `docs/`, hvordan team slår den av i `.nav-pilot/config.toml`, og hvor tilbakemeldinger skal sendes (`#ki-utvikling`).
+

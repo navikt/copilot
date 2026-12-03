@@ -156,12 +156,19 @@ jobs:
 
       # summary.json feeds ki-utvikling.nav.no/modeller; the checks are the
       # benchmark's own, each with a failing control (mise run benchmark:check).
+      # Local-path check covers every baseline folder except the frozen list below; older baselines predate the rule.
       - name: Benchmark summary is current
         run: |
           python3 scripts/benchmark-sjekk.py --selftest
           python3 -m unittest discover -s scripts -p 'test_blindspot_judge.py'
           python3 scripts/benchmark-summary.py --selftest
           python3 scripts/benchmark-summary.py --check
+          # Frozen: folders that already hold local paths; #3408 cleans them and removes this list.
+          frozen="2026-09-03-604-skill-selvutlosning 2026-10-07-gpt-6-sol-review 2026-10-07-review-suite 2026-10-07-review-suite-pilot 2026-10-08-delegering-baseline 2026-10-08-delegering-steg3 2026-10-12-kotlin-ts-pilot 2026-11-modellvalg-a transkripter"
+          set -- 'docs/golden-baselines'
+          for f in $frozen; do set -- "$@" ":(exclude)docs/golden-baselines/$f"; done
+          rc=0; git grep -lE '/Users/|/home/|/private/tmp/|~/handoff/' -- "$@" || rc=$?
+          [ "$rc" -eq 1 ] || { echo "::error::local paths in the files above, or scan failed"; exit 1; }
 
   shellcheck:
     name: Lint shell scripts
