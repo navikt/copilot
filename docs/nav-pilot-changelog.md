@@ -2,6 +2,12 @@
 
 Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner, prompts og samlinger.
 
+## 2026-12-03
+
+### Handlingssjekken sier fra når den hopper over
+
+- **Handlingssjekken**: I prod hoppet alle kjøringer over (`skipped_no_server`) fordi ingen lokal server kjørte da nav-pilot startet, og ingen fikk beskjed. Nå sier nav-pilot fra én gang når sjekken er på og serveren mangler: start den med `nav-pilot alpha local start` før nav-pilot, eller slå sjekken av med `nav-pilot config set hook_action_check off` (#3229).
+
 ## 2026-12-02
 
 ### security-champion er slanket
