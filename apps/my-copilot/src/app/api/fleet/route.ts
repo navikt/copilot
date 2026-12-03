@@ -81,12 +81,14 @@ const EDITED = ["name", "title", "description", "websiteUrl", "repository", "tag
  */
 function mergeHeld(held: RegistryEntry | undefined, entry: RegistryEntry): RegistryEntry {
   const heldRepo = held?.repository;
-  const heldRemotes = new Map((held?.remotes ?? []).map((r) => [r.url, r]));
+  // Same addresses as held: keep the held list as it is (order, types, headers); the first one is the default.
+  const urls = (rs?: RegistryEntry["remotes"]) => [...new Set((rs ?? []).map((r) => r.url))].sort().join("\n");
+  const unchanged = urls(held?.remotes) === urls(entry.remotes);
   return {
     ...Object.fromEntries(Object.entries(held ?? {}).filter(([k]) => !EDITED.includes(k))),
     ...entry,
     version: held?.version ?? entry.version,
-    remotes: entry.remotes?.map((r) => heldRemotes.get(r.url) ?? r),
+    remotes: unchanged ? held?.remotes : entry.remotes,
     ...(entry.repository && {
       repository: heldRepo?.url === entry.repository.url ? heldRepo : entry.repository,
     }),
@@ -107,6 +109,7 @@ function parseRegistry(v: unknown, ns: string, name: string): RegistryEntry | nu
   const bad = "Noe er galt med skjemaet. Last inn siden på nytt.";
   if (typeof v !== "object" || Array.isArray(v)) return bad;
   const r = v as Record<string, unknown>;
+  if (typeof r.name !== "string") return bad;
   const repo = r.repository as Record<string, unknown> | undefined;
   const remotes = Array.isArray(r.remotes) ? (r.remotes as Record<string, unknown>[]) : [];
   const tags = Array.isArray(r.tags) ? r.tags : [];

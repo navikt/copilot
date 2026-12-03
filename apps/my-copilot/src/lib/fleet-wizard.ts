@@ -85,8 +85,19 @@ export const splitList = (s: string, sep: RegExp) =>
     .filter(Boolean);
 const httpsUrl = (v: string) => {
   const u = URL.canParse(v) ? new URL(v) : null;
-  return !!u && u.protocol === "https:" && !u.username && !u.password && !/[\s{}]/.test(v);
+  // fleet-control: https on port 443 only.
+  return (
+    !!u &&
+    u.protocol === "https:" &&
+    (u.port === "" || u.port === "443") &&
+    !u.username &&
+    !u.password &&
+    !/[\s{}]/.test(v)
+  );
 };
+/** An extra address: https, or plain http to loopback for a local IDE server, as fleet-control allows. */
+const remoteUrl = (v: string) =>
+  httpsUrl(v) || (URL.canParse(v) && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/.test(v) && !/[\s{}@]/.test(v));
 
 export const STEPS = ["Navn", "Mål-app", "MCP-endpoint", "Verktøy og risiko", "Data og beskrivelse", "Se over"];
 
@@ -168,8 +179,9 @@ export function validateRegistry(s: WizardState): Record<string, string> {
   if (tags.length > MAX_TAGS || !tags.every((t) => TAG.test(t)) || new Set(tags).size !== tags.length)
     e.tags = `Høyst ${MAX_TAGS} tagger med små bokstaver, tall og bindestrek, skilt med komma.`;
   const remotes = splitList(s.extraRemotes, /\n/);
-  if (remotes.length > 10 || !remotes.every((r) => httpsUrl(r) && !isGatewayRemote(r)))
-    e.extraRemotes = "Én https-adresse per linje, høyst 10. Adressen via fleet-gateway legges til for deg.";
+  if (remotes.length > 10 || !remotes.every((r) => remoteUrl(r) && !isGatewayRemote(r)))
+    e.extraRemotes =
+      "Én https-adresse per linje (eller http://localhost for en lokal server), høyst 10. Adressen via fleet-gateway legges til for deg.";
   return e;
 }
 
@@ -324,7 +336,7 @@ export function specChanges(published: MCPServerSpec | undefined, next: MCPServe
   if ((published.readme ?? "") !== (next.readme ?? "")) out.push({ text: "Beskrivelsen", approval: false });
   // Mirrors safeRegistryFields: any registry change except version needs team copilot, because the entry becomes public.
   const [pr, nr] = [published.registry, next.registry];
-  const pairs = (r?: MCPServerSpec["registry"]) => (r?.remotes ?? []).map((x) => [x.type, x.url]);
+  const pairs = (r?: MCPServerSpec["registry"]) => (r?.remotes ?? []).map((x) => x.url);
   const registry = (r?: MCPServerSpec["registry"]) =>
     r && JSON.stringify([r.name, r.title, r.description, r.websiteUrl, r.repository?.url, r.tags, pairs(r)]);
   if (!pr && nr) out.push({ text: "Oppføring i MCP-registeret", approval: true });

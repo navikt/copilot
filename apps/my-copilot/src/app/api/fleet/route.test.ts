@@ -409,6 +409,31 @@ describe("POST /api/fleet", () => {
     });
   });
 
+  it("keeps the held remote list when the addresses are unchanged, even in another order or with the same address twice", async () => {
+    const held = {
+      ...entry,
+      version: "1.0.0",
+      remotes: [
+        { type: "sse", url: "https://x.example.com/mcp" },
+        { type: "streamable-http", url: gw },
+        { type: "streamable-http", url: "https://x.example.com/mcp" },
+      ],
+    };
+    fetch.mockResolvedValueOnce(Response.json({ ...current, spec: { ...current.spec, registry: held } }));
+    const form = { ...entry, remotes: [{ url: "https://x.example.com/mcp" }] };
+    expect((await post({ ...editForm, resourceVersion: "7", spec: { ...current.spec, registry: form } })).status).toBe(
+      200
+    );
+    expect(JSON.parse(fetch.mock.calls[1][1].body).spec.registry.remotes).toEqual(held.remotes);
+  });
+
+  it("refuses a registry object without a name instead of treating it as a removal", async () => {
+    expect((await post({ ...editForm, resourceVersion: "7", spec: { ...current.spec, registry: {} } })).status).toBe(
+      400
+    );
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["a description over 100 characters", { description: "x".repeat(101) }],
     ["an http website", { websiteUrl: "http://x.example.com" }],
@@ -416,6 +441,7 @@ describe("POST /api/fleet", () => {
     ["a name without a slash", { name: "docs" }],
     ["a remote that is not https", { remotes: [{ url: "http://x.example.com" }] }],
     ["a registry that is not an object", "x"],
+    ["a remote on another port", { remotes: [{ url: "https://x.example.com:8443/mcp" }] }],
   ])("refuses %s before any call", async (_, over) => {
     const registry = typeof over === "string" ? over : { ...entry, ...over };
     expect((await post({ ...editForm, resourceVersion: "7", spec: { ...current.spec, registry } })).status).toBe(400);
