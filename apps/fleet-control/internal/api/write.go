@@ -96,10 +96,17 @@ func validateRegistryExtras(raw json.RawMessage) error {
 	var e struct {
 		Title any `json:"title"`
 		Tags  any `json:"tags"`
+		Repo  *struct {
+			Source string `json:"source"`
+		} `json:"repository"`
 	}
 	_ = json.Unmarshal(raw, &e)
 	if t, ok := e.Title.(string); (e.Title != nil && !ok) || len(t) > 100 {
 		return errors.New("title is a string of at most 100 characters")
+	}
+	// mcp-registry rejects the whole snapshot for a repository without source, and repository publishes without approval.
+	if e.Repo != nil && strings.TrimSpace(e.Repo.Source) == "" {
+		return errors.New("repository.source is required")
 	}
 	if e.Tags == nil {
 		return nil
