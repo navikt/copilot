@@ -239,8 +239,9 @@ function Summary({
           : !options
             ? "down"
             : "open";
+  if (state === "own" && budget) return null;
   const raiseLine = {
-    own: "Du har et eget fast budsjett, så påfyll gjelder ikke deg.",
+    own: undefined,
     cap: "Du har nådd taket og kan ikke fylle på mer denne måneden.",
     closed: "Påfyll er ikke åpnet ennå. Når det åpner, fyller du på selv.",
     down: "Påfyll er ikke tilgjengelig akkurat nå. Prøv igjen om litt.",
@@ -253,7 +254,7 @@ function Summary({
       </Heading>
       <List>
         {!budget && <List.Item>Vi får ikke hentet budsjettet ditt nå. {errorMessage(budgetError)}</List.Item>}
-        <List.Item>{raiseLine}</List.Item>
+        {raiseLine && <List.Item>{raiseLine}</List.Item>}
         {(state === "open" || state === "closed") && (
           <List.Item>Det er helt greit å fylle på. Å prøve ut og lære er en god grunn.</List.Item>
         )}

@@ -21,7 +21,9 @@ import (
 // /apis/fleet.nav.no/v1alpha1 prefix (#3317). accessPolicy.inbound
 // admits only its callers, and each /internal route also needs that caller's
 // Entra app token (#2623). The /admin write routes exist only when
-// adminClientID is set, and need a person's token obtained by that client.
+// adminClientID is set, and need a person's token obtained by that primary
+// client; extra admin clients (Authz.WithAdmins) may only call
+// GET /apis/fleet.nav.no/v1alpha1/whoami.
 //
 // The /runtime routes exist only when ra is set (FLEET_RUNTIME_CLIENT_IDS),
 // and need an Entra app token from an allowlisted fleet-runtime client.
