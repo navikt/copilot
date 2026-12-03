@@ -31,7 +31,8 @@ type Authz struct {
 	introspectURL string
 	client        *http.Client
 	callers       map[string]string // azp -> caller
-	homeTenant    string            // Entra tenant id; person tokens from any other tid are refused
+	admins        map[string]struct{}
+	homeTenant    string // Entra tenant id; person tokens from any other tid are refused
 }
 
 // NewAuthzFromEnv builds the guard from the Nais environment; a missing or
@@ -102,10 +103,34 @@ func (a *Authz) Require(h http.HandlerFunc, allowed ...string) http.HandlerFunc 
 	}
 }
 
-// KnownClient reports whether azp is already mapped to an M2M caller.
+// KnownClient reports whether azp is already an M2M caller or an admin client,
+// so no other role may claim it.
 func (a *Authz) KnownClient(azp string) bool {
 	_, ok := a.callers[azp]
-	return ok
+	_, admin := a.admins[azp]
+	return ok || admin
+}
+
+// WithAdmins sets the admin clients before the guard starts serving requests.
+func (a *Authz) WithAdmins(ids ...string) error {
+	admins := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		if id == "" {
+			return errors.New("admin client id must not be empty")
+		}
+		if _, ok := a.callers[id]; ok {
+			return errors.New("admin client id must differ from gateway and registry client ids")
+		}
+		admins[id] = struct{}{}
+	}
+	a.admins = admins
+	return nil
+}
+
+// IsAdmin reports whether azp is an admin client. Without a primary id the admin routes are off, so nobody is.
+func (a *Authz) IsAdmin(primary, azp string) bool {
+	_, extra := a.admins[azp]
+	return primary != "" && (azp == primary || extra)
 }
 
 // caller returns the caller name for a valid app token, "" for a valid app
@@ -153,7 +178,7 @@ func (c *TokenClaims) guest(homeTenant string) bool {
 
 var navIdentRegex = regexp.MustCompile(`^[A-Z][0-9]{6}$`)
 
-// User returns the NAVident and normalised preferred_username of a valid User token that adminClientID obtained
+// User returns the NAVident and normalised preferred_username of a valid token that an admin client obtained
 // on behalf of a person (OBO). App tokens and other clients are rejected.
 func (a *Authz) User(ctx context.Context, header, adminClientID string) (ident, email string, err error) {
 	claims, err := a.Introspect(ctx, header)
@@ -165,7 +190,7 @@ func (a *Authz) User(ctx context.Context, header, adminClientID string) (ident, 
 
 func (a *Authz) checkUser(claims *TokenClaims, adminClientID string) (ident, email string, err error) {
 	// Person routes: idtyp absent or "user", and no guest accounts.
-	if (claims.Idtyp != "" && claims.Idtyp != "user") || claims.guest(a.homeTenant) || adminClientID == "" || claims.Azp != adminClientID || !navIdentRegex.MatchString(claims.NAVident) {
+	if (claims.Idtyp != "" && claims.Idtyp != "user") || claims.guest(a.homeTenant) || !a.IsAdmin(adminClientID, claims.Azp) || !navIdentRegex.MatchString(claims.NAVident) {
 		return "", "", ErrUnauthorized
 	}
 	// Team membership is keyed on preferred_username; without it there is
@@ -191,7 +216,7 @@ func (a *Authz) Orderer(ctx context.Context, header, adminClientID string, deleg
 		return "", "", "", "", "", ErrUnauthorized
 	}
 	client := adminClientID
-	if delegated && adminClientID != "" && claims.Azp != adminClientID && uuidRe.MatchString(claims.Azp) {
+	if delegated && adminClientID != "" && !a.IsAdmin(adminClientID, claims.Azp) && uuidRe.MatchString(claims.Azp) {
 		client = claims.Azp
 	}
 	ident, email, err = a.checkUser(claims, client)
@@ -243,6 +268,31 @@ func (a *Authz) Introspect(ctx context.Context, header string) (*TokenClaims, er
 // "<NAIS_CLUSTER_NAME>:copilot:<app>". Not listed there: the explicit envVar.
 // Unparseable JSON refuses startup rather than falling back.
 func ClientIDFromEnv(envVar, app string) (string, error) {
+	id, err := preAuthorizedClientID(os.Getenv("NAIS_CLUSTER_NAME") + ":copilot:" + app)
+	if id != "" || err != nil {
+		return id, err
+	}
+	return strings.TrimSpace(os.Getenv(envVar)), nil
+}
+
+// ExtraAdminClientIDsFromEnv allows prod my-copilot to act on behalf of users in dev.
+func ExtraAdminClientIDsFromEnv(cluster string) []string {
+	if !DevCluster(cluster) {
+		return nil
+	}
+	const name = "prod-gcp:copilot:my-copilot"
+	id, err := preAuthorizedClientID(name)
+	if err != nil {
+		return nil
+	}
+	if id == "" {
+		slog.Warn("extra admin app missing from AZURE_APP_PRE_AUTHORIZED_APPS", "app", name)
+		return nil
+	}
+	return []string{id}
+}
+
+func preAuthorizedClientID(name string) (string, error) {
 	if raw := strings.TrimSpace(os.Getenv("AZURE_APP_PRE_AUTHORIZED_APPS")); raw != "" {
 		var apps []struct {
 			Name     string `json:"name"`
@@ -251,12 +301,11 @@ func ClientIDFromEnv(envVar, app string) (string, error) {
 		if err := json.Unmarshal([]byte(raw), &apps); err != nil {
 			return "", fmt.Errorf("AZURE_APP_PRE_AUTHORIZED_APPS: %w", err)
 		}
-		want := os.Getenv("NAIS_CLUSTER_NAME") + ":copilot:" + app
 		for _, a := range apps {
-			if a.Name == want && strings.TrimSpace(a.ClientID) != "" {
+			if a.Name == name && strings.TrimSpace(a.ClientID) != "" {
 				return strings.TrimSpace(a.ClientID), nil
 			}
 		}
 	}
-	return strings.TrimSpace(os.Getenv(envVar)), nil
+	return "", nil
 }

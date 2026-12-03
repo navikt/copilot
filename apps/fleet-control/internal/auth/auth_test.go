@@ -3,9 +3,11 @@ package auth
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -193,5 +195,84 @@ func TestClientIDFromEnv(t *testing.T) {
 	t.Setenv("AZURE_APP_PRE_AUTHORIZED_APPS", "{not json")
 	if _, err := ClientIDFromEnv("FLEET_GATEWAY_CLIENT_ID", "fleet-gateway"); err == nil {
 		t.Fatal("bad JSON: want error")
+	}
+}
+
+const extraAdminID = "55555555-5555-5555-5555-555555555555"
+
+func TestAdminClientSet(t *testing.T) {
+	a := testAuthz(t)
+	if err := a.WithAdmins(extraAdminID); err != nil {
+		t.Fatal(err)
+	}
+	const unknownID = "66666666-6666-6666-6666-666666666666"
+	appToken := `claims:{"azp":"` + extraAdminID + `","idtyp":"app","NAVident":"A111111","preferred_username":"A111111","oid":"` + testOid("A111111") + `","acct":0}`
+	for _, tc := range []struct {
+		name, primary, token string
+		delegated, userOK    bool
+		wantOrdererAZP       string
+	}{
+		{"primary", adminID, userTok("A111111"), false, true, adminID},
+		{"extra", adminID, "user:" + extraAdminID + ":A111111", false, true, extraAdminID},
+		{"extra on delegated route", adminID, "user:" + extraAdminID + ":A111111", true, true, extraAdminID},
+		{"unknown", adminID, "user:" + unknownID + ":A111111", false, false, ""},
+		{"delegated agent", adminID, "user:" + unknownID + ":A111111", true, false, unknownID},
+		{"app token", adminID, appToken, true, false, ""},
+		{"no primary", "", "user:" + extraAdminID + ":A111111", true, false, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			header := "Bearer " + tc.token
+			_, _, err := a.User(ctx, header, tc.primary)
+			if tc.userOK && err != nil || !tc.userOK && !errors.Is(err, ErrUnauthorized) {
+				t.Errorf("User: got %v, want authorized=%t", err, tc.userOK)
+			}
+			_, _, _, azp, _, err := a.Orderer(ctx, header, tc.primary, tc.delegated)
+			if tc.wantOrdererAZP == "" {
+				if !errors.Is(err, ErrUnauthorized) {
+					t.Errorf("Orderer: got %v, want unauthorized", err)
+				}
+			} else if err != nil || azp != tc.wantOrdererAZP {
+				t.Errorf("Orderer: got azp=%q, err=%v; want azp=%q", azp, err, tc.wantOrdererAZP)
+			}
+		})
+	}
+}
+
+func TestWithAdminsRejectsInvalidIDs(t *testing.T) {
+	a := testAuthz(t)
+	for name, id := range map[string]string{"empty": "", "gateway": gatewayID, "registry": registryID} {
+		t.Run(name, func(t *testing.T) {
+			if err := a.WithAdmins(id); err == nil {
+				t.Fatal("expected invalid admin id to be rejected")
+			}
+		})
+	}
+	// The runtime allowlist asks KnownClient, so an admin id cannot also be a runtime client.
+	if err := a.WithAdmins(extraAdminID); err != nil {
+		t.Fatal(err)
+	}
+	if !a.KnownClient(extraAdminID) {
+		t.Fatal("an admin client must count as a known client")
+	}
+}
+
+func TestExtraAdminClientIDsFromEnv(t *testing.T) {
+	const entry = `[{"name":"prod-gcp:copilot:my-copilot","clientId":"` + extraAdminID + `"}]`
+	for _, tc := range []struct {
+		name, cluster, apps string
+		want                []string
+	}{
+		{"dev with entry", "dev-gcp", entry, []string{extraAdminID}},
+		{"dev without entry", "dev-gcp", `[{"name":"prod-gcp:other:my-copilot","clientId":"wrong-namespace"}]`, nil},
+		{"dev with malformed JSON", "dev-gcp", `{not json`, nil},
+		{"prod with entry", "prod-gcp", entry, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("AZURE_APP_PRE_AUTHORIZED_APPS", tc.apps)
+			if got := ExtraAdminClientIDsFromEnv(tc.cluster); !slices.Equal(got, tc.want) {
+				t.Errorf("got %v, want %v", got, tc.want)
+			}
+		})
 	}
 }

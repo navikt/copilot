@@ -47,6 +47,14 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// The whole admin set, the primary included, must differ from the M2M callers.
+	admins := auth.ExtraAdminClientIDsFromEnv(cluster)
+	if myCopilotID != "" {
+		admins = append(admins, myCopilotID)
+	}
+	if err = authz.WithAdmins(admins...); err != nil {
+		return err
+	}
 	a, err := api.New(api.Config{
 		Authz:         authz,
 		Teams:         teams,
