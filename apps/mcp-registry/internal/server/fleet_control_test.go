@@ -364,6 +364,17 @@ func TestFleetControlOversizedHitsSizeGuard(t *testing.T) {
 func TestFleetControlServesRegistryOnlyEntries(t *testing.T) {
 	f := newFakeFleetControl(t)
 	all := allowlistEntries(t, countAllowlist(t))
+	// An entry absent from allowlist.json proves the snapshot, not the fallback, is served.
+	var extra map[string]any
+	if err := json.Unmarshal(all[0], &extra); err != nil {
+		t.Fatal(err)
+	}
+	extra["name"] = "io.github.navikt/fleet-only-test"
+	raw, err := json.Marshal(extra)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all = append(all, raw)
 	f.body = regSnap(1, all)
 	s := fleetStore(t, f)
 	if err := s.Reload(t.Context()); err != nil {

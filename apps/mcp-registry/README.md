@@ -6,7 +6,7 @@ Public registry service for Nav-approved MCP servers, implementing the [MCP Regi
 
 ## Architecture
 
-The registry serves the static `allowlist.json` merged with approved entries from Postgres. Without a database (`DB_URL` or `PGHOST` unset) it serves `allowlist.json` only. Decisions behind it: [MCP gateway plan and decisions log](https://github.com/navikt/copilot/issues/2351).
+The registry serves the static `allowlist.json` merged with approved entries from Postgres. Without a database (`DB_URL` or `PGHOST` unset) it serves the static source only (`allowlist.json`, or fleet-control's snapshot, see `REGISTRY_SOURCE`). Decisions behind it: [MCP gateway plan and decisions log](https://github.com/navikt/copilot/issues/2351).
 
 - **Read path**: approved entries from Postgres are merged with `allowlist.json` and cached. A background refresher reloads them. On a name collision the static entry wins. If a reload fails, the last good set keeps serving; if the database never answered, only static entries are served.
 - **Write path**: `POST /api/v1/entries` submits an entry as a pending version. `POST /api/v1/entries/{name}/approve` or `/reject` decides it. Every step writes an audit row, including a `supersede` row when a newer version replaces an earlier one.
@@ -25,7 +25,7 @@ With `shadow`, the same fetch and validation run, but `allowlist.json` keeps ser
 
 Metrics: `registry_fleet_control_snapshot_age_seconds` (since the last good fetch, 200 or 304) and `registry_fleet_control_fetch_failures_total`. Alerts `McpRegistrySnapshotStale` (age over 10 minutes) and `McpRegistrySnapshotFetchFailing` (failures for 15 minutes) are in `.nais/app.yaml`; the pod log line says what failed.
 
-Prod runs `fleet-control`. Rollback: set `registry_source: shadow` in `.nais/prod-gcp.yaml`; `allowlist.json` serves again and the diff metric resumes. New `allowlist.json` entries reach fleet-control at its next start (seed import of missing entries).
+Prod runs `fleet-control`. Rollback: set `registry_source: shadow` in `.nais/prod-gcp.yaml`; `allowlist.json` serves again and the diff metric resumes. New `allowlist.json` entries reach fleet-control at its next start (import of missing entries); changes and removals of existing entries do not, see [Adding Servers](#adding-servers).
 
 ## Endpoints
 
@@ -155,7 +155,7 @@ Names follow reverse-DNS with exactly one `/`:
 
 ## Adding Servers
 
-Servers behind fleet-gateway: set the registry entry (name, title, description, website, repository, tags, remotes) in `/fleet` when you register or edit the server. New access is approved by team copilot, and prod mcp-registry serves the entry from fleet-control's snapshot. External servers (not behind fleet-gateway) use the steps below.
+Servers behind fleet-gateway: set the registry entry (name, title, description, website, repository, tags, remotes) in `/fleet` when you register or edit the server. New access is approved by team copilot, and prod mcp-registry serves the entry from fleet-control's snapshot. New external servers (not behind fleet-gateway) use the steps below. fleet-control imports only entries it does not have yet, so after that first import, change an external server in `/fleet` and remove it by revoking it there; editing or deleting it in `allowlist.json` does not reach prod.
 
 1. Edit `allowlist.json`
 2. Run `mise run check` to validate
@@ -177,7 +177,7 @@ Servers behind fleet-gateway: set the registry entry (name, title, description, 
 
 `owner`, `gateway` and `toolHashes` are reserved in `_meta."io.github.navikt/registry"` ([#2101](https://github.com/navikt/copilot/pull/2101)) but cannot be set in `allowlist.json` yet. `owner` is the Nais team that answers for the server, `gateway` is the MCP gateway route that fronts a team server, and `toolHashes` pins each tool to a sha256 of its name, description and input schema (not enforced yet).
 
-Postgres is the second source next to `allowlist.json`: teams submit gateway MCP servers through the write API, and admins approve them. Gateway MCP servers are now registered in `/fleet` on ki-utvikling and approved by team copilot under «Til godkjenning» (`/fleet/godkjenning`), stored in fleet-control ([#2099](https://github.com/navikt/copilot/issues/2099)). Prod mcp-registry serves fleet-control's snapshot (`registry_source: fleet-control`; shadow phase in [#2765](https://github.com/navikt/copilot/issues/2765)). External servers stay PRs to `allowlist.json`. See the [MCP gateway plan](https://github.com/navikt/copilot/issues/2351).
+Postgres is the second source next to `allowlist.json`: teams submit gateway MCP servers through the write API, and admins approve them. Gateway MCP servers are now registered in `/fleet` on ki-utvikling and approved by team copilot under «Til godkjenning» (`/fleet/godkjenning`), stored in fleet-control ([#2099](https://github.com/navikt/copilot/issues/2099)). Prod mcp-registry serves fleet-control's snapshot (`registry_source: fleet-control`; shadow phase in [#2765](https://github.com/navikt/copilot/issues/2765)). New external servers start as PRs to `allowlist.json`. See the [MCP gateway plan](https://github.com/navikt/copilot/issues/2351).
 
 ### Remote Servers (HTTP)
 
