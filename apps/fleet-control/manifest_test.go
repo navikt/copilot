@@ -68,6 +68,7 @@ func TestFleetControlManifest(t *testing.T) {
 			t.Fatal("app.yaml no longer has the my-copilot inbound rule the control builds on")
 		}
 		for name, rule := range map[string]string{
+			"empty cluster": "          cluster: \"\"\n",
 			"cluster key":   "          cluster: dev-gcp\n",
 			"namespace":     "        - application: x\n          namespace: dev-gcp\n",
 			"other cluster": "        - application: x\n          namespace: copilot\n          cluster: prod-gcp\n",
