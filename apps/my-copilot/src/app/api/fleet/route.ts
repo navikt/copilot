@@ -81,14 +81,16 @@ const EDITED = ["name", "title", "description", "websiteUrl", "repository", "tag
  */
 function mergeHeld(held: RegistryEntry | undefined, entry: RegistryEntry): RegistryEntry {
   const heldRepo = held?.repository;
-  // Same addresses as held: keep the held list as it is (order, types, headers); the first one is the default.
-  const urls = (rs?: RegistryEntry["remotes"]) => [...new Set((rs ?? []).map((r) => r.url))].sort().join("\n");
-  const unchanged = urls(held?.remotes) === urls(entry.remotes);
+  // A retained address keeps its held object (order, type, headers; the first one is the default); only new ones are built.
+  const wanted = new Set((entry.remotes ?? []).map((r) => r.url));
+  const kept = (held?.remotes ?? []).filter((r) => r.url && wanted.has(r.url));
+  const have = new Set(kept.map((r) => r.url));
+  const remotes = [...kept, ...(entry.remotes ?? []).filter((r) => !have.has(r.url))];
   return {
     ...Object.fromEntries(Object.entries(held ?? {}).filter(([k]) => !EDITED.includes(k))),
     ...entry,
     version: held?.version ?? entry.version,
-    remotes: unchanged ? held?.remotes : entry.remotes,
+    remotes,
     ...(entry.repository && {
       repository: heldRepo?.url === entry.repository.url ? heldRepo : entry.repository,
     }),
@@ -111,8 +113,10 @@ function parseRegistry(v: unknown, ns: string, name: string): RegistryEntry | nu
   const r = v as Record<string, unknown>;
   if (typeof r.name !== "string") return bad;
   const repo = r.repository as Record<string, unknown> | undefined;
-  const remotes = Array.isArray(r.remotes) ? (r.remotes as Record<string, unknown>[]) : [];
-  const tags = Array.isArray(r.tags) ? r.tags : [];
+  if ((r.remotes !== undefined && !Array.isArray(r.remotes)) || (r.tags !== undefined && !Array.isArray(r.tags)))
+    return bad;
+  const remotes = (r.remotes ?? []) as Record<string, unknown>[];
+  const tags = (r.tags ?? []) as unknown[];
   if (!remotes.every((x) => x && typeof x === "object") || !tags.every((t) => typeof t === "string")) return bad;
   const form = {
     team: ns,

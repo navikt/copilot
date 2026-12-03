@@ -95,9 +95,13 @@ const httpsUrl = (v: string) => {
     !/[\s{}]/.test(v)
   );
 };
+const LOOPBACK = /^(localhost|127(\.\d+){3}|\[::1\])$/;
 /** An extra address: https, or plain http to loopback for a local IDE server, as fleet-control allows. */
-const remoteUrl = (v: string) =>
-  httpsUrl(v) || (URL.canParse(v) && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/.test(v) && !/[\s{}@]/.test(v));
+const remoteUrl = (v: string) => {
+  const u = URL.canParse(v) ? new URL(v) : null;
+  if (u && LOOPBACK.test(u.hostname)) return u.protocol === "http:" && !u.username && !u.password && !/[\s{}]/.test(v);
+  return httpsUrl(v);
+};
 
 export const STEPS = ["Navn", "Mål-app", "MCP-endpoint", "Verktøy og risiko", "Data og beskrivelse", "Se over"];
 
@@ -336,7 +340,7 @@ export function specChanges(published: MCPServerSpec | undefined, next: MCPServe
   if ((published.readme ?? "") !== (next.readme ?? "")) out.push({ text: "Beskrivelsen", approval: false });
   // Mirrors safeRegistryFields: any registry change except version needs team copilot, because the entry becomes public.
   const [pr, nr] = [published.registry, next.registry];
-  const pairs = (r?: MCPServerSpec["registry"]) => (r?.remotes ?? []).map((x) => x.url);
+  const pairs = (r?: MCPServerSpec["registry"]) => [...new Set((r?.remotes ?? []).map((x) => x.url))].sort();
   const registry = (r?: MCPServerSpec["registry"]) =>
     r && JSON.stringify([r.name, r.title, r.description, r.websiteUrl, r.repository?.url, r.tags, pairs(r)]);
   if (!pr && nr) out.push({ text: "Oppføring i MCP-registeret", approval: true });

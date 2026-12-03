@@ -427,6 +427,32 @@ describe("POST /api/fleet", () => {
     expect(JSON.parse(fetch.mock.calls[1][1].body).spec.registry.remotes).toEqual(held.remotes);
   });
 
+  it("adding an address keeps the retained remotes as held, and builds only the new one", async () => {
+    const sse = { type: "sse", url: "https://x.example.com/mcp", headers: [{ name: "X-Test" }] };
+    const held = { ...entry, version: "1.0.0", remotes: [sse, { type: "streamable-http", url: gw }] };
+    fetch.mockResolvedValueOnce(Response.json({ ...current, spec: { ...current.spec, registry: held } }));
+    const form = { ...entry, remotes: [{ url: sse.url }, { url: "https://y.example.com/mcp" }] };
+    expect((await post({ ...editForm, resourceVersion: "7", spec: { ...current.spec, registry: form } })).status).toBe(
+      200
+    );
+    expect(JSON.parse(fetch.mock.calls[1][1].body).spec.registry.remotes).toEqual([
+      sse,
+      { type: "streamable-http", url: gw },
+      { type: "streamable-http", url: "https://y.example.com/mcp" },
+    ]);
+  });
+
+  it.each([{ remotes: "x" }, { tags: "x" }])(
+    "refuses a wrongly typed field %j instead of clearing it",
+    async (over) => {
+      expect(
+        (await post({ ...editForm, resourceVersion: "7", spec: { ...current.spec, registry: { ...entry, ...over } } }))
+          .status
+      ).toBe(400);
+      expect(fetch).not.toHaveBeenCalled();
+    }
+  );
+
   it("refuses a registry object without a name instead of treating it as a removal", async () => {
     expect((await post({ ...editForm, resourceVersion: "7", spec: { ...current.spec, registry: {} } })).status).toBe(
       400

@@ -249,6 +249,15 @@ describe("registry fields (#3330)", () => {
     });
   });
 
+  it.each([
+    ["http://[::1]:3000/mcp", true],
+    ["http://127.0.0.2:3000", true],
+    ["https://localhost/mcp", false],
+    ["https://x.example.com:8443/mcp", false],
+  ])("extra address %s valid=%s", (extraRemotes, ok) => {
+    expect("extraRemotes" in validateRegistry(reg({ extraRemotes }))).toBe(!ok);
+  });
+
   it("previews approval: any registry change but version needs team copilot, and key order does not matter", () => {
     const pub = toSpec(reg({ tags: "a" }));
     const next = (over: Partial<WizardState>) => toSpec(reg({ tags: "a", ...over }));
