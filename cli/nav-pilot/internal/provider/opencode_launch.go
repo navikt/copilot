@@ -1117,7 +1117,7 @@ func LaunchOpenCode(resolved domain.ResolvedConfig) error {
 		return fmt.Errorf("opencode not found in PATH — install it first: https://opencode.ai")
 	}
 	if err := CheckOpenCodeMajor(); err != nil {
-		telemetryRecorder.RecordLaunchError("opencode", "client_unsupported")
+		telemetryRecorder.RecordLaunchError("opencode", "client_unsupported", "na")
 		return err
 	}
 	if err := checkOpenCode2Launch(openCodeUserArgs(resolved)); err != nil {
@@ -1125,7 +1125,7 @@ func LaunchOpenCode(resolved domain.ResolvedConfig) error {
 		if errors.Is(err, errCpltTooOld) {
 			reason = "cplt_too_old"
 		}
-		telemetryRecorder.RecordLaunchError("opencode", reason)
+		telemetryRecorder.RecordLaunchError("opencode", reason, "na")
 		return err
 	}
 	// A fresh machine has no .gitignore in the opencode config dir, and under
@@ -1542,9 +1542,7 @@ func launchOpenCodeViaCplt(spec cpltLaunch) error {
 		defer func() {
 			u, sessions := readOpenCodeUsage(openCodeUsageDir(spec.projectDir), since)
 			telemetryRecorder.RecordClientUsage(u)
-			for _, s := range sessions {
-				telemetryRecorder.RecordCopilotSession(s)
-			}
+			recordOpenCodeSessions(sessions, err)
 		}()
 	}
 	err = launchViaCplt(spec)
@@ -1580,4 +1578,15 @@ func openCodeClientRan(env []string) bool {
 		return true
 	}
 	return os.Remove(filepath.Join(dir, "client-started-"+id)) == nil
+}
+
+// recordOpenCodeSessions records opencode sessions after a launch. opencode
+// writes no shutdown type of its own; how cplt ended is the closest (#3230).
+func recordOpenCodeSessions(sessions []telemetry.CopilotSession, launchErr error) {
+	for _, s := range sessions {
+		if s.ShutdownType == "" {
+			s.ShutdownType = exitGroup(launchErr)
+		}
+		telemetryRecorder.RecordCopilotSession(s)
+	}
 }

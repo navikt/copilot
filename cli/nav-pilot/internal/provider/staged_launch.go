@@ -456,7 +456,7 @@ func LaunchOpenCodeStaged(r domain.ResolvedConfig, s StagedLaunch) error {
 		return fmt.Errorf("opencode not found in PATH — install it first: https://opencode.ai")
 	}
 	if err := CheckOpenCodeMajor(); err != nil {
-		telemetryRecorder.RecordLaunchError("opencode", "client_unsupported")
+		telemetryRecorder.RecordLaunchError("opencode", "client_unsupported", "na")
 		return err
 	}
 	if err := checkOpenCode2Launch(openCodeUserArgs(r)); err != nil {
@@ -464,7 +464,7 @@ func LaunchOpenCodeStaged(r domain.ResolvedConfig, s StagedLaunch) error {
 		if errors.Is(err, errCpltTooOld) {
 			reason = "cplt_too_old"
 		}
-		telemetryRecorder.RecordLaunchError("opencode", reason)
+		telemetryRecorder.RecordLaunchError("opencode", reason, "na")
 		return err
 	}
 	// A fresh machine has no .gitignore in the opencode config dir, and under
@@ -496,7 +496,7 @@ func LaunchOpenCodeStaged(r domain.ResolvedConfig, s StagedLaunch) error {
 // contract anyone reviewed. There is no fallback and no confirmation prompt.
 func LaunchCopilotStaged(r domain.ResolvedConfig, s StagedLaunch) error {
 	if _, name := FindCopilotCLI(); name != "cplt" {
-		telemetryRecorder.RecordLaunchError("copilot", "client_not_found")
+		telemetryRecorder.RecordLaunchError("copilot", "client_not_found", "na")
 		return fmt.Errorf(
 			"launching agentpakke %q requires the cplt sandbox, which is not in PATH.\n"+
 				"A Tier 2 agentpakke ships pre-built payloads that nav-pilot only hands to a sandboxed client.\n\n"+

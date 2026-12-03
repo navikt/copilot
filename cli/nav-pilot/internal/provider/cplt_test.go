@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"github.com/navikt/copilot/cli/nav-pilot/internal/telemetry"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -335,5 +336,49 @@ func TestCopilotBesideCplt(t *testing.T) {
 	t.Setenv("PATH", first+string(os.PathListSeparator)+second)
 	if !CopilotBesideCplt(cplt) {
 		t.Error("the real copilot after the alias was not found")
+	}
+}
+
+// TestExitGroup pins the bounded labels behind launch_error's exit_group and
+// opencode's shutdown_type (#3230).
+func TestExitGroup(t *testing.T) {
+	run := func(script string) error { return exec.Command("/bin/sh", "-c", script).Run() }
+	for _, tt := range []struct {
+		err  error
+		want string
+	}{
+		{nil, "routine"},
+		{exec.ErrNotFound, "start_failed"},
+		{run("exit 1"), "exit_1"},
+		{run("exit 127"), "exit_127"},
+		{run("exit 3"), "exit_other"},
+		{run("exit 143"), "signal"},
+		{run("kill -TERM $$"), "signal"},
+	} {
+		if got := exitGroup(tt.err); got != tt.want {
+			t.Errorf("exitGroup(%v) = %q, want %q", tt.err, got, tt.want)
+		}
+	}
+}
+
+type sessionRecorder struct {
+	telemetry.NoopRecorder
+	got []telemetry.CopilotSession
+}
+
+func (r *sessionRecorder) RecordCopilotSession(s telemetry.CopilotSession) { r.got = append(r.got, s) }
+
+// TestRecordOpenCodeSessionsSetsShutdownType pins that an opencode session gets
+// how cplt ended as shutdown_type, and that a value already set is kept (#3230).
+func TestRecordOpenCodeSessionsSetsShutdownType(t *testing.T) {
+	orig := telemetryRecorder
+	t.Cleanup(func() { telemetryRecorder = orig })
+	rec := &sessionRecorder{}
+	telemetryRecorder = rec
+
+	recordOpenCodeSessions([]telemetry.CopilotSession{{}, {ShutdownType: "routine"}},
+		exec.Command("/bin/sh", "-c", "exit 1").Run())
+	if len(rec.got) != 2 || rec.got[0].ShutdownType != "exit_1" || rec.got[1].ShutdownType != "routine" {
+		t.Fatalf("recorded %+v, want shutdown types exit_1 and routine", rec.got)
 	}
 }
