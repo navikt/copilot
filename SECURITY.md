@@ -78,7 +78,7 @@ copilot-api endpoints that reach external services:
 - `GET|PUT|POST /api/v1/copilot/budget*`, budget and budget raises (raises are **mutating**)
 - `GET /api/v1/admin/billing/*`, admin billing views (admin only, `auth.RequireAdmin`)
 
-The NaisJob `copilot-seat-cleanup` (`apps/copilot-api/.nais/seat-cleanup.yaml`) runs the same image with `--seat-cleanup` and is the one write path with no user behind it. It uses the copilot-api secret and its existing `organization_copilot_seat_management: write` permission, nothing new. Its trust boundary:
+The NaisJob `copilot-seat-cleanup` (`apps/copilot-api/.nais/seat-cleanup.yaml`) runs the same image with `--seat-cleanup` and is the one write path with no user behind it. It reads its own Nais secret `copilot-seat-cleanup`, which holds only the GitHub App keys (`GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_APP_INSTALLATION_ID`), and uses the app's existing `organization_copilot_seat_management: write` permission, nothing new. It gets no database, budget or billing keys. BigQuery access is the job's own workload identity with `READ` on `copilot_metrics`. Without the secret the pod does not start, and with incomplete keys the job logs `Seat cleanup aborted: GitHub client` and exits non-zero. Its trust boundary:
 
 - Inputs: the seat list from GitHub (`GET /orgs/navikt/copilot/billing/seats`, including `last_activity_at` and `assigning_team`) and per-user activity from BigQuery `copilot_metrics.user_metrics`, written by copilot-metrics. No HTTP input; the job serves nothing.
 - It removes a seat only when both sources show no activity in 30 days and the seat is older than 30 days. Activity in either source keeps the seat.
