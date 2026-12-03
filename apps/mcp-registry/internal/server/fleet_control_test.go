@@ -261,3 +261,32 @@ func TestFleetControlServesRegistryOnlyEntries(t *testing.T) {
 		t.Fatalf("servers = %v, want example.com/external", got)
 	}
 }
+
+func TestReadyFollowsFirstSnapshot(t *testing.T) {
+	f := newFakeFleetControl(t)
+	cfg := &Config{Store: fleetStore(t, f)}
+	probe := func() int {
+		w := httptest.NewRecorder()
+		MakeReadyHandler(cfg)(w, httptest.NewRequest(http.MethodGet, "/ready", nil))
+		return w.Code
+	}
+	f.status = http.StatusServiceUnavailable
+	if err := cfg.Store.Reload(t.Context()); err == nil {
+		t.Fatal("expected snapshot fetch to fail")
+	}
+	if got := probe(); got != http.StatusServiceUnavailable {
+		t.Fatalf("ready before first snapshot = %d, want 503", got)
+	}
+	f.status = http.StatusOK
+	if err := cfg.Store.Reload(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := probe(); got != http.StatusOK {
+		t.Fatalf("ready after snapshot = %d, want 200", got)
+	}
+	f.status = http.StatusServiceUnavailable
+	_ = cfg.Store.Reload(t.Context())
+	if got := probe(); got != http.StatusOK {
+		t.Fatalf("ready after fleet-control went down = %d, want 200", got)
+	}
+}
