@@ -40,6 +40,12 @@ After editing an app, run `mise check` in that app's directory. Run `mise all` w
 
 ## Conventions
 
+- For user-facing nav-pilot changes, add a changelog entry under today's date in
+  [`agenter-og-skills.md`](docs/nav-pilot-changelog/agenter-og-skills.md) for
+  agent configuration or [`cli.md`](docs/nav-pilot-changelog/cli.md) for CLI
+  behavior. Use the domain the PR primarily changes. Do not edit the
+  [index](docs/nav-pilot-changelog.md) for each PR.
+
 - PR bodies may be in Norwegian, but issue-closing references must use GitHub's
   English keywords: `Closes #NNN` / `Fixes #NNN`. `Lukker #NNN` does not link or
   auto-close anything, and three months of shipped-but-open issues in this repo

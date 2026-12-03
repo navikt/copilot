@@ -797,6 +797,7 @@
       "apps/my-copilot/src/app/sitemap.ts",
       "docs/modellvalg.md",
       "docs/nav-pilot-changelog.md",
+      "docs/nav-pilot-changelog/agenter-og-skills.md",
       "docs/news/articles/copilot-bruk-hosten-2026.md"
     ],
     "anchors": {
@@ -822,6 +823,7 @@
       "apps/my-copilot/src/lib/nav-items.ts",
       "docs/README.nav-pilot.md",
       "docs/nav-pilot-changelog.md",
+      "docs/nav-pilot-changelog/ovrig-historikk.md",
       "docs/nav-pilot-design.md",
       "docs/news/articles/copilot-bruk-hosten-2026.md",
       "docs/news/articles/cplt-lokal-config-og-flere-repoer.md",
@@ -1281,7 +1283,8 @@
       "apps/my-copilot/src/app/(nb)/nav-pilot/referanse/page.tsx",
       "apps/my-copilot/src/app/sitemap.ts",
       "apps/my-copilot/src/components/nav-pilot/doc-pages.ts",
-      "docs/nav-pilot-changelog.md"
+      "docs/nav-pilot-changelog.md",
+      "docs/nav-pilot-changelog/cli.md"
     ],
     "anchors": {
       "brukerundersokelser": [
@@ -1314,7 +1317,8 @@
       "apps/my-copilot/src/app/(nb)/nav-pilot/forklaring/planlegging/page.tsx",
       "apps/my-copilot/src/app/sitemap.ts",
       "apps/my-copilot/src/components/nav-pilot/doc-pages.ts",
-      "docs/nav-pilot-changelog.md"
+      "docs/nav-pilot-changelog.md",
+      "docs/nav-pilot-changelog/agenter-og-skills.md"
     ],
     "anchors": {
       "demo-i-praksis": [
@@ -1492,7 +1496,8 @@
       "puppeteer": ["apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/cplt-feilmeldinger/page.tsx"],
       "rapporter": [
         "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/cplt-feilmeldinger/page.tsx",
-        "docs/nav-pilot-changelog.md"
+        "docs/nav-pilot-changelog.md",
+        "docs/nav-pilot-changelog/cli.md"
       ],
       "self-attach": ["apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/cplt-feilmeldinger/page.tsx"],
       "setuid": ["apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/cplt-feilmeldinger/page.tsx"],
@@ -2045,6 +2050,7 @@
       "docs/CLIENT-SUPPORT-MATRIX.md",
       "docs/README.nav-pilot.md",
       "docs/nav-pilot-changelog.md",
+      "docs/nav-pilot-changelog/cli.md",
       "docs/news/articles/nav-pilot-mcp-og-cplt-init.md",
       "docs/news/articles/opencode-2-pa-mac.md"
     ],
@@ -2064,7 +2070,8 @@
       ],
       "innstillinger": [
         "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/klienter/page.tsx",
-        "docs/nav-pilot-changelog.md"
+        "docs/nav-pilot-changelog.md",
+        "docs/nav-pilot-changelog/cli.md"
       ],
       "installere-i-github-klienter": [
         "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/klienter/page.tsx",
@@ -2073,7 +2080,8 @@
       "kjente-hull": [
         "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/klienter/page.tsx",
         "apps/my-copilot/src/app/(nb)/nav-pilot/klienter/page.tsx",
-        "docs/nav-pilot-changelog.md"
+        "docs/nav-pilot-changelog.md",
+        "docs/nav-pilot-changelog/cli.md"
       ],
       "legg-til-server": [
         "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/feilsoking/page.tsx",
