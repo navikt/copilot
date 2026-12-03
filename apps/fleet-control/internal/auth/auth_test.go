@@ -244,9 +244,16 @@ func TestWithAdminsRejectsInvalidIDs(t *testing.T) {
 	for name, id := range map[string]string{"empty": "", "gateway": gatewayID, "registry": registryID} {
 		t.Run(name, func(t *testing.T) {
 			if err := a.WithAdmins(id); err == nil {
-				t.Fatal("expected invalid extra admin id to be rejected")
+				t.Fatal("expected invalid admin id to be rejected")
 			}
 		})
+	}
+	// The runtime allowlist asks KnownClient, so an admin id cannot also be a runtime client.
+	if err := a.WithAdmins(extraAdminID); err != nil {
+		t.Fatal(err)
+	}
+	if !a.KnownClient(extraAdminID) {
+		t.Fatal("an admin client must count as a known client")
 	}
 }
 

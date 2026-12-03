@@ -39,15 +39,20 @@ func run() error {
 		return err
 	}
 	cluster := os.Getenv("NAIS_CLUSTER_NAME")
-	if err = authz.WithAdmins(auth.ExtraAdminClientIDsFromEnv(cluster)...); err != nil {
-		return err
-	}
 	teams, err := auth.TeamsFromEnv(cluster)
 	if err != nil {
 		return err
 	}
 	myCopilotID, err := auth.ClientIDFromEnv("MY_COPILOT_CLIENT_ID", "my-copilot")
 	if err != nil {
+		return err
+	}
+	// The whole admin set, the primary included, must differ from the M2M callers.
+	admins := auth.ExtraAdminClientIDsFromEnv(cluster)
+	if myCopilotID != "" {
+		admins = append(admins, myCopilotID)
+	}
+	if err = authz.WithAdmins(admins...); err != nil {
 		return err
 	}
 	a, err := api.New(api.Config{

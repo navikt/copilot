@@ -103,21 +103,23 @@ func (a *Authz) Require(h http.HandlerFunc, allowed ...string) http.HandlerFunc 
 	}
 }
 
-// KnownClient reports whether azp is already mapped to an M2M caller.
+// KnownClient reports whether azp is already an M2M caller or an admin client,
+// so no other role may claim it.
 func (a *Authz) KnownClient(azp string) bool {
 	_, ok := a.callers[azp]
-	return ok
+	_, admin := a.admins[azp]
+	return ok || admin
 }
 
-// WithAdmins sets the extra admin clients before the guard starts serving requests.
+// WithAdmins sets the admin clients before the guard starts serving requests.
 func (a *Authz) WithAdmins(ids ...string) error {
 	admins := make(map[string]struct{}, len(ids))
 	for _, id := range ids {
 		if id == "" {
-			return errors.New("extra admin client id must not be empty")
+			return errors.New("admin client id must not be empty")
 		}
-		if a.KnownClient(id) {
-			return errors.New("extra admin client id must differ from gateway and registry client ids")
+		if _, ok := a.callers[id]; ok {
+			return errors.New("admin client id must differ from gateway and registry client ids")
 		}
 		admins[id] = struct{}{}
 	}
@@ -214,7 +216,7 @@ func (a *Authz) Orderer(ctx context.Context, header, adminClientID string, deleg
 		return "", "", "", "", "", ErrUnauthorized
 	}
 	client := adminClientID
-	if delegated && adminClientID != "" && claims.Azp != adminClientID && uuidRe.MatchString(claims.Azp) {
+	if delegated && adminClientID != "" && !a.IsAdmin(adminClientID, claims.Azp) && uuidRe.MatchString(claims.Azp) {
 		client = claims.Azp
 	}
 	ident, email, err = a.checkUser(claims, client)
