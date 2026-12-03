@@ -25,9 +25,15 @@ beforeEach(() => {
 describe("/api/admin/budget/*", () => {
   it("answers 404 to non-admins on every route without calling copilot-api", async () => {
     vi.mocked(isAdmin).mockReturnValue(false);
-    expect((await raises(new Request("http://x/api/admin/budget/raises"))).status).toBe(404);
-    expect((await users(new Request("http://x/api/admin/budget/users"))).status).toBe(404);
-    expect((await text()).status).toBe(404);
+    const responses = await Promise.all([
+      raises(new Request("http://x/api/admin/budget/raises")),
+      users(new Request("http://x/api/admin/budget/users")),
+      text(),
+    ]);
+    for (const res of responses) {
+      expect(res.status).toBe(404);
+      expect(res.headers.get("Cache-Control")).toBe("no-store");
+    }
     expect(backendRequest).not.toHaveBeenCalled();
   });
 
@@ -66,12 +72,14 @@ describe("/api/admin/budget/*", () => {
     vi.mocked(backendRequest).mockRejectedValue(new BackendApiError(503, "budget_writes_unavailable"));
     const res = await text();
     expect(res.status).toBe(503);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
     expect(await res.json()).toEqual({ error: "budget_writes_unavailable" });
   });
 
   it("refuses a malformed id without calling copilot-api", async () => {
     const res = await freeText(new Request("http://x/"), { params: Promise.resolve({ id: "..%2Fusers" }) });
     expect(res.status).toBe(404);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
     expect(backendRequest).not.toHaveBeenCalled();
   });
 

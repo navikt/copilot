@@ -8,6 +8,10 @@ import { NextResponse } from "next/server";
 const PARAMS = ["month", "login", "status", "category", "team", "page"];
 const noStore = { "Cache-Control": "no-store" };
 
+export function budgetNotFound() {
+  return NextResponse.json({ error: "not_found" }, { status: 404, headers: noStore });
+}
+
 /**
  * Forwards one GET to copilot-api's admin budget routes (PRD #3254) with the
  * user's OBO token. Everyone but admins gets 404 here too; copilot-api checks
@@ -15,7 +19,7 @@ const noStore = { "Cache-Control": "no-store" };
  * `route` is the fixed route name for the log, never the query (it can hold a login).
  */
 export async function adminBudgetProxy(route: string, path: string, request: Request) {
-  if (!isAdmin(await getUser(false))) return NextResponse.json({ error: "not_found" }, { status: 404 });
+  if (!isAdmin(await getUser(false))) return budgetNotFound();
   const token = await getUserToken();
   if (!token) return NextResponse.json({ error: "unauthorized" }, { status: 401, headers: noStore });
   const query = new URLSearchParams();

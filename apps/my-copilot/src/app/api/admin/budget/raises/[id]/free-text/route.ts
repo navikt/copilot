@@ -1,5 +1,4 @@
-import { NextResponse } from "next/server";
-import { adminBudgetProxy } from "../../../proxy";
+import { adminBudgetProxy, budgetNotFound } from "../../../proxy";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -7,6 +6,6 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 // A malformed id gets the same 404 a non-admin gets, so nothing else reaches the backend path.
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  if (!UUID.test(id)) return NextResponse.json({ error: "not_found" }, { status: 404 });
+  if (!UUID.test(id)) return budgetNotFound();
   return adminBudgetProxy("free-text", `/raises/${id}/free-text`, request);
 }
