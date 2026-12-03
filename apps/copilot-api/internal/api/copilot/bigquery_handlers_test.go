@@ -932,6 +932,10 @@ func (m *mockBigQueryClient) GetBudgetDays(_ context.Context) ([]bqstore.BudgetD
 	return []bqstore.BudgetDay{}, nil
 }
 
+func (m *mockBigQueryClient) GetBudgetPressure(_ context.Context) (bqstore.BudgetPressure, error) {
+	return bqstore.BudgetPressure{}, nil
+}
+
 func (m *mockBigQueryClient) GetHighConsumers(_ context.Context) ([]bqstore.HighConsumerMonth, error) {
 	return []bqstore.HighConsumerMonth{}, nil
 }

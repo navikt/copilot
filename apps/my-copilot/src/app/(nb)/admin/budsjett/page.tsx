@@ -1,8 +1,12 @@
 import type { Metadata } from "next";
-import { Box } from "@navikt/ds-react";
-import { AdminBudget } from "@/components/admin-budget";
+import { Box, VStack } from "@navikt/ds-react";
+import { AdminBudget, type AdminRaises } from "@/components/admin-budget";
+import { AdminBudgetOverview, type BudgetPressure } from "@/components/admin-budget-overview";
 import { PageHero } from "@/components/page-hero";
-import { requireAdmin } from "@/lib/auth";
+import { getUserToken, requireAdmin } from "@/lib/auth";
+import { backendRequest } from "@/lib/backend-api";
+import { getAdminMonthlyOverview, getCostForecast } from "@/lib/cached-bigquery";
+import { requestAdminBudget } from "@/app/api/admin/budget/proxy";
 
 export const metadata: Metadata = {
   title: "Budsjett og påfyll",
@@ -13,6 +17,20 @@ export const metadata: Metadata = {
 // Shows GitHub logins and free text, so it is its own page (PRD #3254). The layout is the gate; this call guards it too.
 export default async function AdminBudgetPage() {
   await requireAdmin();
+  const token = await getUserToken();
+  const now = new Date();
+  const month = now.toISOString().slice(0, 7);
+  const [monthly, forecast, pressure, raises] = token
+    ? await Promise.all([
+        getAdminMonthlyOverview(now.getUTCFullYear(), token).catch(() => null),
+        getCostForecast(token).catch(() => null),
+        backendRequest<BudgetPressure>("/api/v1/admin/billing/budget-pressure", token, { cache: "no-store" }).catch(
+          () => null
+        ),
+        requestAdminBudget<AdminRaises>("/raises", token).catch(() => null),
+      ])
+    : [null, null, null, null];
+  const current = monthly?.months.find((m) => m.month === month && m.basis === "gross");
   return (
     <main id="hovedinnhold" tabIndex={-1}>
       <PageHero
@@ -24,7 +42,17 @@ export default async function AdminBudgetPage() {
           paddingBlock={{ xs: "space-16", sm: "space-20", md: "space-24" }}
           paddingInline={{ xs: "space-16", sm: "space-20", md: "space-32", lg: "space-40" }}
         >
-          <AdminBudget />
+          <VStack gap="space-32">
+            <AdminBudgetOverview
+              gross={current?.gross_usd ?? null}
+              forecast={
+                forecast?.month === month ? forecast.models.find((m) => m.model === "trend")?.gross_mid_usd : null
+              }
+              pressure={pressure}
+              summary={raises?.summary ?? null}
+            />
+            <AdminBudget />
+          </VStack>
         </Box>
       </div>
     </main>

@@ -18,13 +18,16 @@ const budgetShareFrom = "2026-06-19"
 // June 2026 starts on the 19th, so its month-to-date is low.
 // Callers aggregate; never return rows per person.
 func (bq *BigQueryClient) budgetShareCTE() string {
-	return fmt.Sprintf(`budget_share AS (
+	return fmt.Sprintf(`budget_snap AS (
+  SELECT snapshot_date day, LOWER(github_login) login, MAX(budget_amount) amt, MAX(consumed_amount) used FROM %[4]s
+  WHERE scope_id='nav' GROUP BY 1, 2
+), budget_share AS (
   WITH u AS (
     SELECT day, JSON_VALUE(raw_record,'$.user_id') user_id,
       LOWER(JSON_VALUE(raw_record,'$.user_login')) login,
       COALESCE(SAFE_CAST(JSON_VALUE(raw_record,'$.ai_credits_used') AS FLOAT64),0) * 0.01 gross
-    FROM %s
-    WHERE day >= DATE '%s'
+    FROM %[1]s
+    WHERE day >= DATE '%[2]s'
   ),
   um AS (
     SELECT DATE_TRUNC(day, MONTH) m, user_id, MIN(day) first_day, ARRAY_AGG(login ORDER BY day DESC LIMIT 1)[OFFSET(0)] login FROM u GROUP BY 1, 2
@@ -40,24 +43,20 @@ func (bq *BigQueryClient) budgetShareCTE() string {
     FROM spine s LEFT JOIN u USING (user_id, day)
   ),
   dflt AS (
-    SELECT snapshot_date day, MAX(budget_amount) amt FROM %s
+    SELECT snapshot_date day, MAX(budget_amount) amt FROM %[3]s
     WHERE scope_id='nav' AND budget_scope='multi_user_customer' GROUP BY 1
   ),
   ovr AS (
     SELECT snapshot_date day, LOWER(entity_name) login, MAX(budget_amount) amt FROM %[3]s
     WHERE scope_id='nav' AND budget_scope='user' GROUP BY 1, 2
-  ),
-  snap AS (
-    SELECT snapshot_date day, LOWER(github_login) login, MAX(budget_amount) amt, MAX(consumed_amount) used FROM %s
-    WHERE scope_id='nav' GROUP BY 1, 2
   )
   SELECT m.day, m.user_id,
-    IF(s.login IS NULL, COALESCE(o.amt, d.amt, %s), s.amt) limit_usd,
+    IF(s.login IS NULL, COALESCE(o.amt, d.amt, %[5]s), s.amt) limit_usd,
     IF(s.login IS NULL, m.gross, s.used) used_usd,
     SAFE_DIVIDE(IF(s.login IS NULL, m.gross, s.used), IF(s.login IS NULL, COALESCE(o.amt, d.amt, %[5]s), s.amt)) share,
     IF(s.login IS NULL, 'estimate', 'snapshot') source
   FROM mtd m
-  LEFT JOIN snap s ON s.day = m.day AND s.login = m.login
+  LEFT JOIN budget_snap s ON s.day = m.day AND s.login = m.login
   LEFT JOIN ovr o ON o.day = m.day AND o.login = m.login
   LEFT JOIN dflt d ON d.day = m.day
 )`,

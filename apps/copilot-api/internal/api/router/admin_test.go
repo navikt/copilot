@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/navikt/copilot/apps/copilot-api/internal/api/admin"
 	"github.com/navikt/copilot/apps/copilot-api/internal/auth"
 	bqstore "github.com/navikt/copilot/apps/copilot-api/internal/bigquery"
 	"github.com/navikt/copilot/apps/copilot-api/internal/budget"
@@ -66,6 +67,39 @@ func TestAdminRoutesGuarded(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestAdminBudgetPressure(t *testing.T) {
+	const group = "11111111-2222-3333-4444-555555555555"
+	t.Setenv(auth.AdminGroupEnv, group)
+	for _, tc := range []struct {
+		name string
+		data bqstore.BudgetPressure
+		want string
+	}{
+		{"small bands", bqstore.BudgetPressure{AsOf: "2026-12-03", Total: 5, Near: 4, Estimated: true},
+			`{"asOf":"2026-12-03","total":5,"near":null,"atOrOver":0,"estimated":true}`},
+		{"small total", bqstore.BudgetPressure{AsOf: "2026-12-03", Total: 1, AtOrOver: 1},
+			`{"asOf":"2026-12-03","total":null,"near":0,"atOrOver":null,"estimated":false}`},
+		{"no data", bqstore.BudgetPressure{},
+			`{"asOf":null,"total":0,"near":0,"atOrOver":0,"estimated":false}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := admin.New(admin.Deps{BQ: &adminQuerier{pressure: tc.data}})
+			router := API(&config.Config{}, nil, h, nil, nil, nil, nil)
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/billing/budget-pressure", nil)
+			req = req.WithContext(context.WithValue(req.Context(), auth.UserContextKey, &auth.User{Groups: []string{group}}))
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			body := strings.TrimSpace(rec.Body.String())
+			if rec.Code != http.StatusOK || body != tc.want {
+				t.Fatalf("got %d %s, want 200 %s", rec.Code, body, tc.want)
+			}
+			if rec.Header().Get("Cache-Control") != "no-store" {
+				t.Fatal("budget pressure response must be no-store")
+			}
+		})
 	}
 }
 
@@ -168,6 +202,11 @@ func TestOldAdminPathsGone(t *testing.T) {
 type adminQuerier struct {
 	bqstore.BigQueryQuerier
 	anomalies []bqstore.Anomaly
+	pressure  bqstore.BudgetPressure
+}
+
+func (m *adminQuerier) GetBudgetPressure(_ context.Context) (bqstore.BudgetPressure, error) {
+	return m.pressure, nil
 }
 
 func (m *adminQuerier) GetAdminMonthlyOverview(_ context.Context, year int) (*bqstore.AdminMonthlyOverview, error) {

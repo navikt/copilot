@@ -27,6 +27,7 @@ type BigQueryQuerier interface {
 	GetVolumeMonthly(ctx context.Context, year int) ([]VolumeMonth, error)
 	GetHighConsumers(ctx context.Context) ([]HighConsumerMonth, error)
 	GetBudgetDays(ctx context.Context) ([]BudgetDay, error)
+	GetBudgetPressure(ctx context.Context) (BudgetPressure, error)
 	GetCostAnomalies(ctx context.Context) ([]Anomaly, error)
 	GetUserMetrics(ctx context.Context, userLogin string, days int) (*UserMetricsSummary, error)
 	GetMonthlyTrends(ctx context.Context, months int) ([]MonthlyTrend, error)
