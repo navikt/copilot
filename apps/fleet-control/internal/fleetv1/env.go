@@ -5,8 +5,10 @@ package fleetv1
 
 import "fmt"
 
+// Env is a Nais environment; only ParseEnv turns input into one.
 type Env string
 
+// The two environments of the contract.
 const (
 	Dev  Env = "dev-gcp"
 	Prod Env = "prod-gcp"
@@ -31,6 +33,7 @@ func CheckProfileCluster(env Env, cluster string) error {
 	return nil
 }
 
+// Cause names the field and public code behind a refusal.
 type Cause struct {
 	Field string `json:"field"`
 	Code  string `json:"code"`

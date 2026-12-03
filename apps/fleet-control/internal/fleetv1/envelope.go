@@ -5,8 +5,10 @@ import (
 	"log"
 )
 
+// State is one environment's read outcome.
 type State string
 
+// Read outcomes per environment.
 const (
 	OK          State = "ok"
 	NotFound    State = "notFound"
@@ -14,21 +16,25 @@ const (
 	Unavailable State = "unavailable"
 )
 
+// Provisional page bounds, per environment.
 const (
 	DefaultLimit = 50 // provisional until the worst case is measured (see PR)
 	MaxLimit     = 200
 	MaxPageBytes = 1 << 20
 )
 
+// Item is one record, tagged with the environment it came from.
 type Item struct {
 	Environment Env             `json:"environment"`
 	Data        json.RawMessage `json:"data"`
 }
 
+// ErrBody is the public error code inside a result or envelope.
 type ErrBody struct {
 	Code string `json:"code"`
 }
 
+// Result is the outcome for one environment.
 type Result struct {
 	Environment Env      `json:"environment"`
 	State       State    `json:"state"`
@@ -36,6 +42,7 @@ type Result struct {
 	Error       *ErrBody `json:"error,omitempty"`
 }
 
+// Envelope is the combined read response.
 type Envelope struct {
 	Items    []Item   `json:"items"`
 	Results  []Result `json:"results"`
@@ -117,7 +124,7 @@ func (e Envelope) count(s State) int {
 	return n
 }
 
-// ListStatus: 200 unless no environment answered ok and one was unavailable
+// ListStatus gives 200 unless no environment answered ok and one was unavailable
 // (or there were no answers at all). notFound/forbidden-only lists are 200
 // with no items.
 func (e Envelope) ListStatus() int {
@@ -127,7 +134,7 @@ func (e Envelope) ListStatus() int {
 	return 200
 }
 
-// DetailStatus: ok wins, then unavailable (503, never 200 or 404), then 404
+// DetailStatus lets ok win, then unavailable (503, never 200 or 404), then 404
 // if any environment said notFound, else 403.
 func (e Envelope) DetailStatus() int {
 	switch {
@@ -153,6 +160,7 @@ func (e Envelope) WithError() Envelope {
 	return e
 }
 
+// ClampLimit applies the default and the maximum.
 func ClampLimit(n int) int {
 	if n <= 0 {
 		return DefaultLimit

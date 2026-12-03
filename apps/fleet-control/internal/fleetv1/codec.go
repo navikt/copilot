@@ -13,6 +13,7 @@ import (
 	"time"
 )
 
+// AEAD purposes (used as additional data) and the handle and cursor lifetime.
 const (
 	PurposeHandle = "fleet-v1-handle"
 	PurposeCursor = "fleet-v1-cursor"
@@ -31,6 +32,7 @@ type Keys struct {
 	keys map[string][]byte
 }
 
+// NewKeys builds a key set; the first key issues, every key verifies.
 func NewKeys(ids []string, keys [][]byte) (*Keys, error) {
 	if len(ids) == 0 || len(ids) != len(keys) {
 		return nil, errors.New("fleetv1: key set empty")

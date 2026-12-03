@@ -137,7 +137,7 @@ func TestStaleHandlesRace(t *testing.T) {
 	ctx := context.Background()
 	for name, s := range layouts(t) {
 		for _, env := range []Env{Dev, Prod} {
-			s.Create(ctx, env, "mcpserver", "t", "svc", `{"v":1}`)
+			_, _ = s.Create(ctx, env, "mcpserver", "t", "svc", `{"v":1}`)
 			// (a) approve handle issued, then an edit moves the revision
 			hApprove, wApprove, _ := issue(s, env, "mcpserver", "t", "svc", "approve", "", "", "")
 			if c, _ := step(t, s, env, "mcpserver", "t", "svc", "edit", `{"v":2}`, "", "", ""); !strings.HasPrefix(c, "ok") {
@@ -148,7 +148,7 @@ func TestStaleHandlesRace(t *testing.T) {
 			}
 			step(t, s, env, "mcpserver", "t", "svc", "approve", "", "", "", "")
 			// (b) grant handle used after its server is revoked
-			s.Create(ctx, env, "agentprofile", "t", "ag", `{}`)
+			_, _ = s.Create(ctx, env, "agentprofile", "t", "ag", `{}`)
 			hG, wG, _ := issue(s, env, "agentprofile", "t", "ag", "grant", "svc", "", "")
 			if c, _ := step(t, s, env, "mcpserver", "t", "svc", "revoke", "", "", "", ""); !strings.HasPrefix(c, "ok") {
 				t.Fatalf("%s revoke: %s", name, c)
@@ -157,7 +157,7 @@ func TestStaleHandlesRace(t *testing.T) {
 				t.Errorf("%s/%s: grant after revoke = %s", name, env, code(err))
 			}
 			// (c) rollback handle issued before revoke is useless after it
-			s.Create(ctx, env, "mcpserver", "t", "svc3", `{"v":1}`)
+			_, _ = s.Create(ctx, env, "mcpserver", "t", "svc3", `{"v":1}`)
 			step(t, s, env, "mcpserver", "t", "svc3", "approve", "", "", "", "")
 			step(t, s, env, "mcpserver", "t", "svc3", "edit", `{"v":2}`, "", "", "")
 			step(t, s, env, "mcpserver", "t", "svc3", "approve", "", "", "", "")
@@ -295,7 +295,9 @@ func TestReasonMapCoversReasonsJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	var all []string
-	json.Unmarshal(raw, &all)
+	if err := json.Unmarshal(raw, &all); err != nil {
+		t.Fatal(err)
+	}
 	for _, r := range all {
 		_, m := reasonMap[r]
 		if m == notReachable[r] {
@@ -449,11 +451,15 @@ func TestWireFixtures(t *testing.T) {
 		got = append(got, '\n')
 		path := "../../testdata/v1/" + name
 		if *update {
-			os.MkdirAll("../../testdata/v1", 0o755)
-			os.WriteFile(path, got, 0o644)
+			if err := os.MkdirAll("../../testdata/v1", 0o750); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, got, 0o600); err != nil {
+				t.Fatal(err)
+			}
 			continue
 		}
-		want, err := os.ReadFile(path)
+		want, err := os.ReadFile(path) //nolint:gosec // fixed fixture names
 		if err != nil || !bytes.Equal(got, want) {
 			t.Errorf("%s differs (run go test -update): %v\n%s", name, err, got)
 		}

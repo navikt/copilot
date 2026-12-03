@@ -13,6 +13,7 @@ type Server struct {
 	Precondition string          `json:"precondition,omitempty"`
 }
 
+// Profile has the same full view as Server.
 type Profile = Server
 
 // GrantExcerpt is what a server owner sees of a profile: no spec, other
@@ -24,6 +25,7 @@ type GrantExcerpt struct {
 	Grant       GrantState `json:"grant"`
 }
 
+// GrantState is the grant a server owner may see.
 type GrantState struct {
 	ServerRef string `json:"serverRef"`
 	State     string `json:"state"`

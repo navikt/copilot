@@ -7,7 +7,7 @@ type Rule struct {
 	SelfApprovalAllowed   bool // audited as self_approved
 }
 
-// ApprovalRule: dev publishes itself; prod publishes no-new-access edits and
+// ApprovalRule previews the outcome: dev publishes itself; prod publishes no-new-access edits and
 // escalates the rest to a copilot member, who may approve their own submission.
 func ApprovalRule(env Env, escalates bool) Rule {
 	switch {
