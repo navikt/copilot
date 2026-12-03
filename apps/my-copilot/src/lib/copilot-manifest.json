@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-03T11:59:34.145Z",
+  "generatedAt": "2026-12-03T12:05:58.373Z",
   "items": [
     {
       "id": "accessibility-agent",
@@ -463,7 +463,7 @@
       "filePath": ".github/instructions/database.instructions.md",
       "repoPath": "instructions/database.instructions.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/database.instructions.md",
-      "contentHash": "88409a46c2ce03ef7eecdce6754c32e13027162fe3b4bebf53d6cc8197a54276",
+      "contentHash": "fe39a5fe3a16b986cf4e4dd152c310c6c041ebc923aad9560ff617048df3a962",
       "installUrl": "/install/instructions?url=vscode%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fdatabase.instructions.md",
       "insidersInstallUrl": "/install/instructions?url=vscode-insiders%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fdatabase.instructions.md",
       "applyTo": "**/db/migration/**,**/migrations/**/*.sql",
@@ -1084,11 +1084,17 @@
       "filePath": "skills/flyway-migration/SKILL.md",
       "repoPath": "skills/flyway-migration/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/flyway-migration/SKILL.md",
-      "contentHash": "e0a702398ad2b236586726c6f2d92257e081fc3e3ee0b9843d548c6328bc0f29",
+      "contentHash": "8c868578ed69846e2fe53a85fb928e710bc1d05e571b5810d7d9e36924a26ade",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["database", "flyway", "sql", "migration"],
-      "examples": ["Lag en Flyway-migrasjon som legger til en indeks på fødselsnummer"]
+      "examples": ["Lag en Flyway-migrasjon som legger til en indeks på fødselsnummer"],
+      "references": [
+        {
+          "path": "references/schema-patterns.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/flyway-migration/references/schema-patterns.md"
+        }
+      ]
     },
     {
       "id": "go-patterns",
@@ -1673,7 +1679,7 @@
       "filePath": "skills/postgresql-review/SKILL.md",
       "repoPath": "skills/postgresql-review/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/postgresql-review/SKILL.md",
-      "contentHash": "3b7753c29e0bc8343183d8c893fbee81d196d6733b6bc33541ceb0b25f5eeec5",
+      "contentHash": "97161dd351f26e59e71114a2d0ba0efe5bc687f6cb5c42d56c4d2a97bcd8f803",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["postgresql", "sql", "optimization", "review", "indexing"],
