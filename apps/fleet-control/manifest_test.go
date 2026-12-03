@@ -62,14 +62,20 @@ func TestFleetControlManifest(t *testing.T) {
 		if err := checkManifestApplication(app, true); err == nil {
 			t.Fatal("accepted a production Application with an ingress")
 		}
-		app = decodeManifestApplication(t, renderManifest(t, source, prod))
-		app.Spec.AccessPolicy.Inbound.Rules = []map[string]string{{"cluster": ""}}
-		if err := checkManifestApplication(app, true); err == nil {
-			t.Fatal("accepted an inbound rule with a cluster key in prod")
+		// Through the rendered YAML, so a broken binding of the rules turns the test red.
+		const anchor = "        - application: my-copilot\n          namespace: copilot\n"
+		if !strings.Contains(source, anchor) {
+			t.Fatal("app.yaml no longer has the my-copilot inbound rule the control builds on")
 		}
-		app.Spec.AccessPolicy.Inbound.Rules = []map[string]string{{"application": "caller-dev-gcp"}}
-		if err := checkManifestApplication(app, true); err == nil {
-			t.Fatal("accepted an inbound rule naming dev-gcp in prod")
+		for name, rule := range map[string]string{
+			"cluster key":   "          cluster: dev-gcp\n",
+			"namespace":     "        - application: x\n          namespace: dev-gcp\n",
+			"other cluster": "        - application: x\n          namespace: copilot\n          cluster: prod-gcp\n",
+		} {
+			bad := strings.Replace(source, anchor, anchor+rule, 1)
+			if err := checkManifestApplication(decodeManifestApplication(t, renderManifest(t, bad, prod)), true); err == nil {
+				t.Errorf("prod accepted an inbound rule (%s)", name)
+			}
 		}
 	})
 }
@@ -129,6 +135,9 @@ var manifestAction = regexp.MustCompile(`\{\{[^}\r\n]*\}\}`)
 
 func renderManifest(t *testing.T, source string, vars map[string]any) string {
 	t.Helper()
+	if strings.Contains(source, "[[") || strings.Contains(source, "]]") {
+		t.Fatal("app.yaml contains [[ or ]], which the test renderer would execute as template syntax")
+	}
 	var translated strings.Builder
 	for i, line := range strings.SplitAfter(source, "\n") {
 		rest := manifestAction.ReplaceAllString(line, "")
