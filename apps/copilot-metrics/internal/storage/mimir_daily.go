@@ -88,16 +88,7 @@ func (c *BigQueryClient) ReplaceMimirDay(ctx context.Context, day time.Time, row
 	if err := waitJob(ctx, l.Run); err != nil {
 		return fmt.Errorf("load scratch table: %w", err)
 	}
-	cols := make([]string, len(MimirDailySchema))
-	for i, f := range MimirDailySchema {
-		cols[i] = f.Name
-	}
-	colList := strings.Join(cols, ", ")
-	target := "`" + c.projectID + "." + c.dataset + "." + mimirDailyName + "`"
-	q := c.Client.Query("BEGIN TRANSACTION;\n" +
-		"DELETE FROM " + target + " WHERE day = @day;\n" +
-		"INSERT INTO " + target + " (" + colList + ") SELECT " + colList + " FROM `" + c.projectID + "." + c.dataset + "." + scratch.TableID + "`;\n" +
-		"COMMIT TRANSACTION;")
+	q := c.Client.Query(replaceDaySQL(c.projectID+"."+c.dataset, scratch.TableID))
 	q.Parameters = []bigquery.QueryParameter{{Name: "day", Value: civil.DateOf(day)}}
 	if err := waitJob(ctx, q.Run); err != nil {
 		return fmt.Errorf("swap day: %w", err)
@@ -106,6 +97,21 @@ func (c *BigQueryClient) ReplaceMimirDay(ctx context.Context, day time.Time, row
 		slog.Warn("Could not drop scratch table; it expires in 6 h", "table", scratch.TableID, "error", err)
 	}
 	return nil
+}
+
+// replaceDaySQL deletes the day and inserts the scratch rows in one
+// transaction, so rerunning a day replaces it instead of duplicating it.
+func replaceDaySQL(dataset, scratchTable string) string {
+	cols := make([]string, len(MimirDailySchema))
+	for i, f := range MimirDailySchema {
+		cols[i] = f.Name
+	}
+	colList := strings.Join(cols, ", ")
+	target := "`" + dataset + "." + mimirDailyName + "`"
+	return "BEGIN TRANSACTION;\n" +
+		"DELETE FROM " + target + " WHERE day = @day;\n" +
+		"INSERT INTO " + target + " (" + colList + ") SELECT " + colList + " FROM `" + dataset + "." + scratchTable + "`;\n" +
+		"COMMIT TRANSACTION;"
 }
 
 func waitJob(ctx context.Context, run func(context.Context) (*bigquery.Job, error)) error {
