@@ -104,6 +104,8 @@ export async function GET(
 
 ### 3. Test
 
+Use the repo's own test runner and mocking setup. The example uses Vitest.
+
 ```typescript
 // src/app/api/{{ressurs}}/route.test.ts
 import { GET, POST } from "./route";
