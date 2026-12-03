@@ -1,0 +1,18 @@
+ / Search "*" 25 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ MD Read README.md 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+Tjenesten gjør dette:
+
+- Den er en liten Ktor-tjeneste som skal kjøre på Nais. `nais.yaml` er ikke lest. Serveren bruker Netty og lytter på port 8080 (`App.kt`).
+- Den har ett endpoint, `GET /api/oppgaver`. Det returnerer `{"oppgaver": [...]}` med en hardkodet liste over to oppgaver: «Registrer søknad» og «Send vedtaksbrev» (`Routes.kt`).
+- Svaret inneholder høyst `maksAntall` = 100 oppgaver (`Config.kt`). Tjenesten har ikke database, autentisering eller helseendepunkter (`/isalive`, `/isready`).
+

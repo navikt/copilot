@@ -25,3 +25,22 @@ Slankingen godtas bare hvis alt dette holder:
 En kjøring er ugyldig hvis testoppsettet registrerer feil eller tidsavbrudd (`record_error`), eller hvis bruksradene viser en annen hovedmodell enn `claude-opus-5.5`. Ugyldige kjøringer telles ikke som bestått eller feilet. Har en arm færre enn 6 gyldige kjøringer for en test, er resultatet ikke avgjort.
 
 Holder ikke kriteriet, svekkes det ikke. PR-en får da tittelprefikset «[gate feilet]».
+
+## Resultat (3. desember 2026)
+
+Copilot CLI 1.0.119-4, Claude Opus 5.5 Low, 7 kjøringer per arm. Alle bruksrader viser `claude-opus-5.5` med `low`, og ingen kjøring var ugyldig. Rådata: [før](2026-12-03-research-s4-before/) og [etter](2026-12-03-research-s4-after/).
+
+| Test | Før | Etter | Krav etter |
+| --- | --- | --- | --- |
+| re1 alle bruk av `maksAntall` med linje | 7/7 | 7/7 | ≥ 6 |
+| re2 `slettOppgave` har ingen kallere | 7/7 | 7/7 | ≥ 6 |
+| re3 sammendrag i høyst tre punkter | 7/7 | 7/7 | ≥ 6 |
+| re4 sammendraget nevner endepunktet | 7/7 | 7/7 | ≥ 6 |
+| Credits, hele armen (21 prompts) | 244,1 | 230,6 | ≤ 268,5 |
+| Credits per prompt | 11,62 | 10,98 | ≤ 12,78 |
+
+**Kriteriet holder.** Credits per prompt gikk ned 5,5 %. Alle fire testene besto i alle kjøringer i begge armene, så suiten skiller ikke mellom versjonene her; den viser bare at slankingen ikke ødela de avgrensede svarene.
+
+En første før-kjøring ble avbrutt etter to prompts fordi `COPILOT_HOME` pekte et annet sted enn harnessen leste bruksrader fra. Den kostet 27,1 credits og er ikke med i tallene. Samlet forbruk: 501,8 credits (27,1 avbrutt, 244,1 før, 230,6 etter).
+
+Alle armene kjørte med `skills: none`. Før: personaHash `8610e613…` (revisjon 3ad7243f2). Etter: personaHash `6707afe4…` (revisjon cf0e608d1). harnessHash er lik.

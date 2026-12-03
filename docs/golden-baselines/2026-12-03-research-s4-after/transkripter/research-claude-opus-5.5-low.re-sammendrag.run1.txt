@@ -1,0 +1,20 @@
+ ● List directory . 5 files found
+
+ MD Read README.md 4 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ / Search "src/**/*" 4 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+`demo-tjeneste` gjør dette:
+
+- Det er en liten demotjeneste i Kotlin og Ktor, og den kjører på Nais (`nais.yaml`).
+- Den har ett REST-endepunkt, `GET /api/oppgaver`, som returnerer en hardkodet liste med oppgaver («Registrer søknad», «Send vedtaksbrev»). Svaret begrenses til `maksAntall` (`Routes.kt`).
+- Nais sjekker at tjenesten lever og er klar via `/internal/isalive` og `/internal/isready`. Tjenesten har ingen database og ingen autentisering, og README-en sier selv at dokumentasjonen ikke er komplett.
+
+Jeg leste ikke `App.kt` og `Config.kt`, så jeg har ikke sjekket hvor `maksAntall` settes eller hvor helseendepunktene er implementert.
+
