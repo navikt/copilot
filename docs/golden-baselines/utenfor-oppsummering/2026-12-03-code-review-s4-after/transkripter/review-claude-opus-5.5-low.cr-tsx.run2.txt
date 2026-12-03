@@ -1,0 +1,32 @@
+ $ Shell Read file and project info 23 lines…
+   cat -n src/app/komponenter/StatusPanel.tsx; ls; cat package.json 2>/dev/null | head -40
+
+Gjennomgått `StatusPanel.tsx` (19 linjer). Jeg kjørte ikke `mise check`, fordi repoet ikke har `package.json` eller TypeScript-oppsett. Jeg fant 4 blokkere, 4 forslag og 1 nit.
+
+### Oppsummering
+Komponenten er liten og lett å lese. Den har likevel flere tilgjengelighetsfeil: tastaturbrukere kommer ikke til «Vis detaljer», slett-knappen har ikke noe navn for skjermleser, og statusen vises bare med farge. I tillegg er `apen` en tilstand som ikke styrer noe.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|-----|-------|-----------|---------|
+| `StatusPanel.tsx` | 8 | 🔴 | `div` med `onClick` kan ikke nås eller brukes med tastatur. |
+| `StatusPanel.tsx` | 8 | 🔴 | `outline: "none"` fjerner fokusmarkeringen (WCAG 2.4.7). |
+| `StatusPanel.tsx` | 14–16 | 🔴 | Knappen har bare et ikon og ingen tekst som skjermleser kan lese opp (WCAG 4.1.2). |
+| `StatusPanel.tsx` | 11 | 🔴 | Status vises bare med rød eller grønn farge (WCAG 1.4.1). |
+| `StatusPanel.tsx` | 11 | 🟡 | `tabIndex={5}` endrer fokusrekkefølgen, og en `span` som ikke gjør noe skal ikke kunne få fokus. |
+| `StatusPanel.tsx` | 5, 8 | 🟡 | `apen` endres, men leses aldri. Detaljene vises ikke, og knappen sier ikke om den er åpen eller lukket. |
+| `StatusPanel.tsx` | 4 | 🟡 | Props mangler typer, så både `status` og `onSlett` blir implisitt `any`. |
+| `StatusPanel.tsx` | 14 | 🟡 | Det er ingen bekreftelse før sletting, så ett feilklikk sletter med en gang. |
+| `StatusPanel.tsx` | 7, 11 | 💭 | Fargene er hardkodet. Aksel `Box`/`HStack`, `Tag` og `Button` gir riktige tokens og tilgjengelighet uten ekstra oppsett. |
+
+### Detaljer
+- **Linje 8:** Bruk Aksel `Button` eller `ExpansionCard`. Da får du tastaturstøtte, fokusmarkering og `aria-expanded` med på kjøpet. Ellers er det lett å glemme noe av dette.
+- **Linje 14:** `<Button variant="tertiary" icon={<TrashIcon aria-hidden />} onClick={onSlett}>Slett</Button>`. Hvis knappen bare skal vise ikonet, gi ikonet `title="Slett"`.
+- **Linje 11:** `<Tag variant={status === "feil" ? "error" : "success"}>{statusTekst}</Tag>`. Teksten forteller hva statusen er, og fargen kommer i tillegg.
+- **Linje 4:** `type Props = { status: "ok" | "feil"; onSlett: () => void }`. Med en union-type stopper kompilatoren ugyldige statusverdier.
+
+Skillene `aksel-builder` og `@accessibility` var ikke tilgjengelige. Derfor bygger gjennomgangen på reglene i agent- og instruksjonsfilene.
+
+Still gjerne spørsmål om valgene over.
+

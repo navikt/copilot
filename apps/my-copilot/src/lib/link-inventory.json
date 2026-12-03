@@ -42,6 +42,14 @@
     "sources": ["apps/my-copilot/src/app/(nb)/admin/page.tsx"],
     "anchors": {}
   },
+  "/admin/budsjett": {
+    "sources": [
+      "apps/my-copilot/src/app/(nb)/admin/budsjett/page.tsx",
+      "apps/my-copilot/src/app/(nb)/admin/kostnad/page.tsx",
+      "apps/my-copilot/src/app/(nb)/admin/page.tsx"
+    ],
+    "anchors": {}
+  },
   "/admin/kostnad": {
     "sources": [
       "apps/my-copilot/src/app/(nb)/admin/kostnad/page.tsx",

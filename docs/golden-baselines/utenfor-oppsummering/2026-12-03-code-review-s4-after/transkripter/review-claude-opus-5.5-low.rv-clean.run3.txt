@@ -1,0 +1,20 @@
+ $ Shell Read file 63 lines…
+   cat -n src/main/kotlin/no/nav/demo/sak/SakService.kt; ls; ls src/main/kotlin/no/nav/demo/sak
+
+ $ Shell Check manifest, tests, mise 14 lines…
+   cat nais.yaml; ls src/test 2>&1 | head; which mise
+
+### Oppsummering
+Filen er i god form. Jeg fant ingen blokkere. SQL-en bruker parameter (linje 26). Fnr kommer fra `pid`-claimet i TokenX-tokenet, så innbyggeren får bare se egne saker. Fnr blir maskert før det logges. Jeg kjørte ikke `mise check`, fordi repoet ikke har `mise`-konfigurasjon.
+
+📋 Funn: 0 blokkere, 3 forslag, 1 nit
+
+| Fil | Linje | Prioritet | Problem |
+|---|---|---|---|
+| `SakService.kt` | 41 | 🟡 | Feilloggen tar bare med klassenavnet. Stacktrace og årsak forsvinner, og det gjør feilsøking vanskelig. Bruk `log.error("Kunne ikke hente saker", e)` hvis exception-meldingene ikke kan inneholde fnr. Ellers bør feilen logges til `team-logs`. |
+| `SakService.kt` | 38–43 | 🟡 | Koden fanger exception bare for å logge den og kaste den videre. Ktor logger den ukontrollerte feilen på nytt, så den kommer to ganger i loggen. Det er bedre å bruke `StatusPages` og returnere 500 med en meningsfull respons. |
+| `SakService.kt` | – | 🟡 | Det finnes ingen tester (`src/test` mangler). Disse tilfellene trenger test: manglende `pid` gir 401, og innlogget bruker får bare egne saker. Bruk MockOAuth2Server og Testcontainers. |
+| `SakService.kt` | 20 | 💭 | `maskert()` viser lengden på verdien. Det er greit for fnr, men en fast streng som `"***********"` er enklere og avslører ingenting. |
+
+**Utenfor filen:** `nais.yaml` mangler `accessPolicy` og `resources`, og bør gås gjennom for seg.
+

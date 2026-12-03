@@ -4,6 +4,24 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner, pro
 
 ## 2026-12-03
 
+### research-agent er slanket
+
+- **`@research-agent`**: Gikk fra 380 til 131 linjer. Metode, oppskrifter for vanlige spørsmål, dybdenivåer og svarformat er samlet i korte lister; ingen regler er fjernet. Verktøynavnene fra VS Code (`semantic_search`, `grep_search`, `file_search`, `list_code_usages`, `read_file`, `fetch_webpage`, `runSubagent` med flere) er byttet til verktøyene agenten faktisk har: `read`, `grep`, `glob`, `web_fetch` og `github/*`. `nav-pilot sync` henter den nye fila.
+
+### code-review er slanket
+
+- **`@code-review`-agenten**: Gikk fra 270 til 241 linjer. De harde reglene står fortsatt i agenten. Kodeeksemplene er erstattet av korte regler og henvisninger: SQL og logger til `references/nav-security-reference.md` i `security-review`-skillen, Go-feilhåndtering til `go-patterns`, SHA-pinning til `github-actions`-instruksjonen. Nye linjer: forkastede feil (`result, _ :=`) i Go er et funn, og actions-låsefila (`actions.lock`) godtas for actions den dekker; gjenbrukbare workflows fra andre repoer trenger fortsatt full SHA og container-images `@sha256:`-digest. Agentnavnene i tabellen er rettet (`@security-champion`, `@accessibility`, `@aksel`), og `run_in_terminal` er byttet til `execute`. Mangler en skill, sier agenten hvilken.
+
+### database-instruksjonen er slanket og eneste kilde
+
+- **`database`-instruksjonen**: Gikk fra 338 til 83 linjer. Alle databaseregler står nå her og bare her: navngiving, aldri endre en migrering, `CONCURRENTLY` i egen migrering, poolstørrelse, `EXPLAIN` og testing. Instruksjonen er ikke lenger låst til Flyway: bruk migreringsverktøyet repoet har. Eksempler er flyttet til `flyway-migration` (ny `references/schema-patterns.md`), og spørringsmønstre ligger i `postgresql-review`.
+- **`flyway-migration` og `postgresql-review`**: Gjentok regler fra instruksjonen. Nå peker de dit og beholder eksemplene. `nav-pilot sync` henter de nye filene (del av #3183).
+
+### Observability, API-design og tilgjengelighet følger repoets bibliotekvalg
+
+- **`observability-setup`- og `api-design`-skillene**: Micrometer, OpenTelemetry-API-et og springdoc-openapi er eksempler, ikke standard. Samme regel som i Kotlin og Go: følg bibliotekene repoet allerede har, og velg sammen med teamet for en ny tjeneste. `/metrics`, JSON-logg og OTel-autoinstrumenteringen i Nais står fast.
+- **`@accessibility`-agenten og `nextjs-api-route`-prompten**: Bruk repoets egen testløper. axe er fortsatt tilgjengelighetssjekken (#3184).
+
 ### Oppstartsfeil viser årsaken
 
 - **Telemetri**: `nav_pilot_launch_error_total` har fått etiketten `exit_group` med en grov gruppe for hvordan klienten avsluttet (`exit_1`, `exit_2`, `exit_126`, `exit_127`, `exit_other`, `start_failed`, ellers `na`). For opencode-økter er `shutdown_type` nå denne gruppen, eller `routine` og `signal`, i stedet for alltid `unset`. Ingen stier eller feilmeldinger sendes (#3230).

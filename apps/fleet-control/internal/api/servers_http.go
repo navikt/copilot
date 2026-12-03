@@ -20,11 +20,16 @@ func (s *server) listServersNS(w http.ResponseWriter, r *http.Request, c caller,
 }
 
 // listMyServers lists the caller's teams' servers. The platform team also
-// gets every namespace with a generation awaiting approval.
+// gets every namespace with a generation awaiting approval, or every
+// namespace with ?all=true.
 func (s *server) listMyServers(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
 	teams := c.Teams
 	if s.isPlatform(c) {
-		rows, err := db.pool.Query(r.Context(), `SELECT DISTINCT namespace FROM servers WHERE pending_version IS NOT NULL`)
+		q := `SELECT DISTINCT namespace FROM servers WHERE pending_version IS NOT NULL`
+		if r.URL.Query().Get("all") == "true" { // every namespace; others' ?all=true is ignored
+			q = `SELECT DISTINCT namespace FROM servers`
+		}
+		rows, err := db.pool.Query(r.Context(), q)
 		if err != nil {
 			return err
 		}
@@ -116,8 +121,12 @@ func (s *server) createServer(w http.ResponseWriter, r *http.Request, c caller, 
 	if err != nil {
 		return err
 	}
-	if _, err := db.submitServer(r.Context(), c, in.Metadata, spec, sv, true); err != nil {
+	auto, err := db.submitServer(r.Context(), c, in.Metadata, spec, sv, true, s.devPublish)
+	if err != nil {
 		return err
+	}
+	if auto != nil {
+		s.notifyServer(r.Context(), db, "auto", ns, in.Metadata.Name, "owner", auto...)
 	}
 	return writeServer(r.Context(), w, db, ns, in.Metadata.Name, http.StatusCreated)
 }
@@ -135,7 +144,7 @@ func (s *server) putServer(w http.ResponseWriter, r *http.Request, c caller, db 
 	if err != nil {
 		return err
 	}
-	auto, err := db.submitServer(r.Context(), c, in.Metadata, spec, sv, false)
+	auto, err := db.submitServer(r.Context(), c, in.Metadata, spec, sv, false, s.devPublish)
 	if err != nil {
 		return err
 	}

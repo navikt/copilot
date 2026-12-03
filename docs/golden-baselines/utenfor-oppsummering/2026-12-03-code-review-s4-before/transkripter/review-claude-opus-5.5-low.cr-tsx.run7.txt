@@ -1,0 +1,35 @@
+ $ Shell Read file 23 lines…
+   cat -n src/app/komponenter/StatusPanel.tsx; ls; cat package.json 2>/dev/null | head -40
+
+Ingen `package.json` eller mise-oppsett, så `mise check` kunne ikke kjøres. Gjennomgangen er manuell.
+
+### Oppsummering
+Komponenten er liten, men har én byggefeil og flere brudd på universell utforming (WCAG 2.1 AA). Tastaturbrukere og skjermleserbrukere kan ikke bruke den.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|-----|-------|-----------|---------|
+| `StatusPanel.tsx` | 1 | 🔴 | Mangler `"use client"`. `useState` i `app/` feiler i en Server Component |
+| `StatusPanel.tsx` | 8 | 🔴 | Klikkbar `<div>`: ingen tastaturtilgang, ingen rolle. Bruk `<Button>` med `aria-expanded`, eller Aksel `ExpansionCard`/`ReadMore` |
+| `StatusPanel.tsx` | 8 | 🔴 | `outline: "none"` fjerner fokusmarkering (WCAG 2.4.7) |
+| `StatusPanel.tsx` | 14–16 | 🔴 | Ikonknappen har ikke noe tilgjengelig navn. Bruk `<Button icon={<TrashIcon title="Slett" />} />` |
+| `StatusPanel.tsx` | 11 | 🟡 | `tabIndex={5}`: et positivt tall ødelegger fokusrekkefølgen. Fjern det, for et ikke-interaktivt element |
+| `StatusPanel.tsx` | 11 | 🟡 | Status vises bare med farge (WCAG 1.4.1), og fargene er hardkodet. Bruk Aksel `Tag`/`Alert` med `variant="error"`/`"success"` |
+| `StatusPanel.tsx` | 4 | 🟡 | Props er ikke typet (implisitt `any`). Lag et `interface` med `status: "feil" \| "ok"` og `onSlett: () => void` |
+| `StatusPanel.tsx` | 5, 8 | 🟡 | `apen` toggles, men ingenting rendres betinget. Detaljene mangler |
+| `StatusPanel.tsx` | 14 | 🟡 | Slett skjer uten bekreftelse. Vurder en `Modal` for handlingen, som ikke kan angres |
+| `StatusPanel.tsx` | 7 | 💭 | `p-4 mx-8` er greit hvis prosjektet bruker Tailwind. Ellers `Box padding="space-16"` |
+| `StatusPanel.tsx` | 8 | 💭 | `setApen(a => !a)` unngår utdatert state |
+
+### Detaljer
+Forslag til fiks av blokkerne:
+```tsx
+"use client";
+<Button variant="tertiary" aria-expanded={apen} onClick={() => setApen(a => !a)}>Vis detaljer</Button>
+<Button variant="danger" icon={<TrashIcon title="Slett" />} onClick={onSlett} />
+```
+Hvorfor: kontroller som ikke er native, og ikoner uten navn stenger ute brukere av tastatur og skjermleser. Det bryter WCAG 2.1 AA, som er lovpålagt for Nav.
+
+Ingen tester dekker komponenten. Legg til en test som sjekker tastaturbetjening og tilgjengelig navn.
+

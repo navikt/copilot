@@ -36,27 +36,8 @@ func (d *Store) Seed(ctx context.Context, servers []model.Server, source string)
 			return err
 		}
 		for _, s := range servers {
-			var regName *string
-			if s.RegistryName != "" {
-				regName = &s.RegistryName
-			}
-			if _, err := tx.Exec(ctx, `INSERT INTO servers (namespace, name, registry_name, published_version, status) VALUES ($1, $2, $3, 1, 'published')`, s.Namespace, s.Name, regName); err != nil {
-				return fmt.Errorf("insert %s: %w", s.Key(), err)
-			}
-			var registry *string
-			if s.Registry != nil {
-				r := string(s.Registry)
-				registry = &r
-			}
-			var path, target, upstream *string
-			var tools []string
-			enabled := true
-			if r := s.Route; r != nil {
-				path, target, upstream, tools, enabled = &r.Path, &r.Target, &r.UpstreamURL, r.Tools, r.Enabled
-			}
-			if _, err := tx.Exec(ctx, `INSERT INTO server_versions (namespace, name, version, registry, route_path, target, upstream_url, enabled, tools, submitted_by, published_at, approved_via)
-				VALUES ($1, $2, 1, $3::jsonb, $4, $5, $6, $7, $8, 'seed', now(), 'seed')`, s.Namespace, s.Name, registry, path, target, upstream, enabled, tools); err != nil {
-				return fmt.Errorf("insert version %s: %w", s.Key(), err)
+			if err := insertSeeded(ctx, tx, s); err != nil {
+				return err
 			}
 		}
 		detail, err := json.Marshal(map[string]any{"source": source, "servers": len(servers)})
@@ -70,6 +51,71 @@ func (d *Store) Seed(ctx context.Context, servers []model.Server, source string)
 		return nil
 	})
 	return seeded, err
+}
+
+// ImportMissing adds catalogue entries from allowlist.json that are not in
+// the database yet, as published version 1 (owner decision 2026-12-03). It
+// never touches an existing server: a row with the same namespace and name,
+// or the same registry name in any case, is skipped, whatever its status.
+// Routed servers are skipped too, since routes go through approval in
+// /fleet. It returns the registry names it imported.
+func (d *Store) ImportMissing(ctx context.Context, servers []model.Server, source string) ([]string, error) {
+	var imported []string
+	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
+		imported = nil
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", LockKey); err != nil {
+			return err
+		}
+		for _, s := range servers {
+			if s.Route != nil || s.RegistryName == "" {
+				continue
+			}
+			var exists bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM servers WHERE (namespace = $1 AND name = $2) OR lower(registry_name) = lower($3))`,
+				s.Namespace, s.Name, s.RegistryName).Scan(&exists); err != nil {
+				return err
+			}
+			if exists {
+				continue
+			}
+			if err := insertSeeded(ctx, tx, s); err != nil {
+				return err
+			}
+			imported = append(imported, s.RegistryName)
+		}
+		if len(imported) == 0 {
+			return nil
+		}
+		return InsertAudit(ctx, tx, AuditRow{Actor: "seed", Action: "seed_published", Detail: map[string]any{"source": source, "imported": imported}})
+	})
+	return imported, err
+}
+
+// insertSeeded writes s as published version 1, submitted and approved by the seed.
+func insertSeeded(ctx context.Context, tx pgx.Tx, s model.Server) error {
+	var regName *string
+	if s.RegistryName != "" {
+		regName = &s.RegistryName
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO servers (namespace, name, registry_name, published_version, status) VALUES ($1, $2, $3, 1, 'published')`, s.Namespace, s.Name, regName); err != nil {
+		return fmt.Errorf("insert %s: %w", s.Key(), err)
+	}
+	var registry *string
+	if s.Registry != nil {
+		r := string(s.Registry)
+		registry = &r
+	}
+	var path, target, upstream *string
+	var tools []string
+	enabled := true
+	if r := s.Route; r != nil {
+		path, target, upstream, tools, enabled = &r.Path, &r.Target, &r.UpstreamURL, r.Tools, r.Enabled
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO server_versions (namespace, name, version, registry, route_path, target, upstream_url, enabled, tools, submitted_by, published_at, approved_via)
+		VALUES ($1, $2, 1, $3::jsonb, $4, $5, $6, $7, $8, 'seed', now(), 'seed')`, s.Namespace, s.Name, registry, path, target, upstream, enabled, tools); err != nil {
+		return fmt.Errorf("insert version %s: %w", s.Key(), err)
+	}
+	return nil
 }
 
 // Servers returns every server at its published version, revoked ones included.

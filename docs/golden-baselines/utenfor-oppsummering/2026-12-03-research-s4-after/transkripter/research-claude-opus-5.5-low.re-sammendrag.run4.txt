@@ -1,0 +1,18 @@
+ / Search "*" 25 files found
+
+ / Search "**/README*" 1 file found
+
+ MD Read README.md 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ YM Read nais.yaml 12 lines read
+
+- Liten Ktor-tjeneste (Kotlin, Netty, port 8080) som kjører på Nais i namespace `demo` (`nais.yaml`).
+- Har ett endpoint, `GET /api/oppgaver`. Det returnerer en hardkodet liste med oppgaver («Registrer søknad», «Send vedtaksbrev») som JSON. Antallet begrenses av `maksAntall` (`Routes.kt:15-17`).
+- Tjenesten har ingen database og ingen autentisering. `nais.yaml` peker på `/internal/isalive` og `/internal/isready`, men koden har ikke disse endepunktene, så probene vil feile.
+

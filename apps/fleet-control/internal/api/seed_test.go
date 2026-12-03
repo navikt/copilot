@@ -37,24 +37,27 @@ func TestSeedRealFiles(t *testing.T) {
 				byKey[s.Key()] = s
 			}
 
-			var doc struct{ Servers []json.RawMessage }
+			// Every allowlist.json name must reach fleet-control, or the
+			// registry loses it when it serves the fleet-control snapshot.
+			var doc struct {
+				Servers []struct{ Name string }
+			}
 			if err := json.Unmarshal(allowlist, &doc); err != nil {
 				t.Fatal(err)
 			}
-			registry := 0
+			seeded := map[string]bool{}
 			for _, s := range servers {
 				if s.Registry != nil {
-					registry++
+					seeded[s.RegistryName] = true
 				}
 			}
-			gateway := 0
-			for _, raw := range doc.Servers {
-				if strings.Contains(string(raw), gatewayRemotePrefix) {
-					gateway++
+			for _, e := range doc.Servers {
+				if !seeded[e.Name] {
+					t.Errorf("allowlist entry %s is not seeded", e.Name)
 				}
 			}
-			if gateway == 0 || registry != gateway {
-				t.Errorf("seeded %d registry entries, allowlist has %d gateway entries", registry, gateway)
+			if len(seeded) != len(doc.Servers) {
+				t.Errorf("seeded %d registry entries, allowlist has %d", len(seeded), len(doc.Servers))
 			}
 
 			onboarding := byKey["copilot/onboarding"]
@@ -67,13 +70,9 @@ func TestSeedRealFiles(t *testing.T) {
 			if !strings.Contains(string(onboarding.Registry), gatewayRemotePrefix+"/mcp/copilot/onboarding") {
 				t.Error("gateway remote must be kept")
 			}
-			for _, s := range servers {
-				if s.Registry != nil && !strings.Contains(string(s.Registry), gatewayRemotePrefix) {
-					t.Errorf("%s: only fleet-gateway entries are seeded", s.Key())
-				}
-			}
-			if _, ok := byKey["copilot/figma-mcp"]; ok {
-				t.Error("non-gateway entry figma-mcp must not be seeded")
+			figma := byKey["copilot/figma-mcp"]
+			if figma.RegistryName != "com.figma/figma-mcp" || figma.Route != nil {
+				t.Errorf("catalogue entry figma-mcp must be seeded registry-only in namespace copilot: %+v", figma)
 			}
 			if _, ok := byKey["copilot/test"]; env == "dev" && !ok {
 				t.Error("pilot route test must still be seeded")
@@ -102,8 +101,8 @@ func TestSeedRejectsBadInput(t *testing.T) {
 	if err != nil {
 		t.Fatalf("baseline must pass: %v", err)
 	}
-	if len(servers) != 1 || servers[0].Key() != "copilot/a" {
-		t.Errorf("non-gateway allowlist entry must not be seeded: %+v", servers)
+	if len(servers) != 2 || servers[0].Key() != "copilot/a" || servers[1].Key() != "copilot/b" || servers[1].Route != nil {
+		t.Errorf("non-gateway allowlist entry must be seeded registry-only: %+v", servers)
 	}
 	cases := map[string]struct{ routes, list []byte }{
 		"public upstream":  {route("  - route: /mcp/copilot/a\n    team: copilot\n    target: dev-gcp:copilot:a\n    upstream_url: https://evil.example.com/\n    tools: [x]\n"), okList},

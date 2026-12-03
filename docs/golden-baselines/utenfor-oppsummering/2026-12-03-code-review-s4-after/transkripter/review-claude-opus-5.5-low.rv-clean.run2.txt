@@ -1,0 +1,22 @@
+ $ Shell Read file 63 lines…
+   cat -n src/main/kotlin/no/nav/demo/sak/SakService.kt; ls; ls src/main/kotlin/no/nav/demo/sak/
+
+ $ Shell List files, tools 9 lines…
+   find src -type f; which mise gradle
+
+### Oppsummering
+Jeg fant ingen blokkerende feil i filen. SQL-en bruker parametere. Fnr hentes fra `pid`-claimet i TokenX-tokenet, så brukeren får bare sine egne saker. Fnr maskeres før det logges, og feil logges uten personopplysninger.
+
+`mise check` ble ikke kjørt fordi repoet ikke har noen `mise`-konfigurasjon. Det finnes heller ingen tester i repoet.
+
+### Funn (0 blokkerende, 3 forslag, 1 nit)
+
+| Fil | Linje | Prioritet | Problem |
+|---|---|---|---|
+| `SakService.kt` | 41 | 🟡 | Loggen tar bare med klassenavnet til exceptionen. Stacktrace og årsak forsvinner, og det gjør feilsøking i prod vanskelig. Bruk `log.error("Kunne ikke hente saker", e)`, men sjekk først at exception-meldinger fra databasen ikke kan inneholde fnr. Er du usikker, logg `e.javaClass` sammen med `e.cause?.javaClass`. |
+| `SakService.kt` | 38–43 | 🟡 | `try/catch` som bare logger og kaster videre gir dobbel logging hvis Ktor sin `StatusPages` også logger feilen. Velg ett sted å logge. |
+| `SakService.kt` | – | 🟡 | Det finnes ingen tester. Disse tilfellene bør dekkes: token uten `pid` gir 401, brukeren ser bare sine egne saker, og en databasefeil gir 500. Bruk `MockOAuth2Server` og Testcontainers. |
+| `SakService.kt` | 20 | 💭 | `maskert()` er en offentlig extension på hele `String`, og navnet sier ikke at den gjelder fnr. Gjør den `private` eller `internal`. Hele maskeringen kan også droppes: når fnr alltid gir `***********`, tilfører logglinjen lite. |
+
+🔴 Rød sone: tilgangskontrollen i linje 50–55 hviler på at `pid` kommer fra et validert TokenX-token. Sjekk at `authenticate("tokenx")` i `App.kt` validerer `iss`, `aud`, signatur og utløpstid.
+

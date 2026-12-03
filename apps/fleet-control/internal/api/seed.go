@@ -135,8 +135,9 @@ func parseRoutes(cluster string, raw []byte) ([]model.Server, error) {
 // parseAllowlist reads apps/mcp-registry/allowlist.json. Entries stay as the
 // public JSON they are today, except that remotes on internal hosts other than
 // fleet-gateway are dropped (owner decision on #2334). Entries without a
-// fleet-gateway remote are skipped: they live only in the catalogue
-// (owner decision 2026-11-25).
+// fleet-gateway remote are kept as registry-only servers in namespace
+// copilot, the team that reviews allowlist.json, so fleet-control can serve
+// the whole catalogue (owner decision 2026-12-03, replacing 2026-11-25).
 func parseAllowlist(raw []byte) ([]model.Server, error) {
 	var doc struct {
 		Servers []json.RawMessage `json:"servers"`
@@ -152,9 +153,6 @@ func parseAllowlist(raw []byte) ([]model.Server, error) {
 		s, err := parseRegistryEntry(rawEntry)
 		if err != nil {
 			return nil, fmt.Errorf("allowlist server[%d]: %w", i, err)
-		}
-		if s.GatewayPath == "" {
-			continue
 		}
 		out = append(out, s)
 	}
