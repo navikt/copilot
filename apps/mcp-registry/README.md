@@ -8,7 +8,7 @@ Public registry service for Nav-approved MCP servers, implementing the [MCP Regi
 
 Dev and prod serve the [fleet-control snapshot](#fleet-control-source). Manage catalogue entries in [Fleet](#adding-servers).
 
-The write API (`POST /api/v1/entries`) was removed 2026-12-03 (#3361). The app no longer touches a database. The Nais Postgres instance (`.nais/postgres.yaml`, `spec.uses.postgres`) is still provisioned and holds the old tables; removing it is a separate decision.
+The write API (`POST /api/v1/entries`) was removed 2026-12-03 (#3361). The app opens the Nais Postgres instance only to purge audit rows and submitter idents older than 90 days (retention from #2092); it logs failures and serves reads without it. The instance (`.nais/postgres.yaml`, `spec.uses.postgres`) is still provisioned and holds the old tables; dropping them or the instance is a separate decision (#3372).
 
 
 ## fleet-control source
