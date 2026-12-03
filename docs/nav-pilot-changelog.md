@@ -4,6 +4,12 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner, pro
 
 ## 2026-12-03
 
+### Docker- og ytelsesinstruksjonene er slanket
+
+- **`docker`- og `performance`-instruksjonene**: Gikk fra 271 og 449 til 79 og 123 linjer. De harde reglene står fortsatt i fila. Eksemplene er flyttet: Dockerfiler per stack til `nais`-skillen (`references/dockerfile-examples.md`) og Next.js-eksempler til `aksel-builder` (`references/nextjs-performance.md`).
+- **Poolregelen der koden skrives**: `database`-instruksjonen lastes bare for migreringsfiler. Derfor står poolregelen nå også på én linje i `postgresql-review`, `flyway-migration` og `performance`, med henvisning til detaljene.
+- **Rettet råd**: `cache: "force-cache"` ble beskrevet som cache for én forespørsel. Den bruker Data Cache og gjenbrukes på tvers av forespørsler.
+
 ### research-agent er slanket
 
 - **`@research-agent`**: Gikk fra 380 til 131 linjer. Metode, oppskrifter for vanlige spørsmål, dybdenivåer og svarformat er samlet i korte lister; ingen regler er fjernet. Verktøynavnene fra VS Code (`semantic_search`, `grep_search`, `file_search`, `list_code_usages`, `read_file`, `fetch_webpage`, `runSubagent` med flere) er byttet til verktøyene agenten faktisk har: `read`, `grep`, `glob`, `web_fetch` og `github/*`. `nav-pilot sync` henter den nye fila.

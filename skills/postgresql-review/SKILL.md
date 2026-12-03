@@ -186,7 +186,7 @@ HikariDataSource().apply {
         ?: "jdbc:postgresql://${System.getenv("DB_HOST")}:5432/${System.getenv("DB_DATABASE")}"
     username = System.getenv("DB_USERNAME")
     password = System.getenv("DB_PASSWORD")
-    maximumPoolSize = 5       // Start low; rule in database.instructions.md
+    maximumPoolSize = 5       // Start low: max replicas (HPA max + rollout surge) × pool size < max_connections, with margin (detail: database.instructions.md)
     minimumIdle = 1
     connectionTimeout = 10_000
     idleTimeout = 300_000
@@ -201,7 +201,7 @@ HikariDataSource().apply {
 -- Add column with default (PostgreSQL 11+ — instant, no rewrite)
 ALTER TABLE stor_tabell ADD COLUMN ny_kolonne BOOLEAN DEFAULT false;
 
--- Create index without locking the table (in its own migration)
+-- Create index without locking the table: own migration, no BEGIN/COMMIT, drop the invalid index on failure
 CREATE INDEX CONCURRENTLY idx_ny ON stor_tabell(ny_kolonne);
 
 -- Batch update (avoid long transaction)
@@ -216,7 +216,7 @@ UPDATE stor_tabell SET ny_kolonne = true WHERE id BETWEEN $1 AND $2;
 - [ ] Are we avoiding `SELECT *` in production code?
 - [ ] Do we have `LIMIT` on queries that can return many rows?
 - [ ] Are JSONB columns indexed with GIN?
-- [ ] Does pool size follow the connection pool rule in `database.instructions.md`?
+- [ ] Does pool size follow max replicas (HPA max + rollout surge) × pool size < max_connections, with margin? (detail: `database.instructions.md`)
 - [ ] Do migrations follow `database.instructions.md` (each `CONCURRENTLY` index in its own migration)?
 
 ## Review contract
