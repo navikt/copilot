@@ -9,6 +9,11 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner, pro
 - **`kafka`- og `nav-troubleshoot`-skillene**: Rådene brukte `kubectl exec ... env/ls/wget`, som feiler på Navs minimale images uten skall. Nå leses nøkkelnavn fra podspesifikasjonen og secreten (bare navn, aldri verdier), monteringer fra `kubectl describe pod`, og JWKS hentes med `curl` fra egen maskin. Trengs nettverket til poden, brukes `kubectl debug` med en midlertidig container (#3178).
 - **`@worker`, `@local-worker` og `aksel-builder`**: Beskrivelsene er oversatt til norsk. Ordene som styrer valg av agent og skill (Aksel, `@navikt/ds-`, Figma, Tailwind) er beholdt (#3178).
 
+### Observability, API-design og tilgjengelighet følger repoets bibliotekvalg
+
+- **`observability-setup`- og `api-design`-skillene**: Micrometer, OpenTelemetry-API-et og springdoc-openapi er eksempler, ikke standard. Samme regel som i Kotlin og Go: følg bibliotekene repoet allerede har, og velg sammen med teamet for en ny tjeneste. `/metrics`, JSON-logg og OTel-autoinstrumenteringen i Nais står fast.
+- **`@accessibility`-agenten og `nextjs-api-route`-prompten**: Bruk repoets egen testløper. axe er fortsatt tilgjengelighetssjekken (#3184).
+
 ### Oppstartsfeil viser årsaken
 
 - **Telemetri**: `nav_pilot_launch_error_total` har fått etiketten `exit_group` med en grov gruppe for hvordan klienten avsluttet (`exit_1`, `exit_2`, `exit_126`, `exit_127`, `exit_other`, `start_failed`, ellers `na`). For opencode-økter er `shutdown_type` nå denne gruppen, eller `routine` og `signal`, i stedet for alltid `unset`. Ingen stier eller feilmeldinger sendes (#3230).

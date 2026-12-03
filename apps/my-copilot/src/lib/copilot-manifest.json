@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-03T10:52:50.533Z",
+  "generatedAt": "2026-12-03T11:42:56.120Z",
   "items": [
     {
       "id": "accessibility-agent",
@@ -11,7 +11,7 @@
       "filePath": ".github/agents/accessibility.agent.md",
       "repoPath": "agents/accessibility.agent.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/agents/accessibility.agent.md",
-      "contentHash": "58c52471139c6f721e6f951f96e007b4178e559a0ce796573ac5315ceb5aac72",
+      "contentHash": "195f7a4010029960e3c40193d46c05600f999cc4e086a180ffba1e427d4f80de",
       "installUrl": "/install/agent?url=vscode%3Achat-agent%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fagents%2Faccessibility.agent.md",
       "insidersInstallUrl": "/install/agent?url=vscode-insiders%3Achat-agent%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fagents%2Faccessibility.agent.md",
       "tools": [
@@ -821,7 +821,7 @@
       "filePath": ".github/prompts/nextjs-api-route.prompt.md",
       "repoPath": "prompts/nextjs-api-route.prompt.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/prompts/nextjs-api-route.prompt.md",
-      "contentHash": "f5344c834c5fb49269251a038ef94913557175a179254683df817204b7e621e6",
+      "contentHash": "2dc3b20e881cb51142398b2470188be8bbb99db39b517d6b4988daea0f74f3e7",
       "installUrl": "/install/prompt?url=vscode%3Achat-prompt%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fprompts%2Fnextjs-api-route.prompt.md",
       "insidersInstallUrl": "/install/prompt?url=vscode-insiders%3Achat-prompt%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fprompts%2Fnextjs-api-route.prompt.md",
       "invocation": "#nextjs-api-route",
@@ -937,7 +937,7 @@
       "filePath": "skills/api-design/SKILL.md",
       "repoPath": "skills/api-design/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/api-design/SKILL.md",
-      "contentHash": "6b1fc743f43765606c960e821d8fc6cc231b2c10f5f2e478ec6bf512725b151a",
+      "contentHash": "b2f9172d73df48911a9b7fd80900671346e2b28d58b82824a7c72413c8728fbb",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["api", "rest", "design", "openapi", "error-handling"],
@@ -1589,7 +1589,7 @@
       "filePath": "skills/observability-setup/SKILL.md",
       "repoPath": "skills/observability-setup/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/observability-setup/SKILL.md",
-      "contentHash": "651f11257edd7d710cbe7a739485dcf3c793e2e3f397314e1fba0d54bbdb590f",
+      "contentHash": "da64f8e90af58c57d63e7ad16569e1108db88a1b5ac0aeb924a3151e686a1cac",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["prometheus", "opentelemetry", "health", "metrics"],
