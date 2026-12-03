@@ -34,7 +34,7 @@ export default async function AdminPage() {
     const me = await fleetApi.whoami();
     if (!me.teams.includes(PLATFORM_TEAM)) return null;
     const [servers, pending] = await Promise.all([
-      fleetApi.myServers().then((l) => l.items),
+      fleetApi.allServers().then((l) => l.items),
       fleetApi.pending().then((l) => l.items),
     ]);
     const waiting = servers.filter((s) => s.status.pending);

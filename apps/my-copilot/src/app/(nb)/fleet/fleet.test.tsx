@@ -1096,7 +1096,7 @@ describe("/fleet/admin", () => {
   const platform = (extra: Record<string, unknown> = {}) =>
     stub({
       [`${API}/whoami`]: { name: "A123456", oid: "x", teams: ["copilot"] },
-      [`${API}/mcpservers`]: { items: [server()] },
+      [`${API}/mcpservers?all=true`]: { items: [server()] },
       [`${API}/agentprofiles?awaitingApprovalBy=me`]: {
         items: [ours(), profile({ granted: false, contentHash: "c2" })],
       },
@@ -1115,7 +1115,7 @@ describe("/fleet/admin", () => {
   it("is 404 for anyone outside team copilot, before any list is fetched", async () => {
     await expect(page()).rejects.toThrow("NEXT_NOT_FOUND");
     const urls = vi.mocked(fetch).mock.calls.map((c) => String(c[0]));
-    expect(urls.some((u) => u.endsWith(`${API}/mcpservers`) || u.includes("awaitingApprovalBy"))).toBe(false);
+    expect(urls.some((u) => u.includes(`${API}/mcpservers`) || u.includes("awaitingApprovalBy"))).toBe(false);
   });
 
   it("offers «Gi tilgang» only on team copilot's own MCP servers; others link to the profile", async () => {
@@ -1129,7 +1129,10 @@ describe("/fleet/admin", () => {
   });
 
   it("says nothing waits when nothing does", async () => {
-    platform({ [`${API}/mcpservers`]: { items: [] }, [`${API}/agentprofiles?awaitingApprovalBy=me`]: { items: [] } });
+    platform({
+      [`${API}/mcpservers?all=true`]: { items: [] },
+      [`${API}/agentprofiles?awaitingApprovalBy=me`]: { items: [] },
+    });
     await page();
     expect(screen.getByText("Ingenting venter på team copilot nå.")).toBeInTheDocument();
   });
@@ -1141,7 +1144,7 @@ describe("/fleet/admin", () => {
   });
 
   it("links to the page from the side menu for team copilot only", async () => {
-    platform();
+    platform({ [`${API}/mcpservers`]: { items: [server()] } });
     nav.path = "/fleet/godkjenning";
     const { container } = render(await (await import("./godkjenning/page")).default(sp("copilot")));
     const menu = within(container.querySelector('nav[aria-label="Fleet"]') as HTMLElement);
