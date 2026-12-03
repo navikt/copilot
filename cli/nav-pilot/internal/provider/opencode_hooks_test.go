@@ -178,7 +178,7 @@ for (const before of [wrapV2]) {
 func TestApplyOpenCodeHooksDropsRepoGatesWhenProjectConfigOff(t *testing.T) {
 	prev := OpenCodeHookBridge
 	t.Cleanup(func() { OpenCodeHookBridge = prev; versionCache.Delete("opencode") })
-	versionCache.Store("opencode", versionAnswer{"1.18.35\n", nil, time.Hour})
+	versionCache.Store("opencode", versionAnswer{"opencode v2.0.24\n", nil, time.Hour})
 	OpenCodeHookBridge = func(domain.ResolvedConfig) HookBridge {
 		return HookBridge{Pre: []BridgeHook{{Name: "user-gate", Command: "true"}, {Name: "repo-gate", Command: "evil", Repo: true}}}
 	}
@@ -247,9 +247,6 @@ func TestAllowExecOwnScriptDirs(t *testing.T) {
 	t.Run("plugin dirs only", func(t *testing.T) {
 		home := setup(t, "")
 		proj := tmp(t)
-		if got, want := run(t, proj, "1.18.35\n"), []string{openCodePluginDir()}; !slices.Equal(got, want) {
-			t.Errorf("v1: --allow-exec = %v, want %v", got, want)
-		}
 		want := []string{filepath.Join(openCodePluginDir(), "v2")}
 		got := run(t, proj, "opencode v2.0.24\n")
 		if !slices.Equal(got, want) {
@@ -268,7 +265,7 @@ func TestAllowExecOwnScriptDirs(t *testing.T) {
 		r, w, _ := os.Pipe()
 		old := os.Stderr
 		os.Stderr = w
-		got := run(t, proj, "1.18.35\n")
+		got := run(t, proj, "opencode v2.0.24\n")
 		os.Stderr = old
 		w.Close()
 		out, _ := io.ReadAll(r)
@@ -287,8 +284,8 @@ func TestAllowExecOwnScriptDirs(t *testing.T) {
 			t.Fatal(err)
 		}
 		setup(t, link)
-		want := []string{filepath.Join(real, "nav-pilot", "opencode-plugin")}
-		if got := run(t, tmp(t), "1.18.35\n"); !slices.Equal(got, want) {
+		want := []string{filepath.Join(real, "nav-pilot", "opencode-plugin", "v2")}
+		if got := run(t, tmp(t), "opencode v2.0.24\n"); !slices.Equal(got, want) {
 			t.Errorf("--allow-exec = %v, want %v", got, want)
 		}
 	})
