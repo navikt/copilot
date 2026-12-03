@@ -2,9 +2,9 @@ cluster: prod-gcp
 replicas_min: "1"
 replicas_max: "5"
 cpu_threshold: "70"
-cpu_request: 100m
+cpu_request: 20m
 memory_limit: 128Mi
-memory_request: 64Mi
+memory_request: 32Mi
 domain_internal: intern.nav.no
 domain_external: nav.no
 ingresses:
