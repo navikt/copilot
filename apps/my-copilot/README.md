@@ -283,12 +283,12 @@ Each customization in the repo-root `agents/`, `instructions/`, and `skills/` di
 
 ### File placement
 
-| Type         | Pattern                              | Example                       |
-| ------------ | ------------------------------------ | ----------------------------- |
-| Agents       | `agents/<name>.metadata.json`        | `aksel.metadata.json`         |
-| Instructions | `instructions/<name>.metadata.json`  | `nextjs-aksel.metadata.json`  |
-| Skills       | `skills/<name>/metadata.json`        | `nais/metadata.json`          |
-| MCP servers  | `examples` field in `allowlist.json` | See mcp-registry README       |
+| Type         | Pattern                              | Example                      |
+| ------------ | ------------------------------------ | ---------------------------- |
+| Agents       | `agents/<name>.metadata.json`        | `aksel.metadata.json`        |
+| Instructions | `instructions/<name>.metadata.json`  | `nextjs-aksel.metadata.json` |
+| Skills       | `skills/<name>/metadata.json`        | `nais/metadata.json`         |
+| MCP servers  | `examples` field in `allowlist.json` | See mcp-registry README      |
 
 ### Schema
 
