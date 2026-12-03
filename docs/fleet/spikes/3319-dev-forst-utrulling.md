@@ -12,7 +12,7 @@ Leste arbeidsflytene `fleet-control.yaml`, `fleet-gateway.yaml`, `my-copilot.yam
 
 - Slik var det da spiken ble gjort: alle tre rullet til dev og prod likt og samtidig. Jobben `deploy` var én matrise over klyngene uten `needs`, så prod ventet ikke på dev. Siden er det rettet ([#3381](https://github.com/navikt/copilot/pull/3381)): fleet-control, fleet-gateway og my-copilot bruker `deploy-prod-after-dev: true`, og `deploy-prod` har `needs` på `deploy-dev`. Dev før prod er bekreftet på første kjøring.
 - PR-utrulling (`deploy-pr-to-dev` i my-copilot) legger PR-bilder i samme dev-app. Dev-digesten kan derfor byttes etter en test.
-- Forslaget i #3319 var å dele `deploy` i `deploy-dev` og `deploy-prod` med `needs` på dev og en smoke-test, og la `deploy-prod` bruke et GitHub-miljø med beskyttelsesregler. Levert er bare avhengigheten av `deploy-dev`; smoke-test og miljøregler er ikke en jobbavhengighet i dag.
+- Forslaget i #3319 var å dele `deploy` i `deploy-dev` og `deploy-prod` med `needs` på dev og en smoke-test, og la `deploy-prod` bruke et GitHub-miljø med beskyttelsesregler. Levert: `deploy-prod` venter på `deploy-dev` og bruker GitHub-miljøet `prod-gcp`, som bare tillater utrulling fra `main`. Ingen smoke-test eller manuell godkjenning kreves.
 
 ## Tall (kilde: kommentar i #3319)
 
