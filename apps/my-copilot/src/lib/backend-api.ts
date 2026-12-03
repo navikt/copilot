@@ -57,7 +57,7 @@ async function fetchWithTimeout(
   input: RequestInfo | URL,
   init: RequestInit,
   timeoutMs: number,
-  timeoutError: string | Error
+  timeoutMessage: string
 ): Promise<Response> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
@@ -65,8 +65,8 @@ async function fetchWithTimeout(
   try {
     return await fetch(input, { ...init, signal: controller.signal });
   } catch (err) {
-    if (controller.signal.aborted) {
-      throw typeof timeoutError === "string" ? new Error(timeoutError) : timeoutError;
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new Error(timeoutMessage);
     }
     throw err;
   } finally {
@@ -142,7 +142,14 @@ async function doExchangeToken(userToken: string, target: string): Promise<strin
 async function backendRequest<T>(
   path: string,
   userToken: string,
-  { minTimeoutMs = 0, ...options }: RequestInit & { minTimeoutMs?: number } = {}
+  {
+    minTimeoutMs = 0,
+    trackWriteOutcome = false,
+    ...options
+  }: RequestInit & {
+    minTimeoutMs?: number;
+    trackWriteOutcome?: boolean;
+  } = {}
 ): Promise<T> {
   const headers: Record<string, string> = {
     ...((options.headers as Record<string, string>) || {}),
@@ -163,21 +170,23 @@ async function backendRequest<T>(
     );
 
     if (!response.ok) {
+      const isClientError = response.status >= 400 && response.status < 500;
       const problem = (await response.json().catch((error: unknown) => {
-        if (!(error instanceof SyntaxError)) throw error;
+        if (trackWriteOutcome && !isClientError && !(error instanceof SyntaxError)) throw error;
         return null;
       })) as { type?: unknown } | null;
-      const prefix = "https://copilot-api.nav.no/errors/";
-      const code =
-        typeof problem?.type === "string" && problem.type.startsWith(prefix)
-          ? problem.type.slice(prefix.length)
-          : undefined;
+      const type = typeof problem?.type === "string" ? problem.type : undefined;
+      let code = type?.split("/errors/")[1];
+      if (trackWriteOutcome && response.status >= 502 && response.status <= 504) {
+        const prefix = "https://copilot-api.nav.no/errors/";
+        code = type?.startsWith(prefix) ? type.slice(prefix.length) : undefined;
+      }
       throw new BackendApiError(response.status, code);
     }
 
     return (await response.json()) as T;
   } catch (error) {
-    if (error instanceof BackendApiError) throw error;
+    if (!trackWriteOutcome || error instanceof BackendApiError) throw error;
     throw new BackendResponseUnavailableError(error);
   }
 }

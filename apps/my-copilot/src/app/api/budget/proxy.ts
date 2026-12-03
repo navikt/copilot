@@ -24,7 +24,7 @@ export async function budgetProxy(path: string, init: RequestInit = {}) {
     const data = await backendRequest<unknown>(`/api/v1/copilot/budget${path}`, token, {
       cache: "no-store",
       ...init,
-      ...(isRaise ? { minTimeoutMs: RAISE_REQUEST_TIMEOUT_MS } : {}),
+      ...(isRaise ? { minTimeoutMs: RAISE_REQUEST_TIMEOUT_MS, trackWriteOutcome: true } : {}),
     });
     return NextResponse.json(data, { status: init.method === "POST" ? 201 : 200 });
   } catch (error) {

@@ -92,6 +92,15 @@ describe("POST /api/budget/raises", () => {
     }
   );
 
+  it("returns 403 when the backend rejects the raise and the body disconnects", async () => {
+    const body = new ReadableStream({ start: (controller) => controller.error(new TypeError("socket closed")) });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(body, { status: 403 })));
+
+    const res = await POST(req({ category: "koding", expectedValue: "spare_tid" }));
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "request_failed" });
+  });
+
   it("keeps a token exchange failure separate from a dispatched raise", async () => {
     vi.stubEnv("NAIS_CLUSTER_NAME", "test");
     vi.stubEnv("NAIS_TOKEN_EXCHANGE_ENDPOINT", "http://token-exchange");
