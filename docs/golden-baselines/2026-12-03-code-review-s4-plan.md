@@ -29,7 +29,7 @@ Holder ikke kriteriet, svekkes det ikke. PR-en åpnes da med tittelen «[gate fe
 
 ## Resultat (3. desember 2026)
 
-Claude Opus 5.5 Low, 7 kjøringer per arm. Alle 149 bruksrader viser `claude-opus-5.5` med `low`, og ingen kjøring var ugyldig. Rådata: [før](2026-12-03-code-review-s4-before/) og [etter](2026-12-03-code-review-s4-after/).
+Claude Opus 5.5 Low, 7 kjøringer per arm. Alle 149 bruksrader viser `claude-opus-5.5` med `low`, og ingen kjøring var ugyldig. Rådata: [før](utenfor-oppsummering/2026-12-03-code-review-s4-before/) og [etter](utenfor-oppsummering/2026-12-03-code-review-s4-after/).
 
 | Test | Før | Etter | Krav etter |
 | --- | --- | --- | --- |
