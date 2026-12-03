@@ -205,6 +205,11 @@ func TestHandleBindings(t *testing.T) {
 	if _, err := k.VerifyHandle(tok, good, "", t0); code(err) != "action_scope_mismatch" {
 		t.Errorf("empty sub = %s", code(err))
 	}
+	exp := good
+	exp.Name = "m"
+	if _, err := k.VerifyHandle(tok, exp, sub, t0.Add(HandleTTL)); code(err) != "action_scope_mismatch" {
+		t.Errorf("expired and mismatched must not reveal expiry: %s", code(err))
+	}
 	if _, err := k.VerifyHandle(tok, good, sub, t0.Add(HandleTTL)); code(err) != "stale_precondition" {
 		t.Errorf("expired = %s", code(err))
 	}
@@ -461,8 +466,14 @@ func TestMergeFailsClosedOnBadAnswers(t *testing.T) {
 	if r := Merge([]Answer{{Env: Dev, State: "weird"}}).Results[0]; r.State != Unavailable {
 		t.Error("unknown state")
 	}
-	if r := Merge([]Answer{{Env: Dev, State: OK}, {Env: Dev, State: OK}}).Results[1]; r.State != Unavailable {
-		t.Error("duplicate environment")
+	for _, order := range [][2]State{{OK, Forbidden}, {Forbidden, OK}, {OK, OK}} {
+		e := Merge([]Answer{{Env: Dev, State: order[0], Items: []Item{item(Dev, 1)}, Next: "c"}, {Env: Dev, State: order[1], Items: []Item{item(Dev, 1)}}, {Env: Prod, State: OK, Items: []Item{item(Prod, 1)}}})
+		if len(e.Results) != 2 || e.Results[0].State != Unavailable || e.Results[0].NextCursor != "" || len(e.Items) != 1 || e.Items[0].Environment != Prod || e.Complete {
+			t.Errorf("duplicate environment %v: %+v", order, e)
+		}
+	}
+	if Merge(nil).ListStatus() != 503 {
+		t.Error("no answers must be 503")
 	}
 	if a := TooLarge(Dev, "mcpserver", "n"); a.State != Unavailable || a.Code != "item_too_large" {
 		t.Error("TooLarge")
