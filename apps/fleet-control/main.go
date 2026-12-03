@@ -39,6 +39,9 @@ func run() error {
 		return err
 	}
 	cluster := os.Getenv("NAIS_CLUSTER_NAME")
+	if err = authz.WithAdmins(auth.ExtraAdminClientIDsFromEnv(cluster)...); err != nil {
+		return err
+	}
 	teams, err := auth.TeamsFromEnv(cluster)
 	if err != nil {
 		return err

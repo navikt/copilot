@@ -218,7 +218,7 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 			return
 		}
 		c := caller{Ident: ident, Oid: oid, Azp: azp}
-		if azp != adminClientID {
+		if !a.IsAdmin(adminClientID, azp) {
 			c.ClientID = azp
 		} else if c.Teams, err = teams.Teams(ctx, email); err != nil {
 			writeStatus(w, r, kind, fmt.Errorf("team lookup: %w", err))
