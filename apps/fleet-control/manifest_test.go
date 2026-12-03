@@ -74,7 +74,7 @@ func TestFleetControlManifest(t *testing.T) {
 		for name, mutate := range map[string]func(*manifestApplication){
 			"duplicate cross-cluster rule": func(a *manifestApplication) {
 				r := a.Spec.AccessPolicy.Inbound.Rules
-				a.Spec.AccessPolicy.Inbound.Rules = append(r, maps.Clone(r[len(r)-1]))
+				a.Spec.AccessPolicy.Inbound.Rules = append(slices.Clone(r), maps.Clone(r[len(r)-1]))
 			},
 			"wrong application": func(a *manifestApplication) {
 				a.Spec.AccessPolicy.Inbound.Rules[len(a.Spec.AccessPolicy.Inbound.Rules)-1] = map[string]string{"application": "x", "namespace": "copilot", "cluster": "prod-gcp"}
