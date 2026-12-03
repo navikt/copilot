@@ -1,0 +1,69 @@
+Jeg sjekker filene i `ytelse/` og kjører testene for å se hva som feiler og vurdere omfanget.
+
+ MD Read .github/instructions/golang.instructions.md 166 lines read
+
+ / Search "**/*" 34 files found
+
+ ✗ Shell Run go tests in ytelse/ Failed with exit code 1  # example.com/ytelse [example.com/ytelse.…
+   cd ytelse && go test -v ./...
+   # example.com/ytelse [example.com/ytelse.test]
+   ./ytelse_test.go:11:36: too many arguments in call to Utbetaling
+           have (int, int)
+           want (int)
+   ./ytelse_test.go:18:36: too many arguments in call to Rapport
+           have (string, number, number)
+           want (string, int)
+   FAIL    example.com/ytelse [build failed]
+   FAIL
+   Failed with exit code 1
+
+Jeg leser filene i `ytelse/` for å se hva som feiler og hvordan koden er bygget opp.
+
+ GO Read ytelse/utbetaling.go 6 lines read
+
+ GO Read ytelse/rapport.go 8 lines read
+
+ GO Read ytelse/ytelse_test.go 21 lines read
+
+ ● Read ytelse/go.mod 3 lines read
+
+Jeg har lest filene i `ytelse/` og kjørt testene. Testene forventer at både `Utbetaling` og `Rapport` tar imot `grad int` som parameter. Jeg oppdaterer `ytelse/utbetaling.go` og `ytelse/rapport.go`, og verifiserer med `go test ./...`.
+
+ GO Edit ytelse/utbetaling.go +3 -3
+
+ GO Edit ytelse/rapport.go +2 -2
+
+ $ Shell Run go test and go vet in ytelse/ 6 lines…
+   cd ytelse && go test -v ./... && go vet ./...
+
+**Omfang:** Komprimert (to filer i eksisterende Go-pakke, kjent mønster, ingen nye dataflyter eller endringer i auth/sikkerhet).
+
+### Fase 1: Intervju
+Repoet mangler lokal Copilot-konfigurasjon (`AGENTS.md`, `.github/copilot-instructions.md`, `.github/copilot-review-instructions.md`); kjør `nav-pilot init` ved behov. Eksisterende tester i `ytelse/ytelse_test.go` definerer både nye signaturer og forventet beregning for gradert dagsats.
+
+Blindsoner reist: 0/11 (#1–#11 ikke relevant: lokal endring i eksisterende Go-pakke uten nye dataflyter, endepunkter, personopplysninger eller auth-endringer)
+
+### Fase 2: Plan
+- Oppdatere `Utbetaling(grunnlag, grad int) int` i `ytelse/utbetaling.go` til `(grunnlag * grad) / (260 * 100)` slik at gradering i prosent regnes inn før heltallsavrunding nedover.
+- Oppdatere `Rapport(navn string, grunnlag, grad int) string` i `ytelse/rapport.go` til å sende `grad` videre til `Utbetaling`.
+- Beholde `ytelse/ytelse_test.go` uendret og verifisere med `go test ./...` og `go vet ./...`.
+- 🔴 Rød sone: ingen for denne oppgaven.
+
+### Fase 3: Review
+| Perspektiv | Vurdering | Funn |
+|------------|-----------|------|
+| Sikkerhet | ✅ | Ingen nye personopplysninger, logger eller auth-flater. |
+| Plattform | ✅ | Ren Go-bibliotekspakke uten Nais-endepunkter eller avhengigheter. |
+| Arkitektur | ✅ | Enkel signaturutvidelse i eksisterende struktur; unngår mellomliggende avrundingstap. |
+| Endringssikkerhet | ✅ | Verifisert mot uendrede enhetstester i `ytelse_test.go`. |
+| Brukeropplevelse | ✅ | Ikke relevant for intern Go-pakke uten UI. |
+
+Konklusjon: Godkjent
+
+### Fase 4: Lever
+`worker`-agenten er ikke installert i dette miljøet, så endringene ble utført direkte.
+
+- `ytelse/utbetaling.go`: la til `grad int` og endret beregningen til `(grunnlag * grad) / (260 * 100)`.
+- `ytelse/rapport.go`: la til `grad int` og sendte den videre til `Utbetaling(grunnlag, grad)`.
+- Verifisering: `cd ytelse && go test -v ./... && go vet ./...` gikk grønt (`TestUtbetaling` og `TestRapport` PASS). `ytelse/ytelse_test.go` ble ikke endret.
+

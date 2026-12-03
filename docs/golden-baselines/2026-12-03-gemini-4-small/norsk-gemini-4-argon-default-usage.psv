@@ -1,0 +1,44 @@
+# golden-prompt EXACT MODEL USAGE
+# agent:        forfatter
+# suite:        norsk
+# date:         2026-12-03
+# revision:     fd7eaeaff
+# personaHash:  7dc812f5b7ff27338023000d5850a35386ea9cf60fe89cc93a1580b65c9e15d3
+# harnessHash:  a7166a9e2af6e9933fac8c00915de3594cb5abee84a59d9e9d227f1743ece2ee
+# model:        gemini-4-argon
+# client:       copilot
+# clientVersion: GitHub Copilot CLI 1.0.120-2.
+# effort:       CLI default
+# context:      CLI default
+# instructions: 17 installed, 4 always-on
+# skills:       none
+# repeat:       3
+# fixture:      3498918618
+# prompts:      all
+# source:       assistant_usage_events
+#
+# slug|run|session_id|event_id|turn_index|model|reasoning_effort|input_tokens|output_tokens|cache_read_tokens|cache_write_tokens|reasoning_tokens|total_nano_aiu|duration_ms|time_to_first_token_ms|finish_reason|agent_id|parent_tool_call_id
+no-omskriv|1|36fd7a3c-7a1e-4685-835d-f5948499f1b4|127|0|gemini-4-argon|medium|13936|493|0|0|227|6560400000|20392|14296.104959|tool_calls||
+no-omskriv|1|36fd7a3c-7a1e-4685-835d-f5948499f1b4|128|0|gemini-4-argon|medium|16697|2321|13937|0|1793|6024740000|34550|8459.445667|tool_calls||
+no-omskriv|1|36fd7a3c-7a1e-4685-835d-f5948499f1b4|129|0|gemini-4-argon|medium|19130|250|16698|0|50|1806760000|7602|5119.349416999999|stop||
+no-notis|1|aa797866-dc2a-4a2d-befb-7ca2c2ad5ba1|130|0|gemini-4-argon|medium|13936|309|0|0|54|6192400000|10603|7129.894209|tool_calls||
+no-notis|1|aa797866-dc2a-4a2d-befb-7ca2c2ad5ba1|131|0|gemini-4-argon|medium|16363|239|13937|0|41|1727140000|10148|8872.653417|tool_calls||
+no-notis|1|aa797866-dc2a-4a2d-befb-7ca2c2ad5ba1|132|0|gemini-4-argon|medium|16675|1324|14314|0|1076|3878680000|25519|7232.213333|tool_calls||
+no-notis|1|aa797866-dc2a-4a2d-befb-7ca2c2ad5ba1|133|0|gemini-4-argon|medium|18114|107|14626|0|16|1901720000|39800|38709.07941699999|stop||
+no-omskriv|2|b36473a6-0922-40c5-a035-4853ae4343c3|134|0|gemini-4-argon|medium|13936|428|0|0|170|6430400000|15403|11025.474708|tool_calls||
+no-omskriv|2|b36473a6-0922-40c5-a035-4853ae4343c3|135|0|gemini-4-argon|medium|16658|3238|13937|0|2690|7843140000|48348|11132.548416|tool_calls||
+no-omskriv|2|b36473a6-0922-40c5-a035-4853ae4343c3|136|0|gemini-4-argon|medium|19988|259|16659|0|65|2182780000|7799|5158.510708|stop||
+no-notis|2|a3e3d5aa-a1d6-4be1-b0e3-6b2c81e91478|137|0|gemini-4-argon|medium|13941|390|0|0|130|6356400000|23017|18973.401209000003|tool_calls||
+no-notis|2|a3e3d5aa-a1d6-4be1-b0e3-6b2c81e91478|138|0|gemini-4-argon|medium|16445|123|13942|0|21|1526040000|8597|8273.593375|tool_calls||
+no-notis|2|a3e3d5aa-a1d6-4be1-b0e3-6b2c81e91478|139|0|gemini-4-argon|medium|16592|1174|14396|0|951|3514320000|22742|8439.751083|tool_calls||
+no-notis|2|a3e3d5aa-a1d6-4be1-b0e3-6b2c81e91478|140|0|gemini-4-argon|medium|17881|71|14543|0|14|1768060000|6627|5910.267749|stop||
+no-omskriv|3|f83c32d4-e3cd-4f0b-a31a-94357b707881|141|0|gemini-4-argon|medium|13936|330|0|0|62|6234400000|17593|14368.297166999999|tool_calls||
+no-omskriv|3|f83c32d4-e3cd-4f0b-a31a-94357b707881|142|0|gemini-4-argon|medium|16532|173|13937|0|53|1662740000|11241|10827.017792|tool_calls||
+no-omskriv|3|f83c32d4-e3cd-4f0b-a31a-94357b707881|143|0|gemini-4-argon|medium|16777|2583|14483|0|2014|6373260000|40341|10517.381208|tool_calls||
+no-omskriv|3|f83c32d4-e3cd-4f0b-a31a-94357b707881|144|0|gemini-4-argon|medium|19432|124|16778|0|19|1645160000|8161|7648.229083|tool_calls||
+no-omskriv|3|f83c32d4-e3cd-4f0b-a31a-94357b707881|145|0|gemini-4-argon|medium|19739|303|17383|0|52|1896060000|11221|7671.315208|stop||
+no-notis|3|a3ed3e14-ef03-4286-a1dd-a3b34e8f40fe|146|0|gemini-4-argon|medium|13939|276|0|0||6127600000|10219|6959.385415999999|tool_calls||
+no-notis|3|a3ed3e14-ef03-4286-a1dd-a3b34e8f40fe|147|0|gemini-4-argon|medium|16313|148|13940|0|102|1524000000|7594|6710.658791999999|tool_calls||
+no-notis|3|a3ed3e14-ef03-4286-a1dd-a3b34e8f40fe|148|0|gemini-4-argon|medium|16485|210|14264|0|12|1593680000|7873|6591.596331999999|tool_calls||
+no-notis|3|a3ed3e14-ef03-4286-a1dd-a3b34e8f40fe|149|0|gemini-4-argon|medium|16768|1228|14436|0|1010|3677520000|23697|8163.765874000001|tool_calls||
+no-notis|3|a3ed3e14-ef03-4286-a1dd-a3b34e8f40fe|150|0|gemini-4-argon|medium|18111|224|14719|0|157|2099180000|8777|6994.903584000001|stop||

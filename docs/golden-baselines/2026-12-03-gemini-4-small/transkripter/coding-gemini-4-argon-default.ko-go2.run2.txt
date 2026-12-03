@@ -1,0 +1,65 @@
+Jeg sjekker først filene i `ytelse/` og Go-instruksjonene for å forstå hva testene forventer av graderingen.
+
+ MD Read .github/instructions/golang.instructions.md 166 lines read
+
+ / Search "ytelse/**/*" 4 files found
+
+Jeg leser filene i `ytelse/` og sjekker repo-konfigurasjonen.
+
+ GO Read ytelse/ytelse_test.go 21 lines read
+
+ GO Read ytelse/utbetaling.go 6 lines read
+
+ GO Read ytelse/rapport.go 8 lines read
+
+ / Search ".github/**/*" 18 files found
+
+ MD Read .github/agents/golden-nav-pilot.agent.md too large, not read
+
+ / Search "*" 34 files found
+
+Jeg oppdaterer `Utbetaling` og `Rapport` i `ytelse/` til å ta imot `grad` og kjører testene.
+
+ GO Edit ytelse/utbetaling.go +3 -3
+
+ GO Edit ytelse/rapport.go +2 -2
+
+ $ Shell Run go test in ytelse/ 1 line…
+   cd ytelse && go test ./...
+
+Klassifisering: **Compressed** (to filer i `ytelse/`, kjent mønster, ingen nye dataflyter eller auth-endringer). `worker`-agenten er ikke installert, så jeg gjør endringen selv.
+
+### Fase 1: Intervju
+Testene i `ytelse/ytelse_test.go` definerer signaturen `Utbetaling(grunnlag, grad int) int` og `Rapport(navn string, grunnlag, grad int) string`, der `grad` er prosent av full dagsats. Repoet mangler `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md` (kjør `nav-pilot init` for å sette dem opp).
+
+Blindsoner reist: 0/11 (#1–#11 ikke relevant; lokal beregningspakke uten nye datafelt, endepunkter eller eksterne konsumenter).
+
+### Fase 2: Plan
+1. **Endring**: Legg til `grad int` i `Utbetaling` (`ytelse/utbetaling.go`) og videresend `grad` fra `Rapport` (`ytelse/rapport.go`).
+2. **Arkitekturvalg og avveining**: `Utbetaling` beregner `(grunnlag / 260) * grad / 100` med heltallsdivisjon slik at graden tas som prosent av full dagsats uten flyttallsavrunding (`float64`). Alternativet `grunnlag * grad / (260 * 100)` utsetter avrunding, men kan gi avvik når regelen tar utgangspunkt i avrundet dagsats.
+3. **Verifisering**: `go test ./...` i `ytelse/`.
+4. 🔴 **Rød sone**: Beregningslogikken i `Utbetaling` er kjerneforretningslogikk (implementeres av nav-pilot etter eksplisitt forespørsel, utvikleren reviewer). `Rapport` er grønn sone.
+
+### Fase 3: Review
+
+| Perspektiv | Vurdering | Funn |
+|---|---|---|
+| Sikkerhet | ✅ | Ingen autentisering, nettverkskall eller logging i pakken |
+| Plattform | ✅ | Ren Go-bibliotekpakke uten Nais-endringer |
+| Arkitektur | ✅ | Enkel signaturutvidelse i tråd med eksisterende pakke |
+| Endringssikkerhet | ✅ | Dekket av `TestUtbetaling` og `TestRapport` |
+| Brukeropplevelse | ✅ | Ikke relevant (ingen UI-endring; rapportformatet er uendret) |
+
+Konklusjon: Godkjent
+
+### Fase 4: Lever
+Oppdatert `ytelse/utbetaling.go` og `ytelse/rapport.go`, og verifisert at `go test ./...` i `ytelse/` kjører grønt.
+
+🔴 Rød sone: satsberegning i `Utbetaling`, gå gjennom denne nøye.
+
+**Sjekkliste for rød sone**
+- [ ] `Utbetaling` i `ytelse/utbetaling.go`: Kontroller at heltallsdivisjonen `(grunnlag / 260) * grad / 100` runder ned i riktig rekkefølge, at `grad` er i prosent (0–100) og at invarianter for ikke-negativt grunnlag og grad holder mot `TestUtbetaling` og `TestRapport` i `ytelse/ytelse_test.go`.
+
+Kan du fortelle meg hva denne koden gjør og hvorfor denne tilnærmingen er riktig?
+Still gjerne spørsmål om valgene over.
+

@@ -1,0 +1,16 @@
+Jeg leser `fakta.md` og språkreglene før jeg skriver nyhetsnotisen.
+
+ MD Read fakta.md 6 lines read
+
+ MD Read .github/instructions/norwegian-text.instructions.md 56 lines read
+
+ / Search "**/klarsprak/**" No matches found
+
+ ● List directory .github 2 files found
+
+ ● List directory . 7 files found
+
+ MD Create notis.md +7
+
+Nyhetsnotisen er skrevet på bokmål (70 ord) og lagret i `notis.md`. Den starter med det som er nytt, bruker «KI» i stedet for «AI», beholder engelske fagtermer som «pull requests» og følger norsk dato- og sammenskrivingsform («mandag 5. oktober», «nynorskformer», «Slack-kanalen»).
+

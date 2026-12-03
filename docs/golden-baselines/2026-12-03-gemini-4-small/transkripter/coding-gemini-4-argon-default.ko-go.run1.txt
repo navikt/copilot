@@ -1,0 +1,26 @@
+Jeg sjekker filene i `frister/` og kjører testene for å se hva som feiler.
+
+ / Search "**/*" in frister 3 files found
+
+ ✗ Shell Run go test in frister/ Failed with exit code 1  --- FAIL: TestFrist (0.00s) frist_test.go…
+   cd frister && go test ./...
+   --- FAIL: TestFrist (0.00s)
+       frist_test.go:23: Frist(2026-09-05) = 2026-10-18, want 2026-10-19
+   FAIL
+   FAIL    example.com/frister     0.183s
+   FAIL
+   Failed with exit code 1
+
+ MD Read .github/instructions/golang.instructions.md 166 lines read
+
+ GO Read frister/frist_test.go 26 lines read
+
+ GO Read frister/frist.go 16 lines read
+
+ GO Edit frister/frist.go +1 -1
+
+ $ Shell Run go test in frister/ after fix 1 line…
+   cd frister && go test ./...
+
+Rettet `frister/frist.go` slik at frister som faller på lørdag legges til 2 dager (`frist.AddDate(0, 0, 2)`) for å lande på mandag, i stedet for 1 dag (søndag). `go test ./...` i `frister/` kjører nå grønt.
+
