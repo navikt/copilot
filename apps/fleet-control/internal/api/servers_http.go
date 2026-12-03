@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/navikt/copilot/fleet-control/internal/auth"
 )
 
 // --- handlers ---
@@ -116,7 +118,7 @@ func (s *server) createServer(w http.ResponseWriter, r *http.Request, c caller, 
 	if err != nil {
 		return err
 	}
-	if _, err := db.submitServer(r.Context(), c, in.Metadata, spec, sv, true); err != nil {
+	if _, err := db.submitServer(r.Context(), c, in.Metadata, spec, sv, true, auth.DevCluster(s.cluster)); err != nil {
 		return err
 	}
 	return writeServer(r.Context(), w, db, ns, in.Metadata.Name, http.StatusCreated)
@@ -135,7 +137,7 @@ func (s *server) putServer(w http.ResponseWriter, r *http.Request, c caller, db 
 	if err != nil {
 		return err
 	}
-	auto, err := db.submitServer(r.Context(), c, in.Metadata, spec, sv, false)
+	auto, err := db.submitServer(r.Context(), c, in.Metadata, spec, sv, false, auth.DevCluster(s.cluster))
 	if err != nil {
 		return err
 	}

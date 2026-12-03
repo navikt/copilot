@@ -10,7 +10,7 @@ import { LinkText } from "./nav";
 import { FleetProblemAlert, KortFortalt, RegisterButton, TeamSections, TeamStats } from "./fleet-ui";
 import { ServerInbox } from "./inbox";
 import { TeamChooser, UnknownTeam } from "./catalog";
-import { APPROVAL_RULE, PLATFORM_TEAM } from "@/lib/fleet-approval";
+import { approvalRule, PLATFORM_TEAM } from "@/lib/fleet-approval";
 
 const DNS_LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
@@ -90,7 +90,7 @@ export default async function FleetPage({ searchParams }: Props) {
                 <Heading id="til-godkjenning" level="2" size="medium">
                   Til godkjenning
                 </Heading>
-                <BodyLong size="small">{APPROVAL_RULE}</BodyLong>
+                <BodyLong size="small">{approvalRule()}</BodyLong>
               </HStack>
               <ServerInbox servers={picked.servers} me={me} myName={myName} approver={approver} />
               {pending.length > 0 && (
