@@ -1,6 +1,9 @@
 package fleetv1
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"log"
+)
 
 type State string
 
@@ -53,8 +56,18 @@ type Answer struct {
 // the one dispatched to is dropped and the environment becomes unavailable.
 func Merge(answers []Answer) Envelope {
 	e := Envelope{Items: []Item{}, Results: []Result{}, Complete: true}
+	seen := map[Env]bool{}
 	for _, a := range answers {
 		r := Result{Environment: a.Env, State: a.State}
+		switch a.State {
+		case OK, NotFound, Forbidden, Unavailable:
+		default:
+			r.State, a.Code = Unavailable, "dependency_unavailable"
+		}
+		if seen[a.Env] { // one answer per environment; a repeat is a bug in the caller
+			r.State, a.Code = Unavailable, "dependency_unavailable"
+		}
+		seen[a.Env] = true
 		if !a.Env.valid() {
 			r.State, a.Code = Unavailable, "dependency_unavailable"
 		}
@@ -96,12 +109,14 @@ func (e Envelope) count(s State) int {
 	return n
 }
 
-// ListStatus: 200 with at least one ok environment, else 503.
+// ListStatus: 200 unless no environment answered ok and one was unavailable
+// (or there were no answers at all). notFound/forbidden-only lists are 200
+// with no items.
 func (e Envelope) ListStatus() int {
-	if e.count(OK) > 0 {
-		return 200
+	if len(e.Results) == 0 || e.count(OK) == 0 && e.count(Unavailable) > 0 {
+		return 503
 	}
-	return 503
+	return 200
 }
 
 // DetailStatus: ok wins, then unavailable (503, never 200 or 404), then 404
@@ -135,6 +150,12 @@ func ClampLimit(n int) int {
 		return DefaultLimit
 	}
 	return min(n, MaxLimit)
+}
+
+// TooLarge turns CutPage's oversize result into the environment's answer.
+func TooLarge(env Env, kind, name string) Answer {
+	log.Printf("fleetv1: item over page cap: env=%s kind=%s name=%s", env, kind, name)
+	return Answer{Env: env, State: Unavailable, Code: "item_too_large"}
 }
 
 var errTooLarge = &ErrBody{Code: "item_too_large"}

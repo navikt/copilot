@@ -2,6 +2,8 @@ package fleetv1
 
 import (
 	"context"
+	"encoding/hex"
+	"errors"
 	"time"
 )
 
@@ -42,6 +44,15 @@ type Service struct {
 	Now     func() time.Time
 }
 
+// validSub: tokens carry SubjectHash(oid), never the raw id.
+func validSub(sub string) bool {
+	if len(sub) != 64 {
+		return false
+	}
+	_, err := hex.DecodeString(sub)
+	return err == nil
+}
+
 func (s *Service) backend(env Env) (Backend, error) {
 	if !env.valid() || s.Backend == nil {
 		return nil, &PublicError{Status: 400, Code: "invalid_environment"}
@@ -56,10 +67,12 @@ func publicErr(err error) error {
 	if err == nil {
 		return nil
 	}
-	if pe, ok := err.(*PublicError); ok {
+	var pe *PublicError
+	var re ReasonError
+	if errors.As(err, &pe) {
 		return pe
 	}
-	if re, ok := err.(ReasonError); ok {
+	if errors.As(err, &re) {
 		return MapReason(string(re))
 	}
 	return unavailable
@@ -71,6 +84,9 @@ func (s *Service) Handle(ctx context.Context, sub string, env Env, kind, team, n
 	b, err := s.backend(env)
 	if err != nil {
 		return "", Resource{}, err
+	}
+	if !validSub(sub) {
+		return "", Resource{}, errScope
 	}
 	r, err := b.Get(ctx, kind, team, name)
 	if err != nil {
@@ -95,6 +111,9 @@ func (s *Service) Mutate(ctx context.Context, sub string, env Env, w Want, handl
 		return Resource{}, err
 	}
 	w.Env = env
+	if !validSub(sub) {
+		return Resource{}, errScope
+	}
 	c, err := s.Keys.VerifyHandle(handle, w, sub, s.Now())
 	if err != nil {
 		return Resource{}, err

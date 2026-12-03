@@ -37,7 +37,7 @@ func NewKeys(ids []string, keys [][]byte) (*Keys, error) {
 	}
 	k := &Keys{ids: ids, keys: map[string][]byte{}}
 	for i, id := range ids {
-		if id == "" || strings.Contains(id, ".") || len(keys[i]) != 32 {
+		if _, dup := k.keys[id]; dup || id == "" || strings.Contains(id, ".") || len(keys[i]) != 32 {
 			return nil, errors.New("fleetv1: bad key")
 		}
 		k.keys[id] = keys[i]
@@ -70,7 +70,7 @@ func SubjectHash(oid string) string {
 	return hex.EncodeToString(h[:])
 }
 
-func (k *Keys) gcm(id, purpose string) (cipher.AEAD, error) {
+func (k *Keys) gcm(id string) (cipher.AEAD, error) {
 	key, ok := k.keys[id]
 	if !ok {
 		return nil, errors.New("unknown kid")
@@ -87,7 +87,7 @@ func (k *Keys) seal(purpose string, c Claims) (string, error) {
 		return "", errors.New("fleetv1: cannot issue")
 	}
 	c.V = 1
-	g, err := k.gcm(k.ids[0], purpose)
+	g, err := k.gcm(k.ids[0])
 	if err != nil {
 		return "", err
 	}
@@ -109,7 +109,7 @@ func (k *Keys) open(purpose, tok string) (Claims, bool) {
 		return c, false
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(body)
-	g, gerr := k.gcm(id, purpose)
+	g, gerr := k.gcm(id)
 	if err != nil || gerr != nil || len(raw) < g.NonceSize() {
 		return c, false
 	}

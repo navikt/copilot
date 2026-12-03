@@ -111,7 +111,10 @@ func (s *store) apply(env Env, m Mutation) (Resource, error) {
 		r.live = to
 	case "grant", "ungrant":
 		srv := s.m[key{env, "mcpserver", m.Team, m.ServerRef}]
-		if srv == nil || srv.live == 0 || srv.revoked {
+		if srv != nil && srv.revoked {
+			return Resource{}, ReasonError("ServerRevoked")
+		}
+		if srv == nil || srv.live == 0 {
 			return Resource{}, ReasonError("NotPublished")
 		}
 		if m.Op == "grant" {

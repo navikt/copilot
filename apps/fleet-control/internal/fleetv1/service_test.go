@@ -3,9 +3,11 @@ package fleetv1
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -47,7 +49,7 @@ func layouts(t *testing.T) map[string]*Service {
 	}
 }
 
-const sub = "oid-1"
+var sub = SubjectHash("oid-1")
 
 // issue reads the resource and returns a handle with the matching request fields.
 func issue(s *Service, env Env, kind, team, name, op, serverRef, fromGen, toGen string) (string, Want, error) {
@@ -151,7 +153,7 @@ func TestStaleHandlesRace(t *testing.T) {
 			if c, _ := step(t, s, env, "mcpserver", "t", "svc", "revoke", "", "", "", ""); !strings.HasPrefix(c, "ok") {
 				t.Fatalf("%s revoke: %s", name, c)
 			}
-			if _, err := s.Mutate(ctx, sub, env, wG, hG, ""); code(err) != "not_found" {
+			if _, err := s.Mutate(ctx, sub, env, wG, hG, ""); code(err) != "blocked" {
 				t.Errorf("%s/%s: grant after revoke = %s", name, env, code(err))
 			}
 			// (c) rollback handle issued before revoke is useless after it
@@ -224,7 +226,7 @@ func TestHandleBindings(t *testing.T) {
 		t.Error("empty key set accepted")
 	}
 	// payload is not readable: the private revision is sealed
-	if strings.Contains(tok, "9") && strings.Contains(strings.SplitN(tok, ".", 2)[1], `"rev"`) {
+	if raw, _ := base64.RawURLEncoding.DecodeString(strings.SplitN(tok, ".", 2)[1]); bytes.Contains(raw, []byte(`"rev"`)) || bytes.Contains(raw, []byte(sub)) {
 		t.Error("payload readable")
 	}
 	// rotation: old key still verifies, new key issues
@@ -335,16 +337,16 @@ func TestEnvelope(t *testing.T) {
 		{"both ok", []Answer{ok(Dev), ok(Prod)}, 200, 200, true, 2},
 		{"prod ok dev down", []Answer{un(Dev), ok(Prod)}, 200, 200, false, 1},
 		{"notFound+unavailable", []Answer{nf(Dev), un(Prod)}, 503, 503, false, 0},
-		{"all notFound", []Answer{nf(Dev), nf(Prod)}, 503, 404, true, 0},
+		{"all notFound", []Answer{nf(Dev), nf(Prod)}, 200, 404, true, 0},
 		{"all unavailable", []Answer{un(Dev), un(Prod)}, 503, 503, false, 0},
-		{"forbidden+notFound", []Answer{fb(Dev), nf(Prod)}, 503, 404, true, 0},
-		{"all forbidden", []Answer{fb(Dev), fb(Prod)}, 503, 403, true, 0},
+		{"forbidden+notFound", []Answer{fb(Dev), nf(Prod)}, 200, 404, true, 0},
+		{"all forbidden", []Answer{fb(Dev), fb(Prod)}, 200, 403, true, 0},
 		{"forbidden+ok", []Answer{fb(Dev), ok(Prod)}, 200, 200, true, 1},
 		{"forbidden+unavailable", []Answer{fb(Dev), un(Prod)}, 503, 503, false, 0},
 	}
 	for _, c := range cases {
 		e := Merge(c.a)
-		if e.ListStatus() != c.list && !(c.name == "all notFound" || c.name == "forbidden+notFound" || c.name == "all forbidden") {
+		if e.ListStatus() != c.list {
 			t.Errorf("%s list = %d", c.name, e.ListStatus())
 		}
 		if e.DetailStatus() != c.detail || e.Complete != c.complete || len(e.Items) != c.items {
@@ -454,3 +456,26 @@ func TestWireFixtures(t *testing.T) {
 }
 
 var update = flag.Bool("update", false, "rewrite testdata/v1")
+
+func TestMergeFailsClosedOnBadAnswers(t *testing.T) {
+	if r := Merge([]Answer{{Env: Dev, State: "weird"}}).Results[0]; r.State != Unavailable {
+		t.Error("unknown state")
+	}
+	if r := Merge([]Answer{{Env: Dev, State: OK}, {Env: Dev, State: OK}}).Results[1]; r.State != Unavailable {
+		t.Error("duplicate environment")
+	}
+	if a := TooLarge(Dev, "mcpserver", "n"); a.State != Unavailable || a.Code != "item_too_large" {
+		t.Error("TooLarge")
+	}
+	k := testKeys(t)
+	s := &Service{Keys: k, Backend: layouts(t)["one-database"].Backend, Now: func() time.Time { return t0 }}
+	if _, _, err := s.Handle(context.Background(), "oid-1", Dev, "mcpserver", "t", "n", "approve", "", "", ""); code(err) != "action_scope_mismatch" {
+		t.Error("raw oid accepted as sub")
+	}
+	if _, err := NewKeys([]string{"a", "a"}, [][]byte{bytes.Repeat([]byte{1}, 32), bytes.Repeat([]byte{2}, 32)}); err == nil {
+		t.Error("duplicate kid")
+	}
+	if code(publicErr(fmt.Errorf("w: %w", ReasonError("AlreadyExists")))) != "already_exists" {
+		t.Error("wrapped reason")
+	}
+}
