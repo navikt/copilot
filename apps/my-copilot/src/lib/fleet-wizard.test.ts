@@ -4,6 +4,8 @@ import {
   fromSpec,
   mergeDiscovered,
   specChanges,
+  toRegistry,
+  validateRegistry,
   toSpec,
   validateStep,
   type WizardState,
@@ -192,5 +194,65 @@ describe("fromSpec and mergeDiscovered", () => {
       ["send", false, "write"],
       ["gone", true, ""],
     ]);
+  });
+});
+
+describe("registry fields (#3330)", () => {
+  const reg = (over: Partial<WizardState> = {}) =>
+    filled({ regName: "no.nav.team-a/kodeverk", regDescription: "Kodeverk for Nav.", ...over });
+
+  it("is optional, but all-or-name: any field without a name is an error", () => {
+    expect(validateRegistry(filled())).toEqual({});
+    expect(validateRegistry(filled({ tags: "a" }))).toHaveProperty("regName");
+    expect(validateRegistry(reg())).toEqual({});
+  });
+
+  it.each([
+    ["regDescription", { regDescription: "" }],
+    ["regDescription", { regDescription: "x".repeat(101) }],
+    ["websiteUrl", { websiteUrl: "http://x.example.com" }],
+    ["repoUrl", { repoUrl: "ikke en url" }],
+    ["tags", { tags: "Bad Tag" }],
+    ["tags", { tags: "a, a" }],
+    ["extraRemotes", { extraRemotes: "http://x.example.com" }],
+    ["regName", { regName: "uten-skråstrek" }],
+  ])("refuses a bad %s", (field, over) => {
+    expect(validateRegistry(reg(over))).toHaveProperty(field);
+  });
+
+  it("builds the entry with the gateway address first, and puts it in the spec", () => {
+    const r = toRegistry(
+      reg({ tags: "a, b", extraRemotes: "https://x.example.com/mcp", repoUrl: "https://github.com/a/b" })
+    );
+    expect(r).toMatchObject({
+      name: "no.nav.team-a/kodeverk",
+      tags: ["a", "b"],
+      repository: { url: "https://github.com/a/b" },
+    });
+    expect(r?.remotes?.map((x) => x.url)).toEqual([
+      "https://fleet-gateway.{{domain_internal}}/mcp/team-a/kodeverk",
+      "https://x.example.com/mcp",
+    ]);
+    expect(toSpec(reg()).registry).toBeDefined();
+    expect(toSpec(filled()).registry).toBeUndefined();
+  });
+
+  it("round-trips through fromSpec without the gateway address in the extra list", () => {
+    const back = fromSpec("team-a", "kodeverk", toSpec(reg({ extraRemotes: "https://x.example.com/mcp", tags: "a" })));
+    expect(back).toMatchObject({
+      regName: "no.nav.team-a/kodeverk",
+      tags: "a",
+      extraRemotes: "https://x.example.com/mcp",
+    });
+  });
+
+  it("previews approval: text publishes at once; a new entry, name, tags or addresses need team copilot", () => {
+    const pub = toSpec(reg({ tags: "a" }));
+    const next = (over: Partial<WizardState>) => toSpec(reg({ tags: "a", ...over }));
+    expect(specChanges(pub, next({ regDescription: "Ny tekst." })).map((c) => c.approval)).toEqual([false]);
+    expect(specChanges(pub, next({ tags: "a, b" })).map((c) => c.approval)).toEqual([true]);
+    expect(specChanges(pub, next({ extraRemotes: "https://x.example.com" })).map((c) => c.approval)).toEqual([true]);
+    expect(specChanges(pub, next({ regName: "no.nav.team-a/annet" })).map((c) => c.approval)).toEqual([true]);
+    expect(specChanges(toSpec(filled()), toSpec(reg())).map((c) => c.approval)).toEqual([true]);
   });
 });

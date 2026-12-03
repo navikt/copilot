@@ -421,8 +421,13 @@ export default function Klienter() {
           Få en server inn i registeret
         </LinkableHeading>
         <BodyLong>
-          Legg den til i {c("apps/mcp-registry/allowlist.json")} i navikt/copilot og lag en pull request. Den må gjennom
-          en sikkerhetsgjennomgang. Hvordan du skriver oppføringen, står i{" "}
+          Kjører serveren bak fleet-gateway, fyller du ut registerfeltene når du registrerer eller endrer den i{" "}
+          <NextLink href="/fleet" className={linkClass}>
+            Fleet
+          </NextLink>
+          . Team copilot godkjenner ny tilgang. Andre servere legger du, inntil videre, til i{" "}
+          {c("apps/mcp-registry/allowlist.json")} i navikt/copilot med en pull request. Den må gjennom en
+          sikkerhetsgjennomgang. Hvordan du skriver oppføringen, står i{" "}
           <a href={`${GH}/blob/main/apps/mcp-registry/README.md#adding-servers`} className={linkClass}>
             README for MCP-registeret
           </a>

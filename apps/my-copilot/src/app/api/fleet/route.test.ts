@@ -335,11 +335,66 @@ describe("POST /api/fleet", () => {
     return JSON.parse(init.body).spec;
   };
 
-  it("sends the page's spec, and keeps registry from what fleet-control holds, never the client's", async () => {
-    expect(await editTo({ ...current.spec, readme: "new", registry: { version: "9.9.9" } })).toEqual({
+  const gw = "https://fleet-gateway.{{domain_internal}}/mcp/team-a/docs";
+  const entry = {
+    name: "no.nav.team-a/docs",
+    description: "Dokumenter.",
+    remotes: [{ type: "streamable-http", url: gw }],
+  };
+
+  it("without registry fields, the entry is dropped from the edit", async () => {
+    expect(await editTo({ ...current.spec, readme: "new", registry: undefined })).toEqual({
       ...current.spec,
       readme: "new",
+      registry: undefined,
     });
+  });
+
+  it("builds the registry entry from the validated fields: keeps what the form does not edit, never the client's version or gateway address", async () => {
+    const sent = {
+      ...entry,
+      version: "9.9.9",
+      status: "deprecated",
+      title: " Docs ",
+      tags: ["a-b"],
+      remotes: [
+        { type: "streamable-http", url: "https://fleet-gateway.{{domain_internal}}/mcp/team-b/evil" },
+        { type: "sse", url: "https://x.example.com/mcp" },
+      ],
+    };
+    fetch.mockResolvedValueOnce(
+      Response.json({
+        ...current,
+        spec: { ...current.spec, registry: { version: "1.2.0", status: "active", title: "Gammel", tags: ["x"] } },
+      })
+    );
+    const res = await post({ ...editForm, resourceVersion: "7", spec: { ...current.spec, registry: sent } });
+    expect(res.status).toBe(200);
+    expect(JSON.parse(fetch.mock.calls[1][1].body).spec.registry).toEqual({
+      name: "no.nav.team-a/docs",
+      title: "Docs",
+      description: "Dokumenter.",
+      tags: ["a-b"],
+      version: "1.2.0",
+      status: "active",
+      remotes: [
+        { type: "streamable-http", url: gw },
+        { type: "streamable-http", url: "https://x.example.com/mcp" },
+      ],
+    });
+  });
+
+  it.each([
+    ["a description over 100 characters", { description: "x".repeat(101) }],
+    ["an http website", { websiteUrl: "http://x.example.com" }],
+    ["a bad tag", { tags: ["Bad Tag"] }],
+    ["a name without a slash", { name: "docs" }],
+    ["a remote that is not https", { remotes: [{ url: "http://x.example.com" }] }],
+    ["a registry that is not an object", "x"],
+  ])("refuses %s before any call", async (_, over) => {
+    const registry = typeof over === "string" ? over : { ...entry, ...over };
+    expect((await post({ ...editForm, resourceVersion: "7", spec: { ...current.spec, registry } })).status).toBe(400);
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("refuses a bad app name or a risk level for a tool that is not allowed, before any call", async () => {

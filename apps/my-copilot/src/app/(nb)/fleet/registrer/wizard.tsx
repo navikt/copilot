@@ -28,7 +28,7 @@ import {
   type WizardState,
 } from "@/lib/fleet-wizard";
 import { FleetTable } from "../fleet-ui";
-import { AddressField, AppField, DataFields, ToolsFields } from "../server-fields";
+import { AddressField, AppField, DataFields, RegistryFields, ToolsFields } from "../server-fields";
 
 /** Which step a field from /api/fleet belongs to, so a refused submit opens that step. */
 const FIELD_STEP: Record<string, number> = {
@@ -40,6 +40,13 @@ const FIELD_STEP: Record<string, number> = {
   rosRef: 4,
   dataCategory: 5,
   readme: 5,
+  regName: 5,
+  regTitle: 5,
+  regDescription: 5,
+  websiteUrl: 5,
+  repoUrl: 5,
+  tags: 5,
+  extraRemotes: 5,
 };
 
 type Props = {
@@ -201,6 +208,7 @@ export function RegisterWizard({ teams, team, apps, requireRos, discoveryEnabled
                 Data og beskrivelse
               </Heading>
               <DataFields {...fields} />
+              <RegistryFields {...fields} requireRos={requireRos} />
             </>
           )}
 
@@ -223,6 +231,7 @@ export function RegisterWizard({ teams, team, apps, requireRos, discoveryEnabled
                       ["ROS", s.rosRef || "Ingen"],
                       ["Datakategori", DATA_LABEL[s.dataCategory]?.[0] ?? ""],
                       ["Beskrivelse", s.readme.trim() ? "Ja" : "Ingen"],
+                      ["Navn i registeret", s.regName.trim() || "Ikke i registeret"],
                     ] as [string, ReactNode][]
                   ).map(([k, v]) => (
                     <Table.Row key={k}>

@@ -69,6 +69,11 @@ function fieldMessage(field: string, detail: string, team: string): [string, str
           "url",
           `Den interne adressen må gå til appen i ${team}, for eksempel http://min-app.${team}/mcp, uten ? eller #.`,
         ];
+      if (detail.startsWith("registry"))
+        return [
+          "",
+          "Fleet godtok ikke registerfeltene. Sjekk at navn, adresser og tagger følger reglene, og send inn på nytt.",
+        ];
       return null;
     default:
       return null;

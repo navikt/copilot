@@ -8,7 +8,7 @@ import { ListItem } from "@navikt/ds-react/List";
 import type { MCPServer, MCPServerSpec, TeamApp } from "@/lib/fleet-control";
 import { fromSpec, specChanges, toSpec, validateStep, type WizardState } from "@/lib/fleet-wizard";
 import { APPROVER } from "@/lib/fleet-approval";
-import { AddressField, AppField, DataFields, ToolsFields } from "./server-fields";
+import { AddressField, AppField, DataFields, RegistryFields, ToolsFields } from "./server-fields";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -119,6 +119,9 @@ export function EditServer({
       </div>
       <Section title="Data og beskrivelse">
         <DataFields {...fields} />
+      </Section>
+      <Section title="Registeret">
+        <RegistryFields {...fields} requireRos={requireRos} />
       </Section>
       <Section title="Hva endres">
         {changes.length === 0 ? (
