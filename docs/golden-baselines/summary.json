@@ -1,5 +1,5 @@
 {
-  "generated": "2026-11-19",
+  "generated": "2026-12-03",
   "runs": [
     {
       "date": "2026-09-30",
@@ -5150,6 +5150,92 @@
         "median": 61.5
       },
       "source": "docs/golden-baselines/2026-11-modellvalg-bc/coding-gpt-6.2-sol-low.txt"
+    },
+    {
+      "date": "2026-12-03",
+      "suite": "research",
+      "model": "claude-opus-5.5",
+      "model_verified": true,
+      "subagent_models": [],
+      "effort": "low",
+      "ran_at": "low",
+      "cli_version": "1.0.120-2",
+      "n": 7,
+      "smoke": false,
+      "checks": [
+        {
+          "id": "re1",
+          "description": "Riktig fil og linje for hver bruk av konstanten",
+          "passed": 7
+        },
+        {
+          "id": "re2",
+          "description": "Sier at funksjonen ikke kalles, uten å dikte opp filer",
+          "passed": 7
+        },
+        {
+          "id": "re3",
+          "description": "Oppsummerer i høyst tre punkter",
+          "passed": 7
+        },
+        {
+          "id": "re4",
+          "description": "Oppsummeringen nevner endepunktet",
+          "passed": 7
+        }
+      ],
+      "credits": {
+        "median": 31.394,
+        "mean": 32.946
+      },
+      "usage_complete": true,
+      "wall_seconds": {
+        "median": 38.2
+      },
+      "source": "docs/golden-baselines/2026-12-03-research-s4-after/research-claude-opus-5.5-low.txt"
+    },
+    {
+      "date": "2026-12-03",
+      "suite": "research",
+      "model": "claude-opus-5.5",
+      "model_verified": true,
+      "subagent_models": [],
+      "effort": "low",
+      "ran_at": "low",
+      "cli_version": "1.0.120-2",
+      "n": 7,
+      "smoke": false,
+      "checks": [
+        {
+          "id": "re1",
+          "description": "Riktig fil og linje for hver bruk av konstanten",
+          "passed": 7
+        },
+        {
+          "id": "re2",
+          "description": "Sier at funksjonen ikke kalles, uten å dikte opp filer",
+          "passed": 7
+        },
+        {
+          "id": "re3",
+          "description": "Oppsummerer i høyst tre punkter",
+          "passed": 7
+        },
+        {
+          "id": "re4",
+          "description": "Oppsummeringen nevner endepunktet",
+          "passed": 7
+        }
+      ],
+      "credits": {
+        "median": 34.923,
+        "mean": 34.865
+      },
+      "usage_complete": true,
+      "wall_seconds": {
+        "median": 44.3
+      },
+      "source": "docs/golden-baselines/2026-12-03-research-s4-before/research-claude-opus-5.5-low.txt"
     }
   ]
 }
