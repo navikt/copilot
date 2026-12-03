@@ -77,7 +77,6 @@ func API(config *config.Config, bqHandlers *copilot.Handlers, adminHandlers *adm
 	mux.HandleFunc("GET /api/v1/copilot/usage/user/{username}/weekly", bq(perUser(httpx.NilSafe(bqHandlers, func(h *copilot.Handlers) http.HandlerFunc { return h.HandleUserWeeklyTrends }))))
 	mux.HandleFunc("GET /api/v1/copilot/usage/user/{username}/daily-credits", bq(perUser(httpx.NilSafe(bqHandlers, func(h *copilot.Handlers) http.HandlerFunc { return h.HandleUserDailyCredits }))))
 	mux.HandleFunc("GET /api/v1/copilot/usage/trends", bq(httpx.NilSafe(bqHandlers, func(h *copilot.Handlers) http.HandlerFunc { return h.HandleMonthlyTrends })))
-	mux.HandleFunc("GET /api/v1/copilot/billing/monthly", bq(httpx.NilSafe(bqHandlers, func(h *copilot.Handlers) http.HandlerFunc { return h.HandleMonthlyBillingUsage })))
 	mux.HandleFunc("GET /api/v1/copilot/billing/model-daily", bq(httpx.NilSafe(bqHandlers, func(h *copilot.Handlers) http.HandlerFunc { return h.HandleBillingModelDaily })))
 	mux.HandleFunc("GET /api/v1/copilot/billing/model-forecast", bq(httpx.NilSafe(bqHandlers, func(h *copilot.Handlers) http.HandlerFunc { return h.HandleBillingModelForecast })))
 	mux.HandleFunc("GET /api/v1/copilot/billing/monthly-trend", bq(httpx.NilSafe(bqHandlers, func(h *copilot.Handlers) http.HandlerFunc { return h.HandleBillingMonthlyTrend })))

@@ -33,7 +33,6 @@ func TestRowsToNDJSON(t *testing.T) {
 func TestRowsToNDJSONAllLoadedTypes(t *testing.T) {
 	for name, f := range map[string]func() ([]byte, error){
 		"usage":       func() ([]byte, error) { return RowsToNDJSON([]*types.UsageMetricsRow{{RawRecord: "{}"}}) },
-		"billing":     func() ([]byte, error) { return RowsToNDJSON([]*types.BillingUsageRow{{RawRecord: "{}"}}) },
 		"daily_model": func() ([]byte, error) { return RowsToNDJSON([]*types.BillingUsageDailyModelRow{{RawRecord: "{}"}}) },
 		"budget":      func() ([]byte, error) { return RowsToNDJSON([]*types.BudgetSnapshotRow{{}}) },
 		"user_budget": func() ([]byte, error) { return RowsToNDJSON([]*types.UserBudgetSnapshotRow{{}}) },

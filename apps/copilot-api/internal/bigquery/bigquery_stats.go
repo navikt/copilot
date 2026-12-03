@@ -61,16 +61,6 @@ type MonthlyTrend struct {
 	CLIUsers        int64  `bigquery:"cli_users" json:"cli_users"`
 }
 
-type MonthlyBillingUsage struct {
-	Month         string  `bigquery:"month" json:"month"`
-	Model         string  `bigquery:"model" json:"model"`
-	SKU           string  `bigquery:"sku" json:"sku"`
-	GrossRequests int64   `bigquery:"gross_requests" json:"gross_requests"`
-	NetRequests   int64   `bigquery:"net_requests" json:"net_requests"`
-	GrossAmount   float64 `bigquery:"gross_amount" json:"gross_amount"`
-	NetAmount     float64 `bigquery:"net_amount" json:"net_amount"`
-}
-
 type BillingMonthlyTrend struct {
 	YearMonth        string  `bigquery:"year_month" json:"year_month"`
 	TotalGrossAmount float64 `bigquery:"total_gross_amount" json:"total_gross_amount"`
@@ -340,33 +330,6 @@ func (bq *BigQueryClient) GetMonthlyTrends(ctx context.Context, months int) ([]M
 		return nil, fmt.Errorf("execute query: %w", err)
 	}
 	return ReadAllRows[MonthlyTrend](it)
-}
-
-func (bq *BigQueryClient) GetMonthlyBillingUsage(ctx context.Context, months int) ([]MonthlyBillingUsage, error) {
-	billingRef := bq.tableRef(bq.metricsDataset, "billing_usage")
-	queryStr := fmt.Sprintf(`
-      SELECT
-        FORMAT_DATE('%%Y-%%m', day) AS month,
-        model,
-        sku,
-        SUM(gross_quantity) AS gross_requests,
-        SUM(net_quantity) AS net_requests,
-        SUM(gross_amount) AS gross_amount,
-        SUM(net_amount) AS net_amount
-      FROM %s
-      WHERE day >= DATE_TRUNC(DATE_SUB(CURRENT_DATE(), INTERVAL @months MONTH), MONTH)
-        AND LOWER(scope_id) = 'nav'
-        AND gross_quantity > 0
-      GROUP BY month, model, sku
-      ORDER BY month, gross_requests DESC
-    `, billingRef)
-	query := bq.client.Query(queryStr)
-	query.Parameters = []bigquery.QueryParameter{{Name: "months", Value: months}}
-	it, err := query.Read(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("execute query: %w", err)
-	}
-	return ReadAllRows[MonthlyBillingUsage](it)
 }
 
 func (bq *BigQueryClient) billingModelDailyQuery(month string) *bigquery.Query {

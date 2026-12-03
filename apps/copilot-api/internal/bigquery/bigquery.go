@@ -1111,15 +1111,6 @@ func (c *CachedBigQueryClient) GetMonthlyTrends(ctx context.Context, months int)
 	})
 }
 
-func (c *CachedBigQueryClient) GetMonthlyBillingUsage(ctx context.Context, months int) ([]MonthlyBillingUsage, error) {
-	ctx, cancel := withQueryTimeout(ctx)
-	defer cancel()
-	cacheKey := fmt.Sprintf("monthly_billing_usage_%d", months)
-	return getCachedValue(c, cacheKey, func() ([]MonthlyBillingUsage, error) {
-		return c.client.GetMonthlyBillingUsage(ctx, months)
-	})
-}
-
 func (c *CachedBigQueryClient) GetBillingModelDailyCosts(ctx context.Context, month string) ([]BillingModelDailyCost, error) {
 	ctx, cancel := withQueryTimeout(ctx)
 	defer cancel()

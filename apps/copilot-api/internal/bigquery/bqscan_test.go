@@ -75,7 +75,12 @@ func TestDecodeBQRow_FloatIntoInt(t *testing.T) {
 	}
 	row := []bigquery.Value{float64(1234), float64(1000), 42.5, "2026-06"}
 
-	var got MonthlyBillingUsage
+	var got struct {
+		Month         string  `bigquery:"month"`
+		GrossRequests int64   `bigquery:"gross_requests"`
+		NetRequests   int64   `bigquery:"net_requests"`
+		GrossAmount   float64 `bigquery:"gross_amount"`
+	}
 	if err := DecodeRow(schema, row, &got); err != nil {
 		t.Fatalf("decodeBQRow returned error: %v", err)
 	}

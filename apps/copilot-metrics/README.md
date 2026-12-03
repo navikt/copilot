@@ -36,9 +36,6 @@ Explicit tasks so "backfill" is unambiguous:
 # Usage metrics only
 bash -lc 'cd apps/copilot-metrics && mise backfill:usage'
 
-# Monthly billing only
-bash -lc 'cd apps/copilot-metrics && mise backfill:billing-monthly'
-
 # Daily billing usage reports only
 bash -lc 'cd apps/copilot-metrics && mise backfill:billing-daily-report'
 
@@ -56,7 +53,6 @@ Prod variants:
 
 ```bash
 bash -lc 'cd apps/copilot-metrics && mise backfill:usage:prod'
-bash -lc 'cd apps/copilot-metrics && mise backfill:billing-monthly:prod'
 bash -lc 'cd apps/copilot-metrics && mise backfill:billing-daily-report:prod'
 bash -lc 'cd apps/copilot-metrics && mise backfill:billing-model-daily:prod'
 bash -lc 'cd apps/copilot-metrics && mise backfill:repo-metrics:prod'
@@ -111,16 +107,6 @@ One-time operation to load historical data:
 ```bash
 copilot-metrics --backfill
 copilot-metrics --backfill --backfill-from=2025-10-10
-```
-
-### Billing usage backfill
-
-One-time operation to load premium request billing data per model (requires the GitHub App with Enterprise billing: read):
-
-```bash
-copilot-metrics --billing-monthly-backfill
-copilot-metrics --billing-monthly-backfill --billing-monthly-from=2025-01
-copilot-metrics --billing-monthly-backfill --billing-monthly-from=2025-01 --force
 ```
 
 ### Billing usage report backfill (daily rows)
@@ -270,30 +256,6 @@ with `--repo-metrics-backfill`.
 | `loaded_at`  | TIMESTAMP | When the row was inserted      |
 
 Table is partitioned by `day` and clustered by `scope`, `scope_id`.
-
-### `billing_usage` table
-
-Per-model premium request billing data from the Enhanced Billing API.
-
-| Column         | Type      | Description                           |
-| -------------- | --------- | ------------------------------------- |
-| `day`          | DATE      | First day of the billing month        |
-| `year`         | INTEGER   | Billing year                          |
-| `month`        | INTEGER   | Billing month                         |
-| `scope_id`     | STRING    | Enterprise slug                       |
-| `product`      | STRING    | Product (e.g. `Copilot`)              |
-| `sku`          | STRING    | SKU (e.g. `Copilot Premium Request`)  |
-| `model`        | STRING    | Model name (e.g. `Claude Opus 4.7`)   |
-| `unit_type`    | STRING    | Unit type (e.g. `requests`)           |
-| `price_per_unit` | FLOAT   | Price per unit in USD                 |
-| `gross_quantity` | FLOAT   | Total quantity before discounts       |
-| `gross_amount` | FLOAT     | Total USD before discounts            |
-| `net_quantity`  | FLOAT    | Billed quantity                       |
-| `net_amount`   | FLOAT     | Billed USD                            |
-| `raw_record`   | JSON      | Full API record                       |
-| `loaded_at`    | TIMESTAMP | When the row was inserted             |
-
-Table is partitioned by month and clustered by `scope_id`, `model`.
 
 ### `billing_usage_reports` table
 
