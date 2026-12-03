@@ -283,7 +283,7 @@
         "infrastructure"
       ],
       "filePath": "instructions/docker.instructions.md",
-      "contentHash": "191d916ece0f09263fe3f8de055d6e0d6d136f0c4362af1de2ef8d32752751d7",
+      "contentHash": "82f8d3f7c19bb673879e7678d3017d07a2162e3546cc71d2c08e758e76c3afdd",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/docker.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/docker.instructions.md"
     },

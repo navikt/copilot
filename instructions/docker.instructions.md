@@ -30,7 +30,7 @@ Nav pays for Chainguard base images with minimal vulnerabilities. Use them inste
 ## Security
 
 - Chainguard images run as non-root by default; no `USER` instruction is needed.
-- Other base images: run as non-root (`USER nonroot` on distroless, a numeric UID such as `USER 1001`, or `adduser --system --uid 1001 app` on Alpine).
+- Other base images: run as non-root (`USER nonroot` on distroless, a numeric UID such as `USER 1001`, or on Alpine `RUN adduser --system --uid 1001 app` followed by `USER app` or `USER 1001`). `adduser` only creates the account; `USER` switches to it.
 - `COPY . .` into the final stage copies secrets, test files and `.git`.
 
 ## .dockerignore

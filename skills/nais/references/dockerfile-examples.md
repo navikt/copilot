@@ -155,7 +155,8 @@ EXPOSE 8080
 # ✅ For other base images, run as non-root
 USER nonroot                          # distroless
 USER 1001                             # numeric UID
-RUN adduser --system --uid 1001 app   # Alpine
+RUN adduser --system --uid 1001 app   # Alpine: create the account...
+USER app                              # ...then switch to it
 
 # ✅ Minimal COPY: only the artifact into the final stage
 COPY --from=build /app/build/libs/app.jar .
