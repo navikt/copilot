@@ -507,7 +507,7 @@ func TestMonthRaisesKeepsHistoryWhenCountFails(t *testing.T) {
 	// The history can read applied rows, but the count's other status literals are invalid for this enum.
 	e.exec(`ALTER TABLE budget_raises RENAME TO test_raises;
 		CREATE TYPE test_raise_status AS ENUM ('applied');
-		CREATE VIEW budget_raises AS SELECT id, created_at, month, github_login, amount_usd, category,
+		CREATE VIEW budget_raises AS SELECT id, created_at, month, github_login, amount_usd, budget_set_usd, category,
 			team_id, expected_value, free_text, admin_override, status::test_raise_status AS status
 		FROM test_raises`)
 	month := time.Date(2026, 12, 1, 0, 0, 0, 0, e.h.loc)
