@@ -81,8 +81,9 @@ func openBudgetTestDB(t *testing.T) string {
 type fakeGitHub struct {
 	mu            sync.Mutex
 	budgets       map[string][]ghBudget // login -> user-scope budgets
-	writes        []string              // "POST" / "PATCH id"
-	failNext      int                   // status for the next write, 0 = ok
+	lists         int
+	writes        []string // "POST" / "PATCH id"
+	failNext      int      // status for the next write, 0 = ok
 	nextID        int
 	nextPage      bool            // list claims another page
 	dropPOST      bool            // create, then drop the connection
@@ -107,6 +108,7 @@ func (f *fakeGitHub) handler() http.Handler {
 		base := "/enterprises/nav/settings/billing/budgets"
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == base:
+			f.lists++
 			if f.failList > 0 {
 				f.failList--
 				w.WriteHeader(http.StatusBadGateway)
@@ -1596,6 +1598,80 @@ func TestBudgetReconcileSettlesStaleWithoutNextRaise(t *testing.T) {
 	}
 	if v := e.count(raiseFingerprintSQL, "fresh"); v != 0 {
 		t.Errorf("fresh version = %d, want 0", v)
+	}
+}
+
+func TestBudgetReconcileFailedRaise(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(*budgetEnv)
+		listed *ghBudget
+		status string
+		checks int
+	}{
+		{"recorded ID", nil, &ghBudget{ID: "b1", Amount: 300, ExpiresAt: "2027-01-01"}, "applied", 1},
+		{"missing ID", nil, nil, "failed", 1},
+		{"matching foreign budget", nil, &ghBudget{ID: "foreign", Amount: 300, ExpiresAt: "2027-01-01"}, "failed", 1},
+		{"lower amount", nil, &ghBudget{ID: "b1", Amount: 299, ExpiresAt: "2027-01-01"}, "failed", 1},
+		{"wrong expiry", nil, &ghBudget{ID: "b1", Amount: 300, ExpiresAt: "2027-02-01"}, "failed", 1},
+		{"higher amount with ownership ID only", func(e *budgetEnv) {
+			e.exec("UPDATE budget_audit SET github_budget_id = NULL WHERE action = 'raise'")
+		}, &ghBudget{ID: "b1", Amount: 450, ExpiresAt: "2027-01-01"}, "applied", 1},
+		{"audit ID only", func(e *budgetEnv) {
+			e.exec("DELETE FROM budget_github")
+		}, &ghBudget{ID: "b1", Amount: 300, ExpiresAt: "2027-01-01"}, "applied", 1},
+		{"no recorded ID", func(e *budgetEnv) {
+			e.exec("DELETE FROM budget_github")
+			e.exec("UPDATE budget_audit SET github_budget_id = NULL WHERE action = 'raise'")
+		}, &ghBudget{ID: "foreign", Amount: 300, ExpiresAt: "2027-01-01"}, "failed", 0},
+		{"last month", func(e *budgetEnv) {
+			e.exec("UPDATE budget_raises SET month = '2026-11-01'")
+		}, &ghBudget{ID: "b1", Amount: 300, ExpiresAt: "2026-12-01"}, "failed", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newBudgetEnv(t, openBudgetTestDB(t))
+			e.profile("ola")
+			if code, out := e.raise("ola", "k1"); code != http.StatusCreated {
+				t.Fatalf("initial raise: %d %v", code, out)
+			}
+			e.exec("UPDATE budget_raises SET status = 'failed'")
+			if tc.change != nil {
+				tc.change(e)
+			}
+			// December has already started in Oslo, but not in UTC.
+			e.h.now = func() time.Time { return time.Date(2026, 11, 30, 23, 30, 0, 0, time.UTC) }
+			e.gh.mu.Lock()
+			e.gh.budgets["ola"] = nil
+			if tc.listed != nil {
+				b := *tc.listed
+				b.BudgetScope, b.BudgetType, b.SKU = "user", "BundlePricing", "ai_credits"
+				e.gh.budgets["ola"] = []ghBudget{b}
+			}
+			e.gh.lists = 0
+			e.gh.mu.Unlock()
+
+			for range 2 {
+				if _, err := e.h.reconcileStuck(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if n := e.count("SELECT count(*) FROM budget_raises WHERE status = $1", tc.status); n != 1 {
+				t.Fatalf("want one %s raise, got %d", tc.status, n)
+			}
+			if n := e.count(`SELECT count(*) FROM budget_audit a JOIN budget_raises r ON r.id = a.raise_id
+				WHERE a.action = 'retry' AND a.actor = 'system' AND NOT a.dry_run AND a.github_budget_id = 'b1'
+				AND a.budget_set_usd = 300 AND a.expires_at = '2027-01-01' AND a.reason = 'rechecked after a possible false failure'`); n != tc.checks {
+				t.Errorf("recheck audit rows = %d, want %d", n, tc.checks)
+			}
+			if n := e.count("SELECT count(*) FROM budget_github WHERE github_budget_id = 'foreign'"); n != 0 {
+				t.Error("the matching foreign budget must not be adopted")
+			}
+			e.gh.mu.Lock()
+			defer e.gh.mu.Unlock()
+			if e.gh.lists != tc.checks || len(e.gh.writes) != 1 {
+				t.Errorf("lists = %d, writes = %v; want %d lists and only the initial write", e.gh.lists, e.gh.writes, tc.checks)
+			}
+		})
 	}
 }
 
