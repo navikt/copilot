@@ -60,13 +60,14 @@ export function ForecastMethod() {
       Nav samlet: forbruket for hele Nav følger trenden de siste 20 hverdagene, og det som ventes resten av måneden,
       fordeles etter vanlig ukedagsmønster. Hver person: hver enkelt følger sitt eget mønster fra forrige måned, justert
       etter bruken så langt, og stopper ved forbruksgrensen. Juli er ferie, så i august følger hver person sitt eget
-      snitt så langt. Helligdager og 24.–31. desember regnes som helg. Vi viser det laveste anslaget når data per person
-      er minst like ferske som Navs samlede data og dekker minst 90 % av forbruket hittil i måneden. Ellers bruker vi
-      anslaget for Nav samlet. Påfyll teller med fra neste daglige budsjettoppdatering. Nav betaler for det som går ut
-      over kredittene i lisensene, og kredittene deles av alle i Nav. Avvik tidligere måneder er snittavviket på dag 5,
-      10, 15, 20 og 25 i avsluttede måneder, med grensene som var kjent da. For resten av året følger vi utviklingen i
-      antall brukere og forbruk per bruker de siste månedene. Vi tar hensyn til ferie og viser et usikkerhetsområde fra
-      flatt nivå til fortsatt vekst.
+      snitt så langt. Helligdager og 24.–31. desember regnes som helg. Vi vurderer anslaget per person først etter tre
+      fakturerte hverdager, og bare hvis vi har registrert bruk på hverdager og data per person dekker minst 90 % av
+      fakturert forbruk både hittil i måneden og på siste fakturerte dag. Da viser vi det laveste anslaget. Ellers
+      bruker vi trenden for Nav samlet. Påfyll teller med fra neste daglige budsjettoppdatering. Nav betaler for det som
+      går ut over kredittene i lisensene, og kredittene deles av alle i Nav. Avvik tidligere måneder er snittavviket på
+      dag 5, 10, 15, 20 og 25 i avsluttede måneder, med grensene som var kjent da. For resten av året følger vi
+      utviklingen i antall brukere og forbruk per bruker de siste månedene. Vi tar hensyn til ferie og viser et
+      usikkerhetsområde fra flatt nivå til fortsatt vekst.
     </BodyShort>
   );
 }

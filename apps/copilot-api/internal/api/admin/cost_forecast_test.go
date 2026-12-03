@@ -45,20 +45,25 @@ func (costForecastBQ) GetActiveUsersMonthly(context.Context) ([]bqstore.ActiveUs
 
 func TestCostForecastHeadline(t *testing.T) {
 	for _, tc := range []struct {
-		name, model       string
-		gross, limit, mid float64
-		models            int
+		name, model                         string
+		earlierGross, lastGross, limit, mid float64
+		models                              int
 	}{
-		{name: "partial coverage falls back", gross: 10, limit: 750, model: "trend", mid: 3100, models: 1},
-		{name: "complete coverage caps at raised limit", gross: 100, limit: 750, model: "per_user", mid: 750, models: 2},
-		{name: "trend is lower with both models available", gross: 100, limit: 4000, model: "trend", mid: 3100, models: 2},
+		{name: "exactly 90% month to date qualifies", earlierGross: 85, lastGross: 100, limit: 750, model: "per_user", mid: 780, models: 2},
+		{name: "just below 90% month to date falls back", earlierGross: 84.99, lastGross: 100, limit: 750, model: "trend", mid: 3100, models: 1},
+		{name: "just below 90% on the last day falls back", earlierGross: 100, lastGross: 89.99, limit: 750, model: "trend", mid: 3100, models: 1},
+		{name: "complete coverage caps at raised limit", earlierGross: 100, lastGross: 100, limit: 750, model: "per_user", mid: 750, models: 2},
+		{name: "trend is lower with both models available", earlierGross: 100, lastGross: 100, limit: 4000, model: "trend", mid: 3100, models: 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			bq := costForecastBQ{}
 			for d := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC); d.Before(time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC)); d = d.AddDate(0, 0, 1) {
 				date := d.Format(time.DateOnly)
 				bq.days = append(bq.days, bqstore.CostDay{Day: date, Gross: 100, Net: 100})
-				gross := tc.gross
+				gross := tc.earlierGross
+				if date == "2026-12-03" {
+					gross = tc.lastGross
+				}
 				if date >= "2026-11-03" && date <= "2026-11-05" {
 					gross /= 2
 				}

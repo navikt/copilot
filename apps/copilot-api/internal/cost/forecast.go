@@ -430,8 +430,13 @@ func hasEnoughUserUsage(days []bqstore.CostDay, users []bqstore.UserDay, month, 
 			}
 		}
 	}
-	return weekdays >= minBilledWeekdays && total > 0 && covered >= minCoverage*total &&
-		lastGross > 0 && grossByDay[end] >= minCoverage*lastGross
+	return weekdays >= minBilledWeekdays && meetsCoverage(covered, total) && meetsCoverage(grossByDay[end], lastGross)
+}
+
+func meetsCoverage(covered, billed float64) bool {
+	// Allow for rounding in the sums without rounding sub-cent usage to cents.
+	const epsilon = 1e-12
+	return billed > 0 && covered >= (minCoverage-epsilon)*billed
 }
 
 func selectHeadline(models map[string]ModelForecast) ModelForecast {

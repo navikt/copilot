@@ -225,8 +225,8 @@ func TestBuildCostForecastNeedsWeekdayDemand(t *testing.T) {
 
 func TestBuildCostForecastRequiresCoverageOnLastBilledDay(t *testing.T) {
 	days := synthDays(15, 1000, 1000)
-	days[len(days)-1].Gross = 1
-	days[len(days)-1].Net = 1
+	days[len(days)-1].Gross = 1.10
+	days[len(days)-1].Net = 1.10
 	var users []bqstore.UserDay
 	for _, d := range days {
 		users = append(users, bqstore.UserDay{UserID: "u", Day: d.Day, Gross: d.Gross})
@@ -240,8 +240,8 @@ func TestBuildCostForecastRequiresCoverageOnLastBilledDay(t *testing.T) {
 		miss  bool
 		want  int
 	}{
-		{"exactly 90%", 0.9, false, 2},
-		{"partial last day", 0.5, false, 1},
+		{"exactly 90%", 0.99, false, 2},
+		{"just below 90%", 0.98, false, 1},
 		{"limit only on last day", 0, true, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
