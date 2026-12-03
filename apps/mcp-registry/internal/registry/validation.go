@@ -581,51 +581,7 @@ func isLoopbackHost(host string) bool {
 	return strings.EqualFold(host, "localhost") || (ip != nil && ip.IsLoopback())
 }
 
-// Submission is the strict shape of an entry submitted through the write API.
-// Fleet-control snapshot entries may use the richer StaticServerData shape.
-type Submission struct {
-	Name        string      `json:"name"`
-	Description string      `json:"description"`
-	Version     string      `json:"version"`
-	WebsiteURL  string      `json:"websiteUrl,omitempty"`
-	Repository  *Repository `json:"repository,omitempty"`
-	Owner       string      `json:"owner"`
-	Audience    *Audience   `json:"audience,omitempty"`
-	// ProtocolVersions is checked by validateProtocolVersions.
-	ProtocolVersions []string           `json:"protocolVersions,omitempty"`
-	Remotes          []SubmissionRemote `json:"remotes"`
-}
-
-// SubmissionRemote is a remote transport with type and url only.
-type SubmissionRemote struct {
-	Type string `json:"type"`
-	URL  string `json:"url"`
-}
-
-var (
-	ownerRegex     = regexp.MustCompile(`^[a-z0-9-]+$`)
-	hostLabelRegex = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
-	// submissionBlockedSuffixes extends internalHostSuffixes for unreviewed input.
-	submissionBlockedSuffixes = append(slices.Clone(internalHostSuffixes), ".internal", ".local")
-)
-
-type validationFieldError struct {
-	field string
-	err   error
-}
-
-func (e *validationFieldError) Error() string { return e.err.Error() }
-func (e *validationFieldError) Unwrap() error { return e.err }
-
-// SubmissionErrorMessage returns a generic validation message naming only the
-// failing field so rejected input is never echoed in responses or logs.
-func SubmissionErrorMessage(err error) string {
-	var fe *validationFieldError
-	if errors.As(err, &fe) {
-		return "invalid " + fe.field
-	}
-	return "invalid entry"
-}
+var ownerRegex = regexp.MustCompile(`^[a-z0-9-]+$`)
 
 const (
 	maxAudienceTeams = 50
@@ -633,8 +589,7 @@ const (
 	MaxTeamSlugLen = 63 // a Nais team is a Kubernetes namespace, a DNS label
 )
 
-// validateAudience is the one check for audience, shared by snapshot validation
-// and the write API so the two cannot drift. nil means visible to everyone.
+// A nil audience means visible to everyone.
 func validateAudience(a *Audience) error {
 	if a == nil {
 		return nil
@@ -660,9 +615,8 @@ func validateAudience(a *Audience) error {
 
 const maxProtocolVersions = 10
 
-// validateProtocolVersions is the one check for protocolVersions, shared by
-// snapshot validation and the write API. nil means unknown. Format only: a new MCP
-// revision must not need a registry release.
+// A nil protocolVersions list means unknown. Validate only the date format so
+// new MCP revisions do not require a registry release.
 func validateProtocolVersions(v []string) error {
 	if v == nil {
 		return nil
@@ -682,139 +636,6 @@ func validateProtocolVersions(v []string) error {
 			return fmt.Errorf("protocolVersions[%d] is a duplicate", i)
 		}
 		seen[rev] = true
-	}
-	return nil
-}
-
-// ValidateSubmission decodes entryJSON strictly into a Submission, validates it
-// and returns it with its re-marshaled canonical JSON. It guards both the
-// write API and DB rows at reload.
-func ValidateSubmission(entryJSON []byte) (*Submission, []byte, error) {
-	dec := json.NewDecoder(bytes.NewReader(entryJSON))
-	dec.DisallowUnknownFields()
-	var sub Submission
-	if err := dec.Decode(&sub); err != nil {
-		return nil, nil, &validationFieldError{field: "entry", err: fmt.Errorf("invalid entry JSON: %w", err)}
-	}
-	if dec.More() {
-		return nil, nil, &validationFieldError{field: "entry", err: errors.New("unexpected trailing data after JSON entry")}
-	}
-	if err := ValidateName(sub.Name, 0); err != nil {
-		return nil, nil, &validationFieldError{field: "name", err: err}
-	}
-	if err := validateDescription(sub.Description, 0); err != nil {
-		return nil, nil, &validationFieldError{field: "description", err: err}
-	}
-	if strings.TrimSpace(sub.Version) == "" {
-		return nil, nil, &validationFieldError{field: "version", err: errors.New("version is required and cannot be empty")}
-	}
-	if !ownerRegex.MatchString(sub.Owner) {
-		return nil, nil, &validationFieldError{field: "owner", err: fmt.Errorf("owner %q is invalid: must be a Nais team matching ^[a-z0-9-]+$", sub.Owner)}
-	}
-	if sub.WebsiteURL != "" {
-		sub.WebsiteURL = strings.TrimSpace(sub.WebsiteURL)
-		if err := validateSubmissionURL(sub.WebsiteURL); err != nil {
-			return nil, nil, &validationFieldError{field: "websiteUrl", err: fmt.Errorf("invalid websiteUrl: %w", err)}
-		}
-	}
-	if sub.Repository != nil {
-		if strings.TrimSpace(sub.Repository.Source) == "" {
-			return nil, nil, &validationFieldError{field: "repository.source", err: errors.New("repository.source is required")}
-		}
-		sub.Repository.URL = strings.TrimSpace(sub.Repository.URL)
-		if err := validateSubmissionURL(sub.Repository.URL); err != nil {
-			return nil, nil, &validationFieldError{field: "repository.url", err: fmt.Errorf("invalid repository.url: %w", err)}
-		}
-	}
-	if err := validateAudience(sub.Audience); err != nil {
-		return nil, nil, &validationFieldError{field: "audience", err: err}
-	}
-	if err := validateProtocolVersions(sub.ProtocolVersions); err != nil {
-		return nil, nil, &validationFieldError{field: "protocolVersions", err: err}
-	}
-	if len(sub.Remotes) == 0 {
-		return nil, nil, &validationFieldError{field: "remotes", err: errors.New("at least one remote is required")}
-	}
-	for i, remote := range sub.Remotes {
-		if remote.Type != "streamable-http" && remote.Type != "sse" {
-			return nil, nil, &validationFieldError{field: "remotes", err: fmt.Errorf("remote[%d]: type must be 'streamable-http' or 'sse'", i)}
-		}
-		sub.Remotes[i].URL = strings.TrimSpace(remote.URL)
-		if err := validateSubmissionURL(sub.Remotes[i].URL); err != nil {
-			return nil, nil, &validationFieldError{field: "remotes", err: fmt.Errorf("remote[%d]: %w", i, err)}
-		}
-	}
-	canonical, err := json.Marshal(sub)
-	if err != nil {
-		return nil, nil, &validationFieldError{field: "entry", err: fmt.Errorf("marshaling canonical entry: %w", err)}
-	}
-	return &sub, canonical, nil
-}
-
-// validateSubmissionURL is stricter than validateHTTPSURL: https on port 443,
-// no userinfo, a lowercase ASCII DNS name with a dot and a non-numeric TLD, no
-// IP literal in any form, no localhost and no internal suffix.
-func validateSubmissionURL(rawURL string) error {
-	if strings.TrimSpace(rawURL) == "" {
-		return errors.New("url cannot be empty")
-	}
-	for i := 0; i < len(rawURL); i++ {
-		if rawURL[i] > 127 {
-			return errors.New("url contains non-ASCII characters")
-		}
-	}
-	u, err := url.Parse(strings.TrimSpace(rawURL))
-	if err != nil {
-		return fmt.Errorf("invalid url format: %w", err)
-	}
-	if u.Scheme != "https" {
-		return fmt.Errorf("url must use https scheme, got %q", u.Scheme)
-	}
-	if u.User != nil {
-		return errors.New("userinfo is not allowed in url")
-	}
-	if port := u.Port(); port != "" && port != "443" {
-		return fmt.Errorf("explicit non-443 port %q is not allowed", port)
-	}
-	if strings.ContainsAny(u.Host, "%[]") {
-		return errors.New("IP literals or zone IDs are not allowed in host")
-	}
-	host := u.Hostname()
-	if host == "" {
-		return errors.New("url host cannot be empty")
-	}
-	if host != strings.ToLower(host) {
-		return errors.New("host must be lowercase")
-	}
-	if strings.Contains(host, "xn--") {
-		return errors.New("IDN (punycode) host is not allowed")
-	}
-	if strings.Contains(host, ":") || net.ParseIP(host) != nil {
-		return fmt.Errorf("IP literal %q is not allowed", host)
-	}
-	if !strings.Contains(host, ".") {
-		return errors.New("host must contain at least one dot")
-	}
-	labels := strings.Split(host, ".")
-	for _, label := range labels {
-		if !hostLabelRegex.MatchString(label) {
-			return fmt.Errorf("host label %q is invalid", label)
-		}
-		if strings.HasPrefix(label, "0x") {
-			return fmt.Errorf("hex IP form %q is not allowed", label)
-		}
-	}
-	if strings.Trim(labels[len(labels)-1], "0123456789") == "" {
-		return fmt.Errorf("host last label %q cannot be numeric", labels[len(labels)-1])
-	}
-	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
-		return errors.New("localhost is not allowed")
-	}
-	h := "." + host
-	for _, suffix := range submissionBlockedSuffixes {
-		if strings.HasSuffix(h, suffix) {
-			return fmt.Errorf("internal host %q (%s) is not allowed", host, strings.TrimPrefix(suffix, "."))
-		}
 	}
 	return nil
 }

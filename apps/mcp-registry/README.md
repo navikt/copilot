@@ -8,12 +8,8 @@ Public registry service for Nav-approved MCP servers, implementing the [MCP Regi
 
 Dev and prod serve the [fleet-control snapshot](#fleet-control-source). Manage catalogue entries in [Fleet](#adding-servers).
 
-- **Legacy write API**: `POST /api/v1/entries` submits a pending version. `POST /api/v1/entries/{name}/approve` or `/reject` decides it. Each step writes an audit row, including a `supersede` row when a newer version replaces an earlier one. This API stores entries in its own database and does not publish to the public catalogue.
-- **Database**: Nais Postgres (`.nais/postgres.yaml`, Postgres 18, `spec.uses.postgres`). Connection settings come from the libpq `PG*` environment variables with TLS client certificates, no password. Migrations run with the unprefixed admin credentials; the running app uses the `READWRITE_` credentials. `DB_URL` overrides both for local runs and tests. The connection goes through PgBouncer in transaction mode, so the app uses the simple query protocol and keeps no session state.
-- **Migrations**: applied at startup, each inside a transaction holding a Postgres transaction-level advisory lock (`pg_advisory_xact_lock`), so only one replica migrates at a time.
-- **Database outage**: legacy writes answer 503 while the app retries connection and migration. Reads continue from the fleet-control snapshot.
-- **Auth**: the bearer token is checked with Texas introspection. App tokens (`idtyp` = `app`) are rejected, and a NAVident is required. The token `azp` must be in `ALLOWED_WRITE_AZP`, a list of `cluster:namespace:app` names resolved through Nais `AZURE_APP_PRE_AUTHORIZED_APPS` (the manifest sets `{{cluster}}:copilot:my-copilot`; the Entra app uses `tenant: nav.no`). An empty list rejects every write with 403. The free-text reason an admin gives when rejecting an entry is not logged. A 401 is logged without its cause; a 403 logs the rejected `azp`, or the NAVident of a non-admin. Approve and reject also require membership in `ADMIN_GROUP_ID` (team copilot in dev and prod).
-- **Personal data**: rows store the NAVident, never the email. Audit rows are deleted after 90 days. Version rows are kept, but `submitted_by` is cleared after 90 days. `registry_entries.owner_navident` is kept while the entry exists, because it decides who may update the entry; this exception to the 90-day rule belongs in the privacy document ([#2092](https://github.com/navikt/copilot/issues/2092)).
+The write API (`POST /api/v1/entries`) was removed 2026-12-03 (#3361). The app no longer touches a database. The Nais Postgres instance (`.nais/postgres.yaml`, `spec.uses.postgres`) is still provisioned and holds the old tables; removing it is a separate decision.
+
 
 ## fleet-control source
 
@@ -40,19 +36,15 @@ Check the pod log for the fetch or validation error. `.nais/app.yaml` alerts on 
 **Environment Variables:**
 
 - `FLEET_CONTROL_URL`, `FLEET_CONTROL_AUDIENCE`, `NAIS_TOKEN_ENDPOINT` - Required snapshot and Texas configuration
-- `NAIS_TOKEN_INTROSPECTION_ENDPOINT` - Texas endpoint for the legacy write API
 - `PORT` (default: `8080`) - Server port
 - `LOG_LEVEL` (default: `INFO`) - `DEBUG` | `INFO` | `WARN` | `ERROR`
 - `LOGGED_ENDPOINTS` (default: `/,/v0.1/servers`) - Comma-separated endpoint paths to log
 - `DOMAIN_INTERNAL` (default: `intern.dev.nav.no`) - Internal domain for template substitution
 - `DOMAIN_EXTERNAL` (default: `ekstern.dev.nav.no`) - External domain for template substitution
-- `ALLOWED_WRITE_AZP` - Comma-separated client ids (token `azp`) allowed to call the write endpoints. An entry shaped `cluster:namespace:app` is resolved through `AZURE_APP_PRE_AUTHORIZED_APPS`. Empty means every write gets 403.
-
-Audit and version rows record the caller's NAVident, never the email address. An hourly job deletes audit rows older than 90 days and clears the submitter on older version rows; entry ownership is kept on the entry itself.
 
 ### Domain Template Variables
 
-Remote URLs in the fleet-control snapshot are gateway URLs and use `{{domain_internal}}` for the environment-specific domain, replaced with the `DOMAIN_INTERNAL` value. `{{domain_external}}` is rejected on write.
+Remote URLs in the fleet-control snapshot are gateway URLs and use `{{domain_internal}}` for the environment-specific domain, replaced with the `DOMAIN_INTERNAL` value.
 
 Example:
 
@@ -165,11 +157,11 @@ For external and local servers, contact team copilot for a security review. Unti
 
 `toolRisk` classes the tools in `tools` that do more than read, as `{"tool": "write|external|host-exec"}`. A tool without an entry is a read. `write` changes the repo or project, `external` has a visible effect in another system (an issue, a PR, a file in Figma, outbound traffic), and `host-exec` runs on the user's machine outside cplt's sandbox (a terminal command in IntelliJ, say). It is served under `_meta."io.github.navikt/registry".toolRisk`. `nav-pilot mcp enable` turns on read and write tools and leaves external and host-exec tools off until the user picks them. Every key must be in `tools`, and a server on localhost must list its tools.
 
-`audience` names the Nais teams a server is meant for, as `{"teams": ["team-a", "team-b"]}`. It is served unchanged under `_meta."io.github.navikt/registry".audience`. A server without `audience` is meant for everyone. This is visibility, not access control: the registry stays public and unauthenticated, so the team list is public too, and clients such as nav-pilot decide what to show. Name the teams explicitly; the registry does not derive them from `owner`. `teams` must hold 1 to 50 unique slugs matching `^[a-z0-9-]+$`, at most 63 characters each. Set it in the fleet-control registry entry. Snapshot validation and the legacy write API (`POST /api/v1/entries`, field `audience` next to `owner`) share the same validator.
+`audience` names the Nais teams a server is meant for, as `{"teams": ["team-a", "team-b"]}`. It is served unchanged under `_meta."io.github.navikt/registry".audience`. A server without `audience` is meant for everyone. This is visibility, not access control: the registry stays public and unauthenticated, so the team list is public too, and clients such as nav-pilot decide what to show. Name the teams explicitly; the registry does not derive them from `owner`. `teams` must hold 1 to 50 unique slugs matching `^[a-z0-9-]+$`, at most 63 characters each. Set it in the fleet-control registry entry.
 
-`protocolVersions` lists the MCP protocol revisions the server supports, as dated strings: `["2026-07-28"]`. It is served unchanged under `_meta."io.github.navikt/registry".protocolVersions`. The official `server.json` schema (2025-12-11) has no field for this, so it lives in the Nav extension. Leave it out when unknown. nav-pilot uses it to set OpenCode's per-server `protocol`: `2026-07-28` alone pins that revision, a list that also has older revisions gets `auto`. The list must hold 1 to 10 unique `YYYY-MM-DD` dates. Only the format is checked, so a new MCP revision needs no registry release. Snapshot validation and the legacy write API (field `protocolVersions`) share the same validator.
+`protocolVersions` lists the MCP protocol revisions the server supports, as dated strings: `["2026-07-28"]`. It is served unchanged under `_meta."io.github.navikt/registry".protocolVersions`. The official `server.json` schema (2025-12-11) has no field for this, so it lives in the Nav extension. Leave it out when unknown. nav-pilot uses it to set OpenCode's per-server `protocol`: `2026-07-28` alone pins that revision, a list that also has older revisions gets `auto`. The list must hold 1 to 10 unique `YYYY-MM-DD` dates. Only the format is checked, so a new MCP revision needs no registry release.
 
-`owner` is the Nais team responsible for the server. Use a Nais team slug in the fleet-control registry entry or in the legacy write API, where it is required. The snapshot exposes it under `_meta."io.github.navikt/registry".owner`. The reserved `gateway` and `toolHashes` fields describe the gateway route and the SHA-256 of each tool's name, description and input schema. The registry does not enforce them ([#2101](https://github.com/navikt/copilot/pull/2101)).
+`owner` is the Nais team responsible for the server. Use a Nais team slug in the fleet-control registry entry. The snapshot exposes it under `_meta."io.github.navikt/registry".owner`. The reserved `gateway` and `toolHashes` fields describe the gateway route and the SHA-256 of each tool's name, description and input schema. The registry does not enforce them ([#2101](https://github.com/navikt/copilot/pull/2101)).
 
 ### Remote Servers (HTTP)
 

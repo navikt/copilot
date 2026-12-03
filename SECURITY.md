@@ -345,7 +345,7 @@ Every team MCP server must validate the OBO token, check that `azp` is `fleet-ga
 
 ### Controls
 
-- **Public registry.** mcp-registry serves fleet-control's public registry snapshot in dev and prod. Approvals in the legacy mcp-registry write API do not publish entries to that snapshot.
+- **Public registry.** mcp-registry serves fleet-control's public registry snapshot in dev and prod.
 - **Consent.** Remembered 30 days per `NAVident`, `client_id` and route via `CONSENT_TTL`. `/revoke` clears it. DCR clients show as unverified on the consent page.
 - **Session store and refresh tokens.** Sessions live in Postgres via `SESSION_STORE=postgres` and are capped at 12 hours via `SESSION_MAX_AGE`. Postgres holds sessions, consent records and DCR clients sealed with `RT_KEYS` using AES-256-GCM, plus the revoked-token denylist. With client-encrypted refresh tokens, the Entra refresh token is sealed inside the client refresh token, and short-lived server-side copies also exist in authorization-code records (60 s, single use) and in the rotated token pair kept for the refresh grace window (`REFRESH_GRACE_WINDOW`, 30 s).
 - **Tool allowlist.** In dev and prod the gateway reads routes from fleet-control (`routes_source: fleet-control`); each route lists its allowed tools, and the gateway rejects other `tools/call` requests and ambiguous JSON-RPC bodies. A route with `passAllTools: true` skips tool enforcement and ambiguous-body rejection. `pilot-routes.prod.yaml` is frozen (`routes_freeze_test.go`) and only pins the primary resource; its onboarding route (`copilot/onboarding`) now has an explicit tool list. MCP `readOnlyHint` is untrusted and never a security boundary.
