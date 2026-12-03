@@ -653,18 +653,21 @@ export interface CostForecast {
   days_elapsed: number;
   days_in_month: number;
   allowance_used_up: boolean;
+  /** Actual or projected run-out date from the headline model. */
   allowance_run_out_date?: string;
   net_to_date_usd: number;
   budget_status: "set" | "missing" | "error";
   budget_usd?: number;
   models: CostForecastModel[];
+  headline_model?: CostForecastModel["model"];
+  headline_backtest?: { backtest_error_pct: number; backtest_months: string[] };
   /** «tidlig i måneden, stor usikkerhet» in the first seven days of the month, when the range is ±35 %. */
   uncertainty_label?: string;
-  /** Cumulative net per day this month: actual, then the trend midpoint (forecast: true). */
+  /** Cumulative net per day this month: actual, then the headline midpoint (forecast: true). */
   days?: { day: string; net_usd: number; forecast: boolean }[];
-  /** Projected cumulative net per remaining day with its range, from the trend model shaped by weekday. */
+  /** Projected cumulative net per remaining day with its range, from the headline model. */
   daily_forecast?: { date: string; cumulative_net_usd: number; low: number; high: number }[];
-  /** Cumulative net from 1 January per month: closed months as billed, then the forecast to 31 December. */
+  /** Cumulative net from 1 January: billed months, the current headline, then the forecast to 31 December. */
   year_forecast?: { month: string; cumulative_net_usd: number; low: number; high: number; forecast: boolean }[];
   /** range_pct: high above the trend, from the backtest error with a floor; label while few months are closed. */
   year_end?: { mid: number; low: number; high: number; range_pct: number; backtest_error_pct: number; label?: string };

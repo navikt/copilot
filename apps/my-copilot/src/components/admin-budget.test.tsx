@@ -64,7 +64,7 @@ describe("AdminBudgetOverview", () => {
   const props = {
     month: "2026-12",
     gross: 250,
-    forecast: 500,
+    forecast: { model: "per_user", gross_mid_usd: 500 } as const,
     pressure: { asOf: "2026-12-03", total: 25, near: 10, atOrOver: 5, estimated: false },
     summary: raises([]).summary,
   };
@@ -82,6 +82,8 @@ describe("AdminBudgetOverview", () => {
     expect(used.getByText(/50\s% av anslaget/)).toBeInTheDocument();
     expect(used.getByRole("progressbar", { hidden: true })).toHaveAttribute("aria-valuenow", "50");
     expect(screen.getByText(/500\sUSD/)).toBeInTheDocument();
+    expect(screen.getByText("Anslag (per bruker, med grenser).")).toBeInTheDocument();
+    expect(screen.getByText("Anslaget er usikkert i julen.")).toBeInTheDocument();
     expect(screen.getByText("10 fra 80 % til under 100 % · 5 har brukt opp")).toBeInTheDocument();
     expect(screen.getByText("av 25 med budsjett")).toBeInTheDocument();
     expect(screen.getByText(/^Data til og med /)).toHaveTextContent(/^Data til og med 3\. desember 2026\.$/);

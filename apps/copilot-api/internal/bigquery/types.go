@@ -22,11 +22,13 @@ type CostDay struct {
 	Gross float64 `bigquery:"gross"`
 }
 
-// UserDay is one user's gross (AI credits in USD) on one day, from user_metrics.
+// UserDay is one user's usage and/or budget snapshot on one day, in USD.
 type UserDay struct {
-	UserID string  `bigquery:"user_id"`
-	Day    string  `bigquery:"day"`
-	Gross  float64 `bigquery:"gross"`
+	UserID       string   `bigquery:"user_id"`
+	Day          string   `bigquery:"day"`
+	Gross        float64  `bigquery:"gross"`
+	UsageMissing bool     `bigquery:"usage_missing"`
+	LimitUSD     *float64 `bigquery:"limit_usd"`
 }
 
 // FactAggregates is one row of Nav-wide totals. The week is the seven days up

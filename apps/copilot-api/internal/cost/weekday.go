@@ -16,20 +16,38 @@ const factorWeeks = 8
 // weekday factors. Days in July and around Christmas.
 var holidayPeriods = [][2]string{{"07-01", "07-31"}, {"12-20", "12-31"}, {"01-01", "01-03"}}
 
-// publicHolidays are Norwegian public holidays on weekdays. A remaining
-// holiday (these or holidayPeriods) is projected as a Sunday.
-//
-// ponytail: static list; TestPublicHolidaysCoverThisYear fails when it runs
-// out. Compute Easter if extending it each year gets tedious.
-var publicHolidays = map[string]bool{
-	"2026-01-01": true, "2026-04-02": true, "2026-04-03": true, "2026-04-06": true,
-	"2026-05-01": true, "2026-05-14": true, "2026-05-25": true, "2026-12-25": true,
-	"2027-01-01": true, "2027-03-25": true, "2027-03-26": true, "2027-03-29": true,
-	"2027-05-06": true, "2027-05-17": true,
+func isPublicHoliday(t time.Time) bool {
+	switch t.Format("01-02") {
+	case "01-01", "05-01", "05-17", "12-25", "12-26":
+		return true
+	}
+	switch t.YearDay() - easterSunday(t.Year()).YearDay() {
+	case -3, -2, 0, 1, 39, 49, 50:
+		return true
+	}
+	return false
+}
+
+func easterSunday(year int) time.Time {
+	// Gregorian computus (Meeus/Jones/Butcher).
+	a, b, c := year%19, year/100, year%100
+	d, e := b/4, b%4
+	f := (b + 8) / 25
+	g := (b - f + 1) / 3
+	h := (19*a + b - d - g + 15) % 30
+	i, k := c/4, c%4
+	l := (32 + 2*e + 2*i - h - k) % 7
+	m := (a + 11*h + 22*l) / 451
+	n := h + l - 7*m + 114
+	return time.Date(year, time.Month(n/31), n%31+1, 0, 0, 0, 0, time.UTC)
+}
+
+func isReducedActivityHoliday(t time.Time) bool {
+	return (t.Month() == time.December && t.Day() >= 24) || isPublicHoliday(t)
 }
 
 func isHoliday(t time.Time) bool {
-	if publicHolidays[t.Format("2006-01-02")] {
+	if isPublicHoliday(t) {
 		return true
 	}
 	md := t.Format("01-02")

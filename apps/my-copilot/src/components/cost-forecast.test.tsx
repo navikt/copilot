@@ -43,6 +43,15 @@ describe("CostForecastView", () => {
     expect(screen.queryByText(/Hver person/)).not.toBeInTheDocument();
   });
 
+  it("shows the error of selecting the headline separately from the individual models", () => {
+    render(
+      <CostForecastView
+        data={{ ...base, headline_backtest: { backtest_error_pct: 8.2, backtest_months: ["2026-09"] } }}
+      />
+    );
+    expect(screen.getByText(/valgt anslag 8,2 % i snitt/)).toHaveTextContent(/Nav samlet 4,9 % i snitt/);
+  });
+
   it("warns when the expected bill is over budget", () => {
     render(<CostForecastView data={{ ...base, models: [model({ over_budget: true })] }} />);
     expect(screen.getByText(/er over budsjettet i GitHub/)).toBeInTheDocument();
