@@ -115,6 +115,7 @@ const PROFILE_PURPOSE =
  */
 const SeatProfile: React.FC<{ hasSeat: boolean }> = ({ hasSeat }) => {
   const [data, setData] = useState<{ options: BudgetOptions; profile: BudgetProfile } | null>(null);
+  const [saved, setSaved] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -129,7 +130,14 @@ const SeatProfile: React.FC<{ hasSeat: boolean }> = ({ hasSeat }) => {
   }, []);
 
   if (!data) return null;
-  const fields = <ProfileFields options={data.options} profile={data.profile} />;
+  if (saved) {
+    return (
+      <Message status="success" title="Takk!">
+        Du kan endre rolle og team på <Link href="/min-side/budsjett">budsjettsiden</Link>.
+      </Message>
+    );
+  }
+  const fields = <ProfileFields options={data.options} profile={data.profile} onSaved={() => setSaved(true)} />;
 
   if (hasSeat) {
     return (
