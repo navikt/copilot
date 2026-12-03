@@ -23,7 +23,7 @@ export default async function AdminBudgetPage() {
   const month = reportingMonth.format(new Date());
   const [monthly, forecast, pressure, raises] = token
     ? await Promise.all([
-        getAdminMonthlyOverview(Number(month.slice(0, 4)), token).catch(() => null),
+        getAdminMonthlyOverview(Number(month.slice(0, 4)), token, month).catch(() => null),
         getCostForecast(token, month).catch(() => null),
         backendRequest<BudgetPressure>(`/api/v1/admin/billing/budget-pressure?month=${month}`, token, {
           cache: "no-store",

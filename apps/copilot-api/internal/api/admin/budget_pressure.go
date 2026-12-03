@@ -3,6 +3,7 @@ package admin
 import (
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/navikt/copilot/apps/copilot-api/internal/api/httpx"
 	"github.com/navikt/copilot/apps/copilot-api/internal/problem"
@@ -12,7 +13,7 @@ import (
 // Estimated is true when the seat census cannot be verified or usage is estimated from telemetry.
 func (h *Handlers) HandleAdminBudgetPressure(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	month, ok := billingMonth(w, r)
+	month, ok := billingMonth(w, r, time.Now())
 	if !ok {
 		return
 	}

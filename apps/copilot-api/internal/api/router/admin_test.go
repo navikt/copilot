@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/navikt/copilot/apps/copilot-api/internal/api/admin"
 	"github.com/navikt/copilot/apps/copilot-api/internal/auth"
@@ -214,6 +215,7 @@ type adminQuerier struct {
 	anomalies     []bqstore.Anomaly
 	pressure      bqstore.BudgetPressure
 	pressureMonth string
+	monthlyCutoff time.Time
 }
 
 func (m *adminQuerier) GetBudgetPressure(_ context.Context, month string) (bqstore.BudgetPressure, error) {
@@ -221,7 +223,8 @@ func (m *adminQuerier) GetBudgetPressure(_ context.Context, month string) (bqsto
 	return m.pressure, nil
 }
 
-func (m *adminQuerier) GetAdminMonthlyOverview(_ context.Context, year int) (*bqstore.AdminMonthlyOverview, error) {
+func (m *adminQuerier) GetAdminMonthlyOverview(_ context.Context, year int, now time.Time) (*bqstore.AdminMonthlyOverview, error) {
+	m.monthlyCutoff = now
 	return &bqstore.AdminMonthlyOverview{Year: year}, nil
 }
 

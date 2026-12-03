@@ -1,6 +1,9 @@
 package bigquery
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // BigQueryQuerier abstracts BigQuery operations for testability
 type BigQueryQuerier interface {
@@ -17,7 +20,7 @@ type BigQueryQuerier interface {
 	GetTeamGrossOverview(ctx context.Context, month string) (*TeamGrossOverview, error)
 	GetTeamNetOverview(ctx context.Context, month string) (*TeamNetOverview, error)
 	GetTeamYearOverview(ctx context.Context, team string, year int) (*TeamYearOverview, error)
-	GetAdminMonthlyOverview(ctx context.Context, year int) (*AdminMonthlyOverview, error)
+	GetAdminMonthlyOverview(ctx context.Context, year int, now time.Time) (*AdminMonthlyOverview, error)
 	GetSpendBands(ctx context.Context) (*SpendBands, error)
 	GetCostDays(ctx context.Context, month string) ([]CostDay, error)
 	GetCostUserDays(ctx context.Context, month string) ([]UserDay, error)

@@ -13,14 +13,25 @@ import (
 
 // HandleAdminMonthly serves the whole Nav bill per month for the admin cost page.
 func (h *Handlers) HandleAdminMonthly(w http.ResponseWriter, r *http.Request) {
-	now := time.Now()
+	now := time.Now().UTC()
 	thisYear := now.In(bqstore.Oslo).Year()
-	year, ok := httpx.OptionalIntParam(r, "year", now.UTC().Year(), 2026, thisYear)
+	defaultYear, minYear, maxYear := now.Year(), 2026, thisYear
+	yearError := fmt.Sprintf("year must be between 2026 and %d", thisYear)
+	if r.URL.Query().Get("month") != "" {
+		month, ok := billingMonth(w, r, now)
+		if !ok {
+			return
+		}
+		defaultYear, minYear, maxYear = month.Year(), month.Year(), month.Year()
+		yearError = "year must match month"
+		now = now.In(bqstore.Oslo)
+	}
+	year, ok := httpx.OptionalIntParam(r, "year", defaultYear, minYear, maxYear)
 	if !ok {
-		problem.Respond(w, "invalid_parameter", fmt.Sprintf("year must be between 2026 and %d", thisYear), http.StatusBadRequest)
+		problem.Respond(w, "invalid_parameter", yearError, http.StatusBadRequest)
 		return
 	}
-	overview, err := h.bqClient.GetAdminMonthlyOverview(r.Context(), year)
+	overview, err := h.bqClient.GetAdminMonthlyOverview(r.Context(), year, now)
 	if err != nil {
 		slog.Error("Failed to fetch admin monthly usage", "error", err)
 		problem.Respond(w, "internal_error", "Failed to fetch admin monthly usage", http.StatusInternalServerError)

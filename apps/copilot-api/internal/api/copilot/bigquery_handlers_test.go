@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"testing"
+	"time"
 
 	bqstore "github.com/navikt/copilot/apps/copilot-api/internal/bigquery"
 
@@ -262,7 +263,7 @@ func (m *mockBigQueryClient) GetTeamYearOverview(_ context.Context, team string,
 	return m.teamYear, nil
 }
 
-func (m *mockBigQueryClient) GetAdminMonthlyOverview(_ context.Context, year int) (*bqstore.AdminMonthlyOverview, error) {
+func (m *mockBigQueryClient) GetAdminMonthlyOverview(_ context.Context, year int, _ time.Time) (*bqstore.AdminMonthlyOverview, error) {
 	return &bqstore.AdminMonthlyOverview{Year: year}, nil
 }
 

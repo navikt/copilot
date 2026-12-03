@@ -13,14 +13,21 @@ import (
 	"github.com/navikt/copilot/apps/copilot-api/internal/problem"
 )
 
-func billingMonth(w http.ResponseWriter, r *http.Request) (time.Time, bool) {
+func billingMonth(w http.ResponseWriter, r *http.Request, now time.Time) (time.Time, bool) {
+	const layout = "2006-01"
 	value := r.URL.Query().Get("month")
 	if value == "" {
-		value = time.Now().UTC().Format("2006-01")
+		value = now.UTC().Format(layout)
 	}
-	month, err := time.Parse("2006-01", value)
-	if err != nil || month.Year() == 0 || month.Format("2006-01") != value {
+	month, err := time.Parse(layout, value)
+	if err != nil || month.Format(layout) != value {
 		problem.Respond(w, "invalid_parameter", "month must be YYYY-MM", http.StatusBadRequest)
+		return time.Time{}, false
+	}
+	osloNow := now.In(bqstore.Oslo)
+	nextMonth := time.Date(osloNow.Year(), osloNow.Month()+1, 1, 0, 0, 0, 0, time.UTC)
+	if month.Year() < 2024 || month.After(nextMonth) {
+		problem.Respond(w, "invalid_parameter", "month must be between 2024-01 and "+nextMonth.Format(layout), http.StatusBadRequest)
 		return time.Time{}, false
 	}
 	return month, true
@@ -28,7 +35,8 @@ func billingMonth(w http.ResponseWriter, r *http.Request) (time.Time, bool) {
 
 // HandleCostForecast handles GET /api/v1/admin/billing/cost-forecast?month=YYYY-MM.
 func (h *Handlers) HandleCostForecast(w http.ResponseWriter, r *http.Request) {
-	month, ok := billingMonth(w, r)
+	now := time.Now().UTC()
+	month, ok := billingMonth(w, r, now)
 	if !ok {
 		return
 	}
@@ -77,7 +85,7 @@ func (h *Handlers) HandleCostForecast(w http.ResponseWriter, r *http.Request) {
 			if y < month.Year() && int(month.Month()) > cost.YearFitMonths {
 				continue
 			}
-			overview, oerr := h.bqClient.GetAdminMonthlyOverview(r.Context(), y)
+			overview, oerr := h.bqClient.GetAdminMonthlyOverview(r.Context(), y, now)
 			if oerr != nil {
 				err = errors.Join(err, oerr)
 				continue

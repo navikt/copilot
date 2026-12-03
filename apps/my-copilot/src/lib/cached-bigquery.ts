@@ -144,8 +144,12 @@ export async function getTeamYearOverview(team: string, year: number, token: str
 }
 
 // react cache(): streamed sections of one render share a single request, not a second BFF cache.
-export const getAdminMonthlyOverview = cache((year: number, token: string): Promise<AdminMonthlyOverview> =>
-  backendRequest<AdminMonthlyOverview>(`/api/v1/admin/billing/monthly?year=${year}`, token)
+export const getAdminMonthlyOverview = cache(
+  (year: number, token: string, month?: string): Promise<AdminMonthlyOverview> =>
+    backendRequest<AdminMonthlyOverview>(
+      `/api/v1/admin/billing/monthly?year=${year}${month ? `&month=${encodeURIComponent(month)}` : ""}`,
+      token
+    )
 );
 
 export async function getSpendBands(token: string): Promise<SpendBands> {
