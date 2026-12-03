@@ -80,6 +80,7 @@ const EDITED = ["name", "title", "description", "websiteUrl", "repository", "tag
  * repository or address keeps its held object (subfolder, type, headers), so an unrelated edit drops nothing.
  */
 function mergeHeld(held: RegistryEntry | undefined, entry: RegistryEntry): RegistryEntry {
+  const heldRepo = held?.repository;
   const heldRemotes = new Map((held?.remotes ?? []).map((r) => [r.url, r]));
   return {
     ...Object.fromEntries(Object.entries(held ?? {}).filter(([k]) => !EDITED.includes(k))),
@@ -87,7 +88,7 @@ function mergeHeld(held: RegistryEntry | undefined, entry: RegistryEntry): Regis
     version: held?.version ?? entry.version,
     remotes: entry.remotes?.map((r) => heldRemotes.get(r.url) ?? r),
     ...(entry.repository && {
-      repository: held?.repository?.url === entry.repository.url ? held.repository : entry.repository,
+      repository: heldRepo?.url === entry.repository.url ? heldRepo : entry.repository,
     }),
   };
 }
