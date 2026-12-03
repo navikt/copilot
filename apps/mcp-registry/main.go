@@ -53,6 +53,28 @@ func main() {
 	// Graceful shutdown, so the deferred tracer shutdown flushes spans.
 	sigCtx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	if config.DatabaseEnabled {
+		done := make(chan struct{})
+		defer func() { <-done }()
+		go func() {
+			defer close(done)
+			dsn := config.DatabaseURL
+			if os.Getenv("READWRITE_PGHOST") != "" {
+				dsn = server.PGEnvDSN("READWRITE_")
+			}
+			opened, err := connectWithRetry(sigCtx, func(ctx context.Context) (*server.DB, error) {
+				return server.OpenDB(ctx, dsn)
+			}, 10*time.Second, time.Second, time.Minute)
+			if err != nil {
+				return
+			}
+			defer opened.Close()
+			slog.Info("Database connected, retention purge running")
+			ticker := time.NewTicker(time.Hour)
+			defer ticker.Stop()
+			server.RunRetention(sigCtx, opened.PurgeExpired, ticker.C)
+		}()
+	}
 
 	store := server.NewStore(config, fleet)
 	if err := store.Reload(sigCtx); err != nil {
@@ -96,5 +118,24 @@ func main() {
 	defer cancel()
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		slog.Error("Server shutdown failed", "error", err)
+	}
+}
+
+func connectWithRetry(ctx context.Context, connect func(context.Context) (*server.DB, error), timeout, minDelay, maxDelay time.Duration) (*server.DB, error) {
+	delay := minDelay
+	for attempt := 1; ; attempt++ {
+		attemptCtx, cancel := context.WithTimeout(ctx, timeout)
+		db, err := connect(attemptCtx)
+		cancel()
+		if err == nil {
+			return db, nil
+		}
+		slog.Error("Retention purge database unavailable; retrying", "attempt", attempt, "retry_in", delay.String(), "error", err)
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(delay):
+		}
+		delay = min(delay*2, maxDelay)
 	}
 }

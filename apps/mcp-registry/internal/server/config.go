@@ -15,11 +15,16 @@ type Config struct {
 	DomainInternal  string
 	DomainExternal  string
 	Store           *Store
+	DatabaseURL     string
+	DatabaseEnabled bool
 }
 
 // LoadConfig reads the configuration from the environment.
 func LoadConfig() *Config {
+	dbURL := getDatabaseURL()
 	config := &Config{
+		DatabaseURL:     dbURL,
+		DatabaseEnabled: dbURL != "" || os.Getenv("PGHOST") != "",
 		Port:            getEnv("PORT", "8080"),
 		DomainInternal:  getEnv("DOMAIN_INTERNAL", "intern.dev.nav.no"),
 		DomainExternal:  getEnv("DOMAIN_EXTERNAL", "ekstern.dev.nav.no"),
@@ -52,6 +57,10 @@ func LoadConfig() *Config {
 	}
 
 	return config
+}
+
+func getDatabaseURL() string {
+	return os.Getenv("DB_URL")
 }
 
 func getEnv(key, defaultValue string) string {
