@@ -1,0 +1,20 @@
+# golden-prompt PER-RUN ATTEMPTS
+# agent:        nav-pilot
+# suite:        planning
+# date:         2026-12-03
+# revision:     ba72b651d
+# personaHash:  87c96769880c4ba4d83a1faaf340fdfae3d469f56e008b3f2900e4dba93c16cd
+# harnessHash:  a7166a9e2af6e9933fac8c00915de3594cb5abee84a59d9e9d227f1743ece2ee
+# model:        gpt-6.2-sol
+# client:       copilot
+# clientVersion: GitHub Copilot CLI 1.0.119-4.
+# effort:       low
+# context:      CLI default
+# usage_complete: true
+#
+# slug|run|exit_code|outcome|bytes|elapsed_ms|usage_complete|detail
+t9d|1|0|pass|1201|21995|true|
+t9d|2|0|pass|2915|35341|true|
+t9d|3|0|pass|2260|20777|true|
+t9d|4|0|pass|968|22494|true|
+t9d|5|0|pass|2198|28585|true|

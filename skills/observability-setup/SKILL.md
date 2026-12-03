@@ -65,6 +65,8 @@ fun checkKafka(producer: KafkaProducer<String, String>): Boolean {
 
 ## Prometheus Metrics Setup
 
+The `/metrics` endpoint, JSON logs and the Nais OpenTelemetry auto-instrumentation are platform requirements. The metrics and tracing libraries are not: follow the libraries the repo already uses (`build.gradle.kts`). Nav has no standard for them. For a new service, choose with the team. Do not add or swap a library beyond the task. The examples use Micrometer and the OpenTelemetry API.
+
 ```kotlin
 import io.micrometer.core.instrument.Clock
 import io.micrometer.core.instrument.binder.jvm.*
