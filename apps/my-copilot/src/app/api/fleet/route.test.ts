@@ -342,12 +342,37 @@ describe("POST /api/fleet", () => {
     remotes: [{ type: "streamable-http", url: gw }],
   };
 
-  it("without registry fields, the entry is dropped from the edit", async () => {
+  it("leaves the held registry entry alone when the form sends none", async () => {
     expect(await editTo({ ...current.spec, readme: "new", registry: undefined })).toEqual({
       ...current.spec,
       readme: "new",
-      registry: undefined,
     });
+  });
+
+  it("removes the held registry entry on an explicit null", async () => {
+    expect((await editTo({ ...current.spec, registry: null })).registry).toBeUndefined();
+  });
+
+  it("keeps held repository subfolder and remote objects when the form's values are unchanged", async () => {
+    const held = {
+      ...entry,
+      version: "1.0.0",
+      repository: { url: "https://github.com/a/b", source: "github", subfolder: "apps/docs" },
+      remotes: [
+        { type: "streamable-http", url: gw },
+        { type: "sse", url: "https://x.example.com/mcp", headers: [{ name: "X-Test" }] },
+      ],
+    };
+    fetch.mockResolvedValueOnce(Response.json({ ...current, spec: { ...current.spec, registry: held } }));
+    const form = {
+      ...entry,
+      repository: { url: "https://github.com/a/b" },
+      remotes: [{ url: "https://x.example.com/mcp" }],
+    };
+    expect((await post({ ...editForm, resourceVersion: "7", spec: { ...current.spec, registry: form } })).status).toBe(
+      200
+    );
+    expect(JSON.parse(fetch.mock.calls[1][1].body).spec.registry).toEqual(held);
   });
 
   it("builds the registry entry from the validated fields: keeps what the form does not edit, never the client's version or gateway address", async () => {

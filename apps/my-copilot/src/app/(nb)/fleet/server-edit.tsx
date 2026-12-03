@@ -68,7 +68,8 @@ export function EditServer({
           namespace,
           name,
           resourceVersion: server.metadata.resourceVersion ?? "",
-          spec: toSpec(s),
+          // null removes the entry; leaving registry out would keep the one fleet-control holds.
+          spec: { ...toSpec(s), registry: toSpec(s).registry ?? null },
         }),
       });
       const out = (await res.json().catch(() => ({}))) as {

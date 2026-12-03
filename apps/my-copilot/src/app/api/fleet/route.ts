@@ -23,7 +23,9 @@ type Body = Record<string, unknown>;
 const str = (b: Body, k: string) => (typeof b[k] === "string" ? (b[k] as string).trim() : "");
 
 /** The wizard's or edit page's spec, or a message when its shape is wrong. Names, levels and sizes only: fleet-control validates the rest. */
-function parseRegisterSpec(v: unknown, ns: string, name: string): MCPServerSpec | string {
+type Parsed = Omit<MCPServerSpec, "registry"> & { registry?: RegistryEntry | null };
+
+function parseRegisterSpec(v: unknown, ns: string, name: string): Parsed | string {
   const bad = "Noe er galt med skjemaet. Last inn siden på nytt.";
   if (!v || typeof v !== "object") return bad;
   const s = v as Record<string, unknown>;
@@ -66,12 +68,29 @@ function parseRegisterSpec(v: unknown, ns: string, name: string): MCPServerSpec 
     ...(Object.keys(toolRisk).length && { toolRisk: toolRisk as Record<string, string> }),
     ...(s.rosRef && { rosRef: s.rosRef as string }),
     ...(readme && { readme }),
-    ...(registry && { registry }),
+    ...(registry !== undefined && { registry }),
   };
 }
 
 /** The registry fields the form edits; edit keeps every other field fleet-control holds (version, status, ...). */
 const EDITED = ["name", "title", "description", "websiteUrl", "repository", "tags", "remotes"];
+
+/**
+ * The form's entry on top of what fleet-control holds: fields the form does not edit stay, and an unchanged
+ * repository or address keeps its held object (subfolder, type, headers), so an unrelated edit drops nothing.
+ */
+function mergeHeld(held: RegistryEntry | undefined, entry: RegistryEntry): RegistryEntry {
+  const heldRemotes = new Map((held?.remotes ?? []).map((r) => [r.url, r]));
+  return {
+    ...Object.fromEntries(Object.entries(held ?? {}).filter(([k]) => !EDITED.includes(k))),
+    ...entry,
+    version: held?.version ?? entry.version,
+    remotes: entry.remotes?.map((r) => heldRemotes.get(r.url) ?? r),
+    ...(entry.repository && {
+      repository: held?.repository?.url === entry.repository.url ? held.repository : entry.repository,
+    }),
+  };
+}
 
 const strOf = (v: unknown) => (typeof v === "string" ? v : "");
 
@@ -80,8 +99,10 @@ const strOf = (v: unknown) => (typeof v === "string" ? v : "");
  * form apply (validateRegistry); the gateway address is built here, never taken from the client. fleet-control
  * validates names, URLs and tags again.
  */
-function parseRegistry(v: unknown, ns: string, name: string): RegistryEntry | undefined | string {
-  if (v === undefined || v === null) return undefined;
+function parseRegistry(v: unknown, ns: string, name: string): RegistryEntry | null | undefined | string {
+  // undefined: the form does not know registry, keep what is held. null or an empty name: remove the entry.
+  if (v === undefined) return undefined;
+  if (v === null) return null;
   const bad = "Noe er galt med skjemaet. Last inn siden på nytt.";
   if (typeof v !== "object" || Array.isArray(v)) return bad;
   const r = v as Record<string, unknown>;
@@ -105,7 +126,7 @@ function parseRegistry(v: unknown, ns: string, name: string): RegistryEntry | un
   } as WizardState;
   const errors = Object.values(validateRegistry(form));
   if (errors.length) return errors[0];
-  if (!form.regName.trim()) return undefined;
+  if (!form.regName.trim()) return null;
   const extra = form.extraRemotes ? form.extraRemotes.split("\n") : [];
   return {
     name: form.regName.trim(),
@@ -143,7 +164,7 @@ export async function POST(request: Request) {
         // The wizard sends the spec it built (toSpec in fleet-wizard.ts); check its shape before fleet-control does.
         const spec = parseRegisterSpec(b.spec, ns, name);
         if (typeof spec === "string") return fail(spec, 400);
-        await fleetApi.createServer(ns, name, spec);
+        await fleetApi.createServer(ns, name, { ...spec, registry: spec.registry ?? undefined });
         break;
       }
       case "edit": {
@@ -155,12 +176,8 @@ export async function POST(request: Request) {
         if (!rv) return fail("Noe er galt med skjemaet. Last inn siden på nytt.", 400);
         const server = await fleetApi.server(ns, name);
         const held = (server.status.pending?.spec ?? server.spec)?.registry;
-        const registry = spec.registry && {
-          ...Object.fromEntries(Object.entries(held ?? {}).filter(([k]) => !EDITED.includes(k))),
-          ...spec.registry,
-          version: held?.version ?? spec.registry.version,
-        };
-        await fleetApi.updateServer(ns, name, rv, { ...spec, ...(registry && { registry }) });
+        const registry = spec.registry === undefined ? held : spec.registry && mergeHeld(held, spec.registry);
+        await fleetApi.updateServer(ns, name, rv, { ...spec, registry: registry ?? undefined });
         break;
       }
       case "approve": {

@@ -425,9 +425,9 @@ export default function Klienter() {
           <NextLink href="/fleet" className={linkClass}>
             Fleet
           </NextLink>
-          . Team copilot godkjenner ny tilgang. Andre servere legger du, inntil videre, til i{" "}
-          {c("apps/mcp-registry/allowlist.json")} i navikt/copilot med en pull request. Den må gjennom en
-          sikkerhetsgjennomgang. Hvordan du skriver oppføringen, står i{" "}
+          . Team copilot godkjenner oppføringen. Inntil prod-registeret leser fra Fleet leser det fortsatt
+          allowlist.json, så legg den også til i {c("apps/mcp-registry/allowlist.json")} i navikt/copilot med en pull
+          request. Den må gjennom en sikkerhetsgjennomgang. Hvordan du skriver oppføringen, står i{" "}
           <a href={`${GH}/blob/main/apps/mcp-registry/README.md#adding-servers`} className={linkClass}>
             README for MCP-registeret
           </a>

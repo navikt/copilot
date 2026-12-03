@@ -76,7 +76,8 @@ export const isGatewayRemote = (u?: string) => !!u && u.startsWith(GATEWAY_PREFI
 export const REG_NAME = /^[a-zA-Z0-9][a-zA-Z0-9.-]*\/[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
 export const MAX_REG_DESCRIPTION = 100;
 const MAX_TAGS = 10;
-const TAG = /^[a-z0-9][a-z0-9-]{0,39}$/;
+// mcp-registry's tagRegex. Ten tags and no duplicates are Fleet-only limits (fleet-control validateRegistryExtras).
+const TAG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 export const splitList = (s: string, sep: RegExp) =>
   s
     .split(sep)
@@ -152,18 +153,15 @@ export function validateStep(step: number, s: WizardState, opts: { requireRos: b
   return e;
 }
 
-/** Field errors for the registry fields; none when regName is empty. */
+/** Field errors for the registry fields; an empty name means no entry, so the other fields are not read. */
 export function validateRegistry(s: WizardState): Record<string, string> {
   const e: Record<string, string> = {};
-  const none = ![s.regName, s.regTitle, s.regDescription, s.websiteUrl, s.repoUrl, s.tags, s.extraRemotes].some((v) =>
-    v.trim()
-  );
-  if (none) return e;
+  if (!s.regName.trim()) return e;
   if (!REG_NAME.test(s.regName.trim()) || s.regName.trim().length > 200)
     e.regName = `Navnet må ha formen no.nav.${s.team || "team"}/navn, med bokstaver, tall, punktum og bindestrek.`;
   const d = s.regDescription.trim();
   if (!d || bytes(d) > MAX_REG_DESCRIPTION) e.regDescription = "Skriv en beskrivelse på 1 til 100 tegn.";
-  if (s.regTitle.trim().length > 100) e.regTitle = "Tittelen kan være høyst 100 tegn.";
+  if (bytes(s.regTitle.trim()) > 100) e.regTitle = "Tittelen kan være høyst 100 byte.";
   if (s.websiteUrl.trim() && !httpsUrl(s.websiteUrl.trim())) e.websiteUrl = "Nettsiden må være en https-adresse.";
   if (s.repoUrl.trim() && !httpsUrl(s.repoUrl.trim())) e.repoUrl = "Repoet må være en https-adresse.";
   const tags = splitList(s.tags, /,/);
@@ -324,19 +322,15 @@ export function specChanges(published: MCPServerSpec | undefined, next: MCPServe
     // Adding a ROS gives no access; changing or removing one does.
     out.push({ text: next.rosRef ? "Ny lenke til ROS" : "Lenken til ROS er fjernet", approval: !!published.rosRef });
   if ((published.readme ?? "") !== (next.readme ?? "")) out.push({ text: "Beskrivelsen", approval: false });
-  // Mirrors safeRegistryFields: text changes publish at once; a new name, tags or addresses are new access.
-  const [pr, nr] = [published.registry ?? {}, next.registry ?? {}];
-  const same = (k: keyof NonNullable<MCPServerSpec["registry"]>) => JSON.stringify(pr[k]) === JSON.stringify(nr[k]);
-  if (!published.registry && next.registry) out.push({ text: "Oppføring i MCP-registeret", approval: true });
-  else if (published.registry && !next.registry)
-    out.push({ text: "Oppføringen i MCP-registeret er fjernet", approval: true });
-  else if (published.registry && next.registry) {
-    if (!same("name")) out.push({ text: `Navn i registeret: ${pr.name ?? "ingen"} til ${nr.name}`, approval: true });
-    if (!same("tags")) out.push({ text: "Tagger i registeret", approval: true });
-    if (!same("remotes")) out.push({ text: "Adresser i registeret", approval: true });
-    if (!(same("title") && same("description") && same("websiteUrl") && same("repository")))
-      out.push({ text: "Tekst og lenker i registeret", approval: false });
-  }
+  // Mirrors safeRegistryFields: any registry change except version needs team copilot, because the entry becomes public.
+  const [pr, nr] = [published.registry, next.registry];
+  const pairs = (r?: MCPServerSpec["registry"]) => (r?.remotes ?? []).map((x) => [x.type, x.url]);
+  const registry = (r?: MCPServerSpec["registry"]) =>
+    r && JSON.stringify([r.name, r.title, r.description, r.websiteUrl, r.repository?.url, r.tags, pairs(r)]);
+  if (!pr && nr) out.push({ text: "Oppføring i MCP-registeret", approval: true });
+  else if (pr && !nr) out.push({ text: "Oppføringen i MCP-registeret er fjernet", approval: true });
+  else if (pr && nr && registry(pr) !== registry(nr))
+    out.push({ text: "Oppføringen i MCP-registeret", approval: true });
   // Only tools both versions allow: a removed tool's description going with it is not news.
   const docs = (x: MCPServerSpec) => JSON.stringify((x.tools ?? []).filter((d) => pl.has(d.name) && nl.has(d.name)));
   if (docs(published) !== docs(next)) out.push({ text: "Beskrivelser av verktøy", approval: false });

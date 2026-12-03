@@ -201,9 +201,10 @@ describe("registry fields (#3330)", () => {
   const reg = (over: Partial<WizardState> = {}) =>
     filled({ regName: "no.nav.team-a/kodeverk", regDescription: "Kodeverk for Nav.", ...over });
 
-  it("is optional, but all-or-name: any field without a name is an error", () => {
+  it("is optional: an empty name means no entry and the other fields are not read", () => {
     expect(validateRegistry(filled())).toEqual({});
-    expect(validateRegistry(filled({ tags: "a" }))).toHaveProperty("regName");
+    expect(validateRegistry(filled({ tags: "Bad Tag" }))).toEqual({});
+    expect(toSpec(filled({ tags: "a" })).registry).toBeUndefined();
     expect(validateRegistry(reg())).toEqual({});
   });
 
@@ -214,6 +215,8 @@ describe("registry fields (#3330)", () => {
     ["repoUrl", { repoUrl: "ikke en url" }],
     ["tags", { tags: "Bad Tag" }],
     ["tags", { tags: "a, a" }],
+    ["tags", { tags: "a--b" }],
+    ["regTitle", { regTitle: "ø".repeat(60) }],
     ["extraRemotes", { extraRemotes: "http://x.example.com" }],
     ["regName", { regName: "uten-skråstrek" }],
   ])("refuses a bad %s", (field, over) => {
@@ -246,13 +249,16 @@ describe("registry fields (#3330)", () => {
     });
   });
 
-  it("previews approval: text publishes at once; a new entry, name, tags or addresses need team copilot", () => {
+  it("previews approval: any registry change but version needs team copilot, and key order does not matter", () => {
     const pub = toSpec(reg({ tags: "a" }));
     const next = (over: Partial<WizardState>) => toSpec(reg({ tags: "a", ...over }));
-    expect(specChanges(pub, next({ regDescription: "Ny tekst." })).map((c) => c.approval)).toEqual([false]);
-    expect(specChanges(pub, next({ tags: "a, b" })).map((c) => c.approval)).toEqual([true]);
-    expect(specChanges(pub, next({ extraRemotes: "https://x.example.com" })).map((c) => c.approval)).toEqual([true]);
-    expect(specChanges(pub, next({ regName: "no.nav.team-a/annet" })).map((c) => c.approval)).toEqual([true]);
+    for (const over of [{ regDescription: "Ny tekst." }, { tags: "a, b" }, { extraRemotes: "https://x.example.com" }])
+      expect(specChanges(pub, next(over)).map((c) => c.approval)).toEqual([true]);
     expect(specChanges(toSpec(filled()), toSpec(reg())).map((c) => c.approval)).toEqual([true]);
+    const held = {
+      ...pub,
+      registry: { ...pub.registry!, remotes: pub.registry!.remotes!.map((r) => ({ url: r.url, type: r.type })) },
+    };
+    expect(specChanges(held, next({}))).toEqual([]);
   });
 });
