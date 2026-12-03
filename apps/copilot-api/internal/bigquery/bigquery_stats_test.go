@@ -115,6 +115,27 @@ func TestUserMetricsQueryUsesReportedChatModes(t *testing.T) {
 	}
 }
 
+func TestUserMetricsQueryRejectsUnknownChatModes(t *testing.T) {
+	bqc, err := bigquery.NewClient(t.Context(), "p", option.WithoutAuthentication())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = bqc.Close() })
+	client := &BigQueryClient{client: bqc, projectID: "p", metricsDataset: "d"}
+	q := client.userMetricsQuery("caller", 30)
+
+	normalized := strings.Join(strings.Fields(q.Q), " ")
+	want := "COUNTIF(breakdown_missing OR (feature_reported AND feature IS NULL) OR ( " +
+		"STARTS_WITH(feature, 'chat_panel_') AND ENDS_WITH(feature, '_mode') " +
+		"AND (interactions IS NULL OR interactions < 0 OR feature NOT IN ( " +
+		"'chat_panel_agent_mode', 'chat_panel_ask_mode', 'chat_panel_edit_mode', " +
+		"'chat_panel_plan_mode', 'chat_panel_custom_mode' " +
+		")) )) = 0 AS chat_mode_data_known"
+	if !strings.Contains(normalized, want) {
+		t.Errorf("query lacks unknown-chat-mode guard %q", want)
+	}
+}
+
 func TestBillingModelDailyQueryConstruction(t *testing.T) {
 	bqc, err := bigquery.NewClient(context.Background(), "p", option.WithoutAuthentication())
 	if err != nil {
