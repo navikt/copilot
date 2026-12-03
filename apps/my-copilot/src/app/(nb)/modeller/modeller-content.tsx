@@ -138,8 +138,8 @@ function Choices({ users }: { users: Record<string, string[]> }) {
       <Table size="small">
         <Table.Header>
           <Table.Row>
+            <Table.HeaderCell />
             <Table.HeaderCell scope="col">Oppgave</Table.HeaderCell>
-            <Table.HeaderCell scope="col">Brukes av</Table.HeaderCell>
             <Table.HeaderCell scope="col">Modell</Table.HeaderCell>
             <Table.HeaderCell scope="col">Reserve</Table.HeaderCell>
             <Table.HeaderCell scope="col">Hvorfor</Table.HeaderCell>
@@ -147,9 +147,30 @@ function Choices({ users }: { users: Record<string, string[]> }) {
         </Table.Header>
         <Table.Body>
           {NAV_PILOT_MODEL_CHOICES.map((choice) => (
-            <Table.Row key={choice.purpose}>
-              <Table.DataCell style={cell}>{choice.purpose}</Table.DataCell>
-              <Table.DataCell style={cell}>{users[choice.purpose]?.join(", ")}</Table.DataCell>
+            <Table.ExpandableRow
+              key={choice.purpose}
+              content={
+                <BodyLong size="small">
+                  {choice.reason}
+                  {choice.source && (
+                    <>
+                      {" "}
+                      <Link href={choice.source} target="_blank" rel="noopener noreferrer">
+                        Se målingen
+                      </Link>
+                    </>
+                  )}
+                </BodyLong>
+              }
+            >
+              <Table.DataCell style={cell}>
+                {choice.purpose}
+                {!!users[choice.purpose]?.length && (
+                  <BodyShort size="small" textColor="subtle">
+                    {users[choice.purpose].join(", ")}
+                  </BodyShort>
+                )}
+              </Table.DataCell>
               <Table.DataCell style={cell} className="font-medium whitespace-nowrap">
                 {choice.primary}
               </Table.DataCell>
@@ -163,18 +184,8 @@ function Choices({ users }: { users: Record<string, string[]> }) {
                     ))
                   : "Ingen"}
               </Table.DataCell>
-              <Table.DataCell style={cell}>
-                {choice.reason}
-                {choice.source && (
-                  <>
-                    {" "}
-                    <Link href={choice.source} target="_blank" rel="noopener noreferrer">
-                      Se målingen
-                    </Link>
-                  </>
-                )}
-              </Table.DataCell>
-            </Table.Row>
+              <Table.DataCell style={cell}>{choice.summary}</Table.DataCell>
+            </Table.ExpandableRow>
           ))}
         </Table.Body>
       </Table>

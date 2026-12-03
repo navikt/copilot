@@ -177,12 +177,31 @@ describe("modellsiden", () => {
     summaryFile.path = FIXTURE;
     render(<ModellerPage />);
     showAll();
-    const opus = screen.getByRole("cell", { name: "Høyrisikoplanlegging og kodegjennomgang" }).closest("tr")!;
+    const opus = screen.getByText("Høyrisikoplanlegging og kodegjennomgang").closest("tr")!;
     expect(within(opus).getByText("@code-review, @nav-pilot-opus, @security-champion")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "#ki-produktutvikling-diskusjon på Slack" })).toHaveAttribute(
       "href",
       "https://nav-it.slack.com/archives/C0ASJSZK8P8"
     );
+  });
+
+  it("viser kort sammendrag i raden og full begrunnelse når raden åpnes", () => {
+    summaryFile.path = FIXTURE;
+    render(<ModellerPage />);
+    for (const choice of NAV_PILOT_MODEL_CHOICES) {
+      const row = screen.getByText(choice.purpose).closest("tr")!;
+      expect(within(row).getByText(choice.summary)).toBeInTheDocument();
+      const toggle = within(row).getByRole("button");
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute("aria-expanded", "true");
+      const expanded = row.nextElementSibling as HTMLElement;
+      expect(expanded).toHaveAttribute("aria-hidden", "false");
+      expect(expanded).toHaveTextContent(choice.reason);
+      if (choice.source) {
+        expect(within(expanded).getByRole("link", { name: "Se målingen" })).toHaveAttribute("href", choice.source);
+      }
+    }
   });
 });
 
