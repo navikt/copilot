@@ -357,3 +357,49 @@ func TestFleetControlOversizedHitsSizeGuard(t *testing.T) {
 		t.Fatalf("err = %v, want snapshot too large", err)
 	}
 }
+
+// TestFleetControlServesRegistryOnlyEntries: after the prod switch the
+// snapshot is the whole list, so entries without a fleet-gateway route
+// (external, package-only and loopback servers) must be served too.
+func TestFleetControlServesRegistryOnlyEntries(t *testing.T) {
+	f := newFakeFleetControl(t)
+	all := allowlistEntries(t, countAllowlist(t))
+	f.body = regSnap(1, all)
+	s := fleetStore(t, f)
+	if err := s.Reload(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, n := range serverNames(t, s) {
+		got[n] = true
+	}
+	registryOnly := 0
+	for _, raw := range all {
+		var e struct{ Name string }
+		if err := json.Unmarshal(raw, &e); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(raw), "https://fleet-gateway.") {
+			registryOnly++
+		}
+		if !got[e.Name] {
+			t.Errorf("%s from the snapshot is not served", e.Name)
+		}
+	}
+	if registryOnly == 0 {
+		t.Fatal("allowlist.json has no registry-only entry; the test proves nothing")
+	}
+}
+
+func countAllowlist(t *testing.T) int {
+	t.Helper()
+	raw, err := os.ReadFile("../../allowlist.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct{ Servers []json.RawMessage }
+	if err = json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	return len(doc.Servers)
+}
