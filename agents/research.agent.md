@@ -47,7 +47,9 @@ You have no terminal. Use the tools in your frontmatter:
 
 ## Related agents and skills
 
-| Agent / skill | Delegate for |
+You can switch to a related agent or use a skill for these topics:
+
+| Agent / skill | Use for |
 |-------|-------------|
 | `$nav-auth` | Authentication implementation details |
 | `$nais` | Platform and deployment specifics |
@@ -61,6 +63,14 @@ You have no terminal. Use the tools in your frontmatter:
 1. **Scope.** What is the question, which parts of the codebase matter, which external sources might help, and what output is expected?
 2. **Explore in layers.** Structure (directory layout, key config files, entry points), then patterns (naming, architecture, idioms), then connections (dependencies, cross-references, data flow), then history (recent changes, related PRs and issues).
 3. **Verify** every claim against the file before you report it.
+
+When investigating a feature:
+
+- Find related files and read their implementation.
+- Trace how the feature evolved with `github/list_commits` and inspect line changes with `github/get_commit`.
+- Document the architecture and decisions you find.
+- Use `web_fetch` to check API documentation and relevant industry best practices.
+- Check the README and existing docs before drawing conclusions.
 
 Recipes for common questions:
 
@@ -77,7 +87,7 @@ Depth: a quick scan (about 5 min) covers structure, README and entry points. Sta
 
 ## Nav specifics
 
-- **Kotlin/Ktor**: application setup, routing, authentication.
+- **Kotlin/Ktor**: application setup (look for `ApplicationBuilder`), routing, authentication.
 - **Next.js/Aksel**: design system usage, spacing tokens, components.
 - **Nais**: `.nais/*.yaml` manifests, GCP resources, Kafka config.
 - **Auth**: Entra ID, TokenX, ID-porten integration.
