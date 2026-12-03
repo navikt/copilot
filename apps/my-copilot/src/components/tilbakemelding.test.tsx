@@ -26,8 +26,13 @@ afterEach(() => {
 });
 
 describe("Tilbakemelding", () => {
-  it("renders page prompt with accessible names, sends once, remembers in localStorage and shows Takk", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(Response.json({ ok: true }));
+  it("renders page prompt with accessible names, sends once, remembers in localStorage and shows Takk only after 2xx", async () => {
+    let resolveFetch!: (res: Response) => void;
+    const fetchMock = vi.fn().mockReturnValue(
+      new Promise<Response>((resolve) => {
+        resolveFetch = resolve;
+      })
+    );
     vi.stubGlobal("fetch", fetchMock);
 
     const { unmount } = render(<Tilbakemelding page="/retningslinjer" />);
@@ -40,9 +45,13 @@ describe("Tilbakemelding", () => {
     expect(no).toHaveAccessibleDescription("Var dette nyttig?");
 
     fireEvent.click(yes);
-    expect(screen.getByRole("status")).toHaveTextContent("Takk");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(localStorage.length).toBe(0);
+
+    resolveFetch(Response.json({ ok: true }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Takk");
     expect(screen.queryByRole("button", { name: "Ja" })).not.toBeInTheDocument();
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/feedback",
       expect.objectContaining({
@@ -76,13 +85,14 @@ describe("Tilbakemelding", () => {
     expect(groups).toHaveLength(2);
     expect(screen.getAllByText("Var dette relevant for deg?")).toHaveLength(2);
 
-    const [firstNo] = screen.getAllByRole("button", { name: "Nei" });
+    const [firstNo, secondNo] = screen.getAllByRole("button", { name: "Nei" });
     expect(firstNo).toHaveAccessibleDescription("Var dette relevant for deg?");
     fireEvent.click(firstNo);
+    fireEvent.click(secondNo);
 
-    expect(screen.getAllByRole("status")).toHaveLength(2);
+    await waitFor(() => expect(screen.getAllByRole("status")).toHaveLength(2));
     expect(screen.queryByRole("button", { name: "Nei" })).not.toBeInTheDocument();
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/feedback",
       expect.objectContaining({
@@ -90,6 +100,45 @@ describe("Tilbakemelding", () => {
         body: JSON.stringify({ page: "/min-side/budsjett", item: "opus", useful: false }),
       })
     );
+  });
+
+  it("does not mark answered on 429, shows a message, and allows retry", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ error: "rate_limited" }, { status: 429 }))
+      .mockResolvedValueOnce(Response.json({ ok: true }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<Tilbakemelding page="/retningslinjer" />);
+    fireEvent.click(screen.getByRole("button", { name: "Ja" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/prøv igjen/i);
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(localStorage.length).toBe(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "Ja" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Takk");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not mark answered on network error and allows retry", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(Response.json({ ok: true }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<Tilbakemelding page="/retningslinjer" />);
+    fireEvent.click(screen.getByRole("button", { name: "Nei" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/prøv igjen/i);
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(localStorage.length).toBe(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "Nei" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Takk");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
 

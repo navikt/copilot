@@ -77,15 +77,14 @@ func newTestRouter(h *Handlers) http.Handler {
 	return mux
 }
 
-func postFeedback(router http.Handler, body, remoteAddr string, login string) *httptest.ResponseRecorder {
+func postFeedback(router http.Handler, body, remoteAddr string, user *auth.User) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/feedback", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	if remoteAddr != "" {
 		req.RemoteAddr = remoteAddr
 	}
-	if login != "" {
-		ctx := context.WithValue(req.Context(), auth.UserContextKey, &auth.User{Email: login + "@nav.no", NAVident: "Z000001"})
-		ctx = context.WithValue(ctx, auth.ResolvedIdentityContextKey, &auth.ResolvedIdentity{GitHubUsername: login, Source: "saml"})
+	if user != nil {
+		ctx := context.WithValue(req.Context(), auth.UserContextKey, user)
 		req = req.WithContext(ctx)
 	}
 	rec := httptest.NewRecorder()
@@ -119,7 +118,7 @@ func TestPostFeedbackValidation(t *testing.T) {
 
 	for _, tc := range badBodies {
 		t.Run(tc.name, func(t *testing.T) {
-			rec := postFeedback(router, tc.body, "203.0.113.10:1234", "")
+			rec := postFeedback(router, tc.body, "203.0.113.10:1234", nil)
 			if rec.Code != http.StatusBadRequest {
 				t.Fatalf("body %s: got %d (%s), want 400", tc.body, rec.Code, rec.Body.String())
 			}
@@ -136,7 +135,7 @@ func TestPostFeedbackValidation(t *testing.T) {
 		`{"page":"/min-side/budsjett","item":"opus","useful":false}`,
 		`{"page":"/praksis/guide/[slug]","item":"kom-i-gang","useful":true}`,
 	} {
-		rec := postFeedback(router, body, "203.0.113.10:1234", "")
+		rec := postFeedback(router, body, "203.0.113.10:1234", nil)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("valid body %s: got %d (%s), want 200", body, rec.Code, rec.Body.String())
 		}
@@ -192,7 +191,7 @@ func TestNoIdentityStored(t *testing.T) {
 	h.now = func() time.Time { return time.Date(2026, 12, 31, 23, 30, 0, 0, time.UTC) }
 	router := newTestRouter(h)
 
-	rec := postFeedback(router, `{"page":"/min-side/budsjett","item":"opus","useful":true}`, "198.51.100.77:5555", "hemlig-bruker")
+	rec := postFeedback(router, `{"page":"/min-side/budsjett","item":"opus","useful":true}`, "198.51.100.77:5555", &auth.User{OID: "oid-hemlig"})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("got %d (%s), want 200", rec.Code, rec.Body.String())
 	}
@@ -215,40 +214,71 @@ func TestRateLimitingLoggedInAndAnonymous(t *testing.T) {
 	router := newTestRouter(h)
 
 	body := `{"page":"/praksis","useful":true}`
+	ola := &auth.User{OID: "oid-ola", Email: "ola@nav.no", NAVident: "Z000001"}
+	kari := &auth.User{Sub: "sub-kari", Email: "kari@nav.no", NAVident: "Z000002"}
 
-	// Logged-in user: 2 allowed, 3rd returns 429; another logged-in user is unaffected.
+	// Logged-in user (oid): 2 allowed, 3rd returns 429; another logged-in user (sub) is unaffected.
 	for i := 1; i <= 2; i++ {
-		if rec := postFeedback(router, body, "10.0.0.1:1000", "ola"); rec.Code != http.StatusOK {
+		if rec := postFeedback(router, body, "10.0.0.1:1000", ola); rec.Code != http.StatusOK {
 			t.Fatalf("ola call %d: got %d, want 200", i, rec.Code)
 		}
 	}
-	if rec := postFeedback(router, body, "10.0.0.1:1001", "ola"); rec.Code != http.StatusTooManyRequests {
+	if rec := postFeedback(router, body, "10.0.0.1:1001", ola); rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("ola 3rd call: got %d, want 429", rec.Code)
 	}
-	if rec := postFeedback(router, body, "10.0.0.1:1002", "kari"); rec.Code != http.StatusOK {
+	if rec := postFeedback(router, body, "10.0.0.1:1002", kari); rec.Code != http.StatusOK {
 		t.Fatalf("kari call: got %d, want 200", rec.Code)
 	}
 
 	// Anonymous client: 2 allowed, 3rd returns 429; different peer IP is unaffected.
 	for i := 1; i <= 2; i++ {
-		if rec := postFeedback(router, body, "203.0.113.10:1234", ""); rec.Code != http.StatusOK {
+		if rec := postFeedback(router, body, "203.0.113.10:1234", nil); rec.Code != http.StatusOK {
 			t.Fatalf("anon A call %d: got %d, want 200", i, rec.Code)
 		}
 	}
-	if rec := postFeedback(router, body, "203.0.113.10:5678", ""); rec.Code != http.StatusTooManyRequests {
+	if rec := postFeedback(router, body, "203.0.113.10:5678", nil); rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("anon A 3rd call: got %d, want 429", rec.Code)
 	}
-	if rec := postFeedback(router, body, "203.0.113.11:1234", ""); rec.Code != http.StatusOK {
+	if rec := postFeedback(router, body, "203.0.113.11:1234", nil); rec.Code != http.StatusOK {
 		t.Fatalf("anon B call: got %d, want 200", rec.Code)
 	}
 
 	// After the window elapses, both are allowed again.
 	now = now.Add(time.Minute)
-	if rec := postFeedback(router, body, "10.0.0.1:1003", "ola"); rec.Code != http.StatusOK {
+	if rec := postFeedback(router, body, "10.0.0.1:1003", ola); rec.Code != http.StatusOK {
 		t.Fatalf("ola after window: got %d, want 200", rec.Code)
 	}
-	if rec := postFeedback(router, body, "203.0.113.10:9999", ""); rec.Code != http.StatusOK {
+	if rec := postFeedback(router, body, "203.0.113.10:9999", nil); rec.Code != http.StatusOK {
 		t.Fatalf("anon A after window: got %d, want 200", rec.Code)
+	}
+}
+
+func TestCallerKeyUsesOnlyOIDOrSub(t *testing.T) {
+	// Token with only email/NAVident/resolved identity (no oid/sub) does not produce a login key.
+	reqNoClaims := httptest.NewRequest(http.MethodPost, "/api/v1/feedback", nil)
+	ctx := context.WithValue(reqNoClaims.Context(), auth.UserContextKey, &auth.User{
+		Email:             "ola@nav.no",
+		NAVident:          "Z000001",
+		PreferredUsername: "ola@nav.no",
+	})
+	ctx = context.WithValue(ctx, auth.ResolvedIdentityContextKey, &auth.ResolvedIdentity{GitHubUsername: "ola", Source: "saml"})
+	if key, ok := callerKey(reqNoClaims.WithContext(ctx)); ok || key != "" {
+		t.Fatalf("callerKey without oid/sub = (%q, %v), want (\"\", false)", key, ok)
+	}
+
+	// OID takes precedence and ignores resolved identity.
+	reqOID := httptest.NewRequest(http.MethodPost, "/api/v1/feedback", nil)
+	ctxOID := context.WithValue(reqOID.Context(), auth.UserContextKey, &auth.User{OID: "oid-1", Sub: "sub-1", Email: "ola@nav.no"})
+	ctxOID = context.WithValue(ctxOID, auth.ResolvedIdentityContextKey, &auth.ResolvedIdentity{GitHubUsername: "ola", Source: "saml"})
+	if key, ok := callerKey(reqOID.WithContext(ctxOID)); !ok || key != "oid:oid-1" {
+		t.Fatalf("callerKey with oid = (%q, %v), want (\"oid:oid-1\", true)", key, ok)
+	}
+
+	// Sub works when OID is absent.
+	reqSub := httptest.NewRequest(http.MethodPost, "/api/v1/feedback", nil)
+	ctxSub := context.WithValue(reqSub.Context(), auth.UserContextKey, &auth.User{Sub: "sub-2"})
+	if key, ok := callerKey(reqSub.WithContext(ctxSub)); !ok || key != "sub:sub-2" {
+		t.Fatalf("callerKey with sub = (%q, %v), want (\"sub:sub-2\", true)", key, ok)
 	}
 }
 

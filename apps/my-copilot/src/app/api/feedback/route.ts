@@ -1,13 +1,54 @@
 import { getUser, getUserToken } from "@/lib/auth";
-import { backendRequest, BackendApiError } from "@/lib/backend-api";
+import { backendRequest, BackendApiError, exchangeToken, isLocalDev } from "@/lib/backend-api";
 import { getLoggerWithTraceContext } from "@/lib/logger";
 import { context } from "@opentelemetry/api";
 import { NextResponse } from "next/server";
 
+const MAX_BODY_BYTES = 1024;
+
+async function readBodyLimited(request: Request): Promise<string | null> {
+  const contentLength = request.headers.get("content-length");
+  if (contentLength !== null) {
+    const declared = Number(contentLength);
+    if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) return null;
+  }
+  if (!request.body) return "";
+
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_BODY_BYTES) {
+        await reader.cancel().catch(() => {});
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const buf = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    buf.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(buf);
+}
+
 export async function POST(request: Request) {
   let body: unknown;
   try {
-    body = await request.json();
+    const raw = await readBodyLimited(request);
+    if (raw === null) {
+      return NextResponse.json({ error: "payload_too_large" }, { status: 413 });
+    }
+    body = JSON.parse(raw);
   } catch {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
@@ -20,14 +61,38 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
 
-  // Only forward an OBO token after Texas validates the session (see proxy.ts #1070).
-  const user = await getUser(false);
-  const token = user ? await getUserToken() : null;
+  // Anonymous access only when Authorization is absent; any present header or
+  // session must validate and exchange cleanly rather than downgrade.
+  const hasAuthHeader = request.headers.has("authorization");
+  let user = null;
+  try {
+    user = await getUser(false);
+  } catch {
+    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
+
+  let authHeader: string | undefined;
+  if (hasAuthHeader || user) {
+    if (!user) {
+      return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+    }
+    try {
+      const token = await getUserToken();
+      if (!token) {
+        return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+      }
+      const bearer = isLocalDev() ? token : await exchangeToken(token);
+      authHeader = `Bearer ${bearer}`;
+    } catch {
+      return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+    }
+  }
 
   try {
-    const data = await backendRequest<{ ok: boolean }>("/api/v1/feedback", token, {
+    const data = await backendRequest<{ ok: boolean }>("/api/v1/feedback", null, {
       method: "POST",
       cache: "no-store",
+      headers: authHeader ? { Authorization: authHeader } : undefined,
       body: JSON.stringify({ page, item: item ?? "", useful }),
     });
     return NextResponse.json(data, { status: 200 });

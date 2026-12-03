@@ -14,10 +14,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const postReq = (body: unknown) =>
+const postReq = (body: unknown, headers: Record<string, string> = {}) =>
   new Request("https://ki-utvikling.nav.no/api/feedback", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...headers },
     body: typeof body === "string" ? body : JSON.stringify(body),
   });
 
@@ -46,7 +46,9 @@ describe("POST /api/feedback", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    const res = await POST(postReq({ page: "/min-side/budsjett", item: "opus", useful: true }));
+    const res = await POST(
+      postReq({ page: "/min-side/budsjett", item: "opus", useful: true }, { Authorization: "Bearer user-jwt" })
+    );
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
 
@@ -77,11 +79,10 @@ describe("POST /api/feedback", () => {
     );
   });
 
-  it("forwards anonymously without Authorization header when not logged in", async () => {
+  it("forwards anonymously without Authorization header when Authorization is absent", async () => {
     vi.stubEnv("NAIS_CLUSTER_NAME", "prod-gcp");
     vi.stubEnv("NAIS_TOKEN_EXCHANGE_ENDPOINT", "http://texas.invalid/exchange");
     vi.mocked(getUser).mockResolvedValue(null);
-    vi.mocked(getUserToken).mockResolvedValue("forged-header-token");
 
     const fetchMock = vi.fn().mockResolvedValue(Response.json({ ok: true }));
     vi.stubGlobal("fetch", fetchMock);
@@ -96,6 +97,87 @@ describe("POST /api/feedback", () => {
     expect(init.method).toBe("POST");
     expect(init.body).toBe(JSON.stringify({ page: "/retningslinjer", item: "", useful: false }));
     expect((init.headers as Record<string, string>).Authorization).toBeUndefined();
+  });
+
+  it("returns 413 before JSON parsing or upstream call on an oversized streaming body without Content-Length", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    vi.mocked(getUser).mockClear();
+
+    let pulls = 0;
+    const chunk = new Uint8Array(400).fill(97); // 'a'
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls++;
+        if (pulls <= 10) {
+          controller.enqueue(chunk);
+        } else {
+          controller.close();
+        }
+      },
+    });
+    const req = new Request("https://ki-utvikling.nav.no/api/feedback", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: stream,
+      duplex: "half",
+    } as RequestInit);
+    expect(req.headers.get("content-length")).toBeNull();
+
+    const res = await POST(req);
+    expect(res.status).toBe(413);
+    expect(pulls).toBeLessThan(10);
+    expect(getUser).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("returns 401 instead of downgrading to anonymous when Authorization is present but introspection fails", async () => {
+    vi.stubEnv("NAIS_CLUSTER_NAME", "prod-gcp");
+    vi.stubEnv("NAIS_TOKEN_EXCHANGE_ENDPOINT", "http://texas.invalid/exchange");
+    vi.mocked(getUser).mockResolvedValue(null);
+    vi.mocked(getUserToken).mockResolvedValue("expired-jwt");
+
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await POST(postReq({ page: "/retningslinjer", useful: true }, { Authorization: "Bearer expired-jwt" }));
+    expect(res.status).toBe(401);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("returns 401 when Authorization header is present but empty", async () => {
+    vi.mocked(getUser).mockResolvedValue(null);
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await POST(postReq({ page: "/retningslinjer", useful: true }, { Authorization: "" }));
+    expect(res.status).toBe(401);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("returns 401 instead of downgrading when session exists but token exchange fails", async () => {
+    vi.stubEnv("NAIS_CLUSTER_NAME", "prod-gcp");
+    vi.stubEnv("NAIS_TOKEN_EXCHANGE_ENDPOINT", "http://texas.invalid/exchange");
+    vi.mocked(getUser).mockResolvedValue({
+      firstName: "Ola",
+      lastName: "Nordmann",
+      email: "ola@nav.no",
+      groups: [],
+    });
+    vi.mocked(getUserToken).mockResolvedValue("user-jwt");
+
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === "http://texas.invalid/exchange") {
+        return new Response("exchange failed", { status: 400 });
+      }
+      return Response.json({ ok: true });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await POST(postReq({ page: "/retningslinjer", useful: true }, { Authorization: "Bearer user-jwt" }));
+    expect(res.status).toBe(401);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith("http://texas.invalid/exchange", expect.anything());
   });
 
   it.each([

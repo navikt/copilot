@@ -389,4 +389,23 @@ func TestOptionalAuth(t *testing.T) {
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("invalid token: got %d, want 401", rec.Code)
 	}
+
+	// Empty-but-present Authorization header -> fails closed with 401 (never anonymous).
+	reqEmpty := httptest.NewRequest(http.MethodPost, "/api/v1/feedback", nil)
+	reqEmpty.Header.Set("Authorization", "")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, reqEmpty)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("empty Authorization header: got %d, want 401", rec.Code)
+	}
+}
+
+func TestUserFromClaimsSubAndOID(t *testing.T) {
+	u := userFromClaims("my-copilot", jwt.MapClaims{
+		"sub": "pair-sub-123",
+		"oid": "obj-oid-456",
+	})
+	if u.Sub != "pair-sub-123" || u.OID != "obj-oid-456" {
+		t.Fatalf("got sub=%q oid=%q, want pair-sub-123 / obj-oid-456", u.Sub, u.OID)
+	}
 }

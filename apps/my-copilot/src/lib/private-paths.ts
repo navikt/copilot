@@ -33,6 +33,6 @@ export function isPrivatePath(pathname: string): boolean {
 
 export function isPrivateApiPath(pathname: string): boolean {
   return (
-    !under(PUBLIC_API_PATHS, pathname) && PRIVATE_API_PATHS.some((p) => pathname === p || pathname.startsWith(p + "/"))
+    !PUBLIC_API_PATHS.includes(pathname) && PRIVATE_API_PATHS.some((p) => pathname === p || pathname.startsWith(p + "/"))
   );
 }

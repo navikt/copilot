@@ -188,8 +188,9 @@ describe("every route.ts under src/app", () => {
   it("finds the routes", () => expect(routes.length).toBeGreaterThan(15));
 
   it.each(routes)("%s is guarded or allowlisted", async (path) => {
-    const publicPaths = [...PUBLIC_API_PATHS, ...PUBLIC_ROUTE_PATHS];
-    const allowlisted = publicPaths.some((p) => path === p || path.startsWith(p + "/"));
+    const allowlisted =
+      PUBLIC_API_PATHS.includes(path) ||
+      PUBLIC_ROUTE_PATHS.some((p) => path === p || path.startsWith(p + "/"));
     const matched = config.matcher.some(
       (m) => path === m.replace("/:path*", "") || path.startsWith(m.replace("/:path*", "") + "/")
     );
@@ -204,6 +205,13 @@ describe("every route.ts under src/app", () => {
 });
 
 describe("PUBLIC_API_PATHS", () => {
+  it("exempts /api/feedback exactly, not descendants like /api/feedback/x", async () => {
+    expect(isPrivatePath("/api/feedback")).toBe(false);
+    expect((await proxy(request("/api/feedback"))).headers.get("x-middleware-next")).toBe("1");
+    expect(isPrivatePath("/api/feedback/x")).toBe(true);
+    expect((await proxy(request("/api/feedback/x"))).status).toBe(401);
+  });
+
   it("lets an allowlisted API path through without a token", async () => {
     PUBLIC_API_PATHS.push("/api/usage");
     try {

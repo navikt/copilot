@@ -1,6 +1,6 @@
 "use client";
 
-import { BodyShort, Box, Button, HStack } from "@navikt/ds-react";
+import { BodyShort, Box, Button, ErrorMessage, HStack, VStack } from "@navikt/ds-react";
 import { usePathname } from "next/navigation";
 import {
   createContext,
@@ -19,6 +19,7 @@ const EVENT = "ki-utvikling-tilbakemelding";
 
 // Fallback when localStorage throws (private mode, blocked storage) and in-flight dedupe.
 const answeredInMemory = new Set<string>();
+const pendingInMemory = new Set<string>();
 
 function storageKey(page: string, item: string): string {
   return `${STORAGE_PREFIX}${page}:${item}`;
@@ -33,8 +34,7 @@ function readAnswered(key: string): boolean {
   }
 }
 
-function markAnswered(key: string): boolean {
-  if (readAnswered(key)) return false;
+function markAnswered(key: string): void {
   answeredInMemory.add(key);
   try {
     localStorage.setItem(key, "1");
@@ -42,7 +42,6 @@ function markAnswered(key: string): boolean {
     // In-memory set still prevents sending twice in this session.
   }
   window.dispatchEvent(new Event(EVENT));
-  return true;
 }
 
 function subscribe(onChange: () => void) {
@@ -57,6 +56,7 @@ function subscribe(onChange: () => void) {
 /** @internal Exposed only for tests to reset module-level memory between runs. */
 export function _resetTilbakemeldingMemoryForTest() {
   answeredInMemory.clear();
+  pendingInMemory.clear();
 }
 
 export interface TilbakemeldingProps {
@@ -72,6 +72,8 @@ export function Tilbakemelding({ page, item, variant }: TilbakemeldingProps) {
   const normalizedItem = item ?? "";
   const key = storageKey(page, normalizedItem);
   const questionId = useId();
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const answered = useSyncExternalStore(
     subscribe,
     () => readAnswered(key),
@@ -83,13 +85,30 @@ export function Tilbakemelding({ page, item, variant }: TilbakemeldingProps) {
   const regionLabel = isTip ? "Tilbakemelding på råd" : "Tilbakemelding på siden";
 
   const send = useCallback(
-    (useful: boolean) => {
-      if (!markAnswered(key)) return;
-      void fetch("/api/feedback", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ page, item: normalizedItem, useful }),
-      }).catch(() => {});
+    async (useful: boolean) => {
+      if (pendingInMemory.has(key) || readAnswered(key)) return;
+      pendingInMemory.add(key);
+      setSubmitting(true);
+      setError(null);
+      try {
+        const res = await fetch("/api/feedback", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ page, item: normalizedItem, useful }),
+        });
+        if (res.ok) {
+          markAnswered(key);
+        } else if (res.status === 429) {
+          setError("For mange svar akkurat nå. Prøv igjen om litt.");
+        } else {
+          setError("Kunne ikke sende tilbakemelding. Prøv igjen.");
+        }
+      } catch {
+        setError("Kunne ikke sende tilbakemelding. Prøv igjen.");
+      } finally {
+        pendingInMemory.delete(key);
+        setSubmitting(false);
+      }
     },
     [key, page, normalizedItem]
   );
@@ -99,25 +118,40 @@ export function Tilbakemelding({ page, item, variant }: TilbakemeldingProps) {
       Takk
     </BodyShort>
   ) : (
-    <HStack gap="space-12" align="center" wrap>
-      <BodyShort id={questionId} size="small">
-        {question}
-      </BodyShort>
-      <HStack gap="space-8">
-        <Button type="button" size="small" variant="secondary" aria-describedby={questionId} onClick={() => send(true)}>
-          Ja
-        </Button>
-        <Button
-          type="button"
-          size="small"
-          variant="secondary"
-          aria-describedby={questionId}
-          onClick={() => send(false)}
-        >
-          Nei
-        </Button>
+    <VStack gap="space-8">
+      <HStack gap="space-12" align="center" wrap>
+        <BodyShort id={questionId} size="small">
+          {question}
+        </BodyShort>
+        <HStack gap="space-8">
+          <Button
+            type="button"
+            size="small"
+            variant="secondary"
+            disabled={submitting}
+            aria-describedby={questionId}
+            onClick={() => void send(true)}
+          >
+            Ja
+          </Button>
+          <Button
+            type="button"
+            size="small"
+            variant="secondary"
+            disabled={submitting}
+            aria-describedby={questionId}
+            onClick={() => void send(false)}
+          >
+            Nei
+          </Button>
+        </HStack>
       </HStack>
-    </HStack>
+      {error && (
+        <ErrorMessage size="small" role="alert">
+          {error}
+        </ErrorMessage>
+      )}
+    </VStack>
   );
 
   if (isTip) {

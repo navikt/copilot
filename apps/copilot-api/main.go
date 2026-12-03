@@ -239,14 +239,7 @@ func main() {
 
 	// Protected API endpoints — wrapped with OTel tracing
 	apiHandler := router.API(config, bqHandlers, adminHandlers, ghHandlers, budgetHandlers, identityChain, raiseHandlers, feedbackHandlers)
-	mux.Handle("/api/v1/", traceAPI(
-		loggingMiddleware(config, authMiddleware(identityMiddleware(apiHandler))),
-	))
-	// POST /api/v1/feedback accepts both logged-in (OBO token) and anonymous
-	// public requests. All other /api/v1/ routes stay behind authMiddleware.
-	mux.Handle("POST /api/v1/feedback", traceAPI(
-		loggingMiddleware(config, auth.Optional(authMiddleware)(identityMiddleware(apiHandler))),
-	))
+	registerAPIRoutes(mux, config, authMiddleware, identityMiddleware, apiHandler)
 
 	// copilot-survey looks up a nav-pilot user's Nav e-mail here. Not under
 	// /api/v1/, so no identity chain, request log or trace (see
@@ -307,6 +300,17 @@ func main() {
 	}
 
 	slog.Info("Server stopped")
+}
+
+// registerAPIRoutes mounts /api/v1/ behind auth + identity resolution, except
+// POST /api/v1/feedback which accepts optional auth without SAML/identity lookup.
+func registerAPIRoutes(mux *http.ServeMux, cfg *config.Config, authMiddleware, identityMiddleware func(http.Handler) http.Handler, apiHandler http.Handler) {
+	mux.Handle("/api/v1/", traceAPI(
+		loggingMiddleware(cfg, authMiddleware(identityMiddleware(apiHandler))),
+	))
+	mux.Handle("POST /api/v1/feedback", traceAPI(
+		loggingMiddleware(cfg, auth.Optional(authMiddleware)(apiHandler)),
+	))
 }
 
 // registerDevRoutes registers development-only endpoints.

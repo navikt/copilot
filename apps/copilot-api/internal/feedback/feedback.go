@@ -204,21 +204,15 @@ func AdminRoutes(h *Handlers) []AdminRoute {
 	}
 }
 
-// callerKey extracts a rate-limit key for a logged-in request without storing
-// or logging it. Returns ("", false) for anonymous requests.
+// callerKey extracts a rate-limit key from the validated token's oid or sub
+// claim without storing or logging it. Returns ("", false) for anonymous requests.
 func callerKey(r *http.Request) (string, bool) {
-	if id, ok := auth.GetResolvedIdentity(r.Context()); ok && id.GitHubUsername != "" {
-		return "login:" + strings.ToLower(id.GitHubUsername), true
-	}
 	if user, ok := auth.UserFromContext(r.Context()); ok && user != nil {
-		if user.NAVident != "" {
-			return "nav:" + strings.ToLower(user.NAVident), true
+		if user.OID != "" {
+			return "oid:" + user.OID, true
 		}
-		if user.Email != "" {
-			return "email:" + strings.ToLower(user.Email), true
-		}
-		if user.PreferredUsername != "" {
-			return "upn:" + strings.ToLower(user.PreferredUsername), true
+		if user.Sub != "" {
+			return "sub:" + user.Sub, true
 		}
 	}
 	return "", false
