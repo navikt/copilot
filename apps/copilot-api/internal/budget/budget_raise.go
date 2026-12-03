@@ -34,7 +34,8 @@ import (
 
 // Personal budget and self-service raises. Design: copilot-intern
 // kostnadsinnsikt/prd-budsjett-og-paafyll.md; F-numbers refer to it.
-// Not here yet (after 1 December): F2, F13, F14, F16 retry job, F21, F22, F23.
+// Not here yet (after 1 December): F2, F13, F14, F16 retry job, F21.
+// F22/F23 retention: retention.go.
 
 const (
 	budgetStepUSD     = 150 // F4: fixed, server-side
@@ -1200,7 +1201,7 @@ func (h *BudgetRaiseHandlers) reconcileUser(ctx context.Context, pool *pgxpool.P
 	return settled, nil
 }
 
-// RunReconciler runs reconcileStuck every interval until ctx ends.
+// RunReconciler runs reconcileStuck and runRetention every interval until ctx ends.
 func (h *BudgetRaiseHandlers) RunReconciler(ctx context.Context, interval time.Duration) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
@@ -1213,6 +1214,9 @@ func (h *BudgetRaiseHandlers) RunReconciler(ctx context.Context, interval time.D
 				slog.Warn("Budget reconcile pass failed", "error", err)
 			} else if n > 0 {
 				slog.Info("Budget reconcile settled stuck raises", "count", n)
+			}
+			if err := h.runRetention(ctx); err != nil {
+				slog.Warn("Budget retention pass failed", "error", err)
 			}
 		}
 	}
