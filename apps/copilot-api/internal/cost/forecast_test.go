@@ -322,6 +322,30 @@ func TestTrendRemainingUsesWeekendRateOnHolidays(t *testing.T) {
 	}
 }
 
+func TestBuildCostForecastJanuaryTrendExcludesChristmas(t *testing.T) {
+	jan := time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC)
+	last := dayOf(jan, 4)
+	var days []bqstore.CostDay
+	for d := jan.AddDate(0, -1, 0); !d.After(last); d = d.AddDate(0, 0, 1) {
+		gross := 100.0
+		if bqstore.IsWeekend(d) || d.Equal(jan) {
+			gross = 10
+		} else if d.Month() == time.December && d.Day() >= 24 {
+			gross = 1
+		}
+		days = append(days, bqstore.CostDay{Day: d.Format(time.DateOnly), Gross: gross, Net: gross})
+	}
+
+	f := BuildCostForecast(days, nil, nil, jan, last.AddDate(0, 0, 1), 0, BudgetMissing)
+	if len(f.Models) != 1 || f.Models[0].Model != ModelTrend {
+		t.Fatalf("got models %v, want only the trend model", f.Models)
+	}
+	const want = 20*100 + 11*10 // January has 20 working days, 10 weekend days and New Year's Day.
+	if got := f.Models[0].GrossMidUSD; math.Abs(got-want) > 1e-6 {
+		t.Fatalf("January trend gross = %.2f, want %.2f", got, float64(want))
+	}
+}
+
 func TestProjectUsersUsesWeekendProfileAtChristmas(t *testing.T) {
 	dec := time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC)
 	last := dayOf(dec, 22)

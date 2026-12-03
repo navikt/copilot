@@ -105,7 +105,7 @@ const (
 	earlyRangePct = 35.0
 	earlyDays     = 7
 	earlyLabel    = "tidlig i måneden, stor usikkerhet"
-	// trendWeekdays is how many recent weekdays the gross trend is fitted on.
+	// trendWeekdays is how many recent working days the gross trend is fitted on.
 	trendWeekdays = 20
 )
 
@@ -132,7 +132,7 @@ func isDemandWeekday(day time.Time) bool {
 }
 
 // trendRemaining projects enterprise gross for each day after last: a linear
-// trend over the last trendWeekdays weekdays (usage grows within the month)
+// trend over the last trendWeekdays working days (usage grows within the month)
 // and the mean of the last eight weekend days for weekends and holidays.
 func trendRemaining(days []bqstore.CostDay, month, last time.Time) ([]float64, bool) {
 	type pt struct{ x, y float64 }
@@ -147,7 +147,7 @@ func trendRemaining(days []bqstore.CostDay, month, last time.Time) ([]float64, b
 			if len(weekend) < 8 {
 				weekend = append(weekend, days[i].Gross)
 			}
-		} else if len(weekdays) < trendWeekdays {
+		} else if len(weekdays) < trendWeekdays && isDemandWeekday(t) {
 			weekdays = append(weekdays, pt{t.Sub(last).Hours() / 24, days[i].Gross})
 		}
 	}
@@ -174,7 +174,7 @@ func trendRemaining(days []bqstore.CostDay, month, last time.Time) ([]float64, b
 	rem := make([]float64, 0, monthDays(month)-last.Day())
 	for k := last.Day() + 1; k <= monthDays(month); k++ {
 		t := dayOf(month, k)
-		if bqstore.IsWeekend(t) || isReducedActivityHoliday(t) {
+		if !isDemandWeekday(t) {
 			rem = append(rem, we)
 		} else {
 			rem = append(rem, math.Max(0, intercept+slope*t.Sub(last).Hours()/24))
