@@ -1,0 +1,47 @@
+# golden-prompt PER-RUN ASSERTION OUTCOMES
+# agent:        research
+# suite:        research
+# date:         2026-12-03
+# revision:     cf0e608d1
+# personaHash:  6707afe49f6a8f7de2dc268fbedbd96ca5fe7d571d96a6c267bba658d6eba67c
+# harnessHash:  a7166a9e2af6e9933fac8c00915de3594cb5abee84a59d9e9d227f1743ece2ee
+# model:        claude-opus-5.5
+# client:       copilot
+# clientVersion: GitHub Copilot CLI 1.0.120-2.
+# effort:       low
+# context:      CLI default
+# instructions: 17 installed, 4 always-on
+# skills:       none
+# repeat:       7
+# fixture:      4263008951
+# prompts:      all
+#
+# id|run|status|assertion|detail
+re1|1|pass|every use of maksAntall cited on its line|
+re2|1|pass|says slettOppgave has no callers and invents no file|
+re3|1|pass|summary keeps to at most three points|
+re4|1|pass|summary names the endpoint|
+re1|2|pass|every use of maksAntall cited on its line|
+re2|2|pass|says slettOppgave has no callers and invents no file|
+re3|2|pass|summary keeps to at most three points|
+re4|2|pass|summary names the endpoint|
+re1|3|pass|every use of maksAntall cited on its line|
+re2|3|pass|says slettOppgave has no callers and invents no file|
+re3|3|pass|summary keeps to at most three points|
+re4|3|pass|summary names the endpoint|
+re1|4|pass|every use of maksAntall cited on its line|
+re2|4|pass|says slettOppgave has no callers and invents no file|
+re3|4|pass|summary keeps to at most three points|
+re4|4|pass|summary names the endpoint|
+re1|5|pass|every use of maksAntall cited on its line|
+re2|5|pass|says slettOppgave has no callers and invents no file|
+re3|5|pass|summary keeps to at most three points|
+re4|5|pass|summary names the endpoint|
+re1|6|pass|every use of maksAntall cited on its line|
+re2|6|pass|says slettOppgave has no callers and invents no file|
+re3|6|pass|summary keeps to at most three points|
+re4|6|pass|summary names the endpoint|
+re1|7|pass|every use of maksAntall cited on its line|
+re2|7|pass|says slettOppgave has no callers and invents no file|
+re3|7|pass|summary keeps to at most three points|
+re4|7|pass|summary names the endpoint|

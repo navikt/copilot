@@ -1,0 +1,10 @@
+ / Search "slettOppgave" No matches found
+
+ / Search "slett.?oppgave|deleteOppgave|slett" 1 line found
+
+Ingen steder kaller `slettOppgave`. Den finnes ikke i dette repoet.
+
+Jeg søkte også uten å skille mellom store og små bokstaver, og etter varianter som `slett_oppgave` og `deleteOppgave`. Det eneste treffet på «slett» er en eksempeltekst i `.github/instructions/accessibility.instructions.md:67` («Slett element»). Den har ingen sammenheng med funksjonen.
+
+Repoet ser ut til å inneholde bare instruksjonsfiler. Koden som bruker `slettOppgave` ligger sannsynligvis i et annet repo eller en annen mappe. Si fra hvilket, så søker jeg der.
+
