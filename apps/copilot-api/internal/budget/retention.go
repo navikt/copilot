@@ -21,6 +21,7 @@ var (
 	budgetRetentionOverdue   atomic.Int64
 	budgetOldestFreeTextDays atomic.Int64
 	budgetOldestRowDays      atomic.Int64
+	budgetRetentionLastOK    atomic.Int64 // unix seconds of the last pass without errors
 )
 
 func BudgetRetentionMetrics() string {
@@ -34,7 +35,10 @@ copilot_api_budget_oldest_free_text_days %d
 # HELP copilot_api_budget_oldest_row_days Age in days of the oldest raise or profile row
 # TYPE copilot_api_budget_oldest_row_days gauge
 copilot_api_budget_oldest_row_days %d
-`, budgetRetentionOverdue.Load(), budgetOldestFreeTextDays.Load(), budgetOldestRowDays.Load())
+# HELP copilot_api_budget_retention_last_success_timestamp_seconds Unix time of the last retention pass without errors
+# TYPE copilot_api_budget_retention_last_success_timestamp_seconds gauge
+copilot_api_budget_retention_last_success_timestamp_seconds %d
+`, budgetRetentionOverdue.Load(), budgetOldestFreeTextDays.Load(), budgetOldestRowDays.Load(), budgetRetentionLastOK.Load())
 }
 
 // runRetention clears free text from raises made before the current budget
@@ -43,7 +47,8 @@ copilot_api_budget_oldest_row_days %d
 // the current year are never touched: 400 days always reaches back past 1 January.
 func (h *BudgetRaiseHandlers) runRetention(ctx context.Context) error {
 	if h.store == nil || h.store.dsn == "" {
-		return nil // no budget database configured
+		budgetRetentionLastOK.Store(time.Now().Unix())
+		return nil // no budget database configured: nothing to retain
 	}
 	pool, err := h.store.get(ctx)
 	if err != nil {
@@ -92,6 +97,9 @@ func (h *BudgetRaiseHandlers) runRetention(ctx context.Context) error {
 	budgetOldestRowDays.Store(oldestRow)
 	if overdue > 0 {
 		slog.Error("Budget rows past their retention limit", "count", overdue)
+	}
+	if len(errs) == 0 {
+		budgetRetentionLastOK.Store(time.Now().Unix())
 	}
 	return errors.Join(errs...)
 }

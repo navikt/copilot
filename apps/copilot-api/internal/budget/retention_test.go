@@ -69,10 +69,24 @@ func TestBudgetRetentionFailureStillMeasures(t *testing.T) {
 	e.exec(`CREATE FUNCTION fail_update() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'forced'; END $$`)
 	e.exec(`CREATE TRIGGER fail_update BEFORE UPDATE ON budget_raises FOR EACH ROW EXECUTE FUNCTION fail_update()`)
 	budgetRetentionOverdue.Store(0)
+	budgetRetentionLastOK.Store(0)
 	if err := e.h.runRetention(context.Background()); err == nil || !strings.Contains(err.Error(), "clear free text") {
 		t.Fatalf("want clear free text error, got %v", err)
 	}
 	if got := budgetRetentionOverdue.Load(); got != 1 {
 		t.Errorf("overdue = %d, want 1", got)
+	}
+	if got := budgetRetentionLastOK.Load(); got != 0 {
+		t.Errorf("a failed pass must not count as success: %d", got)
+	}
+	e.exec(`DROP TRIGGER fail_update ON budget_raises`)
+	if err := e.h.runRetention(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := budgetRetentionLastOK.Load(); time.Since(time.Unix(got, 0)) > time.Minute {
+		t.Errorf("a clean pass must set last success: %d", got)
+	}
+	if !strings.Contains(BudgetRetentionMetrics(), "copilot_api_budget_retention_last_success_timestamp_seconds ") {
+		t.Error("metrics missing last success gauge")
 	}
 }
