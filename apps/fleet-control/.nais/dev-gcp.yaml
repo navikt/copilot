@@ -4,8 +4,8 @@ ingresses:
   - https://fleet-control.intern.dev.nav.no/apis/fleet.nav.no/v1alpha1
 replicas_min: "1"
 replicas_max: "2"
-cpu_request: 50m
-memory_request: 64Mi
+cpu_request: 10m
+memory_request: 32Mi
 memory_limit: 128Mi
 # Measured 15Mi in dev (kubectl top, 2026-11-25); 128Mi has ample headroom.
 gomemlimit: 115MiB

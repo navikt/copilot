@@ -3,8 +3,8 @@ cluster: prod-gcp
 env: prod
 replicas_min: "1"
 replicas_max: "2"
-cpu_request: 50m
-memory_request: 64Mi
+cpu_request: 15m
+memory_request: 32Mi
 memory_limit: 128Mi
 # Same headroom as dev (#3000).
 gomemlimit: 115MiB
