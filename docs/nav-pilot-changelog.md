@@ -4,6 +4,10 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner og s
 
 ## 2026-12-03
 
+### sync sletter ikke en fil du endrer underveis
+
+- **`nav-pilot sync --apply`**: Sjekker innholdet i en fil på nytt rett før den slettes. Har du endret fila etter at sync så på den, blir den stående, og sync sier fra. Med `--json` står fila under `kept`. Gjelder det en fil som er fjernet fra kilden, lagrer neste sync kopien din som `.orig` før den fjerner fila. En pensjonert fil du har endret, blir bare stående (Closes #3331).
+
 ### Oppdatert råd om caching i Next.js 16
 
 - **`performance`-instruksjonen og `aksel-builder`-skillen**: Anbefaler nå `use cache` med `cacheLife` og `cacheTag` i Next.js 16. Det krever `cacheComponents: true`. `unstable_cache` står som alternativ for eldre versjoner (Closes #3301).
