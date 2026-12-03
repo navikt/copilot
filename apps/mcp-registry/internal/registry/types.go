@@ -176,7 +176,7 @@ type NavRegistryMeta struct {
 	ProtocolVersions []string `json:"protocolVersions,omitempty"`
 }
 
-// Audience is validated by validateAudience, for snapshot validation and the write API alike.
+// Audience is validated by validateAudience.
 type Audience struct {
 	Teams []string `json:"teams"`
 }

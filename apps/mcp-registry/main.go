@@ -8,11 +8,9 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"sync/atomic"
 	"syscall"
 	"time"
 
-	"github.com/navikt/copilot/mcp-registry/internal/auth"
 	"github.com/navikt/copilot/mcp-registry/internal/server"
 )
 
@@ -55,6 +53,28 @@ func main() {
 	// Graceful shutdown, so the deferred tracer shutdown flushes spans.
 	sigCtx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	if config.DatabaseEnabled {
+		done := make(chan struct{})
+		defer func() { <-done }()
+		go func() {
+			defer close(done)
+			dsn := config.DatabaseURL
+			if os.Getenv("READWRITE_PGHOST") != "" {
+				dsn = server.PGEnvDSN("READWRITE_")
+			}
+			opened, err := connectWithRetry(sigCtx, func(ctx context.Context) (*server.DB, error) {
+				return server.OpenDB(ctx, dsn)
+			}, 10*time.Second, time.Second, time.Minute)
+			if err != nil {
+				return
+			}
+			defer opened.Close()
+			slog.Info("Database connected, retention purge running")
+			ticker := time.NewTicker(time.Hour)
+			defer ticker.Stop()
+			server.RunRetention(sigCtx, opened.PurgeExpired, ticker.C)
+		}()
+	}
 
 	store := server.NewStore(config, fleet)
 	if err := store.Reload(sigCtx); err != nil {
@@ -62,25 +82,6 @@ func main() {
 	}
 	store.StartRefresher(sigCtx, server.FleetControlSyncInterval)
 
-	var db atomic.Pointer[server.DB]
-	if config.DatabaseEnabled {
-		if len(config.AllowedWriteAZP) == 0 {
-			slog.Warn("ALLOWED_WRITE_AZP resolves to no client ids: every write is rejected")
-		}
-		go func() {
-			opened, err := connectWithRetry(sigCtx, func(ctx context.Context) (*server.DB, error) {
-				return openAndMigrate(ctx, config.DatabaseURL)
-			}, 10*time.Second, time.Second, time.Minute)
-			if err != nil {
-				return // ctx cancelled
-			}
-			db.Store(opened)
-			slog.Info("Database connected and migrated, writes enabled")
-			retentionTicker := time.NewTicker(time.Hour)
-			defer retentionTicker.Stop()
-			server.RunRetention(sigCtx, opened, retentionTicker.C)
-		}()
-	}
 	config.Store = store
 
 	http.HandleFunc("/health", server.LoggingMiddleware(config, server.HealthHandler))
@@ -88,9 +89,6 @@ func main() {
 	http.Handle("/metrics", server.MetricsHandler())
 	http.HandleFunc("/v0.1/servers", server.LoggingMiddleware(config, server.MakeServersListHandler(config)))
 	http.HandleFunc("/v0.1/servers/", server.LoggingMiddleware(config, server.MakeServerVersionHandler(config)))
-	introspect := auth.NewTexasIntrospector(config.TexasEndpoint)
-	http.HandleFunc("POST /api/v1/entries", server.LoggingMiddleware(config, server.MakeSubmitHandler(config, &db, introspect)))
-	http.HandleFunc("POST /api/v1/entries/{name...}", server.LoggingMiddleware(config, server.MakeEntryActionHandler(config, &db, introspect)))
 	http.HandleFunc("/robots.txt", server.RobotsTxtHandler)
 	http.HandleFunc("/favicon.ico", server.FaviconHandler)
 	http.HandleFunc("/.well-known/security.txt", server.SecurityTxtHandler)
@@ -121,55 +119,8 @@ func main() {
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		slog.Error("Server shutdown failed", "error", err)
 	}
-	// Close the pool only after in-flight writes have drained.
-	if d := db.Load(); d != nil {
-		d.Close()
-	}
 }
 
-// openAndMigrate opens the DB and applies migrations, closing it on failure.
-// When dbURL is empty, it migrates with unprefixed PG* credentials and then
-// opens the runtime pool with READWRITE_PG* credentials (falling back to PG*).
-func openAndMigrate(ctx context.Context, dbURL string) (*server.DB, error) {
-	if dbURL != "" {
-		db, err := server.OpenDB(ctx, dbURL)
-		if err != nil {
-			return nil, err
-		}
-		if err := db.Migrate(ctx); err != nil {
-			db.Close()
-			return nil, err
-		}
-		return db, nil
-	}
-
-	migDB, err := server.OpenDB(ctx, "")
-	if err != nil {
-		return nil, err
-	}
-	if err = migDB.Migrate(ctx); err != nil {
-		migDB.Close()
-		return nil, err
-	}
-	migDB.Close()
-
-	runtimeDSN := ""
-	if os.Getenv("READWRITE_PGHOST") != "" {
-		runtimeDSN = server.PGEnvDSN("READWRITE_")
-	}
-	db, err := server.OpenDB(ctx, runtimeDSN)
-	if err != nil {
-		return nil, err
-	}
-	if err := db.CheckRegistryReadAccess(ctx); err != nil {
-		db.Close()
-		return nil, err
-	}
-	return db, nil
-}
-
-// connectWithRetry calls connect until it succeeds or ctx is cancelled. Each
-// attempt is bounded by timeout; the delay doubles from minDelay up to maxDelay.
 func connectWithRetry(ctx context.Context, connect func(context.Context) (*server.DB, error), timeout, minDelay, maxDelay time.Duration) (*server.DB, error) {
 	delay := minDelay
 	for attempt := 1; ; attempt++ {
@@ -179,7 +130,7 @@ func connectWithRetry(ctx context.Context, connect func(context.Context) (*serve
 		if err == nil {
 			return db, nil
 		}
-		slog.Error("Write API database unavailable; retrying", "attempt", attempt, "retry_in", delay.String(), "error", err)
+		slog.Error("Retention purge database unavailable; retrying", "attempt", attempt, "retry_in", delay.String(), "error", err)
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
