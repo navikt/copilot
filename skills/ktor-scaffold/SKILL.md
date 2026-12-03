@@ -22,6 +22,8 @@ Nav has no standard for database access, DI, test tools or config. Before genera
 
 The files below use Kotliquery, Flyway and Koin. Use that default only for an empty new repo where the team has no preference; otherwise swap in the team's choice (see `instructions/kotlin.instructions.md` for Exposed and Ktor DI examples).
 
+For Kotlin test structure, assertions, Kafka events, database and authentication tests, see [Kotlin testing examples](references/kotlin-testing-examples.md). Use the team's test tools; the libraries in the Gradle example below are options.
+
 The Nais requirements stay fixed: Texas/TokenX, probes, JSON logging without personal data, SIGTERM shutdown, secrets from env and a minimal image.
 
 ## Related Skills
