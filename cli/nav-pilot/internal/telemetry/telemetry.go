@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/go-logr/logr/funcr"
+	"github.com/navikt/copilot/cli/nav-pilot/internal/artifacts"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
@@ -148,8 +149,6 @@ func telemetryEndpoint() string {
 }
 
 func InitTelemetry(ctx context.Context, cliVersion string, rtkInstalled string) (Recorder, error) {
-	configureOTelDiagnostics()
-
 	if !TelemetryEnabled() {
 		// Turned off: what an earlier run left unsent is not sent either.
 		if d := spoolDir(); d != "" {
@@ -157,6 +156,11 @@ func InitTelemetry(ctx context.Context, cliVersion string, rtkInstalled string) 
 		}
 		return NoopRecorder{}, nil
 	}
+	if !buildAllowsTelemetry(cliVersion) {
+		// A local build should leave any pending release exports alone.
+		return NoopRecorder{}, nil
+	}
+	configureOTelDiagnostics()
 
 	deviceID, err := GetOrCreateDeviceID()
 	if err != nil {
@@ -395,7 +399,7 @@ func InitTelemetry(ctx context.Context, cliVersion string, rtkInstalled string) 
 	return tel, nil
 }
 
-// TelemetryEnabled reports whether anything may be sent.
+// TelemetryEnabled reports whether the user has left telemetry enabled.
 //
 // DO_NOT_TRACK first, because it is the answer a developer has already given.
 // It is the console convention (consoledonottrack.com), it is set once for every
@@ -419,6 +423,15 @@ func TelemetryEnabled() bool {
 	default:
 		return true
 	}
+}
+
+// BuildTelemetryEnabled also checks whether this build may send telemetry.
+func BuildTelemetryEnabled(version string) bool {
+	return TelemetryEnabled() && buildAllowsTelemetry(version)
+}
+
+func buildAllowsTelemetry(version string) bool {
+	return artifacts.VersionParseable(version) || os.Getenv("NAV_PILOT_TELEMETRY_DEV") == "1"
 }
 
 func detectExecutionContext() string {

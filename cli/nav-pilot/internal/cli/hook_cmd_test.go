@@ -200,6 +200,7 @@ func TestHookTelemetryReachesTheNextLaunch(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("DO_NOT_TRACK", "")
 	t.Setenv("NAV_PILOT_TELEMETRY_ENABLED", "")
+	t.Setenv("NAV_PILOT_TELEMETRY_DEV", "1")
 	writeTestConfig(t, "version = 1\n")
 	for range 4 {
 		runHookCommand([]string{"loop-guard"}, strings.NewReader(loopPayload), io.Discard)

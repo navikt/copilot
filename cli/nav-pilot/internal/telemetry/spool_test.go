@@ -247,8 +247,7 @@ func TestSpoolClaim(t *testing.T) {
 // Exit ends the run's own send of an earlier spool and gives its claim back,
 // so the child sends the file instead of it being left claimed, unsent.
 func TestShutdownGivesClaimBack(t *testing.T) {
-	t.Setenv("NAV_PILOT_CONFIG", filepath.Join(t.TempDir(), "config.toml"))
-	t.Setenv("DO_NOT_TRACK", "")
+	telemetryOn(t)
 	d := spoolDir()
 	os.MkdirAll(d, 0o700)
 	f := filepath.Join(d, "1-1.pb")

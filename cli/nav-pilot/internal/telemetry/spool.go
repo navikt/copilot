@@ -266,8 +266,8 @@ func accepted(req *http.Request) *http.Response {
 
 // SendSpool is `nav-pilot __telemetry-send`: it sends the spool once, within
 // spoolSendTimeout, and returns. What it cannot send stays for the next run.
-func SendSpool() {
-	if !TelemetryEnabled() {
+func SendSpool(version string) {
+	if !BuildTelemetryEnabled(version) {
 		return
 	}
 	if dir := spoolDir(); dir != "" {

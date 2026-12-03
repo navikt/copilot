@@ -309,7 +309,6 @@ type (
 // Function aliases
 var (
 	initTelemetry       = telemetrypkg.InitTelemetry
-	telemetryEnabled    = telemetrypkg.TelemetryEnabled
 	lookupEnvValue      = telemetrypkg.LookupEnvValue
 	copilotDeviceID     = telemetrypkg.CopilotDeviceID
 	getOrCreateDeviceID = telemetrypkg.GetOrCreateDeviceID

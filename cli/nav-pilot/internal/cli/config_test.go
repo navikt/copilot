@@ -14,6 +14,7 @@ func TestLaunchClientMajor(t *testing.T) {
 	t.Cleanup(func() { openCodeMajor = orig })
 	t.Setenv("DO_NOT_TRACK", "")
 	t.Setenv("NAV_PILOT_TELEMETRY_ENABLED", "")
+	t.Setenv("NAV_PILOT_TELEMETRY_DEV", "1")
 	for _, major := range []int{1, 2} {
 		openCodeMajor = func() int { return major }
 		if got, want := launchClientMajor("opencode"), string(rune('0'+major)); got != want {
@@ -36,6 +37,7 @@ func TestLaunchSandbox(t *testing.T) {
 	t.Cleanup(func() { findCopilotCLI, knownCpltVersion = origFind, origVer })
 	t.Setenv("DO_NOT_TRACK", "")
 	t.Setenv("NAV_PILOT_TELEMETRY_ENABLED", "")
+	t.Setenv("NAV_PILOT_TELEMETRY_DEV", "1")
 	for _, tc := range []struct{ name, cached, sandbox, version string }{
 		{"cplt", "cplt 2026.11.24-112325-0b16284\n", "cplt", "2026.11.24-112325-0b16284"},
 		{"cplt", "", "cplt", ""},

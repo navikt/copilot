@@ -4,6 +4,10 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner og s
 
 ## 2026-12-03
 
+### Utviklingsbygg sender ikke telemetri som standard
+
+- Sett `NAV_PILOT_TELEMETRY_DEV=1` for å sende fra et utviklingsbygg til produksjonsendepunktet ved feilsøking. Release-bygg sender som før, og eksisterende valg for å slå av telemetri gjelder fortsatt. Tester og benchmark-kjøringer sender ingenting til Nav (#3350).
+
 ### forfatter er slanket
 
 - **`@forfatter`-agenten**: Gikk fra 465 til 164 linjer. De harde språkreglene står fortsatt i agenten. Eksempler og oppslagsstoff er flyttet til [`skills/klarsprak/references/forfatter-reference.md`](../skills/klarsprak/references/forfatter-reference.md). I [S4-målingen](golden-baselines/2026-12-03-forfatter-s4-plan.md) besto alle fire testene 7 av 7 kjøringer både før og etter. Credits per kjøring gikk ned fra 30,40 til 25,03. `nav-pilot sync` henter de nye filene (#3175).

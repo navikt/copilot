@@ -470,7 +470,7 @@ export default function Klienter() {
             {c("nav-pilot export opencode")} skriver agentpakka til {c(".opencode/")} i repoet. Du trenger det ikke for
             å bruke opencode.
           </li>
-          <li>nav-pilot setter opp OpenTelemetry for opencode, med mindre du har slått av telemetri.</li>
+          <li>nav-pilot setter opp OpenTelemetry for opencode når telemetri er på i nav-pilot.</li>
         </Bullets>
         <LinkableHeading id="testet-versjon" size="small" level="3">
           Testet versjon

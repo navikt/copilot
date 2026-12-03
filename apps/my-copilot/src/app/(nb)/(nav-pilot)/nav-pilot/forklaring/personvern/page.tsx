@@ -33,10 +33,14 @@ export default function Personvern() {
             Hva som måles
           </LinkableHeading>
           <BodyLong>
-            nav-pilot sender bruksmålinger til Nav: hvor ofte kommandoene kjøres, hvilken klient og hvilke innstillinger
-            du bruker, og hvilke typer feil som oppstår. Målingene er faste kategorier og tall. For opencode-sesjoner
-            teller nav-pilot også KI-modell og tokens, merket med navnet på repoet når du jobber i et repo i navikt.
-            Maskinen kjennes igjen på et maskinnummer, ikke på navn eller brukernavn.
+            Release-bygg av nav-pilot sender bruksmålinger til Nav som standard. Utviklingsbygg sender bare hvis du slår
+            det på for feilsøking. Tester og benchmark-kjøringer sender ingenting til Nav.
+          </BodyLong>
+          <BodyLong>
+            Målingene viser hvor ofte kommandoene kjøres, hvilken klient og hvilke innstillinger du bruker, og hvilke
+            typer feil som oppstår. Målingene er faste kategorier og tall. For opencode-sesjoner teller nav-pilot også
+            KI-modell og tokens, merket med navnet på repoet når du jobber i et repo i navikt. Maskinen kjennes igjen på
+            et maskinnummer, ikke på navn eller brukernavn.
           </BodyLong>
           <BodyLong>
             Når en Copilot-sesjon du startet med nav-pilot er ferdig, teller nav-pilot hva sesjonen gjorde: hvilke
@@ -57,9 +61,9 @@ export default function Personvern() {
             disse tallene har maskinnummeret.
           </BodyLong>
           <BodyLong>
-            Starter nav-pilot Copilot eller opencode, slår den også på deres egne målinger, mot samme mottaker. Kjører
-            sesjonen i et repo i navikt, merkes de med navnet på repoet. Første gang du kjører nav-pilot i en terminal,
-            står dette på én linje.
+            Når telemetri er på, slår nav-pilot også på målingene i Copilot og opencode når den starter dem. De går til
+            samme mottaker. Kjører sesjonen i et repo i navikt, merkes de med navnet på repoet. Første gang du kjører
+            nav-pilot med telemetri på i en terminal, står dette på én linje.
           </BodyLong>
         </VStack>
       </section>

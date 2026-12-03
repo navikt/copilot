@@ -2,6 +2,12 @@
 
 > **Beta-dokument for interne Nav-utviklere.** Dette gjelder nav-pilot CLI med OpenTelemetry-støtte (datobaserte versjoner, for eksempel `2026.11.26-…`).
 
+Release-bygg sender telemetri som standard. Utviklingsbygg sender bare hvis du setter
+`NAV_PILOT_TELEMETRY_DEV=1` for feilsøking. De bruker da samme produksjonsendepunkt som
+release-bygg, med de samme overstyringene. `DO_NOT_TRACK=1` og
+`NAV_PILOT_TELEMETRY_ENABLED=false` overstyrer også denne aktiveringen. Tester og
+benchmark-kjøringer sender ingenting til Nav.
+
 ## 1. Hva samles inn?
 
 nav-pilot sender **pseudonymiserte bruks- og ytelsesmetrikker** via OpenTelemetry (OTLP/HTTP). Ingen navn, e-post, brukernavn eller kode blir logget, men den pseudonyme `device_id` (se under) regnes som personopplysning.
@@ -403,13 +409,6 @@ tredjeparts-binær vi ikke instrumenterer) — vi injiserer den som
 > span-attributt, men har ingen dokumentert kobling til GitHub-brukernavn —
 > `nav.pilot.device_id` er derfor det stabile håndtaket for egen-data.
 
-For å eksplisitt tvinge på i `~/.bashrc` / `~/.zshrc`:
-
-```bash
-# ~/.zshrc
-export NAV_PILOT_TELEMETRY_ENABLED=1
-```
-
 ### Verifisering
 
 Kjør kommando med `--verbose` eller debug-logging for å se telemetri-status:
@@ -555,58 +554,13 @@ export NAV_PILOT_TELEMETRY_ENABLED=0
 
 ---
 
-## 5. Aktivering — Steg for steg for pilot-brukere
+## 5. Aktivering
 
-### A. Enkel aktivering (anbefalt for demo)
-
-```bash
-# 1. Kjør nav-pilot som vanlig (telemetri er på som standard)
-nav-pilot install nav-pilot
-
-# 2. Data sendes automatisk til backend
-# (ingen output, veldig stille)
-```
-
-### B. Permanent eksplisitt aktivering (utviklermaskin, valgfritt)
+Release-bygg trenger ingen aktivering. Hvis du har slått av telemetri, fjern
+innstillingen som slår den av. For én kjøring med et utviklingsbygg:
 
 ```bash
-# 1. Åpne shell-konfigfil
-vim ~/.zshrc  # eller ~/.bashrc, ~/.config/fish/config.fish osv.
-
-# 2. Legg til på slutten:
-export NAV_PILOT_TELEMETRY_ENABLED=1
-
-# 3. Last inn shell på nytt
-source ~/.zshrc
-
-# 4. Verifiser
-echo $NAV_PILOT_TELEMETRY_ENABLED  # → 1
-nav-pilot list
-```
-
-### C. Deaktivering (hvis du ombestemmer deg)
-
-```bash
-# Legg til i ~/.zshrc:
-export NAV_PILOT_TELEMETRY_ENABLED=0
-
-# Reload
-source ~/.zshrc
-
-# Verifiser
-echo $NAV_PILOT_TELEMETRY_ENABLED  # → 0
-```
-
-### D. Sjekke status
-
-```bash
-# Er telemetri aktivert? (default er aktivert)
-if [ "${NAV_PILOT_TELEMETRY_ENABLED:-1}" = "0" ] || [ "${NAV_PILOT_TELEMETRY_ENABLED:-1}" = "off" ]; then
-  echo "✗ Telemetri deaktivert"
-else
-  echo "✓ Telemetri aktivert"
-  echo "  Endpoint: ${NAV_PILOT_TELEMETRY_ENDPOINT:-https://collector-internet.nav.cloud.nais.io/v1/metrics}"
-fi
+NAV_PILOT_TELEMETRY_DEV=1 nav-pilot list
 ```
 
 ---

@@ -339,4 +339,5 @@ func telemetryOn(t *testing.T) {
 	t.Setenv("NAV_PILOT_CONFIG", filepath.Join(home, ".nav-pilot", "config.toml"))
 	t.Setenv("DO_NOT_TRACK", "")
 	t.Setenv("NAV_PILOT_TELEMETRY_ENABLED", "")
+	t.Setenv("NAV_PILOT_TELEMETRY_DEV", "1")
 }

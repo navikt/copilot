@@ -29,6 +29,7 @@ func runActionHook(t *testing.T, config, payload string) (out, log, spool string
 	t.Helper()
 	t.Setenv("DO_NOT_TRACK", "")
 	t.Setenv("NAV_PILOT_TELEMETRY_ENABLED", "")
+	t.Setenv("NAV_PILOT_TELEMETRY_DEV", "1")
 	if err := os.MkdirAll(filepath.Dir(os.Getenv("NAV_PILOT_CONFIG")), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -145,6 +146,9 @@ func TestActionCheckWithoutNavPilotDir(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root reads a mode-000 directory")
 	}
+	t.Setenv("DO_NOT_TRACK", "")
+	t.Setenv("NAV_PILOT_TELEMETRY_ENABLED", "")
+	t.Setenv("NAV_PILOT_TELEMETRY_DEV", "1")
 	fakeDecideServer(t, func(string) []fakeTok { return []fakeTok{{"A", 0.9}, {"B", 0.1}} })
 	actionServer(t)
 	dir := filepath.Dir(os.Getenv("NAV_PILOT_CONFIG"))

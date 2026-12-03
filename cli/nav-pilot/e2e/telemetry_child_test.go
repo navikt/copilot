@@ -33,6 +33,7 @@ func TestTelemetryChildSendsSpool(t *testing.T) {
 		cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "__CPLT_WRAPPED=") })
 		cmd.Env = append(cmd.Env, "NO_COLOR=1",
 			"NAV_PILOT_TELEMETRY_ENABLED=true", "DO_NOT_TRACK=",
+			"NAV_PILOT_TELEMETRY_DEV=1",
 			"NAV_PILOT_TELEMETRY_ENDPOINT="+collector.URL+"/v1/metrics",
 			"NAV_PILOT_E2E_TELEMETRY_CHILD=1",
 			"HTTP_PROXY=", "HTTPS_PROXY=", "http_proxy=", "https_proxy=")

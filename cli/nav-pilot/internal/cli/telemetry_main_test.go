@@ -41,6 +41,7 @@ func TestClassifyError(t *testing.T) {
 func TestTelemetrySenderAllowed(t *testing.T) {
 	t.Setenv("DO_NOT_TRACK", "")
 	t.Setenv("NAV_PILOT_TELEMETRY_ENABLED", "true")
+	t.Setenv("NAV_PILOT_TELEMETRY_DEV", "1")
 	t.Setenv(cpltSandboxEnvVar, "")
 	os.Unsetenv(cpltSandboxEnvVar)
 	if !telemetrySenderAllowed() {

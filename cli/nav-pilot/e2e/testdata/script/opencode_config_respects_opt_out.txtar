@@ -6,6 +6,10 @@
 # the launch writes no experimental.openTelemetry and passes the client no
 # OTel environment.
 
+env NAV_PILOT_TELEMETRY_ENABLED=true
+env NAV_PILOT_TELEMETRY_DEV=1
+env NAV_PILOT_TELEMETRY_ENDPOINT=http://127.0.0.1:9/v1/metrics
+
 fake-bin cplt opencode
 
 mkdir plattform/skills repo

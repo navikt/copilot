@@ -93,6 +93,7 @@ func Run(m *testing.M) int {
 	os.Setenv("XDG_DATA_HOME", filepath.Join(tmp, ".local", "share"))
 	os.Setenv("XDG_STATE_HOME", filepath.Join(tmp, ".local", "state"))
 	os.Setenv("NAV_PILOT_CONFIG", filepath.Join(tmp, ".nav-pilot", "config.toml"))
+	os.Setenv("NAV_PILOT_TELEMETRY_ENABLED", "false")
 
 	logFile := testLogFile(tmp)
 	wd, _ := os.Getwd()

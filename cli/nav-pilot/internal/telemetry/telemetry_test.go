@@ -2,6 +2,10 @@ package telemetry
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -9,6 +13,54 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 )
+
+func TestTelemetryExportByBuild(t *testing.T) {
+	const release = "2026.12.03-120000-abcdef0"
+	for _, tc := range []struct {
+		name, version, optIn string
+		enable, wantSend     bool
+	}{
+		{name: "dev", version: "dev", enable: true},
+		{name: "empty version", enable: true},
+		{name: "non-release", version: "v0.0.0-local", enable: true},
+		{name: "dev opt-in", version: "dev", optIn: "1", enable: true, wantSend: true},
+		{name: "release", version: release, enable: true, wantSend: true},
+		{name: "test binary release", version: release},
+		{name: "test binary dev opt-in", version: "dev", optIn: "1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var posts atomic.Int32
+			collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPost && r.URL.Path == "/v1/metrics" {
+					posts.Add(1)
+				}
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer collector.Close()
+			t.Setenv("NAV_PILOT_CONFIG", filepath.Join(t.TempDir(), "config.toml"))
+			t.Setenv("NAV_PILOT_TELEMETRY_ENDPOINT", collector.URL+"/v1/metrics")
+			t.Setenv("DO_NOT_TRACK", "")
+			t.Setenv("NAV_PILOT_TELEMETRY_DEV", tc.optIn)
+			if tc.enable {
+				t.Setenv("NAV_PILOT_TELEMETRY_ENABLED", "")
+			}
+
+			recorder, err := InitTelemetry(t.Context(), tc.version, "false")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer recorder.Shutdown(t.Context())
+			if exporter, ok := recorder.(interface{ ForceFlush(context.Context) error }); ok {
+				if err := exporter.ForceFlush(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := posts.Load() > 0; got != tc.wantSend {
+				t.Errorf("sent telemetry = %t, want %t", got, tc.wantSend)
+			}
+		})
+	}
+}
 
 func TestTelemetryEnabled(t *testing.T) {
 	t.Setenv("DO_NOT_TRACK", "")
