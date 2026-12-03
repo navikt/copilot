@@ -44,7 +44,7 @@ export async function budgetProxy(path: string, init: RequestInit = {}) {
       log.warn({ method, path }, "copilot-api budget raise response unavailable");
       return pendingRaise();
     } else {
-      log.warn({ method, path, err: error }, "copilot-api budget call threw");
+      log.warn({ method, path }, "copilot-api budget call threw");
     }
     return NextResponse.json({ error: "failed" }, { status: 502 });
   }

@@ -6,11 +6,16 @@ export interface BudgetRaise {
   id: string;
   createdAt: string;
   amountUsd: number;
+  budgetSetUsd?: number | null;
   category: string;
   teamId: string;
   expectedValue: string;
-  freeText: string | null;
+  freeText?: string | null;
   status: string;
+}
+
+export interface BudgetRaiseHistory {
+  raises: (BudgetRaise & { month: string })[];
 }
 
 export interface Budget {
@@ -87,6 +92,37 @@ const STATUS: Record<string, string> = {
   expired: "Ikke lagt inn før månedsslutt",
 };
 export const statusLabel = (status: string) => STATUS[status] ?? status;
+
+export const raiseStatusLabels: Record<string, string> = {
+  applied: "Aktiv",
+  pending: "Venter",
+  failed: "Feilet",
+  expired: "Utløpt",
+  dry_run: "Prøvekjøring",
+};
+
+const raiseStatusVariants: Partial<Record<string, "success" | "warning" | "error">> = {
+  applied: "success",
+  pending: "warning",
+  failed: "error",
+};
+
+export const raiseStatusVariant = (status: string) => raiseStatusVariants[status] ?? "neutral";
+
+const raiseTimeFmt = new Intl.DateTimeFormat("nb-NO", {
+  day: "numeric",
+  month: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "Europe/Oslo",
+});
+
+export const raiseTime = (date: Date) => raiseTimeFmt.format(date).replace(".,", "");
+
+export const raiseAmount = (raise: Pick<BudgetRaise, "amountUsd" | "budgetSetUsd">) =>
+  typeof raise.budgetSetUsd === "number"
+    ? `+${raise.amountUsd} → ${usd(raise.budgetSetUsd)}`
+    : `+${usd(raise.amountUsd)}`;
 
 const ERRORS: Record<string, string> = {
   not_open: "Påfyll er ikke åpnet ennå.",
