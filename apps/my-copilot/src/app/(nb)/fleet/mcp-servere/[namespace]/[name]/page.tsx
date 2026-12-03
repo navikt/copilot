@@ -43,10 +43,27 @@ export default async function ServerPage({ params, searchParams }: Props) {
       // The agent profiles waiting for «gi tilgang»; a failure shows a warning, not an empty list.
       fleetApi.pending().catch(() => null),
     ]);
+    const lastGeneration = history.items.reduce(
+      (last, event) => Math.max(last, event.generation ?? 0),
+      Math.max(server.status.publishedGeneration ?? 0, server.status.pending?.generation ?? 0)
+    );
+    const generations = await Promise.all(
+      Array.from({ length: Math.min(lastGeneration, 50) }, (_, i) =>
+        fleetApi
+          .serverGeneration(namespace, name, i + 1)
+          .then(({ spec, status }) => {
+            // Fleet-control records the import as «seed» rather than a submission.
+            const submitter = status.submittedBy?.name;
+            return { spec, submitted: !!submitter && submitter !== "seed" };
+          })
+          .catch(() => null)
+      )
+    );
     return {
       owner: true as const,
       server,
       events: history.items,
+      generations,
       me: me.name,
       teams: me.teams,
       // The platform team also sees the server; only the owner team gets the edit form.
@@ -115,6 +132,7 @@ export default async function ServerPage({ params, searchParams }: Props) {
           submitted={submitted}
           server={result.data.server}
           events={result.data.events}
+          generations={result.data.generations}
           me={result.data.me}
           myName={fullName(await getUser(false))}
           owner={result.data.inTeam}
