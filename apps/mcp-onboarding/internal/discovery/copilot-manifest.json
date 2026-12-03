@@ -158,7 +158,7 @@
       "displayName": "@research-agent",
       "description": "Utforsker kodebaser, undersøker problemer og samler kontekst før implementering",
       "filePath": "agents/research.agent.md",
-      "contentHash": "8610e613873bde4af89c9172b15930c24b82c557c8bb2c5c4867b5ca57e54777",
+      "contentHash": "ac9c124b3fbe474a79876ac7cc8766371f831505476b7e769c9a2f225800e8d6",
       "useCases": [
         "Creating .nais/app.yaml manifests",
         "Azure AD integration",
@@ -276,8 +276,14 @@
       "name": "docker",
       "displayName": "Dockerfile Standards",
       "description": "Multi-stage builds, distroless base images, layer caching, non-root.",
+      "tags": [
+        "nais",
+        "kubernetes",
+        "deployment",
+        "infrastructure"
+      ],
       "filePath": "instructions/docker.instructions.md",
-      "contentHash": "3301a7f3360d0daf54a1ea143e77ec80e628903c9fd6994f39dca6cc700b723f",
+      "contentHash": "82f8d3f7c19bb673879e7678d3017d07a2162e3546cc71d2c08e758e76c3afdd",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/docker.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/docker.instructions.md"
     },
@@ -378,7 +384,7 @@
         "ui"
       ],
       "filePath": "instructions/performance.instructions.md",
-      "contentHash": "41cd41a4a5afb32844b0b70d0e2e8917aa804bd00ec9b28f04ab4fe017be7485",
+      "contentHash": "64c976f34b4e27e6e51fd6d099baa2ff945fc4c1645a829ee3bc9fe6ca7560f8",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/performance.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/performance.instructions.md"
     },
@@ -470,7 +476,7 @@
       "displayName": "aksel-builder",
       "description": "Ekspertbygger for Aksel. React-komponenter, design-tokens, layout-primitiver, theming (lys/mørk), ikoner, CSS, Tailwind-preset, versjonsmigreringer og design til kode.",
       "filePath": "skills/aksel-builder/SKILL.md",
-      "contentHash": "8727e318ed714f65ae398d12370ce34c14958f3b166b659d817021f3a17b1846",
+      "contentHash": "d43c8b603a0ac88bc99d28319ad3f500dd66677cdaaa43f5667b243b440c2635",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/aksel-builder/SKILL.md",
       "references": [
@@ -513,6 +519,10 @@
         {
           "path": "references/figma-to-code.md",
           "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/aksel-builder/references/figma-to-code.md"
+        },
+        {
+          "path": "references/nextjs-performance.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/aksel-builder/references/nextjs-performance.md"
         }
       ]
     },
@@ -572,7 +582,7 @@
       "displayName": "flyway-migration",
       "description": "Databasemigrasjonsmønstre med Flyway og versjonerte SQL-skript",
       "filePath": "skills/flyway-migration/SKILL.md",
-      "contentHash": "8c868578ed69846e2fe53a85fb928e710bc1d05e571b5810d7d9e36924a26ade",
+      "contentHash": "48969cfb45d589656c65a9924c489525d58ff28c796d0a14c88ba22027c147c8",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/flyway-migration/SKILL.md",
       "references": [
@@ -718,9 +728,15 @@
       "displayName": "nais",
       "description": "Nais-deployment, GCP-ressurser, pod-lifecycle og feilsøking på plattformen",
       "filePath": "skills/nais/SKILL.md",
-      "contentHash": "588e49a8b9533769e0ed13181e1a6f196ce74274aef0fc878b985f206be36378",
+      "contentHash": "e861912163457291885fc8ae8a3f498c22195c54182eaadd7350229b547c21a9",
       "installUrl": "",
-      "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nais/SKILL.md"
+      "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nais/SKILL.md",
+      "references": [
+        {
+          "path": "references/dockerfile-examples.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nais/references/dockerfile-examples.md"
+        }
+      ]
     },
     {
       "type": "skill",
@@ -928,7 +944,7 @@
       "displayName": "postgresql-review",
       "description": "PostgreSQL query review, optimalisering og beste praksis for Nav-applikasjoner",
       "filePath": "skills/postgresql-review/SKILL.md",
-      "contentHash": "97161dd351f26e59e71114a2d0ba0efe5bc687f6cb5c42d56c4d2a97bcd8f803",
+      "contentHash": "c80f3c1116a4c88832ffe99c5ffbdd2121b21d03c2a37f56f74d44f5844e00de",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/postgresql-review/SKILL.md"
     },

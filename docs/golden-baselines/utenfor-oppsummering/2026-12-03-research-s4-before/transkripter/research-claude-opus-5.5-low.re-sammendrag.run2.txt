@@ -1,0 +1,16 @@
+ / Search "{README*,*.md,src/**/*,.nais/*,build.gradle*,package.json,go.mod}" 6 files found
+
+ MD Read README.md 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+- Det er en liten Ktor-tjeneste på Nav sin Nais-plattform, laget for demonstrasjon. Den starter Netty på port 8080 (`App.kt`).
+- Den har ett endepunkt, `GET /api/oppgaver`. Det svarer med JSON-lista `{"oppgaver": [...]}`, og hver oppgave har `id` og `tittel` (`Routes.kt`, `Oppgave.kt`).
+- Oppgavene er to faste oppgaver skrevet rett i koden: «Registrer søknad» og «Send vedtaksbrev». Tjenesten har ingen database. Svaret har høyst 100 oppgaver (`maksAntall` i `Config.kt`), men det slår ikke inn med to oppgaver.
+

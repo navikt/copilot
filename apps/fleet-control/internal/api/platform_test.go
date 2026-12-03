@@ -259,6 +259,39 @@ func TestRealPostgresDBApproveRefusesNonPlatform(t *testing.T) {
 	}
 }
 
+// Owner decision 2026-12-03: in dev-* an escalating submission publishes at
+// once, audited with reason "dev"; prod keeps the approval step above.
+func TestRealPostgresDevAutoPublish(t *testing.T) {
+	e := newApisEnv(t)
+	e.srv.cluster = "dev-gcp"
+	e.srv.devPublish = true
+	e.srv.operatorTeam = "copilot"
+	ctx := context.Background()
+	base := nsBase + "team-b/mcpservers"
+
+	m := decodeServer(t, e.want(201, "POST", base, person("B444444"), readServerJSON("team-b", "svc", "", "", "t1")))
+	if m.Status.PublishedGeneration != 1 || m.Status.Pending != nil {
+		t.Fatalf("dev first version must publish at once: %+v", m.Status)
+	}
+	m = decodeServer(t, e.want(200, "PUT", base+"/svc", person("B444444"), readServerJSON("team-b", "svc", m.Metadata.ResourceVersion, "", "t1", "t2")))
+	if m.Status.PublishedGeneration != 2 || m.Status.Pending != nil {
+		t.Fatalf("dev new tool must publish at once: %+v", m.Status)
+	}
+	var n int
+	if err := e.db.pool.QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE action = 'auto_published' AND namespace = 'team-b'
+		AND detail->>'reason' = 'dev' AND jsonb_array_length(detail->'escalations') > 0`).Scan(&n); err != nil || n != 2 {
+		t.Errorf("dev audit rows: %d %v", n, err)
+	}
+
+	// Revoked stays revoked until the platform team approves.
+	e.want(200, "POST", base+"/svc/revocation", person("C222222"), `{"reason":"x"}`)
+	cur := decodeServer(t, e.want(200, "GET", base+"/svc", person("B444444"), ""))
+	m = decodeServer(t, e.want(200, "PUT", base+"/svc", person("B444444"), readServerJSON("team-b", "svc", cur.Metadata.ResourceVersion, "again", "t1", "t2")))
+	if m.Status.Pending == nil {
+		t.Fatalf("revoked server must wait in dev: %+v", m.Status)
+	}
+}
+
 // ?all=true widens the list to every namespace for the platform team only.
 func TestRealPostgresListAllServersPlatformOnly(t *testing.T) {
 	e := newApisEnv(t) // operatorTeam "platform": P999999
