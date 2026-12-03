@@ -453,6 +453,17 @@ describe("POST /api/fleet", () => {
     }
   );
 
+  it("refuses a new loopback address, and a remote without a string url", async () => {
+    const post400 = async (remotes: unknown[]) =>
+      (await post({ ...editForm, resourceVersion: "7", spec: { ...current.spec, registry: { ...entry, remotes } } }))
+        .status;
+    expect(await post400([{ url: 42 }])).toBe(400);
+    expect(fetch).not.toHaveBeenCalled();
+    fetch.mockResolvedValueOnce(Response.json(current));
+    expect(await post400([{ url: "http://localhost:3000/mcp" }])).toBe(400);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("refuses a registry object without a name instead of treating it as a removal", async () => {
     expect((await post({ ...editForm, resourceVersion: "7", spec: { ...current.spec, registry: {} } })).status).toBe(
       400

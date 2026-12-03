@@ -97,6 +97,11 @@ function mergeHeld(held: RegistryEntry | undefined, entry: RegistryEntry): Regis
   };
 }
 
+/** mcp-registry rejects a snapshot with a loopback (http) remote that has no tools, and the form cannot set tools. */
+const LOOPBACK_NEW = "Adresser med http://localhost kan ikke legges til her. Bruk en https-adresse.";
+const newLoopback = (r: RegistryEntry | null | undefined, held: RegistryEntry | undefined) =>
+  !!r?.remotes?.some((x) => x.url?.startsWith("http:") && !held?.remotes?.some((h) => h.url === x.url));
+
 const strOf = (v: unknown) => (typeof v === "string" ? v : "");
 
 /**
@@ -117,7 +122,11 @@ function parseRegistry(v: unknown, ns: string, name: string): RegistryEntry | nu
     return bad;
   const remotes = (r.remotes ?? []) as Record<string, unknown>[];
   const tags = (r.tags ?? []) as unknown[];
-  if (!remotes.every((x) => x && typeof x === "object") || !tags.every((t) => typeof t === "string")) return bad;
+  if (
+    !remotes.every((x) => x && typeof x === "object" && typeof x.url === "string") ||
+    !tags.every((t) => typeof t === "string")
+  )
+    return bad;
   const form = {
     team: ns,
     name,
@@ -172,6 +181,7 @@ export async function POST(request: Request) {
         // The wizard sends the spec it built (toSpec in fleet-wizard.ts); check its shape before fleet-control does.
         const spec = parseRegisterSpec(b.spec, ns, name);
         if (typeof spec === "string") return fail(spec, 400);
+        if (newLoopback(spec.registry, undefined)) return fail(LOOPBACK_NEW, 400);
         await fleetApi.createServer(ns, name, { ...spec, registry: spec.registry ?? undefined });
         break;
       }
@@ -184,6 +194,7 @@ export async function POST(request: Request) {
         if (!rv) return fail("Noe er galt med skjemaet. Last inn siden på nytt.", 400);
         const server = await fleetApi.server(ns, name);
         const held = (server.status.pending?.spec ?? server.spec)?.registry;
+        if (newLoopback(spec.registry, held)) return fail(LOOPBACK_NEW, 400);
         const registry = spec.registry === undefined ? held : spec.registry && mergeHeld(held, spec.registry);
         await fleetApi.updateServer(ns, name, rv, { ...spec, registry: registry ?? undefined });
         break;
