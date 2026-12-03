@@ -29,6 +29,13 @@ export class BackendApiError extends Error {
   }
 }
 
+export class BackendResponseUnavailableError extends Error {
+  constructor(cause: unknown) {
+    super("Backend response unavailable", { cause });
+    this.name = "BackendResponseUnavailableError";
+  }
+}
+
 function getCopilotApiAudience(): string {
   // Azure AD OBO audience format: api://<cluster>.<namespace>.<app-name>/.default
   // The /.default scope is required by Entra ID for OBO token exchange
@@ -132,7 +139,18 @@ async function doExchangeToken(userToken: string, target: string): Promise<strin
 /**
  * Call backend API with OBO token (or directly in local dev)
  */
-async function backendRequest<T>(path: string, userToken: string, options: RequestInit = {}): Promise<T> {
+async function backendRequest<T>(
+  path: string,
+  userToken: string,
+  {
+    minTimeoutMs = 0,
+    trackWriteOutcome = false,
+    ...options
+  }: RequestInit & {
+    minTimeoutMs?: number;
+    trackWriteOutcome?: boolean;
+  } = {}
+): Promise<T> {
   const headers: Record<string, string> = {
     ...((options.headers as Record<string, string>) || {}),
     "Content-Type": "application/json",
@@ -143,23 +161,34 @@ async function backendRequest<T>(path: string, userToken: string, options: Reque
     headers.Authorization = `Bearer ${oboToken}`;
   }
 
-  const response = await fetchWithTimeout(
-    `${COPILOT_API_URL}${path}`,
-    {
-      ...options,
-      headers,
-    },
-    BACKEND_REQUEST_TIMEOUT_MS,
-    "Backend request timed out"
-  );
+  try {
+    const response = await fetchWithTimeout(
+      `${COPILOT_API_URL}${path}`,
+      { ...options, headers },
+      Math.max(BACKEND_REQUEST_TIMEOUT_MS, minTimeoutMs),
+      "Backend request timed out"
+    );
 
-  if (!response.ok) {
-    const problem = (await response.json().catch(() => null)) as { type?: unknown } | null;
-    const code = typeof problem?.type === "string" ? problem.type.split("/errors/")[1] : undefined;
-    throw new BackendApiError(response.status, code);
+    if (!response.ok) {
+      const isClientError = response.status >= 400 && response.status < 500;
+      const problem = (await response.json().catch((error: unknown) => {
+        if (trackWriteOutcome && !isClientError && !(error instanceof SyntaxError)) throw error;
+        return null;
+      })) as { type?: unknown } | null;
+      const type = typeof problem?.type === "string" ? problem.type : undefined;
+      let code = type?.split("/errors/")[1];
+      if (trackWriteOutcome && response.status >= 502 && response.status <= 504) {
+        const prefix = "https://copilot-api.nav.no/errors/";
+        code = type?.startsWith(prefix) ? type.slice(prefix.length) : undefined;
+      }
+      throw new BackendApiError(response.status, code);
+    }
+
+    return (await response.json()) as T;
+  } catch (error) {
+    if (!trackWriteOutcome || error instanceof BackendApiError) throw error;
+    throw new BackendResponseUnavailableError(error);
   }
-
-  return response.json() as Promise<T>;
 }
 
 /**

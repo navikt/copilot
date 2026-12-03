@@ -69,7 +69,8 @@ Har du ingen av klientene, tilbyr nav-pilot å installere opencode 2: med Homebr
 bytter senere. Har du verken Homebrew eller Node.js, installerer nav-pilot ingenting, men sier
 hva du må installere først og hvilken kommando du kjører etterpå. Mangler Copilot CLI også, viser
 den installasjonskommandoen for begge. opencode 2 krever cplt 2026.10.22-172931 eller nyere.
-Bruker du opencode 1, varsler nav-pilot om at støtten slutter etter 19. november 2026.
+opencode 1 er ikke lenger støttet: nav-pilot starter den ikke, men viser
+kommandoen som oppgraderer til opencode 2.
 Se [Klienter](#klienter).
 
 En ny installasjon havner i `~/.copilot` med hele pakka. Repoet brukes bare når det har
@@ -320,7 +321,7 @@ med feil type, for eksempel `guards = "false"` med anførselstegn, blir hoppet
 over, så standardverdien gjelder, og hooken sier fra om det på stderr.
 `nav-pilot doctor` sier fra om fila, og `nav-pilot` starter ikke før den er rettet. Hookene kjører også i en
 OpenCode-sesjon som nav-pilot starter, via hook-broen ([opencode-hooks.md](../cli/nav-pilot/docs/opencode-hooks.md)).
-Der holder nav-pilot resultatet tilbake hvis maskeringen feiler. Starter du `opencode` selv, eller med `--pure`, kjører de ikke.
+Der holder nav-pilot resultatet tilbake hvis maskeringen feiler. Starter du `opencode` selv, kjører de ikke.
 
 ### Hub-repo
 
@@ -757,7 +758,7 @@ Nøklene, med flagget som overstyrer dem for én kjøring. Tabellen lages fra ko
 | `source` | --source | owner/name eller en absolutt sti (standard: navikt/copilot) | Hvor agentpakka hentes fra: et GitHub-repo eller en lokal checkout. Settes av install --source --save-source; nav-pilot config unset source går tilbake til standarden. |
 | `model` | --model | modell-id, f.eks. claude-opus-4.8 | Modell å bruke. En Copilot-id som claude-opus-4.8 virker for copilot og opencode; opencode tar også provider/model. nav-pilot config explain model lister id-ene. |
 | `mode` | --mode | default · plan · autopilot (standard: default) | Modus for Copilot-agenten. plan tilsvarer opencode --agent plan; autopilot er bare Copilot. |
-| `reasoning_effort` | --effort | none · low · medium · high · xhigh · max | Resonneringsinnsats. Copilot: --effort. OpenCode-TUI: ignoreres; velg variant der. opencode run: v1 --variant, v2 --model provider/model#variant. V2 krever en avklart modell; ellers utelates innsatsnivået med en advarsel. |
+| `reasoning_effort` | --effort | none · low · medium · high · xhigh · max | Resonneringsinnsats. Copilot bruker --effort. I OpenCode-TUI-en velger du variant selv. Ved opencode run bruker nav-pilot --model provider/model#variant. Hvis nav-pilot ikke finner en modell, advarer den og utelater innsatsnivået. |
 | `context_tier` | --context | default · long_context | Kontekstnivå. Bare Copilot, og nav-pilot advarer om feltet er satt for opencode. |
 | `allow_all_tools` | --allow-all-tools / --no-allow-all-tools | true · false (standard: false) | La agenten kjøre uten å spørre også med autonomy = conservative (Copilot: --allow-all-tools, OpenCode: --auto). |
 | `ask_user` | --ask-user / --no-ask-user | true · false (standard: true) | La agenten stoppe og spørre deg. Bare Copilot, og nav-pilot advarer om feltet er satt for opencode. |
@@ -857,10 +858,10 @@ Veiviseren (`nav-pilot config setup`) viser en modellvelger tilpasset valgt klie
 `context_tier`, `ask_user = false`) gir en ⚠-advarsel ved oppstart.
 
 `reasoning_effort` brukes ikke i OpenCode-TUI-en. nav-pilot advarer ved oppstart;
-velg variant i TUI-en i stedet. Ved `opencode run` får v1 `--variant <nivå>`, mens
-v2 får `--model provider/model#variant`. V2 krever at nav-pilot har en avklart
-modell; ellers utelates innsatsnivået med en advarsel. Dette gjelder både med og
-uten en ferdigbygd agentpakke-payload.
+velg variant i TUI-en i stedet. Ved `opencode run` bruker nav-pilot
+`--model provider/model#variant`. Hvis nav-pilot ikke finner en modell, advarer den
+og utelater innsatsnivået. Dette gjelder både med og uten en ferdigbygd
+agentpakke-payload.
 
 ## Ytelse
 

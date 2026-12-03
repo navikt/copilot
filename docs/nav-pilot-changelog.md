@@ -21,6 +21,11 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner og s
 - **Bare filene nav-pilot installerte, slettes.** Prompt-filer du har skrevet selv, blir liggende. Har du endret en av de installerte, lagres din versjon som `<fil>.orig` før sync fjerner den.
 - **Agentpakker kan fortsatt ha prompts.** Det er bare `navikt/copilot` som slutter å levere dem.
 
+### OpenCode 1 er ikke lenger støttet
+
+- **OpenCode 1 starter ikke**: Forsøker du å starte OpenCode 1 med nav-pilot, stopper oppstarten. Både nav-pilot og `nav-pilot doctor` viser kommandoen som oppgraderer til OpenCode 2. Har du installert OpenCode 1 med npm-pakken `opencode-ai`, avinstallerer kommandoen den først. Oppgraderingen kan ikke angres: OpenCode 2 skriver om databasen fra OpenCode 1, og du må logge inn på nytt. Den daglige påminnelsen om å oppgradere er fjernet (#1907).
+- **Ryddet bort**: nav-pilot skriver ikke lenger hooks-pluginen og delegeringssperren for OpenCode 1. En gammel `nav-pilot-dispatch-gate.js` i `~/.config/opencode/plugins/` blir slettet neste gang du starter med lokal delegering.
+
 ### Docker- og ytelsesinstruksjonene er slanket
 
 - **`docker`- og `performance`-instruksjonene**: Gikk fra 271 og 449 til 79 og 123 linjer. De harde reglene står fortsatt i fila. Eksemplene er flyttet: Dockerfiler per stack til `nais`-skillen (`references/dockerfile-examples.md`) og Next.js-eksempler til `aksel-builder` (`references/nextjs-performance.md`).
@@ -226,9 +231,9 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner og s
 
 ## 2026-11-22
 
-### Støtten for OpenCode 1 slutter 6. desember 2026
+### Daglig påminnelse om å oppgradere fra OpenCode 1
 
-- **OpenCode 1**: nav-pilot støtter ikke OpenCode 1 fra 6. desember 2026, ikke 19. november som varslet før. Meldingen om å oppgradere til OpenCode 2 kommer nå én gang om dagen, ikke én gang i uka, og viser kommandoen du skal kjøre. Oppstarten stopper ikke. `nav-pilot doctor` viser den samme meldingen (#1934).
+- **OpenCode 1**: nav-pilot utsatte sluttdatoen som først var satt til 19. november. Påminnelsen om å oppgradere til OpenCode 2 vises nå én gang om dagen og viser kommandoen du skal kjøre. Oppstarten stopper ikke. `nav-pilot doctor` viser den samme meldingen. Se [endringen 3. desember](#opencode-1-er-ikke-lenger-støttet) for når støtten opphørte (#1934).
 
 ## 2026-11-21
 

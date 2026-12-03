@@ -77,6 +77,7 @@ export default async function FleetPage({ searchParams }: Props) {
               teams: teams.map((t) => t.team),
               // Same count as the «Venter på godkjenning» card.
               pending: picked.servers.filter((s) => s.status.pending).length,
+              approver,
             }
           : undefined
       }

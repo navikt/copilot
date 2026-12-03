@@ -209,8 +209,7 @@ export default function LokalModellForklaring() {
             </li>
           </Bullets>
           <BodyLong>
-            nav-pilot stopper heller ingenting når den lokale serveren ikke svarer, i subagentenes egne sesjoner, eller
-            når du starter opencode med <code className={code}>--pure</code>.
+            nav-pilot stopper heller ingenting når den lokale serveren ikke svarer eller i subagentenes egne sesjoner.
           </BodyLong>
         </VStack>
       </section>

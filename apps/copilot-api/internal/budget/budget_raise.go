@@ -184,6 +184,8 @@ type BudgetRaiseHandlers struct {
 	afterList    func()         // test hook: runs between the GitHub list and the reservation
 	midReserve   func()         // test hook: runs inside reserve, after budget_github is read
 	midReconcile func()         // test hook: runs inside reconcileUser's tx, after the version check
+
+	verifyRetryDelays []time.Duration
 }
 
 func newBudgetRaiseHandlers(cfg *config.Config, writer *budgetWriter, seats SeatLookup) (*BudgetRaiseHandlers, error) {
@@ -195,7 +197,8 @@ func newBudgetRaiseHandlers(cfg *config.Config, writer *budgetWriter, seats Seat
 		store: &budgetStore{dsn: cfg.BudgetDatabaseURL}, writer: writer, seats: seats,
 		mode: config.ParseBudgetWrites(cfg.BudgetWrites), defaultUSD: cfg.BudgetDefaultUSD, loc: loc,
 		open: cfg.BudgetRaisesOpen, testUsers: cfg.BudgetTestUsers, now: time.Now,
-		limiter: &loginLimiter{per: budgetRatePerMin, window: time.Minute, seen: map[string]*loginWindow{}},
+		limiter:           &loginLimiter{per: budgetRatePerMin, window: time.Minute, seen: map[string]*loginWindow{}},
+		verifyRetryDelays: []time.Duration{time.Second, 2 * time.Second, 4 * time.Second},
 	}
 	h.profiles = profile.NewHandlers(h.store.get, nil, func(login string) bool { return h.limiter.allow(login, h.now()) })
 	if writer != nil {
@@ -611,8 +614,8 @@ func (h *BudgetRaiseHandlers) raise(w http.ResponseWriter, r *http.Request, acto
 	final := "applied"
 	switch {
 	case err != nil && unknown:
-		// GitHub may hold a budget whose ID we did not store: stay pending,
-		// so the next raise reconciles (adopts) it instead of own_budget.
+		// GitHub may hold the budget even if we could not verify it or store its
+		// ID. Leave the raise pending so reconciliation can settle it later.
 		final = "pending"
 		slog.Error("Budget write outcome unknown, left pending", "github_status", ghStatus, "error", err)
 	case err != nil:
@@ -752,11 +755,16 @@ func (h *BudgetRaiseHandlers) reserve(ctx context.Context, pool *pgxpool.Pool, r
 			stale = nil
 		}
 		if len(stale) > 0 {
-			wrote = true
-			if err := h.settleStale(ctx, tx, rv.target, stale, &own); err != nil {
+			settled, err := h.settleStale(ctx, tx, rv.target, stale, &own)
+			if err != nil {
 				return err
 			}
+			wrote = settled > 0
 			plan.ownID = own.ownID
+			if settled < len(stale) && replayID == "" {
+				code = "raise_in_progress"
+				return nil
+			}
 		}
 		foreign := own.foreign
 
@@ -915,15 +923,19 @@ func (h *BudgetRaiseHandlers) write(ctx context.Context, pool *pgxpool.Pool, tar
 		return ownID, status, true, err
 	}
 	err = h.verify(ctx, target, ownID, plan.amount, expires)
-	// A read-back that could not be read is unknown; one that read a different
-	// budget is a known failure (the budget is recorded as ours either way).
+	// An unavailable read-back is unknown. A listed budget with different
+	// values is a known failure (the budget is recorded as ours either way).
 	return ownID, status, errors.Is(err, errReadBackUnavailable), err
 }
 
 // matchesWrite: the listed budget is exactly what we sent: user scope, amount,
 // expiry, SKU, and the configured type when there is one.
 func matchesWrite(b ghBudget, budgetType string, amount int, expires time.Time) bool {
-	return b.BudgetScope == "user" && b.Amount == float64(amount) && strings.HasPrefix(b.ExpiresAt, expires.Format(time.DateOnly)) &&
+	return b.Amount == float64(amount) && matchesBudget(b, budgetType, expires)
+}
+
+func matchesBudget(b ghBudget, budgetType string, expires time.Time) bool {
+	return b.BudgetScope == "user" && strings.HasPrefix(b.ExpiresAt, expires.Format(time.DateOnly)) &&
 		b.SKU == "ai_credits" && (budgetType == "" || b.BudgetType == budgetType)
 }
 
@@ -931,20 +943,34 @@ var errReadBackUnavailable = errors.New("budget read-back unavailable")
 
 // verify reads the budget back (chapter 7 step 5). The list is the only place
 // with expires_at, and a raise without our expiry would never end (R1).
+// GitHub's list can lag a successful write. Retry a missing ID within ctx,
+// then leave the outcome unknown for reconciliation if it still isn't listed.
 func (h *BudgetRaiseHandlers) verify(ctx context.Context, login, id string, amount int, expires time.Time) error {
-	list, _, err := h.writer.listUser(ctx, login)
-	if err != nil {
-		return errors.Join(errReadBackUnavailable, err)
-	}
-	for _, b := range list.Budgets {
-		if b.ID == id {
-			if matchesWrite(b, h.writer.budgetType, amount, expires) {
-				return nil
+	for attempt := 0; ; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return errors.Join(errReadBackUnavailable, err)
+		}
+		list, _, err := h.writer.listUser(ctx, login)
+		if err != nil {
+			return errors.Join(errReadBackUnavailable, err)
+		}
+		for _, b := range list.Budgets {
+			if b.ID == id {
+				if matchesWrite(b, h.writer.budgetType, amount, expires) {
+					return nil
+				}
+				return fmt.Errorf("budget %s read back as amount %v, expires %q, type %q, sku %q", id, b.Amount, b.ExpiresAt, b.BudgetType, b.SKU)
 			}
-			return fmt.Errorf("budget %s read back as amount %v, expires %q, type %q, sku %q", id, b.Amount, b.ExpiresAt, b.BudgetType, b.SKU)
+		}
+		if attempt == len(h.verifyRetryDelays) {
+			return fmt.Errorf("budget %s not listed after write: %w", id, errReadBackUnavailable)
+		}
+		select {
+		case <-ctx.Done():
+			return errors.Join(errReadBackUnavailable, ctx.Err())
+		case <-time.After(h.verifyRetryDelays[attempt]):
 		}
 	}
-	return fmt.Errorf("budget %s not listed after write", id)
 }
 
 // NewBudgetRaiseHandlersFromConfig builds the raise handlers. A missing token
@@ -1035,39 +1061,64 @@ func (h *BudgetRaiseHandlers) readOwnership(ctx context.Context, tx pgx.Tx, logi
 	return own, nil
 }
 
-// settleStale reconciles stuck pending raises against the GitHub list, under
-// the caller's lock: applied if GitHub holds our budget for it (adopting an
-// identical unrecorded one), failed otherwise. Audited, no GitHub write.
-func (h *BudgetRaiseHandlers) settleStale(ctx context.Context, tx pgx.Tx, login string, stale []staleRow, own *ownership) error {
+const budgetPendingWrittenCutoff = time.Hour
+
+// settleStale reconciles pending raises under the caller's lock. A recorded
+// write can only be confirmed by its own ID, which GitHub may list late.
+func (h *BudgetRaiseHandlers) settleStale(ctx context.Context, tx pgx.Tx, login string, stale []staleRow, own *ownership) (int, error) {
+	settled := 0
 	for _, p := range stale {
+		var writtenID string
+		var pastCutoff bool
+		// Ownership is stored before verification; the audit can have the ID
+		// even if storing ownership failed, or if the write was a PATCH.
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(
+			(SELECT a.github_budget_id FROM budget_audit a WHERE a.raise_id = r.id AND a.action IN ('raise', 'admin_override') AND NOT a.dry_run ORDER BY a.id DESC LIMIT 1),
+			g.github_budget_id, ''), r.created_at <= now() - $2::interval
+			FROM budget_raises r LEFT JOIN budget_github g
+				ON g.github_login = r.github_login AND g.month = r.month AND g.amount_usd = r.budget_set_usd AND g.deleted_at IS NULL
+			WHERE r.id = $1`, p.id, budgetPendingWrittenCutoff.String()).Scan(&writtenID, &pastCutoff); err != nil {
+			return 0, err
+		}
 		status := "failed"
 		// Its own month and expiry, not this request's: it may be last month's.
 		pExpires := p.month.AddDate(0, 1, 0)
-		// Already ours (only the result was not recorded): applied if GitHub
-		// holds at least what it sent, since a later raise may have raised it.
+		budgetID := writtenID
 		for _, b := range own.owned {
-			if h.writer != nil && b.BudgetScope == "user" && b.Amount >= float64(p.amount) && strings.HasPrefix(b.ExpiresAt, pExpires.Format(time.DateOnly)) &&
-				b.SKU == "ai_credits" && (h.writer.budgetType == "" || b.BudgetType == h.writer.budgetType) {
-				status = "applied"
+			if (writtenID == "" || b.ID == writtenID) && h.writer != nil && b.Amount >= float64(p.amount) && matchesBudget(b, h.writer.budgetType, pExpires) {
+				budgetID, status = b.ID, "applied"
+				break
 			}
 		}
-		// The only foreign budget we may adopt is one that matches exactly
-		// what the dead raise sent: our amount and our expiry.
-		if status != "applied" && len(own.foreign) == 1 && own.ownID == "" && h.writer != nil && matchesWrite(own.foreign[0], h.writer.budgetType, p.amount, pExpires) {
-			if err := recordOwnBudget(ctx, tx, login, p.month, own.foreign[0].ID, p.amount, pExpires); err != nil {
-				return err
+		if status != "applied" && h.writer != nil {
+			for i, b := range own.foreign {
+				knownMatch := writtenID != "" && b.ID == writtenID && b.Amount >= float64(p.amount) && matchesBudget(b, h.writer.budgetType, pExpires)
+				unrecordedMatch := writtenID == "" && len(own.foreign) == 1 && own.ownID == "" && matchesWrite(b, h.writer.budgetType, p.amount, pExpires)
+				if !knownMatch && !unrecordedMatch {
+					continue
+				}
+				if err := recordOwnBudget(ctx, tx, login, p.month, b.ID, p.amount, pExpires); err != nil {
+					return 0, err
+				}
+				own.ownID, own.owned = b.ID, append(own.owned, b)
+				own.foreign = slices.Delete(own.foreign, i, i+1)
+				budgetID, status = b.ID, "applied"
+				break
 			}
-			own.ownID, own.owned, own.foreign, status = own.foreign[0].ID, append(own.owned, own.foreign[0]), nil, "applied"
+		}
+		if status == "failed" && writtenID != "" && !pastCutoff {
+			continue
 		}
 		// Audit the recovered outcome first, in the same transaction.
-		if _, err := tx.Exec(ctx, `INSERT INTO budget_audit (raise_id, actor, action, budget_set_usd, github_budget_id, dry_run) VALUES ($1, 'system', 'retry', $2, NULLIF($3, ''), false)`, p.id, p.amount, own.ownID); err != nil {
-			return err
+		if _, err := tx.Exec(ctx, `INSERT INTO budget_audit (raise_id, actor, action, budget_set_usd, github_budget_id, dry_run) VALUES ($1, 'system', 'retry', $2, NULLIF($3, ''), false)`, p.id, p.amount, budgetID); err != nil {
+			return 0, err
 		}
 		if _, err := tx.Exec(ctx, "UPDATE budget_raises SET status = $2 WHERE id = $1 AND status = 'pending'", p.id, status); err != nil {
-			return err
+			return 0, err
 		}
+		settled++
 	}
-	return nil
+	return settled, nil
 }
 
 // budgetReconcileBatch bounds the users one reconcile pass handles.
@@ -1191,8 +1242,8 @@ func (h *BudgetRaiseHandlers) reconcileUser(ctx context.Context, pool *pgxpool.P
 		if err != nil {
 			return false, err
 		}
-		settled = len(stale)
-		return true, h.settleStale(ctx, tx, login, stale, &own)
+		settled, err = h.settleStale(ctx, tx, login, stale, &own)
+		return settled > 0, err
 	})
 	if err != nil {
 		return 0, err
