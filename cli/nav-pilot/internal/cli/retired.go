@@ -212,18 +212,17 @@ func removeRetiredOrphans(scope *InstallScope, orphans []retiredOrphan, quiet bo
 	var kept []string
 	for _, o := range orphans {
 		// Check again right before the delete: an edit made since the scan is
-		// the user's work (#3331). Lstat, so a symlink is never followed here.
-		if fi, err := os.Lstat(o.Local); err == nil {
-			data, rerr := os.ReadFile(o.Local)
-			if !fi.Mode().IsRegular() || rerr != nil || blobHash(data) != o.Blob {
-				if !quiet {
-					fmt.Printf("  %s %s changed during the sync and was kept\n", yellow("⚠"), o.Path)
-				}
-				kept = append(kept, o.Path)
-				continue
+		// the user's work (#3331). Lstat first, so a symlink or FIFO is never
+		// opened; anything but a regular file with the scanned bytes stays.
+		fi, err := os.Lstat(o.Local)
+		if err != nil && !os.IsNotExist(err) || err == nil && !unchangedRegular(o.Local, fi, o.Blob) {
+			if !quiet {
+				fmt.Printf("  %s %s changed during the sync and was kept\n", yellow("⚠"), o.Path)
 			}
+			kept = append(kept, o.Path)
+			continue
 		}
-		err := os.Remove(o.Local)
+		err = os.Remove(o.Local)
 		if err != nil && !os.IsNotExist(err) {
 			if !quiet {
 				fmt.Printf("  %s %s could not be removed: %v\n", yellow("⚠"), o.Path, err)
@@ -243,6 +242,16 @@ func removeRetiredOrphans(scope *InstallScope, orphans []retiredOrphan, quiet bo
 		removed++
 	}
 	return removed, kept
+}
+
+// unchangedRegular reports whether fi is a regular file whose bytes still hash
+// to blob. It reads only after the regular-file check.
+func unchangedRegular(path string, fi os.FileInfo, blob string) bool {
+	if !fi.Mode().IsRegular() {
+		return false
+	}
+	data, err := os.ReadFile(path)
+	return err == nil && blobHash(data) == blob
 }
 
 // retiredPaths is the orphan list as source paths, for the JSON document.

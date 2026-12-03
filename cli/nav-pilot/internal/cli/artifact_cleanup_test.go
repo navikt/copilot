@@ -204,3 +204,29 @@ func TestSyncKeepsTrackedFileChangedAfterScan(t *testing.T) {
 		t.Errorf("next sync left the file in place: %v", statErr)
 	}
 }
+
+// Gjenkontrollen åpner aldri en symlenke eller FIFO, og sletter dem ikke (#3331).
+func TestRetiredSweepSkipsSymlinkAndFIFO(t *testing.T) {
+	scope, agentDir := userScopeWithAgents(t)
+	target := filepath.Join(t.TempDir(), "target")
+	mustWrite(t, target, "x")
+	link := filepath.Join(agentDir, "link.agent.md")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	orphans := []retiredOrphan{{Path: "agents/link.agent.md", Local: link, Blob: blobHash([]byte("x"))}}
+	fifo := filepath.Join(agentDir, "fifo.agent.md")
+	if mkfifo(fifo) == nil {
+		// Reading a FIFO with no writer blocks: a hang here is the failure.
+		orphans = append(orphans, retiredOrphan{Path: "agents/fifo.agent.md", Local: fifo, Blob: blobHash(nil)})
+	}
+	got, kept := removeRetiredOrphans(scope, orphans, true)
+	if got != 0 || len(kept) != len(orphans) {
+		t.Errorf("removed %d, kept %v; want none removed", got, kept)
+	}
+	for _, o := range orphans {
+		if _, err := os.Lstat(o.Local); err != nil {
+			t.Errorf("%s was deleted: %v", o.Path, err)
+		}
+	}
+}
