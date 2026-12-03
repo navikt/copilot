@@ -30,7 +30,6 @@ Holder ikke kriteriet, svekkes det ikke. PR-en får da tittelprefikset «[gate f
 
 GitHub Copilot CLI 1.0.120-2, Claude Opus 5.5 Low, 7 kjøringer per arm. Alle bruksrader viser `claude-opus-5.5` med `low`, og ingen kjøring var ugyldig. Rådata: [før](utenfor-oppsummering/2026-12-03-research-s4-before/) og [etter](utenfor-oppsummering/2026-12-03-research-s4-after/).
 
-Planen oppga 1.0.119-4, som var installert ved forhåndsregistreringen. CLI-en oppdaterte seg automatisk før kjøringene.
 
 | Test | Før | Etter | Krav etter |
 | --- | --- | --- | --- |

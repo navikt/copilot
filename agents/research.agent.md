@@ -47,7 +47,7 @@ You have no terminal. Use the tools in your frontmatter:
 
 ## Related agents and skills
 
-You can switch to a related agent or use a skill for these topics:
+Point the user to these agents (they can switch agent) or use these skills:
 
 | Agent / skill | Use for |
 |-------|-------------|
