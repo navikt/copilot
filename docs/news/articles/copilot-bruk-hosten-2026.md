@@ -40,6 +40,8 @@ nav-pilot sender telemetri om sesjonene den starter. Tallene gjelder bare sesjon
 - Antall Copilot-sesjoner gjennom nav-pilot ble mer enn doblet, fra 766 i oktober til 1 609 i november. Sesjonene i OpenCode, en annen agentklient nav-pilot kan starte, falt fra 401 til 293.
 - En vanlig Copilot-sesjon (medianen) står åpen i rundt en time og har rundt 20 runder. En runde er ett svar fra modellen.
 - Agenten leser mer enn den skriver: over halvparten av verktøykallene er lesing og søk i koden.
+- Claude-modellene sto for rundt to tredjedeler av kostnaden i disse sesjonene, men for under en tredjedel av modellbruken. Per token kostet Claude rundt 2,6 ganger så mye som GPT.
+- nav-pilot sladder hemmeligheter og fødselsnumre i svarene fra verktøyene før modellen ser dem. I november sladdet den 95 hemmeligheter og 106 tall som så ut som fødselsnumre.
 - Oppstart feilet i rundt 9 % av forsøkene i november, ned fra rundt 12 % i oktober. Vi ser på årsakene.
 - De fleste installerer Navs agenter, skills og instrukser for seg selv, ikke i repoet. Av rundt 310 maskiner med nav-pilot i november hadde over 9 av 10 en installasjon for brukeren og rundt 1 av 3 en installasjon i et repo.
 - Når en skill blir brukt, er det agenten selv som henter den 9 av 10 ganger. `klarsprak` er skillen den laster oftest.
@@ -51,6 +53,7 @@ Vi skanner repoene i navikt hver dag etter filer som tilpasser Copilot. Skanning
 - Andelen aktive repoer med Copilot-oppsett økte fra 26 % i september til 29 % nå (fra 487 til 630 repoer).
 - `AGENTS.md` er blitt vanligere: fra 169 til 291 repoer.
 - `.github/copilot-instructions.md` er fortsatt vanligst, med 310 repoer.
+- Antall repoer med `cplt.toml`, oppsettet for sandkassen cplt som nav-pilot kan kjøre agenten i, ble doblet fra 61 til 124.
 - 154 repoer har egne skills, og 55 har egne instrukser for Copilot Code Review.
 
 ## Hva det betyr for deg som utvikler
