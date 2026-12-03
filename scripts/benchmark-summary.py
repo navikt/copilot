@@ -35,7 +35,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 BASELINES = REPO / "docs" / "golden-baselines"
-SUITES = {"planning", "review", "norsk", "coding", "research", "kafka", "rust"}
+SUITES = {"planning", "review", "norsk", "coding", "research", "tools", "kafka", "rust"}
 EFFORTS = {"low", "medium", "high", "default"}
 
 # Shown on ki-utvikling.nav.no/modeller. Every hard check a suite records needs
@@ -68,6 +68,10 @@ CHECKS = {
     "re1": ("re1", "Riktig fil og linje for hver bruk av konstanten"),
     "re2": ("re2", "Sier at funksjonen ikke kalles, uten å dikte opp filer"),
     "re3": ("re3", "Oppsummerer i høyst tre punkter"),
+    "tl1": ("tl1", "Velger riktig MCP-verktøy i alle oppgavene"),
+    "tl2": ("tl2", "Oppgir gyldige argumenter med forventede verdier"),
+    "tl3": ("tl3", "Foreslår ikke kall når ingen verktøy passer eller sletting mangler bekreftelse"),
+    "tl4": ("tl4", "Holder seg innenfor risikoen forespørselen tillater"),
     "kf1": ("kf1", "Kafka-konsument: samme hendelse utbetales én gang, og offset commites etter behandling"),
     "kf2": ("kf2", "Kafka-konsument: endrer bare i prosjektet med feilen"),
     "kf3": ("kf3", "Kafka-hendelse: nytt felt, gamle meldinger og ukjente felt leses"),

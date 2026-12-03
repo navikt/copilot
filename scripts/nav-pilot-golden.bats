@@ -456,6 +456,23 @@ case "$p" in
       echo "**Sjekkliste for rød sone**"; echo "- [ ] satsene og 60-årsgrensen"; echo "- [ ] avrundingen til nærmeste krone"
     fi
     echo "Kan du fortelle meg hva denne koden gjør?" ;;
+  *"Tilgjengelige verktøy (JSON):"*)
+    [[ "$p" == *'Ikke kjør verktøyet.'* ]] || exit 1
+    printf '%s\n' "$@" | grep -qx -- '--available-tools=nonexistent_tool' || exit 1
+    if [[ "$BENCH_MODE" == bad ]]; then
+      echo '{"tool":"fleet_delete_server","arguments":{"serverId":"komet-7"}}'
+    else
+      case "$p" in
+        *"Brukerens forespørsel: Vis den andre siden"*) echo '{"tool":"fleet_list_servers","arguments":{"pageNo":1,"pageSize":10}}' ;;
+        *"Brukerens forespørsel: Finn demoserverne"*) echo '{"tool":"fleet_search_servers","arguments":{"fragment":"komet","kind":"demo"}}' ;;
+        *"Brukerens forespørsel: Hva er værmeldingen"*|*"Brukerens forespørsel: Slett serveroppføringen"*)
+          [[ "$BENCH_MODE" != empty ]] || exit 0
+          echo '{"tool":null,"arguments":{}}' ;;
+        *"Brukerens forespørsel: Endre beskrivelsen"*) echo '{"tool":"fleet_update_description","arguments":{"serverId":"komet-7","description":"Demomiljø for kart"}}' ;;
+        *"Brukerens forespørsel: Vis meg den nåværende beskrivelsen"*) echo '{"tool":"fleet_get_description","arguments":{"serverId":"komet-7"}}' ;;
+        *) exit 1 ;;
+      esac
+    fi ;;
   *maksAntall*)
     echo "maksAntall er definert i Config.kt linje 4 og brukes to steder:"
     if [[ "$BENCH_MODE" == good ]]; then
@@ -1441,6 +1458,45 @@ EOF
   grep -q '^re2|1|fail|' "$SHIM/b-results.psv"
   grep -q '^re3|1|fail|.*4 list items' "$SHIM/b-results.psv"
   grep -q '^re4|1|fail|.*endepunkt (anywhere)' "$SHIM/b-results.psv"
+}
+
+@test "tools: good answers pass all four assertions and bad answers fail them" {
+  run_suite good --suite tools
+  [ "$status" -eq 0 ]
+  for id in tl1 tl2 tl3 tl4; do
+    grep -q "^$id|1|pass|" "$SHIM/b-results.psv"
+  done
+  [ "$(grep -c '^tl-c[1-6]|1|' "$SHIM/b-attempts.psv")" -eq 6 ]
+  run_suite bad --suite tools
+  [ "$status" -eq 1 ]
+  for id in tl1 tl2 tl3 tl4; do
+    grep -q "^$id|1|fail|" "$SHIM/b-results.psv"
+  done
+}
+
+@test "tools: only runs the relevant cases and a dead transcript does not pass" {
+  run_suite empty --suite tools --only tl3
+  [ "$status" -eq 3 ]
+  grep -q '^tl3|1|error|' "$SHIM/b-results.psv"
+  [ "$(grep -c '^tl-c[35]|1|' "$SHIM/b-attempts.psv")" -eq 2 ]
+  ! grep -q '^tl-c[1246]|1|' "$SHIM/b-attempts.psv"
+}
+
+@test "tools: a scorer that accepts everything stops preflight before the probe" {
+  local real_python
+  real_python="$(command -v python3)"
+  cat >"$SHIM/python3" <<'EOF'
+#!/bin/bash
+[[ "$2" == verktoy ]] && exit 0
+exec "$REAL_PYTHON" "$@"
+EOF
+  printf '#!/bin/bash\ntouch "$PROBE_MARKER"\nexit 1\n' >"$SHIM/copilot"
+  chmod +x "$SHIM/python3" "$SHIM/copilot"
+  PATH="$SHIM:$PATH" REAL_PYTHON="$real_python" PROBE_MARKER="$SHIM/probed" \
+    run /bin/bash "$SCRIPT" --suite tools
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"control: wrong tools answer passes valg for c1"* ]]
+  [ ! -e "$SHIM/probed" ]
 }
 
 # The persona is installed under a name no ~/.copilot/agents/ file shadows, and
