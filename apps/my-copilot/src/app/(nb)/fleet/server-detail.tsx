@@ -28,8 +28,8 @@ import { ExternalLinkIcon } from "@navikt/aksel-icons";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { actorName, hasCondition } from "@/lib/fleet-names";
-import type { AgentProfile, AuditEvent, MCPServer, MCPServerSpec } from "@/lib/fleet-control";
-import { isRegistryOnly } from "@/lib/fleet-wizard";
+import type { AgentProfile, AuditEvent, Generation, MCPServer, MCPServerSpec } from "@/lib/fleet-control";
+import { isRegistryOnly, levels, riskLabel } from "@/lib/fleet-wizard";
 import { APPROVAL_RULE, APPROVER, CHANGE_RULE, ownVersionText, waitingText } from "@/lib/fleet-approval";
 import { ACTIONS, ActionError, ConfirmForm, FleetTable, SubmittedAlert, linkClass, useFleetPost } from "./fleet-ui";
 import { categoryLabel, date, serverShortNext } from "./fleet-status";
@@ -39,6 +39,9 @@ import { AccessPolicy } from "./server-form";
 export function ServerDetail({
   server,
   events,
+  generations = {},
+  versionsTruncated = false,
+  pendingExpired = false,
   me,
   myName,
   owner = false,
@@ -50,6 +53,9 @@ export function ServerDetail({
 }: {
   server: MCPServer;
   events: AuditEvent[];
+  generations?: Record<number, Generation>;
+  versionsTruncated?: boolean;
+  pendingExpired?: boolean;
   submitted?: boolean;
   me?: string;
   /** The signed-in person's name from the login token, for the initials. */
@@ -63,28 +69,47 @@ export function ServerDetail({
   grafanaUrl?: string;
 }) {
   const spec = server.status.pending?.spec ?? server.spec;
+  const live = hasCondition(server, "Published") && !hasCondition(server, "Revoked");
+  const { publishedGeneration, pending } = server.status;
   return (
     <VStack gap="space-24">
       {submitted && <SubmittedAlert server={server} />}
       {/* Only when something waits, as in the list (#3121); version numbers stay in the approval box. */}
-      {serverShortNext(server) && <BodyLong>Neste steg: {serverShortNext(server)}.</BodyLong>}
-      <ServerActions server={server} me={me} myName={myName} approver={approver} />
-      {server.status.pending?.spec && (
+      {serverShortNext(server) && !pendingExpired && <BodyLong>Neste steg: {serverShortNext(server)}.</BodyLong>}
+      <ServerActions server={server} me={me} myName={myName} approver={approver} expired={pendingExpired} />
+      {pending?.spec && (
         <VStack gap="space-8">
           <HStack justify="space-between" align="end" gap="space-8">
             <Heading level="2" size="medium" id="hva-endres">
               Hva endres
             </Heading>
-            {server.status.publishedGeneration && (
+            {publishedGeneration && (
               <BodyShort size="small">
-                Publisert versjon {server.status.publishedGeneration} mot versjon {server.status.pending.generation}
+                Publisert versjon {publishedGeneration} mot versjon {pending.generation}
               </BodyShort>
             )}
           </HStack>
-          <Versjoner server={server} next={server.status.pending.spec} />
+          {!live && (
+            <BodyShort size="small">
+              {hasCondition(server, "Revoked") ? "Avpublisert" : "Ikke publisert ennå"}: alt under er nytt.
+            </BodyShort>
+          )}
+          <Versjoner
+            next={pending.spec}
+            table={{
+              before: live
+                ? {
+                    spec: server.spec,
+                    heading: publishedGeneration ? `Publisert (v${publishedGeneration})` : "Publisert",
+                  }
+                : undefined,
+              after: `Venter (v${pending.generation})`,
+              label: "Versjonen som gjelder, og versjonen som venter",
+            }}
+          />
         </VStack>
       )}
-      {hasCondition(server, "Published") && !hasCondition(server, "Revoked") && (
+      {live && (
         <VStack gap="space-8">
           <Heading level="2" size="medium">
             Bruk siste 7 dager
@@ -114,13 +139,20 @@ export function ServerDetail({
           </Box>
         </VStack>
       )}
-      {server.status.route && hasCondition(server, "Published") && !hasCondition(server, "Revoked") ? (
+      {server.status.route && live ? (
         <VStack gap="space-16">
           <TestCurl path={server.status.route!.path} />
           {server.spec?.upstream && <AccessPolicy app={server.spec.upstream.app} />}
         </VStack>
       ) : null}
-      <Versions server={server} events={events} owner={owner} />
+      <Versions
+        server={server}
+        events={events}
+        generations={generations}
+        versionsTruncated={versionsTruncated}
+        pendingExpired={pendingExpired}
+        owner={owner}
+      />
       {agentsFailed ? (
         <Alert variant="warning" size="small">
           Vi fikk ikke hentet agentprofilene som venter på tilgang. Last inn siden på nytt.
@@ -129,10 +161,7 @@ export function ServerDetail({
         <WaitingForAccess server={server} agents={agents} />
       )}
       <ServerDocs spec={spec} />
-      {spec?.upstream &&
-        !(server.status.route && hasCondition(server, "Published") && !hasCondition(server, "Revoked")) && (
-          <AccessPolicy app={spec.upstream.app} />
-        )}
+      {spec?.upstream && !(server.status.route && live) && <AccessPolicy app={spec.upstream.app} />}
       <Unpublish server={server} owner={owner} />
     </VStack>
   );
@@ -206,6 +235,8 @@ const specRows = (s?: MCPServerSpec): [string, string][] => [
   ["Verktøy", s?.allowedTools?.join(", ") || "–"],
   ["Navn i registeret", s?.registry?.name ?? "–"],
   ["Tagger", s?.registry?.tags?.join(", ") || "–"],
+  ["Risikonivå", (s && [...levels(s)].map(([tool, risk]) => `${tool} (${riskLabel(risk)})`).join(", ")) || "–"],
+  ["Registeroppføring", s?.registry ? s.registry.name || "Ja" : "–"],
   ["Versjon i registeret", s?.registry?.version ?? "–"],
   [
     "Adresser i registeret",
@@ -343,93 +374,98 @@ function ToolDiff({ now, next }: { now?: string[]; next?: string[] }) {
   );
 }
 
-function Versjoner({ server, next }: { server: MCPServer; next: MCPServerSpec }) {
-  // Before the first approval fleet-control copies the draft into spec, so only a live server has a version in use.
-  const none = hasCondition(server, "Revoked")
-    ? "Avpublisert"
-    : hasCondition(server, "Published")
-      ? null
-      : "Ikke publisert ennå";
-  const current = none ? undefined : server.spec;
-  const now = specRows(current);
+function Versjoner({
+  next,
+  table,
+}: {
+  next: MCPServerSpec;
+  table?: { before?: { spec?: MCPServerSpec; heading: string }; after: string; label: string };
+}) {
+  const before = table?.before;
+  const now = specRows(before?.spec);
   const rows = specRows(next);
-  const pub = server.status.publishedGeneration;
-  const gen = server.status.pending?.generation;
-  const changed = rows.filter(([, v], i) => v !== now[i][1]);
-  const value = (k: string, v: string, i: number) =>
-    k === "Verktøy" ? (
-      <ToolDiff now={current?.allowedTools} next={next.allowedTools} />
-    ) : v === now[i][1] ? (
-      "Uendret"
-    ) : (
-      v
-    );
+  const unchanged = before ? rows.filter(([, v], i) => v === now[i][1]).map(([k]) => k.toLowerCase()) : [];
+  const tools = <ToolDiff now={before?.spec?.allowedTools} next={next.allowedTools} />;
+  const details = (
+    <VStack as="dl" gap="space-12">
+      {rows.map(([k, v], i) => {
+        const previous = now[i][1];
+        if (before && v === previous) return null;
+        return (
+          <div key={k}>
+            <BodyShort as="dt" size="small">
+              {k}
+            </BodyShort>
+            <BodyShort as="dd" className="[overflow-wrap:anywhere]">
+              {table && k === "Verktøy" && (before || v !== "–") ? (
+                tools
+              ) : (
+                <>
+                  {before && previous !== "–" && (
+                    <>
+                      <s>{previous}</s>
+                      {" → "}
+                    </>
+                  )}
+                  <strong>{before && v === "–" ? "Fjernet" : v}</strong>
+                </>
+              )}
+            </BodyShort>
+          </div>
+        );
+      })}
+    </VStack>
+  );
+  if (!table) return details;
+
   return (
-    <VStack gap="space-8">
-      {none && <BodyShort size="small">{none}: alt under er nytt.</BodyShort>}
+    <>
       <Show below="md">
         <Box background="default" borderWidth="1" borderColor="neutral-subtle" borderRadius="12" padding="space-16">
-          <VStack as="dl" gap="space-12">
-            {changed.map(([k, v]) => (
-              <div key={k}>
-                <BodyShort as="dt" size="small">
-                  {k}
-                </BodyShort>
-                <BodyShort as="dd" className="[overflow-wrap:anywhere]">
-                  {k === "Verktøy" ? (
-                    <ToolDiff now={current?.allowedTools} next={next.allowedTools} />
-                  ) : (
-                    <strong>{v}</strong>
-                  )}
-                </BodyShort>
-              </div>
-            ))}
-            {changed.length < rows.length && (
-              <BodyShort size="small">
-                Uendret:{" "}
-                {rows
-                  .filter(([, v], i) => v === now[i][1])
-                  .map(([k]) => k.toLowerCase())
-                  .join(", ")}
-                .
-              </BodyShort>
-            )}
+          <VStack gap="space-12">
+            {unchanged.length < rows.length && details}
+            {unchanged.length > 0 && <BodyShort size="small">Uendret: {unchanged.join(", ")}.</BodyShort>}
           </VStack>
         </Box>
       </Show>
       <Hide below="md">
-        <FleetTable aria-label="Versjonen som gjelder, og versjonen som venter">
+        <FleetTable aria-label={table.label}>
           <Table.Header>
             <Table.Row>
               <Table.HeaderCell scope="col" className="w-44">
                 Felt
               </Table.HeaderCell>
-              {!none && (
+              {before && (
                 <Table.HeaderCell scope="col" className="whitespace-nowrap">
-                  Publisert{pub ? ` (v${pub})` : ""}
+                  {before.heading}
                 </Table.HeaderCell>
               )}
               <Table.HeaderCell scope="col" className="whitespace-nowrap">
-                Venter{gen ? ` (v${gen})` : ""}
+                {table.after}
               </Table.HeaderCell>
             </Table.Row>
           </Table.Header>
           <Table.Body>
-            {rows.map(([k, v], i) => (
-              <Table.Row key={k}>
-                <Table.HeaderCell scope="row" className="whitespace-nowrap">
-                  {k}
-                </Table.HeaderCell>
-                {!none && <Table.DataCell className="[overflow-wrap:anywhere]">{now[i][1]}</Table.DataCell>}
-                <Table.DataCell className="[overflow-wrap:anywhere]">
-                  {none ? k === "Verktøy" ? <ToolDiff next={next.allowedTools} /> : v : value(k, v, i)}
-                </Table.DataCell>
-              </Table.Row>
-            ))}
+            {rows.map(([k, v], i) => {
+              const previous = now[i][1];
+              let value: ReactNode = v;
+              if (k === "Verktøy" && (before || v !== "–")) value = tools;
+              else if (before && v === previous) value = "Uendret";
+              else if (before && v === "–") value = "Fjernet";
+              return (
+                <Table.Row key={k}>
+                  <Table.HeaderCell scope="row" className="whitespace-nowrap">
+                    {k}
+                  </Table.HeaderCell>
+                  {before && <Table.DataCell className="[overflow-wrap:anywhere]">{previous}</Table.DataCell>}
+                  <Table.DataCell className="[overflow-wrap:anywhere]">{value}</Table.DataCell>
+                </Table.Row>
+              );
+            })}
           </Table.Body>
         </FleetTable>
       </Hide>
-    </VStack>
+    </>
   );
 }
 
@@ -438,11 +474,13 @@ function ServerActions({
   me,
   myName,
   approver = false,
+  expired = false,
 }: {
   server: MCPServer;
   me?: string;
   myName?: string;
   approver?: boolean;
+  expired?: boolean;
 }) {
   const approve = useFleetPost("approve");
   const { namespace, name } = server.metadata;
@@ -454,6 +492,18 @@ function ServerActions({
       <input type="hidden" name="name" value={name} />
     </>
   );
+  // fleet-control answers 410 on an expired version, so no approve button; the owner team sends a new one.
+  if (pending?.contentHash && expired)
+    return (
+      <Box background="default" borderWidth="1" borderColor="warning" borderRadius="12" padding="space-20">
+        <VStack gap="space-8">
+          <Heading level="2" size="medium">
+            Versjon {pending.generation} er utløpt
+          </Heading>
+          <BodyShort>Fristen for å godkjenne versjonen er ute. Send inn en ny versjon.</BodyShort>
+        </VStack>
+      </Box>
+    );
   return pending?.contentHash ? (
     <Box background="default" borderWidth="1" borderColor="warning" borderRadius="12" padding="space-20">
       <VStack gap="space-12" align={{ xs: "stretch", md: "start" }}>
@@ -503,96 +553,141 @@ function ServerActions({
   ) : null;
 }
 
-const PUBLISHED = ["approved_published", "auto_published"];
-
-/** One row per published version, newest first, from the history. */
-export function versionRows(server: MCPServer, events: AuditEvent[]) {
-  const live = hasCondition(server, "Published") && !hasCondition(server, "Revoked");
-  const current = live ? server.status.publishedGeneration : undefined;
-  const revoked = new Set(events.filter((e) => e.action === "revoked").map((e) => e.generation));
-  const seen = new Set<number>();
-  return events.flatMap((e) => {
-    const gen = e.generation;
-    if (gen === undefined || !PUBLISHED.includes(e.action) || seen.has(gen)) return [];
-    seen.add(gen);
-    return [
-      {
-        event: e,
-        generation: gen,
-        current: gen === current,
-        revoked: revoked.has(gen),
-        // Approved by team copilot, or published as a change that added no access: fleet-control counts both as
-        // approved (approved_via). Only older versions, never a revoked one. fleet-control checks all of it again.
-        canUse: current !== undefined && gen < current && !revoked.has(gen),
-      },
-    ];
-  });
-}
-
-function Versions({ server, events, owner }: { server: MCPServer; events: AuditEvent[]; owner: boolean }) {
-  const rows = versionRows(server, events);
+function Versions({
+  server,
+  events,
+  generations,
+  versionsTruncated,
+  pendingExpired,
+  owner,
+}: {
+  server: MCPServer;
+  events: AuditEvent[];
+  generations: Record<number, Generation>;
+  versionsTruncated: boolean;
+  pendingExpired: boolean;
+  owner: boolean;
+}) {
+  const { publishedGeneration, pending } = server.status;
+  const isRevoked = hasCondition(server, "Revoked");
+  const current = hasCondition(server, "Published") && !isRevoked ? publishedGeneration : undefined;
   const rolledBack = events.find((e) => e.action === "rolled_back");
+  const fetched = Object.keys(generations).map(Number);
+  const last = Math.max(0, ...fetched, ...events.map((e) => e.generation ?? 0), server.metadata.generation ?? 0);
+  const requested = Array.from({ length: last }, (_, i) => last - i);
   return (
     <VStack gap="space-8">
       <Heading level="2" size="medium">
         Versjoner
       </Heading>
-      {rows.length === 0 ? (
+      {versionsTruncated && (
+        <BodyShort>Du kan lese innholdet i de 50 nyeste versjonene og i versjonen som er i bruk.</BodyShort>
+      )}
+      {requested.length === 0 ? (
         <BodyShort>Ingen versjon er publisert ennå.</BodyShort>
       ) : (
-        <Box background="default" borderWidth="1" borderColor="neutral-subtle" borderRadius="12">
-          <VStack as="ul" aria-label="Versjoner">
-            {rows.map((r, i) => (
-              <Box
-                as="li"
-                key={r.generation}
-                padding="space-16"
-                borderWidth={i ? "1 0 0 0" : "0"}
-                borderColor="neutral-subtle"
-              >
-                <Stack direction={{ xs: "column", md: "row" }} justify="space-between" gap="space-8 space-16">
-                  <VStack gap="space-4" className="min-w-0 [overflow-wrap:anywhere]">
-                    <HStack gap="space-8" align="center">
-                      <BodyShort weight="semibold">Versjon {r.generation}</BodyShort>
-                      {r.current && (
-                        <Tag size="xsmall" variant="success">
-                          I bruk
-                        </Tag>
-                      )}
-                      {r.revoked && (
-                        <Tag size="xsmall" variant="neutral">
-                          Avpublisert
-                        </Tag>
-                      )}
-                    </HStack>
-                    <BodyShort size="small">
-                      {ACTIONS[r.event.action]} {date(r.event.at)} av {actorName(r.event.actor)}
-                    </BodyShort>
-                    {r.current && rolledBack?.generation === r.generation && (
-                      <BodyShort size="small">
-                        Tatt i bruk igjen {date(rolledBack.at)} av {actorName(rolledBack.actor)}
-                        {rolledBack.detail?.reason ? `: ${rolledBack.detail.reason}` : ""}
+        <VStack as="ul" aria-label="Versjoner" gap="space-12">
+          {requested.map((generation) => {
+            const snapshot = generations[generation];
+            const history = events.filter((event) => event.generation === generation);
+            const publication = history.find((event) =>
+              ["approved_published", "auto_published"].includes(event.action)
+            );
+            const rollback = history.find((event) => event.action === "rolled_back");
+            const revoked =
+              history.some((event) => event.action === "revoked") || (isRevoked && generation === publishedGeneration);
+            const publishedEvent = publication ?? rollback;
+            // Only a publication in the history proves a rollback target; the snapshot's approval is for the label.
+            const published = !!publishedEvent;
+            const event = publishedEvent ?? history.find((event) => event.action === "draft_submitted");
+            const inUse = generation === current;
+            const waiting = generation === pending?.generation;
+            const reused = inUse && rolledBack?.generation === generation ? rolledBack : undefined;
+            let status = "Ukjent status";
+            if (revoked) status = "Avpublisert";
+            else if (inUse) status = "I bruk";
+            else if (waiting && pendingExpired) status = "Utløpt, må sendes inn på nytt";
+            else if (waiting) status = "Venter på godkjenning";
+            else if (published || snapshot?.approved) status = "Publisert tidligere";
+            else if (snapshot?.imported || history.some((event) => event.action === "seed_published"))
+              status = "Fra importen";
+            else if (snapshot?.submitted) status = "Aldri publisert";
+            const title = `Versjon ${generation}`;
+
+            return (
+              <VStack as="li" key={generation} gap="space-8">
+                <ExpansionCard aria-label={title} size="small">
+                  <ExpansionCard.Header className="[overflow-wrap:anywhere]">
+                    <ExpansionCard.Title as="h3" size="small">
+                      {title}{" "}
+                      <Tag size="xsmall" variant={inUse ? "success" : "neutral"}>
+                        {status}
+                      </Tag>
+                    </ExpansionCard.Title>
+                    {event && event !== reused && (
+                      <ExpansionCard.Description>
+                        {ACTIONS[event.action]} {date(event.at)} av {actorName(event.actor)}
+                      </ExpansionCard.Description>
+                    )}
+                    {reused && (
+                      <ExpansionCard.Description>
+                        Tatt i bruk igjen {date(reused.at)} av {actorName(reused.actor)}
+                        {reused.detail?.reason ? `: ${reused.detail.reason}` : ""}
+                      </ExpansionCard.Description>
+                    )}
+                  </ExpansionCard.Header>
+                  <ExpansionCard.Content>
+                    {snapshot?.spec ? (
+                      <Versjoner next={snapshot.spec} />
+                    ) : (
+                      <BodyShort>
+                        {generation in generations
+                          ? "Vi fikk ikke hentet innholdet i denne versjonen."
+                          : "Innholdet i eldre versjoner hentes ikke på denne siden."}
                       </BodyShort>
                     )}
-                  </VStack>
-                  {owner && r.canUse && <UseVersion server={server} generation={r.generation} />}
-                </Stack>
-              </Box>
-            ))}
-          </VStack>
-        </Box>
+                  </ExpansionCard.Content>
+                </ExpansionCard>
+                {owner && published && !revoked && current !== undefined && generation < current && (
+                  <UseVersion server={server} generation={generation} spec={snapshot?.spec} />
+                )}
+              </VStack>
+            );
+          })}
+        </VStack>
       )}
     </VStack>
   );
 }
 
-function UseVersion({ server, generation }: { server: MCPServer; generation: number }) {
+function UseVersion({ server, generation, spec }: { server: MCPServer; generation: number; spec?: MCPServerSpec }) {
   const rollback = useFleetPost("rollback");
   return (
     <ConfirmForm
       onSubmit={rollback.onSubmit}
       heading={`Bruke versjon ${generation} igjen?`}
-      question="Versjonen blir publisert med en gang, uten ny godkjenning. Agentene får verktøyene og tilgangen i den versjonen."
+      question={
+        <>
+          <BodyLong>
+            Versjonen blir publisert med en gang, uten ny godkjenning. Agentene får verktøyene og tilgangen i den
+            versjonen.
+          </BodyLong>
+          {server.spec && spec ? (
+            <Versjoner
+              next={spec}
+              table={{
+                before: { spec: server.spec, heading: `I bruk (v${server.status.publishedGeneration})` },
+                after: `Valgt versjon (v${generation})`,
+                label: "Forskjellen mellom versjonen i bruk og den valgte versjonen",
+              }}
+            />
+          ) : (
+            <Alert variant="warning" size="small">
+              Vi kunne ikke vise forskjellen mellom versjonene.
+            </Alert>
+          )}
+        </>
+      }
       confirm="Bruk denne versjonen"
       variant="secondary"
       busy={rollback.busy}

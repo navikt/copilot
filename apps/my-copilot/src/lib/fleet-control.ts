@@ -4,7 +4,7 @@
  * the person sees. The /fleet pages exist only where FLEET_CONTROL_URL is set.
  */
 import { notFound, redirect } from "next/navigation";
-import { exchangeTokenFor, fetchWithTimeout, isLocalDev } from "@/lib/backend-api";
+import { exchangeTokenForAudience, isLocalDev } from "@/lib/backend-api";
 import { getUserToken } from "@/lib/auth";
 import { isName } from "@/lib/fleet-names";
 
@@ -57,6 +57,9 @@ export type MCPServer = {
   status: {
     publishedGeneration?: number;
     route?: { path: string };
+    submittedBy?: Actor;
+    approvedBy?: Actor;
+    approvedAt?: string;
     // spec and contentHash are for the owner team only; approval sends contentHash back.
     pending?: {
       generation: number;
@@ -69,6 +72,8 @@ export type MCPServer = {
     conditions?: Condition[];
   };
 };
+
+export type Generation = { spec?: MCPServerSpec; submitted: boolean; approved: boolean; imported: boolean } | null;
 
 export type AgentProfileSpec = {
   identity: { app: string; cluster: string; entraClientID: string };
@@ -144,6 +149,38 @@ export class FleetControlError extends Error {
   }
 }
 
+const FLEET_TARGETS = {
+  "dev-gcp": { url: "http://fleet-control", audience: "api://dev-gcp.copilot.fleet-control/.default" },
+  "prod-gcp": { url: "http://fleet-control", audience: "api://prod-gcp.copilot.fleet-control/.default" },
+} as const;
+const MAX_BODY_BYTES = 1024 * 1024;
+
+export function fleetTarget(environment: string | undefined) {
+  if (!environment || !Object.hasOwn(FLEET_TARGETS, environment)) throw new FleetControlError(503);
+  return FLEET_TARGETS[environment as keyof typeof FLEET_TARGETS];
+}
+
+async function readCapped(res: Response): Promise<string> {
+  if (!res.body) return "";
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return new TextDecoder().decode(Buffer.concat(chunks));
+      size += value.byteLength;
+      if (size > MAX_BODY_BYTES) {
+        void reader.cancel().catch(() => {});
+        throw new FleetControlError(502);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 /** The pages are 404 unless FLEET_CONTROL_URL is set. */
 export function requireFleet(): string {
   const url = process.env.FLEET_CONTROL_URL;
@@ -152,22 +189,41 @@ export function requireFleet(): string {
 }
 
 export async function fleetGet<T>(path: string, method = "GET", body?: unknown): Promise<T> {
-  const url = requireFleet();
+  let url = requireFleet();
   const headers: Record<string, string> = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (!isLocalDev()) {
+    const target = fleetTarget(process.env.NAIS_CLUSTER_NAME);
+    if (url !== target.url) throw new FleetControlError(503);
+    url = target.url;
     const token = await getUserToken();
     if (!token) throw new FleetControlError(401);
-    headers.Authorization = `Bearer ${await exchangeTokenFor(token, "fleet-control")}`;
+    headers.Authorization = `Bearer ${await exchangeTokenForAudience(token, target.audience)}`;
   }
-  const res = await fetchWithTimeout(
-    `${url}${path}`,
-    { method, headers, cache: "no-store", body: body === undefined ? undefined : JSON.stringify(body) },
-    10000,
-    "fleet-control timed out"
-  );
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 10000);
+  let res: Response | undefined;
+  let data: unknown = null;
+  try {
+    res = await fetch(`${url}${path}`, {
+      method,
+      headers,
+      cache: "no-store",
+      redirect: "error",
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: controller.signal,
+    });
+    data = JSON.parse(await readCapped(res));
+  } catch (err) {
+    if (controller.signal.aborted || (err instanceof Error && err.name === "AbortError")) {
+      throw new Error("fleet-control timed out");
+    }
+    if (!res || res.ok || err instanceof FleetControlError) throw err;
+  } finally {
+    clearTimeout(timeoutId);
+  }
   if (!res.ok) {
-    const st = (await res.json().catch(() => null)) as {
+    const st = data as {
       kind?: string;
       reason?: unknown;
       message?: unknown;
@@ -184,7 +240,7 @@ export async function fleetGet<T>(path: string, method = "GET", body?: unknown):
     );
     throw new FleetControlError(res.status, reason, detail, fields);
   }
-  return (await res.json()) as T;
+  return data as T;
 }
 
 /**
@@ -227,6 +283,8 @@ export const fleetApi = {
   allServers: () => fleetGet<List<MCPServer>>(`${API}/mcpservers?all=true`),
   servers: (namespace: string) => fleetGet<List<MCPServer>>(`${ns(namespace)}/mcpservers`),
   server: (namespace: string, name: string) => fleetGet<MCPServer>(`${ns(namespace)}/mcpservers/${seg(name)}`),
+  serverGeneration: (namespace: string, name: string, n: number) =>
+    fleetGet<MCPServer>(`${ns(namespace)}/mcpservers/${seg(name)}/generations/${n}`),
   catalog: () => fleetGet<List<CatalogEntry>>(`${API}/mcpservercatalogentries`),
   catalogEntry: (namespace: string, name: string) =>
     fleetGet<CatalogEntry>(`${ns(namespace)}/mcpservercatalogentries/${seg(name)}`),

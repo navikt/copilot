@@ -201,8 +201,10 @@ function exchangeTokenFor(userToken: string, app: string): Promise<string> {
   if (!cluster) {
     throw new Error("NAIS_CLUSTER_NAME not configured — cannot determine the audience");
   }
-  return doExchangeToken(userToken, `api://${cluster}.copilot.${app}/.default`);
+  return exchangeTokenForAudience(userToken, `api://${cluster}.copilot.${app}/.default`);
 }
+
+export const exchangeTokenForAudience = doExchangeToken;
 
 // Export main functions
 export { exchangeToken, exchangeTokenFor, backendRequest, fetchWithTimeout, isLocalDev };

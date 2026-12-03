@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { isName } from "@/lib/fleet-names";
 import { fullName, getUser } from "@/lib/auth";
 import { notFound } from "next/navigation";
-import { FleetControlError, fleetApi, fleetLoad, requireFleet } from "@/lib/fleet-control";
+import { FleetControlError, fleetApi, fleetLoad, requireFleet, type Generation } from "@/lib/fleet-control";
 import { Tag } from "@navikt/ds-react";
 import { FleetFrame, fleetRobots, teamNavLoader } from "../../../frame";
 import { LinkButton } from "../../../nav";
@@ -18,6 +18,10 @@ type Props = {
   params: Promise<{ namespace: string; name: string }>;
   searchParams?: Promise<{ sendt?: string }>;
 };
+
+function hasExpired(expiresAt?: string) {
+  return Date.parse(expiresAt ?? "") < Date.now();
+}
 
 export default async function ServerPage({ params, searchParams }: Props) {
   requireFleet();
@@ -43,10 +47,39 @@ export default async function ServerPage({ params, searchParams }: Props) {
       // The agent profiles waiting for «gi tilgang»; a failure shows a warning, not an empty list.
       fleetApi.pending().catch(() => null),
     ]);
+    const { publishedGeneration, pending: pendingVersion } = server.status;
+    const lastGeneration = history.items.reduce(
+      (last, event) => Math.max(last, event.generation ?? 0),
+      Math.max(server.metadata.generation ?? 0, publishedGeneration ?? 0, pendingVersion?.generation ?? 0)
+    );
+    const requested = new Set(Array.from({ length: Math.min(lastGeneration, 50) }, (_, i) => lastGeneration - i));
+    if (publishedGeneration) requested.add(publishedGeneration);
+    if (pendingVersion) requested.add(pendingVersion.generation);
+    const generations: Record<number, Generation> = Object.fromEntries(
+      await Promise.all(
+        Array.from(requested, async (generation) => {
+          const snapshot = await fleetApi.serverGeneration(namespace, name, generation).catch(() => null);
+          if (!snapshot) return [generation, null] as const;
+          const submitter = snapshot.status.submittedBy?.name;
+          return [
+            generation,
+            {
+              spec: snapshot.spec,
+              submitted: !!submitter && submitter !== "seed",
+              approved: !!snapshot.status.approvedAt,
+              imported: submitter === "seed",
+            },
+          ] as const;
+        })
+      )
+    );
     return {
       owner: true as const,
       server,
       events: history.items,
+      generations,
+      versionsTruncated: requested.size < lastGeneration,
+      pendingExpired: hasExpired(pendingVersion?.expiresAt),
       me: me.name,
       teams: me.teams,
       // The platform team also sees the server; only the owner team gets the edit form.
@@ -115,6 +148,9 @@ export default async function ServerPage({ params, searchParams }: Props) {
           submitted={submitted}
           server={result.data.server}
           events={result.data.events}
+          generations={result.data.generations}
+          versionsTruncated={result.data.versionsTruncated}
+          pendingExpired={result.data.pendingExpired}
           me={result.data.me}
           myName={fullName(await getUser(false))}
           owner={result.data.inTeam}

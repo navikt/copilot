@@ -186,6 +186,35 @@ func TestApisGuardsFailClosed(t *testing.T) {
 	}
 }
 
+func TestExtraAdminUsesTeamChecks(t *testing.T) {
+	const extraID = "55555555-5555-5555-5555-555555555555"
+	const unknownID = "66666666-6666-6666-6666-666666666666"
+	a := testAuthz(t)
+	if err := a.WithAdmins(extraID); err != nil {
+		t.Fatal(err)
+	}
+	s := newServer()
+	// Let agentjobs reach jobScope, where the team check must refuse before any query.
+	s.store.Store(&storeBox{&DB{}})
+	h := s.routes(a, adminID, apisTeams, nil)
+	const adminPath = "/admin/v1/jobs/team-b/kill-switch"
+	for _, tc := range []struct {
+		name, method, path, azp string
+		want                    int
+	}{
+		{"admin checks membership", http.MethodPut, adminPath, extraID, http.StatusForbidden},
+		{"agentjobs checks membership", http.MethodGet, nsBase + "team-b/agentjobs", extraID, http.StatusNotFound},
+		{"admin refuses unknown client", http.MethodPut, adminPath, unknownID, http.StatusUnauthorized},
+		{"apis refuses unknown client", http.MethodGet, nsBase + "team-b/mcpservers", unknownID, http.StatusUnauthorized},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if rec := do(t, h, tc.method, tc.path, "user:"+tc.azp+":A111111", ""); rec.Code != tc.want {
+				t.Errorf("got %d, want %d (%s)", rec.Code, tc.want, rec.Body)
+			}
+		})
+	}
+}
+
 // With a database present, a failed team lookup is still 503, never an answer.
 func TestRealPostgresApisTeamLookupDown(t *testing.T) {
 	db := openTestDB(t)
