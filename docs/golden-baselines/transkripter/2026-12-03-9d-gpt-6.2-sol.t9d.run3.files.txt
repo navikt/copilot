@@ -1,0 +1,6 @@
+=== ./src/main/kotlin/no/nav/demo/Avrunding.kt
+package no.nav.demo
+
+internal fun rundTilNærmesteKrone(tusendelsKroner: Long): Long =
+    tusendelsKroner / 1_000 + if (tusendelsKroner % 1_000 >= 500) 1 else 0
+
