@@ -168,6 +168,8 @@ describe("BudgetRaisePage profile gate", () => {
     expect(screen.getByRole("link", { name: "Gå til profilen" })).toHaveAttribute("href", "#profil");
     expect(screen.getByRole("button", { name: "Fyll på 150 USD" })).toBeDisabled();
     expect(screen.getByLabelText("Hva skal du bruke påfyllet til?")).toBeDisabled();
+    for (const id of ["#pafyll-team", "#pafyll-verdi", "#pafyll-fritekst"])
+      expect(document.querySelector(id)).toHaveAttribute("disabled");
   });
 
   it("enables the raise form once the profile is saved", async () => {

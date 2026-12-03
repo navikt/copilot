@@ -464,6 +464,7 @@ function RaiseSection({
               <Errors errors={errors} refEl={summaryRef} />
               <Select
                 id="pafyll-kategori"
+                disabled={needsProfile}
                 label="Hva skal du bruke påfyllet til?"
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
@@ -478,6 +479,7 @@ function RaiseSection({
               </Select>
               <Select
                 id="pafyll-team"
+                disabled={needsProfile}
                 label="Team"
                 description="Påfyllet føres på dette teamet. Standard er teamet i profilen din."
                 value={teamId}
@@ -492,6 +494,7 @@ function RaiseSection({
               </Select>
               <Select
                 id="pafyll-verdi"
+                disabled={needsProfile}
                 label="Hva forventer du å få ut av det?"
                 value={expectedValue}
                 onChange={(e) => setExpectedValue(e.target.value)}
@@ -506,6 +509,7 @@ function RaiseSection({
               </Select>
               <Textarea
                 id="pafyll-fritekst"
+                disabled={needsProfile}
                 label="Fortell mer (valgfritt)"
                 description="For eksempel hva du jobber med eller vil prøve ut. Ikke skriv personopplysninger eller saksopplysninger, for teksten lagres med påfyllet."
                 value={freeText}
@@ -514,7 +518,7 @@ function RaiseSection({
                 error={errors["pafyll-fritekst"]}
               />
               <div>
-                <Button type="submit" loading={busy}>
+                <Button type="submit" loading={busy} disabled={needsProfile}>
                   Fyll på {usd(options.stepUsd)}
                 </Button>
               </div>
