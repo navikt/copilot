@@ -6,13 +6,13 @@ Route paths below are written `/mcp/<namespace>/<name>`.
 
 ## What it is
 
-OAuth 2.1 authorization server in front of Microsoft Entra ID, plus a reverse proxy that forwards `/mcp/*` calls to team MCP servers with a Texas on-behalf-of token. Two replicas in prod, one to two in dev.
+OAuth 2.1 authorization server in front of Microsoft Entra ID, plus a reverse proxy that forwards `/mcp/*` calls to team MCP servers with a Texas on-behalf-of token. Two replicas in prod, one in dev (in-memory session store).
 
 | Dependency | Used for | If it is down |
 | --- | --- | --- |
 | Entra (`login.microsoftonline.com`) | Login, refresh | Login and refresh fail. Existing access tokens keep working until they expire (Entra `expires_in`, capped at `SESSION_MAX_AGE`, 12 h; refresh slides the session up to `SESSION_ABSOLUTE_MAX_AGE`, 7 d from login) |
 | Texas (Nais token exchange) | OBO token to the upstream | Every `/mcp/*` call fails |
-| Nais Postgres (`fleet-gateway`) | Sessions, consent, DCR clients, counters | `fleet_gateway_store_up` = 0 and alert `FleetGatewayStoreDown`; `/ready` stays 200, see below |
+| Nais Postgres (`fleet-gateway`, prod only) | Sessions, consent, DCR clients, counters (dev uses in-memory store, lost on restart) | `fleet_gateway_store_up` = 0 and alert `FleetGatewayStoreDown`; `/ready` stays 200, see below |
 | `RT_KEYS` secret `fleet-gateway-rt-keys` | Seals refresh tokens and every store value; also signs the Entra state cookie | Startup fails on Nais without it |
 | Route file (`pilot-routes.<env>.yaml`, baked into the image) | With `ROUTES_SOURCE=git`: which routes exist, their tools and `enabled`. Dev and prod run on fleet-control, where the file only pins the primary resource; `pilot-routes.prod.yaml` is frozen (`routes_freeze_test.go`) | Startup fails on an invalid file |
 | fleet-control and Texas (only with `ROUTES_SOURCE=fleet-control`) | The route snapshot | A pod with a snapshot keeps it. A new pod starts from the snapshot stored in Postgres (`fleet_gateway_routes_from_stored_snapshot` = 1). With no valid stored snapshot it serves no routes: `/mcp/*` 503 and `/ready` fails until the first valid snapshot. A route revoked after the stored snapshot was taken comes back if a pod restarts during a fleet-control outage: watch for `fleet_gateway_routes_from_stored_snapshot` = 1 and the warning log `route table loaded from stored snapshot, fleet-control unreachable`, which gives the snapshot's age |
