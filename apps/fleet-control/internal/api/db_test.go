@@ -240,19 +240,25 @@ func TestRealPostgresImportFillsRegistry(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, ns := range []string{"studio", "pending", "edited"} {
+	for _, ns := range []string{"studio", "pending", "edited", "legacy", "mismatch"} {
 		exec(`INSERT INTO servers (namespace, name, registry_name, published_version, status) VALUES ($1, 'srv', NULL, 1, 'published')`, ns)
 		exec(`INSERT INTO server_versions (namespace, name, version, route_path, target, upstream_url, tools, submitted_by, published_at, approved_via)
 			VALUES ($1, 'srv', 1, '/mcp/x/srv', 'dev-gcp:x:srv', 'http://srv.x', '{a}', 'team', now(), 'platform')`, ns)
 	}
+	exec(`UPDATE server_versions SET approved_via = NULL WHERE namespace = 'legacy'`)
+	exec(`UPDATE server_versions SET spec = '{"upstream":{"app":"srv","url":"http://srv.x"},"allowedTools":["a"],"dataCategory":"internal","rosRef":"ros-1"}' WHERE namespace = 'studio'`)
 	exec(`INSERT INTO server_versions (namespace, name, version, route_path, target, upstream_url, tools, submitted_by) VALUES ('pending', 'srv', 2, '/mcp/x/srv', 'dev-gcp:x:srv', 'http://srv.x', '{a,b}', 'team')`)
 	exec(`UPDATE servers SET pending_version = 2 WHERE namespace = 'pending'`)
 	exec(`UPDATE server_versions SET registry = '{"name":"io.github.navikt/edited","description":"team edit"}' WHERE namespace = 'edited'`)
 	exec(`UPDATE servers SET registry_name = 'io.github.navikt/edited' WHERE namespace = 'edited'`)
 
 	entries := []model.Server{}
-	for _, ns := range []string{"studio", "pending", "edited"} {
-		entries = append(entries, model.Server{Namespace: ns, Name: "srv", RegistryName: "io.github.navikt/" + ns + "-new",
+	for _, ns := range []string{"studio", "pending", "edited", "legacy", "mismatch"} {
+		path := "/mcp/x/srv"
+		if ns == "mismatch" {
+			path = "/mcp/other/srv"
+		}
+		entries = append(entries, model.Server{Namespace: ns, Name: "srv", GatewayPath: path, RegistryName: "io.github.navikt/" + ns + "-new",
 			Registry: []byte(`{"name":"io.github.navikt/` + ns + `-new","description":"from import"}`)})
 	}
 	if _, err := db.ImportMissing(ctx, entries, "test"); err != nil {
@@ -280,9 +286,19 @@ func TestRealPostgresImportFillsRegistry(t *testing.T) {
 	if err := db.pool.QueryRow(ctx, `SELECT route_path, approved_via, submitted_by FROM server_versions WHERE namespace = 'studio' AND version = 2`).Scan(&route, &approvedVia, &submittedBy); err != nil || route != "/mcp/x/srv" || approvedVia != "seed" || submittedBy != "seed" {
 		t.Errorf("version 2 must keep the route and say it came from the seed: %q %q %q %v", route, approvedVia, submittedBy, err)
 	}
+	var spec, hash string
+	if err := db.pool.QueryRow(ctx, `SELECT spec::text, spec_hash FROM server_versions WHERE namespace = 'studio' AND version = 2`).Scan(&spec, &hash); err != nil ||
+		!strings.Contains(spec, "ros-1") || !strings.Contains(spec, "from import") || !strings.HasPrefix(hash, "v1:") {
+		t.Errorf("version 2 must keep the team's spec fields, add the registry and carry a hash: %s %q %v", spec, hash, err)
+	}
 	var audits int
 	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE actor = 'seed' AND detail ? 'registryFilled'`).Scan(&audits); err != nil || audits != 1 {
 		t.Errorf("want one audit row naming the fill, got %d (%v)", audits, err)
+	}
+	for _, ns := range []string{"legacy", "mismatch"} {
+		if pub, name, versions, _ = row(ns); pub != 1 || name != nil || versions != 1 {
+			t.Errorf("%s must stay: %d %v %d", ns, pub, name, versions)
+		}
 	}
 	if pub, name, versions, _ = row("pending"); pub != 1 || name != nil || versions != 2 {
 		t.Errorf("a server with a pending change must stay: %d %v %d", pub, name, versions)

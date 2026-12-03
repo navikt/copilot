@@ -434,3 +434,28 @@ func (d *DB) BackfillSpecs(ctx context.Context) (int, error) {
 	})
 	return n, err
 }
+
+// ImportMissing is store.ImportMissing with the spec rule of this package.
+func (d *DB) ImportMissing(ctx context.Context, servers []model.Server, source string) ([]string, error) {
+	return d.Store.ImportMissing(ctx, servers, source, specWithRegistry)
+}
+
+// specWithRegistry replaces the registry entry in a stored spec and hashes the
+// result the way BackfillSpecs does.
+func specWithRegistry(old, registry json.RawMessage) (json.RawMessage, string, error) {
+	var spec MCPServerSpec
+	if err := json.Unmarshal(old, &spec); err != nil {
+		return nil, "", err
+	}
+	spec.Registry = registry
+	spec.AllowedTools = slices.Sorted(slices.Values(spec.AllowedTools))
+	if len(spec.AllowedTools) == 0 {
+		spec.AllowedTools = nil
+	}
+	hash, err := canon.Hash(spec)
+	if err != nil {
+		return nil, "", err
+	}
+	raw, err := json.Marshal(spec)
+	return raw, hash, err
+}

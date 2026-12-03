@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/navikt/copilot/fleet-control/internal/model"
@@ -61,7 +62,7 @@ func (d *Store) Seed(ctx context.Context, servers []model.Server, source string)
 // /fleet. An existing published server with no registry data gets its
 // allowlist entry as a new published version (see fillRegistry). It returns
 // the registry names it added as new servers.
-func (d *Store) ImportMissing(ctx context.Context, servers []model.Server, source string) ([]string, error) {
+func (d *Store) ImportMissing(ctx context.Context, servers []model.Server, source string, withRegistry SpecWithRegistry) ([]string, error) {
 	var imported []string
 	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
 		imported = nil
@@ -78,7 +79,7 @@ func (d *Store) ImportMissing(ctx context.Context, servers []model.Server, sourc
 				return err
 			}
 			if exists {
-				ok, err := fillRegistry(ctx, tx, s)
+				ok, err := fillRegistry(ctx, tx, s, withRegistry)
 				if err != nil {
 					return err
 				}
@@ -114,36 +115,78 @@ func (d *Store) ImportMissing(ctx context.Context, servers []model.Server, sourc
 	return imported, err
 }
 
+// SpecWithRegistry returns spec with its registry entry replaced, and the
+// content hash of the result. It lives in the api package, which owns the
+// spec type.
+type SpecWithRegistry func(spec, registry json.RawMessage) (json.RawMessage, string, error)
+
 // fillRegistry gives a published server that has no registry data a new
-// published version carrying s's registry entry, with the route fields copied
-// from the version it replaces (history and audit stay intact). It does
-// nothing when the server is not published, has a pending change, already has
-// a registry name or registry data in the published version, or another
-// server holds the registry name in any case: team data always wins.
-func fillRegistry(ctx context.Context, tx pgx.Tx, s model.Server) (bool, error) {
+// published version carrying s's registry entry. The route fields and the
+// spec are copied from the version it replaces, so history and audit stay
+// intact. It does nothing when the server is not published, has a pending
+// change, has a registry name or registry data already, was never approved,
+// has a route other than the one s's gateway remote names, or when another
+// server holds the registry name in any case (also if it claims the name
+// during the fill) or the new content was blocked or revoked before: team
+// data always wins.
+func fillRegistry(ctx context.Context, tx pgx.Tx, s model.Server, withRegistry SpecWithRegistry) (bool, error) {
+	path := s.GatewayPath
+	if s.Route != nil {
+		path = s.Route.Path
+	}
+	if path == "" {
+		return false, nil
+	}
+	// A savepoint, so a lost race on the registry name skips this entry only.
+	sp, err := tx.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = sp.Rollback(ctx) }()
 	var cur, next int
-	err := tx.QueryRow(ctx, `SELECT s.published_version, (SELECT max(version) + 1 FROM server_versions WHERE namespace = s.namespace AND name = s.name)
+	var spec *string
+	err = sp.QueryRow(ctx, `SELECT s.published_version, (SELECT max(version) + 1 FROM server_versions WHERE namespace = s.namespace AND name = s.name), v.spec::text
 		FROM servers s JOIN server_versions v ON v.namespace = s.namespace AND v.name = s.name AND v.version = s.published_version
 		WHERE s.namespace = $1 AND s.name = $2 AND s.status = 'published' AND s.pending_version IS NULL
-		  AND s.registry_name IS NULL AND v.registry IS NULL
+		  AND s.registry_name IS NULL AND v.registry IS NULL AND v.approved_via IS NOT NULL AND v.route_path = $4
 		  AND NOT EXISTS (SELECT 1 FROM servers o WHERE lower(o.registry_name) = lower($3))
-		FOR UPDATE OF s`, s.Namespace, s.Name, s.RegistryName).Scan(&cur, &next)
+		FOR UPDATE OF s`, s.Namespace, s.Name, s.RegistryName, path).Scan(&cur, &next, &spec)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO server_versions (namespace, name, version, registry, route_path, target, upstream_url, enabled, tools, submitted_by, published_at, approved_via)
-		SELECT namespace, name, $3, $4::jsonb, route_path, target, upstream_url, enabled, tools, 'seed', now(), 'seed'
-		FROM server_versions WHERE namespace = $1 AND name = $2 AND version = $5`, s.Namespace, s.Name, next, string(s.Registry), cur); err != nil {
+	var newSpec, hash *string
+	if spec != nil {
+		raw, h, err := withRegistry(json.RawMessage(*spec), s.Registry)
+		if err != nil {
+			return false, fmt.Errorf("spec of %s: %w", s.Key(), err)
+		}
+		rs := string(raw)
+		newSpec, hash = &rs, &h
+		var refused bool
+		if err := sp.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM server_versions WHERE namespace = $1 AND name = $2 AND (revoked_at IS NOT NULL OR blocked) AND spec_hash = $3)`,
+			s.Namespace, s.Name, h).Scan(&refused); err != nil {
+			return false, err
+		}
+		if refused {
+			return false, nil
+		}
+	}
+	if _, err := sp.Exec(ctx, `INSERT INTO server_versions (namespace, name, version, registry, route_path, target, upstream_url, enabled, tools, submitted_by, published_at, approved_via, spec, spec_hash)
+		SELECT namespace, name, $3, $4::jsonb, route_path, target, upstream_url, enabled, tools, 'seed', now(), 'seed', $6::jsonb, $7
+		FROM server_versions WHERE namespace = $1 AND name = $2 AND version = $5`, s.Namespace, s.Name, next, string(s.Registry), cur, newSpec, hash); err != nil {
 		return false, fmt.Errorf("insert version %s: %w", s.Key(), err)
 	}
-	if _, err := tx.Exec(ctx, `UPDATE servers SET published_version = $3, registry_name = $4, updated_at = now() WHERE namespace = $1 AND name = $2`,
+	if _, err := sp.Exec(ctx, `UPDATE servers SET published_version = $3, registry_name = $4, updated_at = now() WHERE namespace = $1 AND name = $2`,
 		s.Namespace, s.Name, next, s.RegistryName); err != nil {
+		if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" {
+			return false, nil
+		}
 		return false, fmt.Errorf("publish %s: %w", s.Key(), err)
 	}
-	return true, nil
+	return true, sp.Commit(ctx)
 }
 
 // insertSeeded writes s as published version 1, submitted and approved by the seed.
