@@ -1,6 +1,10 @@
 package telemetry
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/navikt/copilot/cli/nav-pilot/internal/local"
+)
 
 const copilotOTelEndpointOverride = "NAV_PILOT_COPILOT_OTEL_ENDPOINT"
 
@@ -17,10 +21,13 @@ const copilotOTelEndpointOverride = "NAV_PILOT_COPILOT_OTEL_ENDPOINT"
 //
 // An explicit endpoint override does not survive the opt-out. Someone who sets
 // both has said "do not track" second, and that is the one to honour.
-func clientTelemetryOptedOut() bool { return !TelemetryEnabled() }
+func clientTelemetryOptedOut(version string) bool { return !BuildTelemetryEnabled(version) }
 
 func ApplyCopilotOTelEnv(env []string, cliVersion string) ([]string, bool) {
-	if clientTelemetryOptedOut() {
+	if local.BenchmarkRun() {
+		return SetEnvValue(env, "COPILOT_OTEL_ENABLED", "false")
+	}
+	if clientTelemetryOptedOut(cliVersion) {
 		return env, false
 	}
 	changed := false
@@ -57,7 +64,7 @@ func ApplyCopilotOTelEnv(env []string, cliVersion string) ([]string, bool) {
 // ApplyOpenCodeOTelEnv injects OTel env vars for opencode, reusing the same
 // approach as ApplyCopilotOTelEnv. Also sets OPENCODE_CLIENT=nav-pilot.
 func ApplyOpenCodeOTelEnv(env []string, cliVersion string) ([]string, bool) {
-	if clientTelemetryOptedOut() {
+	if clientTelemetryOptedOut(cliVersion) {
 		return env, false
 	}
 	changed := false

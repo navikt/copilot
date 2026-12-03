@@ -457,6 +457,7 @@ func TestApplyOpenCodeOTelEnvInjectsClientWhenEndpointSet(t *testing.T) {
 }
 
 func TestApplyOpenCodeOTelEnvDoesNotOverwriteExistingClient(t *testing.T) {
+	telemetryOn(t)
 	env := []string{
 		"OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318",
 		"OPENCODE_CLIENT=my-custom-client",
@@ -896,6 +897,8 @@ func telemetryOn(t *testing.T) {
 	t.Setenv("NAV_PILOT_CONFIG", filepath.Join(home, ".nav-pilot", "config.toml"))
 	t.Setenv("DO_NOT_TRACK", "")
 	t.Setenv("NAV_PILOT_TELEMETRY_ENABLED", "")
+	telemetrypkg.SetDevOptIn(true)
+	t.Cleanup(func() { telemetrypkg.SetDevOptIn(false) })
 }
 
 func TestRepoScopeDir(t *testing.T) {

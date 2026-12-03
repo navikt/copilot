@@ -451,7 +451,7 @@ func TestMCPBrokerCheckPinsCommands(t *testing.T) {
 
 // The registry's own nais entry passes nav-pilot's checks.
 func TestMCPBrokerCheckRegistryNais(t *testing.T) {
-	data, err := os.ReadFile("../../../../apps/mcp-registry/allowlist.json")
+	data, err := os.ReadFile("../testdata/registry-servers.json")
 	if err != nil {
 		t.Fatal(err)
 	}

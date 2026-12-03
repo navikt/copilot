@@ -1,16 +1,12 @@
 package registry
 
 import (
-	"os"
 	"strings"
 	"testing"
 )
 
 func TestStaticOwnerRejectsInvalidTeam(t *testing.T) {
-	raw, err := os.ReadFile("../../allowlist.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	raw := []byte(strings.Replace(audienceStatic, "%s", `,"owner":"team-a"`, 1))
 	data, err := DecodeStaticRegistry(raw)
 	if err != nil {
 		t.Fatal(err)

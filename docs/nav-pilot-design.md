@@ -257,7 +257,7 @@ Behold disse som aktive referanser når nav-pilot videreutvikles:
 - `agents/nav-pilot.agent.md` – styrende agentpolicy, fase-maskin og routing
 - `agents/nav-pilot-opus.agent.md` – smal, høyrisiko spesialist
 - `docs/README.nav-pilot.md` – operativ inngangsside for brukere og bidragsytere
-- `docs/nav-pilot-changelog.md` – sporbar historikk over endringer
+- Endringslogger for [agenter og skills](nav-pilot-changelog/agenter-og-skills.md) og [CLI](nav-pilot-changelog/cli.md)
 - `docs/modellvalg.md` – gjeldende modellpinner per agent og prompt
 - `docs/nav-pilot-benchmark-og-beslutninger-2026-08.md` – målinger og beslutningsgrunnlag fra august 2026
 - `cli/nav-pilot/internal/artifacts/export.go` – OpenCode-export og instruksjonssplitting

@@ -84,6 +84,37 @@ func TestValidateDraftRejectsHostileInput(t *testing.T) {
 	}
 }
 
+func TestValidateDraftRegistryURLs(t *testing.T) {
+	cases := []struct {
+		name, field, url, wantErr string
+	}{
+		{"internal remote", "remotes", "https://c.intern.nav.no/mcp", "is internal"},
+		{"http remote", "remotes", "http://c.example.com/mcp", "must be https"},
+		{"userinfo", "remotes", "https://u:p@c.example.com/mcp", "userinfo is not allowed"},
+		{"other port", "remotes", "https://c.example.com:8443/mcp", "must be https on port 443"},
+		{"punycode", "websiteUrl", "https://xn--nv-fia.no", "must be an ASCII DNS name"},
+		{"ip literal", "remotes", "https://10.0.0.1/mcp", "must be an ASCII DNS name"},
+		{"other template", "remotes", "https://c.{{domain_external}}/mcp", "without templates"},
+		{"bad gateway path", "remotes", "https://fleet-gateway.{{domain_internal}}/mcp/x", "gateway remote"},
+		{"trailing dot", "remotes", "https://c.intern.nav.no./mcp", "is internal"},
+		{"uppercase intern", "remotes", "https://C.INTERN.NAV.NO/mcp", "is internal"},
+		{"short ip", "remotes", "https://127.1/mcp", "must be an ASCII DNS name"},
+		{"hex ip", "remotes", "https://0x7f.1/mcp", "must be an ASCII DNS name"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			value := `"` + tc.url + `"`
+			if tc.field == "remotes" {
+				value = `[{"type":"streamable-http","url":` + value + `}]`
+			}
+			spec := draftSpec{Registry: json.RawMessage(`{"name":"io.github.navikt/svc","description":"d","version":"1","` + tc.field + `":` + value + `}`)}
+			if _, err := validateDraft("dev-gcp", "team-a", "svc", spec); err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Errorf("want error containing %q, got %v", tc.wantErr, err)
+			}
+		})
+	}
+}
+
 type failingTeams struct{}
 
 func (failingTeams) Teams(context.Context, string) ([]string, error) {
@@ -137,8 +168,8 @@ func TestHTTPServerBoundsBodyReads(t *testing.T) {
 func TestRealPostgresRoutesSizeLimit(t *testing.T) {
 	e := newApisEnv(t)
 	ctx := context.Background()
-	routes, allowlist := readSeedFiles(t, "prod")
-	servers, err := seedServers("prod-gcp", routes, allowlist)
+	routes := readSeedRoutes(t, "prod")
+	servers, err := seedServers("prod-gcp", routes)
 	if err != nil {
 		t.Fatal(err)
 	}

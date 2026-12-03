@@ -26,7 +26,7 @@ import { getArticle, getLinkTarget } from "@/lib/news";
 import inventoryJson from "@/lib/link-inventory.json";
 import { autoLoginIgnorePaths, matches } from "../scripts/auto-login-ignore-paths.mjs";
 import manifest from "@/lib/copilot-manifest.json";
-import mcpAllowlist from "../../mcp-registry/allowlist.json";
+import { PILOT_SERVERS } from "@/components/mcp/servers";
 
 type Entry = { sources: string[]; anchors: Record<string, string[]> };
 type Found = { path: string; anchor?: string; item?: string; source: string };
@@ -35,6 +35,8 @@ const inventory: Record<string, Entry> = inventoryJson;
 const APP_ROOT = path.resolve(__dirname, "..");
 const APP_DIR = path.join(APP_ROOT, "src", "app");
 const REPO = path.resolve(APP_ROOT, "..", "..");
+// Fleet owns the live catalogue. These are the gateway IDs referenced by static site content.
+const linkedMcpServers = ["io.github.navikt/mcp-onboarding", ...PILOT_SERVERS.map((server) => server.id)];
 const INVENTORY_FILE = path.join(APP_ROOT, "src", "lib", "link-inventory.json");
 const rel = (file: string) => path.relative(REPO, file);
 
@@ -59,11 +61,7 @@ const DYNAMIC: Record<string, (value: string) => boolean> = {
   "/fleet/mcp-servere/[namespace]/[name]/endre": (s) => /^[a-z0-9-]{1,63}$/.test(s),
   "/fleet/ruter/[namespace]/[name]": (s) => /^[a-z0-9-]{1,63}$/.test(s),
   "/fleet/agenter/[namespace]/[name]": (s) => /^[a-z0-9-]{1,63}$/.test(s),
-  // Gateway servers in the registry allowlist; the page answers 404 to the rest.
-  "/mcp/servere/[name]": (s) =>
-    mcpAllowlist.servers.some(
-      (e) => e.name.endsWith(`/${s}`) && e.remotes?.some((r) => r.url.includes("//fleet-gateway."))
-    ),
+  "/mcp/servere/[name]": (s) => linkedMcpServers.some((id) => id.endsWith(`/${s}`)),
 };
 
 // Redirects that are deliberately temporary: aliases, not moved pages.
@@ -485,7 +483,7 @@ describe("link inventory", () => {
   it("every /verktoy?item= link names an item that exists", () => {
     const items = [
       ...manifest.items.map((i) => ({ type: i.type, id: i.id })),
-      ...mcpAllowlist.servers.map((s) => ({ type: "mcp", id: `mcp-${s.name}` })), // as in src/lib/mcp-registry.ts
+      ...linkedMcpServers.map((id) => ({ type: "mcp", id: `mcp-${id}` })), // as in src/lib/mcp-registry.ts
     ];
     // "<type>:<id>" or, from older links, a bare id (#1036).
     const unknown = found

@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -153,34 +151,13 @@ func TestManifestWithoutMCPServersUnchanged(t *testing.T) {
 	}
 }
 
-// TestMCPServerNameFormat: the schema constrains the shape only, and the shape
-// it accepts has to be the one the registry actually uses — every name it
-// publishes today parses, and a value that is not a registry name does not.
-//
-// It reads apps/mcp-registry/allowlist.json, which is the registry's own
-// source, so the pattern cannot drift into rejecting real servers. This is the
-// whole of what the schema can promise now that membership is a live question.
+// The schema checks registry name syntax. The live registry checks membership.
 func TestMCPServerNameFormat(t *testing.T) {
 	stubRegistry(t) // never consulted: every case here fails or passes on shape
 
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "apps", "mcp-registry", "allowlist.json"))
-	if err != nil {
-		t.Fatalf("reading the registry allowlist: %v", err)
-	}
-	var allowlist struct {
-		Servers []struct {
-			Name string `json:"name"`
-		} `json:"servers"`
-	}
-	if err := json.Unmarshal(data, &allowlist); err != nil {
-		t.Fatalf("parsing the registry allowlist: %v", err)
-	}
-	if len(allowlist.Servers) == 0 {
-		t.Fatal("the registry allowlist lists no servers")
-	}
-	for _, s := range allowlist.Servers {
-		if err := Validate(mcpManifest(`,"mcpServers":["` + s.Name + `"]`)); err != nil {
-			t.Errorf("the schema rejects %q, a name the registry publishes: %v", s.Name, err)
+	for _, name := range []string{"io.github.navikt/github-mcp", "com.microsoft/playwright-mcp", "dev.svelte/svelte-mcp", "no.nav.aksel/aksel-arcade", "example.com/with_underscore"} {
+		if err := Validate(mcpManifest(`,"mcpServers":["` + name + `"]`)); err != nil {
+			t.Errorf("the schema rejects registry name %q: %v", name, err)
 		}
 	}
 

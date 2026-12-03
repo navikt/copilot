@@ -157,9 +157,8 @@ Metrics: `fleet_gateway_visibility_denied_total{reason}` (`not_member`,
 
 ## mcp-registry
 
-No code change. It serves what the snapshot contains, and internal servers
-are not in it. Static entries in `allowlist.json` stay public; an internal
-server must not be listed there (a check in fleet-control's seed or CI).
+mcp-registry serves fleet-control's public snapshot. Fleet-control excludes
+internal servers from that snapshot.
 
 ## Tests
 

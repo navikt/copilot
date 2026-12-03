@@ -2,6 +2,7 @@
   "description": "Scaffold et nytt Ktor-prosjekt med database, migreringer, DI og Nais-konfigurasjon",
   "domain": "backend",
   "tags": ["kotlin", "ktor", "scaffold", "nais"],
+  "references": ["references/kotlin-testing-examples.md"],
   "examples": [
     {
       "prompt": "Scaffold en ny Ktor-tjeneste for dp-behandling med database og Kafka",

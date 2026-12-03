@@ -345,8 +345,18 @@ func TestBudgetRaiseFlow(t *testing.T) {
 	if n := e.count("SELECT count(*) FROM budget_github WHERE github_budget_id = 'b1' AND amount_usd = 750"); n != 1 {
 		t.Errorf("budget_github: %d", n)
 	}
+	auditRows := e.count("SELECT count(*) FROM budget_audit")
 	if code, out = e.do("GET", "/api/v1/copilot/budget/raises", "ola", "", ""); code != 200 || len(out["raises"].([]any)) != 4 {
-		t.Errorf("history: %d %v", code, out)
+		t.Fatalf("history: %d %v", code, out)
+	}
+	wantBudgets := []float64{750, 600, 450, 300}
+	for i, row := range out["raises"].([]any) {
+		if got, want := row.(map[string]any)["budgetSetUsd"], wantBudgets[i]; got != want {
+			t.Errorf("history row %d budgetSetUsd = %v, want %v", i, got, want)
+		}
+	}
+	if got := e.count("SELECT count(*) FROM budget_audit"); got != auditRows {
+		t.Errorf("reading own history changed the audit row count from %d to %d", auditRows, got)
 	}
 	if code, out = e.do("GET", "/api/v1/copilot/budget/raises", "kari", "", ""); code != 200 || len(out["raises"].([]any)) != 0 {
 		t.Errorf("another user's history must be empty: %d %v", code, out)

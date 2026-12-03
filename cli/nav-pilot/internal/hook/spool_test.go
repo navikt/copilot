@@ -10,17 +10,17 @@ import (
 
 func TestSpoolDrain(t *testing.T) {
 	root := t.TempDir()
-	if err := Spool(root, "s-1", []string{"loop_guard cycle"}); err != nil {
+	if err := Spool(root, "s-1", false, []string{"loop_guard cycle"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := Spool(root, "s-1", []string{"redact fnr 2", "redact secret 1"}); err != nil {
+	if err := Spool(root, "s-1", false, []string{"redact fnr 2", "redact secret 1"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := Spool(root, "../../escape", []string{"loop_guard backstop"}); err != nil {
+	if err := Spool(root, "../../escape", false, []string{"loop_guard backstop"}); err != nil {
 		t.Fatal(err)
 	}
 	var got []string
-	DrainSpool(root, func(f []string) { got = append(got, strings.Join(f, " ")) })
+	DrainSpool(root, false, func(f []string) { got = append(got, strings.Join(f, " ")) })
 	want := []string{"loop_guard backstop", "loop_guard cycle", "redact fnr 2", "redact secret 1"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("drained %q, want %q", got, want)

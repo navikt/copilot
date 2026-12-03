@@ -3,7 +3,7 @@
 nav-pilot er et CLI-verktøy og en KI-agent for Nav-utvikling med GitHub Copilot, opencode og pi (eksperimentell).
 
 📖 **Online docs (primær):** https://ki-utvikling.nav.no/nav-pilot  
-📝 **Endringslogg:** [docs/nav-pilot-changelog.md](nav-pilot-changelog.md)
+📝 **Endringslogg:** [CLI](nav-pilot-changelog/cli.md) og [agenter og skills](nav-pilot-changelog/agenter-og-skills.md)
 
 ## Kom i gang
 
@@ -687,15 +687,19 @@ nav-pilot validate --source navikt/<repo>   # sjekk en pakke mot kontrakten
 **[Lag din egen agentpakke →](README.agentpakke.md)** med manifestreferanse,
 kompatibilitetsregler og CI-validering.
 
-## Telemetry (pilot, default on)
+## Telemetri
 
-nav-pilot sender OTel-metrikker som standard i pilot. Standard endpoint er
-`https://collector-internet.nav.cloud.nais.io/v1/metrics`, og du kan overstyre den med
-`NAV_PILOT_TELEMETRY_ENDPOINT`. `NAV_PILOT_TELEMETRY_ENABLED=0` (eller `off`) eller
-`DO_NOT_TRACK=1` slår av telemetry. Første gang nav-pilot kjører i en terminal med telemetry
-på, sier den det på én linje på stderr, én gang per maskin.
+Release-bygg sender OTel-metrikker som standard. Utviklingsbygg sender bare hvis du setter
+`NAV_PILOT_TELEMETRY_DEV=1` for feilsøking. Da bruker de samme produksjonsendepunkt som
+release-bygg, `https://collector-internet.nav.cloud.nais.io/v1/metrics`, med mindre du
+overstyrer det med `NAV_PILOT_TELEMETRY_ENDPOINT`.
 
-Når nav-pilot starter `cplt`/`copilot`, setter den `OTEL_EXPORTER_OTLP_ENDPOINT` for Copilot
+Slå av telemetrien med `NAV_PILOT_TELEMETRY_ENABLED=0` (eller `off`) eller `DO_NOT_TRACK=1`.
+Begge valgene gjelder også når telemetri er slått på for et utviklingsbygg. Første gang
+nav-pilot kjører i en terminal med telemetri på, sier den fra på stderr, én gang per maskin.
+Tester og benchmark-kjøringer sender ingenting til Nav.
+
+Når telemetri er på og nav-pilot starter `cplt`/`copilot`, setter den `OTEL_EXPORTER_OTLP_ENDPOINT` for Copilot
 CLI til samme collector-base (`https://collector-internet.nav.cloud.nais.io`, uten
 `/v1/metrics`), slik at Copilot kan sende både metrics og traces. Overstyr med
 `NAV_PILOT_COPILOT_OTEL_ENDPOINT`. Den har forrang over generell
@@ -898,10 +902,10 @@ En oppstart som ikke trenger noe fra deg, skriver ingenting. Det som er nytt, si
 klient, agent og modell.
 
 Testen `TestLaunchBudget` (`cli/nav-pilot/e2e/budget_test.go`) passer på målene i CI. Den
-starter nav-pilot med falske klienter, med telemetrien på og et nett som tar imot forbindelser
-uten å svare. Den feiler når medianen av seks kjøringer er mer enn tre ganger målet. Så mye
-tregere blir det bare når noe venter på nettet. Hver kjøring gjøres tre ganger: med
-versjonssjekken ugjort, og med den gjort både med og uten telemetri. Verken en ugjort
+starter nav-pilot med falske klienter og et lokalt endepunkt som tar imot forbindelser uten
+å svare. Ingen målinger sendes til Nav. Testen feiler når medianen av seks kjøringer er mer
+enn tre ganger målet. Så mye tregere blir det bare når noe venter på nettet. Hver kjøring gjøres
+tre ganger: med versjonssjekken ugjort, og med den gjort både med og uten telemetri. Verken en ugjort
 versjonssjekk eller telemetrien får gjøre kjøringen mer enn 40 ms tregere.
 
 For å måle oppstartstid før og etter en endring og sjekke at nav-pilot ikke starter ekstra

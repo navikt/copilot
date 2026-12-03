@@ -425,13 +425,12 @@ export default function Klienter() {
           <NextLink href="/fleet" className={linkClass}>
             Fleet
           </NextLink>
-          . Team copilot godkjenner oppføringen. Inntil prod-registeret leser fra Fleet leser det fortsatt
-          allowlist.json, så legg den også til i {c("apps/mcp-registry/allowlist.json")} i navikt/copilot med en pull
-          request. Den må gjennom en sikkerhetsgjennomgang. Hvordan du skriver oppføringen, står i{" "}
+          . Team copilot gjør en sikkerhetsgjennomgang før de godkjenner oppføringen. Godkjente oppføringer vises i
+          MCP-registeret. Se{" "}
           <a href={`${GH}/blob/main/apps/mcp-registry/README.md#adding-servers`} className={linkClass}>
             README for MCP-registeret
-          </a>
-          .
+          </a>{" "}
+          for hvilke felt du skal fylle ut.
         </BodyLong>
       </Section>
 
@@ -470,7 +469,7 @@ export default function Klienter() {
             {c("nav-pilot export opencode")} skriver agentpakka til {c(".opencode/")} i repoet. Du trenger det ikke for
             å bruke opencode.
           </li>
-          <li>nav-pilot setter opp OpenTelemetry for opencode, med mindre du har slått av telemetri.</li>
+          <li>nav-pilot setter opp OpenTelemetry for opencode når telemetri er på i nav-pilot.</li>
         </Bullets>
         <LinkableHeading id="testet-versjon" size="small" level="3">
           Testet versjon

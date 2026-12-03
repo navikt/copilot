@@ -4,209 +4,32 @@ description: "Kotlin-spesifikke testmønstre for Nav: Kotest-matchers, TestRapid
 applyTo: "**/*Test.kt,**/src/test/**/*.kt"
 ---
 
-# Kotlin Testing (Kotest & JUnit 5)
+# Kotlin testing
 
-Kotlin-specific test patterns for Nav: Kotest-matchers, TestRapid, Testcontainers, and MockOAuth2Server.
+Follow the test libraries and runner the repo already uses. Check its build files and existing tests. Nav has no default Kotlin test library. For a new service, choose with the team. JUnit 5, Kotest and MockK are options.
 
-## Test Naming
+Longer examples are in the `ktor-scaffold` skill: `references/kotlin-testing-examples.md`.
 
-```kotlin
-// Good: describes behavior
-`should create user when valid data provided`
-`should throw exception when email is invalid`
-`should publish event after successful processing`
+## Test naming and structure
 
-// Bad: not descriptive
-`test1`
-`createUserTest`
-`testValidation`
-```
+- Name tests after the behavior and, where relevant, the condition: `should create user when valid data provided`, `should throw exception when email is invalid`, `should publish event after successful processing`. Avoid `test1`, `createUserTest` and `testValidation`.
+- Arrange inputs, exercise the behavior, then assert the result and any relevant status. Use the repo's assertions for equality, nulls, collection size and membership, exceptions and numeric bounds.
 
-## Test Strategy
+## Test strategy
 
-| What to test | Test type | Tools |
+| What to test | Test type | Tool examples, if used by the repo |
 |---|---|---|
-| Pure functions, utils | Unit test | Kotest |
-| Controller + validation | Slice test | `@WebMvcTest` + MockkBean |
-| Repository + SQL | Slice test | `@DataJpaTest` + Testcontainers |
-| Full API flow | Integration test | `@SpringBootTest` + Testcontainers |
+| Pure functions, utilities, business logic, data transformations and formatting | Unit | Repo's test runner (e.g. Kotest) |
+| Controller and validation | Slice | Spring `@WebMvcTest` with `@MockkBean` |
+| Repository and SQL | Slice | Spring `@DataJpaTest` with Testcontainers |
+| Full API flow, including auth, multiple layers and a real database | Integration | Spring `@SpringBootTest` with Testcontainers |
 
-- **Unit**: Business logic, data transformations, formatting.
-- **Slice** (`@WebMvcTest`, `@DataJpaTest`): Faster than full integration, tests one layer.
-- **Integration** (`@SpringBootTest`): Auth flow, multi-layer, real DB.
+Slice tests exercise one layer and run faster than full integration tests.
 
-## Test Structure
+- For Rapids & Rivers handlers, send a representative event and assert the number, type and payload of published events. `TestRapid` provides an inspector for this.
+- Test repository SQL against a real database, for example PostgreSQL with Testcontainers. Run the repo's migrations before testing, then verify that a saved record can be read back with its expected values.
+- Exercise authentication through a protected endpoint with a test-issued bearer token. For example, use `MockOAuth2Server` with the expected issuer, subject and claims, assert the success status, and shut down the server after the test if the fixture does not manage it.
 
-```kotlin
-import io.kotest.matchers.shouldBe
-import io.kotest.matchers.shouldNotBe
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.BeforeAll
+## Run tests
 
-class ServiceTest {
-    companion object {
-        @BeforeAll
-        @JvmStatic
-        fun setup() {
-            // Setup code
-        }
-    }
-
-    @Test
-    fun `should process event correctly`() {
-        // Arrange
-        val input = createTestInput()
-
-        // Act
-        val result = service.process(input)
-
-        // Assert
-        result shouldBe expectedResult
-        result.status shouldBe "completed"
-    }
-}
-```
-
-## Kotest Matchers
-
-```kotlin
-// Equality
-result shouldBe expected
-result shouldNotBe unexpected
-
-// Null checks
-result shouldNotBe null
-nullableValue shouldBe null
-
-// Collections
-list.size shouldBe 3
-list shouldContain item
-list shouldContainAll listOf(item1, item2)
-
-// Exceptions
-shouldThrow<IllegalArgumentException> {
-    service.processInvalid()
-}
-
-// Numeric comparisons
-value shouldBeGreaterThan 0
-value shouldBeLessThanOrEqual 100
-```
-
-## Testing Kafka Events (TestRapid)
-
-```kotlin
-import no.nav.helse.rapids_rivers.testsupport.TestRapid
-
-class EventHandlerTest {
-    private val testRapid = TestRapid()
-    private val service = Service(testRapid)
-
-    @Test
-    fun `should publish event after processing`() {
-        val testMessage = """
-            {
-                "@event_name": "test_event",
-                "required_field": "value"
-            }
-        """.trimIndent()
-
-        testRapid.sendTestMessage(testMessage)
-
-        testRapid.inspektør.size shouldBe 1
-        val published = testRapid.inspektør.message(0)
-        published["@event_name"].asText() shouldBe "response_event"
-        published["processed"].asBoolean() shouldBe true
-    }
-}
-```
-
-## Testing with Testcontainers
-
-```kotlin
-import org.testcontainers.containers.PostgreSQLContainer
-import org.testcontainers.junit.jupiter.Container
-import org.testcontainers.junit.jupiter.Testcontainers
-
-@Testcontainers
-class RepositoryTest {
-    companion object {
-        @Container
-        val postgres = PostgreSQLContainer<Nothing>("postgres:15").apply {
-            withDatabaseName("testdb")
-        }
-    }
-
-    private lateinit var dataSource: HikariDataSource
-    private lateinit var repository: Repository
-
-    @BeforeEach
-    fun setup() {
-        dataSource = HikariDataSource().apply {
-            jdbcUrl = postgres.jdbcUrl
-            username = postgres.username
-            password = postgres.password
-        }
-
-        // Run migrations
-        Flyway.configure()
-            .dataSource(dataSource)
-            .load()
-            .migrate()
-
-        repository = RepositoryPostgres(dataSource)
-    }
-
-    @Test
-    fun `should save and retrieve entity`() {
-        val entity = Entity(name = "test")
-        val id = repository.save(entity)
-
-        val retrieved = repository.findById(id)
-
-        retrieved shouldNotBe null
-        retrieved?.name shouldBe "test"
-    }
-}
-```
-
-## Testing Authentication (MockOAuth2Server)
-
-```kotlin
-import no.nav.security.mock.oauth2.MockOAuth2Server
-
-class AuthenticationTest {
-    private val mockOAuth2Server = MockOAuth2Server()
-
-    @BeforeEach
-    fun setup() {
-        mockOAuth2Server.start()
-    }
-
-    @AfterEach
-    fun tearDown() {
-        mockOAuth2Server.shutdown()
-    }
-
-    @Test
-    fun `should authenticate with valid token`() {
-        val token = mockOAuth2Server.issueToken(
-            issuerId = "azuread",
-            subject = "test-user",
-            claims = mapOf("preferred_username" to "test@nav.no")
-        )
-
-        val response = client.get("/api/protected") {
-            bearerAuth(token.serialize())
-        }
-
-        response.status shouldBe HttpStatusCode.OK
-    }
-}
-```
-
-## Run Tests
-
-```bash
-./gradlew test
-```
+Use the repo's test command, for example `./gradlew test` for a Gradle repo.

@@ -1,5 +1,5 @@
 ---
-applyTo: "apps/my-copilot/src/lib/copilot-manifest.json,docs/README.agents.md,docs/README.instructions.md,docs/README.prompts.md,docs/README.skills.md,docs/nav-pilot-changelog.md,**/*.png,**/*.svg"
+applyTo: "apps/my-copilot/src/lib/copilot-manifest.json,docs/README.agents.md,docs/README.instructions.md,docs/README.prompts.md,docs/README.skills.md,docs/nav-pilot-changelog.md,docs/nav-pilot-changelog/*.md,**/*.png,**/*.svg"
 excludeAgent: "cloud-agent"
 ---
 

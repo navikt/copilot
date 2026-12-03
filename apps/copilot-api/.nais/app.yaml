@@ -178,6 +178,30 @@ spec:
             summary: Budget raise stuck in pending for more than one hour
             consequence: A personal budget raise could not be reconciled against GitHub. The user cannot make a new raise while it stays pending.
             action: Check copilot-api logs for reconcile errors and inspect budget_raises where status = 'pending' against the user's budgets in GitHub.
+        - alert: CopilotApiBudgetRetentionOverdue
+          expr: max(copilot_api_budget_retention_overdue{app="copilot-api"}) > 0
+          for: 1h
+          labels:
+            namespace: copilot
+            severity: warning
+            alert_type: custom
+            app: copilot-api
+          annotations:
+            summary: Budget rows kept past their retention limit
+            consequence: Raise free text from an earlier year, or raise and profile rows older than 400 days, are still stored (PRD F22/F23).
+            action: Check copilot-api logs for "Budget retention pass failed" and the rows in budget_raises and budget_profiles.
+        - alert: CopilotApiBudgetRetentionNotRunning
+          expr: time() - max(copilot_api_budget_retention_last_success_timestamp_seconds{app="copilot-api"}) > 3600
+          for: 15m
+          labels:
+            namespace: copilot
+            severity: warning
+            alert_type: custom
+            app: copilot-api
+          annotations:
+            summary: No successful budget retention pass for more than one hour
+            consequence: Raise free text and old budget rows may be kept past their limit (PRD F22/F23), and the age gauges may be stale.
+            action: Check copilot-api logs for "Budget retention pass failed" and whether the budget database is reachable.
 ---
 # Sends this app's custom alerts to #github-copilot-alerts instead of the team
 # default channel. Rules opt in with alert_type: custom (keeps them off the Nais

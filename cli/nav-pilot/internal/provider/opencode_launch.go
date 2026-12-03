@@ -406,7 +406,7 @@ func EnsureOpenCodeConfig() (map[string]any, error) {
 		fmt.Fprintf(os.Stderr, "%s %s has \"share\": \"auto\": opencode uploads every session to opencode.ai when you run it yourself. Sessions nav-pilot launches keep sharing off. Set it to \"disabled\" to keep every session on this machine.\n", domain.Yellow("⚠"), path)
 	}
 
-	if telemetry.TelemetryEnabled() && telemetry.CopilotOTelEndpointConfigured(os.Environ()) {
+	if telemetry.BuildTelemetryEnabled(cliVersion) && telemetry.CopilotOTelEndpointConfigured(os.Environ()) {
 		experimental, _ := cfg["experimental"].(map[string]any)
 		if experimental == nil {
 			experimental = make(map[string]any)
@@ -1502,6 +1502,9 @@ func openCodeSessionEnv(r domain.ResolvedConfig, agent string, env, cpltArgs []s
 	env = applyOpenCodeOwnDirs(env, r.ProjectDir)
 	env, cpltArgs = applyOpenCodeHooks(r, env, cpltArgs)
 	env = withUserAgentModel(env, r, agent)
+	if local.BenchmarkRun() {
+		env = withOpenCodeConfigContent(env, map[string]any{"experimental": map[string]any{"openTelemetry": false}})
+	}
 	return env, cpltArgs
 }
 
@@ -1517,7 +1520,7 @@ func launchOpenCodeViaCplt(spec cpltLaunch) error {
 	if err != nil {
 		return err
 	}
-	if telemetry.TelemetryEnabled() {
+	if telemetry.BuildTelemetryEnabled(cliVersion) {
 		since := time.Now()
 		defer func() {
 			u, sessions := readOpenCodeUsage(openCodeUsageDir(spec.projectDir), since)

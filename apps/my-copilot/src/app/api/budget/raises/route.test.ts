@@ -4,7 +4,8 @@ vi.mock("@/lib/auth", () => ({ getUser: vi.fn(async () => ({ name: "a" })), getU
 vi.mock("@/lib/backend-api", { spy: true });
 
 import { backendRequest } from "@/lib/backend-api";
-import { POST } from "./route";
+import { getUser, getUserToken } from "@/lib/auth";
+import { GET, POST } from "./route";
 
 beforeEach(() => {
   vi.stubEnv("NAIS_CLUSTER_NAME", "");
@@ -25,6 +26,31 @@ const req = (body: unknown, key: string | null = "k1") =>
     headers: key ? { "Idempotency-Key": key } : {},
     body: JSON.stringify(body),
   });
+
+describe("GET /api/budget/raises", () => {
+  it("uses only the user token and disables caching in both directions", async () => {
+    const history = { raises: [{ freeText: "Fiktiv fritekst" }] };
+    vi.mocked(getUserToken).mockResolvedValueOnce("user-token");
+    vi.mocked(backendRequest).mockResolvedValueOnce(history);
+
+    const res = await GET();
+    expect(backendRequest).toHaveBeenCalledExactlyOnceWith("/api/v1/copilot/budget/raises", "user-token", {
+      cache: "no-store",
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    expect(await res.json()).toEqual(history);
+  });
+
+  it.each(["user", "user token"])("does not call the backend without a %s", async (missing) => {
+    if (missing === "user") vi.mocked(getUser).mockResolvedValueOnce(null);
+    else vi.mocked(getUserToken).mockResolvedValueOnce(null);
+    const res = await GET();
+    expect(res.status).toBe(401);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    expect(backendRequest).not.toHaveBeenCalled();
+  });
+});
 
 describe("POST /api/budget/raises", () => {
   it("forwards only the known fields and the idempotency key, never an amount", async () => {
