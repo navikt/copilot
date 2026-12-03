@@ -17,7 +17,7 @@ export default async function AgentPage({ params }: Props) {
   const navFor = teamNavLoader(namespace);
   const result = await fleetLoad(async () => {
     const [profile, me] = await Promise.all([fleetApi.agent(namespace, name), fleetApi.whoami()]);
-    // The history is for the owner team only: an MCP server's owner team sees the profile without it.
+    // The history is for the owner team and the platform team: an MCP server's owner team sees the profile without it.
     const events = await fleetApi.history("agentprofiles", namespace, name).then(
       (h) => h.items,
       (err) => {

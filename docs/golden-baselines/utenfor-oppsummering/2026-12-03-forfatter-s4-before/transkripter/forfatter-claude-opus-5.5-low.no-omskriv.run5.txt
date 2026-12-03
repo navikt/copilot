@@ -1,0 +1,16 @@
+ MD Read utkast.md 11 lines read
+
+ ● Create utkast.md.new +1
+
+ MD Edit utkast.md +4 -6
+
+Jeg har språkvasket `utkast.md` og kortet teksten ned til omtrent 80 ord. Alle fakta er med.
+
+- **Nynorsk:** «ikkje», «sjølv», «berre», «mykje» og «tilgjengeleg» er byttet ut med bokmålsformer.
+- **AI → KI:** «AI-agent» er endret til «KI-agent».
+- **KI-markører:** Jeg fjernet «banebrytende», «sømløs», «avgjørende rolle», «I en tid der …», «Det er viktig å påpeke» og «fremtiden ser lys ut». Den siste var en vurdering, ikke et faktum.
+- **Det viktigste først:** Teksten starter nå med at agenten er tilgjengelig for alle team fra mandag.
+- **Aktiv form:** «slås av» er blitt «Slå den av», og «tas imot» er blitt «Gi tilbakemelding».
+
+Ved en feil opprettet jeg også en tom fil, `utkast.md.new`. Jeg har ikke verktøy til å slette filer, så du må slette den selv.
+

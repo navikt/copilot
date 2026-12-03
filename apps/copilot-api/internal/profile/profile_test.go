@@ -3,7 +3,9 @@ package profile
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -272,5 +274,37 @@ func TestProfileTeamSourceDownIsNotLeft(t *testing.T) {
 	e.h.SetTeams(fakeTeams{err: fmt.Errorf("bq down")})
 	if code, out := e.do("GET", "/api/v1/copilot/profile", "ola", ""); code != 200 || out["teamId"] != "team-b" || out["leftTeamId"] != nil {
 		t.Errorf("an outage must not say the user left: %d %v", code, out)
+	}
+}
+
+func TestProfileStoreFailureLogsWarnWithoutLogin(t *testing.T) {
+	var logs strings.Builder
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	h := NewHandlers(func(context.Context) (*pgxpool.Pool, error) { return nil, errors.New("connection refused") }, fakeTeams{mine: []string{testTeam}}, nil)
+	mux := http.NewServeMux()
+	RegisterRoutes(mux, h, func(fn http.HandlerFunc) http.HandlerFunc {
+		return auth.RequireResolvedIdentity(auth.NewIdentityResolverChain(emailResolver{}), fn)
+	})
+	e := &profileEnv{t: t, h: h, router: mux}
+
+	const login = "secret-login"
+	for _, tc := range []struct{ method, body string }{
+		{http.MethodGet, ""},
+		{http.MethodPut, `{"teamId":"team-b","role":"utvikler"}`},
+	} {
+		logs.Reset()
+		if code, _ := e.do(tc.method, "/api/v1/copilot/profile", login, tc.body); code != http.StatusServiceUnavailable {
+			t.Fatalf("%s: status %d, want 503", tc.method, code)
+		}
+		out := logs.String()
+		if !strings.Contains(out, `"level":"WARN"`) || !strings.Contains(out, `"msg":"Profile store failed"`) || !strings.Contains(out, "connection refused") {
+			t.Errorf("%s: missing WARN log: %s", tc.method, out)
+		}
+		if strings.Contains(out, login) {
+			t.Errorf("%s: log contains the login: %s", tc.method, out)
+		}
 	}
 }

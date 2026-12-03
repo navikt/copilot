@@ -14,7 +14,8 @@ export type Me = { name: string; teams: string[] };
 // enum-like strings stay string so an unknown value never breaks the page.
 type Metadata = { name: string; namespace: string; resourceVersion?: string; generation?: number };
 export type Condition = { type: string; status: string; reason: string; message?: string; lastTransitionTime?: string };
-type Actor = { kind?: string; name: string };
+// name is the NAVident; displayName is the person's name, absent on older rows.
+type Actor = { kind?: string; name: string; displayName?: string };
 export type ServerRef = { group: string; kind: string; namespace: string; name: string };
 
 export type MCPServerSpec = {
@@ -28,7 +29,19 @@ export type MCPServerSpec = {
   defaultRisk?: string;
   toolRisk?: Record<string, string>;
   rosRef?: string;
-  registry?: { version?: string; remotes?: { type?: string; url?: string }[] };
+  registry?: RegistryEntry;
+};
+
+/** The registry entry's fields the form edits; fleet-control keeps the rest (version, status, ...). */
+export type RegistryEntry = {
+  name?: string;
+  title?: string;
+  description?: string;
+  version?: string;
+  websiteUrl?: string;
+  repository?: { url?: string; source?: string };
+  tags?: string[];
+  remotes?: { type?: string; url?: string }[];
 };
 
 export type MCPServer = {

@@ -1,6 +1,9 @@
 package bigquery
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // BigQueryQuerier abstracts BigQuery operations for testability
 type BigQueryQuerier interface {
@@ -17,7 +20,7 @@ type BigQueryQuerier interface {
 	GetTeamGrossOverview(ctx context.Context, month string) (*TeamGrossOverview, error)
 	GetTeamNetOverview(ctx context.Context, month string) (*TeamNetOverview, error)
 	GetTeamYearOverview(ctx context.Context, team string, year int) (*TeamYearOverview, error)
-	GetAdminMonthlyOverview(ctx context.Context, year int) (*AdminMonthlyOverview, error)
+	GetAdminMonthlyOverview(ctx context.Context, year int, now time.Time) (*AdminMonthlyOverview, error)
 	GetSpendBands(ctx context.Context) (*SpendBands, error)
 	GetCostDays(ctx context.Context, month string) ([]CostDay, error)
 	GetCostUserDays(ctx context.Context, month string) ([]UserDay, error)
@@ -27,10 +30,10 @@ type BigQueryQuerier interface {
 	GetVolumeMonthly(ctx context.Context, year int) ([]VolumeMonth, error)
 	GetHighConsumers(ctx context.Context) ([]HighConsumerMonth, error)
 	GetBudgetDays(ctx context.Context) ([]BudgetDay, error)
+	GetBudgetPressure(ctx context.Context, month string) (BudgetPressure, error)
 	GetCostAnomalies(ctx context.Context) ([]Anomaly, error)
 	GetUserMetrics(ctx context.Context, userLogin string, days int) (*UserMetricsSummary, error)
 	GetMonthlyTrends(ctx context.Context, months int) ([]MonthlyTrend, error)
-	GetMonthlyBillingUsage(ctx context.Context, months int) ([]MonthlyBillingUsage, error)
 	GetBillingModelDailyCosts(ctx context.Context, month string) ([]BillingModelDailyCost, error)
 	GetBillingModelForecast(ctx context.Context, month string) (*BillingModelForecast, error)
 	GetUserWeeklyTrends(ctx context.Context, userLogin string, weeks int) ([]WeeklyTrend, error)

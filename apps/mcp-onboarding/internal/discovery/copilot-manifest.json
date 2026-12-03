@@ -16,7 +16,7 @@
         "ui"
       ],
       "filePath": "agents/accessibility.agent.md",
-      "contentHash": "58c52471139c6f721e6f951f96e007b4178e559a0ce796573ac5315ceb5aac72",
+      "contentHash": "195f7a4010029960e3c40193d46c05600f999cc4e086a180ffba1e427d4f80de",
       "useCases": [
         "Converting Tailwind to Aksel tokens",
         "Responsive layouts"
@@ -52,7 +52,7 @@
       "displayName": "@code-review",
       "description": "Kodegjennomgang for Nav-applikasjoner — finner feil, sikkerhetsproblemer og brudd på Nav-konvensjoner",
       "filePath": "agents/code-review.agent.md",
-      "contentHash": "b0f80e958c5c7c6d646aabefb46480806940c7ac1329b653363b66d3acd704ae",
+      "contentHash": "24c82e454d70d94bc77a3b7a8ccdf7f8c572dbacc30d3b02e58e720fd277e704",
       "useCases": [
         "Creating .nais/app.yaml manifests",
         "Azure AD integration",
@@ -74,12 +74,7 @@
       "displayName": "@forfatter",
       "description": "Norsk teknisk redaktør, tekstforfatter eller innholdsdesigner: klarspråk, KI-markører, anglisismer, fagtermer, mikrotekst.",
       "filePath": "agents/forfatter.agent.md",
-      "contentHash": "d7a13843e9a7291617bdc2dc4abfc468bab3cdcb883d0751479c66aa2d076559",
-      "useCases": [
-        "Adding PostgreSQL/Kafka",
-        "Creating Kafka event consumers",
-        "Designing event schemas"
-      ],
+      "contentHash": "7dc812f5b7ff27338023000d5850a35386ea9cf60fe89cc93a1580b65c9e15d3",
       "installUrl": "vscode:chat-agent/install?url=https://raw.githubusercontent.com/navikt/copilot/main/agents/forfatter.agent.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/agents/forfatter.agent.md"
     },
@@ -158,7 +153,7 @@
       "displayName": "@research-agent",
       "description": "Utforsker kodebaser, undersøker problemer og samler kontekst før implementering",
       "filePath": "agents/research.agent.md",
-      "contentHash": "8610e613873bde4af89c9172b15930c24b82c557c8bb2c5c4867b5ca57e54777",
+      "contentHash": "ac9c124b3fbe474a79876ac7cc8766371f831505476b7e769c9a2f225800e8d6",
       "useCases": [
         "Creating .nais/app.yaml manifests",
         "Azure AD integration",
@@ -251,8 +246,13 @@
       "name": "database",
       "displayName": "Database Development",
       "description": "Flyway migration standards, PostgreSQL schema patterns, safe alterations.",
+      "tags": [
+        "postgresql",
+        "database",
+        "migrations"
+      ],
       "filePath": "instructions/database.instructions.md",
-      "contentHash": "88409a46c2ce03ef7eecdce6754c32e13027162fe3b4bebf53d6cc8197a54276",
+      "contentHash": "fe39a5fe3a16b986cf4e4dd152c310c6c041ebc923aad9560ff617048df3a962",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/database.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/database.instructions.md"
     },
@@ -271,8 +271,14 @@
       "name": "docker",
       "displayName": "Dockerfile Standards",
       "description": "Multi-stage builds, distroless base images, layer caching, non-root.",
+      "tags": [
+        "nais",
+        "kubernetes",
+        "deployment",
+        "infrastructure"
+      ],
       "filePath": "instructions/docker.instructions.md",
-      "contentHash": "3301a7f3360d0daf54a1ea143e77ec80e628903c9fd6994f39dca6cc700b723f",
+      "contentHash": "82f8d3f7c19bb673879e7678d3017d07a2162e3546cc71d2c08e758e76c3afdd",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/docker.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/docker.instructions.md"
     },
@@ -373,7 +379,7 @@
         "ui"
       ],
       "filePath": "instructions/performance.instructions.md",
-      "contentHash": "41cd41a4a5afb32844b0b70d0e2e8917aa804bd00ec9b28f04ab4fe017be7485",
+      "contentHash": "64c976f34b4e27e6e51fd6d099baa2ff945fc4c1645a829ee3bc9fe6ca7560f8",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/performance.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/performance.instructions.md"
     },
@@ -457,115 +463,7 @@
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/testing.instructions.md"
     }
   ],
-  "prompts": [
-    {
-      "type": "prompt",
-      "name": "aksel-component",
-      "displayName": "#aksel-component",
-      "description": "Scaffold en responsiv React-komponent med Aksel Design System, riktige tokens og props verifisert via Aksel MCP / aksel-builder-skillen",
-      "tags": [
-        "aksel",
-        "design-system",
-        "nextjs",
-        "react",
-        "ui"
-      ],
-      "filePath": "prompts/aksel-component.prompt.md",
-      "contentHash": "a86d83671cddc887a000c75bc2a58d10df1799b7a9016606a9ddea2adc83a68f",
-      "installUrl": "vscode:chat-prompt/install?url=https://raw.githubusercontent.com/navikt/copilot/main/prompts/aksel-component.prompt.md",
-      "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/prompts/aksel-component.prompt.md"
-    },
-    {
-      "type": "prompt",
-      "name": "golang-service",
-      "displayName": "#golang-service",
-      "description": "Scaffold en Go HTTP-tjeneste med NAIS-mønster, prober, slog og ryddig nedstenging",
-      "tags": [
-        "nais",
-        "kubernetes",
-        "deployment",
-        "infrastructure"
-      ],
-      "filePath": "prompts/golang-service.prompt.md",
-      "contentHash": "de65e5f90f14aeb17ecaa426d4b11f5076fa5a2f86069e1c437cc57b979bc81a",
-      "installUrl": "vscode:chat-prompt/install?url=https://raw.githubusercontent.com/navikt/copilot/main/prompts/golang-service.prompt.md",
-      "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/prompts/golang-service.prompt.md"
-    },
-    {
-      "type": "prompt",
-      "name": "kafka-topic",
-      "displayName": "#kafka-topic",
-      "description": "Legg til Kafka-topic-konfigurasjon i Nais-manifest og lag Rapids \u0026 Rivers event handler",
-      "tags": [
-        "nais",
-        "kubernetes",
-        "deployment",
-        "infrastructure"
-      ],
-      "filePath": "prompts/kafka-topic.prompt.md",
-      "contentHash": "4dedc8bfb89c321c87e932baa8e289705819206cdcb84da1c464bb9455135169",
-      "installUrl": "vscode:chat-prompt/install?url=https://raw.githubusercontent.com/navikt/copilot/main/prompts/kafka-topic.prompt.md",
-      "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/prompts/kafka-topic.prompt.md"
-    },
-    {
-      "type": "prompt",
-      "name": "ktor-endpoint",
-      "displayName": "#ktor-endpoint",
-      "description": "Generer en Ktor-rute med autentisering, validering og feilhåndtering",
-      "filePath": "prompts/ktor-endpoint.prompt.md",
-      "contentHash": "adabaceeff6f29cc82f4b921aa77f9c82d93fdd847bd198164382aa5c75c15b5",
-      "installUrl": "vscode:chat-prompt/install?url=https://raw.githubusercontent.com/navikt/copilot/main/prompts/ktor-endpoint.prompt.md",
-      "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/prompts/ktor-endpoint.prompt.md"
-    },
-    {
-      "type": "prompt",
-      "name": "nais-manifest",
-      "displayName": "#nais-manifest",
-      "description": "Generer et produksjonsklart Nais-applikasjonsmanifest for Kubernetes-deployment",
-      "tags": [
-        "nais",
-        "kubernetes",
-        "deployment",
-        "infrastructure"
-      ],
-      "filePath": "prompts/nais-manifest.prompt.md",
-      "contentHash": "887655a1d3848e14eef32e81949a9e791fcba6a5b9287cee4eed2daacf59fb18",
-      "installUrl": "vscode:chat-prompt/install?url=https://raw.githubusercontent.com/navikt/copilot/main/prompts/nais-manifest.prompt.md",
-      "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/prompts/nais-manifest.prompt.md"
-    },
-    {
-      "type": "prompt",
-      "name": "nextjs-api-route",
-      "displayName": "#nextjs-api-route",
-      "description": "Scaffold en Next.js App Router API-rute med validering, feilhåndtering, auth og test",
-      "tags": [
-        "nextjs",
-        "aksel",
-        "frontend",
-        "react"
-      ],
-      "filePath": "prompts/nextjs-api-route.prompt.md",
-      "contentHash": "f5344c834c5fb49269251a038ef94913557175a179254683df817204b7e621e6",
-      "installUrl": "vscode:chat-prompt/install?url=https://raw.githubusercontent.com/navikt/copilot/main/prompts/nextjs-api-route.prompt.md",
-      "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/prompts/nextjs-api-route.prompt.md"
-    },
-    {
-      "type": "prompt",
-      "name": "spring-boot-endpoint",
-      "displayName": "#spring-boot-endpoint",
-      "description": "Scaffold et Spring Boot REST-endpoint med Controller, Service, Repository, Test og Nais-konfig",
-      "tags": [
-        "nais",
-        "kubernetes",
-        "deployment",
-        "infrastructure"
-      ],
-      "filePath": "prompts/spring-boot-endpoint.prompt.md",
-      "contentHash": "67606488a1368fdb000ca987c334a23c2c91d133ec9387f49556848ba26b75f9",
-      "installUrl": "vscode:chat-prompt/install?url=https://raw.githubusercontent.com/navikt/copilot/main/prompts/spring-boot-endpoint.prompt.md",
-      "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/prompts/spring-boot-endpoint.prompt.md"
-    }
-  ],
+  "prompts": null,
   "skills": [
     {
       "type": "skill",
@@ -573,7 +471,7 @@
       "displayName": "aksel-builder",
       "description": "Ekspertbygger for Aksel. React-komponenter, design-tokens, layout-primitiver, theming (lys/mørk), ikoner, CSS, Tailwind-preset, versjonsmigreringer og design til kode.",
       "filePath": "skills/aksel-builder/SKILL.md",
-      "contentHash": "8727e318ed714f65ae398d12370ce34c14958f3b166b659d817021f3a17b1846",
+      "contentHash": "d6754e9c5d7206f17fd4ae1b5e2f63a5194a98f44bede4abdb07ae05ea447c09",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/aksel-builder/SKILL.md",
       "references": [
@@ -616,6 +514,10 @@
         {
           "path": "references/figma-to-code.md",
           "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/aksel-builder/references/figma-to-code.md"
+        },
+        {
+          "path": "references/nextjs-performance.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/aksel-builder/references/nextjs-performance.md"
         }
       ]
     },
@@ -625,7 +527,7 @@
       "displayName": "api-design",
       "description": "REST API-designmønstre, versjonering, feilhåndtering (RFC 9457) og OpenAPI-konvensjoner for Nav-tjenester",
       "filePath": "skills/api-design/SKILL.md",
-      "contentHash": "6b1fc743f43765606c960e821d8fc6cc231b2c10f5f2e478ec6bf512725b151a",
+      "contentHash": "b2f9172d73df48911a9b7fd80900671346e2b28d58b82824a7c72413c8728fbb",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/api-design/SKILL.md"
     },
@@ -675,9 +577,15 @@
       "displayName": "flyway-migration",
       "description": "Databasemigrasjonsmønstre med Flyway og versjonerte SQL-skript",
       "filePath": "skills/flyway-migration/SKILL.md",
-      "contentHash": "e0a702398ad2b236586726c6f2d92257e081fc3e3ee0b9843d548c6328bc0f29",
+      "contentHash": "48969cfb45d589656c65a9924c489525d58ff28c796d0a14c88ba22027c147c8",
       "installUrl": "",
-      "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/flyway-migration/SKILL.md"
+      "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/flyway-migration/SKILL.md",
+      "references": [
+        {
+          "path": "references/schema-patterns.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/flyway-migration/references/schema-patterns.md"
+        }
+      ]
     },
     {
       "type": "skill",
@@ -753,7 +661,7 @@
       "displayName": "kafka",
       "description": "Rapids \u0026 Rivers, eventdrevet arkitektur, Kafka-mønstre og schema-design for Nav-applikasjoner",
       "filePath": "skills/kafka/SKILL.md",
-      "contentHash": "30d858f94ed9b8426bf61d0bac628bfdc456f561018bf93e9771dcb9fb0ea50f",
+      "contentHash": "16d964c32c150e99a96e5b72d8e3328cf792859956b67e4aa9383409faaf0250",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/kafka/SKILL.md",
       "references": [
@@ -769,9 +677,15 @@
       "displayName": "klarsprak",
       "description": "Redigér og kvalitetssikre norsk tekst: klarspråk, KI-markører, anglisismer, fagtermer og nynorsk/svensk-innblanding",
       "filePath": "skills/klarsprak/SKILL.md",
-      "contentHash": "fdf74d2b59f1ec678b19d4a341eb3ab70dce5e038eafafe490ec7b29cc1590bb",
+      "contentHash": "e324c1e809a3dd329323ded65fd17a88df842f141d46a122d7d74ccb446b1fef",
       "installUrl": "",
-      "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/klarsprak/SKILL.md"
+      "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/klarsprak/SKILL.md",
+      "references": [
+        {
+          "path": "references/forfatter-reference.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/klarsprak/references/forfatter-reference.md"
+        }
+      ]
     },
     {
       "type": "skill",
@@ -815,9 +729,15 @@
       "displayName": "nais",
       "description": "Nais-deployment, GCP-ressurser, pod-lifecycle og feilsøking på plattformen",
       "filePath": "skills/nais/SKILL.md",
-      "contentHash": "588e49a8b9533769e0ed13181e1a6f196ce74274aef0fc878b985f206be36378",
+      "contentHash": "e861912163457291885fc8ae8a3f498c22195c54182eaadd7350229b547c21a9",
       "installUrl": "",
-      "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nais/SKILL.md"
+      "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nais/SKILL.md",
+      "references": [
+        {
+          "path": "references/dockerfile-examples.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nais/references/dockerfile-examples.md"
+        }
+      ]
     },
     {
       "type": "skill",
@@ -935,7 +855,7 @@
       "displayName": "nav-troubleshoot",
       "description": "Strukturerte diagnostiske trær for vanlige Nav-plattformproblemer — pod-krasj, auth-feil, Kafka-lag og databaseproblemer",
       "filePath": "skills/nav-troubleshoot/SKILL.md",
-      "contentHash": "b3a8bbbc715524b0fb136fc7c6bee2b1a1571152fd6fff84b66c66bd8efaf25b",
+      "contentHash": "649d0428ec23ad12616c37ce9aeabb9e0a00733bab272dadc226ebeb4ca566d6",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nav-troubleshoot/SKILL.md",
       "references": [
@@ -971,7 +891,7 @@
       "displayName": "observability-setup",
       "description": "Sett opp Prometheus-metrikker, OpenTelemetry-tracing og health check-endpoints for Nais-applikasjoner",
       "filePath": "skills/observability-setup/SKILL.md",
-      "contentHash": "651f11257edd7d710cbe7a739485dcf3c793e2e3f397314e1fba0d54bbdb590f",
+      "contentHash": "da64f8e90af58c57d63e7ad16569e1108db88a1b5ac0aeb924a3151e686a1cac",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/observability-setup/SKILL.md",
       "references": [
@@ -1025,7 +945,7 @@
       "displayName": "postgresql-review",
       "description": "PostgreSQL query review, optimalisering og beste praksis for Nav-applikasjoner",
       "filePath": "skills/postgresql-review/SKILL.md",
-      "contentHash": "3b7753c29e0bc8343183d8c893fbee81d196d6733b6bc33541ceb0b25f5eeec5",
+      "contentHash": "c80f3c1116a4c88832ffe99c5ffbdd2121b21d03c2a37f56f74d44f5844e00de",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/postgresql-review/SKILL.md"
     },

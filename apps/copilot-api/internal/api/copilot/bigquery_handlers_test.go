@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"testing"
+	"time"
 
 	bqstore "github.com/navikt/copilot/apps/copilot-api/internal/bigquery"
 
@@ -67,8 +68,6 @@ type mockBigQueryClient struct {
 	userMetricsErr       error
 	monthlyTrends        []bqstore.MonthlyTrend
 	monthlyTrendsErr     error
-	monthlyBilling       []bqstore.MonthlyBillingUsage
-	monthlyBillingErr    error
 	billingModelDaily    []bqstore.BillingModelDailyCost
 	billingModelErr      error
 	billingForecast      *bqstore.BillingModelForecast
@@ -264,7 +263,7 @@ func (m *mockBigQueryClient) GetTeamYearOverview(_ context.Context, team string,
 	return m.teamYear, nil
 }
 
-func (m *mockBigQueryClient) GetAdminMonthlyOverview(_ context.Context, year int) (*bqstore.AdminMonthlyOverview, error) {
+func (m *mockBigQueryClient) GetAdminMonthlyOverview(_ context.Context, year int, _ time.Time) (*bqstore.AdminMonthlyOverview, error) {
 	return &bqstore.AdminMonthlyOverview{Year: year}, nil
 }
 
@@ -356,10 +355,6 @@ func (m *mockBigQueryClient) GetUserMetrics(_ context.Context, _ string, _ int) 
 
 func (m *mockBigQueryClient) GetMonthlyTrends(_ context.Context, _ int) ([]bqstore.MonthlyTrend, error) {
 	return m.monthlyTrends, m.monthlyTrendsErr
-}
-
-func (m *mockBigQueryClient) GetMonthlyBillingUsage(_ context.Context, _ int) ([]bqstore.MonthlyBillingUsage, error) {
-	return m.monthlyBilling, m.monthlyBillingErr
 }
 
 func (m *mockBigQueryClient) GetBillingModelDailyCosts(_ context.Context, _ string) ([]bqstore.BillingModelDailyCost, error) {
@@ -718,20 +713,6 @@ func TestHandleNewStatsEndpoints(t *testing.T) {
 			wantStatus: http.StatusInternalServerError,
 		},
 		{
-			name:       "monthly billing success",
-			mock:       &mockBigQueryClient{monthlyBilling: []bqstore.MonthlyBillingUsage{{Month: "2026-06", Model: "gpt", SKU: "premium", GrossRequests: 2}}},
-			req:        httptest.NewRequest(http.MethodGet, "/api/v1/copilot/billing/monthly", nil),
-			handle:     (*Handlers).HandleMonthlyBillingUsage,
-			wantStatus: http.StatusOK,
-		},
-		{
-			name:       "monthly billing error",
-			mock:       &mockBigQueryClient{monthlyBillingErr: errors.New("bq")},
-			req:        httptest.NewRequest(http.MethodGet, "/api/v1/copilot/billing/monthly", nil),
-			handle:     (*Handlers).HandleMonthlyBillingUsage,
-			wantStatus: http.StatusInternalServerError,
-		},
-		{
 			name:       "billing model daily success",
 			mock:       &mockBigQueryClient{billingModelDaily: []bqstore.BillingModelDailyCost{{Day: "2026-06-01", Model: "gpt-5", NetAmount: 10.2}}},
 			req:        httptest.NewRequest(http.MethodGet, "/api/v1/copilot/billing/model-daily?month=2026-06", nil),
@@ -950,6 +931,10 @@ func (m *mockBigQueryClient) GetVolumeMonthly(_ context.Context, _ int) ([]bqsto
 
 func (m *mockBigQueryClient) GetBudgetDays(_ context.Context) ([]bqstore.BudgetDay, error) {
 	return []bqstore.BudgetDay{}, nil
+}
+
+func (m *mockBigQueryClient) GetBudgetPressure(_ context.Context, _ string) (bqstore.BudgetPressure, error) {
+	return bqstore.BudgetPressure{}, nil
 }
 
 func (m *mockBigQueryClient) GetHighConsumers(_ context.Context) ([]bqstore.HighConsumerMonth, error) {

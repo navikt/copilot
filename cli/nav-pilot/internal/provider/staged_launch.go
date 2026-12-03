@@ -298,16 +298,14 @@ func buildStagedOpenCodeSpec(r domain.ResolvedConfig, s StagedLaunch) (cpltLaunc
 	agentArgs := openCodeClientArgs(bind, client, forwarded, r.ReasoningEffort)
 	cpltArgs := []string{"--allow-read", s.Dir, "--pass-env", "OPENCODE_CONFIG_DIR"}
 	cpltArgs = withDenyVoiceEnv(cpltArgs)
-	if openCodeMajor() >= 2 {
-		agentArgs, env = openCodeV2Args(agentArgs, env)
-		env, err = withOpenCode2UserConfig(env, s.Dir)
-		if err != nil {
-			return cpltLaunch{}, err
-		}
-		// Not in cplt's allowlist: without it the user's config is gone.
-		if slices.ContainsFunc(env, func(e string) bool { return strings.HasPrefix(e, "OPENCODE_CONFIG=") }) {
-			cpltArgs = append(cpltArgs, "--pass-env", "OPENCODE_CONFIG")
-		}
+	agentArgs, env = openCodeV2Args(agentArgs, env)
+	env, err = withOpenCode2UserConfig(env, s.Dir)
+	if err != nil {
+		return cpltLaunch{}, err
+	}
+	// Not in cplt's allowlist: without it the user's config is gone.
+	if slices.ContainsFunc(env, func(e string) bool { return strings.HasPrefix(e, "OPENCODE_CONFIG=") }) {
+		cpltArgs = append(cpltArgs, "--pass-env", "OPENCODE_CONFIG")
 	}
 	return cpltLaunch{
 		sessionFlags:  r.CpltFlags,
@@ -456,7 +454,7 @@ func LaunchOpenCodeStaged(r domain.ResolvedConfig, s StagedLaunch) error {
 		return fmt.Errorf("opencode not found in PATH — install it first: https://opencode.ai")
 	}
 	if err := CheckOpenCodeMajor(); err != nil {
-		telemetryRecorder.RecordLaunchError("opencode", "client_unsupported")
+		telemetryRecorder.RecordLaunchError("opencode", "client_unsupported", "na")
 		return err
 	}
 	if err := checkOpenCode2Launch(openCodeUserArgs(r)); err != nil {
@@ -464,7 +462,7 @@ func LaunchOpenCodeStaged(r domain.ResolvedConfig, s StagedLaunch) error {
 		if errors.Is(err, errCpltTooOld) {
 			reason = "cplt_too_old"
 		}
-		telemetryRecorder.RecordLaunchError("opencode", reason)
+		telemetryRecorder.RecordLaunchError("opencode", reason, "na")
 		return err
 	}
 	// A fresh machine has no .gitignore in the opencode config dir, and under
@@ -482,7 +480,6 @@ func LaunchOpenCodeStaged(r domain.ResolvedConfig, s StagedLaunch) error {
 	}
 	spec.pakke = s.PakkeName
 	warnUntestedOpenCode()
-	warnOpenCode1()
 	spec.env, spec.cpltArgs = openCodeSessionEnv(r, spec.openCodeAgent, spec.env, spec.cpltArgs)
 	warnUnsupported("opencode", OpenCodeUnsupportedConfigWarnings(r))
 	return launchOpenCodeViaCplt(spec)
@@ -496,7 +493,7 @@ func LaunchOpenCodeStaged(r domain.ResolvedConfig, s StagedLaunch) error {
 // contract anyone reviewed. There is no fallback and no confirmation prompt.
 func LaunchCopilotStaged(r domain.ResolvedConfig, s StagedLaunch) error {
 	if _, name := FindCopilotCLI(); name != "cplt" {
-		telemetryRecorder.RecordLaunchError("copilot", "client_not_found")
+		telemetryRecorder.RecordLaunchError("copilot", "client_not_found", "na")
 		return fmt.Errorf(
 			"launching agentpakke %q requires the cplt sandbox, which is not in PATH.\n"+
 				"A Tier 2 agentpakke ships pre-built payloads that nav-pilot only hands to a sandboxed client.\n\n"+
@@ -524,7 +521,8 @@ func LaunchCopilotStaged(r domain.ResolvedConfig, s StagedLaunch) error {
 	return launchViaCplt(spec)
 }
 
-// openCodeV2Args rewrites a launch's opencode 1 arguments for opencode 2
+// openCodeV2Args rewrites a launch's arguments, built in opencode 1's shape by
+// openCodeAgentArgs and openCodeClientArgs, for opencode 2
 // (2.0.24 `opencode --help`, `opencode run --help`), and puts what moved into
 // OPENCODE_CONFIG_CONTENT:
 //

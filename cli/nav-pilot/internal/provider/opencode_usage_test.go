@@ -29,7 +29,7 @@ func TestReadOpenCodeUsage(t *testing.T) {
 	old := openCodeCommand
 	t.Cleanup(func() { openCodeCommand = old })
 	openCodeCommand = func(_ context.Context, _ string, args ...string) ([]byte, error) {
-		if args[0] == "session" {
+		if args[1] == "list" {
 			return []byte(`[{"id":"new","updated":2000,"directory":"` + repo + `"},{"id":"old","updated":500,"directory":"` + repo + `"},{"id":"other","updated":2000,"directory":"/elsewhere"}]`), nil
 		}
 		if args[len(args)-1] != "new" || strings.Contains(strings.Join(args, " "), "--sanitize") {
@@ -190,7 +190,7 @@ func TestReadOpenCodeUsageAllowlistForLaunchDir(t *testing.T) {
 		return map[string]bool{"nav-skill": true}, map[string]bool{}
 	}
 	openCodeCommand = func(_ context.Context, _ string, args ...string) ([]byte, error) {
-		if args[0] == "session" {
+		if args[1] == "list" {
 			return []byte(`[{"id":"s1","updated":2000,"directory":"` + repo + `"}]`), nil
 		}
 		return []byte(openCodeCanaryExport), nil
@@ -198,5 +198,21 @@ func TestReadOpenCodeUsageAllowlistForLaunchDir(t *testing.T) {
 	_, sessions := readOpenCodeUsage(repo, time.UnixMilli(1000))
 	if asked != repo || len(sessions) != 1 || sessions[0].Skills[telemetry.SkillKey{Skill: "nav-skill", Source: "unset", Trigger: "unset"}] != 1 {
 		t.Fatalf("asked = %q, sessions = %+v", asked, sessions)
+	}
+}
+
+// A refused call is "denied", not "error" (#3267).
+func TestOpenCodeOutcomeDenied(t *testing.T) {
+	for _, c := range []struct{ status, err, want string }{
+		{"completed", "", "success"},
+		{"error", "File not found: x", "error"},
+		{"error", "The user rejected permission to use this specific tool call.", "denied"},
+		{"error", "The user rejected permission to use this specific tool call with the following feedback: no", "denied"},
+		{"error", "The user has specified a rule which prevents you from using this specific tool call.", "denied"},
+		{"running", "", "unset"},
+	} {
+		if got := openCodeOutcome(c.status, c.err); got != c.want {
+			t.Errorf("%q/%q: got %q, want %q", c.status, c.err, got, c.want)
+		}
 	}
 }

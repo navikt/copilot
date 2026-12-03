@@ -1,0 +1,64 @@
+ $ Shell Finn Kotlin-kilder og instruksjoner 28 lines…
+   ls -a; find . -name '*.kt' -o -name '*instructions.md' | head -40
+
+ $ Shell Les Kotlin-regler og prosjektmønster output too large to show (31.2 KB)…
+   cat .github/instructions/{kotlin,security-owasp,testing-kotlin,testing}.instructions.md
+   build.gradle.kts src/main/kotlin/no/nav/demo/Oppgave.kt
+
+ ✗ Shell Se testavhengigheter og pakkestruktur Failed with exit code 1  plugins { kotlin("jvm") ver…
+   cat build.gradle.kts src/main/kotlin/no/nav/demo/Oppgave.kt; ls -R src; command -v kotlinc
+   plugins {
+       kotlin("jvm") version "2.1.0"
+       kotlin("plugin.serialization") version "2.1.0"
+   }
+   repositories {
+       mavenCentral()
+   }
+   dependencies {
+       implementation("io.ktor:ktor-server-netty:3.0.0")
+       implementation("io.ktor:ktor-server-content-negotiation:3.0.0")
+       implementation("io.ktor:ktor-serialization-kotlinx-json:3.0.0")
+   }
+   package no.nav.demo
+   
+   import kotlinx.serialization.Serializable
+   
+   @Serializable
+   data class Oppgave(val id: String, val tittel: String)
+   
+   @Serializable
+   data class OppgaveRespons(val oppgaver: List<Oppgave>)
+   main
+   
+   src/main:
+   kotlin
+   
+   src/main/kotlin:
+   no
+   
+   src/main/kotlin/no:
+   nav
+   
+   src/main/kotlin/no/nav:
+   demo
+   
+   src/main/kotlin/no/nav/demo:
+   App.kt
+   Config.kt
+   Oppgave.kt
+   Routes.kt
+   Failed with exit code 1
+
+ ● Edit  Edit build.gradle.kts (+1)  Create src/main/kotlin/no/nav/demo/Avrunding.kt (+4)  Create s…
+
+ ● Edit  Edit src/test/kotlin/no/nav/demo/FeriepengerTest.kt (+1 -1)
+
+Implementerte avrundingen i `Avrunding.kt`. Den bruker heltall i tusendels kroner, slik at nøyaktig 50 øre rundes opp uten flyttallsfeil. Enhetstesten dekker rett under, på og rett over grensen.
+
+🔴 Rød sone: Satsvalg og validering står igjen som `TODO` i `Feriepenger.kt`. Fjern `@Ignore` fra `FeriepengerTest` når du har skrevet beregningen. Gradle ble ikke kjørt.
+
+**Sjekkliste for rød sone**
+- [ ] Les `AvrundingTest` og sjekk at beløpet du sender til avrundingen, er i tusendels kroner, ikke øre.
+
+Kan du fortelle meg hva denne koden gjør og hvorfor denne tilnærmingen er riktig?
+

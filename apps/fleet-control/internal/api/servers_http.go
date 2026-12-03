@@ -13,18 +13,23 @@ import (
 
 func (s *server) listServersNS(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
 	ns := r.PathValue("namespace")
-	if err := s.serverReader(c, ns); err != nil {
+	if err := s.teamReader(c, ns); err != nil {
 		return err
 	}
 	return writeServerList(r.Context(), w, db, []string{ns})
 }
 
 // listMyServers lists the caller's teams' servers. The platform team also
-// gets every namespace with a generation awaiting approval.
+// gets every namespace with a generation awaiting approval, or every
+// namespace with ?all=true.
 func (s *server) listMyServers(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
 	teams := c.Teams
 	if s.isPlatform(c) {
-		rows, err := db.pool.Query(r.Context(), `SELECT DISTINCT namespace FROM servers WHERE pending_version IS NOT NULL`)
+		q := `SELECT DISTINCT namespace FROM servers WHERE pending_version IS NOT NULL`
+		if r.URL.Query().Get("all") == "true" { // every namespace; others' ?all=true is ignored
+			q = `SELECT DISTINCT namespace FROM servers`
+		}
+		rows, err := db.pool.Query(r.Context(), q)
 		if err != nil {
 			return err
 		}
@@ -42,9 +47,10 @@ func (s *server) isPlatform(c caller) bool {
 	return s.operatorTeam != "" && c.in(s.operatorTeam)
 }
 
-// serverReader lets the owner team and the platform team, which approves
-// in every namespace, read an MCPServer. Anyone else gets 404.
-func (s *server) serverReader(c caller, ns string) error {
+// teamReader lets the owner team and the platform team, which approves
+// in every namespace, read a team's MCP servers and agent profiles, with
+// their generations and history. It grants no write. Anyone else gets 404.
+func (s *server) teamReader(c caller, ns string) error {
 	if s.isPlatform(c) {
 		return nil
 	}
@@ -62,7 +68,7 @@ func writeServerList(ctx context.Context, w http.ResponseWriter, db *DB, teams [
 
 func (s *server) getServerV1(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
-	if err := s.serverReader(c, ns); err != nil {
+	if err := s.teamReader(c, ns); err != nil {
 		return err
 	}
 	return writeServer(r.Context(), w, db, ns, name, http.StatusOK)
@@ -80,7 +86,7 @@ func writeServer(ctx context.Context, w http.ResponseWriter, db *DB, ns, name st
 
 func (s *server) getServerGeneration(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
-	if err := s.serverReader(c, ns); err != nil {
+	if err := s.teamReader(c, ns); err != nil {
 		return err
 	}
 	n, err := pathGeneration(r)
@@ -115,8 +121,12 @@ func (s *server) createServer(w http.ResponseWriter, r *http.Request, c caller, 
 	if err != nil {
 		return err
 	}
-	if _, err := db.submitServer(r.Context(), c, in.Metadata, spec, sv, true); err != nil {
+	auto, err := db.submitServer(r.Context(), c, in.Metadata, spec, sv, true, s.devPublish)
+	if err != nil {
 		return err
+	}
+	if auto != nil {
+		s.notifyServer(r.Context(), db, "auto", ns, in.Metadata.Name, "owner", auto...)
 	}
 	return writeServer(r.Context(), w, db, ns, in.Metadata.Name, http.StatusCreated)
 }
@@ -134,7 +144,7 @@ func (s *server) putServer(w http.ResponseWriter, r *http.Request, c caller, db 
 	if err != nil {
 		return err
 	}
-	auto, err := db.submitServer(r.Context(), c, in.Metadata, spec, sv, false)
+	auto, err := db.submitServer(r.Context(), c, in.Metadata, spec, sv, false, s.devPublish)
 	if err != nil {
 		return err
 	}

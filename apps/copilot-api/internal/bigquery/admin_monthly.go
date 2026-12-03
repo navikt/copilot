@@ -81,10 +81,10 @@ type adminMonthRow struct {
 	SeatsFrom      string   `bigquery:"seats_from"`
 }
 
-// GetAdminMonthlyOverview returns every month of year up to now for all of
-// Nav. Net is split per person and team by the shared teamNetCTEs, so the
-// no-team amount is the same as on the team pages.
-func (bq *BigQueryClient) GetAdminMonthlyOverview(ctx context.Context, year int) (*AdminMonthlyOverview, error) {
+// GetAdminMonthlyOverview returns every month of year up to now in now's time zone.
+// Net is split per person and team by the shared teamNetCTEs, so the no-team
+// amount is the same as on the team pages.
+func (bq *BigQueryClient) GetAdminMonthlyOverview(ctx context.Context, year int, now time.Time) (*AdminMonthlyOverview, error) {
 	it, err := bq.adminMonthlyQuery(year).Read(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("read admin monthly usage: %w", err)
@@ -98,7 +98,7 @@ func (bq *BigQueryClient) GetAdminMonthlyOverview(ctx context.Context, year int)
 			slog.Warn("Seats with unknown plan_type priced as business", "month", row.Month, "seats", row.UnknownPlan)
 		}
 	}
-	return adminMonthlyOverview(year, rows, time.Now()), nil
+	return adminMonthlyOverview(year, rows, now), nil
 }
 
 func (bq *BigQueryClient) adminMonthlyQuery(year int) *bigquery.Query {
@@ -155,7 +155,7 @@ ORDER BY month`,
 // month, else preliminary gross. Months after now are dropped.
 func adminMonthlyOverview(year int, rows []adminMonthRow, now time.Time) *AdminMonthlyOverview {
 	out := &AdminMonthlyOverview{Year: year, Months: []AdminMonth{}}
-	current := now.UTC().Format("2006-01")
+	current := now.Format("2006-01")
 	for _, row := range rows {
 		month := row.Month[:7]
 		out.Coverage = AdminMonthlyCoverage{MembershipFrom: row.MembershipFrom, LastGrossDay: row.LastGrossDay, SeatsSnapshot: row.SeatsSnapshot, SeatsFrom: row.SeatsFrom, LastNetMonth: out.Coverage.LastNetMonth}
@@ -206,10 +206,14 @@ func adminMonthlyOverview(year int, rows []adminMonthRow, now time.Time) *AdminM
 	return out
 }
 
-func (c *CachedBigQueryClient) GetAdminMonthlyOverview(ctx context.Context, year int) (*AdminMonthlyOverview, error) {
+func (c *CachedBigQueryClient) GetAdminMonthlyOverview(ctx context.Context, year int, now time.Time) (*AdminMonthlyOverview, error) {
 	ctx, cancel := withQueryTimeout(ctx)
 	defer cancel()
-	return getCachedValue(c, "admin_monthly_"+strconv.Itoa(year), func() (*AdminMonthlyOverview, error) {
-		return c.client.GetAdminMonthlyOverview(ctx, year)
+	key := "admin_monthly_" + strconv.Itoa(year)
+	if now.Location() == Oslo {
+		key += "_oslo_" + now.Format("2006-01")
+	}
+	return getCachedValue(c, key, func() (*AdminMonthlyOverview, error) {
+		return c.client.GetAdminMonthlyOverview(ctx, year, now)
 	})
 }

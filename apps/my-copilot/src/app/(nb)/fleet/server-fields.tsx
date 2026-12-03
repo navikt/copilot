@@ -9,6 +9,7 @@ import {
   Button,
   Checkbox,
   ErrorMessage,
+  Heading,
   HStack,
   Radio,
   RadioGroup,
@@ -27,11 +28,13 @@ import {
   RISK_LABEL,
   TOOL_NAME,
   effectiveRisk,
+  gatewayRemote,
   mergeDiscovered,
   type Risk,
   type WizardState,
   type WizardTool,
 } from "@/lib/fleet-wizard";
+import { DEV_NOTE } from "@/lib/fleet-approval";
 import { DATA_HREF, EFFECT, LEVELS_HREF } from "@/lib/mcp-labels";
 import { linkClass } from "@/components/nav-pilot/doc-page";
 import { ToolDiscovery, pathOf } from "./server-form";
@@ -302,6 +305,87 @@ export function DataFields({ s, set, errors }: FieldProps) {
         value={s.readme}
         error={errors.readme}
         onChange={(e) => set({ readme: e.target.value })}
+      />
+    </VStack>
+  );
+}
+
+/**
+ * The registry entry (#3330): how the server shows in the MCP registry GitHub Copilot reads. Empty name means no
+ * entry. A new entry, a new name, tags or addresses need approval from team copilot; text and links publish at once.
+ */
+export function RegistryFields({ s, set, errors, requireRos }: FieldProps & { requireRos: boolean }) {
+  return (
+    <VStack gap="space-16">
+      <Heading level="3" size="small">
+        Oppføring i MCP-registeret
+      </Heading>
+      <BodyShort>
+        Registeret er der GitHub Copilot finner MCP-serveren. Endringer i navn, tagger og adresser må godkjennes av team
+        copilot. Tittel, beskrivelse, nettside og repo publiseres med en gang, om du ikke endrer noe som krever
+        godkjenning i samme innsending. Oppføringen blir offentlig i registeret. Inntil prod-registeret leser fra Fleet
+        (#3302), leser det fortsatt allowlist.json, så oppføringen vises først når kilden er byttet. Tomt navn betyr
+        ingen oppføring.
+      </BodyShort>
+      {!requireRos && (
+        <Alert variant="info" size="small">
+          {DEV_NOTE}
+        </Alert>
+      )}
+      <TextField
+        label="Navn i registeret"
+        description={`For eksempel no.nav.${s.team || "team"}/${s.name || "navn"}. Prefikset må være no.nav.${s.team || "team"}/ eller io.github.navikt/${s.team || "team"}.`}
+        value={s.regName}
+        error={errors.regName}
+        onChange={(e) => set({ regName: e.target.value })}
+        autoComplete="off"
+      />
+      <TextField
+        label="Tittel (valgfritt)"
+        value={s.regTitle}
+        error={errors.regTitle}
+        onChange={(e) => set({ regTitle: e.target.value })}
+        autoComplete="off"
+      />
+      <TextField
+        label="Kort beskrivelse"
+        description="Høyst 100 tegn. Vises i registeret."
+        value={s.regDescription}
+        error={errors.regDescription}
+        maxLength={100}
+        onChange={(e) => set({ regDescription: e.target.value })}
+        autoComplete="off"
+      />
+      <TextField
+        label="Nettside (valgfritt)"
+        description="Adressen må begynne med https://."
+        value={s.websiteUrl}
+        error={errors.websiteUrl}
+        onChange={(e) => set({ websiteUrl: e.target.value })}
+        autoComplete="off"
+      />
+      <TextField
+        label="Repo (valgfritt)"
+        description="Adressen må begynne med https://."
+        value={s.repoUrl}
+        error={errors.repoUrl}
+        onChange={(e) => set({ repoUrl: e.target.value })}
+        autoComplete="off"
+      />
+      <TextField
+        label="Tagger (valgfritt)"
+        description="Små bokstaver og bindestrek, skilt med komma. For eksempel developer-tools, nav-internal."
+        value={s.tags}
+        error={errors.tags}
+        onChange={(e) => set({ tags: e.target.value })}
+        autoComplete="off"
+      />
+      <Textarea
+        label="Flere adresser (valgfritt)"
+        description={`Én https-adresse per linje. Adressen via fleet-gateway, ${gatewayRemote(s.team, s.name || "navn")}, legges til for deg.`}
+        value={s.extraRemotes}
+        error={errors.extraRemotes}
+        onChange={(e) => set({ extraRemotes: e.target.value })}
       />
     </VStack>
   );

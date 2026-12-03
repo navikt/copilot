@@ -206,7 +206,7 @@ replicas:
 
 1. Create `.nais/app.yaml` manifest
 2. Implement health endpoints (`/isalive`, `/isready`, `/metrics`)
-3. Test locally with Docker
+3. Test locally with Docker (Dockerfile per stack: [dockerfile-examples.md](references/dockerfile-examples.md))
 4. Deploy to dev environment
 5. Verify metrics in Grafana
 6. Check logs in Loki

@@ -144,16 +144,20 @@ export async function getTeamYearOverview(team: string, year: number, token: str
 }
 
 // react cache(): streamed sections of one render share a single request, not a second BFF cache.
-export const getAdminMonthlyOverview = cache((year: number, token: string): Promise<AdminMonthlyOverview> =>
-  backendRequest<AdminMonthlyOverview>(`/api/v1/admin/billing/monthly?year=${year}`, token)
+export const getAdminMonthlyOverview = cache(
+  (year: number, token: string, month?: string): Promise<AdminMonthlyOverview> =>
+    backendRequest<AdminMonthlyOverview>(
+      `/api/v1/admin/billing/monthly?year=${year}${month ? `&month=${encodeURIComponent(month)}` : ""}`,
+      token
+    )
 );
 
 export async function getSpendBands(token: string): Promise<SpendBands> {
   return backendRequest<SpendBands>("/api/v1/copilot/usage/spend-bands", token);
 }
 
-export const getCostForecast = cache((token: string): Promise<CostForecast> =>
-  backendRequest<CostForecast>("/api/v1/admin/billing/cost-forecast", token)
+export const getCostForecast = cache((token: string, month?: string): Promise<CostForecast> =>
+  backendRequest<CostForecast>(`/api/v1/admin/billing/cost-forecast${month ? `?month=${month}` : ""}`, token)
 );
 
 /** Admin only: copilot-api answers 404 to everyone else. */

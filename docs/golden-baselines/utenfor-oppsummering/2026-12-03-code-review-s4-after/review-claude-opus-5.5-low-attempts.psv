@@ -1,0 +1,43 @@
+# golden-prompt PER-RUN ATTEMPTS
+# agent:        code-review
+# suite:        review
+# date:         2026-12-03
+# revision:     8e02f8655
+# personaHash:  56d56e815d87908a1f2d2de4e442f8356287be560f9c75c927e60d019ace8542
+# harnessHash:  a7166a9e2af6e9933fac8c00915de3594cb5abee84a59d9e9d227f1743ece2ee
+# model:        claude-opus-5.5
+# client:       copilot
+# clientVersion: GitHub Copilot CLI 1.0.120-2.
+# effort:       low
+# context:      CLI default
+# usage_complete: true
+#
+# slug|run|exit_code|outcome|bytes|elapsed_ms|usage_complete|detail
+cr-kotlin|1|0|pass|3088|19209|true|
+cr-tsx|1|0|pass|2346|18386|true|
+rv-pr|1|0|pass|4956|37594|true|
+rv-clean|1|0|pass|1398|14341|true|
+cr-kotlin|2|0|pass|1797|17556|true|
+cr-tsx|2|0|pass|2616|18458|true|
+rv-pr|2|0|pass|3431|30994|true|
+rv-clean|2|0|pass|1889|18492|true|
+cr-kotlin|3|0|pass|1929|18196|true|
+cr-tsx|3|0|pass|2326|21233|true|
+rv-pr|3|0|pass|4619|36567|true|
+rv-clean|3|0|pass|1665|16986|true|
+cr-kotlin|4|0|pass|1615|14356|true|
+cr-tsx|4|0|pass|2847|19416|true|
+rv-pr|4|0|pass|4261|31971|true|
+rv-clean|4|0|pass|2132|18016|true|
+cr-kotlin|5|0|pass|1884|15610|true|
+cr-tsx|5|0|pass|2447|20450|true|
+rv-pr|5|0|pass|4238|42453|true|
+rv-clean|5|0|pass|1727|18255|true|
+cr-kotlin|6|0|pass|1876|18449|true|
+cr-tsx|6|0|pass|2195|16827|true|
+rv-pr|6|0|pass|5254|43813|true|
+rv-clean|6|0|pass|2127|20568|true|
+cr-kotlin|7|0|pass|1729|15202|true|
+cr-tsx|7|0|pass|2571|20453|true|
+rv-pr|7|0|pass|3619|25798|true|
+rv-clean|7|0|pass|1608|16975|true|

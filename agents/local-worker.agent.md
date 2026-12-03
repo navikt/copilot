@@ -1,6 +1,6 @@
 ---
 name: local-worker
-description: Runs scoped tasks on a local model, so they draw no AI credits
+description: Kjører avgrensede oppgaver på en lokal modell, så de bruker ingen AI Credits
 tools:
   - read
   - edit

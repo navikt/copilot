@@ -1,0 +1,10 @@
+ MD Read fakta.md 6 lines read
+
+ MD Create notis.md +7
+
+Notisen ligger i `notis.md` og er på omtrent 55 ord. Den har med alle punktene fra `fakta.md`: hva agenten sjekker, at den kjører på pull requests som endrer `docs/`, hvordan teamene slår den av, startdato og Slack-kanalen for tilbakemeldinger.
+
+«AI» er skrevet om til «KI», og fagtermene «pull request» og «review» står på engelsk.
+
+Notisen sier «fra mandag 5. oktober», slik det står i fakta-fila. Den datoen er allerede passert. Publiserer dere notisen nå, bør det stå «har vært tilgjengelig siden 5. oktober».
+

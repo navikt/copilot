@@ -7,6 +7,13 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// rememberName records the display name from the caller's own token.
+func (d *DB) rememberName(ctx context.Context, ident, name string) error {
+	_, err := d.pool.Exec(ctx, `INSERT INTO person_names (ident, name) VALUES ($1, $2)
+		ON CONFLICT (ident) DO UPDATE SET name = EXCLUDED.name, updated_at = now() WHERE person_names.name <> EXCLUDED.name`, ident, name)
+	return err
+}
+
 // history returns the newest events for one resource, and whether it exists.
 func (d *DB) history(ctx context.Context, kind, ns, name string, legacy []string, limit int) ([]AuditEvent, bool, error) {
 	table := "servers"
@@ -17,7 +24,7 @@ func (d *DB) history(ctx context.Context, kind, ns, name string, legacy []string
 	if err := d.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+table+` WHERE namespace = $1 AND name = $2)`, ns, name).Scan(&found); err != nil || !found {
 		return nil, found, err
 	}
-	rows, err := d.pool.Query(ctx, `SELECT at, actor, COALESCE(actor_kind, ''), COALESCE(actor_client_id, ''), action, COALESCE(generation, version), COALESCE(detail, 'null'::jsonb)::text
+	rows, err := d.pool.Query(ctx, `SELECT at, actor, COALESCE((SELECT n.name FROM person_names n WHERE n.ident = actor), ''), COALESCE(actor_kind, ''), COALESCE(actor_client_id, ''), action, COALESCE(generation, version), COALESCE(detail, 'null'::jsonb)::text
 		FROM audit_events WHERE namespace = $1 AND name = $2 AND (resource_kind = $3 OR (resource_kind IS NULL AND action = ANY($4)))
 		ORDER BY id DESC LIMIT $5`, ns, name, kind, legacy, limit)
 	if err != nil {
@@ -26,7 +33,7 @@ func (d *DB) history(ctx context.Context, kind, ns, name string, legacy []string
 	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (AuditEvent, error) {
 		var e AuditEvent
 		var detail string
-		scanErr := row.Scan(&e.At, &e.Actor.Name, &e.Actor.Kind, &e.Actor.ClientID, &e.Action, &e.Generation, &detail)
+		scanErr := row.Scan(&e.At, &e.Actor.Name, &e.Actor.DisplayName, &e.Actor.Kind, &e.Actor.ClientID, &e.Action, &e.Generation, &detail)
 		if detail != "null" {
 			e.Detail = json.RawMessage(detail)
 		}

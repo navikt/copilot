@@ -77,7 +77,6 @@ func API(config *config.Config, bqHandlers *copilot.Handlers, adminHandlers *adm
 	mux.HandleFunc("GET /api/v1/copilot/usage/user/{username}/weekly", bq(perUser(httpx.NilSafe(bqHandlers, func(h *copilot.Handlers) http.HandlerFunc { return h.HandleUserWeeklyTrends }))))
 	mux.HandleFunc("GET /api/v1/copilot/usage/user/{username}/daily-credits", bq(perUser(httpx.NilSafe(bqHandlers, func(h *copilot.Handlers) http.HandlerFunc { return h.HandleUserDailyCredits }))))
 	mux.HandleFunc("GET /api/v1/copilot/usage/trends", bq(httpx.NilSafe(bqHandlers, func(h *copilot.Handlers) http.HandlerFunc { return h.HandleMonthlyTrends })))
-	mux.HandleFunc("GET /api/v1/copilot/billing/monthly", bq(httpx.NilSafe(bqHandlers, func(h *copilot.Handlers) http.HandlerFunc { return h.HandleMonthlyBillingUsage })))
 	mux.HandleFunc("GET /api/v1/copilot/billing/model-daily", bq(httpx.NilSafe(bqHandlers, func(h *copilot.Handlers) http.HandlerFunc { return h.HandleBillingModelDaily })))
 	mux.HandleFunc("GET /api/v1/copilot/billing/model-forecast", bq(httpx.NilSafe(bqHandlers, func(h *copilot.Handlers) http.HandlerFunc { return h.HandleBillingModelForecast })))
 	mux.HandleFunc("GET /api/v1/copilot/billing/monthly-trend", bq(httpx.NilSafe(bqHandlers, func(h *copilot.Handlers) http.HandlerFunc { return h.HandleBillingMonthlyTrend })))
@@ -99,6 +98,10 @@ func API(config *config.Config, bqHandlers *copilot.Handlers, adminHandlers *adm
 	for _, r := range adminRoutes() {
 		h := adminBQ(httpx.NilSafe(adminHandlers, r.handler))
 		adminMux.HandleFunc("GET "+r.path, h)
+	}
+	// Budget raises (PRD #3254): Postgres only, so not behind adminBQ.
+	for _, r := range budget.AdminRoutes(raise, perUser) {
+		adminMux.HandleFunc("GET "+r.Path, r.Handler)
 	}
 	mux.Handle("/api/v1/admin/", auth.RequireAdmin(adminMux))
 
@@ -135,6 +138,7 @@ func adminRoutes() []adminRoute {
 		{"/api/v1/admin/billing/active-users", func(h *admin.Handlers) http.HandlerFunc { return h.HandleAdminActiveUsers }},
 		{"/api/v1/admin/billing/high-consumers", func(h *admin.Handlers) http.HandlerFunc { return h.HandleAdminHighConsumers }},
 		{"/api/v1/admin/billing/budget-days", func(h *admin.Handlers) http.HandlerFunc { return h.HandleAdminBudgetDays }},
+		{"/api/v1/admin/billing/budget-pressure", func(h *admin.Handlers) http.HandlerFunc { return h.HandleAdminBudgetPressure }},
 		{"/api/v1/admin/billing/anomalies", func(h *admin.Handlers) http.HandlerFunc { return h.HandleCostAnomalies }},
 		{"/api/v1/admin/billing/cost-forecast", func(h *admin.Handlers) http.HandlerFunc { return h.HandleCostForecast }},
 		{"/api/v1/admin/billing/model-users", func(h *admin.Handlers) http.HandlerFunc { return h.HandleModelFamilyUsers }},

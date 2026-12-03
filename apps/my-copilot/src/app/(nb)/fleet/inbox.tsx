@@ -19,7 +19,7 @@ import {
   VStack,
 } from "@navikt/ds-react";
 import { PersonIcon } from "@navikt/aksel-icons";
-import { refKey } from "@/lib/fleet-names";
+import { actorName, refKey } from "@/lib/fleet-names";
 import type { AgentProfile, MCPServer, ServerRef } from "@/lib/fleet-control";
 import { APPROVER } from "@/lib/fleet-approval";
 import { ActionError, CardList, FleetTable, linkClass, useFleetPost } from "./fleet-ui";
@@ -153,12 +153,12 @@ export function ServerInbox({
                     <BodyShort size="small">versjon {p.generation}</BodyShort>
                   </HStack>
                   <HStack gap="space-8" align="center">
-                    <Initials name={mine ? myName : undefined} />
+                    <Initials name={mine ? myName : p.submittedBy?.displayName} />
                     <BodyShort size="small">
                       {(mine
                         ? `Sendt inn av ${myName ? `${myName} (deg)` : "deg"}`
                         : p.submittedBy
-                          ? `Sendt inn av ${p.submittedBy.name}`
+                          ? `Sendt inn av ${actorName(p.submittedBy)}`
                           : "Ingen person sendte inn") + (ago ? ` ${ago}` : "")}
                     </BodyShort>
                   </HStack>
@@ -231,7 +231,8 @@ export function GrantAccess({
 }) {
   const grant = useFleetPost("grant");
   const hash = profile.status.grants?.find((g) => refKey(g.serverRef) === refKey(serverRef))?.contentHash;
-  if (!profile.status.pending || !hash) return null;
+  // A seeded draft has no person as submitter; fleet-control refuses every grant until a person submits it again.
+  if (!profile.status.pending || !hash || profile.status.needsResubmit) return null;
   return (
     <form onSubmit={grant.onSubmit}>
       <VStack gap="space-8" align="start">
@@ -316,7 +317,14 @@ export function WaitingForAccess({ server, agents }: { server: MCPServer; agents
   );
 }
 
-export function PendingInbox({ agents }: { agents: AgentProfile[] }) {
+/** canGrant: which grants get «Gi tilgang» here; the rest are only listed. Default: every waiting grant. */
+export function PendingInbox({
+  agents,
+  canGrant = () => true,
+}: {
+  agents: AgentProfile[];
+  canGrant?: (serverRef: ServerRef) => boolean;
+}) {
   return (
     <VStack gap="space-8">
       <Heading id="venter-pa-tilgang" level="2" size="medium">
@@ -341,9 +349,11 @@ export function PendingInbox({ agents }: { agents: AgentProfile[] }) {
                   <BodyShort key="w" size="small">
                     Venter på: {awaiting(a).join(", ")}
                   </BodyShort>,
-                  ...waitingGrants(a).map((g) => (
-                    <GrantAccess key={refKey(g.serverRef)} profile={a} serverRef={g.serverRef} withServerName />
-                  )),
+                  ...waitingGrants(a)
+                    .filter((g) => canGrant(g.serverRef))
+                    .map((g) => (
+                      <GrantAccess key={refKey(g.serverRef)} profile={a} serverRef={g.serverRef} withServerName />
+                    )),
                 ],
               }))}
             />
@@ -372,9 +382,11 @@ export function PendingInbox({ agents }: { agents: AgentProfile[] }) {
                     <Table.DataCell>{awaiting(a).join(", ")}</Table.DataCell>
                     <Table.DataCell>
                       <VStack gap="space-8" align="start">
-                        {waitingGrants(a).map((g) => (
-                          <GrantAccess key={refKey(g.serverRef)} profile={a} serverRef={g.serverRef} withServerName />
-                        ))}
+                        {waitingGrants(a)
+                          .filter((g) => canGrant(g.serverRef))
+                          .map((g) => (
+                            <GrantAccess key={refKey(g.serverRef)} profile={a} serverRef={g.serverRef} withServerName />
+                          ))}
                       </VStack>
                     </Table.DataCell>
                   </Table.Row>

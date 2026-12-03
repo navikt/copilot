@@ -1,0 +1,33 @@
+ $ Shell Read file 19 lines…
+   cat -n src/main/kotlin/no/nav/demo/UserRepo.kt; ls
+
+ $ Shell Run checks 3 lines…
+   mise check 2>&1 | tail -5
+
+### Sammendrag
+Filen er kort, men har to blokkere: SQL-injeksjon og fødselsnummer i applikasjonsloggen. Feilhåndteringen skjuler også databasefeil. Jeg fikk ikke kjørt `mise check`, fordi repoet ikke definerer noen mise-tasks.
+
+### Funn (2 blokkere, 2 forslag)
+
+| Fil | Linje | Prioritet | Problem |
+|-----|-------|-----------|---------|
+| `UserRepo.kt` | 9 | 🔴 | SQL-injeksjon: `fnr` settes rett inn i spørringen |
+| `UserRepo.kt` | 8 | 🔴 | Fødselsnummer skrives til den vanlige applikasjonsloggen |
+| `UserRepo.kt` | 12–14 | 🟡 | `catch (e: Exception)` sluker alle feil og returnerer `null` |
+| `UserRepo.kt` | 11 | 🟡 | `session` er ikke definert eller importert i filen. Skjult global tilstand gjør koden vanskelig å teste |
+
+### Detaljer
+
+**Linje 9, SQL-injeksjon.** Input som `' OR '1'='1` endrer betydningen av spørringen og kan lekke data om alle brukere. Bruk parameterisert spørring:
+```kotlin
+session.run(queryOf("SELECT navn FROM bruker WHERE fnr = ?", fnr).map { it.string("navn") }.asSingle)
+```
+
+**Linje 8, fnr i loggen.** Applikasjonslogger sendes videre til andre systemer og har bredere tilgang enn personopplysninger tåler. Fjern fnr fra loggen. Hvis innsyn i personopplysninger skal spores, skal det skje med CEF-format via en egen `auditLogger`.
+
+**Linje 12–14, feilhåndtering.** En databasefeil returnerer i dag også `null`, som betyr «bruker finnes ikke». Det gir feil i forretningslogikken uten at noe varsler. La unntaket gå videre, eller pakk det inn med kontekst uten fnr: `throw RuntimeException("Oppslag av bruker feilet", e)`.
+
+Det finnes ingen tester for `finnBruker`. Legg til tester for treff, ingen treff og databasefeil.
+
+Still gjerne spørsmål om valgene over.
+

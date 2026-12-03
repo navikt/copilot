@@ -1,0 +1,28 @@
+ $ Shell Read file 63 lines…
+   cat -n src/main/kotlin/no/nav/demo/sak/SakService.kt; ls; ls src/main/kotlin/no/nav/demo/sak/
+
+ $ Shell Check manifest and mise 16 lines…
+   cat nais.yaml; which mise && mise check 2>&1 | tail -5
+
+Jeg fant ingen blokkere i `SakService.kt`: 0 blokkere, 3 forslag og 1 nit. `mise check` kunne ikke kjøre fordi repoet ikke definerer noen mise-tasks, så det er ikke kjørt lint, typesjekk eller tester.
+
+### Sammendrag
+Sikkerhetsgrunnlaget er riktig:
+- **SQL:** spørringen bruker parametre (linje 26), så brukerinput settes ikke inn i SQL-teksten.
+- **Eierskap:** fnr hentes fra `pid`-claimet i TokenX-tokenet, ikke fra request. Brukeren får dermed bare sine egne saker.
+- **Logger:** fnr maskeres helt før det logges (linje 37).
+- **Feillogging:** feilen logger bare klassenavnet, så personopplysninger fra exception-meldinger havner ikke i loggen.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|---|---|---|---|
+| `SakService.kt` | 41 | 🟡 | Stack trace forsvinner. Bare `simpleName` logges, så feilsøking blir vanskelig. Uten Ktor StatusPages blir feilen heller ikke logget noe annet sted. Logg exceptionen, eller la StatusPages logge den, men sjekk at meldingen ikke kan inneholde fnr. |
+| `SakService.kt` | 51–52 | 🟡 | Mangler `pid` i et token som ellers er gyldig, er en feil i tokenet, ikke manglende autentisering. 401 kan likevel godtas. Valideringen av `iss`/`aud` ligger utenfor denne filen, så den bør verifiseres i auth-oppsettet. |
+| `SakService.kt` | – | 🟡 | Ingen tester. Det bør finnes tester for: (1) 401 uten `pid`, (2) at en bruker bare får egne saker. Det andre er eierskapet; bruk MockOAuth2Server. |
+| `SakService.kt` | 20 | 💭 | `maskert()` gir alltid 11 stjerner og tilfører derfor lite. Det er tryggere og tydeligere å droppe fnr fra loggen helt. |
+
+### Utenfor filen
+- **`nais.yaml`:** her mangler `tokenx.enabled`, `accessPolicy.inbound` og `resources`. Uten TokenX er ruten ubrukelig. Hvis dette deployes, bør det sjekkes.
+- **Skills:** `$nav-auth` og `$security-review` var ikke tilgjengelige, så jeg brukte reglene i agentfilen.
+

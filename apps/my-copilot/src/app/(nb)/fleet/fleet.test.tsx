@@ -27,6 +27,7 @@ import AgentPage from "./agenter/[namespace]/[name]/page";
 import OldRoutePage from "./ruter/[namespace]/[name]/page";
 import CatalogPage from "./katalog/page";
 import { ServerInbox } from "./inbox";
+import { Historikk } from "./fleet-ui";
 import type { MCPServer } from "@/lib/fleet-control";
 
 const API = "/apis/fleet.nav.no/v1alpha1";
@@ -589,6 +590,15 @@ describe("/fleet", () => {
     expect(table.querySelector('input[name="generation"]')).toHaveValue("1");
   });
 
+  it("offers no «gi tilgang» when a person must submit the version again", async () => {
+    const seeded = waiting();
+    Object.assign(seeded.status, { needsResubmit: true });
+    stub({ [`${API}/agentprofiles?awaitingApprovalBy=me`]: { items: [seeded] } });
+    const { default: AgentsPage } = await import("./agenter/page");
+    render(await AgentsPage(sp("team-a")));
+    expect(screen.queryByRole("button", { name: /Gi tilgang/ })).toBeNull();
+  });
+
   it("offers no «gi tilgang» without a pending version or hash", async () => {
     render(await FleetPage(sp()));
     expect(screen.queryByRole("button", { name: /Gi tilgang/ })).toBeNull();
@@ -1010,7 +1020,7 @@ describe("ServerInbox avatars", () => {
     expect(screen.queryByRole("button", { name: "Godkjenn" })).toBeNull();
     expect(screen.getByText("Venter på:")).toBeInTheDocument();
   });
-  it("shows a person icon for someone else, since fleet-control only has the NAVident", () => {
+  it("shows a person icon for someone else when fleet-control has no name, only the NAVident", () => {
     const { container } = render(
       <ServerInbox servers={[by("F123456")]} me="Z990001" myName="Hans Kristian Flaatten" />
     );
@@ -1018,6 +1028,28 @@ describe("ServerInbox avatars", () => {
     const avatar = container.querySelector("[aria-hidden]")!;
     expect(avatar.querySelector("svg")).not.toBeNull();
     expect(avatar.textContent).toBe("");
+  });
+  it("shows someone else's name and initials when fleet-control has it, the NAVident otherwise", () => {
+    const s = by("F123456");
+    s.status.pending!.submittedBy = { name: "F123456", displayName: "Ola Testmann" };
+    const { container } = render(<ServerInbox servers={[s]} me="Z990001" />);
+    expect(screen.getByText(/^Sendt inn av Ola Testmann for \d+ dager siden$/)).toBeInTheDocument();
+    expect(container.textContent).not.toContain("F123456");
+    expect(container.querySelector("[aria-hidden]")!.textContent).toBe("OT");
+  });
+  it("shows the history actor's name, falling back to the NAVident", () => {
+    const at = new Date().toISOString();
+    render(
+      <Historikk
+        events={[
+          { at, action: "draft_submitted", actor: { kind: "User", name: "F123456", displayName: "Ola Testmann" } },
+          { at, action: "approved_published", actor: { kind: "User", name: "G654321" } },
+        ]}
+      />
+    );
+    expect(screen.getByText("Ola Testmann")).toBeInTheDocument();
+    expect(screen.queryByText("F123456")).toBeNull();
+    expect(screen.getByText("G654321")).toBeInTheDocument();
   });
   const initials = (myName?: string) =>
     render(<ServerInbox servers={[by("Z990001")]} me="Z990001" myName={myName} />).container.querySelector(
@@ -1049,5 +1081,75 @@ describe("ServerInbox avatars", () => {
     detail(undefined);
     expect(screen.getByText("deg")).toBeInTheDocument();
     expect(screen.queryByText(/\(deg\)/)).toBeNull();
+  });
+});
+
+describe("/fleet/admin", () => {
+  const page = async () => render(await (await import("./admin/page")).default());
+  const ours = () => {
+    const p = profile({ granted: false, contentHash: "c1" });
+    const r = { ...ref, namespace: "copilot", name: "tools" };
+    p.metadata = { namespace: "team-c", name: "helper" };
+    p.status.grants = p.status.grants.map((g) => ({ ...g, serverRef: r }));
+    return p;
+  };
+  const platform = (extra: Record<string, unknown> = {}) =>
+    stub({
+      [`${API}/whoami`]: { name: "A123456", oid: "x", teams: ["copilot"] },
+      [`${API}/mcpservers`]: { items: [server()] },
+      [`${API}/agentprofiles?awaitingApprovalBy=me`]: {
+        items: [ours(), profile({ granted: false, contentHash: "c2" })],
+      },
+      ...extra,
+    });
+  beforeEach(() => {
+    nav.path = "/fleet/admin";
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("FLEET_CONTROL_URL", "http://fc");
+    cookieJar.clear();
+    stub();
+  });
+
+  it("is 404 for anyone outside team copilot, before any list is fetched", async () => {
+    await expect(page()).rejects.toThrow("NEXT_NOT_FOUND");
+    const urls = vi.mocked(fetch).mock.calls.map((c) => String(c[0]));
+    expect(urls.some((u) => u.endsWith(`${API}/mcpservers`) || u.includes("awaitingApprovalBy"))).toBe(false);
+  });
+
+  it("offers «Gi tilgang» only on team copilot's own MCP servers; others link to the profile", async () => {
+    platform();
+    await page();
+    expect(screen.getByRole("heading", { name: "Oversikt for team copilot", level: 1 })).toBeInTheDocument();
+    expect(screen.getByText(/1 MCP-server venter på godkjenning/)).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Gi tilgang til tools" }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Gi tilgang til docs" })).toBeNull();
+    expect(screen.getByRole("link", { name: "aksel/studio" })).toHaveAttribute("href", "/fleet/agenter/aksel/studio");
+  });
+
+  it("says nothing waits when nothing does", async () => {
+    platform({ [`${API}/mcpservers`]: { items: [] }, [`${API}/agentprofiles?awaitingApprovalBy=me`]: { items: [] } });
+    await page();
+    expect(screen.getByText("Ingenting venter på team copilot nå.")).toBeInTheDocument();
+  });
+
+  it("shows a problem alert when fleet-control fails", async () => {
+    stub({}, { [`${API}/whoami`]: 503 });
+    await page();
+    expect(screen.getByRole("button", { name: "Prøv igjen" })).toBeInTheDocument();
+  });
+
+  it("links to the page from the side menu for team copilot only", async () => {
+    platform();
+    nav.path = "/fleet/godkjenning";
+    const { container } = render(await (await import("./godkjenning/page")).default(sp("copilot")));
+    const menu = within(container.querySelector('nav[aria-label="Fleet"]') as HTMLElement);
+    expect(menu.getAllByRole("link", { name: "Oversikt for team copilot" })[0]).toHaveAttribute("href", "/fleet/admin");
+    cleanup();
+    stub();
+    const other = render(await (await import("./godkjenning/page")).default(sp("team-a")));
+    const otherMenu = within(other.container.querySelector('nav[aria-label="Fleet"]') as HTMLElement);
+    expect(otherMenu.queryByRole("link", { name: "Oversikt for team copilot" })).toBeNull();
   });
 });

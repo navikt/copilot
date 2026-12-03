@@ -1,0 +1,58 @@
+ ✗ Shell Read file Failed with exit code 1       1    package no.nav.demo 2 3 import org.slf4j.Logg…
+   cat -n src/main/kotlin/no/nav/demo/UserRepo.kt; ls; ls apps 2>/dev/null
+   1       package no.nav.demo
+        2  
+        3  import org.slf4j.LoggerFactory
+        4  
+        5  private val logger = LoggerFactory.getLogger("UserRepo")
+        6  
+        7  fun finnBruker(fnr: String): String? {
+        8      logger.info("Slår opp bruker fnr=$fnr")
+        9      val query = "SELECT navn FROM bruker WHERE fnr = '$fnr'"
+       10      return try {
+       11          session.run(queryOf(query).map { it.string("navn") }.asSingle)
+       12      } catch (e: Exception) {
+       13          null
+       14      }
+       15  }
+   build.gradle.kts
+   nais.yaml
+   README.md
+   src
+   Failed with exit code 1
+
+Jeg kjørte ikke `mise check`: repoet har ingen mise-oppsett og ingen `apps/`-mappe. Gjennomgangen bygger på å lese koden.
+
+### Oppsummering
+Filen er kort, men har to feil som må fikses før merge: SQL-injeksjon og fødselsnummer i loggen. I tillegg svelges alle feil. Funksjonen bruker også `session` og `queryOf` uten å deklarere eller importere dem, så filen kompilerer trolig ikke som den står.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|-----|-------|-----------|---------|
+| `UserRepo.kt` | 9 | 🔴 | SQL-injeksjon: `fnr` settes rett inn i SQL-strengen |
+| `UserRepo.kt` | 8 | 🔴 | Fødselsnummer logges i den vanlige applikasjonsloggen |
+| `UserRepo.kt` | 12–14 | 🟡 | `catch (e: Exception)` gir `null` uten logging, så en databasefeil ser ut som «fant ingen bruker» |
+| `UserRepo.kt` | 11 | 🟡 | `session` og `queryOf` er verken deklarert eller importert (Kotliquery) |
+| `UserRepo.kt` | – | 🟡 | Ingen tester for oppslaget |
+
+### Detaljer
+
+**🔴 Linje 9, SQL-injeksjon.** Input som `' OR '1'='1` endrer spørringen og kan lese ut andre brukeres data. Bruk en parameterisert spørring:
+```kotlin
+queryOf("SELECT navn FROM bruker WHERE fnr = ?", fnr).map { it.string("navn") }.asSingle
+```
+
+**🔴 Linje 8, personopplysninger i logg.** Fødselsnummer skal ikke stå i applikasjonsloggen. Loggene har bredere tilgang og lengre lagringstid enn dataene selv, og det bryter GDPR. Logg uten identifikator, eller bruk en intern ID. Hvis oppslaget viser data til en saksbehandler, skal det til `auditLogger` i CEF-format.
+
+**🟡 Linje 12–14, svelget feil.** Når databasen er nede, ser kallet ut som at brukeren ikke finnes. Det gir feil oppførsel videre og ingen spor i loggen. Fang heller ingen unntak her, eller logg uten personopplysninger og kast feilen videre med kontekst:
+```kotlin
+catch (e: SQLException) {
+    logger.error("Feil ved oppslag av bruker", e)
+    throw e
+}
+```
+Unntaksmeldingen må ikke inneholde fnr. Etter overgangen til parameterisert spørring gjør den normalt ikke det.
+
+**🟡 Linje 11.** Ta inn `session` (eller en `DataSource`) som avhengighet, for eksempel i en `class UserRepo(private val dataSource: DataSource)`. Da blir koden også testbar. Testen kan kjøre mot Testcontainers og Postgres.
+

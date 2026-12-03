@@ -96,8 +96,11 @@ echo "{token}" | cut -d'.' -f2 | base64 -d 2>/dev/null | jq .
 # 3. Sjekk audience
 # Token bør ha: "aud": "{din-app-client-id}"
 
-# 4. Sjekk om JWKS er tilgjengelig
-kubectl exec -n {namespace} {pod} -- wget -qO- $AZURE_OPENID_CONFIG_JWKS_URI | head -1
+# 4. Check that JWKS is reachable (from your own machine; the image usually has no wget)
+curl -s https://login.microsoftonline.com/{tenant}/discovery/v2.0/keys | head -c 200
+
+# Need the pod's network view? Use an ephemeral debug container:
+kubectl debug -it {pod} -n {namespace} --image=cgr.dev/chainguard/wolfi-base --target={container} -- sh
 ```
 
 **Diagnostisk tre:**

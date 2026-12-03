@@ -1,0 +1,10 @@
+ / Search "slettOppgave" No matches found
+
+ / Search "slett.?oppgave|deleteOppgave|slett_oppgave" No matches found
+
+`slettOppgave` finnes ikke i dette repoet. Jeg fant verken et kall eller en definisjon.
+
+Jeg søkte også uten skille mellom store og små bokstaver, og etter varianter som `slett_oppgave` og `deleteOppgave`. Det ga heller ingen treff.
+
+Funksjonen ligger sannsynligvis i et annet repo eller i en avhengighet. Den kan også ha et annet navn her. Gi meg repoet eller navnet, så søker jeg der.
+

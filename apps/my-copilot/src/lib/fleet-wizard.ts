@@ -35,6 +35,16 @@ export type WizardState = {
   rosRef: string;
   dataCategory: string;
   readme: string;
+  /** Registry entry (#3330); empty regName means the server is not in the registry. */
+  regName: string;
+  regTitle: string;
+  regDescription: string;
+  websiteUrl: string;
+  repoUrl: string;
+  /** Comma separated. */
+  tags: string;
+  /** Other public addresses, one per line; the gateway address is added for you. */
+  extraRemotes: string;
 };
 
 export const emptyState = (team: string): WizardState => ({
@@ -47,7 +57,51 @@ export const emptyState = (team: string): WizardState => ({
   rosRef: "",
   dataCategory: "",
   readme: "",
+  regName: "",
+  regTitle: "",
+  regDescription: "",
+  websiteUrl: "",
+  repoUrl: "",
+  tags: "",
+  extraRemotes: "",
 });
+
+/** The address fleet-gateway answers on; fleet-control requires it in every registry entry of a route. */
+export const gatewayRemote = (team: string, name: string) =>
+  `https://fleet-gateway.{{domain_internal}}/mcp/${team}/${name}`;
+const GATEWAY_PREFIX = "https://fleet-gateway.{{domain_internal}}";
+export const isGatewayRemote = (u?: string) => !!u && u.startsWith(GATEWAY_PREFIX);
+
+/** mcp-registry's rules for a name, description and tag (internal/registry/validation.go); fleet-control checks again. */
+export const REG_NAME = /^[a-zA-Z0-9][a-zA-Z0-9.-]*\/[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
+export const MAX_REG_DESCRIPTION = 100;
+const MAX_TAGS = 10;
+// mcp-registry's tagRegex. Ten tags and no duplicates are Fleet-only limits (fleet-control validateRegistryExtras).
+const TAG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+export const splitList = (s: string, sep: RegExp) =>
+  s
+    .split(sep)
+    .map((x) => x.trim())
+    .filter(Boolean);
+const httpsUrl = (v: string) => {
+  const u = URL.canParse(v) ? new URL(v) : null;
+  // fleet-control: https on port 443 only.
+  return (
+    !!u &&
+    u.protocol === "https:" &&
+    (u.port === "" || u.port === "443") &&
+    !u.username &&
+    !u.password &&
+    !/[\s{}]/.test(v)
+  );
+};
+const LOOPBACK = /^(localhost|127(\.\d+){3}|\[::1\])$/;
+/** An extra address: https, or plain http to loopback for a local IDE server, as fleet-control allows. */
+const remoteUrl = (v: string) => {
+  const u = URL.canParse(v) ? new URL(v) : null;
+  if (u && LOOPBACK.test(u.hostname)) return u.protocol === "http:" && !u.username && !u.password && !/[\s{}]/.test(v);
+  return httpsUrl(v);
+};
 
 export const STEPS = ["Navn", "Mål-app", "MCP-endpoint", "Verktøy og risiko", "Data og beskrivelse", "Se over"];
 
@@ -108,9 +162,49 @@ export function validateStep(step: number, s: WizardState, opts: { requireRos: b
     case 5:
       if (!(DATA_CATEGORIES as readonly string[]).includes(s.dataCategory)) e.dataCategory = "Velg en datakategori.";
       if (bytes(s.readme) > MAX_README_BYTES) e.readme = "Beskrivelsen kan være høyst 64 KiB.";
+      Object.assign(e, validateRegistry(s));
       break;
   }
   return e;
+}
+
+/** Field errors for the registry fields; an empty name means no entry, so the other fields are not read. */
+export function validateRegistry(s: WizardState): Record<string, string> {
+  const e: Record<string, string> = {};
+  if (!s.regName.trim()) return e;
+  if (!REG_NAME.test(s.regName.trim()) || s.regName.trim().length > 200)
+    e.regName = `Navnet må ha formen no.nav.${s.team || "team"}/navn, med bokstaver, tall, punktum og bindestrek.`;
+  const d = s.regDescription.trim();
+  if (!d || bytes(d) > MAX_REG_DESCRIPTION) e.regDescription = "Skriv en beskrivelse på 1 til 100 tegn.";
+  if (bytes(s.regTitle.trim()) > 100) e.regTitle = "Tittelen kan være høyst 100 byte.";
+  if (s.websiteUrl.trim() && !httpsUrl(s.websiteUrl.trim())) e.websiteUrl = "Nettsiden må være en https-adresse.";
+  if (s.repoUrl.trim() && !httpsUrl(s.repoUrl.trim())) e.repoUrl = "Repoet må være en https-adresse.";
+  const tags = splitList(s.tags, /,/);
+  if (tags.length > MAX_TAGS || !tags.every((t) => TAG.test(t)) || new Set(tags).size !== tags.length)
+    e.tags = `Høyst ${MAX_TAGS} tagger med små bokstaver, tall og bindestrek, skilt med komma.`;
+  const remotes = splitList(s.extraRemotes, /\n/);
+  if (remotes.length > 10 || !remotes.every((r) => remoteUrl(r) && !isGatewayRemote(r)))
+    e.extraRemotes =
+      "Én https-adresse per linje (eller http://localhost for en lokal server), høyst 10. Adressen via fleet-gateway legges til for deg.";
+  return e;
+}
+
+/** The registry entry the form describes, or undefined when regName is empty. */
+export function toRegistry(s: WizardState): MCPServerSpec["registry"] {
+  if (!s.regName.trim()) return undefined;
+  const tags = splitList(s.tags, /,/);
+  return {
+    name: s.regName.trim(),
+    ...(s.regTitle.trim() && { title: s.regTitle.trim() }),
+    description: s.regDescription.trim(),
+    ...(s.websiteUrl.trim() && { websiteUrl: s.websiteUrl.trim() }),
+    ...(s.repoUrl.trim() && { repository: { url: s.repoUrl.trim(), source: "github" } }),
+    ...(tags.length && { tags }),
+    remotes: [gatewayRemote(s.team, s.name), ...splitList(s.extraRemotes, /\n/)].map((url) => ({
+      type: "streamable-http",
+      url,
+    })),
+  };
 }
 
 /** The first step with an error, or 0 when every step is done. */
@@ -135,6 +229,7 @@ export function toSpec(s: WizardState): MCPServerSpec {
     ...(Object.keys(toolRisk).length && { toolRisk }),
     ...(s.rosRef && { rosRef: s.rosRef }),
     ...(s.readme.trim() && { readme: s.readme }),
+    ...(toRegistry(s) && { registry: toRegistry(s) }),
   };
 }
 
@@ -161,6 +256,7 @@ const isRisk = (r: unknown): r is Risk => typeof r === "string" && (RISKS as str
 /** The edit form's state from the spec fleet-control holds. No defaultRisk means write (#2968), so say so. */
 export function fromSpec(team: string, name: string, spec: MCPServerSpec = {}): WizardState {
   const docs = new Map((spec.tools ?? []).map((d) => [d.name, d.description]));
+  const r = spec.registry ?? {};
   return {
     team,
     name,
@@ -174,6 +270,16 @@ export function fromSpec(team: string, name: string, spec: MCPServerSpec = {}): 
     rosRef: spec.rosRef ?? "",
     dataCategory: spec.dataCategory ?? "",
     readme: spec.readme ?? "",
+    regName: r.name ?? "",
+    regTitle: r.title ?? "",
+    regDescription: r.description ?? "",
+    websiteUrl: r.websiteUrl ?? "",
+    repoUrl: r.repository?.url ?? "",
+    tags: (r.tags ?? []).join(", "),
+    extraRemotes: (r.remotes ?? [])
+      .map((x) => x.url ?? "")
+      .filter((u) => u && !isGatewayRemote(u))
+      .join("\n"),
   };
 }
 
@@ -232,6 +338,16 @@ export function specChanges(published: MCPServerSpec | undefined, next: MCPServe
     // Adding a ROS gives no access; changing or removing one does.
     out.push({ text: next.rosRef ? "Ny lenke til ROS" : "Lenken til ROS er fjernet", approval: !!published.rosRef });
   if ((published.readme ?? "") !== (next.readme ?? "")) out.push({ text: "Beskrivelsen", approval: false });
+  // Mirrors safeRegistryFields (#3347): title, description, website and repo publish at once; name, tags and remotes need team copilot.
+  const [pr, nr] = [published.registry, next.registry];
+  const pairs = (r?: MCPServerSpec["registry"]) => [...new Set((r?.remotes ?? []).map((x) => x.url))].sort();
+  const gated = (r?: MCPServerSpec["registry"]) => r && JSON.stringify([r.name, r.tags, pairs(r)]);
+  const text = (r?: MCPServerSpec["registry"]) =>
+    r && JSON.stringify([r.title, r.description, r.websiteUrl, r.repository?.url]);
+  if (!pr && nr) out.push({ text: "Oppføring i MCP-registeret", approval: true });
+  else if (pr && !nr) out.push({ text: "Oppføringen i MCP-registeret er fjernet", approval: true });
+  else if (pr && nr && (gated(pr) !== gated(nr) || text(pr) !== text(nr)))
+    out.push({ text: "Oppføringen i MCP-registeret", approval: gated(pr) !== gated(nr) });
   // Only tools both versions allow: a removed tool's description going with it is not news.
   const docs = (x: MCPServerSpec) => JSON.stringify((x.tools ?? []).filter((d) => pl.has(d.name) && nl.has(d.name)));
   if (docs(published) !== docs(next)) out.push({ text: "Beskrivelser av verktøy", approval: false });

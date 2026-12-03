@@ -58,7 +58,7 @@ func TestShapeKeepsTrendTotalAndDipsAtWeekends(t *testing.T) {
 	if shaped[3]*5 > shaped[5] {
 		t.Fatalf("weekend %v not well below Monday %v", shaped[3], shaped[5])
 	}
-	f := BuildCostForecast(days, nil, oct, 0, BudgetMissing)
+	f := BuildCostForecast(days, nil, nil, oct, last, 0, BudgetMissing)
 	end := f.DailyForecast[len(f.DailyForecast)-1].CumulativeNetUSD
 	_, net, _, _, _, _ := poolNet(days, oct, last, rem)
 	if math.Abs(end-net) > 1e-6 || math.Abs(f.Models[0].NetMidUSD-net) > 1e-6 {
@@ -72,7 +72,7 @@ func TestRangeSwitchesAtDay8(t *testing.T) {
 		pct   float64
 		label string
 	}{{7, earlyRangePct, earlyLabel}, {8, rangeFloorPct, ""}} {
-		f := BuildCostForecast(synthDays(c.day, 1000, 1000), nil, oct, 0, BudgetMissing)
+		f := BuildCostForecast(synthDays(c.day, 1000, 1000), nil, nil, oct, dayOf(oct, c.day), 0, BudgetMissing)
 		if len(f.Models) == 0 || f.Models[0].RangePct != c.pct || f.UncertaintyLabel != c.label {
 			t.Fatalf("day %d: %+v", c.day, f)
 		}
@@ -80,7 +80,7 @@ func TestRangeSwitchesAtDay8(t *testing.T) {
 }
 
 func TestDailyForecastSeries(t *testing.T) {
-	f := BuildCostForecast(synthDays(15, 1000, 1000), nil, oct, 0, BudgetMissing)
+	f := BuildCostForecast(synthDays(15, 1000, 1000), nil, nil, oct, dayOf(oct, 15), 0, BudgetMissing)
 	if len(f.DailyForecast) != 16 {
 		t.Fatalf("points %d", len(f.DailyForecast))
 	}
@@ -101,15 +101,20 @@ func TestDailyForecastSeries(t *testing.T) {
 	}
 }
 
-// TestPublicHolidaysCoverThisYear fails once the static calendar runs out.
-func TestPublicHolidaysCoverThisYear(t *testing.T) {
-	year := time.Now().Format("2006")
-	for d := range publicHolidays {
-		if d[:4] >= year {
-			return
+func TestPublicHolidays(t *testing.T) {
+	for date, want := range map[string]bool{
+		"2028-01-01": true, "2028-04-13": true, "2028-04-14": true, "2028-04-17": true,
+		"2028-05-01": true, "2028-05-17": true, "2028-05-25": true, "2028-06-05": true,
+		"2028-12-25": true, "2028-12-26": true, "2028-04-18": false, "2028-12-24": false,
+	} {
+		day, err := time.Parse(time.DateOnly, date)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if isPublicHoliday(day) != want {
+			t.Errorf("isPublicHoliday(%s), want %t", date, want)
 		}
 	}
-	t.Fatalf("publicHolidays has no dates in %s: add them", year)
 }
 
 func TestDailyForecastWithinAllowance(t *testing.T) {

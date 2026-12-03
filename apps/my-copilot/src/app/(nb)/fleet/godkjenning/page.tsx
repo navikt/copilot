@@ -5,7 +5,7 @@ import { fullName, getUser } from "@/lib/auth";
 import { fleetApi, fleetLoad, requireFleet } from "@/lib/fleet-control";
 import { TEAM_COOKIE, isName } from "@/lib/fleet-names";
 import { FleetFrame, fleetRobots, teamNavLoader } from "../frame";
-import { APPROVAL_RULE, PLATFORM_TEAM } from "@/lib/fleet-approval";
+import { approvalRule, PLATFORM_TEAM } from "@/lib/fleet-approval";
 import { LinkText } from "../nav";
 import { FleetProblemAlert } from "../fleet-ui";
 import { OwnerFilter, ServerInbox } from "../inbox";
@@ -34,7 +34,7 @@ export default async function ApprovalPage({ searchParams }: Props) {
     ]);
     return { team, teams: me.teams, me: me.name, approver, servers, pending };
   });
-  const description = APPROVAL_RULE;
+  const description = approvalRule();
   if ("problem" in result)
     return (
       <FleetFrame title="Til godkjenning" description={description}>

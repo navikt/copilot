@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -63,6 +64,9 @@ func validateDraft(cluster, ns, name string, spec draftSpec) (model.Server, erro
 		if strings.TrimSpace(desc) == "" || len(desc) > 100 || strings.TrimSpace(ver) == "" {
 			return s, errors.New("registry: description (1 to 100 characters) and version are required strings")
 		}
+		if err := validateRegistryExtras(spec.Registry); err != nil {
+			return s, fmt.Errorf("registry: %w", err)
+		}
 		e, err := parseRegistryEntry(spec.Registry)
 		if err != nil {
 			return s, fmt.Errorf("registry: %w", err)
@@ -82,6 +86,44 @@ func validateDraft(cluster, ns, name string, spec draftSpec) (model.Server, erro
 		s.RegistryName, s.Registry = e.RegistryName, e.Registry
 	}
 	return s, nil
+}
+
+var tagRegex = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+
+// validateRegistryExtras applies mcp-registry's tag and title rules (validation.go) to what teams
+// now edit in /fleet (#3330). fleet-control cannot import that module, so this is its own copy.
+func validateRegistryExtras(raw json.RawMessage) error {
+	var e struct {
+		Title any `json:"title"`
+		Tags  any `json:"tags"`
+		Repo  *struct {
+			Source string `json:"source"`
+		} `json:"repository"`
+	}
+	_ = json.Unmarshal(raw, &e)
+	if t, ok := e.Title.(string); (e.Title != nil && !ok) || len(t) > 100 {
+		return errors.New("title is a string of at most 100 characters")
+	}
+	// mcp-registry rejects the whole snapshot for a repository without source, and repository publishes without approval.
+	if e.Repo != nil && strings.TrimSpace(e.Repo.Source) == "" {
+		return errors.New("repository.source is required")
+	}
+	if e.Tags == nil {
+		return nil
+	}
+	tags, ok := e.Tags.([]any)
+	if !ok || len(tags) > 10 {
+		return errors.New("tags is a list of at most 10 kebab-case tags")
+	}
+	seen := map[string]bool{}
+	for _, v := range tags {
+		t, ok := v.(string)
+		if !ok || !tagRegex.MatchString(t) || seen[t] {
+			return errors.New("each tag is unique, lowercase kebab-case")
+		}
+		seen[t] = true
+	}
+	return nil
 }
 
 // apiError is a refusal the caller can act on; any other error is a 503.

@@ -18,9 +18,11 @@ const seat = {
 function mockApi({
   subscription,
   profile = { status: 200, body: { teamId: "", role: "", exists: false } },
+  save = { status: 200, body: { teamId: "annet", role: "utvikler", exists: true } },
 }: {
   subscription: object | null;
   profile?: { status: number; body: object };
+  save?: { status: number; body: object };
 }) {
   let current = subscription;
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
@@ -32,6 +34,7 @@ function mockApi({
     if (url === "/api/copilot")
       return json(200, { icanhazcopilot: true, subscription: current, githubUsername: "ola" });
     if (url === "/api/budget/options") return json(200, options);
+    if (url === "/api/budget/profile" && init?.method === "PUT") return json(save.status, save.body);
     if (url === "/api/budget/profile") return json(profile.status, profile.body);
     return json(404, {});
   });
@@ -76,5 +79,29 @@ describe("SubscriptionDetails profile", () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/budget/profile", expect.anything()));
     expect(screen.queryByText(/rolle og team/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Lagre profil" })).not.toBeInTheDocument();
+  });
+
+  async function fillAndSave() {
+    render(<SubscriptionDetails user={user} />);
+    const button = await screen.findByRole("button", { name: "Lagre profil" });
+    fireEvent.change(screen.getByLabelText("Team"), { target: { value: "annet" } });
+    fireEvent.change(screen.getByLabelText("Rolle"), { target: { value: "utvikler" } });
+    fireEvent.click(button);
+  }
+
+  it("replaces the form with a receipt after a successful save", async () => {
+    mockApi({ subscription: seat });
+    await fillAndSave();
+    expect(await screen.findByText("Takk!")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "budsjettsiden" })).toHaveAttribute("href", "/min-side/budsjett");
+    expect(screen.queryByRole("button", { name: "Lagre profil" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the form with the error when the save fails", async () => {
+    mockApi({ subscription: seat, save: { status: 500, body: { error: "failed" } } });
+    await fillAndSave();
+    expect(await screen.findByText("Profilen ble ikke lagret")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Lagre profil" })).toBeInTheDocument();
+    expect(screen.queryByText("Takk!")).not.toBeInTheDocument();
   });
 });

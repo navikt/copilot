@@ -69,6 +69,11 @@ function fieldMessage(field: string, detail: string, team: string): [string, str
           "url",
           `Den interne adressen må gå til appen i ${team}, for eksempel http://min-app.${team}/mcp, uten ? eller #.`,
         ];
+      if (detail.startsWith("registry"))
+        return [
+          "",
+          "Fleet godtok ikke registerfeltene. Sjekk at navn, adresser og tagger følger reglene, og send inn på nytt.",
+        ];
       return null;
     default:
       return null;
@@ -92,11 +97,10 @@ export function failure(err: unknown, team: string, name: string, generation: nu
   if (status === 409) {
     const text = fce?.reason ? REASON_TEXT[fce.reason] : null;
     if (text) return fail(text(ctx), 409);
-    if (fce?.fields.includes("spec.registry.name"))
-      return fail(
-        "En annen MCP-server bruker allerede dette navnet i MCP-registeret. Send inn en ny versjon med et annet navn.",
-        409
-      );
+    // "Conflict" is the reason older fleet-control sent for every 409; the cause field told them apart.
+    if (fce?.fields.includes("spec.registry.name")) return fail(REASON_TEXT.RegistryNameTaken?.(ctx) ?? "", 409);
+    if (fce?.reason && fce.reason !== "Conflict")
+      return fail(`Fleet avviste endringen (${fce.reason}). Last inn siden på nytt og prøv igjen.`, 409, fce.detail);
     return fail("Noen andre har endret dette. Last inn siden på nytt.", 409);
   }
   if (status === 400 || status === 422) {

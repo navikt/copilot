@@ -1,8 +1,8 @@
 import { BodyShort, Box, Detail, HGrid, Label, Link } from "@navikt/ds-react";
 import { useId, type ReactNode } from "react";
-import { forecastLabel, shownModels } from "@/components/cost-forecast";
 import { loadMonthInsights } from "@/components/cost-anomalies";
 import { getCostForecast } from "@/lib/cached-bigquery";
+import { forecastMethodLabel, headlineForecast } from "@/lib/cost-forecast";
 import { formatDate, formatNumber, formatPercent, formatUSD } from "@/lib/format";
 import { monthName } from "@/lib/team-year";
 import type { CostForecast, CostForecastModel } from "@/lib/types";
@@ -10,18 +10,26 @@ import type { CostForecast, CostForecastModel } from "@/lib/types";
 const range = (r: CostForecastModel) =>
   `${formatUSD(r.net_mid_usd)} (${formatUSD(r.net_low_usd)}–${formatUSD(r.net_high_usd)})`;
 
-function Card({ title, children }: { title: string; children: ReactNode }) {
+export function CostStatusCard({
+  title,
+  children,
+  heading = "h3",
+}: {
+  title: string;
+  children: ReactNode;
+  heading?: "h2" | "h3";
+}) {
   const id = useId();
   return (
     <Box
       as="section"
       aria-labelledby={id}
-      padding="space-16"
+      padding={heading === "h2" ? { xs: "space-8", sm: "space-16" } : "space-16"}
       borderWidth="1"
       borderRadius="8"
       borderColor="neutral-subtle"
     >
-      <Label as="h3" size="small" id={id}>
+      <Label as={heading} size="small" id={id}>
         {title}
       </Label>
       {children}
@@ -31,7 +39,7 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
 
 /** F9: status cards at the top of the admin cost page. Amounts are internal: admin only, never logged. */
 export function CostStatusCardsView({
-  data: raw,
+  data,
   insights,
   grossToDate,
 }: {
@@ -40,13 +48,13 @@ export function CostStatusCardsView({
   /** Preliminary list-price usage this month, from the monthly overview. */
   grossToDate?: number | null;
 }) {
-  const data = { ...raw, models: shownModels(raw.models) };
+  const headline = headlineForecast(data);
   const used = data.net_to_date_usd;
   return (
     <>
       <h2 className="sr-only">Status for måneden</h2>
       <HGrid columns={{ xs: 1, md: 2, lg: insights === undefined ? 4 : 5 }} gap="space-16">
-        <Card title={`Forbruk hittil i ${monthName(data.month)}`}>
+        <CostStatusCard title={`Forbruk hittil i ${monthName(data.month)}`}>
           <BodyShort size="large" weight="semibold">
             {formatUSD(used)}
           </BodyShort>
@@ -54,22 +62,19 @@ export function CostStatusCardsView({
             Anslått fakturert beløp.
             {grossToDate != null && ` Foreløpig forbruk til listepris: ${formatUSD(grossToDate)}.`}
           </Detail>
-        </Card>
-        <Card title="Forventet faktura">
-          {data.models.length ? (
+        </CostStatusCard>
+        <CostStatusCard title="Forventet faktura">
+          {headline ? (
             <>
-              {data.models.map((m) => (
-                <BodyShort key={m.model}>
-                  {forecastLabel[m.model]}: {range(m)}
-                </BodyShort>
-              ))}
+              <BodyShort>{range(headline)}</BodyShort>
+              <Detail textColor="subtle">Anslag ({forecastMethodLabel[headline.model]}).</Detail>
               <Detail textColor="subtle">Ved månedsslutt. Usikkerhetsområdet dekker omtrent ni av ti utfall.</Detail>
             </>
           ) : (
             <BodyShort>For lite data ennå.</BodyShort>
           )}
-        </Card>
-        <Card title="Budsjett i GitHub">
+        </CostStatusCard>
+        <CostStatusCard title="Budsjett i GitHub">
           {data.budget_status === "set" && data.budget_usd ? (
             <>
               <BodyShort size="large" weight="semibold">
@@ -78,17 +83,15 @@ export function CostStatusCardsView({
               <BodyShort>
                 Brukt: {formatUSD(used)} ({formatPercent((used / data.budget_usd) * 100)})
               </BodyShort>
-              {data.models.some((m) => m.over_budget) && (
-                <BodyShort weight="semibold">Forventet faktura er over budsjettet.</BodyShort>
-              )}
+              {headline?.over_budget && <BodyShort weight="semibold">Forventet faktura er over budsjettet.</BodyShort>}
             </>
           ) : (
             <BodyShort>
               {data.budget_status === "missing" ? "Ikke satt budsjett i GitHub." : "Kunne ikke hente budsjettet."}
             </BodyShort>
           )}
-        </Card>
-        <Card title="Kreditter i lisensene">
+        </CostStatusCard>
+        <CostStatusCard title="Kreditter i lisensene">
           <BodyShort>
             {data.allowance_used_up
               ? `Brukt opp${data.allowance_run_out_date ? ` ${formatDate(data.allowance_run_out_date)}` : " denne måneden"}.`
@@ -97,14 +100,14 @@ export function CostStatusCardsView({
                 : "Ikke brukt opp ennå."}
           </BodyShort>
           <Detail textColor="subtle">Kredittene deles av alle i Nav.</Detail>
-        </Card>
+        </CostStatusCard>
         {insights !== undefined && (
-          <Card title="Månedsinnsikt">
+          <CostStatusCard title="Månedsinnsikt">
             <BodyShort size="large" weight="semibold">
               {formatNumber(insights)}
             </BodyShort>
             <Link href="#maanedsinnsikt">Se månedsinnsikten</Link>
-          </Card>
+          </CostStatusCard>
         )}
       </HGrid>
     </>

@@ -42,7 +42,7 @@ func blockedContent(ctx context.Context, tx pgx.Tx, table, ns, name string, hash
 // the spec differs from both the pending and the published one, or when the
 // server is revoked (restart). Otherwise only labels and annotations change.
 // It returns the changed fields (non-nil) when the generation auto-published.
-func (d *DB) submitServer(ctx context.Context, c caller, m ObjectMeta, spec MCPServerSpec, sv model.Server, create bool) ([]string, error) {
+func (d *DB) submitServer(ctx context.Context, c caller, m ObjectMeta, spec MCPServerSpec, sv model.Server, create, dev bool) ([]string, error) {
 	hashes, herr := canon.Hashes(spec)
 	if herr != nil {
 		return nil, herr
@@ -121,9 +121,15 @@ func (d *DB) submitServer(ctx context.Context, c caller, m ObjectMeta, spec MCPS
 		if err != nil {
 			return err
 		}
-		if !change.Escalates {
+		// Owner decision 2026-12-03: in dev-* an escalation publishes at once
+		// too, audited with its reasons. A revoked server still waits.
+		var devReasons []string
+		if change.Escalates && dev && row.Status != "revoked" {
+			devReasons = change.Reasons
+		}
+		if !change.Escalates || devReasons != nil {
 			auto = append([]string{}, change.Changed...)
-			return autoPublish(ctx, tx, c, sv, version, hash, row.Pending, change.Changed)
+			return autoPublish(ctx, tx, c, sv, version, hash, row.Pending, change.Changed, devReasons)
 		}
 		if _, err := tx.Exec(ctx, `UPDATE servers SET pending_version = $3, updated_at = now() WHERE namespace = $1 AND name = $2`, sv.Namespace, sv.Name, version); err != nil {
 			return err
@@ -158,7 +164,8 @@ func classifySubmit(ctx context.Context, tx pgx.Tx, row serverRow, ns, name stri
 // autoPublish publishes an owner-team change that adds no access, in the
 // submit transaction, with the same route-lock and snapshot-budget checks
 // as approveServer. A pending generation it replaces is dropped.
-func autoPublish(ctx context.Context, tx pgx.Tx, c caller, sv model.Server, version int, hash string, replaced *int, changed []string) error {
+// devReasons, set only in dev-*, are the escalations it published past.
+func autoPublish(ctx context.Context, tx pgx.Tx, c caller, sv model.Server, version int, hash string, replaced *int, changed, devReasons []string) error {
 	before, err := lockRoutes(ctx, tx)
 	if err != nil {
 		return err
@@ -181,8 +188,11 @@ func autoPublish(ctx context.Context, tx pgx.Tx, c caller, sv model.Server, vers
 	if err := checkRoutesFit(ctx, tx, sv.Namespace, before); err != nil {
 		return err
 	}
-	return auditV1(ctx, tx, c, "auto_published", "MCPServer", sv.Namespace, sv.Name, &version,
-		map[string]any{"contentHash": hash, "approvedBy": "auto", "changed": changed, "replaced": replaced})
+	detail := map[string]any{"contentHash": hash, "approvedBy": "auto", "changed": changed, "replaced": replaced}
+	if devReasons != nil {
+		detail["reason"], detail["escalations"] = "dev", devReasons
+	}
+	return auditV1(ctx, tx, c, "auto_published", "MCPServer", sv.Namespace, sv.Name, &version, detail)
 }
 
 // approveServer publishes the pending generation. The approver is a member
@@ -423,4 +433,26 @@ func (d *DB) BackfillSpecs(ctx context.Context) (int, error) {
 		return nil
 	})
 	return n, err
+}
+
+// ImportMissing is store.ImportMissing with the spec rule of this package.
+func (d *DB) ImportMissing(ctx context.Context, servers []model.Server, source string) ([]string, error) {
+	return d.Store.ImportMissing(ctx, servers, source, specWithRegistry)
+}
+
+// specWithRegistry replaces the registry entry in a stored spec and hashes the
+// result. The stored fields are kept as they are, also those this build does
+// not know, so a newer pod's data survives. A stored spec is already normalised.
+func specWithRegistry(old, registry json.RawMessage) (json.RawMessage, string, error) {
+	var spec map[string]json.RawMessage
+	if err := json.Unmarshal(old, &spec); err != nil {
+		return nil, "", err
+	}
+	spec["registry"] = registry
+	hash, err := canon.Hash(spec)
+	if err != nil {
+		return nil, "", err
+	}
+	raw, err := json.Marshal(spec)
+	return raw, hash, err
 }

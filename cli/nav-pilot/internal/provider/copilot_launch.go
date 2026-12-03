@@ -334,15 +334,15 @@ func LaunchCopilotResolved(resolved domain.ResolvedConfig) error {
 
 	cliPath, cliName := FindCopilotCLI()
 	if cliPath == "" {
-		telemetryRecorder.RecordLaunchError("copilot", "client_not_found")
+		telemetryRecorder.RecordLaunchError("copilot", "client_not_found", "na")
 		return fmt.Errorf("the Copilot CLI (copilot) is not on PATH. Install it: %s", domain.Bold(CopilotInstallCommand))
 	}
 	if cliName != "cplt" {
-		telemetryRecorder.RecordLaunchError("copilot", "client_not_found")
+		telemetryRecorder.RecordLaunchError("copilot", "client_not_found", "na")
 		return ErrCpltMissing("Copilot")
 	}
 	if !CopilotBesideCplt(cliPath) {
-		telemetryRecorder.RecordLaunchError("copilot", "client_not_found")
+		telemetryRecorder.RecordLaunchError("copilot", "client_not_found", "na")
 		return errors.New(CopilotMissingBehindCplt())
 	}
 	PrintAutonomyNotice(resolved)

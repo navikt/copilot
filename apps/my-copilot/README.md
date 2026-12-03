@@ -279,17 +279,16 @@ The customization detail drawer (`src/components/detail-drawer/detail-drawer.tsx
 
 ## Customization Metadata
 
-Each customization in the repo-root `agents/`, `instructions/`, `prompts/` and `skills/` directories has a sibling `metadata.json` file that provides catalog metadata (domain, tags, usage examples). These files are **never loaded by Copilot** — they're only consumed by the manifest generator.
+Each customization in the repo-root `agents/`, `instructions/`, and `skills/` directories has a metadata file with catalog details (domain, tags, usage examples). Only the manifest generator reads these files.
 
 ### File placement
 
-| Type         | Pattern                              | Example                       |
-| ------------ | ------------------------------------ | ----------------------------- |
-| Agents       | `agents/<name>.metadata.json`        | `aksel.metadata.json`         |
-| Instructions | `instructions/<name>.metadata.json`  | `nextjs-aksel.metadata.json`  |
-| Prompts      | `prompts/<name>.metadata.json`       | `nais-manifest.metadata.json` |
-| Skills       | `skills/<name>/metadata.json`        | `aksel-builder/metadata.json` |
-| MCP servers  | `examples` field in `allowlist.json` | See mcp-registry README       |
+| Type         | Pattern                              | Example                      |
+| ------------ | ------------------------------------ | ---------------------------- |
+| Agents       | `agents/<name>.metadata.json`        | `aksel.metadata.json`        |
+| Instructions | `instructions/<name>.metadata.json`  | `nextjs-aksel.metadata.json` |
+| Skills       | `skills/<name>/metadata.json`        | `nais/metadata.json`         |
+| MCP servers  | `examples` field in `allowlist.json` | See mcp-registry README      |
 
 ### Schema
 

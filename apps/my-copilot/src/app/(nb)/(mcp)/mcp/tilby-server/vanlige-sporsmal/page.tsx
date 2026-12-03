@@ -12,7 +12,6 @@ export const metadata: Metadata = {
 };
 
 const DOLLY_URL = "https://github.com/navikt/copilot/tree/main/apps/mcp-dolly";
-const SYNC_ISSUE_URL = "https://github.com/navikt/copilot/issues/2765";
 const DEV_FLEET = "https://ki-utvikling.ekstern.dev.nav.no/fleet";
 
 const TOC: TocItem[] = [
@@ -60,6 +59,12 @@ export default function FleetFaqPage() {
             ki-utvikling.ekstern.dev.nav.no/fleet
           </a>
           .
+        </BodyLong>
+        <BodyLong>
+          I prod godkjenner team copilot endringer som gir mer tilgang, og serveren når GitHub Copilot gjennom
+          registeret på mcp-registry.nav.no. I dev blir nye versjoner publisert med en gang, uten godkjenning. Dev er
+          bare for testing med klienter som ikke sjekker registeret: dev-miljøet er ikke i registeret, så GitHub Copilot
+          kan ikke bruke det.
         </BodyLong>
         <BodyLong>
           Adressen må peke på appen i teamets eget navnerom:{" "}
@@ -152,12 +157,10 @@ export default function FleetFaqPage() {
         </LinkableHeading>
         <Bullets>
           <li>
-            Be om en oppføring i MCP-registeret (PR til <code className={code}>apps/mcp-registry/allowlist.json</code>,
-            med samme verktøy og risiko som i /fleet). Senere hentes oppføringen automatisk fra Fleet (
-            <a href={SYNC_ISSUE_URL} className={linkClass}>
-              #2765
-            </a>
-            ).
+            Legg inn oppføringen i MCP-registeret under «Endre MCP-serveren» i /fleet: navn, tittel, beskrivelse,
+            nettside, repo, tagger og adresser. Team copilot godkjenner navn, tagger og adresser; tittel, beskrivelse,
+            nettside og repo publiseres med en gang, om du ikke endrer noe som krever godkjenning samtidig. Registeret
+            leser oppføringen fra Fleet.
           </li>
           <li>
             Brukeren kjører <code className={code}>nav-pilot mcp enable &lt;navn&gt;</code>.

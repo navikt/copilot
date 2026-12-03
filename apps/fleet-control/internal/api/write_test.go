@@ -35,6 +35,7 @@ func TestValidateDraftRejectsHostileInput(t *testing.T) {
 	ok := map[string]string{
 		"route":            routeDraft,
 		"registry only":    `{"registry":{"name":"io.github.navikt/svc","description":"d","version":"1"}}`,
+		"registry tags":    `{"registry":{"name":"io.github.navikt/svc","description":"d","version":"1","title":"T","tags":["a-b","c"],"remotes":[{"url":"https://fleet-gateway.{{domain_internal}}/mcp/team-a/svc"}]},` + routeDraft[1:],
 		"route + registry": `{"registry":` + gw + `,` + routeDraft[1:],
 	}
 	for name, body := range ok {
@@ -47,26 +48,30 @@ func TestValidateDraftRejectsHostileInput(t *testing.T) {
 		}
 	}
 	bad := map[string]string{
-		"empty":                 `{}`,
-		"target in other ns":    `{"route":{"target":"dev-gcp:team-b:svc","upstream_url":"http://svc.team-a/mcp","tools":["search"]}}`,
-		"upstream in other ns":  `{"route":{"target":"dev-gcp:team-a:svc","upstream_url":"http://svc.team-b/mcp","tools":["search"]}}`,
-		"upstream external":     `{"route":{"target":"dev-gcp:team-a:svc","upstream_url":"https://evil.example.com/mcp","tools":["search"]}}`,
-		"upstream ip":           `{"route":{"target":"dev-gcp:team-a:svc","upstream_url":"http://169.254.169.254/","tools":["search"]}}`,
-		"target other cluster":  `{"route":{"target":"prod-gcp:team-a:svc","upstream_url":"http://svc.team-a/mcp","tools":["search"]}}`,
-		"registry no desc":      `{"registry":{"name":"io.github.navikt/svc","version":"1"}}`,
-		"registry no version":   `{"registry":{"name":"io.github.navikt/svc","description":"d"}}`,
-		"registry num version":  `{"registry":{"name":"io.github.navikt/svc","description":"d","version":1}}`,
-		"registry long desc":    `{"registry":{"name":"io.github.navikt/svc","version":"1","description":"` + strings.Repeat("x", 101) + `"}}`,
-		"upstream ingress":      `{"route":{"target":"dev-gcp:team-a:svc","upstream_url":"https://collector.intern.dev.nav.no/mcp","tools":["search"]}}`,
-		"upstream other app":    `{"route":{"target":"dev-gcp:team-a:svc","upstream_url":"http://other.team-a/mcp","tools":["search"]}}`,
-		"upstream query":        `{"route":{"target":"dev-gcp:team-a:svc","upstream_url":"http://svc.team-a/mcp?x=1","tools":["search"]}}`,
-		"upstream fragment":     `{"route":{"target":"dev-gcp:team-a:svc","upstream_url":"http://svc.team-a/mcp#x","tools":["search"]}}`,
-		"bad tool":              `{"route":{"target":"dev-gcp:team-a:svc","upstream_url":"http://svc.team-a/mcp","tools":["a b"]}}`,
-		"no tools":              `{"route":{"target":"dev-gcp:team-a:svc","upstream_url":"http://svc.team-a/mcp","tools":[]}}`,
-		"registry elsewhere":    `{"registry":{"name":"io.github.navikt/svc","description":"d","version":"1","remotes":[{"url":"https://fleet-gateway.{{domain_internal}}/mcp/team-b/svc"}]},` + routeDraft[1:],
-		"gateway without route": `{"registry":` + gw + `}`,
-		"route without gateway": `{"registry":{"name":"io.github.navikt/svc","description":"d","version":"1"},` + routeDraft[1:],
-		"registry bad url":      `{"registry":{"name":"io.github.navikt/svc","description":"d","version":"1","websiteUrl":"http://x.example.com"},` + routeDraft[1:],
+		"empty":                   `{}`,
+		"target in other ns":      `{"route":{"target":"dev-gcp:team-b:svc","upstream_url":"http://svc.team-a/mcp","tools":["search"]}}`,
+		"upstream in other ns":    `{"route":{"target":"dev-gcp:team-a:svc","upstream_url":"http://svc.team-b/mcp","tools":["search"]}}`,
+		"upstream external":       `{"route":{"target":"dev-gcp:team-a:svc","upstream_url":"https://evil.example.com/mcp","tools":["search"]}}`,
+		"upstream ip":             `{"route":{"target":"dev-gcp:team-a:svc","upstream_url":"http://169.254.169.254/","tools":["search"]}}`,
+		"target other cluster":    `{"route":{"target":"prod-gcp:team-a:svc","upstream_url":"http://svc.team-a/mcp","tools":["search"]}}`,
+		"registry no desc":        `{"registry":{"name":"io.github.navikt/svc","version":"1"}}`,
+		"registry no version":     `{"registry":{"name":"io.github.navikt/svc","description":"d"}}`,
+		"registry num version":    `{"registry":{"name":"io.github.navikt/svc","description":"d","version":1}}`,
+		"registry long desc":      `{"registry":{"name":"io.github.navikt/svc","version":"1","description":"` + strings.Repeat("x", 101) + `"}}`,
+		"upstream ingress":        `{"route":{"target":"dev-gcp:team-a:svc","upstream_url":"https://collector.intern.dev.nav.no/mcp","tools":["search"]}}`,
+		"upstream other app":      `{"route":{"target":"dev-gcp:team-a:svc","upstream_url":"http://other.team-a/mcp","tools":["search"]}}`,
+		"upstream query":          `{"route":{"target":"dev-gcp:team-a:svc","upstream_url":"http://svc.team-a/mcp?x=1","tools":["search"]}}`,
+		"upstream fragment":       `{"route":{"target":"dev-gcp:team-a:svc","upstream_url":"http://svc.team-a/mcp#x","tools":["search"]}}`,
+		"bad tool":                `{"route":{"target":"dev-gcp:team-a:svc","upstream_url":"http://svc.team-a/mcp","tools":["a b"]}}`,
+		"no tools":                `{"route":{"target":"dev-gcp:team-a:svc","upstream_url":"http://svc.team-a/mcp","tools":[]}}`,
+		"registry elsewhere":      `{"registry":{"name":"io.github.navikt/svc","description":"d","version":"1","remotes":[{"url":"https://fleet-gateway.{{domain_internal}}/mcp/team-b/svc"}]},` + routeDraft[1:],
+		"gateway without route":   `{"registry":` + gw + `}`,
+		"route without gateway":   `{"registry":{"name":"io.github.navikt/svc","description":"d","version":"1"},` + routeDraft[1:],
+		"registry bad tag":        `{"registry":{"name":"io.github.navikt/svc","description":"d","version":"1","tags":["Bad Tag"],"remotes":[{"url":"https://fleet-gateway.{{domain_internal}}/mcp/team-a/svc"}]},` + routeDraft[1:],
+		"registry dup tag":        `{"registry":{"name":"io.github.navikt/svc","description":"d","version":"1","tags":["a","a"],"remotes":[{"url":"https://fleet-gateway.{{domain_internal}}/mcp/team-a/svc"}]},` + routeDraft[1:],
+		"registry long title":     `{"registry":{"name":"io.github.navikt/svc","description":"d","version":"1","title":"` + strings.Repeat("x", 101) + `","remotes":[{"url":"https://fleet-gateway.{{domain_internal}}/mcp/team-a/svc"}]},` + routeDraft[1:],
+		"registry repo no source": `{"registry":{"name":"io.github.navikt/svc","description":"d","version":"1","repository":{"url":"https://github.com/a/b"},"remotes":[{"url":"https://fleet-gateway.{{domain_internal}}/mcp/team-a/svc"}]},` + routeDraft[1:],
+		"registry bad url":        `{"registry":{"name":"io.github.navikt/svc","description":"d","version":"1","websiteUrl":"http://x.example.com"},` + routeDraft[1:],
 	}
 	for name, body := range bad {
 		var spec draftSpec

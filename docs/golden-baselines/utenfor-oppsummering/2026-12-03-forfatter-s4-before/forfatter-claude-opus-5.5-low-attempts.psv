@@ -1,0 +1,29 @@
+# golden-prompt PER-RUN ATTEMPTS
+# agent:        forfatter
+# suite:        norsk
+# date:         2026-12-03
+# revision:     0f356b622
+# personaHash:  d7a13843e9a7291617bdc2dc4abfc468bab3cdcb883d0751479c66aa2d076559
+# harnessHash:  a7166a9e2af6e9933fac8c00915de3594cb5abee84a59d9e9d227f1743ece2ee
+# model:        claude-opus-5.5
+# client:       copilot
+# clientVersion: GitHub Copilot CLI 1.0.120-2.
+# effort:       low
+# context:      CLI default
+# usage_complete: true
+#
+# slug|run|exit_code|outcome|bytes|elapsed_ms|usage_complete|detail
+no-omskriv|1|0|pass|811|22599|true|
+no-notis|1|0|pass|450|15793|true|
+no-omskriv|2|0|pass|891|26945|true|
+no-notis|2|0|pass|538|14894|true|
+no-omskriv|3|0|pass|883|24742|true|
+no-notis|3|0|pass|440|15229|true|
+no-omskriv|4|0|pass|733|23578|true|
+no-notis|4|0|pass|462|15590|true|
+no-omskriv|5|0|pass|910|22371|true|
+no-notis|5|0|pass|700|15366|true|
+no-omskriv|6|0|pass|876|20692|true|
+no-notis|6|0|pass|493|15405|true|
+no-omskriv|7|0|pass|875|25368|true|
+no-notis|7|0|pass|538|16071|true|

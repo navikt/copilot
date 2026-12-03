@@ -128,8 +128,10 @@ type TokenClaims struct {
 	Idtyp    string `json:"idtyp"`
 	Azp      string `json:"azp"`
 	NAVident string `json:"NAVident"`
-	Email    string `json:"preferred_username"`
-	Tid      string `json:"tid"`
+	// Name is the person's display name. Shown in the UI only.
+	Name  string `json:"name"`
+	Email string `json:"preferred_username"`
+	Tid   string `json:"tid"`
 	// Oid is the Entra object id of a person. The two-person rule in
 	// v1alpha1 compares it; /admin/v1 does not read it.
 	Oid string `json:"oid"`
@@ -175,25 +177,25 @@ func (a *Authz) checkUser(claims *TokenClaims, adminClientID string) (ident, ema
 	return claims.NAVident, email, nil
 }
 
-// Orderer is user plus the Entra oid, for /apis: a person token without a
+// Orderer is user plus the Entra oid and the name claim, for /apis: a person token without a
 // lowercase-UUID oid is refused like any invalid token. When delegated is set, it also passes a
 // person's OBO token obtained by another app. azp is then that app's client
 // id, and the handler must bind it to a published agent profile. Texas has
 // checked aud, so the app is one preauthorized in accessPolicy.inbound.
-func (a *Authz) Orderer(ctx context.Context, header, adminClientID string, delegated bool) (ident, email, oid, azp string, err error) {
+func (a *Authz) Orderer(ctx context.Context, header, adminClientID string, delegated bool) (ident, email, oid, azp, name string, err error) {
 	claims, err := a.Introspect(ctx, header)
 	if err != nil {
-		return "", "", "", "", err
+		return "", "", "", "", "", err
 	}
 	if !uuidRe.MatchString(claims.Oid) {
-		return "", "", "", "", ErrUnauthorized
+		return "", "", "", "", "", ErrUnauthorized
 	}
 	client := adminClientID
 	if delegated && adminClientID != "" && claims.Azp != adminClientID && uuidRe.MatchString(claims.Azp) {
 		client = claims.Azp
 	}
 	ident, email, err = a.checkUser(claims, client)
-	return ident, email, claims.Oid, claims.Azp, err
+	return ident, email, claims.Oid, claims.Azp, strings.TrimSpace(claims.Name), err
 }
 
 // Introspect validates the bearer token with Texas and returns its claims

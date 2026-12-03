@@ -7,6 +7,9 @@ export const isName = (s: string) => /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test
 export const hasCondition = (obj: { status: { conditions?: { type: string; status: string }[] } }, type: string) =>
   obj.status.conditions?.some((c) => c.type === type && c.status === "True") ?? false;
 
+/** The person's name, or the NAVident when fleet-control has no name for them (older rows). */
+export const actorName = (a: { name: string; displayName?: string }) => a.displayName || a.name;
+
 export const refKey = (r: { namespace: string; name: string }) => `${r.namespace}/${r.name}`;
 
 /**

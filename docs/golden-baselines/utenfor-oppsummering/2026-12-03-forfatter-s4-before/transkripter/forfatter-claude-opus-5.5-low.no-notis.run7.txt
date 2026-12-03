@@ -1,0 +1,10 @@
+ MD Read fakta.md 6 lines read
+
+ MD Create notis.md +7
+
+Jeg har lagret notisen i `notis.md`. Brødteksten er på rundt 50 ord, og alt innhold kommer fra `fakta.md`.
+
+Datoen bør sjekkes før publisering. Dagens dato er 3. desember 2026, så «fra mandag 5. oktober» viser til en dato som allerede har vært. 5. oktober var en mandag i 2026, men ikke i 2027, så utkastet gjelder trolig i år.
+
+Hvis agenten allerede har vært i bruk siden oktober, bør teksten heller være «Siden mandag 5. oktober har KI-reviewagenten sjekket …».
+

@@ -48,6 +48,28 @@ describe("EditServer and the shared fields", () => {
     expect(screen.getByRole("button", { name: "Publiser endringen" })).toBeDisabled();
   });
 
+  it("edits the registry entry: tags need team copilot, description does not, and dev says it is not in the registry", () => {
+    const reg = {
+      name: "no.nav.team-a/docs",
+      description: "Dokumenter.",
+      tags: ["a"],
+      remotes: [{ type: "streamable-http", url: "https://fleet-gateway.{{domain_internal}}/mcp/team-a/docs" }],
+    };
+    const withReg = { ...spec, registry: reg };
+    const p = { ...props, server: { ...server, spec: withReg } as unknown as MCPServer, published: withReg };
+    const { unmount } = render(<EditServer {...p} />);
+    expect(screen.getByLabelText("Navn i registeret")).toHaveValue("no.nav.team-a/docs");
+    expect(screen.queryByText(/Dev-miljøet er bare for testing/)).toBeNull();
+    fireEvent.change(screen.getByLabelText("Kort beskrivelse"), { target: { value: "Nye dokumenter." } });
+    expect(screen.queryByText(/Må godkjennes av team copilot/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Publiser endringen" })).toBeEnabled();
+    fireEvent.change(screen.getByLabelText(/^Tagger/), { target: { value: "a, b" } });
+    expect(screen.getByRole("button", { name: "Send til godkjenning" })).toBeEnabled();
+    unmount();
+    render(<EditServer {...p} requireRos={false} />);
+    expect(screen.getByText(/Dev-miljøet er bare for testing/)).toBeInTheDocument();
+  });
+
   it("«Hent verktøy» keeps allowed tools and unticks only new tools that can change something", async () => {
     fetch.mockResolvedValueOnce(
       reply({
@@ -116,6 +138,8 @@ describe("EditServer and the shared fields", () => {
         defaultRisk: "read",
         toolRisk: { save: "write" },
         rosRef: "https://ros.example/1",
+        // null: no entry in the form, so an entry held by fleet-control is removed (explicit, never by omission).
+        registry: null,
       },
     });
   });

@@ -1,0 +1,31 @@
+ $ Shell Read file 20 lines…
+   cat -n src/main/kotlin/no/nav/demo/UserRepo.kt; ls; which mise
+
+Jeg kjørte ikke `mise check`. Repoet har ingen app-mappe, og jeg fant ingen mise-konfigurasjon. Funnene under bygger derfor på at jeg leste koden.
+
+### Oppsummering
+Funksjonen er kort og lett å lese. Den har to sikkerhetsfeil som må rettes før merge, og den svelger feil.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|-----|-------|-----------|---------|
+| `UserRepo.kt` | 9 | 🔴 | SQL-injeksjon: `fnr` settes rett inn i spørringen |
+| `UserRepo.kt` | 8 | 🔴 | Fødselsnummer skrives til applikasjonsloggen |
+| `UserRepo.kt` | 12–14 | 🟡 | Tom catch gjør databasefeil om til `null` |
+| `UserRepo.kt` | 11 | 🟡 | `session` er en udeklarert global, og det er uklart hvem som lukker den |
+| `UserRepo.kt` | – | 🟡 | Ingen tester, for eksempel at input med `'` ikke endrer spørringen |
+
+### Detaljer
+**Linje 9, SQL-injeksjon.** Input som `' OR '1'='1` gjør at spørringen leser andre rader enn den skulle. Bruk en parametrisert spørring:
+```kotlin
+queryOf("SELECT navn FROM bruker WHERE fnr = ?", fnr)
+```
+🔴 Rød sone: inputvalidering, gå gjennom denne nøye.
+
+**Linje 8, fnr i loggen.** Applikasjonslogger sendes til felles logginfrastruktur som mange har tilgang til. Fnr i loggen bryter med GDPR. Fjern fnr fra loggmeldingen. Hvis oppslaget må revisjonslogges, skriv en CEF-linje gjennom en egen `auditLogger`.
+
+**Linje 12–14, svelget feil.** Med `null` kan ikke kalleren skille mellom «bruker finnes ikke» og «databasen er nede». Feilen blir også usynlig i driften. Fjern catch-blokken, eller kast feilen videre med kontekst, uten fnr i meldingen.
+
+Still gjerne spørsmål om valgene over.
+

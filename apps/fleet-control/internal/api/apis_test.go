@@ -287,6 +287,8 @@ func TestRealPostgresMCPServerLifecycle(t *testing.T) {
 	}
 	e.want(404, "GET", base+"/svc/history", person("B444444"), "")
 	e.want(404, "GET", base+"/nope/history", person("A111111"), "")
+	// The platform team approves, so it reads the history the server page shows.
+	e.want(200, "GET", base+"/svc/history", person("P999999"), "")
 	g := decodeServer(t, e.want(200, "GET", base+"/svc/generations/1", person("A111111"), ""))
 	if g.Status.ContentHash != hash || len(g.Spec.AllowedTools) != 2 {
 		t.Fatalf("generation 1: %+v", g)
@@ -542,7 +544,19 @@ func TestRealPostgresAgentProfileV1(t *testing.T) {
 	if strings.Contains(ex, "copilot") || strings.Contains(ex, "submittedBy") || strings.Contains(ex, "dpia") || strings.Contains(ex, "A111111") {
 		t.Fatalf("excerpt leaks another team's grant or actors: %s", ex)
 	}
-	e.want(404, "GET", base+"/assistant", person("P999999"), "")
+	// The platform team approves, so it reads the whole profile, its generations,
+	// history and the team's list. A team with no grant on it still gets 404.
+	if full := e.want(200, "GET", base+"/assistant", person("P999999"), ""); !strings.Contains(full, "submittedBy") || !strings.Contains(full, "copilot") {
+		t.Fatalf("platform team must read the whole profile: %s", full)
+	}
+	e.want(200, "GET", base+"/assistant/generations/1", person("P999999"), "")
+	e.want(200, "GET", base+"/assistant/history", person("P999999"), "")
+	if l := e.want(200, "GET", base, person("P999999"), ""); !strings.Contains(l, "assistant") {
+		t.Fatalf("platform team list: %s", l)
+	}
+	for _, path := range []string{"/assistant", "/assistant/generations/1", "/assistant/history", ""} {
+		e.want(404, "GET", base+path, person("A222222"), "")
+	}
 	e.want(404, "GET", base+"/assistant/history", person("B444444"), "")
 	e.want(404, "GET", base+"/assistant/generations/1", person("B444444"), "")
 	inbox := e.want(200, "GET", apisPrefix+"/agentprofiles?awaitingApprovalBy=me", person("B444444"), "")
@@ -585,8 +599,8 @@ func TestRealPostgresAgentProfileV1(t *testing.T) {
 	// A hidden profile costs a non-member the same one query as a missing one
 	// (#2696): with audit_events gone, building the profile would fail with 500.
 	hideTable(t, e.db, "audit_events", func() {
-		e.want(404, "GET", base+"/assistant", person("P999999"), "")
-		e.want(404, "GET", base+"/missing", person("P999999"), "")
+		e.want(404, "GET", base+"/assistant", person("A222222"), "")
+		e.want(404, "GET", base+"/missing", person("A222222"), "")
 	})
 	// One live profile per client id.
 	e.wantReason(409, ReasonClientIDInUse, "POST", base, person("A111111"), profileJSON("aksel-studio", "copy", "", "copilot/dolly=hent"))
@@ -872,6 +886,8 @@ func TestRealPostgresSeededProfileNeedsPerson(t *testing.T) {
 		t.Fatalf("inbox drops needsResubmit: %s", inbox)
 	}
 	e.wantReason(403, ReasonSubmitterNotPerson, "POST", nsBase+"aksel-studio/agentprofiles/studio-assistant/approval", person("C222222"), grantBody(1, "copilot/dolly", got.Status.Grants[0].ContentHash))
+	// The real reason comes before a hash conflict, so the granter knows what to do.
+	e.wantReason(403, ReasonSubmitterNotPerson, "POST", nsBase+"aksel-studio/agentprofiles/studio-assistant/approval", person("C222222"), grantBody(1, "copilot/dolly", "v1:sha256:00"))
 	// Even with an oid, kind System never counts as a person.
 	if _, err := e.db.pool.Exec(context.Background(), `UPDATE agent_profile_generations SET submitted_by_oid = $1::uuid`, testOid("A555555")); err != nil {
 		t.Fatal(err)
@@ -1112,4 +1128,23 @@ func (s staticTeams) Teams(_ context.Context, id string) ([]string, error) {
 
 func has(members []string, id string) bool {
 	return slices.ContainsFunc(members, func(m string) bool { return strings.EqualFold(m, id) })
+}
+
+// The name claim of the caller's own token is stored on a write and returned
+// next to the NAVident; a person with no stored name keeps only the ident.
+func TestRealPostgresActorDisplayName(t *testing.T) {
+	e := newApisEnv(t)
+	named := `claims:{"azp":"` + adminID + `","NAVident":"A111111","preferred_username":"A111111","tid":"` + testTenant + `","oid":"` + testOid("A111111") + `","name":"Kari-Testesen"}`
+	m := decodeServer(t, e.want(201, "POST", nsBase+"team-a/mcpservers", named, serverJSON("team-a", "svc", "", "t")))
+	if got := m.Status.Pending.SubmittedBy; got.Name != "A111111" || got.DisplayName != "Kari-Testesen" {
+		t.Fatalf("submitter: %+v", got)
+	}
+	m = decodeServer(t, e.want(200, "POST", nsBase+"team-a/mcpservers/svc/approval", person("P999999"), approval(1, m.Status.Pending.ContentHash)))
+	if got := m.Status.ApprovedBy; got.Name != "P999999" || got.DisplayName != "" {
+		t.Fatalf("approver without a name claim keeps only the ident: %+v", got)
+	}
+	out := e.want(200, "GET", nsBase+"team-a/mcpservers/svc/history", person("A111111"), "")
+	if !strings.Contains(out, `"displayName":"Kari-Testesen"}`) {
+		t.Fatalf("history: %s", out)
+	}
 }

@@ -27,7 +27,7 @@ import {
 import { ExternalLinkIcon } from "@navikt/aksel-icons";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { hasCondition } from "@/lib/fleet-names";
+import { actorName, hasCondition } from "@/lib/fleet-names";
 import type { AgentProfile, AuditEvent, MCPServer, MCPServerSpec } from "@/lib/fleet-control";
 import { APPROVAL_RULE, APPROVER, CHANGE_RULE, ownVersionText, waitingText } from "@/lib/fleet-approval";
 import { ACTIONS, ActionError, ConfirmForm, FleetTable, SubmittedAlert, linkClass, useFleetPost } from "./fleet-ui";
@@ -462,7 +462,13 @@ function ServerActions({
             <VStack>
               <Detail>Sendt inn av</Detail>
               <BodyShort weight="semibold">
-                {ownVersion ? (myName ? `${myName} (deg)` : "deg") : (pending.submittedBy?.name ?? "ingen person")}
+                {ownVersion
+                  ? myName
+                    ? `${myName} (deg)`
+                    : "deg"
+                  : pending.submittedBy
+                    ? actorName(pending.submittedBy)
+                    : "ingen person"}
               </BodyShort>
             </VStack>
           </HStack>
@@ -555,11 +561,11 @@ function Versions({ server, events, owner }: { server: MCPServer; events: AuditE
                       )}
                     </HStack>
                     <BodyShort size="small">
-                      {ACTIONS[r.event.action]} {date(r.event.at)} av {r.event.actor.name}
+                      {ACTIONS[r.event.action]} {date(r.event.at)} av {actorName(r.event.actor)}
                     </BodyShort>
                     {r.current && rolledBack?.generation === r.generation && (
                       <BodyShort size="small">
-                        Tatt i bruk igjen {date(rolledBack.at)} av {rolledBack.actor.name}
+                        Tatt i bruk igjen {date(rolledBack.at)} av {actorName(rolledBack.actor)}
                         {rolledBack.detail?.reason ? `: ${rolledBack.detail.reason}` : ""}
                       </BodyShort>
                     )}
