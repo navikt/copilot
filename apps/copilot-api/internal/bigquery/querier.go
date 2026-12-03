@@ -30,7 +30,6 @@ type BigQueryQuerier interface {
 	GetCostAnomalies(ctx context.Context) ([]Anomaly, error)
 	GetUserMetrics(ctx context.Context, userLogin string, days int) (*UserMetricsSummary, error)
 	GetMonthlyTrends(ctx context.Context, months int) ([]MonthlyTrend, error)
-	GetMonthlyBillingUsage(ctx context.Context, months int) ([]MonthlyBillingUsage, error)
 	GetBillingModelDailyCosts(ctx context.Context, month string) ([]BillingModelDailyCost, error)
 	GetBillingModelForecast(ctx context.Context, month string) (*BillingModelForecast, error)
 	GetUserWeeklyTrends(ctx context.Context, userLogin string, weeks int) ([]WeeklyTrend, error)

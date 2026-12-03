@@ -24,8 +24,8 @@ func Run() {
 	backfill := flag.Bool("backfill", false, "Run historical backfill from Oct 10, 2025 to today")
 	backfillFrom := flag.String("backfill-from", "2025-10-10", "Start date for backfill (YYYY-MM-DD)")
 	backfillForce := flag.Bool("force", false, "Force re-ingestion even if data already exists")
-	billingMonthlyBackfill := flag.Bool("billing-monthly-backfill", false, "Backfill monthly billing data from billing-monthly-from month to current month")
-	billingMonthlyFrom := flag.String("billing-monthly-from", "2025-01", "Start month for monthly billing backfill (YYYY-MM)")
+	billingMonthlyBackfill := flag.Bool("billing-monthly-backfill", false, "Removed: use --billing-model-daily-backfill")
+	flag.String("billing-monthly-from", "2025-01", "Removed: ignored")
 	billingDailyReportBackfill := flag.Bool("billing-daily-report-backfill", false, "Backfill daily organization billing usage report data")
 	billingDailyReportFrom := flag.String("billing-daily-report-from", "2025-10-10", "Start day for daily billing usage report backfill (YYYY-MM-DD)")
 	billingModelDailyBackfill := flag.Bool("billing-model-daily-backfill", false, "Backfill daily model billing data")
@@ -35,8 +35,8 @@ func Run() {
 	userBillingSync := flag.Bool("user-billing-sync", false, "Resume unfinished closed-month user billing from October 2026")
 	repoMetricsBackfill := flag.Bool("repo-metrics-backfill", false, "Backfill per-repository usage metrics (repos-1-day) only")
 	repoMetricsFrom := flag.String("repo-metrics-from", repoMetricsGADate, "Start day for repository metrics backfill (YYYY-MM-DD)")
-	legacyBillingBackfill := flag.Bool("billing-backfill", false, "Deprecated: use --billing-monthly-backfill")
-	legacyBillingFrom := flag.String("billing-from", "", "Deprecated: use --billing-monthly-from")
+	legacyBillingBackfill := flag.Bool("billing-backfill", false, "Removed: use --billing-model-daily-backfill")
+	flag.String("billing-from", "", "Removed: ignored")
 	legacyBillingUsageBackfill := flag.Bool("billing-usage-backfill", false, "Deprecated: use --billing-daily-report-backfill")
 	legacyBillingUsageFrom := flag.String("billing-usage-from", "", "Deprecated: use --billing-daily-report-from")
 	runOnce := flag.Bool("run-once", false, "Run single ingestion for yesterday and exit")
@@ -289,10 +289,6 @@ func Run() {
 	budgetClient := fetchers.NewBudgetClient(billingHTTP, billingToken, cfg.EnterpriseSlug)
 	if billingClient != nil {
 		slog.Info("Billing client configured — premium request usage and budget snapshot ingestion enabled")
-		if err := bqClient.EnsureBillingTableExists(ctx); err != nil {
-			slog.Error("Failed to ensure billing table exists", "error", err)
-			exit(1)
-		}
 		if err := bqClient.EnsureBudgetSnapshotsTableExists(ctx); err != nil {
 			slog.Error("Failed to ensure budget_snapshots table exists", "error", err)
 			exit(1)
@@ -315,15 +311,6 @@ func Run() {
 
 	runBillingMonthlyBackfill := *billingMonthlyBackfill || *legacyBillingBackfill
 	runBillingDailyReportBackfill := *billingDailyReportBackfill || *legacyBillingUsageBackfill
-
-	effectiveBillingMonthlyFrom := *billingMonthlyFrom
-	if *legacyBillingFrom != "" {
-		slog.Warn("Flag --billing-from is deprecated, use --billing-monthly-from")
-		effectiveBillingMonthlyFrom = *legacyBillingFrom
-	}
-	if *legacyBillingBackfill {
-		slog.Warn("Flag --billing-backfill is deprecated, use --billing-monthly-backfill")
-	}
 
 	effectiveBillingDailyReportFrom := *billingDailyReportFrom
 	if *legacyBillingUsageFrom != "" {
@@ -369,20 +356,9 @@ func Run() {
 	}
 
 	if runBillingMonthlyBackfill {
-		if billingClient == nil {
-			slog.Error("Billing monthly backfill requires billing credentials")
-			exit(1)
-		}
-		startMonth, err := time.Parse("2006-01", effectiveBillingMonthlyFrom)
-		if err != nil {
-			slog.Error("Invalid billing-monthly-from month", "error", err)
-			exit(1)
-		}
-		if err := runBillingBackfill(ctx, billingClient, bqClient, cfg, startMonth, *backfillForce); err != nil {
-			slog.Error("Billing monthly backfill failed", "error", err)
-			exit(1)
-		}
-		return
+		// The billing_usage table is gone (#3196); billing_usage_daily_model replaces it.
+		slog.Error("--billing-monthly-backfill is removed, use --billing-model-daily-backfill")
+		exit(1)
 	}
 
 	if *repoMetricsBackfill {
@@ -437,8 +413,6 @@ func Run() {
 		}
 		if billingClient != nil {
 			steps = append(steps,
-				// Current month's billing data (always re-ingested since it's cumulative).
-				ingestStep{"billing current month", func() error { ingestCurrentMonthBilling(ctx, billingClient, bqClient, cfg); return nil }},
 				ingestStep{"billing usage reports", func() error {
 					if err := ingestMissingBillingUsageReports(ctx, billingClient, bqClient, cfg); err != nil {
 						slog.Warn("Billing usage report ingestion failed", "error", err)
@@ -952,98 +926,6 @@ func upsertReport(
 		}
 	}
 	return insertFn(ctx, day, result.Scope, result.ScopeID, result.Records)
-}
-
-// ingestCurrentMonthBilling fetches and stores billing data for the current and previous month.
-// Always re-ingests to handle cumulative updates and post-month adjustments.
-func ingestCurrentMonthBilling(ctx context.Context, billing *fetchers.BillingClient, bq *storage.BigQueryClient, cfg *config.Config) {
-	now := time.Now().UTC()
-	year, month := now.Year(), int(now.Month())
-
-	if err := ingestBillingMonth(ctx, billing, bq, cfg, year, month, true); err != nil {
-		slog.Warn("Failed to ingest current month billing", "year", year, "month", month, "error", err)
-	}
-
-	prevMonth := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -1, 0)
-	if err := ingestBillingMonth(ctx, billing, bq, cfg, prevMonth.Year(), int(prevMonth.Month()), true); err != nil {
-		slog.Warn("Failed to ingest previous month billing", "year", prevMonth.Year(), "month", int(prevMonth.Month()), "error", err)
-	}
-}
-
-// ingestBillingMonth fetches and stores billing data for a specific month.
-func ingestBillingMonth(ctx context.Context, billing *fetchers.BillingClient, bq *storage.BigQueryClient, cfg *config.Config, year, month int, force bool) error {
-	slog.Info("Ingesting billing data", "year", year, "month", month, "force", force)
-
-	if !force {
-		exists, err := bq.BillingMonthExists(ctx, year, month, cfg.EnterpriseSlug)
-		if err != nil {
-			slog.Warn("Failed to check billing month existence", "year", year, "month", month, "error", err)
-		} else if exists {
-			slog.Info("Billing data already exists, skipping", "year", year, "month", month)
-			return nil
-		}
-	}
-
-	resp, err := billing.FetchMonthlyUsage(ctx, year, month)
-	if err != nil {
-		return fmt.Errorf("fetch billing data: %w", err)
-	}
-
-	var items []types.BillingUsageItem
-	for _, item := range resp.UsageItems {
-		if item.GrossQuantity > 0 {
-			items = append(items, item)
-		}
-	}
-
-	if len(items) == 0 {
-		slog.Info("No billing usage for month", "year", year, "month", month)
-		return nil
-	}
-
-	// Delete existing data before re-inserting (idempotent)
-	if err := bq.DeleteBillingMonth(ctx, year, month, cfg.EnterpriseSlug); err != nil {
-		return fmt.Errorf("delete existing billing data: %w", err)
-	}
-
-	if err := bq.InsertBillingUsage(ctx, year, month, cfg.EnterpriseSlug, items); err != nil {
-		return fmt.Errorf("insert billing data: %w", err)
-	}
-
-	slog.Info("Billing data ingested successfully", "year", year, "month", month, "items", len(items))
-	return nil
-}
-
-// runBillingBackfill ingests billing data for all months from startMonth to current.
-func runBillingBackfill(ctx context.Context, billing *fetchers.BillingClient, bq *storage.BigQueryClient, cfg *config.Config, startMonth time.Time, force bool) error {
-	now := time.Now().UTC()
-	current := time.Date(startMonth.Year(), startMonth.Month(), 1, 0, 0, 0, 0, time.UTC)
-	end := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
-
-	var successCount, errorCount int
-	for !current.After(end) {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		default:
-		}
-
-		year, month := current.Year(), int(current.Month())
-		if err := ingestBillingMonth(ctx, billing, bq, cfg, year, month, force); err != nil {
-			slog.Warn("Failed to ingest billing month", "year", year, "month", month, "error", err)
-			errorCount++
-		} else {
-			successCount++
-		}
-
-		current = current.AddDate(0, 1, 0)
-
-		// Small delay to avoid rate limiting
-		time.Sleep(500 * time.Millisecond)
-	}
-
-	slog.Info("Billing backfill completed", "months_processed", successCount, "errors", errorCount)
-	return nil
 }
 
 // ingestTodayBudgetSnapshot fetches all budget entries from GitHub and stores a daily snapshot.

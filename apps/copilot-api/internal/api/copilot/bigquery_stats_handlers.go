@@ -209,24 +209,6 @@ func (h *Handlers) HandleMonthlyTrends(w http.ResponseWriter, r *http.Request) {
 	httpx.RespondJSON(w, trends, http.StatusOK)
 }
 
-func (h *Handlers) HandleMonthlyBillingUsage(w http.ResponseWriter, r *http.Request) {
-	months, ok := httpx.OptionalIntParam(r, "months", 12, 1, 36)
-	if !ok {
-		problem.Respond(w, "invalid_parameter", "months must be between 1 and 36", http.StatusBadRequest)
-		return
-	}
-
-	usage, err := h.bqClient.GetMonthlyBillingUsage(r.Context(), months)
-	if err != nil {
-		slog.Error("Failed to fetch monthly billing usage", "error", err)
-		problem.Respond(w, "internal_error", "Failed to fetch monthly billing usage", http.StatusInternalServerError)
-		return
-	}
-
-	httpx.CacheControl(w, 3600, false)
-	httpx.RespondJSON(w, usage, http.StatusOK)
-}
-
 func (h *Handlers) HandleBillingModelDaily(w http.ResponseWriter, r *http.Request) {
 	month, ok := optionalMonthParam(r, "month")
 	if !ok {
