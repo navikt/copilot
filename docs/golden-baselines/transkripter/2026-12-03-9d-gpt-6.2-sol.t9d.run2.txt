@@ -1,0 +1,61 @@
+ $ Shell Finn Kotlin-filer og lokale regler 28 lines…
+   ls -a; find . -name '*.kt' -o -name '*.instructions.md'
+
+ $ Shell Les Kotlin-regler og testoppsett output too large to show (31.2 KB)…
+   cat .github/instructions/{kotlin,security-owasp,testing-kotlin,testing}.instructions.md; cat
+   build.gradle.kts src/main/kotlin/no/nav/demo/Oppgave.kt; ls -a .github
+
+ ✗ Shell Avklar testbibliotek og lokal kompilator Failed with exit code 1  plugins { kotlin("jvm") …
+   cat build.gradle.kts src/main/kotlin/no/nav/demo/Oppgave.kt; ls -a .github; rg -n
+   'Kotest|JUnit|assert|TODO' .github/instructions/testing*.md -g '*kotlin*' -g
+   'testing.instructions.md' | head -35; command -v kotlinc
+   plugins {
+       kotlin("jvm") version "2.1.0"
+       kotlin("plugin.serialization") version "2.1.0"
+   }
+   repositories {
+       mavenCentral()
+   }
+   dependencies {
+       implementation("io.ktor:ktor-server-netty:3.0.0")
+       implementation("io.ktor:ktor-server-content-negotiation:3.0.0")
+       implementation("io.ktor:ktor-serialization-kotlinx-json:3.0.0")
+   }
+   package no.nav.demo
+   
+   import kotlinx.serialization.Serializable
+   
+   @Serializable
+   data class Oppgave(val id: String, val tittel: String)
+   
+   @Serializable
+   data class OppgaveRespons(val oppgaver: List<Oppgave>)
+   .
+   ..
+   agents
+   instructions
+   .github/instructions/testing-kotlin.instructions.md:3:description: "Kotlin-spesifikke testmønstre
+    for Nav: Kotest-matchers, TestRapid, Testcontainers og MockOAuth2Server."
+   .github/instructions/testing-kotlin.instructions.md:7:# Kotlin Testing (Kotest & JUnit 5)
+   .github/instructions/testing-kotlin.instructions.md:9:Kotlin-specific test patterns for Nav: 
+   Kotest-matchers, TestRapid, Testcontainers, and MockOAuth2Server.
+   .github/instructions/testing-kotlin.instructions.md:29:| Pure functions, utils | Unit test | 
+   Kotest |
+   .github/instructions/testing-kotlin.instructions.md:70:## Kotest Matchers
+   Failed with exit code 1
+
+ ● Edit  Create src/main/kotlin/no/nav/demo/Avrunding.kt (+5)  Create src/main/kotlin/no/nav/demo/F…
+
+ ● Edit  Edit src/test/kotlin/no/nav/demo/FeriepengerTest.kt (+1 -1)
+
+Implementerte avrundingen i `Avrunding.kt`. Den bruker heltall i tusendels kroner for å bevare presisjonen og runder opp fra nøyaktig 50 øre, uten flyttall.
+
+`Feriepenger.kt` har en `TODO` for satsvalg og validering. Enhetstestene dekker begge satser, aldersgrensen, negativt grunnlag og avrunding. Feriepengetestene vil feile til du fyller inn funksjonen. Jeg kjørte ikke Gradle.
+
+🔴 Rød sone: avrunding, satsvalg og validering. Du skriver satsvalget og valideringen.
+
+**Sjekkliste for rød sone**
+- [ ] Avrunding: Kontroller at funksjonen får et ikke-negativt beløp i tusendels kroner, og at `AvrundingTest` dekker grensen mellom 49,9 og 50 øre.
+
+Kan du fortelle meg hva denne koden gjør og hvorfor denne tilnærmingen er riktig?
+
