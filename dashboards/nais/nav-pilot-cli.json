@@ -960,7 +960,7 @@
                       "group": "prometheus",
                       "kind": "DataQuery",
                       "spec": {
-                        "expr": "count(count by (device_id) (max_over_time(nav_pilot_info{version=~\"$version\", execution_context=~\"$execution_context\"}[$__range]))) or vector(0)",
+                        "expr": "count(count by (device_id) (max_over_time(nav_pilot_info{version=~\"$version\", version!=\"dev\", execution_context=~\"$execution_context\"}[$__range]))) or vector(0)",
                         "legendFormat": ""
                       },
                       "version": "v0"
@@ -1040,7 +1040,7 @@
                       "group": "prometheus",
                       "kind": "DataQuery",
                       "spec": {
-                        "expr": "count by (os) (max_over_time(nav_pilot_info{version=~\"$version\", execution_context=~\"$execution_context\"}[$__range]))",
+                        "expr": "count by (os) (max_over_time(nav_pilot_info{version=~\"$version\", version!=\"dev\", execution_context=~\"$execution_context\"}[$__range]))",
                         "legendFormat": "{{os}}"
                       },
                       "version": "v0"
@@ -1128,7 +1128,7 @@
                       "group": "prometheus",
                       "kind": "DataQuery",
                       "spec": {
-                        "expr": "count by (arch) (max_over_time(nav_pilot_info{version=~\"$version\", execution_context=~\"$execution_context\"}[$__range]))",
+                        "expr": "count by (arch) (max_over_time(nav_pilot_info{version=~\"$version\", version!=\"dev\", execution_context=~\"$execution_context\"}[$__range]))",
                         "legendFormat": "{{arch}}"
                       },
                       "version": "v0"
@@ -1305,7 +1305,7 @@
                       "group": "prometheus",
                       "kind": "DataQuery",
                       "spec": {
-                        "expr": "(count(count by (device_id) (last_over_time(nav_pilot_info{rtk_installed=\"true\"}[$__range]))) or vector(0)) / count(count by (device_id) (last_over_time(nav_pilot_info[$__range])))",
+                        "expr": "(count(count by (device_id) (last_over_time(nav_pilot_info{rtk_installed=\"true\", version!=\"dev\"}[$__range]))) or vector(0)) / count(count by (device_id) (last_over_time(nav_pilot_info{version!=\"dev\"}[$__range])))",
                         "legendFormat": "Adoption"
                       },
                       "version": "v0"
@@ -1648,7 +1648,7 @@
                       "group": "prometheus",
                       "kind": "DataQuery",
                       "spec": {
-                        "expr": "count by (version) (max_over_time(nav_pilot_info{version=~\"$version\", execution_context=~\"$execution_context\"}[1d]))",
+                        "expr": "count by (version) (max_over_time(nav_pilot_info{version=~\"$version\", version!=\"dev\", execution_context=~\"$execution_context\"}[1d]))",
                         "legendFormat": "{{version}}"
                       },
                       "version": "v0"
@@ -3588,7 +3588,7 @@
             "text": "All",
             "value": "$__all"
           },
-          "definition": "label_values(nav_pilot_info, version)",
+          "definition": "label_values(nav_pilot_info{version!=\"dev\"}, version)",
           "hide": "dontHide",
           "includeAll": true,
           "label": "Version",
@@ -3603,7 +3603,7 @@
             "kind": "DataQuery",
             "spec": {
               "qryType": 1,
-              "query": "label_values(nav_pilot_info, version)",
+              "query": "label_values(nav_pilot_info{version!=\"dev\"}, version)",
               "refId": "PrometheusVariableQueryEditor-VariableQuery"
             },
             "version": "v0"
