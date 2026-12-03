@@ -215,6 +215,9 @@ func removeRetiredOrphans(scope *InstallScope, orphans []retiredOrphan, quiet bo
 		// the user's work (#3331). Lstat first, so a symlink or FIFO is never
 		// opened; anything but a regular file with the scanned bytes stays.
 		fi, err := os.Lstat(o.Local)
+		if os.IsNotExist(err) {
+			continue // already gone, and not removed by this pass
+		}
 		if err != nil && !os.IsNotExist(err) || err == nil && !unchangedRegular(o.Local, fi, o.Blob) {
 			if !quiet {
 				fmt.Printf("  %s %s changed during the sync and was kept\n", yellow("⚠"), o.Path)
