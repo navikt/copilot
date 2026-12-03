@@ -216,6 +216,8 @@ export const fleetApi = {
   apps: (namespace: string) => fleetGet<List<TeamApp>>(`${ns(namespace)}/apps`),
   // The caller's teams' servers; for the platform team also every namespace with a pending version (#3071).
   myServers: () => fleetGet<List<MCPServer>>(`${API}/mcpservers`),
+  // Platform team only: every namespace's servers, not just its own (#3289).
+  allServers: () => fleetGet<List<MCPServer>>(`${API}/mcpservers?all=true`),
   servers: (namespace: string) => fleetGet<List<MCPServer>>(`${ns(namespace)}/mcpservers`),
   server: (namespace: string, name: string) => fleetGet<MCPServer>(`${ns(namespace)}/mcpservers/${seg(name)}`),
   catalog: () => fleetGet<List<CatalogEntry>>(`${API}/mcpservercatalogentries`),
