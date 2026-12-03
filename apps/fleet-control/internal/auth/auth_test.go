@@ -307,3 +307,10 @@ func TestExtraAdminClientIDsFromEnv(t *testing.T) {
 		})
 	}
 }
+
+func TestWithAdminsRejectsDuplicateID(t *testing.T) {
+	a := testAuthz(t)
+	if err := a.WithAdmins(adminID, adminID); err == nil {
+		t.Fatal("an extra id equal to the primary id must refuse startup")
+	}
+}

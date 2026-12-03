@@ -121,6 +121,9 @@ func (a *Authz) WithAdmins(ids ...string) error {
 		if _, ok := a.callers[id]; ok {
 			return errors.New("admin client id must differ from gateway and registry client ids")
 		}
+		if _, dup := admins[id]; dup {
+			return errors.New("admin client ids must be distinct: the extra id equals the primary id")
+		}
 		admins[id] = struct{}{}
 	}
 	a.admins = admins
