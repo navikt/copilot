@@ -43,6 +43,7 @@ type API struct {
 func New(cfg Config) (*API, error) {
 	srv := newServer()
 	srv.cluster = cfg.Cluster
+	srv.devPublish = auth.DevCluster(cfg.Cluster)
 	if cfg.OperatorTeam == "" {
 		slog.Warn("FLEET_CONTROL_OPERATOR_TEAM empty: nobody can approve MCP servers")
 	}
@@ -233,6 +234,9 @@ type server struct {
 	// cluster is NAIS_CLUSTER_NAME; route targets must be in it, since the
 	// gateway resolves service DNS in its own cluster.
 	cluster string
+	// devPublish: escalating submissions publish at once (dev-* only). Zero
+	// value keeps the approval step, so tests opt in.
+	devPublish bool
 	// operatorTeam is the platform team; see Config.OperatorTeam.
 	operatorTeam string
 	store        atomic.Pointer[storeBox]
