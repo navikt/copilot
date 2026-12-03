@@ -797,6 +797,8 @@ jobs:
           cache: true
       - name: Build
         run: cd cli/nav-pilot && go build -o nav-pilot .
+      - name: Validate agentpakke
+        run: ./cli/nav-pilot/nav-pilot validate --source "$GITHUB_WORKSPACE"
       - name: Test and Coverage
         run: |
           cd cli/nav-pilot && go test -race -v -coverpkg=./... -coverprofile=cover.out -skip TestLaunchBudget ./...
