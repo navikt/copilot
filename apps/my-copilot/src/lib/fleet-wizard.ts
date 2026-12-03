@@ -338,15 +338,16 @@ export function specChanges(published: MCPServerSpec | undefined, next: MCPServe
     // Adding a ROS gives no access; changing or removing one does.
     out.push({ text: next.rosRef ? "Ny lenke til ROS" : "Lenken til ROS er fjernet", approval: !!published.rosRef });
   if ((published.readme ?? "") !== (next.readme ?? "")) out.push({ text: "Beskrivelsen", approval: false });
-  // Mirrors safeRegistryFields: any registry change except version needs team copilot, because the entry becomes public.
+  // Mirrors safeRegistryFields (#3347): title, description, website and repo publish at once; name, tags and remotes need team copilot.
   const [pr, nr] = [published.registry, next.registry];
   const pairs = (r?: MCPServerSpec["registry"]) => [...new Set((r?.remotes ?? []).map((x) => x.url))].sort();
-  const registry = (r?: MCPServerSpec["registry"]) =>
-    r && JSON.stringify([r.name, r.title, r.description, r.websiteUrl, r.repository?.url, r.tags, pairs(r)]);
+  const gated = (r?: MCPServerSpec["registry"]) => r && JSON.stringify([r.name, r.tags, pairs(r)]);
+  const text = (r?: MCPServerSpec["registry"]) =>
+    r && JSON.stringify([r.title, r.description, r.websiteUrl, r.repository?.url]);
   if (!pr && nr) out.push({ text: "Oppføring i MCP-registeret", approval: true });
   else if (pr && !nr) out.push({ text: "Oppføringen i MCP-registeret er fjernet", approval: true });
-  else if (pr && nr && registry(pr) !== registry(nr))
-    out.push({ text: "Oppføringen i MCP-registeret", approval: true });
+  else if (pr && nr && (gated(pr) !== gated(nr) || text(pr) !== text(nr)))
+    out.push({ text: "Oppføringen i MCP-registeret", approval: gated(pr) !== gated(nr) });
   // Only tools both versions allow: a removed tool's description going with it is not news.
   const docs = (x: MCPServerSpec) => JSON.stringify((x.tools ?? []).filter((d) => pl.has(d.name) && nl.has(d.name)));
   if (docs(published) !== docs(next)) out.push({ text: "Beskrivelser av verktøy", approval: false });

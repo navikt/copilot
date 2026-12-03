@@ -258,10 +258,11 @@ describe("registry fields (#3330)", () => {
     expect("extraRemotes" in validateRegistry(reg({ extraRemotes }))).toBe(!ok);
   });
 
-  it("previews approval: any registry change but version needs team copilot, and key order does not matter", () => {
+  it("previews approval: name, tags and remotes need team copilot; title and description do not, and key order does not matter", () => {
     const pub = toSpec(reg({ tags: "a" }));
     const next = (over: Partial<WizardState>) => toSpec(reg({ tags: "a", ...over }));
-    for (const over of [{ regDescription: "Ny tekst." }, { tags: "a, b" }, { extraRemotes: "https://x.example.com" }])
+    expect(specChanges(pub, next({ regDescription: "Ny tekst." })).map((c) => c.approval)).toEqual([false]);
+    for (const over of [{ tags: "a, b" }, { extraRemotes: "https://x.example.com" }])
       expect(specChanges(pub, next(over)).map((c) => c.approval)).toEqual([true]);
     expect(specChanges(toSpec(filled()), toSpec(reg())).map((c) => c.approval)).toEqual([true]);
     const held = {

@@ -158,8 +158,9 @@ export default function FleetFaqPage() {
         <Bullets>
           <li>
             Legg inn oppføringen i MCP-registeret under «Endre MCP-serveren» i /fleet: navn, tittel, beskrivelse,
-            nettside, repo, tagger og adresser. Team copilot godkjenner endringen. Registeret leser oppføringen fra
-            Fleet.
+            nettside, repo, tagger og adresser. Team copilot godkjenner navn, tagger og adresser; tittel, beskrivelse,
+            nettside og repo publiseres med en gang, om du ikke endrer noe som krever godkjenning samtidig. Registeret
+            leser oppføringen fra Fleet.
           </li>
           <li>
             Brukeren kjører <code className={code}>nav-pilot mcp enable &lt;navn&gt;</code>.
