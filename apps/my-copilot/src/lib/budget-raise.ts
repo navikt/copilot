@@ -21,6 +21,8 @@ export interface BudgetRaiseHistory {
 export interface Budget {
   budgetAmount: number;
   consumedAmount: number | null;
+  budgetKnown?: boolean;
+  consumedKnown?: boolean;
   isOverride: boolean;
   defaultBudget: number;
   /** Missing or null when copilot-api could not read them. */
@@ -180,7 +182,7 @@ export const usd = (n: number) => `${Math.round(n).toLocaleString("nb-NO")} USD`
 
 export type Loaded<T> = { data: T } | { error: string };
 
-/** GET a budget endpoint; never throws, so a caller can fail open on { error }. */
+/** GET a JSON endpoint; never throws, so a caller can fail open on { error }. */
 export async function load<T>(url: string): Promise<Loaded<T>> {
   try {
     const res = await fetch(url, { cache: "no-store" });

@@ -159,14 +159,34 @@ func (h *Handlers) HandleMyTeams(w http.ResponseWriter, r *http.Request) {
 	httpx.RespondJSON(w, teams, http.StatusOK)
 }
 
-func (h *Handlers) HandleUserMetrics(w http.ResponseWriter, r *http.Request) {
+func usageUsername(w http.ResponseWriter, r *http.Request) (string, bool) {
 	username := r.PathValue("username")
+	if username == "@me" {
+		identity, ok := auth.GetResolvedIdentity(r.Context())
+		if !ok {
+			problem.Respond(w, "unauthorized", "Caller identity could not be determined", http.StatusUnauthorized)
+			return "", false
+		}
+		username = identity.GitHubUsername
+	}
 	if !isValidUsageUsername(username) {
 		problem.Respond(w, "invalid_parameter", "Invalid GitHub username", http.StatusBadRequest)
+		return "", false
+	}
+	return username, auth.RequireOwnership(w, r, username)
+}
+
+func usageCacheControl(w http.ResponseWriter, r *http.Request) {
+	if r.PathValue("username") == "@me" {
+		w.Header().Set("Cache-Control", "no-store")
 		return
 	}
+	httpx.CacheControl(w, 300, false)
+}
 
-	if !auth.RequireOwnership(w, r, username) {
+func (h *Handlers) HandleUserMetrics(w http.ResponseWriter, r *http.Request) {
+	username, ok := usageUsername(w, r)
+	if !ok {
 		return
 	}
 
@@ -187,7 +207,7 @@ func (h *Handlers) HandleUserMetrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpx.CacheControl(w, 300, false)
+	usageCacheControl(w, r)
 	httpx.RespondJSON(w, metrics, http.StatusOK)
 }
 
@@ -277,13 +297,8 @@ func (h *Handlers) HandleUserWeeklyTrends(w http.ResponseWriter, r *http.Request
 }
 
 func (h *Handlers) HandleUserDailyCredits(w http.ResponseWriter, r *http.Request) {
-	username := r.PathValue("username")
-	if !isValidUsageUsername(username) {
-		problem.Respond(w, "invalid_parameter", "Invalid GitHub username", http.StatusBadRequest)
-		return
-	}
-
-	if !auth.RequireOwnership(w, r, username) {
+	username, ok := usageUsername(w, r)
+	if !ok {
 		return
 	}
 
@@ -300,7 +315,7 @@ func (h *Handlers) HandleUserDailyCredits(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	httpx.CacheControl(w, 300, false)
+	usageCacheControl(w, r)
 	httpx.RespondJSON(w, credits, http.StatusOK)
 }
 

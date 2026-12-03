@@ -463,6 +463,8 @@ export interface RepositoryUsage {
 export interface DailyCredits {
   day: string;
   credits: number;
+  reported?: boolean;
+  activity_data_known?: boolean;
   generations: number;
   acceptances: number;
   interactions: number;
@@ -489,6 +491,7 @@ export interface UserMetricsSummary {
   chat_edit_requests: number;
   chat_plan_requests: number;
   chat_custom_requests: number;
+  chat_mode_data_known?: boolean;
   // CLI metrics
   cli_total_requests: number;
   cli_prompts: number;

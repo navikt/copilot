@@ -47,6 +47,7 @@ type usageResponse struct {
 	ChatEditRequests    int64        `json:"chat_edit_requests"`
 	ChatPlanRequests    int64        `json:"chat_plan_requests"`
 	ChatCustomRequests  int64        `json:"chat_custom_requests"`
+	ChatModeDataKnown   bool         `json:"chat_mode_data_known"`
 	CLITotalRequests    int64        `json:"cli_total_requests"`
 	CLIPrompts          int64        `json:"cli_prompts"`
 	CLISessions         int64        `json:"cli_sessions"`

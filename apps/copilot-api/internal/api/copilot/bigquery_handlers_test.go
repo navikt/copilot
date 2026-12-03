@@ -866,6 +866,71 @@ func TestHandleNewStatsEndpoints(t *testing.T) {
 	}
 }
 
+type usageLookupSpy struct {
+	bqstore.BigQueryQuerier
+	logins []string
+}
+
+func (s *usageLookupSpy) GetUserMetrics(_ context.Context, login string, _ int) (*bqstore.UserMetricsSummary, error) {
+	s.logins = append(s.logins, login)
+	return &bqstore.UserMetricsSummary{}, nil
+}
+
+func (s *usageLookupSpy) GetUserDailyCredits(_ context.Context, login string, _ int) ([]bqstore.DailyCredits, error) {
+	s.logins = append(s.logins, login)
+	return []bqstore.DailyCredits{}, nil
+}
+
+func TestUsageReadsOnlyCallerData(t *testing.T) {
+	for _, endpoint := range []struct {
+		name   string
+		suffix string
+		handle func(*Handlers, http.ResponseWriter, *http.Request)
+	}{
+		{"usage", "", (*Handlers).HandleUserMetrics},
+		{"daily credits", "/daily-credits", (*Handlers).HandleUserDailyCredits},
+	} {
+		t.Run(endpoint.name, func(t *testing.T) {
+			for _, tc := range []struct {
+				name       string
+				requested  string
+				caller     string
+				wantStatus int
+				wantLogins []string
+				wantCache  string
+			}{
+				{"self lookup", "%40me", "caller", http.StatusOK, []string{"caller"}, "no-store"},
+				{"explicit own login", "caller", "caller", http.StatusOK, []string{"caller"}, "private, max-age=300"},
+				{"other login", "someone-else", "caller", http.StatusForbidden, nil, "no-cache, no-store, must-revalidate"},
+				{"missing identity", "%40me", "", http.StatusUnauthorized, nil, "no-cache, no-store, must-revalidate"},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					spy := &usageLookupSpy{}
+					h := newBigQueryHandlers(spy)
+					mux := http.NewServeMux()
+					path := "/api/v1/copilot/usage/user/"
+					mux.HandleFunc("GET "+path+"{username}"+endpoint.suffix, func(w http.ResponseWriter, r *http.Request) {
+						endpoint.handle(h, w, r)
+					})
+					req := httptest.NewRequest(http.MethodGet, path+tc.requested+endpoint.suffix, nil)
+					if tc.caller != "" {
+						identity := &auth.ResolvedIdentity{GitHubUsername: tc.caller}
+						req = req.WithContext(context.WithValue(req.Context(), auth.ResolvedIdentityContextKey, identity))
+					}
+					rec := httptest.NewRecorder()
+					mux.ServeHTTP(rec, req)
+					if rec.Code != tc.wantStatus || !reflect.DeepEqual(spy.logins, tc.wantLogins) {
+						t.Fatalf("got status %d and lookups %v, want status %d and lookups %v", rec.Code, spy.logins, tc.wantStatus, tc.wantLogins)
+					}
+					if got := rec.Header().Get("Cache-Control"); got != tc.wantCache {
+						t.Errorf("Cache-Control = %q, want %q", got, tc.wantCache)
+					}
+				})
+			}
+		})
+	}
+}
+
 func requestWithUsername(path, username string) *http.Request {
 	req := httptest.NewRequest(http.MethodGet, path, nil)
 	req.SetPathValue("username", username)

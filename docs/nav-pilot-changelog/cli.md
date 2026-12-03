@@ -4,6 +4,10 @@ Endringer i installasjon, synkronisering, oppstart, klienter, telemetri og integ
 
 ## 2026-12-03
 
+### Brukstall for sju kalenderdager
+
+- `nav-pilot usage` dekker nå sju kalenderdatoer, inkludert i dag. `--json` har også feltet `chat_mode_data_known`, som viser om rapportene har nok data til å beregne andelen per chatmodus (#3403).
+
 ### Copilot-budsjett i terminalen
 
 - `nav-pilot budget` viser budsjett, hva du har brukt, hva du har igjen og antall påfyll igjen denne måneden. `nav-pilot budget log` viser årets påfyll uten fritekst. Du kan fortsatt åpne budsjettsiden med `--open` (#3343).
