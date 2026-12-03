@@ -1,5 +1,6 @@
-import { BodyShort, Link } from "@navikt/ds-react";
+import { BodyShort, Link, VStack } from "@navikt/ds-react";
 import { InfoCard, InfoCardContent, InfoCardHeader, InfoCardTitle } from "@navikt/ds-react/InfoCard";
+import { Tilbakemelding } from "@/components/tilbakemelding";
 import type { BudgetTip } from "@/lib/budget-coaching";
 
 const tips = {
@@ -29,8 +30,13 @@ export function BudgetTipCard({ tip, level = "h2" }: { tip: BudgetTip; level?: "
         <InfoCardTitle as={level}>Råd om Copilot-bruken din</InfoCardTitle>
       </InfoCardHeader>
       <InfoCardContent>
-        <BodyShort>{message}</BodyShort>
-        <BodyShort>{action}</BodyShort>
+        <VStack gap="space-12">
+          <div>
+            <BodyShort>{message}</BodyShort>
+            <BodyShort>{action}</BodyShort>
+          </div>
+          <Tilbakemelding page="/min-side/budsjett" item={tip} />
+        </VStack>
       </InfoCardContent>
     </InfoCard>
   );

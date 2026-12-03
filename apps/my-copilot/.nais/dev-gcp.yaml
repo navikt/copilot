@@ -11,4 +11,6 @@ ingresses:
 # Innblikk: same ID as prod so the consent banner and script can be checked in dev.
 # data-domains=ki-utvikling.nav.no keeps the script from sending anything from here.
 innblikk_website_id: "993a4ccf-b469-49ff-8994-f340588086ce"
-memory_request: 128Mi
+cpu_request: 25m
+memory_request: 192Mi
+memory_limit: 512Mi

@@ -202,7 +202,7 @@ func TestAPIRoutesRequireAuth(t *testing.T) {
 	}
 
 	config := &config.Config{Environment: "prod"}
-	apiRouter := authMiddleware(router.API(config, nil, nil, nil, nil, auth.NewIdentityResolverChain(), nil))
+	apiRouter := authMiddleware(router.API(config, nil, nil, nil, nil, auth.NewIdentityResolverChain(), nil, nil))
 
 	// All /api/v1/ paths should require auth
 	paths := []string{
@@ -341,7 +341,7 @@ func TestOnBehalfOfRoutesAreRegistered(t *testing.T) {
 	if !slices.Equal(patterns, want) {
 		t.Fatalf("OBO routes = %q, want %q", patterns, want)
 	}
-	mux := router.API(&config.Config{}, nil, nil, nil, nil, auth.NewIdentityResolverChain(), nil).(*http.ServeMux)
+	mux := router.API(&config.Config{}, nil, nil, nil, nil, auth.NewIdentityResolverChain(), nil, nil).(*http.ServeMux)
 	for _, pattern := range patterns {
 		method, path, _ := strings.Cut(pattern, " ")
 		req := httptest.NewRequest(method, strings.ReplaceAll(path, "{username}", "ola"), nil)
@@ -365,7 +365,7 @@ func TestBudgetOnBehalfOf(t *testing.T) {
 		return "", errors.New("test budget client unavailable")
 	}, "nav")
 	outer := http.NewServeMux()
-	outer.Handle("/api/v1/", auth.IdentityMiddleware(chain, false)(router.API(&config.Config{}, nil, nil, nil, budget.NewBudgetHandlers(client, nil), chain, nil)))
+	outer.Handle("/api/v1/", auth.IdentityMiddleware(chain, false)(router.API(&config.Config{}, nil, nil, nil, budget.NewBudgetHandlers(client, nil), chain, nil, nil)))
 	const summary = "/api/v1/copilot/budget"
 	const raises = summary + "/raises"
 	for _, tt := range []struct {

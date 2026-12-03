@@ -96,12 +96,13 @@ spec:
 
   resources:
     limits:
-      memory: "512Mi"
+      memory: "{{memory_limit}}"
     requests:
-      cpu: "50m"
-      memory: "128Mi"
+      cpu: "{{cpu_request}}"
+      memory: "{{memory_request}}"
 
   gcp:
+{{#if db_tier}}
     # Personal budget raises (budget_raise.go). Smallest tier, no HA.
     # retainedBackups 7: deleted free text must not outlive 7 days in backups
     # (PRD F23). Insights off: query samples must not keep free text.
@@ -114,6 +115,7 @@ spec:
         databases:
           - name: copilot-api
             envVarPrefix: DB
+{{/if}}
     buckets:
       - name: "{{video_bucket_public}}"
     bigQueryDatasets:

@@ -126,6 +126,8 @@ spec:
       - /admin/kostnad/innsyn
       # Health (metrics NOT listed — Wonderwall blocks public access, Prometheus scrapes pod directly)
       - /health
+      # Public feedback endpoint (issue #3412): accepts both logged-in and anonymous readers.
+      - /api/feedback
       # NOTE: /api/copilot and /api/adoption are NOT listed — Wonderwall enforces auth for APIs
   prometheus:
     enabled: true
@@ -191,9 +193,9 @@ spec:
     max: 1
   resources:
     limits:
-      memory: "512Mi"
+      memory: "{{memory_limit}}"
     requests:
-      cpu: "10m"
+      cpu: "{{cpu_request}}"
       memory: "{{memory_request}}"
 
   accessPolicy:

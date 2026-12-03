@@ -1,6 +1,7 @@
 // Wonderwall lets the private routes through (app.yaml), so the proxy is the
 // only gate in front of them. A request with no session or token must not
 // reach the page or the data.
+import { unstable_doesMiddlewareMatch } from "next/dist/experimental/testing/server/middleware-testing-utils";
 import { NextRequest } from "next/server";
 import { globSync } from "node:fs";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -8,6 +9,7 @@ import { PRIVATE_ROUTES } from "../scripts/auto-login-ignore-paths.mjs";
 import { config, isPrivatePath, PRIVATE_API_PATHS, PRIVATE_PAGE_PATHS, PUBLIC_API_PATHS, proxy } from "./proxy";
 
 const API_ROUTES = new Set(["/statistikk/json"]);
+const matchesProxy = (url: string) => unstable_doesMiddlewareMatch({ config, url });
 
 const request = (path: string, headers: Record<string, string> = {}) =>
   new NextRequest(`https://ki-utvikling.nav.no${path}`, { headers });
@@ -31,18 +33,27 @@ describe("isPrivatePath and config.matcher", () => {
   });
 
   it("matcher covers every private page and API path", () => {
-    const matcherBases = config.matcher.map((m) => m.replace("/:path*", ""));
     for (const path of [...PRIVATE_PAGE_PATHS, ...PRIVATE_API_PATHS]) {
-      expect(matcherBases.some((b) => path === b || path.startsWith(b + "/"))).toBe(true);
+      expect(matchesProxy(path), path).toBe(true);
+      expect(matchesProxy(`${path}/subroute`), `${path}/subroute`).toBe(true);
     }
+  });
+
+  it("excludes /api/feedback from config.matcher while matching other /api routes", () => {
+    expect(matchesProxy("/api/feedback")).toBe(false);
+    expect(matchesProxy("/api/feedback/")).toBe(false);
+    expect(matchesProxy("/api/feedback/x")).toBe(true);
+    expect(matchesProxy("/api/feedback-other")).toBe(true);
+    expect(matchesProxy("/api/budget")).toBe(true);
+    expect(matchesProxy("/api/usage")).toBe(true);
+    expect(matchesProxy("/api")).toBe(true);
   });
 });
 
 describe("proxy without a token", () => {
   it.each(PRIVATE_ROUTES)("guards %s", async (path) => {
-    // Only /x/:path* matchers count: an exact one would leave the subroutes unguarded.
-    const bases = config.matcher.filter((m) => m.endsWith("/:path*")).map((m) => m.slice(0, -"/:path*".length));
-    expect(bases.some((b) => path === b || path.startsWith(b + "/"))).toBe(true);
+    expect(matchesProxy(path)).toBe(true);
+    expect(matchesProxy(`${path}/subroute`)).toBe(true);
     const res = await proxy(request(path));
     if (API_ROUTES.has(path)) {
       expect(res.status).toBe(401);
@@ -169,9 +180,11 @@ describe("proxy token validation with Texas", () => {
 });
 
 const PUBLIC_ROUTE_PATHS = ["/health", "/metrics", "/install"];
+const MATCHER_EXCLUDED_API_PATHS = ["/api/feedback"];
 
 // A new route.ts under src/app must be behind the token check or be listed in
-// PUBLIC_API_PATHS / PUBLIC_ROUTE_PATHS on purpose. Adding a file fails this test until it is one or the other.
+// PUBLIC_API_PATHS / PUBLIC_ROUTE_PATHS / MATCHER_EXCLUDED_API_PATHS on purpose.
+// Adding a file fails this test until it is one or the other.
 describe("every route.ts under src/app", () => {
   const routes = globSync("src/app/**/route.ts").map(
     (f) =>
@@ -188,27 +201,35 @@ describe("every route.ts under src/app", () => {
   it("finds the routes", () => expect(routes.length).toBeGreaterThan(15));
 
   it.each(routes)("%s is guarded or allowlisted", async (path) => {
-    const publicPaths = [...PUBLIC_API_PATHS, ...PUBLIC_ROUTE_PATHS];
-    const allowlisted = publicPaths.some((p) => path === p || path.startsWith(p + "/"));
-    const matched = config.matcher.some(
-      (m) => path === m.replace("/:path*", "") || path.startsWith(m.replace("/:path*", "") + "/")
-    );
+    if (MATCHER_EXCLUDED_API_PATHS.includes(path)) {
+      expect(matchesProxy(path)).toBe(false);
+      return;
+    }
+    const allowlisted =
+      PUBLIC_API_PATHS.includes(path) || PUBLIC_ROUTE_PATHS.some((p) => path === p || path.startsWith(p + "/"));
     if (allowlisted) {
       expect(isPrivatePath(path)).toBe(false);
       return;
     }
     expect(isPrivatePath(path)).toBe(true);
-    expect(matched).toBe(true);
+    expect(matchesProxy(path)).toBe(true);
     expect((await proxy(request(path))).status).toBe(401);
   });
 });
 
 describe("PUBLIC_API_PATHS", () => {
+  it("keeps /api/feedback/x requiring login", async () => {
+    expect(matchesProxy("/api/feedback/x")).toBe(true);
+    expect(isPrivatePath("/api/feedback/x")).toBe(true);
+    expect((await proxy(request("/api/feedback/x"))).status).toBe(401);
+  });
+
   it("lets an allowlisted API path through without a token", async () => {
     PUBLIC_API_PATHS.push("/api/usage");
     try {
       expect(isPrivatePath("/api/usage")).toBe(false);
       expect((await proxy(request("/api/usage"))).headers.get("x-middleware-next")).toBe("1");
+      expect(isPrivatePath("/api/usage/x")).toBe(true);
       expect((await proxy(request("/api/credits"))).status).toBe(401);
     } finally {
       PUBLIC_API_PATHS.pop();

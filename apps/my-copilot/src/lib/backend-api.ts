@@ -137,11 +137,12 @@ async function doExchangeToken(userToken: string, target: string): Promise<strin
 }
 
 /**
- * Call backend API with OBO token (or directly in local dev)
+ * Call backend API with OBO token (or directly in local dev).
+ * Passing null sends an unauthenticated request (for public-or-logged-in endpoints).
  */
 async function backendRequest<T>(
   path: string,
-  userToken: string,
+  userToken: string | null,
   {
     minTimeoutMs = 0,
     trackWriteOutcome = false,
@@ -156,9 +157,13 @@ async function backendRequest<T>(
     "Content-Type": "application/json",
   };
 
-  if (!isLocalDev()) {
-    const oboToken = await exchangeToken(userToken);
-    headers.Authorization = `Bearer ${oboToken}`;
+  if (userToken !== null) {
+    if (!isLocalDev()) {
+      const oboToken = await exchangeToken(userToken);
+      headers.Authorization = `Bearer ${oboToken}`;
+    } else {
+      headers.Authorization = `Bearer ${userToken}`;
+    }
   }
 
   try {

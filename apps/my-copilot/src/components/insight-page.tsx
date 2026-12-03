@@ -3,6 +3,7 @@ import { Suspense, type ReactNode } from "react";
 import { formatDate } from "@/lib/format";
 import { LinkableHeading } from "@/components/linkable-heading";
 import { PageHero } from "@/components/page-hero";
+import { TilbakemeldingAv } from "@/components/tilbakemelding";
 
 // One layout for the pages under /innsikt, /priser and /reisen: hero, intro, «Sist oppdatert», a single column of
 // sections and a «Kilde og metode» footer. Keep each section to at most four MetricCards and one chart.
@@ -38,6 +39,7 @@ export function InsightPage({
   width = "wide",
   className,
   printHeader,
+  feedback = true,
   children,
 }: {
   title: string;
@@ -59,11 +61,14 @@ export function InsightPage({
   className?: string;
   /** Shown in print instead of the hero, which is then hidden in print. */
   printHeader?: ReactNode;
+  /** Set to false to hide the shared page-level Tilbakemelding widget. */
+  feedback?: boolean;
   children: ReactNode;
 }) {
   const hero = <PageHero label={label} title={title} description={description} actions={actions} />;
   return (
     <main id="hovedinnhold" tabIndex={-1} className={className}>
+      {feedback === false && <TilbakemeldingAv />}
       {printHeader ? (
         <>
           <div className="print-hidden">{hero}</div>

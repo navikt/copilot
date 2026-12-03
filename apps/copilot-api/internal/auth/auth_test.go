@@ -349,3 +349,63 @@ func TestClientIDsForApp(t *testing.T) {
 		}
 	}
 }
+
+func TestOptionalAuth(t *testing.T) {
+	validate := func(tok string) (*User, error) {
+		if tok == "good" {
+			return &User{Email: "ola@nav.no", AZP: "my-copilot"}, nil
+		}
+		return nil, jwt.ErrTokenSignatureInvalid
+	}
+	h := Optional(BearerAuth(validate, nil))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if u, ok := UserFromContext(r.Context()); ok && u != nil {
+			_, _ = w.Write([]byte("user:" + u.Email))
+			return
+		}
+		_, _ = w.Write([]byte("anon"))
+	}))
+
+	// No Authorization header -> anonymous pass-through.
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/feedback", nil))
+	if rec.Code != http.StatusOK || rec.Body.String() != "anon" {
+		t.Fatalf("anonymous: got %d %q, want 200 anon", rec.Code, rec.Body.String())
+	}
+
+	// Valid Bearer token -> user in context.
+	reqGood := httptest.NewRequest(http.MethodPost, "/api/v1/feedback", nil)
+	reqGood.Header.Set("Authorization", "Bearer good")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, reqGood)
+	if rec.Code != http.StatusOK || rec.Body.String() != "user:ola@nav.no" {
+		t.Fatalf("valid token: got %d %q, want 200 user:ola@nav.no", rec.Code, rec.Body.String())
+	}
+
+	// Invalid Bearer token -> fails closed with 401.
+	reqBad := httptest.NewRequest(http.MethodPost, "/api/v1/feedback", nil)
+	reqBad.Header.Set("Authorization", "Bearer bad")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, reqBad)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("invalid token: got %d, want 401", rec.Code)
+	}
+
+	// Empty-but-present Authorization header -> fails closed with 401 (never anonymous).
+	reqEmpty := httptest.NewRequest(http.MethodPost, "/api/v1/feedback", nil)
+	reqEmpty.Header.Set("Authorization", "")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, reqEmpty)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("empty Authorization header: got %d, want 401", rec.Code)
+	}
+}
+
+func TestUserFromClaimsSubAndOID(t *testing.T) {
+	u := userFromClaims("my-copilot", jwt.MapClaims{
+		"sub": "pair-sub-123",
+		"oid": "obj-oid-456",
+	})
+	if u.Sub != "pair-sub-123" || u.OID != "obj-oid-456" {
+		t.Fatalf("got sub=%q oid=%q, want pair-sub-123 / obj-oid-456", u.Sub, u.OID)
+	}
+}

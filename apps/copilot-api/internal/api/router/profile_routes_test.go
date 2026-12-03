@@ -39,7 +39,7 @@ func TestProfileAndBudgetAliasRoutesReachHandlers(t *testing.T) {
 		t.Fatal(err)
 	}
 	chain := auth.NewIdentityResolverChain(stubEmailResolver{})
-	h := router.API(cfg, nil, nil, nil, nil, chain, raise)
+	h := router.API(cfg, nil, nil, nil, nil, chain, raise, nil)
 
 	do := func(method, path, body string) (int, map[string]any) {
 		t.Helper()
@@ -92,7 +92,7 @@ func TestProfileAndBudgetAliasRoutesReachHandlers(t *testing.T) {
 func TestProfileRoutesNilRaiseReturns503(t *testing.T) {
 	cfg := &config.Config{BudgetTimeZone: "Europe/Oslo", BudgetDefaultUSD: 150}
 	chain := auth.NewIdentityResolverChain(stubEmailResolver{})
-	h := router.API(cfg, nil, nil, nil, nil, chain, nil)
+	h := router.API(cfg, nil, nil, nil, nil, chain, nil, nil)
 
 	for _, tc := range []struct {
 		method string
