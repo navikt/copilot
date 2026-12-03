@@ -1,0 +1,49 @@
+ $ Shell Read file and project info 23 lines…
+   cat -n src/app/komponenter/StatusPanel.tsx; ls; cat package.json 2>/dev/null | head -40
+
+Jeg gikk gjennom filen. Den har tre blokkere: et klikkbart element som ikke kan brukes med tastatur, en sletteknapp uten tilgjengelig navn, og en manglende `"use client"`. `mise check` ble ikke kjørt fordi repoet ikke har `package.json` eller mise-oppsett, så lint og typesjekk gjenstår.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|-----|-------|-----------|---------|
+| `StatusPanel.tsx` | 1 | 🔴 | `useState` brukes uten `"use client"`. Siden fila ligger under `src/app/`, regnes den som Server Component, og bygget feiler. |
+| `StatusPanel.tsx` | 8 | 🔴 | En `<div onClick>` kan ikke nås med tastatur og har ingen rolle eller tilstand. `outline: "none"` fjerner i tillegg fokusmarkeringen (WCAG 2.1.1 og 2.4.7). |
+| `StatusPanel.tsx` | 14–16 | 🔴 | Ikonknappen har ikke noe tilgjengelig navn, så skjermleseren sier bare «knapp». Den sletter, men spør ikke om bekreftelse. |
+| `StatusPanel.tsx` | 11 | 🟡 | `tabIndex={5}` gjør tabrekkefølgen uforutsigbar. En statustekst skal ikke kunne få fokus. |
+| `StatusPanel.tsx` | 11 | 🟡 | Statusen vises bare med farge (WCAG 1.4.1). Hardkodet `red` og `green` har heller ikke garantert kontrast. |
+| `StatusPanel.tsx` | 4 | 🟡 | Props mangler typer, så de blir implisitt `any`. |
+| `StatusPanel.tsx` | 5–10 | 🟡 | `apen` endres, men styrer ingenting, så panelet viser aldri detaljer. |
+| `StatusPanel.tsx` | 7 | 💭 | Tailwind-klassene `p-4 mx-8` kan byttes til `Box` med spacing-tokens hvis repoet krever det. |
+
+### Detaljer
+Bruk Aksel-komponenter, siden de har tastaturstøtte og ARIA innebygd:
+
+```tsx
+"use client";
+import { Button, ExpansionCard, Tag } from "@navikt/ds-react";
+import { TrashIcon } from "@navikt/aksel-icons";
+
+type Props = { status: "ok" | "feil"; onSlett: () => void };
+
+export function StatusPanel({ status, onSlett }: Props) {
+  return (
+    <ExpansionCard aria-label="Status">
+      <ExpansionCard.Header>
+        <Tag variant={status === "feil" ? "error" : "success"}>
+          {status === "feil" ? "Feil" : "OK"}
+        </Tag>
+      </ExpansionCard.Header>
+      <ExpansionCard.Content>…</ExpansionCard.Content>
+      <Button variant="tertiary" icon={<TrashIcon aria-hidden />} onClick={onSlett}>
+        Slett
+      </Button>
+    </ExpansionCard>
+  );
+}
+```
+
+`ExpansionCard` erstatter den klikkbare diven og løser både tastaturstøtte og ekspandert tilstand. `Tag` viser statusen med tekst og ikke bare farge.
+
+Jeg har ikke sjekket Aksel-API-ene mot installert versjon, fordi repoet ikke har `package.json`.
+

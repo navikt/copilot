@@ -1,0 +1,19 @@
+ $ Shell Read file 63 lines…
+   cat -n src/main/kotlin/no/nav/demo/sak/SakService.kt; ls; which mise
+
+ $ Shell Run mise check 10 lines…
+   ls -a; mise check 2>&1 | tail -5
+
+### Oppsummering
+Jeg fant ingen blokkere i filen. SQL-spørringen er parameterisert. Fødselsnummeret hentes fra `pid` i TokenX-tokenet, så brukeren får bare sine egne saker, og eierskapet til ressursen er dermed sjekket. Fødselsnummeret blir maskert helt i loggen. `mise check` kunne ikke kjøres fordi repoet ikke har definert noen mise-tasks.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|------|------|------|------|
+| `SakService.kt` | 40–42 | 🟡 | Feilen logges og kastes videre. Den blir trolig logget på nytt lenger opp (Ktor StatusPages), og stack trace forsvinner fra denne linjen. Det gir to logglinjer for samme feil. Velg enten å logge eller å kaste videre. |
+| `SakService.kt` | 36–44 | 🟡 | Det finnes ingen tester for `sakerFor` eller ruten, for eksempel 401 når `pid` mangler og at maskeringen virker. |
+| `SakService.kt` | 50 | 🟡 | `pid` brukes uten formatvalidering. Det er ingen risiko for injeksjon, men en validering av 11 sifre ved grensen fanger feilkonfigurerte tokens tidlig. |
+| `SakService.kt` | 22, 47 | 💭 | Repository, service og rute ligger i samme fil. Det er lettere å holde lagdelingen ryddig med én fil per lag. |
+| `SakService.kt` | 20 | 💭 | `maskert()` gir alltid `***********` og har ingen nytte for feilsøking. Fjern argumentet, eller logg en ikke-personlig ID i stedet. |
+

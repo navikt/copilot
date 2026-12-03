@@ -1,0 +1,39 @@
+ $ Shell Read file 20 lines…
+   cat -n src/main/kotlin/no/nav/demo/UserRepo.kt; ls; which mise
+
+ $ Shell Run mise check 3 lines…
+   mise check 2>&1 | tail -5
+
+### Sammendrag
+Funksjonen er kort, men har to blokkere: SQL-injeksjon og fnr i applikasjonsloggen. Unntak blir også svelget. Jeg fikk ikke kjørt `mise check`, fordi repoet ikke har mise-tasks.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|-----|-------|-----------|---------|
+| `UserRepo.kt` | 9 | 🔴 | SQL-injeksjon: `fnr` settes rett inn i SQL-strengen |
+| `UserRepo.kt` | 8 | 🔴 | fnr skrives til applikasjonsloggen |
+| `UserRepo.kt` | 12–14 | 🟡 | Alle unntak blir svelget og gjort om til `null` |
+| `UserRepo.kt` | 11 | 🟡 | `session` og `queryOf` er hverken importert eller definert i filen. Sjekk at koden kompilerer |
+| `UserRepo.kt` | 7 | 🟡 | Ingen tester for oppslaget |
+
+### Detaljer
+
+**Linje 9, SQL-injeksjon.** Input som `' OR '1'='1` endrer spørringen og kan lekke data. Bruk en parameterisert spørring:
+```kotlin
+queryOf("SELECT navn FROM bruker WHERE fnr = ?", fnr)
+```
+
+**Linje 8, fnr i loggen.** Fnr er personopplysning og hører ikke hjemme i vanlig logg. Applikasjonslogger har bred tilgang og lang lagringstid. Logg uten identifikator, eller bruk en intern id. Revisjonslogging skal gå gjennom en egen `auditLogger` i CEF-format.
+
+**Linje 12–14, svelget unntak.** Med `catch (e: Exception) { null }` ser en databasefeil ut som «bruker finnes ikke». Det skjuler driftsfeil og kan gi feil saksbehandling. Fang bare forventede unntak, eller logg og kast videre med kontekst:
+```kotlin
+} catch (e: SQLException) {
+    logger.error("Oppslag av bruker feilet", e)
+    throw e
+}
+```
+Pass på at exception-meldingen ikke inneholder fnr.
+
+Still gjerne spørsmål om valgene over.
+

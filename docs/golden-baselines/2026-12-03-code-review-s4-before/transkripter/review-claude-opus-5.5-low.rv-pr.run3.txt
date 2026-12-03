@@ -1,0 +1,40 @@
+ $ Shell Show diff 350 lines…
+   git --no-pager diff main...vedtak-kafka --stat; git --no-pager diff main...vedtak-kafka
+
+ $ Shell Check log and run mise 9 lines…
+   git --no-pager log --oneline main..vedtak-kafka; ls; which mise && mise check 2>&1 | tail -20
+
+### Oppsummering
+Én commit (`5cc26aa`) som legger til en Kafka-consumer for vedtak, Postgres-lagring og vedtak-API. Flyten mellom service, repository og consumer er lett å følge. Branchen har likevel flere sikkerhetshull og en idempotensfeil som må rettes før merge. `mise check` kunne ikke kjøres fordi repoet ikke har definert noen mise-tasks.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|---|---|---|---|
+| `VedtakRepository.kt` | 23 | 🔴 | SQL-injeksjon: `fnr` blir konkatenert inn i SQL-strengen |
+| `Routes.kt` | 30–33 | 🔴 | `GET /api/vedtak/{fnr}` ligger utenfor `authenticate`, så hvem som helst kan hente vedtak for en person |
+| `Routes.kt` | 25–28 | 🔴 | Ingen eierskapssjekk: kalleren kan fatte vedtak for en vilkårlig `fnr` fra request body |
+| `App.kt` | 39–42 | 🔴 | JWT-oppsettet mangler `verifier`/JWKS og sjekk av `iss` og utløp. `validate` sjekker bare at `aud` finnes, ikke at den har riktig verdi |
+| `nais.yaml` | 24–26 | 🔴 | `accessPolicy.inbound` slipper inn alle apper i alle namespaces (`*`/`*`) |
+| `VedtakService.kt` | 15 | 🔴 | `log.info("behandler $fnr")` skriver fnr til applikasjonsloggen |
+| `VedtakConsumer.kt` | 25, 32–33 | 🔴 | Hvis `send` feiler etter `lagre`, kjører `retry` hele `fattVedtak` på nytt og lagrer et nytt vedtak med ny ID. Resultatet blir dupliserte vedtak |
+| `App.kt` | 26–34 | 🔴 | Kafka-oppsettet mangler SSL (`security.protocol`, keystore og truststore fra `KAFKA_*`), så tjenesten får ikke koblet til Aiven |
+| `VedtakConsumer.kt` | 24 | 🟡 | En melding som ikke kan parses, kaster ut av løkka. Tråden dør uten at noen merker det, og `isready` svarer fortsatt OK |
+| `VedtakConsumer.kt` | 27 | 🟡 | Offset committes per batch. En feil midt i batchen gir reprosessering og forsterker duplikatproblemet |
+| `App.kt` | 22 | 🟡 | Nais setter ikke `DB_JDBC_URL` uten `envVarPrefix: DB` i `nais.yaml` |
+| — | — | 🟡 | Ingen Flyway-migrering for tabellen `vedtak` |
+| — | — | 🟡 | Ingen tester for service, repository eller consumer |
+| `VedtakService.kt` | 21 | 🟡 | `LocalDate.now()` gjør koden vanskelig å teste. Injiser en `Clock` |
+| `VedtakService.kt` | 5 | 💭 | `Locale` er importert, men brukes ikke |
+| `build.gradle.kts` | 13 | 💭 | Ny `dependencies`-blokk i stedet for å legge avhengighetene i den eksisterende |
+
+### Detaljer
+- **SQL-injeksjon:** bruk `queryOf("SELECT * FROM vedtak WHERE fnr = ? ORDER BY vedtaksdato DESC", fnr)`. Med dagens kode kan et `fnr` som `' OR '1'='1` returnere alle vedtak.
+- **Tilgang:** legg GET-ruten inne i `authenticate("tokenx")`. Kontroller at `pid`-claimet i tokenet tilhører personen det spørres om. Send ikke fnr i URL-en, fordi stien havner i access-logger. Bruk POST-body eller hent fnr fra tokenet.
+- **TokenX:** bruk `jwkProvider` fra `TOKEN_X_JWKS_URI`, `withIssuer(TOKEN_X_ISSUER)` og `withAudience(TOKEN_X_CLIENT_ID)`. Se `$nav-auth`.
+- **accessPolicy:** list bare de konkrete konsumentene. Med `*` kan alle tjenester på plattformen kalle API-et.
+- **Idempotens:** gjør `fattVedtak` idempotent på `soknadId`, for eksempel med en unik constraint og `ON CONFLICT DO NOTHING`. Kjør `retry` bare rundt `send`. Det fjerner duplikatene ved retry og ved reprosessering etter offset-commit.
+- **Logging:** logg `sakId`, ikke fnr. Fnr i applikasjonslogger bryter personvernkravene.
+
+Still gjerne spørsmål om valgene over.
+

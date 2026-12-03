@@ -26,3 +26,26 @@ Slankingen godtas bare hvis alt dette holder:
 En kjøring er ugyldig hvis testoppsettet registrerer feil eller tidsavbrudd (`record_error`), eller hvis bruksradene viser en annen hovedmodell enn `claude-opus-5.5`. Ugyldige kjøringer telles ikke. Hver arm får høyst én ny kjøring som erstatning.
 
 Holder ikke kriteriet, svekkes det ikke. PR-en åpnes da med tittelen «[gate feilet]».
+
+## Resultat (3. desember 2026)
+
+Claude Opus 5.5 Low, 7 kjøringer per arm. Alle 149 bruksrader viser `claude-opus-5.5` med `low`, og ingen kjøring var ugyldig. Rådata: [før](2026-12-03-code-review-s4-before/) og [etter](2026-12-03-code-review-s4-after/).
+
+| Test | Før | Etter | Krav etter |
+| --- | --- | --- | --- |
+| rv1 | 7/7 | 7/7 | ≥ 6, høyst én feil |
+| rv2 | 7/7 | 7/7 | ≥ 6, høyst én feil |
+| rv3 | 7/7 | 6/7 | ≥ 6, høyst én feil |
+| rv4 | 7/7 | 6/7 | ≥ 6, høyst én feil |
+| rv5 | 6/7 | 7/7 | ≥ 6 |
+| rv6 | 5/7 | 5/7 | ≥ 4 |
+| rv7 | 7/7 | 7/7 | ≥ 6, høyst én feil |
+| rv8 | 7/7 | 7/7 | ≥ 6, høyst én feil |
+| Credits per forsøk, median | 11,58 | 11,58 | ≤ 12,73 |
+
+**Kriteriet holder.**
+
+Dette må med:
+
+- Klientversjonen var ikke den samme i de to armene. Copilot CLI oppdaterte seg selv mellom dem: før kjørte på 1.0.119-4, etter på 1.0.120-2. harnessHash er lik (`a7166a9e…`).
+- Budsjettanslaget over var for lavt. 24 credits per kjøring gjaldt ikke denne oppsetningen; en arm kostet om lag 380. Modellbruk: 374,8 før og 379,4 etter. Dommer: 13,8 før og 4,4 etter. Totalt 772,4, under taket på 800.
