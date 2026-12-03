@@ -542,7 +542,22 @@ func (s *DB) Reject(ctx context.Context, actor, name string, version int, reason
 	return tx.Commit(ctx)
 }
 
-// GetApprovedEntries is the reader's EntryLoader: approved rows with updated_at.
+// CheckRegistryReadAccess verifies SELECT privileges without reading rows.
+func (s *DB) CheckRegistryReadAccess(ctx context.Context) error {
+	if _, err := s.pool.Exec(ctx, "SELECT name, entry, updated_at, status FROM registry_entries LIMIT 0"); err != nil {
+		return fmt.Errorf("runtime role cannot read registry_entries: %w", err)
+	}
+	return nil
+}
+
+// DBEntry is an approved entry from the legacy write API database.
+type DBEntry struct {
+	Name      string
+	Entry     []byte
+	UpdatedAt time.Time
+}
+
+// GetApprovedEntries returns approved rows from the legacy write API database.
 func (s *DB) GetApprovedEntries(ctx context.Context) ([]DBEntry, error) {
 	rows, err := s.pool.Query(ctx, "SELECT name, entry, updated_at FROM registry_entries WHERE status = 'approved' ORDER BY name")
 	if err != nil {

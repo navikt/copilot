@@ -12,7 +12,6 @@ RUN go mod download
 
 COPY *.go ./
 COPY internal ./internal
-COPY allowlist.json ./
 
 RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o main .
 
@@ -21,7 +20,6 @@ FROM gcr.io/distroless/static-debian12:nonroot
 WORKDIR /app
 
 COPY --from=builder /app/main .
-COPY --from=builder /app/allowlist.json .
 
 EXPOSE 8080
 

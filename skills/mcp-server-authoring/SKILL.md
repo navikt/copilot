@@ -54,9 +54,9 @@ Checklist:
 
 ## Registry and gateway route
 
-- Registry: add an entry to `apps/mcp-registry/allowlist.json`. The `name` (e.g. `io.github.navikt/kodeverk`) must not contain the transport.
-- Gateway: add a route to `apps/fleet-gateway/pilot-routes.prod.yaml` (and dev) with an explicit `tools:` list. Only the operator uses `passAllTools`. `tools` in the route and in the registry must match.
-- Network: the route alone does not make the server reachable. Add the server to `outbound_rules` in `apps/fleet-gateway/.nais/dev-gcp.yaml` and `.nais/prod-gcp.yaml` (`application`, plus `namespace` when the server is outside `copilot`).
+- Registry: add the registry entry in Fleet (`/fleet`). The `name` (e.g. `io.github.navikt/kodeverk`) must not contain the transport.
+- Gateway: register the route in Fleet with an explicit tool list. If you set `spec.registry.tools` through the API, keep it in sync with `spec.allowedTools`. Only the operator uses `passAllTools`.
+- Network: allow `fleet-gateway` from the `copilot` namespace in the server's `accessPolicy.inbound`.
 
 ## Further reading
 

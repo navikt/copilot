@@ -86,6 +86,9 @@ func TestStore_RealPostgres_LifecycleAndRequirements(t *testing.T) {
 	if store == nil {
 		return
 	}
+	if err := store.CheckRegistryReadAccess(t.Context()); err != nil {
+		t.Fatalf("checking read access on the empty registry: %v", err)
+	}
 
 	cfg := &Config{AdminGroupID: testAdminGroup, AllowedWriteAZP: []string{testWriterAZP}}
 	introspect := testFakeIntrospect()

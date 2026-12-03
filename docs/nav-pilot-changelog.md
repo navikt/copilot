@@ -1246,7 +1246,7 @@ Protokollen ligger i `docs/nav-pilot-benchmark-og-beslutninger-2026-08.md`, fore
 
 ## 2026-08-20
 
-- **IntelliJ MCP-server oppdatert til 2026.2.1** i `apps/mcp-registry/allowlist.json` (#430).
+- **IntelliJ MCP-server oppdatert til 2026.2.1** i MCP-registeret (#430).
 
 ## 2026-08-17
 

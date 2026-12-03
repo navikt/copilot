@@ -140,13 +140,11 @@ jobs:
               - 'apps/fleet-control/**'
               # The seed tests read these files.
               - 'apps/fleet-gateway/pilot-routes.*.yaml'
-              - 'apps/mcp-registry/allowlist.json'
               - '.github/workflows/fleet-control.yaml'
               - '.github/workflows/mise-build-deploy-nais.yaml'
               - '.github/workflows/ci.yaml'
             fleet-gateway:
               - 'apps/fleet-gateway/**'
-              - 'apps/mcp-registry/allowlist.json'
               # TestProdRouteToolsExist reads these servers' tool lists (#2447).
               - 'apps/mcp-onboarding/**'
               - 'apps/mcp-kodeverk/**'
@@ -270,7 +268,6 @@ jobs:
             # to ki-utvikling.nav.no, and the MCP ids it checks ?item= against.
             link-guard:
               - 'apps/my-copilot/**'
-              - 'apps/mcp-registry/allowlist.json'
               - '**/*.md'
               - 'cli/**/*.go'
               - 'scripts/**'

@@ -26,11 +26,6 @@ var (
 		Help: "Total number of server lookups by server name and result.",
 	}, []string{"server", "result"})
 
-	registryDBEntriesDroppedTotal = promauto.NewCounterVec(prometheus.CounterOpts{
-		Name: "registry_db_entries_dropped_total",
-		Help: "Database entries dropped at reload, by reason (collision, invalid, parse).",
-	}, []string{"reason"})
-
 	registryWritesTotal = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "registry_writes_total",
 		Help: "Total number of registry write operations.",
@@ -43,13 +38,8 @@ var (
 
 	fleetControlSnapshotAge = promauto.NewGauge(prometheus.GaugeOpts{
 		Name: "registry_fleet_control_snapshot_age_seconds",
-		Help: "Seconds since the last good fleet-control registry snapshot (or since start). Stays 0 with REGISTRY_SOURCE=git.",
+		Help: "Seconds since the last good fleet-control registry snapshot (or since start).",
 	})
-
-	fleetControlShadowDiff = promauto.NewGaugeVec(prometheus.GaugeOpts{
-		Name: "registry_fleet_control_shadow_diff",
-		Help: "REGISTRY_SOURCE=shadow: server names only in allowlist.json (only_allowlist) or only in the fleet-control snapshot (only_fleet_control).",
-	}, []string{"side"})
 )
 
 var knownPaths = map[string]bool{
@@ -92,10 +82,6 @@ func recordHTTPMetrics(method, path string, statusCode int, duration time.Durati
 
 func recordServerLookup(server, result string) {
 	registryServerLookupsTotal.WithLabelValues(server, result).Inc()
-}
-
-func recordDBDropped(reason string) {
-	registryDBEntriesDroppedTotal.WithLabelValues(reason).Inc()
 }
 
 func recordWriteMetric(action, status string) {

@@ -1,0 +1,436 @@
+{
+  "servers": [
+    {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "io.github.nais/nais-mcp",
+      "owner": "nais",
+      "title": "Nais",
+      "description": "Les kontekst fra Nais-plattformen via Nais CLI på maskinen din, kjørt av cplt.",
+      "version": "6.6.1",
+      "status": "active",
+      "setupInstructions": [
+        {
+          "title": "Installer Nais CLI og slå på serveren",
+          "description": "Installer Nais CLI fra https://github.com/nais/cli. nav-pilot mcp enable skriver en spesifikasjon for cplt og spør om du vil logge inn med nais login -n. Under cplt kjører serveren utenfor sandkassen med innloggingen din, og bare lesende verktøy er på. Uten cplt slår nav-pilot ikke på serveren. Ingen token skal legges i MCP-konfigurasjonen.",
+          "commands": [
+            "nav-pilot mcp enable io.github.nais/nais-mcp"
+          ]
+        }
+      ],
+      "_meta": {
+        "io.github.navikt/broker": {
+          "v": 1,
+          "credential": "nais-keychain",
+          "command": [
+            "nais",
+            "alpha",
+            "mcp",
+            "serve"
+          ],
+          "egressHosts": [
+            "auth.example.com",
+            "console.example.com"
+          ],
+          "tools": {
+            "classes": {
+              "get_nais_context": "read",
+              "execute_graphql": "read",
+              "validate_graphql": "read",
+              "schema_list_types": "read",
+              "schema_get_type": "read",
+              "schema_list_queries": "read",
+              "schema_list_mutations": "read",
+              "schema_get_field": "read",
+              "schema_get_enum": "read",
+              "schema_search": "read",
+              "schema_get_implementors": "read",
+              "schema_get_union_types": "read"
+            }
+          },
+          "argChecks": {
+            "execute_graphql": "graphql-read-only"
+          },
+          "login": {
+            "run": "nais login -n"
+          }
+        }
+      },
+      "tools": [
+        "get_nais_context",
+        "execute_graphql",
+        "validate_graphql",
+        "schema_list_types",
+        "schema_get_type",
+        "schema_list_queries",
+        "schema_list_mutations",
+        "schema_get_field",
+        "schema_get_enum",
+        "schema_search",
+        "schema_get_implementors",
+        "schema_get_union_types"
+      ],
+      "tags": [
+        "nav-internal",
+        "nais",
+        "developer-tools"
+      ]
+    },
+    {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "io.github.navikt/github-mcp",
+      "owner": "copilot",
+      "title": "GitHub",
+      "description": "Bruk repoer, issues og pull requests på GitHub via et sikkert API.",
+      "version": "1.0.0",
+      "status": "active",
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://api.githubcopilot.com/mcp/",
+          "headers": [
+            {
+              "name": "X-MCP-Readonly",
+              "value": "true",
+              "description": "Read-only tools only, per the approval"
+            },
+            {
+              "name": "X-MCP-Lockdown",
+              "value": "true",
+              "description": "Lockdown mode, per the approval"
+            }
+          ]
+        },
+        {
+          "type": "streamable-http",
+          "url": "https://api.githubcopilot.com/mcp/readonly",
+          "headers": [
+            {
+              "name": "X-MCP-Readonly",
+              "value": "true",
+              "description": "Read-only tools only, per the approval"
+            },
+            {
+              "name": "X-MCP-Lockdown",
+              "value": "true",
+              "description": "Lockdown mode, per the approval"
+            }
+          ]
+        }
+      ],
+      "tools": [
+        "get_file_contents",
+        "search_repositories",
+        "issue_read",
+        "list_issues",
+        "pull_request_read",
+        "list_pull_requests",
+        "search_code",
+        "get_commit",
+        "list_commits",
+        "list_branches"
+      ],
+      "tags": [
+        "developer-tools",
+        "version-control",
+        "github"
+      ]
+    },
+    {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "io.github.navikt/mcp-onboarding",
+      "owner": "copilot",
+      "title": "Nav onboarding",
+      "description": "Finn Copilot-tilpasninger fra Nav, vurder om repoene er klare for agenter og lag AGENTS.md for dem.",
+      "version": "1.0.0",
+      "status": "active",
+      "tools": [
+        "hello_world",
+        "greet",
+        "whoami",
+        "echo",
+        "get_time",
+        "search_customizations",
+        "list_agents",
+        "list_instructions",
+        "list_prompts",
+        "list_skills",
+        "get_installation_guide",
+        "check_agent_readiness",
+        "suggest_customizations",
+        "generate_agents_md",
+        "generate_setup_steps",
+        "team_readiness"
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://fleet-gateway.{{domain_internal}}/mcp/copilot/onboarding"
+        }
+      ],
+      "tags": [
+        "developer-tools",
+        "onboarding",
+        "nav-internal"
+      ]
+    },
+    {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "io.github.navikt/kodeverk",
+      "owner": "copilot",
+      "title": "Felles kodeverk",
+      "description": "Navs felles kodeverk (referansedata, kun lesing) via gatewayen med Nav-innlogging.",
+      "version": "1.0.0",
+      "status": "active",
+      "protocolVersions": [
+        "2026-07-28",
+        "2025-11-25",
+        "2025-06-18",
+        "2025-03-26",
+        "2024-11-05"
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://fleet-gateway.{{domain_internal}}/mcp/copilot/kodeverk"
+        }
+      ],
+      "tools": [
+        "list_kodeverk",
+        "get_kodeverk_koder",
+        "get_kodeverk_betydninger",
+        "list_hierarkier",
+        "get_hierarki_noder",
+        "search_kodeverk"
+      ],
+      "tags": [
+        "kodeverk",
+        "reference-data",
+        "nav-internal",
+        "gateway"
+      ]
+    },
+    {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "com.figma/figma-mcp",
+      "owner": "copilot",
+      "title": "Figma",
+      "description": "Hent designkontekst fra Figma inn i kodingen og lag kode fra design.",
+      "version": "1.0.0",
+      "status": "active",
+      "toolRisk": {
+        "generate_diagram": "external",
+        "generate_figma_design": "external",
+        "use_figma": "external",
+        "create_new_file": "external",
+        "add_code_connect_map": "external",
+        "send_code_connect_mappings": "external",
+        "html_to_figma": "external",
+        "send_code_to_figma": "external",
+        "upload_assets": "external",
+        "generate_image": "external"
+      },
+      "sandboxHosts": [
+        "api.figma.com"
+      ],
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://mcp.figma.com/mcp"
+        }
+      ],
+      "tools": [
+        "get_design_context",
+        "get_screenshot",
+        "get_metadata",
+        "get_figjam",
+        "generate_diagram",
+        "generate_figma_design",
+        "use_figma",
+        "create_new_file",
+        "add_code_connect_map",
+        "send_code_connect_mappings",
+        "html_to_figma",
+        "send_code_to_figma",
+        "upload_assets",
+        "generate_image"
+      ],
+      "tags": [
+        "design",
+        "frontend",
+        "figma"
+      ]
+    },
+    {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "com.microsoft/playwright-mcp",
+      "owner": "copilot",
+      "title": "Playwright",
+      "description": "Nettleserautomatisering for testing av brukergrensesnitt og feilsøking, med nettverkskontroll.",
+      "version": "0.0.80",
+      "status": "active",
+      "toolRisk": {
+        "browser_click": "external",
+        "browser_type": "external",
+        "browser_fill_form": "external",
+        "browser_select_option": "external",
+        "browser_press_key": "external",
+        "browser_drag": "external",
+        "browser_drop": "external",
+        "browser_handle_dialog": "external",
+        "browser_evaluate": "external",
+        "browser_run_code_unsafe": "external",
+        "browser_file_upload": "external"
+      },
+      "setupInstructions": [
+        {
+          "title": "Installer Chrome for Testing før første bruk",
+          "description": "Kjør kommandoen utenfor cplt. Den kjører den pinnede tredjepartspakken @playwright/mcp@0.0.80 utenfor cplt for å installere den Playwright-administrerte Chromium-nettleseren som oppskriften bruker.",
+          "commands": [
+            "pnpm dlx @playwright/mcp@0.0.80 install-browser chromium"
+          ]
+        },
+        {
+          "title": "Tillat nødvendig cache-kjøring i cplt",
+          "description": "allow_cache_exec pnpm/dlx autoriserer kjørbar kode hvor som helst under hele brukerens pnpm/dlx-cachetre, ikke bare denne Playwright-pakken eller dens deklarerte avhengigheter. allow_cache_exec ms-playwright autoriserer kjørbare nettleserartefakter under det valgte cachetreet. Aktiver dem bare når du aksepterer disse grensene for cache-kjøring.",
+          "commands": [
+            "cplt config set sandbox.allow_cache_exec ms-playwright",
+            "cplt config set sandbox.allow_cache_exec pnpm/dlx"
+          ]
+        },
+        {
+          "title": "Oppdater cplt før første browserkjøring",
+          "description": "En oppdatert cplt gir runtime-støtten fra navikt/cplt#263. Under det eksplisitte ms-playwright-unntaket setter cplt PLAYWRIGHT_MCP_SANDBOX=false i tråd med navikt/cplt#268, fordi Chromiums nestede sandkasse ikke kan kjøre inni cplt. Når den nestede sandkassen er slått av, er cplt den håndhevende sandkassegrensen; en kompromittert renderer får derfor Playwright-profilen til cplt i stedet for Chromiums smalere child-profil.",
+          "commands": [
+            "cplt update"
+          ]
+        }
+      ],
+      "packages": [
+        {
+          "registryType": "npm",
+          "identifier": "@playwright/mcp",
+          "version": "0.0.80",
+          "runtimeHint": "node",
+          "transport": {
+            "type": "stdio"
+          },
+          "packageArguments": [
+            {
+              "type": "named",
+              "name": "--isolated",
+              "description": "Run in isolated browser without persistent state"
+            },
+            {
+              "type": "named",
+              "name": "--browser",
+              "value": "chromium",
+              "description": "Use Playwright-managed Chrome for Testing (--browser chromium)"
+            },
+            {
+              "type": "named",
+              "name": "--blocked-origins",
+              "value": "*.intern.example.com;*.intern.dev.example.com;*.ansatt.example.com;*.ansatt.dev.example.com;*.ekstern.dev.example.com;*.example.org;*.example.net;*.example.com",
+              "description": "Defense-in-depth convenience filter for Nav domains, not a security boundary. Redirects are not covered; a security guarantee requires verified external network enforcement."
+            },
+            {
+              "type": "named",
+              "name": "--block-service-workers",
+              "description": "Prevent service worker interception of network requests"
+            }
+          ]
+        }
+      ],
+      "tools": [
+        "browser_click",
+        "browser_close",
+        "browser_console_messages",
+        "browser_drag",
+        "browser_drop",
+        "browser_evaluate",
+        "browser_file_upload",
+        "browser_fill_form",
+        "browser_find",
+        "browser_handle_dialog",
+        "browser_hover",
+        "browser_navigate",
+        "browser_navigate_back",
+        "browser_network_request",
+        "browser_network_requests",
+        "browser_press_key",
+        "browser_resize",
+        "browser_run_code_unsafe",
+        "browser_select_option",
+        "browser_snapshot",
+        "browser_take_screenshot",
+        "browser_type",
+        "browser_wait_for",
+        "browser_tabs"
+      ],
+      "tags": [
+        "testing",
+        "browser-automation",
+        "frontend"
+      ]
+    },
+    {
+      "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+      "name": "com.jetbrains/intellij",
+      "owner": "copilot",
+      "title": "IntelliJ",
+      "description": "Bruk kodeintelligens, inspeksjoner og refaktorering fra IntelliJ via MCP.",
+      "version": "2026.2.1",
+      "status": "active",
+      "remotes": [
+        {
+          "type": "sse",
+          "url": "http://127.0.0.1:64342/sse"
+        }
+      ],
+      "toolRisk": {
+        "reformat_file": "write",
+        "rename_refactoring": "write",
+        "create_new_file": "host-exec",
+        "apply_patch": "host-exec",
+        "build_project": "host-exec",
+        "execute_run_configuration": "host-exec",
+        "execute_terminal_command": "host-exec",
+        "execute_tool": "host-exec",
+        "execute_sql_query": "host-exec"
+      },
+      "tools": [
+        "get_symbol_info",
+        "get_file_problems",
+        "get_project_dependencies",
+        "get_project_modules",
+        "read_file",
+        "search_text",
+        "search_regex",
+        "search_file",
+        "search_symbol",
+        "analyze_calls",
+        "lint_files",
+        "list_directory_tree",
+        "get_all_open_file_paths",
+        "get_run_configurations",
+        "get_repositories",
+        "git_status",
+        "open_file_in_editor",
+        "reformat_file",
+        "rename_refactoring",
+        "create_new_file",
+        "apply_patch",
+        "build_project",
+        "execute_run_configuration",
+        "execute_terminal_command",
+        "execute_tool",
+        "execute_sql_query"
+      ],
+      "tags": [
+        "developer-tools",
+        "ide",
+        "jetbrains",
+        "code-intelligence"
+      ]
+    }
+  ]
+}
