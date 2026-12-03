@@ -39,7 +39,6 @@
     "agents": "agents",
     "skills": "skills",
     "instructions": "instructions",
-    "prompts": "prompts",
     "hooks": "hooks"
   }
 }
