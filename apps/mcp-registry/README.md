@@ -155,6 +155,8 @@ Names follow reverse-DNS with exactly one `/`:
 
 ## Adding Servers
 
+Servers behind fleet-gateway: set the registry entry (name, title, description, website, repository, tags, remotes) in `/fleet` when you register or edit the server. New access is approved by team copilot. Until the registry reads from fleet-control (#3302), `allowlist.json` is still the source, so use the steps below.
+
 1. Edit `allowlist.json`
 2. Run `mise run check` to validate
 3. Submit PR (requires security review)

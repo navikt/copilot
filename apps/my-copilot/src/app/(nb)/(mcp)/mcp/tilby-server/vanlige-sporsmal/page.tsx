@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 };
 
 const DOLLY_URL = "https://github.com/navikt/copilot/tree/main/apps/mcp-dolly";
-const SYNC_ISSUE_URL = "https://github.com/navikt/copilot/issues/2765";
+const SYNC_ISSUE_URL = "https://github.com/navikt/copilot/issues/3302";
 const DEV_FLEET = "https://ki-utvikling.ekstern.dev.nav.no/fleet";
 
 const TOC: TocItem[] = [
@@ -158,10 +158,12 @@ export default function FleetFaqPage() {
         </LinkableHeading>
         <Bullets>
           <li>
-            Be om en oppføring i MCP-registeret (PR til <code className={code}>apps/mcp-registry/allowlist.json</code>,
-            med samme verktøy og risiko som i /fleet). Senere hentes oppføringen automatisk fra Fleet (
+            Legg inn oppføringen i MCP-registeret under «Endre MCP-serveren» i /fleet: navn, tittel, beskrivelse,
+            nettside, repo, tagger og adresser. Team copilot godkjenner endringen. Inntil registeret leser fra Fleet er{" "}
+            <code className={code}>apps/mcp-registry/allowlist.json</code> fortsatt kilden, så oppføringen havner i
+            registeret først etter at kilden er byttet (
             <a href={SYNC_ISSUE_URL} className={linkClass}>
-              #2765
+              #3302
             </a>
             ).
           </li>

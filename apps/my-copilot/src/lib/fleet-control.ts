@@ -29,7 +29,19 @@ export type MCPServerSpec = {
   defaultRisk?: string;
   toolRisk?: Record<string, string>;
   rosRef?: string;
-  registry?: { version?: string; remotes?: { type?: string; url?: string }[] };
+  registry?: RegistryEntry;
+};
+
+/** The registry entry's fields the form edits; fleet-control keeps the rest (version, status, ...). */
+export type RegistryEntry = {
+  name?: string;
+  title?: string;
+  description?: string;
+  version?: string;
+  websiteUrl?: string;
+  repository?: { url?: string; source?: string };
+  tags?: string[];
+  remotes?: { type?: string; url?: string }[];
 };
 
 export type MCPServer = {

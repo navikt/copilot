@@ -16,10 +16,11 @@ import (
 // compared below; a field this file does not know is an escalation.
 var safeSpecFields = map[string]bool{"readme": true, "tools": true}
 
-// safeRegistryFields are registry text that does not change who can call
-// what. Any other registry key that changes (name, remotes, packages, ...)
-// is an escalation.
-var safeRegistryFields = map[string]bool{"description": true, "title": true, "version": true, "websiteUrl": true, "repository": true}
+// safeRegistryFields are registry keys whose change needs no approval: only
+// version, which teams do not edit. A registry entry becomes public text in
+// mcp-registry, so owner decision 2026-12-03 (#3330) is that every other
+// change (name, title, description, links, tags, remotes, ...) escalates.
+var safeRegistryFields = map[string]bool{"version": true}
 
 // Change is the result of Classify.
 type Change struct {

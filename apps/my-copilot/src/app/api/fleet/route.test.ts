@@ -335,11 +335,154 @@ describe("POST /api/fleet", () => {
     return JSON.parse(init.body).spec;
   };
 
-  it("sends the page's spec, and keeps registry from what fleet-control holds, never the client's", async () => {
-    expect(await editTo({ ...current.spec, readme: "new", registry: { version: "9.9.9" } })).toEqual({
+  const gw = "https://fleet-gateway.{{domain_internal}}/mcp/team-a/docs";
+  const entry = {
+    name: "no.nav.team-a/docs",
+    description: "Dokumenter.",
+    remotes: [{ type: "streamable-http", url: gw }],
+  };
+
+  it("leaves the held registry entry alone when the form sends none", async () => {
+    expect(await editTo({ ...current.spec, readme: "new", registry: undefined })).toEqual({
       ...current.spec,
       readme: "new",
     });
+  });
+
+  it("removes the held registry entry on an explicit null", async () => {
+    expect((await editTo({ ...current.spec, registry: null })).registry).toBeUndefined();
+  });
+
+  it("keeps held repository subfolder and remote objects when the form's values are unchanged", async () => {
+    const held = {
+      ...entry,
+      version: "1.0.0",
+      repository: { url: "https://github.com/a/b", source: "github", subfolder: "apps/docs" },
+      remotes: [
+        { type: "streamable-http", url: gw },
+        { type: "sse", url: "https://x.example.com/mcp", headers: [{ name: "X-Test" }] },
+      ],
+    };
+    fetch.mockResolvedValueOnce(Response.json({ ...current, spec: { ...current.spec, registry: held } }));
+    const form = {
+      ...entry,
+      repository: { url: "https://github.com/a/b" },
+      remotes: [{ url: "https://x.example.com/mcp" }],
+    };
+    expect((await post({ ...editForm, resourceVersion: "7", spec: { ...current.spec, registry: form } })).status).toBe(
+      200
+    );
+    expect(JSON.parse(fetch.mock.calls[1][1].body).spec.registry).toEqual(held);
+  });
+
+  it("builds the registry entry from the validated fields: keeps what the form does not edit, never the client's version or gateway address", async () => {
+    const sent = {
+      ...entry,
+      version: "9.9.9",
+      status: "deprecated",
+      title: " Docs ",
+      tags: ["a-b"],
+      remotes: [
+        { type: "streamable-http", url: "https://fleet-gateway.{{domain_internal}}/mcp/team-b/evil" },
+        { type: "sse", url: "https://x.example.com/mcp" },
+      ],
+    };
+    fetch.mockResolvedValueOnce(
+      Response.json({
+        ...current,
+        spec: { ...current.spec, registry: { version: "1.2.0", status: "active", title: "Gammel", tags: ["x"] } },
+      })
+    );
+    const res = await post({ ...editForm, resourceVersion: "7", spec: { ...current.spec, registry: sent } });
+    expect(res.status).toBe(200);
+    expect(JSON.parse(fetch.mock.calls[1][1].body).spec.registry).toEqual({
+      name: "no.nav.team-a/docs",
+      title: "Docs",
+      description: "Dokumenter.",
+      tags: ["a-b"],
+      version: "1.2.0",
+      status: "active",
+      remotes: [
+        { type: "streamable-http", url: gw },
+        { type: "streamable-http", url: "https://x.example.com/mcp" },
+      ],
+    });
+  });
+
+  it("keeps the held remote list when the addresses are unchanged, even in another order or with the same address twice", async () => {
+    const held = {
+      ...entry,
+      version: "1.0.0",
+      remotes: [
+        { type: "sse", url: "https://x.example.com/mcp" },
+        { type: "streamable-http", url: gw },
+        { type: "streamable-http", url: "https://x.example.com/mcp" },
+      ],
+    };
+    fetch.mockResolvedValueOnce(Response.json({ ...current, spec: { ...current.spec, registry: held } }));
+    const form = { ...entry, remotes: [{ url: "https://x.example.com/mcp" }] };
+    expect((await post({ ...editForm, resourceVersion: "7", spec: { ...current.spec, registry: form } })).status).toBe(
+      200
+    );
+    expect(JSON.parse(fetch.mock.calls[1][1].body).spec.registry.remotes).toEqual(held.remotes);
+  });
+
+  it("adding an address keeps the retained remotes as held, and builds only the new one", async () => {
+    const sse = { type: "sse", url: "https://x.example.com/mcp", headers: [{ name: "X-Test" }] };
+    const held = { ...entry, version: "1.0.0", remotes: [sse, { type: "streamable-http", url: gw }] };
+    fetch.mockResolvedValueOnce(Response.json({ ...current, spec: { ...current.spec, registry: held } }));
+    const form = { ...entry, remotes: [{ url: sse.url }, { url: "https://y.example.com/mcp" }] };
+    expect((await post({ ...editForm, resourceVersion: "7", spec: { ...current.spec, registry: form } })).status).toBe(
+      200
+    );
+    expect(JSON.parse(fetch.mock.calls[1][1].body).spec.registry.remotes).toEqual([
+      sse,
+      { type: "streamable-http", url: gw },
+      { type: "streamable-http", url: "https://y.example.com/mcp" },
+    ]);
+  });
+
+  it.each([{ remotes: "x" }, { tags: "x" }])(
+    "refuses a wrongly typed field %j instead of clearing it",
+    async (over) => {
+      expect(
+        (await post({ ...editForm, resourceVersion: "7", spec: { ...current.spec, registry: { ...entry, ...over } } }))
+          .status
+      ).toBe(400);
+      expect(fetch).not.toHaveBeenCalled();
+    }
+  );
+
+  it("refuses a new loopback address, and a remote without a string url", async () => {
+    const post400 = async (remotes: unknown[]) =>
+      (await post({ ...editForm, resourceVersion: "7", spec: { ...current.spec, registry: { ...entry, remotes } } }))
+        .status;
+    expect(await post400([{ url: 42 }])).toBe(400);
+    expect(fetch).not.toHaveBeenCalled();
+    fetch.mockResolvedValueOnce(Response.json(current));
+    expect(await post400([{ url: "HTTP://localhost:3000/mcp" }])).toBe(400);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a registry object without a name instead of treating it as a removal", async () => {
+    expect((await post({ ...editForm, resourceVersion: "7", spec: { ...current.spec, registry: {} } })).status).toBe(
+      400
+    );
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a description over 100 characters", { description: "x".repeat(101) }],
+    ["an http website", { websiteUrl: "http://x.example.com" }],
+    ["a bad tag", { tags: ["Bad Tag"] }],
+    ["a name without a slash", { name: "docs" }],
+    ["a remote that is not https", { remotes: [{ url: "http://x.example.com" }] }],
+    ["a registry that is not an object", "x"],
+    ["a remote on another port", { remotes: [{ url: "https://x.example.com:8443/mcp" }] }],
+  ])("refuses %s before any call", async (_, over) => {
+    const registry = typeof over === "string" ? over : { ...entry, ...over };
+    expect((await post({ ...editForm, resourceVersion: "7", spec: { ...current.spec, registry } })).status).toBe(400);
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("refuses a bad app name or a risk level for a tool that is not allowed, before any call", async () => {

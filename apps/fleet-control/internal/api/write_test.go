@@ -35,6 +35,7 @@ func TestValidateDraftRejectsHostileInput(t *testing.T) {
 	ok := map[string]string{
 		"route":            routeDraft,
 		"registry only":    `{"registry":{"name":"io.github.navikt/svc","description":"d","version":"1"}}`,
+		"registry tags":    `{"registry":{"name":"io.github.navikt/svc","description":"d","version":"1","title":"T","tags":["a-b","c"],"remotes":[{"url":"https://fleet-gateway.{{domain_internal}}/mcp/team-a/svc"}]},` + routeDraft[1:],
 		"route + registry": `{"registry":` + gw + `,` + routeDraft[1:],
 	}
 	for name, body := range ok {
@@ -66,6 +67,9 @@ func TestValidateDraftRejectsHostileInput(t *testing.T) {
 		"registry elsewhere":    `{"registry":{"name":"io.github.navikt/svc","description":"d","version":"1","remotes":[{"url":"https://fleet-gateway.{{domain_internal}}/mcp/team-b/svc"}]},` + routeDraft[1:],
 		"gateway without route": `{"registry":` + gw + `}`,
 		"route without gateway": `{"registry":{"name":"io.github.navikt/svc","description":"d","version":"1"},` + routeDraft[1:],
+		"registry bad tag":      `{"registry":{"name":"io.github.navikt/svc","description":"d","version":"1","tags":["Bad Tag"],"remotes":[{"url":"https://fleet-gateway.{{domain_internal}}/mcp/team-a/svc"}]},` + routeDraft[1:],
+		"registry dup tag":      `{"registry":{"name":"io.github.navikt/svc","description":"d","version":"1","tags":["a","a"],"remotes":[{"url":"https://fleet-gateway.{{domain_internal}}/mcp/team-a/svc"}]},` + routeDraft[1:],
+		"registry long title":   `{"registry":{"name":"io.github.navikt/svc","description":"d","version":"1","title":"` + strings.Repeat("x", 101) + `","remotes":[{"url":"https://fleet-gateway.{{domain_internal}}/mcp/team-a/svc"}]},` + routeDraft[1:],
 		"registry bad url":      `{"registry":{"name":"io.github.navikt/svc","description":"d","version":"1","websiteUrl":"http://x.example.com"},` + routeDraft[1:],
 	}
 	for name, body := range bad {
