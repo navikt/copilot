@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-03T12:07:19.917Z",
+  "generatedAt": "2026-12-03T12:07:30.167Z",
   "items": [
     {
       "id": "accessibility-agent",
@@ -1089,7 +1089,7 @@
       "filePath": "skills/flyway-migration/SKILL.md",
       "repoPath": "skills/flyway-migration/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/flyway-migration/SKILL.md",
-      "contentHash": "eb813285fe883d381a5461a8d89db81b2453ca79551feda3b13434a83f82b8e9",
+      "contentHash": "48969cfb45d589656c65a9924c489525d58ff28c796d0a14c88ba22027c147c8",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["database", "flyway", "sql", "migration"],
@@ -1690,7 +1690,7 @@
       "filePath": "skills/postgresql-review/SKILL.md",
       "repoPath": "skills/postgresql-review/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/postgresql-review/SKILL.md",
-      "contentHash": "e0be1ed731710952ea45e6bbdc64216317d68003a274ea1a6e69a3985e7b6e45",
+      "contentHash": "c80f3c1116a4c88832ffe99c5ffbdd2121b21d03c2a37f56f74d44f5844e00de",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["postgresql", "sql", "optimization", "review", "indexing"],

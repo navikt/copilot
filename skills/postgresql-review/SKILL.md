@@ -201,7 +201,7 @@ HikariDataSource().apply {
 -- Add column with default (PostgreSQL 11+ — instant, no rewrite)
 ALTER TABLE stor_tabell ADD COLUMN ny_kolonne BOOLEAN DEFAULT false;
 
--- Create index without locking the table (in its own migration)
+-- Create index without locking the table: own migration, no BEGIN/COMMIT, drop the invalid index on failure
 CREATE INDEX CONCURRENTLY idx_ny ON stor_tabell(ny_kolonne);
 
 -- Batch update (avoid long transaction)

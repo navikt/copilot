@@ -23,7 +23,7 @@ Examples:
 - `V1__create_users_table.sql`
 - `V2__add_email_to_users.sql`
 - `V3__create_payments_table.sql`
-- `V1.1__add_phone_to_users.sql`
+- `V1.1__add_phone_to_users.sql` (Flyway accepts dotted versions; Nav convention is sequential integers)
 
 ## Creating Tables
 
