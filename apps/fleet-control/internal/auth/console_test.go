@@ -257,10 +257,13 @@ func TestConsoleTeamsCacheBounded(t *testing.T) {
 	}
 }
 
-// Prod without a Console binding must start and fail lookups closed, not crash.
-func TestTeamsFromEnvUnboundOutsideDev(t *testing.T) {
+// No team source must start and fail lookups closed in every cluster, not crash or answer empty.
+func TestTeamsFromEnvUnbound(t *testing.T) {
 	t.Setenv("NAIS_SERVICE_ACCOUNT_TOKEN_PATH", "")
 	t.Setenv("FLEET_CONTROL_STATIC_TEAMS", "")
+	if d, err := TeamsFromEnv("dev-gcp"); err != nil || d != (UnboundTeams{}) {
+		t.Fatalf("dev without source: got %T, %v; want UnboundTeams", d, err)
+	}
 	d, err := TeamsFromEnv("prod-gcp")
 	if err != nil {
 		t.Fatal(err)
@@ -270,9 +273,6 @@ func TestTeamsFromEnvUnboundOutsideDev(t *testing.T) {
 	}
 	if _, err := d.Teams(context.Background(), "a@nav.no"); !errors.Is(err, errNoServiceAccount) {
 		t.Fatalf("Teams err = %v", err)
-	}
-	if d, _ := TeamsFromEnv("dev-gcp"); d == (UnboundTeams{}) {
-		t.Fatal("dev without binding: want empty static list, got unbound")
 	}
 }
 
