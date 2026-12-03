@@ -3,6 +3,7 @@ package bigquery
 import (
 	"bytes"
 	"context"
+	"log"
 	"log/slog"
 	"strings"
 	"testing"
@@ -24,8 +25,14 @@ func TestCachedUserMetricsKeyIgnoresCase(t *testing.T) {
 func TestCachedUserMetricsDebugLogOmitsLogin(t *testing.T) {
 	var logs bytes.Buffer
 	prev := slog.Default()
+	prevLogWriter := log.Writer()
+	prevLogFlags := log.Flags()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
-	t.Cleanup(func() { slog.SetDefault(prev) })
+	t.Cleanup(func() {
+		slog.SetDefault(prev)
+		log.SetOutput(prevLogWriter)
+		log.SetFlags(prevLogFlags)
+	})
 
 	c := NewCachedBigQueryClient(nil, time.Minute)
 	want := &UserMetricsSummary{}
