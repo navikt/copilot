@@ -6,7 +6,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/navikt/copilot/apps/copilot-api/internal/api/admin"
 	"github.com/navikt/copilot/apps/copilot-api/internal/auth"
 	bqstore "github.com/navikt/copilot/apps/copilot-api/internal/bigquery"
 	"github.com/navikt/copilot/apps/copilot-api/internal/budget"
@@ -66,6 +68,49 @@ func TestAdminRoutesGuarded(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestAdminBudgetPressure(t *testing.T) {
+	const group = "11111111-2222-3333-4444-555555555555"
+	t.Setenv(auth.AdminGroupEnv, group)
+	for _, tc := range []struct {
+		name string
+		data bqstore.BudgetPressure
+		want string
+	}{
+		{"small bands", bqstore.BudgetPressure{AsOf: "2026-12-03", Total: 5, Near: 4, Estimated: true},
+			`{"asOf":"2026-12-03","total":null,"near":null,"atOrOver":0,"estimated":true}`},
+		{"small at or over band", bqstore.BudgetPressure{AsOf: "2026-12-03", Total: 6, Near: 5, AtOrOver: 1},
+			`{"asOf":"2026-12-03","total":null,"near":5,"atOrOver":null,"estimated":false}`},
+		{"small near band", bqstore.BudgetPressure{AsOf: "2026-12-03", Total: 6, Near: 1, AtOrOver: 5},
+			`{"asOf":"2026-12-03","total":null,"near":null,"atOrOver":5,"estimated":false}`},
+		{"both bands visible", bqstore.BudgetPressure{AsOf: "2026-12-03", Total: 10, Near: 5, AtOrOver: 5},
+			`{"asOf":"2026-12-03","total":10,"near":5,"atOrOver":5,"estimated":false}`},
+		{"small total", bqstore.BudgetPressure{AsOf: "2026-12-03", Total: 1, AtOrOver: 1},
+			`{"asOf":"2026-12-03","total":null,"near":0,"atOrOver":null,"estimated":false}`},
+		{"no data", bqstore.BudgetPressure{},
+			`{"asOf":null,"total":0,"near":0,"atOrOver":0,"estimated":false}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bq := &adminQuerier{pressure: tc.data}
+			h := admin.New(admin.Deps{BQ: bq})
+			router := API(&config.Config{}, nil, h, nil, nil, nil, nil)
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/billing/budget-pressure?month=2026-12", nil)
+			req = req.WithContext(context.WithValue(req.Context(), auth.UserContextKey, &auth.User{Groups: []string{group}}))
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			body := strings.TrimSpace(rec.Body.String())
+			if rec.Code != http.StatusOK || body != tc.want {
+				t.Fatalf("got %d %s, want 200 %s", rec.Code, body, tc.want)
+			}
+			if rec.Header().Get("Cache-Control") != "no-store" {
+				t.Fatal("budget pressure response must be no-store")
+			}
+			if bq.pressureMonth != "2026-12" {
+				t.Fatalf("got query month %q, want 2026-12", bq.pressureMonth)
+			}
+		})
 	}
 }
 
@@ -167,10 +212,19 @@ func TestOldAdminPathsGone(t *testing.T) {
 // tests call; any other query panics on the nil embedded interface.
 type adminQuerier struct {
 	bqstore.BigQueryQuerier
-	anomalies []bqstore.Anomaly
+	anomalies     []bqstore.Anomaly
+	pressure      bqstore.BudgetPressure
+	pressureMonth string
+	monthlyCutoff time.Time
 }
 
-func (m *adminQuerier) GetAdminMonthlyOverview(_ context.Context, year int) (*bqstore.AdminMonthlyOverview, error) {
+func (m *adminQuerier) GetBudgetPressure(_ context.Context, month string) (bqstore.BudgetPressure, error) {
+	m.pressureMonth = month
+	return m.pressure, nil
+}
+
+func (m *adminQuerier) GetAdminMonthlyOverview(_ context.Context, year int, now time.Time) (*bqstore.AdminMonthlyOverview, error) {
+	m.monthlyCutoff = now
 	return &bqstore.AdminMonthlyOverview{Year: year}, nil
 }
 

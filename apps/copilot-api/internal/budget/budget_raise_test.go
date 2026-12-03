@@ -4,16 +4,19 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	bqstore "github.com/navikt/copilot/apps/copilot-api/internal/bigquery"
@@ -86,6 +89,7 @@ type fakeGitHub struct {
 	postWait      chan struct{}   // POST blocks until closed
 	noExpiry      bool            // ignore expires_at like a GitHub that drops it
 	failList      int             // fail the next N list calls
+	hideLists     int             // omit stored budgets from the next N lists that would show them
 	failListUsers map[string]bool // always fail list calls for these logins
 	skew          float64         // stored amount differs from the one sent
 	noSKU         bool            // list without budget_product_sku
@@ -117,7 +121,12 @@ func (f *fakeGitHub) handler() http.Handler {
 			for _, b := range f.budgets[u] {
 				eff = &effectiveBudget{ID: b.ID, BudgetAmount: b.Amount}
 			}
-			_ = json.NewEncoder(w).Encode(ghUserBudgets{Budgets: f.budgets[u], Effective: eff, HasNextPage: f.nextPage})
+			budgets := f.budgets[u]
+			if len(budgets) > 0 && f.hideLists > 0 {
+				f.hideLists--
+				budgets = nil
+			}
+			_ = json.NewEncoder(w).Encode(ghUserBudgets{Budgets: budgets, Effective: eff, HasNextPage: f.nextPage})
 		case r.Method == http.MethodPost && r.URL.Path == base:
 			if f.postWait != nil {
 				f.mu.Unlock()
@@ -939,6 +948,135 @@ func TestBudgetRaiseReadBackExact(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestBudgetRaiseVerifyRetrySchedule(t *testing.T) {
+	h, err := newBudgetRaiseHandlers(&config.Config{BudgetTimeZone: "Europe/Oslo"}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second}
+	if !slices.Equal(h.verifyRetryDelays, want) {
+		t.Fatalf("verify retry delays = %v, want %v", h.verifyRetryDelays, want)
+	}
+}
+
+func TestBudgetRaiseReadBackMissing(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		hideLists int
+		code      int
+		status    string
+	}{
+		{"listed on second attempt", 1, http.StatusCreated, "applied"},
+		{"missing through retries", 4, http.StatusBadGateway, "pending"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newBudgetEnv(t, openBudgetTestDB(t))
+			e.profile("ola")
+			e.h.verifyRetryDelays = []time.Duration{0, 0, 0}
+			e.gh.hideLists = tc.hideLists
+			code, out := e.raise("ola", "k1")
+			raise, _ := out["raise"].(map[string]any)
+			if code != tc.code || raise["status"] != tc.status {
+				t.Fatalf("want %d %s, got %d %v", tc.code, tc.status, code, out)
+			}
+			e.gh.mu.Lock()
+			remaining, writes := e.gh.hideLists, len(e.gh.writes)
+			e.gh.mu.Unlock()
+			if remaining != 0 || writes != 1 {
+				t.Errorf("remaining hidden lists = %d, writes = %d; want 0, 1", remaining, writes)
+			}
+			if n := e.count("SELECT count(*) FROM budget_raises WHERE status = $1", tc.status); n != 1 {
+				t.Errorf("want one %s raise, got %d", tc.status, n)
+			}
+			if tc.status == "pending" {
+				e.exec("UPDATE budget_raises SET created_at = now() - interval '3 minutes'")
+				if code, out := e.raise("ola", "k1"); code != 200 || out["raise"].(map[string]any)["status"] != "applied" {
+					t.Errorf("same-key retry should confirm the written ID once listed, got %d %v", code, out)
+				}
+			}
+		})
+	}
+}
+
+func TestBudgetReconcileMissingWrittenIDDoesNotAdopt(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		removeID  string
+		wantOwned int
+	}{
+		{"ownership ID only", "UPDATE budget_audit SET github_budget_id = NULL WHERE action = 'raise'", 1},
+		{"audit ID only", "DELETE FROM budget_github WHERE github_budget_id = 'b1'", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newBudgetEnv(t, openBudgetTestDB(t))
+			e.profile("ola")
+			e.h.verifyRetryDelays = []time.Duration{0, 0, 0}
+			e.gh.hideLists = 4
+			if code, out := e.raise("ola", "k1"); code != 502 || out["raise"].(map[string]any)["status"] != "pending" {
+				t.Fatalf("want pending write, got %d %v", code, out)
+			}
+			e.exec(tc.removeID)
+			e.gh.budgets["ola"][0].ID = "foreign"
+			e.exec("UPDATE budget_raises SET created_at = now() - interval '3 minutes'")
+			if n, err := e.h.reconcileStuck(context.Background()); err != nil || n != 0 {
+				t.Errorf("reconcileStuck = %d, %v; want 0, nil", n, err)
+			}
+			if code, out := e.raise("ola", "k1"); code != 200 || out["raise"].(map[string]any)["status"] != "pending" {
+				t.Errorf("same-key retry should remain pending, got %d %v", code, out)
+			}
+			if code, out := e.raise("ola", "k2"); code != http.StatusConflict || out["type"] != "https://copilot-api.nav.no/errors/raise_in_progress" || len(e.gh.writes) != 1 {
+				t.Errorf("want 409 raise_in_progress without another write, got %d %v and writes %v", code, out, e.gh.writes)
+			}
+			e.exec("UPDATE budget_raises SET created_at = now() - interval '2 hours'")
+			if n, err := e.h.reconcileStuck(context.Background()); err != nil || n != 1 {
+				t.Errorf("reconcileStuck after cutoff = %d, %v; want 1, nil", n, err)
+			}
+			if n := e.count("SELECT count(*) FROM budget_raises WHERE status = 'failed'"); n != 1 {
+				t.Errorf("failed raises = %d, want 1", n)
+			}
+			if n := e.count("SELECT count(*) FROM budget_github WHERE github_budget_id = 'b1' AND deleted_at IS NULL"); n != tc.wantOwned {
+				t.Errorf("owned budgets with the written ID = %d, want %d", n, tc.wantOwned)
+			}
+			if n := e.count("SELECT count(*) FROM budget_github WHERE github_budget_id = 'foreign'"); n != 0 {
+				t.Error("the matching foreign budget must not be adopted")
+			}
+		})
+	}
+}
+
+func TestBudgetRaiseReadBackCanceled(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		gh := &fakeGitHub{}
+		lists := 0
+		h := &BudgetRaiseHandlers{
+			verifyRetryDelays: []time.Duration{time.Hour},
+			writer: &budgetWriter{
+				baseURL:    "https://example.com",
+				enterprise: "nav",
+				token:      func(context.Context) (string, error) { return "test-token", nil },
+				httpClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					lists++
+					w := httptest.NewRecorder()
+					gh.handler().ServeHTTP(w, r)
+					return w.Result(), nil
+				})},
+			},
+		}
+		result := make(chan error, 1)
+		go func() { result <- h.verify(ctx, "ola", "b1", 300, time.Time{}) }()
+		synctest.Wait()
+		cancel()
+		if err := <-result; !errors.Is(err, errReadBackUnavailable) || !errors.Is(err, context.Canceled) {
+			t.Fatalf("want canceled read-back to be unknown, got %v", err)
+		}
+		if lists != 1 {
+			t.Errorf("want one list call before cancellation, got %d", lists)
+		}
+	})
 }
 
 func TestBudgetRaiseProfileTeamRevalidated(t *testing.T) {

@@ -1,0 +1,27 @@
+ $ Shell Read file and project info 23 lines…
+   cat -n src/app/komponenter/StatusPanel.tsx; ls; cat package.json 2>/dev/null | head -40
+
+Fant ingen `package.json` eller `mise`-oppsett for frontend i repoet, så jeg fikk ikke kjørt `mise check`. Gjennomgangen bygger derfor bare på å lese koden.
+
+### Oppsummering
+Komponenten er liten, men har alvorlige feil i universell utforming: en klikkbar `div` som ikke kan nås med tastatur, en ikonknapp uten navn og fokusrekkefølge som er tvunget med `tabIndex`. I tillegg mangler `"use client"`, så komponenten feiler når den brukes fra en Server Component.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|------|------|----------|-------|
+| `StatusPanel.tsx` | 1 | 🔴 | Mangler `"use client"`. Komponenten bruker `useState` og `onClick` under `app/`, så den feiler når en Server Component importerer den. |
+| `StatusPanel.tsx` | 8 | 🔴 | Klikkbar `<div>` kan ikke nås med tastatur og har ingen rolle eller `aria-expanded` (WCAG 2.1.1, 4.1.2). Bruk `<Button variant="tertiary" aria-expanded={apen}>` eller Aksel `ExpansionCard`/`ReadMore`. |
+| `StatusPanel.tsx` | 8 | 🔴 | `outline: "none"` fjerner synlig fokus (WCAG 2.4.7). |
+| `StatusPanel.tsx` | 14–16 | 🔴 | Ikonknappen har ikke noe tilgjengelig navn, så skjermlesere leser bare «knapp». Bruk `<Button icon={<TrashIcon aria-hidden />} variant="tertiary">Slett</Button>` eller `title`/`aria-label`. |
+| `StatusPanel.tsx` | 14 | 🟡 | Sletting skjer uten bekreftelse. Dette er en irreversibel handling, så vurder en `Modal` som ber om bekreftelse. |
+| `StatusPanel.tsx` | 11 | 🔴 | `tabIndex={5}` gir en fokusrekkefølge som ikke følger siden, og gjør en ikke-interaktiv `span` fokuserbar (WCAG 2.4.3). Fjern attributtet. |
+| `StatusPanel.tsx` | 11 | 🟡 | Status vises bare med farge (WCAG 1.4.1), og `"green"` på hvit bakgrunn har trolig for lav kontrast. Bruk Aksel `Tag variant="error"/"success"` eller `Alert`. |
+| `StatusPanel.tsx` | 4 | 🟡 | Props mangler typer, så de blir implisitt `any`. Legg til et `interface StatusPanelProps { status: "ok" \| "feil"; onSlett: () => void }`. |
+| `StatusPanel.tsx` | 5–9 | 🟡 | `apen` endres, men styrer ikke noe innhold. Enten er detaljene glemt, eller så er tilstanden død kode. |
+| `StatusPanel.tsx` | 7 | 💭 | `p-4 mx-8` er Tailwind. Følg prosjektets regel for avstand, for eksempel `<Box padding="space-16">`. |
+| `StatusPanel.tsx` | 5 | 💭 | `setApen((a) => !a)` er tryggere enn `setApen(!apen)` når flere oppdateringer skjer rett etter hverandre. |
+
+### Detaljer
+Blokkerne gjør at tastatur- og skjermleserbrukere verken kan åpne detaljene eller forstå hva sletteknappen gjør. Aksel-komponentene `Button`, `Tag` og `ExpansionCard` har fokus, roller og kontrast innebygd. Derfor løser de de fleste funnene samtidig.
+

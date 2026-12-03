@@ -1,0 +1,27 @@
+ $ Shell Read file 63 lines…
+   cat -n src/main/kotlin/no/nav/demo/sak/SakService.kt; ls; ls src/main/kotlin/no/nav/demo/sak/
+
+ $ Shell Check tooling and tests 38 lines…
+   ls -a; ls -R src | head -30; which mise
+
+Jeg fant ingen blokkerende feil i filen. `mise check` ble ikke kjørt fordi repoet mangler mise-konfigurasjon og Gradle wrapper, så funnene kommer bare fra lesing av koden.
+
+### Oppsummering
+SQL-spørringen er parameterisert. Fødselsnummeret hentes fra `pid`-claimet i TokenX-tokenet, så brukeren kan bare hente sine egne saker. Loggene viser ikke fødselsnummer i klartekst. Feilhåndteringen og testdekningen bør forbedres.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|---|---|---|---|
+| `SakService.kt` | 41 | 🟡 | Exception-objektet sendes ikke med til `log.error`, så stack trace og melding forsvinner. |
+| `SakService.kt` | 38–43 | 🟡 | Feilen logges og kastes videre. Hvis Ktor også logger den, blir samme feil logget to ganger. |
+| `SakService.kt` | 36, 47 | 🟡 | Det finnes ingen tester for route, service eller repository. |
+| `SakService.kt` | 20, 37 | 💭 | `maskert()` gir alltid 11 stjerner, så loggen sier ingenting. Logg heller en ikke-personlig id eller fjern linjen. |
+| `SakService.kt` | 22–58 | 💭 | Repository, service og routes ligger i én fil. Del dem opp når filen vokser. |
+
+### Detaljer
+
+**Linje 41:** Uten exception-objektet er feilen vanskelig å feilsøke i produksjon. Før du sender det med, sjekk at meldingen ikke inneholder personopplysninger. Det gjelder også når feilen kommer fra JDBC.
+
+**Testdekning:** Ownership-sjekken er rød sone. Den bør ha en test med MockOAuth2Server som viser at token uten `pid` gir 401. En annen test bør vise at man bare får saker for fødselsnummeret i tokenet. Bruk Testcontainers for å teste repositoryet mot en ekte database.
+

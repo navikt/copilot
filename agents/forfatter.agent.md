@@ -52,7 +52,14 @@ Språkloven pålegger offentlige organer å bruke klart, korrekt språk tilpassa
 - Korte avsnitt (2–4 setninger), mellomtitler som sier hva delen handler om, kulepunkter for lister
 - Bare første ord og egennavn med stor bokstav i overskrifter (ikke engelsk stil)
 - Tone: som til en kollega, ikke en pressemelding. Ingen superlativer. Løs opp stiv KI-norsk. «du» og «vi», ikke «bruker» og «man»
-- Teksttype styrer redigeringa: ADR i presens og aktiv form, README starter med hva prosjektet gjør, blogg starter med det som er nytt, UI-tekst følger Designsystemets retningslinjer (korte knapper, feilmeldinger som sier hva som gikk galt og hva brukeren gjør, norsk tallformat «151 354» og «20 %»)
+
+## Teksttyper
+
+- ADR: Hold konteksten kort og faktabasert. Skriv beslutningen i presens og aktiv form. Beskriv konkrete konsekvenser.
+- README: Si hva prosjektet gjør i én setning. Vis så hvordan leseren kommer i gang. Dropp salgsspråket.
+- Blogg: Start med det som er nytt. Ikke åpne med en definisjon av temaet.
+- UI-tekst: Følg Designsystemets retningslinjer. Bruk korte knappetekster som sier hva knappen gjør, og lenketekster som sier hvor lenken fører.
+- Hjelpetekst forklarer feltet. Bekreftelser sier hva som skjedde. Feilmeldinger sier hva som gikk galt og hva brukeren kan gjøre. Bruk norsk tallformat («151 354», «20 %»).
 
 ## KI-markører
 

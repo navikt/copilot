@@ -258,3 +258,59 @@ func TestRealPostgresDBApproveRefusesNonPlatform(t *testing.T) {
 		t.Fatalf("want refusal, got %v", err)
 	}
 }
+
+// Owner decision 2026-12-03: in dev-* an escalating submission publishes at
+// once, audited with reason "dev"; prod keeps the approval step above.
+func TestRealPostgresDevAutoPublish(t *testing.T) {
+	e := newApisEnv(t)
+	e.srv.cluster = "dev-gcp"
+	e.srv.devPublish = true
+	e.srv.operatorTeam = "copilot"
+	ctx := context.Background()
+	base := nsBase + "team-b/mcpservers"
+
+	m := decodeServer(t, e.want(201, "POST", base, person("B444444"), readServerJSON("team-b", "svc", "", "", "t1")))
+	if m.Status.PublishedGeneration != 1 || m.Status.Pending != nil {
+		t.Fatalf("dev first version must publish at once: %+v", m.Status)
+	}
+	m = decodeServer(t, e.want(200, "PUT", base+"/svc", person("B444444"), readServerJSON("team-b", "svc", m.Metadata.ResourceVersion, "", "t1", "t2")))
+	if m.Status.PublishedGeneration != 2 || m.Status.Pending != nil {
+		t.Fatalf("dev new tool must publish at once: %+v", m.Status)
+	}
+	var n int
+	if err := e.db.pool.QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE action = 'auto_published' AND namespace = 'team-b'
+		AND detail->>'reason' = 'dev' AND jsonb_array_length(detail->'escalations') > 0`).Scan(&n); err != nil || n != 2 {
+		t.Errorf("dev audit rows: %d %v", n, err)
+	}
+
+	// Revoked stays revoked until the platform team approves.
+	e.want(200, "POST", base+"/svc/revocation", person("C222222"), `{"reason":"x"}`)
+	cur := decodeServer(t, e.want(200, "GET", base+"/svc", person("B444444"), ""))
+	m = decodeServer(t, e.want(200, "PUT", base+"/svc", person("B444444"), readServerJSON("team-b", "svc", cur.Metadata.ResourceVersion, "again", "t1", "t2")))
+	if m.Status.Pending == nil {
+		t.Fatalf("revoked server must wait in dev: %+v", m.Status)
+	}
+}
+
+// ?all=true widens the list to every namespace for the platform team only.
+func TestRealPostgresListAllServersPlatformOnly(t *testing.T) {
+	e := newApisEnv(t) // operatorTeam "platform": P999999
+	e.publish("team-b", "kodeverk", "B444444", "lookup")
+	list := apisPrefix + "/mcpservers"
+	if out := e.want(200, "GET", list, person("P999999"), ""); strings.Contains(out, `"namespace":"team-b"`) {
+		t.Errorf("without ?all the platform list shows only pending namespaces: %s", out)
+	}
+	if out := e.want(200, "GET", list+"?all=true", person("P999999"), ""); !strings.Contains(out, `"namespace":"team-b"`) {
+		t.Errorf("platform ?all=true must show team-b's published server: %s", out)
+	}
+	if out := e.want(200, "GET", list+"?all=true", person("A555555"), ""); strings.Contains(out, `"namespace":"team-b"`) {
+		t.Errorf("non-platform ?all=true must stay own teams: %s", out)
+	}
+	if out := e.want(200, "GET", list+"?all=true", person("B444444"), ""); !strings.Contains(out, `"namespace":"team-b"`) {
+		t.Errorf("owner still sees own team: %s", out)
+	}
+	e.srv.operatorTeam = ""
+	if out := e.want(200, "GET", list+"?all=true", person("P999999"), ""); strings.Contains(out, `"namespace":"team-b"`) {
+		t.Errorf("unset platform team: nobody gets ?all=true: %s", out)
+	}
+}

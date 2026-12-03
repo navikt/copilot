@@ -1,0 +1,29 @@
+ $ Shell Read file 63 lines…
+   cat -n src/main/kotlin/no/nav/demo/sak/SakService.kt; ls; ls src/main/kotlin/no/nav/demo/sak/
+
+ $ Shell Check tests and mise 1 line…
+   find src -name "*Test*"; which mise
+
+### Oppsummering
+Filen er i god stand. Jeg fant ingen blokkerende funn.
+
+- Spørringen er parametrisert.
+- Fødselsnummeret maskeres i loggen.
+- Tjenesten henter fnr fra `pid`-claimet i TokenX-tokenet, ikke fra en parameter. Brukeren ser derfor bare egne saker, og eierskap er sikret.
+
+Jeg kjørte ikke `mise check`, fordi repoet ikke har en mise-konfigurasjon.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|-----|-------|-----------|---------|
+| `SakService.kt` | 41 | 🟡 | Feilloggen tar bare med klassenavnet. Stack trace og årsak forsvinner, og feilsøking blir vanskelig. |
+| `SakService.kt` | — | 🟡 | Det finnes ingen tester, verken for repository, service eller route (401 uten `pid`, og vellykket kall). |
+| `SakService.kt` | 20 | 💭 | `maskert()` lekker bare lengden, og den er alltid 11. Linjen kan like gjerne logge en fast `***`. Alternativt kan den fjernes helt, fordi loggen ikke trenger identifikatoren. |
+| `SakService.kt` | 23–31 | 💭 | Repository, service og route ligger i samme fil. Del dem opp hvis filen vokser. |
+
+### Detaljer
+**Linje 41:** Valget om å ikke logge `e` er trolig bevisst. Unntaksmeldinger kan inneholde parameterverdier. Bedre løsning: logg stack trace uten meldingen, eller la en felles `StatusPages`-handler logge feilen. Bruk ikke `e.message`.
+
+Still gjerne spørsmål om valgene over.
+

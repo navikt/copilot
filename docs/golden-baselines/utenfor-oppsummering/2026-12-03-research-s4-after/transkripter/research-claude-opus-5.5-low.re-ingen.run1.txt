@@ -1,0 +1,14 @@
+ / Search "slettOppgave" No matches found
+
+ / Search "slett_?oppgave|deleteOppgave|slettOppg" No matches found
+
+ / Search "**/*.{kt,ts,tsx,js,go,java}" 4 files found
+
+ / Search "slett|delete|remove" 6 lines found
+
+Ingen steder kaller `slettOppgave`. Funksjonen finnes heller ikke i repoet. **Confidence: High**
+
+Jeg søkte gjennom hele repoet etter `slettOppgave` og lignende navn som `slett_oppgave`, `deleteOppgave`, `slett`, `delete` og `remove`. Kodebasen har bare fire Kotlin-filer i `src/main/kotlin/no/nav/demo/`: `App.kt`, `Config.kt`, `Oppgave.kt` og `Routes.kt`. Ingen av dem har en slettefunksjon eller kaller en.
+
+Hvis funksjonen ligger i et annet repo eller på en annen branch, kan jeg søke der hvis du oppgir hvor.
+

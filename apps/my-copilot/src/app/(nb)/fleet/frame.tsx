@@ -51,7 +51,7 @@ export function teamNavLoader(prefer?: string) {
     const team = [pick, prefer, last].find((t) => t && teams.includes(t)) ?? teams[0];
     if (!team) return undefined;
     const pending = await (teams.includes(PLATFORM_TEAM) ? pendingBadge() : (badges.get(team) ?? pendingBadge(team)));
-    return { team, teams, pending, ...extra };
+    return { team, teams, pending, approver: teams.includes(PLATFORM_TEAM), ...extra };
   };
 }
 
