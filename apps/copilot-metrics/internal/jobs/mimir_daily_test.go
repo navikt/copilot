@@ -52,3 +52,33 @@ func TestRunMimirDailyEmptyDayFailsWithoutWipe(t *testing.T) {
 		t.Fatalf("expected 'Mimir returned no rows' error, got %v", err)
 	}
 }
+
+func TestMimirRange(t *testing.T) {
+	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	day := func(s string) time.Time { d, _ := time.Parse("2006-01-02", s); return d }
+	for _, c := range []struct {
+		name, from, to string
+		backfill       bool
+		wantFrom       string
+		wantTo         string
+		wantErr        bool
+	}{
+		{name: "default yesterday", wantFrom: "2026-12-02", wantTo: "2026-12-02"},
+		{name: "backfill 89 days", backfill: true, wantFrom: "2026-09-05", wantTo: "2026-12-02"},
+		{name: "backfill resume", backfill: true, from: "2026-10-01", wantFrom: "2026-10-01", wantTo: "2026-12-02"},
+		{name: "backfill past retention", backfill: true, from: "2026-09-04", wantErr: true},
+		{name: "normal run capped at 60 days", from: "2026-09-05", wantErr: true},
+		{name: "future", to: "2026-12-03", wantErr: true},
+	} {
+		from, to, err := mimirRange(now, c.from, c.to, c.backfill)
+		if c.wantErr {
+			if err == nil {
+				t.Errorf("%s: want error, got %s..%s", c.name, from, to)
+			}
+			continue
+		}
+		if err != nil || !from.Equal(day(c.wantFrom)) || !to.Equal(day(c.wantTo)) {
+			t.Errorf("%s: got %s..%s, %v", c.name, from.Format("2006-01-02"), to.Format("2006-01-02"), err)
+		}
+	}
+}

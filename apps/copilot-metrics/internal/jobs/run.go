@@ -43,6 +43,7 @@ func Run() {
 	mimirDaily := flag.Bool("mimir-daily", false, "Copy Mimir aggregates for yesterday (or --mimir-from..--mimir-to) to BigQuery and exit")
 	mimirFrom := flag.String("mimir-from", "", "First day to copy from Mimir (YYYY-MM-DD), default yesterday")
 	mimirTo := flag.String("mimir-to", "", "Last day to copy from Mimir (YYYY-MM-DD, inclusive), default yesterday")
+	mimirBackfill := flag.Bool("mimir-backfill", false, "With --mimir-daily: copy the last 89 days (everything Mimir still holds) instead of yesterday; --mimir-from may resume later in that window")
 	flag.Parse()
 
 	cfg := config.Load()
@@ -59,32 +60,16 @@ func Run() {
 			slog.Info("Mimir daily copy is disabled")
 			return
 		}
-		yesterday := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -1)
-		from, to := yesterday, yesterday
-		var err error
-		if *mimirFrom != "" {
-			if from, err = time.Parse("2006-01-02", *mimirFrom); err != nil {
-				slog.Error("Invalid --mimir-from", "error", err)
-				exit(1)
-			}
-		}
-		if *mimirTo != "" {
-			if to, err = time.Parse("2006-01-02", *mimirTo); err != nil {
-				slog.Error("Invalid --mimir-to", "error", err)
-				exit(1)
-			}
-		}
-		// Mimir keeps ~70 days; a half-retained day returns partial rows that
-		// would replace complete ones.
-		if from.Before(yesterday.AddDate(0, 0, -60)) {
-			slog.Error("--mimir-from is too close to Mimir retention; max 60 days back", "from", from)
+		from, to, err := mimirRange(time.Now(), *mimirFrom, *mimirTo, *mimirBackfill)
+		if err != nil {
+			slog.Error("Invalid Mimir range", "error", err)
 			exit(1)
 		}
-		if to.After(yesterday) || from.After(to) {
-			slog.Error("Mimir range must be closed days with from <= to", "from", from, "to", to)
-			exit(1)
+		timeout := 50 * time.Minute
+		if *mimirBackfill {
+			timeout = 12 * time.Hour
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 		bq, err := storage.NewBigQueryClient(ctx, cfg)
 		if err != nil {
