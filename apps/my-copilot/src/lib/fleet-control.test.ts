@@ -10,7 +10,7 @@ vi.mock("next/navigation", () => ({
   }),
 }));
 
-import { FleetControlError, fleetApi, fleetLoad, fleetProblem } from "./fleet-control";
+import { FleetControlError, fleetApi, fleetLoad, fleetProblem, fleetTarget } from "./fleet-control";
 import { fakeFleetControl } from "@/test/fake-fleet-control";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -19,6 +19,8 @@ describe("fleet-control client", () => {
   beforeEach(() => {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
+    vi.stubEnv("NAIS_CLUSTER_NAME", undefined);
+    vi.stubEnv("NAIS_TOKEN_EXCHANGE_ENDPOINT", undefined);
   });
 
   it("is 404 without FLEET_CONTROL_URL", async () => {
@@ -26,9 +28,12 @@ describe("fleet-control client", () => {
     await expect(fleetApi.whoami()).rejects.toThrow("NEXT_NOT_FOUND");
   });
 
-  it("exchanges the user token for fleet-control's audience and sends it", async () => {
+  it.each([
+    ["dev-gcp", "api://dev-gcp.copilot.fleet-control/.default"],
+    ["prod-gcp", "api://prod-gcp.copilot.fleet-control/.default"],
+  ])("uses the fleet-control URL and token audience for %s", async (cluster, audience) => {
     vi.stubEnv("FLEET_CONTROL_URL", "http://fleet-control");
-    vi.stubEnv("NAIS_CLUSTER_NAME", "dev-gcp");
+    vi.stubEnv("NAIS_CLUSTER_NAME", cluster);
     vi.stubEnv("NAIS_TOKEN_EXCHANGE_ENDPOINT", "http://texas/exchange");
     vi.stubEnv("NAIS_TOKEN_INTROSPECTION_ENDPOINT", "http://texas/introspect");
     const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async (url) =>
@@ -36,14 +41,79 @@ describe("fleet-control client", () => {
     );
     vi.stubGlobal("fetch", fetch);
 
+    expect(fleetTarget(cluster)).toEqual({ url: "http://fleet-control", audience });
     await expect(fleetApi.whoami()).resolves.toEqual({ name: "A123456", teams: ["t"] });
     const exchange = JSON.parse(String(fetch.mock.calls[0]![1]!.body));
     expect(exchange).toMatchObject({
-      target: "api://dev-gcp.copilot.fleet-control/.default",
+      target: audience,
       user_token: "user-token",
     });
     expect(fetch.mock.calls[1][0]).toBe("http://fleet-control/apis/fleet.nav.no/v1alpha1/whoami");
-    expect((fetch.mock.calls[1]![1]!.headers as Record<string, string>).Authorization).toBe("Bearer obo");
+    expect(fetch.mock.calls[1][1]).toMatchObject({ headers: { Authorization: "Bearer obo" }, redirect: "error" });
+  });
+
+  it.each(["staging", "", undefined, "constructor"])("rejects fleet requests for cluster %j", async (cluster) => {
+    vi.stubEnv("FLEET_CONTROL_URL", "http://fleet-control");
+    vi.stubEnv("NAIS_CLUSTER_NAME", cluster);
+    vi.stubEnv("NAIS_TOKEN_EXCHANGE_ENDPOINT", "http://texas/exchange");
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+
+    expect(() => fleetTarget(cluster)).toThrow(new FleetControlError(503));
+    await expect(fleetApi.whoami()).rejects.toMatchObject({ status: 503 });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("rejects a URL that differs from the cluster's fleet target before exchanging the token", async () => {
+    vi.stubEnv("FLEET_CONTROL_URL", "http://other-fleet-control");
+    vi.stubEnv("NAIS_CLUSTER_NAME", "prod-gcp");
+    vi.stubEnv("NAIS_TOKEN_EXCHANGE_ENDPOINT", "http://texas/exchange");
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+
+    await expect(fleetApi.whoami()).rejects.toMatchObject({ status: 503 });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([200, 409])("cancels a %i response body over 1 MiB", async (status) => {
+    vi.stubEnv("FLEET_CONTROL_URL", "http://fc");
+    const cancel = vi.fn();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(1024 * 1024));
+        controller.enqueue(new Uint8Array(1));
+      },
+      cancel,
+    });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(body, { status })));
+
+    await expect(fleetApi.whoami()).rejects.toMatchObject({ status: 502 });
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  it.each([200, 409])("aborts a stalled %i response body after 10 seconds", async (status) => {
+    vi.stubEnv("FLEET_CONTROL_URL", "http://fc");
+    const fetch = vi.fn(async (_url: string, { signal }: RequestInit) => {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          signal?.addEventListener("abort", () => controller.error(signal.reason), { once: true });
+        },
+      });
+      return new Response(body, { status });
+    });
+    vi.stubGlobal("fetch", fetch);
+    vi.useFakeTimers();
+    try {
+      const result = expect(fleetApi.whoami()).rejects.toThrow("fleet-control timed out");
+      const signal = fetch.mock.calls[0][1].signal;
+      await vi.advanceTimersByTimeAsync(9999);
+      expect(signal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(signal?.aborted).toBe(true);
+      await result;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("refuses names that are not DNS labels before any fetch", async () => {
