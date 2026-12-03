@@ -32,7 +32,11 @@ export default async function SurveyPage({
   const answered = token && survey ? await getSurveyStatus(token, survey.id) : undefined;
 
   return (
-    <DocPage title="Brukerundersøkelse" description="Svar på en åpen undersøkelse om Copilot og nav-pilot i Nav.">
+    <DocPage
+      title="Brukerundersøkelse"
+      description="Svar på en åpen undersøkelse om Copilot og nav-pilot i Nav."
+      feedback={false}
+    >
       {preview ? (
         <SurveyForm survey={preview} preview />
       ) : (

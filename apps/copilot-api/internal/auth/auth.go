@@ -50,6 +50,8 @@ type Config struct {
 
 // User represents an authenticated user from Azure AD token
 type User struct {
+	Sub               string   `json:"sub,omitempty"`
+	OID               string   `json:"oid,omitempty"`
 	Email             string   `json:"email"`
 	Name              string   `json:"name"`
 	NAVident          string   `json:"navident"`
@@ -331,6 +333,8 @@ func userFromClaims(azp string, claims jwt.MapClaims) *User {
 	}
 
 	user := &User{
+		Sub:               getStringClaim(claims, "sub"),
+		OID:               getStringClaim(claims, "oid"),
 		AZP:               azp,
 		PreferredUsername: getStringClaim(claims, "preferred_username"),
 		Email:             email,
@@ -418,6 +422,8 @@ func Middleware(config Config) func(http.Handler) http.Handler {
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				// Mock user for development
 				ctx := context.WithValue(r.Context(), UserContextKey, &User{
+					Sub:               "dev-sub",
+					OID:               "dev-oid",
 					Email:             devEmail,
 					Name:              "Developer User",
 					NAVident:          "DEV001",
@@ -479,6 +485,23 @@ func BearerAuth(validate func(string) (*User, error), surveyClientIDs []string) 
 
 			ctx := context.WithValue(r.Context(), UserContextKey, user)
 			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
+}
+
+// Optional runs authMiddleware whenever the Authorization header is present
+// (even if empty). Only requests without an Authorization header proceed
+// anonymously; empty or invalid headers fail closed with 401. Use only on
+// explicitly public-or-logged-in routes (POST /api/v1/feedback).
+func Optional(authMiddleware func(http.Handler) http.Handler) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		authed := authMiddleware(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if len(r.Header.Values("Authorization")) == 0 {
+				next.ServeHTTP(w, r)
+				return
+			}
+			authed.ServeHTTP(w, r)
 		})
 	}
 }

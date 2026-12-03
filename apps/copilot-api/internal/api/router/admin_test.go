@@ -13,6 +13,7 @@ import (
 	bqstore "github.com/navikt/copilot/apps/copilot-api/internal/bigquery"
 	"github.com/navikt/copilot/apps/copilot-api/internal/budget"
 	"github.com/navikt/copilot/apps/copilot-api/internal/config"
+	"github.com/navikt/copilot/apps/copilot-api/internal/feedback"
 )
 
 // TestAdminRoutesGuarded walks every registered admin route.
@@ -21,7 +22,7 @@ func TestAdminRoutesGuarded(t *testing.T) {
 	const group = "11111111-2222-3333-4444-555555555555"
 	// nil BigQuery handlers and nil raise handlers: an admin who gets
 	// through sees a 503 stub.
-	router := API(&config.Config{}, nil, nil, nil, nil, auth.NewIdentityResolverChain(loginResolver{}), nil)
+	router := API(&config.Config{}, nil, nil, nil, nil, auth.NewIdentityResolverChain(loginResolver{}), nil, nil)
 	cases := []struct {
 		name string
 		env  string
@@ -50,6 +51,13 @@ func TestAdminRoutesGuarded(t *testing.T) {
 	}
 	if len(budgetPaths) != 3 {
 		t.Fatalf("budget admin routes: %v", budgetPaths)
+	}
+	for _, r := range feedback.AdminRoutes(nil) {
+		if !strings.HasPrefix(r.Path, "/api/v1/admin/") {
+			t.Errorf("%s is not under /api/v1/admin/", r.Path)
+		}
+		budgetPaths[r.Path] = true
+		paths = append(paths, r.Path)
 	}
 	for _, tc := range cases {
 		for _, p := range paths {
@@ -95,7 +103,7 @@ func TestAdminBudgetPressure(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			bq := &adminQuerier{pressure: tc.data}
 			h := admin.New(admin.Deps{BQ: bq})
-			router := API(&config.Config{}, nil, h, nil, nil, nil, nil)
+			router := API(&config.Config{}, nil, h, nil, nil, nil, nil, nil)
 			req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/billing/budget-pressure?month=2026-12", nil)
 			req = req.WithContext(context.WithValue(req.Context(), auth.UserContextKey, &auth.User{Groups: []string{group}}))
 			rec := httptest.NewRecorder()
@@ -129,13 +137,16 @@ func TestAdminRoutesIgnoreOnBehalfOf(t *testing.T) {
 	const group = "11111111-2222-3333-4444-555555555555"
 	t.Setenv(auth.AdminGroupEnv, group)
 	obo := auth.NewOnBehalfOfIdentityResolver(map[string]bool{"cli": true})
-	router := API(&config.Config{}, nil, nil, nil, nil, auth.NewIdentityResolverChain(obo), nil)
+	router := API(&config.Config{}, nil, nil, nil, nil, auth.NewIdentityResolverChain(obo), nil, nil)
 	var paths []string
 	for _, r := range adminRoutes() {
 		paths = append(paths, r.path)
 	}
 	for _, r := range budget.AdminRoutes(nil, noWrap) {
 		paths = append(paths, strings.ReplaceAll(r.Path, "{id}", "00000000-0000-0000-0000-000000000000"))
+	}
+	for _, r := range feedback.AdminRoutes(nil) {
+		paths = append(paths, r.Path)
 	}
 	for _, p := range auth.OnBehalfOfRoutePatterns() {
 		if strings.Contains(p, "/api/v1/admin/") {
@@ -189,7 +200,7 @@ func TestRequireAdmin(t *testing.T) {
 func TestOldAdminPathsGone(t *testing.T) {
 	const group = "11111111-2222-3333-4444-555555555555"
 	t.Setenv(auth.AdminGroupEnv, group)
-	router := API(&config.Config{}, nil, nil, nil, nil, nil, nil)
+	router := API(&config.Config{}, nil, nil, nil, nil, nil, nil, nil)
 	for _, p := range []string{
 		"/api/v1/copilot/billing/admin-monthly",
 		"/api/v1/copilot/billing/admin-active-users",

@@ -5,6 +5,7 @@ import { TableHeader, TableHeaderCell, TableRow } from "@/components/aksel-table
 import { BackToTop } from "@/components/back-to-top";
 import { PageHero } from "@/components/page-hero";
 import { TableOfContents, type TocItem } from "@/components/table-of-contents";
+import { TilbakemeldingAv } from "@/components/tilbakemelding";
 import type { DocLink } from "./doc-pages";
 import { UpgradeSnippet } from "./upgrade-snippet";
 
@@ -19,6 +20,7 @@ export function DocPage({
   toc,
   wide,
   upgrade,
+  feedback = true,
   children,
 }: {
   label?: string;
@@ -30,10 +32,13 @@ export function DocPage({
   wide?: boolean;
   /** Show the "Oppgrader verktøyene først" snippet above the content. */
   upgrade?: boolean;
+  /** Set to false to hide the shared page-level Tilbakemelding widget. */
+  feedback?: boolean;
   children: ReactNode;
 }) {
   return (
     <main id="hovedinnhold" tabIndex={-1}>
+      {feedback === false && <TilbakemeldingAv />}
       <PageHero label={label} title={title} description={description} badge={badge} />
       <div className="max-w-7xl mx-auto">
         <Box

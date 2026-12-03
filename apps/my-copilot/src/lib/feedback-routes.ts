@@ -1,0 +1,103 @@
+// Maps a browser pathname on ki-utvikling.nav.no to the route template
+// allowlisted in copilot-api/internal/feedback/allowlist.go.
+// Never returns raw URLs, query strings or concrete dynamic slugs.
+
+const STATIC_ROUTES = new Set([
+  "/",
+  "/abonnement",
+  "/fleet",
+  "/fleet/admin",
+  "/fleet/agenter",
+  "/fleet/godkjenning",
+  "/fleet/katalog",
+  "/fleet/registrer",
+  "/innsikt",
+  "/innsikt/bruk",
+  "/innsikt/forbruk",
+  "/innsikt/lokale-modeller",
+  "/innsikt/lokale-modeller/resultater",
+  "/innsikt/nav-pilot",
+  "/innsikt/team",
+  "/innsikt/team/rapport",
+  "/innsikt/tilpasninger",
+  "/innsikt/trender",
+  "/innsikt/undersokelser",
+  "/kom-i-gang",
+  "/ma-vite",
+  "/mcp",
+  "/mcp/bruke",
+  "/mcp/fleet-gateway",
+  "/mcp/referanse",
+  "/mcp/tilby-server",
+  "/mcp/tilby-server/retningslinjer",
+  "/mcp/tilby-server/vanlige-sporsmal",
+  "/min-side/budsjett",
+  "/modeller",
+  "/nav-pilot",
+  "/nav-pilot/agentpakker",
+  "/nav-pilot/agentpakker/referanse",
+  "/nav-pilot/forklaring",
+  "/nav-pilot/forklaring/arkitektur",
+  "/nav-pilot/forklaring/lokal-modell",
+  "/nav-pilot/forklaring/personvern",
+  "/nav-pilot/forklaring/planlegging",
+  "/nav-pilot/forklaring/sandkassen",
+  "/nav-pilot/guider",
+  "/nav-pilot/guider/cplt-feilmeldinger",
+  "/nav-pilot/guider/cplt-flere-repoer",
+  "/nav-pilot/guider/cplt-git",
+  "/nav-pilot/guider/cplt-gradle",
+  "/nav-pilot/guider/cplt-nettverk",
+  "/nav-pilot/guider/cplt-node",
+  "/nav-pilot/guider/cplt-oppsett",
+  "/nav-pilot/guider/feilsoking",
+  "/nav-pilot/guider/installere-og-oppgradere",
+  "/nav-pilot/guider/kom-i-gang",
+  "/nav-pilot/guider/lokal",
+  "/nav-pilot/guider/mcp-gjennom-cplt",
+  "/nav-pilot/guider/synkronisere",
+  "/nav-pilot/guider/tilpasse",
+  "/nav-pilot/guider/worktrees",
+  "/nav-pilot/klienter",
+  "/nav-pilot/lokal",
+  "/nav-pilot/lokal/decide",
+  "/nav-pilot/lokal/egen-server",
+  "/nav-pilot/referanse",
+  "/nav-pilot/referanse/cplt-begrensninger",
+  "/nav-pilot/undersokelse",
+  "/nyheter/undersokelsen-hosten-2026",
+  "/nyheter/utviklerundersokelsen-2026",
+  "/ordbok",
+  "/ordliste",
+  "/personvern",
+  "/praksis",
+  "/praksis/eierskap",
+  "/priser",
+  "/reisen",
+  "/retningslinjer",
+  "/tilgjengelighet",
+  "/verktoy",
+]);
+
+const DYNAMIC_ROUTES: Array<{ pattern: RegExp; template: string }> = [
+  { pattern: /^\/nyheter\/[^/]+$/, template: "/nyheter/[slug]" },
+  { pattern: /^\/praksis\/guide\/[^/]+$/, template: "/praksis/guide/[slug]" },
+  { pattern: /^\/mcp\/servere\/[^/]+$/, template: "/mcp/servere/[name]" },
+  { pattern: /^\/videos\/[^/]+$/, template: "/videos/[id]" },
+  { pattern: /^\/innsikt\/undersokelser\/serie\/[^/]+$/, template: "/innsikt/undersokelser/serie/[series]" },
+  { pattern: /^\/innsikt\/undersokelser\/[^/]+$/, template: "/innsikt/undersokelser/[id]" },
+  { pattern: /^\/fleet\/agenter\/[^/]+\/[^/]+$/, template: "/fleet/agenter/[namespace]/[name]" },
+  { pattern: /^\/fleet\/mcp-servere\/[^/]+\/[^/]+\/endre$/, template: "/fleet/mcp-servere/[namespace]/[name]/endre" },
+  { pattern: /^\/fleet\/mcp-servere\/[^/]+\/[^/]+$/, template: "/fleet/mcp-servere/[namespace]/[name]" },
+  { pattern: /^\/fleet\/ruter\/[^/]+\/[^/]+$/, template: "/fleet/ruter/[namespace]/[name]" },
+];
+
+export function feedbackRouteFor(pathname: string): string | null {
+  const clean = pathname.split(/[?#]/)[0].replace(/\/+$/, "") || "/";
+  if (clean === "/admin" || clean.startsWith("/admin/")) return null;
+  if (STATIC_ROUTES.has(clean)) return clean;
+  for (const { pattern, template } of DYNAMIC_ROUTES) {
+    if (pattern.test(clean)) return template;
+  }
+  return null;
+}

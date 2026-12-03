@@ -11,6 +11,7 @@ import (
 	"github.com/navikt/copilot/apps/copilot-api/internal/auth"
 	"github.com/navikt/copilot/apps/copilot-api/internal/budget"
 	"github.com/navikt/copilot/apps/copilot-api/internal/config"
+	"github.com/navikt/copilot/apps/copilot-api/internal/feedback"
 	"github.com/navikt/copilot/apps/copilot-api/internal/profile"
 )
 
@@ -19,7 +20,7 @@ import (
 // requireResolvedIdentity) — this is defense-in-depth on top of each
 // handler's own requireOwnership/GetResolvedIdentity call, ensuring a future
 // per-user route can't accidentally ship without an ownership check.
-func API(config *config.Config, bqHandlers *copilot.Handlers, adminHandlers *admin.Handlers, ghHandlers *copilot.GitHubHandlers, budgetHandlers *budget.BudgetHandlers, identityChain *auth.IdentityResolverChain, raise *budget.BudgetRaiseHandlers) http.Handler {
+func API(config *config.Config, bqHandlers *copilot.Handlers, adminHandlers *admin.Handlers, ghHandlers *copilot.GitHubHandlers, budgetHandlers *budget.BudgetHandlers, identityChain *auth.IdentityResolverChain, raise *budget.BudgetRaiseHandlers, fb *feedback.Handlers) http.Handler {
 	mux := http.NewServeMux()
 
 	bqStub := httpx.ServiceUnavailableHandler("BigQuery is not configured for this environment")
@@ -103,6 +104,10 @@ func API(config *config.Config, bqHandlers *copilot.Handlers, adminHandlers *adm
 	for _, r := range budget.AdminRoutes(raise, perUser) {
 		adminMux.HandleFunc("GET "+r.Path, r.Handler)
 	}
+	// Anonymous page/tip feedback (issue #3412): Postgres only, so not behind adminBQ.
+	for _, r := range feedback.AdminRoutes(fb) {
+		adminMux.HandleFunc("GET "+r.Path, r.Handler)
+	}
 	mux.Handle("/api/v1/admin/", auth.RequireAdmin(adminMux))
 
 	// GitHub API endpoints
@@ -120,6 +125,7 @@ func API(config *config.Config, bqHandlers *copilot.Handlers, adminHandlers *adm
 	// Own 503 when Postgres or the write token is missing, so the rest of the API is unaffected.
 	budget.RegisterRaiseRoutes(mux, raise, perUser)
 	profile.RegisterRoutes(mux, raise.Profile(), perUser)
+	feedback.RegisterRoutes(mux, fb)
 	mux.HandleFunc("GET /api/v1/copilot/budget/global", budgetAPI(httpx.NilSafe(budgetHandlers, func(h *budget.BudgetHandlers) http.HandlerFunc { return h.HandleGetGlobalBudget })))
 
 	return mux

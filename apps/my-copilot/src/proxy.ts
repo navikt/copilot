@@ -67,6 +67,8 @@ export const config = {
     "/abonnement/:path*",
     "/min-side/:path*",
     "/nav-pilot/undersokelse/:path*",
-    "/api/:path*",
+    // /api/feedback handles its own optional auth and 1 KiB body cap; excluding
+    // it here avoids Next cloning and buffering the POST body (up to 10 MiB).
+    "/api/:path((?!feedback/?$).*)?",
   ],
 };
