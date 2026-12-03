@@ -1656,3 +1656,17 @@ func TestRealPostgresRuntimeFailsClosedOnOldRows(t *testing.T) {
 		})
 	}
 }
+
+// New wires devPublish from the cluster name: only dev-* publishes without
+// approval; prod, an unknown cluster and an empty value fail closed.
+func TestNewSetsDevPublishFromCluster(t *testing.T) {
+	for cluster, want := range map[string]bool{"dev-gcp": true, "prod-gcp": false, "": false, "staging-gcp": false} {
+		a, err := New(Config{Cluster: cluster})
+		if err != nil {
+			t.Fatalf("New(%q): %v", cluster, err)
+		}
+		if a.srv.devPublish != want {
+			t.Errorf("cluster %q: devPublish = %v, want %v", cluster, a.srv.devPublish, want)
+		}
+	}
+}
