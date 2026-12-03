@@ -295,7 +295,7 @@ nav-pilot noterer i `~/.nav-pilot/` hvilken server som kjører, og den mappa nå
 i sandkassen. Derfor slår nav-pilot opp serveren ved oppstart og gir hooken adressen og
 modellen i miljøvariabelen `NAV_PILOT_ACTION_CHECK_SERVER`. cplt slipper gjennom variabelen
 og porten til serveren, ikke mer. Starter du serveren etter nav-pilot, hopper sjekken over
-til neste gang du starter nav-pilot.
+til neste gang du starter nav-pilot. Mangler serveren ved oppstart, sier nav-pilot fra én gang.
 
 I sandkassen til cplt får hookene verken lese eller skrive `~/.nav-pilot/`. Der bruker de
 innstillingene nav-pilot skrev inn i hook-kommandoen ved siste oppstart. En endring med
