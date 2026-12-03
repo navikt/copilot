@@ -30,6 +30,17 @@ func TestBillingMonthBoundsAtOsloRollover(t *testing.T) {
 	}
 }
 
+func TestAdminMonthlyRejectsNextUTCYearWithoutMonth(t *testing.T) {
+	h := &Handlers{} // A query would panic because no BigQuery client is configured.
+	now := time.Date(2026, 12, 31, 23, 30, 0, 0, time.UTC)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/billing/monthly?year=2027", nil)
+	rec := httptest.NewRecorder()
+	h.handleAdminMonthly(rec, req, now)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("status = %d, want 400", rec.Code)
+	}
+}
+
 func TestBillingHandlersRejectUnsupportedMonths(t *testing.T) {
 	h := &Handlers{} // A query would panic because no BigQuery client is configured.
 	for path, handler := range map[string]http.HandlerFunc{

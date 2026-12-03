@@ -13,9 +13,12 @@ import (
 
 // HandleAdminMonthly serves the whole Nav bill per month for the admin cost page.
 func (h *Handlers) HandleAdminMonthly(w http.ResponseWriter, r *http.Request) {
-	now := time.Now().UTC()
-	thisYear := now.In(bqstore.Oslo).Year()
-	defaultYear, minYear, maxYear := now.Year(), 2026, thisYear
+	h.handleAdminMonthly(w, r, time.Now().UTC())
+}
+
+func (h *Handlers) handleAdminMonthly(w http.ResponseWriter, r *http.Request, now time.Time) {
+	thisYear := now.Year()
+	defaultYear, minYear, maxYear := thisYear, 2026, thisYear
 	yearError := fmt.Sprintf("year must be between 2026 and %d", thisYear)
 	if r.URL.Query().Get("month") != "" {
 		month, ok := billingMonth(w, r, now)
