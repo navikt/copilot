@@ -92,9 +92,6 @@ jobs:
       - name: Build
         run: cd cli/nav-pilot && go build -o nav-pilot .
 
-      - name: Validate agentpakke
-        run: ./cli/nav-pilot/nav-pilot validate --source "$GITHUB_WORKSPACE"
-
       # pi is the one client nav-pilot hands artifacts to by flag rather than by
       # config file, so a flag rename upstream would break a user's session with
       # nothing here to catch it. TestPiAcceptsTheFlagsWeSend runs the real

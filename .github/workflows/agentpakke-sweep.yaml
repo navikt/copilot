@@ -43,12 +43,12 @@ jobs:
       - name: Build nav-pilot from this pull request
         run: cd cli/nav-pilot && go build -o "$RUNNER_TEMP/nav-pilot" .
 
-      # navikt/copilot publishes an agentpakke too. It is validated from the
-      # workspace instead of cloned, so a pull request that changes the contract
-      # and this repo's own package is checked as the pair it is. Cloning would
-      # measure main's package against the branch's contract, and pay for the
-      # largest clone in the set to get the worse answer.
+      # navikt/copilot publishes an agentpakke too. On pull requests ci.yaml
+      # validates it as part of ci-ok, so this step runs only for manual
+      # dispatches. It validates from the workspace instead of cloning, so the
+      # contract and this repo's own package are checked as the pair they are.
       - name: Validate this repo's own package
+        if: github.event_name != 'pull_request'
         run: '"$RUNNER_TEMP/nav-pilot" validate --source "$GITHUB_WORKSPACE"'
 
       # The measured query from navikt/copilot#819. It returns every repo
