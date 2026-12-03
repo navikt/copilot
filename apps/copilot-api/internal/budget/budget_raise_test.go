@@ -1601,6 +1601,30 @@ func TestBudgetReconcileSettlesStaleWithoutNextRaise(t *testing.T) {
 	}
 }
 
+func TestBudgetReconcileLeavesRejectedPatchFailed(t *testing.T) {
+	e := newBudgetEnv(t, openBudgetTestDB(t))
+	e.profile("ola")
+	if code, out := e.raise("ola", "k1"); code != http.StatusCreated {
+		t.Fatalf("initial raise: %d %v", code, out)
+	}
+	e.gh.failNext = http.StatusUnprocessableEntity
+	if code, out := e.raise("ola", "k2"); code != http.StatusBadGateway || out["raise"].(map[string]any)["status"] != "failed" {
+		t.Fatalf("rejected raise: %d %v", code, out)
+	}
+	if code, out := e.raise("ola", "k3"); code != http.StatusCreated || out["budgetUsd"] != float64(600) {
+		t.Fatalf("higher raise: %d %v", code, out)
+	}
+	if want := []string{"POST", "PATCH b1", "PATCH b1"}; !slices.Equal(e.gh.writes, want) {
+		t.Fatalf("writes = %v, want %v", e.gh.writes, want)
+	}
+	if n, err := e.h.reconcileStuck(context.Background()); n != 0 || err != nil {
+		t.Fatalf("reconcileStuck: n=%d err=%v (want 0, nil)", n, err)
+	}
+	if code, out := e.raise("ola", "k2"); code != http.StatusOK || out["raise"].(map[string]any)["status"] != "failed" {
+		t.Errorf("replay of rejected raise: %d %v", code, out)
+	}
+}
+
 func TestBudgetReconcileFailedRaise(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -1617,9 +1641,6 @@ func TestBudgetReconcileFailedRaise(t *testing.T) {
 		{"higher amount with ownership ID only", func(e *budgetEnv) {
 			e.exec("UPDATE budget_audit SET github_budget_id = NULL WHERE action = 'raise'")
 		}, &ghBudget{ID: "b1", Amount: 450, ExpiresAt: "2027-01-01"}, "applied", 1},
-		{"audit ID only", func(e *budgetEnv) {
-			e.exec("DELETE FROM budget_github")
-		}, &ghBudget{ID: "b1", Amount: 300, ExpiresAt: "2027-01-01"}, "applied", 1},
 		{"no recorded ID", func(e *budgetEnv) {
 			e.exec("DELETE FROM budget_github")
 			e.exec("UPDATE budget_audit SET github_budget_id = NULL WHERE action = 'raise'")
@@ -1627,14 +1648,22 @@ func TestBudgetReconcileFailedRaise(t *testing.T) {
 		{"last month", func(e *budgetEnv) {
 			e.exec("UPDATE budget_raises SET month = '2026-11-01'")
 		}, &ghBudget{ID: "b1", Amount: 300, ExpiresAt: "2026-12-01"}, "failed", 0},
+		{"list error", func(e *budgetEnv) {
+			e.gh.failList = 1
+		}, &ghBudget{ID: "b1", Amount: 300, ExpiresAt: "2027-01-01"}, "applied", 1},
+		{"wrong scope", nil, &ghBudget{ID: "b1", Amount: 300, ExpiresAt: "2027-01-01", BudgetScope: "enterprise"}, "failed", 1},
+		{"wrong SKU", nil, &ghBudget{ID: "b1", Amount: 300, ExpiresAt: "2027-01-01", SKU: "copilot"}, "failed", 1},
+		{"wrong type", nil, &ghBudget{ID: "b1", Amount: 300, ExpiresAt: "2027-01-01", BudgetType: "ProductPricing"}, "failed", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newBudgetEnv(t, openBudgetTestDB(t))
 			e.profile("ola")
-			if code, out := e.raise("ola", "k1"); code != http.StatusCreated {
+			e.gh.skew = -1
+			if code, out := e.raise("ola", "k1"); code != http.StatusBadGateway || out["raise"].(map[string]any)["status"] != "failed" {
 				t.Fatalf("initial raise: %d %v", code, out)
 			}
-			e.exec("UPDATE budget_raises SET status = 'failed'")
+			e.exec(`INSERT INTO budget_audit (raise_id, actor, action, dry_run)
+				SELECT id, 'system', 'retry', false FROM budget_raises`)
 			if tc.change != nil {
 				tc.change(e)
 			}
@@ -1644,15 +1673,31 @@ func TestBudgetReconcileFailedRaise(t *testing.T) {
 			e.gh.budgets["ola"] = nil
 			if tc.listed != nil {
 				b := *tc.listed
-				b.BudgetScope, b.BudgetType, b.SKU = "user", "BundlePricing", "ai_credits"
+				if b.BudgetScope == "" {
+					b.BudgetScope = "user"
+				}
+				if b.BudgetType == "" {
+					b.BudgetType = "BundlePricing"
+				}
+				if b.SKU == "" {
+					b.SKU = "ai_credits"
+				}
 				e.gh.budgets["ola"] = []ghBudget{b}
 			}
+			listErrors := e.gh.failList
 			e.gh.lists = 0
 			e.gh.mu.Unlock()
 
-			for range 2 {
-				if _, err := e.h.reconcileStuck(context.Background()); err != nil {
+			for pass := range 3 {
+				n, err := e.h.reconcileStuck(context.Background())
+				if err != nil {
 					t.Fatal(err)
+				}
+				if pass < listErrors && (n != 0 || e.count("SELECT count(*) FROM budget_raises WHERE status = 'failed'") != 1) {
+					t.Fatal("list error must leave the raise failed for the next pass")
+				}
+				if listErrors > 0 && pass == listErrors && n != 1 {
+					t.Fatalf("pass after list error applied %d raises, want 1", n)
 				}
 			}
 			if n := e.count("SELECT count(*) FROM budget_raises WHERE status = $1", tc.status); n != 1 {
@@ -1668,8 +1713,43 @@ func TestBudgetReconcileFailedRaise(t *testing.T) {
 			}
 			e.gh.mu.Lock()
 			defer e.gh.mu.Unlock()
-			if e.gh.lists != tc.checks || len(e.gh.writes) != 1 {
-				t.Errorf("lists = %d, writes = %v; want %d lists and only the initial write", e.gh.lists, e.gh.writes, tc.checks)
+			if want := tc.checks + listErrors; e.gh.lists != want || len(e.gh.writes) != 1 {
+				t.Errorf("lists = %d, writes = %v; want %d lists and only the initial write", e.gh.lists, e.gh.writes, want)
+			}
+		})
+	}
+}
+
+func TestBudgetReconcileFailedRaiseOwnership(t *testing.T) {
+	for _, newer := range []bool{false, true} {
+		t.Run(fmt.Sprintf("newer ownership exists=%t", newer), func(t *testing.T) {
+			e := newBudgetEnv(t, openBudgetTestDB(t))
+			e.profile("ola")
+			e.gh.skew = -1
+			if code, out := e.raise("ola", "k1"); code != http.StatusBadGateway || out["raise"].(map[string]any)["status"] != "failed" {
+				t.Fatalf("initial raise: %d %v", code, out)
+			}
+			e.gh.budgets["ola"][0].Amount = 300
+			if newer {
+				e.exec("UPDATE budget_github SET github_budget_id = 'newer', amount_usd = 450 WHERE github_login = 'ola'")
+			} else {
+				e.exec("DELETE FROM budget_github WHERE github_login = 'ola'")
+			}
+			if n, err := e.h.reconcileStuck(context.Background()); n != 1 || err != nil {
+				t.Fatalf("reconcileStuck: n=%d err=%v (want 1, nil)", n, err)
+			}
+			if newer {
+				if n := e.count(`SELECT count(*) FROM budget_github WHERE github_login = 'ola' AND month = '2026-12-01'
+					AND github_budget_id = 'newer' AND amount_usd = 450 AND deleted_at IS NULL`); n != 1 {
+					t.Fatal("reconciliation overwrote newer ownership")
+				}
+				return
+			}
+			if code, out := e.raise("ola", "k2"); code != http.StatusCreated || out["budgetUsd"] != float64(450) {
+				t.Fatalf("raise after recovery: %d %v", code, out)
+			}
+			if want := []string{"POST", "PATCH b1"}; !slices.Equal(e.gh.writes, want) {
+				t.Errorf("writes = %v, want %v", e.gh.writes, want)
 			}
 		})
 	}
