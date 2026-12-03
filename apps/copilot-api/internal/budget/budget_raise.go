@@ -309,6 +309,7 @@ type raiseView struct {
 	CreatedAt     time.Time `json:"createdAt"`
 	Month         string    `json:"month"`
 	AmountUSD     int       `json:"amountUsd"`
+	BudgetSetUSD  *int      `json:"budgetSetUsd"`
 	Category      string    `json:"category"`
 	TeamID        string    `json:"teamId"`
 	ExpectedValue string    `json:"expectedValue"`
@@ -317,11 +318,11 @@ type raiseView struct {
 	AdminOverride bool      `json:"adminOverride"`
 }
 
-const raiseColumns = "id::text, created_at, to_char(month, 'YYYY-MM-DD'), amount_usd, category, team_id, expected_value, free_text, status, admin_override"
+const raiseColumns = "id::text, created_at, to_char(month, 'YYYY-MM-DD'), amount_usd, budget_set_usd, category, team_id, expected_value, free_text, status, admin_override"
 
 func scanRaise(row pgx.Row) (raiseView, error) {
 	var v raiseView
-	err := row.Scan(&v.ID, &v.CreatedAt, &v.Month, &v.AmountUSD, &v.Category, &v.TeamID, &v.ExpectedValue, &v.FreeText, &v.Status, &v.AdminOverride)
+	err := row.Scan(&v.ID, &v.CreatedAt, &v.Month, &v.AmountUSD, &v.BudgetSetUSD, &v.Category, &v.TeamID, &v.ExpectedValue, &v.FreeText, &v.Status, &v.AdminOverride)
 	return v, err
 }
 

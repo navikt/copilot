@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Accordion,
   BodyShort,
   Box,
   Button,
@@ -13,6 +14,7 @@ import {
   Select,
   Skeleton,
   Table,
+  Tag,
   Textarea,
   VStack,
 } from "@navikt/ds-react";
@@ -21,6 +23,7 @@ import {
   type Budget,
   type BudgetOptions,
   type BudgetProfile,
+  type BudgetRaiseHistory,
   type Loaded,
   type RaiseResult,
   errorMessage,
@@ -28,6 +31,10 @@ import {
   raisesLeft,
   label,
   load,
+  raiseAmount,
+  raiseStatusLabels,
+  raiseStatusVariant,
+  raiseTime,
   statusLabel,
   usd,
 } from "@/lib/budget-raise";
@@ -36,12 +43,13 @@ import { ProfileFields } from "@/components/profile-fields";
 
 // "AI Credits" stays as GitHub's name for the billing unit (ORDBOK.md).
 
-const timeFmt = new Intl.DateTimeFormat("nb-NO", {
-  day: "numeric",
-  month: "short",
-  hour: "2-digit",
-  minute: "2-digit",
-});
+const budgetYear = new Intl.DateTimeFormat("nb-NO", { year: "numeric", timeZone: "Europe/Oslo" });
+const monthFmt = new Intl.DateTimeFormat("nb-NO", { month: "long", timeZone: "UTC" });
+const historyLimit = 200; // copilot-api's listRaises limit.
+const historyStatusHelp: Record<string, string> = {
+  pending: "Vent litt og sjekk statusen her før du ber om nytt påfyll.",
+  failed: "Påfyllet teller mot månedstaket. Sjekk statusen her før du ber om nytt påfyll.",
+};
 
 function Panel({ children }: { children: React.ReactNode }) {
   return (
@@ -131,12 +139,20 @@ export function BudgetSkeleton() {
 
 export function BudgetRaisePage() {
   const [budget, setBudget] = useState<Loaded<Budget>>();
+  const [history, setHistory] = useState<Loaded<BudgetRaiseHistory>>();
+  const historyRequestId = useRef(0);
   const [options, setOptions] = useState<Loaded<BudgetOptions>>();
   const [profile, setProfile] = useState<Loaded<BudgetProfile>>();
   // Set from a refused raise, so «Kort fortalt» matches what the form just said.
   const [refused, setRefused] = useState<string>();
 
-  const reloadBudget = useCallback(() => load<Budget>("/api/budget").then(setBudget), []);
+  const reloadBudget = useCallback(() => {
+    load<Budget>("/api/budget").then(setBudget);
+    const requestId = ++historyRequestId.current;
+    load<BudgetRaiseHistory>("/api/budget/raises").then((result) => {
+      if (requestId === historyRequestId.current) setHistory(result);
+    });
+  }, []);
   useEffect(() => {
     reloadBudget();
     load<BudgetOptions>("/api/budget/options").then(setOptions);
@@ -174,6 +190,7 @@ export function BudgetRaisePage() {
             : "Du kan ikke fylle på eller endre profilen nå. Prøv igjen om litt."}
         </Message>
       )}
+      <RaiseHistory history={history} />
     </VStack>
   );
 }
@@ -270,35 +287,118 @@ function Consumption({ budget, options }: { budget: Budget; options?: BudgetOpti
         </VStack>
       )}
       {pct === null && <BodyShort>Forbruket er ikke tilgjengelig ennå.</BodyShort>}
-      {!budget.raises ? (
-        <BodyShort>Vi får ikke vist påfyllene dine nå.</BodyShort>
-      ) : budget.raises.length === 0 ? (
-        <BodyShort>Du har ikke fylt på denne måneden.</BodyShort>
-      ) : (
-        <Table size="small">
-          <caption className="sr-only">Påfyll denne måneden</caption>
-          <Table.Header>
-            <Table.Row>
-              <Table.HeaderCell scope="col">Tidspunkt</Table.HeaderCell>
-              <Table.HeaderCell scope="col">Beløp</Table.HeaderCell>
-              <Table.HeaderCell scope="col">Kategori</Table.HeaderCell>
-              <Table.HeaderCell scope="col">Forventet verdi</Table.HeaderCell>
-              <Table.HeaderCell scope="col">Status</Table.HeaderCell>
-            </Table.Row>
-          </Table.Header>
-          <Table.Body>
-            {budget.raises.map((r) => (
-              <Table.Row key={r.id}>
-                <Table.DataCell>{timeFmt.format(new Date(r.createdAt))}</Table.DataCell>
-                <Table.DataCell>{usd(r.amountUsd)}</Table.DataCell>
-                <Table.DataCell>{label(r.category)}</Table.DataCell>
-                <Table.DataCell>{label(r.expectedValue)}</Table.DataCell>
-                <Table.DataCell>{statusLabel(r.status)}</Table.DataCell>
-              </Table.Row>
-            ))}
-          </Table.Body>
-        </Table>
+    </VStack>
+  );
+}
+
+function RaiseHistory({ history }: { history?: Loaded<BudgetRaiseHistory> }) {
+  const [openText, setOpenText] = useState<string>();
+  const year = budgetYear.format(new Date());
+  const title = `Påfyllene dine i ${year}`;
+  const raises = history && "data" in history ? history.data.raises : undefined;
+  const thisYear = (raises ?? [])
+    .filter((r) => r.month.startsWith(`${year}-`))
+    .sort((a, b) => b.month.localeCompare(a.month) || Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  const months = new Map<string, BudgetRaiseHistory["raises"]>();
+  for (const raise of thisYear) {
+    const rows = months.get(raise.month);
+    if (rows) rows.push(raise);
+    else months.set(raise.month, [raise]);
+  }
+
+  const content = !history ? (
+    <BodyShort role="status">Laster påfyllene dine.</BodyShort>
+  ) : !raises ? (
+    <BodyShort>Vi får ikke vist påfyllene dine nå.</BodyShort>
+  ) : !thisYear.length ? (
+    <BodyShort>Du har ikke fylt på i år.</BodyShort>
+  ) : (
+    <VStack gap="space-16">
+      {raises.length === historyLimit && thisYear.length === historyLimit && (
+        <BodyShort>Viser de {historyLimit} nyeste påfyllene.</BodyShort>
       )}
+      {Array.from(months, ([month, rows]) => (
+        <div
+          key={month}
+          className="overflow-x-auto"
+          tabIndex={0}
+          role="region"
+          aria-label={monthFmt.format(new Date(month))}
+        >
+          <Table size="small">
+            <caption className="text-left font-semibold capitalize">{monthFmt.format(new Date(month))}</caption>
+            <Table.Header>
+              <Table.Row>
+                <Table.HeaderCell scope="col">Tidspunkt</Table.HeaderCell>
+                <Table.HeaderCell scope="col">Påfyll</Table.HeaderCell>
+                <Table.HeaderCell scope="col">Formål</Table.HeaderCell>
+                <Table.HeaderCell scope="col">Status</Table.HeaderCell>
+              </Table.Row>
+            </Table.Header>
+            <Table.Body>
+              {rows.map((r) => {
+                const time = raiseTime(new Date(r.createdAt));
+                const expanded = openText === r.id;
+                return (
+                  <Table.Row key={r.id}>
+                    <Table.DataCell className="whitespace-nowrap">{time}</Table.DataCell>
+                    <Table.DataCell className="whitespace-nowrap">{raiseAmount(r)}</Table.DataCell>
+                    <Table.DataCell>
+                      <VStack gap="space-4" align="start">
+                        <div>
+                          {label(r.category)}
+                          <Detail textColor="subtle">{label(r.expectedValue)}</Detail>
+                        </div>
+                        {r.freeText ? (
+                          <>
+                            <Button
+                              type="button"
+                              size="xsmall"
+                              variant="secondary"
+                              aria-expanded={expanded}
+                              aria-label={`${expanded ? "Skjul" : "Vis"} fritekst for påfyll ${time}`}
+                              onClick={() => setOpenText(expanded ? undefined : r.id)}
+                            >
+                              {expanded ? "Skjul fritekst" : "Vis fritekst"}
+                            </Button>
+                            {expanded && (
+                              <BodyShort className="whitespace-pre-wrap wrap-anywhere">{r.freeText}</BodyShort>
+                            )}
+                          </>
+                        ) : (
+                          <Detail textColor="subtle">–</Detail>
+                        )}
+                      </VStack>
+                    </Table.DataCell>
+                    <Table.DataCell>
+                      <Tag size="xsmall" variant={raiseStatusVariant(r.status)}>
+                        {raiseStatusLabels[r.status] ?? r.status}
+                      </Tag>
+                      {historyStatusHelp[r.status] && <Detail>{historyStatusHelp[r.status]}</Detail>}
+                    </Table.DataCell>
+                  </Table.Row>
+                );
+              })}
+            </Table.Body>
+          </Table>
+        </div>
+      ))}
+    </VStack>
+  );
+
+  return thisYear.length > 5 ? (
+    <Accordion>
+      <Accordion.Item>
+        <Accordion.Header>{title}</Accordion.Header>
+        <Accordion.Content>{content}</Accordion.Content>
+      </Accordion.Item>
+    </Accordion>
+  ) : (
+    <VStack gap="space-12">
+      <Heading size="small" level="2">
+        {title}
+      </Heading>
+      {content}
     </VStack>
   );
 }

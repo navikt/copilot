@@ -6,6 +6,7 @@ import { NextResponse } from "next/server";
 
 // Leave headroom beyond copilot-api's 30-second HTTP write deadline.
 const RAISE_REQUEST_TIMEOUT_MS = 35_000;
+const LOGGED_BUDGET_ERROR_CODES = new Set(["budget_writes_unavailable", "github_error"]);
 
 /**
  * Forwards one call to copilot-api's budget raise endpoints (copilot#2704) with
@@ -31,20 +32,24 @@ export async function budgetProxy(path: string, init: RequestInit = {}) {
     if (error instanceof BackendApiError && error.status >= 400 && error.status < 500) {
       return NextResponse.json({ error: error.code ?? "request_failed" }, { status: error.status });
     }
-    // Route, status and error code only: no user data in the log.
     const method = init.method ?? "GET";
     const log = getLoggerWithTraceContext(context.active());
     if (error instanceof BackendApiError) {
-      log.warn({ method, path, status: error.status, code: error.code }, "copilot-api budget call failed");
+      const code = error.code && LOGGED_BUDGET_ERROR_CODES.has(error.code) ? error.code : undefined;
+      log.warn(
+        { method, path, category: "upstream_status", status: error.status, code },
+        "copilot-api budget call failed"
+      );
       if (error.status === 502 || error.status === 503 || (isRaise && error.status === 504)) {
         if (error.code) return NextResponse.json({ error: error.code }, { status: error.status });
         if (isRaise) return pendingRaise();
       }
-    } else if (isRaise && error instanceof BackendResponseUnavailableError) {
-      log.warn({ method, path }, "copilot-api budget raise response unavailable");
-      return pendingRaise();
     } else {
-      log.warn({ method, path, err: error }, "copilot-api budget call threw");
+      const responseUnavailable = error instanceof BackendResponseUnavailableError;
+      const cause = responseUnavailable ? error.cause : error;
+      const category = cause instanceof SyntaxError ? "json" : "transport";
+      log.warn({ method, path, category }, "copilot-api budget call failed");
+      if (isRaise && responseUnavailable) return pendingRaise();
     }
     return NextResponse.json({ error: "failed" }, { status: 502 });
   }
