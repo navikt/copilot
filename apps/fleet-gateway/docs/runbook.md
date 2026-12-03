@@ -6,23 +6,23 @@ Route paths below are written `/mcp/<namespace>/<name>`.
 
 ## What it is
 
-OAuth 2.1 authorization server in front of Microsoft Entra ID, plus a reverse proxy that forwards `/mcp/*` calls to team MCP servers with a Texas on-behalf-of token. Two replicas in prod, one to two in dev.
+OAuth 2.1 authorization server in front of Microsoft Entra ID, plus a reverse proxy that forwards `/mcp/*` calls to team MCP servers with a Texas on-behalf-of token. Two replicas in prod, one in dev (in-memory session store).
 
 | Dependency | Used for | If it is down |
 | --- | --- | --- |
 | Entra (`login.microsoftonline.com`) | Login, refresh | Login and refresh fail. Existing access tokens keep working until they expire (Entra `expires_in`, capped at `SESSION_MAX_AGE`, 12 h; refresh slides the session up to `SESSION_ABSOLUTE_MAX_AGE`, 7 d from login) |
 | Texas (Nais token exchange) | OBO token to the upstream | Every `/mcp/*` call fails |
-| Nais Postgres (`fleet-gateway`) | Sessions, consent, DCR clients, counters | `fleet_gateway_store_up` = 0 and alert `FleetGatewayStoreDown`; `/ready` stays 200, see below |
+| Nais Postgres (`fleet-gateway`, prod only) | Sessions, consent, DCR clients, counters (dev uses in-memory store, lost on restart) | `fleet_gateway_store_up` = 0 and alert `FleetGatewayStoreDown`; `/ready` stays 200, see below |
 | `RT_KEYS` secret `fleet-gateway-rt-keys` | Seals refresh tokens and every store value; also signs the Entra state cookie | Startup fails on Nais without it |
 | Route file (`pilot-routes.<env>.yaml`, baked into the image) | With `ROUTES_SOURCE=git`: which routes exist, their tools and `enabled`. Dev and prod run on fleet-control, where the file only pins the primary resource; `pilot-routes.prod.yaml` is frozen (`routes_freeze_test.go`) | Startup fails on an invalid file |
-| fleet-control and Texas (only with `ROUTES_SOURCE=fleet-control`) | The route snapshot | A pod with a snapshot keeps it. A new pod starts from the snapshot stored in Postgres (`fleet_gateway_routes_from_stored_snapshot` = 1). With no valid stored snapshot it serves no routes: `/mcp/*` 503 and `/ready` fails until the first valid snapshot. A route revoked after the stored snapshot was taken comes back if a pod restarts during a fleet-control outage: watch for `fleet_gateway_routes_from_stored_snapshot` = 1 and the warning log `route table loaded from stored snapshot, fleet-control unreachable`, which gives the snapshot's age |
+| fleet-control and Texas (only with `ROUTES_SOURCE=fleet-control`) | The route snapshot | A pod with a snapshot keeps it. In prod a new pod starts from the snapshot stored in Postgres (`fleet_gateway_routes_from_stored_snapshot` = 1); dev has no stored snapshot after a restart. With no valid stored snapshot it serves no routes: `/mcp/*` 503 and `/ready` fails until the first valid snapshot. A route revoked after the stored snapshot was taken comes back if a pod restarts during a fleet-control outage: watch for `fleet_gateway_routes_from_stored_snapshot` = 1 and the warning log `route table loaded from stored snapshot, fleet-control unreachable`, which gives the snapshot's age |
 | Upstreams (for example `mcp-onboarding`) | The MCP servers | Only that route fails |
 | `github.com`, `opencode.ai`, `ki-utvikling.nav.no` | Serve the CIMD client documents | New logins for that client fail |
 
 ## Health and logs
 
 - `GET /health`: liveness, always 200 while the process runs.
-- `GET /ready`: pings Postgres with a 2 s timeout and sets `fleet_gateway_store_up`, but does not fail on it (#2893). 503 `not_ready` while shutting down, or with `ROUTES_SOURCE=fleet-control` before the first valid route snapshot, live or stored (`reason: no_route_snapshot`).
+- `GET /ready`: pings the store (Postgres in prod; the in-memory store in dev always answers) with a 2 s timeout and sets `fleet_gateway_store_up`, but does not fail on it (#2893). 503 `not_ready` while shutting down, or with `ROUTES_SOURCE=fleet-control` before the first valid route snapshot, live or stored (`reason: no_route_snapshot`).
 
 ```sh
 kubectl config use-context prod-gcp
@@ -130,6 +130,8 @@ Use alongside blocking the user in Entra when one account must be cut off immedi
 The gateway reads `LOCKOUT_KEY` (at least 32 random bytes, for example `openssl rand -base64 32`) from a Nais secret, created by the owner in Nais Console for `dev-gcp` and `prod-gcp` as secret `fleet-gateway-lockout-key`; after that, add `- secret: fleet-gateway-lockout-key` under `envFrom` in `.nais/app.yaml` (not done yet, because a missing secret stops the pod from starting). Never rotate or delete `LOCKOUT_KEY`: lockout records are keyed by it, and starting the gateway without it fails by design once any lockout record exists. It is separate from `RT_KEYS` so a global logout or `RT_KEYS` change does not lift lockouts. Without `LOCKOUT_KEY`, the `lockout` command refuses to run. Lockout records written before `LOCKOUT_KEY` existed (keyed from `RT_KEYS`) are not migrated; none exist in prod.
 
 ### Run and undo
+
+Prod only: the command refuses to run with the in-memory store (dev), where there is no shared state to write the lockout to. In dev, block the user in Entra and restart the pod (`kubectl --context dev-gcp -n copilot rollout restart deploy/fleet-gateway`), which ends every session.
 
 ```sh
 kubectl exec -n copilot deploy/fleet-gateway -- /app/main lockout --operator <your-ident> <NAVident>
@@ -272,7 +274,7 @@ Corrections found in the run:
 
 From `fleet_control.go` and `main.go`; tests in `fleet_control_test.go` and `route_snapshot_store_test.go`.
 
-- **At startup, fleet-control down:** the pod loads the last snapshot it stored in Postgres, with the full live validation except the age bound, so it may be old. `fleet_gateway_routes_from_stored_snapshot` is 1 and the age gauge counts from the snapshot's `checked_at`, so `FleetGatewayRouteSnapshotStale` fires. No valid stored snapshot (none, corrupt, hash mismatch): no routes, `/mcp/*` 503 `temporarily_unavailable`, `/ready` 503 `no_route_snapshot`. The Git file's routes are never served in this mode (`TestStoredSnapshotServesWhenFleetControlDown`, `TestNoLiveNoStoredFailsClosed`, `TestRouteSyncNoSnapshotAtStartupFailsClosed`).
+- **At startup, fleet-control down:** in prod the pod loads the last snapshot it stored in Postgres (in dev the in-memory store is empty after a restart, so the pod serves no routes until fleet-control answers), with the full live validation except the age bound, so it may be old. `fleet_gateway_routes_from_stored_snapshot` is 1 and the age gauge counts from the snapshot's `checked_at`, so `FleetGatewayRouteSnapshotStale` fires. No valid stored snapshot (none, corrupt, hash mismatch): no routes, `/mcp/*` 503 `temporarily_unavailable`, `/ready` 503 `no_route_snapshot`. The Git file's routes are never served in this mode (`TestStoredSnapshotServesWhenFleetControlDown`, `TestNoLiveNoStoredFailsClosed`, `TestRouteSyncNoSnapshotAtStartupFailsClosed`).
 - **At runtime, fleet-control down:** each failed poll keeps the current table and logs `fleet-control routes not updated, keeping current table`. There is no expiry: the last good snapshot serves until a new one is accepted. Staleness only alerts (`FleetGatewayRouteSyncFailing` after 15 min, `FleetGatewayRouteSnapshotStale`). A route revoked in fleet-control meanwhile keeps serving; close it with `GATEWAY_DISABLED_ROUTES` (manifest `disabled_routes` or `nais app set env`, see "Close one route after the switch"). `GATEWAY_DISABLED` is only for stop-everything.
 - **Rejected snapshot** (over `maxSnapshotBytes`, bad JSON, `schema_version` not 1, `checked_at` missing or more than 10 min from now, invalid route, primary resource dropped): treated like an outage, the current table stays and nothing is stored.
 - **A route the file does not have:** served once it is in an accepted snapshot. The gate is fleet-control's approval and publish step, not the gateway.
