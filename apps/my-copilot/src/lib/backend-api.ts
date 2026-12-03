@@ -29,10 +29,10 @@ export class BackendApiError extends Error {
   }
 }
 
-export class BackendRequestTimeoutError extends Error {
-  constructor() {
-    super("Backend request timed out");
-    this.name = "BackendRequestTimeoutError";
+export class BackendResponseUnavailableError extends Error {
+  constructor(cause: unknown) {
+    super("Backend response unavailable", { cause });
+    this.name = "BackendResponseUnavailableError";
   }
 }
 
@@ -154,23 +154,32 @@ async function backendRequest<T>(
     headers.Authorization = `Bearer ${oboToken}`;
   }
 
-  const response = await fetchWithTimeout(
-    `${COPILOT_API_URL}${path}`,
-    {
-      ...options,
-      headers,
-    },
-    Math.max(BACKEND_REQUEST_TIMEOUT_MS, minTimeoutMs),
-    new BackendRequestTimeoutError()
-  );
+  try {
+    const response = await fetchWithTimeout(
+      `${COPILOT_API_URL}${path}`,
+      { ...options, headers },
+      Math.max(BACKEND_REQUEST_TIMEOUT_MS, minTimeoutMs),
+      "Backend request timed out"
+    );
 
-  if (!response.ok) {
-    const problem = (await response.json().catch(() => null)) as { type?: unknown } | null;
-    const code = typeof problem?.type === "string" ? problem.type.split("/errors/")[1] : undefined;
-    throw new BackendApiError(response.status, code);
+    if (!response.ok) {
+      const problem = (await response.json().catch((error: unknown) => {
+        if (!(error instanceof SyntaxError)) throw error;
+        return null;
+      })) as { type?: unknown } | null;
+      const prefix = "https://copilot-api.nav.no/errors/";
+      const code =
+        typeof problem?.type === "string" && problem.type.startsWith(prefix)
+          ? problem.type.slice(prefix.length)
+          : undefined;
+      throw new BackendApiError(response.status, code);
+    }
+
+    return (await response.json()) as T;
+  } catch (error) {
+    if (error instanceof BackendApiError) throw error;
+    throw new BackendResponseUnavailableError(error);
   }
-
-  return response.json() as Promise<T>;
 }
 
 /**

@@ -1001,38 +1001,48 @@ func TestBudgetRaiseReadBackMissing(t *testing.T) {
 }
 
 func TestBudgetReconcileMissingWrittenIDDoesNotAdopt(t *testing.T) {
-	e := newBudgetEnv(t, openBudgetTestDB(t))
-	e.profile("ola")
-	e.h.verifyRetryDelays = []time.Duration{0, 0, 0}
-	e.gh.hideLists = 4
-	if code, out := e.raise("ola", "k1"); code != 502 || out["raise"].(map[string]any)["status"] != "pending" {
-		t.Fatalf("want pending write, got %d %v", code, out)
-	}
-	// Simulate a process stopping after recording ownership but before the final audit update.
-	e.exec("UPDATE budget_audit SET github_budget_id = NULL WHERE action = 'raise'")
-	e.gh.budgets["ola"][0].ID = "foreign"
-	e.exec("UPDATE budget_raises SET created_at = now() - interval '3 minutes'")
-	if n, err := e.h.reconcileStuck(context.Background()); err != nil || n != 0 {
-		t.Errorf("reconcileStuck = %d, %v; want 0, nil", n, err)
-	}
-	if code, out := e.raise("ola", "k1"); code != 200 || out["raise"].(map[string]any)["status"] != "pending" {
-		t.Errorf("same-key retry should remain pending, got %d %v", code, out)
-	}
-	if code, _ := e.raise("ola", "k2"); code != http.StatusConflict || len(e.gh.writes) != 1 {
-		t.Errorf("new raise should be refused without another write, got %d and %v", code, e.gh.writes)
-	}
-	e.exec("UPDATE budget_raises SET created_at = now() - interval '2 hours'")
-	if n, err := e.h.reconcileStuck(context.Background()); err != nil || n != 1 {
-		t.Errorf("reconcileStuck after cutoff = %d, %v; want 1, nil", n, err)
-	}
-	if n := e.count("SELECT count(*) FROM budget_raises WHERE status = 'failed'"); n != 1 {
-		t.Errorf("failed raises = %d, want 1", n)
-	}
-	if n := e.count("SELECT count(*) FROM budget_github WHERE github_budget_id = 'b1' AND deleted_at IS NULL"); n != 1 {
-		t.Error("the written ID must remain the owned budget")
-	}
-	if n := e.count("SELECT count(*) FROM budget_github WHERE github_budget_id = 'foreign'"); n != 0 {
-		t.Error("the matching foreign budget must not be adopted")
+	for _, tc := range []struct {
+		name      string
+		removeID  string
+		wantOwned int
+	}{
+		{"ownership ID only", "UPDATE budget_audit SET github_budget_id = NULL WHERE action = 'raise'", 1},
+		{"audit ID only", "DELETE FROM budget_github WHERE github_budget_id = 'b1'", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newBudgetEnv(t, openBudgetTestDB(t))
+			e.profile("ola")
+			e.h.verifyRetryDelays = []time.Duration{0, 0, 0}
+			e.gh.hideLists = 4
+			if code, out := e.raise("ola", "k1"); code != 502 || out["raise"].(map[string]any)["status"] != "pending" {
+				t.Fatalf("want pending write, got %d %v", code, out)
+			}
+			e.exec(tc.removeID)
+			e.gh.budgets["ola"][0].ID = "foreign"
+			e.exec("UPDATE budget_raises SET created_at = now() - interval '3 minutes'")
+			if n, err := e.h.reconcileStuck(context.Background()); err != nil || n != 0 {
+				t.Errorf("reconcileStuck = %d, %v; want 0, nil", n, err)
+			}
+			if code, out := e.raise("ola", "k1"); code != 200 || out["raise"].(map[string]any)["status"] != "pending" {
+				t.Errorf("same-key retry should remain pending, got %d %v", code, out)
+			}
+			if code, out := e.raise("ola", "k2"); code != http.StatusConflict || out["type"] != "https://copilot-api.nav.no/errors/raise_in_progress" || len(e.gh.writes) != 1 {
+				t.Errorf("want 409 raise_in_progress without another write, got %d %v and writes %v", code, out, e.gh.writes)
+			}
+			e.exec("UPDATE budget_raises SET created_at = now() - interval '2 hours'")
+			if n, err := e.h.reconcileStuck(context.Background()); err != nil || n != 1 {
+				t.Errorf("reconcileStuck after cutoff = %d, %v; want 1, nil", n, err)
+			}
+			if n := e.count("SELECT count(*) FROM budget_raises WHERE status = 'failed'"); n != 1 {
+				t.Errorf("failed raises = %d, want 1", n)
+			}
+			if n := e.count("SELECT count(*) FROM budget_github WHERE github_budget_id = 'b1' AND deleted_at IS NULL"); n != tc.wantOwned {
+				t.Errorf("owned budgets with the written ID = %d, want %d", n, tc.wantOwned)
+			}
+			if n := e.count("SELECT count(*) FROM budget_github WHERE github_budget_id = 'foreign'"); n != 0 {
+				t.Error("the matching foreign budget must not be adopted")
+			}
+		})
 	}
 }
 

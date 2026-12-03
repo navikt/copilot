@@ -1,5 +1,5 @@
 import { getUser, getUserToken } from "@/lib/auth";
-import { backendRequest, BackendApiError, BackendRequestTimeoutError } from "@/lib/backend-api";
+import { backendRequest, BackendApiError, BackendResponseUnavailableError } from "@/lib/backend-api";
 import { getLoggerWithTraceContext } from "@/lib/logger";
 import { context } from "@opentelemetry/api";
 import { NextResponse } from "next/server";
@@ -34,18 +34,22 @@ export async function budgetProxy(path: string, init: RequestInit = {}) {
     // Route, status and error code only: no user data in the log.
     const method = init.method ?? "GET";
     const log = getLoggerWithTraceContext(context.active());
-    if (isRaise && error instanceof BackendRequestTimeoutError) {
-      log.warn({ method, path }, "copilot-api budget raise timed out");
-      return NextResponse.json({ error: "github_error", raise: { status: "pending" } }, { status: 502 });
-    }
     if (error instanceof BackendApiError) {
       log.warn({ method, path, status: error.status, code: error.code }, "copilot-api budget call failed");
+      if (error.status === 502 || error.status === 503 || (isRaise && error.status === 504)) {
+        if (error.code) return NextResponse.json({ error: error.code }, { status: error.status });
+        if (isRaise) return pendingRaise();
+      }
+    } else if (isRaise && error instanceof BackendResponseUnavailableError) {
+      log.warn({ method, path }, "copilot-api budget raise response unavailable");
+      return pendingRaise();
     } else {
       log.warn({ method, path, err: error }, "copilot-api budget call threw");
     }
-    if (error instanceof BackendApiError && (error.status === 503 || error.status === 502) && error.code) {
-      return NextResponse.json({ error: error.code }, { status: error.status });
-    }
     return NextResponse.json({ error: "failed" }, { status: 502 });
   }
+}
+
+function pendingRaise() {
+  return NextResponse.json({ error: "github_error", raise: { status: "pending" } }, { status: 502 });
 }

@@ -1,15 +1,18 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/auth", () => ({ getUser: vi.fn(async () => ({ name: "a" })), getUserToken: vi.fn(async () => "t") }));
-vi.mock("@/lib/backend-api", async (orig) => ({
-  ...(await orig<typeof import("@/lib/backend-api")>()),
-  backendRequest: vi.fn(),
-}));
+vi.mock("@/lib/backend-api", { spy: true });
 
-import { BackendApiError, backendRequest } from "@/lib/backend-api";
+import { backendRequest } from "@/lib/backend-api";
 import { POST } from "./route";
 
+beforeEach(() => {
+  vi.stubEnv("NAIS_CLUSTER_NAME", "");
+  vi.stubEnv("NAIS_TOKEN_EXCHANGE_ENDPOINT", "");
+});
+
 afterEach(() => {
+  vi.clearAllMocks();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
@@ -25,7 +28,7 @@ const req = (body: unknown, key: string | null = "k1") =>
 
 describe("POST /api/budget/raises", () => {
   it("forwards only the known fields and the idempotency key, never an amount", async () => {
-    vi.mocked(backendRequest).mockResolvedValue({ budgetUsd: 300 });
+    vi.mocked(backendRequest).mockResolvedValueOnce({ budgetUsd: 300 });
     const res = await POST(
       req({ category: "koding", expectedValue: "spare_tid", amount: 5000, githubLogin: "kari", freeText: " " })
     );
@@ -42,10 +45,6 @@ describe("POST /api/budget/raises", () => {
   });
 
   it("reports a backend fetch timeout as a pending raise", async () => {
-    const actual = await vi.importActual<typeof import("@/lib/backend-api")>("@/lib/backend-api");
-    vi.mocked(backendRequest).mockImplementationOnce(actual.backendRequest);
-    vi.stubEnv("NAIS_CLUSTER_NAME", "");
-    vi.stubEnv("NAIS_TOKEN_EXCHANGE_ENDPOINT", "");
     const aborted = vi.fn();
     vi.stubGlobal(
       "fetch",
@@ -73,14 +72,51 @@ describe("POST /api/budget/raises", () => {
     expect(await res.json()).toEqual({ error: "github_error", raise: { status: "pending" } });
   });
 
+  it.each(["before headers", "while reading the body"])(
+    "reports an upstream disconnect %s as pending",
+    async (when) => {
+      const disconnect = new TypeError("fetch failed", { cause: new Error("socket closed") });
+      const fetch = vi.fn();
+      if (when === "before headers") {
+        fetch.mockRejectedValue(disconnect);
+      } else {
+        const body = new ReadableStream({ start: (controller) => controller.error(disconnect) });
+        fetch.mockResolvedValue(new Response(body, { status: 201 }));
+      }
+      vi.stubGlobal("fetch", fetch);
+
+      const res = await POST(req({ category: "koding", expectedValue: "spare_tid" }));
+      expect(fetch).toHaveBeenCalledOnce();
+      expect(res.status).toBe(502);
+      expect(await res.json()).toEqual({ error: "github_error", raise: { status: "pending" } });
+    }
+  );
+
+  it("keeps a token exchange failure separate from a dispatched raise", async () => {
+    vi.stubEnv("NAIS_CLUSTER_NAME", "test");
+    vi.stubEnv("NAIS_TOKEN_EXCHANGE_ENDPOINT", "http://token-exchange");
+    const fetch = vi.fn().mockRejectedValue(new TypeError("fetch failed"));
+    vi.stubGlobal("fetch", fetch);
+
+    const res = await POST(req({ category: "koding", expectedValue: "spare_tid" }));
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(fetch).toHaveBeenCalledWith("http://token-exchange", expect.anything());
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: "failed" });
+  });
+
   it.each([
     [409, "cap_reached"],
     [409, "not_open"],
     [409, "own_budget"],
     [503, "budget_writes_unavailable"],
     [502, "github_error"],
+    [504, "github_error"],
   ])("passes backend %i %s through", async (status, code) => {
-    vi.mocked(backendRequest).mockRejectedValue(new BackendApiError(status, code));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(Response.json({ type: `https://copilot-api.nav.no/errors/${code}` }, { status }))
+    );
     const res = await POST(req({ category: "koding", expectedValue: "spare_tid" }));
     expect(res.status).toBe(status);
     expect(await res.json()).toEqual({ error: code });
@@ -97,12 +133,15 @@ describe("POST /api/budget/raises without a login", () => {
   });
 });
 
-describe("POST /api/budget/raises, 5xx without a code", () => {
-  it.each([502, 503])("answers 502 failed for a bare %i", async (status) => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.mocked(backendRequest).mockRejectedValue(new BackendApiError(status));
+describe("POST /api/budget/raises, gateway errors without a copilot-api problem", () => {
+  it.each([
+    [502, ""],
+    [503, JSON.stringify({ type: "https://gateway.example/errors/unavailable" })],
+    [504, "<h1>Gateway timeout</h1>"],
+  ])("reports an unstructured %i as a pending raise", async (status, body) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(body, { status })));
     const res = await POST(req({ category: "koding", expectedValue: "spare_tid" }));
     expect(res.status).toBe(502);
-    expect(await res.json()).toEqual({ error: "failed" });
+    expect(await res.json()).toEqual({ error: "github_error", raise: { status: "pending" } });
   });
 });
