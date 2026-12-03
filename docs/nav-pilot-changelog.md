@@ -21,6 +21,11 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner og s
 - **Bare filene nav-pilot installerte, slettes.** Prompt-filer du har skrevet selv, blir liggende. Har du endret en av de installerte, lagres din versjon som `<fil>.orig` før sync fjerner den.
 - **Agentpakker kan fortsatt ha prompts.** Det er bare `navikt/copilot` som slutter å levere dem.
 
+### kubectl-råd som virker på minimale images
+
+- **`kafka`- og `nav-troubleshoot`-skillene**: Rådene brukte `kubectl exec ... env/ls/wget`, som feiler på Navs minimale images uten skall. Nå leses nøkkelnavn fra podspesifikasjonen og secreten (bare navn, aldri verdier), monteringer fra `kubectl describe pod`, og JWKS hentes med `curl` fra egen maskin. Trengs nettverket til poden, brukes `kubectl debug` med en midlertidig container (#3178).
+- **`@worker`, `@local-worker` og `aksel-builder`**: Beskrivelsene er oversatt til norsk. Ordene som styrer valg av agent og skill (Aksel, `@navikt/ds-`, Figma, Tailwind) er beholdt (#3178).
+
 ### OpenCode 1 er ikke lenger støttet
 
 - **OpenCode 1 starter ikke**: Forsøker du å starte OpenCode 1 med nav-pilot, stopper oppstarten. Både nav-pilot og `nav-pilot doctor` viser kommandoen som oppgraderer til OpenCode 2. Har du installert OpenCode 1 med npm-pakken `opencode-ai`, avinstallerer kommandoen den først. Oppgraderingen kan ikke angres: OpenCode 2 skriver om databasen fra OpenCode 1, og du må logge inn på nytt. Den daglige påminnelsen om å oppgradere er fjernet (#1907).
