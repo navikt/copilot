@@ -538,6 +538,26 @@ describe("POST /api/fleet", () => {
     expect(res.status).toBe(409);
     await expect(res.json()).resolves.toMatchObject({ error: expect.stringMatching(/Noen andre har endret/) });
     fetch.mockResolvedValueOnce(Response.json(current));
+    fetch.mockResolvedValueOnce(status(409, "StaleResourceVersion", "modified", ["metadata.resourceVersion"]));
+    await expect((await post(edit)).json()).resolves.toMatchObject({
+      error: "Noen andre har endret dette. Last inn siden på nytt.",
+    });
+    fetch.mockResolvedValueOnce(Response.json(current));
+    fetch.mockResolvedValueOnce(status(409, "RegistryNameTaken", "taken", ["spec.registry.name"]));
+    await expect((await post(edit)).json()).resolves.toMatchObject({
+      error: "Registernavnet er allerede i bruk av en annen MCP-server.",
+    });
+    fetch.mockResolvedValueOnce(Response.json(current));
+    fetch.mockResolvedValueOnce(status(409, "Conflict", "registry name is used", ["spec.registry.name"]));
+    await expect((await post(edit)).json()).resolves.toMatchObject({
+      error: "Registernavnet er allerede i bruk av en annen MCP-server.",
+    });
+    fetch.mockResolvedValueOnce(Response.json(current));
+    fetch.mockResolvedValueOnce(status(409, "OverTeamBudget", "routes of team team-a would be too big"));
+    await expect((await post(edit)).json()).resolves.toMatchObject({
+      error: expect.stringContaining("(OverTeamBudget)"),
+    });
+    fetch.mockResolvedValueOnce(Response.json(current));
     fetch.mockResolvedValueOnce(status(422, "Invalid", "tools must be unique", ["spec.allowedTools"]));
     res = await post(edit);
     expect(res.status).toBe(422);
