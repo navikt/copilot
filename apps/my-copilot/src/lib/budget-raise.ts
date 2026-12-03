@@ -119,10 +119,17 @@ const raiseTimeFmt = new Intl.DateTimeFormat("nb-NO", {
 
 export const raiseTime = (date: Date) => raiseTimeFmt.format(date).replace(".,", "");
 
-export const raiseAmount = (raise: Pick<BudgetRaise, "amountUsd" | "budgetSetUsd">) =>
-  typeof raise.budgetSetUsd === "number"
-    ? `+${raise.amountUsd} → ${usd(raise.budgetSetUsd)}`
-    : `+${usd(raise.amountUsd)}`;
+export function raiseAmount({
+  amountUsd,
+  budgetSetUsd,
+  status,
+}: Pick<BudgetRaise, "amountUsd" | "budgetSetUsd" | "status">) {
+  const amount = `+${usd(amountUsd)}`;
+  if (typeof budgetSetUsd !== "number") return amount;
+  const target = usd(budgetSetUsd);
+  if (status === "applied" || status === "expired") return `+${amountUsd} → ${target}`;
+  return `${amount}, mål ${target}`;
+}
 
 const ERRORS: Record<string, string> = {
   not_open: "Påfyll er ikke åpnet ennå.",
@@ -136,7 +143,8 @@ const ERRORS: Record<string, string> = {
   raise_in_progress: "Vi behandler et annet påfyll for deg nå. Prøv igjen om noen minutter.",
   unauthorized: "Du er logget ut. Last inn siden på nytt for å logge inn.",
   rate_limited: "Du har sendt mange forespørsler. Vent ett minutt og prøv igjen.",
-  github_error: "GitHub svarte ikke som forventet. Påfyllet kan være registrert. Se tabellen over før du prøver igjen.",
+  github_error:
+    "GitHub svarte ikke som forventet. Påfyllet kan være registrert. Sjekk historikken før du prøver igjen.",
   invalid_request: "Noe i skjemaet ble ikke godtatt. Sjekk feltene og prøv igjen.",
 };
 /** What to tell the user for an error code from /api/budget/*. */

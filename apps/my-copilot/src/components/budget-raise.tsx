@@ -45,6 +45,7 @@ import { ProfileFields } from "@/components/profile-fields";
 
 const budgetYear = new Intl.DateTimeFormat("nb-NO", { year: "numeric", timeZone: "Europe/Oslo" });
 const monthFmt = new Intl.DateTimeFormat("nb-NO", { month: "long", timeZone: "UTC" });
+const historyLimit = 200; // copilot-api's listRaises limit.
 const historyStatusHelp: Record<string, string> = {
   pending: "Vent litt og sjekk statusen her før du ber om nytt påfyll.",
   failed: "Påfyllet teller mot månedstaket. Sjekk statusen her før du ber om nytt påfyll.",
@@ -139,6 +140,7 @@ export function BudgetSkeleton() {
 export function BudgetRaisePage() {
   const [budget, setBudget] = useState<Loaded<Budget>>();
   const [history, setHistory] = useState<Loaded<BudgetRaiseHistory>>();
+  const historyRequestId = useRef(0);
   const [options, setOptions] = useState<Loaded<BudgetOptions>>();
   const [profile, setProfile] = useState<Loaded<BudgetProfile>>();
   // Set from a refused raise, so «Kort fortalt» matches what the form just said.
@@ -146,7 +148,10 @@ export function BudgetRaisePage() {
 
   const reloadBudget = useCallback(() => {
     load<Budget>("/api/budget").then(setBudget);
-    load<BudgetRaiseHistory>("/api/budget/raises").then(setHistory);
+    const requestId = ++historyRequestId.current;
+    load<BudgetRaiseHistory>("/api/budget/raises").then((result) => {
+      if (requestId === historyRequestId.current) setHistory(result);
+    });
   }, []);
   useEffect(() => {
     reloadBudget();
@@ -164,7 +169,6 @@ export function BudgetRaisePage() {
     <VStack gap="space-32">
       <Summary budget={b} options={o} budgetError={"error" in budget ? budget.error : undefined} refused={refused} />
       {b && <Consumption budget={b} options={o} />}
-      <RaiseHistory history={history} />
       {o ? (
         <>
           <Panel>
@@ -186,6 +190,7 @@ export function BudgetRaisePage() {
             : "Du kan ikke fylle på eller endre profilen nå. Prøv igjen om litt."}
         </Message>
       )}
+      <RaiseHistory history={history} />
     </VStack>
   );
 }
@@ -309,6 +314,9 @@ function RaiseHistory({ history }: { history?: Loaded<BudgetRaiseHistory> }) {
     <BodyShort>Du har ikke fylt på i år.</BodyShort>
   ) : (
     <VStack gap="space-16">
+      {raises.length === historyLimit && thisYear.length === historyLimit && (
+        <BodyShort>Viser de {historyLimit} nyeste påfyllene.</BodyShort>
+      )}
       {Array.from(months, ([month, rows]) => (
         <div
           key={month}

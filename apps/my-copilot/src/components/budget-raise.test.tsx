@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BudgetRaisePage, BudgetSkeleton } from "./budget-raise";
 
@@ -189,6 +189,72 @@ describe("BudgetRaisePage history", () => {
     expect(tables[1]).toHaveTextContent("Påfyllet teller mot månedstaket.");
     expect(tables[2]).toHaveTextContent("Prøvekjøring");
   });
+
+  it.each([
+    ["applied", { budgetSetUsd: 300 }, "+150 → 300 USD"],
+    ["expired", { budgetSetUsd: 300 }, "+150 → 300 USD"],
+    ["pending", { budgetSetUsd: 300 }, "+150 USD, mål 300 USD"],
+    ["failed", { budgetSetUsd: 300 }, "+150 USD, mål 300 USD"],
+    ["dry_run", { budgetSetUsd: 300 }, "+150 USD, mål 300 USD"],
+    ["applied", { budgetSetUsd: null }, "+150 USD"],
+    ["applied", {}, "+150 USD"],
+  ])("shows the amount for %s with %j", async (status, target, amount) => {
+    vi.setSystemTime(new Date("2026-12-10T10:00:00Z"));
+    const raises = [{ ...row("1", "2026-12", "03", status), ...target }];
+    mockApi(defaultBudget, undefined, undefined, { status: 200, body: { raises } });
+    render(<BudgetRaisePage />);
+
+    expect(await screen.findByRole("cell", { name: amount })).toBeVisible();
+  });
+
+  it("keeps refreshed history when the initial response arrives after a raise", async () => {
+    vi.setSystemTime(new Date("2026-12-10T10:00:00Z"));
+    const initialHistory = Promise.withResolvers<Response>();
+    const updatedRaise = { ...row("new", "2026-12", "10"), budgetSetUsd: 300 };
+    const fetchMock = mockApi(defaultBudget, { status: 201, body: { raise: updatedRaise } }, undefined, {
+      status: 200,
+      body: { raises: [updatedRaise] },
+    });
+    const respond = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url, init) => {
+      if (url === "/api/budget/raises" && !init.method) {
+        fetchMock.mockImplementation(respond);
+        return initialHistory.promise;
+      }
+      return respond(url, init);
+    });
+    render(<BudgetRaisePage />);
+    const profileHeading = await screen.findByRole("heading", { name: "Profil" });
+    expect(profileHeading.compareDocumentPosition(screen.getByText("Laster påfyllene dine."))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    );
+    await fillAndSubmit();
+    expect(await screen.findByRole("cell", { name: "+150 → 300 USD" })).toBeVisible();
+
+    await act(async () => initialHistory.resolve(Response.json({ raises: [] })));
+    expect(screen.getByRole("cell", { name: "+150 → 300 USD" })).toBeVisible();
+  });
+
+  it.each([
+    [200, "2026-01", true],
+    [200, "2025-12", false],
+    [199, "2026-01", false],
+  ])(
+    "reports the history limit for %i rows ending in %s only when all 200 are shown",
+    async (count, oldest, limited) => {
+      vi.setSystemTime(new Date("2026-12-10T10:00:00Z"));
+      const raises = Array.from({ length: count }, (_, i) =>
+        row(String(i), i === count - 1 ? oldest : "2026-12", "01")
+      );
+      mockApi(defaultBudget, undefined, undefined, { status: 200, body: { raises } });
+      render(<BudgetRaisePage />);
+      fireEvent.click(await screen.findByRole("button", { name: "Påfyllene dine i 2026" }));
+
+      const notice = screen.queryByText("Viser de 200 nyeste påfyllene.");
+      if (limited) expect(notice).toBeVisible();
+      else expect(notice).not.toBeInTheDocument();
+    }
+  );
 
   it("opens a long history and shows one free text at a time; missing text is a dash", async () => {
     vi.setSystemTime(new Date("2026-12-10T10:00:00Z"));
