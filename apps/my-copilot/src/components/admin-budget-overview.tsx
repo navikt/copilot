@@ -13,13 +13,16 @@ export interface BudgetPressure {
 
 const unavailable = "Ikke tilgjengelig";
 const count = (value: number | null) => (value === null ? "under 5" : formatNumber(value));
+const monthFormat = new Intl.DateTimeFormat("nb-NO", { month: "long", year: "numeric", timeZone: "UTC" });
 
 export function AdminBudgetOverview({
+  month,
   gross,
   forecast,
   pressure,
   summary,
 }: {
+  month: string;
   gross: number | null;
   forecast: number | null | undefined;
   pressure: BudgetPressure | null;
@@ -48,9 +51,13 @@ export function AdminBudgetOverview({
           {pressure?.asOf ? (
             <>
               <BodyShort weight="semibold">
-                {count(pressure.near)} over 80 % · {count(pressure.atOrOver)} har brukt opp
+                {count(pressure.near)} fra 80 % til under 100 % · {count(pressure.atOrOver)} har brukt opp
               </BodyShort>
-              <Detail textColor="subtle">av {count(pressure.total)} med budsjett</Detail>
+              {pressure.total !== null && (
+                <Detail textColor="subtle">
+                  av {formatNumber(pressure.total)} {pressure.estimated ? "vi har tall for" : "med budsjett"}
+                </Detail>
+              )}
             </>
           ) : (
             <BodyShort>{unavailable}</BodyShort>
@@ -64,7 +71,7 @@ export function AdminBudgetOverview({
         </Detail>
       )}
       <BodyShort size="small">
-        Påfyll denne måneden:{" "}
+        Påfyll i {monthFormat.format(new Date(`${month}-01T00:00:00Z`))}:{" "}
         {summary ? (
           <>
             {formatUSD(summary.appliedSumUsd)} · {formatNumber(summary.appliedUsers)} personer ·{" "}
@@ -78,8 +85,8 @@ export function AdminBudgetOverview({
         )}
       </BodyShort>
       <Detail textColor="subtle">
-        Tallene gjelder hele måneden og teller bare aktive og utløpte påfyll. Hver gang du åpner en fritekst, lagrer vi
-        at du gjorde det.
+        Beløpet og antallet personer gjelder bare aktive og utløpte påfyll. Hver gang du åpner en fritekst, lagrer vi at
+        du gjorde det.
       </Detail>
     </VStack>
   );

@@ -13,10 +13,25 @@ import (
 	"github.com/navikt/copilot/apps/copilot-api/internal/problem"
 )
 
-// HandleCostForecast handles GET /api/v1/admin/billing/cost-forecast.
+func billingMonth(w http.ResponseWriter, r *http.Request) (time.Time, bool) {
+	value := r.URL.Query().Get("month")
+	if value == "" {
+		value = time.Now().UTC().Format("2006-01")
+	}
+	month, err := time.Parse("2006-01", value)
+	if err != nil || month.Year() == 0 || month.Format("2006-01") != value {
+		problem.Respond(w, "invalid_parameter", "month must be YYYY-MM", http.StatusBadRequest)
+		return time.Time{}, false
+	}
+	return month, true
+}
+
+// HandleCostForecast handles GET /api/v1/admin/billing/cost-forecast?month=YYYY-MM.
 func (h *Handlers) HandleCostForecast(w http.ResponseWriter, r *http.Request) {
-	now := time.Now().UTC()
-	month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	month, ok := billingMonth(w, r)
+	if !ok {
+		return
+	}
 	days, err := h.bqClient.GetCostDays(r.Context(), month.Format("2006-01"))
 	if err != nil {
 		slog.Error("Failed to fetch cost days", "error", err)

@@ -8,9 +8,15 @@ import (
 	"github.com/navikt/copilot/apps/copilot-api/internal/problem"
 )
 
+// HandleAdminBudgetPressure serves GET /api/v1/admin/billing/budget-pressure?month=YYYY-MM.
+// Estimated is true when the seat census cannot be verified or usage is estimated from telemetry.
 func (h *Handlers) HandleAdminBudgetPressure(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	pressure, err := h.bqClient.GetBudgetPressure(r.Context())
+	month, ok := billingMonth(w, r)
+	if !ok {
+		return
+	}
+	pressure, err := h.bqClient.GetBudgetPressure(r.Context(), month.Format("2006-01"))
 	if err != nil {
 		slog.Error("Failed to fetch budget pressure", "error", err)
 		problem.Respond(w, "internal_error", "Failed to fetch budget pressure", http.StatusInternalServerError)
@@ -20,6 +26,12 @@ func (h *Handlers) HandleAdminBudgetPressure(w http.ResponseWriter, r *http.Requ
 	if pressure.AsOf != "" {
 		asOf = &pressure.AsOf
 	}
+	near, atOrOver := suppressSmallCount(pressure.Near), suppressSmallCount(pressure.AtOrOver)
+	var total *int
+	// An exact total and the other band can disclose a suppressed count.
+	if near != nil && atOrOver != nil {
+		total = suppressSmallCount(pressure.Total)
+	}
 	httpx.RespondJSON(w, struct {
 		AsOf      *string `json:"asOf"`
 		Total     *int    `json:"total"`
@@ -28,9 +40,9 @@ func (h *Handlers) HandleAdminBudgetPressure(w http.ResponseWriter, r *http.Requ
 		Estimated bool    `json:"estimated"`
 	}{
 		AsOf:      asOf,
-		Total:     suppressSmallCount(pressure.Total),
-		Near:      suppressSmallCount(pressure.Near),
-		AtOrOver:  suppressSmallCount(pressure.AtOrOver),
+		Total:     total,
+		Near:      near,
+		AtOrOver:  atOrOver,
 		Estimated: pressure.Estimated,
 	}, http.StatusOK)
 }

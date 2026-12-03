@@ -152,8 +152,8 @@ export async function getSpendBands(token: string): Promise<SpendBands> {
   return backendRequest<SpendBands>("/api/v1/copilot/usage/spend-bands", token);
 }
 
-export const getCostForecast = cache((token: string): Promise<CostForecast> =>
-  backendRequest<CostForecast>("/api/v1/admin/billing/cost-forecast", token)
+export const getCostForecast = cache((token: string, month?: string): Promise<CostForecast> =>
+  backendRequest<CostForecast>(`/api/v1/admin/billing/cost-forecast${month ? `?month=${month}` : ""}`, token)
 );
 
 /** Admin only: copilot-api answers 404 to everyone else. */

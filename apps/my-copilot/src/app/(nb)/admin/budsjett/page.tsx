@@ -14,20 +14,21 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
+const reportingMonth = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Oslo", year: "numeric", month: "2-digit" });
+
 // Shows GitHub logins and free text, so it is its own page (PRD #3254). The layout is the gate; this call guards it too.
 export default async function AdminBudgetPage() {
   await requireAdmin();
   const token = await getUserToken();
-  const now = new Date();
-  const month = now.toISOString().slice(0, 7);
+  const month = reportingMonth.format(new Date());
   const [monthly, forecast, pressure, raises] = token
     ? await Promise.all([
-        getAdminMonthlyOverview(now.getUTCFullYear(), token).catch(() => null),
-        getCostForecast(token).catch(() => null),
-        backendRequest<BudgetPressure>("/api/v1/admin/billing/budget-pressure", token, { cache: "no-store" }).catch(
-          () => null
-        ),
-        requestAdminBudget<AdminRaises>("/raises", token).catch(() => null),
+        getAdminMonthlyOverview(Number(month.slice(0, 4)), token).catch(() => null),
+        getCostForecast(token, month).catch(() => null),
+        backendRequest<BudgetPressure>(`/api/v1/admin/billing/budget-pressure?month=${month}`, token, {
+          cache: "no-store",
+        }).catch(() => null),
+        requestAdminBudget<AdminRaises>(`/raises?month=${month}`, token).catch(() => null),
       ])
     : [null, null, null, null];
   const current = monthly?.months.find((m) => m.month === month && m.basis === "gross");
@@ -44,6 +45,7 @@ export default async function AdminBudgetPage() {
         >
           <VStack gap="space-32">
             <AdminBudgetOverview
+              month={month}
               gross={current?.gross_usd ?? null}
               forecast={
                 forecast?.month === month ? forecast.models.find((m) => m.model === "trend")?.gross_mid_usd : null

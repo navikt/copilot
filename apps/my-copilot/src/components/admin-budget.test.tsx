@@ -62,6 +62,7 @@ afterEach(() => {
 
 describe("AdminBudgetOverview", () => {
   const props = {
+    month: "2026-12",
     gross: 250,
     forecast: 500,
     pressure: { asOf: "2026-12-03", total: 25, near: 10, atOrOver: 5, estimated: false },
@@ -81,7 +82,7 @@ describe("AdminBudgetOverview", () => {
     expect(used.getByText(/50\s% av anslaget/)).toBeInTheDocument();
     expect(used.getByRole("progressbar", { hidden: true })).toHaveAttribute("aria-valuenow", "50");
     expect(screen.getByText(/500\sUSD/)).toBeInTheDocument();
-    expect(screen.getByText("10 over 80 % · 5 har brukt opp")).toBeInTheDocument();
+    expect(screen.getByText("10 fra 80 % til under 100 % · 5 har brukt opp")).toBeInTheDocument();
     expect(screen.getByText("av 25 med budsjett")).toBeInTheDocument();
     expect(screen.getByText(/^Data til og med /)).toHaveTextContent(/^Data til og med 3\. desember 2026\.$/);
     expect(screen.getByText("1 feilet")).toHaveClass("text-[var(--ax-text-danger)]");
@@ -92,9 +93,12 @@ describe("AdminBudgetOverview", () => {
     fireEvent.change(monthPicker, { target: { value: previousMonth } });
     fireEvent.change(screen.getByLabelText("Status"), { target: { value: "pending" } });
     await screen.findByText("Ingen påfyll passer med valgene.");
-    expect(screen.getByText(/^Påfyll denne måneden/)).toHaveTextContent(
-      "Påfyll denne måneden: 42 USD · 3 personer · 0 venter · 1 feilet"
+    expect(screen.getByText(/^Påfyll i desember 2026/)).toHaveTextContent(
+      "Påfyll i desember 2026: 42 USD · 3 personer · 0 venter · 1 feilet"
     );
+    expect(
+      screen.getByText(/^Beløpet og antallet personer gjelder bare aktive og utløpte påfyll\./)
+    ).toBeInTheDocument();
   });
 
   it.each([
@@ -116,12 +120,18 @@ describe("AdminBudgetOverview", () => {
         summary={{ ...props.summary, byStatus: { failed: 0 } }}
       />
     );
-    expect(screen.getByText("under 5 over 80 % · under 5 har brukt opp")).toBeInTheDocument();
-    expect(screen.getByText("av under 5 med budsjett")).toBeInTheDocument();
+    expect(screen.getByText("under 5 fra 80 % til under 100 % · under 5 har brukt opp")).toBeInTheDocument();
+    expect(screen.queryByText(/^av /)).not.toBeInTheDocument();
     expect(screen.getByText(/^Data til og med /)).toHaveTextContent("(anslag).");
     expect(screen.getByText("Ikke nok data ennå")).toBeInTheDocument();
     expect(screen.queryByRole("progressbar", { hidden: true })).not.toBeInTheDocument();
     expect(screen.getByText("0 feilet")).not.toHaveClass("text-[var(--ax-text-danger)]");
+  });
+
+  it("labels an estimated denominator as the people covered by the data", () => {
+    render(<AdminBudgetOverview {...props} pressure={{ ...props.pressure, estimated: true }} />);
+    expect(screen.getByText("av 25 vi har tall for")).toBeInTheDocument();
+    expect(screen.getByText(/^Data til og med /)).toHaveTextContent("(anslag).");
   });
 });
 

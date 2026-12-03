@@ -21,26 +21,25 @@ func (bq *BigQueryClient) budgetShareCTE() string {
 	return fmt.Sprintf(`budget_snap AS (
   SELECT snapshot_date day, LOWER(github_login) login, MAX(budget_amount) amt, MAX(consumed_amount) used FROM %[4]s
   WHERE scope_id='nav' GROUP BY 1, 2
-), budget_share AS (
-  WITH u AS (
+), budget_user_days AS (
     SELECT day, JSON_VALUE(raw_record,'$.user_id') user_id,
       LOWER(JSON_VALUE(raw_record,'$.user_login')) login,
       COALESCE(SAFE_CAST(JSON_VALUE(raw_record,'$.ai_credits_used') AS FLOAT64),0) * 0.01 gross
     FROM %[1]s
     WHERE day >= DATE '%[2]s'
-  ),
-  um AS (
-    SELECT DATE_TRUNC(day, MONTH) m, user_id, MIN(day) first_day, ARRAY_AGG(login ORDER BY day DESC LIMIT 1)[OFFSET(0)] login FROM u GROUP BY 1, 2
+), budget_share AS (
+  WITH um AS (
+    SELECT DATE_TRUNC(day, MONTH) m, user_id, MIN(day) first_day, ARRAY_AGG(login ORDER BY day DESC LIMIT 1)[OFFSET(0)] login FROM budget_user_days GROUP BY 1, 2
   ),
   spine AS (
     SELECT um.user_id, um.login, d day FROM um,
       UNNEST(GENERATE_DATE_ARRAY(um.first_day,
-        LEAST(LAST_DAY(um.m), (SELECT MAX(day) FROM u)))) d
+        LEAST(LAST_DAY(um.m), (SELECT MAX(day) FROM budget_user_days)))) d
   ),
   mtd AS (
     SELECT s.user_id, s.login, s.day,
       SUM(COALESCE(u.gross, 0)) OVER (PARTITION BY s.user_id, DATE_TRUNC(s.day, MONTH) ORDER BY s.day) gross
-    FROM spine s LEFT JOIN u USING (user_id, day)
+    FROM spine s LEFT JOIN budget_user_days u USING (user_id, day)
   ),
   dflt AS (
     SELECT snapshot_date day, MAX(budget_amount) amt FROM %[3]s
