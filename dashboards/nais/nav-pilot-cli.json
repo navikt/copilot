@@ -3588,7 +3588,7 @@
             "text": "All",
             "value": "$__all"
           },
-          "definition": "label_values(nav_pilot_info, version)",
+          "definition": "label_values(nav_pilot_info{version!=\"dev\"}, version)",
           "hide": "dontHide",
           "includeAll": true,
           "label": "Version",
@@ -3603,7 +3603,7 @@
             "kind": "DataQuery",
             "spec": {
               "qryType": 1,
-              "query": "label_values(nav_pilot_info, version)",
+              "query": "label_values(nav_pilot_info{version!=\"dev\"}, version)",
               "refId": "PrometheusVariableQueryEditor-VariableQuery"
             },
             "version": "v0"
