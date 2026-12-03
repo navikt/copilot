@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -122,6 +124,75 @@ func TestRealPostgresSeedAndSnapshot(t *testing.T) {
 	for _, stmt := range []string{"UPDATE audit_events SET actor = 'x'", "DELETE FROM audit_events", "TRUNCATE audit_events"} {
 		if _, err = db.pool.Exec(ctx, stmt); err == nil {
 			t.Errorf("audit_events must be append-only: %s succeeded", stmt)
+		}
+	}
+}
+
+// TestRealPostgresImportMissing covers a database seeded before catalogue
+// entries were imported: the missing entries arrive, existing servers stay
+// as they are, and a second run changes nothing.
+func TestRealPostgresImportMissing(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	routes, allowlist := readSeedFiles(t, "prod")
+	servers, err := seedServers("prod-gcp", routes, allowlist)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var routed []model.Server
+	for _, s := range servers {
+		if s.Route != nil {
+			routed = append(routed, s)
+		}
+	}
+	if seeded, seedErr := db.Seed(ctx, routed, "test"); seedErr != nil || !seeded {
+		t.Fatalf("seed: %v %v", seeded, seedErr)
+	}
+	// A team edit and a revoke must survive the import.
+	if _, err = db.pool.Exec(ctx, `UPDATE server_versions SET registry = jsonb_set(registry, '{description}', '"team edit"') WHERE name = 'dolly'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.pool.Exec(ctx, `INSERT INTO servers (namespace, name, registry_name, published_version, status) VALUES ('copilot', 'figma-mcp', NULL, 1, 'revoked')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.pool.Exec(ctx, `INSERT INTO server_versions (namespace, name, version, registry, submitted_by) VALUES ('copilot', 'figma-mcp', 1, '{"name":"com.figma/figma-mcp"}', 'team')`); err != nil {
+		t.Fatal(err)
+	}
+
+	imported, err := db.ImportMissing(ctx, servers, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := len(servers) - len(routed) - 1; len(imported) != want {
+		t.Errorf("imported %d entries, want %d: %v", len(imported), want, imported)
+	}
+	if slices.Contains(imported, "com.figma/figma-mcp") {
+		t.Error("a revoked server must not be imported again")
+	}
+	if again, err := db.ImportMissing(ctx, servers, "test"); err != nil || len(again) != 0 {
+		t.Errorf("second import must be a no-op: %v %v", again, err)
+	}
+
+	got, err := db.Servers(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]bool{}
+	for _, s := range got {
+		names[s.RegistryName] = true
+		if s.Name == "dolly" && !strings.Contains(string(s.Registry), "team edit") {
+			t.Error("import must not overwrite a team-edited server")
+		}
+		if s.Name == "figma-mcp" && s.Status != "revoked" {
+			t.Error("import must not touch a revoked server")
+		}
+	}
+	for _, s := range servers {
+		if s.RegistryName != "" && s.Name != "figma-mcp" && !names[s.RegistryName] {
+			t.Errorf("%s missing after import", s.RegistryName)
 		}
 	}
 }
