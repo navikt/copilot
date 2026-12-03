@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"regexp"
 	"strings"
@@ -67,6 +68,23 @@ func TestFleetControlManifest(t *testing.T) {
 		if !strings.Contains(source, anchor) {
 			t.Fatal("app.yaml no longer has the my-copilot inbound rule the control builds on")
 		}
+		// The dev-only variable must not make prod render the cross-cluster rule.
+		leaked := maps.Clone(prod)
+		leaked["my_copilot_inbound_cluster"] = "prod-gcp"
+		if err := checkManifestApplication(decodeManifestApplication(t, renderManifest(t, source, leaked)), true); err == nil {
+			t.Error("prod accepted the dev cross-cluster rule")
+		}
+		// Dev without the variable has no prod my-copilot rule, so dev must refuse it too.
+		noRule := maps.Clone(dev)
+		noRule["my_copilot_inbound_cluster"] = nil
+		if err := checkManifestApplication(decodeManifestApplication(t, renderManifest(t, source, noRule)), false); err == nil {
+			t.Error("dev accepted a manifest without the prod my-copilot rule")
+		}
+		wrong := maps.Clone(dev)
+		wrong["my_copilot_inbound_cluster"] = "dev-gcp"
+		if err := checkManifestApplication(decodeManifestApplication(t, renderManifest(t, source, wrong)), false); err == nil {
+			t.Error("dev accepted a cross-cluster rule for another cluster")
+		}
 		for name, rule := range map[string]string{
 			"empty cluster": "          cluster: \"\"\n",
 			"cluster key":   "          cluster: dev-gcp\n",
@@ -96,7 +114,17 @@ func checkManifestApplication(app manifestApplication, prod bool) error {
 			return fmt.Errorf("spec.ingresses = %q, want [%q]", urls, fleetControlDevIngress)
 		}
 	}
+	// Dev: exactly one rule names another cluster, prod my-copilot (#3321).
+	var crossCluster []map[string]string
+	for _, rule := range app.Spec.AccessPolicy.Inbound.Rules {
+		if _, present := rule["cluster"]; present {
+			crossCluster = append(crossCluster, rule)
+		}
+	}
 	if !prod {
+		if len(crossCluster) != 1 || crossCluster[0]["application"] != "my-copilot" || crossCluster[0]["namespace"] != "copilot" || crossCluster[0]["cluster"] != "prod-gcp" || len(crossCluster[0]) != 3 {
+			return fmt.Errorf("dev must have exactly one cross-cluster inbound rule, my-copilot/copilot/prod-gcp, got %v", crossCluster)
+		}
 		return nil
 	}
 	for i, rule := range app.Spec.AccessPolicy.Inbound.Rules {

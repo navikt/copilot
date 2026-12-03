@@ -96,6 +96,13 @@ spec:
           namespace: copilot
         - application: my-copilot
           namespace: copilot
+{{#if my_copilot_inbound_cluster}}
+        # Prod my-copilot's step-2 diagnostic (#3321). The receiver accepts
+        # this client for GET whoami only. Never set in prod.
+        - application: my-copilot
+          namespace: copilot
+          cluster: {{my_copilot_inbound_cluster}}
+{{/if}}
 ---
 # Alerts for fleet-control (#2891). Runbooks are in the README under "Alerts".
 apiVersion: monitoring.coreos.com/v1
