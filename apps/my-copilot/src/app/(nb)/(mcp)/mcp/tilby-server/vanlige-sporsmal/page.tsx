@@ -179,6 +179,11 @@ export default function FleetFaqPage() {
           </NextLink>
           .
         </BodyLong>
+        <BodyLong>
+          For en server uten rute kan eierteamet velge «Endre» på serverens side i /fleet. Oppføringen må ha et navn og
+          minst én adresse. Endringer i datakategori, navn, tagger og adresser må godkjennes av team copilot. Velg
+          «Avpubliser» på samme side for å fjerne oppføringen fra MCP-registeret.
+        </BodyLong>
       </VStack>
     </DocPage>
   );

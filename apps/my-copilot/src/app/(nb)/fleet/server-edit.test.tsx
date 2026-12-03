@@ -48,6 +48,45 @@ describe("EditServer and the shared fields", () => {
     expect(screen.getByRole("button", { name: "Publiser endringen" })).toBeDisabled();
   });
 
+  it("edits a registry-only entry without app, internal address or tools", async () => {
+    const registry = {
+      name: "com.figma/figma-mcp",
+      description: "Designkontekst.",
+      version: "2.0.0",
+      tags: [],
+      remotes: [{ type: "sse", url: "https://mcp.figma.com/mcp" }],
+    };
+    const published = { dataCategory: "Intern", rosRef: "held-ros", registry };
+    render(<EditServer {...props} server={{ ...server, spec: published }} published={published} />);
+
+    expect(screen.getByText(/^Denne MCP-serveren har ingen rute/)).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "App og adresse" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Verktøy og risiko" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Hent verktøy" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Hva endres" })).toBeInTheDocument();
+    const addresses = screen.getByRole("textbox", { name: "Adresser" });
+    expect(addresses).toHaveValue("https://mcp.figma.com/mcp");
+    expect(addresses).toHaveAccessibleDescription("Én https-adresse per linje.");
+    expect(screen.getByRole("textbox", { name: "Navn i registeret" })).toBeRequired();
+    expect(screen.getByRole("button", { name: "Publiser endringen" })).toBeDisabled();
+
+    fireEvent.change(addresses, { target: { value: "https://other.example.com/mcp" } });
+    expect(screen.getByRole("button", { name: "Send til godkjenning" })).toBeEnabled();
+    fireEvent.change(addresses, { target: { value: "https://mcp.figma.com/mcp" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Kort beskrivelse" }), { target: { value: "Ny tekst." } });
+    fetch.mockResolvedValueOnce(reply({ href: "/fleet/mcp-servere/team-a/docs?sendt=1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publiser endringen" }));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/fleet/mcp-servere/team-a/docs?sendt=1"));
+    expect(JSON.parse(fetch.mock.calls[0][1].body).spec).toEqual({
+      dataCategory: "Intern",
+      registry: {
+        name: registry.name,
+        description: "Ny tekst.",
+        remotes: [{ type: "streamable-http", url: "https://mcp.figma.com/mcp" }],
+      },
+    });
+  });
+
   it("edits the registry entry: tags need team copilot, description does not, and dev says it is not in the registry", () => {
     const reg = {
       name: "no.nav.team-a/docs",

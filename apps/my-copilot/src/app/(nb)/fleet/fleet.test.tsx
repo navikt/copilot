@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { vi } from "vitest";
 
 const cookieJar = new Map<string, string>();
@@ -618,6 +618,52 @@ describe("/fleet", () => {
     await vi.waitFor(() => expect(vi.mocked(fetch).mock.calls.length).toBe(before + 1));
     const sent = JSON.parse(String((vi.mocked(fetch).mock.calls.at(-1)![1] as RequestInit).body));
     expect(sent).toMatchObject({ action: "revoke", name: "docs", reason: "lekker data" });
+  });
+
+  it("lets the owner revoke a published registry-only server through the Fleet API", async () => {
+    const published: MCPServer = {
+      metadata: { namespace: "copilot", name: "figma-mcp" },
+      spec: { registry: { name: "com.figma/figma-mcp", remotes: [{ url: "https://mcp.figma.com/mcp" }] } },
+      status: { publishedGeneration: 1, conditions: [cond("Published", true)] },
+    };
+    const { ServerDetail, ServerHeader } = await import("./server-detail");
+    const { POST } = await import("@/app/api/fleet/route");
+    vi.stubEnv("NAIS_TOKEN_INTROSPECTION_ENDPOINT", undefined);
+    const revocation = `http://fc${API}/namespaces/copilot/mcpservers/figma-mcp/revocation`;
+    const requests = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/fleet") {
+        return POST({
+          headers: new Headers({ origin: "https://my.nav.no", host: "my.nav.no" }),
+          json: async () => JSON.parse(String(init?.body)),
+        } as unknown as Request);
+      }
+      return Response.json({}, { status: url === revocation ? 200 : 404 });
+    });
+    vi.stubGlobal("fetch", requests);
+
+    render(
+      <>
+        <ServerHeader server={published} />
+        <ServerDetail server={published} events={[]} owner />
+      </>
+    );
+    expect(screen.getByText("Ingen rute i fleet-gateway")).toBeInTheDocument();
+    expect(screen.queryByText("0 verktøy")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Avpubliser…" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Avpublisere figma-mcp?" }));
+    fireEvent.change(dialog.getByRole("textbox", { name: "Begrunnelse" }), {
+      target: { value: "Serveren er tatt ut av bruk." },
+    });
+    await act(async () => {
+      fireEvent.click(dialog.getByRole("button", { name: "Avpubliser" }));
+      const response = await requests.mock.results[0].value;
+      expect(response.status).toBe(200);
+    });
+    expect(requests).toHaveBeenCalledWith(revocation, expect.objectContaining({ method: "POST" }));
+    expect(JSON.parse(String(requests.mock.calls.find(([url]) => url === revocation)?.[1]?.body))).toEqual({
+      reason: "Serveren er tatt ut av bruk.",
+      block: false,
+    });
   });
 
   it("tells a revoked MCP server how to come back, not «Ingen»", async () => {

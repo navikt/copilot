@@ -314,7 +314,13 @@ export function DataFields({ s, set, errors }: FieldProps) {
  * The registry entry (#3330): how the server shows in the MCP registry GitHub Copilot reads. Empty name means no
  * entry. A new entry, a new name, tags or addresses need approval from team copilot; text and links publish at once.
  */
-export function RegistryFields({ s, set, errors, requireRos }: FieldProps & { requireRos: boolean }) {
+export function RegistryFields({
+  s,
+  set,
+  errors,
+  requireRos,
+  registryOnly = false,
+}: FieldProps & { requireRos: boolean; registryOnly?: boolean }) {
   return (
     <VStack gap="space-16">
       <Heading level="3" size="small">
@@ -323,8 +329,10 @@ export function RegistryFields({ s, set, errors, requireRos }: FieldProps & { re
       <BodyShort>
         Registeret er der GitHub Copilot finner MCP-serveren. Endringer i navn, tagger og adresser må godkjennes av team
         copilot. Tittel, beskrivelse, nettside og repo publiseres med en gang, om du ikke endrer noe som krever
-        godkjenning i samme innsending. Oppføringen blir offentlig i registeret. La navnet stå tomt hvis serveren ikke
-        skal ha en oppføring.
+        godkjenning i samme innsending. Oppføringen blir offentlig i registeret.{" "}
+        {registryOnly
+          ? "Bruk «Avpubliser» på serversiden hvis du vil fjerne oppføringen."
+          : "La navnet stå tomt hvis serveren ikke skal ha en oppføring."}
       </BodyShort>
       {!requireRos && (
         <Alert variant="info" size="small">
@@ -333,7 +341,12 @@ export function RegistryFields({ s, set, errors, requireRos }: FieldProps & { re
       )}
       <TextField
         label="Navn i registeret"
-        description={`For eksempel no.nav.${s.team || "team"}/${s.name || "navn"}. Prefikset må være no.nav.${s.team || "team"}/ eller io.github.navikt/${s.team || "team"}.`}
+        description={
+          registryOnly
+            ? undefined
+            : `For eksempel no.nav.${s.team || "team"}/${s.name || "navn"}. Prefikset må være no.nav.${s.team || "team"}/ eller io.github.navikt/${s.team || "team"}.`
+        }
+        required={registryOnly}
         value={s.regName}
         error={errors.regName}
         onChange={(e) => set({ regName: e.target.value })}
@@ -380,8 +393,13 @@ export function RegistryFields({ s, set, errors, requireRos }: FieldProps & { re
         autoComplete="off"
       />
       <Textarea
-        label="Flere adresser (valgfritt)"
-        description={`Én https-adresse per linje. Adressen via fleet-gateway, ${gatewayRemote(s.team, s.name || "navn")}, legges til for deg.`}
+        label={registryOnly ? "Adresser" : "Flere adresser (valgfritt)"}
+        description={
+          registryOnly
+            ? "Én https-adresse per linje."
+            : `Én https-adresse per linje. Adressen via fleet-gateway, ${gatewayRemote(s.team, s.name || "navn")}, legges til for deg.`
+        }
+        required={registryOnly}
         value={s.extraRemotes}
         error={errors.extraRemotes}
         onChange={(e) => set({ extraRemotes: e.target.value })}

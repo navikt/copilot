@@ -2,14 +2,84 @@ import {
   emptyState,
   firstInvalidStep,
   fromSpec,
+  isRegistryOnly,
   mergeDiscovered,
   specChanges,
   toRegistry,
+  toRegistryOnlySpec,
   validateRegistry,
+  validateRegistryOnly,
   toSpec,
   validateStep,
   type WizardState,
 } from "./fleet-wizard";
+
+describe("registry-only servers", () => {
+  const address = { type: "sse", url: "https://mcp.figma.com/mcp" };
+  const extra = { type: "streamable-http", url: "https://other.example.com/mcp" };
+  const registry = { name: "com.figma/figma-mcp", description: "Designkontekst.", remotes: [address, extra] };
+  const spec = { dataCategory: "Intern", registry, rosRef: "held-ros" };
+
+  it("loads all held addresses and sends only the editable fields without adding a gateway address", () => {
+    expect(isRegistryOnly(spec)).toBe(true);
+    expect(isRegistryOnly(toSpec(filled()))).toBe(false);
+    const legacy = { url: "https://fleet-gateway.{{domain_internal}}/mcp/copilot/figma-mcp" };
+    const state = fromSpec("copilot", "figma-mcp", {
+      ...spec,
+      registry: { ...registry, remotes: [address, extra, legacy] },
+    });
+    expect(state.extraRemotes).toBe(`${address.url}\n${extra.url}\n${legacy.url}`);
+    const next = toRegistryOnlySpec({ ...state, readme: "Veiledning.", extraRemotes: `${address.url}\n${extra.url}` });
+    expect(next).toEqual({
+      dataCategory: "Intern",
+      readme: "Veiledning.",
+      registry: { ...registry, remotes: [{ ...address, type: "streamable-http" }, extra] },
+    });
+  });
+
+  it.each([
+    ["dataCategory", ""],
+    ["readme", "å".repeat(32769)],
+    ["regName", ""],
+    ["regDescription", ""],
+    ["extraRemotes", ""],
+  ])("validates %s without requiring app or tool fields", (field, value) => {
+    const state = fromSpec("copilot", "figma-mcp", spec);
+    expect(validateRegistryOnly(state)).toEqual({});
+    expect(validateRegistryOnly({ ...state, [field]: value })).toEqual({ [field]: expect.any(String) });
+  });
+
+  it.each([
+    { title: "Figma" },
+    { description: "Ny tekst." },
+    { websiteUrl: "https://figma.com" },
+    { repository: { url: "https://github.com/example/repo" } },
+    { version: "2.0.0" },
+  ])("publishes a metadata-only change %j immediately", (patch) => {
+    expect(specChanges(spec, { ...spec, registry: { ...registry, ...patch } })).toEqual([
+      { text: "Oppføringen i MCP-registeret", approval: false },
+    ]);
+  });
+
+  it.each([
+    { name: "com.figma/another-mcp" },
+    { tags: ["design"] },
+    { remotes: [extra] },
+    { remotes: [extra, address] },
+    { remotes: [{ ...address, type: "streamable-http" }, extra] },
+    { status: "deprecated" },
+  ])("requires approval for registry change %j", (patch) => {
+    expect(specChanges(spec, { ...spec, registry: { ...registry, ...patch } })).toEqual([
+      { text: "Oppføringen i MCP-registeret", approval: true },
+    ]);
+  });
+
+  it("requires approval for an entry added or removed", () => {
+    const without = { ...spec, registry: undefined };
+    expect(specChanges(without, spec)).toEqual([{ text: "Oppføring i MCP-registeret", approval: true }]);
+    expect(specChanges(spec, without)).toEqual([{ text: "Oppføringen i MCP-registeret er fjernet", approval: true }]);
+  });
+});
 
 const dev = { requireRos: false };
 const prod = { requireRos: true };

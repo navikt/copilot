@@ -29,6 +29,7 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { actorName, hasCondition } from "@/lib/fleet-names";
 import type { AgentProfile, AuditEvent, MCPServer, MCPServerSpec } from "@/lib/fleet-control";
+import { isRegistryOnly } from "@/lib/fleet-wizard";
 import { APPROVAL_RULE, APPROVER, CHANGE_RULE, ownVersionText, waitingText } from "@/lib/fleet-approval";
 import { ACTIONS, ActionError, ConfirmForm, FleetTable, SubmittedAlert, linkClass, useFleetPost } from "./fleet-ui";
 import { categoryLabel, date, serverShortNext } from "./fleet-status";
@@ -151,7 +152,7 @@ export function ServerHeader({ server }: { server: MCPServer }) {
       )}
       <HStack gap="space-16" wrap>
         <BodyShort size="small">Eierteam: {server.metadata.namespace}</BodyShort>
-        <BodyShort size="small">{tools === 1 ? "1 verktøy" : `${tools} verktøy`}</BodyShort>
+        <BodyShort size="small">{isRegistryOnly(spec) ? "Ingen rute i fleet-gateway" : `${tools} verktøy`}</BodyShort>
         {spec?.dataCategory && <BodyShort size="small">{categoryLabel(spec.dataCategory)}</BodyShort>}
       </HStack>
     </VStack>

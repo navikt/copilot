@@ -1,6 +1,7 @@
 // The /fleet registration wizard's state, per-step validation and the spec it
 // submits. No server imports: the wizard (a client component) and /api/fleet use it.
-import type { MCPServerSpec } from "@/lib/fleet-control";
+import type { MCPServerSpec, RegistryEntry } from "@/lib/fleet-control";
+import { isGatewayUrl } from "@/components/detail-drawer/mcp-meta";
 import { isName } from "@/lib/fleet-names";
 import { EFFECT } from "@/lib/mcp-labels";
 import type { DiscoveredTool } from "@/lib/fleet-tools";
@@ -71,6 +72,9 @@ export const gatewayRemote = (team: string, name: string) =>
   `https://fleet-gateway.{{domain_internal}}/mcp/${team}/${name}`;
 const GATEWAY_PREFIX = "https://fleet-gateway.{{domain_internal}}";
 export const isGatewayRemote = (u?: string) => !!u && u.startsWith(GATEWAY_PREFIX);
+export const isRegistryOnly = (spec?: MCPServerSpec) => spec?.upstream === undefined;
+export const REGISTRY_REQUIRED =
+  "En MCP-server uten rute må ha en oppføring i registeret. Bruk «Avpubliser» for å fjerne den.";
 
 /** mcp-registry's rules for a name, description and tag (internal/registry/validation.go); fleet-control checks again. */
 export const REG_NAME = /^[a-zA-Z0-9][a-zA-Z0-9.-]*\/[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
@@ -160,20 +164,30 @@ export function validateStep(step: number, s: WizardState, opts: { requireRos: b
       break;
     }
     case 5:
-      if (!(DATA_CATEGORIES as readonly string[]).includes(s.dataCategory)) e.dataCategory = "Velg en datakategori.";
-      if (bytes(s.readme) > MAX_README_BYTES) e.readme = "Beskrivelsen kan være høyst 64 KiB.";
-      Object.assign(e, validateRegistry(s));
+      Object.assign(e, validateData(s), validateRegistry(s));
       break;
   }
   return e;
 }
 
-/** Field errors for the registry fields; an empty name means no entry, so the other fields are not read. */
-export function validateRegistry(s: WizardState): Record<string, string> {
+export function validateData(s: Pick<WizardState, "dataCategory" | "readme">): Record<string, string> {
   const e: Record<string, string> = {};
-  if (!s.regName.trim()) return e;
+  if (!(DATA_CATEGORIES as readonly string[]).includes(s.dataCategory)) e.dataCategory = "Velg en datakategori.";
+  if (bytes(s.readme) > MAX_README_BYTES) e.readme = "Beskrivelsen kan være høyst 64 KiB.";
+  return e;
+}
+
+export function validateRegistryOnly(s: WizardState): Record<string, string> {
+  return { ...validateData(s), ...validateRegistry(s, true) };
+}
+
+export function validateRegistry(s: WizardState, registryOnly = false): Record<string, string> {
+  const e: Record<string, string> = {};
+  if (!s.regName.trim()) return registryOnly ? { regName: REGISTRY_REQUIRED } : e;
   if (!REG_NAME.test(s.regName.trim()) || s.regName.trim().length > 200)
-    e.regName = `Navnet må ha formen no.nav.${s.team || "team"}/navn, med bokstaver, tall, punktum og bindestrek.`;
+    e.regName = registryOnly
+      ? "Skriv et registernavn med prefiks og navn, skilt med skråstrek."
+      : `Navnet må ha formen no.nav.${s.team || "team"}/navn, med bokstaver, tall, punktum og bindestrek.`;
   const d = s.regDescription.trim();
   if (!d || bytes(d) > MAX_REG_DESCRIPTION) e.regDescription = "Skriv en beskrivelse på 1 til 100 tegn.";
   if (bytes(s.regTitle.trim()) > 100) e.regTitle = "Tittelen kan være høyst 100 byte.";
@@ -183,14 +197,18 @@ export function validateRegistry(s: WizardState): Record<string, string> {
   if (tags.length > MAX_TAGS || !tags.every((t) => TAG.test(t)) || new Set(tags).size !== tags.length)
     e.tags = `Høyst ${MAX_TAGS} tagger med små bokstaver, tall og bindestrek, skilt med komma.`;
   const remotes = splitList(s.extraRemotes, /\n/);
-  if (remotes.length > 10 || !remotes.every((r) => remoteUrl(r) && !isGatewayRemote(r)))
+  if (registryOnly && !remotes.length) e.extraRemotes = "Skriv minst én adresse.";
+  else if (registryOnly && remotes.some((r) => isGatewayRemote(r) || isGatewayUrl(r)))
+    e.extraRemotes = "En adresse via fleet-gateway krever at MCP-serveren har en rute.";
+  else if (remotes.length > 10 || !remotes.every((r) => remoteUrl(r) && !isGatewayRemote(r)))
     e.extraRemotes =
-      "Én https-adresse per linje (eller http://localhost for en lokal server), høyst 10. Adressen via fleet-gateway legges til for deg.";
+      "Én https-adresse per linje (eller http://localhost for en lokal server), høyst 10." +
+      (registryOnly ? "" : " Adressen via fleet-gateway legges til for deg.");
   return e;
 }
 
 /** The registry entry the form describes, or undefined when regName is empty. */
-export function toRegistry(s: WizardState): MCPServerSpec["registry"] {
+export function toRegistry(s: WizardState, registryOnly = false): MCPServerSpec["registry"] {
   if (!s.regName.trim()) return undefined;
   const tags = splitList(s.tags, /,/);
   return {
@@ -200,10 +218,43 @@ export function toRegistry(s: WizardState): MCPServerSpec["registry"] {
     ...(s.websiteUrl.trim() && { websiteUrl: s.websiteUrl.trim() }),
     ...(s.repoUrl.trim() && { repository: { url: s.repoUrl.trim(), source: "github" } }),
     ...(tags.length && { tags }),
-    remotes: [gatewayRemote(s.team, s.name), ...splitList(s.extraRemotes, /\n/)].map((url) => ({
-      type: "streamable-http",
-      url,
-    })),
+    remotes: [...(registryOnly ? [] : [gatewayRemote(s.team, s.name)]), ...splitList(s.extraRemotes, /\n/)].map(
+      (url) => ({
+        type: "streamable-http",
+        url,
+      })
+    ),
+  };
+}
+
+export function toRegistryOnlySpec(s: WizardState): MCPServerSpec {
+  return {
+    dataCategory: s.dataCategory,
+    ...(s.readme.trim() && { readme: s.readme }),
+    registry: toRegistry(s, true),
+  };
+}
+
+const EDITED_REGISTRY_FIELDS = ["name", "title", "description", "websiteUrl", "repository", "tags", "remotes"];
+
+/** Preserve metadata the form cannot edit, including on any retained address. */
+export function mergeHeld(held: RegistryEntry | undefined, entry: RegistryEntry, registryOnly = false): RegistryEntry {
+  const heldRepo = held?.repository;
+  // The first remote is the default, so keep the order of retained addresses.
+  const wanted = new Set((entry.remotes ?? []).map((r) => r.url));
+  const kept = (held?.remotes ?? []).filter((r) => r.url && wanted.has(r.url));
+  const have = new Set(kept.map((r) => r.url));
+  const remotes = [...kept, ...(entry.remotes ?? []).filter((r) => !have.has(r.url))];
+  return {
+    ...Object.fromEntries(Object.entries(held ?? {}).filter(([k]) => !EDITED_REGISTRY_FIELDS.includes(k))),
+    ...entry,
+    version: held?.version ?? entry.version,
+    remotes,
+    // Fleet treats an empty tag list and an omitted one as different values during approval.
+    ...(registryOnly && held && "tags" in held && !held.tags?.length && !entry.tags && { tags: held.tags }),
+    ...(entry.repository && {
+      repository: heldRepo?.url === entry.repository.url ? heldRepo : entry.repository,
+    }),
   };
 }
 
@@ -278,7 +329,7 @@ export function fromSpec(team: string, name: string, spec: MCPServerSpec = {}): 
     tags: (r.tags ?? []).join(", "),
     extraRemotes: (r.remotes ?? [])
       .map((x) => x.url ?? "")
-      .filter((u) => u && !isGatewayRemote(u))
+      .filter((u) => u && (isRegistryOnly(spec) || !isGatewayRemote(u)))
       .join("\n"),
   };
 }
@@ -310,6 +361,19 @@ const levels = (s: MCPServerSpec) =>
   new Map((s.allowedTools ?? []).map((t) => [t, s.toolRisk?.[t] ?? (s.defaultRisk || "write")]));
 const label = (r: string) => (isRisk(r) ? RISK_LABEL[r] : r);
 const dataLabel = (c?: string) => (c && DATA_LABEL[c]?.[0]) || c || "ingen";
+
+// Match Go's JSON comparison: object key order is irrelevant, array order is meaningful.
+const jsonValue = (value: unknown) =>
+  JSON.stringify(value, (_, v) =>
+    v && typeof v === "object" && !Array.isArray(v)
+      ? Object.fromEntries(
+          Object.keys(v)
+            .sort()
+            .map((key) => [key, v[key]])
+        )
+      : v
+  );
+const SAFE_REGISTRY_FIELDS = ["title", "description", "version", "websiteUrl", "repository"];
 
 /**
  * What an edit changes against the published spec, and which changes team copilot must approve. Mirrors
@@ -346,7 +410,18 @@ export function specChanges(published: MCPServerSpec | undefined, next: MCPServe
     r && JSON.stringify([r.title, r.description, r.websiteUrl, r.repository?.url]);
   if (!pr && nr) out.push({ text: "Oppføring i MCP-registeret", approval: true });
   else if (pr && !nr) out.push({ text: "Oppføringen i MCP-registeret er fjernet", approval: true });
-  else if (pr && nr && (gated(pr) !== gated(nr) || text(pr) !== text(nr)))
+  else if (pr && nr && isRegistryOnly(published) && isRegistryOnly(next)) {
+    const before = new Map(Object.entries(pr));
+    const after = new Map(Object.entries(nr));
+    const changed = [...new Set([...before.keys(), ...after.keys()])].filter(
+      (key) => jsonValue(before.get(key)) !== jsonValue(after.get(key))
+    );
+    if (changed.length)
+      out.push({
+        text: "Oppføringen i MCP-registeret",
+        approval: changed.some((key) => !SAFE_REGISTRY_FIELDS.includes(key)),
+      });
+  } else if (pr && nr && (gated(pr) !== gated(nr) || text(pr) !== text(nr)))
     out.push({ text: "Oppføringen i MCP-registeret", approval: gated(pr) !== gated(nr) });
   // Only tools both versions allow: a removed tool's description going with it is not news.
   const docs = (x: MCPServerSpec) => JSON.stringify((x.tools ?? []).filter((d) => pl.has(d.name) && nl.has(d.name)));

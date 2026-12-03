@@ -7,6 +7,7 @@ import { FleetFrame, fleetRobots, teamNavLoader } from "../../../../frame";
 import { FleetProblemAlert } from "../../../../fleet-ui";
 import { EditServer } from "../../../../server-edit";
 import { CHANGE_RULE } from "@/lib/fleet-approval";
+import { isRegistryOnly } from "@/lib/fleet-wizard";
 
 export const metadata: Metadata = { title: "Endre MCP-server", robots: fleetRobots };
 
@@ -25,11 +26,14 @@ export default async function EditServerPage({ params }: Props) {
     const me = await fleetApi.whoami();
     // Only the owner team edits; fleet-control checks it again.
     if (!server || !me.teams.includes(namespace)) return null;
-    const apps = await fleetApi.apps(namespace).then(
-      (l) => l.items,
-      () => null
-    );
-    return { server, teams: me.teams, apps };
+    const registryOnly = isRegistryOnly(server.status.pending?.spec ?? server.spec);
+    const apps = registryOnly
+      ? null
+      : await fleetApi.apps(namespace).then(
+          (l) => l.items,
+          () => null
+        );
+    return { server, teams: me.teams, apps, registryOnly };
   });
   if ("data" in result && !result.data) notFound();
   // Same rule as fleet-control: outside dev-*, write tools need a ROS. Local dev counts as dev.
@@ -44,7 +48,9 @@ export default async function EditServerPage({ params }: Props) {
         { label: namespace, href: `/fleet?team=${namespace}` },
         { label: name, href: `/fleet/mcp-servere/${namespace}/${name}` },
       ]}
-      description={`Endringen blir en ny versjon. ${CHANGE_RULE}`}
+      description={
+        data?.registryOnly ? "Endringen blir en ny versjon." : `Endringen blir en ny versjon. ${CHANGE_RULE}`
+      }
       nav={data ? await navFor(data.teams) : undefined}
     >
       {"problem" in result ? (
