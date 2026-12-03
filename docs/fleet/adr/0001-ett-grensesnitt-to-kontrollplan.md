@@ -13,7 +13,7 @@ Dev og prod har hver sin fleet-control med egen database og eget livsløp. Bruke
 Alternativ B: ett grensesnitt, ett API og to kontrollplan.
 
 - `/api/fleet/v1` ligger i prod-my-copilot. Hvert kall har et eksplisitt felt `environment` (`dev-gcp` eller `prod-gcp`).
-- Prod kaller dev. Dev kaller aldri prod. Ingen data flyttes.
+- Prod kaller dev. Dev kaller aldri prod. Vi migrerer ikke data mellom databasene.
 - Hvert plan eier sin policy, sine skrivinger, sin revisjon og sine øyeblikksbilder. Gatewayer og registre henter øyeblikksbilder fra eget plan.
 - Serversiden viser Dev og Prod stablet, med egne handlinger og egne godkjenningsregler. Ingen faner.
 - En skriving går bare til det valgte miljøet. Ved tapt svar er resultatet ukjent (`write_outcome_unknown`). Ingen automatisk nytt forsøk og ingen reserveløsning mot det andre planet.

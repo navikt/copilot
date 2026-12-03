@@ -20,7 +20,7 @@ Leste Nais-dokumentasjonen og applikasjonsspesifikasjonen, og rutene i koden. Et
 - `/internal`, `/admin`, `/runtime`, `/probe`, `/health`, `/ready`, `/metrics` og `/` gir 404.
 - Fem omgåingsforsøk med `..`, `%2f`, `%2e%2e`, `v1alpha10` og `//` ga 404, aldri 200.
 - Ingen fleet-control-ingress i prod.
-- 0 feil mot fleet-control i Loki siste 30 minutter for my-copilot, fleet-gateway og mcp-registry, i dev og prod.
+- 0 feil mot fleet-control i Loki siste 30 minutter etter deploy, fra my-copilot, fleet-gateway og mcp-registry.
 
 ## Hva det betyr
 
@@ -28,5 +28,5 @@ Stien er en brukbar grense: bare styringsrutene kan nås utenfra, og de krever g
 
 ## Åpne spørsmål
 
-- ROS [#288](https://github.com/navikt/copilot/issues/288) og sikkerhetsgjennomgangen må dekke at hele `/apis`-prefikset kan nås med gyldig token.
+- ROS [#288](https://github.com/navikt/copilot/issues/288) og sikkerhetsgjennomgangen må dekke at alle ruter under `/apis/fleet.nav.no/v1alpha1` kan nås med gyldig token.
 - Prod-kallet slås ikke på før mottakerkontrollene er på plass.

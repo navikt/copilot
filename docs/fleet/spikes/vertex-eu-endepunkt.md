@@ -28,7 +28,7 @@ Dokumentasjon fra Google (modellsiden for Gemini 4 Neon, lokasjonssiden og datas
 
 ## Hva det betyr
 
-Vertex kan brukes fra dev, men bare gjennom EU-endepunktet. Det globale endepunktet gir ingen garanti for hvor data behandles, og er uansett blokkert av org-regelen. Bare Neon er sjekket mot modellsiden. Argon, Carbon og Hydrogen er ikke sjekket.
+Vertex kan prøves fra dev, men bare gjennom EU-endepunktet, og bare med syntetiske data mens ROS og personvurdering gjenstår. Det globale endepunktet gir ingen garanti for hvor data behandles, og er uansett blokkert av org-regelen. Bare Neon er sjekket mot modellsiden. Argon, Carbon og Hydrogen er ikke sjekket.
 
 ## Åpne spørsmål
 
@@ -37,4 +37,4 @@ Vertex kan brukes fra dev, men bare gjennom EU-endepunktet. Det globale endepunk
 - Dekker Navs Google Cloud-avtale generativ KI på Vertex, og gjelder klausulen om misbrukslogging?
 - Hvordan Nais-arbeidslaster autentiserer mot GCP (workload identity federation). Nais-utsteder må bekreftes med Nais først.
 - Budsjettvarsel på 150 USD er ikke laget. Det krever tilgang til faktureringskontoen.
-- ROS og personvurdering venter hos eier. Ingen borger- eller saksdata i noen modell.
+- ROS og personvurdering venter hos eier. Ingen borger- eller saksdata i noen modell; i dev er bare syntetiske data tillatt.

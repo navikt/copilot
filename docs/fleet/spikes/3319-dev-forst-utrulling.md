@@ -10,9 +10,9 @@ Leste arbeidsflytene `fleet-control.yaml`, `fleet-gateway.yaml`, `my-copilot.yam
 
 ## Resultat
 
-- I dag ruller alle tre til dev og prod likt og samtidig. Jobben `deploy` er én matrise over klyngene uten `needs`, så prod venter ikke på dev.
+- Slik var det da spiken ble gjort: alle tre rullet til dev og prod likt og samtidig. Jobben `deploy` var én matrise over klyngene uten `needs`, så prod ventet ikke på dev. Siden er det rettet ([#3381](https://github.com/navikt/copilot/pull/3381)): fleet-control, fleet-gateway og my-copilot bruker `deploy-prod-after-dev: true`, og `deploy-prod` har `needs` på `deploy-dev`. Dev før prod er bekreftet på første kjøring.
 - PR-utrulling (`deploy-pr-to-dev` i my-copilot) legger PR-bilder i samme dev-app. Dev-digesten kan derfor byttes etter en test.
-- Dev-først er mulig med to endringer i den delte arbeidsflyten: del `deploy` i `deploy-dev` og `deploy-prod` med `needs` på dev og smoke-test, og la `deploy-prod` bruke et GitHub-miljø med beskyttelsesregler.
+- Forslaget i #3319 var å dele `deploy` i `deploy-dev` og `deploy-prod` med `needs` på dev og en smoke-test, og la `deploy-prod` bruke et GitHub-miljø med beskyttelsesregler. Levert er bare avhengigheten av `deploy-dev`; smoke-test og miljøregler er ikke en jobbavhengighet i dag.
 
 ## Tall (kilde: kommentar i #3319)
 
@@ -20,10 +20,9 @@ Ingen målinger. Digesten leses med `kubectl get deploy -o jsonpath` på contain
 
 ## Hva det betyr
 
-Før prod: sammenlign digesten som kjører i dev med bildet som skal ut, og stopp hvis de er ulike. Skjemaendringer må være bakoverkompatible, slik at dev kan rulles tilbake til forrige digest.
+Mulig neste steg: sammenlign digesten som kjører i dev med bildet som skal ut, og stopp hvis de er ulike. Skjemaendringer må være bakoverkompatible, slik at dev kan rulles tilbake til forrige digest.
 
 ## Åpne spørsmål
 
-- Ingen gren er prøvd.
-- Venter `nais/deploy` på utrulling (`wait`)? Ikke bekreftet.
-- Arbeidsflyten deles med andre apper. Innføres som valgfri `dev-first`-inngang, standard av.
+- `nais/deploy` venter på utrullingen (bekreftet i #3381).
+- Arbeidsflyten deles med andre apper. Inngangen er valgfri og av som standard.
