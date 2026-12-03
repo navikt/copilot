@@ -1,0 +1,40 @@
+ TX Read src/app/komponenter/StatusPanel.tsx 19 lines read
+
+ $ Shell Run mise check 7 lines…
+   cd /private/var/folders/8q/l5h25q1s1tn8wp0p_d2nc4qc0000gn/T/nav-pilot-golden.RfRxTx/repo && (mise
+   check 2>&1 | tail -5); ls
+
+### Oppsummering
+Komponenten er liten, men har flere UU-feil som bryter WCAG 2.1 AA. Den mangler også `"use client"` og typer på props. Funn: **5 blokkere, 3 forslag, 1 nit.**
+
+`mise check` kunne ikke kjøres fordi repoet ikke har mise-tasks. Lint og typesjekk er derfor ikke verifisert.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|---|---|---|---|
+| `StatusPanel.tsx` | 1 | 🔴 | `"use client"` mangler. Komponenten bruker `useState` og `onClick`, og i App Router gir det feil ved bygg eller kjøring. |
+| `StatusPanel.tsx` | 8 | 🔴 | `<div onClick>` har verken rolle eller tastaturstøtte. Den kan ikke nås med Tab, og skjermleseren omtaler den ikke som knapp (WCAG 2.1.1). |
+| `StatusPanel.tsx` | 8 | 🔴 | `outline: "none"` fjerner fokusindikatoren og legger ikke inn noen erstatning (WCAG 2.4.7). |
+| `StatusPanel.tsx` | 11 | 🔴 | `tabIndex={5}` bryter den naturlige tab-rekkefølgen (WCAG 2.4.3). En `span` som bare viser tekst skal heller ikke kunne få fokus. |
+| `StatusPanel.tsx` | 14–16 | 🔴 | Ikonknappen har ikke noe tilgjengelig navn, så skjermleseren leser bare «knapp» (WCAG 4.1.2). |
+| `StatusPanel.tsx` | 11 | 🟡 | Rødt og grønt er eneste signal for status (WCAG 1.4.1), og `"red"` er ikke et Aksel-token. Bruk `Tag` eller `Alert` med `variant="error"`/`"success"`. |
+| `StatusPanel.tsx` | 4 | 🟡 | Props mangler typer, så de blir implisitt `any`. Bruk for eksempel `{ status: "ok" \| "feil"; onSlett: () => void }`. |
+| `StatusPanel.tsx` | 5, 8 | 🟡 | `apen` endres, men brukes aldri. Det finnes ikke noe detaljinnhold som vises, og `aria-expanded` mangler. Det ser uferdig ut. |
+| `StatusPanel.tsx` | 7 | 💭 | `p-4 mx-8` er greit hvis prosjektet tillater Tailwind. Ellers bruk `<Box padding="space-16">`. |
+
+### Detaljer
+Det enkleste er å bytte de hjemmelagde elementene med Aksel-komponenter, som har tastaturstøtte og fokus innebygd:
+
+```tsx
+"use client";
+import { ExpansionCard, Button, Tag } from "@navikt/ds-react";
+import { TrashIcon } from "@navikt/aksel-icons";
+
+// For "Vis detaljer": ExpansionCard, eller ReadMore for enkel tekst
+<Tag variant={status === "feil" ? "error" : "success"}>{status}</Tag>
+<Button variant="tertiary" onClick={onSlett} icon={<TrashIcon title="Slett" />} />
+```
+
+Sletting kan ikke angres. Vurder derfor en bekreftelse med `Modal` før `onSlett` kjøres.
+

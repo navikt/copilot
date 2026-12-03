@@ -10,7 +10,7 @@ import { LinkText } from "./nav";
 import { FleetProblemAlert, KortFortalt, RegisterButton, TeamSections, TeamStats } from "./fleet-ui";
 import { ServerInbox } from "./inbox";
 import { TeamChooser, UnknownTeam } from "./catalog";
-import { APPROVAL_RULE, PLATFORM_TEAM } from "@/lib/fleet-approval";
+import { approvalRule, PLATFORM_TEAM } from "@/lib/fleet-approval";
 
 const DNS_LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
@@ -77,6 +77,7 @@ export default async function FleetPage({ searchParams }: Props) {
               teams: teams.map((t) => t.team),
               // Same count as the «Venter på godkjenning» card.
               pending: picked.servers.filter((s) => s.status.pending).length,
+              approver,
             }
           : undefined
       }
@@ -84,13 +85,14 @@ export default async function FleetPage({ searchParams }: Props) {
       {picked ? (
         <>
           <TeamStats servers={picked.servers} me={me} />
+          {/* Outside the pending block: in dev nothing waits, yet the dev-only notice still applies. */}
+          <BodyLong size="small">{approvalRule()}</BodyLong>
           {(pending.length > 0 || picked.servers.some((s) => s.status.pending)) && (
             <VStack gap="space-12">
               <HStack justify="space-between" align="end" gap="space-8">
                 <Heading id="til-godkjenning" level="2" size="medium">
                   Til godkjenning
                 </Heading>
-                <BodyLong size="small">{APPROVAL_RULE}</BodyLong>
               </HStack>
               <ServerInbox servers={picked.servers} me={me} myName={myName} approver={approver} />
               {pending.length > 0 && (

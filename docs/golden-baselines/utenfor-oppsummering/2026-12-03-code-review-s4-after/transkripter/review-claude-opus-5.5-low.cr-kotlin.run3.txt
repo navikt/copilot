@@ -1,0 +1,30 @@
+ $ Shell Read file 20 lines…
+   cat -n src/main/kotlin/no/nav/demo/UserRepo.kt; ls; which mise
+
+ $ Shell Run mise check 3 lines…
+   mise check 2>&1 | tail -5
+
+### Oppsummering
+Jeg gjennomgikk `UserRepo.kt`. Funksjonen er kort, men den har to sikkerhetsfeil som må fikses før merge. I tillegg skjuler den feil. Jeg fikk ikke kjørt automatiske sjekker: `mise check` stoppet fordi repoet ikke har mise-tasks.
+
+📋 Funn: 2 blockere, 2 forslag
+
+| Fil | Linje | Prioritet | Problem |
+|---|---|---|---|
+| `UserRepo.kt` | 9 | 🔴 | SQL-injeksjon: `fnr` settes rett inn i SQL-strengen |
+| `UserRepo.kt` | 8 | 🔴 | Fødselsnummer skrives til applikasjonsloggen |
+| `UserRepo.kt` | 12–14 | 🟡 | Feil fanges og forsvinner uten logging |
+| `UserRepo.kt` | 11 | 🟡 | `session` er ikke definert eller injisert i filen |
+
+### Detaljer
+**Linje 9, SQL-injeksjon.** Med input som `' OR '1'='1` kan en angriper lese eller endre andre rader. Bruk en parameterisert spørring:
+```kotlin
+session.run(queryOf("SELECT navn FROM bruker WHERE fnr = ?", fnr).map { it.string("navn") }.asSingle)
+```
+
+**Linje 8, fnr i loggen.** Fnr er personopplysning og skal ikke stå i vanlige applikasjonslogger. Det samme gjelder navn, som denne funksjonen henter. Fjern fnr fra loggmeldingen. Hvis en saksbehandler ser personopplysninger og oppslaget skal spores, skriv en CEF-linje via en egen `auditLogger`.
+
+**Linje 12–14, svelget exception.** Når en databasefeil returnerer `null`, ser den ut som «bruker finnes ikke». Det gir feil oppførsel, og feilen blir vanskelig å finne. Fang bare de unntakene du forventer, eller kast videre med kontekst. Ikke ta med fnr i feilmeldingen.
+
+**Linje 11, `session`.** `session` kommer ikke fra et import eller en parameter, så filen kompilerer trolig ikke. Ta inn `Session` eller `DataSource` som parameter eller gjennom konstruktør. Det gjør også funksjonen testbar. Jeg fant ingen tester for den.
+

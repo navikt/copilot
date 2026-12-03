@@ -30,7 +30,8 @@ func TestBudgetAdminViews(t *testing.T) {
 	e.raise("kari", "k3")
 	e.h.mode = "on"
 	e.exec(`INSERT INTO budget_raises (github_login, idempotency_key, month, amount_usd, category, team_id, expected_value, status)
-		VALUES ('kari', 'k4', '2026-12-01', 150, 'koding', 'team-b', 'spare_tid', 'failed')`)
+		VALUES ('kari', 'k4', '2026-12-01', 150, 'koding', 'team-b', 'spare_tid', 'failed'),
+		       ('per', 'k5', '2026-12-01', 150, 'koding', 'team-b', 'spare_tid', 'expired')`)
 	// Stuck past the alert age, and reconciling past the stale age. Same
 	// month as the fixed clock (December 2026).
 	e.exec(`INSERT INTO budget_raises (github_login, idempotency_key, created_at, month, amount_usd, category, team_id, expected_value, status)
@@ -53,7 +54,7 @@ func TestBudgetAdminViews(t *testing.T) {
 	if strings.Contains(body, "HEMMELIG") {
 		t.Errorf("list must not carry free text: %s", body)
 	}
-	for _, want := range []string{`"appliedSumUsd":300`, `"appliedUsers":1`, `"dry_run":1`, `"failed":1`, `"pending":2`, `"total":6`, `"flag":"stuck"`, `"flag":"reconciling"`, `"hasFreeText":true`} {
+	for _, want := range []string{`"appliedSumUsd":450`, `"appliedUsers":2`, `"dry_run":1`, `"expired":1`, `"failed":1`, `"pending":2`, `"total":7`, `"flag":"stuck"`, `"flag":"reconciling"`, `"hasFreeText":true`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("list lacks %s: %s", want, body)
 		}

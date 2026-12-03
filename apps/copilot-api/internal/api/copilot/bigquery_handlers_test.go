@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"testing"
+	"time"
 
 	bqstore "github.com/navikt/copilot/apps/copilot-api/internal/bigquery"
 
@@ -262,7 +263,7 @@ func (m *mockBigQueryClient) GetTeamYearOverview(_ context.Context, team string,
 	return m.teamYear, nil
 }
 
-func (m *mockBigQueryClient) GetAdminMonthlyOverview(_ context.Context, year int) (*bqstore.AdminMonthlyOverview, error) {
+func (m *mockBigQueryClient) GetAdminMonthlyOverview(_ context.Context, year int, _ time.Time) (*bqstore.AdminMonthlyOverview, error) {
 	return &bqstore.AdminMonthlyOverview{Year: year}, nil
 }
 
@@ -930,6 +931,10 @@ func (m *mockBigQueryClient) GetVolumeMonthly(_ context.Context, _ int) ([]bqsto
 
 func (m *mockBigQueryClient) GetBudgetDays(_ context.Context) ([]bqstore.BudgetDay, error) {
 	return []bqstore.BudgetDay{}, nil
+}
+
+func (m *mockBigQueryClient) GetBudgetPressure(_ context.Context, _ string) (bqstore.BudgetPressure, error) {
+	return bqstore.BudgetPressure{}, nil
 }
 
 func (m *mockBigQueryClient) GetHighConsumers(_ context.Context) ([]bqstore.HighConsumerMonth, error) {

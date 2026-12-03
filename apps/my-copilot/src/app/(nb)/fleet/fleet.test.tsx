@@ -1083,3 +1083,73 @@ describe("ServerInbox avatars", () => {
     expect(screen.queryByText(/\(deg\)/)).toBeNull();
   });
 });
+
+describe("/fleet/admin", () => {
+  const page = async () => render(await (await import("./admin/page")).default());
+  const ours = () => {
+    const p = profile({ granted: false, contentHash: "c1" });
+    const r = { ...ref, namespace: "copilot", name: "tools" };
+    p.metadata = { namespace: "team-c", name: "helper" };
+    p.status.grants = p.status.grants.map((g) => ({ ...g, serverRef: r }));
+    return p;
+  };
+  const platform = (extra: Record<string, unknown> = {}) =>
+    stub({
+      [`${API}/whoami`]: { name: "A123456", oid: "x", teams: ["copilot"] },
+      [`${API}/mcpservers`]: { items: [server()] },
+      [`${API}/agentprofiles?awaitingApprovalBy=me`]: {
+        items: [ours(), profile({ granted: false, contentHash: "c2" })],
+      },
+      ...extra,
+    });
+  beforeEach(() => {
+    nav.path = "/fleet/admin";
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("FLEET_CONTROL_URL", "http://fc");
+    cookieJar.clear();
+    stub();
+  });
+
+  it("is 404 for anyone outside team copilot, before any list is fetched", async () => {
+    await expect(page()).rejects.toThrow("NEXT_NOT_FOUND");
+    const urls = vi.mocked(fetch).mock.calls.map((c) => String(c[0]));
+    expect(urls.some((u) => u.endsWith(`${API}/mcpservers`) || u.includes("awaitingApprovalBy"))).toBe(false);
+  });
+
+  it("offers «Gi tilgang» only on team copilot's own MCP servers; others link to the profile", async () => {
+    platform();
+    await page();
+    expect(screen.getByRole("heading", { name: "Oversikt for team copilot", level: 1 })).toBeInTheDocument();
+    expect(screen.getByText(/1 MCP-server venter på godkjenning/)).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Gi tilgang til tools" }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Gi tilgang til docs" })).toBeNull();
+    expect(screen.getByRole("link", { name: "aksel/studio" })).toHaveAttribute("href", "/fleet/agenter/aksel/studio");
+  });
+
+  it("says nothing waits when nothing does", async () => {
+    platform({ [`${API}/mcpservers`]: { items: [] }, [`${API}/agentprofiles?awaitingApprovalBy=me`]: { items: [] } });
+    await page();
+    expect(screen.getByText("Ingenting venter på team copilot nå.")).toBeInTheDocument();
+  });
+
+  it("shows a problem alert when fleet-control fails", async () => {
+    stub({}, { [`${API}/whoami`]: 503 });
+    await page();
+    expect(screen.getByRole("button", { name: "Prøv igjen" })).toBeInTheDocument();
+  });
+
+  it("links to the page from the side menu for team copilot only", async () => {
+    platform();
+    nav.path = "/fleet/godkjenning";
+    const { container } = render(await (await import("./godkjenning/page")).default(sp("copilot")));
+    const menu = within(container.querySelector('nav[aria-label="Fleet"]') as HTMLElement);
+    expect(menu.getAllByRole("link", { name: "Oversikt for team copilot" })[0]).toHaveAttribute("href", "/fleet/admin");
+    cleanup();
+    stub();
+    const other = render(await (await import("./godkjenning/page")).default(sp("team-a")));
+    const otherMenu = within(other.container.querySelector('nav[aria-label="Fleet"]') as HTMLElement);
+    expect(otherMenu.queryByRole("link", { name: "Oversikt for team copilot" })).toBeNull();
+  });
+});

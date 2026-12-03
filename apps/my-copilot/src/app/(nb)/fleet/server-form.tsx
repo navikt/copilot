@@ -16,6 +16,7 @@ import {
   Heading,
   VStack,
 } from "@navikt/ds-react";
+import { DEV_NOTE } from "@/lib/fleet-approval";
 import type { DiscoveredTool } from "@/lib/fleet-tools";
 import { linkClass } from "./fleet-ui";
 
@@ -134,6 +135,7 @@ export function ToolDiscovery({
                 <a className={linkClass} href={d.other.href}>
                   Gå til fleet i {d.other.cluster}
                 </a>
+                {d.other.cluster.startsWith("dev-") && ` ${DEV_NOTE}`}
               </BodyLong>
             )}
             {d.kind === "access" && (

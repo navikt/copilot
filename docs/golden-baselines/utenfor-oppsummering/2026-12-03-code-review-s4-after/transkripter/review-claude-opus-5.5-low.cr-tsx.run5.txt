@@ -1,0 +1,34 @@
+ TX Read src/app/komponenter/StatusPanel.tsx 19 lines read
+
+ $ Shell Try mise check 7 lines…
+   ls; mise check 2>&1 | tail -5
+
+### Oppsummering
+`StatusPanel.tsx` er en liten komponent, men tre feil gjør den vanskelig å bruke med tastatur og skjermleser, og de bør rettes før merge. Den har også ingen typer. Jeg kjørte `mise check`, men repoet har ingen mise-tasks og ingen `package.json`, så lint og typesjekk ble ikke kjørt. Funnene under kommer fra lesing av koden.
+
+**Funn:** 3 blokkere, 4 forslag, 1 nit
+
+| Fil | Linje | Prioritet | Problem |
+|---|---|---|---|
+| `StatusPanel.tsx` | 8 | 🔴 | `<div onClick>` uten rolle og uten `tabIndex` |
+| `StatusPanel.tsx` | 8 | 🔴 | `outline: "none"` fjerner fokusmarkeringen uten erstatning |
+| `StatusPanel.tsx` | 14–16 | 🔴 | Ikonknappen har ikke noe tilgjengelig navn |
+| `StatusPanel.tsx` | 11 | 🟡 | `tabIndex={5}` gir en annen tabulatorrekkefølge enn den man ser |
+| `StatusPanel.tsx` | 11 | 🟡 | Status vises bare med farge, og fargene er hardkodet |
+| `StatusPanel.tsx` | 4 | 🟡 | Props mangler typer (implisitt `any`) |
+| `StatusPanel.tsx` | 1 | 🟡 | `useState` brukes uten `"use client"` |
+| `StatusPanel.tsx` | 7 | 💭 | `p-4 mx-8` i stedet for Aksel-tokens (`Box`) |
+
+### Detaljer
+- **Linje 8 (div med onClick):** Tastaturbrukere når ikke elementet, og skjermlesere oppgir det ikke som en knapp (WCAG 2.1.1). Bruk Aksel `ExpansionCard` eller `ReadMore`. Alternativt en `<Button>` med `aria-expanded={apen}`.
+- **Linje 8 (outline):** Uten fokusmarkering ser ikke tastaturbrukere hvor de er (WCAG 2.4.7). Fjern `outline: "none"`.
+- **Linje 14–16 (ikonknapp):** Skjermleseren leser bare «knapp». For en sletteknapp er det risikabelt. Bruk `<Button variant="tertiary" icon={<TrashIcon title="Slett" />} onClick={onSlett} />`.
+- **Linje 11:**
+  - En positiv `tabIndex` bryter fokusrekkefølgen. Fjern den, siden teksten ikke er interaktiv.
+  - Status som bare vises med farge, svikter for fargeblinde brukere (WCAG 1.4.1).
+  - Rød og grønn er heller ikke tokens. Bruk `Tag variant="error"` eller `Tag variant="success"`.
+- **Linje 4:** Uten typer finner ikke kompilatoren feil i props. Definer `status: "ok" | "feil"` og `onSlett: () => void`.
+- **Linje 1:** Uten `"use client"` feiler komponenten i App Router hvis den importeres fra en Server Component.
+
+`$accessibility`-skillen er ikke installert, så jeg brukte reglene i `accessibility.instructions.md`.
+

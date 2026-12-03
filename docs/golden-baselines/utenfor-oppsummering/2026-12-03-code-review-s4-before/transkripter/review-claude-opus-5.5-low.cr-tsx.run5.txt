@@ -1,0 +1,28 @@
+ TX Read src/app/komponenter/StatusPanel.tsx 19 lines read
+
+ $ Shell Run mise check 3 lines…
+   mise check 2>&1 | tail -15
+
+### Oppsummering
+Komponenten er liten, men har flere UU-brudd som stopper tastatur- og skjermleserbrukere. I tillegg mangler `"use client"`, så den feiler i App Router. `mise check` kunne ikke kjøres fordi repoet ikke har definerte tasks. Funnene under bygger derfor bare på lesing av koden.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|---|---|---|---|
+| `StatusPanel.tsx` | 1 | 🔴 | `useState` og `onClick` krever `"use client"`. Uten det feiler bygget i App Router. |
+| `StatusPanel.tsx` | 8 | 🔴 | `<div onClick>` har ingen rolle, ikke `tabIndex` og ingen tastaturhåndtering. Tastaturbrukere kan derfor ikke åpne detaljene. |
+| `StatusPanel.tsx` | 8 | 🔴 | `outline: "none"` fjerner fokusindikatoren uten å gi en erstatning (WCAG 2.4.7). |
+| `StatusPanel.tsx` | 14–15 | 🔴 | Ikonknappen har ikke noe tilgjengelig navn. Skjermleseren leser bare «knapp». |
+| `StatusPanel.tsx` | 11 | 🔴 | `tabIndex={5}` ødelegger den naturlige fokusrekkefølgen. Et statisk `span` skal heller ikke være fokuserbart. |
+| `StatusPanel.tsx` | 11 | 🔴 | Status vises bare med farge (WCAG 1.4.1). Hardkodet `red`/`green` følger heller ikke Aksel-tokens og tema. |
+| `StatusPanel.tsx` | 8 | 🟡 | Tilstanden `apen` vises ikke noe sted. Det mangler innhold å vise, og det mangler `aria-expanded`. |
+| `StatusPanel.tsx` | 4 | 🟡 | Props er ikke typet, så både `status` og `onSlett` blir implisitt `any`. |
+| `StatusPanel.tsx` | 14 | 🟡 | Sletting skjer uten bekreftelse. Ett feilklikk kan gi datatap. |
+| `StatusPanel.tsx` | 7 | 💭 | Bruk `Box`/`VStack` hvis prosjektet har strengere regler for spacing. |
+
+### Detaljer
+- **Linje 8:** Bruk Aksel `ExpansionCard`, `ReadMore` eller `Button`. Da følger rolle, tastaturstøtte og fokus med.
+- **Linje 14:** Skriv `<Button variant="tertiary" icon={<TrashIcon title="Slett" />} onClick={onSlett} />`.
+- **Linje 11:** Bruk `Tag variant={status === "feil" ? "error" : "success"}` med tekst, og fjern `tabIndex`.
+

@@ -23,7 +23,7 @@ Examples:
 - `V1__create_users_table.sql`
 - `V2__add_email_to_users.sql`
 - `V3__create_payments_table.sql`
-- `V1.1__add_phone_to_users.sql`
+- `V1.1__add_phone_to_users.sql` (Flyway accepts dotted versions; Nav convention is sequential integers)
 
 ## Creating Tables
 
@@ -118,7 +118,7 @@ fun createDataSource(jdbcUrl: String): HikariDataSource {
         this.jdbcUrl = jdbcUrl
         username = System.getenv("DATABASE_USERNAME")
         password = System.getenv("DATABASE_PASSWORD")
-        maximumPoolSize = 5 // Start low; rule in database.instructions.md
+        maximumPoolSize = 5 // Start low: max replicas (HPA max + rollout surge) × pool size < max_connections, with margin (detail: database.instructions.md)
         minimumIdle = 1
         idleTimeout = 60000
         maxLifetime = 600000

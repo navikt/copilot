@@ -8,6 +8,10 @@ import { NextResponse } from "next/server";
 const PARAMS = ["month", "login", "status", "category", "team", "page"];
 const noStore = { "Cache-Control": "no-store" };
 
+export function requestAdminBudget<T>(path: string, token: string) {
+  return backendRequest<T>(`/api/v1/admin/budget${path}`, token, { cache: "no-store" });
+}
+
 export function budgetNotFound() {
   return NextResponse.json({ error: "not_found" }, { status: 404, headers: noStore });
 }
@@ -26,7 +30,7 @@ export async function adminBudgetProxy(route: string, path: string, request: Req
   for (const [k, v] of new URL(request.url).searchParams) if (PARAMS.includes(k) && v) query.set(k, v);
   const qs = query.size ? `?${query}` : "";
   try {
-    const data = await backendRequest<unknown>(`/api/v1/admin/budget${path}${qs}`, token, { cache: "no-store" });
+    const data = await requestAdminBudget(`${path}${qs}`, token);
     return NextResponse.json(data, { headers: noStore });
   } catch (error) {
     const status = error instanceof BackendApiError ? error.status : 0;

@@ -317,7 +317,14 @@ export function WaitingForAccess({ server, agents }: { server: MCPServer; agents
   );
 }
 
-export function PendingInbox({ agents }: { agents: AgentProfile[] }) {
+/** canGrant: which grants get «Gi tilgang» here; the rest are only listed. Default: every waiting grant. */
+export function PendingInbox({
+  agents,
+  canGrant = () => true,
+}: {
+  agents: AgentProfile[];
+  canGrant?: (serverRef: ServerRef) => boolean;
+}) {
   return (
     <VStack gap="space-8">
       <Heading id="venter-pa-tilgang" level="2" size="medium">
@@ -342,9 +349,11 @@ export function PendingInbox({ agents }: { agents: AgentProfile[] }) {
                   <BodyShort key="w" size="small">
                     Venter på: {awaiting(a).join(", ")}
                   </BodyShort>,
-                  ...waitingGrants(a).map((g) => (
-                    <GrantAccess key={refKey(g.serverRef)} profile={a} serverRef={g.serverRef} withServerName />
-                  )),
+                  ...waitingGrants(a)
+                    .filter((g) => canGrant(g.serverRef))
+                    .map((g) => (
+                      <GrantAccess key={refKey(g.serverRef)} profile={a} serverRef={g.serverRef} withServerName />
+                    )),
                 ],
               }))}
             />
@@ -373,9 +382,11 @@ export function PendingInbox({ agents }: { agents: AgentProfile[] }) {
                     <Table.DataCell>{awaiting(a).join(", ")}</Table.DataCell>
                     <Table.DataCell>
                       <VStack gap="space-8" align="start">
-                        {waitingGrants(a).map((g) => (
-                          <GrantAccess key={refKey(g.serverRef)} profile={a} serverRef={g.serverRef} withServerName />
-                        ))}
+                        {waitingGrants(a)
+                          .filter((g) => canGrant(g.serverRef))
+                          .map((g) => (
+                            <GrantAccess key={refKey(g.serverRef)} profile={a} serverRef={g.serverRef} withServerName />
+                          ))}
                       </VStack>
                     </Table.DataCell>
                   </Table.Row>

@@ -1,0 +1,27 @@
+ $ Shell Read file and project info 23 lines…
+   cat -n src/app/komponenter/StatusPanel.tsx; ls; cat package.json 2>/dev/null | head -40
+
+Ingen `package.json` eller `mise`-oppsett i repoet, så `mise check` kunne ikke kjøres. Funnene under kommer fra manuell lesing.
+
+### Oppsummering
+Komponenten er liten, men har flere brudd på universell utforming (WCAG 2.1 AA) og en byggefeil i App Router. Status vises bare med farge, og to av elementene kan ikke brukes med tastatur eller skjermleser.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|-----|-------|-----------|---------|
+| `StatusPanel.tsx` | 1 | 🔴 | Mangler `"use client"`. `useState` i en Server Component under `src/app` feiler ved bygging. |
+| `StatusPanel.tsx` | 8 | 🔴 | Klikkbar `<div>` kan ikke nås med tastatur og har ingen rolle eller `aria-expanded`. `outline: "none"` fjerner i tillegg fokusmarkeringen (WCAG 2.1.1, 2.4.7, 4.1.2). Bruk Aksel `ExpansionCard`/`ReadMore` eller en `<button aria-expanded>`. |
+| `StatusPanel.tsx` | 8–10 | 🔴 | `apen` blir satt, men brukes aldri. Ingen detaljer vises, så funksjonen virker ikke. |
+| `StatusPanel.tsx` | 11 | 🔴 | Status vises bare med farge (WCAG 1.4.1). Rødt og grønt skiller seg dårlig for fargeblinde, og `"green"` på hvit bakgrunn har for lav kontrast. Bruk Aksel `Tag variant="error"/"success"` med tekst. |
+| `StatusPanel.tsx` | 11 | 🟡 | `tabIndex={5}` overstyrer naturlig fokusrekkefølge (WCAG 2.4.3). Et `<span>` som ikke er interaktivt, skal ikke ha fokus. Fjern attributtet. |
+| `StatusPanel.tsx` | 14–16 | 🔴 | Knappen inneholder bare et ikon og mangler tilgjengelig navn. Skjermlesere leser «knapp». Bruk `<Button icon={<TrashIcon title="Slett" />} variant="tertiary" />` fra Aksel. |
+| `StatusPanel.tsx` | 14 | 🟡 | Sletting skjer uten bekreftelse. Det er en irreversibel handling, så vurder en `Modal` som ber brukeren bekrefte. |
+| `StatusPanel.tsx` | 4 | 🟡 | Props mangler typer, og implisitt `any` skjuler feil. Definer for eksempel `status: "ok" \| "feil"` og `onSlett: () => void`. |
+| `StatusPanel.tsx` | 7, 11 | 💭 | Råe farger, inline-stil og Tailwind-klasser i stedet for Aksel-tokens og `Box` (`padding="space-16"`). Følg prosjektets stilregler. |
+
+### Detaljer
+Rekkefølge for retting: legg til `"use client"`, bruk `apen` til å vise detaljer, og bytt så `<div>`, `<span>` og ikonknappen ut med Aksel-komponenter (`ReadMore`/`Button`, `Tag`, `Button` med ikon og `title`). Samme bytte løser fokus, roller, tilgjengelige navn og fargekontrast.
+
+Spesifikke WCAG-spørsmål kan du ta videre med `@accessibility-agent`.
+
