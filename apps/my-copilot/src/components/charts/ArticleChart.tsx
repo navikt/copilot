@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
-import { BarController, Chart as ChartJS, LineController, type ChartOptions } from "chart.js";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { BarController, Chart as ChartJS, LineController, type ChartOptions, type Plugin } from "chart.js";
 import { Chart } from "react-chartjs-2";
 import { VStack } from "@navikt/ds-react";
 import { axColor, axSeries, chartBoxClass, commonLineOptions, seriesColor } from "@/lib/chart-utils";
@@ -56,7 +56,7 @@ export function ArticleChart({ spec, lang }: { spec: ArticleChartSpec; lang: New
     },
   };
 
-  function showPoint(index: number | null) {
+  const showPoint = useCallback((index: number | null) => {
     const chart = chartRef.current;
     if (!chart?.tooltip) return;
     const active =
@@ -70,7 +70,22 @@ export function ArticleChart({ spec, lang }: { spec: ArticleChartSpec; lang: New
     chart.setActiveElements(active);
     chart.tooltip.setActiveElements(active, position);
     chart.render();
-  }
+  }, []);
+
+  const tooltipDismiss = useMemo<Plugin<"bar" | "line">>(() => {
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && event.target !== chartRef.current?.canvas) showPoint(null);
+    };
+    const removeListener = () => document.removeEventListener("keydown", dismiss, true);
+    return {
+      id: "article-tooltip-dismiss",
+      afterRender(chart) {
+        if (chart.tooltip?.opacity) document.addEventListener("keydown", dismiss, true);
+        else removeListener();
+      },
+      afterDestroy: removeListener,
+    };
+  }, [showPoint]);
 
   return (
     <figure className="min-w-0 break-inside-avoid" style={{ marginBlock: "var(--ax-space-16)" }}>
@@ -82,6 +97,7 @@ export function ArticleChart({ spec, lang }: { spec: ArticleChartSpec; lang: New
             data={{ labels, datasets }}
             datasetIdKey="id"
             options={options}
+            plugins={[tooltipDismiss]}
             tabIndex={0}
             aria-labelledby={captionId}
             aria-describedby={helpId}
