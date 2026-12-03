@@ -202,8 +202,8 @@ func TestExtraAdminUsesTeamChecks(t *testing.T) {
 		name, method, path, azp string
 		want                    int
 	}{
-		{"admin checks membership", http.MethodPut, adminPath, extraID, http.StatusForbidden},
-		{"agentjobs checks membership", http.MethodGet, nsBase + "team-b/agentjobs", extraID, http.StatusNotFound},
+		{"admin rejects extra client", http.MethodPut, adminPath, extraID, http.StatusUnauthorized},
+		{"agentjobs forbids extra client", http.MethodGet, nsBase + "team-b/agentjobs", extraID, http.StatusForbidden},
 		{"admin refuses unknown client", http.MethodPut, adminPath, unknownID, http.StatusUnauthorized},
 		{"apis refuses unknown client", http.MethodGet, nsBase + "team-b/mcpservers", unknownID, http.StatusUnauthorized},
 	} {
@@ -213,6 +213,91 @@ func TestExtraAdminUsesTeamChecks(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestExtraAdminRestrictedToWhoami(t *testing.T) {
+	const extraID = "55555555-5555-5555-5555-555555555555"
+	a := testAuthz(t)
+	// Include primary in WithAdmins, matching main.go, so IsExtraAdmin must distinguish primary from extra.
+	if err := a.WithAdmins(extraID, adminID); err != nil {
+		t.Fatal(err)
+	}
+	s := newServer()
+	s.store.Store(&storeBox{&DB{}})
+	h := s.routes(a, adminID, apisTeams, nil)
+	const adminPath = "/admin/v1/jobs/team-b/kill-switch"
+
+	t.Run("extra GET whoami", func(t *testing.T) {
+		rec := do(t, h, http.MethodGet, apisPrefix+"/whoami", "user:"+extraID+":A111111", "")
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"name":"A111111"`) {
+			t.Fatalf("got %d (%s), want 200 with A111111", rec.Code, rec.Body)
+		}
+	})
+	t.Run("extra HEAD whoami", func(t *testing.T) {
+		if rec := do(t, h, http.MethodHead, apisPrefix+"/whoami", "user:"+extraID+":A111111", ""); rec.Code != http.StatusForbidden {
+			t.Fatalf("got %d, want 403", rec.Code)
+		}
+	})
+	t.Run("extra POST mcpservers", func(t *testing.T) {
+		rec := do(t, h, http.MethodPost, nsBase+"team-a/mcpservers", "user:"+extraID+":A111111", "")
+		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), `"reason":"`+ReasonUnknownClient+`"`) {
+			t.Fatalf("got %d (%s), want 403 %s", rec.Code, rec.Body, ReasonUnknownClient)
+		}
+	})
+	t.Run("extra PUT mcpservers", func(t *testing.T) {
+		if rec := do(t, h, http.MethodPut, nsBase+"team-a/mcpservers/svc", "user:"+extraID+":A111111", ""); rec.Code != http.StatusForbidden {
+			t.Fatalf("got %d (%s), want 403", rec.Code, rec.Body)
+		}
+	})
+	t.Run("extra GET mcpservers list", func(t *testing.T) {
+		for _, path := range []string{apisPrefix + "/mcpservers", nsBase + "team-b/mcpservers"} {
+			if rec := do(t, h, http.MethodGet, path, "user:"+extraID+":A111111", ""); rec.Code != http.StatusForbidden {
+				t.Errorf("%s: got %d (%s), want 403", path, rec.Code, rec.Body)
+			}
+		}
+	})
+	t.Run("extra GET discovery", func(t *testing.T) {
+		if rec := do(t, h, http.MethodGet, apisPrefix+"/", "user:"+extraID+":A111111", ""); rec.Code != http.StatusForbidden {
+			t.Fatalf("got %d (%s), want 403", rec.Code, rec.Body)
+		}
+	})
+	t.Run("extra GET whoami trailing variants", func(t *testing.T) {
+		for _, path := range []string{apisPrefix + "/whoami/", apisPrefix + "/whoami/extra"} {
+			if rec := do(t, h, http.MethodGet, path, "user:"+extraID+":A111111", ""); rec.Code == http.StatusOK {
+				t.Errorf("%s: got 200, want non-200", path)
+			}
+		}
+	})
+	t.Run("extra admin kill-switch", func(t *testing.T) {
+		if rec := do(t, h, http.MethodPut, adminPath, "user:"+extraID+":A111111", ""); rec.Code != http.StatusUnauthorized {
+			t.Fatalf("got %d (%s), want 401", rec.Code, rec.Body)
+		}
+	})
+	t.Run("extra agentjobs", func(t *testing.T) {
+		for _, method := range []string{http.MethodGet, http.MethodPost} {
+			if rec := do(t, h, method, nsBase+"team-b/agentjobs", "user:"+extraID+":A111111", ""); rec.Code != http.StatusForbidden {
+				t.Errorf("%s agentjobs: got %d (%s), want 403", method, rec.Code, rec.Body)
+			}
+		}
+	})
+	t.Run("primary unaffected", func(t *testing.T) {
+		for _, tc := range []struct {
+			method, path string
+			want         int
+		}{
+			{http.MethodGet, apisPrefix + "/whoami", http.StatusOK},
+			{http.MethodGet, apisPrefix + "/", http.StatusOK},
+			{http.MethodPost, nsBase + "team-a/mcpservers", http.StatusBadRequest},
+			{http.MethodPut, nsBase + "team-a/mcpservers/svc", http.StatusBadRequest},
+			{http.MethodGet, nsBase + "team-b/mcpservers", http.StatusNotFound},
+			{http.MethodPut, adminPath, http.StatusForbidden},
+			{http.MethodGet, nsBase + "team-b/agentjobs", http.StatusNotFound},
+		} {
+			if rec := do(t, h, tc.method, tc.path, "user:"+adminID+":A111111", ""); rec.Code != tc.want {
+				t.Errorf("%s %s: got %d (%s), want %d", tc.method, tc.path, rec.Code, rec.Body, tc.want)
+			}
+		}
+	})
 }
 
 // With a database present, a failed team lookup is still 503, never an answer.

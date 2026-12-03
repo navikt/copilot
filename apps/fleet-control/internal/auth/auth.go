@@ -133,6 +133,12 @@ func (a *Authz) IsAdmin(primary, azp string) bool {
 	return primary != "" && (azp == primary || extra)
 }
 
+// IsExtraAdmin reports whether azp is an extra (non-primary) admin client.
+func (a *Authz) IsExtraAdmin(primary, azp string) bool {
+	_, ok := a.admins[azp]
+	return ok && azp != primary
+}
+
 // caller returns the caller name for a valid app token, "" for a valid app
 // token from an unknown client.
 func (a *Authz) caller(ctx context.Context, header string) (string, error) {
@@ -178,19 +184,23 @@ func (c *TokenClaims) guest(homeTenant string) bool {
 
 var navIdentRegex = regexp.MustCompile(`^[A-Z][0-9]{6}$`)
 
-// User returns the NAVident and normalised preferred_username of a valid token that an admin client obtained
-// on behalf of a person (OBO). App tokens and other clients are rejected.
+// User returns the NAVident and normalised preferred_username of a valid token that the primary admin client obtained
+// on behalf of a person (OBO). App tokens, extra admin clients and other clients are rejected.
 func (a *Authz) User(ctx context.Context, header, adminClientID string) (ident, email string, err error) {
 	claims, err := a.Introspect(ctx, header)
 	if err != nil {
 		return "", "", err
 	}
-	return a.checkUser(claims, adminClientID)
+	return a.checkUser(claims, adminClientID, false)
 }
 
-func (a *Authz) checkUser(claims *TokenClaims, adminClientID string) (ident, email string, err error) {
+func (a *Authz) checkUser(claims *TokenClaims, adminClientID string, allowExtra bool) (ident, email string, err error) {
+	clientOK := adminClientID != "" && claims.Azp == adminClientID
+	if allowExtra {
+		clientOK = a.IsAdmin(adminClientID, claims.Azp)
+	}
 	// Person routes: idtyp absent or "user", and no guest accounts.
-	if (claims.Idtyp != "" && claims.Idtyp != "user") || claims.guest(a.homeTenant) || !a.IsAdmin(adminClientID, claims.Azp) || !navIdentRegex.MatchString(claims.NAVident) {
+	if (claims.Idtyp != "" && claims.Idtyp != "user") || claims.guest(a.homeTenant) || !clientOK || !navIdentRegex.MatchString(claims.NAVident) {
 		return "", "", ErrUnauthorized
 	}
 	// Team membership is keyed on preferred_username; without it there is
@@ -219,7 +229,7 @@ func (a *Authz) Orderer(ctx context.Context, header, adminClientID string, deleg
 	if delegated && adminClientID != "" && !a.IsAdmin(adminClientID, claims.Azp) && uuidRe.MatchString(claims.Azp) {
 		client = claims.Azp
 	}
-	ident, email, err = a.checkUser(claims, client)
+	ident, email, err = a.checkUser(claims, client, true)
 	return ident, email, claims.Oid, claims.Azp, strings.TrimSpace(claims.Name), err
 }
 
@@ -275,7 +285,7 @@ func ClientIDFromEnv(envVar, app string) (string, error) {
 	return strings.TrimSpace(os.Getenv(envVar)), nil
 }
 
-// ExtraAdminClientIDsFromEnv allows prod my-copilot to act on behalf of users in dev.
+// ExtraAdminClientIDsFromEnv allows prod my-copilot to call GET /apis/fleet.nav.no/v1alpha1/whoami on behalf of users in dev.
 func ExtraAdminClientIDsFromEnv(cluster string) []string {
 	if !DevCluster(cluster) {
 		return nil

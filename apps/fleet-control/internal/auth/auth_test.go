@@ -213,8 +213,8 @@ func TestAdminClientSet(t *testing.T) {
 		wantOrdererAZP       string
 	}{
 		{"primary", adminID, userTok("A111111"), false, true, adminID},
-		{"extra", adminID, "user:" + extraAdminID + ":A111111", false, true, extraAdminID},
-		{"extra on delegated route", adminID, "user:" + extraAdminID + ":A111111", true, true, extraAdminID},
+		{"extra", adminID, "user:" + extraAdminID + ":A111111", false, false, extraAdminID},
+		{"extra on delegated route", adminID, "user:" + extraAdminID + ":A111111", true, false, extraAdminID},
 		{"unknown", adminID, "user:" + unknownID + ":A111111", false, false, ""},
 		{"delegated agent", adminID, "user:" + unknownID + ":A111111", true, false, unknownID},
 		{"app token", adminID, appToken, true, false, ""},
@@ -254,6 +254,37 @@ func TestWithAdminsRejectsInvalidIDs(t *testing.T) {
 	}
 	if !a.KnownClient(extraAdminID) {
 		t.Fatal("an admin client must count as a known client")
+	}
+}
+
+func TestCheckUserRejectsExtra(t *testing.T) {
+	a := testAuthz(t)
+	if err := a.WithAdmins(extraAdminID, adminID); err != nil {
+		t.Fatal(err)
+	}
+	claims := func(azp string) *TokenClaims {
+		return &TokenClaims{Active: true, Azp: azp, NAVident: "A111111", Email: "A111111", Tid: testTenant}
+	}
+	if _, _, err := a.checkUser(claims(extraAdminID), adminID, false); !errors.Is(err, ErrUnauthorized) {
+		t.Errorf("checkUser(extra, allowExtra=false): got %v, want ErrUnauthorized", err)
+	}
+	if _, _, err := a.checkUser(claims(extraAdminID), adminID, true); err != nil {
+		t.Errorf("checkUser(extra, allowExtra=true): got %v, want nil", err)
+	}
+	if _, _, err := a.checkUser(claims(adminID), adminID, false); err != nil {
+		t.Errorf("checkUser(primary, allowExtra=false): got %v, want nil", err)
+	}
+	if _, _, err := a.checkUser(claims(adminID), "", false); !errors.Is(err, ErrUnauthorized) {
+		t.Errorf("checkUser(primary, empty primary, allowExtra=false): got %v, want ErrUnauthorized", err)
+	}
+	if !a.IsExtraAdmin(adminID, extraAdminID) {
+		t.Error("IsExtraAdmin(primary, extra): want true")
+	}
+	if a.IsExtraAdmin(adminID, adminID) {
+		t.Error("IsExtraAdmin(primary, primary): want false")
+	}
+	if a.IsExtraAdmin(adminID, "66666666-6666-6666-6666-666666666666") {
+		t.Error("IsExtraAdmin(primary, unknown): want false")
 	}
 }
 
