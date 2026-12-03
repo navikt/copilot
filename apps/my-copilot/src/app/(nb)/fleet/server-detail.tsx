@@ -117,7 +117,7 @@ export function ServerDetail({
       {server.status.route && hasCondition(server, "Published") && !hasCondition(server, "Revoked") ? (
         <VStack gap="space-16">
           <TestCurl path={server.status.route!.path} />
-          {spec?.upstream && <AccessPolicy app={spec.upstream.app} />}
+          {server.spec?.upstream && <AccessPolicy app={server.spec.upstream.app} />}
         </VStack>
       ) : null}
       <Versions server={server} events={events} owner={owner} />

@@ -464,7 +464,7 @@ describe("POST /api/fleet", () => {
     const { error } = await res.json();
     expect(error).toContain("figma-mcp");
     expect(error).toContain("no.nav.copilot/");
-    expect(error).toContain("io.github.navikt/copilot");
+    expect(error).not.toContain("io.github.navikt/copilot");
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 

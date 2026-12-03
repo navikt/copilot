@@ -621,6 +621,22 @@ describe("/fleet", () => {
     expect(sent).toMatchObject({ action: "revoke", name: "docs", reason: "lekker data" });
   });
 
+  it("keeps the live route's access policy while a registry-only draft waits", async () => {
+    const live: MCPServer = {
+      metadata: { namespace: "team-a", name: "docs" },
+      spec: { dataCategory: "Intern", upstream: { app: "docs-app", url: "http://docs-app" }, allowedTools: ["search"] },
+      status: {
+        publishedGeneration: 1,
+        route: { path: "/mcp/team-a/docs" },
+        pending: { generation: 2, contentHash: "h2", spec: { dataCategory: "Intern", registry: { name: "x/docs" } } },
+        conditions: [cond("Published", true), cond("PendingApproval", true)],
+      },
+    };
+    const { ServerDetail } = await import("./server-detail");
+    render(<ServerDetail server={live} events={[]} owner />);
+    expect(screen.getByRole("heading", { name: "Slipp inn fleet-gateway" })).toBeInTheDocument();
+  });
+
   it("lets the owner revoke a published registry-only server through the Fleet API", async () => {
     const published: MCPServer = {
       metadata: { namespace: "copilot", name: "figma-mcp" },

@@ -190,7 +190,7 @@ export function validateRegistry(s: WizardState, registryOnly = false, requireRe
       ? "Skriv et registernavn med prefiks og navn, skilt med skråstrek."
       : `Navnet må ha formen no.nav.${s.team || "team"}/navn, med bokstaver, tall, punktum og bindestrek.`;
   else if (registryOnly && name.slice(name.lastIndexOf("/") + 1).toLowerCase() !== s.name)
-    e.regName = `Navnet etter skråstreken må være ${s.name}. Teamet kan bruke formen no.nav.${s.team}/${s.name} eller io.github.navikt/${s.team}.`;
+    e.regName = `Navnet etter skråstreken må være ${s.name}. Teamet kan bruke formen no.nav.${s.team}/${s.name}${s.name === s.team ? ` eller io.github.navikt/${s.team}` : ""}.`;
   const d = s.regDescription.trim();
   if (!d || bytes(d) > MAX_REG_DESCRIPTION) e.regDescription = "Skriv en beskrivelse på 1 til 100 tegn.";
   if (bytes(s.regTitle.trim()) > 100) e.regTitle = "Tittelen kan være høyst 100 byte.";
