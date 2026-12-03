@@ -1396,16 +1396,17 @@ func reexecSelf() error {
 func Main(info BuildInfo) {
 	// Before telemetry writes its device id and spool.
 	startedFresh = freshAfterReexec()
+	applyE2ESeams(&info)
+	Version = info.Version
+	telemetrypkg.SetDevOptIn(os.Getenv("NAV_PILOT_TELEMETRY_DEV") == "1")
 	if len(os.Args) > 1 && os.Args[1] == "hook" {
 		runHookCommand(os.Args[2:], os.Stdin, os.Stdout)
 		return
 	}
 	if len(os.Args) > 1 && os.Args[1] == telemetrySendCommand {
-		telemetrypkg.SendSpool()
+		telemetrypkg.SendSpool(Version)
 		return
 	}
-	applyE2ESeams(&info)
-	Version = info.Version
 	buildInfo = info
 	providerpkg.SetVersion(info.Version)
 	agentpakke.SetVersion(info.Version)
@@ -1495,7 +1496,7 @@ func firstRunWizardAhead(args []string) bool {
 // to read it, that telemetry is on and how to turn it off. On stderr: it is
 // not the output of the command that was run.
 func maybeTelemetryNotice() {
-	if !telemetrypkg.TelemetryEnabled() || !isInteractive() || !providerpkg.FirstTime("telemetry-notice") {
+	if !telemetryEnabled() || !isInteractive() || !providerpkg.FirstTime("telemetry-notice") {
 		return
 	}
 	fmt.Fprintf(os.Stderr, "%s nav-pilot sends pseudonymous usage metrics (no content; navikt repo names included), and turns on Copilot's and opencode's own telemetry for sessions it starts.\n  Turn off: DO_NOT_TRACK=1 or NAV_PILOT_TELEMETRY_ENABLED=false.\n\n", dim("ℹ"))

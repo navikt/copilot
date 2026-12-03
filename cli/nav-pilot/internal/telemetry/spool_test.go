@@ -3,11 +3,13 @@ package telemetry
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -21,7 +23,8 @@ import (
 // stuck in flight, which fails so its counts go with the export at exit; the
 // next run sends the spool and removes it.
 func TestSpoolRoundTrip(t *testing.T) {
-	dir := t.TempDir()
+	root := t.TempDir()
+	dir := filepath.Join(root, "queue")
 	stuck := make(chan struct{})
 	hole := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		io.ReadAll(r.Body) // so the server sees the client hang up
@@ -80,6 +83,7 @@ func TestSpoolRoundTrip(t *testing.T) {
 		got = append(got, string(b))
 	}))
 	defer collector.Close()
+	pruneSpool(root)
 	sendSpool(t.Context(), dir, collector.URL, collector.Client())
 	if len(got) != 2 || got[0] != "last" || got[1] != "later" {
 		t.Errorf("sent %q, want the two exports after exit, in order", got)
@@ -92,15 +96,209 @@ func TestSpoolRoundTrip(t *testing.T) {
 // Turned off means nothing waiting in the spool is sent either.
 func TestSpoolRemovedWhenOff(t *testing.T) {
 	t.Setenv("NAV_PILOT_CONFIG", filepath.Join(t.TempDir(), "config.toml"))
-	d := spoolDir()
+	d := spoolDir(spoolRoot(), "dev", defaultTelemetryEndpoint)
 	os.MkdirAll(d, 0o700)
 	os.WriteFile(filepath.Join(d, "1-1.pb"), []byte("x"), 0o600)
 	t.Setenv("DO_NOT_TRACK", "1")
 	if _, err := InitTelemetry(t.Context(), "dev", "false"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(d); !os.IsNotExist(err) {
+	if _, err := os.Stat(spoolRoot()); !os.IsNotExist(err) {
 		t.Errorf("spool still there with DO_NOT_TRACK: %v", err)
+	}
+}
+
+func TestLegacySpoolMigration(t *testing.T) {
+	const release = "2026.12.03-120000-abcdef0"
+	for _, tc := range []struct {
+		name, version, override, value string
+		migrate                        bool
+	}{
+		{name: "default release", version: release, migrate: true},
+		{name: "default dev with opt-in", version: "dev"},
+		{name: "explicit nav endpoint", version: release, override: "NAV_PILOT_TELEMETRY_ENDPOINT", value: defaultTelemetryEndpoint},
+		{name: "explicit otel endpoint", version: release, override: "OTEL_EXPORTER_OTLP_ENDPOINT", value: defaultTelemetryEndpoint},
+		{name: "empty override", version: release, override: "NAV_PILOT_TELEMETRY_ENDPOINT"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			telemetryOn(t)
+			for _, key := range []string{"NAV_PILOT_TELEMETRY_ENDPOINT", "OTEL_EXPORTER_OTLP_ENDPOINT"} {
+				t.Setenv(key, "")
+				if err := os.Unsetenv(key); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.override != "" {
+				t.Setenv(tc.override, tc.value)
+			}
+			root := spoolRoot()
+			if err := os.Mkdir(root, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			legacy := filepath.Join(root, "1-1.pb")
+			if err := os.WriteFile(legacy, []byte("legacy export"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			dir, endpoint, err := prepareTelemetrySpool(tc.version)
+			if err != nil || endpoint != defaultTelemetryEndpoint {
+				t.Fatalf("preparing default spool: %v", err)
+			}
+			queued := filepath.Join(dir, filepath.Base(legacy))
+			keep, gone := legacy, queued
+			if tc.migrate {
+				keep, gone = queued, legacy
+			}
+			if body, err := os.ReadFile(keep); err != nil || string(body) != "legacy export" {
+				t.Fatalf("legacy export not in expected queue: %v", err)
+			}
+			if _, err := os.Stat(gone); !os.IsNotExist(err) {
+				t.Errorf("unexpected copy of legacy export: %v", err)
+			}
+		})
+	}
+}
+
+func TestSpoolPrunesAllQueues(t *testing.T) {
+	for _, run := range []string{"startup without opt-in", "detached sender"} {
+		t.Run(run, func(t *testing.T) {
+			telemetryOn(t)
+			const release = "2026.12.03-120000-abcdef0"
+			root := spoolRoot()
+			queues := []string{root, spoolDir(root, "dev", "https://old.example/v1/metrics"), spoolDir(root, release, defaultTelemetryEndpoint)}
+			now := time.Now()
+			write := func(path string, mtime time.Time) {
+				t.Helper()
+				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chtimes(path, mtime, mtime); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var expired, pending []string
+			for i, name := range []string{"expired.pb", "expired.pb.sending", ".tmp-expired"} {
+				path := filepath.Join(queues[i], name)
+				write(path, now.Add(-spoolMaxAge-time.Hour))
+				expired = append(expired, path)
+			}
+			for i := range spoolMaxFiles + len(queues) {
+				path := filepath.Join(queues[i%len(queues)], fmt.Sprintf("%d.pb", i))
+				write(path, now.Add(time.Duration(i-spoolMaxFiles)*time.Minute))
+				pending = append(pending, path)
+			}
+
+			if run == "detached sender" {
+				t.Setenv("NAV_PILOT_TELEMETRY_ENDPOINT", "http://127.0.0.1:0/v1/metrics")
+				SendSpool("dev")
+			} else {
+				SetDevOptIn(false)
+				if _, err := InitTelemetry(t.Context(), "dev", "false"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, path := range append(expired, pending[:len(queues)]...) {
+				if _, err := os.Stat(path); !os.IsNotExist(err) {
+					t.Errorf("expired or over-cap file left in spool: %s (%v)", path, err)
+				}
+			}
+			for _, path := range pending[len(queues):] {
+				if _, err := os.Stat(path); err != nil {
+					t.Errorf("retained file missing: %v", err)
+				}
+			}
+		})
+	}
+}
+
+func TestSpoolSendsOnlyToItsBuildAndEndpoint(t *testing.T) {
+	const release = "2026.12.03-120000-abcdef0"
+	for _, tc := range []struct {
+		name, writer, sender string
+		sameEndpoint         bool
+	}{
+		{name: "dev to release", writer: "dev", sender: release},
+		{name: "release to dev", writer: release, sender: "dev"},
+		{name: "same endpoint across builds", writer: "dev", sender: release, sameEndpoint: true},
+		{name: "same build after endpoint change", writer: release, sender: release},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			telemetryOn(t)
+			var posts atomic.Int32
+			collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				posts.Add(1)
+			}))
+			defer collector.Close()
+			original := collector.URL + "/v1/metrics"
+			other := collector.URL + "/other/metrics"
+			if tc.sameEndpoint {
+				other = original
+			}
+			t.Setenv("NAV_PILOT_TELEMETRY_ENDPOINT", original)
+			writer, err := InitTelemetry(t.Context(), tc.writer, "false")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := writer.Shutdown(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			legacy := filepath.Join(spoolRoot(), "1-1.pb")
+			if err := os.WriteFile(legacy, []byte("unknown endpoint"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("NAV_PILOT_TELEMETRY_ENDPOINT", other)
+			SendSpool(tc.sender)
+			if got := posts.Load(); got != 0 {
+				t.Fatalf("detached sender made %d posts from a different queue", got)
+			}
+			reader, err := InitTelemetry(t.Context(), tc.sender, "false")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer reader.Shutdown(t.Context())
+			select {
+			case <-reader.(*otelTelemetry).spoolSent:
+			case <-time.After(5 * time.Second):
+				t.Fatal("startup spool drain did not finish")
+			}
+			if got := posts.Load(); got != 0 {
+				t.Fatalf("startup sender made %d posts from a different queue", got)
+			}
+			t.Setenv("NAV_PILOT_TELEMETRY_ENDPOINT", original)
+			SendSpool(tc.writer)
+			if got := posts.Load(); got != 1 {
+				t.Fatalf("original sender made %d posts, want one", got)
+			}
+			if _, err := os.Stat(legacy); err != nil {
+				t.Fatalf("legacy spool entry was touched: %v", err)
+			}
+		})
+	}
+}
+
+func TestSpoolDoesNotFollowRedirects(t *testing.T) {
+	dir := t.TempDir()
+	queued := filepath.Join(dir, "1-1.pb")
+	if err := os.WriteFile(queued, []byte("export"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var redirected atomic.Bool
+	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/metrics" {
+			http.Redirect(w, r, "/other/metrics", http.StatusTemporaryRedirect)
+			return
+		}
+		redirected.Store(true)
+	}))
+	defer collector.Close()
+	sendSpool(t.Context(), dir, collector.URL+"/v1/metrics", collector.Client())
+	if redirected.Load() {
+		t.Fatal("spool sender followed a redirect to a different endpoint")
+	}
+	if _, err := os.Stat(queued); err != nil {
+		t.Fatalf("redirected export was not left for retry: %v", err)
 	}
 }
 
@@ -170,7 +368,7 @@ func TestSpoolPruneKeepsLock(t *testing.T) {
 	os.WriteFile(lock, nil, 0o600)
 	week := time.Now().Add(-8 * 24 * time.Hour)
 	os.Chtimes(lock, week, week)
-	sendSpool(t.Context(), dir, "http://127.0.0.1:0", http.DefaultClient)
+	pruneSpool(dir)
 	if _, err := os.Stat(lock); err != nil {
 		t.Errorf("lock file pruned: %v", err)
 	}
@@ -247,12 +445,7 @@ func TestSpoolClaim(t *testing.T) {
 // Exit ends the run's own send of an earlier spool and gives its claim back,
 // so the child sends the file instead of it being left claimed, unsent.
 func TestShutdownGivesClaimBack(t *testing.T) {
-	t.Setenv("NAV_PILOT_CONFIG", filepath.Join(t.TempDir(), "config.toml"))
-	t.Setenv("DO_NOT_TRACK", "")
-	d := spoolDir()
-	os.MkdirAll(d, 0o700)
-	f := filepath.Join(d, "1-1.pb")
-	os.WriteFile(f, []byte("x"), 0o600)
+	telemetryOn(t)
 	arrived := make(chan struct{}, 1)
 	hole := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		io.ReadAll(r.Body) // so the server sees the client hang up
@@ -263,7 +456,12 @@ func TestShutdownGivesClaimBack(t *testing.T) {
 		<-r.Context().Done()
 	}))
 	defer hole.Close()
-	t.Setenv("NAV_PILOT_TELEMETRY_ENDPOINT", hole.URL)
+	endpoint := hole.URL + "/"
+	t.Setenv("NAV_PILOT_TELEMETRY_ENDPOINT", endpoint)
+	d := spoolDir(spoolRoot(), "dev", endpoint)
+	os.MkdirAll(d, 0o700)
+	f := filepath.Join(d, "1-1.pb")
+	os.WriteFile(f, []byte("x"), 0o600)
 
 	r, err := InitTelemetry(t.Context(), "dev", "false")
 	if err != nil {

@@ -2,13 +2,106 @@ package telemetry
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"sync/atomic"
 	"testing"
 
+	"github.com/navikt/copilot/cli/nav-pilot/internal/local"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 )
+
+func TestTelemetryExportByBuild(t *testing.T) {
+	const release = "2026.12.03-120000-abcdef0"
+	for _, tc := range []struct {
+		name, version           string
+		optIn, enable, wantSend bool
+		benchmark               bool
+	}{
+		{name: "dev", version: "dev", enable: true},
+		{name: "empty version", enable: true},
+		{name: "non-release", version: "v0.0.0-local", enable: true},
+		{name: "dev opt-in", version: "dev", optIn: true, enable: true, wantSend: true},
+		{name: "release", version: release, enable: true, wantSend: true},
+		{name: "release benchmark", version: release, enable: true, benchmark: true},
+		{name: "opted-in dev benchmark", version: "dev", optIn: true, enable: true, benchmark: true},
+		{name: "test binary release", version: release},
+		{name: "test binary dev opt-in", version: "dev", optIn: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var posts atomic.Int32
+			collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPost && r.URL.Path == "/v1/metrics" {
+					posts.Add(1)
+				}
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer collector.Close()
+			t.Setenv("NAV_PILOT_CONFIG", filepath.Join(t.TempDir(), "config.toml"))
+			t.Setenv("NAV_PILOT_TELEMETRY_ENDPOINT", collector.URL+"/v1/metrics")
+			t.Setenv("DO_NOT_TRACK", "")
+			SetDevOptIn(tc.optIn)
+			t.Cleanup(func() { SetDevOptIn(false) })
+			t.Setenv(local.BenchManifestEnv, "")
+			if tc.benchmark {
+				t.Setenv(local.BenchManifestEnv, filepath.Join(t.TempDir(), "models.json"))
+			}
+			if tc.enable {
+				t.Setenv("NAV_PILOT_TELEMETRY_ENABLED", "")
+			}
+
+			recorder, err := InitTelemetry(t.Context(), tc.version, "false")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer recorder.Shutdown(t.Context())
+			if _, noop := recorder.(NoopRecorder); tc.benchmark && !noop {
+				t.Fatal("benchmark initialized a telemetry exporter")
+			}
+			if exporter, ok := recorder.(interface{ ForceFlush(context.Context) error }); ok {
+				if err := exporter.ForceFlush(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := posts.Load() > 0; got != tc.wantSend {
+				t.Errorf("sent telemetry = %t, want %t", got, tc.wantSend)
+			}
+			if tc.benchmark && BuildTelemetryEnabled(tc.version) {
+				t.Error("benchmark enabled telemetry for the spool sender or launched clients")
+			}
+		})
+	}
+}
+
+func TestLiveTelemetryDoesNotFollowRedirects(t *testing.T) {
+	telemetryOn(t)
+	var posts, redirects atomic.Int32
+	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/v1/metrics" {
+			posts.Add(1)
+			http.Redirect(w, r, "/other/metrics", http.StatusTemporaryRedirect)
+			return
+		}
+		redirects.Add(1)
+	}))
+	defer collector.Close()
+	t.Setenv("NAV_PILOT_TELEMETRY_ENDPOINT", collector.URL+"/v1/metrics")
+	recorder, err := InitTelemetry(t.Context(), "dev", "false")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer recorder.Shutdown(t.Context())
+	if err := recorder.(*otelTelemetry).ForceFlush(t.Context()); err == nil {
+		t.Error("live export accepted a redirect response")
+	}
+	if posts.Load() == 0 || redirects.Load() != 0 {
+		t.Errorf("live export made %d initial and %d redirected requests; want an initial POST and no redirects", posts.Load(), redirects.Load())
+	}
+}
 
 func TestTelemetryEnabled(t *testing.T) {
 	t.Setenv("DO_NOT_TRACK", "")

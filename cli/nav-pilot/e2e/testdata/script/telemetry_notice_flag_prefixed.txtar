@@ -5,6 +5,7 @@
 [!pty] skip 'no pseudo-terminal here (/dev/ptmx will not open)'
 
 env NAV_PILOT_TELEMETRY_ENABLED=true
+env NAV_PILOT_TELEMETRY_DEV=1
 env DO_NOT_TRACK=
 env NAV_PILOT_TELEMETRY_ENDPOINT=http://127.0.0.1:9/v1/metrics
 fake-bin cplt copilot
