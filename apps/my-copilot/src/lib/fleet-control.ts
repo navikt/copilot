@@ -194,7 +194,7 @@ async function readCapped(res: Response, limit = MAX_BODY_BYTES): Promise<string
 type DevWhoamiResult =
   { state: "ok"; status: number; ident: string; teams: number } | { state: "unavailable"; status?: number };
 
-async function runFleetDevWhoami(): Promise<DevWhoamiResult> {
+async function runFleetDevWhoami(signal: AbortSignal): Promise<DevWhoamiResult> {
   let obo: string;
   try {
     const token = await getUserToken();
@@ -203,15 +203,15 @@ async function runFleetDevWhoami(): Promise<DevWhoamiResult> {
   } catch {
     return { state: "unavailable" };
   }
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), DEV_PROBE_TIMEOUT_MS);
+  // A late exchange must not start the dev call after the deadline has passed.
+  if (signal.aborted) return { state: "unavailable" };
   try {
     const res = await fetch(`${DEV_PROBE.url}${DEV_PROBE.path}`, {
       method: "GET",
       headers: { Accept: "application/json", Authorization: `Bearer ${obo}` },
       cache: "no-store",
       redirect: "error",
-      signal: controller.signal,
+      signal,
     });
     if (!res.ok) {
       void res.body?.cancel().catch(() => {});
@@ -225,8 +225,6 @@ async function runFleetDevWhoami(): Promise<DevWhoamiResult> {
     return { state: "ok", status: res.status, ident: name, teams: teams.length };
   } catch {
     return { state: "unavailable" };
-  } finally {
-    clearTimeout(timeoutId);
   }
 }
 
@@ -234,16 +232,19 @@ export async function fleetDevWhoami(): Promise<DevWhoamiResult> {
   if (process.env.NAIS_CLUSTER_NAME !== DEV_PROBE.cluster || process.env.FLEET_DEV_PROBE !== "true") {
     return { state: "unavailable" };
   }
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  // One deadline for the exchange, the call and the body.
+  const deadline = new AbortController();
+  const timer = setTimeout(() => deadline.abort(), DEV_PROBE_TIMEOUT_MS);
   try {
     return await Promise.race([
-      runFleetDevWhoami(),
+      runFleetDevWhoami(deadline.signal),
       new Promise<DevWhoamiResult>((resolve) => {
-        timer = setTimeout(() => resolve({ state: "unavailable" }), DEV_PROBE_TIMEOUT_MS);
+        deadline.signal.addEventListener("abort", () => resolve({ state: "unavailable" }), { once: true });
       }),
     ]);
   } finally {
     clearTimeout(timer);
+    deadline.abort();
   }
 }
 

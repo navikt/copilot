@@ -1497,7 +1497,11 @@ describe("/fleet/admin", () => {
   });
 
   it("does not run the dev probe for non-members of team copilot", async () => {
-    stubCluster("prod-gcp");
+    // The admin lists succeed, so only the membership check can stop the page before the probe.
+    stubCluster("prod-gcp", {
+      ...platformRoutes(),
+      [`${API}/whoami`]: { name: "B123456", oid: "x", teams: ["team-a"] },
+    });
     vi.stubEnv("FLEET_DEV_PROBE", "true");
     await expect(page()).rejects.toThrow("NEXT_NOT_FOUND");
     expect(fleetDevWhoami).not.toHaveBeenCalled();

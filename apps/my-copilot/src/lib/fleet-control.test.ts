@@ -242,6 +242,26 @@ describe("fleetDevWhoami", () => {
     expect(notFound).not.toHaveBeenCalled();
   });
 
+  it("does not call dev when the exchange finishes after the deadline", async () => {
+    enableProbe();
+    const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async (url) =>
+      url === "http://texas/exchange"
+        ? new Promise<Response>((resolve) => setTimeout(() => resolve(json({ access_token: "late" })), 2100))
+        : json({ name: "A123456", teams: [] })
+    );
+    vi.stubGlobal("fetch", fetch);
+    vi.useFakeTimers();
+    try {
+      const pending = fleetDevWhoami();
+      await vi.advanceTimersByTimeAsync(2000);
+      await expect(pending).resolves.toEqual({ state: "unavailable" });
+      await vi.advanceTimersByTimeAsync(500);
+      expect(fetch.mock.calls.map((c) => String(c[0]))).toEqual(["http://texas/exchange"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("returns unavailable after 2000 ms when token exchange stalls", async () => {
     enableProbe();
     const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(() => new Promise(() => {}));
