@@ -222,6 +222,10 @@
     ],
     "anchors": {}
   },
+  "/fleet/admin": {
+    "sources": ["apps/my-copilot/src/app/(nb)/fleet/admin/page.tsx", "apps/my-copilot/src/app/(nb)/fleet/nav.tsx"],
+    "anchors": {}
+  },
   "/fleet/agenter": {
     "sources": ["apps/my-copilot/src/app/(nb)/fleet/agenter/page.tsx"],
     "anchors": {}
@@ -768,7 +772,12 @@
     }
   },
   "/min-side/budsjett": {
-    "sources": ["apps/my-copilot/src/app/(nb)/min-side/budsjett/page.tsx", "cli/nav-pilot/internal/cli/budget.go"],
+    "sources": [
+      "apps/my-copilot/src/app/(nb)/min-side/budsjett/page.tsx",
+      "apps/my-copilot/src/components/subscription.tsx",
+      "cli/nav-pilot/internal/cli/budget.go",
+      "docs/news/articles/copilot-bruk-hosten-2026.md"
+    ],
     "anchors": {}
   },
   "/modeller": {
@@ -2459,7 +2468,11 @@
     "anchors": {}
   },
   "/nyheter/budsjett-for-premium-foresporsler-fra-1-desember": {
-    "sources": ["apps/my-copilot/src/app/(nb)/nyheter/[slug]/page.tsx", "apps/my-copilot/src/app/sitemap.ts"],
+    "sources": [
+      "apps/my-copilot/src/app/(nb)/nyheter/[slug]/page.tsx",
+      "apps/my-copilot/src/app/sitemap.ts",
+      "docs/news/articles/copilot-bruk-hosten-2026.md"
+    ],
     "anchors": {}
   },
   "/nyheter/chronicle-agent-insights": {
@@ -3293,6 +3306,7 @@
       "copilot-intern/godkjente-agenter.md",
       "copilot-intern/retningslinjer.md",
       "copilot-intern/underlag/kostnadsanalyse-ai-agenter.md",
+      "docs/news/articles/copilot-bruk-hosten-2026.md",
       "docs/news/articles/model-pinning-kostnadsoptimalisering.md",
       "docs/news/articles/nye-modeller-juli-2026.md",
       "docs/news/articles/usage-based-billing.md"
@@ -3436,6 +3450,7 @@
       "apps/my-copilot/src/components/pulse-strip.tsx",
       "apps/my-copilot/src/components/sidebar.tsx",
       "apps/my-copilot/src/lib/nav-items.ts",
+      "benchmark/realistic/runs/2026-12-02-kotlin-skill-split/treatment/kotlin.instructions.B.md",
       "cli/nav-pilot/internal/provider/opencode_mcp.go",
       "copilot-intern/godkjente-agenter.md",
       "docs/README.agents.md",
