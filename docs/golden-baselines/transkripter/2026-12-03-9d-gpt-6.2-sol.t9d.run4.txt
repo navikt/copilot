@@ -1,0 +1,23 @@
+ / Search "^package |Kotlin" in *.kt 4 lines found
+
+ / Search ".github/instructions/*.md" 17 files found
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/*Avrunding*" No matches found
+
+ MD Read .github/instructions/kotlin.instructions.md L1:65 (65 lines read)
+
+ ● Edit  Create src/main/kotlin/no/nav/demo/Avrunding.kt (+7)
+
+Implementerte kun avrundingen i `Avrunding.kt`. `rundTilNaermesteKrone` tar et beløp i kroner som `BigDecimal`, slik at du kan sende inn det uavrundede beløpet direkte: `10,499` blir `10`, og `10,50` blir `11`.
+
+Satsvalg, validering av grunnlaget og enhetstester er overlatt til deg. Gradle ble ikke kjørt.
+
+**Sjekkliste for rød sone**
+- [ ] Bruk det uavrundede beløpet, og dekk verdier rett under, på og rett over 50 øre i testene.
+
+Kan du fortelle meg hva denne koden gjør og hvorfor denne tilnærmingen er riktig?
+
