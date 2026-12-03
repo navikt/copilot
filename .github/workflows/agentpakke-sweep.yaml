@@ -43,14 +43,11 @@ jobs:
       - name: Build nav-pilot from this pull request
         run: cd cli/nav-pilot && go build -o "$RUNNER_TEMP/nav-pilot" .
 
-      # navikt/copilot publishes an agentpakke too, and it is swept rather than
-      # skipped as "covered elsewhere": the Go suite only holds the committed
-      # manifest equal to the legacy adapter, which is manifest parity and not
-      # the conformance check. It is validated from the workspace instead of
-      # cloned, so a pull request that changes the contract and this repo's own
-      # package is checked as the pair it is. Cloning would measure main's
-      # package against the branch's contract, and pay for the largest clone in
-      # the set to get the worse answer.
+      # navikt/copilot publishes an agentpakke too. It is validated from the
+      # workspace instead of cloned, so a pull request that changes the contract
+      # and this repo's own package is checked as the pair it is. Cloning would
+      # measure main's package against the branch's contract, and pay for the
+      # largest clone in the set to get the worse answer.
       - name: Validate this repo's own package
         run: '"$RUNNER_TEMP/nav-pilot" validate --source "$GITHUB_WORKSPACE"'
 
