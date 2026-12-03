@@ -4,6 +4,10 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner og s
 
 ## 2026-12-03
 
+### Oppdatert råd om caching i Next.js 16
+
+- **`performance`-instruksjonen og `aksel-builder`-skillen**: Anbefaler nå `use cache` med `cacheLife` og `cacheTag` i Next.js 16. Det krever `cacheComponents: true`. `unstable_cache` står som alternativ for eldre versjoner (Closes #3301).
+
 ### Kotlin-testinstruksjonen er slanket
 
 - **`testing-kotlin`-instruksjonen**: Gikk fra 212 til 35 linjer. Testreglene står fortsatt i instruksjonen. Lengre eksempler er flyttet til [`references/kotlin-testing-examples.md`](../skills/ktor-scaffold/references/kotlin-testing-examples.md) i `ktor-scaffold`-skillen. Bruk testbibliotekene repoet allerede har. `nav-pilot sync` henter de nye filene (#3182).
