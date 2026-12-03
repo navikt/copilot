@@ -1,0 +1,17 @@
+{
+  "items": [],
+  "results": [
+    {
+      "environment": "dev-gcp",
+      "state": "forbidden"
+    },
+    {
+      "environment": "prod-gcp",
+      "state": "notFound"
+    }
+  ],
+  "complete": true,
+  "error": {
+    "code": "not_found"
+  }
+}

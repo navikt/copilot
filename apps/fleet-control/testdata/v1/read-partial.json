@@ -1,0 +1,34 @@
+{
+  "items": [
+    {
+      "environment": "prod-gcp",
+      "data": {
+        "environment": "prod-gcp",
+        "team": "team-a",
+        "name": "svc",
+        "spec": {
+          "v": 1
+        },
+        "status": {
+          "phase": "Published"
+        },
+        "precondition": "k1.opaque"
+      }
+    }
+  ],
+  "results": [
+    {
+      "environment": "dev-gcp",
+      "state": "unavailable",
+      "error": {
+        "code": "dependency_unavailable"
+      }
+    },
+    {
+      "environment": "prod-gcp",
+      "state": "ok",
+      "nextCursor": "k1.next"
+    }
+  ],
+  "complete": false
+}
