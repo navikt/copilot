@@ -200,3 +200,19 @@ func TestReadOpenCodeUsageAllowlistForLaunchDir(t *testing.T) {
 		t.Fatalf("asked = %q, sessions = %+v", asked, sessions)
 	}
 }
+
+// A refused call is "denied", not "error" (#3267).
+func TestOpenCodeOutcomeDenied(t *testing.T) {
+	for _, c := range []struct{ status, err, want string }{
+		{"completed", "", "success"},
+		{"error", "File not found: x", "error"},
+		{"error", "The user rejected permission to use this specific tool call.", "denied"},
+		{"error", "The user rejected permission to use this specific tool call with the following feedback: no", "denied"},
+		{"error", "The user has specified a rule which prevents you from using this specific tool call.", "denied"},
+		{"running", "", "unset"},
+	} {
+		if got := openCodeOutcome(c.status, c.err); got != c.want {
+			t.Errorf("%q/%q: got %q, want %q", c.status, c.err, got, c.want)
+		}
+	}
+}

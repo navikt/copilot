@@ -34,7 +34,7 @@ nav-pilot sender **pseudonymiserte bruks- og ytelsesmetrikker** via OpenTelemetr
 | `nav_pilot_genai_session_calls_total` | Counter | Modellkall (svar fra modellen) i en opencode-økt. Én verdi per økt | `client=opencode`, `gen_ai_provider_name`, `gen_ai_request_model`, `nav_repo` |
 | `nav_pilot_genai_session_tool_calls_total` | Counter | Verktøykall i en opencode-økt. Én verdi per økt | `client=opencode`, `gen_ai_tool_name`, `nav_repo` |
 | `nav_pilot_session_skill_loads_total` | Counter | Skills en Copilot- eller opencode-økt lastet | `skill` (installert av nav-pilot eller `other`), `source`, `trigger`, `client`, `version` |
-| `nav_pilot_session_tool_calls_total` | Counter | Verktøykall i en Copilot- eller opencode-økt | `tool` (klientens innebygde eller `other`), `outcome=success\|error\|unset`, `client`, `version` |
+| `nav_pilot_session_tool_calls_total` | Counter | Verktøykall i en Copilot- eller opencode-økt | `tool` (klientens innebygde eller `other`), `outcome=success\|error\|denied\|unset` (`denied`: avvist av brukeren, en tillatelsesregel eller en hook), `client`, `version` |
 | `nav_pilot_session_hook_runs_total` | Counter | Hook-kjøringer i en Copilot-økt | `hook_type=preToolUse\|postToolUse\|…\|other`, `outcome=success\|error\|unset`, `client`, `version` |
 | `nav_pilot_session_tokens_total` | Counter | Tokens en Copilot-økt brukte | `model`, `kind=input\|output\|cache_read\|cache_write`, `client`, `version` |
 | `nav_pilot_session_premium_requests_total` | Counter | Premium requests en Copilot-økt brukte | `model`, `client`, `version` |
@@ -90,7 +90,9 @@ nav-pilot sender **pseudonymiserte bruks- og ytelsesmetrikker** via OpenTelemetr
 - Dette sendes:
   - `nav_pilot_session_tool_calls_total`: verktøynavn (opencodes innebygde
     eller `other`) og `outcome` fra `state.status` (`completed` blir
-    `success`, `error` blir `error`, alt annet `unset`).
+    `success`, `error` blir `error`, alt annet `unset`). En `error` der
+    `state.error` er opencodes faste tekst for et avslag fra brukeren eller en
+    tillatelsesregel, blir `denied`. Teksten sammenlignes bare og sendes aldri.
   - `nav_pilot_session_turns`: antall svar fra modellen, ett per modellkall,
     som `nav_pilot_genai_session_calls_total`.
   - `nav_pilot_session_duration_seconds`: fra første til siste melding etter
@@ -145,8 +147,8 @@ nav-pilot sender **pseudonymiserte bruks- og ytelsesmetrikker** via OpenTelemetr
   nav-pilot-kjøringer. Krasjet en tidligere nav-pilot-kjøring før den fikk
   lest økten, telles heller ikke det den kjøringen gjorde.
 - nav-pilot dekoder bare disse feltene: navn, kilde og utløser fra
-  `skill.invoked`; verktøynavn fra `tool.execution_start`; `success` fra
-  `tool.execution_complete`; `hookType` og `success` fra `hook.end`;
+  `skill.invoked`; verktøynavn fra `tool.execution_start`; `success` og
+  `error.code` fra `tool.execution_complete` (`denied` gir `outcome=denied`); `hookType` og `success` fra `hook.end`;
   `agentName` fra `subagent.selected`; antall `assistant.turn_start`;
   tidspunktet for `session.start` og `session.resume`; og `modelMetrics`,
   `totalApiDurationMs`, `currentModel`, `sessionStartTime` og `shutdownType`

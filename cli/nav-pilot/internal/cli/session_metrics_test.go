@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -488,6 +489,25 @@ func TestCopilotSessionArgsGlobalFlags(t *testing.T) {
 	} {
 		if id, add := copilotSessionArgs(args); id == "" || len(add) != 1 {
 			t.Errorf("%q: %q %q, want a new session", args, id, add)
+		}
+	}
+}
+
+// A refused call is "denied", not "error" (#3267).
+func TestToolOutcomeDenied(t *testing.T) {
+	for in, want := range map[string]string{
+		`{"success":true}`: "success",
+		`{"success":false,"error":{"code":"failure","message":"Path does not exist"}}`:          "error",
+		`{"success":false,"error":{"code":"denied","message":"Permission denied because ..."}}`: "denied",
+		`{"success":false}`: "error",
+		`{}`:                "unset",
+	} {
+		var d toolComplete
+		if err := json.Unmarshal([]byte(in), &d); err != nil {
+			t.Fatal(err)
+		}
+		if got := toolOutcome(d); got != want {
+			t.Errorf("%s: got %q, want %q", in, got, want)
 		}
 	}
 }
