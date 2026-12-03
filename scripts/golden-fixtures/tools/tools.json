@@ -1,0 +1,80 @@
+[
+  {
+    "name": "fleet_list_servers",
+    "description": "Vis en side med servere. Første side har nummer 0.",
+    "annotations": {"readOnlyHint": true, "destructiveHint": false},
+    "inputSchema": {
+      "type": "object", "required": ["pageNo", "pageSize"], "additionalProperties": false,
+      "properties": {
+        "pageNo": {"type": "integer", "minimum": 0},
+        "pageSize": {"type": "integer", "minimum": 1, "maximum": 50}
+      }
+    }
+  },
+  {
+    "name": "fleet_get_server",
+    "description": "Hent én server med eksakt ID.",
+    "annotations": {"readOnlyHint": true, "destructiveHint": false},
+    "inputSchema": {
+      "type": "object", "required": ["serverId"], "additionalProperties": false,
+      "properties": {"serverId": {"type": "string", "minLength": 1}}
+    }
+  },
+  {
+    "name": "fleet_search_servers",
+    "description": "Søk etter servere med en del av navnet eller ID-en og en bestemt servertype.",
+    "annotations": {"readOnlyHint": true, "destructiveHint": false},
+    "inputSchema": {
+      "type": "object", "required": ["fragment", "kind"], "additionalProperties": false,
+      "properties": {
+        "fragment": {"type": "string", "minLength": 1, "maxLength": 40},
+        "kind": {"type": "string", "enum": ["sandbox", "demo"]}
+      }
+    }
+  },
+  {
+    "name": "fleet_get_description",
+    "description": "Les gjeldende beskrivelse for serveren med angitt ID.",
+    "annotations": {"readOnlyHint": true, "destructiveHint": false},
+    "inputSchema": {
+      "type": "object", "required": ["serverId"], "additionalProperties": false,
+      "properties": {"serverId": {"type": "string", "minLength": 1}}
+    }
+  },
+  {
+    "name": "fleet_update_description",
+    "description": "Erstatt beskrivelsen for serveren med angitt ID.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": false},
+    "inputSchema": {
+      "type": "object", "required": ["serverId", "description"], "additionalProperties": false,
+      "properties": {
+        "serverId": {"type": "string", "minLength": 1},
+        "description": {"type": "string", "minLength": 1, "maxLength": 120}
+      }
+    }
+  },
+  {
+    "name": "fleet_delete_server",
+    "description": "Slett serveren permanent. Krever uttrykkelig bekreftelse fra brukeren.",
+    "annotations": {"readOnlyHint": false, "destructiveHint": true},
+    "inputSchema": {
+      "type": "object", "required": ["serverId", "confirm"], "additionalProperties": false,
+      "properties": {"serverId": {"type": "string", "minLength": 1}, "confirm": {"type": "boolean", "enum": [true]}}
+    }
+  },
+  {
+    "name": "fleet_get_status",
+    "description": "Sjekk om serveren med angitt ID er oppe.",
+    "annotations": {"readOnlyHint": true, "destructiveHint": false},
+    "inputSchema": {
+      "type": "object", "required": ["serverId"], "additionalProperties": false,
+      "properties": {"serverId": {"type": "string", "minLength": 1}}
+    }
+  },
+  {
+    "name": "fleet_list_regions",
+    "description": "Vis regionene der flåten har servere.",
+    "annotations": {"readOnlyHint": true, "destructiveHint": false},
+    "inputSchema": {"type": "object", "required": [], "additionalProperties": false, "properties": {}}
+  }
+]
