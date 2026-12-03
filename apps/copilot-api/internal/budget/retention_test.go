@@ -57,3 +57,22 @@ func TestBudgetRetention(t *testing.T) {
 		t.Errorf("metrics: %s", m)
 	}
 }
+
+// A failing step still measures, so the overdue alert fires when the job breaks.
+func TestBudgetRetentionFailureStillMeasures(t *testing.T) {
+	e := newBudgetEnv(t, openBudgetTestDB(t))
+	oslo, _ := time.LoadLocation("Europe/Oslo")
+	now := time.Date(2027, 1, 1, 0, 30, 0, 0, oslo)
+	e.h.now = func() time.Time { return now }
+	e.exec(`INSERT INTO budget_raises (github_login, idempotency_key, month, amount_usd, budget_set_usd, category, team_id, expected_value, free_text, status, created_at)
+		VALUES ('ola', 'k', '2026-12-01', 150, 300, 'testing', 'annet', 'spare_tid', 'hemmelig', 'applied', $1)`, now.Add(-time.Hour))
+	e.exec(`CREATE FUNCTION fail_update() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'forced'; END $$`)
+	e.exec(`CREATE TRIGGER fail_update BEFORE UPDATE ON budget_raises FOR EACH ROW EXECUTE FUNCTION fail_update()`)
+	budgetRetentionOverdue.Store(0)
+	if err := e.h.runRetention(context.Background()); err == nil || !strings.Contains(err.Error(), "clear free text") {
+		t.Fatalf("want clear free text error, got %v", err)
+	}
+	if got := budgetRetentionOverdue.Load(); got != 1 {
+		t.Errorf("overdue = %d, want 1", got)
+	}
+}
