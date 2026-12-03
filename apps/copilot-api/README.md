@@ -102,7 +102,7 @@ The full route list lives in [`internal/api/router/router.go`](internal/api/rout
 API supports multiple authentication mechanisms via the **Identity Resolver** architecture (see [ARCHITECTURE.md](ARCHITECTURE.md)):
 
 1. **Azure AD OBO tokens** (from `my-copilot` BFF) — resolved to GitHub username via SAML/SCIM lookup
-2. **Azure AD M2M tokens** (from `copilot-cli`) — GitHub username provided via `X-On-Behalf-Of` header (format-validated), on the per-user usage `GET`s only. A user token carrying the header gets 401.
+2. **Azure AD M2M tokens** (from `copilot-cli`) — GitHub username provided via the format-validated `X-On-Behalf-Of` header on per-user usage `GET`s, `GET /api/v1/copilot/budget` and `GET /api/v1/copilot/budget/raises`. A user token carrying the header gets 401. On both budget routes, each raise contains only `createdAt`, `month`, `amountUsd`, `category`, `status` and `adminOverride`. SAML callers still receive the full raise details.
 
 **Token validation:**
 

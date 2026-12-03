@@ -24,8 +24,11 @@ import (
 // downstream decides which of its routes honour the header (see
 // OnBehalfOfIdentityResolver in apps/copilot-api and auth.go in
 // apps/copilot-survey).
+// For GET /api/v1/copilot/budget and GET /api/v1/copilot/budget/raises,
+// copilot-api allows only createdAt, month, amountUsd, category, status and
+// adminOverride in each raise returned via X-On-Behalf-Of.
 //
-// Method, request body and Content-Type go through; status, Content-Type,
+// For streamed responses, status, Content-Type,
 // Cache-Control and body come back as they are. No retry: a retry would
 // have to buffer the body, and survey bodies must not linger anywhere.
 type Upstream struct {
@@ -53,6 +56,16 @@ func New(name, baseURL string, tc *texas.Client) *Upstream {
 // login (no signed-in user, the public survey definitions) goes without a
 // token or header.
 func (p *Upstream) Forward(w http.ResponseWriter, r *http.Request, path, login string) {
+	p.forward(w, r, path, login, nil, nil)
+}
+
+// ForwardJSON decodes into dst and writes the filtered result, omitting private fields and upstream errors.
+func (p *Upstream) ForwardJSON(w http.ResponseWriter, r *http.Request, path, login string, dst any, filter func() any) {
+	w.Header().Set("Cache-Control", "no-store")
+	p.forward(w, r, path, login, dst, filter)
+}
+
+func (p *Upstream) forward(w http.ResponseWriter, r *http.Request, path, login string, dst any, filter func() any) {
 	req, err := http.NewRequestWithContext(r.Context(), r.Method, p.baseURL+path, http.MaxBytesReader(w, r.Body, 32<<10))
 	if err != nil {
 		slog.Error("failed to build upstream request", "upstream", p.name, "error", err)
@@ -93,6 +106,21 @@ func (p *Upstream) Forward(w http.ResponseWriter, r *http.Request, path, login s
 	if resp.StatusCode == http.StatusUnauthorized && req.Header.Get("Authorization") != "" {
 		slog.Error("upstream refused copilot-cli's token", "upstream", p.name)
 		httperr.Write(w, http.StatusBadGateway, p.name+" refused the gateway")
+		return
+	}
+
+	if dst != nil {
+		if resp.StatusCode != http.StatusOK {
+			httperr.Write(w, http.StatusBadGateway, p.name+" unavailable")
+			return
+		}
+		body, err := io.ReadAll(http.MaxBytesReader(w, resp.Body, 1<<20))
+		if err != nil || json.Unmarshal(body, dst) != nil {
+			httperr.Write(w, http.StatusBadGateway, "invalid upstream response")
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(filter())
 		return
 	}
 

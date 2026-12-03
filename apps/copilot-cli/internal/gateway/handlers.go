@@ -3,6 +3,7 @@ package gateway
 import (
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/navikt/copilot/apps/copilot-cli/internal/auth"
 	"github.com/navikt/copilot/apps/copilot-cli/internal/httperr"
@@ -51,6 +52,53 @@ func makeRouter(a *auth.Authenticator, api, surveys *upstream.Upstream) http.Han
 			return
 		}
 		api.Forward(w, r, upstream.UsagePath(user.Login), user.Login)
+	}))
+	mux.HandleFunc("GET /api/v1/budget", auth.Middleware(a, func(w http.ResponseWriter, r *http.Request) {
+		type budgetSummary struct {
+			BudgetAmount   *float64 `json:"budgetAmount"`
+			ConsumedAmount *float64 `json:"consumedAmount"`
+			RaisesLeft     *int     `json:"raisesLeft"`
+		}
+		var summary struct {
+			budgetSummary
+			BudgetKnown   bool `json:"budgetKnown"`
+			ConsumedKnown bool `json:"consumedKnown"`
+		}
+		api.ForwardJSON(w, r, "/api/v1/copilot/budget", login(r), &summary, func() any {
+			if !summary.BudgetKnown {
+				summary.BudgetAmount = nil
+			}
+			if !summary.ConsumedKnown {
+				summary.ConsumedAmount = nil
+			}
+			return summary.budgetSummary
+		})
+	}))
+	mux.HandleFunc("GET /api/v1/budget/raises", auth.Middleware(a, func(w http.ResponseWriter, r *http.Request) {
+		var history struct {
+			Raises []struct {
+				CreatedAt time.Time `json:"createdAt"`
+				AmountUSD int       `json:"amountUsd"`
+				Category  string    `json:"category"`
+				Status    string    `json:"status"`
+			} `json:"raises"`
+		}
+		api.ForwardJSON(w, r, "/api/v1/copilot/budget/raises", login(r), &history, func() any {
+			for i := range history.Raises {
+				raise := &history.Raises[i]
+				switch raise.Category {
+				case "koding", "feilsoking", "testing", "dokumentasjon", "analyse_data", "laering", "annet":
+				default:
+					raise.Category = "other"
+				}
+				switch raise.Status {
+				case "pending", "applied", "failed", "expired", "dry_run":
+				default:
+					raise.Status = "unknown"
+				}
+			}
+			return history
+		})
 	}))
 
 	mux.HandleFunc("POST /api/v1/auth/revoke", auth.RevokeHandler(a))

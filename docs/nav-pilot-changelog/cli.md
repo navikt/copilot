@@ -4,6 +4,10 @@ Endringer i installasjon, synkronisering, oppstart, klienter, telemetri og integ
 
 ## 2026-12-03
 
+### Copilot-budsjett i terminalen
+
+- `nav-pilot budget` viser budsjett, hva du har brukt, hva du har igjen og antall påfyll igjen denne måneden. `nav-pilot budget log` viser årets påfyll uten fritekst. Du kan fortsatt åpne budsjettsiden med `--open` (#3343).
+
 ### Utviklingsbygg sender ikke telemetri som standard
 
 - Sett `NAV_PILOT_TELEMETRY_DEV=1` for å sende telemetri fra et utviklingsbygg ved feilsøking. Release-bygg sender som standard. Valgene for å slå av telemetri gjelder fortsatt. `NAV_PILOT_BENCH_MANIFEST` slår av telemetri i både release- og utviklingsbygg, også når utviklingsbygget er satt til å sende (#3350).

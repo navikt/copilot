@@ -12,10 +12,10 @@ func TestGlobalBudgetEnterpriseAICredits(t *testing.T) {
 	c := NewBudgetClient(staticToken("token"), "nav")
 	c.cachedAt = time.Now()
 	c.cachedData = []BudgetEntry{
-		{BudgetScope: "enterprise", BudgetProductSKU: "actions", BudgetAmount: 99},
-		{BudgetScope: "enterprise", BudgetProductSKU: "ai_credits", BudgetAmount: 1234},
-		{BudgetScope: "multi_user_customer", BudgetProductSKU: "ai_credits", BudgetAmount: 400},
-		{BudgetScope: "user", BudgetProductSKU: "ai_credits", BudgetAmount: 400, ConsumedAmount: &amount},
+		{BudgetScope: "enterprise", BudgetProductSKU: "actions", BudgetAmount: new(99.0)},
+		{BudgetScope: "enterprise", BudgetProductSKU: "ai_credits", BudgetAmount: new(1234.0)},
+		{BudgetScope: "multi_user_customer", BudgetProductSKU: "ai_credits", BudgetAmount: new(400.0)},
+		{BudgetScope: "user", BudgetProductSKU: "ai_credits", BudgetAmount: new(400.0), ConsumedAmount: &amount},
 	}
 
 	b, err := c.GetGlobalBudget(t.Context())
