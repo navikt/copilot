@@ -59,7 +59,7 @@ func makeRouter(a *auth.Authenticator, api, surveys *upstream.Upstream) http.Han
 			ConsumedAmount *float64 `json:"consumedAmount"`
 			RaisesLeft     *int     `json:"raisesLeft"`
 		}
-		api.ForwardJSON(w, r, "/api/v1/copilot/budget", login(r), &summary)
+		api.ForwardJSON(w, r, "/api/v1/copilot/budget", login(r), &summary, nil)
 	}))
 	mux.HandleFunc("GET /api/v1/budget/raises", auth.Middleware(a, func(w http.ResponseWriter, r *http.Request) {
 		var history struct {
@@ -70,7 +70,21 @@ func makeRouter(a *auth.Authenticator, api, surveys *upstream.Upstream) http.Han
 				Status    string    `json:"status"`
 			} `json:"raises"`
 		}
-		api.ForwardJSON(w, r, "/api/v1/copilot/budget/raises", login(r), &history)
+		api.ForwardJSON(w, r, "/api/v1/copilot/budget/raises", login(r), &history, func() {
+			for i := range history.Raises {
+				raise := &history.Raises[i]
+				switch raise.Category {
+				case "koding", "feilsoking", "testing", "dokumentasjon", "analyse_data", "laering", "annet":
+				default:
+					raise.Category = "other"
+				}
+				switch raise.Status {
+				case "pending", "applied", "failed", "expired", "dry_run":
+				default:
+					raise.Status = "unknown"
+				}
+			}
+		})
 	}))
 
 	mux.HandleFunc("POST /api/v1/auth/revoke", auth.RevokeHandler(a))

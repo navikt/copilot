@@ -17,7 +17,7 @@ var validGitHubUsername = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,37}[a-
 
 // IsValidGitHubUsername reports whether s is a well-formed GitHub username.
 func IsValidGitHubUsername(s string) bool {
-	return validGitHubUsername.MatchString(s)
+	return validGitHubUsername.MatchString(s) && !strings.Contains(s, "--")
 }
 
 // OnBehalfOfIdentityResolver trusts the X-On-Behalf-Of header as the

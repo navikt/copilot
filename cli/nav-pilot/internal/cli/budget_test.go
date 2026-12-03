@@ -53,22 +53,28 @@ func TestBudgetSummaryNumbers(t *testing.T) {
 	if err := saveToken(storedToken{AccessToken: "budget-test"}); err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.Path != "/api/v1/budget" || r.Header.Get("Authorization") != "Bearer budget-test" {
-			t.Error("budget was not requested with the stored token")
-		}
-		_, _ = io.WriteString(w, `{"budgetAmount":300,"consumedAmount":42.5,"raisesLeft":0}`)
-	}))
-	defer srv.Close()
-	t.Setenv("NAV_PILOT_COPILOT_CLI_URL", srv.URL)
-	out, _ := captureRun(t, func() {
-		if err := run([]string{"budget"}); err != nil {
-			t.Error(err)
-		}
-	})
-	want := "Budsjett: 300,00 USD\nBrukt: 42,50 USD\nIgjen: 257,50 USD\nPåfyll igjen denne måneden: 0\n\n" + budgetURL + "\n"
-	if out != want {
-		t.Errorf("budget output = %q, want %q", out, want)
+	for _, tt := range []struct{ name, response, want string }{
+		{"known", `{"budgetAmount":300,"consumedAmount":42.5,"raisesLeft":0}`, "Budsjett: 300,00 USD\nBrukt: 42,50 USD\nIgjen: 257,50 USD\nPåfyll igjen denne måneden: 0"},
+		{"null and zero", `{"budgetAmount":null,"consumedAmount":0,"raisesLeft":null}`, "Budsjett: ukjent\nBrukt: 0,00 USD\nIgjen: ukjent\nPåfyll igjen denne måneden: ukjent"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet || r.URL.Path != "/api/v1/budget" || r.Header.Get("Authorization") != "Bearer budget-test" {
+					t.Error("budget was not requested with the stored token")
+				}
+				_, _ = io.WriteString(w, tt.response)
+			}))
+			defer srv.Close()
+			t.Setenv("NAV_PILOT_COPILOT_CLI_URL", srv.URL)
+			out, _ := captureRun(t, func() {
+				if err := run([]string{"budget"}); err != nil {
+					t.Error(err)
+				}
+			})
+			if want := tt.want + "\n\n" + budgetURL + "\n"; out != want {
+				t.Errorf("budget output = %q, want %q", out, want)
+			}
+		})
 	}
 }
 

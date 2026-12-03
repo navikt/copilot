@@ -190,6 +190,7 @@ func TestOnBehalfOfIdentityResolverResolve(t *testing.T) {
 			"has spaces",
 			"-leading-hyphen",
 			"trailing-hyphen-",
+			"two--hyphens",
 			"inv@lid",
 			strings.Repeat("a", 40),
 		}

@@ -120,9 +120,9 @@ func (f *fakeGitHub) handler() http.Handler {
 				w.WriteHeader(http.StatusBadGateway)
 				return
 			}
-			eff := &effectiveBudget{BudgetAmount: 800}
+			eff := &effectiveBudget{BudgetAmount: new(800.0)}
 			for _, b := range f.budgets[u] {
-				eff = &effectiveBudget{ID: b.ID, BudgetAmount: b.Amount}
+				eff = &effectiveBudget{ID: b.ID, BudgetAmount: new(b.Amount)}
 			}
 			budgets := f.budgets[u]
 			if len(budgets) > 0 && f.hideLists > 0 {
@@ -424,6 +424,55 @@ func TestBudgetSummaryMonthlyRaisesLeft(t *testing.T) {
 	mux.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"raisesLeft":1`) {
 		t.Fatalf("wanted one raise left, got %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestBudgetGetAndPostAgreeOnRaisesLeft(t *testing.T) {
+	for _, tt := range []struct{ defaultUSD, before, after int }{{650, 1, 0}, {500, 2, 1}} {
+		t.Run(fmt.Sprint(tt.defaultUSD), func(t *testing.T) {
+			e := newBudgetEnv(t, openBudgetTestDB(t))
+			e.h.defaultUSD = tt.defaultUSD
+			e.profile("ola")
+			client := NewBudgetClient(staticToken("test-token"), "nav")
+			client.httpClient = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"effective_budget":{}}`))}, nil
+			})}
+			h := NewBudgetHandlers(client, nil)
+			h.SetRaises(e.h)
+			get := func(want int) {
+				t.Helper()
+				req := httptest.NewRequest(http.MethodGet, "/api/v1/copilot/budget", nil)
+				req = req.WithContext(context.WithValue(req.Context(), auth.ResolvedIdentityContextKey, &auth.ResolvedIdentity{GitHubUsername: "ola"}))
+				rec := httptest.NewRecorder()
+				h.HandleGetBudget(rec, req)
+				var out struct{ RaisesLeft *int }
+				if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || rec.Code != http.StatusOK || out.RaisesLeft == nil || *out.RaisesLeft != want {
+					t.Fatalf("GET: got %d %s (%v), want raisesLeft %d", rec.Code, rec.Body, err, want)
+				}
+			}
+			get(tt.before)
+			if code, out := e.raise("ola", "k1"); code != http.StatusCreated || out["raisesLeft"] != float64(tt.after) {
+				t.Fatalf("POST: got %d %v, want raisesLeft %d", code, out, tt.after)
+			}
+			get(tt.after)
+		})
+	}
+}
+
+func TestMonthRaisesKeepsHistoryWhenCountFails(t *testing.T) {
+	e := newBudgetEnv(t, openBudgetTestDB(t))
+	e.exec(`INSERT INTO budget_raises (github_login, idempotency_key, month, amount_usd, category, team_id, expected_value, status)
+		VALUES ('ola', 'k1', '2026-12-01', 150, 'koding', 'team-b', 'spare_tid', 'applied')`)
+	// The history can read applied rows, but the count's other status literals are invalid for this enum.
+	e.exec(`ALTER TABLE budget_raises RENAME TO test_raises;
+		CREATE TYPE test_raise_status AS ENUM ('applied');
+		CREATE VIEW budget_raises AS SELECT id, created_at, month, github_login, amount_usd, category,
+			team_id, expected_value, free_text, admin_override, status::test_raise_status AS status
+		FROM test_raises`)
+	month := time.Date(2026, 12, 1, 0, 0, 0, 0, e.h.loc)
+	raises, left, err := e.h.monthRaises(t.Context(), "ola", month)
+	if err != nil || left != nil || len(raises) != 1 || raises[0].Status != "applied" {
+		t.Fatalf("got raises %v, raisesLeft %v, error %v; want one applied raise and an unknown count", raises, left, err)
 	}
 }
 

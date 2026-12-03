@@ -366,9 +366,13 @@ func (h *BudgetRaiseHandlers) monthRaises(ctx context.Context, login string, mon
 	if err := pool.QueryRow(ctx, countMonthlyRaises, login, month).Scan(&counted); err != nil {
 		return raises, nil, nil
 	}
-	// The last step can be smaller than budgetStepUSD when the default is not a multiple of it.
-	left := max(0, (budgetCapUSD-h.defaultUSD+budgetStepUSD-1)/budgetStepUSD-counted)
+	left := remainingRaises(h.defaultUSD + budgetStepUSD*counted)
 	return raises, &left, nil
+}
+
+func remainingRaises(currentUSD int) int {
+	// The final raise can be smaller than the fixed step.
+	return max(0, (budgetCapUSD-currentUSD+budgetStepUSD-1)/budgetStepUSD)
 }
 
 func (h *BudgetRaiseHandlers) handleListRaises(w http.ResponseWriter, r *http.Request, login string) {
@@ -605,7 +609,7 @@ func (h *BudgetRaiseHandlers) raise(w http.ResponseWriter, r *http.Request, acto
 		return
 	}
 
-	result := raiseResult{BudgetUSD: plan.amount, ExpiresAt: expires.Format(time.DateOnly), RaisesLeft: max(0, (budgetCapUSD-plan.amount)/budgetStepUSD)}
+	result := raiseResult{BudgetUSD: plan.amount, ExpiresAt: expires.Format(time.DateOnly), RaisesLeft: remainingRaises(plan.amount)}
 	// The audit row was written with the reservation; this records the result.
 	audit := func(c context.Context, githubStatus int, id string) error {
 		_, err := pool.Exec(c, "UPDATE budget_audit SET github_status = NULLIF($2, 0), github_budget_id = NULLIF($3, '') WHERE id = $1", plan.auditID, githubStatus, id)
@@ -697,7 +701,7 @@ type raisePlan struct {
 	replay  *raiseView
 	raise   raiseView
 	amount  int
-	before  int
+	before  *int
 	ownID   string   // our budget to PATCH; empty means POST
 	gone    []string // our recorded IDs GitHub no longer lists
 	auditID int64    // audit intent row written with the reservation
@@ -1041,7 +1045,7 @@ type ownership struct {
 	owned   []ghBudget // listed budgets that are ours
 	foreign []ghBudget // listed user budgets that are not
 	gone    []string   // our recorded IDs GitHub no longer lists
-	before  int
+	before  *int
 }
 
 func (h *BudgetRaiseHandlers) readOwnership(ctx context.Context, tx pgx.Tx, login string, list *ghUserBudgets) (ownership, error) {
@@ -1080,8 +1084,8 @@ func (h *BudgetRaiseHandlers) readOwnership(ctx context.Context, tx pgx.Tx, logi
 			own.gone = append(own.gone, id)
 		}
 	}
-	if list.Effective != nil {
-		own.before = int(list.Effective.BudgetAmount)
+	if list.Effective != nil && list.Effective.BudgetAmount != nil {
+		own.before = new(int(*list.Effective.BudgetAmount))
 	}
 	return own, nil
 }

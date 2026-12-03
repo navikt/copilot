@@ -168,8 +168,11 @@ func TestBudgetResponsesFilterUpstream(t *testing.T) {
 		upstreamCode, code     int
 	}{
 		{"summary", "/budget", `{"budgetAmount":300,"consumedAmount":42.5,"raisesLeft":3,"raises":[{"freeText":"private"}]}`, `{"budgetAmount":300,"consumedAmount":42.5,"raisesLeft":3}`, 200, 200},
+		{"unknown summary amounts", "/budget", `{"budgetAmount":null,"consumedAmount":0}`, `{"budgetAmount":null,"consumedAmount":0,"raisesLeft":null}`, 200, 200},
 		{"history", "/budget/raises", `{"freeText":"private","raises":[{"createdAt":"2026-03-04T10:00:00Z","amountUsd":150,"category":"koding","status":"applied","freeText":"private","expectedValue":"spare_tid","extra":{"freeText":"private"}},{"createdAt":"2026-01-02T10:00:00Z","amountUsd":150,"category":"testing","status":"failed"}]}`, `{"raises":[{"createdAt":"2026-03-04T10:00:00Z","amountUsd":150,"category":"koding","status":"applied"},{"createdAt":"2026-01-02T10:00:00Z","amountUsd":150,"category":"testing","status":"failed"}]}`, 200, 200},
 		{"malformed history", "/budget/raises", `{"raises":[],"freeText":"private"} trailing`, "", 200, 502},
+		{"unknown history codes", "/budget/raises", `{"raises":[{"category":"private category","status":"private status"}]}`, `{"raises":[{"createdAt":"0001-01-01T00:00:00Z","amountUsd":0,"category":"other","status":"unknown"}]}`, 200, 200},
+		{"oversized history", "/budget/raises", `{"raises":[],"padding":"` + strings.Repeat("x", 1<<20) + `"}`, "", 200, 502},
 		{"wrong field type", "/budget/raises", `{"raises":[{"createdAt":"private"}]}`, "", 200, 502},
 		{"history error", "/budget/raises", `{"error":"private"}`, "", 500, 502},
 		{"summary error", "/budget", `{"error":"private"}`, "", 404, 502},
@@ -200,8 +203,11 @@ func TestBudgetResponsesFilterUpstream(t *testing.T) {
 			if rec.Code != tt.code || strings.Contains(rec.Body.String(), "private") || strings.Contains(rec.Body.String(), "freeText") {
 				t.Fatalf("got %d %s, want %d without private data", rec.Code, rec.Body, tt.code)
 			}
-			if tt.want != "" && (strings.TrimSpace(rec.Body.String()) != tt.want || rec.Header().Get("Cache-Control") != "no-store") {
-				t.Fatalf("got %s with cache control %q, want %s and no-store", rec.Body, rec.Header().Get("Cache-Control"), tt.want)
+			if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+				t.Errorf("Cache-Control = %q, want no-store", got)
+			}
+			if tt.want != "" && strings.TrimSpace(rec.Body.String()) != tt.want {
+				t.Errorf("got %s, want %s", rec.Body, tt.want)
 			}
 		})
 	}

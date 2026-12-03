@@ -53,15 +53,16 @@ func New(name, baseURL string, tc *texas.Client) *Upstream {
 // login (no signed-in user, the public survey definitions) goes without a
 // token or header.
 func (p *Upstream) Forward(w http.ResponseWriter, r *http.Request, path, login string) {
-	p.forward(w, r, path, login, nil)
+	p.forward(w, r, path, login, nil, nil)
 }
 
 // ForwardJSON exposes only the fields in dst, omitting private fields and upstream errors.
-func (p *Upstream) ForwardJSON(w http.ResponseWriter, r *http.Request, path, login string, dst any) {
-	p.forward(w, r, path, login, dst)
+func (p *Upstream) ForwardJSON(w http.ResponseWriter, r *http.Request, path, login string, dst any, filter func()) {
+	w.Header().Set("Cache-Control", "no-store")
+	p.forward(w, r, path, login, dst, filter)
 }
 
-func (p *Upstream) forward(w http.ResponseWriter, r *http.Request, path, login string, dst any) {
+func (p *Upstream) forward(w http.ResponseWriter, r *http.Request, path, login string, dst any, filter func()) {
 	req, err := http.NewRequestWithContext(r.Context(), r.Method, p.baseURL+path, http.MaxBytesReader(w, r.Body, 32<<10))
 	if err != nil {
 		slog.Error("failed to build upstream request", "upstream", p.name, "error", err)
@@ -115,8 +116,10 @@ func (p *Upstream) forward(w http.ResponseWriter, r *http.Request, path, login s
 			httperr.Write(w, http.StatusBadGateway, "invalid upstream response")
 			return
 		}
+		if filter != nil {
+			filter()
+		}
 		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Cache-Control", "no-store")
 		_ = json.NewEncoder(w).Encode(dst)
 		return
 	}
