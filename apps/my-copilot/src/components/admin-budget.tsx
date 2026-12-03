@@ -17,7 +17,16 @@ import {
   VStack,
 } from "@navikt/ds-react";
 import { useEffect, useState } from "react";
-import { type Loaded, label, load, usd } from "@/lib/budget-raise";
+import {
+  type Loaded,
+  label,
+  load,
+  raiseAmount,
+  raiseStatusLabels,
+  raiseStatusVariant,
+  raiseTime,
+  usd,
+} from "@/lib/budget-raise";
 
 // Admin view of budget raises (PRD #3254, phase 1). Raises only, never consumption per person.
 // Free text is fetched one raise at a time; copilot-api logs every read and sends no text if it cannot.
@@ -51,18 +60,6 @@ export interface AdminUsers {
   users: { githubLogin: string; budgetUsd: number; raises: number; raisesLeft: number; adminOverride: boolean }[];
 }
 
-const STATUSES: Record<string, string> = {
-  applied: "Aktiv",
-  pending: "Venter",
-  failed: "Feilet",
-  expired: "Utløpt",
-  dry_run: "Prøvekjøring",
-};
-const STATUS_VARIANTS: Partial<Record<string, "success" | "warning" | "error">> = {
-  applied: "success",
-  pending: "warning",
-  failed: "error",
-};
 const CATEGORIES = ["koding", "feilsoking", "testing", "dokumentasjon", "analyse_data", "laering", "annet"];
 const FLAGS = {
   stuck: { text: "Henger", variant: "warning" },
@@ -72,13 +69,6 @@ const FLAGS = {
 const timeFmt = new Intl.DateTimeFormat("nb-NO", {
   day: "numeric",
   month: "short",
-  hour: "2-digit",
-  minute: "2-digit",
-  timeZone: "Europe/Oslo",
-});
-const shortTimeFmt = new Intl.DateTimeFormat("nb-NO", {
-  day: "numeric",
-  month: "numeric",
   hour: "2-digit",
   minute: "2-digit",
   timeZone: "Europe/Oslo",
@@ -167,7 +157,7 @@ export function AdminBudget() {
         </Select>
         <Select label="Status" value={status} onChange={(e) => filter(setStatus)(e.target.value)}>
           <option value="">Alle</option>
-          {Object.entries(STATUSES).map(([k, v]) => (
+          {Object.entries(raiseStatusLabels).map(([k, v]) => (
             <option key={k} value={k}>
               {v}
             </option>
@@ -294,13 +284,9 @@ function RaisesSection({
               const freeTextLabel = occurrence > 1 ? `${rowLabel} (påfyll ${occurrence})` : rowLabel;
               return (
                 <Table.Row key={r.id}>
-                  <Table.DataCell className="whitespace-nowrap">
-                    {shortTimeFmt.format(date).replace(".,", "")}
-                  </Table.DataCell>
+                  <Table.DataCell className="whitespace-nowrap">{raiseTime(date)}</Table.DataCell>
                   <Table.DataCell className="whitespace-nowrap">{r.githubLogin}</Table.DataCell>
-                  <Table.DataCell className="whitespace-nowrap">
-                    {r.budgetSetUsd === null ? `+${usd(r.amountUsd)}` : `+${r.amountUsd} → ${usd(r.budgetSetUsd)}`}
-                  </Table.DataCell>
+                  <Table.DataCell className="whitespace-nowrap">{raiseAmount(r)}</Table.DataCell>
                   <Table.DataCell>
                     {label(r.category)}
                     <Detail textColor="subtle">{label(r.expectedValue)}</Detail>
@@ -308,8 +294,8 @@ function RaisesSection({
                   <Table.DataCell className="wrap-anywhere">{r.teamId}</Table.DataCell>
                   <Table.DataCell>
                     <HStack gap="space-4" wrap>
-                      <Tag size="xsmall" variant={STATUS_VARIANTS[r.status] ?? "neutral"}>
-                        {STATUSES[r.status] ?? r.status}
+                      <Tag size="xsmall" variant={raiseStatusVariant(r.status)}>
+                        {raiseStatusLabels[r.status] ?? r.status}
                       </Tag>
                       {r.flag && r.flag !== "failed" && (
                         <Tag size="xsmall" variant={FLAGS[r.flag].variant}>

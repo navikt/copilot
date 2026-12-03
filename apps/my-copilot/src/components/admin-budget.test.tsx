@@ -162,7 +162,7 @@ describe("AdminBudget", () => {
     expect(table.getByRole("columnheader", { name: "Formål" })).toBeInTheDocument();
     expect(table.queryByRole("columnheader", { name: /Beløp|Budsjett etter|Kategori|Forventet verdi/ })).toBeNull();
     const first = within(table.getAllByRole("row")[1]);
-    expect(first.getByRole("cell", { name: "+10 → 20 USD" })).toHaveClass("whitespace-nowrap");
+    expect(first.getByRole("cell", { name: "+10 USD, mål 20 USD" })).toHaveClass("whitespace-nowrap");
     expect(first.getByRole("cell", { name: "3.12 12:22" })).toHaveClass("whitespace-nowrap");
     expect(first.getByRole("cell", { name: "Koding Spare tid" })).toBeInTheDocument();
     for (const status of ["Feilet", "Aktiv", "Venter", "Utløpt", "Prøvekjøring", "Henger"]) {

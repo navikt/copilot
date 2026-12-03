@@ -55,15 +55,25 @@ describe.each([
 });
 
 describe("budgetProxy logging", () => {
+  const sentinel = "raw-error-do-not-log";
+
   it.each([
     [
       Response.json({ type: "https://copilot-api.nav.no/errors/budget_writes_unavailable" }, { status: 503 }),
       503,
       { error: "budget_writes_unavailable" },
+      { category: "upstream_status", code: "budget_writes_unavailable", status: 503 },
     ],
-    [new Response(null, { status: 500 }), 502, { error: "failed" }],
-    [new TypeError("fetch failed"), 502, { error: "failed" }],
-  ])("warns on %s without user data, response unchanged", async (result, status, body) => {
+    [
+      Response.json({ type: `https://copilot-api.nav.no/errors/${sentinel}` }, { status: 503 }),
+      503,
+      { error: sentinel },
+      { category: "upstream_status", status: 503 },
+    ],
+    [new Response(null, { status: 500 }), 502, { error: "failed" }, { category: "upstream_status", status: 500 }],
+    [new TypeError(sentinel), 502, { error: "failed" }, { category: "transport" }],
+    [new Response("invalid json"), 502, { error: "failed" }, { category: "json" }],
+  ])("warns on %s without user data, response unchanged", async (result, status, body, metadata) => {
     const fetch = vi.fn();
     vi.stubGlobal("fetch", result instanceof Error ? fetch.mockRejectedValue(result) : fetch.mockResolvedValue(result));
     const res = await budgetProxy("/profile");
@@ -71,8 +81,12 @@ describe("budgetProxy logging", () => {
     expect(await res.json()).toEqual(body);
     expect(warn).toHaveBeenCalledOnce();
     const logged = JSON.stringify(warn.mock.calls[0], (_k, v) => (v instanceof Error ? v.message : v));
-    expect(logged).toContain("/profile");
+    expect(logged).not.toContain(sentinel);
     expect(logged).not.toMatch(/Kari|kari@nav\.no|Z123456/);
+    expect(warn).toHaveBeenCalledWith(
+      { method: "GET", path: "/profile", ...metadata },
+      "copilot-api budget call failed"
+    );
   });
 
   it("does not warn on 4xx", async () => {

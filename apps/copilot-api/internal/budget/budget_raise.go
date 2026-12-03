@@ -34,7 +34,8 @@ import (
 
 // Personal budget and self-service raises. Design: copilot-intern
 // kostnadsinnsikt/prd-budsjett-og-paafyll.md; F-numbers refer to it.
-// Not here yet (after 1 December): F2, F13, F14, F16 retry job, F21, F22, F23.
+// Not here yet (after 1 December): F2, F13, F14, F16 retry job, F21.
+// F22/F23 retention: retention.go.
 
 const (
 	budgetStepUSD     = 150 // F4: fixed, server-side
@@ -308,6 +309,7 @@ type raiseView struct {
 	CreatedAt     time.Time `json:"createdAt"`
 	Month         string    `json:"month"`
 	AmountUSD     int       `json:"amountUsd"`
+	BudgetSetUSD  *int      `json:"budgetSetUsd"`
 	Category      string    `json:"category"`
 	TeamID        string    `json:"teamId"`
 	ExpectedValue string    `json:"expectedValue"`
@@ -316,11 +318,11 @@ type raiseView struct {
 	AdminOverride bool      `json:"adminOverride"`
 }
 
-const raiseColumns = "id::text, created_at, to_char(month, 'YYYY-MM-DD'), amount_usd, category, team_id, expected_value, free_text, status, admin_override"
+const raiseColumns = "id::text, created_at, to_char(month, 'YYYY-MM-DD'), amount_usd, budget_set_usd, category, team_id, expected_value, free_text, status, admin_override"
 
 func scanRaise(row pgx.Row) (raiseView, error) {
 	var v raiseView
-	err := row.Scan(&v.ID, &v.CreatedAt, &v.Month, &v.AmountUSD, &v.Category, &v.TeamID, &v.ExpectedValue, &v.FreeText, &v.Status, &v.AdminOverride)
+	err := row.Scan(&v.ID, &v.CreatedAt, &v.Month, &v.AmountUSD, &v.BudgetSetUSD, &v.Category, &v.TeamID, &v.ExpectedValue, &v.FreeText, &v.Status, &v.AdminOverride)
 	return v, err
 }
 
@@ -1334,7 +1336,7 @@ func (h *BudgetRaiseHandlers) reconcileUser(ctx context.Context, pool *pgxpool.P
 	return settled, nil
 }
 
-// RunReconciler runs reconcileStuck every interval until ctx ends.
+// RunReconciler runs reconcileStuck and runRetention every interval until ctx ends.
 func (h *BudgetRaiseHandlers) RunReconciler(ctx context.Context, interval time.Duration) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
@@ -1347,6 +1349,9 @@ func (h *BudgetRaiseHandlers) RunReconciler(ctx context.Context, interval time.D
 				slog.Warn("Budget reconcile pass failed", "error", err)
 			} else if n > 0 {
 				slog.Info("Budget reconcile settled raises", "count", n)
+			}
+			if err := h.runRetention(ctx); err != nil {
+				slog.Warn("Budget retention pass failed", "error", err)
 			}
 		}
 	}
