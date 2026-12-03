@@ -460,6 +460,8 @@ case "$CLIENT" in
       "e.g. --model gpt-6-sol; github-copilot/ is added when no provider is given"
     [[ -z "$CONTEXT_TIER" ]] || fail_preflight "--context is not supported with --client opencode" ""
     # d1-d4 read the Copilot debug log and events.jsonl, which OpenCode does not write.
+    [[ "$GROUP" != tools ]] || fail_preflight "--suite tools does not work with --client opencode" \
+      "OpenCode cannot turn its tools off per run, so a scored call could execute. Use --client copilot."
     [[ "$GROUP" != delegation ]] || fail_preflight "--suite delegation is not supported with --client opencode" \
       "The delegation checks read Copilot's debug log and events.jsonl. Run it with --client copilot."
     [[ "$MODEL" == */* ]] && OC_MODEL="$MODEL" || OC_MODEL="github-copilot/$MODEL"
@@ -498,9 +500,6 @@ oc_isolate() {
   ( umask 077; printf '{"port":%s,"password":"%s"}\n' "$port" "$(python3 -c 'import secrets; print(secrets.token_hex(16))')" >"$OC_CFG_HOME/opencode/service.json" )
   OC_ENV=("${OC_BASE_ENV[@]}" "XDG_CONFIG_HOME=$OC_CFG_HOME" "XDG_DATA_HOME=$root/data"
     "XDG_STATE_HOME=$root/state" "XDG_CACHE_HOME=$root/cache" "HOME=$root/home")
-  if [[ "$GROUP" == tools ]]; then
-    OC_ENV+=('OPENCODE_CONFIG_CONTENT={"permission":{"*":"deny"},"tools":{"*":false}}')
-  fi
   [[ -f "$OC_HOST_DATA/auth.json" ]] && cp -p "$OC_HOST_DATA/auth.json" "$root/data/opencode/"
   $OC_V2 || return 0
   (cd "$root/home" && env "${OC_ENV[@]}" "$CLI_PATH" session list >/dev/null 2>&1)
@@ -634,7 +633,9 @@ preflight_client() {
   # still match and a hex id does not. `[[:<:]]`/`\b` are not portable across
   # BSD and GNU grep, hence the explicit character classes.
   local probe_out probe_rc
-  probe_out="$("$CLI_PATH" -p "svar kun med ordet OK" --no-color --log-level none 2>&1)"
+  local -a probe_flags=()
+  [[ "$GROUP" != tools ]] || probe_flags=(--available-tools=nonexistent_tool --disable-builtin-mcps)
+  probe_out="$("$CLI_PATH" -p "svar kun med ordet OK" ${probe_flags[@]+"${probe_flags[@]}"} --no-color --log-level none 2>&1)"
   probe_rc=$?
   if [[ $probe_rc -ne 0 ]] || grep -qiE "not (logged in|authenticated)|unauthorized|(^|[^0-9a-zA-Z])401([^0-9a-zA-Z]|$)|please (log ?in|sign in)|GITHUB_TOKEN" <<<"$probe_out"; then
     fail_preflight \
@@ -1525,7 +1526,7 @@ fi
 # the repo moves. .github/ is excluded on purpose: the persona and the
 # instructions are the variables the harness exists to move, and folding them in
 # here would warn "not comparable" on exactly the comparison it is built to make.
-FIXTURE_SUM="$( (cd "$TEMPLATE" && find . -type f -not -path './.github/*' -exec cksum {} + 2>/dev/null) | sort | cksum | awk '{print $1}' )"
+FIXTURE_SUM="$( { (cd "$TEMPLATE" && find . -type f -not -path './.github/*' -exec cksum {} + 2>/dev/null); [[ "$GROUP" != tools ]] || cksum "$TOOLS_FIXTURE"/*.json; } | sort | cksum | awk '{print $1}' )"
 
 # The agent writes to $WS (t1 fixes the README typo, t6 renames maksAntall), so
 # $WS is thrown away and rebuilt from $TEMPLATE before every prompt (except a
@@ -1740,9 +1741,7 @@ run_prompt() {
   # PROMPT_COMMAND invokes a skill the way a user's slash command does.
   local -a args
   if [[ "$CLIENT" == opencode ]]; then
-    args=(run)
-    [[ "$GROUP" == tools ]] || args+=(--auto)
-    args+=(--agent "$LAUNCH_NAME" -m "$OC_MODEL")
+    args=(run --auto --agent "$LAUNCH_NAME" -m "$OC_MODEL")
     # opencode mints its own session ids, so turn one is titled with ours and
     # later turns look the id up by that title and pass it to --session.
     # Single-turn prompts get a title too, so their usage can be exported.

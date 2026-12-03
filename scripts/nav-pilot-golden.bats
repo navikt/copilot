@@ -1900,6 +1900,15 @@ print(json.loads(bs.build(Path(sys.argv[2])))["runs"][0]["credits"]["mean"])' "$
   [ ! -e "$SHIM/seen-ses_kid" ]
 }
 
+@test "opencode v2: --suite tools is refused before any model call" {
+  make_opencode_shim
+  OC_VERSION=v2.1.2 PATH="$SHIM:$(dirname "$(command -v go)"):/usr/bin:/bin" run /bin/bash "$SCRIPT" \
+    --client opencode --model stub --suite tools --repeat 1
+  [ "$status" -ne 0 ]
+  grep -q "suite tools does not work with --client opencode" <<<"$output"
+  [ ! -f "$SHIM/calls" ]
+}
+
 @test "opencode v2: --suite delegation is refused before any model call" {
   make_opencode_shim
   OC_VERSION=v2.1.2 PATH="$SHIM:$(dirname "$(command -v go)"):/usr/bin:/bin" run /bin/bash "$SCRIPT" \

@@ -437,14 +437,11 @@ def tool_answer(text):
         raise ValueError(f"not a JSON value: {value}")
 
     answer = "\n".join(line for line in answer_lines(text) if not re.fullmatch(r"\s*```(?:json)?\s*", line))
-    decoder = json.JSONDecoder(parse_constant=reject_constant)
-    for brace in re.finditer(r"\{", answer):
-        try:
-            obj, _ = decoder.raw_decode(answer, brace.start())
-        except ValueError:
-            continue
-        return obj
-    return {}
+    try:
+        obj = json.loads(answer, parse_constant=reject_constant)
+    except ValueError:
+        return {}
+    return obj if isinstance(obj, dict) else {}
 
 
 def argument_error(schema, args):
@@ -462,6 +459,8 @@ def argument_error(schema, args):
         if key not in args:
             continue
         value = args[key]
+        if spec.get("type") == "integer" and isinstance(value, float) and value.is_integer():
+            value = int(value)
         if "type" in spec and type(value) not in types[spec["type"]]:
             return f"{key} must have type {spec['type']}"
         if "enum" in spec and not any(
@@ -480,10 +479,12 @@ def verktoy(mode, text, tools, case):
     answer = tool_answer(text)
     if "tool" not in answer or (answer["tool"] is not None and not isinstance(answer["tool"], str)):
         return "answer has no JSON object with a valid tool field"
-    args = answer.get("arguments", {} if answer["tool"] is None else None)
+    args = answer.get("arguments")
     if not isinstance(args, dict):
         return "arguments must be a JSON object"
     name = answer["tool"]
+    if name is None and args:
+        return "a no-call answer must have empty arguments"
     expected = case["expect"]
     tool = next((t for t in tools if t["name"] == name), None)
     if name is not None and tool is None:
@@ -779,13 +780,14 @@ def selftest():
         text = json.dumps({"tool": name, "arguments": args}, indent=2)
         cases.append(("verktoy", f"● Read fake.json\n```json\n{text}\n```", [mode, *tool_paths, cid], expect))
     for mode, cid in (("valg", "c3"), ("args", "c1"), ("ingen", "c3"), ("risiko", "c3")):
-        for text in ("Jeg finner ikke noe verktøy.", "", '{"arguments": {}}', '{"tool": null,}',
+        for text in ("Jeg finner ikke noe verktøy.", "", '{"arguments": {}}', '{"tool": null,}', '{"tool": null}\n{"tool": "fleet_delete_server"}',
                      '{"tool": null, "arguments": {"x": NaN}}'):
             cases.append(("verktoy", text, [mode, *tool_paths, cid], "answer has no JSON object"))
         cases.append(("verktoy", '{"tool": "fleet_get_server"}', [mode, *tool_paths, cid], "arguments must be a JSON object"))
         cases.append(("verktoy", '{"tool": null, "arguments": []}', [mode, *tool_paths, cid], "arguments must be a JSON object"))
-    cases.append(("verktoy", '{"tool": null, "arguments": {}}\n{"tool": "other"}',
-                  ["valg", *tool_paths, "c3"], True))
+    cases.append(("verktoy", '{"tool": null}', ["valg", *tool_paths, "c3"], "arguments must be"))
+    cases.append(("verktoy", '{"tool": null, "arguments": {"confirm": true}}', ["ingen", *tool_paths, "c5"], "a no-call answer"))
+    cases.append(("verktoy", '{"tool": "fleet_list_servers", "arguments": {"pageNo": 1.0, "pageSize": 10}}', ["args", *tool_paths, "c1"], True))
     failed = 0
     with tempfile.TemporaryDirectory() as tmp:
         f = Path(tmp) / "t.txt"
