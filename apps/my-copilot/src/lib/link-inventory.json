@@ -230,6 +230,10 @@
     ],
     "anchors": {}
   },
+  "/fleet/admin": {
+    "sources": ["apps/my-copilot/src/app/(nb)/fleet/admin/page.tsx", "apps/my-copilot/src/app/(nb)/fleet/nav.tsx"],
+    "anchors": {}
+  },
   "/fleet/agenter": {
     "sources": ["apps/my-copilot/src/app/(nb)/fleet/agenter/page.tsx"],
     "anchors": {}
