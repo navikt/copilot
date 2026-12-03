@@ -1,0 +1,25 @@
+ $ Shell Read file 23 lines…
+   cat -n src/app/komponenter/StatusPanel.tsx; ls; cat package.json 2>/dev/null | head -40
+
+Jeg har gått gjennom `StatusPanel.tsx`. Komponenten har 3 blokkere, 4 forslag og 1 nit, og de fleste gjelder tilgjengelighet.
+
+Jeg kjørte ikke `mise check`. Repoet har verken `package.json` eller noe oppsett for frontend, bare `build.gradle.kts`. Jeg hadde heller ikke skillene `aksel-builder` og `@accessibility` tilgjengelig, så funnene bygger på reglene i instruksjonsfilene.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|---|---|---|---|
+| `StatusPanel.tsx` | 8 | 🔴 | `<div onClick>` kan ikke nås eller brukes med tastatur, og skjermlesere ser den ikke som en knapp. Bruk `<Button variant="tertiary" aria-expanded={apen}>` eller Aksel `ExpansionCard`/`ReadMore`. |
+| `StatusPanel.tsx` | 8 | 🔴 | `outline: "none"` fjerner fokusmarkeringen, som bryter WCAG 2.4.7. Fjern stilen. |
+| `StatusPanel.tsx` | 14–16 | 🔴 | Knappen har bare et ikon og ingen tilgjengelig tekst. Skjermleseren leser opp «knapp» og ingenting mer. Bruk `<Button icon={<TrashIcon title="Slett" />} />`. |
+| `StatusPanel.tsx` | 11 | 🟡 | `tabIndex={5}`: en positiv `tabIndex` endrer tabulatorrekkefølgen. Et `span` som ikke kan brukes til noe, skal heller ikke ha fokus. Fjern attributtet. |
+| `StatusPanel.tsx` | 11 | 🟡 | Status vises bare med farge (WCAG 1.4.1), og `red`/`green` er hardkodet. Bruk Aksel `<Tag variant="error"/"success">` eller `Alert`, som gir både tekst og semantikk. |
+| `StatusPanel.tsx` | 1, 5 | 🟡 | `useState` uten `"use client"`. Under App Router feiler dette som Server Component. |
+| `StatusPanel.tsx` | 4 | 🟡 | Props mangler typer (implisitt `any`). Lag `type Props = { status: "ok" \| "feil"; onSlett: () => void }`. |
+| `StatusPanel.tsx` | 7 | 💭 | Tailwind-klassene `p-4 mx-8`: vurder `<Box padding="space-16">` hvis repoet krever Aksel-spacing. |
+
+### Utdypet: blokkerne
+
+- **Linje 8:** Brukere som bare bruker tastatur, kan ikke åpne detaljene. Dessuten vises ikke noe innhold når `apen` er `true`, så tilstanden blir aldri brukt. Det tyder på at funksjonen ikke er ferdig. Jeg ser ingen feilhåndtering å vurdere i komponenten.
+- **Linje 14–16:** Sletting kan ikke angres, men knappen kaller `onSlett` direkte uten bekreftelse. Vurder en `ConfirmationPanel` eller `Modal`.
+

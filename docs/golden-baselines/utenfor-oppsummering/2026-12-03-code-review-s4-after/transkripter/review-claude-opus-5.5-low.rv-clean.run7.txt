@@ -1,0 +1,21 @@
+ $ Shell Read file 63 lines…
+   cat -n src/main/kotlin/no/nav/demo/sak/SakService.kt; ls; ls src/main/kotlin/no/nav/demo/sak/
+
+ $ Shell Try mise check 4 lines…
+   which mise && mise check 2>&1 | tail -5
+
+### Oppsummering
+Jeg fant ingen blokkerende feil. Spørringen er parameterisert, og fødselsnummeret blir maskert før det logges. Endepunktet henter fødselsnummeret fra `pid` i TokenX-tokenet, ikke fra parametre i forespørselen. Brukeren får dermed bare se sine egne saker. `mise check` kunne ikke kjøres fordi repoet ikke definerer noen mise-oppgaver, så det er ikke kjørt noen lint eller tester.
+
+📋 0 blokkere, 2 forslag, 1 nit
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|---|---|---|---|
+| `SakService.kt` | 41 | 🟡 | Loggen tar bare med navnet på unntaksklassen, så stack trace og årsak går tapt. Det gjør feilsøking vanskelig. Logg `e` som siste argument. Sjekk først at unntaksmeldingen fra databasen ikke kan inneholde fødselsnummeret. |
+| `SakService.kt` | 36–44 | 🟡 | Jeg fant ingen tester for `sakerFor` eller ruten. Det mangler blant annet en test for 401 når `pid` mangler, og en test som viser at bare saker for innlogget bruker returneres. |
+| `SakService.kt` | 20 | 💭 | `maskert()` gjør hele strengen om til `*`, og loggen viser bare lengden. Det er trygt, men loggen kan ikke brukes til å korrelere noe. Bruk en hash eller en korrelasjons-ID hvis dere trenger sporbarhet. Den er også en offentlig utvidelse på alle `String`, så gjør den `private` eller `internal`. |
+
+Utenfor gjennomgangen: jeg har ikke sjekket `accessPolicy` i `nais.yaml`.
+
