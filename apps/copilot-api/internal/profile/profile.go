@@ -109,8 +109,10 @@ func (h *Handlers) Wrap(next func(*Handlers, http.ResponseWriter, *http.Request,
 	}
 }
 
-func dbUnavailable(w http.ResponseWriter, err error) {
-	slog.Error("Budget database unavailable", "error", err)
+// dbUnavailable logs the operation and error only: never the login, which
+// identifies the caller.
+func dbUnavailable(w http.ResponseWriter, op string, err error) {
+	slog.Warn("Profile store failed", "op", op, "error", err)
 	problem.Respond(w, "budget_writes_unavailable", "Budget database unavailable", http.StatusServiceUnavailable)
 }
 
@@ -216,12 +218,12 @@ func (h *Handlers) getPool(ctx context.Context) (*pgxpool.Pool, error) {
 func (h *Handlers) HandleGet(w http.ResponseWriter, r *http.Request, login string) {
 	pool, err := h.getPool(r.Context())
 	if err != nil {
-		dbUnavailable(w, err)
+		dbUnavailable(w, "get: pool", err)
 		return
 	}
 	p, err := Read(r.Context(), pool, login)
 	if err != nil {
-		dbUnavailable(w, err)
+		dbUnavailable(w, "get: read", err)
 		return
 	}
 	if !p.Exists && h.teams != nil {
@@ -249,7 +251,7 @@ func (h *Handlers) HandlePut(w http.ResponseWriter, r *http.Request, login strin
 	}
 	pool, err := h.getPool(r.Context())
 	if err != nil {
-		dbUnavailable(w, err)
+		dbUnavailable(w, "put: pool", err)
 		return
 	}
 	valid, known := h.ValidTeam(r.Context(), login, in.TeamID)
@@ -258,7 +260,7 @@ func (h *Handlers) HandlePut(w http.ResponseWriter, r *http.Request, login strin
 		// so a role-only save works during an outage.
 		saved, err := Read(r.Context(), pool, login)
 		if err != nil {
-			dbUnavailable(w, err)
+			dbUnavailable(w, "put: read saved", err)
 			return
 		}
 		valid = saved.Exists && saved.TeamID == in.TeamID
@@ -269,7 +271,7 @@ func (h *Handlers) HandlePut(w http.ResponseWriter, r *http.Request, login strin
 	}
 	if _, err = pool.Exec(r.Context(), `INSERT INTO budget_profiles (github_login, team_id, role) VALUES ($1, $2, $3)
 		ON CONFLICT (github_login) DO UPDATE SET team_id = EXCLUDED.team_id, role = EXCLUDED.role, updated_at = now()`, login, in.TeamID, in.Role); err != nil {
-		dbUnavailable(w, err)
+		dbUnavailable(w, "put: upsert", err)
 		return
 	}
 	httpx.RespondJSON(w, Profile{TeamID: in.TeamID, Role: in.Role, Exists: true}, http.StatusOK)

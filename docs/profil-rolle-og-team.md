@@ -4,7 +4,7 @@
 
 Hver bruker har én felles, frivillig profil med rolle og GitHub-team. Profilen lagres i Postgres (`budget_profiles`) per GitHub-brukernavn.
 
-Selvbetjent budsjettpåfyll og selvbetjent tildeling av GitHub Copilot-lisens bruker samme profil. På lisenssiden er profilen et valgfritt steg ved aktivering, og den som har lisens uten lagret profil, får et dytt. Ingen blir stoppet. Lisenstildelingen kaller ikke profillageret, så den lykkes selv om profillageret er nede. Da viser siden ikke profildelen. Logging av slike feil er Planlagt (#3225). Produktområde slås opp fra Teamkatalogen ved lesing og lagres aldri per person (Planlagt (#3225)).
+Selvbetjent budsjettpåfyll og selvbetjent tildeling av GitHub Copilot-lisens bruker samme profil. På lisenssiden er profilen et valgfritt steg ved aktivering, og den som har lisens uten lagret profil, får et dytt. Ingen blir stoppet. Lisenstildelingen kaller ikke profillageret, så den lykkes selv om profillageret er nede. Da viser siden ikke profildelen. Feil ved lesing og skriving i profillageret logges på `warn` i copilot-api (`internal/profile`), og BFF-ruten `apps/my-copilot/src/app/api/budget/proxy.ts` logger på `warn` når copilot-api svarer 5xx eller ikke svarer. Loggen inneholder bare operasjon, rute og feil, ikke GitHub-brukernavn, NAV-ident, e-post eller navn. Produktområde slås opp fra Teamkatalogen ved lesing og lagres aldri per person (Planlagt (#3225)).
 
 ## Hvor rolle og team håndteres
 

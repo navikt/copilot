@@ -1,5 +1,7 @@
 import { getUser, getUserToken } from "@/lib/auth";
 import { backendRequest, BackendApiError } from "@/lib/backend-api";
+import { getLoggerWithTraceContext } from "@/lib/logger";
+import { context } from "@opentelemetry/api";
 import { NextResponse } from "next/server";
 
 /**
@@ -21,10 +23,17 @@ export async function budgetProxy(path: string, init: RequestInit = {}) {
     if (error instanceof BackendApiError && error.status >= 400 && error.status < 500) {
       return NextResponse.json({ error: error.code ?? "request_failed" }, { status: error.status });
     }
+    // Route, status and error code only: no user data in the log.
+    const method = init.method ?? "GET";
+    const log = getLoggerWithTraceContext(context.active());
+    if (error instanceof BackendApiError) {
+      log.warn({ method, path, status: error.status, code: error.code }, "copilot-api budget call failed");
+    } else {
+      log.warn({ method, path, err: error }, "copilot-api budget call threw");
+    }
     if (error instanceof BackendApiError && (error.status === 503 || error.status === 502) && error.code) {
       return NextResponse.json({ error: error.code }, { status: error.status });
     }
-    console.error(`[budget] ${init.method ?? "GET"} ${path} failed:`, error);
     return NextResponse.json({ error: "failed" }, { status: 502 });
   }
 }
