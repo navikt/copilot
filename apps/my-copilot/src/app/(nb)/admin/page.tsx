@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { BarChartIcon, TasklistIcon } from "@navikt/aksel-icons";
+import { BarChartIcon, TasklistIcon, WalletIcon } from "@navikt/aksel-icons";
 import { BodyLong, Box, VStack } from "@navikt/ds-react";
 import { NavCard } from "@/components/navigation/nav-card";
 import { PageHero } from "@/components/page-hero";
@@ -18,6 +18,12 @@ const pages = [
     icon: <BarChartIcon aria-hidden fontSize="1.75rem" />,
     title: "Kostnadskontroll",
     description: "Forbruk og grenser for Copilot i Nav.",
+  },
+  {
+    href: "/admin/budsjett",
+    icon: <WalletIcon aria-hidden fontSize="1.75rem" />,
+    title: "Budsjett og påfyll",
+    description: "Hvem som har fylt på budsjettet sitt, og hva påfyllet skal brukes til.",
   },
   {
     href: "/admin/verdi",

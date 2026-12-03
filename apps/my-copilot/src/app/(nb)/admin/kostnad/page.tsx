@@ -261,6 +261,7 @@ export default async function CostPage() {
           </NumbersFold>
           <RapportDownload />
           <Link href="/admin/kostnad/manedsutkast">Forhåndsvis månedsutkast</Link>
+          <Link href="/admin/budsjett">Se påfyll av budsjett</Link>
         </VStack>
       }
     >
