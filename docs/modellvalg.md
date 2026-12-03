@@ -6,7 +6,7 @@ Kortversjonen for utviklere, med målinger og priser, står på [ki-utvikling.na
 
 ## Gjeldende modellpinning
 
-De fleste agenter og prompts har et eksplisitt `model:`-felt i YAML-frontmatter. `nav-pilot` har det ikke, men agentpakken bruker GPT-6.1 Sol når brukeren ikke har valgt en modell. En brukerpinne vinner fortsatt over pakkas standard. Valget følger oppgavetype, kostnad og ytelse, ikke leverandørpreferanse. Priser og kategori står i modelltabellen under.
+De fleste agentene har et `model:`-felt i YAML-frontmatter. `nav-pilot` har ikke feltet. Agentpakka bruker GPT-6.1 Sol hvis brukeren ikke har valgt en modell. Oppgavetype, kostnad og ytelse avgjør modellvalget. Priser og kategorier står i modelltabellen under.
 
 **Pinnene under gjelder også for subagenter fra Copilot CLI 1.0.94-3.** I 1.0.83-4 arvet en subagent forelderens modell. Målt på nytt 8. oktober 2026: subagenten kjører på pinnen sin. Se [Ny måling 8. oktober 2026](#ny-måling-8-oktober-2026-copilot-cli-1094-3).
 
@@ -1254,7 +1254,7 @@ Når nye modeller slås på (som nå med Claude Opus 5, GPT-5.6-familien, Kimi K
 - [ ] Sjekk om modellen er tilgjengelig på riktig Copilot-plan (Pro vs Pro+/Business)
 - [ ] Test på en reell oppgave av typen agenten brukes til
 - [ ] Oppdater tabell over pinning og begrunnelse i dette dokumentet
-- [ ] Oppdater `model:`-feltet i agent/prompt-filen
+- [ ] Oppdater `model:`-feltet i agentfila
 - [ ] Sjekk `NAV_DISABLED_MODELS` i `apps/my-copilot/src/lib/model-policy.ts`. Prissiden viser alle modeller som aktivert, unntatt dem på denne lista. Står modellen der, fjern den. Slår Nav av en modell, legg den til
 
 ## Modell-ID-format

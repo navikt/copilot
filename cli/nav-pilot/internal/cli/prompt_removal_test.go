@@ -13,6 +13,15 @@ import (
 // files (#604). Sync removes the one nav-pilot installed and tracks, says once
 // which skill replaces it, and leaves a prompt the user wrote alone.
 func TestSyncRemovesInstalledPromptAndNamesTheSkill(t *testing.T) {
+	testSyncRemovesPromptAndNamesTheSkill(t, true)
+}
+
+func TestSyncRemovesRetiredPromptAndNamesTheSkill(t *testing.T) {
+	testSyncRemovesPromptAndNamesTheSkill(t, false)
+}
+
+func testSyncRemovesPromptAndNamesTheSkill(t *testing.T, tracked bool) {
+	t.Helper()
 	isolatedConfig(t)
 	dir := repoTarget(t)
 	sourceDir := t.TempDir()
@@ -21,16 +30,19 @@ func TestSyncRemovesInstalledPromptAndNamesTheSkill(t *testing.T) {
 	mine := filepath.Join(dir, ".github", "prompts", "mine.prompt.md")
 	mustWrite(t, installed, "# Kafka topic\n")
 	mustWrite(t, mine, "# My own prompt\n")
-	hash, err := rawArtifactHash(installed, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeState(dir, &StateFile{
+	state := &StateFile{
 		Collection: "kotlin-backend",
 		Version:    "2026.06",
 		SourceRepo: "my-custom/repo",
-		Files:      []InstalledFile{{Path: ".github/prompts/kafka-topic.prompt.md", Hash: hash}},
-	})
+	}
+	if tracked {
+		hash, err := rawArtifactHash(installed, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		state.Files = []InstalledFile{{Path: ".github/prompts/kafka-topic.prompt.md", Hash: hash}}
+	}
+	writeState(dir, state)
 
 	mustWrite(t, filepath.Join(sourceDir, "skills", "kafka", "SKILL.md"), "---\nname: kafka\n---\n")
 	writeRetired(t, sourceDir, `{"paths":{"prompts/kafka-topic.prompt.md":["`+blobHash([]byte("# Kafka topic\n"))+`"]},"replacements":{"prompts/kafka-topic.prompt.md":"kafka"}}`)
@@ -42,6 +54,7 @@ func TestSyncRemovesInstalledPromptAndNamesTheSkill(t *testing.T) {
 	}
 
 	scope := ScopeRepo(dir)
+	var err error
 	out := captureStdoutFor(t, func() { err = cmdSync(scope, "", "", true, false) })
 	if err != nil {
 		t.Fatalf("sync --apply: %v\n%s", err, out)

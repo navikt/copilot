@@ -222,7 +222,7 @@ func removeRetiredOrphans(scope *InstallScope, orphans []retiredOrphan, quiet bo
 		}
 		afterArtifactRemoved(scope, o.Local, quiet)
 		if !quiet {
-			fmt.Printf("  %s %s\n", red("×"), o.Path)
+			fmt.Printf("  %s %s%s\n", red("×"), o.Path, formatReplacementNote(o.Replacement))
 		}
 		removed++
 	}
@@ -406,8 +406,15 @@ func replacementsByLocal(scope *InstallScope, sourceDir string, pakke *agentpakk
 func replacementNote(repl map[string]string, p string) string {
 	for q := strings.TrimSuffix(p, "/"); q != "." && q != "/" && q != ""; q = path.Dir(q) {
 		if r := repl[q]; r != "" {
-			return "; use the " + domain.SafeText(r, 120) + " skill instead"
+			return formatReplacementNote(r)
 		}
 	}
 	return ""
+}
+
+func formatReplacementNote(replacement string) string {
+	if replacement == "" {
+		return ""
+	}
+	return "; use the " + domain.SafeText(replacement, 120) + " skill instead"
 }
