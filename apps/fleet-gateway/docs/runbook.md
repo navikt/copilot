@@ -131,7 +131,7 @@ The gateway reads `LOCKOUT_KEY` (at least 32 random bytes, for example `openssl 
 
 ### Run and undo
 
-Prod only: the command refuses to run with the in-memory store (dev), where there is no shared state to write the lockout to. In dev, block the user in Entra and restart the pod (`kubectl -n copilot rollout restart deploy/fleet-gateway`), which ends every session.
+Prod only: the command refuses to run with the in-memory store (dev), where there is no shared state to write the lockout to. In dev, block the user in Entra and restart the pod (`kubectl --context dev-gcp -n copilot rollout restart deploy/fleet-gateway`), which ends every session.
 
 ```sh
 kubectl exec -n copilot deploy/fleet-gateway -- /app/main lockout --operator <your-ident> <NAVident>
