@@ -321,9 +321,10 @@ export function RegistryFields({ s, set, errors, requireRos }: FieldProps & { re
         Oppføring i MCP-registeret
       </Heading>
       <BodyShort>
-        Registeret er der GitHub Copilot finner MCP-serveren. Alle endringer her må godkjennes av team copilot, og
-        oppføringen blir offentlig i registeret. Inntil prod-registeret leser fra Fleet (#3302), leser det fortsatt
-        allowlist.json, så oppføringen vises først når kilden er byttet. Tomt navn betyr ingen oppføring.
+        Registeret er der GitHub Copilot finner MCP-serveren. Endringer i navn, tagger og adresser må godkjennes av team
+        copilot. Tittel, beskrivelse, nettside og repo publiseres med en gang. Oppføringen blir offentlig i registeret.
+        Inntil prod-registeret leser fra Fleet (#3302), leser det fortsatt allowlist.json, så oppføringen vises først
+        når kilden er byttet. Tomt navn betyr ingen oppføring.
       </BodyShort>
       {!requireRos && (
         <Alert variant="info" size="small">

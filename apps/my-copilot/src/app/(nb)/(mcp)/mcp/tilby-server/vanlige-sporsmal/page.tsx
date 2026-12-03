@@ -159,7 +159,8 @@ export default function FleetFaqPage() {
         <Bullets>
           <li>
             Legg inn oppføringen i MCP-registeret under «Endre MCP-serveren» i /fleet: navn, tittel, beskrivelse,
-            nettside, repo, tagger og adresser. Team copilot godkjenner endringen. Inntil registeret leser fra Fleet er{" "}
+            nettside, repo, tagger og adresser. Team copilot godkjenner navn, tagger og adresser; tittel, beskrivelse,
+            nettside og repo publiseres med en gang. Inntil registeret leser fra Fleet er{" "}
             <code className={code}>apps/mcp-registry/allowlist.json</code> fortsatt kilden, så oppføringen havner i
             registeret først etter at kilden er byttet (
             <a href={SYNC_ISSUE_URL} className={linkClass}>
