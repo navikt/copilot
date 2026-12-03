@@ -172,8 +172,8 @@ func TestRealPostgresImportMissing(t *testing.T) {
 	if slices.Contains(imported, "com.figma/figma-mcp") {
 		t.Error("a revoked server must not be imported again")
 	}
-	if again, err := db.ImportMissing(ctx, servers, "test"); err != nil || len(again) != 0 {
-		t.Errorf("second import must be a no-op: %v %v", again, err)
+	if again, againErr := db.ImportMissing(ctx, servers, "test"); againErr != nil || len(again) != 0 {
+		t.Errorf("second import must be a no-op: %v %v", again, againErr)
 	}
 
 	got, err := db.Servers(ctx)

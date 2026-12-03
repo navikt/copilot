@@ -198,8 +198,8 @@ func seedFromEnv(ctx context.Context, db *DB, cluster string) error {
 		return err
 	}
 	if populated {
-		if err := importMissing(ctx, db, cluster, routesPath, allowlistPath); err != nil {
-			slog.Error("seed import of missing allowlist entries failed; keeping the current servers", "error", err)
+		if importErr := importMissing(ctx, db, cluster, routesPath, allowlistPath); importErr != nil {
+			slog.Error("seed import of missing allowlist entries failed; keeping the current servers", "error", importErr)
 		}
 		return nil
 	}
