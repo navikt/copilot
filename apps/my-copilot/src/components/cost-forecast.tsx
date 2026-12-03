@@ -26,7 +26,7 @@ const shownModels = (models: CostForecastModel[], headline?: CostForecastModel["
       ((m.backtest_months?.length ?? 0) >= 2 && Math.abs(m.backtest_error_pct) <= PER_USER_MAX_ERROR_PCT)
   );
 
-function accuracy(m: CostForecastModel) {
+function accuracy(m: Pick<CostForecastModel, "backtest_error_pct" | "backtest_months">) {
   const months = m.backtest_months ?? [];
   if (!months.length) return "ingen avsluttet måned ennå";
   return `${formatPercent(m.backtest_error_pct, 1)} i snitt (${months.map(monthLabel).join(", ")})`;
@@ -46,6 +46,7 @@ export function CostForecastView({ data: raw }: { data: CostForecast }) {
       <BodyShort size="small" textColor="subtle">
         {data.uncertainty_label && <strong>Prognosen er {data.uncertainty_label}. </strong>}
         Anslag (bygger på {data.days_elapsed} av {data.days_in_month} dager). Avvik tidligere måneder:{" "}
+        {data.headline_backtest && `valgt anslag ${accuracy(data.headline_backtest)}. `}
         {data.models.map((m) => `${forecastLabel[m.model]} ${accuracy(m)}`).join(", ")}.
       </BodyShort>
     </VStack>
@@ -59,11 +60,13 @@ export function ForecastMethod() {
       Nav samlet: forbruket for hele Nav følger trenden de siste 20 hverdagene, og det som ventes resten av måneden,
       fordeles etter vanlig ukedagsmønster. Hver person: hver enkelt følger sitt eget mønster fra forrige måned, justert
       etter bruken så langt, og stopper ved forbruksgrensen. Juli er ferie, så i august følger hver person sitt eget
-      snitt så langt. I anslaget for resten av måneden regnes helligdager og 24.–31. desember som helg. Når vi har begge
-      anslagene, viser vi det laveste. Nav betaler for det som går ut over kredittene i lisensene, og kredittene deles
-      av alle i Nav. Avvik tidligere måneder er snittavviket når prognosen kjøres på dag 5, 10, 15, 20 og 25 i
-      avsluttede måneder. For resten av året følger vi utviklingen i antall brukere og forbruk per bruker de siste
-      månedene. Vi tar hensyn til ferie og viser et usikkerhetsområde fra flatt nivå til fortsatt vekst.
+      snitt så langt. Helligdager og 24.–31. desember regnes som helg. Vi viser det laveste anslaget når data per person
+      er minst like ferske som Navs samlede data og dekker minst 90 % av forbruket hittil i måneden. Ellers bruker vi
+      anslaget for Nav samlet. Påfyll teller med fra neste daglige budsjettoppdatering. Nav betaler for det som går ut
+      over kredittene i lisensene, og kredittene deles av alle i Nav. Avvik tidligere måneder er snittavviket på dag 5,
+      10, 15, 20 og 25 i avsluttede måneder, med grensene som var kjent da. For resten av året følger vi utviklingen i
+      antall brukere og forbruk per bruker de siste månedene. Vi tar hensyn til ferie og viser et usikkerhetsområde fra
+      flatt nivå til fortsatt vekst.
     </BodyShort>
   );
 }

@@ -172,7 +172,7 @@ func YearForecast(months []bqstore.AdminMonth, users []bqstore.ActiveUsersMonth,
 		out = append(out, YearForecastPoint{Month: m.Month, CumulativeNetUSD: c, Low: c, High: c})
 	}
 	g, ok := yearGrowth(closed, au)
-	if !ok || cur.NetMidUSD <= 0 {
+	if month.Month() != time.December && (!ok || cur.NetMidUSD <= 0) {
 		return out, nil
 	}
 	errPct, _ := yearBacktest(closed, au)

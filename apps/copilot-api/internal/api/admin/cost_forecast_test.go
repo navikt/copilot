@@ -3,12 +3,14 @@ package admin
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
 	bqstore "github.com/navikt/copilot/apps/copilot-api/internal/bigquery"
+	"github.com/navikt/copilot/apps/copilot-api/internal/cost"
 )
 
 type costForecastBQ struct {
@@ -26,51 +28,64 @@ func (b costForecastBQ) GetCostUserDays(context.Context, string) ([]bqstore.User
 }
 
 func (costForecastBQ) GetLimitSnapshots(context.Context) ([]bqstore.LimitChange, error) {
-	return []bqstore.LimitChange{{Date: "2026-12-01", USD: 100}, {Date: "2026-12-02", USD: 40}}, nil
+	return []bqstore.LimitChange{{Date: "2026-12-01", USD: 300}}, nil
 }
 
 func (costForecastBQ) GetAdminMonthlyOverview(context.Context, int, time.Time) (*bqstore.AdminMonthlyOverview, error) {
-	return &bqstore.AdminMonthlyOverview{}, nil
+	net := 3000.0
+	return &bqstore.AdminMonthlyOverview{Months: []bqstore.AdminMonth{
+		{Month: "2026-10", EnterpriseNetUSD: &net},
+		{Month: "2026-11", EnterpriseNetUSD: &net},
+	}}, nil
 }
 
 func (costForecastBQ) GetActiveUsersMonthly(context.Context) ([]bqstore.ActiveUsersMonth, error) {
-	return nil, nil
+	return []bqstore.ActiveUsersMonth{{Month: "2026-10", ActiveUsers: 10}, {Month: "2026-11", ActiveUsers: 10}}, nil
 }
 
 func TestCostForecastHeadline(t *testing.T) {
-	bq := costForecastBQ{}
-	for d := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC); d.Before(time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC)); d = d.AddDate(0, 0, 1) {
-		date := d.Format(time.DateOnly)
-		bq.days = append(bq.days, bqstore.CostDay{Day: date, Gross: 100, Net: 100})
-		bq.users = append(bq.users, bqstore.UserDay{UserID: "test-user", Day: date, Gross: 10})
-	}
 	for _, tc := range []struct {
-		model string
-		users []bqstore.UserDay
-		mid   float64
-	}{{"per_user", bq.users, 310}, {"trend", nil, 3100}} {
-		t.Run(tc.model, func(t *testing.T) {
-			bq.users = tc.users
+		name, model       string
+		gross, limit, mid float64
+		models            int
+	}{
+		{name: "partial coverage falls back", gross: 10, limit: 750, model: "trend", mid: 3100, models: 1},
+		{name: "complete coverage caps at raised limit", gross: 100, limit: 750, model: "per_user", mid: 750, models: 2},
+		{name: "trend is lower with both models available", gross: 100, limit: 4000, model: "trend", mid: 3100, models: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bq := costForecastBQ{}
+			for d := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC); d.Before(time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC)); d = d.AddDate(0, 0, 1) {
+				date := d.Format(time.DateOnly)
+				bq.days = append(bq.days, bqstore.CostDay{Day: date, Gross: 100, Net: 100})
+				gross := tc.gross
+				if date >= "2026-11-03" && date <= "2026-11-05" {
+					gross /= 2
+				}
+				bq.users = append(bq.users, bqstore.UserDay{UserID: "test-user", Day: date, Gross: gross})
+			}
+			bq.users[len(bq.users)-1].LimitUSD = &tc.limit
 			h := Handlers{bqClient: bq}
 			w := httptest.NewRecorder()
 			h.HandleCostForecast(w, httptest.NewRequest(http.MethodGet, "/api/v1/admin/billing/cost-forecast?month=2026-12", nil))
 			if w.Code != http.StatusOK {
 				t.Fatalf("status %d: %s", w.Code, w.Body)
 			}
-			var out struct {
-				HeadlineModel string `json:"headline_model"`
-				DailyForecast []struct {
-					Net float64 `json:"cumulative_net_usd"`
-				} `json:"daily_forecast"`
-			}
+			var out cost.CostForecast
 			if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
 				t.Fatal(err)
 			}
-			if out.HeadlineModel != tc.model || len(out.DailyForecast) != 28 {
-				t.Fatalf("model %q, got %d projected days", out.HeadlineModel, len(out.DailyForecast))
+			if out.HeadlineModel != tc.model || len(out.Models) != tc.models || len(out.DailyForecast) != 28 {
+				t.Fatalf("headline %q, %d models, %d projected days", out.HeadlineModel, len(out.Models), len(out.DailyForecast))
 			}
-			if end := out.DailyForecast[27].Net; end < tc.mid-1e-6 || end > tc.mid+1e-6 {
+			if end := out.DailyForecast[27].CumulativeNetUSD; math.Abs(end-tc.mid) > 1e-6 {
 				t.Fatalf("month-end net %v, want %v", end, tc.mid)
+			}
+			if len(out.Days) != 31 || math.Abs(out.Days[30].NetUSD-tc.mid) > 1e-6 || out.AllowanceRunOutDate != "2026-12-01" {
+				t.Fatalf("legacy fields: %d days, run-out date %q", len(out.Days), out.AllowanceRunOutDate)
+			}
+			if out.YearEnd == nil || math.Abs(out.YearEnd.Mid-(6000+tc.mid)) > 1e-6 {
+				t.Fatalf("year end %+v, want closed months plus headline (%v)", out.YearEnd, 6000+tc.mid)
 			}
 		})
 	}

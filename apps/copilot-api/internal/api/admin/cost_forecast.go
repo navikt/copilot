@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/navikt/copilot/apps/copilot-api/internal/api/httpx"
@@ -72,9 +73,9 @@ func (h *Handlers) HandleCostForecast(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.Warn("Failed to fetch limit snapshots", "error", err)
 	}
-	out := cost.BuildCostForecast(days, users, snaps, month, budgetUSD, status)
+	out := cost.BuildCostForecast(days, users, snaps, month, now, budgetUSD, status)
 	out.YearForecast = []cost.YearForecastPoint{}
-	if len(out.Models) > 0 && out.Models[0].Model == cost.ModelTrend {
+	if i := slices.IndexFunc(out.Models, func(m cost.ModelForecast) bool { return m.Model == out.HeadlineModel }); i >= 0 {
 		// The year chart is a nicety too: without it the month forecast still stands.
 		var months []bqstore.AdminMonth
 		var err error
@@ -94,7 +95,7 @@ func (h *Handlers) HandleCostForecast(w http.ResponseWriter, r *http.Request) {
 		if err != nil || uerr != nil {
 			slog.Warn("Failed to fetch year forecast data", "error", errors.Join(err, uerr))
 		} else {
-			out.YearForecast, out.YearEnd = cost.YearForecast(months, users, out.Models[0], month)
+			out.YearForecast, out.YearEnd = cost.YearForecast(months, users, out.Models[i], month)
 		}
 	}
 	httpx.CacheControl(w, 900, false)

@@ -1,9 +1,11 @@
 package cost
 
 import (
-	bqstore "github.com/navikt/copilot/apps/copilot-api/internal/bigquery"
 	"math"
+	"slices"
 	"time"
+
+	bqstore "github.com/navikt/copilot/apps/copilot-api/internal/bigquery"
 )
 
 // CostForecast is the month-end forecast on the admin cost page (F4) and its
@@ -23,8 +25,9 @@ type CostForecast struct {
 	BudgetStatus string          `json:"budget_status"`
 	BudgetUSD    float64         `json:"budget_usd,omitempty"`
 	Models       []ModelForecast `json:"models"`
-	// HeadlineModel identifies the model with the lower month-end midpoint.
-	HeadlineModel string `json:"headline_model,omitempty"`
+	// HeadlineModel identifies the eligible model with the lower month-end midpoint.
+	HeadlineModel    string          `json:"headline_model,omitempty"`
+	HeadlineBacktest *BacktestResult `json:"headline_backtest,omitempty"`
 	// UncertaintyLabel is earlyLabel in the first earlyDays days of the month.
 	UncertaintyLabel string `json:"uncertainty_label,omitempty"`
 	// Days is billed net accumulated per day this month: actual up to the
@@ -78,6 +81,11 @@ type ModelForecast struct {
 	cumNet []float64
 }
 
+type BacktestResult struct {
+	ErrorPct float64  `json:"backtest_error_pct"`
+	Months   []string `json:"backtest_months"`
+}
+
 const (
 	BudgetSet     = "set"
 	BudgetMissing = "missing"
@@ -85,6 +93,8 @@ const (
 
 	ModelTrend   = "trend"
 	modelPerUser = "per_user"
+	headline     = "headline"
+	minCoverage  = 0.90
 
 	// rangeFloorPct is the smallest range around the midpoint. The largest
 	// backtest error in Aug and Sep 2026 was 9.7 %; the owner set 15 %.
@@ -173,28 +183,47 @@ func trendRemaining(days []bqstore.CostDay, month, last time.Time) ([]float64, b
 // weekday), scaled by this month so far against the same days there. Users
 // without a reference, and everyone when last month was July (holiday month,
 // and June has no AI credits), use their own weekday and weekend means so
-// far. Each day is capped at the personal limit in force that day; a user at
-// the limit stops. daily is the projected total per remaining day.
-//
-// ponytail: the default limit only; per-person overrides in budget_snapshots
-// are keyed by login, not user_id. Add them when there are more than a few.
-func projectUsers(users []bqstore.UserDay, limits []bqstore.LimitChange, month, last time.Time) (proj []UserProjection, daily []float64) {
+// far. The latest effective limit known as of the forecast date caps each
+// user's remaining days. daily is the projected total per remaining day.
+func projectUsers(users []bqstore.UserDay, snaps []bqstore.LimitChange, month, last, asOf time.Time) (proj []UserProjection, daily []float64) {
 	ref := month.AddDate(0, -1, 0)
 	useRef := ref.Month() != time.July
 	cur, refKey := month.Format("2006-01"), ref.Format("2006-01")
-	type hist struct{ cur, ref map[int]float64 }
+	cutoff := asOf.Format(time.DateOnly)
+	limits := bqstore.LimitChanges(upTo(snaps, func(s bqstore.LimitChange) string { return s.Date }, cutoff))
+	var defaultLimit float64
+	for _, limit := range limits {
+		if limit.Date <= cutoff {
+			defaultLimit = limit.USD
+		}
+	}
+	type hist struct {
+		cur, ref map[int]float64
+		limit    *float64
+		limitDay string
+	}
 	byUser := map[string]*hist{}
 	var order []string
+	start := ref.Format(time.DateOnly)
 	for _, u := range users {
+		if u.Day < start || u.Day > cutoff {
+			continue
+		}
 		t, err := time.Parse("2006-01-02", u.Day)
-		if err != nil || t.After(last) {
+		if err != nil {
 			continue
 		}
 		h := byUser[u.UserID]
 		if h == nil {
-			h = &hist{map[int]float64{}, map[int]float64{}}
+			h = &hist{cur: map[int]float64{}, ref: map[int]float64{}}
 			byUser[u.UserID] = h
 			order = append(order, u.UserID)
+		}
+		if u.Day[:7] == cur && u.LimitUSD != nil && u.Day >= h.limitDay {
+			h.limit, h.limitDay = u.LimitUSD, u.Day
+		}
+		if u.UsageMissing || t.After(last) {
+			continue
 		}
 		switch u.Day[:7] {
 		case cur:
@@ -208,8 +237,6 @@ func projectUsers(users []bqstore.UserDay, limits []bqstore.LimitChange, month, 
 	align := map[int]int{}
 	daysInMonth := monthDays(month)
 	reduced := make([]bool, daysInMonth+1)
-	caps := make([]float64, daysInMonth+1)
-	var limit float64
 	for d := 1; d <= daysInMonth; d++ {
 		day := dayOf(month, d)
 		weekday := day.Weekday()
@@ -225,10 +252,6 @@ func projectUsers(users []bqstore.UserDay, limits []bqstore.LimitChange, month, 
 			}
 		}
 		align[d] = best
-		for date := day.Format(time.DateOnly); len(limits) > 0 && limits[0].Date <= date; limits = limits[1:] {
-			limit = limits[0].USD
-		}
-		caps[d] = limit
 	}
 	rest := daysInMonth - last.Day()
 	daily = make([]float64, rest)
@@ -250,6 +273,10 @@ func projectUsers(users []bqstore.UserDay, limits []bqstore.LimitChange, month, 
 		if mtd == 0 {
 			continue
 		}
+		limit := defaultLimit
+		if h.limit != nil {
+			limit = *h.limit
+		}
 		acc := mtd
 		for i := 0; i < rest; i++ {
 			k := last.Day() + 1 + i
@@ -262,11 +289,11 @@ func projectUsers(users []bqstore.UserDay, limits []bqstore.LimitChange, month, 
 			case !reduced[k] && wdN > 0:
 				v = wdSum / float64(wdN)
 			}
-			v = math.Max(0, math.Min(v, caps[k]-acc))
+			v = math.Max(0, math.Min(v, limit-acc))
 			acc += v
 			daily[i] += v
 		}
-		proj = append(proj, UserProjection{UserID: id, MTD: mtd, Projected: acc, Limit: caps[daysInMonth]})
+		proj = append(proj, UserProjection{UserID: id, MTD: mtd, Projected: acc, Limit: limit})
 	}
 	return proj, daily
 }
@@ -352,7 +379,7 @@ func lastDayIn(days []bqstore.CostDay, month time.Time) (time.Time, bool) {
 
 // forecastModels runs all models for month with data up to last. usedUp
 // says whether the included credits are spent by last.
-func forecastModels(days []bqstore.CostDay, users []bqstore.UserDay, limits []bqstore.LimitChange, month, last time.Time) (out map[string]ModelForecast, usedUp bool) {
+func forecastModels(days []bqstore.CostDay, users []bqstore.UserDay, snaps []bqstore.LimitChange, month, last, asOf time.Time) (out map[string]ModelForecast, usedUp bool) {
 	out = map[string]ModelForecast{}
 	add := func(name string, rem []float64) {
 		if g, n, u, runs, cum, ok := poolNet(days, month, last, rem); ok {
@@ -363,10 +390,43 @@ func forecastModels(days []bqstore.CostDay, users []bqstore.UserDay, limits []bq
 	if rem, ok := trendRemaining(days, month, last); ok {
 		add(ModelTrend, shapeByWeekday(days, month, last, rem))
 	}
-	if proj, rem := projectUsers(users, limits, month, last); len(proj) > 0 {
-		add(modelPerUser, rem)
+	if hasUserCoverage(days, users, month, last, asOf) {
+		if proj, rem := projectUsers(users, snaps, month, last, asOf); len(proj) > 0 {
+			add(modelPerUser, rem)
+		}
 	}
 	return out, usedUp
+}
+
+func hasUserCoverage(days []bqstore.CostDay, users []bqstore.UserDay, month, last, asOf time.Time) bool {
+	start, end := month.Format(time.DateOnly), last.Format(time.DateOnly)
+	cutoff := asOf.Format(time.DateOnly)
+	grossByDay := make(map[string]float64)
+	fresh := false
+	for _, u := range users {
+		if u.UsageMissing || u.Day < start || u.Day > cutoff {
+			continue
+		}
+		fresh = fresh || u.Day >= end
+		grossByDay[u.Day] += u.Gross
+	}
+	var total, covered float64
+	for _, d := range days {
+		if d.Day >= start && d.Day <= end {
+			total += d.Gross
+			covered += math.Min(d.Gross, grossByDay[d.Day])
+		}
+	}
+	return fresh && total > 0 && covered >= minCoverage*total
+}
+
+func selectHeadline(models map[string]ModelForecast) ModelForecast {
+	trend, hasTrend := models[ModelTrend]
+	// Compare gross to break ties when both models predict zero billed net.
+	if perUser, ok := models[modelPerUser]; ok && (!hasTrend || perUser.GrossMidUSD <= trend.GrossMidUSD) {
+		return perUser
+	}
+	return trend
 }
 
 // upTo keeps the rows on or before day.
@@ -380,13 +440,14 @@ func upTo[T any](rows []T, dayOfRow func(T) string, day string) []T {
 	return out
 }
 
-// backtest runs all models on each closed month before month that has the
-// month before it in the data, as of backtestDays, against the month's
-// net in the daily table. It returns the mean absolute midpoint error per
-// model in percent, and the months used.
-func backtest(days []bqstore.CostDay, users []bqstore.UserDay, limits []bqstore.LimitChange, month time.Time) (map[string]float64, []string) {
-	sum, n := map[string]float64{}, map[string]int{}
-	var months []string
+// backtest scores each model and the headline selection rule against billed net.
+func backtest(days []bqstore.CostDay, users []bqstore.UserDay, snaps []bqstore.LimitChange, month time.Time) map[string]BacktestResult {
+	type tally struct {
+		sum    float64
+		n      int
+		months []string
+	}
+	scores := map[string]tally{}
 	for m := month.AddDate(0, -1, 0); ; m = m.AddDate(0, -1, 0) {
 		if _, ok := lastDayIn(days, m.AddDate(0, -1, 0)); !ok {
 			break
@@ -401,33 +462,40 @@ func backtest(days []bqstore.CostDay, users []bqstore.UserDay, limits []bqstore.
 		if actual <= 0 {
 			continue
 		}
-		used := false
 		for _, cut := range backtestDays {
-			day := dayOf(m, cut).Format("2006-01-02")
-			f, _ := forecastModels(
-				upTo(days, func(d bqstore.CostDay) string { return d.Day }, day),
-				upTo(users, func(u bqstore.UserDay) string { return u.Day }, day),
-				limits, m, dayOf(m, cut))
+			asOf := dayOf(m, cut)
+			observed := upTo(days, func(d bqstore.CostDay) string { return d.Day }, asOf.Format(time.DateOnly))
+			last, ok := lastDayIn(observed, m)
+			if !ok {
+				continue
+			}
+			f, _ := forecastModels(observed, users, snaps, m, last, asOf)
+			if len(f) == 0 {
+				continue
+			}
+			f[headline] = selectHeadline(f)
 			for k, v := range f {
-				sum[k] += math.Abs(v.NetMidUSD-actual) / actual * 100
-				n[k]++
-				used = true
+				s := scores[k]
+				s.sum += math.Abs(v.NetMidUSD-actual) / actual * 100
+				s.n++
+				if len(s.months) == 0 || s.months[len(s.months)-1] != key {
+					s.months = append(s.months, key)
+				}
+				scores[k] = s
 			}
 		}
-		if used {
-			months = append([]string{key}, months...)
-		}
 	}
-	out := map[string]float64{}
-	for k, s := range sum {
-		out[k] = s / float64(n[k])
+	out := map[string]BacktestResult{}
+	for k, s := range scores {
+		slices.Reverse(s.months)
+		out[k] = BacktestResult{ErrorPct: s.sum / float64(s.n), Months: s.months}
 	}
-	return out, months
+	return out
 }
 
 // BuildCostForecast runs the models for month, sets each range from its
 // backtest error (at least rangeFloorPct) and compares with the budget.
-func BuildCostForecast(days []bqstore.CostDay, users []bqstore.UserDay, snaps []bqstore.LimitChange, month time.Time, budget float64, status string) CostForecast {
+func BuildCostForecast(days []bqstore.CostDay, users []bqstore.UserDay, snaps []bqstore.LimitChange, month, asOf time.Time, budget float64, status string) CostForecast {
 	out := CostForecast{Month: month.Format("2006-01"), DaysInMonth: monthDays(month), BudgetStatus: status, Models: []ModelForecast{}, Days: []CostForecastDay{}, DailyForecast: []DailyForecastPoint{}}
 	out.LimitChanges = bqstore.LimitChanges(snaps)
 	if status == BudgetSet && budget > 0 {
@@ -444,18 +512,18 @@ func BuildCostForecast(days []bqstore.CostDay, users []bqstore.UserDay, snaps []
 			out.Days = append(out.Days, CostForecastDay{Day: d.Day, NetUSD: out.NetToDateUSD})
 		}
 	}
-	models, usedUp := forecastModels(days, users, out.LimitChanges, month, last)
+	if monthEnd := dayOf(month, out.DaysInMonth); monthEnd.Before(asOf) {
+		asOf = monthEnd
+	}
+	models, usedUp := forecastModels(days, users, snaps, month, last, asOf)
 	if len(models) == 0 {
 		return out
 	}
 	out.DaysElapsed, out.AllowanceUsedUp = last.Day(), usedUp
-	errs, months := backtest(days, users, out.LimitChanges, month)
-	trend, hasTrend := models[ModelTrend]
-	// Pooled net grows with gross. Compare gross so we also pick the lower
-	// usage estimate when both models predict zero billed net.
-	out.HeadlineModel = ModelTrend
-	if perUser, ok := models[modelPerUser]; ok && (!hasTrend || perUser.GrossMidUSD <= trend.GrossMidUSD) {
-		out.HeadlineModel = modelPerUser
+	scores := backtest(days, users, snaps, month)
+	out.HeadlineModel = selectHeadline(models).Model
+	if score, ok := scores[headline]; ok {
+		out.HeadlineBacktest = &score
 	}
 	floor := rangeFloorPct
 	if last.Day() <= earlyDays {
@@ -466,7 +534,7 @@ func BuildCostForecast(days []bqstore.CostDay, users []bqstore.UserDay, snaps []
 		if !ok {
 			continue
 		}
-		f.BacktestErrorPct, f.BacktestMonths = errs[name], months
+		f.BacktestErrorPct, f.BacktestMonths = scores[name].ErrorPct, scores[name].Months
 		f.RangePct = math.Max(floor, f.BacktestErrorPct)
 		f.NetLowUSD = f.NetMidUSD * (1 - f.RangePct/100)
 		f.NetHighUSD = f.NetMidUSD * (1 + f.RangePct/100)

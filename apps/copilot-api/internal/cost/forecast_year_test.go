@@ -101,6 +101,16 @@ func TestYearForecastFitsAcrossNewYear(t *testing.T) {
 	}
 }
 
+func TestYearForecastIncludesDecemberHeadlineWithoutGrowthFit(t *testing.T) {
+	net := 1200.0
+	months := []bqstore.AdminMonth{{Month: "2026-11", EnterpriseNetUSD: &net}}
+	dec := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	points, end := YearForecast(months, nil, ModelForecast{Model: modelPerUser}, dec)
+	if end == nil || end.Mid != net || len(points) != 2 || !points[1].Forecast || points[1].Month != "2026-12" {
+		t.Fatalf("December at zero billed net: points %+v, year end %+v", points, end)
+	}
+}
+
 func TestYearRangeFromBacktest(t *testing.T) {
 	ms, us := prodMonths(9)
 	au := map[string]int64{}
