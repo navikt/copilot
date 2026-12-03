@@ -188,6 +188,8 @@ describe("BudgetRaisePage", () => {
     mockApi({ ...defaultBudget, budgetAmount: 1000, isOverride: true });
     render(<BudgetRaisePage />);
     expect(await screen.findByText("Påfyll gjelder ikke for deg")).toBeInTheDocument();
+    expect(screen.getAllByText(/Du har et eget fast budsjett, så påfyll gjelder ikke deg/)).toHaveLength(1);
+    expect(screen.queryByRole("heading", { name: "Kort fortalt" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Fyll på 150 USD" })).not.toBeInTheDocument();
   });
 });
