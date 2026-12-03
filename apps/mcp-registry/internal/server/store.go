@@ -18,6 +18,7 @@ type Store struct {
 	config   *Config
 	fleet    *FleetControlRegistry
 	servers  []registry.ServerResponse
+	loaded   bool
 }
 
 // NewStore starts empty until the first successful reload.
@@ -107,7 +108,15 @@ func (s *Store) Reload(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.servers = servers
+	s.loaded = true
 	return nil
+}
+
+// Ready reports whether a fleet-control snapshot has been applied.
+func (s *Store) Ready() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.loaded
 }
 
 // GetServers returns a copy of the current list, or an empty list before the first snapshot.

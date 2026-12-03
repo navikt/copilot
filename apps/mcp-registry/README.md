@@ -26,7 +26,7 @@ Check the pod log for the fetch or validation error. `.nais/app.yaml` alerts on 
 - `GET /v0.1/servers/{name}/versions/{version}` - Get specific server version
 - `GET /v0.1/servers/{name}/versions/latest` - Get latest version of a server
 - `GET /health` - Health check endpoint
-- `GET /ready` - Readiness check endpoint
+- `GET /ready` - Readiness check endpoint, 503 until the first fleet-control snapshot is loaded
 - `GET /metrics` - Prometheus metrics endpoint
 
 **Server names must be URL-encoded** - the `/` in names like `io.github.navikt/github-mcp` becomes `%2F`.

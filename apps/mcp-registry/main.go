@@ -85,7 +85,7 @@ func main() {
 	config.Store = store
 
 	http.HandleFunc("/health", server.LoggingMiddleware(config, server.HealthHandler))
-	http.HandleFunc("/ready", server.LoggingMiddleware(config, server.ReadyHandler))
+	http.HandleFunc("/ready", server.LoggingMiddleware(config, server.MakeReadyHandler(config)))
 	http.Handle("/metrics", server.MetricsHandler())
 	http.HandleFunc("/v0.1/servers", server.LoggingMiddleware(config, server.MakeServersListHandler(config)))
 	http.HandleFunc("/v0.1/servers/", server.LoggingMiddleware(config, server.MakeServerVersionHandler(config)))

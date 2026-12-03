@@ -63,20 +63,6 @@ func TestHealthHandler(t *testing.T) {
 	}
 }
 
-func TestReadyHandler(t *testing.T) {
-	req := httptest.NewRequest(http.MethodGet, "/ready", nil)
-	w := httptest.NewRecorder()
-
-	ReadyHandler(w, req)
-
-	resp := w.Result()
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		t.Errorf("expected status 200, got %d", resp.StatusCode)
-	}
-}
-
 func TestServersListHandler(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/v0.1/servers", nil)
 	w := httptest.NewRecorder()

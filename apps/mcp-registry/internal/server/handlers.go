@@ -17,9 +17,15 @@ func HealthHandler(w http.ResponseWriter, _ *http.Request) {
 	respondJSON(w, http.StatusOK, map[string]string{"status": "healthy"})
 }
 
-// ReadyHandler answers the readiness probe.
-func ReadyHandler(w http.ResponseWriter, _ *http.Request) {
-	respondJSON(w, http.StatusOK, map[string]string{"status": "ready"})
+// MakeReadyHandler answers 503 until the first fleet-control snapshot is loaded.
+func MakeReadyHandler(config *Config) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		if config.Store == nil || !config.Store.Ready() {
+			respondJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "waiting for fleet-control snapshot"})
+			return
+		}
+		respondJSON(w, http.StatusOK, map[string]string{"status": "ready"})
+	}
 }
 
 // MetricsHandler serves Prometheus metrics.
