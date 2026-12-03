@@ -84,13 +84,14 @@ export default async function FleetPage({ searchParams }: Props) {
       {picked ? (
         <>
           <TeamStats servers={picked.servers} me={me} />
+          {/* Outside the pending block: in dev nothing waits, yet the dev-only notice still applies. */}
+          <BodyLong size="small">{approvalRule()}</BodyLong>
           {(pending.length > 0 || picked.servers.some((s) => s.status.pending)) && (
             <VStack gap="space-12">
               <HStack justify="space-between" align="end" gap="space-8">
                 <Heading id="til-godkjenning" level="2" size="medium">
                   Til godkjenning
                 </Heading>
-                <BodyLong size="small">{approvalRule()}</BodyLong>
               </HStack>
               <ServerInbox servers={picked.servers} me={me} myName={myName} approver={approver} />
               {pending.length > 0 && (
