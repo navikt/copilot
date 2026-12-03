@@ -113,6 +113,9 @@ type (
 	toolComplete struct {
 		ToolCallID string `json:"toolCallId"`
 		Success    *bool  `json:"success"`
+		Error      *struct {
+			Code string `json:"code"` // "denied" or "failure"; the message is never decoded
+		} `json:"error"`
 	}
 	hookEnd struct {
 		HookType string `json:"hookType"`
@@ -171,6 +174,16 @@ func outcome(ok *bool) string {
 		return "success"
 	}
 	return "error"
+}
+
+// toolOutcome is outcome, except that a call the user, a permission prompt
+// with no one to answer it or a preToolUse hook refused is "denied", not
+// "error" (#3267). Copilot CLI marks those with error.code "denied".
+func toolOutcome(d toolComplete) string {
+	if d.Success != nil && !*d.Success && d.Error != nil && d.Error.Code == "denied" {
+		return "denied"
+	}
+	return outcome(d.Success)
 }
 
 // parseCopilotSession reads events up to and including the last
@@ -233,7 +246,7 @@ func parseCopilotSession(r io.Reader, model func(string) string, skills, agents 
 			var d toolComplete
 			if decode(&d) {
 				name := toolNames[d.ToolCallID]
-				s.Tools[telemetrypkg.ToolKey{Tool: label(name, copilotBuiltinTools[name]), Outcome: outcome(d.Success)}]++
+				s.Tools[telemetrypkg.ToolKey{Tool: label(name, copilotBuiltinTools[name]), Outcome: toolOutcome(d)}]++
 			}
 		case "hook.end":
 			var d hookEnd
