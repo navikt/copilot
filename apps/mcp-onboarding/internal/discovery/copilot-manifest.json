@@ -379,7 +379,7 @@
         "ui"
       ],
       "filePath": "instructions/performance.instructions.md",
-      "contentHash": "64c976f34b4e27e6e51fd6d099baa2ff945fc4c1645a829ee3bc9fe6ca7560f8",
+      "contentHash": "caf70e7204140f9ca49305e97968db4f74c401047efe4099b9e85f823ec69486",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/performance.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/performance.instructions.md"
     },

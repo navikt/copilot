@@ -313,6 +313,8 @@ export async function GET() {
 
 ### ISR (Incremental Static Regeneration)
 
+Route segment `revalidate` only works when Cache Components is off. With `cacheComponents: true` it is removed; set the lifetime with `cacheLife` inside `'use cache'` instead.
+
 ```tsx
 // Page revalidates every 60 seconds
 export const revalidate = 60;
@@ -338,15 +340,20 @@ export const getUser = cache(async (id: string) => {
 
 ### Cross-request caching
 
-```tsx
-import { unstable_cache } from "next/cache";
+In Next.js 16, set `cacheComponents: true` in `next.config.ts`.
 
-const getCachedMetrics = unstable_cache(
-  async () => fetchMetrics(),
-  ["metrics"],
-  { revalidate: 300, tags: ["metrics"] },
-);
+```tsx
+import { cacheLife, cacheTag } from "next/cache";
+
+async function getCachedMetrics() {
+  "use cache";
+  cacheLife({ revalidate: 300 });
+  cacheTag("metrics");
+  return fetchMetrics();
+}
 ```
+
+On older versions that support it, use `unstable_cache` from `next/cache` with `revalidate` and `tags`.
 
 ## Backend Performance (API Routes)
 

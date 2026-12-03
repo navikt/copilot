@@ -75,9 +75,9 @@ Use `next/font` (for example `next/font/local`) with `display: "swap"` (prevents
 ## Caching
 
 - API routes: set `Cache-Control` (for example `public, s-maxage=60, stale-while-revalidate=300`, or `private, max-age=10` for user data).
-- ISR: `export const revalidate = 60` on the page.
+- ISR without Cache Components: `export const revalidate = 60` on the page. With `cacheComponents: true`, route segment `revalidate` is removed; use `cacheLife` instead.
 - Per-request memoization: React `cache()`; one fetch per request across server components.
-- Cross-request caching: `unstable_cache` from `next/cache` with `revalidate` and `tags`.
+- Cross-request caching in Next.js 16: set `cacheComponents: true` in `next.config.ts` and use `'use cache'` in an async function. Use `cacheLife` for the lifetime and `cacheTag` for on-demand invalidation, both from `next/cache`. On older versions that support it, use `unstable_cache` with `revalidate` and `tags`.
 
 ## Backend Performance (API Routes)
 
