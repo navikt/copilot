@@ -156,12 +156,17 @@ jobs:
 
       # summary.json feeds ki-utvikling.nav.no/modeller; the checks are the
       # benchmark's own, each with a failing control (mise run benchmark:check).
+      # Local-path check starts at 2026-12; older baselines predate the rule.
       - name: Benchmark summary is current
         run: |
           python3 scripts/benchmark-sjekk.py --selftest
           python3 -m unittest discover -s scripts -p 'test_blindspot_judge.py'
           python3 scripts/benchmark-summary.py --selftest
           python3 scripts/benchmark-summary.py --check
+          files=$(git ls-files docs/golden-baselines | awk -F/ '$3 ~ /^(2026-12|202[7-9]|20[3-9])/')
+          [ -n "$files" ] || { echo "::error::no baselines found"; exit 1; }
+          rc=0; echo "$files" | xargs grep -lE '/Users/|/home/|/private/tmp/|~/handoff/' || rc=$?
+          [ "$rc" -eq 1 ] || { echo "::error::local paths in the files above, or scan failed"; exit 1; }
 
   shellcheck:
     name: Lint shell scripts

@@ -1,4 +1,4 @@
-# ad-hoc MCP tool-calling check, not part of the harness; script and tool list: ~/handoff/nav-fleet/gemini4-mcp-bench.py, gemini4-mcp-tools.json (mcp-dolly toolDefinitions, 6 tools)
+# ad-hoc MCP tool-calling check, not part of the harness; skript og verktøyliste ligger utenfor repoet (mcp-dolly toolDefinitions, 6 tools)
 # model: gemini-4-neon, client: copilot 1.0.120-2 --available-tools=none, tokens as printed by the CLI banner (rounded to 0.1k for input)
 # case|run|tool_ok|args_ok|detail|input_tokens|output_tokens|credits|wall_s
 m1-list-paged|1|True|True||4200.0|328.0|1.74|9.8

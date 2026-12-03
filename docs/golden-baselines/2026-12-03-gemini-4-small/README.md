@@ -2,15 +2,15 @@
 
 Refs #3367. Eierbeslutning 3. desember 2026: liten betalt kjøring, tak 40 USD. Brukt: 5,46 USD er målt (515,7 credits i bruksradene for coding og norsk, 30,3 credits fra CLI-banneret for MCP). I tillegg kommer fem innloggingsprober på om lag 5,4 credits hver, som ikke står i noen rad: anslått totalt om lag 5,7 USD.
 
-Dagens modeller er **ikke** kjørt på nytt. Sammenligningen bruker grunnlinjene fra 19. november i `../2026-11-modellvalg-bc/`.
+Dagens modeller er **ikke** kjørt på nytt. Sammenligningen bruker grunnlinjene fra 18. og 19. november i `../2026-11-modellvalg-bc/`.
 
 ## Oppsett
 
 - Testoppsett: `scripts/nav-pilot-golden.sh --suite coding|norsk --model gemini-4-neon|gemini-4-argon --repeat 3`, Copilot CLI 1.0.120-2, uten `--effort`. Bruksradene viser at begge modellene kjørte på `medium`.
 - Isolert kjøring: `HOME`, `COPILOT_HOME`, alle `XDG_*` og `NAV_PILOT_CONFIG` pekte på en scratch-mappe. Innlogging gikk via `COPILOT_GITHUB_TOKEN`. Observert, ikke bevist: filantallet i `~/.copilot` og `~/.nav-pilot` (227 937) og innholdet i konfigfilene var likt før og etter, og ingen fil hadde nyere endringstid enn første måling. Det finnes ingen full filliste før og etter. Det utelukker ikke at en fil ble slettet og erstattet av en med samme størrelse; en usortert hash av fillisten var ustabil mellom to målinger på grunn av rekkefølge.
 - Credits er `total_nano_aiu / 1e9` fra `assistant_usage_events`, 1 credit = 0,01 USD. Tokener er målt per kjøring (inn, hvorav hurtigbuffer, ut). Innloggingsprobe er ikke med.
-- «Kjøring» under er én oppgave én gang (ett prompt). Samme fiksturer som 19. november (`coding`: samme fixture-hash).
-- MCP-verktøykall er en ad hoc-test utenfor repoet (script og verktøyliste ligger i `~/handoff/nav-fleet/`, rådata i `mcp-*.psv`): tre forespørsler mot de seks verktøyene i `apps/mcp-dolly`, ett JSON-kall som svar, ingenting utføres.
+- «Kjøring» under er én oppgave én gang (ett prompt). Samme fiksturer som 18. november (`norsk`) og 19. november (`coding`: samme fixture-hash).
+- MCP-verktøykall er en ad hoc-test (skript og verktøyliste ligger utenfor repoet, rådata i `mcp-*.psv`): tre forespørsler mot de seks verktøyene i `apps/mcp-dolly`, ett JSON-kall som svar, ingenting utføres.
 
 ## Resultat
 
@@ -45,7 +45,7 @@ Ingen grunnlinje: det fantes ingen verktøykall-suite for dagens modeller. Inn-t
 - Begge Gemini 4-modellene besto alle oppgavene i alle tre suitene. GPT-6.2 Sol low feilet ko5 én gang av fem. Med n = 3 er det for lite til å si at bestått-raten er bedre eller dårligere enn for grunnlinjene; kostnad og tid er det som skiller tydelig.
 - Koding: Neon koster om lag det dobbelte av GPT-6.2 Sol low per oppgave og er om lag dobbelt så treg. Argon er dyrere og tregere enn Neon uten å bestå flere.
 - Norsk: Neon koster 56 % og Argon 64 % av Opus 5.5 per kjøring, og 13 % og 30 % mer enn Sonnet 5.5. Veggtiden er 2-3,5 ganger lengre enn for begge Claude-modellene. Sjekkene måler regler (bokmål, KI-markører, «AI», lengde), ikke om teksten er godt klarspråk, og ingen har lest tekstene mot en rubrikk.
-- Svakheter: n = 3 per oppgave. Fiksturene er enkle, og nesten alt består, så de skiller ikke modellene på kvalitet. Persona, harness og CLI-versjon er nyere enn 19. november (revisjon `fd7eaeaff`, CLI 1.0.120-2 mot 1.0.114-0). Gemini kjørte på `medium` mot `low` for GPT-6.2 Sol. MCP-testen er ikke reproduserbar fra denne mappen alene (prompt, verktøyliste og forventede argumenter ligger i `~/handoff/nav-fleet/`; `mcp-*.psv` har bare utfallet) og sjekker bare valg og argumenter fra en gitt verktøyliste, ikke et ekte kall mot fleet-gateway.
+- Svakheter: n = 3 per oppgave. Fiksturene er enkle, og nesten alt består, så de skiller ikke modellene på kvalitet. Persona, harness og CLI-versjon er nyere enn 19. november (revisjon `fd7eaeaff`, CLI 1.0.120-2 mot 1.0.114-0). Gemini kjørte på `medium` mot `low` for GPT-6.2 Sol. MCP-testen er ikke reproduserbar fra denne mappen alene (skript og verktøyliste ligger utenfor repoet; `mcp-*.psv` har bare utfallet) og sjekker bare valg og argumenter fra en gitt verktøyliste, ikke et ekte kall mot fleet-gateway.
 - Kostnadsanslag for full kjøring (n = 5, samme tre suiter, begge modeller): om lag 9 USD, regnet lineært fra målte credits. `benchmark/realistic` er ikke kjørt.
 - Grunnlinjene for norsk er fra 18. november, coding fra 19. november. Dette er ikke grunnlag for å endre `model-policy.ts`. Det er en eierbeslutning.
 
