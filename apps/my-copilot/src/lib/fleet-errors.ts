@@ -92,7 +92,8 @@ export function failure(err: unknown, team: string, name: string, generation: nu
   if (status === 409) {
     const text = fce?.reason ? REASON_TEXT[fce.reason] : null;
     if (text) return fail(text(ctx), 409);
-    // "Conflict" is the reason older fleet-control sent for every 409.
+    // "Conflict" is the reason older fleet-control sent for every 409; the cause field told them apart.
+    if (fce?.fields.includes("spec.registry.name")) return fail(REASON_TEXT.RegistryNameTaken?.(ctx) ?? "", 409);
     if (fce?.reason && fce.reason !== "Conflict")
       return fail(`Fleet avviste endringen (${fce.reason}). Last inn siden på nytt og prøv igjen.`, 409, fce.detail);
     return fail("Noen andre har endret dette. Last inn siden på nytt.", 409);

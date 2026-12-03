@@ -129,7 +129,8 @@ func writeStatus(w http.ResponseWriter, r *http.Request, kind string, err error)
 		}
 	}
 	// A rejected write is otherwise invisible: my-copilot shows a message, nothing is logged (#3340). No caller identity.
-	if r.Method != http.MethodGet && se.code >= 400 && se.code < 500 && se.code != http.StatusUnauthorized {
+	// Only 409 and 422: they come after the caller passed authentication and the team check.
+	if r.Method != http.MethodGet && r.Method != http.MethodHead && (se.code == http.StatusConflict || se.code == http.StatusUnprocessableEntity) {
 		clean := strings.NewReplacer("\n", " ", "\r", " ")
 		slog.Info("v1alpha1 write rejected", "method", r.Method, "code", se.code, "reason", se.reason, "kind", kind,
 			"namespace", clean.Replace(r.PathValue("namespace")), "name", clean.Replace(r.PathValue("name")))

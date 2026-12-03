@@ -405,6 +405,11 @@ describe("POST /api/fleet", () => {
       error: "Registernavnet er allerede i bruk av en annen MCP-server.",
     });
     fetch.mockResolvedValueOnce(Response.json(current));
+    fetch.mockResolvedValueOnce(status(409, "Conflict", "registry name is used", ["spec.registry.name"]));
+    await expect((await post(edit)).json()).resolves.toMatchObject({
+      error: "Registernavnet er allerede i bruk av en annen MCP-server.",
+    });
+    fetch.mockResolvedValueOnce(Response.json(current));
     fetch.mockResolvedValueOnce(status(409, "OverTeamBudget", "routes of team team-a would be too big"));
     await expect((await post(edit)).json()).resolves.toMatchObject({ error: expect.stringContaining("(OverTeamBudget)") });
     fetch.mockResolvedValueOnce(Response.json(current));
