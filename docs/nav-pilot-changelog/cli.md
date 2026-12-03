@@ -4,6 +4,10 @@ Endringer i installasjon, synkronisering, oppstart, klienter, telemetri og integ
 
 ## 2026-12-03
 
+### Utviklingsbygg sender ikke telemetri som standard
+
+- Sett `NAV_PILOT_TELEMETRY_DEV=1` for å sende telemetri fra et utviklingsbygg ved feilsøking. Release-bygg sender som standard. Valgene for å slå av telemetri gjelder fortsatt. `NAV_PILOT_BENCH_MANIFEST` slår av telemetri i både release- og utviklingsbygg, også når utviklingsbygget er satt til å sende (#3350).
+
 ### sync sletter ikke en fil du endrer underveis
 
 - **`nav-pilot sync --apply`**: Sjekker innholdet i en fil på nytt rett før den slettes. Har du endret fila etter at sync så på den, blir den stående, og sync sier fra. Med `--json` står fila under `kept`. Gjelder det en fil som er fjernet fra kilden, lagrer neste sync kopien din som `.orig` før den fjerner fila. En pensjonert fil du har endret, blir bare stående (Closes #3331).

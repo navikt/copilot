@@ -1,12 +1,15 @@
 # opencode.json is the developer's file, and nav-pilot writes two things into
 # it on every opencode launch. Session sharing stays off: `share` is set to
 # "disabled" when the file doesn't say, also in a file that already exists,
-# and a file that asks for "auto" gets a warning. OTel is only switched on for
-# developers who haven't opted out: with DO_NOT_TRACK=1 (the harness default)
-# the launch writes no experimental.openTelemetry and passes the client no
-# OTel environment.
+# and a file that asks for "auto" gets a warning. With DO_NOT_TRACK=1 (the
+# harness default) or a dev build without opt-in, the launch writes no
+# experimental.openTelemetry and injects no OTel settings into the client.
 
-fake-bin cplt opencode
+env NAV_PILOT_TELEMETRY_ENABLED=true
+env NAV_PILOT_TELEMETRY_DEV=1
+env NAV_PILOT_TELEMETRY_ENDPOINT=http://127.0.0.1:9/v1/metrics
+
+fake-bin cplt copilot opencode
 
 mkdir plattform/skills repo
 cd plattform
@@ -23,8 +26,7 @@ exec nav-pilot install plattform --user --yes
 exec /bin/sh -c 'nav-pilot --client opencode -- run -p hei </dev/null'
 grep '"share": "disabled"' $HOME/.config/opencode/opencode.json
 ! grep 'openTelemetry' $HOME/.config/opencode/opencode.json
-grep 'HOME=' $WORK/fake/cplt.env
-! grep 'OTEL_|OPENCODE_CLIENT|nav\.pilot' $WORK/fake/cplt.env
+grep '^clear$' $WORK/fake/otel-status
 
 # An existing file without `share`: sharing is turned off, the rest is kept.
 cp $WORK/existing.json $HOME/.config/opencode/opencode.json
@@ -41,15 +43,54 @@ exec /bin/sh -c 'nav-pilot --client opencode -- run -p hei </dev/null'
 grep '"share": "auto"' $HOME/.config/opencode/opencode.json
 stderr 'share.*auto'
 
-# NAV_PILOT_TELEMETRY_ENABLED=false alone is the same opt-out.
+# An otherwise enabled dev build leaves both clients unconfigured without opt-in.
 env DO_NOT_TRACK=
+env NAV_PILOT_TELEMETRY_DEV=
+rm $HOME/.config/opencode/opencode.json $WORK/fake/otel-status
+exec /bin/sh -c 'nav-pilot --client opencode -- run -p hei </dev/null'
+! grep 'openTelemetry' $HOME/.config/opencode/opencode.json
+grep '^clear$' $WORK/fake/otel-status
+rm $WORK/fake/otel-status
+exec /bin/sh -c 'nav-pilot --client copilot -- -p hei </dev/null'
+grep '^clear$' $WORK/fake/otel-status
+
+# NAV_PILOT_TELEMETRY_ENABLED=false alone is the same opt-out.
+env NAV_PILOT_TELEMETRY_DEV=1
 env NAV_PILOT_TELEMETRY_ENABLED=false
 rm $HOME/.config/opencode/opencode.json
 exec /bin/sh -c 'nav-pilot --client opencode -- run -p hei </dev/null'
 ! grep 'openTelemetry' $HOME/.config/opencode/opencode.json
 
+# A release benchmark overrides telemetry already enabled for either client.
+env NAV_PILOT_TELEMETRY_ENABLED=true
+env NAV_PILOT_E2E_VERSION=2026.12.03-120000-abcdef0
+env NAV_PILOT_BENCH_MANIFEST=$WORK/models.json
+env COPILOT_OTEL_ENABLED=true
+env OPENCODE_CONFIG_CONTENT={"experimental":{"openTelemetry":true}}
+rm $WORK/fake/otel-status
+exec /bin/sh -c 'nav-pilot --client copilot -- -p hei </dev/null'
+grep '^copilot-disabled$' $WORK/fake/otel-status
+rm $WORK/fake/otel-status
+exec /bin/sh -c 'nav-pilot --client opencode -- run -p hei </dev/null'
+grep '^opencode-disabled$' $WORK/fake/otel-status
+
 -- fake/cplt.sh --
-export -p > "$WORK/fake/cplt.env"
+case " $* " in
+  *' --agent copilot '*|*' --agent opencode '*)
+    status=clear
+    if [ -n "${OTEL_EXPORTER_OTLP_ENDPOINT:-}${OTEL_RESOURCE_ATTRIBUTES:-}${COPILOT_OTEL_ENABLED:-}${OPENCODE_CLIENT:-}" ]; then
+      status=configured
+    fi
+    case " $* " in
+      *' --agent copilot '*)
+        [ "${COPILOT_OTEL_ENABLED:-}" != false ] || status=copilot-disabled ;;
+      *' --agent opencode '*)
+        case "${OPENCODE_CONFIG_CONTENT:-}" in
+          *'"openTelemetry":false'*) status=opencode-disabled ;;
+        esac ;;
+    esac
+    printf '%s\n' "$status" > "$WORK/fake/otel-status" ;;
+esac
 -- existing.json --
 {
   "theme": "dark",

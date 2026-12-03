@@ -5,7 +5,15 @@ import (
 	"os"
 	"os/exec"
 	"testing"
+
+	telemetrypkg "github.com/navikt/copilot/cli/nav-pilot/internal/telemetry"
 )
+
+func enableDevTelemetry(t *testing.T) {
+	t.Helper()
+	telemetrypkg.SetDevOptIn(true)
+	t.Cleanup(func() { telemetrypkg.SetDevOptIn(false) })
+}
 
 type mockNetError struct{}
 
@@ -41,6 +49,7 @@ func TestClassifyError(t *testing.T) {
 func TestTelemetrySenderAllowed(t *testing.T) {
 	t.Setenv("DO_NOT_TRACK", "")
 	t.Setenv("NAV_PILOT_TELEMETRY_ENABLED", "true")
+	enableDevTelemetry(t)
 	t.Setenv(cpltSandboxEnvVar, "")
 	os.Unsetenv(cpltSandboxEnvVar)
 	if !telemetrySenderAllowed() {

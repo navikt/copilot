@@ -3,6 +3,7 @@ package telemetry
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -10,12 +11,14 @@ import (
 	"net/http/httptrace"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
 
+	"github.com/navikt/copilot/cli/nav-pilot/internal/artifacts"
 	colmetricpb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
 	metricpb "go.opentelemetry.io/proto/otlp/metrics/v1"
 	"google.golang.org/protobuf/proto"
@@ -66,14 +69,122 @@ const (
 	unsentMax = 5
 )
 
-// spoolDir is where exports wait to be sent; "" when there is no home.
-func spoolDir() string {
+func spoolRoot() string {
 	d, err := GetConfigDir()
 	if err != nil {
 		return ""
 	}
 	return filepath.Join(d, "telemetry-spool")
 }
+
+func spoolDir(root, version, endpoint string) string {
+	if root == "" {
+		return ""
+	}
+	build := "dev"
+	if artifacts.VersionParseable(version) {
+		build = "release"
+	}
+	return filepath.Join(root, fmt.Sprintf("%s-%x", build, sha256.Sum256([]byte(endpoint))))
+}
+
+func prepareTelemetrySpool(version string) (dir, endpoint string, err error) {
+	root := spoolRoot()
+	if !TelemetryEnabled() {
+		// Turned off: what an earlier run left unsent is not sent either.
+		if root != "" {
+			os.RemoveAll(root)
+		}
+		return "", "", nil
+	}
+	pruneSpool(root)
+	if !buildAllowsTelemetry(version, devTelemetryOptIn) {
+		return "", "", nil
+	}
+	endpoint, err = telemetryEndpoint()
+	if err != nil {
+		return "", "", err
+	}
+	dir = spoolDir(root, version, endpoint)
+	_, navOverride := os.LookupEnv("NAV_PILOT_TELEMETRY_ENDPOINT")
+	_, otelOverride := os.LookupEnv("OTEL_EXPORTER_OTLP_ENDPOINT")
+	if dir != "" && endpoint == defaultTelemetryEndpoint && !navOverride && !otelOverride && artifacts.VersionParseable(version) {
+		migrateLegacySpool(root, dir)
+	}
+	return dir, endpoint, nil
+}
+
+func migrateLegacySpool(root, dir string) {
+	entries, _ := os.ReadDir(root)
+	for _, entry := range entries {
+		if !entry.Type().IsRegular() || !strings.HasSuffix(entry.Name(), ".pb") {
+			continue
+		}
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return
+		}
+		os.Rename(filepath.Join(root, entry.Name()), filepath.Join(dir, entry.Name()))
+	}
+}
+
+func pruneSpool(root string) {
+	if root == "" {
+		return
+	}
+	type queuedFile struct {
+		path    string
+		modTime time.Time
+	}
+	var queued []queuedFile
+	cutoff := time.Now().Add(-spoolMaxAge)
+	collect := func(dir string, entries []os.DirEntry) {
+		for _, entry := range entries {
+			if !entry.Type().IsRegular() {
+				continue
+			}
+			name := entry.Name()
+			isPending := strings.HasSuffix(name, ".pb")
+			if !isPending && !strings.HasSuffix(name, ".pb.sending") && !strings.HasPrefix(name, ".tmp-") {
+				continue
+			}
+			info, err := entry.Info()
+			if err != nil {
+				continue
+			}
+			path := filepath.Join(dir, name)
+			if info.ModTime().Before(cutoff) {
+				os.Remove(path)
+			} else if isPending {
+				queued = append(queued, queuedFile{path: path, modTime: info.ModTime()})
+			}
+		}
+	}
+	entries, _ := os.ReadDir(root)
+	// Scan legacy files last so a concurrent migration cannot count one twice.
+	for _, entry := range entries {
+		if entry.IsDir() {
+			dir := filepath.Join(root, entry.Name())
+			files, _ := os.ReadDir(dir)
+			collect(dir, files)
+		}
+	}
+	collect(root, entries)
+	if len(queued) <= spoolMaxFiles {
+		return
+	}
+	slices.SortFunc(queued, func(a, b queuedFile) int {
+		if order := a.modTime.Compare(b.modTime); order != 0 {
+			return order
+		}
+		return strings.Compare(a.path, b.path)
+	})
+	for _, file := range queued[:len(queued)-spoolMaxFiles] {
+		os.Remove(file.path)
+	}
+}
+
+// Following a redirect could send an export to a different endpoint.
+func noTelemetryRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 // spoolTransport sends the exports while nav-pilot runs. Once exit is called
 // it writes them to the spool instead, and ends the one in flight.
@@ -254,6 +365,7 @@ func (s *spoolTransport) write(body []byte) {
 		return
 	}
 	s.wrote.Store(true)
+	pruneSpool(filepath.Dir(dir))
 }
 
 func accepted(req *http.Request) *http.Response {
@@ -266,14 +378,11 @@ func accepted(req *http.Request) *http.Response {
 
 // SendSpool is `nav-pilot __telemetry-send`: it sends the spool once, within
 // spoolSendTimeout, and returns. What it cannot send stays for the next run.
-func SendSpool() {
-	if !TelemetryEnabled() {
-		return
-	}
-	if dir := spoolDir(); dir != "" {
+func SendSpool(version string) {
+	if dir, endpoint, err := prepareTelemetrySpool(version); err == nil && dir != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), spoolSendTimeout)
 		defer cancel()
-		sendSpoolLocked(ctx, dir, telemetryEndpoint(), &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment}})
+		sendSpoolLocked(ctx, dir, endpoint, &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment}})
 	}
 }
 
@@ -314,41 +423,19 @@ func sendSpoolLocked(ctx context.Context, dir, endpoint string, client *http.Cli
 
 // sendSpool sends what earlier runs left in dir, oldest first, and removes
 // each file the collector took. It stops at the first network error: the
-// rest waits for the next run. Files past spoolMaxAge, and the oldest beyond
-// spoolMaxFiles, are removed unsent.
+// rest waits for the next run.
 func sendSpool(ctx context.Context, dir, endpoint string, client *http.Client) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
 	}
-	pb := 0
+	spoolClient := *client
+	spoolClient.CheckRedirect = noTelemetryRedirect
 	for _, e := range entries {
-		if strings.HasSuffix(e.Name(), ".pb") {
-			pb++
-		}
-	}
-	for _, e := range entries {
-		// The lock file's mtime never moves (flock and O_CREATE leave it),
-		// so the age prune would take it from under a holder.
-		if e.Name() == ".send.lock" {
+		if !e.Type().IsRegular() || !strings.HasSuffix(e.Name(), ".pb") {
 			continue
 		}
 		p := filepath.Join(dir, e.Name())
-		info, err := e.Info()
-		if err != nil {
-			continue
-		}
-		isPB := strings.HasSuffix(e.Name(), ".pb")
-		if time.Since(info.ModTime()) > spoolMaxAge || (isPB && pb > spoolMaxFiles) {
-			os.Remove(p)
-			if isPB {
-				pb--
-			}
-			continue
-		}
-		if !isPB {
-			continue
-		}
 		claimed, ok := claim(p)
 		if !ok {
 			continue // another sender has it
@@ -367,14 +454,14 @@ func sendSpool(ctx context.Context, dir, endpoint string, client *http.Client) {
 		// ponytail: body only, no headers, so OTEL_EXPORTER_OTLP_HEADERS or
 		// _COMPRESSION would not be repeated; nav-pilot sets neither.
 		req.Header.Set("Content-Type", "application/x-protobuf")
-		resp, err := client.Do(req)
+		resp, err := spoolClient.Do(req)
 		if err != nil {
 			os.Rename(claimed, p)
 			return
 		}
 		resp.Body.Close()
 		// A 4xx other than 429 will not be taken on a second try either.
-		if resp.StatusCode < 300 || (resp.StatusCode < 500 && resp.StatusCode != http.StatusTooManyRequests) {
+		if resp.StatusCode < 300 || (resp.StatusCode >= 400 && resp.StatusCode < 500 && resp.StatusCode != http.StatusTooManyRequests) {
 			os.Remove(claimed)
 		} else {
 			os.Rename(claimed, p)

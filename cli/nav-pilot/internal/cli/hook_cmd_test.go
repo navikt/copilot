@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/navikt/copilot/cli/nav-pilot/internal/hook"
 	"github.com/navikt/copilot/cli/nav-pilot/internal/source"
 )
 
@@ -200,6 +201,7 @@ func TestHookTelemetryReachesTheNextLaunch(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("DO_NOT_TRACK", "")
 	t.Setenv("NAV_PILOT_TELEMETRY_ENABLED", "")
+	enableDevTelemetry(t)
 	writeTestConfig(t, "version = 1\n")
 	for range 4 {
 		runHookCommand([]string{"loop-guard"}, strings.NewReader(loopPayload), io.Discard)
@@ -225,6 +227,32 @@ func TestHookTelemetryReachesTheNextLaunch(t *testing.T) {
 	}
 }
 
+func TestDevLaunchLeavesReleaseHookEvents(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		optIn bool
+	}{{name: "default"}, {name: "opted in", optIn: true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolatedConfig(t)
+			t.Setenv("DO_NOT_TRACK", "")
+			t.Setenv("NAV_PILOT_TELEMETRY_ENABLED", "true")
+			if tc.optIn {
+				enableDevTelemetry(t)
+			}
+			if err := hook.Spool(hookStateDir(), "release-session", false, []string{"loop_guard cycle"}); err != nil {
+				t.Fatal(err)
+			}
+			syncBuiltinHooks(ResolvedConfig{Client: "copilot"})
+			recordHookEvents()
+			var got []string
+			hook.DrainSpool(hookStateDir(), false, func(event []string) { got = append(got, strings.Join(event, " ")) })
+			if strings.Join(got, ",") != "loop_guard cycle" {
+				t.Fatalf("pending events = %q, want the release event", got)
+			}
+		})
+	}
+}
+
 func TestHookSpoolsNothingWhenOptedOut(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("DO_NOT_TRACK", "1")
@@ -232,7 +260,7 @@ func TestHookSpoolsNothingWhenOptedOut(t *testing.T) {
 	for range 4 {
 		runHookCommand([]string{"loop-guard"}, strings.NewReader(loopPayload), io.Discard)
 	}
-	if left, _ := filepath.Glob(filepath.Join(hookStateDir(), "*", "nav-pilot-hook-events")); len(left) != 0 {
+	if left, _ := filepath.Glob(filepath.Join(hookStateDir(), "*", "nav-pilot-hook-events*")); len(left) != 0 {
 		t.Errorf("DO_NOT_TRACK=1 and the hook still spooled: %v", left)
 	}
 }

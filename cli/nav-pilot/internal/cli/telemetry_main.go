@@ -10,7 +10,11 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	telemetrypkg "github.com/navikt/copilot/cli/nav-pilot/internal/telemetry"
 )
+
+func telemetryEnabled() bool { return telemetrypkg.BuildTelemetryEnabled(Version) }
 
 func telemetryMode() string {
 	if isInteractive() {

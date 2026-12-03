@@ -523,7 +523,7 @@ var openCodeMajor = providerpkg.OpenCodeMajor
 // The probe is the cached one the launch runs anyway, and it is skipped when
 // telemetry is off.
 func launchClientMajor(client string) string {
-	if client != "opencode" || !telemetrypkg.TelemetryEnabled() {
+	if client != "opencode" || !telemetryEnabled() {
 		return ""
 	}
 	return strconv.Itoa(openCodeMajor())
@@ -537,7 +537,7 @@ var knownCpltVersion = providerpkg.KnownVersion
 // No probe runs for it beyond FindCopilotCLI's own, which the launch runs
 // anyway, and none at all when telemetry is off.
 func launchSandbox() (sandbox, cpltVersion string) {
-	if !telemetrypkg.TelemetryEnabled() {
+	if !telemetryEnabled() {
 		return "", ""
 	}
 	p, name := findCopilotCLI()

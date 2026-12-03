@@ -21,10 +21,17 @@ import (
 
 const spoolName = "nav-pilot-hook-events"
 
+func spoolFileName(dev bool) string {
+	if dev {
+		return spoolName + "-dev"
+	}
+	return spoolName
+}
+
 // Spool appends lines to the session's spool file. Nothing to spool, or no
 // session id, is a no-op.
-func Spool(root, sessionID string, lines []string) error {
-	return appendSession(root, sessionID, spoolName, lines)
+func Spool(root, sessionID string, dev bool, lines []string) error {
+	return appendSession(root, sessionID, spoolFileName(dev), lines)
 }
 
 // ActionLogName is the action check's local log in the session's directory:
@@ -56,14 +63,14 @@ func appendSession(root, sessionID, name string, lines []string) error {
 	return err
 }
 
-// DrainSpool hands every spooled line under root to fn, split into fields, and
-// removes the files.
+// DrainSpool hands every spooled line for the build class under root to fn,
+// split into fields, and removes the files.
 //
 // ponytail: a hook appending while a drain renames loses at most that one line
 // to the renamed file, which is then read. Glob over every session directory
 // is a stat each, a few ms for a thousand sessions, paid once per launch.
-func DrainSpool(root string, fn func(fields []string)) {
-	paths, _ := filepath.Glob(filepath.Join(root, "*", spoolName))
+func DrainSpool(root string, dev bool, fn func(fields []string)) {
+	paths, _ := filepath.Glob(filepath.Join(root, "*", spoolFileName(dev)))
 	for _, p := range paths {
 		taken := p + ".draining"
 		if os.Rename(p, taken) != nil {
