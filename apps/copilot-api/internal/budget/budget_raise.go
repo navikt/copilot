@@ -184,6 +184,8 @@ type BudgetRaiseHandlers struct {
 	afterList    func()         // test hook: runs between the GitHub list and the reservation
 	midReserve   func()         // test hook: runs inside reserve, after budget_github is read
 	midReconcile func()         // test hook: runs inside reconcileUser's tx, after the version check
+
+	verifyRetryDelays []time.Duration
 }
 
 func newBudgetRaiseHandlers(cfg *config.Config, writer *budgetWriter, seats SeatLookup) (*BudgetRaiseHandlers, error) {
@@ -195,7 +197,8 @@ func newBudgetRaiseHandlers(cfg *config.Config, writer *budgetWriter, seats Seat
 		store: &budgetStore{dsn: cfg.BudgetDatabaseURL}, writer: writer, seats: seats,
 		mode: config.ParseBudgetWrites(cfg.BudgetWrites), defaultUSD: cfg.BudgetDefaultUSD, loc: loc,
 		open: cfg.BudgetRaisesOpen, testUsers: cfg.BudgetTestUsers, now: time.Now,
-		limiter: &loginLimiter{per: budgetRatePerMin, window: time.Minute, seen: map[string]*loginWindow{}},
+		limiter:           &loginLimiter{per: budgetRatePerMin, window: time.Minute, seen: map[string]*loginWindow{}},
+		verifyRetryDelays: []time.Duration{time.Second, 2 * time.Second, 4 * time.Second},
 	}
 	h.profiles = profile.NewHandlers(h.store.get, nil, func(login string) bool { return h.limiter.allow(login, h.now()) })
 	if writer != nil {
@@ -611,8 +614,8 @@ func (h *BudgetRaiseHandlers) raise(w http.ResponseWriter, r *http.Request, acto
 	final := "applied"
 	switch {
 	case err != nil && unknown:
-		// GitHub may hold a budget whose ID we did not store: stay pending,
-		// so the next raise reconciles (adopts) it instead of own_budget.
+		// GitHub may hold the budget even if we could not verify it or store its
+		// ID. Leave the raise pending so reconciliation can settle it later.
 		final = "pending"
 		slog.Error("Budget write outcome unknown, left pending", "github_status", ghStatus, "error", err)
 	case err != nil:
@@ -915,8 +918,8 @@ func (h *BudgetRaiseHandlers) write(ctx context.Context, pool *pgxpool.Pool, tar
 		return ownID, status, true, err
 	}
 	err = h.verify(ctx, target, ownID, plan.amount, expires)
-	// A read-back that could not be read is unknown; one that read a different
-	// budget is a known failure (the budget is recorded as ours either way).
+	// An unavailable read-back is unknown. A listed budget with different
+	// values is a known failure (the budget is recorded as ours either way).
 	return ownID, status, errors.Is(err, errReadBackUnavailable), err
 }
 
@@ -931,20 +934,34 @@ var errReadBackUnavailable = errors.New("budget read-back unavailable")
 
 // verify reads the budget back (chapter 7 step 5). The list is the only place
 // with expires_at, and a raise without our expiry would never end (R1).
+// GitHub's list can lag a successful write. Retry a missing ID within ctx,
+// then leave the outcome unknown for reconciliation if it still isn't listed.
 func (h *BudgetRaiseHandlers) verify(ctx context.Context, login, id string, amount int, expires time.Time) error {
-	list, _, err := h.writer.listUser(ctx, login)
-	if err != nil {
-		return errors.Join(errReadBackUnavailable, err)
-	}
-	for _, b := range list.Budgets {
-		if b.ID == id {
-			if matchesWrite(b, h.writer.budgetType, amount, expires) {
-				return nil
+	for attempt := 0; ; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return errors.Join(errReadBackUnavailable, err)
+		}
+		list, _, err := h.writer.listUser(ctx, login)
+		if err != nil {
+			return errors.Join(errReadBackUnavailable, err)
+		}
+		for _, b := range list.Budgets {
+			if b.ID == id {
+				if matchesWrite(b, h.writer.budgetType, amount, expires) {
+					return nil
+				}
+				return fmt.Errorf("budget %s read back as amount %v, expires %q, type %q, sku %q", id, b.Amount, b.ExpiresAt, b.BudgetType, b.SKU)
 			}
-			return fmt.Errorf("budget %s read back as amount %v, expires %q, type %q, sku %q", id, b.Amount, b.ExpiresAt, b.BudgetType, b.SKU)
+		}
+		if attempt == len(h.verifyRetryDelays) {
+			return fmt.Errorf("budget %s not listed after write: %w", id, errReadBackUnavailable)
+		}
+		select {
+		case <-ctx.Done():
+			return errors.Join(errReadBackUnavailable, ctx.Err())
+		case <-time.After(h.verifyRetryDelays[attempt]):
 		}
 	}
-	return fmt.Errorf("budget %s not listed after write", id)
 }
 
 // NewBudgetRaiseHandlersFromConfig builds the raise handlers. A missing token
