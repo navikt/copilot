@@ -58,7 +58,9 @@ func (d *Store) Seed(ctx context.Context, servers []model.Server, source string)
 // never touches an existing server: a row with the same namespace and name,
 // or the same registry name in any case, is skipped, whatever its status.
 // Routed servers are skipped too, since routes go through approval in
-// /fleet. It returns the registry names it imported.
+// /fleet. An existing published server with no registry data gets its
+// allowlist entry as a new published version (see fillRegistry). It returns
+// the registry names it added as new servers.
 func (d *Store) ImportMissing(ctx context.Context, servers []model.Server, source string) ([]string, error) {
 	var imported []string
 	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
@@ -66,16 +68,33 @@ func (d *Store) ImportMissing(ctx context.Context, servers []model.Server, sourc
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", LockKey); err != nil {
 			return err
 		}
+		var filled []string
 		for _, s := range servers {
-			if s.Route != nil || s.RegistryName == "" {
+			if s.RegistryName == "" || s.Registry == nil {
 				continue
 			}
 			var exists bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM servers WHERE (namespace = $1 AND name = $2) OR lower(registry_name) = lower($3))`,
-				s.Namespace, s.Name, s.RegistryName).Scan(&exists); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM servers WHERE namespace = $1 AND name = $2)`, s.Namespace, s.Name).Scan(&exists); err != nil {
 				return err
 			}
 			if exists {
+				ok, err := fillRegistry(ctx, tx, s)
+				if err != nil {
+					return err
+				}
+				if ok {
+					filled = append(filled, s.RegistryName)
+				}
+				continue
+			}
+			if s.Route != nil {
+				continue
+			}
+			var taken bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM servers WHERE lower(registry_name) = lower($1))`, s.RegistryName).Scan(&taken); err != nil {
+				return err
+			}
+			if taken {
 				continue
 			}
 			if err := insertSeeded(ctx, tx, s); err != nil {
@@ -83,12 +102,48 @@ func (d *Store) ImportMissing(ctx context.Context, servers []model.Server, sourc
 			}
 			imported = append(imported, s.RegistryName)
 		}
-		if len(imported) == 0 {
+		if len(imported) == 0 && len(filled) == 0 {
 			return nil
 		}
-		return InsertAudit(ctx, tx, AuditRow{Actor: "seed", Action: "seed_published", Detail: map[string]any{"source": source, "imported": imported}})
+		detail := map[string]any{"source": source, "imported": imported}
+		if len(filled) > 0 {
+			detail["registryFilled"] = filled
+		}
+		return InsertAudit(ctx, tx, AuditRow{Actor: "seed", Action: "seed_published", Detail: detail})
 	})
 	return imported, err
+}
+
+// fillRegistry gives a published server that has no registry data a new
+// published version carrying s's registry entry, with the route fields copied
+// from the version it replaces (history and audit stay intact). It does
+// nothing when the server is not published, has a pending change, already has
+// a registry name or registry data in the published version, or another
+// server holds the registry name in any case: team data always wins.
+func fillRegistry(ctx context.Context, tx pgx.Tx, s model.Server) (bool, error) {
+	var cur, next int
+	err := tx.QueryRow(ctx, `SELECT s.published_version, (SELECT max(version) + 1 FROM server_versions WHERE namespace = s.namespace AND name = s.name)
+		FROM servers s JOIN server_versions v ON v.namespace = s.namespace AND v.name = s.name AND v.version = s.published_version
+		WHERE s.namespace = $1 AND s.name = $2 AND s.status = 'published' AND s.pending_version IS NULL
+		  AND s.registry_name IS NULL AND v.registry IS NULL
+		  AND NOT EXISTS (SELECT 1 FROM servers o WHERE lower(o.registry_name) = lower($3))
+		FOR UPDATE OF s`, s.Namespace, s.Name, s.RegistryName).Scan(&cur, &next)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO server_versions (namespace, name, version, registry, route_path, target, upstream_url, enabled, tools, submitted_by, published_at, approved_via)
+		SELECT namespace, name, $3, $4::jsonb, route_path, target, upstream_url, enabled, tools, 'seed', now(), 'seed'
+		FROM server_versions WHERE namespace = $1 AND name = $2 AND version = $5`, s.Namespace, s.Name, next, string(s.Registry), cur); err != nil {
+		return false, fmt.Errorf("insert version %s: %w", s.Key(), err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE servers SET published_version = $3, registry_name = $4, updated_at = now() WHERE namespace = $1 AND name = $2`,
+		s.Namespace, s.Name, next, s.RegistryName); err != nil {
+		return false, fmt.Errorf("publish %s: %w", s.Key(), err)
+	}
+	return true, nil
 }
 
 // insertSeeded writes s as published version 1, submitted and approved by the seed.
