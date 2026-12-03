@@ -88,6 +88,10 @@ export function ArticleChart({ spec, lang }: { spec: ArticleChartSpec; lang: New
             onFocus={() => showPoint(point.current)}
             onBlur={() => showPoint(null)}
             onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                showPoint(null);
+                return;
+              }
               if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
               event.preventDefault();
               const next = point.current + (event.key === "ArrowLeft" ? -1 : 1);

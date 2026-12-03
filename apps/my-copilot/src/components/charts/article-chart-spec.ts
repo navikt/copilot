@@ -12,6 +12,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export function parseArticleChart(text: string): ArticleChartSpec | null {
+  if (text.length > 20_000) return null;
+
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -24,13 +26,17 @@ export function parseArticleChart(text: string): ArticleChartSpec | null {
   if (
     (type !== "bar" && type !== "line") ||
     typeof title !== "string" ||
+    !title.trim() ||
     (unit !== undefined && typeof unit !== "string") ||
     (source !== undefined && typeof source !== "string") ||
     !Array.isArray(labels) ||
     !labels.length ||
-    !labels.every((label) => typeof label === "string") ||
+    labels.length > 60 ||
     !Array.isArray(series) ||
-    !series.length
+    !series.length ||
+    series.length > 8 ||
+    labels.length * series.length > 400 ||
+    !labels.every((label) => typeof label === "string" && label.trim())
   ) {
     return null;
   }
@@ -41,6 +47,7 @@ export function parseArticleChart(text: string): ArticleChartSpec | null {
     const { label, data } = entry;
     if (
       typeof label !== "string" ||
+      !label.trim() ||
       !Array.isArray(data) ||
       data.length !== labels.length ||
       !data.every(Number.isFinite)
