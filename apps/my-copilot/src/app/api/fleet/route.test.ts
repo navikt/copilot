@@ -460,7 +460,7 @@ describe("POST /api/fleet", () => {
     expect(await post400([{ url: 42 }])).toBe(400);
     expect(fetch).not.toHaveBeenCalled();
     fetch.mockResolvedValueOnce(Response.json(current));
-    expect(await post400([{ url: "http://localhost:3000/mcp" }])).toBe(400);
+    expect(await post400([{ url: "HTTP://localhost:3000/mcp" }])).toBe(400);
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
