@@ -75,9 +75,8 @@ kubectl get pod {pod} -n {namespace} \
   -o jsonpath='{range .spec.containers[0].env[*]}{.name}={.value}{"\n"}{end}' \
   | grep -E 'AZURE|TOKEN_X|IDPORTEN|MASKINPORTEN'
 
-# Sjekk at JWKS-endpoint er tilgjengelig
-kubectl exec -n {namespace} {pod} -- \
-  wget -qO- --timeout=5 "$AZURE_OPENID_CONFIG_JWKS_URI" 2>&1 | head -1
+# Check that the JWKS endpoint is reachable (from your own machine; the image usually has no wget)
+curl -s --max-time 5 https://login.microsoftonline.com/{tenant}/discovery/v2.0/keys | head -c 200
 ```
 
 ### Sjekk accessPolicy
