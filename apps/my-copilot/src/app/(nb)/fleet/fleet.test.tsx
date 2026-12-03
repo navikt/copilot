@@ -757,37 +757,48 @@ describe("/fleet", () => {
   const serverPath = `${API}/namespaces/team-a/mcpservers/docs`;
 
   it("lists every version newest first, with its status and only eligible rollback buttons", async () => {
+    const active = server();
     stub({
-      ...versions([
-        { at: T, actor: { name: "A1" }, action: "revoked", generation: 7 },
-        { at: T, actor: { name: "A1" }, action: "rolled_back", generation: 6 },
-      ]),
+      [serverPath]: {
+        ...active,
+        status: { ...active.status, publishedGeneration: 5, pending: { ...active.status.pending, generation: 6 } },
+      },
       [`${serverPath}/generations/4`]: {
         spec: { allowedTools: ["importert_verktøy"] },
         status: { submittedBy: { name: "seed" } },
       },
-      [`${serverPath}/generations/5`]: { spec: {}, status: { submittedBy: { name: "A123456" } } },
+      [`${serverPath}/generations/3`]: { spec: {}, status: { submittedBy: { name: "A123456" } } },
+      [`${serverPath}/generations/2`]: { spec: {}, status: { approvedAt: T } },
+      [`${serverPath}/history`]: {
+        items: [
+          { at: T, actor: { name: "A1" }, action: "revoked", generation: 8 },
+          { at: T, actor: { name: "A1" }, action: "rolled_back", generation: 7 },
+          { at: T, actor: { name: "A1" }, action: "approved_published", generation: 5 },
+          { at: T, actor: { name: "A1" }, action: "draft_submitted", generation: 3 },
+        ],
+      },
     });
     render(await ServerPage(params("team-a", "docs")));
     const list = screen.getByRole("list", { name: "Versjoner" });
     const rows = within(list).getAllByRole("listitem");
     expect(rows.map((row) => within(row).getByRole("heading").textContent)).toEqual([
-      "Versjon 7 Avpublisert",
-      "Versjon 6 Publisert tidligere",
-      "Versjon 5 Aldri publisert",
+      "Versjon 8 Avpublisert",
+      "Versjon 7 Publisert tidligere",
+      "Versjon 6 Venter på godkjenning",
+      "Versjon 5 I bruk",
       "Versjon 4 Fra importen",
-      "Versjon 3 Venter på godkjenning",
-      "Versjon 2 I bruk",
-      "Versjon 1 Publisert tidligere",
+      "Versjon 3 Aldri publisert",
+      "Versjon 2 Publisert tidligere",
+      "Versjon 1 Ukjent status",
     ]);
-    expect(rows[5]).toHaveTextContent("Godkjent og publisert");
+    expect(rows[3]).toHaveTextContent("Godkjent og publisert");
     expect(within(list).getAllByRole("button", { name: "Bruk denne versjonen" })).toEqual([
       within(rows[6]).getByRole("button", { name: "Bruk denne versjonen" }),
     ]);
-    const expandImport = within(rows[3]).getByRole("button", { expanded: false });
+    const expandImport = within(rows[4]).getByRole("button", { expanded: false });
     fireEvent.click(expandImport);
     expect(expandImport).toHaveAttribute("aria-expanded", "true");
-    expect(within(rows[3]).getByText("importert_verktøy")).toBeVisible();
+    expect(within(rows[4]).getByText("importert_verktøy")).toBeVisible();
   });
 
   it("never offers rollback to a revoked version, on a revoked server or outside the owner team", async () => {
@@ -804,19 +815,82 @@ describe("/fleet", () => {
     expect(screen.queryByRole("button", { name: "Bruk denne versjonen" })).toBeNull();
   });
 
-  it("caps generation reads at 50 and keeps newer versions from the history", async () => {
-    stub(versions([{ at: T, actor: { name: "A1" }, action: "draft_submitted", generation: 52 }]));
+  it("requests and lists the newest 50 generations plus the older published and pending versions", async () => {
+    stub(versions([{ at: T, actor: { name: "A1" }, action: "draft_submitted", generation: 55 }]));
+    render(await ServerPage(params("team-a", "docs")));
+    const newest = Array.from({ length: 50 }, (_, i) => 55 - i);
+    const requests = vi
+      .mocked(fetch)
+      .mock.calls.map(([url]) => String(url))
+      .filter((url) => url.includes("/generations/"));
+    expect(requests).toEqual([...newest, 2, 3].map((n) => `http://fc${serverPath}/generations/${n}`));
+    expect(screen.getByText("Viser de 50 nyeste versjonene og versjonen i bruk.")).toBeVisible();
+    const list = screen.getByRole("list", { name: "Versjoner" });
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows.map((row) => row.querySelector("h3")?.textContent)).toEqual([
+      ...newest.map((n) => `Versjon ${n} Ukjent status`),
+      "Versjon 3 Venter på godkjenning",
+      "Versjon 2 I bruk",
+    ]);
+    fireEvent.click(within(rows[0]).getByRole("button", { expanded: false }));
+    expect(within(rows[0]).getByText("Vi fikk ikke hentet innholdet i denne versjonen.")).toBeVisible();
+  });
+
+  it("starts at metadata.generation when it is higher than the history and dedupes published and pending", async () => {
+    const active = server();
+    stub({ ...versions(), [serverPath]: { ...active, metadata: { ...active.metadata, generation: 5 } } });
     render(await ServerPage(params("team-a", "docs")));
     const requests = vi
       .mocked(fetch)
       .mock.calls.map(([url]) => String(url))
       .filter((url) => url.includes("/generations/"));
-    expect(requests).toEqual(Array.from({ length: 50 }, (_, i) => `http://fc${serverPath}/generations/${i + 1}`));
-    const list = screen.getByRole("list", { name: "Versjoner" });
-    const rows = within(list).getAllByRole("listitem");
-    expect(rows).toHaveLength(52);
-    expect(rows[0]).toHaveTextContent("Versjon 52 Aldri publisert");
-    expect(rows[1]).toHaveTextContent("Versjon 51 Ukjent status");
+    expect(requests).toEqual([5, 4, 3, 2, 1].map((n) => `http://fc${serverPath}/generations/${n}`));
+    expect(screen.getByRole("heading", { name: "Versjon 5 Ukjent status" })).toBeVisible();
+    expect(screen.queryByText("Viser de 50 nyeste versjonene og versjonen i bruk.")).not.toBeInTheDocument();
+  });
+
+  it("recognizes an approved snapshot as previously published with an empty history", async () => {
+    stub({
+      [`${serverPath}/history`]: { items: [] },
+      [`${serverPath}/generations/1`]: { spec: {}, status: { submittedBy: { name: "A1" }, approvedAt: T } },
+    });
+    render(await ServerPage(params("team-a", "docs")));
+    const row = screen.getByRole("heading", { name: "Versjon 1 Publisert tidligere" }).closest("li")!;
+    expect(within(row).getByRole("button", { name: "Bruk denne versjonen" })).toBeVisible();
+  });
+
+  it("shows an expired pending version as requiring resubmission", async () => {
+    const active = server();
+    stub({
+      [serverPath]: {
+        ...active,
+        status: { ...active.status, pending: { ...active.status.pending, expiresAt: "2000-01-01T00:00:00Z" } },
+      },
+    });
+    render(await ServerPage(params("team-a", "docs")));
+    expect(screen.getByRole("heading", { name: "Versjon 3 Utløpt, må sendes inn på nytt" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Versjon 3 Venter på godkjenning" })).not.toBeInTheDocument();
+  });
+
+  it("shows effective risk changes in the rollback diff when allowed tools are unchanged", async () => {
+    const allowedTools = ["search", "constructor"];
+    stub({
+      ...versions(),
+      [serverPath]: { ...server(), spec: { allowedTools, defaultRisk: "read" } },
+      [`${serverPath}/generations/1`]: { spec: { allowedTools, toolRisk: { search: "propose" } }, status: {} },
+    });
+    render(await ServerPage(params("team-a", "docs")));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Bruk denne versjonen" })));
+    const dialog = within(screen.getByRole("dialog", { name: "Bruke versjon 1 igjen?" }));
+    const diff = within(dialog.getByRole("table", { name: /Forskjellen mellom versjonen/ }));
+    const row = diff.getByRole("rowheader", { name: "Risikonivå" }).closest("tr")!;
+    expect(
+      within(row)
+        .getAllByRole("cell")
+        .map((cell) => cell.textContent)
+    ).toEqual(["search (Leser), constructor (Leser)", "search (Foreslår), constructor (Utfører)"]);
+    const tools = diff.getByRole("rowheader", { name: "Verktøy" }).closest("tr")!;
+    expect(within(tools).queryByText(/^[+−]/)).not.toBeInTheDocument();
   });
 
   it("shows the rollback diff and submits only the identifiers, generations and reason", async () => {

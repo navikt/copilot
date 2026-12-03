@@ -28,19 +28,20 @@ import { ExternalLinkIcon } from "@navikt/aksel-icons";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { actorName, hasCondition } from "@/lib/fleet-names";
-import type { AgentProfile, AuditEvent, MCPServer, MCPServerSpec } from "@/lib/fleet-control";
+import type { AgentProfile, AuditEvent, Generation, MCPServer, MCPServerSpec } from "@/lib/fleet-control";
+import { levels, riskLabel } from "@/lib/fleet-wizard";
 import { APPROVAL_RULE, APPROVER, CHANGE_RULE, ownVersionText, waitingText } from "@/lib/fleet-approval";
 import { ACTIONS, ActionError, ConfirmForm, FleetTable, SubmittedAlert, linkClass, useFleetPost } from "./fleet-ui";
 import { categoryLabel, date, serverShortNext } from "./fleet-status";
 import { Initials, WaitingForAccess } from "./inbox";
 import { AccessPolicy } from "./server-form";
 
-type Generation = { spec?: MCPServerSpec; submitted: boolean } | null;
-
 export function ServerDetail({
   server,
   events,
-  generations = [],
+  generations = {},
+  versionsTruncated = false,
+  pendingExpired = false,
   me,
   myName,
   owner = false,
@@ -52,7 +53,9 @@ export function ServerDetail({
 }: {
   server: MCPServer;
   events: AuditEvent[];
-  generations?: Generation[];
+  generations?: Record<number, Generation>;
+  versionsTruncated?: boolean;
+  pendingExpired?: boolean;
   submitted?: boolean;
   me?: string;
   /** The signed-in person's name from the login token, for the initials. */
@@ -141,7 +144,14 @@ export function ServerDetail({
           <AccessPolicy app={(server.status.pending?.spec ?? server.spec)?.upstream?.app} />
         </VStack>
       ) : null}
-      <Versions server={server} events={events} generations={generations} owner={owner} />
+      <Versions
+        server={server}
+        events={events}
+        generations={generations}
+        versionsTruncated={versionsTruncated}
+        pendingExpired={pendingExpired}
+        owner={owner}
+      />
       {agentsFailed ? (
         <Alert variant="warning" size="small">
           Vi fikk ikke hentet agentprofilene som venter på tilgang. Last inn siden på nytt.
@@ -224,6 +234,7 @@ const specRows = (s?: MCPServerSpec): [string, string][] => [
   ["App", s?.upstream?.app ?? "–"],
   ["Adresse til appen", s?.upstream?.url ?? "–"],
   ["Verktøy", s?.allowedTools?.join(", ") || "–"],
+  ["Risikonivå", (s && [...levels(s)].map(([tool, risk]) => `${tool} (${riskLabel(risk)})`).join(", ")) || "–"],
   ["Registeroppføring", s?.registry ? s.registry.name || "Ja" : "–"],
   ["Versjon i registeret", s?.registry?.version ?? "–"],
   [
@@ -531,33 +542,36 @@ function Versions({
   server,
   events,
   generations,
+  versionsTruncated,
+  pendingExpired,
   owner,
 }: {
   server: MCPServer;
   events: AuditEvent[];
-  generations: Generation[];
+  generations: Record<number, Generation>;
+  versionsTruncated: boolean;
+  pendingExpired: boolean;
   owner: boolean;
 }) {
   const { publishedGeneration, pending } = server.status;
   const isRevoked = hasCondition(server, "Revoked");
   const current = hasCondition(server, "Published") && !isRevoked ? publishedGeneration : undefined;
   const rolledBack = events.find((e) => e.action === "rolled_back");
-  const last = events.reduce(
-    (max, event) => Math.max(max, event.generation ?? 0),
-    Math.max(generations.length, publishedGeneration ?? 0, pending?.generation ?? 0)
-  );
+  const requested = Object.keys(generations)
+    .map(Number)
+    .sort((a, b) => b - a);
   return (
     <VStack gap="space-8">
       <Heading level="2" size="medium">
         Versjoner
       </Heading>
-      {last === 0 ? (
+      {versionsTruncated && <BodyShort>Viser de 50 nyeste versjonene og versjonen i bruk.</BodyShort>}
+      {requested.length === 0 ? (
         <BodyShort>Ingen versjon er publisert ennå.</BodyShort>
       ) : (
         <VStack as="ul" aria-label="Versjoner" gap="space-12">
-          {Array.from({ length: last }, (_, i) => {
-            const generation = last - i;
-            const snapshot = generations[generation - 1];
+          {requested.map((generation) => {
+            const snapshot = generations[generation];
             const history = events.filter((event) => event.generation === generation);
             const publication = history.find((event) =>
               ["approved_published", "auto_published"].includes(event.action)
@@ -565,22 +579,21 @@ function Versions({
             const rollback = history.find((event) => event.action === "rolled_back");
             const revoked =
               history.some((event) => event.action === "revoked") || (isRevoked && generation === publishedGeneration);
-            const published = publication ?? rollback;
-            const event = published ?? history.find((event) => event.action === "draft_submitted");
+            const publishedEvent = publication ?? rollback;
+            const published = !!publishedEvent || snapshot?.approved;
+            const event = publishedEvent ?? history.find((event) => event.action === "draft_submitted");
             const inUse = generation === current;
             const waiting = generation === pending?.generation;
             const reused = inUse && rolledBack?.generation === generation ? rolledBack : undefined;
-            const submitted =
-              snapshot?.submitted ||
-              history.some((event) => event.action === "draft_submitted" || event.action === "approval_expired");
             let status = "Ukjent status";
             if (revoked) status = "Avpublisert";
             else if (inUse) status = "I bruk";
+            else if (waiting && pendingExpired) status = "Utløpt, må sendes inn på nytt";
             else if (waiting) status = "Venter på godkjenning";
             else if (published) status = "Publisert tidligere";
-            else if (submitted) status = "Aldri publisert";
-            else if (history.some((event) => event.action === "seed_published") || (snapshot && history.length === 0))
+            else if (snapshot?.imported || history.some((event) => event.action === "seed_published"))
               status = "Fra importen";
+            else if (snapshot?.submitted) status = "Aldri publisert";
             const title = `Versjon ${generation}`;
 
             return (
