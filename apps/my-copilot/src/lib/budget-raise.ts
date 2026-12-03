@@ -133,3 +133,16 @@ export function raisesLeft(b: Budget | undefined, o: BudgetOptions): number | nu
 }
 
 export const usd = (n: number) => `${Math.round(n).toLocaleString("nb-NO")} USD`;
+
+export type Loaded<T> = { data: T } | { error: string };
+
+/** GET a budget endpoint; never throws, so a caller can fail open on { error }. */
+export async function load<T>(url: string): Promise<Loaded<T>> {
+  try {
+    const res = await fetch(url, { cache: "no-store" });
+    const body = await res.json().catch(() => ({}));
+    return res.ok ? { data: body as T } : { error: (body as { error?: string }).error ?? "failed" };
+  } catch {
+    return { error: "failed" };
+  }
+}

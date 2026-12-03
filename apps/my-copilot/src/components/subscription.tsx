@@ -19,6 +19,9 @@ import { User } from "@/lib/auth";
 import { formatNumber } from "@/lib/format";
 import { chartBoxClass } from "@/lib/chart-utils";
 import type { UserMetricsSummary, DailyCredits } from "@/lib/types";
+import { type BudgetOptions, type BudgetProfile, load } from "@/lib/budget-raise";
+import { Message } from "@/components/form-feedback";
+import { ProfileFields } from "@/components/profile-fields";
 import dynamic from "next/dynamic";
 
 // "AI" stays in the AI credit wording: AI credits is GitHub's name for the billing unit. Other Norwegian text says KI.
@@ -99,6 +102,53 @@ const SubscriptionActionButton: React.FC<{
     <Button variant={buttonColor} onClick={onClick} disabled={disabled || isLoading} loading={isLoading}>
       {buttonText}
     </Button>
+  );
+};
+
+const PROFILE_PURPOSE =
+  "Vi bruker svarene samlet, til å forstå hvordan Copilot brukes – ikke til å vurdere deg eller teamet ditt.";
+
+/**
+ * The shared profile is voluntary (#3225): an optional step before activation, a nudge for seat holders
+ * without one. It loads on its own and renders nothing if options or profile fail, so the seat UI never
+ * waits for or depends on the profile store.
+ */
+const SeatProfile: React.FC<{ hasSeat: boolean }> = ({ hasSeat }) => {
+  const [data, setData] = useState<{ options: BudgetOptions; profile: BudgetProfile } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([load<BudgetOptions>("/api/budget/options"), load<BudgetProfile>("/api/budget/profile")]).then(
+      ([o, p]) => {
+        if (!cancelled && "data" in o && "data" in p && !p.data.exists) setData({ options: o.data, profile: p.data });
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (!data) return null;
+  const fields = <ProfileFields options={data.options} profile={data.profile} />;
+
+  if (hasSeat) {
+    return (
+      <VStack gap="space-8">
+        <Message status="announcement" title="Fortell oss rolle og team">
+          Det er frivillig. {PROFILE_PURPOSE}
+        </Message>
+        {fields}
+      </VStack>
+    );
+  }
+  return (
+    <VStack gap="space-8">
+      <Heading size="xsmall" level="4">
+        Valgfritt: fortell oss rolle og team
+      </Heading>
+      <BodyShort size="small">{PROFILE_PURPOSE} Du kan aktivere Copilot uten å svare.</BodyShort>
+      {fields}
+    </VStack>
   );
 };
 
@@ -372,6 +422,7 @@ const SubscriptionDetails: React.FC<{ user: User; showGroups?: boolean }> = ({ u
                     {mutationError}
                   </Alert>
                 )}
+                {!subscription.pending_cancellation_date && <SeatProfile hasSeat={!!subscription.updated_at} />}
               </VStack>
             ) : (
               <VStack gap="space-4">
@@ -387,6 +438,7 @@ const SubscriptionDetails: React.FC<{ user: User; showGroups?: boolean }> = ({ u
                     {mutationError}
                   </Alert>
                 )}
+                <SeatProfile hasSeat={false} />
               </VStack>
             )}
           </Box>
