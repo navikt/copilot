@@ -550,10 +550,15 @@ export function ConfirmForm({
           {confirm}
         </Button>
       </VStack>
-      <Modal open={open} onClose={() => setOpen(false)} header={{ heading }} width="small">
+      <Modal
+        open={open}
+        onClose={() => setOpen(false)}
+        header={{ heading }}
+        width={typeof question === "string" ? "small" : "medium"}
+      >
         <Modal.Body>
           <VStack gap="space-16">
-            <BodyLong>{question}</BodyLong>
+            {typeof question === "string" ? <BodyLong>{question}</BodyLong> : question}
             {fields?.(id)}
           </VStack>
         </Modal.Body>

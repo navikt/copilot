@@ -50,6 +50,9 @@ export type MCPServer = {
   status: {
     publishedGeneration?: number;
     route?: { path: string };
+    submittedBy?: Actor;
+    approvedBy?: Actor;
+    approvedAt?: string;
     // spec and contentHash are for the owner team only; approval sends contentHash back.
     pending?: {
       generation: number;
@@ -62,6 +65,8 @@ export type MCPServer = {
     conditions?: Condition[];
   };
 };
+
+export type Generation = { spec?: MCPServerSpec; submitted: boolean; approved: boolean; imported: boolean } | null;
 
 export type AgentProfileSpec = {
   identity: { app: string; cluster: string; entraClientID: string };
@@ -271,6 +276,8 @@ export const fleetApi = {
   allServers: () => fleetGet<List<MCPServer>>(`${API}/mcpservers?all=true`),
   servers: (namespace: string) => fleetGet<List<MCPServer>>(`${ns(namespace)}/mcpservers`),
   server: (namespace: string, name: string) => fleetGet<MCPServer>(`${ns(namespace)}/mcpservers/${seg(name)}`),
+  serverGeneration: (namespace: string, name: string, n: number) =>
+    fleetGet<MCPServer>(`${ns(namespace)}/mcpservers/${seg(name)}/generations/${n}`),
   catalog: () => fleetGet<List<CatalogEntry>>(`${API}/mcpservercatalogentries`),
   catalogEntry: (namespace: string, name: string) =>
     fleetGet<CatalogEntry>(`${ns(namespace)}/mcpservercatalogentries/${seg(name)}`),

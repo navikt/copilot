@@ -306,9 +306,11 @@ export function mergeDiscovered(tools: WizardTool[], found: DiscoveredTool[]): W
 export type SpecChange = { text: string; approval: boolean };
 
 /** Each tool's level as fleet-control resolves it: toolRisk, else defaultRisk, else write. */
-const levels = (s: MCPServerSpec) =>
-  new Map((s.allowedTools ?? []).map((t) => [t, s.toolRisk?.[t] ?? (s.defaultRisk || "write")]));
-const label = (r: string) => (isRisk(r) ? RISK_LABEL[r] : r);
+export const levels = (s: MCPServerSpec) => {
+  const overrides = new Map(Object.entries(s.toolRisk ?? {}));
+  return new Map((s.allowedTools ?? []).map((t) => [t, overrides.get(t) ?? (s.defaultRisk || "write")]));
+};
+export const riskLabel = (r: string) => (isRisk(r) ? RISK_LABEL[r] : r);
 const dataLabel = (c?: string) => (c && DATA_LABEL[c]?.[0]) || c || "ingen";
 
 /**
@@ -325,8 +327,8 @@ export function specChanges(published: MCPServerSpec | undefined, next: MCPServe
   const [pl, nl] = [levels(published), levels(next)];
   for (const [t, r] of nl) {
     const old = pl.get(t);
-    if (old === undefined) out.push({ text: `Nytt verktøy: ${t} (${label(r)})`, approval: true });
-    else if (old !== r) out.push({ text: `${t}: ${label(old)} til ${label(r)}`, approval: true });
+    if (old === undefined) out.push({ text: `Nytt verktøy: ${t} (${riskLabel(r)})`, approval: true });
+    else if (old !== r) out.push({ text: `${t}: ${riskLabel(old)} til ${riskLabel(r)}`, approval: true });
   }
   for (const t of pl.keys()) if (!nl.has(t)) out.push({ text: `Fjernet verktøy: ${t}`, approval: false });
   if ((published.dataCategory ?? "") !== (next.dataCategory ?? ""))
