@@ -389,8 +389,8 @@ func TestBudgetOnBehalfOf(t *testing.T) {
 			}
 		})
 	}
-	if strings.Contains(logs.String(), "github_username") {
-		t.Error("budget requests must not log the resolved username")
+	if !strings.Contains(logs.String(), "intermediary_azp") {
+		t.Error("an X-On-Behalf-Of budget read must leave the audit line")
 	}
 }
 

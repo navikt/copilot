@@ -28,7 +28,7 @@ korte svar når du øker.
 ## Gjør dette
 
 1. Gjør ingenting hvis du bruker mindre enn 150 USD i måneden.
-2. Kjør `nav-pilot budget` for å se budsjettet ditt og lenken til budsjettsiden. Med `nav-pilot budget log` ser du årets påfyll.
+2. Kjør `nav-pilot budget` for å se budsjettet ditt og lenken til budsjettsiden.
 3. Går budsjettet tomt, øk det på `/min-side/budsjett` på ki-utvikling.nav.no.
 4. Spørsmål: [#ki-produktutvikling-diskusjon](https://nav-it.slack.com/archives/C0ASJSZK8P8) på Slack.
 
