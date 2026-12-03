@@ -62,6 +62,12 @@ export default function FleetFaqPage() {
           .
         </BodyLong>
         <BodyLong>
+          I prod godkjenner team copilot endringer som gir mer tilgang, og serveren når GitHub Copilot gjennom
+          registeret på mcp-registry.nav.no. I dev blir nye versjoner publisert med en gang, uten godkjenning. Dev er
+          bare for testing med klienter som ikke sjekker registeret: dev-miljøet er ikke i registeret, så GitHub Copilot
+          kan ikke bruke det.
+        </BodyLong>
+        <BodyLong>
           Adressen må peke på appen i teamets eget navnerom:{" "}
           <code className={code}>http://&lt;app&gt;.&lt;namespace&gt;</code> eller{" "}
           <code className={code}>http://&lt;app&gt;.&lt;namespace&gt;.svc.cluster.local</code>. En ingress godtas ikke.
