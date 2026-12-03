@@ -110,7 +110,7 @@ func (h *BudgetRaiseHandlers) handleAdminRaises(w http.ResponseWriter, r *http.R
 	}
 	stale, alert := budgetPendingStale.String(), budgetPendingAlertAge.String()
 
-	// Key figures cover the whole month, not the filters. Sums count applied only.
+	// Key figures cover the whole month, not the filters.
 	summary := struct {
 		ByStatus      map[string]int `json:"byStatus"`
 		AppliedUsers  int            `json:"appliedUsers"`
@@ -139,7 +139,7 @@ func (h *BudgetRaiseHandlers) handleAdminRaises(w http.ResponseWriter, r *http.R
 		dbUnavailable(w, err)
 		return
 	}
-	if err := pool.QueryRow(r.Context(), "SELECT count(DISTINCT github_login), COALESCE(sum(amount_usd), 0) FROM budget_raises WHERE month = $1::date AND status = 'applied'", month).
+	if err := pool.QueryRow(r.Context(), "SELECT count(DISTINCT github_login), COALESCE(sum(amount_usd), 0) FROM budget_raises WHERE month = $1::date AND status IN ('applied', 'expired')", month).
 		Scan(&summary.AppliedUsers, &summary.AppliedSumUSD); err != nil {
 		dbUnavailable(w, err)
 		return
