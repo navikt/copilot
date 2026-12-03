@@ -68,7 +68,7 @@ export const REASON_TEXT: Record<string, ((c: ReasonContext) => string) | null> 
   ProfileRevoked: null,
   ReasonRequired: null,
   RegistryNameNotYours: null,
-  RegistryNameTaken: null,
+  RegistryNameTaken: () => "Registernavnet er allerede i bruk av en annen MCP-server.",
   RollbackRevoked: () =>
     "MCP-serveren er avpublisert. Bruk «Publiser igjen» og send inn en ny versjon. Den må godkjennes av team copilot.",
   RollbackTargetNotApproved: (c) =>
@@ -79,7 +79,7 @@ export const REASON_TEXT: Record<string, ((c: ReasonContext) => string) | null> 
   SelfApproval: (c) => `Du sendte inn agentprofilen selv. En annen på ${c.team} må gi tilgang.`,
   ServerRevoked: null,
   ServiceUnavailable: null,
-  StaleResourceVersion: null,
+  StaleResourceVersion: () => "Noen andre har endret dette. Last inn siden på nytt.",
   SubmitterNotPerson: (c) =>
     `Ingen person sendte inn versjon ${c.generation}. Noen på ${c.team} må sende den inn på nytt.`,
   UnknownClient: null,
