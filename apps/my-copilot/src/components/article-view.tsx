@@ -6,6 +6,8 @@ import remarkGfm from "remark-gfm";
 import { ArrowLeftIcon } from "@navikt/aksel-icons";
 import { formatDate } from "@/lib/format";
 import { ScrollRegion } from "@/components/scroll-region";
+import { ArticleChart } from "@/components/charts/ArticleChart";
+import { parseArticleChart } from "@/components/charts/article-chart-spec";
 
 const markdownComponents = (lang: NewsLang): Components => ({
   // No article has used an image before this one, so react-markdown's bare <img>
@@ -32,7 +34,17 @@ const markdownComponents = (lang: NewsLang): Components => ({
   ul: ({ children }) => <ul>{children}</ul>,
   ol: ({ children }) => <ol>{children}</ol>,
   li: ({ children }) => <li>{children}</li>,
-  pre: ({ children }) => <pre>{children}</pre>,
+  pre: ({ children, node }) => {
+    const code = node?.children[0];
+    if (code?.type === "element" && code.tagName === "code" && Array.isArray(code.properties.className)) {
+      const body = code.children[0];
+      if (code.properties.className.includes("language-chart") && body?.type === "text") {
+        const spec = parseArticleChart(body.value);
+        if (spec) return <ArticleChart spec={spec} lang={lang} />;
+      }
+    }
+    return <pre>{children}</pre>;
+  },
   table: ({ children }) => (
     <ScrollRegion label={lang === "en" ? "Table in the article" : "Tabell i artikkelen"}>
       <table>{children}</table>

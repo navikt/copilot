@@ -25,6 +25,19 @@ tags:
 
 **Agentmodus vokser.** Agentmodus i chat gikk fra rundt 210 brukere i september og oktober til rundt 300 i november. Inline kodeforslag falt fra rundt 320 til rundt 250 brukere. Ask mode og egendefinerte chatmoduser brukes nesten ikke lenger.
 
+```chart
+{
+  "type": "bar",
+  "title": "Brukere per funksjon",
+  "labels": ["september", "november"],
+  "series": [
+    { "label": "Agentmodus i chat", "data": [210, 300] },
+    { "label": "Inline kodeforslag", "data": [320, 250] }
+  ],
+  "source": "Kilde: Navs egne målinger, se «Slik måler vi»"
+}
+```
+
 **Flest bruker Copilot i en editor.** I november brukte rundt 500 personer Copilot i en editor og rundt 410 i terminalen. Mange bruker begge. Copilot CLI er likevel den mest brukte enkeltklienten, foran VS Code og JetBrains-editorene. Antall CLI-brukere gikk litt ned fra september.
 
 **Folk tar i bruk nye modeller raskt.** Claude Sonnet 5 og Claude Opus 5 gikk fra flere hundre brukere til null da nyere versjoner kom. GPT-6.1 Sol gikk fra under ti til rundt 600 brukere.
@@ -32,6 +45,17 @@ tags:
 **Gamle modeller slås av etter to til tre uker.** Når en ny modellversjon er tilgjengelig, slår vi av den gamle etter to til tre uker. nav-pilot bytter standardmodell samtidig.
 
 **Kostnaden vokser raskere enn antall brukere.** Kostnaden økte fra rundt 65 000 dollar i september til rundt 82 000 i november.
+
+```chart
+{
+  "type": "bar",
+  "title": "Kostnad per måned",
+  "unit": "USD",
+  "labels": ["september", "november"],
+  "series": [{ "label": "Kostnad etter rabatt", "data": [65000, 82000] }],
+  "source": "Kilde: Navs egne målinger, se «Slik måler vi»"
+}
+```
 
 ## nav-pilot
 
@@ -46,6 +70,19 @@ nav-pilot sender telemetri om sesjonene den starter. Tallene gjelder bare sesjon
 - De fleste installerer Navs agenter, skills og instrukser for seg selv, ikke i repoet. Av rundt 310 maskiner med nav-pilot i november hadde over 9 av 10 en installasjon for brukeren og rundt 1 av 3 en installasjon i et repo.
 - Når en skill blir brukt, er det agenten selv som henter den 9 av 10 ganger. `klarsprak` er skillen den laster oftest.
 
+```chart
+{
+  "type": "bar",
+  "title": "Sesjoner gjennom nav-pilot",
+  "labels": ["oktober", "november"],
+  "series": [
+    { "label": "Copilot", "data": [766, 1609] },
+    { "label": "OpenCode", "data": [401, 293] }
+  ],
+  "source": "Kilde: Navs egne målinger, se «Slik måler vi»"
+}
+```
+
 ## Copilot-oppsett i repoene
 
 Vi skanner repoene i navikt hver dag etter filer som tilpasser Copilot. Skanningen ser bare filer som ligger i repoet, ikke det nav-pilot installerer for hver bruker. Tallene gjelder repoer som ikke er arkivert og har fått endringer de siste 30 dagene.
@@ -55,6 +92,20 @@ Vi skanner repoene i navikt hver dag etter filer som tilpasser Copilot. Skanning
 - `.github/copilot-instructions.md` er fortsatt vanligst, med 310 repoer.
 - Antall repoer med `cplt.toml`, oppsettet for sandkassen cplt som nav-pilot kan kjøre agenten i, ble doblet fra 61 til 124.
 - 154 repoer har egne skills, og 55 har egne instrukser for Copilot Code Review.
+
+```chart
+{
+  "type": "bar",
+  "title": "Repoer med Copilot-oppsett",
+  "labels": ["september", "nå"],
+  "series": [
+    { "label": "Med oppsett", "data": [487, 630] },
+    { "label": "AGENTS.md", "data": [169, 291] },
+    { "label": "cplt.toml", "data": [61, 124] }
+  ],
+  "source": "Kilde: Navs egne målinger, se «Slik måler vi»"
+}
+```
 
 ## Hva det betyr for deg som utvikler
 
