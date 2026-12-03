@@ -95,7 +95,7 @@ func TestProjectUsersCapsAtLimitKnownAtForecastDate(t *testing.T) {
 	}
 	last := dayOf(sep, 10)
 	snaps := []bqstore.LimitChange{{Date: "2026-09-01", USD: 400}, {Date: "2026-09-22", USD: 800}}
-	proj, daily := projectUsers(users, snaps, sep, last, last)
+	proj, daily, _ := projectUsers(users, snaps, sep, last, last)
 	got := map[string]UserProjection{}
 	for _, p := range proj {
 		got[p.UserID] = p
@@ -115,7 +115,7 @@ func TestProjectUsersCapsAtLimitKnownAtForecastDate(t *testing.T) {
 	}
 	raised := 750.0
 	users = append(users, bqstore.UserDay{UserID: "heavy", Day: "2026-09-11", UsageMissing: true, LimitUSD: &raised})
-	proj, _ = projectUsers(users, snaps, sep, last, dayOf(sep, 11))
+	proj, _, _ = projectUsers(users, snaps, sep, last, dayOf(sep, 11))
 	if h := proj[0]; h.Projected != raised || h.MTD != 300 || h.Limit != raised {
 		t.Fatalf("snapshot newer than billing data: %+v", h)
 	}
@@ -130,7 +130,7 @@ func TestProjectUsersSkipsJulyReference(t *testing.T) {
 		}
 	}
 	last := dayOf(aug, 10)
-	proj, _ := projectUsers(users, nil, aug, last, last)
+	proj, _, _ := projectUsers(users, nil, aug, last, last)
 	// Own weekday mean (2) on the 15 weekdays left, weekends 0.
 	if len(proj) != 1 || math.Abs(proj[0].Projected-(proj[0].MTD+2*15)) > 1e-6 {
 		t.Fatalf("got %+v", proj)
@@ -187,7 +187,43 @@ func TestBuildCostForecastDaysWithoutTrend(t *testing.T) {
 	}
 }
 
-func TestBuildCostForecastRejectsStaleUserUsage(t *testing.T) {
+func TestBuildCostForecastNeedsWeekdayDemand(t *testing.T) {
+	for _, tc := range []struct {
+		name, date, referenceDay string
+		last                     int
+	}{
+		{name: "first day is a Sunday", date: "2026-11-01", last: 1},
+		{name: "first day is a holiday", date: "2027-01-01", last: 1},
+		{name: "only two billed weekdays", date: "2026-11-01", last: 3},
+		{name: "reference profile has Sunday usage only", date: "2026-11-01", referenceDay: "2026-10-04", last: 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			month, err := time.Parse(time.DateOnly, tc.date)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var days []bqstore.CostDay
+			for d := month.AddDate(0, -1, 0); d.Before(month); d = d.AddDate(0, 0, 1) {
+				days = append(days, bqstore.CostDay{Day: d.Format(time.DateOnly), Gross: 100, Net: 100})
+			}
+			var users []bqstore.UserDay
+			if tc.referenceDay != "" {
+				users = append(users, bqstore.UserDay{UserID: "u", Day: tc.referenceDay, Gross: 10})
+			}
+			for k := 1; k <= tc.last; k++ {
+				date := dayOf(month, k).Format(time.DateOnly)
+				days = append(days, bqstore.CostDay{Day: date, Gross: 10, Net: 10})
+				users = append(users, bqstore.UserDay{UserID: "u", Day: date, Gross: 10})
+			}
+			f := BuildCostForecast(days, users, nil, month, dayOf(month, tc.last+1), 0, BudgetMissing)
+			if f.HeadlineModel != ModelTrend || len(f.Models) != 1 {
+				t.Fatalf("headline %q with %d models, want trend only", f.HeadlineModel, len(f.Models))
+			}
+		})
+	}
+}
+
+func TestBuildCostForecastRequiresCoverageOnLastBilledDay(t *testing.T) {
 	days := synthDays(15, 1000, 1000)
 	days[len(days)-1].Gross = 1
 	days[len(days)-1].Net = 1
@@ -195,39 +231,60 @@ func TestBuildCostForecastRejectsStaleUserUsage(t *testing.T) {
 	for _, d := range days {
 		users = append(users, bqstore.UserDay{UserID: "u", Day: d.Day, Gross: d.Gross})
 	}
-	last := dayOf(oct, 15)
-	if f := BuildCostForecast(days, users, nil, oct, last, 0, BudgetMissing); len(f.Models) != 2 {
-		t.Fatalf("fresh usage must make both models eligible, got %d", len(f.Models))
-	}
+	asOf := dayOf(oct, 16)
+	users = append(users, bqstore.UserDay{UserID: "u", Day: asOf.Format(time.DateOnly), Gross: 100})
 	limit := 800.0
-	users[len(users)-1] = bqstore.UserDay{UserID: "u", Day: last.Format(time.DateOnly), UsageMissing: true, LimitUSD: &limit}
-	if f := BuildCostForecast(days, users, nil, oct, last, 0, BudgetMissing); f.HeadlineModel != ModelTrend || len(f.Models) != 1 {
-		t.Fatalf("stale usage despite a fresh budget snapshot: %s (%d models)", f.HeadlineModel, len(f.Models))
+	for _, tc := range []struct {
+		name  string
+		gross float64
+		miss  bool
+		want  int
+	}{
+		{"exactly 90%", 0.9, false, 2},
+		{"partial last day", 0.5, false, 1},
+		{"limit only on last day", 0, true, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			latest := &users[len(days)-1]
+			latest.Gross, latest.UsageMissing, latest.LimitUSD = tc.gross, tc.miss, &limit
+			if f := BuildCostForecast(days, users, nil, oct, asOf, 0, BudgetMissing); len(f.Models) != tc.want {
+				t.Fatalf("got %d models, want %d", len(f.Models), tc.want)
+			}
+		})
 	}
 }
 
-func TestHeadlineBacktestUsesLimitsKnownAtEachCutoff(t *testing.T) {
+func TestBacktestExcludesCutoffUsageButIncludesCutoffLimits(t *testing.T) {
 	for _, kind := range []string{"default", "override"} {
 		t.Run(kind, func(t *testing.T) {
 			var days []bqstore.CostDay
 			var users []bqstore.UserDay
 			for d := oct.AddDate(0, -2, 0); !d.After(oct); d = d.AddDate(0, 0, 1) {
 				date := d.Format(time.DateOnly)
-				days = append(days, bqstore.CostDay{Day: date, Gross: 100, Net: 100})
-				users = append(users, bqstore.UserDay{UserID: "u", Day: date, Gross: 100})
+				gross := 100.0
+				if date == "2026-09-25" {
+					gross = 1000
+				}
+				days = append(days, bqstore.CostDay{Day: date, Gross: gross, Net: gross})
+				users = append(users, bqstore.UserDay{UserID: "u", Day: date, Gross: gross})
 			}
 			low, high := 600.0, 4000.0
-			snaps := []bqstore.LimitChange{{Date: "2026-09-01", USD: low}, {Date: "2026-09-06", USD: high}}
+			snaps := []bqstore.LimitChange{{Date: "2026-09-05", USD: low}, {Date: "2026-09-06", USD: high}}
 			if kind == "override" {
 				snaps = []bqstore.LimitChange{{Date: "2026-09-01", USD: high}}
 				users = append(users,
-					bqstore.UserDay{UserID: "u", Day: "2026-09-01", UsageMissing: true, LimitUSD: &low},
+					bqstore.UserDay{UserID: "u", Day: "2026-09-05", UsageMissing: true, LimitUSD: &low},
 					bqstore.UserDay{UserID: "u", Day: "2026-09-06", UsageMissing: true, LimitUSD: &high})
 			}
 			f := BuildCostForecast(days, users, snaps, oct, oct, 0, BudgetMissing)
-			// The 5th picks the cap (600 vs 3000 actual); the other four cutoffs are exact.
-			if s := f.HeadlineBacktest; s == nil || math.Abs(s.ErrorPct-16) > 1e-6 || len(s.Months) != 1 || s.Months[0] != "2026-09" {
-				t.Fatalf("headline error %+v, want 16%% for September", s)
+			// Actual was 3900. Trend predicts 3000 at all five cutoffs; the headline picks the cap on the 5th.
+			const wantTrend = 100 * 900.0 / 3900
+			const wantHeadline = 100 * (3300.0 + 4*900) / (5 * 3900)
+			if s := f.HeadlineBacktest; s == nil || math.Abs(s.ErrorPct-wantHeadline) > 1e-6 || len(s.Months) != 1 || s.Months[0] != "2026-09" {
+				t.Fatalf("headline error %+v, want %.4f%% for September", s, wantHeadline)
+			}
+			if got := f.Models[0].BacktestErrorPct; math.Abs(got-wantTrend) > 1e-6 {
+				t.Fatalf("trend error %.4f%%, want %.4f%%", got, wantTrend)
 			}
 		})
 	}
@@ -277,7 +334,7 @@ func TestProjectUsersUsesWeekendProfileAtChristmas(t *testing.T) {
 		users = append(users, bqstore.UserDay{UserID: "test-user", Day: d.Format(time.DateOnly), Gross: gross})
 	}
 	for _, data := range [][]bqstore.UserDay{users, users[len(users)-last.Day():]} {
-		_, daily := projectUsers(data, nil, dec, last, last)
+		_, daily, _ := projectUsers(data, nil, dec, last, last)
 		if math.Abs(daily[0]-10) > 1e-6 || math.Abs(daily[1]-1) > 1e-6 {
 			t.Fatalf("December 23 and 24: got %v, want [10 1]", daily[:2])
 		}

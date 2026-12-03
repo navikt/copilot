@@ -91,10 +91,11 @@ const (
 	BudgetMissing = "missing"
 	BudgetError   = "error"
 
-	ModelTrend   = "trend"
-	modelPerUser = "per_user"
-	headline     = "headline"
-	minCoverage  = 0.90
+	ModelTrend        = "trend"
+	modelPerUser      = "per_user"
+	headline          = "headline"
+	minCoverage       = 0.90
+	minBilledWeekdays = 3
 
 	// rangeFloorPct is the smallest range around the midpoint. The largest
 	// backtest error in Aug and Sep 2026 was 9.7 %; the owner set 15 %.
@@ -124,6 +125,10 @@ func monthDays(month time.Time) int { return month.AddDate(0, 1, -1).Day() }
 
 func dayOf(month time.Time, d int) time.Time {
 	return time.Date(month.Year(), month.Month(), d, 0, 0, 0, 0, time.UTC)
+}
+
+func isDemandWeekday(day time.Time) bool {
+	return !bqstore.IsWeekend(day) && !isReducedActivityHoliday(day)
 }
 
 // trendRemaining projects enterprise gross for each day after last: a linear
@@ -184,8 +189,9 @@ func trendRemaining(days []bqstore.CostDay, month, last time.Time) ([]float64, b
 // without a reference, and everyone when last month was July (holiday month,
 // and June has no AI credits), use their own weekday and weekend means so
 // far. The latest effective limit known as of the forecast date caps each
-// user's remaining days. daily is the projected total per remaining day.
-func projectUsers(users []bqstore.UserDay, snaps []bqstore.LimitChange, month, last, asOf time.Time) (proj []UserProjection, daily []float64) {
+// user's remaining days. Weekday profile eligibility is checked before those
+// limits, so users who have already reached their limits still count.
+func projectUsers(users []bqstore.UserDay, snaps []bqstore.LimitChange, month, last, asOf time.Time) (proj []UserProjection, daily []float64, hasWeekdayProfile bool) {
 	ref := month.AddDate(0, -1, 0)
 	useRef := ref.Month() != time.July
 	cur, refKey := month.Format("2006-01"), ref.Format("2006-01")
@@ -198,9 +204,10 @@ func projectUsers(users []bqstore.UserDay, snaps []bqstore.LimitChange, month, l
 		}
 	}
 	type hist struct {
-		cur, ref map[int]float64
-		limit    *float64
-		limitDay string
+		cur, ref   map[int]float64
+		limit      *float64
+		limitDay   string
+		refWeekday bool
 	}
 	byUser := map[string]*hist{}
 	var order []string
@@ -230,6 +237,7 @@ func projectUsers(users []bqstore.UserDay, snaps []bqstore.LimitChange, month, l
 			h.cur[t.Day()] += u.Gross
 		case refKey:
 			h.ref[t.Day()] += u.Gross
+			h.refWeekday = h.refWeekday || (u.Gross > 0 && isDemandWeekday(t))
 		}
 	}
 	// align maps each day this month to the day in ref with the same weekday,
@@ -240,10 +248,9 @@ func projectUsers(users []bqstore.UserDay, snaps []bqstore.LimitChange, month, l
 	for d := 1; d <= daysInMonth; d++ {
 		day := dayOf(month, d)
 		weekday := day.Weekday()
-		reduced[d] = bqstore.IsWeekend(day)
-		if d > last.Day() && !reduced[d] && isReducedActivityHoliday(day) {
+		reduced[d] = !isDemandWeekday(day)
+		if d > last.Day() && reduced[d] && !bqstore.IsWeekend(day) {
 			weekday = time.Sunday
-			reduced[d] = true
 		}
 		best := 0
 		for k := 1; k <= monthDays(ref); k++ {
@@ -273,6 +280,8 @@ func projectUsers(users []bqstore.UserDay, snaps []bqstore.LimitChange, month, l
 		if mtd == 0 {
 			continue
 		}
+		useProfile := useRef && expected > 0
+		hasWeekdayProfile = hasWeekdayProfile || (useProfile && h.refWeekday) || (!useProfile && wdSum > 0)
 		limit := defaultLimit
 		if h.limit != nil {
 			limit = *h.limit
@@ -282,7 +291,7 @@ func projectUsers(users []bqstore.UserDay, snaps []bqstore.LimitChange, month, l
 			k := last.Day() + 1 + i
 			var v float64
 			switch {
-			case useRef && expected > 0:
+			case useProfile:
 				v = h.ref[align[k]] * mtd / expected
 			case reduced[k] && weN > 0:
 				v = weSum / float64(weN)
@@ -295,7 +304,7 @@ func projectUsers(users []bqstore.UserDay, snaps []bqstore.LimitChange, month, l
 		}
 		proj = append(proj, UserProjection{UserID: id, MTD: mtd, Projected: acc, Limit: limit})
 	}
-	return proj, daily
+	return proj, daily, hasWeekdayProfile
 }
 
 func absInt(x int) int {
@@ -390,34 +399,39 @@ func forecastModels(days []bqstore.CostDay, users []bqstore.UserDay, snaps []bqs
 	if rem, ok := trendRemaining(days, month, last); ok {
 		add(ModelTrend, shapeByWeekday(days, month, last, rem))
 	}
-	if hasUserCoverage(days, users, month, last, asOf) {
-		if proj, rem := projectUsers(users, snaps, month, last, asOf); len(proj) > 0 {
+	if hasEnoughUserUsage(days, users, month, last) {
+		if _, rem, hasWeekdayProfile := projectUsers(users, snaps, month, last, asOf); hasWeekdayProfile {
 			add(modelPerUser, rem)
 		}
 	}
 	return out, usedUp
 }
 
-func hasUserCoverage(days []bqstore.CostDay, users []bqstore.UserDay, month, last, asOf time.Time) bool {
+func hasEnoughUserUsage(days []bqstore.CostDay, users []bqstore.UserDay, month, last time.Time) bool {
 	start, end := month.Format(time.DateOnly), last.Format(time.DateOnly)
-	cutoff := asOf.Format(time.DateOnly)
 	grossByDay := make(map[string]float64)
-	fresh := false
 	for _, u := range users {
-		if u.UsageMissing || u.Day < start || u.Day > cutoff {
+		if u.UsageMissing || u.Day < start || u.Day > end {
 			continue
 		}
-		fresh = fresh || u.Day >= end
 		grossByDay[u.Day] += u.Gross
 	}
-	var total, covered float64
+	var total, covered, lastGross float64
+	var weekdays int
 	for _, d := range days {
 		if d.Day >= start && d.Day <= end {
 			total += d.Gross
 			covered += math.Min(d.Gross, grossByDay[d.Day])
+			if d.Day == end {
+				lastGross = d.Gross
+			}
+			if day, err := time.Parse(time.DateOnly, d.Day); err == nil && d.Gross > 0 && isDemandWeekday(day) {
+				weekdays++
+			}
 		}
 	}
-	return fresh && total > 0 && covered >= minCoverage*total
+	return weekdays >= minBilledWeekdays && total > 0 && covered >= minCoverage*total &&
+		lastGross > 0 && grossByDay[end] >= minCoverage*lastGross
 }
 
 func selectHeadline(models map[string]ModelForecast) ModelForecast {
@@ -464,16 +478,17 @@ func backtest(days []bqstore.CostDay, users []bqstore.UserDay, snaps []bqstore.L
 		}
 		for _, cut := range backtestDays {
 			asOf := dayOf(m, cut)
-			observed := upTo(days, func(d bqstore.CostDay) string { return d.Day }, asOf.Format(time.DateOnly))
+			yesterday := asOf.AddDate(0, 0, -1).Format(time.DateOnly)
+			observed := upTo(days, func(d bqstore.CostDay) string { return d.Day }, yesterday)
 			last, ok := lastDayIn(observed, m)
 			if !ok {
 				continue
 			}
 			f, _ := forecastModels(observed, users, snaps, m, last, asOf)
-			if len(f) == 0 {
-				continue
+			// Use the same cutoffs for the headline and its trend baseline.
+			if _, ok := f[ModelTrend]; ok {
+				f[headline] = selectHeadline(f)
 			}
-			f[headline] = selectHeadline(f)
 			for k, v := range f {
 				s := scores[k]
 				s.sum += math.Abs(v.NetMidUSD-actual) / actual * 100

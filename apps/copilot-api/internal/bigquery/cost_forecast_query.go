@@ -11,16 +11,22 @@ import (
 // each with the month before it.
 const costHistoryMonths = 4
 
+const (
+	costWindowStart = `DATE_SUB(DATE(@month || '-01'), INTERVAL @back MONTH)`
+	costMonthEnd    = `DATE_ADD(DATE(@month || '-01'), INTERVAL 1 MONTH)`
+	costUsageEnd    = `LEAST(` + costMonthEnd + `, CURRENT_DATE())`
+	costSnapshotEnd = `LEAST(` + costMonthEnd + `, DATE_ADD(CURRENT_DATE(), INTERVAL 1 DAY))`
+)
+
 // GetCostDays returns enterprise gross and net per day from costHistoryMonths
 // before month up to yesterday (today is still being ingested).
 func (bq *BigQueryClient) GetCostDays(ctx context.Context, month string) ([]CostDay, error) {
 	q := bq.client.Query(fmt.Sprintf(`
 SELECT FORMAT_DATE('%%Y-%%m-%%d', day) day, SUM(net_amount) net, SUM(gross_amount) gross
 FROM %s
-WHERE day >= DATE_SUB(DATE(@month || '-01'), INTERVAL @back MONTH)
-  AND day < LEAST(DATE_ADD(DATE(@month || '-01'), INTERVAL 1 MONTH), CURRENT_DATE())
+WHERE day >= %s AND day < %s
   AND LOWER(scope_id) = 'nav' AND product = 'Copilot' AND gross_quantity > 0
-GROUP BY day ORDER BY day`, bq.tableRef(bq.metricsDataset, "billing_usage_daily_model")))
+GROUP BY day ORDER BY day`, bq.tableRef(bq.metricsDataset, "billing_usage_daily_model"), costWindowStart, costUsageEnd))
 	q.Parameters = []bigquery.QueryParameter{{Name: "month", Value: month}, {Name: "back", Value: costHistoryMonths}}
 	it, err := q.Read(ctx)
 	if err != nil {
@@ -42,8 +48,10 @@ func (bq *BigQueryClient) GetCostUserDays(ctx context.Context, month string) ([]
 }
 
 func (bq *BigQueryClient) costUserDaysSQL() string {
-	inputs := bq.budgetInputsCTEs(`day >= DATE_SUB(DATE(@month || '-01'), INTERVAL @back MONTH)
-    AND day < LEAST(DATE_ADD(DATE(@month || '-01'), INTERVAL 1 MONTH), CURRENT_DATE())`)
+	inputs := bq.budgetInputsCTEs(
+		`day >= `+costWindowStart+` AND day < `+costUsageEnd,
+		`snapshot_date >= `+costWindowStart+` AND snapshot_date < `+costSnapshotEnd,
+	)
 	return fmt.Sprintf(`WITH %s,
   user_months AS (
     SELECT DISTINCT user_id, DATE_TRUNC(day, MONTH) month FROM budget_user_days

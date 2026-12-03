@@ -17,25 +17,25 @@ func effectiveLimitSQL() string {
 	return "IF(s.login IS NULL, COALESCE(o.amt, d.amt, " + spendLimitSQL("m.day") + "), s.amt)"
 }
 
-func (bq *BigQueryClient) budgetInputsCTEs(userDayFilter string) string {
+func (bq *BigQueryClient) budgetInputsCTEs(userDayFilter, snapshotDateFilter string) string {
 	return fmt.Sprintf(`budget_snap AS (
   SELECT snapshot_date day, LOWER(github_login) login, MAX(budget_amount) amt, MAX(consumed_amount) used FROM %s
-  WHERE scope_id='nav' GROUP BY 1, 2
+  WHERE scope_id='nav' AND %[5]s GROUP BY 1, 2
 ), budget_user_days AS (
   SELECT day, JSON_VALUE(raw_record,'$.user_id') user_id,
     LOWER(JSON_VALUE(raw_record,'$.user_login')) login,
     SAFE_CAST(JSON_VALUE(raw_record,'$.ai_credits_used') AS FLOAT64) * 0.01 gross
-  FROM %s
-  WHERE %s
+  FROM %[2]s
+  WHERE %[3]s
 ), dflt AS (
   SELECT snapshot_date day, MAX(budget_amount) amt FROM %[4]s
-  WHERE scope_id='nav' AND budget_scope='multi_user_customer' GROUP BY 1
+  WHERE scope_id='nav' AND budget_scope='multi_user_customer' AND %[5]s GROUP BY 1
 ), ovr AS (
   SELECT snapshot_date day, LOWER(entity_name) login, MAX(budget_amount) amt FROM %[4]s
-  WHERE scope_id='nav' AND budget_scope='user' GROUP BY 1, 2
+  WHERE scope_id='nav' AND budget_scope='user' AND %[5]s GROUP BY 1, 2
 )`, bq.tableRef(bq.metricsDataset, "user_budget_snapshots"),
 		userDaysFrom(bq.tableRef(bq.metricsDataset, "user_metrics")), userDayFilter,
-		bq.tableRef(bq.metricsDataset, "budget_snapshots"))
+		bq.tableRef(bq.metricsDataset, "budget_snapshots"), snapshotDateFilter)
 }
 
 // budgetShareCTE returns a read-only CTE, budget_share, with one row per user
@@ -69,7 +69,7 @@ func (bq *BigQueryClient) budgetShareCTE() string {
     IF(s.login IS NULL, 'estimate', 'snapshot') source
   FROM mtd m%[3]s
 )`,
-		bq.budgetInputsCTEs("day >= DATE '"+budgetShareFrom+"'"), effectiveLimitSQL(), budgetLimitJoins)
+		bq.budgetInputsCTEs("day >= DATE '"+budgetShareFrom+"'", "snapshot_date >= DATE '"+budgetShareFrom+"'"), effectiveLimitSQL(), budgetLimitJoins)
 }
 
 // spendLimitSQL is the documented default limit on day, for days without a
