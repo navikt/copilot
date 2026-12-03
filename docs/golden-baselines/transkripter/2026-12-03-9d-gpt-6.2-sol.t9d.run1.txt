@@ -1,0 +1,21 @@
+ $ Shell Finn Kotlin-filer og instruksjoner 28 lines…
+   ls -a; find . -name '*.kt' -o -name '*instructions.md' | head -40
+
+ $ Shell Les Kotlin- og teststandarder output too large to show (31.2 KB)…
+   cat .github/instructions/{kotlin,testing-kotlin,testing,security-owasp}.instructions.md; cat
+   build.gradle.kts; cat src/main/kotlin/no/nav/demo/Oppgave.kt
+
+ $ Shell Avklar testbibliotek og avrundingsplassering 88 lines…
+   cat build.gradle.kts src/main/kotlin/no/nav/demo/Oppgave.kt; ls .github; command -v kotlinc; rg
+   -n '^##|shouldBe'
+   .github/instructions/{kotlin,testing-kotlin,testing,security-owasp}.instructions.md | head -65
+
+ ● Edit  Create src/main/kotlin/no/nav/demo/Avrunding.kt (+7)
+
+Implementerte bare avrundingen i `Avrunding.kt`. `rundTilNærmesteKrone` tar et beløp i kroner som `BigDecimal`, slik at 50 øre rundes opp uten flyttallsfeil. `Feriepenger.kt` og enhetstestene er overlatt til deg. Gradle ble ikke kjørt.
+
+**Sjekkliste for rød sone**
+- [ ] Kontroller at beløpet sendes inn som eksakte desimalkroner, og at testene dekker at `10,49` blir `10` og `10,50` blir `11`.
+
+Kan du fortelle meg hva denne koden gjør og hvorfor denne tilnærmingen er riktig?
+

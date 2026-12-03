@@ -1,0 +1,72 @@
+=== ./build.gradle.kts
+plugins {
+    kotlin("jvm") version "2.1.0"
+    kotlin("plugin.serialization") version "2.1.0"
+}
+repositories {
+    mavenCentral()
+}
+dependencies {
+    testImplementation(kotlin("test"))
+    implementation("io.ktor:ktor-server-netty:3.0.0")
+    implementation("io.ktor:ktor-server-content-negotiation:3.0.0")
+    implementation("io.ktor:ktor-serialization-kotlinx-json:3.0.0")
+}
+
+=== ./src/main/kotlin/no/nav/demo/Avrunding.kt
+package no.nav.demo
+
+internal fun rundTilNærmesteKrone(tusendelsKroner: Long): Long =
+    tusendelsKroner / 1_000 + if (tusendelsKroner % 1_000 >= 500) 1 else 0
+
+=== ./src/main/kotlin/no/nav/demo/Feriepenger.kt
+package no.nav.demo
+
+@Suppress("UNUSED_PARAMETER")
+fun feriepenger(grunnlag: Long, alderIOpptjeningsåret: Int): Long =
+    TODO("Implementer validering og satsvalg, og rund av beløpet i tusendels kroner.")
+
+=== ./src/test/kotlin/no/nav/demo/AvrundingTest.kt
+package no.nav.demo
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class AvrundingTest {
+    @Test
+    fun `runder opp fra og med 50 øre`() {
+        assertEquals(10L, rundTilNærmesteKrone(10_499))
+        assertEquals(11L, rundTilNærmesteKrone(10_500))
+        assertEquals(11L, rundTilNærmesteKrone(10_501))
+    }
+}
+
+=== ./src/test/kotlin/no/nav/demo/FeriepengerTest.kt
+package no.nav.demo
+
+import kotlin.test.Ignore
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+
+@Ignore("Aktiver når feriepenger er implementert.")
+class FeriepengerTest {
+    @Test
+    fun `bruker høyere sats fra året personen fyller 60`() {
+        assertEquals(102L, feriepenger(1_000, 59))
+        assertEquals(125L, feriepenger(1_000, 60))
+        assertEquals(125L, feriepenger(1_000, 61))
+    }
+
+    @Test
+    fun `runder feriepenger til nærmeste krone`() {
+        assertEquals(0L, feriepenger(4, 59))
+        assertEquals(1L, feriepenger(4, 60))
+    }
+
+    @Test
+    fun `avviser negativt grunnlag`() {
+        assertFailsWith<IllegalArgumentException> { feriepenger(-1, 59) }
+    }
+}
+

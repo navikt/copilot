@@ -8,6 +8,11 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner, pro
 
 - **`@research-agent`**: Gikk fra 380 til 131 linjer. Metode, oppskrifter for vanlige spørsmål, dybdenivåer og svarformat er samlet i korte lister; ingen regler er fjernet. Verktøynavnene fra VS Code (`semantic_search`, `grep_search`, `file_search`, `list_code_usages`, `read_file`, `fetch_webpage`, `runSubagent` med flere) er byttet til verktøyene agenten faktisk har: `read`, `grep`, `glob`, `web_fetch` og `github/*`. `nav-pilot sync` henter den nye fila.
 
+### Observability, API-design og tilgjengelighet følger repoets bibliotekvalg
+
+- **`observability-setup`- og `api-design`-skillene**: Micrometer, OpenTelemetry-API-et og springdoc-openapi er eksempler, ikke standard. Samme regel som i Kotlin og Go: følg bibliotekene repoet allerede har, og velg sammen med teamet for en ny tjeneste. `/metrics`, JSON-logg og OTel-autoinstrumenteringen i Nais står fast.
+- **`@accessibility`-agenten og `nextjs-api-route`-prompten**: Bruk repoets egen testløper. axe er fortsatt tilgjengelighetssjekken (#3184).
+
 ### Oppstartsfeil viser årsaken
 
 - **Telemetri**: `nav_pilot_launch_error_total` har fått etiketten `exit_group` med en grov gruppe for hvordan klienten avsluttet (`exit_1`, `exit_2`, `exit_126`, `exit_127`, `exit_other`, `start_failed`, ellers `na`). For opencode-økter er `shutdown_type` nå denne gruppen, eller `routine` og `signal`, i stedet for alltid `unset`. Ingen stier eller feilmeldinger sendes (#3230).

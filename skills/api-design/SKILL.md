@@ -168,6 +168,8 @@ data class CreateVedtakRequest(
 
 ## OpenAPI / Swagger
 
+Follow the OpenAPI tooling the repo already uses (`build.gradle.kts`), for example the Ktor OpenAPI plugin or springdoc-openapi. Nav has no standard. For a new service, choose with the team. Do not add or swap a library beyond the task.
+
 ```kotlin
 // Spring Boot + springdoc-openapi
 @Operation(
