@@ -44,8 +44,10 @@ does either.
 
 Downstream calls carry copilot-cli's own M2M token for that service and the
 verified GitHub login in `X-On-Behalf-Of`. copilot-api honours the header on
-its per-user usage GETs only, copilot-survey on the answer and status routes only. The
-public survey definitions go without a token or header.
+its per-user usage and budget GETs only, and copilot-survey honours it on the answer
+and status routes only. The public survey definitions go without a token or header.
+For both budget routes, copilot-api limits each raise to `createdAt`, `month`,
+`amountUsd`, `category`, `status` and `adminOverride`.
 
 ## Endpoints
 
@@ -55,6 +57,8 @@ gets a new path (`/api/v2/…`).
 | Method | Path | Auth | Forwarded to |
 | --- | --- | --- | --- |
 | `GET` | `/api/v1/usage` | GitHub | copilot-api `GET /api/v1/copilot/usage/user/{login}` |
+| `GET` | `/api/v1/budget` | GitHub | copilot-api `GET /api/v1/copilot/budget`. Returns `budgetAmount`, `consumedAmount` and `raisesLeft`; unknown values are `null`. |
+| `GET` | `/api/v1/budget/raises` | GitHub | copilot-api `GET /api/v1/copilot/budget/raises`. Returns `raises` with `createdAt`, `amountUsd`, `category` and `status` per entry. |
 | `POST` | `/api/v1/auth/revoke` | GitHub token, no org check | GitHub `DELETE /applications/{client_id}/token` for the bearer token: 204, 401 unknown to this app, 429, 502 GitHub failed, 503 sign-in not configured |
 | `GET` | `/api/v1/surveys/active` | none | copilot-survey, same path |
 | `GET` | `/api/v1/surveys/schema` | none | copilot-survey, same path: the JSON Schema of the definitions |
@@ -62,7 +66,7 @@ gets a new path (`/api/v2/…`).
 | `GET` | `/api/v1/surveys/{id}/status` | GitHub | copilot-survey, same path: `{"answered": bool}` for the signed-in user, also an answer given on the web; 403 no Nav identity, 404 not open, 503 storage unavailable |
 | `GET` | `/health`, `/ready`, `/metrics` | none | — (probes and Prometheus) |
 
-Status, body, `Content-Type` and `Cache-Control` come back unchanged. A redirect is
+Except on the two budget routes, status, body, `Content-Type` and `Cache-Control` come back unchanged. A redirect is
 returned, not followed. An unreachable service gives 502, and so does a 401 from it:
 that is about copilot-cli's own token, not the caller's. No retry, so no request body is buffered.
 Survey data model, key lifecycle and residual risks: [copilot-survey's README](../copilot-survey/README.md).

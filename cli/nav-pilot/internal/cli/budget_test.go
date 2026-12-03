@@ -42,8 +42,8 @@ func TestBudgetPrintsLinkWithoutOpening(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	if strings.Count(out, "ukjent") != 4 || !strings.Contains(out, budgetURL) || opened {
-		t.Errorf("want four unknown numbers and link without opening browser, got opened=%v out=%q", opened, out)
+	if strings.Count(out, "ukjent") != 4 || !strings.Contains(out, "kjør 'nav-pilot auth login'") || !strings.Contains(out, budgetURL) || opened {
+		t.Errorf("want unknown numbers, login guidance and link without opening browser, got opened=%v out=%q", opened, out)
 	}
 }
 
@@ -90,9 +90,12 @@ func TestBudgetUnavailable(t *testing.T) {
 	}))
 	defer srv.Close()
 	t.Setenv("NAV_PILOT_COPILOT_CLI_URL", srv.URL)
-	for _, state := range []string{"non-2xx", "offline"} {
-		t.Run(state, func(t *testing.T) {
-			if state == "offline" {
+	for _, tt := range []struct{ state, reason string }{
+		{"non-2xx", "kjør 'nav-pilot auth login'"},
+		{"offline", "Fikk ikke kontakt med copilot-cli."},
+	} {
+		t.Run(tt.state, func(t *testing.T) {
+			if tt.state == "offline" {
 				srv.Close()
 			}
 			out, _ := captureRun(t, func() {
@@ -100,8 +103,60 @@ func TestBudgetUnavailable(t *testing.T) {
 					t.Error(err)
 				}
 			})
-			if strings.Count(out, "ukjent") != 4 || strings.Contains(out, "USD") || !strings.Contains(out, budgetURL) {
-				t.Errorf("expected unknown values and link, got %q", out)
+			if strings.Count(out, "ukjent") != 4 || strings.Contains(out, "USD") || !strings.Contains(out, tt.reason) || !strings.Contains(out, budgetURL) {
+				t.Errorf("expected unknown values, %q and link, got %q", tt.reason, out)
+			}
+		})
+	}
+}
+
+func TestBudgetSummaryDiscardsPartiallyDecodedNumbers(t *testing.T) {
+	isolatedRun(t)
+	keyring.MockInit()
+	if err := saveToken(storedToken{AccessToken: "budget-test"}); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		// The type error leaves all three pointers populated by the decoder.
+		_, _ = io.WriteString(w, `{"budgetAmount":300,"consumedAmount":42.5,"raisesLeft":2,"raisesLeft":"invalid"}`)
+	}))
+	defer srv.Close()
+	t.Setenv("NAV_PILOT_COPILOT_CLI_URL", srv.URL)
+	out, _ := captureRun(t, func() {
+		if err := run([]string{"budget"}); err != nil {
+			t.Error(err)
+		}
+	})
+	want := "Budsjett: ukjent\nBrukt: ukjent\nIgjen: ukjent\nPåfyll igjen denne måneden: ukjent\n"
+	if !strings.HasPrefix(out, want) {
+		t.Errorf("want all four numbers to be unknown, got %q", out)
+	}
+}
+
+func TestBudgetLogUnavailable(t *testing.T) {
+	isolatedRun(t)
+	keyring.MockInit()
+	if err := saveToken(storedToken{AccessToken: "budget-test"}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
+	for _, tt := range []struct{ name, body string }{
+		{"decode error", `{"raises":[{"amountUsd":"invalid"}]}`},
+		{"missing history", `{"raises":null}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, tt.body)
+			}))
+			defer srv.Close()
+			t.Setenv("NAV_PILOT_COPILOT_CLI_URL", srv.URL)
+			out, _ := captureRun(t, func() {
+				if err := cmdBudgetLog(now); err != nil {
+					t.Error(err)
+				}
+			})
+			if !strings.Contains(out, "Påfyllshistorikk: ukjent") || strings.Contains(out, "Ingen påfyll i 2026") {
+				t.Errorf("want unknown history, got %q", out)
 			}
 		})
 	}

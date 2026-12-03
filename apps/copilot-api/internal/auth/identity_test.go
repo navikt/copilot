@@ -133,10 +133,10 @@ func TestOnBehalfOfIdentityResolverCanResolve(t *testing.T) {
 		}
 	}
 
-	// Trust is scoped to read-only routes: write methods must never match,
+	// Trust is scoped to GET: other methods must never match,
 	// even for a trusted azp, so a compromised intermediary can't mutate
 	// arbitrary users' resources (e.g. seats) via X-On-Behalf-Of.
-	for _, method := range []string{http.MethodPost, http.MethodDelete, http.MethodPut, http.MethodPatch} {
+	for _, method := range []string{http.MethodHead, http.MethodPost, http.MethodDelete, http.MethodPut, http.MethodPatch} {
 		if r.CanResolve(cliApp, routed(method, "GET /api/v1/copilot/usage/user/{username}")) {
 			t.Errorf("expected CanResolve false for trusted azp on %s (read-only trust)", method)
 		}

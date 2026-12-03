@@ -25,9 +25,7 @@ func NewBudgetHandlers(budgetClient *BudgetClient, activeSeats func() int64) *Bu
 }
 
 // HandleGetBudget handles GET /api/v1/copilot/budget.
-// Relies on IdentityMiddleware (see identity_middleware.go) having already
-// resolved the caller's GitHub username — mechanism-agnostic, works
-// identically whether resolution came from SAML or X-On-Behalf-Of.
+// Uses the resolved caller identity and limits raise details for X-On-Behalf-Of.
 func (h *BudgetHandlers) HandleGetBudget(w http.ResponseWriter, r *http.Request) {
 	identity, ok := auth.GetResolvedIdentity(r.Context())
 	if !ok {
@@ -48,8 +46,8 @@ func (h *BudgetHandlers) HandleGetBudget(w http.ResponseWriter, r *http.Request)
 
 	out := struct {
 		*UserBudget
-		Raises     []raiseView `json:"raises"`
-		RaisesLeft *int        `json:"raisesLeft,omitempty"`
+		Raises     any  `json:"raises"`
+		RaisesLeft *int `json:"raisesLeft,omitempty"`
 	}{UserBudget: budget}
 	if h.raises != nil {
 		now := h.raises.now().In(h.raises.loc)
@@ -57,7 +55,7 @@ func (h *BudgetHandlers) HandleGetBudget(w http.ResponseWriter, r *http.Request)
 		login := strings.ToLower(identity.GitHubUsername)
 		// Raises are extra: a Postgres outage leaves them out, not the budget.
 		if raises, left, err := h.raises.monthRaises(r.Context(), login, month); err == nil {
-			out.Raises = raises
+			out.Raises = raisesForCaller(r.Context(), raises)
 			out.RaisesLeft = left
 		} else {
 			slog.Warn("Budget raises unavailable for GET budget", "error", err)

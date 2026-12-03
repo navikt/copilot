@@ -3,6 +3,7 @@ package cli
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -27,7 +28,8 @@ func cmdBudget(args []string, open bool) error {
 	}
 	if !open {
 		var summary budgetSummary
-		if err := fetchBudget("/api/v1/budget", &summary); err != nil {
+		err := fetchBudget("/api/v1/budget", &summary)
+		if err != nil {
 			summary = budgetSummary{}
 		}
 		left, raisesLeft := "ukjent", "ukjent"
@@ -38,6 +40,7 @@ func cmdBudget(args []string, open bool) error {
 			raisesLeft = fmt.Sprint(*summary.RaisesLeft)
 		}
 		fmt.Printf("Budsjett: %s\nBrukt: %s\nIgjen: %s\nPåfyll igjen denne måneden: %s\n\n", budgetUSDOrUnknown(summary.BudgetAmount), budgetUSDOrUnknown(summary.ConsumedAmount), left, raisesLeft)
+		printBudgetFetchReason(err)
 		fmt.Println(budgetURL)
 		return nil
 	}
@@ -63,6 +66,19 @@ func fetchBudget(path string, dst any) error {
 
 func budgetUSD(amount float64) string {
 	return strings.Replace(fmt.Sprintf("%.2f USD", amount), ".", ",", 1)
+}
+
+func printBudgetFetchReason(err error) {
+	var loginErr gatewayLoginError
+	switch {
+	case err == nil:
+	case errors.As(err, &loginErr):
+		fmt.Println(capitalize(loginErr.Error()) + ".")
+	case errors.Is(err, errUnreachableNB):
+		fmt.Println("Fikk ikke kontakt med copilot-cli. Sjekk at naisdevice er på.")
+	default:
+		fmt.Println("Fikk ikke hentet budsjettdata.")
+	}
 }
 
 func budgetUSDOrUnknown(amount *float64) string {
@@ -92,6 +108,7 @@ func cmdBudgetLog(now time.Time) error {
 	}
 	if err := fetchBudget("/api/v1/budget/raises", &history); err != nil || history.Raises == nil {
 		fmt.Println("Påfyllshistorikk: ukjent")
+		printBudgetFetchReason(err)
 		fmt.Println(budgetURL)
 		return nil
 	}

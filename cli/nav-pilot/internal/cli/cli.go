@@ -117,7 +117,7 @@ Commands:
   plugins                 Show this repo's own OpenCode plugins and hook gates, and answer again whether to load them
   auth <login|status|logout>  Authenticate with GitHub for copilot-cli usage lookups
   usage                   Show your GitHub Copilot usage (requires 'auth login')
-  budget [log|--open]     Vis Copilot-budsjettet eller årets påfyll
+  budget [log|--open]     Show your Copilot budget or this year's raises
   version                 Show version information
 
 Flags:

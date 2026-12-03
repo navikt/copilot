@@ -220,7 +220,7 @@ type emailResolver struct{}
 
 func (emailResolver) CanResolve(u *auth.User, _ *http.Request) bool { return u != nil }
 func (emailResolver) Resolve(_ context.Context, u *auth.User, _ *http.Request) (*auth.ResolvedIdentity, error) {
-	return &auth.ResolvedIdentity{GitHubUsername: strings.TrimSuffix(u.Email, "@nav.no"), Source: "test"}, nil
+	return &auth.ResolvedIdentity{GitHubUsername: strings.TrimSuffix(u.Email, "@nav.no"), Source: "saml"}, nil
 }
 
 // newRaiseRouter registers the raise routes as router.API does: perUser
@@ -361,6 +361,7 @@ func TestBudgetHistoryUsesOnBehalfOfIdentity(t *testing.T) {
 			t.Fatalf("seed raise: %d %v", code, out)
 		}
 	}
+	e.exec(`UPDATE budget_raises SET category = 'testing' WHERE github_login = 'kari'`)
 	chain := auth.NewIdentityResolverChain(auth.NewOnBehalfOfIdentityResolver(map[string]bool{"copilot-cli": true}))
 	mux := newRaiseRouter(chain, e.h)
 	const historyPath = "/api/v1/copilot/budget/raises"
@@ -382,22 +383,14 @@ func TestBudgetHistoryUsesOnBehalfOfIdentity(t *testing.T) {
 		}
 		if tt.code == http.StatusOK {
 			var out struct{ Raises []raiseView }
-			var olaID string
-			pool, err := e.h.store.get(req.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := pool.QueryRow(req.Context(), "SELECT id::text FROM budget_raises WHERE github_login = $1", "ola").Scan(&olaID); err != nil {
-				t.Fatal(err)
-			}
-			if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || len(out.Raises) != 1 || out.Raises[0].ID != olaID {
+			if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || len(out.Raises) != 1 || out.Raises[0].Category != "koding" {
 				t.Fatalf("expected only the raise belonging to the header identity: %s (%v)", rec.Body, err)
 			}
 		}
 	}
 }
 
-func TestBudgetSummaryMonthlyRaisesLeft(t *testing.T) {
+func TestBudgetReadRoutesByIdentity(t *testing.T) {
 	e := newBudgetEnv(t, openBudgetTestDB(t))
 	for _, status := range []string{"pending", "applied", "failed", "dry_run", "expired"} {
 		e.exec(`INSERT INTO budget_raises (github_login, idempotency_key, month, amount_usd, category, team_id, expected_value, status)
@@ -406,6 +399,7 @@ func TestBudgetSummaryMonthlyRaisesLeft(t *testing.T) {
 	e.exec(`INSERT INTO budget_raises (github_login, idempotency_key, month, amount_usd, category, team_id, expected_value, status)
 		VALUES ('kari', 'other-user', '2026-12-01', 150, 'koding', 'team-b', 'spare_tid', 'applied'),
 		       ('ola', 'other-month', '2026-11-01', 150, 'koding', 'team-b', 'spare_tid', 'applied')`)
+	e.exec(`UPDATE budget_raises SET free_text = 'test note' WHERE github_login = 'ola'`)
 	client := &BudgetClient{token: staticToken("test-token"), enterprise: "nav", httpClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if got := r.URL.Query().Get("user"); got != "ola" {
 			t.Errorf("billing user = %q, want ola", got)
@@ -414,16 +408,53 @@ func TestBudgetSummaryMonthlyRaisesLeft(t *testing.T) {
 	})}}
 	h := NewBudgetHandlers(client, nil)
 	h.SetRaises(e.h)
-	chain := auth.NewIdentityResolverChain(auth.NewOnBehalfOfIdentityResolver(map[string]bool{"copilot-cli": true}))
+	chain := auth.NewIdentityResolverChain(auth.NewOnBehalfOfIdentityResolver(map[string]bool{"copilot-cli": true}), emailResolver{})
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/v1/copilot/budget", auth.RequireResolvedIdentity(chain, h.HandleGetBudget))
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/copilot/budget?user=kari", nil)
-	req.Header.Set("X-On-Behalf-Of", "ola")
-	req = req.WithContext(context.WithValue(req.Context(), auth.UserContextKey, &auth.User{AZP: "copilot-cli", Idtyp: "app"}))
-	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"raisesLeft":1`) {
-		t.Fatalf("wanted one raise left, got %d %s", rec.Code, rec.Body)
+	perUser := func(h http.HandlerFunc) http.HandlerFunc { return auth.RequireResolvedIdentity(chain, h) }
+	const summaryPath = "/api/v1/copilot/budget"
+	mux.HandleFunc("GET "+summaryPath, perUser(h.HandleGetBudget))
+	RegisterRaiseRoutes(mux, e.h, perUser)
+	for _, tt := range []struct {
+		path  string
+		count int
+	}{{summaryPath, 5}, {summaryPath + "/raises", 6}} {
+		for _, delegated := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/delegated=%t", tt.path, delegated), func(t *testing.T) {
+				req := httptest.NewRequest(http.MethodGet, tt.path+"?user=kari", nil)
+				user := &auth.User{Email: "ola@nav.no"}
+				if delegated {
+					req.Header.Set("X-On-Behalf-Of", "ola")
+					user = &auth.User{AZP: "copilot-cli", Idtyp: "app"}
+				}
+				rec := httptest.NewRecorder()
+				mux.ServeHTTP(rec, req.WithContext(context.WithValue(req.Context(), auth.UserContextKey, user)))
+				var out struct {
+					Raises     []map[string]any
+					RaisesLeft *int
+				}
+				if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || rec.Code != http.StatusOK || len(out.Raises) != tt.count {
+					t.Fatalf("expected %d raises, got %d %s (%v)", tt.count, rec.Code, rec.Body, err)
+				}
+				if tt.path == summaryPath && (out.RaisesLeft == nil || *out.RaisesLeft != 1) {
+					t.Errorf("wanted one raise left, got %s", rec.Body)
+				}
+				allowed := []string{"createdAt", "month", "amountUsd", "category", "status", "adminOverride"}
+				for _, raise := range out.Raises {
+					for _, key := range allowed {
+						if _, present := raise[key]; !present {
+							t.Errorf("missing allowed field %s in %v", key, raise)
+						}
+					}
+					if delegated {
+						if len(raise) != len(allowed) {
+							t.Errorf("unexpected fields in delegated raise: %v", raise)
+						}
+					} else if raise["freeText"] != "test note" || raise["teamId"] != "team-b" || raise["expectedValue"] != "spare_tid" || raise["id"] == nil || raise["id"] == "" {
+						t.Errorf("missing SAML raise details: %v", raise)
+					}
+				}
+			})
+		}
 	}
 }
 
@@ -473,6 +504,34 @@ func TestMonthRaisesKeepsHistoryWhenCountFails(t *testing.T) {
 	raises, left, err := e.h.monthRaises(t.Context(), "ola", month)
 	if err != nil || left != nil || len(raises) != 1 || raises[0].Status != "applied" {
 		t.Fatalf("got raises %v, raisesLeft %v, error %v; want one applied raise and an unknown count", raises, left, err)
+	}
+}
+
+func TestMonthRaisesLeavesCountUnknownWhenIneligible(t *testing.T) {
+	e := newBudgetEnv(t, openBudgetTestDB(t))
+	e.exec(`INSERT INTO budget_raises (github_login, idempotency_key, month, amount_usd, category, team_id, expected_value, status)
+		VALUES ('ola', 'k1', '2026-12-01', 150, 'koding', 'team-b', 'spare_tid', 'applied')`)
+	for _, tt := range []struct {
+		name    string
+		mode    string
+		seats   fakeSeats
+		budgets []ghBudget
+	}{
+		{name: "writes off", mode: "off"},
+		{name: "foreign budget", mode: "on", budgets: []ghBudget{{ID: "theirs", BudgetScope: "user"}}},
+		{name: "no licence", mode: "on", seats: fakeSeats{none: true}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			e.h.mode = tt.mode
+			e.h.seats = tt.seats
+			e.gh.mu.Lock()
+			e.gh.budgets["ola"] = tt.budgets
+			e.gh.mu.Unlock()
+			raises, left, err := e.h.monthRaises(t.Context(), "ola", e.h.budgetMonth())
+			if err != nil || left != nil || len(raises) != 1 {
+				t.Fatalf("want history and unknown count, got %v, %v, %v", raises, left, err)
+			}
+		})
 	}
 }
 

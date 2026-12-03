@@ -182,16 +182,20 @@ func cmdUsage(jsonOutput bool, tmuxFormat bool) error {
 	return nil
 }
 
+type gatewayLoginError string
+
+func (e gatewayLoginError) Error() string { return string(e) }
+
 func gatewayToken(ctx context.Context) (string, error) {
 	token, err := currentToken(ctx)
 	if err != nil {
 		if errors.Is(err, keyring.ErrNotFound) {
-			return "", fmt.Errorf("ikke logget inn: kjør 'nav-pilot auth login' først")
+			return "", gatewayLoginError("ikke logget inn: kjør 'nav-pilot auth login' først")
 		}
 		return "", fmt.Errorf("kunne ikke lese lagret token: %w", err)
 	}
 	if token.expired() {
-		return "", fmt.Errorf("innloggingen utløp %s: kjør 'nav-pilot auth login' for å logge inn på nytt", token.ExpiresAt.Format("2006-01-02 15:04"))
+		return "", gatewayLoginError(fmt.Sprintf("innloggingen utløp %s: kjør 'nav-pilot auth login' for å logge inn på nytt", token.ExpiresAt.Format("2006-01-02 15:04")))
 	}
 	return token.AccessToken, nil
 }
@@ -273,7 +277,7 @@ func usageHTTPError(status int, body []byte) error {
 
 	switch status {
 	case http.StatusUnauthorized:
-		return fmt.Errorf("ugyldig eller utløpt GitHub-token — kjør 'nav-pilot auth login' for å logge inn på nytt")
+		return gatewayLoginError("ugyldig eller utløpt GitHub-token — kjør 'nav-pilot auth login' for å logge inn på nytt")
 	case http.StatusForbidden:
 		return fmt.Errorf("tilgang nektet: GitHub-brukeren din er trolig ikke medlem av navikt-organisasjonen")
 	case http.StatusNotFound:

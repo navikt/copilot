@@ -316,6 +316,30 @@ type raiseView struct {
 	AdminOverride bool      `json:"adminOverride"`
 }
 
+type delegatedRaiseView struct {
+	CreatedAt     time.Time `json:"createdAt"`
+	Month         string    `json:"month"`
+	AmountUSD     int       `json:"amountUsd"`
+	Category      string    `json:"category"`
+	Status        string    `json:"status"`
+	AdminOverride bool      `json:"adminOverride"`
+}
+
+func raisesForCaller(ctx context.Context, raises []raiseView) any {
+	identity, ok := auth.GetResolvedIdentity(ctx)
+	if !ok || identity.Source != "on-behalf-of" || raises == nil {
+		return raises
+	}
+	out := make([]delegatedRaiseView, 0, len(raises))
+	for _, r := range raises {
+		out = append(out, delegatedRaiseView{
+			CreatedAt: r.CreatedAt, Month: r.Month, AmountUSD: r.AmountUSD,
+			Category: r.Category, Status: r.Status, AdminOverride: r.AdminOverride,
+		})
+	}
+	return out
+}
+
 const raiseColumns = "id::text, created_at, to_char(month, 'YYYY-MM-DD'), amount_usd, category, team_id, expected_value, free_text, status, admin_override"
 
 func scanRaise(row pgx.Row) (raiseView, error) {
@@ -358,16 +382,39 @@ func (h *BudgetRaiseHandlers) monthRaises(ctx context.Context, login string, mon
 	if err != nil {
 		return nil, nil, err
 	}
+	return raises, h.raisesLeft(ctx, login, month), nil
+}
+
+func (h *BudgetRaiseHandlers) writesAvailable() bool {
+	return h.mode != "off" && (h.mode == "dry_run" || h.writer != nil) && h.seats != nil
+}
+
+func (h *BudgetRaiseHandlers) raisesLeft(ctx context.Context, login string, month time.Time) *int {
+	if !h.writesAvailable() || (!h.open && !h.testUsers[login]) {
+		return nil
+	}
 	pool, err := h.store.get(ctx)
 	if err != nil {
-		return raises, nil, nil
+		return nil
 	}
 	var counted int
 	if err := pool.QueryRow(ctx, countMonthlyRaises, login, month).Scan(&counted); err != nil {
-		return raises, nil, nil
+		return nil
 	}
-	left := remainingRaises(h.defaultUSD + budgetStepUSD*counted)
-	return raises, &left, nil
+	if seat, err := h.seats.GetCopilotSeat(ctx, login); err != nil || seat == nil {
+		return nil
+	}
+	if h.writer != nil {
+		list, _, err := h.writer.listUser(ctx, login)
+		if err != nil {
+			return nil
+		}
+		own, err := h.readOwnership(ctx, pool.Query, login, list)
+		if err != nil || len(own.foreign) > 0 {
+			return nil
+		}
+	}
+	return new(remainingRaises(h.defaultUSD + budgetStepUSD*counted))
 }
 
 func remainingRaises(currentUSD int) int {
@@ -382,7 +429,7 @@ func (h *BudgetRaiseHandlers) handleListRaises(w http.ResponseWriter, r *http.Re
 		return
 	}
 	noCacheControl(w)
-	respondJSON(w, map[string]any{"raises": out}, http.StatusOK)
+	respondJSON(w, map[string]any{"raises": raisesForCaller(r.Context(), out)}, http.StatusOK)
 }
 
 type raiseInput struct {
@@ -508,7 +555,7 @@ func (h *BudgetRaiseHandlers) raise(w http.ResponseWriter, r *http.Request, acto
 	}
 	// dry_run does not need the write key (owner decision on #2704): it reads
 	// GitHub only when the key is there and otherwise computes from the database.
-	if h.mode == "off" || (!dry && h.writer == nil) || h.seats == nil {
+	if !h.writesAvailable() {
 		respondError(w, "budget_writes_unavailable", "Budget writes are not available", http.StatusServiceUnavailable)
 		return
 	}
@@ -737,7 +784,7 @@ func (h *BudgetRaiseHandlers) reserve(ctx context.Context, pool *pgxpool.Pool, r
 			return nil
 		}
 
-		own, err := h.readOwnership(ctx, tx, rv.target, rv.list)
+		own, err := h.readOwnership(ctx, tx.Query, rv.target, rv.list)
 		if err != nil {
 			return err
 		}
@@ -1048,10 +1095,10 @@ type ownership struct {
 	before  *int
 }
 
-func (h *BudgetRaiseHandlers) readOwnership(ctx context.Context, tx pgx.Tx, login string, list *ghUserBudgets) (ownership, error) {
+func (h *BudgetRaiseHandlers) readOwnership(ctx context.Context, query func(context.Context, string, ...any) (pgx.Rows, error), login string, list *ghUserBudgets) (ownership, error) {
 	var own ownership
 	ours := map[string]bool{}
-	rows, err := tx.Query(ctx, "SELECT github_budget_id FROM budget_github WHERE github_login = $1 AND deleted_at IS NULL", login)
+	rows, err := query(ctx, "SELECT github_budget_id FROM budget_github WHERE github_login = $1 AND deleted_at IS NULL", login)
 	if err != nil {
 		return own, err
 	}
@@ -1339,7 +1386,7 @@ func (h *BudgetRaiseHandlers) reconcileUser(ctx context.Context, pool *pgxpool.P
 		if err := pend.Err(); err != nil || len(stale) == 0 {
 			return checked, err
 		}
-		own, err := h.readOwnership(ctx, tx, login, list)
+		own, err := h.readOwnership(ctx, tx.Query, login, list)
 		if err != nil {
 			return false, err
 		}

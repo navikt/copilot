@@ -24,8 +24,11 @@ import (
 // downstream decides which of its routes honour the header (see
 // OnBehalfOfIdentityResolver in apps/copilot-api and auth.go in
 // apps/copilot-survey).
+// For GET /api/v1/copilot/budget and GET /api/v1/copilot/budget/raises,
+// copilot-api allows only createdAt, month, amountUsd, category, status and
+// adminOverride in each raise returned via X-On-Behalf-Of.
 //
-// Method, request body and Content-Type go through; status, Content-Type,
+// For streamed responses, status, Content-Type,
 // Cache-Control and body come back as they are. No retry: a retry would
 // have to buffer the body, and survey bodies must not linger anywhere.
 type Upstream struct {
