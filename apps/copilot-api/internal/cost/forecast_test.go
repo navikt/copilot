@@ -42,7 +42,7 @@ func trendForecast(t *testing.T, days []bqstore.CostDay) ModelForecast {
 	if !ok {
 		t.Fatal("no days")
 	}
-	f, _ := forecastModels(days, nil, oct, last)
+	f, _ := forecastModels(days, nil, nil, oct, last)
 	m, ok := f[ModelTrend]
 	if !ok {
 		t.Fatal("no trend forecast")
@@ -93,7 +93,7 @@ func TestProjectUsersCapsAtLimitInForce(t *testing.T) {
 		users = append(users, bqstore.UserDay{UserID: "heavy", Day: dayOf(sep, d).Format("2006-01-02"), Gross: 30})
 		users = append(users, bqstore.UserDay{UserID: "light", Day: dayOf(sep, d).Format("2006-01-02"), Gross: 1})
 	}
-	proj, daily := projectUsers(users, sep, dayOf(sep, 10))
+	proj, daily := projectUsers(users, bqstore.LimitChanges(nil), sep, dayOf(sep, 10))
 	got := map[string]UserProjection{}
 	for _, p := range proj {
 		got[p.UserID] = p
@@ -123,7 +123,7 @@ func TestProjectUsersSkipsJulyReference(t *testing.T) {
 			users = append(users, bqstore.UserDay{UserID: "u", Day: dayOf(aug, d).Format("2006-01-02"), Gross: 2})
 		}
 	}
-	proj, _ := projectUsers(users, aug, dayOf(aug, 10))
+	proj, _ := projectUsers(users, bqstore.LimitChanges(nil), aug, dayOf(aug, 10))
 	// Own weekday mean (2) on the 15 weekdays left, weekends 0.
 	if len(proj) != 1 || math.Abs(proj[0].Projected-(proj[0].MTD+2*15)) > 1e-6 {
 		t.Fatalf("got %+v", proj)
@@ -132,7 +132,7 @@ func TestProjectUsersSkipsJulyReference(t *testing.T) {
 
 func TestBuildCostForecastBudget(t *testing.T) {
 	days := synthDays(15, 1000, 1000)
-	f := BuildCostForecast(days, nil, oct, 0, BudgetMissing)
+	f := BuildCostForecast(days, nil, nil, oct, 0, BudgetMissing)
 	if len(f.Models) != 1 || f.Models[0].OverBudget || f.BudgetUSD != 0 {
 		t.Fatalf("no budget must give no A4: %+v", f)
 	}
@@ -144,20 +144,20 @@ func TestBuildCostForecastBudget(t *testing.T) {
 		t.Fatalf("range %+v", m)
 	}
 	mid := m.NetMidUSD
-	if g := BuildCostForecast(days, nil, oct, mid*2, BudgetSet).Models[0]; math.Abs(g.BudgetPct-50) > 1e-9 || g.OverBudget {
+	if g := BuildCostForecast(days, nil, nil, oct, mid*2, BudgetSet).Models[0]; math.Abs(g.BudgetPct-50) > 1e-9 || g.OverBudget {
 		t.Fatalf("under budget %+v", g)
 	}
 	// The high end over budget is not enough: A4 follows the midpoint.
-	if BuildCostForecast(days, nil, oct, mid*1.1, BudgetSet).Models[0].OverBudget {
+	if BuildCostForecast(days, nil, nil, oct, mid*1.1, BudgetSet).Models[0].OverBudget {
 		t.Fatal("A4 must follow the midpoint")
 	}
-	if !BuildCostForecast(days, nil, oct, mid*0.9, BudgetSet).Models[0].OverBudget {
+	if !BuildCostForecast(days, nil, nil, oct, mid*0.9, BudgetSet).Models[0].OverBudget {
 		t.Fatal("want A4")
 	}
 }
 
 func TestBuildCostForecastDays(t *testing.T) {
-	f := BuildCostForecast(synthDays(15, 1000, 1000), nil, oct, 0, BudgetMissing)
+	f := BuildCostForecast(synthDays(15, 1000, 1000), nil, nil, oct, 0, BudgetMissing)
 	if len(f.Days) != 31 || f.Days[14].Forecast || !f.Days[15].Forecast || f.Days[30].Day != "2026-10-31" {
 		t.Fatalf("days %+v", f.Days)
 	}
@@ -174,8 +174,59 @@ func TestBuildCostForecastDays(t *testing.T) {
 func TestBuildCostForecastDaysWithoutTrend(t *testing.T) {
 	// October only: no history, so neither model can run.
 	oct2 := upTo(synthDays(2, 1000, 1000), func(d bqstore.CostDay) string { return d.Day }, "2026-10-31")[30:]
-	f := BuildCostForecast(oct2, nil, oct, 0, BudgetMissing)
+	f := BuildCostForecast(oct2, nil, nil, oct, 0, BudgetMissing)
 	if len(f.Models) != 0 || len(f.Days) != 2 || f.Days[1].Forecast {
 		t.Fatalf("actual days must come without a trend: %+v", f)
+	}
+}
+
+func TestTrendRemainingUsesWeekendRateOnHolidays(t *testing.T) {
+	for _, tc := range []struct {
+		last string
+		want []float64
+	}{
+		{"2026-12-22", []float64{100, 10, 10, 10, 10, 10, 10, 10, 10}},
+		{"2027-03-24", []float64{10, 10, 10, 10, 10, 100, 100}},
+	} {
+		last, err := time.Parse(time.DateOnly, tc.last)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var days []bqstore.CostDay
+		for d := last.AddDate(0, 0, -28); !d.After(last); d = d.AddDate(0, 0, 1) {
+			gross := 100.0
+			if bqstore.IsWeekend(d) {
+				gross = 10
+			}
+			days = append(days, bqstore.CostDay{Day: d.Format(time.DateOnly), Gross: gross})
+		}
+		got, ok := trendRemaining(days, dayOf(last, 1), last)
+		if !ok || len(got) != len(tc.want) {
+			t.Fatalf("after %s: got %v, want %v", tc.last, got, tc.want)
+		}
+		for i, want := range tc.want {
+			if math.Abs(got[i]-want) > 1e-6 {
+				t.Fatalf("after %s: got %v, want %v", tc.last, got, tc.want)
+			}
+		}
+	}
+}
+
+func TestProjectUsersUsesWeekendProfileAtChristmas(t *testing.T) {
+	dec := time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC)
+	last := dayOf(dec, 22)
+	var users []bqstore.UserDay
+	for d := dec.AddDate(0, -1, 0); !d.After(last); d = d.AddDate(0, 0, 1) {
+		gross := 10.0
+		if bqstore.IsWeekend(d) {
+			gross = 1
+		}
+		users = append(users, bqstore.UserDay{UserID: "test-user", Day: d.Format(time.DateOnly), Gross: gross})
+	}
+	for _, data := range [][]bqstore.UserDay{users, users[len(users)-last.Day():]} {
+		_, daily := projectUsers(data, bqstore.LimitChanges(nil), dec, last)
+		if math.Abs(daily[0]-10) > 1e-6 || math.Abs(daily[1]-1) > 1e-6 {
+			t.Fatalf("December 23 and 24: got %v, want [10 1]", daily[:2])
+		}
 	}
 }

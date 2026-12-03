@@ -1,7 +1,9 @@
 import { BodyShort, Detail, HGrid, ProgressBar, VStack } from "@navikt/ds-react";
 import { CostStatusCard } from "@/components/cost-status-cards";
 import type { AdminRaises } from "@/components/admin-budget";
+import { christmasForecastNote, forecastMethodLabel } from "@/lib/cost-forecast";
 import { formatDate, formatNumber, formatPercent, formatUSD } from "@/lib/format";
+import type { CostForecastModel } from "@/lib/types";
 
 export interface BudgetPressure {
   asOf: string | null;
@@ -24,11 +26,12 @@ export function AdminBudgetOverview({
 }: {
   month: string;
   gross: number | null;
-  forecast: number | null | undefined;
+  forecast: Pick<CostForecastModel, "model" | "gross_mid_usd"> | null | undefined;
   pressure: BudgetPressure | null;
   summary: AdminRaises["summary"] | null;
 }) {
-  const percent = gross !== null && forecast != null && forecast > 0 ? (100 * gross) / forecast : null;
+  const percent =
+    gross !== null && forecast && forecast.gross_mid_usd > 0 ? (100 * gross) / forecast.gross_mid_usd : null;
   const failed = summary?.byStatus.failed ?? 0;
   return (
     <VStack gap="space-8">
@@ -44,8 +47,14 @@ export function AdminBudgetOverview({
         </CostStatusCard>
         <CostStatusCard title="Anslag ved månedsslutt" heading="h2">
           <BodyShort weight="semibold">
-            {forecast === null ? unavailable : forecast === undefined ? "Ikke nok data ennå" : formatUSD(forecast)}
+            {forecast === null
+              ? unavailable
+              : forecast === undefined
+                ? "Ikke nok data ennå"
+                : formatUSD(forecast.gross_mid_usd)}
           </BodyShort>
+          {forecast && <Detail textColor="subtle">Anslag ({forecastMethodLabel[forecast.model]}).</Detail>}
+          {forecast && month.endsWith("-12") && <Detail textColor="subtle">{christmasForecastNote}</Detail>}
         </CostStatusCard>
         <CostStatusCard title="Nær grensen" heading="h2">
           {pressure?.asOf ? (

@@ -658,11 +658,12 @@ export interface CostForecast {
   budget_status: "set" | "missing" | "error";
   budget_usd?: number;
   models: CostForecastModel[];
+  headline_model?: CostForecastModel["model"];
   /** «tidlig i måneden, stor usikkerhet» in the first seven days of the month, when the range is ±35 %. */
   uncertainty_label?: string;
-  /** Cumulative net per day this month: actual, then the trend midpoint (forecast: true). */
+  /** Cumulative net per day this month: actual, then the headline midpoint (forecast: true). */
   days?: { day: string; net_usd: number; forecast: boolean }[];
-  /** Projected cumulative net per remaining day with its range, from the trend model shaped by weekday. */
+  /** Projected cumulative net per remaining day with its range, from the headline model. */
   daily_forecast?: { date: string; cumulative_net_usd: number; low: number; high: number }[];
   /** Cumulative net from 1 January per month: closed months as billed, then the forecast to 31 December. */
   year_forecast?: { month: string; cumulative_net_usd: number; low: number; high: number; forecast: boolean }[];

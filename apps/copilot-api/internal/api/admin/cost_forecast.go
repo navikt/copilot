@@ -68,13 +68,11 @@ func (h *Handlers) HandleCostForecast(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	out := cost.BuildCostForecast(days, users, month, budgetUSD, status)
 	snaps, err := h.bqClient.GetLimitSnapshots(r.Context())
 	if err != nil {
-		// The markers are a nicety; the documented limits still give the history.
 		slog.Warn("Failed to fetch limit snapshots", "error", err)
 	}
-	out.LimitChanges = bqstore.LimitChanges(snaps)
+	out := cost.BuildCostForecast(days, users, snaps, month, budgetUSD, status)
 	out.YearForecast = []cost.YearForecastPoint{}
 	if len(out.Models) > 0 && out.Models[0].Model == cost.ModelTrend {
 		// The year chart is a nicety too: without it the month forecast still stands.

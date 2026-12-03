@@ -93,6 +93,7 @@ it("shows the new month's figures just after Oslo midnight while UTC is still in
     allowance_used_up: false,
     net_to_date_usd: 0,
     budget_status: "missing",
+    headline_model: "per_user",
     models: [
       {
         model: "trend",
@@ -100,6 +101,18 @@ it("shows the new month's figures just after Oslo midnight while UTC is still in
         net_low_usd: 300,
         net_mid_usd: 400,
         net_high_usd: 500,
+        range_pct: 25,
+        backtest_error_pct: 25,
+        backtest_months: null,
+        budget_pct: 0,
+        over_budget: false,
+      },
+      {
+        model: "per_user",
+        gross_mid_usd: 250,
+        net_low_usd: 150,
+        net_mid_usd: 200,
+        net_high_usd: 250,
         range_pct: 25,
         backtest_error_pct: 25,
         backtest_months: null,
@@ -127,7 +140,9 @@ it("shows the new month's figures just after Oslo midnight while UTC is still in
   render(await AdminBudgetPage());
 
   expect(screen.getByText("125 USD")).toBeInTheDocument();
-  expect(screen.getByText("500 USD")).toBeInTheDocument();
+  expect(screen.getByText("250 USD")).toBeInTheDocument();
+  expect(screen.getByText(/50\s% av anslaget/)).toBeInTheDocument();
+  expect(screen.queryByText(/usikkert i julen/)).not.toBeInTheDocument();
   expect(screen.getByText("6 fra 80 % til under 100 % · 5 har brukt opp")).toBeInTheDocument();
   expect(screen.getByText(/^Påfyll i januar 2027: 70 USD · 7 personer/)).toBeInTheDocument();
 });

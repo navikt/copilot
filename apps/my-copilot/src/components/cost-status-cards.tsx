@@ -1,8 +1,8 @@
 import { BodyShort, Box, Detail, HGrid, Label, Link } from "@navikt/ds-react";
 import { useId, type ReactNode } from "react";
-import { forecastLabel, shownModels } from "@/components/cost-forecast";
 import { loadMonthInsights } from "@/components/cost-anomalies";
 import { getCostForecast } from "@/lib/cached-bigquery";
+import { forecastMethodLabel, headlineForecast } from "@/lib/cost-forecast";
 import { formatDate, formatNumber, formatPercent, formatUSD } from "@/lib/format";
 import { monthName } from "@/lib/team-year";
 import type { CostForecast, CostForecastModel } from "@/lib/types";
@@ -39,7 +39,7 @@ export function CostStatusCard({
 
 /** F9: status cards at the top of the admin cost page. Amounts are internal: admin only, never logged. */
 export function CostStatusCardsView({
-  data: raw,
+  data,
   insights,
   grossToDate,
 }: {
@@ -48,7 +48,7 @@ export function CostStatusCardsView({
   /** Preliminary list-price usage this month, from the monthly overview. */
   grossToDate?: number | null;
 }) {
-  const data = { ...raw, models: shownModels(raw.models) };
+  const headline = headlineForecast(data);
   const used = data.net_to_date_usd;
   return (
     <>
@@ -64,13 +64,10 @@ export function CostStatusCardsView({
           </Detail>
         </CostStatusCard>
         <CostStatusCard title="Forventet faktura">
-          {data.models.length ? (
+          {headline ? (
             <>
-              {data.models.map((m) => (
-                <BodyShort key={m.model}>
-                  {forecastLabel[m.model]}: {range(m)}
-                </BodyShort>
-              ))}
+              <BodyShort>{range(headline)}</BodyShort>
+              <Detail textColor="subtle">Anslag ({forecastMethodLabel[headline.model]}).</Detail>
               <Detail textColor="subtle">Ved månedsslutt. Usikkerhetsområdet dekker omtrent ni av ti utfall.</Detail>
             </>
           ) : (
@@ -86,9 +83,7 @@ export function CostStatusCardsView({
               <BodyShort>
                 Brukt: {formatUSD(used)} ({formatPercent((used / data.budget_usd) * 100)})
               </BodyShort>
-              {data.models.some((m) => m.over_budget) && (
-                <BodyShort weight="semibold">Forventet faktura er over budsjettet.</BodyShort>
-              )}
+              {headline?.over_budget && <BodyShort weight="semibold">Forventet faktura er over budsjettet.</BodyShort>}
             </>
           ) : (
             <BodyShort>

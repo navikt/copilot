@@ -1,6 +1,7 @@
 // «Månedsinnsikt» on the admin cost page: a few statements about this month against last
 // month, each with a threshold, a link to the chart and the lever to pull (owner decision
 // 13 October 2026). Pure functions over data the page already fetches. Amounts are internal.
+import { forecastMethodLabel, headlineForecast } from "./cost-forecast";
 import { formatDate, formatNumber, formatPercent, formatUSD } from "./format";
 import { FAMILY_LABELS, modelFamily, type ModelFamily } from "./model-family";
 import { monthName } from "./team-year";
@@ -103,7 +104,7 @@ export function runOutDate(rows: BillingModelDailyCost[]): string | null {
 function m1(data: MonthInsightData): MonthInsight | null {
   const f = data.forecast;
   if (!f) return null;
-  const trend = f.models.find((m) => m.model === "trend");
+  const headline = headlineForecast(f);
   const parts: string[] = [];
   const thisOut = f.allowance_run_out_date;
   const lastOut = runOutDate(data.prevDaily);
@@ -122,17 +123,17 @@ function m1(data: MonthInsightData): MonthInsight | null {
   } else {
     parts.push("Kredittene i lisensene ventes ikke brukt opp denne måneden");
   }
-  if (trend && f.budget_status === "set" && f.budget_usd) {
-    parts.push(`forventet faktura er ${formatPercent(trend.budget_pct)} av budsjettet`);
-  } else if (trend) {
-    parts.push(`forventet faktura er ${formatUSD(trend.net_mid_usd)}`);
+  if (headline && f.budget_status === "set" && f.budget_usd) {
+    parts.push(`forventet faktura er ${formatPercent(headline.budget_pct)} av budsjettet`);
+  } else if (headline) {
+    parts.push(`forventet faktura er ${formatUSD(headline.net_mid_usd)}`);
   }
   const details: string[] = [];
-  if (trend)
+  if (headline)
     details.push(
-      `Forventet faktura (Nav samlet): ${formatUSD(trend.net_mid_usd)}, fra ${formatUSD(trend.net_low_usd)} til ${formatUSD(trend.net_high_usd)}.`
+      `Forventet faktura (${headline.model === "trend" ? "Nav samlet" : forecastMethodLabel[headline.model]}): ${formatUSD(headline.net_mid_usd)}, fra ${formatUSD(headline.net_low_usd)} til ${formatUSD(headline.net_high_usd)}.`
     );
-  if (trend?.over_budget) details.push("Forventet faktura er over budsjettet i GitHub.");
+  if (headline?.over_budget) details.push("Forventet faktura er over budsjettet i GitHub.");
   for (const a of (data.anomalies ?? []).filter((a) => a.rule === "A1").sort((a, b) => b.date.localeCompare(a.date)))
     details.push(
       `Uvanlig høyt forbruk ${formatDate(a.date)}: ${formatUSD(a.value)}, mot ${formatUSD(a.threshold)} i median for samme type dag.`
@@ -142,7 +143,7 @@ function m1(data: MonthInsightData): MonthInsight | null {
     text: `${parts.join("; ")}.`,
     details,
     href: "#prognose",
-    action: trend?.over_budget
+    action: headline?.over_budget
       ? "Senk den personlige grensen, eller velg en billigere standardmodell i nav-pilot."
       : "Følg med på om prognosen nærmer seg budsjettet. Da er den personlige grensen spaken.",
   };

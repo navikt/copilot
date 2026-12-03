@@ -6,6 +6,7 @@ import { PageHero } from "@/components/page-hero";
 import { getUserToken, requireAdmin } from "@/lib/auth";
 import { backendRequest } from "@/lib/backend-api";
 import { getAdminMonthlyOverview, getCostForecast } from "@/lib/cached-bigquery";
+import { headlineForecast } from "@/lib/cost-forecast";
 import { requestAdminBudget } from "@/app/api/admin/budget/proxy";
 
 export const metadata: Metadata = {
@@ -47,9 +48,7 @@ export default async function AdminBudgetPage() {
             <AdminBudgetOverview
               month={month}
               gross={current?.gross_usd ?? null}
-              forecast={
-                forecast?.month === month ? forecast.models.find((m) => m.model === "trend")?.gross_mid_usd : null
-              }
+              forecast={forecast?.month === month ? headlineForecast(forecast) : null}
               pressure={pressure}
               summary={raises?.summary ?? null}
             />
