@@ -1,0 +1,9 @@
+{
+  "environment": "prod-gcp",
+  "team": "team-a",
+  "name": "agent",
+  "grant": {
+    "serverRef": "svc",
+    "state": "active"
+  }
+}

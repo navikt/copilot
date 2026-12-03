@@ -1,0 +1,11 @@
+{
+  "error": {
+    "code": "registry_name_taken",
+    "causes": [
+      {
+        "field": "spec.registry.name",
+        "code": "registry_name_taken"
+      }
+    ]
+  }
+}
