@@ -1,8 +1,10 @@
 package cli
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -130,7 +132,7 @@ func TestRetiredSweepDoesNotCountAlreadyDeletedFiles(t *testing.T) {
 		{Path: "agents/finnes.agent.md", Local: finnes, Blob: blobHash([]byte("x"))},
 		{Path: "agents/alt-slettet.agent.md", Local: filepath.Join(agentsDir, "alt-slettet.agent.md")},
 	}
-	if got := removeRetiredOrphans(scope, orphans, true); got != 1 {
+	if got, _ := removeRetiredOrphans(scope, orphans, true); got != 1 {
 		t.Errorf("telte %d fjernede, ventet 1: den andre var borte fra før", got)
 	}
 }
@@ -152,38 +154,53 @@ func TestRetiredSweepKeepsFileChangedAfterScan(t *testing.T) {
 	if err := os.WriteFile(local, []byte("my edit\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := removeRetiredOrphans(scope, orphans, true); got != 0 {
-		t.Errorf("removed %d, want 0", got)
+	got, kept := removeRetiredOrphans(scope, orphans, true)
+	if got != 0 || !slices.Equal(kept, []string{"agents/auth.agent.md"}) {
+		t.Errorf("removed %d, kept %v; want 0 removed and the file kept", got, kept)
 	}
 	if _, err := os.Stat(local); err != nil {
 		t.Errorf("edited file was deleted: %v", err)
 	}
 }
 
-// Samme for den sporede slettestien: en ren fil som endres etter skanningen.
-func TestTrackedRemovalChangedAfterScan(t *testing.T) {
-	root := t.TempDir()
-	scope := ScopeRepo(root)
-	rel := filepath.Join(".github", "agents", "a.agent.md")
-	full := filepath.Join(root, rel)
-	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(full, []byte("orig"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	hash, err := source.RawArtifactHash(full, false)
+// Samme for den sporede slettestien, gjennom hele sync --apply --json: fila
+// endres etter skanningen, blir stående, står under kept, og neste sync
+// lagrer kopien som .orig før den fjerner fila.
+func TestSyncKeepsTrackedFileChangedAfterScan(t *testing.T) {
+	dir, scope, _ := deletionScope(t)
+	gone := filepath.Join(dir, ".github", "agents", "gone.agent.md")
+	afterSyncScan = func() { mustWrite(t, gone, "# edited mid-sync\n") }
+	t.Cleanup(func() { afterSyncScan = nil })
+
+	var err error
+	out := captureStdoutFor(t, func() { err = cmdSync(scope, "", "", true, true) })
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("sync --apply --json: %v\n%s", err, out)
 	}
-	clean := map[string]InstalledFile{rel: {Path: rel, Hash: hash}}
-	if changedSinceScan(scope, clean, rel) {
-		t.Fatal("untouched file reported as changed")
+	if got, readErr := os.ReadFile(gone); readErr != nil || string(got) != "# edited mid-sync\n" {
+		t.Fatalf("the file edited mid-sync was lost: %q, %v", got, readErr)
 	}
-	if err := os.WriteFile(full, []byte("edited"), 0o644); err != nil {
-		t.Fatal(err)
+	var doc struct {
+		Deletions []string `json:"deletions"`
+		Kept      []string `json:"kept"`
 	}
-	if !changedSinceScan(scope, clean, rel) {
-		t.Error("edited file not reported as changed: the delete would lose it")
+	// --apply prints its progress before the document.
+	if jsonErr := json.Unmarshal([]byte(out[strings.LastIndex(out, "\n{")+1:]), &doc); jsonErr != nil {
+		t.Fatalf("sync --json: %v\n%s", jsonErr, out)
+	}
+	if !slices.Contains(doc.Kept, ".github/agents/gone.agent.md") || slices.Contains(doc.Deletions, ".github/agents/gone.agent.md") {
+		t.Errorf("kept = %v, deletions = %v; want the file under kept only", doc.Kept, doc.Deletions)
+	}
+
+	afterSyncScan = nil
+	out = captureStdoutFor(t, func() { err = cmdSync(scope, "", "", true, false) })
+	if err != nil {
+		t.Fatalf("second sync --apply: %v\n%s", err, out)
+	}
+	if got, readErr := os.ReadFile(gone + ".orig"); readErr != nil || string(got) != "# edited mid-sync\n" {
+		t.Errorf("next sync did not save the edit as .orig: %q, %v", got, readErr)
+	}
+	if _, statErr := os.Stat(gone); !os.IsNotExist(statErr) {
+		t.Errorf("next sync left the file in place: %v", statErr)
 	}
 }

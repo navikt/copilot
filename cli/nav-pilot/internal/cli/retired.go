@@ -203,11 +203,13 @@ func kindForPath(srcPath string, layout *agentpakke.Layout) (*source.ArtifactKin
 	return nil, ""
 }
 
-// removeRetiredOrphans deletes the given files, returning how many went away.
+// removeRetiredOrphans deletes the given files, returning how many went away
+// and the paths kept because they changed since the scan.
 // Best effort per file: one unremovable leftover must not fail a sync that has
 // already done its real work.
-func removeRetiredOrphans(scope *InstallScope, orphans []retiredOrphan, quiet bool) int {
+func removeRetiredOrphans(scope *InstallScope, orphans []retiredOrphan, quiet bool) (int, []string) {
 	removed := 0
+	var kept []string
 	for _, o := range orphans {
 		// Check again right before the delete: an edit made since the scan is
 		// the user's work (#3331). Lstat, so a symlink is never followed here.
@@ -217,6 +219,7 @@ func removeRetiredOrphans(scope *InstallScope, orphans []retiredOrphan, quiet bo
 				if !quiet {
 					fmt.Printf("  %s %s changed during the sync and was kept\n", yellow("⚠"), o.Path)
 				}
+				kept = append(kept, o.Path)
 				continue
 			}
 		}
@@ -239,7 +242,7 @@ func removeRetiredOrphans(scope *InstallScope, orphans []retiredOrphan, quiet bo
 		}
 		removed++
 	}
-	return removed
+	return removed, kept
 }
 
 // retiredPaths is the orphan list as source paths, for the JSON document.

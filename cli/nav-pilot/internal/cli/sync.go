@@ -55,7 +55,8 @@ type syncResult struct {
 	// deletions: a workflow reading this document must not report them as
 	// removed. Every other kind is removed with its local copy saved as .orig
 	// (RemovedLocalEdits); a hook is kept because removing an edited gate
-	// would turn off enforcement someone chose to keep.
+	// would turn off enforcement someone chose to keep. A file that changed
+	// between the scan and the delete is kept too (#3331).
 	Kept []string `json:"kept,omitempty"`
 	// Retired names artifacts the source has withdrawn that are still
 	// installed, and whose bytes nav-pilot published (#716).
@@ -368,22 +369,22 @@ func syncScope(scope *InstallScope, ref, sourceRepo, adopted string, apply, json
 
 	if len(files) == 0 {
 		if len(retired) > 0 {
-			if jsonOutput {
-				if err := emitSync(scope, syncResult{UpToDate: apply, Applied: apply, Source: src.SHA, Retired: retiredPaths(retired)}); err != nil {
-					return err
-				}
-				if !apply {
-					return errUpdatesAvailable
-				}
-			} else {
-				reportRetired(retired, apply)
-			}
 			if apply {
 				if !jsonOutput {
 					fmt.Printf("%s Removing %d retired artifact(s)\n", dim("→"), len(retired))
 				}
-				removeRetiredOrphans(scope, retired, jsonOutput)
+				_, kept := removeRetiredOrphans(scope, retired, jsonOutput)
+				if jsonOutput {
+					return emitSync(scope, syncResult{UpToDate: true, Applied: true, Source: src.SHA, Retired: retiredPaths(retired), Kept: kept})
+				}
 				return nil
+			}
+			if jsonOutput {
+				if err := emitSync(scope, syncResult{Source: src.SHA, Retired: retiredPaths(retired)}); err != nil {
+					return err
+				}
+			} else {
+				reportRetired(retired, apply)
 			}
 			return errUpdatesAvailable
 		}
@@ -854,6 +855,10 @@ func syncScope(scope *InstallScope, ref, sourceRepo, adopted string, apply, json
 		appliedUpdates = append(appliedUpdates, u)
 	}
 
+	if afterSyncScan != nil {
+		afterSyncScan()
+	}
+
 	// Apply deletions
 	replacements := replacementsByLocal(scope, src.Dir, src.Pakke)
 	deleted := 0
@@ -870,7 +875,11 @@ func syncScope(scope *InstallScope, ref, sourceRepo, adopted string, apply, json
 			}
 			warnRemovedLocalEdits(scope, p, saved)
 		} else if changedSinceScan(scope, cleanRemovals, p) {
-			fmt.Fprintf(os.Stderr, "%s Kept %s: it changed during the sync. Run sync again to save your copy.\n", yellow("⚠"), p)
+			if !jsonOutput {
+				fmt.Fprintf(os.Stderr, "%s Kept %s: it changed during the sync. Run sync again to save your copy.\n", yellow("⚠"), p)
+			}
+			result.Kept = append(result.Kept, p)
+			result.Deletions = slices.DeleteFunc(slices.Clone(result.Deletions), func(d string) bool { return d == p })
 			continue
 		}
 		var rmErr error
@@ -918,7 +927,8 @@ func syncScope(scope *InstallScope, ref, sourceRepo, adopted string, apply, json
 	// the one --apply exists to move.
 	if len(retired) > 0 {
 		fmt.Printf("%s Removing %d retired artifact(s)\n", dim("→"), len(retired))
-		removeRetiredOrphans(scope, retired, jsonOutput)
+		_, kept := removeRetiredOrphans(scope, retired, jsonOutput)
+		result.Kept = append(result.Kept, kept...)
 	}
 	if len(added) > 0 {
 		fmt.Printf("%s Installing %d artifact(s) this scope did not have\n", dim("→"), len(added))
@@ -2179,6 +2189,10 @@ var askSyncDeletions = func(title string) (bool, error) {
 		Value(&ok).WithTheme(navTheme()).Run()
 	return ok, err
 }
+
+// afterSyncScan runs between the scan and the deletes. Tests only; nil in
+// production.
+var afterSyncScan func()
 
 // changedSinceScan reports whether a removal judged unedited at scan time has
 // changed since, so the delete must not go ahead (#3331).
