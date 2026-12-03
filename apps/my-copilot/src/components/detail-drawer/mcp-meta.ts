@@ -8,7 +8,7 @@ const GATEWAY_HOSTS = ["fleet-gateway.intern.nav.no", "fleet-gateway.intern.dev.
 export function isGatewayUrl(raw: string): boolean {
   try {
     const host = new URL(raw.replace("{{domain_internal}}", "intern.nav.no")).hostname;
-    return GATEWAY_HOSTS.includes(host);
+    return GATEWAY_HOSTS.includes(host.replace(/\.$/, ""));
   } catch {
     return false;
   }

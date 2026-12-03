@@ -23,6 +23,7 @@ vi.mock("next/navigation", () => ({
 
 import FleetPage from "./page";
 import ServerPage from "./mcp-servere/[namespace]/[name]/page";
+import EditServerPage from "./mcp-servere/[namespace]/[name]/endre/page";
 import AgentPage from "./agenter/[namespace]/[name]/page";
 import OldRoutePage from "./ruter/[namespace]/[name]/page";
 import CatalogPage from "./katalog/page";
@@ -620,6 +621,73 @@ describe("/fleet", () => {
     expect(sent).toMatchObject({ action: "revoke", name: "docs", reason: "lekker data" });
   });
 
+  it("keeps the live route's access policy while a registry-only draft waits", async () => {
+    const live: MCPServer = {
+      metadata: { namespace: "team-a", name: "docs" },
+      spec: { dataCategory: "Intern", upstream: { app: "docs-app", url: "http://docs-app" }, allowedTools: ["search"] },
+      status: {
+        publishedGeneration: 1,
+        route: { path: "/mcp/team-a/docs" },
+        pending: { generation: 2, contentHash: "h2", spec: { dataCategory: "Intern", registry: { name: "x/docs" } } },
+        conditions: [cond("Published", true), cond("PendingApproval", true)],
+      },
+    };
+    const { ServerDetail } = await import("./server-detail");
+    render(<ServerDetail server={live} events={[]} owner />);
+    expect(screen.getByRole("heading", { name: "Slipp inn fleet-gateway" })).toBeInTheDocument();
+  });
+
+  it("lets the owner revoke a published registry-only server through the Fleet API", async () => {
+    const published: MCPServer = {
+      metadata: { namespace: "copilot", name: "figma-mcp" },
+      spec: { registry: { name: "com.figma/figma-mcp", remotes: [{ url: "https://mcp.figma.com/mcp" }] } },
+      status: { publishedGeneration: 1, conditions: [cond("Published", true)] },
+    };
+    const { ServerDetail, ServerHeader } = await import("./server-detail");
+    const { POST } = await import("@/app/api/fleet/route");
+    vi.stubEnv("NAIS_TOKEN_INTROSPECTION_ENDPOINT", undefined);
+    const revocation = `http://fc${API}/namespaces/copilot/mcpservers/figma-mcp/revocation`;
+    const requests = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/fleet") {
+        return POST({
+          headers: new Headers({ origin: "https://my.nav.no", host: "my.nav.no" }),
+          json: async () => JSON.parse(String(init?.body)),
+        } as unknown as Request);
+      }
+      return Response.json({}, { status: url === revocation ? 200 : 404 });
+    });
+    vi.stubGlobal("fetch", requests);
+
+    render(
+      <>
+        <ServerHeader server={published} />
+        <ServerDetail server={published} events={[]} owner />
+      </>
+    );
+    expect(screen.getByText("Ingen rute i fleet-gateway")).toBeInTheDocument();
+    expect(screen.queryByText("0 verktøy")).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Slipp inn fleet-gateway" })).not.toBeInTheDocument();
+    expect(screen.getByText("Oppføringen fjernes fra MCP-registeret.")).toBeInTheDocument();
+    expect(screen.queryByText(/Adressen slutter å svare/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Avpubliser…" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Avpublisere figma-mcp?" }));
+    expect(dialog.getByText(/^Oppføringen fjernes fra MCP-registeret\./)).toBeInTheDocument();
+    expect(dialog.queryByText(/Ingen kan bruke MCP-serveren/)).not.toBeInTheDocument();
+    fireEvent.change(dialog.getByRole("textbox", { name: "Begrunnelse" }), {
+      target: { value: "Serveren er tatt ut av bruk." },
+    });
+    await act(async () => {
+      fireEvent.click(dialog.getByRole("button", { name: "Avpubliser" }));
+      const response = await requests.mock.results[0].value;
+      expect(response.status).toBe(200);
+    });
+    expect(requests).toHaveBeenCalledWith(revocation, expect.objectContaining({ method: "POST" }));
+    expect(JSON.parse(String(requests.mock.calls.find(([url]) => url === revocation)?.[1]?.body))).toEqual({
+      reason: "Serveren er tatt ut av bruk.",
+      block: false,
+    });
+  });
+
   it("tells a revoked MCP server how to come back, not «Ingen»", async () => {
     const revoked = server(true);
     delete (revoked.status as { pending?: unknown }).pending;
@@ -718,6 +786,74 @@ describe("/fleet", () => {
     expect(within(table).getByText("+ new")).toBeInTheDocument();
     expect(within(table).getByText("− old")).toBeInTheDocument();
     expect(within(table).getAllByText("Uendret").length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    {
+      field: "Navn i registeret",
+      before: "no.nav.team-a/docs",
+      after: "no.nav.team-a/DOCS",
+      patch: { name: "no.nav.team-a/DOCS" },
+    },
+    { field: "Tagger", before: "docs", after: "docs, search", patch: { tags: ["docs", "search"] } },
+  ])(
+    "shows a change to $field in both the approval table and the version card",
+    async ({ field, before, after, patch }) => {
+      const registry = { name: "no.nav.team-a/docs", tags: ["docs"] };
+      const s = server();
+      const spec = { dataCategory: "Intern", registry };
+      stub({
+        [`${API}/namespaces/team-a/mcpservers/docs`]: {
+          ...s,
+          spec,
+          status: {
+            ...s.status,
+            route: undefined,
+            pending: { ...s.status.pending, spec: { ...spec, registry: { ...registry, ...patch } } },
+          },
+        },
+      });
+      render(await ServerPage(params("team-a", "docs")));
+      const table = within(screen.getByRole("table", { name: /versjonen som venter/ }));
+      const row = table.getByRole("rowheader", { name: field }).closest("tr")!;
+      expect(
+        within(row)
+          .getAllByRole("cell")
+          .map((cell) => cell.textContent)
+      ).toEqual([before, after]);
+      const card = screen.getByText(field, { selector: "dt" }).parentElement!;
+      expect(within(card).getByText(after)).toBeInTheDocument();
+    }
+  );
+
+  it("does not fetch apps on the edit page for a held registry-only draft", async () => {
+    const s = server();
+    const spec = { dataCategory: "Intern", registry: { name: "no.nav.team-a/docs", description: "Dokumenter." } };
+    stub({
+      [`${API}/namespaces/team-a/mcpservers/docs`]: {
+        ...s,
+        spec: { ...spec, upstream: { app: "docs", url: "http://docs" } },
+        status: { ...s.status, pending: { ...s.status.pending, spec } },
+      },
+    });
+    render(await EditServerPage(params("team-a", "docs")));
+    expect(screen.getByRole("textbox", { name: "Navn i registeret" })).toHaveValue(spec.registry.name);
+    expect(vi.mocked(fetch).mock.calls.map(([url]) => url)).not.toContain(`http://fc${API}/namespaces/team-a/apps`);
+  });
+
+  it("excludes a revoked registry-only version from the edit page's published baseline", async () => {
+    const s = server(true);
+    const spec = { dataCategory: "Intern", registry: { name: "no.nav.team-a/docs", description: "Dokumenter." } };
+    stub({
+      [`${API}/namespaces/team-a/mcpservers/docs`]: {
+        ...s,
+        spec,
+        status: { ...s.status, route: undefined, pending: undefined },
+      },
+    });
+    render(await EditServerPage(params("team-a", "docs")));
+    expect(screen.getByText("Ingen versjon er publisert ennå")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send til godkjenning" })).toBeEnabled();
   });
 
   it("marks Katalog, not MCP-servere, on another team's server, and keeps the approval count on every page", async () => {

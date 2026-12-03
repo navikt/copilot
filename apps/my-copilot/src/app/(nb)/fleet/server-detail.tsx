@@ -29,7 +29,7 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { actorName, hasCondition } from "@/lib/fleet-names";
 import type { AgentProfile, AuditEvent, Generation, MCPServer, MCPServerSpec } from "@/lib/fleet-control";
-import { levels, riskLabel } from "@/lib/fleet-wizard";
+import { isRegistryOnly, levels, riskLabel } from "@/lib/fleet-wizard";
 import { APPROVAL_RULE, APPROVER, CHANGE_RULE, ownVersionText, waitingText } from "@/lib/fleet-approval";
 import { ACTIONS, ActionError, ConfirmForm, FleetTable, SubmittedAlert, linkClass, useFleetPost } from "./fleet-ui";
 import { categoryLabel, date, serverShortNext } from "./fleet-status";
@@ -68,6 +68,7 @@ export function ServerDetail({
   agentsFailed?: boolean;
   grafanaUrl?: string;
 }) {
+  const spec = server.status.pending?.spec ?? server.spec;
   const live = hasCondition(server, "Published") && !hasCondition(server, "Revoked");
   const { publishedGeneration, pending } = server.status;
   return (
@@ -141,7 +142,7 @@ export function ServerDetail({
       {server.status.route && live ? (
         <VStack gap="space-16">
           <TestCurl path={server.status.route!.path} />
-          <AccessPolicy app={(server.status.pending?.spec ?? server.spec)?.upstream?.app} />
+          {server.spec?.upstream && <AccessPolicy app={server.spec.upstream.app} />}
         </VStack>
       ) : null}
       <Versions
@@ -159,10 +160,8 @@ export function ServerDetail({
       ) : (
         <WaitingForAccess server={server} agents={agents} />
       )}
-      <ServerDocs spec={server.status.pending?.spec ?? server.spec} />
-      {!(server.status.route && live) && (
-        <AccessPolicy app={(server.status.pending?.spec ?? server.spec)?.upstream?.app} />
-      )}
+      <ServerDocs spec={spec} />
+      {spec?.upstream && !(server.status.route && live) && <AccessPolicy app={spec.upstream.app} />}
       <Unpublish server={server} owner={owner} />
     </VStack>
   );
@@ -184,7 +183,7 @@ export function ServerHeader({ server }: { server: MCPServer }) {
       )}
       <HStack gap="space-16" wrap>
         <BodyShort size="small">Eierteam: {server.metadata.namespace}</BodyShort>
-        <BodyShort size="small">{tools === 1 ? "1 verktøy" : `${tools} verktøy`}</BodyShort>
+        <BodyShort size="small">{isRegistryOnly(spec) ? "Ingen rute i fleet-gateway" : `${tools} verktøy`}</BodyShort>
         {spec?.dataCategory && <BodyShort size="small">{categoryLabel(spec.dataCategory)}</BodyShort>}
       </HStack>
     </VStack>
@@ -234,6 +233,8 @@ const specRows = (s?: MCPServerSpec): [string, string][] => [
   ["App", s?.upstream?.app ?? "–"],
   ["Adresse til appen", s?.upstream?.url ?? "–"],
   ["Verktøy", s?.allowedTools?.join(", ") || "–"],
+  ["Navn i registeret", s?.registry?.name ?? "–"],
+  ["Tagger", s?.registry?.tags?.join(", ") || "–"],
   ["Risikonivå", (s && [...levels(s)].map(([tool, risk]) => `${tool} (${riskLabel(risk)})`).join(", ")) || "–"],
   ["Registeroppføring", s?.registry ? s.registry.name || "Ja" : "–"],
   ["Versjon i registeret", s?.registry?.version ?? "–"],
@@ -728,6 +729,8 @@ function Unpublish({ server, owner }: { server: MCPServer; owner: boolean }) {
       </VStack>
     ) : null;
   if (!hasCondition(server, "Published")) return null;
+  const registryOnly = isRegistryOnly(server.spec);
+  const removal = "Oppføringen fjernes fra MCP-registeret.";
   return (
     <VStack gap="space-8">
       <Heading level="2" size="medium">
@@ -736,7 +739,7 @@ function Unpublish({ server, owner }: { server: MCPServer; owner: boolean }) {
       <ConfirmForm
         onSubmit={revoke.onSubmit}
         heading={`Avpublisere ${name}?`}
-        question="Ingen kan bruke MCP-serveren etterpå, og agentene mister tilgangen. For å publisere den igjen må dere sende inn en ny versjon som team copilot godkjenner."
+        question={`${registryOnly ? removal : "Ingen kan bruke MCP-serveren etterpå, og agentene mister tilgangen."} For å publisere den igjen må dere sende inn en ny versjon som team copilot godkjenner.`}
         confirm="Avpubliser…"
         confirmModal="Avpubliser"
         busy={revoke.busy}
@@ -756,7 +759,9 @@ function Unpublish({ server, owner }: { server: MCPServer; owner: boolean }) {
           </>
         )}
       >
-        <BodyShort>Adressen slutter å svare. Agentene som bruker MCP-serveren, får feil.</BodyShort>
+        <BodyShort>
+          {registryOnly ? removal : "Adressen slutter å svare. Agentene som bruker MCP-serveren, får feil."}
+        </BodyShort>
         <BodyShort size="small">Eierteamet og team copilot kan avpublisere. Det virker med en gang.</BodyShort>
         <input type="hidden" name="namespace" value={namespace} />
         <input type="hidden" name="name" value={name} />

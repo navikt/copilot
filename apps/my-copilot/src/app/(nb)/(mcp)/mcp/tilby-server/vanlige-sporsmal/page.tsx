@@ -166,7 +166,7 @@ export default function FleetFaqPage() {
             Brukeren kjører <code className={code}>nav-pilot mcp enable &lt;navn&gt;</code>.
           </li>
           <li>Brukeren starter en ny økt i klienten.</li>
-          <li>Første gang logger brukeren inn i fleet-gateway.</li>
+          <li>Hvis serveren har en rute i fleet-gateway, logger brukeren inn der første gang.</li>
         </Bullets>
         <BodyLong>
           Mer om koblingen står i{" "}
@@ -178,6 +178,11 @@ export default function FleetFaqPage() {
             retningslinjene
           </NextLink>
           .
+        </BodyLong>
+        <BodyLong>
+          For en server uten rute kan eierteamet velge «Endre» på serverens side i /fleet. Oppføringen må ha et navn og
+          minst én adresse. Endringer i datakategori, navn, tagger og adresser må godkjennes av team copilot. Velg
+          «Avpubliser» på samme side for å fjerne oppføringen fra MCP-registeret.
         </BodyLong>
       </VStack>
     </DocPage>

@@ -6,7 +6,17 @@ import { useState, type ReactNode } from "react";
 import { Alert, BodyShort, Box, Button, Heading, HStack, List, Tag, TextField, VStack } from "@navikt/ds-react";
 import { ListItem } from "@navikt/ds-react/List";
 import type { MCPServer, MCPServerSpec, TeamApp } from "@/lib/fleet-control";
-import { fromSpec, specChanges, toSpec, validateStep, type WizardState } from "@/lib/fleet-wizard";
+import {
+  fromSpec,
+  isRegistryOnly,
+  mergeHeld,
+  specChanges,
+  toRegistryOnlySpec,
+  toSpec,
+  validateRegistryOnly,
+  validateStep,
+  type WizardState,
+} from "@/lib/fleet-wizard";
 import { APPROVER } from "@/lib/fleet-approval";
 import { AddressField, AppField, DataFields, RegistryFields, ToolsFields } from "./server-fields";
 
@@ -43,7 +53,10 @@ export function EditServer({
   const router = useRouter();
   const { namespace, name } = server.metadata;
   const href = `/fleet/mcp-servere/${namespace}/${name}`;
-  const [s, setS] = useState<WizardState>(() => fromSpec(namespace, name, server.status.pending?.spec ?? server.spec));
+  const held = server.status.pending?.spec ?? server.spec;
+  const registryOnly = isRegistryOnly(held);
+  const requireRemotes = registryOnly && !!held?.registry?.remotes?.length;
+  const [s, setS] = useState<WizardState>(() => fromSpec(namespace, name, held));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submit, setSubmit] = useState<{ busy?: boolean; error?: string; detail?: string }>({});
   const set = (patch: Partial<WizardState>) => {
@@ -51,11 +64,19 @@ export function EditServer({
     setErrors((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !(k in patch))));
   };
   const fields = { s, set, errors };
-  const changes = specChanges(published, toSpec(s));
+  const spec = registryOnly ? toRegistryOnlySpec(s) : toSpec(s);
+  const changes = specChanges(
+    published,
+    registryOnly
+      ? { ...spec, rosRef: held?.rosRef, registry: spec.registry && mergeHeld(held?.registry, spec.registry, true) }
+      : spec
+  );
   const approval = changes.some((c) => c.approval);
 
   async function send() {
-    const e = Object.assign({}, ...[2, 3, 4, 5].map((n) => validateStep(n, s, { requireRos })));
+    const e = registryOnly
+      ? validateRegistryOnly(s, requireRemotes)
+      : Object.assign({}, ...[2, 3, 4, 5].map((n) => validateStep(n, s, { requireRos })));
     setErrors(e);
     if (Object.keys(e).length) return setSubmit({ error: "Rett feltene som er merket, og prøv igjen." });
     setSubmit({ busy: true });
@@ -69,7 +90,7 @@ export function EditServer({
           name,
           resourceVersion: server.metadata.resourceVersion ?? "",
           // null removes the entry; leaving registry out would keep the one fleet-control holds.
-          spec: { ...toSpec(s), registry: toSpec(s).registry ?? null },
+          spec: { ...spec, registry: spec.registry ?? null },
         }),
       });
       const out = (await res.json().catch(() => ({}))) as {
@@ -93,36 +114,52 @@ export function EditServer({
   return (
     <VStack gap="space-24" className="max-w-3xl">
       <Section title="Team og navn">
-        <BodyShort>
-          Team og navn kan ikke endres, fordi de er en del av adressen{" "}
-          <code>
-            /mcp/{namespace}/{name}
-          </code>
-          .
-        </BodyShort>
+        {registryOnly ? (
+          <BodyShort>
+            Denne MCP-serveren har ingen rute i fleet-gateway. Her kan du endre datakategori, beskrivelse og oppføringen
+            i MCP-registeret.
+          </BodyShort>
+        ) : (
+          <BodyShort>
+            Team og navn kan ikke endres, fordi de er en del av adressen{" "}
+            <code>
+              /mcp/{namespace}/{name}
+            </code>
+            .
+          </BodyShort>
+        )}
         <HStack gap="space-16">
           <TextField label="Team" value={namespace} readOnly />
           <TextField label="Navn" value={name} readOnly />
         </HStack>
       </Section>
-      <Section title="App og adresse">
-        <AppField {...fields} apps={apps} />
-        <AddressField
-          {...fields}
-          discoveryEnabled={discoveryEnabled}
-          onManual={() => document.getElementById("verktoy")?.scrollIntoView()}
-        />
-      </Section>
-      <div id="verktoy">
-        <Section title="Verktøy og risiko">
-          <ToolsFields {...fields} requireRos={requireRos} />
-        </Section>
-      </div>
+      {!registryOnly && (
+        <>
+          <Section title="App og adresse">
+            <AppField {...fields} apps={apps} />
+            <AddressField
+              {...fields}
+              discoveryEnabled={discoveryEnabled}
+              onManual={() => document.getElementById("verktoy")?.scrollIntoView()}
+            />
+          </Section>
+          <div id="verktoy">
+            <Section title="Verktøy og risiko">
+              <ToolsFields {...fields} requireRos={requireRos} />
+            </Section>
+          </div>
+        </>
+      )}
       <Section title="Data og beskrivelse">
         <DataFields {...fields} />
       </Section>
       <Section title="Registeret">
-        <RegistryFields {...fields} requireRos={requireRos} />
+        <RegistryFields
+          {...fields}
+          requireRos={requireRos}
+          registryOnly={registryOnly}
+          requireRemotes={requireRemotes}
+        />
       </Section>
       <Section title="Hva endres">
         {changes.length === 0 ? (
