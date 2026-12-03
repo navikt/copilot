@@ -12,7 +12,6 @@ export const metadata: Metadata = {
 };
 
 const DOLLY_URL = "https://github.com/navikt/copilot/tree/main/apps/mcp-dolly";
-const SYNC_ISSUE_URL = "https://github.com/navikt/copilot/issues/3302";
 const DEV_FLEET = "https://ki-utvikling.ekstern.dev.nav.no/fleet";
 
 const TOC: TocItem[] = [
@@ -160,13 +159,8 @@ export default function FleetFaqPage() {
           <li>
             Legg inn oppføringen i MCP-registeret under «Endre MCP-serveren» i /fleet: navn, tittel, beskrivelse,
             nettside, repo, tagger og adresser. Team copilot godkjenner navn, tagger og adresser; tittel, beskrivelse,
-            nettside og repo publiseres med en gang, om du ikke endrer noe som krever godkjenning samtidig. Inntil
-            registeret leser fra Fleet er <code className={code}>apps/mcp-registry/allowlist.json</code> fortsatt
-            kilden, så oppføringen havner i registeret først etter at kilden er byttet (
-            <a href={SYNC_ISSUE_URL} className={linkClass}>
-              #3302
-            </a>
-            ).
+            nettside og repo publiseres med en gang, om du ikke endrer noe som krever godkjenning samtidig. Registeret
+            leser oppføringen fra Fleet.
           </li>
           <li>
             Brukeren kjører <code className={code}>nav-pilot mcp enable &lt;navn&gt;</code>.

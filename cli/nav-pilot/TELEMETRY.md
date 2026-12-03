@@ -422,6 +422,8 @@ $ nav-pilot list
 
 ### Dashboard-eksempler (Grafana / Prometheus)
 
+> **Tell ikke utviklerbygg som enheter.** Lokale bygg, tester og benchmark-kjøringer sender `version="dev"`, ofte fra en ny Linux-maskin hver gang. Filtrer dem bort med `version!="dev"` i spørringer mot `nav_pilot_info`, ellers kan antallet enheter hoppe i uker med mange slike kjøringer (#3197). Arkivet i copilot-metrics filtrerer dem allerede bort.
+
 > **Viktig: bruk `sum_over_time`, ikke `increase()`.** Seriene har ingen etikett per prosess,
 > så alle kjøringer på en maskin skriver til samme serie, og hver starter på sin egen 1.
 > `increase()` ser det som en flat linje og gir 0. Derfor sender CLI-en hvert teller- og
