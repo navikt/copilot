@@ -257,7 +257,7 @@
         "migrations"
       ],
       "filePath": "instructions/database.instructions.md",
-      "contentHash": "3e26c5e0beb7f6a3eb4ee37ad1e7c9fb5c11c646167065adeb02c845717eacca",
+      "contentHash": "fe39a5fe3a16b986cf4e4dd152c310c6c041ebc923aad9560ff617048df3a962",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/database.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/database.instructions.md"
     },
@@ -690,9 +690,15 @@
       "displayName": "flyway-migration",
       "description": "Databasemigrasjonsmønstre med Flyway og versjonerte SQL-skript",
       "filePath": "skills/flyway-migration/SKILL.md",
-      "contentHash": "791b46f00a9bfcdeb15ba70c728b8bd634883a0a687c22dc495f3531e2477c4a",
+      "contentHash": "eb813285fe883d381a5461a8d89db81b2453ca79551feda3b13434a83f82b8e9",
       "installUrl": "",
-      "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/flyway-migration/SKILL.md"
+      "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/flyway-migration/SKILL.md",
+      "references": [
+        {
+          "path": "references/schema-patterns.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/flyway-migration/references/schema-patterns.md"
+        }
+      ]
     },
     {
       "type": "skill",
@@ -1046,7 +1052,7 @@
       "displayName": "postgresql-review",
       "description": "PostgreSQL query review, optimalisering og beste praksis for Nav-applikasjoner",
       "filePath": "skills/postgresql-review/SKILL.md",
-      "contentHash": "3dad412ad69ff1030f80c5bcfb2ac769a97d4a171c680dd182f0a0ec51c6a8fb",
+      "contentHash": "e0be1ed731710952ea45e6bbdc64216317d68003a274ea1a6e69a3985e7b6e45",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/postgresql-review/SKILL.md"
     },

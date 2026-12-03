@@ -4,11 +4,16 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner, pro
 
 ## 2026-12-03
 
-### Docker-, database- og ytelsesinstruksjonene er slanket
+### Docker- og ytelsesinstruksjonene er slanket
 
-- **`docker`-, `database`- og `performance`-instruksjonene**: Gikk fra 271, 338 og 449 til 79, 97 og 123 linjer. De harde reglene står fortsatt i fila. Eksemplene er flyttet: Dockerfiler per stack til `nais`-skillen (`references/dockerfile-examples.md`), Next.js-eksempler til `aksel-builder` (`references/nextjs-performance.md`) og migrasjonseksempler til `flyway-migration`.
-- **Én kilde for databaseregler**: `database`-instruksjonen eier reglene for navngiving, `CONCURRENTLY`, størrelse på tilkoblingspoolen og testing. `flyway-migration` og `postgresql-review` viser eksempler og peker dit.
+- **`docker`- og `performance`-instruksjonene**: Gikk fra 271 og 449 til 79 og 123 linjer. De harde reglene står fortsatt i fila. Eksemplene er flyttet: Dockerfiler per stack til `nais`-skillen (`references/dockerfile-examples.md`) og Next.js-eksempler til `aksel-builder` (`references/nextjs-performance.md`).
+- **Poolregelen der koden skrives**: `database`-instruksjonen lastes bare for migreringsfiler. Derfor står poolregelen nå også på én linje i `postgresql-review`, `flyway-migration` og `performance`, med henvisning til detaljene.
 - **Rettet råd**: `cache: "force-cache"` ble beskrevet som cache for én forespørsel. Den bruker Data Cache og gjenbrukes på tvers av forespørsler.
+
+### database-instruksjonen er slanket og eneste kilde
+
+- **`database`-instruksjonen**: Gikk fra 338 til 83 linjer. Alle databaseregler står nå her og bare her: navngiving, aldri endre en migrering, `CONCURRENTLY` i egen migrering, poolstørrelse, `EXPLAIN` og testing. Instruksjonen er ikke lenger låst til Flyway: bruk migreringsverktøyet repoet har. Eksempler er flyttet til `flyway-migration` (ny `references/schema-patterns.md`), og spørringsmønstre ligger i `postgresql-review`.
+- **`flyway-migration` og `postgresql-review`**: Gjentok regler fra instruksjonen. Nå peker de dit og beholder eksemplene. `nav-pilot sync` henter de nye filene (del av #3183).
 
 ### Observability, API-design og tilgjengelighet følger repoets bibliotekvalg
 

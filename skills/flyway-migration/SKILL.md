@@ -10,9 +10,7 @@ metadata:
 
 # Flyway Migration Skill
 
-This skill provides patterns for managing database schema changes with Flyway.
-
-The rules (naming, never modifying a migration, `CONCURRENTLY`, connection pool size, testing) live in `instructions/database.instructions.md`. This skill shows them in examples. If that instruction is not installed, follow the rules in the comments below and in Best Practices.
+Examples for managing database schema changes with Flyway. The rules (naming, never modifying a migration, `CONCURRENTLY`, pool size, testing) live in `instructions/database.instructions.md`. More schema examples: `references/schema-patterns.md`.
 
 ## Migration File Naming
 
@@ -25,8 +23,7 @@ Examples:
 - `V1__create_users_table.sql`
 - `V2__add_email_to_users.sql`
 - `V3__create_payments_table.sql`
-
-Flyway also accepts dotted versions such as `V1.1__add_phone_to_users.sql`, but Nav convention is sequential integers with no gaps.
+- `V1.1__add_phone_to_users.sql`
 
 ## Creating Tables
 
@@ -65,39 +62,6 @@ ALTER TABLE users ADD COLUMN phone_number VARCHAR(20);
 CREATE INDEX idx_users_phone ON users(phone_number);
 ```
 
-## Schema Building Blocks
-
-```sql
--- Primary keys
-id BIGSERIAL PRIMARY KEY,                       -- auto-increment
-id UUID PRIMARY KEY DEFAULT gen_random_uuid(),  -- distributed systems
-
--- Index types
-CREATE INDEX idx_orders_user_id ON orders(user_id);                -- foreign key
-CREATE INDEX idx_orders_created_at ON orders(created_at);          -- frequently queried
-CREATE INDEX idx_orders_user_status ON orders(user_id, status);    -- composite
-CREATE INDEX idx_active_orders ON orders(user_id) WHERE status = 'active';  -- partial
-
--- Constraints
-user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-CONSTRAINT check_positive_amount CHECK (amount > 0),
-CONSTRAINT check_valid_status CHECK (status IN ('pending', 'active', 'completed')),
-CONSTRAINT unique_email UNIQUE (email),
-CONSTRAINT unique_user_period UNIQUE (user_id, period_id)
-```
-
-## Altering Columns
-
-```sql
--- V3__add_status_column.sql
-ALTER TABLE rapporteringsperiode
-ADD COLUMN status VARCHAR(20) NOT NULL DEFAULT 'pending';
-
--- V4__alter_ident_length.sql
-ALTER TABLE rapporteringsperiode
-ALTER COLUMN ident TYPE VARCHAR(20);
-```
-
 ## Creating Indexes
 
 ```sql
@@ -110,7 +74,7 @@ CREATE INDEX CONCURRENTLY idx_users_created_at ON users(created_at DESC);
 CREATE INDEX CONCURRENTLY idx_users_name ON users(name);
 ```
 
-One `CREATE INDEX CONCURRENTLY` per migration, nothing else in the file. Flyway runs such a file outside a transaction; set `flyway.postgresql.transactional.lock=false`. Details: «Transactions and indexes» in `database.instructions.md`.
+One `CREATE INDEX CONCURRENTLY` per migration, nothing else in the file. Transaction and lock rules: `database.instructions.md`, «Indexes on live tables».
 
 ## Adding Foreign Keys
 
@@ -128,20 +92,6 @@ CREATE TABLE orders (
 
 CREATE INDEX idx_orders_user_id ON orders(user_id);
 CREATE INDEX idx_orders_status ON orders(status);
-```
-
-```sql
--- V6__create_aktivitet_table.sql (child rows deleted with the parent)
-CREATE TABLE aktivitet (
-    id BIGSERIAL PRIMARY KEY,
-    rapporteringsperiode_id BIGINT NOT NULL REFERENCES rapporteringsperiode(id) ON DELETE CASCADE,
-    type VARCHAR(50) NOT NULL,
-    dato DATE NOT NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT NOW()
-);
-
-CREATE INDEX idx_rapporteringsperiode_id ON aktivitet(rapporteringsperiode_id);
-CREATE INDEX idx_dato ON aktivitet(dato);
 ```
 
 ## Data Migrations
@@ -194,30 +144,6 @@ fun main() {
 }
 ```
 
-## Testing Migrations
+## Rules
 
-```kotlin
-@Testcontainers
-class MigrationTest {
-    companion object {
-        @Container
-        val postgres = PostgreSQLContainer<Nothing>("postgres:15")
-    }
-
-    @Test
-    fun `migrations should run successfully`() {
-        val dataSource = HikariDataSource().apply {
-            jdbcUrl = postgres.jdbcUrl
-            username = postgres.username
-            password = postgres.password
-        }
-
-        val result = Flyway.configure().dataSource(dataSource).load().migrate()
-        result.migrationsExecuted shouldBeGreaterThan 0
-    }
-}
-```
-
-## Best Practices
-
-The full rule set is in `database.instructions.md`. In short: never modify an existing migration, use `CONCURRENTLY` on production tables (one per migration), do not add `BEGIN`/`COMMIT`, test on dev first, keep each migration to one logical change, and comment how to roll back manually.
+See `instructions/database.instructions.md`. If it is missing, install it with `nav-pilot install database`.
