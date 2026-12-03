@@ -4,6 +4,10 @@ Endringer i agenter, skills, instruksjoner, prompts og samlinger, med målinger 
 
 ## 2026-12-03
 
+### Råd om git clone i cplt
+
+- **`cplt-sandbox`-instruksjonen**: Sier nå at `git clone` og `git init` i prosjektet feiler i cplt, fordi cplt beskytter ny `.git`-konfigurasjon og hooks. Agenten kloner en kopi til `$TMPDIR` hvis den bare skal lese. Skal du jobbe i repoet, ber agenten deg klone det utenfor cplt og starte en ny økt der.
+
 ### Oppdatert råd om caching i Next.js 16
 
 - **`performance`-instruksjonen og `aksel-builder`-skillen**: Anbefaler nå `use cache` med `cacheLife` og `cacheTag` i Next.js 16. Det krever `cacheComponents: true`. `unstable_cache` står som alternativ for eldre versjoner (Closes #3301).
