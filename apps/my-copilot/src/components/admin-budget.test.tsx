@@ -33,7 +33,7 @@ const users = {
 function mockApi(routes: Record<string, [number, object] | "hang">) {
   const fetchMock = vi.fn(async (url: string) => {
     const key = Object.keys(routes).find((k) => url.startsWith(k));
-    const r = key ? routes[key] : [404, {}];
+    const r: [number, object] | "hang" = key ? routes[key] : [404, {}];
     if (r === "hang") return new Promise<Response>(() => {});
     return new Response(JSON.stringify(r[1]), { status: r[0] });
   });
