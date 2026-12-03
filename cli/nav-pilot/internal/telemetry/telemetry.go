@@ -54,7 +54,7 @@ type Recorder interface {
 	RecordVersionSkewDays(component, scope string, days int64)
 	RecordConfig(client, clientMajor, sandbox, cpltVersion, configMode, model, reasoningEffort, contextTier, otelLogLevel string, allowAllTools, askUser bool)
 	RecordClientAvailable(client string, available bool)
-	RecordLaunchError(client, errorType string)
+	RecordLaunchError(client, errorType, exitGroup string)
 	RecordLocalSession(client, model, backend, level string, dispatches int64, sawTraffic bool)
 	RecordLocalGate(outcome string, count int64)
 	RecordLocalReadySeconds(model, outcome string, seconds int64)
@@ -83,15 +83,15 @@ func (NoopRecorder) RecordUpToDate(string, string, bool)                        
 func (NoopRecorder) RecordVersionSkewDays(string, string, int64)                         {}
 func (NoopRecorder) RecordConfig(string, string, string, string, string, string, string, string, string, bool, bool) {
 }
-func (NoopRecorder) RecordClientAvailable(string, bool)   {}
-func (NoopRecorder) RecordLaunchError(string, string)     {}
-func (NoopRecorder) RecordDecide(DecideEvent)             {}
-func (NoopRecorder) RecordHookLoopGuard(string, string)   {}
-func (NoopRecorder) RecordHookRedact(string, int64)       {}
-func (NoopRecorder) RecordHookActionCheck(string, string) {}
-func (NoopRecorder) RecordClientUsage(ClientUsage)        {}
-func (NoopRecorder) RecordCopilotSession(CopilotSession)  {}
-func (NoopRecorder) Shutdown(context.Context) error       { return nil }
+func (NoopRecorder) RecordClientAvailable(string, bool)       {}
+func (NoopRecorder) RecordLaunchError(string, string, string) {}
+func (NoopRecorder) RecordDecide(DecideEvent)                 {}
+func (NoopRecorder) RecordHookLoopGuard(string, string)       {}
+func (NoopRecorder) RecordHookRedact(string, int64)           {}
+func (NoopRecorder) RecordHookActionCheck(string, string)     {}
+func (NoopRecorder) RecordClientUsage(ClientUsage)            {}
+func (NoopRecorder) RecordCopilotSession(CopilotSession)      {}
+func (NoopRecorder) Shutdown(context.Context) error           { return nil }
 
 type otelTelemetry struct {
 	provider  *sdkmetric.MeterProvider
@@ -732,10 +732,12 @@ func (t *otelTelemetry) ForceFlush(ctx context.Context) error {
 // RecordLaunchError records a client launch failure with a normalized error type.
 // client: "copilot", "opencode", "pi"
 // errorType: "client_not_found", "client_unsupported", "cplt_too_old", "launch_failed", "unknown"
-func (t *otelTelemetry) RecordLaunchError(client, errorType string) {
+// exitGroup: how the client ended, see provider.exitGroup; "na" when it never ran
+func (t *otelTelemetry) RecordLaunchError(client, errorType, exitGroup string) {
 	t.launchErrorTotal.Add(context.Background(), 1, metric.WithAttributes(
 		attribute.String("client", normalizeTelemetryDimension(client, "unknown")),
 		attribute.String("error_type", normalizeTelemetryDimension(errorType, "unknown")),
+		attribute.String("exit_group", normalizeTelemetryDimension(exitGroup, "na")),
 		attribute.String("version", t.version),
 		attribute.String("device_id", t.device),
 		attribute.String("execution_context", t.executionContext),
@@ -968,6 +970,7 @@ func normalizeTelemetryDimension(v, fallback string) string {
 		"amd64", "arm64", "arm", "386",
 		"copilot", "opencode", "pi",
 		"client_not_found", "client_unsupported", "cplt_too_old", "client_exit", "launch_failed", "network_error", "auth_error", "sync_failed", "panic",
+		"exit_1", "exit_2", "exit_126", "exit_127", "exit_other", "signal", "start_failed", "routine",
 		"yes", "no", "aborted", "brew_failed", "brew_missing", "init_failed", "already_installed":
 		return v
 	default:
