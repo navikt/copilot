@@ -542,6 +542,14 @@ func (s *DB) Reject(ctx context.Context, actor, name string, version int, reason
 	return tx.Commit(ctx)
 }
 
+// CheckRegistryReadAccess verifies SELECT privileges without reading rows.
+func (s *DB) CheckRegistryReadAccess(ctx context.Context) error {
+	if _, err := s.pool.Exec(ctx, "SELECT name, entry, updated_at, status FROM registry_entries LIMIT 0"); err != nil {
+		return fmt.Errorf("runtime role cannot read registry_entries: %w", err)
+	}
+	return nil
+}
+
 // DBEntry is an approved entry from the legacy write API database.
 type DBEntry struct {
 	Name      string

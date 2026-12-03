@@ -775,7 +775,7 @@ func TestPlaywrightRecipeReturnedByListAndVersion(t *testing.T) {
 		{
 			Type:  "named",
 			Name:  "--blocked-origins",
-			Value: "*.intern.nav.no;*.intern.dev.nav.no;*.ansatt.nav.no;*.ansatt.dev.nav.no;*.ekstern.dev.nav.no;*.nav.no;*.nais.io;*.adeo.no",
+			Value: "*.intern.example.com;*.intern.dev.example.com;*.ansatt.example.com;*.ansatt.dev.example.com;*.ekstern.dev.example.com;*.example.org;*.example.net;*.example.com",
 		},
 		{Type: "named", Name: "--block-service-workers"},
 	}

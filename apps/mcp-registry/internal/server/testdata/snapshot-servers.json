@@ -28,8 +28,8 @@
             "serve"
           ],
           "egressHosts": [
-            "auth.nais.io",
-            "console.nav.cloud.nais.io"
+            "auth.example.com",
+            "console.example.com"
           ],
           "tools": {
             "classes": {
@@ -329,7 +329,7 @@
             {
               "type": "named",
               "name": "--blocked-origins",
-              "value": "*.intern.nav.no;*.intern.dev.nav.no;*.ansatt.nav.no;*.ansatt.dev.nav.no;*.ekstern.dev.nav.no;*.nav.no;*.nais.io;*.adeo.no",
+              "value": "*.intern.example.com;*.intern.dev.example.com;*.ansatt.example.com;*.ansatt.dev.example.com;*.ekstern.dev.example.com;*.example.org;*.example.net;*.example.com",
               "description": "Defense-in-depth convenience filter for Nav domains, not a security boundary. Redirects are not covered; a security guarantee requires verified external network enforcement."
             },
             {

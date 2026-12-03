@@ -85,7 +85,12 @@ run = "bash hack/docker-build.sh"
 
 [tasks."docker:run"]
 description = "Run Docker container locally"
-run = "docker run --rm -p 8080:8080 ghcr.io/navikt/mcp-registry:latest"
+run = """
+docker run --rm -p 8080:8080 \\
+  -e FLEET_CONTROL_URL -e FLEET_CONTROL_AUDIENCE \\
+  -e NAIS_TOKEN_ENDPOINT -e NAIS_TOKEN_INTROSPECTION_ENDPOINT \\
+  ghcr.io/navikt/mcp-registry:latest
+"""
 
 [env]
 GO111MODULE = "on"

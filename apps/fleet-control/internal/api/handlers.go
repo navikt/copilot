@@ -46,14 +46,14 @@ func (s *server) routes(a *auth.Authz, adminClientID string, teams auth.TeamDire
 	return metrics.Instrument(mux)
 }
 
-// ready is true when both snapshot kinds can be served, from memory or the
-// database, so a database outage does not pull pods that hold a good cache.
+// ready accepts an empty registry so Fleet can publish its first entry.
+// A database outage does not pull pods that can serve both kinds from cache.
 func (s *server) ready(w http.ResponseWriter, r *http.Request) {
 	for kind := range s.lastGood {
 		if s.lastGood[kind].Load() != nil {
 			continue
 		}
-		if _, err := s.resolve(r.Context(), kind); err != nil {
+		if _, err := s.resolve(r.Context(), kind); err != nil && (kind != "registry" || !errors.Is(err, errEmptySnapshot)) {
 			http.Error(w, kind+" snapshot unavailable", http.StatusServiceUnavailable)
 			return
 		}

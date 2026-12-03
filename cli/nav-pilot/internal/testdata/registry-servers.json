@@ -15,8 +15,8 @@
             "serve"
           ],
           "egressHosts": [
-            "auth.nais.io",
-            "console.nav.cloud.nais.io"
+            "auth.example.com",
+            "console.example.com"
           ],
           "tools": {
             "classes": {

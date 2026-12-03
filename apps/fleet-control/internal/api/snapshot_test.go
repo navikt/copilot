@@ -132,6 +132,19 @@ func TestStoreIfNewerNeverGoesBack(t *testing.T) {
 	}
 }
 
+func TestReadyAfterRouteOnlySeed(t *testing.T) {
+	servers, err := seedServers("prod-gcp", readSeedRoutes(t, "prod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := newServer()
+	srv.store.Store(&storeBox{&fakeStore{servers: servers, snapshots: map[string]*model.Snapshot{}}})
+	h := srv.routes(testAuthz(t), "", nil, nil)
+	if rec := get(t, h, "/ready", ""); rec.Code != http.StatusOK {
+		t.Fatalf("readiness after seeding routes alone: %d %s", rec.Code, rec.Body)
+	}
+}
+
 func TestReadyUsesCachedSnapshots(t *testing.T) {
 	fs := &fakeStore{servers: testServers(3), snapshots: map[string]*model.Snapshot{}}
 	srv := newServer()

@@ -40,6 +40,7 @@ Check the pod log for the fetch or validation error. `.nais/app.yaml` alerts on 
 **Environment Variables:**
 
 - `FLEET_CONTROL_URL`, `FLEET_CONTROL_AUDIENCE`, `NAIS_TOKEN_ENDPOINT` - Required snapshot and Texas configuration
+- `NAIS_TOKEN_INTROSPECTION_ENDPOINT` - Texas endpoint for the legacy write API
 - `PORT` (default: `8080`) - Server port
 - `LOG_LEVEL` (default: `INFO`) - `DEBUG` | `INFO` | `WARN` | `ERROR`
 - `LOGGED_ENDPOINTS` (default: `/,/v0.1/servers`) - Comma-separated endpoint paths to log
@@ -60,12 +61,12 @@ Example:
 
 ```json
 {
-  "remotes": [{ "type": "streamable-http", "url": "https://my-server.{{domain_internal}}/mcp" }]
+  "remotes": [{ "type": "streamable-http", "url": "https://fleet-gateway.{{domain_internal}}/mcp/team-a/my-server" }]
 }
 ```
 
-- In dev: `https://my-server.intern.dev.nav.no/mcp`
-- In prod: `https://my-server.intern.nav.no/mcp`
+- In dev: `https://fleet-gateway.intern.dev.nav.no/mcp/team-a/my-server`
+- In prod: `https://fleet-gateway.intern.nav.no/mcp/team-a/my-server`
 
 ## Development
 
@@ -91,7 +92,7 @@ Automatic via GitHub Actions on merge to main.
 
 ## Setup
 
-For user-facing setup instructions (enterprise admin configuration, IDE setup, Copilot CLI), see the [main README](../../README.md#mcp-registry--server-discovery).
+For user-facing MCP documentation, see [Hvor du finner hva](../../README.md#hvor-du-finner-hva) in the main README.
 
 ## Registry Format (v0.1)
 
@@ -182,7 +183,7 @@ For MCP servers accessible over the network via Streamable HTTP or SSE:
   "name": "io.github.navikt/my-server",
   "description": "My remote MCP server.",
   "version": "1.0.0",
-  "remotes": [{ "type": "streamable-http", "url": "https://my-server.{{domain_internal}}/mcp" }]
+  "remotes": [{ "type": "streamable-http", "url": "https://fleet-gateway.{{domain_internal}}/mcp/team-a/my-server" }]
 }
 ```
 
@@ -287,7 +288,7 @@ For MCP servers that run locally as processes (e.g. via `pnpm dlx`), use the `pa
   "name": "io.github.navikt/dual-mcp",
   "description": "MCP server available both remotely and locally.",
   "version": "1.0.0",
-  "remotes": [{ "type": "streamable-http", "url": "https://dual-mcp.{{domain_internal}}/mcp" }],
+  "remotes": [{ "type": "streamable-http", "url": "https://dual-mcp.example.com/mcp" }],
   "packages": [
     {
       "registryType": "npm",
@@ -296,6 +297,7 @@ For MCP servers that run locally as processes (e.g. via `pnpm dlx`), use the `pa
     }
   ]
 }
+```
 
 ## Metrics
 

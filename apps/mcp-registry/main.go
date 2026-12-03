@@ -4,7 +4,6 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -162,9 +161,9 @@ func openAndMigrate(ctx context.Context, dbURL string) (*server.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := db.GetApprovedEntries(ctx); err != nil {
+	if err := db.CheckRegistryReadAccess(ctx); err != nil {
 		db.Close()
-		return nil, fmt.Errorf("runtime role cannot read registry_entries: %w", err)
+		return nil, err
 	}
 	return db, nil
 }
