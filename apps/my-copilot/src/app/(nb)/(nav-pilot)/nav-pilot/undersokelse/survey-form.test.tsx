@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { type Survey } from "@/lib/survey";
 import { SurveyForm } from "./survey-form";
 
@@ -242,7 +242,7 @@ describe("SurveyForm draft", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send svar" }));
     expect(await screen.findByText("Takk! Svaret ditt er sendt.")).toBeInTheDocument();
     expect(sendSurvey).toHaveBeenLastCalledWith("s", { fast: 3, safe: 1 });
-    expect(sessionStorage.getItem("survey-draft:s")).toBeNull();
+    await waitFor(() => expect(sessionStorage.getItem("survey-draft:s")).toBeNull());
   });
 
   it("offers a retry after a failed send", async () => {
