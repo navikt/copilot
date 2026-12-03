@@ -53,6 +53,15 @@ func New(name, baseURL string, tc *texas.Client) *Upstream {
 // login (no signed-in user, the public survey definitions) goes without a
 // token or header.
 func (p *Upstream) Forward(w http.ResponseWriter, r *http.Request, path, login string) {
+	p.forward(w, r, path, login, nil)
+}
+
+// ForwardJSON exposes only the fields in dst, omitting private fields and upstream errors.
+func (p *Upstream) ForwardJSON(w http.ResponseWriter, r *http.Request, path, login string, dst any) {
+	p.forward(w, r, path, login, dst)
+}
+
+func (p *Upstream) forward(w http.ResponseWriter, r *http.Request, path, login string, dst any) {
 	req, err := http.NewRequestWithContext(r.Context(), r.Method, p.baseURL+path, http.MaxBytesReader(w, r.Body, 32<<10))
 	if err != nil {
 		slog.Error("failed to build upstream request", "upstream", p.name, "error", err)
@@ -93,6 +102,22 @@ func (p *Upstream) Forward(w http.ResponseWriter, r *http.Request, path, login s
 	if resp.StatusCode == http.StatusUnauthorized && req.Header.Get("Authorization") != "" {
 		slog.Error("upstream refused copilot-cli's token", "upstream", p.name)
 		httperr.Write(w, http.StatusBadGateway, p.name+" refused the gateway")
+		return
+	}
+
+	if dst != nil {
+		if resp.StatusCode != http.StatusOK {
+			httperr.Write(w, http.StatusBadGateway, p.name+" unavailable")
+			return
+		}
+		body, err := io.ReadAll(http.MaxBytesReader(w, resp.Body, 1<<20))
+		if err != nil || json.Unmarshal(body, dst) != nil {
+			httperr.Write(w, http.StatusBadGateway, "invalid upstream response")
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(dst)
 		return
 	}
 

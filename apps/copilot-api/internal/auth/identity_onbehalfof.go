@@ -47,12 +47,14 @@ func NewOnBehalfOfIdentityResolver(trustedClientIDs map[string]bool) *OnBehalfOf
 }
 
 // onBehalfOfRoutes are the only routes X-On-Behalf-Of is honoured on: the
-// per-user usage reads copilot-cli forwards for nav-pilot. Keyed on the
+// per-user usage and budget reads copilot-cli forwards for nav-pilot. Keyed on the
 // ServeMux pattern, so it matches only in the per-route
 // RequireResolvedIdentity. The global IdentityMiddleware pass sees the outer
 // mux's pattern, "/api/v1/", so it never resolves (and never writes the
 // audit line).
 var onBehalfOfRoutes = map[string]bool{
+	"GET /api/v1/copilot/budget":                              true,
+	"GET /api/v1/copilot/budget/raises":                       true,
 	"GET /api/v1/copilot/usage/user/{username}":               true,
 	"GET /api/v1/copilot/usage/user/{username}/weekly":        true,
 	"GET /api/v1/copilot/usage/user/{username}/daily-credits": true,
@@ -90,10 +92,6 @@ func (o *OnBehalfOfIdentityResolver) CanResolve(user *User, r *http.Request) boo
 // validation is defense-in-depth: even a compromised or buggy trusted
 // intermediary can't inject malformed identifiers (e.g. control characters,
 // path separators) into downstream systems like the budget/BigQuery clients.
-//
-// On success an audit line is emitted: the intermediary's M2M token carries
-// no NAVident, so this is the only record attributing the resolved action to
-// both the developer (GitHub username) and the intermediary (azp).
 func (o *OnBehalfOfIdentityResolver) Resolve(ctx context.Context, user *User, r *http.Request) (*ResolvedIdentity, error) {
 	username := strings.TrimSpace(r.Header.Get("X-On-Behalf-Of"))
 	if username == "" {
@@ -103,16 +101,19 @@ func (o *OnBehalfOfIdentityResolver) Resolve(ctx context.Context, user *User, r 
 		return nil, ErrInvalidIdentityHeader
 	}
 
-	var azp string
-	if user != nil {
-		azp = user.AZP
+	// Retain the existing usage audit without logging who looked up a budget.
+	if strings.HasPrefix(r.Pattern, "GET /api/v1/copilot/usage/") {
+		var azp string
+		if user != nil {
+			azp = user.AZP
+		}
+		slog.InfoContext(ctx, "resolved identity via trusted intermediary (X-On-Behalf-Of)",
+			"github_username", logSafe(username),
+			"intermediary_azp", azp,
+			"method", logSafe(r.Method),
+			"path", logSafe(RedactPath(r.URL.Path)),
+		)
 	}
-	slog.InfoContext(ctx, "resolved identity via trusted intermediary (X-On-Behalf-Of)",
-		"github_username", logSafe(username),
-		"intermediary_azp", azp,
-		"method", logSafe(r.Method),
-		"path", logSafe(RedactPath(r.URL.Path)),
-	)
 
 	return &ResolvedIdentity{GitHubUsername: username, Source: "on-behalf-of"}, nil
 }

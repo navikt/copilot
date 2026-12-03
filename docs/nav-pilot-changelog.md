@@ -4,6 +4,10 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner og s
 
 ## 2026-12-03
 
+### Copilot-budsjett i terminalen
+
+- `nav-pilot budget` viser budsjett, hva du har brukt, hva du har igjen og antall påfyll igjen denne måneden. `nav-pilot budget log` viser årets påfyll uten fritekst. Du kan fortsatt åpne budsjettsiden med `--open` (#3343).
+
 ### forfatter er slanket
 
 - **`@forfatter`-agenten**: Gikk fra 465 til 164 linjer. De harde språkreglene står fortsatt i agenten. Eksempler og oppslagsstoff er flyttet til [`skills/klarsprak/references/forfatter-reference.md`](../skills/klarsprak/references/forfatter-reference.md). I [S4-målingen](golden-baselines/2026-12-03-forfatter-s4-plan.md) besto alle fire testene 7 av 7 kjøringer både før og etter. Credits per kjøring gikk ned fra 30,40 til 25,03. `nav-pilot sync` henter de nye filene (#3175).

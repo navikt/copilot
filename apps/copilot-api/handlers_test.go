@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/navikt/copilot/apps/copilot-api/internal/api/router"
 	"github.com/navikt/copilot/apps/copilot-api/internal/auth"
+	"github.com/navikt/copilot/apps/copilot-api/internal/budget"
 	"github.com/navikt/copilot/apps/copilot-api/internal/config"
 	"github.com/navikt/copilot/apps/copilot-api/internal/problem"
 )
@@ -339,6 +341,58 @@ func TestOnBehalfOfRoutesAreRegistered(t *testing.T) {
 
 // cliApp is copilot-cli's M2M token as copilot-api sees it.
 var cliApp = &auth.User{AZP: "copilot-cli-client-id", Idtyp: "app"}
+
+func TestBudgetOnBehalfOf(t *testing.T) {
+	t.Setenv(auth.AdminGroupEnv, "test-admin-group")
+	var logs bytes.Buffer
+	previousLogger := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previousLogger) })
+	chain := auth.NewIdentityResolverChain(auth.NewOnBehalfOfIdentityResolver(map[string]bool{cliApp.AZP: true}))
+	client := budget.NewBudgetClient(func(context.Context) (string, error) {
+		return "", errors.New("test budget client unavailable")
+	}, "nav")
+	outer := http.NewServeMux()
+	outer.Handle("/api/v1/", auth.IdentityMiddleware(chain, false)(router.API(&config.Config{}, nil, nil, nil, budget.NewBudgetHandlers(client, nil), chain, nil)))
+	const summary = "/api/v1/copilot/budget"
+	const raises = summary + "/raises"
+	for _, tt := range []struct {
+		name, method, path, login string
+		user                      *auth.User
+		status                    int
+		detail                    string
+	}{
+		{"budget reaches billing", "GET", summary, "ola", cliApp, 500, "Failed to fetch budget data"},
+		{"history reaches budget handler", "GET", raises, "ola", cliApp, 503, "Budget raises are not configured"},
+		{"other app budget", "GET", summary, "ola", &auth.User{AZP: "other-app", Idtyp: "app"}, 401, ""},
+		{"other app history", "GET", raises, "ola", &auth.User{AZP: "other-app", Idtyp: "app"}, 401, ""},
+		{"user token budget", "GET", summary, "ola", &auth.User{AZP: cliApp.AZP, Email: "ola@nav.no"}, 401, "X-On-Behalf-Of is not accepted on a user token"},
+		{"user token history", "GET", raises, "ola", &auth.User{AZP: cliApp.AZP, Email: "ola@nav.no"}, 401, "X-On-Behalf-Of is not accepted on a user token"},
+		{"write raise", "POST", raises, "ola", cliApp, 401, ""},
+		{"options", "GET", summary + "/options", "ola", cliApp, 401, ""},
+		{"read profile", "GET", summary + "/profile", "ola", cliApp, 401, ""},
+		{"write profile", "PUT", summary + "/profile", "ola", cliApp, 401, ""},
+		{"admin budget", "GET", "/api/v1/admin/budget/raises", "ola", cliApp, 404, ""},
+		{"admin free text behind perUser", "GET", "/api/v1/admin/budget/raises/test-id/free-text", "ola", &auth.User{AZP: cliApp.AZP, Idtyp: "app", Groups: []string{"test-admin-group"}}, 401, ""},
+		{"copilot admin path", "GET", "/api/v1/copilot/admin/budget", "ola", cliApp, 404, ""},
+		{"malformed header budget", "GET", summary, "ola/kari", cliApp, 401, "Invalid identity header"},
+		{"malformed header history", "GET", raises, "ola/kari", cliApp, 401, "Invalid identity header"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(tt.method, tt.path, nil)
+			req.Header.Set("X-On-Behalf-Of", tt.login)
+			req = req.WithContext(context.WithValue(req.Context(), auth.UserContextKey, tt.user))
+			rec := httptest.NewRecorder()
+			outer.ServeHTTP(rec, req)
+			if rec.Code != tt.status || !strings.Contains(rec.Body.String(), tt.detail) {
+				t.Fatalf("got %d %s, want %d with %q", rec.Code, rec.Body, tt.status, tt.detail)
+			}
+		})
+	}
+	if strings.Contains(logs.String(), "github_username") {
+		t.Error("budget requests must not log the resolved username")
+	}
+}
 
 // TestRequireOwnershipIntegration exercises the full IdentityMiddleware +
 // requireOwnership path used by handleUserMetrics/handleUserWeeklyTrends/

@@ -117,7 +117,7 @@ Commands:
   plugins                 Show this repo's own OpenCode plugins and hook gates, and answer again whether to load them
   auth <login|status|logout>  Authenticate with GitHub for copilot-cli usage lookups
   usage                   Show your GitHub Copilot usage (requires 'auth login')
-  budget [--open]         Show where to see and raise your Copilot budget
+  budget [log|--open]     Vis Copilot-budsjettet eller årets påfyll
   version                 Show version information
 
 Flags:
@@ -1289,7 +1289,7 @@ func run(args []string) error {
 		}))
 	case "budget":
 		return norwegian(runWithCommandTelemetry("budget", telemetryMode(), "none", func() error {
-			return cmdBudget(openFlag)
+			return cmdBudget(positional, openFlag)
 		}))
 	case "version", "--version", "-v":
 		if jsonOutput {

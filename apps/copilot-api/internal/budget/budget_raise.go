@@ -349,11 +349,26 @@ func (h *BudgetRaiseHandlers) listRaises(ctx context.Context, login string, mont
 // nav-pilot and my-copilot already call.
 const budgetGetRaisesTimeout = time.Second
 
-// monthRaises is the raises part of GET /budget, under its own short deadline.
-func (h *BudgetRaiseHandlers) monthRaises(ctx context.Context, login string, month time.Time) ([]raiseView, error) {
+const countMonthlyRaises = "SELECT count(*) FROM budget_raises WHERE github_login = $1 AND month = $2 AND status IN ('pending', 'applied', 'failed')"
+
+func (h *BudgetRaiseHandlers) monthRaises(ctx context.Context, login string, month time.Time) ([]raiseView, *int, error) {
 	ctx, cancel := context.WithTimeout(ctx, budgetGetRaisesTimeout)
 	defer cancel()
-	return h.listRaises(ctx, login, &month)
+	raises, err := h.listRaises(ctx, login, &month)
+	if err != nil {
+		return nil, nil, err
+	}
+	pool, err := h.store.get(ctx)
+	if err != nil {
+		return raises, nil, nil
+	}
+	var counted int
+	if err := pool.QueryRow(ctx, countMonthlyRaises, login, month).Scan(&counted); err != nil {
+		return raises, nil, nil
+	}
+	// The last step can be smaller than budgetStepUSD when the default is not a multiple of it.
+	left := max(0, (budgetCapUSD-h.defaultUSD+budgetStepUSD-1)/budgetStepUSD-counted)
+	return raises, &left, nil
 }
 
 func (h *BudgetRaiseHandlers) handleListRaises(w http.ResponseWriter, r *http.Request, login string) {
@@ -784,7 +799,7 @@ func (h *BudgetRaiseHandlers) reserve(ctx context.Context, pool *pgxpool.Pool, r
 		}
 
 		var counted int
-		if err := tx.QueryRow(ctx, "SELECT count(*) FROM budget_raises WHERE github_login = $1 AND month = $2 AND status IN ('pending', 'applied', 'failed')", rv.target, rv.month).Scan(&counted); err != nil {
+		if err := tx.QueryRow(ctx, countMonthlyRaises, rv.target, rv.month).Scan(&counted); err != nil {
 			return err
 		}
 		current := h.defaultUSD + budgetStepUSD*counted

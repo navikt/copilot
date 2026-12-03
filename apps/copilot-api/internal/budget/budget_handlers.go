@@ -48,14 +48,17 @@ func (h *BudgetHandlers) HandleGetBudget(w http.ResponseWriter, r *http.Request)
 
 	out := struct {
 		*UserBudget
-		Raises []raiseView `json:"raises"`
+		Raises     []raiseView `json:"raises"`
+		RaisesLeft *int        `json:"raisesLeft,omitempty"`
 	}{UserBudget: budget}
 	if h.raises != nil {
 		now := h.raises.now().In(h.raises.loc)
 		month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, h.raises.loc)
+		login := strings.ToLower(identity.GitHubUsername)
 		// Raises are extra: a Postgres outage leaves them out, not the budget.
-		if raises, err := h.raises.monthRaises(r.Context(), strings.ToLower(identity.GitHubUsername), month); err == nil {
+		if raises, left, err := h.raises.monthRaises(r.Context(), login, month); err == nil {
 			out.Raises = raises
+			out.RaisesLeft = left
 		} else {
 			slog.Warn("Budget raises unavailable for GET budget", "error", err)
 		}

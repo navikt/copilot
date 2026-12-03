@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -349,6 +350,80 @@ func TestBudgetRaiseFlow(t *testing.T) {
 	}
 	if code, out = e.do("GET", "/api/v1/copilot/budget/raises", "kari", "", ""); code != 200 || len(out["raises"].([]any)) != 0 {
 		t.Errorf("another user's history must be empty: %d %v", code, out)
+	}
+}
+
+func TestBudgetHistoryUsesOnBehalfOfIdentity(t *testing.T) {
+	e := newBudgetEnv(t, openBudgetTestDB(t))
+	for _, login := range []string{"ola", "kari"} {
+		e.profile(login)
+		if code, out := e.raise(login, login); code != 201 {
+			t.Fatalf("seed raise: %d %v", code, out)
+		}
+	}
+	chain := auth.NewIdentityResolverChain(auth.NewOnBehalfOfIdentityResolver(map[string]bool{"copilot-cli": true}))
+	mux := newRaiseRouter(chain, e.h)
+	const historyPath = "/api/v1/copilot/budget/raises"
+	for _, tt := range []struct {
+		path string
+		code int
+	}{
+		{historyPath + "?username=kari&githubLogin=kari", 200},
+		{historyPath + "/kari", 404},
+	} {
+		req := httptest.NewRequest(http.MethodGet, tt.path, nil)
+		req.SetPathValue("username", "kari")
+		req.Header.Set("X-On-Behalf-Of", "ola")
+		req = req.WithContext(context.WithValue(req.Context(), auth.UserContextKey, &auth.User{AZP: "copilot-cli", Idtyp: "app"}))
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != tt.code {
+			t.Fatalf("%s: %d %s", tt.path, rec.Code, rec.Body)
+		}
+		if tt.code == http.StatusOK {
+			var out struct{ Raises []raiseView }
+			var olaID string
+			pool, err := e.h.store.get(req.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := pool.QueryRow(req.Context(), "SELECT id::text FROM budget_raises WHERE github_login = $1", "ola").Scan(&olaID); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || len(out.Raises) != 1 || out.Raises[0].ID != olaID {
+				t.Fatalf("expected only the raise belonging to the header identity: %s (%v)", rec.Body, err)
+			}
+		}
+	}
+}
+
+func TestBudgetSummaryMonthlyRaisesLeft(t *testing.T) {
+	e := newBudgetEnv(t, openBudgetTestDB(t))
+	for _, status := range []string{"pending", "applied", "failed", "dry_run", "expired"} {
+		e.exec(`INSERT INTO budget_raises (github_login, idempotency_key, month, amount_usd, category, team_id, expected_value, status)
+			VALUES ('ola', $1, '2026-12-01', 150, 'koding', 'team-b', 'spare_tid', $1)`, status)
+	}
+	e.exec(`INSERT INTO budget_raises (github_login, idempotency_key, month, amount_usd, category, team_id, expected_value, status)
+		VALUES ('kari', 'other-user', '2026-12-01', 150, 'koding', 'team-b', 'spare_tid', 'applied'),
+		       ('ola', 'other-month', '2026-11-01', 150, 'koding', 'team-b', 'spare_tid', 'applied')`)
+	client := &BudgetClient{token: staticToken("test-token"), enterprise: "nav", httpClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if got := r.URL.Query().Get("user"); got != "ola" {
+			t.Errorf("billing user = %q, want ola", got)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"effective_budget":{"budget_amount":300,"consumed_amount":50}}`))}, nil
+	})}}
+	h := NewBudgetHandlers(client, nil)
+	h.SetRaises(e.h)
+	chain := auth.NewIdentityResolverChain(auth.NewOnBehalfOfIdentityResolver(map[string]bool{"copilot-cli": true}))
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/copilot/budget", auth.RequireResolvedIdentity(chain, h.HandleGetBudget))
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/copilot/budget?user=kari", nil)
+	req.Header.Set("X-On-Behalf-Of", "ola")
+	req = req.WithContext(context.WithValue(req.Context(), auth.UserContextKey, &auth.User{AZP: "copilot-cli", Idtyp: "app"}))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"raisesLeft":1`) {
+		t.Fatalf("wanted one raise left, got %d %s", rec.Code, rec.Body)
 	}
 }
 
@@ -753,14 +828,14 @@ func TestBudgetStoreHangingPostgres(t *testing.T) {
 	start := time.Now()
 	var wg sync.WaitGroup
 	for range 4 {
-		wg.Go(func() { _, _ = h.monthRaises(context.Background(), "ola", time.Now()) })
+		wg.Go(func() { _, _, _ = h.monthRaises(context.Background(), "ola", time.Now()) })
 	}
 	wg.Wait()
 	if d := time.Since(start); d > 2*budgetGetRaisesTimeout {
 		t.Errorf("4 concurrent lookups took %v", d)
 	}
 	start = time.Now()
-	if _, err := h.monthRaises(context.Background(), "ola", time.Now()); err == nil || time.Since(start) > 100*time.Millisecond {
+	if _, _, err := h.monthRaises(context.Background(), "ola", time.Now()); err == nil || time.Since(start) > 100*time.Millisecond {
 		t.Errorf("a recent failure must fail fast: %v %v", err, time.Since(start))
 	}
 }

@@ -3,6 +3,7 @@ package gateway
 import (
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/navikt/copilot/apps/copilot-cli/internal/auth"
 	"github.com/navikt/copilot/apps/copilot-cli/internal/httperr"
@@ -51,6 +52,25 @@ func makeRouter(a *auth.Authenticator, api, surveys *upstream.Upstream) http.Han
 			return
 		}
 		api.Forward(w, r, upstream.UsagePath(user.Login), user.Login)
+	}))
+	mux.HandleFunc("GET /api/v1/budget", auth.Middleware(a, func(w http.ResponseWriter, r *http.Request) {
+		var summary struct {
+			BudgetAmount   *float64 `json:"budgetAmount"`
+			ConsumedAmount *float64 `json:"consumedAmount"`
+			RaisesLeft     *int     `json:"raisesLeft"`
+		}
+		api.ForwardJSON(w, r, "/api/v1/copilot/budget", login(r), &summary)
+	}))
+	mux.HandleFunc("GET /api/v1/budget/raises", auth.Middleware(a, func(w http.ResponseWriter, r *http.Request) {
+		var history struct {
+			Raises []struct {
+				CreatedAt time.Time `json:"createdAt"`
+				AmountUSD int       `json:"amountUsd"`
+				Category  string    `json:"category"`
+				Status    string    `json:"status"`
+			} `json:"raises"`
+		}
+		api.ForwardJSON(w, r, "/api/v1/copilot/budget/raises", login(r), &history)
 	}))
 
 	mux.HandleFunc("POST /api/v1/auth/revoke", auth.RevokeHandler(a))
