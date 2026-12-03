@@ -1,0 +1,227 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+	"text/template"
+
+	"go.yaml.in/yaml/v3"
+)
+
+const fleetControlDevIngress = "https://fleet-control.intern.dev.nav.no/apis/fleet.nav.no/v1alpha1"
+
+type manifestApplication struct {
+	Spec struct {
+		Fields       map[string]yaml.Node `yaml:",inline"`
+		AccessPolicy struct {
+			Inbound struct {
+				Rules []map[string]string
+			}
+		} `yaml:"accessPolicy"`
+	}
+}
+
+func TestFleetControlManifest(t *testing.T) {
+	source := string(readManifestFile(t, "app.yaml"))
+	dev := readManifestVars(t, "dev-gcp.yaml")
+	prod := readManifestVars(t, "prod-gcp.yaml")
+	for key := range dev {
+		if _, ok := prod[key]; !ok {
+			prod[key] = nil
+		}
+	}
+	for key := range prod {
+		if _, ok := dev[key]; !ok {
+			dev[key] = nil
+		}
+	}
+
+	for _, env := range []struct {
+		name string
+		vars map[string]any
+		prod bool
+	}{
+		{"dev-gcp", dev, false},
+		{"prod-gcp", prod, true},
+	} {
+		t.Run(env.name, func(t *testing.T) {
+			app := decodeManifestApplication(t, renderManifest(t, source, env.vars))
+			if err := checkManifestApplication(app, env.prod); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+
+	t.Run("rejects unsafe configuration", func(t *testing.T) {
+		app := decodeManifestApplication(t, renderManifest(t, source, dev))
+		if err := checkManifestApplication(app, true); err == nil {
+			t.Fatal("accepted a production Application with an ingress")
+		}
+		app = decodeManifestApplication(t, renderManifest(t, source, prod))
+		app.Spec.AccessPolicy.Inbound.Rules = []map[string]string{{"cluster": ""}}
+		if err := checkManifestApplication(app, true); err == nil {
+			t.Fatal("accepted an inbound rule with a cluster key in prod")
+		}
+		app.Spec.AccessPolicy.Inbound.Rules = []map[string]string{{"application": "caller-dev-gcp"}}
+		if err := checkManifestApplication(app, true); err == nil {
+			t.Fatal("accepted an inbound rule naming dev-gcp in prod")
+		}
+	})
+}
+
+func checkManifestApplication(app manifestApplication, prod bool) error {
+	ingresses, present := app.Spec.Fields["ingresses"]
+	if prod {
+		if present {
+			return fmt.Errorf("spec.ingresses must be absent in prod")
+		}
+	} else {
+		var urls []string
+		if err := ingresses.Decode(&urls); err != nil {
+			return fmt.Errorf("decode spec.ingresses: %w", err)
+		}
+		if len(urls) != 1 || urls[0] != fleetControlDevIngress {
+			return fmt.Errorf("spec.ingresses = %q, want [%q]", urls, fleetControlDevIngress)
+		}
+	}
+	if !prod {
+		return nil
+	}
+	for i, rule := range app.Spec.AccessPolicy.Inbound.Rules {
+		if _, present := rule["cluster"]; present {
+			return fmt.Errorf("spec.accessPolicy.inbound.rules[%d] has a cluster key in prod", i)
+		}
+		for key, value := range rule {
+			if strings.Contains(value, "dev-gcp") {
+				return fmt.Errorf("spec.accessPolicy.inbound.rules[%d].%s = %q names dev-gcp in prod", i, key, value)
+			}
+		}
+	}
+	return nil
+}
+
+func readManifestFile(t *testing.T, name string) []byte {
+	t.Helper()
+	data, err := fs.ReadFile(os.DirFS(".nais"), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func readManifestVars(t *testing.T, path string) map[string]any {
+	t.Helper()
+	vars := map[string]any{}
+	if err := yaml.Unmarshal(readManifestFile(t, path), &vars); err != nil {
+		t.Fatalf("decode vars %s: %v", path, err)
+	}
+	// CI supplies the image separately from the vars file.
+	vars["image"] = "fleet-control:test"
+	return vars
+}
+
+var manifestAction = regexp.MustCompile(`\{\{[^}\r\n]*\}\}`)
+
+func renderManifest(t *testing.T, source string, vars map[string]any) string {
+	t.Helper()
+	var translated strings.Builder
+	for i, line := range strings.SplitAfter(source, "\n") {
+		rest := manifestAction.ReplaceAllString(line, "")
+		if strings.Contains(rest, "{{") {
+			t.Fatalf("app.yaml:%d: malformed template action", i+1)
+		}
+		blockLine := false
+		rendered := manifestAction.ReplaceAllStringFunc(line, func(action string) string {
+			directive := strings.TrimSpace(action[2 : len(action)-2])
+			parts := strings.Fields(directive)
+			switch {
+			case len(parts) == 2 && (parts[0] == "#if" || parts[0] == "#each"):
+				key := parts[1]
+				if _, ok := vars[key]; ok {
+					blockLine = true
+					if parts[0] == "#if" {
+						return fmt.Sprintf("[[if index $ %q]]", key)
+					}
+					return fmt.Sprintf("[[range index $ %q]]", key)
+				}
+			case directive == "else":
+				blockLine = true
+				return "[[else]]"
+			case directive == "/if" || directive == "/each":
+				blockLine = true
+				return "[[end]]"
+			case directive == "this":
+				return "[[.]]"
+			case len(parts) == 1:
+				if _, ok := vars[directive]; ok {
+					return fmt.Sprintf("[[value (index $ %q)]]", directive)
+				}
+			}
+			t.Fatalf("app.yaml:%d: unsupported template action %q", i+1, action)
+			return ""
+		})
+		if blockLine {
+			if strings.TrimSpace(rest) != "" {
+				t.Fatalf("app.yaml:%d: block directives must be on their own line", i+1)
+			}
+			rendered = strings.TrimSpace(rendered)
+		}
+		translated.WriteString(rendered)
+	}
+	tmpl, err := template.New("app.yaml").Delims("[[", "]]").Funcs(template.FuncMap{
+		"value": func(value any) string {
+			if value == nil {
+				return ""
+			}
+			return fmt.Sprint(value)
+		},
+	}).Parse(translated.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rendered strings.Builder
+	if err := tmpl.Execute(&rendered, vars); err != nil {
+		t.Fatal(err)
+	}
+	return rendered.String()
+}
+
+func decodeManifestApplication(t *testing.T, rendered string) manifestApplication {
+	t.Helper()
+	decoder := yaml.NewDecoder(strings.NewReader(rendered))
+	var app manifestApplication
+	found := false
+	for {
+		var doc yaml.Node
+		err := decoder.Decode(&doc)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatalf("decode rendered app.yaml: %v", err)
+		}
+		var header struct{ Kind string }
+		if err := doc.Decode(&header); err != nil {
+			t.Fatalf("decode manifest kind: %v", err)
+		}
+		if header.Kind != "Application" {
+			continue
+		}
+		if found {
+			t.Fatal("more than one Application in app.yaml")
+		}
+		if err := doc.Decode(&app); err != nil {
+			t.Fatalf("decode Application: %v", err)
+		}
+		found = true
+	}
+	if !found {
+		t.Fatal("no Application in app.yaml")
+	}
+	return app
+}

@@ -362,6 +362,15 @@ Every team MCP server must validate the OBO token, check that `azp` is `fleet-ga
 - **No high availability.** A Postgres outage makes `/ready` fail and all calls fail. Revisit when a route carries production traffic that teams depend on, or before external (public) opening.
 - **Audit readable by all teams.** Owner decision 2026-11-18: audit lines go to Loki; retention measured at 90 days or more, but the limit is not confirmed by the platform team. All teams can read them, owner-accepted. Revisit when a new route with write tools or citizen data is added, or before external (public) opening.
 
+## fleet-control (apps/fleet-control)
+
+Registry and route control service. Trust boundary for the step-2 work in #3321.
+
+- **Ingress.** Prod has none. Dev has one naisdevice-only ingress, `https://fleet-control.intern.dev.nav.no/apis/fleet.nav.no/v1alpha1` (#3317, #3382). Only that prefix is routed; `/internal`, `/admin`, `/runtime`, `/metrics` and `/health` answer 404 there.
+- **What the ingress admits.** Anyone on naisdevice, and any pod with egress to `intern.dev.nav.no`. `accessPolicy.inbound` does not filter ingress traffic, so the Entra token is the only gate: Texas validates it, the receiver checks `azp`, `NAVident` and team membership, and non-members get 404.
+- **Callers.** In-cluster `accessPolicy.inbound` admits `fleet-gateway`, `mcp-registry` and `my-copilot` in namespace `copilot`, each checked by `azp`. No rule names another cluster today. A cross-cluster caller (prod my-copilot to dev fleet-control, #3321) is not allowed until the blockers in that issue are fixed and reviewed.
+- **Direction.** Dev is never a caller of prod. A test (`manifest_test.go`) fails if the rendered prod manifest gets `ingresses`, or if the rendered prod manifest has an inbound rule with a `cluster` key or one that names `dev-gcp`. Any such change needs a new security review.
+
 ## OpenCode providers (nav-pilot)
 
 nav-pilot sets the session's `enabled_providers` to `github-copilot` and, when
