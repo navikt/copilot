@@ -250,7 +250,7 @@ func TestRealPostgresProfileStatusExpiredByDBTime(t *testing.T) {
 // and termination of existing jobs keep working (#3115).
 func TestRealPostgresCreateJobBlockedByRevokedGrantOrServer(t *testing.T) {
 	cases := []struct {
-		name  string
+		name    string
 		breakFn func(t *testing.T, db *DB)
 	}{
 		{

@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T20:33:33.869Z",
+  "generatedAt": "2026-12-03T10:50:52.940Z",
   "items": [
     {
       "id": "accessibility-agent",
@@ -464,7 +464,7 @@
       "filePath": ".github/instructions/database.instructions.md",
       "repoPath": "instructions/database.instructions.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/database.instructions.md",
-      "contentHash": "88409a46c2ce03ef7eecdce6754c32e13027162fe3b4bebf53d6cc8197a54276",
+      "contentHash": "3e26c5e0beb7f6a3eb4ee37ad1e7c9fb5c11c646167065adeb02c845717eacca",
       "installUrl": "/install/instructions?url=vscode%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fdatabase.instructions.md",
       "insidersInstallUrl": "/install/instructions?url=vscode-insiders%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fdatabase.instructions.md",
       "applyTo": "**/db/migration/**,**/migrations/**/*.sql",
@@ -499,7 +499,7 @@
       "filePath": ".github/instructions/docker.instructions.md",
       "repoPath": "instructions/docker.instructions.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/docker.instructions.md",
-      "contentHash": "3301a7f3360d0daf54a1ea143e77ec80e628903c9fd6994f39dca6cc700b723f",
+      "contentHash": "191d916ece0f09263fe3f8de055d6e0d6d136f0c4362af1de2ef8d32752751d7",
       "installUrl": "/install/instructions?url=vscode%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fdocker.instructions.md",
       "insidersInstallUrl": "/install/instructions?url=vscode-insiders%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fdocker.instructions.md",
       "applyTo": "**/Dockerfile",
@@ -624,7 +624,7 @@
       "filePath": ".github/instructions/performance.instructions.md",
       "repoPath": "instructions/performance.instructions.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/performance.instructions.md",
-      "contentHash": "41cd41a4a5afb32844b0b70d0e2e8917aa804bd00ec9b28f04ab4fe017be7485",
+      "contentHash": "be08793c8f3c4b4e4baf86f604a6eeda7c4352a19c8ebd5256f04ebe02e3d961",
       "installUrl": "/install/instructions?url=vscode%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fperformance.instructions.md",
       "insidersInstallUrl": "/install/instructions?url=vscode-insiders%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fperformance.instructions.md",
       "applyTo": "src/**/*.tsx,src/**/*.ts,app/**/*.tsx,app/**/*.ts",
@@ -855,7 +855,7 @@
       "filePath": "skills/aksel-builder/SKILL.md",
       "repoPath": "skills/aksel-builder/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/aksel-builder/SKILL.md",
-      "contentHash": "8727e318ed714f65ae398d12370ce34c14958f3b166b659d817021f3a17b1846",
+      "contentHash": "d43c8b603a0ac88bc99d28319ad3f500dd66677cdaaa43f5667b243b440c2635",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": [
@@ -925,6 +925,10 @@
         {
           "path": "references/figma-to-code.md",
           "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/aksel-builder/references/figma-to-code.md"
+        },
+        {
+          "path": "references/nextjs-performance.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/aksel-builder/references/nextjs-performance.md"
         }
       ]
     },
@@ -1085,7 +1089,7 @@
       "filePath": "skills/flyway-migration/SKILL.md",
       "repoPath": "skills/flyway-migration/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/flyway-migration/SKILL.md",
-      "contentHash": "e0a702398ad2b236586726c6f2d92257e081fc3e3ee0b9843d548c6328bc0f29",
+      "contentHash": "dc7c605db5caa4b892bf5cd28a259508e94ed60b39bfafc1dee38764678f5c56",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["database", "flyway", "sql", "migration"],
@@ -1323,10 +1327,16 @@
       "filePath": "skills/nais/SKILL.md",
       "repoPath": "skills/nais/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nais/SKILL.md",
-      "contentHash": "588e49a8b9533769e0ed13181e1a6f196ce74274aef0fc878b985f206be36378",
+      "contentHash": "e861912163457291885fc8ae8a3f498c22195c54182eaadd7350229b547c21a9",
       "installUrl": null,
       "insidersInstallUrl": null,
-      "tags": ["nais", "kubernetes", "deployment", "gcp", "infrastructure", "troubleshooting"]
+      "tags": ["nais", "kubernetes", "deployment", "gcp", "infrastructure", "troubleshooting"],
+      "references": [
+        {
+          "path": "references/dockerfile-examples.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nais/references/dockerfile-examples.md"
+        }
+      ]
     },
     {
       "id": "nav-architecture-review",
@@ -1674,7 +1684,7 @@
       "filePath": "skills/postgresql-review/SKILL.md",
       "repoPath": "skills/postgresql-review/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/postgresql-review/SKILL.md",
-      "contentHash": "3b7753c29e0bc8343183d8c893fbee81d196d6733b6bc33541ceb0b25f5eeec5",
+      "contentHash": "37ad6c10415b1534c4dbf43ca3dd14d9d25719492d464a4a6621c0ddc32b59b9",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["postgresql", "sql", "optimization", "review", "indexing"],

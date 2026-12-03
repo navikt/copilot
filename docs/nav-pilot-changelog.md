@@ -4,6 +4,12 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner, pro
 
 ## 2026-12-03
 
+### Docker-, database- og ytelsesinstruksjonene er slanket
+
+- **`docker`-, `database`- og `performance`-instruksjonene**: Gikk fra 271, 338 og 449 til 79, 97 og 123 linjer. De harde reglene står fortsatt i fila. Eksemplene er flyttet: Dockerfiler per stack til `nais`-skillen (`references/dockerfile-examples.md`), Next.js-eksempler til `aksel-builder` (`references/nextjs-performance.md`) og migrasjonseksempler til `flyway-migration`.
+- **Én kilde for databaseregler**: `database`-instruksjonen eier reglene for navngiving, `CONCURRENTLY`, størrelse på tilkoblingspoolen og testing. `flyway-migration` og `postgresql-review` viser eksempler og peker dit.
+- **Rettet råd**: `cache: "force-cache"` ble beskrevet som cache for én forespørsel. Den bruker Data Cache og gjenbrukes på tvers av forespørsler.
+
 ### Oppstartsfeil viser årsaken
 
 - **Telemetri**: `nav_pilot_launch_error_total` har fått etiketten `exit_group` med en grov gruppe for hvordan klienten avsluttet (`exit_1`, `exit_2`, `exit_126`, `exit_127`, `exit_other`, `start_failed`, ellers `na`). For opencode-økter er `shutdown_type` nå denne gruppen, eller `routine` og `signal`, i stedet for alltid `unset`. Ingen stier eller feilmeldinger sendes (#3230).
