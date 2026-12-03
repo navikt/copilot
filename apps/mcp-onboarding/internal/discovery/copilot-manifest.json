@@ -158,7 +158,7 @@
       "displayName": "@research-agent",
       "description": "Utforsker kodebaser, undersøker problemer og samler kontekst før implementering",
       "filePath": "agents/research.agent.md",
-      "contentHash": "8610e613873bde4af89c9172b15930c24b82c557c8bb2c5c4867b5ca57e54777",
+      "contentHash": "6707afe49f6a8f7de2dc268fbedbd96ca5fe7d571d96a6c267bba658d6eba67c",
       "useCases": [
         "Creating .nais/app.yaml manifests",
         "Azure AD integration",
