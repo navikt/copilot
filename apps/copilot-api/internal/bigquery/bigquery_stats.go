@@ -159,7 +159,7 @@ func (bq *BigQueryClient) GetUserMetrics(ctx context.Context, userLogin string, 
           SAFE_CAST(JSON_VALUE(raw_record, '$.totals_by_cli.token_usage.output_tokens_sum') AS INT64) AS cli_output_tokens,
           raw_record
         FROM %s
-        WHERE day >= DATE_SUB(CURRENT_DATE(), INTERVAL @days DAY)
+        WHERE day BETWEEN DATE_SUB(CURRENT_DATE(), INTERVAL (@days - 1) DAY) AND CURRENT_DATE()
           AND scope = 'enterprise'
           AND LOWER(JSON_VALUE(raw_record, '$.user_login')) = LOWER(@userLogin)
       ),
@@ -241,12 +241,14 @@ func (bq *BigQueryClient) GetUserMetrics(ctx context.Context, userLogin string, 
 }
 
 type DailyCredits struct {
-	Day          string  `bigquery:"day" json:"day"`
-	Credits      float64 `bigquery:"credits" json:"credits"`
-	Generations  int64   `bigquery:"generations" json:"generations"`
-	Acceptances  int64   `bigquery:"acceptances" json:"acceptances"`
-	Interactions int64   `bigquery:"interactions" json:"interactions"`
-	CLIRequests  int64   `bigquery:"cli_requests" json:"cli_requests"`
+	Day               string  `bigquery:"day" json:"day"`
+	Credits           float64 `bigquery:"credits" json:"credits"`
+	Generations       int64   `bigquery:"generations" json:"generations"`
+	Acceptances       int64   `bigquery:"acceptances" json:"acceptances"`
+	Interactions      int64   `bigquery:"interactions" json:"interactions"`
+	CLIRequests       int64   `bigquery:"cli_requests" json:"cli_requests"`
+	Reported          bool    `bigquery:"reported" json:"reported"`
+	ActivityDataKnown bool    `bigquery:"activity_data_known" json:"activity_data_known"`
 }
 
 func (bq *BigQueryClient) GetUserDailyCredits(ctx context.Context, userLogin string, days int) ([]DailyCredits, error) {
@@ -259,10 +261,10 @@ func (bq *BigQueryClient) GetUserDailyCredits(ctx context.Context, userLogin str
       user_data AS (
         SELECT
           day,
-          COALESCE(SAFE_CAST(JSON_VALUE(raw_record, '$.ai_credits_used') AS FLOAT64), 0.0) AS credits,
+          SAFE_CAST(JSON_VALUE(raw_record, '$.ai_credits_used') AS FLOAT64) AS credits,
           COALESCE(SAFE_CAST(JSON_VALUE(raw_record, '$.code_generation_activity_count') AS INT64), 0) AS generations,
           COALESCE(SAFE_CAST(JSON_VALUE(raw_record, '$.code_acceptance_activity_count') AS INT64), 0) AS acceptances,
-          COALESCE(SAFE_CAST(JSON_VALUE(raw_record, '$.user_initiated_interaction_count') AS INT64), 0) AS interactions,
+          SAFE_CAST(JSON_VALUE(raw_record, '$.user_initiated_interaction_count') AS INT64) AS interactions,
           COALESCE(SAFE_CAST(JSON_VALUE(raw_record, '$.totals_by_cli.request_count') AS INT64), 0) AS cli_requests
         FROM %s
         WHERE day >= DATE_SUB(CURRENT_DATE(), INTERVAL @days DAY)
@@ -275,7 +277,9 @@ func (bq *BigQueryClient) GetUserDailyCredits(ctx context.Context, userLogin str
         COALESCE(u.generations, 0) AS generations,
         COALESCE(u.acceptances, 0) AS acceptances,
         COALESCE(u.interactions, 0) AS interactions,
-        COALESCE(u.cli_requests, 0) AS cli_requests
+        COALESCE(u.cli_requests, 0) AS cli_requests,
+        u.day IS NOT NULL AS reported,
+        u.credits IS NOT NULL AND u.interactions IS NOT NULL AS activity_data_known
       FROM date_spine d
       LEFT JOIN user_data u USING (day)
       ORDER BY d.day ASC

@@ -40,6 +40,9 @@ import {
 } from "@/lib/budget-raise";
 import { Errors, type FieldErrors, Message } from "@/components/form-feedback";
 import { ProfileFields } from "@/components/profile-fields";
+import { BudgetTipCard } from "@/components/budget-tip";
+import { getBudgetTip, type BudgetTip } from "@/lib/budget-coaching";
+import type { DailyCredits, UserMetricsSummary } from "@/lib/types";
 
 // "AI Credits" stays as GitHub's name for the billing unit (ORDBOK.md).
 
@@ -139,6 +142,7 @@ export function BudgetSkeleton() {
 
 export function BudgetRaisePage() {
   const [budget, setBudget] = useState<Loaded<Budget>>();
+  const [coaching, setCoaching] = useState<{ usage?: UserMetricsSummary; daily?: DailyCredits[] }>();
   const [history, setHistory] = useState<Loaded<BudgetRaiseHistory>>();
   const historyRequestId = useRef(0);
   const [options, setOptions] = useState<Loaded<BudgetOptions>>();
@@ -159,20 +163,39 @@ export function BudgetRaisePage() {
     load<BudgetProfile>("/api/budget/profile").then(setProfile);
   }, [reloadBudget]);
 
+  useEffect(() => {
+    let active = true;
+    Promise.all([load<UserMetricsSummary>("/api/usage"), load<DailyCredits[]>("/api/credits")]).then(
+      ([usage, daily]) => {
+        if (active) {
+          setCoaching({
+            usage: "data" in usage ? usage.data : undefined,
+            daily: "data" in daily ? daily.data : undefined,
+          });
+        }
+      }
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
+
   if (!budget || !options || !profile) return <BudgetSkeleton />;
 
   const b = "data" in budget ? budget.data : undefined;
   const o = "data" in options ? options.data : undefined;
   const p = "data" in profile ? profile.data : undefined;
+  const tip = coaching ? getBudgetTip({ ...coaching, budget: b, now: new Date() }) : null;
 
   return (
     <VStack gap="space-32">
+      {tip && <BudgetTipCard tip={tip} />}
       <Summary budget={b} options={o} budgetError={"error" in budget ? budget.error : undefined} refused={refused} />
       {b && <Consumption budget={b} options={o} />}
       {o ? (
         <>
           <Panel>
-            <RaiseSection budget={b} options={o} profile={p} onRaised={reloadBudget} onRefused={setRefused} />
+            <RaiseSection budget={b} options={o} profile={p} tip={tip} onRaised={reloadBudget} onRefused={setRefused} />
           </Panel>
           <Panel>
             <ProfileSection
@@ -256,7 +279,7 @@ function Consumption({ budget, options }: { budget: Budget; options?: BudgetOpti
   const own = hasOwnBudget(budget);
   return (
     <VStack gap="space-16">
-      <Heading size="small" level="2">
+      <Heading size="small" level="2" id="budsjettforbruk" tabIndex={-1}>
         Forbruk denne måneden
       </Heading>
       <HGrid columns={{ xs: 2, md: own ? 3 : 4 }} gap="space-12">
@@ -407,12 +430,14 @@ function RaiseSection({
   budget,
   options,
   profile,
+  tip,
   onRaised,
   onRefused,
 }: {
   budget?: Budget;
   options: BudgetOptions;
   profile?: BudgetProfile;
+  tip: BudgetTip | null;
   onRaised: () => void;
   onRefused: (code: string) => void;
 }) {
@@ -429,6 +454,7 @@ function RaiseSection({
   // One key per raise, kept across retries of the same raise so a double click or retry gives one raise (F9).
   const key = useRef<string | null>(null);
   const lastBody = useRef("");
+  const formRef = useRef<HTMLFormElement>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
   const resultRef = useRef<HTMLDivElement>(null);
 
@@ -443,6 +469,7 @@ function RaiseSection({
   // A kept key means an unresolved raise: only «Prøv igjen» may send, so new input never replays the old body.
   const unresolved = Boolean(key.current && result);
   const left = raisesLeft(budget, options);
+  const showForm = left !== 0 && !unresolved;
   // copilot-api refuses a raise without a saved profile (409 profile_required); say so before the user fills in the form.
   const needsProfile = !profile?.exists;
 
@@ -557,8 +584,18 @@ function RaiseSection({
         </div>
       )}
 
-      {left !== 0 && !unresolved && (
-        <form onSubmit={submit} noValidate>
+      {showForm && (
+        <>
+          {tip && <BudgetTipCard tip={tip} level="h3" />}
+          <div>
+            <Button type="button" variant="secondary" onClick={() => formRef.current?.focus()}>
+              Fortsett til påfyll
+            </Button>
+          </div>
+        </>
+      )}
+      {showForm && (
+        <form ref={formRef} tabIndex={-1} aria-labelledby="pafyll" onSubmit={submit} noValidate>
           <fieldset disabled={needsProfile} className="contents">
             <VStack gap="space-20" className="max-w-xl">
               <Errors errors={errors} refEl={summaryRef} />

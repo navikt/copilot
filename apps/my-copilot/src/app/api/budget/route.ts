@@ -2,15 +2,7 @@ import { getUser, getUserToken } from "@/lib/auth";
 import { backendRequest, BackendApiError } from "@/lib/backend-api";
 import { NextResponse } from "next/server";
 
-import type { BudgetRaise } from "@/lib/budget-raise";
-
-export interface BudgetResponse {
-  budgetAmount: number;
-  consumedAmount: number | null;
-  isOverride: boolean;
-  defaultBudget: number;
-  raises?: BudgetRaise[];
-}
+import type { Budget } from "@/lib/budget-raise";
 
 export async function GET() {
   const user = await getUser(false);
@@ -21,7 +13,7 @@ export async function GET() {
   }
 
   try {
-    const budget = await backendRequest<BudgetResponse>("/api/v1/copilot/budget", token);
+    const budget = await backendRequest<Budget>("/api/v1/copilot/budget", token);
     return NextResponse.json(budget);
   } catch (error) {
     if (error instanceof BackendApiError) {

@@ -759,7 +759,7 @@ const SubscriptionDetails: React.FC<{ user: User; showGroups?: boolean }> = ({ u
         {(usageLoading || (dailyCredits && githubUsername)) && (
           <Box padding="space-8" borderRadius="8" className="border min-w-0">
             <VStack gap="space-4">
-              <Heading size="medium" level="3">
+              <Heading size="medium" level="3" id="daglig-forbruk" tabIndex={-1}>
                 AI Credits-forbruk per dag (30 dager)
               </Heading>
               {usageLoading ? (

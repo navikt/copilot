@@ -11,7 +11,7 @@ export async function GET(request: Request) {
   }
 
   const { searchParams } = new URL(request.url);
-  const username = searchParams.get("username");
+  const username = searchParams.get("username") ?? "@me";
   if (!username) {
     return NextResponse.json({ error: "username required" }, { status: 400 });
   }

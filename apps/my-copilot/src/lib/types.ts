@@ -463,6 +463,8 @@ export interface RepositoryUsage {
 export interface DailyCredits {
   day: string;
   credits: number;
+  reported?: boolean;
+  activity_data_known?: boolean;
   generations: number;
   acceptances: number;
   interactions: number;

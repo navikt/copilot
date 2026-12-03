@@ -60,6 +60,63 @@ describe("BudgetSkeleton", () => {
 });
 
 describe("BudgetRaisePage", () => {
+  it("loads coaching from the signed-in user's routes and shows the same tip in both places", async () => {
+    const fetchMock = mockApi(defaultBudget);
+    const fallback = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url, init) =>
+      url === "/api/usage"
+        ? Promise.resolve(Response.json({ top_models: [{ model: "claude-opus-4.8", interactions: 30 }] }))
+        : fallback(url, init)
+    );
+    render(<BudgetRaisePage />);
+
+    const [topTip, formTip] = await screen.findAllByText("Opus er modellen du brukte mest.");
+    const summary = screen.getByRole("heading", { name: "Kort fortalt" });
+    const formField = screen.getByLabelText("Hva skal du bruke påfyllet til?");
+    expect(topTip.compareDocumentPosition(summary)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(formTip.compareDocumentPosition(formField)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(fetchMock.mock.calls.map(([url]) => url).sort()).toEqual(
+      [
+        "/api/budget",
+        "/api/budget/options",
+        "/api/budget/profile",
+        "/api/budget/raises",
+        "/api/credits",
+        "/api/usage",
+      ].sort()
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Fortsett til påfyll" }));
+    expect(formField.closest("form")).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Fyll på 150 USD" })).toBeEnabled();
+  });
+
+  it("allows submitting the form when coaching data is unavailable", async () => {
+    const fetchMock = mockApi(defaultBudget, {
+      status: 201,
+      body: { budgetUsd: 300, expiresAt: "2026-12-01", raisesLeft: 3 },
+    });
+    render(<BudgetRaisePage />);
+
+    expect(await screen.findByRole("button", { name: "Fortsett til påfyll" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Råd om Copilot-bruken din" })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Hva skal du bruke påfyllet til?"), { target: { value: "koding" } });
+    fireEvent.change(screen.getByLabelText("Hva forventer du å få ut av det?"), { target: { value: "spare_tid" } });
+    fireEvent.click(screen.getByRole("button", { name: "Fyll på 150 USD" }));
+    await waitFor(() => expect(raiseCalls(fetchMock)).toHaveLength(1));
+  });
+
+  it("shows the form and the continue button while coaching is still loading", async () => {
+    const fetchMock = mockApi(defaultBudget);
+    const fallback = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url, init) =>
+      url === "/api/usage" || url === "/api/credits" ? new Promise(() => {}) : fallback(url, init)
+    );
+    render(<BudgetRaisePage />);
+
+    expect(await screen.findByRole("button", { name: "Fortsett til påfyll" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Fyll på 150 USD" })).toBeEnabled();
+  });
+
   it("shows the summary, consumption and how many raises are left", async () => {
     mockApi(defaultBudget);
     render(<BudgetRaisePage />);
