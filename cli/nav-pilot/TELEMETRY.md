@@ -10,7 +10,7 @@ nav-pilot sender **pseudonymiserte bruks- og ytelsesmetrikker** via OpenTelemetr
 |---------|------|-------------|--------------------------|
 | `nav_pilot_command_duration_ms` | Histogram | Kjøringstid per kommando (ms). `_count` er også antallet kommandoer kjørt | `command=install`, `mode=interactive`, `scope=repo`, `result=success` |
 | `nav_pilot_command_error_total` | Counter | Antall kommandoer som feilet | `command=sync`, `scope=user` |
-| `nav_pilot_launch_error_total` | Counter | Klient-oppstart som feilet | `client=copilot`, `error_type=launch_failed` |
+| `nav_pilot_launch_error_total` | Counter | Klient-oppstart som feilet | `client=copilot`, `error_type=client_exit`, `exit_group=exit_1` (`exit_1`, `exit_2`, `exit_126`, `exit_127`, `exit_other`, `start_failed`, ellers `na`) |
 | `nav_pilot_install_items_total` | Counter | Antall elementer installert | `command=install`, `scope=repo`, `mode=interactive` |
 | `nav_pilot_sync_updates_total` | Counter | Antall oppdateringer funnet ved sync | `command=sync`, `scope=user` |
 | `nav_pilot_sync_conflicts_total` | Counter | Antall konflikter ved sync | `command=sync`, `scope=repo` |
@@ -94,7 +94,7 @@ nav-pilot sender **pseudonymiserte bruks- og ytelsesmetrikker** via OpenTelemetr
   - `nav_pilot_session_turns`: antall svar fra modellen, ett per modellkall,
     som `nav_pilot_genai_session_calls_total`.
   - `nav_pilot_session_duration_seconds`: fra første til siste melding etter
-    oppstarten, med `shutdown_type=unset`.
+    oppstarten. `shutdown_type` er hvordan cplt avsluttet: `routine`, `signal`, `exit_1`, `exit_2`, `exit_126`, `exit_127`, `exit_other` eller `start_failed`.
   - `nav_pilot_session_skill_loads_total`: kall til `skill`-verktøyet, med
     skillens navn og `source` og `trigger` lik `unset`.
   - `nav_pilot_subagent_selected_total`: kall til `task`-verktøyet, med

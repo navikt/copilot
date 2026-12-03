@@ -337,3 +337,25 @@ func TestCopilotBesideCplt(t *testing.T) {
 		t.Error("the real copilot after the alias was not found")
 	}
 }
+
+// TestExitGroup pins the bounded labels behind launch_error's exit_group and
+// opencode's shutdown_type (#3230).
+func TestExitGroup(t *testing.T) {
+	run := func(script string) error { return exec.Command("/bin/sh", "-c", script).Run() }
+	for _, tt := range []struct {
+		err  error
+		want string
+	}{
+		{nil, "routine"},
+		{exec.ErrNotFound, "start_failed"},
+		{run("exit 1"), "exit_1"},
+		{run("exit 127"), "exit_127"},
+		{run("exit 3"), "exit_other"},
+		{run("exit 143"), "signal"},
+		{run("kill -TERM $$"), "signal"},
+	} {
+		if got := exitGroup(tt.err); got != tt.want {
+			t.Errorf("exitGroup(%v) = %q, want %q", tt.err, got, tt.want)
+		}
+	}
+}

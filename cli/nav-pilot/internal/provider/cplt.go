@@ -417,7 +417,7 @@ func ErrCpltMissing(client string) error {
 func launchViaCplt(spec cpltLaunch) error {
 	cliPath, cliName := FindCopilotCLI()
 	if cliPath == "" || cliName != "cplt" {
-		telemetryRecorder.RecordLaunchError(spec.agent, "client_not_found")
+		telemetryRecorder.RecordLaunchError(spec.agent, "client_not_found", "na")
 		return ErrCpltMissing(spec.displayName)
 	}
 	// Every cplt launch on a terminal marks the autonomy notice as seen, so
@@ -467,7 +467,7 @@ func launchViaCplt(spec cpltLaunch) error {
 			fmt.Fprintf(os.Stderr, "%s Could not launch %s via cplt: %v\n", domain.Yellow("⚠"), spec.displayName, err)
 		}
 		if kind := classifyLaunchError(err); kind != "" {
-			telemetryRecorder.RecordLaunchError(spec.agent, kind)
+			telemetryRecorder.RecordLaunchError(spec.agent, kind, exitGroup(err))
 		}
 		return err
 	}
@@ -513,4 +513,27 @@ func classifyLaunchError(err error) string {
 		return "client_not_found"
 	}
 	return "unknown"
+}
+
+// exitGroup maps how a launched client ended to a bounded label for
+// launch_error's exit_group and opencode's shutdown_type. Only the exit codes
+// with a shared meaning get their own value, so no path or message leaks in.
+func exitGroup(err error) string {
+	if err == nil {
+		return "routine"
+	}
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) {
+		return "start_failed"
+	}
+	if status, ok := exitErr.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+		return "signal"
+	}
+	switch code := exitErr.ExitCode(); code {
+	case 1, 2, 126, 127:
+		return fmt.Sprintf("exit_%d", code)
+	case 130, 143:
+		return "signal"
+	}
+	return "exit_other"
 }
