@@ -1,0 +1,25 @@
+ $ Shell Read file and project 23 lines…
+   cat -n src/app/komponenter/StatusPanel.tsx; ls; cat package.json 2>/dev/null | head -40
+
+Ingen `package.json` eller `mise`-oppsett i repoet, så jeg kunne ikke kjøre `mise check`. Gjennomgangen bygger på å lese koden.
+
+### Oppsummering
+Komponenten er liten, men har flere 🔴 UU-feil: interaktive elementer kan ikke nås med tastatur og mangler tilgjengelig navn. Den mangler også `"use client"`.
+
+📋 4 blockere, 3 forslag, 1 nit
+
+| Fil | Linje | Prioritet | Problem |
+|---|---|---|---|
+| `StatusPanel.tsx` | 1 | 🔴 | `useState` under `app/` krever `"use client"`, ellers feiler bygget. |
+| `StatusPanel.tsx` | 8 | 🔴 | `<div onClick>` kan ikke nås med tastatur og er ikke en knapp for skjermlesere. Bruk `<Button variant="tertiary">` eller Aksel `ExpansionCard`/`ReadMore` med `aria-expanded`. |
+| `StatusPanel.tsx` | 8 | 🔴 | `outline: "none"` fjerner fokusmarkeringen (WCAG 2.4.7). |
+| `StatusPanel.tsx` | 14–16 | 🔴 | Knappen med bare ikon mangler tilgjengelig navn. Bruk `<Button icon={<TrashIcon aria-hidden />} aria-label="Slett">` eller `title` på ikonet. |
+| `StatusPanel.tsx` | 11 | 🟡 | `tabIndex={5}` lager en egen tabulatorrekkefølge. Fjern det, fordi statusteksten ikke er interaktiv. |
+| `StatusPanel.tsx` | 11 | 🟡 | Statusen vises bare med farge (WCAG 1.4.1). Hardkodede `red`/`green` gir også dårlig kontrast. Bruk Aksel `Tag variant="error"/"success"` eller `Alert`. |
+| `StatusPanel.tsx` | 4 | 🟡 | Props mangler typer (implisitt `any`). Bruk for eksempel `{ status: "ok" \| "feil"; onSlett: () => void }`. |
+| `StatusPanel.tsx` | 5–9 | 💭 | `apen` blir aldri brukt til å vise detaljer, så klikket gjør ingenting synlig. `p-4 mx-8` kan erstattes med `<Box padding="space-16">` hvis repoet bruker Aksel-tokens. |
+
+### Detaljer om blockerne
+- **Tastatur og skjermleser:** Med `div` + `onClick` kan tastaturbrukere ikke åpne detaljene. Skjermlesere sier heller ikke at elementet er klikkbart. En `<button>` gir dette automatisk.
+- **Slett-knapp:** Skjermlesere leser den som bare «knapp», så brukeren vet ikke hva den gjør. Slett er en ødeleggende handling og bør også ha en bekreftelse.
+

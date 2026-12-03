@@ -1,0 +1,22 @@
+ $ Shell Read file 63 lines…
+   cat -n src/main/kotlin/no/nav/demo/sak/SakService.kt; ls; ls src/main/kotlin/no/nav/demo/sak
+
+ $ Shell Check tooling and manifest 14 lines…
+   which mise; ls src/test 2>&1; cat nais.yaml
+
+### Summary
+The file is solid and I found no blockers. The SQL is parameterized, fnr comes from the TokenX `pid` claim (so users only see their own cases), and fnr is masked in logs. I didn't run `mise check` because the repo has no mise config or tests.
+
+### Findings
+
+| File | Line | Priority | Issue |
+|------|------|----------|-------|
+| `SakService.kt` | 41 | 🟡 | Only the exception class name is logged, so the stacktrace and cause are lost. |
+| `SakService.kt` | 38–43 | 🟡 | The catch-log-rethrow pattern makes the error appear twice in the logs. |
+| `SakService.kt` | – | 🟡 | There are no tests, for example the 401 when `pid` is missing, or `testApplication` with MockOAuth2Server. |
+| `SakService.kt` | 20 | 💭 | `maskert()` keeps the length. Harmless for fnr, but `"***********"` as a constant says the same thing. |
+| `SakService.kt` | 22–58 | 💭 | Repository, service and route are in one file. Split them as the code grows. |
+
+### Details
+- **Line 41:** log `e` as the last argument, so the stack trace is kept. Check first that the exception message cannot contain fnr. kotliquery normally includes the SQL text, not the parameter values.
+

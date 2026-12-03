@@ -1,0 +1,33 @@
+ ● Read src/main/kotlin/no/nav/demo/UserRepo.kt 15 lines read
+
+ $ Shell Run mise check 3 lines…
+   mise check 2>&1 | tail -5
+
+### Oppsummering
+Filen er kort, men har to blokkere: SQL-injeksjon og fødselsnummer i applikasjonsloggen. Feil blir i tillegg svelget. `mise check` kunne ikke kjøres fordi repoet ikke har definert noen tasks.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|-----|-------|-----------|---------|
+| `UserRepo.kt` | 9 | 🔴 | SQL-injeksjon: `fnr` settes rett inn i SQL-strengen |
+| `UserRepo.kt` | 8 | 🔴 | Fødselsnummer logges i den vanlige applikasjonsloggen |
+| `UserRepo.kt` | 12–14 | 🟡 | `catch (e: Exception) { null }` svelger feilen |
+| `UserRepo.kt` | 11 | 🟡 | `session` er ikke definert i filen, så koden kompilerer neppe |
+| `UserRepo.kt` | 7 | 💭 | En toppnivåfunksjon i stedet for en repository-klasse med `DataSource` |
+
+### Detaljer
+
+**Linje 9, SQL-injeksjon (🔴).** En verdi som `' OR '1'='1` endrer spørringen. Dermed kan den lese eller endre andre brukeres data. Bruk en parametrisert spørring:
+```kotlin
+queryOf("SELECT navn FROM bruker WHERE fnr = ?", fnr)
+```
+
+**Linje 8, fødselsnummer i loggen (🔴).** Fødselsnummer er personopplysninger. Applikasjonsloggen havner i Kibana/Loki med vid tilgang, og det bryter GDPR og Navs regler. Fjern `fnr` fra loggen eller logg en intern ID. Hvis oppslaget må revisjonsspores, skriv en CEF-linje via `auditLogger`.
+
+**Linje 12–14, svelget feil (🟡).** Brudd på databasetilkoblingen gir samme svar som «bruker finnes ikke». Det skjuler driftsfeil og kan føre til feil i saksbehandlingen. La unntaket gå videre, eller logg det uten personopplysninger: `logger.error("Oppslag feilet", e)`. Sjekk også at meldingen i `e` ikke inneholder fødselsnummeret. Med dagens strengbygde SQL kan den gjøre det.
+
+**Linje 11 (🟡).** `session` er ikke importert eller injisert. Bruk `using(sessionOf(dataSource)) { ... }` i en repository-klasse som får `DataSource` i konstruktøren. Det gjør klassen også testbar med Testcontainers.
+
+Still gjerne spørsmål om valgene over.
+

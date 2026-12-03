@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-03T12:05:51.364Z",
+  "generatedAt": "2026-12-03T12:21:11.590Z",
   "items": [
     {
       "id": "accessibility-agent",
@@ -130,7 +130,7 @@
       "filePath": ".github/agents/code-review.agent.md",
       "repoPath": "agents/code-review.agent.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/agents/code-review.agent.md",
-      "contentHash": "b0f80e958c5c7c6d646aabefb46480806940c7ac1329b653363b66d3acd704ae",
+      "contentHash": "24c82e454d70d94bc77a3b7a8ccdf7f8c572dbacc30d3b02e58e720fd277e704",
       "installUrl": "/install/agent?url=vscode%3Achat-agent%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fagents%2Fcode-review.agent.md",
       "insidersInstallUrl": "/install/agent?url=vscode-insiders%3Achat-agent%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fagents%2Fcode-review.agent.md",
       "tools": [
@@ -147,7 +147,6 @@
         "github/search_pull_requests"
       ],
       "model": ["Claude Opus 5.5"],
-      "agentReferences": ["accessibility-agent", "aksel-agent", "security-champion-agent"],
       "tags": ["code-review", "quality", "conventions", "pre-merge"],
       "examples": [
         {

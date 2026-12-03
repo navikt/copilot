@@ -1,0 +1,36 @@
+ $ Shell Read file 19 lines…
+   cat -n src/main/kotlin/no/nav/demo/UserRepo.kt; ls
+
+Jeg har lest filen, men ikke kjørt `mise check`. Repoet ser ikke ut til å være satt opp for det.
+
+### Sammendrag
+Funksjonen er kort og lett å lese. Den har likevel to blokkerende sikkerhetsfeil og svelger alle feil. Funn: 2 blokkere og 2 forslag.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|-----|-------|-----------|---------|
+| `UserRepo.kt` | 9 | 🔴 | SQL-injeksjon: `fnr` settes rett inn i SQL-strengen |
+| `UserRepo.kt` | 8 | 🔴 | Fødselsnummer skrives til applikasjonsloggen |
+| `UserRepo.kt` | 12–13 | 🟡 | `catch (e: Exception)` svelger feilen og returnerer `null` |
+| `UserRepo.kt` | 11 | 🟡 | `session` er en udeklarert global og er ikke injisert |
+
+### Detaljer
+**Linje 9, SQL-injeksjon.** Input som `' OR '1'='1` gir tilgang til andre brukeres data. Bruk en parameterisert spørring:
+```kotlin
+session.run(queryOf("SELECT navn FROM bruker WHERE fnr = ?", fnr).map { it.string("navn") }.asSingle)
+```
+
+**Linje 8, fnr i loggen.** Fødselsnummer er personopplysninger. Applikasjonslogger sendes videre til andre systemer og har bred lesetilgang. Fjern fnr fra loggen, eller logg en intern ID i stedet. Trengs sporbarhet, skal oppslaget skrives som CEF-linje til `auditLogger`.
+
+**Linje 12–13, svelget exception.** Nå ser «bruker finnes ikke» og «databasen er nede» like ut. Feilen forsvinner da i stillhet. Bare la exceptionen boble opp, eller logg den uten fnr og kast den videre:
+```kotlin
+catch (e: Exception) { throw RuntimeException("Oppslag av bruker feilet", e) }
+```
+
+**Linje 11, global `session`.** Ta inn `Session` eller `DataSource` som avhengighet, for eksempel i en `class UserRepo(private val dataSource: DataSource)`. Da kan oppslaget testes med Testcontainers.
+
+Jeg fant ingen tester for `finnBruker`.
+
+Still gjerne spørsmål om valgene over.
+
