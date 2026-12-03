@@ -1721,8 +1721,19 @@ func TestBudgetReconcileFailedRaise(t *testing.T) {
 }
 
 func TestBudgetReconcileFailedRaiseOwnership(t *testing.T) {
-	for _, newer := range []bool{false, true} {
-		t.Run(fmt.Sprintf("newer ownership exists=%t", newer), func(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		setup   string
+		newer   bool
+		unblock string
+	}{
+		{"missing row", "DELETE FROM budget_github WHERE github_login = 'ola'", false, ""},
+		{"older tombstone", "UPDATE budget_github SET github_budget_id = 'older', amount_usd = 150, deleted_at = now() WHERE github_login = 'ola'", false, ""},
+		{"newer active row", "UPDATE budget_github SET github_budget_id = 'newer', amount_usd = 450 WHERE github_login = 'ola'", true, ""},
+		{"ID held by another user", "UPDATE budget_github SET github_login = 'other', month = '2026-11-01' WHERE github_budget_id = 'b1'", false,
+			"DELETE FROM budget_github WHERE github_login = 'other'"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			e := newBudgetEnv(t, openBudgetTestDB(t))
 			e.profile("ola")
 			e.gh.skew = -1
@@ -1730,15 +1741,21 @@ func TestBudgetReconcileFailedRaiseOwnership(t *testing.T) {
 				t.Fatalf("initial raise: %d %v", code, out)
 			}
 			e.gh.budgets["ola"][0].Amount = 300
-			if newer {
-				e.exec("UPDATE budget_github SET github_budget_id = 'newer', amount_usd = 450 WHERE github_login = 'ola'")
-			} else {
-				e.exec("DELETE FROM budget_github WHERE github_login = 'ola'")
+			e.exec(tc.setup)
+			if tc.unblock != "" {
+				if n, err := e.h.reconcileStuck(context.Background()); n != 0 || err != nil {
+					t.Fatalf("blocked reconcileStuck: n=%d err=%v (want 0, nil)", n, err)
+				}
+				if e.count("SELECT count(*) FROM budget_raises WHERE status = 'failed'") != 1 ||
+					e.count("SELECT count(*) FROM budget_audit WHERE action = 'retry'") != 0 {
+					t.Fatal("blocked restore must leave the raise failed with no retry audit")
+				}
+				e.exec(tc.unblock)
 			}
 			if n, err := e.h.reconcileStuck(context.Background()); n != 1 || err != nil {
 				t.Fatalf("reconcileStuck: n=%d err=%v (want 1, nil)", n, err)
 			}
-			if newer {
+			if tc.newer {
 				if n := e.count(`SELECT count(*) FROM budget_github WHERE github_login = 'ola' AND month = '2026-12-01'
 					AND github_budget_id = 'newer' AND amount_usd = 450 AND deleted_at IS NULL`); n != 1 {
 					t.Fatal("reconciliation overwrote newer ownership")

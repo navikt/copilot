@@ -863,13 +863,19 @@ func lockedTx(ctx context.Context, pool *pgxpool.Pool, login string, fn func(pgx
 // the month it is reused in (B4); a replaced ID for the same month is
 // overwritten, its history stays in budget_audit.
 func recordOwnBudget(ctx context.Context, tx pgx.Tx, login string, month time.Time, id string, amount int, expires time.Time) error {
-	if _, err := tx.Exec(ctx, "DELETE FROM budget_github WHERE github_budget_id = $1 AND month <> $2", id, month); err != nil {
+	if _, err := tx.Exec(ctx, "DELETE FROM budget_github WHERE github_budget_id = $1 AND month <> $2 AND github_login = $3", id, month, login); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO budget_github (github_login, month, github_budget_id, amount_usd, expires_at) VALUES ($1, $2, $3, $4, $5)
+	result, err := tx.Exec(ctx, `INSERT INTO budget_github (github_login, month, github_budget_id, amount_usd, expires_at) VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (github_login, month) DO UPDATE SET github_budget_id = EXCLUDED.github_budget_id, amount_usd = EXCLUDED.amount_usd, expires_at = EXCLUDED.expires_at, deleted_at = NULL`,
 		login, month, id, amount, expires)
-	return err
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected() == 0 {
+		return errors.New("budget ownership was not recorded")
+	}
+	return nil
 }
 
 // write PATCHes our budget or POSTs a new one, records it and reads it back.
@@ -1171,9 +1177,15 @@ func (h *BudgetRaiseHandlers) recheckFailedRaises(ctx context.Context, tx pgx.Tx
 				continue
 			}
 			// An older audit result cannot replace ownership recorded by a later write.
-			if _, err := tx.Exec(ctx, `INSERT INTO budget_github (github_login, month, github_budget_id, amount_usd, expires_at)
-				VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`, login, month, b.ID, r.Amount, expires); err != nil {
+			var active bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM budget_github
+				WHERE github_login = $1 AND month = $2 AND deleted_at IS NULL)`, login, month).Scan(&active); err != nil {
 				return 0, false, err
+			}
+			if !active {
+				if err := recordOwnBudget(ctx, tx, login, month, b.ID, r.Amount, expires); err != nil {
+					return 0, false, fmt.Errorf("restore budget ownership: %w", err)
+				}
 			}
 			if _, err := tx.Exec(ctx, "UPDATE budget_raises SET status = 'applied' WHERE id = $1 AND status = 'failed'", r.ID); err != nil {
 				return 0, false, err
