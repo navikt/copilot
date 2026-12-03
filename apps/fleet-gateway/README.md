@@ -53,7 +53,7 @@ The gateway is live in prod (2026-11-17) for a controlled pilot. It runs the aut
 | `LOG_LEVEL` | No | `INFO` | `DEBUG`, `INFO`, `WARN`, or `ERROR` |
 
 | `TEAM_TOKEN_STRATEGY` | No | `obo` | `obo` (Texas OBO) or `refresh` (Entra refresh token held in the session; needs `RT_STORAGE=server`) |
-| `SESSION_STORE` | No | `memory` | `memory` (dev, tests/local; lost on restart, not shared across replicas — 1 replica in dev) or `postgres` (prod) |
+| `SESSION_STORE` | No | `memory` | `memory` (dev, tests/local; lost on restart, not shared across replicas; dev runs 1 replica with `RT_STORAGE=server`) or `postgres` (prod) |
 | `DATABASE_URL` | No | — | Postgres URL override. If empty, pgx reads the libpq `PG*` variables that Nais Postgres injects (TLS client certs, PgBouncer transaction mode; simple query protocol, no session state). Migrations run with the unprefixed admin `PG*` credentials; the running store uses the `READWRITE_PG*` runtime credentials |
 | `SESSION_MAX_AGE` | No | `12h` | Longest life of one access token session (Entra `expires_in` is capped at it) |
 | `SESSION_ABSOLUTE_MAX_AGE` | No | `7d` | Hard cap from the original login (`iat` in the refresh token); refresh never extends it. Must be at least `SESSION_MAX_AGE`. Audit reason `session_max_age_expired`. An external host sets a shorter value (#2363) |

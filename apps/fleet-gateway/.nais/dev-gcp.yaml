@@ -27,9 +27,10 @@ cimd_hosts:
   - github.com
   - opencode.ai
 # Dev runs the in-memory store (lost on restart, 1 replica); prod stays on Postgres (owner decision 2026-12-03).
+# rt_storage server: no client-held refresh token, so a restart that empties the store cannot bring a revoked token back.
 session_store: memory
 session_max_age: 12h
-rt_storage: client-encrypted
+rt_storage: server
 team_token_strategy: obo
 # Where login takes NAVident from (#2594). Prod stays on the legacy default until a dev login is verified.
 identity_source: introspection
