@@ -1,10 +1,12 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { vi } from "vitest";
 import type { MCPServer } from "@/lib/fleet-control";
 
 const router = { push: vi.fn(), refresh: vi.fn(), replace: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
+vi.mock("@/lib/auth", () => ({ getUser: async () => ({ name: "Test" }), getUserToken: async () => "test-token" }));
 
+import { POST } from "@/app/api/fleet/route";
 import { EditServer } from "./server-edit";
 
 // Fake values only: the repo is public.
@@ -33,6 +35,7 @@ describe("EditServer and the shared fields", () => {
     vi.stubGlobal("fetch", fetch);
     router.push.mockClear();
   });
+  afterEach(() => vi.unstubAllEnvs());
 
   it("shows team and name read-only, and pre-fills the table from the stored spec", () => {
     render(<EditServer {...props} />);
@@ -50,7 +53,7 @@ describe("EditServer and the shared fields", () => {
 
   it("edits a registry-only entry without app, internal address or tools", async () => {
     const registry = {
-      name: "com.figma/figma-mcp",
+      name: "no.nav.team-a/docs",
       description: "Designkontekst.",
       version: "2.0.0",
       tags: [],
@@ -70,8 +73,10 @@ describe("EditServer and the shared fields", () => {
     expect(screen.getByRole("textbox", { name: "Navn i registeret" })).toBeRequired();
     expect(screen.getByRole("button", { name: "Publiser endringen" })).toBeDisabled();
 
-    fireEvent.change(addresses, { target: { value: "https://other.example.com/mcp" } });
-    expect(screen.getByRole("button", { name: "Send til godkjenning" })).toBeEnabled();
+    fireEvent.change(addresses, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send til godkjenning" }));
+    expect(addresses).toHaveAccessibleDescription(/Skriv minst én adresse/);
+    expect(fetch).not.toHaveBeenCalled();
     fireEvent.change(addresses, { target: { value: "https://mcp.figma.com/mcp" } });
     fireEvent.change(screen.getByRole("textbox", { name: "Kort beskrivelse" }), { target: { value: "Ny tekst." } });
     fetch.mockResolvedValueOnce(reply({ href: "/fleet/mcp-servere/team-a/docs?sendt=1" }));
@@ -85,6 +90,72 @@ describe("EditServer and the shared fields", () => {
         remotes: [{ type: "streamable-http", url: "https://mcp.figma.com/mcp" }],
       },
     });
+  });
+
+  it("submits text changes for a registry entry without addresses", async () => {
+    const published = { dataCategory: "Intern", registry: { name: "no.nav.team-a/docs", description: "Gammel." } };
+    render(<EditServer {...props} server={{ ...server, spec: published }} published={published} />);
+    expect(screen.getByRole("textbox", { name: "Adresser" })).not.toBeRequired();
+    expect(screen.getByRole("button", { name: "Publiser endringen" })).toBeDisabled();
+    fireEvent.change(screen.getByRole("textbox", { name: "Kort beskrivelse" }), { target: { value: "Ny tekst." } });
+    fetch.mockResolvedValueOnce(reply({ href: "/fleet/mcp-servere/team-a/docs?sendt=1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publiser endringen" }));
+    await waitFor(() => expect(router.push).toHaveBeenCalled());
+    expect(JSON.parse(fetch.mock.calls[0][1].body).spec.registry.remotes).toEqual([]);
+  });
+
+  it("marks a registry name with a different suffix as invalid in the form", () => {
+    const published = { dataCategory: "Intern", registry: { name: "no.nav.team-a/docs", description: "Dokumenter." } };
+    render(<EditServer {...props} server={{ ...server, spec: published }} published={published} />);
+    const name = screen.getByRole("textbox", { name: "Navn i registeret" });
+    fireEvent.change(name, { target: { value: "no.nav.team-a/other" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send til godkjenning" }));
+    expect(name).toHaveAccessibleDescription(/navnet etter skråstreken må være docs/i);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("sends reordered addresses for approval and preserves the held remote objects in the PUT", async () => {
+    vi.stubEnv("FLEET_CONTROL_URL", "http://fc");
+    vi.stubEnv("NAIS_CLUSTER_NAME", undefined);
+    vi.stubEnv("NAIS_TOKEN_EXCHANGE_ENDPOINT", undefined);
+    const primary = { type: "sse", url: "https://first.example/mcp", headers: [{ name: "X-Test" }] };
+    const secondary = { type: "streamable-http", url: "https://second.example/mcp" };
+    const published = {
+      dataCategory: "Intern",
+      registry: {
+        name: "no.nav.team-a/docs",
+        description: "Dokumenter.",
+        version: "2.0.0",
+        remotes: [primary, secondary],
+      },
+    };
+    const held = { ...server, spec: published };
+    fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === "/api/fleet") {
+        return POST({
+          headers: new Headers({ origin: "https://my.nav.no", host: "my.nav.no" }),
+          json: async () => JSON.parse(String(init?.body)),
+        } as unknown as Request);
+      }
+      return reply(init?.method === "PUT" ? {} : held);
+    });
+    render(<EditServer {...props} server={held} published={published} />);
+    expect(screen.getByRole("button", { name: "Publiser endringen" })).toBeDisabled();
+    fireEvent.change(screen.getByRole("textbox", { name: "Adresser" }), {
+      target: { value: `${secondary.url}\n${primary.url}` },
+    });
+    expect(changes()).toHaveTextContent(/Oppføringen i MCP-registeret.*Må godkjennes av team copilot/);
+    const send = screen.getByRole("button", { name: "Send til godkjenning" });
+    expect(send).toBeEnabled();
+    await act(async () => {
+      fireEvent.click(send);
+      const response = await fetch.mock.results[0].value;
+      expect(response.status).toBe(200);
+    });
+    expect(router.push).toHaveBeenCalledWith("/fleet/mcp-servere/team-a/docs?sendt=1");
+    const [url, put] = fetch.mock.calls.find(([, init]) => init?.method === "PUT")!;
+    expect(url).toBe("http://fc/apis/fleet.nav.no/v1alpha1/namespaces/team-a/mcpservers/docs");
+    expect(JSON.parse(put.body).spec.registry.remotes).toEqual([secondary, primary]);
   });
 
   it("edits the registry entry: tags need team copilot, description does not, and dev says it is not in the registry", () => {

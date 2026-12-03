@@ -45,8 +45,8 @@ describe("registry-only servers", () => {
     ["extraRemotes", ""],
   ])("validates %s without requiring app or tool fields", (field, value) => {
     const state = fromSpec("copilot", "figma-mcp", spec);
-    expect(validateRegistryOnly(state)).toEqual({});
-    expect(validateRegistryOnly({ ...state, [field]: value })).toEqual({ [field]: expect.any(String) });
+    expect(validateRegistryOnly(state, true)).toEqual({});
+    expect(validateRegistryOnly({ ...state, [field]: value }, true)).toEqual({ [field]: expect.any(String) });
   });
 
   it.each([

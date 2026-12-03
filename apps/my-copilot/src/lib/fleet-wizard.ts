@@ -177,17 +177,20 @@ export function validateData(s: Pick<WizardState, "dataCategory" | "readme">): R
   return e;
 }
 
-export function validateRegistryOnly(s: WizardState): Record<string, string> {
-  return { ...validateData(s), ...validateRegistry(s, true) };
+export function validateRegistryOnly(s: WizardState, requireRemotes: boolean): Record<string, string> {
+  return { ...validateData(s), ...validateRegistry(s, true, requireRemotes) };
 }
 
-export function validateRegistry(s: WizardState, registryOnly = false): Record<string, string> {
+export function validateRegistry(s: WizardState, registryOnly = false, requireRemotes = false): Record<string, string> {
   const e: Record<string, string> = {};
-  if (!s.regName.trim()) return registryOnly ? { regName: REGISTRY_REQUIRED } : e;
-  if (!REG_NAME.test(s.regName.trim()) || s.regName.trim().length > 200)
+  const name = s.regName.trim();
+  if (!name) return registryOnly ? { regName: REGISTRY_REQUIRED } : e;
+  if (!REG_NAME.test(name) || name.length > 200)
     e.regName = registryOnly
       ? "Skriv et registernavn med prefiks og navn, skilt med skråstrek."
       : `Navnet må ha formen no.nav.${s.team || "team"}/navn, med bokstaver, tall, punktum og bindestrek.`;
+  else if (registryOnly && name.slice(name.lastIndexOf("/") + 1).toLowerCase() !== s.name)
+    e.regName = `Navnet etter skråstreken må være ${s.name}. Teamet kan bruke formen no.nav.${s.team}/${s.name} eller io.github.navikt/${s.team}.`;
   const d = s.regDescription.trim();
   if (!d || bytes(d) > MAX_REG_DESCRIPTION) e.regDescription = "Skriv en beskrivelse på 1 til 100 tegn.";
   if (bytes(s.regTitle.trim()) > 100) e.regTitle = "Tittelen kan være høyst 100 byte.";
@@ -197,7 +200,7 @@ export function validateRegistry(s: WizardState, registryOnly = false): Record<s
   if (tags.length > MAX_TAGS || !tags.every((t) => TAG.test(t)) || new Set(tags).size !== tags.length)
     e.tags = `Høyst ${MAX_TAGS} tagger med små bokstaver, tall og bindestrek, skilt med komma.`;
   const remotes = splitList(s.extraRemotes, /\n/);
-  if (registryOnly && !remotes.length) e.extraRemotes = "Skriv minst én adresse.";
+  if (registryOnly && requireRemotes && !remotes.length) e.extraRemotes = "Skriv minst én adresse.";
   else if (registryOnly && remotes.some((r) => isGatewayRemote(r) || isGatewayUrl(r)))
     e.extraRemotes = "En adresse via fleet-gateway krever at MCP-serveren har en rute.";
   else if (remotes.length > 10 || !remotes.every((r) => remoteUrl(r) && !isGatewayRemote(r)))
@@ -240,16 +243,22 @@ const EDITED_REGISTRY_FIELDS = ["name", "title", "description", "websiteUrl", "r
 /** Preserve metadata the form cannot edit, including on any retained address. */
 export function mergeHeld(held: RegistryEntry | undefined, entry: RegistryEntry, registryOnly = false): RegistryEntry {
   const heldRepo = held?.repository;
-  // The first remote is the default, so keep the order of retained addresses.
-  const wanted = new Set((entry.remotes ?? []).map((r) => r.url));
+  const submitted = entry.remotes ?? [];
+  const wanted = new Set(submitted.map((r) => r.url));
   const kept = (held?.remotes ?? []).filter((r) => r.url && wanted.has(r.url));
   const have = new Set(kept.map((r) => r.url));
-  const remotes = [...kept, ...(entry.remotes ?? []).filter((r) => !have.has(r.url))];
+  // The first remote is the default. Only the registry-only form shows and can reorder all addresses.
+  const remotes = registryOnly
+    ? submitted.map((r) => {
+        const index = kept.findIndex((held) => held.url === r.url);
+        return index === -1 ? r : kept.splice(index, 1)[0];
+      })
+    : [...kept, ...submitted.filter((r) => !have.has(r.url))];
   return {
     ...Object.fromEntries(Object.entries(held ?? {}).filter(([k]) => !EDITED_REGISTRY_FIELDS.includes(k))),
     ...entry,
     version: held?.version ?? entry.version,
-    remotes,
+    remotes: registryOnly && !remotes.length && !held?.remotes?.length ? held?.remotes : remotes,
     // Fleet treats an empty tag list and an omitted one as different values during approval.
     ...(registryOnly && held && "tags" in held && !held.tags?.length && !entry.tags && { tags: held.tags }),
     ...(entry.repository && {

@@ -320,7 +320,8 @@ export function RegistryFields({
   errors,
   requireRos,
   registryOnly = false,
-}: FieldProps & { requireRos: boolean; registryOnly?: boolean }) {
+  requireRemotes = false,
+}: FieldProps & { requireRos: boolean; registryOnly?: boolean; requireRemotes?: boolean }) {
   return (
     <VStack gap="space-16">
       <Heading level="3" size="small">
@@ -399,7 +400,7 @@ export function RegistryFields({
             ? "Én https-adresse per linje."
             : `Én https-adresse per linje. Adressen via fleet-gateway, ${gatewayRemote(s.team, s.name || "navn")}, legges til for deg.`
         }
-        required={registryOnly}
+        required={requireRemotes}
         value={s.extraRemotes}
         error={errors.extraRemotes}
         onChange={(e) => set({ extraRemotes: e.target.value })}

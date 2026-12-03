@@ -83,7 +83,7 @@ function parseRegistryOnlySpec(v: unknown, ns: string, name: string, held: MCPSe
   const s = v as Body;
   if (["upstream", "allowedTools", "tools", "toolRisk", "defaultRisk"].some((key) => key in s))
     return "En MCP-server uten rute kan ikke ha en app, intern adresse eller verktøy i Fleet.";
-  const registry = parseRegistry(s.registry, ns, name, false);
+  const registry = parseRegistry(s.registry, ns, name, false, !!held.registry?.remotes?.length);
   if (typeof registry === "string") return registry;
   if (!registry) return REGISTRY_REQUIRED;
   const dataCategory = strOf(s.dataCategory);
@@ -109,7 +109,8 @@ function parseRegistry(
   v: unknown,
   ns: string,
   name: string,
-  gateway = true
+  gateway = true,
+  requireRemotes = false
 ): RegistryEntry | null | undefined | string {
   // undefined: the form does not know registry, keep what is held. null or an empty name: remove the entry.
   if (v === undefined) return undefined;
@@ -143,7 +144,7 @@ function parseRegistry(
       .filter((u) => !gateway || !isGatewayRemote(u))
       .join("\n"),
   } as WizardState;
-  const errors = Object.values(validateRegistry(form, !gateway));
+  const errors = Object.values(validateRegistry(form, !gateway, requireRemotes));
   if (errors.length) return errors[0];
   if (!form.regName.trim()) return null;
   const addresses = gateway
@@ -204,7 +205,7 @@ export async function POST(request: Request) {
         if (newLoopback(spec.registry, held)) return fail(LOOPBACK_NEW, 400);
         const registry =
           spec.registry === undefined ? held : spec.registry && mergeHeld(held, spec.registry, registryOnly);
-        await fleetApi.updateServer(ns, name, rv, { ...spec, registry: registry ?? undefined });
+        await fleetApi.updateServer(ns, name, rv, { ...spec, registry: registry ?? undefined }, server.metadata);
         break;
       }
       case "approve": {

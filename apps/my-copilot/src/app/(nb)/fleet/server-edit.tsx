@@ -55,6 +55,7 @@ export function EditServer({
   const href = `/fleet/mcp-servere/${namespace}/${name}`;
   const held = server.status.pending?.spec ?? server.spec;
   const registryOnly = isRegistryOnly(held);
+  const requireRemotes = registryOnly && !!held?.registry?.remotes?.length;
   const [s, setS] = useState<WizardState>(() => fromSpec(namespace, name, held));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submit, setSubmit] = useState<{ busy?: boolean; error?: string; detail?: string }>({});
@@ -74,7 +75,7 @@ export function EditServer({
 
   async function send() {
     const e = registryOnly
-      ? validateRegistryOnly(s)
+      ? validateRegistryOnly(s, requireRemotes)
       : Object.assign({}, ...[2, 3, 4, 5].map((n) => validateStep(n, s, { requireRos })));
     setErrors(e);
     if (Object.keys(e).length) return setSubmit({ error: "Rett feltene som er merket, og prøv igjen." });
@@ -153,7 +154,12 @@ export function EditServer({
         <DataFields {...fields} />
       </Section>
       <Section title="Registeret">
-        <RegistryFields {...fields} requireRos={requireRos} registryOnly={registryOnly} />
+        <RegistryFields
+          {...fields}
+          requireRos={requireRos}
+          registryOnly={registryOnly}
+          requireRemotes={requireRemotes}
+        />
       </Section>
       <Section title="Hva endres">
         {changes.length === 0 ? (

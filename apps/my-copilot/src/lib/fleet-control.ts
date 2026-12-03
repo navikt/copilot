@@ -12,7 +12,14 @@ export type Me = { name: string; teams: string[] };
 
 // v1alpha1 shapes (fleet-control apis*.go). Empty fields are left out, and
 // enum-like strings stay string so an unknown value never breaks the page.
-type Metadata = { name: string; namespace: string; resourceVersion?: string; generation?: number };
+type Metadata = {
+  name: string;
+  namespace: string;
+  resourceVersion?: string;
+  generation?: number;
+  labels?: Record<string, string>;
+  annotations?: Record<string, string>;
+};
 export type Condition = { type: string; status: string; reason: string; message?: string; lastTransitionTime?: string };
 // name is the NAVident; displayName is the person's name, absent on older rows.
 type Actor = { kind?: string; name: string; displayName?: string };
@@ -247,11 +254,17 @@ export const fleetApi = {
       reason,
     }),
   // A new generation; it waits for a second person like the first one did.
-  updateServer: (namespace: string, name: string, resourceVersion: string, spec: MCPServerSpec) =>
+  updateServer: (
+    namespace: string,
+    name: string,
+    resourceVersion: string,
+    spec: MCPServerSpec,
+    { labels, annotations }: Pick<Metadata, "labels" | "annotations">
+  ) =>
     fleetGet<MCPServer>(`${ns(namespace)}/mcpservers/${seg(name)}`, "PUT", {
       apiVersion: "fleet.nav.no/v1alpha1",
       kind: "MCPServer",
-      metadata: { namespace: seg(namespace), name: seg(name), resourceVersion },
+      metadata: { namespace: seg(namespace), name: seg(name), resourceVersion, labels, annotations },
       spec,
     }),
   grantAccess: (namespace: string, name: string, generation: number, serverRef: ServerRef, contentHash: string) =>

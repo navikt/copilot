@@ -289,20 +289,22 @@ describe("POST /api/fleet", () => {
   });
 
   it("edits with PUT and the resourceVersion, which makes a new version", async () => {
-    fetch.mockResolvedValueOnce(Response.json(current));
+    const labels = { managed: "held" };
+    const annotations = { owner: "held" };
+    fetch.mockResolvedValueOnce(Response.json({ ...current, metadata: { ...current.metadata, labels, annotations } }));
     const res = await post({
       ...editForm,
-      resourceVersion: "7",
+      resourceVersion: "6",
+      metadata: { labels: { managed: "client", extra: "client" }, annotations: { owner: "client", extra: "client" } },
       spec: { ...register.spec, allowedTools: ["search", "read"] },
     });
     await expect(res.json()).resolves.toEqual({ href: "/fleet/mcp-servere/team-a/docs?sendt=1" });
     const [url, init] = fetch.mock.calls[1];
     expect(url).toBe("http://fc/apis/fleet.nav.no/v1alpha1/namespaces/team-a/mcpservers/docs");
     expect(init.method).toBe("PUT");
-    expect(JSON.parse(init.body)).toMatchObject({
-      metadata: { namespace: "team-a", name: "docs", resourceVersion: "7" },
-      spec: { allowedTools: ["search", "read"], dataCategory: "Intern" },
-    });
+    const body = JSON.parse(init.body);
+    expect(body.metadata).toEqual({ namespace: "team-a", name: "docs", resourceVersion: "6", labels, annotations });
+    expect(body.spec).toMatchObject({ allowedTools: ["search", "read"], dataCategory: "Intern" });
     expect((await post(editForm)).status).toBe(400);
     expect(fetch).toHaveBeenCalledTimes(2);
   });
@@ -404,6 +406,76 @@ describe("POST /api/fleet", () => {
       readme: "Ny veiledning.",
       registry: { ...external.registry, title: "Figma" },
     });
+  });
+
+  it.each([
+    {
+      name: "com.microsoft/playwright-mcp",
+      packages: [{ registryType: "npm", identifier: "@playwright/mcp", transport: { type: "stdio" } }],
+    },
+    {
+      name: "io.github.nais/nais-mcp",
+      remotes: [],
+      _meta: { "io.github.navikt/broker": { v: 1, credential: "nais-keychain" } },
+    },
+  ])("edits $name without inventing a remote or changing its transport", async (transport) => {
+    const name = transport.name.split("/")[1];
+    const registry = { ...transport, description: "Gammel tekst.", version: "2.0.0" };
+    fetch.mockResolvedValueOnce(
+      Response.json({
+        ...current,
+        metadata: { ...current.metadata, namespace: "copilot", name },
+        status: { pending: { generation: 3, spec: { dataCategory: "Intern", registry } } },
+      })
+    );
+    const res = await post({
+      action: "edit",
+      namespace: "copilot",
+      name,
+      resourceVersion: "7",
+      spec: { dataCategory: "Intern", registry: { name: registry.name, description: "Ny tekst.", remotes: [] } },
+    });
+    expect(res.status).toBe(200);
+    const [, init] = fetch.mock.calls[1];
+    expect(init.method).toBe("PUT");
+    expect(JSON.parse(init.body).spec.registry).toEqual({ ...registry, description: "Ny tekst." });
+  });
+
+  it("allows a team to change the registry prefix while keeping its resource name", async () => {
+    const registry = { ...external.registry, name: "no.nav.team-a/team-a" };
+    fetch.mockResolvedValueOnce(
+      Response.json({ ...current, metadata: { ...current.metadata, name: "team-a" }, spec: { ...external, registry } })
+    );
+    const res = await post({
+      ...editForm,
+      name: "team-a",
+      resourceVersion: "7",
+      spec: { ...external, registry: { ...registry, name: "io.github.navikt/Team-A" } },
+    });
+    expect(res.status).toBe(200);
+    const [, init] = fetch.mock.calls[1];
+    expect(init.method).toBe("PUT");
+    expect(JSON.parse(init.body).spec.registry.name).toBe("io.github.navikt/Team-A");
+  });
+
+  it("rejects a registry name that maps to a different resource", async () => {
+    const res = await externalEdit({ ...external, registry: { ...external.registry, name: "no.nav.copilot/other" } });
+    expect(res.status).toBe(400);
+    const { error } = await res.json();
+    expect(error).toContain("figma-mcp");
+    expect(error).toContain("no.nav.copilot/");
+    expect(error).toContain("io.github.navikt/copilot");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["dataCategory", "Ukjent", "Velg en datakategori."],
+    ["readme", "å".repeat(32769), "Beskrivelsen kan være høyst 64 KiB."],
+  ])("rejects invalid registry-only %s before PUT", async (field, value, error) => {
+    const res = await externalEdit({ ...external, [field]: value });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error });
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it.each([

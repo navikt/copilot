@@ -166,7 +166,7 @@ export default function FleetFaqPage() {
             Brukeren kjører <code className={code}>nav-pilot mcp enable &lt;navn&gt;</code>.
           </li>
           <li>Brukeren starter en ny økt i klienten.</li>
-          <li>Første gang logger brukeren inn i fleet-gateway.</li>
+          <li>Hvis serveren har en rute i fleet-gateway, logger brukeren inn der første gang.</li>
         </Bullets>
         <BodyLong>
           Mer om koblingen står i{" "}
