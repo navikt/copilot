@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/navikt/copilot/mcp-registry/internal/auth"
-	"github.com/navikt/copilot/mcp-registry/internal/registry"
 	"github.com/navikt/copilot/mcp-registry/internal/server"
 )
 
@@ -34,10 +33,6 @@ func main() {
 		"logged_endpoints", server.GetEndpointsList(config.LoggedEndpoints),
 	)
 
-	if err := registry.ValidateAllowListFile(); err != nil {
-		slog.Error("Server startup failed - invalid allowlist.json", "error", err)
-		os.Exit(1)
-	}
 	fleet, err := server.FleetControlFromEnv()
 	if err != nil {
 		slog.Error("Server startup failed - invalid fleet-control config", "error", err)
@@ -62,33 +57,17 @@ func main() {
 	sigCtx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	// The DB is optional: without DB_URL or PGHOST, or while it cannot be reached,
-	// the reader serves static entries and the write endpoints answer 503.
-	// Reads must stay up when the DB is down, so a failing DB never blocks startup.
+	store := server.NewStore(config, fleet)
+	if err := store.Reload(sigCtx); err != nil {
+		slog.Warn("Initial fleet-control snapshot fetch failed", "error", err)
+	}
+	store.StartRefresher(sigCtx, server.FleetControlSyncInterval)
+
 	var db atomic.Pointer[server.DB]
-	var loader server.EntryLoader
 	if config.DatabaseEnabled {
-		loader = func(ctx context.Context) ([]server.DBEntry, error) {
-			d := db.Load()
-			if d == nil {
-				return nil, server.ErrDBNotConnected
-			}
-			return d.GetApprovedEntries(ctx)
+		if len(config.AllowedWriteAZP) == 0 {
+			slog.Warn("ALLOWED_WRITE_AZP resolves to no client ids: every write is rejected")
 		}
-	}
-	if loader != nil && len(config.AllowedWriteAZP) == 0 {
-		slog.Warn("ALLOWED_WRITE_AZP resolves to no client ids: every write is rejected")
-	}
-	store := server.NewStore(config, "allowlist.json", loader)
-	store.Fleet = fleet
-	if fleet != nil {
-		// allowlist.json, loaded by NewStore, serves until the first good snapshot.
-		if err := store.Reload(sigCtx); err != nil {
-			slog.Warn("Initial reload failed", "error", err)
-		}
-		store.StartRefresher(sigCtx, server.FleetControlSyncInterval)
-	}
-	if loader != nil {
 		go func() {
 			opened, err := connectWithRetry(sigCtx, func(ctx context.Context) (*server.DB, error) {
 				return openAndMigrate(ctx, config.DatabaseURL)
@@ -98,12 +77,6 @@ func main() {
 			}
 			db.Store(opened)
 			slog.Info("Database connected and migrated, writes enabled")
-			if err := store.Reload(sigCtx); err != nil {
-				slog.Warn("Initial database reload failed, serving static entries only", "error", err)
-			}
-			if fleet == nil {
-				store.StartRefresher(sigCtx, 60*time.Second)
-			}
 			retentionTicker := time.NewTicker(time.Hour)
 			defer retentionTicker.Stop()
 			server.RunRetention(sigCtx, opened, retentionTicker.C)
@@ -124,7 +97,6 @@ func main() {
 	http.HandleFunc("/.well-known/security.txt", server.SecurityTxtHandler)
 	http.HandleFunc("/", server.LoggingMiddleware(config, server.RootHandler))
 
-	slog.Info("Allowlist validation passed - registry contains valid server configurations")
 	slog.Info("Server listening", "port", config.Port)
 
 	server := &http.Server{
@@ -208,7 +180,7 @@ func connectWithRetry(ctx context.Context, connect func(context.Context) (*serve
 		if err == nil {
 			return db, nil
 		}
-		slog.Error("Database unavailable, serving static entries only; retrying", "attempt", attempt, "retry_in", delay.String(), "error", err)
+		slog.Error("Write API database unavailable; retrying", "attempt", attempt, "retry_in", delay.String(), "error", err)
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()

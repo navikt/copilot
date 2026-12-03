@@ -62,10 +62,6 @@ depends = ["fmt", "vet", "staticcheck", "lint", "test:short"]
 description = "Run all checks, build, test and docker build"
 depends = ["check", "build", "test", "docker:build"]
 
-[tasks.validate]
-description = "Validate allowlist.json by starting server"
-run = "bash hack/validate.sh"
-
 [tasks.run]
 description = "Run the application locally"
 run = "go run ."

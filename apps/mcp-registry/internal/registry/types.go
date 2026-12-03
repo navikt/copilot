@@ -176,7 +176,7 @@ type NavRegistryMeta struct {
 	ProtocolVersions []string `json:"protocolVersions,omitempty"`
 }
 
-// Audience is validated by validateAudience, for allowlist.json and the write API alike.
+// Audience is validated by validateAudience, for snapshot validation and the write API alike.
 type Audience struct {
 	Teams []string `json:"teams"`
 }
@@ -205,7 +205,7 @@ type ServerListResponse struct {
 	Metadata Metadata         `json:"metadata"`
 }
 
-// StaticServerData is one entry in allowlist.json or a fleet-control snapshot.
+// StaticServerData is one entry in a fleet-control snapshot.
 type StaticServerData struct {
 	Schema            string             `json:"$schema,omitempty"`
 	Name              string             `json:"name"`
@@ -231,7 +231,7 @@ type StaticServerData struct {
 	Meta     *ServerMeta `json:"_meta,omitempty"`
 }
 
-// StaticRegistryData is the top level of allowlist.json.
+// StaticRegistryData is the snapshot server list.
 type StaticRegistryData struct {
 	Servers []StaticServerData `json:"servers"`
 }

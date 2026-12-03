@@ -71,7 +71,7 @@ A malformed entry (not `/mcp/<namespace>/<name>`) is logged as a WARN at startup
 
 **Slow path, file source only:** (no longer used in dev or prod; `pilot-routes.prod.yaml` is frozen)
 
-1. Set `enabled: false` on the route in `pilot-routes.<env>.yaml`. For a route registered in prod, also remove its entry from `apps/mcp-registry/allowlist.json`: `TestRegistryMatchesProdRoutes` (`registry_consistency_test.go`) fails when a registry entry has no enabled prod route. Also update the test that lists the route: closing a registered route breaks `TestServersListHandler_KodeverkTitle` in `apps/mcp-registry/handlers_test.go` (kodeverk), or whichever test lists the route you close.
+1. Set `enabled: false` on the route in `pilot-routes.<env>.yaml`. Manage its registry entry separately in Fleet.
 2. PR, required checks, merge queue, build, deploy.
 3. Confirm: `curl -s -o /dev/null -w '%{http_code}\n' -X POST $URL/mcp/<namespace>/<name>` prints `503`.
 
@@ -213,7 +213,7 @@ Done: prod reads routes from fleet-control since 2026-11-26 (#3059, merged 11:37
 
 ### Seeding
 
-fleet-control seeds itself; no separate tool. The image carries `pilot-routes.prod.yaml` and `allowlist.json` (`apps/fleet-control/Dockerfile`), and `SEED_ROUTES_FILE` points at `pilot-routes.{{env}}.yaml`. `seedFromEnv` imports only when the database has no servers, so it never overwrites. `seed_test.go` parses both the dev and the prod file. After the first prod deploy, freeze `pilot-routes.prod.yaml`: route changes go through fleet-control. A change to the file after seeding does not reach the database.
+fleet-control seeds itself; no separate tool. The image carries `pilot-routes.prod.yaml` (`apps/fleet-control/Dockerfile`), and `SEED_ROUTES_FILE` points at `pilot-routes.{{env}}.yaml`. `seedFromEnv` imports routes only when the database has no servers, so it never overwrites. `seed_test.go` parses both the dev and the prod file. After the first prod deploy, freeze `pilot-routes.prod.yaml`: route changes go through fleet-control. A change to the file after seeding does not reach the database.
 
 Decision (#2760): prod seeded once from the file on 2026-11-25 (4 servers) and is not seeded again. `pilot-routes.prod.yaml` is frozen from the switch on. New and changed routes go through fleet-control's write API with approval; only approved and published routes reach the snapshot. `TestProdRoutesFileFrozenAfterSwitch` (`routes_freeze_test.go`) fails CI when the file changes while `.nais/prod-gcp.yaml` has `routes_source: fleet-control`. The gateway still reads the file for one value: the primary resource, which a snapshot may not drop. A rollback that reverts `routes_source` in the same PR is allowed to edit the file.
 

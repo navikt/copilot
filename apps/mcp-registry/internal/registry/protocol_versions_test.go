@@ -7,7 +7,7 @@ import (
 )
 
 // TestProtocolVersions_BothPathsShareOneValidator feeds the same value to
-// allowlist.json and the write API; a rejection must carry
+// snapshot validation and the write API; a rejection must carry
 // validateProtocolVersions' own message in both.
 func TestProtocolVersions_BothPathsShareOneValidator(t *testing.T) {
 	cases := []struct {
@@ -33,10 +33,10 @@ func TestProtocolVersions_BothPathsShareOneValidator(t *testing.T) {
 			if tc.value != "" {
 				field = `,"protocolVersions":` + tc.value
 			}
-			staticErr := validateAllowlistBytes([]byte(strings.Replace(audienceStatic, "%s", field, 1)))
+			staticErr := validateSnapshotBytes([]byte(strings.Replace(audienceStatic, "%s", field, 1)))
 			_, _, subErr := ValidateSubmission([]byte(strings.Replace(audienceSub, "%s", field, 1)))
 			if (staticErr == nil) != tc.ok || (subErr == nil) != tc.ok {
-				t.Fatalf("want ok=%v, allowlist err=%v, submission err=%v", tc.ok, staticErr, subErr)
+				t.Fatalf("want ok=%v, snapshot err=%v, submission err=%v", tc.ok, staticErr, subErr)
 			}
 			if tc.ok {
 				return
@@ -50,7 +50,7 @@ func TestProtocolVersions_BothPathsShareOneValidator(t *testing.T) {
 				t.Fatalf("validateProtocolVersions accepted %s that both paths rejected", tc.value)
 			}
 			if !strings.HasSuffix(staticErr.Error(), want.Error()) || !strings.HasSuffix(subErr.Error(), want.Error()) {
-				t.Fatalf("paths did not reject through validateProtocolVersions (%q):\nallowlist: %v\nsubmission: %v", want, staticErr, subErr)
+				t.Fatalf("paths did not reject through validateProtocolVersions (%q):\nsnapshot: %v\nsubmission: %v", want, staticErr, subErr)
 			}
 		})
 	}

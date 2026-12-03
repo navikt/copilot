@@ -79,7 +79,7 @@ func validateDraft(cluster, ns, name string, spec draftSpec) (model.Server, erro
 		if e.Namespace != ns || e.Name != name {
 			return s, fmt.Errorf("registry: entry %q maps to %s, not %s", e.RegistryName, e.Key(), s.Key())
 		}
-		// As in the seed: a registry entry joins a route only through a gateway remote to it.
+		// A registry entry joins a route only through a gateway remote pointing to it.
 		if (s.Route == nil) != (e.GatewayPath == "") {
 			return s, errors.New("registry: a gateway remote needs a route, and a route needs a gateway remote")
 		}

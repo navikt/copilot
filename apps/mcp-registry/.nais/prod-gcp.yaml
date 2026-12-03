@@ -10,6 +10,3 @@ domain_external: nav.no
 ingresses:
   - https://mcp-registry.nav.no
 admin_group_id: "f59c8c77-7b73-4753-890a-2b483a07d18a" # team copilot
-# Serve fleet-control's registry snapshot; allowlist.json serves until the first good one.
-# Rollback: set back to shadow (keeps serving allowlist.json, still logs the diff).
-registry_source: fleet-control

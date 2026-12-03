@@ -288,7 +288,7 @@ Each customization in the repo-root `agents/`, `instructions/`, and `skills/` di
 | Agents       | `agents/<name>.metadata.json`        | `aksel.metadata.json`        |
 | Instructions | `instructions/<name>.metadata.json`  | `nextjs-aksel.metadata.json` |
 | Skills       | `skills/<name>/metadata.json`        | `nais/metadata.json`         |
-| MCP servers  | `examples` field in `allowlist.json` | See mcp-registry README      |
+| MCP servers  | Fleet `spec.registry.examples`      | See mcp-registry README      |
 
 ### Schema
 

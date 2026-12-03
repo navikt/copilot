@@ -137,8 +137,8 @@ func TestHTTPServerBoundsBodyReads(t *testing.T) {
 func TestRealPostgresRoutesSizeLimit(t *testing.T) {
 	e := newApisEnv(t)
 	ctx := context.Background()
-	routes, allowlist := readSeedFiles(t, "prod")
-	servers, err := seedServers("prod-gcp", routes, allowlist)
+	routes := readSeedRoutes(t, "prod")
+	servers, err := seedServers("prod-gcp", routes)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -120,12 +120,7 @@ func serversListHandler(w http.ResponseWriter, r *http.Request, config *Config) 
 		return
 	}
 
-	servers, err := config.Store.GetServers()
-	if err != nil {
-		slog.Error("Error getting servers from store", "error", err)
-		http.Error(w, "Internal server error", http.StatusInternalServerError)
-		return
-	}
+	servers := config.Store.GetServers()
 	response := registry.ServerListResponse{
 		Servers: servers,
 		Metadata: registry.Metadata{
@@ -189,13 +184,7 @@ func serverVersionHandler(w http.ResponseWriter, r *http.Request, config *Config
 		return
 	}
 
-	server, err := config.Store.GetServer(serverName, version)
-	if err != nil {
-		slog.Error("Error getting server from store", "error", err)
-		http.Error(w, "Internal server error", http.StatusInternalServerError)
-		return
-	}
-	if server != nil {
+	if server := config.Store.GetServer(serverName, version); server != nil {
 		slog.Debug("Returning server", "name", server.Server.Name, "version", server.Server.Version)
 		recordServerLookup(serverName, "found")
 		setCORSHeaders(w)
