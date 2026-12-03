@@ -6,6 +6,7 @@ const knownBudget = { budgetAmount: 100, consumedAmount: 80, budgetKnown: true, 
 const opus = { model: "claude-opus-4.8", interactions: 30 };
 const sol = { model: "gpt-6.1-sol", interactions: 31 };
 const chat = {
+  chat_mode_data_known: true,
   chat_agent_requests: 15,
   chat_ask_requests: 2,
   chat_edit_requests: 1,
@@ -97,6 +98,10 @@ describe("getBudgetTip", () => {
 
   it("tips at exactly 20 chat requests and 75 percent in agent mode", () => {
     expect(getBudgetTip({ now, usage: chat })).toBe("ask-mode");
+  });
+
+  it.each([false, undefined])("skips the tip with incomplete chat data (%s)", (known) => {
+    expect(getBudgetTip({ now, usage: { ...chat, chat_mode_data_known: known } })).toBeNull();
   });
 
   it("requires at least 20 chat requests", () => {

@@ -35,6 +35,7 @@
       "docs/news/articles/dette-er-retningen.md"
     ],
     "anchors": {
+      "daglig-forbruk": ["apps/my-copilot/src/components/budget-tip.tsx"],
       "din-plassering-i-nav": ["apps/my-copilot/src/app/(nb)/abonnement/page.tsx"]
     }
   },
@@ -220,7 +221,9 @@
   },
   "/fleet": {
     "sources": [
+      "apps/mcp-registry/README.md",
       "apps/my-copilot/src/app/(nb)/(mcp)/mcp/tilby-server/vanlige-sporsmal/page.tsx",
+      "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/klienter/page.tsx",
       "apps/my-copilot/src/app/(nb)/fleet/catalog.tsx",
       "apps/my-copilot/src/app/(nb)/fleet/frame.tsx",
       "apps/my-copilot/src/app/(nb)/fleet/nav.tsx",

@@ -897,11 +897,12 @@ func TestUsageReadsOnlyCallerData(t *testing.T) {
 				caller     string
 				wantStatus int
 				wantLogins []string
+				wantCache  string
 			}{
-				{"self lookup", "%40me", "caller", http.StatusOK, []string{"caller"}},
-				{"explicit own login", "caller", "caller", http.StatusOK, []string{"caller"}},
-				{"other login", "someone-else", "caller", http.StatusForbidden, nil},
-				{"missing identity", "%40me", "", http.StatusUnauthorized, nil},
+				{"self lookup", "%40me", "caller", http.StatusOK, []string{"caller"}, "no-store"},
+				{"explicit own login", "caller", "caller", http.StatusOK, []string{"caller"}, "private, max-age=300"},
+				{"other login", "someone-else", "caller", http.StatusForbidden, nil, "no-cache, no-store, must-revalidate"},
+				{"missing identity", "%40me", "", http.StatusUnauthorized, nil, "no-cache, no-store, must-revalidate"},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					spy := &usageLookupSpy{}
@@ -920,6 +921,9 @@ func TestUsageReadsOnlyCallerData(t *testing.T) {
 					mux.ServeHTTP(rec, req)
 					if rec.Code != tc.wantStatus || !reflect.DeepEqual(spy.logins, tc.wantLogins) {
 						t.Fatalf("got status %d and lookups %v, want status %d and lookups %v", rec.Code, spy.logins, tc.wantStatus, tc.wantLogins)
+					}
+					if got := rec.Header().Get("Cache-Control"); got != tc.wantCache {
+						t.Errorf("Cache-Control = %q, want %q", got, tc.wantCache)
 					}
 				})
 			}

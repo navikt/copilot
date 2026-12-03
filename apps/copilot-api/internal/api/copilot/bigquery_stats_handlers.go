@@ -176,6 +176,14 @@ func usageUsername(w http.ResponseWriter, r *http.Request) (string, bool) {
 	return username, auth.RequireOwnership(w, r, username)
 }
 
+func usageCacheControl(w http.ResponseWriter, r *http.Request) {
+	if r.PathValue("username") == "@me" {
+		w.Header().Set("Cache-Control", "no-store")
+		return
+	}
+	httpx.CacheControl(w, 300, false)
+}
+
 func (h *Handlers) HandleUserMetrics(w http.ResponseWriter, r *http.Request) {
 	username, ok := usageUsername(w, r)
 	if !ok {
@@ -199,7 +207,7 @@ func (h *Handlers) HandleUserMetrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpx.CacheControl(w, 300, false)
+	usageCacheControl(w, r)
 	httpx.RespondJSON(w, metrics, http.StatusOK)
 }
 
@@ -307,7 +315,7 @@ func (h *Handlers) HandleUserDailyCredits(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	httpx.CacheControl(w, 300, false)
+	usageCacheControl(w, r)
 	httpx.RespondJSON(w, credits, http.StatusOK)
 }
 

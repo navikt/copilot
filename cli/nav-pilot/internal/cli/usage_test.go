@@ -114,7 +114,7 @@ func TestFetchUsage(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"user_login":"starefossen","total_acceptances":100,"total_generations":400,"active_days":5}`))
+		_, _ = w.Write([]byte(`{"user_login":"starefossen","total_acceptances":100,"total_generations":400,"active_days":5,"chat_mode_data_known":true}`))
 	}))
 	defer server.Close()
 
@@ -122,7 +122,7 @@ func TestFetchUsage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("fetchUsage: %v", err)
 	}
-	if usage.UserLogin != "starefossen" || usage.TotalAcceptances != 100 {
+	if usage.UserLogin != "starefossen" || usage.TotalAcceptances != 100 || !usage.ChatModeDataKnown {
 		t.Fatalf("unexpected usage: %+v", usage)
 	}
 

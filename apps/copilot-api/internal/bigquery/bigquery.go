@@ -988,7 +988,7 @@ func getCachedValue[T any](c *CachedBigQueryClient, cacheKey string, loader func
 	var zero T
 	if cached, ok := c.cache.Get(cacheKey); ok {
 		if value, ok := cached.(T); ok {
-			slog.Debug("Cache hit", "key", cacheKey)
+			slog.Debug("Cache hit")
 			return value, nil
 		}
 	}

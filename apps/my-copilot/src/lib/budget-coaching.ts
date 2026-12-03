@@ -15,6 +15,7 @@ interface CoachingInput {
       | "chat_edit_requests"
       | "chat_plan_requests"
       | "chat_custom_requests"
+      | "chat_mode_data_known"
     >
   >;
   budget?: Pick<Budget, "budgetAmount" | "consumedAmount" | "budgetKnown" | "consumedKnown">;
@@ -60,7 +61,7 @@ export function getBudgetTip({ daily, usage, budget, now }: CoachingInput): Budg
   const topModel = usage?.top_models?.[0];
   if (topModel && /\bopus\b/i.test(topModel.model) && topModel.interactions >= 30) return "opus";
 
-  if (usage) {
+  if (usage?.chat_mode_data_known === true) {
     const counts = [
       usage.chat_agent_requests,
       usage.chat_ask_requests,
