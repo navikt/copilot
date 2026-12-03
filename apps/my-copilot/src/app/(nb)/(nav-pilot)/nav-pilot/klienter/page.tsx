@@ -76,7 +76,7 @@ const PARITY: { what: ReactNode; copilot: string; opencode: string; pi: string; 
     copilot: "Ja",
     opencode: "Ja",
     pi: "Nei",
-    note: "I opencode 2 spør nav-pilot før gates fra repoet kjører, i samme spørsmål som repoets plugins (nav-pilot plugins). I opencode 1 kjører de uten spørsmål.",
+    note: "I OpenCode ber nav-pilot om godkjenning for repoets gates og plugins samtidig. Se nav-pilot plugins.",
   },
   {
     what: <>{c("tools:")} i agentene</>,
@@ -492,8 +492,8 @@ export default function Klienter() {
           Fra opencode 1 til 2
         </LinkableHeading>
         <BodyLong>
-          nav-pilot støttet opencode 1 til og med 5. desember 2026, og starter den ikke lenger. Oppdateringen opencode 1
-          selv tilbyr, holder deg på opencode 1. Oppgrader slik, etter hvordan du installerte opencode:
+          nav-pilot sluttet å støtte OpenCode 1 den 3. desember 2026. Oppdateringen OpenCode 1 selv tilbyr, holder deg
+          på versjon 1. Bruk kommandoen som passer for måten du installerte OpenCode på:
         </BodyLong>
         <Bullets>
           <li>Homebrew: {c("brew uninstall opencode && brew install anomalyco/tap/opencode-v2")}</li>

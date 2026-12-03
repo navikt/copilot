@@ -485,6 +485,34 @@ func TestStagedSpecDoesNotFallBackToClientRoster(t *testing.T) {
 	}
 }
 
+func TestLaunchOpenCodeStagedRefusesOpenCode1(t *testing.T) {
+	isolateHome(t)
+	SetActivePakke(stagedFixturePakke())
+	t.Cleanup(func() { SetActivePakke(nil) })
+	versionCache.Clear()
+	t.Cleanup(versionCache.Clear)
+
+	binDir := t.TempDir()
+	if err := testhome.WriteExec(filepath.Join(binDir, "opencode"), "#!/bin/sh\necho 1.18.35\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := testhome.WriteExec(filepath.Join(binDir, "cplt"), "#!/bin/sh\n: > \"${0%/*}/cplt-ran\"\n"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir)
+
+	r := domain.ResolvedConfig{Client: "opencode", Source: t.TempDir()}
+	s := StagedLaunch{Dir: t.TempDir(), PakkeName: "grillmester", Context: "full"}
+	err := LaunchOpenCodeStaged(r, s)
+	if err == nil || !strings.Contains(err.Error(), "opencode 1.18.35 is no longer supported") ||
+		!strings.Contains(err.Error(), OpenCode2InstallHint()) {
+		t.Errorf("LaunchOpenCodeStaged() = %v, want OpenCode 1 refusal with install hint", err)
+	}
+	if _, err := os.Stat(filepath.Join(binDir, "cplt-ran")); !os.IsNotExist(err) {
+		t.Errorf("cplt invocation marker must not exist, stat returned %v", err)
+	}
+}
+
 // TestStagedOpenCodeLeavesSharedConfigAlone is the G2 no-regression pin: the
 // staged opencode path must not read-modify-write the user's shared
 // ~/.config/opencode/opencode.json the way LaunchOpenCode does via

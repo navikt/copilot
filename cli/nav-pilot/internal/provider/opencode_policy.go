@@ -498,7 +498,7 @@ func cpltStateWriteFlag() string {
 }
 
 // CheckOpenCodeMajor stops a launch on any opencode but 2. Support for
-// opencode 1 ended on 2026-12-06 (#1934): nav-pilot's bridge, gate and
+// opencode 1 ended on 2026-12-03 (#1934): nav-pilot's bridge, gate and
 // policy only exist for opencode 2. opencode 3 or newer may have changed the
 // flags, the plugin API and how config loads, so a session could start
 // without nav-pilot's hooks and MCP policy. A prerelease such as
