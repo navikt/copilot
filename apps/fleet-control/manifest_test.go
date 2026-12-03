@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"text/template"
@@ -59,9 +60,37 @@ func TestFleetControlManifest(t *testing.T) {
 	}
 
 	t.Run("rejects unsafe configuration", func(t *testing.T) {
-		app := decodeManifestApplication(t, renderManifest(t, source, dev))
-		if err := checkManifestApplication(app, true); err == nil {
+		withIngress := maps.Clone(prod)
+		withIngress["ingresses"] = []any{fleetControlDevIngress}
+		if err := checkManifestApplication(decodeManifestApplication(t, renderManifest(t, source, withIngress)), true); err == nil {
 			t.Fatal("accepted a production Application with an ingress")
+		}
+		// One field or rule at a time in the rendered dev rules.
+		devApp := func() manifestApplication {
+			app := decodeManifestApplication(t, renderManifest(t, source, dev))
+			app.Spec.AccessPolicy.Inbound.Rules = slices.Clone(app.Spec.AccessPolicy.Inbound.Rules)
+			return app
+		}
+		for name, mutate := range map[string]func(*manifestApplication){
+			"duplicate cross-cluster rule": func(a *manifestApplication) {
+				r := a.Spec.AccessPolicy.Inbound.Rules
+				a.Spec.AccessPolicy.Inbound.Rules = append(r, maps.Clone(r[len(r)-1]))
+			},
+			"wrong application": func(a *manifestApplication) {
+				a.Spec.AccessPolicy.Inbound.Rules[len(a.Spec.AccessPolicy.Inbound.Rules)-1] = map[string]string{"application": "x", "namespace": "copilot", "cluster": "prod-gcp"}
+			},
+			"wrong namespace": func(a *manifestApplication) {
+				a.Spec.AccessPolicy.Inbound.Rules[len(a.Spec.AccessPolicy.Inbound.Rules)-1] = map[string]string{"application": "my-copilot", "namespace": "other", "cluster": "prod-gcp"}
+			},
+			"extra field": func(a *manifestApplication) {
+				a.Spec.AccessPolicy.Inbound.Rules[len(a.Spec.AccessPolicy.Inbound.Rules)-1]["extra"] = "x"
+			},
+		} {
+			app := devApp()
+			mutate(&app)
+			if err := checkManifestApplication(app, false); err == nil {
+				t.Errorf("dev accepted a bad cross-cluster rule (%s)", name)
+			}
 		}
 		// Through the rendered YAML, so a broken binding of the rules turns the test red.
 		const anchor = "        - application: my-copilot\n          namespace: copilot\n"
