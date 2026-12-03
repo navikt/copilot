@@ -1,6 +1,6 @@
 # fleet-control
 
-Single source of truth for the MCP registry and fleet-gateway routes (#2334). It serves a read-only internal API for fleet-gateway and mcp-registry, and a write API for teams. There is no ingress, and it runs in dev-gcp and prod-gcp (prod since 2026-11-25, #2855).
+Single source of truth for the MCP registry and fleet-gateway routes (#2334). It serves a read-only internal API for fleet-gateway and mcp-registry, and a write API for teams. Prod has no ingress; dev has a naisdevice-only one on the `/apis/fleet.nav.no/v1alpha1` prefix (#3317). It runs in dev-gcp and prod-gcp (prod since 2026-11-25, #2855).
 
 ## Access
 
