@@ -1,6 +1,12 @@
 import { NextResponse } from "next/server";
 import { budgetProxy } from "../proxy";
 
+export async function GET() {
+  const response = await budgetProxy("/raises");
+  response.headers.set("Cache-Control", "no-store");
+  return response;
+}
+
 export async function POST(request: Request) {
   const key = request.headers.get("Idempotency-Key");
   if (!key) return NextResponse.json({ error: "invalid_request" }, { status: 400 });

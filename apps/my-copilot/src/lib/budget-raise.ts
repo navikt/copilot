@@ -6,11 +6,16 @@ export interface BudgetRaise {
   id: string;
   createdAt: string;
   amountUsd: number;
+  budgetSetUsd?: number | null;
   category: string;
   teamId: string;
   expectedValue: string;
-  freeText: string | null;
+  freeText?: string | null;
   status: string;
+}
+
+export interface BudgetRaiseHistory {
+  raises: (BudgetRaise & { month: string })[];
 }
 
 export interface Budget {
@@ -88,6 +93,44 @@ const STATUS: Record<string, string> = {
 };
 export const statusLabel = (status: string) => STATUS[status] ?? status;
 
+export const raiseStatusLabels: Record<string, string> = {
+  applied: "Aktiv",
+  pending: "Venter",
+  failed: "Feilet",
+  expired: "Utløpt",
+  dry_run: "Prøvekjøring",
+};
+
+const raiseStatusVariants: Partial<Record<string, "success" | "warning" | "error">> = {
+  applied: "success",
+  pending: "warning",
+  failed: "error",
+};
+
+export const raiseStatusVariant = (status: string) => raiseStatusVariants[status] ?? "neutral";
+
+const raiseTimeFmt = new Intl.DateTimeFormat("nb-NO", {
+  day: "numeric",
+  month: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "Europe/Oslo",
+});
+
+export const raiseTime = (date: Date) => raiseTimeFmt.format(date).replace(".,", "");
+
+export function raiseAmount({
+  amountUsd,
+  budgetSetUsd,
+  status,
+}: Pick<BudgetRaise, "amountUsd" | "budgetSetUsd" | "status">) {
+  const amount = `+${usd(amountUsd)}`;
+  if (typeof budgetSetUsd !== "number") return amount;
+  const target = usd(budgetSetUsd);
+  if (status === "applied" || status === "expired") return `+${amountUsd} → ${target}`;
+  return `${amount}, mål ${target}`;
+}
+
 const ERRORS: Record<string, string> = {
   not_open: "Påfyll er ikke åpnet ennå.",
   cap_reached: "Du har nådd taket for denne måneden. Budsjettet går tilbake til standard 1. i neste måned.",
@@ -100,7 +143,8 @@ const ERRORS: Record<string, string> = {
   raise_in_progress: "Vi behandler et annet påfyll for deg nå. Prøv igjen om noen minutter.",
   unauthorized: "Du er logget ut. Last inn siden på nytt for å logge inn.",
   rate_limited: "Du har sendt mange forespørsler. Vent ett minutt og prøv igjen.",
-  github_error: "GitHub svarte ikke som forventet. Påfyllet kan være registrert. Se tabellen over før du prøver igjen.",
+  github_error:
+    "GitHub svarte ikke som forventet. Påfyllet kan være registrert. Sjekk historikken før du prøver igjen.",
   invalid_request: "Noe i skjemaet ble ikke godtatt. Sjekk feltene og prøv igjen.",
 };
 /** What to tell the user for an error code from /api/budget/*. */

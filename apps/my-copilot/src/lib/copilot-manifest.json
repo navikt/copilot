@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-03T13:57:26.380Z",
+  "generatedAt": "2026-12-03T16:42:48.740Z",
   "items": [
     {
       "id": "accessibility-agent",
@@ -623,7 +623,7 @@
       "filePath": ".github/instructions/performance.instructions.md",
       "repoPath": "instructions/performance.instructions.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/performance.instructions.md",
-      "contentHash": "64c976f34b4e27e6e51fd6d099baa2ff945fc4c1645a829ee3bc9fe6ca7560f8",
+      "contentHash": "caf70e7204140f9ca49305e97968db4f74c401047efe4099b9e85f823ec69486",
       "installUrl": "/install/instructions?url=vscode%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fperformance.instructions.md",
       "insidersInstallUrl": "/install/instructions?url=vscode-insiders%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fperformance.instructions.md",
       "applyTo": "src/**/*.tsx,src/**/*.ts,app/**/*.tsx,app/**/*.ts",
@@ -680,7 +680,7 @@
       "filePath": ".github/instructions/testing-kotlin.instructions.md",
       "repoPath": "instructions/testing-kotlin.instructions.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/testing-kotlin.instructions.md",
-      "contentHash": "6c7f23814c15a3f0ff005cbf90e5b84ebfe82b239dc5f10c5fd423c872a794f3",
+      "contentHash": "d892b1c1280eab35cff6821aefffa6ac5eeed857ce6b45184d5a121068a6e137",
       "installUrl": "/install/instructions?url=vscode%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Ftesting-kotlin.instructions.md",
       "insidersInstallUrl": "/install/instructions?url=vscode-insiders%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Ftesting-kotlin.instructions.md",
       "applyTo": "**/*Test.kt,**/src/test/**/*.kt"
@@ -1164,7 +1164,7 @@
       "filePath": "skills/ktor-scaffold/SKILL.md",
       "repoPath": "skills/ktor-scaffold/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/ktor-scaffold/SKILL.md",
-      "contentHash": "8fb3f1cda868242e432c5248e0d76ce2d6b24f4dc0f26aaf4cb696f3881d41e6",
+      "contentHash": "fbb1dc3962792eed06707a8a03264dce7ea1991480739f29d3e71d7b39eb27c0",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["kotlin", "ktor", "scaffold", "nais"],
@@ -1176,6 +1176,12 @@
         {
           "prompt": "Lag boilerplate for en Ktor API med database og migreringer",
           "scenario": "API-tjeneste med database"
+        }
+      ],
+      "references": [
+        {
+          "path": "references/kotlin-testing-examples.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/ktor-scaffold/references/kotlin-testing-examples.md"
         }
       ]
     },
@@ -1814,7 +1820,7 @@
       "filePath": "skills/spring-boot-scaffold/SKILL.md",
       "repoPath": "skills/spring-boot-scaffold/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/spring-boot-scaffold/SKILL.md",
-      "contentHash": "21b0abb29bf78265d65d75fc4d3ffff72a325bed6b05e35abc9f9285da46ca53",
+      "contentHash": "5432d6fbc6847e7b40b66b284219473ca820863effd86f2223d8ccbf5909ec2d",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["spring-boot", "kotlin", "scaffold", "nais", "project-setup"],

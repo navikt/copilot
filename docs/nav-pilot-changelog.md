@@ -8,6 +8,14 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner og s
 
 - Sett `NAV_PILOT_TELEMETRY_DEV=1` for å sende telemetri fra et utviklingsbygg ved feilsøking. Release-bygg sender som standard. Valgene for å slå av telemetri gjelder fortsatt. `NAV_PILOT_BENCH_MANIFEST` slår av telemetri i både release- og utviklingsbygg, også når utviklingsbygget er satt til å sende (#3350).
 
+### Oppdatert råd om caching i Next.js 16
+
+- **`performance`-instruksjonen og `aksel-builder`-skillen**: Anbefaler nå `use cache` med `cacheLife` og `cacheTag` i Next.js 16. Det krever `cacheComponents: true`. `unstable_cache` står som alternativ for eldre versjoner (Closes #3301).
+
+### Kotlin-testinstruksjonen er slanket
+
+- **`testing-kotlin`-instruksjonen**: Gikk fra 212 til 35 linjer. Testreglene står fortsatt i instruksjonen. Lengre eksempler er flyttet til [`references/kotlin-testing-examples.md`](../skills/ktor-scaffold/references/kotlin-testing-examples.md) i `ktor-scaffold`-skillen. Bruk testbibliotekene repoet allerede har. `nav-pilot sync` henter de nye filene (#3182).
+
 ### forfatter er slanket
 
 - **`@forfatter`-agenten**: Gikk fra 465 til 164 linjer. De harde språkreglene står fortsatt i agenten. Eksempler og oppslagsstoff er flyttet til [`skills/klarsprak/references/forfatter-reference.md`](../skills/klarsprak/references/forfatter-reference.md). I [S4-målingen](golden-baselines/2026-12-03-forfatter-s4-plan.md) besto alle fire testene 7 av 7 kjøringer både før og etter. Credits per kjøring gikk ned fra 30,40 til 25,03. `nav-pilot sync` henter de nye filene (#3175).
