@@ -175,7 +175,7 @@ func spoolHookEvents(sessionID string, lines ...string) {
 	if len(lines) == 0 || !telemetryEnabled() {
 		return
 	}
-	_ = hook.Spool(hookStateDir(), sessionID, lines)
+	_ = hook.Spool(hookStateDir(), sessionID, !versionParseable(Version), lines)
 }
 
 var (
@@ -218,11 +218,11 @@ func recordHookEvents() {
 	}
 }
 
-// drainHookEvents discards pending events on explicit opt-out. A build that
-// cannot send telemetry leaves them for the next eligible launch instead.
+// On explicit opt-out, the no-op recorder discards this build class's events.
 func drainHookEvents() {
+	dev := !versionParseable(Version)
 	for _, dir := range []string{hookStateDir(), providerpkg.OpenCodeHookStateDir()} {
-		hook.DrainSpool(dir, recordHookEvent)
+		hook.DrainSpool(dir, dev, recordHookEvent)
 	}
 }
 

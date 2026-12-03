@@ -77,6 +77,32 @@ func TestTelemetryExportByBuild(t *testing.T) {
 	}
 }
 
+func TestLiveTelemetryDoesNotFollowRedirects(t *testing.T) {
+	telemetryOn(t)
+	var posts, redirects atomic.Int32
+	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/v1/metrics" {
+			posts.Add(1)
+			http.Redirect(w, r, "/other/metrics", http.StatusTemporaryRedirect)
+			return
+		}
+		redirects.Add(1)
+	}))
+	defer collector.Close()
+	t.Setenv("NAV_PILOT_TELEMETRY_ENDPOINT", collector.URL+"/v1/metrics")
+	recorder, err := InitTelemetry(t.Context(), "dev", "false")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer recorder.Shutdown(t.Context())
+	if err := recorder.(*otelTelemetry).ForceFlush(t.Context()); err == nil {
+		t.Error("live export accepted a redirect response")
+	}
+	if posts.Load() == 0 || redirects.Load() != 0 {
+		t.Errorf("live export made %d initial and %d redirected requests; want an initial POST and no redirects", posts.Load(), redirects.Load())
+	}
+}
+
 func TestTelemetryEnabled(t *testing.T) {
 	t.Setenv("DO_NOT_TRACK", "")
 

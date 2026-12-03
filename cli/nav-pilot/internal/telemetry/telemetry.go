@@ -165,18 +165,8 @@ func telemetryEndpoint() (string, error) {
 }
 
 func InitTelemetry(ctx context.Context, cliVersion string, rtkInstalled string) (Recorder, error) {
-	if !TelemetryEnabled() {
-		// Turned off: what an earlier run left unsent is not sent either.
-		if d := spoolRoot(); d != "" {
-			os.RemoveAll(d)
-		}
-		return NoopRecorder{}, nil
-	}
-	if !buildAllowsTelemetry(cliVersion, devTelemetryOptIn) {
-		return NoopRecorder{}, nil
-	}
-	endpoint, err := telemetryEndpoint()
-	if err != nil {
+	dir, endpoint, err := prepareTelemetrySpool(cliVersion)
+	if err != nil || endpoint == "" {
 		return NoopRecorder{}, err
 	}
 	configureOTelDiagnostics()
@@ -194,7 +184,6 @@ func InitTelemetry(ctx context.Context, cliVersion string, rtkInstalled string) 
 	execCtx := normalizeTelemetryDimension(executionContext, "unknown")
 	projType := normalizeTelemetryDimension(detectProjectType(), "na")
 
-	dir := spoolDir(cliVersion, endpoint)
 	spool := newSpoolTransport(&http.Transport{Proxy: http.ProxyFromEnvironment}, dir)
 	client := &http.Client{Transport: spool, Timeout: 10 * time.Second, CheckRedirect: noTelemetryRedirect}
 	// What the child of an earlier run did not send. Sent before any export

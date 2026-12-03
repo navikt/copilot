@@ -278,9 +278,10 @@ Klassifisering prioriterer:
   - **Pseudonym, ikke anonym:** inneholder ikke hostname, sti eller MAC i klartekst, men er stabil per maskin og kan knyttes til en person sammen med andre data (f.eks. `nav.repo` på Copilot CLI- og opencode-spor). Regnes derfor som personopplysning
 
 **Usendte metrikker:**
-- Den siste sendingen fra en kommando legges i en kø under `~/.nav-pilot/telemetry-spool/`. Hver kombinasjon av byggtype og endepunkt har sin egen kø. En egen prosess sender fila etter at kommandoen er ferdig. Det den ikke rekker, sender neste kjøring med samme byggtype og endepunkt. Eldre filer uten kjent endepunkt sendes ikke.
+- Den siste sendingen fra en kommando legges i en kø under `~/.nav-pilot/telemetry-spool/`. Hver kombinasjon av byggtype og endepunkt har sin egen kø. En egen prosess sender fila etter at kommandoen er ferdig. Det den ikke rekker, sender neste kjøring med samme byggtype og endepunkt.
+- Et release-bygg flytter eldre filer uten kjent endepunkt til køen for standardmottakeren og sender dem som vanlig hvis verken `NAV_PILOT_TELEMETRY_ENDPOINT` eller `OTEL_EXPORTER_OTLP_ENDPOINT` er satt. Går du tilbake til en release fra før køene ble innført, sender den ikke filer fra de nye køene.
 - Filene inneholder de samme metrikkene som ellers ville blitt sendt, og ikke noe mer
-- Når en kø behandles, slettes filer eldre enn sju dager og de eldste filene ut over 50 usendt.
+- nav-pilot sletter filer eldre enn sju dager og beholder høyst 50 usendte `.pb`-filer til sammen, også i køer for endepunkter som ikke lenger er i bruk.
 - Slår du av telemetrien, slettes mappa ved neste kjøring, og ingenting i den sendes
 
 **Dataoppbevaring:**

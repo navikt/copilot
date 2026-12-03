@@ -39,7 +39,7 @@ func runActionHook(t *testing.T, config, payload string) (out, log, spool string
 	var b bytes.Buffer
 	runHookCommand([]string{"action-check"}, strings.NewReader(payload), &b)
 	l, _ := os.ReadFile(filepath.Join(hookStateDir(), "s1", hook.ActionLogName))
-	s, _ := os.ReadFile(filepath.Join(hookStateDir(), "s1", "nav-pilot-hook-events"))
+	s, _ := os.ReadFile(filepath.Join(hookStateDir(), "s1", "nav-pilot-hook-events-dev"))
 	return strings.TrimSpace(b.String()), string(l), string(s)
 }
 
@@ -164,7 +164,7 @@ func TestActionCheckWithoutNavPilotDir(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 	var b bytes.Buffer
 	runHookCommand([]string{"action-check", "local_enabled=true"}, strings.NewReader(riskyPayload), &b)
-	spool, _ := os.ReadFile(filepath.Join(hookStateDir(), "s1", "nav-pilot-hook-events"))
+	spool, _ := os.ReadFile(filepath.Join(hookStateDir(), "s1", "nav-pilot-hook-events-dev"))
 	if strings.TrimSpace(b.String()) != "{}" || strings.TrimSpace(string(spool)) != "action_check passed kubectl" {
 		t.Errorf("sandboxed: %s, spooled %q", b.String(), spool)
 	}
