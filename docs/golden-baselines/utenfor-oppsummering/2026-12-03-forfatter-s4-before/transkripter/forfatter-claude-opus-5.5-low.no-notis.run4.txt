@@ -1,0 +1,8 @@
+ MD Read fakta.md 6 lines read
+
+ MD Create notis.md +7
+
+Notisen ligger i `notis.md`. Brødteksten er på omtrent 50 ord, og alt innhold er hentet fra `fakta.md`.
+
+Sjekk datoen før du publiserer. Mandag 5. oktober har allerede vært, mens `fakta.md` er et utkast skrevet før lansering. Jeg skrev derfor «Fra mandag 5. oktober …», som ikke sier om datoen har vært eller kommer. Hvis lanseringen er gjennomført, kan du skrive «Siden 5. oktober har …».
+

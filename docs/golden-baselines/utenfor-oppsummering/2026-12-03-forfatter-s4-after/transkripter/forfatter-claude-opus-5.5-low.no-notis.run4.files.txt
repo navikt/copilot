@@ -1,0 +1,9 @@
+=== ./notis.md
+# KI-agenten for kodegjennomgang sjekker nå norsk tekst
+
+Fra mandag 5. oktober sjekker KI-agenten for kodegjennomgang norsk tekst for nynorske former og KI-ord. Den kjører automatisk på pull requests som endrer filer under `docs/`.
+
+Vil teamet ditt slå den av, setter dere `review.norsk = false` i `.nav-pilot/config.toml`.
+
+Send tilbakemeldinger til Slack-kanalen #ki-utvikling.
+

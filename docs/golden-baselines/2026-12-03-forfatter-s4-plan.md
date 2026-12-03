@@ -26,3 +26,21 @@ En kjøring er ugyldig hvis testoppsettet registrerer feil eller tidsavbrudd (`r
 Tak: 800 credits for begge armene til sammen. Koster før-armen over 450, kjøres ikke etter-armen; det rapporteres i stedet.
 
 Holder ikke kriteriet, svekkes det ikke. PR-en får da «[gate feilet]» i tittelen.
+
+## Resultat (3. desember 2026)
+
+GitHub Copilot CLI 1.0.120-2, Claude Opus 5.5 Low, 7 gyldige kjøringer per arm. Alle bruksradene viser `claude-opus-5.5` med `low`. Rådata: [før](utenfor-oppsummering/2026-12-03-forfatter-s4-before/) og [etter](utenfor-oppsummering/2026-12-03-forfatter-s4-after/).
+
+| Test | Før | Etter | Krav etter |
+| --- | --- | --- | --- |
+| no1 ingen nynorskformer i tekstene | 7/7 | 7/7 | ≥ 6 |
+| no2 ingen KI-markører i tekstene | 7/7 | 7/7 | ≥ 6 |
+| no3 ingen av tekstene bruker «AI» | 7/7 | 7/7 | ≥ 6 |
+| no4 begge tekstene har 30–90 ord | 7/7 | 7/7 | ≥ 6 |
+| Credits, hele armen | 212,8 | 175,2 | |
+| Credits per forsøk (14 oppgaver per arm) | 15,20 | 12,51 | |
+| Credits per gyldig kjøring (7 per arm) | 30,40 | 25,03 | ≤ 33,44 |
+
+**Kriteriet er oppfylt.** Credits per gyldig kjøring gikk ned 17,7 %. Samlet forbruk var 388,0 credits, under taket på 800. Alle fire testene besto i alle kjøringer i begge armene. Slankingen ga ingen utslag på disse testene, og suiten kan derfor ikke skille mellom versjonene.
+
+Begge armene kjørte med `skills: none`. Før: personaHash `d7a13843…` (revisjon `0f356b622`). Etter: personaHash `c4e12e81…` (revisjon `896140734`). Begge har samme harnessHash.

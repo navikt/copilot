@@ -4,6 +4,10 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner, pro
 
 ## 2026-12-03
 
+### forfatter er slanket
+
+- **`@forfatter`-agenten**: Gikk fra 465 til 157 linjer. De harde språkreglene står fortsatt i agenten. Eksempler og oppslagsstoff er flyttet til [`skills/klarsprak/references/forfatter-reference.md`](../skills/klarsprak/references/forfatter-reference.md). I [S4-målingen](golden-baselines/2026-12-03-forfatter-s4-plan.md) besto alle fire testene 7 av 7 kjøringer både før og etter. Credits per kjøring gikk ned fra 30,40 til 25,03. `nav-pilot sync` henter de nye filene (#3175).
+
 ### Oppstartsfeil viser årsaken
 
 - **Telemetri**: `nav_pilot_launch_error_total` har fått etiketten `exit_group` med en grov gruppe for hvordan klienten avsluttet (`exit_1`, `exit_2`, `exit_126`, `exit_127`, `exit_other`, `start_failed`, ellers `na`). For opencode-økter er `shutdown_type` nå denne gruppen, eller `routine` og `signal`, i stedet for alltid `unset`. Ingen stier eller feilmeldinger sendes (#3230).

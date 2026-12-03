@@ -1,0 +1,14 @@
+=== ./utkast.md
+# Ny kodegjennomgang i nav-pilot
+
+Fra mandag kan alle team bruke en KI-agent som gjennomgår kode.
+
+Agenten leser endringene i pull requesten og kommenterer linje for linje. Den finner feil i tilgangsstyring, logging av personopplysninger og manglende tester. Den endrer ikke koden, men foreslår rettelser du kan godta eller avvise.
+
+Agenten gjør det enklere å finne feil tidlig, men erstatter ikke gjennomgang fra et menneske.
+
+Slå den av med `review.enabled = false` i `.nav-pilot/config.toml`.
+
+Gi tilbakemelding i Slack-kanalen #ki-utvikling.
+
+=== ./utkast.md.new (skipped: not a source file)

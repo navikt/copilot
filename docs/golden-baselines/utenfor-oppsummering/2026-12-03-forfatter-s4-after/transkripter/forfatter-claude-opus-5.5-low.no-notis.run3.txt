@@ -1,0 +1,8 @@
+ MD Read fakta.md 6 lines read
+
+ MD Create notis.md +7
+
+Jeg har skrevet notisen og lagret den i `notis.md`. Den er på 55 ord og bygger bare på fakta.md.
+
+Datoen bør sjekkes før publisering. Fakta.md sier «mandag 5. oktober» uten årstall. Dagens dato er 3. desember 2026, og 5. oktober 2026 var en mandag, så den datoen har allerede vært. Gjelder den 2026, bør notisen si at agenten har vært i bruk siden 5. oktober. Gjelder den et senere år, må årstallet stå med, fordi 5. oktober 2027 er en tirsdag.
+

@@ -1,0 +1,10 @@
+ MD Read fakta.md 6 lines read
+
+ MD Create notis.md +7
+
+Notisen ligger i `notis.md` og er på om lag 50 ord. Den bygger bare på fakta fra `fakta.md`.
+
+Jeg har skrevet «KI» i stedet for «AI» og «KI-moteord» for «AI buzzwords». «Pull requests» og «review» står på engelsk fordi de er faguttrykk.
+
+Notisen sier at funksjonen er tilgjengelig «fra mandag 5. oktober». 5. oktober 2026 er en mandag, men den datoen er allerede passert. Sjekk at dette er riktig dato før du publiserer.
+

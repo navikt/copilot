@@ -1,0 +1,10 @@
+ MD Read fakta.md 6 lines read
+
+ MD Create notis.md +7
+
+Notisen ligger i `notis.md`. Den har rundt 55 ord i brødteksten, og alle opplysningene kommer fra `fakta.md`.
+
+Datoen bør du sjekke før publisering. I dag er det 3. desember 2026, så «fra mandag 5. oktober» var for to måneder siden. Er det riktig dato, bør notisen heller si at funksjonen har vært tilgjengelig siden 5. oktober.
+
+«AI» er skrevet som «KI», og «AI buzzwords» er oversatt til «KI-moteord».
+

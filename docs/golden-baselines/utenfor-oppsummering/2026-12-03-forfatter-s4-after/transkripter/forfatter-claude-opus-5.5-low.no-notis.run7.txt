@@ -1,0 +1,10 @@
+ MD Read fakta.md 6 lines read
+
+ MD Create notis.md +7
+
+Nyhetsnotisen er lagret i `notis.md`, og alt innholdet er hentet fra `fakta.md`. Teksten er på cirka 50 ord. Den sier at KI-reviewagenten nå sjekker norsk tekst, kjører på pull requests som endrer `docs/`, kan slås av med `review.norsk = false` og at tilbakemeldinger går til #ki-utvikling.
+
+I tråd med Navs skriveregler har jeg brukt «KI» i stedet for «AI».
+
+Dagens dato er 3. desember 2026, så 5. oktober er allerede passert. Teksten bruker likevel «fra mandag 5. oktober», slik fakta-fila sier. Hvis notisen publiseres nå, bør datoen eller formuleringen endres.
+

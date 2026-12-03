@@ -1,0 +1,8 @@
+ MD Read fakta.md 6 lines read
+
+ MD Create notis.md +7
+
+Notisen ligger i `notis.md` og er på omtrent 50 ord. Den bruker bare faktaene fra `fakta.md`.
+
+Du bør se på datoen før notisen publiseres. Den sier «fra mandag 5. oktober», slik `fakta.md` gjør. I dag er det 3. desember 2026, så hvis det gjelder 5. oktober 2026, har den datoen allerede vært. Da passer «har vært tilgjengelig siden 5. oktober» bedre.
+
