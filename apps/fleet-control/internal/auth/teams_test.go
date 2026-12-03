@@ -9,8 +9,9 @@ import (
 
 func TestTeamsFromEnv(t *testing.T) {
 	// Emails are compared trimmed and case-insensitively.
+	t.Setenv("NAIS_SERVICE_ACCOUNT_TOKEN_PATH", "")
 	t.Setenv("FLEET_CONTROL_STATIC_TEAMS", `{"team-a":[" Kari.Nordmann@Example.com "],"team-b":["kari.nordmann@example.com"]}`)
-	if d, err := TeamsFromEnv("dev-gcp"); err != nil {
+	if d, err := TeamsFromEnv(""); err != nil {
 		t.Fatal(err)
 	} else if ok, _ := d.IsMember(context.Background(), "team-a", "KARI.nordmann@example.COM"); !ok {
 		t.Error("want member")
@@ -18,12 +19,6 @@ func TestTeamsFromEnv(t *testing.T) {
 		t.Error("empty email must not be a member")
 	} else if list, _ := d.Teams(context.Background(), "kari.nordmann@example.com"); strings.Join(list, ",") != "team-a,team-b" {
 		t.Errorf("teams: %v", list)
-	}
-	// The static list must never run outside dev, and an unknown cluster is not dev.
-	for _, cluster := range []string{"prod-gcp", "prod-fss", "management", "dev", ""} {
-		if _, err := TeamsFromEnv(cluster); err == nil {
-			t.Errorf("static teams in cluster %q: want error", cluster)
-		}
 	}
 	ident, list, err := resolvePerson(context.Background(), testAuthz(t), "Bearer "+userTok("A111111"), adminID, testTeams)
 	if err != nil || ident != "A111111" || strings.Join(list, ",") != "team-a" {
@@ -43,9 +38,25 @@ func TestTeamsFromEnv(t *testing.T) {
 	}
 	for _, bad := range []string{`{"Team":["a@example.com"]}`, `{"team-a":["x"]}`, `{"team-a":["@example.com"]}`, `[]`} {
 		t.Setenv("FLEET_CONTROL_STATIC_TEAMS", bad)
-		if _, err := TeamsFromEnv("dev-gcp"); err == nil {
+		if _, err := TeamsFromEnv(""); err == nil {
 			t.Errorf("%s: want error", bad)
 		}
+	}
+}
+
+func TestTeamsFromEnvRejectsStaticTeamsInCluster(t *testing.T) {
+	t.Setenv("FLEET_CONTROL_STATIC_TEAMS", `{"team-a":["a@nav.no"]}`)
+	for _, path := range []string{"", "/var/run/token"} {
+		t.Setenv("NAIS_SERVICE_ACCOUNT_TOKEN_PATH", path)
+		for _, cluster := range []string{"dev-gcp", "prod-gcp", "prod-fss", "management", "dev"} {
+			if d, err := TeamsFromEnv(cluster); err == nil || d != nil {
+				t.Errorf("cluster %q with token path %q: got %T, %v; want startup error", cluster, path, d, err)
+			}
+		}
+	}
+	t.Setenv("FLEET_CONTROL_STATIC_TEAMS", "")
+	if _, err := TeamsFromEnv("dev-gcp"); err == nil {
+		t.Error("empty static teams variable in dev-gcp: want startup error")
 	}
 }
 
