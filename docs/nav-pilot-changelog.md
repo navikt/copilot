@@ -4,6 +4,10 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner og s
 
 ## 2026-12-03
 
+### forfatter er slanket
+
+- **`@forfatter`-agenten**: Gikk fra 465 til 164 linjer. De harde språkreglene står fortsatt i agenten. Eksempler og oppslagsstoff er flyttet til [`skills/klarsprak/references/forfatter-reference.md`](../skills/klarsprak/references/forfatter-reference.md). I [S4-målingen](golden-baselines/2026-12-03-forfatter-s4-plan.md) besto alle fire testene 7 av 7 kjøringer både før og etter. Credits per kjøring gikk ned fra 30,40 til 25,03. `nav-pilot sync` henter de nye filene (#3175).
+
 ### Prompt-filene er fjernet (brytende endring)
 
 - **`nav-pilot sync --apply` sletter prompt-filene nav-pilot har installert.** De sju prompt-filene i `navikt/copilot` er borte, og innholdet hører hjemme i skills (#604). Neste sync fjerner dem fra `.github/prompts/` og sier én gang for hver fil hvilken skill du bruker i stedet:

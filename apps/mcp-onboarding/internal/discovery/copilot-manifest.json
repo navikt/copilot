@@ -74,12 +74,7 @@
       "displayName": "@forfatter",
       "description": "Norsk teknisk redaktør, tekstforfatter eller innholdsdesigner: klarspråk, KI-markører, anglisismer, fagtermer, mikrotekst.",
       "filePath": "agents/forfatter.agent.md",
-      "contentHash": "d7a13843e9a7291617bdc2dc4abfc468bab3cdcb883d0751479c66aa2d076559",
-      "useCases": [
-        "Adding PostgreSQL/Kafka",
-        "Creating Kafka event consumers",
-        "Designing event schemas"
-      ],
+      "contentHash": "7dc812f5b7ff27338023000d5850a35386ea9cf60fe89cc93a1580b65c9e15d3",
       "installUrl": "vscode:chat-agent/install?url=https://raw.githubusercontent.com/navikt/copilot/main/agents/forfatter.agent.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/agents/forfatter.agent.md"
     },
@@ -682,9 +677,15 @@
       "displayName": "klarsprak",
       "description": "Redigér og kvalitetssikre norsk tekst: klarspråk, KI-markører, anglisismer, fagtermer og nynorsk/svensk-innblanding",
       "filePath": "skills/klarsprak/SKILL.md",
-      "contentHash": "fdf74d2b59f1ec678b19d4a341eb3ab70dce5e038eafafe490ec7b29cc1590bb",
+      "contentHash": "e324c1e809a3dd329323ded65fd17a88df842f141d46a122d7d74ccb446b1fef",
       "installUrl": "",
-      "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/klarsprak/SKILL.md"
+      "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/klarsprak/SKILL.md",
+      "references": [
+        {
+          "path": "references/forfatter-reference.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/klarsprak/references/forfatter-reference.md"
+        }
+      ]
     },
     {
       "type": "skill",

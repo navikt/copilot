@@ -2,6 +2,7 @@
   "description": "Redigér og kvalitetssikre norsk tekst: klarspråk, KI-markører, anglisismer, fagtermer og nynorsk/svensk-innblanding",
   "domain": "general",
   "tags": ["norwegian", "klarspråk", "ai-markers", "anglicisms", "text-quality", "spraakvask"],
+  "references": ["references/forfatter-reference.md"],
   "examples": [
     {
       "scenario": "Språkvask av en README",

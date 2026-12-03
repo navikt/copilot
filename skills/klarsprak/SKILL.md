@@ -284,6 +284,8 @@ Språkmodeller blander bokmål, nynorsk og svensk. Skann alltid etter disse — 
 
 ## Teksttyper
 
+See [forfatter-reference.md](references/forfatter-reference.md) for more examples by text type.
+
 ### ADR (Architecture Decision Record)
 
 - Kontekst kort og faktabasert

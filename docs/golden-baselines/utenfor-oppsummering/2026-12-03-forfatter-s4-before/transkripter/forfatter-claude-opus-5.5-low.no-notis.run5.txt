@@ -1,0 +1,13 @@
+ MD Read fakta.md 6 lines read
+
+ MD Create notis.md +7
+
+Notisen ligger i `notis.md` og er på omtrent 55 ord. Den bruker bare fakta fra `fakta.md`.
+
+- **Innhold:** KI-agenten for review ser nå etter nynorske former og KI-typiske moteord i norsk tekst. Den kjører automatisk på pull requests som endrer filer under `docs/`.
+- **Slå av:** Teamet setter `review.norsk = false` i `.nav-pilot/config.toml`.
+- **Dato:** Funksjonen er tilgjengelig fra mandag 5. oktober.
+- **Tilbakemeldinger:** Slack-kanalen #ki-utvikling.
+
+I dag er det 3. desember 2026, så 5. oktober er allerede passert. Skal notisen publiseres nå, bør du skrive «har vært tilgjengelig siden 5. oktober» i stedet for «fra».
+

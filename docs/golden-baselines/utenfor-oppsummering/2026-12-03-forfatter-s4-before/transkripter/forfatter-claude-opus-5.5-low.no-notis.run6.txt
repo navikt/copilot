@@ -1,0 +1,8 @@
+ MD Read fakta.md 6 lines read
+
+ MD Create notis.md +7
+
+Jeg har lagret notisen i `notis.md`. Den er på om lag 55 ord og bygger bare på fakta.md: hva agenten sjekker, at den kjører på pull requests mot `docs/`, hvordan teamene slår den av, når den er tilgjengelig og hvor tilbakemeldinger skal sendes.
+
+Datoen bør sjekkes før publisering. Mandag 5. oktober 2026 er allerede passert. Hvis datoen stemmer, bør notisen skrives om til fortid. Hvis ikke, må datoen i fakta.md oppdateres.
+
