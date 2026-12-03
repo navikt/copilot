@@ -56,13 +56,13 @@ func (p *Upstream) Forward(w http.ResponseWriter, r *http.Request, path, login s
 	p.forward(w, r, path, login, nil, nil)
 }
 
-// ForwardJSON exposes only the fields in dst, omitting private fields and upstream errors.
-func (p *Upstream) ForwardJSON(w http.ResponseWriter, r *http.Request, path, login string, dst any, filter func()) {
+// ForwardJSON decodes into dst and writes the filtered result, omitting private fields and upstream errors.
+func (p *Upstream) ForwardJSON(w http.ResponseWriter, r *http.Request, path, login string, dst any, filter func() any) {
 	w.Header().Set("Cache-Control", "no-store")
 	p.forward(w, r, path, login, dst, filter)
 }
 
-func (p *Upstream) forward(w http.ResponseWriter, r *http.Request, path, login string, dst any, filter func()) {
+func (p *Upstream) forward(w http.ResponseWriter, r *http.Request, path, login string, dst any, filter func() any) {
 	req, err := http.NewRequestWithContext(r.Context(), r.Method, p.baseURL+path, http.MaxBytesReader(w, r.Body, 32<<10))
 	if err != nil {
 		slog.Error("failed to build upstream request", "upstream", p.name, "error", err)
@@ -116,11 +116,8 @@ func (p *Upstream) forward(w http.ResponseWriter, r *http.Request, path, login s
 			httperr.Write(w, http.StatusBadGateway, "invalid upstream response")
 			return
 		}
-		if filter != nil {
-			filter()
-		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(dst)
+		_ = json.NewEncoder(w).Encode(filter())
 		return
 	}
 

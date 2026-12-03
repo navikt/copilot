@@ -48,10 +48,12 @@ type userBudgetResponse struct {
 
 // UserBudget is the resolved budget for a specific user.
 type UserBudget struct {
-	BudgetAmount   *float64 `json:"budgetAmount"`
+	BudgetAmount   float64  `json:"budgetAmount"`
 	ConsumedAmount *float64 `json:"consumedAmount"`
 	IsOverride     bool     `json:"isOverride"`
-	DefaultBudget  *float64 `json:"defaultBudget"`
+	DefaultBudget  float64  `json:"defaultBudget"`
+	BudgetKnown    bool     `json:"budgetKnown"`
+	ConsumedKnown  bool     `json:"consumedKnown"`
 }
 
 // BudgetClient reads enterprise AI credit budgets with an installation token
@@ -290,9 +292,18 @@ func (c *BudgetClient) getUserBudget(ctx context.Context, username string) (*Use
 	}
 
 	return &UserBudget{
-		BudgetAmount:   result.EffectiveBudget.BudgetAmount,
-		ConsumedAmount: result.EffectiveBudget.ConsumedAmount,
+		BudgetAmount:   amountOrZero(result.EffectiveBudget.BudgetAmount),
+		ConsumedAmount: new(amountOrZero(result.EffectiveBudget.ConsumedAmount)),
 		IsOverride:     isOverride,
-		DefaultBudget:  defaultBudget,
+		DefaultBudget:  amountOrZero(defaultBudget),
+		BudgetKnown:    result.EffectiveBudget.BudgetAmount != nil,
+		ConsumedKnown:  result.EffectiveBudget.ConsumedAmount != nil,
 	}, nil
+}
+
+func amountOrZero(amount *float64) float64 {
+	if amount == nil {
+		return 0
+	}
+	return *amount
 }

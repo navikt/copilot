@@ -167,8 +167,11 @@ func TestBudgetResponsesFilterUpstream(t *testing.T) {
 		name, path, body, want string
 		upstreamCode, code     int
 	}{
-		{"summary", "/budget", `{"budgetAmount":300,"consumedAmount":42.5,"raisesLeft":3,"raises":[{"freeText":"private"}]}`, `{"budgetAmount":300,"consumedAmount":42.5,"raisesLeft":3}`, 200, 200},
-		{"unknown summary amounts", "/budget", `{"budgetAmount":null,"consumedAmount":0}`, `{"budgetAmount":null,"consumedAmount":0,"raisesLeft":null}`, 200, 200},
+		{"known summary amounts", "/budget", `{"budgetAmount":300,"budgetKnown":true,"consumedAmount":42.5,"consumedKnown":true,"raisesLeft":3,"raises":[{"freeText":"private"}]}`, `{"budgetAmount":300,"consumedAmount":42.5,"raisesLeft":3}`, 200, 200},
+		{"false summary flags", "/budget", `{"budgetAmount":0,"budgetKnown":false,"consumedAmount":0,"consumedKnown":false}`, `{"budgetAmount":null,"consumedAmount":null,"raisesLeft":null}`, 200, 200},
+		{"absent summary flags", "/budget", `{"budgetAmount":300,"consumedAmount":42.5}`, `{"budgetAmount":null,"consumedAmount":null,"raisesLeft":null}`, 200, 200},
+		{"known zero budget", "/budget", `{"budgetAmount":0,"budgetKnown":true,"consumedAmount":0,"consumedKnown":false}`, `{"budgetAmount":0,"consumedAmount":null,"raisesLeft":null}`, 200, 200},
+		{"known zero consumption", "/budget", `{"budgetAmount":300,"consumedAmount":0,"consumedKnown":true}`, `{"budgetAmount":null,"consumedAmount":0,"raisesLeft":null}`, 200, 200},
 		{"history", "/budget/raises", `{"freeText":"private","raises":[{"createdAt":"2026-03-04T10:00:00Z","amountUsd":150,"category":"koding","status":"applied","freeText":"private","expectedValue":"spare_tid","extra":{"freeText":"private"}},{"createdAt":"2026-01-02T10:00:00Z","amountUsd":150,"category":"testing","status":"failed"}]}`, `{"raises":[{"createdAt":"2026-03-04T10:00:00Z","amountUsd":150,"category":"koding","status":"applied"},{"createdAt":"2026-01-02T10:00:00Z","amountUsd":150,"category":"testing","status":"failed"}]}`, 200, 200},
 		{"malformed history", "/budget/raises", `{"raises":[],"freeText":"private"} trailing`, "", 200, 502},
 		{"unknown history codes", "/budget/raises", `{"raises":[{"category":"private category","status":"private status"}]}`, `{"raises":[{"createdAt":"0001-01-01T00:00:00Z","amountUsd":0,"category":"other","status":"unknown"}]}`, 200, 200},

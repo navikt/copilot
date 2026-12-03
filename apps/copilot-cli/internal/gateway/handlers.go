@@ -54,12 +54,25 @@ func makeRouter(a *auth.Authenticator, api, surveys *upstream.Upstream) http.Han
 		api.Forward(w, r, upstream.UsagePath(user.Login), user.Login)
 	}))
 	mux.HandleFunc("GET /api/v1/budget", auth.Middleware(a, func(w http.ResponseWriter, r *http.Request) {
-		var summary struct {
+		type budgetSummary struct {
 			BudgetAmount   *float64 `json:"budgetAmount"`
 			ConsumedAmount *float64 `json:"consumedAmount"`
 			RaisesLeft     *int     `json:"raisesLeft"`
 		}
-		api.ForwardJSON(w, r, "/api/v1/copilot/budget", login(r), &summary, nil)
+		var summary struct {
+			budgetSummary
+			BudgetKnown   bool `json:"budgetKnown"`
+			ConsumedKnown bool `json:"consumedKnown"`
+		}
+		api.ForwardJSON(w, r, "/api/v1/copilot/budget", login(r), &summary, func() any {
+			if !summary.BudgetKnown {
+				summary.BudgetAmount = nil
+			}
+			if !summary.ConsumedKnown {
+				summary.ConsumedAmount = nil
+			}
+			return summary.budgetSummary
+		})
 	}))
 	mux.HandleFunc("GET /api/v1/budget/raises", auth.Middleware(a, func(w http.ResponseWriter, r *http.Request) {
 		var history struct {
@@ -70,7 +83,7 @@ func makeRouter(a *auth.Authenticator, api, surveys *upstream.Upstream) http.Han
 				Status    string    `json:"status"`
 			} `json:"raises"`
 		}
-		api.ForwardJSON(w, r, "/api/v1/copilot/budget/raises", login(r), &history, func() {
+		api.ForwardJSON(w, r, "/api/v1/copilot/budget/raises", login(r), &history, func() any {
 			for i := range history.Raises {
 				raise := &history.Raises[i]
 				switch raise.Category {
@@ -84,6 +97,7 @@ func makeRouter(a *auth.Authenticator, api, surveys *upstream.Upstream) http.Han
 					raise.Status = "unknown"
 				}
 			}
+			return history
 		})
 	}))
 

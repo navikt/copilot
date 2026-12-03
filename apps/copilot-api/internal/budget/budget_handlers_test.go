@@ -51,10 +51,12 @@ func TestBudgetHandlersHandleGetBudget(t *testing.T) {
 }
 
 func TestBudgetSummaryUnknownAndZeroAmounts(t *testing.T) {
-	for _, tt := range []struct{ name, billing, want string }{
-		{"missing", `{}`, `null`},
-		{"null", `{"budget_amount":null,"consumed_amount":null}`, `null`},
-		{"zero", `{"budget_amount":0,"consumed_amount":0}`, `0`},
+	for _, tt := range []struct{ name, billing, budgetKnown, consumedKnown string }{
+		{"missing", `{}`, `false`, `false`},
+		{"null", `{"budget_amount":null,"consumed_amount":null}`, `false`, `false`},
+		{"zero", `{"budget_amount":0,"consumed_amount":0}`, `true`, `true`},
+		{"only budget known", `{"budget_amount":0,"consumed_amount":null}`, `true`, `false`},
+		{"only consumption known", `{"consumed_amount":0}`, `false`, `true`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			client := NewBudgetClient(staticToken("test-token"), "nav")
@@ -70,9 +72,12 @@ func TestBudgetSummaryUnknownAndZeroAmounts(t *testing.T) {
 			if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || rec.Code != http.StatusOK {
 				t.Fatalf("budget response: %d %s (%v)", rec.Code, rec.Body, err)
 			}
-			for _, key := range []string{"budgetAmount", "consumedAmount", "defaultBudget"} {
-				if got := string(out[key]); got != tt.want {
-					t.Errorf("%s = %q, want %s", key, got, tt.want)
+			for key, want := range map[string]string{
+				"budgetAmount": "0", "consumedAmount": "0", "defaultBudget": "0",
+				"budgetKnown": tt.budgetKnown, "consumedKnown": tt.consumedKnown,
+			} {
+				if got := string(out[key]); got != want {
+					t.Errorf("%s = %q, want %s", key, got, want)
 				}
 			}
 		})
