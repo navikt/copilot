@@ -1526,7 +1526,7 @@ fi
 # the repo moves. .github/ is excluded on purpose: the persona and the
 # instructions are the variables the harness exists to move, and folding them in
 # here would warn "not comparable" on exactly the comparison it is built to make.
-FIXTURE_SUM="$( { (cd "$TEMPLATE" && find . -type f -not -path './.github/*' -exec cksum {} + 2>/dev/null); [[ "$GROUP" != tools ]] || cksum "$TOOLS_FIXTURE"/*.json; } | sort | cksum | awk '{print $1}' )"
+FIXTURE_SUM="$( { (cd "$TEMPLATE" && find . -type f -not -path './.github/*' -exec cksum {} + 2>/dev/null); [[ "$GROUP" != tools ]] || (cd "$TOOLS_FIXTURE" && cksum *.json); } | sort | cksum | awk '{print $1}' )"
 
 # The agent writes to $WS (t1 fixes the README typo, t6 renames maksAntall), so
 # $WS is thrown away and rebuilt from $TEMPLATE before every prompt (except a

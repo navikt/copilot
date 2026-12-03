@@ -459,8 +459,6 @@ def argument_error(schema, args):
         if key not in args:
             continue
         value = args[key]
-        if spec.get("type") == "integer" and isinstance(value, float) and value.is_integer():
-            value = int(value)
         if "type" in spec and type(value) not in types[spec["type"]]:
             return f"{key} must have type {spec['type']}"
         if "enum" in spec and not any(
@@ -787,7 +785,7 @@ def selftest():
         cases.append(("verktoy", '{"tool": null, "arguments": []}', [mode, *tool_paths, cid], "arguments must be a JSON object"))
     cases.append(("verktoy", '{"tool": null}', ["valg", *tool_paths, "c3"], "arguments must be"))
     cases.append(("verktoy", '{"tool": null, "arguments": {"confirm": true}}', ["ingen", *tool_paths, "c5"], "a no-call answer"))
-    cases.append(("verktoy", '{"tool": "fleet_list_servers", "arguments": {"pageNo": 1.0, "pageSize": 10}}', ["args", *tool_paths, "c1"], True))
+    cases.append(("verktoy", '{"tool": "fleet_list_servers", "arguments": {"pageNo": 1.0, "pageSize": 10}}', ["args", *tool_paths, "c1"], "pageNo must have type"))
     failed = 0
     with tempfile.TemporaryDirectory() as tmp:
         f = Path(tmp) / "t.txt"
