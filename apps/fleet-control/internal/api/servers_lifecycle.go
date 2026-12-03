@@ -441,17 +441,14 @@ func (d *DB) ImportMissing(ctx context.Context, servers []model.Server, source s
 }
 
 // specWithRegistry replaces the registry entry in a stored spec and hashes the
-// result the way BackfillSpecs does.
+// result. The stored fields are kept as they are, also those this build does
+// not know, so a newer pod's data survives. A stored spec is already normalised.
 func specWithRegistry(old, registry json.RawMessage) (json.RawMessage, string, error) {
-	var spec MCPServerSpec
+	var spec map[string]json.RawMessage
 	if err := json.Unmarshal(old, &spec); err != nil {
 		return nil, "", err
 	}
-	spec.Registry = registry
-	spec.AllowedTools = slices.Sorted(slices.Values(spec.AllowedTools))
-	if len(spec.AllowedTools) == 0 {
-		spec.AllowedTools = nil
-	}
+	spec["registry"] = registry
 	hash, err := canon.Hash(spec)
 	if err != nil {
 		return nil, "", err

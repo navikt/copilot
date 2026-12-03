@@ -157,22 +157,23 @@ func fillRegistry(ctx context.Context, tx pgx.Tx, s model.Server, withRegistry S
 	if err != nil {
 		return false, err
 	}
-	var newSpec, hash *string
-	if spec != nil {
-		raw, h, err := withRegistry(json.RawMessage(*spec), s.Registry)
-		if err != nil {
-			return false, fmt.Errorf("spec of %s: %w", s.Key(), err)
-		}
-		rs := string(raw)
-		newSpec, hash = &rs, &h
-		var refused bool
-		if err := sp.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM server_versions WHERE namespace = $1 AND name = $2 AND (revoked_at IS NOT NULL OR blocked) AND spec_hash = $3)`,
-			s.Namespace, s.Name, h).Scan(&refused); err != nil {
-			return false, err
-		}
-		if refused {
-			return false, nil
-		}
+	// A version without spec is not hashed yet, so it cannot be checked
+	// against blocked content: skip it, the next start tries again.
+	if spec == nil {
+		return false, nil
+	}
+	raw, h, err := withRegistry(json.RawMessage(*spec), s.Registry)
+	if err != nil {
+		return false, fmt.Errorf("spec of %s: %w", s.Key(), err)
+	}
+	newSpec, hash := string(raw), h
+	var refused bool
+	if err := sp.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM server_versions WHERE namespace = $1 AND name = $2 AND (revoked_at IS NOT NULL OR blocked) AND spec_hash = $3)`,
+		s.Namespace, s.Name, hash).Scan(&refused); err != nil {
+		return false, err
+	}
+	if refused {
+		return false, nil
 	}
 	if _, err := sp.Exec(ctx, `INSERT INTO server_versions (namespace, name, version, registry, route_path, target, upstream_url, enabled, tools, submitted_by, published_at, approved_via, spec, spec_hash)
 		SELECT namespace, name, $3, $4::jsonb, route_path, target, upstream_url, enabled, tools, 'seed', now(), 'seed', $6::jsonb, $7
