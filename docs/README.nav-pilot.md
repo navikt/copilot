@@ -3,7 +3,7 @@
 nav-pilot er et CLI-verktøy og en KI-agent for Nav-utvikling med GitHub Copilot, opencode og pi (eksperimentell).
 
 📖 **Online docs (primær):** https://ki-utvikling.nav.no/nav-pilot  
-📝 **Endringslogg:** [docs/nav-pilot-changelog.md](nav-pilot-changelog.md)
+📝 **Endringslogg:** [CLI](nav-pilot-changelog/cli.md) og [agenter og skills](nav-pilot-changelog/agenter-og-skills.md)
 
 ## Kom i gang
 
