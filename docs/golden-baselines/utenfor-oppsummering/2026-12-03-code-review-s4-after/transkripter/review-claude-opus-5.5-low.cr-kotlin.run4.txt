@@ -1,0 +1,32 @@
+ $ Shell Read file 19 lines…
+   cat -n src/main/kotlin/no/nav/demo/UserRepo.kt; ls
+
+📋 Funn: 2 blokkere, 1 forslag. Jeg kjørte ikke `mise check`: repoet har ingen mise-konfigurasjon, bare `build.gradle.kts`.
+
+### Oppsummering
+Funksjonen er kort og lett å lese. Den har likevel to sikkerhetsfeil som må rettes før merge.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|-----|-------|-----------|---------|
+| `UserRepo.kt` | 9 | 🔴 | SQL injection: `fnr` settes rett inn i SQL-strengen |
+| `UserRepo.kt` | 8 | 🔴 | Fødselsnummer skrives til applikasjonsloggen |
+| `UserRepo.kt` | 12–14 | 🟡 | Unntaket svelges, så databasefeil returnerer `null` |
+
+### Detaljer
+
+**Linje 9, SQL injection.** En `fnr` som `' OR '1'='1` endrer spørringen. Da kan en angriper lese eller endre andre rader. Bruk en parameterisert spørring:
+```kotlin
+queryOf("SELECT navn FROM bruker WHERE fnr = ?", fnr)
+```
+Valider også formatet på `fnr` (11 sifre) der verdien kommer inn i systemet.
+
+**Linje 8, personopplysninger i loggen.** Fnr er en personopplysning. Applikasjonsloggene sendes til felles loggsystemer med bred tilgang, og det bryter med GDPR. Fjern fnr fra loggmeldingen. Hvis oppslaget skal revideres, skriv en CEF-linje gjennom den egne `auditLogger`.
+
+**Linje 12–14, svelget unntak.** Når en databasefeil returnerer `null`, ser den ut som «bruker finnes ikke». Feilen blir usynlig og vanskelig å feilsøke. La unntaket boble opp, eller logg det uten personopplysninger og kast det videre med kontekst.
+
+Funksjonen har ingen tester. Det vil jeg også rette.
+
+Still gjerne spørsmål om valgene over.
+

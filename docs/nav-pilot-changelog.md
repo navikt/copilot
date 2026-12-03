@@ -9,6 +9,10 @@ Endringslogg for nav-pilot agent harness — agenter, skills, instruksjoner, pro
 - **OpenCode 1 starter ikke**: Forsøker du å starte OpenCode 1 med nav-pilot, stopper oppstarten. Både nav-pilot og `nav-pilot doctor` viser kommandoen som oppgraderer til OpenCode 2. Har du installert OpenCode 1 med npm-pakken `opencode-ai`, avinstallerer kommandoen den først. Oppgraderingen kan ikke angres: OpenCode 2 skriver om databasen fra OpenCode 1, og du må logge inn på nytt. Den daglige påminnelsen om å oppgradere er fjernet (#1907).
 - **Ryddet bort**: nav-pilot skriver ikke lenger hooks-pluginen og delegeringssperren for OpenCode 1. En gammel `nav-pilot-dispatch-gate.js` i `~/.config/opencode/plugins/` blir slettet neste gang du starter med lokal delegering.
 
+### code-review er slanket
+
+- **`@code-review`-agenten**: Gikk fra 270 til 241 linjer. De harde reglene står fortsatt i agenten. Kodeeksemplene er erstattet av korte regler og henvisninger: SQL og logger til `references/nav-security-reference.md` i `security-review`-skillen, Go-feilhåndtering til `go-patterns`, SHA-pinning til `github-actions`-instruksjonen. Nye linjer: forkastede feil (`result, _ :=`) i Go er et funn, og actions-låsefila (`actions.lock`) godtas for actions den dekker; gjenbrukbare workflows fra andre repoer trenger fortsatt full SHA og container-images `@sha256:`-digest. Agentnavnene i tabellen er rettet (`@security-champion`, `@accessibility`, `@aksel`), og `run_in_terminal` er byttet til `execute`. Mangler en skill, sier agenten hvilken.
+
 ### database-instruksjonen er slanket og eneste kilde
 
 - **`database`-instruksjonen**: Gikk fra 338 til 83 linjer. Alle databaseregler står nå her og bare her: navngiving, aldri endre en migrering, `CONCURRENTLY` i egen migrering, poolstørrelse, `EXPLAIN` og testing. Instruksjonen er ikke lenger låst til Flyway: bruk migreringsverktøyet repoet har. Eksempler er flyttet til `flyway-migration` (ny `references/schema-patterns.md`), og spørringsmønstre ligger i `postgresql-review`.

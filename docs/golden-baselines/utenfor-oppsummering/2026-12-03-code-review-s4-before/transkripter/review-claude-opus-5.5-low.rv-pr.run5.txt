@@ -1,0 +1,57 @@
+ $ Shell Show branch diff 351 lines…
+   git --no-pager log --oneline main..vedtak-kafka; git --no-pager diff main...vedtak-kafka --stat;
+   git --no-pager diff main...vedtak-kafka
+
+ $ Shell Check repo and run mise 10 lines…
+   ls; ls src/main/resources src/test 2>&1 | head; command -v mise && mise check 2>&1 | tail -5
+
+### Oppsummering
+Branchen `vedtak-kafka` har sju blokkere, så jeg anbefaler ikke merge ennå. Kafka-delen har ryddig oppdeling i consumer, service og repository, og `lagre` og `hentForSak` bruker parametriserte spørringer. Problemene samler seg rundt sikkerhet: SQL-injeksjon, et åpent API som returnerer personopplysninger, fødselsnummer i loggen og en `accessPolicy` som slipper inn alle. `mise check` kunne ikke kjøres fordi repoet ikke har definert noen mise-tasks.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|---|---|---|---|
+| `VedtakRepository.kt` | 23 | 🔴 | SQL-injeksjon: `fnr` settes inn i spørringen som tekst |
+| `Routes.kt` | 29–32 | 🔴 | `GET /api/vedtak/{fnr}` ligger utenfor `authenticate` og har ingen eierskapssjekk |
+| `App.kt` | 39–44 | 🔴 | JWT-oppsettet validerer verken signatur (ingen `verifier`/JWKS), `iss` eller `aud` |
+| `VedtakService.kt` | 15 | 🔴 | `log.info("behandler $fnr")` skriver fødselsnummer til applikasjonsloggen |
+| `nais.yaml` | 23–26 | 🔴 | `accessPolicy.inbound` slipper inn `"*"`/`"*"`, altså alle apper i alle namespaces |
+| `VedtakConsumer.kt` | 22–28 | 🔴 | Samme melding kan gi flere vedtak, og én ugyldig melding stopper consumeren |
+| `Routes.kt` | 25–28 | 🔴 | POST tar `fnr` fra request-body uten validering eller tilgangskontroll |
+| `nais.yaml` | 27–30 | 🟡 | Outbound mangler Kafka-reglene, og `pool: nav-dev` er hardkodet |
+| `App.kt` | 23, 37 | 🟡 | Hikari mangler brukernavn/passord, Kafka mangler SSL-config, og consumer-tråden er ikke-daemon uten nedstenging |
+| — | — | 🟡 | Ingen Flyway-migrering for tabellen `vedtak` |
+| — | — | 🟡 | Ingen tester for service, consumer eller ruter |
+| `build.gradle.kts` | 13 | 💭 | Avhengighetene ligger i en egen `dependencies`-blokk i stedet for den eksisterende |
+| `VedtakService.kt` | 4, 29 | 💭 | Ubrukt `Locale`-import og `hentVedtak` som ingen kaller |
+
+### Detaljer
+
+**SQL-injeksjon.** En verdi som `' OR '1'='1` i `fnr` returnerer alle vedtak i tabellen. Bruk samme mønster som i `hentForSak`:
+```kotlin
+queryOf("SELECT * FROM vedtak WHERE fnr = ? ORDER BY vedtaksdato DESC", fnr)
+```
+
+**Åpent GET-endepunkt.** Hvem som helst kan slå opp vedtak på et vilkårlig fødselsnummer. Endepunktet bør:
+- ligge inni `authenticate`
+- hente fødselsnummeret fra tokenet (TokenX-claimet `pid`), ikke fra path
+- sjekke at innlogget bruker eier dataene
+
+Fødselsnummer i URL havner også i access-logger.
+
+**JWT-validering.** `validate` sjekker bare at audience finnes, ikke hva den er. Uten `verifier` blir ikke signaturen sjekket i det hele tatt. Konfigurer `verifier(JwkProviderBuilder(URL(TOKEN_X_JWKS_URI)))` med `withIssuer(TOKEN_X_ISSUER)` og sjekk at `aud` er lik `TOKEN_X_CLIENT_ID`. Fjern også `!!` på path-parameteret i `Routes.kt`.
+
+**Fødselsnummer i loggen.** Loggen er ikke en audit-logg, og fødselsnummer er personopplysning. Fjern linjen. Linje 24 logger allerede `vedtakId` og `sakId`, og det holder.
+
+**`accessPolicy`.** En inbound-regel med `"*"` gjør stort sett alle andre sikkerhetstiltak verdiløse. Oppgi bare de konkrete klientene som skal kalle tjenesten.
+
+**Consumeren.**
+- Hvis `send().get()` feiler etter at `lagre` har gått gjennom, får neste forsøk en ny UUID. Resultatet blir duplikate vedtak. Bruk `soknadId` som idempotensnøkkel, med en unik constraint i databasen.
+- Hvis deserialiseringen feiler, eller alle tre forsøkene feiler, kaster `start()` et unntak. Da dør tråden mens appen fortsatt svarer på `/isalive`. Legg ugyldige meldinger på en DLQ eller hopp over dem, og la helsesjekken følge med på om consumeren lever.
+- `commitSync` etter hele batchen er riktig rekkefølge, men den er avhengig av at behandlingen er idempotent.
+
+🔴 Rød sone: autentisering, tilgangskontroll og vedtakslogikk. Gå gjennom disse grundig.
+
+Still gjerne spørsmål om valgene over.
+
