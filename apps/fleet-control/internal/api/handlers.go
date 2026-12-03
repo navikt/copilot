@@ -17,7 +17,8 @@ import (
 	"github.com/navikt/copilot/fleet-control/internal/model"
 )
 
-// routes registers the API. The app has no ingress: accessPolicy.inbound
+// routes registers the API. Prod has no ingress; dev exposes only the
+// /apis/fleet.nav.no/v1alpha1 prefix (#3317). accessPolicy.inbound
 // admits only its callers, and each /internal route also needs that caller's
 // Entra app token (#2623). The /admin write routes exist only when
 // adminClientID is set, and need a person's token obtained by that client.
