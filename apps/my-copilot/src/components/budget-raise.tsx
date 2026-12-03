@@ -7,6 +7,7 @@ import {
   Detail,
   HGrid,
   Heading,
+  Link,
   List,
   ProgressBar,
   Select,
@@ -151,7 +152,7 @@ export function BudgetRaisePage() {
   return (
     <VStack gap="space-32">
       <Summary budget={b} options={o} budgetError={"error" in budget ? budget.error : undefined} refused={refused} />
-      {b && <Consumption budget={b} capUsd={o?.capUsd} />}
+      {b && <Consumption budget={b} options={o} />}
       {o ? (
         <>
           <Panel>
@@ -188,8 +189,6 @@ function Summary({
   budgetError?: string;
   refused?: string;
 }) {
-  const step = options?.stepUsd ?? 150;
-  const cap = options?.capUsd ?? 750;
   const state =
     refused === "own_budget" || (budget && hasOwnBudget(budget))
       ? "own"
@@ -202,10 +201,10 @@ function Summary({
             : "open";
   const raiseLine = {
     own: "Du har et eget fast budsjett, så påfyll gjelder ikke deg.",
-    cap: "Du har nådd taket. 1. i neste måned går budsjettet tilbake til standard.",
-    closed: `Påfyll er ikke åpnet ennå. Når det åpner, kan du fylle på ${usd(step)} selv.`,
+    cap: "Du har nådd taket og kan ikke fylle på mer denne måneden.",
+    closed: "Påfyll er ikke åpnet ennå. Når det åpner, fyller du på selv.",
     down: "Påfyll er ikke tilgjengelig akkurat nå. Prøv igjen om litt.",
-    open: `Trenger du mer, fyller du på ${usd(step)} selv. Det gjelder ut måneden, og ingen godkjenner eller vurderer det.`,
+    open: "Trenger du mer, fyller du på selv. Ingen godkjenner eller vurderer det.",
   }[state];
   return (
     <VStack gap="space-12">
@@ -213,21 +212,12 @@ function Summary({
         Kort fortalt
       </Heading>
       <List>
-        {budget ? (
-          <List.Item>
-            Budsjettet ditt denne måneden er <strong>{usd(budget.budgetAmount)}</strong>
-            {typeof budget.consumedAmount === "number" && <>, og du har brukt {usd(budget.consumedAmount)}</>}.
-          </List.Item>
-        ) : (
-          <List.Item>Vi får ikke hentet budsjettet ditt nå. {errorMessage(budgetError)}</List.Item>
-        )}
+        {!budget && <List.Item>Vi får ikke hentet budsjettet ditt nå. {errorMessage(budgetError)}</List.Item>}
         <List.Item>{raiseLine}</List.Item>
         {(state === "open" || state === "closed") && (
           <List.Item>Det er helt greit å fylle på. Å prøve ut og lære er en god grunn.</List.Item>
         )}
-        {state !== "own" && state !== "cap" && (
-          <List.Item>Taket er {usd(cap)} i måneden. 1. i neste måned går budsjettet tilbake til standard.</List.Item>
-        )}
+        {state !== "own" && <List.Item>1. i neste måned går budsjettet tilbake til standard.</List.Item>}
         {state !== "own" && (
           <List.Item>Skriv aldri personopplysninger eller saksopplysninger i fritekstfeltet.</List.Item>
         )}
@@ -236,13 +226,15 @@ function Summary({
   );
 }
 
-function Consumption({ budget, capUsd }: { budget: Budget; capUsd?: number }) {
+function Consumption({ budget, options }: { budget: Budget; options?: BudgetOptions }) {
+  const capUsd = options?.capUsd;
   const consumed = budget.consumedAmount;
   const pct =
     budget.budgetAmount > 0 && typeof consumed === "number"
       ? Math.min(100, Math.round((consumed / budget.budgetAmount) * 100))
       : null;
-  const done = budget.raises?.length;
+  const left = options ? raisesLeft(budget, options) : null;
+  const max = options ? Math.max(0, Math.ceil((options.capUsd - options.defaultUsd) / options.stepUsd)) : null;
   // A permanent budget has no ceiling and no raises.
   const own = hasOwnBudget(budget);
   return (
@@ -261,7 +253,9 @@ function Consumption({ budget, capUsd }: { budget: Budget; capUsd?: number }) {
           title="Igjen"
           value={typeof consumed === "number" ? usd(Math.max(0, budget.budgetAmount - consumed)) : "–"}
         />
-        {!own && <Stat title="Påfyll denne måneden" value={done === undefined ? "–" : String(done)} />}
+        {!own && (
+          <Stat title="Påfyll igjen denne måneden" value={left === null || max === null ? "–" : `${left} av ${max}`} />
+        )}
       </HGrid>
       {pct !== null && (
         <VStack gap="space-8">
@@ -272,9 +266,7 @@ function Consumption({ budget, capUsd }: { budget: Budget; capUsd?: number }) {
             data-color={pct >= 95 ? "danger" : pct >= 80 ? "warning" : "accent"}
             aria-labelledby="forbruk-tekst"
           />
-          <BodyShort id="forbruk-tekst">
-            Du har brukt {usd(consumed!)} av {usd(budget.budgetAmount)} i AI Credits ({pct} %).
-          </BodyShort>
+          <BodyShort id="forbruk-tekst">{pct} % av budsjettet i AI Credits er brukt.</BodyShort>
         </VStack>
       )}
       {pct === null && <BodyShort>Forbruket er ikke tilgjengelig ennå.</BodyShort>}
@@ -351,6 +343,8 @@ function RaiseSection({
   // A kept key means an unresolved raise: only «Prøv igjen» may send, so new input never replays the old body.
   const unresolved = Boolean(key.current && result);
   const left = raisesLeft(budget, options);
+  // copilot-api refuses a raise without a saved profile (409 profile_required); say so before the user fills in the form.
+  const needsProfile = !profile?.exists;
 
   const heading = (
     <Heading size="small" level="2" id="pafyll">
@@ -426,12 +420,15 @@ function RaiseSection({
     <VStack gap="space-16">
       {heading}
       <BodyShort>
-        Hvert påfyll gir {usd(options.stepUsd)} ekstra ut måneden. Taket er {usd(options.capUsd)}.{" "}
-        {left !== null &&
-          (left > 0
-            ? `Du kan fylle på ${left} ${left === 1 ? "gang" : "ganger"} til denne måneden.`
-            : "Du har nådd taket. 1. i neste måned går budsjettet tilbake til standard.")}
+        {left === 0
+          ? "Du har nådd taket og har ingen påfyll igjen denne måneden."
+          : `Hvert påfyll gir ${usd(options.stepUsd)} ekstra ut måneden.`}
       </BodyShort>
+      {needsProfile && left !== 0 && (
+        <Message status="announcement" title="Lagre profilen først">
+          Du må lagre team og rolle før du kan fylle på. <Link href="#profil">Gå til profilen</Link>.
+        </Message>
+      )}
 
       <div ref={resultRef} tabIndex={-1} aria-live="polite">
         {result && "ok" in result && <RaiseOutcome result={result.ok} />}
@@ -462,65 +459,67 @@ function RaiseSection({
 
       {left !== 0 && !unresolved && (
         <form onSubmit={submit} noValidate>
-          <VStack gap="space-20" className="max-w-xl">
-            <Errors errors={errors} refEl={summaryRef} />
-            <Select
-              id="pafyll-kategori"
-              label="Hva skal du bruke påfyllet til?"
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              error={errors["pafyll-kategori"]}
-            >
-              <option value="">Velg kategori</option>
-              {options.categories.map((c) => (
-                <option key={c} value={c}>
-                  {label(c)}
-                </option>
-              ))}
-            </Select>
-            <Select
-              id="pafyll-team"
-              label="Team"
-              description="Påfyllet føres på dette teamet. Standard er teamet i profilen din."
-              value={teamId}
-              onChange={(e) => setTeamOverride(e.target.value)}
-            >
-              {!teamId && <option value="">Bruk teamet i profilen</option>}
-              {options.teams.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </Select>
-            <Select
-              id="pafyll-verdi"
-              label="Hva forventer du å få ut av det?"
-              value={expectedValue}
-              onChange={(e) => setExpectedValue(e.target.value)}
-              error={errors["pafyll-verdi"]}
-            >
-              <option value="">Velg forventet verdi</option>
-              {options.expectedValues.map((v) => (
-                <option key={v} value={v}>
-                  {label(v)}
-                </option>
-              ))}
-            </Select>
-            <Textarea
-              id="pafyll-fritekst"
-              label="Fortell mer (valgfritt)"
-              description="For eksempel hva du jobber med eller vil prøve ut. Ikke skriv personopplysninger eller saksopplysninger, for teksten lagres med påfyllet."
-              value={freeText}
-              onChange={(e) => setFreeText(e.target.value)}
-              maxLength={options.freeTextMax}
-              error={errors["pafyll-fritekst"]}
-            />
-            <div>
-              <Button type="submit" loading={busy}>
-                Fyll på {usd(options.stepUsd)}
-              </Button>
-            </div>
-          </VStack>
+          <fieldset disabled={needsProfile} className="contents">
+            <VStack gap="space-20" className="max-w-xl">
+              <Errors errors={errors} refEl={summaryRef} />
+              <Select
+                id="pafyll-kategori"
+                label="Hva skal du bruke påfyllet til?"
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                error={errors["pafyll-kategori"]}
+              >
+                <option value="">Velg kategori</option>
+                {options.categories.map((c) => (
+                  <option key={c} value={c}>
+                    {label(c)}
+                  </option>
+                ))}
+              </Select>
+              <Select
+                id="pafyll-team"
+                label="Team"
+                description="Påfyllet føres på dette teamet. Standard er teamet i profilen din."
+                value={teamId}
+                onChange={(e) => setTeamOverride(e.target.value)}
+              >
+                {!teamId && <option value="">Bruk teamet i profilen</option>}
+                {options.teams.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </Select>
+              <Select
+                id="pafyll-verdi"
+                label="Hva forventer du å få ut av det?"
+                value={expectedValue}
+                onChange={(e) => setExpectedValue(e.target.value)}
+                error={errors["pafyll-verdi"]}
+              >
+                <option value="">Velg forventet verdi</option>
+                {options.expectedValues.map((v) => (
+                  <option key={v} value={v}>
+                    {label(v)}
+                  </option>
+                ))}
+              </Select>
+              <Textarea
+                id="pafyll-fritekst"
+                label="Fortell mer (valgfritt)"
+                description="For eksempel hva du jobber med eller vil prøve ut. Ikke skriv personopplysninger eller saksopplysninger, for teksten lagres med påfyllet."
+                value={freeText}
+                onChange={(e) => setFreeText(e.target.value)}
+                maxLength={options.freeTextMax}
+                error={errors["pafyll-fritekst"]}
+              />
+              <div>
+                <Button type="submit" loading={busy}>
+                  Fyll på {usd(options.stepUsd)}
+                </Button>
+              </div>
+            </VStack>
+          </fieldset>
         </form>
       )}
     </VStack>
@@ -546,7 +545,7 @@ function ProfileSection({
       <BodyShort>
         Vi bruker svarene samlet, til å forstå hvordan Copilot brukes og styre budsjettet – ikke til å vurdere deg eller
         teamet ditt. Bare du og administratorer i team copilot ser svarene dine. Tekniske ledere vil bare se tall for
-        grupper på minst fem personer. Lagre profilen før første påfyll.
+        grupper på minst fem personer.
       </BodyShort>
       {profile?.leftTeamId && (
         <Message status="announcement" title="Du er ikke lenger med i teamet du lagret">

@@ -57,8 +57,8 @@ describe("BudgetRaisePage", () => {
     mockApi(defaultBudget);
     render(<BudgetRaisePage />);
     expect(await screen.findByRole("heading", { name: "Kort fortalt" })).toBeInTheDocument();
-    expect(screen.getByText(/Du har brukt 120 USD av 150 USD/)).toBeInTheDocument();
-    expect(screen.getByText(/Du kan fylle på 4 ganger til/)).toBeInTheDocument();
+    expect(screen.getByText("80 % av budsjettet i AI Credits er brukt.")).toBeInTheDocument();
+    expect(screen.getByText("4 av 4")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Fyll på 150 USD" })).toBeInTheDocument();
     expect(screen.getByLabelText("Fortell mer (valgfritt)")).toHaveAccessibleDescription(
       /Ikke skriv personopplysninger eller saksopplysninger, for teksten lagres med påfyllet\./
@@ -78,7 +78,7 @@ describe("BudgetRaisePage", () => {
     render(<BudgetRaisePage />);
     expect(await screen.findByText("Igjen")).toBeInTheDocument();
     expect(screen.queryByText(/^Tak /)).not.toBeInTheDocument();
-    expect(screen.queryByText("Påfyll denne måneden")).not.toBeInTheDocument();
+    expect(screen.queryByText("Påfyll igjen denne måneden")).not.toBeInTheDocument();
   });
 
   it("keeps the saved team selectable when the team list is down", async () => {
@@ -125,6 +125,70 @@ describe("BudgetRaisePage", () => {
     render(<BudgetRaisePage />);
     expect(await screen.findByText("Påfyll gjelder ikke for deg")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Fyll på 150 USD" })).not.toBeInTheDocument();
+  });
+});
+
+const applied = (id: string) => ({
+  id,
+  createdAt: "2026-12-01T00:00:00Z",
+  amountUsd: 150,
+  category: "koding",
+  teamId: "annet",
+  expectedValue: "laere",
+  freeText: null,
+  status: "applied",
+});
+
+describe("BudgetRaisePage remaining raises", () => {
+  it.each([
+    [0, "4 av 4"],
+    [3, "1 av 4"],
+    [1, "3 av 4"],
+  ])("shows the tile with %i raises used", async (used, text) => {
+    const raises = Array.from({ length: used }, (_, i) => applied(String(i)));
+    mockApi({ ...defaultBudget, budgetAmount: 150 + 150 * used, raises });
+    render(<BudgetRaisePage />);
+    expect(await screen.findByText("Påfyll igjen denne måneden")).toBeInTheDocument();
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
+  it("shows 0 left at the ceiling and hides the form", async () => {
+    mockApi({ ...defaultBudget, budgetAmount: 750, raises: ["1", "2", "3", "4"].map(applied) });
+    render(<BudgetRaisePage />);
+    expect(await screen.findByText("0 av 4")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Fyll på 150 USD" })).not.toBeInTheDocument();
+  });
+});
+
+describe("BudgetRaisePage profile gate", () => {
+  it("disables the raise form until a profile is saved", async () => {
+    mockApi(defaultBudget, undefined, { teamId: "", role: "", exists: false });
+    render(<BudgetRaisePage />);
+    expect(await screen.findByText("Lagre profilen først")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Gå til profilen" })).toHaveAttribute("href", "#profil");
+    expect(screen.getByRole("button", { name: "Fyll på 150 USD" })).toBeDisabled();
+    expect(screen.getByLabelText("Hva skal du bruke påfyllet til?")).toBeDisabled();
+  });
+
+  it("enables the raise form once the profile is saved", async () => {
+    const fetchMock = mockApi(defaultBudget, undefined, { teamId: "", role: "", exists: false });
+    render(<BudgetRaisePage />);
+    expect(await screen.findByRole("button", { name: "Fyll på 150 USD" })).toBeDisabled();
+    fetchMock.mockImplementation(
+      async () => new Response(JSON.stringify({ teamId: "annet", role: "utvikler", exists: true }), { status: 200 })
+    );
+    fireEvent.change(screen.getByLabelText(/^Team/, { selector: "#profil-team" }), { target: { value: "annet" } });
+    fireEvent.change(screen.getByLabelText(/^Rolle/), { target: { value: "utvikler" } });
+    fireEvent.click(screen.getByRole("button", { name: /Lagre/ }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Fyll på 150 USD" })).toBeEnabled());
+    expect(screen.queryByText("Lagre profilen først")).not.toBeInTheDocument();
+  });
+
+  it("still explains a 409 profile_required from the server", async () => {
+    mockApi(defaultBudget, { status: 409, body: { error: "profile_required" } });
+    render(<BudgetRaisePage />);
+    await fillAndSubmit();
+    expect(await screen.findByText(/Lagre team og rolle under «Profil»/)).toBeInTheDocument();
   });
 });
 
@@ -303,7 +367,7 @@ describe("BudgetRaisePage review fixes", () => {
   it("counts raises from the default budget, not GitHub's current budget", async () => {
     mockApi({ ...defaultBudget, budgetAmount: 800, raises: [] });
     render(<BudgetRaisePage />);
-    expect(await screen.findByText(/Du kan fylle på 4 ganger til/)).toBeInTheDocument();
+    expect(await screen.findByText("4 av 4")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Fyll på 150 USD" })).toBeInTheDocument();
   });
 
