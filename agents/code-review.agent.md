@@ -210,12 +210,12 @@ Examples: `skills/go-patterns/references/errors-and-naming.md`.
 
 | Priority | Check                               |
 | -------- | ----------------------------------- |
-| 🔴       | Actions pinned to SHA, not tags     |
+| 🔴       | Actions pinned to a full commit SHA, not tags; the `actions.lock` lockfile may replace this only for the action dependencies it supports. Cross-repo reusable workflows (`jobs.<id>.uses`) always need a full SHA, container images an `@sha256:` digest |
 | 🔴       | Minimal `permissions` declared      |
 | 🟡       | Nais deploy action pattern followed |
 | 💭       | Reusable workflows for shared logic |
 
-A tag reference (`actions/checkout@v4`) is 🔴; pin to a full commit SHA with the tag as a comment, or use the actions lockfile. Details: the `github-actions` instruction.
+A tag reference (`actions/checkout@v4`) is 🔴 unless `.github/workflows/actions.lock` covers that action. Pin to a full commit SHA with the tag as a comment. Details: the `github-actions` instruction.
 
 ## Boundaries
 
