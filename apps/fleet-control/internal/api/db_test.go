@@ -142,11 +142,22 @@ func TestRealPostgresImportMissing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// One routed server stays out of the database: the import must not add it.
 	var routed []model.Server
+	heldOut := ""
+	registryOnly := 0
 	for _, s := range servers {
-		if s.Route != nil {
+		switch {
+		case s.Route == nil:
+			registryOnly++
+		case heldOut == "" && s.Name != "dolly":
+			heldOut = s.Key()
+		default:
 			routed = append(routed, s)
 		}
+	}
+	if heldOut == "" {
+		t.Fatal("prod seed files need a second routed server for this test")
 	}
 	if seeded, seedErr := db.Seed(ctx, routed, "test"); seedErr != nil || !seeded {
 		t.Fatalf("seed: %v %v", seeded, seedErr)
@@ -162,11 +173,19 @@ func TestRealPostgresImportMissing(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// A team owns svelte's registry name, in other case, under another key.
+	if _, err = db.pool.Exec(ctx, `INSERT INTO servers (namespace, name, registry_name, published_version, status) VALUES ('otherteam', 'svelte', 'DEV.SVELTE/svelte-mcp', 1, 'published')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.pool.Exec(ctx, `INSERT INTO server_versions (namespace, name, version, registry, submitted_by) VALUES ('otherteam', 'svelte', 1, '{"name":"DEV.SVELTE/svelte-mcp","description":"team edit"}', 'team')`); err != nil {
+		t.Fatal(err)
+	}
+
 	imported, err := db.ImportMissing(ctx, servers, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := len(servers) - len(routed) - 1; len(imported) != want {
+	if want := registryOnly - 2; len(imported) != want {
 		t.Errorf("imported %d entries, want %d: %v", len(imported), want, imported)
 	}
 	if slices.Contains(imported, "com.figma/figma-mcp") {
@@ -182,6 +201,15 @@ func TestRealPostgresImportMissing(t *testing.T) {
 	}
 	names := map[string]bool{}
 	for _, s := range got {
+		if s.Key() == heldOut {
+			t.Errorf("import must never add a routed server: %s", heldOut)
+		}
+		if s.Key() == "copilot/svelte-mcp" {
+			t.Error("import must skip a registry name another server holds in any case")
+		}
+		if s.Key() == "otherteam/svelte" && !strings.Contains(string(s.Registry), "team edit") {
+			t.Error("import must not touch the team's svelte entry")
+		}
 		names[s.RegistryName] = true
 		if s.Name == "dolly" && !strings.Contains(string(s.Registry), "team edit") {
 			t.Error("import must not overwrite a team-edited server")
@@ -191,7 +219,7 @@ func TestRealPostgresImportMissing(t *testing.T) {
 		}
 	}
 	for _, s := range servers {
-		if s.RegistryName != "" && s.Name != "figma-mcp" && !names[s.RegistryName] {
+		if s.RegistryName != "" && s.Route == nil && s.Name != "figma-mcp" && s.Name != "svelte-mcp" && !names[s.RegistryName] {
 			t.Errorf("%s missing after import", s.RegistryName)
 		}
 	}
