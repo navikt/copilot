@@ -117,6 +117,7 @@ async function doExchangeToken(userToken: string, target: string): Promise<strin
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      redirect: "error",
       body: JSON.stringify({
         identity_provider: "entra_id",
         target,

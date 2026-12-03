@@ -191,12 +191,10 @@ async function readCapped(res: Response, limit = MAX_BODY_BYTES): Promise<string
   }
 }
 
-export async function fleetDevWhoami(): Promise<
-  { state: "ok"; status: number; ident: string; teams: number } | { state: "unavailable"; status?: number }
-> {
-  if (process.env.NAIS_CLUSTER_NAME !== DEV_PROBE.cluster || process.env.FLEET_DEV_PROBE !== "true") {
-    return { state: "unavailable" };
-  }
+type DevWhoamiResult =
+  { state: "ok"; status: number; ident: string; teams: number } | { state: "unavailable"; status?: number };
+
+async function runFleetDevWhoami(): Promise<DevWhoamiResult> {
   let obo: string;
   try {
     const token = await getUserToken();
@@ -229,6 +227,23 @@ export async function fleetDevWhoami(): Promise<
     return { state: "unavailable" };
   } finally {
     clearTimeout(timeoutId);
+  }
+}
+
+export async function fleetDevWhoami(): Promise<DevWhoamiResult> {
+  if (process.env.NAIS_CLUSTER_NAME !== DEV_PROBE.cluster || process.env.FLEET_DEV_PROBE !== "true") {
+    return { state: "unavailable" };
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      runFleetDevWhoami(),
+      new Promise<DevWhoamiResult>((resolve) => {
+        timer = setTimeout(() => resolve({ state: "unavailable" }), DEV_PROBE_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 

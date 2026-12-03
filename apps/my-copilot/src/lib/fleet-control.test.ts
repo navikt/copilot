@@ -203,6 +203,7 @@ describe("fleetDevWhoami", () => {
 
   it("calls dev fleet-control whoami with dev audience, redirect:error and GET only", async () => {
     enableProbe();
+    vi.stubEnv("FLEET_CONTROL_URL", "http://evil.example");
     const fetch = mockExchangeAndProbe(async () => json({ name: "A123456", teams: ["copilot", "team-a"] }));
 
     await expect(fleetDevWhoami()).resolves.toEqual({ state: "ok", status: 200, ident: "A123456", teams: 2 });
@@ -222,6 +223,46 @@ describe("fleetDevWhoami", () => {
     });
     expect(Object.keys(init.headers as Record<string, string>).sort()).toEqual(["Accept", "Authorization"]);
     expect(init.body).toBeUndefined();
+  });
+
+  it("returns unavailable without fetching dev when token exchange fails", async () => {
+    enableProbe();
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => json({}, 500));
+    vi.stubGlobal("fetch", fetch);
+
+    try {
+      await expect(fleetDevWhoami()).resolves.toEqual({ state: "unavailable" });
+    } finally {
+      errorSpy.mockRestore();
+    }
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0]![0]).toBe("http://texas/exchange");
+    expect(redirect).not.toHaveBeenCalled();
+    expect(notFound).not.toHaveBeenCalled();
+  });
+
+  it("returns unavailable after 2000 ms when token exchange stalls", async () => {
+    enableProbe();
+    const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(() => new Promise(() => {}));
+    vi.stubGlobal("fetch", fetch);
+    vi.useFakeTimers();
+    try {
+      let settled = false;
+      const pending = fleetDevWhoami().then((res) => {
+        settled = true;
+        return res;
+      });
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(pending).resolves.toEqual({ state: "unavailable" });
+      expect(settled).toBe(true);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(fetch.mock.calls[0]![0]).toBe("http://texas/exchange");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it.each([

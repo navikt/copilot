@@ -20,7 +20,12 @@ vi.mock("next/navigation", () => ({
   usePathname: () => nav.path,
   useRouter: () => ({ refresh: vi.fn(), replace: vi.fn(), push: vi.fn() }),
 }));
+vi.mock("@/lib/fleet-control", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/fleet-control")>();
+  return { ...actual, fleetDevWhoami: vi.fn(actual.fleetDevWhoami) };
+});
 
+import { notFound, redirect } from "next/navigation";
 import FleetPage from "./page";
 import ServerPage from "./mcp-servere/[namespace]/[name]/page";
 import EditServerPage from "./mcp-servere/[namespace]/[name]/endre/page";
@@ -29,7 +34,7 @@ import OldRoutePage from "./ruter/[namespace]/[name]/page";
 import CatalogPage from "./katalog/page";
 import { ServerInbox } from "./inbox";
 import { Historikk } from "./fleet-ui";
-import type { MCPServer } from "@/lib/fleet-control";
+import { fleetDevWhoami, type MCPServer } from "@/lib/fleet-control";
 
 const API = "/apis/fleet.nav.no/v1alpha1";
 const T = "2026-11-20T10:00:00Z";
@@ -1406,19 +1411,41 @@ describe("/fleet/admin", () => {
     p.status.grants = p.status.grants.map((g) => ({ ...g, serverRef: r }));
     return p;
   };
-  const platform = (extra: Record<string, unknown> = {}) =>
-    stub({
-      [`${API}/whoami`]: { name: "A123456", oid: "x", teams: ["copilot"] },
-      [`${API}/mcpservers?all=true`]: { items: [server()] },
-      [`${API}/agentprofiles?awaitingApprovalBy=me`]: {
-        items: [ours(), profile({ granted: false, contentHash: "c2" })],
-      },
-      ...extra,
-    });
+  const platformRoutes = (extra: Record<string, unknown> = {}) => ({
+    [`${API}/whoami`]: { name: "A123456", oid: "x", teams: ["copilot"] },
+    [`${API}/mcpservers?all=true`]: { items: [server()] },
+    [`${API}/agentprofiles?awaitingApprovalBy=me`]: {
+      items: [ours(), profile({ granted: false, contentHash: "c2" })],
+    },
+    ...extra,
+  });
+  const platform = (extra: Record<string, unknown> = {}) => stub(platformRoutes(extra));
+  const stubCluster = (
+    cluster: "prod-gcp" | "dev-gcp",
+    overrides: Record<string, unknown> = {},
+    status: Record<string, number> = {}
+  ) => {
+    vi.stubEnv("NAIS_CLUSTER_NAME", cluster);
+    vi.stubEnv("FLEET_CONTROL_URL", "http://fleet-control");
+    vi.stubEnv("NAIS_TOKEN_EXCHANGE_ENDPOINT", "http://texas/exchange");
+    const all = { ...routes, ...overrides };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url === "http://texas/exchange") return new Response(JSON.stringify({ access_token: "obo" }));
+        const path = url.replace("http://fleet-control", "");
+        if (status[path]) return new Response("{}", { status: status[path] });
+        return path in all ? new Response(JSON.stringify(all[path])) : new Response("{}", { status: 404 });
+      })
+    );
+  };
   beforeEach(() => {
     nav.path = "/fleet/admin";
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
+    vi.mocked(fleetDevWhoami).mockClear();
+    vi.mocked(notFound).mockClear();
+    vi.mocked(redirect).mockClear();
     vi.stubEnv("NODE_ENV", "development");
     vi.stubEnv("FLEET_CONTROL_URL", "http://fc");
     cookieJar.clear();
@@ -1468,4 +1495,55 @@ describe("/fleet/admin", () => {
     const otherMenu = within(other.container.querySelector('nav[aria-label="Fleet"]') as HTMLElement);
     expect(otherMenu.queryByRole("link", { name: "Oversikt for team copilot" })).toBeNull();
   });
+
+  it("does not run the dev probe for non-members of team copilot", async () => {
+    stubCluster("prod-gcp");
+    vi.stubEnv("FLEET_DEV_PROBE", "true");
+    await expect(page()).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(fleetDevWhoami).not.toHaveBeenCalled();
+  });
+
+  it("does not run the dev probe when whoami fails with 503", async () => {
+    stubCluster("prod-gcp", {}, { [`${API}/whoami`]: 503 });
+    vi.stubEnv("FLEET_DEV_PROBE", "true");
+    await page();
+    expect(screen.getByRole("button", { name: "Prøv igjen" })).toBeInTheDocument();
+    expect(fleetDevWhoami).not.toHaveBeenCalled();
+  });
+
+  it("shows the dev probe section when the probe succeeds for a team copilot member", async () => {
+    stubCluster("prod-gcp", platformRoutes());
+    vi.stubEnv("FLEET_DEV_PROBE", "true");
+    vi.mocked(fleetDevWhoami).mockResolvedValueOnce({ state: "ok", status: 200, ident: "A123456", teams: 2 });
+    await page();
+    expect(fleetDevWhoami).toHaveBeenCalledOnce();
+    expect(screen.getByRole("heading", { name: "Diagnose: dev-fleet-control" })).toBeInTheDocument();
+    expect(screen.getByText("Dev svarte 200. Identitet: A123456, 2 team.")).toBeInTheDocument();
+  });
+
+  it("shows the dev probe 401 status without navigating", async () => {
+    stubCluster("prod-gcp", platformRoutes());
+    vi.stubEnv("FLEET_DEV_PROBE", "true");
+    vi.mocked(fleetDevWhoami).mockResolvedValueOnce({ state: "unavailable", status: 401 });
+    await page();
+    expect(fleetDevWhoami).toHaveBeenCalledOnce();
+    expect(screen.getByRole("heading", { name: "Diagnose: dev-fleet-control" })).toBeInTheDocument();
+    expect(screen.getByText("Dev svarte ikke (401).")).toBeInTheDocument();
+    expect(redirect).not.toHaveBeenCalled();
+    expect(notFound).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["prod-gcp" as const, undefined],
+    ["dev-gcp" as const, "true"],
+  ])(
+    "hides the dev probe section and skips the probe when cluster=%s and FLEET_DEV_PROBE=%j",
+    async (cluster, flag) => {
+      stubCluster(cluster, platformRoutes());
+      vi.stubEnv("FLEET_DEV_PROBE", flag);
+      await page();
+      expect(screen.queryByRole("heading", { name: "Diagnose: dev-fleet-control" })).toBeNull();
+      expect(fleetDevWhoami).not.toHaveBeenCalled();
+    }
+  );
 });
