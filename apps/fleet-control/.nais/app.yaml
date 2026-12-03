@@ -1,6 +1,7 @@
-# dev-gcp and prod-gcp (#2754). No ingress: the API is reachable in-cluster only,
-# and accessPolicy.inbound admits only its callers. Each request also
-# needs the caller's Entra token, checked against the client ids below.
+# dev-gcp and prod-gcp (#2754). Dev has a naisdevice-only ingress on the
+# /apis prefix (#3317); prod has no ingress. In-cluster, accessPolicy.inbound
+# admits only the callers. Each request also needs the caller's Entra token,
+# checked against the client ids below.
 apiVersion: nais.io/v1alpha1
 kind: Application
 metadata:
@@ -11,6 +12,12 @@ metadata:
 spec:
   image: {{image}}
   port: 8080
+{{#if ingresses}}
+  ingresses:
+    {{#each ingresses}}
+    - {{this}}
+    {{/each}}
+{{/if}}
   replicas:
     min: {{replicas_min}}
     max: {{replicas_max}}
