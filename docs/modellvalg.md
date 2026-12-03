@@ -6,7 +6,7 @@ Kortversjonen for utviklere, med målinger og priser, står på [ki-utvikling.na
 
 ## Gjeldende modellpinning
 
-De fleste agenter og prompts har et eksplisitt `model:`-felt i YAML-frontmatter. `nav-pilot` har det ikke, men agentpakken bruker GPT-6.1 Sol når brukeren ikke har valgt en modell. En brukerpinne vinner fortsatt over pakkas standard. Valget følger oppgavetype, kostnad og ytelse, ikke leverandørpreferanse. Priser og kategori står i modelltabellen under.
+De fleste agentene har et `model:`-felt i YAML-frontmatter. `nav-pilot` har ikke feltet. Agentpakka bruker GPT-6.1 Sol hvis brukeren ikke har valgt en modell. Oppgavetype, kostnad og ytelse avgjør modellvalget. Priser og kategorier står i modelltabellen under.
 
 **Pinnene under gjelder også for subagenter fra Copilot CLI 1.0.94-3.** I 1.0.83-4 arvet en subagent forelderens modell. Målt på nytt 8. oktober 2026: subagenten kjører på pinnen sin. Se [Ny måling 8. oktober 2026](#ny-måling-8-oktober-2026-copilot-cli-1094-3).
 
@@ -25,18 +25,6 @@ De fleste agenter og prompts har et eksplisitt `model:`-felt i YAML-frontmatter.
 | `@aksel`             | Claude Sonnet 5.5 | Sterk på komponentstruktur og designsystem-konvensjoner. Ingen målt reserve: Claude Opus 5.5 ble ikke godkjent 19. november 2026 (uu3 0/5, [resultatet](golden-baselines/2026-11-modellvalg-resultat.md))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `@accessibility`     | Claude Sonnet 5.5 | God på WCAG-tolkning og semantisk HTML. Ingen målt reserve: Claude Opus 5.5 ble ikke godkjent 19. november 2026 (uu3 0/5, [resultatet](golden-baselines/2026-11-modellvalg-resultat.md))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `@forfatter`         | Claude Sonnet 5.5 | Anthropic-modellene er best på norsk klarspråk. Ingen målt reserve: Claude Opus 5.5 ble ikke godkjent 19. november 2026 (uu3 0/5, [resultatet](golden-baselines/2026-11-modellvalg-resultat.md))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-
-### Prompts
-
-| Prompt                 | Modell     | Begrunnelse                                                                     |
-| ---------------------- | ---------- | ------------------------------------------------------------------------------- |
-| `kafka-topic`          | GPT-6 Luna | Fast scaffold-prompt. GPT-5.3-Codex beholdes som fallback                       |
-| `nais-manifest`        | GPT-6 Luna | Fast scaffold-prompt. GPT-5.3-Codex beholdes som fallback                       |
-| `aksel-component`      | GPT-6 Luna | Ikke målt. Følger de andre malpromptene. Gemini 3.8 Flash beholdes som fallback |
-| `ktor-endpoint`        | GPT-6 Luna | Enkel strukturert mal. MAI Code 2 Flash er reserve (ikke målt; GPT-5.6 Luna er slått av i Nav)     |
-| `nextjs-api-route`     | GPT-6 Luna | Enkel strukturert mal. MAI Code 2 Flash er reserve (ikke målt; GPT-5.6 Luna er slått av i Nav)     |
-| `spring-boot-endpoint` | GPT-6 Luna | Enkel strukturert mal. MAI Code 2 Flash er reserve (ikke målt; GPT-5.6 Luna er slått av i Nav)     |
-| `golang-service`       | GPT-6 Luna | Enkel strukturert mal. MAI Code 2 Flash er reserve (ikke målt; GPT-5.6 Luna er slått av i Nav)     |
 
 ## Modellvalg november 2026
 
@@ -1266,7 +1254,7 @@ Når nye modeller slås på (som nå med Claude Opus 5, GPT-5.6-familien, Kimi K
 - [ ] Sjekk om modellen er tilgjengelig på riktig Copilot-plan (Pro vs Pro+/Business)
 - [ ] Test på en reell oppgave av typen agenten brukes til
 - [ ] Oppdater tabell over pinning og begrunnelse i dette dokumentet
-- [ ] Oppdater `model:`-feltet i agent/prompt-filen
+- [ ] Oppdater `model:`-feltet i agentfila
 - [ ] Sjekk `NAV_DISABLED_MODELS` i `apps/my-copilot/src/lib/model-policy.ts`. Prissiden viser alle modeller som aktivert, unntatt dem på denne lista. Står modellen der, fjern den. Slår Nav av en modell, legg den til
 
 ## Modell-ID-format
