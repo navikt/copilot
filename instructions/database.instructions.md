@@ -30,6 +30,7 @@ Use versioned SQL migrations with the tool the repository already uses (Flyway i
 
 - Include `created_at` and `updated_at` timestamps (`TIMESTAMP NOT NULL DEFAULT NOW()`), with a trigger that sets `updated_at`.
 - Index every foreign key column.
+- Index columns used often in `WHERE`, `JOIN` or `ORDER BY`, checked with `EXPLAIN`.
 - Use the most specific data type: `NUMERIC(10,2)` for money, `DATE` for dates only, `JSONB` (not `JSON`) for structured data, `UUID` or `BIGSERIAL` for keys.
 
 ## Indexes on live tables

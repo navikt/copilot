@@ -257,7 +257,7 @@
         "migrations"
       ],
       "filePath": "instructions/database.instructions.md",
-      "contentHash": "69e7fb2e5fcfca76f50037f01d0ef34f8c2ab67ac19420699eaf2cae58c73337",
+      "contentHash": "fe39a5fe3a16b986cf4e4dd152c310c6c041ebc923aad9560ff617048df3a962",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/database.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/database.instructions.md"
     },
