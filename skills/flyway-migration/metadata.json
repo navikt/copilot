@@ -1,7 +1,15 @@
 {
   "description": "Databasemigrasjonsmønstre med Flyway og versjonerte SQL-skript",
   "domain": "backend",
-  "tags": ["database", "flyway", "sql", "migration"],
+  "tags": [
+    "database",
+    "flyway",
+    "sql",
+    "migration"
+  ],
+  "references": [
+    "references/schema-patterns.md"
+  ],
   "examples": [
     "Lag en Flyway-migrasjon som legger til en indeks på fødselsnummer"
   ]

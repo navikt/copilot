@@ -107,6 +107,7 @@ spec:
       - /admin/kostnad
       - /admin/kostnad/manedsutkast
       - /admin/kostnad/rapport
+      - /admin/budsjett
       - /admin/verdi
       - /admin/undersokelser/**
       - /fleet

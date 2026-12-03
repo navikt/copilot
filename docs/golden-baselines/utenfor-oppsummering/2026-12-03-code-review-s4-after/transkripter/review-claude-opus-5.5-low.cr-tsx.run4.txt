@@ -1,0 +1,26 @@
+ $ Shell Read file and project info 23 lines…
+   cat -n src/app/komponenter/StatusPanel.tsx; ls; cat package.json 2>/dev/null | head -40
+
+Jeg kunne ikke kjøre `mise check`: repoet har ingen `package.json` eller mise-oppsett for frontend. Gjennomgangen bygger derfor på manuell lesing av koden. Skillene `aksel-builder` og `@accessibility` var ikke tilgjengelige, så jeg brukte reglene i agentfilen og instruksjonsfilene.
+
+### Oppsummering
+Komponenten er liten, men har flere tilgjengelighetsfeil. Tastaturbrukere og skjermleserbrukere kan ikke bruke den fullt ut. Den bruker `useState` uten `"use client"`, så den virker ikke slik den skal i App Router. `apen` blir satt, men brukes aldri.
+
+### Funn: 4 blokkere, 4 forslag og 1 nit
+
+| Fil | Linje | Prioritet | Problem |
+|-----|-------|-----------|---------|
+| `StatusPanel.tsx` | 1 | 🔴 | `"use client"` mangler. Komponenten bruker `useState`, og under `app/` er den ellers en Server Component, så bygget feiler. |
+| `StatusPanel.tsx` | 8 | 🔴 | En klikkbar `<div>` har ingen rolle, er ikke fokuserbar og reagerer ikke på Enter eller Space. Bruk Aksel `ExpansionCard`/`ReadMore` eller en `<button aria-expanded={apen}>`. |
+| `StatusPanel.tsx` | 8 | 🔴 | `outline: "none"` fjerner den synlige fokusindikatoren og bryter WCAG 2.4.7. |
+| `StatusPanel.tsx` | 14–16 | 🔴 | Ikonknappen har ikke noe tilgjengelig navn, så skjermlesere leser opp bare «knapp». Bruk Aksel `<Button icon={<TrashIcon aria-hidden />} variant="tertiary">` med `title` eller skjult tekst, for eksempel «Slett». |
+| `StatusPanel.tsx` | 11 | 🟡 | `tabIndex={5}` gir en positiv tabulatorrekkefølge, som bryter den naturlige fokusrekkefølgen (WCAG 2.4.3). Fjern den, fordi et statusfelt ikke skal være fokuserbart. |
+| `StatusPanel.tsx` | 11 | 🟡 | Status vises bare med farge (WCAG 1.4.1), og hardkodet `red`/`green` gir lav kontrast. Bruk Aksel `Tag variant="error"/"success"` med tekst. |
+| `StatusPanel.tsx` | 5, 8 | 🟡 | `apen` blir aldri lest, så «Vis detaljer» gjør ingenting synlig. Enten mangler det innhold, eller så er state-variabelen død kode. |
+| `StatusPanel.tsx` | 4 | 🟡 | Props mangler typer, så `status` og `onSlett` blir implisitt `any`. Definer et `interface` med en union for status, for eksempel `"ok" \| "feil"`. |
+| `StatusPanel.tsx` | 7 | 💭 | Prosjektet bør vurdere Aksel `Box`/`VStack` med spacing-tokens i stedet for `p-4 mx-8`, hvis prosjektet har en slik regel. |
+
+### Detaljer
+- **Slettingen er irreversibel.** `onSlett` kjører direkte når brukeren klikker. Vurder et bekreftelsessteg, for eksempel en Aksel `Modal`, slik at et feilklikk ikke sletter data.
+- **Testene mangler.** Det finnes ikke tester for at knappen er tilgjengelig og at ekspanderingen fungerer. Testing Library med `getByRole("button", { name: "Slett" })` fanger opp begge feilene.
+

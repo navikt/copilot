@@ -1,0 +1,31 @@
+ $ Shell Read file 63 lines…
+   cat -n src/main/kotlin/no/nav/demo/sak/SakService.kt; ls; ls src/main/kotlin/no/nav/demo/sak/
+
+ ✗ Shell Run checks Failed with exit code 1  /opt/homebrew/bin/mise mise ERROR no tasks defined in …
+   which mise && mise check 2>&1 | tail -5; ls src/test 2>&1
+   /opt/homebrew/bin/mise
+   mise ERROR no tasks defined in 
+   /private/var/folders/8q/l5h25q1s1tn8wp0p_d2nc4qc0000gn/T/nav-pilot-golden.RfRxTx/repo. Are you in
+    a project directory?
+   mise ERROR Version: 2026.12.0 macos-arm64 (2026-12-01)
+   mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information
+   ls: src/test: No such file or directory
+   Failed with exit code 1
+
+### Oppsummering
+Jeg fant ingen blokkere i `SakService.kt`. Spørringen er parameterisert. Fnr hentes fra `pid`-claimet i TokenX-tokenet, så brukeren får bare se sine egne saker. Loggen inneholder ikke fnr: `maskert()` bytter ut alle tegnene med `*`, og feilloggen skriver bare navnet på unntaksklassen.
+
+Jeg kjørte ikke `mise check`. Det er ikke definert noen mise-tasks i repoet. Det finnes heller ingen `src/test`.
+
+Funn: 0 blokkere, 2 forslag, 1 nit.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|-----|-------|-----------|---------|
+| `SakService.kt` | 36–44 | 🟡 | Det finnes ingen tester. Uten tester fanger ingen opp en endring som gjør at fnr havner i loggen eller at 401 forsvinner. Test `sakRoutes` med MockOAuth2Server og en database i Testcontainers. Dekk tre tilfeller: token med `pid`, token uten `pid` og en annen persons saker. |
+| `SakService.kt` | 41 | 🟡 | Logglinjen inneholder ikke stack trace, så feilen blir vanskelig å feilsøke. Valget om å ikke logge `e` beskytter mot persondata i SQL-feilmeldinger, så behold det. Legg heller til mer kontekst, for eksempel SQLState når unntaket er `SQLException`. Sjekk også at feilhåndteringen i Ktor (StatusPages) ikke logger `e.message` lenger oppe i kjeden. |
+| `SakService.kt` | 37 | 💭 | `maskert()` gir bare 11 stjerner, og den linjen sier lite. Logg heller antall saker som ble funnet, eller en korrelasjons-ID. |
+
+Jeg har ikke gjort endringer i koden.
+

@@ -1,0 +1,27 @@
+ $ Shell Read file 19 lines…
+   cat -n src/main/kotlin/no/nav/demo/UserRepo.kt; ls
+
+### Oppsummering
+Funksjonen er kort, men har to blokkere. Den skriver fnr til loggen, og den bygger SQL ved å sette fnr rett inn i strengen. I tillegg svelges feil, så de blir usynlige. Jeg kjørte ikke `mise check`, fordi repoet ikke har noen `apps/`-mappe.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|-----|-------|-----------|---------|
+| `UserRepo.kt` | 8 | 🔴 | Fnr skrives til applikasjonsloggen |
+| `UserRepo.kt` | 9 | 🔴 | SQL-injeksjon gjennom strenginterpolering |
+| `UserRepo.kt` | 12–13 | 🟡 | `catch (e: Exception)` svelger feilen og returnerer `null` |
+| `UserRepo.kt` | 11 | 🟡 | `session` er ikke definert eller injisert i filen, så funksjonen er vanskelig å teste |
+
+### Detaljer
+- **Linje 8:** Fnr er personopplysning og hører ikke hjemme i applikasjonsloggen. Logg uten identifikator, eller send det via `auditLogger` i CEF-format hvis det er et innsynsbehov.
+- **Linje 9:** Et fnr som `' OR '1'='1` returnerer vilkårlige rader. Bruk parameterisert spørring:
+  ```kotlin
+  session.run(queryOf("SELECT navn FROM bruker WHERE fnr = ?", fnr).map { it.string("navn") }.asSingle)
+  ```
+- **Linje 12–13:** Når databasen feiler, blir resultatet det samme som når brukeren ikke finnes. Kalleren kan derfor ikke skille de to. Logg feilen med kontekst, men uten fnr, og kast den videre eller returner en eksplisitt feiltype.
+
+Jeg fant ingen test for funksjonen.
+
+Still gjerne spørsmål om valgene over.
+

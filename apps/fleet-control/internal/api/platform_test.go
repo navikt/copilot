@@ -291,3 +291,26 @@ func TestRealPostgresDevAutoPublish(t *testing.T) {
 		t.Fatalf("revoked server must wait in dev: %+v", m.Status)
 	}
 }
+
+// ?all=true widens the list to every namespace for the platform team only.
+func TestRealPostgresListAllServersPlatformOnly(t *testing.T) {
+	e := newApisEnv(t) // operatorTeam "platform": P999999
+	e.publish("team-b", "kodeverk", "B444444", "lookup")
+	list := apisPrefix + "/mcpservers"
+	if out := e.want(200, "GET", list, person("P999999"), ""); strings.Contains(out, `"namespace":"team-b"`) {
+		t.Errorf("without ?all the platform list shows only pending namespaces: %s", out)
+	}
+	if out := e.want(200, "GET", list+"?all=true", person("P999999"), ""); !strings.Contains(out, `"namespace":"team-b"`) {
+		t.Errorf("platform ?all=true must show team-b's published server: %s", out)
+	}
+	if out := e.want(200, "GET", list+"?all=true", person("A555555"), ""); strings.Contains(out, `"namespace":"team-b"`) {
+		t.Errorf("non-platform ?all=true must stay own teams: %s", out)
+	}
+	if out := e.want(200, "GET", list+"?all=true", person("B444444"), ""); !strings.Contains(out, `"namespace":"team-b"`) {
+		t.Errorf("owner still sees own team: %s", out)
+	}
+	e.srv.operatorTeam = ""
+	if out := e.want(200, "GET", list+"?all=true", person("P999999"), ""); strings.Contains(out, `"namespace":"team-b"`) {
+		t.Errorf("unset platform team: nobody gets ?all=true: %s", out)
+	}
+}

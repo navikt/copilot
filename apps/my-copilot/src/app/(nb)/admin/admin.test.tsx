@@ -12,6 +12,7 @@ import AdminLayout from "./layout";
 import AdminPage from "./page";
 import CostPage from "./kostnad/page";
 import MonthlyOwnerDraftPage from "./kostnad/manedsutkast/page";
+import BudgetPage from "./budsjett/page";
 
 describe("/admin", () => {
   const group = "11111111-2222-3333-4444-555555555555";
@@ -23,11 +24,12 @@ describe("/admin", () => {
     vi.stubEnv("DEV_USER_GROUPS", "other");
   });
 
-  it("gives a non-admin 404 in the layout, the index and /admin/kostnad", async () => {
+  it("gives a non-admin 404 in the layout, the index, /admin/kostnad and /admin/budsjett", async () => {
     await expect(AdminLayout({ children: null })).rejects.toThrow("NEXT_NOT_FOUND");
     await expect(AdminPage()).rejects.toThrow("NEXT_NOT_FOUND");
     await expect(CostPage()).rejects.toThrow("NEXT_NOT_FOUND");
     await expect(MonthlyOwnerDraftPage()).rejects.toThrow("NEXT_NOT_FOUND");
+    await expect(BudgetPage()).rejects.toThrow("NEXT_NOT_FOUND");
   });
 
   it("lets an admin through the layout", async () => {
