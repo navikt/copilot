@@ -3,6 +3,7 @@ package admin
 import (
 	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/navikt/copilot/apps/copilot-api/internal/api/httpx"
@@ -18,37 +19,57 @@ type seatCount struct {
 	Suppressed bool `json:"suppressed"`
 }
 
+const minSmallGroup = 5
+
 func reportSeatCounts(counts seatcleanup.Counts) map[string]seatCount {
-	result := make(map[string]seatCount, 5)
-	var total, suppressed, smallestVisibleCount int
-	var smallestVisibleClass string
-	for _, class := range []struct {
+	classes := []struct {
 		name  string
 		count int
 	}{
 		{"active", counts.Active}, {"stale", counts.Stale}, {"never_used", counts.NeverUsed}, {"unknown", counts.Unknown},
-	} {
-		n := class.count
-		total += n
-		count := suppressSmallCount(n)
-		result[class.name] = seatCount{Count: count, Suppressed: count == nil}
-		if count == nil {
-			suppressed++
-		} else if n > 0 && (smallestVisibleCount == 0 || n < smallestVisibleCount) {
-			smallestVisibleClass, smallestVisibleCount = class.name, n
-		}
 	}
-	// Billing publishes the total, so a single hidden count can be recovered by subtraction.
-	if suppressed == 1 {
-		if smallestVisibleClass != "" {
-			result[smallestVisibleClass] = seatCount{Suppressed: true}
-		} else {
-			for class := range result {
-				result[class] = seatCount{Suppressed: true}
+	total, small := 0, false
+	for _, c := range classes {
+		total += c.count
+		small = small || suppressSmallCount(c.count) == nil
+	}
+	// Billing publishes the total, so the hidden classes must together hold at
+	// least two classes and minSmallGroup seats, or a hidden count can be derived.
+	hidden := map[string]bool{}
+	if small {
+		order := slices.Clone(classes)
+		slices.SortStableFunc(order, func(a, b struct {
+			name  string
+			count int
+		}) int {
+			return a.count - b.count
+		})
+		sum := 0
+		for _, c := range order {
+			if c.count == 0 {
+				continue
+			}
+			if len(hidden) >= 2 && sum >= minSmallGroup {
+				break
+			}
+			hidden[c.name], sum = true, sum+c.count
+		}
+		if len(hidden) < 2 || sum < minSmallGroup {
+			for _, c := range classes {
+				hidden[c.name] = true
 			}
 		}
 	}
-	if suppressed > 0 {
+	result := make(map[string]seatCount, len(classes)+1)
+	for _, c := range classes {
+		if hidden[c.name] {
+			result[c.name] = seatCount{Suppressed: true}
+		} else {
+			n := c.count
+			result[c.name] = seatCount{Count: &n}
+		}
+	}
+	if len(hidden) > 0 {
 		result["total"] = seatCount{Suppressed: true}
 	} else {
 		result["total"] = seatCount{Count: &total}
