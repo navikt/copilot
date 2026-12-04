@@ -15,7 +15,16 @@ import (
 	"github.com/navikt/copilot/fleet-control/internal/store"
 )
 
-const idempotencyHeader = "Idempotency-Key"
+const (
+	idempotencyHeader = "Idempotency-Key"
+	// The my-copilot adapter rebuilds the PUT body from current state, so the body hash
+	// alone would change between retries. It sends a hash of the original client request.
+	requestHashHeader = "Idempotency-Request-Hash"
+	// Answer from a stored key or refuse; never write. For retries with an expired handle.
+	replayOnlyHeader = "Idempotency-Replay-Only"
+)
+
+var requestHashPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 var idempotencyKeyPattern = regexp.MustCompile(`^[A-Za-z0-9._~-]{1,128}$`)
 
@@ -25,8 +34,12 @@ var errIdempotencyDB = errors.New("idempotency store unavailable")
 type serverIdempotency struct {
 	scope    [5]string
 	bodyHash string
-	response idempotencyResponse
-	replayed bool
+	// requestHash is attested by the caller, within its own scope: a wrong value can only
+	// replay that caller's own earlier answer.
+	requestHash string
+	replayOnly  bool
+	response    idempotencyResponse
+	replayed    bool
 }
 
 type idempotencyResponse struct {
@@ -47,17 +60,33 @@ func badIdempotencyKey(msg string) *statusError {
 
 func readIdempotency(r *http.Request, c caller, status int) (*serverIdempotency, error) {
 	keys, present := r.Header[idempotencyHeader]
+	hashes, hashed := r.Header[requestHashHeader]
+	only, replayOnly := r.Header[replayOnlyHeader]
 	if !present {
+		if hashed || replayOnly {
+			return nil, badIdempotencyKey(requestHashHeader + " and " + replayOnlyHeader + " need an Idempotency-Key")
+		}
 		return nil, nil
 	}
 	if len(keys) != 1 || !idempotencyKeyPattern.MatchString(keys[0]) {
 		return nil, badIdempotencyKey("Idempotency-Key must have one value of 1 to 128 characters from A-Z, a-z, 0-9, or ._~-")
 	}
+	if hashed && (len(hashes) != 1 || !requestHashPattern.MatchString(hashes[0])) {
+		return nil, badIdempotencyKey(requestHashHeader + " must have one value of 64 lowercase hex characters")
+	}
+	if replayOnly && (!hashed || len(only) != 1 || only[0] != "true") {
+		return nil, badIdempotencyKey(replayOnlyHeader + ` must be "true" and needs ` + requestHashHeader)
+	}
 	request, _ := r.Context().Value(apisRequestKey{}).(apisRequest)
-	return &serverIdempotency{
-		scope:    [5]string{request.environment, c.Oid, r.Method, r.URL.Path, keys[0]},
-		response: idempotencyResponse{status: status},
-	}, nil
+	i := &serverIdempotency{
+		scope:      [5]string{request.environment, c.Oid, r.Method, r.URL.Path, keys[0]},
+		replayOnly: replayOnly,
+		response:   idempotencyResponse{status: status},
+	}
+	if hashed {
+		i.requestHash = hashes[0]
+	}
+	return i, nil
 }
 
 func (i *serverIdempotency) lock(ctx context.Context, tx pgx.Tx) error {
@@ -79,10 +108,11 @@ type idempotencyDB interface {
 func (i *serverIdempotency) lookup(ctx context.Context, db idempotencyDB, locked bool) (bool, error) {
 	args := []any{i.scope[0], i.scope[1], i.scope[2], i.scope[3], i.scope[4]}
 	var hash string
+	var stored *string
 	var live bool
 	var response idempotencyResponse
-	fields := `body_hash, expires_at > clock_timestamp()`
-	dest := []any{&hash, &live}
+	fields := `body_hash, request_hash, expires_at > clock_timestamp()`
+	dest := []any{&hash, &stored, &live}
 	if locked {
 		fields += `, status, response, etag`
 		dest = append(dest, &response.status, &response.body, &response.etag)
@@ -100,7 +130,10 @@ func (i *serverIdempotency) lookup(ctx context.Context, db idempotencyDB, locked
 			}
 		}
 		return false, nil
-	case hash != i.bodyHash:
+	case i.replayOnly && stored == nil:
+		// A row from before request_hash cannot be matched without the decoded body.
+		return false, nil
+	case !i.matches(hash, stored):
 		return false, badIdempotencyKey("Idempotency-Key was already used with a different request body")
 	}
 	if locked {
@@ -109,11 +142,19 @@ func (i *serverIdempotency) lookup(ctx context.Context, db idempotencyDB, locked
 	return locked, nil
 }
 
+// matches compares the caller's own request hash when both sides have one, else the controller body hash.
+func (i *serverIdempotency) matches(bodyHash string, requestHash *string) bool {
+	if i.requestHash != "" && requestHash != nil {
+		return *requestHash == i.requestHash
+	}
+	return bodyHash == i.bodyHash
+}
+
 func (i *serverIdempotency) insert(ctx context.Context, tx pgx.Tx, response idempotencyResponse) error {
-	const query = `INSERT INTO idempotency_keys (environment, actor_oid, method, path, key, body_hash, status, response, etag)
-		VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9)`
+	const query = `INSERT INTO idempotency_keys (environment, actor_oid, method, path, key, body_hash, status, response, etag, request_hash)
+		VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, ''))`
 	if _, err := tx.Exec(ctx, query, i.scope[0], i.scope[1], i.scope[2], i.scope[3], i.scope[4], i.bodyHash,
-		response.status, response.body, response.etag); err != nil {
+		response.status, response.body, response.etag, i.requestHash); err != nil {
 		return errIdempotencyDB
 	}
 	// Another scope may already be replacing an expired row.
@@ -144,6 +185,9 @@ func (d *DB) submitIdempotent(ctx context.Context, i *serverIdempotency, ns, nam
 		if found || err != nil {
 			i.replayed = found
 			return err
+		}
+		if i.replayOnly {
+			return stErr(http.StatusConflict, ReasonStaleResourceVersion, "no stored answer for this Idempotency-Key; read the resource again")
 		}
 		mark := store.PendingAudit.Mark(tx.Conn())
 		sp, err := tx.Begin(ctx)

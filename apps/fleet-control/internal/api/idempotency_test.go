@@ -552,3 +552,108 @@ func TestRealPostgresIdempotencyLifetimeStartsAfterLockWait(t *testing.T) {
 		t.Fatalf("expires_at %v counts the lock wait inside the 24 hours (start %v)", expires, start)
 	}
 }
+
+var (
+	idemHashA = strings.Repeat("a", 64)
+	idemHashB = strings.Repeat("b", 64)
+)
+
+func idemHashed(h http.Handler, method, path, token, body, hash string, replayOnly bool, extra ...string) *httptest.ResponseRecorder {
+	r := idemRequest(method, path, token, body, idemKey)
+	if hash != "" {
+		r.Header.Set(requestHashHeader, hash)
+	}
+	if replayOnly {
+		r.Header.Set(replayOnlyHeader, "true")
+	}
+	for i := 0; i+1 < len(extra); i += 2 {
+		r.Header.Set(extra[i], extra[i+1])
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w
+}
+
+// A retry rebuilds the controller body from current state; the caller's request hash decides the match.
+func TestRealPostgresIdempotencyRequestHash(t *testing.T) {
+	e := newApisEnv(t)
+	h := idemHandler(t, e.srv, apisTeams)
+	actor := person("A111111")
+	created := idemCall(h, "POST", idemCollection, actor, serverJSON("team-a", "svc", "", "one"))
+	idemStatus(t, created, 201, "")
+	rv := decodeServer(t, created.Body.String()).Metadata.ResourceVersion
+	first := idemHashed(h, "PUT", idemPath, actor, serverJSON("team-a", "svc", rv, "two"), idemHashA, false)
+	idemStatus(t, first, 200, "")
+	rv2 := decodeServer(t, first.Body.String()).Metadata.ResourceVersion
+	idemStatus(t, idemCall(h, "PUT", idemPath, actor, serverJSON("team-a", "svc", rv2, "three")), 200, "")
+
+	// Same request hash, controller body changed by the intervening edit.
+	changed := serverJSON("team-a", "svc", rv2, "three")
+	idemReplay(t, first, idemHashed(h, "PUT", idemPath, actor, changed, idemHashA, false))
+	idemBadKey(t, idemHashed(h, "PUT", idemPath, actor, changed, idemHashB, false))
+	// Without the header the controller body hash decides, and it differs.
+	idemBadKey(t, idemCall(h, "PUT", idemPath, actor, changed, idemKey))
+	idemCount(t, e.db, `SELECT count(*) FROM audit_events`, 3)
+}
+
+func TestRealPostgresIdempotencyReplayOnly(t *testing.T) {
+	e := newApisEnv(t)
+	h := idemHandler(t, e.srv, apisTeams)
+	actor := person("A111111")
+	created := idemCall(h, "POST", idemCollection, actor, serverJSON("team-a", "svc", "", "one"))
+	idemStatus(t, created, 201, "")
+	rv := decodeServer(t, created.Body.String()).Metadata.ResourceVersion
+	first := idemHashed(h, "PUT", idemPath, actor, serverJSON("team-a", "svc", rv, "two"), idemHashA, false)
+	idemStatus(t, first, 200, "")
+	audit := func() { idemCount(t, e.db, `SELECT count(*) FROM audit_events`, 2) }
+	replay := func(token, hash string) *httptest.ResponseRecorder {
+		return idemHashed(h, "PUT", idemPath, token, "{}", hash, true)
+	}
+
+	idemReplay(t, first, replay(actor, idemHashA))
+	idemBadKey(t, replay(actor, idemHashB))
+	idemStatus(t, replay(person("A222222"), idemHashA), 409, ReasonStaleResourceVersion)
+	idemStatus(t, idemHashed(h, "PUT", idemPath, actor, "{}", idemHashA, true, idempotencyHeader, "unknown"), 409, ReasonStaleResourceVersion)
+	idemBadKey(t, idemHashed(h, "POST", idemCollection, actor, "{}", idemHashA, true))
+	idemBadKey(t, idemHashed(h, "POST", idemCollection, actor, serverJSON("team-a", "other", "", "one"), idemHashA, false))
+	idemCount(t, e.db, `SELECT count(*) FROM servers`, 1)
+	// Not a member of the team: refused before any lookup.
+	if w := replay(person("A333333"), idemHashA); w.Code < 400 || w.Header().Get("Idempotency-Replayed") != "" {
+		t.Fatalf("outsider got %d %s", w.Code, w.Body)
+	}
+
+	// An older row without request_hash cannot be matched: fail closed, never write.
+	idemExec(t, e.db, `UPDATE idempotency_keys SET request_hash = NULL`)
+	idemStatus(t, replay(actor, idemHashA), 409, ReasonStaleResourceVersion)
+
+	// Past the TTL the row is gone, so there is nothing to replay.
+	idemExec(t, e.db, `UPDATE idempotency_keys SET request_hash = $1, expires_at = now()`, idemHashA)
+	idemStatus(t, replay(actor, idemHashA), 409, ReasonStaleResourceVersion)
+	audit()
+	idemCount(t, e.db, `SELECT count(*) FROM server_versions`, 2)
+
+	for _, tc := range []struct {
+		name    string
+		headers []string
+	}{
+		{"hash without key", nil},
+		{"bad hash", []string{requestHashHeader, "ABC"}},
+		{"replay-only without hash", []string{replayOnlyHeader, "true"}},
+		{"replay-only value", []string{requestHashHeader, idemHashA, replayOnlyHeader, "yes"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := idemRequest("PUT", idemPath, actor, "{}")
+			if tc.name != "hash without key" {
+				r.Header.Set(idempotencyHeader, idemKey)
+			} else {
+				r.Header.Set(requestHashHeader, idemHashA)
+			}
+			for i := 0; i+1 < len(tc.headers); i += 2 {
+				r.Header.Set(tc.headers[i], tc.headers[i+1])
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			idemBadKey(t, w)
+		})
+	}
+}

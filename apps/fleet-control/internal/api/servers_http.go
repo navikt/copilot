@@ -182,6 +182,13 @@ func (s *server) submitServerHTTP(w http.ResponseWriter, r *http.Request, c call
 	if err != nil {
 		return err
 	}
+	if idem != nil && create && idem.requestHash != "" {
+		// A POST names the resource in the body, so only the receiver's own body hash can bind it.
+		return badIdempotencyKey(requestHashHeader + " applies to PUT only")
+	}
+	if idem != nil && idem.replayOnly {
+		return writeIdempotent(w, idem, db.submitIdempotent(r.Context(), idem, ns, name, nil))
+	}
 	in, err := decodeResource[MCPServerSpec](w, r, "MCPServer", ns, name)
 	if err != nil {
 		return err
@@ -203,8 +210,8 @@ func (s *server) submitServerHTTP(w http.ResponseWriter, r *http.Request, c call
 		return err
 	}
 	auto, err := db.submitServer(r.Context(), c, in.Metadata, spec, sv, create, s.devPublish, idem)
-	if idem != nil && idem.replayed {
-		w.Header().Set("Idempotency-Replayed", "true")
+	if idem != nil && (idem.replayed || err != nil) {
+		return writeIdempotent(w, idem, err)
 	}
 	if err != nil {
 		return err
@@ -213,11 +220,21 @@ func (s *server) submitServerHTTP(w http.ResponseWriter, r *http.Request, c call
 		s.notifyServer(r.Context(), db, "auto", ns, name, "owner", auto...)
 	}
 	if idem != nil {
-		w.Header().Set("ETag", idem.response.etag)
-		writeObject(w, idem.response.status, json.RawMessage(idem.response.body))
-		return nil
+		return writeIdempotent(w, idem, nil)
 	}
 	return writeServer(r.Context(), w, db, ns, name, status)
+}
+
+func writeIdempotent(w http.ResponseWriter, idem *serverIdempotency, err error) error {
+	if idem.replayed {
+		w.Header().Set("Idempotency-Replayed", "true")
+	}
+	if err != nil {
+		return err
+	}
+	w.Header().Set("ETag", idem.response.etag)
+	writeObject(w, idem.response.status, json.RawMessage(idem.response.body))
+	return nil
 }
 
 func (s *server) approveServer(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {

@@ -3,7 +3,7 @@ import { API, FleetControlError, fleetStatusError, type MCPServer, type Registry
 import { isName, isSameOrigin } from "@/lib/fleet-names";
 import { isRegistryOnly, mergeHeld, newLoopback } from "@/lib/fleet-wizard";
 import { BodyTooLarge, MAX_BODY_BYTES, readCapped } from "@/lib/read-capped";
-import { issueCursor, issueHandle, openCursor, readKeys, verifyHandle } from "./codec";
+import { issueCursor, issueHandle, openCursor, readHandle, readKeys } from "./codec";
 import { readEnvelope, type Answer } from "./envelope";
 import { environments, isEnvironment, targetFor, type Environment } from "./env";
 import { FleetV1Error, mapControllerError, unavailable } from "./errors";
@@ -43,7 +43,18 @@ function parseEnvironment(value: unknown): Environment {
   return value;
 }
 
-type Call = (path: string, write?: { method: "POST" | "PUT"; body: string; key: string | null }) => Promise<unknown>;
+type Mutation = {
+  method: "POST" | "PUT";
+  body: string;
+  key: string | null;
+  /** Hash of the client's own request, so a retry matches although the rebuilt controller body differs. */
+  requestHash?: string;
+  /** Answer from a stored key or refuse; never write. */
+  replayOnly?: boolean;
+};
+/** A replay-only probe the controller answered with no stored key: not an answer, and no write was sent. */
+class ReplayMiss extends Error {}
+type Call = (path: string, write?: Mutation) => Promise<unknown>;
 
 async function dispatch<T>(ctx: Context, env: Environment, write: boolean, run: (call: Call) => Promise<T>) {
   const { url, audience, unauthenticated, remote } = targetFor(env, ctx.localUrl);
@@ -65,7 +76,7 @@ async function dispatch<T>(ctx: Context, env: Environment, write: boolean, run: 
         }
         return run(async (path, mutation) => {
           signal.throwIfAborted();
-          if (mutation) sent = true;
+          if (mutation && !mutation.replayOnly) sent = true;
           let ok = false;
           try {
             const response = await fetch(`${url}${path}`, {
@@ -76,6 +87,9 @@ async function dispatch<T>(ctx: Context, env: Environment, write: boolean, run: 
                     ...headers,
                     "Content-Type": "application/json",
                     ...(mutation.key !== null && { "Idempotency-Key": mutation.key }),
+                    ...(mutation.key !== null &&
+                      mutation.requestHash && { "Idempotency-Request-Hash": mutation.requestHash }),
+                    ...(mutation.key !== null && mutation.replayOnly && { "Idempotency-Replay-Only": "true" }),
                   }
                 : headers,
               cache: "no-store",
@@ -83,6 +97,14 @@ async function dispatch<T>(ctx: Context, env: Environment, write: boolean, run: 
               signal,
             });
             ok = response.ok;
+            if (
+              mutation?.replayOnly &&
+              response.status === 409 &&
+              response.headers.get("Idempotency-Replayed") !== "true"
+            ) {
+              void response.body?.cancel().catch(() => {});
+              throw new ReplayMiss();
+            }
             if (!mutation && (response.status === 403 || response.status === 404)) {
               void response.body?.cancel().catch(() => {});
               throw response.status === 404 ? notFound() : unavailable();
@@ -97,6 +119,7 @@ async function dispatch<T>(ctx: Context, env: Environment, write: boolean, run: 
             if (!response.ok) throw fleetStatusError(response.status, data);
             return data;
           } catch (error) {
+            if (error instanceof ReplayMiss) throw error;
             if (error instanceof BodyTooLarge) {
               if (ok && mutation) throw writeOutcomeUnknown();
               // The controller cuts list pages at item boundaries, but sends an oversized item alone.
@@ -108,7 +131,7 @@ async function dispatch<T>(ctx: Context, env: Environment, write: boolean, run: 
               throw !mutation && mapped.code === "not_found" ? unavailable() : mapped;
             }
             if (error instanceof FleetV1Error) throw error;
-            throw mutation ? writeOutcomeUnknown() : unavailable();
+            throw mutation && !mutation.replayOnly ? writeOutcomeUnknown() : unavailable();
           }
         });
       })(),
@@ -261,6 +284,18 @@ async function read(request: Request, ctx: Context, resource?: { team: string; n
   return readEnvelope(answers, !!resource);
 }
 
+/** JSON with sorted keys, so the order of the client's properties does not change the request hash. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map((v) => canonical(v ?? null)).join(",")}]`;
+  if (jsonObject(value))
+    return `{${Object.keys(value)
+      .sort()
+      .filter((k) => value[k] !== undefined)
+      .map((k) => `${JSON.stringify(k)}:${canonical(value[k])}`)
+      .join(",")}}`;
+  return JSON.stringify(value) ?? "null";
+}
+
 async function write(request: Request, ctx: Context, resource?: { team: string; name: string }) {
   if (!isSameOrigin(request.headers)) throw new FleetV1Error(403, "forbidden");
   const key = request.headers.get("Idempotency-Key");
@@ -283,9 +318,38 @@ async function write(request: Request, ctx: Context, resource?: { team: string; 
   }
   const spec = body.spec as NonNullable<MCPServer["spec"]>;
   if (resource && !ctx.keys) throw unavailable();
-  const rev = resource ? verifyHandle(ctx.keys, body.precondition, editScope(env, team, name), ctx.sub) : undefined;
+  const handle = resource ? readHandle(ctx.keys, body.precondition, editScope(env, team, name), ctx.sub) : undefined;
+  const rev = handle?.rev;
+  const stale = () => new FleetV1Error(409, "stale_precondition");
+  if (handle?.expired() && key === null) throw stale();
   const path = resource ? `${teamCollection(team)}/${name}` : teamCollection(team);
+  const finish = (s: MCPServer) => {
+    // A successful write has already passed this controller's owner check.
+    const envelope = readEnvelope([{ environment: env, state: "ok", items: [view(ctx, env, s, [team])] }], true);
+    if (Buffer.byteLength(JSON.stringify(envelope.body)) > MAX_BODY_BYTES) throw writeOutcomeUnknown();
+    return { ...envelope, status: resource ? 200 : 201 };
+  };
+  // Hashed before the spec is merged with held state, so the same client request gives the same hash.
+  const requestHash = key !== null && resource ? sha256(canonical([env, team, name, rev, spec])) : undefined;
   return dispatch(ctx, env, true, async (call) => {
+    if (requestHash) {
+      // A stored answer for this exact key comes before any state-dependent work, with a live handle too.
+      // A miss continues; a stored answer, a stored failure (409 included) or a 400 key mismatch is final.
+      try {
+        return finish(
+          server(
+            await call(path, { method: "PUT", key, body: "{}", requestHash, replayOnly: true }),
+            env,
+            { team, name },
+            writeOutcomeUnknown
+          )
+        );
+      } catch (error) {
+        if (!(error instanceof ReplayMiss)) throw error;
+      }
+    }
+    // An expired handle never authorises a write, however long the reads before it took.
+    if (handle?.expired()) throw stale();
     const metadata: Partial<MCPServer["metadata"]> = { namespace: team, name };
     let held: RegistryEntry | undefined;
     if (resource) {
@@ -304,16 +368,15 @@ async function write(request: Request, ctx: Context, resource?: { team: string; 
     }
     const body = JSON.stringify({ apiVersion: "fleet.nav.no/v1alpha1", kind, metadata, spec });
     if (Buffer.byteLength(body) > MAX_BODY_BYTES) throw new FleetV1Error(413, "request_too_large");
-    const s = server(
-      await call(path, { method: resource ? "PUT" : "POST", key, body }),
-      env,
-      { team, name },
-      writeOutcomeUnknown
+    if (handle?.expired()) throw stale();
+    return finish(
+      server(
+        await call(path, { method: resource ? "PUT" : "POST", key, body, requestHash }),
+        env,
+        { team, name },
+        writeOutcomeUnknown
+      )
     );
-    // A successful write has already passed this controller's owner check.
-    const envelope = readEnvelope([{ environment: env, state: "ok", items: [view(ctx, env, s, [team])] }], true);
-    if (Buffer.byteLength(JSON.stringify(envelope.body)) > MAX_BODY_BYTES) throw writeOutcomeUnknown();
-    return { ...envelope, status: resource ? 200 : 201 };
   });
 }
 

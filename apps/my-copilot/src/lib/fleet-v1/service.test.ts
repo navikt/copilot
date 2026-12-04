@@ -141,6 +141,12 @@ describe.each(["prod-gcp", "dev-gcp"] as const)("with %s local", (cluster) => {
       "forbidden"
     );
     expect(fake.exchanges).toEqual([]);
+    await error(
+      await create(mutation("POST", { environment: cluster }, undefined, "http://example.test")),
+      403,
+      "forbidden"
+    );
+    expect(fake.exchanges).toEqual([]);
   });
 
   it("disables v1 handlers and proxy when FLEET_CONTROL_URL is unset", async () => {
@@ -216,6 +222,129 @@ describe.each(["prod-gcp", "dev-gcp"] as const)("with %s local", (cluster) => {
       "stale_precondition"
     );
     expect(fake.exchanges).toEqual([]);
+  });
+
+  describe("keyed PUT retry", () => {
+    const puts = () => fake.calls.filter((c) => c.method === "PUT");
+    const writes = () => puts().filter((c) => !new Headers(c.init?.headers).has("Idempotency-Replay-Only"));
+    const put = async (extra: object, key = "retry-1", pre?: string) =>
+      replace(mutation("PUT", { environment: cluster, spec, precondition: pre, ...extra }, key), context());
+
+    it("replays the original answer after an expired handle and an intervening edit, without a read or a write", async () => {
+      vi.useFakeTimers();
+      const precondition = await handle();
+      const first = await put({}, "retry-1", precondition);
+      expect(first.status).toBe(200);
+      const original = await first.json();
+      const savedSpec = original.items[0].data.spec;
+      expect(savedSpec.readme).toBe(spec.readme);
+      fake.local.servers[0].metadata.resourceVersion = "edited-meanwhile";
+      Object.assign(fake.local.servers[0].spec, { readme: "edited meanwhile" });
+      vi.setSystemTime(Date.now() + 900_000);
+      fake.calls.length = 0;
+      const replay = await put({}, "retry-1", precondition);
+      expect(replay.status).toBe(200);
+      expect((await replay.json()).items[0].data.spec).toEqual(savedSpec);
+      expect(fake.calls.map((c) => c.method)).toEqual(["PUT"]);
+      const headers = new Headers(fake.calls[0].init?.headers);
+      expect(headers.get("Idempotency-Replay-Only")).toBe("true");
+      expect(headers.get("Idempotency-Request-Hash")).toMatch(/^[0-9a-f]{64}$/);
+      expect(fake.calls[0].init?.body).toBe("{}");
+    });
+
+    it("answers a live-handle retry from the stored key before any state-dependent step", async () => {
+      const precondition = await handle();
+      await put({}, "retry-1", precondition);
+      fake.local.servers[0].metadata.resourceVersion = "edited-meanwhile";
+      fake.calls.length = 0;
+      expect((await put({}, "retry-1", precondition)).status).toBe(200);
+      expect(fake.calls.map((c) => c.method)).toEqual(["PUT"]);
+      expect(writes()).toHaveLength(0);
+    });
+
+    it("returns a stored 409 as final, with no read and no second write", async () => {
+      const precondition = await handle();
+      fake.local.servers[0].metadata.resourceVersion = "edited-before-write";
+      await error(await put({}, "retry-1", precondition), 409, "stale_precondition");
+      fake.calls.length = 0;
+      await error(await put({}, "retry-1", precondition), 409, "stale_precondition");
+      expect(fake.calls.map((c) => c.method)).toEqual(["PUT"]);
+    });
+
+    it("does not call a failed replay probe a lost write", async () => {
+      const precondition = await handle();
+      const original = fake.fetch.getMockImplementation()!;
+      fake.fetch.mockImplementation(async (input, init) => {
+        if (new Headers(init?.headers).has("Idempotency-Replay-Only")) throw new TypeError("connection refused");
+        return original(input, init);
+      });
+      await error(await put({}, "retry-1", precondition), 503, "dependency_unavailable");
+    });
+
+    it("gives the idempotency-key cause for another request under the same key, and writes nothing", async () => {
+      const precondition = await handle();
+      await put({}, "retry-1", precondition);
+      fake.calls.length = 0;
+      const response = await put({ spec: { ...spec, readme: "other" } }, "retry-1", precondition);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({
+        error: { code: "invalid_request", causes: [{ field: "idempotency-key", code: "invalid_request" }] },
+      });
+      expect(writes()).toHaveLength(0);
+    });
+
+    it("treats reordered spec properties as the same request", async () => {
+      const precondition = await handle();
+      await put({}, "retry-1", precondition);
+      fake.calls.length = 0;
+      const reordered = { readme: spec.readme, dataCategory: spec.dataCategory };
+      expect((await put({ spec: reordered }, "retry-1", precondition)).status).toBe(200);
+      expect(writes()).toHaveLength(0);
+    });
+
+    it("maps a missing stored key to stale_precondition for an expired handle, with no write", async () => {
+      vi.useFakeTimers();
+      const precondition = await handle();
+      vi.setSystemTime(Date.now() + 900_000);
+      fake.calls.length = 0;
+      await error(await put({}, "retry-1", precondition), 409, "stale_precondition");
+      expect(fake.calls.map((c) => c.method)).toEqual(["PUT"]);
+      expect(writes()).toHaveLength(0);
+    });
+
+    it("refuses a write when the handle expires during the reads before it", async () => {
+      vi.useFakeTimers();
+      const precondition = await handle();
+      const original = fake.fetch.getMockImplementation()!;
+      fake.fetch.mockImplementation(async (input, init) => {
+        const response = await original(input, init);
+        if (init?.method === "GET" && new URL(input).pathname.endsWith("/svc")) vi.setSystemTime(Date.now() + 900_000);
+        return response;
+      });
+      await error(await put({}, "retry-1", precondition), 409, "stale_precondition");
+      expect(writes()).toHaveLength(0);
+    });
+
+    it("still refuses a foreign expired handle before any call", async () => {
+      vi.useFakeTimers();
+      const precondition = await handle();
+      vi.setSystemTime(Date.now() + 900_000);
+      fake.principal.oid = "someone-else";
+      fake.exchanges.length = 0;
+      await error(await put({}, "retry-1", precondition), 409, "action_scope_mismatch");
+      expect(fake.exchanges).toEqual([]);
+    });
+
+    it("sends no request hash without a key, and none on create", async () => {
+      const precondition = await handle();
+      await replace(mutation("PUT", { environment: cluster, spec, precondition }), context());
+      await create(mutation("POST", { environment: cluster, team: "team-a", name: "new", spec }, "k1"));
+      expect(
+        fake.calls
+          .filter((c) => c.method !== "GET")
+          .map((c) => new Headers(c.init?.headers).has("Idempotency-Request-Hash"))
+      ).toEqual([false, false]);
+    });
   });
 
   it("folds controller read 404 into notFound without error text", async () => {
@@ -661,7 +790,7 @@ describe.each(["prod-gcp", "dev-gcp"] as const)("with %s local", (cluster) => {
         const request = mutation(method, { environment: cluster, team: "team-a", name, spec, precondition }, "idem");
         const response = method === "PUT" ? await replace(request, context()) : await create(request);
         await error(response, 503, "write_outcome_unknown");
-        expect(fake.calls.map((call) => call.method)).toEqual(method === "PUT" ? ["GET", "PUT"] : ["POST"]);
+        expect(fake.calls.map((call) => call.method)).toEqual(method === "PUT" ? ["PUT", "GET", "PUT"] : ["POST"]);
         expect(fake.local.servers.find((s) => s.metadata.name === name)?.spec).toMatchObject(spec);
       }
     );
