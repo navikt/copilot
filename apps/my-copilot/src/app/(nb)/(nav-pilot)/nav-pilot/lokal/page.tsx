@@ -65,8 +65,8 @@ export default async function LokalIntro() {
           Med opencode kan hovedagenten i skyen delegere avgrensede oppgaver, som å opprette en testfil, til{" "}
           <code className={code}>local-worker</code>, en underagent som kjører på Macen din uten å bruke KI-kreditter.
           Med <code className={code}>nav-pilot alpha decide</code> stiller du den samme modellen et flervalgsspørsmål
-          fra en hook eller et skript. Spørsmålet og grunnlaget forlater ikke maskinen. Ved delegering ser hovedagenten
-          i skyen oppgaven den selv skrev, og det korte svaret fra den lokale modellen.
+          fra en hook eller et skript. Med oppsettet i denne guiden forlater spørsmålet og grunnlaget ikke maskinen. Ved
+          delegering ser hovedagenten i skyen oppgaven den selv skrev, og det korte svaret fra den lokale modellen.
         </BodyLong>
       </div>
       <BodyLong>

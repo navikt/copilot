@@ -29,7 +29,7 @@ Det er hele oppsettet. Krever Mac med Apple Silicon og 48 GB minne. Modellen tar
 
 ## Hva det er
 
-Den lokale modellen får oppgaver der beslutningen allerede er tatt: rename av et symbol på tvers av filer, eller et nytt felt som skal gjennom en mapper og alle call sites.
+Den lokale modellen får oppgaver der beslutningen allerede er tatt, for eksempel å gi en lokal variabel nytt navn i én fil.
 
 Vi har også kjørt den alene, uten hovedagent over seg. Den klarte en rename av 46 references i 10 filer i begge forsøkene, og prosjektet kompilerte alle gangene.
 
@@ -105,7 +105,7 @@ Alt dette er målt i lab: enkeltoppgaver, rent repo, ingen avbrytelser, ingen so
 
 ### Oppdatering 24. september: lengre kjøringer krevde flere vern
 
-Senere kjøringer avdekket rekker på 203 og 220 identiske verktøykall ved en minnegrense på 36 GB. Slike løkker oppsto omtrent én gang per elleve oppgaver. OptiQ fjerner ikke risikoen. Det er gjentakelsesvernet i nav-pilot som stopper løkka: som standard avslutter det turen etter fire identiske kall på rad med samme resultat, eller åtte identiske kall selv om resultatet endrer seg. Grensen kan ikke settes lavere enn to.
+Senere kjøringer avdekket rekker på 203 og 220 identiske verktøykall. OptiQ fjerner ikke risikoen. Gjentakelsesvernet i nav-pilot stopper løkka: Som standard avslutter det turen etter fire identiske kall på rad med samme resultat, eller åtte identiske kall selv om resultatet endrer seg.
 
 Serveren avslutter nå hvis genereringstråden krasjer, for eksempel ved Metal OOM. Neste sesjon får en konkret restart-melding i stedet for å koble seg til en prosess som svarer på porten, men aldri leverer et resultat.
 
