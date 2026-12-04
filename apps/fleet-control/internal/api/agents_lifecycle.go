@@ -111,37 +111,8 @@ func (d *DB) insertProfileGeneration(ctx context.Context, c caller, m ObjectMeta
 		if _, err := tx.Exec(ctx, `UPDATE agent_profile_resources SET pending_generation = $3 WHERE namespace = $1 AND name = $2`, ns, name, gen); err != nil {
 			return err
 		}
-		if row.Pending != nil {
-			if err := auditLapsedGrants(ctx, tx, c, ns, name, *row.Pending); err != nil {
-				return err
-			}
-		}
 		return auditV1(ctx, tx, c, "agent_profile_submitted", "AgentProfile", ns, name, &gen, map[string]any{"contentHash": hash, "grantHashes": grantHashes, "identityVerified": verified})
 	})
-}
-
-// The profile row lock serializes expiry attempts and replacements, so each grant is logged once.
-func auditLapsedGrants(ctx context.Context, tx pgx.Tx, c caller, ns, name string, gen int) error {
-	rows, err := tx.Query(ctx, `SELECT g.server, g.content_hash FROM agent_profile_grants g
-		WHERE g.namespace = $1 AND g.name = $2 AND g.generation = $3 AND g.revoked_at IS NULL
-		AND NOT EXISTS (SELECT 1 FROM audit_events a
-			WHERE a.resource_kind = 'AgentProfile' AND a.namespace = g.namespace AND a.name = g.name
-			AND a.generation = g.generation AND a.action = 'grant_lapsed' AND a.detail->>'server' = g.server)
-		ORDER BY g.server`, ns, name, gen)
-	if err != nil {
-		return err
-	}
-	type grant struct{ Server, Hash string }
-	grants, err := pgx.CollectRows(rows, pgx.RowToStructByPos[grant])
-	if err != nil {
-		return err
-	}
-	for _, g := range grants {
-		if err := auditV1(ctx, tx, c, "grant_lapsed", "AgentProfile", ns, name, &gen, map[string]any{"server": g.Server, "contentHash": g.Hash}); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // grantVisible is errV1NotFound unless the caller is in the profile's team
@@ -200,11 +171,9 @@ func (d *DB) grantProfile(ctx context.Context, c caller, ns, name string, gen in
 			return err
 		}
 		if !now.Before(g.pendingExpiresAt()) {
-			expired = true
-			if auditErr := auditLapsedGrants(ctx, tx, c, ns, name, gen); auditErr != nil {
-				return auditErr
-			}
+			// Commit only the audit row; the caller gets 410. Earlier grants lapse with the generation.
 			// Record the stored hash, never the caller's.
+			expired = true
 			return auditV1(ctx, tx, c, "approval_expired", "AgentProfile", ns, name, &gen, map[string]any{"outcome": "expired", "server": ref.key(), "contentHash": want, "expiresAt": g.pendingExpiresAt()})
 		}
 		switch {

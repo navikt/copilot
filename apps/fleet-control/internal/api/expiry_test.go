@@ -80,25 +80,7 @@ func TestRealPostgresProfilePartialGrantExpires(t *testing.T) {
 	}
 	other := decodeProfile(t, e.want(201, "POST", base, person("A111111"), profileJSON("aksel-studio", "other", "", "copilot/dolly=hent", "team-b/kodeverk=lookup")))
 	h, ho := hashes(old), hashes(other)
-	wantLapse := func(name, server, hash string) {
-		t.Helper()
-		var count int
-		var matches bool
-		if err := e.db.pool.QueryRow(t.Context(), `SELECT count(*), COALESCE(bool_and(generation = 1
-			AND detail->>'server' = $2 AND detail->>'contentHash' = $3), false)
-			FROM audit_events WHERE resource_kind = 'AgentProfile' AND namespace = 'aksel-studio'
-			AND name = $1 AND action = 'grant_lapsed'`, name, server, hash).Scan(&count, &matches); err != nil {
-			t.Fatal(err)
-		}
-		if count != 1 || !matches {
-			t.Fatalf("%s: want one grant_lapsed for generation 1 and server %s; got %d rows, details match: %t", name, server, count, matches)
-		}
-	}
 	e.want(200, "POST", base+"/old/approval", person(owner["team-b/kodeverk"]), grantBody(1, "team-b/kodeverk", h["team-b/kodeverk"]))
-	// Older grants can have no actor OID.
-	if _, err := e.db.pool.Exec(t.Context(), `UPDATE agent_profile_grants SET granted_by_oid = NULL WHERE namespace = 'aksel-studio' AND name = 'old'`); err != nil {
-		t.Fatal(err)
-	}
 	age(t, e, "agent_profile_generations", "old", 31*24*time.Hour)
 	age(t, e, "agent_profile_generations", "other", 29*24*time.Hour)
 
@@ -109,21 +91,14 @@ func TestRealPostgresProfilePartialGrantExpires(t *testing.T) {
 	if got := expiredAudits(t, e, "old"); got != 1 {
 		t.Fatalf("want one approval_expired audit row, got %d", got)
 	}
-	wantLapse("old", "team-b/kodeverk", h["team-b/kodeverk"])
-	e.wantReason(410, ReasonExpired, "POST", base+"/old/approval", person(owner["copilot/dolly"]), grantBody(1, "copilot/dolly", h["copilot/dolly"]))
-	wantLapse("old", "team-b/kodeverk", h["team-b/kodeverk"])
 	// Another profile inside its window still takes grants.
 	e.want(200, "POST", base+"/other/approval", person(owner["copilot/dolly"]), grantBody(1, "copilot/dolly", ho["copilot/dolly"]))
-	fresh := decodeProfile(t, e.want(200, "GET", base+"/other", person("A111111"), ""))
-	e.want(200, "PUT", base+"/other", person("A111111"), profileJSON("aksel-studio", "other", fresh.Metadata.ResourceVersion, "copilot/dolly=hent"))
-	wantLapse("other", "copilot/dolly", ho["copilot/dolly"])
 
 	cur := decodeProfile(t, e.want(200, "GET", base+"/old", person("A111111"), ""))
 	re := decodeProfile(t, e.want(200, "PUT", base+"/old", person("A111111"), profileJSON("aksel-studio", "old", cur.Metadata.ResourceVersion, "copilot/dolly=hent", "team-b/kodeverk=lookup")))
 	if re.Status.Pending == nil || re.Status.Pending.Generation != 2 {
 		t.Fatalf("resubmitting must make a new generation: %+v", re.Status.Pending)
 	}
-	wantLapse("old", "team-b/kodeverk", h["team-b/kodeverk"])
 	h = hashes(re)
 	e.want(200, "POST", base+"/old/approval", person(owner["team-b/kodeverk"]), grantBody(2, "team-b/kodeverk", h["team-b/kodeverk"]))
 	if _, err := e.db.pool.Exec(context.Background(), `UPDATE agent_profile_grants SET granted_at = granted_at - interval '10 days' WHERE name = 'old' AND generation = 2`); err != nil {
