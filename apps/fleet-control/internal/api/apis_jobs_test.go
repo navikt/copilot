@@ -210,6 +210,22 @@ func TestRealPostgresAgentJobClientMismatch(t *testing.T) {
 	e.want(401, "POST", nsBase+"team-a/agentjobs", delegated("B444444"), jobJSON("team-a", "first", ""))
 }
 
+// A profile whose identity was never verified binds no app (S1, #3406): the
+// published, approved, unexpired generation is still 401 on agentjobs.
+func TestRealPostgresAgentJobUnverifiedProfile(t *testing.T) {
+	e := newApisEnv(t)
+	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
+	base := nsBase + "team-a/agentjobs"
+	e.want(201, "POST", base, delegated("B444444"), jobJSON("team-a", "first", ""))
+	if _, err := e.db.pool.Exec(context.Background(), `UPDATE agent_profile_generations SET identity_verified_at = NULL`); err != nil {
+		t.Fatal(err)
+	}
+	e.want(401, "POST", base, delegated("B444444"), jobJSON("team-a", "second", ""))
+	e.want(401, "GET", base, delegated("B444444"), "")
+	e.want(401, "GET", base+"/first", delegated("B444444"), "")
+	e.want(401, "POST", base+"/first/termination", delegated("B444444"), `{"mode":"Cancel"}`)
+}
+
 // The status reads expiry by DB time, as enforcement does (#3077).
 func TestRealPostgresProfileStatusExpiredByDBTime(t *testing.T) {
 	e := newApisEnv(t)
