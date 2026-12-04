@@ -1051,6 +1051,32 @@ EOF
   while IFS= read -r opts; do [[ "$opts" == *" -Dorg.gradle.daemon=false"* ]]; done <"$SHIM/gradle-opts"
 }
 
+@test "kafka preflight: uses mise JDK 21 and rejects a wrong runtime or missing or wrong compiler" {
+  mkdir -p "$SHIM/jdk21/bin" "$SHIM/jdk27/bin" "$SHIM/jre21/bin"
+  printf '#!/bin/sh\necho '\''openjdk version "21.0.9"'\'' >&2\n' >"$SHIM/jdk21/bin/java"
+  printf '#!/bin/sh\necho '\''openjdk version "27"'\'' >&2\n' >"$SHIM/jdk27/bin/java"
+  printf '#!/bin/sh\necho "Picked up JAVA_TOOL_OPTIONS: -Xmx1g" >&2\necho javac 21.0.9\n' >"$SHIM/jdk21/bin/javac"
+  printf '#!/bin/sh\necho javac 27\n' >"$SHIM/jdk27/bin/javac"
+  cp "$SHIM/jdk21/bin/java" "$SHIM/jre21/bin/java"
+  printf '#!/bin/sh\n[ "$*" = "where java@21" ] && echo "%s/jdk21"\n' "$SHIM" >"$SHIM/mise"
+  printf '#!/bin/sh\necho "$JAVA_HOME|$(command -v java)" >"%s/java-used"\n' "$SHIM" >"$SHIM/gradle"
+  chmod +x "$SHIM"/jdk*/bin/java{,c} "$SHIM/jre21/bin/java" "$SHIM/mise" "$SHIM/gradle"
+  JAVA_HOME="$SHIM/jdk27" NAV_PILOT_JAVA_HOME= PATH="$SHIM:$PATH" run bash "$SCRIPT" --suite kafka --dry-run
+  grep -Fx "$SHIM/jdk21|$SHIM/jdk21/bin/java" "$SHIM/java-used"
+  rm "$SHIM/java-used"
+  NAV_PILOT_JAVA_HOME="$SHIM/jdk27" PATH="$SHIM:$PATH" run bash "$SCRIPT" --suite kafka --dry-run
+  [ "$status" -eq 2 ]
+  [[ "$output" == *'kafka needs JDK 21 (found: openjdk version "27")'* ]]
+  [ ! -e "$SHIM/java-used" ]
+  for compiler in "" "$SHIM/jdk27/bin/javac"; do
+    [[ -z "$compiler" ]] || cp "$compiler" "$SHIM/jre21/bin/javac"
+    NAV_PILOT_JAVA_HOME="$SHIM/jre21" PATH="$SHIM/jdk21/bin:$SHIM:$PATH" run bash "$SCRIPT" --suite kafka --dry-run
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"needs javac 21 in $SHIM/jre21 (a JRE is not enough)"* ]]
+    [ ! -e "$SHIM/java-used" ]
+  done
+}
+
 # Skills are off by default; --skills copies every skills/<name>/ with a
 # SKILL.md to .github/skills/<name>/ byte-for-byte, as a repo-scope install does.
 @test "skills: none by default, every repo skill with --skills" {
@@ -1107,11 +1133,28 @@ link_repo() {
   [[ "$output" == *"skill 'linkdir' is a symlink"* ]]
 }
 
-# OpenCode always loads every skill, so a selection is refused, not mislabelled.
-@test "skills: --suite kafka with --client opencode stops preflight" {
-  run bash "$SCRIPT" --suite kafka --client opencode --model gpt-6-luna --dry-run
+@test "skills: Kafka on OpenCode uses all config skills; explicit --skills is still refused" {
+  cat >"$SHIM/gradle" <<'EOF'
+#!/bin/bash
+for f in src/main/kotlin/no/nav/vedtak/*.kt; do
+  for good in "$GOLDEN_KAFKA_GOOD"/*/"$f"; do
+    cmp -s "$f" "$good" && exit 0
+  done
+done
+exit 1
+EOF
+  chmod +x "$SHIM/gradle"
+  GOLDEN_KAFKA_GOOD="$BATS_TEST_DIRNAME/golden-fixtures/kafka/controls/good" PATH="$SHIM:$PATH" \
+    run bash "$SCRIPT" --suite kafka --client opencode --model stub --dry-run --keep
+  dir="$(sed -n 's/.*transcripts kept in //p' <<<"$output")"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"skills: every skill, in the OpenCode config"* ]]
+  diff -r "$BATS_TEST_DIRNAME/../skills" "$dir/opencode-config/opencode/skills"
+  [ ! -e "$dir/template/.github/skills" ]
+  rm -rf "$dir"
+  run bash "$SCRIPT" --suite kafka --skills --client opencode --model stub --dry-run
   [ "$status" -eq 2 ]
-  [[ "$output" == *"do not work with --client opencode"* ]]
+  [[ "$output" == *"--skills is not supported with --client opencode"* ]]
 }
 
 # The kafka suite measures nav-pilot with the kafka skill (#3181), not

@@ -103,6 +103,9 @@ def rows(path):
 
 def summarise_run(txt):
     h = header(txt)
+    if h["suite"] == "kafka" and h.get("client") != "copilot":
+        raise SystemExit(f"{txt.name}: the kafka summary requires client: copilot (found {h.get('client')!r}); "
+                         "move this baseline under utenfor-oppsummering/")
     base = str(txt)[: -len(".txt")]
     n = int(h["repeats"])
     results = rows(Path(base + "-results.psv"))
@@ -192,10 +195,10 @@ def selftest():
     ok_usage = u.format(run=1, m="gpt-6-sol", e="low", nano=2_000_000_000) + u.format(run=2, m="gpt-6-sol", e="low", nano=4_000_000_000)
     attempts = "cr-tsx|1|0|pass|9|1000|true|\ncr-tsx|2|0|pass|9|3000|{c}|\n"
 
-    def run_with(usage, complete="true"):
+    def run_with(usage, complete="true", baseline_header=hdr):
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)
-            (d / "a.txt").write_text(hdr)
+            (d / "a.txt").write_text(baseline_header)
             (d / "a-results.psv").write_text(hdr + "rv4|1|pass|x|\nrv4|2|fail|x|y\ncr4|1|soft-pass|x|\n")
             (d / "a-attempts.psv").write_text(attempts.format(c=complete))
             (d / "a-usage.psv").write_text(usage)
@@ -238,6 +241,11 @@ def selftest():
         raise AssertionError("a run on another model than its header was accepted")
     except SystemExit as e:
         assert "usage rows say" in str(e), e
+    try:
+        run_with(ok_usage, baseline_header=hdr.replace("review", "kafka") + "# client: opencode\n")
+        raise AssertionError("an OpenCode kafka baseline was accepted")
+    except SystemExit as e:
+        assert "kafka summary requires client: copilot" in str(e), e
     print("benchmark-summary selftest passed")
 
 

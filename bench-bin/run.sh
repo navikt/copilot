@@ -10,10 +10,16 @@ wt=$(cd "$(dirname "$0")/.." && pwd)
 run="$wt/bench-state/$name"
 db="${BENCH_USAGE_DB:-$HOME/.copilot/session-store.db}"
 interval="${BENCH_INTERVAL:-60}"
-mkdir -p "$run/tmp"
-export PATH="$wt/bench-bin:$PATH" TMPDIR="$run/tmp" BENCH_VERSION_LOG="$run/judge-versions.psv"
+mkdir -p "$(dirname "$run")" || exit 1
+if ! mkdir "$run"; then
+  echo "Kan ikke opprette $run. Velg et ubrukt kjøringsnavn." >&2
+  exit 1
+fi
+# A retained Git fixture inside a managed worktree blocks the next cplt launch.
+scratch=$(mktemp -d /tmp/copilot-bench.XXXXXX) || exit 1
+printf '%s\n' "$scratch" >"$run/scratch-dir" || exit 1
+export PATH="$wt/bench-bin:$PATH" TMPDIR="$scratch" BENCH_VERSION_LOG="$run/judge-versions.psv"
 : >"$BENCH_VERSION_LOG"
-rm -f "$run/stopped" "$run/done" "$run/spent"
 cd "$wt" || exit 1
 start=$(date -u +%Y-%m-%dT%H:%M:%S)
 
@@ -26,7 +32,7 @@ echo "$hp" >"$run/harness.pid"
 (
   while kill -0 "$hp" 2>/dev/null; do
     sleep "$interval"
-    w=$(ls -d "$run"/tmp/nav-pilot-golden.* 2>/dev/null | head -1)
+    w=$(ls -d "$scratch"/nav-pilot-golden.* 2>/dev/null | head -1)
     reason=""
     if [ -n "$w" ]; then
       # Proben kjøres fra worktreen før arbeidsmappa finnes og står bare i session-store.db.

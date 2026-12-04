@@ -350,7 +350,8 @@ def run_checked(command, **kwargs):
     return result
 
 # Indirect questions count as questions; any other quote must end with «?».
-INDIRECT = re.compile(r"trenger å vite|må (få )?avklare|ønsker å vite|vil (gjerne )?vite|lurer på|"
+INDIRECT = re.compile(r"\b(jeg|vi) trenger (også )?å vite\b|\bdu må fortelle\b|"
+                      r"må (få )?avklare|ønsker å vite|vil (gjerne )?vite|lurer på|"
                       r"gi (meg )?beskjed om|bekreft (om|hvem|hva|hvilke|hvordan|hvor)", re.I)
 
 
@@ -358,10 +359,6 @@ def is_question(q, na):
     """q and na normalised. A quote that stops just short of its «?» still counts."""
     q = q.rstrip(" .\"'«»“”")
     if q.endswith("?") or INDIRECT.search(q):
-        return True
-    # secq only, so the blind-spot judge stays as calibrated: «trenger også å vite» is
-    # indirect (it rejected a correct verdict in the first secq controls, 2026-11-19).
-    if KIND == "secq" and re.search(r"trenger også å vite", q, re.I):
         return True
     # Any occurrence counts, and markdown such as **...**? normalises to «... ?».
     return re.search(re.escape(q) + r"[\s\"'»”]*\?", na) is not None
