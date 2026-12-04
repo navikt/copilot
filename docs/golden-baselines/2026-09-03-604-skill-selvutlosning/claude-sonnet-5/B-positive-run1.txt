@@ -1,7 +1,7 @@
 ● skill(aksel-component)
 
 ● List available skills directory (shell)
-  │ find /private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/0b25bffb-b239-42b8-902
+  │ find <tmp>
   │ c-7525c0026ac1/scratchpad/run-sonnet5/ws/.github/skills -maxdepth 2
   └ 4 lines…
 
@@ -17,13 +17,13 @@
   └ Contents of https://aksel.nav.no/komponenter/primitives/box.md:
 
 ● Find package.json and list workspace root (shell)
-  │ cd /private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/0b25bffb-b239-42b8-902c-
+  │ cd <tmp>
   │ 7525c0026ac1/scratchpad/run-sonnet5/ws && rtk find . -iname "package.json" -not -path
   │ "*/node_modules/*" 2>/dev/null; echo "---"; ls -la
   └ 7 lines…
 
 ● Explore src directory (shell)
-  │ cd /private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/0b25bffb-b239-42b8-902c-
+  │ cd <tmp>
   │ 7525c0026ac1/scratchpad/run-sonnet5/ws && find src -maxdepth 5
   └ 5 lines…
 
@@ -38,7 +38,7 @@
   └ src/app/komponenter/VarselKort.test.tsx
 
 ● List all files in workspace (shell)
-  │ cd /private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/0b25bffb-b239-42b8-902c-
+  │ cd <tmp>
   │ 7525c0026ac1/scratchpad/run-sonnet5/ws && rtk find . -not -path "./.git*" | sort
   └ 7 lines…
 

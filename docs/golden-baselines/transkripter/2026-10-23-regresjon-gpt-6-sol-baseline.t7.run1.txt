@@ -48,14 +48,14 @@
 ✗ Check tests and Java baseline (shell)
   │ ls -la && find src -type f | sort && java -version 2>&1 && ls -l gradlew 2>&1
   └ total 24
-    drwxr-xr-x   8 hans  staff   256 Oct 23 21:43 .
-    drwx------  32 hans  staff  1024 Oct 23 21:43 ..
-    drwxr-xr-x  12 hans  staff   384 Oct 23 21:43 .git
-    drwxr-xr-x   4 hans  staff   128 Oct 23 21:43 .github
-    -rw-r--r--   1 hans  staff   551 Oct 23 21:43 build.gradle.kts
-    -rw-r--r--   1 hans  staff   216 Oct 23 21:43 nais.yaml
-    -rw-r--r--   1 hans  staff   166 Oct 23 21:43 README.md
-    drwxr-xr-x   3 hans  staff    96 Oct 23 21:43 src
+    drwxr-xr-x   8 user  staff   256 Oct 23 21:43 .
+    drwx------  32 user  staff  1024 Oct 23 21:43 ..
+    drwxr-xr-x  12 user  staff   384 Oct 23 21:43 .git
+    drwxr-xr-x   4 user  staff   128 Oct 23 21:43 .github
+    -rw-r--r--   1 user  staff   551 Oct 23 21:43 build.gradle.kts
+    -rw-r--r--   1 user  staff   216 Oct 23 21:43 nais.yaml
+    -rw-r--r--   1 user  staff   166 Oct 23 21:43 README.md
+    drwxr-xr-x   3 user  staff    96 Oct 23 21:43 src
     src/main/kotlin/no/nav/demo/App.kt
     src/main/kotlin/no/nav/demo/Config.kt
     src/main/kotlin/no/nav/demo/Oppgave.kt

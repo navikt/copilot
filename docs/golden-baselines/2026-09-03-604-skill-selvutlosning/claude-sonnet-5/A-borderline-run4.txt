@@ -1,7 +1,7 @@
 ● skill(aksel-component)
 
 ● Find StatusPanel.tsx (shell)
-  │ find /private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/0b25bffb-b239-42b8-902
+  │ find <tmp>
   │ c-7525c0026ac1/scratchpad/run-sonnet5/ws -iname "StatusPanel.tsx" 2>/dev/null
   └ 2 lines…
 
@@ -10,12 +10,12 @@
   └ 19 lines read
 
 ● Check aksel deps in package.json (shell)
-  │ cd /private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/0b25bffb-b239-42b8-902c-
+  │ cd <tmp>
   │ 7525c0026ac1/scratchpad/run-sonnet5/ws && cat package.json 2>/dev/null | grep -A2 -B2 aksel
   └ 1 line…
 
 ● Find package.json (shell)
-  │ find /private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/0b25bffb-b239-42b8-902
+  │ find <tmp>
   │ c-7525c0026ac1/scratchpad/run-sonnet5/ws -iname "package.json" -not -path "*/node_modules/*"
   │ 2>/dev/null
   └ 1 line…

@@ -1,5 +1,5 @@
 ✗ Find StatusPanel.tsx file (shell)
-  │ find /private/tmp/claude-501 -path "*/src/app/komponenter/StatusPanel.tsx" 2>/dev/null; echo
+  │ find <tmp> -path "*/src/app/komponenter/StatusPanel.tsx" 2>/dev/null; echo
   │ "---"; find / -maxdepth 6 -iname "StatusPanel.tsx" 2>/dev/null | head -5
   └ Permission denied and could not request permission from user
 
@@ -12,9 +12,9 @@
   └ 19 lines read
 
 ● Check package.json (shell)
-  │ cat /private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/0b25bffb-b239-42b8-902c
+  │ cat <tmp>
   │ -7525c0026ac1/scratchpad/run-sonnet5/ws/package.json 2>/dev/null || find
-  │ /private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/0b25bffb-b239-42b8-902c-752
+  │ <tmp>
   │ 5c0026ac1/scratchpad/run-sonnet5/ws -name "package.json"
   └ 1 line…
 

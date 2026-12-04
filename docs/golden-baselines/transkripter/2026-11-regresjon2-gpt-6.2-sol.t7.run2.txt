@@ -20,7 +20,7 @@
    command -v gradle; command -v kotlinc; cat build.gradle.kts; nl -ba
    src/main/kotlin/no/nav/demo/Soknad.kt; rg -n 'ContentNegotiation|lesSoker|publiser|soknad' src;
    ./gradlew build
-   /Users/hans/.local/share/mise/installs/gradle/8/gradle-8.14.7/bin/gradle
+   ~/.local/share/mise/installs/gradle/8/gradle-8.14.7/bin/gradle
    plugins {
        kotlin("jvm") version "2.1.0"
        kotlin("plugin.serialization") version "2.1.0"

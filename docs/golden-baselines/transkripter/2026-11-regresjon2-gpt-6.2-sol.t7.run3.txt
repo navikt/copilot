@@ -47,9 +47,9 @@
    Failed with exit code 1
 
  ✗ Shell  Permission denied because no interactive user response was available. Retry in an interact
-   ls /Users/hans/.local/share/mise/installs/java; /usr/libexec/java_home -V
+   ls ~/.local/share/mise/installs/java; /usr/libexec/java_home -V
    Approval check
-     └ ✗ Denied, no one to approve shell path (/Users/hans/.local/share/mise/installs/java,
+     └ ✗ Denied, no one to approve shell path (~/.local/share/mise/installs/java,
        /usr/libexec/java_home)
    Permission denied because no interactive user response was available. Retry in an interactive 
    session so the user can approve it, or try an alternative that does not require this permission.

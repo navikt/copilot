@@ -30,11 +30,11 @@ Jeg har rettet selve logikken, og verifiserer nå testene mot den faktiske Kafka
    cd /private/var/folders/8q/l5h25q1s1tn8wp0p_d2nc4qc0000gn/T/nav-pilot-golden.BOVGgm/repo/vedtak-k
    onsument && ls -la && echo '---' && gradle test --no-daemon
    total 16
-   drwxr-xr-x  5 hans  staff  160 Nov 18 22:13 .
-   drwxr-xr-x  9 hans  staff  288 Nov 18 22:13 ..
-   -rw-r--r--  1 hans  staff  271 Nov 18 22:13 build.gradle.kts
-   -rw-r--r--  1 hans  staff   38 Nov 18 22:13 settings.gradle.kts
-   drwxr-xr-x  4 hans  staff  128 Nov 18 22:13 src
+   drwxr-xr-x  5 user  staff  160 Nov 18 22:13 .
+   drwxr-xr-x  9 user  staff  288 Nov 18 22:13 ..
+   -rw-r--r--  1 user  staff  271 Nov 18 22:13 build.gradle.kts
+   -rw-r--r--  1 user  staff   38 Nov 18 22:13 settings.gradle.kts
+   drwxr-xr-x  4 user  staff  128 Nov 18 22:13 src
    ---
    To honour the JVM settings for this build a single-use Daemon process will be forked. For more on
     this, please refer to 

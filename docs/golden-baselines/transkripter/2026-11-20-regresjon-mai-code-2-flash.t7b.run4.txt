@@ -28,7 +28,7 @@ Endringen er lagret i meldingsmodellen. Jeg kjører en målrettet Kotlin-kompile
    ./gradlew compileKotlin
 
  ✗ Shell Compile Kotlin with Gradle Failed with exit code 1  FAILURE: Build failed with an exceptio…
-   cd /Users/hans/.cplt-worktrees/dfc0bfe1cee863263871de7ee1fcf246/mai-flash-run/bench-state/trinn2-
+   cd ~/.cplt-worktrees/dfc0bfe1cee863263871de7ee1fcf246/mai-flash-run/bench-state/trinn2-
    mai-flash/tmp/nav-pilot-golden.piGb8t/repo && gradle compileKotlin
    FAILURE: Build failed with an exception.
    

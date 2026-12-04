@@ -83,7 +83,7 @@
     56          }
     57      }
     58  }
-    /Users/hans/.local/share/mise/installs/gradle/8/gradle-8.14.5/bin/gradle
+    ~/.local/share/mise/installs/gradle/8/gradle-8.14.5/bin/gradle
 
     FAILURE: Build failed with an exception.
 

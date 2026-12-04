@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/navikt/copilot/cli/nav-pilot/internal/agentpakke"
 	"github.com/navikt/copilot/cli/nav-pilot/internal/domain"
@@ -1005,17 +1004,14 @@ func TestStagedOpenCode2PassesOpenCodeConfig(t *testing.T) {
 	SetActivePakke(stagedFixturePakke())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	mustWrite(t, filepath.Join(openCodeConfigDir(), "opencode.json"), `{}`)
-	t.Cleanup(func() { SetActivePakke(nil); versionCache.Delete("opencode") })
+	t.Cleanup(func() { SetActivePakke(nil) })
 	staged := StagedLaunch{Dir: t.TempDir(), PakkeName: "grillmester", Context: "full"}
-	for ver, want := range map[string]bool{"opencode v2.0.24\n": true} {
-		versionCache.Store("opencode", versionAnswer{ver, nil, time.Hour})
-		spec, err := buildStagedOpenCodeSpec(domain.ResolvedConfig{Client: "opencode"}, staged)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := slices.Contains(spec.cpltArgs, "OPENCODE_CONFIG"); got != want {
-			t.Errorf("%q: cpltArgs = %v, want --pass-env OPENCODE_CONFIG: %v", ver, spec.cpltArgs, want)
-		}
+	spec, err := buildStagedOpenCodeSpec(domain.ResolvedConfig{Client: "opencode"}, staged)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(spec.cpltArgs, "OPENCODE_CONFIG") {
+		t.Errorf("cpltArgs = %v, want --pass-env OPENCODE_CONFIG", spec.cpltArgs)
 	}
 }
 
@@ -1035,7 +1031,7 @@ func TestOpenCodeV2ArgsWarnsOnDroppedVariant(t *testing.T) {
 
 func TestWithOpenCode2UserConfigRejectsFileTraversalAndSymlink(t *testing.T) {
 	SetActivePakke(stagedFixturePakke())
-	t.Cleanup(func() { SetActivePakke(nil); versionCache.Delete("opencode") })
+	t.Cleanup(func() { SetActivePakke(nil) })
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	outside := t.TempDir()
 	secret := filepath.Join(outside, "secret.txt")
@@ -1051,13 +1047,10 @@ func TestWithOpenCode2UserConfigRejectsFileTraversalAndSymlink(t *testing.T) {
 		if env, err := withOpenCode2UserConfig(nil, payload); err == nil {
 			t.Errorf("%s: withOpenCode2UserConfig succeeded with env %q, want rejection", ref, env)
 		}
-		for _, ver := range []string{"opencode v2.0.24\n"} {
-			versionCache.Store("opencode", versionAnswer{ver, nil, time.Hour})
-			if spec, err := buildStagedOpenCodeSpec(domain.ResolvedConfig{Client: "opencode"}, StagedLaunch{
-				Dir: payload, PakkeName: "grillmester", Context: "full",
-			}); err == nil {
-				t.Errorf("%s (%q): buildStagedOpenCodeSpec succeeded (%v), want rejection", ref, strings.TrimSpace(ver), spec.env)
-			}
+		if spec, err := buildStagedOpenCodeSpec(domain.ResolvedConfig{Client: "opencode"}, StagedLaunch{
+			Dir: payload, PakkeName: "grillmester", Context: "full",
+		}); err == nil {
+			t.Errorf("%s: buildStagedOpenCodeSpec succeeded (%v), want rejection", ref, spec.env)
 		}
 	}
 }

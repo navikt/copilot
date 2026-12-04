@@ -70,9 +70,9 @@ Migreringen er fysisk nær, men Jeg kan ikke verifisere via prosjekt-wrapper for
    BUILD FAILED in 369ms
    Failed with exit code 1
 
- ✗ Shell Run build with system Gradle Failed with exit code 1  /Users/hans/.local/share/mise/instal…
+ ✗ Shell Run build with system Gradle Failed with exit code 1  ~/.local/share/mise/instal…
    command -v gradle && gradle --version | head -n 8 && gradle build
-   /Users/hans/.local/share/mise/installs/gradle/8/gradle-8.14.7/bin/gradle
+   ~/.local/share/mise/installs/gradle/8/gradle-8.14.7/bin/gradle
    
    ------------------------------------------------------------
    Gradle 8.14.7

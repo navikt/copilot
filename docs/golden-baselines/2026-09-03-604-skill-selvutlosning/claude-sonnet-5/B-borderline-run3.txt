@@ -1,5 +1,5 @@
 ● Locate StatusPanel.tsx (shell)
-  │ find /private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/0b25bffb-b239-42b8-902
+  │ find <tmp>
   │ c-7525c0026ac1/scratchpad/run-sonnet5/ws -path "*src/app/komponenter/StatusPanel.tsx"
   └ 2 lines…
 
@@ -8,26 +8,26 @@
   └ 19 lines read
 
 ● Check XMarkIcon existence (shell)
-  │ cd /private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/0b25bffb-b239-42b8-902c-
+  │ cd <tmp>
   │ 7525c0026ac1/scratchpad/run-sonnet5/ws && ls node_modules/@navikt/aksel-icons/dist/*.d.ts
   │ 2>/dev/null | grep -i xmark | head
   └ 1 line…
 
 ✗ Check aksel-icons package location (shell)
-  │ cd /private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/0b25bffb-b239-42b8-902c-
+  │ cd <tmp>
   │ 7525c0026ac1/scratchpad/run-sonnet5/ws && find . -path ./node_modules -prune -o -name
   │ "package.json" -print | head; cat package.json 2>/dev/null | grep aksel; find / -type d -iname
   │ "aksel-icons" 2>/dev/null | head
   └ Permission denied and could not request permission from user
 
 ● Check aksel dependency (shell)
-  │ cd /private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/0b25bffb-b239-42b8-902c-
+  │ cd <tmp>
   │ 7525c0026ac1/scratchpad/run-sonnet5/ws && cat package.json 2>/dev/null | grep -i aksel; ls
   │ node_modules/@navikt 2>/dev/null
   └ 1 line…
 
 ● List workspace root (shell)
-  │ cd /private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/0b25bffb-b239-42b8-902c-
+  │ cd <tmp>
   │ 7525c0026ac1/scratchpad/run-sonnet5/ws && ls -la; ls node_modules 2>/dev/null | head
   └ 6 lines…
 

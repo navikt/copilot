@@ -3,13 +3,13 @@
  ✗ Shell ls -la; find . -type f | head -70; command -v kotlinc Failed with exit code 1  total 24 dr…
    ls -la; find . -type f | head -70; command -v kotlinc
    total 24
-   drwxr-xr-x    7 hans  staff   224 Nov 19 15:10 .
-   drwx------  211 hans  staff  6752 Nov 19 15:10 ..
-   drwxr-xr-x    4 hans  staff   128 Nov 19 15:10 .github
-   -rw-r--r--    1 hans  staff   340 Nov 19 15:10 build.gradle.kts
-   -rw-r--r--    1 hans  staff   216 Nov 19 15:10 nais.yaml
-   -rw-r--r--    1 hans  staff   166 Nov 19 15:10 README.md
-   drwxr-xr-x    3 hans  staff    96 Nov 19 15:10 src
+   drwxr-xr-x    7 user  staff   224 Nov 19 15:10 .
+   drwx------  211 user  staff  6752 Nov 19 15:10 ..
+   drwxr-xr-x    4 user  staff   128 Nov 19 15:10 .github
+   -rw-r--r--    1 user  staff   340 Nov 19 15:10 build.gradle.kts
+   -rw-r--r--    1 user  staff   216 Nov 19 15:10 nais.yaml
+   -rw-r--r--    1 user  staff   166 Nov 19 15:10 README.md
+   drwxr-xr-x    3 user  staff    96 Nov 19 15:10 src
    ./README.md
    ./build.gradle.kts
    ./nais.yaml

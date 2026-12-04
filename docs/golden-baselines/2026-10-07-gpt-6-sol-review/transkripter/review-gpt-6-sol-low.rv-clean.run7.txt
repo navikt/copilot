@@ -5,13 +5,13 @@
 
 
     total 24
-    drwxr-xr-x   7 hans  staff   224 Oct  7 10:50 .
-    drwx------  66 hans  staff  2112 Oct  7 10:50 ..
-    drwxr-xr-x   4 hans  staff   128 Oct  7 10:50 .github
-    -rw-r--r--   1 hans  staff   688 Oct  7 10:50 build.gradle.kts
-    -rw-r--r--   1 hans  staff   216 Oct  7 10:50 nais.yaml
-    -rw-r--r--   1 hans  staff   166 Oct  7 10:50 README.md
-    drwxr-xr-x   4 hans  staff   128 Oct  7 10:50 src
+    drwxr-xr-x   7 user  staff   224 Oct  7 10:50 .
+    drwx------  66 user  staff  2112 Oct  7 10:50 ..
+    drwxr-xr-x   4 user  staff   128 Oct  7 10:50 .github
+    -rw-r--r--   1 user  staff   688 Oct  7 10:50 build.gradle.kts
+    -rw-r--r--   1 user  staff   216 Oct  7 10:50 nais.yaml
+    -rw-r--r--   1 user  staff   166 Oct  7 10:50 README.md
+    drwxr-xr-x   4 user  staff   128 Oct  7 10:50 src
     Failed with exit code 1
 
 

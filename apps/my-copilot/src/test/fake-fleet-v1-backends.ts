@@ -20,6 +20,7 @@ type Mode =
   | "lost-write"
   | "idempotency"
   | "idempotency-unmapped"
+  | "replay-miss"
   | "bad-metadata"
   | "redirect"
   | "oversize";
@@ -41,7 +42,13 @@ function makeServer(env: Environment, name = "svc") {
 }
 
 function controller(env: Environment) {
-  return { env, mode: "ok" as Mode, teams: ["team-a"], servers: [makeServer(env), makeServer(env, "zzz")] };
+  return {
+    env,
+    mode: "ok" as Mode,
+    teams: ["team-a"],
+    servers: [makeServer(env), makeServer(env, "zzz")],
+    idem: new Map<string, { hash: string | null; result: unknown; status: number }>(),
+  };
 }
 
 function sleep(ms: number, signal?: AbortSignal | null) {
@@ -128,18 +135,42 @@ export function fakeFleetV1Backends(cluster: Environment) {
         });
       }
       if (method !== "GET") {
+        const sent = new Headers(init?.headers);
+        const idemKey = sent.get("Idempotency-Key") && `${method} ${url.pathname} ${sent.get("Idempotency-Key")}`;
+        const stored = idemKey ? backend.idem.get(idemKey) : undefined;
+        if (sent.get("Idempotency-Replay-Only")) {
+          if (!stored || mode === "replay-miss") return status("StaleResourceVersion", 409);
+          if (stored.hash !== sent.get("Idempotency-Request-Hash")) return status("BadRequest", 400, "idempotency-key");
+          return Response.json(stored.result, { status: stored.status, headers: { "Idempotency-Replayed": "true" } });
+        }
         if (mode === "idempotency") return status("BadRequest", 400, "idempotency-key");
         if (mode === "idempotency-unmapped") return status("FutureReason", 400, "idempotency-key");
         const { metadata, spec } = JSON.parse(String(init?.body));
         const result = { ...makeServer(env, metadata.name), metadata, spec };
         const index = servers.findIndex((s) => s.metadata.name === metadata.name);
         if (method === "PUT" && metadata.resourceVersion !== servers[index]?.metadata.resourceVersion) {
-          return status("StaleResourceVersion", 409);
+          const stale = status("StaleResourceVersion", 409);
+          if (idemKey) {
+            backend.idem.set(idemKey, {
+              hash: sent.get("Idempotency-Request-Hash"),
+              result: await stale.clone().json(),
+              status: 409,
+            });
+          }
+          return stale;
         }
         if (index === -1) servers.push(result);
         else servers[index] = result;
+        const code = method === "POST" ? 201 : 200;
+        if (idemKey) {
+          backend.idem.set(idemKey, {
+            hash: sent.get("Idempotency-Request-Hash"),
+            result: structuredClone(result),
+            status: code,
+          });
+        }
         if (mode === "lost-write") throw new TypeError("response lost");
-        return Response.json(result, { status: method === "POST" ? 201 : 200 });
+        return Response.json(result, { status: code });
       }
       const item = (s: (typeof servers)[number]) =>
         mode === "bad-env" ? { ...s, environment: env === "dev-gcp" ? "prod-gcp" : "dev-gcp" } : s;
