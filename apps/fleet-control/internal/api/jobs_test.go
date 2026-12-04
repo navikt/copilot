@@ -82,6 +82,10 @@ func TestRuntimeGuardsFailClosed(t *testing.T) {
 		"texas fails":       {h, "texas-500", 503},
 		"azp not allowed":   {h, otherRuntimeID, 403},
 		"gateway not here":  {h, gatewayID, 403},
+		"wrong aud":         {h, `claims:{"idtyp":"app","azp":"` + runtimeID + `","aud":"other"}`, 401},
+		"wrong iss":         {h, `claims:{"idtyp":"app","azp":"` + runtimeID + `","iss":"other"}`, 401},
+		"no aud":            {h, `claims:{"idtyp":"app","azp":"` + runtimeID + `","aud":"omit"}`, 401},
+		"no iss":            {h, `claims:{"idtyp":"app","azp":"` + runtimeID + `","iss":"omit"}`, 401},
 		"database down":     {h, runtimeID, 503},
 		"allowlisted works": {h, runtimeID, 503},
 	}

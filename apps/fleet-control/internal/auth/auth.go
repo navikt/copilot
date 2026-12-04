@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -33,6 +34,8 @@ type Authz struct {
 	callers       map[string]string // azp -> caller
 	admins        map[string]struct{}
 	homeTenant    string // Entra tenant id; person tokens from any other tid are refused
+	audience      string // AZURE_APP_CLIENT_ID: fleet-control's own client id, the only accepted aud
+	issuer        string // AZURE_OPENID_CONFIG_ISSUER: the only accepted iss
 }
 
 // NewAuthzFromEnv builds the guard from the Nais environment; a missing or
@@ -47,7 +50,7 @@ func NewAuthzFromEnv() (*Authz, error) {
 	if err != nil {
 		return nil, err
 	}
-	a, err := newAuthz(endpoint, gw, reg)
+	a, err := newAuthz(endpoint, gw, reg, strings.TrimSpace(os.Getenv("AZURE_APP_CLIENT_ID")), strings.TrimSpace(os.Getenv("AZURE_OPENID_CONFIG_ISSUER")))
 	if a != nil {
 		// Set by Nais when azure.application is enabled. Empty: every person token is refused.
 		a.homeTenant = strings.TrimSpace(os.Getenv("AZURE_APP_TENANT_ID"))
@@ -55,7 +58,7 @@ func NewAuthzFromEnv() (*Authz, error) {
 	return a, err
 }
 
-func newAuthz(endpoint, gatewayID, registryID string) (*Authz, error) {
+func newAuthz(endpoint, gatewayID, registryID, audience, issuer string) (*Authz, error) {
 	if u, err := url.Parse(endpoint); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, errors.New("NAIS_TOKEN_INTROSPECTION_ENDPOINT must be an http(s) URL")
 	}
@@ -65,7 +68,12 @@ func newAuthz(endpoint, gatewayID, registryID string) (*Authz, error) {
 	if gatewayID == registryID {
 		return nil, errors.New("FLEET_GATEWAY_CLIENT_ID and MCP_REGISTRY_CLIENT_ID must differ")
 	}
+	if audience == "" || issuer == "" {
+		return nil, errors.New("AZURE_APP_CLIENT_ID and AZURE_OPENID_CONFIG_ISSUER must be set")
+	}
 	return &Authz{
+		audience:      audience,
+		issuer:        issuer,
 		introspectURL: endpoint,
 		client:        &http.Client{Timeout: 5 * time.Second},
 		callers:       map[string]string{gatewayID: CallerGateway, registryID: CallerRegistry},
@@ -158,10 +166,13 @@ func (a *Authz) caller(ctx context.Context, header string) (string, error) {
 
 // TokenClaims are the Texas introspection claims fleet-control reads.
 type TokenClaims struct {
-	Active   bool   `json:"active"`
-	Idtyp    string `json:"idtyp"`
-	Azp      string `json:"azp"`
-	NAVident string `json:"NAVident"`
+	Active bool `json:"active"`
+	// Aud and Iss are checked against config in Introspect, on top of Texas.
+	Aud      json.RawMessage `json:"aud"`
+	Iss      string          `json:"iss"`
+	Idtyp    string          `json:"idtyp"`
+	Azp      string          `json:"azp"`
+	NAVident string          `json:"NAVident"`
 	// Name is the person's display name. Shown in the UI only.
 	Name  string `json:"name"`
 	Email string `json:"preferred_username"`
@@ -218,8 +229,8 @@ func (a *Authz) checkUser(claims *TokenClaims, adminClientID string, allowExtra 
 // Orderer is user plus the Entra oid and the name claim, for /apis: a person token without a
 // lowercase-UUID oid is refused like any invalid token. When delegated is set, it also passes a
 // person's OBO token obtained by another app. azp is then that app's client
-// id, and the handler must bind it to a published agent profile. Texas has
-// checked aud, so the app is one preauthorized in accessPolicy.inbound.
+// id, and the handler must bind it to a published agent profile. Texas and
+// Introspect have checked aud, so the app is one preauthorized in accessPolicy.inbound.
 func (a *Authz) Orderer(ctx context.Context, header, adminClientID string, delegated bool) (ident, email, oid, azp, name string, err error) {
 	claims, err := a.Introspect(ctx, header)
 	if err != nil {
@@ -270,10 +281,24 @@ func (a *Authz) Introspect(ctx context.Context, header string) (*TokenClaims, er
 	if err := json.Unmarshal(raw, &claims); err != nil {
 		return nil, fmt.Errorf("%w: decode: %v", errTexas, err)
 	}
-	if !claims.Active {
+	if !claims.Active || claims.Iss != a.issuer || !hasAudience(claims.Aud, a.audience) {
 		return nil, ErrUnauthorized
 	}
 	return &claims, nil
+}
+
+// hasAudience accepts aud as a string or an array, as JWT allows.
+func hasAudience(raw json.RawMessage, want string) bool {
+	var one string
+	if json.Unmarshal(raw, &one) == nil {
+		return one == want
+	}
+	// A null element is not a string: refuse the whole claim.
+	var many []*string
+	if json.Unmarshal(raw, &many) != nil || slices.Contains(many, nil) {
+		return false
+	}
+	return slices.ContainsFunc(many, func(a *string) bool { return *a == want })
 }
 
 // ClientIDFromEnv resolves app's Entra client id from AZURE_APP_PRE_AUTHORIZED_APPS,
