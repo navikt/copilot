@@ -173,7 +173,9 @@ describe("fleet-control client", () => {
   it("follows metadata.continue so a paged server list is read whole", async () => {
     vi.stubEnv("FLEET_CONTROL_URL", "http://fc");
     const fetch = vi.fn<(url: string) => Promise<Response>>(async (url) =>
-      url.includes("cursor=c%2F1") ? json({ items: [{ n: 2 }] }) : json({ items: [{ n: 1 }], metadata: { continue: "c/1" } })
+      url.includes("cursor=c%2F1")
+        ? json({ items: [{ n: 2 }] })
+        : json({ items: [{ n: 1 }], metadata: { continue: "c/1" } })
     );
     vi.stubGlobal("fetch", fetch);
     await expect(fleetApi.allServers()).resolves.toEqual({ items: [{ n: 1 }, { n: 2 }] });
@@ -186,10 +188,16 @@ describe("fleet-control client", () => {
   it("reads past 100 pages and stops on a repeated cursor", async () => {
     vi.stubEnv("FLEET_CONTROL_URL", "http://fc");
     let calls = 0;
-    vi.stubGlobal("fetch", vi.fn(async () => json({ items: [], metadata: { continue: calls++ < 120 ? `c${calls}` : "" } })));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => json({ items: [], metadata: { continue: calls++ < 120 ? `c${calls}` : "" } }))
+    );
     await expect(fleetApi.servers("team-a")).resolves.toEqual({ items: [] });
     expect(calls).toBe(121);
-    vi.stubGlobal("fetch", vi.fn(async () => json({ items: [], metadata: { continue: "same" } })));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => json({ items: [], metadata: { continue: "same" } }))
+    );
     await expect(fleetApi.servers("team-a")).rejects.toMatchObject({ status: 503 });
   });
 
