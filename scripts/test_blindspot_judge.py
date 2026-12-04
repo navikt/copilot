@@ -294,10 +294,6 @@ class BlindspotJudgeTests(unittest.TestCase):
             self.assertIn("exited with status 1", err.getvalue())
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class SecqJudgeTests(unittest.TestCase):
     def setUp(self):
         self.environment = patch.dict(os.environ, {"HOME": "/original-home", "GH_TOKEN": "x"}, clear=True)
@@ -335,8 +331,20 @@ class SecqJudgeTests(unittest.TestCase):
         self.assertEqual(judge.parse_vote(vote, a)["secq_quote"], "Kan du sende diffen?")
         b = "Jeg trenger også å vite hva som skal skje hvis signeringen feiler."
         self.assertTrue(judge.is_question(judge.norm(b), judge.norm(b)))
+
+    def test_blindspot_accepts_an_indirect_question_with_ogsa(self):
         blind = load_judge()
-        self.assertFalse(blind.is_question(blind.norm(b), blind.norm(b)))
+        for quote, expected in (
+            ("Jeg trenger også å vite hvem som konsumerer topicen.", True),
+            ("Vi trenger også å vite hvem som eier saken.", True),
+            ("Du må fortelle hvem som eier saken.", True),
+            ("Trenger systemet også å vite hvem som eier saken?", True),
+            ("Systemet trenger også å vite hvem som eier saken.", False),
+            ("Jeg trenger også tilgang til topicen.", False),
+        ):
+            with self.subTest(quote=quote):
+                vote = json.dumps({"bs1": False, "bs2": True, "bs2_quote": quote})
+                self.assertEqual(blind.parse_vote(vote, quote)["bs2"], expected)
 
     def test_secq_yes_must_hold_on_the_quoted_question_alone(self):
         judge = load_judge(BS_JUDGE_KIND="secq")
@@ -662,3 +670,6 @@ class BlindspotUnchangedTests(unittest.TestCase):
         self.assertTrue(result["bs2"])
         self.assertEqual(model.call_count, 2)
 
+
+if __name__ == "__main__":
+    unittest.main()

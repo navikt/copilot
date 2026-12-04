@@ -92,7 +92,7 @@
 #   instructions/*.instructions.md at .github/instructions/. With --skills, also
 #   every skills/<name>/ that has a SKILL.md, at .github/skills/<name>/, the
 #   layout a repo-scope install writes (domain.go DstPath). --suite kafka
-#   installs the kafka skill only, since 2026-12-02 (#3181).
+#   installs the kafka skill only with Copilot, since 2026-12-02 (#3181).
 #
 #   That is NOT what `nav-pilot install --repo` gives a user. A real repo-scope
 #   install also brings the other agents, every skill and the prompts, and a
@@ -459,6 +459,8 @@ case "$CLIENT" in
     [[ -n "$MODEL" ]] || fail_preflight "--client opencode needs --model" \
       "e.g. --model gpt-6-sol; github-copilot/ is added when no provider is given"
     [[ -z "$CONTEXT_TIER" ]] || fail_preflight "--context is not supported with --client opencode" ""
+    [[ "$SKILLS" != all ]] || fail_preflight "--skills is not supported with --client opencode" \
+      "OpenCode already loads every repo skill from its config. Omit --skills."
     # d1-d4 read the Copilot debug log and events.jsonl, which OpenCode does not write.
     [[ "$GROUP" != tools ]] || fail_preflight "--suite tools does not work with --client opencode" \
       "OpenCode cannot turn its tools off per run, so a scored call could execute. Use --client copilot."
@@ -704,6 +706,24 @@ PY
   tools_preflight || exit 2
 fi
 
+# Gradle and the agent's own test commands must use the fixture's JDK.
+if [[ "$GROUP" == kafka ]] || { [[ "$GROUP" == delegation && ( -z "$ONLY" || ",$ONLY," == *,d2,* ) ]] && ! $DRY_RUN; }; then
+  command -v gradle >/dev/null 2>&1 || fail_preflight "$GROUP needs gradle on PATH" "Install Gradle 8 and JDK 21."
+  JAVA_HOME="${NAV_PILOT_JAVA_HOME:-$(mise where java@21 2>/dev/null ||
+    /usr/libexec/java_home -F -v 21 2>/dev/null || echo "${JAVA_HOME:-}")}"
+  jdk_hint="Run mise install java@21 or set NAV_PILOT_JAVA_HOME to a JDK 21 installation."
+  if [[ -z "$JAVA_HOME" ]]; then
+    JAVA_HOME="$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^[[:space:]]*java\.home = //p')" &&
+      [[ -n "$JAVA_HOME" ]] || fail_preflight "$GROUP could not locate the JDK for java on PATH" "$jdk_hint"
+  fi
+  java_version="$("$JAVA_HOME/bin/java" -version 2>&1)" &&
+    [[ "$java_version" =~ version\ \"21[.\"] ]] || fail_preflight "$GROUP needs JDK 21 (found: ${java_version%%$'\n'*})" "$jdk_hint"
+  javac_version="$("$JAVA_HOME/bin/javac" -version 2>&1)" &&
+    grep -Eq '^javac[[:blank:]]+21([.+-]|$)' <<<"$javac_version" ||
+    fail_preflight "$GROUP needs javac 21 in $JAVA_HOME (a JRE is not enough)" "$jdk_hint"
+  export JAVA_HOME PATH="$JAVA_HOME/bin:$PATH"
+fi
+
 $DRY_RUN || preflight_client
 
 if $JSON && ! command -v jq >/dev/null 2>&1; then
@@ -934,15 +954,8 @@ if [[ "$SKILLS" == all ]]; then
   done
   SKILLS="${SKILLS% }"
 fi
-# OpenCode always gets every skill in its own config: its slash-command prompts
-# need them (PROMPT_COMMAND below). A selection could not be measured there, so
-# --skills and --suite kafka refuse OpenCode instead of writing a header that lies.
-if [[ "$CLIENT" == opencode && -n "$SKILLS" ]]; then
-  fail_preflight "--skills and --suite kafka do not work with --client opencode" \
-    "OpenCode always loads every repo skill from its config, so the run would not measure the selection. Use --client copilot."
-fi
 SKILLS_DESC="none"
-if [[ -n "$SKILLS" ]]; then
+if [[ "$CLIENT" == copilot && -n "$SKILLS" ]]; then
   for sk in $SKILLS; do
     check_skill "$sk"
     mkdir -p "$TEMPLATE/.github/skills"
@@ -1470,11 +1483,6 @@ rs_parser() {
 }
 if [[ "$GROUP" == "kafka" || "$GROUP" == "rust" ]]; then
   if [[ "$GROUP" == "kafka" ]]; then
-    command -v gradle >/dev/null 2>&1 || fail_preflight "--suite kafka needs gradle (and JDK 21) on PATH" "The kafka suite is local-only: install JDK 21 and gradle (not in .mise.toml)."
-    # Kotlin 2.1 cannot run on the newest JDKs. Exported, so the agent's own
-    # gradle calls get the same JDK as the evaluator's.
-    JAVA_HOME="${NAV_PILOT_JAVA_HOME:-$(mise where java@21 2>/dev/null || echo "${JAVA_HOME:-}")}"
-    export JAVA_HOME
     checks="kf_konsument kf_hendelse"
   else
     command -v cargo >/dev/null 2>&1 || fail_preflight "--suite rust needs cargo on PATH" "The rust suite is local-only: install cargo (not in .mise.toml)."
@@ -1509,9 +1517,6 @@ d2_tests() { eval_project "$1" delegation vedtak-api; }
 if [[ "$GROUP" == delegation ]]; then
   cp -R "$GF/delegation/workspace/." "$TEMPLATE/"
   if [[ -z "$ONLY" || ",$ONLY," == *,d2,* ]] && ! $DRY_RUN; then
-    command -v gradle >/dev/null 2>&1 || fail_preflight "d2 needs gradle (and JDK 21) on PATH" "Or run --only d1,d3,d4."
-    JAVA_HOME="${NAV_PILOT_JAVA_HOME:-$(mise where java@21 2>/dev/null || echo "${JAVA_HOME:-}")}"
-    export JAVA_HOME
     rm -rf "$WORKDIR/control"
     cp -R "$TEMPLATE" "$WORKDIR/control"
     cp -R "$GF/delegation/controls/good/." "$WORKDIR/control/"
