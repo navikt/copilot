@@ -1159,9 +1159,7 @@ func run(args []string) error {
 				return err
 			}
 		}
-		// Everything a sync prints for people is off stdout under --json, so
-		// the one document there parses; warnings stay on stderr.
-		defer suppressHumanOutput(jsonOutput)()
+		defer redirectHumanOutput(jsonOutput, os.Stderr)()
 		// --dry-run is what sync does without --apply, and wins over it: a
 		// command line that says both must not write.
 		apply = apply && !dryRun

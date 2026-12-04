@@ -87,6 +87,16 @@
     "sources": ["apps/my-copilot/src/app/(nb)/admin/kostnad/rapport/page.tsx"],
     "anchors": {}
   },
+  "/admin/ubrukte-lisenser": {
+    "sources": [
+      "apps/my-copilot/src/app/(nb)/admin/page.tsx",
+      "apps/my-copilot/src/app/(nb)/admin/ubrukte-lisenser/page.tsx"
+    ],
+    "anchors": {
+      "kilde-og-metode": ["apps/my-copilot/src/components/insight-page.tsx"],
+      "lisensstatus": ["apps/my-copilot/src/app/(nb)/admin/ubrukte-lisenser/page.tsx"]
+    }
+  },
   "/admin/undersokelser": {
     "sources": [
       "apps/my-copilot/src/app/(nb)/admin/page.tsx",

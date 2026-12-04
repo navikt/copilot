@@ -152,6 +152,21 @@ export const getAdminMonthlyOverview = cache(
     )
 );
 
+type SeatCount = { count: number | null; suppressed: boolean };
+
+type InactiveSeatReport = {
+  org: string;
+  generatedAt: string;
+  activityWindowDays: number;
+  counts: Record<"active" | "stale" | "never_used" | "unknown" | "total", SeatCount>;
+  never_used_note: string;
+  coverage: { covered: string[]; not_covered_note: string };
+};
+
+export function getInactiveSeatReport(token: string): Promise<InactiveSeatReport> {
+  return backendRequest<InactiveSeatReport>("/api/v1/admin/seats/inactive", token, { cache: "no-store" });
+}
+
 export async function getSpendBands(token: string): Promise<SpendBands> {
   return backendRequest<SpendBands>("/api/v1/copilot/usage/spend-bands", token);
 }

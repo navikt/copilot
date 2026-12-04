@@ -1123,6 +1123,16 @@ func TestOpenCodeAgentArgsClientArgs(t *testing.T) {
 	}
 }
 
+func TestOpenCodeV2SubcommandsKeepClientArgsAfterCommand(t *testing.T) {
+	for _, command := range []string{"api", "mini", "service", "reload", "pair", "update"} {
+		r := domain.ResolvedConfig{ClientArgs: []string{"--help"}, ExtraArgs: []string{"--help", command}}
+		want := []string{command, "--help"}
+		if got := openCodeAgentArgs(r); !slices.Equal(got, want) {
+			t.Errorf("openCodeAgentArgs for %s = %q, want %q", command, got, want)
+		}
+	}
+}
+
 // A catalogued local model is refused with local inference off too.
 func TestLaunchPi_RefusesLocalModelWhenLocalDisabled(t *testing.T) {
 	local.SetActive(local.EndpointManifest("qwen3.6:35b"))

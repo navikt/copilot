@@ -2,6 +2,8 @@ package router
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,8 +14,11 @@ import (
 	"github.com/navikt/copilot/apps/copilot-api/internal/auth"
 	bqstore "github.com/navikt/copilot/apps/copilot-api/internal/bigquery"
 	"github.com/navikt/copilot/apps/copilot-api/internal/budget"
+	"github.com/navikt/copilot/apps/copilot-api/internal/cache"
 	"github.com/navikt/copilot/apps/copilot-api/internal/config"
 	"github.com/navikt/copilot/apps/copilot-api/internal/feedback"
+	"github.com/navikt/copilot/apps/copilot-api/internal/github"
+	"github.com/navikt/copilot/apps/copilot-api/internal/problem"
 )
 
 // TestAdminRoutesGuarded walks every registered admin route.
@@ -76,6 +81,103 @@ func TestAdminRoutesGuarded(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestInactiveSeatsReport(t *testing.T) {
+	const group = "11111111-2222-3333-4444-555555555555"
+	t.Setenv(auth.AdminGroupEnv, group)
+	reportCache := cache.New(time.Hour)
+	t.Cleanup(reportCache.Stop)
+	var calls int
+	var activity bqstore.SeatActivity
+	h := admin.New(admin.Deps{SeatReport: &admin.SeatReport{
+		ListSeats: func(context.Context) ([]github.SeatListing, error) {
+			calls++
+			if calls == 1 {
+				return nil, errors.New("private-upstream-detail")
+			}
+			seat := github.SeatListing{CreatedAt: time.Unix(1, 0)}
+			seat.Assignee.ID = 123456789
+			seat.Assignee.Login = "private-log-in"
+			return []github.SeatListing{seat}, nil
+		},
+		GetActivity: func(context.Context) (*bqstore.SeatActivity, error) { return &activity, nil },
+		Cache:       reportCache,
+	}})
+	router := API(&config.Config{}, nil, h, nil, nil, nil, nil, nil)
+	request := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/seats/inactive", nil)
+		req = req.WithContext(context.WithValue(req.Context(), auth.UserContextKey, &auth.User{Groups: []string{group}}))
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := request(); rec.Code != http.StatusInternalServerError || strings.Contains(rec.Body.String(), "private-upstream-detail") {
+		t.Fatalf("expected a generic upstream error, got %d %s", rec.Code, rec.Body)
+	}
+	today := time.Now().UTC()
+	activityDays := func(first, last int) []string {
+		var days []string
+		for age := first; age >= last; age-- {
+			days = append(days, today.AddDate(0, 0, -age).Format(time.DateOnly))
+		}
+		return days
+	}
+	for _, tc := range []struct {
+		name string
+		days []string
+	}{
+		{"no days", nil},
+		{"latest day is too old", activityDays(60, 4)},
+		{"too few distinct days", append(activityDays(57, 2), activityDays(2, 2)...)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			activity.Days = tc.days
+			rec := request()
+			if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Content-Type") != "application/problem+json" ||
+				!strings.Contains(rec.Header().Get("Cache-Control"), "no-store") {
+				t.Fatalf("expected an uncached 503 problem, got %d %v", rec.Code, rec.Header())
+			}
+			var detail problem.Detail
+			if err := json.Unmarshal(rec.Body.Bytes(), &detail); err != nil {
+				t.Fatal(err)
+			}
+			if detail.Status != http.StatusServiceUnavailable || detail.Detail == "" {
+				t.Fatalf("unexpected problem: %+v", detail)
+			}
+		})
+	}
+	activity.Days = activityDays(59, 3)
+	rec := request()
+	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("expected an uncached HTTP response, got %d %v", rec.Code, rec.Header())
+	}
+	var report struct {
+		Org                string
+		GeneratedAt        time.Time
+		ActivityWindowDays int
+		Coverage           struct {
+			Covered []string
+			Note    string `json:"not_covered_note"`
+		}
+		NeverUsedNote string `json:"never_used_note"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	if report.Org != "navikt" || report.ActivityWindowDays != 60 || report.GeneratedAt.IsZero() ||
+		len(report.Coverage.Covered) != 1 || report.Coverage.Covered[0] != "navikt" ||
+		report.Coverage.Note != "Seter i andre organisasjoner i enterprise er ikke med" ||
+		!strings.Contains(report.NeverUsedNote, "Copilot-data eller hos GitHub") {
+		t.Fatalf("unexpected metadata: %+v", report)
+	}
+	body := rec.Body.String()
+	if strings.Contains(body, "private-log-in") || strings.Contains(body, "123456789") {
+		t.Fatalf("report exposed assignee data: %s", body)
+	}
+	if cached := request(); cached.Code != http.StatusOK || cached.Body.String() != body || calls != 5 {
+		t.Fatalf("expected cached aggregate, got status %d after %d upstream calls", cached.Code, calls)
 	}
 }
 

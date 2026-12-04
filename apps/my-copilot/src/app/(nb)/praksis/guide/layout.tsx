@@ -9,15 +9,17 @@ export default function GuideLayout({ children }: { children: React.ReactNode })
 
   return (
     <div className="max-w-7xl mx-auto flex gap-12 px-4 sm:px-8 md:px-12 py-12">
-      <aside className="hidden lg:block w-64 shrink-0">
+      <aside className="hidden lg:block w-64 shrink-0 bg-(--ax-bg-neutral-soft)">
         <div className="sticky top-24">
-          <NextLink href="/praksis" className="text-blue-600 hover:underline mb-8 block font-medium">
+          <NextLink href="/praksis" className="text-(--ax-text-accent) hover:underline mb-8 block font-medium">
             ← Tilbake til oversikt
           </NextLink>
           <nav className="space-y-8">
             {categories.map((cat) => (
               <div key={cat.title}>
-                <h3 className="font-semibold text-sm text-gray-900 uppercase tracking-wider mb-3">{cat.title}</h3>
+                <h3 className="font-semibold text-sm text-(--ax-text-neutral) uppercase tracking-wider mb-3">
+                  {cat.title}
+                </h3>
                 <ul className="space-y-3">
                   {cat.guides.map((guide) => {
                     const href = `/praksis/guide/${guide.id}`;
@@ -26,7 +28,8 @@ export default function GuideLayout({ children }: { children: React.ReactNode })
                       <li key={guide.id}>
                         <NextLink
                           href={href}
-                          className={`text-sm block ${isActive ? "text-blue-600 font-semibold" : "text-gray-600 hover:text-blue-600"}`}
+                          aria-current={isActive ? "page" : undefined}
+                          className={`text-sm block ${isActive ? "text-(--ax-text-accent) font-semibold" : "text-(--ax-text-neutral-subtle) hover:text-(--ax-text-accent)"}`}
                         >
                           {guide.title}
                         </NextLink>

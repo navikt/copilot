@@ -266,9 +266,9 @@ export default function FleetGatewayForTeamPage() {
                 støtter.
               </li>
               <li>
-                Eldre klienter, som OpenCode 1.19, trenger <code className={code}>initialize</code> i en
-                overgangsperiode. fleet-echo støtter dem til en fast dato med{" "}
-                <code className={code}>MCP_LEGACY_PROTOCOL_UNTIL</code>.
+                Dagens klienter, som OpenCode og Copilot CLI, starter med <code className={code}>initialize</code> uten{" "}
+                <code className={code}>MCP-Protocol-Version</code>. Serveren må svare på det fram til 31. mars 2027 kl.
+                00.00 UTC. fleet-echo styrer datoen med <code className={code}>MCP_LEGACY_PROTOCOL_UNTIL</code>.
               </li>
               <li>
                 Referanse:{" "}
