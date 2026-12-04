@@ -1,6 +1,6 @@
 #!/bin/bash
 # Adds the rev2 runs (d2, d3, d4, planning p1-p3) to docs/golden-baselines/2026-10-08-delegering-steg3.
-D=<tmp>
+D='<tmp>'
 OUT=~/go/src/github.com/navikt/copilot/.claude/worktrees/agent-a019b5daec8d9a445/docs/golden-baselines/2026-10-08-delegering-steg3
 mkdir -p "$OUT/rev2/transkripter"
 cp "$D/run.sh" "$D/collect2.sh" "$OUT/"

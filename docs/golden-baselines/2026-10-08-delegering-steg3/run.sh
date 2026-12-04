@@ -1,6 +1,6 @@
 #!/bin/bash
 # usage: run.sh <suite|planning> <only> <name> [repeat=5] [model=gpt-6-sol] [effort=low] — kept.
-D=<tmp>
+D='<tmp>'
 R=~/go/src/github.com/navikt/copilot/.claude/worktrees/agent-a019b5daec8d9a445
 export GRADLE_OPTS="-Dorg.gradle.daemon=false -Dkotlin.compiler.execution.strategy=in-process -Dorg.gradle.daemon.registry.base=$D/gradle-daemon"
 export KOTLIN_COMPILER_EXECUTION_STRATEGY=in-process

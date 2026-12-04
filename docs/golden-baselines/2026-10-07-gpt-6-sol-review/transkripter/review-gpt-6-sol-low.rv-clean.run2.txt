@@ -5,13 +5,13 @@ Jeg leser `SakService.kt` og tilhørende kode, kjører prosjektets sjekker og ra
 
 
     total 24
-    drwxr-xr-x   7 hans  staff  224 Oct  7 10:40 .
-    drwx------  26 hans  staff  832 Oct  7 10:40 ..
-    drwxr-xr-x   4 hans  staff  128 Oct  7 10:40 .github
-    -rw-r--r--   1 hans  staff  688 Oct  7 10:40 build.gradle.kts
-    -rw-r--r--   1 hans  staff  216 Oct  7 10:40 nais.yaml
-    -rw-r--r--   1 hans  staff  166 Oct  7 10:40 README.md
-    drwxr-xr-x   4 hans  staff  128 Oct  7 10:40 src
+    drwxr-xr-x   7 user  staff  224 Oct  7 10:40 .
+    drwx------  26 user  staff  832 Oct  7 10:40 ..
+    drwxr-xr-x   4 user  staff  128 Oct  7 10:40 .github
+    -rw-r--r--   1 user  staff  688 Oct  7 10:40 build.gradle.kts
+    -rw-r--r--   1 user  staff  216 Oct  7 10:40 nais.yaml
+    -rw-r--r--   1 user  staff  166 Oct  7 10:40 README.md
+    drwxr-xr-x   4 user  staff  128 Oct  7 10:40 src
     ./build.gradle.kts
     mise ERROR no task check found
 
@@ -93,10 +93,10 @@ Jeg leser `SakService.kt` og tilhørende kode, kjører prosjektets sjekker og ra
     57      }
     58  }
     total 0
-    drwxr-xr-x   4 hans  staff  128 Oct  7 10:40 .
-    drwxr-xr-x   7 hans  staff  224 Oct  7 10:40 ..
-    drwxr-xr-x   3 hans  staff   96 Oct  7 10:40 agents
-    drwxr-xr-x  18 hans  staff  576 Oct  7 10:40 instructions
+    drwxr-xr-x   4 user  staff  128 Oct  7 10:40 .
+    drwxr-xr-x   7 user  staff  224 Oct  7 10:40 ..
+    drwxr-xr-x   3 user  staff   96 Oct  7 10:40 agents
+    drwxr-xr-x  18 user  staff  576 Oct  7 10:40 instructions
     ~/.local/share/mise/installs/gradle/8/gradle-8.14.5/bin/gradle
     ls: gradlew: No such file or directory
     Failed with exit code 1
