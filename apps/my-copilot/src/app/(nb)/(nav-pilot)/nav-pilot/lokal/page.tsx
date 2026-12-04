@@ -13,7 +13,7 @@ import { getLocalModels } from "@/lib/local-models";
 export const metadata: Metadata = {
   title: "Kom i gang med lokal modell på Mac",
   description:
-    "Installer nav-pilot, last ned en kodemodell og kjør en første sesjon der hovedagenten i skyen delegerer en oppgave til modellen på Macen din.",
+    "Installer nav-pilot, last ned en kodemodell og bruk opencode til å delegere en oppgave til modellen på Macen din.",
 };
 
 const TOC: TocItem[] = [
@@ -52,7 +52,7 @@ export default async function LokalIntro() {
     <DocPage
       label="Introduksjon"
       title="Kom i gang med lokal modell på Mac"
-      description={`Du installerer nav-pilot, laster ned en kodemodell og kjører en første sesjon der hovedagenten i skyen delegerer en oppgave til modellen på Macen din. Nedlastingen er på omtrent ${m.weights_gb + 1} GB.`}
+      description={`Du installerer nav-pilot, laster ned en kodemodell og bruker opencode til å delegere en oppgave til modellen på Macen din. Nedlastingen er på omtrent ${m.weights_gb + 1} GB.`}
       badge={
         <Tag variant="warning" size="small" className="uppercase tracking-wide">
           Alfa
@@ -62,11 +62,11 @@ export default async function LokalIntro() {
     >
       <div id="hva-du-far">
         <BodyLong>
-          Hovedagenten i skyen planlegger og bestemmer. Mekaniske oppgaver, som å føre et nytt argument gjennom mange
-          filer, delegerer den til <code className={code}>local-worker</code>, en subagent som kjører på Macen din og
-          ikke bruker AI Credits. Med <code className={code}>nav-pilot alpha decide</code> stiller du den samme modellen
-          et flervalgsspørsmål fra en hook eller et skript. Spørsmålet og grunnlaget forlater ikke maskinen. Ved
-          delegering ser hovedagenten i skyen oppgaven den selv skrev, og det korte svaret fra den lokale modellen.
+          Med opencode kan hovedagenten i skyen delegere avgrensede oppgaver, som å opprette en testfil, til{" "}
+          <code className={code}>local-worker</code>, en underagent som kjører på Macen din uten å bruke KI-kreditter.
+          Med <code className={code}>nav-pilot alpha decide</code> stiller du den samme modellen et flervalgsspørsmål
+          fra en hook eller et skript. Spørsmålet og grunnlaget forlater ikke maskinen. Ved delegering ser hovedagenten
+          i skyen oppgaven den selv skrev, og det korte svaret fra den lokale modellen.
         </BodyLong>
       </div>
       <BodyLong>
@@ -150,7 +150,7 @@ export default async function LokalIntro() {
           </LinkableHeading>
           <CodeBlock compact>{FIRST_SESSION}</CodeBlock>
           <BodyLong>
-            Delegering krever opencode som klient. Copilot CLI har ingen subagent som kan kjøre lokalt.
+            Delegering krever opencode. I Copilot CLI gjelder valget av lokal modell hele sesjonen, også hovedagenten.
           </BodyLong>
           <BodyLong>
             Be om en ny fil, for eksempel «lag en enhetstest for <code className={code}>hentBruker</code>». Lager

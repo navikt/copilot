@@ -4,7 +4,7 @@ date: 2026-08-30
 featured: false
 author: starefossen
 category: praksis
-excerpt: "En lokal modell kan gjøre mekaniske endringer over flere filer. Selve modellkjøringen bruker ingen AI Credits, men hovedagenten i skyen gjør det fortsatt."
+excerpt: "Med opencode kan en hovedagent i skyen delegere avgrensede oppgaver til en lokal modell. I Copilot CLI gjelder modellvalget hele sesjonen."
 tags:
   - nav-pilot
   - local-models
@@ -17,9 +17,9 @@ tags:
 
 Med `nav-pilot alpha local` kan du kjøre en modell fra Qwen-familien på din egen maskin. Vi prøver lokal delegering for å redusere credit-forbruket, men labmålingene viser at det ikke lønner seg på alle oppgaver.
 
-Hovedagenten blir i skya og bestemmer, den lokale modellen utfører. I logger og konfigurasjon heter den `local-worker`.
+Med opencode kan hovedagenten kjøre i skyen og delegere avgrensede oppgaver til `local-worker`, en underagent som bruker en lokal modell. Den lokale modellkjøringen bruker ingen KI-kreditter. Hovedagenten i skyen bruker fortsatt kreditter.
 
-Den arbeidsdelingen krever opencode som klient. Bare der blir den lokale modellen en underagent hovedagenten kan sende avgrensede oppgaver til. Under Copilot CLI, som er standardklienten i nav-pilot, finnes ingen slik underagent: klienten setter modelleverandøren som en miljøvariabel for hele prosessen, så én leverandør betjener hele sesjonen. Valget der er hele sesjonen på den lokale modellen eller ingenting lokalt. Vi har verifisert det mot Copilot CLI 1.0.83-3. Vil du ha utsending, bytt med `nav-pilot config set client opencode`. Runtimen under Copilot CLI kan ha flere leverandører i én sesjon, men Copilot CLI lar ikke en agent velge sin egen ennå, og det er ikke dokumentert. Vi tester om det kan tas i bruk ([github/copilot-cli#4703](https://github.com/github/copilot-cli/issues/4703)).
+I Copilot CLI gjelder modellvalget hele sesjonen. Velger du en lokal modell for en vanlig sesjon, sender nav-pilot alle modellkallene, også hovedagentens, til den lokale serveren. Vil du bruke lokal delegering, bytt med `nav-pilot config set client opencode`. Støtte for å velge modellleverandør per agent i Copilot CLI følges opp i [github/copilot-cli#4703](https://github.com/github/copilot-cli/issues/4703).
 
 ```
 nav-pilot alpha local init
@@ -35,7 +35,7 @@ Vi har også kjørt den alene, uten hovedagent over seg. Den klarte en rename av
 
 ## Hva det ikke er
 
-Den lokale modellen skal gjennomføre beslutninger hovedagenten allerede har tatt. For standardmodellen er bare `edit-multi-mechanical` merket `trusted` for delegering. Spørsmål, enkel filredigering, nye filer og debugging skal bli i skyen. Qwen 3.8-profilene har ingen delegeringsklasser merket `trusted`.
+Under delegering skal den lokale modellen gjennomføre beslutninger hovedagenten allerede har tatt. I dagens modellmanifest er redigering av én fil (`edit-single`) og oppretting av en fil (`create-file`) godkjent for delegering til standardmodellen. Mekaniske endringer i flere filer, spørsmål om kode og feilsøking blir i skyen. Qwen 3.8-profilene har ingen oppgaveklasser godkjent for delegering.
 
 Dette styrer instruksjonene til hovedagenten, ikke hva den lokale modellen teknisk kan gjøre.
 
@@ -105,13 +105,13 @@ Alt dette er målt i lab: enkeltoppgaver, rent repo, ingen avbrytelser, ingen so
 
 ### Oppdatering 24. september: lengre kjøringer krevde flere vern
 
-Senere kjøringer avdekket tool-looper på 203 og 220 kall. Den lokale loop-guarden avslutter som standard turen etter fire identiske kall på rad med samme resultat, eller åtte identiske kall selv om resultatet endrer seg.
+Senere kjøringer avdekket rekker på 203 og 220 identiske verktøykall ved en minnegrense på 36 GB. Slike løkker oppsto omtrent én gang per elleve oppgaver. OptiQ fjerner ikke risikoen. Det er gjentakelsesvernet i nav-pilot som stopper løkka: som standard avslutter det turen etter fire identiske kall på rad med samme resultat, eller åtte identiske kall selv om resultatet endrer seg. Grensen kan ikke settes lavere enn to.
 
 Serveren avslutter nå hvis genereringstråden krasjer, for eksempel ved Metal OOM. Neste sesjon får en konkret restart-melding i stedet for å koble seg til en prosess som svarer på porten, men aldri leverer et resultat.
 
 Manifestet kan også styre sampling og `--prefill-step-size`. Dette gjør det mulig å rette modellspesifikke problemer uten en ny nav-pilot-release. Verdiene settes først etter målinger. Se oppdateringen under for dem som nå er satt.
 
-Nav-pilot leser nå delegeringsklasser fra modellmanifestet. For standardmodellen er bare `edit-multi-mechanical` godkjent for delegering: mekaniske endringer som følger ett mønster gjennom flere filer. Spørsmål, enkel filredigering, nye filer og debugging blir i skyen.
+Nav-pilot begynte å lese delegeringsklasser fra modellmanifestet. Da var bare `edit-multi-mechanical` godkjent for delegering til standardmodellen. Dagens godkjenninger står under «Hva det ikke er» over.
 
 Qwen 3.8-profilene har foreløpig ingen oppgaveklasse godkjent for delegering. Vurderingen kommer fra minst fem kjøringer og to ulike oppgaver per klasse, med en kvalitetsgrense mot skyarmen.
 
