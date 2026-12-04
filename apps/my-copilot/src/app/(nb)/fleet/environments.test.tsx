@@ -333,6 +333,8 @@ describe("the server page", () => {
     [null, false],
     ["missing", true],
     ["missing", false],
+    [[], true],
+    [[], false],
   ])("treats a 200 %j catalogue answer as a problem, not as another environment (switch %s)", async (answer, on) => {
     setup("prod-gcp", on ? "true" : "false");
     fake.local.servers.length = 0;

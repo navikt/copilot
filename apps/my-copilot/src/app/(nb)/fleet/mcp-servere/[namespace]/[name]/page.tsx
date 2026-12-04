@@ -60,7 +60,7 @@ export default async function ServerPage({ params, searchParams }: Props) {
       ]);
       if (entry === MISSING) return { missing: true as const };
       // A successful answer with no entry is malformed, not «only in the other environment».
-      if (!entry || typeof entry !== "object") throw new FleetControlError(503);
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new FleetControlError(503);
       return { owner: false as const, entry, myTeams: me.teams };
     }
     const [history, me, pending] = await Promise.all([
