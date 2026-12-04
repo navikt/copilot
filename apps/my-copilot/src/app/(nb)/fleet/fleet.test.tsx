@@ -1452,6 +1452,23 @@ describe("/fleet/admin", () => {
     stub();
   });
 
+  // A server component may hand a client component only serialisable props; a function crashes the page in prod.
+  it("passes no function props to client components", async () => {
+    platform();
+    const tree = await (await import("./admin/page")).default();
+    const fns: string[] = [];
+    const walk = (node: unknown): void => {
+      if (Array.isArray(node)) return node.forEach(walk);
+      if (!node || typeof node !== "object" || !("props" in node)) return;
+      const el = node as { type: unknown; props: Record<string, unknown> };
+      if (typeof el.type === "function" && el.type.name === "PendingInbox")
+        for (const [k, v] of Object.entries(el.props)) if (typeof v === "function") fns.push(k);
+      walk(el.props.children);
+    };
+    walk(tree);
+    expect(fns).toEqual([]);
+  });
+
   it("is 404 for anyone outside team copilot, before any list is fetched", async () => {
     await expect(page()).rejects.toThrow("NEXT_NOT_FOUND");
     const urls = vi.mocked(fetch).mock.calls.map((c) => String(c[0]));

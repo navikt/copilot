@@ -88,7 +88,7 @@ export default async function AdminPage() {
           </BodyLong>
         )}
       </VStack>
-      <PendingInbox agents={forUs} canGrant={ours} />
+      <PendingInbox agents={forUs} grantNamespace={PLATFORM_TEAM} />
       {forOthers.length > 0 && (
         <VStack gap="space-8">
           <Heading level="2" size="medium">
