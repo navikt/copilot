@@ -66,7 +66,7 @@ mcp-compliance -url http://localhost:8080/mcp
 
 Kotlin (Ktor or Spring) and TypeScript servers are tested the same way: the tool only speaks HTTP. Start the server with `./gradlew run` or `npm start`, and point `-url` at its MCP endpoint.
 
-`-tool` names a tool that can be called with empty arguments. Without it the tool takes the first entry from `tools/list`. Use `-legacy` while your server still serves the old protocol (`MCP_LEGACY_PROTOCOL_UNTIL`). The tool does not test the legacy handshake itself: OpenCode, Copilot CLI and other current clients start with `initialize` and no `MCP-Protocol-Version`, so a server must answer that until 2027-03-31, when legacy is switched off. `-version` prints the version and exits.
+`-tool` names a tool that can be called with empty arguments. Without it the tool takes the first entry from `tools/list`. Use `-legacy` while your server still serves the old protocol (`MCP_LEGACY_PROTOCOL_UNTIL`). The tool does not test the legacy handshake itself: OpenCode, Copilot CLI and other current clients start with `initialize` and no `MCP-Protocol-Version`, so a server must answer that until 2027-03-31 00:00 UTC, when legacy is switched off. `-version` prints the version and exits.
 
 ## Test tokens
 
