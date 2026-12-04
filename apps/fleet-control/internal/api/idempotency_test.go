@@ -615,6 +615,8 @@ func TestRealPostgresIdempotencyReplayOnly(t *testing.T) {
 	idemStatus(t, replay(person("A222222"), idemHashA), 409, ReasonStaleResourceVersion)
 	idemStatus(t, idemHashed(h, "PUT", idemPath, actor, "{}", idemHashA, true, idempotencyHeader, "unknown"), 409, ReasonStaleResourceVersion)
 	idemBadKey(t, idemHashed(h, "POST", idemCollection, actor, "{}", idemHashA, true))
+	idemBadKey(t, idemHashed(h, "POST", idemCollection, actor, serverJSON("team-a", "other", "", "one"), idemHashA, false))
+	idemCount(t, e.db, `SELECT count(*) FROM servers`, 1)
 	// Not a member of the team: refused before any lookup.
 	if w := replay(person("A333333"), idemHashA); w.Code < 400 || w.Header().Get("Idempotency-Replayed") != "" {
 		t.Fatalf("outsider got %d %s", w.Code, w.Body)

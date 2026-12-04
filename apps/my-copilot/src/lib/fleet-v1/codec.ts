@@ -64,8 +64,13 @@ function open(ring: Keys, purpose: Purpose, token: unknown): Claims | undefined 
 export const issueHandle = (ring: Keys, scope: Scope, sub: string, rev: string) =>
   seal(ring, "fleet-v1-handle", { ...scope, sub, rev });
 
-/** Checks signature, owner and scope like verifyHandle, but reports expiry instead of throwing. */
-export function readHandle(ring: Keys, token: unknown, want: Scope, sub: string): { rev: string; expired: boolean } {
+/** Checks signature, owner and scope like verifyHandle, but reports expiry (checked when called) instead of throwing. */
+export function readHandle(
+  ring: Keys,
+  token: unknown,
+  want: Scope,
+  sub: string
+): { rev: string; expired: () => boolean } {
   const scopeMismatch = () => new FleetV1Error(409, "action_scope_mismatch");
   const c = open(ring, "fleet-v1-handle", token);
   if (!c || !sub || c.sub !== sub) throw scopeMismatch();
@@ -83,12 +88,12 @@ export function readHandle(ring: Keys, token: unknown, want: Scope, sub: string)
     !c.rev
   )
     throw scopeMismatch();
-  return { rev: c.rev, expired: epoch() >= c.exp };
+  return { rev: c.rev, expired: () => epoch() >= c.exp };
 }
 
 export function verifyHandle(ring: Keys, token: unknown, want: Scope, sub: string): string {
   const { rev, expired } = readHandle(ring, token, want, sub);
-  if (expired) throw new FleetV1Error(409, "stale_precondition");
+  if (expired()) throw new FleetV1Error(409, "stale_precondition");
   return rev;
 }
 

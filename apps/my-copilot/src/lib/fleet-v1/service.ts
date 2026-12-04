@@ -273,6 +273,18 @@ async function read(request: Request, ctx: Context, resource?: { team: string; n
   return readEnvelope(answers, !!resource);
 }
 
+/** JSON with sorted keys, so the order of the client's properties does not change the request hash. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map((v) => canonical(v ?? null)).join(",")}]`;
+  if (jsonObject(value))
+    return `{${Object.keys(value)
+      .sort()
+      .filter((k) => value[k] !== undefined)
+      .map((k) => `${JSON.stringify(k)}:${canonical(value[k])}`)
+      .join(",")}}`;
+  return JSON.stringify(value) ?? "null";
+}
+
 async function write(request: Request, ctx: Context, resource?: { team: string; name: string }) {
   if (!isSameOrigin(request.headers)) throw new FleetV1Error(403, "forbidden");
   const key = request.headers.get("Idempotency-Key");
@@ -297,7 +309,8 @@ async function write(request: Request, ctx: Context, resource?: { team: string; 
   if (resource && !ctx.keys) throw unavailable();
   const handle = resource ? readHandle(ctx.keys, body.precondition, editScope(env, team, name), ctx.sub) : undefined;
   const rev = handle?.rev;
-  if (handle?.expired && key === null) throw new FleetV1Error(409, "stale_precondition");
+  const stale = () => new FleetV1Error(409, "stale_precondition");
+  if (handle?.expired() && key === null) throw stale();
   const path = resource ? `${teamCollection(team)}/${name}` : teamCollection(team);
   const finish = (s: MCPServer) => {
     // A successful write has already passed this controller's owner check.
@@ -306,18 +319,26 @@ async function write(request: Request, ctx: Context, resource?: { team: string; 
     return { ...envelope, status: resource ? 200 : 201 };
   };
   // Hashed before the spec is merged with held state, so the same client request gives the same hash.
-  const requestHash = key !== null && resource ? sha256(JSON.stringify([env, team, name, rev, spec])) : undefined;
+  const requestHash = key !== null && resource ? sha256(canonical([env, team, name, rev, spec])) : undefined;
   return dispatch(ctx, env, true, async (call) => {
-    if (handle?.expired) {
-      // An expired handle never authorises a new write; only the exact stored key may answer.
-      const stored = server(
-        await call(path, { method: "PUT", key, body: "{}", requestHash, replayOnly: true }),
-        env,
-        { team, name },
-        writeOutcomeUnknown
-      );
-      return finish(stored);
+    if (requestHash) {
+      // A stored answer for this exact key comes before any state-dependent work, with a live handle too.
+      // A miss is 409 stale_precondition; a different request under the key is 400 and propagates.
+      try {
+        return finish(
+          server(
+            await call(path, { method: "PUT", key, body: "{}", requestHash, replayOnly: true }),
+            env,
+            { team, name },
+            writeOutcomeUnknown
+          )
+        );
+      } catch (error) {
+        if (!(error instanceof FleetV1Error && error.code === "stale_precondition")) throw error;
+      }
     }
+    // An expired handle never authorises a write, however long the reads before it took.
+    if (handle?.expired()) throw stale();
     const metadata: Partial<MCPServer["metadata"]> = { namespace: team, name };
     let held: RegistryEntry | undefined;
     if (resource) {
@@ -336,6 +357,7 @@ async function write(request: Request, ctx: Context, resource?: { team: string; 
     }
     const body = JSON.stringify({ apiVersion: "fleet.nav.no/v1alpha1", kind, metadata, spec });
     if (Buffer.byteLength(body) > MAX_BODY_BYTES) throw new FleetV1Error(413, "request_too_large");
+    if (handle?.expired()) throw stale();
     return finish(
       server(
         await call(path, { method: resource ? "PUT" : "POST", key, body, requestHash }),

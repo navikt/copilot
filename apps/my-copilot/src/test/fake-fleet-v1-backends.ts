@@ -42,7 +42,13 @@ function makeServer(env: Environment, name = "svc") {
 }
 
 function controller(env: Environment) {
-  return { env, mode: "ok" as Mode, teams: ["team-a"], servers: [makeServer(env), makeServer(env, "zzz")] };
+  return {
+    env,
+    mode: "ok" as Mode,
+    teams: ["team-a"],
+    servers: [makeServer(env), makeServer(env, "zzz")],
+    idem: new Map<string, { hash: string | null; result: unknown; status: number }>(),
+  };
 }
 
 function sleep(ms: number, signal?: AbortSignal | null) {
@@ -129,8 +135,13 @@ export function fakeFleetV1Backends(cluster: Environment) {
         });
       }
       if (method !== "GET") {
-        if (new Headers(init?.headers).get("Idempotency-Replay-Only")) {
-          return mode === "replay-miss" ? status("StaleResourceVersion", 409) : Response.json(servers[0]);
+        const sent = new Headers(init?.headers);
+        const idemKey = sent.get("Idempotency-Key") && `${method} ${url.pathname} ${sent.get("Idempotency-Key")}`;
+        const stored = idemKey ? backend.idem.get(idemKey) : undefined;
+        if (sent.get("Idempotency-Replay-Only")) {
+          if (!stored || mode === "replay-miss") return status("StaleResourceVersion", 409);
+          if (stored.hash !== sent.get("Idempotency-Request-Hash")) return status("BadRequest", 400, "idempotency-key");
+          return Response.json(stored.result, { status: stored.status });
         }
         if (mode === "idempotency") return status("BadRequest", 400, "idempotency-key");
         if (mode === "idempotency-unmapped") return status("FutureReason", 400, "idempotency-key");
@@ -143,7 +154,11 @@ export function fakeFleetV1Backends(cluster: Environment) {
         if (index === -1) servers.push(result);
         else servers[index] = result;
         if (mode === "lost-write") throw new TypeError("response lost");
-        return Response.json(result, { status: method === "POST" ? 201 : 200 });
+        const code = method === "POST" ? 201 : 200;
+        if (idemKey) {
+          backend.idem.set(idemKey, { hash: sent.get("Idempotency-Request-Hash"), result, status: code });
+        }
+        return Response.json(result, { status: code });
       }
       const item = (s: (typeof servers)[number]) =>
         mode === "bad-env" ? { ...s, environment: env === "dev-gcp" ? "prod-gcp" : "dev-gcp" } : s;

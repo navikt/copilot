@@ -182,10 +182,11 @@ func (s *server) submitServerHTTP(w http.ResponseWriter, r *http.Request, c call
 	if err != nil {
 		return err
 	}
+	if idem != nil && create && idem.requestHash != "" {
+		// A POST names the resource in the body, so only the receiver's own body hash can bind it.
+		return badIdempotencyKey(requestHashHeader + " applies to PUT only")
+	}
 	if idem != nil && idem.replayOnly {
-		if create {
-			return badIdempotencyKey(replayOnlyHeader + " applies to PUT only")
-		}
 		return writeIdempotent(w, idem, db.submitIdempotent(r.Context(), idem, ns, name, nil))
 	}
 	in, err := decodeResource[MCPServerSpec](w, r, "MCPServer", ns, name)

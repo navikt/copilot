@@ -23,9 +23,16 @@ export function isSameOrigin(h: Headers): boolean {
   const host = h.get("x-forwarded-host") ?? h.get("host");
   if (!origin || !host) return false;
   const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host);
-  const proto = (h.get("x-forwarded-proto") ?? (local ? "http" : "https")).split(",")[0].trim();
+  const proto = h.get("x-forwarded-proto") ?? (local ? "http" : "https");
+  if (proto !== "http" && proto !== "https") return false;
   try {
-    return new URL(origin).origin === new URL(`${proto}://${host}`).origin;
+    const expected = new URL(`${proto}://${host}`);
+    if (expected.username || expected.password || expected.pathname !== "/" || expected.search || expected.hash) {
+      return false;
+    }
+    const given = new URL(origin);
+    // The Origin header is a bare serialized origin; a path, credentials or an opaque "null" never match.
+    return given.origin === expected.origin && origin === given.origin;
   } catch {
     return false;
   }

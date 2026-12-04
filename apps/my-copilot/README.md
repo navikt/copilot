@@ -296,7 +296,7 @@ reads have a 2-second budget; local reads and writes have 10 seconds, including 
 
 Set `FLEET_V1_KEYS` to a comma-separated list of `kid=base64` entries, each encoding 32 random bytes. Key IDs
 cannot contain dots. Share the ordered list across replicas: the first key seals new opaque handles and cursors,
-and every listed key can open them. Both expire after 15 minutes; keep retired keys listed for at least 30 minutes.
+and every listed key can open them. Both expire after 15 minutes; keep retired keys listed for at least 24 hours and 30 minutes: a keyed `PUT` retry must still open its original handle to reach the stored answer.
 Without valid keys, reads cannot issue edit preconditions or continue a paginated result, and `PUT` returns 503.
 
 ## Customization Metadata

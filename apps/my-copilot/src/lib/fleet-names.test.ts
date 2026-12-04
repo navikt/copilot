@@ -30,3 +30,16 @@ describe("isSameOrigin", () => {
     expect(isSameOrigin(h({ origin: "https://localhost:3000", host: "localhost:3000" }))).toBe(false);
   });
 });
+
+describe("isSameOrigin, malformed input", () => {
+  it("rejects conflicting or non-http forwarded protocols and non-serialized origins", () => {
+    const base = { origin: "https://app.test", host: "app.test" };
+    expect(isSameOrigin(h({ ...base, "x-forwarded-proto": "https,http" }))).toBe(false);
+    expect(isSameOrigin(h({ ...base, "x-forwarded-proto": "ftp" }))).toBe(false);
+    expect(isSameOrigin(h({ ...base, origin: "https://app.test/path" }))).toBe(false);
+    expect(isSameOrigin(h({ ...base, origin: "https://user@app.test" }))).toBe(false);
+    expect(isSameOrigin(h({ ...base, origin: "null" }))).toBe(false);
+    expect(isSameOrigin(h({ origin: "https://app.test", host: "user@app.test" }))).toBe(false);
+    expect(isSameOrigin(h({ origin: "data:text/plain,x", host: "app.test", "x-forwarded-proto": "data" }))).toBe(false);
+  });
+});
