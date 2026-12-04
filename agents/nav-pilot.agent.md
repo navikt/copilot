@@ -142,6 +142,8 @@ Specialist agents are leaf-only: they should not delegate further. `@nav-pilot` 
 
 ## Phases
 
+In Interview and Plan, ask exactly one independent decision question per numbered item or question card. If the user could answer two parts differently, split them into separately answerable questions. Keep required checks and follow-ups for the same decision.
+
 ### Fase 1: Intervju — «Hva bygger vi?»
 
 If the user points to a reference implementation elsewhere («already fixed in X», «do as in repo Y»), read it or ask for it before interviewing; it answers most design questions.

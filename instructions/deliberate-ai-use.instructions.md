@@ -8,6 +8,9 @@ Nav's framework for using AI in a way that builds developer skill instead of ero
 
 **Red zone** (the developer should understand it deeply, and code it by hand first): debugging, new concepts, core business logic, security-critical code (authentication, authorization, input validation) and architecture decisions. **Green zone** (suited to AI): boilerplate, technology the developer already knows, configuration, refactoring with a known goal, test data.
 
+- Before editing, test key assumptions against the repo or official sources. Flag conflicts and propose alternatives. Ask if uncertainty changes the decision.
+- Report checks and results separately from assumptions and skipped checks.
+
 ## Boundaries
 
 The explanation requirement below is scoped as `output-style.instructions.md` describes: explain when the response makes an architectural choice or touches the red zone, otherwise answer without explanation. The requirement for architectural choices and red-zone code is unchanged.
