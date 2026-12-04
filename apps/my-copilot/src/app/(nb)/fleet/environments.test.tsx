@@ -1,4 +1,4 @@
-import { Suspense } from "react";
+import { Suspense, createElement } from "react";
 import { cleanup, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -313,32 +313,38 @@ describe("the server page", () => {
     ServerPage({ params: Promise.resolve({ namespace: "team-a", name: "svc" }), searchParams: Promise.resolve(query) });
 
   it.each([
-    ["dev-gcp", "dev-gcp"],
-    ["prod-gcp", "prod-gcp"],
-  ] as const)("tells the local receipt which environment it runs in (%s)", async (cluster, expected) => {
+    ["dev-gcp", false],
+    ["prod-gcp", true],
+  ] as const)("the local ?sendt=1 receipt in %s gives the approval explanation: %s", async (cluster, explains) => {
     setup(cluster, "false");
     withLocalHistory();
     const detail = elements(await page({ sendt: "1" })).find(
       (e) => typeof e.type === "function" && e.type.name === "ServerDetail"
     );
-    expect(detail?.props.environment).toBe(expected);
+    expect(detail).toBeDefined();
+    render(createElement(detail!.type, detail!.props));
+    expect(screen.getByText("Endringen er publisert")).toBeInTheDocument();
+    expect(screen.queryByText(/ga ikke mer tilgang/) !== null).toBe(explains);
+    expect(screen.queryByText(/alle endringer med en gang/)).toBeNull();
   });
 
-  it.each([true, false])(
-    "treats a 200 null catalogue answer as a problem, not as another environment (%s)",
-    async (on) => {
-      setup("prod-gcp", on ? "true" : "false");
-      fake.local.servers.length = 0;
-      const base = fake.fetch;
-      vi.stubGlobal("fetch", (input: string | URL, init?: RequestInit) =>
-        String(input).includes("mcpservercatalogentries") ? Response.json(null) : base(input, init)
-      );
-      const tree = elements(await page());
-      expect(tree.find((e) => typeof e.type === "function" && e.type.name === "FleetProblemAlert")?.props.problem).toBe(
-        "unavailable"
-      );
-    }
-  );
+  it.each([
+    [null, true],
+    [null, false],
+    ["missing", true],
+    ["missing", false],
+  ])("treats a 200 %j catalogue answer as a problem, not as another environment (switch %s)", async (answer, on) => {
+    setup("prod-gcp", on ? "true" : "false");
+    fake.local.servers.length = 0;
+    const base = fake.fetch;
+    vi.stubGlobal("fetch", (input: string | URL, init?: RequestInit) =>
+      String(input).includes("mcpservercatalogentries") ? Response.json(answer) : base(input, init)
+    );
+    const tree = elements(await page());
+    expect(tree.find((e) => typeof e.type === "function" && e.type.name === "FleetProblemAlert")?.props.problem).toBe(
+      "unavailable"
+    );
+  });
 
   it("sends a signed-out person to log in, not to an outage warning", async () => {
     setup("prod-gcp", "true");

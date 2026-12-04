@@ -334,7 +334,9 @@ describe("EditServer in an environment (/api/fleet/v1)", () => {
       "a 2xx for another environment",
       () =>
         fetch.mockResolvedValue(
-          reply({ items: [{ environment: "prod-gcp", data: { team: "team-a", name: "docs" } }] })
+          reply({
+            items: [{ environment: "prod-gcp", data: { environment: "dev-gcp", team: "team-a", name: "docs" } }],
+          })
         ),
     ],
     [
@@ -358,7 +360,9 @@ describe("EditServer in an environment (/api/fleet/v1)", () => {
     [
       "a 2xx for another server",
       () =>
-        fetch.mockResolvedValue(reply({ items: [{ environment: "dev-gcp", data: { team: "team-b", name: "docs" } }] })),
+        fetch.mockResolvedValue(
+          reply({ items: [{ environment: "dev-gcp", data: { environment: "dev-gcp", team: "team-b", name: "docs" } }] })
+        ),
     ],
     ["a 5xx with a code Fleet does not send", () => fetch.mockResolvedValue(failure("bad_gateway", 502))],
   ])("after %s the write may have happened: no second PUT until the page is reloaded", async (_, arrange) => {

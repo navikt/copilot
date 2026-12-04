@@ -17,6 +17,9 @@ import { PLATFORM_TEAM } from "@/lib/fleet-approval";
 
 export const metadata: Metadata = { title: "MCP-server", robots: fleetRobots };
 
+// The caught 404; a Symbol cannot arrive as a response body.
+const MISSING = Symbol("missing");
+
 type Props = {
   params: Promise<{ namespace: string; name: string }>;
   searchParams?: Promise<{ sendt?: string; miljo?: string }>;
@@ -50,14 +53,14 @@ export default async function ServerPage({ params, searchParams }: Props) {
       const [entry, me] = await Promise.all([
         fleetApi.catalogEntry(namespace, name).catch((err: unknown) => {
           // Only the server and its catalogue entry both missing here can mean «only in the other environment».
-          if (several && err instanceof FleetControlError && err.status === 404) return "missing" as const;
+          if (several && err instanceof FleetControlError && err.status === 404) return MISSING;
           throw err;
         }),
         fleetApi.whoami(),
       ]);
-      if (entry === "missing") return { missing: true as const };
+      if (entry === MISSING) return { missing: true as const };
       // A successful answer with no entry is malformed, not «only in the other environment».
-      if (!entry) throw new FleetControlError(503);
+      if (!entry || typeof entry !== "object") throw new FleetControlError(503);
       return { owner: false as const, entry, myTeams: me.teams };
     }
     const [history, me, pending] = await Promise.all([
