@@ -8,7 +8,7 @@ import { FleetFrame, fleetRobots, teamNavLoader } from "../../../../frame";
 import { FleetProblemAlert } from "../../../../fleet-ui";
 import { EditServer } from "../../../../server-edit";
 import { localEnvironment, visibleEnvironments } from "@/lib/fleet-v1/env";
-import { loadEnvironmentServer } from "@/lib/fleet-v1/page";
+import { loadEnvironmentApps, loadEnvironmentServer } from "@/lib/fleet-v1/page";
 import { CHANGE_RULE } from "@/lib/fleet-approval";
 import { isRegistryOnly } from "@/lib/fleet-wizard";
 
@@ -37,15 +37,7 @@ export default async function EditServerPage({ params, searchParams }: Props) {
       // Only the owner team gets a precondition; the controller checks it again.
       if (found.state === "notFound" || !found.precondition) return null;
       const registryOnly = isRegistryOnly(found.server.status.pending?.spec ?? found.server.spec);
-      const local = environment === localEnvironment();
-      // The app picker is the local controller's; another environment enters the address by hand.
-      const apps =
-        registryOnly || !local
-          ? null
-          : await fleetApi.apps(namespace).then(
-              (l) => l.items,
-              () => null
-            );
+      const apps = registryOnly ? null : await loadEnvironmentApps(environment, namespace);
       return { server: found.server, precondition: found.precondition, teams: me.teams, apps, registryOnly };
     }
     const server = await fleetApi.server(namespace, name).catch((err: unknown) => {
