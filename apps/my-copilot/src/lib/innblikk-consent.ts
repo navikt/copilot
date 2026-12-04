@@ -10,7 +10,7 @@ let memory: boolean | null = null;
 let storageBroken = false;
 
 /** true = ja, false = nei, null = no choice stored. */
-export function readConsent(): boolean | null {
+export function readConsent(includeInstallClicks = false): boolean | null {
   let raw: string | null;
   try {
     raw = localStorage.getItem(CONSENT_KEY);
@@ -19,8 +19,9 @@ export function readConsent(): boolean | null {
   }
   if (!raw) return storageBroken ? memory : null;
   try {
-    const value = JSON.parse(raw) as { analytics?: unknown; version?: unknown };
-    return value.version === 1 && typeof value.analytics === "boolean" ? value.analytics : null;
+    const value = JSON.parse(raw) as { analytics?: unknown; installClicks?: unknown; version?: unknown };
+    if (value.version !== 1 || typeof value.analytics !== "boolean") return null;
+    return value.analytics && (!includeInstallClicks || value.installClicks === true);
   } catch {
     return null;
   }
@@ -29,7 +30,10 @@ export function readConsent(): boolean | null {
 export function setConsent(analytics: boolean) {
   memory = analytics;
   try {
-    localStorage.setItem(CONSENT_KEY, JSON.stringify({ analytics, version: 1, at: new Date().toISOString() }));
+    localStorage.setItem(
+      CONSENT_KEY,
+      JSON.stringify({ analytics, installClicks: analytics, version: 1, at: new Date().toISOString() })
+    );
     // sporing.js checks both flags before every event; nav-dekoratoren's stopUmami sets sporing.disabled.
     for (const flag of ["umami.disabled", "sporing.disabled"]) {
       if (analytics) localStorage.removeItem(flag);
