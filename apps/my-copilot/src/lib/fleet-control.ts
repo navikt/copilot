@@ -343,15 +343,17 @@ const ns = (namespace: string) => `${API}/namespaces/${seg(namespace)}`;
 // fleet-control pages MCP server lists (50 by default); follow metadata.continue so no page is silently dropped.
 async function fleetServerList(path: string): Promise<List<MCPServer>> {
   const items: MCPServer[] = [];
+  const seen = new Set<string>();
   let cursor = "";
-  for (let page = 0; page < 100; page++) {
+  for (;;) {
     const query = cursor ? `${path.includes("?") ? "&" : "?"}cursor=${encodeURIComponent(cursor)}` : "";
     const list = await fleetGet<List<MCPServer>>(`${path}${query}`);
     items.push(...list.items);
     cursor = list.metadata?.continue ?? "";
     if (!cursor) return { items };
+    if (seen.has(cursor)) throw new FleetControlError(503); // a backend that repeats a cursor would loop forever
+    seen.add(cursor);
   }
-  throw new FleetControlError(503);
 }
 
 // Only /apis: the old /admin/v1 routes are never a fallback (#2748).

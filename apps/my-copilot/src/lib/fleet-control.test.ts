@@ -183,6 +183,16 @@ describe("fleet-control client", () => {
     ]);
   });
 
+  it("reads past 100 pages and stops on a repeated cursor", async () => {
+    vi.stubEnv("FLEET_CONTROL_URL", "http://fc");
+    let calls = 0;
+    vi.stubGlobal("fetch", vi.fn(async () => json({ items: [], metadata: { continue: calls++ < 120 ? `c${calls}` : "" } })));
+    await expect(fleetApi.servers("team-a")).resolves.toEqual({ items: [] });
+    expect(calls).toBe(121);
+    vi.stubGlobal("fetch", vi.fn(async () => json({ items: [], metadata: { continue: "same" } })));
+    await expect(fleetApi.servers("team-a")).rejects.toMatchObject({ status: 503 });
+  });
+
   it("only HTTP 409 is a conflict, whatever the Status reason says", () => {
     expect(fleetProblem(new FleetControlError(403, "Conflict"))).toBe("forbidden");
     expect(fleetProblem(new FleetControlError(503, "Conflict"))).toBe("unavailable");

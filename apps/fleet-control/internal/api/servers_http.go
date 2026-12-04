@@ -61,6 +61,10 @@ func (s *server) teamReader(c caller, ns string) error {
 	return memberOf(c, ns)
 }
 
+// pageByteBudget keeps a page under the 1 MiB per-response cap of ADR 0002, leaving room for the list envelope.
+// One item over the budget is still sent alone, so the caller can name it item_too_large.
+const pageByteBudget = 1<<20 - 16<<10
+
 const defaultServerPageSize = 50 // ADR 0002 sets the default even when limit and cursor are omitted.
 
 type serverCursor struct {
@@ -95,9 +99,18 @@ func writeServerList(w http.ResponseWriter, r *http.Request, db *DB, teams []str
 		return err
 	}
 	list := map[string]any{"apiVersion": apiGroupVersion, "kind": "MCPServerList"}
-	if len(items) > limit {
-		items = items[:limit]
-		last := items[limit-1].Metadata
+	more := len(items) > limit
+	items = items[:min(len(items), limit)]
+	size := 0
+	for i, item := range items {
+		raw, _ := json.Marshal(item)
+		if size += len(raw) + 1; i > 0 && size > pageByteBudget {
+			items, more = items[:i], true
+			break
+		}
+	}
+	if more {
+		last := items[len(items)-1].Metadata
 		raw, _ := json.Marshal(serverCursor{Namespace: last.Namespace, Name: last.Name})
 		list["metadata"] = map[string]string{"continue": base64.RawURLEncoding.EncodeToString(raw)}
 	}

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestRealPostgresPutPreconditions(t *testing.T) {
@@ -52,6 +53,15 @@ func TestRealPostgresPutPreconditions(t *testing.T) {
 						e.wantReason(409, ReasonStaleResourceVersion, "PUT", path, actor, body(rv))
 						return
 					}
+					lockNS, _, _ := strings.Cut(resource.collection, "/")
+					lockTx, err := e.db.pool.Begin(t.Context())
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer func() { _ = lockTx.Rollback(t.Context()) }()
+					if _, err = lockTx.Exec(t.Context(), `SELECT 1 FROM `+resource.table+` WHERE namespace = $1 AND name = $2 FOR UPDATE`, lockNS, name); err != nil {
+						t.Fatal(err)
+					}
 					start := make(chan struct{})
 					codes := make(chan int, 2)
 					var puts sync.WaitGroup
@@ -66,6 +76,21 @@ func TestRealPostgresPutPreconditions(t *testing.T) {
 						})
 					}
 					close(start)
+					for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+						var waiting int
+						if err = e.db.pool.QueryRow(t.Context(), `SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()`).Scan(&waiting); err != nil {
+							t.Fatal(err)
+						}
+						if waiting >= 2 {
+							break
+						}
+						if time.Now().After(deadline) {
+							t.Fatalf("only %d PUTs waited on the row lock", waiting)
+						}
+					}
+					if err = lockTx.Commit(t.Context()); err != nil {
+						t.Fatal(err)
+					}
 					puts.Wait()
 					close(codes)
 					var got []int
@@ -232,4 +257,44 @@ func TestRealPostgresV1AuditRequest(t *testing.T) {
 	if w.Code != 409 || id == "" || !strings.Contains(logs.String(), `"msg":"v1alpha1 write rejected"`) || !strings.Contains(logs.String(), `"correlationId":"`+id+`"`) {
 		t.Fatalf("rejected PUT = %d, correlation ID %q, logs %s", w.Code, id, &logs)
 	}
+}
+
+func TestRealPostgresServerPageByteBudget(t *testing.T) {
+	env := newApisEnv(t)
+	actor := person("A111111")
+	if _, err := env.db.pool.Exec(t.Context(), `INSERT INTO servers (namespace, name, status, annotations)
+		SELECT 'team-a', 'big-' || i, 'draft', jsonb_build_object('k', repeat('x', CASE WHEN i = 4 THEN 1200000 ELSE 300000 END))
+		FROM generate_series(1, 5) AS i`); err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	path := nsBase + "team-a/mcpservers"
+	for page := 0; page < 10; page++ {
+		e := &apisEnv{t: t, url: env.url}
+		raw := e.want(200, "GET", path, actor, "")
+		if len(raw) > 1<<20 && strings.Count(raw, `"kind":"MCPServer"`) != 1 {
+			t.Fatalf("page %d is %d bytes with several items", page, len(raw))
+		}
+		var list struct {
+			Items    []MCPServer
+			Metadata *struct{ Continue string }
+		}
+		if err := json.Unmarshal([]byte(raw), &list); err != nil {
+			t.Fatal(err)
+		}
+		if len(list.Items) == 0 {
+			t.Fatalf("page %d is empty", page)
+		}
+		for _, item := range list.Items {
+			names = append(names, item.Metadata.Name)
+		}
+		if list.Metadata == nil {
+			if !slices.Equal(names, []string{"big-1", "big-2", "big-3", "big-4", "big-5"}) {
+				t.Fatalf("names = %v", names)
+			}
+			return
+		}
+		path = nsBase + "team-a/mcpservers?cursor=" + list.Metadata.Continue
+	}
+	t.Fatal("no last page")
 }
