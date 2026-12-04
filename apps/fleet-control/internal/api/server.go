@@ -76,6 +76,7 @@ func (a *API) Connect(ctx context.Context) {
 		return
 	}
 	a.srv.store.Store(&storeBox{db})
+	go legacyProfileLoop(ctx, db, a.srv.cluster, 5*time.Minute)
 	if a.ra != nil {
 		go sweepLoop(ctx, db, a.sweepEvery)
 	}
