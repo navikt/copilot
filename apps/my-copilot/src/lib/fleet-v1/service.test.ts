@@ -8,7 +8,7 @@ import { MAX_BODY_BYTES } from "@/lib/read-capped";
 import { audience, devHost, fakeFleetV1Backends, localHost, privateText, texas } from "@/test/fake-fleet-v1-backends";
 import { proxy } from "@/proxy";
 import { loadEnvironmentApps } from "./page";
-import { sha256 } from "./identity";
+import { identity, sha256 } from "./identity";
 import { readTeamApps } from "./service";
 
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ Authorization: "Bearer user-token" }) }));
@@ -1017,10 +1017,15 @@ describe.each(["prod-gcp", "dev-gcp"] as const)("with %s local", (cluster) => {
       ["unset", () => undefined],
       ["empty", () => ""],
       ["malformed entry alongside a match", (sub: string) => `${sub},garbled`],
+      ["64-character non-hex entry alongside a match", (sub: string) => `${sub},${"g".repeat(64)}`],
       ["uppercase entry alongside a match", (sub: string) => `${sub},${sub.toUpperCase()}`],
       ["short entry alongside a match", (sub: string) => `${sub},${sub.slice(0, -1)}`],
       ["empty entry alongside a match", (sub: string) => `${sub}, `],
       ["another user's sub", () => sha256("another-person")],
+      [
+        "a sub differing only in the last digit",
+        (sub: string) => `${sub.slice(0, -1)}${sub.endsWith("0") ? "1" : "0"}`,
+      ],
       ["a match embedded in a longer entry", (sub: string) => `f${sub}`],
       ["all as a list entry", (sub: string) => `all,${sub}`],
       ["all with surrounding whitespace", () => " all "],
@@ -1033,6 +1038,11 @@ describe.each(["prod-gcp", "dev-gcp"] as const)("with %s local", (cluster) => {
       ]);
       expect(fake.exchanges).toEqual([]);
       expect(fake.calls).toEqual([]);
+    });
+
+    it("derives sub as the lowercase SHA-256 hex digest of the oid", async () => {
+      fake.principal.oid = "fleet-test-oid";
+      expect((await identity()).sub).toBe("2f4d836b164dbc63264fd5d440e70bcc995c02b7d419af1e55dbb8083c65aadb");
     });
 
     it.each(["all", "list"])("allows an authenticated dev read with %s", async (mode) => {
