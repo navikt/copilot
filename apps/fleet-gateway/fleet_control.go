@@ -76,7 +76,7 @@ type routesSnapshot struct {
 }
 
 // m2mToken gets an app token for fleet-control from Texas.
-func (f *fleetControlRoutes) m2mToken(ctx context.Context) (string, error) {
+func (f *fleetControlRoutes) m2mToken(ctx context.Context) (_ string, err error) {
 	payload, err := json.Marshal(map[string]string{"identity_provider": "entra_id", "target": f.cfg.FleetControlAudience})
 	if err != nil {
 		return "", err
@@ -86,6 +86,8 @@ func (f *fleetControlRoutes) m2mToken(ctx context.Context) (string, error) {
 		return "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	start := time.Now()
+	defer func() { metrics.ObserveTexasRequest(start, err) }()
 	resp, err := f.client.Do(req) //nolint:gosec // endpoint validated at startup
 	if err != nil {
 		return "", fmt.Errorf("texas token request: %w", err)
@@ -243,7 +245,8 @@ func (g *Gateway) syncRoutes(ctx context.Context, f *fleetControlRoutes) {
 func (g *Gateway) swapRoutes(routes []routing.Route) {
 	rt := routing.NewTable(routes)
 	rt.PrimaryResource = g.table().PrimaryResource // parseSnapshot checked it is in routes
-	g.routeTable.Store(rt)
+	previous := g.routeTable.Swap(rt)
+	metrics.SetRouteStatus(rt, previous, g.cfg.DisabledRoutes)
 	metrics.RoutesLoaded.Set(float64(len(routes)))
 	metrics.Init(routes) // idempotent; pre-creates series for new routes and tools
 }

@@ -117,14 +117,21 @@ Prometheus scrapes `/metrics` on port 9090. That port has no ingress, so the pub
 | `fleet_gateway_http_requests_total` | `code`, `reason` | All responses except `/health` and `/ready`. `reason` is empty except on deliberate 503s and 429s: `disabled` (kill switch), `route_disabled` (`GATEWAY_DISABLED_ROUTES`), `cap` (in-flight or SSE limit), `user_cap` (per-user in-flight limit, 429), `user_sse_cap` (per-user SSE limit, 429), `store_full` (store quota reached), `refresh_in_flight` (concurrent refresh of the same token). The 5xx alert counts only `reason=""` |
 | `fleet_gateway_risk_decisions_total` | `route`, `tool`, `risk`, `caller_kind`, `decision` | Tool-risk checks at `tools/call`. `decision` is `allow` or `would_deny`; `would_deny` is refused only with `RISK_ENFORCEMENT=enforce`. `tool` as above |
 | `fleet_gateway_mcp_requests_total` | `route`, `outcome`, `decision`, `reason`, `tool` | MCP calls. `reason` is set on `deny` only; `tool` is the called tool if on the route list, else `other`. `outcome` matches the `audit mcp` log line, for example `ok`, `upstream_token_error`, `store_error` or `upstream_502` |
-| `fleet_gateway_mcp_request_duration_seconds` | `route` | Time per MCP call, token exchange and upstream included. An SSE stream counts until it ends |
+| `fleet_gateway_mcp_request_duration_seconds` | `route`, `kind` | End-to-end MCP request time. `sse` counts until the stream ends; `json` covers all other responses, including gateway errors |
+| `fleet_gateway_texas_request_duration_seconds` | `outcome` | OBO and M2M token requests to Texas, including reading and decoding the response. `ok` or `error` |
+| `fleet_gateway_session_postgres_duration_seconds` | `operation` | Postgres session-store latency by operation, including pool waits and transactions |
+| `fleet_gateway_disabled` | none | 1 when `GATEWAY_DISABLED` is on, 0 otherwise |
+| `fleet_gateway_route_enabled` | `route` | 1 for an enabled route unless `GATEWAY_DISABLED_ROUTES` disables it, 0 otherwise. Check the global switch separately |
+| `fleet_gateway_audit_events_total` | `outcome` | Gateway audit events, regardless of log level. Upstream HTTP status outcomes are grouped as `upstream_status` |
 | `fleet_gateway_routes_loaded` | none | Routes in the current table |
 | `fleet_gateway_route_sync_failures_total` | none | fleet-control snapshots not applied |
 | `fleet_gateway_rate_limited_total` | `oauth_endpoint` | Requests rejected with `429` by the in-memory rate limiter on `authorize`, `token`, `revoke`, or `register` |
 
 Useful panels in Grafana:
 
-- Latency per route: `histogram_quantile(0.95, sum by (le, route) (rate(fleet_gateway_mcp_request_duration_seconds_bucket[5m])))`
+- MCP latency per route, excluding streams: `histogram_quantile(0.95, sum by (le, route) (rate(fleet_gateway_mcp_request_duration_seconds_bucket{kind="json"}[5m])))`
+- Texas latency by outcome: `histogram_quantile(0.95, sum by (le, outcome) (rate(fleet_gateway_texas_request_duration_seconds_bucket[5m])))`
+- Postgres latency by operation: `histogram_quantile(0.95, sum by (le, operation) (rate(fleet_gateway_session_postgres_duration_seconds_bucket[5m])))`
 - Failures per route: `sum by (route, outcome) (rate(fleet_gateway_mcp_requests_total{outcome!="ok"}[5m]))`
 
 Alerts are in `.nais/app.yaml` and go to `#github-copilot-alerts`: no ready pods, more than 2 restarts in 15 minutes, more than 10 % 5xx (only with over 20 requests in 5 minutes), and more than 5 `upstream_token_error` in 10 minutes. An idle SSE stream that ends in `stream_error` does not trigger them, since its status 200 has already been sent. The alert series start at zero at startup, so the first burst counts. To test in dev, stop the app with `nais app stop fleet-gateway -t copilot -e dev-gcp` (it asks for confirmation in an interactive terminal) and restore it with `nais app set replicas fleet-gateway --min 1 --max 1 -t copilot -e dev-gcp`. `FleetGatewayNoReadyPods` fires after 2 minutes; in the 2026-11-18 drill it reached Slack after about 3.5 minutes (an upper bound). The team's alert channel in Nais Console is also `#github-copilot-alerts`, in both dev and prod (confirmed 2026-11-18). See the [runbook](docs/runbook.md).

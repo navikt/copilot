@@ -5,18 +5,42 @@ import (
 	"errors"
 	"net/url"
 	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 )
 
-// Nais Postgres hands out libpq PG* variables; an empty DATABASE_URL must work from them.
-func TestPostgresStore_FromPGEnv(t *testing.T) {
+func testPostgresURL(t *testing.T) string {
+	t.Helper()
 	raw := os.Getenv("FGW_TEST_PG_URL")
 	if raw == "" {
+		if os.Getenv("CI") != "" || os.Getenv("FGW_REQUIRE_PG") == "1" {
+			t.Fatal("FGW_TEST_PG_URL is required in CI or when FGW_REQUIRE_PG=1")
+		}
 		t.Skip("FGW_TEST_PG_URL not set")
 	}
+	return raw
+}
+
+func TestMissingPostgresURLFailsInCI(t *testing.T) {
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), binary, "-test.run=^TestPostgresStore_FromPGEnv$") //nolint:gosec // current test binary, fixed arguments
+	cmd.Env = append(cmd.Environ(), "CI=true", "FGW_TEST_PG_URL=", "FGW_REQUIRE_PG=")
+	output, err := cmd.CombinedOutput()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 || !strings.Contains(string(output), "FGW_TEST_PG_URL is required in CI") {
+		t.Fatalf("expected the Postgres test to fail for missing FGW_TEST_PG_URL, got %v", err)
+	}
+}
+
+// Nais Postgres hands out libpq PG* variables; an empty DATABASE_URL must work from them.
+func TestPostgresStore_FromPGEnv(t *testing.T) {
+	raw := testPostgresURL(t)
 	u, err := url.Parse(raw)
 	if err != nil {
 		t.Fatal(err)
@@ -38,11 +62,17 @@ func TestPostgresStore_FromPGEnv(t *testing.T) {
 	if s.Pool().Config().ConnConfig.DefaultQueryExecMode.String() == "" {
 		t.Fatal("exec mode unset")
 	}
+	const duration = "fleet_gateway_session_postgres_duration_seconds"
+	put, pop := labelled(duration, "operation", "put"), labelled(duration, "operation", "pop")
+	beforePut, beforePop := put.sampleCount(), pop.sampleCount()
 	if err := s.Put(ctx, kindSession, "env-k", []byte("v"), time.Minute); err != nil {
 		t.Fatal(err)
 	}
 	if v, ok, err := s.Pop(ctx, kindSession, "env-k"); err != nil || !ok || string(v) != "v" {
 		t.Fatalf("pop = %q %v %v", v, ok, err)
+	}
+	if gotPut, gotPop := put.sampleCount(), pop.sampleCount(); gotPut != beforePut+1 || gotPop != beforePop+1 {
+		t.Errorf("Postgres histogram counts put=%d pop=%d, want put=%d pop=%d", gotPut, gotPop, beforePut+1, beforePop+1)
 	}
 }
 

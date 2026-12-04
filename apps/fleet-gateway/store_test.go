@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"os"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -634,10 +633,7 @@ func openTestPostgresStore(t *testing.T, schemaURL string, now func() time.Time,
 }
 
 func TestStoreContract_Postgres(t *testing.T) {
-	pgURL := os.Getenv("FGW_TEST_PG_URL")
-	if pgURL == "" {
-		t.Skip("FGW_TEST_PG_URL not set")
-	}
+	pgURL := testPostgresURL(t)
 
 	runStoreContract(t, func(t *testing.T, now func() time.Time, caps map[string]int) SessionStore {
 		return newTestPostgresStore(t, pgURL, now, caps)

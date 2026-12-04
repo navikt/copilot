@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/navikt/copilot/fleet-gateway/internal/audit"
 	"github.com/navikt/copilot/fleet-gateway/internal/config"
 	"github.com/navikt/copilot/fleet-gateway/internal/httpx"
 	"github.com/navikt/copilot/fleet-gateway/internal/metrics"
@@ -451,7 +452,7 @@ func (g *Server) Callback(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if errCode := q.Get("error"); errCode != "" {
-		slog.Info("audit login", "outcome", "entra_error", "error", truncateLogValue(errCode, MaxLogErrorLen), "client_id", sanitizeLogValue(p.ClientID), "resource", sanitizeLogValue(p.Resource))
+		audit.Log(slog.LevelInfo, "audit login", "entra_error", "error", truncateLogValue(errCode, MaxLogErrorLen), "client_id", sanitizeLogValue(p.ClientID), "resource", sanitizeLogValue(p.Resource))
 		back(url.Values{
 			"error":             {errCode},
 			"error_description": {sanitizeUpstreamDesc(q.Get("error_description"))},
@@ -461,7 +462,7 @@ func (g *Server) Callback(w http.ResponseWriter, r *http.Request) {
 
 	entraCode := q.Get("code")
 	if entraCode == "" {
-		slog.Info("audit login", "outcome", "missing_code", "client_id", sanitizeLogValue(p.ClientID), "resource", sanitizeLogValue(p.Resource))
+		audit.Log(slog.LevelInfo, "audit login", "missing_code", "client_id", sanitizeLogValue(p.ClientID), "resource", sanitizeLogValue(p.Resource))
 		back(url.Values{
 			"error":             {"invalid_request"},
 			"error_description": {"missing authorization code from upstream"},
@@ -481,7 +482,7 @@ func (g *Server) Callback(w http.ResponseWriter, r *http.Request) {
 		if (err != nil && status == 0 && !errors.Is(err, context.Canceled)) || status >= 500 {
 			metrics.IDPErrors.WithLabelValues("code_redeem").Inc()
 		}
-		slog.Warn("audit login", "outcome", "code_redeem_failed", "status", status, "error", sanitizeLogValue(errType), "client_id", sanitizeLogValue(p.ClientID), "resource", sanitizeLogValue(p.Resource))
+		audit.Log(slog.LevelWarn, "audit login", "code_redeem_failed", "status", status, "error", sanitizeLogValue(errType), "client_id", sanitizeLogValue(p.ClientID), "resource", sanitizeLogValue(p.Resource))
 		back(url.Values{
 			"error":             {"server_error"},
 			"error_description": {safeEntraFailureMessage(out, status)},
@@ -492,7 +493,7 @@ func (g *Server) Callback(w http.ResponseWriter, r *http.Request) {
 	// introspection mode always requires an id_token (#2594); legacy only when a nonce was sent.
 	introspect := g.cfg.IdentitySource == IdentitySourceIntrospection
 	if idt == "" && (introspect || p.EntraNonce != "") {
-		slog.Warn("audit login", "outcome", "missing_id_token", "client_id", p.ClientID, "resource", p.Resource)
+		audit.Log(slog.LevelWarn, "audit login", "missing_id_token", "client_id", p.ClientID, "resource", p.Resource)
 		back(url.Values{
 			"error":             {"server_error"},
 			"error_description": {"upstream identity token missing"},
@@ -508,7 +509,7 @@ func (g *Server) Callback(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if parseErr != nil {
-		slog.Warn("audit login", "outcome", "invalid_id_token", "reason", parseErr.Error(), "client_id", p.ClientID, "resource", p.Resource)
+		audit.Log(slog.LevelWarn, "audit login", "invalid_id_token", "reason", parseErr.Error(), "client_id", p.ClientID, "resource", p.Resource)
 		back(url.Values{
 			"error":             {"server_error"},
 			"error_description": {"upstream identity token validation failed"},
@@ -519,7 +520,7 @@ func (g *Server) Callback(w http.ResponseWriter, r *http.Request) {
 	if p.EntraNonce != "" {
 		nonceClaim, _ := idClaims["nonce"].(string)
 		if nonceClaim == "" || subtle.ConstantTimeCompare([]byte(nonceClaim), []byte(p.EntraNonce)) != 1 {
-			slog.Warn("audit login", "outcome", "nonce_mismatch", "client_id", p.ClientID, "resource", p.Resource)
+			audit.Log(slog.LevelWarn, "audit login", "nonce_mismatch", "client_id", p.ClientID, "resource", p.Resource)
 			back(url.Values{
 				"error":             {"server_error"},
 				"error_description": {"upstream identity token nonce validation failed"},
@@ -545,7 +546,7 @@ func (g *Server) Callback(w http.ResponseWriter, r *http.Request) {
 	}
 	if introErr != nil {
 		metrics.IDPErrors.WithLabelValues("introspection").Inc()
-		slog.Warn("audit login", "outcome", "introspection_failed", "reason", introErr.Error(), "client_id", p.ClientID, "resource", p.Resource)
+		audit.Log(slog.LevelWarn, "audit login", "introspection_failed", "reason", introErr.Error(), "client_id", p.ClientID, "resource", p.Resource)
 		back(url.Values{
 			"error":             {"server_error"},
 			"error_description": {"upstream access token validation failed"},
@@ -553,7 +554,7 @@ func (g *Server) Callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if navIdent == "" {
-		slog.Warn("audit login", "outcome", "missing_navident", "client_id", p.ClientID, "resource", p.Resource)
+		audit.Log(slog.LevelWarn, "audit login", "missing_navident", "client_id", p.ClientID, "resource", p.Resource)
 		back(url.Values{
 			"error":             {"access_denied"},
 			"error_description": {"missing required NAVident claim"},
@@ -606,7 +607,7 @@ func (g *Server) Callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if p.Prompt == "none" {
-		slog.Info("audit login", "outcome", "consent_required", "navident", navIdent, "client_id", p.ClientID, "resource", p.Resource)
+		audit.Log(slog.LevelInfo, "audit login", "consent_required", "navident", navIdent, "client_id", p.ClientID, "resource", p.Resource)
 		back(url.Values{"error": {"consent_required"}})
 		return
 	}
@@ -648,7 +649,7 @@ func (g *Server) issueCode(w http.ResponseWriter, r *http.Request, p *oauth.Pend
 		return
 	}
 
-	slog.Info("audit login", "outcome", "ok", "navident", issued.Session.NAVIdent, "client_id", p.ClientID, "resource", p.Resource, "refresh_token_received", issued.EntraRT != "" || issued.Session.RefreshToken != "")
+	audit.Log(slog.LevelInfo, "audit login", "ok", "navident", issued.Session.NAVIdent, "client_id", p.ClientID, "resource", p.Resource, "refresh_token_received", issued.EntraRT != "" || issued.Session.RefreshToken != "")
 	g.redirectToClient(w, r, p, url.Values{"code": {gwCode}})
 }
 

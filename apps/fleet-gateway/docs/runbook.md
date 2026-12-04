@@ -325,11 +325,13 @@ Monthly availability for a route is `1 - avg_over_time(fleet_gateway:slo_availab
 
 Traffic is sparse: the median route sees 0 to 1 requests an hour. A window with no requests gives no value (0/0), and that means unknown, not failing. Duration series appear only after a route's first request.
 
-**Latency**: end-to-end p95 under 1 s for normal tool calls, SSE streams excluded (decided 2026-11-25). `fleet_gateway_mcp_request_duration_seconds` has only a `route` label and times SSE streams until they end, so it cannot exclude them yet. Until #2973 adds a label for that, this SLO is documented here but neither measured nor alerted on. The query once the label exists (label name to be settled in #2973):
+**Latency**: end-to-end p95 under 1 s for normal tool calls, SSE streams excluded (decided 2026-11-25). Filter on `kind="json"` to exclude streams. This measures all non-streaming MCP responses, including fast 401s. The fleet ops dashboard shows this latency; there is no latency alert.
 
 ```promql
-histogram_quantile(0.95, sum by (route, le) (rate(fleet_gateway_mcp_request_duration_seconds_bucket{namespace="copilot", kind!="sse"}[30d])))
+histogram_quantile(0.95, sum by (route, le) (rate(fleet_gateway_mcp_request_duration_seconds_bucket{namespace="copilot", kind="json"}[30d])))
 ```
+
+If MCP latency rises, compare [Texas and Postgres latency](../README.md#metrics-and-alerts) in Grafana before investigating the upstream server.
 
 **5xx rate** reads `fleet_gateway_http_requests_total{code,reason}`. It has no route label, so it is gateway-wide. `reason` is set only on deliberate 503s (kill switch, caps, store quota, concurrent refresh) and the per-user 429s (`user_cap`, `user_sse_cap`), and those do not count. Recorded as `fleet_gateway:slo_5xx:ratio_rate1d`, only when the day has at least 20 responses. Upstream 502s cannot be told apart in this counter and do count.
 
