@@ -48,6 +48,32 @@ func openTestDB(t *testing.T) *Store {
 	return New(pool)
 }
 
+func TestMigrationIdempotencyPreservesOldRows(t *testing.T) {
+	db := openTestDB(t)
+	ctx := t.Context()
+	if err := db.migrateTo(ctx, "20261203T1200_person_names.sql"); err != nil {
+		t.Fatal(err)
+	}
+	for _, sql := range []string{
+		`INSERT INTO servers (namespace, name, status) VALUES ('old-team', 'old-server', 'draft')`,
+		`INSERT INTO audit_events (actor, action, resource_kind, namespace, name) VALUES ('A111111', 'draft_submitted', 'MCPServer', 'old-team', 'old-server')`,
+	} {
+		if _, err := db.pool.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var servers, audit, keys int
+	if err := db.pool.QueryRow(ctx, `SELECT
+		(SELECT count(*) FROM servers WHERE namespace = 'old-team' AND name = 'old-server' AND status = 'draft'),
+		(SELECT count(*) FROM audit_events WHERE namespace = 'old-team' AND name = 'old-server' AND action = 'draft_submitted'),
+		(SELECT count(*) FROM idempotency_keys)`).Scan(&servers, &audit, &keys); err != nil || servers != 1 || audit != 1 || keys != 0 {
+		t.Fatalf("after migration: servers=%d audit=%d keys=%d err=%v", servers, audit, keys, err)
+	}
+}
+
 // TestAuditEventsLockedForRuntimeRole: a runtime role granted everything
 // before 006 (as Nais does) loses the rights to change audit_events (#2631).
 func TestAuditEventsLockedForRuntimeRole(t *testing.T) {

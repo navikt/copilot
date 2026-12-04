@@ -49,6 +49,8 @@ Agent profiles are written through `/apis/fleet.nav.no/v1alpha1/namespaces/{name
 
 `/apis/fleet.nav.no/v1alpha1` follows the design in copilot-intern `fleet/api-v1alpha1.md` (v0.6). It is Kubernetes-shaped JSON over REST on Postgres: `MCPServer`, `AgentProfile` and `AgentJob` with `metadata`, `spec` and `status` (`metav1.Condition`), errors as `metav1.Status`.
 
+- MCPServer `POST` and `PUT` accept an optional `Idempotency-Key`. Matching requests can replay the stored response for 24 hours after a fresh token and team check. See the [Fleet v1 contract](docs/fleet-v1-contract.md#4-503-rule-and-envelope).
+
 - Writing a spec proposes it. `POST` and `PUT` make a new `generation` only when the spec changes; a label change keeps what is pending. `PUT` needs a fresh `metadata.resourceVersion`, otherwise 409.
 - Any Nais team may submit servers and new versions in its own namespace (membership per Nais Console). A member of another team, the platform team included, gets 404.
 - `spec` is always the published generation; the one awaiting approval is in `status.pending`, for the owner team and the platform team.

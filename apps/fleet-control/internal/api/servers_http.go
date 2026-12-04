@@ -132,10 +132,12 @@ func writeServer(ctx context.Context, w http.ResponseWriter, db *DB, ns, name st
 	if err != nil {
 		return err
 	}
-	w.Header().Set("ETag", `"`+obj.Metadata.ResourceVersion+`"`)
+	w.Header().Set("ETag", serverETag(obj))
 	writeObject(w, code, obj)
 	return nil
 }
+
+func serverETag(obj MCPServer) string { return `"` + obj.Metadata.ResourceVersion + `"` }
 
 func (s *server) getServerGeneration(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
@@ -162,49 +164,47 @@ func (s *server) getServerGeneration(w http.ResponseWriter, r *http.Request, c c
 }
 
 func (s *server) createServer(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
-	ns := r.PathValue("namespace")
-	if err := memberOf(c, ns); err != nil {
-		return err
-	}
-	in, err := decodeResource[MCPServerSpec](w, r, "MCPServer", ns, "")
-	if err != nil {
-		return err
-	}
-	spec, sv, err := validateServerSpec(s.cluster, s.operatorTeam, ns, in.Metadata.Name, in.Spec)
-	if err != nil {
-		return err
-	}
-	auto, err := db.submitServer(r.Context(), c, in.Metadata, spec, sv, true, s.devPublish)
-	if err != nil {
-		return err
-	}
-	if auto != nil {
-		s.notifyServer(r.Context(), db, "auto", ns, in.Metadata.Name, "owner", auto...)
-	}
-	return writeServer(r.Context(), w, db, ns, in.Metadata.Name, http.StatusCreated)
+	return s.submitServerHTTP(w, r, c, db, true, http.StatusCreated)
 }
 
 func (s *server) putServer(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
+	return s.submitServerHTTP(w, r, c, db, false, http.StatusOK)
+}
+
+func (s *server) submitServerHTTP(w http.ResponseWriter, r *http.Request, c caller, db *DB, create bool, status int) error {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
 	if err := memberOf(c, ns); err != nil {
+		return err
+	}
+	idem, err := readIdempotency(w, r, c, status)
+	if err != nil {
 		return err
 	}
 	in, err := decodeResource[MCPServerSpec](w, r, "MCPServer", ns, name)
 	if err != nil {
 		return err
 	}
+	name = in.Metadata.Name
 	spec, sv, err := validateServerSpec(s.cluster, s.operatorTeam, ns, name, in.Spec)
 	if err != nil {
 		return err
 	}
-	auto, err := db.submitServer(r.Context(), c, in.Metadata, spec, sv, false, s.devPublish)
+	auto, err := db.submitServer(r.Context(), c, in.Metadata, spec, sv, create, s.devPublish, idem)
+	if idem != nil && idem.replayed {
+		w.Header().Set("Idempotency-Replayed", "true")
+	}
 	if err != nil {
 		return err
 	}
 	if auto != nil {
 		s.notifyServer(r.Context(), db, "auto", ns, name, "owner", auto...)
 	}
-	return writeServer(r.Context(), w, db, ns, name, http.StatusOK)
+	if idem != nil {
+		w.Header().Set("ETag", idem.response.etag)
+		writeObject(w, idem.response.status, json.RawMessage(idem.response.body))
+		return nil
+	}
+	return writeServer(r.Context(), w, db, ns, name, status)
 }
 
 func (s *server) approveServer(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {

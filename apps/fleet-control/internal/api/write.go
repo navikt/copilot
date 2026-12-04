@@ -206,14 +206,22 @@ func (s *server) admin(a *auth.Authz, adminClientID string, teams auth.TeamDirec
 	}
 }
 
-// decodeBody reads one JSON object of at most 1 MiB with no unknown fields.
-func decodeBody(w http.ResponseWriter, r *http.Request, v any) error {
+func readBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
-		return stErr(http.StatusRequestEntityTooLarge, ReasonRequestTooLarge, "request body exceeds 1 MiB")
+		return nil, stErr(http.StatusRequestEntityTooLarge, ReasonRequestTooLarge, "request body exceeds 1 MiB")
 	}
 	if err != nil {
-		return refuse(http.StatusBadRequest, ReasonBadRequest, "invalid body: %v", err)
+		return nil, refuse(http.StatusBadRequest, ReasonBadRequest, "invalid body: %v", err)
+	}
+	return body, nil
+}
+
+// decodeBody reads one JSON object of at most 1 MiB with no unknown fields.
+func decodeBody(w http.ResponseWriter, r *http.Request, v any) error {
+	body, err := readBody(w, r)
+	if err != nil {
+		return err
 	}
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()

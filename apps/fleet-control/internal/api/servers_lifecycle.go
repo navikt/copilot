@@ -57,14 +57,14 @@ func blockedContent(ctx context.Context, tx pgx.Tx, table, ns, name string, hash
 // the spec differs from both the pending and the published one, or when the
 // server is revoked (restart). Otherwise only labels and annotations change.
 // It returns the changed fields (non-nil) when the generation auto-published.
-func (d *DB) submitServer(ctx context.Context, c caller, m ObjectMeta, spec MCPServerSpec, sv model.Server, create, dev bool) ([]string, error) {
+func (d *DB) submitServer(ctx context.Context, c caller, m ObjectMeta, spec MCPServerSpec, sv model.Server, create, dev bool, idem *serverIdempotency) ([]string, error) {
 	hashes, herr := canon.Hashes(spec)
 	if herr != nil {
 		return nil, herr
 	}
 	hash := hashes[0]
 	var auto []string
-	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
+	write := func(tx pgx.Tx) error {
 		if create {
 			tag, err := tx.Exec(ctx, `INSERT INTO servers (namespace, name, status, labels, annotations) VALUES ($1, $2, 'draft', $3::jsonb, $4::jsonb) ON CONFLICT DO NOTHING`,
 				sv.Namespace, sv.Name, jsonText(m.Labels), jsonText(m.Annotations))
@@ -150,7 +150,15 @@ func (d *DB) submitServer(ctx context.Context, c caller, m ObjectMeta, spec MCPS
 			return err
 		}
 		return auditV1(ctx, tx, c, "draft_submitted", "MCPServer", sv.Namespace, sv.Name, &version, map[string]any{"contentHash": hash, "replaced": row.Pending, "escalations": change.Reasons})
-	})
+	}
+	if idem != nil {
+		err := d.submitIdempotent(ctx, idem, sv.Namespace, sv.Name, write)
+		if idem.replayed || err != nil {
+			return nil, err
+		}
+		return auto, nil
+	}
+	err := pgx.BeginFunc(ctx, d.pool, write)
 	if err != nil {
 		return nil, err
 	}
