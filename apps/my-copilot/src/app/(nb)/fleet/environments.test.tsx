@@ -4,6 +4,8 @@ import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { audience, devHost, fakeFleetV1Backends, localHost, texas } from "@/test/fake-fleet-v1-backends";
 import { visibleEnvironments } from "@/lib/fleet-v1/env";
+import { sha256 } from "@/lib/fleet-v1/identity";
+import { environmentsForCaller } from "@/lib/fleet-v1/page";
 
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ Authorization: "Bearer user-token" }),
@@ -37,6 +39,7 @@ function setup(cluster: "dev-gcp" | "prod-gcp", devApi: string | undefined) {
   vi.stubEnv("NAIS_TOKEN_EXCHANGE_ENDPOINT", `${texas}/exchange`);
   vi.stubEnv("FLEET_V1_KEYS", keys);
   vi.stubEnv("FLEET_DEV_API_ENABLED", devApi);
+  vi.stubEnv("FLEET_DEV_API_SUBS", sha256(fake.principal.oid!));
 }
 
 type Element = ReactElement<{ children?: unknown; [prop: string]: unknown }>;
@@ -52,7 +55,8 @@ function elements(node: unknown, found: Element[] = []) {
 
 /** What the page renders for each environment: the async sections, rendered as the server would. */
 async function renderStack(submitted?: string) {
-  const sections = elements(ServerEnvironments({ team: "team-a", name: "svc", submitted })).filter(
+  const environments = await environmentsForCaller();
+  const sections = elements(ServerEnvironments({ team: "team-a", name: "svc", submitted, environments })).filter(
     (e) => e.type === EnvironmentSection
   );
   const done = await Promise.all(sections.map((s) => EnvironmentSection(s.props as never)));
@@ -80,7 +84,18 @@ describe("visibleEnvironments", () => {
   ])("%s with switch %s shows %j", (cluster, devApi, expected) => {
     vi.stubEnv("NAIS_CLUSTER_NAME", cluster);
     vi.stubEnv("FLEET_DEV_API_ENABLED", devApi);
-    expect(visibleEnvironments()).toEqual(expected);
+    vi.stubEnv("FLEET_DEV_API_SUBS", "all");
+    vi.stubEnv("NAIS_TOKEN_INTROSPECTION_ENDPOINT", `${texas}/introspect`);
+    expect(visibleEnvironments("a".repeat(64))).toEqual(expected);
+  });
+
+  it("keeps dev hidden without an authenticated sub even with all enabled", async () => {
+    setup("prod-gcp", "true");
+    vi.stubEnv("FLEET_DEV_API_SUBS", "all");
+    fake.principal.oid = undefined;
+    expect(await environmentsForCaller()).toEqual(["prod-gcp"]);
+    expect(fake.exchanges).toEqual([]);
+    expect(fake.calls).toEqual([]);
   });
 });
 
@@ -141,9 +156,12 @@ describe("the stacked server page", () => {
     expect(screen.getByRole("region", { name: "Dev" })).not.toHaveTextContent("kontakt");
   });
 
-  it("loads each environment behind its own Suspense boundary", () => {
+  it("loads each environment behind its own Suspense boundary", async () => {
     setup("prod-gcp", "true");
-    const boundaries = elements(ServerEnvironments({ team: "team-a", name: "svc" })).filter((e) => e.type === Suspense);
+    const environments = await environmentsForCaller();
+    const boundaries = elements(ServerEnvironments({ team: "team-a", name: "svc", environments })).filter(
+      (e) => e.type === Suspense
+    );
     expect(
       boundaries.map((b) => elements(b.props.children).filter((e) => e.type === EnvironmentSection).length)
     ).toEqual([1, 1]);
@@ -230,7 +248,7 @@ describe("the stacked server page", () => {
     });
     expect(elements(edit).some((e) => e.type === EditServer)).toBe(true);
     const trees = [
-      ServerEnvironments({ team: "team-a", name: "svc" }),
+      ServerEnvironments({ team: "team-a", name: "svc", environments: await environmentsForCaller() }),
       await EnvironmentSection({ env: "prod-gcp", team: "team-a", name: "svc" }),
       edit,
     ];
@@ -349,6 +367,14 @@ describe("the edit page in an environment", () => {
     setup("prod-gcp", value);
     await expect(page("dev-gcp")).rejects.toThrow("NEXT_NOT_FOUND");
     expect(fake.calls.some((c) => c.url.startsWith(devHost))).toBe(false);
+  });
+
+  it("is 404 for a caller outside the dev allowlist, without a dev call or exchange", async () => {
+    setup("prod-gcp", "true");
+    vi.stubEnv("FLEET_DEV_API_SUBS", "a".repeat(64));
+    await expect(page("dev-gcp")).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(fake.calls).toEqual([]);
+    expect(fake.exchanges).toEqual([]);
   });
 
   it("says a revoked dev server's new version waits for approval", async () => {
@@ -497,5 +523,21 @@ describe("the server page", () => {
     expect(tree.some((e) => e.props?.id === "lokalt-miljo")).toBe(true);
     expect(tree.some((e) => e.props?.["aria-labelledby"] === "lokalt-miljo")).toBe(true);
     expect(tree.some((e) => e.props?.href === "/fleet/mcp-servere/team-a/svc/endre")).toBe(false);
+  });
+
+  it("shows only prod for a caller outside the dev allowlist, without a dev call or exchange", async () => {
+    setup("prod-gcp", "true");
+    withLocalHistory();
+    vi.stubEnv("FLEET_DEV_API_SUBS", "a".repeat(64));
+    const tree = elements(await page({ sendt: "1", miljo: "dev-gcp" }));
+    const stack = tree.find((e) => e.type === ServerEnvironments)!;
+    expect(stack.props.submitted).toBeUndefined();
+    expect(tree.some((e) => e.props?.id === "lokalt-miljo")).toBe(false);
+    expect(tree.some((e) => e.props?.href === "/fleet/mcp-servere/team-a/svc/endre")).toBe(true);
+    const sections = elements(ServerEnvironments(stack.props as never)).filter((e) => e.type === EnvironmentSection);
+    for (const section of sections) render(await EnvironmentSection(section.props as never));
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Prod"]);
+    expect(fake.calls.every((c) => c.url.startsWith(localHost))).toBe(true);
+    expect(fake.exchanges).not.toContain(audience("dev-gcp"));
   });
 });

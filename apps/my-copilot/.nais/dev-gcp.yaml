@@ -6,6 +6,7 @@ fleet_control_url: http://fleet-control
 fleet_gateway_url: http://fleet-gateway
 fleet_dev_probe: ""
 fleet_dev_api: ""
+fleet_dev_api_subs: ""
 extra_external_hosts: []
 ingresses:
   - "https://ki-utvikling.ekstern.dev.nav.no"

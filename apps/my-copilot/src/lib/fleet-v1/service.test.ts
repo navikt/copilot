@@ -8,6 +8,7 @@ import { MAX_BODY_BYTES } from "@/lib/read-capped";
 import { audience, devHost, fakeFleetV1Backends, localHost, privateText, texas } from "@/test/fake-fleet-v1-backends";
 import { proxy } from "@/proxy";
 import { loadEnvironmentApps } from "./page";
+import { sha256 } from "./identity";
 import { readTeamApps } from "./service";
 
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ Authorization: "Bearer user-token" }) }));
@@ -88,6 +89,7 @@ describe.each(["prod-gcp", "dev-gcp"] as const)("with %s local", (cluster) => {
     vi.stubEnv("NAIS_TOKEN_INTROSPECTION_ENDPOINT", `${texas}/introspect`);
     vi.stubEnv("NAIS_TOKEN_EXCHANGE_ENDPOINT", `${texas}/exchange`);
     vi.stubEnv("FLEET_DEV_API_ENABLED", "true");
+    vi.stubEnv("FLEET_DEV_API_SUBS", sha256(fake.principal.oid!));
     vi.stubEnv("FLEET_V1_KEYS", keys);
   });
 
@@ -878,6 +880,13 @@ describe.each(["prod-gcp", "dev-gcp"] as const)("with %s local", (cluster) => {
         expect(fake.calls).toEqual([]);
       });
 
+      it("does not load dev apps for a caller outside the allowlist", async () => {
+        vi.stubEnv("FLEET_DEV_API_SUBS", sha256("another-person"));
+        await expect(readTeamApps("dev-gcp", "team-a")).rejects.toMatchObject({ status: 503, code: "not_enabled" });
+        expect(fake.exchanges).toEqual([]);
+        expect(fake.calls).toEqual([]);
+      });
+
       it("rejects an invalid namespace before exchanging or calling", async () => {
         expect(await loadEnvironmentApps("dev-gcp", "../team-a")).toBeNull();
         expect(fake.exchanges).toEqual([]);
@@ -1002,6 +1011,71 @@ describe.each(["prod-gcp", "dev-gcp"] as const)("with %s local", (cluster) => {
       expect(body.results[0]).toEqual({ environment: "dev-gcp", state: "unavailable", error: { code: "not_enabled" } });
       expect(fake.exchanges).toEqual([audience("prod-gcp")]);
       expect(fake.calls.every((c) => c.url.startsWith(localHost))).toBe(true);
+    });
+
+    it.each([
+      ["unset", () => undefined],
+      ["empty", () => ""],
+      ["malformed entry alongside a match", (sub: string) => `${sub},garbled`],
+      ["uppercase entry alongside a match", (sub: string) => `${sub},${sub.toUpperCase()}`],
+      ["short entry alongside a match", (sub: string) => `${sub},${sub.slice(0, -1)}`],
+      ["empty entry alongside a match", (sub: string) => `${sub}, `],
+      ["another user's sub", () => sha256("another-person")],
+      ["a match embedded in a longer entry", (sub: string) => `f${sub}`],
+      ["all as a list entry", (sub: string) => `all,${sub}`],
+      ["all with surrounding whitespace", () => " all "],
+    ])("denies dev reads with an allowlist that is %s", async (_, allowlist) => {
+      vi.stubEnv("FLEET_DEV_API_SUBS", allowlist(sha256(fake.principal.oid!)));
+      const response = await list(listReq("?environment=dev-gcp"));
+      expect(response.status).toBe(503);
+      expect((await response.json()).results).toEqual([
+        { environment: "dev-gcp", state: "unavailable", error: { code: "not_enabled" } },
+      ]);
+      expect(fake.exchanges).toEqual([]);
+      expect(fake.calls).toEqual([]);
+    });
+
+    it.each(["all", "list"])("allows an authenticated dev read with %s", async (mode) => {
+      vi.stubEnv(
+        "FLEET_DEV_API_SUBS",
+        mode === "all" ? "all" : ` ${sha256("another-person")}, ${sha256(fake.principal.oid!)} `
+      );
+      expect((await detail(detailReq("?environment=dev-gcp"), context())).status).toBe(200);
+      expect(fake.exchanges).toEqual([audience("dev-gcp")]);
+    });
+
+    it("denies dev writes after an allowed caller is removed from the allowlist", async () => {
+      const read = await detail(detailReq("?environment=dev-gcp"), context());
+      const precondition = (await read.json()).items[0].data.precondition;
+      fake.exchanges.length = 0;
+      fake.calls.length = 0;
+      vi.stubEnv("FLEET_DEV_API_SUBS", sha256("another-person"));
+      const body = { environment: "dev-gcp", team: "team-a", name: "svc", spec, precondition };
+      await error(await create(mutation("POST", body)), 503, "not_enabled");
+      await error(await replace(mutation("PUT", body), context()), 503, "not_enabled");
+      expect(fake.exchanges).toEqual([]);
+      expect(fake.calls).toEqual([]);
+    });
+
+    it("does not let all authorize a mock-user sub in prod", async () => {
+      vi.stubEnv("FLEET_DEV_API_SUBS", "all");
+      vi.stubEnv("NODE_ENV", "development");
+      vi.stubEnv("NAIS_TOKEN_INTROSPECTION_ENDPOINT", undefined);
+      vi.stubEnv("DEV_USER_OID", "dev-person");
+      const response = await list(listReq("?environment=dev-gcp"));
+      expect(response.status).toBe(503);
+      expect((await response.json()).results).toEqual([
+        { environment: "dev-gcp", state: "unavailable", error: { code: "not_enabled" } },
+      ]);
+      expect(fake.fetch).not.toHaveBeenCalled();
+    });
+
+    it("does not let all authorize a request without a sub", async () => {
+      vi.stubEnv("FLEET_DEV_API_SUBS", "all");
+      fake.principal.oid = undefined;
+      await error(await list(listReq("?environment=dev-gcp")), 401, "invalid_credentials");
+      expect(fake.exchanges).toEqual([]);
+      expect(fake.calls).toEqual([]);
     });
 
     it.each(["exchange", "slow", "slow-body"] as const)(

@@ -1,6 +1,6 @@
 import { Suspense, type ReactNode } from "react";
 import { Alert, BodyShort, Box, Detail, Heading, HGrid, Skeleton, VStack } from "@navikt/ds-react";
-import { visibleEnvironments, type Environment } from "@/lib/fleet-v1/env";
+import type { Environment } from "@/lib/fleet-v1/env";
 import { loadEnvironmentServer } from "@/lib/fleet-v1/page";
 import { LinkButton } from "./nav";
 import { ServerStatusTag, SubmittedAlert } from "./fleet-ui";
@@ -91,14 +91,20 @@ export async function EnvironmentSection({
   );
 }
 
-/**
- * Dev and Prod stacked, each loaded for itself: a slow or failed environment never holds up the other.
- * The switch off (see visibleEnvironments) leaves only the current environment, and nothing calls dev.
- */
-export function ServerEnvironments({ team, name, submitted }: { team: string; name: string; submitted?: string }) {
+export function ServerEnvironments({
+  team,
+  name,
+  environments,
+  submitted,
+}: {
+  team: string;
+  name: string;
+  environments: Environment[];
+  submitted?: string;
+}) {
   return (
     <VStack gap="space-16">
-      {visibleEnvironments().map((env) => (
+      {environments.map((env) => (
         <Suspense
           key={env}
           fallback={

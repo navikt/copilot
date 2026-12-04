@@ -12,7 +12,7 @@ import { isRegistryOnly, mergeHeld, newLoopback } from "@/lib/fleet-wizard";
 import { BodyTooLarge, MAX_BODY_BYTES, readCapped } from "@/lib/read-capped";
 import { issueCursor, issueHandle, openCursor, readHandle, readKeys } from "./codec";
 import { readEnvelope, type Answer } from "./envelope";
-import { environments, isEnvironment, targetFor, type Environment } from "./env";
+import { environments, isEnvironment, localEnvironment, targetFor, type Environment } from "./env";
 import { FleetV1Error, mapControllerError, unavailable } from "./errors";
 import { identity, sha256 } from "./identity";
 
@@ -62,26 +62,28 @@ type Mutation = {
 /** A replay-only probe the controller answered with no stored key: not an answer, and no write was sent. */
 class ReplayMiss extends Error {}
 type Call = (path: string, write?: Mutation) => Promise<unknown>;
+type Caller = Pick<Context, "localUrl" | "sub" | "token">;
 
 async function dispatch<T>(
-  ctx: { localUrl: string; token: string | (() => Promise<string>) },
+  ctx: Caller | Promise<Caller>,
   env: Environment,
   write: boolean,
   run: (call: Call) => Promise<T>
 ) {
-  const { url, audience, unauthenticated, remote } = targetFor(env, ctx.localUrl);
+  const remoteRead = !write && env === "dev-gcp" && localEnvironment() === "prod-gcp";
   const deadline = new AbortController();
   const { signal } = deadline;
   let sent = false;
-  const timer = setTimeout(() => deadline.abort(), !write && remote ? 2000 : 10000);
+  const timer = setTimeout(() => deadline.abort(), remoteRead ? 2000 : 10000);
   try {
     return await Promise.race([
       new Promise<never>((_, reject) => {
         signal.addEventListener("abort", () => reject(sent ? writeOutcomeUnknown() : unavailable()), { once: true });
       }),
       (async () => {
-        const token = typeof ctx.token === "string" ? ctx.token : await ctx.token();
+        const { localUrl, sub, token } = await ctx;
         signal.throwIfAborted();
+        const { url, audience, unauthenticated } = targetFor(env, localUrl, sub);
         const headers = { Accept: "application/json" } as Record<string, string>;
         if (!unauthenticated) {
           const exchanged = await exchangeTokenForAudience(token, audience, signal);
@@ -397,8 +399,8 @@ async function write(request: Request, ctx: Context, resource?: { team: string; 
 export async function readTeamApps(environment: Environment, team: string): Promise<TeamApp[]> {
   const localUrl = process.env.FLEET_CONTROL_URL;
   if (!localUrl || !validName(team)) throw unavailable();
-  const token = async () => (await identity()).token;
-  return dispatch({ token, localUrl }, environment, false, async (call) => {
+  const caller = identity().then((principal) => ({ ...principal, localUrl }));
+  return dispatch(caller, environment, false, async (call) => {
     const list = await call(`${API}/namespaces/${team}/apps`);
     if (!jsonObject(list) || !Array.isArray(list.items)) throw unavailable();
     return list.items.map((item: unknown) => {
