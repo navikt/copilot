@@ -76,8 +76,7 @@ func openCodeNavContextDir() string {
 
 // openCodeRuntimeGitignore is the exact content OpenCode writes to
 // <config dir>/.gitignore when the file is absent
-// (packages/opencode/src/config/config.ts, ensureGitignore, verified at
-// v1.18.20 and at current HEAD: a `join("\n")`, no trailing newline). OpenCode
+// (ensureGitignore joins the lines without a trailing newline). OpenCode
 // only ever checks that the file exists; the reference launcher's
 // ensure_opencode_runtime_support seeds the same lines with a trailing
 // newline.
@@ -255,19 +254,12 @@ func refreshInBackground(refresh func(context.Context)) (stop func()) {
 	}
 }
 
-// OpenCodeArgs builds the CLI arguments for launching the opencode TUI.
-// Maps resolved config fields to opencode flags; omits unset/default fields.
+// OpenCodeArgs builds session options before openCodeV2Args maps them to TUI
+// config or run flags.
 func OpenCodeArgs(resolved domain.ResolvedConfig) []string {
 	var args []string
-	// The model nav-pilot sets for the session, when it sets one. The flag
-	// outranks opencode's own config and its recent-model list, and on
-	// `opencode run` it outranks an agent's frontmatter too, because there it
-	// is the request model. In the TUI, which is what nav-pilot launches, an
-	// agent that declares its own `model:` uses that instead (verified
-	// against opencode 1.18.25). A model the user set still wins for the
-	// primary agent: LaunchOpenCode sets it on that agent too
-	// (withUserAgentModel, #1920). ToOpenCodeModel returns "" when nothing is pinned anywhere,
-	// and the flag is omitted so opencode resolves its own default.
+	// `run` uses the request model. The TUI can use the agent's own model,
+	// so withUserAgentModel also applies the user's choice to that agent (#1920).
 	if model := ToOpenCodeModel(resolved.Model); model != "" {
 		args = append(args, "--model", model)
 	}
@@ -284,8 +276,8 @@ func OpenCodeArgs(resolved domain.ResolvedConfig) []string {
 		}
 		args = append(args, "--agent", persona)
 	}
-	// Sandbox autonomy means cplt is the boundary, so opencode's own prompts
-	// go (as for copilot); --auto is opencode 1.18's public allow-all flag.
+	// With sandbox autonomy, cplt is the boundary and --auto skips OpenCode's
+	// own prompts.
 	if resolved.Autonomy == "sandbox" || resolved.AllowAllTools {
 		args = append(args, "--auto")
 	}
@@ -494,10 +486,7 @@ func ensureOpenCodeLocalProvider(adds map[string]any, m local.Model, guardURL st
 // id is the developer's resolved manifest entry, not a property of the agent
 // text, and the same file is synced to machines with no local model at all.
 //
-// `agent.<name>.model` is opencode's own per-agent selection (config.json
-// $defs.AgentConfig.model, "provider/model"), verified on opencode 1.18.23:
-// `opencode debug agent local-worker` resolves this block to
-// {"providerID": "mlx", "modelID": "<id>"}.
+// OpenCode 2 still accepts `agent.<name>.model` in the legacy agent map.
 //
 // Merging rather than replacing, for the same reason every other writer here
 // merges: a developer who set their own tools or permission on this agent

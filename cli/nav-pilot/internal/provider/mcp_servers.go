@@ -281,7 +281,7 @@ func MCPClientEntry(client string, e MCPServerEntry, c MCPToolChoice) (json.RawM
 
 // openCodeNavProtocol is the MCP revision OpenCode 2.x can pin per server
 // (`protocol`: legacy, auto or 2026-07-28; default legacy):
-// https://opencode.ai/docs/mcp-servers/#protocol-version. OpenCode 1.x ignores it.
+// https://opencode.ai/docs/mcp-servers/#protocol-version.
 const openCodeNavProtocol = "2026-07-28"
 
 // openCodeProtocol picks OpenCode's `protocol` from the registry's

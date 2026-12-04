@@ -518,10 +518,8 @@ func loadConfigForLaunch(cli CLIOverrides) (ResolvedConfig, error) {
 // openCodeMajor is a variable so tests can fake the installed opencode.
 var openCodeMajor = providerpkg.OpenCodeMajor
 
-// launchClientMajor is the launched client's major version for the config
-// gauge, "" when not measured. Only opencode, for its 1-to-2 migration (#1907).
-// The probe is the cached one the launch runs anyway, and it is skipped when
-// telemetry is off.
+// launchClientMajor records the installed OpenCode major before the launch
+// check can refuse it. It returns "" for other clients or when telemetry is off.
 func launchClientMajor(client string) string {
 	if client != "opencode" || !telemetryEnabled() {
 		return ""

@@ -520,15 +520,14 @@ func LaunchCopilotStaged(r domain.ResolvedConfig, s StagedLaunch) error {
 	return launchViaCplt(spec)
 }
 
-// openCodeV2Args rewrites a launch's arguments, built in opencode 1's shape by
-// openCodeAgentArgs and openCodeClientArgs, for opencode 2
-// (2.0.24 `opencode --help`, `opencode run --help`), and puts what moved into
-// OPENCODE_CONFIG_CONTENT:
+// openCodeV2Args adapts the launch options and user-supplied arguments to
+// opencode 2, moving TUI agent and model selection into OPENCODE_CONFIG_CONTENT
+// (2.0.24 `opencode --help`, `opencode run --help`):
 //
 //   - The TUI takes no --agent or --model: they become default_agent and model.
 //   - `run` takes --agent, and --model as provider/model#variant; there is no
 //     --variant.
-//   - There is no --pure.
+//   - A forwarded --pure is dropped because opencode 2 has no such flag.
 //   - --log-level is lowercase.
 //   - No --standalone: cplt (navikt/cplt#716) gives each session its own
 //     service, started by the client inside the sandbox, so it inherits the
@@ -593,32 +592,6 @@ func openCodeV2Args(args, env []string) ([]string, []string) {
 	return out, env
 }
 
-// withOpenCode2UserConfig keeps the user's own opencode config in a Tier 2
-// launch on opencode 2. opencode 1 reads OPENCODE_CONFIG_DIR beside the user's
-// config dir; opencode 2 reads it in place of that dir
-// (packages/cli/src/server-process.ts at v2.0.24), so the payload would be
-// the only global config. Put back:
-//
-//   - the user's opencode.jsonc, else opencode.json, as OPENCODE_CONFIG,
-//     unless the user set that themselves;
-//   - the user's skills directories, as "skills" in OPENCODE_CONFIG_CONTENT.
-//
-// opencode 2 ranks OPENCODE_CONFIG above the config dir, which would let the
-// user's file override the payload's opencode.json; opencode 1 ranks the
-// payload higher. So the payload's permissions and agents go into
-// OPENCODE_CONFIG_CONTENT as well, which ranks above both: opencode 2 lays a
-// later source's agent fields over an earlier one's, so a user agent with a
-// payload agent's name would otherwise replace its prompt and model. Agents
-// come from the payload's opencode.json, with relative {file:} paths made
-// absolute (the content resolves them from the project), and from its
-// agent/mode markdown files, read as opencode reads them: the payload is a
-// third-party tree nav-pilot never authors (agentpakke/payload.go). Nothing
-// else: other keys may name paths relative to the payload. Key order is kept,
-// since opencode resolves permission rules in order.
-//
-// Not put back: the user's agents, commands, modes, tools and plugins
-// directories under the config dir. opencode 2 reads those only from a config
-// directory, and it takes one global directory, the payload.
 func resolvePayloadFileRefs(payload string, b []byte) ([]byte, error) {
 	var refErr error
 	out := openCodeFileRefs.ReplaceAllFunc(b, func(m []byte) []byte {
@@ -660,6 +633,16 @@ func validatePayloadOpenCodeConfig(payload string) error {
 	return nil
 }
 
+// withOpenCode2UserConfig restores the user's config file and skills for Tier 2.
+// OpenCode 2 uses OPENCODE_CONFIG_DIR in place of the user's config directory
+// (packages/cli/src/server-process.ts at v2.0.24). The user's agents, commands,
+// modes, tools and plugins directories still require a config directory.
+//
+// OPENCODE_CONFIG ranks above the payload directory. Put the payload's agents
+// and permissions in OPENCODE_CONFIG_CONTENT, which ranks above both, so a
+// user's config cannot override a payload agent's prompt or model. Keep rule
+// order and make {file:} paths absolute, since inline config resolves them
+// from the project. Other payload keys may depend on payload-relative paths.
 func withOpenCode2UserConfig(env []string, payload string) ([]string, error) {
 	dir := openCodeConfigDir()
 	if !slices.ContainsFunc(env, func(e string) bool { return strings.HasPrefix(e, "OPENCODE_CONFIG=") }) {
@@ -827,9 +810,8 @@ func sanitizeFrontmatter(fm []byte) []byte {
 
 var openCodeFrontmatterEntry = regexp.MustCompile(`^([a-zA-Z_][a-zA-Z0-9_]*)\s*:\s*(.*)$`)
 
-// openCodeV1AgentValid checks the fields of opencode's v1 agent schema
-// (core/src/v1/config/agent.ts) a file most likely gets wrong; opencode drops
-// a file that fails it.
+// openCodeV1AgentValid mirrors OpenCode 2's validation of legacy agent files
+// (core/src/v1/config/agent.ts). A rejected file must not replace a JSON agent.
 //
 // ponytail: types only, not color patterns or positive steps; extend if a
 // payload trips over those.
@@ -872,7 +854,7 @@ func openCodeV1AgentValid(a *yaml.Node) bool {
 }
 
 // openCodeNativeAgentKeys are the frontmatter keys of an opencode 2 agent
-// (ConfigAgent.Info, and variant); any other key makes the file a v1 agent.
+// (ConfigAgent.Info, and variant); any other key selects the legacy schema.
 var openCodeNativeAgentKeys = map[string]bool{
 	"variant": true, "model": true, "request": true, "system": true, "description": true, "mode": true,
 	"hidden": true, "color": true, "steps": true, "disabled": true, "permissions": true,

@@ -162,9 +162,8 @@ type GateRequest struct {
 	// ReplaceAll and Old: an edit that replaces every match of Old.
 	ReplaceAll bool   `json:"replaceAll"`
 	Old        string `json:"old"`
-	// Patch: the patchText of a patch (opencode 2) or apply_patch (opencode
-	// 1) call, the edit tool of models opencode gives no edit or write. Its
-	// files count like edits and writes (#1008).
+	// Patch: the patchText of a patch call. Its files count like edits and
+	// writes, including for models without those tools (#1008).
 	Patch string `json:"patch"`
 	// Phase is "" before a tool call, "after" once a task to the worker or a
 	// bash command has returned, "text" when the orchestrator has written
@@ -497,9 +496,8 @@ func (g *dispatchGate) outsideTemp(r GateRequest) bool {
 	return false
 }
 
-// homeWriters are the commands whose path arguments count for home in
-// [dispatchGate.outsideTemp]: those opencode asks external_directory for
-// (ShellTool in opencode 1.18), plus tee, ln, rsync and install, which write.
+// homeWriters marks commands whose path arguments [dispatchGate.outsideTemp]
+// checks against the home directory.
 var homeWriters = map[string]bool{
 	"cd": true, "chdir": true, "pushd": true, "popd": true,
 	"rm": true, "cp": true, "mv": true, "mkdir": true, "touch": true,

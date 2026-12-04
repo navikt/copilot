@@ -115,17 +115,14 @@ func TestWithOpenCodeConfigContentDuplicateKeys(t *testing.T) {
 // cplt strips any variable it is not told to pass.
 func TestApplyOpenCodeHooksPassesDisableProjectConfig(t *testing.T) {
 	prev := OpenCodeHookBridge
-	t.Cleanup(func() { OpenCodeHookBridge = prev; versionCache.Delete("opencode") })
+	t.Cleanup(func() { OpenCodeHookBridge = prev })
 	OpenCodeHookBridge = nil
-	for _, ver := range []string{"opencode v2.0.24\n"} {
-		versionCache.Store("opencode", versionAnswer{ver, nil, time.Hour})
-		_, cplt := applyOpenCodeHooks(domain.ResolvedConfig{}, []string{"OPENCODE_DISABLE_PROJECT_CONFIG=1"}, nil)
-		if !strings.Contains(strings.Join(cplt, " "), "--pass-env OPENCODE_DISABLE_PROJECT_CONFIG") {
-			t.Errorf("%q: cplt = %v", ver, cplt)
-		}
-		if _, cplt = applyOpenCodeHooks(domain.ResolvedConfig{}, nil, nil); strings.Contains(strings.Join(cplt, " "), "OPENCODE_DISABLE_PROJECT_CONFIG") {
-			t.Errorf("%q unset: cplt = %v", ver, cplt)
-		}
+	_, cplt := applyOpenCodeHooks(domain.ResolvedConfig{}, []string{"OPENCODE_DISABLE_PROJECT_CONFIG=1"}, nil)
+	if !strings.Contains(strings.Join(cplt, " "), "--pass-env OPENCODE_DISABLE_PROJECT_CONFIG") {
+		t.Errorf("cplt = %v, want --pass-env OPENCODE_DISABLE_PROJECT_CONFIG", cplt)
+	}
+	if _, cplt = applyOpenCodeHooks(domain.ResolvedConfig{}, nil, nil); strings.Contains(strings.Join(cplt, " "), "OPENCODE_DISABLE_PROJECT_CONFIG") {
+		t.Errorf("cplt = %v with OPENCODE_DISABLE_PROJECT_CONFIG unset", cplt)
 	}
 }
 
