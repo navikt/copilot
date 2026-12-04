@@ -37,6 +37,7 @@ describe("isSameOrigin, fully qualified host", () => {
     expect(isSameOrigin(h({ origin: "https://app.test.", host: "app.test" }))).toBe(true);
     expect(isSameOrigin(h({ origin: "https://app.test", host: "app.test." }))).toBe(true);
     expect(isSameOrigin(h({ origin: "https://app.test.:8443", host: "app.test:8443" }))).toBe(true);
+    expect(isSameOrigin(h({ origin: "http://localhost.:3000", host: "localhost.:3000" }))).toBe(true);
     expect(isSameOrigin(h({ origin: "https://app.test.", host: "other.test." }))).toBe(false);
     expect(isSameOrigin(h({ origin: "https://app.test..", host: "app.test" }))).toBe(false);
     expect(isSameOrigin(h({ origin: "http://app.test.", host: "app.test." }))).toBe(false);

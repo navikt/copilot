@@ -22,12 +22,12 @@ export function isSameOrigin(h: Headers): boolean {
   const origin = h.get("origin");
   const host = h.get("x-forwarded-host") ?? h.get("host");
   if (!origin || !host) return false;
-  const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host);
-  const proto = h.get("x-forwarded-proto") ?? (local ? "http" : "https");
-  if (proto !== "http" && proto !== "https") return false;
   if (!/^([A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.?|\[[0-9A-Fa-f:.]+\])(:\d{1,5})?$/.test(host)) return false;
   // A fully qualified host (trailing dot) is the same origin as the host without it.
   const bare = (value: string) => value.replace(/\.(?=(:\d{1,5})?$)/, "");
+  const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(bare(host));
+  const proto = h.get("x-forwarded-proto") ?? (local ? "http" : "https");
+  if (proto !== "http" && proto !== "https") return false;
   try {
     const expected = new URL(`${proto}://${bare(host)}`);
     if (expected.username || expected.password || expected.pathname !== "/" || expected.search || expected.hash) {
