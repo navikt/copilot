@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-04T17:54:55.971Z",
+  "generatedAt": "2026-12-04T18:16:04.414Z",
   "items": [
     {
       "id": "accessibility-agent",
@@ -1234,7 +1234,7 @@
       "filePath": "skills/nais-cost-rightsizing/SKILL.md",
       "repoPath": "skills/nais-cost-rightsizing/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nais-cost-rightsizing/SKILL.md",
-      "contentHash": "d3e50a36b3677609894d61eefb77a2e4f84f3c4d9646986061cc4543ae28f0da",
+      "contentHash": "f43eb3fef875f6a7c7999d4e33109e33d83fe8ca2f802f0442819d8e8b839b86",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["nais", "cost", "rightsizing", "mimir", "kubectl", "postgres", "gcp"],

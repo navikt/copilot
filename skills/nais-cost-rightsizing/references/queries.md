@@ -70,6 +70,7 @@ JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
 WHERE c.relkind = 'r' AND n.nspname IN ('public')
 ORDER BY n.nspname, c.relname
 \gexec
+select count(*) from pg_largeobject_metadata;
 COMMIT;
 ```
 

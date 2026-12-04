@@ -750,7 +750,7 @@
       "displayName": "nais-cost-rightsizing",
       "description": "Finn ut hva Nais-ressursene koster, og bruk målt bruk til å justere størrelsen på apper, NaisJobs og databaser eller fjerne ubrukte GCP-ressurser",
       "filePath": "skills/nais-cost-rightsizing/SKILL.md",
-      "contentHash": "d3e50a36b3677609894d61eefb77a2e4f84f3c4d9646986061cc4543ae28f0da",
+      "contentHash": "f43eb3fef875f6a7c7999d4e33109e33d83fe8ca2f802f0442819d8e8b839b86",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nais-cost-rightsizing/SKILL.md",
       "references": [

@@ -17,8 +17,8 @@ Right-size Nais apps, NaisJobs and databases, and find leftover GCP resources. T
 | Resource | What drives the bill |
 |---|---|
 | Apps and NaisJobs | CPU and memory requests, the number of pods and how long they run. Sidecars are platform-managed. |
-| Nais Postgres (CNPG) | Even with `highAvailability: false`, a cluster runs two Postgres instances and two PgBouncer pooler pods, with one disk per Postgres instance. Budget roughly EUR 0.30/day at a baseline of 2 × 5 GiB; check the storage class and current costs. |
-| Cloud SQL | A `db-f1-micro` costs about the same as that Postgres baseline, so migrating between them at that size offers no meaningful saving. The biggest database savings usually come from removing databases dev does not need. Use an in-memory alternative in dev where persistence is unnecessary. |
+| Nais Postgres (CNPG) | Even with `highAvailability: false`, a cluster runs two Postgres instances and two PgBouncer pooler pods, with one disk per Postgres instance. EUR 0.30/day for a 2 × 5 GiB baseline is an indicative estimate for `europe-north1`; verify it against current cost data for the storage class in use. |
+| Cloud SQL | When comparing a `db-f1-micro` with Nais Postgres, include compute, storage and backup costs for both. The biggest database savings usually come from removing databases dev does not need. Use an in-memory alternative in dev where persistence is unnecessary. |
 | GCP forwarding rules | An internal forwarding rule can cost about USD 0.025/hour even with no backend. Check the current SKU price. |
 
 ## Right-sizing workflow
@@ -44,12 +44,12 @@ See [references/queries.md](./references/queries.md) for inventory commands, Pro
 ## Database removal checklist
 
 - [ ] **Deploy the code PR first.** Verify the app works without the database, then remove workload references and bindings. Deletion comes after the rollout.
-- [ ] **Count rows first.** An empty Nais Postgres needs only a standalone backup (`nais postgres backup create`). Wait for it to be verified and complete before deletion. Do not test-restore an empty database: pgrator restore can hang when there is no WAL activity.
+- [ ] **Count rows first.** Also run `select count(*) from pg_largeobject_metadata;` in each database. Treat the database as empty only when all counts are zero and no application data is unaccounted for. An empty Nais Postgres needs only a standalone backup (`nais postgres backup create`). Wait for it to be verified and complete before deletion. Do not test-restore an empty database: pgrator restore can hang when there is no WAL activity.
 - [ ] **For a database with data, test the restore before deleting production.** On a low-traffic Nais Postgres, run `select pg_switch_wal();` before taking the backup so the WAL is archived to the bucket. Check that the WAL required by the backup was archived. Restore to a separate instance and compare exact row counts against the source at the backup point before approving deletion. For Cloud SQL, use its backup and restore flow.
 - [ ] **Verify standalone backup retention.** Standalone backups survive `nais postgres delete` despite the prompt saying “All data and backups.” Check that the completed backup is listed and retained for as long as needed.
 - [ ] **Approve each Nais Postgres deletion.** `nais postgres delete` requires `-y` without an interactive terminal. Only use it after explicit human approval for the named instance and environment. The platform refuses deletion while workloads or bindings still reference it.
-- [ ] **Delete Cloud SQL separately after deploy.** Removing `gcp.sqlInstances` from a manifest does not delete the instance. After deploying and verifying the change, use `gcloud sql instances delete` against the approved instance and project.
-- [ ] **Review a targeted destroy for Terraform-managed resources.** Run `tofu plan -destroy -target=ADDRESS` (or `terraform plan -destroy -target=ADDRESS`) and review every proposed deletion before using `tofu destroy -target=ADDRESS` or `terraform destroy -target=ADDRESS`. Never destroy a whole environment as a cleanup shortcut: it can remove buckets, the network and project APIs. A targeted destroy leaves the resources in the configuration; update it so the next apply does not recreate them.
+- [ ] **Check Cloud SQL cascade deletion before rollout.** If the manifest has `cascadingDelete: true`, removing `gcp.sqlInstances` can delete the instance during rollout. Check the setting and get approval for the deletion before that rollout. Without `cascadingDelete: true`, deploy and verify the change, then use `gcloud sql instances delete` against the approved instance and project.
+- [ ] **Review a targeted destroy for Terraform-managed resources.** Save the plan with `tofu plan -destroy -target=ADDRESS -out=destroy.plan` and review every proposed deletion with `tofu show destroy.plan`. After approval, apply exactly that plan with `tofu apply destroy.plan`. If using Terraform, substitute `terraform` for `tofu` in all three commands. Never destroy a whole environment as a cleanup shortcut: it can remove buckets, the network and project APIs. A targeted destroy leaves the resources in the configuration; update it so the next apply does not recreate them.
 
 ## Later cost techniques
 
