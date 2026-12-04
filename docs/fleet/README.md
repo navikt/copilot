@@ -14,8 +14,13 @@ Beslutninger:
 
 - [0001 Ett grensesnitt, to kontrollplan](adr/0001-ett-grensesnitt-to-kontrollplan.md)
 
+Runbooks:
+
+- [Slette en ubrukt Nais-database](runbook-slette-database.md)
+
 Spikes (korte undersøkelser med tall og kilder):
 
+- [Rightsizing i desember 2026](spikes/rightsizing-2026-12.md)
 - [3317 Dev-ingress for fleet-control](spikes/3317-dev-ingress.md)
 - [3318 Teammedlemskap i dev](spikes/3318-teammedlemskap-dev.md)
 - [3319 Dev-først-utrulling](spikes/3319-dev-forst-utrulling.md)
