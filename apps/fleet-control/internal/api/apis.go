@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,6 +28,12 @@ const (
 	apiGroupVersion = apiGroup + "/v1alpha1"
 	apisPrefix      = "/apis/" + apiGroupVersion
 )
+
+type apisRequestKey struct{}
+
+type apisRequest struct {
+	environment, correlationID string
+}
 
 // Actor is who did something. Name is the NAVident for a User. The Entra
 // oid is stored but never part of an Actor.
@@ -132,8 +140,9 @@ func writeStatus(w http.ResponseWriter, r *http.Request, kind string, err error)
 	// Only 409 and 422: they come after the caller passed authentication and the team check.
 	if r.Method != http.MethodGet && r.Method != http.MethodHead && (se.code == http.StatusConflict || se.code == http.StatusUnprocessableEntity) {
 		clean := strings.NewReplacer("\n", " ", "\r", " ")
+		request, _ := r.Context().Value(apisRequestKey{}).(apisRequest)
 		slog.Info("v1alpha1 write rejected", "method", r.Method, "code", se.code, "reason", se.reason, "kind", kind,
-			"namespace", clean.Replace(r.PathValue("namespace")), "name", clean.Replace(r.PathValue("name")))
+			"namespace", clean.Replace(r.PathValue("namespace")), "name", clean.Replace(r.PathValue("name")), "correlationId", request.correlationID)
 	}
 	if se.code == http.StatusUnauthorized {
 		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
@@ -202,6 +211,15 @@ func (s *server) apis(a *auth.Authz, adminClientID string, teams auth.TeamDirect
 // through, with caller.ClientID set and no team lookup.
 func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDirectory, kind string, delegated bool, h apisHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		// Always server-made: a caller-supplied value could carry personal data into audit and logs.
+		var id [16]byte
+		_, _ = rand.Read(id[:])
+		request := apisRequest{correlationID: hex.EncodeToString(id[:])}
+		if s.cluster == "dev-gcp" || s.cluster == "prod-gcp" {
+			request.environment = s.cluster
+		}
+		w.Header().Set("X-Correlation-ID", request.correlationID)
+		r = r.WithContext(context.WithValue(r.Context(), apisRequestKey{}, request))
 		if ns, name := r.PathValue("namespace"), r.PathValue("name"); (ns != "" && !dnsLabelRegex.MatchString(ns)) || (name != "" && !dnsLabelRegex.MatchString(name)) {
 			writeStatus(w, r, kind, stErr(http.StatusBadRequest, ReasonBadRequest, "namespace and name must be lowercase DNS labels"))
 			return
@@ -355,7 +373,7 @@ type resourceIn[S any] struct {
 func decodeResource[S any](w http.ResponseWriter, r *http.Request, kind, ns, name string) (resourceIn[S], error) {
 	var in resourceIn[S]
 	if err := decodeBody(w, r, &in); err != nil {
-		return in, stErr(http.StatusBadRequest, ReasonBadRequest, "%v", err)
+		return in, err
 	}
 	switch {
 	case in.APIVersion != apiGroupVersion || in.Kind != kind:

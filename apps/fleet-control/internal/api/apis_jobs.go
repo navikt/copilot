@@ -466,7 +466,7 @@ func terminateJobV1(w http.ResponseWriter, r *http.Request, c caller, db *DB) er
 	}
 	var req TerminationRequest
 	if err := decodeBody(w, r, &req); err != nil {
-		return stErr(http.StatusBadRequest, ReasonBadRequest, "%v", err)
+		return err
 	}
 	cmd := map[string]string{"Cancel": cmdCancel, "Kill": cmdKill}[req.Mode]
 	if cmd == "" || len(req.Reason) > 500 {

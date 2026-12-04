@@ -152,8 +152,9 @@ func (d *DB) serverObject(ctx context.Context, ns, name string) (MCPServer, erro
 	return d.buildServer(ctx, row)
 }
 
-func (d *DB) serverObjects(ctx context.Context, teams []string, name string) ([]MCPServer, error) {
-	rows, err := d.pool.Query(ctx, `SELECT `+serverRowCols+` FROM servers s WHERE s.namespace = ANY($1) AND ($2 = '' OR s.name = $2) ORDER BY s.namespace, s.name`, nonNil(teams), name)
+func (d *DB) serverObjects(ctx context.Context, teams []string, after serverCursor, limit int) ([]MCPServer, error) {
+	rows, err := d.pool.Query(ctx, `SELECT `+serverRowCols+` FROM servers s WHERE s.namespace = ANY($1)
+		AND (s.namespace, s.name) > ($2, $3) ORDER BY s.namespace, s.name LIMIT $4`, nonNil(teams), after.Namespace, after.Name, limit)
 	if err != nil {
 		return nil, err
 	}

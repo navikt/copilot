@@ -45,6 +45,7 @@ const (
 	ReasonReasonRequired            = "ReasonRequired"
 	ReasonRegistryNameNotYours      = "RegistryNameNotYours"
 	ReasonRegistryNameTaken         = "RegistryNameTaken"
+	ReasonRequestTooLarge           = "RequestTooLarge"
 	ReasonRollbackRevoked           = "RollbackRevoked"
 	ReasonRollbackTargetNotApproved = "RollbackTargetNotApproved"
 	ReasonRollbackTargetNotEligible = "RollbackTargetNotEligible"
