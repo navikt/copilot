@@ -118,7 +118,7 @@ func (i *serverIdempotency) insert(ctx context.Context, tx pgx.Tx, response idem
 	}
 	// Another scope may already be replacing an expired row.
 	if _, err := tx.Exec(ctx, `DELETE FROM idempotency_keys WHERE ctid IN
-		(SELECT ctid FROM idempotency_keys WHERE expires_at <= clock_timestamp()
+		(SELECT ctid FROM idempotency_keys WHERE expires_at <= statement_timestamp()
 		 ORDER BY expires_at LIMIT 100 FOR UPDATE SKIP LOCKED)`); err != nil {
 		return errIdempotencyDB
 	}

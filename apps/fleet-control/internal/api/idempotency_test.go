@@ -536,3 +536,19 @@ func TestRealPostgresIdempotencyPutReplay(t *testing.T) {
 	idemReplay(t, first, idemCall(h, "PUT", idemPath, actor, body, idemKey))
 	idemCount(t, e.db, `SELECT count(*) FROM audit_events`, 3)
 }
+
+func TestRealPostgresIdempotencyLifetimeStartsAfterLockWait(t *testing.T) {
+	e := newApisEnv(t)
+	h := idemHandler(t, e.srv, apisTeams)
+	afterIdempotencyLock = func() { time.Sleep(600 * time.Millisecond) }
+	t.Cleanup(func() { afterIdempotencyLock = nil })
+	start := time.Now()
+	idemStatus(t, idemCall(h, "POST", idemCollection, person("A111111"), serverJSON("team-a", "svc", "", "lookup"), idemKey), 201, "")
+	var expires time.Time
+	if err := e.db.pool.QueryRow(t.Context(), `SELECT expires_at FROM idempotency_keys`).Scan(&expires); err != nil {
+		t.Fatal(err)
+	}
+	if expires.Before(start.Add(24*time.Hour + 500*time.Millisecond)) {
+		t.Fatalf("expires_at %v counts the lock wait inside the 24 hours (start %v)", expires, start)
+	}
+}

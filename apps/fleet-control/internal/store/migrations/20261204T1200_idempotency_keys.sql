@@ -8,8 +8,8 @@ CREATE TABLE idempotency_keys (
     status INT NOT NULL,
     response TEXT NOT NULL,
     etag TEXT NOT NULL DEFAULT '',
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    expires_at TIMESTAMPTZ NOT NULL DEFAULT now() + interval '24 hours',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT statement_timestamp(),
+    expires_at TIMESTAMPTZ NOT NULL DEFAULT statement_timestamp() + interval '24 hours',
     PRIMARY KEY (environment, actor_oid, method, path, key)
 );
 
