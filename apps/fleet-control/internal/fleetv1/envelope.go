@@ -63,11 +63,9 @@ type Answer struct {
 // the one dispatched to is dropped and the environment becomes unavailable.
 func Merge(answers []Answer) Envelope {
 	e := Envelope{Items: []Item{}, Results: []Result{}, Complete: true}
-	seen, dup, n := map[Env]bool{}, map[Env]bool{}, map[Env]int{}
+	seen, n := map[Env]bool{}, map[Env]int{}
 	for _, a := range answers {
-		if n[a.Env]++; n[a.Env] > 1 {
-			dup[a.Env] = true
-		}
+		n[a.Env]++
 	}
 	for _, a := range answers {
 		r := Result{Environment: a.Env, State: a.State}
@@ -76,7 +74,7 @@ func Merge(answers []Answer) Envelope {
 		default:
 			r.State, a.Code = Unavailable, "dependency_unavailable"
 		}
-		if dup[a.Env] { // one answer per environment: a repeat is a caller bug, so no answer for it is trusted
+		if n[a.Env] > 1 { // one answer per environment: a repeat is a caller bug, so no answer for it is trusted
 			if seen[a.Env] {
 				continue
 			}
