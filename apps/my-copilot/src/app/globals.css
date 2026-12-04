@@ -747,6 +747,7 @@ button.section-link {
   cursor: pointer;
 }
 .section-nav {
+  background: var(--ax-bg-neutral-soft);
   padding-block: var(--ax-space-24);
   padding-left: var(--ax-space-28);
 }

@@ -5,7 +5,7 @@ metadata:
   namespace: copilot
 spec:
   image: {{image}}
-  schedule: "0 {{billing_hour}} * * *"
+  schedule: "{{billing_schedule}}"
   concurrencyPolicy: Forbid
   activeDeadlineSeconds: 3600
   backoffLimit: 0

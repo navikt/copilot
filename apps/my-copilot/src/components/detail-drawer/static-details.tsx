@@ -8,6 +8,7 @@ import { normalizeExample } from "@/lib/manifest-types";
 import { getNavPilotAddCommand, getGhSkillInstallCommand, CLIENT_SUPPORT, INSTALL_DIRS } from "@/lib/install-commands";
 import type { CustomizationType } from "@/lib/customization-types";
 import { linkClass } from "@/components/nav-pilot/doc-page";
+import { trackInstallCta } from "@/components/innblikk";
 import { CommandBlock, ToolList } from "./shared";
 
 type StaticClient = "nav-pilot" | "vscode" | "gh" | "github";
@@ -139,6 +140,7 @@ export function StaticCustomizationDetails({
               <VStack gap="space-8">
                 <a
                   href={item.installUrl}
+                  onClick={trackInstallCta}
                   className={`inline-flex items-center gap-1 text-sm font-semibold ${linkClass}`}
                 >
                   <DownloadIcon fontSize="1rem" aria-hidden />

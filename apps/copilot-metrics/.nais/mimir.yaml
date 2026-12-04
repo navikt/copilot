@@ -6,7 +6,7 @@ metadata:
 spec:
   image: {{image}}
   # Mimir accepts samples up to about an hour late; 03:00 UTC leaves margin.
-  schedule: "0 3 * * *"
+  schedule: "{{mimir_schedule}}"
   concurrencyPolicy: Forbid
   activeDeadlineSeconds: 7200
   backoffLimit: 2
