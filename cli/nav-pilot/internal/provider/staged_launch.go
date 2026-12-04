@@ -117,15 +117,14 @@ func pakkeAcceptsUserContext(client string) bool {
 }
 
 // openCodeSubcommands are opencode's own subcommands, transcribed from the
-// reference launcher's OPENCODE_COMMANDS (grillmester.py lines 37-63). A
-// forwarded argument vector starting with one of these is not a session entry
-// point, so no --agent may be bound to it.
+// reference launcher's OPENCODE_COMMANDS and OpenCode 2.1.4 --help. Only the
+// default launch and run get nav-pilot's automatic agent binding.
 var openCodeSubcommands = map[string]bool{
-	"acp": true, "agent": true, "attach": true, "auth": true, "completion": true,
+	"acp": true, "agent": true, "api": true, "attach": true, "auth": true, "completion": true,
 	"db": true, "debug": true, "export": true, "github": true, "import": true,
-	"mcp": true, "models": true, "plugin": true, "plug": true, "pr": true,
-	"providers": true, "run": true, "serve": true, "session": true, "stats": true,
-	"uninstall": true, "upgrade": true, "web": true,
+	"mcp": true, "mini": true, "models": true, "pair": true, "plugin": true, "plug": true, "pr": true,
+	"providers": true, "reload": true, "run": true, "serve": true, "service": true, "session": true,
+	"stats": true, "uninstall": true, "update": true, "upgrade": true, "web": true,
 }
 
 // openCodeClientArgs binds the agent selection only to opencode entry points
