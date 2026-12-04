@@ -94,8 +94,8 @@ function texts(result) {
   return out
 }
 
-// The local dispatch gate, with opencode 2's tool names and arguments mapped
-// to opencode 1's, which the gate matches on. Every hook is a no-op without the gate's address.
+// The local dispatch gate expects "bash" for shell calls and "task" for
+// subagent calls. No gate hooks are installed without its address.
 function dispatchGate(ctx, directory) {
   const url = process.env.NAV_PILOT_DISPATCH_GATE
   if (!url) return undefined

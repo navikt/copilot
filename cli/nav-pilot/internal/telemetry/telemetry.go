@@ -494,13 +494,13 @@ func (t *otelTelemetry) recordInfo() {
 }
 
 // RecordConfig emits the resolved per-launch configuration preferences as a
-// gauge so we can see which clients, modes and models users actually run with.
+// gauge before the client starts.
 // All labels are bounded enums (validated upstream), a clamped model id, or
 // booleans, so cardinality stays low and no PII is recorded.
 //
-// clientMajor is the launched client's major version, so far only for opencode,
-// to count launches still on opencode 1 before its end of support (#1907):
-// "1", "2", "unknown" for any other value, "unset" when not probed.
+// clientMajor is probed only for OpenCode, including attempts later refused
+// by the version check: "1", "2", "unknown" for any other value, or "unset"
+// when not probed.
 //
 // sandbox is "cplt" or "none", and cpltVersion the raw cplt release
 // (2026.11.24-112325-0b16284) when known. Only the date part is sent.

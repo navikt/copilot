@@ -249,16 +249,12 @@ func TestApplyOpenCodeMCPPolicyV2(t *testing.T) {
 func TestOpenCodeMCPServersV2WalksPastGitRoot(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Cleanup(func() { versionCache.Delete("opencode") })
 	parent := t.TempDir()
 	proj := filepath.Join(parent, "proj")
 	os.MkdirAll(filepath.Join(proj, ".git"), 0o700)
 	os.WriteFile(filepath.Join(parent, "opencode.json"), []byte(`{"mcp":{"servers":{"anc":{"type":"remote","url":"https://anc/mcp"}}}}`), 0o600)
-	for ver, want := range map[string]bool{"opencode v2.0.24\n": true} {
-		versionCache.Store("opencode", versionAnswer{ver, nil, time.Hour})
-		if _, got := openCodeMCPServers(proj, nil)["anc"]; got != want {
-			t.Errorf("%q: server above the git root read = %v, want %v", ver, got, want)
-		}
+	if _, ok := openCodeMCPServers(proj, nil)["anc"]; !ok {
+		t.Error("server above the git root was not read")
 	}
 }
 
@@ -267,16 +263,12 @@ func TestOpenCodeMCPServersV2WalksPastGitRoot(t *testing.T) {
 func TestOpenCodeMCPServersV2ConfigDirRanksBelowProject(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Cleanup(func() { versionCache.Delete("opencode") })
 	proj, payload := t.TempDir(), t.TempDir()
 	os.WriteFile(filepath.Join(payload, "opencode.json"), []byte(`{"mcp":{"s":{"type":"remote","url":"https://payload/mcp"}}}`), 0o600)
 	os.WriteFile(filepath.Join(proj, "opencode.json"), []byte(`{"mcp":{"s":{"type":"remote","url":"https://project/mcp"}}}`), 0o600)
 	env := []string{"OPENCODE_CONFIG_DIR=" + payload}
-	for ver, want := range map[string]string{"opencode v2.0.24\n": "https://project/mcp"} {
-		versionCache.Store("opencode", versionAnswer{ver, nil, time.Hour})
-		if got := openCodeMCPServers(proj, env)["s"].URL; got != want {
-			t.Errorf("%q: url = %v, want %s", ver, got, want)
-		}
+	if got, want := openCodeMCPServers(proj, env)["s"].URL, "https://project/mcp"; got != want {
+		t.Errorf("url = %q, want %q", got, want)
 	}
 }
 
