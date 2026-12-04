@@ -17,11 +17,41 @@ const (
 	registryID = "22222222-2222-2222-2222-222222222222"
 )
 
+const (
+	testAud = "99999999-9999-4999-8999-999999999999"
+	testIss = "https://login.microsoftonline.com/62366534-1ec3-4962-8869-9b5535279d0b/v2.0"
+)
+
+// withAudIss adds the default aud and iss to every active Texas answer that
+// does not set them, so a test can still set, null or change them itself.
+func withAudIss(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		body := rec.Body.Bytes()
+		var m map[string]any
+		if rec.Code == http.StatusOK && len(body) < 1<<16 && json.Unmarshal(body, &m) == nil {
+			if _, ok := m["aud"]; !ok {
+				m["aud"] = testAud
+			}
+			if _, ok := m["iss"]; !ok {
+				m["iss"] = testIss
+			}
+			body, _ = json.Marshal(m)
+		}
+		for k, v := range rec.Header() {
+			w.Header()[k] = v
+		}
+		w.WriteHeader(rec.Code)
+		_, _ = w.Write(body)
+	})
+}
+
 // fakeTexas treats the token as the azp of an active app token, with special
 // tokens for the other outcomes.
 func fakeTexas(t *testing.T) *httptest.Server {
 	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(withAudIss(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ Token string }
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		switch in.Token {
@@ -73,7 +103,7 @@ func fakeTexas(t *testing.T) *httptest.Server {
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"active": true, "idtyp": "app", "azp": in.Token})
 		}
-	}))
+	})))
 	t.Cleanup(srv.Close)
 	return srv
 }
@@ -88,7 +118,7 @@ func testOid(ident string) string {
 
 func testAuthz(t *testing.T) *Authz {
 	t.Helper()
-	a, err := newAuthz(fakeTexas(t).URL, gatewayID, registryID)
+	a, err := newAuthz(fakeTexas(t).URL, gatewayID, registryID, testAud, testIss)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +129,7 @@ func testAuthz(t *testing.T) *Authz {
 func TestAuthzTexasFailures(t *testing.T) {
 	down := httptest.NewServer(http.NotFoundHandler())
 	down.Close()
-	deadAuthz, err := newAuthz(down.URL, gatewayID, registryID)
+	deadAuthz, err := newAuthz(down.URL, gatewayID, registryID, testAud, testIss)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +164,7 @@ func TestNewAuthzFailsClosed(t *testing.T) {
 		"no registry id":  {"http://texas", gatewayID, ""},
 		"same client ids": {"http://texas", gatewayID, gatewayID},
 	} {
-		if _, err := newAuthz(args[0], args[1], args[2]); err == nil {
+		if _, err := newAuthz(args[0], args[1], args[2], testAud, testIss); err == nil {
 			t.Errorf("%s: want error", name)
 		}
 	}
@@ -312,5 +342,80 @@ func TestWithAdminsRejectsDuplicateID(t *testing.T) {
 	a := testAuthz(t)
 	if err := a.WithAdmins(adminID, adminID); err == nil {
 		t.Fatal("an extra id equal to the primary id must refuse startup")
+	}
+}
+
+// Texas answers "active" for a token minted for another app or tenant, and
+// the receiver must refuse it itself. Each case breaks exactly one check.
+func TestIntrospectChecksAudAndIssItself(t *testing.T) {
+	a := testAuthz(t)
+	person := func(extra string) string {
+		return `claims:{"azp":"` + gatewayID + `","NAVident":"A111111","preferred_username":"a@example.com","tid":"` + testTenant + `","oid":"` + testOid("A111111") + `"` + extra + `}`
+	}
+	cases := map[string]struct {
+		tok string
+		ok  bool
+	}{
+		"matching string aud and iss": {person(`,"aud":"` + testAud + `","iss":"` + testIss + `"`), true},
+		"aud as array":                {person(`,"aud":["other","` + testAud + `"]`), true},
+		"wrong aud":                   {person(`,"aud":"` + gatewayID + `"`), false},
+		"wrong aud in array":          {person(`,"aud":["other"]`), false},
+		"aud prefix only":             {person(`,"aud":"` + testAud + `x"`), false},
+		"aud missing":                 {person(`,"aud":null`), false},
+		"aud empty":                   {person(`,"aud":""`), false},
+		"aud empty array":             {person(`,"aud":[]`), false},
+		"aud wrong type":              {person(`,"aud":5`), false},
+		"wrong iss":                   {person(`,"iss":"https://login.microsoftonline.com/other/v2.0"`), false},
+		"iss missing":                 {person(`,"iss":null`), false},
+		"iss empty":                   {person(`,"iss":""`), false},
+	}
+	for name, c := range cases {
+		_, err := a.Introspect(context.Background(), "Bearer "+c.tok)
+		if (err == nil) != c.ok || (err != nil && !errors.Is(err, ErrUnauthorized)) {
+			t.Errorf("%s: err %v, want ok=%v and ErrUnauthorized when refused", name, err, c.ok)
+		}
+	}
+}
+
+// Every guard that reads a token goes through Introspect, so each answers 401.
+func TestEveryGuardRefusesWrongAudAndIss(t *testing.T) {
+	a := testAuthz(t)
+	for _, extra := range []string{`,"aud":"other"`, `,"iss":"other"`, `,"aud":null`, `,"iss":null`} {
+		app := `claims:{"idtyp":"app","azp":"` + gatewayID + `"` + extra + `}`
+		req := httptest.NewRequest(http.MethodGet, "/internal/v1/snapshots/routes", nil)
+		req.Header.Set("Authorization", "Bearer "+app)
+		rec := httptest.NewRecorder()
+		a.Require(func(http.ResponseWriter, *http.Request) { t.Error("handler reached") }, CallerGateway)(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Errorf("Require %s: got %d, want 401", extra, rec.Code)
+		}
+		person := `claims:{"azp":"` + gatewayID + `","NAVident":"A111111","preferred_username":"a@example.com","tid":"` + testTenant + `","oid":"` + testOid("A111111") + `"` + extra + `}`
+		if _, _, err := a.User(context.Background(), "Bearer "+person, gatewayID); !errors.Is(err, ErrUnauthorized) {
+			t.Errorf("User %s: %v, want ErrUnauthorized", extra, err)
+		}
+		if _, _, _, _, _, err := a.Orderer(context.Background(), "Bearer "+person, gatewayID, false); !errors.Is(err, ErrUnauthorized) {
+			t.Errorf("Orderer %s: %v, want ErrUnauthorized", extra, err)
+		}
+	}
+}
+
+func TestNewAuthzFromEnvNeedsAudAndIss(t *testing.T) {
+	set := func(aud, iss string) {
+		t.Setenv("NAIS_TOKEN_INTROSPECTION_ENDPOINT", "http://texas")
+		t.Setenv("AZURE_APP_PRE_AUTHORIZED_APPS", "")
+		t.Setenv("FLEET_GATEWAY_CLIENT_ID", gatewayID)
+		t.Setenv("MCP_REGISTRY_CLIENT_ID", registryID)
+		t.Setenv("AZURE_APP_CLIENT_ID", aud)
+		t.Setenv("AZURE_OPENID_CONFIG_ISSUER", iss)
+	}
+	for name, c := range map[string][2]string{"no aud": {"", testIss}, "no iss": {testAud, ""}, "blank aud": {"  ", testIss}} {
+		set(c[0], c[1])
+		if _, err := NewAuthzFromEnv(); err == nil {
+			t.Errorf("%s: want startup error", name)
+		}
+	}
+	set(testAud, testIss)
+	if _, err := NewAuthzFromEnv(); err != nil {
+		t.Errorf("complete config: %v", err)
 	}
 }
