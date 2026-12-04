@@ -35,8 +35,6 @@ type apisRequest struct {
 	environment, correlationID string
 }
 
-var correlationIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
-
 // Actor is who did something. Name is the NAVident for a User. The Entra
 // oid is stored but never part of an Actor.
 type Actor struct {
@@ -213,12 +211,10 @@ func (s *server) apis(a *auth.Authz, adminClientID string, teams auth.TeamDirect
 // through, with caller.ClientID set and no team lookup.
 func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDirectory, kind string, delegated bool, h apisHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		request := apisRequest{correlationID: r.Header.Get("X-Correlation-ID")}
-		if !correlationIDPattern.MatchString(request.correlationID) {
-			var id [16]byte
-			_, _ = rand.Read(id[:])
-			request.correlationID = hex.EncodeToString(id[:])
-		}
+		// Always server-made: a caller-supplied value could carry personal data into audit and logs.
+		var id [16]byte
+		_, _ = rand.Read(id[:])
+		request := apisRequest{correlationID: hex.EncodeToString(id[:])}
 		if s.cluster == "dev-gcp" || s.cluster == "prod-gcp" {
 			request.environment = s.cluster
 		}

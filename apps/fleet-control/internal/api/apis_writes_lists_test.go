@@ -225,7 +225,7 @@ func TestRealPostgresV1AuditRequest(t *testing.T) {
 				t.Fatalf("POST = %d: %s", w.Code, w.Body)
 			}
 			id := w.Header().Get("X-Correlation-ID")
-			if tc.cluster == "dev-gcp" && id != tc.input || tc.cluster != "dev-gcp" && !regexp.MustCompile(`^[0-9a-f]{32}$`).MatchString(id) {
+			if !regexp.MustCompile(`^[0-9a-f]{32}$`).MatchString(id) || id == tc.input {
 				t.Fatalf("unexpected response correlation ID %q", id)
 			}
 			var detail, oid string
