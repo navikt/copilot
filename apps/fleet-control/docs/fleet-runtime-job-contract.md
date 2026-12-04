@@ -82,6 +82,21 @@ Send `POST /runtime/v1/complete` for success or `POST /runtime/v1/fail` for fail
 
 Both return `204 No Content` with an empty body after ending the lease. Fleet-control keeps the reported result. A pending kill or active kill switch sets `killed`; a pending cancel or dead profile or grant otherwise sets `cancelled`. Without an override, complete sets `succeeded` and fail sets `failed`. A retry after finish returns `410`.
 
+## Active lease lookup (internal)
+
+The gateway side asks fleet-control which lease a job holds: `GET /internal/v1/runtime/leases?job_id=<n>&client_id=<agent profile app client id>`. The route is off unless `FLEET_LEASE_LOOKUP=on` (empty is off; any other value fails startup). It has no ingress and accepts only the fleet-gateway Entra app token, checked like every `/internal` route (Texas, plus `aud` and `iss` in fleet-control).
+
+`200 OK` returns `job_id`, `team`, `lease_id`, `claim_token`, `lease_ttl_seconds` and `lease_expires_at`, with `Cache-Control: no-store`. It never returns job params. Do not log `claim_token`.
+
+| HTTP | Meaning |
+| --- | --- |
+| `400` | `job_id` is not a positive integer or `client_id` is not a lowercase UUID. |
+| `401` | `client_id` is not a live, verified, published agent profile (`UnknownClient`). |
+| `403` | The caller is not the gateway app. |
+| `404` | No active lease for that job under that profile. Another team or profile, a missing job, an ended or expired lease, a kill or kill switch, a dead profile or grants, a replaced generation and rows without a bound profile all look the same. |
+
+The lookup is read-only and checks expiry and state in one statement, so a heartbeat cannot interleave. The gateway is trusted to pass the `client_id` of the agent it authenticated.
+
 ## Errors
 
 Worker endpoints return plain text errors. The separate `/apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentjobs` API returns JSON `Status` for handler errors and exposes the `reason` field.
@@ -136,3 +151,4 @@ No runtime ingress manifest exists yet. The existing fleet-control dev ingress i
 | The worker stops on a `410` heartbeat response without retrying | `TestStubRuntimeStopsOnHeartbeatGone` |
 | Worker config fails closed | `TestRuntimeContractConfig/unknown_tool_path`, `TestRuntimeContractConfig/empty_tool_path`, `TestRuntimeContractConfig/non_http_channel` |
 | Model allowlist, Copilot-only restriction and default cap | `TestRuntimeContractModelAllowlist`, `TestRuntimeContractCopilotOnlyModels`, `TestRuntimeContractDefaultMonthlyCap` |
+| Lease lookup: off by default; 401 unknown profile; 404 other team or profile; no expired, ended or killed lease; heartbeat race | `TestLeaseLookupConfig`, `TestLeaseLookupAuth`, `TestRealPostgresLeaseLookupClient`, `TestRealPostgresLeaseLookupScope`, `TestRealPostgresLeaseLookupInactive`, `TestRealPostgresLeaseLookupFinished`, `TestRealPostgresLeaseLookupKilled`, `TestRealPostgresLeaseLookupHeartbeatRace` |
