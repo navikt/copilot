@@ -176,7 +176,7 @@ type loggedAudit struct {
 
 // AuditTracer holds inserted rows per connection until the transaction ends:
 // a COMMIT logs them, anything else that ends the transaction drops them.
-// Nested transactions (savepoints) are not used for audited writes.
+// Audited writes mark the pending rows before a savepoint and truncate them on rollback to it.
 type AuditTracer struct {
 	mu      sync.Mutex
 	pending map[*pgx.Conn][]loggedAudit
@@ -184,6 +184,26 @@ type AuditTracer struct {
 
 // PendingAudit is the tracer OpenDB installs on every pool connection.
 var PendingAudit = &AuditTracer{pending: map[*pgx.Conn][]loggedAudit{}}
+
+// Mark records the number of pending rows before a savepoint.
+func (t *AuditTracer) Mark(c *pgx.Conn) int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return len(t.pending[c])
+}
+
+// Truncate discards rows from a rolled-back savepoint before commit can log them.
+func (t *AuditTracer) Truncate(c *pgx.Conn, n int) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	rows := t.pending[c]
+	clear(rows[n:])
+	if n == 0 {
+		delete(t.pending, c)
+		return
+	}
+	t.pending[c] = rows[:n]
+}
 
 // Forget frees rows held on a connection the pool destroys mid-transaction.
 func (t *AuditTracer) Forget(c *pgx.Conn) {

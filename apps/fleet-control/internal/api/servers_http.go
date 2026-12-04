@@ -2,7 +2,9 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/url"
@@ -176,13 +178,24 @@ func (s *server) submitServerHTTP(w http.ResponseWriter, r *http.Request, c call
 	if err := memberOf(c, ns); err != nil {
 		return err
 	}
-	idem, err := readIdempotency(w, r, c, status)
+	idem, err := readIdempotency(r, c, status)
 	if err != nil {
 		return err
 	}
 	in, err := decodeResource[MCPServerSpec](w, r, "MCPServer", ns, name)
 	if err != nil {
 		return err
+	}
+	if idem != nil {
+		body, marshalErr := json.Marshal(in)
+		if marshalErr != nil {
+			return marshalErr
+		}
+		hash := sha256.Sum256(body)
+		idem.bodyHash = hex.EncodeToString(hash[:])
+		if _, lookupErr := idem.lookup(r.Context(), db.pool, false); lookupErr != nil {
+			return lookupErr
+		}
 	}
 	name = in.Metadata.Name
 	spec, sv, err := validateServerSpec(s.cluster, s.operatorTeam, ns, name, in.Spec)
