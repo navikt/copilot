@@ -326,16 +326,24 @@ func TestExtraAdminClientIDsFromEnv(t *testing.T) {
 	for _, tc := range []struct {
 		name, cluster, apps string
 		want                []string
+		wantErr             bool
 	}{
-		{"dev with entry", "dev-gcp", entry, []string{extraAdminID}},
-		{"dev without entry", "dev-gcp", `[{"name":"prod-gcp:other:my-copilot","clientId":"wrong-namespace"}]`, nil},
-		{"dev with malformed JSON", "dev-gcp", `{not json`, nil},
-		{"prod with entry", "prod-gcp", entry, nil},
+		{"dev with entry", "dev-gcp", entry, []string{extraAdminID}, false},
+		{"dev without entry", "dev-gcp", `[{"name":"prod-gcp:other:my-copilot","clientId":"wrong-namespace"}]`, nil, true},
+		{"dev with no list", "dev-gcp", ``, nil, true},
+		{"dev with client id not a UUID", "dev-gcp", `[{"name":"prod-gcp:copilot:my-copilot","clientId":"not-a-uuid"}]`, nil, true},
+		{"dev with uppercase UUID", "dev-gcp", `[{"name":"prod-gcp:copilot:my-copilot","clientId":"` + "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA" + `"}]`, nil, true},
+		{"dev with conflicting duplicates", "dev-gcp", `[{"name":"prod-gcp:copilot:my-copilot","clientId":"` + extraAdminID + `"},{"name":"prod-gcp:copilot:my-copilot","clientId":"66666666-6666-4666-8666-666666666666"}]`, nil, true},
+		{"dev with identical duplicates", "dev-gcp", `[{"name":"prod-gcp:copilot:my-copilot","clientId":"` + extraAdminID + `"},{"name":"prod-gcp:copilot:my-copilot","clientId":"` + extraAdminID + `"}]`, []string{extraAdminID}, false},
+		{"dev with malformed JSON", "dev-gcp", `{not json`, nil, true},
+		{"prod with entry", "prod-gcp", entry, nil, false},
+		{"prod without list", "prod-gcp", ``, nil, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("AZURE_APP_PRE_AUTHORIZED_APPS", tc.apps)
-			if got := ExtraAdminClientIDsFromEnv(tc.cluster); !slices.Equal(got, tc.want) {
-				t.Errorf("got %v, want %v", got, tc.want)
+			got, err := ExtraAdminClientIDsFromEnv(tc.cluster)
+			if (err != nil) != tc.wantErr || !slices.Equal(got, tc.want) {
+				t.Errorf("got %v, %v; want %v, error=%v", got, err, tc.want, tc.wantErr)
 			}
 		})
 	}

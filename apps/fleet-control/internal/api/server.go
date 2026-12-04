@@ -29,6 +29,9 @@ type Config struct {
 	// Empty: none of these.
 	OperatorTeam    string
 	SlackWebhookURL string
+	// ProdCallerRoutes is FLEET_PROD_CALLER_ROUTES. Empty or unknown: the
+	// prod my-copilot client may call whoami only.
+	ProdCallerRoutes string
 }
 
 // API is the wired HTTP layer. The database arrives later, through Connect.
@@ -44,6 +47,7 @@ func New(cfg Config) (*API, error) {
 	srv := newServer()
 	srv.cluster = cfg.Cluster
 	srv.devPublish = auth.DevCluster(cfg.Cluster)
+	srv.prodCaller = prodCallerRoutes(cfg.ProdCallerRoutes)
 	if cfg.OperatorTeam == "" {
 		slog.Warn("FLEET_CONTROL_OPERATOR_TEAM empty: nobody can approve MCP servers")
 	}
@@ -229,6 +233,9 @@ type snapshotStore interface {
 }
 
 type server struct {
+	// prodCaller is what the prod my-copilot client may call here, by mux
+	// pattern (FLEET_PROD_CALLER_ROUTES, default whoami only).
+	prodCaller map[string][]string
 	// teamsUnbound: no Console service account yet; /ready says so but stays 200.
 	teamsUnbound bool
 	// cluster is NAIS_CLUSTER_NAME; route targets must be in it, since the
@@ -252,5 +259,5 @@ type server struct {
 }
 
 func newServer() *server {
-	return &server{lastGood: map[string]*atomic.Pointer[model.Snapshot]{"routes": {}, "registry": {}}}
+	return &server{lastGood: map[string]*atomic.Pointer[model.Snapshot]{"routes": {}, "registry": {}}, prodCaller: prodCallerRoutes("")}
 }

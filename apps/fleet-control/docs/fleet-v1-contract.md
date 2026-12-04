@@ -56,3 +56,5 @@ Findings R1-1..15 applied above; R1-7 (idempotency) deliberately deferred as sta
 
 ## Not done in this step
 Legacy profile cluster-mismatch count and team membership parity need live prod/dev access (#3318): provisional, #3320 only partly met until the owner runs them. No Next.js, Entra or cookie code.
+
+**Idempotency-Key (ADR 0002, 4 December 2026).** `POST` and `PUT` accept an optional `Idempotency-Key` (at most 128 characters from a restricted set; anything else is 400 `invalid_request`). The receiver stores it per `(environment, person oid, method, path, key)` with a hash of the canonical request, in the same transaction as the write and the audit row, and answers a repeat within 24 hours with the stored response after a fresh token and team check. The same key with another hash is 400 `invalid_request` (cause `idempotency-key`). Only completed answers (2xx and deterministic 409 or 422) are stored, never 401, 403 or 5xx. This supersedes the deferral in R1-7. Not built yet: it lands in step 3, build PR 2.
