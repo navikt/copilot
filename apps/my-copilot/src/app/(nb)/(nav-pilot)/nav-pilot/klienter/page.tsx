@@ -287,7 +287,21 @@ export default function Klienter() {
               til å jobbe med GitHub.
             </BodyLong>
             <BodyLong>
-              Copilot-modellbruk belastes i AI Credits. GitHub fakturerer også for bruken av skysandkassen. Tilgang til{" "}
+              Copilot-modellbruk belastes i AI Credits. Du bruker ingen GitHub AI Credits når du kjører{" "}
+              <a
+                href="https://docs.github.com/en/copilot/how-tos/github-copilot-app/add-llm-models"
+                className={linkClass}
+              >
+                en lokal modell i Copilot-appen
+              </a>
+              . Regnekraft og minne i{" "}
+              <a
+                href="https://docs.github.com/en/billing/concepts/product-billing/cloud-and-local-sandboxes"
+                className={linkClass}
+              >
+                skysandkassen
+              </a>{" "}
+              går først av kvoten som er inkludert i abonnementet. GitHub fakturerer for bruk utover kvoten. Tilgang til{" "}
               <a
                 href="https://docs.github.com/en/copilot/concepts/copilot-surfaces/github-copilot-app"
                 className={linkClass}

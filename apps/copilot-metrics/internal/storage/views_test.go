@@ -1,9 +1,18 @@
 package storage
 
 import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"cloud.google.com/go/bigquery"
+	bqapi "google.golang.org/api/bigquery/v2"
+	"google.golang.org/api/option"
 
 	"github.com/navikt/copilot/apps/copilot-metrics/internal/types"
 )
@@ -46,7 +55,6 @@ func TestViewDefinitions(t *testing.T) {
 		"v_team_daily_summary",
 		"v_adoption_cohorts",
 		"v_user_credits_summary",
-		"v_billing_user_monthly",
 		"v_billing_monthly_trend",
 		"v_billing_model_breakdown",
 		"v_user_budget_trend",
@@ -85,6 +93,69 @@ func TestBillingUserMonthlyViewMarksEnterpriseTotals(t *testing.T) {
 		if !strings.Contains(sql, want) {
 			t.Errorf("v_billing_user_monthly.sql must contain %s", want)
 		}
+	}
+}
+
+func TestEnsureUserBillingCreatesViewAfterTable(t *testing.T) {
+	for _, scenario := range []struct {
+		name        string
+		tableExists bool
+	}{
+		{name: "fresh dataset"},
+		{name: "existing table", tableExists: true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			var tableExists, viewCreated atomic.Bool
+			tableExists.Store(scenario.tableExists)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.Method + " " + r.URL.Path {
+				case "GET /projects/test-project/datasets/metrics/tables/billing_user_monthly":
+					if !tableExists.Load() {
+						http.Error(w, `{"error":{"code":404,"message":"table not found"}}`, http.StatusNotFound)
+						return
+					}
+					_, _ = fmt.Fprint(w, `{}`)
+				case "POST /projects/test-project/datasets/metrics/tables":
+					tableExists.Store(true)
+					_, _ = fmt.Fprint(w, `{}`)
+				case "POST /projects/test-project/jobs":
+					var job bqapi.Job
+					if err := json.NewDecoder(r.Body).Decode(&job); err != nil {
+						t.Errorf("decode view job: %v", err)
+						http.Error(w, "invalid job", http.StatusBadRequest)
+						return
+					}
+					query := job.Configuration.Query.Query
+					if !tableExists.Load() || !strings.Contains(query, "CREATE OR REPLACE VIEW `test-project.metrics.v_billing_user_monthly`") ||
+						!strings.Contains(query, "FROM `test-project.metrics.billing_user_monthly`") {
+						t.Errorf("unexpected view query (table exists: %t): %s", tableExists.Load(), query)
+						http.Error(w, "invalid view", http.StatusBadRequest)
+						return
+					}
+					viewCreated.Store(true)
+					_, _ = fmt.Fprint(w, `{"jobReference":{"projectId":"test-project","jobId":"create-view"},"status":{"state":"DONE"}}`)
+				case "GET /projects/test-project/jobs/create-view":
+					_, _ = fmt.Fprint(w, `{"status":{"state":"DONE"}}`)
+				default:
+					t.Errorf("unexpected BigQuery request: %s %s", r.Method, r.URL.Path)
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			client, err := bigquery.NewClient(t.Context(), "test-project", option.WithEndpoint(server.URL+"/"), option.WithoutAuthentication())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = client.Close() }()
+			bq := &BigQueryClient{Client: client, projectID: "test-project", dataset: "metrics"}
+			if err := bq.EnsureUserBillingTableAndViewExist(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if !viewCreated.Load() {
+				t.Fatal("billing setup did not create v_billing_user_monthly")
+			}
+		})
 	}
 }
 
