@@ -166,14 +166,33 @@ func TestRetiredSweepKeepsFileChangedAfterScan(t *testing.T) {
 // Samme for den sporede slettestien, gjennom hele sync --apply --json: fila
 // endres etter skanningen, blir stående, står under kept, og neste sync
 // lagrer kopien som .orig før den fjerner fila.
+func TestSyncApplyJSONSendsProgressToStderr(t *testing.T) {
+	dir, _, _ := deletionScope(t)
+	t.Chdir(dir)
+	var err error
+	out, progress := captureRun(t, func() {
+		err = run([]string{"sync", "--repo", "--apply", "--json"})
+	})
+	if err != nil {
+		t.Fatalf("sync --apply --json: %v", err)
+	}
+	if !json.Valid([]byte(out)) {
+		t.Errorf("stdout = %q, want one JSON document", out)
+	}
+	if !strings.Contains(progress, "Removed 2 file(s).") {
+		t.Errorf("stderr = %q, want removal progress", progress)
+	}
+}
+
 func TestSyncKeepsTrackedFileChangedAfterScan(t *testing.T) {
 	dir, scope, _ := deletionScope(t)
+	t.Chdir(dir)
 	gone := filepath.Join(dir, ".github", "agents", "gone.agent.md")
 	afterSyncScan = func() { mustWrite(t, gone, "# edited mid-sync\n") }
 	t.Cleanup(func() { afterSyncScan = nil })
 
 	var err error
-	out := captureStdoutFor(t, func() { err = cmdSync(scope, "", "", true, true) })
+	out, _ := captureRun(t, func() { err = run([]string{"sync", "--repo", "--apply", "--json"}) })
 	if err != nil {
 		t.Fatalf("sync --apply --json: %v\n%s", err, out)
 	}
@@ -184,8 +203,7 @@ func TestSyncKeepsTrackedFileChangedAfterScan(t *testing.T) {
 		Deletions []string `json:"deletions"`
 		Kept      []string `json:"kept"`
 	}
-	// --apply prints its progress before the document.
-	if jsonErr := json.Unmarshal([]byte(out[strings.LastIndex(out, "\n{")+1:]), &doc); jsonErr != nil {
+	if jsonErr := json.Unmarshal([]byte(out), &doc); jsonErr != nil {
 		t.Fatalf("sync --json: %v\n%s", jsonErr, out)
 	}
 	if !slices.Contains(doc.Kept, ".github/agents/gone.agent.md") || slices.Contains(doc.Deletions, ".github/agents/gone.agent.md") {

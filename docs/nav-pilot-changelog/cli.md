@@ -2,6 +2,11 @@
 
 Endringer i installasjon, synkronisering, oppstart, klienter, telemetri og integrasjonene med cplt og MCP.
 
+## 2026-12-04
+
+- `nav-pilot sync --apply --json` skriver bare JSON til stdout. Framdriften vises på stderr (#3363).
+- Nav-pilot sender argumenter fra `--client-arg` etter OpenCode-underkommandoene `api`, `mini`, `service`, `reload`, `pair` og `update` (#2025).
+
 ## 2026-12-03
 
 ### Brukstall for sju kalenderdager
