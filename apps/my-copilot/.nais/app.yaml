@@ -108,6 +108,7 @@ spec:
       - /admin/kostnad/manedsutkast
       - /admin/kostnad/rapport
       - /admin/budsjett
+      - /admin/ubrukte-lisenser
       - /admin/verdi
       - /admin/undersokelser/**
       - /fleet

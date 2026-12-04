@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
-	"strconv"
 	"time"
 
 	bqstore "github.com/navikt/copilot/apps/copilot-api/internal/bigquery"
@@ -69,8 +68,7 @@ func Select(now time.Time, seats []github.SeatListing, act bqstore.SeatActivity)
 			p.Pending++
 		case !s.CreatedAt.Before(cutoff):
 			p.New++
-		case s.LastActivityAt != nil && !s.LastActivityAt.Before(cutoff),
-			act.LastActive[strconv.FormatInt(s.Assignee.ID, 10)] >= cutoffStr: // empty string sorts before any date
+		case activeSince(s, act, cutoff, cutoffStr):
 			p.Active++
 		case s.AssigningTeam != nil:
 			p.Team++

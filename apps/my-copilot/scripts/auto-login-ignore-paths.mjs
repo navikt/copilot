@@ -44,6 +44,7 @@ export const PRIVATE_ROUTES = [
   "/admin/kostnad/rapport",
   "/admin/kostnad/innsyn",
   "/admin/budsjett",
+  "/admin/ubrukte-lisenser",
   "/admin/verdi",
   "/admin/undersokelser",
   "/adopsjon",
