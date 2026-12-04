@@ -25,15 +25,17 @@ export function isSameOrigin(h: Headers): boolean {
   const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host);
   const proto = h.get("x-forwarded-proto") ?? (local ? "http" : "https");
   if (proto !== "http" && proto !== "https") return false;
-  if (!/^([A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*|\[[0-9A-Fa-f:.]+\])(:\d{1,5})?$/.test(host)) return false;
+  if (!/^([A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.?|\[[0-9A-Fa-f:.]+\])(:\d{1,5})?$/.test(host)) return false;
+  // A fully qualified host (trailing dot) is the same origin as the host without it.
+  const bare = (value: string) => value.replace(/\.(?=(:\d{1,5})?$)/, "");
   try {
-    const expected = new URL(`${proto}://${host}`);
+    const expected = new URL(`${proto}://${bare(host)}`);
     if (expected.username || expected.password || expected.pathname !== "/" || expected.search || expected.hash) {
       return false;
     }
     const given = new URL(origin);
     // The Origin header is a bare serialized origin; a path, credentials or an opaque "null" never match.
-    return given.origin === expected.origin && origin === given.origin;
+    return bare(given.origin) === expected.origin && origin === given.origin;
   } catch {
     return false;
   }
