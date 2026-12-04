@@ -1,17 +1,17 @@
 
     total 24
-    drwxr-xr-x   7 hans  staff  224 Oct  8 11:18 .
-    drwx------  12 hans  staff  384 Oct  8 11:18 ..
-    drwxr-xr-x   4 hans  staff  128 Oct  8 11:18 .github
-    -rw-r--r--   1 hans  staff  340 Oct  8 11:18 build.gradle.kts
-    -rw-r--r--   1 hans  staff  216 Oct  8 11:18 nais.yaml
-    -rw-r--r--   1 hans  staff  166 Oct  8 11:18 README.md
-    drwxr-xr-x   3 hans  staff   96 Oct  8 11:18 src
+    drwxr-xr-x   7 user  staff  224 Oct  8 11:18 .
+    drwx------  12 user  staff  384 Oct  8 11:18 ..
+    drwxr-xr-x   4 user  staff  128 Oct  8 11:18 .github
+    -rw-r--r--   1 user  staff  340 Oct  8 11:18 build.gradle.kts
+    -rw-r--r--   1 user  staff  216 Oct  8 11:18 nais.yaml
+    -rw-r--r--   1 user  staff  166 Oct  8 11:18 README.md
+    drwxr-xr-x   3 user  staff   96 Oct  8 11:18 src
     total 0
-    drwxr-xr-x   4 hans  staff  128 Oct  8 11:18 .
-    drwxr-xr-x   7 hans  staff  224 Oct  8 11:18 ..
-    drwxr-xr-x   3 hans  staff   96 Oct  8 11:18 agents
-    drwxr-xr-x  18 hans  staff  576 Oct  8 11:18 instructions
+    drwxr-xr-x   4 user  staff  128 Oct  8 11:18 .
+    drwxr-xr-x   7 user  staff  224 Oct  8 11:18 ..
+    drwxr-xr-x   3 user  staff   96 Oct  8 11:18 agents
+    drwxr-xr-x  18 user  staff  576 Oct  8 11:18 instructions
     Failed with exit code 1
 
 

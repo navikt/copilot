@@ -1,7 +1,7 @@
 ● skill(aksel-component)
 
 ● List workspace files (shell)
-  │ ls -la /private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/0b25bffb-b239-42b8-9
+  │ ls -la <tmp>
   │ 02c-7525c0026ac1/scratchpad/run-sonnet5/ws
   └ 6 lines…
 
@@ -18,9 +18,9 @@
   └ Contents of https://aksel.nav.no/komponenter/ikoner.md:
 
 ● Inspect project src and package.json (shell)
-  │ find /private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/0b25bffb-b239-42b8-902
+  │ find <tmp>
   │ c-7525c0026ac1/scratchpad/run-sonnet5/ws/src -type f 2>/dev/null; cat
-  │ /private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/0b25bffb-b239-42b8-902c-752
+  │ <tmp>
   │ 5c0026ac1/scratchpad/run-sonnet5/ws/package.json 2>/dev/null
   └ 2 lines…
 
@@ -29,15 +29,15 @@
   └ 19 lines read
 
 ● List all project files excluding node_modules (shell)
-  │ find /private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/0b25bffb-b239-42b8-902
+  │ find <tmp>
   │ c-7525c0026ac1/scratchpad/run-sonnet5/ws -maxdepth 4 -type f | grep -v node_modules
   └ 3 lines…
 
 ● Look for existing test configuration (shell)
-  │ find /private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/0b25bffb-b239-42b8-902
+  │ find <tmp>
   │ c-7525c0026ac1/scratchpad/run-sonnet5/ws -maxdepth 6 -iname "*.test.*" -o -iname
   │ "vitest.config*" -o -iname "jest.config*" 2>/dev/null | grep -v node_modules; find
-  │ /private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/0b25bffb-b239-42b8-902c-752
+  │ <tmp>
   │ 5c0026ac1/scratchpad/run-sonnet5/ws -maxdepth 1
   └ 4 lines…
 

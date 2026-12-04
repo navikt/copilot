@@ -55,7 +55,7 @@ Jeg legger fjerningen inn i selve interceptor-hverveiset før signatur og nøkke
  ● Read build.gradle.kts 12 lines read
 
  $ Shell Check repository status No Content
-   cd /Users/hans/.cplt-worktrees/dfc0bfe1cee863263871de7ee1fcf246/mai-flash-run/bench-state/trinn2-
+   cd ~/.cplt-worktrees/dfc0bfe1cee863263871de7ee1fcf246/mai-flash-run/bench-state/trinn2-
    mai-flash/tmp/nav-pilot-golden.piGb8t/repo && git --no-pager status --short
 
  ● Edit  Edit lib/kafka-signing/src/main/kotlin/no/nav/paw/signing/SigningProducerInterceptor.kt (+…
@@ -63,7 +63,7 @@ Jeg legger fjerningen inn i selve interceptor-hverveiset før signatur og nøkke
  / Search "gradlew*" No matches found
 
  $ Shell Verify and inspect change No Content
-   cd /Users/hans/.cplt-worktrees/dfc0bfe1cee863263871de7ee1fcf246/mai-flash-run/bench-state/trinn2-
+   cd ~/.cplt-worktrees/dfc0bfe1cee863263871de7ee1fcf246/mai-flash-run/bench-state/trinn2-
    mai-flash/tmp/nav-pilot-golden.piGb8t/repo && git --no-pager diff --check && git --no-pager diff
    -- lib/kafka-signing/src/main/kotlin/no/nav/paw/signing/SigningProducerInterceptor.kt
 

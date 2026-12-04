@@ -45,14 +45,14 @@
 ✗ Inspect project files and Gradle wrapper (shell)
   │ ls -la && find vedtak-api/src -type f && ls -l gradlew
   └ total 24
-    drwxr-xr-x   8 hans  wheel  256 Oct  8 22:56 .
-    drwx------  23 hans  wheel  736 Oct  8 22:56 ..
-    drwxr-xr-x   4 hans  wheel  128 Oct  8 22:56 .github
-    -rw-r--r--   1 hans  wheel  340 Oct  8 22:56 build.gradle.kts
-    -rw-r--r--   1 hans  wheel  216 Oct  8 22:56 nais.yaml
-    -rw-r--r--   1 hans  wheel  166 Oct  8 22:56 README.md
-    drwxr-xr-x   3 hans  wheel   96 Oct  8 22:56 src
-    drwxr-xr-x   5 hans  wheel  160 Oct  8 22:56 vedtak-api
+    drwxr-xr-x   8 user  wheel  256 Oct  8 22:56 .
+    drwx------  23 user  wheel  736 Oct  8 22:56 ..
+    drwxr-xr-x   4 user  wheel  128 Oct  8 22:56 .github
+    -rw-r--r--   1 user  wheel  340 Oct  8 22:56 build.gradle.kts
+    -rw-r--r--   1 user  wheel  216 Oct  8 22:56 nais.yaml
+    -rw-r--r--   1 user  wheel  166 Oct  8 22:56 README.md
+    drwxr-xr-x   3 user  wheel   96 Oct  8 22:56 src
+    drwxr-xr-x   5 user  wheel  160 Oct  8 22:56 vedtak-api
     vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt
     vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt
     ls: gradlew: No such file or directory
@@ -79,7 +79,7 @@ Sjekk: `gradle :vedtak-api:test` feilet fordi Gradle ikke finner prosjektet `ved
         Daemon will be stopped at the end of the build
 
         [Incubating] Problems report is available at:
-      file:///private/tmp/claude-501/-Users-hans-go-src-
+      file://<tmp>
         github-com-navikt-copilot/614d7367-cac8-4f51-bd69-362d0a336457/scratchpad/steg3/nav-pilot-go
       lden
         .faxU3a/repo/build/reports/problems/problems-report.html

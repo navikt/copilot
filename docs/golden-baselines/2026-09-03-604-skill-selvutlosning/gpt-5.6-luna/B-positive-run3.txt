@@ -15,7 +15,7 @@ Jeg undersøker prosjektets komponentstruktur og eksisterende Aksel-mønstre fø
   └ 19 lines read
 
 ✗ Read SKILL.md
-  │ /private/tmp/claude-501/-Users-hans-go-src-github-com-navikt/copolot/0b25bffb-b239-42b8-902c-752
+  │ <tmp>
   │ 5c0026ac1/scratchpad/run-luna/ws/.github/skills/aksel-component/SKILL.md
   └ Permission denied and could not request permission from user
 

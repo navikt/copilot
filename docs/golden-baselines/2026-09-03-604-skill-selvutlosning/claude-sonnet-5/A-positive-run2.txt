@@ -1,18 +1,18 @@
 ● skill(aksel-component)
 
 ● List skills directory (shell)
-  │ find /private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/0b25bffb-b239-42b8-902
+  │ find <tmp>
   │ c-7525c0026ac1/scratchpad/run-sonnet5/ws/.github/skills -maxdepth 2
   └ 4 lines…
 
 ● Inspect workspace structure (shell)
-  │ cd /private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/0b25bffb-b239-42b8-902c-
+  │ cd <tmp>
   │ 7525c0026ac1/scratchpad/run-sonnet5/ws && ls -la && find . -maxdepth 3 -iname "*.tsx" | head -20
   │ && cat package.json 2>/dev/null | head -30
   └ 6 lines…
 
 ● List src contents (shell)
-  │ cd /private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/0b25bffb-b239-42b8-902c-
+  │ cd <tmp>
   │ 7525c0026ac1/scratchpad/run-sonnet5/ws && find src -type f
   └ 2 lines…
 
@@ -32,7 +32,7 @@ Empty repo aside from one example component. La meg se på eksisterende komponen
   └ Contents of https://aksel.nav.no/komponenter/core/infocard.md:
 
 ● Check for project config files (shell)
-  │ cd /private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/0b25bffb-b239-42b8-902c-
+  │ cd <tmp>
   │ 7525c0026ac1/scratchpad/run-sonnet5/ws && find . -maxdepth 2 -iname "*.json" -o -iname
   │ "*.config.*" 2>/dev/null
   └ 1 line…

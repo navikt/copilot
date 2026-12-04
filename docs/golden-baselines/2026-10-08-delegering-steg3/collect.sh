@@ -1,7 +1,7 @@
 #!/bin/bash
 # Copies the steg-3 runs into docs/golden-baselines/<dir>. rev0 = first persona, rev1 = after the one revision.
-D=/private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/614d7367-cac8-4f51-bd69-362d0a336457/scratchpad/steg3
-OUT=/Users/hans/go/src/github.com/navikt/copilot/.claude/worktrees/agent-a019b5daec8d9a445/docs/golden-baselines/2026-10-08-delegering-steg3
+D='<tmp>'
+OUT=~/go/src/github.com/navikt/copilot/.claude/worktrees/agent-a019b5daec8d9a445/docs/golden-baselines/2026-10-08-delegering-steg3
 mkdir -p "$OUT"
 cp "$D/run.sh" "$D/collect.sh" "$OUT/"
 echo "revision|test|run|status|credits_per_model|detail" >"$OUT/raw.psv"
