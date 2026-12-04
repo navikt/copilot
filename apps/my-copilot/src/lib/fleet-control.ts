@@ -7,6 +7,8 @@ import { notFound, redirect } from "next/navigation";
 import { exchangeTokenForAudience, isLocalDev } from "@/lib/backend-api";
 import { getUserToken } from "@/lib/auth";
 import { isName } from "@/lib/fleet-names";
+import { FLEET_TARGETS, isEnvironment } from "@/lib/fleet-v1/env";
+import { BodyTooLarge, readCapped } from "@/lib/read-capped";
 
 export type Me = { name: string; teams: string[] };
 
@@ -149,46 +151,21 @@ export class FleetControlError extends Error {
   }
 }
 
-const FLEET_TARGETS = {
-  "dev-gcp": { url: "http://fleet-control", audience: "api://dev-gcp.copilot.fleet-control/.default" },
-  "prod-gcp": { url: "http://fleet-control", audience: "api://prod-gcp.copilot.fleet-control/.default" },
-} as const;
 // Prod-only read-only diagnostic against dev fleet-control (#3321). Hardcoded so prod tokens never leave for dev.
 const DEV_PROBE = {
   cluster: "prod-gcp",
-  url: "https://fleet-control.intern.dev.nav.no",
-  audience: "api://dev-gcp.copilot.fleet-control/.default",
+  url: FLEET_TARGETS["dev-gcp"].remoteUrl,
+  audience: FLEET_TARGETS["dev-gcp"].audience,
   path: "/apis/fleet.nav.no/v1alpha1/whoami",
 } as const;
-const MAX_BODY_BYTES = 1024 * 1024;
 const DEV_PROBE_MAX_BYTES = 16 * 1024;
 const DEV_PROBE_TIMEOUT_MS = 2000;
 const NAV_IDENT = /^[A-Z][0-9]{6}$/;
 
 export function fleetTarget(environment: string | undefined) {
-  if (!environment || !Object.hasOwn(FLEET_TARGETS, environment)) throw new FleetControlError(503);
-  return FLEET_TARGETS[environment as keyof typeof FLEET_TARGETS];
-}
-
-async function readCapped(res: Response, limit = MAX_BODY_BYTES): Promise<string> {
-  if (!res.body) return "";
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) return new TextDecoder().decode(Buffer.concat(chunks));
-      size += value.byteLength;
-      if (size > limit) {
-        void reader.cancel().catch(() => {});
-        throw new FleetControlError(502);
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
+  if (!isEnvironment(environment)) throw new FleetControlError(503);
+  const { url, audience } = FLEET_TARGETS[environment];
+  return { url, audience };
 }
 
 type DevWhoamiResult =
@@ -285,29 +262,32 @@ export async function fleetGet<T>(path: string, method = "GET", body?: unknown):
     if (controller.signal.aborted || (err instanceof Error && err.name === "AbortError")) {
       throw new Error("fleet-control timed out");
     }
+    if (err instanceof BodyTooLarge) throw new FleetControlError(502);
     if (!res || res.ok || err instanceof FleetControlError) throw err;
   } finally {
     clearTimeout(timeoutId);
   }
-  if (!res.ok) {
-    const st = data as {
-      kind?: string;
-      reason?: unknown;
-      message?: unknown;
-      details?: { causes?: unknown };
-    } | null;
-    const isStatus = st?.kind === "Status";
-    const reason = isStatus && typeof st.reason === "string" ? st.reason : undefined;
-    const detail = isStatus && typeof st.message === "string" ? st.message.slice(0, 300) : undefined;
-    const causes = isStatus && Array.isArray(st.details?.causes) ? (st.details.causes as unknown[]) : [];
-    const fields = causes.flatMap((c) =>
-      c && typeof c === "object" && typeof (c as { field?: unknown }).field === "string"
-        ? [(c as { field: string }).field]
-        : []
-    );
-    throw new FleetControlError(res.status, reason, detail, fields);
-  }
+  if (!res.ok) throw fleetStatusError(res.status, data);
   return data as T;
+}
+
+export function fleetStatusError(status: number, data: unknown): FleetControlError {
+  const st = data as {
+    kind?: string;
+    reason?: unknown;
+    message?: unknown;
+    details?: { causes?: unknown };
+  } | null;
+  const isStatus = st?.kind === "Status";
+  const reason = isStatus && typeof st.reason === "string" ? st.reason : undefined;
+  const detail = isStatus && typeof st.message === "string" ? st.message.slice(0, 300) : undefined;
+  const causes = isStatus && Array.isArray(st.details?.causes) ? (st.details.causes as unknown[]) : [];
+  const fields = causes.flatMap((c) =>
+    c && typeof c === "object" && typeof (c as { field?: unknown }).field === "string"
+      ? [(c as { field: string }).field]
+      : []
+  );
+  return new FleetControlError(status, reason, detail, fields);
 }
 
 /**
@@ -337,7 +317,7 @@ const seg = (s: string) => {
   if (!isName(s)) throw new FleetControlError(404);
   return s;
 };
-const API = "/apis/fleet.nav.no/v1alpha1";
+export const API = "/apis/fleet.nav.no/v1alpha1";
 const ns = (namespace: string) => `${API}/namespaces/${seg(namespace)}`;
 
 // fleet-control pages MCP server lists (50 by default); follow metadata.continue so no page is silently dropped.

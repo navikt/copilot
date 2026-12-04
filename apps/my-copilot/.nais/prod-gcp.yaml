@@ -17,4 +17,6 @@ fleet_control_url: http://fleet-control
 fleet_gateway_url: http://fleet-gateway
 # Prod-to-dev fleet-control whoami diagnostic (#3321 pilot).
 fleet_dev_probe: "true"
+# The PR owner enables this in a separate change.
+fleet_dev_api: "false"
 extra_external_hosts: [fleet-control.intern.dev.nav.no]

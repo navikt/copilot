@@ -277,6 +277,28 @@ The customization detail drawer (`src/components/detail-drawer/detail-drawer.tsx
 - **Deep link construction**: `buildMcpInstallUrl()` in `src/lib/mcp-registry.ts`
   - Format: `vscode:mcp/mcp-registry.nav.no/v0.1/servers/{encoded-name}/versions/latest`
 
+## Fleet MCP server API
+
+`GET` and `POST` use `/api/fleet/v1/mcpservers`; `GET` and `PUT` use `/api/fleet/v1/mcpservers/{team}/{name}`.
+All four require a signed-in user with an `oid`. Writes also require a same-origin request and a JSON body with
+`environment` and `spec`. `POST` also takes `team` and `name`; `PUT` takes an edit `precondition` from a read.
+An optional `Idempotency-Key` accepts 1–128 characters from `[A-Za-z0-9._~-]`. After `write_outcome_unknown`, read
+the server in the same environment to check whether the write took effect before trying again.
+
+The routes return 404 unless `FLEET_CONTROL_URL` is set. Reads without `environment` report both `dev-gcp` and
+`prod-gcp` independently. Only the exact value `FLEET_DEV_API_ENABLED=true` allows prod to call dev. Dev cannot
+call prod. While the switch is off, prod's dev result is `unavailable` with error code `not_enabled`.
+A PUT may change registry fields but cannot remove the registry entry (`registry: null` is a 422). Local development uses the configured local URL as `dev-gcp` and requires `DEV_USER_OID` in mock-user mode.
+
+List pages default to 50 and cap at 200 items per environment. Resume with that result's `nextCursor`, the same
+`limit`, and an explicit `environment`. Request and controller response bodies are capped at 1 MiB. Remote dev
+reads have a 2-second budget; local reads and writes have 10 seconds, including token exchange and response bodies.
+
+Set `FLEET_V1_KEYS` to a comma-separated list of `kid=base64` entries, each encoding 32 random bytes. Key IDs
+cannot contain dots. Share the ordered list across replicas: the first key seals new opaque handles and cursors,
+and every listed key can open them. Both expire after 15 minutes; keep retired keys listed for at least 30 minutes.
+Without valid keys, reads cannot issue edit preconditions or continue a paginated result, and `PUT` returns 503.
+
 ## Customization Metadata
 
 Each customization in the repo-root `agents/`, `instructions/`, and `skills/` directories has a metadata file with catalog details (domain, tags, usage examples). Only the manifest generator reads these files.

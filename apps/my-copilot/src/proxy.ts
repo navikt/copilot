@@ -12,11 +12,6 @@ import {
 export { PRIVATE_PAGE_PATHS, PRIVATE_API_PATHS, PUBLIC_API_PATHS, isPrivatePath };
 
 export async function proxy(request: NextRequest) {
-  // In development without Texas configured, skip auth (mock user mode)
-  if (process.env.NODE_ENV === "development" && !process.env.NAIS_TOKEN_INTROSPECTION_ENDPOINT) {
-    return NextResponse.next();
-  }
-
   // Next routes /%61pi/usage to the /api/usage handler, but nextUrl.pathname
   // keeps the escape. Match on the decoded path, as the router does.
   let pathname = request.nextUrl.pathname;
@@ -24,6 +19,18 @@ export async function proxy(request: NextRequest) {
     pathname = decodeURIComponent(pathname);
   } catch {
     // Malformed escape: Next has no route for it either; the raw path decides.
+  }
+
+  const fleetV1 = pathname === "/api/fleet/v1/mcpservers" || pathname.startsWith("/api/fleet/v1/mcpservers/");
+  if (fleetV1 && !process.env.FLEET_CONTROL_URL) {
+    return NextResponse.json(
+      { error: { code: "not_found" } },
+      { status: 404, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
+  if (process.env.NODE_ENV === "development" && !process.env.NAIS_TOKEN_INTROSPECTION_ENDPOINT) {
+    return NextResponse.next();
   }
 
   if (!isPrivatePath(pathname)) {
@@ -41,7 +48,12 @@ export async function proxy(request: NextRequest) {
 
   // Private API routes without a valid token: 401
   if (isPrivateApiPath(pathname)) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return fleetV1
+      ? NextResponse.json(
+          { error: { code: "invalid_credentials" } },
+          { status: 401, headers: { "Cache-Control": "no-store" } }
+        )
+      : NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   // Private page routes without a valid token: redirect to Wonderwall login

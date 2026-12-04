@@ -24,7 +24,6 @@ var reasonMap = map[string]rule{
 	"RollbackRevoked": {409, "blocked", ""},
 	"NotPlatformTeam": {403, "forbidden", ""}, "NotOperatorTeam": {403, "forbidden", ""}, "SelfApproval": {403, "forbidden", ""},
 	"NotServerOwnerTeam": {403, "forbidden", ""}, "ApproverNoOid": {403, "forbidden", ""}, "SubmitterNotPerson": {403, "forbidden", ""},
-	"UnknownClient":       {403, "forbidden", ""},
 	"PersonTokenRequired": {401, "invalid_credentials", ""},
 	"BadRequest":          {400, "invalid_request", ""}, "Invalid": {400, "invalid_request", ""}, "ReasonRequired": {400, "invalid_request", ""},
 	"KindMismatch": {400, "invalid_request", ""}, "NameMismatch": {400, "invalid_request", ""}, "NamespaceMismatch": {400, "invalid_request", ""},
@@ -34,6 +33,7 @@ var reasonMap = map[string]rule{
 	"NotFound": {404, "not_found", ""}, "NotPublished": {404, "not_found", ""}, "NoActiveGrant": {404, "not_found", ""}, "GrantNotInGeneration": {404, "not_found", ""},
 	"OverTeamBudget":     {429, "rate_limited", ""},
 	"ConsoleUnavailable": {503, "dependency_unavailable", ""}, "ServiceUnavailable": {503, "dependency_unavailable", ""}, "IssuerNotConfigured": {503, "dependency_unavailable", ""},
+	"UnknownClient": {503, "dependency_unavailable", ""},
 }
 
 // notReachable reasons belong to deployment-local APIs (kill switch, jobs, snapshots).

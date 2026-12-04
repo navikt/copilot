@@ -9,7 +9,9 @@ import {
   gatewayRemote,
   isGatewayRemote,
   isRegistryOnly,
+  formEntry,
   mergeHeld,
+  newLoopback,
   splitList,
   validateData,
   validateRegistry,
@@ -95,8 +97,6 @@ function parseRegistryOnlySpec(v: unknown, ns: string, name: string, held: MCPSe
 
 /** mcp-registry rejects a snapshot with a loopback (http) remote that has no tools, and the form cannot set tools. */
 const LOOPBACK_NEW = "Adresser med http://localhost kan ikke legges til her. Bruk en https-adresse.";
-const newLoopback = (r: RegistryEntry | null | undefined, held: RegistryEntry | undefined) =>
-  !!r?.remotes?.some((x) => /^http:/i.test(x.url ?? "") && !held?.remotes?.some((h) => h.url === x.url));
 
 const strOf = (v: unknown) => (typeof v === "string" ? v : "");
 
@@ -204,7 +204,9 @@ export async function POST(request: Request) {
         const held = heldSpec?.registry;
         if (newLoopback(spec.registry, held)) return fail(LOOPBACK_NEW, 400);
         const registry =
-          spec.registry === undefined ? held : spec.registry && mergeHeld(held, spec.registry, registryOnly);
+          spec.registry === undefined
+            ? held
+            : spec.registry && mergeHeld(held, formEntry(spec.registry, held), registryOnly);
         await fleetApi.updateServer(ns, name, rv, { ...spec, registry: registry ?? undefined }, server.metadata);
         break;
       }

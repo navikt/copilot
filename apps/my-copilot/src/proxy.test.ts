@@ -201,6 +201,7 @@ describe("every route.ts under src/app", () => {
   it("finds the routes", () => expect(routes.length).toBeGreaterThan(15));
 
   it.each(routes)("%s is guarded or allowlisted", async (path) => {
+    vi.stubEnv("FLEET_CONTROL_URL", "http://fleet-control");
     if (MATCHER_EXCLUDED_API_PATHS.includes(path)) {
       expect(matchesProxy(path)).toBe(false);
       return;

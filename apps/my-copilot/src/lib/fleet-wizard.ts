@@ -100,6 +100,15 @@ const httpsUrl = (v: string) => {
   );
 };
 const LOOPBACK = /^(localhost|127(\.\d+){3}|\[::1\])$/;
+export const newLoopback = (entry: RegistryEntry | null | undefined, held: RegistryEntry | undefined) =>
+  !!entry?.remotes?.some(({ url }) => {
+    if (!url || !/^http:/i.test(url) || held?.remotes?.some((remote) => remote.url === url)) return false;
+    const parsed = URL.parse(url);
+    if (!parsed) return false;
+    const hostname = parsed.hostname.toLowerCase().replace(/\.$/, "");
+    return LOOPBACK.test(hostname) || /^\[::ffff:7f[\da-f]{2}:[\da-f]{1,4}\]$/.test(hostname);
+  });
+
 /** An extra address: https, or plain http to loopback for a local IDE server, as fleet-control allows. */
 const remoteUrl = (v: string) => {
   const u = URL.canParse(v) ? new URL(v) : null;
@@ -240,6 +249,16 @@ export function toRegistryOnlySpec(s: WizardState): MCPServerSpec {
 
 const EDITED_REGISTRY_FIELDS = ["name", "title", "description", "websiteUrl", "repository", "tags", "remotes"];
 
+/**
+ * The form builds a placeholder version and may send no remotes; the legacy callers keep the held version and
+ * the held remotes, as before mergeHeld honoured submitted values.
+ */
+export const formEntry = (entry: RegistryEntry, held: RegistryEntry | undefined): RegistryEntry => ({
+  ...entry,
+  version: held?.version ?? entry.version,
+  remotes: entry.remotes?.length ? entry.remotes : undefined,
+});
+
 /** Preserve metadata the form cannot edit, including on any retained address. */
 export function mergeHeld(held: RegistryEntry | undefined, entry: RegistryEntry, registryOnly = false): RegistryEntry {
   const heldRepo = held?.repository;
@@ -257,8 +276,11 @@ export function mergeHeld(held: RegistryEntry | undefined, entry: RegistryEntry,
   return {
     ...Object.fromEntries(Object.entries(held ?? {}).filter(([k]) => !EDITED_REGISTRY_FIELDS.includes(k))),
     ...entry,
-    version: held?.version ?? entry.version,
-    remotes: registryOnly && !remotes.length && !held?.remotes?.length ? held?.remotes : remotes,
+    version: entry.version ?? held?.version,
+    remotes:
+      registryOnly && entry.remotes === undefined && !remotes.length && !held?.remotes?.length
+        ? held?.remotes
+        : remotes,
     // Fleet treats an empty tag list and an omitted one as different values during approval.
     ...(registryOnly && held && "tags" in held && !held.tags?.length && !entry.tags && { tags: held.tags }),
     ...(entry.repository && {

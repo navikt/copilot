@@ -17,10 +17,21 @@ export async function isAuthenticated(): Promise<boolean> {
   return user !== null;
 }
 
-// Memoize per request to avoid multiple Texas introspection calls
+const isMockUser = () => process.env.NODE_ENV === "development" && !process.env.NAIS_TOKEN_INTROSPECTION_ENDPOINT;
+
+const getCachedClaims = cache(async () => {
+  const token = parseBearerToken((await headers()).get("Authorization"));
+  return token ? introspectToken(token) : null;
+});
+
+export const getUserOid = cache(async (): Promise<string | null> => {
+  const oid = isMockUser() ? process.env.DEV_USER_OID : (await getCachedClaims())?.oid;
+  return typeof oid === "string" && oid.trim() ? oid : null;
+});
+
 const getCachedUser = cache(async (): Promise<User | null> => {
   // In development without Texas configured, return mock user
-  if (process.env.NODE_ENV === "development" && !process.env.NAIS_TOKEN_INTROSPECTION_ENDPOINT) {
+  if (isMockUser()) {
     const email = process.env.DEV_USER_EMAIL ?? "dev@nav.no";
     const [firstName = "Dev", lastName = "User"] = email
       .split("@")[0]
@@ -34,12 +45,7 @@ const getCachedUser = cache(async (): Promise<User | null> => {
     };
   }
 
-  const authHeader = (await headers()).get("Authorization");
-  const token = parseBearerToken(authHeader);
-  if (!token) {
-    return null;
-  }
-  const claims = await introspectToken(token);
+  const claims = await getCachedClaims();
 
   if (!claims) {
     return null;
@@ -85,7 +91,7 @@ export async function getUser(shouldRedirect: boolean = true): Promise<User | nu
  */
 export async function getUserToken(): Promise<string | null> {
   // In development without Texas configured, return mock token
-  if (process.env.NODE_ENV === "development" && !process.env.NAIS_TOKEN_INTROSPECTION_ENDPOINT) {
+  if (isMockUser()) {
     return "mock-dev-token";
   }
 

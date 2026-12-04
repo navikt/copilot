@@ -1,0 +1,19 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+const read = (file: string) => readFileSync(path.resolve(__dirname, "../.nais", file), "utf8");
+
+describe("nais manifest", () => {
+  it("mounts the fleet-v1-keys secret as env, shared by dev-gcp and prod-gcp", () => {
+    expect(read("app.yaml")).toMatch(/\n {2}envFrom:\n {4}- secret: fleet-v1-keys\n/);
+  });
+
+  it("maps the switch to FLEET_DEV_API_ENABLED and keeps dev's list empty", () => {
+    expect(read("app.yaml")).toContain('name: FLEET_DEV_API_ENABLED\n      value: "{{fleet_dev_api}}"');
+    expect(read("dev-gcp.yaml")).toMatch(/^extra_external_hosts: \[\]$/m);
+  });
+
+  it("keeps fleet_dev_api off in prod", () => {
+    expect(read("prod-gcp.yaml")).toMatch(/^fleet_dev_api: "false"$/m);
+  });
+});
