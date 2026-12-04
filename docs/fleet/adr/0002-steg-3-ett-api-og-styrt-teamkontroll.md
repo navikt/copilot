@@ -12,9 +12,9 @@ Steg 3 skal la team lese og endre MCP-servere i dev og prod gjennom `/api/fleet/
 
 ### 1. Omfang for steg 3
 
-- Servere kan leses og endres (`GET`, `POST`, `PUT`) gjennom `/api/fleet/v1` og siden, i valgt miljø. Godkjenning, tilbakekalling, tilbakerulling, «Hent verktøy», app-velger og agentprofiler hører til steg 4 og 5.
+- Servere kan leses og endres (`GET`, `POST`, `PUT`) gjennom `/api/fleet/v1` og siden, i valgt miljø. Godkjenning, tilbakekalling, tilbakerulling, «Hent verktøy», og agentprofiler hører til steg 4 og 5.
 - **Ruter fra prod til dev**, hver som egen oppføring hos mottakeren (metode og sti, aldri jokertegn):
-  `GET whoami`, `GET mcpservers`, `GET namespaces/{ns}/mcpservers`, `POST namespaces/{ns}/mcpservers`, `GET namespaces/{ns}/mcpservers/{name}`, `PUT namespaces/{ns}/mcpservers/{name}`, `GET .../{name}/history`, `GET .../{name}/generations/{n}` og `GET namespaces/{ns}/mcpservercatalogentries/{name}` (bare publiserte felt).
+  `GET whoami`, `GET mcpservers`, `GET namespaces/{ns}/mcpservers`, `POST namespaces/{ns}/mcpservers`, `GET namespaces/{ns}/mcpservers/{name}`, `PUT namespaces/{ns}/mcpservers/{name}`, `GET .../{name}/history`, `GET .../{name}/generations/{n}` `GET namespaces/{ns}/mcpservercatalogentries/{name}` (bare publiserte felt) og `GET namespaces/{ns}/apps` (app-velgeren: skrivebeskyttet, bare teamets apper i navnerommet).
   - `GET mcpservers` godtar bare `limit` (maks 200) og `cursor` (mottakerens markør, sendt videre uendret). Alt annet, også `?all=true`, gir 400 `invalid_request` (venter på #3289). Ruter utenfor listen gir 403.
   - Ruter utenfor listen gir 403 `forbidden` (som i dag), aldri 404, så de ikke kan forveksles med «finnes ikke i dev». my-copilot tolker dem som `unavailable`.
   - Mottakeren starter ikke uten klient-ID for prod-my-copilot, og `delegated`-grenen (agentjobs) kan aldri nås med den klienten.
@@ -57,6 +57,12 @@ Alt feiler lukket.
 | Modell, tak, begrunnelse | team | Modell utenfor listen avvises. Heving uten begrunnelse avvises. Ledger utilgjengelig: kallet starter ikke. |
 | Modelltilgang | plattform (config) | Ingen konfig gir ingen modellkall. |
 
+## Eierbeslutninger 4. desember 2026
+
+- App-velgeren (`GET namespaces/{ns}/apps`) er med i steg 3, som egen oppføring i kallerregelen, skrivebeskyttet og begrenset til teamets apper.
+- Begge brytere er godkjent: `fleet_dev_api` (prod-my-copilot) og `FLEET_PROD_CALLER_ROUTES` (dev-fleet-control). Begge er av som standard, og begge må være på.
+- `fleet-v1-contract.md` oppdateres om idempotensnøkkelen i bygge-PR 1.
+
 ## Konsekvenser
 
 - Bryteren kan slås av uten kodeutrulling, og mottakerleddet fjerner autoriteten også etter tilbakerulling.
@@ -79,7 +85,7 @@ Alt feiler lukket.
 
 Alle bak bryterne (av i prod).
 
-1. Kontrolleren: per-rute-liste, spørringsvalg, fail-closed oppstart, `FLEET_PROD_CALLER_ROUTES`, mottakerbevis for feil `aud` (#3426). Black-box-tester for avviste ruter.
+1. Kontrolleren: per-rute-liste (inkl. `apps`), oppdatering av `fleet-v1-contract.md` om idempotensnøkkelen, spørringsvalg, fail-closed oppstart, `FLEET_PROD_CALLER_ROUTES`, mottakerbevis for feil `aud` (#3426). Black-box-tester for avviste ruter.
 2. Kontrolleren: miljø og korrelasjons-ID på første skriving, atomiske additive forutsetninger, sidedeling, `Idempotency-Key`.
 3. my-copilot: felles tjeneste for `/api/fleet/v1` (servere), skjemaadaptere og UI-regler styrt av målmiljø, `fleet_dev_api`, miljøvelgende testbackend med samme tester mot to kontrollere (blandede versjoner, treg backend, én eller begge nede, tapt skrivesvar, samme navn, revisjon og nøkkel i begge miljøer). ROS-regel velges fra målmiljøet.
 4. my-copilot: serversiden med stablet Dev og Prod, delvis svar og 2 s-budsjett per seksjon. Test: prod rendres uten å vente på dev, og bare den feilede seksjonens handlinger slås av.
