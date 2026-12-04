@@ -1,4 +1,4 @@
-import { BodyLong, BodyShort, Box, Tag, VStack } from "@navikt/ds-react";
+import { BodyLong, BodyShort, Box, ReadMore, Tag, VStack } from "@navikt/ds-react";
 import type { Metadata } from "next";
 import NextLink from "next/link";
 import type { ReactNode } from "react";
@@ -17,6 +17,7 @@ export const metadata: Metadata = {
 };
 
 const TOC: TocItem[] = [
+  { id: "velg-klient", label: "Velg klient og kjøremiljø" },
   { id: "stotte-klienter", label: "Klientene" },
   { id: "paritet", label: "Hva hver klient kan" },
   { id: "innstillinger", label: "Innstillinger per klient" },
@@ -111,7 +112,7 @@ const PARITY: { what: ReactNode; copilot: string; opencode: string; pi: string; 
     copilot: "Nei",
     opencode: "Ja",
     pi: "Nei",
-    note: "Copilot CLI kjører en sesjon helt lokalt eller helt i skyen, aldri blandet.",
+    note: "Copilot CLI bruker enten en lokal modell eller en skymodell for hele sesjonen.",
   },
   {
     what: "Delegeringssperre",
@@ -223,6 +224,111 @@ export default function Klienter() {
       toc={TOC}
       wide
     >
+      <Section>
+        <LinkableHeading id="velg-klient" size="medium" level="2">
+          Velg klient og kjøremiljø
+        </LinkableHeading>
+        <BodyLong>
+          Skal du jobbe i terminalen i Nav, start Copilot CLI eller opencode med {c("nav-pilot")}. nav-pilot setter opp
+          og starter klienten. cplt begrenser tilgangen til filer, nettverk og innlogging på maskinen. Manuell sync
+          oppdaterer agentpakkefiler, men gir ikke oppsettet og sandkassen du får ved oppstart med nav-pilot.
+        </BodyLong>
+        <BodyLong>
+          I{" "}
+          <a href="https://docs.github.com/en/copilot/how-tos/github-copilot-app/agent-sessions" className={linkClass}>
+            Copilot-appen
+          </a>{" "}
+          kjører «This computer» verktøyene på maskinen din. Appen har sin egen lokale sandkasse fra GitHub. I en{" "}
+          <a
+            href="https://docs.github.com/en/copilot/concepts/security-governance-and-network-settings/about-cloud-sandboxes"
+            className={linkClass}
+          >
+            cloud session
+          </a>{" "}
+          kjører hele sesjonen hos GitHub, uten tilgang til lokale filer. At verktøyene kjører lokalt, betyr ikke at
+          modellen gjør det.
+        </BodyLong>
+        <ReadMore header="Modeller, språkservere, GitHub og kostnader" size="small">
+          <VStack gap="space-8">
+            <BodyLong>
+              Med{" "}
+              <NextLink href="/nav-pilot/lokal" className={linkClass}>
+                lokal modell i nav-pilot
+              </NextLink>{" "}
+              bruker Copilot CLI den lokale modellen for hele sesjonen. I opencode kan en skymodell også delegere
+              enkelte oppgaver til en lokal modell. GitHub dokumenterer{" "}
+              <a
+                href="https://docs.github.com/en/copilot/how-tos/github-copilot-app/add-llm-models"
+                className={linkClass}
+              >
+                lokale modellvalg i Copilot-appen
+              </a>{" "}
+              som en forhåndsversjon.
+            </BodyLong>
+            <BodyLong>
+              <a href="https://docs.github.com/en/copilot/concepts/customizations/lsp-servers" className={linkClass}>
+                Copilot CLI kan bruke språkservere (LSP)
+              </a>{" "}
+              når de er satt opp.{" "}
+              <a href="https://opencode.ai/docs/migrate-v1/" className={linkClass}>
+                opencode 2 kjører ikke språkservere
+              </a>
+              .
+            </BodyLong>
+            <BodyLong>
+              <a href="https://docs.github.com/en/copilot/concepts/copilot-surfaces/copilot-cli" className={linkClass}>
+                Copilot CLI
+              </a>{" "}
+              har GitHub-integrasjon for saker og pull requests. Med nav-pilot kan opencode bruke Copilot-abonnementet
+              til modellkall og{" "}
+              <NextLink href="/nav-pilot/guider/mcp-gjennom-cplt" className={linkClass}>
+                GitHub MCP gjennom cplt
+              </NextLink>{" "}
+              til å jobbe med GitHub.
+            </BodyLong>
+            <BodyLong>
+              Copilot-modellbruk belastes i AI Credits. Du bruker ingen GitHub AI Credits når du kjører{" "}
+              <a
+                href="https://docs.github.com/en/copilot/how-tos/github-copilot-app/add-llm-models"
+                className={linkClass}
+              >
+                en lokal modell i Copilot-appen
+              </a>
+              . Regnekraft og minne i{" "}
+              <a
+                href="https://docs.github.com/en/billing/concepts/product-billing/cloud-and-local-sandboxes"
+                className={linkClass}
+              >
+                skysandkassen
+              </a>{" "}
+              går først av kvoten som er inkludert i abonnementet. GitHub fakturerer for bruk utover kvoten. Tilgang til{" "}
+              <a
+                href="https://docs.github.com/en/copilot/concepts/copilot-surfaces/github-copilot-app"
+                className={linkClass}
+              >
+                appen
+              </a>{" "}
+              og skysesjoner styres av hver sin GitHub-policy. Se{" "}
+              <NextLink href="/retningslinjer" className={linkClass}>
+                Navs retningslinjer
+              </NextLink>{" "}
+              og{" "}
+              <NextLink href="/priser" className={linkClass}>
+                priser og modeller
+              </NextLink>
+              .
+            </BodyLong>
+            <BodyLong>
+              Trenger du Docker lokalt, se{" "}
+              <NextLink href="/nav-pilot/guider/cplt-gradle#testcontainers" className={linkClass}>
+                midlertidig Docker-tilgang gjennom cplt
+              </NextLink>
+              .
+            </BodyLong>
+          </VStack>
+        </ReadMore>
+      </Section>
+
       <Section>
         <LinkableHeading id="stotte-klienter" size="medium" level="2">
           Klientene

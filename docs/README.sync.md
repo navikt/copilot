@@ -1,8 +1,7 @@
 # Keeping customizations up to date
 
 Denne siden er flyttet til [Synkronisere](https://ki-utvikling.nav.no/nav-pilot/guider/synkronisere) på nettsiden. Overskriftene under
-er beholdt så gamle lenker fortsatt virker. De to siste avsnittene finnes
-ikke på nettsiden og står her inntil videre.
+er beholdt så gamle lenker fortsatt virker.
 
 ## Quick reference
 
@@ -38,13 +37,8 @@ Se [Ignorere enkeltkomponenter](https://ki-utvikling.nav.no/nav-pilot/guider/til
 
 ## Formatting tolerance
 
-Markdown files (`.md`) are compared with formatting tolerance, so these differences are ignored:
-- Line endings: CRLF vs LF
-- Trailing whitespace per line
-- Consecutive blank lines (collapsed to single blank line)
-
-Your team can therefore run its own formatters, Prettier with different settings for instance, without getting false-positive update PRs. JSON files (`.json`) are still compared byte-for-byte.
+Se [Formatering og sync](https://ki-utvikling.nav.no/nav-pilot/guider/synkronisere#formatting-tolerance).
 
 ## Staleness tracking
 
-The [copilot-adoption](../apps/copilot-adoption/) scanner tracks whether each customization file across all `navikt` repos is in sync with the source. It compares git blob OIDs and stores an `in_sync` boolean per file in BigQuery, which powers the staleness dashboard.
+Se [Hvordan vi måler om filer er oppdatert](https://ki-utvikling.nav.no/nav-pilot/guider/synkronisere#staleness-tracking).

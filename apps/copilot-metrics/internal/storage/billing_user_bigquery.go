@@ -19,7 +19,14 @@ const userBillingTable = "billing_user_monthly"
 
 const userBillingRunsTable = "billing_user_monthly_runs"
 
-func (c *BigQueryClient) EnsureUserBillingTableExists(ctx context.Context) error {
+func (c *BigQueryClient) EnsureUserBillingTableAndViewExist(ctx context.Context) error {
+	if err := c.ensureUserBillingTableExists(ctx); err != nil {
+		return err
+	}
+	return c.createOrReplaceView(ctx, viewDefinition{name: "v_billing_user_monthly", filename: "views/v_billing_user_monthly.sql"})
+}
+
+func (c *BigQueryClient) ensureUserBillingTableExists(ctx context.Context) error {
 	table := c.Client.Dataset(c.dataset).Table(userBillingTable)
 	if _, err := table.Metadata(ctx); err == nil {
 		return nil
