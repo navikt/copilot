@@ -250,7 +250,9 @@ func (t *AuditTracer) TraceQueryEnd(ctx context.Context, c *pgx.Conn, d pgx.Trac
 
 // logAudit writes the row's fields in the fleet-gateway audit shape
 // (AuthZEN subject/action/resource). detail is not logged: it can hold free
-// text, and Loki needs only who did what to which resource.
+// text, and Loki needs only who did what to which resource. grant_lapsed is
+// the exception: its server and contentHash are fixed values, and without
+// them the archive cannot tell two lapsed grants on one generation apart.
 func logAudit(e loggedAudit) {
 	r := e.r
 	// The seed row leaves actor_kind NULL: Seed can run against a pre-005
@@ -270,6 +272,12 @@ func logAudit(e loggedAudit) {
 	if gen != nil {
 		g = *gen
 	}
+	var props []any
+	if r.Action == "grant_lapsed" {
+		if d, ok := r.Detail.(map[string]any); ok {
+			props = append(props, "server", d["server"], "content_hash", d["contentHash"])
+		}
+	}
 	slog.Info("audit fleet-control",
 		"at", e.at.UTC(),
 		slog.Group("subject",
@@ -282,7 +290,7 @@ func logAudit(e loggedAudit) {
 		slog.Group("resource",
 			"type", r.ResourceKind,
 			"id", strings.Trim(r.Namespace+"/"+r.Name, "/"),
-			slog.Group("properties", "namespace", r.Namespace, "name", r.Name, "generation", g),
+			slog.Group("properties", append([]any{"namespace", r.Namespace, "name", r.Name, "generation", g}, props...)...),
 		),
 	)
 }

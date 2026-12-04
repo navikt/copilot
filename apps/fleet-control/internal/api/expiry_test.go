@@ -137,3 +137,52 @@ func TestRealPostgresProfilePartialGrantExpires(t *testing.T) {
 		t.Fatalf("expiry must run from the oldest grant: %v", pub.Status.ExpiresAt)
 	}
 }
+
+// grant_lapsed is written once per unrevoked grant, never for a revoked one,
+// and not again after a retry or after audit retention removed the first rows.
+func TestRealPostgresProfileGrantLapsedOncePerGrant(t *testing.T) {
+	e := newApisEnv(t)
+	e.publish("copilot", "dolly", "C222222", "A111111", "hent")
+	e.publish("team-b", "kodeverk", "B444444", "B555555", "lookup")
+	e.publish("team-a", "docs", "A222222", "A111111", "read")
+	base := nsBase + "aksel-studio/agentprofiles"
+	owner := map[string]string{"copilot/dolly": "C222222", "team-b/kodeverk": "B444444", "team-a/docs": "A222222"}
+	p := decodeProfile(t, e.want(201, "POST", base, person("A111111"), profileJSON("aksel-studio", "lapse", "", "copilot/dolly=hent", "team-b/kodeverk=lookup", "team-a/docs=read")))
+	h := map[string]string{}
+	for _, g := range p.Status.Grants {
+		h[g.ServerRef.key()] = g.ContentHash
+	}
+	for _, s := range []string{"team-b/kodeverk", "team-a/docs"} {
+		e.want(200, "POST", base+"/lapse/approval", person(owner[s]), grantBody(1, s, h[s]))
+	}
+	if _, err := e.db.pool.Exec(t.Context(), `UPDATE agent_profile_grants SET revoked_at = now() WHERE name = 'lapse' AND server = 'team-a/docs'`); err != nil {
+		t.Fatal(err)
+	}
+	age(t, e, "agent_profile_generations", "lapse", 31*24*time.Hour)
+	lapsed := func() string {
+		t.Helper()
+		var got string
+		if err := e.db.pool.QueryRow(t.Context(), `SELECT COALESCE(string_agg(detail->>'server' || '=' || (detail->>'contentHash'), ',' ORDER BY detail->>'server'), '')
+			FROM audit_events WHERE action = 'grant_lapsed' AND name = 'lapse'`).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	want := "team-b/kodeverk=" + h["team-b/kodeverk"]
+	e.wantReason(410, ReasonExpired, "POST", base+"/lapse/approval", person(owner["copilot/dolly"]), grantBody(1, "copilot/dolly", h["copilot/dolly"]))
+	if got := lapsed(); got != want {
+		t.Fatalf("after expiry: want %q, got %q", want, got)
+	}
+	e.wantReason(410, ReasonExpired, "POST", base+"/lapse/approval", person(owner["copilot/dolly"]), grantBody(1, "copilot/dolly", h["copilot/dolly"]))
+	if got := lapsed(); got != want {
+		t.Fatalf("after retry: want %q, got %q", want, got)
+	}
+	ageAudit(t, e.db)
+	if got := lapsed(); got != "" {
+		t.Fatalf("retention should have removed the audit rows, got %q", got)
+	}
+	e.wantReason(410, ReasonExpired, "POST", base+"/lapse/approval", person(owner["copilot/dolly"]), grantBody(1, "copilot/dolly", h["copilot/dolly"]))
+	if got := lapsed(); got != "" {
+		t.Fatalf("after retention: a lapse must not be logged again, got %q", got)
+	}
+}

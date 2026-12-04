@@ -120,14 +120,12 @@ func (d *DB) insertProfileGeneration(ctx context.Context, c caller, m ObjectMeta
 	})
 }
 
-// The profile row lock serializes expiry attempts and replacements, so each grant is logged once.
+// lapsed_at marks a grant as reported, so a retry, or audit retention, cannot
+// log the same lapse again.
 func auditLapsedGrants(ctx context.Context, tx pgx.Tx, c caller, ns, name string, gen int) error {
-	rows, err := tx.Query(ctx, `SELECT g.server, g.content_hash FROM agent_profile_grants g
-		WHERE g.namespace = $1 AND g.name = $2 AND g.generation = $3 AND g.revoked_at IS NULL
-		AND NOT EXISTS (SELECT 1 FROM audit_events a
-			WHERE a.resource_kind = 'AgentProfile' AND a.namespace = g.namespace AND a.name = g.name
-			AND a.generation = g.generation AND a.action = 'grant_lapsed' AND a.detail->>'server' = g.server)
-		ORDER BY g.server`, ns, name, gen)
+	rows, err := tx.Query(ctx, `UPDATE agent_profile_grants SET lapsed_at = now()
+		WHERE namespace = $1 AND name = $2 AND generation = $3 AND revoked_at IS NULL AND lapsed_at IS NULL
+		RETURNING server, content_hash`, ns, name, gen)
 	if err != nil {
 		return err
 	}
@@ -136,6 +134,7 @@ func auditLapsedGrants(ctx context.Context, tx pgx.Tx, c caller, ns, name string
 	if err != nil {
 		return err
 	}
+	slices.SortFunc(grants, func(a, b grant) int { return strings.Compare(a.Server, b.Server) })
 	for _, g := range grants {
 		if err := auditV1(ctx, tx, c, "grant_lapsed", "AgentProfile", ns, name, &gen, map[string]any{"server": g.Server, "contentHash": g.Hash}); err != nil {
 			return err

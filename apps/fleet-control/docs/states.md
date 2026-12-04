@@ -35,7 +35,7 @@ Common rules:
   expiry: it is computed when approving or comparing a resubmission
   (`api/servers_lifecycle.go`, `api/agents_lifecycle.go`). An approval after
   expiry writes `approval_expired` and answers 410 `Expired`. For agent
-  profiles, it also records any lapsed grants (P6).
+  profiles, that attempt also records the lapsed grants (P6).
 - **Blocked content.** Any submission whose hash equals a blocked
   generation's hash is 422 `ContentBlocked`
   (`api/servers_lifecycle.go:30-39`, `api/agents_lifecycle.go`). For
@@ -288,6 +288,9 @@ Questions for the walkthrough, most important first.
     (`api/servers_lifecycle.go:152-154`) and cannot be rolled back to.
     Is a one-off backfill wanted, or is this the migration path?
 12. **Partial grants before expiry (resolved in #3152).** `grant_lapsed`
-    identifies the generation and records the server and content hash. Expiry
-    is recorded when a grant attempt observes it (P6) or when the pending
-    generation is replaced (P3).
+    identifies the generation and records the server and content hash, once
+    per grant: `agent_profile_grants.lapsed_at` is set in the same transaction,
+    so audit retention cannot make a lapse be logged again. Replacing a pending
+    generation (P3) records the lapse immediately and writes no
+    `approval_expired`. Expiry writes nothing until a grant attempt observes
+    it (P6), which records the lapse and `approval_expired` together.
