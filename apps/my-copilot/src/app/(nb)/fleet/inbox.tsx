@@ -317,14 +317,9 @@ export function WaitingForAccess({ server, agents }: { server: MCPServer; agents
   );
 }
 
-/** canGrant: which grants get «Gi tilgang» here; the rest are only listed. Default: every waiting grant. */
-export function PendingInbox({
-  agents,
-  canGrant = () => true,
-}: {
-  agents: AgentProfile[];
-  canGrant?: (serverRef: ServerRef) => boolean;
-}) {
+/** grantNamespace: only grants to servers in this namespace get «Gi tilgang»; the rest are only listed. Default: every waiting grant. A string, not a function, because this is a client component. */
+export function PendingInbox({ agents, grantNamespace }: { agents: AgentProfile[]; grantNamespace?: string }) {
+  const canGrant = (ref: ServerRef) => grantNamespace === undefined || ref.namespace === grantNamespace;
   return (
     <VStack gap="space-8">
       <Heading id="venter-pa-tilgang" level="2" size="medium">
