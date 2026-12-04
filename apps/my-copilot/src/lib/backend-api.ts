@@ -1,6 +1,7 @@
 /**
  * Backend API client with Azure AD OBO token exchange
  */
+import { readCapped } from "./read-capped";
 
 const COPILOT_API_URL = process.env.COPILOT_API_URL || "http://copilot-api";
 const TOKEN_EXCHANGE_TIMEOUT_MS = 5000;
@@ -106,34 +107,32 @@ async function exchangeToken(userToken: string): Promise<string> {
   }
 }
 
-async function doExchangeToken(userToken: string, target: string): Promise<string> {
+async function doExchangeToken(userToken: string, target: string, signal?: AbortSignal): Promise<string> {
   const endpoint = process.env.NAIS_TOKEN_EXCHANGE_ENDPOINT;
   if (!endpoint) {
     throw new Error("NAIS_TOKEN_EXCHANGE_ENDPOINT not configured");
   }
 
-  const response = await fetchWithTimeout(
-    endpoint,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      redirect: "error",
-      body: JSON.stringify({
-        identity_provider: "entra_id",
-        target,
-        user_token: userToken,
-      }),
-    },
-    TOKEN_EXCHANGE_TIMEOUT_MS,
-    "Token exchange timed out"
-  );
+  const options = {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    redirect: "error" as const,
+    body: JSON.stringify({
+      identity_provider: "entra_id",
+      target,
+      user_token: userToken,
+    }),
+  };
+  const response = signal
+    ? await fetch(endpoint, { ...options, signal })
+    : await fetchWithTimeout(endpoint, options, TOKEN_EXCHANGE_TIMEOUT_MS, "Token exchange timed out");
 
   if (!response.ok) {
     console.error(`Token exchange failed (${response.status})`);
     throw new Error(`Token exchange failed (${response.status})`);
   }
 
-  const result: TokenExchangeResponse = await response.json();
+  const result: TokenExchangeResponse = signal ? JSON.parse(await readCapped(response)) : await response.json();
   return result.access_token;
 }
 

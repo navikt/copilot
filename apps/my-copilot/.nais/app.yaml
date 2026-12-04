@@ -182,6 +182,8 @@ spec:
     # Empty disables the prod-to-dev fleet-control diagnostic (#3321). Unconditional on purpose, see #2738.
     - name: FLEET_DEV_PROBE
       value: "{{fleet_dev_probe}}"
+    - name: FLEET_DEV_API_ENABLED
+      value: "{{fleet_dev_api}}"
     # Empty hides «Hent verktøy» (fleet-gateway's probe, #2985). Unconditional, see above.
     - name: FLEET_GATEWAY_URL
       value: "{{fleet_gateway_url}}"
@@ -224,6 +226,9 @@ spec:
       {{#each extra_external_hosts as |h|}}
         - host: {{h}}
       {{/each}}
+  # FLEET_V1_KEYS for /api/fleet/v1 handles; created per cluster before rollout (#3322).
+  envFrom:
+    - secret: fleet-v1-keys
   filesFrom:
     - emptyDir:
         medium: Memory

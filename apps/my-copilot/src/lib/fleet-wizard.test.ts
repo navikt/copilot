@@ -1,7 +1,9 @@
 import {
   emptyState,
   firstInvalidStep,
+  formEntry,
   fromSpec,
+  mergeHeld,
   isRegistryOnly,
   mergeDiscovered,
   specChanges,
@@ -340,5 +342,35 @@ describe("registry fields (#3330)", () => {
       registry: { ...pub.registry!, remotes: pub.registry!.remotes!.map((r) => ({ url: r.url, type: r.type })) },
     };
     expect(specChanges(held, next({}))).toEqual([]);
+  });
+});
+
+describe("mergeHeld", () => {
+  const held = {
+    name: "a/b",
+    description: "d",
+    version: "1.0.0",
+    status: "active",
+    remotes: [{ type: "streamable-http", url: "https://x" }],
+  };
+
+  it("lets a submitted version win and keeps the held one when none is submitted", () => {
+    expect(mergeHeld(held, { ...held, version: "2.0.0" }).version).toBe("2.0.0");
+    expect(mergeHeld(held, { name: "a/b", description: "d", remotes: held.remotes }).version).toBe("1.0.0");
+  });
+
+  it("keeps an explicit empty remotes list for a registry-only entry with no held remotes", () => {
+    const bare = { name: "a/b", description: "d", version: "1.0.0" };
+    expect(mergeHeld(bare, { ...bare, remotes: [] }, true).remotes).toEqual([]);
+    expect(mergeHeld(bare, bare, true).remotes).toBeUndefined();
+  });
+
+  it("formEntry keeps the legacy form behaviour: held version and held remotes", () => {
+    const bare = { name: "a/b", description: "d", version: "1.0.0" };
+    const form = { name: "a/b", description: "d", version: "1.0.0", remotes: [] };
+    expect(mergeHeld({ ...bare, version: "3.0.0" }, formEntry(form, { ...bare, version: "3.0.0" }), true).version).toBe(
+      "3.0.0"
+    );
+    expect(mergeHeld(bare, formEntry(form, bare), true).remotes).toBeUndefined();
   });
 });

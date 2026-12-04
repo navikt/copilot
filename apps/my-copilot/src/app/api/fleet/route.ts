@@ -9,6 +9,7 @@ import {
   gatewayRemote,
   isGatewayRemote,
   isRegistryOnly,
+  formEntry,
   mergeHeld,
   splitList,
   validateData,
@@ -204,7 +205,9 @@ export async function POST(request: Request) {
         const held = heldSpec?.registry;
         if (newLoopback(spec.registry, held)) return fail(LOOPBACK_NEW, 400);
         const registry =
-          spec.registry === undefined ? held : spec.registry && mergeHeld(held, spec.registry, registryOnly);
+          spec.registry === undefined
+            ? held
+            : spec.registry && mergeHeld(held, formEntry(spec.registry, held), registryOnly);
         await fleetApi.updateServer(ns, name, rv, { ...spec, registry: registry ?? undefined }, server.metadata);
         break;
       }

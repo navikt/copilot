@@ -240,6 +240,16 @@ export function toRegistryOnlySpec(s: WizardState): MCPServerSpec {
 
 const EDITED_REGISTRY_FIELDS = ["name", "title", "description", "websiteUrl", "repository", "tags", "remotes"];
 
+/**
+ * The form builds a placeholder version and may send no remotes; the legacy callers keep the held version and
+ * the held remotes, as before mergeHeld honoured submitted values.
+ */
+export const formEntry = (entry: RegistryEntry, held: RegistryEntry | undefined): RegistryEntry => ({
+  ...entry,
+  version: held?.version ?? entry.version,
+  remotes: entry.remotes?.length ? entry.remotes : undefined,
+});
+
 /** Preserve metadata the form cannot edit, including on any retained address. */
 export function mergeHeld(held: RegistryEntry | undefined, entry: RegistryEntry, registryOnly = false): RegistryEntry {
   const heldRepo = held?.repository;
@@ -257,8 +267,11 @@ export function mergeHeld(held: RegistryEntry | undefined, entry: RegistryEntry,
   return {
     ...Object.fromEntries(Object.entries(held ?? {}).filter(([k]) => !EDITED_REGISTRY_FIELDS.includes(k))),
     ...entry,
-    version: held?.version ?? entry.version,
-    remotes: registryOnly && !remotes.length && !held?.remotes?.length ? held?.remotes : remotes,
+    version: entry.version ?? held?.version,
+    remotes:
+      registryOnly && entry.remotes === undefined && !remotes.length && !held?.remotes?.length
+        ? held?.remotes
+        : remotes,
     // Fleet treats an empty tag list and an omitted one as different values during approval.
     ...(registryOnly && held && "tags" in held && !held.tags?.length && !entry.tags && { tags: held.tags }),
     ...(entry.repository && {

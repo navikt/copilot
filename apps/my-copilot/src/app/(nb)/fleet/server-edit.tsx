@@ -9,6 +9,7 @@ import type { MCPServer, MCPServerSpec, TeamApp } from "@/lib/fleet-control";
 import {
   fromSpec,
   isRegistryOnly,
+  formEntry,
   mergeHeld,
   specChanges,
   toRegistryOnlySpec,
@@ -68,7 +69,11 @@ export function EditServer({
   const changes = specChanges(
     published,
     registryOnly
-      ? { ...spec, rosRef: held?.rosRef, registry: spec.registry && mergeHeld(held?.registry, spec.registry, true) }
+      ? {
+          ...spec,
+          rosRef: held?.rosRef,
+          registry: spec.registry && mergeHeld(held?.registry, formEntry(spec.registry, held?.registry), true),
+        }
       : spec
   );
   const approval = changes.some((c) => c.approval);

@@ -42,6 +42,7 @@ export async function introspectToken(token: string): Promise<IntrospectionRespo
         identity_provider: "entra_id",
         token,
       }),
+      redirect: "error",
       signal: controller.signal,
     });
 
