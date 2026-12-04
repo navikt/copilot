@@ -1,0 +1,206 @@
+package api
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"regexp"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/navikt/copilot/fleet-control/internal/store"
+)
+
+const idempotencyHeader = "Idempotency-Key"
+
+var idempotencyKeyPattern = regexp.MustCompile(`^[A-Za-z0-9._~-]{1,128}$`)
+
+// Postgres errors can include the primary key in their details.
+var errIdempotencyDB = errors.New("idempotency store unavailable")
+
+type serverIdempotency struct {
+	scope    [5]string
+	bodyHash string
+	response idempotencyResponse
+	replayed bool
+}
+
+type idempotencyResponse struct {
+	status     int
+	body, etag string
+}
+
+type idempotencyFailure struct {
+	Reason  string  `json:"reason"`
+	Message string  `json:"message"`
+	Causes  []Cause `json:"causes"`
+}
+
+func badIdempotencyKey(msg string) *statusError {
+	return &statusError{code: http.StatusBadRequest, reason: ReasonBadRequest, msg: msg,
+		causes: []Cause{{Field: "idempotency-key", Reason: "FieldValueInvalid", Message: msg}}}
+}
+
+func readIdempotency(r *http.Request, c caller, status int) (*serverIdempotency, error) {
+	keys, present := r.Header[idempotencyHeader]
+	if !present {
+		return nil, nil
+	}
+	if len(keys) != 1 || !idempotencyKeyPattern.MatchString(keys[0]) {
+		return nil, badIdempotencyKey("Idempotency-Key must have one value of 1 to 128 characters from A-Z, a-z, 0-9, or ._~-")
+	}
+	request, _ := r.Context().Value(apisRequestKey{}).(apisRequest)
+	return &serverIdempotency{
+		scope:    [5]string{request.environment, c.Oid, r.Method, r.URL.Path, keys[0]},
+		response: idempotencyResponse{status: status},
+	}, nil
+}
+
+func (i *serverIdempotency) lock(ctx context.Context, tx pgx.Tx) error {
+	// PostgreSQL text cannot contain NUL separators.
+	scope := hex.EncodeToString([]byte(strings.Join(i.scope[:], "\x00")))
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, scope); err != nil {
+		return errIdempotencyDB
+	}
+	return nil
+}
+
+const idempotencyScope = `environment = $1 AND actor_oid = $2::uuid AND method = $3 AND path = $4 AND key = $5`
+
+type idempotencyDB interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+}
+
+func (i *serverIdempotency) lookup(ctx context.Context, db idempotencyDB, locked bool) (bool, error) {
+	args := []any{i.scope[0], i.scope[1], i.scope[2], i.scope[3], i.scope[4]}
+	var hash string
+	var live bool
+	var response idempotencyResponse
+	fields := `body_hash, expires_at > clock_timestamp()`
+	dest := []any{&hash, &live}
+	if locked {
+		fields += `, status, response, etag`
+		dest = append(dest, &response.status, &response.body, &response.etag)
+	}
+	err := db.QueryRow(ctx, `SELECT `+fields+` FROM idempotency_keys WHERE `+idempotencyScope, args...).Scan(dest...)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return false, nil
+	case err != nil:
+		return false, errIdempotencyDB
+	case !live:
+		if locked {
+			if _, err := db.Exec(ctx, `DELETE FROM idempotency_keys WHERE `+idempotencyScope, args...); err != nil {
+				return false, errIdempotencyDB
+			}
+		}
+		return false, nil
+	case hash != i.bodyHash:
+		return false, badIdempotencyKey("Idempotency-Key was already used with a different request body")
+	}
+	if locked {
+		i.response = response
+	}
+	return locked, nil
+}
+
+func (i *serverIdempotency) insert(ctx context.Context, tx pgx.Tx, response idempotencyResponse) error {
+	const query = `INSERT INTO idempotency_keys (environment, actor_oid, method, path, key, body_hash, status, response, etag)
+		VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9)`
+	if _, err := tx.Exec(ctx, query, i.scope[0], i.scope[1], i.scope[2], i.scope[3], i.scope[4], i.bodyHash,
+		response.status, response.body, response.etag); err != nil {
+		return errIdempotencyDB
+	}
+	// Another scope may already be replacing an expired row.
+	if _, err := tx.Exec(ctx, `DELETE FROM idempotency_keys WHERE ctid IN
+		(SELECT ctid FROM idempotency_keys WHERE expires_at <= statement_timestamp()
+		 ORDER BY expires_at LIMIT 100 FOR UPDATE SKIP LOCKED)`); err != nil {
+		return errIdempotencyDB
+	}
+	return nil
+}
+
+var (
+	afterIdempotencyLock    func()
+	beforeIdempotencyWrite  func()
+	beforeIdempotencyInsert func() error
+)
+
+func (d *DB) submitIdempotent(ctx context.Context, i *serverIdempotency, ns, name string, write func(pgx.Tx) error) error {
+	var failure *statusError
+	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
+		if err := i.lock(ctx, tx); err != nil {
+			return err
+		}
+		if afterIdempotencyLock != nil {
+			afterIdempotencyLock()
+		}
+		found, err := i.lookup(ctx, tx, true)
+		if found || err != nil {
+			i.replayed = found
+			return err
+		}
+		mark := store.PendingAudit.Mark(tx.Conn())
+		sp, err := tx.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		if beforeIdempotencyWrite != nil {
+			beforeIdempotencyWrite()
+		}
+		if writeErr := write(sp); writeErr != nil {
+			se, ok := errors.AsType[*statusError](writeErr)
+			if !ok || (se.code != http.StatusConflict && se.code != http.StatusUnprocessableEntity) {
+				return writeErr
+			}
+			if rollbackErr := sp.Rollback(ctx); rollbackErr != nil {
+				return rollbackErr
+			}
+			store.PendingAudit.Truncate(tx.Conn(), mark)
+			body, marshalErr := json.Marshal(idempotencyFailure{se.reason, se.msg, se.causes})
+			if marshalErr != nil {
+				return marshalErr
+			}
+			failure = se
+			return i.insert(ctx, tx, idempotencyResponse{status: se.code, body: string(body)})
+		}
+		obj, err := serverObject(ctx, sp, ns, name)
+		if err != nil {
+			return err
+		}
+		if beforeIdempotencyInsert != nil {
+			if hookErr := beforeIdempotencyInsert(); hookErr != nil {
+				return hookErr
+			}
+		}
+		body, err := json.Marshal(obj)
+		if err != nil {
+			return err
+		}
+		i.response.body, i.response.etag = string(body), serverETag(obj)
+		if err := i.insert(ctx, sp, i.response); err != nil {
+			return err
+		}
+		return sp.Commit(ctx)
+	})
+	if err == nil && failure != nil {
+		return failure
+	}
+	if err == nil && i.replayed && i.response.status >= 400 {
+		var saved idempotencyFailure
+		if decodeErr := json.Unmarshal([]byte(i.response.body), &saved); decodeErr != nil {
+			i.replayed = false
+			return errIdempotencyDB
+		}
+		return &statusError{code: i.response.status, reason: saved.Reason, msg: saved.Message, causes: saved.Causes}
+	}
+	if err != nil {
+		i.replayed = false
+	}
+	return err
+}
