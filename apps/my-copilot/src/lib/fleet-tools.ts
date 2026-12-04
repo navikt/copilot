@@ -150,5 +150,6 @@ export async function discoverTools(userToken: string, team: string, upstreamUrl
     return parseTools(out);
   } finally {
     clearTimeout(timer);
+    deadline.abort(); // releases a body the early returns never read
   }
 }

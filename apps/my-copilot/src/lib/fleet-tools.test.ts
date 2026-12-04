@@ -76,6 +76,7 @@ describe("discoverTools", () => {
     expect(url).toBe("https://gw/probe/v1/tools");
     expect(init.method).toBe("POST");
     expect(init.headers.Authorization).toBe("Bearer obo-token");
+    expect(init.redirect).toBe("error");
     expect(JSON.parse(init.body)).toEqual({ team: "team-a", upstream_url: URL_ });
   });
 
@@ -127,6 +128,23 @@ describe("discoverTools", () => {
       const result = kind(discoverTools("t", "team-a", URL_));
       await vi.advanceTimersByTimeAsync(15000);
       expect(await result).toBe("unavailable");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("releases the connection when it returns before reading the body", async () => {
+    fetch.mockResolvedValueOnce(new Response("404 page not found", { status: 404 }));
+    expect(await kind(discoverTools("t", "team-a", URL_))).toBe("off");
+    expect(fetch.mock.calls[0][1].signal.aborted).toBe(true);
+  });
+
+  it("clears the deadline timer when it is done", async () => {
+    vi.useFakeTimers();
+    try {
+      fetch.mockResolvedValueOnce(json({ tools: [] }));
+      await discoverTools("t", "team-a", URL_);
+      expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();
     }
