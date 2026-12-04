@@ -141,7 +141,7 @@ export function fakeFleetV1Backends(cluster: Environment) {
         if (sent.get("Idempotency-Replay-Only")) {
           if (!stored || mode === "replay-miss") return status("StaleResourceVersion", 409);
           if (stored.hash !== sent.get("Idempotency-Request-Hash")) return status("BadRequest", 400, "idempotency-key");
-          return Response.json(stored.result, { status: stored.status });
+          return Response.json(stored.result, { status: stored.status, headers: { "Idempotency-Replayed": "true" } });
         }
         if (mode === "idempotency") return status("BadRequest", 400, "idempotency-key");
         if (mode === "idempotency-unmapped") return status("FutureReason", 400, "idempotency-key");
@@ -149,15 +149,27 @@ export function fakeFleetV1Backends(cluster: Environment) {
         const result = { ...makeServer(env, metadata.name), metadata, spec };
         const index = servers.findIndex((s) => s.metadata.name === metadata.name);
         if (method === "PUT" && metadata.resourceVersion !== servers[index]?.metadata.resourceVersion) {
-          return status("StaleResourceVersion", 409);
+          const stale = status("StaleResourceVersion", 409);
+          if (idemKey) {
+            backend.idem.set(idemKey, {
+              hash: sent.get("Idempotency-Request-Hash"),
+              result: await stale.clone().json(),
+              status: 409,
+            });
+          }
+          return stale;
         }
         if (index === -1) servers.push(result);
         else servers[index] = result;
-        if (mode === "lost-write") throw new TypeError("response lost");
         const code = method === "POST" ? 201 : 200;
         if (idemKey) {
-          backend.idem.set(idemKey, { hash: sent.get("Idempotency-Request-Hash"), result, status: code });
+          backend.idem.set(idemKey, {
+            hash: sent.get("Idempotency-Request-Hash"),
+            result: structuredClone(result),
+            status: code,
+          });
         }
+        if (mode === "lost-write") throw new TypeError("response lost");
         return Response.json(result, { status: code });
       }
       const item = (s: (typeof servers)[number]) =>

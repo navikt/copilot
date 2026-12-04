@@ -52,6 +52,8 @@ type Mutation = {
   /** Answer from a stored key or refuse; never write. */
   replayOnly?: boolean;
 };
+/** A replay-only probe the controller answered with no stored key: not an answer, and no write was sent. */
+class ReplayMiss extends Error {}
 type Call = (path: string, write?: Mutation) => Promise<unknown>;
 
 async function dispatch<T>(ctx: Context, env: Environment, write: boolean, run: (call: Call) => Promise<T>) {
@@ -74,7 +76,7 @@ async function dispatch<T>(ctx: Context, env: Environment, write: boolean, run: 
         }
         return run(async (path, mutation) => {
           signal.throwIfAborted();
-          if (mutation) sent = true;
+          if (mutation && !mutation.replayOnly) sent = true;
           let ok = false;
           try {
             const response = await fetch(`${url}${path}`, {
@@ -95,6 +97,14 @@ async function dispatch<T>(ctx: Context, env: Environment, write: boolean, run: 
               signal,
             });
             ok = response.ok;
+            if (
+              mutation?.replayOnly &&
+              response.status === 409 &&
+              response.headers.get("Idempotency-Replayed") !== "true"
+            ) {
+              void response.body?.cancel().catch(() => {});
+              throw new ReplayMiss();
+            }
             if (!mutation && (response.status === 403 || response.status === 404)) {
               void response.body?.cancel().catch(() => {});
               throw response.status === 404 ? notFound() : unavailable();
@@ -109,6 +119,7 @@ async function dispatch<T>(ctx: Context, env: Environment, write: boolean, run: 
             if (!response.ok) throw fleetStatusError(response.status, data);
             return data;
           } catch (error) {
+            if (error instanceof ReplayMiss) throw error;
             if (error instanceof BodyTooLarge) {
               if (ok && mutation) throw writeOutcomeUnknown();
               // The controller cuts list pages at item boundaries, but sends an oversized item alone.
@@ -120,7 +131,7 @@ async function dispatch<T>(ctx: Context, env: Environment, write: boolean, run: 
               throw !mutation && mapped.code === "not_found" ? unavailable() : mapped;
             }
             if (error instanceof FleetV1Error) throw error;
-            throw mutation ? writeOutcomeUnknown() : unavailable();
+            throw mutation && !mutation.replayOnly ? writeOutcomeUnknown() : unavailable();
           }
         });
       })(),
@@ -323,7 +334,7 @@ async function write(request: Request, ctx: Context, resource?: { team: string; 
   return dispatch(ctx, env, true, async (call) => {
     if (requestHash) {
       // A stored answer for this exact key comes before any state-dependent work, with a live handle too.
-      // A miss is 409 stale_precondition; a different request under the key is 400 and propagates.
+      // A miss continues; a stored answer, a stored failure (409 included) or a 400 key mismatch is final.
       try {
         return finish(
           server(
@@ -334,7 +345,7 @@ async function write(request: Request, ctx: Context, resource?: { team: string; 
           )
         );
       } catch (error) {
-        if (!(error instanceof FleetV1Error && error.code === "stale_precondition")) throw error;
+        if (!(error instanceof ReplayMiss)) throw error;
       }
     }
     // An expired handle never authorises a write, however long the reads before it took.

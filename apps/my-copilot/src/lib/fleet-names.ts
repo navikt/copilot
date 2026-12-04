@@ -25,6 +25,7 @@ export function isSameOrigin(h: Headers): boolean {
   const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host);
   const proto = h.get("x-forwarded-proto") ?? (local ? "http" : "https");
   if (proto !== "http" && proto !== "https") return false;
+  if (!/^([A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*|\[[0-9A-Fa-f:.]+\])(:\d{1,5})?$/.test(host)) return false;
   try {
     const expected = new URL(`${proto}://${host}`);
     if (expected.username || expected.password || expected.pathname !== "/" || expected.search || expected.hash) {

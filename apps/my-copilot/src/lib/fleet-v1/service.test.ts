@@ -236,12 +236,15 @@ describe.each(["prod-gcp", "dev-gcp"] as const)("with %s local", (cluster) => {
       const first = await put({}, "retry-1", precondition);
       expect(first.status).toBe(200);
       const original = await first.json();
+      const savedSpec = original.items[0].data.spec;
+      expect(savedSpec.readme).toBe(spec.readme);
       fake.local.servers[0].metadata.resourceVersion = "edited-meanwhile";
+      Object.assign(fake.local.servers[0].spec, { readme: "edited meanwhile" });
       vi.setSystemTime(Date.now() + 900_000);
       fake.calls.length = 0;
       const replay = await put({}, "retry-1", precondition);
       expect(replay.status).toBe(200);
-      expect((await replay.json()).items[0].spec).toEqual(original.items[0].spec);
+      expect((await replay.json()).items[0].data.spec).toEqual(savedSpec);
       expect(fake.calls.map((c) => c.method)).toEqual(["PUT"]);
       const headers = new Headers(fake.calls[0].init?.headers);
       expect(headers.get("Idempotency-Replay-Only")).toBe("true");
@@ -257,6 +260,25 @@ describe.each(["prod-gcp", "dev-gcp"] as const)("with %s local", (cluster) => {
       expect((await put({}, "retry-1", precondition)).status).toBe(200);
       expect(fake.calls.map((c) => c.method)).toEqual(["PUT"]);
       expect(writes()).toHaveLength(0);
+    });
+
+    it("returns a stored 409 as final, with no read and no second write", async () => {
+      const precondition = await handle();
+      fake.local.servers[0].metadata.resourceVersion = "edited-before-write";
+      await error(await put({}, "retry-1", precondition), 409, "stale_precondition");
+      fake.calls.length = 0;
+      await error(await put({}, "retry-1", precondition), 409, "stale_precondition");
+      expect(fake.calls.map((c) => c.method)).toEqual(["PUT"]);
+    });
+
+    it("does not call a failed replay probe a lost write", async () => {
+      const precondition = await handle();
+      const original = fake.fetch.getMockImplementation()!;
+      fake.fetch.mockImplementation(async (input, init) => {
+        if (new Headers(init?.headers).has("Idempotency-Replay-Only")) throw new TypeError("connection refused");
+        return original(input, init);
+      });
+      await error(await put({}, "retry-1", precondition), 503, "dependency_unavailable");
     });
 
     it("gives the idempotency-key cause for another request under the same key, and writes nothing", async () => {

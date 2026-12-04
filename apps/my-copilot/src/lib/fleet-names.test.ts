@@ -40,6 +40,9 @@ describe("isSameOrigin, malformed input", () => {
     expect(isSameOrigin(h({ ...base, origin: "https://user@app.test" }))).toBe(false);
     expect(isSameOrigin(h({ ...base, origin: "null" }))).toBe(false);
     expect(isSameOrigin(h({ origin: "https://app.test", host: "user@app.test" }))).toBe(false);
+    for (const host of ["app.test/segment/..", "app.test?", "app.test#x", "app test"]) {
+      expect(isSameOrigin(h({ origin: "https://app.test", "x-forwarded-host": host }))).toBe(false);
+    }
     expect(isSameOrigin(h({ origin: "data:text/plain,x", host: "app.test", "x-forwarded-proto": "data" }))).toBe(false);
   });
 });
