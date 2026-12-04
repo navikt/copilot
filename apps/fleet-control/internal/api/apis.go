@@ -217,9 +217,11 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 			writeStatus(w, r, kind, err)
 			return
 		}
-		if a.IsExtraAdmin(adminClientID, azp) && (r.Method != http.MethodGet || r.URL.Path != apisPrefix+"/whoami") {
-			writeStatus(w, r, kind, stErr(http.StatusForbidden, ReasonUnknownClient, "this client may only call whoami"))
-			return
+		if a.IsExtraAdmin(adminClientID, azp) {
+			if err = s.checkProdCaller(r); err != nil {
+				writeStatus(w, r, kind, err)
+				return
+			}
 		}
 		c := caller{Ident: ident, Oid: oid, Azp: azp}
 		if !a.IsAdmin(adminClientID, azp) {

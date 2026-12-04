@@ -1,0 +1,166 @@
+package api
+
+import (
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+)
+
+const prodExtraID = "55555555-5555-5555-5555-555555555555"
+
+func prodCallerHandler(t *testing.T, mode string) http.Handler {
+	t.Helper()
+	a := testAuthz(t)
+	if err := a.WithAdmins(prodExtraID, adminID); err != nil {
+		t.Fatal(err)
+	}
+	s := newServer()
+	s.prodCaller = prodCallerRoutes(mode)
+	// No database: a request that passes the gate ends in 503, one that does not in 403 or 400.
+	return s.routes(a, adminID, apisTeams, nil)
+}
+
+// The list is ADR 0002: one entry per route, exact patterns, no wildcard.
+func TestProdCallerRoutesAreTheADRList(t *testing.T) {
+	ns := apisPrefix + "/namespaces/{namespace}/"
+	want := []string{
+		"GET " + apisPrefix + "/whoami",
+		"GET " + apisPrefix + "/mcpservers",
+		"GET " + ns + "mcpservers", "POST " + ns + "mcpservers",
+		"GET " + ns + "mcpservers/{name}", "PUT " + ns + "mcpservers/{name}",
+		"GET " + ns + "mcpservers/{name}/history", "GET " + ns + "mcpservers/{name}/generations/{n}",
+		"GET " + ns + "mcpservercatalogentries/{name}", "GET " + ns + "apps",
+	}
+	got := prodCallerRoutes(prodRoutesServers)
+	if len(got) != len(want) {
+		t.Errorf("%d routes, want %d: %v", len(got), len(want), got)
+	}
+	for _, p := range want {
+		if _, ok := got[p]; !ok {
+			t.Errorf("missing %s", p)
+		}
+	}
+	for p := range got {
+		if strings.Contains(p, "*") || strings.Contains(p, "...") {
+			t.Errorf("wildcard in %s", p)
+		}
+	}
+	for _, mode := range []string{"", "off", "V1-SERVERS", "v1-servers,x", " v1-servers"} {
+		if got := prodCallerRoutes(mode); len(got) != 1 {
+			t.Errorf("mode %q: %v, want whoami only", mode, got)
+		}
+	}
+}
+
+func TestProdCallerGate(t *testing.T) {
+	const through = http.StatusServiceUnavailable
+	tok := "user:" + prodExtraID + ":A111111"
+	n := nsBase + "team-a/"
+	type req struct{ method, path string }
+	allowed := []req{
+		{"GET", apisPrefix + "/whoami"},
+		{"GET", apisPrefix + "/mcpservers"},
+		{"GET", n + "mcpservers"}, {"POST", n + "mcpservers"},
+		{"GET", n + "mcpservers/svc"}, {"PUT", n + "mcpservers/svc"},
+		{"GET", n + "mcpservers/svc/history"}, {"GET", n + "mcpservers/svc/generations/1"},
+		{"GET", n + "mcpservercatalogentries/svc"}, {"GET", n + "apps"},
+	}
+	denied := []req{
+		{"GET", apisPrefix + "/"}, {"GET", apisPrefix + "/mcpservercatalogentries"}, {"GET", n + "mcpservercatalogentries"},
+		{"DELETE", n + "mcpservers/svc"}, {"POST", n + "mcpservers/svc/approval"},
+		{"POST", n + "mcpservers/svc/revocation"}, {"POST", n + "mcpservers/svc/rollback"},
+		{"GET", apisPrefix + "/agentprofiles"}, {"GET", n + "agentprofiles"}, {"POST", n + "agentprofiles"},
+		{"GET", n + "agentprofiles/p"}, {"PUT", n + "agentprofiles/p"}, {"POST", n + "agentprofiles/p/approval"},
+		{"GET", n + "agentjobs"}, {"POST", n + "agentjobs"}, {"GET", n + "agentjobs/j"}, {"POST", n + "agentjobs/j/termination"},
+		{"HEAD", apisPrefix + "/whoami"}, {"HEAD", n + "mcpservers"},
+	}
+	t.Run("switch on", func(t *testing.T) {
+		h := prodCallerHandler(t, prodRoutesServers)
+		for _, r := range allowed {
+			if rec := do(t, h, r.method, r.path, tok, ""); rec.Code == http.StatusForbidden || rec.Code == http.StatusBadRequest {
+				t.Errorf("%s %s: got %d (%s), want through the gate", r.method, r.path, rec.Code, rec.Body)
+			}
+		}
+		for _, r := range denied {
+			rec := do(t, h, r.method, r.path, tok, "")
+			if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), ReasonUnknownClient) {
+				t.Errorf("%s %s: got %d (%s), want 403 %s", r.method, r.path, rec.Code, rec.Body, ReasonUnknownClient)
+			}
+		}
+	})
+	t.Run("switch off", func(t *testing.T) {
+		for _, mode := range []string{"", "nonsense"} {
+			h := prodCallerHandler(t, mode)
+			for _, r := range append(slices.Clone(allowed[1:]), denied...) {
+				if rec := do(t, h, r.method, r.path, tok, ""); rec.Code != http.StatusForbidden {
+					t.Errorf("mode %q %s %s: got %d, want 403", mode, r.method, r.path, rec.Code)
+				}
+			}
+			if rec := do(t, h, "GET", apisPrefix+"/whoami", tok, ""); rec.Code != through {
+				t.Errorf("mode %q whoami: got %d, want through the gate", mode, rec.Code)
+			}
+		}
+	})
+	t.Run("401 before 403", func(t *testing.T) {
+		h := prodCallerHandler(t, prodRoutesServers)
+		if rec := do(t, h, "GET", n+"agentjobs", "", ""); rec.Code != http.StatusUnauthorized {
+			t.Errorf("no token: got %d, want 401", rec.Code)
+		}
+	})
+	t.Run("path tricks never reach a listed handler", func(t *testing.T) {
+		h := prodCallerHandler(t, prodRoutesServers)
+		for _, p := range []string{apisPrefix + "/whoami/", apisPrefix + "/whoami/x", n + "mcpservers/svc/approval/", n + "mcpservers/../agentjobs", n + "mcpservers/%2e%2e/agentjobs", apisPrefix + "//namespaces/team-a/agentjobs"} {
+			if rec := do(t, h, "POST", p, tok, ""); rec.Code != http.StatusForbidden && rec.Code != http.StatusNotFound && rec.Code != http.StatusMovedPermanently && rec.Code != http.StatusMethodNotAllowed && rec.Code != http.StatusPermanentRedirect && rec.Code != http.StatusTemporaryRedirect {
+				t.Errorf("%s: got %d (%s)", p, rec.Code, rec.Body)
+			}
+		}
+	})
+}
+
+func TestProdCallerQuery(t *testing.T) {
+	h := prodCallerHandler(t, prodRoutesServers)
+	tok := "user:" + prodExtraID + ":A111111"
+	list := apisPrefix + "/mcpservers"
+	n := nsBase + "team-a/"
+	for _, tc := range []struct {
+		name, path string
+		want       int
+	}{
+		{"no query", list, http.StatusServiceUnavailable},
+		{"limit", list + "?limit=200", http.StatusServiceUnavailable},
+		{"limit and cursor", list + "?limit=1&cursor=abc", http.StatusServiceUnavailable},
+		{"all=true", list + "?all=true", http.StatusBadRequest},
+		{"limit over max", list + "?limit=201", http.StatusBadRequest},
+		{"limit zero", list + "?limit=0", http.StatusBadRequest},
+		{"limit negative", list + "?limit=-1", http.StatusBadRequest},
+		{"limit text", list + "?limit=x", http.StatusBadRequest},
+		{"limit empty", list + "?limit=", http.StatusBadRequest},
+		{"limit twice", list + "?limit=1&limit=2", http.StatusBadRequest},
+		{"cursor empty", list + "?cursor=", http.StatusBadRequest},
+		{"cursor too long", list + "?cursor=" + strings.Repeat("a", 2049), http.StatusBadRequest},
+		{"unknown key", list + "?limit=1&x=1", http.StatusBadRequest},
+		{"key case", list + "?Limit=1", http.StatusBadRequest},
+		{"bad escape", list + "?limit=%zz", http.StatusBadRequest},
+		{"semicolon", list + "?limit=1;all=true", http.StatusBadRequest},
+		{"limit on namespace list", n + "mcpservers?limit=1", http.StatusBadRequest},
+		{"query on whoami", apisPrefix + "/whoami?x=1", http.StatusBadRequest},
+		{"query on apps", n + "apps?all=true", http.StatusBadRequest},
+		{"query on get one", n + "mcpservers/svc?all=true", http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if rec := do(t, h, "GET", tc.path, tok, ""); rec.Code != tc.want {
+				t.Errorf("got %d (%s), want %d", rec.Code, rec.Body, tc.want)
+			}
+		})
+	}
+}
+
+// The person's own client keeps every query and route.
+func TestProdCallerRulesDoNotApplyToPrimary(t *testing.T) {
+	h := prodCallerHandler(t, "")
+	tok := "user:" + adminID + ":A111111"
+	if rec := do(t, h, "GET", apisPrefix+"/mcpservers?all=true", tok, ""); rec.Code == http.StatusForbidden || rec.Code == http.StatusBadRequest {
+		t.Errorf("primary got %d, want the prod rules not to apply", rec.Code)
+	}
+}

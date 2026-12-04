@@ -288,21 +288,21 @@ func ClientIDFromEnv(envVar, app string) (string, error) {
 	return strings.TrimSpace(os.Getenv(envVar)), nil
 }
 
-// ExtraAdminClientIDsFromEnv allows prod my-copilot to call GET /apis/fleet.nav.no/v1alpha1/whoami on behalf of users in dev.
-func ExtraAdminClientIDsFromEnv(cluster string) []string {
+// ExtraAdminClientIDsFromEnv resolves prod my-copilot, which may call the routes listed in api.prodCallerRoutes on
+// behalf of users in dev. In a dev cluster it is an error when the client is missing: startup is refused.
+func ExtraAdminClientIDsFromEnv(cluster string) ([]string, error) {
 	if !DevCluster(cluster) {
-		return nil
+		return nil, nil
 	}
 	const name = "prod-gcp:copilot:my-copilot"
 	id, err := preAuthorizedClientID(name)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	if id == "" {
-		slog.Warn("extra admin app missing from AZURE_APP_PRE_AUTHORIZED_APPS", "app", name)
-		return nil
+		return nil, errors.New(name + " is missing from AZURE_APP_PRE_AUTHORIZED_APPS")
 	}
-	return []string{id}
+	return []string{id}, nil
 }
 
 func preAuthorizedClientID(name string) (string, error) {

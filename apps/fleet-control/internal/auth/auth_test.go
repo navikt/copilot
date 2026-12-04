@@ -293,16 +293,20 @@ func TestExtraAdminClientIDsFromEnv(t *testing.T) {
 	for _, tc := range []struct {
 		name, cluster, apps string
 		want                []string
+		wantErr             bool
 	}{
-		{"dev with entry", "dev-gcp", entry, []string{extraAdminID}},
-		{"dev without entry", "dev-gcp", `[{"name":"prod-gcp:other:my-copilot","clientId":"wrong-namespace"}]`, nil},
-		{"dev with malformed JSON", "dev-gcp", `{not json`, nil},
-		{"prod with entry", "prod-gcp", entry, nil},
+		{"dev with entry", "dev-gcp", entry, []string{extraAdminID}, false},
+		{"dev without entry", "dev-gcp", `[{"name":"prod-gcp:other:my-copilot","clientId":"wrong-namespace"}]`, nil, true},
+		{"dev with no list", "dev-gcp", ``, nil, true},
+		{"dev with malformed JSON", "dev-gcp", `{not json`, nil, true},
+		{"prod with entry", "prod-gcp", entry, nil, false},
+		{"prod without list", "prod-gcp", ``, nil, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("AZURE_APP_PRE_AUTHORIZED_APPS", tc.apps)
-			if got := ExtraAdminClientIDsFromEnv(tc.cluster); !slices.Equal(got, tc.want) {
-				t.Errorf("got %v, want %v", got, tc.want)
+			got, err := ExtraAdminClientIDsFromEnv(tc.cluster)
+			if (err != nil) != tc.wantErr || !slices.Equal(got, tc.want) {
+				t.Errorf("got %v, %v; want %v, error=%v", got, err, tc.want, tc.wantErr)
 			}
 		})
 	}
