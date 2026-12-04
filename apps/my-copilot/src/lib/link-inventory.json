@@ -1941,6 +1941,10 @@
         "apps/my-copilot/src/app/(nb)/nav-pilot/guider/synkronisere/page.tsx",
         "docs/README.sync.md"
       ],
+      "formatting-tolerance": [
+        "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/synkronisere/page.tsx",
+        "docs/README.sync.md"
+      ],
       "hvordan-nav-pilot-finner-filer": [
         "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/synkronisere/page.tsx",
         "apps/my-copilot/src/app/(nb)/nav-pilot/guider/synkronisere/page.tsx",
@@ -1949,6 +1953,10 @@
       "lokal-sync": [
         "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/synkronisere/page.tsx",
         "apps/my-copilot/src/app/(nb)/nav-pilot/guider/synkronisere/page.tsx"
+      ],
+      "staleness-tracking": [
+        "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/synkronisere/page.tsx",
+        "docs/README.sync.md"
       ],
       "tilpasse-sync": [
         "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/synkronisere/page.tsx",

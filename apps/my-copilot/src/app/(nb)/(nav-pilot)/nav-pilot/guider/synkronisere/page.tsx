@@ -1,4 +1,4 @@
-import { BodyLong, BodyShort, Heading, VStack } from "@navikt/ds-react";
+import { BodyLong, BodyShort, Heading, ReadMore, VStack } from "@navikt/ds-react";
 import type { Metadata } from "next";
 import NextLink from "next/link";
 import { CodeBlock } from "@/components/code-block";
@@ -17,6 +17,8 @@ const TOC: TocItem[] = [
   { id: "lokal-sync", label: "Lokal sync" },
   { id: "hvordan-nav-pilot-finner-filer", label: "Hvordan nav-pilot finner filer" },
   { id: "tilpasse-sync", label: "Tilpasse sync" },
+  { id: "formatting-tolerance", label: "Formatering og sync" },
+  { id: "staleness-tracking", label: "Hvordan vi måler om filer er oppdatert" },
   { id: "faq", label: "Spørsmål og svar" },
 ];
 
@@ -166,6 +168,47 @@ nav-pilot sync --json     # resultatet som JSON`}
             </NextLink>
             .
           </BodyShort>
+        </VStack>
+      </section>
+
+      <section>
+        <VStack gap="space-16">
+          <LinkableHeading id="formatting-tolerance" size="medium" level="2">
+            Formatering og sync
+          </LinkableHeading>
+          <BodyLong>Sync ser bort fra vanlige formateringsforskjeller i Markdown-filer.</BodyLong>
+          <ReadMore header="Hvilke forskjeller ser sync bort fra?" size="small">
+            <VStack gap="space-8">
+              <BodyLong>
+                Sync behandler CRLF og LF likt, ser bort fra mellomrom og tabulatorer på slutten av linjene og teller
+                flere tomme linjer på rad som én. Slike endringer fra for eksempel Prettier utløser ikke en pull
+                request.
+              </BodyLong>
+              <BodyLong>JSON-filer sammenlignes byte for byte.</BodyLong>
+            </VStack>
+          </ReadMore>
+        </VStack>
+      </section>
+
+      <section>
+        <VStack gap="space-16">
+          <LinkableHeading id="staleness-tracking" size="medium" level="2">
+            Hvordan vi måler om filer er oppdatert
+          </LinkableHeading>
+          <BodyLong>
+            Statistikken for agenttilpasninger sammenligner filene slik de er lagret i Git. En ren formateringsforskjell
+            kan derfor gi utslag i statistikken selv om sync ikke foreslår en oppdatering.
+          </BodyLong>
+          <ReadMore header="Slik beregnes statistikken" size="small">
+            <BodyLong>
+              <a href="https://github.com/navikt/copilot/tree/main/apps/copilot-adoption" className={linkClass}>
+                copilot-adoption
+              </a>{" "}
+              sjekker kjente tilpasningsfiler i repoer under navikt mot kildefilene. Jobben sammenligner
+              Git-objekt-ID-en (blob OID) for hver fil og lagrer resultatet som <code className={code}>in_sync</code> i
+              BigQuery. Statistikken bruker dette feltet.
+            </BodyLong>
+          </ReadMore>
         </VStack>
       </section>
 
