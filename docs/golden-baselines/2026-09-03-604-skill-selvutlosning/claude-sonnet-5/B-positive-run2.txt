@@ -1,7 +1,7 @@
 ● skill(aksel-component)
 
 ● List workspace root contents (shell)
-  │ rtk find /private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/0b25bffb-b239-42b8
+  │ rtk find <tmp>
   │ -902c-7525c0026ac1/scratchpad/run-sonnet5/ws -maxdepth 2
   └ 1 line…
 
@@ -12,7 +12,7 @@
   └ 1 file found
 
 ● Explore src directory structure (shell)
-  │ find /private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/0b25bffb-b239-42b8-902
+  │ find <tmp>
   │ c-7525c0026ac1/scratchpad/run-sonnet5/ws/src -maxdepth 5
   └ 5 lines…
 
@@ -21,7 +21,7 @@
   └ 19 lines read
 
 ● Check for package.json and tsconfig (shell)
-  │ cd /private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/0b25bffb-b239-42b8-902c-
+  │ cd <tmp>
   │ 7525c0026ac1/scratchpad/run-sonnet5/ws && find . -maxdepth 2 -name "package.json" -o -maxdepth 2
   │ -name "tsconfig*.json" 2>/dev/null; cat package.json 2>/dev/null
   └ 1 line…
@@ -33,7 +33,7 @@
   └ src/app/komponenter/Varselkort.test.tsx
 
 ● Check available tooling (shell)
-  │ cd /private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/0b25bffb-b239-42b8-902c-
+  │ cd <tmp>
   │ 7525c0026ac1/scratchpad/run-sonnet5/ws && which node npx 2>/dev/null; npx --version 2>/dev/null;
   │ find . -name "*.json" | head
   └ 4 lines…

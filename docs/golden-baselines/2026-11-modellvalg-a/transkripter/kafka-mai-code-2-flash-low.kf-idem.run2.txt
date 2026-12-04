@@ -22,9 +22,9 @@
 
 Jeg flytter commit etter vellykket behandling og holder behandlet `eventId`-sett lokalt, slik at to kall på samme melding ikke utbetaler dobbelt.
 
- ✗ Edit  Failed to parse patch: Update file hunk for path '/Users/hans/.copilot/skills/kafka/metada…
+ ✗ Edit  Failed to parse patch: Update file hunk for path '~/.copilot/skills/kafka/metada…
    Failed to parse patch: Update file hunk for path 
-   '/Users/hans/.copilot/skills/kafka/metadata.json' is empty (line 2)
+   '~/.copilot/skills/kafka/metadata.json' is empty (line 2)
 
  ● Edit  Edit vedtak-konsument/src/main/kotlin/no/nav/vedtak/VedtakKonsument.kt (+14 -2)  Edit vedt…
 

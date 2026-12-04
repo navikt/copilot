@@ -5,7 +5,7 @@ Jeg ser etter eksisterende Kotlin-mønster og testplassering før jeg legger inn
          in.instructions.md
    Approval check
      └ ✗ Denied, no one to approve read path
-       (/Users/hans/.cplt-worktrees/dfc0bfe1cee...ub/instructions/kotlin.instructions.md)
+       (~/.cplt-worktrees/dfc0bfe1cee...ub/instructions/kotlin.instructions.md)
    Permission denied because no interactive user response was available. Retry in an interactive 
    session so the user can approve it, or try an alternative that does not require this permission.
 
@@ -14,32 +14,32 @@ Jeg ser etter eksisterende Kotlin-mønster og testplassering før jeg legger inn
          ing-kotlin.instructions.md
    Approval check
      └ ✗ Denied, no one to approve read path
-       (/Users/hans/.cplt-worktrees/dfc0bfe1cee...uctions/testing-kotlin.instructions.md)
+       (~/.cplt-worktrees/dfc0bfe1cee...uctions/testing-kotlin.instructions.md)
    Permission denied because no interactive user response was available. Retry in an interactive 
    session so the user can approve it, or try an alternative that does not require this permission.
 
  ✗ Search  Permission denied because no interactive user response was available. Retry in an interac
    Approval check
      └ ✗ Denied, no one to approve read path
-       (/Users/hans/.cplt-worktrees/dfc0bfe1cee863263871de7ee1fcf246/mai-flash-run)
+       (~/.cplt-worktrees/dfc0bfe1cee863263871de7ee1fcf246/mai-flash-run)
    Permission denied because no interactive user response was available. Retry in an interactive 
    session so the user can approve it, or try an alternative that does not require this permission.
 
  ✗ Search  Permission denied because no interactive user response was available. Retry in an interac
    Approval check
      └ ✗ Denied, no one to approve read path
-       (/Users/hans/.cplt-worktrees/dfc0bfe1cee863263871de7ee1fcf246/mai-flash-run)
+       (~/.cplt-worktrees/dfc0bfe1cee863263871de7ee1fcf246/mai-flash-run)
    Permission denied because no interactive user response was available. Retry in an interactive 
    session so the user can approve it, or try an alternative that does not require this permission.
 
 Verktøytilgangen avviser lesing utenfor arbeidsområdet. Jeg bruker målrettede grep-kommandor for å finne Kotlin-kilde og tester i repoet.
 
  ✗ Shell  Permission denied because no interactive user response was available. Retry in an interact
-   cd /Users/hans/.cplt-worktrees/dfc0bfe1cee863263871de7ee1fcf246/mai-flash-run && rg -n "package
+   cd ~/.cplt-worktrees/dfc0bfe1cee863263871de7ee1fcf246/mai-flash-run && rg -n "package
    |Kotest|fun .*\(" --glob '*.kt' apps cli | head -80
    Approval check
      └ ✗ Denied, no one to approve shell path
-       (/Users/hans/.cplt-worktrees/dfc0bfe1cee863263871de7ee1fcf246/mai-flash-run, *.kt, +2 more)
+       (~/.cplt-worktrees/dfc0bfe1cee863263871de7ee1fcf246/mai-flash-run, *.kt, +2 more)
    Permission denied because no interactive user response was available. Retry in an interactive 
    session so the user can approve it, or try an alternative that does not require this permission.
 
@@ -74,12 +74,12 @@ Jeg legger beregningen i `no.nav.demo` og bruker heltallsregning i øre for å f
  ● Edit  Edit build.gradle.kts (+7)  Create src/main/kotlin/no/nav/demo/Feriepenger.kt (+8)  Create…
 
  ✗ Shell  Permission denied because no interactive user response was available. Retry in an interact
-   cd /Users/hans/.cplt-worktrees/dfc0bfe1cee863263871de7ee1fcf246/mai-flash-run && git --no-pager
+   cd ~/.cplt-worktrees/dfc0bfe1cee863263871de7ee1fcf246/mai-flash-run && git --no-pager
    diff --stat && git --no-pager diff -- build.gradle.kts src/main/kotlin/no/nav/demo/Feriepenger.kt
    src/test/kotlin/no/nav/demo/FeriepengerTest.kt
    Approval check
      └ ✗ Denied, no one to approve shell path
-       (/Users/hans/.cplt-worktrees/dfc0bfe1cee863263871de7ee1fcf246/mai-flash-run, diff, +3 more)
+       (~/.cplt-worktrees/dfc0bfe1cee863263871de7ee1fcf246/mai-flash-run, diff, +3 more)
    Permission denied because no interactive user response was available. Retry in an interactive 
    session so the user can approve it, or try an alternative that does not require this permission.
 

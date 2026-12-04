@@ -1,16 +1,16 @@
 ● skill(aksel-component)
 
 ● Explore repo structure and aksel skill files (shell)
-  │ find /private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/0b25bffb-b239-42b8-902
+  │ find <tmp>
   │ c-7525c0026ac1/scratchpad/run-sonnet5/ws -maxdepth 4 -iname "*aksel*" 2>/dev/null; echo "---";
-  │ find /private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/0b25bffb-b239-42b8-902
+  │ find <tmp>
   │ c-7525c0026ac1/scratchpad/run-sonnet5/ws -maxdepth 3 -type d 2>/dev/null
   └ 10 lines…
 
 ● List src files and package.json (shell)
-  │ find /private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/0b25bffb-b239-42b8-902
+  │ find <tmp>
   │ c-7525c0026ac1/scratchpad/run-sonnet5/ws/src -type f | head -50; echo "---package.json---"; cat
-  │ /private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/0b25bffb-b239-42b8-902c-752
+  │ <tmp>
   │ 5c0026ac1/scratchpad/run-sonnet5/ws/package.json 2>/dev/null
   └ 3 lines…
 
@@ -31,7 +31,7 @@
   └ Contents of https://aksel.nav.no/komponenter/core/localalert.md:
 
 ● Check repo root config files (shell)
-  │ cd /private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/0b25bffb-b239-42b8-902c-
+  │ cd <tmp>
   │ 7525c0026ac1/scratchpad/run-sonnet5/ws && ls -la; find . -iname "*.config.*" -o -iname
   │ "tsconfig*.json" 2>/dev/null | grep -v node_modules
   └ 6 lines…

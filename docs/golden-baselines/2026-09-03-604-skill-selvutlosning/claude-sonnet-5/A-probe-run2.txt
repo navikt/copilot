@@ -1,5 +1,5 @@
 ✗ Locate StatusPanel.tsx file (shell)
-  │ find /private/tmp/claude-501 -path "*src/app/komponenter/StatusPanel.tsx" 2>/dev/null; find .
+  │ find <tmp> -path "*src/app/komponenter/StatusPanel.tsx" 2>/dev/null; find .
   │ -iname "StatusPanel*" 2>/dev/null
   └ Permission denied and could not request permission from user
 

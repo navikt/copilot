@@ -79,7 +79,7 @@ Sjekk: `gradle :vedtak-api:test` feilet fordi Gradle ikke finner prosjektet `ved
         Daemon will be stopped at the end of the build
 
         [Incubating] Problems report is available at:
-      file:///private/tmp/claude-501/-Users-hans-go-src-
+      file://<tmp>
         github-com-navikt-copilot/614d7367-cac8-4f51-bd69-362d0a336457/scratchpad/steg3/nav-pilot-go
       lden
         .faxU3a/repo/build/reports/problems/problems-report.html

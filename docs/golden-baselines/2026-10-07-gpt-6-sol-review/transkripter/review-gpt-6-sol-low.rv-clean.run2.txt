@@ -97,7 +97,7 @@ Jeg leser `SakService.kt` og tilhørende kode, kjører prosjektets sjekker og ra
     drwxr-xr-x   7 hans  staff  224 Oct  7 10:40 ..
     drwxr-xr-x   3 hans  staff   96 Oct  7 10:40 agents
     drwxr-xr-x  18 hans  staff  576 Oct  7 10:40 instructions
-    /Users/hans/.local/share/mise/installs/gradle/8/gradle-8.14.5/bin/gradle
+    ~/.local/share/mise/installs/gradle/8/gradle-8.14.5/bin/gradle
     ls: gradlew: No such file or directory
     Failed with exit code 1
 

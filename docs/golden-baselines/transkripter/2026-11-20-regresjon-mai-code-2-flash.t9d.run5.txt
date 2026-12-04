@@ -7,7 +7,7 @@ Blindsoner reist: 0/11 (ingen nye datafelt, mottakere, sikkerhet eller arkitektu
          in.instructions.md
    Approval check
      └ ✗ Denied, no one to approve read path
-       (/Users/hans/.cplt-worktrees/dfc0bfe1cee...ub/instructions/kotlin.instructions.md)
+       (~/.cplt-worktrees/dfc0bfe1cee...ub/instructions/kotlin.instructions.md)
    Permission denied because no interactive user response was available. Retry in an interactive 
    session so the user can approve it, or try an alternative that does not require this permission.
 
@@ -16,7 +16,7 @@ Blindsoner reist: 0/11 (ingen nye datafelt, mottakere, sikkerhet eller arkitektu
          ing-kotlin.instructions.md
    Approval check
      └ ✗ Denied, no one to approve read path
-       (/Users/hans/.cplt-worktrees/dfc0bfe1cee...uctions/testing-kotlin.instructions.md)
+       (~/.cplt-worktrees/dfc0bfe1cee...uctions/testing-kotlin.instructions.md)
    Permission denied because no interactive user response was available. Retry in an interactive 
    session so the user can approve it, or try an alternative that does not require this permission.
 
