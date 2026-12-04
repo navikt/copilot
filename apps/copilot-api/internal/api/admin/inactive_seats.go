@@ -3,7 +3,6 @@ package admin
 import (
 	"log/slog"
 	"net/http"
-	"slices"
 	"time"
 
 	"github.com/navikt/copilot/apps/copilot-api/internal/api/httpx"
@@ -19,8 +18,6 @@ type seatCount struct {
 	Suppressed bool `json:"suppressed"`
 }
 
-const minSmallGroup = 5
-
 func reportSeatCounts(counts seatcleanup.Counts) map[string]seatCount {
 	classes := []struct {
 		name  string
@@ -33,35 +30,12 @@ func reportSeatCounts(counts seatcleanup.Counts) map[string]seatCount {
 		total += c.count
 		small = small || suppressSmallCount(c.count) == nil
 	}
-	// Billing publishes the total, so the hidden classes must together hold at
-	// least two classes and minSmallGroup seats, or a hidden count can be derived.
+	// Billing publishes the total, and any partial hiding lets the visible counts
+	// narrow the hidden ones down. One small class therefore hides every class.
 	hidden := map[string]bool{}
 	if small {
-		order := slices.Clone(classes)
-		slices.SortStableFunc(order, func(a, b struct {
-			name  string
-			count int
-		}) int {
-			return a.count - b.count
-		})
-		sum := 0
-		for _, c := range order {
-			if suppressSmallCount(c.count) == nil {
-				hidden[c.name], sum = true, sum+c.count
-			}
-		}
-		for _, c := range order {
-			if len(hidden) >= 2 && sum >= minSmallGroup {
-				break
-			}
-			if c.count > 0 && !hidden[c.name] {
-				hidden[c.name], sum = true, sum+c.count
-			}
-		}
-		if len(hidden) < 2 || sum < minSmallGroup {
-			for _, c := range classes {
-				hidden[c.name] = true
-			}
+		for _, c := range classes {
+			hidden[c.name] = true
 		}
 	}
 	result := make(map[string]seatCount, len(classes)+1)
