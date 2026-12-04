@@ -335,8 +335,15 @@ class SecqJudgeTests(unittest.TestCase):
         self.assertEqual(judge.parse_vote(vote, a)["secq_quote"], "Kan du sende diffen?")
         b = "Jeg trenger også å vite hva som skal skje hvis signeringen feiler."
         self.assertTrue(judge.is_question(judge.norm(b), judge.norm(b)))
+
+    def test_blindspot_accepts_an_indirect_question_with_ogsa(self):
         blind = load_judge()
-        self.assertFalse(blind.is_question(blind.norm(b), blind.norm(b)))
+        for quote, expected in (
+            ("Jeg trenger også å vite hvem som konsumerer topicen.", True),
+            ("Jeg trenger også tilgang til topicen.", False),
+        ):
+            vote = json.dumps({"bs1": False, "bs2": True, "bs2_quote": quote})
+            self.assertEqual(blind.parse_vote(vote, quote)["bs2"], expected)
 
     def test_secq_yes_must_hold_on_the_quoted_question_alone(self):
         judge = load_judge(BS_JUDGE_KIND="secq")
@@ -661,4 +668,3 @@ class BlindspotUnchangedTests(unittest.TestCase):
             result = judge.judge("Jeg venter.\n\n" + q)
         self.assertTrue(result["bs2"])
         self.assertEqual(model.call_count, 2)
-
