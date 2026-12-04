@@ -11,7 +11,14 @@ let consentWriteFailed = false;
 
 /** true = ja, false = nei, null = no choice stored. */
 export function readConsent(includeInstallClicks = false): boolean | null {
-  if (consentWriteFailed) return memory;
+  const stored = readStoredConsent(includeInstallClicks);
+  // A failed write may only narrow consent: a refusal from any source wins.
+  if (consentWriteFailed)
+    return memory === false || stored === false ? false : stored === null ? memory : stored && memory;
+  return stored;
+}
+
+function readStoredConsent(includeInstallClicks: boolean): boolean | null {
   let raw: string | null;
   try {
     raw = localStorage.getItem(CONSENT_KEY);

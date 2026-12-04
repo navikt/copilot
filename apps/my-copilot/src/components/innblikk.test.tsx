@@ -252,4 +252,24 @@ describe("consent edge cases", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("honours a refusal saved in another tab after a failed opt-in write", () => {
+    const real = localStorage;
+    vi.stubGlobal("localStorage", {
+      getItem: real.getItem.bind(real),
+      setItem() {
+        throw new DOMException("Storage is full", "QuotaExceededError");
+      },
+      removeItem: real.removeItem.bind(real),
+    });
+    try {
+      setConsent(true);
+      expect(readConsent()).toBe(true);
+      real.setItem(CONSENT_KEY, JSON.stringify({ analytics: false, installClicks: false, version: 1 }));
+      expect(readConsent()).toBe(false);
+      expect(readConsent(true)).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
