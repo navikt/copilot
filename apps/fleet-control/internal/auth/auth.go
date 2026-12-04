@@ -327,6 +327,9 @@ func ExtraAdminClientIDsFromEnv(cluster string) ([]string, error) {
 	if id == "" {
 		return nil, errors.New(name + " is missing from AZURE_APP_PRE_AUTHORIZED_APPS")
 	}
+	if !uuidRe.MatchString(id) {
+		return nil, errors.New(name + " has a client id that is not a lowercase UUID")
+	}
 	return []string{id}, nil
 }
 
@@ -339,11 +342,18 @@ func preAuthorizedClientID(name string) (string, error) {
 		if err := json.Unmarshal([]byte(raw), &apps); err != nil {
 			return "", fmt.Errorf("AZURE_APP_PRE_AUTHORIZED_APPS: %w", err)
 		}
+		found := ""
 		for _, a := range apps {
-			if a.Name == name && strings.TrimSpace(a.ClientID) != "" {
-				return strings.TrimSpace(a.ClientID), nil
+			id := strings.TrimSpace(a.ClientID)
+			if a.Name != name || id == "" {
+				continue
 			}
+			if found != "" && found != id {
+				return "", fmt.Errorf("AZURE_APP_PRE_AUTHORIZED_APPS: %s has more than one client id", name)
+			}
+			found = id
 		}
+		return found, nil
 	}
 	return "", nil
 }

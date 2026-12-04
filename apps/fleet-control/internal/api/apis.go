@@ -220,10 +220,6 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 		}
 		w.Header().Set("X-Correlation-ID", request.correlationID)
 		r = r.WithContext(context.WithValue(r.Context(), apisRequestKey{}, request))
-		if ns, name := r.PathValue("namespace"), r.PathValue("name"); (ns != "" && !dnsLabelRegex.MatchString(ns)) || (name != "" && !dnsLabelRegex.MatchString(name)) {
-			writeStatus(w, r, kind, stErr(http.StatusBadRequest, ReasonBadRequest, "namespace and name must be lowercase DNS labels"))
-			return
-		}
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
 		ident, email, oid, azp, displayName, err := a.Orderer(ctx, r.Header.Get("Authorization"), adminClientID, delegated)
@@ -240,6 +236,10 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 				writeStatus(w, r, kind, err)
 				return
 			}
+		}
+		if ns, name := r.PathValue("namespace"), r.PathValue("name"); (ns != "" && !dnsLabelRegex.MatchString(ns)) || (name != "" && !dnsLabelRegex.MatchString(name)) {
+			writeStatus(w, r, kind, stErr(http.StatusBadRequest, ReasonBadRequest, "namespace and name must be lowercase DNS labels"))
+			return
 		}
 		c := caller{Ident: ident, Oid: oid, Azp: azp}
 		if !a.IsAdmin(adminClientID, azp) {

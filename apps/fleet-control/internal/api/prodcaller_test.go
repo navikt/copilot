@@ -78,8 +78,8 @@ func TestProdCallerGate(t *testing.T) {
 	t.Run("switch on", func(t *testing.T) {
 		h := prodCallerHandler(t, prodRoutesServers)
 		for _, r := range allowed {
-			if rec := do(t, h, r.method, r.path, tok, ""); rec.Code == http.StatusForbidden || rec.Code == http.StatusBadRequest {
-				t.Errorf("%s %s: got %d (%s), want through the gate", r.method, r.path, rec.Code, rec.Body)
+			if rec := do(t, h, r.method, r.path, tok, ""); rec.Code != through {
+				t.Errorf("%s %s: got %d (%s), want %d (through the gate, no database)", r.method, r.path, rec.Code, rec.Body, through)
 			}
 		}
 		for _, r := range denied {
@@ -110,10 +110,21 @@ func TestProdCallerGate(t *testing.T) {
 	})
 	t.Run("path tricks never reach a listed handler", func(t *testing.T) {
 		h := prodCallerHandler(t, prodRoutesServers)
-		for _, p := range []string{apisPrefix + "/whoami/", apisPrefix + "/whoami/x", n + "mcpservers/svc/approval/", n + "mcpservers/../agentjobs", n + "mcpservers/%2e%2e/agentjobs", apisPrefix + "//namespaces/team-a/agentjobs"} {
-			if rec := do(t, h, "POST", p, tok, ""); rec.Code != http.StatusForbidden && rec.Code != http.StatusNotFound && rec.Code != http.StatusMovedPermanently && rec.Code != http.StatusMethodNotAllowed && rec.Code != http.StatusPermanentRedirect && rec.Code != http.StatusTemporaryRedirect {
-				t.Errorf("%s: got %d (%s)", p, rec.Code, rec.Body)
+		for _, p := range []string{apisPrefix + "/whoami/", apisPrefix + "/whoami/x", n + "mcpservers/", n + "mcpservers/svc/", n + "mcpservers/svc/approval/", n + "mcpservers/../agentjobs", n + "mcpservers/%2e%2e/agentjobs", apisPrefix + "//namespaces/team-a/agentjobs", n + "mcpservers/svc/history/"} {
+			for _, m := range []string{"GET", "POST", "PUT"} {
+				if rec := do(t, h, m, p, tok, ""); rec.Code == through || rec.Code == http.StatusOK {
+					t.Errorf("%s %s: got %d (%s), reached a handler", m, p, rec.Code, rec.Body)
+				}
 			}
+		}
+	})
+	t.Run("denied route with an invalid name is still 403", func(t *testing.T) {
+		h := prodCallerHandler(t, prodRoutesServers)
+		if rec := do(t, h, "POST", nsBase+"Not_A_Label/agentjobs", tok, ""); rec.Code != http.StatusForbidden {
+			t.Errorf("got %d (%s), want 403 before name validation", rec.Code, rec.Body)
+		}
+		if rec := do(t, h, "GET", nsBase+"Not_A_Label/mcpservers", tok, ""); rec.Code != http.StatusBadRequest {
+			t.Errorf("listed route, invalid namespace: got %d, want 400", rec.Code)
 		}
 	})
 }
@@ -144,12 +155,17 @@ func TestProdCallerQuery(t *testing.T) {
 		{"bad escape", list + "?limit=%zz", http.StatusBadRequest},
 		{"semicolon", list + "?limit=1;all=true", http.StatusBadRequest},
 		{"limit on namespace list", n + "mcpservers?limit=1", http.StatusBadRequest},
+		{"cursor on namespace list", n + "mcpservers?cursor=abc", http.StatusBadRequest},
+		{"cursor on whoami", apisPrefix + "/whoami?cursor=abc", http.StatusBadRequest},
+		{"cursor on apps", n + "apps?cursor=abc", http.StatusBadRequest},
+		{"limit on apps", n + "apps?limit=1", http.StatusBadRequest},
 		{"query on whoami", apisPrefix + "/whoami?x=1", http.StatusBadRequest},
 		{"query on apps", n + "apps?all=true", http.StatusBadRequest},
 		{"query on get one", n + "mcpservers/svc?all=true", http.StatusBadRequest},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if rec := do(t, h, "GET", tc.path, tok, ""); rec.Code != tc.want {
+			rec := do(t, h, "GET", tc.path, tok, "")
+			if rec.Code != tc.want || (tc.want == http.StatusBadRequest && !strings.Contains(rec.Body.String(), ReasonBadRequest)) {
 				t.Errorf("got %d (%s), want %d", rec.Code, rec.Body, tc.want)
 			}
 		})
