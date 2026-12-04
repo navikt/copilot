@@ -3,7 +3,7 @@ import { Alert, BodyShort, Box, Detail, Heading, HGrid, Skeleton, VStack } from 
 import { visibleEnvironments, type Environment } from "@/lib/fleet-v1/env";
 import { loadEnvironmentServer } from "@/lib/fleet-v1/page";
 import { LinkButton } from "./nav";
-import { ServerStatusTag } from "./fleet-ui";
+import { ServerStatusTag, SubmittedAlert } from "./fleet-ui";
 import { ENV_LABEL } from "./fleet-status";
 
 function Shell({ env, id, tag, children }: { env: Environment; id: string; tag?: ReactNode; children: ReactNode }) {
@@ -37,7 +37,18 @@ const Fact = ({ label, children }: { label: string; children: ReactNode }) => (
   </VStack>
 );
 
-export async function EnvironmentSection({ env, team, name }: { env: Environment; team: string; name: string }) {
+export async function EnvironmentSection({
+  env,
+  team,
+  name,
+  submitted,
+}: {
+  env: Environment;
+  team: string;
+  name: string;
+  /** Show the receipt for the write that just went to this environment. */
+  submitted?: boolean;
+}) {
   const id = `miljo-${env}`;
   const label = ENV_LABEL[env];
   const result = await loadEnvironmentServer(env, team, name);
@@ -64,6 +75,7 @@ export async function EnvironmentSection({ env, team, name }: { env: Environment
   const { publishedGeneration, pending, route } = server.status;
   return (
     <Shell env={env} id={id} tag={<ServerStatusTag server={server} />}>
+      {submitted && <SubmittedAlert server={server} />}
       <HGrid columns={{ xs: 1, sm: 3 }} gap="space-16">
         <Fact label="Publisert versjon">{publishedGeneration ? `Versjon ${publishedGeneration}` : "Ingen ennå"}</Fact>
         <Fact label="Utkast">{pending ? `Versjon ${pending.generation} venter` : "Ingen utkast"}</Fact>
@@ -83,7 +95,7 @@ export async function EnvironmentSection({ env, team, name }: { env: Environment
  * Dev and Prod stacked, each loaded for itself: a slow or failed environment never holds up the other.
  * The switch off (see visibleEnvironments) leaves only the current environment, and nothing calls dev.
  */
-export function ServerEnvironments({ team, name }: { team: string; name: string }) {
+export function ServerEnvironments({ team, name, submitted }: { team: string; name: string; submitted?: string }) {
   return (
     <VStack gap="space-16">
       {visibleEnvironments().map((env) => (
@@ -91,11 +103,12 @@ export function ServerEnvironments({ team, name }: { team: string; name: string 
           key={env}
           fallback={
             <Shell env={env} id={`miljo-${env}`}>
-              <Skeleton variant="rounded" height={64} aria-label={`Henter ${ENV_LABEL[env]}`} />
+              <BodyShort role="status">Henter {ENV_LABEL[env]} …</BodyShort>
+              <Skeleton variant="rounded" height={64} />
             </Shell>
           }
         >
-          <EnvironmentSection env={env} team={team} name={name} />
+          <EnvironmentSection env={env} team={team} name={name} submitted={env === submitted} />
         </Suspense>
       ))}
     </VStack>

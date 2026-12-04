@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { isLocalDev } from "@/lib/backend-api";
 import { isName, hasCondition } from "@/lib/fleet-names";
 import { FleetControlError, fleetApi, fleetLoad, requireFleet } from "@/lib/fleet-control";
+import { ENV_LABEL } from "../../../../fleet-status";
 import { FleetFrame, fleetRobots, teamNavLoader } from "../../../../frame";
 import { FleetProblemAlert } from "../../../../fleet-ui";
 import { EditServer } from "../../../../server-edit";
@@ -74,13 +75,15 @@ export default async function EditServerPage({ params, searchParams }: Props) {
   const live = data && data.server.status.publishedGeneration && !hasCondition(data.server, "Revoked");
   return (
     <FleetFrame
-      title={`Endre ${name}`}
+      title={`Endre ${name}${environment ? ` i ${ENV_LABEL[environment]}` : ""}`}
       crumbs={[
         { label: namespace, href: `/fleet?team=${namespace}` },
         { label: name, href: `/fleet/mcp-servere/${namespace}/${name}` },
       ]}
       description={
-        data?.registryOnly ? "Endringen blir en ny versjon." : `Endringen blir en ny versjon. ${CHANGE_RULE}`
+        data?.registryOnly
+          ? "Endringen blir en ny versjon."
+          : `Endringen blir en ny versjon. ${environment === "dev-gcp" ? "I Dev publiseres den med en gang." : CHANGE_RULE}`
       }
       nav={data ? await navFor(data.teams) : undefined}
     >

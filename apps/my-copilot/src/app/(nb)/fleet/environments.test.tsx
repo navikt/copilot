@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { cleanup, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,11 +13,15 @@ vi.mock("next/navigation", () => ({
   notFound: vi.fn(() => {
     throw new Error("NEXT_NOT_FOUND");
   }),
+  redirect: vi.fn((to: string) => {
+    throw new Error(`NEXT_REDIRECT ${to}`);
+  }),
   usePathname: () => "/fleet",
   useRouter: () => ({ refresh: vi.fn(), replace: vi.fn(), push: vi.fn() }),
 }));
 
 import { EnvironmentSection, ServerEnvironments } from "./environments";
+import ServerPage from "./mcp-servere/[namespace]/[name]/page";
 import EditServerPage from "./mcp-servere/[namespace]/[name]/endre/page";
 
 const keys = `new=${Buffer.alloc(32, 1).toString("base64")}`;
@@ -38,14 +43,15 @@ function elements(node: unknown, found: Element[] = []) {
   if (Array.isArray(node)) node.forEach((n) => elements(n, found));
   else if (node && typeof node === "object" && "props" in node) {
     found.push(node as Element);
-    elements((node as Element).props.children, found);
+    // Elements in props such as fallback are part of the tree too.
+    Object.values((node as Element).props).forEach((v) => elements(v, found));
   }
   return found;
 }
 
 /** What the page renders for each environment: the async sections, rendered as the server would. */
-async function renderStack() {
-  const sections = elements(ServerEnvironments({ team: "team-a", name: "svc" })).filter(
+async function renderStack(submitted?: string) {
+  const sections = elements(ServerEnvironments({ team: "team-a", name: "svc", submitted })).filter(
     (e) => e.type === EnvironmentSection
   );
   const done = await Promise.all(sections.map((s) => EnvironmentSection(s.props as never)));
@@ -99,6 +105,8 @@ describe("the stacked server page", () => {
       "/fleet/mcp-servere/team-a/svc/endre?miljo=prod-gcp"
     );
     expect(screen.getByText("Dev er ikke i Copilot-registeret.")).toBeInTheDocument();
+    expect(screen.getAllByText("Ingen utkast")).toHaveLength(2);
+    expect(screen.getAllByText("Ingen rute")).toHaveLength(2);
     expect(screen.getByRole("region", { name: "Dev" })).toBeInTheDocument();
   });
 
@@ -130,6 +138,65 @@ describe("the stacked server page", () => {
     await renderStack();
     expect(screen.getByRole("region", { name: "Dev" })).toHaveTextContent("Serveren finnes ikke i Dev");
     expect(screen.getByRole("region", { name: "Dev" })).not.toHaveTextContent("kontakt");
+  });
+
+  it("loads each environment behind its own Suspense boundary", () => {
+    setup("prod-gcp", "true");
+    const boundaries = elements(ServerEnvironments({ team: "team-a", name: "svc" })).filter((e) => e.type === Suspense);
+    expect(
+      boundaries.map((b) => elements(b.props.children).filter((e) => e.type === EnvironmentSection).length)
+    ).toEqual([1, 1]);
+  });
+
+  it("counts sign-in in dev's 2 second budget", async () => {
+    setup("prod-gcp", "true");
+    vi.useFakeTimers();
+    const hang = vi.fn(async (input: string | URL, init?: RequestInit) =>
+      String(input).endsWith("/introspect") ? new Promise<Response>(() => {}) : fake.fetch(input, init)
+    );
+    vi.stubGlobal("fetch", hang);
+    const dev = EnvironmentSection({ env: "dev-gcp", team: "team-a", name: "svc" });
+    await vi.advanceTimersByTimeAsync(2000);
+    render(await dev);
+    expect(screen.getByRole("region", { name: "Dev" })).toHaveTextContent("Vi får ikke kontakt med Dev");
+  });
+
+  it("shows the receipt for the environment written to, from that environment's own server", async () => {
+    setup("prod-gcp", "true");
+    fake.remote.servers[0].status = { publishedGeneration: 7, pending: { generation: 8 } } as never;
+    await renderStack("dev-gcp");
+    expect(screen.getByText("svc er sendt til godkjenning")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Prod" })).not.toHaveTextContent("sendt til godkjenning");
+  });
+
+  it("gives a person who is not on the team no edit link and a 404 edit page, even though the server is readable", async () => {
+    setup("prod-gcp", "true");
+    fake.remote.teams = [];
+    await renderStack();
+    expect(screen.getByRole("region", { name: "Dev" })).toHaveTextContent("Publisert versjon");
+    expect(screen.queryByRole("button", { name: "Endre i Dev" })).toBeNull();
+    await expect(
+      EditServerPage({
+        params: Promise.resolve({ namespace: "team-a", name: "svc" }),
+        searchParams: Promise.resolve({ miljo: "dev-gcp" }),
+      })
+    ).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+
+  it("treats a spec the form cannot read as that environment being unavailable, not a crash", async () => {
+    setup("prod-gcp", "true");
+    fake.remote.servers[0].spec = { allowedTools: "search" } as never;
+    await renderStack();
+    expect(screen.getByRole("region", { name: "Dev" })).toHaveTextContent("Vi får ikke kontakt med Dev");
+    expect(screen.getByRole("region", { name: "Prod" })).toHaveTextContent("Publisert versjon");
+  });
+
+  it("sends a signed-out person to log in, not to an outage warning", async () => {
+    setup("prod-gcp", "true");
+    fake.principal.oid = undefined;
+    await expect(EnvironmentSection({ env: "prod-gcp", team: "team-a", name: "svc" })).rejects.toThrow(
+      "NEXT_REDIRECT /oauth2/login"
+    );
   });
 
   it("hands client components only strings, never a function", async () => {
@@ -194,5 +261,48 @@ describe("the edit page in an environment", () => {
     fake.remote.mode = "down";
     render(await page("dev-gcp"));
     expect(screen.getByText("Vi får ikke kontakt med Fleet akkurat nå")).toBeInTheDocument();
+  });
+});
+
+describe("the server page", () => {
+  // The fake controller has no history or agent routes; the owner view needs them.
+  function withLocalHistory() {
+    const base = fake.fetch;
+    vi.stubGlobal("fetch", (input: string | URL, init?: RequestInit) =>
+      /\/(history|agentprofiles)/.test(String(input)) ? Response.json({ items: [] }) : base(input, init)
+    );
+  }
+
+  const page = (query: Record<string, string> = {}) =>
+    ServerPage({ params: Promise.resolve({ namespace: "team-a", name: "svc" }), searchParams: Promise.resolve(query) });
+
+  it("still shows the stack for a server that exists only in dev, when prod answers 404", async () => {
+    setup("prod-gcp", "true");
+    fake.local.servers.length = 0;
+    expect(elements(await page()).some((e) => e.type === ServerEnvironments)).toBe(true);
+  });
+
+  it("is 404 for a server prod does not have when no other environment is on the page", async () => {
+    setup("prod-gcp", "false");
+    fake.local.servers.length = 0;
+    await expect(page()).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+
+  it("gives the receipt to the environment written to and not to the local server", async () => {
+    setup("prod-gcp", "true");
+    withLocalHistory();
+    const tree = elements(await page({ sendt: "1", miljo: "dev-gcp" }));
+    expect(tree.find((e) => e.type === ServerEnvironments)?.props.submitted).toBe("dev-gcp");
+    const detail = tree.find((e) => typeof e.type === "function" && e.type.name === "ServerDetail");
+    expect(detail).toBeDefined();
+    expect(detail?.props.submitted).toBe(false);
+  });
+
+  it("names the environment of the history and approval block, and has one edit link per environment", async () => {
+    setup("prod-gcp", "true");
+    withLocalHistory();
+    const tree = elements(await page());
+    expect(tree.some((e) => e.props?.id === "lokalt-miljo")).toBe(true);
+    expect(tree.some((e) => e.props?.href === "/fleet/mcp-servere/team-a/svc/endre")).toBe(false);
   });
 });

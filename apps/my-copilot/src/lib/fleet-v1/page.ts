@@ -1,24 +1,56 @@
+import { redirect } from "next/navigation";
 import type { MCPServer } from "@/lib/fleet-control";
+import { localEnvironment, type Environment } from "./env";
 import { fleetV1 } from "./service";
-import type { Environment } from "./env";
 
 export type EnvironmentServer =
   { state: "ok"; server: MCPServer; precondition?: string } | { state: "notFound" } | { state: "unavailable" };
 
 const unavailable = { state: "unavailable" } as const;
+const strings = (v: unknown) => v === undefined || (Array.isArray(v) && v.every((x) => typeof x === "string"));
+const object = (v: unknown) => v === undefined || (!!v && typeof v === "object" && !Array.isArray(v));
+
+/** The spec fields the page and the edit form read; a mixed-version controller must not crash the render. */
+function readable(spec: Record<string, unknown> | undefined) {
+  if (!spec) return true;
+  const { allowedTools, tools, toolRisk, upstream, registry } = spec;
+  return (
+    strings(allowedTools) &&
+    (tools === undefined || (Array.isArray(tools) && tools.every((t) => object(t) && typeof t?.name === "string"))) &&
+    object(toolRisk) &&
+    object(upstream) &&
+    object(registry)
+  );
+}
 
 /**
  * One environment's view of one server, read through the shared /api/fleet/v1 service.
  * 404 (not there, or not yours) and unavailable stay apart; a malformed answer is unavailable.
+ * The section's budget covers sign-in and the call: 2 s for another environment, 10 s for this one.
  */
 export async function loadEnvironmentServer(env: Environment, team: string, name: string): Promise<EnvironmentServer> {
+  const url = `http://fleet.internal/api/fleet/v1/mcpservers/${team}/${name}?environment=${env}`;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let response: Response;
   try {
-    const url = `http://fleet.internal/api/fleet/v1/mcpservers/${team}/${name}?environment=${env}`;
-    const body = (await (await fleetV1(new Request(url), { team, name })).json()) as {
+    response = await Promise.race([
+      fleetV1(new Request(url), { team, name }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("deadline")), env === localEnvironment() ? 10_000 : 2000);
+      }),
+    ]);
+  } catch {
+    return unavailable;
+  } finally {
+    clearTimeout(timer);
+  }
+  // A signed-out person logs in again, as on every other /fleet page; it is not an environment outage.
+  if (response.status === 401) redirect("/oauth2/login");
+  try {
+    const body = (await response.json()) as {
       results?: { environment?: string; state?: string }[];
       items?: {
-        environment?: string;
-        data?: { environment?: string; spec?: object; status?: object; precondition?: string };
+        data?: { environment?: string; spec?: Record<string, unknown>; status?: object; precondition?: string };
       }[];
     };
     const result = body.results?.find((r) => r.environment === env);
@@ -28,6 +60,7 @@ export async function loadEnvironmentServer(env: Environment, team: string, name
     if (result.state !== "ok" || body.items?.length !== 1 || !data || data.environment !== env || !data.status) {
       return unavailable;
     }
+    if (!readable(data.spec)) return unavailable;
     const server = { metadata: { namespace: team, name }, spec: data.spec, status: data.status } as MCPServer;
     return { state: "ok", server, ...(data.precondition && { precondition: data.precondition }) };
   } catch {

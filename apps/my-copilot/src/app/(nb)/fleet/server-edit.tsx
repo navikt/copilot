@@ -2,7 +2,7 @@
 
 import NextLink from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Alert, BodyShort, Box, Button, Heading, HStack, List, Tag, TextField, VStack } from "@navikt/ds-react";
 import { ListItem } from "@navikt/ds-react/List";
 import type { MCPServer, MCPServerSpec, TeamApp } from "@/lib/fleet-control";
@@ -18,7 +18,7 @@ import {
   validateStep,
   type WizardState,
 } from "@/lib/fleet-wizard";
-import { APPROVER } from "@/lib/fleet-approval";
+import { APPROVER, approvalRule } from "@/lib/fleet-approval";
 import { ENV_LABEL } from "./fleet-status";
 import { AddressField, AppField, DataFields, RegistryFields, ToolsFields } from "./server-fields";
 
@@ -52,6 +52,15 @@ const V1_ERRORS: Record<string, string> = {
 };
 const V1_FALLBACK = "Vi får ikke kontakt med Fleet akkurat nå. Prøv igjen om litt.";
 
+const HELD_REGISTRY_FIELDS = ["title", "websiteUrl", "repository", "tags"] as const;
+const clearsHeldRegistry = (held: MCPServerSpec["registry"], next: MCPServerSpec["registry"]) =>
+  !!held &&
+  (!next ||
+    HELD_REGISTRY_FIELDS.some((k) => {
+      const had = held[k];
+      return (Array.isArray(had) ? had.length > 0 : !!had) && !next[k];
+    }));
+
 /**
  * The edit page (#3118): the wizard's fields on one page, then what changes against the published version and
  * whether team copilot must approve it. published undefined: nothing is published, so everything waits.
@@ -82,11 +91,10 @@ export function EditServer({
   const requireRemotes = registryOnly && !!held?.registry?.remotes?.length;
   const [s, setS] = useState<WizardState>(() => fromSpec(namespace, name, held));
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [submit, setSubmit] = useState<{ busy?: boolean; error?: string; detail?: string }>({});
-  // One key per attempt, kept while the outcome is unknown so a resend repeats the same write.
-  const key = useRef<string | null>(null);
+  const [submit, setSubmit] = useState<{ busy?: boolean; error?: string; detail?: string; unknown?: boolean }>({});
+  // Dev publishes every version at once; prod asks team copilot for more access.
+  const immediate = environment === "dev-gcp";
   const set = (patch: Partial<WizardState>) => {
-    key.current = null;
     setS((p) => ({ ...p, ...patch }));
     setErrors((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !(k in patch))));
   };
@@ -102,7 +110,7 @@ export function EditServer({
         }
       : spec
   );
-  const approval = changes.some((c) => c.approval);
+  const approval = !immediate && changes.some((c) => c.approval);
 
   async function send() {
     const e = registryOnly
@@ -110,9 +118,11 @@ export function EditServer({
       : Object.assign({}, ...[2, 3, 4, 5].map((n) => validateStep(n, s, { requireRos })));
     setErrors(e);
     if (Object.keys(e).length) return setSubmit({ error: "Rett feltene som er merket, og prøv igjen." });
-    // The shared service keeps the registry entry the controller holds; it cannot remove one.
-    if (environment !== undefined && held?.registry && !spec.registry) {
-      return setSubmit({ error: "Registeroppføringen kan ikke fjernes her ennå. Behold den, eller be team copilot." });
+    // The shared service lays the submitted entry over the held one, so it cannot clear a field or remove the entry.
+    if (environment !== undefined && clearsHeldRegistry(held?.registry, spec.registry)) {
+      return setSubmit({
+        error: "Registeroppføringen og feltene i den kan ikke tømmes her ennå. Behold dem, eller be team copilot.",
+      });
     }
     setSubmit({ busy: true });
     try {
@@ -148,27 +158,32 @@ export function EditServer({
   }
 
   async function sendV1() {
-    key.current ??= crypto.randomUUID();
+    const lost = () => setSubmit({ error: V1_ERRORS.write_outcome_unknown, unknown: true });
     let res: Response;
     try {
       res = await fetch(`/api/fleet/v1/mcpservers/${namespace}/${name}`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json", "Idempotency-Key": key.current },
+        headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
         // The service keeps the registry entry the controller holds when it is left out.
-        body: JSON.stringify({ environment, precondition, spec: { ...spec, registry: spec.registry ?? undefined } }),
+        body: JSON.stringify({
+          environment,
+          precondition,
+          spec: { ...spec, ...(registryOnly && { rosRef: held?.rosRef }), registry: spec.registry ?? undefined },
+        }),
       });
     } catch {
-      // The answer may have been lost: keep the key and say so.
-      return setSubmit({ error: V1_ERRORS.write_outcome_unknown });
+      return lost();
     }
-    if (res.ok) {
-      key.current = null;
-      router.push(`/fleet/mcp-servere/${namespace}/${name}?sendt=1`);
+    const out = (await res.json().catch(() => null)) as { items?: unknown[]; error?: { code?: string } } | null;
+    // Only a Fleet answer that says what was written is a success; anything else may have been written.
+    if (res.ok && out?.items?.length === 1) {
+      router.push(`/fleet/mcp-servere/${namespace}/${name}?sendt=1&miljo=${environment}`);
       router.refresh();
       return;
     }
-    const code = ((await res.json().catch(() => ({}))) as { error?: { code?: string } }).error?.code ?? "";
-    if (code !== "write_outcome_unknown") key.current = null;
+    const code = out?.error?.code ?? "";
+    // No Fleet error code on a 5xx (a proxy timeout, say) leaves the outcome open.
+    if (res.ok || code === "write_outcome_unknown" || (!code && res.status >= 500)) return lost();
     setSubmit({ error: V1_ERRORS[code] ?? V1_FALLBACK });
   }
 
@@ -239,16 +254,18 @@ export function EditServer({
                   <HStack gap="space-8" align="center">
                     <span>{c.text}</span>
                     <Tag size="xsmall" variant={c.approval ? "warning" : "neutral"}>
-                      {c.approval ? `Må godkjennes av ${APPROVER}` : "Publiseres med en gang"}
+                      {c.approval && !immediate ? `Må godkjennes av ${APPROVER}` : "Publiseres med en gang"}
                     </Tag>
                   </HStack>
                 </ListItem>
               ))}
             </List>
             <Alert variant="info" size="small">
-              {approval
-                ? `Endringen må godkjennes av ${APPROVER}. Til da gjelder versjonen som er publisert nå.`
-                : "Endringen gir ikke mer tilgang og publiseres med en gang."}
+              {immediate
+                ? approvalRule("dev-gcp")
+                : approval
+                  ? `Endringen må godkjennes av ${APPROVER}. Til da gjelder versjonen som er publisert nå.`
+                  : "Endringen gir ikke mer tilgang og publiseres med en gang."}
             </Alert>
           </>
         )}
@@ -264,8 +281,13 @@ export function EditServer({
             </VStack>
           </Alert>
         )}
+        {submit.unknown && (
+          <Button type="button" variant="secondary" onClick={() => window.location.reload()}>
+            Last inn siden og sjekk serveren
+          </Button>
+        )}
         <HStack gap="space-16" justify="space-between">
-          <Button type="button" onClick={send} loading={submit.busy} disabled={changes.length === 0}>
+          <Button type="button" onClick={send} loading={submit.busy} disabled={changes.length === 0 || submit.unknown}>
             {approval ? "Send til godkjenning" : "Publiser endringen"}
           </Button>
           <Button as={NextLink} href={href} variant="tertiary">
