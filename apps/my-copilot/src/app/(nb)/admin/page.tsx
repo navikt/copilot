@@ -32,6 +32,12 @@ const pages = [
     description: "Kostnad per resultat, kodeagent, kodegjennomgang og kontekstforbruk.",
   },
   {
+    href: "/admin/ubrukte-lisenser",
+    icon: <BarChartIcon aria-hidden fontSize="1.75rem" />,
+    title: "Ubrukte lisenser",
+    description: "Registrert Copilot-aktivitet for lisenser i GitHub-organisasjonen navikt.",
+  },
+  {
     href: "/admin/undersokelser",
     icon: <TasklistIcon aria-hidden fontSize="1.75rem" />,
     title: "Undersøkelser",
