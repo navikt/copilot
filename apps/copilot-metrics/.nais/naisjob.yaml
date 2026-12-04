@@ -5,7 +5,7 @@ metadata:
   namespace: copilot
 spec:
   image: {{image}}
-  schedule: "0 6 * * *"
+  schedule: "{{metrics_schedule}}"
   activeDeadlineSeconds: 3600
   backoffLimit: 3
   observability:

@@ -36,21 +36,27 @@ if (typeof window !== "undefined") {
   (window as unknown as Record<string, unknown>).innblikkBeforeSend = innblikkBeforeSend;
 }
 
+export function trackInstallCta() {
+  if (readConsent(true) !== true) return;
+  const { umami } = window as Window & { umami?: { track: (event: string) => void } };
+  umami?.track("install_cta_clicked");
+}
+
 const TEXT = {
   nb: {
     label: "Nettstatistikk",
     question:
-      "Får vi telle hvilke sider du besøker? Vi bruker Innblikk, Navs eget verktøy for nettstatistikk, og kobler ikke besøket til deg.",
+      "Får vi telle sidevisninger og klikk på «Installer med ett klikk»? Vi bruker Innblikk, Navs eget verktøy for nettstatistikk, og kobler ikke besøket til deg.",
     privacy: "Les om personvern",
-    yes: "Ja, tell sidene",
+    yes: "Ja, tell sidevisninger og klikk",
     no: "Nei, ikke tell",
   },
   en: {
     label: "Web statistics",
     question:
-      "May we count which pages you visit? We use Innblikk, Nav's own web statistics tool, and do not link the visit to you.",
+      "May we count page views and clicks on the one-click install link? We use Innblikk, Nav's own web statistics tool, and do not link the visit to you.",
     privacy: "Read about privacy (in Norwegian)",
-    yes: "Yes, count pages",
+    yes: "Yes, count page views and clicks",
     no: "No, do not count",
   },
 };
@@ -111,13 +117,23 @@ export function Innblikk({ websiteId, lang = "nb" }: { websiteId?: string; lang?
 /** For /personvern: shows the stored choice and lets the visitor change it. */
 export function InnblikkChoice() {
   const consent = useConsent();
+  const consentWithClicks = useConsent(true);
   if (consent === undefined) return null;
-  const state =
-    consent === true ? "Du har sagt ja." : consent === false ? "Du har sagt nei." : "Du har ikke valgt ennå.";
+  let state = "Du har ikke valgt ennå.";
+  if (consent === true) {
+    state = consentWithClicks ? "Du har sagt ja til sidevisninger og klikk." : "Du har bare sagt ja til sidevisninger.";
+  } else if (consent === false) {
+    state = "Du har sagt nei.";
+  }
   return (
     <HStack gap="space-8" align="center" wrap>
       <BodyShort aria-live="polite">Nettstatistikk: {state}</BodyShort>
-      <Button size="small" variant="secondary" onClick={() => setConsent(true)} aria-pressed={consent === true}>
+      <Button
+        size="small"
+        variant="secondary"
+        onClick={() => setConsent(true)}
+        aria-pressed={consentWithClicks === true}
+      >
         {TEXT.nb.yes}
       </Button>
       <Button size="small" variant="secondary" onClick={() => setConsent(false)} aria-pressed={consent === false}>
