@@ -11,10 +11,15 @@ const strings = (v: unknown) => v === undefined || (Array.isArray(v) && v.every(
 const object = (v: unknown) => v === undefined || (!!v && typeof v === "object" && !Array.isArray(v));
 
 /** The spec fields the page and the edit form read; a mixed-version controller must not crash the render. */
-function readable(spec: Record<string, unknown> | undefined) {
+const text = (v: unknown) => v === undefined || typeof v === "string";
+function readableSpec(spec: Record<string, unknown> | undefined) {
   if (!spec) return true;
-  const { allowedTools, tools, toolRisk, upstream, registry } = spec;
+  const { allowedTools, tools, toolRisk, upstream, registry, readme, dataCategory, rosRef, defaultRisk } = spec;
   return (
+    [readme, dataCategory, rosRef, defaultRisk].every(text) &&
+    (!object(upstream) ||
+      !upstream ||
+      (text((upstream as Record<string, unknown>).app) && text((upstream as Record<string, unknown>).url))) &&
     strings(allowedTools) &&
     (tools === undefined || (Array.isArray(tools) && tools.every((t) => object(t) && typeof t?.name === "string"))) &&
     object(toolRisk) &&
@@ -60,7 +65,8 @@ export async function loadEnvironmentServer(env: Environment, team: string, name
     if (result.state !== "ok" || body.items?.length !== 1 || !data || data.environment !== env || !data.status) {
       return unavailable;
     }
-    if (!readable(data.spec)) return unavailable;
+    const pending = (data.status as { pending?: { spec?: Record<string, unknown> } }).pending?.spec;
+    if (!readableSpec(data.spec) || !readableSpec(pending)) return unavailable;
     const server = { metadata: { namespace: team, name }, spec: data.spec, status: data.status } as MCPServer;
     return { state: "ok", server, ...(data.precondition && { precondition: data.precondition }) };
   } catch {

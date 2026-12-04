@@ -75,7 +75,7 @@ export async function EnvironmentSection({
   const { publishedGeneration, pending, route } = server.status;
   return (
     <Shell env={env} id={id} tag={<ServerStatusTag server={server} />}>
-      {submitted && <SubmittedAlert server={server} />}
+      {submitted && <SubmittedAlert server={server} environment={env} />}
       <HGrid columns={{ xs: 1, sm: 3 }} gap="space-16">
         <Fact label="Publisert versjon">{publishedGeneration ? `Versjon ${publishedGeneration}` : "Ingen ennå"}</Fact>
         <Fact label="Utkast">{pending ? `Versjon ${pending.generation} venter` : "Ingen utkast"}</Fact>

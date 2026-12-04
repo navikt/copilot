@@ -31,8 +31,9 @@ export default async function ServerPage({ params, searchParams }: Props) {
   const { namespace, name } = await params;
   const query = await searchParams;
   // After a v1 edit the receipt belongs to the environment written to, not to this one.
-  const receiptFor = visibleEnvironments().find((e) => e === query?.miljo);
-  const submitted = query?.sendt === "1" && !receiptFor;
+  const sent = query?.sendt === "1";
+  const receiptFor = sent ? visibleEnvironments().find((e) => e === query?.miljo) : undefined;
+  const submitted = sent && query?.miljo === undefined;
   // With another environment on the page, a server missing here may still be there.
   const several = visibleEnvironments().length > 1;
   if (!isName(namespace) || !isName(name)) notFound();
@@ -40,67 +41,70 @@ export default async function ServerPage({ params, searchParams }: Props) {
   // The server and its history are for the owner team and the platform team. Anyone else
   // gets 404 and sees the catalogue entry; an unpublished server stays «Fant ikke siden».
   const loaded = await fleetLoad(async () => {
-    try {
-      // Only a 404 on the server itself means another team's server; whoami and history must not decide.
-      const server = await fleetApi.server(namespace, name).catch((err: unknown) => {
-        if (err instanceof FleetControlError && err.status === 404) return null;
-        throw err;
-      });
-      if (!server) {
-        const [entry, me] = await Promise.all([fleetApi.catalogEntry(namespace, name), fleetApi.whoami()]);
-        return { owner: false as const, entry, myTeams: me.teams };
-      }
-      const [history, me, pending] = await Promise.all([
-        fleetApi.history("mcpservers", namespace, name),
-        fleetApi.whoami(),
-        // The agent profiles waiting for «gi tilgang»; a failure shows a warning, not an empty list.
-        fleetApi.pending().catch(() => null),
-      ]);
-      const { publishedGeneration, pending: pendingVersion } = server.status;
-      const lastGeneration = history.items.reduce(
-        (last, event) => Math.max(last, event.generation ?? 0),
-        Math.max(server.metadata.generation ?? 0, publishedGeneration ?? 0, pendingVersion?.generation ?? 0)
-      );
-      const requested = new Set(Array.from({ length: Math.min(lastGeneration, 50) }, (_, i) => lastGeneration - i));
-      if (publishedGeneration) requested.add(publishedGeneration);
-      if (pendingVersion) requested.add(pendingVersion.generation);
-      const generations: Record<number, Generation> = Object.fromEntries(
-        await Promise.all(
-          Array.from(requested, async (generation) => {
-            const snapshot = await fleetApi.serverGeneration(namespace, name, generation).catch(() => null);
-            if (!snapshot) return [generation, null] as const;
-            const submitter = snapshot.status.submittedBy?.name;
-            return [
-              generation,
-              {
-                spec: snapshot.spec,
-                submitted: !!submitter && submitter !== "seed",
-                approved: !!snapshot.status.approvedAt,
-                imported: submitter === "seed",
-              },
-            ] as const;
-          })
-        )
-      );
-      return {
-        owner: true as const,
-        server,
-        events: history.items,
-        generations,
-        versionsTruncated: requested.size < lastGeneration,
-        pendingExpired: hasExpired(pendingVersion?.expiresAt),
-        me: me.name,
-        teams: me.teams,
-        // The platform team also sees the server; only the owner team gets the edit form.
-        inTeam: me.teams.includes(namespace),
-        approver: me.teams.includes(PLATFORM_TEAM),
-        agents: pending?.items ?? [],
-        agentsFailed: pending === null,
-      };
-    } catch (err) {
-      if (several && err instanceof FleetControlError && err.status === 404) return { missing: true as const };
+    // Only a 404 on the server itself means another team's server; whoami and history must not decide.
+    const server = await fleetApi.server(namespace, name).catch((err: unknown) => {
+      if (err instanceof FleetControlError && err.status === 404) return null;
       throw err;
+    });
+    if (!server) {
+      const [entry, me] = await Promise.all([
+        fleetApi.catalogEntry(namespace, name).catch((err: unknown) => {
+          // Only the server and its catalogue entry both missing here can mean «only in the other environment».
+          if (several && err instanceof FleetControlError && err.status === 404) return null;
+          throw err;
+        }),
+        fleetApi.whoami(),
+      ]);
+      if (!entry) return { missing: true as const };
+      return { owner: false as const, entry, myTeams: me.teams };
     }
+    const [history, me, pending] = await Promise.all([
+      fleetApi.history("mcpservers", namespace, name),
+      fleetApi.whoami(),
+      // The agent profiles waiting for «gi tilgang»; a failure shows a warning, not an empty list.
+      fleetApi.pending().catch(() => null),
+    ]);
+    const { publishedGeneration, pending: pendingVersion } = server.status;
+    const lastGeneration = history.items.reduce(
+      (last, event) => Math.max(last, event.generation ?? 0),
+      Math.max(server.metadata.generation ?? 0, publishedGeneration ?? 0, pendingVersion?.generation ?? 0)
+    );
+    const requested = new Set(Array.from({ length: Math.min(lastGeneration, 50) }, (_, i) => lastGeneration - i));
+    if (publishedGeneration) requested.add(publishedGeneration);
+    if (pendingVersion) requested.add(pendingVersion.generation);
+    const generations: Record<number, Generation> = Object.fromEntries(
+      await Promise.all(
+        Array.from(requested, async (generation) => {
+          const snapshot = await fleetApi.serverGeneration(namespace, name, generation).catch(() => null);
+          if (!snapshot) return [generation, null] as const;
+          const submitter = snapshot.status.submittedBy?.name;
+          return [
+            generation,
+            {
+              spec: snapshot.spec,
+              submitted: !!submitter && submitter !== "seed",
+              approved: !!snapshot.status.approvedAt,
+              imported: submitter === "seed",
+            },
+          ] as const;
+        })
+      )
+    );
+    return {
+      owner: true as const,
+      server,
+      events: history.items,
+      generations,
+      versionsTruncated: requested.size < lastGeneration,
+      pendingExpired: hasExpired(pendingVersion?.expiresAt),
+      me: me.name,
+      teams: me.teams,
+      // The platform team also sees the server; only the owner team gets the edit form.
+      inTeam: me.teams.includes(namespace),
+      approver: me.teams.includes(PLATFORM_TEAM),
+      agents: pending?.items ?? [],
+      agentsFailed: pending === null,
+    };
   });
 
   if ("data" in loaded && "missing" in loaded.data) {

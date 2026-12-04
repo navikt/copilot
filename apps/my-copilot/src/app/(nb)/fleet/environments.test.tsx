@@ -191,12 +191,35 @@ describe("the stacked server page", () => {
     expect(screen.getByRole("region", { name: "Prod" })).toHaveTextContent("Publisert versjon");
   });
 
+  it.each([
+    ["a pending spec", { status: { publishedGeneration: 1, pending: { generation: 2, spec: { allowedTools: "x" } } } }],
+    ["an upstream address that is not text", { spec: { upstream: { app: "svc", url: 42 } } }],
+  ])("treats %s the form cannot read as unavailable", async (_, patch) => {
+    setup("prod-gcp", "true");
+    Object.assign(fake.remote.servers[0], patch);
+    await renderStack();
+    expect(screen.getByRole("region", { name: "Dev" })).toHaveTextContent("Vi får ikke kontakt med Dev");
+  });
+
+  it("shows dev's own receipt wording, not prod's approval explanation", async () => {
+    setup("prod-gcp", "true");
+    await renderStack("dev-gcp");
+    expect(screen.getByText(/Dev publiserer alle endringer med en gang/)).toBeInTheDocument();
+    expect(screen.queryByText(/ga ikke mer tilgang/)).toBeNull();
+  });
+
   it("sends a signed-out person to log in, not to an outage warning", async () => {
     setup("prod-gcp", "true");
     fake.principal.oid = undefined;
     await expect(EnvironmentSection({ env: "prod-gcp", team: "team-a", name: "svc" })).rejects.toThrow(
       "NEXT_REDIRECT /oauth2/login"
     );
+    await expect(
+      EditServerPage({
+        params: Promise.resolve({ namespace: "team-a", name: "svc" }),
+        searchParams: Promise.resolve({ miljo: "prod-gcp" }),
+      })
+    ).rejects.toThrow("NEXT_REDIRECT /oauth2/login");
   });
 
   it("hands client components only strings, never a function", async () => {
@@ -298,11 +321,33 @@ describe("the server page", () => {
     expect(detail?.props.submitted).toBe(false);
   });
 
+  it("shows no receipt without sendt=1, and none when the environment it names is not on the page", async () => {
+    setup("prod-gcp", "true");
+    withLocalHistory();
+    const only = elements(await page({ miljo: "dev-gcp" }));
+    expect(only.find((e) => e.type === ServerEnvironments)?.props.submitted).toBeUndefined();
+    expect(only.find((e) => typeof e.type === "function" && e.type.name === "ServerDetail")?.props.submitted).toBe(
+      false
+    );
+    vi.stubEnv("FLEET_DEV_API_ENABLED", "false");
+    const off = elements(await page({ sendt: "1", miljo: "dev-gcp" }));
+    expect(off.find((e) => e.type === ServerEnvironments)?.props.submitted).toBeUndefined();
+    expect(off.find((e) => typeof e.type === "function" && e.type.name === "ServerDetail")?.props.submitted).toBe(
+      false
+    );
+  });
+
+  it("is still 404 when the local server is there and only its history is missing", async () => {
+    setup("prod-gcp", "true");
+    await expect(page()).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+
   it("names the environment of the history and approval block, and has one edit link per environment", async () => {
     setup("prod-gcp", "true");
     withLocalHistory();
     const tree = elements(await page());
     expect(tree.some((e) => e.props?.id === "lokalt-miljo")).toBe(true);
+    expect(tree.some((e) => e.props?.["aria-labelledby"] === "lokalt-miljo")).toBe(true);
     expect(tree.some((e) => e.props?.href === "/fleet/mcp-servere/team-a/svc/endre")).toBe(false);
   });
 });

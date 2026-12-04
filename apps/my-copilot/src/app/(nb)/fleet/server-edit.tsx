@@ -18,6 +18,7 @@ import {
   validateStep,
   type WizardState,
 } from "@/lib/fleet-wizard";
+import { hasCondition } from "@/lib/fleet-names";
 import { APPROVER, approvalRule } from "@/lib/fleet-approval";
 import { ENV_LABEL } from "./fleet-status";
 import { AddressField, AppField, DataFields, RegistryFields, ToolsFields } from "./server-fields";
@@ -50,6 +51,8 @@ const V1_ERRORS: Record<string, string> = {
   write_outcome_unknown:
     "Vi vet ikke om endringen ble lagret. Last inn siden på nytt og sjekk serveren før du prøver igjen.",
 };
+// The codes Fleet answers with when the write did not happen; any other 5xx may come from a proxy.
+const KNOWN = new Set([...Object.keys(V1_ERRORS), "dependency_unavailable"]);
 const V1_FALLBACK = "Vi får ikke kontakt med Fleet akkurat nå. Prøv igjen om litt.";
 
 const HELD_REGISTRY_FIELDS = ["title", "websiteUrl", "repository", "tags"] as const;
@@ -92,8 +95,8 @@ export function EditServer({
   const [s, setS] = useState<WizardState>(() => fromSpec(namespace, name, held));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submit, setSubmit] = useState<{ busy?: boolean; error?: string; detail?: string; unknown?: boolean }>({});
-  // Dev publishes every version at once; prod asks team copilot for more access.
-  const immediate = environment === "dev-gcp";
+  // Dev publishes every version at once, except for a revoked server (as in fleet-control); prod asks team copilot.
+  const immediate = environment === "dev-gcp" && !hasCondition(server, "Revoked");
   const set = (patch: Partial<WizardState>) => {
     setS((p) => ({ ...p, ...patch }));
     setErrors((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !(k in patch))));
@@ -158,6 +161,16 @@ export function EditServer({
   }
 
   async function sendV1() {
+    // A success is a Fleet answer for this very server in this environment, nothing less.
+    const wrote = (out: { items?: unknown[] } | null) => {
+      const item = out?.items?.[0] as { environment?: string; data?: { team?: string; name?: string } } | undefined;
+      return (
+        out?.items?.length === 1 &&
+        item?.environment === environment &&
+        item?.data?.team === namespace &&
+        item?.data?.name === name
+      );
+    };
     const lost = () => setSubmit({ error: V1_ERRORS.write_outcome_unknown, unknown: true });
     let res: Response;
     try {
@@ -176,14 +189,14 @@ export function EditServer({
     }
     const out = (await res.json().catch(() => null)) as { items?: unknown[]; error?: { code?: string } } | null;
     // Only a Fleet answer that says what was written is a success; anything else may have been written.
-    if (res.ok && out?.items?.length === 1) {
+    if (res.ok && wrote(out)) {
       router.push(`/fleet/mcp-servere/${namespace}/${name}?sendt=1&miljo=${environment}`);
       router.refresh();
       return;
     }
     const code = out?.error?.code ?? "";
     // No Fleet error code on a 5xx (a proxy timeout, say) leaves the outcome open.
-    if (res.ok || code === "write_outcome_unknown" || (!code && res.status >= 500)) return lost();
+    if (res.ok || code === "write_outcome_unknown" || (!KNOWN.has(code) && res.status >= 500)) return lost();
     setSubmit({ error: V1_ERRORS[code] ?? V1_FALLBACK });
   }
 

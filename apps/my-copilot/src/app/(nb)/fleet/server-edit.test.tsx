@@ -265,7 +265,8 @@ describe("EditServer and the shared fields", () => {
 describe("EditServer in an environment (/api/fleet/v1)", () => {
   const v1 = { ...props, environment: "dev-gcp", precondition: "handle.1" };
   const url = "/api/fleet/v1/mcpservers/team-a/docs";
-  const written = () => reply({ items: [{ data: {} }] });
+  const written = () =>
+    reply({ items: [{ environment: "dev-gcp", data: { environment: "dev-gcp", team: "team-a", name: "docs" } }] });
   const publish = () =>
     fireEvent.click(screen.getByRole("button", { name: /^(Publiser endringen|Send til godkjenning)$/ }));
   const touch = () => fireEvent.click(screen.getByRole("checkbox", { name: "Tillat search" }));
@@ -328,6 +329,20 @@ describe("EditServer in an environment (/api/fleet/v1)", () => {
     ["write_outcome_unknown", () => fetch.mockResolvedValue(failure("write_outcome_unknown", 503))],
     ["a proxy 504 without a Fleet error", () => fetch.mockResolvedValue(new Response("<html>", { status: 504 }))],
     ["a 2xx that is not a Fleet answer", () => fetch.mockResolvedValue(new Response("{}", { status: 200 }))],
+    ["a 2xx with an empty item", () => fetch.mockResolvedValue(reply({ items: [null] }))],
+    [
+      "a 2xx for another environment",
+      () =>
+        fetch.mockResolvedValue(
+          reply({ items: [{ environment: "prod-gcp", data: { team: "team-a", name: "docs" } }] })
+        ),
+    ],
+    [
+      "a 2xx for another server",
+      () =>
+        fetch.mockResolvedValue(reply({ items: [{ environment: "dev-gcp", data: { team: "team-b", name: "docs" } }] })),
+    ],
+    ["a 5xx with a code Fleet does not send", () => fetch.mockResolvedValue(failure("bad_gateway", 502))],
   ])("after %s the write may have happened: no second PUT until the page is reloaded", async (_, arrange) => {
     render(<EditServer {...v1} />);
     touch();
@@ -362,6 +377,17 @@ describe("EditServer in an environment (/api/fleet/v1)", () => {
     publish();
     await waitFor(() => expect(router.push).toHaveBeenCalled());
     expect(JSON.parse(fetch.mock.calls[0][1].body).spec.rosRef).toBe("held-ros");
+  });
+
+  it("does not promise immediate publication for a revoked dev server", () => {
+    const revoked = {
+      ...server,
+      status: { conditions: [{ type: "Revoked", status: "True", reason: "x" }] },
+    } as MCPServer;
+    render(<EditServer {...v1} server={revoked} />);
+    fireEvent.click(screen.getByRole("radio", { name: "Fortrolige data" }));
+    expect(screen.getByRole("button", { name: "Send til godkjenning" })).toBeEnabled();
+    expect(screen.queryByText(/publisert med en gang, uten godkjenning/)).toBeNull();
   });
 
   it("keeps the old form path when no environment is given", async () => {

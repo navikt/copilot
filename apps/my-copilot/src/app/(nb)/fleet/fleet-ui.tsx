@@ -166,7 +166,7 @@ export function EmptyTeam({ team }: { team: string }) {
 }
 
 /** After register or edit: the version waits for team copilot unless it gives no more access. */
-export function SubmittedAlert({ server }: { server: MCPServer }) {
+export function SubmittedAlert({ server, environment }: { server: MCPServer; environment?: string }) {
   const path = server.status.route?.path ?? `/mcp/${server.metadata.namespace}/${server.metadata.name}`;
   if (!server.status.pending)
     return (
@@ -175,8 +175,10 @@ export function SubmittedAlert({ server }: { server: MCPServer }) {
           Endringen er publisert
         </Heading>
         <BodyLong>
-          Versjon {server.status.publishedGeneration} gjelder nå på <code>{path}</code>. Endringen ga ikke mer tilgang,
-          så team copilot trengte ikke å godkjenne den.
+          Versjon {server.status.publishedGeneration} gjelder nå på <code>{path}</code>.{" "}
+          {environment === "dev-gcp"
+            ? "Dev publiserer alle endringer med en gang."
+            : "Endringen ga ikke mer tilgang, så team copilot trengte ikke å godkjenne den."}
         </BodyLong>
       </Alert>
     );

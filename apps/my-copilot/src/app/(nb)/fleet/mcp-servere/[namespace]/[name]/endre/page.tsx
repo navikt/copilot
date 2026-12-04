@@ -28,12 +28,11 @@ export default async function EditServerPage({ params, searchParams }: Props) {
   const environment = miljo === undefined ? undefined : visibleEnvironments().find((e) => e === miljo);
   if (miljo !== undefined && !environment) notFound();
   const navFor = teamNavLoader(namespace);
+  // Outside fleetLoad: a signed-out person is sent to log in, not shown an outage.
+  const found = environment ? await loadEnvironmentServer(environment, namespace, name) : undefined;
   const result = await fleetLoad(async () => {
-    if (environment) {
-      const [found, me] = await Promise.all([
-        loadEnvironmentServer(environment, namespace, name),
-        fleetApi.whoami().catch(() => ({ teams: [] as string[] })),
-      ]);
+    if (environment && found) {
+      const me = await fleetApi.whoami().catch(() => ({ teams: [] as string[] }));
       if (found.state === "unavailable") throw new FleetControlError(503);
       // Only the owner team gets a precondition; the controller checks it again.
       if (found.state === "notFound" || !found.precondition) return null;
@@ -72,6 +71,7 @@ export default async function EditServerPage({ params, searchParams }: Props) {
     : !isLocalDev() && !(process.env.NAIS_CLUSTER_NAME ?? "").startsWith("dev-");
   const data = "data" in result ? result.data : null;
   // A revoked or never published server has nothing to compare with: everything waits for team copilot.
+  const revoked = !!data && hasCondition(data.server, "Revoked");
   const live = data && data.server.status.publishedGeneration && !hasCondition(data.server, "Revoked");
   return (
     <FleetFrame
@@ -83,7 +83,7 @@ export default async function EditServerPage({ params, searchParams }: Props) {
       description={
         data?.registryOnly
           ? "Endringen blir en ny versjon."
-          : `Endringen blir en ny versjon. ${environment === "dev-gcp" ? "I Dev publiseres den med en gang." : CHANGE_RULE}`
+          : `Endringen blir en ny versjon. ${environment === "dev-gcp" && !revoked ? "I Dev publiseres den med en gang." : CHANGE_RULE}`
       }
       nav={data ? await navFor(data.teams) : undefined}
     >
