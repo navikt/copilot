@@ -711,11 +711,17 @@ if [[ "$GROUP" == kafka ]] || { [[ "$GROUP" == delegation && ( -z "$ONLY" || ",$
   command -v gradle >/dev/null 2>&1 || fail_preflight "$GROUP needs gradle on PATH" "Install Gradle 8 and JDK 21."
   JAVA_HOME="${NAV_PILOT_JAVA_HOME:-$(mise where java@21 2>/dev/null ||
     /usr/libexec/java_home -F -v 21 2>/dev/null || echo "${JAVA_HOME:-}")}"
-  java_version="$("${JAVA_HOME:+$JAVA_HOME/bin/}java" -version 2>&1)"
-  [[ "$java_version" =~ version\ \"21[.\"] ]] || fail_preflight "$GROUP needs JDK 21 (found: ${java_version%%$'\n'*})" \
-    "Run mise install java@21 or set NAV_PILOT_JAVA_HOME to a JDK 21 installation."
-  export JAVA_HOME
-  [[ -z "$JAVA_HOME" ]] || export PATH="$JAVA_HOME/bin:$PATH"
+  jdk_hint="Run mise install java@21 or set NAV_PILOT_JAVA_HOME to a JDK 21 installation."
+  if [[ -z "$JAVA_HOME" ]]; then
+    JAVA_HOME="$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^[[:space:]]*java\.home = //p')" &&
+      [[ -n "$JAVA_HOME" ]] || fail_preflight "$GROUP could not locate the JDK for java on PATH" "$jdk_hint"
+  fi
+  java_version="$("$JAVA_HOME/bin/java" -version 2>&1)" &&
+    [[ "$java_version" =~ version\ \"21[.\"] ]] || fail_preflight "$GROUP needs JDK 21 (found: ${java_version%%$'\n'*})" "$jdk_hint"
+  javac_version="$("$JAVA_HOME/bin/javac" -version 2>&1)" &&
+    grep -Eq '^javac[[:blank:]]+21([.+-]|$)' <<<"$javac_version" ||
+    fail_preflight "$GROUP needs javac 21 in $JAVA_HOME (a JRE is not enough)" "$jdk_hint"
+  export JAVA_HOME PATH="$JAVA_HOME/bin:$PATH"
 fi
 
 $DRY_RUN || preflight_client

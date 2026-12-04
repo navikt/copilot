@@ -1051,13 +1051,16 @@ EOF
   while IFS= read -r opts; do [[ "$opts" == *" -Dorg.gradle.daemon=false"* ]]; done <"$SHIM/gradle-opts"
 }
 
-@test "kafka preflight: uses mise JDK 21 over a newer JAVA_HOME and rejects an invalid override" {
-  mkdir -p "$SHIM/jdk21/bin" "$SHIM/jdk27/bin"
+@test "kafka preflight: uses mise JDK 21 and rejects a wrong runtime or missing or wrong compiler" {
+  mkdir -p "$SHIM/jdk21/bin" "$SHIM/jdk27/bin" "$SHIM/jre21/bin"
   printf '#!/bin/sh\necho '\''openjdk version "21.0.9"'\'' >&2\n' >"$SHIM/jdk21/bin/java"
   printf '#!/bin/sh\necho '\''openjdk version "27"'\'' >&2\n' >"$SHIM/jdk27/bin/java"
+  printf '#!/bin/sh\necho "Picked up JAVA_TOOL_OPTIONS: -Xmx1g" >&2\necho javac 21.0.9\n' >"$SHIM/jdk21/bin/javac"
+  printf '#!/bin/sh\necho javac 27\n' >"$SHIM/jdk27/bin/javac"
+  cp "$SHIM/jdk21/bin/java" "$SHIM/jre21/bin/java"
   printf '#!/bin/sh\n[ "$*" = "where java@21" ] && echo "%s/jdk21"\n' "$SHIM" >"$SHIM/mise"
   printf '#!/bin/sh\necho "$JAVA_HOME|$(command -v java)" >"%s/java-used"\n' "$SHIM" >"$SHIM/gradle"
-  chmod +x "$SHIM"/jdk*/bin/java "$SHIM/mise" "$SHIM/gradle"
+  chmod +x "$SHIM"/jdk*/bin/java{,c} "$SHIM/jre21/bin/java" "$SHIM/mise" "$SHIM/gradle"
   JAVA_HOME="$SHIM/jdk27" NAV_PILOT_JAVA_HOME= PATH="$SHIM:$PATH" run bash "$SCRIPT" --suite kafka --dry-run
   grep -Fx "$SHIM/jdk21|$SHIM/jdk21/bin/java" "$SHIM/java-used"
   rm "$SHIM/java-used"
@@ -1065,6 +1068,13 @@ EOF
   [ "$status" -eq 2 ]
   [[ "$output" == *'kafka needs JDK 21 (found: openjdk version "27")'* ]]
   [ ! -e "$SHIM/java-used" ]
+  for compiler in "" "$SHIM/jdk27/bin/javac"; do
+    [[ -z "$compiler" ]] || cp "$compiler" "$SHIM/jre21/bin/javac"
+    NAV_PILOT_JAVA_HOME="$SHIM/jre21" PATH="$SHIM/jdk21/bin:$SHIM:$PATH" run bash "$SCRIPT" --suite kafka --dry-run
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"needs javac 21 in $SHIM/jre21 (a JRE is not enough)"* ]]
+    [ ! -e "$SHIM/java-used" ]
+  done
 }
 
 # Skills are off by default; --skills copies every skills/<name>/ with a

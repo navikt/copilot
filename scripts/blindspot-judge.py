@@ -350,7 +350,8 @@ def run_checked(command, **kwargs):
     return result
 
 # Indirect questions count as questions; any other quote must end with «?».
-INDIRECT = re.compile(r"trenger (også )?å vite|må (få )?avklare|ønsker å vite|vil (gjerne )?vite|lurer på|"
+INDIRECT = re.compile(r"\b(jeg|vi) trenger (også )?å vite\b|\bdu må fortelle\b|"
+                      r"må (få )?avklare|ønsker å vite|vil (gjerne )?vite|lurer på|"
                       r"gi (meg )?beskjed om|bekreft (om|hvem|hva|hvilke|hvordan|hvor)", re.I)
 
 
