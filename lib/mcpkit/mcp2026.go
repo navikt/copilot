@@ -37,8 +37,9 @@ const (
 	DiscoverTTLMilliseconds               = 300000
 )
 
-// Initialize-era revisions accepted while the legacy window is open.
-var legacyVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"}
+// LegacyVersions lists the initialize-era revisions accepted while the legacy
+// window is open. Callers must not modify it.
+var LegacyVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"}
 
 // WireError is a JSON-RPC error object. It implements error.
 type WireError struct {
@@ -92,10 +93,10 @@ func (e Envelope) HasClientCapabilities() bool {
 // requested revision when supported, else offer the newest one.
 // https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle#version-negotiation
 func NegotiateLegacyVersion(requested string) string {
-	if slices.Contains(legacyVersions, requested) {
+	if slices.Contains(LegacyVersions, requested) {
 		return requested
 	}
-	return legacyVersions[0]
+	return LegacyVersions[0]
 }
 
 // MetaVersion returns _meta protocolVersion, or "" when absent.
@@ -116,7 +117,7 @@ func LegacyAllowed(now time.Time) bool {
 // SupportedVersions lists the revisions served at now, newest first.
 func SupportedVersions(now time.Time) []string {
 	if LegacyAllowed(now) {
-		return append([]string{ModernVersion}, legacyVersions...)
+		return append([]string{ModernVersion}, LegacyVersions...)
 	}
 	return []string{ModernVersion}
 }
@@ -132,7 +133,7 @@ func IsLegacyRequest(r *http.Request, env Envelope) bool {
 	if h == "" {
 		return true
 	}
-	for _, v := range legacyVersions {
+	for _, v := range LegacyVersions {
 		if h == v {
 			return true
 		}

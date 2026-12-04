@@ -6,7 +6,7 @@ import (
 	"os"
 )
 
-// jsonStdout is the real stdout saved while progress is suppressed, and nil
+// jsonStdout is the real stdout saved while progress is redirected, and nil
 // otherwise. It must not be initialised from os.Stdout at package load: tests
 // swap os.Stdout to capture output, and a value cached at init would send the
 // document to a pipe nobody is reading.
@@ -35,12 +35,9 @@ func suppressHumanOutput(jsonOutput bool) func() {
 		// unavailable would be worse than a noisy document.
 		return func() {}
 	}
-	prev := os.Stdout
-	jsonStdout = prev
-	os.Stdout = devnull
+	restore := redirectHumanOutput(true, devnull)
 	return func() {
-		os.Stdout = prev
-		jsonStdout = nil
+		restore()
 		if err := devnull.Close(); err != nil {
 			// Nothing was written to /dev/null worth losing, so this is worth
 			// saying and not worth failing a finished command over.
@@ -49,7 +46,20 @@ func suppressHumanOutput(jsonOutput bool) func() {
 	}
 }
 
-// outputJSON writes v to the real stdout, whether or not progress is suppressed.
+func redirectHumanOutput(jsonOutput bool, to *os.File) func() {
+	if !jsonOutput || jsonStdout != nil {
+		return func() {}
+	}
+	prev := os.Stdout
+	jsonStdout = prev
+	os.Stdout = to
+	return func() {
+		os.Stdout = prev
+		jsonStdout = nil
+	}
+}
+
+// outputJSON writes v to the real stdout, even when progress is redirected.
 func outputJSON(v interface{}) error {
 	w := jsonStdout
 	if w == nil {

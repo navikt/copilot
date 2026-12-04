@@ -140,6 +140,7 @@ type adminRoute struct {
 // behind a single requireAdmin.
 func adminRoutes() []adminRoute {
 	return []adminRoute{
+		{"/api/v1/admin/seats/inactive", func(h *admin.Handlers) http.HandlerFunc { return h.HandleInactiveSeats }},
 		{"/api/v1/admin/billing/monthly", func(h *admin.Handlers) http.HandlerFunc { return h.HandleAdminMonthly }},
 		{"/api/v1/admin/billing/active-users", func(h *admin.Handlers) http.HandlerFunc { return h.HandleAdminActiveUsers }},
 		{"/api/v1/admin/billing/high-consumers", func(h *admin.Handlers) http.HandlerFunc { return h.HandleAdminHighConsumers }},

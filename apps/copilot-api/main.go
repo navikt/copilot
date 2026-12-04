@@ -25,6 +25,7 @@ import (
 	"github.com/navikt/copilot/apps/copilot-api/internal/auth"
 
 	"github.com/navikt/copilot/apps/copilot-api/internal/budget"
+	"github.com/navikt/copilot/apps/copilot-api/internal/cache"
 	"github.com/navikt/copilot/apps/copilot-api/internal/config"
 	"github.com/navikt/copilot/apps/copilot-api/internal/feedback"
 	"github.com/navikt/copilot/apps/copilot-api/internal/github"
@@ -145,7 +146,15 @@ func main() {
 				return metricsCollector.githubSeatsTotal
 			},
 		})
-		adminHandlers = admin.New(admin.Deps{BQ: cachedBQClient, Budget: globalBudget})
+		var seatReport *admin.SeatReport
+		if githubClient != nil && config.GitHubOrg == admin.InactiveSeatsOrg {
+			seatReportCache := cache.New(time.Hour)
+			defer seatReportCache.Stop()
+			seatReport = &admin.SeatReport{
+				ListSeats: githubClient.ListCopilotSeats, GetActivity: rawBQClient.GetSeatActivity, Cache: seatReportCache,
+			}
+		}
+		adminHandlers = admin.New(admin.Deps{BQ: cachedBQClient, Budget: globalBudget, SeatReport: seatReport})
 		publicHandlers = public.New(public.Deps{BQ: cachedBQClient})
 	}
 
