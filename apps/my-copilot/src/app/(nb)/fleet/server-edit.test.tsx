@@ -338,6 +338,24 @@ describe("EditServer in an environment (/api/fleet/v1)", () => {
         ),
     ],
     [
+      "a 2xx whose data names another environment",
+      () =>
+        fetch.mockResolvedValue(
+          reply({
+            items: [{ environment: "dev-gcp", data: { environment: "prod-gcp", team: "team-a", name: "docs" } }],
+          })
+        ),
+    ],
+    [
+      "a 2xx for another name",
+      () =>
+        fetch.mockResolvedValue(
+          reply({
+            items: [{ environment: "dev-gcp", data: { environment: "dev-gcp", team: "team-a", name: "other" } }],
+          })
+        ),
+    ],
+    [
       "a 2xx for another server",
       () =>
         fetch.mockResolvedValue(reply({ items: [{ environment: "dev-gcp", data: { team: "team-b", name: "docs" } }] })),

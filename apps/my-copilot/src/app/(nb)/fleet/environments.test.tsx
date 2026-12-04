@@ -193,6 +193,15 @@ describe("the stacked server page", () => {
 
   it.each([
     ["a pending spec", { status: { publishedGeneration: 1, pending: { generation: 2, spec: { allowedTools: "x" } } } }],
+    [
+      "a tool description that is not text",
+      {
+        status: {
+          publishedGeneration: 1,
+          pending: { generation: 2, spec: { tools: [{ name: "a", description: {} }] } },
+        },
+      },
+    ],
     ["an upstream address that is not text", { spec: { upstream: { app: "svc", url: 42 } } }],
   ])("treats %s the form cannot read as unavailable", async (_, patch) => {
     setup("prod-gcp", "true");
@@ -201,25 +210,14 @@ describe("the stacked server page", () => {
     expect(screen.getByRole("region", { name: "Dev" })).toHaveTextContent("Vi får ikke kontakt med Dev");
   });
 
-  it("shows dev's own receipt wording, not prod's approval explanation", async () => {
+  it("gives the prod explanation only in a prod receipt", async () => {
     setup("prod-gcp", "true");
     await renderStack("dev-gcp");
-    expect(screen.getByText(/Dev publiserer alle endringer med en gang/)).toBeInTheDocument();
-    expect(screen.queryByText(/ga ikke mer tilgang/)).toBeNull();
-  });
-
-  it("sends a signed-out person to log in, not to an outage warning", async () => {
-    setup("prod-gcp", "true");
-    fake.principal.oid = undefined;
-    await expect(EnvironmentSection({ env: "prod-gcp", team: "team-a", name: "svc" })).rejects.toThrow(
-      "NEXT_REDIRECT /oauth2/login"
-    );
-    await expect(
-      EditServerPage({
-        params: Promise.resolve({ namespace: "team-a", name: "svc" }),
-        searchParams: Promise.resolve({ miljo: "prod-gcp" }),
-      })
-    ).rejects.toThrow("NEXT_REDIRECT /oauth2/login");
+    expect(screen.getByRole("region", { name: "Dev" })).toHaveTextContent("Versjon 1 gjelder nå");
+    expect(screen.getByRole("region", { name: "Dev" })).not.toHaveTextContent("ga ikke mer tilgang");
+    cleanup();
+    await renderStack("prod-gcp");
+    expect(screen.getByRole("region", { name: "Prod" })).toHaveTextContent("ga ikke mer tilgang");
   });
 
   it("hands client components only strings, never a function", async () => {
@@ -268,6 +266,21 @@ describe("the edit page in an environment", () => {
     expect(fake.calls.some((c) => c.url.startsWith(devHost))).toBe(false);
   });
 
+  it("says a revoked dev server's new version waits for approval", async () => {
+    setup("prod-gcp", "true");
+    fake.remote.servers[0].status = {
+      publishedGeneration: 1,
+      conditions: [{ type: "Revoked", status: "True", reason: "x" }],
+    } as never;
+    const tree = elements(
+      await EditServerPage({
+        params: Promise.resolve({ namespace: "team-a", name: "svc" }),
+        searchParams: Promise.resolve({ miljo: "dev-gcp" }),
+      })
+    );
+    expect(tree.map((e) => e.props?.description).find((d) => typeof d === "string")).toMatch(/avpublisert.*godkjennes/);
+  });
+
   it("is 404 for an unknown environment", async () => {
     setup("prod-gcp", "true");
     await expect(page("staging")).rejects.toThrow("NEXT_NOT_FOUND");
@@ -298,6 +311,48 @@ describe("the server page", () => {
 
   const page = (query: Record<string, string> = {}) =>
     ServerPage({ params: Promise.resolve({ namespace: "team-a", name: "svc" }), searchParams: Promise.resolve(query) });
+
+  it.each([
+    ["dev-gcp", "dev-gcp"],
+    ["prod-gcp", "prod-gcp"],
+  ] as const)("tells the local receipt which environment it runs in (%s)", async (cluster, expected) => {
+    setup(cluster, "false");
+    withLocalHistory();
+    const detail = elements(await page({ sendt: "1" })).find(
+      (e) => typeof e.type === "function" && e.type.name === "ServerDetail"
+    );
+    expect(detail?.props.environment).toBe(expected);
+  });
+
+  it.each([true, false])(
+    "treats a 200 null catalogue answer as a problem, not as another environment (%s)",
+    async (on) => {
+      setup("prod-gcp", on ? "true" : "false");
+      fake.local.servers.length = 0;
+      const base = fake.fetch;
+      vi.stubGlobal("fetch", (input: string | URL, init?: RequestInit) =>
+        String(input).includes("mcpservercatalogentries") ? Response.json(null) : base(input, init)
+      );
+      const tree = elements(await page());
+      expect(tree.find((e) => typeof e.type === "function" && e.type.name === "FleetProblemAlert")?.props.problem).toBe(
+        "unavailable"
+      );
+    }
+  );
+
+  it("sends a signed-out person to log in, not to an outage warning", async () => {
+    setup("prod-gcp", "true");
+    fake.principal.oid = undefined;
+    await expect(EnvironmentSection({ env: "prod-gcp", team: "team-a", name: "svc" })).rejects.toThrow(
+      "NEXT_REDIRECT /oauth2/login"
+    );
+    await expect(
+      EditServerPage({
+        params: Promise.resolve({ namespace: "team-a", name: "svc" }),
+        searchParams: Promise.resolve({ miljo: "prod-gcp" }),
+      })
+    ).rejects.toThrow("NEXT_REDIRECT /oauth2/login");
+  });
 
   it("still shows the stack for a server that exists only in dev, when prod answers 404", async () => {
     setup("prod-gcp", "true");

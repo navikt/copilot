@@ -73,6 +73,14 @@ export default async function EditServerPage({ params, searchParams }: Props) {
   // A revoked or never published server has nothing to compare with: everything waits for team copilot.
   const revoked = !!data && hasCondition(data.server, "Revoked");
   const live = data && data.server.status.publishedGeneration && !hasCondition(data.server, "Revoked");
+  // Dev publishes at once, but a revoked server waits for team copilot there too (as in fleet-control).
+  const rule = revoked
+    ? "Serveren er avpublisert. Den nye versjonen må godkjennes av team copilot."
+    : data?.registryOnly
+      ? ""
+      : environment === "dev-gcp"
+        ? "I Dev publiseres den med en gang."
+        : CHANGE_RULE;
   return (
     <FleetFrame
       title={`Endre ${name}${environment ? ` i ${ENV_LABEL[environment]}` : ""}`}
@@ -80,11 +88,7 @@ export default async function EditServerPage({ params, searchParams }: Props) {
         { label: namespace, href: `/fleet?team=${namespace}` },
         { label: name, href: `/fleet/mcp-servere/${namespace}/${name}` },
       ]}
-      description={
-        data?.registryOnly
-          ? "Endringen blir en ny versjon."
-          : `Endringen blir en ny versjon. ${environment === "dev-gcp" && !revoked ? "I Dev publiseres den med en gang." : CHANGE_RULE}`
-      }
+      description={`Endringen blir en ny versjon. ${rule}`.trim()}
       nav={data ? await navFor(data.teams) : undefined}
     >
       {"problem" in result ? (

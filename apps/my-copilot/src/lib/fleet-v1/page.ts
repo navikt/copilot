@@ -21,7 +21,8 @@ function readableSpec(spec: Record<string, unknown> | undefined) {
       !upstream ||
       (text((upstream as Record<string, unknown>).app) && text((upstream as Record<string, unknown>).url))) &&
     strings(allowedTools) &&
-    (tools === undefined || (Array.isArray(tools) && tools.every((t) => object(t) && typeof t?.name === "string"))) &&
+    (tools === undefined ||
+      (Array.isArray(tools) && tools.every((t) => object(t) && typeof t?.name === "string" && text(t?.description)))) &&
     object(toolRisk) &&
     object(upstream) &&
     object(registry)

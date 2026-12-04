@@ -176,9 +176,7 @@ export function SubmittedAlert({ server, environment }: { server: MCPServer; env
         </Heading>
         <BodyLong>
           Versjon {server.status.publishedGeneration} gjelder nå på <code>{path}</code>.{" "}
-          {environment === "dev-gcp"
-            ? "Dev publiserer alle endringer med en gang."
-            : "Endringen ga ikke mer tilgang, så team copilot trengte ikke å godkjenne den."}
+          {environment !== "dev-gcp" && "Endringen ga ikke mer tilgang, så team copilot trengte ikke å godkjenne den."}
         </BodyLong>
       </Alert>
     );

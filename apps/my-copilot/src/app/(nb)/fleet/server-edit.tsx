@@ -163,10 +163,12 @@ export function EditServer({
   async function sendV1() {
     // A success is a Fleet answer for this very server in this environment, nothing less.
     const wrote = (out: { items?: unknown[] } | null) => {
-      const item = out?.items?.[0] as { environment?: string; data?: { team?: string; name?: string } } | undefined;
+      const item = out?.items?.[0] as
+        { environment?: string; data?: { environment?: string; team?: string; name?: string } } | undefined;
       return (
         out?.items?.length === 1 &&
         item?.environment === environment &&
+        item?.data?.environment === environment &&
         item?.data?.team === namespace &&
         item?.data?.name === name
       );

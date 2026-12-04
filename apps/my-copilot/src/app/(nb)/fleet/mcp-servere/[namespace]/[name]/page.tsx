@@ -50,12 +50,14 @@ export default async function ServerPage({ params, searchParams }: Props) {
       const [entry, me] = await Promise.all([
         fleetApi.catalogEntry(namespace, name).catch((err: unknown) => {
           // Only the server and its catalogue entry both missing here can mean «only in the other environment».
-          if (several && err instanceof FleetControlError && err.status === 404) return null;
+          if (several && err instanceof FleetControlError && err.status === 404) return "missing" as const;
           throw err;
         }),
         fleetApi.whoami(),
       ]);
-      if (!entry) return { missing: true as const };
+      if (entry === "missing") return { missing: true as const };
+      // A successful answer with no entry is malformed, not «only in the other environment».
+      if (!entry) throw new FleetControlError(503);
       return { owner: false as const, entry, myTeams: me.teams };
     }
     const [history, me, pending] = await Promise.all([
@@ -189,6 +191,7 @@ export default async function ServerPage({ params, searchParams }: Props) {
             )}
             <ServerDetail
               submitted={submitted}
+              environment={localEnvironment()}
               server={result.data.server}
               events={result.data.events}
               generations={result.data.generations}
