@@ -31,11 +31,14 @@ func withAudIss(h http.Handler) http.Handler {
 		body := rec.Body.Bytes()
 		var m map[string]any
 		if rec.Code == http.StatusOK && len(body) < 1<<16 && json.Unmarshal(body, &m) == nil {
-			if _, ok := m["aud"]; !ok {
-				m["aud"] = testAud
-			}
-			if _, ok := m["iss"]; !ok {
-				m["iss"] = testIss
+			// "omit" leaves the claim out of the answer altogether.
+			for k, def := range map[string]string{"aud": testAud, "iss": testIss} {
+				switch v, ok := m[k]; {
+				case !ok:
+					m[k] = def
+				case v == "omit":
+					delete(m, k)
+				}
 			}
 			body, _ = json.Marshal(m)
 		}
@@ -361,12 +364,15 @@ func TestIntrospectChecksAudAndIssItself(t *testing.T) {
 		"wrong aud":                   {person(`,"aud":"` + gatewayID + `"`), false},
 		"wrong aud in array":          {person(`,"aud":["other"]`), false},
 		"aud prefix only":             {person(`,"aud":"` + testAud + `x"`), false},
-		"aud missing":                 {person(`,"aud":null`), false},
+		"aud missing":                 {person(`,"aud":"omit"`), false},
+		"aud null":                    {person(`,"aud":null`), false},
+		"aud array with null":         {person(`,"aud":[null,"` + testAud + `"]`), false},
 		"aud empty":                   {person(`,"aud":""`), false},
 		"aud empty array":             {person(`,"aud":[]`), false},
 		"aud wrong type":              {person(`,"aud":5`), false},
 		"wrong iss":                   {person(`,"iss":"https://login.microsoftonline.com/other/v2.0"`), false},
-		"iss missing":                 {person(`,"iss":null`), false},
+		"iss missing":                 {person(`,"iss":"omit"`), false},
+		"iss null":                    {person(`,"iss":null`), false},
 		"iss empty":                   {person(`,"iss":""`), false},
 	}
 	for name, c := range cases {
@@ -380,7 +386,7 @@ func TestIntrospectChecksAudAndIssItself(t *testing.T) {
 // Every guard that reads a token goes through Introspect, so each answers 401.
 func TestEveryGuardRefusesWrongAudAndIss(t *testing.T) {
 	a := testAuthz(t)
-	for _, extra := range []string{`,"aud":"other"`, `,"iss":"other"`, `,"aud":null`, `,"iss":null`} {
+	for _, extra := range []string{`,"aud":"other"`, `,"iss":"other"`, `,"aud":"omit"`, `,"iss":"omit"`} {
 		app := `claims:{"idtyp":"app","azp":"` + gatewayID + `"` + extra + `}`
 		req := httptest.NewRequest(http.MethodGet, "/internal/v1/snapshots/routes", nil)
 		req.Header.Set("Authorization", "Bearer "+app)

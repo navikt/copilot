@@ -293,11 +293,12 @@ func hasAudience(raw json.RawMessage, want string) bool {
 	if json.Unmarshal(raw, &one) == nil {
 		return one == want
 	}
-	var many []string
-	if json.Unmarshal(raw, &many) != nil {
+	// A null element is not a string: refuse the whole claim.
+	var many []*string
+	if json.Unmarshal(raw, &many) != nil || slices.Contains(many, nil) {
 		return false
 	}
-	return slices.Contains(many, want)
+	return slices.ContainsFunc(many, func(a *string) bool { return *a == want })
 }
 
 // ClientIDFromEnv resolves app's Entra client id from AZURE_APP_PRE_AUTHORIZED_APPS,

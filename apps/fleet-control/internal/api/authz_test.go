@@ -30,11 +30,14 @@ func withAudIss(h http.Handler) http.Handler {
 		body := rec.Body.Bytes()
 		var m map[string]any
 		if rec.Code == http.StatusOK && len(body) < 1<<16 && json.Unmarshal(body, &m) == nil {
-			if _, ok := m["aud"]; !ok {
-				m["aud"] = testAud
-			}
-			if _, ok := m["iss"]; !ok {
-				m["iss"] = testIss
+			// "omit" leaves the claim out of the answer altogether.
+			for k, def := range map[string]string{"aud": testAud, "iss": testIss} {
+				switch v, ok := m[k]; {
+				case !ok:
+					m[k] = def
+				case v == "omit":
+					delete(m, k)
+				}
 			}
 			body, _ = json.Marshal(m)
 		}
