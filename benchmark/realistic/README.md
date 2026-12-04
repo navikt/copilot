@@ -7,6 +7,14 @@ states test that the new requirement starts red, existing behaviour starts
 green, a known fix passes both, and a tempting shortcut fails. The control
 patches are evaluator-only examples, not required solution shapes.
 
+| Language | Tasks |
+| --- | --- |
+| Kotlin | [`cursor-debug`](kotlin/cursor-debug/), [`status-feature`](kotlin/status-feature/), [`token-cache`](kotlin/token-cache/), [`outbox-dlq`](kotlin/outbox-dlq/) |
+| TypeScript | [`feature`](typescript/feature/), [`incident`](typescript/incident/), [`tilgang`](typescript/tilgang/) |
+
+`kotlin/outbox-dlq` replaces `kotlin/token-cache` (K1) in future comparisons.
+The `token-cache` fixture remains available for reproducing earlier evaluations.
+
 Warm the pinned Kotlin dependencies using the commands in
 [`kotlin/README.md`](kotlin/README.md) and build the locked Next.js
 dependency image:
@@ -31,8 +39,8 @@ several `invalid*.patch` controls; each must fail.
 
 Then run
 `python3 -B benchmark/realistic/check.py` at the repository root. The check
-uses digest-pinned Node 24 and Gradle 8.14.5/JDK 21 images for all four
-fixtures. The Next.js image uses the lockfile and digest-pinned Node base;
+uses digest-pinned Node 24 and Gradle 8.14.5/JDK 21 images.
+The Next.js image uses the lockfile and digest-pinned Node base;
 its image build needs npm registry access, but tests do not. The test
 containers run with network disabled, read-only root
 filesystems, no Linux capabilities, `no-new-privileges`, and CPU, process,

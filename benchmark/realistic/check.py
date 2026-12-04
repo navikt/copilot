@@ -331,7 +331,7 @@ def check(task: Path) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("tasks", nargs="*", help="Task paths, default: all four tasks")
+    parser.add_argument("tasks", nargs="*", help="Task paths, default: all tasks")
     parser.add_argument("--candidate", type=Path, help="Evaluate this completed workspace without starting an agent")
     parser.add_argument("--attempt", type=Path, help="Evaluate a prepared attempt against its frozen fixture")
     parser.add_argument("--output", type=Path, help="New JSON file for offline candidate evaluation")
