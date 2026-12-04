@@ -100,6 +100,15 @@ const httpsUrl = (v: string) => {
   );
 };
 const LOOPBACK = /^(localhost|127(\.\d+){3}|\[::1\])$/;
+export const newLoopback = (entry: RegistryEntry | null | undefined, held: RegistryEntry | undefined) =>
+  !!entry?.remotes?.some(({ url }) => {
+    if (!url || !/^http:/i.test(url) || held?.remotes?.some((remote) => remote.url === url)) return false;
+    const parsed = URL.parse(url);
+    return (
+      !!parsed && (LOOPBACK.test(parsed.hostname) || /^\[::ffff:7f[\da-f]{2}:[\da-f]{1,4}\]$/.test(parsed.hostname))
+    );
+  });
+
 /** An extra address: https, or plain http to loopback for a local IDE server, as fleet-control allows. */
 const remoteUrl = (v: string) => {
   const u = URL.canParse(v) ? new URL(v) : null;

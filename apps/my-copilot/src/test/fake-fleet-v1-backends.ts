@@ -14,6 +14,7 @@ type Mode =
   | "down"
   | "403"
   | "404"
+  | "receiver-off"
   | "bad-env"
   | "unknown"
   | "lost-write"
@@ -103,6 +104,7 @@ export function fakeFleetV1Backends(cluster: Environment) {
       if (mode === "down") throw new TypeError("connection refused");
       if (mode === "slow") await sleep(fake.responseDelay, init?.signal);
       if (mode === "403") return status("NotServerOwnerTeam", 403);
+      if (mode === "receiver-off") return status("UnknownClient", 403);
       if (mode === "404") return status("NotFound", 404);
       if (mode === "unknown") return status("FutureReason", 409);
       if (mode === "redirect") {

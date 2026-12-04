@@ -11,6 +11,7 @@ import {
   isRegistryOnly,
   formEntry,
   mergeHeld,
+  newLoopback,
   splitList,
   validateData,
   validateRegistry,
@@ -96,8 +97,6 @@ function parseRegistryOnlySpec(v: unknown, ns: string, name: string, held: MCPSe
 
 /** mcp-registry rejects a snapshot with a loopback (http) remote that has no tools, and the form cannot set tools. */
 const LOOPBACK_NEW = "Adresser med http://localhost kan ikke legges til her. Bruk en https-adresse.";
-const newLoopback = (r: RegistryEntry | null | undefined, held: RegistryEntry | undefined) =>
-  !!r?.remotes?.some((x) => /^http:/i.test(x.url ?? "") && !held?.remotes?.some((h) => h.url === x.url));
 
 const strOf = (v: unknown) => (typeof v === "string" ? v : "");
 

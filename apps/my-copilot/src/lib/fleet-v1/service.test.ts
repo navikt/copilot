@@ -15,6 +15,7 @@ const context = (team = "team-a", name = "svc") => ({ params: Promise.resolve({ 
 const detailReq = (query = "") => new Request(`${endpoint}/team-a/svc${query}`);
 const listReq = (query = "") => new Request(`${endpoint}${query}`);
 const spec = { dataCategory: "Intern", readme: "changed" };
+const loopback = { type: "streamable-http", url: "http://localhost:3000/mcp" };
 const keys = `new=${Buffer.alloc(32, 1).toString("base64")}`;
 const malformedStatuses = Object.entries({
   "conditions object": { conditions: {} },
@@ -60,6 +61,16 @@ it("distinguishes the reference envelope states from the adapter's read states",
   expect(envelope).toMatch(
     /The my-copilot adapter produces only `ok`, `notFound` \(controller `404`\), and `unavailable` \(controller `403` or failure\)/
   );
+});
+
+it("documents receiver idempotency as implemented", () => {
+  const contract = readFileSync(
+    new URL("../../../../fleet-control/docs/fleet-v1-contract.md", import.meta.url),
+    "utf8"
+  );
+  const idempotency = contract.split("**Idempotency-Key (ADR 0002, 4 December 2026).**")[1]?.split("\n")[0];
+  expect(idempotency).toContain("The receiver stores it");
+  expect(idempotency).not.toContain("Not built yet");
 });
 
 describe.each(["prod-gcp", "dev-gcp"] as const)("with %s local", (cluster) => {
@@ -137,6 +148,13 @@ describe.each(["prod-gcp", "dev-gcp"] as const)("with %s local", (cluster) => {
     await error(await list(listReq()), 404, "not_found");
     await error(await proxy(new NextRequest(endpoint)), 404, "not_found");
     expect(fake.fetch).not.toHaveBeenCalled();
+  });
+
+  it("rejects a configured URL that differs from the fixed local target before exchanging or calling", async () => {
+    vi.stubEnv("FLEET_CONTROL_URL", "http://other-controller");
+    await error(await list(listReq(query)), 503, "dependency_unavailable");
+    expect(fake.exchanges).toEqual([]);
+    expect(fake.calls).toEqual([]);
   });
 
   it("guards the v1 API at the proxy without a login redirect", async () => {
@@ -346,6 +364,30 @@ describe.each(["prod-gcp", "dev-gcp"] as const)("with %s local", (cluster) => {
     });
   });
 
+  it("caps the public detail response at exactly 1 MiB, including its edit handle", async () => {
+    const first = fake.local.servers[0];
+    Object.assign(first.spec, { readme: "æ" });
+    const request = detailReq(query);
+    const baseline = await (await detail(request, context())).text();
+    expect(JSON.parse(baseline).items[0].data.precondition).toMatch(/^new\./);
+    const padding = MAX_BODY_BYTES - Buffer.byteLength(baseline);
+    Object.assign(first.spec, { readme: "æ" + "x".repeat(padding) });
+
+    const fits = await detail(request, context());
+    expect(fits.status).toBe(200);
+    expect((await fits.arrayBuffer()).byteLength).toBe(MAX_BODY_BYTES);
+
+    Object.assign(first.spec, { readme: "æ" + "x".repeat(padding + 1) });
+    expect(Buffer.byteLength(JSON.stringify(first))).toBeLessThan(MAX_BODY_BYTES);
+    const oversized = await detail(request, context());
+    expect(oversized.status).toBe(503);
+    expect(await oversized.json()).toMatchObject({
+      items: [],
+      results: [{ environment: cluster, state: "unavailable", error: { code: "item_too_large" } }],
+      complete: false,
+    });
+  });
+
   it("keeps a near-limit page with a sealed cursor under 1 MiB", async () => {
     const [first, second] = fake.local.servers;
     fake.local.servers.push({ ...second, metadata: { ...second.metadata, name: "zzzz" }, spec: { ...second.spec } });
@@ -457,6 +499,55 @@ describe.each(["prod-gcp", "dev-gcp"] as const)("with %s local", (cluster) => {
     expect((await response.json()).results).toEqual([{ environment: cluster, state: "ok" }]);
   });
 
+  describe.each(["POST", "PUT"] as const)("loopback remotes on %s", (method) => {
+    it.each([{ tools: undefined }, { tools: [] }])(
+      "rejects a new loopback without declared tools (%j) before writing",
+      async ({ tools }) => {
+        const precondition = method === "PUT" ? await handle() : undefined;
+        fake.calls.length = 0;
+        const request = mutation(method, {
+          environment: cluster,
+          team: "team-a",
+          name: "svc",
+          precondition,
+          spec: { ...spec, tools, registry: { remotes: [loopback] } },
+        });
+        const response = method === "PUT" ? await replace(request, context()) : await create(request);
+        expect(response.status).toBe(422);
+        expect(await response.json()).toEqual({
+          error: { code: "invalid_spec", causes: [{ field: "spec.registry.remotes", code: "invalid_spec" }] },
+        });
+        expect(fake.calls.map((call) => call.method)).toEqual(method === "PUT" ? ["GET"] : []);
+      }
+    );
+
+    it("allows a new loopback with declared tools", async () => {
+      const precondition = method === "PUT" ? await handle() : undefined;
+      const request = mutation(method, {
+        environment: cluster,
+        team: "team-a",
+        name: "svc",
+        precondition,
+        spec: { ...spec, tools: [{ name: "read" }], registry: { remotes: [loopback] } },
+      });
+      const response = method === "PUT" ? await replace(request, context()) : await create(request);
+      expect(response.status).toBe(method === "PUT" ? 200 : 201);
+      expect(JSON.parse(String(fake.calls.at(-1)?.init?.body)).spec.registry.remotes).toEqual([loopback]);
+    });
+  });
+
+  it("allows a held loopback without tools in the merged registry on PUT", async () => {
+    Object.assign(fake.local.servers[0].spec.registry, { remotes: [loopback] });
+    const precondition = await handle();
+    const request = mutation("PUT", {
+      environment: cluster,
+      spec: { ...spec, registry: { title: "Updated" } },
+      precondition,
+    });
+    expect((await replace(request, context())).status).toBe(200);
+    expect(JSON.parse(String(fake.calls.at(-1)?.init?.body)).spec.registry.remotes).toEqual([loopback]);
+  });
+
   it("lets a submitted registry version win over the held one on PUT", async () => {
     const precondition = await handle();
     fake.calls.length = 0;
@@ -518,6 +609,40 @@ describe.each(["prod-gcp", "dev-gcp"] as const)("with %s local", (cluster) => {
   });
 
   describe.each(["POST", "PUT"] as const)("unusable successful %s responses", (method) => {
+    it("caps the public write response at exactly 1 MiB, including its edit handle", async () => {
+      const precondition = method === "PUT" ? await handle() : undefined;
+      const originalFetch = fake.fetch.getMockImplementation()!;
+      let readme = "æ";
+      let controllerBytes = 0;
+      fake.fetch.mockImplementation(async (input, init) => {
+        const response = await originalFetch(input, init);
+        if (init?.method !== method || new URL(input).origin !== localHost || !response.ok) return response;
+        const server = await response.json();
+        server.metadata.resourceVersion = "private-revision";
+        server.spec.readme = readme;
+        const body = JSON.stringify(server);
+        controllerBytes = Buffer.byteLength(body);
+        return new Response(body, { status: response.status });
+      });
+      const send = () => {
+        const request = mutation(method, { environment: cluster, team: "team-a", name: "svc", spec, precondition });
+        return method === "PUT" ? replace(request, context()) : create(request);
+      };
+      const baseline = await (await send()).text();
+      expect(JSON.parse(baseline).items[0].data.precondition).toMatch(/^new\./);
+      const padding = MAX_BODY_BYTES - Buffer.byteLength(baseline);
+      readme += "x".repeat(padding);
+      const fits = await send();
+      expect(fits.status).toBe(method === "PUT" ? 200 : 201);
+      expect((await fits.arrayBuffer()).byteLength).toBe(MAX_BODY_BYTES);
+
+      readme += "x";
+      fake.calls.length = 0;
+      await error(await send(), 503, "write_outcome_unknown");
+      expect(controllerBytes).toBeLessThan(MAX_BODY_BYTES);
+      expect(fake.calls.map((call) => call.method)).toEqual(method === "PUT" ? ["GET", "PUT"] : ["POST"]);
+    });
+
     it.each([["oversized body", undefined], ["invalid server object", undefined], ...malformedStatuses] as const)(
       "reports unknown outcome for %s without retrying",
       async (caseName, status) => {
@@ -580,6 +705,18 @@ describe.each(["prod-gcp", "dev-gcp"] as const)("with %s local", (cluster) => {
   });
 
   if (cluster === "prod-gcp") {
+    it("reports unavailable when the caller switch is on but the dev receiver denies POST", async () => {
+      fake.remote.mode = "receiver-off";
+      const request = mutation("POST", { environment: "dev-gcp", team: "team-a", name: "new", spec });
+      const response = await create(request);
+      expect(fake.exchanges).toEqual([audience("dev-gcp")]);
+      expect(fake.calls.map(({ url, method }) => [new URL(url).origin, method])).toEqual([[devHost, "POST"]]);
+      expect(response.status).toBe(503);
+      const text = await response.text();
+      expect(text).not.toContain(privateText);
+      expect(JSON.parse(text)).toEqual({ error: { code: "dependency_unavailable" } });
+    });
+
     it("preserves and writes only the selected dev server when both controllers share name and revision", async () => {
       const { items } = await (await detail(detailReq(), context())).json();
       const dev = items.find((item: { environment: string }) => item.environment === "dev-gcp");

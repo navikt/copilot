@@ -1,7 +1,7 @@
 import { exchangeTokenForAudience } from "@/lib/backend-api";
-import { API, FleetControlError, fleetStatusError, type MCPServer } from "@/lib/fleet-control";
+import { API, FleetControlError, fleetStatusError, type MCPServer, type RegistryEntry } from "@/lib/fleet-control";
 import { isName, isSameOrigin } from "@/lib/fleet-names";
-import { isRegistryOnly, mergeHeld } from "@/lib/fleet-wizard";
+import { isRegistryOnly, mergeHeld, newLoopback } from "@/lib/fleet-wizard";
 import { BodyTooLarge, MAX_BODY_BYTES, readCapped } from "@/lib/read-capped";
 import { issueCursor, issueHandle, openCursor, readKeys, verifyHandle } from "./codec";
 import { readEnvelope, type Answer } from "./envelope";
@@ -201,8 +201,11 @@ async function read(request: Request, ctx: Context, resource?: { team: string; n
           if (resource) {
             const s = server(await call(`${teamCollection(resource.team)}/${resource.name}`), environment, resource);
             const item = view(ctx, environment, s, await ownerTeams(ctx, call, [s]));
-            if (Buffer.byteLength(JSON.stringify(item)) > MAX_BODY_BYTES) throw new FleetV1Error(503, "item_too_large");
-            return { environment, state: "ok", items: [item] };
+            const answer = { environment, state: "ok" as const, items: [item] };
+            if (Buffer.byteLength(JSON.stringify(readEnvelope([answer], true).body)) > MAX_BODY_BYTES) {
+              throw new FleetV1Error(503, "item_too_large");
+            }
+            return answer;
           }
           const params = new URLSearchParams({ limit: String(limit) });
           if (after) params.set("cursor", after);
@@ -284,16 +287,20 @@ async function write(request: Request, ctx: Context, resource?: { team: string; 
   const path = resource ? `${teamCollection(team)}/${name}` : teamCollection(team);
   return dispatch(ctx, env, true, async (call) => {
     const metadata: Partial<MCPServer["metadata"]> = { namespace: team, name };
+    let held: RegistryEntry | undefined;
     if (resource) {
       const current = server(await call(path), env, { team, name });
       const { labels, annotations } = current.metadata;
       Object.assign(metadata, { resourceVersion: rev, labels, annotations });
       const heldSpec = editableSpec(current);
-      const held = heldSpec?.registry;
+      held = heldSpec?.registry;
       spec.registry =
         spec.registry && held
           ? mergeHeld(held, { ...held, ...spec.registry }, isRegistryOnly(heldSpec))
           : (spec.registry ?? held);
+    }
+    if (!(Array.isArray(spec.tools) && spec.tools.length) && newLoopback(spec.registry, held)) {
+      throw new FleetV1Error(422, "invalid_spec", [{ field: "spec.registry.remotes", code: "invalid_spec" }]);
     }
     const body = JSON.stringify({ apiVersion: "fleet.nav.no/v1alpha1", kind, metadata, spec });
     if (Buffer.byteLength(body) > MAX_BODY_BYTES) throw new FleetV1Error(413, "request_too_large");
@@ -305,6 +312,7 @@ async function write(request: Request, ctx: Context, resource?: { team: string; 
     );
     // A successful write has already passed this controller's owner check.
     const envelope = readEnvelope([{ environment: env, state: "ok", items: [view(ctx, env, s, [team])] }], true);
+    if (Buffer.byteLength(JSON.stringify(envelope.body)) > MAX_BODY_BYTES) throw writeOutcomeUnknown();
     return { ...envelope, status: resource ? 200 : 201 };
   });
 }
