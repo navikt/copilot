@@ -2,8 +2,12 @@ package api
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"net/http"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -16,7 +20,7 @@ func (s *server) listServersNS(w http.ResponseWriter, r *http.Request, c caller,
 	if err := s.teamReader(c, ns); err != nil {
 		return err
 	}
-	return writeServerList(r.Context(), w, db, []string{ns})
+	return writeServerList(w, r, db, []string{ns})
 }
 
 // listMyServers lists the caller's teams' servers. The platform team also
@@ -39,7 +43,7 @@ func (s *server) listMyServers(w http.ResponseWriter, r *http.Request, c caller,
 		}
 		teams = append(slices.Clone(teams), pending...)
 	}
-	return writeServerList(r.Context(), w, db, teams)
+	return writeServerList(w, r, db, teams)
 }
 
 // isPlatform: the caller is in the platform team. Unset team: nobody.
@@ -57,12 +61,48 @@ func (s *server) teamReader(c caller, ns string) error {
 	return memberOf(c, ns)
 }
 
-func writeServerList(ctx context.Context, w http.ResponseWriter, db *DB, teams []string) error {
-	items, err := db.serverObjects(ctx, teams, "")
+const defaultServerPageSize = 50 // ADR 0002 sets the default even when limit and cursor are omitted.
+
+type serverCursor struct {
+	Namespace string `json:"ns"`
+	Name      string `json:"name"`
+}
+
+func writeServerList(w http.ResponseWriter, r *http.Request, db *DB, teams []string) error {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return stErr(http.StatusBadRequest, ReasonBadRequest, "invalid query parameters")
+	}
+	limit := defaultServerPageSize
+	if query.Has("limit") {
+		value, parseErr := strconv.ParseUint(query.Get("limit"), 10, 64)
+		if parseErr != nil || value < 1 || value > 200 {
+			return stErr(http.StatusBadRequest, ReasonBadRequest, "limit must be an integer from 1 to 200")
+		}
+		limit = int(value)
+	}
+	var after serverCursor
+	if query.Has("cursor") {
+		encoded := query.Get("cursor")
+		raw, decodeErr := base64.RawURLEncoding.DecodeString(encoded)
+		if decodeErr != nil || base64.RawURLEncoding.EncodeToString(raw) != encoded || json.Unmarshal(raw, &after) != nil ||
+			!dnsLabelRegex.MatchString(after.Namespace) || !dnsLabelRegex.MatchString(after.Name) {
+			return stErr(http.StatusBadRequest, ReasonBadRequest, "invalid cursor")
+		}
+	}
+	items, err := db.serverObjects(r.Context(), teams, after, limit+1)
 	if err != nil {
 		return err
 	}
-	writeObject(w, http.StatusOK, map[string]any{"apiVersion": apiGroupVersion, "kind": "MCPServerList", "items": emptyIfNil(items)})
+	list := map[string]any{"apiVersion": apiGroupVersion, "kind": "MCPServerList"}
+	if len(items) > limit {
+		items = items[:limit]
+		last := items[limit-1].Metadata
+		raw, _ := json.Marshal(serverCursor{Namespace: last.Namespace, Name: last.Name})
+		list["metadata"] = map[string]string{"continue": base64.RawURLEncoding.EncodeToString(raw)}
+	}
+	list["items"] = emptyIfNil(items)
+	writeObject(w, http.StatusOK, list)
 	return nil
 }
 
@@ -164,7 +204,7 @@ func (s *server) approveServer(w http.ResponseWriter, r *http.Request, c caller,
 		ContentHash string `json:"contentHash"`
 	}
 	if err := decodeBody(w, r, &body); err != nil {
-		return stErr(http.StatusBadRequest, ReasonBadRequest, "%v", err)
+		return err
 	}
 	if err := db.approveServer(r.Context(), c, s.operatorTeam, ns, name, body.Generation, body.ContentHash); err != nil {
 		return err
@@ -216,7 +256,7 @@ func (s *server) revokeServer(w http.ResponseWriter, r *http.Request, c caller, 
 		Block  bool   `json:"block"`
 	}
 	if err = decodeBody(w, r, &body); err != nil {
-		return stErr(http.StatusBadRequest, ReasonBadRequest, "%v", err)
+		return err
 	}
 	reason, err := reasonText(body.Reason)
 	if err != nil {
@@ -244,7 +284,7 @@ func (s *server) rollbackServer(w http.ResponseWriter, r *http.Request, c caller
 		Reason         string `json:"reason"`
 	}
 	if err = decodeBody(w, r, &body); err != nil {
-		return stErr(http.StatusBadRequest, ReasonBadRequest, "%v", err)
+		return err
 	}
 	reason, err := reasonText(body.Reason)
 	if err != nil {

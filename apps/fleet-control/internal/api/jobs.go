@@ -140,7 +140,7 @@ func jobAuditRow(by caller, action, team string, id int64, detail any) store.Aud
 }
 
 func jobAudit(ctx context.Context, tx pgx.Tx, by caller, action, team string, id int64, detail map[string]any) error {
-	return store.InsertAudit(ctx, tx, jobAuditRow(by, action, team, id, detail))
+	return store.InsertAudit(ctx, tx, jobAuditRow(by, action, team, id, auditRequestDetail(ctx, detail)))
 }
 
 // SetJobCommand cancels or kills one job. A queued job stops at once; a
@@ -803,6 +803,10 @@ func writeAPIError(w http.ResponseWriter, what string, err error) {
 	}
 	if apiErr, ok := errors.AsType[*apiError](err); ok {
 		http.Error(w, apiErr.msg, apiErr.code)
+		return
+	}
+	if status, ok := errors.AsType[*statusError](err); ok {
+		http.Error(w, status.msg, status.code)
 		return
 	}
 	slog.Error(what+" failed", "error", err)

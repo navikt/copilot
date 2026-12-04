@@ -21,8 +21,23 @@ import (
 // columns. detail never holds an oid. version mirrors generation, so the
 // /admin/v1 audit view keeps working.
 func auditV1(ctx context.Context, tx pgx.Tx, c caller, action, kind, ns, name string, gen *int, detail map[string]any) error {
+	detail = auditRequestDetail(ctx, detail)
 	return store.InsertAudit(ctx, tx, store.AuditRow{Actor: c.Ident, ActorKind: c.actor().Kind, ActorOid: c.Oid, ActorClientID: c.Azp,
 		Action: action, ResourceKind: kind, Namespace: ns, Name: name, Version: gen, Generation: gen, Detail: detail})
+}
+
+func auditRequestDetail(ctx context.Context, detail map[string]any) map[string]any {
+	request, _ := ctx.Value(apisRequestKey{}).(apisRequest)
+	if detail == nil && (request.environment != "" || request.correlationID != "") {
+		detail = make(map[string]any)
+	}
+	if request.environment != "" {
+		detail["environment"] = request.environment
+	}
+	if request.correlationID != "" {
+		detail["correlationId"] = request.correlationID
+	}
+	return detail
 }
 
 // blockedContent is 422 when any of hashes equals a blocked generation's

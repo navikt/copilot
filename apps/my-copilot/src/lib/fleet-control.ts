@@ -108,7 +108,7 @@ export type AgentProfile = {
 /** A Nais application from the Console API, via fleet-control. */
 export type TeamApp = { name: string; environment: string };
 
-export type List<T> = { items: T[] };
+export type List<T> = { items: T[]; metadata?: { continue?: string } };
 
 /** A published MCP server as every team may see it (fleet-control CatalogEntry): no upstream, readme or actors. */
 export type CatalogEntry = {
@@ -340,15 +340,29 @@ const seg = (s: string) => {
 const API = "/apis/fleet.nav.no/v1alpha1";
 const ns = (namespace: string) => `${API}/namespaces/${seg(namespace)}`;
 
+// fleet-control pages MCP server lists (50 by default); follow metadata.continue so no page is silently dropped.
+async function fleetServerList(path: string): Promise<List<MCPServer>> {
+  const items: MCPServer[] = [];
+  let cursor = "";
+  for (let page = 0; page < 100; page++) {
+    const query = cursor ? `${path.includes("?") ? "&" : "?"}cursor=${encodeURIComponent(cursor)}` : "";
+    const list = await fleetGet<List<MCPServer>>(`${path}${query}`);
+    items.push(...list.items);
+    cursor = list.metadata?.continue ?? "";
+    if (!cursor) return { items };
+  }
+  throw new FleetControlError(503);
+}
+
 // Only /apis: the old /admin/v1 routes are never a fallback (#2748).
 export const fleetApi = {
   whoami: () => fleetGet<Me>(`${API}/whoami`),
   apps: (namespace: string) => fleetGet<List<TeamApp>>(`${ns(namespace)}/apps`),
   // The caller's teams' servers; for the platform team also every namespace with a pending version (#3071).
-  myServers: () => fleetGet<List<MCPServer>>(`${API}/mcpservers`),
+  myServers: () => fleetServerList(`${API}/mcpservers`),
   // Platform team only: every namespace's servers, not just its own (#3289).
-  allServers: () => fleetGet<List<MCPServer>>(`${API}/mcpservers?all=true`),
-  servers: (namespace: string) => fleetGet<List<MCPServer>>(`${ns(namespace)}/mcpservers`),
+  allServers: () => fleetServerList(`${API}/mcpservers?all=true`),
+  servers: (namespace: string) => fleetServerList(`${ns(namespace)}/mcpservers`),
   server: (namespace: string, name: string) => fleetGet<MCPServer>(`${ns(namespace)}/mcpservers/${seg(name)}`),
   serverGeneration: (namespace: string, name: string, n: number) =>
     fleetGet<MCPServer>(`${ns(namespace)}/mcpservers/${seg(name)}/generations/${n}`),

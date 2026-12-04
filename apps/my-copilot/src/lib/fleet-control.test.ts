@@ -170,6 +170,19 @@ describe("fleet-control client", () => {
     expect(agents.items[0].status.grants?.[0].granted).toBe(true);
   });
 
+  it("follows metadata.continue so a paged server list is read whole", async () => {
+    vi.stubEnv("FLEET_CONTROL_URL", "http://fc");
+    const fetch = vi.fn<(url: string) => Promise<Response>>(async (url) =>
+      url.includes("cursor=c%2F1") ? json({ items: [{ n: 2 }] }) : json({ items: [{ n: 1 }], metadata: { continue: "c/1" } })
+    );
+    vi.stubGlobal("fetch", fetch);
+    await expect(fleetApi.allServers()).resolves.toEqual({ items: [{ n: 1 }, { n: 2 }] });
+    expect(fetch.mock.calls.map((c) => c[0])).toEqual([
+      "http://fc/apis/fleet.nav.no/v1alpha1/mcpservers?all=true",
+      "http://fc/apis/fleet.nav.no/v1alpha1/mcpservers?all=true&cursor=c%2F1",
+    ]);
+  });
+
   it("only HTTP 409 is a conflict, whatever the Status reason says", () => {
     expect(fleetProblem(new FleetControlError(403, "Conflict"))).toBe("forbidden");
     expect(fleetProblem(new FleetControlError(503, "Conflict"))).toBe("unavailable");

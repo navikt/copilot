@@ -212,7 +212,7 @@ func approveProfile(w http.ResponseWriter, r *http.Request, c caller, db *DB) er
 		ContentHash string   `json:"contentHash"`
 	}
 	if err := decodeBody(w, r, &body); err != nil {
-		return stErr(http.StatusBadRequest, ReasonBadRequest, "%v", err)
+		return err
 	}
 	if err := grantTeamGuard(c, ns, body.ServerRef); err != nil {
 		return err
@@ -230,7 +230,7 @@ func (s *server) revokeProfile(w http.ResponseWriter, r *http.Request, c caller,
 		ServerRef *TypedRef `json:"serverRef"`
 	}
 	if err := decodeBody(w, r, &body); err != nil {
-		return stErr(http.StatusBadRequest, ReasonBadRequest, "%v", err)
+		return err
 	}
 	by := ""
 	var err error
