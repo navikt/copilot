@@ -14,12 +14,12 @@ Sletting er uopprettelig. Eieren må gi direkte klarsignal før du kjører `nais
    nais postgres psql <db> -e <env> -t <team> --access-level read --reason "..."
    ```
 
-   Kjør `select count(*) from <tabell>;` for hver tabell. Tabellene finner du med `\dt` i samme økt.
+   Kjør `select count(*) from <tabell>;` for hver tabell. Tabellene finner du med `\dt` i samme sesjon.
 
 3. **Tom database: sikkerhetskopi, deretter sletting.** Ikke gjenopprett en tom database for å teste. Gjenopprettingen henger i pgrator når det ikke finnes WAL.
 
    ```sh
-   nais postgres backup create <db> --retention-days 90 --yes
+   nais postgres backup create <db> -e <env> -t <team> --retention-days 90 --yes
    ```
 
 4. **Database med lite trafikk, men med data:**

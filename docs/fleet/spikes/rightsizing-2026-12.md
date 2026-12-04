@@ -43,7 +43,7 @@ Strategi på mcp-dolly: `strategy: Recreate` med én replika, så to pods aldri 
 | mcp-registry prod CPU p95 / maks minne | 1,1m / 21,0Mi | #3420, 7 dager |
 | Radtall mcp-registry, dev og prod | 0 i begge tabellene | #3372, kommentarer 4. desember |
 | Sikkerhetskopi mcp-registry | 6,2 MiB per miljø, utløper etter 90 dager | #3372, kommentarer 4. desember |
-| Cloud SQL-utnyttelse | Ikke målt | — |
+| Cloud SQL-utnyttelse | Ikke målt | - |
 
 ## Hva det betyr
 
@@ -57,4 +57,4 @@ Strategi på mcp-dolly: `strategy: Recreate` med én replika, så to pods aldri 
 
 - Hva sparer vi i kroner? Cloud SQL-utnyttelse må måles før vi kan si noe om det.
 - Den midlertidige instansen `mcp-registry-verify` i dev kunne ikke slettes 4. desember. Gjenopprettingen hang fra 3. desember og er meldt til Nais.
-- Skal `allowAllUsers: true` i `mcp-registry` fjernes? Saken står åpen i #3372.
+- Skal `allowAllUsers: true` i `mcp-registry` fjernes? Spørsmålet står åpent etter at #3372 ble lukket.
