@@ -142,6 +142,7 @@ func peakLiveHeapOnce(f func()) uint64 {
 	f()
 	close(done)
 	<-stopped
+	bump()
 	runtime.GC()
 	bump()
 	if p := peak.Load(); p > base {
@@ -151,6 +152,9 @@ func peakLiveHeapOnce(f func()) uint64 {
 }
 
 func TestExtractJSONRPCAudit_BoundedHeap(t *testing.T) {
+	// Concurrent GC marking can count the decoder's transient buffers as live.
+	previousProcs := runtime.GOMAXPROCS(1)
+	t.Cleanup(func() { runtime.GOMAXPROCS(previousProcs) })
 	fill := func(open, member, sep, end string) []byte {
 		n := (maxMCPRequestBodyBytes - len(open) - len(end)) / (len(member) + len(sep))
 		return []byte(open + strings.Repeat(member+sep, n-1) + member + end)
@@ -182,7 +186,14 @@ func TestExtractJSONRPCAudit_BoundedHeap(t *testing.T) {
 	// Control: decoding the whole body, as the scan did before #2309, holds
 	// ~20 MiB live for {} members. If the helper cannot see that, it is blind.
 	body := cases["empty objects"]
-	if naive := peakLiveHeap(func() { var v []json.RawMessage; _ = json.Unmarshal(body, &v) }); naive <= 8<<20 {
+	if naive := peakLiveHeap(func() {
+		var v []json.RawMessage
+		if err := json.Unmarshal(body, &v); err != nil {
+			t.Error(err)
+		}
+		runtime.GC()
+		runtime.KeepAlive(v)
+	}); naive <= 8<<20 {
 		t.Errorf("control: naive Unmarshal peak live heap +%.1f MiB, want > 8 MiB; peakLiveHeap cannot detect the old behaviour", float64(naive)/(1<<20))
 	}
 	// Control: one 16 MiB buffer that is still reachable when f returns must
