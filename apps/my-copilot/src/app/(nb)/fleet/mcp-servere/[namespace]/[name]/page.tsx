@@ -10,7 +10,8 @@ import { FleetProblemAlert, ServerStatusTag } from "../../../fleet-ui";
 import { ServerDetail, ServerHeader } from "../../../server-detail";
 import { ServerEnvironments } from "../../../environments";
 import { ENV_LABEL } from "../../../fleet-status";
-import { localEnvironment, visibleEnvironments } from "@/lib/fleet-v1/env";
+import { localEnvironment } from "@/lib/fleet-v1/env";
+import { environmentsForCaller } from "@/lib/fleet-v1/page";
 import { EntryHeader, ServerReadOnly } from "../../../catalog";
 import { fleetGrafanaUrl } from "@/lib/fleet-grafana";
 import { PLATFORM_TEAM } from "@/lib/fleet-approval";
@@ -33,13 +34,14 @@ export default async function ServerPage({ params, searchParams }: Props) {
   requireFleet();
   const { namespace, name } = await params;
   const query = await searchParams;
+  if (!isName(namespace) || !isName(name)) notFound();
+  const environments = await environmentsForCaller();
   // After a v1 edit the receipt belongs to the environment written to, not to this one.
   const sent = query?.sendt === "1";
-  const receiptFor = sent ? visibleEnvironments().find((e) => e === query?.miljo) : undefined;
+  const receiptFor = sent ? environments.find((e) => e === query?.miljo) : undefined;
   const submitted = sent && query?.miljo === undefined;
   // With another environment on the page, a server missing here may still be there.
-  const several = visibleEnvironments().length > 1;
-  if (!isName(namespace) || !isName(name)) notFound();
+  const several = environments.length > 1;
   const navFor = teamNavLoader(namespace);
   // The server and its history are for the owner team and the platform team. Anyone else
   // gets 404 and sees the catalogue entry; an unpublished server stays «Fant ikke siden».
@@ -120,7 +122,7 @@ export default async function ServerPage({ params, searchParams }: Props) {
         description={`MCP-serveren til ${namespace}`}
         nav={await navFor([])}
       >
-        <ServerEnvironments team={namespace} name={name} submitted={receiptFor} />
+        <ServerEnvironments team={namespace} name={name} environments={environments} submitted={receiptFor} />
       </FleetFrame>
     );
   }
@@ -176,7 +178,7 @@ export default async function ServerPage({ params, searchParams }: Props) {
       }
     >
       <VStack gap="space-24">
-        <ServerEnvironments team={namespace} name={name} submitted={receiptFor} />
+        <ServerEnvironments team={namespace} name={name} environments={environments} submitted={receiptFor} />
         {"problem" in result ? (
           <FleetProblemAlert problem={result.problem} />
         ) : !result.data.owner ? (

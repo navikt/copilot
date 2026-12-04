@@ -19,4 +19,5 @@ fleet_gateway_url: http://fleet-gateway
 fleet_dev_probe: "true"
 # The PR owner enables this in a separate change.
 fleet_dev_api: "false"
+fleet_dev_api_subs: ""
 extra_external_hosts: [fleet-control.intern.dev.nav.no]

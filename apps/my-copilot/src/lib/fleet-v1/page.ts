@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 import type { MCPServer } from "@/lib/fleet-control";
-import { localEnvironment, type Environment } from "./env";
+import { devApiEnabled, localEnvironment, visibleEnvironments, type Environment } from "./env";
+import { FleetV1Error } from "./errors";
+import { identity } from "./identity";
 import { fleetV1, readTeamApps } from "./service";
 
 export type EnvironmentServer =
@@ -9,6 +11,16 @@ export type EnvironmentServer =
 const unavailable = { state: "unavailable" } as const;
 const strings = (v: unknown) => v === undefined || (Array.isArray(v) && v.every((x) => typeof x === "string"));
 const object = (v: unknown) => v === undefined || (!!v && typeof v === "object" && !Array.isArray(v));
+
+export async function environmentsForCaller() {
+  if (localEnvironment() !== "prod-gcp" || !devApiEnabled()) return visibleEnvironments(undefined);
+  try {
+    return visibleEnvironments((await identity()).sub);
+  } catch (error) {
+    if (!(error instanceof FleetV1Error) || error.status !== 401) throw error;
+    return visibleEnvironments(undefined);
+  }
+}
 
 export function loadEnvironmentApps(env: Environment, team: string) {
   return readTeamApps(env, team).catch(() => null);

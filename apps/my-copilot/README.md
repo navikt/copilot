@@ -286,8 +286,10 @@ An optional `Idempotency-Key` accepts 1–128 characters from `[A-Za-z0-9._~-]`.
 the server in the same environment to check whether the write took effect before trying again.
 
 The routes return 404 unless `FLEET_CONTROL_URL` is set. Reads without `environment` report both `dev-gcp` and
-`prod-gcp` independently. Only the exact value `FLEET_DEV_API_ENABLED=true` allows prod to call dev. Dev cannot
-call prod. While the switch is off, prod's dev result is `unavailable` with error code `not_enabled`.
+`prod-gcp` independently. Prod can call dev only with `FLEET_DEV_API_ENABLED=true` and a matching `sub` in
+`FLEET_DEV_API_SUBS` (comma-separated lowercase SHA-256 hashes of `oid`, or the literal `all` for any signed-in caller).
+Keep raw `oid` and ident values out of the config. An empty or invalid list allows nobody. Dev cannot call prod.
+When prod cannot call dev for the caller, the dev result is `unavailable` with error code `not_enabled`.
 A PUT may change registry fields but cannot remove the registry entry (`registry: null` is a 422). Local development uses the configured local URL as `dev-gcp` and requires `DEV_USER_OID` in mock-user mode.
 
 List pages default to 50 and cap at 200 items per environment. Resume with that result's `nextCursor`, the same

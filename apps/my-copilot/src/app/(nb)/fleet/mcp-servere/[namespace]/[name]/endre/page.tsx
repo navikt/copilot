@@ -7,8 +7,8 @@ import { ENV_LABEL } from "../../../../fleet-status";
 import { FleetFrame, fleetRobots, teamNavLoader } from "../../../../frame";
 import { FleetProblemAlert } from "../../../../fleet-ui";
 import { EditServer } from "../../../../server-edit";
-import { localEnvironment, visibleEnvironments } from "@/lib/fleet-v1/env";
-import { loadEnvironmentApps, loadEnvironmentServer } from "@/lib/fleet-v1/page";
+import { localEnvironment } from "@/lib/fleet-v1/env";
+import { environmentsForCaller, loadEnvironmentApps, loadEnvironmentServer } from "@/lib/fleet-v1/page";
 import { CHANGE_RULE } from "@/lib/fleet-approval";
 import { isRegistryOnly } from "@/lib/fleet-wizard";
 
@@ -25,7 +25,7 @@ export default async function EditServerPage({ params, searchParams }: Props) {
   const { miljo } = (await searchParams) ?? {};
   if (!isName(namespace) || !isName(name)) notFound();
   // ?miljo= edits in that environment through /api/fleet/v1; an environment this page may not call is 404.
-  const environment = miljo === undefined ? undefined : visibleEnvironments().find((e) => e === miljo);
+  const environment = miljo === undefined ? undefined : (await environmentsForCaller()).find((e) => e === miljo);
   if (miljo !== undefined && !environment) notFound();
   const navFor = teamNavLoader(namespace);
   // Outside fleetLoad: a signed-out person is sent to log in, not shown an outage.

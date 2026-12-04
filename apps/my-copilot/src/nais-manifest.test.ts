@@ -16,4 +16,10 @@ describe("nais manifest", () => {
   it("keeps fleet_dev_api off in prod", () => {
     expect(read("prod-gcp.yaml")).toMatch(/^fleet_dev_api: "false"$/m);
   });
+
+  it("maps the dev allowlist and defaults to no callers in both clusters", () => {
+    expect(read("app.yaml")).toContain('name: FLEET_DEV_API_SUBS\n      value: "{{fleet_dev_api_subs}}"');
+    expect(read("prod-gcp.yaml")).toMatch(/^fleet_dev_api_subs: ""$/m);
+    expect(read("dev-gcp.yaml")).toMatch(/^fleet_dev_api_subs: ""$/m);
+  });
 });

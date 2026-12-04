@@ -17,15 +17,30 @@ export function isEnvironment(value: unknown): value is Environment {
   return typeof value === "string" && Object.hasOwn(FLEET_TARGETS, value);
 }
 
-export function targetFor(env: Environment, localUrl: string) {
+const subHash = /^[a-f0-9]{64}$/;
+
+export function devApiEnabled() {
+  // A mock-user sub is not proof of an authenticated caller.
+  return process.env.FLEET_DEV_API_ENABLED === "true" && !!process.env.NAIS_TOKEN_INTROSPECTION_ENDPOINT;
+}
+
+function canCallDev(sub: string | undefined) {
+  if (!devApiEnabled() || !sub) return false;
+  const allowed = process.env.FLEET_DEV_API_SUBS;
+  if (allowed === "all") return true;
+  const subs = allowed?.split(",").map((entry) => entry.trim());
+  return !!subs && subs.every((entry) => subHash.test(entry)) && subs.includes(sub);
+}
+
+export function targetFor(env: Environment, localUrl: string, sub: string) {
   const unauthenticated = isLocalDev();
   const cluster = unauthenticated ? "dev-gcp" : process.env.NAIS_CLUSTER_NAME;
   if (!isEnvironment(cluster) || (!unauthenticated && localUrl !== FLEET_TARGETS[cluster].url)) throw unavailable();
   const { url, audience } = FLEET_TARGETS[env];
-  if (env === cluster) return { url: unauthenticated ? localUrl : url, audience, unauthenticated, remote: false };
+  if (env === cluster) return { url: unauthenticated ? localUrl : url, audience, unauthenticated };
   if (env === "dev-gcp" && cluster === "prod-gcp") {
-    if (process.env.FLEET_DEV_API_ENABLED !== "true") throw new FleetV1Error(503, "not_enabled");
-    return { url: FLEET_TARGETS[env].remoteUrl, audience, unauthenticated: false, remote: true };
+    if (!canCallDev(sub)) throw new FleetV1Error(503, "not_enabled");
+    return { url: FLEET_TARGETS[env].remoteUrl, audience, unauthenticated: false };
   }
   throw unavailable();
 }
@@ -36,10 +51,9 @@ export function localEnvironment(): Environment | undefined {
   return isEnvironment(cluster) ? cluster : undefined;
 }
 
-/** The environments a page may show and call. Switch off (or unset) in prod: only prod, and no call to dev. */
-export function visibleEnvironments(): Environment[] {
+export function visibleEnvironments(sub: string | undefined): Environment[] {
   const cluster = localEnvironment();
   if (cluster === "dev-gcp") return ["dev-gcp"];
   if (cluster !== "prod-gcp") return [];
-  return process.env.FLEET_DEV_API_ENABLED === "true" ? [...environments] : ["prod-gcp"];
+  return canCallDev(sub) ? [...environments] : ["prod-gcp"];
 }

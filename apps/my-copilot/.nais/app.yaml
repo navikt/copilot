@@ -185,6 +185,8 @@ spec:
       value: "{{fleet_dev_probe}}"
     - name: FLEET_DEV_API_ENABLED
       value: "{{fleet_dev_api}}"
+    - name: FLEET_DEV_API_SUBS
+      value: "{{fleet_dev_api_subs}}"
     # Empty hides «Hent verktøy» (fleet-gateway's probe, #2985). Unconditional, see above.
     - name: FLEET_GATEWAY_URL
       value: "{{fleet_gateway_url}}"
