@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,9 +17,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
+
 	"github.com/navikt/copilot/fleet-gateway/internal/httpx"
+	"github.com/navikt/copilot/fleet-gateway/internal/metrics"
 	"github.com/navikt/copilot/fleet-gateway/internal/oauth"
 	"github.com/navikt/copilot/fleet-gateway/internal/oauth/server"
+	"github.com/navikt/copilot/fleet-gateway/internal/pgtest"
 	"github.com/navikt/copilot/fleet-gateway/internal/routing"
 )
 
@@ -135,12 +138,18 @@ func TestRefreshToken_HappyPathAndMCP(t *testing.T) {
 		t.Fatalf("unexpected grant_types_supported: %v", grants)
 	}
 
+	auditOK := metrics.AuditEvents.WithLabelValues("ok")
+	beforeLogin := testutil.ToFloat64(auditOK)
 	at1, rt1, _ := te.obtainTokensForResource(te.resource)
+	if got := testutil.ToFloat64(auditOK) - beforeLogin; got != 1 {
+		t.Errorf("login audit count delta = %v, want 1", got)
+	}
 	if rt1 == "" {
 		t.Fatal("expected refresh_token in client-encrypted mode")
 	}
 
 	// Refresh to get at2 and rotated rt2.
+	beforeRefresh := testutil.ToFloat64(auditOK)
 	status, body := te.postToken(url.Values{
 		"grant_type":    {"refresh_token"},
 		"refresh_token": {rt1},
@@ -149,6 +158,9 @@ func TestRefreshToken_HappyPathAndMCP(t *testing.T) {
 	})
 	if status != http.StatusOK {
 		t.Fatalf("expected 200 from refresh, got %d (%v)", status, body)
+	}
+	if got := testutil.ToFloat64(auditOK) - beforeRefresh; got != 1 {
+		t.Errorf("refresh audit count delta = %v, want 1", got)
 	}
 	at2, _ := body["access_token"].(string)
 	rt2, _ := body["refresh_token"].(string)
@@ -695,10 +707,7 @@ func TestRefreshToken_TwoGatewaysSharedStore_Memory(t *testing.T) {
 }
 
 func TestRefreshToken_TwoGatewaysSharedStore_Postgres(t *testing.T) {
-	pgURL := os.Getenv("FGW_TEST_PG_URL")
-	if pgURL == "" {
-		t.Skip("FGW_TEST_PG_URL not set")
-	}
+	pgURL := pgtest.URL(t)
 	rtKeys := "k1:" + testKeyBase64(t, false)
 	kr, err := parseKeyRing(rtKeys)
 	if err != nil {

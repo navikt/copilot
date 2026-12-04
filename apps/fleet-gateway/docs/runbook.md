@@ -331,6 +331,8 @@ Traffic is sparse: the median route sees 0 to 1 requests an hour. A window with 
 histogram_quantile(0.95, sum by (route, le) (rate(fleet_gateway_mcp_request_duration_seconds_bucket{namespace="copilot", kind="json"}[30d])))
 ```
 
+Before rollout, the dashboard has no matching gateway latency series: the old, unlabeled samples combine JSON and SSE. During rollout, only upgraded pods contribute. The 30-day query covers less than 30 days of traffic until the new series has a full window.
+
 If MCP latency rises, compare [Texas and Postgres latency](../README.md#metrics-and-alerts) in Grafana before investigating the upstream server.
 
 **5xx rate** reads `fleet_gateway_http_requests_total{code,reason}`. It has no route label, so it is gateway-wide. `reason` is set only on deliberate 503s (kill switch, caps, store quota, concurrent refresh) and the per-user 429s (`user_cap`, `user_sse_cap`), and those do not count. Recorded as `fleet_gateway:slo_5xx:ratio_rate1d`, only when the day has at least 20 responses. Upstream 502s cannot be told apart in this counter and do count.

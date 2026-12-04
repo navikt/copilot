@@ -15,9 +15,26 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/navikt/copilot/fleet-gateway/internal/pgtest"
+	"github.com/navikt/copilot/fleet-gateway/internal/session"
 )
 
 type storeFactory func(t *testing.T, now func() time.Time, caps map[string]int) SessionStore
+
+func expectPostgresSamples(t *testing.T, store SessionStore, operation string, want uint64) {
+	t.Helper()
+	if _, ok := store.(*session.PostgresStore); !ok {
+		return
+	}
+	s := labelled("fleet_gateway_session_postgres_duration_seconds", "operation", operation)
+	before := s.sampleCount()
+	t.Cleanup(func() {
+		if got := s.sampleCount() - before; got != want {
+			t.Errorf("Postgres %s histogram delta = %d, want %d", operation, got, want)
+		}
+	})
+}
 
 func testKeyBase64(t *testing.T, rawURL bool) string {
 	t.Helper()
@@ -101,6 +118,9 @@ func runStoreContract(t *testing.T, factory storeFactory) {
 		clk := newFakeClock(time.Date(2026, 11, 17, 10, 0, 0, 0, time.UTC))
 		store := factory(t, clk.Now, map[string]int{kindSession: 10, kindCode: 10})
 		defer store.Close()
+		expectPostgresSamples(t, store, "put", 2)
+		expectPostgresSamples(t, store, "get", 2)
+		expectPostgresSamples(t, store, "pop", 1)
 
 		ctx := context.Background()
 		if err := store.Put(ctx, kindSession, "s1", []byte("v1"), 30*time.Second); err != nil {
@@ -165,6 +185,7 @@ func runStoreContract(t *testing.T, factory storeFactory) {
 		clk := newFakeClock(time.Date(2026, 11, 17, 10, 0, 0, 0, time.UTC))
 		store := factory(t, clk.Now, map[string]int{kindSession: 10})
 		defer store.Close()
+		expectPostgresSamples(t, store, "delete", 2)
 
 		ctx := context.Background()
 		if err := store.Put(ctx, kindSession, "s1", []byte("v1"), time.Minute); err != nil {
@@ -185,6 +206,8 @@ func runStoreContract(t *testing.T, factory storeFactory) {
 		clk := newFakeClock(time.Date(2026, 11, 17, 10, 0, 0, 0, time.UTC))
 		store := factory(t, clk.Now, map[string]int{kindSession: 10})
 		defer store.Close()
+		expectPostgresSamples(t, store, "revoke", 1)
+		expectPostgresSamples(t, store, "is_revoked", 3)
 
 		ctx := context.Background()
 		rev, err := store.IsRevoked(ctx, "jti-1")
@@ -214,6 +237,7 @@ func runStoreContract(t *testing.T, factory storeFactory) {
 		clk := newFakeClock(time.Date(2026, 11, 17, 10, 0, 0, 0, time.UTC))
 		store := factory(t, clk.Now, map[string]int{kindSession: 10})
 		defer store.Close()
+		expectPostgresSamples(t, store, "sweep", 2)
 
 		ctx := context.Background()
 		if err := store.Put(ctx, kindSession, "short", []byte("a"), 10*time.Second); err != nil {
@@ -250,9 +274,11 @@ func runStoreContract(t *testing.T, factory storeFactory) {
 	})
 
 	t.Run("revokeOnce single use expiry and concurrent", func(t *testing.T) {
+		const workers = 8
 		clk := newFakeClock(time.Date(2026, 11, 17, 10, 0, 0, 0, time.UTC))
 		store := factory(t, clk.Now, map[string]int{kindSession: 10})
 		defer store.Close()
+		expectPostgresSamples(t, store, "revoke_once", 3+workers)
 
 		ctx := context.Background()
 		exp := clk.Now().Add(5 * time.Minute)
@@ -279,7 +305,6 @@ func runStoreContract(t *testing.T, factory storeFactory) {
 		}
 
 		// Concurrent RevokeOnce on the same jti: exactly one returns true.
-		const workers = 8
 		var wins atomic.Int32
 		var startWG, doneWG sync.WaitGroup
 		startWG.Add(1)
@@ -310,6 +335,7 @@ func runStoreContract(t *testing.T, factory storeFactory) {
 		clk := newFakeClock(time.Date(2026, 11, 17, 10, 0, 0, 0, time.UTC))
 		store := factory(t, clk.Now, nil)
 		defer store.Close()
+		expectPostgresSamples(t, store, "count_prefix", 2)
 		ctx := context.Background()
 
 		puts := []struct {
@@ -336,6 +362,7 @@ func runStoreContract(t *testing.T, factory storeFactory) {
 		clk := newFakeClock(time.Date(2026, 11, 17, 10, 0, 0, 0, time.UTC))
 		store := factory(t, clk.Now, nil)
 		defer store.Close()
+		expectPostgresSamples(t, store, "incr", 4)
 		ctx := context.Background()
 
 		for want := 1; want <= 3; want++ {
@@ -350,9 +377,11 @@ func runStoreContract(t *testing.T, factory storeFactory) {
 	})
 
 	t.Run("put evict frees a live slot atomically", func(t *testing.T) {
+		const workers = 8
 		clk := newFakeClock(time.Date(2026, 11, 17, 10, 0, 0, 0, time.UTC))
 		store := factory(t, clk.Now, map[string]int{kindDCRClient: 3})
 		defer store.Close()
+		expectPostgresSamples(t, store, "put_evict", 1+workers)
 		ctx := context.Background()
 
 		// An expired row that has not been swept must not be the one evicted:
@@ -384,8 +413,8 @@ func runStoreContract(t *testing.T, factory storeFactory) {
 
 		// Concurrent registrations at cap must all succeed.
 		var wg sync.WaitGroup
-		errs := make(chan error, 8)
-		for i := range 8 {
+		errs := make(chan error, workers)
+		for i := range workers {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
@@ -534,6 +563,7 @@ func runStoreContract(t *testing.T, factory storeFactory) {
 			},
 		}
 
+		expectPostgresSamples(t, store, "compare_and_swap", uint64(len(steps)))
 		for _, tc := range steps {
 			if tc.seed != nil {
 				if err := store.Put(ctx, kind, key, tc.seed, tc.seedTTL); err != nil {
@@ -633,7 +663,7 @@ func openTestPostgresStore(t *testing.T, schemaURL string, now func() time.Time,
 }
 
 func TestStoreContract_Postgres(t *testing.T) {
-	pgURL := testPostgresURL(t)
+	pgURL := pgtest.URL(t)
 
 	runStoreContract(t, func(t *testing.T, now func() time.Time, caps map[string]int) SessionStore {
 		return newTestPostgresStore(t, pgURL, now, caps)

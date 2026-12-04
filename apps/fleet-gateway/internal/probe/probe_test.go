@@ -17,6 +17,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
+
+	"github.com/navikt/copilot/fleet-gateway/internal/metrics"
 	"github.com/navikt/copilot/fleet-gateway/internal/ratelimit"
 	"github.com/navikt/copilot/fleet-gateway/internal/teamtoken"
 )
@@ -194,9 +197,14 @@ const twoTools = `{"tools":[{"name":"search","description":"d","annotations":{"r
 func TestProbeListsTools(t *testing.T) {
 	up := newUpstream(t, twoTools)
 	var targets []string
+	auditOK := metrics.AuditEvents.WithLabelValues("ok")
+	before := testutil.ToFloat64(auditOK)
 	rec := do(newHandler(t, up, opts{targets: &targets}), "tok", okBody)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body)
+	}
+	if got := testutil.ToFloat64(auditOK) - before; got != 1 {
+		t.Errorf("probe audit count delta = %v, want 1", got)
 	}
 	var out struct{ Tools []Tool }
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || len(out.Tools) != 2 || out.Tools[0].Name != "search" {

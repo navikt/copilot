@@ -10,37 +10,42 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/navikt/copilot/fleet-gateway/internal/pgtest"
 )
 
-func testPostgresURL(t *testing.T) string {
-	t.Helper()
-	raw := os.Getenv("FGW_TEST_PG_URL")
-	if raw == "" {
-		if os.Getenv("CI") != "" || os.Getenv("FGW_REQUIRE_PG") == "1" {
-			t.Fatal("FGW_TEST_PG_URL is required in CI or when FGW_REQUIRE_PG=1")
-		}
-		t.Skip("FGW_TEST_PG_URL not set")
-	}
-	return raw
-}
-
-func TestMissingPostgresURLFailsInCI(t *testing.T) {
+func TestMissingPostgresURL(t *testing.T) {
 	binary, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(t.Context(), binary, "-test.run=^TestPostgresStore_FromPGEnv$") //nolint:gosec // current test binary, fixed arguments
-	cmd.Env = append(cmd.Environ(), "CI=true", "FGW_TEST_PG_URL=", "FGW_REQUIRE_PG=")
-	output, err := cmd.CombinedOutput()
-	var exit *exec.ExitError
-	if !errors.As(err, &exit) || exit.ExitCode() != 1 || !strings.Contains(string(output), "FGW_TEST_PG_URL is required in CI") {
-		t.Fatalf("expected the Postgres test to fail for missing FGW_TEST_PG_URL, got %v", err)
+	for _, mode := range []struct{ name, ci, require string }{
+		{name: "CI", ci: "true"},
+		{name: "explicit requirement", require: "1"},
+		{name: "local"},
+	} {
+		t.Run(mode.name, func(t *testing.T) {
+			const targets = "^(TestPostgresStore_FromPGEnv|TestRefreshToken_TwoGatewaysSharedStore_Postgres)$"
+			cmd := exec.CommandContext(t.Context(), binary, "-test.v", "-test.run="+targets) //nolint:gosec // current test binary, fixed arguments
+			cmd.Env = append(cmd.Environ(), "CI="+mode.ci, "FGW_TEST_PG_URL=", "FGW_REQUIRE_PG="+mode.require)
+			output, err := cmd.CombinedOutput()
+			if mode.ci == "" && mode.require == "" {
+				if err != nil || strings.Count(string(output), "FGW_TEST_PG_URL not set") != 2 || strings.Count(string(output), "--- SKIP:") != 2 {
+					t.Fatalf("expected both Postgres tests to skip locally, exit error: %v", err)
+				}
+				return
+			}
+			var exit *exec.ExitError
+			if !errors.As(err, &exit) || exit.ExitCode() != 1 || strings.Count(string(output), "FGW_TEST_PG_URL is required in CI") != 2 {
+				t.Fatalf("expected both Postgres tests to fail for missing FGW_TEST_PG_URL, exit error: %v", err)
+			}
+		})
 	}
 }
 
 // Nais Postgres hands out libpq PG* variables; an empty DATABASE_URL must work from them.
 func TestPostgresStore_FromPGEnv(t *testing.T) {
-	raw := testPostgresURL(t)
+	raw := pgtest.URL(t)
 	u, err := url.Parse(raw)
 	if err != nil {
 		t.Fatal(err)
@@ -62,17 +67,15 @@ func TestPostgresStore_FromPGEnv(t *testing.T) {
 	if s.Pool().Config().ConnConfig.DefaultQueryExecMode.String() == "" {
 		t.Fatal("exec mode unset")
 	}
-	const duration = "fleet_gateway_session_postgres_duration_seconds"
-	put, pop := labelled(duration, "operation", "put"), labelled(duration, "operation", "pop")
-	beforePut, beforePop := put.sampleCount(), pop.sampleCount()
+	expectPostgresSamples(t, s, "ping", 1)
+	if err := s.Ping(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.Put(ctx, kindSession, "env-k", []byte("v"), time.Minute); err != nil {
 		t.Fatal(err)
 	}
 	if v, ok, err := s.Pop(ctx, kindSession, "env-k"); err != nil || !ok || string(v) != "v" {
 		t.Fatalf("pop = %q %v %v", v, ok, err)
-	}
-	if gotPut, gotPop := put.sampleCount(), pop.sampleCount(); gotPut != beforePut+1 || gotPop != beforePop+1 {
-		t.Errorf("Postgres histogram counts put=%d pop=%d, want put=%d pop=%d", gotPut, gotPop, beforePut+1, beforePop+1)
 	}
 }
 

@@ -2,7 +2,6 @@ package main
 
 import (
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -55,7 +54,6 @@ func TestKillSwitch503IsLabelled(t *testing.T) {
 func TestRouteStatusMetrics(t *testing.T) {
 	te := newTestEnv(t)
 	g := te.gw
-	t.Cleanup(func() { metrics.Disabled.Set(0) })
 	g.cfg.GatewayDisabled = true
 	const active, configuredOff, operatorOff = "/mcp/metric/active", "/mcp/metric/config-off", "/mcp/metric/operator-off"
 	g.cfg.DisabledRoutes = map[string]bool{operatorOff: true}
@@ -64,6 +62,11 @@ func TestRouteStatusMetrics(t *testing.T) {
 	g.initMetrics()
 	if got := testutil.ToFloat64(metrics.Disabled); got != 1 {
 		t.Fatalf("global kill switch = %v, want 1", got)
+	}
+	g.cfg.GatewayDisabled = false
+	g.initMetrics()
+	if got := testutil.ToFloat64(metrics.Disabled); got != 0 {
+		t.Errorf("global kill switch = %v, want 0", got)
 	}
 	for path, want := range map[string]float64{active: 1, configuredOff: 0, operatorOff: 0} {
 		m := labelled("fleet_gateway_route_enabled", "route", path).find()
@@ -81,14 +84,8 @@ func TestRouteStatusMetrics(t *testing.T) {
 }
 
 func TestMCPDurationUsesResponseKind(t *testing.T) {
-	te := newTestEnv(t)
-	path := te.gw.cfg.Routes[0].Route
-	token := te.obtainAccessTokenForResource(te.resource)
-	const name = "fleet_gateway_mcp_request_duration_seconds"
-	jsonSeries := labelled(name, "route", path, "kind", "json")
-	sseSeries := labelled(name, "route", path, "kind", "sse")
 	var stream atomic.Bool
-	te.upstreamServer.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	te := newTestEnvWithUpstream(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		if stream.Load() {
 			w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 			_, _ = io.WriteString(w, "data: {}\n\n")
@@ -96,27 +93,40 @@ func TestMCPDurationUsesResponseKind(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{}`)
-	})
-	for _, kind := range []string{"json", "sse"} {
-		beforeJSON, beforeSSE := jsonSeries.sampleCount(), sseSeries.sampleCount()
-		stream.Store(kind == "sse")
-		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
-		req.Header.Set("Authorization", "Bearer "+token)
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Accept", "application/json, text/event-stream")
-		rec := httptest.NewRecorder()
-		te.handler.ServeHTTP(rec, req)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("%s response status = %d, want 200", kind, rec.Code)
-		}
-		if kind == "sse" {
-			beforeSSE++
-		} else {
-			beforeJSON++
-		}
-		if j, s := jsonSeries.sampleCount(), sseSeries.sampleCount(); j != beforeJSON || s != beforeSSE {
-			t.Errorf("%s response: json=%d sse=%d, want json=%d sse=%d", kind, j, s, beforeJSON, beforeSSE)
-		}
+	}))
+	path := te.gw.cfg.Routes[0].Route
+	token := te.obtainAccessTokenForResource(te.resource)
+	const name = "fleet_gateway_mcp_request_duration_seconds"
+	const acceptsSSE = "application/json, text/event-stream"
+	jsonSeries := labelled(name, "route", path, "kind", "json")
+	sseSeries := labelled(name, "route", path, "kind", "sse")
+	for _, tc := range []struct {
+		name, accept, contentType string
+		stream                    bool
+		status                    int
+		jsonDelta, sseDelta       uint64
+	}{
+		{"json", acceptsSSE, "application/json", false, http.StatusOK, 1, 0},
+		{"sse", acceptsSSE, "text/event-stream", true, http.StatusOK, 0, 1},
+		{"unrequested sse", "application/json", "application/json", true, http.StatusBadGateway, 1, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			beforeJSON, beforeSSE := jsonSeries.sampleCount(), sseSeries.sampleCount()
+			stream.Store(tc.stream)
+			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+			req.Header.Set("Authorization", "Bearer "+token)
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Accept", tc.accept)
+			rec := httptest.NewRecorder()
+			te.handler.ServeHTTP(rec, req)
+			if ct := rec.Header().Get("Content-Type"); rec.Code != tc.status || !strings.HasPrefix(ct, tc.contentType) {
+				t.Fatalf("response = %d %q, want %d %q", rec.Code, ct, tc.status, tc.contentType)
+			}
+			j, s := jsonSeries.sampleCount()-beforeJSON, sseSeries.sampleCount()-beforeSSE
+			if j != tc.jsonDelta || s != tc.sseDelta {
+				t.Errorf("histogram deltas: json=%d sse=%d, want json=%d sse=%d", j, s, tc.jsonDelta, tc.sseDelta)
+			}
+		})
 	}
 }
 
@@ -145,18 +155,18 @@ func TestTexasDurationByOutcome(t *testing.T) {
 
 func TestAuditMetricsByOutcome(t *testing.T) {
 	const name = "fleet_gateway_audit_events_total"
-	ok := labelled(name, "outcome", "ok")
+	tokenError := labelled(name, "outcome", "upstream_token_error")
 	status := labelled(name, "outcome", "upstream_status")
-	beforeOK, beforeStatus := testutil.ToFloat64(ok), testutil.ToFloat64(status)
-	audit.Log(slog.LevelInfo, "audit refresh", "ok")
+	beforeTokenError, beforeStatus := testutil.ToFloat64(tokenError), testutil.ToFloat64(status)
+	audit.LogMCP(audit.MCP{Outcome: "upstream_token_error"})
 	for _, outcome := range []string{"upstream_404", "upstream_502"} {
 		audit.LogMCP(audit.MCP{Outcome: outcome})
 		if m := labelled(name, "outcome", outcome).find(); m != nil {
 			t.Errorf("unexpected per-status audit series: %s", outcome)
 		}
 	}
-	if got := testutil.ToFloat64(ok); got != beforeOK+1 {
-		t.Errorf("ok audit count = %v, want %v", got, beforeOK+1)
+	if got := testutil.ToFloat64(tokenError); got != beforeTokenError+1 {
+		t.Errorf("upstream_token_error audit count = %v, want %v", got, beforeTokenError+1)
 	}
 	if got := testutil.ToFloat64(status); got != beforeStatus+2 {
 		t.Errorf("upstream_status audit count = %v, want %v", got, beforeStatus+2)

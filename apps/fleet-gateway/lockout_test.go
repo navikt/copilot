@@ -18,6 +18,7 @@ import (
 
 	"github.com/navikt/copilot/fleet-gateway/internal/metrics"
 	"github.com/navikt/copilot/fleet-gateway/internal/oauth"
+	"github.com/navikt/copilot/fleet-gateway/internal/pgtest"
 	"github.com/navikt/copilot/fleet-gateway/internal/routing"
 )
 
@@ -237,7 +238,7 @@ func TestLockout_MCPSessionUserKeyHashed(t *testing.T) {
 }
 
 func TestLockout_Postgres(t *testing.T) {
-	pgURL := testPostgresURL(t)
+	pgURL := pgtest.URL(t)
 
 	ctx := context.Background()
 	clk := newFakeClock(time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC))
@@ -540,7 +541,7 @@ func parseJSONLogLines(t *testing.T, raw []byte) []map[string]any {
 // Entries queued before a shutdown stay in the Postgres outbox and are logged
 // by the first drain after the restart (#2657).
 func TestLockout_Postgres_OutboxSurvivesRestart(t *testing.T) {
-	pgURL := testPostgresURL(t)
+	pgURL := pgtest.URL(t)
 	ctx := context.Background()
 	clk := newFakeClock(time.Date(2026, 11, 22, 12, 0, 0, 0, time.UTC))
 	kr, err := parseKeyRing("k1:" + testKeyBase64(t, false))
@@ -624,7 +625,12 @@ func TestLockout_DrainAudit(t *testing.T) {
 		t.Fatalf("expected lockOutUser/undoLockout not to log directly, got %s", buf.String())
 	}
 
+	auditOK := metrics.AuditEvents.WithLabelValues("ok")
+	before := testutil.ToFloat64(auditOK)
 	te.gw.drainLockoutAudit(ctx)
+	if got := testutil.ToFloat64(auditOK) - before; got != 2 {
+		t.Errorf("lockout audit count delta = %v, want 2", got)
+	}
 	lines := parseJSONLogLines(t, buf.Bytes())
 	if len(lines) != 2 {
 		t.Fatalf("expected 2 drained audit lines, got %d (%s)", len(lines), buf.String())
@@ -1334,7 +1340,7 @@ func TestLockout_FingerprintAndAudit_Memory(t *testing.T) {
 }
 
 func TestLockout_FingerprintAndAudit_Postgres(t *testing.T) {
-	pgURL := testPostgresURL(t)
+	pgURL := pgtest.URL(t)
 	runLockoutFingerprintAndAuditContract(t, func(t *testing.T, now func() time.Time) SessionStore {
 		t.Helper()
 		kr, err := parseKeyRing("k1:" + testKeyBase64(t, false))
