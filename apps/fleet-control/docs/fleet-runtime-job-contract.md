@@ -91,11 +91,11 @@ The gateway side asks fleet-control which lease a job holds: `GET /internal/v1/r
 | HTTP | Meaning |
 | --- | --- |
 | `400` | `job_id` is not a positive integer or `client_id` is not a lowercase UUID. |
-| `401` | `client_id` is not a live, verified, published agent profile (`UnknownClient`). |
+| `401` | `client_id` is not a live, verified, published agent profile, whatever the job id. A profile revoked or expired at that moment gets this too. |
 | `403` | The caller is not the gateway app. |
-| `404` | No active lease for that job under that profile. Another team or profile, a missing job, an ended or expired lease, a kill or kill switch, a dead profile or grants, a replaced generation and rows without a bound profile all look the same. |
+| `404` | No active lease for that job under that profile. Another team or profile, a missing job, an ended or expired lease, a kill or kill switch, grants that are no longer live, a replaced generation and rows without a bound profile all look the same. |
 
-The lookup is read-only and checks expiry and state in one statement, so a heartbeat cannot interleave. The gateway is trusted to pass the `client_id` of the agent it authenticated.
+The lookup is read-only and reads lease state and expiry in one statement. A `200` means the lease was active at lookup time; a heartbeat, finish or kill can land before the gateway sees the answer. The gateway is trusted to pass the `client_id` of the agent it authenticated.
 
 ## Errors
 

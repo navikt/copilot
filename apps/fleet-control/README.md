@@ -10,6 +10,7 @@ Every `/internal/v1` request needs an Entra app token (client credentials) from 
 | ------------------------------------- | ------------- | ------------ |
 | `GET /internal/v1/snapshots/routes`   | yes           | no           |
 | `GET /internal/v1/snapshots/registry` | no            | yes          |
+| `GET /internal/v1/runtime/leases` (only with `FLEET_LEASE_LOOKUP=on`) | yes | no |
 
 Missing or invalid token, or a user token: 401. Valid app token from another caller: 403. Texas unreachable or failing: 503. None of them return data.
 
