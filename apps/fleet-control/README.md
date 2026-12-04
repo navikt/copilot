@@ -219,7 +219,7 @@ Severity warning. No successful snapshot build of one kind for 10 minutes (`flee
 
 ### Legacy agent profiles (no alert)
 
-`fleet_control_legacy_agent_profiles{identity_cluster}` (#3320) counts agent profile generations whose `spec.identity.cluster` differs from this cluster. Labels are `dev-gcp`, `prod-gcp`, `missing` and `other`; all four are always present. It is set at startup and every 5 minutes, and keeps the last value when a count fails. No alert.
+`fleet_control_legacy_agent_profiles{identity_cluster}` (#3320) counts agent profiles whose newest unrevoked generation has a `spec.identity.cluster` that differs from this cluster. Labels are `dev-gcp`, `prod-gcp`, `missing` and `other`; all four are present after the first successful count. It is set at startup and every 5 minutes, and keeps the last value when a count fails. No alert.
 
 ## Backup and restore
 

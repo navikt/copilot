@@ -12,13 +12,15 @@ import (
 // cluster string is user input, so anything else folds into "other".
 var identityClusters = []string{"dev-gcp", "prod-gcp", "missing", "other"}
 
-// LegacyProfileClusters counts agent profile generations whose
-// spec.identity.cluster is not own, by identity cluster (see identityClusters).
-// Every label is present, with 0 when none match.
+// LegacyProfileClusters counts agent profiles whose newest, unrevoked
+// generation has a spec.identity.cluster other than own, by identity cluster
+// (see identityClusters). Every label is present, with 0 when none match.
 func (d *DB) LegacyProfileClusters(ctx context.Context, own string) (map[string]int, error) {
-	rows, err := d.pool.Query(ctx, `SELECT CASE WHEN c IS NULL OR c = '' THEN 'missing' WHEN c IN ('dev-gcp', 'prod-gcp') THEN c ELSE 'other' END, count(*)
-		FROM (SELECT spec->'identity'->>'cluster' AS c FROM agent_profile_generations) g
-		WHERE c IS DISTINCT FROM $1 GROUP BY 1`, own)
+	rows, err := d.pool.Query(ctx, `SELECT CASE WHEN c IS NULL THEN 'missing' WHEN c IN ('dev-gcp', 'prod-gcp') THEN c ELSE 'other' END, count(*)
+		FROM (SELECT NULLIF(spec->'identity'->>'cluster', '') AS c FROM (
+			SELECT DISTINCT ON (namespace, name) spec, revoked_at FROM agent_profile_generations ORDER BY namespace, name, generation DESC
+		) newest WHERE revoked_at IS NULL) g
+		WHERE c IS DISTINCT FROM NULLIF($1::text, '') GROUP BY 1`, own)
 	if err != nil {
 		return nil, err
 	}
@@ -35,7 +37,10 @@ func (d *DB) LegacyProfileClusters(ctx context.Context, own string) (map[string]
 		}
 		counts[c] = n
 	}
-	return counts, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return counts, nil
 }
 
 // legacyProfileLoop sets the gauge now and every interval until ctx ends. A
@@ -49,9 +54,10 @@ func legacyProfileLoop(ctx context.Context, d *DB, own string, interval time.Dur
 		cancel()
 		if err != nil {
 			slog.Error("legacy profile count failed", "error", err)
-		}
-		for c, n := range counts {
-			metrics.LegacyProfiles.WithLabelValues(c).Set(float64(n))
+		} else {
+			for c, n := range counts {
+				metrics.LegacyProfiles.WithLabelValues(c).Set(float64(n))
+			}
 		}
 		select {
 		case <-ctx.Done():
