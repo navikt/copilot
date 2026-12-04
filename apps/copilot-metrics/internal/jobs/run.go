@@ -113,9 +113,9 @@ func Run() {
 			slog.Error("Failed to create billing source client")
 			exit(1)
 		}
-		for _, ensure := range []func(context.Context) error{bq.EnsureUserBillingTableExists, bq.EnsureUserBillingRunsTableExists, bq.EnsureUserMetricsTableExists, bq.EnsureUserTeamsTableExists, bq.EnsureBillingUsageDailyModelTableExists} {
+		for _, ensure := range []func(context.Context) error{bq.EnsureUserBillingTableAndViewExist, bq.EnsureUserBillingRunsTableExists, bq.EnsureUserMetricsTableExists, bq.EnsureUserTeamsTableExists, bq.EnsureBillingUsageDailyModelTableExists} {
 			if err := ensure(ctx); err != nil {
-				slog.Error("Failed to prepare billing sync tables")
+				slog.Error("Failed to prepare billing sync storage", "error", err)
 				exit(1)
 			}
 		}
@@ -179,8 +179,8 @@ func Run() {
 			exit(1)
 		}
 		defer func() { _ = bq.Close() }()
-		if err := bq.EnsureUserBillingTableExists(ctx); err != nil {
-			slog.Error("Failed to ensure user billing table", "error", err)
+		if err := bq.EnsureUserBillingTableAndViewExist(ctx); err != nil {
+			slog.Error("Failed to ensure user billing table and view", "error", err)
 			exit(1)
 		}
 		if err := bq.EnsureUserBillingRunsTableExists(ctx); err != nil {

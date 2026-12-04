@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/navikt/copilot/apps/copilot-survey/internal/survey"
 )
 
@@ -26,6 +27,14 @@ func (s *Store) Hidden(ctx context.Context, surveyID string) (map[string]bool, e
 
 // Hide hides a text in a survey field, by its hash.
 func (s *Store) Hide(ctx context.Context, surveyID, field, hash string) error {
-	_, err := s.Pool.Exec(ctx, `INSERT INTO survey_freetext_hidden (survey_id, field, text_hash) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`, surveyID, field, hash)
-	return err
+	// An admin may have read the answers just before purge removed them.
+	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('survey_results:' || $1))`, surveyID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO survey_freetext_hidden (survey_id, field, text_hash)
+			SELECT $1::text, $2, $3 WHERE EXISTS (SELECT 1 FROM survey_answers WHERE survey_id = $1)
+			ON CONFLICT DO NOTHING`, surveyID, field, hash)
+		return err
+	})
 }
