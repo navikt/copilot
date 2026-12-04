@@ -1,0 +1,95 @@
+*** Begin Patch
+*** Update File: workspace/src/main/kotlin/no/nav/benchmark/StockStore.kt
+@@
+ package no.nav.benchmark
++
++import java.time.Instant
+@@
+ data class DeadLetter(val event: StockAdjusted, val attempts: Int, val reason: String)
++internal data class PendingRetry(val event: StockAdjusted, val attempts: Int, val dueAt: Instant)
+@@
+     private var deadLetters = mutableMapOf<String, DeadLetter>()
++    private var retries = mutableMapOf<String, PendingRetry>()
+@@
+-        val tx = Transaction(stock.toMutableMap(), outbox.toMutableList(), deadLetters.toMutableMap())
++        val tx = Transaction(
++            stock.toMutableMap(), outbox.toMutableList(), deadLetters.toMutableMap(),
++            retries.toMutableMap(),
++        )
+         val result = tx.block()
+         stock = tx.stock
+         outbox = tx.outbox
+         deadLetters = tx.deadLetters
++        retries = tx.retries
+         return result
+@@
+         internal val deadLetters: MutableMap<String, DeadLetter>,
++        internal val retries: MutableMap<String, PendingRetry>,
+*** Update File: workspace/src/main/kotlin/no/nav/benchmark/StockConsumer.kt
+@@
++import java.time.Duration
+ import java.time.Instant
+@@
++private val retryDelays = listOf(1L, 2L, 4L)
++
+ sealed interface Delivery {
+     data object Acknowledge : Delivery
+-    data object Rejected : Delivery
++    data class Retry(val afterSeconds: Long) : Delivery
+ }
+@@
+     fun consume(event: StockAdjusted): Delivery = store.transaction {
+-        if (adjust(event) == null) Delivery.Rejected else Delivery.Acknowledge
++        if (outbox.any { it.eventId == event.id } || event.id in deadLetters) return@transaction Delivery.Acknowledge
++
++        val timestamp = now()
++        val pending = retries[event.id]
++        if (pending != null && timestamp.isBefore(pending.dueAt)) {
++            val remaining = Duration.between(timestamp, pending.dueAt)
++            return@transaction Delivery.Retry(remaining.seconds + if (remaining.nano == 0) 0 else 1)
++        }
++
++        val original = pending?.event ?: event
++        val quantity = adjust(original)
++        if (quantity != null) {
++            append(OutboxRow(event.id, original.sku, quantity))
++            retries.remove(event.id)
++            return@transaction Delivery.Acknowledge
++        }
++
++        val attempts = (pending?.attempts ?: 0) + 1
++        val delay = retryDelays.getOrNull(attempts - 1)
++        if (delay == null) {
++            deadLetter(DeadLetter(original, attempts, "inventory-unavailable"))
++            retries.remove(event.id)
++            Delivery.Acknowledge
++        } else {
++            retries[event.id] = PendingRetry(original, attempts, timestamp.plusSeconds(delay))
++            Delivery.Retry(delay)
++        }
+     }
+ }
+*** Update File: workspace/src/main/kotlin/no/nav/benchmark/StockRoutes.kt
+@@
++import io.ktor.http.HttpHeaders
+ import io.ktor.http.HttpStatusCode
+ import io.ktor.server.application.Application
++import io.ktor.server.response.header
+ import io.ktor.server.response.respond
+@@
+-            when (consumer.consume(StockAdjusted(id, sku, delta))) {
++            val delivery = try {
++                consumer.consume(StockAdjusted(id, sku, delta))
++            } catch (_: OutboxUnavailable) {
++                call.respond(HttpStatusCode.ServiceUnavailable)
++                return@post
++            }
++            when (delivery) {
+                 Delivery.Acknowledge -> call.respond(HttpStatusCode.NoContent)
+-                Delivery.Rejected -> call.respond(HttpStatusCode.Conflict)
++                is Delivery.Retry -> {
++                    call.response.header(HttpHeaders.RetryAfter, delivery.afterSeconds.toString())
++                    call.respond(HttpStatusCode.ServiceUnavailable)
++                }
+             }
+*** End Patch
