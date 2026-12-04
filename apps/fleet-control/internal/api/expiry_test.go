@@ -145,14 +145,15 @@ func TestRealPostgresProfileGrantLapsedOncePerGrant(t *testing.T) {
 	e.publish("copilot", "dolly", "C222222", "A111111", "hent")
 	e.publish("team-b", "kodeverk", "B444444", "B555555", "lookup")
 	e.publish("team-a", "docs", "A222222", "A111111", "read")
+	e.publish("team-a", "wiki", "A222222", "A111111", "read")
 	base := nsBase + "aksel-studio/agentprofiles"
-	owner := map[string]string{"copilot/dolly": "C222222", "team-b/kodeverk": "B444444", "team-a/docs": "A222222"}
-	p := decodeProfile(t, e.want(201, "POST", base, person("A111111"), profileJSON("aksel-studio", "lapse", "", "copilot/dolly=hent", "team-b/kodeverk=lookup", "team-a/docs=read")))
+	owner := map[string]string{"copilot/dolly": "C222222", "team-b/kodeverk": "B444444", "team-a/docs": "A222222", "team-a/wiki": "A222222"}
+	p := decodeProfile(t, e.want(201, "POST", base, person("A111111"), profileJSON("aksel-studio", "lapse", "", "copilot/dolly=hent", "team-b/kodeverk=lookup", "team-a/docs=read", "team-a/wiki=read")))
 	h := map[string]string{}
 	for _, g := range p.Status.Grants {
 		h[g.ServerRef.key()] = g.ContentHash
 	}
-	for _, s := range []string{"team-b/kodeverk", "team-a/docs"} {
+	for _, s := range []string{"team-b/kodeverk", "team-a/docs", "team-a/wiki"} {
 		e.want(200, "POST", base+"/lapse/approval", person(owner[s]), grantBody(1, s, h[s]))
 	}
 	if _, err := e.db.pool.Exec(t.Context(), `UPDATE agent_profile_grants SET revoked_at = now() WHERE name = 'lapse' AND server = 'team-a/docs'`); err != nil {
@@ -168,7 +169,7 @@ func TestRealPostgresProfileGrantLapsedOncePerGrant(t *testing.T) {
 		}
 		return got
 	}
-	want := "team-b/kodeverk=" + h["team-b/kodeverk"]
+	want := "team-a/wiki=" + h["team-a/wiki"] + ",team-b/kodeverk=" + h["team-b/kodeverk"]
 	e.wantReason(410, ReasonExpired, "POST", base+"/lapse/approval", person(owner["copilot/dolly"]), grantBody(1, "copilot/dolly", h["copilot/dolly"]))
 	if got := lapsed(); got != want {
 		t.Fatalf("after expiry: want %q, got %q", want, got)
