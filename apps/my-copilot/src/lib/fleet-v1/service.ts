@@ -1,5 +1,12 @@
 import { exchangeTokenForAudience } from "@/lib/backend-api";
-import { API, FleetControlError, fleetStatusError, type MCPServer, type RegistryEntry } from "@/lib/fleet-control";
+import {
+  API,
+  FleetControlError,
+  fleetStatusError,
+  type MCPServer,
+  type RegistryEntry,
+  type TeamApp,
+} from "@/lib/fleet-control";
 import { isName, isSameOrigin } from "@/lib/fleet-names";
 import { isRegistryOnly, mergeHeld, newLoopback } from "@/lib/fleet-wizard";
 import { BodyTooLarge, MAX_BODY_BYTES, readCapped } from "@/lib/read-capped";
@@ -56,7 +63,12 @@ type Mutation = {
 class ReplayMiss extends Error {}
 type Call = (path: string, write?: Mutation) => Promise<unknown>;
 
-async function dispatch<T>(ctx: Context, env: Environment, write: boolean, run: (call: Call) => Promise<T>) {
+async function dispatch<T>(
+  ctx: Pick<Context, "token" | "localUrl">,
+  env: Environment,
+  write: boolean,
+  run: (call: Call) => Promise<T>
+) {
   const { url, audience, unauthenticated, remote } = targetFor(env, ctx.localUrl);
   const deadline = new AbortController();
   const { signal } = deadline;
@@ -377,6 +389,20 @@ async function write(request: Request, ctx: Context, resource?: { team: string; 
         writeOutcomeUnknown
       )
     );
+  });
+}
+
+export async function readTeamApps(environment: Environment, team: string): Promise<TeamApp[]> {
+  const localUrl = process.env.FLEET_CONTROL_URL;
+  if (!localUrl || !validName(team)) throw unavailable();
+  const { token } = await identity();
+  return dispatch({ token, localUrl }, environment, false, async (call) => {
+    const list = await call(`${API}/namespaces/${team}/apps`);
+    if (!jsonObject(list) || !Array.isArray(list.items)) throw unavailable();
+    return list.items.map((item: unknown) => {
+      if (!jsonObject(item) || !validName(item.name) || typeof item.environment !== "string") throw unavailable();
+      return { name: item.name, environment: item.environment };
+    });
   });
 }
 

@@ -56,7 +56,10 @@ export function AppField({ s, set, errors, apps }: FieldProps & { apps: TeamApp[
   // Same name in several environments is one app: upstream names the app, the cluster is Fleet's.
   const options = apps
     ? Object.entries(
-        apps.reduce<Record<string, string[]>>((m, a) => ({ ...m, [a.name]: [...(m[a.name] ?? []), a.environment] }), {})
+        apps.reduce<Record<string, string[]>>(
+          (m, a) => ({ ...m, [a.name]: [...(Object.hasOwn(m, a.name) ? m[a.name] : []), a.environment] }),
+          {}
+        )
       )
     : null;
   const pick = (app: string) => set({ app, url: app ? `http://${app}.${s.team}/mcp` : "" });

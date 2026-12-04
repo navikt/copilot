@@ -47,6 +47,10 @@ function controller(env: Environment) {
     mode: "ok" as Mode,
     teams: ["team-a"],
     servers: [makeServer(env), makeServer(env, "zzz")],
+    apps: {
+      items: [{ name: `${env}-app`, environment: env }] as unknown,
+      mode: undefined as Mode | "bad-json" | undefined,
+    },
     idem: new Map<string, { hash: string | null; result: unknown; status: number }>(),
   };
 }
@@ -96,7 +100,10 @@ export function fakeFleetV1Backends(cluster: Environment) {
       calls.push({ url: url.href, authorization, method, init });
       const backend = url.origin === localHost ? local : url.origin === devHost ? remote : undefined;
       if (!backend) throw new Error("unexpected host");
-      const { env, mode, servers, teams } = backend;
+      const { env, servers, teams, apps } = backend;
+      const appTeam = method === "GET" && /\/namespaces\/([^/]+)\/apps$/.exec(url.pathname)?.[1];
+      const mode = (appTeam && apps.mode) || backend.mode;
+      const answer = appTeam ? { items: apps.items } : servers[0];
       if (url.pathname.endsWith("/whoami")) return Response.json({ name: "A123456", teams });
       const status = (reason: string, status: number, field?: string) =>
         Response.json(
@@ -110,29 +117,40 @@ export function fakeFleetV1Backends(cluster: Environment) {
         );
       if (mode === "down") throw new TypeError("connection refused");
       if (mode === "slow") await sleep(fake.responseDelay, init?.signal);
+      if (appTeam && (mode === "403" || mode === "404")) return Response.json(answer, { status: Number(mode) });
       if (mode === "403") return status("NotServerOwnerTeam", 403);
       if (mode === "receiver-off") return status("UnknownClient", 403);
       if (mode === "404") return status("NotFound", 404);
       if (mode === "unknown") return status("FutureReason", 409);
       if (mode === "redirect") {
         if (init?.redirect === "error") throw new TypeError("redirect refused");
-        return Response.json(servers[0]);
+        return Response.json(answer);
       }
       if (mode === "slow-body")
         return new Response(
           new ReadableStream({
             async start(stream) {
               await sleep(fake.responseDelay, init?.signal);
-              stream.enqueue(Buffer.from(JSON.stringify(servers[0])));
+              stream.enqueue(Buffer.from(JSON.stringify(answer)));
               stream.close();
             },
           })
         );
       if (mode === "oversize") {
-        const large = { ...servers[0], spec: { readme: "x".repeat(1 << 20) } };
-        return new Response(JSON.stringify(url.pathname.endsWith("/mcpservers") ? { items: [large] } : large), {
+        const padding = "x".repeat(1 << 20);
+        const large = { ...servers[0], spec: { readme: padding } };
+        const payload = appTeam
+          ? { items: [{ name: `${env}-app`, environment: env, padding }] }
+          : url.pathname.endsWith("/mcpservers")
+            ? { items: [large] }
+            : large;
+        return new Response(JSON.stringify(payload), {
           headers: { "content-length": "1" },
         });
+      }
+      if (appTeam) {
+        if (!teams.includes(appTeam)) return status("NotFound", 404);
+        return mode === "bad-json" ? new Response("{") : Response.json(answer);
       }
       if (method !== "GET") {
         const sent = new Headers(init?.headers);

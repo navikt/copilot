@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import type { MCPServer } from "@/lib/fleet-control";
 import { localEnvironment, type Environment } from "./env";
-import { fleetV1 } from "./service";
+import { fleetV1, readTeamApps } from "./service";
 
 export type EnvironmentServer =
   { state: "ok"; server: MCPServer; precondition?: string } | { state: "notFound" } | { state: "unavailable" };
@@ -9,6 +9,10 @@ export type EnvironmentServer =
 const unavailable = { state: "unavailable" } as const;
 const strings = (v: unknown) => v === undefined || (Array.isArray(v) && v.every((x) => typeof x === "string"));
 const object = (v: unknown) => v === undefined || (!!v && typeof v === "object" && !Array.isArray(v));
+
+export function loadEnvironmentApps(env: Environment, team: string) {
+  return readTeamApps(env, team).catch(() => null);
+}
 
 /** The spec fields the page and the edit form read; a mixed-version controller must not crash the render. */
 const text = (v: unknown) => v === undefined || typeof v === "string";

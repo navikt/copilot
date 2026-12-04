@@ -220,14 +220,15 @@ describe("the stacked server page", () => {
     expect(screen.getByRole("region", { name: "Prod" })).toHaveTextContent("ga ikke mer tilgang");
   });
 
-  it("hands client components only strings, never a function", async () => {
+  it("hands client components data without function props", async () => {
     setup("prod-gcp", "true");
+    Object.assign(fake.remote.servers[0].spec, { upstream: { url: "http://svc.team-a/mcp" } });
     const trees = [
       ServerEnvironments({ team: "team-a", name: "svc" }),
       await EnvironmentSection({ env: "prod-gcp", team: "team-a", name: "svc" }),
       await EditServerPage({
         params: Promise.resolve({ namespace: "team-a", name: "svc" }),
-        searchParams: Promise.resolve({ miljo: "prod-gcp" }),
+        searchParams: Promise.resolve({ miljo: "dev-gcp" }),
       }),
     ];
     const fns = trees.flatMap((t) =>
@@ -249,12 +250,74 @@ describe("the edit page in an environment", () => {
       params: Promise.resolve({ namespace: "team-a", name: "svc" }),
       searchParams: Promise.resolve({ miljo }),
     });
+  const enablePicker = () => {
+    for (const backend of [fake.local, fake.remote]) {
+      Object.assign(backend.servers[0].spec, { upstream: { url: "http://svc.team-a/mcp" } });
+    }
+  };
+  const appLabel = "Nais-appen som kjører MCP-serveren";
 
   it("edits dev through /api/fleet/v1 when the switch is on, and says which environment", async () => {
     setup("prod-gcp", "true");
     render(await page("dev-gcp"));
     expect(screen.getByText("Dev", { selector: "strong" })).toBeInTheDocument();
     expect(fake.calls.some((c) => c.url.startsWith(devHost))).toBe(true);
+  });
+
+  it("offers only the dev controller's apps in the dev edit form", async () => {
+    setup("prod-gcp", "true");
+    enablePicker();
+    render(await page("dev-gcp"));
+    expect(screen.getByRole("combobox", { name: appLabel })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "dev-gcp-app (dev-gcp)" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "prod-gcp-app (prod-gcp)" })).toBeNull();
+  });
+
+  it.each([undefined, "prod-gcp"])("keeps the local picker with miljo=%s", async (miljo) => {
+    setup("prod-gcp", "false");
+    enablePicker();
+    fake.local.apps.items = [
+      { name: "app", environment: "dev-gcp" },
+      { name: "app", environment: "prod-gcp" },
+    ];
+    render(await page(miljo));
+    expect(screen.getByRole("option", { name: "app (dev-gcp, prod-gcp)" })).toBeInTheDocument();
+    expect(fake.calls.every((c) => c.url.startsWith(localHost))).toBe(true);
+  });
+
+  it("offers an app named constructor without crashing the form", async () => {
+    setup("prod-gcp", "true");
+    enablePicker();
+    fake.remote.apps.items = [{ name: "constructor", environment: "dev-gcp" }];
+    render(await page("dev-gcp"));
+    expect(screen.getByRole("option", { name: "constructor (dev-gcp)" })).toBeInTheDocument();
+  });
+
+  it.each(["down", "slow"] as const)("keeps manual entry when the dev app endpoint is %s", async (mode) => {
+    setup("prod-gcp", "true");
+    enablePicker();
+    vi.useFakeTimers();
+    fake.remote.apps.mode = mode;
+    const pending = page("dev-gcp");
+    await vi.advanceTimersByTimeAsync(2000);
+    render(await pending);
+    expect(screen.getByRole("textbox", { name: appLabel })).toBeInTheDocument();
+    expect(screen.getByText("Vi fikk ikke hentet appene fra Nais. Skriv navnet på appen selv.")).toBeInTheDocument();
+  });
+
+  it("keeps manual entry when the app list has a malformed item", async () => {
+    setup("prod-gcp", "false");
+    enablePicker();
+    fake.local.apps.items = [{ name: "app", environment: "prod-gcp" }, { name: "other-app" }];
+    render(await page("prod-gcp"));
+    expect(screen.getByRole("textbox", { name: appLabel })).toBeInTheDocument();
+    expect(screen.getByText("Vi fikk ikke hentet appene fra Nais. Skriv navnet på appen selv.")).toBeInTheDocument();
+  });
+
+  it("does not load apps for a server that only has a registry entry", async () => {
+    setup("prod-gcp", "true");
+    await page("dev-gcp");
+    expect(fake.calls.some((c) => c.url.endsWith("/apps"))).toBe(false);
   });
 
   it.each([

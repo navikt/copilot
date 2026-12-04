@@ -7,6 +7,8 @@ import { GET as detail, PUT as replace } from "@/app/api/fleet/v1/mcpservers/[te
 import { MAX_BODY_BYTES } from "@/lib/read-capped";
 import { audience, devHost, fakeFleetV1Backends, localHost, privateText, texas } from "@/test/fake-fleet-v1-backends";
 import { proxy } from "@/proxy";
+import { loadEnvironmentApps } from "./page";
+import { readTeamApps } from "./service";
 
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ Authorization: "Bearer user-token" }) }));
 
@@ -835,6 +837,91 @@ describe.each(["prod-gcp", "dev-gcp"] as const)("with %s local", (cluster) => {
   });
 
   if (cluster === "prod-gcp") {
+    describe("the team app picker", () => {
+      const load = () => loadEnvironmentApps("dev-gcp", "team-a");
+
+      it("sends the dev OBO token only to the dev app endpoint and returns only picker fields", async () => {
+        fake.remote.apps.items = [{ name: "dev-app", environment: "dev-gcp", extra: privateText }];
+        expect(await load()).toStrictEqual([{ name: "dev-app", environment: "dev-gcp" }]);
+        expect(fake.exchanges).toEqual([audience("dev-gcp")]);
+        expect(fake.calls).toEqual([
+          expect.objectContaining({
+            url: `${devHost}/apis/fleet.nav.no/v1alpha1/namespaces/team-a/apps`,
+            method: "GET",
+            authorization: `Bearer ${audience("dev-gcp")}`,
+          }),
+        ]);
+      });
+
+      it("does not exchange or call dev with the switch off", async () => {
+        vi.stubEnv("FLEET_DEV_API_ENABLED", "false");
+        expect(await load()).toBeNull();
+        expect(fake.exchanges).toEqual([]);
+        expect(fake.calls).toEqual([]);
+      });
+
+      it("rejects an invalid namespace before exchanging or calling", async () => {
+        expect(await loadEnvironmentApps("dev-gcp", "../team-a")).toBeNull();
+        expect(fake.exchanges).toEqual([]);
+        expect(fake.calls).toEqual([]);
+      });
+
+      it.each(["403", "redirect", "oversize", "bad-json"] as const)(
+        "makes an app read unavailable on %s",
+        async (mode) => {
+          fake.remote.apps.mode = mode;
+          expect(await load()).toBeNull();
+          expect(fake.calls).toHaveLength(1);
+        }
+      );
+
+      it("returns apps from multiple environments", async () => {
+        const apps = [
+          { name: "app", environment: "dev-gcp" },
+          { name: "app", environment: "prod-gcp" },
+        ];
+        fake.remote.apps.items = apps;
+        expect(await load()).toStrictEqual(apps);
+      });
+
+      it.each([
+        ["non-array items", {}],
+        ["a non-object item", [null]],
+        ["a missing name", [{ environment: "dev-gcp" }]],
+        ["a non-string name", [{ name: 7, environment: "dev-gcp" }]],
+        ["an invalid name", [{ name: "Bad/App", environment: "dev-gcp" }]],
+        ["a missing environment", [{ name: "app" }]],
+        ["a non-string environment", [{ name: "app", environment: 7 }]],
+      ])("rejects %s", async (_, items) => {
+        fake.remote.apps.items = items;
+        await expect(readTeamApps("dev-gcp", "team-a")).rejects.toMatchObject({
+          status: 503,
+          code: "dependency_unavailable",
+        });
+      });
+
+      it("keeps a successful empty list distinct from 404", async () => {
+        fake.remote.apps.items = [];
+        expect(await load()).toStrictEqual([]);
+        fake.remote.apps.mode = "404";
+        expect(await load()).toBeNull();
+      });
+
+      it("counts time spent exchanging the token against the remote app body deadline", async () => {
+        vi.useFakeTimers();
+        fake.exchangeDelay = 1200;
+        fake.responseDelay = 1200;
+        fake.remote.apps.mode = "slow-body";
+        const pending = load();
+        await vi.advanceTimersByTimeAsync(1999);
+        const signal = fake.calls[0].init?.signal;
+        expect(signal?.aborted).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(signal?.aborted).toBe(true);
+        expect(await pending).toBeNull();
+      });
+    });
+
     it("reports unavailable when the caller switch is on but the dev receiver denies POST", async () => {
       fake.remote.mode = "receiver-off";
       const request = mutation("POST", { environment: "dev-gcp", team: "team-a", name: "new", spec });
