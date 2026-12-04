@@ -327,6 +327,13 @@ func TestReasonMapCoversReasonsJSON(t *testing.T) {
 	}
 }
 
+func TestMapReasonUnknownClient(t *testing.T) {
+	got := MapReason("UnknownClient")
+	if got.Status != 503 || got.Code != "dependency_unavailable" || len(got.Causes) != 0 {
+		t.Fatalf("UnknownClient mapped to %+v, want 503 dependency_unavailable with no causes", got)
+	}
+}
+
 func item(e Env, n int) Item { return Item{e, json.RawMessage(strings.Repeat("x", n))} }
 
 func TestEnvelope(t *testing.T) {

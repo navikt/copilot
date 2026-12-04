@@ -6,6 +6,7 @@ import {
   mergeHeld,
   isRegistryOnly,
   mergeDiscovered,
+  newLoopback,
   specChanges,
   toRegistry,
   toRegistryOnlySpec,
@@ -15,6 +16,18 @@ import {
   validateStep,
   type WizardState,
 } from "./fleet-wizard";
+
+describe("newLoopback", () => {
+  it.each([
+    ["localhost.", true],
+    ["LOCALHOST.", true],
+    ["127.0.0.1.", true],
+    ["[::1]", true],
+    ["localhost..", false],
+  ])("classifies %s as a new loopback: %s", (hostname, expected) => {
+    expect(newLoopback({ remotes: [{ url: `http://${hostname}/mcp` }] }, undefined)).toBe(expected);
+  });
+});
 
 describe("registry-only servers", () => {
   const address = { type: "sse", url: "https://mcp.figma.com/mcp" };

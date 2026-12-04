@@ -104,9 +104,9 @@ export const newLoopback = (entry: RegistryEntry | null | undefined, held: Regis
   !!entry?.remotes?.some(({ url }) => {
     if (!url || !/^http:/i.test(url) || held?.remotes?.some((remote) => remote.url === url)) return false;
     const parsed = URL.parse(url);
-    return (
-      !!parsed && (LOOPBACK.test(parsed.hostname) || /^\[::ffff:7f[\da-f]{2}:[\da-f]{1,4}\]$/.test(parsed.hostname))
-    );
+    if (!parsed) return false;
+    const hostname = parsed.hostname.toLowerCase().replace(/\.$/, "");
+    return LOOPBACK.test(hostname) || /^\[::ffff:7f[\da-f]{2}:[\da-f]{1,4}\]$/.test(hostname);
   });
 
 /** An extra address: https, or plain http to loopback for a local IDE server, as fleet-control allows. */

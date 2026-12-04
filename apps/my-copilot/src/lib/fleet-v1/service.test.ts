@@ -500,26 +500,27 @@ describe.each(["prod-gcp", "dev-gcp"] as const)("with %s local", (cluster) => {
   });
 
   describe.each(["POST", "PUT"] as const)("loopback remotes on %s", (method) => {
-    it.each([{ tools: undefined }, { tools: [] }])(
-      "rejects a new loopback without declared tools (%j) before writing",
-      async ({ tools }) => {
-        const precondition = method === "PUT" ? await handle() : undefined;
-        fake.calls.length = 0;
-        const request = mutation(method, {
-          environment: cluster,
-          team: "team-a",
-          name: "svc",
-          precondition,
-          spec: { ...spec, tools, registry: { remotes: [loopback] } },
-        });
-        const response = method === "PUT" ? await replace(request, context()) : await create(request);
-        expect(response.status).toBe(422);
-        expect(await response.json()).toEqual({
-          error: { code: "invalid_spec", causes: [{ field: "spec.registry.remotes", code: "invalid_spec" }] },
-        });
-        expect(fake.calls.map((call) => call.method)).toEqual(method === "PUT" ? ["GET"] : []);
-      }
-    );
+    it.each([
+      { url: loopback.url, tools: undefined },
+      { url: loopback.url, tools: [] },
+      { url: "http://localhost./mcp", tools: [] },
+    ])("rejects a new loopback without declared tools (%j) before writing", async ({ url, tools }) => {
+      const precondition = method === "PUT" ? await handle() : undefined;
+      fake.calls.length = 0;
+      const request = mutation(method, {
+        environment: cluster,
+        team: "team-a",
+        name: "svc",
+        precondition,
+        spec: { ...spec, tools, registry: { remotes: [{ ...loopback, url }] } },
+      });
+      const response = method === "PUT" ? await replace(request, context()) : await create(request);
+      expect(response.status).toBe(422);
+      expect(await response.json()).toEqual({
+        error: { code: "invalid_spec", causes: [{ field: "spec.registry.remotes", code: "invalid_spec" }] },
+      });
+      expect(fake.calls.map((call) => call.method)).toEqual(method === "PUT" ? ["GET"] : []);
+    });
 
     it("allows a new loopback with declared tools", async () => {
       const precondition = method === "PUT" ? await handle() : undefined;
