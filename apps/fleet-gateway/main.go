@@ -419,6 +419,19 @@ func (g *Gateway) loggingMiddleware(next http.Handler) http.Handler {
 	})
 }
 
+func (g *Gateway) initMetrics() {
+	rt := g.table()
+	disabled := 0.0
+	if g.cfg.GatewayDisabled {
+		disabled = 1
+	}
+	metrics.Disabled.Set(disabled)
+	metrics.RoutesLoaded.Set(float64(len(rt.Routes)))
+	metrics.SetRouteStatus(rt, nil, g.cfg.DisabledRoutes)
+	metrics.Init(rt.Routes)
+	metrics.SetRoutesSource(g.cfg.RoutesSource)
+}
+
 func sanitizeLogValue(s string) string { return audit.Sanitize(s) }
 
 const serverReadTimeout = 10 * time.Second
@@ -498,7 +511,7 @@ func main() {
 	defer stop()
 
 	gw.startSweeper(ctx, defaultSweepInterval)
-	metrics.RoutesLoaded.Set(float64(len(gw.table().Routes)))
+	gw.initMetrics()
 	gw.startRouteSync(ctx, fleetControlSyncInterval)
 	gw.startShadowSync(ctx, fleetControlSyncInterval)
 
@@ -525,8 +538,6 @@ func main() {
 		"routes_source", cfg.RoutesSource,
 	)
 
-	metrics.Init(gw.table().Routes)
-	metrics.SetRoutesSource(cfg.RoutesSource)
 	metrics := metrics.Server(":" + config.Get("METRICS_PORT", "9090"))
 	go func() {
 		if err := metrics.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {

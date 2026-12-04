@@ -6,26 +6,20 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"net/url"
-	"os"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/navikt/copilot/fleet-gateway/internal/pgtest"
 )
 
 // pgTestURL returns a DSN scoped to a fresh schema. CI sets FGW_TEST_PG_URL
 // (see .github/workflows/fleet-gateway.yaml); locally the tests skip without it.
 func pgTestURL(t *testing.T) (string, *pgxpool.Pool) {
 	t.Helper()
-	raw := os.Getenv("FGW_TEST_PG_URL")
-	if raw == "" {
-		// The Postgres CI job sets FGW_REQUIRE_PG, so losing the URL there fails instead of passing green.
-		if os.Getenv("FGW_REQUIRE_PG") == "1" {
-			t.Fatal("FGW_TEST_PG_URL is empty but FGW_REQUIRE_PG=1")
-		}
-		t.Skip("FGW_TEST_PG_URL not set")
-	}
+	raw := pgtest.URL(t)
 	ctx := context.Background()
 	var b [6]byte
 	_, _ = rand.Read(b[:])

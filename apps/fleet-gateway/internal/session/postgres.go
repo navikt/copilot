@@ -11,6 +11,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/navikt/copilot/fleet-gateway/internal/metrics"
 )
 
 const pgMigrationLockID int64 = 0x666c656574677701
@@ -177,12 +179,14 @@ func kindAdvisoryLockID(kind string) int64 {
 
 // Put stores a value with the given TTL, failing with ErrStoreFull if kind is at cap.
 func (s *PostgresStore) Put(ctx context.Context, kind, key string, val []byte, ttl time.Duration) error {
+	defer metrics.ObserveSessionPostgres("put", time.Now())
 	_, err := s.put(ctx, kind, key, val, ttl, false)
 	return err
 }
 
 // PutEvict stores a value, evicting the earliest-expiring live item if kind is at cap.
 func (s *PostgresStore) PutEvict(ctx context.Context, kind, key string, val []byte, ttl time.Duration) (bool, error) {
+	defer metrics.ObserveSessionPostgres("put_evict", time.Now())
 	return s.put(ctx, kind, key, val, ttl, true)
 }
 
@@ -257,6 +261,7 @@ func (s *PostgresStore) put(ctx context.Context, kind, key string, val []byte, t
 
 // Get returns the live value for (kind, key), if any.
 func (s *PostgresStore) Get(ctx context.Context, kind, key string) ([]byte, bool, error) {
+	defer metrics.ObserveSessionPostgres("get", time.Now())
 	var val []byte
 	err := s.pool.QueryRow(ctx, `
 		SELECT value
@@ -275,6 +280,7 @@ func (s *PostgresStore) Get(ctx context.Context, kind, key string) ([]byte, bool
 
 // Pop atomically removes and returns the live value for (kind, key), if any.
 func (s *PostgresStore) Pop(ctx context.Context, kind, key string) ([]byte, bool, error) {
+	defer metrics.ObserveSessionPostgres("pop", time.Now())
 	var val []byte
 	var expiresAt time.Time
 	err := s.pool.QueryRow(ctx, `
@@ -297,12 +303,14 @@ func (s *PostgresStore) Pop(ctx context.Context, kind, key string) ([]byte, bool
 
 // Delete removes (kind, key) if present.
 func (s *PostgresStore) Delete(ctx context.Context, kind, key string) error {
+	defer metrics.ObserveSessionPostgres("delete", time.Now())
 	_, err := s.pool.Exec(ctx, `DELETE FROM items WHERE kind = $1 AND key = $2`, kind, key)
 	return err
 }
 
 // CompareAndSwap atomically replaces oldVal with newVal for (kind, key).
 func (s *PostgresStore) CompareAndSwap(ctx context.Context, kind, key string, oldVal, newVal []byte, ttl time.Duration) (bool, error) {
+	defer metrics.ObserveSessionPostgres("compare_and_swap", time.Now())
 	now := s.now().UTC()
 	expiresAt := now.Add(ttl)
 
@@ -412,6 +420,7 @@ func (s *PostgresStore) compareAndSwapInsertCapped(ctx context.Context, kind, ke
 
 // Revoke marks jti as revoked until at least expiresAt.
 func (s *PostgresStore) Revoke(ctx context.Context, jti string, expiresAt time.Time) error {
+	defer metrics.ObserveSessionPostgres("revoke", time.Now())
 	_, err := s.pool.Exec(ctx, `
 		INSERT INTO revoked (jti, expires_at)
 		VALUES ($1, $2)
@@ -424,6 +433,7 @@ func (s *PostgresStore) Revoke(ctx context.Context, jti string, expiresAt time.T
 
 // RevokeOnce revokes jti if it is not already live-revoked, reporting whether this call won.
 func (s *PostgresStore) RevokeOnce(ctx context.Context, jti string, expiresAt time.Time) (bool, error) {
+	defer metrics.ObserveSessionPostgres("revoke_once", time.Now())
 	tag, err := s.pool.Exec(ctx, `
 		INSERT INTO revoked (jti, expires_at)
 		VALUES ($1, $2)
@@ -440,6 +450,7 @@ func (s *PostgresStore) RevokeOnce(ctx context.Context, jti string, expiresAt ti
 
 // IsRevoked reports whether jti has a live revocation entry.
 func (s *PostgresStore) IsRevoked(ctx context.Context, jti string) (bool, error) {
+	defer metrics.ObserveSessionPostgres("is_revoked", time.Now())
 	var one int
 	err := s.pool.QueryRow(ctx, `
 		SELECT 1
@@ -458,6 +469,7 @@ func (s *PostgresStore) IsRevoked(ctx context.Context, jti string) (bool, error)
 
 // Incr increments a fixed-window counter and returns the new count.
 func (s *PostgresStore) Incr(ctx context.Context, key string, window time.Duration) (int, error) {
+	defer metrics.ObserveSessionPostgres("incr", time.Now())
 	now := s.now().UTC()
 	var n int
 	err := s.pool.QueryRow(ctx, `
@@ -474,6 +486,7 @@ func (s *PostgresStore) Incr(ctx context.Context, key string, window time.Durati
 
 // CountPrefix counts live items of kind whose key starts with prefix.
 func (s *PostgresStore) CountPrefix(ctx context.Context, kind, prefix string) (int, error) {
+	defer metrics.ObserveSessionPostgres("count_prefix", time.Now())
 	var n int
 	err := s.pool.QueryRow(ctx, `
 		SELECT count(*)
@@ -486,6 +499,7 @@ func (s *PostgresStore) CountPrefix(ctx context.Context, kind, prefix string) (i
 
 // Sweep deletes expired items, revocations and counters, returning the total removed.
 func (s *PostgresStore) Sweep(ctx context.Context) (int, error) {
+	defer metrics.ObserveSessionPostgres("sweep", time.Now())
 	now := s.now().UTC()
 	tag1, err := s.pool.Exec(ctx, `DELETE FROM items WHERE expires_at <= $1`, now)
 	if err != nil {
@@ -504,6 +518,7 @@ func (s *PostgresStore) Sweep(ctx context.Context) (int, error) {
 
 // Ping checks database connectivity.
 func (s *PostgresStore) Ping(ctx context.Context) error {
+	defer metrics.ObserveSessionPostgres("ping", time.Now())
 	return s.pool.Ping(ctx)
 }
 

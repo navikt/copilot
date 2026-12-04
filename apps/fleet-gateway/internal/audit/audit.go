@@ -4,10 +4,13 @@
 package audit
 
 import (
+	"context"
 	"log/slog"
+	"strconv"
 	"strings"
 
 	"github.com/navikt/copilot/fleet-gateway/internal/identity"
+	"github.com/navikt/copilot/fleet-gateway/internal/metrics"
 )
 
 // Sanitize strips CR and LF so a value cannot forge a log line.
@@ -40,6 +43,13 @@ type MCP struct {
 
 // LogMCP emits the `audit mcp` line.
 func LogMCP(m MCP) {
+	outcome := m.Outcome
+	if status, ok := strings.CutPrefix(outcome, "upstream_"); ok {
+		if code, err := strconv.Atoi(status); err == nil && code >= 100 && code <= 999 {
+			outcome = "upstream_status"
+		}
+	}
+	metrics.AuditEvents.WithLabelValues(outcome).Inc()
 	// decision is true only when the gateway's own checks let the request through;
 	// context.outcome tells what happened after that.
 	reason := m.DecisionReason
@@ -103,6 +113,13 @@ func LogMCP(m MCP) {
 	)...)
 }
 
+// Log uses the same outcome for metrics and the flat audit record. Callers must
+// supply a fixed outcome; put request data only in the log attributes.
+func Log(level slog.Level, message, outcome string, attrs ...any) {
+	metrics.AuditEvents.WithLabelValues(outcome).Inc()
+	slog.Log(context.Background(), level, message, append([]any{"outcome", outcome}, attrs...)...)
+}
+
 // LockoutEntry is one operator lock/undo action, stored as JSON in the audit
 // outbox until it is logged.
 type LockoutEntry struct {
@@ -115,8 +132,7 @@ type LockoutEntry struct {
 
 // LogLockout emits the `audit lockout` line for a drained outbox entry.
 func LogLockout(e LockoutEntry) {
-	slog.Info("audit lockout",
-		"outcome", "ok",
+	Log(slog.LevelInfo, "audit lockout", "ok",
 		"id", e.ID,
 		"action", e.Action,
 		"user_key", e.UserKey,

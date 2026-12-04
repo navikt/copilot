@@ -14,7 +14,7 @@ import (
 )
 
 func TestMetricsRegisteredAndServed(t *testing.T) {
-	ObserveMCPRequest(routing.Route{Route: "/mcp/ns/test"}, "upstream_token_error", "", "", "", "", time.Second)
+	ObserveMCPRequest(routing.Route{Route: "/mcp/ns/test"}, "upstream_token_error", "", "", "", "", false, time.Second)
 	ObserveHTTPRequest(http.StatusBadGateway, "")
 	RoutesLoaded.Set(3)
 
@@ -33,7 +33,7 @@ func TestMetricsRegisteredAndServed(t *testing.T) {
 	for _, name := range []string{
 		"fleet_gateway_http_requests_total",
 		"fleet_gateway_mcp_requests_total",
-		"fleet_gateway_mcp_request_duration_seconds_bucket",
+		`fleet_gateway_mcp_request_duration_seconds_bucket{kind="json",route="/mcp/ns/test",le="1"}`,
 		"fleet_gateway_routes_loaded 3",
 	} {
 		if !strings.Contains(string(body), name) {
@@ -66,7 +66,7 @@ func TestInitMetricsPrecreatesAlertSeries(t *testing.T) {
 
 func TestObserveMCPRequestBoundsReason(t *testing.T) {
 	r := routing.Route{Route: "/mcp/ns/bound", AllowedTools: map[string]bool{"a": true}}
-	ObserveMCPRequest(r, "tool_denied", "deny", "made-up", "zzz", "zzz", time.Millisecond)
+	ObserveMCPRequest(r, "tool_denied", "deny", "made-up", "zzz", "zzz", false, time.Millisecond)
 	if got := testutil.ToFloat64(mcpRequests.WithLabelValues(r.Route, "tool_denied", "deny", "", "other")); got != 1 {
 		t.Fatalf("unknown reason/tool not collapsed: %v", got)
 	}
