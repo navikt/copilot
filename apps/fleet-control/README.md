@@ -10,6 +10,7 @@ Every `/internal/v1` request needs an Entra app token (client credentials) from 
 | ------------------------------------- | ------------- | ------------ |
 | `GET /internal/v1/snapshots/routes`   | yes           | no           |
 | `GET /internal/v1/snapshots/registry` | no            | yes          |
+| `GET /internal/v1/runtime/leases` (only with `FLEET_LEASE_LOOKUP=on`) | yes | no |
 
 Missing or invalid token, or a user token: 401. Valid app token from another caller: 403. Texas unreachable or failing: 503. None of them return data.
 
@@ -135,6 +136,7 @@ Not built yet: the public ingress fleet-runtime will reach this through (#2686),
 | `FLEET_CONTROL_STATIC_TEAMS`              | Local fallback without a service account token path: JSON mapping teams to member emails. The app trims emails and matches them case-insensitively against the token's `preferred_username`. Setting this variable when `NAIS_CLUSTER_NAME` is set, even empty, stops startup, even if the variable is empty or a service account token path is set. |
 | `FLEET_RUNTIME_CLIENT_IDS`                | fleet-runtime's Entra client ids and the teams each serves, comma-separated: `<client-id>=<team>[\|<team>...]`. An entry without teams stops startup. Unset: no `/runtime` routes                                                                                                                                                                                                           |
 | `FLEET_RUNTIME_LEASE_TTL`                 | Lease TTL, 10s to 10m. Default 60s                                                                                                                                                                                                                                                                                                                                                          |
+| `FLEET_LEASE_LOOKUP` | `on` mounts `GET /internal/v1/runtime/leases` for the gateway app (active lease: job, claim token, expiry). Empty: off. Any other value stops startup. See `docs/fleet-runtime-job-contract.md` |
 | `FLEET_RUNTIME_SWEEP_INTERVAL`            | Lease sweep interval, 1s to 5m. Default 15s                                                                                                                                                                                                                                                                                                                                                 |
 | `FLEET_CONTROL_OPERATOR_TEAM`             | Platform team: the only approver of MCPServer versions, revocation in every namespace, vendor registry names, global job kill switch. Dev and prod: `copilot`. Unset: nobody                                                                                                                                                                                                                                                                                                                     |
 | `NAIS_CLUSTER_NAME`                       | Set by Nais. Route targets must be in this cluster |

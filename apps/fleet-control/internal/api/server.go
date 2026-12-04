@@ -45,6 +45,11 @@ type API struct {
 // New builds the handler. Until Connect succeeds, snapshot and write routes answer 503.
 func New(cfg Config) (*API, error) {
 	srv := newServer()
+	lookup := os.Getenv("FLEET_LEASE_LOOKUP")
+	if lookup != "" && lookup != "on" {
+		return nil, errors.New("FLEET_LEASE_LOOKUP must be empty or on")
+	}
+	srv.leaseLookup = lookup == "on"
 	srv.cluster = cfg.Cluster
 	srv.devPublish = auth.DevCluster(cfg.Cluster)
 	srv.prodCaller = prodCallerRoutes(cfg.ProdCallerRoutes)
@@ -246,6 +251,7 @@ type server struct {
 	devPublish bool
 	// operatorTeam is the platform team; see Config.OperatorTeam.
 	operatorTeam string
+	leaseLookup  bool
 	store        atomic.Pointer[storeBox]
 	// lastGood holds the last served snapshot per kind, so a database outage
 	// keeps serving it; after a restart there is none and the answer is 503.
