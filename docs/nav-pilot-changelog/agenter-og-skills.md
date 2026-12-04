@@ -2,6 +2,12 @@
 
 Endringer i agenter, skills, instruksjoner, prompts og samlinger, med målinger av agentoppsettet.
 
+## 2026-12-04
+
+### Mål ressursbruk og finn kostnadskutt i Nais
+
+- **Ny skill: `nais-cost-rightsizing`.** Bruk målinger fra Mimir til å justere CPU og minne for apper og NaisJobs. Skillen viser også hvordan du finner GCP-ressurser som fortsatt koster penger, og hva du må sjekke før du sletter en database.
+
 ## 2026-12-03
 
 ### Råd om git clone i cplt
