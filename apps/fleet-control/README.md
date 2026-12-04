@@ -217,6 +217,10 @@ Severity warning. More than 5 failed statements in 10 minutes (`fleet_control_db
 
 Severity warning. No successful snapshot build of one kind for 10 minutes (`fleet_control_snapshot_last_success_timestamp_seconds`). Snapshots are built when a gateway or the registry polls. Search the logs for `snapshot rebuild failed`. A build refused by the fail-closed checks (for example a route over the team budget) needs the offending MCPServer fixed or revoked. `fleet_control_snapshot_build_duration_seconds` and `fleet_control_snapshot_bytes` show build time and size.
 
+### Legacy agent profiles (no alert)
+
+`fleet_control_legacy_agent_profiles{identity_cluster}` (#3320) counts agent profile generations whose `spec.identity.cluster` differs from this cluster. Labels are `dev-gcp`, `prod-gcp`, `missing` and `other`; all four are always present. It is set at startup and every 5 minutes, and keeps the last value when a count fails. No alert.
+
 ## Backup and restore
 
 Nais Postgres ([doc.nais.io](https://doc.nais.io/persistence/postgres/reference/recovery-window/)) takes a nightly base backup and archives the write-ahead log continuously, into a bucket in the team's project. That gives point-in-time recovery to any second in the window. `.nais/postgres.yaml` sets `spec.pitr.windowDays: 7` (Nais default 2, range 2 to 30). CI deploys the file with the app (`nais-resource` in `.github/workflows/fleet-control.yaml`). Cost at 5Gi is about 5 x 8 x 0.02 = 0.80 EUR a month.
