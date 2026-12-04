@@ -254,21 +254,15 @@ git worktree repair --no-relative-paths ~/src/min-app-main`}</CodeBlock>
           </BodyLong>
           <CodeBlock compact>{`cplt config set --local allow.write /Users/Shared/min-app/.git`}</CodeBlock>
           <LinkableHeading id="worktree-remove" size="small" level="3">
-            cplt nekter å starte fordi et worktree er halvferdig
+            cplt avviser den administrerte worktree-mappa
           </LinkableHeading>
           <BodyLong>
-            Worktrees må fjernes utenfor cplt med{" "}
-            <code className={code}>git worktree remove ~/.cplt-worktrees/&lt;id&gt;/&lt;navn&gt;</code>. Feiler
-            oppstarten med{" "}
-            <code className={code}>the worktree links of this repository do not match what git writes</code>, har noen
-            kjørt <code className={code}>git worktree remove</code> eller vanlig{" "}
-            <code className={code}>git worktree add</code> inne i sandkassen, som feiler på beskyttede filer og
-            etterlater et halvferdig worktree. Slett mappa feilmeldingen lister opp, og rydd opp utenfor cplt:
+            Hvis cplt avviser mappa, ikke kjør Git i stiene feilmeldingen peker ut. Se{" "}
+            <NextLink href="/nav-pilot/guider/cplt-feilmeldinger#worktree-links" className={linkClass}>
+              hvordan du undersøker og rydder opp i det cplt har funnet
+            </NextLink>
+            .
           </BodyLong>
-          <CodeBlock compact>
-            {`rm -rf ~/.cplt-worktrees/<id>/<navn>
-git worktree prune`}
-          </CodeBlock>
           <LinkableHeading id="for-mange-mapper" size="small" level="3">
             cplt sier at worktree-mappa har for mange mapper
           </LinkableHeading>
