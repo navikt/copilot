@@ -113,6 +113,25 @@ describe("discoverTools", () => {
     expect(await kind(discoverTools("t", "team-a", URL_))).toBe("toolarge");
   });
 
+  it("ends a body that stalls after the headers at the deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      fetch.mockImplementationOnce((_url: string, init: RequestInit) => {
+        const body = new ReadableStream({
+          start(c) {
+            init.signal?.addEventListener("abort", () => c.error(new DOMException("aborted", "AbortError")));
+          },
+        });
+        return Promise.resolve(new Response(body, { status: 200 }));
+      });
+      const result = kind(discoverTools("t", "team-a", URL_));
+      await vi.advanceTimersByTimeAsync(15000);
+      expect(await result).toBe("unavailable");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("is off without FLEET_GATEWAY_URL, and refuses bad input, before any call", async () => {
     expect(await kind(discoverTools("t", "../x", URL_))).toBe("invalid");
     expect(await kind(discoverTools("t", "team-a", "not a url"))).toBe("invalid");
