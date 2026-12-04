@@ -379,29 +379,71 @@ func TestRealPostgresConcurrentClaimsOneWinner(t *testing.T) {
 func TestRealPostgresIdempotentClaim(t *testing.T) {
 	e := newJobEnv(t)
 	id := e.createJob(`{"kind":"review"}`)
-	e.createJob(`{"kind":"review"}`)
+	younger := e.createJob(`{"kind":"review"}`)
+	ctx := t.Context()
+	// Pause the older job's claim after it locks the job but before it writes a lease.
+	if _, err := e.db.pool.Exec(ctx, `CREATE FUNCTION pause_oldest_claim() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			IF NEW.job_id = (SELECT min(id) FROM runtime_jobs) THEN
+				PERFORM pg_advisory_xact_lock(2776);
+			END IF;
+			RETURN NEW;
+		END;
+		$$;
+		CREATE TRIGGER pause_oldest_claim BEFORE INSERT ON runtime_leases
+		FOR EACH ROW EXECUTE FUNCTION pause_oldest_claim()`); err != nil {
+		t.Fatal(err)
+	}
+	gate, err := e.db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var wg sync.WaitGroup
-	leases := make(chan Lease, 5)
-	for range 5 {
+	defer func() {
+		_ = gate.Rollback(ctx)
+		wg.Wait()
+	}()
+	if _, err := gate.Exec(ctx, `SELECT pg_advisory_xact_lock(2776)`); err != nil {
+		t.Fatal(err)
+	}
+	type claimResult struct {
+		done  chan struct{}
+		code  int
+		lease Lease
+	}
+	startClaim := func() *claimResult {
+		result := &claimResult{done: make(chan struct{})}
 		wg.Go(func() {
-			if c, l := e.claim(tok(1)); c == 200 {
-				leases <- l
-			}
+			defer close(result.done)
+			result.code, result.lease = e.claim(tok(1))
 		})
+		return result
+	}
+	a := startClaim()
+	firstPID := waitForBlockedBackend(t, e.db, gate.Conn().PgConn().PID(), a.done)
+	if firstPID == 0 {
+		t.Fatalf("first claim did not reach lease insertion: HTTP %d", a.code)
+	}
+	b := startClaim()
+	if waitForBlockedBackend(t, e.db, firstPID, b.done) == 0 {
+		t.Fatalf("second claim bypassed the first: HTTP %d, job %d", b.code, b.lease.JobID)
+	}
+	if err := gate.Commit(ctx); err != nil {
+		t.Fatal(err)
 	}
 	wg.Wait()
-	close(leases)
-	first := <-leases
-	for l := range leases {
-		if l.LeaseID != first.LeaseID || l.JobID != first.JobID {
-			t.Errorf("same token, different lease: %+v vs %+v", l, first)
-		}
+	if a.code != http.StatusOK || b.code != http.StatusOK {
+		t.Fatalf("both claims must return HTTP 200: got %d and %d", a.code, b.code)
+	}
+	first := a.lease
+	if b.lease.LeaseID != first.LeaseID || b.lease.JobID != first.JobID {
+		t.Errorf("same-token claims returned different leases or jobs")
 	}
 	if first.JobID != id || first.LeaseID == "" || time.Until(first.LeaseExpiresAt) < 50*time.Second {
 		t.Errorf("lease: %+v", first)
 	}
 	// The second job is still there for another token.
-	if c, l := e.claim(tok(2)); c != 200 || l.JobID == id {
+	if c, l := e.claim(tok(2)); c != 200 || l.JobID != younger {
 		t.Errorf("second claim: %d %+v", c, l)
 	}
 	// A finished lease is not handed out again under its token.

@@ -42,6 +42,7 @@ export const ACTIONS: Record<string, string> = {
   agent_profile_published: "Profilen godkjent",
   agent_profile_revoked: "Avpublisert",
   agent_profile_access_revoked: "Tilgang fjernet",
+  grant_lapsed: "Tilgang falt bort",
   metadata_updated: "Etiketter endret",
   // From before v1alpha1, still in the history of older profiles.
   agent_profile_drafted: "Utkast opprettet",

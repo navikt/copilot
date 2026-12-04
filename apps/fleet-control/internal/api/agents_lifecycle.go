@@ -111,8 +111,36 @@ func (d *DB) insertProfileGeneration(ctx context.Context, c caller, m ObjectMeta
 		if _, err := tx.Exec(ctx, `UPDATE agent_profile_resources SET pending_generation = $3 WHERE namespace = $1 AND name = $2`, ns, name, gen); err != nil {
 			return err
 		}
+		if row.Pending != nil {
+			if err := auditLapsedGrants(ctx, tx, c, ns, name, *row.Pending); err != nil {
+				return err
+			}
+		}
 		return auditV1(ctx, tx, c, "agent_profile_submitted", "AgentProfile", ns, name, &gen, map[string]any{"contentHash": hash, "grantHashes": grantHashes, "identityVerified": verified})
 	})
+}
+
+// lapsed_at marks a grant as reported, so a retry, or audit retention, cannot
+// log the same lapse again.
+func auditLapsedGrants(ctx context.Context, tx pgx.Tx, c caller, ns, name string, gen int) error {
+	rows, err := tx.Query(ctx, `UPDATE agent_profile_grants SET lapsed_at = now()
+		WHERE namespace = $1 AND name = $2 AND generation = $3 AND revoked_at IS NULL AND lapsed_at IS NULL
+		RETURNING server, content_hash`, ns, name, gen)
+	if err != nil {
+		return err
+	}
+	type grant struct{ Server, Hash string }
+	grants, err := pgx.CollectRows(rows, pgx.RowToStructByPos[grant])
+	if err != nil {
+		return err
+	}
+	slices.SortFunc(grants, func(a, b grant) int { return strings.Compare(a.Server, b.Server) })
+	for _, g := range grants {
+		if err := auditV1(ctx, tx, c, "grant_lapsed", "AgentProfile", ns, name, &gen, map[string]any{"server": g.Server, "contentHash": g.Hash}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // grantVisible is errV1NotFound unless the caller is in the profile's team
@@ -171,9 +199,11 @@ func (d *DB) grantProfile(ctx context.Context, c caller, ns, name string, gen in
 			return err
 		}
 		if !now.Before(g.pendingExpiresAt()) {
-			// Commit only the audit row; the caller gets 410. Earlier grants lapse with the generation.
-			// Record the stored hash, never the caller's.
 			expired = true
+			if auditErr := auditLapsedGrants(ctx, tx, c, ns, name, gen); auditErr != nil {
+				return auditErr
+			}
+			// Record the stored hash, never the caller's.
 			return auditV1(ctx, tx, c, "approval_expired", "AgentProfile", ns, name, &gen, map[string]any{"outcome": "expired", "server": ref.key(), "contentHash": want, "expiresAt": g.pendingExpiresAt()})
 		}
 		switch {

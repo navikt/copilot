@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -45,6 +46,54 @@ func jobJSON(ns, name, extra string) string {
 }
 
 const studioRef = `,"agentProfile":{"namespace":"team-a","name":"studio"}`
+
+func TestRealPostgresAgentJobRechecksGrantAfterRevocation(t *testing.T) {
+	e := newApisEnv(t)
+	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
+	ctx := t.Context()
+	tx, err := e.db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	// This lock is taken after the first grant check and before the recheck.
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(`+killSwitchLock+`)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE agent_profile_grants SET revoked_at = now()
+		WHERE namespace = 'team-a' AND name = 'studio' AND generation = 1 AND server = 'copilot/dolly'`); err != nil {
+		t.Fatal(err)
+	}
+	base := nsBase + "team-a/agentjobs"
+	done := make(chan struct{})
+	var code int
+	var body string
+	go func() {
+		defer close(done)
+		code, body = e.do("POST", base, person("A111111"), jobJSON("team-a", "racer", studioRef))
+	}()
+	defer func() {
+		_ = tx.Rollback(ctx)
+		<-done
+	}()
+	if waitForBlockedBackend(t, e.db, tx.Conn().PgConn().PID(), done) == 0 {
+		t.Fatalf("create completed before revocation committed: HTTP %d", code)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	if code != http.StatusUnprocessableEntity || !strings.Contains(body, `"reason":"Invalid"`) {
+		t.Fatalf("create after grant revocation: got HTTP %d, want 422 Invalid", code)
+	}
+	var jobs int
+	if err := e.db.pool.QueryRow(ctx, `SELECT count(*) FROM runtime_jobs`).Scan(&jobs); err != nil {
+		t.Fatal(err)
+	}
+	if jobs != 0 {
+		t.Fatalf("denied create wrote %d jobs", jobs)
+	}
+}
 
 func decodeJob(t *testing.T, body string) AgentJob {
 	t.Helper()
