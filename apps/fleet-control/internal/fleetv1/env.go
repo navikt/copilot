@@ -5,7 +5,7 @@ package fleetv1
 
 import "fmt"
 
-// Env is a Nais environment; only ParseEnv turns input into one.
+// Env is a Nais environment. Use ParseEnv to validate input.
 type Env string
 
 // The two environments of the contract.

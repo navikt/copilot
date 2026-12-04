@@ -365,6 +365,12 @@ func TestEnvelope(t *testing.T) {
 	if e.ListStatus() != 200 || !e.Complete || e.Items == nil {
 		t.Error("empty ok list")
 	}
+	// two answers for one environment: none is trusted, one unavailable result, no items
+	dupe := Answer{Env: Dev, State: OK, Items: []Item{item(Dev, 1)}}
+	e = Merge([]Answer{dupe, dupe})
+	if len(e.Results) != 1 || e.Results[0].State != Unavailable || len(e.Items) != 0 || e.Complete {
+		t.Errorf("duplicate answers: %+v", e)
+	}
 	// a plane that speaks for the other environment is dropped and marked unavailable
 	e = Merge([]Answer{{Env: Dev, State: OK, Items: []Item{item(Prod, 1)}}, ok(Prod)})
 	if len(e.Items) != 1 || e.Items[0].Environment != Prod || e.Results[0].State != Unavailable || e.Complete {
