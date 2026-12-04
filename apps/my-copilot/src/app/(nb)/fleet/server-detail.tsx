@@ -50,6 +50,7 @@ export function ServerDetail({
   agentsFailed = false,
   grafanaUrl,
   submitted = false,
+  environment,
 }: {
   server: MCPServer;
   events: AuditEvent[];
@@ -57,6 +58,8 @@ export function ServerDetail({
   versionsTruncated?: boolean;
   pendingExpired?: boolean;
   submitted?: boolean;
+  /** The environment this page runs in (dev-gcp or prod-gcp), for the receipt wording. */
+  environment?: string;
   me?: string;
   /** The signed-in person's name from the login token, for the initials. */
   myName?: string;
@@ -73,7 +76,7 @@ export function ServerDetail({
   const { publishedGeneration, pending } = server.status;
   return (
     <VStack gap="space-24">
-      {submitted && <SubmittedAlert server={server} />}
+      {submitted && <SubmittedAlert server={server} environment={environment} />}
       {/* Only when something waits, as in the list (#3121); version numbers stay in the approval box. */}
       {serverShortNext(server) && !pendingExpired && <BodyLong>Neste steg: {serverShortNext(server)}.</BodyLong>}
       <ServerActions server={server} me={me} myName={myName} approver={approver} expired={pendingExpired} />

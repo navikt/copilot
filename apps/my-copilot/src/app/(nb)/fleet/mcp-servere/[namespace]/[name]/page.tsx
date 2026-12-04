@@ -3,20 +3,26 @@ import { isName } from "@/lib/fleet-names";
 import { fullName, getUser } from "@/lib/auth";
 import { notFound } from "next/navigation";
 import { FleetControlError, fleetApi, fleetLoad, requireFleet, type Generation } from "@/lib/fleet-control";
-import { Tag } from "@navikt/ds-react";
+import { Heading, Tag, VStack } from "@navikt/ds-react";
 import { FleetFrame, fleetRobots, teamNavLoader } from "../../../frame";
 import { LinkButton } from "../../../nav";
 import { FleetProblemAlert, ServerStatusTag } from "../../../fleet-ui";
 import { ServerDetail, ServerHeader } from "../../../server-detail";
+import { ServerEnvironments } from "../../../environments";
+import { ENV_LABEL } from "../../../fleet-status";
+import { localEnvironment, visibleEnvironments } from "@/lib/fleet-v1/env";
 import { EntryHeader, ServerReadOnly } from "../../../catalog";
 import { fleetGrafanaUrl } from "@/lib/fleet-grafana";
 import { PLATFORM_TEAM } from "@/lib/fleet-approval";
 
 export const metadata: Metadata = { title: "MCP-server", robots: fleetRobots };
 
+// The caught 404; a Symbol cannot arrive as a response body.
+const MISSING = Symbol("missing");
+
 type Props = {
   params: Promise<{ namespace: string; name: string }>;
-  searchParams?: Promise<{ sendt?: string }>;
+  searchParams?: Promise<{ sendt?: string; miljo?: string }>;
 };
 
 function hasExpired(expiresAt?: string) {
@@ -26,19 +32,35 @@ function hasExpired(expiresAt?: string) {
 export default async function ServerPage({ params, searchParams }: Props) {
   requireFleet();
   const { namespace, name } = await params;
-  const submitted = (await searchParams)?.sendt === "1";
+  const query = await searchParams;
+  // After a v1 edit the receipt belongs to the environment written to, not to this one.
+  const sent = query?.sendt === "1";
+  const receiptFor = sent ? visibleEnvironments().find((e) => e === query?.miljo) : undefined;
+  const submitted = sent && query?.miljo === undefined;
+  // With another environment on the page, a server missing here may still be there.
+  const several = visibleEnvironments().length > 1;
   if (!isName(namespace) || !isName(name)) notFound();
   const navFor = teamNavLoader(namespace);
   // The server and its history are for the owner team and the platform team. Anyone else
   // gets 404 and sees the catalogue entry; an unpublished server stays «Fant ikke siden».
-  const result = await fleetLoad(async () => {
+  const loaded = await fleetLoad(async () => {
     // Only a 404 on the server itself means another team's server; whoami and history must not decide.
     const server = await fleetApi.server(namespace, name).catch((err: unknown) => {
       if (err instanceof FleetControlError && err.status === 404) return null;
       throw err;
     });
     if (!server) {
-      const [entry, me] = await Promise.all([fleetApi.catalogEntry(namespace, name), fleetApi.whoami()]);
+      const [entry, me] = await Promise.all([
+        fleetApi.catalogEntry(namespace, name).catch((err: unknown) => {
+          // Only the server and its catalogue entry both missing here can mean «only in the other environment».
+          if (several && err instanceof FleetControlError && err.status === 404) return MISSING;
+          throw err;
+        }),
+        fleetApi.whoami(),
+      ]);
+      if (entry === MISSING) return { missing: true as const };
+      // A successful answer with no entry is malformed, not «only in the other environment».
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new FleetControlError(503);
       return { owner: false as const, entry, myTeams: me.teams };
     }
     const [history, me, pending] = await Promise.all([
@@ -90,6 +112,23 @@ export default async function ServerPage({ params, searchParams }: Props) {
     };
   });
 
+  if ("data" in loaded && "missing" in loaded.data) {
+    return (
+      <FleetFrame
+        title={name}
+        crumbs={[{ label: namespace, href: `/fleet?team=${namespace}` }]}
+        description={`MCP-serveren til ${namespace}`}
+        nav={await navFor([])}
+      >
+        <ServerEnvironments team={namespace} name={name} submitted={receiptFor} />
+      </FleetFrame>
+    );
+  }
+
+  const result = loaded as
+    | Exclude<typeof loaded, { data: unknown }>
+    | { data: Exclude<Extract<typeof loaded, { data: unknown }>["data"], { missing: true }> };
+
   return (
     <FleetFrame
       title={name}
@@ -112,7 +151,8 @@ export default async function ServerPage({ params, searchParams }: Props) {
       action={
         "data" in result && !result.data.owner ? (
           <LinkButton href="#be-om-tilgang">Be eierteamet om tilgang</LinkButton>
-        ) : "data" in result && result.data.inTeam ? (
+        ) : "data" in result && result.data.inTeam && !several ? (
+          // With several environments the edit links sit in each environment's section.
           <LinkButton href={`/fleet/mcp-servere/${namespace}/${name}/endre`}>Endre</LinkButton>
         ) : undefined
       }
@@ -135,35 +175,46 @@ export default async function ServerPage({ params, searchParams }: Props) {
           : undefined
       }
     >
-      {"problem" in result ? (
-        <FleetProblemAlert problem={result.problem} />
-      ) : !result.data.owner ? (
-        <ServerReadOnly
-          entry={result.data.entry}
-          myTeams={result.data.myTeams}
-          grafanaUrl={result.data.entry.status.route && fleetGrafanaUrl(result.data.entry.status.route.path)}
-        />
-      ) : (
-        <ServerDetail
-          submitted={submitted}
-          server={result.data.server}
-          events={result.data.events}
-          generations={result.data.generations}
-          versionsTruncated={result.data.versionsTruncated}
-          pendingExpired={result.data.pendingExpired}
-          me={result.data.me}
-          myName={fullName(await getUser(false))}
-          owner={result.data.inTeam}
-          approver={result.data.approver}
-          agents={result.data.agents}
-          agentsFailed={result.data.agentsFailed}
-          grafanaUrl={
-            result.data.server.status.publishedGeneration && result.data.server.status.route
-              ? fleetGrafanaUrl(result.data.server.status.route.path)
-              : undefined
-          }
-        />
-      )}
+      <VStack gap="space-24">
+        <ServerEnvironments team={namespace} name={name} submitted={receiptFor} />
+        {"problem" in result ? (
+          <FleetProblemAlert problem={result.problem} />
+        ) : !result.data.owner ? (
+          <ServerReadOnly
+            entry={result.data.entry}
+            myTeams={result.data.myTeams}
+            grafanaUrl={result.data.entry.status.route && fleetGrafanaUrl(result.data.entry.status.route.path)}
+          />
+        ) : (
+          <VStack gap="space-16" as="section" aria-labelledby={several ? "lokalt-miljo" : undefined}>
+            {several && (
+              <Heading level="2" size="medium" id="lokalt-miljo">
+                Godkjenning og historikk i {ENV_LABEL[localEnvironment() ?? ""]}
+              </Heading>
+            )}
+            <ServerDetail
+              submitted={submitted}
+              environment={localEnvironment()}
+              server={result.data.server}
+              events={result.data.events}
+              generations={result.data.generations}
+              versionsTruncated={result.data.versionsTruncated}
+              pendingExpired={result.data.pendingExpired}
+              me={result.data.me}
+              myName={fullName(await getUser(false))}
+              owner={result.data.inTeam}
+              approver={result.data.approver}
+              agents={result.data.agents}
+              agentsFailed={result.data.agentsFailed}
+              grafanaUrl={
+                result.data.server.status.publishedGeneration && result.data.server.status.route
+                  ? fleetGrafanaUrl(result.data.server.status.route.path)
+                  : undefined
+              }
+            />
+          </VStack>
+        )}
+      </VStack>
     </FleetFrame>
   );
 }

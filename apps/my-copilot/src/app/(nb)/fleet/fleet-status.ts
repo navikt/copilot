@@ -54,3 +54,6 @@ export function agentNextStep(p: AgentProfile): string {
       : "Ingen. Profilen er godkjent.";
   return "Ingen. Profilen blir godkjent når alle har gitt tilgang.";
 }
+
+/** The environment names a person reads; the API's own values are dev-gcp and prod-gcp. */
+export const ENV_LABEL: Record<string, string> = { "dev-gcp": "Dev", "prod-gcp": "Prod" };
