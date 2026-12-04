@@ -23,6 +23,7 @@ vi.mock("next/navigation", () => ({
 import { EnvironmentSection, ServerEnvironments } from "./environments";
 import ServerPage from "./mcp-servere/[namespace]/[name]/page";
 import EditServerPage from "./mcp-servere/[namespace]/[name]/endre/page";
+import { EditServer } from "./server-edit";
 
 const keys = `new=${Buffer.alloc(32, 1).toString("base64")}`;
 let fake: ReturnType<typeof fakeFleetV1Backends>;
@@ -223,13 +224,15 @@ describe("the stacked server page", () => {
   it("hands client components data without function props", async () => {
     setup("prod-gcp", "true");
     Object.assign(fake.remote.servers[0].spec, { upstream: { url: "http://svc.team-a/mcp" } });
+    const edit = await EditServerPage({
+      params: Promise.resolve({ namespace: "team-a", name: "svc" }),
+      searchParams: Promise.resolve({ miljo: "dev-gcp" }),
+    });
+    expect(elements(edit).some((e) => e.type === EditServer)).toBe(true);
     const trees = [
       ServerEnvironments({ team: "team-a", name: "svc" }),
       await EnvironmentSection({ env: "prod-gcp", team: "team-a", name: "svc" }),
-      await EditServerPage({
-        params: Promise.resolve({ namespace: "team-a", name: "svc" }),
-        searchParams: Promise.resolve({ miljo: "dev-gcp" }),
-      }),
+      edit,
     ];
     const fns = trees.flatMap((t) =>
       elements(t).flatMap((e) =>
@@ -293,6 +296,22 @@ describe("the edit page in an environment", () => {
     expect(screen.getByRole("option", { name: "constructor (dev-gcp)" })).toBeInTheDocument();
   });
 
+  it("groups environments without reordering numeric app names from Nais", async () => {
+    setup("prod-gcp", "true");
+    enablePicker();
+    fake.remote.apps.items = [
+      { name: "10", environment: "dev-gcp" },
+      { name: "10", environment: "prod-gcp" },
+      { name: "2", environment: "dev-gcp" },
+    ];
+    render(await page("dev-gcp"));
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+      "Velg app",
+      "10 (dev-gcp, prod-gcp)",
+      "2 (dev-gcp)",
+    ]);
+  });
+
   it.each(["down", "slow"] as const)("keeps manual entry when the dev app endpoint is %s", async (mode) => {
     setup("prod-gcp", "true");
     enablePicker();
@@ -316,7 +335,10 @@ describe("the edit page in an environment", () => {
 
   it("does not load apps for a server that only has a registry entry", async () => {
     setup("prod-gcp", "true");
-    await page("dev-gcp");
+    const edit = await page("dev-gcp");
+    expect(elements(edit).some((e) => e.type === EditServer)).toBe(true);
+    render(edit);
+    expect(screen.getByRole("textbox", { name: "Navn" })).toHaveValue("svc");
     expect(fake.calls.some((c) => c.url.endsWith("/apps"))).toBe(false);
   });
 

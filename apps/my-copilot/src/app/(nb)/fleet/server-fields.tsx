@@ -54,14 +54,13 @@ export type FieldProps = {
 /** The Nais app: a list from Nais, or a text field when the list is unavailable (null) or empty. */
 export function AppField({ s, set, errors, apps }: FieldProps & { apps: TeamApp[] | null }) {
   // Same name in several environments is one app: upstream names the app, the cluster is Fleet's.
-  const options = apps
-    ? Object.entries(
-        apps.reduce<Record<string, string[]>>(
-          (m, a) => ({ ...m, [a.name]: [...(Object.hasOwn(m, a.name) ? m[a.name] : []), a.environment] }),
-          {}
-        )
-      )
-    : null;
+  const grouped = new Map<string, string[]>();
+  for (const { name, environment } of apps ?? []) {
+    const envs = grouped.get(name);
+    if (envs) envs.push(environment);
+    else grouped.set(name, [environment]);
+  }
+  const options = apps ? Array.from(grouped) : null;
   const pick = (app: string) => set({ app, url: app ? `http://${app}.${s.team}/mcp` : "" });
   if (options?.length && (!s.app || options.some(([n]) => n === s.app)))
     return (

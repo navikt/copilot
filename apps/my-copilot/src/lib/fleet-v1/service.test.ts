@@ -840,6 +840,24 @@ describe.each(["prod-gcp", "dev-gcp"] as const)("with %s local", (cluster) => {
     describe("the team app picker", () => {
       const load = () => loadEnvironmentApps("dev-gcp", "team-a");
 
+      it("counts introspection in dev's 2 second app read budget", async () => {
+        vi.useFakeTimers();
+        vi.stubGlobal("fetch", async (input: string | URL, init?: RequestInit) => {
+          if (String(input).endsWith("/introspect")) await new Promise((resolve) => setTimeout(resolve, 3000));
+          return fake.fetch(input, init);
+        });
+        const result = vi.fn();
+        const pending = load().then(result);
+        await vi.advanceTimersByTimeAsync(1999);
+        expect(result).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(result).toHaveBeenCalledExactlyOnceWith(null);
+        await vi.advanceTimersByTimeAsync(1000);
+        await pending;
+        expect(fake.exchanges).toEqual([]);
+        expect(fake.calls).toEqual([]);
+      });
+
       it("sends the dev OBO token only to the dev app endpoint and returns only picker fields", async () => {
         fake.remote.apps.items = [{ name: "dev-app", environment: "dev-gcp", extra: privateText }];
         expect(await load()).toStrictEqual([{ name: "dev-app", environment: "dev-gcp" }]);
@@ -882,6 +900,16 @@ describe.each(["prod-gcp", "dev-gcp"] as const)("with %s local", (cluster) => {
         ];
         fake.remote.apps.items = apps;
         expect(await load()).toStrictEqual(apps);
+      });
+
+      it("makes the picker unavailable for an empty or invalid environment label", async () => {
+        for (const environment of ["", "Bad/Env"]) {
+          fake.remote.apps.items = [
+            { name: "valid-app", environment: "dev-gcp" },
+            { name: "app", environment },
+          ];
+          expect(await load(), `environment: ${JSON.stringify(environment)}`).toBeNull();
+        }
       });
 
       it.each([
