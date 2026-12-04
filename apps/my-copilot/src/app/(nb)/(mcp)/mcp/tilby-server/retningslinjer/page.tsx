@@ -293,7 +293,7 @@ const SECTIONS: Section[] = [
     ],
     owasp: [owasp("MCP07")],
     spec: [{ label: "Authorization", href: `${SPEC}/basic/authorization` }],
-    note: "mcp-compliance tester flere av disse, se «Eksempler».",
+    note: "mcp-compliance tester flere av disse, se «Eksempler». Den tester ikke legacy-håndtrykket: OpenCode, Copilot CLI og andre klienter starter med `initialize` uten `MCP-Protocol-Version`, så serveren må svare på det til og med 2027-03-31 (`MCP_LEGACY_PROTOCOL_UNTIL`).",
   },
   {
     id: "ros",

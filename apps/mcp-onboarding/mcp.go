@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/navikt/copilot/lib/mcpkit"
 	"github.com/navikt/copilot/mcp-onboarding/internal/discovery"
 	"github.com/navikt/copilot/mcp-onboarding/internal/github"
 	"github.com/navikt/copilot/mcp-onboarding/internal/readiness"
@@ -129,7 +130,7 @@ func (h *MCPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			var maxErr *http.MaxBytesError
 			// Fail closed: the body is unread, so only an explicit legacy header keeps the old
 			// parse error. No header (the body may declare 2026-07-28 in _meta) gets 413.
-			if errors.As(err, &maxErr) && !slices.Contains(mcpLegacyVersions, r.Header.Get("MCP-Protocol-Version")) {
+			if errors.As(err, &maxErr) && !slices.Contains(mcpkit.LegacyVersions, r.Header.Get("MCP-Protocol-Version")) {
 				w.WriteHeader(http.StatusRequestEntityTooLarge)
 				return
 			}
