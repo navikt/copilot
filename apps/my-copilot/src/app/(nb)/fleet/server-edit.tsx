@@ -2,7 +2,7 @@
 
 import NextLink from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Alert, BodyShort, Box, Button, Heading, HStack, List, Tag, TextField, VStack } from "@navikt/ds-react";
 import { ListItem } from "@navikt/ds-react/List";
 import type { MCPServer, MCPServerSpec, TeamApp } from "@/lib/fleet-control";
@@ -19,6 +19,7 @@ import {
   type WizardState,
 } from "@/lib/fleet-wizard";
 import { APPROVER } from "@/lib/fleet-approval";
+import { ENV_LABEL } from "./fleet-status";
 import { AddressField, AppField, DataFields, RegistryFields, ToolsFields } from "./server-fields";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -34,6 +35,23 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+const V1_ERRORS: Record<string, string> = {
+  stale_precondition: "Noen andre har endret serveren. Last inn siden på nytt og gjør endringen igjen.",
+  approval_expired: "Versjonen som ventet, har utløpt. Last inn siden på nytt og send inn på nytt.",
+  already_exists: "Serveren finnes allerede.",
+  registry_name_taken: "Navnet i registeret er tatt. Velg et annet navn.",
+  blocked: "Endringen er stoppet av en regel i Fleet. Be team copilot om hjelp.",
+  forbidden: "Du har ikke lov til å endre denne serveren. Bare eierteamet kan det.",
+  invalid_credentials: "Innloggingen er utløpt. Last inn siden på nytt og logg inn.",
+  invalid_spec: "Fleet avviste innholdet. Sjekk feltene og prøv igjen.",
+  request_too_large: "Endringen er for stor. Korte ned teksten og prøv igjen.",
+  rate_limited: "Det er for mange endringer akkurat nå. Prøv igjen om litt.",
+  not_found: "Serveren finnes ikke i dette miljøet, eller du har ikke tilgang.",
+  write_outcome_unknown:
+    "Vi vet ikke om endringen ble lagret. Last inn siden på nytt og sjekk serveren før du prøver igjen.",
+};
+const V1_FALLBACK = "Vi får ikke kontakt med Fleet akkurat nå. Prøv igjen om litt.";
+
 /**
  * The edit page (#3118): the wizard's fields on one page, then what changes against the published version and
  * whether team copilot must approve it. published undefined: nothing is published, so everything waits.
@@ -44,7 +62,12 @@ export function EditServer({
   apps,
   requireRos,
   discoveryEnabled,
+  environment,
+  precondition,
 }: {
+  /** With environment and precondition (strings only, never a function: the page is a server component) the edit goes through /api/fleet/v1. */
+  environment?: string;
+  precondition?: string;
   server: MCPServer;
   published?: MCPServerSpec;
   apps: TeamApp[] | null;
@@ -60,7 +83,10 @@ export function EditServer({
   const [s, setS] = useState<WizardState>(() => fromSpec(namespace, name, held));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submit, setSubmit] = useState<{ busy?: boolean; error?: string; detail?: string }>({});
+  // One key per attempt, kept while the outcome is unknown so a resend repeats the same write.
+  const key = useRef<string | null>(null);
   const set = (patch: Partial<WizardState>) => {
+    key.current = null;
     setS((p) => ({ ...p, ...patch }));
     setErrors((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !(k in patch))));
   };
@@ -84,8 +110,13 @@ export function EditServer({
       : Object.assign({}, ...[2, 3, 4, 5].map((n) => validateStep(n, s, { requireRos })));
     setErrors(e);
     if (Object.keys(e).length) return setSubmit({ error: "Rett feltene som er merket, og prøv igjen." });
+    // The shared service keeps the registry entry the controller holds; it cannot remove one.
+    if (environment !== undefined && held?.registry && !spec.registry) {
+      return setSubmit({ error: "Registeroppføringen kan ikke fjernes her ennå. Behold den, eller be team copilot." });
+    }
     setSubmit({ busy: true });
     try {
+      if (environment !== undefined) return await sendV1();
       const res = await fetch("/api/fleet", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -116,9 +147,40 @@ export function EditServer({
     }
   }
 
+  async function sendV1() {
+    key.current ??= crypto.randomUUID();
+    let res: Response;
+    try {
+      res = await fetch(`/api/fleet/v1/mcpservers/${namespace}/${name}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": key.current },
+        // The service keeps the registry entry the controller holds when it is left out.
+        body: JSON.stringify({ environment, precondition, spec: { ...spec, registry: spec.registry ?? undefined } }),
+      });
+    } catch {
+      // The answer may have been lost: keep the key and say so.
+      return setSubmit({ error: V1_ERRORS.write_outcome_unknown });
+    }
+    if (res.ok) {
+      key.current = null;
+      router.push(`/fleet/mcp-servere/${namespace}/${name}?sendt=1`);
+      router.refresh();
+      return;
+    }
+    const code = ((await res.json().catch(() => ({}))) as { error?: { code?: string } }).error?.code ?? "";
+    if (code !== "write_outcome_unknown") key.current = null;
+    setSubmit({ error: V1_ERRORS[code] ?? V1_FALLBACK });
+  }
+
   return (
     <VStack gap="space-24" className="max-w-3xl">
       <Section title="Team og navn">
+        {environment !== undefined && (
+          <BodyShort>
+            Du endrer serveren i <strong>{ENV_LABEL[environment] ?? environment}</strong>. Endringen gjelder bare det
+            miljøet.
+          </BodyShort>
+        )}
         {registryOnly ? (
           <BodyShort>
             Denne MCP-serveren har ingen rute i fleet-gateway. Her kan du endre datakategori, beskrivelse og oppføringen

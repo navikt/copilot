@@ -25,6 +25,9 @@ vi.mock("@/lib/fleet-control", async (importOriginal) => {
   return { ...actual, fleetDevWhoami: vi.fn(actual.fleetDevWhoami) };
 });
 
+// The stacked environments are async server components; environments.test.tsx covers them.
+vi.mock("./environments", () => ({ ServerEnvironments: () => null }));
+
 import { notFound, redirect } from "next/navigation";
 import FleetPage from "./page";
 import ServerPage from "./mcp-servere/[namespace]/[name]/page";

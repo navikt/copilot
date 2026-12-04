@@ -261,3 +261,97 @@ describe("EditServer and the shared fields", () => {
     expect(screen.getByRole("button", { name: "Send til godkjenning" })).toBeEnabled();
   });
 });
+
+describe("EditServer in an environment (/api/fleet/v1)", () => {
+  const v1 = { ...props, environment: "dev-gcp", precondition: "handle.1" };
+  const url = "/api/fleet/v1/mcpservers/team-a/docs";
+  const publish = () =>
+    fireEvent.click(screen.getByRole("button", { name: /^(Publiser endringen|Send til godkjenning)$/ }));
+  const touch = () => fireEvent.click(screen.getByRole("checkbox", { name: "Tillat search" }));
+  const failure = (code: string, status: number) => reply({ error: { code } }, status);
+  let fetch: ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    router.push.mockClear();
+  });
+
+  it("PUTs the environment, the handle and an Idempotency-Key to the shared service, and names the environment", async () => {
+    render(<EditServer {...v1} />);
+    expect(screen.getByText("Dev", { selector: "strong" })).toBeInTheDocument();
+    touch();
+    fetch.mockResolvedValueOnce(reply({ items: [] }));
+    publish();
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/fleet/mcp-servere/team-a/docs?sendt=1"));
+    const [path, init] = fetch.mock.calls[0];
+    expect(path).toBe(url);
+    expect(init.method).toBe("PUT");
+    expect(init.headers["Idempotency-Key"]).toMatch(/^[A-Za-z0-9._~-]{1,128}$/);
+    const body = JSON.parse(init.body);
+    expect(body).toMatchObject({ environment: "dev-gcp", precondition: "handle.1" });
+    expect(body.spec.registry).toBeUndefined();
+  });
+
+  it.each([
+    ["stale_precondition", 409, /Noen andre har endret/],
+    ["forbidden", 403, /Bare eierteamet/],
+    ["dependency_unavailable", 503, /ikke kontakt/],
+    ["write_outcome_unknown", 503, /Vi vet ikke om endringen ble lagret/],
+    ["junk_code", 500, /ikke kontakt/],
+  ])("shows a visible message for %s", async (code, status, text) => {
+    render(<EditServer {...v1} />);
+    touch();
+    fetch.mockResolvedValueOnce(failure(code, status));
+    publish();
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("repeats the same key after a lost answer, and takes a new key once the form changes", async () => {
+    render(<EditServer {...v1} />);
+    touch();
+    fetch.mockRejectedValue(new TypeError("lost"));
+    publish();
+    await screen.findByText(/Vi vet ikke om endringen ble lagret/);
+    publish();
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    expect(fetch.mock.calls[1][1].headers["Idempotency-Key"]).toBe(fetch.mock.calls[0][1].headers["Idempotency-Key"]);
+    fireEvent.click(screen.getByRole("radio", { name: "Fortrolige data" }));
+    publish();
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+    expect(fetch.mock.calls[2][1].headers["Idempotency-Key"]).not.toBe(
+      fetch.mock.calls[0][1].headers["Idempotency-Key"]
+    );
+  });
+
+  it("takes a new key after a definite failure", async () => {
+    render(<EditServer {...v1} />);
+    touch();
+    fetch.mockResolvedValue(failure("stale_precondition", 409));
+    publish();
+    await screen.findByText(/Noen andre har endret/);
+    publish();
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    expect(fetch.mock.calls[1][1].headers["Idempotency-Key"]).not.toBe(
+      fetch.mock.calls[0][1].headers["Idempotency-Key"]
+    );
+  });
+
+  it("does not silently keep a registry entry the form removes", () => {
+    const held = { ...spec, registry: { name: "no.nav.team-a/docs", description: "Dokumenter." } };
+    render(<EditServer {...v1} server={{ ...server, spec: held }} published={held} />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Navn i registeret" }), { target: { value: "" } });
+    publish();
+    expect(screen.getByText(/Registeroppføringen kan ikke fjernes/)).toBeInTheDocument();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("keeps the old form path when no environment is given", async () => {
+    render(<EditServer {...props} />);
+    touch();
+    fetch.mockResolvedValueOnce(reply({ href: "/fleet/mcp-servere/team-a/docs?sendt=1" }));
+    publish();
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    expect(fetch.mock.calls[0][0]).toBe("/api/fleet");
+  });
+});

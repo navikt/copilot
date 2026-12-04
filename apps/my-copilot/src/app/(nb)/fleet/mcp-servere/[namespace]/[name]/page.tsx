@@ -3,11 +3,12 @@ import { isName } from "@/lib/fleet-names";
 import { fullName, getUser } from "@/lib/auth";
 import { notFound } from "next/navigation";
 import { FleetControlError, fleetApi, fleetLoad, requireFleet, type Generation } from "@/lib/fleet-control";
-import { Tag } from "@navikt/ds-react";
+import { Tag, VStack } from "@navikt/ds-react";
 import { FleetFrame, fleetRobots, teamNavLoader } from "../../../frame";
 import { LinkButton } from "../../../nav";
 import { FleetProblemAlert, ServerStatusTag } from "../../../fleet-ui";
 import { ServerDetail, ServerHeader } from "../../../server-detail";
+import { ServerEnvironments } from "../../../environments";
 import { EntryHeader, ServerReadOnly } from "../../../catalog";
 import { fleetGrafanaUrl } from "@/lib/fleet-grafana";
 import { PLATFORM_TEAM } from "@/lib/fleet-approval";
@@ -135,35 +136,38 @@ export default async function ServerPage({ params, searchParams }: Props) {
           : undefined
       }
     >
-      {"problem" in result ? (
-        <FleetProblemAlert problem={result.problem} />
-      ) : !result.data.owner ? (
-        <ServerReadOnly
-          entry={result.data.entry}
-          myTeams={result.data.myTeams}
-          grafanaUrl={result.data.entry.status.route && fleetGrafanaUrl(result.data.entry.status.route.path)}
-        />
-      ) : (
-        <ServerDetail
-          submitted={submitted}
-          server={result.data.server}
-          events={result.data.events}
-          generations={result.data.generations}
-          versionsTruncated={result.data.versionsTruncated}
-          pendingExpired={result.data.pendingExpired}
-          me={result.data.me}
-          myName={fullName(await getUser(false))}
-          owner={result.data.inTeam}
-          approver={result.data.approver}
-          agents={result.data.agents}
-          agentsFailed={result.data.agentsFailed}
-          grafanaUrl={
-            result.data.server.status.publishedGeneration && result.data.server.status.route
-              ? fleetGrafanaUrl(result.data.server.status.route.path)
-              : undefined
-          }
-        />
-      )}
+      <VStack gap="space-24">
+        <ServerEnvironments team={namespace} name={name} />
+        {"problem" in result ? (
+          <FleetProblemAlert problem={result.problem} />
+        ) : !result.data.owner ? (
+          <ServerReadOnly
+            entry={result.data.entry}
+            myTeams={result.data.myTeams}
+            grafanaUrl={result.data.entry.status.route && fleetGrafanaUrl(result.data.entry.status.route.path)}
+          />
+        ) : (
+          <ServerDetail
+            submitted={submitted}
+            server={result.data.server}
+            events={result.data.events}
+            generations={result.data.generations}
+            versionsTruncated={result.data.versionsTruncated}
+            pendingExpired={result.data.pendingExpired}
+            me={result.data.me}
+            myName={fullName(await getUser(false))}
+            owner={result.data.inTeam}
+            approver={result.data.approver}
+            agents={result.data.agents}
+            agentsFailed={result.data.agentsFailed}
+            grafanaUrl={
+              result.data.server.status.publishedGeneration && result.data.server.status.route
+                ? fleetGrafanaUrl(result.data.server.status.route.path)
+                : undefined
+            }
+          />
+        )}
+      </VStack>
     </FleetFrame>
   );
 }

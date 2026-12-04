@@ -29,3 +29,17 @@ export function targetFor(env: Environment, localUrl: string) {
   }
   throw unavailable();
 }
+
+/** The environment this process runs in; local dev counts as dev. */
+export function localEnvironment(): Environment | undefined {
+  const cluster = isLocalDev() ? "dev-gcp" : process.env.NAIS_CLUSTER_NAME;
+  return isEnvironment(cluster) ? cluster : undefined;
+}
+
+/** The environments a page may show and call. Switch off (or unset) in prod: only prod, and no call to dev. */
+export function visibleEnvironments(): Environment[] {
+  const cluster = localEnvironment();
+  if (cluster === "dev-gcp") return ["dev-gcp"];
+  if (cluster !== "prod-gcp") return [];
+  return process.env.FLEET_DEV_API_ENABLED === "true" ? [...environments] : ["prod-gcp"];
+}
