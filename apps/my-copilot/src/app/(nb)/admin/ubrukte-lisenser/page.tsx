@@ -25,7 +25,7 @@ export default async function InactiveSeatsPage() {
   await requireAdmin();
   const token = await getUserToken();
   const report = token ? await getInactiveSeatReport(token).catch(() => null) : null;
-  if (!report) return <ErrorState message="Kunne ikke hente rapporten om ubrukte lisenser." />;
+  if (!report) return <ErrorState title={title} message="Rapporten er ikke tilgjengelig nå" />;
 
   return (
     <InsightPage
@@ -60,7 +60,7 @@ export default async function InactiveSeatsPage() {
           {classes.map(([key, label]) => (
             <div key={key}>
               <dt>{label}</dt>
-              <dd>{report.counts[key].suppressed ? "under 5" : report.counts[key].count}</dd>
+              <dd>{report.counts[key].suppressed ? "Skjult" : report.counts[key].count}</dd>
             </div>
           ))}
         </VStack>

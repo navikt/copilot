@@ -34,21 +34,29 @@ type Plan struct {
 	Remove                            []string
 }
 
+func latestActivityDay(now time.Time, days []string) (time.Time, error) {
+	if len(days) == 0 {
+		return time.Time{}, errors.New("activity data missing: no days in user_metrics")
+	}
+	latestDay := slices.Max(days)
+	latest, err := time.Parse(time.DateOnly, latestDay)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("activity data invalid: day %q", latestDay)
+	}
+	today := now.UTC().Truncate(24 * time.Hour)
+	if latest.Before(today.AddDate(0, 0, -MaxStaleDays)) {
+		return time.Time{}, fmt.Errorf("activity data stale: newest day %s is more than %d days old", latestDay, MaxStaleDays)
+	}
+	return latest, nil
+}
+
 // Select returns the seats to remove, or an error (and no plan) when the
 // activity data is stale or has a missing day in the window, or the removals
 // exceed the cap.
 func Select(now time.Time, seats []github.SeatListing, act bqstore.SeatActivity) (Plan, error) {
-	if len(act.Days) == 0 {
-		return Plan{}, errors.New("activity data missing: no days in user_metrics")
-	}
-	latestDay := slices.Max(act.Days)
-	latest, err := time.Parse(time.DateOnly, latestDay)
+	latest, err := latestActivityDay(now, act.Days)
 	if err != nil {
-		return Plan{}, fmt.Errorf("activity data invalid: day %q", latestDay)
-	}
-	today := now.UTC().Truncate(24 * time.Hour)
-	if latest.Before(today.AddDate(0, 0, -MaxStaleDays)) {
-		return Plan{}, fmt.Errorf("activity data stale: newest day %s is more than %d days old", latestDay, MaxStaleDays)
+		return Plan{}, err
 	}
 	cutoff := now.AddDate(0, 0, -InactiveDays)
 	cutoffDay := cutoff.UTC().Truncate(24 * time.Hour)

@@ -13,8 +13,8 @@ it("shows all four classes, distinguishes suppressed and zero, and states covera
     generatedAt: "2026-12-04T11:00:00Z",
     activityWindowDays: 60,
     counts: {
-      active: { count: 15, suppressed: false },
-      stale: { count: 5, suppressed: false },
+      active: { count: 12, suppressed: false },
+      stale: { count: null, suppressed: true },
       never_used: { count: null, suppressed: true },
       unknown: { count: 0, suppressed: false },
       total: { count: null, suppressed: true },
@@ -30,9 +30,9 @@ it("shows all four classes, distinguishes suppressed and zero, and states covera
   expect(screen.getByText("Periode: siste 60 dager.")).toBeVisible();
   expect(screen.getByText(/4. desember 2026.*12:00/)).toHaveAttribute("datetime", "2026-12-04T11:00:00Z");
   for (const [label, count] of [
-    ["Aktive", "15"],
-    ["Sist aktive før perioden", "5"],
-    ["Aldri brukt", "under 5"],
+    ["Aktive", "12"],
+    ["Sist aktive før perioden", "Skjult"],
+    ["Aldri brukt", "Skjult"],
     ["Ukjent aktivitet", "0"],
   ]) {
     expect(screen.getByText(label).nextElementSibling).toHaveTextContent(count);
@@ -43,8 +43,8 @@ it("shows all four classes, distinguishes suppressed and zero, and states covera
   expect(screen.getByText(/ingen aktivitet er registrert/)).toBeVisible();
 });
 
-it("shows a fetch failure instead of an empty report", async () => {
+it("shows the unavailable state instead of an empty report", async () => {
   vi.mocked(getInactiveSeatReport).mockRejectedValueOnce(new Error("unavailable"));
   render(await InactiveSeatsPage());
-  expect(screen.getByText("Kunne ikke hente rapporten om ubrukte lisenser.")).toBeVisible();
+  expect(screen.getByText("Rapporten er ikke tilgjengelig nå")).toBeVisible();
 });

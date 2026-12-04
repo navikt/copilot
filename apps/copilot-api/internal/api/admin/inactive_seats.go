@@ -20,19 +20,37 @@ type seatCount struct {
 
 func reportSeatCounts(counts seatcleanup.Counts) map[string]seatCount {
 	result := make(map[string]seatCount, 5)
-	totalSuppressed := false
-	for class, n := range map[string]int{
-		"active": counts.Active, "stale": counts.Stale, "never_used": counts.NeverUsed, "unknown": counts.Unknown,
+	var total, suppressed, smallestVisibleCount int
+	var smallestVisibleClass string
+	for _, class := range []struct {
+		name  string
+		count int
+	}{
+		{"active", counts.Active}, {"stale", counts.Stale}, {"never_used", counts.NeverUsed}, {"unknown", counts.Unknown},
 	} {
+		n := class.count
+		total += n
 		count := suppressSmallCount(n)
-		result[class] = seatCount{Count: count, Suppressed: count == nil}
-		totalSuppressed = totalSuppressed || count == nil
+		result[class.name] = seatCount{Count: count, Suppressed: count == nil}
+		if count == nil {
+			suppressed++
+		} else if n > 0 && (smallestVisibleCount == 0 || n < smallestVisibleCount) {
+			smallestVisibleClass, smallestVisibleCount = class.name, n
+		}
 	}
-	// An exact total could reveal a suppressed class by subtraction.
-	if totalSuppressed {
+	// Billing publishes the total, so a single hidden count can be recovered by subtraction.
+	if suppressed == 1 {
+		if smallestVisibleClass != "" {
+			result[smallestVisibleClass] = seatCount{Suppressed: true}
+		} else {
+			for class := range result {
+				result[class] = seatCount{Suppressed: true}
+			}
+		}
+	}
+	if suppressed > 0 {
 		result["total"] = seatCount{Suppressed: true}
 	} else {
-		total := counts.Active + counts.Stale + counts.NeverUsed + counts.Unknown
 		result["total"] = seatCount{Count: &total}
 	}
 	return result
@@ -63,6 +81,10 @@ func (h *Handlers) HandleInactiveSeats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now().UTC()
+	if activity == nil || !seatcleanup.HasReportCoverage(now, *activity) {
+		problem.Respond(w, "service_unavailable", "Not enough recent activity data for the inactive seat report", http.StatusServiceUnavailable)
+		return
+	}
 	report := struct {
 		Org                string               `json:"org"`
 		GeneratedAt        time.Time            `json:"generatedAt"`
