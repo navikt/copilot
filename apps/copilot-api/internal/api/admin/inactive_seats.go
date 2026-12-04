@@ -46,13 +46,17 @@ func reportSeatCounts(counts seatcleanup.Counts) map[string]seatCount {
 		})
 		sum := 0
 		for _, c := range order {
-			if c.count == 0 {
-				continue
+			if suppressSmallCount(c.count) == nil {
+				hidden[c.name], sum = true, sum+c.count
 			}
+		}
+		for _, c := range order {
 			if len(hidden) >= 2 && sum >= minSmallGroup {
 				break
 			}
-			hidden[c.name], sum = true, sum+c.count
+			if c.count > 0 && !hidden[c.name] {
+				hidden[c.name], sum = true, sum+c.count
+			}
 		}
 		if len(hidden) < 2 || sum < minSmallGroup {
 			for _, c := range classes {
