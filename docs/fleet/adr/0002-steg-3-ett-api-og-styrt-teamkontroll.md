@@ -12,73 +12,76 @@ Steg 3 skal la team lese og endre MCP-servere i dev og prod gjennom `/api/fleet/
 
 ### 1. Omfang for steg 3
 
-- Servere kan leses og endres (`GET`, `POST`, `PUT`) gjennom `/api/fleet/v1` og siden, i valgt miljø. Godkjenning, tilbakekalling, tilbakerulling, katalog, «Hent verktøy» og agentprofiler er ikke med (steg 4 og 5).
-- **Ruter fra prod til dev**, hver som egen oppføring i mottakerens regel for kalleren (metode og sti, aldri jokertegn, aldri hele `/apis/fleet.nav.no/v1alpha1`):
-  `GET whoami`, `GET mcpservers`, `GET namespaces/{ns}/mcpservers`, `POST namespaces/{ns}/mcpservers`, `GET namespaces/{ns}/mcpservers/{name}`, `PUT namespaces/{ns}/mcpservers/{name}`, `GET namespaces/{ns}/mcpservers/{name}/history` og `GET .../generations/{n}`. De to siste er lesing og trengs for historikk og utkast på serversiden. Alt annet gir 404 hos mottakeren, også med gyldig token.
-- **Bryter:** `fleet_dev_api` i `apps/my-copilot/.nais/prod-gcp.yaml`, standard `false`, mappet til miljøvariabelen `FLEET_DEV_API_ENABLED`. Når den er av, sender prod-my-copilot ingen kall til dev, og dev-seksjonen viser «ikke aktivert». Dev-hosten (`dev-gcp.yaml`) har den på. Den slås på i prod når [#3426](https://github.com/navikt/copilot/issues/3426) er merget og koden for steg 3 er gjennomgått. Eier bekrefter slå-på i PR-en som endrer verdien; den PR-en gjør ingen annen endring.
-- **Grenser:** 50 elementer som standard og 200 som maks per side per miljø, 1 MiB per svar. Overskridelse gir `nextCursor` eller `request_too_large`, aldri stille kutting.
-- **Idempotency-Key** (valgfri) på `POST` og `PUT`: samme nøkkel, samme bruker og samme innhold innen 24 timer gir det lagrede svaret på nytt. Samme nøkkel med annet innhold gir 409 `invalid_request`. Nøkkelen lagres hos mottakeren per miljø, ikke i my-copilot. Uten nøkkel gjelder dagens regel: tapt svar er `write_outcome_unknown`, avstem med `GET`.
-- **404 for det du ikke ser.** En ressurs brukeren ikke kan lese, svarer likt som en som ikke finnes. Publiserte ressurser er synlige for alle innloggede.
-- `PUT` bevarer etiketter, annotasjoner og registerfelt, og miljø og korrelasjons-ID skrives første gang (#3322).
+- Servere kan leses og endres (`GET`, `POST`, `PUT`) gjennom `/api/fleet/v1` og siden, i valgt miljø. Godkjenning, tilbakekalling, tilbakerulling, «Hent verktøy», app-velger og agentprofiler hører til steg 4 og 5.
+- **Ruter fra prod til dev**, hver som egen oppføring hos mottakeren (metode og sti, aldri jokertegn):
+  `GET whoami`, `GET mcpservers`, `GET namespaces/{ns}/mcpservers`, `POST namespaces/{ns}/mcpservers`, `GET namespaces/{ns}/mcpservers/{name}`, `PUT namespaces/{ns}/mcpservers/{name}`, `GET .../{name}/history`, `GET .../{name}/generations/{n}` og `GET namespaces/{ns}/mcpservercatalogentries/{name}` (bare publiserte felt).
+  - `GET mcpservers` avviser alle spørringsparametere hos mottakeren; `?all=true` gir 400 (venter på #3289).
+  - Ruter utenfor listen gir 403 `forbidden` (som i dag), aldri 404, så de ikke kan forveksles med «finnes ikke i dev». my-copilot tolker dem som `unavailable`.
+  - Mottakeren starter ikke uten klient-ID for prod-my-copilot, og `delegated`-grenen (agentjobs) kan aldri nås med den klienten.
+- **Bryter, to ledd.** (a) Mottaker: dev-fleet-control åpner de nye rutene for prod-klienten bare når `FLEET_PROD_CALLER_ROUTES` er `v1-servers` (standard: bare `whoami`, som i dag). Rulles ut med steg 3-koden i dev og er egen enkel tilbakerulling av autoriteten. (b) Kaller: `fleet_dev_api` i `apps/my-copilot/.nais/prod-gcp.yaml`, standard `false`, mappet til `FLEET_DEV_API_ENABLED`. Av betyr ingen nye kall til dev (dagens dev-probe i prod er uendret) og dev-seksjonen viser «ikke aktivert». Mangler eller er verdien ugyldig, tolkes den som av. Begge slås på i prod når [#3426](https://github.com/navikt/copilot/issues/3426) er merget og steg 3-koden er gjennomgått, og begrenset røyktest i prod er kjørt (#3322). PR-en som slår på gjør ingen annen endring.
+- **Grenser:** 50 elementer standard og 200 maks per side per miljø, 1 MiB per svar. Ett element over taket gjør miljøet `unavailable` med `item_too_large`; for stor forespørsel gir 413 `request_too_large`. Aldri stille kutting. Mottakeren får sidedeling og markør (i dag returnerer listen alt).
+- **Idempotency-Key** på `POST` og `PUT`; valgfri i API-et, alltid sendt av grensesnittet. Mottakeren lagrer nøkkelen per `(bruker-oid, metode, sti, nøkkel)` med hash av kanonisk forespørsel, i samme transaksjon som skriving og revisjon. Bare fullførte svar (2xx og deterministiske 409/422) lagres, aldri 401, 403 eller 5xx. Treff gir lagret svar i 24 timer, etter ny sjekk av token og teamtilgang og uten gyldig håndtak. Samtidige kall venter på låsen og får samme svar. Samme nøkkel med annen hash gir 400 `invalid_request` (årsak `idempotency-key`). Uten nøkkel, eller etter 24 timer, gjelder `write_outcome_unknown` og avstemming med `GET` i samme miljø.
+- **Tidsfrister:** lesing mot dev 2 s totalt per seksjon. Skriving 10 s. Tapt skrivesvar gir `write_outcome_unknown`.
+- **Synlighet:** `GET`-rutene for ledelse (utkast, historikk, generasjoner) er begrenset til eierteam og `copilot`, og svarer 404 på det brukeren ikke kan lese. Andre innloggede ser bare publiserte felt gjennom katalogruten. `PUT` bevarer etiketter, annotasjoner og registerfelt under samme revisjonssjekk.
 
 ### 2. Styrt teamkontroll over agentprofiler og modeller
 
-Fleet-control gir trygge standarder og anbefalinger. Teamet velger selv innenfor harde grenser.
+Fleet-control gir trygge standarder og anbefalinger. Teamet velger selv innenfor harde grenser. Bygges i steg 5 og #3369, ikke i steg 3.
 
-- **Tillatte modeller:** Gemini 4 Neon (standard), Gemini 4 Argon, og GPT-6.x Sol og Astra der agenten kan bruke Copilot-API-et. Hydrogen og Carbon er ikke med. Endring av listen er en eierbeslutning.
-- **Veiledning i grensesnittet:** hva hver modell er god til, pris per oppgave og en tydelig advarsel ved dyre valg. Pris vises bare fra vår egen ledger (forbruk logget per kall). Uten måling står det «ikke målt ennå». Anbefalinger fra andres erfaringer merkes som anbefalinger, ikke som våre tall.
-- **Harde grenser** (kan ikke velges bort): datareglene (aldri innbygger- eller saksdata, prod-data eller hemmeligheter, håndhevet med policy og lister over tillatte verktøy), listen over tillatte modeller og månedlig kostnadstak per team, fra 50 USD. Teamet hever taket selv med en kort begrunnelse som logges (hvem, når, gammelt og nytt tak). Ingen forhåndsgodkjenning. Plattformteamet får varsel og kan se loggen.
-- **Standarder for agentjobber** (anbefalinger, ikke målt av oss): `thinkingLevel: LOW` med `includeThoughts: true`, ellers tenker modellen lenge i stillhet; `maxOutputTokens` rundt 16 000, siden tenking teller med; egne reservekjeder for raske og sterke modeller, avsluttet med en billig modell; tomgangsgrense på minst 180 s; kontekstbuffer, og forbruk (tokens, buffertreff, faktisk modell som svarte) logget per kall fra første dag.
-- **Autentisering er utskiftbar:** nå Nais-appens egen GCP-tjenestekonto med `roles/aiplatform.user`, valgt av konfigurasjon og ikke hardkodet. Når fleet-runtime får eget GCP-prosjekt med egen GKE og tjenestekonto, byttes konfigurasjonen. Verken API-et eller teamenes profiler endres. Endepunkt er `aiplatform.eu.rep.googleapis.com` med lokasjon `eu`.
-- Dette gjelder profiler i steg 5 og kostnadstaket i #3369. Steg 3 bygger bare dataene og grensesnittet for serverne. Modellveiledning og tak kommer som egne PR-er etter steg 3 (se rekkefølge).
+- **Tillatte modeller:** Gemini 4 Neon (standard), Gemini 4 Argon, og GPT-6.x Sol og Astra der agenten kan bruke Copilot-API-et. Hydrogen og Carbon er ikke med. Endring av listen er en eierbeslutning. Hver modell godkjennes for team, prosjekt og EU-lokasjon.
+- **Veiledning:** hva hver modell er god til, pris per oppgave og tydelig advarsel ved dyre valg. Pris bare fra vår egen ledger; uten måling «ikke målt ennå». Det er visningstekst, ikke tillatelse til å bruke penger.
+- **Harde grenser:** datareglene (aldri innbygger- eller saksdata, prod-data eller hemmeligheter; håndhevet med policy og tillatte verktøy), modelllisten og månedlig kostnadstak per team fra 50 USD, for alle modeller også Copilot. Taket håndheves med reservasjon før hvert kall, delt av samtidige jobber, nye forsøk og reservekall. Kan et kall ikke prises eller reservasjonen ikke lagres, starter det ikke. Teamet hever taket selv; hver heving krever en kort begrunnelse og logges (hvem, når, gammelt og nytt tak), uten forhåndsgodkjenning. Eierteamet autoriseres, plattformteamet får varsel.
+- **Vertex-vilkår fra #3369 gjelder:** bare syntetiske data i `copilot-dev-e17a` til vilkårslesing, ROS #288 og DPIA er avklart; prod-prosjektet krever egen eierbeslutning (pilotjusteringen av ROS gir den ikke). Leverandørens datacache er av og må bevises ferskt; «kontekstbuffer» under betyr lokal håndtering. Revisjon og ledger har bare metadata per kall (tid, jobb, team, modell, tokentall), aldri innhold eller tanketekst. Ingen reserve til annen region eller leverandør. Google-token og nøkler er aldri i sandkassen. Én felles proxy og konto for flere team krever eksplisitt godkjent risiko.
+- **Standarder for agentjobber** (anbefalinger, ikke målt av oss): `thinkingLevel: LOW` med `includeThoughts: true`, ellers tenker modellen lenge i stillhet; `maxOutputTokens` rundt 16 000, siden tenking teller med; egne reservekjeder for raske og sterke modeller innen tillatte EU-modeller, sist en billig; tomgangsgrense minst 180 s; lokal kontekstbuffer; forbruk (tokens, buffertreff, modellen som faktisk svarte) logget per kall fra første dag.
+- **Autentisering er utskiftbar:** nå Nais-appens egen GCP-tjenestekonto med `roles/aiplatform.user`, valgt av konfigurasjon, ikke hardkodet. Konfigurasjonen skal tåle eget fleet-runtime-prosjekt med egen GKE og tjenestekonto, og senere per team, uten endring i API-et eller profilene. Endepunkt `aiplatform.eu.rep.googleapis.com`, lokasjon `eu`.
 
 ### 3. Tillitsgrense
 
-Alt feiler lukket: avvis, ikke gjett.
+Alt feiler lukket.
 
 | Inndata | Hvem styrer | Slik feiler det lukket |
 |---|---|---|
-| `environment` | bruker | Lukket enum, 400 `invalid_environment`. Velger aldri URL, audience eller sti. |
-| Sti `team`, `name` | bruker | Kanonisk navneregex. Avvik mot håndtaket gir 409. |
-| Håndtak og markør | bruker (ugjennomsiktig) | AEAD, utløp, `sub`, felt lik forespørselen. Ukjent nøkkel avviser. |
-| `Idempotency-Key` | bruker | Maks 128 tegn, tegnsett begrenset. Bundet til bruker, miljø, metode og sti. Ugyldig gir 400. |
-| `spec`, `reason` | bruker | Størrelsesgrense 413, form 422. |
-| Bryter `fleet_dev_api` | plattform (Nais-config) | Mangler eller ugyldig verdi tolkes som av. Ingen kall til dev. |
-| Person-token (OBO) | bruker via Entra | Mottakeren sjekker utsteder, audience, utløp, godkjent `azp` og personkrav. Appbare token og feil miljø avvises. |
-| Kallerens klient-ID i dev | Nais (`AZURE_APP_PRE_AUTHORIZED_APPS`) | Nøyaktig liste. Mangler en forventet ID, avvises alt. |
-| Rute fra prod | kode og mottaker | Per-rute-liste hos mottakeren. Ukjent rute gir 404. |
-| Svar fra dev | dev-kontrolleren (ikke betrodd) | Merket med utsendt mål, begrenset i størrelse. Elementer fra feil miljø kastes. Tekst er visningsdata. |
-| Feiltekst fra backend | kontrolleren | Videresendes aldri, mappes til offentlig kode. |
-| Dev treg eller nede | nettverk | Dev-seksjonen er `unavailable` etter 2 s. Prod upåvirket. Ingen reserve mot et annet miljø. |
-| Ulik versjon i dev og prod | utrulling | Ukjent årsak gir 503. Ukjente felt ignoreres ved lesing. |
+| Nettleserøkt og skriving | bruker | Krever innlogget økt og same-origin på felles skrivevei, før token-veksling. Ingen redirect på backendkall. |
+| `environment` | bruker | Lukket enum, 400 `invalid_environment`. Dev-hosten avviser `prod-gcp` med 400 uten kontakt med prod. Velger aldri URL, audience eller sti. |
+| Sti, håndtak, markør | bruker | Kanonisk navneregex; AEAD, utløp, `sub`, felt lik forespørselen. Mangler nøkkelsettet, nektes utstedelse og verifisering. |
+| `Idempotency-Key` | bruker | Maks 128 tegn, begrenset tegnsett, bundet som over. Ugyldig gir 400. |
+| `spec`, `reason` | bruker | 413 for størrelse, 422 for form. |
+| `fleet_dev_api`, `FLEET_PROD_CALLER_ROUTES` | plattform | Mangler eller ugyldig: av. Ingen nye kall, ingen nye ruter. |
+| Person-token (OBO) | bruker via Entra | Mottakeren sjekker utsteder, audience, utløp, `azp` og person. Appbare token og feil miljø avvises. |
+| Klient-ID i dev | Nais | Nøyaktig liste. Mangler forventet ID, starter mottakeren ikke. |
+| Rute fra prod | kode og mottaker | Per-rute-liste og spørringsparametere. Ukjent: 403. |
+| Svar fra dev | dev-kontrolleren (ikke betrodd) | Merket med utsendt mål, størrelsesbegrenset. Element fra feil miljø gjør dette miljøet `unavailable`. Tekst er visningsdata. |
+| Feiltekst | kontrolleren | Videresendes aldri, mappes til offentlig kode. |
+| Dev treg, nede eller annen versjon | nettverk og utrulling | Seksjonen er `unavailable`; ukjent årsak gir 503. Prod påvirkes ikke, ingen reserve mot annet miljø. |
 | Teammedlemskap | hver kontroller | Per miljø, aldri slått sammen. `/me` åpner ikke handlinger. |
-| Modell, tak, begrunnelse | team | Modell utenfor listen avvises. Tak under 50 USD eller over øvre grense uten begrunnelse avvises. Manglende ledger gir «ikke målt ennå», aldri 0. |
-| Modelltilgang (tjenestekonto) | plattform (config) | Ingen konfig gir ingen modellkall. Agenten ser aldri nøkkelen. |
+| Modell, tak, begrunnelse | team | Modell utenfor listen avvises. Heving uten begrunnelse avvises. Ledger utilgjengelig: kallet starter ikke. |
+| Modelltilgang | plattform (config) | Ingen konfig gir ingen modellkall. |
 
 ## Konsekvenser
 
-- Prod-my-copilot sin avhengighet av dev er bak en bryter som kan slås av uten utrulling av kode, og som gir en kjent nedgradering (dev-seksjonen skjult).
-- Mottakeren må håndheve rutelisten selv, siden ingress bare filtrerer på stien `/apis/fleet.nav.no/v1alpha1` (spike [3317](../spikes/3317-dev-ingress.md)).
-- Idempotency krever lagring og opprydding i begge kontrollere.
-- Modellpriser og tak er bare så gode som ledgeren. Før den finnes, viser grensesnittet «ikke målt ennå».
-- Team får selv ansvar for modellvalg og tak. Plattformteamet mister forhåndskontroll og beholder logg, varsel og harde grenser.
-- ROS [#288](https://github.com/navikt/copilot/issues/288) følger eierens justering (ikke hard blokker i pilot), og må være på plass før piloten avsluttes.
+- Bryteren kan slås av uten kodeutrulling, og mottakerleddet fjerner autoriteten også etter tilbakerulling.
+- Mottakeren må selv håndheve ruter og spørringer, siden ingress bare filtrerer på stien `/apis/fleet.nav.no/v1alpha1` (spike [3317](../spikes/3317-dev-ingress.md)).
+- Idempotency, miljø og korrelasjons-ID på første sentrale skriving, og sidedeling krever endringer i kontrolleren.
+- Pris og tak er bare så gode som ledgeren.
+- Team får ansvar for modellvalg; plattformen beholder logg, varsel og harde grenser.
+- ROS [#288](https://github.com/navikt/copilot/issues/288) er ikke hard blokker i pilot, men må være på plass før pilotslutt.
 
 ## Alternativer
 
-- **Vente en uke med grønn `whoami` før steg 3** (eierens opprinnelige vilkår). Erstattet 4. desember med bryteren.
-- **Jokertegn for alle `v1alpha1`-ruter fra prod.** Forkastet: flater som godkjenning, kill switch og jobber blir nåbare.
-- **Sentral modellpolicy med forhåndsgodkjent tak.** Erstattet av styrt teamkontroll med logget selvbetjent heving.
-- **Idempotency bare i my-copilot.** Forkastet: mister svar ved omstart og kan ikke stoppe en dobbel skriving i kontrolleren.
-- **Hardkodet tjenestekonto for Vertex.** Forkastet: flytting til eget fleet-runtime-prosjekt ville kreve kodeendring.
+- **Vente en uke med grønn `whoami`.** Erstattet 4. desember av bryteren.
+- **Jokertegn for `v1alpha1`-ruter fra prod.** Forkastet: godkjenning, kill switch og jobber blir nåbare.
+- **Bare kaller-bryter.** Forkastet: mottakeren ville fortsatt gi autoritet etter at bryteren er av.
+- **Sentral modellpolicy med forhåndsgodkjent tak.** Erstattet av styrt teamkontroll.
+- **Idempotency bare i my-copilot.** Forkastet: kan ikke stoppe dobbel skriving i kontrolleren.
+- **Hardkodet tjenestekonto.** Forkastet: flytting til fleet-runtime-prosjektet ville kreve kode.
 
 ## Rekkefølge for bygging
 
-Alle bak `fleet_dev_api` (av i prod). Hver PR er liten og testes mot to kontrollere.
+Alle bak bryterne (av i prod).
 
-1. Kontrolleren: rute-for-rute-liste for den prod-klienten, to-klient-sjekk, mottakerbevis for feil `aud` ([#3426](https://github.com/navikt/copilot/issues/3426)).
-2. Kontrolleren: `Idempotency-Key` med 24 timers svar, og opprydding.
-3. my-copilot: `/api/fleet/v1` for servere (`GET`, `POST`, `PUT`) over én tjeneste, bryteren og miljøvelgende testbackend.
-4. my-copilot: serversiden med stablet Dev og Prod, delvis svar, 2 s-budsjett per seksjon.
-5. Dev-host: testing. Deretter PR som slår på `fleet_dev_api` i prod, etter #3426 og gjennomgang.
-6. Etter steg 3: modellveiledning, tak per team og loggført heving (egne PR-er, med steg 5 og #3369).
+1. Kontrolleren: per-rute-liste, spørringsvalg, fail-closed oppstart, `FLEET_PROD_CALLER_ROUTES`, mottakerbevis for feil `aud` (#3426). Black-box-tester for avviste ruter.
+2. Kontrolleren: miljø og korrelasjons-ID på første skriving, atomiske additive forutsetninger, sidedeling, `Idempotency-Key`.
+3. my-copilot: felles tjeneste for `/api/fleet/v1` (servere), skjemaadaptere og UI-regler styrt av målmiljø, `fleet_dev_api`, miljøvelgende testbackend med samme tester mot to kontrollere (blandede versjoner, treg backend, én eller begge nede, tapt skrivesvar).
+4. my-copilot: serversiden med stablet Dev og Prod, delvis svar og 2 s-budsjett per seksjon.
+5. Test på dev-host, røyktest i prod, så PR som slår på begge brytere.
+6. Etter steg 3: modellveiledning, tak og loggført heving (med steg 5 og #3369).
