@@ -152,9 +152,6 @@ func peakLiveHeapOnce(f func()) uint64 {
 }
 
 func TestExtractJSONRPCAudit_BoundedHeap(t *testing.T) {
-	// Concurrent GC marking can count the decoder's transient buffers as live.
-	previousProcs := runtime.GOMAXPROCS(1)
-	t.Cleanup(func() { runtime.GOMAXPROCS(previousProcs) })
 	fill := func(open, member, sep, end string) []byte {
 		n := (maxMCPRequestBodyBytes - len(open) - len(end)) / (len(member) + len(sep))
 		return []byte(open + strings.Repeat(member+sep, n-1) + member + end)
@@ -191,7 +188,6 @@ func TestExtractJSONRPCAudit_BoundedHeap(t *testing.T) {
 		if err := json.Unmarshal(body, &v); err != nil {
 			t.Error(err)
 		}
-		runtime.GC()
 		runtime.KeepAlive(v)
 	}); naive <= 8<<20 {
 		t.Errorf("control: naive Unmarshal peak live heap +%.1f MiB, want > 8 MiB; peakLiveHeap cannot detect the old behaviour", float64(naive)/(1<<20))
