@@ -163,9 +163,8 @@ func TestRetiredSweepKeepsFileChangedAfterScan(t *testing.T) {
 	}
 }
 
-// Samme for den sporede slettestien, gjennom hele sync --apply --json: fila
-// endres etter skanningen, blir stående, står under kept, og neste sync
-// lagrer kopien som .orig før den fjerner fila.
+// Med --json skal stdout bare inneholde JSON-dokumentet; framdriften går til
+// stderr (#3363).
 func TestSyncApplyJSONSendsProgressToStderr(t *testing.T) {
 	dir, _, _ := deletionScope(t)
 	t.Chdir(dir)
@@ -184,6 +183,9 @@ func TestSyncApplyJSONSendsProgressToStderr(t *testing.T) {
 	}
 }
 
+// Samme for den sporede slettestien, gjennom hele sync --apply --json: fila
+// endres etter skanningen, blir stående, står under kept, og neste sync
+// lagrer kopien som .orig før den fjerner fila.
 func TestSyncKeepsTrackedFileChangedAfterScan(t *testing.T) {
 	dir, scope, _ := deletionScope(t)
 	t.Chdir(dir)
