@@ -63,16 +63,16 @@ func TestRouteStatusMetrics(t *testing.T) {
 	if got := testutil.ToFloat64(metrics.Disabled); got != 1 {
 		t.Fatalf("global kill switch = %v, want 1", got)
 	}
-	g.cfg.GatewayDisabled = false
-	g.initMetrics()
-	if got := testutil.ToFloat64(metrics.Disabled); got != 0 {
-		t.Errorf("global kill switch = %v, want 0", got)
-	}
 	for path, want := range map[string]float64{active: 1, configuredOff: 0, operatorOff: 0} {
 		m := labelled("fleet_gateway_route_enabled", "route", path).find()
 		if m == nil || m.GetGauge().GetValue() != want {
 			t.Errorf("route %s gauge = %v, want %v", path, m, want)
 		}
+	}
+	g.cfg.GatewayDisabled = false
+	g.initMetrics()
+	if got := testutil.ToFloat64(metrics.Disabled); got != 0 {
+		t.Errorf("global kill switch = %v, want 0", got)
 	}
 	g.swapRoutes([]routing.Route{{Route: configuredOff}})
 	if m := labelled("fleet_gateway_route_enabled", "route", active).find(); m != nil {
