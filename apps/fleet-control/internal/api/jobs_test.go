@@ -13,10 +13,12 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/multitracer"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/navikt/copilot/fleet-control/internal/metrics"
@@ -170,9 +172,9 @@ func bindStudio(t *testing.T, db *DB, id int64) {
 	}
 }
 
-func (e *jobEnv) exec(sql string) {
+func (e *jobEnv) exec(sql string, args ...any) {
 	e.t.Helper()
-	if _, err := e.db.pool.Exec(context.Background(), sql); err != nil {
+	if _, err := e.db.pool.Exec(context.Background(), sql, args...); err != nil {
 		e.t.Fatal(err)
 	}
 }
@@ -646,6 +648,9 @@ func stubRuntime(parent context.Context, sent time.Time, ttl, every time.Duratio
 			hctx, cancel := context.WithDeadline(job, deadline)
 			hb, err := heartbeat(hctx)
 			cancel()
+			if apiErr, ok := errors.AsType[*apiError](err); ok && apiErr.code == http.StatusGone {
+				return
+			}
 			if err != nil || !time.Now().Before(deadline) {
 				continue // no ack, or a late one: the deadline stays
 			}
@@ -660,25 +665,25 @@ func stubRuntime(parent context.Context, sent time.Time, ttl, every time.Duratio
 }
 
 func TestStubRuntimeStopsWhileHeartbeatHangs(t *testing.T) {
-	start := time.Now()
-	var bounded atomic.Bool
-	job := stubRuntime(context.Background(), start, 300*time.Millisecond, 20*time.Millisecond, func(ctx context.Context) (HeartbeatResponse, error) {
-		_, ok := ctx.Deadline()
-		bounded.Store(ok)
-		time.Sleep(2 * time.Second) // hangs, ignoring ctx
-		return HeartbeatResponse{Command: cmdContinue, LeaseTTLSeconds: 60}, nil
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		var requestDeadline time.Time
+		release := make(chan struct{})
+		defer close(release)
+		job := stubRuntime(t.Context(), start, 5*time.Second, 2*time.Second, func(ctx context.Context) (HeartbeatResponse, error) {
+			requestDeadline, _ = ctx.Deadline()
+			<-release // transport hangs despite cancellation
+			return HeartbeatResponse{Command: cmdContinue, LeaseTTLSeconds: 60}, nil
+		})
+		time.Sleep(5 * time.Second)
+		synctest.Wait()
+		if want := start.Add(5 * time.Second); !requestDeadline.Equal(want) {
+			t.Errorf("heartbeat deadline = %v, want %v", requestDeadline, want)
+		}
+		if job.Err() == nil {
+			t.Error("job kept running after the lease expired while the heartbeat hung")
+		}
 	})
-	select {
-	case <-job.Done():
-		if d := time.Since(start); d > time.Second {
-			t.Errorf("stopped late: %v", d)
-		}
-		if !bounded.Load() {
-			t.Error("heartbeat request not bounded by the lease")
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("job kept running while the heartbeat hung")
-	}
 }
 
 func TestStubRuntimeAnchorsToSendTime(t *testing.T) {
@@ -705,6 +710,47 @@ func TestStubRuntimeIgnoresLateAck(t *testing.T) {
 	if job.Err() == nil {
 		t.Error("a late ack revived the job")
 	}
+}
+
+func TestStubRuntimeAnchorsHeartbeatRenewalToSendTime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		attempts := 0
+		job := stubRuntime(t.Context(), time.Now(), 8*time.Second, time.Second, func(ctx context.Context) (HeartbeatResponse, error) {
+			attempts++
+			if attempts == 1 {
+				time.Sleep(3 * time.Second)
+				return HeartbeatResponse{Command: cmdContinue, LeaseTTLSeconds: 10}, nil
+			}
+			<-ctx.Done()
+			return HeartbeatResponse{}, ctx.Err()
+		})
+		// Sent at +1s, received at +4s. The renewed lease ends at +11s.
+		time.Sleep(11*time.Second - time.Nanosecond)
+		synctest.Wait()
+		if job.Err() != nil {
+			t.Fatal("job stopped before the renewed lease expired")
+		}
+		time.Sleep(time.Nanosecond)
+		synctest.Wait()
+		if job.Err() == nil {
+			t.Fatal("job outlived heartbeat send time plus remaining lease")
+		}
+	})
+}
+
+func TestStubRuntimeStopsOnHeartbeatGone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		attempts := 0
+		job := stubRuntime(t.Context(), time.Now(), time.Minute, time.Second, func(context.Context) (HeartbeatResponse, error) {
+			attempts++
+			return HeartbeatResponse{}, refuse(http.StatusGone, ReasonLeaseEnded, "lease ended")
+		})
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if job.Err() == nil || attempts != 1 {
+			t.Fatalf("after the first heartbeat: job error = %v, attempts = %d, want canceled after one attempt", job.Err(), attempts)
+		}
+	})
 }
 
 func TestStubRuntimeStopsWithoutHeartbeatAck(t *testing.T) {
@@ -956,6 +1002,44 @@ func TestRealPostgresClaimOnlyServedTeams(t *testing.T) {
 	}
 	if c, l := e.claim(tok(2)); c != 200 || l.JobID != id {
 		t.Fatalf("team-a runtime: %d %+v", c, l)
+	}
+}
+
+func TestRuntimeContractAwaitingInputNotClaimable(t *testing.T) {
+	e := newJobEnv(t)
+	var ready int64
+	if !t.Run("claim filter", func(t *testing.T) {
+		e := jobEnv{t: t, db: e.db, h: e.h}
+		awaiting := e.createJob(`{"kind":"review"}`)
+		// The current schema has no AwaitingInput state; admit it only here to exercise the claim filter.
+		e.exec(`ALTER TABLE runtime_jobs DROP CONSTRAINT runtime_jobs_state_check`)
+		t.Cleanup(func() {
+			e.exec(`DELETE FROM runtime_leases WHERE job_id = $1`, awaiting)
+			e.exec(`DELETE FROM runtime_jobs WHERE id = $1`, awaiting)
+			e.exec(`ALTER TABLE runtime_jobs ADD CONSTRAINT runtime_jobs_state_check
+				CHECK (state IN ('queued', 'leased', 'succeeded', 'failed', 'cancelled', 'killed'))`)
+		})
+		e.exec(`UPDATE runtime_jobs SET state = 'awaiting_input' WHERE id = $1`, awaiting)
+		ready = e.createJob(`{"kind":"review"}`)
+		if code, lease := e.claim(tok(1)); code != http.StatusOK || lease.JobID != ready {
+			t.Fatalf("claim: got %d job %d, want 200 queued job %d", code, lease.JobID, ready)
+		}
+		if code, _ := e.claim(tok(2)); code != http.StatusNoContent {
+			t.Fatalf("claim with only AwaitingInput available: got %d, want 204", code)
+		}
+	}) {
+		return
+	}
+
+	ctx := t.Context()
+	tx, err := e.db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	_, err = tx.Exec(ctx, `UPDATE runtime_jobs SET state = 'awaiting_input' WHERE id = $1`, ready)
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); !ok || pgErr.Code != "23514" || pgErr.ConstraintName != "runtime_jobs_state_check" {
+		t.Fatalf("update after cleanup: got %v, want runtime_jobs_state_check violation", err)
 	}
 }
 
