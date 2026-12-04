@@ -1063,7 +1063,7 @@ EOF
   [ "$status" -eq 0 ]
   dir2="$(sed -n 's/.*transcripts kept in //p' <<<"$output")"
   want="$(cd "$BATS_TEST_DIRNAME/../skills" && for d in */; do [[ -f "$d/SKILL.md" ]] && echo "${d%/}"; done)"
-  [ "$(ls "$dir2/template/.github/skills")" == "$want" ]
+  diff -u <(printf '%s\n' "$want" | LC_ALL=C sort) <(ls -1 "$dir2/template/.github/skills" | LC_ALL=C sort)
   diff -r "$BATS_TEST_DIRNAME/../skills/kafka" "$dir2/template/.github/skills/kafka"
   rm -rf "$dir" "$dir2"
 }
