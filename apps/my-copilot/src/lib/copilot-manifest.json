@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-04T18:18:09.320Z",
+  "generatedAt": "2026-12-04T18:22:18.966Z",
   "items": [
     {
       "id": "accessibility-agent",
@@ -926,7 +926,7 @@
       "filePath": "skills/dependency-upgrade/SKILL.md",
       "repoPath": "skills/dependency-upgrade/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/dependency-upgrade/SKILL.md",
-      "contentHash": "227d250b6b0fcb8a239b72295acc1902410b76a93205f280d9826c294a23d579",
+      "contentHash": "f0ef9297c988de2e740f26d32b9399e1d244843cb7634a4a6c81fda92a952334",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["dependencies", "upgrade", "dependabot", "unused", "go", "npm", "gradle", "dotnet", "local-model"],

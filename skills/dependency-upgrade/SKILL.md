@@ -138,7 +138,7 @@ Follow the tables with each project's verify command and exit status, plus any p
 ## Transitive CVEs
 
 1. Find the affected manifest, dependency paths and fixed versions. Prefer upgrading the direct parent.
-2. If that cannot fix it, use a narrowly scoped [npm override](https://docs.npmjs.com/cli/v11/configuring-npm/package-json/#overrides), [pnpm override](https://pnpm.io/settings/dependency-resolution#overrides) or [Gradle constraint](https://docs.gradle.org/current/userguide/dependency_constraints.html). For Go, prefer `go get <module>@<fixed-version>`. Use [`replace`](https://go.dev/ref/mod#go-mod-file-replace) only if needed and the replacing module is a main module in the release build.
+2. If that cannot fix it, use a narrowly scoped [npm override](https://docs.npmjs.com/cli/v11/configuring-npm/package-json/#overrides), [pnpm override](https://pnpm.io/settings/dependency-resolution#overrides) or [Gradle constraint](https://docs.gradle.org/current/userguide/dependency_constraints.html). For Go, prefer `go get <module>@<fixed-version>`. Use [`replace`](https://go.dev/ref/mod#go-mod-file-replace) only if needed, in the `go.mod` of the main module you build and release. A `replace` in a library's `go.mod` is ignored by modules that depend on it.
 3. Every temporary override must have a comment with the CVE and a concrete removal condition. If the manifest forbids comments, record the same details in tracked notes beside it, keyed by package and version.
 4. Verify the version per step 4, regenerate any lockfile, check the resolved graph for remaining affected versions, and run the project's checks. Report alerts with no compatible fix as unresolved.
 
