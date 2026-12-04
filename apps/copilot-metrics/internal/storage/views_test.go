@@ -46,6 +46,7 @@ func TestViewDefinitions(t *testing.T) {
 		"v_team_daily_summary",
 		"v_adoption_cohorts",
 		"v_user_credits_summary",
+		"v_billing_user_monthly",
 		"v_billing_monthly_trend",
 		"v_billing_model_breakdown",
 		"v_user_budget_trend",
@@ -70,6 +71,19 @@ func TestViewDefinitions(t *testing.T) {
 		}
 		if len(data) == 0 {
 			t.Errorf("embedded SQL for %s is empty", want)
+		}
+	}
+}
+
+func TestBillingUserMonthlyViewMarksEnterpriseTotals(t *testing.T) {
+	data, err := viewsFS.ReadFile("views/v_billing_user_monthly.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sql := string(data)
+	for _, want := range []string{"user_id = '' AND sku != 'done' AS is_enterprise_total", "FROM {{billing_user_monthly}}"} {
+		if !strings.Contains(sql, want) {
+			t.Errorf("v_billing_user_monthly.sql must contain %s", want)
 		}
 	}
 }

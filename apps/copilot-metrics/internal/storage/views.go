@@ -26,6 +26,7 @@ var views = []viewDefinition{
 	{name: "v_team_daily_summary", filename: "views/v_team_daily_summary.sql"},
 	{name: "v_adoption_cohorts", filename: "views/v_adoption_cohorts.sql"},
 	{name: "v_user_credits_summary", filename: "views/v_user_credits_summary.sql"},
+	{name: "v_billing_user_monthly", filename: "views/v_billing_user_monthly.sql"},
 	{name: "v_billing_monthly_trend", filename: "views/v_billing_monthly_trend.sql"},
 	{name: "v_billing_model_breakdown", filename: "views/v_billing_model_breakdown.sql"},
 	{name: "v_user_budget_trend", filename: "views/v_user_budget_trend.sql"},
@@ -82,6 +83,7 @@ func (c *BigQueryClient) createOrReplaceView(ctx context.Context, v viewDefiniti
 	sql = strings.ReplaceAll(sql, "{{user_metrics}}", userMetricsRef)
 	sql = strings.ReplaceAll(sql, "{{repository_metrics}}", repoMetricsRef)
 	sql = strings.ReplaceAll(sql, "{{billing_usage_daily_model}}", billingUsageDailyModelRef)
+	sql = strings.ReplaceAll(sql, "{{billing_user_monthly}}", fmt.Sprintf("`%s.%s.%s`", c.projectID, c.dataset, userBillingTable))
 	sql = strings.ReplaceAll(sql, "{{user_budget_snapshots}}", userBudgetSnapshotsRef)
 	sql = strings.ReplaceAll(sql, "{{seat_counts}}", fmt.Sprintf("`%s.%s.%s`", c.projectID, c.dataset, seatCountsTable))
 
