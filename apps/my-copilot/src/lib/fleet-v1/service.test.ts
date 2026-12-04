@@ -141,6 +141,12 @@ describe.each(["prod-gcp", "dev-gcp"] as const)("with %s local", (cluster) => {
       "forbidden"
     );
     expect(fake.exchanges).toEqual([]);
+    await error(
+      await create(mutation("POST", { environment: cluster }, undefined, "http://example.test")),
+      403,
+      "forbidden"
+    );
+    expect(fake.exchanges).toEqual([]);
   });
 
   it("disables v1 handlers and proxy when FLEET_CONTROL_URL is unset", async () => {
@@ -216,6 +222,79 @@ describe.each(["prod-gcp", "dev-gcp"] as const)("with %s local", (cluster) => {
       "stale_precondition"
     );
     expect(fake.exchanges).toEqual([]);
+  });
+
+  describe("keyed PUT retry", () => {
+    const sent = () => fake.calls.filter((c) => c.method === "PUT").map((c) => new Headers(c.init?.headers));
+
+    it("answers an expired handle only from the stored key, with no read and no write", async () => {
+      vi.useFakeTimers();
+      const precondition = await handle();
+      vi.setSystemTime(Date.now() + 900_000);
+      fake.calls.length = 0;
+      const response = await replace(
+        mutation("PUT", { environment: cluster, spec, precondition }, "retry-1"),
+        context()
+      );
+      expect(response.status).toBe(200);
+      expect(fake.calls.map((c) => c.method)).toEqual(["PUT"]);
+      const [headers] = sent();
+      expect(headers.get("Idempotency-Replay-Only")).toBe("true");
+      expect(headers.get("Idempotency-Request-Hash")).toMatch(/^[0-9a-f]{64}$/);
+      expect(fake.calls[0].init?.body).toBe("{}");
+    });
+
+    it("maps a missing stored key to stale_precondition", async () => {
+      vi.useFakeTimers();
+      const precondition = await handle();
+      vi.setSystemTime(Date.now() + 900_000);
+      fake.local.mode = "replay-miss";
+      await error(
+        await replace(mutation("PUT", { environment: cluster, spec, precondition }, "retry-1"), context()),
+        409,
+        "stale_precondition"
+      );
+    });
+
+    it("still refuses a foreign expired handle before any call", async () => {
+      vi.useFakeTimers();
+      const precondition = await handle();
+      vi.setSystemTime(Date.now() + 900_000);
+      fake.principal.oid = "someone-else";
+      fake.exchanges.length = 0;
+      await error(
+        await replace(mutation("PUT", { environment: cluster, spec, precondition }, "retry-1"), context()),
+        409,
+        "action_scope_mismatch"
+      );
+      expect(fake.exchanges).toEqual([]);
+    });
+
+    it("hashes the client request, not the rebuilt controller body", async () => {
+      const precondition = await handle();
+      const body = { environment: cluster, spec, precondition };
+      await replace(mutation("PUT", body, "retry-1"), context());
+      fake.local.servers[0].metadata.labels = { label: "dev-gcp" };
+      await replace(mutation("PUT", body, "retry-1"), context());
+      await replace(mutation("PUT", { ...body, spec: { ...spec, readme: "other" } }, "retry-1"), context());
+      const [a, b, c] = sent().map((h) => h.get("Idempotency-Request-Hash"));
+      expect(a).toMatch(/^[0-9a-f]{64}$/);
+      expect(b).toBe(a);
+      expect(c).not.toBe(a);
+      const bodies = fake.calls.filter((call) => call.method === "PUT").map((call) => call.init?.body);
+      expect(bodies[1]).not.toBe(bodies[0]);
+    });
+
+    it("sends no request hash without a key, and none on create", async () => {
+      const precondition = await handle();
+      await replace(mutation("PUT", { environment: cluster, spec, precondition }), context());
+      await create(mutation("POST", { environment: cluster, team: "team-a", name: "new", spec }, "k1"));
+      expect(
+        fake.calls
+          .filter((c) => c.method !== "GET")
+          .map((c) => new Headers(c.init?.headers).has("Idempotency-Request-Hash"))
+      ).toEqual([false, false]);
+    });
   });
 
   it("folds controller read 404 into notFound without error text", async () => {

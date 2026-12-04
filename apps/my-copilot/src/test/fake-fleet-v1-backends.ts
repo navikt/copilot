@@ -20,6 +20,7 @@ type Mode =
   | "lost-write"
   | "idempotency"
   | "idempotency-unmapped"
+  | "replay-miss"
   | "bad-metadata"
   | "redirect"
   | "oversize";
@@ -128,6 +129,9 @@ export function fakeFleetV1Backends(cluster: Environment) {
         });
       }
       if (method !== "GET") {
+        if (new Headers(init?.headers).get("Idempotency-Replay-Only")) {
+          return mode === "replay-miss" ? status("StaleResourceVersion", 409) : Response.json(servers[0]);
+        }
         if (mode === "idempotency") return status("BadRequest", 400, "idempotency-key");
         if (mode === "idempotency-unmapped") return status("FutureReason", 400, "idempotency-key");
         const { metadata, spec } = JSON.parse(String(init?.body));

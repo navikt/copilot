@@ -14,14 +14,18 @@ export const refKey = (r: { namespace: string; name: string }) => `${r.namespace
 
 /**
  * CSRF guard for the /fleet server actions: the request must carry an Origin
- * whose host is the host it was sent to. A missing or unparsable Origin fails closed.
+ * whose scheme, host and port are those it was sent to. A missing or unparsable
+ * Origin fails closed. The scheme comes from x-forwarded-proto, which the Nais
+ * ingress sets; without it https is assumed, except for localhost.
  */
 export function isSameOrigin(h: Headers): boolean {
   const origin = h.get("origin");
   const host = h.get("x-forwarded-host") ?? h.get("host");
   if (!origin || !host) return false;
+  const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host);
+  const proto = (h.get("x-forwarded-proto") ?? (local ? "http" : "https")).split(",")[0].trim();
   try {
-    return new URL(origin).host === host;
+    return new URL(origin).origin === new URL(`${proto}://${host}`).origin;
   } catch {
     return false;
   }
