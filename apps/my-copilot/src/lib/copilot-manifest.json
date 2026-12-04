@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-03T18:37:25.964Z",
+  "generatedAt": "2026-12-04T18:18:09.320Z",
   "items": [
     {
       "id": "accessibility-agent",
@@ -267,7 +267,7 @@
       "filePath": ".github/agents/nav-pilot.agent.md",
       "repoPath": "agents/nav-pilot.agent.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/agents/nav-pilot.agent.md",
-      "contentHash": "87c96769880c4ba4d83a1faaf340fdfae3d469f56e008b3f2900e4dba93c16cd",
+      "contentHash": "f51e315558294a29d2a07fdb31f0aed399d4f5c1a45f8b547205588277481c7c",
       "installUrl": "/install/agent?url=vscode%3Achat-agent%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fagents%2Fnav-pilot.agent.md",
       "insidersInstallUrl": "/install/agent?url=vscode-insiders%3Achat-agent%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fagents%2Fnav-pilot.agent.md",
       "tools": [],
@@ -479,7 +479,7 @@
       "filePath": ".github/instructions/deliberate-ai-use.instructions.md",
       "repoPath": "instructions/deliberate-ai-use.instructions.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/deliberate-ai-use.instructions.md",
-      "contentHash": "c323e573246943749c88364c2c40aae13f389efb92b8ab604b63ab87f3133af5",
+      "contentHash": "3161ac94c9860f2836d9f2448160aa64bd7c5d98d0e8cd71b1b1615504669629",
       "installUrl": "/install/instructions?url=vscode%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fdeliberate-ai-use.instructions.md",
       "insidersInstallUrl": "/install/instructions?url=vscode-insiders%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fdeliberate-ai-use.instructions.md",
       "applyTo": "**",
@@ -920,13 +920,13 @@
     {
       "id": "dependency-upgrade",
       "name": "dependency-upgrade",
-      "description": "Oppgrader direkte avhengigheter i Go-, npm-, Gradle- og .NET-prosjekter med repoets låste pakkehåndterer, sjekk hver ny versjon mot pakkeregisteret, kjør bygg og tester, hold tilbake verktøypinner og major-hopp på database og infrastruktur med mindre du ber om dem, sett opp Dependabot-grupper i .github/dependabot.yml, og finn og fjern ubrukte avhengigheter",
+      "description": "Oppgrader avhengigheter i Go, npm, Gradle og .NET med repoets låste pakkehåndterer. Sjekk versjoner mot pakkeregisteret og kjør bygg og tester. Hold tilbake verktøypinner og major-hopp for database og infrastruktur med mindre brukeren ber om dem. Utbedre CVE-er i transitive avhengigheter, gå gjennom Dependabot-varsler og PR-er, sett opp Dependabot-grupper og fjern ubrukte avhengigheter.",
       "type": "skill",
       "domain": "platform",
       "filePath": "skills/dependency-upgrade/SKILL.md",
       "repoPath": "skills/dependency-upgrade/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/dependency-upgrade/SKILL.md",
-      "contentHash": "e46b209657823e94ecd457cb4f8bd5f162dac7ae27827021e3eb59e72d2fc259",
+      "contentHash": "227d250b6b0fcb8a239b72295acc1902410b76a93205f280d9826c294a23d579",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["dependencies", "upgrade", "dependabot", "unused", "go", "npm", "gradle", "dotnet", "local-model"],

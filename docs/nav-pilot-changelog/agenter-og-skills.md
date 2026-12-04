@@ -2,6 +2,12 @@
 
 Endringer i agenter, skills, instruksjoner, prompts og samlinger, med målinger av agentoppsettet.
 
+## 2026-12-04
+
+### Antakelser, planspørsmål og avhengigheter
+
+- Agentene skal utfordre antakelser som kan endre løsningen, og oppgi hva de har verifisert og hva som fortsatt er antatt (#2368). `@nav-pilot` stiller ett beslutningsspørsmål per nummer eller spørsmålskort (#2168). `dependency-upgrade`-skillen beskriver hvordan du utbedrer CVE-er i transitive avhengigheter og rydder i Dependabot-varsler og PR-er (#2030).
+
 ## 2026-12-03
 
 ### Råd om git clone i cplt
