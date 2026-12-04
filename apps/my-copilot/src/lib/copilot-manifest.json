@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-04T18:22:18.966Z",
+  "generatedAt": "2026-12-04T18:42:40.312Z",
   "items": [
     {
       "id": "accessibility-agent",
@@ -1222,6 +1222,40 @@
         {
           "path": "references/dockerfile-examples.md",
           "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nais/references/dockerfile-examples.md"
+        }
+      ]
+    },
+    {
+      "id": "nais-cost-rightsizing",
+      "name": "nais-cost-rightsizing",
+      "description": "Finn ut hva Nais-ressursene koster, og bruk målt bruk til å justere størrelsen på apper, NaisJobs og databaser eller fjerne ubrukte GCP-ressurser",
+      "type": "skill",
+      "domain": "platform",
+      "filePath": "skills/nais-cost-rightsizing/SKILL.md",
+      "repoPath": "skills/nais-cost-rightsizing/SKILL.md",
+      "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nais-cost-rightsizing/SKILL.md",
+      "contentHash": "f43eb3fef875f6a7c7999d4e33109e33d83fe8ca2f802f0442819d8e8b839b86",
+      "installUrl": null,
+      "insidersInstallUrl": null,
+      "tags": ["nais", "cost", "rightsizing", "mimir", "kubectl", "postgres", "gcp"],
+      "examples": [
+        {
+          "prompt": "Hva koster appene våre, og hvor kan vi spare?",
+          "scenario": "Sammenligne kostnader og målt ressursbruk for Nais-apper"
+        },
+        {
+          "prompt": "Hvor mye CPU og minne trenger de planlagte jobbene våre?",
+          "scenario": "Foreslå ressursgrenser for NaisJobs ut fra målinger i Mimir"
+        },
+        {
+          "prompt": "Kan vi fjerne databasen i dev, og ligger det igjen noe fra GCP-eksperimentet vårt?",
+          "scenario": "Kartlegge ubrukte databaser og GCP-ressurser før sletting"
+        }
+      ],
+      "references": [
+        {
+          "path": "references/queries.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nais-cost-rightsizing/references/queries.md"
         }
       ]
     },

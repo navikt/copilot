@@ -746,6 +746,22 @@
     },
     {
       "type": "skill",
+      "name": "nais-cost-rightsizing",
+      "displayName": "nais-cost-rightsizing",
+      "description": "Finn ut hva Nais-ressursene koster, og bruk målt bruk til å justere størrelsen på apper, NaisJobs og databaser eller fjerne ubrukte GCP-ressurser",
+      "filePath": "skills/nais-cost-rightsizing/SKILL.md",
+      "contentHash": "f43eb3fef875f6a7c7999d4e33109e33d83fe8ca2f802f0442819d8e8b839b86",
+      "installUrl": "",
+      "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nais-cost-rightsizing/SKILL.md",
+      "references": [
+        {
+          "path": "references/queries.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nais-cost-rightsizing/references/queries.md"
+        }
+      ]
+    },
+    {
+      "type": "skill",
       "name": "nav-architecture-review",
       "displayName": "nav-architecture-review",
       "description": "Generer Architecture Decision Records (ADR) med flerperspektiv-review tilpasset Nav",

@@ -8,6 +8,10 @@ Endringer i agenter, skills, instruksjoner, prompts og samlinger, med målinger 
 
 - Agentene skal utfordre antakelser som kan endre løsningen, og oppgi hva de har verifisert og hva som fortsatt er antatt (#2368). `@nav-pilot` stiller ett beslutningsspørsmål per nummer eller spørsmålskort (#2168). `dependency-upgrade`-skillen beskriver hvordan du utbedrer CVE-er i transitive avhengigheter og rydder i Dependabot-varsler og PR-er (#2030).
 
+### Mål ressursbruk og finn kostnadskutt i Nais
+
+- **Ny skill: `nais-cost-rightsizing`.** Bruk målinger fra Mimir til å justere CPU og minne for apper og NaisJobs. Skillen viser også hvordan du finner GCP-ressurser som fortsatt koster penger, og hva du må sjekke før du sletter en database.
+
 ## 2026-12-03
 
 ### Råd om git clone i cplt
