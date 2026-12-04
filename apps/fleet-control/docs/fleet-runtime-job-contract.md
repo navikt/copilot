@@ -118,18 +118,21 @@ No runtime ingress manifest exists yet. The existing fleet-control dev ingress i
 
 | Guard | Test |
 | --- | --- |
-| Wrong orderer app or subject returns `404` | `TestRuntimeContractOrderer/wrong_app`, `TestRuntimeContractOrderer/wrong_subject` |
+| Wrong orderer app or subject returns `404 NotFound` | `TestRuntimeContractOrderer/wrong_app`, `TestRuntimeContractOrderer/wrong_subject` |
 | Wrong worker team gets no job | `TestRealPostgresClaimOnlyServedTeams` |
 | Concurrent claims have one winner | `TestRealPostgresConcurrentClaimsOneWinner` |
 | Same token returns the same lease and remaining TTL | `TestRealPostgresIdempotentClaim`, `TestRealPostgresLeaseTTLSeconds` |
 | `AwaitingInput` cannot be claimed | `TestRuntimeContractAwaitingInputNotClaimable` |
 | Unknown and unverified profiles give `401 UnknownClient`; wrong namespace gives `404` | `TestRealPostgresAgentJobDelegated`, `TestRealPostgresAgentJobUnverifiedProfile` |
-| Known profile without active grants cannot create a job | `TestRealPostgresCreateJobBlockedByRevokedGrantOrServer` |
+| Invalid job specs or profile references return `422 Invalid` | `TestRealPostgresAgentJobPerson`, `TestRealPostgresAgentJobDelegated` |
+| Expired profiles, revoked grants or servers, and malformed grant rows block job creation with `422 Invalid` when the caller can still reach create | `TestRealPostgresAgentJobExpiredProfile`, `TestRealPostgresCreateJobBlockedByRevokedGrantOrServer`, `TestRealPostgresCreateJobFailsClosedOnMalformedRows` |
 | Worker app outside the allowlist gets `403` | `TestRuntimeGuardsFailClosed` |
-| Write profile gets one attempt | `TestRealPostgresAgentJobWriteProfile` |
+| Write and Propose profiles default to one attempt and reject two with `422 Invalid` | `TestRealPostgresAgentJobWriteProfile/Write`, `TestRealPostgresAgentJobWriteProfile/Propose` |
 | Kill is delivered by heartbeat; the ended lease returns `410` | `TestRealPostgresHeartbeatAndKill`, `TestRealPostgresKillSwitches`, `TestStubRuntimeStopsOnKill` |
 | Cancel is delivered by heartbeat and cannot extend the grace period | `TestRealPostgresCancel`, `TestRealPostgresCancelDoesNotExtendLease` |
 | Lease expiry stops the attempt; requeue depends on policy and attempts left | `TestRealPostgresLeaseExpiry`, `TestRealPostgresSweepWorker`, `TestStubRuntimeStopsWithoutHeartbeatAck` |
-| Local deadline uses send time, even with a late or hanging heartbeat | `TestStubRuntimeAnchorsToSendTime`, `TestStubRuntimeIgnoresLateAck`, `TestStubRuntimeStopsWhileHeartbeatHangs` |
+| Claim and heartbeat renewal deadlines use send time; acknowledgments after expiry are ignored | `TestStubRuntimeAnchorsToSendTime`, `TestStubRuntimeAnchorsHeartbeatRenewalToSendTime`, `TestStubRuntimeIgnoresLateAck` |
+| A hanging heartbeat has only the remaining lease time; the worker stops at expiry | `TestStubRuntimeStopsWhileHeartbeatHangs` |
+| The worker stops on a `410` heartbeat response without retrying | `TestStubRuntimeStopsOnHeartbeatGone` |
 | Worker config fails closed | `TestRuntimeContractConfig/unknown_tool_path`, `TestRuntimeContractConfig/empty_tool_path`, `TestRuntimeContractConfig/non_http_channel` |
 | Model allowlist, Copilot-only restriction and default cap | `TestRuntimeContractModelAllowlist`, `TestRuntimeContractCopilotOnlyModels`, `TestRuntimeContractDefaultMonthlyCap` |
