@@ -16,11 +16,44 @@ const (
 	registryID = "22222222-2222-2222-2222-222222222222"
 )
 
+const (
+	testAud = "99999999-9999-4999-8999-999999999999"
+	testIss = "https://login.microsoftonline.com/62366534-1ec3-4962-8869-9b5535279d0b/v2.0"
+)
+
+// withAudIss adds the default aud and iss to every active Texas answer that
+// does not set them, so a test can still set, null or change them itself.
+func withAudIss(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		body := rec.Body.Bytes()
+		var m map[string]any
+		if rec.Code == http.StatusOK && len(body) < 1<<16 && json.Unmarshal(body, &m) == nil {
+			// "omit" leaves the claim out of the answer altogether.
+			for k, def := range map[string]string{"aud": testAud, "iss": testIss} {
+				switch v, ok := m[k]; {
+				case !ok:
+					m[k] = def
+				case v == "omit":
+					delete(m, k)
+				}
+			}
+			body, _ = json.Marshal(m)
+		}
+		for k, v := range rec.Header() {
+			w.Header()[k] = v
+		}
+		w.WriteHeader(rec.Code)
+		_, _ = w.Write(body)
+	})
+}
+
 // fakeTexas treats the token as the azp of an active app token, with special
 // tokens for the other outcomes.
 func fakeTexas(t *testing.T) *httptest.Server {
 	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(withAudIss(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ Token string }
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		switch in.Token {
@@ -72,7 +105,7 @@ func fakeTexas(t *testing.T) *httptest.Server {
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"active": true, "idtyp": "app", "azp": in.Token})
 		}
-	}))
+	})))
 	t.Cleanup(srv.Close)
 	return srv
 }
@@ -95,6 +128,8 @@ func testAuthz(t *testing.T) *auth.Authz {
 	t.Setenv("FLEET_GATEWAY_CLIENT_ID", gatewayID)
 	t.Setenv("MCP_REGISTRY_CLIENT_ID", registryID)
 	t.Setenv("AZURE_APP_TENANT_ID", testTenant)
+	t.Setenv("AZURE_APP_CLIENT_ID", testAud)
+	t.Setenv("AZURE_OPENID_CONFIG_ISSUER", testIss)
 	a, err := auth.NewAuthzFromEnv()
 	if err != nil {
 		t.Fatal(err)

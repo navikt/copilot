@@ -32,6 +32,7 @@ export const REASON_TEXT: Record<string, ((c: ReasonContext) => string) | null> 
   AlreadyKilling: null,
   ApproverNoOid: () => "Fleet kjenner ikke igjen innloggingen din. Logg ut, logg inn og prøv igjen.",
   BadRequest: null,
+  RequestTooLarge: null,
   ClientIDInUse: null,
   ConsoleUnavailable: null,
   ContentBlocked: null,

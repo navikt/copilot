@@ -28,6 +28,7 @@ var reasonMap = map[string]rule{
 	"PersonTokenRequired": {401, "invalid_credentials", ""},
 	"BadRequest":          {400, "invalid_request", ""}, "Invalid": {400, "invalid_request", ""}, "ReasonRequired": {400, "invalid_request", ""},
 	"KindMismatch": {400, "invalid_request", ""}, "NameMismatch": {400, "invalid_request", ""}, "NamespaceMismatch": {400, "invalid_request", ""},
+	"RequestTooLarge":  {413, "request_too_large", ""},
 	"MethodNotAllowed": {400, "invalid_request", ""}, "RollbackTargetNotApproved": {400, "invalid_request", ""}, "RollbackTargetNotEligible": {400, "invalid_request", ""},
 	"RosRequired": {422, "invalid_spec", "spec.rosRef"}, "InvalidSnapshot": {422, "invalid_spec", ""},
 	"NotFound": {404, "not_found", ""}, "NotPublished": {404, "not_found", ""}, "NoActiveGrant": {404, "not_found", ""}, "GrantNotInGeneration": {404, "not_found", ""},
