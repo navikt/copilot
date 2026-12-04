@@ -193,8 +193,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var subject, team, host, outcome, class, aadsts string
 	tools, nxdomain := 0, false
 	defer func() {
-		slog.Info("audit probe", "subject", audit.Sanitize(subject), "team", audit.Sanitize(team),
-			"upstream_host", audit.Sanitize(host), "outcome", outcome, "class", class, "aadsts", aadsts,
+		audit.Log(slog.LevelInfo, "audit probe", outcome, "subject", audit.Sanitize(subject), "team", audit.Sanitize(team),
+			"upstream_host", audit.Sanitize(host), "class", class, "aadsts", aadsts,
 			"nxdomain", nxdomain, "tools", tools, "duration_ms", h.now().Sub(start).Milliseconds())
 	}()
 	fail := func(status int, o, kind string) {

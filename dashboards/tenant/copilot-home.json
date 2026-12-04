@@ -2211,8 +2211,8 @@
         },
         {
           "type": "timeseries",
-          "title": "Latency p95 by app (gateway incl. SSE)",
-          "description": "The fleet-gateway series includes SSE streams until they close, and fast 401s.",
+          "title": "Latency p95 by app",
+          "description": "The fleet-gateway series covers non-streaming MCP responses, including fast 401s.",
           "datasource": {
             "type": "prometheus",
             "uid": "${DS_METRICS}"
@@ -2252,7 +2252,7 @@
               "refId": "A"
             },
             {
-              "expr": "histogram_quantile(0.95, sum by (app, le) (rate(fleet_gateway_mcp_request_duration_seconds_bucket{namespace=\"$namespace\", k8s_cluster_name=~\"$env\"}[$__rate_interval])))",
+              "expr": "histogram_quantile(0.95, sum by (app, le) (rate(fleet_gateway_mcp_request_duration_seconds_bucket{namespace=\"$namespace\", k8s_cluster_name=~\"$env\", kind=\"json\"}[$__rate_interval])))",
               "legendFormat": "{{app}}",
               "refId": "B"
             }

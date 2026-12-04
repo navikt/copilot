@@ -45,7 +45,30 @@ var (
 		Name:    "fleet_gateway_mcp_request_duration_seconds",
 		Help:    "Time from request to finished response on MCP routes, including token exchange and upstream. SSE streams count until the stream ends.",
 		Buckets: []float64{0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120},
+	}, []string{"route", "kind"})
+
+	texasDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
+		Name: "fleet_gateway_texas_request_duration_seconds",
+		Help: "Time spent requesting and reading an OBO or M2M token from Texas.",
+	}, []string{"outcome"})
+
+	sessionPostgresDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
+		Name: "fleet_gateway_session_postgres_duration_seconds",
+		Help: "Time spent in Postgres session-store operations, including pool waits and transactions.",
+	}, []string{"operation"})
+
+	Disabled = promauto.NewGauge(prometheus.GaugeOpts{
+		Name: "fleet_gateway_disabled",
+		Help: "1 if the global gateway kill switch is on, 0 otherwise.",
+	})
+	routeEnabled = promauto.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "fleet_gateway_route_enabled",
+		Help: "1 if the route is enabled and not disabled by a per-route kill switch, 0 otherwise.",
 	}, []string{"route"})
+	AuditEvents = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "fleet_gateway_audit_events_total",
+		Help: "Gateway audit events by outcome, regardless of log level.",
+	}, []string{"outcome"})
 
 	LockoutAuditOutboxPending = promauto.NewGauge(prometheus.GaugeOpts{
 		Name: "fleet_gateway_lockout_audit_outbox_pending",
@@ -114,7 +137,7 @@ var denyReasons = []string{policy.ReasonNotListed, policy.ReasonAmbiguous, polic
 // ObserveMCPRequest bounds both extra labels: reason only on deny and only from
 // denyReasons; tool only when on the route's explicit list, else "other"
 // (passAllTools routes always give "other").
-func ObserveMCPRequest(route routing.Route, outcome, decision, reason, tool, rawTool string, d time.Duration) {
+func ObserveMCPRequest(route routing.Route, outcome, decision, reason, tool, rawTool string, streamed bool, d time.Duration) {
 	if decision != "deny" || !slices.Contains(denyReasons, reason) {
 		reason = ""
 	}
@@ -127,7 +150,44 @@ func ObserveMCPRequest(route routing.Route, outcome, decision, reason, tool, raw
 		tool = "other"
 	}
 	mcpRequests.WithLabelValues(route.Route, outcome, decision, reason, tool).Inc()
-	mcpRequestDuration.WithLabelValues(route.Route).Observe(d.Seconds())
+	kind := "json"
+	if streamed {
+		kind = "sse"
+	}
+	mcpRequestDuration.WithLabelValues(route.Route, kind).Observe(d.Seconds())
+}
+
+// ObserveTexasRequest groups failures without putting upstream errors on labels.
+func ObserveTexasRequest(start time.Time, err error) {
+	outcome := "ok"
+	if err != nil {
+		outcome = "error"
+	}
+	texasDuration.WithLabelValues(outcome).Observe(time.Since(start).Seconds())
+}
+
+// ObserveSessionPostgres expects a fixed store operation name, never a key or SQL string.
+func ObserveSessionPostgres(operation string, start time.Time) {
+	sessionPostgresDuration.WithLabelValues(operation).Observe(time.Since(start).Seconds())
+}
+
+// SetRouteStatus takes the previous table to retire gauges for removed routes.
+// The global kill switch has its own gauge.
+func SetRouteStatus(current, previous *routing.Table, disabled map[string]bool) {
+	if previous != nil {
+		for path := range previous.RoutesByPath {
+			if _, present := current.RoutesByPath[path]; !present {
+				routeEnabled.DeleteLabelValues(path)
+			}
+		}
+	}
+	for _, r := range current.Routes {
+		value := 1.0
+		if r.Disabled() || disabled[r.Route] {
+			value = 0
+		}
+		routeEnabled.WithLabelValues(r.Route).Set(value)
+	}
 }
 
 // ObserveRiskDecision counts one tool-risk check; tool is bounded like ObserveMCPRequest.

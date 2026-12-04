@@ -171,6 +171,7 @@ func (g *Handler) MCP(route routing.Route) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		start := g.Now()
 		outcome := "ok"
+		streamed := false
 		var caller identity.Caller
 		rpcMethod := ""
 		toolName := ""
@@ -187,7 +188,7 @@ func (g *Handler) MCP(route routing.Route) http.HandlerFunc {
 		// decision is true only when the gateway's own checks let the request through;
 		// context.outcome tells what happened after that.
 		defer func() {
-			metrics.ObserveMCPRequest(route, outcome, decision, decisionReason, toolName, rawTool, g.Now().Sub(start))
+			metrics.ObserveMCPRequest(route, outcome, decision, decisionReason, toolName, rawTool, streamed, g.Now().Sub(start))
 			audit.LogMCP(audit.MCP{
 				Caller: caller,
 				Method: rpcMethod, Tool: toolName,
@@ -644,6 +645,7 @@ func (g *Handler) MCP(route routing.Route) http.HandlerFunc {
 				})
 				return
 			}
+			streamed = true
 			bindUpstreamSessions()
 			releaseSlot()
 			// Drop references to the buffered request body (up to 1 MiB) before
