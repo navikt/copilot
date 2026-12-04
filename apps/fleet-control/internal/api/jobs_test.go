@@ -18,6 +18,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/multitracer"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/navikt/copilot/fleet-control/internal/metrics"
@@ -1006,22 +1007,39 @@ func TestRealPostgresClaimOnlyServedTeams(t *testing.T) {
 
 func TestRuntimeContractAwaitingInputNotClaimable(t *testing.T) {
 	e := newJobEnv(t)
-	awaiting := e.createJob(`{"kind":"review"}`)
-	// The current schema has no AwaitingInput state; admit it only in this test to exercise the claim filter.
-	e.exec(`ALTER TABLE runtime_jobs DROP CONSTRAINT runtime_jobs_state_check`)
-	t.Cleanup(func() {
-		e.exec(`DELETE FROM runtime_leases WHERE job_id = $1`, awaiting)
-		e.exec(`DELETE FROM runtime_jobs WHERE id = $1`, awaiting)
-		e.exec(`ALTER TABLE runtime_jobs ADD CONSTRAINT runtime_jobs_state_check
-			CHECK (state IN ('queued', 'leased', 'succeeded', 'failed', 'cancelled', 'killed'))`)
-	})
-	e.exec(`UPDATE runtime_jobs SET state = 'awaiting_input' WHERE id = $1`, awaiting)
-	ready := e.createJob(`{"kind":"review"}`)
-	if code, lease := e.claim(tok(1)); code != http.StatusOK || lease.JobID != ready {
-		t.Fatalf("claim: got %d job %d, want 200 queued job %d", code, lease.JobID, ready)
+	var ready int64
+	if !t.Run("claim filter", func(t *testing.T) {
+		e := jobEnv{t: t, db: e.db, h: e.h}
+		awaiting := e.createJob(`{"kind":"review"}`)
+		// The current schema has no AwaitingInput state; admit it only here to exercise the claim filter.
+		e.exec(`ALTER TABLE runtime_jobs DROP CONSTRAINT runtime_jobs_state_check`)
+		t.Cleanup(func() {
+			e.exec(`DELETE FROM runtime_leases WHERE job_id = $1`, awaiting)
+			e.exec(`DELETE FROM runtime_jobs WHERE id = $1`, awaiting)
+			e.exec(`ALTER TABLE runtime_jobs ADD CONSTRAINT runtime_jobs_state_check
+				CHECK (state IN ('queued', 'leased', 'succeeded', 'failed', 'cancelled', 'killed'))`)
+		})
+		e.exec(`UPDATE runtime_jobs SET state = 'awaiting_input' WHERE id = $1`, awaiting)
+		ready = e.createJob(`{"kind":"review"}`)
+		if code, lease := e.claim(tok(1)); code != http.StatusOK || lease.JobID != ready {
+			t.Fatalf("claim: got %d job %d, want 200 queued job %d", code, lease.JobID, ready)
+		}
+		if code, _ := e.claim(tok(2)); code != http.StatusNoContent {
+			t.Fatalf("claim with only AwaitingInput available: got %d, want 204", code)
+		}
+	}) {
+		return
 	}
-	if code, _ := e.claim(tok(2)); code != http.StatusNoContent {
-		t.Fatalf("claim with only AwaitingInput available: got %d, want 204", code)
+
+	ctx := t.Context()
+	tx, err := e.db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	_, err = tx.Exec(ctx, `UPDATE runtime_jobs SET state = 'awaiting_input' WHERE id = $1`, ready)
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); !ok || pgErr.Code != "23514" || pgErr.ConstraintName != "runtime_jobs_state_check" {
+		t.Fatalf("update after cleanup: got %v, want runtime_jobs_state_check violation", err)
 	}
 }
 
