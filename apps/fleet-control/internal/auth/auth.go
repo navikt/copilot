@@ -229,8 +229,8 @@ func (a *Authz) checkUser(claims *TokenClaims, adminClientID string, allowExtra 
 // Orderer is user plus the Entra oid and the name claim, for /apis: a person token without a
 // lowercase-UUID oid is refused like any invalid token. When delegated is set, it also passes a
 // person's OBO token obtained by another app. azp is then that app's client
-// id, and the handler must bind it to a published agent profile. Texas has
-// checked aud, so the app is one preauthorized in accessPolicy.inbound.
+// id, and the handler must bind it to a published agent profile. Texas and
+// Introspect have checked aud, so the app is one preauthorized in accessPolicy.inbound.
 func (a *Authz) Orderer(ctx context.Context, header, adminClientID string, delegated bool) (ident, email, oid, azp, name string, err error) {
 	claims, err := a.Introspect(ctx, header)
 	if err != nil {
