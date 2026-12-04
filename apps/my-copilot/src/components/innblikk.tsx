@@ -117,13 +117,23 @@ export function Innblikk({ websiteId, lang = "nb" }: { websiteId?: string; lang?
 /** For /personvern: shows the stored choice and lets the visitor change it. */
 export function InnblikkChoice() {
   const consent = useConsent();
+  const consentWithClicks = useConsent(true);
   if (consent === undefined) return null;
-  const state =
-    consent === true ? "Du har sagt ja." : consent === false ? "Du har sagt nei." : "Du har ikke valgt ennå.";
+  let state = "Du har ikke valgt ennå.";
+  if (consent === true) {
+    state = consentWithClicks ? "Du har sagt ja til sidevisninger og klikk." : "Du har bare sagt ja til sidevisninger.";
+  } else if (consent === false) {
+    state = "Du har sagt nei.";
+  }
   return (
     <HStack gap="space-8" align="center" wrap>
       <BodyShort aria-live="polite">Nettstatistikk: {state}</BodyShort>
-      <Button size="small" variant="secondary" onClick={() => setConsent(true)} aria-pressed={consent === true}>
+      <Button
+        size="small"
+        variant="secondary"
+        onClick={() => setConsent(true)}
+        aria-pressed={consentWithClicks === true}
+      >
         {TEXT.nb.yes}
       </Button>
       <Button size="small" variant="secondary" onClick={() => setConsent(false)} aria-pressed={consent === false}>

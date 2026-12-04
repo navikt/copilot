@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { CONSENT_KEY, setConsent } from "@/lib/innblikk-consent";
+import { CONSENT_KEY, readConsent, setConsent } from "@/lib/innblikk-consent";
 import { Innblikk, InnblikkChoice, innblikkBeforeSend } from "./innblikk";
 
 const nav = vi.hoisted(() => ({ pathname: "/" }));
@@ -164,6 +164,20 @@ describe("InnblikkChoice", () => {
     expect(screen.getByText(/sagt ja/)).toBeTruthy();
     expect(localStorage.getItem("umami.disabled")).toBeNull();
   });
+
+  it("shows legacy consent as page views only until the visitor also accepts click tracking", () => {
+    localStorage.setItem(CONSENT_KEY, JSON.stringify({ analytics: true, version: 1 }));
+    render(<InnblikkChoice />);
+
+    const yes = screen.getByRole("button", { name: "Ja, tell sidevisninger og klikk" });
+    expect(yes).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("button", { name: /^Nei/ })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByText(/bare sagt ja til sidevisninger/)).toBeInTheDocument();
+
+    fireEvent.click(yes);
+    expect(yes).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText(/sagt ja til sidevisninger og klikk/)).toBeInTheDocument();
+  });
 });
 
 describe("consent edge cases", () => {
@@ -215,6 +229,27 @@ describe("consent edge cases", () => {
       expect(banner()).toBeNull();
     } finally {
       spy.mockRestore();
+    }
+  });
+
+  it("honours a refusal even when a failed write leaves a stored opt-in", () => {
+    setConsent(true);
+    expect(readConsent()).toBe(true);
+    expect(readConsent(true)).toBe(true);
+    vi.stubGlobal("localStorage", {
+      getItem: localStorage.getItem.bind(localStorage),
+      setItem() {
+        throw new DOMException("Storage is full", "QuotaExceededError");
+      },
+    });
+    try {
+      setConsent(false);
+
+      expect(JSON.parse(localStorage.getItem(CONSENT_KEY)!)).toMatchObject({ analytics: true });
+      expect(readConsent()).toBe(false);
+      expect(readConsent(true)).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 });

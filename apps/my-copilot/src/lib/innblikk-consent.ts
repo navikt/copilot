@@ -7,17 +7,18 @@ const EVENT = "ki-utvikling-consent";
 
 // Fallback when storage throws (private mode, blocked storage): the choice holds for this page load.
 let memory: boolean | null = null;
-let storageBroken = false;
+let consentWriteFailed = false;
 
 /** true = ja, false = nei, null = no choice stored. */
 export function readConsent(includeInstallClicks = false): boolean | null {
+  if (consentWriteFailed) return memory;
   let raw: string | null;
   try {
     raw = localStorage.getItem(CONSENT_KEY);
   } catch {
     return memory;
   }
-  if (!raw) return storageBroken ? memory : null;
+  if (!raw) return null;
   try {
     const value = JSON.parse(raw) as { analytics?: unknown; installClicks?: unknown; version?: unknown };
     if (value.version !== 1 || typeof value.analytics !== "boolean") return null;
@@ -29,19 +30,20 @@ export function readConsent(includeInstallClicks = false): boolean | null {
 
 export function setConsent(analytics: boolean) {
   memory = analytics;
+  consentWriteFailed = true;
   try {
     localStorage.setItem(
       CONSENT_KEY,
       JSON.stringify({ analytics, installClicks: analytics, version: 1, at: new Date().toISOString() })
     );
+    consentWriteFailed = false;
     // sporing.js checks both flags before every event; nav-dekoratoren's stopUmami sets sporing.disabled.
     for (const flag of ["umami.disabled", "sporing.disabled"]) {
       if (analytics) localStorage.removeItem(flag);
       else localStorage.setItem(flag, "1");
     }
-    storageBroken = false;
   } catch {
-    storageBroken = true;
+    // A flag write failure must not override a successfully stored choice.
   }
   window.dispatchEvent(new Event(EVENT));
 }
@@ -56,6 +58,10 @@ function subscribe(onChange: () => void) {
 }
 
 /** undefined until hydrated, so server HTML never shows the banner or the script. */
-export function useConsent(): boolean | null | undefined {
-  return useSyncExternalStore(subscribe, readConsent, () => undefined);
+export function useConsent(includeInstallClicks = false): boolean | null | undefined {
+  return useSyncExternalStore(
+    subscribe,
+    () => readConsent(includeInstallClicks),
+    () => undefined
+  );
 }
