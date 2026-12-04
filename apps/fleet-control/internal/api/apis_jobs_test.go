@@ -176,7 +176,7 @@ func TestRealPostgresAgentJobDelegated(t *testing.T) {
 	e := newApisEnv(t)
 	base := nsBase + "team-a/agentjobs"
 	// No published profile for the app: 401, also before it is published.
-	e.want(401, "POST", base, delegated("B444444"), jobJSON("team-a", "first", ""))
+	e.wantReason(401, ReasonUnknownClient, "POST", base, delegated("B444444"), jobJSON("team-a", "first", ""))
 	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
 	// Delegated tokens reach only agentjobs.
 	e.want(401, "GET", nsBase+"team-a/mcpservers", delegated("B444444"), "")
@@ -211,6 +211,26 @@ func TestRealPostgresAgentJobDelegated(t *testing.T) {
 	}
 	e.want(401, "GET", base, delegated("B444444"), "")
 	e.noOidLeak()
+}
+
+func TestRuntimeContractOrderer(t *testing.T) {
+	const otherApp = "66666666-6666-4666-8666-666666666666"
+	for name, other := range map[string]string{
+		"wrong_app":     "user:" + otherApp + ":B444444",
+		"wrong_subject": delegated("A222222"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newApisEnv(t)
+			liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
+			liveProfile(t, e.db, "team-a", "other", otherApp, "Read")
+			base := nsBase + "team-a/agentjobs"
+			owner := delegated("B444444")
+			e.want(201, "POST", base, owner, jobJSON("team-a", "first", ""))
+			e.want(200, "GET", base+"/first", owner, "")
+			e.want(200, "GET", base, other, "")
+			e.want(404, "GET", base+"/first", other, "")
+		})
+	}
 }
 
 // Rows an image from before 007 inserts show up for persons as job-<id>.
@@ -269,7 +289,7 @@ func TestRealPostgresAgentJobUnverifiedProfile(t *testing.T) {
 	if _, err := e.db.pool.Exec(context.Background(), `UPDATE agent_profile_generations SET identity_verified_at = NULL`); err != nil {
 		t.Fatal(err)
 	}
-	e.want(401, "POST", base, delegated("B444444"), jobJSON("team-a", "second", ""))
+	e.wantReason(401, ReasonUnknownClient, "POST", base, delegated("B444444"), jobJSON("team-a", "second", ""))
 	e.want(401, "GET", base, delegated("B444444"), "")
 	e.want(401, "GET", base+"/first", delegated("B444444"), "")
 	e.want(401, "POST", base+"/first/termination", delegated("B444444"), `{"mode":"Cancel"}`)

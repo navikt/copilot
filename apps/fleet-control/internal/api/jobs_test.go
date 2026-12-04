@@ -959,6 +959,21 @@ func TestRealPostgresClaimOnlyServedTeams(t *testing.T) {
 	}
 }
 
+func TestRuntimeContractAwaitingInputNotClaimable(t *testing.T) {
+	e := newJobEnv(t)
+	e.createJob(`{"kind":"review"}`)
+	// The current schema has no AwaitingInput state; admit it only in this test to exercise the claim filter.
+	e.exec(`ALTER TABLE runtime_jobs DROP CONSTRAINT runtime_jobs_state_check`)
+	e.exec(`UPDATE runtime_jobs SET state = 'awaiting_input'`)
+	ready := e.createJob(`{"kind":"review"}`)
+	if code, lease := e.claim(tok(1)); code != http.StatusOK || lease.JobID != ready {
+		t.Fatalf("claim: got %d job %d, want 200 queued job %d", code, lease.JobID, ready)
+	}
+	if code, _ := e.claim(tok(2)); code != http.StatusNoContent {
+		t.Fatalf("claim with only AwaitingInput available: got %d, want 204", code)
+	}
+}
+
 // The operator team may switch off another team; that team cannot turn the
 // switch back on by itself, nor downgrade it by setting it again (#2854).
 func TestRealPostgresKillSwitchOperatorSetStays(t *testing.T) {
