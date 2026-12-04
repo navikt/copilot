@@ -14,7 +14,7 @@ Steg 3 skal la team lese og endre MCP-servere i dev og prod gjennom `/api/fleet/
 
 - Servere kan leses og endres (`GET`, `POST`, `PUT`) gjennom `/api/fleet/v1` og siden, i valgt miljø. Godkjenning, tilbakekalling, tilbakerulling, «Hent verktøy», og agentprofiler hører til steg 4 og 5.
 - **Ruter fra prod til dev**, hver som egen oppføring hos mottakeren (metode og sti, aldri jokertegn):
-  `GET whoami`, `GET mcpservers`, `GET namespaces/{ns}/mcpservers`, `POST namespaces/{ns}/mcpservers`, `GET namespaces/{ns}/mcpservers/{name}`, `PUT namespaces/{ns}/mcpservers/{name}`, `GET .../{name}/history`, `GET .../{name}/generations/{n}` `GET namespaces/{ns}/mcpservercatalogentries/{name}` (bare publiserte felt) og `GET namespaces/{ns}/apps` (app-velgeren: skrivebeskyttet, bare teamets apper i navnerommet).
+  `GET whoami`, `GET mcpservers`, `GET namespaces/{ns}/mcpservers`, `POST namespaces/{ns}/mcpservers`, `GET namespaces/{ns}/mcpservers/{name}`, `PUT namespaces/{ns}/mcpservers/{name}`, `GET .../{name}/history`, `GET .../{name}/generations/{n}`, `GET namespaces/{ns}/mcpservercatalogentries/{name}` (bare publiserte felt) og `GET namespaces/{ns}/apps` (app-velgeren: skrivebeskyttet, bare teamets apper i navnerommet).
   - `GET mcpservers` godtar bare `limit` (maks 200) og `cursor` (mottakerens markør, sendt videre uendret). Alt annet, også `?all=true`, gir 400 `invalid_request` (venter på #3289). Ruter utenfor listen gir 403.
   - Ruter utenfor listen gir 403 `forbidden` (som i dag), aldri 404, så de ikke kan forveksles med «finnes ikke i dev». my-copilot tolker dem som `unavailable`.
   - Mottakeren starter ikke uten klient-ID for prod-my-copilot, og `delegated`-grenen (agentjobs) kan aldri nås med den klienten.
@@ -89,5 +89,5 @@ Alle bak bryterne (av i prod).
 2. Kontrolleren: miljø og korrelasjons-ID på første skriving, atomiske additive forutsetninger, sidedeling, `Idempotency-Key`.
 3. my-copilot: felles tjeneste for `/api/fleet/v1` (servere), skjemaadaptere og UI-regler styrt av målmiljø, `fleet_dev_api`, miljøvelgende testbackend med samme tester mot to kontrollere (blandede versjoner, treg backend, én eller begge nede, tapt skrivesvar, samme navn, revisjon og nøkkel i begge miljøer). ROS-regel velges fra målmiljøet.
 4. my-copilot: serversiden med stablet Dev og Prod, delvis svar og 2 s-budsjett per seksjon. Test: prod rendres uten å vente på dev, og bare den feilede seksjonens handlinger slås av.
-5. Test på dev-host, røyktest i prod, så PR som slår på begge brytere.
+5. Test på dev-host. Etter #3426 og gjennomgang slås begge brytere på bare for røyktest-kontoen, så kjøres røyktesten i prod, og først deretter åpnes generell tilgang.
 6. Etter steg 3: modellveiledning, tak og loggført heving (med steg 5 og #3369).
