@@ -466,6 +466,7 @@ func TestRealPostgresServerFortroligToolRisk(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newApisEnv(t)
 			e.srv.cluster = tc.cluster
+			e.srv.devPublish = auth.DevCluster(tc.cluster)
 			m := decodeServer(t, serverJSON("team-a", "svc", "", "a", "b"))
 			m.Spec.DataCategory, m.Spec.DefaultRisk, m.Spec.RosRef = tc.category, tc.defaultRisk, tc.rosRef
 			m.Spec.ToolRisk = tc.toolRisk
@@ -508,24 +509,28 @@ func TestRealPostgresServerFortroligStoredGeneration(t *testing.T) {
 	submit("three")
 
 	// Recreate specs stored before the new validation, with their matching hashes.
-	markFortrolig := func(generation int) string {
+	markFortrolig := func(generation int, defaultRisk string) string {
 		t.Helper()
 		v, err := loadVersion(t.Context(), e.db.pool, "team-a", "svc", generation)
 		if err != nil {
 			t.Fatal(err)
 		}
-		v.Spec.DataCategory = "Fortrolig"
+		v.Spec.DataCategory, v.Spec.DefaultRisk = "Fortrolig", defaultRisk
+		raw, err := json.Marshal(v.Spec)
+		if err != nil {
+			t.Fatal(err)
+		}
 		hash, err := canon.Hash(v.Spec)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := e.db.pool.Exec(t.Context(), `UPDATE server_versions SET spec = spec || '{"dataCategory":"Fortrolig"}'::jsonb, spec_hash = $2 WHERE namespace = 'team-a' AND name = 'svc' AND version = $1`, generation, hash); err != nil {
+		if _, err := e.db.pool.Exec(t.Context(), `UPDATE server_versions SET spec = $2::jsonb, spec_hash = $3 WHERE namespace = 'team-a' AND name = 'svc' AND version = $1`, generation, string(raw), hash); err != nil {
 			t.Fatal(err)
 		}
 		return hash
 	}
-	markFortrolig(1)
-	thirdHash := markFortrolig(3)
+	markFortrolig(1, "")
+	thirdHash := markFortrolig(3, "")
 	t.Run("rollback", func(t *testing.T) {
 		code, body := e.do("POST", base+"/rollback", person("A111111"), `{"fromGeneration":2,"toGeneration":1,"reason":"bad deploy"}`)
 		if code != 422 {
@@ -543,6 +548,10 @@ func TestRealPostgresServerFortroligStoredGeneration(t *testing.T) {
 	if m := decodeServer(t, e.want(200, "GET", base, person("A111111"), "")); m.Status.PublishedGeneration != 2 {
 		t.Fatalf("published generation changed to %d", m.Status.PublishedGeneration)
 	}
+	markFortrolig(1, "read")
+	e.want(200, "POST", base+"/rollback", person("A111111"), `{"fromGeneration":2,"toGeneration":1,"reason":"bad deploy"}`)
+	thirdHash = markFortrolig(3, "read")
+	e.want(200, "POST", base+"/approval", person("P999999"), approval(3, thirdHash))
 }
 
 func TestRealPostgresMCPServerRevokeRollbackBlock(t *testing.T) {

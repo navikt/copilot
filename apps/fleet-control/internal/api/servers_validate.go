@@ -105,7 +105,7 @@ func validateServerSpec(cluster, platform, ns, name string, spec MCPServerSpec) 
 
 func validateConfidentialToolRisk(spec MCPServerSpec, resolved map[string]string) error {
 	if spec.DataCategory == "Fortrolig" && slices.ContainsFunc(spec.AllowedTools, func(t string) bool { return toolRiskOf(resolved, t) == "write" }) {
-		return invalid("spec.toolRisk", "servers with spec.dataCategory Fortrolig cannot have write tools: set spec.defaultRisk or spec.toolRisk so every allowed tool is read or propose, or lower spec.dataCategory")
+		return invalid("spec.toolRisk", "servers with spec.dataCategory Fortrolig cannot have write tools: remove write tools from spec.allowedTools. Change spec.defaultRisk or spec.toolRisk to read or propose only for tools that do not write")
 	}
 	return nil
 }

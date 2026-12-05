@@ -74,7 +74,8 @@ Conditions on read (`api/servers_read.go:208-245`): `Published`
 
 Submission, approval and rollback reject `Fortrolig` specs with any tool that
 resolves to `write` (missing risk included), returning 422 `Invalid` with cause
-`spec.toolRisk`. A refused rollback keeps the current published generation.
+`spec.toolRisk`. Already published generations keep serving when an operation
+is refused.
 Route seeds have no data category.
 
 | # | From | Event | To | Actor | Preconditions (in code order) | Audit | HTTP |

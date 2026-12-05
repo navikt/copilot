@@ -341,8 +341,8 @@ func (d *DB) revokeServer(ctx context.Context, c caller, by, ns, name, reason st
 }
 
 // rollbackServer republishes an earlier published generation. fromGeneration
-// must be the published one. A refused target is 409, never a skip to an
-// older generation the person did not choose.
+// must be the published one. Target conflicts return 409 and spec policy
+// refusals return 422. A refusal never skips to an older generation.
 func (d *DB) rollbackServer(ctx context.Context, c caller, platform, by, ns, name string, from int, to *int, reason string) error {
 	return pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
 		row, err := lockServerRow(ctx, tx, ns, name)
