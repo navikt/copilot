@@ -228,6 +228,10 @@ func (b *budgetWriter) path(suffix string) string {
 	return "/enterprises/" + url.PathEscape(b.enterprise) + "/settings/billing/budgets" + suffix
 }
 
+func matchesBudgetLogin(returned, login string) bool {
+	return githubLoginPattern.MatchString(returned) && strings.EqualFold(returned, login)
+}
+
 func (b *budgetWriter) listUser(ctx context.Context, login string) (*ghUserBudgets, int, error) {
 	var out ghUserBudgets
 	status, err := b.do(ctx, http.MethodGet, b.path("?per_page=100&user="+url.QueryEscape(login)), nil, &out)
@@ -238,14 +242,11 @@ func (b *budgetWriter) listUser(ctx context.Context, login string) (*ghUserBudge
 		// shortcut: require a complete single page; implement pagination if GitHub returns more.
 		return nil, status, errors.New("incomplete budget list for user")
 	}
-	matchesLogin := func(returned string) bool {
-		return githubLoginPattern.MatchString(returned) && strings.EqualFold(returned, login)
-	}
-	if !matchesLogin(out.User) || (out.Effective != nil && out.Effective.User != "" && !matchesLogin(out.Effective.User)) {
+	if !matchesBudgetLogin(out.User, login) || (out.Effective != nil && out.Effective.User != "" && !matchesBudgetLogin(out.Effective.User, login)) {
 		return nil, status, errBudgetLoginMismatch
 	}
 	for _, budget := range out.Budgets {
-		if budget.User != "" && !matchesLogin(budget.User) {
+		if budget.User != "" && !matchesBudgetLogin(budget.User, login) {
 			return nil, status, errBudgetLoginMismatch
 		}
 	}

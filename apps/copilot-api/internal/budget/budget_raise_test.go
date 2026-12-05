@@ -628,7 +628,7 @@ func TestBudgetReadRoutesByIdentity(t *testing.T) {
 		if got := r.URL.Query().Get("user"); got != "ola" {
 			t.Errorf("billing user = %q, want ola", got)
 		}
-		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"effective_budget":{"budget_amount":300,"consumed_amount":50}}`))}, nil
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"user":"OLA","effective_budget":{"budget_amount":300,"consumed_amount":50}}`))}, nil
 	})}}
 	h := NewBudgetHandlers(client, nil)
 	h.SetRaises(e.h)
@@ -690,7 +690,7 @@ func TestBudgetGetAndPostAgreeOnRaisesLeft(t *testing.T) {
 			e.profile("ola")
 			client := NewBudgetClient(staticToken("test-token"), "nav")
 			client.httpClient = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
-				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"effective_budget":{}}`))}, nil
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"user":"OLA","effective_budget":{}}`))}, nil
 			})}
 			h := NewBudgetHandlers(client, nil)
 			h.SetRaises(e.h)
