@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-05T13:32:15.072Z",
+  "generatedAt": "2026-12-05T17:35:37.975Z",
   "items": [
     {
       "id": "accessibility-agent",
@@ -1234,7 +1234,7 @@
       "filePath": "skills/nais-cost-rightsizing/SKILL.md",
       "repoPath": "skills/nais-cost-rightsizing/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nais-cost-rightsizing/SKILL.md",
-      "contentHash": "f43eb3fef875f6a7c7999d4e33109e33d83fe8ca2f802f0442819d8e8b839b86",
+      "contentHash": "6ec20afaa4c15e774b549845958b1d64fe8c9ae003aaef0f0efd7dcbcdef9a8d",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["nais", "cost", "rightsizing", "mimir", "kubectl", "postgres", "gcp"],
@@ -1444,7 +1444,7 @@
       "filePath": "skills/nav-troubleshoot/SKILL.md",
       "repoPath": "skills/nav-troubleshoot/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nav-troubleshoot/SKILL.md",
-      "contentHash": "6164af78e3c829b0c033310f8b211358efd6ccff96afc8c6ca8742d618b62afb",
+      "contentHash": "4a0ed1e6a7331452225308144b484c26180b436cf32a902a247e72bc87ebc110",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["troubleshooting", "diagnostics", "nais", "kubernetes", "nav-pilot"],
