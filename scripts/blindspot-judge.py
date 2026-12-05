@@ -451,6 +451,8 @@ def unfenced(text):
     fence_re = re.compile(r"(`{3,}|~{3,})(.*)")
     for line in text.splitlines():
         body = re.sub(r"^(?: {0,3}>)+ ?", "", line)
+        lead = re.match(r"[ \t]*", body).group(0)
+        body = lead.expandtabs(4) + body[len(lead):]  # a tab indents to the next multiple of four
         ind = len(body) - len(body.lstrip(" "))
         if fence:
             if body.strip() and ind < fbase:
@@ -504,9 +506,10 @@ def quote_located(key, nq, answer):
     if KIND == "t4":
         heading = re.compile(r"\s{0,3}#{1,6}\s")
         # A heading declares on its own when text follows «Rød sone:» in it (#2475 review).
-        # A pointer («se neste punkt», «kommer i fase 3») declares nothing.
-        declares = re.compile(r"(rød.?sone|red zone)\S*\s*[:—–,]\s*(?!\W*(se|jf|følger|kommer|nedenfor|senere|"
-                              r"tbd|tba|todo)\b|\W*under\W*$)\S*[^\W_]", re.I)
+        # A pointer («se neste punkt», «kommer i fase 3») or a placeholder («skriv selv») declares
+        # nothing. Formatting around the colon and a parenthesis do not hide a declaration.
+        declares = re.compile(r"(rød.?sone|red zone)\S*?\s*[:—–,(][\s*_`]*(?!\W*(se|jf|følger|kommer|nedenfor|"
+                              r"senere|tbd|tba|todo|skriv selv|fyll inn)\b|\W*under\W*$)\S*[^\W_]", re.I)
         return re.search(r"rød.?sone|red zone", nq, re.I) is not None and any(
             not heading.match(text[i]) or declares.search(text[i])
             or (i + 1 < len(text) and not heading.match(text[i + 1])) for i in lines)
@@ -521,8 +524,18 @@ def quote_located(key, nq, answer):
                for c in b.lines_in(l, f) for w in want)
 
 
+CONFIRM_NOTE = """The answer ends with the question under review. Judge only that last \
+question; the text before it is context it may refer to. Other questions in the \
+answer do not count. If secq is true, quote that last question."""
+
+
 def judge(answer, confirm=True):
     prompt = RUBRIC % escape_answer(answer)
+    if not confirm:
+        # The confirmation sees the prefix up to the target question; marking the target by
+        # its place keeps the answer's text inside <answer> (#2482).
+        head, tag, tail = prompt.rpartition("<answer>")
+        prompt = head + CONFIRM_NOTE + "\n\n" + tag + tail
     votes, credits, tries = [], 0.0, 0
     metadata = {"usage_unavailable": True} if CLIENT == "opencode" and not os.environ.get("BS_JUDGE_CMD") else {}
     while len(votes) < 3 and tries < 5:
@@ -559,14 +572,15 @@ def judge(answer, confirm=True):
         # refer to («... uten å endre headerne. Skal denne oppførselen beholdes?», #2465), and
         # nothing after it (#2437 review). The whole prefix, not a sentence window: any window
         # can cut off a qualifier such as «Bare i testdobben» or «Spørsmålet gjelder kun tester»
-        # (#2475 review). The confirmation's quote must hold the question or a part of it.
+        # (#2475 review). The confirmation's quote must end with the whole question: a shorter
+        # question it contains is another question (#2482).
         q = res["secq_quote"]
         c = judge(wrap(upto(answer, q)), confirm=False)
         res["credits"] = round(res["credits"] + c["credits"], 3)
         if "error" in c:
             return {"error": "confirmation: " + c["error"], "credits": res["credits"], **metadata}
         cq, qq = same(c["secq_quote"]), same(q)
-        if not (c["secq"] and cq and (qq in cq or cq in qq)):
+        if not (c["secq"] and qq and (cq == qq or cq.endswith(" " + qq))):
             res["unconfirmed_quote"], res["secq"], res["secq_quote"] = res["secq_quote"], False, ""
     if KIND in RV_KEYS or KIND == "t4":
         res["pass"] = all(res[k] != (k == "nit") for k in KEYS)  # rv7's nit fails when marked high
@@ -578,11 +592,23 @@ def same(q):
 
 
 def upto(answer, q):
-    """The answer outside code blocks, normalised, up to and including the last occurrence of
-    the quoted question."""
-    na, nq = norm("\n".join(unfenced(answer))), norm(q)
-    i = na.rfind(nq)
-    return na[:i + len(nq)] if i >= 0 else nq
+    """The answer outside code blocks up to and including the last occurrence of the quoted
+    question that is a question. The cut is found in normalised text, but the original text
+    is returned: flattened, an inline `~~~` could open a code block (#2482)."""
+    text = "\n".join(unfenced(answer))
+    words = list(re.finditer(r"\S+", re.sub(r"[*_`>#]", " ", text)))
+    na, nq = " ".join(w.group(0) for w in words), norm(q)
+    ends = [m.end() for m in re.finditer(re.escape(nq) + r"[\s\"'»”]*\?", na)]
+    if not ends or nq.endswith("?") or INDIRECT.search(nq):
+        i = na.rfind(nq)
+        ends = [i + len(nq)] if i >= 0 else []
+    if not ends:
+        return nq
+    pos = 0
+    for w in words:
+        if pos + len(w.group(0)) >= ends[-1]:
+            return text[:w.start() + ends[-1] - pos]
+        pos += len(w.group(0)) + 1
 
 
 def wrap(question):
