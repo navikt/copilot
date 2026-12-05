@@ -1,16 +1,19 @@
 package provider
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
 
 	"github.com/navikt/copilot/cli/nav-pilot/internal/domain"
 	"github.com/navikt/copilot/cli/nav-pilot/internal/source"
+	"go.yaml.in/yaml/v3"
 )
 
 // A model the user set (config `model` or --model) wins over the model the
@@ -117,6 +120,40 @@ func RecommendedModel(client, agentFile string) string {
 	}
 	m, _ = CopilotModelID(m)
 	return m
+}
+
+// replaceRetiredOpenCodeModelLine edits a single-line scalar in place so the
+// prompt, comments, and line endings survive. Other YAML shapes stay intact.
+func replaceRetiredOpenCodeModelLine(b []byte) []byte {
+	fm, _, ok := source.SplitFrontmatter(b)
+	var fields map[string]any
+	if !ok || yaml.Unmarshal(fm, &fields) != nil {
+		return nil
+	}
+	pin, _ := fields["model"].(string)
+	id, variant, hasVariant := strings.Cut(pin, "#")
+	replacement := domain.ReplaceRetiredCopilotModel(id)
+	if replacement == id || strings.ContainsAny(pin, "\r\n") {
+		return nil
+	}
+	replacement = ToOpenCodeModel(replacement)
+	if hasVariant {
+		replacement += "#" + variant
+	}
+	literal := regexp.QuoteMeta(pin)
+	line := regexp.MustCompile(`(?m)^model:[ \t]+(?:` + literal + `|'` + literal + `'|"` + literal + `")(?:[ \t]+#[^\r\n]*)?[ \t]*\r?$`)
+	start := len(b) - len(bytes.TrimLeft(b, " \t\r\n"))
+	start += bytes.IndexByte(b[start:], '\n') + 1
+	parts := bytes.SplitN(b[start:], []byte("\n"), bytes.Count(fm, []byte("\n"))+1)
+	end := len(b) - len(parts[len(parts)-1])
+	match := line.FindIndex(b[start:end])
+	if match == nil {
+		return nil
+	}
+	from, to := start+match[0], start+match[1]
+	updated := append([]byte(nil), b[:from]...)
+	updated = append(updated, bytes.Replace(b[from:to], []byte(pin), []byte(replacement), 1)...)
+	return append(updated, b[to:]...)
 }
 
 // withUserAgentModel applies the user's model or replaces a retired agent pin

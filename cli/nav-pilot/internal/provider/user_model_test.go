@@ -130,11 +130,15 @@ func TestOpenCodeUserModelBeatsAgentPin(t *testing.T) {
 	}
 }
 
-func TestStagedOpenCodeReplacesRetiredAgentPin(t *testing.T) {
-	// The CLI package's isolatedConfig helper is not available to provider tests.
+func isolatedConfig(t *testing.T) {
+	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("NAV_PILOT_CONFIG", filepath.Join(t.TempDir(), "config.toml"))
+}
+
+func TestStagedOpenCodeReplacesRetiredAgentPin(t *testing.T) {
+	isolatedConfig(t)
 	SetActivePakke(stagedFixturePakke())
 	t.Cleanup(func() { SetActivePakke(nil) })
 	staged := StagedLaunch{Dir: t.TempDir(), PakkeName: "grillmester", Context: "full"}
@@ -152,6 +156,31 @@ func TestStagedOpenCodeReplacesRetiredAgentPin(t *testing.T) {
 	}
 	if model := nodeGet(agent, "model"); model == nil || model.Value != "github-copilot/gemini-4-carbon" {
 		t.Fatal("effective staged agent model must be github-copilot/gemini-4-carbon")
+	}
+}
+
+func TestStagedOpenCodeReplacesRetiredAgentPinWithFileRef(t *testing.T) {
+	isolatedConfig(t)
+	SetActivePakke(stagedFixturePakke())
+	t.Cleanup(func() { SetActivePakke(nil) })
+	staged := StagedLaunch{Dir: t.TempDir(), PakkeName: "grillmester", Context: "full"}
+	path := filepath.Join(staged.Dir, "agents", "grillmester.md")
+	const original = "---\r\nmodel: 'github-copilot/gemini-4-argon' # pin\r\n---\r\n{file:./prompt.txt}\r\n"
+	mustWrite(t, path, original)
+
+	prepared, cleanup := prepareStagedOpenCodeAgent(staged, "grillmester")
+	t.Cleanup(cleanup)
+	spec := stagedOpenCodeSession(t, domain.ResolvedConfig{AskUser: true}, prepared)
+	dir := envValue(spec.env, "OPENCODE_CONFIG_DIR")
+	got, err := os.ReadFile(filepath.Join(dir, "agents", spec.openCodeAgent+".md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != strings.Replace(original, "gemini-4-argon", "gemini-4-carbon", 1) {
+		t.Fatal("staged agent must pin Carbon and preserve the rest of the file")
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != original {
+		t.Fatal("the pinned payload must stay unchanged")
 	}
 }
 
