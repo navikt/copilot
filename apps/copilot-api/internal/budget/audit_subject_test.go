@@ -79,4 +79,9 @@ func TestBudgetAuditSubjectLegacyInsert(t *testing.T) {
 		AND actor = 'boss' AND raise_id IS NOT NULL AND subject_login = 'ola'`); n != 1 {
 		t.Fatalf("legacy free-text read did not snapshot the subject")
 	}
+	e.exec(`INSERT INTO budget_audit (raise_id, actor, action, dry_run)
+		SELECT id, 'boss', 'admin_override', false FROM budget_raises WHERE github_login = 'ola'`)
+	if n := e.count(`SELECT count(*) FROM budget_audit WHERE action = 'admin_override' AND subject_login IS NOT NULL`); n != 0 {
+		t.Fatalf("trigger snapshotted the subject on a non-read action")
+	}
 }

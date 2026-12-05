@@ -6,7 +6,9 @@ FROM budget_raises AS r
 WHERE a.action = 'free_text_read' AND a.raise_id = r.id AND a.subject_login IS NULL;
 
 -- Old replicas can still insert free-text read audits without the snapshot during rollout.
-CREATE FUNCTION budget_audit_snapshot_subject() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION budget_audit_snapshot_subject() RETURNS trigger LANGUAGE plpgsql
+-- Pins the schema the migration ran in, so the lookup cannot follow an inserting session's search_path.
+SET search_path FROM CURRENT AS $$
 BEGIN
     SELECT github_login INTO NEW.subject_login FROM budget_raises WHERE id = NEW.raise_id;
     RETURN NEW;
