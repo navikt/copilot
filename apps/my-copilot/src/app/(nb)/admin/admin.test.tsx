@@ -31,7 +31,7 @@ describe("/admin", () => {
     await expect(AdminPage()).rejects.toThrow("NEXT_NOT_FOUND");
     await expect(CostPage()).rejects.toThrow("NEXT_NOT_FOUND");
     await expect(MonthlyOwnerDraftPage()).rejects.toThrow("NEXT_NOT_FOUND");
-    await expect(BudgetPage()).rejects.toThrow("NEXT_NOT_FOUND");
+    await expect(BudgetPage({ searchParams: Promise.resolve({}) })).rejects.toThrow("NEXT_NOT_FOUND");
     await expect(InactiveSeatsPage()).rejects.toThrow("NEXT_NOT_FOUND");
     await expect(FeedbackPage({ searchParams: Promise.resolve({}) })).rejects.toThrow("NEXT_NOT_FOUND");
   });
