@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/navikt/copilot/fleet-control/internal/auth"
+	"github.com/navikt/copilot/fleet-control/internal/canon"
 	"github.com/navikt/copilot/fleet-control/internal/model"
 )
 
@@ -445,6 +446,112 @@ func TestRealPostgresApproveRevokedRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.wantReason(409, ReasonServerRevoked, "POST", base+"/approval", person("P999999"), approval(2, hash))
+}
+
+func TestRealPostgresServerFortroligToolRisk(t *testing.T) {
+	for _, tc := range []struct {
+		name, cluster, category string
+		defaultRisk, rosRef     string
+		toolRisk                map[string]string
+		want                    int
+	}{
+		{name: "explicit-write-before-ros", cluster: "prod-gcp", category: "Fortrolig", toolRisk: map[string]string{"a": "read", "b": "write"}, want: 422},
+		{name: "missing-risk", cluster: "prod-gcp", category: "Fortrolig", want: 422},
+		{name: "write-override", cluster: "prod-gcp", category: "Fortrolig", defaultRisk: "propose", toolRisk: map[string]string{"b": "write"}, want: 422},
+		{name: "read-and-propose", cluster: "prod-gcp", category: "Fortrolig", defaultRisk: "read", toolRisk: map[string]string{"b": "propose"}, want: 201},
+		{name: "intern-write", cluster: "dev-gcp", category: "Intern", defaultRisk: "write", want: 201},
+		{name: "dev-no-waiver", cluster: "dev-gcp", category: "Fortrolig", defaultRisk: "write", want: 422},
+		{name: "ros-no-waiver", cluster: "prod-gcp", category: "Fortrolig", defaultRisk: "write", rosRef: "https://ros.example/1", want: 422},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newApisEnv(t)
+			e.srv.cluster = tc.cluster
+			e.srv.devPublish = auth.DevCluster(tc.cluster)
+			m := decodeServer(t, serverJSON("team-a", "svc", "", "a", "b"))
+			m.Spec.DataCategory, m.Spec.DefaultRisk, m.Spec.RosRef = tc.category, tc.defaultRisk, tc.rosRef
+			m.Spec.ToolRisk = tc.toolRisk
+			body, err := json.Marshal(m)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out := e.want(tc.want, "POST", nsBase+"team-a/mcpservers", person("A111111"), string(body))
+			if tc.want == 422 {
+				assertInvalidToolRisk(t, out)
+			}
+		})
+	}
+}
+
+func assertInvalidToolRisk(t *testing.T, body string) {
+	t.Helper()
+	var status struct {
+		Reason  string
+		Details struct{ Causes []Cause }
+	}
+	if err := json.Unmarshal([]byte(body), &status); err != nil {
+		t.Fatal(err)
+	}
+	if status.Reason != ReasonInvalid || len(status.Details.Causes) != 1 || status.Details.Causes[0].Field != "spec.toolRisk" {
+		t.Fatalf("want Invalid with cause spec.toolRisk, got %s", body)
+	}
+}
+
+func TestRealPostgresServerFortroligStoredGeneration(t *testing.T) {
+	e := newApisEnv(t)
+	base := nsBase + "team-a/mcpservers/svc"
+	e.publish("team-a", "svc", "A111111", "one")
+	submit := func(tool string) MCPServer {
+		current := decodeServer(t, e.want(200, "GET", base, person("A111111"), ""))
+		return decodeServer(t, e.want(200, "PUT", base, person("A111111"), serverJSON("team-a", "svc", current.Metadata.ResourceVersion, tool)))
+	}
+	second := submit("two")
+	e.want(200, "POST", base+"/approval", person("P999999"), approval(2, second.Status.Pending.ContentHash))
+	submit("three")
+
+	// Recreate specs stored before the new validation, with their matching hashes.
+	markFortrolig := func(generation int, defaultRisk string) string {
+		t.Helper()
+		v, err := loadVersion(t.Context(), e.db.pool, "team-a", "svc", generation)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v.Spec.DataCategory, v.Spec.DefaultRisk = "Fortrolig", defaultRisk
+		raw, err := json.Marshal(v.Spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hash, err := canon.Hash(v.Spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.db.pool.Exec(t.Context(), `UPDATE server_versions SET spec = $2::jsonb, spec_hash = $3 WHERE namespace = 'team-a' AND name = 'svc' AND version = $1`, generation, string(raw), hash); err != nil {
+			t.Fatal(err)
+		}
+		return hash
+	}
+	markFortrolig(1, "")
+	thirdHash := markFortrolig(3, "")
+	t.Run("rollback", func(t *testing.T) {
+		code, body := e.do("POST", base+"/rollback", person("A111111"), `{"fromGeneration":2,"toGeneration":1,"reason":"bad deploy"}`)
+		if code != 422 {
+			t.Fatalf("want 422, got %d: %s", code, body)
+		}
+		assertInvalidToolRisk(t, body)
+	})
+	t.Run("approval", func(t *testing.T) {
+		code, body := e.do("POST", base+"/approval", person("P999999"), approval(3, thirdHash))
+		if code != 422 {
+			t.Fatalf("want 422, got %d: %s", code, body)
+		}
+		assertInvalidToolRisk(t, body)
+	})
+	if m := decodeServer(t, e.want(200, "GET", base, person("A111111"), "")); m.Status.PublishedGeneration != 2 {
+		t.Fatalf("published generation changed to %d", m.Status.PublishedGeneration)
+	}
+	markFortrolig(1, "read")
+	e.want(200, "POST", base+"/rollback", person("A111111"), `{"fromGeneration":2,"toGeneration":1,"reason":"bad deploy"}`)
+	thirdHash = markFortrolig(3, "read")
+	e.want(200, "POST", base+"/approval", person("P999999"), approval(3, thirdHash))
 }
 
 func TestRealPostgresMCPServerRevokeRollbackBlock(t *testing.T) {

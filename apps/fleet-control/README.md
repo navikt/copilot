@@ -53,6 +53,7 @@ Agent profiles are written through `/apis/fleet.nav.no/v1alpha1/namespaces/{name
 - MCPServer `POST` and `PUT` accept an optional `Idempotency-Key`. Matching requests can replay the stored response for 24 hours after a fresh token and team check. Reusing a live key with a different body returns 400 before spec validation. The public adapter in `my-copilot` (PR 3) must carry the controller's `idempotency-key` cause field into `causes`. See the [Fleet v1 contract](docs/fleet-v1-contract.md#4-503-rule-and-envelope).
 
 - Writing a spec proposes it. `POST` and `PUT` make a new `generation` only when the spec changes; a label change keeps what is pending. `PUT` needs a fresh `metadata.resourceVersion`, otherwise 409.
+- With `spec.dataCategory: Fortrolig`, every allowed tool must resolve to `read` or `propose`. Set `spec.defaultRisk` or `spec.toolRisk` to cover every tool; missing risk counts as `write`. If any tool resolves to `write`, submission, approval and rollback return 422 with cause `spec.toolRisk`, in every cluster and even with `spec.rosRef`.
 - Any Nais team may submit servers and new versions in its own namespace (membership per Nais Console). A member of another team, the platform team included, gets 404.
 - `spec` is always the published generation; the one awaiting approval is in `status.pending`, for the owner team and the platform team.
 - Both MCP server lists return 50 items by default, ordered by namespace and name. Set `limit` to 1–200. When `metadata.continue` is present, pass it as `cursor` and keep the same filters for the next page.

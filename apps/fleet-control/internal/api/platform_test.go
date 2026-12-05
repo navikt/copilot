@@ -172,14 +172,14 @@ func TestRealPostgresRiskLoweringWaits(t *testing.T) {
 		raw, _ := json.Marshal(map[string]any{"apiVersion": apiGroupVersion, "kind": "MCPServer", "metadata": meta, "spec": spec})
 		return string(raw)
 	}
-	m := decodeServer(t, e.want(201, "POST", base, person("B444444"), body("", map[string]any{"rosRef": "ros-1", "dataCategory": "Fortrolig"})))
+	m := decodeServer(t, e.want(201, "POST", base, person("B444444"), body("", map[string]any{"rosRef": "ros-1", "dataCategory": "Intern"})))
 	wg.Add(1)
 	m = decodeServer(t, e.want(200, "POST", base+"/svc/approval", person("C222222"), approval(1, m.Status.Pending.ContentHash)))
 	// One PUT per guard, each changing a single field, so removing any guard fails here.
 	for what, spec := range map[string]map[string]any{
-		"risk lowering":   {"rosRef": "ros-1", "dataCategory": "Fortrolig", "toolRisk": map[string]string{"delete_all": "read"}},
+		"risk lowering":   {"rosRef": "ros-1", "dataCategory": "Intern", "toolRisk": map[string]string{"delete_all": "read"}},
 		"category change": {"rosRef": "ros-1", "dataCategory": "Aapen"},
-		"rosRef change":   {"rosRef": "ros-2", "dataCategory": "Fortrolig"},
+		"rosRef change":   {"rosRef": "ros-2", "dataCategory": "Intern"},
 	} {
 		m = decodeServer(t, e.want(200, "PUT", base+"/svc", person("B444444"), body(m.Metadata.ResourceVersion, spec)))
 		if m.Status.PublishedGeneration != 1 || m.Status.Pending == nil {
@@ -189,7 +189,7 @@ func TestRealPostgresRiskLoweringWaits(t *testing.T) {
 	// A readme change still auto-publishes, with a Slack notice naming the field.
 	wg.Add(1)
 	m = decodeServer(t, e.want(200, "PUT", base+"/svc", person("B444444"),
-		body(m.Metadata.ResourceVersion, map[string]any{"rosRef": "ros-1", "dataCategory": "Fortrolig", "readme": "x"})))
+		body(m.Metadata.ResourceVersion, map[string]any{"rosRef": "ros-1", "dataCategory": "Intern", "readme": "x"})))
 	if m.Status.PublishedGeneration != 5 {
 		t.Fatalf("readme change must auto-publish: %+v", m.Status)
 	}

@@ -264,6 +264,9 @@ func (d *DB) approveServer(ctx context.Context, c caller, platform, ns, name str
 		if err = blockedContent(ctx, tx, "server_versions", ns, name, hashes); err != nil {
 			return err
 		}
+		if err = validateConfidentialToolRisk(v.Spec, model.ResolveToolRisk(v.Spec.AllowedTools, v.Spec.ToolRisk, v.Spec.DefaultRisk)); err != nil {
+			return err
+		}
 		// Routes are locked after the expiry and approver checks, so neither waits on the route lock.
 		before, err := lockRoutes(ctx, tx)
 		if err != nil {
@@ -338,8 +341,8 @@ func (d *DB) revokeServer(ctx context.Context, c caller, by, ns, name, reason st
 }
 
 // rollbackServer republishes an earlier published generation. fromGeneration
-// must be the published one. A refused target is 409, never a skip to an
-// older generation the person did not choose.
+// must be the published one. Target conflicts return 409 and spec policy
+// refusals return 422. A refusal never skips to an older generation.
 func (d *DB) rollbackServer(ctx context.Context, c caller, platform, by, ns, name string, from int, to *int, reason string) error {
 	return pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
 		row, err := lockServerRow(ctx, tx, ns, name)
@@ -395,6 +398,9 @@ func (d *DB) rollbackServer(ctx context.Context, c caller, platform, by, ns, nam
 		}
 		if v.RegName != nil && !registryNameAllowed(platform, ns, *v.RegName) {
 			return invalid("spec.registry.name", "generation %d has registry name %q, which team %s may not use", target, *v.RegName, ns).because(ReasonRegistryNameNotYours)
+		}
+		if err := validateConfidentialToolRisk(v.Spec, model.ResolveToolRisk(v.Spec.AllowedTools, v.Spec.ToolRisk, v.Spec.DefaultRisk)); err != nil {
+			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE servers SET published_version = $3, registry_name = $4, updated_at = now() WHERE namespace = $1 AND name = $2`, ns, name, target, v.RegName); err != nil {
 			if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" {
