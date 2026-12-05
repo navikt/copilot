@@ -2,6 +2,10 @@
 
 Endringer i installasjon, synkronisering, oppstart, klienter, telemetri og integrasjonene med cplt og MCP.
 
+## 2026-12-05
+
+- Når nav-pilot viser nyheter i terminalen, vises en lenke til tilbakemelding høyst én gang per versjon. `nav-pilot config set news false` skjuler lenken (#3412).
+
 ## 2026-12-04
 
 - `nav-pilot sync --apply --json` skriver bare JSON til stdout. Framdriften vises på stderr (#3363).

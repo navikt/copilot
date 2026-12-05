@@ -217,6 +217,7 @@ func showNews(client string) {
 		st.Seen, st.Shown = append(st.Seen, it.URL), now
 		fmt.Fprintf(os.Stderr, "%s Nytt fra ki-utvikling: %s %s\n", dim("ℹ"), it.Title, it.URL)
 		writeNewsState(st)
+		maybeFeedbackNotice()
 	}
 }
 
@@ -296,5 +297,6 @@ func cmdNews(jsonOutput bool) error {
 	for _, it := range list {
 		fmt.Printf("%s  %s\n            %s\n", it.Date, bold(it.Title), dim(it.URL))
 	}
+	maybeFeedbackNotice()
 	return nil
 }

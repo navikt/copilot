@@ -143,7 +143,7 @@ var configKeyDefs = []configKeyDef{
 	{
 		name:        "news",
 		kind:        keyKindBool,
-		description: "After a session, show one line about a new nav-pilot article on ki-utvikling.nav.no, once per article. Set to false to never show it; nav-pilot news still lists them. DO_NOT_TRACK and NAV_PILOT_TELEMETRY_ENABLED=false turn it off too.",
+		description: "After a session, show new nav-pilot articles once per article. When showing news, include a feedback link at most once per version. Set to false to turn both off; nav-pilot news still lists articles. DO_NOT_TRACK and NAV_PILOT_TELEMETRY_ENABLED=false turn them off too.",
 		allowed:     nil,
 		defaultVal:  "true",
 		flag:        "",
