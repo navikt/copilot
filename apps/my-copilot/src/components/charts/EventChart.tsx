@@ -2,7 +2,7 @@
 
 import { Bar, Line } from "react-chartjs-2";
 import { commonLineOptions, seriesColor } from "@/lib/chart-utils";
-import { formatPercent, formatUSD } from "@/lib/format";
+import { formatNumber, formatPercent, formatUSD } from "@/lib/format";
 import type { MonthAnnotation } from "@/lib/trends";
 import { eventMarkers, withEvents } from "./chart-events";
 
@@ -37,12 +37,12 @@ export function EventChart({
   keys: string[];
   labels: string[];
   series: EventSeries[];
-  unit: "usd" | "pct";
+  unit: "usd" | "pct" | "count";
   stacked?: boolean;
   max?: number;
   annotations?: MonthAnnotation[];
 }) {
-  const format = (v: number) => (unit === "usd" ? formatUSD(v) : formatPercent(v));
+  const format = { usd: formatUSD, pct: formatPercent, count: formatNumber }[unit];
   const datasets = series.map((s) => ({
     label: s.label,
     data: s.data,
@@ -61,7 +61,11 @@ export function EventChart({
         ...commonLineOptions.scales.y,
         stacked,
         ...(max ? { max } : {}),
-        ticks: { ...commonLineOptions.scales.y.ticks, callback: (v: string | number) => format(Number(v)) },
+        ticks: {
+          ...commonLineOptions.scales.y.ticks,
+          ...(unit === "count" ? { precision: 0 } : {}),
+          callback: (v: string | number) => format(Number(v)),
+        },
       },
     },
     plugins: {

@@ -15,9 +15,14 @@ import {
   TextField,
   VStack,
 } from "@navikt/ds-react";
-import { useEffect, useState } from "react";
-import { AdminBudgetOverview } from "./admin-budget-overview";
-import { MissingDataAlert, MissingDataNote } from "@/components/admin/missing-data-alert";
+import { useRouter } from "next/navigation";
+import { type ReactNode, useEffect, useState, useTransition } from "react";
+import { AdminBudgetCharts } from "./admin-budget-charts";
+import { AdminBudgetOverview, type BudgetPressure } from "./admin-budget-overview";
+import { MissingDataAlert } from "@/components/admin/missing-data-alert";
+import { ScrollRegion } from "@/components/scroll-region";
+import { benefitLabel, countsAsExtraBudget } from "@/lib/admin-budget";
+import { formatNumber, formatUSD } from "@/lib/format";
 import {
   type Loaded,
   label,
@@ -26,7 +31,6 @@ import {
   raiseStatusLabels,
   raiseStatusVariant,
   raiseTime,
-  usd,
 } from "@/lib/budget-raise";
 
 // Admin view of budget raises (PRD #3254, phase 1). Raises only, never consumption per person.
@@ -47,18 +51,19 @@ export interface AdminRaise {
   flag: "" | "failed" | "stuck" | "reconciling";
 }
 
-export interface AdminRaises {
+interface AdminRaises {
   month: string;
-  summary: { byStatus: Record<string, number>; appliedUsers: number; appliedSumUsd: number };
   raises: AdminRaise[];
   page: number;
   pageSize: number;
   total: number;
 }
 
-export interface AdminUsers {
+type FetchedRaises = AdminRaises & { complete: boolean };
+
+interface AdminUsers {
   month: string;
-  users: { githubLogin: string; budgetUsd: number; raises: number; raisesLeft: number; adminOverride: boolean }[];
+  users: { githubLogin: string; budgetUsd: number; raisesLeft: number }[];
 }
 
 const CATEGORIES = ["koding", "feilsoking", "testing", "dokumentasjon", "analyse_data", "laering", "annet"];
@@ -76,44 +81,72 @@ const timeFmt = new Intl.DateTimeFormat("nb-NO", {
 });
 const monthFmt = new Intl.DateTimeFormat("nb-NO", { month: "long", year: "numeric" });
 
-/** The last twelve months as YYYY-MM, newest first. */
-export function recentMonths(now = new Date()): string[] {
-  return Array.from({ length: 12 }, (_, i) => {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-  });
+async function loadRaises(query: string, month: string, active: () => boolean): Promise<Loaded<FetchedRaises>> {
+  const rows = new Map<string, AdminRaise>();
+  const params = new URLSearchParams(query);
+  let first: AdminRaises | undefined;
+  // The API's monthly summary ignores filters. Use the paginated matches instead.
+  for (let page = 1; active(); page++) {
+    params.set("page", String(page));
+    const result = await load<AdminRaises>(`/api/admin/budget/raises?${params}`);
+    if ("error" in result) {
+      if (!first) return result;
+      break;
+    }
+    const data = result.data;
+    if (!data || data.month !== month || data.page !== page || !Array.isArray(data.raises) || !(data.pageSize > 0))
+      break;
+    first ??= data;
+    if (data.total !== first.total || data.pageSize !== first.pageSize) break;
+    for (const row of data.raises) rows.set(row.id, row);
+    if (page * data.pageSize >= first.total) {
+      if (rows.size === first.total) return { data: { ...first, raises: [...rows.values()], complete: true } };
+      break;
+    }
+  }
+  return first ? { data: { ...first, raises: [...rows.values()], complete: false } } : { error: "failed" };
 }
 
 type FreeText = { text: string | null } | { error: true } | "loading";
 
-export function AdminBudget({ overview }: { overview?: Parameters<typeof AdminBudgetOverview>[0] }) {
-  const months = recentMonths();
-  const [month, setMonth] = useState(months[0]);
+export function AdminBudget({
+  month,
+  months,
+  pressure,
+  monthlyDetails,
+}: {
+  month: string;
+  months: string[];
+  pressure?: BudgetPressure;
+  monthlyDetails?: ReactNode;
+}) {
+  const router = useRouter();
+  const [changingMonth, startMonthChange] = useTransition();
   const [status, setStatus] = useState("");
   const [category, setCategory] = useState("");
   const [login, setLogin] = useState("");
   const [loginFilter, setLoginFilter] = useState("");
   const [team, setTeam] = useState("");
   const [page, setPage] = useState(1);
-  // Each result keeps the URL it answers; a result for another URL means a new load is running.
-  const [raisesRes, setRaises] = useState<{ url: string; res: Loaded<AdminRaises> }>();
-  const [usersRes, setUsers] = useState<{ url: string; res: Loaded<AdminUsers> }>();
+  const [onlyExtraBudget, setOnlyExtraBudget] = useState(false);
+  const [raisesRes, setRaises] = useState<{ query: string; res: Loaded<FetchedRaises> }>();
+  const [usersRes, setUsers] = useState<AdminUsers>();
 
-  const q = new URLSearchParams({ month, page: String(page) });
+  const q = new URLSearchParams({ month });
   if (status) q.set("status", status);
   if (category) q.set("category", category);
   if (loginFilter) q.set("login", loginFilter);
   if (team.trim()) q.set("team", team.trim());
-  const raisesUrl = `/api/admin/budget/raises?${q}`;
-  const usersUrl = `/api/admin/budget/users?month=${month}`;
-  const raises = raisesRes?.url === raisesUrl ? raisesRes.res : undefined;
-  const users = usersRes?.url === usersUrl ? usersRes.res : undefined;
-  const raisesFailed = raises && "error" in raises;
-  const usersFailed = users && "error" in users;
-
-  const missingTables = [raisesFailed ? "påfyllstabellen" : null, usersFailed ? "personer med påfyll" : null].filter(
-    (source) => source !== null
-  );
+  const query = q.toString();
+  const raises = raisesRes?.query === query ? raisesRes.res : undefined;
+  const incomplete = raises && "data" in raises && !raises.data.complete;
+  const aggregates: Loaded<AdminRaises> | undefined = incomplete ? { error: "failed" } : raises;
+  const users = usersRes?.month === month ? usersRes.users : [];
+  const missing = [
+    ...(raises && "error" in raises ? ["påfyll"] : []),
+    ...(incomplete ? ["samlede tall for påfyll"] : []),
+    ...(!pressure?.asOf ? ["tall for budsjettgrensen"] : []),
+  ];
 
   useEffect(() => {
     const value = login.trim();
@@ -129,34 +162,47 @@ export function AdminBudget({ overview }: { overview?: Parameters<typeof AdminBu
 
   useEffect(() => {
     let live = true;
-    load<AdminRaises>(raisesUrl).then((res) => live && setRaises({ url: raisesUrl, res }));
+    loadRaises(query, month, () => live).then((res) => live && setRaises({ query, res }));
     return () => {
       live = false;
     };
-  }, [raisesUrl]);
+  }, [query, month]);
 
   useEffect(() => {
     let live = true;
-    load<AdminUsers>(usersUrl).then((res) => live && setUsers({ url: usersUrl, res }));
+    load<AdminUsers>(`/api/admin/budget/users?${new URLSearchParams({ month })}`).then((res) => {
+      if (live)
+        setUsers("data" in res && res.data?.month === month && Array.isArray(res.data.users) ? res.data : undefined);
+    });
     return () => {
       live = false;
     };
-  }, [usersUrl]);
+  }, [month]);
 
   const filter = (set: (v: string) => void) => (v: string) => {
     set(v);
     setPage(1);
   };
+  const showRaises = (onlyExtraBudget: boolean) => {
+    setOnlyExtraBudget(onlyExtraBudget);
+    setPage(1);
+  };
 
   return (
     <VStack gap="space-32">
-      {overview ? (
-        <AdminBudgetOverview {...overview} missingTables={missingTables} />
-      ) : (
-        <MissingDataAlert sources={missingTables} />
-      )}
       <HStack gap="space-16" align="end" wrap>
-        <Select label="Måned" value={month} onChange={(e) => filter(setMonth)(e.target.value)}>
+        <Select
+          label="Måned"
+          value={month}
+          disabled={changingMonth}
+          onChange={(e) => {
+            const selected = e.target.value;
+            startMonthChange(() => {
+              setPage(1);
+              router.replace(`?${new URLSearchParams({ month: selected })}`, { scroll: false });
+            });
+          }}
+        >
           {months.map((m) => (
             <option key={m} value={m}>
               {monthFmt.format(new Date(`${m}-01T12:00:00`))}
@@ -183,72 +229,37 @@ export function AdminBudget({ overview }: { overview?: Parameters<typeof AdminBu
         <TextField label="Team" value={team} onChange={(e) => filter(setTeam)(e.target.value)} />
       </HStack>
 
-      {(raisesFailed || usersFailed) && (
-        <MissingDataNote
-          message={
-            raisesFailed && usersFailed
-              ? "Kunne ikke hente påfyll eller personer med påfyll."
-              : raisesFailed
-                ? "Kunne ikke hente påfyll."
-                : "Kunne ikke hente personer med påfyll."
-          }
-        />
-      )}
-
-      <RaisesSection key={raisesUrl} raises={raises} page={page} onPage={setPage} />
-
-      {(!users || "data" in users) && (
-        <VStack as="section" gap="space-16" aria-labelledby="personer">
-          <Heading id="personer" level="2" size="medium">
-            Personer med påfyll
-          </Heading>
-          {!users ? (
-            <Skeleton variant="rectangle" height="6rem" />
-          ) : users.data.users.length === 0 ? (
-            <BodyShort>Ingen har fylt på denne måneden.</BodyShort>
-          ) : (
-            <Table size="small">
-              <Table.Header>
-                <Table.Row>
-                  <Table.HeaderCell scope="col">GitHub-bruker</Table.HeaderCell>
-                  <Table.HeaderCell scope="col">Budsjett</Table.HeaderCell>
-                  <Table.HeaderCell scope="col">Påfyll</Table.HeaderCell>
-                  <Table.HeaderCell scope="col">Påfyll igjen</Table.HeaderCell>
-                </Table.Row>
-              </Table.Header>
-              <Table.Body>
-                {users.data.users.map((u) => (
-                  <Table.Row key={u.githubLogin}>
-                    <Table.DataCell>
-                      {u.githubLogin}{" "}
-                      {u.adminOverride && (
-                        <Tag size="xsmall" variant="neutral">
-                          Satt av admin
-                        </Tag>
-                      )}
-                    </Table.DataCell>
-                    <Table.DataCell>{usd(u.budgetUsd)}</Table.DataCell>
-                    <Table.DataCell>{u.raises}</Table.DataCell>
-                    <Table.DataCell>{u.raisesLeft}</Table.DataCell>
-                  </Table.Row>
-                ))}
-              </Table.Body>
-            </Table>
-          )}
-        </VStack>
-      )}
+      <MissingDataAlert sources={missing} />
+      <AdminBudgetOverview raises={aggregates} pressure={pressure} onShowRaises={showRaises} />
+      {monthlyDetails}
+      <AdminBudgetCharts raises={aggregates} month={month} />
+      <RaisesSection
+        key={`${query}&page=${page}&extra=${onlyExtraBudget}`}
+        raises={raises}
+        users={users}
+        page={page}
+        onPage={setPage}
+        onlyExtraBudget={onlyExtraBudget}
+        onClearExtraBudget={() => showRaises(false)}
+      />
     </VStack>
   );
 }
 
 function RaisesSection({
   raises,
+  users,
   page,
   onPage,
+  onlyExtraBudget,
+  onClearExtraBudget,
 }: {
-  raises?: Loaded<AdminRaises>;
+  raises?: Loaded<FetchedRaises>;
+  users: AdminUsers["users"];
   page: number;
   onPage: (p: number) => void;
+  onlyExtraBudget: boolean;
+  onClearExtraBudget: () => void;
 }) {
   const [activeText, setActiveText] = useState<{ label: string; state: FreeText }>();
 
@@ -273,85 +284,105 @@ function RaisesSection({
     );
   }
   if ("error" in raises) return null;
-  const { raises: rows, total, pageSize } = raises.data;
+  const { raises: fetched, pageSize } = raises.data;
+  const all = onlyExtraBudget ? fetched.filter(countsAsExtraBudget) : fetched;
+  const rows = all.slice((page - 1) * pageSize, page * pageSize);
+  const byLogin = new Map(users.map((user) => [user.githubLogin, user]));
   const freeTextLabels = new Map<string, number>();
   return (
     <VStack as="section" gap="space-16" aria-labelledby="pafyll">
       <Heading id="pafyll" level="2" size="medium">
         Påfyll
       </Heading>
+      {onlyExtraBudget && (
+        <HStack gap="space-8" align="center" wrap>
+          <BodyShort size="small">Viser aktive og utløpte påfyll.</BodyShort>
+          <Button size="xsmall" variant="tertiary" onClick={onClearExtraBudget}>
+            Fjern avgrensningen
+          </Button>
+        </HStack>
+      )}
       {rows.length === 0 ? (
         <BodyShort>Ingen påfyll passer med valgene.</BodyShort>
       ) : (
-        <Table size="small">
-          <Table.Header>
-            <Table.Row>
-              <Table.HeaderCell scope="col">Tidspunkt</Table.HeaderCell>
-              <Table.HeaderCell scope="col">GitHub-bruker</Table.HeaderCell>
-              <Table.HeaderCell scope="col">Påfyll</Table.HeaderCell>
-              <Table.HeaderCell scope="col">Formål</Table.HeaderCell>
-              <Table.HeaderCell scope="col">Team</Table.HeaderCell>
-              <Table.HeaderCell scope="col">Status</Table.HeaderCell>
-              <Table.HeaderCell scope="col">Fritekst</Table.HeaderCell>
-            </Table.Row>
-          </Table.Header>
-          <Table.Body>
-            {rows.map((r) => {
-              const date = new Date(r.createdAt);
-              const rowLabel = `${r.githubLogin}, ${timeFmt.format(date)}`;
-              const occurrence = (freeTextLabels.get(rowLabel) ?? 0) + 1;
-              if (r.hasFreeText) freeTextLabels.set(rowLabel, occurrence);
-              const freeTextLabel = occurrence > 1 ? `${rowLabel} (påfyll ${occurrence})` : rowLabel;
-              return (
-                <Table.Row key={r.id}>
-                  <Table.DataCell className="whitespace-nowrap">{raiseTime(date)}</Table.DataCell>
-                  <Table.DataCell className="whitespace-nowrap">{r.githubLogin}</Table.DataCell>
-                  <Table.DataCell className="whitespace-nowrap">{raiseAmount(r)}</Table.DataCell>
-                  <Table.DataCell>
-                    {label(r.category)}
-                    <Detail textColor="subtle">{label(r.expectedValue)}</Detail>
-                  </Table.DataCell>
-                  <Table.DataCell className="wrap-anywhere">{r.teamId}</Table.DataCell>
-                  <Table.DataCell>
-                    <HStack gap="space-4" wrap>
-                      <Tag size="xsmall" variant={raiseStatusVariant(r.status)}>
-                        {raiseStatusLabels[r.status] ?? r.status}
-                      </Tag>
-                      {r.flag && r.flag !== "failed" && (
-                        <Tag size="xsmall" variant={FLAGS[r.flag].variant}>
-                          {FLAGS[r.flag].text}
+        <ScrollRegion label="Påfyll per person">
+          <Table size="small">
+            <Table.Header>
+              <Table.Row>
+                <Table.HeaderCell scope="col">Tidspunkt</Table.HeaderCell>
+                <Table.HeaderCell scope="col">GitHub-bruker</Table.HeaderCell>
+                <Table.HeaderCell scope="col">Påfyll</Table.HeaderCell>
+                <Table.HeaderCell scope="col">Månedsbudsjett</Table.HeaderCell>
+                <Table.HeaderCell scope="col">Påfyll igjen</Table.HeaderCell>
+                <Table.HeaderCell scope="col">Formål</Table.HeaderCell>
+                <Table.HeaderCell scope="col">Team</Table.HeaderCell>
+                <Table.HeaderCell scope="col">Status</Table.HeaderCell>
+                <Table.HeaderCell scope="col">Fritekst</Table.HeaderCell>
+              </Table.Row>
+            </Table.Header>
+            <Table.Body>
+              {rows.map((r) => {
+                const date = new Date(r.createdAt);
+                const user = byLogin.get(r.githubLogin);
+                const rowLabel = `${r.githubLogin}, ${timeFmt.format(date)}`;
+                const occurrence = (freeTextLabels.get(rowLabel) ?? 0) + 1;
+                if (r.hasFreeText) freeTextLabels.set(rowLabel, occurrence);
+                const freeTextLabel = occurrence > 1 ? `${rowLabel} (påfyll ${occurrence})` : rowLabel;
+                return (
+                  <Table.Row key={r.id}>
+                    <Table.DataCell className="whitespace-nowrap">{raiseTime(date)}</Table.DataCell>
+                    <Table.DataCell className="whitespace-nowrap">{r.githubLogin}</Table.DataCell>
+                    <Table.DataCell className="whitespace-nowrap">{raiseAmount(r)}</Table.DataCell>
+                    <Table.DataCell className="whitespace-nowrap">
+                      {user ? formatUSD(user.budgetUsd) : "Ukjent"}
+                    </Table.DataCell>
+                    <Table.DataCell>{user ? formatNumber(user.raisesLeft) : "Ukjent"}</Table.DataCell>
+                    <Table.DataCell>
+                      {label(r.category)}
+                      <Detail textColor="subtle">{benefitLabel(r.expectedValue)}</Detail>
+                    </Table.DataCell>
+                    <Table.DataCell className="wrap-anywhere">{r.teamId}</Table.DataCell>
+                    <Table.DataCell>
+                      <HStack gap="space-4" wrap>
+                        <Tag size="xsmall" variant={raiseStatusVariant(r.status)}>
+                          {raiseStatusLabels[r.status] ?? r.status}
                         </Tag>
+                        {r.flag && r.flag !== "failed" && (
+                          <Tag size="xsmall" variant={FLAGS[r.flag].variant}>
+                            {FLAGS[r.flag].text}
+                          </Tag>
+                        )}
+                        {r.adminOverride && (
+                          <Tag size="xsmall" variant="neutral">
+                            Satt av admin
+                          </Tag>
+                        )}
+                      </HStack>
+                    </Table.DataCell>
+                    <Table.DataCell>
+                      {r.hasFreeText ? (
+                        <Button
+                          size="xsmall"
+                          variant="secondary"
+                          aria-haspopup="dialog"
+                          aria-label={`Vis fritekst for ${freeTextLabel}`}
+                          onClick={() => openFreeText(r.id, freeTextLabel)}
+                        >
+                          Vis fritekst
+                        </Button>
+                      ) : (
+                        "–"
                       )}
-                      {r.adminOverride && (
-                        <Tag size="xsmall" variant="neutral">
-                          Satt av admin
-                        </Tag>
-                      )}
-                    </HStack>
-                  </Table.DataCell>
-                  <Table.DataCell>
-                    {r.hasFreeText ? (
-                      <Button
-                        size="xsmall"
-                        variant="secondary"
-                        aria-haspopup="dialog"
-                        aria-label={`Vis fritekst for ${freeTextLabel}`}
-                        onClick={() => openFreeText(r.id, freeTextLabel)}
-                      >
-                        Vis fritekst
-                      </Button>
-                    ) : (
-                      "–"
-                    )}
-                  </Table.DataCell>
-                </Table.Row>
-              );
-            })}
-          </Table.Body>
-        </Table>
+                    </Table.DataCell>
+                  </Table.Row>
+                );
+              })}
+            </Table.Body>
+          </Table>
+        </ScrollRegion>
       )}
-      {total > pageSize && (
-        <Pagination page={page} onPageChange={onPage} count={Math.ceil(total / pageSize)} size="small" />
+      {all.length > pageSize && (
+        <Pagination page={page} onPageChange={onPage} count={Math.ceil(all.length / pageSize)} size="small" />
       )}
       <Modal
         open={!!activeText}

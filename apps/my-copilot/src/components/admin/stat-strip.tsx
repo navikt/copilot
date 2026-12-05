@@ -1,6 +1,6 @@
-import { BodyShort, Heading, HGrid, VStack } from "@navikt/ds-react";
+import { BodyShort, HGrid, VStack } from "@navikt/ds-react";
 import type { ReactNode } from "react";
-import { StatCard } from "@/components/admin/stat-card";
+import { StatCard, StatCardValue } from "@/components/admin/stat-card";
 import { formatNumber } from "@/lib/format";
 
 export function StatStrip({ children, columns = 4 }: { children: ReactNode; columns?: 3 | 4 | 5 }) {
@@ -26,9 +26,9 @@ export function CountStatCard({
   return (
     <StatCard title={label}>
       <VStack gap="space-4">
-        <Heading as="p" size={hidden || count === null ? "medium" : "xlarge"}>
+        <StatCardValue compact={hidden || count === null}>
           {hidden ? "Skjult" : count === null ? "Ikke tilgjengelig" : formatNumber(count)}
-        </Heading>
+        </StatCardValue>
         <BodyShort size="small" textColor="subtle">
           {description}
         </BodyShort>

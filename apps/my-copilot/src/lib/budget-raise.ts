@@ -60,6 +60,17 @@ export interface RaiseResult {
   dryRun?: boolean;
 }
 
+const BENEFIT_LABELS: Record<string, string> = {
+  spare_tid: "Spare tid",
+  levere_raskere: "Levere raskere",
+  bedre_kvalitet: "Bedre kvalitet",
+  laere: "Lære",
+  utforske: "Utforske",
+  annet: "Annet",
+};
+
+export const benefitLabel = (code: string) => (Object.hasOwn(BENEFIT_LABELS, code) ? BENEFIT_LABELS[code] : code);
+
 const LABELS: Record<string, string> = {
   // Roles
   utvikler: "Utvikler",
@@ -74,13 +85,7 @@ const LABELS: Record<string, string> = {
   dokumentasjon: "Dokumentasjon",
   analyse_data: "Analyse og data",
   laering: "Læring",
-  // Expected value
-  spare_tid: "Spare tid",
-  levere_raskere: "Levere raskere",
-  bedre_kvalitet: "Bedre kvalitet",
-  laere: "Lære",
-  utforske: "Utforske",
-  annet: "Annet",
+  ...BENEFIT_LABELS,
 };
 
 /** Norwegian label for a code from the options list; unknown codes show as they are. */

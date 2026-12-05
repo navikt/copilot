@@ -18,6 +18,13 @@ type seatCount struct {
 	Suppressed bool `json:"suppressed"`
 }
 
+func suppressSmallCount(count int) *int {
+	if count > 0 && count < 5 {
+		return nil
+	}
+	return &count
+}
+
 func reportSeatCounts(counts seatcleanup.Counts) map[string]seatCount {
 	classes := []struct {
 		name  string

@@ -1,8 +1,21 @@
-import { BodyShort, Detail, ProgressBar, VStack } from "@navikt/ds-react";
-import { MissingDataAlert, MissingDataNote } from "@/components/admin/missing-data-alert";
-import { StatCard } from "@/components/admin/stat-card";
+"use client";
+
+import {
+  BodyShort,
+  Detail,
+  ExpansionCard,
+  Heading,
+  HGrid,
+  Link,
+  ProgressBar,
+  Skeleton,
+  VStack,
+} from "@navikt/ds-react";
+import type { AdminRaise } from "@/components/admin-budget";
+import { StatCard, StatCardValue } from "@/components/admin/stat-card";
 import { StatStrip } from "@/components/admin/stat-strip";
-import type { AdminRaises } from "@/components/admin-budget";
+import { countsAsExtraBudget } from "@/lib/admin-budget";
+import type { Loaded } from "@/lib/budget-raise";
 import { christmasForecastNote, forecastMethodLabel } from "@/lib/cost-forecast";
 import { formatDate, formatNumber, formatPercent, formatUSD } from "@/lib/format";
 import type { CostForecastModel } from "@/lib/types";
@@ -15,118 +28,162 @@ export interface BudgetPressure {
   estimated: boolean;
 }
 
-const unavailable = "Ikke tilgjengelig";
-const count = (value: number | null) => (value === null ? "under 5" : formatNumber(value));
-const monthFormat = new Intl.DateTimeFormat("nb-NO", { month: "long", year: "numeric", timeZone: "UTC" });
-const sources = {
-  gross: "forbruk hittil",
-  forecast: "anslag ved månedsslutt",
-  pressure: "tall for budsjettgrensen",
-  summary: "påfyll i måneden",
-};
+function StatValue({ value, large }: { value?: string | null; large?: boolean }) {
+  if (value === undefined) return <Skeleton variant="text" width="5rem" />;
+  if (large) return <StatCardValue compact={value === null}>{value ?? "Ukjent"}</StatCardValue>;
+  return <BodyShort weight="semibold">{value ?? "Ukjent"}</BodyShort>;
+}
 
-function UnknownValue() {
+export function MonthlyBudgetDetails({
+  month,
+  gross,
+  estimate,
+}: {
+  month: string;
+  gross: number | null | undefined;
+  estimate: Pick<CostForecastModel, "model" | "gross_mid_usd"> | null | undefined;
+}) {
+  const percent =
+    gross != null && estimate && estimate.gross_mid_usd > 0 ? (100 * gross) / estimate.gross_mid_usd : null;
   return (
-    <>
-      <BodyShort weight="semibold">Ukjent</BodyShort>
-      <BodyShort size="small" textColor="subtle">
-        Kunne ikke hentes
-      </BodyShort>
-    </>
+    <ExpansionCard aria-labelledby="forbruk-og-anslag">
+      <ExpansionCard.Header>
+        <ExpansionCard.Title id="forbruk-og-anslag" as="h2" size="small">
+          Forbruk og anslag for måneden
+        </ExpansionCard.Title>
+      </ExpansionCard.Header>
+      <ExpansionCard.Content>
+        <HGrid columns={{ xs: 1, sm: 2 }} gap="space-16">
+          <StatCard title="Brukt så langt">
+            <StatValue value={gross === undefined ? null : gross === null ? "Ikke tilgjengelig" : formatUSD(gross)} />
+            {gross === undefined && <Detail textColor="subtle">Kunne ikke hentes</Detail>}
+            {percent !== null && (
+              <VStack gap="space-4">
+                <ProgressBar size="small" value={Math.min(100, percent)} aria-hidden />
+                <Detail textColor="subtle">{formatPercent(percent)} av anslaget</Detail>
+              </VStack>
+            )}
+          </StatCard>
+          <StatCard title="Anslag ved månedsslutt">
+            <StatValue
+              value={
+                estimate === undefined
+                  ? null
+                  : estimate === null
+                    ? "Ikke nok data ennå"
+                    : formatUSD(estimate.gross_mid_usd)
+              }
+            />
+            {estimate === undefined && <Detail textColor="subtle">Kunne ikke hentes</Detail>}
+            {estimate && <Detail textColor="subtle">Anslag ({forecastMethodLabel[estimate.model]}).</Detail>}
+            {estimate && month.endsWith("-12") && <Detail textColor="subtle">{christmasForecastNote}</Detail>}
+          </StatCard>
+        </HGrid>
+      </ExpansionCard.Content>
+    </ExpansionCard>
   );
 }
 
 export function AdminBudgetOverview({
-  month,
-  gross,
-  forecast,
+  raises,
   pressure,
-  summary,
-  missingTables = [],
+  onShowRaises,
 }: {
-  month: string;
-  gross: number | null | undefined;
-  forecast: Pick<CostForecastModel, "model" | "gross_mid_usd"> | null | undefined;
-  pressure: BudgetPressure | undefined;
-  missingTables?: string[];
-  summary: AdminRaises["summary"] | undefined;
+  raises?: Loaded<{ raises: AdminRaise[] }>;
+  pressure?: BudgetPressure;
+  onShowRaises: (onlyExtraBudget: boolean) => void;
 }) {
-  const missing = [
-    gross === undefined ? sources.gross : null,
-    forecast === undefined ? sources.forecast : null,
-    pressure === undefined ? sources.pressure : null,
-    summary === undefined ? sources.summary : null,
-    ...missingTables,
-  ].filter((source) => source !== null);
-  const percent =
-    gross != null && forecast && forecast.gross_mid_usd > 0 ? (100 * gross) / forecast.gross_mid_usd : null;
-  const failed = summary?.byStatus.failed ?? 0;
+  const rows = raises && "data" in raises ? raises.data.raises : undefined;
+  const byPerson = new Map<string, number>();
+  let extraBudget = 0;
+  for (const row of rows ?? []) {
+    const usesRaise = ["pending", "applied", "failed"].includes(row.status);
+    byPerson.set(row.githubLogin, (byPerson.get(row.githubLogin) ?? 0) + Number(usesRaise));
+    if (countsAsExtraBudget(row)) extraBudget += row.amountUsd;
+  }
+  const usedByPerson = [...byPerson.values()].filter((n) => n > 0);
+
   return (
-    <VStack gap="space-8">
-      <MissingDataAlert sources={missing} />
-      <StatStrip columns={3}>
-        <StatCard title="Brukt så langt" heading="h2">
-          {gross === undefined ? (
-            <UnknownValue />
-          ) : (
-            <BodyShort weight="semibold">{gross === null ? unavailable : formatUSD(gross)}</BodyShort>
-          )}
-          {percent !== null && (
-            <>
-              <ProgressBar size="small" value={Math.min(100, percent)} aria-hidden />
-              <Detail textColor="subtle">{formatPercent(percent)} av anslaget</Detail>
-            </>
+    <VStack as="section" gap="space-16" aria-labelledby="kort-fortalt" aria-busy={!raises}>
+      <Heading id="kort-fortalt" level="2" size="medium">
+        Kort fortalt
+      </Heading>
+      <StatStrip>
+        <StatCard title="Påfyll i måneden">
+          <StatValue large value={rows ? formatNumber(rows.length) : raises && null} />
+          <Detail textColor="subtle">Påfyll som passer med filtrene.</Detail>
+          {!!rows?.length && (
+            <Link href="#pafyll" onClick={() => onShowRaises(false)}>
+              Se påfyll
+            </Link>
           )}
         </StatCard>
-        <StatCard title="Anslag ved månedsslutt" heading="h2">
-          {forecast === undefined ? (
-            <UnknownValue />
-          ) : (
-            <BodyShort weight="semibold">
-              {forecast === null ? "Ikke nok data ennå" : formatUSD(forecast.gross_mid_usd)}
-            </BodyShort>
+        <StatCard title="Personer med påfyll">
+          <StatValue large value={rows ? formatNumber(byPerson.size) : raises && null} />
+          <Detail textColor="subtle">Personer telles én gang hver.</Detail>
+          {byPerson.size > 0 && (
+            <Link href="#pafyll" onClick={() => onShowRaises(false)}>
+              Se hvem som har fylt på
+            </Link>
           )}
-          {forecast && <Detail textColor="subtle">Anslag ({forecastMethodLabel[forecast.model]}).</Detail>}
-          {forecast && month.endsWith("-12") && <Detail textColor="subtle">{christmasForecastNote}</Detail>}
         </StatCard>
-        <StatCard title="Nær grensen" heading="h2">
-          {pressure === undefined ? (
-            <UnknownValue />
-          ) : pressure.asOf ? (
+        <StatCard title="Ekstra budsjett">
+          <StatValue large value={rows ? formatUSD(extraBudget) : raises && null} />
+          <Detail textColor="subtle">Summen av aktive og utløpte påfyll.</Detail>
+          {extraBudget > 0 && (
+            <Link href="#pafyll" onClick={() => onShowRaises(true)}>
+              Se aktive og utløpte påfyll
+            </Link>
+          )}
+        </StatCard>
+        <StatCard title="Har brukt opp budsjettet">
+          <StatValue
+            large
+            value={pressure?.asOf && pressure.atOrOver != null ? formatNumber(pressure.atOrOver) : null}
+          />
+          <Detail textColor="subtle">Gjelder hele måneden, uavhengig av de andre filtrene.</Detail>
+          {pressure?.asOf && (
             <>
-              <BodyShort weight="semibold">
-                {count(pressure.near)} fra 80 % til under 100 % · {count(pressure.atOrOver)} har brukt opp
-              </BodyShort>
-              {pressure.total !== null && (
+              {pressure.near != null && (
                 <Detail textColor="subtle">
-                  av {formatNumber(pressure.total)} {pressure.estimated ? "vi har tall for" : "med budsjett"}
+                  Nær grensen: {formatNumber(pressure.near)} {pressure.near === 1 ? "person" : "personer"} har brukt
+                  minst 80 % og har fortsatt budsjett igjen.
                 </Detail>
               )}
+              <Detail textColor="subtle">
+                {pressure.total != null &&
+                  `${formatNumber(pressure.total)} ${pressure.estimated ? "personer med tilgjengelige tall" : "personer med budsjett"}. `}
+                Data til og med {formatDate(pressure.asOf)}
+                {pressure.estimated ? " (anslag)" : ""}.
+              </Detail>
             </>
-          ) : (
-            <BodyShort>{unavailable}</BodyShort>
           )}
         </StatCard>
       </StatStrip>
-      {pressure?.asOf && (
-        <Detail textColor="subtle">
-          Data til og med {formatDate(pressure.asOf)}
-          {pressure.estimated ? " (anslag)" : ""}.
-        </Detail>
-      )}
-      {summary ? (
-        <BodyShort size="small">
-          Påfyll i {monthFormat.format(new Date(`${month}-01T00:00:00Z`))}: {formatUSD(summary.appliedSumUsd)} ·{" "}
-          {formatNumber(summary.appliedUsers)} personer · {formatNumber(summary.byStatus.pending ?? 0)} venter ·{" "}
-          <span className={failed > 0 ? "text-[var(--ax-text-danger)]" : undefined}>{formatNumber(failed)} feilet</span>
-        </BodyShort>
-      ) : (
-        <MissingDataNote message="Kunne ikke hente summen for påfyll i måneden." />
-      )}
-      <Detail textColor="subtle">
-        Beløpet og antallet personer gjelder bare aktive og utløpte påfyll. Hver gang du åpner en fritekst, lagrer vi at
-        du gjorde det.
-      </Detail>
+      <VStack as="section" gap="space-8" aria-labelledby="pafyll-fordeling">
+        <Heading id="pafyll-fordeling" level="3" size="small">
+          Påfyll brukt per person
+        </Heading>
+        <BodyShort size="small">Aktive påfyll, påfyll som venter og påfyll som feilet, teller mot grensen.</BodyShort>
+        {rows ? (
+          <HGrid columns={{ xs: 1, sm: 2, lg: 4 }} gap="space-16">
+            {[1, 2, 3, 4].map((used) => {
+              const people = usedByPerson.filter((n) => Math.min(n, 4) === used).length;
+              return (
+                <VStack gap="space-4" key={used}>
+                  <BodyShort size="small">
+                    {used === 4 ? "4 eller flere" : used} påfyll: {formatNumber(people)}{" "}
+                    {people === 1 ? "person" : "personer"}
+                  </BodyShort>
+                  <ProgressBar value={people} valueMax={Math.max(1, usedByPerson.length)} size="small" aria-hidden />
+                </VStack>
+              );
+            })}
+          </HGrid>
+        ) : (
+          <StatValue value={raises && null} />
+        )}
+      </VStack>
     </VStack>
   );
 }
