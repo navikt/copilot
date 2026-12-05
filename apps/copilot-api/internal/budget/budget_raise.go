@@ -591,7 +591,7 @@ func (h *BudgetRaiseHandlers) budgetMonth() time.Time {
 func (h *BudgetRaiseHandlers) raise(w http.ResponseWriter, r *http.Request, actor, target string, in raiseInput, key string, admin bool) {
 	ctx := r.Context()
 	var displayName *string
-	if user, ok := auth.UserFromContext(ctx); !admin && ok && (user.Idtyp == "" || user.Idtyp == "user") && !slices.Contains(user.Roles, "access_as_application") {
+	if user, ok := auth.UserFromContext(ctx); !admin && ok && user.HasValidatedDelegatedToken() {
 		if name := strings.TrimSpace(user.Name); name != "" {
 			displayName = &name
 		}

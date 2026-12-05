@@ -62,6 +62,12 @@ type User struct {
 	// access_as_application there. Both are empty on a user (OBO) token.
 	Idtyp string   `json:"idtyp,omitempty"`
 	Roles []string `json:"roles,omitempty"`
+
+	validatedDelegatedToken bool
+}
+
+func (u *User) HasValidatedDelegatedToken() bool {
+	return u.validatedDelegatedToken
 }
 
 // IsAppToken reports whether the token is an app's own (M2M), not a user's:
@@ -321,7 +327,10 @@ func (v *TokenValidator) validate(tokenString string) (*User, error) {
 		return nil, fmt.Errorf("unauthorized client: %s", azp)
 	}
 
-	return userFromClaims(azp, claims), nil
+	user := userFromClaims(azp, claims)
+	user.validatedDelegatedToken = strings.TrimSpace(getStringClaim(claims, "scp")) != "" &&
+		(user.Idtyp == "" || user.Idtyp == "user") && !slices.Contains(user.Roles, "access_as_application")
+	return user, nil
 }
 
 // userFromClaims maps a validated token's claims to a User.

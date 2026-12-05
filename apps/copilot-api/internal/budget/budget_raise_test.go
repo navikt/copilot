@@ -428,37 +428,59 @@ func TestBudgetRaiseDisplayName(t *testing.T) {
 	})(e.router)
 	const navIdent = "Z123456"
 	const validBody = `"amountUsd":150,"category":"koding","expectedValue":"spare_tid"`
+	t.Setenv("DEV_USER_EMAIL", "local@nav.no")
+	localHandler := auth.Middleware(auth.Config{Environment: "local"})(e.router)
 	for _, tc := range []struct {
-		name, claim, extraBody, tokenType, want string
+		name, claim, extraBody, tokenType, want, login string
+		local, rolesOnly                               bool
 	}{
 		{name: "token name", claim: "  Ola Test  ", want: "Ola Test"},
 		{name: "ignore supplied name", claim: "Ola Test", extraBody: `,"displayName":"Body Name"`, want: "Ola Test"},
 		{name: "no NAVident fallback"},
 		{name: "no app name", claim: "App Name", tokenType: "app"},
+		{name: "no local name", login: "local", local: true},
+		{name: "no roles-only app name", login: "roles-app", claim: "App Name", rolesOnly: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			token := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
-				"iss": "test-issuer", "aud": "copilot-api", "azp": "my-copilot",
-				"exp": time.Now().Add(time.Minute).Unix(), "email": "ola@nav.no",
-				"name": tc.claim, "NAVident": navIdent, "idtyp": tc.tokenType,
-			})
-			token.Header["kid"] = "test"
-			signed, err := token.SignedString(key)
-			if err != nil {
-				t.Fatal("could not sign test token")
+			login := tc.login
+			if login == "" {
+				login = "ola"
+			} else {
+				e.profile(login)
 			}
 			req := httptest.NewRequest(http.MethodPost, "/api/v1/copilot/budget/raises", strings.NewReader("{"+validBody+tc.extraBody+"}"))
-			req.Header.Set("Authorization", "Bearer "+signed)
+			requestHandler := handler
+			if tc.local {
+				requestHandler = localHandler
+			} else {
+				claims := jwt.MapClaims{
+					"iss": "test-issuer", "aud": "copilot-api", "azp": "my-copilot",
+					"exp": time.Now().Add(time.Minute).Unix(), "email": login + "@nav.no",
+					"name": tc.claim, "NAVident": navIdent, "idtyp": tc.tokenType,
+				}
+				if tc.rolesOnly {
+					claims["roles"] = []string{"Budget.Write"}
+				} else if tc.tokenType == "" {
+					claims["scp"] = "access_as_user"
+				}
+				token := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
+				token.Header["kid"] = "test"
+				signed, err := token.SignedString(key)
+				if err != nil {
+					t.Fatal("could not sign test token")
+				}
+				req.Header.Set("Authorization", "Bearer "+signed)
+			}
 			req.Header.Set("Idempotency-Key", tc.name)
 			req.Header.Set("X-Display-Name", "Header Name")
 			rec := httptest.NewRecorder()
-			handler.ServeHTTP(rec, req)
+			requestHandler.ServeHTTP(rec, req)
 			if rec.Code != http.StatusCreated || strings.Contains(rec.Body.String(), "displayName") {
 				t.Fatalf("self-service raise returned %d or exposed displayName", rec.Code)
 			}
-			if n := e.count(`SELECT count(*) FROM budget_raises r WHERE idempotency_key = $1 AND github_login = 'ola'
+			if n := e.count(`SELECT count(*) FROM budget_raises r WHERE idempotency_key = $1 AND github_login = $4
 				AND display_name IS NOT DISTINCT FROM NULLIF($2, '')
-				AND NOT EXISTS (SELECT 1 FROM jsonb_each_text(to_jsonb(r)) WHERE value = $3)`, tc.name, tc.want, navIdent); n != 1 {
+				AND NOT EXISTS (SELECT 1 FROM jsonb_each_text(to_jsonb(r)) WHERE value = $3)`, tc.name, tc.want, navIdent, login); n != 1 {
 				t.Fatal("raise row did not match the expected login and nullable name, or stored NAVident")
 			}
 		})
