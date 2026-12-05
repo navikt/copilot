@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import { cache } from "react";
-import { Alert, BodyShort, VStack } from "@navikt/ds-react";
+import { Alert, BodyLong, BodyShort, Heading, HelpText, HStack, VStack } from "@navikt/ds-react";
+import { StatCard } from "@/components/admin/stat-card";
 import { StatStrip } from "@/components/admin/stat-strip";
 import { InsightPage, InsightSection } from "@/components/insight-page";
-import MetricCard from "@/components/metric-card";
+import { LinkableHeading } from "@/components/linkable-heading";
 import { PlainTable } from "@/components/charts/chart-figure";
 import ErrorState from "@/components/error-state";
 import { getUserToken, requireAdmin } from "@/lib/auth";
@@ -19,7 +20,7 @@ import {
   getTeamGrossOverview,
   getTeamNetOverview,
 } from "@/lib/cached-bigquery";
-import { formatMinutes, formatNumber, formatPercent, formatUSD } from "@/lib/format";
+import { formatDate, formatMinutes, formatNumber, formatPercent, formatUSD } from "@/lib/format";
 import { teamInsightMonth } from "@/lib/month-utils";
 import { monthName } from "@/lib/team-year";
 import type { NavPilotClientTokens, RepoVelocityCohort } from "@/lib/types";
@@ -85,6 +86,36 @@ const fmtPct = (v: number | null) => (v !== null ? formatPercent(v, 1) : dash);
 const fmtRatio = (v: number | null) => (v !== null ? `${formatNumber(v)}:1` : dash);
 const mLabel = (m: string, preliminary: boolean) => `${monthName(m)}${preliminary ? " (foreløpig)" : ""}`;
 
+function VerdiStatCard({
+  value,
+  label,
+  helpText,
+  helpTitle,
+  subtitle,
+}: {
+  value: string;
+  label: string;
+  helpText: string;
+  helpTitle: string;
+  subtitle: string;
+}) {
+  return (
+    <StatCard title={label}>
+      <VStack gap="space-4">
+        <HStack align="center" gap="space-4">
+          <Heading as="p" size={value.length > 6 ? "medium" : "xlarge"} style={{ overflowWrap: "anywhere" }}>
+            {value}
+          </Heading>
+          <HelpText title={helpTitle}>{helpText}</HelpText>
+        </HStack>
+        <BodyShort size="small" textColor="subtle">
+          {subtitle}
+        </BodyShort>
+      </VStack>
+    </StatCard>
+  );
+}
+
 function velocityCohortRow(label: string, c?: RepoVelocityCohort | null): string[] | null {
   if (!c || c.active_pr_repos_30d === 0) return null;
   const prsPerRepo = Math.round((c.prs_merged_30d / c.active_pr_repos_30d) * 10) / 10;
@@ -147,21 +178,33 @@ export default async function AdminVerdiPage() {
     <InsightPage
       title="Verdi og effekt"
       description="Kostnad per resultat, kodeagent, kodegjennomgang, kontekstforhold og fordeling per team og repo."
-      intro="Kostnadssiden viser hva Copilot koster. Her ser du hva vi får igjen i pull requests, kodegjennomgang og tokenforbruk, basert på tallene vi allerede samler inn. Grupper med færre enn fem aktive brukere eller færre enn fem pull requests vises ikke enkeltvis."
-      updated={async () => updated}
       collapseSource
       source={
-        <>
-          Kostnadstallene kommer fra <code>/admin/billing/monthly</code>, <code>/admin/billing/volume</code> og{" "}
-          <code>/billing/model-breakdown</code> (netto USD etter rabatt, uten lisenser). Pull request-tallene kommer fra{" "}
-          <code>/usage/metrics</code> (GitHubs <code>pull_requests</code>-felt fra 17. juli 2026),{" "}
-          <code>/usage/copilot-prs</code> og <code>/usage/repositories</code> (<code>v_repository_usage</code>,
-          offentlige og interne repoer med minst fem PR-er). Tokentallene kommer fra <code>/admin/billing/volume</code>{" "}
-          og <code>/mimir/telemetry</code> (<code>mimir_daily</code>). Teamkostnad og tilpasninger kommer fra{" "}
-          <code>/usage/team-net</code>, <code>/usage/team-gross</code> og <code>/adoption/teams</code> med femgrense.
-        </>
+        <VStack gap="space-12">
+          <BodyLong>
+            Kostnadstallene kommer fra <code>/admin/billing/monthly</code>, <code>/admin/billing/volume</code> og{" "}
+            <code>/billing/model-breakdown</code> (netto USD etter rabatt, uten lisenser). Pull request-tallene kommer
+            fra <code>/usage/metrics</code> (GitHubs <code>pull_requests</code>-felt fra 17. juli 2026),{" "}
+            <code>/usage/copilot-prs</code> og <code>/usage/repositories</code> (<code>v_repository_usage</code>,
+            offentlige og interne repoer med minst fem PR-er). Tokentallene kommer fra{" "}
+            <code>/admin/billing/volume</code> og <code>/mimir/telemetry</code> (<code>mimir_daily</code>). Teamkostnad
+            og tilpasninger kommer fra <code>/usage/team-net</code>, <code>/usage/team-gross</code> og{" "}
+            <code>/adoption/teams</code> med femgrense.
+          </BodyLong>
+          <MethodNotes />
+        </VStack>
       }
     >
+      <InsightSection id="kort-fortalt" title="Kort fortalt">
+        <BodyLong>
+          Kostnadssiden viser hva Copilot koster. Her ser du hva vi får igjen i pull requests, kodegjennomgang og
+          tokenforbruk, basert på tallene vi allerede samler inn. Grupper med færre enn fem aktive brukere eller færre
+          enn fem pull requests vises ikke enkeltvis.
+        </BodyLong>
+        <BodyShort size="small" textColor="subtle">
+          Sist oppdatert: {updated ? formatDate(updated) : "kunne ikke hentes"}.
+        </BodyShort>
+      </InsightSection>
       <InsightSection id="kostnad-per-resultat" title="Kostnad per resultat">
         <BodyShort size="small" textColor="subtle">
           Fakturadata skiller ut varelinjene for kodeagenten (<code>Copilot Cloud Agent</code>) og automatisk
@@ -170,14 +213,14 @@ export default async function AdminVerdiPage() {
         </BodyShort>
         {latestPR ? (
           <StatStrip>
-            <MetricCard
+            <VerdiStatCard
               value={fmtUsd(latestPR.usdPerMergedPR)}
               label="USD per merget PR (total)"
               subtitle={mLabel(latestPR.month, latestPR.preliminary)}
               helpTitle="Total kostnad per merget PR"
               helpText="Månedens totale netto kostnad delt på alle mergede pull requests i måneden."
             />
-            <MetricCard
+            <VerdiStatCard
               value={fmtUsd(latestPR.usdPerAgentMergedPRDirect ?? latestPR.usdPerAgentMergedPR)}
               label={
                 latestPR.usdPerAgentMergedPRDirect !== null
@@ -225,28 +268,28 @@ export default async function AdminVerdiPage() {
         </BodyShort>
         {latestPR ? (
           <StatStrip>
-            <MetricCard
+            <VerdiStatCard
               value={formatNumber(latestPR.prCreatedByCopilot)}
               label="PR-er opprettet av agent"
               subtitle={mLabel(latestPR.month, latestPR.preliminary)}
               helpTitle="PR-er opprettet av agent"
               helpText="Pull requests som Copilot coding agent har opprettet i løpet av måneden."
             />
-            <MetricCard
+            <VerdiStatCard
               value={fmtPct(latestPR.agentMergeSharePct)}
               label="Mergede mot opprettede"
               subtitle={`${formatNumber(latestPR.prMergedCopilotAuthored)} merget i måneden`}
               helpTitle="Mergede mot opprettede (flytrate)"
               helpText="Agent-PR-er merget i måneden delt på agent-PR-er opprettet i samme måned. Kan overstige 100 % når PR-er fra tidligere måneder merges."
             />
-            <MetricCard
+            <VerdiStatCard
               value={formatMinutes(latestPR.avgMedianMinutesToMergeCopilot)}
               label="Tid til merge (agent)"
               subtitle={`Alle PR-er: ${formatMinutes(latestPR.avgMedianMinutesToMerge)}`}
               helpTitle="Tid til merge (agent)"
               helpText="PR-vektet gjennomsnitt av daglig mediantid fra opprettelse til merge for agent-PR-er."
             />
-            <MetricCard
+            <VerdiStatCard
               value={fmtUsd(latestPR.usdPerAgentMergedPRDirect ?? latestPR.usdPerAgentMergedPR)}
               label={
                 latestPR.usdPerAgentMergedPRDirect !== null
@@ -300,21 +343,21 @@ export default async function AdminVerdiPage() {
         </BodyShort>
         {latestPR ? (
           <StatStrip>
-            <MetricCard
+            <VerdiStatCard
               value={formatNumber(latestPR.prReviewedByCopilot)}
               label="PR-er gjennomgått av Copilot"
               subtitle={mLabel(latestPR.month, latestPR.preliminary)}
               helpTitle="PR-er gjennomgått av Copilot"
               helpText="Pull requests som har fått minst én kodegjennomgang fra Copilot i løpet av måneden."
             />
-            <MetricCard
+            <VerdiStatCard
               value={fmtPct(latestPR.reviewAppliedSharePct)}
               label="Forslag tatt i bruk"
               subtitle={`${formatNumber(latestPR.copilotAppliedSuggestions)} av ${formatNumber(latestPR.copilotSuggestions)} forslag`}
               helpTitle="Forslag tatt i bruk"
               helpText="Andel av Copilots endringsforslag i kodegjennomgang som utvikleren har tatt direkte i bruk."
             />
-            <MetricCard
+            <VerdiStatCard
               value={fmtUsd(latestPR.codeReviewNetUsd)}
               label="Modellkostnad kodegjennomgang"
               subtitle={
@@ -366,28 +409,28 @@ export default async function AdminVerdiPage() {
         </Alert>
         {latestToken ? (
           <StatStrip>
-            <MetricCard
+            <VerdiStatCard
               value={fmtRatio(latestToken.cliRatio)}
               label="Forhold inn:ut i CLI"
               subtitle={mLabel(latestToken.month, latestToken.preliminary)}
               helpTitle="Forhold inn:ut i CLI"
               helpText="Antall input-tokens sendt per output-token generert i Copilot CLI."
             />
-            <MetricCard
+            <VerdiStatCard
               value={formatNumber(latestToken.cliInputTokens)}
               label="Input-tokens i CLI"
               subtitle={`Utdata: ${formatNumber(latestToken.cliOutputTokens)}`}
               helpTitle="Input-tokens i CLI"
               helpText="Samlet antall input-tokens (kontekst og prompt) i Copilot CLI denne måneden."
             />
-            <MetricCard
+            <VerdiStatCard
               value={fmtRatio(latestToken.appRatio)}
               label="Forhold inn:ut i Copilot-appen"
               subtitle={mLabel(latestToken.month, latestToken.preliminary)}
               helpTitle="Forhold inn:ut i Copilot-appen"
               helpText="Antall input-tokens sendt per output-token generert i Copilot-appen."
             />
-            <MetricCard
+            <VerdiStatCard
               value={formatNumber(latestToken.appInputTokens)}
               label="Input-tokens i Copilot-appen"
               subtitle={`Utdata: ${formatNumber(latestToken.appOutputTokens)}`}
@@ -564,28 +607,28 @@ export default async function AdminVerdiPage() {
             når minst fem enheter bidrar).
           </BodyShort>
           <StatStrip>
-            <MetricCard
+            <VerdiStatCard
               value={formatNumber(telemetry.hook_runs_7d ?? 0)}
               label="Sikkerhetssjekker i sesjon"
               subtitle={`${formatNumber(telemetry.hook_action_flagged_7d ?? 0)} handlinger flagget`}
               helpTitle="Sikkerhetssjekker i sesjon"
               helpText="Antall ganger nav-pilots innebygde sikkerhetskontroller (hooks) kjørte under sesjoner siste syv dager."
             />
-            <MetricCard
+            <VerdiStatCard
               value={formatNumber(telemetry.hook_redactions_7d ?? 0)}
               label="Sladdede verdier"
               subtitle={`Hemmeligheter: ${formatNumber(telemetry.hook_redact_secrets_7d ?? 0)}, fødselsnr.: ${formatNumber(telemetry.hook_redact_fnr_7d ?? 0)}`}
               helpTitle="Sladdede verdier"
               helpText="Antall ganger nav-pilot sladdet hemmeligheter eller fødselsnumre fra verktøyutdata før de ble sendt til modellen."
             />
-            <MetricCard
+            <VerdiStatCard
               value={formatNumber(telemetry.hook_loop_guards_7d ?? 0)}
               label="Gjentakelsesvern utløst"
               subtitle="Avbrutte verktøyløkker"
               helpTitle="Gjentakelsesvern utløst"
               helpText="Antall ganger gjentakelsesvernet (loop guard) stoppet gjentatte identiske verktøykall i en sesjon."
             />
-            <MetricCard
+            <VerdiStatCard
               value={formatNumber(telemetry.sync_updates_7d ?? 0)}
               label="Oppdagede synk-oppdateringer"
               subtitle={`${formatNumber(telemetry.sync_conflicts_7d ?? 0)} planlagte erstatninger ved lokale endringer, ${formatNumber(telemetry.launch_errors_7d ?? 0)} oppstartsfeil`}
@@ -595,37 +638,42 @@ export default async function AdminVerdiPage() {
           </StatStrip>
         </InsightSection>
       )}
-
-      <InsightSection id="metode" title="Metode og kjente begrensninger">
-        <VStack gap="space-12">
-          <BodyShort size="small">
-            <strong>Arbeid utenfor pull requests:</strong> Feilsøking, kodeforståelse, oppslag og utforskning i IDE og
-            terminal ender ikke nødvendigvis i en pull request eller et akseptert endringsforslag. Lav PR-telling betyr
-            derfor ikke nødvendigvis lav nytte.
-          </BodyShort>
-          <BodyShort size="small">
-            <strong>Delte modell-SKU-er for IDE og CLI:</strong> GitHub skiller ut <code>Copilot Cloud Agent</code> og{" "}
-            <code>code-review-model</code> som egne varelinjer, men bruker ellers samme modellnavn på tvers av IDE-chat
-            og CLI. Direkte kostnad per funksjon finnes derfor for kodeagenten og kodegjennomgang, men ikke for IDE og
-            CLI hver for seg.
-          </BodyShort>
-          <BodyShort size="small">
-            <strong>Kostnad og aktivitet i kodegjennomgang:</strong> Modellkostnaden for kodegjennomgang kan ikke kobles
-            til de samme gjennomgangene og forslagene som PR-aktiviteten. Derfor vises separate totaler, ikke kostnad
-            per gjennomgang eller forslag.
-          </BodyShort>
-          <BodyShort size="small">
-            <strong>Seleksjonsskjevhet i tid til merge:</strong> Kodeagenten settes oftest på små, avgrensede oppgaver,
-            og PR-er som lukkes uten merge inngår ikke i mediantiden. Kortere tid til merge for agent-PR-er enn for alle
-            PR-er kan derfor skyldes oppgavestørrelse like mye som verktøyet.
-          </BodyShort>
-          <BodyShort size="small">
-            <strong>Goodharts lov:</strong> Tall som kostnad per PR, forslag tatt i bruk og tid til merge er signaler
-            for feilsøking og prioritering, ikke måltall det skal styres etter. Hvis målet blir mange eller billige
-            PR-er, endres praksisen rundt PR-størrelse uten at den faktiske verdien øker.
-          </BodyShort>
-        </VStack>
-      </InsightSection>
     </InsightPage>
+  );
+}
+
+function MethodNotes() {
+  return (
+    <>
+      <LinkableHeading id="metode" size="small" level="3">
+        Metode og kjente begrensninger
+      </LinkableHeading>
+      <BodyShort size="small">
+        <strong>Arbeid utenfor pull requests:</strong> Feilsøking, kodeforståelse, oppslag og utforskning i IDE og
+        terminal ender ikke nødvendigvis i en pull request eller et akseptert endringsforslag. Lav PR-telling betyr
+        derfor ikke nødvendigvis lav nytte.
+      </BodyShort>
+      <BodyShort size="small">
+        <strong>Delte modell-SKU-er for IDE og CLI:</strong> GitHub skiller ut <code>Copilot Cloud Agent</code> og{" "}
+        <code>code-review-model</code> som egne varelinjer, men bruker ellers samme modellnavn på tvers av IDE-chat og
+        CLI. Direkte kostnad per funksjon finnes derfor for kodeagenten og kodegjennomgang, men ikke for IDE og CLI hver
+        for seg.
+      </BodyShort>
+      <BodyShort size="small">
+        <strong>Kostnad og aktivitet i kodegjennomgang:</strong> Modellkostnaden for kodegjennomgang kan ikke kobles til
+        de samme gjennomgangene og forslagene som PR-aktiviteten. Derfor vises separate totaler, ikke kostnad per
+        gjennomgang eller forslag.
+      </BodyShort>
+      <BodyShort size="small">
+        <strong>Seleksjonsskjevhet i tid til merge:</strong> Kodeagenten settes oftest på små, avgrensede oppgaver, og
+        PR-er som lukkes uten merge inngår ikke i mediantiden. Kortere tid til merge for agent-PR-er enn for alle PR-er
+        kan derfor skyldes oppgavestørrelse like mye som verktøyet.
+      </BodyShort>
+      <BodyShort size="small">
+        <strong>Goodharts lov:</strong> Tall som kostnad per PR, forslag tatt i bruk og tid til merge er signaler for
+        feilsøking og prioritering, ikke måltall det skal styres etter. Hvis målet blir mange eller billige PR-er,
+        endres praksisen rundt PR-størrelse uten at den faktiske verdien øker.
+      </BodyShort>
+    </>
   );
 }
