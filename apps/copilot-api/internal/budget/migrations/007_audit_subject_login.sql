@@ -1,0 +1,20 @@
+ALTER TABLE budget_audit ADD COLUMN subject_login text;
+
+UPDATE budget_audit AS a
+SET subject_login = r.github_login
+FROM budget_raises AS r
+WHERE a.action = 'free_text_read' AND a.raise_id = r.id AND a.subject_login IS NULL;
+
+-- Old replicas can still insert free-text read audits without the snapshot during rollout.
+CREATE FUNCTION budget_audit_snapshot_subject() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    SELECT github_login INTO NEW.subject_login FROM budget_raises WHERE id = NEW.raise_id;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER budget_audit_snapshot_subject
+    BEFORE INSERT ON budget_audit
+    FOR EACH ROW
+    WHEN (NEW.action = 'free_text_read' AND NEW.subject_login IS NULL AND NEW.raise_id IS NOT NULL)
+    EXECUTE FUNCTION budget_audit_snapshot_subject();
