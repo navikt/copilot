@@ -95,6 +95,10 @@ var allowedPages = map[string]struct{}{
 	"/videos/[id]":                                {},
 }
 
+func isBudgetTip(page, item string) bool {
+	return page == "/min-side/budsjett" && (item == "more-activity" || item == "opus" || item == "ask-mode" || item == "near-limit")
+}
+
 // allowedItems holds the fixed item values accepted alongside a page template.
 // Empty string means page-level feedback (no specific item).
 var allowedItems = map[string]struct{}{

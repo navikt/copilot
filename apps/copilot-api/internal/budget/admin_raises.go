@@ -71,6 +71,7 @@ type adminRaiseView struct {
 	ID            string    `json:"id"`
 	CreatedAt     time.Time `json:"createdAt"`
 	GitHubLogin   string    `json:"githubLogin"`
+	DisplayName   *string   `json:"displayName"`
 	AmountUSD     int       `json:"amountUsd"`
 	BudgetSetUSD  *int      `json:"budgetSetUsd"`
 	Category      string    `json:"category"`
@@ -154,7 +155,7 @@ func (h *BudgetRaiseHandlers) handleAdminRaises(w http.ResponseWriter, r *http.R
 		dbUnavailable(w, err)
 		return
 	}
-	rows, err = pool.Query(r.Context(), `SELECT id::text, created_at, github_login, amount_usd, budget_set_usd, category, team_id, expected_value, status, admin_override,
+	rows, err = pool.Query(r.Context(), `SELECT id::text, created_at, github_login, display_name, amount_usd, budget_set_usd, category, team_id, expected_value, status, admin_override,
 		COALESCE(free_text, '') <> '',
 		CASE WHEN status = 'failed' THEN 'failed'
 		     WHEN status = 'pending' AND created_at < now() - $8::interval THEN 'stuck'
@@ -170,7 +171,7 @@ func (h *BudgetRaiseHandlers) handleAdminRaises(w http.ResponseWriter, r *http.R
 	out := []adminRaiseView{}
 	for rows.Next() {
 		var v adminRaiseView
-		if err := rows.Scan(&v.ID, &v.CreatedAt, &v.GitHubLogin, &v.AmountUSD, &v.BudgetSetUSD, &v.Category, &v.TeamID, &v.ExpectedValue, &v.Status, &v.AdminOverride, &v.HasFreeText, &v.Flag); err != nil {
+		if err := rows.Scan(&v.ID, &v.CreatedAt, &v.GitHubLogin, &v.DisplayName, &v.AmountUSD, &v.BudgetSetUSD, &v.Category, &v.TeamID, &v.ExpectedValue, &v.Status, &v.AdminOverride, &v.HasFreeText, &v.Flag); err != nil {
 			dbUnavailable(w, err)
 			return
 		}

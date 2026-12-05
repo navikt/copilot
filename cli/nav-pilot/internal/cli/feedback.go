@@ -3,12 +3,14 @@ package cli
 import (
 	"fmt"
 	"net/url"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 
 	"github.com/navikt/copilot/cli/nav-pilot/internal/domain"
+	providerpkg "github.com/navikt/copilot/cli/nav-pilot/internal/provider"
 )
 
 const feedbackRepo = "navikt/copilot"
@@ -16,6 +18,13 @@ const feedbackRepo = "navikt/copilot"
 // openBrowserFn is the function used to open a URL in the browser.
 // It is a variable so tests can override it.
 var openBrowserFn = openBrowser
+
+func maybeFeedbackNotice() {
+	if !isTerminal(os.Stderr) || !newsAllowed("") || !providerpkg.FirstTime("feedback-"+url.PathEscape(Version)) {
+		return
+	}
+	fmt.Fprintln(os.Stderr, "Gi tilbakemelding på nav-pilot: https://ki-utvikling.nav.no/nav-pilot")
+}
 
 func cmdFeedback(targetDir string, featureRequest bool) error {
 	diag := collectDiagnostics(targetDir)

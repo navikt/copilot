@@ -3,11 +3,15 @@ package budget
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -20,6 +24,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	bqstore "github.com/navikt/copilot/apps/copilot-api/internal/bigquery"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -398,6 +403,92 @@ func TestBudgetRaiseConfiguredAmount(t *testing.T) {
 	}
 	if code, out := e.raiseAmount("ola", "k2", 200); code != 201 || out["budgetUsd"] != float64(350) {
 		t.Fatalf("configured amount: %d %v", code, out)
+	}
+}
+
+func TestBudgetRaiseDisplayName(t *testing.T) {
+	e := newBudgetEnv(t, openBudgetTestDB(t))
+	e.profile("ola")
+	t.Setenv(auth.AdminGroupEnv, "admins")
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jwks := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		publicKey := auth.JWK{Kid: "test", Kty: "RSA", Use: "sig",
+			N: base64.RawURLEncoding.EncodeToString(key.N.Bytes()),
+			E: base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes()),
+		}
+		respondJSON(w, auth.JWKS{Keys: []auth.JWK{publicKey}}, http.StatusOK)
+	}))
+	t.Cleanup(jwks.Close)
+	handler := auth.Middleware(auth.Config{
+		AzureIssuer: "test-issuer", AzureClientID: "copilot-api", AzureJWKSURI: jwks.URL,
+		PreAuthorizedApps: `[{"clientId":"my-copilot"}]`,
+	})(e.router)
+	const navIdent = "Z123456"
+	const validBody = `"amountUsd":150,"category":"koding","expectedValue":"spare_tid"`
+	t.Setenv("DEV_USER_EMAIL", "local@nav.no")
+	localHandler := auth.Middleware(auth.Config{Environment: "local"})(e.router)
+	for _, tc := range []struct {
+		name, claim, extraBody, tokenType, want, login string
+		local, rolesOnly                               bool
+	}{
+		{name: "token name", claim: "  Ola Test  ", want: "Ola Test"},
+		{name: "ignore supplied name", claim: "Ola Test", extraBody: `,"displayName":"Body Name"`, want: "Ola Test"},
+		{name: "no NAVident fallback"},
+		{name: "no app name", claim: "App Name", tokenType: "app"},
+		{name: "no local name", login: "local", local: true},
+		{name: "no roles-only app name", login: "roles-app", claim: "App Name", rolesOnly: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			login := tc.login
+			if login == "" {
+				login = "ola"
+			} else {
+				e.profile(login)
+			}
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/copilot/budget/raises", strings.NewReader("{"+validBody+tc.extraBody+"}"))
+			requestHandler := handler
+			if tc.local {
+				requestHandler = localHandler
+			} else {
+				claims := jwt.MapClaims{
+					"iss": "test-issuer", "aud": "copilot-api", "azp": "my-copilot",
+					"exp": time.Now().Add(time.Minute).Unix(), "email": login + "@nav.no",
+					"name": tc.claim, "NAVident": navIdent, "idtyp": tc.tokenType,
+				}
+				if tc.rolesOnly {
+					claims["roles"] = []string{"Budget.Write"}
+				} else if tc.tokenType == "" {
+					claims["scp"] = "access_as_user"
+				}
+				token := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
+				token.Header["kid"] = "test"
+				signed, err := token.SignedString(key)
+				if err != nil {
+					t.Fatal("could not sign test token")
+				}
+				req.Header.Set("Authorization", "Bearer "+signed)
+			}
+			req.Header.Set("Idempotency-Key", tc.name)
+			req.Header.Set("X-Display-Name", "Header Name")
+			rec := httptest.NewRecorder()
+			requestHandler.ServeHTTP(rec, req)
+			if rec.Code != http.StatusCreated || strings.Contains(rec.Body.String(), "displayName") {
+				t.Fatalf("self-service raise returned %d or exposed displayName", rec.Code)
+			}
+			if n := e.count(`SELECT count(*) FROM budget_raises r WHERE idempotency_key = $1 AND github_login = $4
+				AND display_name IS NOT DISTINCT FROM NULLIF($2, '')
+				AND NOT EXISTS (SELECT 1 FROM jsonb_each_text(to_jsonb(r)) WHERE value = $3)`, tc.name, tc.want, navIdent, login); n != 1 {
+				t.Fatal("raise row did not match the expected login and nullable name, or stored NAVident")
+			}
+		})
+	}
+	rec := e.get("/api/v1/admin/budget/raises?month=2026-12", "admin", "admins")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"githubLogin":"ola","displayName":"Ola Test"`) ||
+		!strings.Contains(rec.Body.String(), `"githubLogin":"ola","displayName":null`) {
+		t.Fatal("admin raises should include both stored and null display names")
 	}
 }
 
@@ -1879,6 +1970,33 @@ func TestBudgetRaisePatchBookkeepingFailureIsUnknown(t *testing.T) {
 	e.exec(`CREATE TRIGGER fail_record BEFORE INSERT OR UPDATE ON budget_github FOR EACH ROW EXECUTE FUNCTION fail_record()`)
 	if code, out := e.raise("ola", "k2"); code != 502 || out["raise"].(map[string]any)["status"] != "pending" {
 		t.Fatalf("patched but not recorded: %d %v", code, out)
+	}
+}
+
+func TestBudgetDisplayNameMigrationKeepsExistingRaise(t *testing.T) {
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, openBudgetTestDB(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	migration, err := budgetMigrations.ReadFile("migrations/001_budget.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, string(migration)+`
+		CREATE TABLE schema_migrations (version text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now());
+		INSERT INTO schema_migrations (version) VALUES ('001_budget.sql');
+		INSERT INTO budget_raises (github_login, idempotency_key, month, amount_usd, category, team_id, expected_value, status)
+		VALUES ('ola', 'existing', '2026-12-01', 150, 'koding', 'annet', 'spare_tid', 'applied');`); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrateBudget(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	var name *string
+	if err := pool.QueryRow(ctx, `SELECT display_name FROM budget_raises WHERE github_login = 'ola' AND idempotency_key = 'existing'`).Scan(&name); err != nil || name != nil {
+		t.Fatalf("existing raise should still have a NULL name: %v", err)
 	}
 }
 

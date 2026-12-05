@@ -218,7 +218,7 @@ func (h *BudgetRaiseHandlers) Profile() *profile.Handlers {
 
 // Pool returns the shared Postgres pool getter, or nil when unconfigured.
 func (h *BudgetRaiseHandlers) Pool() func(context.Context) (*pgxpool.Pool, error) {
-	if h == nil {
+	if h == nil || h.store == nil || h.store.dsn == "" {
 		return nil
 	}
 	return h.store.get
@@ -486,7 +486,8 @@ func (h *BudgetRaiseHandlers) handleRaise(w http.ResponseWriter, r *http.Request
 	var in raiseInput
 	body := struct {
 		*raiseInput
-		AmountUSD *int `json:"amountUsd"`
+		AmountUSD          *int            `json:"amountUsd"`
+		IgnoredDisplayName json.RawMessage `json:"displayName"`
 	}{raiseInput: &in, AmountUSD: new(h.policy.StepUSD)}
 	if !decodeStrict(w, r, &body) {
 		return
@@ -589,6 +590,12 @@ func (h *BudgetRaiseHandlers) budgetMonth() time.Time {
 // a GitHub call.
 func (h *BudgetRaiseHandlers) raise(w http.ResponseWriter, r *http.Request, actor, target string, in raiseInput, key string, admin bool) {
 	ctx := r.Context()
+	var displayName *string
+	if user, ok := auth.UserFromContext(ctx); !admin && ok && user.HasValidatedDelegatedToken() {
+		if name := strings.TrimSpace(user.Name); name != "" {
+			displayName = &name
+		}
+	}
 	dry := h.mode == "dry_run"
 	// Before opening, only test users get a budget written, admin override
 	// included: an override must not hard-stop someone outside the test.
@@ -682,7 +689,7 @@ func (h *BudgetRaiseHandlers) raise(w http.ResponseWriter, r *http.Request, acto
 		if h.afterList != nil {
 			h.afterList()
 		}
-		plan, failCode, err = h.reserve(ctx, pool, reservation{actor: actor, target: target, key: key, admin: admin, dry: dry, in: in, month: month, expires: expires, list: list, action: action, fingerprint: fp})
+		plan, failCode, err = h.reserve(ctx, pool, reservation{actor: actor, target: target, key: key, admin: admin, dry: dry, in: in, month: month, expires: expires, list: list, action: action, fingerprint: fp, displayName: displayName})
 		if failCode != "stale" || err != nil {
 			break
 		}
@@ -794,6 +801,7 @@ type reservation struct {
 	actor, target, key, action string
 	admin, dry                 bool
 	in                         raiseInput
+	displayName                *string
 	month, expires             time.Time
 	list                       *ghUserBudgets // nil when the GitHub read failed or was unavailable
 	fingerprint                int64          // raiseFingerprintSQL before the list was read
@@ -946,9 +954,9 @@ func (h *BudgetRaiseHandlers) reserve(ctx context.Context, pool *pgxpool.Pool, r
 			status = "dry_run"
 		}
 		wrote = true
-		v, err := scanRaise(tx.QueryRow(ctx, `INSERT INTO budget_raises (github_login, idempotency_key, month, amount_usd, budget_set_usd, category, team_id, expected_value, free_text, status, admin_override)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING `+raiseColumns,
-			rv.target, rv.key, rv.month, rv.in.AmountUSD, plan.amount, rv.in.Category, rv.in.TeamID, rv.in.ExpectedValue, rv.in.FreeText, status, rv.admin))
+		v, err := scanRaise(tx.QueryRow(ctx, `INSERT INTO budget_raises (github_login, idempotency_key, month, amount_usd, budget_set_usd, category, team_id, expected_value, free_text, status, admin_override, display_name)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING `+raiseColumns,
+			rv.target, rv.key, rv.month, rv.in.AmountUSD, plan.amount, rv.in.Category, rv.in.TeamID, rv.in.ExpectedValue, rv.in.FreeText, status, rv.admin, rv.displayName))
 		plan.raise = v
 		if pgErr := (*pgconn.PgError)(nil); errors.As(err, &pgErr) && pgErr.ConstraintName == "budget_raises_one_pending" {
 			code = "raise_in_progress" // the schema caught a second raise in flight

@@ -27,11 +27,19 @@ const LEGACY_403: Record<string, string> = {
   [NO_OID]: "ApproverNoOid",
 };
 
+// Fixed start of fleet-control's refusal (validateConfidentialToolRisk); the tool names quoted in other toolRisk errors never start so.
+const CONFIDENTIAL_WRITE_PREFIX = "servers with spec.dataCategory Fortrolig cannot have write tools:";
+
 /**
  * A 422 cause field as a message by the form field it belongs to; "" is the form as a whole.
  * Unknown fields return null so the caller keeps the generic message and the English detail.
  */
 function fieldMessage(field: string, detail: string, team: string): [string, string] | null {
+  if (field === "spec.toolRisk" && detail.startsWith(CONFIDENTIAL_WRITE_PREFIX))
+    return [
+      "",
+      "Servere med fortrolige data kan ikke ha verktøy som gjør endringer. Fjern slike verktøy fra listen. Velg bare «Leser» eller «Foreslår» for verktøy som ikke gjør endringer.",
+    ];
   switch (field) {
     case "metadata.name":
       return ["name", "Navnet kan bare ha små bokstaver, tall og bindestrek, høyst 63 tegn."];

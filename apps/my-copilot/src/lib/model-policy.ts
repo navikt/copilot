@@ -1,3 +1,5 @@
+import { MODEL_PRICING } from "./model-pricing";
+
 export interface NavPilotModelChoice {
   purpose: string;
   primary: string;
@@ -120,6 +122,28 @@ export function normalizeModelName(model: string): string {
 
 export function isNavAllowedModel(model: string): boolean {
   return !NAV_DISABLED_MODELS.has(normalizeModelName(model));
+}
+
+const defaultOutputPrice = MODEL_PRICING.find(
+  ({ model }) => normalizeModelName(model) === NAV_PILOT_DEFAULT_MODEL
+)?.output;
+
+// Compare standard output rates. Keep priced models that may still appear in recent usage reports.
+export const EXPENSIVE_MODELS = MODEL_PRICING.filter(
+  ({ model, output }) =>
+    !model.includes(" (Long context") && defaultOutputPrice !== undefined && output >= 2 * defaultOutputPrice
+).map(({ model }) => normalizeModelName(model));
+
+function modelKey(model: string): string {
+  return normalizeModelName(model.trim())
+    .toLowerCase()
+    .replace(/[\s_]+/g, "-");
+}
+
+const expensiveModelKeys = new Set(EXPENSIVE_MODELS.map(modelKey));
+
+export function isExpensiveModel(model: string): boolean {
+  return expensiveModelKeys.has(modelKey(model));
 }
 
 export function navPilotPurposesFor(model: string): string[] {
