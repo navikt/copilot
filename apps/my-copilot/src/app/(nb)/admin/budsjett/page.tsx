@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { BodyLong } from "@navikt/ds-react";
 import { AdminBudget, type AdminRaises } from "@/components/admin-budget";
-import { AdminBudgetOverview, type BudgetPressure } from "@/components/admin-budget-overview";
+import type { BudgetPressure } from "@/components/admin-budget-overview";
 import { InsightPage, InsightSection } from "@/components/insight-page";
 import { getUserToken, requireAdmin } from "@/lib/auth";
 import { backendRequest } from "@/lib/backend-api";
@@ -43,14 +43,15 @@ export default async function AdminBudgetPage() {
       <InsightSection id="kort-fortalt" title="Kort fortalt">
         <BodyLong>Her ser du forbruk hittil, hvor mange som nærmer seg budsjettgrensen, og påfyll per person.</BodyLong>
       </InsightSection>
-      <AdminBudgetOverview
-        month={month}
-        gross={monthly ? (current?.gross_usd ?? null) : undefined}
-        forecast={forecast?.month === month ? (headlineForecast(forecast) ?? null) : undefined}
-        pressure={pressure}
-        summary={raises?.summary}
+      <AdminBudget
+        overview={{
+          month,
+          gross: monthly ? (current?.gross_usd ?? null) : undefined,
+          forecast: forecast?.month === month ? (headlineForecast(forecast) ?? null) : undefined,
+          pressure,
+          summary: raises?.summary,
+        }}
       />
-      <AdminBudget />
     </InsightPage>
   );
 }

@@ -42,11 +42,13 @@ export function AdminBudgetOverview({
   forecast,
   pressure,
   summary,
+  missingTables = [],
 }: {
   month: string;
   gross: number | null | undefined;
   forecast: Pick<CostForecastModel, "model" | "gross_mid_usd"> | null | undefined;
   pressure: BudgetPressure | undefined;
+  missingTables?: string[];
   summary: AdminRaises["summary"] | undefined;
 }) {
   const missing = [
@@ -54,6 +56,7 @@ export function AdminBudgetOverview({
     forecast === undefined ? sources.forecast : null,
     pressure === undefined ? sources.pressure : null,
     summary === undefined ? sources.summary : null,
+    ...missingTables,
   ].filter((source) => source !== null);
   const percent =
     gross != null && forecast && forecast.gross_mid_usd > 0 ? (100 * gross) / forecast.gross_mid_usd : null;

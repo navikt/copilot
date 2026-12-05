@@ -67,11 +67,12 @@ it("uses January after Oslo midnight and shows warnings when every overview load
   expect(screen.getAllByRole("alert")).toHaveLength(1);
   expect(container.querySelectorAll(".aksel-alert")).toHaveLength(1);
   expect(screen.getByRole("alert")).toHaveTextContent(
-    "Vi fikk ikke hentet forbruk hittil, anslag ved månedsslutt, tall for budsjettgrensen og påfyll i måneden."
+    "Vi fikk ikke hentet forbruk hittil, anslag ved månedsslutt, tall for budsjettgrensen, påfyll i måneden, påfyllstabellen og personer med påfyll."
   );
   expect(screen.queryByText("Ikke tilgjengelig")).not.toBeInTheDocument();
   expect(screen.queryByText("Ikke nok data ennå")).not.toBeInTheDocument();
-  expect(screen.queryByText(/^0 USD/)).not.toBeInTheDocument();
+  expect(screen.getByText("Kunne ikke hente summen for påfyll i måneden.")).toBeVisible();
+  expect(screen.queryByText(/^Påfyll i januar 2027:/)).not.toBeInTheDocument();
   expect(screen.getByText("Kunne ikke hente påfyll eller personer med påfyll.")).toBeVisible();
   expect(screen.queryByText("Ingen har fylt på denne måneden.")).not.toBeInTheDocument();
   expect(screen.queryByText("Ingen påfyll passer med valgene.")).not.toBeInTheDocument();
@@ -101,7 +102,13 @@ it("keeps the empty forecast message when the forecast request succeeds without 
   expect(screen.getByText(/^Tallgrunnlaget er ufullstendig\./)).not.toHaveTextContent("anslag ved månedsslutt");
 });
 
-it("shows the new month's figures just after Oslo midnight while UTC is still in December", async () => {
+it.each([false, true])("shows January figures after Oslo midnight (users table fails: %s)", async (usersFail) => {
+  if (usersFail)
+    vi.mocked(fetch).mockImplementation(async (url) =>
+      String(url).startsWith("/api/admin/budget/users")
+        ? Response.json({}, { status: 500 })
+        : Response.json({ raises: [], total: 0, pageSize: 20 })
+    );
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-12-31T23:05:00Z"));
   const month = "2027-01";
@@ -187,6 +194,11 @@ it("shows the new month's figures just after Oslo midnight while UTC is still in
 
   await act(async () => render(await AdminBudgetPage()));
 
+  if (usersFail) {
+    expect(screen.getByRole("alert")).toHaveTextContent("Vi fikk ikke hentet personer med påfyll.");
+  } else {
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  }
   expect(screen.getByText("125 USD")).toBeInTheDocument();
   expect(screen.getByText("250 USD")).toBeInTheDocument();
   expect(screen.getByText(/50\s% av anslaget/)).toBeInTheDocument();

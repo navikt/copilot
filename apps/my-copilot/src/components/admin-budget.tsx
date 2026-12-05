@@ -16,7 +16,8 @@ import {
   VStack,
 } from "@navikt/ds-react";
 import { useEffect, useState } from "react";
-import { MissingDataNote } from "@/components/admin/missing-data-alert";
+import { AdminBudgetOverview } from "./admin-budget-overview";
+import { MissingDataAlert, MissingDataNote } from "@/components/admin/missing-data-alert";
 import {
   type Loaded,
   label,
@@ -85,7 +86,7 @@ export function recentMonths(now = new Date()): string[] {
 
 type FreeText = { text: string | null } | { error: true } | "loading";
 
-export function AdminBudget() {
+export function AdminBudget({ overview }: { overview?: Parameters<typeof AdminBudgetOverview>[0] }) {
   const months = recentMonths();
   const [month, setMonth] = useState(months[0]);
   const [status, setStatus] = useState("");
@@ -109,6 +110,10 @@ export function AdminBudget() {
   const users = usersRes?.url === usersUrl ? usersRes.res : undefined;
   const raisesFailed = raises && "error" in raises;
   const usersFailed = users && "error" in users;
+
+  const missingTables = [raisesFailed ? "påfyllstabellen" : null, usersFailed ? "personer med påfyll" : null].filter(
+    (source) => source !== null
+  );
 
   useEffect(() => {
     const value = login.trim();
@@ -145,6 +150,11 @@ export function AdminBudget() {
 
   return (
     <VStack gap="space-32">
+      {overview ? (
+        <AdminBudgetOverview {...overview} missingTables={missingTables} />
+      ) : (
+        <MissingDataAlert sources={missingTables} />
+      )}
       <HStack gap="space-16" align="end" wrap>
         <Select label="Måned" value={month} onChange={(e) => filter(setMonth)(e.target.value)}>
           {months.map((m) => (
