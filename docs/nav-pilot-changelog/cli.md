@@ -4,6 +4,7 @@ Endringer i installasjon, synkronisering, oppstart, klienter, telemetri og integ
 
 ## 2026-12-05
 
+- OpenCode-agenter i agentpakker bruker `github-copilot/gemini-4-carbon` i stedet for `github-copilot/gemini-4-argon` når du ikke har valgt modell selv.
 - Nav-pilot bruker `gemini-4-carbon` når du eller agenten har valgt `gemini-4-argon`. `nav-pilot models` viser Carbon som aktiv modell. `config set` og `config validate` anbefaler å oppdatere innstillingen med `nav-pilot config set model gemini-4-carbon`. [GitHub Copilot fjerner Argon 14. desember](https://github.blog/changelog/2026-11-13-upcoming-deprecation-of-selected-github-copilot-models-in-december/) (#2173).
 - Når nav-pilot viser nyheter i terminalen, vises en lenke til tilbakemelding høyst én gang per versjon. `nav-pilot config set news false` skjuler lenken (#3412).
 
@@ -1092,4 +1093,3 @@ Dokumentert tre måter å bruke nav-pilot på:
 - **Terminal**: `copilot --agent nav-pilot`
 - **VS Code / JetBrains**: `@nav-pilot` i chat
 - **nav-pilot CLI**: interaktiv modus med agentvelger
-

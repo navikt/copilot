@@ -119,29 +119,47 @@ func RecommendedModel(client, agentFile string) string {
 	return m
 }
 
-// withUserAgentModel sets the launched opencode agent's model to the user's
+// withUserAgentModel applies the user's model or replaces a retired agent pin
 // in OPENCODE_CONFIG_CONTENT. That document is merged after the agent files
 // on both majors (v1.18.25 config.ts merges it after each directory's
 // agents; v2.1.3 config.ts loads it after the global and project
 // directories), so it outranks the agent's own `model:`. opencode 2 reads the
 // v1 `agent` key too (config/normalize.ts, legacyAgents).
 func withUserAgentModel(env []string, r domain.ResolvedConfig, agent string) []string {
-	if agent == "" || agent == "plan" || !UserSetModel("opencode", r) {
+	if agent == "" || agent == "plan" {
 		return env
 	}
 	// A staged launch on opencode 2 restates the payload's agents here,
 	// native ones under "agents" (withOpenCode2UserConfig), and opencode takes
 	// a native entry whole over a legacy one: set the model where the agent is.
 	key := "agent"
+	var pin string
 	for _, e := range env {
-		if v, ok := strings.CutPrefix(e, openCodeConfigContentEnv+"="); ok {
-			if n, err := jsonNode([]byte(v)); err == nil && nodeGet(nodeGet(n, "agents"), agent) != nil {
+		v, ok := strings.CutPrefix(e, openCodeConfigContentEnv+"=")
+		if !ok {
+			continue
+		}
+		if n, err := jsonNode([]byte(v)); err == nil {
+			entry := nodeGet(nodeGet(n, "agents"), agent)
+			if entry != nil {
 				key = "agents"
+			} else {
+				entry = nodeGet(nodeGet(n, key), agent)
+			}
+			if model := nodeGet(entry, "model"); model != nil {
+				pin = model.Value
 			}
 		}
+		break
+	}
+	model := domain.ReplaceRetiredCopilotModel(pin)
+	if UserSetModel("opencode", r) {
+		model = r.Model
+	} else if model == pin {
+		return env
 	}
 	return withOpenCodeConfigContent(env, map[string]any{
-		key: map[string]any{agent: map[string]any{"model": ToOpenCodeModel(r.Model)}},
+		key: map[string]any{agent: map[string]any{"model": ToOpenCodeModel(model)}},
 	})
 }
 

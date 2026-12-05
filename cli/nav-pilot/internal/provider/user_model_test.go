@@ -130,6 +130,31 @@ func TestOpenCodeUserModelBeatsAgentPin(t *testing.T) {
 	}
 }
 
+func TestStagedOpenCodeReplacesRetiredAgentPin(t *testing.T) {
+	// The CLI package's isolatedConfig helper is not available to provider tests.
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("NAV_PILOT_CONFIG", filepath.Join(t.TempDir(), "config.toml"))
+	SetActivePakke(stagedFixturePakke())
+	t.Cleanup(func() { SetActivePakke(nil) })
+	staged := StagedLaunch{Dir: t.TempDir(), PakkeName: "grillmester", Context: "full"}
+	mustWrite(t, filepath.Join(staged.Dir, "agents", "grillmester.md"),
+		strings.Replace(pinnedAgent, "GPT-6 Sol", "github-copilot/gemini-4-argon", 1))
+
+	spec := stagedOpenCodeSession(t, domain.ResolvedConfig{AskUser: true}, staged)
+	cfg, err := jsonNode([]byte(envValue(spec.env, openCodeConfigContentEnv)))
+	if err != nil {
+		t.Fatal("invalid OpenCode session config")
+	}
+	agent := nodeGet(nodeGet(cfg, "agents"), spec.openCodeAgent)
+	if agent == nil {
+		agent = nodeGet(nodeGet(cfg, "agent"), spec.openCodeAgent)
+	}
+	if model := nodeGet(agent, "model"); model == nil || model.Value != "github-copilot/gemini-4-carbon" {
+		t.Fatal("effective staged agent model must be github-copilot/gemini-4-carbon")
+	}
+}
+
 func TestStagedOpenCodeUserModelBeatsAgentPin(t *testing.T) {
 	SetActivePakke(stagedFixturePakke())
 	t.Cleanup(func() { SetActivePakke(nil) })
