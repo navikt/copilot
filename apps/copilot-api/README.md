@@ -164,6 +164,8 @@ API supports multiple authentication mechanisms via the **Identity Resolver** ar
 
 For each new top-up, copilot-api fetches the user's effective budget directly from GitHub without using cached data. It refuses the top-up unless GitHub returns a complete list with a single matching effective budget and valid budget and consumption amounts. After writing, copilot-api reads the budget back to detect out-of-band edits that leave different values in GitHub. This check cannot prevent an overwrite.
 
+Deploy `copilot-api` before `my-copilot`. Wait until all API replicas run the new version before deploying a client that sends `amountUsd`. Older clients can still omit `amountUsd`: the API uses the configured step (150 USD by default) and applies the same top-up checks.
+
 ## Development
 
 ```bash

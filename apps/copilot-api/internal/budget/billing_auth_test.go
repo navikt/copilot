@@ -31,7 +31,7 @@ func fakeBillingGitHub(t *testing.T) *[]string {
 		mu.Lock()
 		auths = append(auths, r.Header.Get("Authorization"))
 		mu.Unlock()
-		_, _ = w.Write([]byte(`{"budgets":[],"has_next_page":false}`))
+		_, _ = w.Write([]byte(`{"user":"someone","budgets":[],"has_next_page":false}`))
 	}))
 	t.Cleanup(srv.Close)
 	orig := http.DefaultTransport

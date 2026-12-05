@@ -73,6 +73,8 @@ type ghEffectiveBudget struct {
 	ID             string          `json:"id"`
 	BudgetAmount   json.RawMessage `json:"budget_amount"`
 	ConsumedAmount json.RawMessage `json:"consumed_amount"`
+	ExpiresAt      string          `json:"expires_at"`
+	User           string          `json:"user"`
 }
 
 func billingCents(amount json.RawMessage) (int64, bool) {
@@ -85,8 +87,19 @@ func billingCents(amount json.RawMessage) (int64, bool) {
 	return cents, err == nil
 }
 
-func (list *ghUserBudgets) verifiedAmounts(login string, month time.Time, ownID, budgetType string) (int, int64, bool) {
-	if list == nil || list.Budgets == nil || list.Effective == nil || list.HasNextPage == nil || *list.HasNextPage || !strings.EqualFold(list.User, login) {
+func validEffectiveExpiry(expiry string, month time.Time) bool {
+	if expiry == "" {
+		return true
+	}
+	end, err := time.ParseInLocation(time.DateOnly, expiry, month.Location())
+	if err != nil {
+		end, err = time.Parse(time.RFC3339, expiry)
+	}
+	return err == nil && !end.Before(month)
+}
+
+func (list *ghUserBudgets) verifiedAmounts(month time.Time, ownID, budgetType string) (int, int64, bool) {
+	if list == nil || list.Effective == nil || !validEffectiveExpiry(list.Effective.ExpiresAt, month) {
 		return 0, 0, false
 	}
 	budget, budgetOK := billingCents(list.Effective.BudgetAmount)
@@ -100,7 +113,7 @@ func (list *ghUserBudgets) verifiedAmounts(login string, month time.Time, ownID,
 	for _, b := range list.Budgets {
 		if b.ID != "" && b.ID == ownID {
 			end, err := time.ParseInLocation(time.DateOnly, b.ExpiresAt, month.Location())
-			if err != nil || !matchesBudget(b, budgetType, end) || (b.User != "" && !strings.EqualFold(b.User, login)) {
+			if err != nil || !matchesBudget(b, budgetType, end) {
 				return 0, 0, false
 			}
 			// An active override must be the effective budget and expire with the billing month.
@@ -113,6 +126,9 @@ func (list *ghUserBudgets) verifiedAmounts(login string, month time.Time, ownID,
 		}
 		listedBudget, listedOK := billingCents(b.amountJSON)
 		if b.ID == "" || b.SKU != "ai_credits" || (budgetType != "" && b.BudgetType != budgetType) || !listedOK || listedBudget != budget {
+			return 0, 0, false
+		}
+		if !validEffectiveExpiry(b.ExpiresAt, month) {
 			return 0, 0, false
 		}
 		if len(b.Consumed) != 0 {
@@ -137,6 +153,8 @@ func (list *ghUserBudgets) verifiedAmounts(login string, month time.Time, ownID,
 var errNotOwnBudget = errors.New("refusing to write a budget ID not in budget_github")
 
 var errNoWriteToken = errors.New("budget write token not configured")
+
+var errBudgetLoginMismatch = errors.New("GitHub budget list login does not match the requested user")
 
 // newBudgetTokenSource uses copilot-metrics' enterprise GitHub App (owner
 // decision 2026-11-23; a dedicated app replaces it after New Year). The values
@@ -213,11 +231,25 @@ func (b *budgetWriter) path(suffix string) string {
 func (b *budgetWriter) listUser(ctx context.Context, login string) (*ghUserBudgets, int, error) {
 	var out ghUserBudgets
 	status, err := b.do(ctx, http.MethodGet, b.path("?per_page=100&user="+url.QueryEscape(login)), nil, &out)
-	if err == nil && (status != http.StatusOK || out.Budgets == nil || out.HasNextPage == nil || *out.HasNextPage) {
-		// shortcut: require a complete single page; implement pagination if GitHub returns more.
-		err = errors.New("incomplete budget list for user")
+	if err != nil {
+		return nil, status, err
 	}
-	return &out, status, err
+	if status != http.StatusOK || out.Budgets == nil || out.HasNextPage == nil || *out.HasNextPage {
+		// shortcut: require a complete single page; implement pagination if GitHub returns more.
+		return nil, status, errors.New("incomplete budget list for user")
+	}
+	matchesLogin := func(returned string) bool {
+		return githubLoginPattern.MatchString(returned) && strings.EqualFold(returned, login)
+	}
+	if !matchesLogin(out.User) || (out.Effective != nil && out.Effective.User != "" && !matchesLogin(out.Effective.User)) {
+		return nil, status, errBudgetLoginMismatch
+	}
+	for _, budget := range out.Budgets {
+		if budget.User != "" && !matchesLogin(budget.User) {
+			return nil, status, errBudgetLoginMismatch
+		}
+	}
+	return &out, status, nil
 }
 
 // createUserBudget only ever creates budget_scope=user for the given login.

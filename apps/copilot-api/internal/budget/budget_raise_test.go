@@ -401,6 +401,32 @@ func TestBudgetRaiseConfiguredAmount(t *testing.T) {
 	}
 }
 
+func TestBudgetRaiseLegacyAmount(t *testing.T) {
+	t.Setenv("BUDGET_RAISE_AMOUNTS_USD", "200,300")
+	e := newBudgetEnv(t, openBudgetTestDB(t))
+	e.profile("ola")
+	const path = "/api/v1/copilot/budget/raises"
+	for _, amount := range []string{"null", "0", "150", `"200"`, "200.5"} {
+		body := `{"category":"koding","expectedValue":"spare_tid","amountUsd":` + amount + `}`
+		if code, out := e.do("POST", path, "ola", "legacy", body); code != 400 {
+			t.Fatalf("explicit %s: %d %v, want 400", amount, code, out)
+		}
+	}
+	const legacy = `{"category":"koding","expectedValue":"spare_tid"}`
+	e.gh.defaultUSD = 250
+	e.gh.consumed = json.RawMessage(`50`)
+	if code, out := e.do("POST", path, "ola", "legacy", legacy); code != 409 || !strings.HasSuffix(fmt.Sprint(out["type"]), "/remaining_too_high") {
+		t.Fatalf("legacy request must obey the remaining budget check: %d %v", code, out)
+	}
+	e.gh.consumed = nil
+	if code, out := e.do("POST", path, "ola", "legacy", legacy); code != 201 || out["budgetUsd"] != float64(450) {
+		t.Fatalf("legacy request must use the configured 200 USD step: %d %v", code, out)
+	}
+	if code, out := e.raiseAmount("ola", "legacy", 200); code != 200 || out["replayed"] != true {
+		t.Fatalf("explicit step should replay the legacy request: %d %v", code, out)
+	}
+}
+
 func TestBudgetRaiseRemainingThreshold(t *testing.T) {
 	e := newBudgetEnv(t, openBudgetTestDB(t))
 	e.gh.defaultUSD = 450
@@ -486,6 +512,61 @@ func TestBudgetRaiseSameKeyRejectsDifferentAmount(t *testing.T) {
 	}
 	if code, out := e.raiseAmount("ola", "same", 300); code != 200 || out["replayed"] != true || e.gh.lists != lists || len(e.gh.writes) != 1 {
 		t.Fatalf("replay: %d %v; lists %d, writes %v", code, out, e.gh.lists, e.gh.writes)
+	}
+}
+
+func TestBudgetRaiseRefusesExpiredEffectiveBudget(t *testing.T) {
+	e := newBudgetEnv(t, openBudgetTestDB(t))
+	e.profile("ola")
+	for _, edit := range []func(*ghUserBudgets){
+		func(l *ghUserBudgets) { l.Budgets[0].ExpiresAt = "2026-11-30" },
+		func(l *ghUserBudgets) { l.Effective.ExpiresAt = "2026-11-30T22:59:59Z" },
+	} {
+		e.gh.editList = edit
+		if code, out := e.raise("ola", "expired"); code != 409 || !strings.HasSuffix(fmt.Sprint(out["type"]), "/billing_unverified") {
+			t.Fatalf("expired effective budget: %d %v", code, out)
+		}
+		if len(e.gh.writes) != 0 || e.count("SELECT count(*) FROM budget_raises") != 0 {
+			t.Fatal("an expired effective budget must not be reserved or written")
+		}
+	}
+}
+
+func TestBudgetRaiseRejectsWrongLoginOnReadBack(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		edit     func(*ghUserBudgets)
+		lostPOST bool
+		want     int
+	}{
+		{"response", func(l *ghUserBudgets) { l.User = "kari" }, false, 502},
+		{"entry", func(l *ghUserBudgets) { l.Budgets[1].User = "kari" }, false, 502},
+		{"recovery after lost response", func(l *ghUserBudgets) { l.Budgets[1].User = "kari" }, true, 502},
+		{"case insensitive", func(l *ghUserBudgets) { l.User, l.Budgets[1].User = "OLA", "oLa" }, false, 201},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			e := newBudgetEnv(t, openBudgetTestDB(t))
+			e.profile("ola")
+			e.gh.dropPOST = test.lostPOST
+			e.gh.editList = func(l *ghUserBudgets) {
+				if len(l.Budgets) > 1 {
+					test.edit(l)
+				}
+			}
+			code, out := e.raise("ola", "read-back")
+			if test.want == 201 {
+				if code != test.want || out["raise"].(map[string]any)["status"] != "applied" {
+					t.Fatalf("case-insensitive login: %d %v", code, out)
+				}
+				return
+			}
+			if code != test.want || out["raise"].(map[string]any)["status"] != "pending" || out["detail"] != "GitHub budget list login does not match the requested user" {
+				t.Fatalf("wrong login read-back: %d %v", code, out)
+			}
+			if test.lostPOST && e.count("SELECT count(*) FROM budget_github") != 0 {
+				t.Fatal("recovery must not adopt a budget returned for another login")
+			}
+		})
 	}
 }
 
@@ -766,7 +847,6 @@ func TestBudgetRaiseTrustBoundaries(t *testing.T) {
 		t.Errorf("client amount: %d", code)
 	}
 	for _, body := range []string{
-		`{"category":"koding","expectedValue":"spare_tid"}`,
 		`{"amountUsd":150.5,"category":"koding","expectedValue":"spare_tid"}`,
 		`{"amountUsd":"150","category":"koding","expectedValue":"spare_tid"}`,
 	} {
@@ -990,7 +1070,7 @@ func TestBudgetRaisePendingRows(t *testing.T) {
 	if got := strings.Join(e.gh.writes, ","); got != "PATCH lost" {
 		t.Errorf("writes: %s", got)
 	}
-	if n := e.count("SELECT count(*) FROM budget_raises WHERE idempotency_key = 'fresh' AND status = 'applied'"); n != 1 {
+	if n := e.count("SELECT count(*) FROM budget_raises WHERE idempotency_key = 'fresh' AND status = 'failed'"); n != 1 {
 		t.Errorf("stale row reconciled: %d", n)
 	}
 }
@@ -1311,8 +1391,8 @@ func TestBudgetRaiseReadBackMissing(t *testing.T) {
 			}
 			if tc.status == "pending" {
 				e.exec("UPDATE budget_raises SET created_at = now() - interval '3 minutes'")
-				if code, out := e.raise("ola", "k1"); code != 200 || out["raise"].(map[string]any)["status"] != "applied" {
-					t.Errorf("same-key retry should confirm the written ID once listed, got %d %v", code, out)
+				if code, out := e.raise("ola", "k1"); code != 200 || out["raise"].(map[string]any)["status"] != "failed" {
+					t.Errorf("a later list cannot confirm the write, got %d %v", code, out)
 				}
 			}
 		})
@@ -1451,15 +1531,14 @@ func TestBudgetRaiseAuditIsDurable(t *testing.T) {
 	if n := e.count("SELECT count(*) FROM budget_audit"); n != 1 {
 		t.Errorf("the intent row must stay: %d", n)
 	}
-	// Recovery: the budget is already ours (recorded), only the result was
-	// not audited. The next raise must reconcile it as applied, audited.
+	// Ownership is recorded, but no durable confirmation survived.
 	e.exec("DROP TRIGGER fail_audit_update ON budget_audit")
 	e.exec("UPDATE budget_raises SET created_at = now() - interval '1 hour'")
 	if code, out := e.raise("ola", "k3"); code != 201 || out["budgetUsd"] != float64(450) {
 		t.Fatalf("raise after recovery: %d %v", code, out)
 	}
-	if n := e.count("SELECT count(*) FROM budget_raises WHERE idempotency_key = 'k2' AND status = 'applied'"); n != 1 {
-		t.Error("the recorded raise must be reconciled as applied, not failed")
+	if n := e.count("SELECT count(*) FROM budget_raises WHERE idempotency_key = 'k2' AND status = 'failed'"); n != 1 {
+		t.Error("the raise without a recorded confirmation must not be counted")
 	}
 	if n := e.count("SELECT count(*) FROM budget_audit WHERE action = 'retry' AND github_budget_id = 'b1'"); n != 1 {
 		t.Errorf("recovered outcome audited: %d", n)
@@ -1483,7 +1562,7 @@ func TestBudgetRaiseServerErrorIsUnknown(t *testing.T) {
 	if code, out := e.raise("ola", "k3"); code != 201 || out["budgetUsd"] != float64(450) {
 		t.Fatalf("after reconcile: %d %v", code, out)
 	}
-	// Read-back unavailable after a successful write: pending, then applied.
+	// Read-back unavailable after a successful write: pending, then failed.
 	e2 := newBudgetEnv(t, openBudgetTestDB(t))
 	e2.profile("kari")
 	e2.h.afterList = func() { e2.gh.mu.Lock(); e2.gh.failList = 1; e2.gh.mu.Unlock() }
@@ -1493,8 +1572,8 @@ func TestBudgetRaiseServerErrorIsUnknown(t *testing.T) {
 	e2.h.afterList = nil
 	e2.exec("UPDATE budget_raises SET created_at = now() - interval '1 hour'")
 	e2.raise("kari", "k2")
-	if n := e2.count("SELECT count(*) FROM budget_raises WHERE idempotency_key = 'k1' AND status = 'applied'"); n != 1 {
-		t.Error("written but unverified raise must reconcile as applied")
+	if n := e2.count("SELECT count(*) FROM budget_raises WHERE idempotency_key = 'k1' AND status = 'failed'"); n != 1 {
+		t.Error("written but unverified raise must reconcile as failed")
 	}
 }
 
@@ -1706,7 +1785,7 @@ func TestBudgetRaiseSameKeyRetryReconcilesStuck(t *testing.T) {
 		budget ghBudget
 		want   string
 	}{
-		"budget exists": {ghBudget{ID: "lost", BudgetScope: "user", BudgetType: "BundlePricing", SKU: "ai_credits", Amount: 300, ExpiresAt: "2027-01-01"}, "applied"},
+		"budget exists": {ghBudget{ID: "lost", BudgetScope: "user", BudgetType: "BundlePricing", SKU: "ai_credits", Amount: 300, ExpiresAt: "2027-01-01"}, "failed"},
 		"no budget":     {ghBudget{}, "failed"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -1854,7 +1933,7 @@ func TestBudgetRaiseStuckFromP1IsAdopted(t *testing.T) {
 		VALUES ('ola', 'k1', '2026-11-01', 150, 300, 'koding', 'annet', 'spare_tid', 'pending', now() - interval '1 hour')`)
 	id := "c876d725-0000-4000-8000-000000000000"
 	e.gh.budgets["ola"] = []ghBudget{{ID: id, BudgetScope: "user", BudgetType: "BundlePricing", SKU: "ai_credits", Amount: 300, ExpiresAt: "2026-12-01"}}
-	if code, out := e.raise("ola", "k1"); code != 200 || out["raise"].(map[string]any)["status"] != "applied" {
+	if code, out := e.raise("ola", "k1"); code != 200 || out["raise"].(map[string]any)["status"] != "failed" {
 		t.Fatalf("retry of the stuck raise: %d %v", code, out)
 	}
 	if e.count("SELECT count(*) FROM budget_github WHERE github_budget_id = $1 AND deleted_at IS NULL", id) != 1 || len(e.gh.writes) != 0 {
@@ -1880,7 +1959,7 @@ func TestBudgetReconcileSettlesStaleWithoutNextRaise(t *testing.T) {
 
 	// Fresh pending row (< budgetPendingStale): must not be touched.
 	e.exec(ins, "fresh", "k1", "10 seconds")
-	// Stale pending row whose unrecorded budget exists in GitHub: adopt -> applied.
+	// A matching budget can restore ownership without confirming the raise.
 	e.exec(ins, "adopted", "k2", "10 minutes")
 	e.gh.budgets["adopted"] = []ghBudget{{ID: "gh-1", BudgetScope: "user", BudgetType: "BundlePricing", SKU: "ai_credits", Amount: 300, ExpiresAt: "2027-01-01"}}
 	// Stale pending row with no matching budget in GitHub: -> failed.
@@ -1896,8 +1975,8 @@ func TestBudgetReconcileSettlesStaleWithoutNextRaise(t *testing.T) {
 	if e.count("SELECT count(*) FROM budget_raises WHERE github_login = 'fresh' AND status = 'pending'") != 1 {
 		t.Error("fresh pending row must stay pending")
 	}
-	if e.count("SELECT count(*) FROM budget_raises WHERE github_login = 'adopted' AND status = 'applied'") != 1 {
-		t.Error("adopted stale row must become applied")
+	if e.count("SELECT count(*) FROM budget_raises WHERE github_login = 'adopted' AND status = 'failed'") != 1 {
+		t.Error("adopted stale row must not be credited")
 	}
 	if e.count("SELECT count(*) FROM budget_github WHERE github_login = 'adopted' AND github_budget_id = 'gh-1' AND deleted_at IS NULL") != 1 {
 		t.Error("adopted budget ID must be recorded in budget_github")
@@ -1942,150 +2021,27 @@ func TestBudgetReconcileLeavesRejectedPatchFailed(t *testing.T) {
 	}
 }
 
-func TestBudgetReconcileFailedRaise(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		change func(*budgetEnv)
-		listed *ghBudget
-		status string
-		checks int
-	}{
-		{"recorded ID", nil, &ghBudget{ID: "b1", Amount: 300, ExpiresAt: "2027-01-01"}, "applied", 1},
-		{"missing ID", nil, nil, "failed", 1},
-		{"matching foreign budget", nil, &ghBudget{ID: "foreign", Amount: 300, ExpiresAt: "2027-01-01"}, "failed", 1},
-		{"lower amount", nil, &ghBudget{ID: "b1", Amount: 299, ExpiresAt: "2027-01-01"}, "failed", 1},
-		{"wrong expiry", nil, &ghBudget{ID: "b1", Amount: 300, ExpiresAt: "2027-02-01"}, "failed", 1},
-		{"higher amount with ownership ID only", func(e *budgetEnv) {
-			e.exec("UPDATE budget_audit SET github_budget_id = NULL WHERE action = 'raise'")
-		}, &ghBudget{ID: "b1", Amount: 450, ExpiresAt: "2027-01-01"}, "applied", 1},
-		{"no recorded ID", func(e *budgetEnv) {
-			e.exec("DELETE FROM budget_github")
-			e.exec("UPDATE budget_audit SET github_budget_id = NULL WHERE action = 'raise'")
-		}, &ghBudget{ID: "foreign", Amount: 300, ExpiresAt: "2027-01-01"}, "failed", 0},
-		{"last month", func(e *budgetEnv) {
-			e.exec("UPDATE budget_raises SET month = '2026-11-01'")
-		}, &ghBudget{ID: "b1", Amount: 300, ExpiresAt: "2026-12-01"}, "failed", 0},
-		{"list error", func(e *budgetEnv) {
-			e.gh.failList = 1
-		}, &ghBudget{ID: "b1", Amount: 300, ExpiresAt: "2027-01-01"}, "applied", 1},
-		{"wrong scope", nil, &ghBudget{ID: "b1", Amount: 300, ExpiresAt: "2027-01-01", BudgetScope: "enterprise"}, "failed", 1},
-		{"wrong SKU", nil, &ghBudget{ID: "b1", Amount: 300, ExpiresAt: "2027-01-01", SKU: "copilot"}, "failed", 1},
-		{"wrong type", nil, &ghBudget{ID: "b1", Amount: 300, ExpiresAt: "2027-01-01", BudgetType: "ProductPricing"}, "failed", 1},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			e := newBudgetEnv(t, openBudgetTestDB(t))
-			e.profile("ola")
-			e.gh.skew = -1
-			if code, out := e.raise("ola", "k1"); code != http.StatusBadGateway || out["raise"].(map[string]any)["status"] != "failed" {
-				t.Fatalf("initial raise: %d %v", code, out)
-			}
-			e.exec(`INSERT INTO budget_audit (raise_id, actor, action, dry_run)
-				SELECT id, 'system', 'retry', false FROM budget_raises`)
-			if tc.change != nil {
-				tc.change(e)
-			}
-			// December has already started in Oslo, but not in UTC.
-			e.h.now = func() time.Time { return time.Date(2026, 11, 30, 23, 30, 0, 0, time.UTC) }
-			e.gh.mu.Lock()
-			e.gh.budgets["ola"] = nil
-			if tc.listed != nil {
-				b := *tc.listed
-				if b.BudgetScope == "" {
-					b.BudgetScope = "user"
-				}
-				if b.BudgetType == "" {
-					b.BudgetType = "BundlePricing"
-				}
-				if b.SKU == "" {
-					b.SKU = "ai_credits"
-				}
-				e.gh.budgets["ola"] = []ghBudget{b}
-			}
-			listErrors := e.gh.failList
-			e.gh.lists = 0
-			e.gh.mu.Unlock()
-
-			for pass := range 3 {
-				n, err := e.h.reconcileStuck(context.Background())
-				if err != nil {
-					t.Fatal(err)
-				}
-				if pass < listErrors && (n != 0 || e.count("SELECT count(*) FROM budget_raises WHERE status = 'failed'") != 1) {
-					t.Fatal("list error must leave the raise failed for the next pass")
-				}
-				if listErrors > 0 && pass == listErrors && n != 1 {
-					t.Fatalf("pass after list error applied %d raises, want 1", n)
-				}
-			}
-			if n := e.count("SELECT count(*) FROM budget_raises WHERE status = $1", tc.status); n != 1 {
-				t.Fatalf("want one %s raise, got %d", tc.status, n)
-			}
-			if n := e.count(`SELECT count(*) FROM budget_audit a JOIN budget_raises r ON r.id = a.raise_id
-				WHERE a.action = 'retry' AND a.actor = 'system' AND NOT a.dry_run AND a.github_budget_id = 'b1'
-				AND a.budget_set_usd = 300 AND a.expires_at = '2027-01-01' AND a.reason = 'rechecked after a possible false failure'`); n != tc.checks {
-				t.Errorf("recheck audit rows = %d, want %d", n, tc.checks)
-			}
-			if n := e.count("SELECT count(*) FROM budget_github WHERE github_budget_id = 'foreign'"); n != 0 {
-				t.Error("the matching foreign budget must not be adopted")
-			}
-			e.gh.mu.Lock()
-			defer e.gh.mu.Unlock()
-			if want := tc.checks + listErrors; e.gh.lists != want || len(e.gh.writes) != 1 {
-				t.Errorf("lists = %d, writes = %v; want %d lists and only the initial write", e.gh.lists, e.gh.writes, want)
-			}
-		})
+func TestBudgetReconcileDoesNotCreditUnconfirmedRaise(t *testing.T) {
+	e := newBudgetEnv(t, openBudgetTestDB(t))
+	t.Setenv(auth.AdminGroupEnv, "admins")
+	e.profile("ola")
+	e.gh.skew = -1
+	if code, out := e.raise("ola", "unconfirmed"); code != 502 || out["raise"].(map[string]any)["status"] != "failed" {
+		t.Fatalf("first raise must fail read-back: %d %v", code, out)
 	}
-}
-
-func TestBudgetReconcileFailedRaiseOwnership(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		setup   string
-		newer   bool
-		unblock string
-	}{
-		{"missing row", "DELETE FROM budget_github WHERE github_login = 'ola'", false, ""},
-		{"older tombstone", "UPDATE budget_github SET github_budget_id = 'older', amount_usd = 150, deleted_at = now() WHERE github_login = 'ola'", false, ""},
-		{"newer active row", "UPDATE budget_github SET github_budget_id = 'newer', amount_usd = 450 WHERE github_login = 'ola'", true, ""},
-		{"ID held by another user", "UPDATE budget_github SET github_login = 'other', month = '2026-11-01' WHERE github_budget_id = 'b1'", false,
-			"DELETE FROM budget_github WHERE github_login = 'other'"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			e := newBudgetEnv(t, openBudgetTestDB(t))
-			e.profile("ola")
-			e.gh.skew = -1
-			if code, out := e.raise("ola", "k1"); code != http.StatusBadGateway || out["raise"].(map[string]any)["status"] != "failed" {
-				t.Fatalf("initial raise: %d %v", code, out)
-			}
-			e.gh.budgets["ola"][0].Amount = 300
-			e.exec(tc.setup)
-			if tc.unblock != "" {
-				if n, err := e.h.reconcileStuck(context.Background()); n != 0 || err != nil {
-					t.Fatalf("blocked reconcileStuck: n=%d err=%v (want 0, nil)", n, err)
-				}
-				if e.count("SELECT count(*) FROM budget_raises WHERE status = 'failed'") != 1 ||
-					e.count("SELECT count(*) FROM budget_audit WHERE action = 'retry'") != 0 {
-					t.Fatal("blocked restore must leave the raise failed with no retry audit")
-				}
-				e.exec(tc.unblock)
-			}
-			if n, err := e.h.reconcileStuck(context.Background()); n != 1 || err != nil {
-				t.Fatalf("reconcileStuck: n=%d err=%v (want 1, nil)", n, err)
-			}
-			if tc.newer {
-				if n := e.count(`SELECT count(*) FROM budget_github WHERE github_login = 'ola' AND month = '2026-12-01'
-					AND github_budget_id = 'newer' AND amount_usd = 450 AND deleted_at IS NULL`); n != 1 {
-					t.Fatal("reconciliation overwrote newer ownership")
-				}
-				return
-			}
-			if code, out := e.raise("ola", "k2"); code != http.StatusCreated || out["budgetUsd"] != float64(450) {
-				t.Fatalf("raise after recovery: %d %v", code, out)
-			}
-			if want := []string{"POST", "PATCH b1"}; !slices.Equal(e.gh.writes, want) {
-				t.Errorf("writes = %v, want %v", e.gh.writes, want)
-			}
-		})
+	e.gh.skew = 0
+	if code, out := e.raise("ola", "confirmed"); code != 201 || out["raise"].(map[string]any)["status"] != "applied" {
+		t.Fatalf("second raise must succeed: %d %v", code, out)
+	}
+	if _, err := e.h.reconcileStuck(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := e.raise("ola", "unconfirmed"); code != 200 || out["raise"].(map[string]any)["status"] != "failed" {
+		t.Errorf("a later balance must not change the first raise's status: %d %v", code, out)
+	}
+	rec := e.get("/api/v1/admin/budget/raises?month=2026-12", "boss", "admins")
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"appliedSumUsd":150`) {
+		t.Fatalf("admin total must count only the confirmed raise: %d %s", rec.Code, rec.Body.String())
 	}
 }
 
@@ -2200,8 +2156,8 @@ func TestBudgetReconcileConcurrentReplicasSettleOnce(t *testing.T) {
 	if total != 1 {
 		t.Fatalf("total settled across 2 replicas = %d, want 1", total)
 	}
-	if e.count("SELECT count(*) FROM budget_raises WHERE status = 'applied'") != 1 {
-		t.Error("raise must be applied")
+	if e.count("SELECT count(*) FROM budget_raises WHERE status = 'failed'") != 1 {
+		t.Error("unconfirmed raise must be failed")
 	}
 	if e.count("SELECT count(*) FROM budget_audit WHERE action = 'retry'") != 1 {
 		t.Errorf("retry audit rows = %d, want 1", e.count("SELECT count(*) FROM budget_audit WHERE action = 'retry'"))
@@ -2302,7 +2258,7 @@ func TestBudgetReconcileFailingUsersDoNotStarveOthers(t *testing.T) {
 			break
 		}
 	}
-	if !settled || e.count("SELECT count(*) FROM budget_raises WHERE github_login = 'zzz-ok' AND status = 'applied'") != 1 {
+	if !settled || e.count("SELECT count(*) FROM budget_raises WHERE github_login = 'zzz-ok' AND status = 'failed'") != 1 {
 		t.Fatalf("51st user zzz-ok was not settled within %d passes", maxPasses)
 	}
 	if e.count("SELECT count(*) FROM budget_raises WHERE status = 'pending'") != budgetReconcileBatch {
