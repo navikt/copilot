@@ -54,7 +54,7 @@ type Store interface {
 	ReactionTotals(ctx context.Context, page string) (map[string]int64, error)
 	ListDetails(ctx context.Context, month time.Time) ([]DetailRow, error)
 	ReadDetail(ctx context.Context, cutoff time.Time, id, actor string) (Details, error)
-	DeleteExpired(ctx context.Context, cutoff time.Time) error
+	DeleteExpired(ctx context.Context, cutoff, auditCutoff time.Time) error
 }
 
 // PostgresStore backs Store with the feedback_counts table.
@@ -402,7 +402,8 @@ func (h *Handlers) handleAdminList(w http.ResponseWriter, r *http.Request) {
 
 	problem.NoCache(w)
 	httpx.RespondJSON(w, map[string]any{
-		"month": monthLabel,
-		"rows":  out,
+		"month":       monthLabel,
+		"oldestMonth": h.retentionCutoff().Format("2006-01"),
+		"rows":        out,
 	}, http.StatusOK)
 }

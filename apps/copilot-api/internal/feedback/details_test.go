@@ -29,6 +29,18 @@ func TestFeedbackTextLimit(t *testing.T) {
 	}
 }
 
+func TestRetentionWithoutDatabase(t *testing.T) {
+	previous := retentionLastSuccess.Swap(0)
+	t.Cleanup(func() { retentionLastSuccess.Store(previous) })
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	var h *Handlers
+	h.RunRetention(ctx, time.Minute)
+	if retentionLastSuccess.Load() == 0 {
+		t.Fatal("retention without a database did not mark success")
+	}
+}
+
 func TestFeedbackDetailsPostgres(t *testing.T) {
 	pool := feedbackTestPool(t)
 	ctx := context.Background()
@@ -78,7 +90,7 @@ func TestFeedbackDetailsPostgres(t *testing.T) {
 	}
 	const group = "admin-group"
 	t.Setenv(auth.AdminGroupEnv, group)
-	read := func(groups ...string) *httptest.ResponseRecorder {
+	read := func(id string, groups ...string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/feedback/details?id="+id, nil)
 		ctx := context.WithValue(req.Context(), auth.UserContextKey, &auth.User{Groups: groups})
 		ctx = context.WithValue(ctx, auth.ResolvedIdentityContextKey, &auth.ResolvedIdentity{GitHubUsername: "admin-reader"})
@@ -87,13 +99,33 @@ func TestFeedbackDetailsPostgres(t *testing.T) {
 		return rec
 	}
 	t.Run("non-admin cannot read", func(t *testing.T) {
-		if rec := read("other"); rec.Code != http.StatusNotFound || strings.Contains(rec.Body.String(), "revisjon") {
+		if rec := read(id, "other"); rec.Code != http.StatusNotFound || strings.Contains(rec.Body.String(), "revisjon") {
 			t.Fatalf("non-admin got %d: %s", rec.Code, rec.Body.String())
+		}
+	})
+	t.Run("expired detail still in the database returns not found", func(t *testing.T) {
+		month := h.currentMonth().AddDate(0, -12, 0)
+		if err := store.Increment(ctx, month, "/praksis", "", true, Details{FreeText: "utløpt"}); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := store.ListDetails(ctx, month)
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("expected one expired detail before cleanup, got %d (%v)", len(rows), err)
+		}
+		if rec := read(rows[0].ID, group); rec.Code != http.StatusNotFound {
+			t.Fatalf("expired detail: got %d, want 404", rec.Code)
+		}
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/feedback/entries?month="+month.Format("2006-01"), nil)
+		req = req.WithContext(context.WithValue(req.Context(), auth.UserContextKey, &auth.User{Groups: []string{group}}))
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != "[]" {
+			t.Fatalf("expired month: got %d and %q, want 200 and []", rec.Code, rec.Body.String())
 		}
 	})
 	t.Run("each read requires a committed audit entry", func(t *testing.T) {
 		for want := 1; want <= 2; want++ {
-			rec := read(group)
+			rec := read(id, group)
 			var details Details
 			if err := json.Unmarshal(rec.Body.Bytes(), &details); rec.Code != http.StatusOK || err != nil || details.FreeText != "revisjon" {
 				t.Fatalf("read: %d %s (%v)", rec.Code, rec.Body.String(), err)
@@ -107,20 +139,24 @@ func TestFeedbackDetailsPostgres(t *testing.T) {
 		if _, err := pool.Exec(ctx, `ALTER TABLE feedback_audit ADD CHECK (actor <> 'admin-reader') NOT VALID`); err != nil {
 			t.Fatal(err)
 		}
-		if rec := read(group); rec.Code != http.StatusServiceUnavailable || strings.Contains(rec.Body.String(), "revisjon") {
+		if rec := read(id, group); rec.Code != http.StatusServiceUnavailable || strings.Contains(rec.Body.String(), "revisjon") {
 			t.Fatalf("failed audit returned %d: %s", rec.Code, rec.Body.String())
 		}
 	})
-	t.Run("retention deletes old details and preserves newer ones", func(t *testing.T) {
-		for _, months := range []int{-13, -12, -11} {
-			if err := store.Increment(ctx, h.currentMonth().AddDate(0, months, 0), "/praksis", "", true, Details{FreeText: "tekst"}); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if err := store.DeleteExpired(ctx, h.retentionCutoff()); err != nil {
+	t.Run("retention expires details and audit rows without changing counts", func(t *testing.T) {
+		if err := store.Increment(ctx, h.currentMonth().AddDate(0, -11, 0), "/praksis", "", true, Details{FreeText: "tekst"}); err != nil {
 			t.Fatal(err)
 		}
-		for _, tc := range []struct{ months, count int }{{-13, 0}, {-12, 1}, {-11, 1}} {
+		yearAgo := h.now().AddDate(-1, 0, 0)
+		if _, err := pool.Exec(ctx, `INSERT INTO feedback_audit (feedback_id, actor, action, created_at)
+			VALUES ($1, 'older-reader', 'feedback_detail_read', $2), ($1, 'recent-reader', 'feedback_detail_read', $3)`,
+			id, yearAgo.Add(-time.Second), yearAgo); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.DeleteExpired(ctx, h.retentionCutoff(), h.auditCutoff()); err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct{ months, count int }{{-12, 0}, {-11, 1}} {
 			month := h.currentMonth().AddDate(0, tc.months, 0)
 			rows, err := store.ListDetails(ctx, month)
 			if err != nil || len(rows) != tc.count {
@@ -130,6 +166,11 @@ func TestFeedbackDetailsPostgres(t *testing.T) {
 			if err != nil || len(counts) != 1 || counts[0].Count != 1 {
 				t.Fatalf("%s: counter changed: %v (%v)", month, counts, err)
 			}
+		}
+		var expired, kept int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE actor = 'older-reader'),
+			count(*) FILTER (WHERE actor = 'recent-reader') FROM feedback_audit`).Scan(&expired, &kept); err != nil || expired != 0 || kept != 1 {
+			t.Fatalf("audit rows after cleanup: expired = %d, kept = %d (%v)", expired, kept, err)
 		}
 	})
 	t.Run("detail schema contains no identity, IP or precise timestamp", func(t *testing.T) {

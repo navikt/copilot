@@ -1,6 +1,7 @@
 import type { Budget } from "./budget-raise";
 import type { FeedbackUsageSummary } from "./feedback-details";
 import { modelFamily } from "./model-family";
+import { isExpensiveModel } from "./model-policy";
 import { getOsloDate } from "./model-pricing-helpers";
 import type { DailyCredits, UserMetricsSummary } from "./types";
 
@@ -109,7 +110,7 @@ export function getBudgetTip(input: CoachingInput): BudgetTip | null {
     const family = modelFamily(model);
     models.add(family);
     total += interactions;
-    if (family === "claude_opus" || family === "claude_fable") expensive += interactions;
+    if (isExpensiveModel(model)) expensive += interactions;
   }
 
   return {

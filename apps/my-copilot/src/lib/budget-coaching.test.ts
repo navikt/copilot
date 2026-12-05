@@ -96,6 +96,18 @@ describe("getBudgetTip", () => {
     expect(getBudgetTip({ now, usage: { top_models: [sol, opus] } })).toBeNull();
   });
 
+  it("counts expensive catalog models rather than entire model families", () => {
+    const top_models = [
+      { model: "gpt-6.2-astra", interactions: 20 },
+      { ...sol, interactions: 80 },
+    ];
+    expect(getBudgetTip({ now, usage: { top_models }, budget: { ...knownBudget, raises: [] } })?.usageSummary).toEqual({
+      models: ["gpt"],
+      expensiveShare: 20,
+      raisesThisMonth: 0,
+    });
+  });
+
   it("tips at exactly 20 chat requests and 75 percent in agent mode", () => {
     expect(getBudgetTip({ now, usage: chat })?.category).toBe("ask-mode");
   });

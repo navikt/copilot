@@ -160,7 +160,8 @@ describe("Tilbakemelding", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Ja" }));
     expect(screen.getByText(/siste 30 dagene: Claude Opus/)).toBeVisible();
-    expect(screen.getByText(/Claude Fable\): 70 %/)).toBeVisible();
+    expect(screen.getByText("Andel bruk av dyre modeller: 70 %")).toBeVisible();
+    expect(screen.getByText(/Modeller som regnes som dyre:.*GPT-6\.2 Astra.*Claude Opus/)).toBeVisible();
     expect(screen.getByText("Gjennomførte påfyll denne måneden: 2")).toBeVisible();
     const checkbox = screen.getByRole("checkbox", { name: "Del dette sammendraget av bruken min" });
     expect(checkbox).not.toBeChecked();

@@ -179,7 +179,7 @@ function FeedbackForm({ page, item, variant, usageSummary }: TilbakemeldingProps
           />
           {preview && (
             <>
-              <FeedbackUsageSummaryView summary={preview} />
+              <FeedbackUsageSummaryView summary={preview} preview />
               <Checkbox
                 size="small"
                 checked={shareUsage}

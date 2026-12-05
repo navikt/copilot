@@ -22,7 +22,11 @@ beforeEach(() => {
       const month = path.split("=")[1];
       if (month === "2026-10") throw new Error("unavailable");
       if (month === "2026-12") {
-        return { month, rows: [{ page: "/nyheter", item: "", useful: 1, notUseful: 1, usefulPct: 50 }] };
+        return {
+          month,
+          oldestMonth: "2026-01",
+          rows: [{ page: "/nyheter", item: "", useful: 1, notUseful: 1, usefulPct: 50 }],
+        };
       }
       if (month === "2026-09") {
         return { month, rows: [{ page: "/nyheter", item: "", useful: 0, notUseful: 0, usefulPct: null }] };
@@ -99,12 +103,16 @@ it("shows zero counts and no share for a month with no answers", async () => {
   ).toEqual(["0", "0", "–"]);
 });
 
-it.each([{ month: "2026-13" }, { month: "2025-11" }, { month: ["2026-11", "2026-10"] }])(
+it.each([{ month: "2026-13" }, { month: "2025-12" }, { month: ["2026-11", "2026-10"] }])(
   "falls back to the current reporting month for %j",
   async (params) => {
     render(await FeedbackPage({ searchParams: Promise.resolve(params) }));
 
-    expect(screen.getByRole("combobox", { name: "Måned" })).toHaveValue("2026-12");
+    const picker = screen.getByRole("combobox", { name: "Måned" });
+    expect(picker).toHaveValue("2026-12");
+    const options = within(picker).getAllByRole("option");
+    expect(options).toHaveLength(12);
+    expect(options.at(-1)).toHaveValue("2026-01");
     expect(backendRequest).toHaveBeenCalledTimes(7);
   }
 );

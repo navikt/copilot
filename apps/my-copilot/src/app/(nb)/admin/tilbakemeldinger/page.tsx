@@ -25,6 +25,7 @@ const reportingMonth = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Oslo
 
 type MonthlyFeedback = {
   month: string;
+  oldestMonth?: string;
   rows: FeedbackRow[];
 };
 
@@ -53,7 +54,7 @@ async function readMonth(month: string, token: string) {
   const total = useful + notUseful;
   const share = total > 0 ? useful / total : null;
   const shareLabel = share === null ? "–" : formatShare(share);
-  return { rows, reactions, useful, notUseful, share, shareLabel };
+  return { rows, reactions, useful, notUseful, share, shareLabel, oldestMonth: reply.oldestMonth };
 }
 
 export default async function FeedbackPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
@@ -62,16 +63,18 @@ export default async function FeedbackPage({ searchParams }: { searchParams: Pro
   if (!token) return <ErrorState title={title} message="Tilbakemeldingene er ikke tilgjengelige nå" />;
 
   const months = [reportingMonth.format(new Date())];
-  while (months.length < 13) months.push(previousMonth(months[months.length - 1]));
+  while (months.length < 6) months.push(previousMonth(months[months.length - 1]));
+  const trendMonths = [...months];
+  const reports = new Map(trendMonths.map((month) => [month, readMonth(month, token).catch(() => null)]));
+  const oldestMonth = (await reports.get(months[0]))?.oldestMonth;
+  if (oldestMonth && /^20\d{2}-(0[1-9]|1[0-2])$/.test(oldestMonth)) {
+    while (months[months.length - 1] > oldestMonth) months.push(previousMonth(months[months.length - 1]));
+  }
   const params = await searchParams;
   const requested = params.month;
   const selected = typeof requested === "string" && months.includes(requested) ? requested : months[0];
-  const trendMonths = months.slice(0, 6);
-  const reports = new Map(
-    [...new Set([...trendMonths, selected])].map((month) => [month, readMonth(month, token).catch(() => null)])
-  );
   const [report, trend, details] = await Promise.all([
-    reports.get(selected),
+    reports.get(selected) ?? readMonth(selected, token).catch(() => null),
     Promise.all(trendMonths.reverse().map(async (month) => ({ month, report: await reports.get(month) }))),
     backendRequest<DetailRow[]>(`/api/v1/admin/feedback/entries?month=${selected}`, token, { cache: "no-store" })
       .then((rows) => (Array.isArray(rows) ? rows : null))

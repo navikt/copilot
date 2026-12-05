@@ -451,14 +451,15 @@ func TestAdminFeedbackCountsAndGate(t *testing.T) {
 	}
 
 	var resp struct {
-		Month string             `json:"month"`
-		Rows  []AdminFeedbackRow `json:"rows"`
+		Month       string             `json:"month"`
+		OldestMonth string             `json:"oldestMonth"`
+		Rows        []AdminFeedbackRow `json:"rows"`
 	}
 	if err := json.Unmarshal(recAdmin.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	if resp.Month != "2026-12" || len(resp.Rows) != 3 {
-		t.Fatalf("got month=%q rows=%+v, want 2026-12 with 3 rows", resp.Month, resp.Rows)
+	if resp.Month != "2026-12" || resp.OldestMonth != "2026-01" || len(resp.Rows) != 3 {
+		t.Fatalf("got month=%q oldestMonth=%q rows=%+v, want 2026-12 and 2026-01 with 3 rows", resp.Month, resp.OldestMonth, resp.Rows)
 	}
 
 	// Rows are sorted by (page, item): /min-side/budsjett comes before /retningslinjer.
