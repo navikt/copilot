@@ -2,11 +2,12 @@ import type { Metadata } from "next";
 import { BodyLong, BodyShort, Heading, Link, VStack } from "@navikt/ds-react";
 import { fill } from "@/app/(nb)/admin/undersokelser/likert-bar";
 import { PrintHeader } from "@/app/(nb)/admin/undersokelser/print-header";
+import { PeriodPicker, type SearchParams } from "@/components/admin/period-picker";
 import { Table, TableBody, TableDataCell, TableHeader, TableHeaderCell, TableRow } from "@/components/aksel-table";
 import ErrorState from "@/components/error-state";
 import { getUserToken, requireAdmin } from "@/lib/auth";
 import { formatDate } from "@/lib/format";
-import { loadRapport, parseRapportYear } from "@/lib/rapport-load";
+import { loadRapport, parseRapportYear, rapportYears } from "@/lib/rapport-load";
 import { monthName } from "@/lib/team-year";
 import { RAPPORT_SECTIONS } from "@/lib/rapport";
 import { ScrollRegion } from "@/components/scroll-region";
@@ -98,12 +99,13 @@ function DataTable({ rows }: { rows: Record<string, unknown>[] }) {
   );
 }
 
-export default async function RapportPage({ searchParams }: { searchParams: Promise<{ year?: string }> }) {
+export default async function RapportPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   await requireAdmin();
   const token = await getUserToken();
   if (!token) return <ErrorState message="Mangler innloggingstoken" />;
-  const year = parseRapportYear((await searchParams).year);
-  if (year == null) return <ErrorState message="Ugyldig år." />;
+  const params = await searchParams;
+  const thisYear = new Date().getUTCFullYear();
+  const year = (typeof params.year === "string" ? parseRapportYear(params.year) : null) ?? thisYear;
 
   let report;
   try {
@@ -127,6 +129,15 @@ export default async function RapportPage({ searchParams }: { searchParams: Prom
           <BodyShort>{periodLine}</BodyShort>
         </VStack>
         <VStack gap="space-8" className="print-hidden">
+          <PeriodPicker
+            action="/admin/kostnad/rapport"
+            name="year"
+            label="Rapportår"
+            value={String(year)}
+            options={rapportYears(thisYear).map((y) => ({ value: String(y), label: String(y) }))}
+            searchParams={params}
+            submitLabel="Vis rapport"
+          />
           <PrintButton />
           <Link href={`/api/admin-rapport?year=${year}`}>Last ned som JSON</Link>
         </VStack>

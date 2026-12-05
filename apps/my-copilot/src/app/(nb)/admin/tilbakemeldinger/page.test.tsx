@@ -79,6 +79,16 @@ it("shows hidden instead of zero for a month with no visible answers", async () 
   expect(summary.queryByText("0")).not.toBeInTheDocument();
 });
 
+it.each([{ month: "2026-13" }, { month: "2026-05" }, { month: ["2026-11", "2026-10"] }])(
+  "falls back to the current reporting month for %j",
+  async (params) => {
+    render(await FeedbackPage({ searchParams: Promise.resolve(params) }));
+
+    expect(screen.getByRole("combobox", { name: "Måned" })).toHaveValue("2026-12");
+    expect(backendRequest).toHaveBeenCalledTimes(6);
+  }
+);
+
 it("shows bare budget tips and handles malformed tip IDs with no variant", () => {
   render(
     <FeedbackTable

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { Alert, BodyShort, Button, Heading, HStack, Select } from "@navikt/ds-react";
+import { Alert, BodyShort, Heading } from "@navikt/ds-react";
+import { PeriodPicker, type SearchParams } from "@/components/admin/period-picker";
 import { StatCard } from "@/components/admin/stat-card";
 import { StatStrip } from "@/components/admin/stat-strip";
 import { ChartFigure } from "@/components/charts/chart-figure";
@@ -54,14 +55,15 @@ async function readMonth(month: string, token: string) {
   return { rows, useful, notUseful, share, hidden, shareLabel };
 }
 
-export default async function FeedbackPage({ searchParams }: { searchParams: Promise<{ month?: string | string[] }> }) {
+export default async function FeedbackPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   await requireAdmin();
   const token = await getUserToken();
   if (!token) return <ErrorState title={title} message="Tilbakemeldingene er ikke tilgjengelige nå" />;
 
   const months = [reportingMonth.format(new Date())];
   while (months.length < 6) months.push(previousMonth(months[months.length - 1]));
-  const { month: requested } = await searchParams;
+  const params = await searchParams;
+  const requested = params.month;
   const selected = typeof requested === "string" && months.includes(requested) ? requested : months[0];
   const reports = await Promise.all(months.map((month) => readMonth(month, token).catch(() => null)));
   const report = reports[months.indexOf(selected)];
@@ -80,20 +82,15 @@ export default async function FeedbackPage({ searchParams }: { searchParams: Pro
       source="Copilot-API-et teller anonyme ja- og nei-svar per måned, side og innhold. Rader med færre enn fem svar vises som «Skjult». Nøkkeltall og trend bygger bare på synlige rader."
     >
       <InsightSection id="kort-fortalt" title="Kort fortalt">
-        <form method="get" action="/admin/tilbakemeldinger">
-          <HStack gap="space-8" align="end">
-            <Select label="Måned" name="month" defaultValue={selected}>
-              {months.map((month) => (
-                <option key={month} value={month}>
-                  {monthLabel(month)}
-                </option>
-              ))}
-            </Select>
-            <Button type="submit" variant="secondary">
-              Vis måned
-            </Button>
-          </HStack>
-        </form>
+        <PeriodPicker
+          action="/admin/tilbakemeldinger"
+          name="month"
+          label="Måned"
+          value={selected}
+          options={months.map((month) => ({ value: month, label: monthLabel(month) }))}
+          searchParams={params}
+          submitLabel="Vis måned"
+        />
         {report ? (
           <>
             <BodyShort>Nøkkeltall for synlige rader i {monthLabel(selected)}.</BodyShort>

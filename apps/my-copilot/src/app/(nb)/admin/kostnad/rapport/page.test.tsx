@@ -10,13 +10,22 @@ vi.mock("@/lib/rapport-load", async (importOriginal) => ({
   loadRapport: vi.fn(),
 }));
 
-it.each([false, true])("shows tables only when the year has data (has data: %s)", async (hasData) => {
+it.each([
+  { requested: "2026", hasData: false, year: 2026 },
+  { requested: "2026", hasData: true, year: 2026 },
+  { requested: "2025", hasData: true, year: 2027 },
+  { requested: "ugyldig", hasData: true, year: 2027 },
+  { requested: ["2026", "2027"], hasData: true, year: 2027 },
+])("loads $year for year=$requested (has data: $hasData)", async ({ requested, hasData, year }) => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2027-01-01T00:00:00Z"));
+  vi.mocked(loadRapport).mockClear();
   vi.mocked(loadRapport).mockResolvedValueOnce(
     buildRapport({
-      year: 2026,
-      today: "2026-12-01",
+      year,
+      today: "2027-01-01",
       admin: {
-        year: 2026,
+        year,
         months: [],
         coverage: {
           membership_from: "",
@@ -27,14 +36,22 @@ it.each([false, true])("shows tables only when the year has data (has data: %s)"
           seats_from: "",
         },
       },
-      active: hasData ? [{ month: "2026-11", active_users: 12, billed: true }] : [],
+      active: hasData ? [{ month: `${year}-01`, active_users: 12, billed: true }] : [],
       breakdown: [],
       volume: [],
     })
   );
 
-  render(await RapportPage({ searchParams: Promise.resolve({ year: "2026" }) }));
+  render(await RapportPage({ searchParams: Promise.resolve({ year: requested }) }));
 
+  expect(loadRapport).toHaveBeenCalledExactlyOnceWith(year, "test-token");
+  expect(screen.getByRole("combobox", { name: "Rapportår" })).toHaveValue(String(year));
+  expect(screen.getByRole("link", { name: "Last ned som JSON" })).toHaveAttribute(
+    "href",
+    `/api/admin-rapport?year=${year}`
+  );
   expect(screen.getByRole("main")).toHaveClass("print-report");
   expect(screen.queryAllByRole("table")).toHaveLength(hasData ? 1 : 0);
 });
+
+afterEach(() => vi.useRealTimers());
