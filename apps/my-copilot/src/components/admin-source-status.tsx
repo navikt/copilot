@@ -9,18 +9,16 @@ export function AdminSourceStatus({ data }: { data?: AdminMonthlyOverview | null
 
   return (
     <>
-      {coverage?.gross_stale ? (
+      {coverage?.gross_stale && (
         <Alert variant="warning" size="small">
           Foreløpig forbruk er sist hentet for{" "}
           {coverage.last_gross_day ? formatDate(coverage.last_gross_day) : "ukjent dato"}, mer enn to døgn siden.
           Tallene for denne måneden kan være for lave.
         </Alert>
-      ) : (
-        <BodyShort size="small" textColor="subtle">
-          Siste dag med foreløpig forbruk: {coverage?.last_gross_day ? formatDate(coverage.last_gross_day) : "ukjent"}.
-        </BodyShort>
       )}
       <BodyShort size="small" textColor="subtle">
+        {!coverage?.gross_stale &&
+          `Siste dag med foreløpig forbruk: ${coverage?.last_gross_day ? formatDate(coverage.last_gross_day) : "ukjent"}. `}
         {loadedAt
           ? `Månedsdata for ${lastNet?.month} er innlest ${formatDate(loadedAt)}.`
           : "Innlesingsdato for månedsdata: ukjent."}{" "}

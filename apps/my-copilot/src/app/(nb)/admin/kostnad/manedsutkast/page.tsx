@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { BodyLong, BodyShort } from "@navikt/ds-react";
+import { BodyLong, BodyShort, Heading, VStack } from "@navikt/ds-react";
 import { InsightPage, InsightSection } from "@/components/insight-page";
 import ErrorState from "@/components/error-state";
 import { getUserToken, requireAdmin } from "@/lib/auth";
@@ -50,37 +50,60 @@ export default async function MonthlyOwnerDraftPage() {
       title={`Månedsutkast for Copilot, ${draft.month}`}
       description="Kun forhåndsvisning for administratorer av forrige kalendermåned i UTC. Ingenting sendes eller lagres."
       width="prose"
-      source="Kostnadene gjelder Copilot i Nav fra den eksisterende månedlige adminoversikten. Ferdig innsamling er ikke kontroll mot faktura. Bruksdata er separate observasjoner fra bruker- og reporapportene, ikke bekreftet komplette av faktureringsinnsamlingen."
+      collapseSource
+      source={
+        <VStack gap="space-8">
+          <BodyLong>
+            Kostnadene gjelder Copilot i Nav fra den eksisterende månedlige adminoversikten. Ferdig innsamling er ikke
+            kontroll mot faktura. Bruksdata er separate observasjoner fra bruker- og reporapportene, ikke bekreftet
+            komplette av faktureringsinnsamlingen.
+          </BodyLong>
+          {draft.ready && (
+            <>
+              <BodyLong>
+                Retensjon følger stabil bruker-ID på tvers av enterprise og organisasjon, ikke alle i Nav. M1, M3 og M6
+                gjelder ulike kohorter, ikke utviklingen for samme gruppe. Bare grupper med minst fem brukere og
+                avsluttet observasjonsmåned vises. Kohorter til og med oktober 2025 er utelatt fordi tidligere aktivitet
+                mangler. PR-tall utelater private repoer og måler ikke produktivitet. Endring vises ikke fordi likt
+                repo-utvalg ikke kan bekreftes.
+              </BodyLong>
+              <BodyLong>
+                Modellfordeling og modellendring er ikke tilgjengelige med bekreftet sammenlignbar månedsdekning.
+                Månedlige aktive brukere, lisensutnyttelse, tokens for hele Copilot og månedlig funksjonsfordeling
+                inngår ikke i grunnlaget.
+              </BodyLong>
+            </>
+          )}
+        </VStack>
+      }
     >
-      <InsightSection id="manedsutkast" title={draft.ready ? "Utkast til gjennomgang" : "Venter på innsamling"}>
+      <InsightSection id="kort-fortalt" title="Kort fortalt">
         {draft.ready ? (
           <>
-            <BodyShort>
+            <BodyLong>Utkastet oppsummerer kostnad og bruk av Copilot i Nav for {draft.month}.</BodyLong>
+            <BodyShort size="small" textColor="subtle">
               Innsamlet: {formatDate(draft.loadedAt!)}. Grunnlaget kan oppdateres ved ny innsamling.
             </BodyShort>
-            {draft.findings.map((finding) => (
-              <BodyLong key={finding}>{finding}</BodyLong>
-            ))}
-            <BodyLong>
-              Retensjon følger stabil bruker-ID på tvers av enterprise og organisasjon, ikke alle i Nav. M1, M3 og M6
-              gjelder ulike kohorter, ikke utviklingen for samme gruppe. Bare grupper med minst fem brukere og avsluttet
-              observasjonsmåned vises. Kohorter til og med oktober 2025 er utelatt fordi tidligere aktivitet mangler.
-              PR-tall utelater private repoer og måler ikke produktivitet. Endring vises ikke fordi likt repo-utvalg
-              ikke kan bekreftes.
-            </BodyLong>
-            <BodyLong>
-              Modellfordeling og modellendring er ikke tilgjengelige med bekreftet sammenlignbar månedsdekning.
-              Månedlige aktive brukere, lisensutnyttelse, tokens for hele Copilot og månedlig funksjonsfordeling inngår
-              ikke i grunnlaget.
-            </BodyLong>
           </>
         ) : (
-          <BodyLong>
-            Utkastet for {draft.month} venter på en eksplisitt ferdig innsamlet måned. En eldre ferdig måned erstatter
-            ikke denne måneden.
-          </BodyLong>
+          <>
+            <Heading id="manedsutkast" level="3" size="small">
+              Venter på innsamling
+            </Heading>
+            <BodyLong>
+              Utkastet for {draft.month} venter på en eksplisitt ferdig innsamlet måned. En eldre ferdig måned erstatter
+              ikke denne måneden.
+            </BodyLong>
+          </>
         )}
       </InsightSection>
+      {draft.ready && (
+        <InsightSection id="manedsutkast" title="Utkast til gjennomgang">
+          {draft.findings.map((finding) => (
+            <BodyLong key={finding}>{finding}</BodyLong>
+          ))}
+        </InsightSection>
+      )}
     </InsightPage>
   );
 }
