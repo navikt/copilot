@@ -115,6 +115,28 @@ test.beforeAll(async () => {
     if (req.url === "/api/v1/surveys/active") return json({ surveys: [] });
     if (req.url === "/api/v1/admin/surveys/q4-2026/results") return json(RESULTS);
     if (req.url?.startsWith("/api/v1/admin/surveys/compare")) return json(COMPARE);
+    // The compare page only accepts ids that the admin survey list knows (#3482).
+    if (req.url === "/api/v1/admin/surveys")
+      return json({
+        surveys: [
+          {
+            id: "q2-2026",
+            title: "Utviklerundersøkelsen våren 2026",
+            starts: "2026-03-24",
+            ends: "2026-04-30",
+            status: "stengt",
+            responses: 165,
+          },
+          {
+            id: "q4-2026",
+            title: "Utviklerundersøkelsen høsten 2026",
+            starts: "2026-10-13",
+            ends: "2026-10-27",
+            status: "stengt",
+            responses: 142,
+          },
+        ],
+      });
     if (req.url === "/defs/q4-2026.json")
       return json(JSON.parse(readFileSync("../copilot-survey/surveys/q4-2026.json", "utf8")));
     res.writeHead(404).end();
