@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/navikt/copilot/cli/nav-pilot/internal/domain"
+	"github.com/navikt/copilot/cli/nav-pilot/internal/testhome"
 )
 
 const pinnedAgent = "---\nname: grillmester\ndescription: griller\nmodel: GPT-6 Sol\n---\n\nGrill.\n"
@@ -168,11 +169,27 @@ func TestStagedOpenCodeReplacesRetiredAgentPinWithFileRef(t *testing.T) {
 	const original = "---\r\nmodel: 'github-copilot/gemini-4-argon' # pin\r\n---\r\n{file:./prompt.txt}\r\n"
 	mustWrite(t, path, original)
 
-	prepared, cleanup := prepareStagedOpenCodeAgent(staged, "grillmester")
-	t.Cleanup(cleanup)
-	spec := stagedOpenCodeSession(t, domain.ResolvedConfig{AskUser: true}, prepared)
-	dir := envValue(spec.env, "OPENCODE_CONFIG_DIR")
-	got, err := os.ReadFile(filepath.Join(dir, "agents", spec.openCodeAgent+".md"))
+	t.Cleanup(StubMCPPolicy(""))
+	versionCache.Clear()
+	t.Cleanup(versionCache.Clear)
+	bin := t.TempDir()
+	if err := testhome.WriteExec(filepath.Join(bin, "opencode"), "#!/bin/sh\necho 'opencode v2.0.24'\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := testhome.WriteExec(filepath.Join(bin, "cplt"), `#!/bin/sh
+if [ "$1" = --version ]; then
+    echo 'cplt 2026.10.22-172931-b37a8ab'
+    exit 0
+fi
+/bin/cp "$OPENCODE_CONFIG_DIR/agents/grillmester.md" "${0%/*}/launched-agent.md"
+`); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+"/bin:/usr/bin")
+	if err := LaunchOpenCodeStaged(domain.ResolvedConfig{Client: "opencode", AskUser: true, Source: t.TempDir()}, staged); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(bin, "launched-agent.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
