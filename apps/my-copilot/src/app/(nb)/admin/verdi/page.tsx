@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { cache } from "react";
-import { Alert, BodyShort, HGrid, VStack } from "@navikt/ds-react";
+import { Alert, BodyShort, VStack } from "@navikt/ds-react";
+import { StatStrip } from "@/components/admin/stat-strip";
 import { InsightPage, InsightSection } from "@/components/insight-page";
 import MetricCard from "@/components/metric-card";
 import { PlainTable } from "@/components/charts/chart-figure";
@@ -148,6 +149,7 @@ export default async function AdminVerdiPage() {
       description="Kostnad per resultat, kodeagent, kodegjennomgang, kontekstforhold og fordeling per team og repo."
       intro="Kostnadssiden viser hva Copilot koster. Her ser du hva vi får igjen i pull requests, kodegjennomgang og tokenforbruk, basert på tallene vi allerede samler inn. Grupper med færre enn fem aktive brukere eller færre enn fem pull requests vises ikke enkeltvis."
       updated={async () => updated}
+      collapseSource
       source={
         <>
           Kostnadstallene kommer fra <code>/admin/billing/monthly</code>, <code>/admin/billing/volume</code> og{" "}
@@ -167,7 +169,7 @@ export default async function AdminVerdiPage() {
           vises kodeagentkostnad per merget agent-PR og total netto kostnad delt på alle mergede pull requests.
         </BodyShort>
         {latestPR ? (
-          <HGrid columns={{ xs: 1, sm: 2, lg: 4 }} gap="space-16">
+          <StatStrip>
             <MetricCard
               value={fmtUsd(latestPR.usdPerMergedPR)}
               label="USD per merget PR (total)"
@@ -186,7 +188,7 @@ export default async function AdminVerdiPage() {
               helpTitle="Kostnad per merget kodeagent-PR"
               helpText="Månedens netto kostnad for Copilot Cloud Agent delt på pull requests opprettet av kodeagenten som ble merget."
             />
-          </HGrid>
+          </StatStrip>
         ) : (
           <BodyShort>Ingen månedlige PR- og kostnadstall ennå.</BodyShort>
         )}
@@ -222,7 +224,7 @@ export default async function AdminVerdiPage() {
           en PR, koster fortsatt kreditter, så kostnad per merget PR fanger opp både vellykkede og avbrutte kjøringer.
         </BodyShort>
         {latestPR ? (
-          <HGrid columns={{ xs: 1, sm: 2, lg: 4 }} gap="space-16">
+          <StatStrip>
             <MetricCard
               value={formatNumber(latestPR.prCreatedByCopilot)}
               label="PR-er opprettet av agent"
@@ -259,7 +261,7 @@ export default async function AdminVerdiPage() {
               helpTitle="USD per merget agent-PR"
               helpText="Månedens nettobeløp for Copilot Cloud Agent delt på antall mergede agent-PR-er."
             />
-          </HGrid>
+          </StatStrip>
         ) : (
           <BodyShort>Ingen data om kodeagenten ennå.</BodyShort>
         )}
@@ -297,7 +299,7 @@ export default async function AdminVerdiPage() {
           kobles til de samme gjennomgangene, så vi beregner ikke kostnad per gjennomgang eller forslag tatt i bruk.
         </BodyShort>
         {latestPR ? (
-          <HGrid columns={{ xs: 1, sm: 2, lg: 4 }} gap="space-16">
+          <StatStrip>
             <MetricCard
               value={formatNumber(latestPR.prReviewedByCopilot)}
               label="PR-er gjennomgått av Copilot"
@@ -323,7 +325,7 @@ export default async function AdminVerdiPage() {
               helpTitle="Modellkostnad kodegjennomgang"
               helpText="Fakturert nettobeløp for modellfamilien som brukes til kodegjennomgang i GitHub."
             />
-          </HGrid>
+          </StatStrip>
         ) : (
           <BodyShort>Ingen data om kodegjennomgang ennå.</BodyShort>
         )}
@@ -363,7 +365,7 @@ export default async function AdminVerdiPage() {
           <code>input</code>).
         </Alert>
         {latestToken ? (
-          <HGrid columns={{ xs: 1, sm: 2, lg: 4 }} gap="space-16">
+          <StatStrip>
             <MetricCard
               value={fmtRatio(latestToken.cliRatio)}
               label="Forhold inn:ut i CLI"
@@ -392,7 +394,7 @@ export default async function AdminVerdiPage() {
               helpTitle="Input-tokens i Copilot-appen"
               helpText="Samlet antall input-tokens i Copilot-appen denne måneden."
             />
-          </HGrid>
+          </StatStrip>
         ) : (
           <BodyShort>Ingen tokentall ennå.</BodyShort>
         )}
@@ -561,7 +563,7 @@ export default async function AdminVerdiPage() {
             Telleverk fra avsluttede <code>nav-pilot</code>-sesjoner og synkronisering siste syv dager (rapporteres bare
             når minst fem enheter bidrar).
           </BodyShort>
-          <HGrid columns={{ xs: 1, sm: 2, lg: 4 }} gap="space-16">
+          <StatStrip>
             <MetricCard
               value={formatNumber(telemetry.hook_runs_7d ?? 0)}
               label="Sikkerhetssjekker i sesjon"
@@ -590,7 +592,7 @@ export default async function AdminVerdiPage() {
               helpTitle="Oppdagede synk-oppdateringer"
               helpText="Antall oppdagede oppdateringer i nav-pilot sync siste syv dager (inkludert dry-run), samt antall planlagte erstatninger der lokale endringer lå i veien."
             />
-          </HGrid>
+          </StatStrip>
         </InsightSection>
       )}
 

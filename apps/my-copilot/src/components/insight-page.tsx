@@ -1,4 +1,4 @@
-import { BodyLong, BodyShort, Box, VStack } from "@navikt/ds-react";
+import { BodyLong, BodyShort, Box, ReadMore, VStack } from "@navikt/ds-react";
 import { Suspense, type ReactNode } from "react";
 import { formatDate } from "@/lib/format";
 import { LinkableHeading } from "@/components/linkable-heading";
@@ -36,6 +36,7 @@ export function InsightPage({
   updated,
   hourly = false,
   source,
+  collapseSource = false,
   width = "wide",
   className,
   printHeader,
@@ -53,8 +54,9 @@ export function InsightPage({
   updated?: () => Promise<string | null | undefined>;
   /** Adds «Tallene hentes på nytt hver time.» */
   hourly?: boolean;
-  /** Data view or endpoint and time window, or where the text comes from. Always shown. */
+  /** Data view or endpoint and time window, or where the text comes from. */
   source: ReactNode;
+  collapseSource?: boolean;
   /** «prose» narrows the content column for long reading text; the hero keeps its width. */
   width?: "prose" | "wide";
   /** Classes on <main>, e.g. a print shell. */
@@ -99,7 +101,13 @@ export function InsightPage({
             )}
             {children}
             <InsightSection id="kilde-og-metode" title="Kilde og metode">
-              <BodyLong as="div">{source}</BodyLong>
+              {collapseSource ? (
+                <ReadMore header="Mer om kilde og metode" variant="moderate">
+                  {source}
+                </ReadMore>
+              ) : (
+                <BodyLong as="div">{source}</BodyLong>
+              )}
             </InsightSection>
           </VStack>
         </Box>
