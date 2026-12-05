@@ -25,7 +25,7 @@ func TestBudgetAdminViews(t *testing.T) {
 	e.profile("ola")
 	e.profile("kari")
 	e.raise("ola", "k1")
-	e.raise("ola", "k2")
+	e.raiseAmount("ola", "k2", 300)
 	e.h.mode = "dry_run"
 	e.raise("kari", "k3")
 	e.h.mode = "on"
@@ -54,7 +54,7 @@ func TestBudgetAdminViews(t *testing.T) {
 	if strings.Contains(body, "HEMMELIG") {
 		t.Errorf("list must not carry free text: %s", body)
 	}
-	for _, want := range []string{`"appliedSumUsd":450`, `"appliedUsers":2`, `"dry_run":1`, `"expired":1`, `"failed":1`, `"pending":2`, `"total":7`, `"flag":"stuck"`, `"flag":"reconciling"`, `"hasFreeText":true`} {
+	for _, want := range []string{`"appliedSumUsd":600`, `"appliedUsers":2`, `"dry_run":1`, `"expired":1`, `"failed":1`, `"pending":2`, `"total":7`, `"flag":"stuck"`, `"flag":"reconciling"`, `"hasFreeText":true`, `"amountUsd":300`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("list lacks %s: %s", want, body)
 		}
@@ -77,8 +77,8 @@ func TestBudgetAdminViews(t *testing.T) {
 	if rec.Code != 200 || !strings.Contains(rec.Header().Get("Cache-Control"), "no-store") {
 		t.Fatalf("users: %d %s", rec.Code, body)
 	}
-	// ola: two applied. kari: one failed counts, dry_run does not.
-	for _, want := range []string{`{"githubLogin":"ola","budgetUsd":450,"raises":2,"raisesLeft":2,"adminOverride":false}`, `{"githubLogin":"kari","budgetUsd":300,"raises":1,"raisesLeft":3,"adminOverride":false}`} {
+	// Ola added 450 over two attempts. Kari has a failed attempt but added nothing.
+	for _, want := range []string{`{"githubLogin":"ola","budgetUsd":600,"raises":2,"raisesLeft":1,"adminOverride":false}`, `{"githubLogin":"kari","budgetUsd":150,"raises":1,"raisesLeft":4,"adminOverride":false}`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("users lacks %s: %s", want, body)
 		}

@@ -22,6 +22,7 @@ const (
 
 // BudgetEntry represents a single entry from the enterprise billing budgets API.
 type BudgetEntry struct {
+	User             string   `json:"user"`
 	BudgetScope      string   `json:"budget_scope"`
 	BudgetProductSKU string   `json:"budget_product_sku"`
 	BudgetEntityName string   `json:"budget_entity_name"`
@@ -36,12 +37,14 @@ type budgetListResponse struct {
 
 // effectiveBudget is returned by the budgets API when filtered by ?user={username}.
 type effectiveBudget struct {
+	User           string   `json:"user"`
 	ID             string   `json:"id"`
 	BudgetAmount   *float64 `json:"budget_amount"`
 	ConsumedAmount *float64 `json:"consumed_amount"`
 }
 
 type userBudgetResponse struct {
+	User            string           `json:"user"`
 	Budgets         []BudgetEntry    `json:"budgets"`
 	EffectiveBudget *effectiveBudget `json:"effective_budget"`
 }
@@ -261,6 +264,15 @@ func (c *BudgetClient) getUserBudget(ctx context.Context, username string) (*Use
 	var result userBudgetResponse
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&result); err != nil {
 		return nil, fmt.Errorf("decode user budget: %w", err)
+	}
+
+	if !matchesBudgetLogin(result.User, username) || (result.EffectiveBudget != nil && result.EffectiveBudget.User != "" && !matchesBudgetLogin(result.EffectiveBudget.User, username)) {
+		return nil, errBudgetLoginMismatch
+	}
+	for _, budget := range result.Budgets {
+		if budget.User != "" && !matchesBudgetLogin(budget.User, username) {
+			return nil, errBudgetLoginMismatch
+		}
 	}
 
 	if result.EffectiveBudget == nil {

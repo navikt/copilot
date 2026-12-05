@@ -236,8 +236,7 @@ type adminUserView struct {
 }
 
 // handleAdminUsers: GET /api/v1/admin/budget/users?month=. People with a
-// raise in the month. Budget and cap are counted as reserve does: pending,
-// applied and failed count; dry_run and expired do not. No consumption.
+// raise in the month. Count attempts separately from recorded increases.
 func (h *BudgetRaiseHandlers) handleAdminUsers(w http.ResponseWriter, r *http.Request) {
 	month, ok := h.adminMonth(r)
 	if !ok {
@@ -251,6 +250,7 @@ func (h *BudgetRaiseHandlers) handleAdminUsers(w http.ResponseWriter, r *http.Re
 	}
 	rows, err := pool.Query(r.Context(), `SELECT github_login,
 		count(*) FILTER (WHERE status IN ('pending', 'applied', 'failed')),
+		COALESCE(sum(amount_usd) FILTER (WHERE status = 'applied'), 0),
 		bool_or(admin_override AND status IN ('pending', 'applied', 'failed'))
 		FROM budget_raises WHERE month = $1::date AND status <> 'dry_run'
 		GROUP BY github_login ORDER BY github_login`, month)
@@ -262,12 +262,13 @@ func (h *BudgetRaiseHandlers) handleAdminUsers(w http.ResponseWriter, r *http.Re
 	out := []adminUserView{}
 	for rows.Next() {
 		var v adminUserView
-		if err := rows.Scan(&v.GitHubLogin, &v.Raises, &v.AdminOverride); err != nil {
+		var addedUSD int
+		if err := rows.Scan(&v.GitHubLogin, &v.Raises, &addedUSD, &v.AdminOverride); err != nil {
 			dbUnavailable(w, err)
 			return
 		}
-		v.BudgetUSD = h.defaultUSD + budgetStepUSD*v.Raises
-		v.RaisesLeft = max(0, (budgetCapUSD-v.BudgetUSD)/budgetStepUSD)
+		v.BudgetUSD = h.defaultUSD + addedUSD
+		v.RaisesLeft = h.policy.remainingRaises(v.BudgetUSD)
 		out = append(out, v)
 	}
 	if err := rows.Err(); err != nil {

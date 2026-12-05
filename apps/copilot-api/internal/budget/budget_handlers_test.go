@@ -50,6 +50,31 @@ func TestBudgetHandlersHandleGetBudget(t *testing.T) {
 	})
 }
 
+func TestBudgetSummaryRejectsWrongLogin(t *testing.T) {
+	for _, tt := range []struct{ name, billing string }{
+		{"response", `{"user":"kari","effective_budget":{"budget_amount":300,"consumed_amount":50}}`},
+		{"effective budget", `{"user":"ola","effective_budget":{"user":"kari","budget_amount":300,"consumed_amount":50}}`},
+		{"budget entry", `{"user":"ola","effective_budget":{"budget_amount":300,"consumed_amount":50},"budgets":[{"user":"kari"}]}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			client := NewBudgetClient(staticToken("test-token"), "nav")
+			client.httpClient = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(tt.billing))}, nil
+			})}
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/copilot/budget", nil)
+			req = req.WithContext(context.WithValue(req.Context(), auth.ResolvedIdentityContextKey, &auth.ResolvedIdentity{GitHubUsername: "ola"}))
+			rec := httptest.NewRecorder()
+			NewBudgetHandlers(client, nil).HandleGetBudget(rec, req)
+			if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), `/errors/budget_error"`) {
+				t.Fatalf("expected budget_error, got %d %s", rec.Code, rec.Body)
+			}
+			if strings.Contains(rec.Body.String(), `"budgetAmount"`) || strings.Contains(rec.Body.String(), `"consumedAmount"`) {
+				t.Fatalf("error response exposed budget amounts: %s", rec.Body)
+			}
+		})
+	}
+}
+
 func TestBudgetSummaryUnknownAndZeroAmounts(t *testing.T) {
 	for _, tt := range []struct{ name, billing, budgetKnown, consumedKnown string }{
 		{"missing", `{}`, `false`, `false`},
@@ -61,7 +86,7 @@ func TestBudgetSummaryUnknownAndZeroAmounts(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			client := NewBudgetClient(staticToken("test-token"), "nav")
 			client.httpClient = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
-				body := `{"effective_budget":` + tt.billing + `}`
+				body := `{"user":"OLA","effective_budget":` + tt.billing + `}`
 				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
 			})}
 			req := httptest.NewRequest(http.MethodGet, "/api/v1/copilot/budget", nil)

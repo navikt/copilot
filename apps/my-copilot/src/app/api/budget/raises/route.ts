@@ -11,8 +11,8 @@ export async function POST(request: Request) {
   const key = request.headers.get("Idempotency-Key");
   if (!key) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
-  // The amount is never sent: the server decides it (F4).
   const raise = {
+    amountUsd: body.amountUsd,
     category: body.category,
     teamId: body.teamId || undefined,
     expectedValue: body.expectedValue,
