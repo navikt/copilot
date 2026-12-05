@@ -104,20 +104,21 @@ describe("AdminBudgetOverview", () => {
   });
 
   it.each([
-    ["gross", "Brukt så langt"],
-    ["forecast", "Anslag ved månedsslutt"],
-    ["pressure", "Nær grensen"],
-  ] as const)("shows an error only in the affected cell (%s)", (key, name) => {
-    render(<AdminBudgetOverview {...props} {...{ [key]: null }} />);
-    expect(screen.getAllByText("Ikke tilgjengelig")).toHaveLength(1);
-    expect(within(screen.getByRole("region", { name })).getByText("Ikke tilgjengelig")).toBeInTheDocument();
+    ["gross", "Brukt så langt", "forbruk hittil"],
+    ["forecast", "Anslag ved månedsslutt", "anslag ved månedsslutt"],
+    ["pressure", "Nær grensen", "tall for budsjettgrensen"],
+  ] as const)("shows an unknown value only in the affected cell (%s)", (key, name, source) => {
+    render(<AdminBudgetOverview {...props} {...{ [key]: undefined }} />);
+    expect(screen.getByRole("alert")).toHaveTextContent(`Vi fikk ikke hentet ${source}.`);
+    expect(screen.getAllByText("Ukjent")).toHaveLength(1);
+    expect(within(screen.getByRole("region", { name })).getByText("Ukjent")).toBeVisible();
   });
 
   it("shows suppressed counts, an estimate, and insufficient forecast data", () => {
     render(
       <AdminBudgetOverview
         {...props}
-        forecast={undefined}
+        forecast={null}
         pressure={{ ...props.pressure, total: null, near: null, atOrOver: null, estimated: true }}
         summary={{ ...props.summary, byStatus: { failed: 0 } }}
       />
@@ -187,13 +188,13 @@ describe("AdminBudget", () => {
       "/api/admin/budget/users": [502, {}],
     });
     render(<AdminBudget />);
-    await waitFor(() => expect(screen.getAllByText(/Vi får ikke hentet påfyllene nå/)).toHaveLength(2));
+    expect(await screen.findByText("Kunne ikke hente påfyll eller personer med påfyll.")).toBeVisible();
   });
 
   it("shows nothing when the route answers 404 to a non-admin", async () => {
     mockApi({ "/api/admin/budget/raises": [404, { error: "not_found" }], "/api/admin/budget/users": [404, {}] });
     render(<AdminBudget />);
-    await waitFor(() => expect(screen.getAllByText(/Vi får ikke hentet påfyllene nå/)).toHaveLength(2));
+    expect(await screen.findByText("Kunne ikke hente påfyll eller personer med påfyll.")).toBeVisible();
     expect(screen.queryByText("testbruker")).toBeNull();
   });
 

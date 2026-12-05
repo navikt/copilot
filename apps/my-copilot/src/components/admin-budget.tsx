@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  Alert,
   BodyShort,
   Button,
   Detail,
@@ -17,6 +16,8 @@ import {
   VStack,
 } from "@navikt/ds-react";
 import { useEffect, useState } from "react";
+import { AdminBudgetOverview } from "./admin-budget-overview";
+import { MissingDataAlert, MissingDataNote } from "@/components/admin/missing-data-alert";
 import {
   type Loaded,
   label,
@@ -83,13 +84,9 @@ export function recentMonths(now = new Date()): string[] {
   });
 }
 
-function LoadError() {
-  return <Alert variant="error">Vi får ikke hentet påfyllene nå. Prøv igjen om litt.</Alert>;
-}
-
 type FreeText = { text: string | null } | { error: true } | "loading";
 
-export function AdminBudget() {
+export function AdminBudget({ overview }: { overview?: Parameters<typeof AdminBudgetOverview>[0] }) {
   const months = recentMonths();
   const [month, setMonth] = useState(months[0]);
   const [status, setStatus] = useState("");
@@ -111,6 +108,12 @@ export function AdminBudget() {
   const usersUrl = `/api/admin/budget/users?month=${month}`;
   const raises = raisesRes?.url === raisesUrl ? raisesRes.res : undefined;
   const users = usersRes?.url === usersUrl ? usersRes.res : undefined;
+  const raisesFailed = raises && "error" in raises;
+  const usersFailed = users && "error" in users;
+
+  const missingTables = [raisesFailed ? "påfyllstabellen" : null, usersFailed ? "personer med påfyll" : null].filter(
+    (source) => source !== null
+  );
 
   useEffect(() => {
     const value = login.trim();
@@ -147,6 +150,11 @@ export function AdminBudget() {
 
   return (
     <VStack gap="space-32">
+      {overview ? (
+        <AdminBudgetOverview {...overview} missingTables={missingTables} />
+      ) : (
+        <MissingDataAlert sources={missingTables} />
+      )}
       <HStack gap="space-16" align="end" wrap>
         <Select label="Måned" value={month} onChange={(e) => filter(setMonth)(e.target.value)}>
           {months.map((m) => (
@@ -175,48 +183,60 @@ export function AdminBudget() {
         <TextField label="Team" value={team} onChange={(e) => filter(setTeam)(e.target.value)} />
       </HStack>
 
+      {(raisesFailed || usersFailed) && (
+        <MissingDataNote
+          message={
+            raisesFailed && usersFailed
+              ? "Kunne ikke hente påfyll eller personer med påfyll."
+              : raisesFailed
+                ? "Kunne ikke hente påfyll."
+                : "Kunne ikke hente personer med påfyll."
+          }
+        />
+      )}
+
       <RaisesSection key={raisesUrl} raises={raises} page={page} onPage={setPage} />
 
-      <VStack as="section" gap="space-16" aria-labelledby="personer">
-        <Heading id="personer" level="2" size="medium">
-          Personer med påfyll
-        </Heading>
-        {!users ? (
-          <Skeleton variant="rectangle" height="6rem" />
-        ) : "error" in users ? (
-          <LoadError />
-        ) : users.data.users.length === 0 ? (
-          <BodyShort>Ingen har fylt på denne måneden.</BodyShort>
-        ) : (
-          <Table size="small">
-            <Table.Header>
-              <Table.Row>
-                <Table.HeaderCell scope="col">GitHub-bruker</Table.HeaderCell>
-                <Table.HeaderCell scope="col">Budsjett</Table.HeaderCell>
-                <Table.HeaderCell scope="col">Påfyll</Table.HeaderCell>
-                <Table.HeaderCell scope="col">Påfyll igjen</Table.HeaderCell>
-              </Table.Row>
-            </Table.Header>
-            <Table.Body>
-              {users.data.users.map((u) => (
-                <Table.Row key={u.githubLogin}>
-                  <Table.DataCell>
-                    {u.githubLogin}{" "}
-                    {u.adminOverride && (
-                      <Tag size="xsmall" variant="neutral">
-                        Satt av admin
-                      </Tag>
-                    )}
-                  </Table.DataCell>
-                  <Table.DataCell>{usd(u.budgetUsd)}</Table.DataCell>
-                  <Table.DataCell>{u.raises}</Table.DataCell>
-                  <Table.DataCell>{u.raisesLeft}</Table.DataCell>
+      {(!users || "data" in users) && (
+        <VStack as="section" gap="space-16" aria-labelledby="personer">
+          <Heading id="personer" level="2" size="medium">
+            Personer med påfyll
+          </Heading>
+          {!users ? (
+            <Skeleton variant="rectangle" height="6rem" />
+          ) : users.data.users.length === 0 ? (
+            <BodyShort>Ingen har fylt på denne måneden.</BodyShort>
+          ) : (
+            <Table size="small">
+              <Table.Header>
+                <Table.Row>
+                  <Table.HeaderCell scope="col">GitHub-bruker</Table.HeaderCell>
+                  <Table.HeaderCell scope="col">Budsjett</Table.HeaderCell>
+                  <Table.HeaderCell scope="col">Påfyll</Table.HeaderCell>
+                  <Table.HeaderCell scope="col">Påfyll igjen</Table.HeaderCell>
                 </Table.Row>
-              ))}
-            </Table.Body>
-          </Table>
-        )}
-      </VStack>
+              </Table.Header>
+              <Table.Body>
+                {users.data.users.map((u) => (
+                  <Table.Row key={u.githubLogin}>
+                    <Table.DataCell>
+                      {u.githubLogin}{" "}
+                      {u.adminOverride && (
+                        <Tag size="xsmall" variant="neutral">
+                          Satt av admin
+                        </Tag>
+                      )}
+                    </Table.DataCell>
+                    <Table.DataCell>{usd(u.budgetUsd)}</Table.DataCell>
+                    <Table.DataCell>{u.raises}</Table.DataCell>
+                    <Table.DataCell>{u.raisesLeft}</Table.DataCell>
+                  </Table.Row>
+                ))}
+              </Table.Body>
+            </Table>
+          )}
+        </VStack>
+      )}
     </VStack>
   );
 }
@@ -252,7 +272,7 @@ function RaisesSection({
       </VStack>
     );
   }
-  if ("error" in raises) return <LoadError />;
+  if ("error" in raises) return null;
   const { raises: rows, total, pageSize } = raises.data;
   const freeTextLabels = new Map<string, number>();
   return (

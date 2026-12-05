@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import { vi } from "vitest";
 import { requestAdminBudget } from "@/app/api/admin/budget/proxy";
 import { getUserToken, requireAdmin } from "@/lib/auth";
@@ -8,7 +8,6 @@ import AdminBudgetPage from "./page";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/admin/budsjett" }));
 vi.mock("@/app/api/admin/budget/proxy", () => ({ requestAdminBudget: vi.fn() }));
-vi.mock("@/components/admin-budget", () => ({ AdminBudget: () => null }));
 vi.mock("@/lib/auth", () => ({ requireAdmin: vi.fn(), getUserToken: vi.fn() }));
 vi.mock("@/lib/backend-api", () => ({ backendRequest: vi.fn() }));
 vi.mock("@/lib/cached-bigquery", () => ({ getAdminMonthlyOverview: vi.fn(), getCostForecast: vi.fn() }));
@@ -16,9 +15,16 @@ vi.mock("@/lib/cached-bigquery", () => ({ getAdminMonthlyOverview: vi.fn(), getC
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(getUserToken).mockResolvedValue("test-token");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json({ raises: [], users: [], total: 0, pageSize: 20 }))
+  );
 });
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 it("does not run any loader when requireAdmin rejects", async () => {
   const denied = new Error("not found");
@@ -31,7 +37,7 @@ it("does not run any loader when requireAdmin rejects", async () => {
   }
 });
 
-it("uses January for every overview loader after Oslo midnight on New Year's Day", async () => {
+it("uses January after Oslo midnight and shows warnings when every overview loader rejects", async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-12-31T23:30:00Z"));
   const unavailable = new Error("no January data yet");
@@ -39,8 +45,9 @@ it("uses January for every overview loader after Oslo midnight on New Year's Day
   vi.mocked(getCostForecast).mockRejectedValueOnce(unavailable);
   vi.mocked(backendRequest).mockRejectedValueOnce(unavailable);
   vi.mocked(requestAdminBudget).mockRejectedValueOnce(unavailable);
+  vi.mocked(fetch).mockImplementation(async () => Response.json({}, { status: 500 }));
 
-  render(await AdminBudgetPage());
+  const { container } = await act(async () => render(await AdminBudgetPage()));
 
   expect(getAdminMonthlyOverview).toHaveBeenCalledExactlyOnceWith(2027, "test-token", "2027-01");
   expect(getCostForecast).toHaveBeenCalledExactlyOnceWith("test-token", "2027-01");
@@ -52,10 +59,56 @@ it("uses January for every overview loader after Oslo midnight on New Year's Day
   expect(requestAdminBudget).toHaveBeenCalledExactlyOnceWith("/raises?month=2027-01", "test-token");
   expect(screen.getAllByRole("heading", { level: 2 })[0]).toHaveTextContent("Kort fortalt");
   expect(screen.getByRole("button", { name: "Mer om kilde og metode" })).toHaveAttribute("aria-expanded", "false");
-  expect(screen.getByText(/^Påfyll i januar 2027:/)).toBeInTheDocument();
+  for (const name of ["Brukt så langt", "Anslag ved månedsslutt", "Nær grensen"]) {
+    const card = within(screen.getByRole("region", { name }));
+    expect(card.getByText("Ukjent")).toBeVisible();
+    expect(card.getByText("Kunne ikke hentes")).toBeVisible();
+  }
+  expect(screen.getAllByRole("alert")).toHaveLength(1);
+  expect(container.querySelectorAll(".aksel-alert")).toHaveLength(1);
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Vi fikk ikke hentet forbruk hittil, anslag ved månedsslutt, tall for budsjettgrensen, påfyll i måneden, påfyllstabellen og personer med påfyll."
+  );
+  expect(screen.queryByText("Ikke tilgjengelig")).not.toBeInTheDocument();
+  expect(screen.queryByText("Ikke nok data ennå")).not.toBeInTheDocument();
+  expect(screen.getByText("Kunne ikke hente summen for påfyll i måneden.")).toBeVisible();
+  expect(screen.queryByText(/^Påfyll i januar 2027:/)).not.toBeInTheDocument();
+  expect(screen.getByText("Kunne ikke hente påfyll eller personer med påfyll.")).toBeVisible();
+  expect(screen.queryByText("Ingen har fylt på denne måneden.")).not.toBeInTheDocument();
+  expect(screen.queryByText("Ingen påfyll passer med valgene.")).not.toBeInTheDocument();
 });
 
-it("shows the new month's figures just after Oslo midnight while UTC is still in December", async () => {
+it("keeps the empty forecast message when the forecast request succeeds without models", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2027-01-01T12:00:00Z"));
+  const unavailable = new Error("unavailable");
+  vi.mocked(getAdminMonthlyOverview).mockRejectedValueOnce(unavailable);
+  vi.mocked(backendRequest).mockRejectedValueOnce(unavailable);
+  vi.mocked(requestAdminBudget).mockRejectedValueOnce(unavailable);
+  vi.mocked(getCostForecast).mockResolvedValueOnce({
+    month: "2027-01",
+    days_elapsed: 1,
+    days_in_month: 31,
+    allowance_used_up: false,
+    net_to_date_usd: 0,
+    budget_status: "missing",
+    models: [],
+  });
+
+  await act(async () => render(await AdminBudgetPage()));
+
+  const forecast = within(screen.getByRole("region", { name: "Anslag ved månedsslutt" }));
+  expect(forecast.getByText("Ikke nok data ennå")).toBeVisible();
+  expect(screen.getByText(/^Tallgrunnlaget er ufullstendig\./)).not.toHaveTextContent("anslag ved månedsslutt");
+});
+
+it.each([false, true])("shows January figures after Oslo midnight (users table fails: %s)", async (usersFail) => {
+  if (usersFail)
+    vi.mocked(fetch).mockImplementation(async (url) =>
+      String(url).startsWith("/api/admin/budget/users")
+        ? Response.json({}, { status: 500 })
+        : Response.json({ raises: [], total: 0, pageSize: 20 })
+    );
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-12-31T23:05:00Z"));
   const month = "2027-01";
@@ -139,8 +192,13 @@ it("shows the new month's figures just after Oslo midnight while UTC is still in
     total: 0,
   });
 
-  render(await AdminBudgetPage());
+  await act(async () => render(await AdminBudgetPage()));
 
+  if (usersFail) {
+    expect(screen.getByRole("alert")).toHaveTextContent("Vi fikk ikke hentet personer med påfyll.");
+  } else {
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  }
   expect(screen.getByText("125 USD")).toBeInTheDocument();
   expect(screen.getByText("250 USD")).toBeInTheDocument();
   expect(screen.getByText(/50\s% av anslaget/)).toBeInTheDocument();

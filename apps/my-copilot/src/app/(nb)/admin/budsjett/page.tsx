@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { BodyLong } from "@navikt/ds-react";
 import { AdminBudget, type AdminRaises } from "@/components/admin-budget";
-import { AdminBudgetOverview, type BudgetPressure } from "@/components/admin-budget-overview";
+import type { BudgetPressure } from "@/components/admin-budget-overview";
 import { InsightPage, InsightSection } from "@/components/insight-page";
 import { getUserToken, requireAdmin } from "@/lib/auth";
 import { backendRequest } from "@/lib/backend-api";
@@ -24,14 +24,14 @@ export default async function AdminBudgetPage() {
   const month = reportingMonth.format(new Date());
   const [monthly, forecast, pressure, raises] = token
     ? await Promise.all([
-        getAdminMonthlyOverview(Number(month.slice(0, 4)), token, month).catch(() => null),
-        getCostForecast(token, month).catch(() => null),
+        getAdminMonthlyOverview(Number(month.slice(0, 4)), token, month).catch(() => undefined),
+        getCostForecast(token, month).catch(() => undefined),
         backendRequest<BudgetPressure>(`/api/v1/admin/billing/budget-pressure?month=${month}`, token, {
           cache: "no-store",
-        }).catch(() => null),
-        requestAdminBudget<AdminRaises>(`/raises?month=${month}`, token).catch(() => null),
+        }).catch(() => undefined),
+        requestAdminBudget<AdminRaises>(`/raises?month=${month}`, token).catch(() => undefined),
       ])
-    : [null, null, null, null];
+    : [undefined, undefined, undefined, undefined];
   const current = monthly?.months.find((m) => m.month === month && m.basis === "gross");
   return (
     <InsightPage
@@ -43,14 +43,15 @@ export default async function AdminBudgetPage() {
       <InsightSection id="kort-fortalt" title="Kort fortalt">
         <BodyLong>Her ser du forbruk hittil, hvor mange som nærmer seg budsjettgrensen, og påfyll per person.</BodyLong>
       </InsightSection>
-      <AdminBudgetOverview
-        month={month}
-        gross={current?.gross_usd ?? null}
-        forecast={forecast?.month === month ? headlineForecast(forecast) : null}
-        pressure={pressure}
-        summary={raises?.summary ?? null}
+      <AdminBudget
+        overview={{
+          month,
+          gross: monthly ? (current?.gross_usd ?? null) : undefined,
+          forecast: forecast?.month === month ? (headlineForecast(forecast) ?? null) : undefined,
+          pressure,
+          summary: raises?.summary,
+        }}
       />
-      <AdminBudget />
     </InsightPage>
   );
 }
