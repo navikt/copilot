@@ -44,3 +44,5 @@ Hvis kilde eller validering for tilhørighet skal endres:
 ## Personvern
 
 Datagrunnlag, formål og lagringstid står i `copilot-intern` under `underlag/datainnsamling.md` §2b. Eiers beslutning er at profilen er frivillig: brukeren velger selv om rolle og team skal oppgis. Tabellen lagrer kun GitHub-brukernavn, ikke NAVident eller e-post, og produktområde skal aldri lagres per person (Planlagt (#3225)).
+
+Administratorer ser budsjettpåfyll per navngitt person på `/admin/budsjett` for å drifte ordningen og hjelpe brukerne. Siden slår opp navnet når den vises og bruker det i stedet for GitHub-brukernavnet, som på [fleet-sidene](https://github.com/navikt/copilot/pull/3280). Budsjettdatabasen lagrer ikke NAVident. Opplysningene brukes aldri til å vurdere enkeltpersoners prestasjoner eller i personalsaker.
