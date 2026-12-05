@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { vi } from "vitest";
 import { getUserToken, requireAdmin } from "@/lib/auth";
 import { backendRequest } from "@/lib/backend-api";
@@ -9,12 +9,17 @@ vi.mock("@/lib/auth", () => ({ requireAdmin: vi.fn(), getUserToken: vi.fn() }));
 vi.mock("@/lib/backend-api", () => ({ backendRequest: vi.fn() }));
 
 const page = (month?: string) => AdminBudgetPage({ searchParams: Promise.resolve({ month }) });
+const monthlyDetails = () =>
+  within(screen.getByRole("region", { name: "Forbruk og anslag for måneden" })).getByRole("button", {
+    name: "Vis mer",
+  });
 
 beforeEach(() => {
   vi.resetAllMocks();
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-12-31T23:30:00Z"));
   vi.mocked(getUserToken).mockResolvedValue("test-token");
+  vi.mocked(backendRequest).mockRejectedValue(new Error("unavailable"));
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
@@ -41,19 +46,41 @@ it.each([
   ["2026-12", "2026-12"],
   ["2027-13", "2027-01"],
 ])("uses the selected month or the current Oslo month (%s)", async (requested, month) => {
-  vi.mocked(backendRequest).mockResolvedValueOnce({ asOf: `${month}-01`, atOrOver: 7, estimated: false });
+  vi.mocked(backendRequest).mockImplementation(async (path) => {
+    if (path.includes("/monthly?")) return { months: [{ month, basis: "gross", gross_usd: 125 }] };
+    if (path.includes("/cost-forecast?")) {
+      return { month, headline_model: "per_user", models: [{ model: "per_user", gross_mid_usd: 250 }] };
+    }
+    return { asOf: `${month}-01`, total: 45, near: 12, atOrOver: 7, estimated: false };
+  });
   await act(async () => render(await page(requested)));
-  expect(backendRequest).toHaveBeenCalledExactlyOnceWith(
-    `/api/v1/admin/billing/budget-pressure?month=${month}`,
-    "test-token",
-    { cache: "no-store" }
+  expect(backendRequest).toHaveBeenCalledWith(
+    `/api/v1/admin/billing/monthly?year=${month.slice(0, 4)}&month=${month}`,
+    "test-token"
   );
+  expect(backendRequest).toHaveBeenCalledWith(`/api/v1/admin/billing/cost-forecast?month=${month}`, "test-token");
+  expect(backendRequest).toHaveBeenCalledWith(`/api/v1/admin/billing/budget-pressure?month=${month}`, "test-token", {
+    cache: "no-store",
+  });
   expect(screen.getByLabelText("Måned")).toHaveValue(month);
-  expect(within(screen.getByRole("region", { name: "Har brukt opp budsjettet" })).getByText("7")).toBeVisible();
+  const limit = within(screen.getByRole("region", { name: "Har brukt opp budsjettet" }));
+  expect(limit.getByText("7")).toBeVisible();
+  expect(limit.getByText("Fra 80 % til under 100 %: 12 av 45 med budsjett.")).toBeVisible();
+
+  expect(monthlyDetails()).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(monthlyDetails());
+  const gross = within(screen.getByRole("region", { name: "Brukt så langt" }));
+  expect(gross.getByText("125 USD")).toBeVisible();
+  expect(gross.getByText("50 % av anslaget")).toBeVisible();
+  const forecast = within(screen.getByRole("region", { name: "Anslag ved månedsslutt" }));
+  expect(forecast.getByText("250 USD")).toBeVisible();
+  expect(forecast.getByText("Anslag (per bruker, med grenser).")).toBeVisible();
+  const decemberNote = forecast.queryByText("Anslaget er usikkert i julen.");
+  if (month.endsWith("-12")) expect(decemberNote).toBeVisible();
+  else expect(decemberNote).not.toBeInTheDocument();
 });
 
-it("shows one alert and unknown cards when both sources fail", async () => {
-  vi.mocked(backendRequest).mockRejectedValueOnce(new Error("unavailable"));
+it("shows one alert and unknown cards when the sources fail", async () => {
   vi.mocked(fetch).mockResolvedValueOnce(Response.json({}, { status: 500 }));
   await act(async () => render(await page()));
 
@@ -65,6 +92,10 @@ it("shows one alert and unknown cards when both sources fail", async () => {
   expect(screen.getAllByRole("alert")).toHaveLength(1);
   expect(screen.getByRole("alert")).toHaveTextContent("Vi fikk ikke hentet påfyll og tall for budsjettgrensen.");
   expect(screen.queryByText("Ingen påfyll passer med valgene.")).not.toBeInTheDocument();
+  fireEvent.click(monthlyDetails());
+  for (const name of ["Brukt så langt", "Anslag ved månedsslutt"]) {
+    expect(within(screen.getByRole("region", { name })).getByText("Ukjent")).toBeVisible();
+  }
 });
 
 it.each([
@@ -72,7 +103,10 @@ it.each([
   [0, null, "Ukjent"],
   [0, "2027-01-01", "0"],
 ])("distinguishes suppressed counts, missing data, and a known zero (%s, %s)", async (atOrOver, asOf, value) => {
-  vi.mocked(backendRequest).mockResolvedValueOnce({ asOf, atOrOver, estimated: false });
+  vi.mocked(backendRequest).mockImplementation(async (path) => {
+    if (path.includes("/budget-pressure?")) return { asOf, atOrOver, near: null, total: null, estimated: false };
+    throw new Error("unavailable");
+  });
   await act(async () => render(await page()));
   expect(within(screen.getByRole("region", { name: "Har brukt opp budsjettet" })).getByText(value)).toBeVisible();
 });

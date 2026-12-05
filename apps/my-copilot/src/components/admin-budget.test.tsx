@@ -9,7 +9,7 @@ vi.mock("@/components/charts/EventChart", () => ({ EventChart: () => null }));
 const props = {
   month: "2026-12",
   months: ["2026-12", "2026-11"],
-  pressure: { asOf: "2026-12-03", atOrOver: 5, estimated: false },
+  pressure: { asOf: "2026-12-03", total: 100, near: 12, atOrOver: 5, estimated: false },
 };
 const Budget = () => <AdminBudget {...props} />;
 
@@ -125,6 +125,49 @@ describe("AdminBudget", () => {
     expect(screen.getByRole("button", showText(secondRaise))).toBeVisible();
   });
 
+  it("keeps the first page visible when the total changes during pagination", async () => {
+    mockApi({
+      "/api/admin/budget/raises?month=2026-12&page=2": [
+        200,
+        { ...raises([secondRaise]), page: 2, pageSize: 1, total: 3 },
+      ],
+      "/api/admin/budget/raises?month=2026-12&page=1": [200, { ...raises([raise]), pageSize: 1, total: 2 }],
+      "/api/admin/budget/users": [
+        200,
+        { month: "2026-12", users: [{ githubLogin: raise.githubLogin, budgetUsd: 450, raisesLeft: 0 }] },
+      ],
+    });
+    render(<Budget />);
+    const table = within(await screen.findByRole("region", { name: "Påfyll" }));
+    expect(table.getByRole("button", showText(raise))).toBeVisible();
+    expect(table.getByRole("cell", { name: /450\sUSD/ })).toBeVisible();
+    expect(table.getByRole("cell", { name: "0" })).toBeVisible();
+    for (const name of [
+      "Personer med påfyll",
+      "Påfyll brukt per person",
+      "Påfyll per dag",
+      "Formål og forventet nytte per team",
+    ]) {
+      expect(within(screen.getByRole("region", { name })).getByText("Ukjent")).toBeVisible();
+    }
+    expect(within(screen.getByRole("region", { name: "Har brukt opp budsjettet" })).getByText("5")).toBeVisible();
+  });
+
+  it("puts people with four and five qualifying raises in the same bucket", async () => {
+    const rows = [4, 5].flatMap((count) =>
+      Array.from({ length: count }, (_, i) => ({
+        ...raise,
+        id: `${count}-${i}`,
+        githubLogin: `testbruker-${count}`,
+        status: ["pending", "applied", "failed"][i % 3],
+        hasFreeText: false,
+      }))
+    );
+    mockApi({ "/api/admin/budget/raises": [200, raises(rows)] });
+    render(<Budget />);
+    expect(await screen.findByText("4 eller flere påfyll: 2 personer")).toBeVisible();
+  });
+
   it("groups a team with four distinct people even if there are five raises", async () => {
     const rows = ["lite-team", "stort-team"].flatMap((teamId) =>
       Array.from({ length: 5 }, (_, i) => ({
@@ -207,10 +250,14 @@ describe("AdminBudget", () => {
     expect(card("Ekstra budsjett")).toHaveTextContent("60 USD");
     expect(region("Påfyll").getByRole("cell", { name: "+60 → 80 USD" })).toBeVisible();
     expect(limit()).toHaveTextContent("8");
-    expect(fetchMock).toHaveBeenLastCalledWith(
+    expect(fetchMock).toHaveBeenCalledWith(
       "/api/admin/budget/raises?month=2026-11&status=applied&category=koding&login=testbruker&team=team-a&page=1",
       { cache: "no-store" }
     );
+    expect(fetchMock.mock.calls.filter(([url]) => url.includes("/users?"))).toEqual([
+      ["/api/admin/budget/users?month=2026-12", { cache: "no-store" }],
+      ["/api/admin/budget/users?month=2026-11", { cache: "no-store" }],
+    ]);
   });
 
   it("shows an error when copilot-api fails", async () => {

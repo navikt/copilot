@@ -16,11 +16,12 @@ import {
   VStack,
 } from "@navikt/ds-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { type ReactNode, useEffect, useState, useTransition } from "react";
 import { AdminBudgetCharts } from "./admin-budget-charts";
 import { AdminBudgetOverview, type BudgetPressure } from "./admin-budget-overview";
 import { MissingDataAlert } from "@/components/admin/missing-data-alert";
 import { ScrollRegion } from "@/components/scroll-region";
+import { formatNumber, formatUSD } from "@/lib/format";
 import {
   type Loaded,
   label,
@@ -57,6 +58,13 @@ interface AdminRaises {
   total: number;
 }
 
+type FetchedRaises = AdminRaises & { complete: boolean };
+
+interface AdminUsers {
+  month: string;
+  users: { githubLogin: string; budgetUsd: number; raisesLeft: number }[];
+}
+
 const CATEGORIES = ["koding", "feilsoking", "testing", "dokumentasjon", "analyse_data", "laering", "annet"];
 const FLAGS = {
   stuck: { text: "Henger", variant: "warning" },
@@ -72,7 +80,7 @@ const timeFmt = new Intl.DateTimeFormat("nb-NO", {
 });
 const monthFmt = new Intl.DateTimeFormat("nb-NO", { month: "long", year: "numeric" });
 
-async function loadRaises(query: string, month: string, active: () => boolean): Promise<Loaded<AdminRaises>> {
+async function loadRaises(query: string, month: string, active: () => boolean): Promise<Loaded<FetchedRaises>> {
   const rows = new Map<string, AdminRaise>();
   const params = new URLSearchParams(query);
   let first: AdminRaises | undefined;
@@ -80,7 +88,10 @@ async function loadRaises(query: string, month: string, active: () => boolean): 
   for (let page = 1; active(); page++) {
     params.set("page", String(page));
     const result = await load<AdminRaises>(`/api/admin/budget/raises?${params}`);
-    if ("error" in result) return result;
+    if ("error" in result) {
+      if (!first) return result;
+      break;
+    }
     const data = result.data;
     if (!data || data.month !== month || data.page !== page || !Array.isArray(data.raises) || !(data.pageSize > 0))
       break;
@@ -88,11 +99,11 @@ async function loadRaises(query: string, month: string, active: () => boolean): 
     if (data.total !== first.total || data.pageSize !== first.pageSize) break;
     for (const row of data.raises) rows.set(row.id, row);
     if (page * data.pageSize >= first.total) {
-      if (rows.size === first.total) return { data: { ...first, raises: [...rows.values()] } };
+      if (rows.size === first.total) return { data: { ...first, raises: [...rows.values()], complete: true } };
       break;
     }
   }
-  return { error: "failed" };
+  return first ? { data: { ...first, raises: [...rows.values()], complete: false } } : { error: "failed" };
 }
 
 type FreeText = { text: string | null } | { error: true } | "loading";
@@ -101,10 +112,12 @@ export function AdminBudget({
   month,
   months,
   pressure,
+  monthlyDetails,
 }: {
   month: string;
   months: string[];
   pressure?: BudgetPressure;
+  monthlyDetails?: ReactNode;
 }) {
   const router = useRouter();
   const [changingMonth, startMonthChange] = useTransition();
@@ -114,7 +127,8 @@ export function AdminBudget({
   const [loginFilter, setLoginFilter] = useState("");
   const [team, setTeam] = useState("");
   const [page, setPage] = useState(1);
-  const [raisesRes, setRaises] = useState<{ query: string; res: Loaded<AdminRaises> }>();
+  const [raisesRes, setRaises] = useState<{ query: string; res: Loaded<FetchedRaises> }>();
+  const [usersRes, setUsers] = useState<AdminUsers>();
 
   const q = new URLSearchParams({ month });
   if (status) q.set("status", status);
@@ -123,8 +137,12 @@ export function AdminBudget({
   if (team.trim()) q.set("team", team.trim());
   const query = q.toString();
   const raises = raisesRes?.query === query ? raisesRes.res : undefined;
+  const incomplete = raises && "data" in raises && !raises.data.complete;
+  const aggregates: Loaded<AdminRaises> | undefined = incomplete ? { error: "failed" } : raises;
+  const users = usersRes?.month === month ? usersRes.users : [];
   const missing = [
     ...(raises && "error" in raises ? ["påfyll"] : []),
+    ...(incomplete ? ["samlede tall for påfyll"] : []),
     ...(!pressure?.asOf ? ["tall for budsjettgrensen"] : []),
   ];
 
@@ -147,6 +165,17 @@ export function AdminBudget({
       live = false;
     };
   }, [query, month]);
+
+  useEffect(() => {
+    let live = true;
+    load<AdminUsers>(`/api/admin/budget/users?${new URLSearchParams({ month })}`).then((res) => {
+      if (live)
+        setUsers("data" in res && res.data?.month === month && Array.isArray(res.data.users) ? res.data : undefined);
+    });
+    return () => {
+      live = false;
+    };
+  }, [month]);
 
   const filter = (set: (v: string) => void) => (v: string) => {
     set(v);
@@ -195,19 +224,22 @@ export function AdminBudget({
       </HStack>
 
       <MissingDataAlert sources={missing} />
-      <AdminBudgetOverview raises={raises} pressure={pressure} />
-      <AdminBudgetCharts raises={raises} month={month} />
-      <RaisesSection key={`${query}&page=${page}`} raises={raises} page={page} onPage={setPage} />
+      <AdminBudgetOverview raises={aggregates} pressure={pressure} />
+      {monthlyDetails}
+      <AdminBudgetCharts raises={aggregates} month={month} />
+      <RaisesSection key={`${query}&page=${page}`} raises={raises} users={users} page={page} onPage={setPage} />
     </VStack>
   );
 }
 
 function RaisesSection({
   raises,
+  users,
   page,
   onPage,
 }: {
-  raises?: Loaded<AdminRaises>;
+  raises?: Loaded<FetchedRaises>;
+  users: AdminUsers["users"];
   page: number;
   onPage: (p: number) => void;
 }) {
@@ -234,8 +266,9 @@ function RaisesSection({
     );
   }
   if ("error" in raises) return null;
-  const { raises: all, total, pageSize } = raises.data;
+  const { raises: all, pageSize } = raises.data;
   const rows = all.slice((page - 1) * pageSize, page * pageSize);
+  const byLogin = new Map(users.map((user) => [user.githubLogin, user]));
   const freeTextLabels = new Map<string, number>();
   return (
     <VStack as="section" gap="space-16" aria-labelledby="pafyll">
@@ -252,6 +285,8 @@ function RaisesSection({
                 <Table.HeaderCell scope="col">Tidspunkt</Table.HeaderCell>
                 <Table.HeaderCell scope="col">GitHub-bruker</Table.HeaderCell>
                 <Table.HeaderCell scope="col">Påfyll</Table.HeaderCell>
+                <Table.HeaderCell scope="col">Månedsbudsjett</Table.HeaderCell>
+                <Table.HeaderCell scope="col">Påfyll igjen</Table.HeaderCell>
                 <Table.HeaderCell scope="col">Formål</Table.HeaderCell>
                 <Table.HeaderCell scope="col">Team</Table.HeaderCell>
                 <Table.HeaderCell scope="col">Status</Table.HeaderCell>
@@ -261,6 +296,7 @@ function RaisesSection({
             <Table.Body>
               {rows.map((r) => {
                 const date = new Date(r.createdAt);
+                const user = byLogin.get(r.githubLogin);
                 const rowLabel = `${r.githubLogin}, ${timeFmt.format(date)}`;
                 const occurrence = (freeTextLabels.get(rowLabel) ?? 0) + 1;
                 if (r.hasFreeText) freeTextLabels.set(rowLabel, occurrence);
@@ -270,6 +306,10 @@ function RaisesSection({
                     <Table.DataCell className="whitespace-nowrap">{raiseTime(date)}</Table.DataCell>
                     <Table.DataCell className="whitespace-nowrap">{r.githubLogin}</Table.DataCell>
                     <Table.DataCell className="whitespace-nowrap">{raiseAmount(r)}</Table.DataCell>
+                    <Table.DataCell className="whitespace-nowrap">
+                      {user ? formatUSD(user.budgetUsd) : "Ukjent"}
+                    </Table.DataCell>
+                    <Table.DataCell>{user ? formatNumber(user.raisesLeft) : "Ukjent"}</Table.DataCell>
                     <Table.DataCell>
                       {label(r.category)}
                       <Detail textColor="subtle">{label(r.expectedValue)}</Detail>
@@ -314,8 +354,8 @@ function RaisesSection({
           </Table>
         </ScrollRegion>
       )}
-      {total > pageSize && (
-        <Pagination page={page} onPageChange={onPage} count={Math.ceil(total / pageSize)} size="small" />
+      {all.length > pageSize && (
+        <Pagination page={page} onPageChange={onPage} count={Math.ceil(all.length / pageSize)} size="small" />
       )}
       <Modal
         open={!!activeText}

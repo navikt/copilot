@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import { AdminBudget } from "@/components/admin-budget";
-import type { BudgetPressure } from "@/components/admin-budget-overview";
+import { MonthlyBudgetDetails, type BudgetPressure } from "@/components/admin-budget-overview";
 import { InsightPage } from "@/components/insight-page";
 import { getUserToken, requireAdmin } from "@/lib/auth";
 import { backendRequest } from "@/lib/backend-api";
+import { getAdminMonthlyOverview, getCostForecast } from "@/lib/cached-bigquery";
+import { headlineForecast } from "@/lib/cost-forecast";
 import { previousMonth } from "@/lib/month-utils";
 
 export const metadata: Metadata = {
@@ -26,11 +28,19 @@ export default async function AdminBudgetPage({
   while (months.length < 12) months.push(previousMonth(months[months.length - 1]));
   const { month: requested } = await searchParams;
   const month = typeof requested === "string" && months.includes(requested) ? requested : months[0];
-  const pressure = token
-    ? await backendRequest<BudgetPressure>(`/api/v1/admin/billing/budget-pressure?month=${month}`, token, {
-        cache: "no-store",
-      }).catch(() => undefined)
+  const [monthly, forecast, pressure] = token
+    ? await Promise.all([
+        getAdminMonthlyOverview(Number(month.slice(0, 4)), token, month).catch(() => undefined),
+        getCostForecast(token, month).catch(() => undefined),
+        backendRequest<BudgetPressure>(`/api/v1/admin/billing/budget-pressure?month=${month}`, token, {
+          cache: "no-store",
+        }).catch(() => undefined),
+      ])
+    : [undefined, undefined, undefined];
+  const gross = monthly
+    ? (monthly.months.find((m) => m.month === month && m.basis === "gross")?.gross_usd ?? null)
     : undefined;
+  const estimate = forecast?.month === month ? (headlineForecast(forecast) ?? null) : undefined;
   return (
     <InsightPage
       title="Budsjett og påfyll"
@@ -38,7 +48,12 @@ export default async function AdminBudgetPage({
       collapseSource
       source="Tallene kommer fra Copilot-API-et. Ekstra budsjett summerer beløpene for aktive og utløpte påfyll. Hver gang du åpner en fritekst, lagrer vi at du gjorde det."
     >
-      <AdminBudget month={month} months={months} pressure={pressure} />
+      <AdminBudget
+        month={month}
+        months={months}
+        pressure={pressure}
+        monthlyDetails={<MonthlyBudgetDetails month={month} gross={gross} estimate={estimate} />}
+      />
     </InsightPage>
   );
 }

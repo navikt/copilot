@@ -1,12 +1,18 @@
-import { BodyShort, Detail, Heading, HGrid, ProgressBar, Skeleton, VStack } from "@navikt/ds-react";
+"use client";
+
+import { BodyShort, Detail, ExpansionCard, Heading, HGrid, ProgressBar, Skeleton, VStack } from "@navikt/ds-react";
 import type { AdminRaise } from "@/components/admin-budget";
 import { StatCard } from "@/components/admin/stat-card";
 import { StatStrip } from "@/components/admin/stat-strip";
 import type { Loaded } from "@/lib/budget-raise";
-import { formatDate, formatNumber, formatUSD } from "@/lib/format";
+import { christmasForecastNote, forecastMethodLabel } from "@/lib/cost-forecast";
+import { formatDate, formatNumber, formatPercent, formatUSD } from "@/lib/format";
+import type { CostForecastModel } from "@/lib/types";
 
 export interface BudgetPressure {
   asOf: string | null;
+  total: number | null;
+  near: number | null;
   atOrOver: number | null;
   estimated: boolean;
 }
@@ -14,6 +20,56 @@ export interface BudgetPressure {
 function StatValue({ value }: { value?: string | null }) {
   if (value === undefined) return <Skeleton variant="text" width="5rem" />;
   return <BodyShort weight="semibold">{value ?? "Ukjent"}</BodyShort>;
+}
+
+export function MonthlyBudgetDetails({
+  month,
+  gross,
+  estimate,
+}: {
+  month: string;
+  gross: number | null | undefined;
+  estimate: Pick<CostForecastModel, "model" | "gross_mid_usd"> | null | undefined;
+}) {
+  const percent =
+    gross != null && estimate && estimate.gross_mid_usd > 0 ? (100 * gross) / estimate.gross_mid_usd : null;
+  return (
+    <ExpansionCard aria-labelledby="forbruk-og-anslag">
+      <ExpansionCard.Header>
+        <ExpansionCard.Title id="forbruk-og-anslag" as="h2" size="small">
+          Forbruk og anslag for måneden
+        </ExpansionCard.Title>
+      </ExpansionCard.Header>
+      <ExpansionCard.Content>
+        <HGrid columns={{ xs: 1, sm: 2 }} gap="space-16">
+          <StatCard title="Brukt så langt">
+            <StatValue value={gross === undefined ? null : gross === null ? "Ikke tilgjengelig" : formatUSD(gross)} />
+            {gross === undefined && <Detail textColor="subtle">Kunne ikke hentes</Detail>}
+            {percent !== null && (
+              <VStack gap="space-4">
+                <ProgressBar size="small" value={Math.min(100, percent)} aria-hidden />
+                <Detail textColor="subtle">{formatPercent(percent)} av anslaget</Detail>
+              </VStack>
+            )}
+          </StatCard>
+          <StatCard title="Anslag ved månedsslutt">
+            <StatValue
+              value={
+                estimate === undefined
+                  ? null
+                  : estimate === null
+                    ? "Ikke nok data ennå"
+                    : formatUSD(estimate.gross_mid_usd)
+              }
+            />
+            {estimate === undefined && <Detail textColor="subtle">Kunne ikke hentes</Detail>}
+            {estimate && <Detail textColor="subtle">Anslag ({forecastMethodLabel[estimate.model]}).</Detail>}
+            {estimate && month.endsWith("-12") && <Detail textColor="subtle">{christmasForecastNote}</Detail>}
+          </StatCard>
+        </HGrid>
+      </ExpansionCard.Content>
+    </ExpansionCard>
+  );
 }
 
 export function AdminBudgetOverview({
@@ -55,10 +111,18 @@ export function AdminBudgetOverview({
           />
           <Detail textColor="subtle">Gjelder hele måneden, uavhengig av de andre filtrene.</Detail>
           {pressure?.asOf && (
-            <Detail textColor="subtle">
-              Data til og med {formatDate(pressure.asOf)}
-              {pressure.estimated ? " (anslag)" : ""}.
-            </Detail>
+            <>
+              <Detail textColor="subtle">
+                Fra 80 % til under 100 %: {pressure.near === null ? "under 5" : formatNumber(pressure.near)}
+                {pressure.total !== null &&
+                  ` av ${formatNumber(pressure.total)} ${pressure.estimated ? "vi har tall for" : "med budsjett"}`}
+                .
+              </Detail>
+              <Detail textColor="subtle">
+                Data til og med {formatDate(pressure.asOf)}
+                {pressure.estimated ? " (anslag)" : ""}.
+              </Detail>
+            </>
           )}
         </StatCard>
       </StatStrip>
