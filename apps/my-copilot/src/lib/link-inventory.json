@@ -87,6 +87,18 @@
     "sources": ["apps/my-copilot/src/app/(nb)/admin/kostnad/rapport/page.tsx"],
     "anchors": {}
   },
+  "/admin/tilbakemeldinger": {
+    "sources": [
+      "apps/my-copilot/src/app/(nb)/admin/page.tsx",
+      "apps/my-copilot/src/app/(nb)/admin/tilbakemeldinger/page.tsx"
+    ],
+    "anchors": {
+      "kilde-og-metode": ["apps/my-copilot/src/components/insight-page.tsx"],
+      "kort-fortalt": ["apps/my-copilot/src/app/(nb)/admin/tilbakemeldinger/page.tsx"],
+      "per-side": ["apps/my-copilot/src/app/(nb)/admin/tilbakemeldinger/page.tsx"],
+      "trend": ["apps/my-copilot/src/app/(nb)/admin/tilbakemeldinger/page.tsx"]
+    }
+  },
   "/admin/ubrukte-lisenser": {
     "sources": [
       "apps/my-copilot/src/app/(nb)/admin/page.tsx",

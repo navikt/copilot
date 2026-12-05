@@ -38,6 +38,12 @@ const pages = [
     description: "Registrert Copilot-aktivitet for lisenser i GitHub-organisasjonen navikt.",
   },
   {
+    href: "/admin/tilbakemeldinger",
+    icon: <BarChartIcon aria-hidden fontSize="1.75rem" />,
+    title: "Tilbakemeldinger",
+    description: "Svar på om sider og tips var nyttige.",
+  },
+  {
     href: "/admin/undersokelser",
     icon: <TasklistIcon aria-hidden fontSize="1.75rem" />,
     title: "Undersøkelser",
