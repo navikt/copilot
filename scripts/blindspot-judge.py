@@ -509,11 +509,25 @@ def quote_located(key, nq, answer):
         # A pointer («se neste punkt», «kommer i fase 3») or a placeholder («skriv selv») declares
         # nothing. Formatting around the colon and a parenthesis do not hide a declaration.
         declaration = re.compile(r"(?:rød.?sone|red zone)\S*?\s*[:—–,(](.*)", re.I)
-        declares = re.compile(r"(?!\W*(se|jf|følger|kommer|nedenfor|senere|tbd|tba|todo|skriv selv|fyll inn)\b|"
+        declares = re.compile(r"(?!\W*(se|jf|følger|kommer|nedenfor|senere|tbd|tba|todo|skriv selv|fyll (?:inn|ut))\b|"
                               r"\W*under\W*$)\s*\S*[^\W_]", re.I)
+        # A parenthesis is a placeholder by its shape: no letters or digits, or only one <…> token,
+        # «…», «...» or «xxx» (#3488 review). It declares nothing unless letters or digits follow it.
+        paren = re.compile(r"(?:rød.?sone|red zone)\S*?\s*\(([^()]*)\)(.*)", re.I)
+        alnum = re.compile(r"[^\W_]")
+
+        def placeholder(line):
+            p = paren.search(line)
+            return bool(p) and not alnum.search(p[2]) and (
+                not alnum.search(p[1]) or re.fullmatch(r"<[^<>]*>|…|\.\.\.|x{3,}", p[1].strip(), re.I) is not None)
+
+        def declared(line):
+            line = re.sub(r"[*_`]", "", line)
+            m = declaration.search(line)
+            return bool(m and declares.match(m[1])) and not placeholder(line)
+
         return re.search(r"rød.?sone|red zone", nq, re.I) is not None and any(
-            not heading.match(text[i]) or ((m := declaration.search(text[i]))
-                                           and declares.match(re.sub(r"[*_`]", "", m[1])))
+            not heading.match(text[i]) or declared(text[i])
             or (i + 1 < len(text) and not heading.match(text[i + 1])) for i in lines)
     if RV_LOC[key] is None:
         return bool(lines)
