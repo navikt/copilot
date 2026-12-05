@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -118,6 +119,49 @@ func TestConfidentialRisk_EndToEnd(t *testing.T) {
 			}
 			if delta := counter() - before; delta != 1 {
 				t.Errorf("risk decision counter grew by %v, want 1", delta)
+			}
+		})
+	}
+}
+
+func TestConfidentialBatchWithoutToolCall(t *testing.T) {
+	const body = `[{"jsonrpc":"2.0","id":1,"method":"tools/list"},{"jsonrpc":"2.0","id":2,"method":"ping"}]`
+	audit, got, code, _ := auditRisk(t, body, func(gw *Gateway) {
+		gw.cfg.RiskEnforcement = "enforce"
+		gw.cfg.Routes[0].DataClass = "Fortrolig"
+		gw.cfg.Routes[0].AllowedTools = map[string]bool{"get": true}
+	}, nil)
+	if code != http.StatusOK || string(got) != body {
+		t.Fatalf("status = %d, want 200 and unchanged batch forwarded", code)
+	}
+	if audit["risk"] != nil || audit["risk_decision"] != nil {
+		t.Fatalf("batch without a tool call got risk/decision %v/%v", audit["risk"], audit["risk_decision"])
+	}
+}
+
+func TestAgentRiskDenialMessage(t *testing.T) {
+	for _, dataClass := range []string{"Fortrolig", "Intern"} {
+		t.Run(dataClass, func(t *testing.T) {
+			const body = `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"draft"}}`
+			_, got, code, resp := auditRisk(t, body, func(gw *Gateway) {
+				gw.cfg.RiskEnforcement = "enforce"
+				gw.cfg.Routes[0].DataClass = dataClass
+				gw.cfg.Routes[0].AllowedTools = map[string]bool{"draft": true}
+				gw.cfg.Routes[0].ToolRisk = map[string]string{"draft": "propose"}
+				gw.riskCaller = func(*http.Request) policy.Caller { return policy.Caller{Agent: true, MaxRisk: policy.RiskRead} }
+			}, nil)
+			if code != http.StatusForbidden || got != nil {
+				t.Fatalf("status = %d, want 403 and no upstream call", code)
+			}
+			var result struct {
+				Error struct{ Message string }
+			}
+			if err := json.Unmarshal([]byte(resp), &result); err != nil {
+				t.Fatal(err)
+			}
+			const want = `tool "draft" has risk propose, above what this caller may use`
+			if result.Error.Message != want {
+				t.Errorf("message = %q, want %q", result.Error.Message, want)
 			}
 		})
 	}

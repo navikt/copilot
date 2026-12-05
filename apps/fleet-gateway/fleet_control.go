@@ -49,7 +49,8 @@ type fleetControlRoutes struct {
 	etag       string
 	generation int64
 	routesHash [sha256.Size]byte // of the accepted generation's routes
-	accepted   []byte            // body of the last accepted snapshot, persisted by syncRoutes
+	policyHash [sha256.Size]byte
+	accepted   []byte // body of the last accepted snapshot, persisted by syncRoutes
 	checkedAt  time.Time
 	// storePending is set when storing the accepted snapshot failed.
 	storePending bool
@@ -146,14 +147,15 @@ func (f *fleetControlRoutes) fetch(ctx context.Context, current *routing.Table) 
 	if err != nil {
 		return nil, fmt.Errorf("read snapshot: %w", err)
 	}
-	snap, routes, hash, err := f.parseSnapshot(raw, current, true)
+	snap, routes, hash, policyHash, err := f.parseSnapshot(raw, current, true)
 	if err != nil {
 		return nil, err
 	}
-	if f.generation > 0 && snap.Generation == f.generation && hash != f.routesHash {
+	if snap.Generation == f.generation && (hash != f.routesHash || policyHash != f.policyHash) {
 		return nil, fmt.Errorf("snapshot generation %d changed body without a new generation", snap.Generation)
 	}
-	if snap.Generation < f.generation {
+	// The stored fallback must not pin the live generation after a database restore.
+	if f.accepted != nil && snap.Generation < f.generation {
 		return nil, fmt.Errorf("snapshot generation %d is older than %d", snap.Generation, f.generation)
 	}
 	// No shrink guard here: fleet-control applies it between its own
@@ -162,6 +164,7 @@ func (f *fleetControlRoutes) fetch(ctx context.Context, current *routing.Table) 
 	f.etag = resp.Header.Get("ETag")
 	f.generation = snap.Generation
 	f.routesHash = hash
+	f.policyHash = policyHash
 	f.accepted = raw
 	f.checkedAt = snap.CheckedAt
 	return routes, nil
@@ -169,47 +172,60 @@ func (f *fleetControlRoutes) fetch(ctx context.Context, current *routing.Table) 
 
 // parseSnapshot validates a snapshot body, live or stored. checkAge applies
 // the past bound of maxSnapshotAge; a stored snapshot skips it (#2892).
-func (f *fleetControlRoutes) parseSnapshot(raw []byte, current *routing.Table, checkAge bool) (routesSnapshot, []routing.Route, [sha256.Size]byte, error) {
+func (f *fleetControlRoutes) parseSnapshot(raw []byte, current *routing.Table, checkAge bool) (routesSnapshot, []routing.Route, [sha256.Size]byte, [sha256.Size]byte, error) {
 	var snap routesSnapshot
-	var hash [sha256.Size]byte
+	var hash, policyHash [sha256.Size]byte
 	if len(raw) > maxSnapshotBytes {
-		return snap, nil, hash, errors.New("snapshot too large")
+		return snap, nil, hash, policyHash, errors.New("snapshot too large")
 	}
 	if err := json.Unmarshal(raw, &snap); err != nil {
-		return snap, nil, hash, fmt.Errorf("parse snapshot: %w", err)
+		return snap, nil, hash, policyHash, fmt.Errorf("parse snapshot: %w", err)
 	}
 	if snap.SchemaVersion != 1 {
-		return snap, nil, hash, fmt.Errorf("unsupported snapshot schema_version %d", snap.SchemaVersion)
+		return snap, nil, hash, policyHash, fmt.Errorf("unsupported snapshot schema_version %d", snap.SchemaVersion)
 	}
 	if snap.Generation <= 0 {
-		return snap, nil, hash, fmt.Errorf("snapshot generation %d must be positive", snap.Generation)
+		return snap, nil, hash, policyHash, fmt.Errorf("snapshot generation %d must be positive", snap.Generation)
 	}
 	// A missing checked_at parses as zero and is refused here, so an old
 	// fleet-control fails closed at startup and static afterwards.
 	if snap.CheckedAt.IsZero() {
-		return snap, nil, hash, errors.New("snapshot has no checked_at")
+		return snap, nil, hash, policyHash, errors.New("snapshot has no checked_at")
 	}
 	if err := checkFresh(snap.CheckedAt); err != nil && (checkAge || snap.CheckedAt.After(time.Now())) {
-		return snap, nil, hash, err
+		return snap, nil, hash, policyHash, err
 	}
 	routesJSON, err := json.Marshal(snap.Routes)
 	if err != nil {
-		return snap, nil, hash, err
+		return snap, nil, hash, policyHash, err
 	}
 	hash = sha256.Sum256(routesJSON)
 	decodeToolRisk(raw, &snap)
 	routes, err := snapshotRoutes(snap)
 	if err != nil {
-		return snap, nil, hash, err
+		return snap, nil, hash, policyHash, err
 	}
+	type routePolicy struct {
+		Path       string
+		DataClass  string
+		ToolRisk   map[string]string
+		Extensions policy.Extensions
+	}
+	policies := make([]routePolicy, len(routes))
 	for i := range routes {
-		routes[i].FullRouteID = f.cfg.BaseURL + routes[i].Route
+		route := &routes[i]
+		route.FullRouteID = f.cfg.BaseURL + route.Route
+		policies[i] = routePolicy{Path: route.Route, DataClass: route.DataClass, ToolRisk: route.ToolRisk, Extensions: route.Extensions}
 	}
 	// The primary resource is the token audience in PRM: never move it to another route.
 	if _, ok := (&routing.Table{Routes: routes}).ByResource(current.PrimaryResource); !ok {
-		return snap, nil, hash, fmt.Errorf("snapshot drops the primary resource %q", current.PrimaryResource)
+		return snap, nil, hash, policyHash, fmt.Errorf("snapshot drops the primary resource %q", current.PrimaryResource)
 	}
-	return snap, routes, hash, nil
+	policyJSON, err := json.Marshal(policies) // JSON sorts ToolRisk keys by tool name.
+	if err != nil {
+		return snap, nil, hash, policyHash, err
+	}
+	return snap, routes, hash, sha256.Sum256(policyJSON), nil
 }
 
 // checkFresh refuses a checked_at more than maxSnapshotAge in the past or the future.
@@ -276,7 +292,7 @@ func (g *Gateway) storeSnapshot(ctx context.Context, f *fleetControlRoutes) bool
 	// The newer checked_at wins. Not generation, which can reset when
 	// fleet-control's database is restored. The row stays sealed (integrity
 	// against DB writers), and SealedStore has no CompareAndSwap for sealed kinds.
-	// shortcut: two replicas can race between Get and Put and store the older snapshot; acceptable, the next accepted live snapshot overwrites it.
+	// shortcut: two replicas can race between Get and Put and store the older snapshot, so a restarting pod can authorize requests using stale data_class until it accepts the next live snapshot.
 	if err == nil {
 		var old []byte
 		var ok bool
@@ -298,8 +314,7 @@ func (g *Gateway) storeSnapshot(ctx context.Context, f *fleetControlRoutes) bool
 }
 
 // loadStoredSnapshot serves the stored snapshot when startup found no live
-// one. It runs the live validation except the age bound, and leaves f's
-// generation, hash and etag alone, so the next live snapshot always wins.
+// one. It skips the age bound and sets the baseline for same-generation checks.
 func (g *Gateway) loadStoredSnapshot(ctx context.Context, f *fleetControlRoutes) {
 	raw, ok, err := g.store.Get(ctx, kindRouteSnapshot, routeSnapshotKey)
 	if err != nil || !ok {
@@ -311,7 +326,7 @@ func (g *Gateway) loadStoredSnapshot(ctx context.Context, f *fleetControlRoutes)
 		slog.Error("stored route snapshot rejected", "error", err)
 		return
 	}
-	snap, routes, hash, err := f.parseSnapshot(st.Body, g.table(), false)
+	snap, routes, hash, policyHash, err := f.parseSnapshot(st.Body, g.table(), false)
 	if err == nil && (snap.Generation != st.Generation || hex.EncodeToString(hash[:]) != st.Hash || !snap.CheckedAt.Equal(st.CheckedAt)) {
 		err = errors.New("stored generation, hash or checked_at does not match the body")
 	}
@@ -319,6 +334,9 @@ func (g *Gateway) loadStoredSnapshot(ctx context.Context, f *fleetControlRoutes)
 		slog.Error("stored route snapshot rejected", "error", err)
 		return
 	}
+	f.generation = snap.Generation
+	f.routesHash = hash
+	f.policyHash = policyHash
 	g.swapRoutes(routes)
 	metrics.RoutesFromStore.Set(1)
 	markRouteSynced(snap.CheckedAt) // age counts from checked_at, so the stale alert fires

@@ -932,7 +932,7 @@ func writeToolDenied(w http.ResponseWriter, reason string) {
 	})
 }
 
-// writeRiskDenied refuses a tool above the caller's max_risk.
+// writeRiskDenied reports a confidential write or a call above the caller's max_risk.
 func writeRiskDenied(w http.ResponseWriter, tool string, r policy.Risk, confidential bool) {
 	subject := "batch"
 	if tool != "" {

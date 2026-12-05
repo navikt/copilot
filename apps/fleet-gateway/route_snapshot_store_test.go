@@ -125,13 +125,17 @@ func TestLiveSnapshotReplacesStoredOne(t *testing.T) {
 	gw := storeLiveSnapshot(t, f, snapBody(9, primaryRoute(), snapRoute("stored")))
 	f.status = http.StatusServiceUnavailable
 	gw2 := restartGateway(t, gw)
-	startSync(t, gw2)
+	src := &fleetControlRoutes{cfg: gw2.cfg, client: f.srv.Client()}
+	gw2.loadStoredSnapshot(t.Context(), src)
+	if gw2.awaitingSnapshot() {
+		t.Fatal("stored snapshot was not applied")
+	}
 
 	// A live snapshot with a lower generation than the stored one still wins:
-	// the stored row must never pin the generation (a DB writer could block updates).
+	// fleet-control's generation can reset after a database restore.
 	f.status = http.StatusOK
 	f.body = snapBody(2, primaryRoute(), snapRoute("live"))
-	gw2.syncRoutes(context.Background(), &fleetControlRoutes{cfg: gw2.cfg, client: f.srv.Client()})
+	gw2.syncRoutes(t.Context(), src)
 	if got := routePaths(gw2); len(got) != 2 || got[1] != "/mcp/copilot/live" {
 		t.Fatalf("routes = %v, want the live snapshot", got)
 	}
