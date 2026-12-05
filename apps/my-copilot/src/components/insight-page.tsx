@@ -55,13 +55,13 @@ export function InsightPage({
   /** Adds «Tallene hentes på nytt hver time.» */
   hourly?: boolean;
   /** Data view or endpoint and time window, or where the text comes from. */
-  source: ReactNode;
+  source?: ReactNode;
   collapseSource?: boolean;
   /** «prose» narrows the content column for long reading text; the hero keeps its width. */
   width?: "prose" | "wide";
   /** Classes on <main>, e.g. a print shell. */
   className?: string;
-  /** Shown in print instead of the hero, which is then hidden in print. */
+  /** Shown in print instead of the hero. Pass null if the print header is rendered in the content. */
   printHeader?: ReactNode;
   /** Set to false to hide the shared page-level Tilbakemelding widget. */
   feedback?: boolean;
@@ -71,7 +71,7 @@ export function InsightPage({
   return (
     <main id="hovedinnhold" tabIndex={-1} className={className}>
       {feedback === false && <TilbakemeldingAv />}
-      {printHeader ? (
+      {printHeader !== undefined ? (
         <>
           <div className="print-hidden">{hero}</div>
           {printHeader}
@@ -100,15 +100,17 @@ export function InsightPage({
               </VStack>
             )}
             {children}
-            <InsightSection id="kilde-og-metode" title="Kilde og metode">
-              {collapseSource ? (
-                <ReadMore header="Mer om kilde og metode" variant="moderate">
-                  {source}
-                </ReadMore>
-              ) : (
-                <BodyLong as="div">{source}</BodyLong>
-              )}
-            </InsightSection>
+            {source && (
+              <InsightSection id="kilde-og-metode" title="Kilde og metode">
+                {collapseSource ? (
+                  <ReadMore header="Mer om kilde og metode" variant="moderate">
+                    {source}
+                  </ReadMore>
+                ) : (
+                  <BodyLong as="div">{source}</BodyLong>
+                )}
+              </InsightSection>
+            )}
           </VStack>
         </Box>
       </div>
