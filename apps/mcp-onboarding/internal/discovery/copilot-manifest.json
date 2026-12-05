@@ -750,7 +750,7 @@
       "displayName": "nais-cost-rightsizing",
       "description": "Finn ut hva Nais-ressursene koster, og bruk målt bruk til å justere størrelsen på apper, NaisJobs og databaser eller fjerne ubrukte GCP-ressurser",
       "filePath": "skills/nais-cost-rightsizing/SKILL.md",
-      "contentHash": "f43eb3fef875f6a7c7999d4e33109e33d83fe8ca2f802f0442819d8e8b839b86",
+      "contentHash": "a1b550f7ff15c17650c66c9e5deac5ce4e6dbf099cf774b9b819b26a09567f32",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nais-cost-rightsizing/SKILL.md",
       "references": [
@@ -876,7 +876,7 @@
       "displayName": "nav-troubleshoot",
       "description": "Strukturerte feilsøkingstrær for vanlige problemer på Nais, som pod-krasj, autentiseringsfeil, Kafka-lag og databaseproblemer",
       "filePath": "skills/nav-troubleshoot/SKILL.md",
-      "contentHash": "6164af78e3c829b0c033310f8b211358efd6ccff96afc8c6ca8742d618b62afb",
+      "contentHash": "8d96c8170f59b1d9b0917427d740cdce018cf642871354319374bd6894c54b4a",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nav-troubleshoot/SKILL.md",
       "references": [

@@ -4,6 +4,7 @@ Endringer i agenter, skills, instruksjoner, prompts og samlinger, med målinger 
 
 ## 2026-12-05
 
+- Nais-veiledningen beskriver rekkefølgen for sletting av Postgres, hva eieren må avgjøre når databasen har null rader, og når en utrulling kan slette en Cloud SQL-instans. Feilsøkingen skiller mellom tidsavbrudd i `psql`-relay og gjenoppretting som ikke blir ferdig (#3472, punkt 7–9).
 - Nais-veiledningen viser hvordan Next.js-ruter validerer og autoriserer før tokenutveksling, svarer 401 på ugyldige tokener og holder rå Oasis-feil utenfor eksporterte traces. Feilsøkingskommandoene utelater tokener, miljøverdier og podenes termineringsmeldinger. Veiledningen presiserer også hva ingressreglene dekker, når `EXPLAIN ANALYZE` kan kjøres, og hvordan Spring Boot bruker Cloud SQL-innstillinger på Nais (#3471).
 
 ## 2026-12-04
