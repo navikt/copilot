@@ -57,8 +57,10 @@ var isInteractive = func() bool {
 	if os.Getenv("CI") != "" || os.Getenv("GITHUB_ACTIONS") != "" {
 		return false
 	}
-	return providerpkg.IsTerminal(os.Stdin) && providerpkg.IsTerminal(os.Stdout)
+	return isTerminal(os.Stdin) && isTerminal(os.Stdout)
 }
+
+var isTerminal = providerpkg.IsTerminal
 
 // forceNonInteractive makes isInteractive answer false. Tests set it to keep
 // huh from blocking, and run() sets it for an explicit launch (client args
