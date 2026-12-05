@@ -100,15 +100,15 @@ export function InsightPage({
               </VStack>
             )}
             {children}
-            {collapseSource ? (
-              <ReadMore id="kilde-og-metode" header="Kilde og metode" variant="moderate">
-                {source}
-              </ReadMore>
-            ) : (
-              <InsightSection id="kilde-og-metode" title="Kilde og metode">
+            <InsightSection id="kilde-og-metode" title="Kilde og metode">
+              {collapseSource ? (
+                <ReadMore header="Mer om kilde og metode" variant="moderate">
+                  {source}
+                </ReadMore>
+              ) : (
                 <BodyLong as="div">{source}</BodyLong>
-              </InsightSection>
-            )}
+              )}
+            </InsightSection>
           </VStack>
         </Box>
       </div>
