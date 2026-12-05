@@ -2,7 +2,7 @@
 name: nais
 description: Nais-deployment, GCP-ressurser, pod-lifecycle og feilsøking på plattformen
 license: MIT
-compatibility: Application deployed on Nais (Kubernetes on GCP)
+compatibility: Applikasjon på Nais (Kubernetes på GCP)
 metadata:
   domain: platform
   tags: nais kubernetes gcp deployment infrastructure troubleshooting
@@ -154,11 +154,15 @@ Egress to hosts outside the cluster is blocked unless listed in `outbound.extern
 
 ### Ingress Configuration
 
+`accessPolicy.inbound` restricts [service-discovery traffic](https://doc.nais.io/workloads/application/explanations/expose/#service-discovery). It does not restrict ingress traffic, including traffic through internal domains. The app must authenticate and authorize requests to protected routes.
+
 ```yaml
 ingresses:
   - https://myapp.intern.dev.nav.no # Internal dev
   - https://myapp.dev.nav.no        # External dev
 ```
+
+The application owner decides which routes to expose and which CIDRs, if any, to allow. The [Naiserator implementation reviewed](https://github.com/nais/naiserator/blob/master/pkg/resourcecreator/ingress/annotations.go) translates the legacy `nginx.ingress.kubernetes.io/whitelist-source-range` annotation into an HAProxy rule that reads `X-Forwarded-For`. The [Nais ingress reference](https://doc.nais.io/workloads/application/reference/ingress/#ingress-customization) documents `haproxy.org/` annotations. Confirm controller support, continued support for the legacy key, and trusted proxy handling with Nais before relying on this filter. Application annotations apply to all its ingresses.
 
 ### Scaling
 
@@ -215,7 +219,7 @@ replicas:
 
 ## Gotchas
 
-- `accessPolicy` defaults to deny-all — you must explicitly allow traffic
+- Service-discovery traffic is denied by default. Ingress follows the separate rules above.
 - Don't set CPU limits — only requests (limits cause throttling)
 - Memory limits are mandatory — missing limits cause OOM cluster issues
 - NAIS injects `preStop: sleep 5` — don't add your own

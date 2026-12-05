@@ -1,8 +1,8 @@
 ---
 name: spring-boot-scaffold
-description: Scaffold et nytt Spring Boot Kotlin-prosjekt med Nais-konfigurasjon, Flyway og standard Nav-mønstre
+description: Sett opp et nytt Spring Boot-prosjekt i Kotlin med Nais-konfigurasjon, Flyway og standardmønstre fra Nav
 license: MIT
-compatibility: Kotlin with Spring Boot on Nais
+compatibility: Kotlin med Spring Boot på Nais
 metadata:
   domain: backend
   tags: spring-boot kotlin scaffold nais project-setup
@@ -50,7 +50,7 @@ my-app/
 │   │   │       └── ResourceDTO.kt
 │   │   └── resources/
 │   │       ├── application.yml
-│   │       ├── application-dev.yml
+│   │       ├── application-local.yml
 │   │       └── db/migration/
 │   │           └── V1__initial_schema.sql
 │   └── test/
@@ -125,11 +125,23 @@ tasks.withType<Test> {
 ```kotlin
 package no.nav.myapp
 
+import com.zaxxer.hikari.HikariDataSource
 import org.springframework.boot.autoconfigure.SpringBootApplication
+import org.springframework.boot.autoconfigure.jdbc.DataSourceProperties
 import org.springframework.boot.runApplication
+import org.springframework.context.annotation.Bean
+import org.springframework.core.env.Environment
 
 @SpringBootApplication
-class Application
+class Application {
+    @Bean
+    fun dataSource(properties: DataSourceProperties, environment: Environment): HikariDataSource {
+        for (key in listOf("spring.datasource.url", "spring.datasource.username", "spring.datasource.password")) {
+            require(environment.getRequiredProperty(key).isNotBlank()) { "$key must not be blank" }
+        }
+        return properties.initializeDataSourceBuilder().type(HikariDataSource::class.java).build()
+    }
+}
 
 fun main(args: Array<String>) {
     runApplication<Application>(*args)
@@ -146,9 +158,9 @@ spring:
   application:
     name: my-app
   datasource:
-    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_DATABASE:myapp}
-    username: ${DB_USERNAME:postgres}
-    password: ${DB_PASSWORD:postgres}
+    url: ${DB_JDBC_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
   flyway:
     enabled: true
 
@@ -171,6 +183,20 @@ no.nav.security.jwt:
       discoveryurl: ${AZURE_APP_WELL_KNOWN_URL}
       accepted-audience: ${AZURE_APP_CLIENT_ID}
 ```
+
+Use the injected `DB_JDBC_URL` as-is. It carries the host, port and database (`DB_HOST`, `DB_PORT` and `DB_DATABASE`), as well as the JDBC options Nais injects, including TLS settings for private IP. Use `DB_USERNAME` and `DB_PASSWORD` from the same database. Do not print the URL; it can include credentials.
+
+Put local defaults in `application-local.yml` only. These sample values match the local Compose database:
+
+```yaml
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/myapp
+    username: postgres
+    password: postgres
+```
+
+Activate this profile explicitly for local development (`--spring.profiles.active=local`). Do not activate it on Nais. In a startup test without the local profile, omit and then blank each required setting in turn. Verify startup rejects it before Flyway runs and does not print the value. The datasource bean checks configuration before building the datasource that Flyway uses.
 
 ## Nais Manifest (.nais/nais.yaml)
 
@@ -206,6 +232,7 @@ spec:
       - type: POSTGRES_18
         databases:
           - name: myapp
+            envVarPrefix: DB
   azure:
     application:
       enabled: true
@@ -216,6 +243,8 @@ spec:
     outbound:
       rules: []
 ```
+
+Use [distinct prefixes](https://doc.nais.io/persistence/cloudsql/reference/) for multiple databases and match each prefix to the corresponding datasource. Adding or changing a prefix in an existing deployment can require a Secret and `SQLUser` reset. Get the application owner's approval for a migration before making the change. Never reset credentials as part of automatic scaffold cleanup.
 
 ## Dockerfile
 

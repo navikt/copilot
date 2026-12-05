@@ -2,6 +2,10 @@
 
 Endringer i agenter, skills, instruksjoner, prompts og samlinger, med målinger av agentoppsettet.
 
+## 2026-12-05
+
+- Nais-veiledningen viser hvordan Next.js-ruter validerer og autoriserer før tokenutveksling, og hvordan du feilsøker uten å skrive ut tokens eller miljøverdier. Den presiserer hva ingressreglene dekker, når `EXPLAIN ANALYZE` kan kjøres, og hvordan Spring Boot bruker Cloud SQL-innstillinger på Nais (#3471).
+
 ## 2026-12-04
 
 ### Antakelser, planspørsmål og avhengigheter
