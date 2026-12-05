@@ -15,6 +15,8 @@ import {
   Table,
   VStack,
 } from "@navikt/ds-react";
+import { StatCard } from "@/components/admin/stat-card";
+import { InsightSection } from "@/components/insight-page";
 import { formatNumber, formatShare } from "@/lib/format";
 import type { CodedField, CodingField, CodingText, FreetextCode, SurveyCoding } from "@/lib/survey";
 
@@ -144,7 +146,7 @@ function NextText({ coding }: { coding: SurveyCoding }) {
   const [failed, setFailed] = useState(false);
   const [model, setModel] = useState<FreetextCode[] | null | undefined>(undefined);
   const next = coding.next;
-  if (!next) return <BodyShort>Du har kodet alle tekstene.</BodyShort>;
+  if (!next) return <BodyShort>Ingen fritekstsvar venter på koding.</BodyShort>;
   const field = fieldOf(coding, next.field);
 
   const save = (codes: FreetextCode[]) =>
@@ -323,89 +325,65 @@ export function CodingPanel({ coding }: { coding: SurveyCoding }) {
   const open = coding.progress.reduce((n, p) => n + p.disagreements, 0);
   return (
     <VStack gap="space-32">
-      <section>
-        <VStack gap="space-12">
-          <Heading level="2" size="small">
-            Fremdrift (kodebok versjon {coding.codebook.version})
-          </Heading>
-          <Table size="small">
-            <Table.Header>
-              <Table.Row>
-                <Table.HeaderCell scope="col">Felt</Table.HeaderCell>
-                <Table.HeaderCell scope="col" align="right">
-                  Tekster
-                </Table.HeaderCell>
-                <Table.HeaderCell scope="col" align="right">
-                  Kodet av deg
-                </Table.HeaderCell>
-                <Table.HeaderCell scope="col" align="right">
-                  Kodet av modellen
-                </Table.HeaderCell>
-                <Table.HeaderCell scope="col" align="right">
-                  Ferdige
-                </Table.HeaderCell>
-                <Table.HeaderCell scope="col" align="right">
-                  Uenige
-                </Table.HeaderCell>
+      <InsightSection id="fremdrift" title={`Fremdrift (kodebok versjon ${coding.codebook.version})`}>
+        <Table size="small">
+          <Table.Header>
+            <Table.Row>
+              <Table.HeaderCell scope="col">Felt</Table.HeaderCell>
+              <Table.HeaderCell scope="col" align="right">
+                Tekster
+              </Table.HeaderCell>
+              <Table.HeaderCell scope="col" align="right">
+                Kodet av deg
+              </Table.HeaderCell>
+              <Table.HeaderCell scope="col" align="right">
+                Kodet av modellen
+              </Table.HeaderCell>
+              <Table.HeaderCell scope="col" align="right">
+                Ferdige
+              </Table.HeaderCell>
+              <Table.HeaderCell scope="col" align="right">
+                Uenige
+              </Table.HeaderCell>
+            </Table.Row>
+          </Table.Header>
+          <Table.Body>
+            {coding.progress.map((p) => (
+              <Table.Row key={p.field}>
+                <Table.DataCell>{fieldOf(coding, p.field).question}</Table.DataCell>
+                <Table.DataCell align="right">{formatNumber(p.texts)}</Table.DataCell>
+                <Table.DataCell align="right">{formatNumber(p.human)}</Table.DataCell>
+                <Table.DataCell align="right">{formatNumber(p.model)}</Table.DataCell>
+                <Table.DataCell align="right">{formatNumber(p.final)}</Table.DataCell>
+                <Table.DataCell align="right">{formatNumber(p.disagreements)}</Table.DataCell>
               </Table.Row>
-            </Table.Header>
-            <Table.Body>
-              {coding.progress.map((p) => (
-                <Table.Row key={p.field}>
-                  <Table.DataCell>{fieldOf(coding, p.field).question}</Table.DataCell>
-                  <Table.DataCell align="right">{formatNumber(p.texts)}</Table.DataCell>
-                  <Table.DataCell align="right">{formatNumber(p.human)}</Table.DataCell>
-                  <Table.DataCell align="right">{formatNumber(p.model)}</Table.DataCell>
-                  <Table.DataCell align="right">{formatNumber(p.final)}</Table.DataCell>
-                  <Table.DataCell align="right">{formatNumber(p.disagreements)}</Table.DataCell>
-                </Table.Row>
-              ))}
-            </Table.Body>
-          </Table>
-        </VStack>
-      </section>
-      <section>
-        <VStack gap="space-12">
-          <Heading level="2" size="small">
-            Kod neste tekst
+            ))}
+          </Table.Body>
+        </Table>
+      </InsightSection>
+      <InsightSection id="kod-neste-tekst" title="Kod neste tekst">
+        <NextText coding={coding} />
+      </InsightSection>
+      <InsightSection id="uenighet" title="Uenighet">
+        <StatCard title="Uavklarte uenigheter">
+          <Heading as="p" size="large">
+            {formatNumber(open)}
           </Heading>
-          <NextText coding={coding} />
-        </VStack>
-      </section>
-      <section>
-        <VStack gap="space-12">
-          <Heading level="2" size="small">
-            Uenighet ({formatNumber(open)})
-          </Heading>
-          {coding.disagreements.length === 0 ? (
-            <BodyShort>Ingen uavklart uenighet.</BodyShort>
-          ) : (
-            coding.disagreements.map((t) => <Disagreement key={t.token} coding={coding} text={t} />)
-          )}
-        </VStack>
-      </section>
-      <section>
-        <VStack gap="space-12">
-          <Heading level="2" size="small">
-            Modellens koder
-          </Heading>
-          <ModelImport surveyId={coding.id} />
-        </VStack>
-      </section>
-      <section>
-        <VStack gap="space-16">
-          <Heading level="2" size="small">
-            Resultat og samsvar
-          </Heading>
-          <BodyShort size="small">
-            Kappa er samsvaret mellom deg og modellen per kategori. Under 0,6 slås kategorien sammen med partneren sin
-            hvis paret når 0,6, ellers skjules den. Antall under 5 publiseres som «&lt;5».
-          </BodyShort>
-          {coding.results.map((f) => (
-            <Results key={f.id} field={f} />
-          ))}
-        </VStack>
-      </section>
+        </StatCard>
+        {coding.disagreements.length === 0 ? (
+          <BodyShort>Ingen uavklart uenighet.</BodyShort>
+        ) : (
+          coding.disagreements.map((t) => <Disagreement key={t.token} coding={coding} text={t} />)
+        )}
+      </InsightSection>
+      <InsightSection id="modellens-koder" title="Modellens koder">
+        <ModelImport surveyId={coding.id} />
+      </InsightSection>
+      <InsightSection id="resultat-og-samsvar" title="Resultat og samsvar">
+        {coding.results.map((f) => (
+          <Results key={f.id} field={f} />
+        ))}
+      </InsightSection>
     </VStack>
   );
 }

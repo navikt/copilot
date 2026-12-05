@@ -18,9 +18,10 @@ export function LinkableHeading({ children, ...props }: HeadingProps) {
   const handleClick = (e: React.MouseEvent) => {
     if (!id) return;
     e.preventDefault();
-    const url = `${window.location.origin}${window.location.pathname}#${id}`;
-    navigator.clipboard.writeText(url);
-    window.history.replaceState(null, "", `#${id}`);
+    const url = new URL(window.location.href);
+    url.hash = id;
+    navigator.clipboard.writeText(url.href);
+    window.history.replaceState(null, "", url);
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   };

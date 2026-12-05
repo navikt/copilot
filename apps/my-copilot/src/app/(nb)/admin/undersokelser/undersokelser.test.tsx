@@ -94,9 +94,25 @@ describe("/admin/undersokelser", () => {
     expect(screen.getByText("142")).toBeInTheDocument();
   });
 
+  it("explains an empty survey list without rendering a table", async () => {
+    respond(200, { surveys: [] });
+    render(await SurveysPage());
+    expect(screen.getByText("Det er ingen undersøkelser ennå.")).toBeVisible();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+
+  it.each([[null], [[]]])("distinguishes missing questions from too few responses (%j)", async (questions) => {
+    respond(200, { ...results, suppressed: false, questions });
+    render(await SurveyResultsPage(params("host-2026")));
+    expect(screen.getByText("Ingen spørsmål er tilgjengelige for denne undersøkelsen.")).toBeVisible();
+    expect(screen.queryByText(/For få svar/)).not.toBeInTheDocument();
+  });
+
   it("shows real counts, shares and scale labels, small ones too", async () => {
     const fetch = respond(200, results);
     render(await SurveyResultsPage(params("host-2026")));
+    expect(screen.getAllByRole("heading", { level: 2 })[0]).toHaveTextContent("Kort fortalt");
+    expect(screen.getByRole("button", { name: "Mer om kilde og metode" })).toHaveAttribute("aria-expanded", "false");
     expect(fetch).toHaveBeenCalledWith(
       "http://copilot-survey/api/v1/admin/surveys/host-2026/results",
       expect.anything()

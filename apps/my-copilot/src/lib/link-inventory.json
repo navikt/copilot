@@ -41,7 +41,10 @@
   },
   "/admin": {
     "sources": ["apps/my-copilot/src/app/(nb)/admin/page.tsx"],
-    "anchors": {}
+    "anchors": {
+      "administrasjon": ["apps/my-copilot/src/app/(nb)/admin/page.tsx"],
+      "kilde-og-metode": ["apps/my-copilot/src/components/insight-page.tsx"]
+    }
   },
   "/admin/budsjett": {
     "sources": [
@@ -117,7 +120,11 @@
       "apps/my-copilot/src/app/(nb)/admin/undersokelser/page.tsx",
       "apps/my-copilot/src/app/(nb)/admin/undersokelser/sammenlign/page.tsx"
     ],
-    "anchors": {}
+    "anchors": {
+      "kilde-og-metode": ["apps/my-copilot/src/components/insight-page.tsx"],
+      "kort-fortalt": ["apps/my-copilot/src/app/(nb)/admin/undersokelser/comparison.tsx"],
+      "undersokelser": ["apps/my-copilot/src/app/(nb)/admin/undersokelser/page.tsx"]
+    }
   },
   "/admin/undersokelser/sammenlign": {
     "sources": [
@@ -125,7 +132,10 @@
       "apps/my-copilot/src/app/(nb)/admin/undersokelser/page.tsx",
       "apps/my-copilot/src/app/(nb)/admin/undersokelser/sammenlign/page.tsx"
     ],
-    "anchors": {}
+    "anchors": {
+      "kilde-og-metode": ["apps/my-copilot/src/components/insight-page.tsx"],
+      "kort-fortalt": ["apps/my-copilot/src/app/(nb)/admin/undersokelser/comparison.tsx"]
+    }
   },
   "/admin/verdi": {
     "sources": ["apps/my-copilot/src/app/(nb)/admin/page.tsx", "apps/my-copilot/src/app/(nb)/admin/verdi/page.tsx"],

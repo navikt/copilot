@@ -174,6 +174,8 @@ describe("/admin/undersokelser/sammenlign", () => {
   it("shows n and channel per wave, deltas, and the exclusion", async () => {
     respond(comparison);
     await renderPage("q2-2026,q4-2026");
+    expect(screen.getAllByRole("heading", { level: 2 })[0]).toHaveTextContent("Kort fortalt");
+    expect(screen.getByRole("button", { name: "Mer om kilde og metode" })).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByRole("row", { name: /våren 2026/ })).toHaveTextContent("Microsoft Forms (radioknapper): 165");
     expect(screen.getByRole("row", { name: /høsten 2026/ })).toHaveTextContent(
       "Nettside (knapperad): 15, Terminal, nav-pilot (copilot): 5"
