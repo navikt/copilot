@@ -25,6 +25,11 @@ export async function GET() {
     if (error instanceof BackendApiError && error.status === 404) {
       return NextResponse.json({ error: "no_budget" }, { status: 404 });
     }
+    if (error instanceof BackendApiError && error.status === 403) {
+      // Only my-copilot's delegated token is allowed, so a 403 here means copilot-api's MY_COPILOT_CLIENT_ID is wrong or unset.
+      console.error("[budget/global] copilot-api returned 403: check MY_COPILOT_CLIENT_ID in copilot-api's config");
+      return NextResponse.json({ error: "forbidden" }, { status: 403 });
+    }
     if (error instanceof BackendApiError && error.status === 503) {
       return NextResponse.json({ error: "unavailable" }, { status: 503 });
     }

@@ -129,7 +129,7 @@ func ToOpenCodeModel(model string) string {
 	if isOpenCodeUnsetModel(model) {
 		return openCodeDefaultModel()
 	}
-	model = strings.TrimSpace(model)
+	model = domain.ReplaceRetiredCopilotModel(strings.TrimSpace(model))
 	// Before the provider-qualified pass-through below: a local model id is
 	// publisher/repo, so it already contains a slash and would otherwise be
 	// handed to opencode as a provider it does not have. False whenever local
