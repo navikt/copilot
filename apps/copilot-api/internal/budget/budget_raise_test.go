@@ -455,6 +455,37 @@ func TestBudgetRaiseRemainingThreshold(t *testing.T) {
 	}
 }
 
+func TestBudgetRaiseFractionalConsumption(t *testing.T) {
+	e := newBudgetEnv(t, openBudgetTestDB(t))
+	for _, tt := range []struct {
+		name       string
+		budgetUSD  int
+		consumed   string
+		remaining  int64
+		wantStatus int
+	}{
+		{"fractional", 300, "123.4567", 17654, 201},
+		{"below", 450, "150.001", 29999, 201},
+		{"equal", 450, "150.00", 30000, 409},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			e.profile(tt.name)
+			e.gh.defaultUSD = tt.budgetUSD
+			e.gh.consumed = json.RawMessage(tt.consumed)
+			e.gh.editList = func(l *ghUserBudgets) { l.Budgets[0].Consumed = l.Effective.ConsumedAmount }
+			got := e.h.eligibility(t.Context(), tt.name, e.h.budgetMonth())
+			if got.Reason != "" || got.BudgetUSD != tt.budgetUSD || got.RemainingCents != tt.remaining {
+				t.Errorf("eligibility = %+v, want budget %d and %d cents remaining", got, tt.budgetUSD, tt.remaining)
+			}
+			code, out := e.raiseAmount(tt.name, "k1", 300)
+			if code != tt.wantStatus || (code == 409 && !strings.HasSuffix(fmt.Sprint(out["type"]), "/remaining_too_high")) ||
+				(code == 201 && out["budgetUsd"] != float64(tt.budgetUSD+300)) {
+				t.Errorf("raise: %d %v, want %d", code, out, tt.wantStatus)
+			}
+		})
+	}
+}
+
 func TestBudgetRaiseFullAmountMustFitCeiling(t *testing.T) {
 	e := newBudgetEnv(t, openBudgetTestDB(t))
 	e.gh.defaultUSD = 600
@@ -478,6 +509,7 @@ func TestBudgetRaiseRefusesUnverifiedBilling(t *testing.T) {
 		{name: "no effective budget", edit: func(l *ghUserBudgets) { l.Effective = nil }},
 		{name: "missing consumption", edit: func(l *ghUserBudgets) { l.Effective.ConsumedAmount = nil }},
 		{name: "unparseable consumption", edit: func(l *ghUserBudgets) { l.Effective.ConsumedAmount = json.RawMessage(`"unknown"`) }},
+		{name: "negative consumption", edit: func(l *ghUserBudgets) { l.Effective.ConsumedAmount = json.RawMessage(`-0.001`) }},
 		{name: "missing limit", edit: func(l *ghUserBudgets) { l.Effective.BudgetAmount = nil }},
 		{name: "different login", edit: func(l *ghUserBudgets) { l.User = "kari" }},
 		{name: "conflicting limit", edit: func(l *ghUserBudgets) { l.Effective.BudgetAmount = json.RawMessage(`99`) }},

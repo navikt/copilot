@@ -10,7 +10,13 @@ export async function GET() {
 export async function POST(request: Request) {
   const key = request.headers.get("Idempotency-Key");
   if (!key) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
-  const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+  const body = (await request.json().catch(() => ({}))) as Record<string, unknown> | null;
+  if (body === null) {
+    return NextResponse.json(
+      { error: "invalid_request", reason: "Forespørselen må inneholde et JSON-objekt." },
+      { status: 400 }
+    );
+  }
   const raise = {
     amountUsd: body.amountUsd,
     category: body.category,
