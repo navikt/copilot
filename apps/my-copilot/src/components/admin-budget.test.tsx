@@ -187,6 +187,43 @@ describe("AdminBudget", () => {
     expect(teamChart).not.toHaveTextContent(/Andre team|github-bruker/);
   });
 
+  it("shows form labels and keeps unknown benefit codes in the chart and table", async () => {
+    mockApi({
+      "/api/admin/budget/raises": [
+        200,
+        raises([
+          raise,
+          { ...secondRaise, expectedValue: "1_3_timer" },
+          {
+            ...secondRaise,
+            id: "unknown",
+            expectedValue: "constructor",
+          },
+        ]),
+      ],
+    });
+    render(<Budget />);
+    const chart = within(screen.getByRole("region", { name: "Formål og forventet nytte per team" }));
+    const table = within(await screen.findByRole("region", { name: "Påfyll" }));
+    for (const value of ["Spare tid", "1_3_timer", "constructor"]) {
+      expect(chart.getByText(`Koding · ${value}: 1`)).toBeVisible();
+      expect(table.getByRole("cell", { name: `Koding ${value}` })).toBeVisible();
+    }
+  });
+
+  it("links the extra-budget card to the raises that make up its sum", async () => {
+    const rows = ["applied", "expired", "failed"].map((status) => ({ ...raise, id: status, status }));
+    mockApi({ "/api/admin/budget/raises": [200, raises(rows)] });
+    render(<Budget />);
+    const table = within(await screen.findByRole("region", { name: "Påfyll" }));
+    expect(table.getAllByRole("row")).toHaveLength(4);
+    fireEvent.click(screen.getByRole("link", { name: "Se aktive og utløpte påfyll" }));
+    expect(within(screen.getByRole("region", { name: "Påfyll" })).getAllByRole("row")).toHaveLength(3);
+    expect(screen.queryByRole("cell", { name: "Feilet" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("link", { name: "Se hvem som har fylt på" }));
+    expect(screen.getByRole("cell", { name: "Feilet" })).toBeVisible();
+  });
+
   it("applies all filters to the overview, charts and table while pressure follows only the month", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-05T12:00:00Z"));

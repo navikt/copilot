@@ -2,6 +2,7 @@ import { BodyShort, Box, Heading, HGrid, ProgressBar, Skeleton, VStack } from "@
 import type { AdminRaise } from "@/components/admin-budget";
 import { ChartFigure } from "@/components/charts/chart-figure";
 import { EventChart } from "@/components/charts/EventChart";
+import { benefitLabel } from "@/lib/admin-budget";
 import { label, type Loaded } from "@/lib/budget-raise";
 import { formatNumber } from "@/lib/format";
 import { daysInCalendarMonth } from "@/lib/month-utils";
@@ -18,7 +19,7 @@ function TeamBars({ rows }: { rows: AdminRaise[] }) {
   let max = 1;
   for (const { teamId, category, expectedValue } of rows) {
     const counts = groups.get(teamId) ?? new Map<string, number>();
-    const combination = `${label(category)} · ${label(expectedValue)}`;
+    const combination = `${label(category)} · ${benefitLabel(expectedValue)}`;
     const count = (counts.get(combination) ?? 0) + 1;
     counts.set(combination, count);
     groups.set(teamId, counts);

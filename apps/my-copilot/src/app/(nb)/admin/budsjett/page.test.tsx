@@ -65,7 +65,11 @@ it.each([
   expect(screen.getByLabelText("Måned")).toHaveValue(month);
   const limit = within(screen.getByRole("region", { name: "Har brukt opp budsjettet" }));
   expect(limit.getByText("7")).toBeVisible();
-  expect(limit.getByText("Fra 80 % til under 100 %: 12 av 45 med budsjett.")).toBeVisible();
+  expect(
+    limit.getByText("Nær grensen: 12 personer har brukt minst 80 % og har fortsatt budsjett igjen.")
+  ).toBeVisible();
+  expect(limit.getByText(/45 personer med budsjett/)).toBeVisible();
+  expect(limit.queryByRole("link")).not.toBeInTheDocument();
 
   expect(monthlyDetails()).toHaveAttribute("aria-expanded", "false");
   fireEvent.click(monthlyDetails());

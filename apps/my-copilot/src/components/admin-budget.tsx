@@ -21,6 +21,7 @@ import { AdminBudgetCharts } from "./admin-budget-charts";
 import { AdminBudgetOverview, type BudgetPressure } from "./admin-budget-overview";
 import { MissingDataAlert } from "@/components/admin/missing-data-alert";
 import { ScrollRegion } from "@/components/scroll-region";
+import { benefitLabel, countsAsExtraBudget } from "@/lib/admin-budget";
 import { formatNumber, formatUSD } from "@/lib/format";
 import {
   type Loaded,
@@ -127,6 +128,7 @@ export function AdminBudget({
   const [loginFilter, setLoginFilter] = useState("");
   const [team, setTeam] = useState("");
   const [page, setPage] = useState(1);
+  const [onlyExtraBudget, setOnlyExtraBudget] = useState(false);
   const [raisesRes, setRaises] = useState<{ query: string; res: Loaded<FetchedRaises> }>();
   const [usersRes, setUsers] = useState<AdminUsers>();
 
@@ -181,6 +183,10 @@ export function AdminBudget({
     set(v);
     setPage(1);
   };
+  const showRaises = (onlyExtraBudget: boolean) => {
+    setOnlyExtraBudget(onlyExtraBudget);
+    setPage(1);
+  };
 
   return (
     <VStack gap="space-32">
@@ -224,10 +230,18 @@ export function AdminBudget({
       </HStack>
 
       <MissingDataAlert sources={missing} />
-      <AdminBudgetOverview raises={aggregates} pressure={pressure} />
+      <AdminBudgetOverview raises={aggregates} pressure={pressure} onShowRaises={showRaises} />
       {monthlyDetails}
       <AdminBudgetCharts raises={aggregates} month={month} />
-      <RaisesSection key={`${query}&page=${page}`} raises={raises} users={users} page={page} onPage={setPage} />
+      <RaisesSection
+        key={`${query}&page=${page}&extra=${onlyExtraBudget}`}
+        raises={raises}
+        users={users}
+        page={page}
+        onPage={setPage}
+        onlyExtraBudget={onlyExtraBudget}
+        onClearExtraBudget={() => showRaises(false)}
+      />
     </VStack>
   );
 }
@@ -237,11 +251,15 @@ function RaisesSection({
   users,
   page,
   onPage,
+  onlyExtraBudget,
+  onClearExtraBudget,
 }: {
   raises?: Loaded<FetchedRaises>;
   users: AdminUsers["users"];
   page: number;
   onPage: (p: number) => void;
+  onlyExtraBudget: boolean;
+  onClearExtraBudget: () => void;
 }) {
   const [activeText, setActiveText] = useState<{ label: string; state: FreeText }>();
 
@@ -266,7 +284,8 @@ function RaisesSection({
     );
   }
   if ("error" in raises) return null;
-  const { raises: all, pageSize } = raises.data;
+  const { raises: fetched, pageSize } = raises.data;
+  const all = onlyExtraBudget ? fetched.filter(countsAsExtraBudget) : fetched;
   const rows = all.slice((page - 1) * pageSize, page * pageSize);
   const byLogin = new Map(users.map((user) => [user.githubLogin, user]));
   const freeTextLabels = new Map<string, number>();
@@ -275,6 +294,14 @@ function RaisesSection({
       <Heading id="pafyll" level="2" size="medium">
         Påfyll
       </Heading>
+      {onlyExtraBudget && (
+        <HStack gap="space-8" align="center" wrap>
+          <BodyShort size="small">Viser aktive og utløpte påfyll.</BodyShort>
+          <Button size="xsmall" variant="tertiary" onClick={onClearExtraBudget}>
+            Fjern avgrensningen
+          </Button>
+        </HStack>
+      )}
       {rows.length === 0 ? (
         <BodyShort>Ingen påfyll passer med valgene.</BodyShort>
       ) : (
@@ -312,7 +339,7 @@ function RaisesSection({
                     <Table.DataCell>{user ? formatNumber(user.raisesLeft) : "Ukjent"}</Table.DataCell>
                     <Table.DataCell>
                       {label(r.category)}
-                      <Detail textColor="subtle">{label(r.expectedValue)}</Detail>
+                      <Detail textColor="subtle">{benefitLabel(r.expectedValue)}</Detail>
                     </Table.DataCell>
                     <Table.DataCell className="wrap-anywhere">{r.teamId}</Table.DataCell>
                     <Table.DataCell>

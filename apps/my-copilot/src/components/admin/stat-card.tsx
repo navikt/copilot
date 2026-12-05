@@ -1,4 +1,4 @@
-import { Box, Label } from "@navikt/ds-react";
+import { Box, Heading, Label } from "@navikt/ds-react";
 import { useId, type ReactNode } from "react";
 
 export function StatCard({
@@ -25,5 +25,13 @@ export function StatCard({
       </Label>
       {children}
     </Box>
+  );
+}
+
+export function StatCardValue({ children, compact }: { children: ReactNode; compact?: boolean }) {
+  return (
+    <Heading as="p" size={compact ? "medium" : "xlarge"}>
+      {children}
+    </Heading>
   );
 }

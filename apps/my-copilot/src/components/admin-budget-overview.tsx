@@ -1,9 +1,20 @@
 "use client";
 
-import { BodyShort, Detail, ExpansionCard, Heading, HGrid, ProgressBar, Skeleton, VStack } from "@navikt/ds-react";
+import {
+  BodyShort,
+  Detail,
+  ExpansionCard,
+  Heading,
+  HGrid,
+  Link,
+  ProgressBar,
+  Skeleton,
+  VStack,
+} from "@navikt/ds-react";
 import type { AdminRaise } from "@/components/admin-budget";
-import { StatCard } from "@/components/admin/stat-card";
+import { StatCard, StatCardValue } from "@/components/admin/stat-card";
 import { StatStrip } from "@/components/admin/stat-strip";
+import { countsAsExtraBudget } from "@/lib/admin-budget";
 import type { Loaded } from "@/lib/budget-raise";
 import { christmasForecastNote, forecastMethodLabel } from "@/lib/cost-forecast";
 import { formatDate, formatNumber, formatPercent, formatUSD } from "@/lib/format";
@@ -17,8 +28,9 @@ export interface BudgetPressure {
   estimated: boolean;
 }
 
-function StatValue({ value }: { value?: string | null }) {
+function StatValue({ value, large }: { value?: string | null; large?: boolean }) {
   if (value === undefined) return <Skeleton variant="text" width="5rem" />;
+  if (large) return <StatCardValue compact={value === null}>{value ?? "Ukjent"}</StatCardValue>;
   return <BodyShort weight="semibold">{value ?? "Ukjent"}</BodyShort>;
 }
 
@@ -75,9 +87,11 @@ export function MonthlyBudgetDetails({
 export function AdminBudgetOverview({
   raises,
   pressure,
+  onShowRaises,
 }: {
   raises?: Loaded<{ raises: AdminRaise[] }>;
   pressure?: BudgetPressure;
+  onShowRaises: (onlyExtraBudget: boolean) => void;
 }) {
   const rows = raises && "data" in raises ? raises.data.raises : undefined;
   const byPerson = new Map<string, number>();
@@ -85,7 +99,7 @@ export function AdminBudgetOverview({
   for (const row of rows ?? []) {
     const usesRaise = ["pending", "applied", "failed"].includes(row.status);
     byPerson.set(row.githubLogin, (byPerson.get(row.githubLogin) ?? 0) + Number(usesRaise));
-    if (row.status === "applied" || row.status === "expired") extraBudget += row.amountUsd;
+    if (countsAsExtraBudget(row)) extraBudget += row.amountUsd;
   }
   const usedByPerson = [...byPerson.values()].filter((n) => n > 0);
 
@@ -96,17 +110,35 @@ export function AdminBudgetOverview({
       </Heading>
       <StatStrip>
         <StatCard title="Påfyll i måneden">
-          <StatValue value={rows ? formatNumber(rows.length) : raises && null} />
+          <StatValue large value={rows ? formatNumber(rows.length) : raises && null} />
+          <Detail textColor="subtle">Påfyll som passer med filtrene.</Detail>
+          {!!rows?.length && (
+            <Link href="#pafyll" onClick={() => onShowRaises(false)}>
+              Se påfyll
+            </Link>
+          )}
         </StatCard>
         <StatCard title="Personer med påfyll">
-          <StatValue value={rows ? formatNumber(byPerson.size) : raises && null} />
+          <StatValue large value={rows ? formatNumber(byPerson.size) : raises && null} />
+          <Detail textColor="subtle">Personer telles én gang hver.</Detail>
+          {byPerson.size > 0 && (
+            <Link href="#pafyll" onClick={() => onShowRaises(false)}>
+              Se hvem som har fylt på
+            </Link>
+          )}
         </StatCard>
         <StatCard title="Ekstra budsjett">
-          <StatValue value={rows ? formatUSD(extraBudget) : raises && null} />
-          <Detail textColor="subtle">Aktive og utløpte påfyll.</Detail>
+          <StatValue large value={rows ? formatUSD(extraBudget) : raises && null} />
+          <Detail textColor="subtle">Summen av aktive og utløpte påfyll.</Detail>
+          {extraBudget > 0 && (
+            <Link href="#pafyll" onClick={() => onShowRaises(true)}>
+              Se aktive og utløpte påfyll
+            </Link>
+          )}
         </StatCard>
         <StatCard title="Har brukt opp budsjettet">
           <StatValue
+            large
             value={pressure?.asOf && pressure.atOrOver != null ? formatNumber(pressure.atOrOver) : null}
           />
           <Detail textColor="subtle">Gjelder hele måneden, uavhengig av de andre filtrene.</Detail>
@@ -114,13 +146,13 @@ export function AdminBudgetOverview({
             <>
               {pressure.near != null && (
                 <Detail textColor="subtle">
-                  Fra 80 % til under 100 %: {formatNumber(pressure.near)}
-                  {pressure.total != null &&
-                    ` av ${formatNumber(pressure.total)} ${pressure.estimated ? "vi har tall for" : "med budsjett"}`}
-                  .
+                  Nær grensen: {formatNumber(pressure.near)} {pressure.near === 1 ? "person" : "personer"} har brukt
+                  minst 80 % og har fortsatt budsjett igjen.
                 </Detail>
               )}
               <Detail textColor="subtle">
+                {pressure.total != null &&
+                  `${formatNumber(pressure.total)} ${pressure.estimated ? "personer med tilgjengelige tall" : "personer med budsjett"}. `}
                 Data til og med {formatDate(pressure.asOf)}
                 {pressure.estimated ? " (anslag)" : ""}.
               </Detail>
