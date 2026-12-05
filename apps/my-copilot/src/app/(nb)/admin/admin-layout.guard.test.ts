@@ -23,7 +23,7 @@ function spacingClasses(source: ts.SourceFile) {
     for (const value of descendants(node.initializer)) {
       if (!ts.isStringLiteralLike(value) && !ts.isTemplateLiteralToken(value)) continue;
       for (const token of value.text.split(/\s+/)) {
-        if (/^(?:(?:[^:[\]]|\[[^\]]*\])+:)*!?-?[pm][xytblr]?-.+/.test(token)) classes.add(token);
+        if (/^(?:(?:[^:[\]]|\[[^\]]*\])+:)*!?-?[pm][xytblrse]?-.+/.test(token)) classes.add(token);
       }
     }
   }
@@ -69,10 +69,10 @@ function rendersInsightPage(values: ts.Expression[]) {
 
 function usesInsightPage(source: ts.SourceFile) {
   const values = renderedValues(componentBody(source, "default"));
-  if (rendersInsightPage(values)) return true;
+  return rendersInsightPage(values) || values.some((view) => delegatesToInsightPage(source, view));
+}
 
-  if (values.length !== 1) return false;
-  let view = values[0];
+function delegatesToInsightPage(source: ts.SourceFile, view: ts.Expression) {
   while (ts.isParenthesizedExpression(view)) view = view.expression;
   const tag = ts.isJsxElement(view)
     ? view.openingElement.tagName
@@ -118,6 +118,12 @@ describe("admin layout", () => {
     .map((entry) => path.join(entry.parentPath, entry.name))
     .sort();
 
+  it("allows only the print page to omit InsightPage", () => {
+    expect(Array.from(insightPageExceptions, ([path, reason]) => ({ path, reason }))).toEqual([
+      { path: "kostnad/rapport/page.tsx", reason: "utskriftsside" },
+    ]);
+  });
+
   it("uses InsightPage on every admin page", () => {
     const offenders = files
       .filter((file) => path.basename(file) === "page.tsx")
@@ -146,12 +152,19 @@ describe("admin layout", () => {
     expect(
       spacingClasses(parse("component.tsx", '<div className={active ? "md:p-4 print:-mt-2" : `lg:pr-2 ${extra}`} />'))
     ).toEqual(["md:p-4", "print:-mt-2", "lg:pr-2"]);
+    expect(spacingClasses(parse("component.tsx", '<div className="ms-2 md:-me-4 hover:ps-2 lg:pe-4" />'))).toEqual([
+      "ms-2",
+      "md:-me-4",
+      "hover:ps-2",
+      "lg:pe-4",
+    ]);
   });
 
-  it("accepts a single local component only when the page renders it directly", () => {
+  it("accepts direct delegation, including after an early error return", () => {
     const component = "function Content() { return <InsightPage />; }";
     const page = (view: string) => parse("page.tsx", `${component} export default () => ${view};`);
     expect(usesInsightPage(page("<Content />"))).toBe(true);
+    expect(usesInsightPage(page("{ if (!data) return <ErrorState />; return <Content />; }"))).toBe(true);
     expect(usesInsightPage(page("<main><Content /></main>"))).toBe(false);
     expect(usesInsightPage(page("<main />"))).toBe(false);
   });
