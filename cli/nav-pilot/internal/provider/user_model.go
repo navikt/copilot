@@ -1,21 +1,24 @@
 package provider
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
 
 	"github.com/navikt/copilot/cli/nav-pilot/internal/domain"
 	"github.com/navikt/copilot/cli/nav-pilot/internal/source"
+	"go.yaml.in/yaml/v3"
 )
 
 // A model the user set (config `model` or --model) wins over the model the
 // launched primary agent pins in its frontmatter (#1920). Subagents keep
-// their own pins. With no user model nothing here changes the launch.
+// their own pins.
 //
 // Both clients that read an agent's `model:` let it beat --model:
 //
@@ -105,7 +108,7 @@ func RecommendedModel(client, agentFile string) string {
 		}
 		return ""
 	}
-	m := AgentModelPin(agentFile)
+	m := domain.ReplaceRetiredCopilotModel(AgentModelPin(agentFile))
 	if id := domain.CopilotModelIDForLabel(m); id != "" {
 		m = id
 	} else if m != "" && domain.ValidateModelValue(m) != nil {
@@ -119,29 +122,81 @@ func RecommendedModel(client, agentFile string) string {
 	return m
 }
 
-// withUserAgentModel sets the launched opencode agent's model to the user's
+// replaceRetiredOpenCodeModelLine edits a single-line scalar in place so the
+// prompt, comments, and line endings survive. Other YAML shapes stay intact.
+func replaceRetiredOpenCodeModelLine(b []byte) []byte {
+	fm, _, ok := source.SplitFrontmatter(b)
+	var fields map[string]any
+	if !ok || yaml.Unmarshal(fm, &fields) != nil {
+		return nil
+	}
+	pin, _ := fields["model"].(string)
+	id, variant, hasVariant := strings.Cut(pin, "#")
+	replacement := domain.ReplaceRetiredCopilotModel(id)
+	if replacement == id || strings.ContainsAny(pin, "\r\n") {
+		return nil
+	}
+	replacement = ToOpenCodeModel(replacement)
+	if hasVariant {
+		replacement += "#" + variant
+	}
+	literal := regexp.QuoteMeta(pin)
+	line := regexp.MustCompile(`(?m)^model:[ \t]+(?:` + literal + `|'` + literal + `'|"` + literal + `")(?:[ \t]+#[^\r\n]*)?[ \t]*\r?$`)
+	start := len(b) - len(bytes.TrimLeft(b, " \t\r\n"))
+	start += bytes.IndexByte(b[start:], '\n') + 1
+	parts := bytes.SplitN(b[start:], []byte("\n"), bytes.Count(fm, []byte("\n"))+1)
+	end := len(b) - len(parts[len(parts)-1])
+	match := line.FindIndex(b[start:end])
+	if match == nil {
+		return nil
+	}
+	from, to := start+match[0], start+match[1]
+	updated := append([]byte(nil), b[:from]...)
+	updated = append(updated, bytes.Replace(b[from:to], []byte(pin), []byte(replacement), 1)...)
+	return append(updated, b[to:]...)
+}
+
+// withUserAgentModel applies the user's model or replaces a retired agent pin
 // in OPENCODE_CONFIG_CONTENT. That document is merged after the agent files
 // on both majors (v1.18.25 config.ts merges it after each directory's
 // agents; v2.1.3 config.ts loads it after the global and project
 // directories), so it outranks the agent's own `model:`. opencode 2 reads the
 // v1 `agent` key too (config/normalize.ts, legacyAgents).
 func withUserAgentModel(env []string, r domain.ResolvedConfig, agent string) []string {
-	if agent == "" || agent == "plan" || !UserSetModel("opencode", r) {
+	if agent == "" || agent == "plan" {
 		return env
 	}
 	// A staged launch on opencode 2 restates the payload's agents here,
 	// native ones under "agents" (withOpenCode2UserConfig), and opencode takes
 	// a native entry whole over a legacy one: set the model where the agent is.
 	key := "agent"
+	var pin string
 	for _, e := range env {
-		if v, ok := strings.CutPrefix(e, openCodeConfigContentEnv+"="); ok {
-			if n, err := jsonNode([]byte(v)); err == nil && nodeGet(nodeGet(n, "agents"), agent) != nil {
+		v, ok := strings.CutPrefix(e, openCodeConfigContentEnv+"=")
+		if !ok {
+			continue
+		}
+		if n, err := jsonNode([]byte(v)); err == nil {
+			entry := nodeGet(nodeGet(n, "agents"), agent)
+			if entry != nil {
 				key = "agents"
+			} else {
+				entry = nodeGet(nodeGet(n, key), agent)
+			}
+			if model := nodeGet(entry, "model"); model != nil {
+				pin = model.Value
 			}
 		}
+		break
+	}
+	model := domain.ReplaceRetiredCopilotModel(pin)
+	if UserSetModel("opencode", r) {
+		model = r.Model
+	} else if model == pin {
+		return env
 	}
 	return withOpenCodeConfigContent(env, map[string]any{
-		key: map[string]any{agent: map[string]any{"model": ToOpenCodeModel(r.Model)}},
+		key: map[string]any{agent: map[string]any{"model": ToOpenCodeModel(model)}},
 	})
 }
 
@@ -152,10 +207,9 @@ func withUserAgentModel(env []string, r domain.ResolvedConfig, agent string) []s
 const copilotSessionPlugin = "nav-pilot-session"
 
 // copilotUserModelAgent returns the --agent value and the extra plugin dir a
-// Copilot launch uses so that the user's model wins: a copy of agentFile
-// without `model:` in a plugin of its own under ~/.copilot, which cplt lets
-// copilot read. ("", "") when nothing needs to change: no user model, no
-// agent file, or no pin in it.
+// Copilot launch uses when a primary agent's pin must change. The copy lives
+// under ~/.copilot, which cplt lets Copilot read. It drops the pin when the user
+// chooses a model and replaces a retired pin when the user leaves it unset.
 //
 // Each nav-pilot process gets its own directory, named by its pid, so two
 // sessions never share one. nav-pilot waits for the client, so the directory
@@ -163,20 +217,30 @@ const copilotSessionPlugin = "nav-pilot-session"
 // removed at the next launch.
 func copilotUserModelAgent(r domain.ResolvedConfig, persona, agentFile string) (agent, pluginDir string, err error) {
 	pin := AgentModelPin(agentFile)
-	if !SafePersona(persona) || !UserSetModel("copilot", r) || pin == "" {
+	if !SafePersona(persona) || pin == "" {
 		return "", "", nil
 	}
-	// The user's model is the pin already: the agent runs as it is.
+	replacement := domain.ReplaceRetiredCopilotModel(pin)
+	retired := replacement != pin
+	userSet := UserSetModel("copilot", r)
+	if !userSet && !retired {
+		return "", "", nil
+	}
+	// Compare the actual pin: the client cannot resolve a retired id itself.
 	if id := domain.CopilotModelIDForLabel(pin); id != "" {
 		pin = id
 	}
-	pin, _ = CopilotModelID(pin)
-	if user, _ := CopilotModelID(strings.TrimSpace(r.Model)); strings.EqualFold(user, pin) {
+	if id, ok := strings.CutPrefix(pin, domain.OpenCodeProviderPrefix); ok && id != "" {
+		pin = id
+	}
+	if user, _ := CopilotModelID(strings.TrimSpace(r.Model)); !retired && strings.EqualFold(user, pin) {
 		return "", "", nil
 	}
-	// From here a failure stops the launch: the pinned agent would run on
-	// its pin, not on the model the user chose.
+	// A failed copy leaves the original pin in force.
 	fail := func(path string, err error) (string, string, error) {
+		if !userSet {
+			return "", "", fmt.Errorf("preparing %s to replace the agent's retired model %s with %s: %w", path, pin, replacement, err)
+		}
 		return "", "", fmt.Errorf("preparing %s so your model %s wins over the agent's %s: %w", path, r.Model, pin, err)
 	}
 	home, herr := os.UserHomeDir()
@@ -206,7 +270,12 @@ func copilotUserModelAgent(r domain.ResolvedConfig, persona, agentFile string) (
 	if err := os.WriteFile(manifest, []byte(`{"name":"`+copilotSessionPlugin+`","version":"0.0.0","agents":"agents/"}`+"\n"), 0o644); err != nil {
 		return fail(manifest, err)
 	}
-	if err := os.WriteFile(copyFile, source.Reassemble(source.StripFrontmatterKeys(fm, []string{"model"}), body), 0o644); err != nil {
+	fm = source.StripFrontmatterKeys(fm, []string{"model"})
+	if !userSet {
+		id, _ := CopilotModelID(replacement)
+		fm = append(fm, "model: "+id+"\n"...)
+	}
+	if err := os.WriteFile(copyFile, source.Reassemble(fm, body), 0o644); err != nil {
 		return fail(copyFile, err)
 	}
 	return copilotSessionPlugin + ":" + persona, dir, nil
