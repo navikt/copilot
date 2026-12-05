@@ -119,7 +119,7 @@ If `nais postgres psql` times out at the relay before the count completes, recor
 ### CNPG restore stuck `In progress`
 
 1. Run `nais postgres get <restore-target> --team <team> --environment <environment>` and check **Restore status**. Look for `PostgresRecoveryTooLong` in Alertmanager. The alert can take hours to fire.
-2. If you have platform log access, check the pgrator manager and Kubernetes events in Loki around the time the restore started. Use the `observability-debugging` Loki wrapper with `--org nais`. Replace `dev` with the target environment, `<restore-target>` with the target instance name, and `<start>` and `<end>` with timestamps around the restore:
+2. If you have platform log access, check the pgrator manager and Kubernetes events in Loki around the time the restore started. Use the `observability-debugging` Loki wrapper with `--org nais`. At Nav, the Loki label `k8s_cluster_name` is `dev` or `prod`. The environment passed to `nais postgres get` is a separate value (for example, `dev-gcp`). Set the label for the target cluster, replace `<restore-target>` with the target instance name, and set `<start>` and `<end>` to timestamps around the restore:
 
    ```bash
    bash "$NAV_PILOT_SKILLS_DIR/observability-debugging/obs-query.sh" loki \

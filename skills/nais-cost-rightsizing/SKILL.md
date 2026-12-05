@@ -52,7 +52,7 @@ See [references/queries.md](./references/queries.md) for inventory commands, Pro
 
 ### Cloud SQL
 
-Check `cascadingDelete` on the deployed instance configuration before the first rollout that removes its entry from `gcp.sqlInstances`. With `cascadingDelete: true`, that rollout can delete the instance. Deploy and verify the code change that lets the app run without the database while keeping the instance in the manifest. In a separate change, remove the instance entry. Before deploying that change, verify that the copy is usable and will survive instance deletion, and obtain explicit approval naming the instance, GCP project and environment. If cascading deletion is disabled, verify the rollout before requesting separate approval to delete the instance in Google Cloud Console.
+Check `cascadingDelete` on the deployed instance configuration before the first rollout that removes its entry from `gcp.sqlInstances`. With `cascadingDelete: true`, that rollout can delete the instance. Deploy and verify the code change that lets the app run without the database while keeping the instance in the manifest. In a separate change, remove the instance entry. Before approving that rollout, verify that the backup survives instance deletion. For a database with data, restore the backup to a separate instance and compare exact row counts with the source at the backup point. Never test-restore an empty database. Obtain explicit approval naming the instance, GCP project and environment before deploying the change. If cascading deletion is disabled, verify the rollout before requesting separate approval to delete the instance in Google Cloud Console.
 
 ### Terraform-managed resources
 
