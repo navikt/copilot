@@ -415,7 +415,7 @@ export const MODEL_PRICING: ModelPrice[] = [
     input: 0.5,
     cachedInput: 0.025,
     output: 2.5,
-    promotionEndsOn: "2027-05-17",
+    promotionEndsOn: "2027-05-16",
     regularPrice: {
       input: 1,
       cachedInput: 0.05,
@@ -431,7 +431,7 @@ export const MODEL_PRICING: ModelPrice[] = [
     input: 0.05,
     cachedInput: 0.005,
     output: 0.25,
-    promotionEndsOn: "2027-05-17",
+    promotionEndsOn: "2027-05-16",
     regularPrice: {
       input: 0.1,
       cachedInput: 0.01,
