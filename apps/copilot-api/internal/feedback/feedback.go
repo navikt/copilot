@@ -28,11 +28,10 @@ import (
 )
 
 const (
-	loginRatePerMin    = 10
-	anonRatePerMin     = 30
-	minFeedbackAnswers = 5
-	maxBodyBytes       = 1 << 10
-	maxLimiterEntries  = 10000
+	loginRatePerMin   = 10
+	anonRatePerMin    = 30
+	maxBodyBytes      = 1 << 10
+	maxLimiterEntries = 10000
 )
 
 var monthPattern = regexp.MustCompile(`^20[0-9]{2}-(0[1-9]|1[0-2])$`)
@@ -283,14 +282,13 @@ func (h *Handlers) handlePost(w http.ResponseWriter, r *http.Request) {
 }
 
 // AdminFeedbackRow is one aggregated page+item row returned to admins.
-// Counts are nil when total < minFeedbackAnswers (TooFew is true).
 type AdminFeedbackRow struct {
 	Page      string `json:"page"`
 	Item      string `json:"item"`
-	TooFew    bool   `json:"tooFew"`
-	Useful    *int64 `json:"useful"`
-	NotUseful *int64 `json:"notUseful"`
-	Total     *int64 `json:"total"`
+	TooFew    bool   `json:"tooFew"` // Older web versions require false to display counts.
+	Useful    int64  `json:"useful"`
+	NotUseful int64  `json:"notUseful"`
+	Total     int64  `json:"total"`
 	UsefulPct *int   `json:"usefulPct"`
 }
 
@@ -350,25 +348,18 @@ func (h *Handlers) handleAdminList(w http.ResponseWriter, r *http.Request) {
 	for _, p := range order {
 		t := byPair[p]
 		total := t.useful + t.notUseful
-		if total < minFeedbackAnswers {
-			out = append(out, AdminFeedbackRow{
-				Page:   p.page,
-				Item:   p.item,
-				TooFew: true,
-			})
-			continue
+		var usefulPct *int
+		if total > 0 {
+			pct := int(math.Round(float64(t.useful) * 100 / float64(total)))
+			usefulPct = &pct
 		}
-		useful := t.useful
-		notUseful := t.notUseful
-		pct := int(math.Round(float64(useful) * 100 / float64(total)))
 		out = append(out, AdminFeedbackRow{
 			Page:      p.page,
 			Item:      p.item,
-			TooFew:    false,
-			Useful:    &useful,
-			NotUseful: &notUseful,
-			Total:     &total,
-			UsefulPct: &pct,
+			Useful:    t.useful,
+			NotUseful: t.notUseful,
+			Total:     total,
+			UsefulPct: usefulPct,
 		})
 	}
 

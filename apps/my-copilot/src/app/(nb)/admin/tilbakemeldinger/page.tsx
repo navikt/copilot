@@ -21,14 +21,7 @@ const reportingMonth = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Oslo
 
 type MonthlyFeedback = {
   month: string;
-  rows: {
-    page: string;
-    item: string;
-    tooFew: boolean;
-    useful: number | null;
-    notUseful: number | null;
-    usefulPct: number | null;
-  }[];
+  rows: FeedbackRow[];
 };
 
 async function readMonth(month: string, token: string) {
@@ -39,20 +32,15 @@ async function readMonth(month: string, token: string) {
 
   let useful = 0;
   let notUseful = 0;
-  const rows: FeedbackRow[] = reply.rows.map((row) => {
-    const { page, item, tooFew } = row;
-    if (tooFew !== false || row.useful == null || row.notUseful == null || row.usefulPct == null) {
-      return { page, item, counts: null };
-    }
+  for (const row of reply.rows) {
+    if (row.useful == null || row.notUseful == null) throw new Error("Incomplete feedback counts");
     useful += row.useful;
     notUseful += row.notUseful;
-    return { page, item, counts: { useful: row.useful, notUseful: row.notUseful, usefulPct: row.usefulPct } };
-  });
+  }
   const total = useful + notUseful;
   const share = total > 0 ? useful / total : null;
-  const hidden = share === null && rows.length > 0;
-  const shareLabel = share === null ? (hidden ? "Skjult" : "Ingen svar") : formatShare(share);
-  return { rows, useful, notUseful, share, hidden, shareLabel };
+  const shareLabel = share === null ? "–" : formatShare(share);
+  return { rows: reply.rows, useful, notUseful, share, shareLabel };
 }
 
 export default async function FeedbackPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
@@ -79,7 +67,7 @@ export default async function FeedbackPage({ searchParams }: { searchParams: Pro
       description="Svar på om sider og tips var nyttige."
       feedback={false}
       collapseSource
-      source="Copilot-API-et teller anonyme ja- og nei-svar per måned, side og innhold. Rader med færre enn fem svar vises som «Skjult». Nøkkeltall og trend bygger bare på synlige rader."
+      source="Copilot-API-et teller anonyme ja- og nei-svar per måned, side og innhold. Nøkkeltall og trend inkluderer alle svar."
     >
       <InsightSection id="kort-fortalt" title="Kort fortalt">
         <PeriodPicker
@@ -93,11 +81,11 @@ export default async function FeedbackPage({ searchParams }: { searchParams: Pro
         />
         {report ? (
           <>
-            <BodyShort>Nøkkeltall for synlige rader i {monthLabel(selected)}.</BodyShort>
+            <BodyShort>Nøkkeltall for {monthLabel(selected)}.</BodyShort>
             <StatStrip columns={3}>
               {[
-                ["Nyttig", report.hidden ? "Skjult" : formatNumber(report.useful)],
-                ["Ikke nyttig", report.hidden ? "Skjult" : formatNumber(report.notUseful)],
+                ["Nyttig", formatNumber(report.useful)],
+                ["Ikke nyttig", formatNumber(report.notUseful)],
                 ["Andel nyttige svar", report.shareLabel],
               ].map(([label, value]) => (
                 <StatCard key={label} title={label}>
@@ -113,7 +101,7 @@ export default async function FeedbackPage({ searchParams }: { searchParams: Pro
         )}
       </InsightSection>
       <InsightSection id="trend" title="Andel nyttige svar per måned">
-        <BodyShort>Andelen bygger på synlige rader. Inneværende måned viser svar hittil.</BodyShort>
+        <BodyShort>For inneværende måned vises svarene som har kommet inn hittil.</BodyShort>
         <ChartFigure
           summary={trendRows.map(([month, value]) => `${month}: ${value}.`).join(" ")}
           chart={
@@ -138,7 +126,7 @@ export default async function FeedbackPage({ searchParams }: { searchParams: Pro
       </InsightSection>
       {report && (
         <InsightSection id="per-side" title="Tilbakemeldinger per side og innhold">
-          <BodyShort>Svar i {monthLabel(selected)}. Vi skjuler tallene i rader med færre enn fem svar.</BodyShort>
+          <BodyShort>Svar i {monthLabel(selected)}.</BodyShort>
           {report.rows.length ? <FeedbackTable rows={report.rows} /> : <BodyShort>Ingen svar denne måneden.</BodyShort>}
         </InsightSection>
       )}
