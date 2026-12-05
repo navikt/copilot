@@ -46,7 +46,8 @@ type Route struct {
 	AllowedTools map[string]bool `yaml:"-" json:"-"`
 	// ToolRisk is tool name to risk from the fleet-control snapshot (#2964).
 	// The Git file has none, so its tools count as write.
-	ToolRisk map[string]string `yaml:"-" json:"-"`
+	ToolRisk  map[string]string `yaml:"-" json:"-"`
+	DataClass string            `yaml:"-" json:"-"`
 	// Extensions is the snapshot's opt-in to skills and MCP Apps; the Git file has none.
 	Extensions policy.Extensions `yaml:"-" json:"-"`
 }

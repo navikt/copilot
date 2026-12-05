@@ -444,17 +444,21 @@ func (g *Handler) MCP(route routing.Route) http.HandlerFunc {
 		// Tool risk at tools/call (#2964). A batch with a call counts as write.
 		if pd.RawTool != "" || (pd.Method == "batch" && pd.Tool != "") {
 			// TODO(#2964): the gateway does not identify agent profiles yet, so
-			// every caller is a logged-in human and nothing would be refused.
+			// every caller is treated as a logged-in human by default.
 			rc := policy.Caller{}
 			if g.RiskCaller != nil {
 				rc = g.RiskCaller(r)
 			}
-			r, rd, refuse := policy.CheckRisk(route.ToolRisk, pd.RawTool, rc, g.Cfg.RiskEnforcement == "enforce")
-			risk, riskDecision = r.String(), rd
-			metrics.ObserveRiskDecision(route, pd.RawTool, r, rc.Kind(), rd)
+			toolRisks := route.ToolRisk
+			if pd.Method == "batch" {
+				toolRisks = nil
+			}
+			callRisk, rd, refuse := policy.CheckRisk(toolRisks, pd.RawTool, route.DataClass, rc, g.Cfg.RiskEnforcement == "enforce")
+			risk, riskDecision = callRisk.String(), rd
+			metrics.ObserveRiskDecision(route, pd.RawTool, callRisk, rc.Kind(), riskDecision)
 			if refuse {
 				outcome, decision, decisionReason = "tool_denied", "deny", policy.ReasonRisk
-				writeRiskDenied(w, pd.RawTool, r)
+				writeRiskDenied(w, pd.RawTool, callRisk, policy.ConfidentialWrite(route.DataClass, callRisk))
 				return
 			}
 		}
@@ -929,10 +933,14 @@ func writeToolDenied(w http.ResponseWriter, reason string) {
 }
 
 // writeRiskDenied refuses a tool above the caller's max_risk.
-func writeRiskDenied(w http.ResponseWriter, tool string, r policy.Risk) {
-	msg := fmt.Sprintf("tool %q has risk %s, above what this caller may use", tool, r)
-	if tool == "" {
-		msg = fmt.Sprintf("batch has risk %s, above what this caller may use", r)
+func writeRiskDenied(w http.ResponseWriter, tool string, r policy.Risk, confidential bool) {
+	subject := "batch"
+	if tool != "" {
+		subject = fmt.Sprintf("tool %q", tool)
+	}
+	msg := fmt.Sprintf("%s has risk %s, above what this caller may use", subject, r)
+	if confidential {
+		msg = fmt.Sprintf("%s has risk %s and the route holds confidential data", subject, r)
 	}
 	httpx.WriteJSON(w, http.StatusForbidden, map[string]any{
 		"jsonrpc": "2.0",

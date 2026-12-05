@@ -72,6 +72,7 @@ type routesSnapshot struct {
 		toolRisk map[string]string
 		// extensions is decoded apart too, for the same reason.
 		extensions policy.Extensions
+		dataClass  string
 	} `json:"routes"`
 }
 
@@ -384,7 +385,7 @@ func snapshotRoutes(snap routesSnapshot) ([]routing.Route, error) {
 			return nil, fmt.Errorf("route %q: enabled is required", r.Path)
 		}
 		enabled := *r.Enabled
-		pr := routing.Route{Route: r.Path, Team: r.Namespace, Target: r.Target, UpstreamURL: r.UpstreamURL, Enabled: &enabled, Tools: r.Tools, ToolRisk: r.toolRisk, Extensions: r.extensions}
+		pr := routing.Route{Route: r.Path, Team: r.Namespace, Target: r.Target, UpstreamURL: r.UpstreamURL, Enabled: &enabled, Tools: r.Tools, ToolRisk: r.toolRisk, Extensions: r.extensions, DataClass: r.dataClass}
 		// Same rules as the Git file; passAllTools is operator-only and never comes from fleet-control.
 		if err := routing.ApplyToolPolicy(&pr); err != nil {
 			return nil, err
@@ -405,6 +406,13 @@ func decodeToolRisk(raw []byte, snap *routesSnapshot) {
 		return
 	}
 	for i, route := range doc.Routes {
+		// Malformed tool metadata must not hide a confidential classification.
+		var classification struct {
+			DataClass any `json:"data_class"`
+		}
+		if json.Unmarshal(route, &classification) == nil {
+			snap.Routes[i].dataClass, _ = classification.DataClass.(string)
+		}
 		var r struct {
 			ToolRisk   map[string]any `json:"tool_risk"`
 			Extensions []any          `json:"extensions"`

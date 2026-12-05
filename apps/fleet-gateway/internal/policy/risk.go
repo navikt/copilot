@@ -41,8 +41,7 @@ func ToolRisk(toolRisk map[string]string, tool string) Risk {
 	return ParseRisk(toolRisk[tool])
 }
 
-// Caller is who calls a tool. Logged-in humans may use every risk level on
-// routes they reach; only agent profiles are capped by MaxRisk.
+// Caller is who calls a tool. Only agent profiles are capped by MaxRisk.
 type Caller struct {
 	Agent   bool
 	MaxRisk Risk
@@ -61,11 +60,16 @@ func RiskAllowed(c Caller, r Risk) bool {
 	return !c.Agent || r <= c.MaxRisk
 }
 
+// ConfidentialWrite identifies writes that no caller profile may permit.
+func ConfidentialWrite(dataClass string, r Risk) bool {
+	return dataClass == "Fortrolig" && r == RiskWrite
+}
+
 // CheckRisk decides a tools/call by risk. decision is allow or would_deny;
 // refuse is true only when enforce is set, so report mode never refuses.
-func CheckRisk(toolRisk map[string]string, tool string, c Caller, enforce bool) (r Risk, decision string, refuse bool) {
+func CheckRisk(toolRisk map[string]string, tool, dataClass string, c Caller, enforce bool) (r Risk, decision string, refuse bool) {
 	r = ToolRisk(toolRisk, tool)
-	if RiskAllowed(c, r) {
+	if !ConfidentialWrite(dataClass, r) && RiskAllowed(c, r) {
 		return r, "allow", false
 	}
 	return r, "would_deny", enforce

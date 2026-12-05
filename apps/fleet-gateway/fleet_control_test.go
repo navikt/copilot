@@ -123,6 +123,32 @@ func routePaths(gw *Gateway) []string {
 	return out
 }
 
+func TestSnapshotDataClassLenient(t *testing.T) {
+	f := newFakeFleetControl(t)
+	gw, src := fleetControlGateway(t, f)
+	classified, malformed, missing := primaryRoute(), snapRoute("alpha"), snapRoute("beta")
+	classified["data_class"] = "Fortrolig"
+	classified["tool_risk"] = "malformed"
+	malformed["data_class"] = 7
+	malformed["tool_risk"] = map[string]string{"whoami": "read"}
+	f.body = snapBody(1, classified, malformed, missing)
+
+	gw.syncRoutes(context.Background(), src)
+	routes := gw.table().Routes
+	if len(routes) != 3 {
+		t.Fatalf("snapshot loaded %d routes, want 3", len(routes))
+	}
+	if got := routes[0].DataClass; got != "Fortrolig" {
+		t.Errorf("classified route DataClass = %q, want Fortrolig", got)
+	}
+	if got := routes[1].DataClass; got != "" || routes[1].ToolRisk["whoami"] != "read" {
+		t.Errorf("malformed data_class: DataClass = %q, tool_risk = %v; want empty class and whoami=read", got, routes[1].ToolRisk)
+	}
+	if got := routes[2].DataClass; got != "" {
+		t.Errorf("missing data_class: DataClass = %q, want empty", got)
+	}
+}
+
 func TestRouteSyncSwapsThenHonoursETag(t *testing.T) {
 	f := newFakeFleetControl(t)
 	gw, src := fleetControlGateway(t, f)

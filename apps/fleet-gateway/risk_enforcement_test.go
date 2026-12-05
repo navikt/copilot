@@ -58,3 +58,67 @@ func TestRiskEnforcement_EndToEnd(t *testing.T) {
 		})
 	}
 }
+
+func TestConfidentialRisk_EndToEnd(t *testing.T) {
+	const fortrolig = "Fortrolig"
+	cases := []struct {
+		name, mode, dataClass, tool, risk, decision string
+		batch, agent                                bool
+		status                                      int
+	}{
+		{"human_write", "enforce", fortrolig, "put", "write", "would_deny", false, false, http.StatusForbidden},
+		{"agent_write", "enforce", fortrolig, "put", "write", "would_deny", false, true, http.StatusForbidden},
+		{"report_write", "report", fortrolig, "put", "write", "would_deny", false, false, http.StatusOK},
+		{"read", "enforce", fortrolig, "get", "read", "allow", false, false, http.StatusOK},
+		{"propose", "enforce", fortrolig, "draft", "propose", "allow", false, false, http.StatusOK},
+		{"non_confidential", "enforce", "Intern", "put", "write", "allow", false, false, http.StatusOK},
+		{"unknown_class", "enforce", "Unknown", "put", "write", "allow", false, false, http.StatusOK},
+		{"empty_class", "enforce", "", "put", "write", "allow", false, false, http.StatusOK},
+		{"unknown_risk", "enforce", fortrolig, "mystery", "write", "would_deny", false, false, http.StatusForbidden},
+		{"batch", "enforce", fortrolig, "get", "write", "would_deny", true, false, http.StatusForbidden},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"` + tc.tool + `"}}`
+			metricTool := tc.tool
+			if tc.batch {
+				body = "[" + body + "]"
+				metricTool = "other"
+			}
+			var route string
+			caller := policy.Caller{Agent: tc.agent, MaxRisk: policy.RiskWrite}
+			setup := func(gw *Gateway) {
+				gw.cfg.RiskEnforcement = tc.mode
+				r := &gw.cfg.Routes[0]
+				route = r.Route
+				r.DataClass = tc.dataClass
+				r.AllowedTools = map[string]bool{tc.tool: true}
+				r.ToolRisk = map[string]string{"get": "read", "draft": "propose", "put": "write", "mystery": "unknown", "": "read"}
+				if tc.agent {
+					gw.riskCaller = func(*http.Request) policy.Caller { return caller }
+				}
+			}
+			counter := func() float64 {
+				return testutil.ToFloat64(riskSeries(route, metricTool, tc.risk, caller.Kind(), tc.decision))
+			}
+			var before float64
+			audit, got, code, resp := auditRisk(t, body, setup, func() { before = counter() })
+			if code != tc.status {
+				t.Fatalf("status = %d, want %d", code, tc.status)
+			}
+			if tc.status == http.StatusForbidden {
+				if got != nil || !strings.Contains(resp, "-32602") || !strings.Contains(resp, "route holds confidential data") || audit["decision_reason"] != policy.ReasonRisk {
+					t.Fatal("want confidential risk_exceeded rejection with no upstream call")
+				}
+			} else if string(got) != body {
+				t.Fatal("want original body forwarded")
+			}
+			if audit["risk"] != tc.risk || audit["risk_decision"] != tc.decision {
+				t.Errorf("audited risk/decision = %v/%v, want %s/%s", audit["risk"], audit["risk_decision"], tc.risk, tc.decision)
+			}
+			if delta := counter() - before; delta != 1 {
+				t.Errorf("risk decision counter grew by %v, want 1", delta)
+			}
+		})
+	}
+}

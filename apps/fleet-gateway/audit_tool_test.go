@@ -41,6 +41,8 @@ func flatAudit(e map[string]any) map[string]any {
 		"client_id":       get("subject", "properties", "client_id"),
 		"method":          get("action", "name"),
 		"tool":            get("action", "properties", "tool"),
+		"risk":            get("action", "properties", "risk"),
+		"risk_decision":   get("action", "properties", "risk_decision"),
 		"route":           "/mcp/" + fmt.Sprint(get("resource", "id")),
 		"decision":        decision,
 		"decision_reason": get("decision", "context", "reason"),

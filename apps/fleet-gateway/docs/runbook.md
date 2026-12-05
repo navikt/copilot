@@ -174,8 +174,9 @@ The gateway may reach any pod in a team namespace (namespaces with a `team` labe
 
 1. `accessPolicy.inbound.rules` lists `fleet-gateway` in namespace `copilot`, and no `application: "*"` or other broad rule.
 2. It validates the Entra token on every request: signature, issuer, audience is the receiver's own client ID, and expiry. Today's receivers rely on Texas for `aud`; an explicit check is tracked in #2995.
-3. It checks that `azp` is the fleet-gateway client ID and rejects app-only tokens (no `NAVident`).
+3. On endpoints exposed through the gateway, it checks that `azp` is the fleet-gateway client ID and rejects app-only tokens (no `NAVident`).
 4. Group restriction is optional. A receiver open to every Nav employee sets `allowAllUsers: true` (all four receivers today do, on purpose); that choice must be recorded in the ROS.
+5. The team MCP server's decision and write endpoints reject tokens whose `azp` is the gateway client `<cluster>:copilot:fleet-gateway`. The receiver must enforce this in every gateway mode. The gateway risk check is defence in depth (#3127).
 
 Known gaps: #2995. A receiver that fails a check stays out of `pilot-routes.<env>.yaml` and fleet-control until fixed.
 
@@ -195,7 +196,7 @@ Snapshot contract rule: for one release the gateway accepts the snapshot both wi
 
 ## Tool risk: report before enforce (#2964)
 
-The gateway runs with `RISK_ENFORCEMENT=report`: it refuses nothing on risk, but counts every `tools/call` in `fleet_gateway_risk_decisions_total` and writes `risk` and `risk_decision` in the `audit mcp` line.
+The gateway runs with `RISK_ENFORCEMENT=report`: it forwards calls that would otherwise be refused on risk, counts risk decisions in `fleet_gateway_risk_decisions_total`, and writes `risk` and `risk_decision` in the `audit mcp` line. Writes on `Fortrolig` routes are `would_deny` for every caller, including calls with unknown risk and batches containing a tool call.
 
 - What would be refused: `sum by (route, tool, risk, caller_kind) (increase(fleet_gateway_risk_decisions_total{decision="would_deny"}[1d]))`
 - Search the logs for `risk_decision=would_deny`.
