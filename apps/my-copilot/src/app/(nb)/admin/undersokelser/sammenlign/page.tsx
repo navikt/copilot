@@ -49,20 +49,18 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
   }
 
   const list = await getAdminSurveys(token);
-  const surveys = list.status === "ok" ? list.data.surveys : null;
+  if (list.status === "not-found") notFound();
+  if (list.status === "error") return <ErrorState title="Sammenlign" message="Kunne ikke hente undersøkelsene." />;
+  const surveys = list.data.surveys;
   let ids = typeof requested === "string" ? requested.split(",") : [];
   if (
     ids.length < 2 ||
     ids.length > 4 ||
     new Set(ids).size !== ids.length ||
-    !ids.every((id) => surveyId.test(id) && (!surveys || surveys.some((survey) => survey.id === id)))
+    !ids.every((id) => surveyId.test(id) && surveys.some((survey) => survey.id === id))
   ) {
-    if (list.status === "not-found") notFound();
-    if (list.status === "error") return <ErrorState title="Sammenlign" message="Kunne ikke hente undersøkelsene." />;
     // Default: the two latest waves that have started in the newest wave's series, oldest first.
-    const started = list.data.surveys
-      .filter((s) => s.status !== "kommende")
-      .sort((a, b) => a.starts.localeCompare(b.starts));
+    const started = surveys.filter((s) => s.status !== "kommende").sort((a, b) => a.starts.localeCompare(b.starts));
     const series = started.at(-1)?.series;
     // No series: nothing says which surveys belong together, so pick none.
     ids = started
@@ -90,7 +88,7 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
       <Link href="/admin/undersokelser" className="print-hidden">
         Alle undersøkelser
       </Link>
-      {surveys && surveys.length >= 2 && (
+      {surveys.length >= 2 && (
         <PeriodPicker
           action={path}
           name="ids"

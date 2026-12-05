@@ -14,6 +14,8 @@ it.each([
   { requested: "2026", hasData: false, year: 2026 },
   { requested: "2026", hasData: true, year: 2026 },
   { requested: "2025", hasData: true, year: 2027 },
+  { requested: "0x7ea", hasData: true, year: 2027 },
+  { requested: " 2026", hasData: true, year: 2027 },
   { requested: "ugyldig", hasData: true, year: 2027 },
   { requested: ["2026", "2027"], hasData: true, year: 2027 },
 ])("loads $year for year=$requested (has data: $hasData)", async ({ requested, hasData, year }) => {

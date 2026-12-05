@@ -201,15 +201,12 @@ describe("/admin/undersokelser/sammenlign", () => {
     );
   });
 
-  it("still compares explicit rounds when the survey list is unavailable", async () => {
+  it("shows the list error without comparing unknown rounds when the survey list is unavailable", async () => {
     const fetch = respond(comparison);
     fetch.mockResolvedValueOnce(new Response(null, { status: 503 }));
-    await renderPage("q2-2026,q4-2026");
-    expect(fetch).toHaveBeenLastCalledWith(
-      "http://copilot-survey/api/v1/admin/surveys/compare?ids=q2-2026,q4-2026",
-      expect.anything()
-    );
-    expect(screen.queryByRole("combobox", { name: "Første runde" })).not.toBeInTheDocument();
+    await renderPage("unknown-first,unknown-second");
+    expect(screen.getByText("Kunne ikke hente undersøkelsene.")).toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it("picks no default when the newest survey has no series", async () => {

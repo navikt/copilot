@@ -7,7 +7,7 @@ import { Table, TableBody, TableDataCell, TableHeader, TableHeaderCell, TableRow
 import ErrorState from "@/components/error-state";
 import { getUserToken, requireAdmin } from "@/lib/auth";
 import { formatDate } from "@/lib/format";
-import { loadRapport, parseRapportYear, rapportYears } from "@/lib/rapport-load";
+import { loadRapport, rapportYears } from "@/lib/rapport-load";
 import { monthName } from "@/lib/team-year";
 import { RAPPORT_SECTIONS } from "@/lib/rapport";
 import { ScrollRegion } from "@/components/scroll-region";
@@ -105,7 +105,8 @@ export default async function RapportPage({ searchParams }: { searchParams: Prom
   if (!token) return <ErrorState message="Mangler innloggingstoken" />;
   const params = await searchParams;
   const thisYear = new Date().getUTCFullYear();
-  const year = (typeof params.year === "string" ? parseRapportYear(params.year) : null) ?? thisYear;
+  const years = rapportYears(thisYear);
+  const year = years.find((year) => String(year) === params.year) ?? thisYear;
 
   let report;
   try {
@@ -134,7 +135,7 @@ export default async function RapportPage({ searchParams }: { searchParams: Prom
             name="year"
             label="Rapportår"
             value={String(year)}
-            options={rapportYears(thisYear).map((y) => ({ value: String(y), label: String(y) }))}
+            options={years.map((y) => ({ value: String(y), label: String(y) }))}
             searchParams={params}
             submitLabel="Vis rapport"
           />
