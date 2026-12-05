@@ -10,7 +10,7 @@ vi.mock("@/lib/rapport-load", async (importOriginal) => ({
   loadRapport: vi.fn(),
 }));
 
-it.each([false, true])("shows the empty state only when the year has no data (has data: %s)", async (hasData) => {
+it.each([false, true])("shows tables only when the year has data (has data: %s)", async (hasData) => {
   vi.mocked(loadRapport).mockResolvedValueOnce(
     buildRapport({
       year: 2026,
@@ -37,5 +37,4 @@ it.each([false, true])("shows the empty state only when the year has no data (ha
 
   expect(screen.getByRole("main")).toHaveClass("print-report");
   expect(screen.queryAllByRole("table")).toHaveLength(hasData ? 1 : 0);
-  expect(screen.queryAllByText("Ingen data for året")).toHaveLength(hasData ? 0 : 1);
 });

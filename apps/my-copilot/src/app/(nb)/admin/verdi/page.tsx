@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
 import { cache } from "react";
-import { Alert, BodyLong, BodyShort, Heading, HelpText, HStack, VStack } from "@navikt/ds-react";
+import { Alert, BodyLong, BodyShort, Heading, HelpText, HStack, ReadMore, VStack } from "@navikt/ds-react";
 import { StatCard } from "@/components/admin/stat-card";
 import { StatStrip } from "@/components/admin/stat-strip";
 import { InsightPage, InsightSection } from "@/components/insight-page";
-import { LinkableHeading } from "@/components/linkable-heading";
 import { PlainTable } from "@/components/charts/chart-figure";
 import ErrorState from "@/components/error-state";
 import { getUserToken, requireAdmin } from "@/lib/auth";
@@ -191,7 +190,6 @@ export default async function AdminVerdiPage() {
             og tilpasninger kommer fra <code>/usage/team-net</code>, <code>/usage/team-gross</code> og{" "}
             <code>/adoption/teams</code> med femgrense.
           </BodyLong>
-          <MethodNotes />
         </VStack>
       }
     >
@@ -638,16 +636,18 @@ export default async function AdminVerdiPage() {
           </StatStrip>
         </InsightSection>
       )}
+      <InsightSection id="metode" title="Metode og kjente begrensninger">
+        <ReadMore header="Mer om metode og begrensninger" variant="moderate">
+          <MethodNotes />
+        </ReadMore>
+      </InsightSection>
     </InsightPage>
   );
 }
 
 function MethodNotes() {
   return (
-    <>
-      <LinkableHeading id="metode" size="small" level="3">
-        Metode og kjente begrensninger
-      </LinkableHeading>
+    <VStack gap="space-12">
       <BodyShort size="small">
         <strong>Arbeid utenfor pull requests:</strong> Feilsøking, kodeforståelse, oppslag og utforskning i IDE og
         terminal ender ikke nødvendigvis i en pull request eller et akseptert endringsforslag. Lav PR-telling betyr
@@ -674,6 +674,6 @@ function MethodNotes() {
         feilsøking og prioritering, ikke måltall det skal styres etter. Hvis målet blir mange eller billige PR-er,
         endres praksisen rundt PR-størrelse uten at den faktiske verdien øker.
       </BodyShort>
-    </>
+    </VStack>
   );
 }

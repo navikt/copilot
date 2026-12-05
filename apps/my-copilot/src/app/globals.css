@@ -890,6 +890,7 @@ button.search-hit {
 }
 
 .cost-print-report {
+  margin-inline: auto;
   padding: var(--ax-space-32) var(--ax-space-16);
 }
 

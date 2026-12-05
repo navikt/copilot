@@ -114,10 +114,9 @@ export default async function RapportPage({ searchParams }: { searchParams: Prom
   }
 
   const periodLine = `Tallene gjelder ${formatDate(report.period.from)}–${formatDate(report.period.to)}. Alle beløp er i USD.`;
-  const hasData = RAPPORT_SECTIONS.some((id) => report.sections[id].tables.some((table) => table.rows.length > 0));
 
   return (
-    <main id="hovedinnhold" tabIndex={-1} className="print-report cost-print-report mx-auto max-w-4xl">
+    <main id="hovedinnhold" tabIndex={-1} className="print-report cost-print-report max-w-4xl">
       <DocumentTitle title={`${report.title} (til og med ${report.period.to})`} />
       <VStack gap="space-24">
         <PrintHeader title={report.title} lines={[periodLine]} />
@@ -135,7 +134,6 @@ export default async function RapportPage({ searchParams }: { searchParams: Prom
           label="Merknad"
           description="Vises øverst i utskriften. Står det ingenting her, blir feltet utelatt."
         />
-        {!hasData && <BodyShort>Ingen data for året</BodyShort>}
         {RAPPORT_SECTIONS.map((id) => {
           const sec = report.sections[id];
           return (
