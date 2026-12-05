@@ -204,6 +204,18 @@ spec:
             summary: No successful budget retention pass for more than one hour
             consequence: Raise free text and old budget rows may be kept past their limit (PRD F22/F23), and the age gauges may be stale.
             action: Check copilot-api logs for "Budget retention pass failed" and whether the budget database is reachable.
+        - alert: CopilotApiFeedbackRetentionNotRunning
+          expr: time() - max(copilot_api_feedback_retention_last_success_timestamp_seconds{app="copilot-api"}) > 3600
+          for: 15m
+          labels:
+            namespace: copilot
+            severity: warning
+            alert_type: custom
+            app: copilot-api
+          annotations:
+            summary: No successful feedback retention pass for more than one hour
+            consequence: Feedback text and usage summaries may be kept past their retention limit.
+            action: Check copilot-api logs for "Feedback retention pass failed" and whether the budget database is reachable.
 ---
 # Sends this app's custom alerts to #github-copilot-alerts instead of the team
 # default channel. Rules opt in with alert_type: custom (keeps them off the Nais

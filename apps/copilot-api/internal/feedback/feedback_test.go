@@ -31,6 +31,7 @@ type memKey struct {
 }
 
 type memStore struct {
+	Store
 	mu     sync.Mutex
 	counts map[memKey]int64
 	calls  []memKey
@@ -40,7 +41,7 @@ func newMemStore() *memStore {
 	return &memStore{counts: map[memKey]int64{}}
 }
 
-func (m *memStore) Increment(_ context.Context, month time.Time, page, item string, useful bool) error {
+func (m *memStore) Increment(_ context.Context, month time.Time, page, item string, useful bool, _ Details) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	k := memKey{month: month.Format(time.DateOnly), page: page, item: item, useful: useful}
@@ -144,10 +145,10 @@ func TestNewsReactions(t *testing.T) {
 		t.Fatalf("stored %d reactions, want 4", len(store.calls))
 	}
 
-	_ = store.Increment(t.Context(), h.currentMonth().AddDate(0, -1, 0), article, "reaction:heart", true)
-	_ = store.Increment(t.Context(), h.currentMonth(), "/nyheter/april-2026", "reaction:heart", true)
-	_ = store.Increment(t.Context(), h.currentMonth(), article, "", true)
-	_ = store.Increment(t.Context(), h.currentMonth(), article, "kom-i-gang", true)
+	_ = store.Increment(t.Context(), h.currentMonth().AddDate(0, -1, 0), article, "reaction:heart", true, Details{})
+	_ = store.Increment(t.Context(), h.currentMonth(), "/nyheter/april-2026", "reaction:heart", true, Details{})
+	_ = store.Increment(t.Context(), h.currentMonth(), article, "", true, Details{})
+	_ = store.Increment(t.Context(), h.currentMonth(), article, "kom-i-gang", true, Details{})
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/feedback?page="+url.QueryEscape(article), nil))
 	var totals map[string]int64
@@ -222,7 +223,6 @@ func TestPostFeedbackValidation(t *testing.T) {
 		{"admin page not allowlisted", `{"page":"/admin/kostnad","useful":true}`},
 		{"unknown item", `{"page":"/min-side/budsjett","item":"ukjent-rad","useful":true}`},
 		{"missing useful", `{"page":"/praksis","item":""}`},
-		{"free text field rejected", `{"page":"/praksis","useful":true,"freeText":"hemmeligheter"}`},
 		{"user field rejected", `{"page":"/praksis","useful":true,"user":"ola"}`},
 		{"trailing garbage", `{"page":"/praksis","useful":true}{}`},
 	}
@@ -406,19 +406,19 @@ func TestAdminFeedbackCountsAndGate(t *testing.T) {
 	nov := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 
 	for range 3 {
-		_ = store.Increment(context.Background(), dec, "/retningslinjer", "", true)
+		_ = store.Increment(context.Background(), dec, "/retningslinjer", "", true, Details{})
 	}
-	_ = store.Increment(context.Background(), dec, "/retningslinjer", "", false)
+	_ = store.Increment(context.Background(), dec, "/retningslinjer", "", false, Details{})
 
 	for range 4 {
-		_ = store.Increment(context.Background(), dec, "/min-side/budsjett", "opus", true)
+		_ = store.Increment(context.Background(), dec, "/min-side/budsjett", "opus", true, Details{})
 	}
-	_ = store.Increment(context.Background(), dec, "/min-side/budsjett", "opus", false)
+	_ = store.Increment(context.Background(), dec, "/min-side/budsjett", "opus", false, Details{})
 	store.counts[memKey{month: dec.Format(time.DateOnly), page: "/tips", useful: true}] = 0
 
 	// Different month: must not leak into 2026-12.
 	for range 10 {
-		_ = store.Increment(context.Background(), nov, "/praksis", "", true)
+		_ = store.Increment(context.Background(), nov, "/praksis", "", true, Details{})
 	}
 
 	// Non-admin gets 404.
@@ -484,7 +484,8 @@ func TestAdminFeedbackCountsAndGate(t *testing.T) {
 	}
 }
 
-func TestFeedbackPostgresIntegration(t *testing.T) {
+func feedbackTestPool(t *testing.T) *pgxpool.Pool {
+	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" && os.Getenv("COPILOT_API_REQUIRE_PG") == "1" {
 		t.Fatal("COPILOT_API_REQUIRE_PG=1 needs TEST_DATABASE_URL")
@@ -517,20 +518,27 @@ func TestFeedbackPostgresIntegration(t *testing.T) {
 		pool.Close()
 	})
 
-	sqlBytes, err := os.ReadFile(filepath.Join("..", "budget", "migrations", "005_feedback.sql"))
-	if err != nil {
-		t.Fatal(err)
+	for _, migration := range []string{"005_feedback.sql", "006_feedback_details.sql"} {
+		sqlBytes, err := os.ReadFile(filepath.Join("..", "budget", "migrations", migration))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, string(sqlBytes)); err != nil {
+			t.Fatalf("apply %s: %v", migration, err)
+		}
 	}
-	if _, err := pool.Exec(ctx, string(sqlBytes)); err != nil {
-		t.Fatalf("apply 005_feedback.sql: %v", err)
-	}
+	return pool
+}
 
+func TestFeedbackPostgresIntegration(t *testing.T) {
+	pool := feedbackTestPool(t)
+	ctx := context.Background()
 	store := &PostgresStore{pool: func(context.Context) (*pgxpool.Pool, error) { return pool, nil }}
 	month := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-	if err := store.Increment(ctx, month, "/min-side/budsjett", "opus", true); err != nil {
+	if err := store.Increment(ctx, month, "/min-side/budsjett", "opus", true, Details{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Increment(ctx, month, "/min-side/budsjett", "opus", true); err != nil {
+	if err := store.Increment(ctx, month, "/min-side/budsjett", "opus", true, Details{}); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := store.ListMonth(ctx, month)
@@ -542,12 +550,12 @@ func TestFeedbackPostgresIntegration(t *testing.T) {
 	}
 	const article = "/nyheter/gpt-6-sol-luna-opus-5-5"
 	for _, m := range []time.Time{month, month.AddDate(0, -1, 0)} {
-		if err := store.Increment(ctx, m, article, "reaction:heart", true); err != nil {
+		if err := store.Increment(ctx, m, article, "reaction:heart", true, Details{}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, item := range []string{"", "kom-i-gang"} {
-		if err := store.Increment(ctx, month, article, item, true); err != nil {
+		if err := store.Increment(ctx, month, article, item, true, Details{}); err != nil {
 			t.Fatal(err)
 		}
 	}
