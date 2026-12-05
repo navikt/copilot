@@ -78,7 +78,11 @@ type ghEffectiveBudget struct {
 }
 
 func billingCents(amount json.RawMessage, roundUp bool) (int64, bool) {
-	dollars, fraction, _ := strings.Cut(string(amount), ".")
+	decimal := string(amount)
+	if len(decimal) >= 2 && decimal[0] == '"' && decimal[len(decimal)-1] == '"' {
+		decimal = decimal[1 : len(decimal)-1]
+	}
+	dollars, fraction, _ := strings.Cut(decimal, ".")
 	if dollars == "" || strings.Trim(dollars, "0123456789") != "" ||
 		strings.Trim(fraction, "0123456789") != "" {
 		return 0, false

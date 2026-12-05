@@ -465,8 +465,10 @@ func TestBudgetRaiseFractionalConsumption(t *testing.T) {
 		wantStatus int
 	}{
 		{"fractional", 300, "123.4567", 17654, 201},
+		{"quoted-fractional", 300, `"123.4567"`, 17654, 201},
 		{"below", 450, "150.001", 29999, 201},
 		{"equal", 450, "150.00", 30000, 409},
+		{"equal-trailing-zero", 450, "150.000", 30000, 409},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			e.profile(tt.name)
@@ -483,6 +485,15 @@ func TestBudgetRaiseFractionalConsumption(t *testing.T) {
 				t.Errorf("raise: %d %v, want %d", code, out, tt.wantStatus)
 			}
 		})
+	}
+}
+
+func TestBillingCentsOverflow(t *testing.T) {
+	if cents, ok := billingCents(json.RawMessage(`92233720368547758.070`), true); !ok || cents != 9223372036854775807 {
+		t.Errorf("max int64 cents: got (%d, %t), want (9223372036854775807, true)", cents, ok)
+	}
+	if cents, ok := billingCents(json.RawMessage(`92233720368547758.071`), true); ok {
+		t.Errorf("rounding past max int64: got %d cents, want refusal", cents)
 	}
 }
 
@@ -510,6 +521,7 @@ func TestBudgetRaiseRefusesUnverifiedBilling(t *testing.T) {
 		{name: "missing consumption", edit: func(l *ghUserBudgets) { l.Effective.ConsumedAmount = nil }},
 		{name: "unparseable consumption", edit: func(l *ghUserBudgets) { l.Effective.ConsumedAmount = json.RawMessage(`"unknown"`) }},
 		{name: "negative consumption", edit: func(l *ghUserBudgets) { l.Effective.ConsumedAmount = json.RawMessage(`-0.001`) }},
+		{name: "quoted negative consumption", edit: func(l *ghUserBudgets) { l.Effective.ConsumedAmount = json.RawMessage(`"-0.001"`) }},
 		{name: "missing limit", edit: func(l *ghUserBudgets) { l.Effective.BudgetAmount = nil }},
 		{name: "different login", edit: func(l *ghUserBudgets) { l.User = "kari" }},
 		{name: "conflicting limit", edit: func(l *ghUserBudgets) { l.Effective.BudgetAmount = json.RawMessage(`99`) }},
