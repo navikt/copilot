@@ -107,17 +107,19 @@ export function AdminBudgetOverview({
         </StatCard>
         <StatCard title="Har brukt opp budsjettet">
           <StatValue
-            value={pressure?.asOf ? (pressure.atOrOver === null ? "Under 5" : formatNumber(pressure.atOrOver)) : null}
+            value={pressure?.asOf && pressure.atOrOver != null ? formatNumber(pressure.atOrOver) : null}
           />
           <Detail textColor="subtle">Gjelder hele måneden, uavhengig av de andre filtrene.</Detail>
           {pressure?.asOf && (
             <>
-              <Detail textColor="subtle">
-                Fra 80 % til under 100 %: {pressure.near === null ? "under 5" : formatNumber(pressure.near)}
-                {pressure.total !== null &&
-                  ` av ${formatNumber(pressure.total)} ${pressure.estimated ? "vi har tall for" : "med budsjett"}`}
-                .
-              </Detail>
+              {pressure.near != null && (
+                <Detail textColor="subtle">
+                  Fra 80 % til under 100 %: {formatNumber(pressure.near)}
+                  {pressure.total != null &&
+                    ` av ${formatNumber(pressure.total)} ${pressure.estimated ? "vi har tall for" : "med budsjett"}`}
+                  .
+                </Detail>
+              )}
               <Detail textColor="subtle">
                 Data til og med {formatDate(pressure.asOf)}
                 {pressure.estimated ? " (anslag)" : ""}.

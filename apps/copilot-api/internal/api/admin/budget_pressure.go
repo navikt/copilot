@@ -27,30 +27,17 @@ func (h *Handlers) HandleAdminBudgetPressure(w http.ResponseWriter, r *http.Requ
 	if pressure.AsOf != "" {
 		asOf = &pressure.AsOf
 	}
-	near, atOrOver := suppressSmallCount(pressure.Near), suppressSmallCount(pressure.AtOrOver)
-	var total *int
-	// An exact total and the other band can disclose a suppressed count.
-	if near != nil && atOrOver != nil {
-		total = suppressSmallCount(pressure.Total)
-	}
 	httpx.RespondJSON(w, struct {
 		AsOf      *string `json:"asOf"`
-		Total     *int    `json:"total"`
-		Near      *int    `json:"near"`
-		AtOrOver  *int    `json:"atOrOver"`
+		Total     int     `json:"total"`
+		Near      int     `json:"near"`
+		AtOrOver  int     `json:"atOrOver"`
 		Estimated bool    `json:"estimated"`
 	}{
 		AsOf:      asOf,
-		Total:     total,
-		Near:      near,
-		AtOrOver:  atOrOver,
+		Total:     pressure.Total,
+		Near:      pressure.Near,
+		AtOrOver:  pressure.AtOrOver,
 		Estimated: pressure.Estimated,
 	}, http.StatusOK)
-}
-
-func suppressSmallCount(count int) *int {
-	if count > 0 && count < 5 {
-		return nil
-	}
-	return &count
 }

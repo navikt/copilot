@@ -168,23 +168,23 @@ describe("AdminBudget", () => {
     expect(await screen.findByText("4 eller flere påfyll: 2 personer")).toBeVisible();
   });
 
-  it("groups a team with four distinct people even if there are five raises", async () => {
+  it("shows small teams by name", async () => {
     const rows = ["lite-team", "stort-team"].flatMap((teamId) =>
       Array.from({ length: 5 }, (_, i) => ({
         ...raise,
         id: `${teamId}-${i}`,
         teamId,
-        githubLogin: `github-bruker-${teamId === "lite-team" ? i % 4 : i}`,
+        githubLogin: `github-bruker-${teamId === "lite-team" ? i % 2 : i}`,
         hasFreeText: false,
       }))
     );
     mockApi({ "/api/admin/budget/raises": [200, raises(rows)] });
     render(<Budget />);
     const teamChart = screen.getByRole("region", { name: "Formål og forventet nytte per team" });
-    expect(await within(teamChart).findByRole("heading", { name: "Andre team" })).toBeVisible();
+    expect(await within(teamChart).findByRole("heading", { name: "lite-team" })).toBeVisible();
     expect(within(teamChart).getByRole("heading", { name: "stort-team" })).toBeVisible();
     expect(within(teamChart).getAllByText("Koding · Spare tid: 5")).toHaveLength(2);
-    expect(teamChart.innerHTML).not.toMatch(/lite-team|github-bruker/);
+    expect(teamChart).not.toHaveTextContent(/Andre team|github-bruker/);
   });
 
   it("applies all filters to the overview, charts and table while pressure follows only the month", async () => {

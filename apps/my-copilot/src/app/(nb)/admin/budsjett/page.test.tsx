@@ -99,14 +99,16 @@ it("shows one alert and unknown cards when the sources fail", async () => {
 });
 
 it.each([
-  [null, "2027-01-01", "Under 5"],
+  [2, "2027-01-01", "2"],
+  [null, "2027-01-01", "Ukjent"],
   [0, null, "Ukjent"],
   [0, "2027-01-01", "0"],
-])("distinguishes suppressed counts, missing data, and a known zero (%s, %s)", async (atOrOver, asOf, value) => {
+])("shows exact counts when available (%s, %s)", async (atOrOver, asOf, value) => {
   vi.mocked(backendRequest).mockImplementation(async (path) => {
     if (path.includes("/budget-pressure?")) return { asOf, atOrOver, near: null, total: null, estimated: false };
     throw new Error("unavailable");
   });
-  await act(async () => render(await page()));
+  const { container } = await act(async () => render(await page()));
   expect(within(screen.getByRole("region", { name: "Har brukt opp budsjettet" })).getByText(value)).toBeVisible();
+  expect(container).not.toHaveTextContent(/under 5/i);
 });

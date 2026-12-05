@@ -1,4 +1,4 @@
-import { BodyShort, Box, Detail, Heading, HGrid, ProgressBar, Skeleton, VStack } from "@navikt/ds-react";
+import { BodyShort, Box, Heading, HGrid, ProgressBar, Skeleton, VStack } from "@navikt/ds-react";
 import type { AdminRaise } from "@/components/admin-budget";
 import { ChartFigure } from "@/components/charts/chart-figure";
 import { EventChart } from "@/components/charts/EventChart";
@@ -14,22 +14,14 @@ const osloDate = new Intl.DateTimeFormat("sv-SE", {
 });
 
 function TeamBars({ rows }: { rows: AdminRaise[] }) {
-  const peopleByTeam = new Map<string, Set<string>>();
-  for (const { teamId, githubLogin } of rows) {
-    const people = peopleByTeam.get(teamId) ?? new Set<string>();
-    people.add(githubLogin);
-    peopleByTeam.set(teamId, people);
-  }
-
   const groups = new Map<string, Map<string, number>>();
   let max = 1;
   for (const { teamId, category, expectedValue } of rows) {
-    const team = teamId && (peopleByTeam.get(teamId)?.size ?? 0) >= 5 ? teamId : "";
-    const counts = groups.get(team) ?? new Map<string, number>();
+    const counts = groups.get(teamId) ?? new Map<string, number>();
     const combination = `${label(category)} · ${label(expectedValue)}`;
     const count = (counts.get(combination) ?? 0) + 1;
     counts.set(combination, count);
-    groups.set(team, counts);
+    groups.set(teamId, counts);
     max = Math.max(max, count);
   }
   const teams = [...groups].sort(([a], [b]) => (a && b ? a.localeCompare(b, "nb") : Number(!a) - Number(!b)));
@@ -40,7 +32,7 @@ function TeamBars({ rows }: { rows: AdminRaise[] }) {
         <Box key={team} borderWidth="1" borderColor="neutral-subtle" borderRadius="8" padding="space-16">
           <VStack gap="space-8">
             <Heading level="3" size="small" className="wrap-anywhere">
-              {team || "Andre team"}
+              {team || "Uten team"}
             </Heading>
             {[...counts]
               .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "nb"))
@@ -104,9 +96,6 @@ export function AdminBudgetCharts({ raises, month }: { raises?: Loaded<{ raises:
         <Heading id="pafyll-team" level="2" size="medium">
           Formål og forventet nytte per team
         </Heading>
-        <Detail textColor="subtle">
-          Team med færre enn fem personer blant treffene og påfyll uten team vises som «Andre team».
-        </Detail>
         {rows?.length ? <TeamBars rows={rows} /> : empty}
       </VStack>
       <VStack as="section" gap="space-16" aria-labelledby="pafyll-trend" aria-busy={!raises}>

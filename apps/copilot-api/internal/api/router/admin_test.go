@@ -189,16 +189,14 @@ func TestAdminBudgetPressure(t *testing.T) {
 		data bqstore.BudgetPressure
 		want string
 	}{
-		{"small bands", bqstore.BudgetPressure{AsOf: "2026-12-03", Total: 5, Near: 4, Estimated: true},
-			`{"asOf":"2026-12-03","total":null,"near":null,"atOrOver":0,"estimated":true}`},
-		{"small at or over band", bqstore.BudgetPressure{AsOf: "2026-12-03", Total: 6, Near: 5, AtOrOver: 1},
-			`{"asOf":"2026-12-03","total":null,"near":5,"atOrOver":null,"estimated":false}`},
-		{"small near band", bqstore.BudgetPressure{AsOf: "2026-12-03", Total: 6, Near: 1, AtOrOver: 5},
-			`{"asOf":"2026-12-03","total":null,"near":null,"atOrOver":5,"estimated":false}`},
+		{"four", bqstore.BudgetPressure{AsOf: "2026-12-03", Total: 5, Near: 4, Estimated: true},
+			`{"asOf":"2026-12-03","total":5,"near":4,"atOrOver":0,"estimated":true}`},
+		{"two and three", bqstore.BudgetPressure{AsOf: "2026-12-03", Total: 5, Near: 3, AtOrOver: 2},
+			`{"asOf":"2026-12-03","total":5,"near":3,"atOrOver":2,"estimated":false}`},
 		{"both bands visible", bqstore.BudgetPressure{AsOf: "2026-12-03", Total: 10, Near: 5, AtOrOver: 5},
 			`{"asOf":"2026-12-03","total":10,"near":5,"atOrOver":5,"estimated":false}`},
 		{"small total", bqstore.BudgetPressure{AsOf: "2026-12-03", Total: 1, AtOrOver: 1},
-			`{"asOf":"2026-12-03","total":null,"near":0,"atOrOver":null,"estimated":false}`},
+			`{"asOf":"2026-12-03","total":1,"near":0,"atOrOver":1,"estimated":false}`},
 		{"no data", bqstore.BudgetPressure{},
 			`{"asOf":null,"total":0,"near":0,"atOrOver":0,"estimated":false}`},
 	} {
