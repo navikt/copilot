@@ -1,6 +1,12 @@
 import { render, screen, within } from "@testing-library/react";
 import { vi } from "vitest";
-import { getAdminVolume, getBillingModelBreakdown, getRepositoryUsage } from "@/lib/cached-bigquery";
+import {
+  getAdminVolume,
+  getBillingModelBreakdown,
+  getCopilotPRsMonthly,
+  getCopilotUsageMetrics,
+  getRepositoryUsage,
+} from "@/lib/cached-bigquery";
 import AdminVerdiPage from "./page";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/admin/verdi" }));
@@ -18,8 +24,8 @@ vi.mock("@/lib/cached-bigquery", () => ({
   ]),
   getAdoptionData: async () => ({ data: null }),
   getBillingModelBreakdown: vi.fn(async () => ({ breakdown: [], error: null })),
-  getCopilotPRsMonthly: async () => ({ months: [] }),
-  getCopilotUsageMetrics: async () => ({ usage: null }),
+  getCopilotPRsMonthly: vi.fn(async () => ({ months: [] })),
+  getCopilotUsageMetrics: vi.fn(async () => ({ usage: null })),
   getNavPilotTelemetry: async () => ({ telemetry: null }),
   getRepositoryUsage: vi.fn(async () => ({ repositories: [], error: null })),
   getTeamGrossOverview: async () => null,
@@ -65,4 +71,22 @@ it("shows the summary first, retains help on the stat cards and collapses the me
   expect(within(card).getByText("100")).toBeVisible();
   expect(within(card).getByRole("button", { name: "Input-tokens i CLI" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Mer om kilde og metode" })).toHaveAttribute("aria-expanded", "false");
+});
+
+it("shows enterprise PR counts when the monthly repository PR fetch fails", async () => {
+  vi.mocked(getCopilotPRsMonthly).mockRejectedValueOnce(new Error("unavailable"));
+  vi.mocked(getCopilotUsageMetrics).mockResolvedValueOnce({
+    usage: [{ day: "2026-11-15", pull_requests: { total_created: 50, total_reviewed_by_copilot: 42 } }] as NonNullable<
+      Awaited<ReturnType<typeof getCopilotUsageMetrics>>["usage"]
+    >,
+    error: null,
+  });
+
+  render(await AdminVerdiPage());
+
+  expect(screen.getByText(/^Tallgrunnlaget er ufullstendig\./)).toHaveTextContent(
+    "Vi fikk ikke hentet månedlige PR-tall fra repoene."
+  );
+  const card = screen.getByRole("region", { name: "PR-er gjennomgått av Copilot" });
+  expect(within(card).getByText("42")).toBeVisible();
 });

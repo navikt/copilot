@@ -163,11 +163,14 @@ export default async function AdminVerdiPage() {
   if (!token) return <ErrorState title="Verdi og effekt" message="Mangler innloggingstoken" />;
 
   const { months, repos, teams, adoptionSummary, telemetry, updated, missing } = await loadVerdiData(token);
-  const reviewSources = [missing.monthly, missing.breakdown, missing.usage, missing.copilotPRs].filter(
-    (source) => source !== null
-  );
-  const agentSources = [...reviewSources, missing.volume].filter((source) => source !== null);
   const prMonths = months.filter((m) => m.prTotalCreated > 0 || m.prReviewedByCopilot > 0);
+  const reviewSources = [
+    missing.monthly,
+    missing.breakdown,
+    missing.usage,
+    prMonths.length === 0 ? missing.copilotPRs : null,
+  ].filter((source) => source !== null);
+  const agentSources = [...reviewSources, missing.volume].filter((source) => source !== null);
   const latestPR = prMonths.at(-1) ?? null;
   const tokenMonths = months.filter((m) => m.cliInputTokens > 0 || m.appInputTokens > 0);
   const latestToken = tokenMonths.at(-1) ?? null;
