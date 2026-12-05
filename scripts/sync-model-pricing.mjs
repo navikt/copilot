@@ -223,9 +223,16 @@ const MONTHS = [
 /**
  * ISO date from a footnote's "through September 3, 2026". Date.parse is
  * avoided on purpose: it reads the date as local midnight, which toISOString
- * then shifts a day backwards east of UTC.
+ * then shifts a day backwards east of UTC. "until May 17, 2027. Starting May
+ * 17, 2027, pricing is ..." ends the promotion the day before the regular price
+ * starts, so a stated start date wins over the "until" date.
  */
 function parsePromotionEndDate(note) {
+  const starting = note.match(new RegExp(`Starting (${MONTHS.join("|")}) (\\d{1,2}), (\\d{4})`, "i"));
+  if (starting) {
+    const month = MONTHS.findIndex((m) => m.toLowerCase() === starting[1].toLowerCase());
+    return new Date(Date.UTC(Number(starting[3]), month, Number(starting[2]) - 1)).toISOString().slice(0, 10);
+  }
   const match = note.match(new RegExp(`(?:through|until) (${MONTHS.join("|")}) (\\d{1,2}), (\\d{4})`, "i"));
   if (!match) return undefined;
   const month = MONTHS.findIndex((m) => m.toLowerCase() === match[1].toLowerCase()) + 1;
