@@ -40,6 +40,7 @@ export interface AdminRaise {
   id: string;
   createdAt: string;
   githubLogin: string;
+  displayName: string | null;
   amountUsd: number;
   budgetSetUsd: number | null;
   category: string;
@@ -331,7 +332,10 @@ function RaisesSection({
                 return (
                   <Table.Row key={r.id}>
                     <Table.DataCell className="whitespace-nowrap">{raiseTime(date)}</Table.DataCell>
-                    <Table.DataCell className="whitespace-nowrap">{r.githubLogin}</Table.DataCell>
+                    <Table.DataCell className="whitespace-nowrap">
+                      {r.displayName ?? r.githubLogin}
+                      {r.displayName && <Detail textColor="subtle">{r.githubLogin}</Detail>}
+                    </Table.DataCell>
                     <Table.DataCell className="whitespace-nowrap">{raiseAmount(r)}</Table.DataCell>
                     <Table.DataCell className="whitespace-nowrap">
                       {user ? formatUSD(user.budgetUsd) : "Ukjent"}

@@ -18,6 +18,7 @@ const raise = {
   id: "0b5c6f3e-1111-4222-8333-444455556666",
   createdAt: "2026-12-03T11:22:00Z",
   githubLogin: "testbruker",
+  displayName: null,
   amountUsd: 10,
   budgetSetUsd: 20,
   category: "koding",
@@ -99,6 +100,22 @@ describe("AdminBudget", () => {
     }
     expect(screen.getByText("3 påfyll: 1 person")).toBeInTheDocument();
     expect(screen.getByRole("button", showText(raise))).toBeInTheDocument();
+  });
+
+  it("shows the GitHub login below the name or on its own when the name is null", async () => {
+    mockApi({
+      "/api/admin/budget/raises": [
+        200,
+        raises([
+          { ...raise, displayName: "Kari Test" },
+          { ...secondRaise, githubLogin: "uten-navn" },
+        ]),
+      ],
+    });
+    render(<Budget />);
+    const named = await screen.findByRole("cell", { name: "Kari Test testbruker" });
+    expect(within(named).getByText("testbruker")).toHaveClass("aksel-detail");
+    expect(screen.getByRole("cell", { name: "uten-navn" })).toHaveTextContent(/^uten-navn$/);
   });
 
   it("shows the empty states", async () => {
