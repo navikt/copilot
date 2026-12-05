@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -49,7 +50,7 @@ func TestLaunchConfiguredModel(t *testing.T) {
 }
 
 func TestRetiredModelNotice(t *testing.T) {
-	const want = "Nav-pilot bruker gemini-4-carbon i stedet for gemini-4-argon. Oppdater modellvalget: nav-pilot config set model gemini-4-carbon\n"
+	const want = "nav-pilot bruker gemini-4-carbon i stedet for gemini-4-argon. Oppdater modellvalget: nav-pilot config set model gemini-4-carbon\n"
 	for _, tc := range []struct {
 		name, ci, actions string
 		terminal          bool
@@ -88,6 +89,83 @@ func TestRetiredModelNotice(t *testing.T) {
 				t.Errorf("notice after a model change or a headless launch = %q, want %q", got, want)
 			}
 		})
+	}
+}
+
+func TestRetiredModelNoticeWithConflictingRecommendation(t *testing.T) {
+	isolatedConfig(t)
+	t.Setenv("NO_COLOR", "1")
+	dir, asked, _ := nudgeFixture(t, "gemini-4-argon")
+	r := ResolvedConfig{Client: "copilot", Model: "gemini-4-argon"}
+	stderr := captureStderrFor(t, func() {
+		r = maybeModelNudge(r, "grillmester", dir)
+		printModelNotice(r)
+	})
+	if *asked != 0 || !strings.HasPrefix(stderr, "nav-pilot bruker gemini-4-carbon") || strings.Count(stderr, "\n") != 1 {
+		t.Errorf("want one retirement notice and no recommendation prompt; got %q and %d prompts", stderr, *asked)
+	}
+}
+
+func TestModelsJSONMarksRetiredModelReplacementCurrent(t *testing.T) {
+	for _, model := range []string{"gemini-4-argon", "github-copilot/gemini-4-argon"} {
+		t.Run(model, func(t *testing.T) {
+			isolatedConfig(t)
+			writeTestConfig(t, "version = 1\nclient = \"copilot\"\nmodel = \""+model+"\"\n")
+			out := captureStdout(func() {
+				if err := cmdModels([]string{"--json"}, CLIOverrides{}); err != nil {
+					t.Error(err)
+				}
+			})
+			var models []struct {
+				ID      string `json:"id"`
+				Current bool   `json:"current"`
+			}
+			if err := json.Unmarshal([]byte(out), &models); err != nil {
+				t.Fatal(err)
+			}
+			var current []string
+			for _, m := range models {
+				if m.Current {
+					current = append(current, m.ID)
+				}
+			}
+			if !slices.Equal(current, []string{"gemini-4-carbon"}) {
+				t.Errorf("current models = %v, want only gemini-4-carbon", current)
+			}
+		})
+	}
+}
+
+func TestConfigSetAndValidateAdviseOnRetiredModel(t *testing.T) {
+	isolatedConfig(t)
+	writeTestConfig(t, "version = 1\nclient = \"copilot\"\n")
+	const recommendation = "nav-pilot config set model gemini-4-carbon"
+	var err error
+	stderr := captureStderrFor(t, func() {
+		captureStdout(func() { err = cmdConfigSet("model", "gemini-4-argon") })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(stderr, "\n") != 1 || !strings.Contains(stderr, recommendation) {
+		t.Errorf("config set warning = %q, want one line recommending Carbon", stderr)
+	}
+	if got := captureStdout(func() { err = cmdConfigGet("model", false) }); err != nil || got != "gemini-4-argon\n" {
+		t.Errorf("config get = %q, %v, want stored Argon value", got, err)
+	}
+	out := captureStdout(func() { err = cmdConfigValidate(true) })
+	var validation struct {
+		Valid bool     `json:"valid"`
+		Hints []string `json:"hints"`
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(out), &validation); err != nil {
+		t.Fatal(err)
+	}
+	if !validation.Valid || len(validation.Hints) != 1 || strings.Contains(validation.Hints[0], "\n") || !strings.Contains(validation.Hints[0], recommendation) {
+		t.Errorf("config validate = %+v, want valid with one hint recommending Carbon", validation)
 	}
 }
 

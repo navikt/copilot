@@ -15,7 +15,7 @@ import (
 
 // A model the user set (config `model` or --model) wins over the model the
 // launched primary agent pins in its frontmatter (#1920). Subagents keep
-// their own pins. With no user model nothing here changes the launch.
+// their own pins.
 //
 // Both clients that read an agent's `model:` let it beat --model:
 //
@@ -105,7 +105,7 @@ func RecommendedModel(client, agentFile string) string {
 		}
 		return ""
 	}
-	m := AgentModelPin(agentFile)
+	m := domain.ReplaceRetiredCopilotModel(AgentModelPin(agentFile))
 	if id := domain.CopilotModelIDForLabel(m); id != "" {
 		m = id
 	} else if m != "" && domain.ValidateModelValue(m) != nil {
@@ -152,10 +152,9 @@ func withUserAgentModel(env []string, r domain.ResolvedConfig, agent string) []s
 const copilotSessionPlugin = "nav-pilot-session"
 
 // copilotUserModelAgent returns the --agent value and the extra plugin dir a
-// Copilot launch uses so that the user's model wins: a copy of agentFile
-// without `model:` in a plugin of its own under ~/.copilot, which cplt lets
-// copilot read. ("", "") when nothing needs to change: no user model, no
-// agent file, or no pin in it.
+// Copilot launch uses when a primary agent's pin must change. The copy lives
+// under ~/.copilot, which cplt lets Copilot read. It drops the pin when the user
+// chooses a model and replaces a retired pin when the user leaves it unset.
 //
 // Each nav-pilot process gets its own directory, named by its pid, so two
 // sessions never share one. nav-pilot waits for the client, so the directory
@@ -163,7 +162,13 @@ const copilotSessionPlugin = "nav-pilot-session"
 // removed at the next launch.
 func copilotUserModelAgent(r domain.ResolvedConfig, persona, agentFile string) (agent, pluginDir string, err error) {
 	pin := AgentModelPin(agentFile)
-	if !SafePersona(persona) || !UserSetModel("copilot", r) || pin == "" {
+	if !SafePersona(persona) || pin == "" {
+		return "", "", nil
+	}
+	replacement := domain.ReplaceRetiredCopilotModel(pin)
+	retired := replacement != pin
+	userSet := UserSetModel("copilot", r)
+	if !userSet && !retired {
 		return "", "", nil
 	}
 	// Compare the actual pin: the client cannot resolve a retired id itself.
@@ -173,12 +178,14 @@ func copilotUserModelAgent(r domain.ResolvedConfig, persona, agentFile string) (
 	if id, ok := strings.CutPrefix(pin, domain.OpenCodeProviderPrefix); ok && id != "" {
 		pin = id
 	}
-	if user, _ := CopilotModelID(strings.TrimSpace(r.Model)); strings.EqualFold(user, pin) {
+	if user, _ := CopilotModelID(strings.TrimSpace(r.Model)); !retired && strings.EqualFold(user, pin) {
 		return "", "", nil
 	}
-	// From here a failure stops the launch: the pinned agent would run on
-	// its pin, not on the model the user chose.
+	// A failed copy leaves the original pin in force.
 	fail := func(path string, err error) (string, string, error) {
+		if !userSet {
+			return "", "", fmt.Errorf("preparing %s to replace the agent's retired model %s with %s: %w", path, pin, replacement, err)
+		}
 		return "", "", fmt.Errorf("preparing %s so your model %s wins over the agent's %s: %w", path, r.Model, pin, err)
 	}
 	home, herr := os.UserHomeDir()
@@ -208,7 +215,12 @@ func copilotUserModelAgent(r domain.ResolvedConfig, persona, agentFile string) (
 	if err := os.WriteFile(manifest, []byte(`{"name":"`+copilotSessionPlugin+`","version":"0.0.0","agents":"agents/"}`+"\n"), 0o644); err != nil {
 		return fail(manifest, err)
 	}
-	if err := os.WriteFile(copyFile, source.Reassemble(source.StripFrontmatterKeys(fm, []string{"model"}), body), 0o644); err != nil {
+	fm = source.StripFrontmatterKeys(fm, []string{"model"})
+	if !userSet {
+		id, _ := CopilotModelID(replacement)
+		fm = append(fm, "model: "+id+"\n"...)
+	}
+	if err := os.WriteFile(copyFile, source.Reassemble(fm, body), 0o644); err != nil {
 		return fail(copyFile, err)
 	}
 	return copilotSessionPlugin + ":" + persona, dir, nil

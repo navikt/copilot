@@ -4,7 +4,7 @@ Endringer i installasjon, synkronisering, oppstart, klienter, telemetri og integ
 
 ## 2026-12-05
 
-- Nav-pilot starter med `gemini-4-carbon` hvis du har valgt `gemini-4-argon`. Oppdater innstillingen med `nav-pilot config set model gemini-4-carbon`. [GitHub Copilot fjerner Argon 14. desember](https://github.blog/changelog/2026-11-13-upcoming-deprecation-of-selected-github-copilot-models-in-december/) (#2173).
+- Nav-pilot bruker `gemini-4-carbon` når du eller agenten har valgt `gemini-4-argon`. `nav-pilot models` viser Carbon som aktiv modell. `config set` og `config validate` anbefaler å oppdatere innstillingen med `nav-pilot config set model gemini-4-carbon`. [GitHub Copilot fjerner Argon 14. desember](https://github.blog/changelog/2026-11-13-upcoming-deprecation-of-selected-github-copilot-models-in-december/) (#2173).
 - Når nav-pilot viser nyheter i terminalen, vises en lenke til tilbakemelding høyst én gang per versjon. `nav-pilot config set news false` skjuler lenken (#3412).
 
 ## 2026-12-04

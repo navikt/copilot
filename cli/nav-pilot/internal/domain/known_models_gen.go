@@ -36,3 +36,7 @@ var KnownCopilotModels = []ModelChoice{
 	{ID: "mai-code-2", Label: "MAI Code 2"},
 	{ID: "mai-code-2-flash", Label: "MAI Code 2 Flash"},
 }
+
+var retiredCopilotModels = map[string]string{
+	"gemini-4-argon": "gemini-4-carbon",
+}

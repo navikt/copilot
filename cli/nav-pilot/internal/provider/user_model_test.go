@@ -73,6 +73,46 @@ func TestStagedCopilotUserModelBeatsAgentPin(t *testing.T) {
 	}
 }
 
+func TestStagedCopilotReplacesRetiredAgentPin(t *testing.T) {
+	pakke := stagedFixturePakke()
+	entry := pakke.Clients["copilot"]
+	entry.DefaultModel = "gemini-4-argon"
+	pakke.Clients["copilot"] = entry
+	SetActivePakke(pakke)
+	t.Cleanup(func() { SetActivePakke(nil) })
+	t.Setenv("HOME", t.TempDir())
+	dir := t.TempDir()
+	file := filepath.Join(dir, "agents", "grillmester.agent.md")
+	staged := StagedLaunch{Dir: dir, PakkeName: "grillmester", Context: "full"}
+
+	for _, pin := range []string{"gemini-4-argon", "github-copilot/gemini-4-argon", "Gemini 4 Argon"} {
+		t.Run(pin, func(t *testing.T) {
+			mustWrite(t, file, strings.Replace(pinnedAgent, "GPT-6 Sol", pin, 1))
+			for _, userModel := range []string{"", "gemini-4-carbon"} {
+				spec := buildStagedSpec(t, "copilot", domain.ResolvedConfig{Model: userModel, AskUser: true}, staged)
+				i := slices.Index(spec.agentArgs, "--model")
+				if i < 0 || i+1 >= len(spec.agentArgs) || spec.agentArgs[i+1] != "gemini-4-carbon" {
+					t.Fatalf("launch must pass --model gemini-4-carbon, got %q", spec.agentArgs)
+				}
+				if !slices.Contains(spec.agentArgs, copilotSessionPlugin+":grillmester") {
+					t.Fatalf("launch must select the session copy, got %q", spec.agentArgs)
+				}
+				copyFile := filepath.Join(os.Getenv("HOME"), ".copilot", copilotSessionPlugin, strconv.Itoa(os.Getpid()), "agents", "grillmester.agent.md")
+				want := "gemini-4-carbon"
+				if userModel != "" {
+					want = ""
+				}
+				if got := AgentModelPin(copyFile); got != want {
+					t.Errorf("session pin with user model %q = %q, want %q", userModel, got, want)
+				}
+				if got := AgentModelPin(file); got != pin {
+					t.Errorf("staged pin changed to %q, want %q", got, pin)
+				}
+			}
+		})
+	}
+}
+
 // opencode: the user's model is set on the launched agent in
 // OPENCODE_CONFIG_CONTENT, which both majors merge after the agent files.
 func TestOpenCodeUserModelBeatsAgentPin(t *testing.T) {

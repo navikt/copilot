@@ -859,7 +859,7 @@ func printModelNotice(resolved ResolvedConfig) {
 		if resolved.ModelFromFlag {
 			command = "nav-pilot --model " + id
 		}
-		notice := fmt.Sprintf("Nav-pilot bruker %s i stedet for %s. Oppdater modellvalget: %s", id, strings.TrimPrefix(resolved.Model, domain.OpenCodeProviderPrefix), command)
+		notice := fmt.Sprintf("nav-pilot bruker %s i stedet for %s. Oppdater modellvalget: %s", id, strings.TrimPrefix(resolved.Model, domain.OpenCodeProviderPrefix), command)
 		if providerpkg.SeenChanged(retirementKey, notice) {
 			fmt.Fprintln(os.Stderr, dim(notice))
 		}
