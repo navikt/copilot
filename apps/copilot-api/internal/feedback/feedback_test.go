@@ -146,6 +146,8 @@ func TestNewsReactions(t *testing.T) {
 
 	_ = store.Increment(t.Context(), h.currentMonth().AddDate(0, -1, 0), article, "reaction:heart", true)
 	_ = store.Increment(t.Context(), h.currentMonth(), "/nyheter/april-2026", "reaction:heart", true)
+	_ = store.Increment(t.Context(), h.currentMonth(), article, "", true)
+	_ = store.Increment(t.Context(), h.currentMonth(), article, "kom-i-gang", true)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/feedback?page="+url.QueryEscape(article), nil))
 	var totals map[string]int64
@@ -158,6 +160,47 @@ func TestNewsReactions(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("unknown article GET: got %d, want 400", rec.Code)
 	}
+}
+
+func TestReactionTotalsCacheAndRateLimit(t *testing.T) {
+	const article = "/nyheter/gpt-6-sol-luna-opus-5-5"
+	store := newMemStore()
+	h := NewHandlersWithStore(store, time.UTC)
+	now := time.Date(2026, 12, 5, 8, 20, 3, 0, time.UTC)
+	h.now = func() time.Time { return now }
+	h.reactionLimiter.per = 4
+	router := newTestRouter(h)
+	get := func(page string, wantStatus int, wantHeart int64) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/feedback?page="+url.QueryEscape(page), nil))
+		if rec.Code != wantStatus {
+			t.Fatalf("%s: got status %d, want %d", page, rec.Code, wantStatus)
+		}
+		if wantStatus == http.StatusOK {
+			var totals map[string]int64
+			if err := json.Unmarshal(rec.Body.Bytes(), &totals); err != nil || totals["heart"] != wantHeart {
+				t.Fatalf("%s: got %s (%v), want heart: %d", page, rec.Body, err, wantHeart)
+			}
+		}
+	}
+	post := func() {
+		t.Helper()
+		body := fmt.Sprintf(`{"page":%q,"item":"reaction:heart","useful":true}`, article)
+		if rec := postFeedback(router, body, "192.0.2.1:4321", nil); rec.Code != http.StatusOK {
+			t.Fatalf("POST: got %d, want 200", rec.Code)
+		}
+	}
+
+	post()
+	get(article, http.StatusOK, 1)
+	post()
+	get(article, http.StatusOK, 1)
+	get("/nyheter/april-2026", http.StatusOK, 0)
+	now = now.Add(reactionCacheTTL)
+	get(article, http.StatusOK, 2)
+	get(article, http.StatusTooManyRequests, 0)
+	post()
 }
 
 func TestPostFeedbackValidation(t *testing.T) {
@@ -503,8 +546,17 @@ func TestFeedbackPostgresIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	totals, err := store.ReactionTotals(ctx, article)
-	if err != nil || !maps.Equal(totals, map[string]int64{"heart": 2}) {
-		t.Fatalf("totals = %v (%v), want heart: 2", totals, err)
+	for _, item := range []string{"", "kom-i-gang"} {
+		if err := store.Increment(ctx, month, article, item, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rec := httptest.NewRecorder()
+	newTestRouter(NewHandlersWithStore(store, time.UTC)).ServeHTTP(rec,
+		httptest.NewRequest(http.MethodGet, "/api/v1/feedback?page="+url.QueryEscape(article), nil))
+	var totals map[string]int64
+	if err := json.Unmarshal(rec.Body.Bytes(), &totals); err != nil || rec.Code != http.StatusOK ||
+		!maps.Equal(totals, map[string]int64{"thumbs-up": 0, "celebration": 0, "thinking": 0, "heart": 2}) {
+		t.Fatalf("totals: status %d, got %s (%v)", rec.Code, rec.Body, err)
 	}
 }

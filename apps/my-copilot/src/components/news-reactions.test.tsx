@@ -24,6 +24,7 @@ it("loads the totals, increments on click and counts each emoji only once across
   fireEvent.click(thumbsUp);
   fireEvent.click(thumbsUp);
   await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+  expect(localStorage.getItem(`news-reactions:${page}:thumbs-up`)).toBeNull();
   expect(fetchMock).toHaveBeenCalledWith(
     "/api/feedback",
     expect.objectContaining({
@@ -46,10 +47,14 @@ it("loads the totals, increments on click and counts each emoji only once across
   expect(screen.getByRole("button", { name: "Reager med hjerte" })).toHaveAttribute("aria-pressed", "false");
 });
 
-it("lets the reader retry when the API rejects the first reaction", async () => {
+it.each([
+  ["rate limited", () => Promise.resolve(new Response(null, { status: 429 }))],
+  ["server error", () => Promise.resolve(new Response(null, { status: 503 }))],
+  ["network error", () => Promise.reject(new TypeError("Failed to fetch"))],
+])("lets the reader retry after a failed reaction (%s)", async (_failure, fail) => {
   const post = vi
     .fn()
-    .mockResolvedValueOnce(new Response(null, { status: 429 }))
+    .mockImplementationOnce(fail)
     .mockResolvedValueOnce(Response.json({ ok: true }));
   vi.stubGlobal(
     "fetch",
@@ -60,8 +65,12 @@ it("lets the reader retry when the API rejects the first reaction", async () => 
   const heart = screen.getByRole("button", { name: "Reager med hjerte" });
   await waitFor(() => expect(heart).toHaveAccessibleDescription("1"));
   fireEvent.click(heart);
-  expect(await screen.findByRole("alert")).toBeVisible();
+  await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Kunne ikke bekrefte reaksjonen."));
   expect(heart).toHaveAttribute("aria-pressed", "false");
+  expect(heart).toHaveAttribute("aria-disabled", "false");
+  expect(heart).toHaveAccessibleDescription("1");
+  expect(localStorage.getItem(`news-reactions:${page}:heart`)).toBeNull();
+  expect(post).toHaveBeenCalledTimes(1);
   fireEvent.click(heart);
   await waitFor(() => expect(heart).toHaveAccessibleDescription("2"));
   expect(heart).toHaveAttribute("aria-pressed", "true");

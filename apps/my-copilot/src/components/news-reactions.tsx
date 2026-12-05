@@ -32,10 +32,15 @@ export function NewsReactions({ page, lang = "nb" }: { page: string; lang?: News
     },
     () => ""
   ).split(",");
-  const sent = useRef(new Set<ReactionKey>());
+  const pending = useRef(new Set<string>());
+  const [confirmed, setConfirmed] = useState<string[]>([]);
   const [totals, setTotals] = useState<ReactionTotals>();
   const [error, setError] = useState(false);
   const english = lang === "en";
+  const loadError = english
+    ? "Could not load reactions. Reload the page."
+    : "Kunne ikke hente reaksjoner. Last inn siden på nytt.";
+  const sendError = english ? "Could not confirm the reaction." : "Kunne ikke bekrefte reaksjonen.";
   const numberFormat = new Intl.NumberFormat(english ? "en-GB" : "nb-NO");
   const compactFormat = new Intl.NumberFormat(english ? "en-GB" : "nb-NO", {
     notation: "compact",
@@ -57,37 +62,32 @@ export function NewsReactions({ page, lang = "nb" }: { page: string; lang?: News
   }, [page]);
 
   async function react(key: ReactionKey) {
-    if (!totals || sent.current.has(key)) return;
-    sent.current.add(key);
+    const storageKey = reactionKey(page, key);
+    if (!totals || selected.includes(key) || confirmed.includes(storageKey) || pending.current.has(storageKey)) return;
+    pending.current.add(storageKey);
     setError(false);
 
-    const storageKey = reactionKey(page, key);
-    const send = async () => {
-      if (localStorage.getItem(storageKey) === "1") return;
-      // Reserve before sending: a lost response can still mean the API counted the reaction.
-      localStorage.setItem(storageKey, "1");
+    try {
       const response = await fetch("/api/feedback", {
         method: "POST",
         credentials: "omit",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ page, item: `reaction:${key}`, useful: true }),
       });
-      if (!response.ok) {
-        if (response.status < 500) localStorage.removeItem(storageKey);
-        throw new Error("Could not confirm reaction");
-      }
+      if (!response.ok) throw new Error("Could not confirm reaction");
 
+      setConfirmed((current) => [...current, storageKey]);
       setTotals((current) => current && { ...current, [key]: current[key] + 1 });
-    };
-
-    try {
-      if (navigator.locks) await navigator.locks.request(storageKey, send);
-      else await send();
+      try {
+        localStorage.setItem(storageKey, "1");
+        window.dispatchEvent(new Event(changeEvent));
+      } catch {
+        // Keep the confirmed reaction for this visit if storage is unavailable.
+      }
     } catch {
       setError(true);
     } finally {
-      sent.current.delete(key);
-      window.dispatchEvent(new Event(changeEvent));
+      pending.current.delete(storageKey);
     }
   }
 
@@ -99,7 +99,7 @@ export function NewsReactions({ page, lang = "nb" }: { page: string; lang?: News
         className="grid w-full max-w-72 grid-cols-4 gap-(--ax-space-4)"
       >
         {NEWS_REACTIONS.map(({ key, emoji, nb, en }) => {
-          const pressed = selected.includes(key);
+          const pressed = selected.includes(key) || confirmed.includes(reactionKey(page, key));
           const count = totals?.[key];
           const label = count === undefined ? undefined : numberFormat.format(count);
           return (
@@ -126,17 +126,14 @@ export function NewsReactions({ page, lang = "nb" }: { page: string; lang?: News
           );
         })}
       </div>
-      {error && (
-        <p role="alert">
-          {totals
-            ? english
-              ? "Could not confirm the reaction."
-              : "Kunne ikke bekrefte reaksjonen."
-            : english
-              ? "Could not load reactions. Reload the page to try again."
-              : "Kunne ikke hente reaksjoner. Last inn siden på nytt for å prøve igjen."}
+      <div className="grid">
+        <p aria-hidden="true" className="invisible col-start-1 row-start-1">
+          {loadError}
         </p>
-      )}
+        <p role="alert" className="col-start-1 row-start-1">
+          {error && (totals ? sendError : loadError)}
+        </p>
+      </div>
     </div>
   );
 }

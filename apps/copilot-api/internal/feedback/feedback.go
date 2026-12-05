@@ -149,11 +149,13 @@ func (l *windowLimiter) allow(rawKey string, now time.Time) bool {
 }
 
 type Handlers struct {
-	store        Store
-	loc          *time.Location
-	now          func() time.Time
-	loginLimiter *windowLimiter
-	anonLimiter  *windowLimiter
+	store           Store
+	loc             *time.Location
+	now             func() time.Time
+	loginLimiter    *windowLimiter
+	anonLimiter     *windowLimiter
+	reactionLimiter *windowLimiter
+	reactionCache   map[string]*cachedReactionTotals
 }
 
 // NewHandlers builds feedback handlers backed by Postgres.
@@ -176,12 +178,18 @@ func NewHandlersWithStore(store Store, loc *time.Location) *Handlers {
 	if loc == nil {
 		loc = time.UTC
 	}
+	reactionCache := make(map[string]*cachedReactionTotals, len(allowedNewsArticles))
+	for _, page := range allowedNewsArticles {
+		reactionCache[page] = &cachedReactionTotals{}
+	}
 	return &Handlers{
-		store:        store,
-		loc:          loc,
-		now:          time.Now,
-		loginLimiter: newWindowLimiter(loginRatePerMin, time.Minute),
-		anonLimiter:  newWindowLimiter(anonRatePerMin, time.Minute),
+		store:           store,
+		loc:             loc,
+		now:             time.Now,
+		loginLimiter:    newWindowLimiter(loginRatePerMin, time.Minute),
+		anonLimiter:     newWindowLimiter(anonRatePerMin, time.Minute),
+		reactionLimiter: newWindowLimiter(reactionReadRatePerMin, time.Minute),
+		reactionCache:   reactionCache,
 	}
 }
 
