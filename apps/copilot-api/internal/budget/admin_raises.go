@@ -203,17 +203,19 @@ func (h *BudgetRaiseHandlers) handleAdminFreeText(w http.ResponseWriter, r *http
 		return
 	}
 	var text *string
+	var subjectLogin string
 	found := false
 	err = pgx.BeginFunc(r.Context(), pool, func(tx pgx.Tx) error {
 		// FOR SHARE: retention cannot delete the row between the read and the audit insert.
-		if err := tx.QueryRow(r.Context(), "SELECT free_text FROM budget_raises WHERE id = $1 FOR SHARE", id).Scan(&text); err != nil {
+		if err := tx.QueryRow(r.Context(), "SELECT free_text, github_login FROM budget_raises WHERE id = $1 FOR SHARE", id).Scan(&text, &subjectLogin); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return nil
 			}
 			return err
 		}
 		found = true
-		_, err := tx.Exec(r.Context(), `INSERT INTO budget_audit (raise_id, actor, action, dry_run) VALUES ($1, $2, 'free_text_read', false)`, id, actor)
+		_, err := tx.Exec(r.Context(), `INSERT INTO budget_audit (raise_id, actor, action, dry_run, subject_login)
+			VALUES ($1, $2, 'free_text_read', false, $3)`, id, actor, subjectLogin)
 		return err
 	})
 	if err != nil {
