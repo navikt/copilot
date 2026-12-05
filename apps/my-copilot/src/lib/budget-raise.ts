@@ -27,6 +27,8 @@ export interface Budget {
   defaultBudget: number;
   /** Missing or null when copilot-api could not read them. */
   raises?: BudgetRaise[] | null;
+  raisesLeft?: number | null;
+  raiseEligibility?: { reason?: string; budgetUsd: number; remainingCents: number };
 }
 
 export interface BudgetOptions {
@@ -35,6 +37,7 @@ export interface BudgetOptions {
   expectedValues: string[];
   teams: { id: string; name: string }[];
   stepUsd: number;
+  allowedAmountsUsd?: number[];
   capUsd: number;
   defaultUsd: number;
   freeTextMax: number;
@@ -89,7 +92,7 @@ export const label = (code: string) => LABELS[code] ?? code;
 const STATUS: Record<string, string> = {
   applied: "Lagt inn i GitHub",
   pending: "Venter på GitHub",
-  failed: "Feilet. Prøv igjen, eller ta kontakt i #ki-produktutvikling-diskusjon.",
+  failed: "Påfyllet gikk ikke gjennom.",
   dry_run: "Testkjøring, ikke lagt inn",
   expired: "Ikke lagt inn før månedsslutt",
 };
@@ -135,9 +138,12 @@ export function raiseAmount({
 
 const ERRORS: Record<string, string> = {
   not_open: "Påfyll er ikke åpnet ennå.",
-  cap_reached: "Du har nådd taket for denne måneden. Budsjettet går tilbake til standard 1. i neste måned.",
-  own_budget:
-    "Du har et eget fast budsjett, så påfyll gjelder ikke deg. Trenger du mer, spør i #ki-produktutvikling-diskusjon.",
+  cap_reached: "Hele påfyllet får ikke plass under månedstaket.",
+  own_budget: "Du har et eget fast budsjett, så påfyll gjelder ikke deg.",
+  billing_unverified: "Vi kan ikke bekrefte budsjettet og forbruket ditt for denne måneden. Prøv igjen senere.",
+  remaining_too_high: "Du har like mye eller mer igjen enn beløpet du valgte.",
+  invalid_amount: "Beløpet er ikke tilgjengelig. Last inn siden på nytt for å se valgene.",
+  idempotency_conflict: "Forespørselen er allerede brukt til et annet påfyll. Last inn siden på nytt.",
   profile_required: "Lagre team og rolle under «Profil» før du ber om påfyll.",
   forbidden: "Du har ikke en aktiv Copilot-lisens. Påfyll krever lisens.",
   no_github_account: "Vi fant ikke GitHub-brukeren din. Sjekk at Nav-kontoen er koblet til GitHub.",
@@ -158,24 +164,19 @@ export const errorMessage = (code: string | undefined) =>
  * none of this month's raises is ours. Unknown (null) when the raises are missing.
  */
 export function hasOwnBudget(b: Budget): boolean | null {
+  if (b.raiseEligibility?.reason === "own_budget") return true;
+  if (b.raiseEligibility && !b.raiseEligibility.reason) return false;
   if (!b.isOverride) return false;
   if (!b.raises) return null;
   return !b.raises.some((r) => r.status === "applied" || r.status === "pending");
 }
 
-// Raises that count against the ceiling, as copilot-api counts them (F7).
-const COUNTED = ["pending", "applied", "failed"];
-
-/**
- * Raises left this month, computed the way copilot-api does: the base is the
- * default budget plus one step per counted raise, not GitHub's current budget
- * (which can differ, e.g. during rollout). Null when the raises are unknown;
- * then the server decides.
- */
-export function raisesLeft(b: Budget | undefined, o: BudgetOptions): number | null {
-  if (!b?.raises) return null;
-  const counted = b.raises.filter((r) => COUNTED.includes(r.status)).length;
-  return Math.max(0, Math.ceil((o.capUsd - o.defaultUsd - o.stepUsd * counted) / o.stepUsd));
+export function amountRefusal(amount: number, budget: Budget | undefined, options: BudgetOptions): string | undefined {
+  const eligibility = budget?.raiseEligibility;
+  if (!eligibility) return "billing_unverified";
+  if (eligibility.reason) return eligibility.reason;
+  if (eligibility.budgetUsd + amount > options.capUsd) return "cap_reached";
+  if (eligibility.remainingCents >= amount * 100) return "remaining_too_high";
 }
 
 export const usd = (n: number) => `${Math.round(n).toLocaleString("nb-NO")} USD`;

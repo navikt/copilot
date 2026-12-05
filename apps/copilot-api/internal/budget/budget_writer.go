@@ -7,8 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/navikt/copilot/apps/copilot-api/internal/config"
@@ -32,18 +35,103 @@ type budgetWriter struct {
 // ghBudget is one entry in the enterprise budgets list. Only the list and
 // create responses carry expires_at.
 type ghBudget struct {
-	ID          string  `json:"id"`
-	BudgetScope string  `json:"budget_scope"`
-	BudgetType  string  `json:"budget_type,omitempty"`
-	SKU         string  `json:"budget_product_sku,omitempty"`
-	Amount      float64 `json:"budget_amount"`
-	ExpiresAt   string  `json:"expires_at,omitempty"`
+	ID          string          `json:"id"`
+	BudgetScope string          `json:"budget_scope"`
+	BudgetType  string          `json:"budget_type,omitempty"`
+	SKU         string          `json:"budget_product_sku,omitempty"`
+	Amount      float64         `json:"budget_amount"`
+	ExpiresAt   string          `json:"expires_at,omitempty"`
+	User        string          `json:"user,omitempty"`
+	Consumed    json.RawMessage `json:"consumed_amount,omitempty"`
+	amountJSON  json.RawMessage
+}
+
+func (b *ghBudget) UnmarshalJSON(data []byte) error {
+	type Budget ghBudget
+	fields := struct {
+		*Budget
+		Amount json.RawMessage `json:"budget_amount"`
+	}{Budget: (*Budget)(b)}
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	b.amountJSON = fields.Amount
+	if len(fields.Amount) == 0 {
+		return nil
+	}
+	return json.Unmarshal(fields.Amount, &b.Amount)
 }
 
 type ghUserBudgets struct {
-	Budgets     []ghBudget       `json:"budgets"`
-	Effective   *effectiveBudget `json:"effective_budget"`
-	HasNextPage bool             `json:"has_next_page"`
+	Budgets     []ghBudget         `json:"budgets"`
+	Effective   *ghEffectiveBudget `json:"effective_budget"`
+	HasNextPage *bool              `json:"has_next_page"`
+	User        string             `json:"user"`
+}
+
+type ghEffectiveBudget struct {
+	ID             string          `json:"id"`
+	BudgetAmount   json.RawMessage `json:"budget_amount"`
+	ConsumedAmount json.RawMessage `json:"consumed_amount"`
+}
+
+func billingCents(amount json.RawMessage) (int64, bool) {
+	dollars, fraction, _ := strings.Cut(string(amount), ".")
+	if dollars == "" || strings.Trim(dollars, "0123456789") != "" ||
+		len(fraction) > 2 || strings.Trim(fraction, "0123456789") != "" {
+		return 0, false
+	}
+	cents, err := strconv.ParseInt(dollars+fraction+strings.Repeat("0", 2-len(fraction)), 10, 64)
+	return cents, err == nil
+}
+
+func (list *ghUserBudgets) verifiedAmounts(login string, month time.Time, ownID, budgetType string) (int, int64, bool) {
+	if list == nil || list.Budgets == nil || list.Effective == nil || list.HasNextPage == nil || *list.HasNextPage || !strings.EqualFold(list.User, login) {
+		return 0, 0, false
+	}
+	budget, budgetOK := billingCents(list.Effective.BudgetAmount)
+	consumed, consumedOK := billingCents(list.Effective.ConsumedAmount)
+	// The GitHub write and our stored absolute target are whole dollars.
+	if !budgetOK || !consumedOK || budget%100 != 0 || budget/100 > math.MaxInt32/2 {
+		return 0, 0, false
+	}
+	expires := month.AddDate(0, 1, 0)
+	var matches int
+	for _, b := range list.Budgets {
+		if b.ID != "" && b.ID == ownID {
+			end, err := time.ParseInLocation(time.DateOnly, b.ExpiresAt, month.Location())
+			if err != nil || !matchesBudget(b, budgetType, end) || (b.User != "" && !strings.EqualFold(b.User, login)) {
+				return 0, 0, false
+			}
+			// An active override must be the effective budget and expire with the billing month.
+			if end.After(month) && (b.ID != list.Effective.ID || !end.Equal(expires)) {
+				return 0, 0, false
+			}
+		}
+		if b.ID != list.Effective.ID {
+			continue
+		}
+		listedBudget, listedOK := billingCents(b.amountJSON)
+		if b.ID == "" || b.SKU != "ai_credits" || (budgetType != "" && b.BudgetType != budgetType) || !listedOK || listedBudget != budget {
+			return 0, 0, false
+		}
+		if len(b.Consumed) != 0 {
+			if listedConsumed, ok := billingCents(b.Consumed); !ok || listedConsumed != consumed {
+				return 0, 0, false
+			}
+		}
+		switch b.BudgetScope {
+		case "user":
+			if b.ID != ownID || b.ExpiresAt != expires.Format(time.DateOnly) {
+				return 0, 0, false
+			}
+		case "multi_user_customer":
+		default:
+			return 0, 0, false
+		}
+		matches++
+	}
+	return int(budget / 100), budget - consumed, matches == 1
 }
 
 var errNotOwnBudget = errors.New("refusing to write a budget ID not in budget_github")
@@ -89,7 +177,9 @@ func (b *budgetWriter) do(ctx context.Context, method, path string, body any, ou
 	req.Header.Set("Accept", "application/vnd.github+json")
 	// Budget create/update docs name 2026-03-10; the list keeps 2022-11-28 (verify in P1).
 	version := "2022-11-28"
-	if method != http.MethodGet {
+	if method == http.MethodGet {
+		req.Header.Set("Cache-Control", "no-cache, no-store")
+	} else {
 		version = "2026-03-10"
 	}
 	req.Header.Set("X-GitHub-Api-Version", version)
@@ -105,8 +195,12 @@ func (b *budgetWriter) do(ctx context.Context, method, path string, body any, ou
 		return resp.StatusCode, fmt.Errorf("budget %s returned %d", method, resp.StatusCode)
 	}
 	if out != nil {
-		if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(out); err != nil {
+		dec := json.NewDecoder(io.LimitReader(resp.Body, (4<<20)+1))
+		if err := dec.Decode(out); err != nil {
 			return resp.StatusCode, fmt.Errorf("decode budget %s: %w", method, err)
+		}
+		if dec.Decode(&struct{}{}) != io.EOF || dec.InputOffset() > 4<<20 {
+			return resp.StatusCode, fmt.Errorf("invalid budget %s response", method)
 		}
 	}
 	return resp.StatusCode, nil
@@ -119,10 +213,9 @@ func (b *budgetWriter) path(suffix string) string {
 func (b *budgetWriter) listUser(ctx context.Context, login string) (*ghUserBudgets, int, error) {
 	var out ghUserBudgets
 	status, err := b.do(ctx, http.MethodGet, b.path("?per_page=100&user="+url.QueryEscape(login)), nil, &out)
-	if err == nil && out.HasNextPage {
-		// shortcut: one page of 100 for a single user; more means something
-		// we do not understand, so stop rather than miss a foreign budget.
-		err = errors.New("budget list for one user has more than one page")
+	if err == nil && (status != http.StatusOK || out.Budgets == nil || out.HasNextPage == nil || *out.HasNextPage) {
+		// shortcut: require a complete single page; implement pagination if GitHub returns more.
+		err = errors.New("incomplete budget list for user")
 	}
 	return &out, status, err
 }

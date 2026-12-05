@@ -168,6 +168,10 @@ func main() {
 		teams = cachedBQClient
 	}
 	raiseHandlers, err := budget.NewBudgetRaiseHandlersFromConfig(config, seats, teams)
+	if errors.Is(err, budget.ErrInvalidRaisePolicy) {
+		slog.Error("Cannot start with an invalid budget raise policy", "error", err)
+		os.Exit(1)
+	}
 	if err != nil {
 		slog.Error("Budget raises disabled", "error", err)
 	}

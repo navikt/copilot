@@ -151,14 +151,18 @@ API supports multiple authentication mechanisms via the **Identity Resolver** ar
 | `DB_URL` | Postgres for budget raises (Nais `sqlInstances`, prefix `DB`). Unset or down: only the raise endpoints answer 503 | (injected by NAIS) |
 | `GITHUB_BILLING_TOKEN` | Classic PAT. Used for budget reads only when `BILLING_PAT_FALLBACK=true`; never for writes. Being retired | (optional) |
 | `BILLING_PAT_FALLBACK` | `true`: budget reads use `GITHUB_BILLING_TOKEN` instead of the budget app, with a warning at startup. Transition only | `false` |
-| `BUDGET_WRITES` | `off`, `dry_run` or `on`. Anything else is `off` | `off` |
-| `BUDGET_GITHUB_APP_ID`, `BUDGET_GITHUB_APP_PRIVATE_KEY`, `BUDGET_GITHUB_APP_INSTALLATION_ID` | Enterprise GitHub App with Enterprise billing (write for raises) that reads and writes budgets: `/api/budget`, budget days and raises. Unset: the budget endpoints are unavailable and raises answer 503 and write nothing. `dry_run` works without them and then skips the GitHub read | (secret `copilot-api`) |
+| `BUDGET_WRITES` | `off`, `dry_run` or `on`. Anything else is `off`. Dry runs audit attempts without changing GitHub | `off` |
+| `BUDGET_RAISE_CAP_USD` | Monthly self-service ceiling, in whole USD | `750` |
+| `BUDGET_RAISE_AMOUNTS_USD` | Comma-separated list of distinct positive whole-dollar top-ups, each at most the ceiling. The smallest is the step | `150,300` |
+| `BUDGET_GITHUB_APP_ID`, `BUDGET_GITHUB_APP_PRIVATE_KEY`, `BUDGET_GITHUB_APP_INSTALLATION_ID` | Enterprise GitHub App with Enterprise billing (write for raises) that reads and writes budgets: `/api/budget`, budget days and raises. Unset and no read-only PAT fallback: GitHub billing reads are unavailable | (secret `copilot-api`) |
 | `BUDGET_GITHUB_BUDGET_TYPE` | `budget_type` sent when creating a user budget, with `budget_product_sku: ai_credits` | `BundlePricing` |
-| `BUDGET_DEFAULT_USD` | Default monthly budget each raise adds to | `150` |
+| `BUDGET_DEFAULT_USD` | Default monthly budget for reporting. A raise adds to the verified effective budget from GitHub | `150` |
 | `BUDGET_TIME_ZONE` | Time zone for the raise month and `expires_at` (first day of next month) | `Europe/Oslo` |
 | `BUDGET_RAISES_OPEN` | `true` opens raises for everyone; otherwise only `BUDGET_TEST_USERS` | (unset) |
 | `BUDGET_TEST_USERS` | Comma-separated GitHub logins allowed to raise before opening | (unset) |
 | `BUDGET_RECONCILE_INTERVAL_SECONDS` | Interval in seconds for reconciling stuck `pending` budget raises (`<= 0` falls back to `300`) | `300` |
+
+For each new top-up, copilot-api fetches the user's effective budget directly from GitHub without using cached data. It refuses the top-up unless GitHub returns a complete list with a single matching effective budget and valid budget and consumption amounts. After writing, copilot-api reads the budget back to detect out-of-band edits that leave different values in GitHub. This check cannot prevent an overwrite.
 
 ## Development
 
