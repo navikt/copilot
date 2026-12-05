@@ -1,6 +1,6 @@
 "use client";
 
-import { BodyShort, Box, Button, ErrorMessage, HStack, VStack } from "@navikt/ds-react";
+import { BodyShort, Box, Button, Checkbox, ErrorMessage, HStack, Textarea, VStack } from "@navikt/ds-react";
 import { usePathname } from "next/navigation";
 import {
   createContext,
@@ -13,6 +13,8 @@ import {
   type ReactNode,
 } from "react";
 import { feedbackRouteFor } from "@/lib/feedback-routes";
+import { MAX_FEEDBACK_TEXT, type FeedbackUsageSummary } from "@/lib/feedback-details";
+import { FeedbackUsageSummaryView } from "@/components/feedback-usage-summary";
 
 const STORAGE_PREFIX = "ki-utvikling:tilbakemelding:";
 const EVENT = "ki-utvikling-tilbakemelding";
@@ -66,14 +68,23 @@ export interface TilbakemeldingProps {
   item?: string;
   /** Explicit wording variant; defaults to "tip" when item is provided, else "page". */
   variant?: "page" | "tip";
+  usageSummary?: FeedbackUsageSummary;
 }
 
-export function Tilbakemelding({ page, item, variant }: TilbakemeldingProps) {
+export function Tilbakemelding(props: TilbakemeldingProps) {
+  return <FeedbackForm key={storageKey(props.page, props.item ?? "")} {...props} />;
+}
+
+function FeedbackForm({ page, item, variant, usageSummary }: TilbakemeldingProps) {
   const normalizedItem = item ?? "";
   const key = storageKey(page, normalizedItem);
   const questionId = useId();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [useful, setUseful] = useState<boolean>();
+  const [preview, setPreview] = useState<FeedbackUsageSummary>();
+  const [freeText, setFreeText] = useState("");
+  const [shareUsage, setShareUsage] = useState(false);
   const answered = useSyncExternalStore(
     subscribe,
     () => readAnswered(key),
@@ -84,34 +95,42 @@ export function Tilbakemelding({ page, item, variant }: TilbakemeldingProps) {
   const question = isTip ? "Var dette relevant for deg?" : "Var dette nyttig?";
   const regionLabel = isTip ? "Tilbakemelding på råd" : "Tilbakemelding på siden";
 
-  const send = useCallback(
-    async (useful: boolean) => {
-      if (pendingInMemory.has(key) || readAnswered(key)) return;
-      pendingInMemory.add(key);
-      setSubmitting(true);
-      setError(null);
-      try {
-        const res = await fetch("/api/feedback", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ page, item: normalizedItem, useful }),
-        });
-        if (res.ok) {
-          markAnswered(key);
-        } else if (res.status === 429) {
-          setError("For mange svar akkurat nå. Prøv igjen om litt.");
-        } else {
-          setError("Kunne ikke sende tilbakemelding. Prøv igjen.");
-        }
-      } catch {
+  function selectAnswer(answer: boolean) {
+    if (useful === undefined) setPreview(usageSummary);
+    setUseful(answer);
+  }
+
+  async function send() {
+    if (useful === undefined || pendingInMemory.has(key) || readAnswered(key)) return;
+    pendingInMemory.add(key);
+    setSubmitting(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          page,
+          item: normalizedItem,
+          useful,
+          freeText: freeText.trim() ? freeText : undefined,
+          ...(shareUsage && preview ? { shareUsage: true, usageSummary: preview } : {}),
+        }),
+      });
+      if (res.ok) {
+        markAnswered(key);
+      } else if (res.status === 429) {
+        setError("For mange svar akkurat nå. Prøv igjen om litt.");
+      } else {
         setError("Kunne ikke sende tilbakemelding. Prøv igjen.");
-      } finally {
-        pendingInMemory.delete(key);
-        setSubmitting(false);
       }
-    },
-    [key, page, normalizedItem]
-  );
+    } catch {
+      setError("Kunne ikke sende tilbakemelding. Prøv igjen.");
+    } finally {
+      pendingInMemory.delete(key);
+      setSubmitting(false);
+    }
+  }
 
   const content = answered ? (
     <BodyShort size="small" role="status">
@@ -129,8 +148,9 @@ export function Tilbakemelding({ page, item, variant }: TilbakemeldingProps) {
             size="small"
             variant="secondary"
             disabled={submitting}
+            aria-pressed={useful === true}
             aria-describedby={questionId}
-            onClick={() => void send(true)}
+            onClick={() => selectAnswer(true)}
           >
             Ja
           </Button>
@@ -139,13 +159,44 @@ export function Tilbakemelding({ page, item, variant }: TilbakemeldingProps) {
             size="small"
             variant="secondary"
             disabled={submitting}
+            aria-pressed={useful === false}
             aria-describedby={questionId}
-            onClick={() => void send(false)}
+            onClick={() => selectAnswer(false)}
           >
             Nei
           </Button>
         </HStack>
       </HStack>
+      {useful !== undefined && (
+        <VStack gap="space-8">
+          <Textarea
+            label="Vil du si mer? (valgfritt)"
+            description="Ikke skriv personopplysninger eller saksopplysninger. Maks 1 000 tegn."
+            size="small"
+            disabled={submitting}
+            value={freeText}
+            onChange={(event) => setFreeText(Array.from(event.target.value).slice(0, MAX_FEEDBACK_TEXT).join(""))}
+          />
+          {preview && (
+            <>
+              <FeedbackUsageSummaryView summary={preview} />
+              <Checkbox
+                size="small"
+                checked={shareUsage}
+                disabled={submitting}
+                onChange={(e) => setShareUsage(e.target.checked)}
+              >
+                Del dette sammendraget av bruken min
+              </Checkbox>
+            </>
+          )}
+          <HStack>
+            <Button type="button" size="small" onClick={() => void send()} loading={submitting}>
+              Send tilbakemelding
+            </Button>
+          </HStack>
+        </VStack>
+      )}
       {error && (
         <ErrorMessage size="small" role="alert">
           {error}
