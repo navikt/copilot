@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-05T13:07:54.575Z",
+  "generatedAt": "2026-12-05T13:21:40.314Z",
   "items": [
     {
       "id": "accessibility-agent",
@@ -1302,7 +1302,7 @@
       "filePath": "skills/nav-auth/SKILL.md",
       "repoPath": "skills/nav-auth/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nav-auth/SKILL.md",
-      "contentHash": "c4ca20899e6d3858cc76cceb5f6e980e8f0cbce3f3d61487f40a789865b24d8c",
+      "contentHash": "7e81be640b6b66d52f9ae81d65f4cc025d6037bbad770d7d5dd7e5a2289f3357",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["auth", "azure-ad", "tokenx", "id-porten", "maskinporten", "jwt", "oasis"]

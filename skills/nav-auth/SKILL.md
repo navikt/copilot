@@ -88,9 +88,17 @@ The application owner decides which callers the route accepts, whether it accept
 
 Implement `isCallerAuthRejection` using the downstream contract. It returns true only when a downstream 401 or 403 describes the delegated caller. Return false for rejected service credentials or when the contract cannot tell the two cases apart.
 
+[Oasis v4.2.3](https://github.com/navikt/oasis/blob/v4.2.3/libs/oasis/src/token-validation/validate.ts#L36-L42) returns the original exception in `validation.error`. Check its JOSE `code`; `validation.errorType` is usually `"unknown"`. An unsupported critical header, for example, gives `ERR_JOSE_NOT_SUPPORTED` and must return 401. JWKS timeouts, malformed key sets and network failures return 5xx.
+
+Before enabling trace export, suppress or remove Oasis exception events, including events for causes. Oasis [records them before returning](https://github.com/navikt/oasis/blob/v4.2.3/libs/oasis/src/lib/otel.ts#L32-L49), and a JOSE exception message can quote a caller-controlled header name. With the OpenTelemetry JS SDK and an async context manager registered in the Next.js Node runtime, the example suppresses tracing inside the Oasis calls. This drops the Oasis spans and any child spans that honor suppression, while keeping the request span. If you keep the Oasis spans, remove the exception events inside the app, before any exporter sends traces to a collector or backend. Verify the exported spans contain no raw exceptions, tokens or claims.
+
 ```typescript
 import { requestOboToken, validateTokenxToken } from "@navikt/oasis";
+import { context } from "@opentelemetry/api";
+import { suppressTracing } from "@opentelemetry/core";
 import { audience, authorizeUser, downstreamUrl, isCallerAuthRejection } from "./route-policy";
+
+export const runtime = "nodejs";
 
 const invalidCredentialCodes = new Set([
   "ERR_JWT_EXPIRED",
@@ -99,6 +107,7 @@ const invalidCredentialCodes = new Set([
   "ERR_JWS_INVALID",
   "ERR_JWS_SIGNATURE_VERIFICATION_FAILED",
   "ERR_JOSE_ALG_NOT_ALLOWED",
+  "ERR_JOSE_NOT_SUPPORTED",
   "ERR_JWKS_NO_MATCHING_KEY",
 ]);
 
@@ -107,9 +116,9 @@ export async function GET(request: Request) {
   if (!token) return new Response("Unauthorized", { status: 401 });
 
   try {
-    const validation = await validateTokenxToken(token);
+    const suppressedContext = suppressTracing(context.active());
+    const validation = await context.with(suppressedContext, () => validateTokenxToken(token));
     if (!validation.ok) {
-      // Oasis also returns JWKS failures here. Only credential errors get a 401.
       const { error } = validation;
       if ("code" in error && typeof error.code === "string" && invalidCredentialCodes.has(error.code)) {
         return new Response("Unauthorized", { status: 401 });
@@ -120,7 +129,7 @@ export async function GET(request: Request) {
       return new Response("Forbidden", { status: 403 });
     }
 
-    const obo = await requestOboToken(token, audience);
+    const obo = await context.with(suppressedContext, () => requestOboToken(token, audience));
     if (!obo.ok) return new Response("Token exchange failed", { status: 502 });
 
     const response = await fetch(downstreamUrl, {
@@ -196,7 +205,7 @@ suspend fun introspect(authorization: String?): Map<String, Any?>? {
 
 - HTTP 200 can mean either valid or invalid. Require `active: true` before authorizing; `active: false` gives 401. Unavailable Texas, non-2xx responses, invalid JSON and missing or non-boolean `active` give 5xx and deny access.
 - Texas checks the signature and standard claims. Your app still authorizes: see below, and `scope` for Maskinporten.
-- Report only a sanitized category and the configured issuer and audience. Keep bearer tokens, claim dumps, `fnr`/`pid`, environment values and raw errors out of shell history, logs, traces and agent context. Apply the same rule to validator and HTTP client instrumentation.
+- Report only a sanitized category and the configured issuer and audience. Keep bearer tokens, claim dumps, `fnr`/`pid`, environment values and raw errors out of shell history, logs, traces and agent context. Apply the same rule to validator and HTTP client instrumentation before telemetry leaves the app. For Oasis, follow the trace suppression or filtering step in the Next.js example.
 
 Machine tokens for outbound calls come from `NAIS_TOKEN_ENDPOINT`: `identity_provider: "entra_id"` with target `"<cluster>:<namespace>:<app>"` ([docs](https://doc.nais.io/auth/entra-id/how-to/consume-m2m/)), or `identity_provider: "maskinporten"` with target set to the scope ([docs](https://doc.nais.io/auth/maskinporten/how-to/consume/)).
 

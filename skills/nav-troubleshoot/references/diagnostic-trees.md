@@ -8,8 +8,9 @@
 # List pods for the app
 kubectl get pods -n {namespace} -l app={app-name} -o wide
 
-# Show pod status without printing its environment
-kubectl get pod -n {namespace} {pod-name} -o jsonpath='{.status}'
+# Show phase, reason and exit code. Termination messages can contain app output.
+kubectl get pod -n {namespace} {pod-name} \
+  -o jsonpath='{.status.phase}{"\t"}{.status.reason}{"\n"}{range .status.containerStatuses[*]}{.name}{"\t"}{.state.terminated.reason}{"\t"}{.state.terminated.exitCode}{"\t"}{.lastState.terminated.reason}{"\t"}{.lastState.terminated.exitCode}{"\n"}{end}'
 
 # Show Nais application status
 kubectl get app -n {namespace} {app-name} -o jsonpath='{.status}'
