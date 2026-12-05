@@ -243,6 +243,22 @@ type ModelChoice struct {
 // opencode against. Bare Copilot-style model ids are qualified under it.
 const OpenCodeProviderPrefix = "github-copilot/"
 
+// ReplaceRetiredCopilotModel maps retired Copilot ids and legacy agent labels
+// to their replacements, keeping the provider prefix if present.
+func ReplaceRetiredCopilotModel(model string) string {
+	id, qualified := strings.CutPrefix(model, OpenCodeProviderPrefix)
+	if strings.EqualFold(model, "Gemini 4 Argon") {
+		id = "gemini-4-argon"
+	}
+	if replacement, ok := retiredCopilotModels[strings.ToLower(id)]; ok {
+		if qualified {
+			return OpenCodeProviderPrefix + replacement
+		}
+		return replacement
+	}
+	return model
+}
+
 // KnownCopilotModels is defined in known_models_gen.go, generated from the
 // models.dev github-copilot catalog by scripts/sync-copilot-models.mjs. It is
 // not hand-edited: to add or retain a model, change the generator's PINNED list
@@ -279,6 +295,10 @@ func CopilotModelIDForLabel(name string) string {
 // it would reproduce the exact launch failure this mapping exists to avoid,
 // for any agent that ever declares "Auto" as its model.
 func OpenCodeModelForLabel(name string) string {
+	name = strings.TrimSpace(name)
+	if model := ReplaceRetiredCopilotModel(name); model != name {
+		return OpenCodeProviderPrefix + strings.TrimPrefix(model, OpenCodeProviderPrefix)
+	}
 	id := CopilotModelIDForLabel(name)
 	if id == "" || id == "auto" {
 		return ""

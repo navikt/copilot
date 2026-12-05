@@ -88,6 +88,21 @@ test("buildTable is stable: same feed produces the same table", () => {
   assert.equal(generateGo(a), generateGo(b));
 });
 
+test("the picker drops Argon and the runtime replaces it with Carbon", () => {
+  const table = buildTable([
+    ...parseCatalog(FEED),
+    { id: "gemini-4-argon", label: "Gemini 4 Argon" },
+    { id: "gemini-4-carbon", label: "Gemini 4 Carbon" },
+  ]);
+  const ids = table.map((model) => model.id);
+  assert.ok(ids.includes("gemini-4-carbon"));
+  assert.ok(!ids.includes("gemini-4-argon"));
+  assert.match(
+    generateGo(table),
+    /var retiredCopilotModels = map\[string\]string\{\n\s*"gemini-4-argon":\s*"gemini-4-carbon",/,
+  );
+});
+
 test("generateGo emits a DO NOT EDIT header and one line per model", () => {
   const go = generateGo(buildTable(parseCatalog(FEED)));
   assert.match(go, /DO NOT EDIT/);

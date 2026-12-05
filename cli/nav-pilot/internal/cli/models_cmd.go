@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/navikt/copilot/cli/nav-pilot/internal/domain"
+	providerpkg "github.com/navikt/copilot/cli/nav-pilot/internal/provider"
 )
 
 // cmdModels is `nav-pilot models [filter...] [--client <name>] [--json]`. It
@@ -60,7 +61,10 @@ func cmdModels(args []string, overrides CLIOverrides) error {
 			models = append(models, m)
 		}
 	}
-	current := resolved.Model
+	current := domain.ReplaceRetiredCopilotModel(resolved.Model)
+	if resolved.Client == "copilot" {
+		current, _ = providerpkg.CopilotModelID(resolved.Model)
+	}
 
 	if jsonOutput {
 		type entry struct {

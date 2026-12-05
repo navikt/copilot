@@ -135,12 +135,13 @@ func (m *Manifest) checkSemantics(runningVersion string) error {
 // ours to recognize. A client this binary cannot launch is skipped: nothing
 // here knows what it would do with the value (A3/A4).
 //
-// [InheritModel] pins nothing and never warns.
+// [InheritModel] pins nothing and never warns. Retired ids with a launch
+// replacement do not warn either.
 func (m *Manifest) ModelWarnings() []string {
 	var warnings []string
 	for _, client := range m.ClientIDs() {
 		declared := m.Clients[client].DefaultModel
-		if declared == "" || declared == InheritModel {
+		if declared == "" || declared == InheritModel || domain.ReplaceRetiredCopilotModel(declared) != declared {
 			continue
 		}
 		id := declared

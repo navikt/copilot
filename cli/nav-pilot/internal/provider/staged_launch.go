@@ -97,7 +97,7 @@ func pakkeDeclaredModel(client string) string {
 	if model == agentpakke.InheritModel {
 		return ""
 	}
-	return model
+	return domain.ReplaceRetiredCopilotModel(model)
 }
 
 // pakkeAcceptsUserContext reports whether the agentpakke declares that it
@@ -321,6 +321,51 @@ func buildStagedOpenCodeSpec(r domain.ResolvedConfig, s StagedLaunch) (cpltLaunc
 	}, nil
 }
 
+// prepareStagedOpenCodeAgent leaves the verified revision intact. Only agents
+// that cannot be inlined need a separate payload for this session.
+func prepareStagedOpenCodeAgent(s StagedLaunch, primary string) (StagedLaunch, func()) {
+	unchanged := func() {}
+	name := primary + ".md"
+	if !fs.ValidPath(name) {
+		return s, unchanged
+	}
+	updates := map[string][]byte{}
+	for _, sub := range openCodeAgentDirs {
+		if strings.HasPrefix(sub, "mode") && strings.Contains(name, "/") {
+			continue
+		}
+		rel := filepath.Join(sub, name)
+		b, err := os.ReadFile(filepath.Join(s.Dir, rel))
+		if err != nil || !hasOpenCodeAgentRefs(b) {
+			continue
+		}
+		if updated := replaceRetiredOpenCodeModelLine(b); updated != nil {
+			updates[rel] = updated
+		}
+	}
+	if len(updates) == 0 {
+		return s, unchanged
+	}
+	root, err := os.MkdirTemp("", "nav-pilot-opencode-payload-")
+	if err != nil {
+		return s, unchanged
+	}
+	cleanup := func() { _ = os.RemoveAll(root) }
+	copyDir := filepath.Join(root, "payload")
+	if err := os.CopyFS(copyDir, os.DirFS(s.Dir)); err != nil {
+		cleanup()
+		return s, unchanged
+	}
+	for rel, b := range updates {
+		if err := source.WriteFileAtomic(filepath.Join(copyDir, rel), b, root); err != nil {
+			cleanup()
+			return s, unchanged
+		}
+	}
+	s.Dir = copyDir
+	return s, cleanup
+}
+
 // buildStagedPiSpec builds the cplt invocation for a staged pi launch.
 //
 // pi has no --agent, so the payload's primary reaches it as its system prompt:
@@ -472,6 +517,15 @@ func LaunchOpenCodeStaged(r domain.ResolvedConfig, s StagedLaunch) error {
 	}
 	if err := checkStagedRuntime("opencode", pakkeCompatibility("opencode")); err != nil {
 		return err
+	}
+	if r.Mode != "plan" {
+		primary, err := stagedPrimaryAgent("opencode", s.Context, s.PakkeName)
+		if err != nil {
+			return err
+		}
+		prepared, cleanup := prepareStagedOpenCodeAgent(s, primary)
+		defer cleanup()
+		s = prepared
 	}
 	spec, err := buildStagedOpenCodeSpec(r, s)
 	if err != nil {
@@ -709,6 +763,12 @@ func withOpenCode2UserConfig(env []string, payload string) ([]string, error) {
 
 var openCodeFileRefs = regexp.MustCompile(`\{file:[^}]+\}`)
 
+var openCodeAgentDirs = [...]string{"agent", "agents", "mode", "modes"}
+
+func hasOpenCodeAgentRefs(b []byte) bool {
+	return bytes.Contains(b, []byte("{file:")) || bytes.Contains(b, []byte("{env:"))
+}
+
 // openCodeMarkdownAgents reads a config dir's agent and mode files as opencode
 // 2 does (packages/core/src/config/plugin/agent.ts at v2.0.24): the path under
 // the folder without .md names the agent, a mode file is a primary agent, and
@@ -719,7 +779,8 @@ var openCodeFileRefs = regexp.MustCompile(`\{file:[^}]+\}`)
 // agent file.
 func openCodeMarkdownAgents(dir string) (legacy, native *yaml.Node) {
 	legacy, native = &yaml.Node{Kind: yaml.MappingNode}, &yaml.Node{Kind: yaml.MappingNode}
-	for _, sub := range []string{"agent", "agents", "mode", "modes"} {
+	warned := map[string]bool{}
+	for _, sub := range openCodeAgentDirs {
 		root := filepath.Join(dir, sub)
 		_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() || !strings.HasSuffix(p, ".md") || (strings.HasPrefix(sub, "mode") && filepath.Dir(p) != root) {
@@ -731,8 +792,11 @@ func openCodeMarkdownAgents(dir string) (legacy, native *yaml.Node) {
 			}
 			rel, _ := filepath.Rel(root, p)
 			name := strings.TrimSuffix(filepath.ToSlash(rel), ".md")
-			if bytes.Contains(b, []byte("{file:")) || bytes.Contains(b, []byte("{env:")) {
-				fmt.Fprintf(os.Stderr, "%s The payload's agent %s uses {file:} or {env:}; a user agent of that name outranks it.\n", domain.Yellow("⚠"), name)
+			if hasOpenCodeAgentRefs(b) {
+				if !warned[name] {
+					fmt.Fprintf(os.Stderr, "%s The payload's agent %q uses {file:} or {env:}; a user agent of that name outranks it. If the payload still pins a retired model, update the agentpakke and run `nav-pilot sync --apply`.\n", domain.Yellow("⚠"), name)
+					warned[name] = true
+				}
 				return nil
 			}
 			// No frontmatter is a native agent, the whole file its system.
