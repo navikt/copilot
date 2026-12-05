@@ -17,7 +17,7 @@ Identify the symptom, follow the diagnostic tree, and fix the cause with the sma
 | Pod does not start or crashes | [Pod problems](#pod-problems) |
 | 401 Unauthorized / 403 Forbidden | [Authentication failures](#authentication-failures) |
 | Kafka consumer lag or unprocessed messages | [Kafka problems](#kafka-problems) |
-| Database connection failure | [Database problems](#database-problems) |
+| Database connection failure or stuck restore | [Database problems](#database-problems) |
 | Slow responses | [Performance problems](#performance-problems) |
 | Deployment fails | [Deployment problems](#deployment-problems) |
 
@@ -92,7 +92,7 @@ Kafka consumer lag
 
 ## Database problems
 
-### Connection refused or timeout
+### Cloud SQL connection refused or timeout
 
 Check the Cloud SQL instance in Nais Console or GCP Console.
 
@@ -111,6 +111,23 @@ Database connection failure
 ├── Reached max_connections → Ensure replicas × maxPool < max_connections.
 └── Otherwise → Check network access and Cloud SQL Proxy.
 ```
+
+### Nais Postgres `psql` relay timeout
+
+If `nais postgres psql` times out at the relay before the count completes, record the environment, time and error. The row count is **unknown**. Keep the source and retry the count once authorized read access works.
+
+### CNPG restore stuck `In progress`
+
+1. Run `nais postgres get <restore-target> --team <team> --environment <environment>` and check **Restore status**. Look for `PostgresRecoveryTooLong` in Alertmanager. The alert can take hours to fire.
+2. If you have platform log access, check the pgrator manager and Kubernetes events in Loki around the time the restore started. Use the `observability-debugging` Loki wrapper with `--org nais`. At Nav, the Loki label `k8s_cluster_name` is `dev` or `prod`. The environment passed to `nais postgres get` is a separate value (for example, `dev-gcp`). Set the label for the target cluster, replace `<restore-target>` with the target instance name, and set `<start>` and `<end>` to timestamps around the restore:
+
+   ```bash
+   bash "$NAV_PILOT_SKILLS_DIR/observability-debugging/obs-query.sh" loki \
+     '{k8s_cluster_name="dev",service_name=~"pgrator|pgrator-manager|kube-events"} |= "<restore-target>"' \
+     --org nais --range '<start>' '<end>'
+   ```
+
+3. Keep the source while recovery is unresolved. If the API reports a missing deletion finalizer, ask Nais for help. Do not force deletion.
 
 ## Performance problems
 

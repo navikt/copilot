@@ -2,7 +2,7 @@
 name: nais-cost-rightsizing
 description: Finn ut hva Nais-ressursene koster, og bruk målt bruk til å justere størrelsen på apper, NaisJobs og databaser eller fjerne ubrukte GCP-ressurser
 license: MIT
-compatibility: Application deployed on Nais
+compatibility: Applikasjon på Nais
 metadata:
   domain: platform
   tags: nais cost rightsizing mimir kubectl postgres gcp
@@ -43,12 +43,19 @@ See [references/queries.md](./references/queries.md) for inventory commands, Pro
 
 ## Database removal checklist
 
-- [ ] **Deploy the code PR first.** Verify the app works without the database, then remove workload references and bindings. Deletion comes after the rollout.
-- [ ] **Count rows first.** Also run `select count(*) from pg_largeobject_metadata;` in each database. Treat the database as empty only when all counts are zero and no application data is unaccounted for. An empty Nais Postgres needs only a standalone backup (`nais postgres backup create`). Wait for it to be verified and complete before deletion. Do not test-restore an empty database: pgrator restore can hang when there is no WAL activity.
-- [ ] **For a database with data, test the restore before deleting production.** On a low-traffic Nais Postgres, run `select pg_switch_wal();` before taking the backup so the WAL is archived to the bucket. Check that the WAL required by the backup was archived. Restore to a separate instance and compare exact row counts against the source at the backup point before approving deletion. For Cloud SQL, use its backup and restore flow.
-- [ ] **Verify standalone backup retention.** Standalone backups survive `nais postgres delete` despite the prompt saying “All data and backups.” Check that the completed backup is listed and retained for as long as needed.
-- [ ] **Approve each Nais Postgres deletion.** `nais postgres delete` requires `-y` without an interactive terminal. Only use it after explicit human approval for the named instance and environment. The platform refuses deletion while workloads or bindings still reference it.
-- [ ] **Check Cloud SQL cascade deletion before rollout.** If the manifest has `cascadingDelete: true`, removing `gcp.sqlInstances` can delete the instance during rollout. Check the setting and get approval for the deletion before that rollout. Without `cascadingDelete: true`, deploy and verify the change, then use `gcloud sql instances delete` against the approved instance and project.
+### Nais Postgres
+
+1. Stop writes, then [count rows](./references/queries.md#exact-postgres-row-counts) with authorized read access that can see all application data. A failed count leaves the row count unknown. Zero rows do not rule out required schema objects, including those managed by Flyway or Liquibase, or grants. For an empty database, record the owner's decision: **accept loss** (backup only) or **must be restorable**.
+2. Take a standalone backup with `nais postgres backup create <postgres> --team <team> --environment <environment>`. Standalone backups survive deletion of the source; the point-in-time recovery window does not.
+3. On the primary, have an authorized role run `select pg_switch_wal();` so the current WAL segment can be archived. A switch does not prove archiving succeeded and does nothing if no WAL was generated since the last switch. Verify that the backup reaches `completed` and that its retention meets the owner's needs. If recovery is required, confirm that the required WAL was archived. For a database with data, restore the standalone backup to a separate instance and compare exact row counts with the source at the backup point. Never test-restore an empty database. A stuck pgrator restore was reported, but the link to an empty database is unverified. If the owner requires an empty database to be restorable, keep the source until Nais helps you verify a supported recovery path that preserves the required schema and grants. A `completed` backup alone is insufficient.
+4. Remove workload references, deploy those changes, and wait for bindings and unfinished clones to clear. Remove the Git-managed Postgres manifest, if present, to prevent recreation. After explicit human approval for the named instance, team and environment, run `nais postgres delete <postgres> --team <team> --environment <environment> -y`.
+
+### Cloud SQL
+
+Check `cascadingDelete` on the deployed instance configuration before the first rollout that removes its entry from `gcp.sqlInstances`. With `cascadingDelete: true`, that rollout can delete the instance. Deploy and verify the code change that lets the app run without the database while keeping the instance in the manifest. In a separate change, remove the instance entry. Before approving that rollout, verify that the backup survives instance deletion. For a database with data, restore the backup to a separate instance and compare exact row counts with the source at the backup point. Never test-restore an empty database. Obtain explicit approval naming the instance, GCP project and environment before deploying the change. If cascading deletion is disabled, verify the rollout before requesting separate approval to delete the instance in Google Cloud Console.
+
+### Terraform-managed resources
+
 - [ ] **Review a targeted destroy for Terraform-managed resources.** Save the plan with `tofu plan -destroy -target=ADDRESS -out=destroy.plan` and review every proposed deletion with `tofu show destroy.plan`. After approval, apply exactly that plan with `tofu apply destroy.plan`. If using Terraform, substitute `terraform` for `tofu` in all three commands. Never destroy a whole environment as a cleanup shortcut: it can remove buckets, the network and project APIs. A targeted destroy leaves the resources in the configuration; update it so the next apply does not recreate them.
 
 ## Later cost techniques

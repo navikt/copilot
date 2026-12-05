@@ -101,7 +101,7 @@ func (h *BudgetHandlers) HandleGetGlobalBudget(w http.ResponseWriter, r *http.Re
 		budget.ActiveUsers = int(activeSeats)
 	}
 
-	cacheControl(w, 30*60, true) // public — same for all users
+	cacheControl(w, 30*60, false)
 	respondJSON(w, budget, http.StatusOK)
 }
 
