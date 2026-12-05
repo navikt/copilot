@@ -285,7 +285,7 @@ func TestCallerKeyUsesOnlyOIDOrSub(t *testing.T) {
 	}
 }
 
-func TestAdminFeedbackMaskingAndGate(t *testing.T) {
+func TestAdminFeedbackCountsAndGate(t *testing.T) {
 	const group = "11111111-2222-3333-4444-555555555555"
 	t.Setenv(auth.AdminGroupEnv, group)
 
@@ -297,17 +297,16 @@ func TestAdminFeedbackMaskingAndGate(t *testing.T) {
 	dec := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	nov := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 
-	// 4 total answers (under 5): must be masked as tooFew with null counts.
 	for range 3 {
 		_ = store.Increment(context.Background(), dec, "/retningslinjer", "", true)
 	}
 	_ = store.Increment(context.Background(), dec, "/retningslinjer", "", false)
 
-	// 5 total answers (exact threshold): must be visible.
 	for range 4 {
 		_ = store.Increment(context.Background(), dec, "/min-side/budsjett", "opus", true)
 	}
 	_ = store.Increment(context.Background(), dec, "/min-side/budsjett", "opus", false)
+	store.counts[memKey{month: dec.Format(time.DateOnly), page: "/tips", useful: true}] = 0
 
 	// Different month: must not leak into 2026-12.
 	for range 10 {
@@ -332,7 +331,6 @@ func TestAdminFeedbackMaskingAndGate(t *testing.T) {
 		t.Fatalf("bad month: got %d, want 400", recBadMonth.Code)
 	}
 
-	// Admin gets masked & unmasked rows for 2026-12.
 	reqAdmin := httptest.NewRequest(http.MethodGet, "/api/v1/admin/feedback?month=2026-12", nil)
 	reqAdmin = reqAdmin.WithContext(context.WithValue(reqAdmin.Context(), auth.UserContextKey, &auth.User{Groups: []string{group}}))
 	recAdmin := httptest.NewRecorder()
@@ -351,8 +349,8 @@ func TestAdminFeedbackMaskingAndGate(t *testing.T) {
 	if err := json.Unmarshal(recAdmin.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	if resp.Month != "2026-12" || len(resp.Rows) != 2 {
-		t.Fatalf("got month=%q rows=%+v, want 2026-12 with 2 rows", resp.Month, resp.Rows)
+	if resp.Month != "2026-12" || len(resp.Rows) != 3 {
+		t.Fatalf("got month=%q rows=%+v, want 2026-12 with 3 rows", resp.Month, resp.Rows)
 	}
 
 	// Rows are sorted by (page, item): /min-side/budsjett comes before /retningslinjer.
@@ -360,16 +358,21 @@ func TestAdminFeedbackMaskingAndGate(t *testing.T) {
 	if tipRow.Page != "/min-side/budsjett" || tipRow.Item != "opus" || tipRow.TooFew {
 		t.Fatalf("tip row = %+v, want visible /min-side/budsjett opus", tipRow)
 	}
-	if tipRow.Useful == nil || *tipRow.Useful != 4 || tipRow.NotUseful == nil || *tipRow.NotUseful != 1 || tipRow.Total == nil || *tipRow.Total != 5 || tipRow.UsefulPct == nil || *tipRow.UsefulPct != 80 {
+	if tipRow.Useful != 4 || tipRow.NotUseful != 1 || tipRow.Total != 5 || tipRow.UsefulPct == nil || *tipRow.UsefulPct != 80 {
 		t.Fatalf("tip row counts = %+v, want 4/1/5/80%%", tipRow)
 	}
 
-	maskedRow := resp.Rows[1]
-	if maskedRow.Page != "/retningslinjer" || maskedRow.Item != "" || !maskedRow.TooFew {
-		t.Fatalf("masked row = %+v, want tooFew=true for /retningslinjer", maskedRow)
-	}
-	if maskedRow.Useful != nil || maskedRow.NotUseful != nil || maskedRow.Total != nil || maskedRow.UsefulPct != nil {
-		t.Fatalf("under-5 row must mask all counts to nil, got %+v", maskedRow)
+	t.Run("four answers are returned with exact counts", func(t *testing.T) {
+		row := resp.Rows[1]
+		if row.Page != "/retningslinjer" || row.Item != "" || row.TooFew {
+			t.Fatalf("row = %+v, want visible /retningslinjer", row)
+		}
+		if row.Useful != 3 || row.NotUseful != 1 || row.Total != 4 || row.UsefulPct == nil || *row.UsefulPct != 75 {
+			t.Fatalf("row counts = %+v, want 3/1/4/75%%", row)
+		}
+	})
+	if row := resp.Rows[2]; row != (AdminFeedbackRow{Page: "/tips"}) {
+		t.Fatalf("row = %+v, want zero counts and no percentage for /tips", row)
 	}
 }
 

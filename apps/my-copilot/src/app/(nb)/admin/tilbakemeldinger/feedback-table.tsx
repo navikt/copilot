@@ -8,7 +8,9 @@ import { formatNumber, formatPercent } from "@/lib/format";
 export type FeedbackRow = {
   page: string;
   item: string;
-  counts: { useful: number; notUseful: number; usefulPct: number } | null;
+  useful: number;
+  notUseful: number;
+  usefulPct: number | null;
 };
 
 const budgetTipCategories = new Map([
@@ -78,15 +80,15 @@ export function FeedbackTable({ rows }: { rows: FeedbackRow[] }) {
           </Table.Row>
         </Table.Header>
         <Table.Body>
-          {sorted.map(({ page, item, counts, label, category, variant }) => (
+          {sorted.map(({ page, item, useful, notUseful, usefulPct, label, category, variant }) => (
             <Table.Row key={JSON.stringify([page, item])}>
               <Table.HeaderCell scope="row">{page}</Table.HeaderCell>
               <Table.DataCell>{label}</Table.DataCell>
               <Table.DataCell>{category}</Table.DataCell>
               <Table.DataCell>{variant}</Table.DataCell>
-              <Table.DataCell align="right">{counts ? formatNumber(counts.useful) : "Skjult"}</Table.DataCell>
-              <Table.DataCell align="right">{counts ? formatNumber(counts.notUseful) : "Skjult"}</Table.DataCell>
-              <Table.DataCell align="right">{counts ? formatPercent(counts.usefulPct) : "Skjult"}</Table.DataCell>
+              <Table.DataCell align="right">{formatNumber(useful)}</Table.DataCell>
+              <Table.DataCell align="right">{formatNumber(notUseful)}</Table.DataCell>
+              <Table.DataCell align="right">{usefulPct === null ? "–" : formatPercent(usefulPct)}</Table.DataCell>
             </Table.Row>
           ))}
         </Table.Body>
