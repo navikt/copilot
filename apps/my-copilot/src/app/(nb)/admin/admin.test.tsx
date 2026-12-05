@@ -14,6 +14,7 @@ import CostPage from "./kostnad/page";
 import MonthlyOwnerDraftPage from "./kostnad/manedsutkast/page";
 import BudgetPage from "./budsjett/page";
 import InactiveSeatsPage from "./ubrukte-lisenser/page";
+import FeedbackPage from "./tilbakemeldinger/page";
 
 describe("/admin", () => {
   const group = "11111111-2222-3333-4444-555555555555";
@@ -32,6 +33,7 @@ describe("/admin", () => {
     await expect(MonthlyOwnerDraftPage()).rejects.toThrow("NEXT_NOT_FOUND");
     await expect(BudgetPage()).rejects.toThrow("NEXT_NOT_FOUND");
     await expect(InactiveSeatsPage()).rejects.toThrow("NEXT_NOT_FOUND");
+    await expect(FeedbackPage({ searchParams: Promise.resolve({}) })).rejects.toThrow("NEXT_NOT_FOUND");
   });
 
   it("lets an admin through the layout", async () => {
