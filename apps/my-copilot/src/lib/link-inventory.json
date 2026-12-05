@@ -94,6 +94,7 @@
     ],
     "anchors": {
       "kilde-og-metode": ["apps/my-copilot/src/components/insight-page.tsx"],
+      "kort-fortalt": ["apps/my-copilot/src/app/(nb)/admin/ubrukte-lisenser/page.tsx"],
       "lisensstatus": ["apps/my-copilot/src/app/(nb)/admin/ubrukte-lisenser/page.tsx"]
     }
   },

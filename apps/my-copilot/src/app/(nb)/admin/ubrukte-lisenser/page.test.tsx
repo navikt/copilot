@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { vi } from "vitest";
 import { getInactiveSeatReport } from "@/lib/cached-bigquery";
 import InactiveSeatsPage from "./page";
@@ -26,20 +26,26 @@ it("shows all four classes, distinguishes suppressed and zero, and states covera
 
   expect(getInactiveSeatReport).toHaveBeenCalledWith("test-token");
   expect(screen.getByRole("heading", { level: 1, name: "Ubrukte lisenser" })).toBeVisible();
-  expect(screen.getByText(/bare GitHub-organisasjonen navikt.+andre organisasjoner/)).toBeVisible();
-  expect(screen.getByText("Periode: siste 60 dager.")).toBeVisible();
-  expect(screen.getByText(/4. desember 2026.*12:00/)).toHaveAttribute("datetime", "2026-12-04T11:00:00Z");
+  const summary = screen.getByRole("region", { name: "Kort fortalt" });
+  expect(within(summary).getByText(/bare GitHub-organisasjonen navikt.*Andre organisasjoner/)).toBeVisible();
+  const activity = screen.getByRole("region", { name: "Aktivitet per lisens" });
+  const metadata = within(activity).getByText(/Periode: siste 60 dager · Rapport laget/);
+  const timestamp = within(metadata).getByText(/4. desember 2026.*12:00/);
+  expect(timestamp).toHaveAttribute("datetime", "2026-12-04T11:00:00Z");
+  expect(within(activity).getByText(/k ≥ 5/)).toBeVisible();
   for (const [label, count] of [
     ["Aktive", "12"],
     ["Sist aktive før perioden", "Skjult"],
     ["Aldri brukt", "Skjult"],
     ["Ukjent aktivitet", "0"],
   ]) {
-    expect(screen.getByText(label).nextElementSibling).toHaveTextContent(count);
+    const card = within(activity).getByRole("region", { name: label });
+    expect(within(card).getByText(count)).toBeVisible();
   }
-  const summary = screen.getByText("Slik teller vi lisensene");
-  expect(summary.closest("details")).not.toHaveAttribute("open");
-  fireEvent.click(summary);
+  const method = screen.getByRole("button", { name: "Kilde og metode" });
+  expect(method).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(method);
+  expect(method).toHaveAttribute("aria-expanded", "true");
   expect(screen.getByText(/ingen aktivitet er registrert/)).toBeVisible();
 });
 
