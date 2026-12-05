@@ -81,6 +81,16 @@ describe("POST /api/budget/raises", () => {
     expect(backendRequest).not.toHaveBeenCalled();
   });
 
+  it("refuses a JSON null body without calling the backend", async () => {
+    const res = await POST(req(null));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      error: "invalid_request",
+      reason: "Forespørselen må inneholde et JSON-objekt.",
+    });
+    expect(backendRequest).not.toHaveBeenCalled();
+  });
+
   it("reports a backend fetch timeout as a pending raise", async () => {
     const aborted = vi.fn();
     vi.stubGlobal(

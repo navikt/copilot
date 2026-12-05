@@ -77,14 +77,31 @@ type ghEffectiveBudget struct {
 	User           string          `json:"user"`
 }
 
-func billingCents(amount json.RawMessage) (int64, bool) {
-	dollars, fraction, _ := strings.Cut(string(amount), ".")
+func billingCents(amount json.RawMessage, roundUp bool) (int64, bool) {
+	decimal := string(amount)
+	if len(decimal) >= 2 && decimal[0] == '"' && decimal[len(decimal)-1] == '"' {
+		decimal = decimal[1 : len(decimal)-1]
+	}
+	dollars, fraction, _ := strings.Cut(decimal, ".")
 	if dollars == "" || strings.Trim(dollars, "0123456789") != "" ||
-		len(fraction) > 2 || strings.Trim(fraction, "0123456789") != "" {
+		strings.Trim(fraction, "0123456789") != "" {
 		return 0, false
 	}
+	var roundBy int64
+	if len(fraction) > 2 {
+		if !roundUp {
+			return 0, false
+		}
+		if strings.Trim(fraction[2:], "0") != "" {
+			roundBy = 1
+		}
+		fraction = fraction[:2]
+	}
 	cents, err := strconv.ParseInt(dollars+fraction+strings.Repeat("0", 2-len(fraction)), 10, 64)
-	return cents, err == nil
+	if err != nil || cents > math.MaxInt64-roundBy {
+		return 0, false
+	}
+	return cents + roundBy, true
 }
 
 func validEffectiveExpiry(expiry string, month time.Time) bool {
@@ -102,8 +119,8 @@ func (list *ghUserBudgets) verifiedAmounts(month time.Time, ownID, budgetType st
 	if list == nil || list.Effective == nil || !validEffectiveExpiry(list.Effective.ExpiresAt, month) {
 		return 0, 0, false
 	}
-	budget, budgetOK := billingCents(list.Effective.BudgetAmount)
-	consumed, consumedOK := billingCents(list.Effective.ConsumedAmount)
+	budget, budgetOK := billingCents(list.Effective.BudgetAmount, false)
+	consumed, consumedOK := billingCents(list.Effective.ConsumedAmount, true)
 	// The GitHub write and our stored absolute target are whole dollars.
 	if !budgetOK || !consumedOK || budget%100 != 0 || budget/100 > math.MaxInt32/2 {
 		return 0, 0, false
@@ -124,7 +141,7 @@ func (list *ghUserBudgets) verifiedAmounts(month time.Time, ownID, budgetType st
 		if b.ID != list.Effective.ID {
 			continue
 		}
-		listedBudget, listedOK := billingCents(b.amountJSON)
+		listedBudget, listedOK := billingCents(b.amountJSON, false)
 		if b.ID == "" || b.SKU != "ai_credits" || (budgetType != "" && b.BudgetType != budgetType) || !listedOK || listedBudget != budget {
 			return 0, 0, false
 		}
@@ -132,7 +149,7 @@ func (list *ghUserBudgets) verifiedAmounts(month time.Time, ownID, budgetType st
 			return 0, 0, false
 		}
 		if len(b.Consumed) != 0 {
-			if listedConsumed, ok := billingCents(b.Consumed); !ok || listedConsumed != consumed {
+			if listedConsumed, ok := billingCents(b.Consumed, true); !ok || listedConsumed != consumed {
 				return 0, 0, false
 			}
 		}

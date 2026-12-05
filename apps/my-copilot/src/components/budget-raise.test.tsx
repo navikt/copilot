@@ -406,17 +406,49 @@ describe("BudgetRaisePage remaining raises", () => {
     expect(screen.getByText(text)).toBeInTheDocument();
   });
 
-  it("shows 0 left at the ceiling and hides the form", async () => {
-    mockApi({
-      ...defaultBudget,
-      budgetAmount: 750,
-      raisesLeft: 0,
-      raiseEligibility: { budgetUsd: 750, remainingCents: 0 },
-      raises: ["1", "2", "3", "4"].map(applied),
-    });
+  it("shows the ceiling and remaining budget at the ceiling and hides the form", async () => {
+    mockApi(
+      {
+        ...defaultBudget,
+        budgetAmount: 825,
+        raisesLeft: 0,
+        raiseEligibility: { budgetUsd: 825, remainingCents: 4275 },
+        raises: ["1", "2", "3", "4"].map(applied),
+      },
+      undefined,
+      undefined,
+      undefined,
+      { ...options, capUsd: 825 }
+    );
     render(<BudgetRaisePage />);
     expect(await screen.findByText("0 × 150 USD")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Du har nådd månedstaket/ })).toBeVisible();
+    expect(
+      screen.getByText(
+        "Månedstaket er 825 USD. Du har 42,75 USD igjen av budsjettet. Du kan ikke fylle på mer denne måneden."
+      )
+    ).toBeVisible();
     expect(screen.queryByRole("button", { name: "Fyll på 150 USD" })).not.toBeInTheDocument();
+  });
+
+  it("shows the remaining budget when it is close to the ceiling", async () => {
+    mockApi({ ...defaultBudget, budgetAmount: 600, raiseEligibility: { budgetUsd: 600, remainingCents: 12345 } });
+    render(<BudgetRaisePage />);
+    expect(await screen.findByRole("heading", { name: /Du nærmer deg månedstaket/ })).toBeVisible();
+    expect(screen.getByText(/Månedstaket er 750 USD\. Du har 123,45 USD igjen av budsjettet\./)).toBeVisible();
+  });
+
+  it("shows unknown room under the ceiling when budget options cannot be fetched", async () => {
+    const fetchMock = mockApi(defaultBudget);
+    const fallback = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url, init) =>
+      url === "/api/budget/options"
+        ? Promise.resolve(Response.json({ error: "budget_writes_unavailable" }, { status: 503 }))
+        : fallback(url, init)
+    );
+    render(<BudgetRaisePage />);
+    const label = await screen.findByText("Plass under månedstaket");
+    expect(within(label.parentElement!).getByText("Ukjent")).toBeVisible();
   });
 });
 

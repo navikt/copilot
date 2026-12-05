@@ -295,7 +295,7 @@ function Consumption({ budget, options }: { budget: Budget; options?: BudgetOpti
         {!own && (
           <Stat
             title="Plass under månedstaket"
-            value={left == null || !options ? "–" : `${left} × ${usd(options.stepUsd)}`}
+            value={left == null || !options ? "Ukjent" : `${left} × ${usd(options.stepUsd)}`}
           />
         )}
       </HGrid>
@@ -479,11 +479,9 @@ function RaiseSection({
   const eligibility = budget?.raiseEligibility;
   const ownBudget = budget && hasOwnBudget(budget);
   const unavailable = eligibility?.reason ?? (!eligibility ? "billing_unverified" : undefined);
-  const nearCap =
-    eligibility &&
-    !eligibility.reason &&
-    eligibility.budgetUsd < options.capUsd &&
-    amounts.some((n) => eligibility.budgetUsd + n >= options.capUsd);
+  const atCap = eligibility && eligibility.budgetUsd >= options.capUsd;
+  const showCapWarning =
+    eligibility && !eligibility.reason && (atCap || amounts.some((n) => eligibility.budgetUsd + n >= options.capUsd));
   // copilot-api refuses a raise without a saved profile (409 profile_required); say so before the user fills in the form.
   const needsProfile = !profile?.exists;
 
@@ -584,9 +582,11 @@ function RaiseSection({
           </BodyShort>
         ))
       )}
-      {nearCap && (
-        <Message status="warning" title="Du nærmer deg månedstaket">
-          Budsjettet kan være høyst {usd(options.capUsd)} denne måneden. Hele påfyllet må få plass under taket.
+      {showCapWarning && (
+        <Message status="warning" title={atCap ? "Du har nådd månedstaket" : "Du nærmer deg månedstaket"}>
+          Månedstaket er {usd(options.capUsd)}. Du har {(eligibility.remainingCents / 100).toLocaleString("nb-NO")} USD
+          igjen av budsjettet.{" "}
+          {atCap ? "Du kan ikke fylle på mer denne måneden." : "Hele påfyllet må få plass under taket."}
         </Message>
       )}
       {needsProfile && showForm && (
