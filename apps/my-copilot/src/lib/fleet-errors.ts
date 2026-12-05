@@ -32,6 +32,11 @@ const LEGACY_403: Record<string, string> = {
  * Unknown fields return null so the caller keeps the generic message and the English detail.
  */
 function fieldMessage(field: string, detail: string, team: string): [string, string] | null {
+  if (field === "spec.toolRisk" && detail.includes("Fortrolig"))
+    return [
+      "",
+      "Fortrolige servere kan ikke ha verktøy som utfører. Fjern dem fra verktøylisten, eller sett verktøy som ikke utfører til «Leser» eller «Foreslår».",
+    ];
   switch (field) {
     case "metadata.name":
       return ["name", "Navnet kan bare ha små bokstaver, tall og bindestrek, høyst 63 tegn."];
