@@ -1,7 +1,9 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Alert, BodyLong, BodyShort, Box, Button, Heading, Search, VStack } from "@navikt/ds-react";
+import { Alert, BodyLong, BodyShort, Box, Button, Heading, HStack, Search, VStack } from "@navikt/ds-react";
+import { StatCard } from "@/components/admin/stat-card";
+import { InsightSection } from "@/components/insight-page";
 import { formatNumber } from "@/lib/format";
 import type { FreetextField } from "@/lib/survey";
 import { hideFreetext } from "./hide";
@@ -24,42 +26,44 @@ function Field({ surveyId, field }: { surveyId: string; field: FreetextField }) 
   };
 
   return (
-    <section>
-      <VStack gap="space-8">
-        <Heading level="2" size="small">
-          {field.question}
+    <InsightSection id={`felt-${field.id}`} title={field.question}>
+      <StatCard title={field.other ? `Svar under «${field.other}»` : "Fritekst"}>
+        <Heading as="p" size="large">
+          {formatNumber(texts.length)} svar
         </Heading>
-        <BodyShort size="small">
-          {field.other ? `Svar under «${field.other}»` : "Fritekst"}: {formatNumber(texts.length)} svar
-        </BodyShort>
-        {texts.length > 0 ? (
-          <Search
-            label={`Søk i svarene på «${field.question}»`}
-            hideLabel
-            variant="simple"
-            size="small"
-            value={query}
-            onChange={setQuery}
-          />
-        ) : null}
-        {failed ? <Alert variant="error">Kunne ikke skjule svaret. Prøv igjen.</Alert> : null}
-        {query && shown.length === 0 ? <BodyShort>Ingen svar passer søket.</BodyShort> : null}
-        <ul className="flex flex-col gap-2">
+      </StatCard>
+      {texts.length > 0 ? (
+        <Search
+          label={`Søk i svarene på «${field.question}»`}
+          hideLabel
+          variant="simple"
+          size="small"
+          value={query}
+          onChange={setQuery}
+        />
+      ) : null}
+      {failed ? <Alert variant="error">Kunne ikke skjule svaret. Prøv igjen.</Alert> : null}
+      {texts.length === 0 ? (
+        <BodyShort>Ingen fritekstsvar å vise.</BodyShort>
+      ) : shown.length === 0 ? (
+        <BodyShort>Ingen svar passer søket.</BodyShort>
+      ) : (
+        <VStack as="ul" gap="space-8">
           {shown.map((t) => (
             <li key={t.token}>
               <Box padding="space-12" borderRadius="8" background="neutral-soft">
-                <div className="flex items-start justify-between gap-4">
+                <HStack align="start" justify="space-between" gap="space-16" wrap={false}>
                   <BodyLong className="whitespace-pre-wrap break-words">{t.text}</BodyLong>
                   <Button size="xsmall" variant="tertiary" disabled={pending} onClick={() => hide(t.token)}>
                     Skjul
                   </Button>
-                </div>
+                </HStack>
               </Box>
             </li>
           ))}
-        </ul>
-      </VStack>
-    </section>
+        </VStack>
+      )}
+    </InsightSection>
   );
 }
 

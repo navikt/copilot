@@ -158,6 +158,12 @@ describe("/admin/undersokelser/[id]/fritekst/koding", () => {
 describe("CodingPanel", () => {
   beforeEach(() => vi.unstubAllGlobals());
 
+  it("explains an empty coding queue", () => {
+    render(<CodingPanel coding={{ ...coding, next: null }} />);
+    expect(screen.getByText("Ingen fritekstsvar venter på koding.")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Lagre koding" })).not.toBeInTheDocument();
+  });
+
   it("codes blind, and shows the model's codes only after saving", async () => {
     const fetch = vi.fn(async () => Response.json({ model: [{ category: "raskere", onske: false }] }));
     vi.stubGlobal("fetch", fetch);

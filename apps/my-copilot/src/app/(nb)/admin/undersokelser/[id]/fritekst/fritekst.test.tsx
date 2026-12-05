@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { vi } from "vitest";
 
 vi.mock("./hide", () => ({ hideFreetext: vi.fn(async () => true) }));
@@ -80,8 +80,8 @@ describe("FreetextList", () => {
   it("lists each field with its count, «Annet» under its question, and searches", () => {
     render(<FreetextList surveyId="q4-2026" fields={fields} />);
     expect(screen.getByRole("heading", { name: "Hvilke verktøy bruker du?" })).toBeInTheDocument();
-    expect(screen.getByText("Svar under «Annet»: 1 svar")).toBeInTheDocument();
-    expect(screen.getByText("Fritekst: 2 svar")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Svar under «Annet»" })).getByText("1 svar")).toBeVisible();
+    expect(within(screen.getByRole("region", { name: "Fritekst" })).getByText("2 svar")).toBeVisible();
     fireEvent.change(screen.getByRole("searchbox", { name: /opplevelse/ }), { target: { value: "AGENTEN" } });
     expect(screen.getByText(/Agenten fant en feil/)).toBeInTheDocument();
     expect(screen.queryByText("Skriv til [e-post]")).not.toBeInTheDocument();
@@ -102,5 +102,6 @@ describe("FreetextList", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "Skjul" })[0]);
     await waitFor(() => expect(screen.queryByText("Cursor")).not.toBeInTheDocument());
     expect(hideFreetext).toHaveBeenCalledWith("q4-2026", tok("a"));
+    expect(screen.getByText("Ingen fritekstsvar å vise.")).toBeVisible();
   });
 });
