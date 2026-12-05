@@ -174,8 +174,9 @@ The gateway may reach any pod in a team namespace (namespaces with a `team` labe
 
 1. `accessPolicy.inbound.rules` lists `fleet-gateway` in namespace `copilot`, and no `application: "*"` or other broad rule.
 2. It validates the Entra token on every request: signature, issuer, audience is the receiver's own client ID, and expiry. Today's receivers rely on Texas for `aud`; an explicit check is tracked in #2995.
-3. It checks that `azp` is the fleet-gateway client ID and rejects app-only tokens (no `NAVident`).
+3. On non-decision endpoints exposed through the gateway, it checks that `azp` is the fleet-gateway client ID and rejects app-only tokens (no `NAVident`).
 4. Group restriction is optional. A receiver open to every Nav employee sets `allowAllUsers: true` (all four receivers today do, on purpose); that choice must be recorded in the ROS.
+5. Decision endpoints (operations that decide a case) reject tokens whose `azp` equals the gateway's Entra client ID in every gateway mode. Resolve `<cluster>:copilot:fleet-gateway` to its `clientId` in `AZURE_APP_PRE_AUTHORIZED_APPS`, as [mcp-onboarding](../../mcp-onboarding/entra.go) does, and fail closed if the ID cannot be resolved. Ordinary non-decision writes are outside this rule. The gateway risk check is defence in depth (#3127).
 
 Known gaps: #2995. A receiver that fails a check stays out of `pilot-routes.<env>.yaml` and fleet-control until fixed.
 
@@ -195,7 +196,7 @@ Snapshot contract rule: for one release the gateway accepts the snapshot both wi
 
 ## Tool risk: report before enforce (#2964)
 
-The gateway runs with `RISK_ENFORCEMENT=report`: it refuses nothing on risk, but counts every `tools/call` in `fleet_gateway_risk_decisions_total` and writes `risk` and `risk_decision` in the `audit mcp` line.
+The gateway runs with `RISK_ENFORCEMENT=report`: it forwards calls that would otherwise be refused on risk, counts risk decisions in `fleet_gateway_risk_decisions_total`, and writes `risk` and `risk_decision` in the `audit mcp` line. Writes on routes with any class other than `Aapen` and `Intern`, or with an unreadable `data_class`, are `would_deny` for every caller, including calls with unknown risk and batches containing a tool call. An empty classification, as on Git-file routes, adds no restriction.
 
 - What would be refused: `sum by (route, tool, risk, caller_kind) (increase(fleet_gateway_risk_decisions_total{decision="would_deny"}[1d]))`
 - Search the logs for `risk_decision=would_deny`.
@@ -273,6 +274,8 @@ Corrections found in the run:
 ### When fleet-control is down (after the switch)
 
 From `fleet_control.go` and `main.go`; tests in `fleet_control_test.go` and `route_snapshot_store_test.go`.
+
+Two replicas can race between `Get` and `Put` and store the older snapshot, so a restarting pod can authorize requests using stale `data_class` until it accepts the next live snapshot.
 
 - **At startup, fleet-control down:** in prod the pod loads the last snapshot it stored in Postgres (in dev the in-memory store is empty after a restart, so the pod serves no routes until fleet-control answers), with the full live validation except the age bound, so it may be old. `fleet_gateway_routes_from_stored_snapshot` is 1 and the age gauge counts from the snapshot's `checked_at`, so `FleetGatewayRouteSnapshotStale` fires. No valid stored snapshot (none, corrupt, hash mismatch): no routes, `/mcp/*` 503 `temporarily_unavailable`, `/ready` 503 `no_route_snapshot`. The Git file's routes are never served in this mode (`TestStoredSnapshotServesWhenFleetControlDown`, `TestNoLiveNoStoredFailsClosed`, `TestRouteSyncNoSnapshotAtStartupFailsClosed`).
 - **At runtime, fleet-control down:** each failed poll keeps the current table and logs `fleet-control routes not updated, keeping current table`. There is no expiry: the last good snapshot serves until a new one is accepted. Staleness only alerts (`FleetGatewayRouteSyncFailing` after 15 min, `FleetGatewayRouteSnapshotStale`). A route revoked in fleet-control meanwhile keeps serving; close it with `GATEWAY_DISABLED_ROUTES` (manifest `disabled_routes` or `nais app set env`, see "Close one route after the switch"). `GATEWAY_DISABLED` is only for stop-everything.

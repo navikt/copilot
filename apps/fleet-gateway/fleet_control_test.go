@@ -123,6 +123,83 @@ func routePaths(gw *Gateway) []string {
 	return out
 }
 
+func TestSnapshotDataClassLenient(t *testing.T) {
+	f := newFakeFleetControl(t)
+	gw, src := fleetControlGateway(t, f)
+	classified, malformed, missing, null := primaryRoute(), snapRoute("alpha"), snapRoute("beta"), snapRoute("gamma")
+	classified["data_class"] = "Fortrolig"
+	classified["tool_risk"] = "malformed"
+	malformed["data_class"] = json.Number("1e400")
+	malformed["tool_risk"] = map[string]string{"whoami": "read"}
+	null["data_class"] = nil
+	f.body = snapBody(1, classified, malformed, missing, null)
+
+	gw.syncRoutes(context.Background(), src)
+	routes := gw.table().Routes
+	if len(routes) != 4 {
+		t.Fatalf("snapshot loaded %d routes, want 4", len(routes))
+	}
+	if got := routes[0].DataClass; got != "Fortrolig" {
+		t.Errorf("classified route DataClass = %q, want Fortrolig", got)
+	}
+	if got := routes[1].DataClass; got != "unknown" || routes[1].ToolRisk["whoami"] != "read" {
+		t.Errorf("malformed data_class: DataClass = %q, tool_risk = %v; want unknown class and whoami=read", got, routes[1].ToolRisk)
+	}
+	if got := routes[2].DataClass; got != "" {
+		t.Errorf("missing data_class: DataClass = %q, want empty", got)
+	}
+	if got := routes[3].DataClass; got != "" {
+		t.Errorf("null data_class: DataClass = %q, want empty", got)
+	}
+}
+
+func TestSameGenerationPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		field   string
+		value   any
+		restart bool
+	}{
+		{"data_class", "Intern", false},
+		{"tool_risk", map[string]string{"whoami": "read"}, false},
+		{"extensions", []string{"skills"}, false},
+		{"data_class", "Intern", true},
+	} {
+		name := tc.field
+		if tc.restart {
+			name += "_after_restart"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := newFakeFleetControl(t)
+			f.ignoreINM = true // compare 200 bodies even if the ETag matches
+			route := primaryRoute()
+			route["data_class"] = "Fortrolig"
+			route["tool_risk"] = map[string]string{"whoami": "write"}
+			body := snapBody(4, route)
+			body["checked_at"] = time.Now().UTC().Format(time.RFC3339Nano)
+			f.body = body
+			gw, src := fleetControlGateway(t, f)
+			gw.syncRoutes(t.Context(), src)
+			if gw.awaitingSnapshot() {
+				t.Fatal("initial snapshot was not applied")
+			}
+			if tc.restart {
+				gw = restartGateway(t, gw)
+				src = &fleetControlRoutes{cfg: gw.cfg, client: f.srv.Client()}
+				gw.loadStoredSnapshot(t.Context(), src)
+				if gw.awaitingSnapshot() {
+					t.Fatal("stored snapshot was not applied")
+				}
+			} else if routes, err := src.fetch(t.Context(), gw.table()); err != nil || len(routes) != 1 {
+				t.Fatalf("identical snapshot was not accepted: %v", err)
+			}
+			route[tc.field] = tc.value
+			if _, err := src.fetch(t.Context(), gw.table()); err == nil || !strings.Contains(err.Error(), "changed body without a new generation") {
+				t.Fatalf("expected rejection of same-generation %s change, got %v", tc.field, err)
+			}
+		})
+	}
+}
+
 func TestRouteSyncSwapsThenHonoursETag(t *testing.T) {
 	f := newFakeFleetControl(t)
 	gw, src := fleetControlGateway(t, f)
