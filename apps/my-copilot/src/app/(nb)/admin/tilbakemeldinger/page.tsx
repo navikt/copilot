@@ -16,11 +16,14 @@ import { previousMonth } from "@/lib/month-utils";
 import { NEWS_REACTIONS } from "@/lib/news-reactions";
 import { monthLabel } from "@/lib/trends";
 import { FeedbackTable, type FeedbackRow } from "./feedback-table";
+import { FeedbackDetailsList, type DetailRow } from "./feedback-details-list";
 
 const title = "Tilbakemeldinger";
 export const metadata: Metadata = { title, robots: { index: false, follow: false } };
 
 const reportingMonth = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Oslo", year: "numeric", month: "2-digit" });
+// Matches retentionCutoff in apps/copilot-api/internal/feedback/retention.go.
+const retainedMonthCount = 12;
 
 type MonthlyFeedback = {
   month: string;
@@ -61,13 +64,19 @@ export default async function FeedbackPage({ searchParams }: { searchParams: Pro
   if (!token) return <ErrorState title={title} message="Tilbakemeldingene er ikke tilgjengelige nå" />;
 
   const months = [reportingMonth.format(new Date())];
-  while (months.length < 6) months.push(previousMonth(months[months.length - 1]));
+  while (months.length < retainedMonthCount) months.push(previousMonth(months[months.length - 1]));
+  const trendMonths = months.slice(0, 6);
+  const reports = new Map(trendMonths.map((month) => [month, readMonth(month, token).catch(() => null)]));
   const params = await searchParams;
   const requested = params.month;
   const selected = typeof requested === "string" && months.includes(requested) ? requested : months[0];
-  const reports = await Promise.all(months.map((month) => readMonth(month, token).catch(() => null)));
-  const report = reports[months.indexOf(selected)];
-  const trend = months.map((month, i) => ({ month, report: reports[i] })).reverse();
+  const [report, trend, details] = await Promise.all([
+    reports.get(selected) ?? readMonth(selected, token).catch(() => null),
+    Promise.all(trendMonths.reverse().map(async (month) => ({ month, report: await reports.get(month) }))),
+    backendRequest<DetailRow[]>(`/api/v1/admin/feedback/entries?month=${selected}`, token, { cache: "no-store" })
+      .then((rows) => (Array.isArray(rows) ? rows : null))
+      .catch(() => null),
+  ]);
   const trendRows = trend.map(({ month, report }) => [
     monthLabel(month),
     report?.shareLabel ?? "Kunne ikke hente tall",
@@ -142,6 +151,16 @@ export default async function FeedbackPage({ searchParams }: { searchParams: Pro
           {report.rows.length ? <FeedbackTable rows={report.rows} /> : <BodyShort>Ingen svar denne måneden.</BodyShort>}
         </InsightSection>
       )}
+      <InsightSection id="fritekst" title="Fritekst og bruksoppsummeringer">
+        <BodyShort>Svar i {monthLabel(selected)}. Hver åpning av et svar blir logget.</BodyShort>
+        {details === null ? (
+          <Alert variant="warning">Kunne ikke hente listen over svar.</Alert>
+        ) : details.length ? (
+          <FeedbackDetailsList key={selected} rows={details} />
+        ) : (
+          <BodyShort>Ingen svar med fritekst eller bruksoppsummering denne måneden.</BodyShort>
+        )}
+      </InsightSection>
       {report && (
         <InsightSection id="reaksjoner" title="Reaksjoner per nyhetsartikkel">
           <BodyShort>Reaksjoner i {monthLabel(selected)}.</BodyShort>

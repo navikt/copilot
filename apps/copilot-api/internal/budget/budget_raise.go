@@ -218,7 +218,7 @@ func (h *BudgetRaiseHandlers) Profile() *profile.Handlers {
 
 // Pool returns the shared Postgres pool getter, or nil when unconfigured.
 func (h *BudgetRaiseHandlers) Pool() func(context.Context) (*pgxpool.Pool, error) {
-	if h == nil {
+	if h == nil || h.store == nil || h.store.dsn == "" {
 		return nil
 	}
 	return h.store.get

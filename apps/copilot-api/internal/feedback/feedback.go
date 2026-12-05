@@ -1,6 +1,4 @@
-// Package feedback stores anonymous monthly counters for page feedback,
-// coaching tips and news reactions (issue #3412). No user identity, IP address, free
-// text or timestamp beyond the month is ever stored.
+// Package feedback stores anonymous monthly counters and optional feedback details.
 package feedback
 
 import (
@@ -19,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -30,7 +29,8 @@ import (
 const (
 	loginRatePerMin   = 10
 	anonRatePerMin    = 30
-	maxBodyBytes      = 1 << 10
+	maxBodyBytes      = 16 << 10
+	maxFreeTextChars  = 1000
 	maxLimiterEntries = 10000
 )
 
@@ -49,9 +49,12 @@ type CountRow struct {
 
 // Store persists anonymous feedback counters.
 type Store interface {
-	Increment(ctx context.Context, month time.Time, page, item string, useful bool) error
+	Increment(ctx context.Context, month time.Time, page, item string, useful bool, details Details) error
 	ListMonth(ctx context.Context, month time.Time) ([]CountRow, error)
 	ReactionTotals(ctx context.Context, page string) (map[string]int64, error)
+	ListDetails(ctx context.Context, month time.Time) ([]DetailRow, error)
+	ReadDetail(ctx context.Context, cutoff time.Time, id, actor string) (Details, error)
+	DeleteExpired(ctx context.Context, cutoff, auditCutoff time.Time) error
 }
 
 // PostgresStore backs Store with the feedback_counts table.
@@ -59,7 +62,7 @@ type PostgresStore struct {
 	pool PoolGetter
 }
 
-func (s *PostgresStore) Increment(ctx context.Context, month time.Time, page, item string, useful bool) error {
+func (s *PostgresStore) Increment(ctx context.Context, month time.Time, page, item string, useful bool, details Details) error {
 	if s == nil || s.pool == nil {
 		return errors.New("feedback database unavailable")
 	}
@@ -67,10 +70,17 @@ func (s *PostgresStore) Increment(ctx context.Context, month time.Time, page, it
 	if err != nil {
 		return err
 	}
-	_, err = pool.Exec(ctx, `INSERT INTO feedback_counts (month, page, item, useful, count)
+	const increment = `INSERT INTO feedback_counts (month, page, item, useful, count)
 		VALUES ($1, $2, $3, $4, 1)
-		ON CONFLICT (month, page, item, useful) DO UPDATE SET count = feedback_counts.count + 1`,
-		month, page, item, useful)
+		ON CONFLICT (month, page, item, useful) DO UPDATE SET count = feedback_counts.count + 1`
+	if details.FreeText == "" && details.UsageSummary == nil {
+		_, err = pool.Exec(ctx, increment, month, page, item, useful)
+		return err
+	}
+	_, err = pool.Exec(ctx, `WITH counted AS (`+increment+` RETURNING month, page, item, useful)
+		INSERT INTO feedback_details (month, page, item, useful, free_text, usage_summary)
+		SELECT month, page, item, useful, NULLIF($5, ''), $6::jsonb FROM counted`,
+		month, page, item, useful, details.FreeText, details.UsageSummary)
 	return err
 }
 
@@ -209,6 +219,8 @@ func RegisterRoutes(mux *http.ServeMux, h *Handlers) {
 func AdminRoutes(h *Handlers) []AdminRoute {
 	return []AdminRoute{
 		{Path: "/api/v1/admin/feedback", Handler: h.handleAdminList},
+		{Path: "/api/v1/admin/feedback/entries", Handler: h.handleAdminDetailsList},
+		{Path: "/api/v1/admin/feedback/details", Handler: h.handleAdminDetail},
 	}
 }
 
@@ -265,9 +277,11 @@ func (h *Handlers) handlePost(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var in struct {
-		Page   string `json:"page"`
-		Item   string `json:"item"`
-		Useful *bool  `json:"useful"`
+		Page       string `json:"page"`
+		Item       string `json:"item"`
+		Useful     *bool  `json:"useful"`
+		ShareUsage bool   `json:"shareUsage"`
+		Details
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 	dec.DisallowUnknownFields()
@@ -279,9 +293,23 @@ func (h *Handlers) handlePost(w http.ResponseWriter, r *http.Request) {
 		problem.Respond(w, "invalid_request", "Unknown page or item, or missing useful flag", http.StatusBadRequest)
 		return
 	}
+	if utf8.RuneCountInString(in.FreeText) > maxFreeTextChars || strings.ContainsRune(in.FreeText, 0) ||
+		(strings.HasPrefix(in.Item, reactionPrefix) && in.FreeText != "") {
+		problem.Respond(w, "invalid_request", "Invalid feedback text", http.StatusBadRequest)
+		return
+	}
+	if strings.TrimSpace(in.FreeText) == "" {
+		in.FreeText = ""
+	}
+	if !in.ShareUsage {
+		in.UsageSummary = nil
+	} else if !isBudgetTip(in.Page, in.Item) || !in.UsageSummary.valid() {
+		problem.Respond(w, "invalid_request", "Invalid usage summary", http.StatusBadRequest)
+		return
+	}
 
-	if err := h.store.Increment(r.Context(), h.currentMonth(), in.Page, in.Item, *in.Useful); err != nil {
-		slog.Warn("Feedback store failed", "op", "increment", "error", err)
+	if err := h.store.Increment(r.Context(), h.currentMonth(), in.Page, in.Item, *in.Useful, in.Details); err != nil {
+		slog.Warn("Feedback store failed", "op", "increment", "error_type", fmt.Sprintf("%T", err))
 		problem.Respond(w, "service_unavailable", "Feedback database unavailable", http.StatusServiceUnavailable)
 		return
 	}
@@ -374,7 +402,8 @@ func (h *Handlers) handleAdminList(w http.ResponseWriter, r *http.Request) {
 
 	problem.NoCache(w)
 	httpx.RespondJSON(w, map[string]any{
-		"month": monthLabel,
-		"rows":  out,
+		"month":       monthLabel,
+		"oldestMonth": h.retentionCutoff().Format("2006-01"),
+		"rows":        out,
 	}, http.StatusOK)
 }

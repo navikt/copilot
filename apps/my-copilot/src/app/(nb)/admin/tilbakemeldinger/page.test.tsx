@@ -22,7 +22,11 @@ beforeEach(() => {
       const month = path.split("=")[1];
       if (month === "2026-10") throw new Error("unavailable");
       if (month === "2026-12") {
-        return { month, rows: [{ page: "/nyheter", item: "", useful: 1, notUseful: 1, usefulPct: 50 }] };
+        return {
+          month,
+          oldestMonth: "2026-01",
+          rows: [{ page: "/nyheter", item: "", useful: 1, notUseful: 1, usefulPct: 50 }],
+        };
       }
       if (month === "2026-09") {
         return { month, rows: [{ page: "/nyheter", item: "", useful: 0, notUseful: 0, usefulPct: null }] };
@@ -45,7 +49,7 @@ afterEach(() => vi.useRealTimers());
 it("includes small counts in the table, summary and trend, and sorts by page and item", async () => {
   render(await FeedbackPage({ searchParams: Promise.resolve({ month: "2026-11" }) }));
 
-  expect(backendRequest).toHaveBeenCalledTimes(6);
+  expect(backendRequest).toHaveBeenCalledTimes(7);
   expect(backendRequest).toHaveBeenCalledWith("/api/v1/admin/feedback?month=2026-11", "test-token", {
     cache: "no-store",
   });
@@ -99,13 +103,26 @@ it("shows zero counts and no share for a month with no answers", async () => {
   ).toEqual(["0", "0", "–"]);
 });
 
-it.each([{ month: "2026-13" }, { month: "2026-05" }, { month: ["2026-11", "2026-10"] }])(
+it("keeps the oldest retained month selected when the current report fails", async () => {
+  vi.mocked(backendRequest).mockRejectedValueOnce(new Error("unavailable"));
+
+  render(await FeedbackPage({ searchParams: Promise.resolve({ month: "2026-01" }) }));
+
+  expect(screen.getByRole("combobox", { name: "Måned" })).toHaveValue("2026-01");
+  expect(screen.getByText("Nøkkeltall for jan. 2026.")).toBeVisible();
+});
+
+it.each([{ month: "2026-13" }, { month: "2025-12" }, { month: ["2026-11", "2026-10"] }])(
   "falls back to the current reporting month for %j",
   async (params) => {
     render(await FeedbackPage({ searchParams: Promise.resolve(params) }));
 
-    expect(screen.getByRole("combobox", { name: "Måned" })).toHaveValue("2026-12");
-    expect(backendRequest).toHaveBeenCalledTimes(6);
+    const picker = screen.getByRole("combobox", { name: "Måned" });
+    expect(picker).toHaveValue("2026-12");
+    const options = within(picker).getAllByRole("option");
+    expect(options).toHaveLength(12);
+    expect(options.at(-1)).toHaveValue("2026-01");
+    expect(backendRequest).toHaveBeenCalledTimes(7);
   }
 );
 

@@ -134,7 +134,7 @@ describe("POST /api/feedback", () => {
     vi.mocked(getUser).mockClear();
 
     let pulls = 0;
-    const chunk = new Uint8Array(400).fill(97); // 'a'
+    const chunk = new Uint8Array(4096).fill(97); // 'a'
     const stream = new ReadableStream<Uint8Array>({
       pull(controller) {
         pulls++;

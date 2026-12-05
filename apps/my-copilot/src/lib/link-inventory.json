@@ -102,6 +102,7 @@
       "apps/my-copilot/src/app/(nb)/admin/tilbakemeldinger/page.tsx"
     ],
     "anchors": {
+      "fritekst": ["apps/my-copilot/src/app/(nb)/admin/tilbakemeldinger/page.tsx"],
       "kilde-og-metode": ["apps/my-copilot/src/components/insight-page.tsx"],
       "kort-fortalt": ["apps/my-copilot/src/app/(nb)/admin/tilbakemeldinger/page.tsx"],
       "per-side": ["apps/my-copilot/src/app/(nb)/admin/tilbakemeldinger/page.tsx"],

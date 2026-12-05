@@ -293,6 +293,7 @@ func main() {
 	if raiseHandlers != nil {
 		go raiseHandlers.RunReconciler(sigCtx, cmp.Or(config.BudgetReconcileInterval, 5*time.Minute))
 	}
+	go feedbackHandlers.RunRetention(sigCtx, 15*time.Minute)
 
 	go func() {
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
