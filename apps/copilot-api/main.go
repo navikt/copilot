@@ -312,14 +312,13 @@ func main() {
 }
 
 // registerAPIRoutes mounts /api/v1/ behind auth + identity resolution, except
-// POST /api/v1/feedback which accepts optional auth without SAML/identity lookup.
+// public feedback routes, which skip SAML/identity lookup.
 func registerAPIRoutes(mux *http.ServeMux, cfg *config.Config, authMiddleware, identityMiddleware func(http.Handler) http.Handler, apiHandler http.Handler) {
 	mux.Handle("/api/v1/", traceAPI(
 		loggingMiddleware(cfg, authMiddleware(identityMiddleware(apiHandler))),
 	))
-	mux.Handle("POST /api/v1/feedback", traceAPI(
-		loggingMiddleware(cfg, auth.Optional(authMiddleware)(apiHandler)),
-	))
+	mux.Handle("POST /api/v1/feedback", auth.Optional(authMiddleware)(apiHandler))
+	mux.Handle("GET /api/v1/feedback", apiHandler)
 }
 
 // registerDevRoutes registers development-only endpoints.

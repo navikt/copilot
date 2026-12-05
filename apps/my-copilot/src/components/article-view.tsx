@@ -8,6 +8,7 @@ import { formatDate } from "@/lib/format";
 import { ScrollRegion } from "@/components/scroll-region";
 import { ArticleChart } from "@/components/charts/ArticleChart";
 import { parseArticleChart } from "@/components/charts/article-chart-spec";
+import { NewsReactions } from "@/components/news-reactions";
 
 const markdownComponents = (lang: NewsLang): Components => ({
   // No article has used an image before this one, so react-markdown's bare <img>
@@ -68,10 +69,12 @@ export function ArticleView({
   article,
   lang,
   labels,
+  reactionPath,
 }: {
   article: NewsItem & { content: string };
   lang: NewsLang;
   labels: ArticleLabels;
+  reactionPath?: string;
 }) {
   const categoryConfig = CATEGORY_CONFIG[article.category] ?? { label: article.category, variant: "info" as const };
 
@@ -110,6 +113,8 @@ export function ArticleView({
                 {article.content}
               </Markdown>
             </article>
+
+            {reactionPath && <NewsReactions key={reactionPath} page={reactionPath} lang={lang} />}
 
             <NextLink
               href={labels.backToAllHref}

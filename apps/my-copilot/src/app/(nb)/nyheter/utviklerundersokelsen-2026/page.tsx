@@ -2,6 +2,7 @@ import { Alert, Box, VStack, Heading, BodyShort, BodyLong, Tag, HStack } from "@
 import NextLink from "next/link";
 import { ArrowLeftIcon } from "@navikt/aksel-icons";
 import { SurveyCharts } from "./survey-charts";
+import { NewsReactions } from "@/components/news-reactions";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
@@ -308,6 +309,8 @@ export default function SurveyArticlePage() {
                 verifisert og kvalitetssikret av mennesker.
               </BodyLong>
             </article>
+
+            <NewsReactions page="/nyheter/utviklerundersokelsen-2026" />
 
             <Box paddingBlock="space-8" className="print-hidden">
               <NextLink href="/" className="inline-flex items-center gap-1.5 text-sm no-underline hover:underline">

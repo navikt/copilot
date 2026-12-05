@@ -114,6 +114,11 @@ func TestRegisterAPIRoutesFeedbackSkipsIdentity(t *testing.T) {
 	if rec.Code != http.StatusOK || identityCalls != 0 || seenUser != nil {
 		t.Fatalf("anon feedback: code=%d identityCalls=%d user=%+v", rec.Code, identityCalls, seenUser)
 	}
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/feedback?page=/nyheter/april-2026", nil))
+	if rec.Code != http.StatusOK || identityCalls != 0 || seenUser != nil {
+		t.Fatalf("public reaction totals: code=%d identityCalls=%d", rec.Code, identityCalls)
+	}
 
 	// Empty Authorization header on POST /api/v1/feedback fails closed with 401.
 	reqEmpty := httptest.NewRequest(http.MethodPost, "/api/v1/feedback", nil)

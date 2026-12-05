@@ -5,8 +5,10 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -69,6 +71,18 @@ func (m *memStore) ListMonth(_ context.Context, month time.Time) ([]CountRow, er
 	return out, nil
 }
 
+func (m *memStore) ReactionTotals(_ context.Context, page string) (map[string]int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	totals := map[string]int64{}
+	for k, count := range m.counts {
+		if key, ok := strings.CutPrefix(k.item, reactionPrefix); ok && k.page == page && k.useful {
+			totals[key] += count
+		}
+	}
+	return totals, nil
+}
+
 func newTestRouter(h *Handlers) http.Handler {
 	mux := http.NewServeMux()
 	RegisterRoutes(mux, h)
@@ -93,6 +107,100 @@ func postFeedback(router http.Handler, body, remoteAddr string, user *auth.User)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
 	return rec
+}
+
+func TestNewsReactions(t *testing.T) {
+	const article = "/nyheter/gpt-6-sol-luna-opus-5-5"
+	store := newMemStore()
+	h := NewHandlersWithStore(store, time.UTC)
+	h.now = func() time.Time { return time.Date(2026, 12, 5, 8, 20, 3, 0, time.UTC) }
+	router := newTestRouter(h)
+	user := &auth.User{OID: "private-oid", Sub: "private-sub"}
+	for _, key := range []string{"thumbs-up", "celebration", "thinking", "heart"} {
+		item := "reaction:" + key
+		body := fmt.Sprintf(`{"page":%q,"item":%q,"useful":true}`, article, item)
+		if rec := postFeedback(router, body, "192.0.2.4:1234", user); rec.Code != http.StatusOK {
+			t.Fatalf("%s: got %d, want 200", key, rec.Code)
+		}
+		if got := store.calls[len(store.calls)-1]; got != (memKey{"2026-12-01", article, item, true}) {
+			t.Fatalf("stored %+v; expected only month, page, item and useful flag", got)
+		}
+	}
+	for _, body := range []string{
+		`{"page":"/nyheter/gpt-6-sol-luna-opus-5-5","item":"reaction:unknown","useful":true}`,
+		`{"page":"/nyheter/no-such-article","item":"reaction:heart","useful":true}`,
+		`{"page":"/nyheter/juli-2026","item":"reaction:heart","useful":true}`,
+		`{"page":"/nyheter/[slug]","item":"reaction:heart","useful":true}`,
+		`{"page":"/retningslinjer","item":"reaction:heart","useful":true}`,
+		`{"page":"/nyheter/gpt-6-sol-luna-opus-5-5","item":"reaction:heart","useful":false}`,
+		`{"page":"/nyheter/gpt-6-sol-luna-opus-5-5","item":"reaction:heart","useful":true,"identity":"private-oid"}`,
+		`{"page":"/nyheter/gpt-6-sol-luna-opus-5-5","item":"reaction:heart","useful":true,"ip":"192.0.2.4"}`,
+	} {
+		if rec := postFeedback(router, body, "192.0.2.4:1234", nil); rec.Code != http.StatusBadRequest {
+			t.Errorf("got %d, want 400 for %s", rec.Code, body)
+		}
+	}
+	if len(store.calls) != 4 {
+		t.Fatalf("stored %d reactions, want 4", len(store.calls))
+	}
+
+	_ = store.Increment(t.Context(), h.currentMonth().AddDate(0, -1, 0), article, "reaction:heart", true)
+	_ = store.Increment(t.Context(), h.currentMonth(), "/nyheter/april-2026", "reaction:heart", true)
+	_ = store.Increment(t.Context(), h.currentMonth(), article, "", true)
+	_ = store.Increment(t.Context(), h.currentMonth(), article, "kom-i-gang", true)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/feedback?page="+url.QueryEscape(article), nil))
+	var totals map[string]int64
+	if err := json.Unmarshal(rec.Body.Bytes(), &totals); err != nil || rec.Code != http.StatusOK ||
+		!maps.Equal(totals, map[string]int64{"thumbs-up": 1, "celebration": 1, "thinking": 1, "heart": 2}) {
+		t.Fatalf("totals: status %d, got %s (%v)", rec.Code, rec.Body, err)
+	}
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/feedback?page=/nyheter/no-such-article", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("unknown article GET: got %d, want 400", rec.Code)
+	}
+}
+
+func TestReactionTotalsCacheAndRateLimit(t *testing.T) {
+	const article = "/nyheter/gpt-6-sol-luna-opus-5-5"
+	store := newMemStore()
+	h := NewHandlersWithStore(store, time.UTC)
+	now := time.Date(2026, 12, 5, 8, 20, 3, 0, time.UTC)
+	h.now = func() time.Time { return now }
+	h.reactionLimiter.per = 4
+	router := newTestRouter(h)
+	get := func(page string, wantStatus int, wantHeart int64) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/feedback?page="+url.QueryEscape(page), nil))
+		if rec.Code != wantStatus {
+			t.Fatalf("%s: got status %d, want %d", page, rec.Code, wantStatus)
+		}
+		if wantStatus == http.StatusOK {
+			var totals map[string]int64
+			if err := json.Unmarshal(rec.Body.Bytes(), &totals); err != nil || totals["heart"] != wantHeart {
+				t.Fatalf("%s: got %s (%v), want heart: %d", page, rec.Body, err, wantHeart)
+			}
+		}
+	}
+	post := func() {
+		t.Helper()
+		body := fmt.Sprintf(`{"page":%q,"item":"reaction:heart","useful":true}`, article)
+		if rec := postFeedback(router, body, "192.0.2.1:4321", nil); rec.Code != http.StatusOK {
+			t.Fatalf("POST: got %d, want 200", rec.Code)
+		}
+	}
+
+	post()
+	get(article, http.StatusOK, 1)
+	post()
+	get(article, http.StatusOK, 1)
+	get("/nyheter/april-2026", http.StatusOK, 0)
+	now = now.Add(reactionCacheTTL)
+	get(article, http.StatusOK, 2)
+	get(article, http.StatusTooManyRequests, 0)
+	post()
 }
 
 func TestPostFeedbackValidation(t *testing.T) {
@@ -431,5 +539,24 @@ func TestFeedbackPostgresIntegration(t *testing.T) {
 	}
 	if len(rows) != 1 || rows[0].Count != 2 || !rows[0].Useful {
 		t.Fatalf("got rows %+v, want 1 row with count 2", rows)
+	}
+	const article = "/nyheter/gpt-6-sol-luna-opus-5-5"
+	for _, m := range []time.Time{month, month.AddDate(0, -1, 0)} {
+		if err := store.Increment(ctx, m, article, "reaction:heart", true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, item := range []string{"", "kom-i-gang"} {
+		if err := store.Increment(ctx, month, article, item, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rec := httptest.NewRecorder()
+	newTestRouter(NewHandlersWithStore(store, time.UTC)).ServeHTTP(rec,
+		httptest.NewRequest(http.MethodGet, "/api/v1/feedback?page="+url.QueryEscape(article), nil))
+	var totals map[string]int64
+	if err := json.Unmarshal(rec.Body.Bytes(), &totals); err != nil || rec.Code != http.StatusOK ||
+		!maps.Equal(totals, map[string]int64{"thumbs-up": 0, "celebration": 0, "thinking": 0, "heart": 2}) {
+		t.Fatalf("totals: status %d, got %s (%v)", rec.Code, rec.Body, err)
 	}
 }
