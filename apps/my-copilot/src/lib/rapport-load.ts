@@ -6,6 +6,12 @@ import {
 } from "./cached-bigquery";
 import { buildRapport, type Rapport } from "./rapport";
 
+const firstYear = 2026;
+
+export function rapportYears(thisYear: number): number[] {
+  return Array.from({ length: thisYear - firstYear + 1 }, (_, i) => thisYear - i);
+}
+
 /** The same fetches as /admin/kostnad. Admin only: copilot-api answers 404 to everyone else. */
 export async function loadRapport(year: number, token: string): Promise<Rapport> {
   const now = new Date();
@@ -25,5 +31,5 @@ export async function loadRapport(year: number, token: string): Promise<Rapport>
 export function parseRapportYear(value: string | null | undefined): number | null {
   const thisYear = new Date().getUTCFullYear();
   const year = Number(value || thisYear);
-  return Number.isInteger(year) && year >= 2026 && year <= thisYear ? year : null;
+  return Number.isInteger(year) && year >= firstYear && year <= thisYear ? year : null;
 }
