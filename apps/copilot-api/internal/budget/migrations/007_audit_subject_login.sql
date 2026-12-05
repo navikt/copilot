@@ -7,7 +7,8 @@ WHERE a.action = 'free_text_read' AND a.raise_id = r.id AND a.subject_login IS N
 
 -- Old replicas can still insert free-text read audits without the snapshot during rollout.
 -- The lookup names the audit table's own schema, so neither search_path nor a temporary table can supply the login.
-CREATE FUNCTION budget_audit_snapshot_subject() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION budget_audit_snapshot_subject() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog AS $$
 BEGIN
     EXECUTE format('SELECT github_login FROM %I.budget_raises WHERE id = $1', TG_TABLE_SCHEMA)
         INTO NEW.subject_login USING NEW.raise_id;
