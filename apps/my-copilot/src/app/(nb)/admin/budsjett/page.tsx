@@ -24,14 +24,14 @@ export default async function AdminBudgetPage() {
   const month = reportingMonth.format(new Date());
   const [monthly, forecast, pressure, raises] = token
     ? await Promise.all([
-        getAdminMonthlyOverview(Number(month.slice(0, 4)), token, month).catch(() => null),
-        getCostForecast(token, month).catch(() => null),
+        getAdminMonthlyOverview(Number(month.slice(0, 4)), token, month).catch(() => undefined),
+        getCostForecast(token, month).catch(() => undefined),
         backendRequest<BudgetPressure>(`/api/v1/admin/billing/budget-pressure?month=${month}`, token, {
           cache: "no-store",
-        }).catch(() => null),
-        requestAdminBudget<AdminRaises>(`/raises?month=${month}`, token).catch(() => null),
+        }).catch(() => undefined),
+        requestAdminBudget<AdminRaises>(`/raises?month=${month}`, token).catch(() => undefined),
       ])
-    : [null, null, null, null];
+    : [undefined, undefined, undefined, undefined];
   const current = monthly?.months.find((m) => m.month === month && m.basis === "gross");
   return (
     <InsightPage
@@ -45,10 +45,10 @@ export default async function AdminBudgetPage() {
       </InsightSection>
       <AdminBudgetOverview
         month={month}
-        gross={current?.gross_usd ?? null}
-        forecast={forecast?.month === month ? headlineForecast(forecast) : null}
+        gross={monthly ? (current?.gross_usd ?? null) : undefined}
+        forecast={forecast?.month === month ? (headlineForecast(forecast) ?? null) : undefined}
         pressure={pressure}
-        summary={raises?.summary ?? null}
+        summary={raises?.summary}
       />
       <AdminBudget />
     </InsightPage>

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { cache } from "react";
 import { Alert, BodyLong, BodyShort, Heading, HelpText, HStack, ReadMore, VStack } from "@navikt/ds-react";
+import { MissingDataAlert } from "@/components/admin/missing-data-alert";
 import { StatCard } from "@/components/admin/stat-card";
 import { StatStrip } from "@/components/admin/stat-strip";
 import { InsightPage, InsightSection } from "@/components/insight-page";
@@ -46,37 +47,47 @@ const loadVerdiData = cache(async (token: string) => {
     adoptionRes,
     telemetryRes,
   ] = await Promise.all([
-    getAdminMonthlyOverview(year, token).catch(() => null),
-    getBillingModelBreakdown(token, 12).catch(() => ({ breakdown: [], error: "feil" })),
-    getCopilotUsageMetrics(token).catch(() => ({ usage: null, error: "feil" })),
-    getCopilotPRsMonthly(token).catch(() => ({ months: [], error: "feil" })),
-    getAdminVolume(year, token).catch(() => []),
-    getRepositoryUsage(token).catch(() => ({ repositories: [], error: "feil" })),
-    getTeamGrossOverview(teamMonth, token).catch(() => null),
-    getTeamNetOverview(teamMonth, token).catch(() => null),
-    getAdoptionData(token).catch(() => ({ data: null, error: "feil" })),
-    getNavPilotTelemetry(token).catch(() => ({ telemetry: null, error: "feil" })),
+    getAdminMonthlyOverview(year, token).catch(() => undefined),
+    getBillingModelBreakdown(token, 12).catch(() => undefined),
+    getCopilotUsageMetrics(token).catch(() => undefined),
+    getCopilotPRsMonthly(token).catch(() => undefined),
+    getAdminVolume(year, token).catch(() => undefined),
+    getRepositoryUsage(token).catch(() => undefined),
+    getTeamGrossOverview(teamMonth, token).catch(() => undefined),
+    getTeamNetOverview(teamMonth, token).catch(() => undefined),
+    getAdoptionData(token).catch(() => undefined),
+    getNavPilotTelemetry(token).catch(() => undefined),
   ]);
 
+  const missing = {
+    monthly: admin === undefined ? "månedlige kostnadstall" : null,
+    breakdown: !breakdownRes || breakdownRes.error != null ? "modellkostnader" : null,
+    usage: !usageRes || usageRes.error != null ? "PR-tall for hele virksomheten" : null,
+    copilotPRs: !copilotPRsRes || copilotPRsRes.error != null ? "månedlige PR-tall fra repoene" : null,
+    volume: volume === undefined ? "tokenforbruk" : null,
+    repos: !reposRes || reposRes.error != null ? "repodata" : null,
+    teamGross: teamGross === undefined ? "brutto teamkostnader" : null,
+    teamNet: teamNet === undefined ? "netto teamkostnader" : null,
+    adoption: !adoptionRes || adoptionRes.error != null ? "tall for KI-tilpasninger og PR-aktivitet per team" : null,
+    telemetry: !telemetryRes || telemetryRes.error != null ? "sesjonstelemetri fra nav-pilot" : null,
+  };
+  const usage = missing.usage ? null : (usageRes?.usage ?? null);
   const months = buildVerdiMonths({
-    admin,
-    breakdown: breakdownRes.error ? null : breakdownRes.breakdown,
-    usage: usageRes.usage,
-    copilotPRs: copilotPRsRes.error ? null : copilotPRsRes.months,
-    volume,
+    admin: admin ?? null,
+    breakdown: missing.breakdown ? null : (breakdownRes?.breakdown ?? null),
+    usage,
+    copilotPRs: missing.copilotPRs ? null : (copilotPRsRes?.months ?? null),
+    volume: volume ?? [],
   });
-  const repos = buildVerdiRepos(reposRes.repositories);
-  const teams = buildVerdiTeams(teamNet, teamGross, adoptionRes.data?.teams);
-  const adoptionSummary = adoptionRes.data?.summary ?? null;
-  const telemetry = telemetryRes.telemetry;
+  const repos = buildVerdiRepos(missing.repos ? [] : (reposRes?.repositories ?? []));
+  const adoption = missing.adoption ? null : adoptionRes?.data;
+  const teams = buildVerdiTeams(teamNet ?? null, teamGross ?? null, adoption?.teams);
+  const adoptionSummary = adoption?.summary ?? null;
+  const telemetry = missing.telemetry ? null : (telemetryRes?.telemetry ?? null);
   const updated =
-    usageRes.usage?.at(-1)?.day ??
-    telemetry?.latest_day ??
-    admin?.coverage.last_gross_day ??
-    teamGross?.last_usage_day ??
-    null;
+    usage?.at(-1)?.day ?? telemetry?.latest_day ?? admin?.coverage.last_gross_day ?? teamGross?.last_usage_day ?? null;
 
-  return { months, repos, teams, adoptionSummary, telemetry, updated };
+  return { months, repos, teams, adoptionSummary, telemetry, updated, missing };
 });
 
 const dash = "–";
@@ -151,7 +162,11 @@ export default async function AdminVerdiPage() {
   const token = await getUserToken();
   if (!token) return <ErrorState title="Verdi og effekt" message="Mangler innloggingstoken" />;
 
-  const { months, repos, teams, adoptionSummary, telemetry, updated } = await loadVerdiData(token);
+  const { months, repos, teams, adoptionSummary, telemetry, updated, missing } = await loadVerdiData(token);
+  const reviewSources = [missing.monthly, missing.breakdown, missing.usage, missing.copilotPRs].filter(
+    (source) => source !== null
+  );
+  const agentSources = [...reviewSources, missing.volume].filter((source) => source !== null);
   const prMonths = months.filter((m) => m.prTotalCreated > 0 || m.prReviewedByCopilot > 0);
   const latestPR = prMonths.at(-1) ?? null;
   const tokenMonths = months.filter((m) => m.cliInputTokens > 0 || m.appInputTokens > 0);
@@ -203,13 +218,16 @@ export default async function AdminVerdiPage() {
           Sist oppdatert: {updated ? formatDate(updated) : "kunne ikke hentes"}.
         </BodyShort>
       </InsightSection>
+      <MissingDataAlert sources={Object.values(missing).filter((source) => source !== null)} summary />
       <InsightSection id="kostnad-per-resultat" title="Kostnad per resultat">
         <BodyShort size="small" textColor="subtle">
           Fakturadata skiller ut varelinjene for kodeagenten (<code>Copilot Cloud Agent</code>) og automatisk
           kodegjennomgang (<code>code-review-model</code>), mens IDE-chat og CLI deler de øvrige modell-SKU-ene. Her
           vises kodeagentkostnad per merget agent-PR og total netto kostnad delt på alle mergede pull requests.
         </BodyShort>
-        {latestPR ? (
+        {agentSources.length > 0 ? (
+          <MissingDataAlert sources={agentSources} />
+        ) : latestPR ? (
           <StatStrip>
             <VerdiStatCard
               value={fmtUsd(latestPR.usdPerMergedPR)}
@@ -233,7 +251,7 @@ export default async function AdminVerdiPage() {
         ) : (
           <BodyShort>Ingen månedlige PR- og kostnadstall ennå.</BodyShort>
         )}
-        {prMonths.length > 0 && (
+        {agentSources.length === 0 && prMonths.length > 0 && (
           <PlainTable
             rows={[
               [
@@ -264,7 +282,9 @@ export default async function AdminVerdiPage() {
           og merges i en senere måned, kan forholdstallet overstige 100 %. Kjøringer som avbrytes uten at det opprettes
           en PR, koster fortsatt kreditter, så kostnad per merget PR fanger opp både vellykkede og avbrutte kjøringer.
         </BodyShort>
-        {latestPR ? (
+        {agentSources.length > 0 ? (
+          <MissingDataAlert sources={agentSources} />
+        ) : latestPR ? (
           <StatStrip>
             <VerdiStatCard
               value={formatNumber(latestPR.prCreatedByCopilot)}
@@ -306,7 +326,7 @@ export default async function AdminVerdiPage() {
         ) : (
           <BodyShort>Ingen data om kodeagenten ennå.</BodyShort>
         )}
-        {prMonths.length > 0 && (
+        {agentSources.length === 0 && prMonths.length > 0 && (
           <PlainTable
             rows={[
               [
@@ -339,7 +359,9 @@ export default async function AdminVerdiPage() {
           Aktivitet i kodegjennomgang og fakturert modellkostnad vises hver for seg. Kostnad og aktivitet kan ikke
           kobles til de samme gjennomgangene, så vi beregner ikke kostnad per gjennomgang eller forslag tatt i bruk.
         </BodyShort>
-        {latestPR ? (
+        {reviewSources.length > 0 ? (
+          <MissingDataAlert sources={reviewSources} />
+        ) : latestPR ? (
           <StatStrip>
             <VerdiStatCard
               value={formatNumber(latestPR.prReviewedByCopilot)}
@@ -370,7 +392,7 @@ export default async function AdminVerdiPage() {
         ) : (
           <BodyShort>Ingen data om kodegjennomgang ennå.</BodyShort>
         )}
-        {prMonths.length > 0 && (
+        {reviewSources.length === 0 && prMonths.length > 0 && (
           <PlainTable
             rows={[
               [
@@ -405,7 +427,9 @@ export default async function AdminVerdiPage() {
           stor andel av inndata som leses fra hurtigbuffer (<code>cache_read</code>) mot fersk inndata (
           <code>input</code>).
         </Alert>
-        {latestToken ? (
+        {missing.volume ? (
+          <MissingDataAlert sources={[missing.volume]} />
+        ) : latestToken ? (
           <StatStrip>
             <VerdiStatCard
               value={fmtRatio(latestToken.cliRatio)}
@@ -439,6 +463,7 @@ export default async function AdminVerdiPage() {
         ) : (
           <BodyShort>Ingen tokentall ennå.</BodyShort>
         )}
+        {missing.telemetry && <MissingDataAlert sources={[missing.telemetry]} />}
         {sessionTokenRows.length > 0 && (
           <>
             <BodyShort size="small" textColor="subtle">
@@ -460,7 +485,7 @@ export default async function AdminVerdiPage() {
             />
           </>
         )}
-        {tokenMonths.length > 0 && (
+        {!missing.volume && tokenMonths.length > 0 && (
           <PlainTable
             rows={[
               ["Måned", "CLI inn", "CLI ut", "CLI inn:ut", "App inn", "App ut", "App inn:ut"],
@@ -484,6 +509,9 @@ export default async function AdminVerdiPage() {
             Fakturadata har ikke repo, så oversikten kobler kostnad og tilpasningsgrad per team (minst fem aktive
             brukere) med PR-resultater per repo (offentlige og interne repoer med minst fem PR-er).
           </BodyShort>
+          <MissingDataAlert
+            sources={[missing.teamNet, missing.teamGross, missing.adoption].filter((source) => source !== null)}
+          />
           {velocityCohortRows.length > 0 && (
             <>
               <BodyShort size="small">
@@ -558,10 +586,12 @@ export default async function AdminVerdiPage() {
                 ]}
               />
             </>
-          ) : (
+          ) : !missing.teamNet && !missing.teamGross ? (
             <BodyShort>Ingen teamkostnad tilgjengelig ennå.</BodyShort>
-          )}
-          {repos.length > 0 ? (
+          ) : null}
+          {missing.repos ? (
+            <MissingDataAlert sources={[missing.repos]} />
+          ) : repos.length > 0 ? (
             <>
               <BodyShort size="small">
                 Repoer med flest mergede pull requests der Copilot har bidratt som forfatter eller kontrollør (minst fem
@@ -598,7 +628,11 @@ export default async function AdminVerdiPage() {
         </VStack>
       </InsightSection>
 
-      {hasGuardrails && telemetry && (
+      {missing.telemetry ? (
+        <InsightSection id="nav-pilot-drift" title="Sikkerhetskontroller og synkronisering i nav-pilot (siste 7 dager)">
+          <MissingDataAlert sources={[missing.telemetry]} />
+        </InsightSection>
+      ) : hasGuardrails && telemetry ? (
         <InsightSection id="nav-pilot-drift" title="Sikkerhetskontroller og synkronisering i nav-pilot (siste 7 dager)">
           <BodyShort size="small" textColor="subtle">
             Telleverk fra avsluttede <code>nav-pilot</code>-sesjoner og synkronisering siste syv dager (rapporteres bare
@@ -635,7 +669,7 @@ export default async function AdminVerdiPage() {
             />
           </StatStrip>
         </InsightSection>
-      )}
+      ) : null}
       <InsightSection id="metode" title="Metode og kjente begrensninger">
         <ReadMore header="Mer om metode og begrensninger" variant="moderate">
           <MethodNotes />

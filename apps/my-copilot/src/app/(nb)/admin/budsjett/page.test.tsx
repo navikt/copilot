@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { vi } from "vitest";
 import { requestAdminBudget } from "@/app/api/admin/budget/proxy";
 import { getUserToken, requireAdmin } from "@/lib/auth";
@@ -31,7 +31,7 @@ it("does not run any loader when requireAdmin rejects", async () => {
   }
 });
 
-it("uses January for every overview loader after Oslo midnight on New Year's Day", async () => {
+it("uses January after Oslo midnight and shows warnings when every overview loader rejects", async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-12-31T23:30:00Z"));
   const unavailable = new Error("no January data yet");
@@ -52,7 +52,38 @@ it("uses January for every overview loader after Oslo midnight on New Year's Day
   expect(requestAdminBudget).toHaveBeenCalledExactlyOnceWith("/raises?month=2027-01", "test-token");
   expect(screen.getAllByRole("heading", { level: 2 })[0]).toHaveTextContent("Kort fortalt");
   expect(screen.getByRole("button", { name: "Mer om kilde og metode" })).toHaveAttribute("aria-expanded", "false");
-  expect(screen.getByText(/^Påfyll i januar 2027:/)).toBeInTheDocument();
+  const spending = within(screen.getByRole("region", { name: "Brukt så langt" }));
+  expect(spending.getByText(/^Vi fikk ikke hentet forbruk hittil\./)).toBeVisible();
+  expect(screen.getByText(/^Tallgrunnlaget er ufullstendig\./)).toHaveTextContent(
+    "Vi fikk ikke hentet forbruk hittil, anslag ved månedsslutt, tall for budsjettgrensen og påfyll i måneden."
+  );
+  expect(screen.queryByText("Ikke tilgjengelig")).not.toBeInTheDocument();
+  expect(screen.queryByText("Ikke nok data ennå")).not.toBeInTheDocument();
+  expect(screen.queryByText(/^0 USD/)).not.toBeInTheDocument();
+});
+
+it("keeps the empty forecast message when the forecast request succeeds without models", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2027-01-01T12:00:00Z"));
+  const unavailable = new Error("unavailable");
+  vi.mocked(getAdminMonthlyOverview).mockRejectedValueOnce(unavailable);
+  vi.mocked(backendRequest).mockRejectedValueOnce(unavailable);
+  vi.mocked(requestAdminBudget).mockRejectedValueOnce(unavailable);
+  vi.mocked(getCostForecast).mockResolvedValueOnce({
+    month: "2027-01",
+    days_elapsed: 1,
+    days_in_month: 31,
+    allowance_used_up: false,
+    net_to_date_usd: 0,
+    budget_status: "missing",
+    models: [],
+  });
+
+  render(await AdminBudgetPage());
+
+  const forecast = within(screen.getByRole("region", { name: "Anslag ved månedsslutt" }));
+  expect(forecast.getByText("Ikke nok data ennå")).toBeVisible();
+  expect(screen.getByText(/^Tallgrunnlaget er ufullstendig\./)).not.toHaveTextContent("anslag ved månedsslutt");
 });
 
 it("shows the new month's figures just after Oslo midnight while UTC is still in December", async () => {

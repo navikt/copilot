@@ -1,4 +1,5 @@
 import { BodyShort, Detail, ProgressBar, VStack } from "@navikt/ds-react";
+import { MissingDataAlert } from "@/components/admin/missing-data-alert";
 import { StatCard } from "@/components/admin/stat-card";
 import { StatStrip } from "@/components/admin/stat-strip";
 import type { AdminRaises } from "@/components/admin-budget";
@@ -17,6 +18,12 @@ export interface BudgetPressure {
 const unavailable = "Ikke tilgjengelig";
 const count = (value: number | null) => (value === null ? "under 5" : formatNumber(value));
 const monthFormat = new Intl.DateTimeFormat("nb-NO", { month: "long", year: "numeric", timeZone: "UTC" });
+const sources = {
+  gross: "forbruk hittil",
+  forecast: "anslag ved månedsslutt",
+  pressure: "tall for budsjettgrensen",
+  summary: "påfyll i måneden",
+};
 
 export function AdminBudgetOverview({
   month,
@@ -26,19 +33,30 @@ export function AdminBudgetOverview({
   summary,
 }: {
   month: string;
-  gross: number | null;
+  gross: number | null | undefined;
   forecast: Pick<CostForecastModel, "model" | "gross_mid_usd"> | null | undefined;
-  pressure: BudgetPressure | null;
-  summary: AdminRaises["summary"] | null;
+  pressure: BudgetPressure | undefined;
+  summary: AdminRaises["summary"] | undefined;
 }) {
+  const missing = [
+    gross === undefined ? sources.gross : null,
+    forecast === undefined ? sources.forecast : null,
+    pressure === undefined ? sources.pressure : null,
+    summary === undefined ? sources.summary : null,
+  ].filter((source) => source !== null);
   const percent =
-    gross !== null && forecast && forecast.gross_mid_usd > 0 ? (100 * gross) / forecast.gross_mid_usd : null;
+    gross != null && forecast && forecast.gross_mid_usd > 0 ? (100 * gross) / forecast.gross_mid_usd : null;
   const failed = summary?.byStatus.failed ?? 0;
   return (
     <VStack gap="space-8">
+      <MissingDataAlert sources={missing} summary />
       <StatStrip columns={3}>
         <StatCard title="Brukt så langt" heading="h2">
-          <BodyShort weight="semibold">{gross === null ? unavailable : formatUSD(gross)}</BodyShort>
+          {gross === undefined ? (
+            <MissingDataAlert sources={[sources.gross]} />
+          ) : (
+            <BodyShort weight="semibold">{gross === null ? unavailable : formatUSD(gross)}</BodyShort>
+          )}
           {percent !== null && (
             <>
               <ProgressBar size="small" value={Math.min(100, percent)} aria-hidden />
@@ -47,18 +65,20 @@ export function AdminBudgetOverview({
           )}
         </StatCard>
         <StatCard title="Anslag ved månedsslutt" heading="h2">
-          <BodyShort weight="semibold">
-            {forecast === null
-              ? unavailable
-              : forecast === undefined
-                ? "Ikke nok data ennå"
-                : formatUSD(forecast.gross_mid_usd)}
-          </BodyShort>
+          {forecast === undefined ? (
+            <MissingDataAlert sources={[sources.forecast]} />
+          ) : (
+            <BodyShort weight="semibold">
+              {forecast === null ? "Ikke nok data ennå" : formatUSD(forecast.gross_mid_usd)}
+            </BodyShort>
+          )}
           {forecast && <Detail textColor="subtle">Anslag ({forecastMethodLabel[forecast.model]}).</Detail>}
           {forecast && month.endsWith("-12") && <Detail textColor="subtle">{christmasForecastNote}</Detail>}
         </StatCard>
         <StatCard title="Nær grensen" heading="h2">
-          {pressure?.asOf ? (
+          {pressure === undefined ? (
+            <MissingDataAlert sources={[sources.pressure]} />
+          ) : pressure.asOf ? (
             <>
               <BodyShort weight="semibold">
                 {count(pressure.near)} fra 80 % til under 100 % · {count(pressure.atOrOver)} har brukt opp
@@ -80,20 +100,15 @@ export function AdminBudgetOverview({
           {pressure.estimated ? " (anslag)" : ""}.
         </Detail>
       )}
-      <BodyShort size="small">
-        Påfyll i {monthFormat.format(new Date(`${month}-01T00:00:00Z`))}:{" "}
-        {summary ? (
-          <>
-            {formatUSD(summary.appliedSumUsd)} · {formatNumber(summary.appliedUsers)} personer ·{" "}
-            {formatNumber(summary.byStatus.pending ?? 0)} venter ·{" "}
-            <span className={failed > 0 ? "text-[var(--ax-text-danger)]" : undefined}>
-              {formatNumber(failed)} feilet
-            </span>
-          </>
-        ) : (
-          unavailable
-        )}
-      </BodyShort>
+      {summary ? (
+        <BodyShort size="small">
+          Påfyll i {monthFormat.format(new Date(`${month}-01T00:00:00Z`))}: {formatUSD(summary.appliedSumUsd)} ·{" "}
+          {formatNumber(summary.appliedUsers)} personer · {formatNumber(summary.byStatus.pending ?? 0)} venter ·{" "}
+          <span className={failed > 0 ? "text-[var(--ax-text-danger)]" : undefined}>{formatNumber(failed)} feilet</span>
+        </BodyShort>
+      ) : (
+        <MissingDataAlert sources={[sources.summary]} />
+      )}
       <Detail textColor="subtle">
         Beløpet og antallet personer gjelder bare aktive og utløpte påfyll. Hver gang du åpner en fritekst, lagrer vi at
         du gjorde det.
