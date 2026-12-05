@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { vi } from "vitest";
 import { backendRequest } from "@/lib/backend-api";
+import { FeedbackTable } from "./feedback-table";
 import FeedbackPage from "./page";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/admin/tilbakemeldinger" }));
@@ -76,4 +77,31 @@ it("shows hidden instead of zero for a month with no visible answers", async () 
   const summary = within(screen.getByRole("region", { name: "Kort fortalt" }));
   expect(summary.getAllByText("Skjult")).toHaveLength(3);
   expect(summary.queryByText("0")).not.toBeInTheDocument();
+});
+
+it("shows bare budget tips and handles malformed tip IDs with no variant", () => {
+  render(
+    <FeedbackTable
+      rows={[
+        { page: "/tips", item: "tip::variant", counts: null },
+        { page: "/min-side/budsjett", item: "near-limit", counts: null },
+        { page: "/raad", item: "Råd", counts: null },
+      ]}
+    />
+  );
+
+  const table = within(screen.getByRole("table"));
+  fireEvent.click(table.getByRole("button", { name: "Innhold" }));
+  expect(table.getAllByRole("rowheader").map((cell) => cell.textContent)).toEqual([
+    "/raad",
+    "/min-side/budsjett",
+    "/tips",
+  ]);
+  const cells = (page: string) =>
+    within(table.getByRole("row", { name: new RegExp(`^${page} `) }))
+      .getAllByRole("cell")
+      .slice(0, 3)
+      .map((cell) => cell.textContent);
+  expect(cells("/min-side/budsjett")).toEqual(["Tips", "Nær budsjettgrensen", ""]);
+  expect(cells("/tips")).toEqual(["Tips", "", ""]);
 });
