@@ -25,13 +25,37 @@ describe("failure", () => {
     const out = await body(new FleetControlError(422, "Invalid", detail, ["spec.toolRisk"]));
     expect(out).toEqual({
       error:
-        "Fortrolige servere kan ikke ha verktøy som utfører. Fjern dem fra verktøylisten, eller sett verktøy som ikke utfører til «Leser» eller «Foreslår».",
+        "Servere med fortrolige data kan ikke ha verktøy som gjør endringer. Fjern slike verktøy fra listen. Velg bare «Leser» eller «Foreslår» for verktøy som ikke gjør endringer.",
       fields: {},
     });
   });
 
   it.each(["spec.toolRisk", "spec.defaultRisk"])("keeps the field message for a plain %s error", async (field) => {
     const out = await body(new FleetControlError(422, "Invalid", "unknown risk level", [field]));
+    expect(out.fields).toEqual({ defaultRisk: "Velg Leser, Foreslår eller Utfører for verktøyene." });
+  });
+
+  it("keeps the field message when a tool name merely contains Fortrolig", async () => {
+    const out = await body(
+      new FleetControlError(
+        422,
+        "Invalid",
+        '"FortroligSearch": tool must be in allowedTools and risk read, propose or write',
+        ["spec.toolRisk"]
+      )
+    );
+    expect(out.fields).toEqual({ defaultRisk: "Velg Leser, Foreslår eller Utfører for verktøyene." });
+  });
+
+  it("keeps the field message when the refusal text comes with spec.defaultRisk", async () => {
+    const out = await body(
+      new FleetControlError(
+        422,
+        "Invalid",
+        "servers with spec.dataCategory Fortrolig cannot have write tools: remove them",
+        ["spec.defaultRisk"]
+      )
+    );
     expect(out.fields).toEqual({ defaultRisk: "Velg Leser, Foreslår eller Utfører for verktøyene." });
   });
 });
