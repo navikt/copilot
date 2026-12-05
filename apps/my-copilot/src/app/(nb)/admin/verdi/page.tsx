@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { cache } from "react";
-import { Alert, BodyLong, BodyShort, Heading, HelpText, HStack, ReadMore, VStack } from "@navikt/ds-react";
-import { MissingDataAlert } from "@/components/admin/missing-data-alert";
+import { BodyLong, BodyShort, Heading, HelpText, HStack, VStack } from "@navikt/ds-react";
+import { MissingDataAlert, MissingDataNote } from "@/components/admin/missing-data-alert";
 import { StatCard } from "@/components/admin/stat-card";
 import { StatStrip } from "@/components/admin/stat-strip";
 import { InsightPage, InsightSection } from "@/components/insight-page";
@@ -208,6 +208,7 @@ export default async function AdminVerdiPage() {
             og tilpasninger kommer fra <code>/usage/team-net</code>, <code>/usage/team-gross</code> og{" "}
             <code>/adoption/teams</code> med femgrense.
           </BodyLong>
+          <MethodNotes />
         </VStack>
       }
     >
@@ -221,7 +222,7 @@ export default async function AdminVerdiPage() {
           Sist oppdatert: {updated ? formatDate(updated) : "kunne ikke hentes"}.
         </BodyShort>
       </InsightSection>
-      <MissingDataAlert sources={Object.values(missing).filter((source) => source !== null)} summary />
+      <MissingDataAlert sources={Object.values(missing).filter((source) => source !== null)} />
       <InsightSection id="kostnad-per-resultat" title="Kostnad per resultat">
         <BodyShort size="small" textColor="subtle">
           Fakturadata skiller ut varelinjene for kodeagenten (<code>Copilot Cloud Agent</code>) og automatisk
@@ -229,7 +230,7 @@ export default async function AdminVerdiPage() {
           vises kodeagentkostnad per merget agent-PR og total netto kostnad delt på alle mergede pull requests.
         </BodyShort>
         {agentSources.length > 0 ? (
-          <MissingDataAlert sources={agentSources} />
+          <MissingDataNote message="Kunne ikke hente kostnad per resultat." />
         ) : latestPR ? (
           <StatStrip>
             <VerdiStatCard
@@ -286,7 +287,7 @@ export default async function AdminVerdiPage() {
           en PR, koster fortsatt kreditter, så kostnad per merget PR fanger opp både vellykkede og avbrutte kjøringer.
         </BodyShort>
         {agentSources.length > 0 ? (
-          <MissingDataAlert sources={agentSources} />
+          <MissingDataNote message="Kunne ikke hente tall for kodeagenten." />
         ) : latestPR ? (
           <StatStrip>
             <VerdiStatCard
@@ -363,7 +364,7 @@ export default async function AdminVerdiPage() {
           kobles til de samme gjennomgangene, så vi beregner ikke kostnad per gjennomgang eller forslag tatt i bruk.
         </BodyShort>
         {reviewSources.length > 0 ? (
-          <MissingDataAlert sources={reviewSources} />
+          <MissingDataNote message="Kunne ikke hente tall for kodegjennomgang." />
         ) : latestPR ? (
           <StatStrip>
             <VerdiStatCard
@@ -424,15 +425,14 @@ export default async function AdminVerdiPage() {
       </InsightSection>
 
       <InsightSection id="kontekst" title="Kontekstforhold (inndata mot utdata)">
-        <Alert variant="info" size="small">
+        <BodyShort size="small" textColor="subtle">
           GitHub skiller ikke ut hurtigbufrede tokener i <code>usage_metrics</code>, og rapporterer bare tokener for
           Copilot CLI og Copilot-appen. Sesjonstelemetri fra <code>nav-pilot</code> (siste syv dager) viser derimot hvor
           stor andel av inndata som leses fra hurtigbuffer (<code>cache_read</code>) mot fersk inndata (
           <code>input</code>).
-        </Alert>
-        {missing.volume ? (
-          <MissingDataAlert sources={[missing.volume]} />
-        ) : latestToken ? (
+        </BodyShort>
+        {(missing.volume || missing.telemetry) && <MissingDataNote message="Kunne ikke hente alle tokentallene." />}
+        {missing.volume ? null : latestToken ? (
           <StatStrip>
             <VerdiStatCard
               value={fmtRatio(latestToken.cliRatio)}
@@ -466,7 +466,6 @@ export default async function AdminVerdiPage() {
         ) : (
           <BodyShort>Ingen tokentall ennå.</BodyShort>
         )}
-        {missing.telemetry && <MissingDataAlert sources={[missing.telemetry]} />}
         {sessionTokenRows.length > 0 && (
           <>
             <BodyShort size="small" textColor="subtle">
@@ -512,9 +511,9 @@ export default async function AdminVerdiPage() {
             Fakturadata har ikke repo, så oversikten kobler kostnad og tilpasningsgrad per team (minst fem aktive
             brukere) med PR-resultater per repo (offentlige og interne repoer med minst fem PR-er).
           </BodyShort>
-          <MissingDataAlert
-            sources={[missing.teamNet, missing.teamGross, missing.adoption].filter((source) => source !== null)}
-          />
+          {(missing.teamNet || missing.teamGross || missing.adoption || missing.repos) && (
+            <MissingDataNote message="Kunne ikke hente alle tallene for team og repo." />
+          )}
           {velocityCohortRows.length > 0 && (
             <>
               <BodyShort size="small">
@@ -592,9 +591,7 @@ export default async function AdminVerdiPage() {
           ) : !missing.teamNet && !missing.teamGross ? (
             <BodyShort>Ingen teamkostnad tilgjengelig ennå.</BodyShort>
           ) : null}
-          {missing.repos ? (
-            <MissingDataAlert sources={[missing.repos]} />
-          ) : repos.length > 0 ? (
+          {missing.repos ? null : repos.length > 0 ? (
             <>
               <BodyShort size="small">
                 Repoer med flest mergede pull requests der Copilot har bidratt som forfatter eller kontrollør (minst fem
@@ -633,7 +630,7 @@ export default async function AdminVerdiPage() {
 
       {missing.telemetry ? (
         <InsightSection id="nav-pilot-drift" title="Sikkerhetskontroller og synkronisering i nav-pilot (siste 7 dager)">
-          <MissingDataAlert sources={[missing.telemetry]} />
+          <MissingDataNote message="Kunne ikke hente tall fra nav-pilot." />
         </InsightSection>
       ) : hasGuardrails && telemetry ? (
         <InsightSection id="nav-pilot-drift" title="Sikkerhetskontroller og synkronisering i nav-pilot (siste 7 dager)">
@@ -673,11 +670,6 @@ export default async function AdminVerdiPage() {
           </StatStrip>
         </InsightSection>
       ) : null}
-      <InsightSection id="metode" title="Metode og kjente begrensninger">
-        <ReadMore header="Mer om metode og begrensninger" variant="moderate">
-          <MethodNotes />
-        </ReadMore>
-      </InsightSection>
     </InsightPage>
   );
 }

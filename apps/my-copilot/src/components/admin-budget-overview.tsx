@@ -1,5 +1,5 @@
 import { BodyShort, Detail, ProgressBar, VStack } from "@navikt/ds-react";
-import { MissingDataAlert } from "@/components/admin/missing-data-alert";
+import { MissingDataAlert, MissingDataNote } from "@/components/admin/missing-data-alert";
 import { StatCard } from "@/components/admin/stat-card";
 import { StatStrip } from "@/components/admin/stat-strip";
 import type { AdminRaises } from "@/components/admin-budget";
@@ -25,6 +25,17 @@ const sources = {
   summary: "påfyll i måneden",
 };
 
+function UnknownValue() {
+  return (
+    <>
+      <BodyShort weight="semibold">Ukjent</BodyShort>
+      <BodyShort size="small" textColor="subtle">
+        Kunne ikke hentes
+      </BodyShort>
+    </>
+  );
+}
+
 export function AdminBudgetOverview({
   month,
   gross,
@@ -49,11 +60,11 @@ export function AdminBudgetOverview({
   const failed = summary?.byStatus.failed ?? 0;
   return (
     <VStack gap="space-8">
-      <MissingDataAlert sources={missing} summary />
+      <MissingDataAlert sources={missing} />
       <StatStrip columns={3}>
         <StatCard title="Brukt så langt" heading="h2">
           {gross === undefined ? (
-            <MissingDataAlert sources={[sources.gross]} />
+            <UnknownValue />
           ) : (
             <BodyShort weight="semibold">{gross === null ? unavailable : formatUSD(gross)}</BodyShort>
           )}
@@ -66,7 +77,7 @@ export function AdminBudgetOverview({
         </StatCard>
         <StatCard title="Anslag ved månedsslutt" heading="h2">
           {forecast === undefined ? (
-            <MissingDataAlert sources={[sources.forecast]} />
+            <UnknownValue />
           ) : (
             <BodyShort weight="semibold">
               {forecast === null ? "Ikke nok data ennå" : formatUSD(forecast.gross_mid_usd)}
@@ -77,7 +88,7 @@ export function AdminBudgetOverview({
         </StatCard>
         <StatCard title="Nær grensen" heading="h2">
           {pressure === undefined ? (
-            <MissingDataAlert sources={[sources.pressure]} />
+            <UnknownValue />
           ) : pressure.asOf ? (
             <>
               <BodyShort weight="semibold">
@@ -107,7 +118,7 @@ export function AdminBudgetOverview({
           <span className={failed > 0 ? "text-[var(--ax-text-danger)]" : undefined}>{formatNumber(failed)} feilet</span>
         </BodyShort>
       ) : (
-        <MissingDataAlert sources={[sources.summary]} />
+        <MissingDataNote message="Kunne ikke hente summen for påfyll i måneden." />
       )}
       <Detail textColor="subtle">
         Beløpet og antallet personer gjelder bare aktive og utløpte påfyll. Hver gang du åpner en fritekst, lagrer vi at

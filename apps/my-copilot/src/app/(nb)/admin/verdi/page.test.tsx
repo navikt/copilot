@@ -1,18 +1,23 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { vi } from "vitest";
 import {
+  getAdminMonthlyOverview,
   getAdminVolume,
+  getAdoptionData,
   getBillingModelBreakdown,
   getCopilotPRsMonthly,
   getCopilotUsageMetrics,
+  getNavPilotTelemetry,
   getRepositoryUsage,
+  getTeamGrossOverview,
+  getTeamNetOverview,
 } from "@/lib/cached-bigquery";
 import AdminVerdiPage from "./page";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/admin/verdi" }));
 vi.mock("@/lib/auth", () => ({ requireAdmin: vi.fn(), getUserToken: vi.fn().mockResolvedValue("test-token") }));
 vi.mock("@/lib/cached-bigquery", () => ({
-  getAdminMonthlyOverview: async () => null,
+  getAdminMonthlyOverview: vi.fn(async () => null),
   getAdminVolume: vi.fn(async () => [
     {
       month: "2026-11",
@@ -22,14 +27,14 @@ vi.mock("@/lib/cached-bigquery", () => ({
       app_output_tokens: 0,
     },
   ]),
-  getAdoptionData: async () => ({ data: null }),
+  getAdoptionData: vi.fn(async () => ({ data: null })),
   getBillingModelBreakdown: vi.fn(async () => ({ breakdown: [], error: null })),
   getCopilotPRsMonthly: vi.fn(async () => ({ months: [] })),
   getCopilotUsageMetrics: vi.fn(async () => ({ usage: null })),
-  getNavPilotTelemetry: async () => ({ telemetry: null }),
+  getNavPilotTelemetry: vi.fn(async () => ({ telemetry: null })),
   getRepositoryUsage: vi.fn(async () => ({ repositories: [], error: null })),
-  getTeamGrossOverview: async () => null,
-  getTeamNetOverview: async () => null,
+  getTeamGrossOverview: vi.fn(async () => null),
+  getTeamNetOverview: vi.fn(async () => null),
 }));
 
 it("names rejected fetches and reported errors without showing zeros or empty data for them", async () => {
@@ -43,12 +48,51 @@ it("names rejected fetches and reported errors without showing zeros or empty da
     "Vi fikk ikke hentet modellkostnader, tokenforbruk og repodata."
   );
   const context = within(screen.getByRole("region", { name: "Kontekstforhold (inndata mot utdata)" }));
-  expect(context.getByText(/^Vi fikk ikke hentet tokenforbruk\./)).toBeVisible();
+  expect(context.getByText("Kunne ikke hente alle tokentallene.")).toBeVisible();
   expect(context.queryByText("0")).not.toBeInTheDocument();
   expect(context.queryByText("Ingen tokentall ennå.")).not.toBeInTheDocument();
   expect(screen.queryByText("Ingen repodata tilgjengelig ennå.")).not.toBeInTheDocument();
   expect(screen.queryByText("Ingen data om kodegjennomgang ennå.")).not.toBeInTheDocument();
   expect(screen.getByText("Ingen teamkostnad tilgjengelig ennå.")).toBeVisible();
+});
+
+it("shows one alert and a short warning in each affected section when every loader fails", async () => {
+  const unavailable = new Error("unavailable");
+  for (const load of [
+    getAdminMonthlyOverview,
+    getAdminVolume,
+    getAdoptionData,
+    getBillingModelBreakdown,
+    getCopilotPRsMonthly,
+    getCopilotUsageMetrics,
+    getNavPilotTelemetry,
+    getRepositoryUsage,
+    getTeamGrossOverview,
+    getTeamNetOverview,
+  ]) {
+    vi.mocked(load).mockRejectedValueOnce(unavailable);
+  }
+
+  const { container } = render(await AdminVerdiPage());
+
+  expect(screen.getAllByRole("alert")).toHaveLength(1);
+  expect(container.querySelectorAll(".aksel-alert")).toHaveLength(1);
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Vi fikk ikke hentet månedlige kostnadstall, modellkostnader, PR-tall for hele virksomheten, månedlige PR-tall fra repoene, tokenforbruk, repodata, brutto teamkostnader, netto teamkostnader, tall for KI-tilpasninger og PR-aktivitet per team og sesjonstelemetri fra nav-pilot."
+  );
+  for (const name of [
+    "Kostnad per resultat",
+    "Kodeagentens effekt",
+    "Verdi av kodegjennomgang",
+    "Kontekstforhold (inndata mot utdata)",
+    "Kostnad og resultat per team og repo",
+    "Sikkerhetskontroller og synkronisering i nav-pilot (siste 7 dager)",
+  ]) {
+    const section = within(screen.getByRole("region", { name }));
+    expect(section.getByText(/^Kunne ikke hente/)).toBeVisible();
+    expect(section.queryByText(/^0(?:\s*USD)?$/)).not.toBeInTheDocument();
+    expect(section.queryByText(/^Ingen .*ennå\.$/)).not.toBeInTheDocument();
+  }
 });
 
 it("shows the empty messages when the fetches succeed without rows", async () => {
@@ -70,7 +114,12 @@ it("shows the summary first, retains help on the stat cards and collapses the me
   const card = screen.getByRole("region", { name: "Input-tokens i CLI" });
   expect(within(card).getByText("100")).toBeVisible();
   expect(within(card).getByRole("button", { name: "Input-tokens i CLI" })).toBeVisible();
-  expect(screen.getByRole("button", { name: "Mer om kilde og metode" })).toHaveAttribute("aria-expanded", "false");
+  const source = screen.getByRole("region", { name: "Kilde og metode" });
+  const toggle = within(source).getByRole("button", { name: "Mer om kilde og metode" });
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByRole("heading", { name: "Metode og kjente begrensninger" })).not.toBeInTheDocument();
+  fireEvent.click(toggle);
+  expect(within(source).getByText("Goodharts lov:")).toBeVisible();
 });
 
 it("shows enterprise PR counts when the monthly repository PR fetch fails", async () => {
