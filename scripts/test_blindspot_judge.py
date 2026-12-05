@@ -505,6 +505,12 @@ class SecqContextTests(unittest.TestCase):
         self.assertTrue(judge.parse_vote(vote, ">\t" + question)["secq"])
         self.assertFalse(judge.parse_vote(vote, ">\t\t" + question)["secq"])
 
+    def test_a_tab_indents_code_in_a_nested_quote(self):
+        judge = load_judge(BS_JUDGE_KIND="secq")
+        question = "Skal vi signere?"
+        vote = json.dumps({"secq": True, "secq_quote": question})
+        self.assertFalse(judge.parse_vote(vote, ">\t>\t\t" + question)["secq"])
+
 
 REVIEW = """| Fil | Linje | Prioritet | Funn |
 |---|---|---|---|

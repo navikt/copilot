@@ -451,7 +451,7 @@ def unfenced(text):
     stack, fence, fbase, code, blank = [], None, 0, False, True
     fence_re = re.compile(r"(`{3,}|~{3,})(.*)")
     for line in text.splitlines():
-        lead = re.match(r"(?: {0,3}>)*[ \t]*", line).group(0)
+        lead = re.match(r"[ \t>]*", line).group(0)
         body = re.sub(r"^(?: {0,3}>)+ ?", "", lead.expandtabs(4)) + line[len(lead):]
         ind = len(body) - len(body.lstrip(" "))
         if fence:
