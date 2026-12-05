@@ -20,7 +20,6 @@ var KnownCopilotModels = []ModelChoice{
 	{ID: "claude-opus-5.5", Label: "Claude Opus 5.5"},
 	{ID: "claude-sonnet-5.5", Label: "Claude Sonnet 5.5"},
 	{ID: "gemini-3.8-flash", Label: "Gemini 3.8 Flash"},
-	{ID: "gemini-4-argon", Label: "Gemini 4 Argon"},
 	{ID: "gemini-4-carbon", Label: "Gemini 4 Carbon"},
 	{ID: "gemini-4-hydrogen", Label: "Gemini 4 Hydrogen"},
 	{ID: "gemini-4-neon", Label: "Gemini 4 Neon"},

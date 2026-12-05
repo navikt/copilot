@@ -97,7 +97,7 @@ func pakkeDeclaredModel(client string) string {
 	if model == agentpakke.InheritModel {
 		return ""
 	}
-	return model
+	return domain.ReplaceRetiredCopilotModel(model)
 }
 
 // pakkeAcceptsUserContext reports whether the agentpakke declares that it

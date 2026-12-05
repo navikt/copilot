@@ -40,9 +40,7 @@ const PRICING_FILE = new URL(
 // Pinned entries that are never in the models.dev catalog but must stay in the
 // picker. `auto` is Copilot's server-side pseudo-model. Delisted-but-working
 // models are retained here on purpose: dropping a model that still launches is
-// the exact picker-drift bug. A model leaves the picker only by leaving the
-// catalog AND not being pinned here, which is an explicit human edit, never a
-// silent catalog drop. Keep this list short and justify every entry.
+// the exact picker-drift bug. Keep this list short and justify every entry.
 const PINNED = [
   { id: "auto", label: "Auto (let Copilot pick)" },
   // Enabled in Nav (Copilot CLI picker, 2026-11-18) and priced by GitHub, but
@@ -53,6 +51,9 @@ const PINNED = [
   { id: "mai-code-2", label: "MAI Code 2" },
   { id: "mai-code-2-flash", label: "MAI Code 2 Flash" },
 ];
+
+// Retired Copilot ids stay out of the picker even if the catalog still lists them.
+const RETIRED = new Set(["gemini-4-argon"]);
 
 // Models Nav has turned off in its Copilot policy, so they would fail at
 // launch. Source: the Copilot CLI model picker under Nav's policy, checked
@@ -135,7 +136,7 @@ function parseCatalog(catalog) {
 }
 
 /**
- * Merge the catalog with PINNED, drop NAV_DISABLED, and sort by id. Catalog labels win over a
+ * Merge the catalog with PINNED, drop retired and NAV_DISABLED models, and sort by id. Catalog labels win over a
  * pinned label for the same id, so a model that returns to the catalog keeps
  * its fresh name. Throws if the catalog is below the floor, so a broken feed
  * cannot shrink the picker to just the pinned entries.
@@ -151,9 +152,9 @@ function buildTable(catalogEntries) {
   for (const e of catalogEntries) {
     if (!NAV_DISABLED.has(e.id)) byId.set(e.id, { id: e.id, label: e.label });
   }
-  return [...byId.values()].sort((a, b) =>
-    a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
-  );
+  return [...byId.values()]
+    .filter((model) => !RETIRED.has(model.id))
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
 /** Slugify a pricing display name to a candidate catalog id. */

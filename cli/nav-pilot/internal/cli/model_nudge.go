@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/huh"
 
 	"github.com/navikt/copilot/cli/nav-pilot/internal/artifacts"
+	"github.com/navikt/copilot/cli/nav-pilot/internal/domain"
 	providerpkg "github.com/navikt/copilot/cli/nav-pilot/internal/provider"
 	"github.com/navikt/copilot/cli/nav-pilot/internal/source"
 )
@@ -47,7 +48,8 @@ func maybeModelNudge(resolved ResolvedConfig, persona, stagedDir string) Resolve
 		return resolved
 	}
 	cfg, _ := readConfig()
-	if resolved.ModelFromFlag || !providerpkg.UserSetModel(resolved.Client, resolved) || cfg == nil || cfg.Model == nil || *cfg.Model != resolved.Model {
+	if resolved.ModelFromFlag || domain.ReplaceRetiredCopilotModel(resolved.Model) != resolved.Model ||
+		!providerpkg.UserSetModel(resolved.Client, resolved) || cfg == nil || cfg.Model == nil || *cfg.Model != resolved.Model {
 		return resolved
 	}
 	if user, _ := providerpkg.CopilotModelID(strings.TrimSpace(resolved.Model)); strings.EqualFold(user, rec) {

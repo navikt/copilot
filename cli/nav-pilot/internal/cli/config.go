@@ -395,6 +395,7 @@ func modelAdvice(model, client string, localModelSet, atLaunch bool) (problem, a
 	if err := validateModelForClient(model, client); err != nil {
 		return err.Error(), ""
 	}
+	model = domain.ReplaceRetiredCopilotModel(model)
 	// model naming a local id is legal and means "run the session locally".
 	// It is also the mistake people make when they meant to pick which model
 	// the worker loads, so it is said out loud rather than guessed at — but
@@ -505,7 +506,7 @@ func loadConfigForLaunch(cli CLIOverrides) (ResolvedConfig, error) {
 		launchClientMajor(resolved.Client),
 		sandbox, cpltVersion,
 		resolved.Mode,
-		configModelLabel(resolved.Model),
+		configModelLabel(domain.ReplaceRetiredCopilotModel(resolved.Model)),
 		resolved.ReasoningEffort,
 		resolved.ContextTier,
 		resolved.OtelLogLevel,

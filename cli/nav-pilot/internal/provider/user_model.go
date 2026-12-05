@@ -166,11 +166,13 @@ func copilotUserModelAgent(r domain.ResolvedConfig, persona, agentFile string) (
 	if !SafePersona(persona) || !UserSetModel("copilot", r) || pin == "" {
 		return "", "", nil
 	}
-	// The user's model is the pin already: the agent runs as it is.
+	// Compare the actual pin: the client cannot resolve a retired id itself.
 	if id := domain.CopilotModelIDForLabel(pin); id != "" {
 		pin = id
 	}
-	pin, _ = CopilotModelID(pin)
+	if id, ok := strings.CutPrefix(pin, domain.OpenCodeProviderPrefix); ok && id != "" {
+		pin = id
+	}
 	if user, _ := CopilotModelID(strings.TrimSpace(r.Model)); strings.EqualFold(user, pin) {
 		return "", "", nil
 	}

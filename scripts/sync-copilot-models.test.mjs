@@ -88,6 +88,16 @@ test("buildTable is stable: same feed produces the same table", () => {
   assert.equal(generateGo(a), generateGo(b));
 });
 
+test("buildTable keeps Carbon and drops Argon even while both are in the catalog", () => {
+  const ids = buildTable([
+    ...parseCatalog(FEED),
+    { id: "gemini-4-argon", label: "Gemini 4 Argon" },
+    { id: "gemini-4-carbon", label: "Gemini 4 Carbon" },
+  ]).map((model) => model.id);
+  assert.ok(ids.includes("gemini-4-carbon"));
+  assert.ok(!ids.includes("gemini-4-argon"));
+});
+
 test("generateGo emits a DO NOT EDIT header and one line per model", () => {
   const go = generateGo(buildTable(parseCatalog(FEED)));
   assert.match(go, /DO NOT EDIT/);

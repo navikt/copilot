@@ -3,11 +3,93 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/BurntSushi/toml"
+	providerpkg "github.com/navikt/copilot/cli/nav-pilot/internal/provider"
 )
+
+func TestLaunchConfiguredModel(t *testing.T) {
+	for _, tc := range []struct{ name, configured, flag, want string }{
+		{"retired config", "gemini-4-argon", "", "gemini-4-carbon"},
+		{"qualified config", "github-copilot/gemini-4-argon", "", "gemini-4-carbon"},
+		{"retired flag", "gpt-6-sol", "gemini-4-argon", "gemini-4-carbon"},
+		{"other model", "gpt-6-sol", "", "gpt-6-sol"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := isolatedConfig(t)
+			config := "version = 1\nmodel = \"" + tc.configured + "\"\n"
+			if err := os.WriteFile(path, []byte(config), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var r ResolvedConfig
+			var err error
+			stderr := captureStderrFor(t, func() { r, err = loadConfigForLaunch(CLIOverrides{Model: tc.flag}) })
+			if err != nil {
+				t.Fatal(err)
+			}
+			args := providerpkg.BuildCopilotArgs("cplt", r)
+			i := slices.Index(args, "--model")
+			if i < 0 || i+1 >= len(args) || args[i+1] != tc.want {
+				t.Errorf("launch args = %v, want --model %s", args, tc.want)
+			}
+			if got := providerpkg.ToOpenCodeModel(r.Model); got != "github-copilot/"+tc.want {
+				t.Errorf("OpenCode model = %q, want github-copilot/%s", got, tc.want)
+			}
+			if stderr != "" {
+				t.Errorf("unexpected config advisory: %q", stderr)
+			}
+			if got, err := os.ReadFile(path); err != nil || string(got) != config {
+				t.Errorf("launch changed config: read error %v", err)
+			}
+		})
+	}
+}
+
+func TestRetiredModelNotice(t *testing.T) {
+	const want = "Nav-pilot bruker gemini-4-carbon i stedet for gemini-4-argon. Oppdater modellvalget: nav-pilot config set model gemini-4-carbon\n"
+	for _, tc := range []struct {
+		name, ci, actions string
+		terminal          bool
+		want              string
+	}{
+		{name: "terminal", terminal: true, want: want},
+		{name: "non-interactive"},
+		{name: "CI", terminal: true, ci: "true"},
+		{name: "GitHub Actions", terminal: true, actions: "true"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolatedConfig(t)
+			t.Setenv("CI", tc.ci)
+			t.Setenv("GITHUB_ACTIONS", tc.actions)
+			t.Setenv("NO_COLOR", "1")
+			old := isTerminal
+			t.Cleanup(func() { isTerminal = old })
+			isTerminal = func(*os.File) bool { return tc.terminal }
+			r := ResolvedConfig{Client: "copilot", Model: "gemini-4-argon"}
+			if got := captureStderrFor(t, func() { printModelNotice(r) }); got != tc.want {
+				t.Errorf("first launch notice = %q, want %q", got, tc.want)
+			}
+			if got := captureStderrFor(t, func() { printModelNotice(r) }); got != "" {
+				t.Errorf("second launch should be silent, got %q", got)
+			}
+			if tc.want != "" {
+				other := ResolvedConfig{Client: r.Client, Model: "gpt-6-sol"}
+				if got := captureStderrFor(t, func() { printModelNotice(other) }); strings.Contains(got, "gemini-4") {
+					t.Errorf("unrelated model got a migration notice: %q", got)
+				}
+			}
+			t.Setenv("CI", "")
+			t.Setenv("GITHUB_ACTIONS", "")
+			isTerminal = func(*os.File) bool { return true }
+			if got := captureStderrFor(t, func() { printModelNotice(r) }); got != want {
+				t.Errorf("notice after a model change or a headless launch = %q, want %q", got, want)
+			}
+		})
+	}
+}
 
 func TestLaunchClientMajor(t *testing.T) {
 	orig := openCodeMajor
