@@ -119,8 +119,22 @@ test.beforeAll(async () => {
     if (req.url === "/api/v1/admin/surveys")
       return json({
         surveys: [
-          { id: "q2-2026", title: "Utviklerundersøkelsen våren 2026", starts: "2026-03-24", ends: "2026-04-30", status: "stengt", responses: 165 },
-          { id: "q4-2026", title: "Utviklerundersøkelsen høsten 2026", starts: "2026-10-13", ends: "2026-10-27", status: "stengt", responses: 142 },
+          {
+            id: "q2-2026",
+            title: "Utviklerundersøkelsen våren 2026",
+            starts: "2026-03-24",
+            ends: "2026-04-30",
+            status: "stengt",
+            responses: 165,
+          },
+          {
+            id: "q4-2026",
+            title: "Utviklerundersøkelsen høsten 2026",
+            starts: "2026-10-13",
+            ends: "2026-10-27",
+            status: "stengt",
+            responses: 142,
+          },
         ],
       });
     if (req.url === "/defs/q4-2026.json")
