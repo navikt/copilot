@@ -72,6 +72,11 @@ Conditions on read (`api/servers_read.go:208-245`): `Published`
 
 ### Transitions
 
+Submission, approval and rollback reject `Fortrolig` specs with any tool that
+resolves to `write` (missing risk included), returning 422 `Invalid` with cause
+`spec.toolRisk`. A refused rollback keeps the current published generation.
+Route seeds have no data category.
+
 | # | From | Event | To | Actor | Preconditions (in code order) | Audit | HTTP |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | S1 | none | `POST mcpservers` | Draft + pending | owner team | member of ns (`api/servers_http.go:107`); spec valid (`:114`); name free, else 409 `AlreadyExists` (`api/servers_lifecycle.go:59-61`); not blocked content (`:97`). `Classify(nil, …)` always escalates: "first version" (`model/escalation.go:40-43`) | `draft_submitted` (`api/servers_lifecycle.go:131`) | 201 |

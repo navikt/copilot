@@ -11,9 +11,7 @@ import (
 
 var dataCategories = []string{"Aapen", "Intern", "Fortrolig"}
 
-// validateServerSpec checks spec with the same rules as /admin/v1 drafts
-// and returns it normalised (allowedTools sorted) with the Server the
-// snapshot columns are written from.
+// validateServerSpec returns the normalised spec and the Server used to write the snapshot columns.
 func validateServerSpec(cluster, platform, ns, name string, spec MCPServerSpec) (MCPServerSpec, model.Server, error) {
 	if len(spec.Authorization) > 0 {
 		return spec, model.Server{}, invalid("spec.authorization", "spec.authorization is reserved and not supported in v1alpha1")
@@ -60,6 +58,9 @@ func validateServerSpec(cluster, platform, ns, name string, spec MCPServerSpec) 
 		return spec, model.Server{}, invalid("spec.defaultRisk", "must be read, propose or write")
 	}
 	resolved := model.ResolveToolRisk(spec.AllowedTools, spec.ToolRisk, spec.DefaultRisk)
+	if err := validateConfidentialToolRisk(spec, resolved); err != nil {
+		return spec, model.Server{}, err
+	}
 	if len(spec.ToolRisk) == 0 {
 		spec.ToolRisk = nil
 	}
@@ -100,6 +101,13 @@ func validateServerSpec(cluster, platform, ns, name string, spec MCPServerSpec) 
 		sv.Route.ToolRisk = resolved
 	}
 	return spec, sv, nil
+}
+
+func validateConfidentialToolRisk(spec MCPServerSpec, resolved map[string]string) error {
+	if spec.DataCategory == "Fortrolig" && slices.ContainsFunc(spec.AllowedTools, func(t string) bool { return toolRiskOf(resolved, t) == "write" }) {
+		return invalid("spec.toolRisk", "servers with spec.dataCategory Fortrolig cannot have write tools: set spec.defaultRisk or spec.toolRisk so every allowed tool is read or propose, or lower spec.dataCategory")
+	}
+	return nil
 }
 
 // riskRank orders tool risk levels: read < propose < write. Unknown is 0.

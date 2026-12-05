@@ -264,6 +264,9 @@ func (d *DB) approveServer(ctx context.Context, c caller, platform, ns, name str
 		if err = blockedContent(ctx, tx, "server_versions", ns, name, hashes); err != nil {
 			return err
 		}
+		if err = validateConfidentialToolRisk(v.Spec, model.ResolveToolRisk(v.Spec.AllowedTools, v.Spec.ToolRisk, v.Spec.DefaultRisk)); err != nil {
+			return err
+		}
 		// Routes are locked after the expiry and approver checks, so neither waits on the route lock.
 		before, err := lockRoutes(ctx, tx)
 		if err != nil {
@@ -395,6 +398,9 @@ func (d *DB) rollbackServer(ctx context.Context, c caller, platform, by, ns, nam
 		}
 		if v.RegName != nil && !registryNameAllowed(platform, ns, *v.RegName) {
 			return invalid("spec.registry.name", "generation %d has registry name %q, which team %s may not use", target, *v.RegName, ns).because(ReasonRegistryNameNotYours)
+		}
+		if err := validateConfidentialToolRisk(v.Spec, model.ResolveToolRisk(v.Spec.AllowedTools, v.Spec.ToolRisk, v.Spec.DefaultRisk)); err != nil {
+			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE servers SET published_version = $3, registry_name = $4, updated_at = now() WHERE namespace = $1 AND name = $2`, ns, name, target, v.RegName); err != nil {
 			if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" {
