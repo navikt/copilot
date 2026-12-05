@@ -194,6 +194,7 @@ describe("AdminBudget", () => {
         raises([
           raise,
           { ...secondRaise, expectedValue: "1_3_timer" },
+          { ...secondRaise, id: "category-collision", expectedValue: "analyse_data" },
           {
             ...secondRaise,
             id: "unknown",
@@ -205,7 +206,7 @@ describe("AdminBudget", () => {
     render(<Budget />);
     const chart = within(screen.getByRole("region", { name: "Formål og forventet nytte per team" }));
     const table = within(await screen.findByRole("region", { name: "Påfyll" }));
-    for (const value of ["Spare tid", "1_3_timer", "constructor"]) {
+    for (const value of ["Spare tid", "1_3_timer", "analyse_data", "constructor"]) {
       expect(chart.getByText(`Koding · ${value}: 1`)).toBeVisible();
       expect(table.getByRole("cell", { name: `Koding ${value}` })).toBeVisible();
     }
