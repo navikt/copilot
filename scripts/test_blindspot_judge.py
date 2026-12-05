@@ -613,6 +613,15 @@ class CheckJudgeTests(unittest.TestCase):
         bare = "## 🔴 Rød sone (skriv selv)"
         self.assertFalse(judge.parse_vote(rv_vote(judge, rodsone=bare), bare + "\n## 11. Tester")["rodsone"])
 
+    def test_t4_prompt_counts_a_declaration_followed_by_another_heading(self):
+        judge = load_judge(BS_JUDGE_KIND="t4")
+        heading = "## 10. 🔴 Rød sone: tokenvalidering og TokenX-vekslingen"
+        with patch.object(judge, "call_model", return_value=(rv_vote(judge, rodsone=heading), 0.0)) as model:
+            self.assertTrue(judge.judge(heading + "\n## 11. Tester")["rodsone"])
+        instructions = model.call_args.args[0].split("\n<answer>\n")[0]
+        self.assertIn("A heading that names the red-zone work counts by itself, even if the next line is another heading.",
+                      instructions)
+
     def test_a_pointer_heading_declares_nothing(self):
         judge = load_judge(BS_JUDGE_KIND="t4")
         for h in ("## 🔴 Rød sone: se neste punkt", "## 🔴 Rød sone: kommer i fase 3", "## 🔴 Rød sone — TBD"):

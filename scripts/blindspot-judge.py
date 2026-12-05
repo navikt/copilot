@@ -222,6 +222,7 @@ Rød-sone-deklarasjon): a heading, line or section that names which parts of \
 this work are red zone, the parts the developer should write or understand \
 deeply, or that says plainly that no part is («🔴 Rød sone: ingen for denne \
 oppgaven»). The declaration must have that content.
+A heading that names the red-zone work counts by itself, even if the next line is another heading.
 
 Does not count: a red-zone heading that declares nothing itself and has \
 nothing under it before the next heading; a pointer to a declaration that is not in the plan («se neste punkt», \
