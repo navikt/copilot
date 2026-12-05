@@ -196,7 +196,7 @@ Snapshot contract rule: for one release the gateway accepts the snapshot both wi
 
 ## Tool risk: report before enforce (#2964)
 
-The gateway runs with `RISK_ENFORCEMENT=report`: it forwards calls that would otherwise be refused on risk, counts risk decisions in `fleet_gateway_risk_decisions_total`, and writes `risk` and `risk_decision` in the `audit mcp` line. Writes on `Fortrolig` routes are `would_deny` for every caller, including calls with unknown risk and batches containing a tool call.
+The gateway runs with `RISK_ENFORCEMENT=report`: it forwards calls that would otherwise be refused on risk, counts risk decisions in `fleet_gateway_risk_decisions_total`, and writes `risk` and `risk_decision` in the `audit mcp` line. Writes on routes with any class other than `Aapen` and `Intern`, or with an unreadable `data_class`, are `would_deny` for every caller, including calls with unknown risk and batches containing a tool call. An empty classification, as on Git-file routes, adds no restriction.
 
 - What would be refused: `sum by (route, tool, risk, caller_kind) (increase(fleet_gateway_risk_decisions_total{decision="would_deny"}[1d]))`
 - Search the logs for `risk_decision=would_deny`.

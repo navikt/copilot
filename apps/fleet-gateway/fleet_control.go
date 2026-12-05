@@ -426,10 +426,14 @@ func decodeToolRisk(raw []byte, snap *routesSnapshot) {
 	for i, route := range doc.Routes {
 		// Malformed tool metadata must not hide a confidential classification.
 		var classification struct {
-			DataClass any `json:"data_class"`
+			DataClass json.RawMessage `json:"data_class"`
 		}
-		if json.Unmarshal(route, &classification) == nil {
-			snap.Routes[i].dataClass, _ = classification.DataClass.(string)
+		if json.Unmarshal(route, &classification) == nil && classification.DataClass != nil {
+			var dataClass string
+			if json.Unmarshal(classification.DataClass, &dataClass) != nil {
+				dataClass = "unknown"
+			}
+			snap.Routes[i].dataClass = dataClass
 		}
 		var r struct {
 			ToolRisk   map[string]any `json:"tool_risk"`

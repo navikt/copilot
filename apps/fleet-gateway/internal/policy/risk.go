@@ -62,7 +62,7 @@ func RiskAllowed(c Caller, r Risk) bool {
 
 // ConfidentialWrite identifies writes that no caller profile may permit.
 func ConfidentialWrite(dataClass string, r Risk) bool {
-	return dataClass == "Fortrolig" && r == RiskWrite
+	return r == RiskWrite && dataClass != "" && dataClass != "Aapen" && dataClass != "Intern"
 }
 
 // CheckRisk decides a tools/call by risk. decision is allow or would_deny;
