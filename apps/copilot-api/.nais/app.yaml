@@ -60,8 +60,8 @@ spec:
     - name: "VIDEO_BUCKET_PUBLIC"
       value: "{{video_bucket_public}}"
     # off | dry_run | on. The write app's BUDGET_GITHUB_APP_* keys live in
-    # the copilot-api secret; without them raises answer 503 in on mode,
-    # while dry_run computes from the database alone.
+    # the copilot-api secret. Dry runs without verified GitHub billing data
+    # audit the attempt without reporting eligibility.
     - name: "BUDGET_WRITES"
       value: "{{budget_writes}}"
     - name: "BUDGET_RAISES_OPEN"
@@ -204,6 +204,20 @@ spec:
             summary: No successful budget retention pass for more than one hour
             consequence: Raise free text and old budget rows may be kept past their limit (PRD F22/F23), and the age gauges may be stale.
             action: Check copilot-api logs for "Budget retention pass failed" and whether the budget database is reachable.
+        - alert: CopilotApiFeedbackRetentionNotRunning
+          expr: >-
+            (time() - max(copilot_api_feedback_retention_last_success_timestamp_seconds{app="copilot-api"}) > 3600)
+            or absent(copilot_api_feedback_retention_last_success_timestamp_seconds{app="copilot-api"})
+          for: 15m
+          labels:
+            namespace: copilot
+            severity: warning
+            alert_type: custom
+            app: copilot-api
+          annotations:
+            summary: No successful feedback retention pass for more than one hour
+            consequence: Feedback text, usage summaries and audit entries may be kept past their retention limits.
+            action: Check copilot-api logs for "Feedback retention pass failed" and whether the budget database is reachable.
 ---
 # Sends this app's custom alerts to #github-copilot-alerts instead of the team
 # default channel. Rules opt in with alert_type: custom (keeps them off the Nais

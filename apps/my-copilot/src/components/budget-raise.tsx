@@ -26,9 +26,9 @@ import {
   type BudgetRaiseHistory,
   type Loaded,
   type RaiseResult,
+  amountRefusal,
   errorMessage,
   hasOwnBudget,
-  raisesLeft,
   label,
   load,
   raiseAmount,
@@ -44,14 +44,12 @@ import { BudgetTipCard } from "@/components/budget-tip";
 import { getBudgetTip, type BudgetTip } from "@/lib/budget-coaching";
 import type { DailyCredits, UserMetricsSummary } from "@/lib/types";
 
-// "AI Credits" stays as GitHub's name for the billing unit (ORDBOK.md).
-
 const budgetYear = new Intl.DateTimeFormat("nb-NO", { year: "numeric", timeZone: "Europe/Oslo" });
 const monthFmt = new Intl.DateTimeFormat("nb-NO", { month: "long", timeZone: "UTC" });
 const historyLimit = 200; // copilot-api's listRaises limit.
 const historyStatusHelp: Record<string, string> = {
   pending: "Vent litt og sjekk statusen her før du ber om nytt påfyll.",
-  failed: "Påfyllet teller mot månedstaket. Sjekk statusen her før du ber om nytt påfyll.",
+  failed: "Påfyllet er registrert i historikken. Sjekk budsjettet før du prøver igjen.",
 };
 
 function Panel({ children }: { children: React.ReactNode }) {
@@ -232,9 +230,9 @@ function Summary({
   const state =
     refused === "own_budget" || (budget && hasOwnBudget(budget))
       ? "own"
-      : refused === "cap_reached" || (options && raisesLeft(budget, options) === 0)
+      : budget?.raisesLeft === 0
         ? "cap"
-        : refused === "not_open"
+        : refused === "not_open" || budget?.raiseEligibility?.reason === "not_open"
           ? "closed"
           : !options
             ? "down"
@@ -242,10 +240,10 @@ function Summary({
   if (state === "own" && budget) return null;
   const raiseLine = {
     own: undefined,
-    cap: "Du har nådd taket og kan ikke fylle på mer denne måneden.",
+    cap: "Det er ikke plass til flere påfyll under taket denne måneden.",
     closed: "Påfyll er ikke åpnet ennå. Når det åpner, fyller du på selv.",
     down: "Påfyll er ikke tilgjengelig akkurat nå. Prøv igjen om litt.",
-    open: "Trenger du mer, fyller du på selv. Ingen godkjenner eller vurderer det.",
+    open: "Du kan fylle på selv når du har lite igjen av månedsbudsjettet.",
   }[state];
   return (
     <VStack gap="space-12">
@@ -269,13 +267,13 @@ function Summary({
 
 function Consumption({ budget, options }: { budget: Budget; options?: BudgetOptions }) {
   const capUsd = options?.capUsd;
-  const consumed = budget.consumedAmount;
+  const consumed = budget.consumedKnown === false ? null : budget.consumedAmount;
+  const budgetKnown = budget.budgetKnown !== false;
   const pct =
-    budget.budgetAmount > 0 && typeof consumed === "number"
+    budgetKnown && budget.budgetAmount > 0 && typeof consumed === "number"
       ? Math.min(100, Math.round((consumed / budget.budgetAmount) * 100))
       : null;
-  const left = options ? raisesLeft(budget, options) : null;
-  const max = options ? Math.max(0, Math.ceil((options.capUsd - options.defaultUsd) / options.stepUsd)) : null;
+  const left = options?.allowedAmountsUsd ? budget.raisesLeft : null;
   // A permanent budget has no ceiling and no raises.
   const own = hasOwnBudget(budget);
   return (
@@ -286,16 +284,19 @@ function Consumption({ budget, options }: { budget: Budget; options?: BudgetOpti
       <HGrid columns={{ xs: 2, md: own ? 3 : 4 }} gap="space-12">
         <Stat
           title="Budsjett"
-          value={usd(budget.budgetAmount)}
+          value={budgetKnown ? usd(budget.budgetAmount) : "–"}
           note={capUsd && !own ? `Tak ${usd(capUsd)}` : undefined}
         />
         <Stat title="Brukt" value={typeof consumed === "number" ? usd(consumed) : "–"} />
         <Stat
           title="Igjen"
-          value={typeof consumed === "number" ? usd(Math.max(0, budget.budgetAmount - consumed)) : "–"}
+          value={budgetKnown && typeof consumed === "number" ? usd(Math.max(0, budget.budgetAmount - consumed)) : "–"}
         />
         {!own && (
-          <Stat title="Påfyll igjen denne måneden" value={left === null || max === null ? "–" : `${left} av ${max}`} />
+          <Stat
+            title="Plass under månedstaket"
+            value={left == null || !options ? "Ukjent" : `${left} × ${usd(options.stepUsd)}`}
+          />
         )}
       </HGrid>
       {pct !== null && (
@@ -307,7 +308,7 @@ function Consumption({ budget, options }: { budget: Budget; options?: BudgetOpti
             data-color={pct >= 95 ? "danger" : pct >= 80 ? "warning" : "accent"}
             aria-labelledby="forbruk-tekst"
           />
-          <BodyShort id="forbruk-tekst">{pct} % av budsjettet i AI Credits er brukt.</BodyShort>
+          <BodyShort id="forbruk-tekst">{pct} % av KI-budsjettet er brukt.</BodyShort>
         </VStack>
       )}
       {pct === null && <BodyShort>Forbruket er ikke tilgjengelig ennå.</BodyShort>}
@@ -443,6 +444,7 @@ function RaiseSection({
   onRefused: (code: string) => void;
 }) {
   const [category, setCategory] = useState("");
+  const [chosenAmount, setChosenAmount] = useState<number>();
   // Only a team the user picked here; otherwise the backend uses the profile team, also after a profile change.
   const [teamOverride, setTeamOverride] = useState("");
   const savedTeam = options.teams.some((t) => t.id === profile?.teamId) ? profile?.teamId : "";
@@ -451,10 +453,11 @@ function RaiseSection({
   const [freeText, setFreeText] = useState("");
   const [errors, setErrors] = useState<FieldErrors>({});
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{ ok: RaiseResult } | { error: string }>();
+  const [result, setResult] = useState<{ ok: RaiseResult } | { error: string; retryable: boolean }>();
   // One key per raise, kept across retries of the same raise so a double click or retry gives one raise (F9).
   const key = useRef<string | null>(null);
   const lastBody = useRef("");
+  const sending = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
   const resultRef = useRef<HTMLDivElement>(null);
@@ -466,11 +469,19 @@ function RaiseSection({
     if (result) resultRef.current?.focus();
   }, [result]);
 
-  const ownBudget = budget ? hasOwnBudget(budget) : null;
-  // A kept key means an unresolved raise: only «Prøv igjen» may send, so new input never replays the old body.
-  const unresolved = Boolean(key.current && result);
-  const left = raisesLeft(budget, options);
-  const showForm = left !== 0 && !unresolved;
+  const unresolved = result && ("ok" in result ? result.ok.raise?.status === "pending" : result.retryable);
+  const amounts = options.allowedAmountsUsd ?? [];
+  const choices = amounts.map((amount) => ({ amount, reason: amountRefusal(amount, budget, options) }));
+  const available = choices.find((choice) => !choice.reason)?.amount;
+  const amount = chosenAmount ?? available;
+  const canSubmit = choices.some((choice) => choice.amount === amount && !choice.reason);
+  const showForm = available !== undefined && !unresolved;
+  const eligibility = budget?.raiseEligibility;
+  const ownBudget = budget && hasOwnBudget(budget);
+  const unavailable = eligibility?.reason ?? (!eligibility ? "billing_unverified" : undefined);
+  const atCap = eligibility && eligibility.budgetUsd >= options.capUsd;
+  const showCapWarning =
+    eligibility && !eligibility.reason && (atCap || amounts.some((n) => eligibility.budgetUsd + n >= options.capUsd));
   // copilot-api refuses a raise without a saved profile (409 profile_required); say so before the user fills in the form.
   const needsProfile = !profile?.exists;
 
@@ -480,7 +491,7 @@ function RaiseSection({
     </Heading>
   );
 
-  if (ownBudget) {
+  if (ownBudget && !unresolved) {
     return (
       <VStack gap="space-12">
         {heading}
@@ -493,6 +504,7 @@ function RaiseSection({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (sending.current || unresolved || needsProfile || !canSubmit) return;
     const next: FieldErrors = {};
     if (!category) next["pafyll-kategori"] = "Velg hva du skal bruke påfyllet til.";
     if (!expectedValue) next["pafyll-verdi"] = "Velg hva du forventer å få ut av det.";
@@ -502,14 +514,21 @@ function RaiseSection({
     if (Object.keys(next).length) return;
     if (!key.current) {
       key.current = crypto.randomUUID();
-      lastBody.current = JSON.stringify({ category, teamId: teamOverride || undefined, expectedValue, freeText });
+      lastBody.current = JSON.stringify({
+        amountUsd: amount,
+        category,
+        teamId: teamOverride || undefined,
+        expectedValue,
+        freeText,
+      });
     }
     await send(false);
   }
 
   // Re-sends the unresolved raise with its key; copilot-api reconciles it, even at the ceiling.
   async function send(retry: boolean) {
-    if (!key.current) return;
+    if (!key.current || sending.current) return;
+    sending.current = true;
     setBusy(true);
     try {
       const res = await fetch("/api/budget/raises", {
@@ -529,17 +548,19 @@ function RaiseSection({
         onRaised();
       } else {
         const code = (body as { error?: string }).error ?? "failed";
-        setResult({ error: code });
+        const retryable = retry || res.status >= 500;
+        setResult({ error: code, retryable });
         onRefused(code);
         // GitHub may have applied it: show the backend's real budget and raises.
-        if (code === "github_error") onRaised();
+        if (code === "github_error" || code === "remaining_too_high" || code === "cap_reached") onRaised();
         // A 4xx (including 429) on a new raise was refused before any raise was created, so clear the key.
         // A 5xx on a new raise may have created one, and a retry stays unresolved until the raise body resolves it.
-        if (!retry && res.status < 500) key.current = null;
+        if (!retryable) key.current = null;
       }
     } catch {
-      setResult({ error: "failed" });
+      setResult({ error: "failed", retryable: true });
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   }
@@ -547,12 +568,28 @@ function RaiseSection({
   return (
     <VStack gap="space-16">
       {heading}
-      <BodyShort>
-        {left === 0
-          ? "Du har nådd taket og har ingen påfyll igjen denne måneden."
-          : `Hvert påfyll gir ${usd(options.stepUsd)} ekstra ut måneden.`}
-      </BodyShort>
-      {needsProfile && left !== 0 && (
+      {amounts.length === 0 ? (
+        <BodyShort>Påfyll er ikke tilgjengelig akkurat nå.</BodyShort>
+      ) : unavailable ? (
+        <BodyShort>{errorMessage(unavailable)}</BodyShort>
+      ) : (
+        choices.map(({ amount, reason }) => (
+          <BodyShort key={amount}>
+            Du kan fylle på {usd(amount)} når du har mindre enn {usd(amount)} igjen denne måneden.
+            {reason === "remaining_too_high"
+              ? ` Du har fortsatt ${usd(amount)} eller mer igjen.`
+              : reason && ` ${errorMessage(reason)}`}
+          </BodyShort>
+        ))
+      )}
+      {showCapWarning && (
+        <Message status="warning" title={atCap ? "Du har nådd månedstaket" : "Du nærmer deg månedstaket"}>
+          Månedstaket er {usd(options.capUsd)}. Du har {(eligibility.remainingCents / 100).toLocaleString("nb-NO")} USD
+          igjen av budsjettet.{" "}
+          {atCap ? "Du kan ikke fylle på mer denne måneden." : "Hele påfyllet må få plass under taket."}
+        </Message>
+      )}
+      {needsProfile && showForm && (
         <Message status="announcement" title="Lagre profilen først">
           Du må lagre team og rolle før du kan fylle på. <Link href="#profil">Gå til profilen</Link>.
         </Message>
@@ -600,6 +637,13 @@ function RaiseSection({
           <fieldset disabled={needsProfile} className="contents">
             <VStack gap="space-20" className="max-w-xl">
               <Errors errors={errors} refEl={summaryRef} />
+              <Select label="Beløp" value={amount} onChange={(e) => setChosenAmount(Number(e.target.value))}>
+                {choices.map(({ amount, reason }) => (
+                  <option key={amount} value={amount} disabled={Boolean(reason)}>
+                    {usd(amount)}
+                  </option>
+                ))}
+              </Select>
               <Select
                 id="pafyll-kategori"
                 disabled={needsProfile}
@@ -656,8 +700,8 @@ function RaiseSection({
                 error={errors["pafyll-fritekst"]}
               />
               <div>
-                <Button type="submit" loading={busy} disabled={needsProfile}>
-                  Fyll på {usd(options.stepUsd)}
+                <Button type="submit" loading={busy} disabled={needsProfile || !canSubmit}>
+                  {amount === undefined ? "Fyll på" : `Fyll på ${usd(amount)}`}
                 </Button>
               </div>
             </VStack>
@@ -745,11 +789,10 @@ function RaiseOutcome({ result }: { result: RaiseResult }) {
       </Message>
     );
   }
-  const left = result.raisesLeft ?? 0;
   return (
     <Message status="success" title="Du har fått påfyll">
-      Budsjettet ditt er nå {usd(result.budgetUsd)} ut måneden. Du kan fylle på {left} {left === 1 ? "gang" : "ganger"}{" "}
-      til. Det kan ta noen minutter før GitHub bruker det nye budsjettet.
+      Budsjettet ditt er nå {usd(result.budgetUsd)} ut måneden. Det kan ta noen minutter før GitHub bruker det nye
+      budsjettet.
     </Message>
   );
 }

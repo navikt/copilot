@@ -168,6 +168,10 @@ func main() {
 		teams = cachedBQClient
 	}
 	raiseHandlers, err := budget.NewBudgetRaiseHandlersFromConfig(config, seats, teams)
+	if errors.Is(err, budget.ErrInvalidRaisePolicy) {
+		slog.Error("Cannot start with an invalid budget raise policy", "error", err)
+		os.Exit(1)
+	}
 	if err != nil {
 		slog.Error("Budget raises disabled", "error", err)
 	}
@@ -289,6 +293,7 @@ func main() {
 	if raiseHandlers != nil {
 		go raiseHandlers.RunReconciler(sigCtx, cmp.Or(config.BudgetReconcileInterval, 5*time.Minute))
 	}
+	go feedbackHandlers.RunRetention(sigCtx, 15*time.Minute)
 
 	go func() {
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -312,14 +317,13 @@ func main() {
 }
 
 // registerAPIRoutes mounts /api/v1/ behind auth + identity resolution, except
-// POST /api/v1/feedback which accepts optional auth without SAML/identity lookup.
+// public feedback routes, which skip SAML/identity lookup.
 func registerAPIRoutes(mux *http.ServeMux, cfg *config.Config, authMiddleware, identityMiddleware func(http.Handler) http.Handler, apiHandler http.Handler) {
 	mux.Handle("/api/v1/", traceAPI(
 		loggingMiddleware(cfg, authMiddleware(identityMiddleware(apiHandler))),
 	))
-	mux.Handle("POST /api/v1/feedback", traceAPI(
-		loggingMiddleware(cfg, auth.Optional(authMiddleware)(apiHandler)),
-	))
+	mux.Handle("POST /api/v1/feedback", auth.Optional(authMiddleware)(apiHandler))
+	mux.Handle("GET /api/v1/feedback", apiHandler)
 }
 
 // registerDevRoutes registers development-only endpoints.

@@ -8,6 +8,7 @@ const options = {
   expectedValues: ["spare_tid", "annet"],
   teams: [{ id: "annet", name: "Annet/ukjent" }],
   stepUsd: 150,
+  allowedAmountsUsd: [150, 300],
   capUsd: 750,
   defaultUsd: 150,
   freeTextMax: 500,
@@ -17,12 +18,13 @@ function mockApi(
   budget: object,
   raise?: { status: number; body: object },
   profile: object = { teamId: "annet", role: "utvikler", exists: true },
-  history = { status: 200, body: { raises: [] } as object }
+  history = { status: 200, body: { raises: [] } as object },
+  raiseOptions = options
 ) {
   const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
     const json = (status: number, body: object) => new Response(JSON.stringify(body), { status });
     if (url === "/api/budget") return json(200, budget);
-    if (url === "/api/budget/options") return json(200, options);
+    if (url === "/api/budget/options") return json(200, raiseOptions);
     if (url === "/api/budget/profile") return json(200, profile);
     if (url === "/api/budget/raises") {
       const result = init.method === "POST" ? raise : history;
@@ -34,7 +36,15 @@ function mockApi(
   return fetchMock;
 }
 
-const defaultBudget = { budgetAmount: 150, consumedAmount: 120, isOverride: false, defaultBudget: 150, raises: [] };
+const defaultBudget = {
+  budgetAmount: 150,
+  consumedAmount: 120,
+  isOverride: false,
+  defaultBudget: 150,
+  raises: [],
+  raisesLeft: 4,
+  raiseEligibility: { budgetUsd: 150, remainingCents: 3000 },
+};
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -60,6 +70,31 @@ describe("BudgetSkeleton", () => {
 });
 
 describe("BudgetRaisePage", () => {
+  it("renders and submits only amounts from the budget API", async () => {
+    const fetchMock = mockApi(defaultBudget, { status: 201, body: { budgetUsd: 375 } }, undefined, undefined, {
+      ...options,
+      stepUsd: 75,
+      capUsd: 500,
+      allowedAmountsUsd: [75, 225],
+    });
+    render(<BudgetRaisePage />);
+    const picker = await screen.findByRole("combobox", { name: "Beløp" });
+    expect(
+      within(picker)
+        .getAllByRole("option")
+        .map((option) => option.textContent)
+    ).toEqual(["75 USD", "225 USD"]);
+    expect(
+      screen.getByText("Du kan fylle på 225 USD når du har mindre enn 225 USD igjen denne måneden.")
+    ).toBeVisible();
+    fireEvent.change(picker, { target: { value: "225" } });
+    fireEvent.change(screen.getByLabelText("Hva skal du bruke påfyllet til?"), { target: { value: "koding" } });
+    fireEvent.change(screen.getByLabelText("Hva forventer du å få ut av det?"), { target: { value: "spare_tid" } });
+    fireEvent.click(screen.getByRole("button", { name: "Fyll på 225 USD" }));
+    await waitFor(() => expect(raiseCalls(fetchMock)).toHaveLength(1));
+    expect(JSON.parse(raiseCalls(fetchMock)[0][1].body as string)).toMatchObject({ amountUsd: 225 });
+  });
+
   it("loads coaching from the signed-in user's routes and shows the same tip in both places", async () => {
     const fetchMock = mockApi(defaultBudget);
     const fallback = fetchMock.getMockImplementation()!;
@@ -121,8 +156,8 @@ describe("BudgetRaisePage", () => {
     mockApi(defaultBudget);
     render(<BudgetRaisePage />);
     expect(await screen.findByRole("heading", { name: "Kort fortalt" })).toBeInTheDocument();
-    expect(screen.getByText("80 % av budsjettet i AI Credits er brukt.")).toBeInTheDocument();
-    expect(screen.getByText("4 av 4")).toBeInTheDocument();
+    expect(screen.getByText("80 % av KI-budsjettet er brukt.")).toBeInTheDocument();
+    expect(screen.getByText("4 × 150 USD")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Fyll på 150 USD" })).toBeInTheDocument();
     expect(screen.getByLabelText("Fortell mer (valgfritt)")).toHaveAccessibleDescription(
       /Ikke skriv personopplysninger eller saksopplysninger, for teksten lagres med påfyllet\./
@@ -142,7 +177,7 @@ describe("BudgetRaisePage", () => {
     render(<BudgetRaisePage />);
     expect(await screen.findByText("Igjen")).toBeInTheDocument();
     expect(screen.queryByText(/^Tak /)).not.toBeInTheDocument();
-    expect(screen.queryByText("Påfyll igjen denne måneden")).not.toBeInTheDocument();
+    expect(screen.queryByText("Plass under månedstaket")).not.toBeInTheDocument();
   });
 
   it("keeps the saved team selectable when the team list is down", async () => {
@@ -169,7 +204,7 @@ describe("BudgetRaisePage", () => {
     fireEvent.change(await screen.findByLabelText("Hva skal du bruke påfyllet til?"), { target: { value: "koding" } });
     fireEvent.change(screen.getByLabelText("Hva forventer du å få ut av det?"), { target: { value: "spare_tid" } });
     fireEvent.click(screen.getByRole("button", { name: "Fyll på 150 USD" }));
-    expect(await screen.findByText(/Du har nådd taket for denne måneden/)).toBeInTheDocument();
+    expect(await screen.findByText(/Hele påfyllet får ikke plass under månedstaket/)).toBeInTheDocument();
   });
 
   it("confirms a raise with the new budget", async () => {
@@ -185,7 +220,12 @@ describe("BudgetRaisePage", () => {
   });
 
   it("tells users with their own fixed budget that raises do not apply", async () => {
-    mockApi({ ...defaultBudget, budgetAmount: 1000, isOverride: true });
+    mockApi({
+      ...defaultBudget,
+      budgetAmount: 1000,
+      isOverride: true,
+      raiseEligibility: { reason: "own_budget" },
+    });
     render(<BudgetRaisePage />);
     expect(await screen.findByText("Påfyll gjelder ikke for deg")).toBeInTheDocument();
     expect(screen.getAllByText(/Du har et eget fast budsjett, så påfyll gjelder ikke deg/)).toHaveLength(1);
@@ -245,7 +285,7 @@ describe("BudgetRaisePage history", () => {
     expect(pending).toHaveTextContent("Vent litt og sjekk statusen her før du ber om nytt påfyll.");
     expect(tables[1]).toHaveTextContent("Utløpt");
     expect(tables[1]).toHaveTextContent("Feilet");
-    expect(tables[1]).toHaveTextContent("Påfyllet teller mot månedstaket.");
+    expect(tables[1]).toHaveTextContent("Påfyllet er registrert i historikken.");
     expect(tables[2]).toHaveTextContent("Prøvekjøring");
   });
 
@@ -355,22 +395,60 @@ describe("BudgetRaisePage history", () => {
 
 describe("BudgetRaisePage remaining raises", () => {
   it.each([
-    [0, "4 av 4"],
-    [3, "1 av 4"],
-    [1, "3 av 4"],
+    [0, "4 × 150 USD"],
+    [3, "1 × 150 USD"],
+    [1, "3 × 150 USD"],
   ])("shows the tile with %i raises used", async (used, text) => {
     const raises = Array.from({ length: used }, (_, i) => applied(String(i)));
-    mockApi({ ...defaultBudget, budgetAmount: 150 + 150 * used, raises });
+    mockApi({ ...defaultBudget, budgetAmount: 150 + 150 * used, raisesLeft: 4 - used, raises });
     render(<BudgetRaisePage />);
-    expect(await screen.findByText("Påfyll igjen denne måneden")).toBeInTheDocument();
+    expect(await screen.findByText("Plass under månedstaket")).toBeInTheDocument();
     expect(screen.getByText(text)).toBeInTheDocument();
   });
 
-  it("shows 0 left at the ceiling and hides the form", async () => {
-    mockApi({ ...defaultBudget, budgetAmount: 750, raises: ["1", "2", "3", "4"].map(applied) });
+  it("shows the ceiling and remaining budget at the ceiling and hides the form", async () => {
+    mockApi(
+      {
+        ...defaultBudget,
+        budgetAmount: 825,
+        raisesLeft: 0,
+        raiseEligibility: { budgetUsd: 825, remainingCents: 4275 },
+        raises: ["1", "2", "3", "4"].map(applied),
+      },
+      undefined,
+      undefined,
+      undefined,
+      { ...options, capUsd: 825 }
+    );
     render(<BudgetRaisePage />);
-    expect(await screen.findByText("0 av 4")).toBeInTheDocument();
+    expect(await screen.findByText("0 × 150 USD")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Du har nådd månedstaket/ })).toBeVisible();
+    expect(
+      screen.getByText(
+        "Månedstaket er 825 USD. Du har 42,75 USD igjen av budsjettet. Du kan ikke fylle på mer denne måneden."
+      )
+    ).toBeVisible();
     expect(screen.queryByRole("button", { name: "Fyll på 150 USD" })).not.toBeInTheDocument();
+  });
+
+  it("shows the remaining budget when it is close to the ceiling", async () => {
+    mockApi({ ...defaultBudget, budgetAmount: 600, raiseEligibility: { budgetUsd: 600, remainingCents: 12345 } });
+    render(<BudgetRaisePage />);
+    expect(await screen.findByRole("heading", { name: /Du nærmer deg månedstaket/ })).toBeVisible();
+    expect(screen.getByText(/Månedstaket er 750 USD\. Du har 123,45 USD igjen av budsjettet\./)).toBeVisible();
+  });
+
+  it("shows unknown room under the ceiling when budget options cannot be fetched", async () => {
+    const fetchMock = mockApi(defaultBudget);
+    const fallback = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url, init) =>
+      url === "/api/budget/options"
+        ? Promise.resolve(Response.json({ error: "budget_writes_unavailable" }, { status: 503 }))
+        : fallback(url, init)
+    );
+    render(<BudgetRaisePage />);
+    const label = await screen.findByText("Plass under månedstaket");
+    expect(within(label.parentElement!).getByText("Ukjent")).toBeVisible();
   });
 });
 
@@ -422,13 +500,15 @@ describe("BudgetRaisePage «Kort fortalt»", () => {
     mockApi({
       ...defaultBudget,
       budgetAmount: 750,
+      raisesLeft: 0,
+      raiseEligibility: { budgetUsd: 750, remainingCents: 0 },
       isOverride: true,
       raises: ["1", "2", "3", "4"].map((id) => ({ ...r, id })),
     });
     render(<BudgetRaisePage />);
     await screen.findByRole("heading", { name: "Kort fortalt" });
     expect(screen.queryByText(/Trenger du mer, fyller/)).not.toBeInTheDocument();
-    expect(screen.getAllByText(/Du har nådd taket/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Det er ikke plass til flere påfyll/).length).toBeGreaterThan(0);
   });
 });
 
@@ -542,7 +622,12 @@ describe("BudgetRaisePage review fixes", () => {
       status,
     });
     const before = { ...defaultBudget, isOverride: true, raises: ["1", "2", "3"].map((id) => row(id, "applied")) };
-    const after = { ...before, raises: [...before.raises, row("4", "pending")] };
+    const after = {
+      ...before,
+      raisesLeft: 0,
+      raiseEligibility: { budgetUsd: 750, remainingCents: 0 },
+      raises: [...before.raises, row("4", "pending")],
+    };
     let posted = false;
     const m = vi.fn(async (url: string, init: RequestInit) => {
       const json = (status: number, body: object) => new Response(JSON.stringify(body), { status });
@@ -571,7 +656,7 @@ describe("BudgetRaisePage review fixes", () => {
     mockApi({ ...defaultBudget, raises: null });
     render(<BudgetRaisePage />);
     expect(await screen.findByText("Du har ikke fylt på i år.")).toBeInTheDocument();
-    expect(screen.getByText("Påfyll igjen denne måneden")).toBeInTheDocument();
+    expect(screen.getByText("Plass under månedstaket")).toBeInTheDocument();
   });
 
   it("shows a separate error when the history is unavailable", async () => {
@@ -594,7 +679,7 @@ describe("BudgetRaisePage review fixes", () => {
   it("counts raises from the default budget, not GitHub's current budget", async () => {
     mockApi({ ...defaultBudget, budgetAmount: 800, raises: [] });
     render(<BudgetRaisePage />);
-    expect(await screen.findByText("4 av 4")).toBeInTheDocument();
+    expect(await screen.findByText("4 × 150 USD")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Fyll på 150 USD" })).toBeInTheDocument();
   });
 

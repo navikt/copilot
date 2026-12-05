@@ -53,20 +53,41 @@ describe("GET /api/budget/raises", () => {
 });
 
 describe("POST /api/budget/raises", () => {
-  it("forwards only the known fields and the idempotency key, never an amount", async () => {
+  it("forwards the chosen amount and form fields, never the remaining budget or login", async () => {
     vi.mocked(backendRequest).mockResolvedValueOnce({ budgetUsd: 300 });
     const res = await POST(
-      req({ category: "koding", expectedValue: "spare_tid", amount: 5000, githubLogin: "kari", freeText: " " })
+      req({
+        category: "koding",
+        expectedValue: "spare_tid",
+        amountUsd: 300,
+        remainingCents: 0,
+        githubLogin: "kari",
+        freeText: " ",
+      })
     );
     expect(res.status).toBe(201);
     const [path, , init] = vi.mocked(backendRequest).mock.calls[0];
     expect(path).toBe("/api/v1/copilot/budget/raises");
     expect(init?.headers).toEqual({ "Idempotency-Key": "k1" });
-    expect(JSON.parse(init?.body as string)).toEqual({ category: "koding", expectedValue: "spare_tid" });
+    expect(JSON.parse(init?.body as string)).toEqual({
+      amountUsd: 300,
+      category: "koding",
+      expectedValue: "spare_tid",
+    });
   });
 
   it("refuses a request without an idempotency key", async () => {
     expect((await POST(req({}, null))).status).toBe(400);
+    expect(backendRequest).not.toHaveBeenCalled();
+  });
+
+  it("refuses a JSON null body without calling the backend", async () => {
+    const res = await POST(req(null));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      error: "invalid_request",
+      reason: "Forespørselen må inneholde et JSON-objekt.",
+    });
     expect(backendRequest).not.toHaveBeenCalled();
   });
 

@@ -60,7 +60,7 @@ describe("getBudgetTip", () => {
   });
 
   it("accepts reported zeros and ignores the trailing days without reports", () => {
-    expect(getBudgetTip({ now, daily: activity() })).toBe("more-activity");
+    expect(getBudgetTip({ now, daily: activity() })?.category).toBe("more-activity");
   });
 
   it("requires at least 30 interactions in the earlier week", () => {
@@ -81,11 +81,11 @@ describe("getBudgetTip", () => {
     [46, "more-activity"],
     [46.01, null],
   ])("applies the inclusive ±15 percent cost-per-interaction bounds at %s credits", (credits, tip) => {
-    expect(getBudgetTip({ now, daily: activity(30, 40, 30, credits) })).toBe(tip);
+    expect(getBudgetTip({ now, daily: activity(30, 40, 30, credits) })?.category ?? null).toBe(tip);
   });
 
   it("tips at exactly 30 Opus events", () => {
-    expect(getBudgetTip({ now, usage: { top_models: [opus] } })).toBe("opus");
+    expect(getBudgetTip({ now, usage: { top_models: [opus] } })?.category).toBe("opus");
   });
 
   it("does not give the Opus tip below 30 events", () => {
@@ -96,8 +96,20 @@ describe("getBudgetTip", () => {
     expect(getBudgetTip({ now, usage: { top_models: [sol, opus] } })).toBeNull();
   });
 
+  it("counts expensive catalog models rather than entire model families", () => {
+    const top_models = [
+      { model: "gpt-6.2-astra", interactions: 20 },
+      { ...sol, interactions: 80 },
+    ];
+    expect(getBudgetTip({ now, usage: { top_models }, budget: { ...knownBudget, raises: [] } })?.usageSummary).toEqual({
+      models: ["gpt"],
+      expensiveShare: 20,
+      raisesThisMonth: 0,
+    });
+  });
+
   it("tips at exactly 20 chat requests and 75 percent in agent mode", () => {
-    expect(getBudgetTip({ now, usage: chat })).toBe("ask-mode");
+    expect(getBudgetTip({ now, usage: chat })?.category).toBe("ask-mode");
   });
 
   it.each([false, undefined])("skips the tip with incomplete chat data (%s)", (known) => {
@@ -118,7 +130,7 @@ describe("getBudgetTip", () => {
   });
 
   it("tips at exactly 80 percent on the last full day before midmonth", () => {
-    expect(getBudgetTip({ now, budget: knownBudget })).toBe("near-limit");
+    expect(getBudgetTip({ now, budget: knownBudget })?.category).toBe("near-limit");
   });
 
   it("does not tip below 80 percent", () => {
@@ -131,7 +143,7 @@ describe("getBudgetTip", () => {
   });
 
   it("uses the length of the current month", () => {
-    expect(getBudgetTip({ now: new Date("2026-02-14T12:00:00Z"), budget: knownBudget })).toBe("near-limit");
+    expect(getBudgetTip({ now: new Date("2026-02-14T12:00:00Z"), budget: knownBudget })?.category).toBe("near-limit");
     expect(getBudgetTip({ now: new Date("2026-02-15T12:00:00Z"), budget: knownBudget })).toBeNull();
   });
 
@@ -149,8 +161,8 @@ describe("getBudgetTip", () => {
 
   it("uses the first matching category in the PRD table", () => {
     const usage = { ...chat, top_models: [opus] };
-    expect(getBudgetTip({ now, daily: activity(), usage, budget: knownBudget })).toBe("more-activity");
-    expect(getBudgetTip({ now, usage, budget: knownBudget })).toBe("opus");
-    expect(getBudgetTip({ now, usage: chat, budget: knownBudget })).toBe("ask-mode");
+    expect(getBudgetTip({ now, daily: activity(), usage, budget: knownBudget })?.category).toBe("more-activity");
+    expect(getBudgetTip({ now, usage, budget: knownBudget })?.category).toBe("opus");
+    expect(getBudgetTip({ now, usage: chat, budget: knownBudget })?.category).toBe("ask-mode");
   });
 });

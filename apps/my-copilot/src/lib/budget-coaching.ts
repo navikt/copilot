@@ -1,8 +1,13 @@
 import type { Budget } from "./budget-raise";
+import type { FeedbackUsageSummary } from "./feedback-details";
+import { modelFamily } from "./model-family";
+import { isExpensiveModel } from "./model-policy";
 import { getOsloDate } from "./model-pricing-helpers";
 import type { DailyCredits, UserMetricsSummary } from "./types";
 
-export type BudgetTip = "more-activity" | "opus" | "ask-mode" | "near-limit";
+type TipCategory = "more-activity" | "opus" | "ask-mode" | "near-limit";
+
+export type BudgetTip = { category: TipCategory; usageSummary?: FeedbackUsageSummary };
 
 interface CoachingInput {
   daily?: readonly ActivityDay[];
@@ -18,7 +23,7 @@ interface CoachingInput {
       | "chat_mode_data_known"
     >
   >;
-  budget?: Pick<Budget, "budgetAmount" | "consumedAmount" | "budgetKnown" | "consumedKnown">;
+  budget?: Pick<Budget, "budgetAmount" | "consumedAmount" | "budgetKnown" | "consumedKnown" | "raises">;
   now: Date;
 }
 
@@ -55,7 +60,7 @@ function hasMoreActivity(daily: readonly ActivityDay[]) {
   );
 }
 
-export function getBudgetTip({ daily, usage, budget, now }: CoachingInput): BudgetTip | null {
+function tipCategory({ daily, usage, budget, now }: CoachingInput): TipCategory | null {
   if (Array.isArray(daily) && hasMoreActivity(daily)) return "more-activity";
 
   const topModel = usage?.top_models?.[0];
@@ -88,4 +93,32 @@ export function getBudgetTip({ daily, usage, budget, now }: CoachingInput): Budg
   }
 
   return null;
+}
+
+export function getBudgetTip(input: CoachingInput): BudgetTip | null {
+  const category = tipCategory(input);
+  if (!category) return null;
+
+  const raises = input.budget?.raises;
+  const usedModels = input.usage?.top_models?.filter(({ interactions }) => interactions > 0);
+  if (!raises || !usedModels?.length) return { category };
+
+  const models = new Set<FeedbackUsageSummary["models"][number]>();
+  let total = 0;
+  let expensive = 0;
+  for (const { model, interactions } of usedModels) {
+    const family = modelFamily(model);
+    models.add(family);
+    total += interactions;
+    if (isExpensiveModel(model)) expensive += interactions;
+  }
+
+  return {
+    category,
+    usageSummary: {
+      models: [...models].sort(),
+      expensiveShare: Math.round((expensive / total) * 10) * 10,
+      raisesThisMonth: raises.filter(({ status }) => status === "applied").length,
+    },
+  };
 }

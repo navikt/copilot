@@ -6,7 +6,7 @@ vi.mock("@/lib/auth", () => ({
 }));
 
 import { getUser, getUserToken } from "@/lib/auth";
-import { POST } from "./route";
+import { GET, POST } from "./route";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -20,6 +20,35 @@ const postReq = (body: unknown, headers: Record<string, string> = {}) =>
     headers: { "Content-Type": "application/json", ...headers },
     body: typeof body === "string" ? body : JSON.stringify(body),
   });
+
+it("reads public article totals and writes a reaction without consulting the session", async () => {
+  const page = "/nyheter/april-2026";
+  const totals = { "thumbs-up": 0, celebration: 0, thinking: 0, heart: 1 };
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json(totals))
+    .mockResolvedValueOnce(Response.json({ ok: true }));
+  vi.stubGlobal("fetch", fetchMock);
+  vi.mocked(getUser).mockClear();
+  vi.mocked(getUserToken).mockClear();
+
+  const res = await GET(new Request(`https://ki-utvikling.nav.no/api/feedback?${new URLSearchParams({ page })}`));
+  expect(await res.json()).toEqual(totals);
+  expect(res.headers.get("Cache-Control")).toBe("no-store");
+  expect((await POST(postReq({ page, item: "reaction:heart", useful: true }))).status).toBe(200);
+  expect(getUser).not.toHaveBeenCalled();
+  expect(getUserToken).not.toHaveBeenCalled();
+  expect(fetchMock).toHaveBeenNthCalledWith(
+    1,
+    `http://copilot-api/api/v1/feedback?${new URLSearchParams({ page })}`,
+    expect.objectContaining({ headers: { "Content-Type": "application/json" } })
+  );
+  expect(fetchMock).toHaveBeenNthCalledWith(
+    2,
+    "http://copilot-api/api/v1/feedback",
+    expect.objectContaining({ method: "POST", headers: { "Content-Type": "application/json" } })
+  );
+});
 
 describe("POST /api/feedback", () => {
   it("forwards with OBO token when logged in", async () => {
@@ -105,7 +134,7 @@ describe("POST /api/feedback", () => {
     vi.mocked(getUser).mockClear();
 
     let pulls = 0;
-    const chunk = new Uint8Array(400).fill(97); // 'a'
+    const chunk = new Uint8Array(4096).fill(97); // 'a'
     const stream = new ReadableStream<Uint8Array>({
       pull(controller) {
         pulls++;

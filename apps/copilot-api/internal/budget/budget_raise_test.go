@@ -3,11 +3,15 @@ package budget
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -20,6 +24,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	bqstore "github.com/navikt/copilot/apps/copilot-api/internal/bigquery"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -85,6 +90,9 @@ type fakeGitHub struct {
 	lists         int
 	writes        []string // "POST" / "PATCH id"
 	failNext      int      // status for the next write, 0 = ok
+	defaultUSD    int
+	consumed      json.RawMessage
+	editList      func(*ghUserBudgets)
 	nextID        int
 	nextPage      bool            // list claims another page
 	dropPOST      bool            // create, then drop the connection
@@ -120,16 +128,27 @@ func (f *fakeGitHub) handler() http.Handler {
 				w.WriteHeader(http.StatusBadGateway)
 				return
 			}
-			eff := &effectiveBudget{BudgetAmount: new(800.0)}
+			shared := ghBudget{ID: "shared", BudgetScope: "multi_user_customer", BudgetType: "BundlePricing", SKU: "ai_credits", Amount: float64(f.defaultUSD)}
+			billed := shared
 			for _, b := range f.budgets[u] {
-				eff = &effectiveBudget{ID: b.ID, BudgetAmount: new(b.Amount)}
+				billed = b
 			}
+			amount, _ := json.Marshal(billed.Amount)
+			consumed := f.consumed
+			if consumed == nil {
+				consumed = amount
+			}
+			eff := &ghEffectiveBudget{ID: billed.ID, BudgetAmount: amount, ConsumedAmount: consumed}
 			budgets := f.budgets[u]
 			if len(budgets) > 0 && f.hideLists > 0 {
 				f.hideLists--
 				budgets = nil
 			}
-			_ = json.NewEncoder(w).Encode(ghUserBudgets{Budgets: budgets, Effective: eff, HasNextPage: f.nextPage})
+			out := ghUserBudgets{User: u, Budgets: append([]ghBudget{shared}, budgets...), Effective: eff, HasNextPage: new(f.nextPage)}
+			if f.editList != nil {
+				f.editList(&out)
+			}
+			_ = json.NewEncoder(w).Encode(out)
 		case r.Method == http.MethodPost && r.URL.Path == base:
 			if f.postWait != nil {
 				f.mu.Unlock()
@@ -247,10 +266,15 @@ type budgetEnv struct {
 
 func newBudgetEnv(t *testing.T, dsn string) *budgetEnv {
 	t.Helper()
-	gh := &fakeGitHub{budgets: map[string][]ghBudget{}}
+	policy, err := loadRaisePolicy()
+	if err != nil {
+		t.Fatal(err)
+	}
+	gh := &fakeGitHub{budgets: map[string][]ghBudget{}, defaultUSD: 150}
 	srv := httptest.NewServer(gh.handler())
 	t.Cleanup(srv.Close)
 	h, err := newBudgetRaiseHandlers(&config.Config{BudgetDatabaseURL: dsn, BudgetWrites: "on", BudgetDefaultUSD: 150, BudgetTimeZone: "Europe/Oslo", BudgetRaisesOpen: true},
+		policy,
 		&budgetWriter{httpClient: srv.Client(), baseURL: srv.URL, enterprise: "nav", budgetType: "BundlePricing", token: func(context.Context) (string, error) { return "test-token", nil }},
 		fakeSeats{})
 	if err != nil {
@@ -291,7 +315,11 @@ func (e *budgetEnv) profile(login string) {
 }
 
 func (e *budgetEnv) raise(login, key string) (int, map[string]any) {
-	return e.do("POST", "/api/v1/copilot/budget/raises", login, key, `{"category":"koding","expectedValue":"spare_tid","freeText":"HEMMELIG-TEKST"}`)
+	return e.raiseAmount(login, key, 150)
+}
+
+func (e *budgetEnv) raiseAmount(login, key string, amount int) (int, map[string]any) {
+	return e.do("POST", "/api/v1/copilot/budget/raises", login, key, fmt.Sprintf(`{"amountUsd":%d,"category":"koding","expectedValue":"spare_tid","freeText":"HEMMELIG-TEKST"}`, amount))
 }
 
 func (e *budgetEnv) count(sql string, args ...any) int {
@@ -363,6 +391,327 @@ func TestBudgetRaiseFlow(t *testing.T) {
 	}
 }
 
+func TestBudgetRaiseConfiguredAmount(t *testing.T) {
+	t.Setenv("BUDGET_RAISE_AMOUNTS_USD", "200,300")
+	e := newBudgetEnv(t, openBudgetTestDB(t))
+	e.profile("ola")
+	if code, out := e.raiseAmount("ola", "k1", 150); code != 400 || !strings.HasSuffix(fmt.Sprint(out["type"]), "/invalid_amount") {
+		t.Fatalf("unlisted amount: %d %v", code, out)
+	}
+	if code, out := e.do("GET", "/api/v1/copilot/budget/options", "ola", "", ""); code != 200 || fmt.Sprint(out["allowedAmountsUsd"]) != "[200 300]" || out["stepUsd"] != float64(200) || out["capUsd"] != float64(750) {
+		t.Fatalf("options: %d %v", code, out)
+	}
+	if code, out := e.raiseAmount("ola", "k2", 200); code != 201 || out["budgetUsd"] != float64(350) {
+		t.Fatalf("configured amount: %d %v", code, out)
+	}
+}
+
+func TestBudgetRaiseDisplayName(t *testing.T) {
+	e := newBudgetEnv(t, openBudgetTestDB(t))
+	e.profile("ola")
+	t.Setenv(auth.AdminGroupEnv, "admins")
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jwks := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		publicKey := auth.JWK{Kid: "test", Kty: "RSA", Use: "sig",
+			N: base64.RawURLEncoding.EncodeToString(key.N.Bytes()),
+			E: base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes()),
+		}
+		respondJSON(w, auth.JWKS{Keys: []auth.JWK{publicKey}}, http.StatusOK)
+	}))
+	t.Cleanup(jwks.Close)
+	handler := auth.Middleware(auth.Config{
+		AzureIssuer: "test-issuer", AzureClientID: "copilot-api", AzureJWKSURI: jwks.URL,
+		PreAuthorizedApps: `[{"clientId":"my-copilot"}]`,
+	})(e.router)
+	const navIdent = "Z123456"
+	const validBody = `"amountUsd":150,"category":"koding","expectedValue":"spare_tid"`
+	t.Setenv("DEV_USER_EMAIL", "local@nav.no")
+	localHandler := auth.Middleware(auth.Config{Environment: "local"})(e.router)
+	for _, tc := range []struct {
+		name, claim, extraBody, tokenType, want, login string
+		local, rolesOnly                               bool
+	}{
+		{name: "token name", claim: "  Ola Test  ", want: "Ola Test"},
+		{name: "ignore supplied name", claim: "Ola Test", extraBody: `,"displayName":"Body Name"`, want: "Ola Test"},
+		{name: "no NAVident fallback"},
+		{name: "no app name", claim: "App Name", tokenType: "app"},
+		{name: "no local name", login: "local", local: true},
+		{name: "no roles-only app name", login: "roles-app", claim: "App Name", rolesOnly: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			login := tc.login
+			if login == "" {
+				login = "ola"
+			} else {
+				e.profile(login)
+			}
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/copilot/budget/raises", strings.NewReader("{"+validBody+tc.extraBody+"}"))
+			requestHandler := handler
+			if tc.local {
+				requestHandler = localHandler
+			} else {
+				claims := jwt.MapClaims{
+					"iss": "test-issuer", "aud": "copilot-api", "azp": "my-copilot",
+					"exp": time.Now().Add(time.Minute).Unix(), "email": login + "@nav.no",
+					"name": tc.claim, "NAVident": navIdent, "idtyp": tc.tokenType,
+				}
+				if tc.rolesOnly {
+					claims["roles"] = []string{"Budget.Write"}
+				} else if tc.tokenType == "" {
+					claims["scp"] = "access_as_user"
+				}
+				token := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
+				token.Header["kid"] = "test"
+				signed, err := token.SignedString(key)
+				if err != nil {
+					t.Fatal("could not sign test token")
+				}
+				req.Header.Set("Authorization", "Bearer "+signed)
+			}
+			req.Header.Set("Idempotency-Key", tc.name)
+			req.Header.Set("X-Display-Name", "Header Name")
+			rec := httptest.NewRecorder()
+			requestHandler.ServeHTTP(rec, req)
+			if rec.Code != http.StatusCreated || strings.Contains(rec.Body.String(), "displayName") {
+				t.Fatalf("self-service raise returned %d or exposed displayName", rec.Code)
+			}
+			if n := e.count(`SELECT count(*) FROM budget_raises r WHERE idempotency_key = $1 AND github_login = $4
+				AND display_name IS NOT DISTINCT FROM NULLIF($2, '')
+				AND NOT EXISTS (SELECT 1 FROM jsonb_each_text(to_jsonb(r)) WHERE value = $3)`, tc.name, tc.want, navIdent, login); n != 1 {
+				t.Fatal("raise row did not match the expected login and nullable name, or stored NAVident")
+			}
+		})
+	}
+	rec := e.get("/api/v1/admin/budget/raises?month=2026-12", "admin", "admins")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"githubLogin":"ola","displayName":"Ola Test"`) ||
+		!strings.Contains(rec.Body.String(), `"githubLogin":"ola","displayName":null`) {
+		t.Fatal("admin raises should include both stored and null display names")
+	}
+}
+
+func TestBudgetRaiseLegacyAmount(t *testing.T) {
+	t.Setenv("BUDGET_RAISE_AMOUNTS_USD", "200,300")
+	e := newBudgetEnv(t, openBudgetTestDB(t))
+	e.profile("ola")
+	const path = "/api/v1/copilot/budget/raises"
+	for _, amount := range []string{"null", "0", "150", `"200"`, "200.5"} {
+		body := `{"category":"koding","expectedValue":"spare_tid","amountUsd":` + amount + `}`
+		if code, out := e.do("POST", path, "ola", "legacy", body); code != 400 {
+			t.Fatalf("explicit %s: %d %v, want 400", amount, code, out)
+		}
+	}
+	const legacy = `{"category":"koding","expectedValue":"spare_tid"}`
+	e.gh.defaultUSD = 250
+	e.gh.consumed = json.RawMessage(`50`)
+	if code, out := e.do("POST", path, "ola", "legacy", legacy); code != 409 || !strings.HasSuffix(fmt.Sprint(out["type"]), "/remaining_too_high") {
+		t.Fatalf("legacy request must obey the remaining budget check: %d %v", code, out)
+	}
+	e.gh.consumed = nil
+	if code, out := e.do("POST", path, "ola", "legacy", legacy); code != 201 || out["budgetUsd"] != float64(450) {
+		t.Fatalf("legacy request must use the configured 200 USD step: %d %v", code, out)
+	}
+	if code, out := e.raiseAmount("ola", "legacy", 200); code != 200 || out["replayed"] != true {
+		t.Fatalf("explicit step should replay the legacy request: %d %v", code, out)
+	}
+}
+
+func TestBudgetRaiseRemainingThreshold(t *testing.T) {
+	e := newBudgetEnv(t, openBudgetTestDB(t))
+	e.gh.defaultUSD = 450
+	for _, amount := range []int{150, 300} {
+		for _, tt := range []struct {
+			name     string
+			consumed string
+			want     int
+		}{
+			{"below", fmt.Sprintf("%d.01", 450-amount), 201},
+			{"equal", fmt.Sprint(450 - amount), 409},
+			{"above", fmt.Sprintf("%d.99", 449-amount), 409},
+			{"negative", "450.01", 201},
+		} {
+			t.Run(fmt.Sprintf("%d/%s", amount, tt.name), func(t *testing.T) {
+				login := fmt.Sprintf("u%d-%s", amount, tt.name)
+				e.profile(login)
+				e.gh.consumed = json.RawMessage(tt.consumed)
+				code, out := e.raiseAmount(login, "k1", amount)
+				if code != tt.want || (code == 409 && !strings.HasSuffix(fmt.Sprint(out["type"]), "/remaining_too_high")) ||
+					(code == 201 && (out["budgetUsd"] != float64(450+amount) || e.count("SELECT count(*) FROM budget_raises WHERE github_login = $1 AND amount_usd = $2", login, amount) != 1)) {
+					t.Fatalf("consumed %s: %d %v, want %d", tt.consumed, code, out, tt.want)
+				}
+			})
+		}
+	}
+}
+
+func TestBudgetRaiseFractionalConsumption(t *testing.T) {
+	e := newBudgetEnv(t, openBudgetTestDB(t))
+	for _, tt := range []struct {
+		name       string
+		budgetUSD  int
+		consumed   string
+		remaining  int64
+		wantStatus int
+	}{
+		{"fractional", 300, "123.4567", 17654, 201},
+		{"quoted-fractional", 300, `"123.4567"`, 17654, 201},
+		{"below", 450, "150.001", 29999, 201},
+		{"equal", 450, "150.00", 30000, 409},
+		{"equal-trailing-zero", 450, "150.000", 30000, 409},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			e.profile(tt.name)
+			e.gh.defaultUSD = tt.budgetUSD
+			e.gh.consumed = json.RawMessage(tt.consumed)
+			e.gh.editList = func(l *ghUserBudgets) { l.Budgets[0].Consumed = l.Effective.ConsumedAmount }
+			got := e.h.eligibility(t.Context(), tt.name, e.h.budgetMonth())
+			if got.Reason != "" || got.BudgetUSD != tt.budgetUSD || got.RemainingCents != tt.remaining {
+				t.Errorf("eligibility = %+v, want budget %d and %d cents remaining", got, tt.budgetUSD, tt.remaining)
+			}
+			code, out := e.raiseAmount(tt.name, "k1", 300)
+			if code != tt.wantStatus || (code == 409 && !strings.HasSuffix(fmt.Sprint(out["type"]), "/remaining_too_high")) ||
+				(code == 201 && out["budgetUsd"] != float64(tt.budgetUSD+300)) {
+				t.Errorf("raise: %d %v, want %d", code, out, tt.wantStatus)
+			}
+		})
+	}
+}
+
+func TestBillingCentsOverflow(t *testing.T) {
+	if cents, ok := billingCents(json.RawMessage(`92233720368547758.070`), true); !ok || cents != 9223372036854775807 {
+		t.Errorf("max int64 cents: got (%d, %t), want (9223372036854775807, true)", cents, ok)
+	}
+	if cents, ok := billingCents(json.RawMessage(`92233720368547758.071`), true); ok {
+		t.Errorf("rounding past max int64: got %d cents, want refusal", cents)
+	}
+}
+
+func TestBudgetRaiseFullAmountMustFitCeiling(t *testing.T) {
+	e := newBudgetEnv(t, openBudgetTestDB(t))
+	e.gh.defaultUSD = 600
+	e.profile("ola")
+	if code, out := e.raiseAmount("ola", "k1", 300); code != 409 || !strings.HasSuffix(fmt.Sprint(out["type"]), "/cap_reached") || len(e.gh.writes) != 0 {
+		t.Fatalf("crossing cap: %d %v; writes %v", code, out, e.gh.writes)
+	}
+	if code, out := e.raiseAmount("ola", "k2", 150); code != 201 || out["budgetUsd"] != float64(750) {
+		t.Fatalf("exact fit: %d %v", code, out)
+	}
+}
+
+func TestBudgetRaiseRefusesUnverifiedBilling(t *testing.T) {
+	e := newBudgetEnv(t, openBudgetTestDB(t))
+	e.profile("ola")
+	e.gh.defaultUSD = 100
+	for _, tt := range []struct {
+		name string
+		edit func(*ghUserBudgets)
+	}{
+		{name: "no effective budget", edit: func(l *ghUserBudgets) { l.Effective = nil }},
+		{name: "missing consumption", edit: func(l *ghUserBudgets) { l.Effective.ConsumedAmount = nil }},
+		{name: "unparseable consumption", edit: func(l *ghUserBudgets) { l.Effective.ConsumedAmount = json.RawMessage(`"unknown"`) }},
+		{name: "negative consumption", edit: func(l *ghUserBudgets) { l.Effective.ConsumedAmount = json.RawMessage(`-0.001`) }},
+		{name: "quoted negative consumption", edit: func(l *ghUserBudgets) { l.Effective.ConsumedAmount = json.RawMessage(`"-0.001"`) }},
+		{name: "missing limit", edit: func(l *ghUserBudgets) { l.Effective.BudgetAmount = nil }},
+		{name: "different login", edit: func(l *ghUserBudgets) { l.User = "kari" }},
+		{name: "conflicting limit", edit: func(l *ghUserBudgets) { l.Effective.BudgetAmount = json.RawMessage(`99`) }},
+		{name: "conflicting consumption", edit: func(l *ghUserBudgets) { l.Budgets[0].Consumed = json.RawMessage(`99`) }},
+		{name: "incomplete list", edit: func(l *ghUserBudgets) { l.HasNextPage = nil }},
+		{name: "next page", edit: func(l *ghUserBudgets) { l.HasNextPage = new(true) }},
+		{name: "ambiguous ID", edit: func(l *ghUserBudgets) { l.Budgets = append(l.Budgets, l.Budgets[0]) }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			e.gh.editList = tt.edit
+			if code, out := e.raise("ola", "k1"); code != 409 || !strings.HasSuffix(fmt.Sprint(out["type"]), "/billing_unverified") || len(e.gh.writes) != 0 {
+				t.Fatalf("unverified read: %d %v; writes %v", code, out, e.gh.writes)
+			}
+		})
+	}
+	e.gh.editList = nil
+	e.h.afterList = func() { e.h.now = func() time.Time { return time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC) } }
+	if code, out := e.raise("ola", "k1"); code != 409 || !strings.HasSuffix(fmt.Sprint(out["type"]), "/billing_unverified") || len(e.gh.writes) != 0 {
+		t.Fatalf("month rolled over: %d %v; writes %v", code, out, e.gh.writes)
+	}
+}
+
+func TestBudgetRaiseSameKeyRejectsDifferentAmount(t *testing.T) {
+	e := newBudgetEnv(t, openBudgetTestDB(t))
+	e.profile("ola")
+	if code, out := e.raiseAmount("ola", "same", 300); code != 201 || out["budgetUsd"] != float64(450) {
+		t.Fatalf("initial raise: %d %v", code, out)
+	}
+	lists := e.gh.lists
+	if code, out := e.raiseAmount("ola", "same", 150); code != 409 || !strings.HasSuffix(fmt.Sprint(out["type"]), "/idempotency_conflict") {
+		t.Fatalf("same key with different amount: %d %v", code, out)
+	}
+	if code, out := e.raiseAmount("ola", "same", 300); code != 200 || out["replayed"] != true || e.gh.lists != lists || len(e.gh.writes) != 1 {
+		t.Fatalf("replay: %d %v; lists %d, writes %v", code, out, e.gh.lists, e.gh.writes)
+	}
+}
+
+func TestBudgetRaiseRefusesExpiredEffectiveBudget(t *testing.T) {
+	e := newBudgetEnv(t, openBudgetTestDB(t))
+	e.profile("ola")
+	for _, edit := range []func(*ghUserBudgets){
+		func(l *ghUserBudgets) { l.Budgets[0].ExpiresAt = "2026-11-30" },
+		func(l *ghUserBudgets) { l.Effective.ExpiresAt = "2026-11-30T22:59:59Z" },
+	} {
+		e.gh.editList = edit
+		if code, out := e.raise("ola", "expired"); code != 409 || !strings.HasSuffix(fmt.Sprint(out["type"]), "/billing_unverified") {
+			t.Fatalf("expired effective budget: %d %v", code, out)
+		}
+		if len(e.gh.writes) != 0 || e.count("SELECT count(*) FROM budget_raises") != 0 {
+			t.Fatal("an expired effective budget must not be reserved or written")
+		}
+	}
+}
+
+func TestBudgetRaiseRejectsWrongLoginOnReadBack(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		edit     func(*ghUserBudgets)
+		lostPOST bool
+		want     int
+	}{
+		{"response", func(l *ghUserBudgets) { l.User = "kari" }, false, 502},
+		{"entry", func(l *ghUserBudgets) { l.Budgets[1].User = "kari" }, false, 502},
+		{"recovery after lost response", func(l *ghUserBudgets) { l.Budgets[1].User = "kari" }, true, 502},
+		{"case insensitive", func(l *ghUserBudgets) { l.User, l.Budgets[1].User = "OLA", "oLa" }, false, 201},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			e := newBudgetEnv(t, openBudgetTestDB(t))
+			e.profile("ola")
+			e.gh.dropPOST = test.lostPOST
+			e.gh.editList = func(l *ghUserBudgets) {
+				if len(l.Budgets) > 1 {
+					test.edit(l)
+				}
+			}
+			code, out := e.raise("ola", "read-back")
+			if test.want == 201 {
+				if code != test.want || out["raise"].(map[string]any)["status"] != "applied" {
+					t.Fatalf("case-insensitive login: %d %v", code, out)
+				}
+				return
+			}
+			if code != test.want || out["raise"].(map[string]any)["status"] != "pending" || out["detail"] != "GitHub budget list login does not match the requested user" {
+				t.Fatalf("wrong login read-back: %d %v", code, out)
+			}
+			if test.lostPOST && e.count("SELECT count(*) FROM budget_github") != 0 {
+				t.Fatal("recovery must not adopt a budget returned for another login")
+			}
+		})
+	}
+}
+
+func TestBudgetRaiseInvalidPolicyAtStartup(t *testing.T) {
+	t.Setenv("BUDGET_RAISE_AMOUNTS_USD", "150,150")
+	if h, err := NewBudgetRaiseHandlersFromConfig(&config.Config{BudgetTimeZone: "Europe/Oslo"}, nil, nil); h != nil || !errors.Is(err, ErrInvalidRaisePolicy) {
+		t.Fatalf("started with duplicate amounts: handlers present %t, error %v", h != nil, err)
+	}
+}
+
 func TestBudgetHistoryUsesOnBehalfOfIdentity(t *testing.T) {
 	e := newBudgetEnv(t, openBudgetTestDB(t))
 	for _, login := range []string{"ola", "kari"} {
@@ -414,7 +763,7 @@ func TestBudgetReadRoutesByIdentity(t *testing.T) {
 		if got := r.URL.Query().Get("user"); got != "ola" {
 			t.Errorf("billing user = %q, want ola", got)
 		}
-		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"effective_budget":{"budget_amount":300,"consumed_amount":50}}`))}, nil
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"user":"OLA","effective_budget":{"budget_amount":300,"consumed_amount":50}}`))}, nil
 	})}}
 	h := NewBudgetHandlers(client, nil)
 	h.SetRaises(e.h)
@@ -445,8 +794,8 @@ func TestBudgetReadRoutesByIdentity(t *testing.T) {
 				if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || rec.Code != http.StatusOK || len(out.Raises) != tt.count {
 					t.Fatalf("expected %d raises, got %d %s (%v)", tt.count, rec.Code, rec.Body, err)
 				}
-				if tt.path == summaryPath && (out.RaisesLeft == nil || *out.RaisesLeft != 1) {
-					t.Errorf("wanted one raise left, got %s", rec.Body)
+				if tt.path == summaryPath && out.RaisesLeft != nil {
+					t.Errorf("wanted unknown capacity while a raise is pending, got %s", rec.Body)
 				}
 				allowed := []string{"createdAt", "month", "amountUsd", "category", "status", "adminOverride"}
 				for _, raise := range out.Raises {
@@ -469,14 +818,14 @@ func TestBudgetReadRoutesByIdentity(t *testing.T) {
 }
 
 func TestBudgetGetAndPostAgreeOnRaisesLeft(t *testing.T) {
-	for _, tt := range []struct{ defaultUSD, before, after int }{{650, 1, 0}, {500, 2, 1}} {
+	for _, tt := range []struct{ defaultUSD, before, after int }{{600, 1, 0}, {450, 2, 1}} {
 		t.Run(fmt.Sprint(tt.defaultUSD), func(t *testing.T) {
 			e := newBudgetEnv(t, openBudgetTestDB(t))
-			e.h.defaultUSD = tt.defaultUSD
+			e.gh.defaultUSD = tt.defaultUSD
 			e.profile("ola")
 			client := NewBudgetClient(staticToken("test-token"), "nav")
 			client.httpClient = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
-				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"effective_budget":{}}`))}, nil
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"user":"OLA","effective_budget":{}}`))}, nil
 			})}
 			h := NewBudgetHandlers(client, nil)
 			h.SetRaises(e.h)
@@ -500,24 +849,7 @@ func TestBudgetGetAndPostAgreeOnRaisesLeft(t *testing.T) {
 	}
 }
 
-func TestMonthRaisesKeepsHistoryWhenCountFails(t *testing.T) {
-	e := newBudgetEnv(t, openBudgetTestDB(t))
-	e.exec(`INSERT INTO budget_raises (github_login, idempotency_key, month, amount_usd, category, team_id, expected_value, status)
-		VALUES ('ola', 'k1', '2026-12-01', 150, 'koding', 'team-b', 'spare_tid', 'applied')`)
-	// The history can read applied rows, but the count's other status literals are invalid for this enum.
-	e.exec(`ALTER TABLE budget_raises RENAME TO test_raises;
-		CREATE TYPE test_raise_status AS ENUM ('applied');
-		CREATE VIEW budget_raises AS SELECT id, created_at, month, github_login, amount_usd, budget_set_usd, category,
-			team_id, expected_value, free_text, admin_override, status::test_raise_status AS status
-		FROM test_raises`)
-	month := time.Date(2026, 12, 1, 0, 0, 0, 0, e.h.loc)
-	raises, left, err := e.h.monthRaises(t.Context(), "ola", month)
-	if err != nil || left != nil || len(raises) != 1 || raises[0].Status != "applied" {
-		t.Fatalf("got raises %v, raisesLeft %v, error %v; want one applied raise and an unknown count", raises, left, err)
-	}
-}
-
-func TestMonthRaisesLeavesCountUnknownWhenIneligible(t *testing.T) {
+func TestMonthRaisesKeepsHistoryWhenIneligible(t *testing.T) {
 	e := newBudgetEnv(t, openBudgetTestDB(t))
 	e.exec(`INSERT INTO budget_raises (github_login, idempotency_key, month, amount_usd, category, team_id, expected_value, status)
 		VALUES ('ola', 'k1', '2026-12-01', 150, 'koding', 'team-b', 'spare_tid', 'applied')`)
@@ -538,7 +870,7 @@ func TestMonthRaisesLeavesCountUnknownWhenIneligible(t *testing.T) {
 			e.gh.budgets["ola"] = tt.budgets
 			e.gh.mu.Unlock()
 			raises, left, err := e.h.monthRaises(t.Context(), "ola", e.h.budgetMonth())
-			if err != nil || left != nil || len(raises) != 1 {
+			if err != nil || left.Reason == "" || len(raises) != 1 {
 				t.Fatalf("want history and unknown count, got %v, %v, %v", raises, left, err)
 			}
 		})
@@ -589,8 +921,8 @@ func TestBudgetRaiseGitHubFailureIsVisible(t *testing.T) {
 	if n := e.count("SELECT count(*) FROM budget_audit WHERE github_status = 422"); n != 1 {
 		t.Errorf("audit of failed call: %d", n)
 	}
-	// failed counts toward the cap (F7), so the next raise sets 150 + 2 × 150.
-	if code, out = e.raise("ola", "k2"); code != 201 || out["budgetUsd"] != float64(450) {
+	// A failed attempt is recorded but does not add money.
+	if code, out = e.raise("ola", "k2"); code != 201 || out["budgetUsd"] != float64(300) {
 		t.Fatalf("raise after failure: %d %v", code, out)
 	}
 }
@@ -645,23 +977,31 @@ func TestBudgetRaiseTrustBoundaries(t *testing.T) {
 	e := newBudgetEnv(t, dsn)
 	e.profile("ola")
 
-	// Amounts never from the client.
-	if code, _ := e.do("POST", "/api/v1/copilot/budget/raises", "ola", "k1", `{"category":"koding","expectedValue":"spare_tid","amount":5000}`); code != 400 {
+	// Only amountUsd is accepted; remaining always comes from GitHub.
+	if code, _ := e.do("POST", "/api/v1/copilot/budget/raises", "ola", "k1", `{"amountUsd":150,"category":"koding","expectedValue":"spare_tid","remainingCents":0}`); code != 400 {
 		t.Errorf("client amount: %d", code)
 	}
+	for _, body := range []string{
+		`{"amountUsd":150.5,"category":"koding","expectedValue":"spare_tid"}`,
+		`{"amountUsd":"150","category":"koding","expectedValue":"spare_tid"}`,
+	} {
+		if code, _ := e.do("POST", "/api/v1/copilot/budget/raises", "ola", "invalid-amount", body); code != 400 {
+			t.Errorf("invalid amount body %s: %d", body, code)
+		}
+	}
 	// Identity never from body or query.
-	if code, _ := e.do("POST", "/api/v1/copilot/budget/raises?user=kari", "ola", "k2", `{"category":"koding","expectedValue":"spare_tid","githubLogin":"kari"}`); code != 400 {
+	if code, _ := e.do("POST", "/api/v1/copilot/budget/raises?user=kari", "ola", "k2", `{"amountUsd":150,"category":"koding","expectedValue":"spare_tid","githubLogin":"kari"}`); code != 400 {
 		t.Errorf("login in body: %d", code)
 	}
-	if code, _ := e.do("POST", "/api/v1/copilot/budget/raises?user=kari", "ola", "k3", `{"category":"koding","expectedValue":"spare_tid"}`); code != 201 || len(e.gh.budgets["kari"]) != 0 {
+	if code, _ := e.do("POST", "/api/v1/copilot/budget/raises?user=kari", "ola", "k3", `{"amountUsd":150,"category":"koding","expectedValue":"spare_tid"}`); code != 201 || len(e.gh.budgets["kari"]) != 0 {
 		t.Errorf("query user must be ignored: %d %v", code, e.gh.budgets)
 	}
 	// Missing idempotency key, unknown category, unknown team, long free text.
 	for _, c := range []struct{ key, body string }{
-		{"", `{"category":"koding","expectedValue":"spare_tid"}`},
-		{"k4", `{"category":"x","expectedValue":"spare_tid"}`},
-		{"k4b", `{"category":"koding","expectedValue":"spare_tid","teamId":"nope"}`},
-		{"k5", `{"category":"koding","expectedValue":"spare_tid","freeText":"` + strings.Repeat("ø", 501) + `"}`},
+		{"", `{"amountUsd":150,"category":"koding","expectedValue":"spare_tid"}`},
+		{"k4", `{"amountUsd":150,"category":"x","expectedValue":"spare_tid"}`},
+		{"k4b", `{"amountUsd":150,"category":"koding","expectedValue":"spare_tid","teamId":"nope"}`},
+		{"k5", `{"amountUsd":150,"category":"koding","expectedValue":"spare_tid","freeText":"` + strings.Repeat("ø", 501) + `"}`},
 	} {
 		if code, _ := e.do("POST", "/api/v1/copilot/budget/raises", "ola", c.key, c.body); code != 400 {
 			t.Errorf("%s: %d", c.body[:30], code)
@@ -700,7 +1040,7 @@ func TestBudgetRaiseTrustBoundaries(t *testing.T) {
 	// Control characters in free text: 400, not a database error.
 	e.h.limiter = &loginLimiter{per: 1000, window: time.Minute, seen: map[string]*loginWindow{}}
 	for _, ft := range []string{`a\u0000b`, `a\u0007b`} {
-		if code, _ := e.do("POST", "/api/v1/copilot/budget/raises", "ola", "kz"+ft, `{"category":"koding","expectedValue":"spare_tid","freeText":"`+ft+`"}`); code != 400 {
+		if code, _ := e.do("POST", "/api/v1/copilot/budget/raises", "ola", "kz"+ft, `{"amountUsd":150,"category":"koding","expectedValue":"spare_tid","freeText":"`+ft+`"}`); code != 400 {
 			t.Errorf("free text %q: %d", ft, code)
 		}
 	}
@@ -790,7 +1130,7 @@ func TestBudgetRaiseOrphanReplaced(t *testing.T) {
 		t.Fatal(code)
 	}
 	e.gh.budgets["ola"] = nil // an admin deleted our budget in GitHub
-	if code, out := e.raise("ola", "k2"); code != 201 || out["budgetUsd"] != float64(450) {
+	if code, out := e.raise("ola", "k2"); code != 201 || out["budgetUsd"] != float64(300) {
 		t.Fatalf("raise after our budget vanished: %d %v", code, out)
 	}
 	if code, out := e.raise("ola", "k3"); code != 201 {
@@ -809,7 +1149,7 @@ func TestBudgetRaiseClientDisconnectStillRecorded(t *testing.T) {
 	e.profile("ola")
 	e.gh.postWait = make(chan struct{})
 	ctx, cancel := context.WithCancel(context.Background())
-	req := httptest.NewRequest("POST", "/api/v1/copilot/budget/raises", strings.NewReader(`{"category":"koding","expectedValue":"spare_tid"}`))
+	req := httptest.NewRequest("POST", "/api/v1/copilot/budget/raises", strings.NewReader(`{"amountUsd":150,"category":"koding","expectedValue":"spare_tid"}`))
 	req.Header.Set("Idempotency-Key", "k1")
 	req = req.WithContext(context.WithValue(ctx, auth.UserContextKey, &auth.User{Email: "ola@nav.no"}))
 	done := make(chan struct{})
@@ -865,7 +1205,7 @@ func TestBudgetRaisePendingRows(t *testing.T) {
 	if got := strings.Join(e.gh.writes, ","); got != "PATCH lost" {
 		t.Errorf("writes: %s", got)
 	}
-	if n := e.count("SELECT count(*) FROM budget_raises WHERE idempotency_key = 'fresh' AND status = 'applied'"); n != 1 {
+	if n := e.count("SELECT count(*) FROM budget_raises WHERE idempotency_key = 'fresh' AND status = 'failed'"); n != 1 {
 		t.Errorf("stale row reconciled: %d", n)
 	}
 }
@@ -883,7 +1223,7 @@ func TestBudgetRaiseListGuards(t *testing.T) {
 	e := newBudgetEnv(t, openBudgetTestDB(t))
 	e.profile("ola")
 	e.gh.nextPage = true
-	if code, _ := e.raise("ola", "k1"); code != 502 {
+	if code, _ := e.raise("ola", "k1"); code != 409 {
 		t.Errorf("multi-page list: %d", code)
 	}
 	e.gh.nextPage = false
@@ -900,22 +1240,15 @@ func TestBudgetRaiseListGuards(t *testing.T) {
 	}
 }
 
-func TestBudgetRaiseClampAndDryRunWithoutKey(t *testing.T) {
+func TestBudgetRaiseDryRunWithoutBillingRead(t *testing.T) {
 	e := newBudgetEnv(t, openBudgetTestDB(t))
-	e.profile("ola")
-	e.h.defaultUSD = 200
-	var got []any
-	for i := range 4 {
-		_, out := e.raise("ola", fmt.Sprint("k", i))
-		got = append(got, out["budgetUsd"])
-	}
-	if fmt.Sprint(got) != "[350 500 650 750]" {
-		t.Errorf("clamp to the ceiling: %v", got)
-	}
 	e.h.writer, e.h.mode = nil, "dry_run"
 	e.profile("kari")
-	if code, out := e.raise("kari", "d1"); code != 201 || out["dryRun"] != true {
-		t.Errorf("dry run without write key: %d %v", code, out)
+	if code, out := e.raise("kari", "d1"); code != 409 || !strings.HasSuffix(out["type"].(string), "billing_unverified") {
+		t.Fatalf("dry run without a billing read: %d %v", code, out)
+	}
+	if e.count("SELECT count(*) FROM budget_audit WHERE dry_run AND reason = 'billing_unverified'") != 1 || e.count("SELECT count(*) FROM budget_raises") != 0 || len(e.gh.writes) != 0 {
+		t.Fatal("unverified dry run must audit without reserving or writing")
 	}
 }
 
@@ -939,7 +1272,7 @@ func TestBudgetStoreHangingPostgres(t *testing.T) {
 			held = append(held, c)
 		}
 	}()
-	h, err := newBudgetRaiseHandlers(&config.Config{BudgetDatabaseURL: "postgres://x:y@" + ln.Addr().String() + "/db?sslmode=disable", BudgetTimeZone: "Europe/Oslo"}, nil, nil)
+	h, err := newBudgetRaiseHandlers(&config.Config{BudgetDatabaseURL: "postgres://x:y@" + ln.Addr().String() + "/db?sslmode=disable", BudgetTimeZone: "Europe/Oslo"}, raisePolicy{}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -970,7 +1303,7 @@ func TestBudgetWriteBudgetTypeDefault(t *testing.T) {
 // lock and the pending-row check must still give one step per raise.
 func TestBudgetRaiseAcrossReplicas(t *testing.T) {
 	e := newBudgetEnv(t, openBudgetTestDB(t))
-	h2, err := newBudgetRaiseHandlers(&config.Config{BudgetDatabaseURL: e.dsn, BudgetWrites: "on", BudgetDefaultUSD: 150, BudgetTimeZone: "Europe/Oslo", BudgetRaisesOpen: true}, e.h.writer, fakeSeats{})
+	h2, err := newBudgetRaiseHandlers(&config.Config{BudgetDatabaseURL: e.dsn, BudgetWrites: "on", BudgetDefaultUSD: 150, BudgetTimeZone: "Europe/Oslo", BudgetRaisesOpen: true}, e.h.policy, e.h.writer, fakeSeats{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -988,7 +1321,7 @@ func TestBudgetRaiseAcrossReplicas(t *testing.T) {
 		var wg sync.WaitGroup
 		for j, router := range []http.Handler{e.router, r2} {
 			wg.Go(func() {
-				req := httptest.NewRequest("POST", "/api/v1/copilot/budget/raises", strings.NewReader(`{"category":"koding","expectedValue":"spare_tid"}`))
+				req := httptest.NewRequest("POST", "/api/v1/copilot/budget/raises", strings.NewReader(`{"amountUsd":150,"category":"koding","expectedValue":"spare_tid"}`))
 				req.Header.Set("Idempotency-Key", fmt.Sprint("k", j))
 				req = req.WithContext(context.WithValue(req.Context(), auth.UserContextKey, &auth.User{Email: login + "@nav.no"}))
 				router.ServeHTTP(httptest.NewRecorder(), req)
@@ -1057,7 +1390,8 @@ func TestBudgetRaiseLostResponseListDown(t *testing.T) {
 func TestBudgetRaiseStaleListAcrossReplicas(t *testing.T) {
 	e := newBudgetEnv(t, openBudgetTestDB(t))
 	e.profile("ola")
-	h2, err := newBudgetRaiseHandlers(&config.Config{BudgetDatabaseURL: e.dsn, BudgetWrites: "on", BudgetDefaultUSD: 150, BudgetTimeZone: "Europe/Oslo", BudgetRaisesOpen: true}, e.h.writer, fakeSeats{})
+	e.gh.consumed = json.RawMessage(`1`)
+	h2, err := newBudgetRaiseHandlers(&config.Config{BudgetDatabaseURL: e.dsn, BudgetWrites: "on", BudgetDefaultUSD: 150, BudgetTimeZone: "Europe/Oslo", BudgetRaisesOpen: true}, e.h.policy, e.h.writer, fakeSeats{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1077,7 +1411,7 @@ func TestBudgetRaiseStaleListAcrossReplicas(t *testing.T) {
 	r2 := newRaiseRouter(auth.NewIdentityResolverChain(emailResolver{}), h2)
 	done := make(chan int)
 	go func() {
-		req := httptest.NewRequest("POST", "/api/v1/copilot/budget/raises", strings.NewReader(`{"category":"koding","expectedValue":"spare_tid"}`))
+		req := httptest.NewRequest("POST", "/api/v1/copilot/budget/raises", strings.NewReader(`{"amountUsd":150,"category":"koding","expectedValue":"spare_tid"}`))
 		req.Header.Set("Idempotency-Key", "b")
 		req = req.WithContext(context.WithValue(req.Context(), auth.UserContextKey, &auth.User{Email: "ola@nav.no"}))
 		rec := httptest.NewRecorder()
@@ -1089,10 +1423,10 @@ func TestBudgetRaiseStaleListAcrossReplicas(t *testing.T) {
 		t.Fatalf("replica A: %d", code)
 	}
 	close(release)
-	if code := <-done; code != 201 {
+	if code := <-done; code != 409 {
 		t.Fatalf("replica B: %d", code)
 	}
-	if got := strings.Join(e.gh.writes, ","); got != "POST,PATCH b1" || len(e.gh.budgets["ola"]) != 1 {
+	if got := strings.Join(e.gh.writes, ","); got != "POST" || len(e.gh.budgets["ola"]) != 1 {
 		t.Errorf("writes %s, budgets %+v", got, e.gh.budgets["ola"])
 	}
 }
@@ -1121,6 +1455,11 @@ func TestBudgetRaiseStalePendingFromLastMonth(t *testing.T) {
 	e.exec(`INSERT INTO budget_raises (github_login, idempotency_key, month, amount_usd, budget_set_usd, category, team_id, expected_value, status, created_at)
 		VALUES ('ola', 'nov', '2026-11-01', 150, 300, 'koding', 'annet', 'spare_tid', 'pending', now() - interval '1 hour')`)
 	e.gh.budgets["ola"] = []ghBudget{{ID: "nov", BudgetScope: "user", BudgetType: "BundlePricing", SKU: "ai_credits", Amount: 300, ExpiresAt: "2026-12-01"}}
+	e.gh.editList = func(l *ghUserBudgets) {
+		if l.Budgets[1].ExpiresAt == "2026-12-01" {
+			l.Effective = &ghEffectiveBudget{ID: "shared", BudgetAmount: json.RawMessage(`150`), ConsumedAmount: json.RawMessage(`150`)}
+		}
+	}
 	if code, out := e.raise("ola", "k1"); code != 201 {
 		t.Fatalf("last month's stale create must be adopted: %d %v", code, out)
 	}
@@ -1146,7 +1485,7 @@ func TestBudgetRaiseReadBackExact(t *testing.T) {
 }
 
 func TestBudgetRaiseVerifyRetrySchedule(t *testing.T) {
-	h, err := newBudgetRaiseHandlers(&config.Config{BudgetTimeZone: "Europe/Oslo"}, nil, nil)
+	h, err := newBudgetRaiseHandlers(&config.Config{BudgetTimeZone: "Europe/Oslo"}, raisePolicy{}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1187,8 +1526,8 @@ func TestBudgetRaiseReadBackMissing(t *testing.T) {
 			}
 			if tc.status == "pending" {
 				e.exec("UPDATE budget_raises SET created_at = now() - interval '3 minutes'")
-				if code, out := e.raise("ola", "k1"); code != 200 || out["raise"].(map[string]any)["status"] != "applied" {
-					t.Errorf("same-key retry should confirm the written ID once listed, got %d %v", code, out)
+				if code, out := e.raise("ola", "k1"); code != 200 || out["raise"].(map[string]any)["status"] != "failed" {
+					t.Errorf("a later list cannot confirm the write, got %d %v", code, out)
 				}
 			}
 		})
@@ -1289,7 +1628,7 @@ func TestBudgetRaiseProfileTeamRevalidated(t *testing.T) {
 func TestBudgetRaiseReplayBeforeTeamCheck(t *testing.T) {
 	e := newBudgetEnv(t, openBudgetTestDB(t))
 	e.profile("ola")
-	body := `{"category":"koding","expectedValue":"spare_tid","teamId":"team-b"}`
+	body := `{"amountUsd":150,"category":"koding","expectedValue":"spare_tid","teamId":"team-b"}`
 	if code, _ := e.do("POST", "/api/v1/copilot/budget/raises", "ola", "k1", body); code != 201 {
 		t.Fatalf("first raise: %d", code)
 	}
@@ -1327,15 +1666,14 @@ func TestBudgetRaiseAuditIsDurable(t *testing.T) {
 	if n := e.count("SELECT count(*) FROM budget_audit"); n != 1 {
 		t.Errorf("the intent row must stay: %d", n)
 	}
-	// Recovery: the budget is already ours (recorded), only the result was
-	// not audited. The next raise must reconcile it as applied, audited.
+	// Ownership is recorded, but no durable confirmation survived.
 	e.exec("DROP TRIGGER fail_audit_update ON budget_audit")
 	e.exec("UPDATE budget_raises SET created_at = now() - interval '1 hour'")
 	if code, out := e.raise("ola", "k3"); code != 201 || out["budgetUsd"] != float64(450) {
 		t.Fatalf("raise after recovery: %d %v", code, out)
 	}
-	if n := e.count("SELECT count(*) FROM budget_raises WHERE idempotency_key = 'k2' AND status = 'applied'"); n != 1 {
-		t.Error("the recorded raise must be reconciled as applied, not failed")
+	if n := e.count("SELECT count(*) FROM budget_raises WHERE idempotency_key = 'k2' AND status = 'failed'"); n != 1 {
+		t.Error("the raise without a recorded confirmation must not be counted")
 	}
 	if n := e.count("SELECT count(*) FROM budget_audit WHERE action = 'retry' AND github_budget_id = 'b1'"); n != 1 {
 		t.Errorf("recovered outcome audited: %d", n)
@@ -1356,10 +1694,10 @@ func TestBudgetRaiseServerErrorIsUnknown(t *testing.T) {
 	e.gh.failNext = 0
 	e.exec("UPDATE budget_raises SET created_at = now() - interval '1 hour'")
 	// GitHub did not apply it (fake left 300): reconciled as failed, counted.
-	if code, out := e.raise("ola", "k3"); code != 201 || out["budgetUsd"] != float64(600) {
+	if code, out := e.raise("ola", "k3"); code != 201 || out["budgetUsd"] != float64(450) {
 		t.Fatalf("after reconcile: %d %v", code, out)
 	}
-	// Read-back unavailable after a successful write: pending, then applied.
+	// Read-back unavailable after a successful write: pending, then failed.
 	e2 := newBudgetEnv(t, openBudgetTestDB(t))
 	e2.profile("kari")
 	e2.h.afterList = func() { e2.gh.mu.Lock(); e2.gh.failList = 1; e2.gh.mu.Unlock() }
@@ -1369,8 +1707,8 @@ func TestBudgetRaiseServerErrorIsUnknown(t *testing.T) {
 	e2.h.afterList = nil
 	e2.exec("UPDATE budget_raises SET created_at = now() - interval '1 hour'")
 	e2.raise("kari", "k2")
-	if n := e2.count("SELECT count(*) FROM budget_raises WHERE idempotency_key = 'k1' AND status = 'applied'"); n != 1 {
-		t.Error("written but unverified raise must reconcile as applied")
+	if n := e2.count("SELECT count(*) FROM budget_raises WHERE idempotency_key = 'k1' AND status = 'failed'"); n != 1 {
+		t.Error("written but unverified raise must reconcile as failed")
 	}
 }
 
@@ -1390,7 +1728,7 @@ func TestBudgetRaiseCreateServerErrorIsUnknown(t *testing.T) {
 func TestBudgetRaiseWriteSerialisedWithReserve(t *testing.T) {
 	e := newBudgetEnv(t, openBudgetTestDB(t))
 	e.profile("ola")
-	h2, err := newBudgetRaiseHandlers(&config.Config{BudgetDatabaseURL: e.dsn, BudgetWrites: "on", BudgetDefaultUSD: 150, BudgetTimeZone: "Europe/Oslo", BudgetRaisesOpen: true}, e.h.writer, fakeSeats{})
+	h2, err := newBudgetRaiseHandlers(&config.Config{BudgetDatabaseURL: e.dsn, BudgetWrites: "on", BudgetDefaultUSD: 150, BudgetTimeZone: "Europe/Oslo", BudgetRaisesOpen: true}, e.h.policy, e.h.writer, fakeSeats{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1403,7 +1741,7 @@ func TestBudgetRaiseWriteSerialisedWithReserve(t *testing.T) {
 	})
 	r2 := newRaiseRouter(auth.NewIdentityResolverChain(emailResolver{}), h2)
 	post := func(router http.Handler, key string) int {
-		req := httptest.NewRequest("POST", "/api/v1/copilot/budget/raises", strings.NewReader(`{"category":"koding","expectedValue":"spare_tid"}`))
+		req := httptest.NewRequest("POST", "/api/v1/copilot/budget/raises", strings.NewReader(`{"amountUsd":150,"category":"koding","expectedValue":"spare_tid"}`))
 		req.Header.Set("Idempotency-Key", key)
 		req = req.WithContext(context.WithValue(req.Context(), auth.UserContextKey, &auth.User{Email: "ola@nav.no"}))
 		rec := httptest.NewRecorder()
@@ -1457,7 +1795,7 @@ func (e *budgetEnv) waiters(cond string) int {
 
 func (e *budgetEnv) secondReplica() (*BudgetRaiseHandlers, func(key string) int) {
 	e.t.Helper()
-	h2, err := newBudgetRaiseHandlers(&config.Config{BudgetDatabaseURL: e.dsn, BudgetWrites: "on", BudgetDefaultUSD: 150, BudgetTimeZone: "Europe/Oslo", BudgetRaisesOpen: true}, e.h.writer, fakeSeats{})
+	h2, err := newBudgetRaiseHandlers(&config.Config{BudgetDatabaseURL: e.dsn, BudgetWrites: "on", BudgetDefaultUSD: 150, BudgetTimeZone: "Europe/Oslo", BudgetRaisesOpen: true}, e.h.policy, e.h.writer, fakeSeats{})
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -1470,7 +1808,7 @@ func (e *budgetEnv) secondReplica() (*BudgetRaiseHandlers, func(key string) int)
 	})
 	r2 := newRaiseRouter(auth.NewIdentityResolverChain(emailResolver{}), h2)
 	return h2, func(key string) int {
-		req := httptest.NewRequest("POST", "/api/v1/copilot/budget/raises", strings.NewReader(`{"category":"koding","expectedValue":"spare_tid"}`))
+		req := httptest.NewRequest("POST", "/api/v1/copilot/budget/raises", strings.NewReader(`{"amountUsd":150,"category":"koding","expectedValue":"spare_tid"}`))
 		req.Header.Set("Idempotency-Key", key)
 		req = req.WithContext(context.WithValue(req.Context(), auth.UserContextKey, &auth.User{Email: "ola@nav.no"}))
 		rec := httptest.NewRecorder()
@@ -1582,7 +1920,7 @@ func TestBudgetRaiseSameKeyRetryReconcilesStuck(t *testing.T) {
 		budget ghBudget
 		want   string
 	}{
-		"budget exists": {ghBudget{ID: "lost", BudgetScope: "user", BudgetType: "BundlePricing", SKU: "ai_credits", Amount: 300, ExpiresAt: "2027-01-01"}, "applied"},
+		"budget exists": {ghBudget{ID: "lost", BudgetScope: "user", BudgetType: "BundlePricing", SKU: "ai_credits", Amount: 300, ExpiresAt: "2027-01-01"}, "failed"},
 		"no budget":     {ghBudget{}, "failed"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -1632,6 +1970,33 @@ func TestBudgetRaisePatchBookkeepingFailureIsUnknown(t *testing.T) {
 	e.exec(`CREATE TRIGGER fail_record BEFORE INSERT OR UPDATE ON budget_github FOR EACH ROW EXECUTE FUNCTION fail_record()`)
 	if code, out := e.raise("ola", "k2"); code != 502 || out["raise"].(map[string]any)["status"] != "pending" {
 		t.Fatalf("patched but not recorded: %d %v", code, out)
+	}
+}
+
+func TestBudgetDisplayNameMigrationKeepsExistingRaise(t *testing.T) {
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, openBudgetTestDB(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	migration, err := budgetMigrations.ReadFile("migrations/001_budget.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, string(migration)+`
+		CREATE TABLE schema_migrations (version text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now());
+		INSERT INTO schema_migrations (version) VALUES ('001_budget.sql');
+		INSERT INTO budget_raises (github_login, idempotency_key, month, amount_usd, category, team_id, expected_value, status)
+		VALUES ('ola', 'existing', '2026-12-01', 150, 'koding', 'annet', 'spare_tid', 'applied');`); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrateBudget(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	var name *string
+	if err := pool.QueryRow(ctx, `SELECT display_name FROM budget_raises WHERE github_login = 'ola' AND idempotency_key = 'existing'`).Scan(&name); err != nil || name != nil {
+		t.Fatalf("existing raise should still have a NULL name: %v", err)
 	}
 }
 
@@ -1730,7 +2095,7 @@ func TestBudgetRaiseStuckFromP1IsAdopted(t *testing.T) {
 		VALUES ('ola', 'k1', '2026-11-01', 150, 300, 'koding', 'annet', 'spare_tid', 'pending', now() - interval '1 hour')`)
 	id := "c876d725-0000-4000-8000-000000000000"
 	e.gh.budgets["ola"] = []ghBudget{{ID: id, BudgetScope: "user", BudgetType: "BundlePricing", SKU: "ai_credits", Amount: 300, ExpiresAt: "2026-12-01"}}
-	if code, out := e.raise("ola", "k1"); code != 200 || out["raise"].(map[string]any)["status"] != "applied" {
+	if code, out := e.raise("ola", "k1"); code != 200 || out["raise"].(map[string]any)["status"] != "failed" {
 		t.Fatalf("retry of the stuck raise: %d %v", code, out)
 	}
 	if e.count("SELECT count(*) FROM budget_github WHERE github_budget_id = $1 AND deleted_at IS NULL", id) != 1 || len(e.gh.writes) != 0 {
@@ -1756,7 +2121,7 @@ func TestBudgetReconcileSettlesStaleWithoutNextRaise(t *testing.T) {
 
 	// Fresh pending row (< budgetPendingStale): must not be touched.
 	e.exec(ins, "fresh", "k1", "10 seconds")
-	// Stale pending row whose unrecorded budget exists in GitHub: adopt -> applied.
+	// A matching budget can restore ownership without confirming the raise.
 	e.exec(ins, "adopted", "k2", "10 minutes")
 	e.gh.budgets["adopted"] = []ghBudget{{ID: "gh-1", BudgetScope: "user", BudgetType: "BundlePricing", SKU: "ai_credits", Amount: 300, ExpiresAt: "2027-01-01"}}
 	// Stale pending row with no matching budget in GitHub: -> failed.
@@ -1772,8 +2137,8 @@ func TestBudgetReconcileSettlesStaleWithoutNextRaise(t *testing.T) {
 	if e.count("SELECT count(*) FROM budget_raises WHERE github_login = 'fresh' AND status = 'pending'") != 1 {
 		t.Error("fresh pending row must stay pending")
 	}
-	if e.count("SELECT count(*) FROM budget_raises WHERE github_login = 'adopted' AND status = 'applied'") != 1 {
-		t.Error("adopted stale row must become applied")
+	if e.count("SELECT count(*) FROM budget_raises WHERE github_login = 'adopted' AND status = 'failed'") != 1 {
+		t.Error("adopted stale row must not be credited")
 	}
 	if e.count("SELECT count(*) FROM budget_github WHERE github_login = 'adopted' AND github_budget_id = 'gh-1' AND deleted_at IS NULL") != 1 {
 		t.Error("adopted budget ID must be recorded in budget_github")
@@ -1804,7 +2169,7 @@ func TestBudgetReconcileLeavesRejectedPatchFailed(t *testing.T) {
 	if code, out := e.raise("ola", "k2"); code != http.StatusBadGateway || out["raise"].(map[string]any)["status"] != "failed" {
 		t.Fatalf("rejected raise: %d %v", code, out)
 	}
-	if code, out := e.raise("ola", "k3"); code != http.StatusCreated || out["budgetUsd"] != float64(600) {
+	if code, out := e.raise("ola", "k3"); code != http.StatusCreated || out["budgetUsd"] != float64(450) {
 		t.Fatalf("higher raise: %d %v", code, out)
 	}
 	if want := []string{"POST", "PATCH b1", "PATCH b1"}; !slices.Equal(e.gh.writes, want) {
@@ -1818,150 +2183,27 @@ func TestBudgetReconcileLeavesRejectedPatchFailed(t *testing.T) {
 	}
 }
 
-func TestBudgetReconcileFailedRaise(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		change func(*budgetEnv)
-		listed *ghBudget
-		status string
-		checks int
-	}{
-		{"recorded ID", nil, &ghBudget{ID: "b1", Amount: 300, ExpiresAt: "2027-01-01"}, "applied", 1},
-		{"missing ID", nil, nil, "failed", 1},
-		{"matching foreign budget", nil, &ghBudget{ID: "foreign", Amount: 300, ExpiresAt: "2027-01-01"}, "failed", 1},
-		{"lower amount", nil, &ghBudget{ID: "b1", Amount: 299, ExpiresAt: "2027-01-01"}, "failed", 1},
-		{"wrong expiry", nil, &ghBudget{ID: "b1", Amount: 300, ExpiresAt: "2027-02-01"}, "failed", 1},
-		{"higher amount with ownership ID only", func(e *budgetEnv) {
-			e.exec("UPDATE budget_audit SET github_budget_id = NULL WHERE action = 'raise'")
-		}, &ghBudget{ID: "b1", Amount: 450, ExpiresAt: "2027-01-01"}, "applied", 1},
-		{"no recorded ID", func(e *budgetEnv) {
-			e.exec("DELETE FROM budget_github")
-			e.exec("UPDATE budget_audit SET github_budget_id = NULL WHERE action = 'raise'")
-		}, &ghBudget{ID: "foreign", Amount: 300, ExpiresAt: "2027-01-01"}, "failed", 0},
-		{"last month", func(e *budgetEnv) {
-			e.exec("UPDATE budget_raises SET month = '2026-11-01'")
-		}, &ghBudget{ID: "b1", Amount: 300, ExpiresAt: "2026-12-01"}, "failed", 0},
-		{"list error", func(e *budgetEnv) {
-			e.gh.failList = 1
-		}, &ghBudget{ID: "b1", Amount: 300, ExpiresAt: "2027-01-01"}, "applied", 1},
-		{"wrong scope", nil, &ghBudget{ID: "b1", Amount: 300, ExpiresAt: "2027-01-01", BudgetScope: "enterprise"}, "failed", 1},
-		{"wrong SKU", nil, &ghBudget{ID: "b1", Amount: 300, ExpiresAt: "2027-01-01", SKU: "copilot"}, "failed", 1},
-		{"wrong type", nil, &ghBudget{ID: "b1", Amount: 300, ExpiresAt: "2027-01-01", BudgetType: "ProductPricing"}, "failed", 1},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			e := newBudgetEnv(t, openBudgetTestDB(t))
-			e.profile("ola")
-			e.gh.skew = -1
-			if code, out := e.raise("ola", "k1"); code != http.StatusBadGateway || out["raise"].(map[string]any)["status"] != "failed" {
-				t.Fatalf("initial raise: %d %v", code, out)
-			}
-			e.exec(`INSERT INTO budget_audit (raise_id, actor, action, dry_run)
-				SELECT id, 'system', 'retry', false FROM budget_raises`)
-			if tc.change != nil {
-				tc.change(e)
-			}
-			// December has already started in Oslo, but not in UTC.
-			e.h.now = func() time.Time { return time.Date(2026, 11, 30, 23, 30, 0, 0, time.UTC) }
-			e.gh.mu.Lock()
-			e.gh.budgets["ola"] = nil
-			if tc.listed != nil {
-				b := *tc.listed
-				if b.BudgetScope == "" {
-					b.BudgetScope = "user"
-				}
-				if b.BudgetType == "" {
-					b.BudgetType = "BundlePricing"
-				}
-				if b.SKU == "" {
-					b.SKU = "ai_credits"
-				}
-				e.gh.budgets["ola"] = []ghBudget{b}
-			}
-			listErrors := e.gh.failList
-			e.gh.lists = 0
-			e.gh.mu.Unlock()
-
-			for pass := range 3 {
-				n, err := e.h.reconcileStuck(context.Background())
-				if err != nil {
-					t.Fatal(err)
-				}
-				if pass < listErrors && (n != 0 || e.count("SELECT count(*) FROM budget_raises WHERE status = 'failed'") != 1) {
-					t.Fatal("list error must leave the raise failed for the next pass")
-				}
-				if listErrors > 0 && pass == listErrors && n != 1 {
-					t.Fatalf("pass after list error applied %d raises, want 1", n)
-				}
-			}
-			if n := e.count("SELECT count(*) FROM budget_raises WHERE status = $1", tc.status); n != 1 {
-				t.Fatalf("want one %s raise, got %d", tc.status, n)
-			}
-			if n := e.count(`SELECT count(*) FROM budget_audit a JOIN budget_raises r ON r.id = a.raise_id
-				WHERE a.action = 'retry' AND a.actor = 'system' AND NOT a.dry_run AND a.github_budget_id = 'b1'
-				AND a.budget_set_usd = 300 AND a.expires_at = '2027-01-01' AND a.reason = 'rechecked after a possible false failure'`); n != tc.checks {
-				t.Errorf("recheck audit rows = %d, want %d", n, tc.checks)
-			}
-			if n := e.count("SELECT count(*) FROM budget_github WHERE github_budget_id = 'foreign'"); n != 0 {
-				t.Error("the matching foreign budget must not be adopted")
-			}
-			e.gh.mu.Lock()
-			defer e.gh.mu.Unlock()
-			if want := tc.checks + listErrors; e.gh.lists != want || len(e.gh.writes) != 1 {
-				t.Errorf("lists = %d, writes = %v; want %d lists and only the initial write", e.gh.lists, e.gh.writes, want)
-			}
-		})
+func TestBudgetReconcileDoesNotCreditUnconfirmedRaise(t *testing.T) {
+	e := newBudgetEnv(t, openBudgetTestDB(t))
+	t.Setenv(auth.AdminGroupEnv, "admins")
+	e.profile("ola")
+	e.gh.skew = -1
+	if code, out := e.raise("ola", "unconfirmed"); code != 502 || out["raise"].(map[string]any)["status"] != "failed" {
+		t.Fatalf("first raise must fail read-back: %d %v", code, out)
 	}
-}
-
-func TestBudgetReconcileFailedRaiseOwnership(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		setup   string
-		newer   bool
-		unblock string
-	}{
-		{"missing row", "DELETE FROM budget_github WHERE github_login = 'ola'", false, ""},
-		{"older tombstone", "UPDATE budget_github SET github_budget_id = 'older', amount_usd = 150, deleted_at = now() WHERE github_login = 'ola'", false, ""},
-		{"newer active row", "UPDATE budget_github SET github_budget_id = 'newer', amount_usd = 450 WHERE github_login = 'ola'", true, ""},
-		{"ID held by another user", "UPDATE budget_github SET github_login = 'other', month = '2026-11-01' WHERE github_budget_id = 'b1'", false,
-			"DELETE FROM budget_github WHERE github_login = 'other'"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			e := newBudgetEnv(t, openBudgetTestDB(t))
-			e.profile("ola")
-			e.gh.skew = -1
-			if code, out := e.raise("ola", "k1"); code != http.StatusBadGateway || out["raise"].(map[string]any)["status"] != "failed" {
-				t.Fatalf("initial raise: %d %v", code, out)
-			}
-			e.gh.budgets["ola"][0].Amount = 300
-			e.exec(tc.setup)
-			if tc.unblock != "" {
-				if n, err := e.h.reconcileStuck(context.Background()); n != 0 || err != nil {
-					t.Fatalf("blocked reconcileStuck: n=%d err=%v (want 0, nil)", n, err)
-				}
-				if e.count("SELECT count(*) FROM budget_raises WHERE status = 'failed'") != 1 ||
-					e.count("SELECT count(*) FROM budget_audit WHERE action = 'retry'") != 0 {
-					t.Fatal("blocked restore must leave the raise failed with no retry audit")
-				}
-				e.exec(tc.unblock)
-			}
-			if n, err := e.h.reconcileStuck(context.Background()); n != 1 || err != nil {
-				t.Fatalf("reconcileStuck: n=%d err=%v (want 1, nil)", n, err)
-			}
-			if tc.newer {
-				if n := e.count(`SELECT count(*) FROM budget_github WHERE github_login = 'ola' AND month = '2026-12-01'
-					AND github_budget_id = 'newer' AND amount_usd = 450 AND deleted_at IS NULL`); n != 1 {
-					t.Fatal("reconciliation overwrote newer ownership")
-				}
-				return
-			}
-			if code, out := e.raise("ola", "k2"); code != http.StatusCreated || out["budgetUsd"] != float64(450) {
-				t.Fatalf("raise after recovery: %d %v", code, out)
-			}
-			if want := []string{"POST", "PATCH b1"}; !slices.Equal(e.gh.writes, want) {
-				t.Errorf("writes = %v, want %v", e.gh.writes, want)
-			}
-		})
+	e.gh.skew = 0
+	if code, out := e.raise("ola", "confirmed"); code != 201 || out["raise"].(map[string]any)["status"] != "applied" {
+		t.Fatalf("second raise must succeed: %d %v", code, out)
+	}
+	if _, err := e.h.reconcileStuck(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := e.raise("ola", "unconfirmed"); code != 200 || out["raise"].(map[string]any)["status"] != "failed" {
+		t.Errorf("a later balance must not change the first raise's status: %d %v", code, out)
+	}
+	rec := e.get("/api/v1/admin/budget/raises?month=2026-12", "boss", "admins")
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"appliedSumUsd":150`) {
+		t.Fatalf("admin total must count only the confirmed raise: %d %s", rec.Code, rec.Body.String())
 	}
 }
 
@@ -2076,8 +2318,8 @@ func TestBudgetReconcileConcurrentReplicasSettleOnce(t *testing.T) {
 	if total != 1 {
 		t.Fatalf("total settled across 2 replicas = %d, want 1", total)
 	}
-	if e.count("SELECT count(*) FROM budget_raises WHERE status = 'applied'") != 1 {
-		t.Error("raise must be applied")
+	if e.count("SELECT count(*) FROM budget_raises WHERE status = 'failed'") != 1 {
+		t.Error("unconfirmed raise must be failed")
 	}
 	if e.count("SELECT count(*) FROM budget_audit WHERE action = 'retry'") != 1 {
 		t.Errorf("retry audit rows = %d, want 1", e.count("SELECT count(*) FROM budget_audit WHERE action = 'retry'"))
@@ -2178,7 +2420,7 @@ func TestBudgetReconcileFailingUsersDoNotStarveOthers(t *testing.T) {
 			break
 		}
 	}
-	if !settled || e.count("SELECT count(*) FROM budget_raises WHERE github_login = 'zzz-ok' AND status = 'applied'") != 1 {
+	if !settled || e.count("SELECT count(*) FROM budget_raises WHERE github_login = 'zzz-ok' AND status = 'failed'") != 1 {
 		t.Fatalf("51st user zzz-ok was not settled within %d passes", maxPasses)
 	}
 	if e.count("SELECT count(*) FROM budget_raises WHERE status = 'pending'") != budgetReconcileBatch {

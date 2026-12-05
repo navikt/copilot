@@ -23,7 +23,7 @@ const tips = {
 };
 
 export function BudgetTipCard({ tip, level = "h2" }: { tip: BudgetTip; level?: "h2" | "h3" }) {
-  const { message, action } = tips[tip];
+  const { message, action } = tips[tip.category];
   return (
     <InfoCard data-color="info">
       <InfoCardHeader>
@@ -35,7 +35,7 @@ export function BudgetTipCard({ tip, level = "h2" }: { tip: BudgetTip; level?: "
             <BodyShort>{message}</BodyShort>
             <BodyShort>{action}</BodyShort>
           </div>
-          <Tilbakemelding page="/min-side/budsjett" item={tip} />
+          <Tilbakemelding page="/min-side/budsjett" item={tip.category} usageSummary={tip.usageSummary} />
         </VStack>
       </InfoCardContent>
     </InfoCard>

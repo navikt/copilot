@@ -5,8 +5,10 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -29,6 +31,7 @@ type memKey struct {
 }
 
 type memStore struct {
+	Store
 	mu     sync.Mutex
 	counts map[memKey]int64
 	calls  []memKey
@@ -38,7 +41,7 @@ func newMemStore() *memStore {
 	return &memStore{counts: map[memKey]int64{}}
 }
 
-func (m *memStore) Increment(_ context.Context, month time.Time, page, item string, useful bool) error {
+func (m *memStore) Increment(_ context.Context, month time.Time, page, item string, useful bool, _ Details) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	k := memKey{month: month.Format(time.DateOnly), page: page, item: item, useful: useful}
@@ -69,6 +72,18 @@ func (m *memStore) ListMonth(_ context.Context, month time.Time) ([]CountRow, er
 	return out, nil
 }
 
+func (m *memStore) ReactionTotals(_ context.Context, page string) (map[string]int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	totals := map[string]int64{}
+	for k, count := range m.counts {
+		if key, ok := strings.CutPrefix(k.item, reactionPrefix); ok && k.page == page && k.useful {
+			totals[key] += count
+		}
+	}
+	return totals, nil
+}
+
 func newTestRouter(h *Handlers) http.Handler {
 	mux := http.NewServeMux()
 	RegisterRoutes(mux, h)
@@ -95,6 +110,100 @@ func postFeedback(router http.Handler, body, remoteAddr string, user *auth.User)
 	return rec
 }
 
+func TestNewsReactions(t *testing.T) {
+	const article = "/nyheter/gpt-6-sol-luna-opus-5-5"
+	store := newMemStore()
+	h := NewHandlersWithStore(store, time.UTC)
+	h.now = func() time.Time { return time.Date(2026, 12, 5, 8, 20, 3, 0, time.UTC) }
+	router := newTestRouter(h)
+	user := &auth.User{OID: "private-oid", Sub: "private-sub"}
+	for _, key := range []string{"thumbs-up", "celebration", "thinking", "heart"} {
+		item := "reaction:" + key
+		body := fmt.Sprintf(`{"page":%q,"item":%q,"useful":true}`, article, item)
+		if rec := postFeedback(router, body, "192.0.2.4:1234", user); rec.Code != http.StatusOK {
+			t.Fatalf("%s: got %d, want 200", key, rec.Code)
+		}
+		if got := store.calls[len(store.calls)-1]; got != (memKey{"2026-12-01", article, item, true}) {
+			t.Fatalf("stored %+v; expected only month, page, item and useful flag", got)
+		}
+	}
+	for _, body := range []string{
+		`{"page":"/nyheter/gpt-6-sol-luna-opus-5-5","item":"reaction:unknown","useful":true}`,
+		`{"page":"/nyheter/no-such-article","item":"reaction:heart","useful":true}`,
+		`{"page":"/nyheter/juli-2026","item":"reaction:heart","useful":true}`,
+		`{"page":"/nyheter/[slug]","item":"reaction:heart","useful":true}`,
+		`{"page":"/retningslinjer","item":"reaction:heart","useful":true}`,
+		`{"page":"/nyheter/gpt-6-sol-luna-opus-5-5","item":"reaction:heart","useful":false}`,
+		`{"page":"/nyheter/gpt-6-sol-luna-opus-5-5","item":"reaction:heart","useful":true,"identity":"private-oid"}`,
+		`{"page":"/nyheter/gpt-6-sol-luna-opus-5-5","item":"reaction:heart","useful":true,"ip":"192.0.2.4"}`,
+	} {
+		if rec := postFeedback(router, body, "192.0.2.4:1234", nil); rec.Code != http.StatusBadRequest {
+			t.Errorf("got %d, want 400 for %s", rec.Code, body)
+		}
+	}
+	if len(store.calls) != 4 {
+		t.Fatalf("stored %d reactions, want 4", len(store.calls))
+	}
+
+	_ = store.Increment(t.Context(), h.currentMonth().AddDate(0, -1, 0), article, "reaction:heart", true, Details{})
+	_ = store.Increment(t.Context(), h.currentMonth(), "/nyheter/april-2026", "reaction:heart", true, Details{})
+	_ = store.Increment(t.Context(), h.currentMonth(), article, "", true, Details{})
+	_ = store.Increment(t.Context(), h.currentMonth(), article, "kom-i-gang", true, Details{})
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/feedback?page="+url.QueryEscape(article), nil))
+	var totals map[string]int64
+	if err := json.Unmarshal(rec.Body.Bytes(), &totals); err != nil || rec.Code != http.StatusOK ||
+		!maps.Equal(totals, map[string]int64{"thumbs-up": 1, "celebration": 1, "thinking": 1, "heart": 2}) {
+		t.Fatalf("totals: status %d, got %s (%v)", rec.Code, rec.Body, err)
+	}
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/feedback?page=/nyheter/no-such-article", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("unknown article GET: got %d, want 400", rec.Code)
+	}
+}
+
+func TestReactionTotalsCacheAndRateLimit(t *testing.T) {
+	const article = "/nyheter/gpt-6-sol-luna-opus-5-5"
+	store := newMemStore()
+	h := NewHandlersWithStore(store, time.UTC)
+	now := time.Date(2026, 12, 5, 8, 20, 3, 0, time.UTC)
+	h.now = func() time.Time { return now }
+	h.reactionLimiter.per = 4
+	router := newTestRouter(h)
+	get := func(page string, wantStatus int, wantHeart int64) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/feedback?page="+url.QueryEscape(page), nil))
+		if rec.Code != wantStatus {
+			t.Fatalf("%s: got status %d, want %d", page, rec.Code, wantStatus)
+		}
+		if wantStatus == http.StatusOK {
+			var totals map[string]int64
+			if err := json.Unmarshal(rec.Body.Bytes(), &totals); err != nil || totals["heart"] != wantHeart {
+				t.Fatalf("%s: got %s (%v), want heart: %d", page, rec.Body, err, wantHeart)
+			}
+		}
+	}
+	post := func() {
+		t.Helper()
+		body := fmt.Sprintf(`{"page":%q,"item":"reaction:heart","useful":true}`, article)
+		if rec := postFeedback(router, body, "192.0.2.1:4321", nil); rec.Code != http.StatusOK {
+			t.Fatalf("POST: got %d, want 200", rec.Code)
+		}
+	}
+
+	post()
+	get(article, http.StatusOK, 1)
+	post()
+	get(article, http.StatusOK, 1)
+	get("/nyheter/april-2026", http.StatusOK, 0)
+	now = now.Add(reactionCacheTTL)
+	get(article, http.StatusOK, 2)
+	get(article, http.StatusTooManyRequests, 0)
+	post()
+}
+
 func TestPostFeedbackValidation(t *testing.T) {
 	store := newMemStore()
 	h := NewHandlersWithStore(store, time.UTC)
@@ -114,7 +223,6 @@ func TestPostFeedbackValidation(t *testing.T) {
 		{"admin page not allowlisted", `{"page":"/admin/kostnad","useful":true}`},
 		{"unknown item", `{"page":"/min-side/budsjett","item":"ukjent-rad","useful":true}`},
 		{"missing useful", `{"page":"/praksis","item":""}`},
-		{"free text field rejected", `{"page":"/praksis","useful":true,"freeText":"hemmeligheter"}`},
 		{"user field rejected", `{"page":"/praksis","useful":true,"user":"ola"}`},
 		{"trailing garbage", `{"page":"/praksis","useful":true}{}`},
 	}
@@ -298,19 +406,19 @@ func TestAdminFeedbackCountsAndGate(t *testing.T) {
 	nov := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 
 	for range 3 {
-		_ = store.Increment(context.Background(), dec, "/retningslinjer", "", true)
+		_ = store.Increment(context.Background(), dec, "/retningslinjer", "", true, Details{})
 	}
-	_ = store.Increment(context.Background(), dec, "/retningslinjer", "", false)
+	_ = store.Increment(context.Background(), dec, "/retningslinjer", "", false, Details{})
 
 	for range 4 {
-		_ = store.Increment(context.Background(), dec, "/min-side/budsjett", "opus", true)
+		_ = store.Increment(context.Background(), dec, "/min-side/budsjett", "opus", true, Details{})
 	}
-	_ = store.Increment(context.Background(), dec, "/min-side/budsjett", "opus", false)
+	_ = store.Increment(context.Background(), dec, "/min-side/budsjett", "opus", false, Details{})
 	store.counts[memKey{month: dec.Format(time.DateOnly), page: "/tips", useful: true}] = 0
 
 	// Different month: must not leak into 2026-12.
 	for range 10 {
-		_ = store.Increment(context.Background(), nov, "/praksis", "", true)
+		_ = store.Increment(context.Background(), nov, "/praksis", "", true, Details{})
 	}
 
 	// Non-admin gets 404.
@@ -343,14 +451,15 @@ func TestAdminFeedbackCountsAndGate(t *testing.T) {
 	}
 
 	var resp struct {
-		Month string             `json:"month"`
-		Rows  []AdminFeedbackRow `json:"rows"`
+		Month       string             `json:"month"`
+		OldestMonth string             `json:"oldestMonth"`
+		Rows        []AdminFeedbackRow `json:"rows"`
 	}
 	if err := json.Unmarshal(recAdmin.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	if resp.Month != "2026-12" || len(resp.Rows) != 3 {
-		t.Fatalf("got month=%q rows=%+v, want 2026-12 with 3 rows", resp.Month, resp.Rows)
+	if resp.Month != "2026-12" || resp.OldestMonth != "2026-01" || len(resp.Rows) != 3 {
+		t.Fatalf("got month=%q oldestMonth=%q rows=%+v, want 2026-12 and 2026-01 with 3 rows", resp.Month, resp.OldestMonth, resp.Rows)
 	}
 
 	// Rows are sorted by (page, item): /min-side/budsjett comes before /retningslinjer.
@@ -376,7 +485,8 @@ func TestAdminFeedbackCountsAndGate(t *testing.T) {
 	}
 }
 
-func TestFeedbackPostgresIntegration(t *testing.T) {
+func feedbackTestPool(t *testing.T) *pgxpool.Pool {
+	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" && os.Getenv("COPILOT_API_REQUIRE_PG") == "1" {
 		t.Fatal("COPILOT_API_REQUIRE_PG=1 needs TEST_DATABASE_URL")
@@ -409,20 +519,27 @@ func TestFeedbackPostgresIntegration(t *testing.T) {
 		pool.Close()
 	})
 
-	sqlBytes, err := os.ReadFile(filepath.Join("..", "budget", "migrations", "005_feedback.sql"))
-	if err != nil {
-		t.Fatal(err)
+	for _, migration := range []string{"005_feedback.sql", "006_feedback_details.sql"} {
+		sqlBytes, err := os.ReadFile(filepath.Join("..", "budget", "migrations", migration))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, string(sqlBytes)); err != nil {
+			t.Fatalf("apply %s: %v", migration, err)
+		}
 	}
-	if _, err := pool.Exec(ctx, string(sqlBytes)); err != nil {
-		t.Fatalf("apply 005_feedback.sql: %v", err)
-	}
+	return pool
+}
 
+func TestFeedbackPostgresIntegration(t *testing.T) {
+	pool := feedbackTestPool(t)
+	ctx := context.Background()
 	store := &PostgresStore{pool: func(context.Context) (*pgxpool.Pool, error) { return pool, nil }}
 	month := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-	if err := store.Increment(ctx, month, "/min-side/budsjett", "opus", true); err != nil {
+	if err := store.Increment(ctx, month, "/min-side/budsjett", "opus", true, Details{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Increment(ctx, month, "/min-side/budsjett", "opus", true); err != nil {
+	if err := store.Increment(ctx, month, "/min-side/budsjett", "opus", true, Details{}); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := store.ListMonth(ctx, month)
@@ -431,5 +548,24 @@ func TestFeedbackPostgresIntegration(t *testing.T) {
 	}
 	if len(rows) != 1 || rows[0].Count != 2 || !rows[0].Useful {
 		t.Fatalf("got rows %+v, want 1 row with count 2", rows)
+	}
+	const article = "/nyheter/gpt-6-sol-luna-opus-5-5"
+	for _, m := range []time.Time{month, month.AddDate(0, -1, 0)} {
+		if err := store.Increment(ctx, m, article, "reaction:heart", true, Details{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, item := range []string{"", "kom-i-gang"} {
+		if err := store.Increment(ctx, month, article, item, true, Details{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rec := httptest.NewRecorder()
+	newTestRouter(NewHandlersWithStore(store, time.UTC)).ServeHTTP(rec,
+		httptest.NewRequest(http.MethodGet, "/api/v1/feedback?page="+url.QueryEscape(article), nil))
+	var totals map[string]int64
+	if err := json.Unmarshal(rec.Body.Bytes(), &totals); err != nil || rec.Code != http.StatusOK ||
+		!maps.Equal(totals, map[string]int64{"thumbs-up": 0, "celebration": 0, "thinking": 0, "heart": 2}) {
+		t.Fatalf("totals: status %d, got %s (%v)", rec.Code, rec.Body, err)
 	}
 }

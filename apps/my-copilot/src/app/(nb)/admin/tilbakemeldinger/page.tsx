@@ -3,21 +3,27 @@ import { Alert, BodyShort, Heading } from "@navikt/ds-react";
 import { PeriodPicker, type SearchParams } from "@/components/admin/period-picker";
 import { StatCard } from "@/components/admin/stat-card";
 import { StatStrip } from "@/components/admin/stat-strip";
+import { Table, TableBody, TableDataCell, TableHeader, TableHeaderCell, TableRow } from "@/components/aksel-table";
 import { ChartFigure } from "@/components/charts/chart-figure";
 import { EventChart } from "@/components/charts/EventChart";
 import ErrorState from "@/components/error-state";
 import { InsightPage, InsightSection } from "@/components/insight-page";
+import { ScrollRegion } from "@/components/scroll-region";
 import { getUserToken, requireAdmin } from "@/lib/auth";
 import { backendRequest } from "@/lib/backend-api";
 import { formatNumber, formatShare } from "@/lib/format";
 import { previousMonth } from "@/lib/month-utils";
+import { NEWS_REACTIONS } from "@/lib/news-reactions";
 import { monthLabel } from "@/lib/trends";
 import { FeedbackTable, type FeedbackRow } from "./feedback-table";
+import { FeedbackDetailsList, type DetailRow } from "./feedback-details-list";
 
 const title = "Tilbakemeldinger";
 export const metadata: Metadata = { title, robots: { index: false, follow: false } };
 
 const reportingMonth = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Oslo", year: "numeric", month: "2-digit" });
+// Matches retentionCutoff in apps/copilot-api/internal/feedback/retention.go.
+const retainedMonthCount = 12;
 
 type MonthlyFeedback = {
   month: string;
@@ -32,15 +38,24 @@ async function readMonth(month: string, token: string) {
 
   let useful = 0;
   let notUseful = 0;
+  const rows: FeedbackRow[] = [];
+  const reactions = new Map<string, Map<string, number>>();
   for (const row of reply.rows) {
     if (row.useful == null || row.notUseful == null) throw new Error("Incomplete feedback counts");
+    if (row.item.startsWith("reaction:")) {
+      const counts = reactions.get(row.page) ?? new Map<string, number>();
+      counts.set(row.item, row.useful);
+      reactions.set(row.page, counts);
+      continue;
+    }
+    rows.push(row);
     useful += row.useful;
     notUseful += row.notUseful;
   }
   const total = useful + notUseful;
   const share = total > 0 ? useful / total : null;
   const shareLabel = share === null ? "–" : formatShare(share);
-  return { rows: reply.rows, useful, notUseful, share, shareLabel };
+  return { rows, reactions, useful, notUseful, share, shareLabel };
 }
 
 export default async function FeedbackPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
@@ -49,13 +64,19 @@ export default async function FeedbackPage({ searchParams }: { searchParams: Pro
   if (!token) return <ErrorState title={title} message="Tilbakemeldingene er ikke tilgjengelige nå" />;
 
   const months = [reportingMonth.format(new Date())];
-  while (months.length < 6) months.push(previousMonth(months[months.length - 1]));
+  while (months.length < retainedMonthCount) months.push(previousMonth(months[months.length - 1]));
+  const trendMonths = months.slice(0, 6);
+  const reports = new Map(trendMonths.map((month) => [month, readMonth(month, token).catch(() => null)]));
   const params = await searchParams;
   const requested = params.month;
   const selected = typeof requested === "string" && months.includes(requested) ? requested : months[0];
-  const reports = await Promise.all(months.map((month) => readMonth(month, token).catch(() => null)));
-  const report = reports[months.indexOf(selected)];
-  const trend = months.map((month, i) => ({ month, report: reports[i] })).reverse();
+  const [report, trend, details] = await Promise.all([
+    reports.get(selected) ?? readMonth(selected, token).catch(() => null),
+    Promise.all(trendMonths.reverse().map(async (month) => ({ month, report: await reports.get(month) }))),
+    backendRequest<DetailRow[]>(`/api/v1/admin/feedback/entries?month=${selected}`, token, { cache: "no-store" })
+      .then((rows) => (Array.isArray(rows) ? rows : null))
+      .catch(() => null),
+  ]);
   const trendRows = trend.map(({ month, report }) => [
     monthLabel(month),
     report?.shareLabel ?? "Kunne ikke hente tall",
@@ -64,10 +85,10 @@ export default async function FeedbackPage({ searchParams }: { searchParams: Pro
   return (
     <InsightPage
       title={title}
-      description="Svar på om sider og tips var nyttige."
+      description="Svar på om sider og tips var nyttige, og reaksjoner på nyhetsartikler."
       feedback={false}
       collapseSource
-      source="Copilot-API-et teller anonyme ja- og nei-svar per måned, side og innhold. Nøkkeltall og trend inkluderer alle svar."
+      source="Copilot-API-et teller anonyme ja- og nei-svar og reaksjoner per måned. Nøkkeltall og trend viser ja- og nei-svar."
     >
       <InsightSection id="kort-fortalt" title="Kort fortalt">
         <PeriodPicker
@@ -128,6 +149,51 @@ export default async function FeedbackPage({ searchParams }: { searchParams: Pro
         <InsightSection id="per-side" title="Tilbakemeldinger per side og innhold">
           <BodyShort>Svar i {monthLabel(selected)}.</BodyShort>
           {report.rows.length ? <FeedbackTable rows={report.rows} /> : <BodyShort>Ingen svar denne måneden.</BodyShort>}
+        </InsightSection>
+      )}
+      <InsightSection id="fritekst" title="Fritekst og bruksoppsummeringer">
+        <BodyShort>Svar i {monthLabel(selected)}. Hver åpning av et svar blir logget.</BodyShort>
+        {details === null ? (
+          <Alert variant="warning">Kunne ikke hente listen over svar.</Alert>
+        ) : details.length ? (
+          <FeedbackDetailsList key={selected} rows={details} />
+        ) : (
+          <BodyShort>Ingen svar med fritekst eller bruksoppsummering denne måneden.</BodyShort>
+        )}
+      </InsightSection>
+      {report && (
+        <InsightSection id="reaksjoner" title="Reaksjoner per nyhetsartikkel">
+          <BodyShort>Reaksjoner i {monthLabel(selected)}.</BodyShort>
+          {report.reactions.size ? (
+            <ScrollRegion label="Antall reaksjoner per nyhetsartikkel">
+              <Table size="small">
+                <TableHeader>
+                  <TableRow>
+                    <TableHeaderCell scope="col">Artikkel</TableHeaderCell>
+                    {NEWS_REACTIONS.map(({ key, emoji, nb }) => (
+                      <TableHeaderCell key={key} scope="col" align="right">
+                        <span aria-hidden="true">{emoji}</span> {nb}
+                      </TableHeaderCell>
+                    ))}
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {[...report.reactions].map(([page, counts]) => (
+                    <TableRow key={page}>
+                      <TableHeaderCell scope="row">{page}</TableHeaderCell>
+                      {NEWS_REACTIONS.map(({ key }) => (
+                        <TableDataCell key={key} align="right">
+                          {formatNumber(counts.get(`reaction:${key}`) ?? 0)}
+                        </TableDataCell>
+                      ))}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </ScrollRegion>
+          ) : (
+            <BodyShort>Ingen reaksjoner denne måneden.</BodyShort>
+          )}
         </InsightSection>
       )}
     </InsightPage>

@@ -1,10 +1,27 @@
 import { getUser, getUserToken } from "@/lib/auth";
 import { backendRequest, BackendApiError, exchangeToken, isLocalDev } from "@/lib/backend-api";
 import { getLoggerWithTraceContext } from "@/lib/logger";
+import type { ReactionTotals } from "@/lib/news-reactions";
+import { MAX_FEEDBACK_TEXT } from "@/lib/feedback-details";
 import { context } from "@opentelemetry/api";
 import { NextResponse } from "next/server";
 
-const MAX_BODY_BYTES = 1024;
+const MAX_BODY_BYTES = 16 * 1024;
+
+export async function GET(request: Request) {
+  const page = new URL(request.url).searchParams.get("page");
+  if (!page || page.length > 1024) {
+    return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+  }
+  try {
+    const data = await backendRequest<ReactionTotals>(`/api/v1/feedback?${new URLSearchParams({ page })}`, null, {
+      cache: "no-store",
+    });
+    return NextResponse.json(data, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    return feedbackError(error);
+  }
+}
 
 async function readBodyLimited(request: Request): Promise<string | null> {
   const contentLength = request.headers.get("content-length");
@@ -56,17 +73,19 @@ export async function POST(request: Request) {
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
-  const { page, item, useful } = body as Record<string, unknown>;
+  const { page, item, useful, freeText, shareUsage, usageSummary } = body as Record<string, unknown>;
   if (typeof page !== "string" || typeof useful !== "boolean" || (item !== undefined && typeof item !== "string")) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
+  if (freeText !== undefined && (typeof freeText !== "string" || Array.from(freeText).length > MAX_FEEDBACK_TEXT)) {
+    return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+  }
 
-  // Anonymous access only when Authorization is absent; any present header or
-  // session must validate and exchange cleanly rather than downgrade.
   const hasAuthHeader = request.headers.has("authorization");
   let user = null;
   try {
-    user = await getUser(false);
+    // Reactions from the article never use a session; explicit auth still fails closed.
+    if (hasAuthHeader || !item?.startsWith("reaction:")) user = await getUser(false);
   } catch {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
@@ -93,20 +112,30 @@ export async function POST(request: Request) {
       method: "POST",
       cache: "no-store",
       headers: authHeader ? { Authorization: authHeader } : undefined,
-      body: JSON.stringify({ page, item: item ?? "", useful }),
+      body: JSON.stringify({
+        page,
+        item: item ?? "",
+        useful,
+        freeText,
+        ...(shareUsage === true ? { shareUsage, usageSummary } : {}),
+      }),
     });
     return NextResponse.json(data, { status: 200 });
   } catch (error) {
-    if (error instanceof BackendApiError) {
-      if (error.status >= 400 && error.status < 500) {
-        return NextResponse.json({ error: error.code ?? "request_failed" }, { status: error.status });
-      }
-      if (error.status === 503) {
-        return NextResponse.json({ error: error.code ?? "service_unavailable" }, { status: 503 });
-      }
-    }
-    const log = getLoggerWithTraceContext(context.active());
-    log.warn({ category: "feedback_upstream_failed" }, "copilot-api feedback call failed");
-    return NextResponse.json({ error: "failed" }, { status: 502 });
+    return feedbackError(error);
   }
+}
+
+function feedbackError(error: unknown) {
+  if (error instanceof BackendApiError) {
+    if (error.status >= 400 && error.status < 500) {
+      return NextResponse.json({ error: error.code ?? "request_failed" }, { status: error.status });
+    }
+    if (error.status === 503) {
+      return NextResponse.json({ error: error.code ?? "service_unavailable" }, { status: 503 });
+    }
+  }
+  const log = getLoggerWithTraceContext(context.active());
+  log.warn({ category: "feedback_upstream_failed" }, "copilot-api feedback call failed");
+  return NextResponse.json({ error: "failed" }, { status: 502 });
 }
