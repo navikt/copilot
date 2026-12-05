@@ -1,5 +1,6 @@
-import { BodyShort, Detail, HGrid, ProgressBar, VStack } from "@navikt/ds-react";
-import { CostStatusCard } from "@/components/cost-status-cards";
+import { BodyShort, Detail, ProgressBar, VStack } from "@navikt/ds-react";
+import { StatCard } from "@/components/admin/stat-card";
+import { StatStrip } from "@/components/admin/stat-strip";
 import type { AdminRaises } from "@/components/admin-budget";
 import { christmasForecastNote, forecastMethodLabel } from "@/lib/cost-forecast";
 import { formatDate, formatNumber, formatPercent, formatUSD } from "@/lib/format";
@@ -35,8 +36,8 @@ export function AdminBudgetOverview({
   const failed = summary?.byStatus.failed ?? 0;
   return (
     <VStack gap="space-8">
-      <HGrid columns={3} gap={{ xs: "space-4", sm: "space-8" }}>
-        <CostStatusCard title="Brukt så langt" heading="h2">
+      <StatStrip columns={3}>
+        <StatCard title="Brukt så langt" heading="h2">
           <BodyShort weight="semibold">{gross === null ? unavailable : formatUSD(gross)}</BodyShort>
           {percent !== null && (
             <>
@@ -44,8 +45,8 @@ export function AdminBudgetOverview({
               <Detail textColor="subtle">{formatPercent(percent)} av anslaget</Detail>
             </>
           )}
-        </CostStatusCard>
-        <CostStatusCard title="Anslag ved månedsslutt" heading="h2">
+        </StatCard>
+        <StatCard title="Anslag ved månedsslutt" heading="h2">
           <BodyShort weight="semibold">
             {forecast === null
               ? unavailable
@@ -55,8 +56,8 @@ export function AdminBudgetOverview({
           </BodyShort>
           {forecast && <Detail textColor="subtle">Anslag ({forecastMethodLabel[forecast.model]}).</Detail>}
           {forecast && month.endsWith("-12") && <Detail textColor="subtle">{christmasForecastNote}</Detail>}
-        </CostStatusCard>
-        <CostStatusCard title="Nær grensen" heading="h2">
+        </StatCard>
+        <StatCard title="Nær grensen" heading="h2">
           {pressure?.asOf ? (
             <>
               <BodyShort weight="semibold">
@@ -71,8 +72,8 @@ export function AdminBudgetOverview({
           ) : (
             <BodyShort>{unavailable}</BodyShort>
           )}
-        </CostStatusCard>
-      </HGrid>
+        </StatCard>
+      </StatStrip>
       {pressure?.asOf && (
         <Detail textColor="subtle">
           Data til og med {formatDate(pressure.asOf)}
