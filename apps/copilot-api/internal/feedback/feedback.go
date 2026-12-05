@@ -1,5 +1,5 @@
-// Package feedback stores anonymous monthly useful/not-useful counters for
-// pages and coaching tips (issue #3412). No user identity, IP address, free
+// Package feedback stores anonymous monthly counters for page feedback,
+// coaching tips and news reactions (issue #3412). No user identity, IP address, free
 // text or timestamp beyond the month is ever stored.
 package feedback
 
@@ -51,6 +51,7 @@ type CountRow struct {
 type Store interface {
 	Increment(ctx context.Context, month time.Time, page, item string, useful bool) error
 	ListMonth(ctx context.Context, month time.Time) ([]CountRow, error)
+	ReactionTotals(ctx context.Context, page string) (map[string]int64, error)
 }
 
 // PostgresStore backs Store with the feedback_counts table.
@@ -147,7 +148,6 @@ func (l *windowLimiter) allow(rawKey string, now time.Time) bool {
 	return w.n <= l.per
 }
 
-// Handlers serves POST /api/v1/feedback and GET /api/v1/admin/feedback.
 type Handlers struct {
 	store        Store
 	loc          *time.Location
@@ -191,9 +191,10 @@ type AdminRoute struct {
 	Handler http.HandlerFunc
 }
 
-// RegisterRoutes mounts POST /api/v1/feedback on mux.
+// RegisterRoutes mounts the public feedback routes.
 func RegisterRoutes(mux *http.ServeMux, h *Handlers) {
 	mux.HandleFunc("POST /api/v1/feedback", h.handlePost)
+	mux.HandleFunc("GET /api/v1/feedback", h.handleReactionTotals)
 }
 
 // AdminRoutes lists the admin feedback routes behind auth.RequireAdmin.
@@ -266,7 +267,7 @@ func (h *Handlers) handlePost(w http.ResponseWriter, r *http.Request) {
 		problem.Respond(w, "invalid_request", "Invalid request body", http.StatusBadRequest)
 		return
 	}
-	if in.Useful == nil || !IsAllowedPage(in.Page) || !IsAllowedItem(in.Item) {
+	if in.Useful == nil || !isAllowedFeedback(in.Page, in.Item, *in.Useful) {
 		problem.Respond(w, "invalid_request", "Unknown page or item, or missing useful flag", http.StatusBadRequest)
 		return
 	}
@@ -349,7 +350,7 @@ func (h *Handlers) handleAdminList(w http.ResponseWriter, r *http.Request) {
 		t := byPair[p]
 		total := t.useful + t.notUseful
 		var usefulPct *int
-		if total > 0 {
+		if total > 0 && !strings.HasPrefix(p.item, reactionPrefix) {
 			pct := int(math.Round(float64(t.useful) * 100 / float64(total)))
 			usefulPct = &pct
 		}
