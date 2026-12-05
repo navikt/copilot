@@ -73,8 +73,13 @@ func TestBudgetAuditSubjectLegacyInsert(t *testing.T) {
 	e := newBudgetEnv(t, openBudgetTestDB(t))
 	e.exec(`INSERT INTO budget_raises (github_login, idempotency_key, month, amount_usd, category, team_id, expected_value, status)
 		VALUES ('ola', 'legacy', '2026-12-01', 150, 'koding', 'annet', 'spare_tid', 'applied')`)
-	e.exec(`INSERT INTO budget_audit (raise_id, actor, action, dry_run)
-		SELECT id, 'boss', 'free_text_read', false FROM budget_raises WHERE github_login = 'ola'`)
+	// A temporary table of the same name must not supply the login. One Exec keeps
+	// all statements on one connection, where the temporary table exists.
+	e.exec(`CREATE TEMP TABLE budget_raises (id uuid, github_login text);
+		INSERT INTO pg_temp.budget_raises SELECT id, 'mallory' FROM public.budget_raises;
+		INSERT INTO budget_audit (raise_id, actor, action, dry_run)
+			SELECT id, 'boss', 'free_text_read', false FROM public.budget_raises WHERE github_login = 'ola';
+		DROP TABLE pg_temp.budget_raises`)
 	if n := e.count(`SELECT count(*) FROM budget_audit WHERE action = 'free_text_read'
 		AND actor = 'boss' AND raise_id IS NOT NULL AND subject_login = 'ola'`); n != 1 {
 		t.Fatalf("legacy free-text read did not snapshot the subject")
