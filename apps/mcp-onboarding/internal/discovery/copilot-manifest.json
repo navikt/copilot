@@ -786,7 +786,7 @@
       "displayName": "nav-auth",
       "description": "Oversikt over Entra ID, ID-porten og Maskinporten i Nais, tokenvalidering via Texas og autorisering av bruker- og M2M-tokener. Bruk tokenx-auth for TokenX.",
       "filePath": "skills/nav-auth/SKILL.md",
-      "contentHash": "7e81be640b6b66d52f9ae81d65f4cc025d6037bbad770d7d5dd7e5a2289f3357",
+      "contentHash": "c6ee360c36de03c79eff5482de374df1e488133651e803a34f8754a95ad4e010",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nav-auth/SKILL.md"
     },

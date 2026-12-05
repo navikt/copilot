@@ -88,7 +88,7 @@ The application owner decides which callers the route accepts, whether it accept
 
 Implement `isCallerAuthRejection` using the downstream contract. It returns true only when a downstream 401 or 403 describes the delegated caller. Return false for rejected service credentials or when the contract cannot tell the two cases apart.
 
-[Oasis v4.2.3](https://github.com/navikt/oasis/blob/v4.2.3/libs/oasis/src/token-validation/validate.ts#L36-L42) returns the original exception in `validation.error`. Check its JOSE `code`; `validation.errorType` is usually `"unknown"`. An unsupported critical header, for example, gives `ERR_JOSE_NOT_SUPPORTED` and must return 401. JWKS timeouts, malformed key sets and network failures return 5xx.
+[Oasis v4.2.3](https://github.com/navikt/oasis/blob/v4.2.3/libs/oasis/src/token-validation/validate.ts#L36-L42) returns the original exception in `validation.error`. Check its JOSE `code`; `validation.errorType` is usually `"unknown"`. An unsupported critical header, for example, gives `ERR_JOSE_NOT_SUPPORTED` and must return 401, as must a token without `kid` that matches several keys during rotation (`ERR_JWKS_MULTIPLE_MATCHING_KEYS`). JWKS timeouts, malformed key sets and network failures return 5xx.
 
 Before enabling trace export, suppress or remove Oasis exception events, including events for causes. Oasis [records them before returning](https://github.com/navikt/oasis/blob/v4.2.3/libs/oasis/src/lib/otel.ts#L32-L49), and a JOSE exception message can quote a caller-controlled header name. With the OpenTelemetry JS SDK and an async context manager registered in the Next.js Node runtime, the example suppresses tracing inside the Oasis calls. This drops the Oasis spans and any child spans that honor suppression, while keeping the request span. If you keep the Oasis spans, remove the exception events inside the app, before any exporter sends traces to a collector or backend. Verify the exported spans contain no raw exceptions, tokens or claims.
 
@@ -109,6 +109,7 @@ const invalidCredentialCodes = new Set([
   "ERR_JOSE_ALG_NOT_ALLOWED",
   "ERR_JOSE_NOT_SUPPORTED",
   "ERR_JWKS_NO_MATCHING_KEY",
+  "ERR_JWKS_MULTIPLE_MATCHING_KEYS",
 ]);
 
 export async function GET(request: Request) {
