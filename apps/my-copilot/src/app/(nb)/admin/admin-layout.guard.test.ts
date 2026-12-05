@@ -1,0 +1,171 @@
+import fs from "node:fs";
+import path from "node:path";
+import ts from "typescript";
+import { describe, expect, it } from "vitest";
+
+const insightPageExceptions = new Map([["kostnad/rapport/page.tsx", "utskriftsside"]]);
+
+function parse(file: string, source: string) {
+  return ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+}
+
+function* descendants(node: ts.Node): Generator<ts.Node> {
+  yield node;
+  for (const child of node.getChildren()) yield* descendants(child);
+}
+
+function spacingClasses(source: ts.SourceFile) {
+  const classes = new Set<string>();
+  for (const node of descendants(source)) {
+    if (!ts.isJsxAttribute(node) && !ts.isPropertyAssignment(node)) continue;
+    if ((!ts.isIdentifier(node.name) && !ts.isStringLiteral(node.name)) || node.name.text !== "className") continue;
+    if (!node.initializer) continue;
+    for (const value of descendants(node.initializer)) {
+      if (!ts.isStringLiteralLike(value) && !ts.isTemplateLiteralToken(value)) continue;
+      for (const token of value.text.split(/\s+/)) {
+        if (/^(?:(?:[^:[\]]|\[[^\]]*\])+:)*!?-?[pm][xytblrse]?-.+/.test(token)) classes.add(token);
+      }
+    }
+  }
+  return [...classes];
+}
+
+function componentBody(source: ts.SourceFile, name: string): ts.ConciseBody | undefined {
+  for (const statement of source.statements) {
+    if (ts.isFunctionDeclaration(statement)) {
+      const isDefault = statement.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.DefaultKeyword);
+      if (name === (isDefault ? "default" : statement.name?.text)) return statement.body;
+    }
+    const expression =
+      ts.isExportAssignment(statement) && name === "default"
+        ? statement.expression
+        : ts.isVariableStatement(statement)
+          ? statement.declarationList.declarations.find((declaration) => declaration.name.getText() === name)
+              ?.initializer
+          : undefined;
+    if (expression && (ts.isArrowFunction(expression) || ts.isFunctionExpression(expression))) return expression.body;
+    if (expression && ts.isIdentifier(expression) && name === "default") return componentBody(source, expression.text);
+  }
+}
+
+function returnValues(node: ts.Node): ts.Expression[] {
+  if (ts.isFunctionLike(node)) return [];
+  if (ts.isReturnStatement(node)) return node.expression ? [node.expression] : [];
+  return node.getChildren().flatMap(returnValues);
+}
+
+function renderedValues(body: ts.ConciseBody | undefined) {
+  return !body ? [] : ts.isBlock(body) ? returnValues(body) : [body];
+}
+
+function rendersInsightPage(values: ts.Expression[]) {
+  return values.some((value) =>
+    [...descendants(value)].some(
+      (node) =>
+        (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && node.tagName.getText() === "InsightPage"
+    )
+  );
+}
+
+function usesInsightPage(source: ts.SourceFile) {
+  const values = renderedValues(componentBody(source, "default"));
+  return rendersInsightPage(values) || values.some((view) => delegatesToInsightPage(source, view));
+}
+
+function delegatesToInsightPage(source: ts.SourceFile, view: ts.Expression) {
+  while (ts.isParenthesizedExpression(view)) view = view.expression;
+  const tag = ts.isJsxElement(view)
+    ? view.openingElement.tagName
+    : ts.isJsxSelfClosingElement(view)
+      ? view.tagName
+      : undefined;
+  if (!tag || !ts.isIdentifier(tag)) return false;
+  const localBody = componentBody(source, tag.text);
+  if (localBody) return rendersInsightPage(renderedValues(localBody));
+
+  for (const statement of source.statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
+    const { importClause } = statement;
+    const bindings = importClause?.namedBindings;
+    const named =
+      bindings && ts.isNamedImports(bindings) && bindings.elements.find((element) => element.name.text === tag.text);
+    const component =
+      importClause?.name?.text === tag.text ? "default" : named && (named.propertyName ?? named.name).text;
+    const specifier = statement.moduleSpecifier.text;
+    if (!component || (!specifier.startsWith(".") && !specifier.startsWith("@/"))) continue;
+    const { resolvedModule } = ts.resolveModuleName(
+      specifier,
+      source.fileName,
+      {
+        moduleResolution: ts.ModuleResolutionKind.Bundler,
+        paths: { "@/*": [path.join(__dirname, "../../*")] },
+      },
+      ts.sys
+    );
+    if (resolvedModule) {
+      const file = resolvedModule.resolvedFileName;
+      const body = componentBody(parse(file, fs.readFileSync(file, "utf8")), component);
+      return rendersInsightPage(renderedValues(body));
+    }
+  }
+  return false;
+}
+
+describe("admin layout", () => {
+  const files = fs
+    .readdirSync(__dirname, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.join(entry.parentPath, entry.name))
+    .sort();
+
+  it("allows only the print page to omit InsightPage", () => {
+    expect(Array.from(insightPageExceptions, ([path, reason]) => ({ path, reason }))).toEqual([
+      { path: "kostnad/rapport/page.tsx", reason: "utskriftsside" },
+    ]);
+  });
+
+  it("uses InsightPage on every admin page", () => {
+    const offenders = files
+      .filter((file) => path.basename(file) === "page.tsx")
+      .flatMap((file) => {
+        const relative = path.relative(__dirname, file);
+        const usesLayout = usesInsightPage(parse(file, fs.readFileSync(file, "utf8")));
+        return usesLayout || insightPageExceptions.has(relative) ? [] : [`admin/${relative}: must use InsightPage`];
+      });
+    expect(offenders).toEqual([]);
+  });
+
+  it("avoids Tailwind padding and margin in className throughout admin", () => {
+    const offenders = files.flatMap((file) => {
+      const source = fs.readFileSync(file, "utf8");
+      const classes = source.includes("className") ? spacingClasses(parse(file, source)) : [];
+      return classes.length
+        ? [`admin/${path.relative(__dirname, file)}: Tailwind padding/margin in className: ${classes.join(", ")}`]
+        : [];
+    });
+    expect(offenders).toEqual([]);
+  });
+
+  it("detects mutations that remove InsightPage or add Tailwind spacing", () => {
+    expect(usesInsightPage(parse("page.tsx", "export default function Page() { return <main />; }"))).toBe(false);
+    expect(spacingClasses(parse("component.tsx", '<div className="mx-auto" />'))).toEqual(["mx-auto"]);
+    expect(
+      spacingClasses(parse("component.tsx", '<div className={active ? "md:p-4 print:-mt-2" : `lg:pr-2 ${extra}`} />'))
+    ).toEqual(["md:p-4", "print:-mt-2", "lg:pr-2"]);
+    expect(spacingClasses(parse("component.tsx", '<div className="ms-2 md:-me-4 hover:ps-2 lg:pe-4" />'))).toEqual([
+      "ms-2",
+      "md:-me-4",
+      "hover:ps-2",
+      "lg:pe-4",
+    ]);
+  });
+
+  it("accepts direct delegation, including after an early error return", () => {
+    const component = "function Content() { return <InsightPage />; }";
+    const page = (view: string) => parse("page.tsx", `${component} export default () => ${view};`);
+    expect(usesInsightPage(page("<Content />"))).toBe(true);
+    expect(usesInsightPage(page("{ if (!data) return <ErrorState />; return <Content />; }"))).toBe(true);
+    expect(usesInsightPage(page("<main><Content /></main>"))).toBe(false);
+    expect(usesInsightPage(page("<main />"))).toBe(false);
+  });
+});
