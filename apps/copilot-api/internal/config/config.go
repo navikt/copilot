@@ -25,6 +25,7 @@ type Config struct {
 	AzureIssuer            string
 	AzureJWKSURI           string
 	PreAuthorizedApps      string
+	MyCopilotClientID      string
 	GitHubOrg              string
 	GitHubEnterprise       string
 	GitHubAppID            string
@@ -70,6 +71,7 @@ func Load() *Config {
 		AzureIssuer:            getEnv("AZURE_OPENID_CONFIG_ISSUER", ""),
 		AzureJWKSURI:           getEnv("AZURE_OPENID_CONFIG_JWKS_URI", ""),
 		PreAuthorizedApps:      getEnv("AZURE_APP_PRE_AUTHORIZED_APPS", ""),
+		MyCopilotClientID:      getEnv("MY_COPILOT_CLIENT_ID", ""),
 		GitHubOrg:              getEnv("GITHUB_ORG", "navikt"),
 		GitHubEnterprise:       getEnv("GITHUB_ENTERPRISE", "nav"),
 		GitHubAppID:            os.Getenv("GITHUB_APP_ID"),

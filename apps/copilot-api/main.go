@@ -44,6 +44,9 @@ func main() {
 	if *seatCleanupJob {
 		os.Exit(runSeatCleanup(config))
 	}
+	if config.MyCopilotClientID == "" {
+		slog.Warn("MY_COPILOT_CLIENT_ID is unset; global budget requests will be denied")
+	}
 
 	slog.Info("Starting Copilot API server",
 		"port", config.Port,

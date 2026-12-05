@@ -80,7 +80,7 @@ The full route list lives in [`internal/api/router/router.go`](internal/api/rout
 #### Budget
 
 - `GET /api/v1/copilot/budget`: The caller's budget (per user)
-- `GET /api/v1/copilot/budget/global`: Global budget
+- `GET /api/v1/copilot/budget/global`: Global budget. Requires a validated delegated token from `my-copilot`; the local `dev-client` gets 403.
 - `GET /api/v1/copilot/budget/options`, `GET|PUT /api/v1/copilot/budget/profile` (alias for `/api/v1/copilot/profile`), `GET|POST /api/v1/copilot/budget/raises`: Budget raises (per user)
 
 #### Admin (requires admin)
@@ -131,6 +131,7 @@ API supports multiple authentication mechanisms via the **Identity Resolver** ar
 | `AZURE_OPENID_CONFIG_ISSUER` | Expected issuer | (injected by NAIS) |
 | `AZURE_OPENID_CONFIG_JWKS_URI` | JWKS endpoint | (injected by NAIS) |
 | `AZURE_APP_PRE_AUTHORIZED_APPS` | Allowed client IDs (JSON) | (injected by NAIS) |
+| `MY_COPILOT_CLIENT_ID` | `my-copilot` Entra client ID required for the global budget route. Unset or empty denies access with 403 after authentication. | (set in Nais vars per environment) |
 | `GITHUB_ORG` | GitHub organization | `navikt` |
 | `GITHUB_ENTERPRISE` | GitHub enterprise slug | `nav` |
 | `GITHUB_APP_ID` | GitHub App ID | (secret) |
