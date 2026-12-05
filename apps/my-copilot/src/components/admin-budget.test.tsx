@@ -4,6 +4,7 @@ import { AdminBudget } from "./admin-budget";
 
 const replace = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
+vi.mock("@/components/charts/EventChart", () => ({ EventChart: () => null }));
 
 const props = {
   month: "2026-12",
@@ -122,6 +123,94 @@ describe("AdminBudget", () => {
     expect(table.queryByRole("button", showText(secondRaise))).toBeNull();
     fireEvent.click(table.getByRole("button", { name: "2" }));
     expect(screen.getByRole("button", showText(secondRaise))).toBeVisible();
+  });
+
+  it("groups a team with four distinct people even if there are five raises", async () => {
+    const rows = ["lite-team", "stort-team"].flatMap((teamId) =>
+      Array.from({ length: 5 }, (_, i) => ({
+        ...raise,
+        id: `${teamId}-${i}`,
+        teamId,
+        githubLogin: `github-bruker-${teamId === "lite-team" ? i % 4 : i}`,
+        hasFreeText: false,
+      }))
+    );
+    mockApi({ "/api/admin/budget/raises": [200, raises(rows)] });
+    render(<Budget />);
+    const teamChart = screen.getByRole("region", { name: "Formål og forventet nytte per team" });
+    expect(await within(teamChart).findByRole("heading", { name: "Andre team" })).toBeVisible();
+    expect(within(teamChart).getByRole("heading", { name: "stort-team" })).toBeVisible();
+    expect(within(teamChart).getAllByText("Koding · Spare tid: 5")).toHaveLength(2);
+    expect(teamChart.innerHTML).not.toMatch(/lite-team|github-bruker/);
+  });
+
+  it("applies all filters to the overview, charts and table while pressure follows only the month", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-05T12:00:00Z"));
+    const match = { ...raise, status: "applied", flag: "", hasFreeText: false };
+    const decoys = [
+      { ...match, id: "status", status: "failed" },
+      { ...match, id: "category", category: "testing" },
+      { ...match, id: "team", teamId: "annet-team" },
+      { ...match, id: "login", githubLogin: "annen-bruker" },
+    ];
+    const fetchMock = vi.fn(async (url: string) => {
+      const params = new URL(url, "http://localhost").searchParams;
+      const month = params.get("month");
+      const rows =
+        month === props.month
+          ? [match, ...decoys]
+          : [{ ...match, createdAt: "2026-11-02T23:30:00Z", amountUsd: 60, budgetSetUsd: 80 }];
+      const filtered = rows.filter((row) =>
+        [
+          ["status", row.status],
+          ["category", row.category],
+          ["team", row.teamId],
+          ["login", row.githubLogin],
+        ].every(([key, value]) => !params.has(key) || params.get(key) === value)
+      );
+      return Response.json({ ...raises(filtered), month });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const { rerender } = render(<AdminBudget {...props} />);
+    const region = (name: string) => within(screen.getByRole("region", { name }));
+    const card = (name: string) => region(name).getByText(/^[0-9]+(?:\sUSD)?$/);
+    const trend = region("Påfyll per dag");
+    const teams = region("Formål og forventet nytte per team");
+    const limit = () => card("Har brukt opp budsjettet");
+    await trend.findByRole("img", { name: /3\.12\.: 5/ });
+
+    fireEvent.change(screen.getByLabelText("Status"), { target: { value: "applied" } });
+    fireEvent.change(screen.getByLabelText("Kategori"), { target: { value: "koding" } });
+    fireEvent.change(screen.getByLabelText("Team"), { target: { value: "team-a" } });
+    fireEvent.change(screen.getByLabelText("GitHub-bruker"), { target: { value: "testbruker" } });
+
+    await trend.findByRole("img", { name: /3\.12\.: 1/ });
+    expect(card("Påfyll i måneden")).toHaveTextContent("1");
+    expect(card("Personer med påfyll")).toHaveTextContent("1");
+    expect(card("Ekstra budsjett")).toHaveTextContent("10 USD");
+    expect(region("Påfyll brukt per person").getByText("1 påfyll: 1 person")).toBeVisible();
+    expect(teams.getByText("Koding · Spare tid: 1")).toBeVisible();
+    expect(region("Påfyll").getAllByRole("row")).toHaveLength(2);
+    expect(limit()).toHaveTextContent("5");
+    expect(
+      region("Har brukt opp budsjettet").getByText("Gjelder hele måneden, uavhengig av de andre filtrene.")
+    ).toBeVisible();
+    expect(replace).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText("Måned"), { target: { value: "2026-11" } });
+    expect(replace).toHaveBeenCalledExactlyOnceWith("?month=2026-11", { scroll: false });
+    rerender(
+      <AdminBudget {...props} month="2026-11" pressure={{ ...props.pressure, asOf: "2026-11-30", atOrOver: 8 }} />
+    );
+    await trend.findByRole("img", { name: /2\.11\.: 0; 3\.11\.: 1/ });
+    expect(card("Ekstra budsjett")).toHaveTextContent("60 USD");
+    expect(region("Påfyll").getByRole("cell", { name: "+60 → 80 USD" })).toBeVisible();
+    expect(limit()).toHaveTextContent("8");
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "/api/admin/budget/raises?month=2026-11&status=applied&category=koding&login=testbruker&team=team-a&page=1",
+      { cache: "no-store" }
+    );
   });
 
   it("shows an error when copilot-api fails", async () => {

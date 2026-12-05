@@ -17,6 +17,7 @@ import {
 } from "@navikt/ds-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
+import { AdminBudgetCharts } from "./admin-budget-charts";
 import { AdminBudgetOverview, type BudgetPressure } from "./admin-budget-overview";
 import { MissingDataAlert } from "@/components/admin/missing-data-alert";
 import { ScrollRegion } from "@/components/scroll-region";
@@ -195,6 +196,7 @@ export function AdminBudget({
 
       <MissingDataAlert sources={missing} />
       <AdminBudgetOverview raises={raises} pressure={pressure} />
+      <AdminBudgetCharts raises={raises} month={month} />
       <RaisesSection key={`${query}&page=${page}`} raises={raises} page={page} onPage={setPage} />
     </VStack>
   );
