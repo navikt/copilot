@@ -22,10 +22,11 @@ const title = "Tilbakemeldinger";
 export const metadata: Metadata = { title, robots: { index: false, follow: false } };
 
 const reportingMonth = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Oslo", year: "numeric", month: "2-digit" });
+// Matches retentionCutoff in apps/copilot-api/internal/feedback/retention.go.
+const retainedMonthCount = 12;
 
 type MonthlyFeedback = {
   month: string;
-  oldestMonth?: string;
   rows: FeedbackRow[];
 };
 
@@ -54,7 +55,7 @@ async function readMonth(month: string, token: string) {
   const total = useful + notUseful;
   const share = total > 0 ? useful / total : null;
   const shareLabel = share === null ? "–" : formatShare(share);
-  return { rows, reactions, useful, notUseful, share, shareLabel, oldestMonth: reply.oldestMonth };
+  return { rows, reactions, useful, notUseful, share, shareLabel };
 }
 
 export default async function FeedbackPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
@@ -63,13 +64,9 @@ export default async function FeedbackPage({ searchParams }: { searchParams: Pro
   if (!token) return <ErrorState title={title} message="Tilbakemeldingene er ikke tilgjengelige nå" />;
 
   const months = [reportingMonth.format(new Date())];
-  while (months.length < 6) months.push(previousMonth(months[months.length - 1]));
-  const trendMonths = [...months];
+  while (months.length < retainedMonthCount) months.push(previousMonth(months[months.length - 1]));
+  const trendMonths = months.slice(0, 6);
   const reports = new Map(trendMonths.map((month) => [month, readMonth(month, token).catch(() => null)]));
-  const oldestMonth = (await reports.get(months[0]))?.oldestMonth;
-  if (oldestMonth && /^20\d{2}-(0[1-9]|1[0-2])$/.test(oldestMonth)) {
-    while (months[months.length - 1] > oldestMonth) months.push(previousMonth(months[months.length - 1]));
-  }
   const params = await searchParams;
   const requested = params.month;
   const selected = typeof requested === "string" && months.includes(requested) ? requested : months[0];

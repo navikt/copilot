@@ -103,6 +103,15 @@ it("shows zero counts and no share for a month with no answers", async () => {
   ).toEqual(["0", "0", "–"]);
 });
 
+it("keeps the oldest retained month selected when the current report fails", async () => {
+  vi.mocked(backendRequest).mockRejectedValueOnce(new Error("unavailable"));
+
+  render(await FeedbackPage({ searchParams: Promise.resolve({ month: "2026-01" }) }));
+
+  expect(screen.getByRole("combobox", { name: "Måned" })).toHaveValue("2026-01");
+  expect(screen.getByText("Nøkkeltall for jan. 2026.")).toBeVisible();
+});
+
 it.each([{ month: "2026-13" }, { month: "2025-12" }, { month: ["2026-11", "2026-10"] }])(
   "falls back to the current reporting month for %j",
   async (params) => {
