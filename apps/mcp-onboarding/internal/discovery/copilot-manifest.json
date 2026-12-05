@@ -252,7 +252,7 @@
         "migrations"
       ],
       "filePath": "instructions/database.instructions.md",
-      "contentHash": "fe39a5fe3a16b986cf4e4dd152c310c6c041ebc923aad9560ff617048df3a962",
+      "contentHash": "1f455c63cab6c85282aa08eb9af08391f5e88f657b1d403eebd47305535c4dfd",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/database.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/database.instructions.md"
     },
@@ -734,7 +734,7 @@
       "displayName": "nais",
       "description": "Nais-deployment, GCP-ressurser, pod-lifecycle og feilsøking på plattformen",
       "filePath": "skills/nais/SKILL.md",
-      "contentHash": "e861912163457291885fc8ae8a3f498c22195c54182eaadd7350229b547c21a9",
+      "contentHash": "572ae76413deb415c1a5c17722c83f033d40754774f578242762b2c4407f3c0d",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nais/SKILL.md",
       "references": [
@@ -784,9 +784,9 @@
       "type": "skill",
       "name": "nav-auth",
       "displayName": "nav-auth",
-      "description": "Entra ID, TokenX, ID-porten, Maskinporten og JWT-validering for Nav-applikasjoner",
+      "description": "Oversikt over Entra ID, ID-porten og Maskinporten i Nais, tokenvalidering via Texas og autorisering av bruker- og M2M-tokener. Bruk tokenx-auth for TokenX.",
       "filePath": "skills/nav-auth/SKILL.md",
-      "contentHash": "57c1c6b94389a7c48b498e8f6d2158041110401a22072c4d7120632df45ed0cd",
+      "contentHash": "c6ee360c36de03c79eff5482de374df1e488133651e803a34f8754a95ad4e010",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nav-auth/SKILL.md"
     },
@@ -874,9 +874,9 @@
       "type": "skill",
       "name": "nav-troubleshoot",
       "displayName": "nav-troubleshoot",
-      "description": "Strukturerte diagnostiske trær for vanlige Nav-plattformproblemer — pod-krasj, auth-feil, Kafka-lag og databaseproblemer",
+      "description": "Strukturerte feilsøkingstrær for vanlige problemer på Nais, som pod-krasj, autentiseringsfeil, Kafka-lag og databaseproblemer",
       "filePath": "skills/nav-troubleshoot/SKILL.md",
-      "contentHash": "649d0428ec23ad12616c37ce9aeabb9e0a00733bab272dadc226ebeb4ca566d6",
+      "contentHash": "6164af78e3c829b0c033310f8b211358efd6ccff96afc8c6ca8742d618b62afb",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nav-troubleshoot/SKILL.md",
       "references": [
@@ -1084,7 +1084,7 @@
       "displayName": "spring-boot-scaffold",
       "description": "Scaffold et nytt Spring Boot Kotlin-prosjekt med Nais-konfigurasjon, Flyway og standard Nav-mønstre",
       "filePath": "skills/spring-boot-scaffold/SKILL.md",
-      "contentHash": "5432d6fbc6847e7b40b66b284219473ca820863effd86f2223d8ccbf5909ec2d",
+      "contentHash": "0ce4d5a3f426d5011e1b0da3af3f432fc5ba26e0cdf7fc1c96012b8df011f9ba",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/spring-boot-scaffold/SKILL.md"
     },

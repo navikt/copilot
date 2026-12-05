@@ -1,5 +1,5 @@
 {
-  "description": "Strukturerte diagnostiske trær for vanlige Nav-plattformproblemer — pod-krasj, auth-feil, Kafka-lag og databaseproblemer",
+  "description": "Strukturerte feilsøkingstrær for vanlige problemer på Nais, som pod-krasj, autentiseringsfeil, Kafka-lag og databaseproblemer",
   "domain": "platform",
   "tags": ["troubleshooting", "diagnostics", "nais", "kubernetes", "nav-pilot"],
   "references": [

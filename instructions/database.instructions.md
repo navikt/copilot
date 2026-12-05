@@ -44,7 +44,11 @@ Use versioned SQL migrations with the tool the repository already uses (Flyway i
 
 ## Queries
 
-Run `EXPLAIN (ANALYZE, BUFFERS)` on new or changed queries. Red flags: `Seq Scan` on a large table, `Sort` with `external merge`, and a large gap between estimated and actual rows. The `postgresql-review` skill has the full table, index strategies, JSONB, window functions and anti-patterns.
+Start with plain `EXPLAIN` on new or changed queries. PostgreSQL's [`EXPLAIN ANALYZE`](https://www.postgresql.org/docs/current/sql-explain.html) executes the statement even when it discards the output. Check for writes and side effects, including writable CTEs, triggers and side-effecting functions called from `SELECT`.
+
+Measure writes and other side effects with `EXPLAIN (ANALYZE, BUFFERS)` only on an isolated copy with representative data. `ROLLBACK` does not undo sequence increments or external effects. The agent must not authorize a production execution.
+
+Red flags: `Seq Scan` on a large table, `Sort` with `external merge`, and a large gap between estimated and actual rows. The `postgresql-review` skill has the full table, index strategies, JSONB, window functions and anti-patterns.
 
 ## Connection pool size
 
