@@ -7,6 +7,12 @@ describe("promotionEndsOn og regularPrice", () => {
   // Utledet fra dataene, ikke fra modellnavn: GitHub fjerner modeller jevnlig,
   // og en test som navngir rader brekker den daglige prissynken hver gang.
   const throughDate = (note?: string) => {
+    const starting = note?.match(/Starting (\w+ \d{1,2}, \d{4})/i);
+    if (starting) {
+      const start = new Date(`${starting[1]} UTC`);
+      start.setUTCDate(start.getUTCDate() - 1);
+      return start.toISOString().slice(0, 10);
+    }
     const match = note?.match(/(?:through|until) (\w+ \d{1,2}, \d{4})/i);
     if (!match) return undefined;
     const date = new Date(`${match[1]} UTC`);
