@@ -889,7 +889,16 @@ button.search-hit {
   display: none;
 }
 
+.cost-print-report {
+  margin-inline: auto;
+  padding: var(--ax-space-32) var(--ax-space-16);
+}
+
 @media print {
+  .cost-print-report {
+    padding: 0;
+  }
+
   @page {
     size: A4;
     margin: 15mm;

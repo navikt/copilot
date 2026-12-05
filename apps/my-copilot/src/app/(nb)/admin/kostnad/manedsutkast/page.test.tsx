@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { vi } from "vitest";
 import { getAdminMonthlyOverview, getCohortRetention, getCopilotPRsMonthly } from "@/lib/cached-bigquery";
 import MonthlyOwnerDraftPage from "./page";
@@ -53,7 +53,10 @@ describe("monthly owner preview", () => {
   it("renders a formatted collection date and keeps source failures distinct from empty data", async () => {
     vi.mocked(getCohortRetention).mockResolvedValue({ cohorts: [], error: "unavailable" });
     render(await MonthlyOwnerDraftPage());
-    expect(screen.getByText(/Innsamlet: 4. november 2026/)).toBeInTheDocument();
+    const summary = screen.getByRole("region", { name: "Kort fortalt" });
+    expect(within(summary).getByText(/Innsamlet: 4. november 2026/)).toBeInTheDocument();
+    expect(screen.getAllByRole("heading", { level: 2 })[0]).toHaveTextContent("Kort fortalt");
+    expect(screen.getByRole("button", { name: "Mer om kilde og metode" })).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByText(/Kunne ikke hente kohortretensjon/)).toBeInTheDocument();
     expect(screen.getByText(/PR-tall er ikke tilgjengelige/)).toBeInTheDocument();
     expect(screen.getByText(/forrige kalendermåned i UTC/)).toBeInTheDocument();

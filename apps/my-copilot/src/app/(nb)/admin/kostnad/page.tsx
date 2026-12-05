@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Suspense, cache, type ReactNode } from "react";
 import { SectionSkeleton } from "@/components/section-skeleton";
 import type { CostEvent } from "@/lib/cost-events";
-import { BodyShort, Link, List, VStack } from "@navikt/ds-react";
+import { BodyLong, BodyShort, Heading, HStack, Link, List, VStack } from "@navikt/ds-react";
 import { ListItem } from "@navikt/ds-react/List";
 import { Table, TableBody, TableDataCell, TableHeader, TableHeaderCell, TableRow } from "@/components/aksel-table";
 import { InsightPage, InsightSection } from "@/components/insight-page";
@@ -243,11 +243,10 @@ export default async function CostPage() {
     <InsightPage
       title="Kostnadskontroll"
       description="Forbruk og grenser for Copilot i Nav."
-      intro="Siden er bare for team copilot. Alle beløp er i USD."
-      updated={async () => (await loadMonthly(token)).coverage.last_gross_day || null}
+      collapseSource
       source={
         <VStack gap="space-8">
-          <span>
+          <BodyLong>
             Tallene kommer fra copilot-api (<code>admin/billing/monthly</code>): GitHubs månedlige faktureringsdata,
             fordelt på personer og team på samme måte som på teamsidene. Ferdig innleste månedsdata er ikke en kontroll
             mot faktura. Foreløpig forbruk er brutto til listepris, mens fakturert og estimert fakturert er netto etter
@@ -255,22 +254,30 @@ export default async function CostPage() {
             <Suspense fallback={null}>
               <Coverage token={token} />
             </Suspense>
-          </span>
-          <NumbersFold summary="Slik regner vi ut prognosen">
-            <ForecastMethod />
-          </NumbersFold>
-          <RapportDownload />
-          <Link href="/admin/kostnad/manedsutkast">Forhåndsvis månedsutkast</Link>
-          <Link href="/admin/budsjett">Se påfyll av budsjett</Link>
+          </BodyLong>
+          <Heading level="3" size="small">
+            Slik regner vi ut prognosen
+          </Heading>
+          <ForecastMethod />
         </VStack>
       }
     >
-      {/* One row of status cards; «oversikt» was the old second card row, kept for links. */}
-      <VStack id="oversikt" gap="space-16">
+      <InsightSection id="kort-fortalt" title="Kort fortalt">
+        <BodyLong>
+          Her ser du hva Copilot koster Nav hittil, og hva vi anslår at fakturaen blir ved månedsslutt. Siden er bare
+          for team copilot. Alle beløp er i USD.
+        </BodyLong>
+        <HStack gap="space-16" align="end">
+          <RapportDownload />
+          <Link href="/admin/kostnad/manedsutkast">Forhåndsvis månedsutkast</Link>
+          <Link href="/admin/budsjett">Se påfyll av budsjett</Link>
+        </HStack>
+      </InsightSection>
+      <InsightSection id="oversikt" title="Status for måneden">
         <Suspense fallback={<SectionSkeleton cards={4} chart={false} />}>
           <Overview token={token} />
         </Suspense>
-      </VStack>
+      </InsightSection>
       <Suspense fallback={<SectionSkeleton rows={2} />}>
         <PerMonth token={token} year={year} />
       </Suspense>

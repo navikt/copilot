@@ -35,15 +35,17 @@ const data: AdminMonthlyOverview = {
 describe("AdminSourceStatus", () => {
   it("keeps missing metadata unknown, without claiming success or failure", () => {
     render(<AdminSourceStatus />);
-    expect(screen.getByText("Siste dag med foreløpig forbruk: ukjent.")).toBeInTheDocument();
-    expect(screen.getByText(/Innlesingsdato for månedsdata: ukjent/)).toBeInTheDocument();
+    expect(screen.getByText(/Siste dag med foreløpig forbruk: ukjent/)).toHaveTextContent(
+      "Innlesingsdato for månedsdata: ukjent."
+    );
     expect(screen.queryByText(/forsinket|fullført|ikke kontrollert|oppdatert/i)).not.toBeInTheDocument();
   });
 
   it.each(["net", "premium"] as const)("shows observed dates for %s, including a zero bill", (basis) => {
     render(<AdminSourceStatus data={{ ...data, months: [{ ...month, basis }] }} />);
-    expect(screen.getByText("Siste dag med foreløpig forbruk: 2. november 2026.")).toBeInTheDocument();
-    expect(screen.getByText(/Månedsdata for 2026-10 er innlest 3. november 2026/)).toBeInTheDocument();
+    expect(screen.getByText(/Siste dag med foreløpig forbruk: 2. november 2026/)).toHaveTextContent(
+      "Månedsdata for 2026-10 er innlest 3. november 2026"
+    );
     expect(screen.getByText(/Status for pågående innsamling er ukjent/)).toBeInTheDocument();
     expect(screen.queryByText(/fullført|verifisert|ikke kontrollert|oppdatert/i)).not.toBeInTheDocument();
   });

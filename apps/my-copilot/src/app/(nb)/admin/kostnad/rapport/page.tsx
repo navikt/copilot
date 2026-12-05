@@ -116,7 +116,7 @@ export default async function RapportPage({ searchParams }: { searchParams: Prom
   const periodLine = `Tallene gjelder ${formatDate(report.period.from)}–${formatDate(report.period.to)}. Alle beløp er i USD.`;
 
   return (
-    <main id="hovedinnhold" tabIndex={-1} className="print-report mx-auto max-w-4xl px-4 py-8 print:p-0">
+    <main id="hovedinnhold" tabIndex={-1} className="print-report cost-print-report max-w-4xl">
       <DocumentTitle title={`${report.title} (til og med ${report.period.to})`} />
       <VStack gap="space-24">
         <PrintHeader title={report.title} lines={[periodLine]} />
@@ -159,7 +159,7 @@ export default async function RapportPage({ searchParams }: { searchParams: Prom
                     </VStack>
                   ))}
                 {sec.notes.length > 0 && (
-                  <ul className="list-disc space-y-1 pl-6">
+                  <ul className="list-disc space-y-1" style={{ paddingInlineStart: "var(--ax-space-24)" }}>
                     {sec.notes.map((n) => (
                       <li key={n}>
                         <BodyShort size="small">{n}</BodyShort>

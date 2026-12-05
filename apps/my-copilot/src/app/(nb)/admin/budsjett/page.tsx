@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { Box, VStack } from "@navikt/ds-react";
+import { BodyLong } from "@navikt/ds-react";
 import { AdminBudget, type AdminRaises } from "@/components/admin-budget";
 import { AdminBudgetOverview, type BudgetPressure } from "@/components/admin-budget-overview";
-import { PageHero } from "@/components/page-hero";
+import { InsightPage, InsightSection } from "@/components/insight-page";
 import { getUserToken, requireAdmin } from "@/lib/auth";
 import { backendRequest } from "@/lib/backend-api";
 import { getAdminMonthlyOverview, getCostForecast } from "@/lib/cached-bigquery";
@@ -34,28 +34,23 @@ export default async function AdminBudgetPage() {
     : [null, null, null, null];
   const current = monthly?.months.find((m) => m.month === month && m.basis === "gross");
   return (
-    <main id="hovedinnhold" tabIndex={-1}>
-      <PageHero
-        title="Budsjett og påfyll"
-        description="Hvem som har fylt på budsjettet sitt, hva påfyllet skal brukes til og hva det koster."
+    <InsightPage
+      title="Budsjett og påfyll"
+      description="Hvem som har fylt på budsjettet sitt, hva påfyllet skal brukes til og hva det koster."
+      collapseSource
+      source="Forbruk, prognose og tall for budsjettgrensene kommer fra copilot-api. Beløpet for påfyll summerer påfyll som er gjennomført i måneden."
+    >
+      <InsightSection id="kort-fortalt" title="Kort fortalt">
+        <BodyLong>Her ser du forbruk hittil, hvor mange som nærmer seg budsjettgrensen, og påfyll per person.</BodyLong>
+      </InsightSection>
+      <AdminBudgetOverview
+        month={month}
+        gross={current?.gross_usd ?? null}
+        forecast={forecast?.month === month ? headlineForecast(forecast) : null}
+        pressure={pressure}
+        summary={raises?.summary ?? null}
       />
-      <div className="max-w-7xl mx-auto">
-        <Box
-          paddingBlock={{ xs: "space-16", sm: "space-20", md: "space-24" }}
-          paddingInline={{ xs: "space-16", sm: "space-20", md: "space-32", lg: "space-40" }}
-        >
-          <VStack gap="space-32">
-            <AdminBudgetOverview
-              month={month}
-              gross={current?.gross_usd ?? null}
-              forecast={forecast?.month === month ? headlineForecast(forecast) : null}
-              pressure={pressure}
-              summary={raises?.summary ?? null}
-            />
-            <AdminBudget />
-          </VStack>
-        </Box>
-      </div>
-    </main>
+      <AdminBudget />
+    </InsightPage>
   );
 }

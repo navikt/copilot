@@ -50,6 +50,8 @@ it("uses January for every overview loader after Oslo midnight on New Year's Day
     { cache: "no-store" }
   );
   expect(requestAdminBudget).toHaveBeenCalledExactlyOnceWith("/raises?month=2027-01", "test-token");
+  expect(screen.getAllByRole("heading", { level: 2 })[0]).toHaveTextContent("Kort fortalt");
+  expect(screen.getByRole("button", { name: "Mer om kilde og metode" })).toHaveAttribute("aria-expanded", "false");
   expect(screen.getByText(/^Påfyll i januar 2027:/)).toBeInTheDocument();
 });
 
