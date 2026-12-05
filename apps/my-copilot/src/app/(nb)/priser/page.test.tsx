@@ -146,7 +146,8 @@ describe("prissiden", () => {
         input: 2,
         cachedInput: 0.1,
         output: 10,
-        promotionEndsOn: "2026-12-01",
+        // "until December 1, 2026. Starting December 1, 2026, pricing is ..." ends on November 30.
+        promotionEndsOn: "2026-11-30",
         regularPrice: { input: 4, cachedInput: 0.2, output: 20 },
       },
       {
@@ -157,18 +158,18 @@ describe("prissiden", () => {
         input: 2,
         cachedInput: 0.1,
         output: 10,
-        promotionEndsOn: "2026-12-01",
+        promotionEndsOn: "2026-11-30",
       },
     ];
 
-    const { rerender } = render(<ModelPricingTables models={fixtures} asOfDate="2026-12-01" />);
+    const { rerender } = render(<ModelPricingTables models={fixtures} asOfDate="2026-11-30" />);
 
     const regularBefore = radFor("Fixture Regular (Default)");
-    expect(within(regularBefore).getByText("Kampanjepris t.o.m. 1. desember 2026")).toBeInTheDocument();
+    expect(within(regularBefore).getByText("Kampanjepris t.o.m. 30. november 2026")).toBeInTheDocument();
     expect(within(regularBefore).getByText("$2.00")).toBeInTheDocument();
     expect(within(regularBefore).getByText("$10.00")).toBeInTheDocument();
 
-    rerender(<ModelPricingTables models={fixtures} asOfDate="2026-12-02" />);
+    rerender(<ModelPricingTables models={fixtures} asOfDate="2026-12-01" />);
 
     const regularAfter = radFor("Fixture Regular (Default)");
     expect(within(regularAfter).queryByText(/Kampanje/)).toBeNull();
