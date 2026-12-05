@@ -54,6 +54,7 @@ export default async function ArticlePage({ params }: Props) {
     <ArticleView
       article={article}
       lang="nb"
+      reactionPath={`/nyheter/${article.slug}`}
       labels={{
         backToIndex: "Nyheter",
         backToIndexHref: "/",

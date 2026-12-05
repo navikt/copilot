@@ -34,6 +34,7 @@ beforeEach(() => {
           { page: "/nyheter", item: "", useful: 1, notUseful: 0, usefulPct: 100 },
           { page: "/tips", item: "tip:copilot-bruk:ny-variant", useful: 9, notUseful: 1, usefulPct: 90 },
           { page: "/hjelp", item: "veiledning", useful: 0, notUseful: 5, usefulPct: 0 },
+          { page: "/nyheter/april-2026", item: "reaction:heart", useful: 2, notUseful: 0, usefulPct: null },
         ],
       };
     });
@@ -70,6 +71,13 @@ it("includes small counts in the table, summary and trend, and sorts by page and
   expect(table.getByRole("cell", { name: "ny variant" })).toBeVisible();
   expect(table.getByRole("cell", { name: /90\s%/ })).toBeVisible();
   expect(screen.getByTestId("trend-series")).toHaveTextContent("[null,null,null,null,62.5,50]");
+  const reactions = within(screen.getByRole("region", { name: "Reaksjoner per nyhetsartikkel" }));
+  const article = reactions.getByRole("row", { name: /^\/nyheter\/april-2026 / });
+  expect(
+    within(article)
+      .getAllByRole("cell")
+      .map((cell) => cell.textContent)
+  ).toEqual(["0", "0", "0", "2"]);
   const trend = within(screen.getByRole("region", { name: "Andel nyttige svar per måned" }));
   expect(
     trend.getByRole("img", { name: /sep\. 2026: –.*okt\. 2026: Kunne ikke hente tall.*des\. 2026: 50\s%/ })

@@ -2,6 +2,7 @@ import { Box, VStack, Heading, BodyLong, Tag, HStack } from "@navikt/ds-react";
 import { Table, TableBody, TableDataCell, TableHeader, TableHeaderCell, TableRow } from "@/components/aksel-table";
 import NextLink from "next/link";
 import { ScrollRegion } from "@/components/scroll-region";
+import { NewsReactions } from "@/components/news-reactions";
 import { ArrowLeftIcon } from "@navikt/aksel-icons";
 import type { Metadata } from "next";
 
@@ -399,6 +400,8 @@ export default function SurveyAutumnArticlePage() {
                 utenfor teamet før publisering.
               </BodyLong>
             </article>
+
+            <NewsReactions page="/nyheter/undersokelsen-hosten-2026" />
 
             <Box paddingBlock="space-8" className="print-hidden">
               <NextLink href="/" className="inline-flex items-center gap-1.5 text-sm no-underline hover:underline">
