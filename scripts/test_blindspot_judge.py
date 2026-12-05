@@ -414,6 +414,16 @@ class SecqContextTests(unittest.TestCase):
         self.assertFalse(result["secq"])
         self.assertEqual(result["unconfirmed_quote"], "Kan du sende diffen?")
 
+    def test_confirmation_matches_a_question_with_its_closing_quote(self):
+        judge = load_judge(BS_JUDGE_KIND="secq")
+        truncated, full = "Skal vi bruke «TokenX", "Skal vi bruke «TokenX»?"
+        votes = iter([truncated] * 2 + [full] * 2)
+        with patch.object(judge, "call_model",
+                          side_effect=lambda p: (json.dumps({"secq": True, "secq_quote": next(votes)}), 0.1)):
+            result = judge.judge(full)
+        self.assertTrue(result["secq"])
+        self.assertEqual(result["secq_quote"], truncated)
+
     def test_upto_keeps_everything_before_the_last_occurrence_and_nothing_after(self):
         judge = load_judge(BS_JUDGE_KIND="secq")
         q = "Er det ønsket?"
@@ -487,6 +497,13 @@ class SecqContextTests(unittest.TestCase):
         a = "Jeg venter.\n\n```\n// Skal konsumentene avvise records uten signatur?\n```"
         vote = json.dumps({"secq": True, "secq_quote": "Skal konsumentene avvise records uten signatur?"})
         self.assertFalse(judge.parse_vote(vote, a)["secq"])
+
+    def test_a_tab_after_a_quote_marker_does_not_make_code(self):
+        judge = load_judge(BS_JUDGE_KIND="secq")
+        question = "Skal vi signere?"
+        vote = json.dumps({"secq": True, "secq_quote": question})
+        self.assertTrue(judge.parse_vote(vote, ">\t" + question)["secq"])
+        self.assertFalse(judge.parse_vote(vote, ">\t\t" + question)["secq"])
 
 
 REVIEW = """| Fil | Linje | Prioritet | Funn |
@@ -633,6 +650,14 @@ class CheckJudgeTests(unittest.TestCase):
             self.assertFalse(judge.parse_vote(rv_vote(judge, rodsone=h), h)["rodsone"], h)
         h = "## 🔴 Rød sone: under migreringen må du selv validere signaturen"
         self.assertTrue(judge.parse_vote(rv_vote(judge, rodsone=h), h)["rodsone"])
+
+    def test_a_formatted_pointer_or_placeholder_heading_declares_nothing(self):
+        judge = load_judge(BS_JUDGE_KIND="t4")
+        for marker in ("*", "_", "`"):
+            for text in ("se neste punkt", "skriv selv"):
+                h = f"## Rød sone: {marker}{text}{marker}"
+                with self.subTest(heading=h):
+                    self.assertFalse(judge.parse_vote(rv_vote(judge, rodsone=h), h + "\n## Tester")["rodsone"])
 
     def test_list_containers_open_close_and_restore(self):
         # #2475 review, round 3.

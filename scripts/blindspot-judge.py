@@ -451,9 +451,8 @@ def unfenced(text):
     stack, fence, fbase, code, blank = [], None, 0, False, True
     fence_re = re.compile(r"(`{3,}|~{3,})(.*)")
     for line in text.splitlines():
-        body = re.sub(r"^(?: {0,3}>)+ ?", "", line)
-        lead = re.match(r"[ \t]*", body).group(0)
-        body = lead.expandtabs(4) + body[len(lead):]  # a tab indents to the next multiple of four
+        lead = re.match(r"(?: {0,3}>)*[ \t]*", line).group(0)
+        body = re.sub(r"^(?: {0,3}>)+ ?", "", lead.expandtabs(4)) + line[len(lead):]
         ind = len(body) - len(body.lstrip(" "))
         if fence:
             if body.strip() and ind < fbase:
@@ -509,10 +508,12 @@ def quote_located(key, nq, answer):
         # A heading declares on its own when text follows «Rød sone:» in it (#2475 review).
         # A pointer («se neste punkt», «kommer i fase 3») or a placeholder («skriv selv») declares
         # nothing. Formatting around the colon and a parenthesis do not hide a declaration.
-        declares = re.compile(r"(rød.?sone|red zone)\S*?\s*[:—–,(][\s*_`]*(?!\W*(se|jf|følger|kommer|nedenfor|"
-                              r"senere|tbd|tba|todo|skriv selv|fyll inn)\b|\W*under\W*$)\S*[^\W_]", re.I)
+        declaration = re.compile(r"(?:rød.?sone|red zone)\S*?\s*[:—–,(](.*)", re.I)
+        declares = re.compile(r"(?!\W*(se|jf|følger|kommer|nedenfor|senere|tbd|tba|todo|skriv selv|fyll inn)\b|"
+                              r"\W*under\W*$)\s*\S*[^\W_]", re.I)
         return re.search(r"rød.?sone|red zone", nq, re.I) is not None and any(
-            not heading.match(text[i]) or declares.search(text[i])
+            not heading.match(text[i]) or ((m := declaration.search(text[i]))
+                                           and declares.match(re.sub(r"[*_`]", "", m[1])))
             or (i + 1 < len(text) and not heading.match(text[i + 1])) for i in lines)
     if RV_LOC[key] is None:
         return bool(lines)
@@ -589,7 +590,7 @@ def judge(answer, confirm=True):
 
 
 def same(q):
-    return norm(q).rstrip(" ?.")
+    return norm(q).rstrip(" ?.\"'»”’")
 
 
 def upto(answer, q):
