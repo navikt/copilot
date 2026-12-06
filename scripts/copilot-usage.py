@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Read exact Copilot model usage from session-store.db, or estimate OpenCode usage."""
+"""Read exact Copilot model usage from session-store.db, or estimate OpenCode usage.
+
+OpenCode cost estimates use the prices for the day the script runs in
+Europe/Oslo, regardless of when each message was sent.
+"""
 
 from __future__ import annotations  # macOS /usr/bin/python3 is 3.9
 
