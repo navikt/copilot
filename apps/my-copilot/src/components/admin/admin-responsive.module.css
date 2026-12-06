@@ -31,6 +31,27 @@
     inset-block-start: 0;
     z-index: 2;
   }
+
+  .pinnedTask {
+    --expander-width: var(--ax-space-48);
+  }
+
+  .layout .pinnedTask table tr > :first-child:not([colspan]) {
+    box-sizing: border-box;
+    inline-size: var(--expander-width);
+    min-inline-size: var(--expander-width);
+    padding-inline: 0;
+  }
+
+  .pinnedTask table tr > :nth-child(2) {
+    position: sticky;
+    inset-inline-start: var(--expander-width);
+    z-index: 1;
+    max-inline-size: clamp(8rem, 40vw, 15rem);
+    white-space: normal;
+    overflow-wrap: anywhere;
+    background: var(--ax-bg-default);
+  }
 }
 
 .layout [data-measurement-chart] {

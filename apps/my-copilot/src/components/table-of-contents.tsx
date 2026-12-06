@@ -1,6 +1,17 @@
 "use client";
 
 import { useEffect, useState, useRef, useMemo, type MouseEvent } from "react";
+import { flushSync } from "react-dom";
+
+export function navigateToSection(id: string) {
+  const section = document.getElementById(id);
+  window.history.replaceState(null, "", `#${id}`);
+  // replaceState doesn't emit hashchange. Hidden sections must be revealed before scrolling.
+  const notify = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
+  if (section?.hidden) flushSync(notify);
+  else notify();
+  section?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
 
 export interface TocItem {
   id: string;
@@ -60,10 +71,7 @@ export function TableOfContents({ items, title = "Innhold" }: TableOfContentsPro
 
   const handleClick = (e: MouseEvent, id: string) => {
     e.preventDefault();
-    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
-    window.history.replaceState(null, "", `#${id}`);
-    // replaceState fires no hashchange; pages that act on the hash (tabs on /modeller) listen for it.
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    navigateToSection(id);
   };
 
   return (

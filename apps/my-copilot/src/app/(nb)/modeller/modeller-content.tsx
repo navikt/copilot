@@ -3,7 +3,7 @@
 // Client component because Aksel's compound components (Table.Row and friends)
 // are undefined when read off a client reference in a server component.
 import NextLink from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   Alert,
   BodyLong,
@@ -21,7 +21,7 @@ import {
 } from "@navikt/ds-react";
 import { BackToTop } from "@/components/back-to-top";
 import { PageHero } from "@/components/page-hero";
-import { TableOfContents, type TocItem } from "@/components/table-of-contents";
+import { navigateToSection, TableOfContents, type TocItem } from "@/components/table-of-contents";
 import {
   creditsPerSolved,
   knownCredits,
@@ -135,7 +135,7 @@ export function latestRuns(runs: GoldenRun[]): { latest: GoldenRun[]; older: Gol
 
 function Choices({ users }: { users: Record<string, string[]> }) {
   return (
-    <ScrollRegion label="Tabell: modellvalg per oppgave" className="w-full">
+    <ScrollRegion label="Tabell: modellvalg per oppgave" className={`w-full ${styles.pinnedTask}`}>
       <Table size="small">
         <Table.Header>
           <Table.Row>
@@ -225,16 +225,13 @@ const QUICK: { task: string; model: string; why: string }[] = [
   },
 ];
 
-/** A link to a benchmark tab. It fires hashchange itself, so it works even when the hash is already set. */
 function SuiteLink({ suite, children }: { suite: string; children: string }) {
   return (
     <Link
       href={`#${suiteId(suite)}`}
       onClick={(e) => {
         e.preventDefault();
-        window.history.replaceState(null, "", `#${suiteId(suite)}`);
-        window.dispatchEvent(new HashChangeEvent("hashchange"));
-        document.getElementById(suiteId(suite))?.scrollIntoView({ behavior: "smooth", block: "start" });
+        navigateToSection(suiteId(suite));
       }}
     >
       {children}
@@ -407,12 +404,24 @@ function RunRows({ runs, moreColumns, partial }: { runs: GoldenRun[]; moreColumn
   );
 }
 
-function SuitePanel({ suite, runs, view, colors }: { suite: Suite; runs: GoldenRun[]; view: View; colors: string[] }) {
-  const [showOlder, setShowOlder] = useState(false);
-  if (runs.length === 0) return <BodyShort>Ingen målinger passer filteret.</BodyShort>;
-  const { latest, older } = latestRuns(runs);
-  const partial = partialRuns(showOlder ? runs : latest);
+function SuitePanel({
+  suite,
+  view,
+  colors,
+  measurementRuns: { latest, older },
+  showOlder,
+  olderSwitch,
+}: {
+  suite: Suite;
+  view: View;
+  colors: string[];
+  measurementRuns: ReturnType<typeof latestRuns>;
+  showOlder: boolean;
+  olderSwitch: ReactNode;
+}) {
+  if (latest.length === 0) return <BodyShort>Ingen målinger passer filteret.</BodyShort>;
   const tableRuns = showOlder ? [...latest, ...older] : latest;
+  const partial = partialRuns(tableRuns);
   // Smoke runs check the harness, not the model: table only, after the real runs.
   const plotted = latest.filter((run) => !run.smoke && knownCredits(run) !== null);
   // Every real row in the table, not just the plotted ones, so an uncharted failure is not hidden.
@@ -490,11 +499,7 @@ function SuitePanel({ suite, runs, view, colors }: { suite: Suite; runs: GoldenR
           </Table.Body>
         </Table>
       </ScrollRegion>
-      {older.length > 0 && (
-        <Switch size="small" checked={showOlder} onChange={(e) => setShowOlder(e.target.checked)}>
-          {`Vis tidligere målinger (${older.length})`}
-        </Switch>
-      )}
+      {olderSwitch && <div className="max-md:hidden">{olderSwitch}</div>}
       {incomplete && (
         <BodyShort size="small">
           Strek (–) betyr at forbruket ikke ble registrert for alle kall. Kjøringen er derfor ikke med i diagrammet.
@@ -529,14 +534,20 @@ function Measurements({ summary }: { summary: GoldenSummary | null }) {
   const [ci, setCi] = useState(false);
   const [moreColumns, setMoreColumns] = useState(false);
   const [highlight, setHighlight] = useState<string | null>(null);
-  const [selectedSuite, setSelectedSuite] = useState<string>(suites[0]?.[0] ?? "");
+  const [{ suite: selectedSuite, showOlder }, setSelection] = useState<{ suite: string; showOlder: boolean }>({
+    suite: suites[0]?.[0] ?? "",
+    showOlder: false,
+  });
+  const changeSuite = (suite: string) =>
+    setSelection((current) => (current.suite === suite ? current : { suite, showOlder: false }));
+  const setShowOlder = (showOlder: boolean) => setSelection((current) => ({ ...current, showOlder }));
 
   // Keep existing #maling-<suite> links working.
   useEffect(() => {
     const sync = () => {
       const hash = window.location.hash.slice(1);
       const suite = hash.slice("maling-".length);
-      if (hash.startsWith("maling-") && suites.some(([s]) => s === suite)) setSelectedSuite(suite);
+      if (hash.startsWith("maling-") && suites.some(([s]) => s === suite)) changeSuite(suite);
     };
     sync();
     window.addEventListener("hashchange", sync);
@@ -561,12 +572,20 @@ function Measurements({ summary }: { summary: GoldenSummary | null }) {
     10 ** Math.floor(Math.log10(Math.min(...credits))),
     10 ** Math.ceil(Math.log10(Math.max(...credits))),
   ];
-  const shown = summary.runs.filter(
+  const shown = (suites.find(([suite]) => suite === selectedSuite)?.[1] ?? []).filter(
     (run) => shownModels.includes(modelName(run.model)) && shownEfforts.includes(run.effort)
   );
+  const measurementRuns = latestRuns(shown);
+  const olderCount = measurementRuns.older.length;
+  const olderSwitch =
+    olderCount > 0 ? (
+      <Switch size="small" checked={showOlder} onChange={(e) => setShowOlder(e.target.checked)}>
+        {`Vis tidligere målinger (${olderCount})`}
+      </Switch>
+    ) : null;
   const view: View = { frontier, ci, moreColumns, highlight, xRange };
   const selectSuite = (value: string) => {
-    setSelectedSuite(value);
+    changeSuite(value);
     window.history.replaceState(null, "", `#${suiteId(value)}`);
   };
   const toggleModel = (model: string) => {
@@ -578,6 +597,10 @@ function Measurements({ summary }: { summary: GoldenSummary | null }) {
     frontier: { label: frontier ? "Viser beste avveining" : "", onRemove: () => setFrontier(false) },
     ci: { label: ci ? "Viser 95 %-intervall" : "", onRemove: () => setCi(false) },
     columns: { label: moreColumns ? "Viser flere kolonner" : "", onRemove: () => setMoreColumns(false) },
+    older: {
+      label: showOlder && olderCount > 0 ? "Viser tidligere målinger" : "",
+      onRemove: () => setShowOlder(false),
+    },
   };
   const chips = [
     ...allModels.flatMap((model) => {
@@ -690,6 +713,7 @@ function Measurements({ summary }: { summary: GoldenSummary | null }) {
                 </Switch>
               </VStack>
             </ReadMore>
+            {olderSwitch && <div className="md:hidden">{olderSwitch}</div>}
           </VStack>
         </Box>
       </AdminFilters>
@@ -706,7 +730,7 @@ function Measurements({ summary }: { summary: GoldenSummary | null }) {
           </option>
         ))}
       </Select>
-      {suites.map(([suite, all]) => (
+      {suites.map(([suite]) => (
         <section
           key={suite}
           id={suiteId(suite)}
@@ -715,7 +739,14 @@ function Measurements({ summary }: { summary: GoldenSummary | null }) {
           aria-label={suiteName(suite)}
         >
           {selectedSuite === suite && (
-            <SuitePanel suite={suite} runs={all.filter((run) => shown.includes(run))} view={view} colors={colors} />
+            <SuitePanel
+              suite={suite}
+              view={view}
+              colors={colors}
+              measurementRuns={measurementRuns}
+              showOlder={showOlder}
+              olderSwitch={olderSwitch}
+            />
           )}
         </section>
       ))}
