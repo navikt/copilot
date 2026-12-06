@@ -84,8 +84,8 @@ describe("CustomizationCatalog", () => {
     mockSearchParams = new URLSearchParams();
   });
 
-  it("counts distinct filters and keeps other search params when a type chip is removed", () => {
-    mockSearchParams = new URLSearchParams("type=agent,agent,mcp&domain=frontend&q=aksel");
+  it("counts distinct filters and preserves repeated unrelated params when a type chip is removed", () => {
+    mockSearchParams = new URLSearchParams("type=agent,agent,mcp&domain=frontend&q=aksel&view=a&view=b");
     render(<CustomizationCatalog items={ITEMS} />);
 
     const filterButton = screen.getByRole("button", { name: "Filter (4)" });
@@ -94,7 +94,7 @@ describe("CustomizationCatalog", () => {
 
     expect(filterButton).toHaveTextContent("Filter (3)");
     expect(filterButton).toHaveFocus();
-    expect(mockReplace).toHaveBeenLastCalledWith("?type=mcp&domain=frontend&q=aksel", { scroll: false });
+    expect(mockReplace).toHaveBeenLastCalledWith("?type=mcp&domain=frontend&q=aksel&view=a&view=b", { scroll: false });
     expect(screen.getByText("Ingen verktøy passer med søket.")).toBeInTheDocument();
   });
 

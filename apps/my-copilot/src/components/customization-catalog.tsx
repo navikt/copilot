@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect, useRef, useSyncExternalStore } from "react";
+import { useState, useMemo, useEffect, useEffectEvent, useRef, useSyncExternalStore } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import NextLink from "next/link";
 import {
@@ -223,16 +223,23 @@ export function CustomizationCatalog({ items }: CustomizationCatalogProps) {
 
   // Sync filter state to URL params (?domain=&type=&q=&item=).
   const isInitialRender = useRef(true);
+  const readSearchParams = useEffectEvent(() => new URLSearchParams(searchParams.toString()));
   useEffect(() => {
     if (isInitialRender.current) {
       isInitialRender.current = false;
       return;
     }
-    const params = new URLSearchParams();
-    if (selectedTypes.length > 0) params.set("type", selectedTypes.join(","));
-    if (selectedDomain) params.set("domain", selectedDomain);
-    if (query) params.set("q", query);
-    if (selectedItem) params.set("item", itemKey(selectedItem));
+    const params = readSearchParams();
+    const catalogParams = {
+      type: selectedTypes.join(","),
+      domain: selectedDomain,
+      q: query,
+      item: selectedItem ? itemKey(selectedItem) : null,
+    };
+    for (const [key, value] of Object.entries(catalogParams)) {
+      if (value) params.set(key, value);
+      else params.delete(key);
+    }
     const qs = params.toString();
     router.replace(qs ? `?${qs}` : "/verktoy", { scroll: false });
   }, [selectedTypes, selectedDomain, query, selectedItem, router]);
