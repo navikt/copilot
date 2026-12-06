@@ -306,6 +306,21 @@ test("event chart series have 44px controls that toggle by keyboard", async ({ p
   await expect(series).toHaveAttribute("aria-pressed", "true");
 });
 
+test("populated survey comparison fits 375px and keeps the first column visible", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE}/admin/undersokelser/sammenlign?ids=q2-2026,q4-2026`);
+  const table = page.getByRole("region", { name: "Tabell: rundene som sammenlignes" });
+  await expect(table.getByRole("row")).toHaveCount(3);
+  await expect(table).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+
+  const firstCell = table.getByRole("row").nth(1).getByRole("cell").first();
+  const before = (await firstCell.boundingBox())!.x;
+  await table.evaluate((element) => (element.scrollLeft = element.scrollWidth));
+  expect(await table.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+  expect((await firstCell.boundingBox())!.x).toBeCloseTo(before, 0);
+});
+
 test("mobile survey filters keep focus and remove one period at a time", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width: 375, height: 812 });
@@ -333,7 +348,6 @@ test("mobile survey filters keep focus and remove one period at a time", async (
   await page.getByRole("button", { name: /Utviklerundersøkelsen høsten 2026/ }).click();
   await expect(page).toHaveURL(`${path}?view=a&view=b&ids=%2C`);
   await expect(page.getByRole("button", { name: "Filter (0)" })).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
 
   await page.getByRole("button", { name: "Filter (0)" }).click();
   await dialog.getByRole("combobox", { name: "Første runde" }).selectOption("q2-2026");
