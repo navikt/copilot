@@ -193,6 +193,7 @@ export function CustomizationCatalog({ items }: CustomizationCatalogProps) {
   const initialItem = searchParams.get("item");
 
   const [search, setSearch] = useState(initialSearch);
+  const query = search.trim();
   const [selectedTypes, setSelectedTypes] = useState<CustomizationType[]>(parseTypes(searchParams.get("type")));
   const [selectedDomain, setSelectedDomain] = useState<Domain | null>(
     isValidDomain(initialDomain, allDomains) ? initialDomain : null
@@ -230,11 +231,11 @@ export function CustomizationCatalog({ items }: CustomizationCatalogProps) {
     const params = new URLSearchParams();
     if (selectedTypes.length > 0) params.set("type", selectedTypes.join(","));
     if (selectedDomain) params.set("domain", selectedDomain);
-    if (search) params.set("q", search);
+    if (query) params.set("q", query);
     if (selectedItem) params.set("item", itemKey(selectedItem));
     const qs = params.toString();
     router.replace(qs ? `?${qs}` : "/verktoy", { scroll: false });
-  }, [selectedTypes, selectedDomain, search, selectedItem, router]);
+  }, [selectedTypes, selectedDomain, query, selectedItem, router]);
 
   const typeCounts = useMemo(() => {
     const counts: Record<CustomizationType, number> = {
@@ -268,13 +269,13 @@ export function CustomizationCatalog({ items }: CustomizationCatalogProps) {
     const result = activeItems.filter((item) => {
       if (selectedTypes.length > 0 && !selectedTypes.includes(item.type)) return false;
       if (selectedDomain && item.domain !== selectedDomain) return false;
-      if (search) return matchesSearch(item, search);
+      if (query) return matchesSearch(item, query);
       return true;
     });
     return sortItems(result, sortBy);
-  }, [activeItems, search, selectedTypes, selectedDomain, sortBy]);
+  }, [activeItems, query, selectedTypes, selectedDomain, sortBy]);
 
-  const filterCount = countActiveFilters(selectedTypes, selectedDomain, search);
+  const filterCount = countActiveFilters(selectedTypes, selectedDomain, query);
 
   function toggleType(type: CustomizationType) {
     setSelectedTypes((prev) => (prev.includes(type) ? removeFilterValue(prev, type) : [...prev, type]));
@@ -286,13 +287,13 @@ export function CustomizationCatalog({ items }: CustomizationCatalogProps) {
       return;
     }
     if (intent.query) {
-      setSearch((prev) => (prev.toLowerCase() === intent.query ? "" : intent.query!));
+      setSearch((prev) => (prev.trim().toLowerCase() === intent.query ? "" : intent.query!));
     }
   }
 
   function isIntentActive(intent: IntentOption): boolean {
     if (intent.type) return selectedTypes.includes(intent.type);
-    if (intent.query) return search.toLowerCase() === intent.query;
+    if (intent.query) return query.toLowerCase() === intent.query;
     return false;
   }
 
@@ -369,14 +370,14 @@ export function CustomizationCatalog({ items }: CustomizationCatalogProps) {
           </Button>
           {filterCount > 0 && (
             <Chips aria-label="Aktive filtre">
-              {search && (
+              {query && (
                 <Chips.Removable
                   onClick={() => {
                     setSearch("");
                     filterButtonRef.current?.focus();
                   }}
                 >
-                  {`Søk: ${search}`}
+                  {`Søk: ${query}`}
                 </Chips.Removable>
               )}
               {selectedDomain && (

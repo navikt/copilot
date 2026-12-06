@@ -104,6 +104,21 @@ describe("CustomizationCatalog", () => {
     expect(screen.getByText("Ingen verktøy å vise.")).toBeInTheDocument();
   });
 
+  it("ignores whitespace-only searches and writes trimmed queries to the URL", () => {
+    render(<CustomizationCatalog items={ITEMS} />);
+    const search = screen.getByRole("searchbox");
+
+    fireEvent.change(search, { target: { value: "  aksel  " } });
+    expect(mockReplace).toHaveBeenLastCalledWith("?q=aksel", { scroll: false });
+    expect(screen.getByRole("button", { name: "Filter (1)" })).toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: "   " } });
+    expect(screen.getByRole("button", { name: "Filter (0)" })).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Aktive filtre" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Frontend" })).toBeInTheDocument();
+    expect(mockReplace).toHaveBeenLastCalledWith("/verktoy", { scroll: false });
+  });
+
   it("shows grouped domain sections by default and hides deprecated items", () => {
     render(<CustomizationCatalog items={ITEMS} />);
 
