@@ -1,6 +1,6 @@
 # fleet-gateway-runtime
 
-Library only: `internal/vertexproxy`, the ADR-0002 Vertex model proxy (#3369). No `main`, no Nais manifest, no deploy and no CI job yet. Step 1.6 of the runtime plan creates the app and wires the package in. Dev only (`copilot-dev-e17a`); there is no prod configuration.
+Library only: `internal/vertexproxy`, the ADR-0002 Vertex model proxy (#3369). No `main`, no Nais manifest and no deploy yet. `ci.yaml` runs lint, check and the race tests. Step 1.6 of the runtime plan creates the app and wires the package in. Dev only (`copilot-dev-e17a`); there is no prod configuration.
 
 Run the tests with `mise run test` in this directory.
 
