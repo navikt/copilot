@@ -306,6 +306,22 @@ func TestProdCallerSwitchIsDevOnlyAndOnePerson(t *testing.T) {
 	if strings.Contains(string(readManifestFile(t, "prod-gcp.yaml")), "prod_caller") {
 		t.Error("prod-gcp.yaml sets the prod caller switch")
 	}
+	prodVars := readManifestVars(t, "prod-gcp.yaml")
+	for key := range readManifestVars(t, "dev-gcp.yaml") {
+		if _, ok := prodVars[key]; !ok {
+			prodVars[key] = nil
+		}
+	}
+	prodVars["prod_caller_routes"], prodVars["prod_caller_subs"] = nil, nil
+	rendered := renderManifest(t, app, prodVars)
+	for _, name := range []string{"FLEET_PROD_CALLER_ROUTES", "FLEET_PROD_CALLER_SUBS"} {
+		if n := strings.Count(rendered, "name: "+name+"\n      value: \"\"\n"); n != 1 {
+			t.Errorf("prod renders %s with an empty value %d times, want 1", name, n)
+		}
+		if n := strings.Count(rendered, "name: "+name); n != 1 {
+			t.Errorf("prod renders %s %d times, want 1", name, n)
+		}
+	}
 	dev := readManifestVars(t, "dev-gcp.yaml")
 	if dev["prod_caller_routes"] != "v1-servers" {
 		t.Errorf("prod_caller_routes = %v", dev["prod_caller_routes"])

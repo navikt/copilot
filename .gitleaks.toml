@@ -81,5 +81,5 @@ regexes = ['''^\s*"[a-zA-Z0-9_./\-]+\.md":\s*"[0-9a-f]{64}",?\s*$''']
 [[allowlists]]
 description = "SHA-256 av røyktestkontoens oid i .nais-variabler (#3322)"
 condition = "AND"
-paths = ['''^apps/(my-copilot|fleet-control)/\.nais/(prod|dev)-gcp\.yaml$''']
+paths = ['''^apps/my-copilot/\.nais/prod-gcp\.yaml$''', '''^apps/fleet-control/\.nais/dev-gcp\.yaml$''']
 regexes = ['''^b4bb957b4cb400528749077a3916a6008dfaacc5a43a2e7578120da80a052826$''']
