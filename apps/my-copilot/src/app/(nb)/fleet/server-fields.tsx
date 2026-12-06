@@ -153,7 +153,7 @@ export function ToolsFields({ s, set, errors, requireRos }: FieldProps & { requi
     <VStack gap="space-24">
       <VStack gap="space-8">
         {s.tools.length > 0 ? (
-          <Table size="small" className="max-md:!block">
+          <Table size="small" role="table" className="max-md:!block">
             <caption className="text-left max-md:block">
               <BodyShort weight="semibold" spacing>
                 Verktøy konsumentene får bruke
@@ -162,21 +162,22 @@ export function ToolsFields({ s, set, errors, requireRos }: FieldProps & { requi
                 Kryss av for verktøyene som skal være med. Nye verktøy som kan endre noe, er ikke krysset av.
               </BodyShort>
             </caption>
-            <Table.Header className="max-md:sr-only">
-              <Table.Row>
-                <Table.HeaderCell scope="col">Tillatt</Table.HeaderCell>
-                <Table.HeaderCell scope="col">Verktøy</Table.HeaderCell>
-                <Table.HeaderCell scope="col">Beskrivelse</Table.HeaderCell>
-                <Table.HeaderCell scope="col">Hva gjør verktøyet?</Table.HeaderCell>
+            <Table.Header role="rowgroup" className="max-md:sr-only">
+              <Table.Row role="row">
+                <Table.HeaderCell role="columnheader" scope="col">Tillatt</Table.HeaderCell>
+                <Table.HeaderCell role="columnheader" scope="col">Verktøy</Table.HeaderCell>
+                <Table.HeaderCell role="columnheader" scope="col">Beskrivelse</Table.HeaderCell>
+                <Table.HeaderCell role="columnheader" scope="col">Hva gjør verktøyet?</Table.HeaderCell>
               </Table.Row>
             </Table.Header>
-            <Table.Body className="max-md:!block">
+            <Table.Body role="rowgroup" className="max-md:!block">
               {s.tools.map((t) => (
                 <Table.Row
                   key={t.name}
+                  role="row"
                   className="max-md:!grid max-md:grid-cols-[auto_minmax(0,1fr)] max-md:items-center"
                 >
-                  <Table.DataCell className="max-md:!block max-md:border-0">
+                  <Table.DataCell role="cell" className="max-md:!block max-md:border-0">
                     <Checkbox
                       hideLabel
                       size="small"
@@ -186,7 +187,7 @@ export function ToolsFields({ s, set, errors, requireRos }: FieldProps & { requi
                       Tillat {t.name}
                     </Checkbox>
                   </Table.DataCell>
-                  <Table.DataCell className="max-md:!block max-md:border-0">
+                  <Table.DataCell role="cell" className="max-md:!block max-md:border-0">
                     <HStack gap="space-8" align="center">
                       <code>{t.name}</code>
                       {t.destructive && (
@@ -196,10 +197,10 @@ export function ToolsFields({ s, set, errors, requireRos }: FieldProps & { requi
                       )}
                     </HStack>
                   </Table.DataCell>
-                  <Table.DataCell className="max-md:!block max-md:col-span-2 max-md:border-0">
+                  <Table.DataCell role="cell" className="max-md:!block max-md:col-span-2 max-md:border-0">
                     <BodyShort size="small">{t.description ?? "–"}</BodyShort>
                   </Table.DataCell>
-                  <Table.DataCell className="max-md:!block max-md:col-span-2">
+                  <Table.DataCell role="cell" className="max-md:!block max-md:col-span-2">
                     <Select
                       label={`Hva gjør ${t.name}?`}
                       hideLabel
