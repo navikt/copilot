@@ -817,6 +817,7 @@ type raisePlan struct {
 	amount  int
 	before  *int
 	ownID   string   // our budget to PATCH; empty means POST
+	prev    ghBudget // ownID as listed before the write
 	gone    []string // our recorded IDs GitHub no longer lists
 	auditID int64    // audit intent row written with the reservation
 }
@@ -948,6 +949,11 @@ func (h *BudgetRaiseHandlers) reserve(ctx context.Context, pool *pgxpool.Pool, r
 		}
 		plan.before = new(current)
 		plan.amount = current + rv.in.AmountUSD
+		for _, b := range own.owned {
+			if b.ID == plan.ownID {
+				plan.prev = b
+			}
+		}
 
 		status := "pending"
 		if rv.dry {
@@ -1091,7 +1097,7 @@ func (h *BudgetRaiseHandlers) write(ctx context.Context, pool *pgxpool.Pool, tar
 		// unknown, so reconciliation verifies it instead of a false failed.
 		return ownID, status, true, err
 	}
-	err = h.verify(ctx, target, ownID, plan.amount, expires)
+	err = h.verify(ctx, target, ownID, plan.prev, plan.amount, expires)
 	// Read-back detects out-of-band edits that leave different values in GitHub.
 	// An unavailable read-back leaves the outcome unknown for reconciliation.
 	return ownID, status, errors.Is(err, errReadBackUnavailable), err
@@ -1110,11 +1116,20 @@ func matchesBudget(b ghBudget, budgetType string, expires time.Time) bool {
 
 var errReadBackUnavailable = errors.New("budget read-back unavailable")
 
+// sameBudget: b is listed exactly as prev was. Consumption is left out, it
+// moves on its own.
+func sameBudget(b, prev ghBudget) bool {
+	return prev.ID != "" && b.ID == prev.ID && b.BudgetScope == prev.BudgetScope && b.BudgetType == prev.BudgetType &&
+		b.SKU == prev.SKU && b.Amount == prev.Amount && b.ExpiresAt == prev.ExpiresAt
+}
+
 // verify reads the budget back (chapter 7 step 5). The list is the only place
 // with expires_at, and a raise without our expiry would never end (R1).
-// GitHub's list can lag a successful write. Retry a missing ID within ctx,
-// then leave the outcome unknown for reconciliation if it still isn't listed.
-func (h *BudgetRaiseHandlers) verify(ctx context.Context, login, id string, amount int, expires time.Time) error {
+// GitHub's list can lag a successful write: the ID is missing, or still shows
+// prev, the budget as it was before our PATCH. Retry both within ctx, then
+// leave the outcome unknown for reconciliation. Any other value is a real
+// mismatch and fails at once.
+func (h *BudgetRaiseHandlers) verify(ctx context.Context, login, id string, prev ghBudget, amount int, expires time.Time) error {
 	for attempt := 0; ; attempt++ {
 		if err := ctx.Err(); err != nil {
 			return errors.Join(errReadBackUnavailable, err)
@@ -1123,15 +1138,25 @@ func (h *BudgetRaiseHandlers) verify(ctx context.Context, login, id string, amou
 		if err != nil {
 			return errors.Join(errReadBackUnavailable, err)
 		}
+		var lagging error
 		for _, b := range list.Budgets {
-			if b.ID == id {
-				if matchesWrite(b, h.writer.budgetType, amount, expires) {
-					return nil
-				}
-				return fmt.Errorf("budget %s read back as amount %v, expires %q, type %q, sku %q", id, b.Amount, b.ExpiresAt, b.BudgetType, b.SKU)
+			if b.ID != id {
+				continue
 			}
+			if matchesWrite(b, h.writer.budgetType, amount, expires) {
+				return nil
+			}
+			mismatch := fmt.Errorf("budget %s read back as amount %v, expires %q, type %q, sku %q", id, b.Amount, b.ExpiresAt, b.BudgetType, b.SKU)
+			if !sameBudget(b, prev) {
+				return mismatch
+			}
+			lagging = mismatch
+			break
 		}
 		if attempt == len(h.verifyRetryDelays) {
+			if lagging != nil {
+				return fmt.Errorf("%w, unchanged since before the write: %w", lagging, errReadBackUnavailable)
+			}
 			return fmt.Errorf("budget %s not listed after write: %w", id, errReadBackUnavailable)
 		}
 		select {
