@@ -3,6 +3,7 @@ package vertexproxy
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"time"
 )
@@ -48,7 +49,7 @@ type MemLedger struct {
 	used    map[string]int64 // team|month
 	open    map[string]hold
 	seen    map[string]bool
-	Changes []CapChange
+	changes []CapChange
 }
 
 func NewMemLedger() *MemLedger {
@@ -64,7 +65,7 @@ func (l *MemLedger) capFor(team string) int64 {
 
 // SetCap lets a team change its own cap with a reason, up to the platform ceiling. The logged row is the only record.
 func (l *MemLedger) SetCap(team string, newCap int64, who, reason string, now time.Time) error {
-	if newCap <= 0 || who == "" || reason == "" {
+	if team == "" || newCap <= 0 || strings.TrimSpace(who) == "" || strings.TrimSpace(reason) == "" {
 		return errors.New("cap, who and reason are required")
 	}
 	if newCap > PlatformCeilingMicroUSD {
@@ -72,7 +73,7 @@ func (l *MemLedger) SetCap(team string, newCap int64, who, reason string, now ti
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.Changes = append(l.Changes, CapChange{who, reason, now.UTC(), team, l.capFor(team), newCap})
+	l.changes = append(l.changes, CapChange{who, reason, now.UTC(), team, l.capFor(team), newCap})
 	l.caps[team] = newCap
 	return nil
 }
@@ -145,4 +146,11 @@ func (l *MemLedger) Keep(_ context.Context, callID string) error {
 	defer l.mu.Unlock()
 	_, err := l.take(callID)
 	return err
+}
+
+// Changes returns a copy of the cap audit rows.
+func (l *MemLedger) Changes() []CapChange {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]CapChange(nil), l.changes...)
 }

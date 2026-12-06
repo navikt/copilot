@@ -106,11 +106,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := h.cfg.Now()
 	m := pathRe.FindStringSubmatch(r.URL.Path)
 	// RawPath is set when the path has encoded forms such as %2e or %3a; none are accepted.
-	if m == nil || r.URL.RawPath != "" || r.URL.RawQuery != "" || r.URL.Fragment != "" {
+	if m == nil || r.URL.RawPath != "" || r.URL.RawQuery != "" || r.URL.ForceQuery || r.URL.Fragment != "" {
 		reply(w, http.StatusNotFound, "not_found")
 		return
 	}
-	if r.Method != http.MethodPost || r.Header.Get("Content-Encoding") != "" || !isJSON(r.Header.Get("Content-Type")) {
+	if r.Method != http.MethodPost || len(r.Header.Values("Content-Encoding")) > 0 || !isJSON(r.Header.Get("Content-Type")) {
 		reply(w, http.StatusBadRequest, "bad_request")
 		return
 	}
@@ -149,7 +149,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Model: exact match on the alias; Carbon and everything else is a plain 403.
-	if m[1] != NeonAlias || g.LeaseID != r.Header.Get("X-Fleet-Lease-Id") {
+	if m[1] != NeonAlias || g.LeaseID != r.Header.Get("X-Fleet-Lease-Id") || g.JobID != r.Header.Get("X-Fleet-Job-Id") {
 		forbidden(w)
 		return
 	}
@@ -213,7 +213,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(resp)
-	case "model_rejected", "model_auth", "model_quota", "token_failed", "lease_lost_before_send":
+	case "model_rejected", "model_auth", "model_quota", "token_failed", "lease_lost_before_send", "token_expired":
 		// Refused before any charge can exist: refund in full.
 		if h.d.Ledger.Release(context.WithoutCancel(r.Context()), callID) != nil {
 			rec.SettledMicro = reserve
@@ -241,6 +241,9 @@ func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, 
 	// The call cannot outlive the caller's token.
 	d := h.cfg.CallDeadline
 	if left := tokenExp.Sub(h.cfg.Now()); left < d {
+		if left <= 0 { // expired between admission and send; nothing sent
+			return http.StatusUnauthorized, nil, usage{}, "", "token_expired"
+		}
 		d = left
 	}
 	ctx, cancel := context.WithTimeout(parent, d)
@@ -308,6 +311,11 @@ func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, 
 		return http.StatusBadGateway, nil, usage{}, gid, "upstream_error"
 	}
 	buf, err := io.ReadAll(io.LimitReader(resp.Body, h.cfg.MaxResponseBytes+1))
+	select {
+	case <-lost:
+		return http.StatusServiceUnavailable, nil, usage{}, gid, "lease_lost"
+	default:
+	}
 	if err != nil || int64(len(buf)) > h.cfg.MaxResponseBytes {
 		return http.StatusBadGateway, nil, usage{}, gid, "response_unreadable"
 	}
@@ -331,10 +339,17 @@ func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, 
 	// Usage is untrusted. The total must be present and reconcile with the parts, so thinking tokens
 	// cannot be dropped silently; anything else keeps the hold.
 	const sane = 1 << 30
-	if um.Prompt == nil || um.Candidates == nil || um.Total == nil || *um.Prompt < 0 || *um.Candidates < 0 || *um.Candidates > sane || *um.Total < *um.Prompt || *um.Total > sane {
+	if um.Prompt == nil || um.Total == nil || *um.Prompt < 0 || *um.Total < *um.Prompt || *um.Total > sane {
 		return http.StatusBadGateway, nil, usage{}, gid, "usage_missing"
 	}
-	var th int64
+	// proto3 JSON omits zero values, so a missing candidate or thought count is 0; the total must still reconcile.
+	var th, cand int64
+	if um.Candidates != nil {
+		cand = *um.Candidates
+		if cand < 0 || cand > sane {
+			return http.StatusBadGateway, nil, usage{}, gid, "usage_missing"
+		}
+	}
 	if um.Thoughts != nil {
 		th = *um.Thoughts
 		if th > sane {
@@ -342,7 +357,7 @@ func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, 
 		}
 	}
 	out := *um.Total - *um.Prompt
-	if th < 0 || out < *um.Candidates+th || *um.Prompt > sane {
+	if th < 0 || out < cand+th || *um.Prompt > sane {
 		return http.StatusBadGateway, nil, usage{}, gid, "usage_missing"
 	}
 	return http.StatusOK, buf, usage{*um.Prompt, out}, gid, "ok"

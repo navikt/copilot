@@ -468,8 +468,8 @@ func TestCapCeilingAndAudit(t *testing.T) {
 	if err := l.SetCap("t", PlatformCeilingMicroUSD, "a", "", t0); err == nil {
 		t.Fatal("reason is required")
 	}
-	if err := l.SetCap("t", 80_000_000, "a", "pilot", t0); err != nil || len(l.Changes) != 1 || l.Changes[0].Old != DefaultCapMicroUSD || l.Changes[0].New != 80_000_000 {
-		t.Fatalf("%v %+v", err, l.Changes)
+	if err := l.SetCap("t", 80_000_000, "a", "pilot", t0); err != nil || len(l.Changes()) != 1 || l.Changes()[0].Old != DefaultCapMicroUSD || l.Changes()[0].New != 80_000_000 {
+		t.Fatalf("%v %+v", err, l.Changes())
 	}
 }
 
@@ -627,8 +627,7 @@ func TestUsageOverflowKeepsHold(t *testing.T) {
 	e.reply = func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":9223372036854775000,"thoughtsTokenCount":9223372036854775000,"totalTokenCount":5}}`)
 	}
-	if w := e.do(goodPath, goodBody, nil); w.Code != 502 || e.used() == 0 {
-		t.Fatalf("%d used=%d", w.Code, e.used())
+	if w := e.do(goodPath, goodBody, nil); XX		t.Fatalf("%d used=%d", w.Code, e.used())
 	}
 }
 
@@ -647,5 +646,58 @@ func TestNegativeTotalKeepsHold(t *testing.T) {
 	}
 	if w := e.do(goodPath, goodBody, nil); w.Code != 502 || e.used() == 0 || !strings.Contains(w.Body.String(), "usage_missing") {
 		t.Fatalf("%d used=%d", w.Code, e.used())
+	}
+}
+
+func TestZeroCandidatesOmittedByProto3(t *testing.T) {
+	e := newEnv(t)
+	e.reply = func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"usageMetadata":{"promptTokenCount":10,"thoughtsTokenCount":990,"totalTokenCount":1000}}`)
+	}
+	if w := e.do(goodPath, goodBody, nil); w.Code != 200 || e.audit.recs[len(e.audit.recs)-1].OutputTokens != 990 {
+		t.Fatalf("%d", w.Code)
+	}
+}
+
+func TestMoreRequestGuards(t *testing.T) {
+	e := newEnv(t)
+	if w := e.do(goodPath, goodBody, func(r *http.Request) { r.URL.ForceQuery = true }); w.Code != 404 {
+		t.Errorf("trailing ?: %d", w.Code)
+	}
+	if w := e.do(goodPath, goodBody, func(r *http.Request) { r.Header["Content-Encoding"] = []string{"", "gzip"} }); w.Code != 400 {
+		t.Errorf("hidden gzip: %d", w.Code)
+	}
+	if w := e.do(goodPath, goodBody, func(r *http.Request) { r.Header.Set("X-Fleet-Job-Id", "job-2") }); w.Code != 403 {
+		t.Errorf("job mismatch with loose authz: %d", w.Code)
+	}
+	e.cfg.MaxBodyBytes = 10
+	e.build(t)
+	if w := e.do(goodPath, goodBody, nil); w.Code != 400 || e.hits.Load() != 0 || e.used() != 0 {
+		t.Errorf("body cap: %d", w.Code)
+	}
+	e.cfg.MaxBodyBytes = 1 << 16
+	e.cfg.MaxResponseBytes = 20
+	e.build(t)
+	if w := e.do(goodPath, goodBody, nil); XX		t.Errorf("response cap: %d used=%d", w.Code, e.used())
+	}
+}
+
+func TestTokenExpiredBeforeSendReleases(t *testing.T) {
+	e := newEnv(t)
+	n := 0
+	e.cfg.Now = func() time.Time { n++; return t0.Add(time.Duration(n) * 10 * time.Millisecond) }
+	e.ver.cl.Expires = t0.Add(25 * time.Millisecond) // valid at the claim check (call 1), gone at dispatch
+	e.build(t)
+	if w := e.do(goodPath, goodBody, nil); w.Code != 401 || e.hits.Load() != 0 || e.used() != 0 {
+		t.Fatalf("%d used=%d", w.Code, e.used())
+	}
+}
+
+func TestSetCapRejectsBlank(t *testing.T) {
+	l := NewMemLedger()
+	for _, c := range [][3]string{{"", "a", "b"}, {"t", "  ", "b"}, {"t", "a", "\t"}} {
+		if l.SetCap(c[0], 1000, c[1], c[2], t0) == nil {
+			t.Errorf("%q accepted", c)
+		}
 	}
 }
