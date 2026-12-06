@@ -296,7 +296,7 @@ func TestUnusableTokenSendsNothing(t *testing.T) {
 	var n int
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { n++ }))
 	defer srv.Close()
-	for _, tok := range []string{"", " ", "a b", "a\nb"} {
+	for _, tok := range []string{"", " ", "a b", "a\nb", "\u00a0"} {
 		c, _ := NewHTTP(srv.URL, func(context.Context) (string, error) { return tok, nil }, nil)
 		if _, err := c.Heartbeat(t.Context(), lid); err == nil {
 			t.Errorf("token %q sent", tok)

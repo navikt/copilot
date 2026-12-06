@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode"
 )
 
 const (
@@ -67,7 +68,7 @@ func (h *HTTP) do(ctx context.Context, op string, in any) (int, []byte, error) {
 	if err != nil {
 		return 0, nil, fmt.Errorf("token: %w", err)
 	}
-	if tok == "" || strings.ContainsAny(tok, " \t\r\n") {
+	if tok == "" || strings.IndexFunc(tok, unicode.IsSpace) >= 0 {
 		return 0, nil, errors.New("token source returned an unusable token")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, h.base+op, bytes.NewReader(body))

@@ -465,3 +465,21 @@ func TestReportAttemptsAreBounded(t *testing.T) {
 		}
 	})
 }
+
+func TestShutdownGraceIsSharedByWorkAndReport(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := &fake{claim: once(mkLease(600)), fail: func(context.Context, int) error { return &jobchannel.StatusError{Code: 503} }}
+		w := &Worker{Channel: f, Work: func(ctx context.Context, _ jobchannel.Lease) error {
+			<-ctx.Done()
+			time.Sleep(4 * time.Second) // cleanup that uses most of the grace
+			return ctx.Err()
+		}}
+		stop := start(t, w, enabled)
+		time.Sleep(2 * time.Second)
+		t0 := time.Now()
+		_ = stop()
+		if d := time.Since(t0); d > 6*time.Second {
+			t.Fatalf("shutdown took %v, want one 5 s grace in total", d)
+		}
+	})
+}

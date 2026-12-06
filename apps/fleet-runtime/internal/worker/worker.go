@@ -36,7 +36,8 @@ type Worker struct {
 	idle, backoffBase, backoffMax, grace time.Duration
 
 	running      atomic.Bool
-	pendingToken string // claim token whose outcome is unknown
+	cancelledAt  atomic.Int64 // unix nanos when Run's ctx ended; the shutdown grace counts from here
+	pendingToken string       // claim token whose outcome is unknown
 }
 
 // Run loads the runtime config and, only when enabled, claims and runs jobs
@@ -48,6 +49,8 @@ func (w *Worker) Run(ctx context.Context, getenv func(string) string) (err error
 	if !w.running.CompareAndSwap(false, true) {
 		return ErrRunning
 	}
+	w.cancelledAt.Store(0)
+	defer context.AfterFunc(ctx, func() { w.cancelledAt.Store(time.Now().UnixNano()) })()
 	defer func() {
 		if !errors.Is(err, ErrWorkStuck) { // stuck work may still run: this worker never claims again
 			w.running.Store(false)
@@ -162,11 +165,18 @@ const reportAttempt = 10 * time.Second
 
 // report sends the result while the lease is held. Network errors and 5xx are
 // retried with backoff, never past reportBy and never after 410 or another
-// final 4xx. After shutdown (run ends) it gets only the grace to finish.
+// final 4xx. After shutdown (run ends) it gets what is left of the grace.
 func (w *Worker) report(run context.Context, leaseID, code string, fail bool, reportBy time.Time) {
 	ctx, cancel := context.WithDeadline(context.Background(), reportBy)
 	defer cancel()
-	stop := context.AfterFunc(run, func() { time.AfterFunc(w.grace, cancel) })
+	stop := context.AfterFunc(run, func() {
+		// One grace for the whole shutdown: what the work already used is not given again.
+		left := w.grace
+		if at := w.cancelledAt.Load(); at != 0 {
+			left -= time.Since(time.Unix(0, at))
+		}
+		time.AfterFunc(max(0, left), cancel)
+	})
 	defer stop()
 	for n := 1; ctx.Err() == nil; n++ {
 		actx, acancel := context.WithTimeout(ctx, reportAttempt)
