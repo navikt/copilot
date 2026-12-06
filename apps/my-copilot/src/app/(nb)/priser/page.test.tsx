@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ModelPrice } from "@/lib/model-pricing";
 import PriserPage from "./page";
 import { ModelPricingTables } from "./model-pricing-tables";
@@ -6,6 +6,13 @@ import { ModelPricingTables } from "./model-pricing-tables";
 vi.mock("next/navigation", () => ({
   usePathname: () => "/priser",
 }));
+vi.mock("next/server", () => ({ connection: async () => {} }));
+
+async function renderPriserPage() {
+  await act(async () => {
+    render(<PriserPage />);
+  });
+}
 
 function pristabell(): HTMLTableElement {
   return screen.getByRole("table") as HTMLTableElement;
@@ -16,8 +23,26 @@ function radFor(navn: string) {
 }
 
 describe("prissiden", () => {
-  it("viser bare modeller Nav har aktivert uten status- eller nav-pilot-kolonner", () => {
-    render(<PriserPage />);
+  it("beholder kampanjeprisen når nettleserens klokke passerer midnatt i Oslo", async () => {
+    vi.setSystemTime(new Date("2026-12-31T22:59:59Z"));
+    try {
+      await renderPriserPage();
+      const row = within(radFor("Gemini 3.8 Flash (Default)"));
+      expect(row.getByText("Kampanjepris t.o.m. 31. desember 2026")).toBeInTheDocument();
+
+      vi.setSystemTime(new Date("2026-12-31T23:00:00Z"));
+      const sort = screen.getByRole("button", { name: /Sorter etter Input/ });
+      fireEvent.click(sort);
+
+      expect(sort.closest("th")).toHaveAttribute("aria-sort", "ascending");
+      expect(row.getByText("Kampanjepris t.o.m. 31. desember 2026")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("viser bare modeller Nav har aktivert uten status- eller nav-pilot-kolonner", async () => {
+    await renderPriserPage();
 
     expect(radFor("GPT-6 Sol (Default, ≤ 272K)")).toBeInTheDocument();
     expect(radFor("Gemini 3.8 Flash (Default)")).toBeInTheDocument();
@@ -29,8 +54,8 @@ describe("prissiden", () => {
     expect(screen.queryByText("Ikke aktivert i Nav")).toBeNull();
   });
 
-  it("beholder filtrering og sortering for modellene som vises", () => {
-    render(<PriserPage />);
+  it("beholder filtrering og sortering for modellene som vises", async () => {
+    await renderPriserPage();
 
     fireEvent.click(screen.getByText("Kategori: Alle"));
     const versatileToggle = screen.getByRole("checkbox", { name: "Versatile" });
@@ -50,8 +75,8 @@ describe("prissiden", () => {
     expect(screen.getByRole("columnheader", { name: "Cache write" })).toHaveAttribute("aria-sort", "descending");
   });
 
-  it("filtrerer på prisintervall og søk", () => {
-    render(<PriserPage />);
+  it("filtrerer på prisintervall og søk", async () => {
+    await renderPriserPage();
 
     fireEvent.change(screen.getByRole("spinbutton", { name: "Cache write min" }), {
       target: { value: "0.2" },

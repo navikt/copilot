@@ -37,7 +37,6 @@ import {
   type Suite,
 } from "@/lib/golden-baselines";
 import { NAV_PILOT_DEFAULT_MODEL, NAV_PILOT_MODEL_CHOICES, RECOMMENDED_DAILY_MODEL } from "@/lib/model-policy";
-import { ModelPricingTables } from "../priser/model-pricing-tables";
 import { PassRateChart } from "./pass-rate-chart";
 import { ScrollRegion } from "@/components/scroll-region";
 import { AdminFilters } from "@/components/admin/admin-filters";
@@ -925,11 +924,12 @@ function TeamGuidanceSection() {
 export function ModellerContent({
   summary,
   users,
+  pricingTable,
 }: {
   summary: GoldenSummary | null;
   users: Record<string, string[]>;
+  pricingTable: ReactNode;
 }) {
-  const selected = [...new Set(NAV_PILOT_MODEL_CHOICES.flatMap((c) => [c.primary, ...c.fallbacks]))];
   const toc: TocItem[] = [
     { id: "kort-fortalt", label: "Kort fortalt" },
     { id: "vare-valg", label: "Våre valg" },
@@ -1016,7 +1016,7 @@ export function ModellerContent({
                     </Link>
                     .
                   </BodyLong>
-                  <ModelPricingTables only={selected} />
+                  {pricingTable}
                 </VStack>
 
                 <VStack gap="space-12">

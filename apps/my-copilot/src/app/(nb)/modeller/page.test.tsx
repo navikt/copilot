@@ -5,6 +5,7 @@ import { NAV_PILOT_DEFAULT_MODEL, NAV_PILOT_MODEL_CHOICES } from "@/lib/model-po
 import ModellerPage from "./page";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/modeller" }));
+vi.mock("../priser/current-model-pricing-tables", () => ({ CurrentModelPricingTables: () => null }));
 // Chart.js needs a canvas; the table under each chart carries the same numbers.
 vi.mock("./pass-rate-chart", () => ({
   PassRateChart: ({ title, points }: { title: string; points: { model: string; effort: string }[] }) => (
