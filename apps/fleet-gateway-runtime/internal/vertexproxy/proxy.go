@@ -96,7 +96,7 @@ func New(cfg Config, d Deps) (*Handler, error) {
 // loopbackURL keeps the test-only Upstream override from ever pointing at a real host.
 func loopbackURL(s string) bool {
 	u, err := url.Parse(s)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil {
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
 		return false
 	}
 	ip := net.ParseIP(u.Hostname())
@@ -214,13 +214,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 	status, resp, usage, gid, reason := h.dispatch(r.Context(), g, cl.Expires, out)
-	open = false
 	rec.GoogleRequestID = gid
 	rec.InputTokens, rec.OutputTokens = usage.in, usage.out
 	switch reason {
 	case "ok":
 		actual := cost(usage.in, h.cfg.Price.InputPerMTok) + cost(usage.out, h.cfg.Price.OutputPerMTok)
 		over, err := h.d.Ledger.Settle(context.WithoutCancel(r.Context()), callID, actual)
+		open = false
 		rec.SettledMicro, rec.OverrunMicro = min(actual, reserve), over
 		if err != nil {
 			rec.SettledMicro = reserve
@@ -237,7 +237,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(resp)
 	case "model_rejected", "model_auth", "model_quota", "token_failed", "lease_lost_before_send", "token_expired":
 		// Refused before any charge can exist: refund in full.
-		if h.d.Ledger.Release(context.WithoutCancel(r.Context()), callID) != nil {
+		relErr := h.d.Ledger.Release(context.WithoutCancel(r.Context()), callID)
+		open = false
+		if relErr != nil {
 			rec.SettledMicro = reserve
 			h.audit(r.Context(), rec, "kept", "ledger_failed", start)
 			reply(w, http.StatusBadGateway, "ledger_failed")
@@ -251,7 +253,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(w, status, reason)
 	default:
 		// Transport error, 5xx, missing usage, cancel: Google may have charged. Keep the hold.
-		if h.d.Ledger.Keep(context.WithoutCancel(r.Context()), callID) != nil {
+		keepErr := h.d.Ledger.Keep(context.WithoutCancel(r.Context()), callID)
+		open = false
+		if keepErr != nil {
 			reason = "ledger_failed"
 		}
 		rec.SettledMicro = reserve

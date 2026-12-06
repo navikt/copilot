@@ -727,7 +727,7 @@ func TestPanicAfterReserveClosesHold(t *testing.T) {
 func TestUpstreamOverrideMustBeLoopback(t *testing.T) {
 	e := newEnv(t)
 	d := Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}}
-	for _, u := range []string{"https://evil.example", "http://10.0.0.1", "http://localhost.evil.example", "ftp://127.0.0.1", "http://u@127.0.0.1", "::bad"} {
+	for _, u := range []string{"https://evil.example", "http://10.0.0.1", "http://localhost.evil.example", "ftp://127.0.0.1", "http://u@127.0.0.1", "::bad", "http://127.0.0.1/x", "http://127.0.0.1?x=1", "http://127.0.0.1#f"} {
 		d.Upstream = u
 		if _, err := New(e.cfg, d); err == nil {
 			t.Errorf("%q accepted", u)
@@ -749,6 +749,22 @@ func TestReserveCommitRunsUnlocked(t *testing.T) {
 	}
 	if err := l.Reserve(context.Background(), "t", "c2", 10, t0, func() error { return errors.New("no") }); err == nil || l.used["t|2026-12"] != 10 || len(l.open) != 1 {
 		t.Fatalf("failed commit must roll back: %v used=%d", err, l.used["t|2026-12"])
+	}
+	if err := l.Reserve(context.Background(), "t", "c2", 10, t0, nil); err != nil { // the rolled-back ID is usable again
+		t.Fatal(err)
+	}
+	// A hold cannot be closed while its commit is still running, so a failing commit cannot refund twice.
+	var relErr error
+	_ = l.Reserve(context.Background(), "t", "c3", 10, t0, func() error { relErr = l.Release(context.Background(), "c3"); return errors.New("no") })
+	if !errors.Is(relErr, ErrUnknownCall) || l.used["t|2026-12"] != 20 {
+		t.Fatalf("release during commit: %v used=%d", relErr, l.used["t|2026-12"])
+	}
+	func() { // a panicking commit rolls back too
+		defer func() { _ = recover() }()
+		_ = l.Reserve(context.Background(), "t", "c4", 10, t0, func() error { panic("boom") })
+	}()
+	if l.used["t|2026-12"] != 20 || l.seen["c4"] {
+		t.Fatalf("panic in commit leaked: used=%d", l.used["t|2026-12"])
 	}
 }
 

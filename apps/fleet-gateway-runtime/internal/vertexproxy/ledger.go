@@ -93,20 +93,26 @@ func (l *MemLedger) Reserve(_ context.Context, team, callID string, amount int64
 		l.mu.Unlock()
 		return ErrCapExceeded
 	}
-	l.seen[callID] = true
+	l.seen[callID] = true // provisional: blocks replays and counts against the cap, but cannot be closed yet
 	l.used[k] += amount
-	l.open[callID] = hold{team, month, amount}
 	l.mu.Unlock()
+	ok := false
+	defer func() { // commit runs unlocked; an error or a panic rolls the provisional charge back
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if ok {
+			l.open[callID] = hold{team, month, amount}
+			return
+		}
+		delete(l.seen, callID)
+		l.used[k] -= amount
+	}()
 	if commit != nil {
-		if err := commit(); err != nil { // commit runs unlocked; roll the provisional hold back
-			l.mu.Lock()
-			delete(l.seen, callID)
-			delete(l.open, callID)
-			l.used[k] -= amount
-			l.mu.Unlock()
+		if err := commit(); err != nil {
 			return err
 		}
 	}
+	ok = true
 	return nil
 }
 
