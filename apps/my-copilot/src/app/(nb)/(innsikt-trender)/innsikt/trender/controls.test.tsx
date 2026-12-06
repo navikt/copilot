@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { CHART_ANNOTATIONS } from "../../reisen/milestones";
+import { CHART_ANNOTATIONS } from "../../../reisen/milestones";
 import { Events } from "@/components/chart-events";
 import { PeriodSelect } from "./controls";
 

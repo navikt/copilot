@@ -1,18 +1,22 @@
 "use client";
 
 import { createContext, useContext, useState, type ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
 import { Button, Checkbox, CheckboxGroup, HStack, Popover, Search, Switch, VStack } from "@navikt/ds-react";
 import { Buildings3Icon, CodeIcon, CpuIcon, WrenchIcon } from "@navikt/aksel-icons";
 import { AdminFilters } from "./admin/admin-filters";
 import { queryFilterChip, type SearchParams } from "./admin/period-picker";
 import TeamMonthPicker, { teamMonthLabel } from "./team-month-picker";
 
+type MineAvailability = { month: string; hasMine: boolean };
+
 const TeamControlsContext = createContext<{
   search: string;
   columns: string[];
   onlyMine: boolean;
   mineControl: ReactNode;
-}>({ search: "", columns: [], onlyMine: false, mineControl: null });
+  setMineAvailability: (value: MineAvailability | undefined) => void;
+}>({ search: "", columns: [], onlyMine: false, mineControl: null, setMineAvailability: () => {} });
 export const useTeamControls = () => useContext(TeamControlsContext);
 
 const columnOptions = [
@@ -26,30 +30,33 @@ const mineLabel = "Vis bare mine team";
 export default function TeamControls({
   month,
   searchParams = {},
-  hasMine,
   children,
 }: {
   month: string;
   searchParams?: SearchParams;
-  hasMine?: boolean;
   children: ReactNode;
 }) {
   const [search, setSearch] = useState("");
   const [columns, setColumns] = useState<string[]>([]);
   const [open, setOpen] = useState(false);
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
-  const [mineOverride, setMine] = useState<boolean>();
-  const mineParam = mineOverride === undefined ? searchParams.mine : mineOverride ? "1" : undefined;
-  const onlyMine = mineParam === "1" && hasMine === true;
+  const [availability, setMineAvailability] = useState<MineAvailability>();
+  const hasMine = availability?.month === month ? availability.hasMine : undefined;
+  const mineParam = useSearchParams().get("mine") ?? undefined;
+  const onlyMine = mineParam === "1";
   const toggleMine = (on: boolean) => {
-    setMine(on);
     const url = new URL(window.location.href);
     if (on) url.searchParams.set("mine", "1");
     else url.searchParams.delete("mine");
-    window.history.replaceState(window.history.state, "", url);
+    window.history.replaceState(null, "", url);
   };
   const mineControl = hasMine !== undefined && (
-    <Switch size="small" checked={onlyMine} disabled={!hasMine} onChange={(e) => toggleMine(e.target.checked)}>
+    <Switch
+      size="small"
+      checked={onlyMine && hasMine}
+      disabled={!hasMine}
+      onChange={(e) => toggleMine(e.target.checked)}
+    >
       {mineLabel}
     </Switch>
   );
@@ -81,7 +88,7 @@ export default function TeamControls({
       ? [queryFilterChip("/innsikt/team", { ...searchParams, mine: mineParam }, "month", teamMonthLabel(month))]
       : []),
     ...(search.trim() ? [{ id: "search", label: search.trim(), onRemove: () => setSearch("") }] : []),
-    ...(onlyMine ? [{ id: "mine", label: mineLabel, onRemove: () => toggleMine(false) }] : []),
+    ...(onlyMine && hasMine ? [{ id: "mine", label: mineLabel, onRemove: () => toggleMine(false) }] : []),
     ...columnOptions
       .filter(({ value }) => columns.includes(value))
       .map(({ value, label }) => ({
@@ -91,7 +98,9 @@ export default function TeamControls({
       })),
   ];
   return (
-    <TeamControlsContext.Provider value={{ search: search.trim(), columns, onlyMine, mineControl }}>
+    <TeamControlsContext.Provider
+      value={{ search: search.trim(), columns, onlyMine, mineControl, setMineAvailability }}
+    >
       <VStack gap="space-24">
         <AdminFilters
           chips={chips}

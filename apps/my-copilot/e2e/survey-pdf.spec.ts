@@ -103,9 +103,10 @@ const COMPARE = {
 
 let mock: Server;
 let app: ChildProcess | undefined;
+let teamLoad: Promise<void> | undefined;
 
 test.beforeAll(async () => {
-  mock = createServer((req, res) => {
+  mock = createServer(async (req, res) => {
     const json = (data: unknown) => {
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify(data));
@@ -148,8 +149,42 @@ test.beforeAll(async () => {
     if (path === "/api/v1/copilot/usage/segments" || path === "/api/v1/copilot/usage/daily-summary") return json(null);
     if (/^\/api\/v1\/copilot\/usage\/(metrics|trends|clients|editors|credits-per-user)$/.test(path)) return json([]);
     if (path === "/api/v1/copilot/adoption/cohorts") return json([]);
+    if (path === "/api/v1/copilot/adoption/summary" || path === "/api/v1/copilot/adoption/staleness") return json(null);
+    if (path === "/api/v1/copilot/adoption/teams") {
+      const teams = Array.from({ length: 10 }, (_, i) => ({
+        team_slug: `team-${i}`,
+        team_name: `Team ${i}`,
+        active_repos: 10,
+        recently_active_repos: 8,
+        repos_with_customizations: 4,
+        adoption_pct: 40,
+        adoption_active_pct: 50,
+      }));
+      return json({ teams, total_teams: 10, teams_with_adoption: 10, adoption_pct: 100, small_teams: 0 });
+    }
+    if (path === "/api/v1/copilot/adoption/languages")
+      return json(
+        Array.from({ length: 10 }, (_, i) => ({
+          language: `Språk ${i}`,
+          total_repos: 10,
+          recently_active_repos: 8,
+          repos_with_customizations: 4,
+          adoption_rate: 0.4,
+          adoption_rate_active_only: 0.5,
+        }))
+      );
+    if (path === "/api/v1/copilot/customizations/details")
+      return json(
+        Array.from({ length: 8 }, (_, i) => ({
+          category: "skills",
+          file_name: `skill-${i}`,
+          repo_count: 10 - i,
+          active_repo_count: 2,
+        }))
+      );
     if (path === "/api/v1/copilot/usage/team-gross") {
       const month = new URL(req.url!, "http://localhost").searchParams.get("month");
+      if (month === "2026-05") await teamLoad;
       return json({
         month,
         last_usage_day: `${month}-01`,
@@ -249,6 +284,27 @@ test.afterAll(async () => {
 
 test.use({ extraHTTPHeaders: { Authorization: "Bearer e2e" } });
 
+test("mobile trend filters submit without JavaScript", async ({ browser }) => {
+  const page = await browser.newPage({
+    javaScriptEnabled: false,
+    viewport: { width: 375, height: 812 },
+    extraHTTPHeaders: { Authorization: "Bearer e2e" },
+  });
+  try {
+    const url = `${BASE}/innsikt/trender`;
+    await page.goto(`${url}?visning=a&visning=b`);
+    const form = page.getByRole("form", { name: "Velg periode" });
+    await expect(form).toBeVisible({ timeout: 5000 });
+    await expect(page.getByRole("button", { name: /^Filter \(/ })).toBeHidden();
+    await form.getByRole("combobox").selectOption("6");
+    await form.getByRole("checkbox").check();
+    await form.getByRole("button", { name: "Vis", exact: true }).click();
+    await expect(page).toHaveURL(`${url}?visning=a&visning=b&periode=6&hendelser=alle`);
+  } finally {
+    await page.close();
+  }
+});
+
 test("trend filters keep focus and preserve repeated parameters on mobile", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   const url = `${BASE}/innsikt/trender`;
@@ -286,6 +342,109 @@ test("the mobile chart legend sits below the plot and toggles by keyboard", asyn
   await page.setViewportSize({ width: 1280, height: 812 });
   await expect(series).toBeHidden();
   await expect(plot).toBeVisible();
+});
+
+test("adoption legends keep the row-based plot height and toggle by keyboard", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE}/innsikt/tilpasninger`);
+  const charts = [
+    ["Team med høyest andel aktive repoer med tilpasninger", "Aktive repoer", 400],
+    ["Andel repoer med tilpasninger per programmeringsspråk", "Aktive repoer", 400],
+    ["Skills", "Egne", 284],
+  ] as const;
+  for (const [title, label, height] of charts) {
+    const figure = page.locator("figure").filter({ has: page.getByRole("heading", { name: title, exact: true }) });
+    const button = figure.getByRole("button", { name: label, exact: true });
+    await expect(button).toBeVisible({ timeout: 5000 });
+    const plot = (await figure.locator("canvas").boundingBox())!;
+    const target = (await button.boundingBox())!;
+    expect(plot.height).toBe(height);
+    expect(target.y).toBeGreaterThanOrEqual(plot.y + plot.height - 1);
+    expect(target.width).toBeGreaterThanOrEqual(44);
+    expect(target.height).toBeGreaterThanOrEqual(44);
+    await button.press("Space");
+    await expect(button).toHaveAttribute("aria-pressed", "false");
+  }
+  await page.setViewportSize({ width: 1280, height: 812 });
+  for (const [title, label, height] of charts) {
+    const figure = page.locator("figure").filter({ has: page.getByRole("heading", { name: title, exact: true }) });
+    await expect(figure.getByRole("button", { name: label, exact: true })).toBeHidden();
+    await expect.poll(async () => (await figure.locator("canvas").boundingBox())?.height).toBe(height);
+  }
+});
+
+test("team filter keeps the open sheet and edits when data arrives", async ({ page }) => {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  teamLoad = promise;
+  try {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto(`${BASE}/innsikt/team?month=2026-05`, { waitUntil: "commit" });
+    await page.getByRole("button", { name: "Filter (1)" }).click();
+    const dialog = page.getByRole("dialog", { name: "Filter" });
+    await dialog.getByRole("checkbox", { name: "Språk" }).check();
+    const search = dialog.getByRole("searchbox");
+    await search.fill("alpha");
+    const mine = dialog.getByRole("checkbox", { name: "Vis bare mine team" });
+    await expect(mine).toBeHidden();
+    resolve();
+    await expect(mine).toBeEnabled({ timeout: 5000 });
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue("alpha");
+    await expect(dialog.getByRole("checkbox", { name: "Språk" })).toBeChecked();
+  } finally {
+    resolve();
+    teamLoad = undefined;
+  }
+});
+
+test("team ownership follows Back and Forward", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const url = `${BASE}/innsikt/team`;
+  await page.goto(`${url}?month=2026-09`);
+  const filter = page.getByRole("button", { name: /^Filter \(/ });
+  const dialog = page.getByRole("dialog", { name: "Filter" });
+  const mine = dialog.getByRole("checkbox", { name: "Vis bare mine team" });
+  const beta = page.getByRole("region", { name: "Forbruk per team" }).getByText("beta");
+  const chip = page.getByRole("button", { name: /Vis bare mine team/ });
+  await expect(beta).toBeVisible();
+  await filter.click();
+  await dialog.getByRole("combobox", { name: "Måned" }).selectOption("2026-10");
+  await dialog.getByRole("button", { name: "Vis resultat" }).click();
+  await expect(page).toHaveURL(`${url}?month=2026-10`);
+  await filter.click();
+  await mine.click();
+  await dialog.getByRole("button", { name: "Vis resultat" }).click();
+  await expect(page).toHaveURL(`${url}?month=2026-10&mine=1`);
+  await expect(chip).toBeVisible();
+  await expect(beta).toBeHidden();
+  await page.goBack();
+  await expect(page).toHaveURL(`${url}?month=2026-09`);
+  await expect(chip).toBeHidden();
+  await expect(beta).toBeVisible();
+  await filter.click();
+  await expect(mine).not.toBeChecked();
+  await page.keyboard.press("Escape");
+  await page.goForward();
+  await expect(page).toHaveURL(`${url}?month=2026-10&mine=1`);
+  await expect(chip).toBeVisible();
+  await expect(beta).toBeHidden();
+});
+
+test("the local-model table keeps its first column sticky on tablets", async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 812 });
+  await page.goto(`${BASE}/innsikt/lokale-modeller`);
+  const table = page.getByRole("region", { name: "Tabell: antall per oppgavetype" }).first();
+  const first = table.getByRole("columnheader", { name: "Modell" });
+  await expect(first).toHaveCSS("position", "sticky", { timeout: 5000 });
+  const before = (await first.boundingBox())!.x;
+  await table.evaluate((el) => {
+    el.scrollLeft = el.scrollWidth;
+  });
+  expect(await table.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+  expect((await first.boundingBox())!.x).toBeCloseTo(before, 0);
+  await page.setViewportSize({ width: 767, height: 812 });
+  await expect(table.locator("tbody tr").first()).toHaveCSS("display", "block");
+  expect(await table.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
 });
 
 test("the team filter combines month, search, own teams and columns in one sheet", async ({ page }) => {

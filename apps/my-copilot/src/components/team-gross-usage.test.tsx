@@ -3,7 +3,10 @@ import TeamGrossUsage from "./team-gross-usage";
 import TeamControls from "./team-controls";
 import type { TeamGrossOverview, TeamNetOverview } from "@/lib/types";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(window.location.search),
+}));
 
 const row = (
   team_id: string,
@@ -215,26 +218,30 @@ describe("Team insight", () => {
   });
 
   it("filters to own teams and keeps the choice in the URL", () => {
-    render(
-      <TeamControls month={gross.month} hasMine>
+    const view = () => (
+      <TeamControls month={gross.month}>
         <TeamGrossUsage data={gross} net={net} myTeams={["beta"]} />
       </TeamControls>
     );
+    const { rerender } = render(view());
     const table = () => within(screen.getByRole("table", { name: "Forbruk per team" }));
     const toggle = screen.getByRole("checkbox", { name: "Vis bare mine team" });
     expect(table().getAllByRole("row")).toHaveLength(3);
     fireEvent.click(toggle);
     expect(window.location.search).toBe("?mine=1");
+    rerender(view());
     expect(table().getAllByRole("row")).toHaveLength(2);
     expect(table().queryByText("alpha")).not.toBeInTheDocument();
     fireEvent.click(toggle);
     expect(window.location.search).toBe("");
+    rerender(view());
     expect(table().getAllByRole("row")).toHaveLength(3);
   });
 
   it("starts filtered when the page has ?mine=1", () => {
+    window.history.replaceState(null, "", "?mine=1");
     render(
-      <TeamControls month={gross.month} hasMine searchParams={{ mine: "1" }}>
+      <TeamControls month={gross.month}>
         <TeamGrossUsage data={gross} net={net} myTeams={["beta"]} />
       </TeamControls>
     );
@@ -245,8 +252,9 @@ describe("Team insight", () => {
   });
 
   it("disables the filter when the user has no visible teams", () => {
+    window.history.replaceState(null, "", "?mine=1");
     render(
-      <TeamControls month={gross.month} hasMine={false} searchParams={{ mine: "1" }}>
+      <TeamControls month={gross.month}>
         <TeamGrossUsage data={gross} net={net} myTeams={[]} />
       </TeamControls>
     );

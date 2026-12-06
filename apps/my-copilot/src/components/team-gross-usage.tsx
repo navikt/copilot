@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BodyShort, Button, ErrorMessage, Heading, HStack, Table, Tag, VStack } from "@navikt/ds-react";
 import { Buildings3Icon, CodeIcon, CpuIcon, DownloadIcon, FilePdfIcon, WrenchIcon } from "@navikt/aksel-icons";
 import { TableBody, TableDataCell, TableHeader, TableRow } from "@navikt/ds-react/Table";
@@ -78,13 +78,19 @@ export default function TeamGrossUsage({
   myTeams: string[] | null;
   comparisonReason?: string | null;
 }) {
-  const { search, columns, onlyMine, mineControl } = useTeamControls();
+  const { search, columns, onlyMine, mineControl, setMineAvailability } = useTeamControls();
   const [sortKey, setSortKey] = useState("team");
   const [direction, setDirection] = useState<"ascending" | "descending">("ascending");
   const source = net?.teams ?? data.teams;
   const mine = new Set((myTeams ?? []).map((team) => team.toLowerCase()));
   const isMine = (team: Team) => mine.has(team.team_slug.toLowerCase());
   const hasMine = source.some(isMine);
+  const mineAvailable = myTeams === null ? undefined : hasMine;
+  useEffect(() => {
+    if (mineAvailable === undefined) return;
+    setMineAvailability({ month: data.month, hasMine: mineAvailable });
+    return () => setMineAvailability(undefined);
+  }, [data.month, mineAvailable, setMineAvailability]);
   const visible = onlyMine && hasMine ? source.filter(isMine) : source;
   const filtered = (teams: Team[]) =>
     teams

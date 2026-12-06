@@ -21,24 +21,15 @@ export const metadata: Metadata = {
   description: "Copilot-bruk og kostnad per team i Nav.",
 };
 
-async function TeamSpend({ month, token, params }: { month: string; token: string; params: SearchParams }) {
+async function TeamSpend({ month, token }: { month: string; token: string }) {
   let gross;
   try {
     gross = await grossOverview(month, token);
   } catch (error) {
     console.error("[team] Gross usage failed:", error);
-    return (
-      <TeamControls month={month} searchParams={params}>
-        <SectionError message="Kunne ikke hente teamenes brutto KI-bruk." />
-      </TeamControls>
-    );
+    return <SectionError message="Kunne ikke hente teamenes brutto KI-bruk." />;
   }
-  if (!gross.last_usage_day)
-    return (
-      <TeamControls month={month} searchParams={params}>
-        <BodyShort>Ingen teamdata for denne måneden.</BodyShort>
-      </TeamControls>
-    );
+  if (!gross.last_usage_day) return <BodyShort>Ingen teamdata for denne måneden.</BodyShort>;
 
   let net = null;
   try {
@@ -62,14 +53,7 @@ async function TeamSpend({ month, token, params }: { month: string; token: strin
     previous_net_missing: "Endring mangler fordi fakturert forbruk for forrige måned ikke er tilgjengelig.",
     incomplete: "Endring mangler fordi en av månedene har ufullstendige data.",
   }[(net ?? gross).comparison];
-  const mine = new Set(myTeams?.map((team) => team.toLowerCase()));
-  const hasMine =
-    myTeams === null ? undefined : (net ?? gross).teams.some((team) => mine.has(team.team_slug.toLowerCase()));
-  return (
-    <TeamControls month={month} searchParams={params} hasMine={hasMine}>
-      <TeamGrossUsage data={gross} net={net} myTeams={myTeams} comparisonReason={comparisonReason} />
-    </TeamControls>
-  );
+  return <TeamGrossUsage data={gross} net={net} myTeams={myTeams} comparisonReason={comparisonReason} />;
 }
 
 export default async function TeamPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
@@ -100,15 +84,11 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
       <InsightSection id="teamkostnad" title="Kostnad og bruk">
         {/* Old links to the removed «Hittil i år» panel land here; the CSV is in the table. */}
         <div id="hittil-i-ar" />
-        <Suspense
-          fallback={
-            <TeamControls month={month} searchParams={params}>
-              <TeamSpendSkeleton />
-            </TeamControls>
-          }
-        >
-          <TeamSpend month={month} token={token} params={params} />
-        </Suspense>
+        <TeamControls month={month} searchParams={params}>
+          <Suspense key={month} fallback={<TeamSpendSkeleton />}>
+            <TeamSpend month={month} token={token} />
+          </Suspense>
+        </TeamControls>
       </InsightSection>
     </InsightPage>
   );

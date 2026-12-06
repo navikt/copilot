@@ -7,12 +7,12 @@
 }
 
 @media screen and (width < 1024px) {
-  .layout :global([role="region"][tabindex="0"] table:not(.table-stack)) {
+  .layout :global([role="region"][tabindex="0"] table) {
     min-inline-size: max-content;
     overflow-wrap: normal;
   }
 
-  .layout :global([role="region"][tabindex="0"] table:not(.table-stack) tr) > :first-child:not([colspan]) {
+  .layout :global([role="region"][tabindex="0"] table tr) > :first-child:not([colspan]) {
     position: sticky;
     inset-inline-start: 0;
     z-index: 1;
@@ -22,7 +22,7 @@
     background: var(--ax-bg-default);
   }
 
-  .layout :global([role="region"][tabindex="0"] table:not(.table-stack) thead tr) > :first-child {
+  .layout :global([role="region"][tabindex="0"] table thead tr) > :first-child {
     z-index: 2;
   }
 }
@@ -51,11 +51,24 @@
 }
 
 @media screen and (width < 768px) {
+  .layout :global([role="region"][tabindex="0"] table.table-stack) {
+    min-inline-size: initial;
+    overflow-wrap: inherit;
+  }
+
+  .layout :global([role="region"][tabindex="0"] table.table-stack tr) > :first-child:not([colspan]) {
+    position: static;
+    max-inline-size: none;
+    white-space: inherit;
+    overflow-wrap: inherit;
+    background: revert;
+  }
+
   .inlineFilters {
     display: none;
   }
 
-  .mobileFilters {
+  .mobileFilters:not([hidden]) {
     display: flex;
     min-inline-size: 0;
   }

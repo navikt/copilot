@@ -36,6 +36,7 @@ export function ChartFigure({
 }) {
   const labelledChart = cloneElement(chart, { "aria-label": summary });
   const legend = chart.props.options?.plugins?.legend;
+  const responsiveLegend = legend && legend.display !== false && chart.props.data;
   return (
     <figure className="min-w-0 break-inside-avoid" style={{ margin: 0 }}>
       <VStack gap="space-8">
@@ -46,11 +47,14 @@ export function ChartFigure({
         )}
         <div
           className={height ? "relative" : chartBoxClass}
-          style={height ? { height } : undefined}
+          style={height && !responsiveLegend ? { height } : undefined}
           data-chart-frame={height === undefined ? "" : undefined}
         >
-          {!height && legend && legend.display !== false && chart.props.data ? (
-            <ResponsiveInsightChart chart={labelledChart as Parameters<typeof ResponsiveInsightChart>[0]["chart"]} />
+          {responsiveLegend ? (
+            <ResponsiveInsightChart
+              chart={labelledChart as Parameters<typeof ResponsiveInsightChart>[0]["chart"]}
+              height={height}
+            />
           ) : (
             labelledChart
           )}

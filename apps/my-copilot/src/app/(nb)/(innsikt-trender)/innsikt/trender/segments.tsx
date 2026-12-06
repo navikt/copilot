@@ -13,7 +13,7 @@ import {
   visibleMonths,
   type ShareSeries,
 } from "@/lib/trends";
-import { CHART_ANNOTATIONS } from "../../reisen/milestones";
+import { CHART_ANNOTATIONS } from "../../../reisen/milestones";
 
 // One request per page render, shared by every section.
 const segmentsFor = cache(getUserSegments);

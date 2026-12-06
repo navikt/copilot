@@ -6,14 +6,16 @@ export function ChartWithLegend({
   children,
   items,
   onToggle,
+  plotHeight,
 }: {
   children: ReactNode;
   items: { label: string; color: number | string; hidden: boolean }[];
   onToggle: (label: string, hidden: boolean) => void;
+  plotHeight?: number;
 }) {
   return (
     <div className="flex h-full min-w-0 flex-col">
-      <div className="relative min-h-0 flex-1" data-event-plot>
+      <div className="relative min-h-0 flex-1" style={{ blockSize: plotHeight }} data-event-plot>
         {children}
       </div>
       <HStack justify="center" wrap>

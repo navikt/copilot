@@ -11,7 +11,7 @@ type CanvasChart = ReactElement<{
   ref?: Ref<Chart>;
 }>;
 
-export function ResponsiveInsightChart({ chart }: { chart: CanvasChart }) {
+export function ResponsiveInsightChart({ chart, height }: { chart: CanvasChart; height?: number }) {
   const wrapper = useRef<HTMLDivElement>(null);
   const [mobile, setMobile] = useState(false);
 
@@ -25,13 +25,13 @@ export function ResponsiveInsightChart({ chart }: { chart: CanvasChart }) {
   }, []);
 
   return (
-    <div className="relative size-full" ref={wrapper}>
-      {mobile ? <MobileChart chart={chart} /> : chart}
+    <div className="relative size-full" style={{ height: mobile ? undefined : height }} ref={wrapper}>
+      {mobile ? <MobileChart chart={chart} height={height} /> : chart}
     </div>
   );
 }
 
-function MobileChart({ chart }: { chart: CanvasChart }) {
+function MobileChart({ chart, height }: { chart: CanvasChart; height?: number }) {
   const instance = useRef<Chart | null>(null);
   const [legend, setLegend] = useState<{ index: number; label: string; color: string | number; hidden: boolean }[]>([]);
   const legendPlugin = useMemo<Plugin>(
@@ -58,6 +58,7 @@ function MobileChart({ chart }: { chart: CanvasChart }) {
   return (
     <ChartWithLegend
       items={legend}
+      plotHeight={height}
       onToggle={(label, isHidden) => {
         const current = instance.current;
         const index = legend.find((item) => item.label === label)?.index;

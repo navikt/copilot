@@ -31,7 +31,7 @@ export function PeriodSelect({
   if (all) chips.push(queryFilterChip(action, searchParams, "hendelser", "Alle hendelser"));
 
   return (
-    <AdminFilters chips={chips} submit>
+    <AdminFilters chips={chips} submit nativeFallback>
       <QuerySelectForm
         action={action}
         formLabel="Velg periode"

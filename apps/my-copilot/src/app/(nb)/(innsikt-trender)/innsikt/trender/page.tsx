@@ -11,7 +11,7 @@ import { getUser, getUserToken } from "@/lib/auth";
 import { currentMonthUTC } from "@/lib/month-utils";
 import { formatNumber } from "@/lib/format";
 import { annotationsFor, monthLabel, parsePeriod, periodStart, showAllEvents, visibleMonths } from "@/lib/trends";
-import { CHART_ANNOTATIONS } from "../../reisen/milestones";
+import { CHART_ANNOTATIONS } from "../../../reisen/milestones";
 import { PeriodSelect } from "./controls";
 import { Events } from "@/components/chart-events";
 import { Intensity, Movement, SegmentChanges, WayOfWorking } from "./segments";
