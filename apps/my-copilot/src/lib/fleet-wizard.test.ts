@@ -44,10 +44,12 @@ describe("registry-only servers", () => {
     expect(registryRunLabel({ remotes: [{ type: "sse", url: "invalid" }] })).toBe("Ekstern: sse");
     expect(registryRunLabel({ remotes: [{}] })).toBe("Ekstern");
     expect(registryRunLabel({ remotes: [] })).toBe("Lokal");
+    expect(registryRunLabel({ remotes: [{ url: "https://127.example.org/mcp" }] })).toBe("Ekstern: 127.example.org");
+    expect(registryRunLabel({ remotes: [{ url: "http://localhost./mcp" }] })).toBe("Lokal");
     expect(registryRunLabel({ remotes: [{ type: "sse", url: "http://127.0.0.1:64342/sse" }] })).toBe("Lokal");
     expect(
       registryRunLabel({ remotes: [{ url: "http://localhost:3000/mcp" }, { url: "https://demo.example.org/mcp" }] })
-    ).toBe("Ekstern: localhost:3000");
+    ).toBe("Ekstern: demo.example.org");
     expect(registryRunLabel()).toBe("Lokal");
   });
 
