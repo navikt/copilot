@@ -274,6 +274,14 @@ it("viser veiledning for team med stegliste og sammenklappede detaljer", () => {
   );
   expect(within(section).getByRole("button", { name: "Kjente fallgruver" })).toHaveAttribute("aria-expanded", "false");
   expect(section.textContent).not.toMatch(/claude|opus|sonnet|anthropic/i);
+  const sentences = new Intl.Segmenter("nb", { granularity: "sentence" }).segment(section.textContent ?? "");
+  const argonSentences = Array.from(sentences, ({ segment }) => segment).filter((sentence) =>
+    sentence.includes("Argon")
+  );
+  expect(argonSentences.length).toBeGreaterThan(0);
+  for (const sentence of argonSentences) {
+    expect(sentence).toContain("faser ut");
+  }
   expect(section.textContent).toContain("Gemini 4 Carbon");
   expect(section.textContent).toContain("14. desember 2026");
 });

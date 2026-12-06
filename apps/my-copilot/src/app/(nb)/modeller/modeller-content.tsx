@@ -772,7 +772,7 @@ function TeamGuidanceSection() {
       </BodyLong>
       <BodyLong>
         <strong>Hvorfor:</strong> En avgrenset oppgave og kort sesjonshistorikk gir lavere tokenforbruk. En uavhengig
-        kodegjennomgang med en annen modell fanger feil som modellen som skrev koden, overser.
+        kodegjennomgang gir en ekstra lesing av endringen før merge.
       </BodyLong>
       <VStack gap="space-4">
         <Heading size="xsmall" level="3">
@@ -791,8 +791,8 @@ function TeamGuidanceSection() {
             Kjør kodegjennomgang i en egen, skrivbar arbeidskatalog med en annen modellfamilie enn den som skrev koden.
           </li>
           <li>
-            Bruk <code>Gemini 4 Carbon</code> der dere tidligere brukte <code>Gemini 4 Argon</code>. GitHub faser ut{" "}
-            <code>Gemini 4 Argon</code> 14. desember 2026, og <code>nav-pilot</code> bytter automatisk.
+            GitHub faser ut <code>Gemini 4 Argon</code> 14. desember 2026. <code>Gemini 4 Carbon</code> erstatter den,{" "}
+            og <code>nav-pilot</code> bytter automatisk.
           </li>
         </ol>
       </VStack>
@@ -807,14 +807,8 @@ function TeamGuidanceSection() {
             </li>
             <li>
               <strong>Kodegjennomgang og sikkerhet.</strong> Bruk en egen sesjon og en annen modellfamilie enn den som
-              skrev koden, for eksempel <code>GPT-6.2 Astra</code> eller <code>Gemini 4 Carbon</code>. For
-              tilgangskontroll, SQL-migreringer og håndtering av fortrolige data bør to ulike modeller lese endringen
-              uavhengig av hverandre.
-            </li>
-            <li>
-              <strong>Planlegging og arkitektur.</strong> Bruk <code>Gemini 4 Carbon</code> eller{" "}
-              <code>GPT-6.1 Sol</code> på <code>low</code> til å utforske alternativer og avklare åpne spørsmål før dere
-              skriver kode.
+              skrev koden. For tilgangskontroll, SQL-migreringer og håndtering av fortrolige data bør to ulike modeller
+              lese endringen uavhengig av hverandre.
             </li>
             <li>
               <strong>Raske verktøykall og oppslag.</strong> Bruk <code>GPT-6 Luna</code> i GitHub Copilot, eller{" "}
@@ -836,20 +830,14 @@ function TeamGuidanceSection() {
               <strong>Bruk hurtigbuffer bevisst.</strong> Bufrede input-tokens prises lavere enn vanlige input-tokens
               hos leverandørene. Hold starten av systemprompten fri for tidsstempler som endrer seg mellom kall.
             </li>
-            <li>
-              <strong>Sett tak på tenking og lengde på Vertex.</strong> Leverandøren fakturerer tenketokens som
-              output-tokens, og svar som avbrytes av tidsavbrudd kan likevel bli fakturert. Sett{" "}
-              <code>thinkingLevel: LOW</code>, <code>includeThoughts: true</code> og <code>maxOutputTokens</code> til{" "}
-              <code>16 000</code> som standard, og øk til <code>MEDIUM</code> på krevende planleggingsoppgaver.
-            </li>
+            <li>Sett tenkenivå og maks svarlengde eksplisitt på Vertex, og øk bare ved krevende oppgaver.</li>
           </VStack>
         </ReadMore>
         <ReadMore header="Kjente fallgruver" size="small">
           <VStack as="ul" gap="space-8" className="list-disc" style={{ paddingInlineStart: "var(--ax-space-20)" }}>
             <li>
-              <strong>Stille tidsavbrudd uten strømmet tenking.</strong> Uten eksplisitt tenkenivå kan Gemini-modeller
-              bruke lang tid på resonnering uten å sende data, slik at klienten bryter forbindelsen. Sett{" "}
-              <code>includeThoughts: true</code> og gi agentjobber minst 180 sekunders grense for inaktivitet.
+              <strong>Klienten kan avbryte mens modellen tenker.</strong> Uten et eksplisitt tenkenivå kan modellen
+              tenke lenge uten å sende data. Sett tenkenivået og strøm tenkingen.
             </li>
             <li>
               <strong>Skrivebeskyttet modus hindrer testkontroll.</strong> En agent som gjør kodegjennomgang i ren
@@ -857,10 +845,8 @@ function TeamGuidanceSection() {
               i en isolert, skrivbar arbeidskatalog der agenten kan kjøre tester.
             </li>
             <li>
-              <strong>Modellutfasing og regionkrav.</strong> GitHub faser ut <code>Gemini 4 Argon</code> 14. desember
-              2026. <code>Gemini 4 Carbon</code> erstatter den, og <code>nav-pilot</code> bytter automatisk. På Vertex
-              er Gemini 4 bare tilgjengelig på flerregionen <code>eu</code>, og lagringsbøtter og logger må låses til EU
-              i eget prosjekt.
+              <strong>Modellutfasing.</strong> GitHub faser ut <code>Gemini 4 Argon</code> 14. desember 2026.{" "}
+              <code>Gemini 4 Carbon</code> erstatter den, og <code>nav-pilot</code> bytter automatisk.
             </li>
           </VStack>
         </ReadMore>
