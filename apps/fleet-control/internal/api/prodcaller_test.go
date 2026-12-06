@@ -1,6 +1,8 @@
 package api
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"slices"
 	"strings"
@@ -17,6 +19,7 @@ func prodCallerHandler(t *testing.T, mode string) http.Handler {
 	}
 	s := newServer()
 	s.prodCaller = prodCallerRoutes(mode)
+	s.prodSubs = prodSubs{all: true}
 	// No database: a request that passes the gate ends in 503, one that does not in 403 or 400.
 	return s.routes(a, adminID, apisTeams, nil)
 }
@@ -179,4 +182,111 @@ func TestProdCallerRulesDoNotApplyToPrimary(t *testing.T) {
 	if rec := do(t, h, "GET", apisPrefix+"/mcpservers?all=true", tok, ""); rec.Code == http.StatusForbidden || rec.Code == http.StatusBadRequest {
 		t.Errorf("primary got %d, want the prod rules not to apply", rec.Code)
 	}
+}
+
+func oidHash(oid string) string {
+	sum := sha256.Sum256([]byte(oid))
+	return hex.EncodeToString(sum[:])
+}
+
+func prodSubsHandler(t *testing.T, subs string) http.Handler {
+	t.Helper()
+	p, err := parseProdSubs(subs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := testAuthz(t)
+	if err := a.WithAdmins(prodExtraID, adminID); err != nil {
+		t.Fatal(err)
+	}
+	s := newServer()
+	s.prodCaller = prodCallerRoutes(prodRoutesServers)
+	s.prodSubs = p
+	return s.routes(a, adminID, apisTeams, nil)
+}
+
+func TestParseProdSubs(t *testing.T) {
+	h := oidHash(testOid("A111111"))
+	for _, ok := range []string{"", "  ", "all", h, h + "," + oidHash(testOid("A222222")), " " + h + " , " + h} {
+		if _, err := parseProdSubs(ok); err != nil {
+			t.Errorf("%q: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"ALL", "all," + h, h + ",all", strings.ToUpper(h), h[:63], h + "0", h + ",", ",", "x", "A111111", testOid("A111111"), strings.Repeat("g", 64), h + ",junk"} {
+		if _, err := parseProdSubs(bad); err == nil {
+			t.Errorf("%q: want error", bad)
+		}
+	}
+	if _, err := New(Config{Authz: testAuthz(t), Teams: apisTeams, ProdCallerSubs: "junk"}); err == nil {
+		t.Error("New must fail on a malformed list")
+	}
+	if p, _ := parseProdSubs(""); p.allows(testOid("A111111")) {
+		t.Error("empty list must allow nobody")
+	}
+	if p, _ := parseProdSubs("all"); p.allows("") {
+		t.Error("all must still refuse an empty oid")
+	}
+}
+
+func TestProdCallerPersonLimit(t *testing.T) {
+	const through = http.StatusServiceUnavailable
+	n := nsBase + "team-a/"
+	one := "user:" + prodExtraID + ":A111111"
+	two := "user:" + prodExtraID + ":A222222"
+	noOid := "user:" + prodExtraID + ":A111111::"
+	routes := []struct{ method, path string }{
+		{"GET", apisPrefix + "/mcpservers"}, {"GET", n + "mcpservers"}, {"POST", n + "mcpservers"},
+		{"GET", n + "mcpservers/svc"}, {"PUT", n + "mcpservers/svc"}, {"GET", n + "mcpservers/svc/history"},
+		{"GET", n + "mcpservers/svc/generations/1"}, {"GET", n + "mcpservercatalogentries/svc"}, {"GET", n + "apps"},
+	}
+	whoami := apisPrefix + "/whoami"
+	listed := oidHash(testOid("A111111"))
+	for name, subs := range map[string]string{"hash": listed, "hash among others": oidHash(testOid("A333333")) + "," + listed, "all": "all"} {
+		h := prodSubsHandler(t, subs)
+		for _, r := range routes {
+			if rec := do(t, h, r.method, r.path, one, ""); rec.Code != through {
+				t.Errorf("%s: listed person %s %s: got %d, want through", name, r.method, r.path, rec.Code)
+			}
+		}
+	}
+	t.Run("other person is 403 on every route, whoami stays open", func(t *testing.T) {
+		for _, subs := range []string{listed, ""} {
+			h := prodSubsHandler(t, subs)
+			who := two
+			if subs == "" {
+				who = one
+			}
+			for _, r := range routes {
+				if rec := do(t, h, r.method, r.path, who, ""); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), ReasonUnknownClient) {
+					t.Errorf("subs %q %s %s: got %d, want 403", subs, r.method, r.path, rec.Code)
+				}
+			}
+			if rec := do(t, h, "GET", whoami, who, ""); rec.Code != through {
+				t.Errorf("subs %q whoami: got %d, want through", subs, rec.Code)
+			}
+		}
+	})
+	t.Run("a hash of something else than the oid does not match", func(t *testing.T) {
+		h := prodSubsHandler(t, oidHash("A111111")+","+oidHash(" "+testOid("A111111")))
+		if rec := do(t, h, "GET", n+"mcpservers", one, ""); rec.Code != http.StatusForbidden {
+			t.Errorf("got %d, want 403", rec.Code)
+		}
+	})
+	t.Run("missing oid is 401 even with all", func(t *testing.T) {
+		h := prodSubsHandler(t, "all")
+		if rec := do(t, h, "GET", n+"mcpservers", noOid, ""); rec.Code != http.StatusUnauthorized {
+			t.Errorf("got %d, want 401", rec.Code)
+		}
+	})
+	t.Run("401 without a token", func(t *testing.T) {
+		if rec := do(t, prodSubsHandler(t, "all"), "GET", n+"mcpservers", "", ""); rec.Code != http.StatusUnauthorized {
+			t.Errorf("got %d, want 401", rec.Code)
+		}
+	})
+	t.Run("primary client is not limited", func(t *testing.T) {
+		h := prodSubsHandler(t, "")
+		if rec := do(t, h, "GET", n+"mcpservers", "user:"+adminID+":A111111", ""); rec.Code == http.StatusForbidden {
+			t.Errorf("got 403 for the primary client")
+		}
+	})
 }
