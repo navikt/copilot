@@ -60,6 +60,9 @@ func Load(getenv func(string) string) (cfg Config, whitelist []netip.Prefix, ena
 	return cfg, whitelist, true, nil
 }
 
+// mapped4 is the IPv4-mapped IPv6 range; any prefix touching it is rejected.
+var mapped4 = netip.MustParsePrefix("::ffff:0:0/96")
+
 // maxWhitelistEntries keeps many /8s from adding up to every address (256 of them do).
 const maxWhitelistEntries = 32
 
@@ -82,11 +85,11 @@ func ParseWhitelist(list string) ([]netip.Prefix, error) {
 	}
 	var out []netip.Prefix
 	for _, entry := range entries {
-		p, err := netip.ParsePrefix(strings.TrimSpace(entry))
+		p, err := netip.ParsePrefix(strings.Trim(entry, " "))
 		if err != nil {
 			return nil, fmt.Errorf("ingress whitelist entry %q: %w", entry, err)
 		}
-		if p.Addr().Is4In6() || p.Bits() < minBits(p) {
+		if p.Overlaps(mapped4) || p.Bits() < minBits(p) {
 			return nil, fmt.Errorf("ingress whitelist entry %q is too broad or IPv4-mapped", entry)
 		}
 		out = append(out, p.Masked())

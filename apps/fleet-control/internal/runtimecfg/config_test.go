@@ -104,6 +104,11 @@ func TestRuntimeContractLoad(t *testing.T) {
 			}
 		}
 	})
+	t.Run("whitelist_bounds_accepted", func(t *testing.T) {
+		if _, err := ParseWhitelist("10.0.0.0/8, 2001:db8::/32"); err != nil {
+			t.Error(err)
+		}
+	})
 	t.Run("whitelist_too_many_entries", func(t *testing.T) {
 		var parts []string
 		for i := 0; i < 256; i++ {
@@ -114,7 +119,7 @@ func TestRuntimeContractLoad(t *testing.T) {
 		}
 	})
 	t.Run("enabled_requires_whitelist", func(t *testing.T) {
-		for _, v := range []string{"", "  ", ",", "203.0.113.4/32,", "bogus", "203.0.113.4", "0.0.0.0/0", "::/0", "0.0.0.0/1,128.0.0.0/1", "::ffff:0.0.0.0/96", "::/1", "10.0.0.0/8,0.0.0.0/0"} {
+		for _, v := range []string{"", "  ", ",", "203.0.113.4/32,", "bogus", "203.0.113.4", "0.0.0.0/0", "::/0", "0.0.0.0/1,128.0.0.0/1", "::ffff:0.0.0.0/96", "::/1", "::/32", "::fffe:0:0/95", "7.0.0.0/7", "2001::/31", "203.0.113.4/32,\n198.51.100.0/24", "10.0.0.0/8,0.0.0.0/0"} {
 			if _, _, enabled, err := Load(env(with(EnvWhitelist, v))); enabled || err == nil {
 				t.Errorf("accepted whitelist %q", v)
 			}
