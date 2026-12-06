@@ -52,7 +52,7 @@ type Store interface {
 	Increment(ctx context.Context, month time.Time, page, item string, useful bool, details Details) error
 	ListMonth(ctx context.Context, month time.Time) ([]CountRow, error)
 	ReactionTotals(ctx context.Context, page string) (map[string]int64, error)
-	ToolTotals(ctx context.Context) (map[string]ToolVotes, error)
+	ToolTotals(ctx context.Context, since time.Time) (map[string]ToolVotes, error)
 	ListDetails(ctx context.Context, month time.Time) ([]DetailRow, error)
 	ReadDetail(ctx context.Context, cutoff time.Time, id, actor string) (Details, error)
 	DeleteExpired(ctx context.Context, cutoff, auditCutoff time.Time) error

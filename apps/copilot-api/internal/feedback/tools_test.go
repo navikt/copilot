@@ -82,7 +82,7 @@ type toolTotalsStore struct {
 	reads int
 }
 
-func (s *toolTotalsStore) ToolTotals(context.Context) (map[string]ToolVotes, error) {
+func (s *toolTotalsStore) ToolTotals(context.Context, time.Time) (map[string]ToolVotes, error) {
 	s.reads++
 	return map[string]ToolVotes{testTool: {Useful: int64(s.reads)}}, nil
 }
@@ -142,6 +142,7 @@ func TestPublicToolTotalsContainOnlyCounts(t *testing.T) {
 	}{
 		{month, toolPage, testTool, true},
 		{month.AddDate(0, -12, 0), toolPage, testTool, true},
+		{month.AddDate(0, -11, 0), toolPage, testTool, true},
 		{month, toolPage, testTool, false},
 		{month, toolPage, "", true},
 		{month, toolPage, "agent:retired", true},
@@ -150,9 +151,6 @@ func TestPublicToolTotalsContainOnlyCounts(t *testing.T) {
 		if err := store.Increment(t.Context(), row.month, row.page, row.item, row.useful, Details{FreeText: "private feedback"}); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if err := store.DeleteExpired(t.Context(), h.retentionCutoff(), h.auditCutoff()); err != nil {
-		t.Fatal(err)
 	}
 	rec := getToolTotals(newTestRouter(h))
 	var totals map[string]map[string]int64

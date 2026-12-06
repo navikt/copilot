@@ -32,7 +32,7 @@ type cachedToolTotals struct {
 	expiresAt time.Time
 }
 
-func (s *PostgresStore) ToolTotals(ctx context.Context) (map[string]ToolVotes, error) {
+func (s *PostgresStore) ToolTotals(ctx context.Context, since time.Time) (map[string]ToolVotes, error) {
 	pool, err := s.pool(ctx)
 	if err != nil {
 		return nil, err
@@ -41,8 +41,8 @@ func (s *PostgresStore) ToolTotals(ctx context.Context) (map[string]ToolVotes, e
 		COALESCE(SUM(count) FILTER (WHERE useful), 0)::bigint,
 		COALESCE(SUM(count) FILTER (WHERE NOT useful), 0)::bigint
 		FROM feedback_counts
-		WHERE page = $1 AND item = ANY($2::text[])
-		GROUP BY item`, toolPage, allowedToolItems)
+		WHERE page = $1 AND item = ANY($2::text[]) AND month >= $3
+		GROUP BY item`, toolPage, allowedToolItems, since)
 	if err != nil {
 		return nil, err
 	}
@@ -85,7 +85,7 @@ func (h *Handlers) loadToolTotals(ctx context.Context) (map[string]ToolVotes, er
 	if h.now().Before(cache.expiresAt) {
 		return cache.totals, nil
 	}
-	totals, err := h.store.ToolTotals(ctx)
+	totals, err := h.store.ToolTotals(ctx, h.retentionCutoff())
 	if err != nil {
 		return nil, err
 	}
