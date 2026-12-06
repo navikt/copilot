@@ -104,8 +104,13 @@ func (l *lease) renew(sent time.Time, ttl time.Duration) bool {
 	if l.stopped || !now.Before(l.deadline) {
 		return false
 	}
-	l.deadline = sent.Add(ttl)
-	l.timer.Reset(l.deadline.Sub(now))
+	next := sent.Add(ttl)
+	if !now.Before(next) { // a shorter lease that ran out while the answer was on its way
+		l.stopLocked(Expired, time.Time{})
+		return false
+	}
+	l.deadline = next
+	l.timer.Reset(next.Sub(now))
 	return true
 }
 
@@ -161,8 +166,13 @@ func (l *lease) command(hb jobchannel.HeartbeatResponse, sent time.Time) {
 		l.mu.Lock()
 		defer l.mu.Unlock()
 		if !l.stopped && l.now().Before(l.deadline) {
-			// The server caps the lease at one TTL from the first cancel.
-			l.stopLocked(Cancelled, sent.Add(time.Duration(hb.LeaseTTLSeconds)*time.Second))
+			// The server caps the lease at one TTL from the first cancel. A cap
+			// that has already passed leaves no window to report in.
+			by := sent.Add(time.Duration(hb.LeaseTTLSeconds) * time.Second)
+			if !l.now().Before(by) {
+				by = time.Time{}
+			}
+			l.stopLocked(Cancelled, by)
 		}
 	default: // kill, an unknown command, or cancel with a ttl we cannot trust
 		l.stop(Killed, time.Time{})
@@ -200,7 +210,7 @@ func supervise(parent context.Context, ch jobchannel.Channel, leaseID string, se
 		case <-time.After(grace):
 			l.mu.Lock()
 			defer l.mu.Unlock()
-			return Outcome{Reason: l.reason, ReportBy: l.reportBy, Stuck: true}
+			return Outcome{Reason: l.reason, Stuck: true}
 		}
 	}
 	if parent.Err() != nil {

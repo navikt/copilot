@@ -125,7 +125,10 @@ func unknownOutcome(err error) bool {
 		return false
 	}
 	se, ok := errors.AsType[*jobchannel.StatusError](err)
-	return !ok || se.Code >= http.StatusInternalServerError
+	// 401, 408 and 429 come from the token check or the ingress, before
+	// fleet-control reads the claim token or lease: the request may not have landed.
+	return !ok || se.Code >= http.StatusInternalServerError ||
+		se.Code == http.StatusUnauthorized || se.Code == http.StatusRequestTimeout || se.Code == http.StatusTooManyRequests
 }
 
 // maxHeartbeatGap caps the pause between heartbeats. The lease paces them: a
@@ -149,22 +152,31 @@ func (w *Worker) runJob(ctx context.Context, l jobchannel.Lease, sent time.Time)
 	case out.Err != nil:
 		code, fail = "work_failed", true
 	}
-	w.report(l.LeaseID, code, fail, out.ReportBy)
+	w.report(ctx, l.LeaseID, code, fail, out.ReportBy)
 	return false
 }
 
+// reportAttempt bounds one complete or fail call, so a blackholed socket
+// still leaves room for retries before the lease ends.
+const reportAttempt = 10 * time.Second
+
 // report sends the result while the lease is held. Network errors and 5xx are
-// retried with backoff, never past reportBy and never after 410 or another 4xx.
-func (w *Worker) report(leaseID, code string, fail bool, reportBy time.Time) {
+// retried with backoff, never past reportBy and never after 410 or another
+// final 4xx. After shutdown (run ends) it gets only the grace to finish.
+func (w *Worker) report(run context.Context, leaseID, code string, fail bool, reportBy time.Time) {
 	ctx, cancel := context.WithDeadline(context.Background(), reportBy)
 	defer cancel()
+	stop := context.AfterFunc(run, func() { time.AfterFunc(w.grace, cancel) })
+	defer stop()
 	for n := 1; ctx.Err() == nil; n++ {
+		actx, acancel := context.WithTimeout(ctx, reportAttempt)
 		var err error
 		if fail {
-			err = w.Channel.Fail(ctx, leaseID, code, "")
+			err = w.Channel.Fail(actx, leaseID, code, "")
 		} else {
-			err = w.Channel.Complete(ctx, leaseID, code, "")
+			err = w.Channel.Complete(actx, leaseID, code, "")
 		}
+		acancel()
 		if err == nil || !unknownOutcome(err) {
 			if err != nil {
 				w.Logger.Warn("result not accepted", "kind", errKind(err))

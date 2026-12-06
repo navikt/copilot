@@ -420,3 +420,45 @@ func TestHeartbeatPaceFollowsRenewedTTL(t *testing.T) {
 		}
 	})
 }
+
+func TestLeaseCancelAtDeadlineIsIgnored(t *testing.T) {
+	base := time.Now()
+	now := base.Add(sec)
+	l := clocked(t, base.Add(sec), &now)
+	l.command(jobchannel.HeartbeatResponse{Command: jobchannel.CmdCancel, LeaseTTLSeconds: 5}, base)
+	if l.stopped {
+		t.Fatal("a cancel acked at the deadline was acted on")
+	}
+}
+
+func TestLeaseCancelWithSpentCapHasNoReportWindow(t *testing.T) {
+	base := time.Now()
+	now := base.Add(sec)
+	l := clocked(t, base.Add(time.Minute), &now)
+	l.command(jobchannel.HeartbeatResponse{Command: jobchannel.CmdCancel, LeaseTTLSeconds: 0}, base)
+	if l.reason != Cancelled || !l.reportBy.IsZero() {
+		t.Fatalf("reason %v reportBy %v", l.reason, l.reportBy)
+	}
+}
+
+func TestLeaseRenewToAlreadySpentLeaseExpires(t *testing.T) {
+	base := time.Now()
+	now := base.Add(5 * sec)
+	l := clocked(t, base.Add(time.Minute), &now)
+	if l.renew(base, 2*sec) || l.reason != Expired || !l.stopped {
+		t.Fatalf("stopped=%v reason=%v: a renewal that is already over must end the job", l.stopped, l.reason)
+	}
+}
+
+func TestSuperviseStuckHasNoReportWindow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		defer close(release)
+		ctx, cancel := context.WithCancel(t.Context())
+		time.AfterFunc(sec, cancel)
+		out := sup(ctx, &fake{}, time.Now(), time.Minute, time.Hour, func(context.Context) error { <-release; return nil })
+		if !out.Stuck || !out.ReportBy.IsZero() {
+			t.Fatalf("outcome %+v", out)
+		}
+	})
+}

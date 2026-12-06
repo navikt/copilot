@@ -20,14 +20,17 @@ const (
 	maxBody = 1 << 20
 	// claimPoll is the server's long-poll window; the client allows a bit more.
 	claimPoll = 25 * time.Second
+	// claimTimeout bounds one claim call, so a blackholed socket cannot hold it.
+	claimTimeout = claimPoll + 5*time.Second
 )
 
 // HTTP is the Channel over HTTPS. TokenSource returns the Entra app bearer token
 // for each request; how it is obtained is the caller's business.
 type HTTP struct {
-	base        string
-	tokenSource func(context.Context) (string, error)
-	client      *http.Client
+	base         string
+	tokenSource  func(context.Context) (string, error)
+	client       *http.Client
+	claimTimeout time.Duration
 }
 
 // NewHTTP checks baseURL: https, or http only to a loopback IP (tests). Redirects
@@ -51,7 +54,7 @@ func NewHTTP(baseURL string, tokenSource func(context.Context) (string, error), 
 	}
 	c := *client
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &HTTP{base: u.JoinPath(basePath).String(), tokenSource: tokenSource, client: &c}, nil
+	return &HTTP{base: u.JoinPath(basePath).String(), tokenSource: tokenSource, client: &c, claimTimeout: claimTimeout}, nil
 }
 
 // do sends one POST and returns the status and, for 200, the body.
@@ -63,6 +66,9 @@ func (h *HTTP) do(ctx context.Context, op string, in any) (int, []byte, error) {
 	tok, err := h.tokenSource(ctx)
 	if err != nil {
 		return 0, nil, fmt.Errorf("token: %w", err)
+	}
+	if tok == "" || strings.ContainsAny(tok, " \t\r\n") {
+		return 0, nil, errors.New("token source returned an unusable token")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, h.base+op, bytes.NewReader(body))
 	if err != nil {
@@ -98,7 +104,7 @@ func (h *HTTP) Claim(ctx context.Context, claimToken string) (Lease, bool, error
 	if !ValidClaimToken(claimToken) {
 		return Lease{}, false, errors.New("invalid claim token")
 	}
-	ctx, cancel := context.WithTimeout(ctx, claimPoll+5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, h.claimTimeout)
 	defer cancel()
 	code, b, err := h.do(ctx, "claim", map[string]string{"claim_token": claimToken})
 	switch {

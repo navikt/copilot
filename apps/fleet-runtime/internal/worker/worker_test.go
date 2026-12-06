@@ -55,7 +55,7 @@ func TestRunOffByDefault(t *testing.T) {
 
 func TestClaimTokenReusedOnlyAfterUnknownOutcome(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		answers := []error{io.ErrUnexpectedEOF, &jobchannel.StatusError{Code: 503}, nil, jobchannel.ErrGone, &jobchannel.StatusError{Code: 400}}
+		answers := []error{io.ErrUnexpectedEOF, &jobchannel.StatusError{Code: 503}, &jobchannel.StatusError{Code: 429}, nil, jobchannel.ErrGone, &jobchannel.StatusError{Code: 400}}
 		f := &fake{claim: func(ctx context.Context, n int, _ string) (jobchannel.Lease, bool, error) {
 			if n <= len(answers) {
 				return jobchannel.Lease{}, false, answers[n-1] // nil is 204
@@ -256,6 +256,24 @@ func TestReportRetries(t *testing.T) {
 			}
 			return nil
 		}, func(n int) bool { return n == 3 }, 1},
+		"401 may not have landed": {func(n int) error {
+			if n < 2 {
+				return &jobchannel.StatusError{Code: 401}
+			}
+			return nil
+		}, func(n int) bool { return n == 2 }, 1},
+		"429 may not have landed": {func(n int) error {
+			if n < 2 {
+				return &jobchannel.StatusError{Code: 429}
+			}
+			return nil
+		}, func(n int) bool { return n == 2 }, 1},
+		"408 may not have landed": {func(n int) error {
+			if n < 2 {
+				return &jobchannel.StatusError{Code: 408}
+			}
+			return nil
+		}, func(n int) bool { return n == 2 }, 1},
 		"410 is final":         {func(int) error { return jobchannel.ErrGone }, func(n int) bool { return n == 1 }, 0},
 		"400 is final":         {func(int) error { return &jobchannel.StatusError{Code: 400} }, func(n int) bool { return n == 1 }, 0},
 		"gives up at deadline": {func(int) error { return unavailable }, func(n int) bool { return n >= 3 && n <= 12 }, 0},
@@ -412,6 +430,38 @@ func TestWorkerHeartbeatPaceFollowsRenewedTTL(t *testing.T) {
 		_ = stop()
 		if n := len(f.hbTimes()); n < 2 || n > 4 {
 			t.Fatalf("%d heartbeats in 50 s, want 3", n)
+		}
+	})
+}
+
+func TestShutdownBoundsReportRetries(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := &fake{claim: once(mkLease(600)), fail: func(context.Context, int) error { return &jobchannel.StatusError{Code: 503} }}
+		w := &Worker{Channel: f, Work: func(ctx context.Context, _ jobchannel.Lease) error { <-ctx.Done(); return ctx.Err() }}
+		stop := start(t, w, enabled)
+		time.Sleep(2 * time.Second)
+		t0 := time.Now()
+		_ = stop()
+		if d := time.Since(t0); d > 6*time.Second {
+			t.Fatalf("shutdown took %v with the server down, want about the 5 s grace", d)
+		}
+	})
+}
+
+func TestReportAttemptsAreBounded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := &fake{claim: once(mkLease(60)), complete: func(ctx context.Context, n int) error {
+			if n == 1 {
+				<-ctx.Done() // a blackholed socket
+				return ctx.Err()
+			}
+			return nil
+		}}
+		stop := start(t, &Worker{Channel: f, Work: func(context.Context, jobchannel.Lease) error { return nil }}, enabled)
+		time.Sleep(time.Minute)
+		_ = stop()
+		if got := f.finished(); len(got) != 1 {
+			t.Fatalf("results %v: one hung attempt must not use up the whole lease", got)
 		}
 	})
 }

@@ -280,3 +280,29 @@ func TestTTLInRange(t *testing.T) {
 		}
 	}
 }
+
+func TestClaimHasItsOwnTimeout(t *testing.T) {
+	release := make(chan struct{})
+	c, _ := server(t, func(http.ResponseWriter, *http.Request) { <-release })
+	defer close(release)
+	c.claimTimeout = 50 * time.Millisecond
+	start := time.Now()
+	if _, _, err := c.Claim(t.Context(), "claim-token-0001"); err == nil || time.Since(start) > 2*time.Second {
+		t.Fatalf("err=%v after %v, want the claim to time out on its own", err, time.Since(start))
+	}
+}
+
+func TestUnusableTokenSendsNothing(t *testing.T) {
+	var n int
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { n++ }))
+	defer srv.Close()
+	for _, tok := range []string{"", " ", "a b", "a\nb"} {
+		c, _ := NewHTTP(srv.URL, func(context.Context) (string, error) { return tok, nil }, nil)
+		if _, err := c.Heartbeat(t.Context(), lid); err == nil {
+			t.Errorf("token %q sent", tok)
+		}
+	}
+	if n != 0 {
+		t.Errorf("%d requests", n)
+	}
+}
