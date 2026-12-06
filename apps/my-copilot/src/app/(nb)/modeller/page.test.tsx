@@ -277,7 +277,7 @@ it("viser veiledning for team med stegliste og sammenklappede detaljer", () => {
   const retirement = "GitHub faser ut Gemini 4 Argon 14. desember 2026.";
   const text = section.textContent ?? "";
   expect(text).toContain(retirement);
-  expect(text.split(retirement).join("")).not.toContain("Argon");
+  expect(text.split(retirement).join("")).not.toMatch(/argon/i);
   expect(section.textContent).toContain("Gemini 4 Carbon");
   expect(section.textContent).toContain("14. desember 2026");
 });
