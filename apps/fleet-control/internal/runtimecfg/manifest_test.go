@@ -1,6 +1,10 @@
 package runtimecfg
 
 import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,16 +16,25 @@ const whitelistAnnotation = "nginx.ingress.kubernetes.io/whitelist-source-range"
 
 // checkIngressManifest requires a non-empty, valid whitelist on a runtime ingress manifest.
 func checkIngressManifest(doc []byte) error {
-	var m struct {
-		Metadata struct {
-			Annotations map[string]string `yaml:"annotations"`
-		} `yaml:"metadata"`
+	dec := yaml.NewDecoder(bytes.NewReader(doc))
+	for n := 0; ; n++ {
+		var m struct {
+			Metadata struct {
+				Annotations map[string]string `yaml:"annotations"`
+			} `yaml:"metadata"`
+		}
+		if err := dec.Decode(&m); err == io.EOF {
+			if n == 0 {
+				return errors.New("no manifest document")
+			}
+			return nil
+		} else if err != nil {
+			return err
+		}
+		if _, err := ParseWhitelist(m.Metadata.Annotations[whitelistAnnotation]); err != nil {
+			return fmt.Errorf("document %d: %w", n+1, err)
+		}
 	}
-	if err := yaml.Unmarshal(doc, &m); err != nil {
-		return err
-	}
-	_, err := ParseWhitelist(m.Metadata.Annotations[whitelistAnnotation])
-	return err
 }
 
 func manifest(annotation string) []byte {
@@ -33,10 +46,12 @@ func TestRuntimeContractIngressWhitelist(t *testing.T) {
 		t.Fatalf("valid manifest rejected: %v", err)
 	}
 	for name, doc := range map[string][]byte{
-		"empty_list":    manifest(whitelistAnnotation + `: ""`),
-		"missing_key":   manifest(`other: "203.0.113.4/32"`),
-		"no_annotation": []byte("metadata:\n  name: x\n"),
-		"catch_all":     manifest(whitelistAnnotation + `: "0.0.0.0/0"`),
+		"empty_list":      manifest(whitelistAnnotation + `: ""`),
+		"missing_key":     manifest(`other: "203.0.113.4/32"`),
+		"no_annotation":   []byte("metadata:\n  name: x\n"),
+		"catch_all":       manifest(whitelistAnnotation + `: "0.0.0.0/0"`),
+		"split_catch_all": manifest(whitelistAnnotation + `: "0.0.0.0/1,128.0.0.0/1"`),
+		"second_doc":      append(manifest(whitelistAnnotation+`: "203.0.113.4/32"`), []byte("---\nmetadata:\n  name: x\n")...),
 	} {
 		if checkIngressManifest(doc) == nil {
 			t.Errorf("%s: manifest accepted", name)

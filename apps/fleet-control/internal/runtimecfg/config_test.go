@@ -101,7 +101,7 @@ func TestRuntimeContractLoad(t *testing.T) {
 		}
 	})
 	t.Run("enabled_requires_whitelist", func(t *testing.T) {
-		for _, v := range []string{"", "  ", ",", "203.0.113.4/32,", "bogus", "203.0.113.4", "0.0.0.0/0", "::/0", "10.0.0.0/8,0.0.0.0/0"} {
+		for _, v := range []string{"", "  ", ",", "203.0.113.4/32,", "bogus", "203.0.113.4", "0.0.0.0/0", "::/0", "0.0.0.0/1,128.0.0.0/1", "::ffff:0.0.0.0/96", "::/1", "10.0.0.0/8,0.0.0.0/0"} {
 			if _, _, enabled, err := Load(env(with(EnvWhitelist, v))); enabled || err == nil {
 				t.Errorf("accepted whitelist %q", v)
 			}

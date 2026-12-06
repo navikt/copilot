@@ -124,7 +124,7 @@ Worker endpoints return plain text errors. The separate `/apis/fleet.nav.no/v1al
 | `RUNTIME_ENABLED` | Deployer | `true`, `false` | Off; no other variable is read | Startup error |
 | `TOOL_PATH` | Deployer | `ingress` | Startup error when enabled | Startup error (`psc`, `mesh`, `relay` are reserved) |
 | `JOB_CHANNEL` | Deployer | `http` | Startup error when enabled | Startup error (`pubsub` is reserved) |
-| `RUNTIME_INGRESS_WHITELIST` | Deployer | Comma-separated CIDRs, none of them `/0` | Startup error when enabled | Startup error on any invalid or empty entry |
+| `RUNTIME_INGRESS_WHITELIST` | Deployer | Comma-separated CIDRs; IPv4 not shorter than `/8`, IPv6 not shorter than `/32`, no IPv4-mapped IPv6 | Startup error when enabled | Startup error on any invalid or empty entry |
 
 The runtime is off unless `RUNTIME_ENABLED=true`. Fail closed means no fallback transport and no default whitelist.
 
@@ -136,7 +136,7 @@ The monthly cap starts at 50 USD per team across all models, including Copilot. 
 
 ## Ingress manifest requirement
 
-No runtime ingress manifest exists yet. The existing fleet-control dev ingress is for `/apis` via naisdevice. The runtime ingress manifest must carry `nginx.ingress.kubernetes.io/whitelist-source-range` with a non-empty, valid CIDR list. `TestRuntimeContractIngressWhitelist` shows that an empty, missing or catch-all list fails, and `TestRuntimeIngressManifestsInRepo` applies the same check to any `.nais/runtime-ingress*.yaml`. Runtime PR 4 adds that manifest; whether Nais keeps supporting the annotation is open (runtime plan step 1.2).
+No runtime ingress manifest exists yet. The existing fleet-control dev ingress is for `/apis` via naisdevice. The runtime ingress manifest must carry `nginx.ingress.kubernetes.io/whitelist-source-range` with a non-empty, valid CIDR list, in every document of the file. `TestRuntimeContractIngressWhitelist` shows that an empty, missing or catch-all list fails, and `TestRuntimeIngressManifestsInRepo` applies the same check to any `.nais/runtime-ingress*.yaml`. Runtime PR 4 adds that manifest; whether Nais keeps supporting the annotation is open (runtime plan step 1.2).
 
 ## Contract tests
 
