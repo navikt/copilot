@@ -64,11 +64,11 @@ func parseProdSubs(v string) (prodSubs, error) {
 		return prodSubs{all: true}, nil
 	}
 	p := prodSubs{hashes: map[string]bool{}}
-	if strings.TrimSpace(v) == "" {
+	if v == "" {
 		return p, nil
 	}
 	for _, e := range strings.Split(v, ",") {
-		e = strings.TrimSpace(e)
+		e = strings.Trim(e, " \t\r\n") // ASCII only: JS trim() in my-copilot strips more, never less
 		if b, err := hex.DecodeString(e); err != nil || len(b) != sha256.Size || e != hex.EncodeToString(b) {
 			return prodSubs{}, errors.New(`FLEET_PROD_CALLER_SUBS: every entry must be a lowercase sha256 hex, or the whole value "all"`)
 		}

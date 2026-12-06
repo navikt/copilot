@@ -207,18 +207,25 @@ func prodSubsHandler(t *testing.T, subs string) http.Handler {
 
 func TestParseProdSubs(t *testing.T) {
 	h := oidHash(testOid("A111111"))
-	for _, ok := range []string{"", "  ", "all", h, h + "," + oidHash(testOid("A222222")), " " + h + " , " + h} {
+	for _, ok := range []string{"", "all", h, h + "," + oidHash(testOid("A222222")), " " + h + " , " + h} {
 		if _, err := parseProdSubs(ok); err != nil {
 			t.Errorf("%q: %v", ok, err)
 		}
 	}
-	for _, bad := range []string{"ALL", "all," + h, h + ",all", strings.ToUpper(h), h[:63], h + "0", h + ",", ",", "x", "A111111", testOid("A111111"), strings.Repeat("g", 64), h + ",junk"} {
+	for _, bad := range []string{"  ", "ALL", h + ",,", h + ",\u0085" + h, "\u0085" + h, "\ufeff" + h, h + "\u00a0", "all," + h, h + ",all", strings.ToUpper(h), h[:63], h + "0", h + ",", ",", "x", "A111111", testOid("A111111"), strings.Repeat("g", 64), h + ",junk"} {
 		if _, err := parseProdSubs(bad); err == nil {
 			t.Errorf("%q: want error", bad)
 		}
 	}
-	if _, err := New(Config{Authz: testAuthz(t), Teams: apisTeams, ProdCallerSubs: "junk"}); err == nil {
-		t.Error("New must fail on a malformed list")
+	if _, err := New(Config{Authz: testAuthz(t), Teams: apisTeams, ProdCallerSubs: "junk"}); err == nil || !strings.Contains(err.Error(), "FLEET_PROD_CALLER_SUBS") {
+		t.Errorf("New must fail on a malformed list, got %v", err)
+	}
+	a, err := New(Config{Authz: testAuthz(t), Teams: apisTeams, ProdCallerSubs: h})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !a.srv.prodSubs.allows(testOid("A111111")) || a.srv.prodSubs.allows(testOid("A222222")) {
+		t.Error("New must install the parsed list")
 	}
 	if p, _ := parseProdSubs(""); p.allows(testOid("A111111")) {
 		t.Error("empty list must allow nobody")
@@ -233,7 +240,7 @@ func TestProdCallerPersonLimit(t *testing.T) {
 	n := nsBase + "team-a/"
 	one := "user:" + prodExtraID + ":A111111"
 	two := "user:" + prodExtraID + ":A222222"
-	noOid := "user:" + prodExtraID + ":A111111::"
+	noOid := "user:" + prodExtraID + ":A111111:A111111:"
 	routes := []struct{ method, path string }{
 		{"GET", apisPrefix + "/mcpservers"}, {"GET", n + "mcpservers"}, {"POST", n + "mcpservers"},
 		{"GET", n + "mcpservers/svc"}, {"PUT", n + "mcpservers/svc"}, {"GET", n + "mcpservers/svc/history"},
@@ -274,8 +281,10 @@ func TestProdCallerPersonLimit(t *testing.T) {
 	})
 	t.Run("missing oid is 401 even with all", func(t *testing.T) {
 		h := prodSubsHandler(t, "all")
-		if rec := do(t, h, "GET", n+"mcpservers", noOid, ""); rec.Code != http.StatusUnauthorized {
-			t.Errorf("got %d, want 401", rec.Code)
+		for _, p := range []string{n + "mcpservers", whoami} {
+			if rec := do(t, h, "GET", p, noOid, ""); rec.Code != http.StatusUnauthorized {
+				t.Errorf("%s: got %d, want 401", p, rec.Code)
+			}
 		}
 	})
 	t.Run("401 without a token", func(t *testing.T) {
@@ -285,8 +294,8 @@ func TestProdCallerPersonLimit(t *testing.T) {
 	})
 	t.Run("primary client is not limited", func(t *testing.T) {
 		h := prodSubsHandler(t, "")
-		if rec := do(t, h, "GET", n+"mcpservers", "user:"+adminID+":A111111", ""); rec.Code == http.StatusForbidden {
-			t.Errorf("got 403 for the primary client")
+		if rec := do(t, h, "GET", n+"mcpservers", "user:"+adminID+":A111111", ""); rec.Code != through {
+			t.Errorf("primary client: got %d, want through", rec.Code)
 		}
 	})
 }
