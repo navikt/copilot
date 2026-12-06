@@ -312,6 +312,29 @@ test("event chart series have 44px controls that toggle by keyboard", async ({ p
   await expect(series).toHaveAttribute("aria-pressed", "true");
 });
 
+test("both forecast legends have 44px controls that toggle by keyboard", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE}/admin/kostnad`);
+
+  for (const name of ["Anslag (trend)", "Forventet faktura"]) {
+    const series = page.getByRole("button", { name, exact: true });
+    await expect(series).toHaveAttribute("aria-pressed", "true");
+    const { width, height } = (await series.boundingBox())!;
+    expect(width).toBeGreaterThanOrEqual(44);
+    expect(height).toBeGreaterThanOrEqual(44);
+
+    const canvas = page.locator("figure").filter({ has: series }).locator("canvas");
+    const picture = () => canvas.evaluate((element: HTMLCanvasElement) => element.toDataURL());
+    const before = await picture();
+    await series.press("Space");
+    await expect(series).toHaveAttribute("aria-pressed", "false");
+    await expect.poll(picture).not.toBe(before);
+    await series.press("Enter");
+    await expect(series).toHaveAttribute("aria-pressed", "true");
+  }
+});
+
 test("chart canvases expose their summary as an accessible name", async ({ page }) => {
   await page.goto(`${BASE}/admin/kostnad`);
   for (const name of [/^Fakturert .+ per /, /^Fakturert .+ fra januar/, /^Andel brukere per dag/]) {

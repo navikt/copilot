@@ -1,14 +1,17 @@
 "use client";
 
+import { useState } from "react";
+import type { ChartDataset } from "chart.js";
 import { Line } from "react-chartjs-2";
 import { BodyShort, HGrid, Heading, VStack } from "@navikt/ds-react";
 import { Table, TableBody, TableDataCell, TableHeader, TableHeaderCell, TableRow } from "@navikt/ds-react/Table";
 import { ScrollRegion } from "@/components/scroll-region";
-import { bottomLegend, commonLineOptions, seriesColor } from "@/lib/chart-utils";
+import { commonLineOptions, seriesColor } from "@/lib/chart-utils";
 import { costEvents, eventAnnotations, eventSummary } from "@/lib/cost-events";
 import { christmasForecastNote, forecastMethodLabel, headlineForecast } from "@/lib/cost-forecast";
 import { ChartFigure, NumbersFold, PlainTable } from "./chart-figure";
 import { eventMarkers, withEvents } from "./chart-events";
+import { ChartWithLegend } from "./chart-with-legend";
 import { formatUSD } from "@/lib/format";
 import { monthName } from "@/lib/team-year";
 import type { AdminMonth, CostForecast } from "@/lib/types";
@@ -108,10 +111,38 @@ export const rangeLabel = (pct: number) => `Usikkerhet (±${Math.round(pct)} %)`
 
 const usdTicks = { ...commonLineOptions.scales.y.ticks, callback: (v: string | number) => formatUSD(Number(v)) };
 
+type ForecastDataset = ChartDataset<"line"> & { label: string; color: number; legendLabel?: string };
+
+function ForecastLine({
+  data,
+  ...props
+}: Omit<Parameters<typeof Line>[0], "data"> & { data: { labels: string[]; datasets: ForecastDataset[] } }) {
+  const [hidden, setHidden] = useState(() => new Set<string>());
+  const datasets = data.datasets.map((dataset) => ({
+    ...dataset,
+    hidden: hidden.has(dataset.legendLabel ?? dataset.label),
+  }));
+  return (
+    <ChartWithLegend
+      items={datasets.filter(({ label }) => label !== "")}
+      onToggle={(label, wasHidden) =>
+        setHidden((current) => {
+          const next = new Set(current);
+          if (wasHidden) next.delete(label);
+          else next.add(label);
+          return next;
+        })
+      }
+    >
+      <Line {...props} data={{ ...data, datasets }} />
+    </ChartWithLegend>
+  );
+}
+
 function MonthChart({ data }: { data: CostForecast }) {
   const s = monthSeries(data);
   if (!s.toDate) return <BodyShort>Ingen dager med data denne måneden ennå.</BodyShort>;
-  const method = s.headline && `Anslag (${forecastMethodLabel[s.headline.model]})`;
+  const method = s.headline ? `Anslag (${forecastMethodLabel[s.headline.model]})` : "";
   const summary =
     `Fakturert ${formatUSD(s.toDate.net_usd)} per ${dayLong(s.toDate.day)}.` +
     (s.headline
@@ -124,6 +155,7 @@ function MonthChart({ data }: { data: CostForecast }) {
         : ` Kredittene i lisensene brukes etter prognosen opp ${dayLong(s.runOutDay)}.`
       : "");
   const line = (i: number, extra: object) => ({
+    color: i,
     borderColor: seriesColor(i),
     backgroundColor: seriesColor(i),
     pointRadius: 0,
@@ -143,13 +175,14 @@ function MonthChart({ data }: { data: CostForecast }) {
           // Fills down to the low edge; hidden from the legend so the range shows once.
           {
             label: "",
+            legendLabel: rangeLabel(s.headline.range_pct),
             data: s.high,
             ...line(0, { borderWidth: 0, backgroundColor: seriesColor(0, 0.15), fill: "-1" }),
           },
         ]
       : []),
     ...(s.budget
-      ? [{ label: "Budsjett i GitHub", data: s.labels.map(() => s.budget), ...line(4, { borderDash: [2, 2] }) }]
+      ? [{ label: "Budsjett i GitHub", data: s.labels.map(() => s.budget ?? null), ...line(4, { borderDash: [2, 2] }) }]
       : []),
   ];
   const keys = (data.days ?? []).map((d) => d.day);
@@ -160,10 +193,7 @@ function MonthChart({ data }: { data: CostForecast }) {
     spanGaps: false,
     plugins: {
       ...events.plugins,
-      legend: {
-        ...bottomLegend,
-        labels: { ...bottomLegend.labels, filter: (item: { text: string }) => item.text !== "" },
-      },
+      legend: { display: false },
       tooltip: {
         ...events.plugins.tooltip,
         filter: (item: { dataset: { label?: string }; raw: unknown }) => !!item.dataset.label && item.raw != null,
@@ -202,8 +232,8 @@ function MonthChart({ data }: { data: CostForecast }) {
           )
         }
         chart={
-          <Line
-            data={{ labels: s.labels, datasets } as Parameters<typeof Line>[0]["data"]}
+          <ForecastLine
+            data={{ labels: s.labels, datasets }}
             options={options as Parameters<typeof Line>[0]["options"]}
             plugins={[eventMarkers<"line">(keys, markers)]}
           />
@@ -228,6 +258,7 @@ function YearChart({ months, data }: { months: AdminMonth[]; data: CostForecast 
       ? ` Forventet ved årets slutt er ${formatUSD(s.end.mid)}, mellom ${formatUSD(s.end.low)} og ${formatUSD(s.end.high)}.`
       : "");
   const line = (i: number, extra: object) => ({
+    color: i,
     borderColor: seriesColor(i),
     backgroundColor: seriesColor(i),
     pointRadius: 0,
@@ -247,6 +278,7 @@ function YearChart({ months, data }: { months: AdminMonth[]; data: CostForecast 
           },
           {
             label: "",
+            legendLabel: yearRangeLabel(s.end),
             data: s.high,
             ...line(0, { borderWidth: 0, backgroundColor: seriesColor(0, 0.15), fill: "-1" }),
           },
@@ -261,10 +293,7 @@ function YearChart({ months, data }: { months: AdminMonth[]; data: CostForecast 
     spanGaps: false,
     plugins: {
       ...events.plugins,
-      legend: {
-        ...bottomLegend,
-        labels: { ...bottomLegend.labels, filter: (item: { text: string }) => item.text !== "" },
-      },
+      legend: { display: false },
       tooltip: {
         ...events.plugins.tooltip,
         // The last actual month starts the forecast lines; show it once, as Fakturert.
@@ -293,8 +322,8 @@ function YearChart({ months, data }: { months: AdminMonth[]; data: CostForecast 
         title="Hvor havner vi ved årets slutt?"
         summary={summary + eventSummary(markers)}
         chart={
-          <Line
-            data={{ labels: s.labels, datasets } as Parameters<typeof Line>[0]["data"]}
+          <ForecastLine
+            data={{ labels: s.labels, datasets }}
             options={options as Parameters<typeof Line>[0]["options"]}
             plugins={[eventMarkers<"line">(keys, markers)]}
           />
