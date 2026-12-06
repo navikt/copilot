@@ -103,6 +103,17 @@ func TestFleetControlManifest(t *testing.T) {
 		if err := checkManifestApplication(decodeManifestApplication(t, renderManifest(t, source, leaked)), true); err == nil {
 			t.Error("prod accepted the dev cross-cluster rule")
 		}
+		// The dev-only runtime rule must not reach prod either (#2686).
+		leakedRuntime := maps.Clone(prod)
+		leakedRuntime["fleet_gateway_runtime_dev"] = true
+		if err := checkManifestApplication(decodeManifestApplication(t, renderManifest(t, source, leakedRuntime)), true); err == nil {
+			t.Error("prod accepted the dev fleet-gateway-runtime rule")
+		}
+		noRuntime := maps.Clone(dev)
+		noRuntime["fleet_gateway_runtime_dev"] = nil
+		if err := checkManifestApplication(decodeManifestApplication(t, renderManifest(t, source, noRuntime)), false); err == nil {
+			t.Error("dev accepted a manifest without the fleet-gateway-runtime rule")
+		}
 		// Dev without the variable has no prod my-copilot rule, so dev must refuse it too.
 		noRule := maps.Clone(dev)
 		noRule["my_copilot_inbound_cluster"] = nil
@@ -154,11 +165,24 @@ func checkManifestApplication(app manifestApplication, prod bool) error {
 		if len(crossCluster) != 1 || crossCluster[0]["application"] != "my-copilot" || crossCluster[0]["namespace"] != "copilot" || crossCluster[0]["cluster"] != "prod-gcp" || len(crossCluster[0]) != 3 {
 			return fmt.Errorf("dev must have exactly one cross-cluster inbound rule, my-copilot/copilot/prod-gcp, got %v", crossCluster)
 		}
+		// Dev: exactly one fleet-gateway-runtime rule, same cluster (#2686).
+		var runtimeRules []map[string]string
+		for _, rule := range app.Spec.AccessPolicy.Inbound.Rules {
+			if rule["application"] == "fleet-gateway-runtime" {
+				runtimeRules = append(runtimeRules, rule)
+			}
+		}
+		if len(runtimeRules) != 1 || runtimeRules[0]["namespace"] != "copilot" || len(runtimeRules[0]) != 2 {
+			return fmt.Errorf("dev must have exactly one fleet-gateway-runtime inbound rule in copilot, got %v", runtimeRules)
+		}
 		return nil
 	}
 	for i, rule := range app.Spec.AccessPolicy.Inbound.Rules {
 		if _, present := rule["cluster"]; present {
 			return fmt.Errorf("spec.accessPolicy.inbound.rules[%d] has a cluster key in prod", i)
+		}
+		if rule["application"] == "fleet-gateway-runtime" {
+			return fmt.Errorf("spec.accessPolicy.inbound.rules[%d] admits fleet-gateway-runtime in prod (#2686)", i)
 		}
 		for key, value := range rule {
 			if strings.Contains(value, "dev-gcp") {
