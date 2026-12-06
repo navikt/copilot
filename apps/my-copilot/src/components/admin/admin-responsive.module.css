@@ -58,16 +58,6 @@
   block-size: 20rem;
 }
 
-@media screen and (width < 768px) and (scripting: none) {
-  .inlineFilters:has(form noscript) {
-    display: block;
-  }
-
-  .inlineFilters:has(form noscript) + .mobileFilters {
-    display: none;
-  }
-}
-
 @media screen and (768px <= width < 1024px) {
   .inlineFilters details:has(> [data-filter-options]) {
     position: static;

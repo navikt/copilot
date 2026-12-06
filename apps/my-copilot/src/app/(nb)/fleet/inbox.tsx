@@ -81,30 +81,19 @@ export function OwnerFilter({
   const href = (value?: string) => filterHref(path, entries, "eier", value);
   return (
     <AdminFilters chips={owner ? [{ id: "eier", label: `Team: ${owner}`, href: href() }] : []}>
-      <form method="get" action={path}>
-        {entries.map(([key, value], index) =>
-          key === "eier" ? null : <input key={index} type="hidden" name={key} value={value} />
-        )}
-        <Select
-          label="Vis team"
-          name="eier"
-          value={owner ?? ""}
-          onChange={(event) => router.replace(href(event.target.value), { scroll: false })}
-          className="max-w-xs"
-        >
-          <option value="">Alle team ({owners.length})</option>
-          {owners.map((o) => (
-            <option key={o} value={o}>
-              {o}
-            </option>
-          ))}
-        </Select>
-        <noscript>
-          <Button size="small" variant="secondary">
-            Vis
-          </Button>
-        </noscript>
-      </form>
+      <Select
+        label="Vis team"
+        value={owner ?? ""}
+        onChange={(event) => router.replace(href(event.target.value), { scroll: false })}
+        className="max-w-xs"
+      >
+        <option value="">Alle team ({owners.length})</option>
+        {owners.map((o) => (
+          <option key={o} value={o}>
+            {o}
+          </option>
+        ))}
+      </Select>
     </AdminFilters>
   );
 }

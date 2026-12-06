@@ -284,7 +284,7 @@
     "anchors": {}
   },
   "/fleet/godkjenning": {
-    "sources": ["apps/my-copilot/src/app/(nb)/(fleet-approval)/fleet/godkjenning/page.tsx"],
+    "sources": ["apps/my-copilot/src/app/(nb)/fleet/godkjenning/page.tsx"],
     "anchors": {}
   },
   "/fleet/katalog": {
