@@ -370,3 +370,53 @@ func TestSuperviseFirstHeartbeatWithFiftyMillisecondsLeft(t *testing.T) {
 		}
 	})
 }
+
+func TestSuperviseContinueWithoutTTLIsNoAck(t *testing.T) {
+	for _, ttl := range []int{0, -1} {
+		synctest.Test(t, func(t *testing.T) {
+			f := &fake{hb: func(context.Context, int) (jobchannel.HeartbeatResponse, error) {
+				return jobchannel.HeartbeatResponse{Command: jobchannel.CmdContinue, LeaseTTLSeconds: ttl}, nil // an older server omits the field
+			}}
+			start := time.Now()
+			out := sup(t.Context(), f, start, 6*sec, sec, blockUntilDone)
+			if out.Reason != Expired || time.Since(start) != 6*sec {
+				t.Fatalf("ttl %d: reason %v after %v, want Expired at 6s: the ack must not move the deadline", ttl, out.Reason, time.Since(start))
+			}
+		})
+	}
+}
+
+func TestSuperviseNegativeCancelTTLStops(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := &fake{hb: func(context.Context, int) (jobchannel.HeartbeatResponse, error) {
+			return jobchannel.HeartbeatResponse{Command: jobchannel.CmdCancel, LeaseTTLSeconds: -5}, nil
+		}}
+		out := sup(t.Context(), f, time.Now(), time.Minute, sec, blockUntilDone)
+		if out.Reason != Killed || !out.ReportBy.IsZero() {
+			t.Fatalf("outcome %+v", out)
+		}
+	})
+}
+
+func TestLeaseAbortAtDeadlineIsExpiry(t *testing.T) {
+	base := time.Now()
+	now := base.Add(sec)
+	l := clocked(t, base.Add(sec), &now)
+	l.abort()
+	if l.reason != Expired || !l.reportBy.IsZero() {
+		t.Fatalf("reason %v reportBy %v: a shutdown at the deadline must not report", l.reason, l.reportBy)
+	}
+}
+
+func TestHeartbeatPaceFollowsRenewedTTL(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := &fake{} // continue, 60 s
+		ctx, cancel := context.WithTimeout(t.Context(), 50*sec)
+		defer cancel()
+		// Claimed with 1 s left; after the first renewal to 60 s the pause is 20 s, not 333 ms.
+		sup(ctx, f, time.Now(), sec, maxHeartbeatGap, blockUntilDone)
+		if n := len(f.hbTimes()); n < 2 || n > 4 {
+			t.Fatalf("%d heartbeats in 50 s, want 3", n)
+		}
+	})
+}

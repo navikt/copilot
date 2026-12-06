@@ -90,6 +90,13 @@ func (w *Worker) claim(ctx context.Context) (l jobchannel.Lease, sent time.Time,
 	}
 	sent = time.Now() // monotonic; the deadline counts from here, not from the answer
 	l, ok, err = w.Channel.Claim(ctx, w.pendingToken)
+	if err == nil && ok {
+		// A lease we cannot time is not a definite answer: keep the token, so the
+		// retry gets the same lease back instead of a second one, and back off.
+		if err = jobchannel.CheckLease(l); err != nil {
+			return jobchannel.Lease{}, sent, false, err
+		}
+	}
 	if err == nil || !unknownOutcome(err) {
 		w.pendingToken = ""
 	}
@@ -121,14 +128,14 @@ func unknownOutcome(err error) bool {
 	return !ok || se.Code >= http.StatusInternalServerError
 }
 
+// maxHeartbeatGap caps the pause between heartbeats. The lease paces them: a
+// third of what is left, so a renewal to a longer ttl gets a longer pause.
+const maxHeartbeatGap = time.Duration(jobchannel.MaxTTLSeconds) * time.Second / 3
+
 // runJob reports whether the work got stuck.
 func (w *Worker) runJob(ctx context.Context, l jobchannel.Lease, sent time.Time) bool {
-	if err := jobchannel.CheckLease(l); err != nil {
-		w.Logger.Warn("claim answer rejected", "kind", errKind(err)) // a lease we cannot time is never run
-		return false
-	}
 	ttl := time.Duration(l.LeaseTTLSeconds) * time.Second
-	out := supervise(ctx, w.Channel, l.LeaseID, sent, ttl, ttl/3, w.grace, func(c context.Context) error { return w.Work(c, l) })
+	out := supervise(ctx, w.Channel, l.LeaseID, sent, ttl, maxHeartbeatGap, w.grace, func(c context.Context) error { return w.Work(c, l) })
 	w.Logger.Info("job ended", "job_id", l.JobID, "reason", out.Reason, "stuck", out.Stuck)
 	if out.ReportBy.IsZero() || out.Stuck {
 		return out.Stuck

@@ -246,6 +246,9 @@ func TestNewHTTPBaseURL(t *testing.T) {
 		"ftp://127.0.0.1":                  false,
 		"https://user:pw@fleet.example.no": false,
 		"https://fleet.example.no?x=1":     false,
+		"https://fleet.example.no#":        false,
+		"https://fleet.example.no#x":       false,
+		"https://:443":                     false,
 		"https://fleet.example.no?":        false,
 		"":                                 false,
 		"https://":                         false,
@@ -266,6 +269,14 @@ func TestCheckLease(t *testing.T) {
 	for _, l := range []Lease{{LeaseID: lid, LeaseTTLSeconds: MaxTTLSeconds + 1}, {LeaseID: lid}, {LeaseID: lid, LeaseTTLSeconds: -1}, {LeaseID: strings.ToUpper(lid), LeaseTTLSeconds: 1}, {LeaseTTLSeconds: 1}} {
 		if CheckLease(l) == nil {
 			t.Errorf("%+v accepted", l)
+		}
+	}
+}
+
+func TestTTLInRange(t *testing.T) {
+	for sec, want := range map[int]bool{-1: false, 0: true, 1: true, MaxTTLSeconds: true, MaxTTLSeconds + 1: false} {
+		if TTLInRange(sec) != want {
+			t.Errorf("TTLInRange(%d) = %v", sec, !want)
 		}
 	}
 }

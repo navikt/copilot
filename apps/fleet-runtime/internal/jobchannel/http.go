@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -33,7 +34,7 @@ type HTTP struct {
 // are never followed, so the bearer token cannot be sent to another host.
 func NewHTTP(baseURL string, tokenSource func(context.Context) (string, error), client *http.Client) (*HTTP, error) {
 	u, err := url.Parse(baseURL)
-	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+	if err != nil || u.Hostname() == "" || strings.Contains(baseURL, "#") || u.User != nil || u.RawQuery != "" || u.ForceQuery {
 		return nil, errors.New("invalid fleet-control base URL")
 	}
 	if u.Scheme != "https" {

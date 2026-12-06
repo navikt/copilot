@@ -70,9 +70,14 @@ func (l *lease) stop(r Reason, reportBy time.Time) {
 func (l *lease) abort() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if !l.stopped {
-		l.stopLocked(Aborted, l.deadline)
+	if l.stopped {
+		return
 	}
+	if !l.now().Before(l.deadline) {
+		l.stopLocked(Expired, time.Time{})
+		return
+	}
+	l.stopLocked(Aborted, l.deadline)
 }
 
 // expire is the timer callback. A timer that fired just before a renewal is
@@ -149,7 +154,7 @@ func (l *lease) finish() {
 func (l *lease) command(hb jobchannel.HeartbeatResponse, sent time.Time) {
 	switch {
 	case hb.Command == jobchannel.CmdContinue:
-		if jobchannel.TTLInRange(hb.LeaseTTLSeconds) {
+		if hb.LeaseTTLSeconds > 0 && jobchannel.TTLInRange(hb.LeaseTTLSeconds) { // an older server may omit it: 0 is no ack
 			l.renew(sent, time.Duration(hb.LeaseTTLSeconds)*time.Second)
 		} // an out-of-range ttl is no ack: the deadline stays
 	case hb.Command == jobchannel.CmdCancel && jobchannel.TTLInRange(hb.LeaseTTLSeconds):

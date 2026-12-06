@@ -1,6 +1,9 @@
 package runtimecfg
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func env(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
 
@@ -28,6 +31,9 @@ func TestLoad(t *testing.T) {
 		"empty whitelist":     {env: with(EnvWhitelist, ""), wantErr: true},
 		"catch-all":           {env: with(EnvWhitelist, "0.0.0.0/0"), wantErr: true},
 		"mapped v4":           {env: with(EnvWhitelist, "::ffff:10.0.0.0/104"), wantErr: true},
+		"33 entries":          {env: with(EnvWhitelist, strings.TrimSuffix(strings.Repeat("10.0.0.0/8,", 33), ",")), wantErr: true},
+		"32 entries":          {env: with(EnvWhitelist, strings.TrimSuffix(strings.Repeat("10.0.0.0/8,", 32), ",")), enabled: true},
+		"v6 broader than /32": {env: with(EnvWhitelist, "2000::/3"), wantErr: true},
 		"trailing empty item": {env: with(EnvWhitelist, "10.0.0.0/8,"), wantErr: true},
 	} {
 		t.Run(name, func(t *testing.T) {

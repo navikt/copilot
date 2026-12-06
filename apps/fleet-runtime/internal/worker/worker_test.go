@@ -290,13 +290,18 @@ func TestOlderServerAnswerIsNotRun(t *testing.T) {
 	for name, l := range bad {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				f := &fake{claim: once(l)}
+				f := &fake{claim: func(context.Context, int, string) (jobchannel.Lease, bool, error) { return l, true, nil }}
 				w := &Worker{Channel: f, Work: func(context.Context, jobchannel.Lease) error { t.Error("work ran"); return nil }}
 				stop := start(t, w, enabled)
-				time.Sleep(10 * time.Second)
+				time.Sleep(time.Minute)
 				_ = stop()
 				if len(f.hbTimes()) != 0 || len(f.finished()) != 0 {
 					t.Errorf("heartbeats=%d results=%v", len(f.hbTimes()), f.finished())
+				}
+				// Not a definite answer: the same token comes back, with backoff and no claim storm.
+				tk := f.tokenList()
+				if len(tk) < 5 || len(tk) > 9 || tk[0] != tk[len(tk)-1] {
+					t.Errorf("%d claims, tokens %v: want backoff and one reused token", len(tk), tk)
 				}
 			})
 		})
@@ -393,6 +398,20 @@ func TestClaimFailureLogHasNoServerText(t *testing.T) {
 		_ = stop()
 		if !strings.Contains(buf.String(), "claim failed") || strings.Contains(buf.String(), "secret-from-server") {
 			t.Fatalf("log: %s", buf.String())
+		}
+	})
+}
+
+func TestWorkerHeartbeatPaceFollowsRenewedTTL(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Claimed with 3 s: the first heartbeat is at 1 s and renews to 60 s, then the pause is 20 s.
+		f := &fake{claim: once(mkLease(3))}
+		w := &Worker{Channel: f, Work: func(ctx context.Context, _ jobchannel.Lease) error { <-ctx.Done(); return nil }}
+		stop := start(t, w, enabled)
+		time.Sleep(50 * time.Second)
+		_ = stop()
+		if n := len(f.hbTimes()); n < 2 || n > 4 {
+			t.Fatalf("%d heartbeats in 50 s, want 3", n)
 		}
 	})
 }
