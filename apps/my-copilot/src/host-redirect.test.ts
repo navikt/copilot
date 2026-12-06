@@ -69,3 +69,13 @@ describe("old host redirects", () => {
     expect(resolve("10.0.0.1:3000", "/health")).toBeNull();
   });
 });
+
+describe("fleet redirects", () => {
+  it("/fleet/mcp-servere answers 308 to the catalogue", () => {
+    expect(resolve("ki-utvikling.nav.no", "/fleet/mcp-servere")).toEqual({
+      status: 308,
+      location: "/fleet/katalog",
+    });
+    expect(resolve("ki-utvikling.nav.no", "/fleet/mcp-servere/team-a/svc")).toBeNull();
+  });
+});
