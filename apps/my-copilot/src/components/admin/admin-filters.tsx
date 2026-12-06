@@ -2,7 +2,7 @@
 
 import { Button, Chips, Modal, VStack } from "@navikt/ds-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import styles from "./admin-responsive.module.css";
 
 type FilterChip = { id: string; label: string } & ({ href: string } | { onRemove: () => void });
@@ -12,23 +12,15 @@ export function AdminFilters({
   children,
   submit,
   mobileOnly,
-  nativeFallback,
   mobileContent = children,
 }: {
   chips: FilterChip[];
   children?: ReactNode;
   submit?: boolean;
   mobileOnly?: boolean;
-  nativeFallback?: boolean;
   mobileContent?: ReactNode;
 }) {
   const router = useRouter();
-  const hydrated = useSyncExternalStore(
-    () => () => {},
-    () => true,
-    () => false
-  );
-  const showSheet = !nativeFallback || hydrated;
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const inline = useRef<HTMLDivElement>(null);
@@ -54,11 +46,11 @@ export function AdminFilters({
   return (
     <>
       {!mobileOnly && (
-        <div ref={inline} className={showSheet ? styles.inlineFilters : undefined}>
+        <div ref={inline} className={styles.inlineFilters}>
           {children}
         </div>
       )}
-      <VStack gap="space-8" align="start" className={styles.mobileFilters} hidden={!showSheet}>
+      <VStack gap="space-8" align="start" className={styles.mobileFilters}>
         <Button ref={trigger} type="button" variant="secondary" aria-haspopup="dialog" onClick={() => setOpen(true)}>
           Filter ({chips.length})
         </Button>

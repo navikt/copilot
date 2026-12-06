@@ -284,27 +284,6 @@ test.afterAll(async () => {
 
 test.use({ extraHTTPHeaders: { Authorization: "Bearer e2e" } });
 
-test("mobile trend filters submit without JavaScript", async ({ browser }) => {
-  const page = await browser.newPage({
-    javaScriptEnabled: false,
-    viewport: { width: 375, height: 812 },
-    extraHTTPHeaders: { Authorization: "Bearer e2e" },
-  });
-  try {
-    const url = `${BASE}/innsikt/trender`;
-    await page.goto(`${url}?visning=a&visning=b`);
-    const form = page.getByRole("form", { name: "Velg periode" });
-    await expect(form).toBeVisible({ timeout: 5000 });
-    await expect(page.getByRole("button", { name: /^Filter \(/ })).toBeHidden();
-    await form.getByRole("combobox").selectOption("6");
-    await form.getByRole("checkbox").check();
-    await form.getByRole("button", { name: "Vis", exact: true }).click();
-    await expect(page).toHaveURL(`${url}?visning=a&visning=b&periode=6&hendelser=alle`);
-  } finally {
-    await page.close();
-  }
-});
-
 test("trend filters keep focus and preserve repeated parameters on mobile", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   const url = `${BASE}/innsikt/trender`;

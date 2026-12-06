@@ -1,10 +1,12 @@
-import { globSync, readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const root = join(__dirname, "../../..");
 const src = (path: string) => readFileSync(join(root, path), "utf8");
-const pages = globSync(["app/(nb)/innsikt/*/page.tsx", "app/(nb)/(innsikt-trender)/innsikt/*/page.tsx"], { cwd: root });
+const pages = readdirSync(__dirname, { withFileTypes: true })
+  .filter((d) => d.isDirectory())
+  .map((d) => `app/(nb)/innsikt/${d.name}/page.tsx`);
 
 describe("/innsikt pages", () => {
   it("all use InsightPage and give «Sist oppdatert» as a date, not free text", () => {

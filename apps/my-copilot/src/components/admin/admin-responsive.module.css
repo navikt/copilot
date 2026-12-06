@@ -68,7 +68,7 @@
     display: none;
   }
 
-  .mobileFilters:not([hidden]) {
+  .mobileFilters {
     display: flex;
     min-inline-size: 0;
   }
