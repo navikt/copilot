@@ -4,3 +4,4 @@ e030c2261100d670|2026-11-19|claude-haiku-5.5|low|22|19|0.864|3.66|fail|rows=8,11
 983a4098eec56b91|2026-11-19|claude-haiku-5.5|low|22|21|0.955|3.58|pass|rows=13
 ed404cb00abdef2a|2026-11-19|claude-haiku-5.5|low|23|23|1.000|3.60|pass
 6ccdca7f2893f1de|2026-12-03|claude-haiku-5.5|low|23|23|1.000|3.45|pass
+d988bd94678f8bae|2026-12-06|claude-haiku-5.5|low|23|23|1.000|3.70|pass
