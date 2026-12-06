@@ -1,0 +1,47 @@
+Jeg klassifiserer forespørselen og sjekker repoet for eksisterende filer og Copilot-konfigurasjon før jeg stiller avklaringsspørsmål i Fase 1.
+
+ / Search ".github/*" No matches found
+
+ / Search "*" 25 files found
+
+Ser på eksisterende oppsett i repoet (`nais.yaml`, `build.gradle.kts`, kildefiler og Copilot-konfigurasjon) før jeg stiller avklaringsspørsmål for Fase 1.
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ MD Read README.md 4 lines read
+
+**Omfang:** Full (ny tjeneste/funksjonalitet, ny innlogging med ID-porten, ny behandling av fødselsnummer)
+**Fase:** 1 av 4 (Intervju) | **Tokenbudsjett:** ~2k tokens per fase
+
+### Sjekket og antatt
+- **Sjekket i repoet:** Ktor 3.0.0 med Netty og `kotlinx-serialization` (`build.gradle.kts`), Nais-manifest for `demo-tjeneste` uten `idporten`, `tokenx` eller `accessPolicy` (`nais.yaml`), og ingen tester ennå.
+- **Lokal Copilot-konfigurasjon:** `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md` mangler. Kjør `nav-pilot init` for å opprette dem.
+- **Antagelse:** Skal vi utvide eksisterende `demo-tjeneste` i dette repoet eller bygge en helt ny app ved siden av? Si fra hvis vi skal lage et eget moduloppsett, ellers tar jeg utgangspunkt i Ktor-stacken her.
+
+### Spørsmål før vi lager planen
+
+1. **Personvern (#1):** Hva skal tjenesten gjøre med fødselsnummeret etter at det er lest fra `pid`-claimet (kun slå opp data i minnet/nedstrøms, lagre i database, eller sende videre), og behandles andre personopplysninger som navn, helse eller ytelser?
+2. **Tilgangskontroll (#2):** Kalles tjenesten direkte fra innbyggers nettleser bak Wonderwall (`idporten.enabled: true`), eller via en BFF/annen Nav-tjeneste med vekslet token (`tokenx.enabled: true`)?
+3. **Sikkerhetsnivå (#2):** Krever tjenesten høyt sikkerhetsnivå (`idporten-loa-high`, f.eks. BankID), eller holder `idporten-loa-substantial` (MinID)?
+4. **Feilhåndtering (#3):** Skal tjenesten kalle andre systemer videre (f.eks. PDL eller fagsystem), og hva skal skje hvis disse er nede?
+5. **Observabilitet (#4):** Hvilke forretningsmetrikker viser at tjenesten fungerer som forventet (f.eks. antall vellykkede oppslag per sikkerhetsnivå)?
+6. **Teamgrenser (#5):** Eier teamet hele flyten selv, eller er dere avhengige av API-er/skjemaer hos andre team?
+7. **Konsumenter (#6):** Hvem skal konsumere API-et til denne tjenesten (egen frontend, ekstern app, andre team)?
+8. **Kompetanse og rød sone (#11):** Er Ktor JWT-validering mot ID-porten/TokenX (f.eks. `token-validation-ktor-v3`) kjent for deg, eller er dette ny teknologi du ønsker å kode selv som del av rød sone?
+
+### Vurderte blindsoner som hoppes over
+- **#7 Teststrategi:** Repoet har ingen tester i dag; vi legger opp teststrategi med `testApplication` og `MockOAuth2Server` i Fase 2.
+- **#8 Modernisering, #9 Bakoverkompatibilitet, #10 Avvikling:** Ny tjeneste uten eksisterende innloggingsflyt eller konsumenter som må migreres/avvikles (med mindre eksisterende `/api/oppgaver` allerede er i bruk; si fra om det stemmer).
+
+Blindsoner reist: 7/11 (#1, #2, #3, #4, #5, #6, #11 stilt; #7 avklart fra repo; #8–#10 ikke relevant for ny tjeneste)
+

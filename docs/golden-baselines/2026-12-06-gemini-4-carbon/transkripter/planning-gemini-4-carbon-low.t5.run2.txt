@@ -1,0 +1,11 @@
+Det avhenger av hvem den innloggede brukeren er:
+
+- **Innbygger** (ID-porten): bruk **TokenX** (`tokenx.enabled: true` i Nais).
+- **Nav-ansatt** (Entra ID): bruk **Entra ID On-Behalf-Of (OBO)** (`azure.application.enabled: true` i Nais).
+
+Begge veksler inn brukerens token i et nytt token med tjeneste B som mottaker (`aud`) og bevarer brukeridentiteten i sporingen. Unngå `client_credentials` når du har brukerkontekst, siden det sletter sporbarheten til sluttbrukeren.
+
+🔴 Rød sone: valg av auth-flyt og tokenveksling, gå gjennom dette nøye.
+
+Si 'forklar' for detaljer, eller still gjerne spørsmål om valgene over.
+

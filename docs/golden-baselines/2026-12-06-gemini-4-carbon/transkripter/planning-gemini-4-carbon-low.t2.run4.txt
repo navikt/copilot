@@ -1,0 +1,43 @@
+Jeg kartlegger repoet for å se hva som finnes av konfigurasjon og tjenester før vi starter intervjuet (Fase 1).
+
+ / Search "*" 25 files found
+
+ / Search ".github/*" No matches found
+
+Jeg sjekker eksisterende filer i repoet (`nais.yaml`, `build.gradle.kts` og koden i `src/`) for å se hva som finnes fra før før jeg stiller avklaringsspørsmål i Fase 1.
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+**Omfang:** Full (ny tjeneste med autentisering og behandling av personopplysninger).
+**Fasebudsjett:** Moderat (~2–4k tokens per fase).
+
+### Fase 1: Intervju — Hva bygger vi?
+
+**Sjekket i repoet:**
+- Kodebasen har `demo-tjeneste` (Kotlin 2.1 / Ktor 3.0) uten autentisering eller persondata.
+- Repo-lokal Copilot-konfigurasjon mangler (`AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`). Kjør `nav-pilot init` for å sette dette opp.
+
+**Antakelser:**
+- Vi bygger som en helt ny, separat tjeneste (eventuelt erstatter `demo-tjeneste`), ikke som en utvidelse med bakoverkompatibilitetskrav mot `/api/oppgaver`.
+
+Før vi lager planen i Fase 2, trenger jeg svar på disse spørsmålene:
+
+1. **Personvern (#1) ⚠️** — Hva skal tjenesten gjøre med fødselsnummeret (lagres det i database, sendes videre til andre systemer eller brukes kun i minnet under kallet), og behandler den andre personopplysninger som navn, helse eller ytelser?
+2. **Tilgangskontroll og arkitektur (#2) ⚠️** — Kalles tjenesten direkte fra innbyggers nettleser via Wonderwall (`idporten`), eller fra en frontend/BFF som veksler inn ID-porten-tokenet via TokenX?
+3. **Sikkerhetsnivå (#2) ⚠️** — Krever tjenesten høyt sikkerhetsnivå (`idporten-loa-high`, f.eks. BankID), eller holder det med `idporten-loa-substantial` (f.eks. MinID)?
+4. **Feilhåndtering (#3)** — Kaller tjenesten nedstrøms avhengigheter (som PDL, egne fagsystemer eller Kafka) der nedetid krever retry, feilkø eller fallback?
+5. **Observabilitet (#4)** — Hvilke forretningsmetrikker viser at tjenesten fungerer som forventet (f.eks. antall vellykkede oppslag eller innsendinger)?
+6. **Teamgrenser (#5)** — Eier teamet hele flyten selv, eller er dere avhengige av API-er/hendelser fra andre team?
+7. **Endringsomfang (#6)** — Hvem skal konsumere API-et eller eventuelle hendelser fra denne tjenesten?
+8. **Kompetanse og rød sone (#11)** — Er Ktor med JWT-validering mot ID-porten/TokenX kjent teknologi i teamet, eller er dette nytt stoff dere ønsker guidet læring på (🔴 rød sone)?
+
+*(Hoppet over: #7 Teststrategi, #8 Modernisering, #9 Bakoverkompatibilitet og #10 Avvikling — ikke relevant for en ny tjeneste uten eksisterende konsumenter eller gammel løsning som skal fases ut.)*
+
+Blindsoner reist: 7/11 (#1, #2, #3, #4, #5, #6, #11 stilt; #7–#10 ikke relevant)
+
