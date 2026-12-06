@@ -290,6 +290,31 @@ func TestBodySmuggling(t *testing.T) {
 	}
 }
 
+// Each case is refused only by its own guard in buildOutbound: the fields are declared, so DisallowUnknownFields does not catch them.
+func TestZeroDataRetentionFieldsRefused(t *testing.T) {
+	part := `{"role":"user","parts":[{"text":"x"}]}`
+	for name, extra := range map[string]string{
+		"googleSearch":          `"tools":[{"googleSearch":{}}]`,
+		"googleSearchRetrieval": `"tools":[{"googleSearchRetrieval":{}}]`,
+		"retrieval":             `"tools":[{"retrieval":{"vertexAiSearch":{"datastore":"d"}}}]`,
+		"snake case":            `"tools":[{"google_search":{}}]`,
+		"upper case key":        `"TOOLS":[{"GoogleSearch":{}}]`,
+		"functionDeclarations":  `"tools":[{"functionDeclarations":[]}]`,
+		"empty tools":           `"tools":[]`,
+		"null tools":            `"tools":null`,
+		"toolConfig":            `"toolConfig":{}`,
+		"cachedContent":         `"cachedContent":"projects/p/locations/eu/cachedContents/1"`,
+		"cachedContent casing":  `"CachedContent":"x"`,
+		"null cachedContent":    `"cachedContent":null`,
+	} {
+		e := newEnv(t)
+		body := `{"contents":[` + part + `],` + extra + `}`
+		if w := e.do(goodPath, body, nil); w.Code != 400 || e.hits.Load() != 0 || e.used() != 0 {
+			t.Errorf("%s: %d hits=%d used=%d", name, w.Code, e.hits.Load(), e.used())
+		}
+	}
+}
+
 func TestOutboundIsRebuilt(t *testing.T) {
 	e := newEnv(t)
 	body := `{"contents":[{"role":"user","parts":[{"text":"a"}]}],"contents":[{"role":"user","parts":[{"text":"dup"}]}],` +

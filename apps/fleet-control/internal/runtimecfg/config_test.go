@@ -109,13 +109,19 @@ func TestRuntimeContractLoad(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	t.Run("whitelist_too_many_entries", func(t *testing.T) {
-		var parts []string
-		for i := 0; i < 256; i++ {
-			parts = append(parts, fmt.Sprintf("%d.0.0.0/8", i))
+	t.Run("whitelist_entry_cap", func(t *testing.T) {
+		list := func(n int) string {
+			var parts []string
+			for i := 0; i < n; i++ {
+				parts = append(parts, fmt.Sprintf("203.0.113.%d/32", i))
+			}
+			return strings.Join(parts, ",")
 		}
-		if _, err := ParseWhitelist(strings.Join(parts, ",")); err == nil {
-			t.Error("accepted 256 /8 entries")
+		if _, err := ParseWhitelist(list(32)); err != nil {
+			t.Errorf("rejected 32 entries: %v", err)
+		}
+		if _, err := ParseWhitelist(list(33)); err == nil {
+			t.Errorf("accepted 33 entries")
 		}
 	})
 	t.Run("enabled_requires_whitelist", func(t *testing.T) {
