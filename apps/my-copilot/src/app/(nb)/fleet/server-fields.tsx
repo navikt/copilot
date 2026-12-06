@@ -9,6 +9,7 @@ import {
   Button,
   Checkbox,
   ErrorMessage,
+  Heading,
   HStack,
   Radio,
   RadioGroup,
@@ -27,11 +28,13 @@ import {
   RISK_LABEL,
   TOOL_NAME,
   effectiveRisk,
+  gatewayRemote,
   mergeDiscovered,
   type Risk,
   type WizardState,
   type WizardTool,
 } from "@/lib/fleet-wizard";
+import { DEV_NOTE } from "@/lib/fleet-approval";
 import { DATA_HREF, EFFECT, LEVELS_HREF } from "@/lib/mcp-labels";
 import { linkClass } from "@/components/nav-pilot/doc-page";
 import { ToolDiscovery, pathOf } from "./server-form";
@@ -51,11 +54,13 @@ export type FieldProps = {
 /** The Nais app: a list from Nais, or a text field when the list is unavailable (null) or empty. */
 export function AppField({ s, set, errors, apps }: FieldProps & { apps: TeamApp[] | null }) {
   // Same name in several environments is one app: upstream names the app, the cluster is Fleet's.
-  const options = apps
-    ? Object.entries(
-        apps.reduce<Record<string, string[]>>((m, a) => ({ ...m, [a.name]: [...(m[a.name] ?? []), a.environment] }), {})
-      )
-    : null;
+  const grouped = new Map<string, string[]>();
+  for (const { name, environment } of apps ?? []) {
+    const envs = grouped.get(name);
+    if (envs) envs.push(environment);
+    else grouped.set(name, [environment]);
+  }
+  const options = apps ? Array.from(grouped) : null;
   const pick = (app: string) => set({ app, url: app ? `http://${app}.${s.team}/mcp` : "" });
   if (options?.length && (!s.app || options.some(([n]) => n === s.app)))
     return (
@@ -148,8 +153,8 @@ export function ToolsFields({ s, set, errors, requireRos }: FieldProps & { requi
     <VStack gap="space-24">
       <VStack gap="space-8">
         {s.tools.length > 0 ? (
-          <Table size="small" className="max-sm:!block">
-            <caption className="text-left max-sm:block">
+          <Table size="small" role="table" className="max-md:!block">
+            <caption className="text-left max-md:block">
               <BodyShort weight="semibold" spacing>
                 Verktøy konsumentene får bruke
               </BodyShort>
@@ -157,18 +162,30 @@ export function ToolsFields({ s, set, errors, requireRos }: FieldProps & { requi
                 Kryss av for verktøyene som skal være med. Nye verktøy som kan endre noe, er ikke krysset av.
               </BodyShort>
             </caption>
-            <Table.Header className="max-sm:sr-only">
-              <Table.Row>
-                <Table.HeaderCell scope="col">Tillatt</Table.HeaderCell>
-                <Table.HeaderCell scope="col">Verktøy</Table.HeaderCell>
-                <Table.HeaderCell scope="col">Beskrivelse</Table.HeaderCell>
-                <Table.HeaderCell scope="col">Hva gjør verktøyet?</Table.HeaderCell>
+            <Table.Header role="rowgroup" className="max-md:sr-only">
+              <Table.Row role="row">
+                <Table.HeaderCell role="columnheader" scope="col">
+                  Tillatt
+                </Table.HeaderCell>
+                <Table.HeaderCell role="columnheader" scope="col">
+                  Verktøy
+                </Table.HeaderCell>
+                <Table.HeaderCell role="columnheader" scope="col">
+                  Beskrivelse
+                </Table.HeaderCell>
+                <Table.HeaderCell role="columnheader" scope="col">
+                  Hva gjør verktøyet?
+                </Table.HeaderCell>
               </Table.Row>
             </Table.Header>
-            <Table.Body className="max-sm:!block">
+            <Table.Body role="rowgroup" className="max-md:!block">
               {s.tools.map((t) => (
-                <Table.Row key={t.name} className="max-sm:!grid max-sm:grid-cols-[auto_1fr] max-sm:items-center">
-                  <Table.DataCell className="max-sm:!block max-sm:border-0">
+                <Table.Row
+                  key={t.name}
+                  role="row"
+                  className="max-md:!grid max-md:grid-cols-[auto_minmax(0,1fr)] max-md:items-center"
+                >
+                  <Table.DataCell role="cell" className="max-md:!block max-md:border-0">
                     <Checkbox
                       hideLabel
                       size="small"
@@ -178,7 +195,7 @@ export function ToolsFields({ s, set, errors, requireRos }: FieldProps & { requi
                       Tillat {t.name}
                     </Checkbox>
                   </Table.DataCell>
-                  <Table.DataCell className="max-sm:!block max-sm:border-0">
+                  <Table.DataCell role="cell" className="max-md:!block max-md:border-0">
                     <HStack gap="space-8" align="center">
                       <code>{t.name}</code>
                       {t.destructive && (
@@ -188,10 +205,10 @@ export function ToolsFields({ s, set, errors, requireRos }: FieldProps & { requi
                       )}
                     </HStack>
                   </Table.DataCell>
-                  <Table.DataCell className="max-sm:!block max-sm:col-span-2 max-sm:border-0">
+                  <Table.DataCell role="cell" className="max-md:!block max-md:col-span-2 max-md:border-0">
                     <BodyShort size="small">{t.description ?? "–"}</BodyShort>
                   </Table.DataCell>
-                  <Table.DataCell className="max-sm:!block max-sm:col-span-2">
+                  <Table.DataCell role="cell" className="max-md:!block max-md:col-span-2">
                     <Select
                       label={`Hva gjør ${t.name}?`}
                       hideLabel
@@ -302,6 +319,105 @@ export function DataFields({ s, set, errors }: FieldProps) {
         value={s.readme}
         error={errors.readme}
         onChange={(e) => set({ readme: e.target.value })}
+      />
+    </VStack>
+  );
+}
+
+/**
+ * The registry entry (#3330): how the server shows in the MCP registry GitHub Copilot reads. Empty name means no
+ * entry. A new entry, a new name, tags or addresses need approval from team copilot; text and links publish at once.
+ */
+export function RegistryFields({
+  s,
+  set,
+  errors,
+  requireRos,
+  registryOnly = false,
+  requireRemotes = false,
+}: FieldProps & { requireRos: boolean; registryOnly?: boolean; requireRemotes?: boolean }) {
+  return (
+    <VStack gap="space-16">
+      <Heading level="3" size="small">
+        Oppføring i MCP-registeret
+      </Heading>
+      <BodyShort>
+        Registeret er der GitHub Copilot finner MCP-serveren. Endringer i navn, tagger og adresser må godkjennes av team
+        copilot. Tittel, beskrivelse, nettside og repo publiseres med en gang, om du ikke endrer noe som krever
+        godkjenning i samme innsending. Oppføringen blir offentlig i registeret.{" "}
+        {registryOnly
+          ? "Bruk «Avpubliser» på serversiden hvis du vil fjerne oppføringen."
+          : "La navnet stå tomt hvis serveren ikke skal ha en oppføring."}
+      </BodyShort>
+      {!requireRos && (
+        <Alert variant="info" size="small">
+          {DEV_NOTE}
+        </Alert>
+      )}
+      <TextField
+        label="Navn i registeret"
+        description={
+          registryOnly
+            ? undefined
+            : `For eksempel no.nav.${s.team || "team"}/${s.name || "navn"}. Prefikset må være no.nav.${s.team || "team"}/ eller io.github.navikt/${s.team || "team"}.`
+        }
+        required={registryOnly}
+        value={s.regName}
+        error={errors.regName}
+        onChange={(e) => set({ regName: e.target.value })}
+        autoComplete="off"
+      />
+      <TextField
+        label="Tittel (valgfritt)"
+        value={s.regTitle}
+        error={errors.regTitle}
+        onChange={(e) => set({ regTitle: e.target.value })}
+        autoComplete="off"
+      />
+      <TextField
+        label="Kort beskrivelse"
+        description="Høyst 100 tegn. Vises i registeret."
+        value={s.regDescription}
+        error={errors.regDescription}
+        maxLength={100}
+        onChange={(e) => set({ regDescription: e.target.value })}
+        autoComplete="off"
+      />
+      <TextField
+        label="Nettside (valgfritt)"
+        description="Adressen må begynne med https://."
+        value={s.websiteUrl}
+        error={errors.websiteUrl}
+        onChange={(e) => set({ websiteUrl: e.target.value })}
+        autoComplete="off"
+      />
+      <TextField
+        label="Repo (valgfritt)"
+        description="Adressen må begynne med https://."
+        value={s.repoUrl}
+        error={errors.repoUrl}
+        onChange={(e) => set({ repoUrl: e.target.value })}
+        autoComplete="off"
+      />
+      <TextField
+        label="Tagger (valgfritt)"
+        description="Små bokstaver og bindestrek, skilt med komma. For eksempel developer-tools, nav-internal."
+        value={s.tags}
+        error={errors.tags}
+        onChange={(e) => set({ tags: e.target.value })}
+        autoComplete="off"
+      />
+      <Textarea
+        label={registryOnly ? "Adresser" : "Flere adresser (valgfritt)"}
+        description={
+          registryOnly
+            ? "Én https-adresse per linje."
+            : `Én https-adresse per linje. Adressen via fleet-gateway, ${gatewayRemote(s.team, s.name || "navn")}, legges til for deg.`
+        }
+        required={requireRemotes}
+        value={s.extraRemotes}
+        error={errors.extraRemotes}
+        onChange={(e) => set({ extraRemotes: e.target.value })}
       />
     </VStack>
   );

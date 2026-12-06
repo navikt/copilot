@@ -605,7 +605,7 @@ pre.text-sm {
 /* Reference tables: on a phone, the description goes under the
    command instead of beside it. The roles on the cells keep the table
    semantics that display: block would drop. */
-@media (max-width: 767px) {
+@media (width < 768px) {
   .table-stack thead {
     position: absolute;
     clip: rect(0 0 0 0);
@@ -747,6 +747,7 @@ button.section-link {
   cursor: pointer;
 }
 .section-nav {
+  background: var(--ax-bg-neutral-soft);
   padding-block: var(--ax-space-24);
   padding-left: var(--ax-space-28);
 }
@@ -888,7 +889,16 @@ button.search-hit {
   display: none;
 }
 
+.cost-print-report {
+  margin-inline: auto;
+  padding: var(--ax-space-32) var(--ax-space-16);
+}
+
 @media print {
+  .cost-print-report {
+    padding: 0;
+  }
+
   @page {
     size: A4;
     margin: 15mm;
@@ -1018,6 +1028,77 @@ button.search-hit {
   min-height: 100%;
   background: var(--ax-bg-sunken);
   color: var(--ax-text-neutral);
+}
+
+.verktoy-content {
+  max-width: 72rem;
+  margin-inline: auto;
+}
+
+.verktoy-filters-mobile {
+  display: none;
+}
+
+.verktoy-filters-inline {
+  max-width: 100%;
+}
+
+.verktoy-filter-sheet.aksel-modal {
+  inset: auto 0 0;
+  margin: 0 auto;
+  width: min(100%, 48rem);
+  max-width: 100%;
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+
+@media (width < 768px) {
+  .verktoy-filters-inline {
+    display: none;
+  }
+
+  .verktoy-filters-mobile.aksel-vstack {
+    display: flex;
+    align-self: stretch;
+    overflow-wrap: anywhere;
+  }
+
+  .verktoy-filters-mobile .aksel-chips > li {
+    min-width: 0;
+  }
+
+  .verktoy-page :is(button, .aksel-button, .verktoy-touch-link),
+  .verktoy-drawer-panel :is(button, a, summary) {
+    min-height: 2.75rem;
+    min-width: 2.75rem;
+  }
+
+  .verktoy-page .verktoy-card-link {
+    min-height: 0;
+    min-width: 0;
+  }
+
+  .verktoy-touch-link,
+  .verktoy-drawer-panel a {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .verktoy-drawer-panel .aksel-accordion__content-inner {
+    min-width: 0;
+  }
+
+  .verktoy-drawer-panel .verktoy-cmd pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
+
+.verktoy-filter-sheet :is(button, select) {
+  min-height: 2.75rem;
+  min-width: 2.75rem;
 }
 
 /* Type colour tokens: every ink/bg and selected pair exceeds 6:1 (WCAG AA >= 4.5:1). */
@@ -1333,32 +1414,6 @@ button.search-hit {
   border-radius: var(--ax-radius-4);
   padding: var(--ax-space-2) var(--ax-space-6);
   overflow-wrap: anywhere;
-}
-
-/* Below 600 px the quick picks and type chips scroll sideways on one line. */
-@media (max-width: 599px) {
-  /* Doubled class beats the Tailwind justify-center utility. */
-  .verktoy-chip-row.verktoy-chip-row {
-    align-self: stretch;
-    max-width: 100%;
-    flex-wrap: nowrap;
-    justify-content: flex-start;
-    overflow-x: auto;
-    scrollbar-width: none;
-    padding-inline-end: var(--ax-space-32);
-    padding-block: var(--ax-space-4);
-    /* shortcut: the fade shows even when the row fits; scroll-driven fade if that looks wrong. */
-    mask-image: linear-gradient(to right, #000 calc(100% - var(--ax-space-32)), transparent);
-  }
-  .verktoy-chip-row::-webkit-scrollbar {
-    display: none;
-  }
-  .verktoy-chip-row > li {
-    flex: none;
-  }
-  .verktoy-chip-row .aksel-chips__chip {
-    min-height: 2.75rem;
-  }
 }
 
 /* /mcp hero: the gateway diagram (src/components/mcp-hero-diagram.tsx). Aksel tokens, so it follows the theme. */

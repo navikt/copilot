@@ -1,0 +1,18 @@
+ ● List directory . 5 files found
+
+ MD Read README.md 4 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ / Search "src/**/*" 4 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+- `demo-tjeneste` er en liten Ktor-tjeneste på Nais, i namespace `demo` (`nais.yaml`).
+- `GET /api/oppgaver` returnerer en hardkodet liste med oppgaver («Registrer søknad», «Send vedtaksbrev»). `maksAntall` begrenser hvor mange som returneres (`Routes.kt`).
+- Nais sjekker helsa via `/internal/isalive` og `/internal/isready`. Endepunktet krever ingen autentisering, og tjenesten bruker ingen database.
+
+Jeg har ikke lest `App.kt` og `Config.kt`. Der står trolig verdien av `maksAntall` og hvordan helseendepunktene er satt opp.
+

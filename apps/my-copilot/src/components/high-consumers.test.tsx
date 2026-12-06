@@ -2,7 +2,9 @@ import { render, screen } from "@testing-library/react";
 import { HighConsumersView } from "./high-consumers";
 import type { HighConsumerMonth } from "@/lib/types";
 
-vi.mock("react-chartjs-2", () => ({ Line: () => <canvas />, Bar: () => <canvas /> }));
+vi.mock("react-chartjs-2", () => ({
+  Bar: ({ "aria-label": label }: { "aria-label"?: string }) => <canvas role="img" aria-label={label} />,
+}));
 
 const month = (m: Partial<HighConsumerMonth>): HighConsumerMonth => ({
   month: "2026-09",

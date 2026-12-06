@@ -16,12 +16,12 @@
   └ 19 lines read
 
 ● Check aksel deps (shell)
-  │ cd /private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/0b25bffb-b239-42b8-902c-
+  │ cd <tmp>
   │ 7525c0026ac1/scratchpad/run-sonnet5/ws && cat package.json 2>/dev/null | grep -i aksel
   └ 1 line…
 
 ● Find package.json and aksel deps (shell)
-  │ cd /private/tmp/claude-501/-Users-hans-go-src-github-com-navikt-copilot/0b25bffb-b239-42b8-902c-
+  │ cd <tmp>
   │ 7525c0026ac1/scratchpad/run-sonnet5/ws && find . -maxdepth 2 -iname 'package.json' && cat
   │ package.json | grep -i aksel
   └ 2 lines…

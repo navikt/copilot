@@ -17,13 +17,18 @@ import (
 	"github.com/navikt/copilot/fleet-control/internal/model"
 )
 
-// routes registers the API. The app has no ingress: accessPolicy.inbound
+// routes registers the API. Prod has no ingress; dev exposes only the
+// /apis/fleet.nav.no/v1alpha1 prefix (#3317). accessPolicy.inbound
 // admits only its callers, and each /internal route also needs that caller's
 // Entra app token (#2623). The /admin write routes exist only when
-// adminClientID is set, and need a person's token obtained by that client.
+// adminClientID is set, and need a person's token obtained by that primary
+// client; extra admin clients (Authz.WithAdmins) may only call
+// GET /apis/fleet.nav.no/v1alpha1/whoami.
 //
 // The /runtime routes exist only when ra is set (FLEET_RUNTIME_CLIENT_IDS),
 // and need an Entra app token from an allowlisted fleet-runtime client.
+// The internal lease lookup needs the gateway's Entra app token and is only
+// mounted with FLEET_LEASE_LOOKUP=on.
 func (s *server) routes(a *auth.Authz, adminClientID string, teams auth.TeamDirectory, ra *runtimeAuth) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
@@ -31,6 +36,9 @@ func (s *server) routes(a *auth.Authz, adminClientID string, teams auth.TeamDire
 	mux.Handle("GET /metrics", promhttp.Handler())
 	mux.HandleFunc("GET /internal/v1/snapshots/routes", a.Require(s.snapshotOf("routes"), auth.CallerGateway))
 	mux.HandleFunc("GET /internal/v1/snapshots/registry", a.Require(s.snapshotOf("registry"), auth.CallerRegistry))
+	if s.leaseLookup {
+		mux.HandleFunc("GET /internal/v1/runtime/leases", a.Require(s.activeLease, auth.CallerGateway))
+	}
 	if adminClientID != "" {
 		// The only /admin/v1 route left (#2895): everything else is under /apis.
 		mux.HandleFunc("PUT /admin/v1/jobs/{namespace}/kill-switch", s.admin(a, adminClientID, teams, putKillSwitch(s.operatorTeam)))
@@ -46,14 +54,14 @@ func (s *server) routes(a *auth.Authz, adminClientID string, teams auth.TeamDire
 	return metrics.Instrument(mux)
 }
 
-// ready is true when both snapshot kinds can be served, from memory or the
-// database, so a database outage does not pull pods that hold a good cache.
+// ready accepts an empty registry so Fleet can publish its first entry.
+// A database outage does not pull pods that can serve both kinds from cache.
 func (s *server) ready(w http.ResponseWriter, r *http.Request) {
 	for kind := range s.lastGood {
 		if s.lastGood[kind].Load() != nil {
 			continue
 		}
-		if _, err := s.resolve(r.Context(), kind); err != nil {
+		if _, err := s.resolve(r.Context(), kind); err != nil && (kind != "registry" || !errors.Is(err, errEmptySnapshot)) {
 			http.Error(w, kind+" snapshot unavailable", http.StatusServiceUnavailable)
 			return
 		}
@@ -128,6 +136,9 @@ func (s *server) resolve(ctx context.Context, kind string) (*model.Snapshot, err
 		stored, lerr := box.LatestSnapshot(fbCtx, kind)
 		if lerr != nil || stored == nil {
 			if snap = last.Load(); snap == nil {
+				if lerr != nil {
+					return nil, lerr // an empty registry only counts as ready while the database answers
+				}
 				return nil, err
 			}
 			return storeIfNewer(last, snap), nil

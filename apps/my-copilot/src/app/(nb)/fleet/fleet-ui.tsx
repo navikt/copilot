@@ -25,11 +25,12 @@ import {
   Tag,
   VStack,
 } from "@navikt/ds-react";
-import { hasCondition, refKey } from "@/lib/fleet-names";
+import { actorName, hasCondition, refKey } from "@/lib/fleet-names";
+import styles from "@/components/admin/admin-responsive.module.css";
 import type { AgentProfile, AuditEvent, FleetProblem, MCPServer } from "@/lib/fleet-control";
 import { type TagVariant, agentStatus, categoryLabel, date, serverShortNext, serverStatus } from "./fleet-status";
 
-export const linkClass = "text-blue-600 hover:underline";
+export const linkClass = `${styles.touchLink} text-blue-600 hover:underline`;
 
 export const ACTIONS: Record<string, string> = {
   draft_submitted: "Utkast sendt inn",
@@ -42,6 +43,7 @@ export const ACTIONS: Record<string, string> = {
   agent_profile_published: "Profilen godkjent",
   agent_profile_revoked: "Avpublisert",
   agent_profile_access_revoked: "Tilgang fjernet",
+  grant_lapsed: "Tilgang falt bort",
   metadata_updated: "Etiketter endret",
   // From before v1alpha1, still in the history of older profiles.
   agent_profile_drafted: "Utkast opprettet",
@@ -165,7 +167,7 @@ export function EmptyTeam({ team }: { team: string }) {
 }
 
 /** After register or edit: the version waits for team copilot unless it gives no more access. */
-export function SubmittedAlert({ server }: { server: MCPServer }) {
+export function SubmittedAlert({ server, environment }: { server: MCPServer; environment?: string }) {
   const path = server.status.route?.path ?? `/mcp/${server.metadata.namespace}/${server.metadata.name}`;
   if (!server.status.pending)
     return (
@@ -174,8 +176,8 @@ export function SubmittedAlert({ server }: { server: MCPServer }) {
           Endringen er publisert
         </Heading>
         <BodyLong>
-          Versjon {server.status.publishedGeneration} gjelder nå på <code>{path}</code>. Endringen ga ikke mer tilgang,
-          så team copilot trengte ikke å godkjenne den.
+          Versjon {server.status.publishedGeneration} gjelder nå på <code>{path}</code>.{" "}
+          {environment !== "dev-gcp" && "Endringen ga ikke mer tilgang, så team copilot trengte ikke å godkjenne den."}
         </BodyLong>
       </Alert>
     );
@@ -403,7 +405,7 @@ export function Historikk({ events }: { events: AuditEvent[] }) {
                 <Table.Row key={i}>
                   <Table.DataCell>{date(e.at)}</Table.DataCell>
                   <Table.DataCell>{ACTIONS[e.action] ?? e.action}</Table.DataCell>
-                  <Table.DataCell>{e.actor.name}</Table.DataCell>
+                  <Table.DataCell>{actorName(e.actor)}</Table.DataCell>
                   <Table.DataCell>{e.generation ?? "–"}</Table.DataCell>
                 </Table.Row>
               ))}
@@ -550,10 +552,15 @@ export function ConfirmForm({
           {confirm}
         </Button>
       </VStack>
-      <Modal open={open} onClose={() => setOpen(false)} header={{ heading }} width="small">
+      <Modal
+        open={open}
+        onClose={() => setOpen(false)}
+        header={{ heading }}
+        width={typeof question === "string" ? "small" : "medium"}
+      >
         <Modal.Body>
           <VStack gap="space-16">
-            <BodyLong>{question}</BodyLong>
+            {typeof question === "string" ? <BodyLong>{question}</BodyLong> : question}
             {fields?.(id)}
           </VStack>
         </Modal.Body>

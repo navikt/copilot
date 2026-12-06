@@ -13,4 +13,11 @@ describe("Fleet: vanlige spørsmål", () => {
       "https://ki-utvikling.ekstern.dev.nav.no/fleet"
     );
   });
+
+  it("limits the gateway login step to servers with a route", () => {
+    render(<FleetFaqPage />);
+    expect(
+      screen.getByText("Hvis serveren har en rute i fleet-gateway, logger brukeren inn der første gang.")
+    ).toBeInTheDocument();
+  });
 });

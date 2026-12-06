@@ -1,0 +1,27 @@
+Jeg leser `utkast.md` og reglene for norsk tekst og klarspråk før jeg språkvasker og korter ned teksten.
+
+ MD Read utkast.md 11 lines read
+
+ MD Read .github/instructions/norwegian-text.instructions.md 56 lines read
+
+ / Search "**/*klarsprak*" No matches found
+
+ ✗ skill(klarsprak)
+   Skill not found: klarsprak
+
+ ● List directory .github 2 files found
+
+Jeg språkvasker `utkast.md`, retter nynorskformer og KI-markører til klart bokmål, og korter teksten ned til under 90 ord.
+
+ MD Edit utkast.md +4 -6
+
+ MD Read utkast.md 9 lines read
+
+`utkast.md` er språkvasket og kortet ned fra 119 til 80 ord:
+
+- **Det viktigste først:** Lansering fra mandag står først.
+- **Konsekvent bokmål:** Rettet nynorskformer (`ikkje` → `ikke`, `sjølv` → `selv`, `berre` → `bare`, `mykje` → `mye`, `tilgjengeleg` → `tilgjengelig`).
+- **Norsk fagterm:** Endret `AI-agent` til `KI-agent` og beholdt `pull requesten`.
+- **Kuttet KI-markører og fyllord:** Fjernet «I en tid der AI endrer alt», «banebrytende», «sømløs opplevelse», «spiller en avgjørende rolle», «Det er viktig å påpeke at» og «Avslutningsvis vil vi si at fremtiden ser lys ut».
+- **Aktiv form og direkte tiltale:** Skrev om passiv («slås av», «tas imot») og «utvikleren» til «du».
+

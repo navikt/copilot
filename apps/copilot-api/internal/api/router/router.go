@@ -11,6 +11,8 @@ import (
 	"github.com/navikt/copilot/apps/copilot-api/internal/auth"
 	"github.com/navikt/copilot/apps/copilot-api/internal/budget"
 	"github.com/navikt/copilot/apps/copilot-api/internal/config"
+	"github.com/navikt/copilot/apps/copilot-api/internal/feedback"
+	"github.com/navikt/copilot/apps/copilot-api/internal/problem"
 	"github.com/navikt/copilot/apps/copilot-api/internal/profile"
 )
 
@@ -19,7 +21,7 @@ import (
 // requireResolvedIdentity) — this is defense-in-depth on top of each
 // handler's own requireOwnership/GetResolvedIdentity call, ensuring a future
 // per-user route can't accidentally ship without an ownership check.
-func API(config *config.Config, bqHandlers *copilot.Handlers, adminHandlers *admin.Handlers, ghHandlers *copilot.GitHubHandlers, budgetHandlers *budget.BudgetHandlers, identityChain *auth.IdentityResolverChain, raise *budget.BudgetRaiseHandlers) http.Handler {
+func API(config *config.Config, bqHandlers *copilot.Handlers, adminHandlers *admin.Handlers, ghHandlers *copilot.GitHubHandlers, budgetHandlers *budget.BudgetHandlers, identityChain *auth.IdentityResolverChain, raise *budget.BudgetRaiseHandlers, fb *feedback.Handlers) http.Handler {
 	mux := http.NewServeMux()
 
 	bqStub := httpx.ServiceUnavailableHandler("BigQuery is not configured for this environment")
@@ -77,7 +79,6 @@ func API(config *config.Config, bqHandlers *copilot.Handlers, adminHandlers *adm
 	mux.HandleFunc("GET /api/v1/copilot/usage/user/{username}/weekly", bq(perUser(httpx.NilSafe(bqHandlers, func(h *copilot.Handlers) http.HandlerFunc { return h.HandleUserWeeklyTrends }))))
 	mux.HandleFunc("GET /api/v1/copilot/usage/user/{username}/daily-credits", bq(perUser(httpx.NilSafe(bqHandlers, func(h *copilot.Handlers) http.HandlerFunc { return h.HandleUserDailyCredits }))))
 	mux.HandleFunc("GET /api/v1/copilot/usage/trends", bq(httpx.NilSafe(bqHandlers, func(h *copilot.Handlers) http.HandlerFunc { return h.HandleMonthlyTrends })))
-	mux.HandleFunc("GET /api/v1/copilot/billing/monthly", bq(httpx.NilSafe(bqHandlers, func(h *copilot.Handlers) http.HandlerFunc { return h.HandleMonthlyBillingUsage })))
 	mux.HandleFunc("GET /api/v1/copilot/billing/model-daily", bq(httpx.NilSafe(bqHandlers, func(h *copilot.Handlers) http.HandlerFunc { return h.HandleBillingModelDaily })))
 	mux.HandleFunc("GET /api/v1/copilot/billing/model-forecast", bq(httpx.NilSafe(bqHandlers, func(h *copilot.Handlers) http.HandlerFunc { return h.HandleBillingModelForecast })))
 	mux.HandleFunc("GET /api/v1/copilot/billing/monthly-trend", bq(httpx.NilSafe(bqHandlers, func(h *copilot.Handlers) http.HandlerFunc { return h.HandleBillingMonthlyTrend })))
@@ -100,6 +101,14 @@ func API(config *config.Config, bqHandlers *copilot.Handlers, adminHandlers *adm
 		h := adminBQ(httpx.NilSafe(adminHandlers, r.handler))
 		adminMux.HandleFunc("GET "+r.path, h)
 	}
+	// Budget raises (PRD #3254): Postgres only, so not behind adminBQ.
+	for _, r := range budget.AdminRoutes(raise, perUser) {
+		adminMux.HandleFunc("GET "+r.Path, r.Handler)
+	}
+	// Anonymous page/tip feedback (issue #3412): Postgres only, so not behind adminBQ.
+	for _, r := range feedback.AdminRoutes(fb) {
+		adminMux.HandleFunc("GET "+r.Path, r.Handler)
+	}
 	mux.Handle("/api/v1/admin/", auth.RequireAdmin(adminMux))
 
 	// GitHub API endpoints
@@ -117,9 +126,22 @@ func API(config *config.Config, bqHandlers *copilot.Handlers, adminHandlers *adm
 	// Own 503 when Postgres or the write token is missing, so the rest of the API is unaffected.
 	budget.RegisterRaiseRoutes(mux, raise, perUser)
 	profile.RegisterRoutes(mux, raise.Profile(), perUser)
-	mux.HandleFunc("GET /api/v1/copilot/budget/global", budgetAPI(httpx.NilSafe(budgetHandlers, func(h *budget.BudgetHandlers) http.HandlerFunc { return h.HandleGetGlobalBudget })))
+	feedback.RegisterRoutes(mux, fb)
+	globalBudget := httpx.NilSafe(budgetHandlers, func(h *budget.BudgetHandlers) http.HandlerFunc { return h.HandleGetGlobalBudget })
+	mux.HandleFunc("GET /api/v1/copilot/budget/global", requireMyCopilotDelegatedToken(config.MyCopilotClientID, budgetAPI(globalBudget)))
 
 	return mux
+}
+
+func requireMyCopilotDelegatedToken(clientID string, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		user, _ := auth.UserFromContext(r.Context())
+		if clientID == "" || user == nil || !user.HasValidatedDelegatedToken() || user.AZP != clientID {
+			problem.Respond(w, "forbidden", "A delegated my-copilot token is required", http.StatusForbidden)
+			return
+		}
+		next(w, r)
+	}
 }
 
 type adminRoute struct {
@@ -131,10 +153,12 @@ type adminRoute struct {
 // behind a single requireAdmin.
 func adminRoutes() []adminRoute {
 	return []adminRoute{
+		{"/api/v1/admin/seats/inactive", func(h *admin.Handlers) http.HandlerFunc { return h.HandleInactiveSeats }},
 		{"/api/v1/admin/billing/monthly", func(h *admin.Handlers) http.HandlerFunc { return h.HandleAdminMonthly }},
 		{"/api/v1/admin/billing/active-users", func(h *admin.Handlers) http.HandlerFunc { return h.HandleAdminActiveUsers }},
 		{"/api/v1/admin/billing/high-consumers", func(h *admin.Handlers) http.HandlerFunc { return h.HandleAdminHighConsumers }},
 		{"/api/v1/admin/billing/budget-days", func(h *admin.Handlers) http.HandlerFunc { return h.HandleAdminBudgetDays }},
+		{"/api/v1/admin/billing/budget-pressure", func(h *admin.Handlers) http.HandlerFunc { return h.HandleAdminBudgetPressure }},
 		{"/api/v1/admin/billing/anomalies", func(h *admin.Handlers) http.HandlerFunc { return h.HandleCostAnomalies }},
 		{"/api/v1/admin/billing/cost-forecast", func(h *admin.Handlers) http.HandlerFunc { return h.HandleCostForecast }},
 		{"/api/v1/admin/billing/model-users", func(h *admin.Handlers) http.HandlerFunc { return h.HandleModelFamilyUsers }},

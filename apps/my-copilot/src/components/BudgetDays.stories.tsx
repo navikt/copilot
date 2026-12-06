@@ -29,6 +29,7 @@ const days = [...month("2026-09", 30, 0.9), ...month("2026-10", 12, 0.8)];
 const meta: Meta<typeof BudgetDaysView> = {
   title: "Kostnad/BudgetDaysView",
   component: BudgetDaysView,
+  parameters: { nextjs: { appDirectory: true } },
   decorators: [
     (Story) => (
       <Box padding="space-16" style={{ maxWidth: 960 }}>

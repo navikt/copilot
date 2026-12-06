@@ -1,7 +1,6 @@
 import { BooksIcon, PersonGroupIcon, TestFlaskIcon } from "@navikt/aksel-icons";
 
-// Norwegian copy for the gateway servers in apps/mcp-registry/allowlist.json.
-// fleet-gateway.test.tsx fails if a server here is missing from the registry or the prod routes.
+// Norwegian copy for the servers featured in the gateway pilot.
 export const PILOT_SERVERS = [
   {
     title: "Felles kodeverk",

@@ -26,3 +26,13 @@ func TestCommittedManifestMatchesLegacyAdapter(t *testing.T) {
 			"(update legacy.go and the committed manifest together)", ManifestPath, committed, want)
 	}
 }
+
+// TestCommittedRepoConformsToContract validates this repo's working tree
+// against the agentpakke contract so removing a layout directory (like prompts/
+// in #3094) or breaking .nav-pilot/agentpakke.json fails `go test` and CI.
+func TestCommittedRepoConformsToContract(t *testing.T) {
+	repoRoot := filepath.Join("..", "..", "..", "..")
+	for _, err := range ValidateSource(repoRoot) {
+		t.Error(err)
+	}
+}

@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,6 +29,12 @@ const (
 	apisPrefix      = "/apis/" + apiGroupVersion
 )
 
+type apisRequestKey struct{}
+
+type apisRequest struct {
+	environment, correlationID string
+}
+
 // Actor is who did something. Name is the NAVident for a User. The Entra
 // oid is stored but never part of an Actor.
 type Actor struct {
@@ -35,6 +43,8 @@ type Actor struct {
 	Kind     string `json:"kind,omitempty"`
 	Name     string `json:"name"`
 	ClientID string `json:"clientID,omitempty"`
+	// DisplayName is the person's name from person_names, empty when unknown.
+	DisplayName string `json:"displayName,omitempty"`
 }
 
 // ObjectMeta is the metadata every resource carries. On POST and PUT the
@@ -126,6 +136,14 @@ func writeStatus(w http.ResponseWriter, r *http.Request, kind string, err error)
 			se = stErr(http.StatusServiceUnavailable, ReasonServiceUnavailable, "database or team lookup unavailable")
 		}
 	}
+	// A rejected write is otherwise invisible: my-copilot shows a message, nothing is logged (#3340). No caller identity.
+	// Only 409 and 422: they come after the caller passed authentication and the team check.
+	if r.Method != http.MethodGet && r.Method != http.MethodHead && (se.code == http.StatusConflict || se.code == http.StatusUnprocessableEntity) {
+		clean := strings.NewReplacer("\n", " ", "\r", " ")
+		request, _ := r.Context().Value(apisRequestKey{}).(apisRequest)
+		slog.Info("v1alpha1 write rejected", "method", r.Method, "code", se.code, "reason", se.reason, "kind", kind,
+			"namespace", clean.Replace(r.PathValue("namespace")), "name", clean.Replace(r.PathValue("name")), "correlationId", request.correlationID)
+	}
 	if se.code == http.StatusUnauthorized {
 		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
 	}
@@ -193,13 +211,18 @@ func (s *server) apis(a *auth.Authz, adminClientID string, teams auth.TeamDirect
 // through, with caller.ClientID set and no team lookup.
 func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDirectory, kind string, delegated bool, h apisHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if ns, name := r.PathValue("namespace"), r.PathValue("name"); (ns != "" && !dnsLabelRegex.MatchString(ns)) || (name != "" && !dnsLabelRegex.MatchString(name)) {
-			writeStatus(w, r, kind, stErr(http.StatusBadRequest, ReasonBadRequest, "namespace and name must be lowercase DNS labels"))
-			return
+		// Always server-made: a caller-supplied value could carry personal data into audit and logs.
+		var id [16]byte
+		_, _ = rand.Read(id[:])
+		request := apisRequest{correlationID: hex.EncodeToString(id[:])}
+		if s.cluster == "dev-gcp" || s.cluster == "prod-gcp" {
+			request.environment = s.cluster
 		}
+		w.Header().Set("X-Correlation-ID", request.correlationID)
+		r = r.WithContext(context.WithValue(r.Context(), apisRequestKey{}, request))
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
-		ident, email, oid, azp, err := a.Orderer(ctx, r.Header.Get("Authorization"), adminClientID, delegated)
+		ident, email, oid, azp, displayName, err := a.Orderer(ctx, r.Header.Get("Authorization"), adminClientID, delegated)
 		if errors.Is(err, auth.ErrUnauthorized) {
 			writeStatus(w, r, kind, stErr(http.StatusUnauthorized, ReasonPersonTokenRequired, "a person's token with NAVident and oid is required"))
 			return
@@ -208,8 +231,18 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 			writeStatus(w, r, kind, err)
 			return
 		}
+		if a.IsExtraAdmin(adminClientID, azp) {
+			if err = s.checkProdCaller(r, oid); err != nil {
+				writeStatus(w, r, kind, err)
+				return
+			}
+		}
+		if ns, name := r.PathValue("namespace"), r.PathValue("name"); (ns != "" && !dnsLabelRegex.MatchString(ns)) || (name != "" && !dnsLabelRegex.MatchString(name)) {
+			writeStatus(w, r, kind, stErr(http.StatusBadRequest, ReasonBadRequest, "namespace and name must be lowercase DNS labels"))
+			return
+		}
 		c := caller{Ident: ident, Oid: oid, Azp: azp}
-		if azp != adminClientID {
+		if !a.IsAdmin(adminClientID, azp) {
 			c.ClientID = azp
 		} else if c.Teams, err = teams.Teams(ctx, email); err != nil {
 			writeStatus(w, r, kind, fmt.Errorf("team lookup: %w", err))
@@ -222,6 +255,12 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 		if db == nil {
 			writeStatus(w, r, kind, errDBUnavailable)
 			return
+		}
+		if r.Method != http.MethodGet && displayName != "" {
+			// A missing name only costs the UI a fallback to the ident; never block the write.
+			if err := db.rememberName(ctx, ident, displayName); err != nil {
+				slog.WarnContext(ctx, "store display name failed", "error", err)
+			}
 		}
 		writeStatus(w, r, kind, h(w, r.WithContext(ctx), c, db))
 	}
@@ -250,20 +289,20 @@ func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID str
 		{"POST " + ns + "mcpservers/{name}/approval", "mcpservers", s.approveServer},
 		{"POST " + ns + "mcpservers/{name}/revocation", "mcpservers", s.revokeServer},
 		{"POST " + ns + "mcpservers/{name}/rollback", "mcpservers", s.rollbackServer},
-		{"GET " + ns + "mcpservers/{name}/history", "mcpservers", historyOf("MCPServer", serverActions)},
+		{"GET " + ns + "mcpservers/{name}/history", "mcpservers", historyOf("MCPServer", serverActions, s.teamReader)},
 		{"GET " + apisPrefix + "/mcpservercatalogentries", "mcpservercatalogentries", listCatalog},
 		{"GET " + ns + "mcpservercatalogentries", "mcpservercatalogentries", listCatalog},
 		{"GET " + ns + "mcpservercatalogentries/{name}", "mcpservercatalogentries", getCatalogEntry},
 		{"GET " + apisPrefix + "/agentprofiles", "agentprofiles", listAwaitingProfiles},
-		{"GET " + ns + "agentprofiles", "agentprofiles", listProfilesNS},
+		{"GET " + ns + "agentprofiles", "agentprofiles", s.listProfilesNS},
 		{"POST " + ns + "agentprofiles", "agentprofiles", s.createProfile},
-		{"GET " + ns + "agentprofiles/{name}", "agentprofiles", getProfile},
+		{"GET " + ns + "agentprofiles/{name}", "agentprofiles", s.getProfile},
 		{"PUT " + ns + "agentprofiles/{name}", "agentprofiles", s.putProfile},
 		{"DELETE " + ns + "agentprofiles/{name}", "agentprofiles", methodNotAllowed},
-		{"GET " + ns + "agentprofiles/{name}/generations/{n}", "agentprofiles", getProfileGeneration},
+		{"GET " + ns + "agentprofiles/{name}/generations/{n}", "agentprofiles", s.getProfileGeneration},
 		{"POST " + ns + "agentprofiles/{name}/approval", "agentprofiles", approveProfile},
 		{"POST " + ns + "agentprofiles/{name}/revocation", "agentprofiles", s.revokeProfile},
-		{"GET " + ns + "agentprofiles/{name}/history", "agentprofiles", historyOf("AgentProfile", agentActionsV1)},
+		{"GET " + ns + "agentprofiles/{name}/history", "agentprofiles", historyOf("AgentProfile", agentActionsV1, s.teamReader)},
 	}
 	for _, rt := range routes {
 		mux.HandleFunc(rt.pattern, s.apis(a, adminClientID, teams, rt.kind, rt.h))
@@ -336,7 +375,7 @@ type resourceIn[S any] struct {
 func decodeResource[S any](w http.ResponseWriter, r *http.Request, kind, ns, name string) (resourceIn[S], error) {
 	var in resourceIn[S]
 	if err := decodeBody(w, r, &in); err != nil {
-		return in, stErr(http.StatusBadRequest, ReasonBadRequest, "%v", err)
+		return in, err
 	}
 	switch {
 	case in.APIVersion != apiGroupVersion || in.Kind != kind:
@@ -431,11 +470,12 @@ type AuditEvent struct {
 
 var agentActionsV1 = []string{"agent_profile_submitted", "agent_profile_access_granted", "agent_profile_published", "agent_profile_revoked", "agent_profile_access_revoked", "metadata_updated", "approval_expired"}
 
-// historyOf serves the audit trail to members of the owner team only.
-func historyOf(kind string, legacyActions []string) apisHandler {
+// historyOf serves the audit trail to whoever may read the resource: for an
+// MCPServer also the platform team, which approves it.
+func historyOf(kind string, legacyActions []string, reader func(caller, string) error) apisHandler {
 	return func(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
 		ns, name := r.PathValue("namespace"), r.PathValue("name")
-		if err := memberOf(c, ns); err != nil {
+		if err := reader(c, ns); err != nil {
 			return err
 		}
 		limit := 500

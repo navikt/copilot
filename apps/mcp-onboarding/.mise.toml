@@ -71,10 +71,6 @@ depends = ["fmt", "vet", "staticcheck", "lint", "test:short", "generate:check"]
 description = "Run all checks, build, test and docker build"
 depends = ["check", "generate", "build", "test", "docker:build"]
 
-[tasks.validate]
-description = "Validate allowlist.json by starting server"
-run = "bash hack/validate.sh"
-
 [tasks.dev]
 description = "Run with development settings (DEBUG log level)"
 env = { LOG_LEVEL = "DEBUG", LOGGED_ENDPOINTS = "/,/health,/ready,/v0.1/servers" }

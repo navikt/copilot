@@ -50,6 +50,8 @@ type Config struct {
 
 // User represents an authenticated user from Azure AD token
 type User struct {
+	Sub               string   `json:"sub,omitempty"`
+	OID               string   `json:"oid,omitempty"`
 	Email             string   `json:"email"`
 	Name              string   `json:"name"`
 	NAVident          string   `json:"navident"`
@@ -60,6 +62,12 @@ type User struct {
 	// access_as_application there. Both are empty on a user (OBO) token.
 	Idtyp string   `json:"idtyp,omitempty"`
 	Roles []string `json:"roles,omitempty"`
+
+	validatedDelegatedToken bool
+}
+
+func (u *User) HasValidatedDelegatedToken() bool {
+	return u.validatedDelegatedToken
 }
 
 // IsAppToken reports whether the token is an app's own (M2M), not a user's:
@@ -319,7 +327,10 @@ func (v *TokenValidator) validate(tokenString string) (*User, error) {
 		return nil, fmt.Errorf("unauthorized client: %s", azp)
 	}
 
-	return userFromClaims(azp, claims), nil
+	user := userFromClaims(azp, claims)
+	user.validatedDelegatedToken = strings.TrimSpace(getStringClaim(claims, "scp")) != "" &&
+		(user.Idtyp == "" || user.Idtyp == "user") && !slices.Contains(user.Roles, "access_as_application")
+	return user, nil
 }
 
 // userFromClaims maps a validated token's claims to a User.
@@ -331,6 +342,8 @@ func userFromClaims(azp string, claims jwt.MapClaims) *User {
 	}
 
 	user := &User{
+		Sub:               getStringClaim(claims, "sub"),
+		OID:               getStringClaim(claims, "oid"),
 		AZP:               azp,
 		PreferredUsername: getStringClaim(claims, "preferred_username"),
 		Email:             email,
@@ -418,6 +431,8 @@ func Middleware(config Config) func(http.Handler) http.Handler {
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				// Mock user for development
 				ctx := context.WithValue(r.Context(), UserContextKey, &User{
+					Sub:               "dev-sub",
+					OID:               "dev-oid",
 					Email:             devEmail,
 					Name:              "Developer User",
 					NAVident:          "DEV001",
@@ -479,6 +494,23 @@ func BearerAuth(validate func(string) (*User, error), surveyClientIDs []string) 
 
 			ctx := context.WithValue(r.Context(), UserContextKey, user)
 			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
+}
+
+// Optional runs authMiddleware whenever the Authorization header is present
+// (even if empty). Only requests without an Authorization header proceed
+// anonymously; empty or invalid headers fail closed with 401. Use only on
+// explicitly public-or-logged-in routes (POST /api/v1/feedback).
+func Optional(authMiddleware func(http.Handler) http.Handler) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		authed := authMiddleware(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if len(r.Header.Values("Authorization")) == 0 {
+				next.ServeHTTP(w, r)
+				return
+			}
+			authed.ServeHTTP(w, r)
 		})
 	}
 }

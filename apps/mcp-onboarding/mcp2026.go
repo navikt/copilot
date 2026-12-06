@@ -20,9 +20,6 @@ const (
 	mcpDiscoverTTLMilliseconds = mcpkit.DiscoverTTLMilliseconds
 )
 
-// Initialize-era revisions; mcpkit keeps its list unexported. Must match it.
-var mcpLegacyVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"}
-
 type (
 	mcpRPCError = mcpkit.WireError
 	mcpEnvelope = mcpkit.Envelope

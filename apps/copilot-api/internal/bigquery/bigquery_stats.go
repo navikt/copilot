@@ -35,6 +35,7 @@ type UserMetricsSummary struct {
 	ChatEditRequests    int64               `bigquery:"chat_edit_requests" json:"chat_edit_requests"`
 	ChatPlanRequests    int64               `bigquery:"chat_plan_requests" json:"chat_plan_requests"`
 	ChatCustomRequests  int64               `bigquery:"chat_custom_requests" json:"chat_custom_requests"`
+	ChatModeDataKnown   bool                `bigquery:"chat_mode_data_known" json:"chat_mode_data_known"`
 	CLITotalRequests    int64               `bigquery:"cli_total_requests" json:"cli_total_requests"`
 	CLIPrompts          int64               `bigquery:"cli_prompts" json:"cli_prompts"`
 	CLISessions         int64               `bigquery:"cli_sessions" json:"cli_sessions"`
@@ -59,16 +60,6 @@ type MonthlyTrend struct {
 	AgentUsers      int64  `bigquery:"agent_users" json:"agent_users"`
 	ChatUsers       int64  `bigquery:"chat_users" json:"chat_users"`
 	CLIUsers        int64  `bigquery:"cli_users" json:"cli_users"`
-}
-
-type MonthlyBillingUsage struct {
-	Month         string  `bigquery:"month" json:"month"`
-	Model         string  `bigquery:"model" json:"model"`
-	SKU           string  `bigquery:"sku" json:"sku"`
-	GrossRequests int64   `bigquery:"gross_requests" json:"gross_requests"`
-	NetRequests   int64   `bigquery:"net_requests" json:"net_requests"`
-	GrossAmount   float64 `bigquery:"gross_amount" json:"gross_amount"`
-	NetAmount     float64 `bigquery:"net_amount" json:"net_amount"`
 }
 
 type BillingMonthlyTrend struct {
@@ -141,6 +132,21 @@ type AdoptionCohortDay struct {
 }
 
 func (bq *BigQueryClient) GetUserMetrics(ctx context.Context, userLogin string, days int) (*UserMetricsSummary, error) {
+	it, err := bq.userMetricsQuery(userLogin, days).Read(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("execute query: %w", err)
+	}
+	summaryPtr, err := ReadSingleRow[UserMetricsSummary](it)
+	if err != nil {
+		return nil, err
+	}
+	if summaryPtr == nil || summaryPtr.DaysInPeriod == 0 {
+		return nil, nil
+	}
+	return summaryPtr, nil
+}
+
+func (bq *BigQueryClient) userMetricsQuery(userLogin string, days int) *bigquery.Query {
 	metricsRef := bq.tableRef(bq.metricsDataset, "user_metrics")
 	teamsRef := bq.tableRef(bq.metricsDataset, "user_teams")
 	queryStr := fmt.Sprintf(`
@@ -157,11 +163,7 @@ func (bq *BigQueryClient) GetUserMetrics(ctx context.Context, userLogin string, 
           SAFE_CAST(JSON_VALUE(raw_record, '$.used_chat') AS BOOL) AS used_chat,
           SAFE_CAST(JSON_VALUE(raw_record, '$.used_cli') AS BOOL) AS used_cli,
           SAFE_CAST(JSON_VALUE(raw_record, '$.used_copilot_code_review_active') AS BOOL) AS used_code_review,
-          SAFE_CAST(JSON_VALUE(raw_record, '$.chat_panel_agent_mode') AS INT64) AS chat_agent_mode,
-          SAFE_CAST(JSON_VALUE(raw_record, '$.chat_panel_ask_mode') AS INT64) AS chat_ask_mode,
-          SAFE_CAST(JSON_VALUE(raw_record, '$.chat_panel_edit_mode') AS INT64) AS chat_edit_mode,
-          SAFE_CAST(JSON_VALUE(raw_record, '$.chat_panel_plan_mode') AS INT64) AS chat_plan_mode,
-          SAFE_CAST(JSON_VALUE(raw_record, '$.chat_panel_custom_mode') AS INT64) AS chat_custom_mode,
+          JSON_QUERY_ARRAY(raw_record, '$.totals_by_feature') AS features,
           SAFE_CAST(JSON_VALUE(raw_record, '$.totals_by_cli.request_count') AS INT64) AS cli_requests,
           SAFE_CAST(JSON_VALUE(raw_record, '$.totals_by_cli.prompt_count') AS INT64) AS cli_prompts,
           SAFE_CAST(JSON_VALUE(raw_record, '$.totals_by_cli.session_count') AS INT64) AS cli_sessions,
@@ -169,9 +171,35 @@ func (bq *BigQueryClient) GetUserMetrics(ctx context.Context, userLogin string, 
           SAFE_CAST(JSON_VALUE(raw_record, '$.totals_by_cli.token_usage.output_tokens_sum') AS INT64) AS cli_output_tokens,
           raw_record
         FROM %s
-        WHERE day >= DATE_SUB(CURRENT_DATE(), INTERVAL @days DAY)
+        WHERE day BETWEEN DATE_SUB(CURRENT_DATE(), INTERVAL (@days - 1) DAY) AND CURRENT_DATE()
           AND scope = 'enterprise'
           AND LOWER(JSON_VALUE(raw_record, '$.user_login')) = LOWER(@userLogin)
+      ),
+      chat_features AS (
+        SELECT
+          JSON_VALUE(item, '$.feature') AS feature,
+          SAFE_CAST(JSON_VALUE(item, '$.user_initiated_interaction_count') AS INT64) AS interactions,
+          features IS NULL AS breakdown_missing,
+          feature_offset IS NOT NULL AS feature_reported
+        FROM user_activity
+        LEFT JOIN UNNEST(features) AS item WITH OFFSET AS feature_offset ON TRUE
+      ),
+      chat_agg AS (
+        SELECT
+          COALESCE(SUM(IF(feature = 'chat_panel_agent_mode', interactions, 0)), 0) AS chat_agent_requests,
+          COALESCE(SUM(IF(feature = 'chat_panel_ask_mode', interactions, 0)), 0) AS chat_ask_requests,
+          COALESCE(SUM(IF(feature = 'chat_panel_edit_mode', interactions, 0)), 0) AS chat_edit_requests,
+          COALESCE(SUM(IF(feature = 'chat_panel_plan_mode', interactions, 0)), 0) AS chat_plan_requests,
+          COALESCE(SUM(IF(feature = 'chat_panel_custom_mode', interactions, 0)), 0) AS chat_custom_requests,
+          -- Reports omit unused modes. Missing breakdowns or uncounted modes make the share unknown.
+          COUNTIF(breakdown_missing OR (feature_reported AND feature IS NULL) OR (
+            STARTS_WITH(feature, 'chat_panel_') AND ENDS_WITH(feature, '_mode')
+            AND (interactions IS NULL OR interactions < 0 OR feature NOT IN (
+              'chat_panel_agent_mode', 'chat_panel_ask_mode', 'chat_panel_edit_mode',
+              'chat_panel_plan_mode', 'chat_panel_custom_mode'
+            ))
+          )) = 0 AS chat_mode_data_known
+        FROM chat_features
       ),
       user_team_list AS (
         SELECT DISTINCT JSON_VALUE(raw_record, '$.slug') AS team_slug
@@ -202,64 +230,61 @@ func (bq *BigQueryClient) GetUserMetrics(ctx context.Context, userLogin string, 
       team_agg AS (
         SELECT ARRAY_AGG(team_slug) AS teams
         FROM user_team_list
+      ),
+      usage_agg AS (
+        SELECT
+          @userLogin AS user_login,
+          COALESCE(SUM(ua.generations), 0) AS total_generations,
+          COALESCE(SUM(ua.acceptances), 0) AS total_acceptances,
+          COALESCE(SUM(ua.interactions), 0) AS total_interactions,
+          COALESCE(SUM(ua.lines_suggested), 0) AS total_lines_suggested,
+          COALESCE(SUM(ua.lines_accepted), 0) AS total_lines_accepted,
+          COALESCE(SUM(ua.lines_deleted), 0) AS total_lines_deleted,
+          COUNTIF(COALESCE(ua.acceptances, 0) + COALESCE(ua.interactions, 0) > 0) AS active_days,
+          COUNT(*) AS days_in_period,
+          COUNTIF(ua.used_agent) AS days_used_agent,
+          COUNTIF(ua.used_chat) AS days_used_chat,
+          COUNTIF(ua.used_cli) AS days_used_cli,
+          COUNTIF(ua.used_code_review) AS days_used_code_review,
+          COALESCE(SUM(ua.cli_requests), 0) AS cli_total_requests,
+          COALESCE(SUM(ua.cli_prompts), 0) AS cli_prompts,
+          COALESCE(SUM(ua.cli_sessions), 0) AS cli_sessions,
+          COALESCE(SUM(ua.cli_prompt_tokens), 0) AS cli_prompt_tokens,
+          COALESCE(SUM(ua.cli_output_tokens), 0) AS cli_output_tokens,
+          ANY_VALUE(ma.top_models) AS top_models,
+          ANY_VALUE(ta.teams) AS teams
+        FROM user_activity ua
+        CROSS JOIN model_agg ma
+        CROSS JOIN team_agg ta
       )
-      SELECT
-        @userLogin AS user_login,
-        COALESCE(SUM(ua.generations), 0) AS total_generations,
-        COALESCE(SUM(ua.acceptances), 0) AS total_acceptances,
-        COALESCE(SUM(ua.interactions), 0) AS total_interactions,
-        COALESCE(SUM(ua.lines_suggested), 0) AS total_lines_suggested,
-        COALESCE(SUM(ua.lines_accepted), 0) AS total_lines_accepted,
-        COALESCE(SUM(ua.lines_deleted), 0) AS total_lines_deleted,
-        COUNTIF(COALESCE(ua.acceptances, 0) + COALESCE(ua.interactions, 0) > 0) AS active_days,
-        COUNT(*) AS days_in_period,
-        COUNTIF(ua.used_agent) AS days_used_agent,
-        COUNTIF(ua.used_chat) AS days_used_chat,
-        COUNTIF(ua.used_cli) AS days_used_cli,
-        COUNTIF(ua.used_code_review) AS days_used_code_review,
-        COALESCE(SUM(ua.chat_agent_mode), 0) AS chat_agent_requests,
-        COALESCE(SUM(ua.chat_ask_mode), 0) AS chat_ask_requests,
-        COALESCE(SUM(ua.chat_edit_mode), 0) AS chat_edit_requests,
-        COALESCE(SUM(ua.chat_plan_mode), 0) AS chat_plan_requests,
-        COALESCE(SUM(ua.chat_custom_mode), 0) AS chat_custom_requests,
-        COALESCE(SUM(ua.cli_requests), 0) AS cli_total_requests,
-        COALESCE(SUM(ua.cli_prompts), 0) AS cli_prompts,
-        COALESCE(SUM(ua.cli_sessions), 0) AS cli_sessions,
-        COALESCE(SUM(ua.cli_prompt_tokens), 0) AS cli_prompt_tokens,
-        COALESCE(SUM(ua.cli_output_tokens), 0) AS cli_output_tokens,
-        ANY_VALUE(ma.top_models) AS top_models,
-        ANY_VALUE(ta.teams) AS teams
-      FROM user_activity ua
-      CROSS JOIN model_agg ma
-      CROSS JOIN team_agg ta
+      SELECT * FROM usage_agg CROSS JOIN chat_agg
     `, metricsRef, teamsRef, teamsRef)
 
 	query := bq.client.Query(queryStr)
 	query.Parameters = []bigquery.QueryParameter{{Name: "days", Value: days}, {Name: "userLogin", Value: userLogin}}
-	it, err := query.Read(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("execute query: %w", err)
-	}
-	summaryPtr, err := ReadSingleRow[UserMetricsSummary](it)
-	if err != nil {
-		return nil, err
-	}
-	if summaryPtr == nil || summaryPtr.DaysInPeriod == 0 {
-		return nil, nil
-	}
-	return summaryPtr, nil
+	return query
 }
 
 type DailyCredits struct {
-	Day          string  `bigquery:"day" json:"day"`
-	Credits      float64 `bigquery:"credits" json:"credits"`
-	Generations  int64   `bigquery:"generations" json:"generations"`
-	Acceptances  int64   `bigquery:"acceptances" json:"acceptances"`
-	Interactions int64   `bigquery:"interactions" json:"interactions"`
-	CLIRequests  int64   `bigquery:"cli_requests" json:"cli_requests"`
+	Day               string  `bigquery:"day" json:"day"`
+	Credits           float64 `bigquery:"credits" json:"credits"`
+	Generations       int64   `bigquery:"generations" json:"generations"`
+	Acceptances       int64   `bigquery:"acceptances" json:"acceptances"`
+	Interactions      int64   `bigquery:"interactions" json:"interactions"`
+	CLIRequests       int64   `bigquery:"cli_requests" json:"cli_requests"`
+	Reported          bool    `bigquery:"reported" json:"reported"`
+	ActivityDataKnown bool    `bigquery:"activity_data_known" json:"activity_data_known"`
 }
 
 func (bq *BigQueryClient) GetUserDailyCredits(ctx context.Context, userLogin string, days int) ([]DailyCredits, error) {
+	it, err := bq.userDailyCreditsQuery(userLogin, days).Read(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("execute query: %w", err)
+	}
+	return ReadAllRows[DailyCredits](it)
+}
+
+func (bq *BigQueryClient) userDailyCreditsQuery(userLogin string, days int) *bigquery.Query {
 	metricsRef := bq.tableRef(bq.metricsDataset, "user_metrics")
 	queryStr := fmt.Sprintf(`
       WITH date_spine AS (
@@ -269,13 +294,13 @@ func (bq *BigQueryClient) GetUserDailyCredits(ctx context.Context, userLogin str
       user_data AS (
         SELECT
           day,
-          COALESCE(SAFE_CAST(JSON_VALUE(raw_record, '$.ai_credits_used') AS FLOAT64), 0.0) AS credits,
+          SAFE_CAST(JSON_VALUE(raw_record, '$.ai_credits_used') AS FLOAT64) AS credits,
           COALESCE(SAFE_CAST(JSON_VALUE(raw_record, '$.code_generation_activity_count') AS INT64), 0) AS generations,
           COALESCE(SAFE_CAST(JSON_VALUE(raw_record, '$.code_acceptance_activity_count') AS INT64), 0) AS acceptances,
-          COALESCE(SAFE_CAST(JSON_VALUE(raw_record, '$.user_initiated_interaction_count') AS INT64), 0) AS interactions,
+          SAFE_CAST(JSON_VALUE(raw_record, '$.user_initiated_interaction_count') AS INT64) AS interactions,
           COALESCE(SAFE_CAST(JSON_VALUE(raw_record, '$.totals_by_cli.request_count') AS INT64), 0) AS cli_requests
         FROM %s
-        WHERE day >= DATE_SUB(CURRENT_DATE(), INTERVAL @days DAY)
+        WHERE day BETWEEN DATE_SUB(CURRENT_DATE(), INTERVAL (@days - 1) DAY) AND CURRENT_DATE()
           AND scope = 'enterprise'
           AND LOWER(JSON_VALUE(raw_record, '$.user_login')) = LOWER(@userLogin)
       )
@@ -285,7 +310,9 @@ func (bq *BigQueryClient) GetUserDailyCredits(ctx context.Context, userLogin str
         COALESCE(u.generations, 0) AS generations,
         COALESCE(u.acceptances, 0) AS acceptances,
         COALESCE(u.interactions, 0) AS interactions,
-        COALESCE(u.cli_requests, 0) AS cli_requests
+        COALESCE(u.cli_requests, 0) AS cli_requests,
+        u.day IS NOT NULL AS reported,
+        u.credits IS NOT NULL AND u.interactions IS NOT NULL AS activity_data_known
       FROM date_spine d
       LEFT JOIN user_data u USING (day)
       ORDER BY d.day ASC
@@ -296,11 +323,7 @@ func (bq *BigQueryClient) GetUserDailyCredits(ctx context.Context, userLogin str
 		{Name: "days", Value: days},
 		{Name: "userLogin", Value: userLogin},
 	}
-	it, err := query.Read(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("execute query: %w", err)
-	}
-	return ReadAllRows[DailyCredits](it)
+	return query
 }
 
 func (bq *BigQueryClient) GetMonthlyTrends(ctx context.Context, months int) ([]MonthlyTrend, error) {
@@ -340,33 +363,6 @@ func (bq *BigQueryClient) GetMonthlyTrends(ctx context.Context, months int) ([]M
 		return nil, fmt.Errorf("execute query: %w", err)
 	}
 	return ReadAllRows[MonthlyTrend](it)
-}
-
-func (bq *BigQueryClient) GetMonthlyBillingUsage(ctx context.Context, months int) ([]MonthlyBillingUsage, error) {
-	billingRef := bq.tableRef(bq.metricsDataset, "billing_usage")
-	queryStr := fmt.Sprintf(`
-      SELECT
-        FORMAT_DATE('%%Y-%%m', day) AS month,
-        model,
-        sku,
-        SUM(gross_quantity) AS gross_requests,
-        SUM(net_quantity) AS net_requests,
-        SUM(gross_amount) AS gross_amount,
-        SUM(net_amount) AS net_amount
-      FROM %s
-      WHERE day >= DATE_TRUNC(DATE_SUB(CURRENT_DATE(), INTERVAL @months MONTH), MONTH)
-        AND LOWER(scope_id) = 'nav'
-        AND gross_quantity > 0
-      GROUP BY month, model, sku
-      ORDER BY month, gross_requests DESC
-    `, billingRef)
-	query := bq.client.Query(queryStr)
-	query.Parameters = []bigquery.QueryParameter{{Name: "months", Value: months}}
-	it, err := query.Read(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("execute query: %w", err)
-	}
-	return ReadAllRows[MonthlyBillingUsage](it)
 }
 
 func (bq *BigQueryClient) billingModelDailyQuery(month string) *bigquery.Query {

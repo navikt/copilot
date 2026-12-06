@@ -1,7 +1,22 @@
 import { NextResponse } from "next/server";
 import { getUser, getUserToken } from "@/lib/auth";
-import { fleetApi, requireFleet, type MCPServerSpec } from "@/lib/fleet-control";
-import { MAX_TOOLS, RISKS, TOOL_NAME } from "@/lib/fleet-wizard";
+import { fleetApi, requireFleet, type MCPServerSpec, type RegistryEntry } from "@/lib/fleet-control";
+import {
+  MAX_TOOLS,
+  REGISTRY_REQUIRED,
+  RISKS,
+  TOOL_NAME,
+  gatewayRemote,
+  isGatewayRemote,
+  isRegistryOnly,
+  formEntry,
+  mergeHeld,
+  newLoopback,
+  splitList,
+  validateData,
+  validateRegistry,
+  type WizardState,
+} from "@/lib/fleet-wizard";
 import { isName, isSameOrigin } from "@/lib/fleet-names";
 import { fail, failure } from "@/lib/fleet-errors";
 
@@ -15,8 +30,11 @@ type Body = Record<string, unknown>;
 const str = (b: Body, k: string) => (typeof b[k] === "string" ? (b[k] as string).trim() : "");
 
 /** The wizard's or edit page's spec, or a message when its shape is wrong. Names, levels and sizes only: fleet-control validates the rest. */
-function parseRegisterSpec(v: unknown): MCPServerSpec | string {
-  const bad = "Noe er galt med skjemaet. Last inn siden på nytt.";
+type Parsed = Omit<MCPServerSpec, "registry"> & { registry?: RegistryEntry | null };
+const BAD_FORM = "Noe er galt med skjemaet. Last inn siden på nytt.";
+
+function parseRegisterSpec(v: unknown, ns: string, name: string): Parsed | string {
+  const bad = BAD_FORM;
   if (!v || typeof v !== "object") return bad;
   const s = v as Record<string, unknown>;
   const up = s.upstream as Record<string, unknown> | undefined;
@@ -40,6 +58,8 @@ function parseRegisterSpec(v: unknown): MCPServerSpec | string {
   const docs = s.tools ?? [];
   if (!Array.isArray(docs) || !docs.every((d) => d && typeof d.name === "string" && tools.includes(d.name))) return bad;
   if (s.rosRef !== undefined && typeof s.rosRef !== "string") return bad;
+  const registry = parseRegistry(s.registry, ns, name);
+  if (typeof registry === "string") return registry;
   const readme = typeof s.readme === "string" ? s.readme : "";
   if (new TextEncoder().encode(readme).length > 64 << 10) return "Beskrivelsen kan være høyst 64 KiB.";
   return {
@@ -56,6 +76,89 @@ function parseRegisterSpec(v: unknown): MCPServerSpec | string {
     ...(Object.keys(toolRisk).length && { toolRisk: toolRisk as Record<string, string> }),
     ...(s.rosRef && { rosRef: s.rosRef as string }),
     ...(readme && { readme }),
+    ...(registry !== undefined && { registry }),
+  };
+}
+
+function parseRegistryOnlySpec(v: unknown, ns: string, name: string, held: MCPServerSpec): Parsed | string {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return BAD_FORM;
+  const s = v as Body;
+  if (["upstream", "allowedTools", "tools", "toolRisk", "defaultRisk"].some((key) => key in s))
+    return "En MCP-server uten rute kan ikke ha en app, intern adresse eller verktøy i Fleet.";
+  const registry = parseRegistry(s.registry, ns, name, false, !!held.registry?.remotes?.length);
+  if (typeof registry === "string") return registry;
+  if (!registry) return REGISTRY_REQUIRED;
+  const dataCategory = strOf(s.dataCategory);
+  const readme = strOf(s.readme);
+  const error = Object.values(validateData({ dataCategory, readme }))[0];
+  if (error) return error;
+  return { dataCategory, ...(readme && { readme }), rosRef: held.rosRef, registry };
+}
+
+/** mcp-registry rejects a snapshot with a loopback (http) remote that has no tools, and the form cannot set tools. */
+const LOOPBACK_NEW = "Adresser med http://localhost kan ikke legges til her. Bruk en https-adresse.";
+
+const strOf = (v: unknown) => (typeof v === "string" ? v : "");
+
+/**
+ * The registry entry from the client's fields. Only the fields the form edits are read, and the same rules as the
+ * form apply (validateRegistry); the gateway address is built here, never taken from the client. fleet-control
+ * validates names, URLs and tags again.
+ */
+function parseRegistry(
+  v: unknown,
+  ns: string,
+  name: string,
+  gateway = true,
+  requireRemotes = false
+): RegistryEntry | null | undefined | string {
+  // undefined: the form does not know registry, keep what is held. null or an empty name: remove the entry.
+  if (v === undefined) return undefined;
+  if (v === null) return null;
+  const bad = BAD_FORM;
+  if (typeof v !== "object" || Array.isArray(v)) return bad;
+  const r = v as Record<string, unknown>;
+  if (!gateway && (r.name == null || (typeof r.name === "string" && !r.name.trim()))) return REGISTRY_REQUIRED;
+  if (typeof r.name !== "string") return bad;
+  const repo = r.repository as Record<string, unknown> | undefined;
+  if ((r.remotes !== undefined && !Array.isArray(r.remotes)) || (r.tags !== undefined && !Array.isArray(r.tags)))
+    return bad;
+  const remotes = (r.remotes ?? []) as Record<string, unknown>[];
+  const tags = (r.tags ?? []) as unknown[];
+  if (
+    !remotes.every((x) => x && typeof x === "object" && typeof x.url === "string") ||
+    !tags.every((t) => typeof t === "string")
+  )
+    return bad;
+  const form = {
+    team: ns,
+    name,
+    regName: strOf(r.name),
+    regTitle: strOf(r.title),
+    regDescription: strOf(r.description),
+    websiteUrl: strOf(r.websiteUrl),
+    repoUrl: strOf(repo?.url),
+    tags: tags.join(","),
+    extraRemotes: remotes
+      .map((x) => strOf(x.url))
+      .filter((u) => !gateway || !isGatewayRemote(u))
+      .join("\n"),
+  } as WizardState;
+  const errors = Object.values(validateRegistry(form, !gateway, requireRemotes));
+  if (errors.length) return errors[0];
+  if (!form.regName.trim()) return null;
+  const addresses = gateway
+    ? [gatewayRemote(ns, name), ...(form.extraRemotes ? form.extraRemotes.split("\n") : [])]
+    : splitList(form.extraRemotes, /\n/);
+  return {
+    name: form.regName.trim(),
+    description: form.regDescription.trim(),
+    version: "1.0.0",
+    remotes: addresses.map((url) => ({ type: "streamable-http", url })),
+    ...(form.regTitle.trim() && { title: form.regTitle.trim() }),
+    ...(form.websiteUrl.trim() && { websiteUrl: form.websiteUrl.trim() }),
+    ...(form.repoUrl.trim() && { repository: { url: form.repoUrl.trim(), source: "github" } }),
+    ...(form.tags && { tags: tags.map((t) => (t as string).trim()).filter(Boolean) }),
   };
 }
 
@@ -81,21 +184,30 @@ export async function POST(request: Request) {
     switch (b.action) {
       case "register": {
         // The wizard sends the spec it built (toSpec in fleet-wizard.ts); check its shape before fleet-control does.
-        const spec = parseRegisterSpec(b.spec);
+        const spec = parseRegisterSpec(b.spec, ns, name);
         if (typeof spec === "string") return fail(spec, 400);
-        await fleetApi.createServer(ns, name, spec);
+        if (newLoopback(spec.registry, undefined)) return fail(LOOPBACK_NEW, 400);
+        await fleetApi.createServer(ns, name, { ...spec, registry: spec.registry ?? undefined });
         break;
       }
       case "edit": {
-        // The edit page sends the whole spec (toSpec), checked like the wizard's. registry is not on the page,
-        // so it comes from what fleet-control holds (the pending version, else the published one), never the client.
-        const spec = parseRegisterSpec(b.spec);
-        if (typeof spec === "string") return fail(spec, 400);
         const rv = str(b, "resourceVersion");
-        if (!rv) return fail("Noe er galt med skjemaet. Last inn siden på nytt.", 400);
+        if (!rv) return fail(BAD_FORM, 400);
         const server = await fleetApi.server(ns, name);
-        const registry = (server.status.pending?.spec ?? server.spec)?.registry;
-        await fleetApi.updateServer(ns, name, rv, { ...spec, ...(registry && { registry }) });
+        const heldSpec = server.status.pending?.spec ?? server.spec;
+        const registryOnly = isRegistryOnly(heldSpec);
+        const spec =
+          heldSpec && registryOnly
+            ? parseRegistryOnlySpec(b.spec, ns, name, heldSpec)
+            : parseRegisterSpec(b.spec, ns, name);
+        if (typeof spec === "string") return fail(spec, 400);
+        const held = heldSpec?.registry;
+        if (newLoopback(spec.registry, held)) return fail(LOOPBACK_NEW, 400);
+        const registry =
+          spec.registry === undefined
+            ? held
+            : spec.registry && mergeHeld(held, formEntry(spec.registry, held), registryOnly);
+        await fleetApi.updateServer(ns, name, rv, { ...spec, registry: registry ?? undefined }, server.metadata);
         break;
       }
       case "approve": {

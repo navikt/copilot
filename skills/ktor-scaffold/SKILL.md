@@ -22,6 +22,8 @@ Nav has no standard for database access, DI, test tools or config. Before genera
 
 The files below use Kotliquery, Flyway and Koin. Use that default only for an empty new repo where the team has no preference; otherwise swap in the team's choice (see `instructions/kotlin.instructions.md` for Exposed and Ktor DI examples).
 
+For Kotlin test structure, assertions, Kafka events, database and authentication tests, see [Kotlin testing examples](references/kotlin-testing-examples.md). Use the team's test tools; the libraries in the Gradle example below are options.
+
 The Nais requirements stay fixed: Texas/TokenX, probes, JSON logging without personal data, SIGTERM shutdown, secrets from env and a minimal image.
 
 ## Related Skills
@@ -114,7 +116,8 @@ micrometer-prometheus = { module = "io.micrometer:micrometer-registry-prometheus
 kotest-runner = { module = "io.kotest:kotest-runner-junit5", version.ref = "kotest" }
 kotest-assertions = { module = "io.kotest:kotest-assertions-core", version.ref = "kotest" }
 mockk = { module = "io.mockk:mockk", version.ref = "mockk" }
-testcontainers-postgres = { module = "org.testcontainers:postgresql", version.ref = "testcontainers" }
+testcontainers-postgres = { module = "org.testcontainers:testcontainers-postgresql", version.ref = "testcontainers" }
+testcontainers-junit-jupiter = { module = "org.testcontainers:testcontainers-junit-jupiter", version.ref = "testcontainers" }
 mock-oauth2-server = { module = "no.nav.security:mock-oauth2-server", version.ref = "mockOAuth2" }
 ```
 
@@ -157,6 +160,7 @@ dependencies {
     testImplementation(libs.kotest.assertions)
     testImplementation(libs.mockk)
     testImplementation(libs.testcontainers.postgres)
+    testImplementation(libs.testcontainers.junit.jupiter)
     testImplementation(libs.mock.oauth2.server)
 }
 

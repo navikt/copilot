@@ -14,6 +14,7 @@ export const LEGACY_ANCHORS: Record<string, string> = {
   "/mcp/fleet-gateway#hva-teamet-gjor": "/mcp/tilby-server#steg",
   // «Varsler» on the admin cost page became «Månedsinnsikt».
   "/admin/kostnad#avvik": "/admin/kostnad#maanedsinnsikt",
+  "/admin/verdi#metode": "/admin/verdi#kilde-og-metode",
   // /nav-pilot/agentpakker was split into a how-to and a reference page.
   "/nav-pilot/agentpakker#artefakttyper": "/nav-pilot/agentpakker/referanse#artefakttyper",
   "/nav-pilot/agentpakker#kjorbar-kode": "/nav-pilot/agentpakker/referanse#kjorbar-kode",

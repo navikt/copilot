@@ -99,16 +99,6 @@ description = "Backfill usage metrics only (prod)"
 env = { LOG_LEVEL = "INFO", GCP_TEAM_PROJECT_ID = "copilot-prod-c697" }
 run = "fnox exec -- go run . --backfill --backfill-from=${BACKFILL_FROM:-2025-10-10} --force"
 
-[tasks."backfill:billing-monthly"]
-description = "Backfill monthly billing usage only (dev)"
-env = { LOG_LEVEL = "INFO", GCP_TEAM_PROJECT_ID = "copilot-dev-e17a" }
-run = "FROM=${BACKFILL_FROM:-2026-03-01}; fnox exec -- go run . --billing-monthly-backfill --billing-monthly-from=${FROM:0:7} --force"
-
-[tasks."backfill:billing-monthly:prod"]
-description = "Backfill monthly billing usage only (prod)"
-env = { LOG_LEVEL = "INFO", GCP_TEAM_PROJECT_ID = "copilot-prod-c697" }
-run = "FROM=${BACKFILL_FROM:-2026-03-01}; fnox exec -- go run . --billing-monthly-backfill --billing-monthly-from=${FROM:0:7} --force"
-
 [tasks."backfill:billing-daily-report"]
 description = "Backfill daily billing usage report rows only (dev)"
 env = { LOG_LEVEL = "INFO", GCP_TEAM_PROJECT_ID = "copilot-dev-e17a" }
@@ -140,22 +130,20 @@ env = { LOG_LEVEL = "INFO", GCP_TEAM_PROJECT_ID = "copilot-prod-c697" }
 run = "fnox exec -- go run . --repo-metrics-backfill --repo-metrics-from=${BACKFILL_FROM:-2026-07-17}"
 
 [tasks."backfill:all"]
-description = "Backfill usage metrics + monthly billing + daily billing usage reports + daily model billing + repository metrics (dev)"
+description = "Backfill usage metrics + daily billing usage reports + daily model billing + repository metrics (dev)"
 env = { LOG_LEVEL = "INFO", GCP_TEAM_PROJECT_ID = "copilot-dev-e17a" }
 run = [
   "fnox exec -- go run . --backfill --backfill-from=${BACKFILL_FROM:-2025-10-10} --force",
-  "FROM=${BACKFILL_FROM:-2026-03-01}; fnox exec -- go run . --billing-monthly-backfill --billing-monthly-from=${FROM:0:7} --force",
   "fnox exec -- go run . --billing-daily-report-backfill --billing-daily-report-from=${BACKFILL_FROM:-2025-10-10} --force",
   "fnox exec -- go run . --billing-model-daily-backfill --billing-model-daily-from=${BACKFILL_FROM:-2025-10-10} --force",
   "fnox exec -- go run . --repo-metrics-backfill --force",
 ]
 
 [tasks."backfill:all:prod"]
-description = "Backfill usage metrics + monthly billing + daily billing usage reports + daily model billing + repository metrics (prod)"
+description = "Backfill usage metrics + daily billing usage reports + daily model billing + repository metrics (prod)"
 env = { LOG_LEVEL = "INFO", GCP_TEAM_PROJECT_ID = "copilot-prod-c697" }
 run = [
   "fnox exec -- go run . --backfill --backfill-from=${BACKFILL_FROM:-2025-10-10} --force",
-  "FROM=${BACKFILL_FROM:-2026-03-01}; fnox exec -- go run . --billing-monthly-backfill --billing-monthly-from=${FROM:0:7} --force",
   "fnox exec -- go run . --billing-daily-report-backfill --billing-daily-report-from=${BACKFILL_FROM:-2025-10-10} --force",
   "fnox exec -- go run . --billing-model-daily-backfill --billing-model-daily-from=${BACKFILL_FROM:-2025-10-10} --force",
   "fnox exec -- go run . --repo-metrics-backfill --force",

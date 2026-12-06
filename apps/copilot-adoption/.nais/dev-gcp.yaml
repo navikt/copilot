@@ -1,1 +1,3 @@
 log_level: DEBUG
+# Paused in dev: duplicates prod (navikt/copilot#2654). 31 February never fires.
+schedule: "0 0 31 2 *"

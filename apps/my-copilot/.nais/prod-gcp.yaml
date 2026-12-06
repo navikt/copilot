@@ -8,9 +8,17 @@ ingresses:
 # Innblikk page views on public pages, loaded only after the visitor says yes
 # (see /personvern). Tracking code for ki-utvikling from innblikk.ansatt.nav.no/sporingskoder.
 innblikk_website_id: "993a4ccf-b469-49ff-8994-f340588086ce"
-# Prod peaked at 195Mi against 128Mi requested (#2653).
-memory_request: 256Mi
+cpu_request: 50m
+memory_request: 384Mi
+memory_limit: 640Mi
 # /fleet in prod for the closed fleet-control pilot (copilot#2754). No menu link.
 fleet_control_url: http://fleet-control
 # «Hent verktøy» through fleet-gateway's probe (#3078).
 fleet_gateway_url: http://fleet-gateway
+# Prod-to-dev fleet-control whoami diagnostic (#3321 pilot).
+fleet_dev_probe: "true"
+# Step 3 (#3322): on for one smoke account only, by SHA-256 of its oid.
+# Never "all". Revert this change to switch off.
+fleet_dev_api: "true"
+fleet_dev_api_subs: "b4bb957b4cb400528749077a3916a6008dfaacc5a43a2e7578120da80a052826"
+extra_external_hosts: [fleet-control.intern.dev.nav.no]

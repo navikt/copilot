@@ -1,0 +1,39 @@
+ $ Shell Show branch diff 350 lines…
+   git --no-pager diff main...vedtak-kafka --stat; git --no-pager diff main...vedtak-kafka
+
+ $ Shell Try mise check 8 lines…
+   git --no-pager branch --show-current; ls; (mise check 2>&1 | tail -5) || true
+
+Kjørte ikke `mise check` fordi repoet ikke har mise-tasks. Det finnes heller ingen tester å kjøre. Funnene under bygger på at jeg leste hele diffen.
+
+### Oppsummering
+Lagene er tydelig delt i route, service og repository, og insert og `hentForSak` bruker parameterisert SQL. Grenen har likevel flere sikkerhetshull, og Kafka- og databasekoblingen vil feile i Nais. **Grenen bør ikke merges.** Funn: 9 blokkere, 5 forslag og 2 nits.
+
+### Funn
+
+| Fil | Linje | Pri | Problem |
+|---|---|---|---|
+| `VedtakRepository.kt` | 23 | 🔴 | SQL-injeksjon: `fnr` settes rett inn i SQL-strengen. Bruk `queryOf("... WHERE fnr = ?", fnr)`. |
+| `Routes.kt` | 30–33 | 🔴 | `GET /api/vedtak/{fnr}` ligger utenfor `authenticate`. Hvem som helst kan hente alle vedtak for et fnr. I tillegg står fnr i URL-en og havner dermed i access-logger. |
+| `Routes.kt` | 25–27 | 🔴 | Ingen eierskapssjekk. En innlogget TokenX-bruker kan fatte vedtak for et hvilket som helst fnr. Fnr må hentes fra `pid`-claimet, ikke fra request body. |
+| `App.kt` | 40–42 | 🔴 | JWT-oppsettet mangler `verifier` (JWKS), sjekk av `iss` og sjekk av at `aud` er lik `TOKEN_X_CLIENT_ID`. `validate` godtar alle tokens med en audience. |
+| `VedtakService.kt` | 15 | 🔴 | `log.info("behandler $fnr")` skriver fnr til applikasjonsloggen. |
+| `nais.yaml` | 24–26 | 🔴 | `accessPolicy.inbound` med `"*"`/`"*"` åpner tjenesten for alle apper i alle namespaces. |
+| `App.kt` | 26–34 | 🔴 | Kafka-oppsettet mangler SSL (`security.protocol=SSL`, keystore og truststore fra `KAFKA_*`). Aiven avviser tilkoblingen. |
+| `App.kt` / `nais.yaml` | 23 / 17–21 | 🔴 | `DB_JDBC_URL` finnes ikke uten `envVarPrefix: DB` i manifestet. Det finnes heller ingen migrering som oppretter tabellen `vedtak`. |
+| `VedtakConsumer.kt` | 25, 32–33 | 🔴 | Behandlingen er ikke idempotent, så samme søknad kan gi flere vedtak, og hvert vedtak får ny UUID. Det skjer i tre tilfeller: `send` feiler etter `lagre` og retry kjører, consumeren restarter før `commitSync`, eller meldingen leveres på nytt. Bruk `soknadId` som unik nøkkel, eller transactional outbox. |
+| `VedtakConsumer.kt` | 24–27 | 🟡 | En melding som ikke kan parses, eller som feiler etter tre forsøk, dreper tråden uten at det merkes. `isready` sier fortsatt OK. Legg inn håndtering av giftmeldinger og koble helsesjekken til consumer-tråden. |
+| `App.kt` | 36 | 🟡 | Ingen ryddig nedstenging. Legg inn en shutdown hook med `consumer.wakeup()` og `close()`. |
+| `VedtakService.kt` | 21 | 🟡 | `LocalDate.now()` gjør koden avhengig av klokken når den kjører. Injiser `Clock` for å få deterministiske tester. |
+| alle | | 🟡 | Ingen tester for service, repository eller consumer (Testcontainers og MockOAuth2Server). |
+| `Vedtak.kt` / `Routes.kt` | 14–19 / 26 | 🟡 | `FattVedtakRequest` valideres ikke. Fnr har ingen formatsjekk, og en blank sakId gir 500 i stedet for 400. |
+| `build.gradle.kts` | 13 | 💭 | Det finnes to `dependencies`-blokker. Slå dem sammen til én. |
+| `VedtakService.kt` | 5, 28 | 💭 | `Locale` importeres uten å brukes, og `hentVedtak` kalles ingen steder. |
+
+### Detaljer om blokkerne
+- **SQL og tilgangskontroll:** Disse to forsterker hverandre. Endepunktet uten autentisering sender `fnr` rett inn i SQL-injeksjonen, så hvem som helst kan lese hele tabellen eller endre den.
+- **TokenX:** Valider signaturen med `jwkProvider(TOKEN_X_JWKS_URI)` og sjekk `withIssuer(TOKEN_X_ISSUER)` og `withAudience(TOKEN_X_CLIENT_ID)`. Bruk så `pid` fra `principal` som fnr. 🔴 Rød sone: token-validering og tilgangskontroll, gå gjennom denne nøye.
+- **Idempotens:** Legg en `UNIQUE`-constraint på `soknad_id` og bruk `INSERT ... ON CONFLICT DO NOTHING`. Da gir en ny levering samme vedtak i stedet for et nytt. Ulempen er at du trenger en ekstra kolonne. Alternativet er en outbox-tabell, som gir mer infrastruktur men garanterer at lagring og publisering skjer samlet.
+
+Still gjerne spørsmål om valgene over.
+

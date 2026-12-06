@@ -22,7 +22,9 @@ Common rules:
 - **Actors.** *Owner team*: member of the resource's namespace (`memberOf`,
   `api/apis.go:308-313`; anyone else gets 404). *Platform team*: member of
   the configured operator team (`isPlatform`, `api/servers_http.go:41-43`;
-  unset means nobody). *System*: seed import, the lease sweeper, a runtime.
+  unset means nobody). Reads of MCP servers and agent profiles, their
+  generations and history, also admit the platform team (`teamReader`,
+  `api/servers_http.go`); writes do not. *System*: seed import, the lease sweeper, a runtime.
 - **Reason text.** Revoke and rollback need `reason`, 1 to 500 characters,
   else 400 `ReasonRequired` (`api/servers_http.go:191-196`).
 - **Optimistic lock.** PUT needs a matching `resourceVersion`, else 409
@@ -30,11 +32,10 @@ Common rules:
   `api/apis_agents.go:789`).
 - **Pending expiry.** A pending generation is valid for 30 days from
   submission (`pendingValidity`, `api/agents.go:93`). Nothing writes the
-  expiry: it is computed when approving (`api/servers_lifecycle.go:209`,
-  `api/apis_agents.go:892`) and when comparing a resubmission
-  (`api/servers_lifecycle.go:90`, `api/apis_agents.go:798`). An approval
-  after expiry commits only an `approval_expired` audit row and answers 410
-  `Expired` (`api/agents.go:96-97`).
+  expiry: it is computed when approving or comparing a resubmission
+  (`api/servers_lifecycle.go`, `api/agents_lifecycle.go`). An approval after
+  expiry writes `approval_expired` and answers 410 `Expired`. For agent
+  profiles, that attempt also records the lapsed grants (P6).
 - **Blocked content.** Any submission whose hash equals a blocked
   generation's hash is 422 `ContentBlocked`
   (`api/servers_lifecycle.go:30-39`, `api/agents_lifecycle.go`). For
@@ -71,19 +72,25 @@ Conditions on read (`api/servers_read.go:208-245`): `Published`
 
 ### Transitions
 
+Submission, approval and rollback reject `Fortrolig` specs with any tool that
+resolves to `write` (missing risk included), returning 422 `Invalid` with cause
+`spec.toolRisk`. Already published generations keep serving when an operation
+is refused.
+Route seeds have no data category.
+
 | # | From | Event | To | Actor | Preconditions (in code order) | Audit | HTTP |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | S1 | none | `POST mcpservers` | Draft + pending | owner team | member of ns (`api/servers_http.go:107`); spec valid (`:114`); name free, else 409 `AlreadyExists` (`api/servers_lifecycle.go:59-61`); not blocked content (`:97`). `Classify(nil, …)` always escalates: "first version" (`model/escalation.go:40-43`) | `draft_submitted` (`api/servers_lifecycle.go:131`) | 201 |
 | S2 | any | `PUT`, same spec as live pending or published, not revoked | unchanged | owner team | an expired pending does not count as same (`api/servers_lifecycle.go:89-93`) | `metadata_updated` (`:94`) | 200 |
 | S3 | Draft, Published, Revoked | `PUT`, change escalates | same + pending (replaces older pending) | owner team | resourceVersion (`:68`); not blocked (`:97`); escalates when not published, published generation has `approved_via IS NULL`, or `Classify` finds one (`:142-156`, `model/escalation.go:36-109`) | `draft_submitted` with `escalations` (`:131`) | 200 |
 | S4 | Published | `PUT`, change does not escalate | Published (new generation), pending cleared | owner team | as S3, then route lock, registry name free, else 409 `RegistryNameTaken`; routes budget, else 409 `OverSnapshotBudget`/`OverTeamBudget`/`InvalidSnapshot` (`api/servers_lifecycle.go:161-186`, `api/snapshot.go:156-172`) | `auto_published`, `approvedBy: auto` (`:184`) | 200 |
-| S5 | any + pending | `POST …/approval` | Published, pending cleared | platform team | approverGuard: owner team outside platform gets 403 `NotPlatformTeam`, others 404 (`api/servers_http.go:169-177`); generation is the pending one, else 409 `GenerationNotPending` (`api/servers_lifecycle.go:198-200`); not expired (S6); hash matches, else 409 `ContentHashMismatch` (`:215-216`); submitter is a User with oid, else 403 `SubmitterNotPerson` (`:217-218`); approver has oid, else 403 `ApproverNoOid` (`:219-221`); platform team again (`:222-223`); registry name prefix allowed, else 422 `RegistryNameNotYours` (`:224-225`); not blocked (`:228`); route lock; registry name free (`:243-245`); routes budget (`:248`). Self-approval allowed, marked `self_approved` (`:236`) | `approved_published`, outcome `approved` or `self_approved` (`:251-255`) | 200 |
+| S5 | any + pending | `POST …/approval` | Published, pending cleared | platform team | approverGuard: owner team outside platform gets 403 `NotPlatformTeam`, others 404 (`api/servers_http.go:169-177`); generation is the pending one, else 409 `GenerationNotPending` (`api/servers_lifecycle.go:198-200`); not expired (S6); hash matches, else 409 `ContentHashMismatch` (`:215-216`); submitter is a User with oid, else 403 `SubmitterNotPerson` (`:217-218`); approver has oid, else 403 `ApproverNoOid` (`:219-221`); platform team again (`:222-223`); registry name prefix allowed, else 422 `RegistryNameNotYours` (`:224-225`); not blocked (`:228`); not `Fortrolig` with a write tool, else 422 `Invalid` (`api/servers_validate.go`, `validateConfidentialToolRisk`); route lock; registry name free (`:243-245`); routes budget (`:248`). Self-approval allowed, marked `self_approved` (`:236`) | `approved_published`, outcome `approved` or `self_approved` (`:251-255`) | 200 |
 | S6 | any + pending expired | `POST …/approval` | unchanged | platform team | as S5 up to the expiry check | `approval_expired` (`:209-213`) | 410 `Expired` |
 | S7 | Published | `POST …/revocation` | Revoked; generation `revoked_at`, and `blocked` if `block: true` | owner team or platform team | operatorOr: others 404 (`api/servers_http.go:181-189`); reason (`:211`); status is published, else 409 `NotPublished` (`api/servers_lifecycle.go:271-273`) | `revoked` with `by`, `blocked` (`:280`) | 200 |
-| S8 | Published | `POST …/rollback` | Published (earlier generation) | owner team only | member of ns (`api/servers_http.go:226`); reason (`:239`); route lock first (`api/servers_lifecycle.go:293`); status published, else 409 `RollbackRevoked` (`:297-299`); `fromGeneration` is the published one, else 409 `FromGenerationMismatch` (`:300-302`); target earlier and once published, else 409 `RollbackTargetNotEligible` (`:309-315`); target `approved_via` not NULL, else 409 `RollbackTargetNotApproved` (`:321-327`); target not blocked/revoked/same content as either, else 409 `GenerationBlocked`/`GenerationRevoked`/`ContentRefused` (`:328-339`); registry name rules (`:340-347`); routes budget (`:349`). No `Classify` | `rolled_back` (`:352`) | 200 |
+| S8 | Published | `POST …/rollback` | Published (earlier generation) | owner team only | member of ns (`api/servers_http.go:226`); reason (`:239`); route lock first (`api/servers_lifecycle.go:293`); status published, else 409 `RollbackRevoked` (`:297-299`); `fromGeneration` is the published one, else 409 `FromGenerationMismatch` (`:300-302`); target earlier and once published, else 409 `RollbackTargetNotEligible` (`:309-315`); target `approved_via` not NULL, else 409 `RollbackTargetNotApproved` (`:321-327`); target not blocked/revoked/same content as either, else 409 `GenerationBlocked`/`GenerationRevoked`/`ContentRefused` (`:328-339`); registry name prefix allowed, else 422 `RegistryNameNotYours`; not `Fortrolig` with a write tool, else 422 `Invalid` (`validateConfidentialToolRisk`); registry name free, else 409 `RegistryNameTaken` (`:340-347`); routes budget (`:349`). No `Classify` | `rolled_back` (`:352`) | 200 |
 | S9 | Revoked | `PUT` (any change, even same content) | Revoked + pending | owner team | as S3; always escalates because status is not published (`:143-144`) | `draft_submitted` | 200 |
 | S10 | Revoked + pending | `POST …/approval` | Published | platform team | as S5; approve does not check status, and revoke leaves `pending_version` in place (`:274`) | `approved_published` | 200 |
-| S11 | none | seed import at start (empty table only) | Published, `approved_via = 'seed'` | system | `HasServers` false (`api/server.go:195-214`) | `seed_published` (`store/servers.go:43-66`) | n/a |
+| S11 | none | route seed at start | Published, `approved_via = 'seed'` | system | `HasServers` false and `SEED_ROUTES_FILE` set (`api/server.go`, `store.Seed`) | `seed_published` | n/a |
 
 Revoke is final for that generation: rollback never returns to it
 (`api/servers_lifecycle.go:263-264`, `:335-336`).
@@ -139,10 +146,10 @@ Conditions (`api/apis_agents.go:690-740`): `Published`, `PendingApproval`
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | P1 | none | `POST agentprofiles` | Draft | profile's owner team | member of ns (`api/agents_http.go`); spec valid (`api/agents_validate.go`); every granted server published behind the gateway with the tools, else 422; identity verified when a verifier is set, else 422; name free, else 409 `AlreadyExists`; not blocked or previously revoked content, else 422 `ContentBlocked` (`api/agents_lifecycle.go`); client id not live elsewhere, else 409 `ClientIDInUse`; issuer configured, else 503 `IssuerNotConfigured` | `agent_profile_submitted` | 201 |
 | P2 | any | `PUT`, same spec as live pending or published, not revoked | unchanged | owner team | (`api/agents_lifecycle.go`) | `metadata_updated` | 200 |
-| P3 | any (Draft, Published, Revoked, Expired) | `PUT`, new spec | same + pending (replaces older pending; its grants lapse) | owner team | as P1 plus resourceVersion | `agent_profile_submitted` | 200 |
-| P4 | pending | `POST …/approval` with `serverRef`, not the last grant | Partially granted | owner team of the granted MCP server | grantTeamGuard: profile team gets 403 `NotServerOwnerTeam`, others 404 (`api/agents_http.go`); grantVisible 404 before any state is revealed (`api/agents_lifecycle.go`); pending generation, else 409 `GenerationNotPending`; grant in generation, else 409 `GrantNotInGeneration`; created after the latest revocation, else 409 `ProfileRevoked`; not expired (P6); grant hash and `spec_hash` valid, else 409 `ContentHashMismatch`; submitter is a User with oid, else 403 `SubmitterNotPerson`; granter is not the submitter, else 403 `SelfApproval`; not blocked or previously revoked content, else 422 `ContentBlocked`; server still published with the tools; not granted twice, else 409 `AlreadyGranted` | `agent_profile_access_granted` | 200 |
+| P3 | any (Draft, Published, Revoked, Expired) | `PUT`, new generation | same + pending (replaces older pending; its grants lapse) | owner team | as P1 plus resourceVersion | `grant_lapsed` per unrevoked grant in the replaced generation, once; `agent_profile_submitted` | 200 |
+| P4 | pending | `POST …/approval` with `serverRef`, not the last grant | Partially granted | owner team of the granted MCP server | grantTeamGuard: profile team gets 403 `NotServerOwnerTeam`, others 404 (`api/agents_http.go`); grantVisible 404 before any state is revealed (`api/agents_lifecycle.go`); pending generation, else 409 `GenerationNotPending`; submitter is a User with oid, else 403 `SubmitterNotPerson`, before any hash or state conflict; grant in generation, else 409 `GrantNotInGeneration`; created after the latest revocation, else 409 `ProfileRevoked`; not expired (P6); grant hash and `spec_hash` valid, else 409 `ContentHashMismatch`; granter is not the submitter, else 403 `SelfApproval`; not blocked or previously revoked content, else 422 `ContentBlocked`; server still published with the tools; not granted twice, else 409 `AlreadyGranted` | `agent_profile_access_granted` | 200 |
 | P5 | pending | grant, last one | Published, pending cleared, `revoked = false` | owner team of the server | as P4; all servers locked and rechecked; no grant revoked and no server revoked since its grant, else 409 `GrantRevokedSinceApproval`; client id free, else 409 `ClientIDInUse`; sets `expires_at` | `agent_profile_access_granted` + `agent_profile_published` | 200 |
-| P6 | pending expired | grant | unchanged; earlier grants lapse | owner team of the server | as P4 up to the expiry check | `approval_expired` | 410 `Expired` |
+| P6 | pending expired | grant | unchanged; earlier grants lapse | owner team of the server | as P4 up to the expiry check | `grant_lapsed` per unrevoked grant in the expired generation, once; `approval_expired` | 410 `Expired` |
 | P7 | Published | `POST …/revocation` without `serverRef` | Revoked, pending cleared, generation blocked, client id released | profile's owner team or platform team | operatorOr (`api/agents_http.go`); reason; published and not revoked, else 409 `NotPublished` (`api/agents_lifecycle.go`) | `agent_profile_revoked` with `reason`, `blocked: true`, `by` | 200 |
 | P8 | Published | `POST …/revocation` with `serverRef` | Published, grant revoked | owner team of the server | grantTeamGuard (`:424`); grantVisible (`:985`); published (`:989`); active grant, else 409 `NoActiveGrant` (`:993-1000`) | `agent_profile_access_revoked` (`:1005`) | 200 |
 | P9 | Published | time passes 6 months | Expired (derived) | system (no write) | client id released lazily on the next claim of the same id (`:744-754`); jobs refuse it (`api/apis_jobs.go:84-85`) | none | n/a |
@@ -286,6 +293,10 @@ Questions for the walkthrough, most important first.
     generation has `approved_via IS NULL` escalates every change
     (`api/servers_lifecycle.go:152-154`) and cannot be rolled back to.
     Is a one-off backfill wanted, or is this the migration path?
-12. **Partial grants before expiry.** Grants given on a pending generation
-    lapse silently when it expires (P6) or is replaced (P3); no audit row
-    records the lapse. Add one?
+12. **Partial grants before expiry (resolved in #3152).** `grant_lapsed`
+    identifies the generation and records the server and content hash, once
+    per grant: `agent_profile_grants.lapsed_at` is set in the same transaction,
+    so audit retention cannot make a lapse be logged again. Replacing a pending
+    generation (P3) records the lapse immediately and writes no
+    `approval_expired`. Expiry writes nothing until a grant attempt observes
+    it (P6), which records the lapse and `approval_expired` together.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -15,6 +16,8 @@ import (
 	"time"
 
 	"github.com/go-logr/logr/funcr"
+	"github.com/navikt/copilot/cli/nav-pilot/internal/artifacts"
+	"github.com/navikt/copilot/cli/nav-pilot/internal/local"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
@@ -24,7 +27,13 @@ import (
 	"go.opentelemetry.io/otel/sdk/resource"
 )
 
-var otelDiagnosticsOnce sync.Once
+var (
+	otelDiagnosticsOnce sync.Once
+	devTelemetryOptIn   bool
+)
+
+// SetDevOptIn captures the process's dev telemetry opt-in at startup.
+func SetDevOptIn(optIn bool) { devTelemetryOptIn = optIn }
 
 // configureOTelDiagnostics installs global OTel error handler and logger so
 // that export failures are routed through DebugLog (visible only when DEBUG is
@@ -54,7 +63,7 @@ type Recorder interface {
 	RecordVersionSkewDays(component, scope string, days int64)
 	RecordConfig(client, clientMajor, sandbox, cpltVersion, configMode, model, reasoningEffort, contextTier, otelLogLevel string, allowAllTools, askUser bool)
 	RecordClientAvailable(client string, available bool)
-	RecordLaunchError(client, errorType string)
+	RecordLaunchError(client, errorType, exitGroup string)
 	RecordLocalSession(client, model, backend, level string, dispatches int64, sawTraffic bool)
 	RecordLocalGate(outcome string, count int64)
 	RecordLocalReadySeconds(model, outcome string, seconds int64)
@@ -83,15 +92,15 @@ func (NoopRecorder) RecordUpToDate(string, string, bool)                        
 func (NoopRecorder) RecordVersionSkewDays(string, string, int64)                         {}
 func (NoopRecorder) RecordConfig(string, string, string, string, string, string, string, string, string, bool, bool) {
 }
-func (NoopRecorder) RecordClientAvailable(string, bool)   {}
-func (NoopRecorder) RecordLaunchError(string, string)     {}
-func (NoopRecorder) RecordDecide(DecideEvent)             {}
-func (NoopRecorder) RecordHookLoopGuard(string, string)   {}
-func (NoopRecorder) RecordHookRedact(string, int64)       {}
-func (NoopRecorder) RecordHookActionCheck(string, string) {}
-func (NoopRecorder) RecordClientUsage(ClientUsage)        {}
-func (NoopRecorder) RecordCopilotSession(CopilotSession)  {}
-func (NoopRecorder) Shutdown(context.Context) error       { return nil }
+func (NoopRecorder) RecordClientAvailable(string, bool)       {}
+func (NoopRecorder) RecordLaunchError(string, string, string) {}
+func (NoopRecorder) RecordDecide(DecideEvent)                 {}
+func (NoopRecorder) RecordHookLoopGuard(string, string)       {}
+func (NoopRecorder) RecordHookRedact(string, int64)           {}
+func (NoopRecorder) RecordHookActionCheck(string, string)     {}
+func (NoopRecorder) RecordClientUsage(ClientUsage)            {}
+func (NoopRecorder) RecordCopilotSession(CopilotSession)      {}
+func (NoopRecorder) Shutdown(context.Context) error           { return nil }
 
 type otelTelemetry struct {
 	provider  *sdkmetric.MeterProvider
@@ -135,8 +144,7 @@ type otelTelemetry struct {
 	projectType      string
 }
 
-// telemetryEndpoint is where exports go.
-func telemetryEndpoint() string {
+func telemetryEndpoint() (string, error) {
 	endpoint := strings.TrimSpace(os.Getenv("NAV_PILOT_TELEMETRY_ENDPOINT"))
 	if endpoint == "" {
 		endpoint = strings.TrimSpace(os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"))
@@ -144,19 +152,24 @@ func telemetryEndpoint() string {
 	if endpoint == "" {
 		endpoint = defaultTelemetryEndpoint
 	}
-	return endpoint
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return "", fmt.Errorf("invalid OTLP metrics endpoint: expected an HTTP or HTTPS URL with a host")
+	}
+	// Match the OTLP HTTP exporter's scheme, host and path for spool replays.
+	path := strings.TrimSpace(u.Path)
+	if path == "" {
+		path = "/"
+	}
+	return (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: path}).String(), nil
 }
 
 func InitTelemetry(ctx context.Context, cliVersion string, rtkInstalled string) (Recorder, error) {
-	configureOTelDiagnostics()
-
-	if !TelemetryEnabled() {
-		// Turned off: what an earlier run left unsent is not sent either.
-		if d := spoolDir(); d != "" {
-			os.RemoveAll(d)
-		}
-		return NoopRecorder{}, nil
+	dir, endpoint, err := prepareTelemetrySpool(cliVersion)
+	if err != nil || endpoint == "" {
+		return NoopRecorder{}, err
 	}
+	configureOTelDiagnostics()
 
 	deviceID, err := GetOrCreateDeviceID()
 	if err != nil {
@@ -171,11 +184,8 @@ func InitTelemetry(ctx context.Context, cliVersion string, rtkInstalled string) 
 	execCtx := normalizeTelemetryDimension(executionContext, "unknown")
 	projType := normalizeTelemetryDimension(detectProjectType(), "na")
 
-	endpoint := telemetryEndpoint()
-
-	dir := spoolDir()
 	spool := newSpoolTransport(&http.Transport{Proxy: http.ProxyFromEnvironment}, dir)
-	client := &http.Client{Transport: spool, Timeout: 10 * time.Second}
+	client := &http.Client{Transport: spool, Timeout: 10 * time.Second, CheckRedirect: noTelemetryRedirect}
 	// What the child of an earlier run did not send. Sent before any export
 	// of this run's own (spoolTransport.ready).
 	// Exit ends it, and Shutdown waits for that, so a file it claimed is
@@ -194,9 +204,7 @@ func InitTelemetry(ctx context.Context, cliVersion string, rtkInstalled string) 
 	opts := []otlpmetrichttp.Option{
 		otlpmetrichttp.WithTemporalitySelector(temporalityFor),
 		otlpmetrichttp.WithHTTPClient(client),
-	}
-	if endpoint != "" {
-		opts = append(opts, otlpmetrichttp.WithEndpointURL(endpoint))
+		otlpmetrichttp.WithEndpointURL(endpoint),
 	}
 
 	exporter, err := otlpmetrichttp.New(ctx, opts...)
@@ -395,7 +403,7 @@ func InitTelemetry(ctx context.Context, cliVersion string, rtkInstalled string) 
 	return tel, nil
 }
 
-// TelemetryEnabled reports whether anything may be sent.
+// TelemetryEnabled reports whether the user has left telemetry enabled.
 //
 // DO_NOT_TRACK first, because it is the answer a developer has already given.
 // It is the console convention (consoledonottrack.com), it is set once for every
@@ -419,6 +427,15 @@ func TelemetryEnabled() bool {
 	default:
 		return true
 	}
+}
+
+// BuildTelemetryEnabled applies both the user's preference and the build and benchmark gates.
+func BuildTelemetryEnabled(version string) bool {
+	return TelemetryEnabled() && buildAllowsTelemetry(version, devTelemetryOptIn)
+}
+
+func buildAllowsTelemetry(version string, devOptIn bool) bool {
+	return !local.BenchmarkRun() && (artifacts.VersionParseable(version) || devOptIn)
 }
 
 func detectExecutionContext() string {
@@ -477,13 +494,13 @@ func (t *otelTelemetry) recordInfo() {
 }
 
 // RecordConfig emits the resolved per-launch configuration preferences as a
-// gauge so we can see which clients, modes and models users actually run with.
+// gauge before the client starts.
 // All labels are bounded enums (validated upstream), a clamped model id, or
 // booleans, so cardinality stays low and no PII is recorded.
 //
-// clientMajor is the launched client's major version, so far only for opencode,
-// to count launches still on opencode 1 before its end of support (#1907):
-// "1", "2", "unknown" for any other value, "unset" when not probed.
+// clientMajor is probed only for OpenCode, including attempts later refused
+// by the version check: "1", "2", "unknown" for any other value, or "unset"
+// when not probed.
 //
 // sandbox is "cplt" or "none", and cpltVersion the raw cplt release
 // (2026.11.24-112325-0b16284) when known. Only the date part is sent.
@@ -732,10 +749,12 @@ func (t *otelTelemetry) ForceFlush(ctx context.Context) error {
 // RecordLaunchError records a client launch failure with a normalized error type.
 // client: "copilot", "opencode", "pi"
 // errorType: "client_not_found", "client_unsupported", "cplt_too_old", "launch_failed", "unknown"
-func (t *otelTelemetry) RecordLaunchError(client, errorType string) {
+// exitGroup: how the client ended, see provider.exitGroup; "na" when it never ran
+func (t *otelTelemetry) RecordLaunchError(client, errorType, exitGroup string) {
 	t.launchErrorTotal.Add(context.Background(), 1, metric.WithAttributes(
 		attribute.String("client", normalizeTelemetryDimension(client, "unknown")),
 		attribute.String("error_type", normalizeTelemetryDimension(errorType, "unknown")),
+		attribute.String("exit_group", normalizeTelemetryDimension(exitGroup, "na")),
 		attribute.String("version", t.version),
 		attribute.String("device_id", t.device),
 		attribute.String("execution_context", t.executionContext),
@@ -968,6 +987,7 @@ func normalizeTelemetryDimension(v, fallback string) string {
 		"amd64", "arm64", "arm", "386",
 		"copilot", "opencode", "pi",
 		"client_not_found", "client_unsupported", "cplt_too_old", "client_exit", "launch_failed", "network_error", "auth_error", "sync_failed", "panic",
+		"exit_1", "exit_2", "exit_126", "exit_127", "exit_other", "signal", "start_failed", "routine",
 		"yes", "no", "aborted", "brew_failed", "brew_missing", "init_failed", "already_installed":
 		return v
 	default:

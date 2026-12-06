@@ -16,9 +16,9 @@ import (
 // compared below; a field this file does not know is an escalation.
 var safeSpecFields = map[string]bool{"readme": true, "tools": true}
 
-// safeRegistryFields are registry text that does not change who can call
-// what. Any other registry key that changes (name, remotes, packages, ...)
-// is an escalation.
+// safeRegistryFields are registry keys whose change needs no approval: text
+// and links that do not change who can call what. Owner decision 2026-12-03
+// (#3347, after #2634): name, remotes, tags and unknown keys still escalate.
 var safeRegistryFields = map[string]bool{"description": true, "title": true, "version": true, "websiteUrl": true, "repository": true}
 
 // Change is the result of Classify.

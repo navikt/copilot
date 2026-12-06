@@ -3,10 +3,13 @@ import { vi } from "vitest";
 
 vi.mock("next/headers", () => ({ headers: vi.fn() }));
 vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: vi.fn() }),
   notFound: vi.fn(() => {
     throw new Error("NEXT_NOT_FOUND");
   }),
-  redirect: vi.fn(),
+  redirect: vi.fn((url: string) => {
+    throw new Error(url);
+  }),
   usePathname: () => "/admin/undersokelser/sammenlign",
 }));
 
@@ -123,7 +126,7 @@ function respond(body: unknown, status = 200) {
 
 // Suspense children are async server components: render the resolved tree.
 async function renderPage(ids?: string) {
-  const page = await ComparePage({ searchParams: Promise.resolve(ids ? { ids } : {}) });
+  const page = await ComparePage({ searchParams: Promise.resolve(ids === undefined ? {} : { ids }) });
   const resolve = async (node: unknown): Promise<unknown> => {
     if (!node || typeof node !== "object") return node;
     if (Array.isArray(node)) return Promise.all(node.map(resolve));
@@ -163,6 +166,59 @@ describe("/admin/undersokelser/sammenlign", () => {
     );
   });
 
+  it.each(["../x,q4-2026", "unknown,q4-2026", "q4-2026,q4-2026", "q4-2026"])(
+    "falls back to the default rounds for ids=%s",
+    async (ids) => {
+      const fetch = respond(comparison);
+      await renderPage(ids);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(fetch).toHaveBeenLastCalledWith(
+        "http://copilot-survey/api/v1/admin/surveys/compare?ids=q2-2026,q4-2026",
+        expect.anything()
+      );
+      expect(screen.getByRole("combobox", { name: "Første runde" })).toHaveValue("q2-2026");
+      expect(screen.getByRole("combobox", { name: "Andre runde" })).toHaveValue("q4-2026");
+    }
+  );
+
+  it.each(["", "q4-2026"])("keeps an explicitly reduced selection: ids=%s", async (ids) => {
+    const fetch = respond(comparison);
+    await renderPage(`${ids},`);
+    expect(screen.getByRole("combobox", { name: "Første runde" })).toHaveValue(ids);
+    expect(screen.getByRole("combobox", { name: "Andre runde" })).toHaveValue("");
+    expect(screen.getByText("Det trengs minst to runder for å sammenligne.")).toBeVisible();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("redirects a native GET submission to the comma-separated ids URL and keeps other params", async () => {
+    const fetch = respond(comparison);
+    await renderPage();
+    const form = screen.getByRole<HTMLButtonElement>("button", { name: "Sammenlign" }).form!;
+    const ids = new FormData(form).getAll("ids").map(String);
+    expect(ids).toEqual(["q2-2026", "q4-2026"]);
+    await expect(ComparePage({ searchParams: Promise.resolve({ ids, view: ["a", "b"] }) })).rejects.toThrow(
+      "/admin/undersokelser/sammenlign?ids=q2-2026%2Cq4-2026&view=a&view=b"
+    );
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps existing URLs with more than two valid rounds", async () => {
+    const fetch = respond(comparison);
+    await renderPage("q2-2026,test,q4-2026");
+    expect(fetch).toHaveBeenLastCalledWith(
+      "http://copilot-survey/api/v1/admin/surveys/compare?ids=q2-2026,test,q4-2026",
+      expect.anything()
+    );
+  });
+
+  it("shows the list error without comparing unknown rounds when the survey list is unavailable", async () => {
+    const fetch = respond(comparison);
+    fetch.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    await renderPage("unknown-first,unknown-second");
+    expect(screen.getByText("Kunne ikke hente undersøkelsene.")).toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("picks no default when the newest survey has no series", async () => {
     const fetch = vi.fn(async () => new Response(JSON.stringify({ surveys: comparison.surveys })));
     vi.stubGlobal("fetch", fetch);
@@ -174,6 +230,8 @@ describe("/admin/undersokelser/sammenlign", () => {
   it("shows n and channel per wave, deltas, and the exclusion", async () => {
     respond(comparison);
     await renderPage("q2-2026,q4-2026");
+    expect(screen.getAllByRole("heading", { level: 2 })[0]).toHaveTextContent("Kort fortalt");
+    expect(screen.getByRole("button", { name: "Mer om kilde og metode" })).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByRole("row", { name: /våren 2026/ })).toHaveTextContent("Microsoft Forms (radioknapper): 165");
     expect(screen.getByRole("row", { name: /høsten 2026/ })).toHaveTextContent(
       "Nettside (knapperad): 15, Terminal, nav-pilot (copilot): 5"
@@ -247,10 +305,9 @@ describe("/admin/undersokelser/sammenlign", () => {
     expect(screen.queryByText(/pp$/)).not.toBeInTheDocument();
   });
 
-  it("maps a bad id and 404 to not found", async () => {
+  it("maps a 404 from the comparison API to not found", async () => {
     const fetch = respond({}, 404);
     await expect(renderPage("q2-2026,q4-2026")).rejects.toThrow("NEXT_NOT_FOUND");
-    await expect(renderPage("../x,q4-2026")).rejects.toThrow("NEXT_NOT_FOUND");
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 });

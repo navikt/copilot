@@ -22,10 +22,11 @@ const (
 
 // BudgetEntry represents a single entry from the enterprise billing budgets API.
 type BudgetEntry struct {
+	User             string   `json:"user"`
 	BudgetScope      string   `json:"budget_scope"`
 	BudgetProductSKU string   `json:"budget_product_sku"`
 	BudgetEntityName string   `json:"budget_entity_name"`
-	BudgetAmount     float64  `json:"budget_amount"`
+	BudgetAmount     *float64 `json:"budget_amount"`
 	ConsumedAmount   *float64 `json:"consumed_amount"`
 }
 
@@ -36,12 +37,14 @@ type budgetListResponse struct {
 
 // effectiveBudget is returned by the budgets API when filtered by ?user={username}.
 type effectiveBudget struct {
-	ID             string  `json:"id"`
-	BudgetAmount   float64 `json:"budget_amount"`
-	ConsumedAmount float64 `json:"consumed_amount"`
+	User           string   `json:"user"`
+	ID             string   `json:"id"`
+	BudgetAmount   *float64 `json:"budget_amount"`
+	ConsumedAmount *float64 `json:"consumed_amount"`
 }
 
 type userBudgetResponse struct {
+	User            string           `json:"user"`
 	Budgets         []BudgetEntry    `json:"budgets"`
 	EffectiveBudget *effectiveBudget `json:"effective_budget"`
 }
@@ -52,6 +55,8 @@ type UserBudget struct {
 	ConsumedAmount *float64 `json:"consumedAmount"`
 	IsOverride     bool     `json:"isOverride"`
 	DefaultBudget  float64  `json:"defaultBudget"`
+	BudgetKnown    bool     `json:"budgetKnown"`
+	ConsumedKnown  bool     `json:"consumedKnown"`
 }
 
 // BudgetClient reads enterprise AI credit budgets with an installation token
@@ -196,11 +201,11 @@ func (c *BudgetClient) GetGlobalBudget(ctx context.Context) (*GlobalBudget, erro
 	activeUsers := 0
 
 	for _, e := range entries {
-		if e.BudgetScope == "enterprise" && e.BudgetProductSKU == "ai_credits" {
-			enterpriseBudget = e.BudgetAmount
+		if e.BudgetScope == "enterprise" && e.BudgetProductSKU == "ai_credits" && e.BudgetAmount != nil {
+			enterpriseBudget = *e.BudgetAmount
 		}
-		if e.BudgetScope == "multi_user_customer" {
-			perUserBudget = e.BudgetAmount
+		if e.BudgetScope == "multi_user_customer" && e.BudgetAmount != nil {
+			perUserBudget = *e.BudgetAmount
 		}
 		if e.BudgetScope == "user" && e.ConsumedAmount != nil {
 			totalConsumed += *e.ConsumedAmount
@@ -261,6 +266,15 @@ func (c *BudgetClient) getUserBudget(ctx context.Context, username string) (*Use
 		return nil, fmt.Errorf("decode user budget: %w", err)
 	}
 
+	if !matchesBudgetLogin(result.User, username) || (result.EffectiveBudget != nil && result.EffectiveBudget.User != "" && !matchesBudgetLogin(result.EffectiveBudget.User, username)) {
+		return nil, errBudgetLoginMismatch
+	}
+	for _, budget := range result.Budgets {
+		if budget.User != "" && !matchesBudgetLogin(budget.User, username) {
+			return nil, errBudgetLoginMismatch
+		}
+	}
+
 	if result.EffectiveBudget == nil {
 		return nil, ErrBudgetNotFound
 	}
@@ -289,11 +303,19 @@ func (c *BudgetClient) getUserBudget(ctx context.Context, username string) (*Use
 		}
 	}
 
-	consumed := result.EffectiveBudget.ConsumedAmount
 	return &UserBudget{
-		BudgetAmount:   result.EffectiveBudget.BudgetAmount,
-		ConsumedAmount: &consumed,
+		BudgetAmount:   amountOrZero(result.EffectiveBudget.BudgetAmount),
+		ConsumedAmount: new(amountOrZero(result.EffectiveBudget.ConsumedAmount)),
 		IsOverride:     isOverride,
-		DefaultBudget:  defaultBudget,
+		DefaultBudget:  amountOrZero(defaultBudget),
+		BudgetKnown:    result.EffectiveBudget.BudgetAmount != nil,
+		ConsumedKnown:  result.EffectiveBudget.ConsumedAmount != nil,
 	}, nil
+}
+
+func amountOrZero(amount *float64) float64 {
+	if amount == nil {
+		return 0
+	}
+	return *amount
 }

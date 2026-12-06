@@ -268,22 +268,22 @@ func TestAskMCPRegistryEntries(t *testing.T) {
 	}
 }
 
-func TestGitHubReadonlyRegistryAllowlist(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "apps", "mcp-registry", "allowlist.json"))
+func TestGitHubReadonlyRegistryEntry(t *testing.T) {
+	data, err := os.ReadFile("../testdata/registry-servers.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var allowlist struct {
+	var fixture struct {
 		Servers []MCPServerEntry `json:"servers"`
 	}
-	if err := json.Unmarshal(data, &allowlist); err != nil {
+	if err := json.Unmarshal(data, &fixture); err != nil {
 		t.Fatal(err)
 	}
-	i := slices.IndexFunc(allowlist.Servers, func(e MCPServerEntry) bool { return e.Name == "io.github.navikt/github-mcp" })
+	i := slices.IndexFunc(fixture.Servers, func(e MCPServerEntry) bool { return e.Name == "io.github.navikt/github-mcp" })
 	if i < 0 {
-		t.Fatal("GitHub MCP is missing from the allowlist")
+		t.Fatal("GitHub MCP is missing from the fixture")
 	}
-	github := allowlist.Servers[i]
+	github := fixture.Servers[i]
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v0.1/servers" {
 			http.NotFound(w, r)
@@ -482,7 +482,7 @@ func TestNarrowMCPApproval(t *testing.T) {
 // The broker extension rides in server.json's own _meta, as the registry
 // serves the nais entry from its allowlist, and lands in Meta.Broker.
 func TestAskMCPRegistryBrokerMeta(t *testing.T) {
-	data, err := os.ReadFile("../../../../apps/mcp-registry/allowlist.json")
+	data, err := os.ReadFile("../testdata/registry-servers.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -499,7 +499,7 @@ func TestAskMCPRegistryBrokerMeta(t *testing.T) {
 		}
 	}
 	if meta == nil {
-		t.Fatal("no _meta on nais-mcp in the allowlist")
+		t.Fatal("no _meta on nais-mcp in the fixture")
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"servers":[{"server":{"name":"io.github.nais/nais-mcp","description":"d","version":"6.6.1","_meta":` + string(meta) + `},"_meta":{}},

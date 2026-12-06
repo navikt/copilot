@@ -6,7 +6,7 @@
  * The answer only pre-fills the form. Annotations are hints from the MCP
  * server and never decide access; fleet-control validates what is submitted.
  */
-import { exchangeTokenFor, fetchWithTimeout, isLocalDev } from "@/lib/backend-api";
+import { exchangeTokenFor, isLocalDev } from "@/lib/backend-api";
 import { isName } from "@/lib/fleet-names";
 
 export type Risk = "read" | "propose" | "write";
@@ -42,6 +42,7 @@ export const MAX_TOOLS = 256;
 export const MAX_BODY_BYTES = 512 << 10;
 const MAX_DESCRIPTION_BYTES = 1024;
 const MAX_URL_LENGTH = 2048;
+const DISCOVERY_TIMEOUT_MS = 15000;
 
 /** Reads at most MAX_BODY_BYTES; more is DiscoveryError("toolarge"). */
 async function readCapped(res: Response): Promise<string> {
@@ -70,6 +71,23 @@ const clip = (s: string) => {
     : new TextDecoder().decode(b.slice(0, MAX_DESCRIPTION_BYTES - 3)).replace(/�$/, "") + "…";
 };
 
+const READ_PREFIX = /^(list|search|get|read|find|describe|query)_/;
+const PROPOSE_PREFIX = /^(draft|suggest|plan)_/;
+
+/**
+ * A suggested level, never a decision: name and annotations both come from the
+ * MCP server. Annotations that say write always win over a read-looking name;
+ * the name only decides when the annotations are silent. Unknown means write.
+ */
+export function classify(name: string, ann: Record<string, unknown>): Risk {
+  if (ann.destructiveHint === true || ann.readOnlyHint === false) return "write";
+  if (ann.readOnlyHint === true) return "read";
+  const n = name.toLowerCase();
+  if (READ_PREFIX.test(n)) return "read";
+  if (PROPOSE_PREFIX.test(n)) return "propose";
+  return "write";
+}
+
 /**
  * Turns a tools/list result into form rows. A name outside TOOL_NAME, a
  * duplicate or more than MAX_TOOLS fails the whole answer: a partial list
@@ -85,13 +103,12 @@ export function parseTools(result: unknown): DiscoveredTool[] {
     seen.add(name);
     const desc = (t as { description?: unknown }).description;
     const ann = (t as { annotations?: Record<string, unknown> }).annotations ?? {};
-    // Hints only: a server can claim anything. Read-only pre-fills read; everything else write.
-    const readOnly = ann.readOnlyHint === true;
+    const suggestedRisk = classify(name, ann);
     return {
       name,
       ...(typeof desc === "string" && desc.trim() && { description: clip(desc.trim()) }),
-      suggestedRisk: readOnly ? "read" : "write",
-      destructive: !readOnly && ann.destructiveHint !== false,
+      suggestedRisk,
+      destructive: suggestedRisk === "write" && ann.destructiveHint !== false,
     };
   });
 }
@@ -107,39 +124,48 @@ export async function discoverTools(userToken: string, team: string, upstreamUrl
     : await exchangeTokenFor(userToken, "fleet-gateway").catch(() => {
         throw new DiscoveryError("auth");
       });
-  let res: Response;
+  // One deadline for the headers and the body: a server that sends headers and then stalls must not hang the page.
+  const deadline = new AbortController();
+  const timer = setTimeout(() => deadline.abort(), DISCOVERY_TIMEOUT_MS);
   try {
-    res = await fetchWithTimeout(
-      `${base}/probe/v1/tools`,
-      {
+    let res: Response;
+    try {
+      res = await fetch(`${base}/probe/v1/tools`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(token && { Authorization: `Bearer ${token}` }) },
         cache: "no-store",
         redirect: "error",
         body: JSON.stringify({ team, upstream_url: upstreamUrl }),
-      },
-      15000,
-      "fleet-gateway timed out"
-    );
-  } catch {
-    throw new DiscoveryError("unavailable");
+        signal: deadline.signal,
+      });
+    } catch {
+      throw new DiscoveryError("unavailable");
+    }
+    // 404: the probe route is not registered in this environment.
+    if (res.status === 404) throw new DiscoveryError("off");
+    if (res.status === 429) throw new DiscoveryError("unavailable");
+    // Caller errors keep their status: the body says only "access" or "invalid".
+    if (res.status === 403) throw new DiscoveryError("member");
+    if (res.status === 422) throw new DiscoveryError("target");
+    let body: string;
+    try {
+      body = await readCapped(res);
+    } catch (err) {
+      throw err instanceof DiscoveryError ? err : new DiscoveryError("unavailable");
+    }
+    let out: { tools?: unknown; error?: unknown };
+    try {
+      out = JSON.parse(body);
+    } catch {
+      throw new DiscoveryError(res.ok ? "invalid" : "unavailable");
+    }
+    if (!res.ok)
+      throw new DiscoveryError(
+        typeof out?.error === "string" && KINDS.has(out.error) ? (out.error as DiscoveryFailure) : "unavailable"
+      );
+    return parseTools(out);
+  } finally {
+    clearTimeout(timer);
+    deadline.abort(); // releases a body the early returns never read
   }
-  // 404: the probe route is not registered in this environment.
-  if (res.status === 404) throw new DiscoveryError("off");
-  if (res.status === 429) throw new DiscoveryError("unavailable");
-  // Caller errors keep their status: the body says only "access" or "invalid".
-  if (res.status === 403) throw new DiscoveryError("member");
-  if (res.status === 422) throw new DiscoveryError("target");
-  const body = await readCapped(res);
-  let out: { tools?: unknown; error?: unknown };
-  try {
-    out = JSON.parse(body);
-  } catch {
-    throw new DiscoveryError(res.ok ? "invalid" : "unavailable");
-  }
-  if (!res.ok)
-    throw new DiscoveryError(
-      typeof out?.error === "string" && KINDS.has(out.error) ? (out.error as DiscoveryFailure) : "unavailable"
-    );
-  return parseTools(out);
 }

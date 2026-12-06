@@ -25,7 +25,9 @@ import (
 	"github.com/navikt/copilot/apps/copilot-api/internal/auth"
 
 	"github.com/navikt/copilot/apps/copilot-api/internal/budget"
+	"github.com/navikt/copilot/apps/copilot-api/internal/cache"
 	"github.com/navikt/copilot/apps/copilot-api/internal/config"
+	"github.com/navikt/copilot/apps/copilot-api/internal/feedback"
 	"github.com/navikt/copilot/apps/copilot-api/internal/github"
 )
 
@@ -41,6 +43,9 @@ func main() {
 	flag.Parse()
 	if *seatCleanupJob {
 		os.Exit(runSeatCleanup(config))
+	}
+	if config.MyCopilotClientID == "" {
+		slog.Warn("MY_COPILOT_CLIENT_ID is unset; global budget requests will be denied")
 	}
 
 	slog.Info("Starting Copilot API server",
@@ -144,7 +149,15 @@ func main() {
 				return metricsCollector.githubSeatsTotal
 			},
 		})
-		adminHandlers = admin.New(admin.Deps{BQ: cachedBQClient, Budget: globalBudget})
+		var seatReport *admin.SeatReport
+		if githubClient != nil && config.GitHubOrg == admin.InactiveSeatsOrg {
+			seatReportCache := cache.New(time.Hour)
+			defer seatReportCache.Stop()
+			seatReport = &admin.SeatReport{
+				ListSeats: githubClient.ListCopilotSeats, GetActivity: rawBQClient.GetSeatActivity, Cache: seatReportCache,
+			}
+		}
+		adminHandlers = admin.New(admin.Deps{BQ: cachedBQClient, Budget: globalBudget, SeatReport: seatReport})
 		publicHandlers = public.New(public.Deps{BQ: cachedBQClient})
 	}
 
@@ -158,11 +171,20 @@ func main() {
 		teams = cachedBQClient
 	}
 	raiseHandlers, err := budget.NewBudgetRaiseHandlersFromConfig(config, seats, teams)
+	if errors.Is(err, budget.ErrInvalidRaisePolicy) {
+		slog.Error("Cannot start with an invalid budget raise policy", "error", err)
+		os.Exit(1)
+	}
 	if err != nil {
 		slog.Error("Budget raises disabled", "error", err)
 	}
 	if budgetHandlers != nil {
 		budgetHandlers.SetRaises(raiseHandlers)
+	}
+
+	feedbackHandlers, err := feedback.NewHandlers(raiseHandlers.Pool(), config.BudgetTimeZone)
+	if err != nil {
+		slog.Error("Feedback disabled", "error", err)
 	}
 
 	// Build the IdentityResolver chain (see identity.go) that determines "who
@@ -232,9 +254,8 @@ func main() {
 	))
 
 	// Protected API endpoints — wrapped with OTel tracing
-	mux.Handle("/api/v1/", traceAPI(
-		loggingMiddleware(config, authMiddleware(identityMiddleware(router.API(config, bqHandlers, adminHandlers, ghHandlers, budgetHandlers, identityChain, raiseHandlers)))),
-	))
+	apiHandler := router.API(config, bqHandlers, adminHandlers, ghHandlers, budgetHandlers, identityChain, raiseHandlers, feedbackHandlers)
+	registerAPIRoutes(mux, config, authMiddleware, identityMiddleware, apiHandler)
 
 	// copilot-survey looks up a nav-pilot user's Nav e-mail here. Not under
 	// /api/v1/, so no identity chain, request log or trace (see
@@ -275,6 +296,7 @@ func main() {
 	if raiseHandlers != nil {
 		go raiseHandlers.RunReconciler(sigCtx, cmp.Or(config.BudgetReconcileInterval, 5*time.Minute))
 	}
+	go feedbackHandlers.RunRetention(sigCtx, 15*time.Minute)
 
 	go func() {
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -295,6 +317,16 @@ func main() {
 	}
 
 	slog.Info("Server stopped")
+}
+
+// registerAPIRoutes mounts /api/v1/ behind auth + identity resolution, except
+// public feedback routes, which skip SAML/identity lookup.
+func registerAPIRoutes(mux *http.ServeMux, cfg *config.Config, authMiddleware, identityMiddleware func(http.Handler) http.Handler, apiHandler http.Handler) {
+	mux.Handle("/api/v1/", traceAPI(
+		loggingMiddleware(cfg, authMiddleware(identityMiddleware(apiHandler))),
+	))
+	mux.Handle("POST /api/v1/feedback", auth.Optional(authMiddleware)(apiHandler))
+	mux.Handle("GET /api/v1/feedback", apiHandler)
 }
 
 // registerDevRoutes registers development-only endpoints.

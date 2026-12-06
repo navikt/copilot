@@ -9,7 +9,9 @@ import {
 } from "./CostForecastCharts";
 import type { AdminMonth, CostForecast } from "@/lib/types";
 
-vi.mock("react-chartjs-2", () => ({ Line: () => <canvas />, Bar: () => <canvas /> }));
+vi.mock("react-chartjs-2", () => ({
+  Line: ({ "aria-label": label }: { "aria-label"?: string }) => <canvas role="img" aria-label={label} />,
+}));
 
 const forecast: CostForecast = {
   month: "2026-10",
@@ -108,12 +110,31 @@ describe("CostForecastCharts", () => {
 
   it("gives each chart a text summary", () => {
     render(<CostForecastCharts data={forecast} months={months} />);
-    const [month, year] = screen
-      .getAllByRole("img")
-      .map((e) => document.getElementById(e.getAttribute("aria-labelledby")!)!.textContent);
-    expect(month).toMatch(/Forventet faktura ved månedsslutt er 200\sUSD, mellom 170\sUSD og 230\sUSD/);
-    expect(month).toMatch(/Kredittene i lisensene brukes etter prognosen opp 3\. oktober\./);
-    expect(year).toMatch(/Fakturert 350\sUSD fra januar til og med september/);
-    expect(year).toMatch(/Forventet ved årets slutt er 550\sUSD, mellom 520\sUSD og 580\sUSD/);
+    const [month, year] = screen.getAllByRole("img", { name: /Fakturert/ });
+    expect(month).toHaveAccessibleName(/Forventet faktura ved månedsslutt er 200\sUSD, mellom 170\sUSD og 230\sUSD/);
+    expect(month).toHaveAccessibleName(/Kredittene i lisensene brukes etter prognosen opp 3\. oktober\./);
+    expect(screen.queryByText(/usikkert i julen/)).not.toBeInTheDocument();
+    expect(year).toHaveAccessibleName(/Fakturert 350\sUSD fra januar til og med september/);
+    expect(year).toHaveAccessibleName(/Forventet ved årets slutt er 550\sUSD, mellom 520\sUSD og 580\sUSD/);
+  });
+
+  it("uses the capped headline and notes December uncertainty", () => {
+    const capped: CostForecast = {
+      ...forecast,
+      month: "2026-12",
+      days: forecast.days?.map((d) => ({ ...d, day: d.day.replace("-10-", "-12-") })),
+      headline_model: "per_user",
+      models: [
+        forecast.models[0],
+        { ...forecast.models[0], model: "per_user", net_mid_usd: 80, net_low_usd: 68, net_high_usd: 92 },
+      ],
+      daily_forecast: [{ date: "2026-12-04", cumulative_net_usd: 80, low: 68, high: 92 }],
+    };
+    expect(monthSeries(capped).forecast.at(-1)).toBe(80);
+    render(<CostForecastCharts data={capped} months={months} />);
+    expect(screen.getByText(/Forventet faktura ved månedsslutt er 80\sUSD/)).toHaveTextContent(
+      "Anslag (per bruker, med grenser)."
+    );
+    expect(screen.getByText("Anslaget er usikkert i julen.")).toBeVisible();
   });
 });

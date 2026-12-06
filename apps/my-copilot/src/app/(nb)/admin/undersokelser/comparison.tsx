@@ -15,6 +15,8 @@ import {
 import { nText, unsureLabel } from "./[id]/likert";
 import { fill, Legend, LikertBar, pct } from "./likert-bar";
 import { PrintHeader } from "./print-header";
+import { StatCard, StatCardValue, StatStrip } from "@/components/admin/stat-strip";
+import { InsightSection } from "@/components/insight-page";
 import { ScrollRegion } from "@/components/scroll-region";
 
 // Oldest wave gray, newest blue: identity also in the text label on every row.
@@ -478,6 +480,16 @@ export function ComparisonPrintHeader({ waves }: { waves: WaveMeta[] }) {
   );
 }
 
+export function ComparisonMethod({ groups }: { groups: string }) {
+  return (
+    <>
+      {groups} Vi tester hver påstand mellom første og siste runde (Mann–Whitney). «Står seg i testen» betyr at
+      forskjellen er statistisk signifikant (korrigert p under 0,05), også etter at vi har tatt hensyn til at vi tester
+      mange påstander (Holm).
+    </>
+  );
+}
+
 /**
  * Waves side by side, question by question, as copilot-survey's compare gives them.
  * Channels are shown when present; the published comparison has none.
@@ -491,14 +503,37 @@ export function ComparisonView({
   data: SurveyComparison;
   csvHref: string;
   waveHref: (id: string) => string;
-  /** Which answers the statements count in each wave. */
-  groups: string;
+  /** Which answers the statements count in each wave. Omit when the page shows the method separately. */
+  groups?: string;
 }) {
   const { surveys: waves, questions } = data;
   const title = waves.map((w) => shortName(w.title)).join(" og ");
+  const caveat = (
+    <>
+      Rundene ble samlet inn på ulike måter{waves.some((w) => w.channels) ? " (se «Besvart via»)" : ""}. En forskjell
+      mellom rundene kan komme av metoden og ikke bare av endring over tid.
+    </>
+  );
   return (
     <VStack gap="space-32">
       <DocumentTitle title={`Sammenligning ${title}`} />
+      {groups === undefined && (
+        <InsightSection id="kort-fortalt" title="Kort fortalt">
+          <Alert variant="info" size="small">
+            {caveat}
+          </Alert>
+          <div className="print-hidden">
+            <StatStrip variant="counters">
+              {waves.map((w) => (
+                <StatCard key={w.id} title={w.title}>
+                  <StatCardValue>{w.suppressed ? UNDER_FIVE : formatNumber(w.responses)}</StatCardValue>
+                  <BodyShort size="small">Svar</BodyShort>
+                </StatCard>
+              ))}
+            </StatStrip>
+          </div>
+        </InsightSection>
+      )}
       {/* Here, not in the hero: only a comparison that loaded is worth saving. */}
       <HStack gap="space-8" className="print-hidden">
         <PrintButton>Lagre som PDF</PrintButton>
@@ -507,12 +542,11 @@ export function ComparisonView({
         </Button>
       </HStack>
       <Waves waves={waves} waveHref={waveHref} />
-      <Alert variant="info" size="small">
-        Rundene ble samlet inn på ulike måter{waves.some((w) => w.channels) ? " (se «Besvart via»)" : ""}. En forskjell
-        mellom rundene kan komme av metoden og ikke bare av endring over tid. {groups} Vi tester hver påstand mellom
-        første og siste runde (Mann–Whitney). «Står seg i testen» betyr at forskjellen er statistisk signifikant
-        (korrigert p under 0,05), også etter at vi har tatt hensyn til at vi tester mange påstander (Holm).
-      </Alert>
+      {groups !== undefined && (
+        <Alert variant="info" size="small">
+          {caveat} <ComparisonMethod groups={groups} />
+        </Alert>
+      )}
       {waves.some((w) => w.suppressed) ? (
         <Alert variant="info">En av rundene har under 5 svar. Den vises uten tall.</Alert>
       ) : null}

@@ -1,8 +1,9 @@
-import { BodyLong, BodyShort, Box, VStack } from "@navikt/ds-react";
+import { BodyLong, BodyShort, Box, ReadMore, VStack } from "@navikt/ds-react";
 import { Suspense, type ReactNode } from "react";
 import { formatDate } from "@/lib/format";
 import { LinkableHeading } from "@/components/linkable-heading";
 import { PageHero } from "@/components/page-hero";
+import { TilbakemeldingAv } from "@/components/tilbakemelding";
 
 // One layout for the pages under /innsikt, /priser and /reisen: hero, intro, «Sist oppdatert», a single column of
 // sections and a «Kilde og metode» footer. Keep each section to at most four MetricCards and one chart.
@@ -35,9 +36,11 @@ export function InsightPage({
   updated,
   hourly = false,
   source,
+  collapseSource = false,
   width = "wide",
   className,
   printHeader,
+  feedback = true,
   children,
 }: {
   title: string;
@@ -51,20 +54,24 @@ export function InsightPage({
   updated?: () => Promise<string | null | undefined>;
   /** Adds «Tallene hentes på nytt hver time.» */
   hourly?: boolean;
-  /** Data view or endpoint and time window, or where the text comes from. Always shown. */
-  source: ReactNode;
+  /** Data view or endpoint and time window, or where the text comes from. */
+  source?: ReactNode;
+  collapseSource?: boolean;
   /** «prose» narrows the content column for long reading text; the hero keeps its width. */
   width?: "prose" | "wide";
   /** Classes on <main>, e.g. a print shell. */
   className?: string;
-  /** Shown in print instead of the hero, which is then hidden in print. */
+  /** Shown in print instead of the hero. Pass null if the print header is rendered in the content. */
   printHeader?: ReactNode;
+  /** Set to false to hide the shared page-level Tilbakemelding widget. */
+  feedback?: boolean;
   children: ReactNode;
 }) {
   const hero = <PageHero label={label} title={title} description={description} actions={actions} />;
   return (
     <main id="hovedinnhold" tabIndex={-1} className={className}>
-      {printHeader ? (
+      {feedback === false && <TilbakemeldingAv />}
+      {printHeader !== undefined ? (
         <>
           <div className="print-hidden">{hero}</div>
           {printHeader}
@@ -93,9 +100,17 @@ export function InsightPage({
               </VStack>
             )}
             {children}
-            <InsightSection id="kilde-og-metode" title="Kilde og metode">
-              <BodyLong as="div">{source}</BodyLong>
-            </InsightSection>
+            {source && (
+              <InsightSection id="kilde-og-metode" title="Kilde og metode">
+                {collapseSource ? (
+                  <ReadMore header="Mer om kilde og metode" variant="moderate">
+                    {source}
+                  </ReadMore>
+                ) : (
+                  <BodyLong as="div">{source}</BodyLong>
+                )}
+              </InsightSection>
+            )}
           </VStack>
         </Box>
       </div>

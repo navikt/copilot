@@ -8,10 +8,10 @@ Monorepo for Nav's Copilot ecosystem and AI developer tooling:
 - `apps/copilot-survey`: Go service and PostgreSQL store for anonymous surveys (Zone 3 internal backend)
 - `apps/copilot-metrics`: Go batch job for GitHub Copilot usage and billing metrics
 - `apps/copilot-adoption`: Go batch job scanning `navikt` repositories for AI adoption
-- `apps/mcp-registry`: Go service serving the Nav MCP allowlist
+- `apps/mcp-registry`: Go service serving the MCP registry snapshot from fleet-control
 - `apps/mcp-onboarding`: Go reference MCP server with OAuth 2.1 and PKCE
 - `cli/nav-pilot`: Go CLI that installs customizations and launches Copilot or OpenCode
-- `agents/`, `skills/`, `instructions/`, `prompts/`, `hooks/`: Distributable customizations synced to Nav repositories
+- `agents/`, `skills/`, `instructions/`, `hooks/`: Distributable customizations synced to Nav repositories
 
 Read `AGENTS.md` for workflow rules and `SECURITY.md` for the security model and trust boundaries.
 
@@ -29,7 +29,7 @@ Read `AGENTS.md` for workflow rules and `SECURITY.md` for the security model and
 ## Repository conventions
 
 - **Issue-closing keywords**: PR bodies may be in Norwegian, but issue references must use GitHub's English keywords (`Closes #NNN` or `Fixes #NNN`). Never use `Lukker #NNN` or `Fikser #NNN`, which GitHub ignores.
-- **Artifact language**: Body text in `agents/`, `skills/`, `instructions/`, and `prompts/` is English. Metadata in YAML frontmatter and `metadata.json` (`description`, `title`, `displayName`) stays Norwegian.
+- **Artifact language**: Body text in `agents/`, `skills/`, and `instructions/` is English. Metadata in YAML frontmatter and `metadata.json` (`description`, `title`, `displayName`) stays Norwegian.
 - **Generated files**: Do not hand-edit `apps/my-copilot/src/lib/copilot-manifest.json` or `docs/README.*.md`. Run `mise run generate` after changing customizations.
 - **Verify against docs**: Check repo skills (`skills/`), Nav MCP servers (`io.github.navikt/aksel-mcp`), or official docs (`doc.nais.io`, `aksel.nav.no`, `sikkerhet.nav.no`) before writing code against framework APIs or Nav platform config.
 - **Focused diffs**: Keep changes minimal and scoped to the task. Run `mise check` and `mise test` in the affected directory before opening a PR.

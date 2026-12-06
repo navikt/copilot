@@ -1,0 +1,20 @@
+{
+  "items": [],
+  "results": [
+    {
+      "environment": "dev-gcp",
+      "state": "unavailable",
+      "error": {
+        "code": "dependency_unavailable"
+      }
+    },
+    {
+      "environment": "prod-gcp",
+      "state": "notFound"
+    }
+  ],
+  "complete": false,
+  "error": {
+    "code": "dependency_unavailable"
+  }
+}

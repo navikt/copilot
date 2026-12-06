@@ -1,0 +1,45 @@
+{
+  "items": [
+    {
+      "environment": "dev-gcp",
+      "data": {
+        "environment": "dev-gcp",
+        "team": "team-a",
+        "name": "svc",
+        "spec": {
+          "v": 1
+        },
+        "status": {
+          "phase": "Published"
+        },
+        "precondition": "k1.opaque"
+      }
+    },
+    {
+      "environment": "prod-gcp",
+      "data": {
+        "environment": "prod-gcp",
+        "team": "team-a",
+        "name": "svc",
+        "spec": {
+          "v": 1
+        },
+        "status": {
+          "phase": "Published"
+        },
+        "precondition": "k1.opaque"
+      }
+    }
+  ],
+  "results": [
+    {
+      "environment": "dev-gcp",
+      "state": "ok"
+    },
+    {
+      "environment": "prod-gcp",
+      "state": "ok"
+    }
+  ],
+  "complete": true
+}

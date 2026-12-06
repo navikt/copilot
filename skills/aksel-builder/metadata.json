@@ -27,7 +27,8 @@
     "references/setup-and-imports.md",
     "references/theming.md",
     "references/tokens-styling.md",
-    "references/figma-to-code.md"
+    "references/figma-to-code.md",
+    "references/nextjs-performance.md"
   ],
   "examples": [
     "Sett opp et frontend-prosjekt med Aksel",

@@ -316,6 +316,21 @@ test("date parsing handles the shapes the page uses", () => {
   assert.equal(parsePromotionEndDate("no end date at all"), undefined);
 });
 
+test("a stated regular-price start ends the promotion the day before", () => {
+  assert.equal(
+    parsePromotionEndDate("... until May 17, 2027. Starting May 17, 2027, pricing is $1.00 per 1M input tokens."),
+    "2027-05-16",
+  );
+  assert.equal(
+    parsePromotionEndDate("... until December 1, 2026. Starting December 1, 2026, pricing is $4.00 per 1M input tokens."),
+    "2026-11-30",
+  );
+  assert.equal(
+    parsePromotionEndDate("... until March 1, 2028. Starting March 1, 2028, pricing is $4.00 per 1M input tokens."),
+    "2028-02-29",
+  );
+});
+
 test("the doc's pricing date is rewritten, and the editorial dates are not", () => {
   const doc = [
     "GitHubs listepriser slik de sto **30. august 2026**, og speiler",

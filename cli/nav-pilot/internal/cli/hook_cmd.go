@@ -20,6 +20,7 @@ import (
 	"github.com/navikt/copilot/cli/nav-pilot/internal/hook"
 	providerpkg "github.com/navikt/copilot/cli/nav-pilot/internal/provider"
 	"github.com/navikt/copilot/cli/nav-pilot/internal/source"
+	telemetrypkg "github.com/navikt/copilot/cli/nav-pilot/internal/telemetry"
 )
 
 // `nav-pilot hook <name>` is what nav-pilot's built-in Copilot CLI hooks run.
@@ -74,7 +75,7 @@ const shellMatcher = "bash|shell|execute|powershell"
 // With NAV_PILOT_HOOK_FAIL_CLOSED=1 in the environment, which only the
 // OpenCode bridge sets and only for redact, a failure answers {"error": …}
 // instead, so the caller can withhold the output rather than pass on text
-// nothing has looked at (hooks-bridge.js). Copilot cannot act on that, so its
+// nothing has looked at (hooks-bridge-v2.js). Copilot cannot act on that, so its
 // entries never set it.
 func runHookCommand(args []string, stdin io.Reader, stdout io.Writer) {
 	out := hook.NoChange
@@ -174,7 +175,7 @@ func spoolHookEvents(sessionID string, lines ...string) {
 	if len(lines) == 0 || !telemetryEnabled() {
 		return
 	}
-	_ = hook.Spool(hookStateDir(), sessionID, lines)
+	_ = hook.Spool(hookStateDir(), sessionID, !versionParseable(Version), lines)
 }
 
 var (
@@ -209,17 +210,19 @@ func recordHookEvents() {
 	localTripsMu.Unlock()
 	if drainSpoolAtExit {
 		drainSpoolAtExit = false
-		drainHookEvents()
+		if telemetryEnabled() || !telemetrypkg.TelemetryEnabled() {
+			drainHookEvents()
+		}
 		recordCopilotSessions(hookStateDir(), copilotSessionIDs)
 		copilotSessionIDs = nil
 	}
 }
 
-// drainHookEvents records what the hooks spooled since the last launch. With
-// telemetry off the recorder is a no-op and the files are removed all the same.
+// On explicit opt-out, the no-op recorder discards this build class's events.
 func drainHookEvents() {
+	dev := !versionParseable(Version)
 	for _, dir := range []string{hookStateDir(), providerpkg.OpenCodeHookStateDir()} {
-		hook.DrainSpool(dir, recordHookEvent)
+		hook.DrainSpool(dir, dev, recordHookEvent)
 	}
 }
 

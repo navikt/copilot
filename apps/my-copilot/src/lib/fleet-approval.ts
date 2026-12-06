@@ -5,6 +5,14 @@ export const PLATFORM_TEAM = "copilot";
 export const APPROVER = "team copilot";
 export const APPROVAL_RULE =
   "Team copilot godkjenner endringer som gir mer tilgang. Andre endringer blir publisert med en gang.";
+/** Dev is not in the registry GitHub Copilot reads (mcp-registry.nav.no). Owner decision 2026-12-03. */
+export const DEV_NOTE =
+  "Dev-miljøet er bare for testing. Det er ikke i registeret, så GitHub Copilot kan ikke bruke det. Bare prod når GitHub Copilot.";
+/** In dev-* fleet-control publishes every version at once; unknown cluster gets the prod rule. */
+export const approvalRule = (cluster = process.env.NAIS_CLUSTER_NAME ?? "") =>
+  cluster.startsWith("dev-")
+    ? `I dev blir nye versjoner publisert med en gang, uten godkjenning. ${DEV_NOTE}`
+    : APPROVAL_RULE;
 export const CHANGE_RULE = "Gir endringen mer tilgang, må team copilot godkjenne den. Ellers gjelder den med en gang.";
 export const ownVersionText = (generation: number) =>
   `Versjon ${generation} venter på team copilot. Vil du endre noe før det, bruk «Endre MCP-serveren» nederst på siden. Det blir en ny versjon som erstatter denne.`;
@@ -24,6 +32,7 @@ export const REASON_TEXT: Record<string, ((c: ReasonContext) => string) | null> 
   AlreadyKilling: null,
   ApproverNoOid: () => "Fleet kjenner ikke igjen innloggingen din. Logg ut, logg inn og prøv igjen.",
   BadRequest: null,
+  RequestTooLarge: null,
   ClientIDInUse: null,
   ConsoleUnavailable: null,
   ContentBlocked: null,
@@ -60,7 +69,7 @@ export const REASON_TEXT: Record<string, ((c: ReasonContext) => string) | null> 
   ProfileRevoked: null,
   ReasonRequired: null,
   RegistryNameNotYours: null,
-  RegistryNameTaken: null,
+  RegistryNameTaken: () => "Registernavnet er allerede i bruk av en annen MCP-server.",
   RollbackRevoked: () =>
     "MCP-serveren er avpublisert. Bruk «Publiser igjen» og send inn en ny versjon. Den må godkjennes av team copilot.",
   RollbackTargetNotApproved: (c) =>
@@ -71,7 +80,7 @@ export const REASON_TEXT: Record<string, ((c: ReasonContext) => string) | null> 
   SelfApproval: (c) => `Du sendte inn agentprofilen selv. En annen på ${c.team} må gi tilgang.`,
   ServerRevoked: null,
   ServiceUnavailable: null,
-  StaleResourceVersion: null,
+  StaleResourceVersion: () => "Noen andre har endret dette. Last inn siden på nytt.",
   SubmitterNotPerson: (c) =>
     `Ingen person sendte inn versjon ${c.generation}. Noen på ${c.team} må sende den inn på nytt.`,
   UnknownClient: null,

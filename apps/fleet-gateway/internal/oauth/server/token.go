@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/navikt/copilot/fleet-gateway/internal/audit"
 	"github.com/navikt/copilot/fleet-gateway/internal/httpx"
 	"github.com/navikt/copilot/fleet-gateway/internal/oauth"
 	"github.com/navikt/copilot/fleet-gateway/internal/proxy"
@@ -374,7 +375,7 @@ func (g *Server) HandleRefreshTokenGrant(w http.ResponseWriter, r *http.Request,
 	// Bounded: the value is client-supplied and not yet validated.
 	clientID := r.PostFormValue("client_id")
 	defer func() {
-		slog.Info("audit refresh", "outcome", outcome, "navident", sanitizeLogValue(navIdent), "client_id", truncateLogValue(clientID, maxLogClientIDLen))
+		audit.Log(slog.LevelInfo, "audit refresh", outcome, "navident", sanitizeLogValue(navIdent), "client_id", truncateLogValue(clientID, maxLogClientIDLen))
 	}()
 
 	rawRT := r.PostFormValue("refresh_token")

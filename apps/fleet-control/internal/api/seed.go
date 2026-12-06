@@ -45,51 +45,23 @@ type routesFile struct {
 	} `yaml:"routes"`
 }
 
-// seedServers turns today's Git files into servers. Both files are untrusted
-// input: every name, URL and tool is validated, and any error stops the seed.
-func seedServers(cluster string, routesYAML, allowlistJSON []byte) ([]model.Server, error) {
-	byKey := map[string]*model.Server{}
-
+// seedServers validates the route file before publishing any routes.
+func seedServers(cluster string, routesYAML []byte) ([]model.Server, error) {
 	routes, err := parseRoutes(cluster, routesYAML)
 	if err != nil {
 		return nil, err
 	}
-	for _, s := range routes {
-		if byKey[s.Key()] != nil {
+	seen := make(map[string]bool, len(routes))
+	for i := range routes {
+		s := &routes[i]
+		if seen[s.Key()] {
 			return nil, fmt.Errorf("duplicate route for %s", s.Key())
 		}
-		byKey[s.Key()] = &s
-	}
-
-	entries, err := parseAllowlist(allowlistJSON)
-	if err != nil {
-		return nil, err
-	}
-	seenRegistry := map[string]string{}
-	for _, e := range entries {
-		key := e.Key()
-		if other, ok := seenRegistry[key]; ok {
-			return nil, fmt.Errorf("registry entries %q and %q both map to %s", other, e.RegistryName, key)
-		}
-		seenRegistry[key] = e.RegistryName
-		if s := byKey[key]; s != nil {
-			// Join only through a gateway remote naming this exact route.
-			if s.Route == nil || e.GatewayPath != s.Route.Path {
-				return nil, fmt.Errorf("registry entry %q maps to %s, which a route already uses without a gateway remote to it", e.RegistryName, key)
-			}
-			s.RegistryName, s.Registry = e.RegistryName, e.Registry
-			continue
-		}
-		byKey[key] = &e
-	}
-
-	out := make([]model.Server, 0, len(byKey))
-	for _, s := range byKey {
+		seen[s.Key()] = true
 		s.Status = "published"
-		out = append(out, *s)
 	}
-	slices.SortFunc(out, func(a, b model.Server) int { return strings.Compare(a.Key(), b.Key()) })
-	return out, nil
+	slices.SortFunc(routes, func(a, b model.Server) int { return strings.Compare(a.Key(), b.Key()) })
+	return routes, nil
 }
 
 func parseRoutes(cluster string, raw []byte) ([]model.Server, error) {
@@ -128,35 +100,6 @@ func parseRoutes(cluster string, raw []byte) ([]model.Server, error) {
 			Path: r.Route, Target: r.Target, UpstreamURL: r.UpstreamURL,
 			Enabled: r.Enabled == nil || *r.Enabled, Tools: r.Tools,
 		}})
-	}
-	return out, nil
-}
-
-// parseAllowlist reads apps/mcp-registry/allowlist.json. Entries stay as the
-// public JSON they are today, except that remotes on internal hosts other than
-// fleet-gateway are dropped (owner decision on #2334). Entries without a
-// fleet-gateway remote are skipped: they live only in the catalogue
-// (owner decision 2026-11-25).
-func parseAllowlist(raw []byte) ([]model.Server, error) {
-	var doc struct {
-		Servers []json.RawMessage `json:"servers"`
-	}
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		return nil, fmt.Errorf("parse allowlist: %w", err)
-	}
-	if len(doc.Servers) == 0 {
-		return nil, errors.New("allowlist has no servers")
-	}
-	out := make([]model.Server, 0, len(doc.Servers))
-	for i, rawEntry := range doc.Servers {
-		s, err := parseRegistryEntry(rawEntry)
-		if err != nil {
-			return nil, fmt.Errorf("allowlist server[%d]: %w", i, err)
-		}
-		if s.GatewayPath == "" {
-			continue
-		}
-		out = append(out, s)
 	}
 	return out, nil
 }
@@ -204,7 +147,7 @@ func parseRegistryEntry(raw json.RawMessage) (model.Server, error) {
 				continue
 			}
 			if strings.Contains(u, internalTemplate) {
-				slog.Info("seed drops an internal remote; only the gateway may be internal")
+				slog.Info("registry drops an internal remote; only the gateway may be internal")
 				continue
 			}
 			if err := validatePublicURL(u, true); err != nil {

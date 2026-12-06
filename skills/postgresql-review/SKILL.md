@@ -10,7 +10,7 @@ metadata:
 
 # PostgreSQL Review Skill
 
-Review and optimize PostgreSQL queries, schemas, and patterns for Nav applications. Covers EXPLAIN analysis, index strategies, JSONB patterns, and common anti-patterns.
+Review and optimize PostgreSQL queries, schemas, and patterns for Nav applications. Covers EXPLAIN analysis, index strategies, JSONB patterns, and common anti-patterns. Migration and pool-size rules live in `instructions/database.instructions.md`.
 
 ## Query Analysis
 
@@ -52,7 +52,7 @@ WHERE status = 'aktiv';
 CREATE INDEX idx_vedtak_covering ON vedtak(bruker_id, status)
 INCLUDE (opprettet_dato, belop);
 
--- Concurrent — no table locking (requires outside transaction)
+-- Concurrent — no table locking; own migration, see database.instructions.md
 CREATE INDEX CONCURRENTLY idx_vedtak_dato ON vedtak(opprettet_dato);
 ```
 
@@ -186,7 +186,7 @@ HikariDataSource().apply {
         ?: "jdbc:postgresql://${System.getenv("DB_HOST")}:5432/${System.getenv("DB_DATABASE")}"
     username = System.getenv("DB_USERNAME")
     password = System.getenv("DB_PASSWORD")
-    maximumPoolSize = 5       // Start low: max replicas (HPA max + rollout surge) × pool size < max_connections, with margin
+    maximumPoolSize = 5       // Start low: max replicas (HPA max + rollout surge) × pool size < max_connections, with margin (detail: database.instructions.md)
     minimumIdle = 1
     connectionTimeout = 10_000
     idleTimeout = 300_000
@@ -201,7 +201,7 @@ HikariDataSource().apply {
 -- Add column with default (PostgreSQL 11+ — instant, no rewrite)
 ALTER TABLE stor_tabell ADD COLUMN ny_kolonne BOOLEAN DEFAULT false;
 
--- Create index without locking the table
+-- Create index without locking the table: own migration, no BEGIN/COMMIT, drop the invalid index on failure
 CREATE INDEX CONCURRENTLY idx_ny ON stor_tabell(ny_kolonne);
 
 -- Batch update (avoid long transaction)
@@ -216,8 +216,8 @@ UPDATE stor_tabell SET ny_kolonne = true WHERE id BETWEEN $1 AND $2;
 - [ ] Are we avoiding `SELECT *` in production code?
 - [ ] Do we have `LIMIT` on queries that can return many rows?
 - [ ] Are JSONB columns indexed with GIN?
-- [ ] Does pool size follow the connection pool rule in `database.instructions.md` (max replicas, HPA max plus rollout surge, × pool size < `max_connections`, with margin for reserved connections)?
-- [ ] Are migrations on large tables run with `CONCURRENTLY`?
+- [ ] Does pool size follow max replicas (HPA max + rollout surge) × pool size < max_connections, with margin? (detail: `database.instructions.md`)
+- [ ] Do migrations follow `database.instructions.md` (each `CONCURRENTLY` index in its own migration)?
 
 ## Review contract
 

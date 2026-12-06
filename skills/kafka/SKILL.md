@@ -23,11 +23,19 @@ Patterns, templates, and procedures for building event-driven systems with Kafka
 ## Commands
 
 ```bash
-# Check Kafka env vars are present (names only, not values)
-kubectl exec -it <pod> -n <namespace> -- env | grep -o '^KAFKA[^=]*'
+# Nav images are minimal (Chainguard/distroless) and usually have no shell, env or ls,
+# so read from the pod spec and the secret instead of exec'ing into the container.
 
-# Verify Kafka credentials are mounted
-kubectl exec -it <pod> -n <namespace> -- ls -la /var/run/secrets/nais.io/kafka/
+# Find the Kafka secret the pod uses (env comes from it via envFrom)
+kubectl get pod <pod> -n <namespace> \
+  -o jsonpath='{range .spec.containers[*].envFrom[*]}{.secretRef.name}{"\n"}{end}'
+
+# List the secret's key names only, never values
+kubectl get secret <secret> -n <namespace> \
+  -o go-template='{{range $k, $v := .data}}{{$k}}{{"\n"}}{{end}}' | grep '^KAFKA'
+
+# Verify Kafka credentials are mounted (see Volumes and Mounts)
+kubectl describe pod <pod> -n <namespace> | grep -i -A2 kafka
 
 # View pod logs for Kafka events
 kubectl logs -n <namespace> <pod> --tail=50 | grep -i "event\|kafka\|river"

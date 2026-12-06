@@ -47,6 +47,7 @@ spec:
       claims:
         groups:
           - id: f59c8c77-7b73-4753-890a-2b483a07d18a
+{{#if db_tier}}
   gcp:
     sqlInstances:
       - type: POSTGRES_17
@@ -58,6 +59,7 @@ spec:
         databases:
           - name: copilot-survey
             envVarPrefix: DB
+{{/if}}
   # One SURVEY_KEY_<ID> per open survey, nothing else. Created by hand in the
   # Nais console before a survey opens, deleted the day after it closes; see
   # README.

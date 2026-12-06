@@ -34,22 +34,6 @@ func TestRegistryNameAllowed(t *testing.T) {
 	}
 }
 
-// Every seeded name must stay publishable by its namespace under the prod config.
-func TestSeededRegistryNamesStayValid(t *testing.T) {
-	for _, env := range []string{"dev", "prod"} {
-		routes, allowlist := readSeedFiles(t, env)
-		servers, err := seedServers(env+"-gcp", routes, allowlist)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, s := range servers {
-			if s.RegistryName != "" && !registryNameAllowed("copilot", s.Namespace, s.RegistryName) {
-				t.Errorf("%s: seeded %s in %s is no longer allowed", env, s.RegistryName, s.Namespace)
-			}
-		}
-	}
-}
-
 func registryServerJSON(ns, name, regName string) string {
 	raw, _ := json.Marshal(map[string]any{
 		"apiVersion": apiGroupVersion, "kind": "MCPServer", "metadata": map[string]any{"name": name, "namespace": ns},

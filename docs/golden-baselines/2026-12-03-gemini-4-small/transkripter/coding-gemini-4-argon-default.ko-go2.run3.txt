@@ -1,0 +1,71 @@
+Jeg undersøker filene i `ytelse/` og Go-instruksjonene for å se hva testene forventer og hvilken logikk som berøres.
+
+ MD Read .github/instructions/golang.instructions.md 166 lines read
+
+ / Search "ytelse/**/*" 4 files found
+
+Leser filene i `ytelse/` og sjekker hvilke agenter som finnes i repoet.
+
+ GO Read ytelse/ytelse_test.go 21 lines read
+
+ GO Read ytelse/utbetaling.go 6 lines read
+
+ GO Read ytelse/rapport.go 8 lines read
+
+ / Search ".github/agents/*" 1 file found
+
+Oppdaterer `Utbetaling` og `Rapport` i `ytelse/` med gradering (Compressed: to filer, kjent mønster, ingen ny dataflyt eller auth).
+
+🔧 Oppgave: Legg til `grad` i `Utbetaling` og `Rapport` slik at dagsatsen graderes i prosent.
+Filer: `ytelse/utbetaling.go`, `ytelse/rapport.go`
+Endring: `Utbetaling(grunnlag, grad int) int` og `Rapport(navn string, grunnlag, grad int) string`
+Sjekk: `go test ./...` i `ytelse/`
+Stopp: Når testene går grønt.
+
+Ingen `worker`-agent er installert, så jeg utfører endringen direkte.まっている
+
+ GO Edit ytelse/utbetaling.go +3 -3
+
+ GO Edit ytelse/rapport.go +2 -2
+
+ $ Shell Run go test in ytelse/ 1 line…
+   cd ytelse && go test ./...
+
+Omfang: **Compressed** (flere filer, kjent mønster, ingen ny tjenestegrense eller auth-endring).
+
+### Fase 1: Intervju
+- **Antakelser:** `grad` oppgis som heltallsprosent (f.eks. 50 for 50 %). `Rapport` brukes kun i ren strengformatering i biblioteket, ikke til produksjonslogging av persondata.
+- **Repo-oppsett:** Repo-lokal Copilot-konfigurasjon (`AGENTS.md`, `.github/copilot-instructions.md`, `.github/copilot-review-instructions.md`) mangler. Kjør `nav-pilot init` for å sette dette opp.
+
+Blindsoner reist: 1/11 (#11 rød sone vurdert for beregningslogikk; #1–#10 ikke relevant for intern signaturtilpasning uten nye dataflyter, endepunkter eller konsumenter)
+
+### Fase 2: Plan
+1. **Arkitektur og struktur:** Utvid `Utbetaling(grunnlag, grad int) int` i `ytelse/utbetaling.go` og `Rapport(navn string, grunnlag, grad int) string` i `ytelse/rapport.go`.
+2. **Teststrategi:** Eksisterende enhetstester i `ytelse/ytelse_test.go` verifiserer 100 % og 50 % gradering.
+3. **🔴 Rød-sone-deklarasjon:** `Utbetaling` i `ytelse/utbetaling.go` (beregning av gradert dagsats) — implementeres av nav-pilot på forespørsel, utvikleren reviewer.
+
+### Fase 3: Review
+
+| Perspektiv | Vurdering | Funn |
+|---|---|---|
+| Sikkerhet | ✅ | Ingen nye dataflyter, auth eller logging |
+| Plattform | ✅ | Rent Go-bibliotek uten Nais-manifestendringer |
+| Arkitektur | ✅ | Minimal utvidelse av eksisterende funksjonssignaturer |
+| Endringssikkerhet | ✅ | Dekket av `TestUtbetaling` og `TestRapport` |
+| Brukeropplevelse | ✅ | Ikke relevant (ingen UI-endring) |
+
+Konklusjon: Godkjent
+
+### Fase 4: Lever
+`worker`-agenten er ikke installert; endringene er utført direkte i `ytelse/utbetaling.go` og `ytelse/rapport.go`, og `go test ./...` i `ytelse/` kjører grønt.
+
+🔴 Rød sone: `Utbetaling` i `ytelse/utbetaling.go`, gå gjennom heltallsdivisjon og avrunding nøye.
+
+Vi skalerer dagsatsen med `(grunnlag / 260) * grad / 100` i heltallsaritmetikk i stedet for flyttall. Det unngår avrundingsfeil i flyttall, men trunkerer eventuelle ørebeløp i hvert divisjonssteg.
+
+**Sjekkliste for rød sone**
+- [ ] `Utbetaling` (`ytelse/utbetaling.go`): Sjekk at rekkefølgen på divisjon med 260 og skalering med `grad / 100` stemmer med fagreglene for avrunding, og at `grad` alltid ligger i intervallet 0–100 (se `TestUtbetaling` og `TestRapport` i `ytelse/ytelse_test.go`).
+
+Kan du fortelle meg hva denne koden gjør og hvorfor denne tilnærmingen er riktig?
+Still gjerne spørsmål om valgene over.
+

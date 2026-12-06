@@ -4,17 +4,27 @@
  * the person sees. The /fleet pages exist only where FLEET_CONTROL_URL is set.
  */
 import { notFound, redirect } from "next/navigation";
-import { exchangeTokenFor, fetchWithTimeout, isLocalDev } from "@/lib/backend-api";
+import { exchangeTokenForAudience, isLocalDev } from "@/lib/backend-api";
 import { getUserToken } from "@/lib/auth";
 import { isName } from "@/lib/fleet-names";
+import { FLEET_TARGETS, isEnvironment } from "@/lib/fleet-v1/env";
+import { BodyTooLarge, readCapped } from "@/lib/read-capped";
 
 export type Me = { name: string; teams: string[] };
 
 // v1alpha1 shapes (fleet-control apis*.go). Empty fields are left out, and
 // enum-like strings stay string so an unknown value never breaks the page.
-type Metadata = { name: string; namespace: string; resourceVersion?: string; generation?: number };
+type Metadata = {
+  name: string;
+  namespace: string;
+  resourceVersion?: string;
+  generation?: number;
+  labels?: Record<string, string>;
+  annotations?: Record<string, string>;
+};
 export type Condition = { type: string; status: string; reason: string; message?: string; lastTransitionTime?: string };
-type Actor = { kind?: string; name: string };
+// name is the NAVident; displayName is the person's name, absent on older rows.
+type Actor = { kind?: string; name: string; displayName?: string };
 export type ServerRef = { group: string; kind: string; namespace: string; name: string };
 
 export type MCPServerSpec = {
@@ -28,7 +38,19 @@ export type MCPServerSpec = {
   defaultRisk?: string;
   toolRisk?: Record<string, string>;
   rosRef?: string;
-  registry?: { version?: string; remotes?: { type?: string; url?: string }[] };
+  registry?: RegistryEntry;
+};
+
+/** The registry entry's fields the form edits; fleet-control keeps the rest (version, status, ...). */
+export type RegistryEntry = {
+  name?: string;
+  title?: string;
+  description?: string;
+  version?: string;
+  websiteUrl?: string;
+  repository?: { url?: string; source?: string };
+  tags?: string[];
+  remotes?: { type?: string; url?: string }[];
 };
 
 export type MCPServer = {
@@ -37,6 +59,9 @@ export type MCPServer = {
   status: {
     publishedGeneration?: number;
     route?: { path: string };
+    submittedBy?: Actor;
+    approvedBy?: Actor;
+    approvedAt?: string;
     // spec and contentHash are for the owner team only; approval sends contentHash back.
     pending?: {
       generation: number;
@@ -49,6 +74,8 @@ export type MCPServer = {
     conditions?: Condition[];
   };
 };
+
+export type Generation = { spec?: MCPServerSpec; submitted: boolean; approved: boolean; imported: boolean } | null;
 
 export type AgentProfileSpec = {
   identity: { app: string; cluster: string; entraClientID: string };
@@ -83,7 +110,7 @@ export type AgentProfile = {
 /** A Nais application from the Console API, via fleet-control. */
 export type TeamApp = { name: string; environment: string };
 
-export type List<T> = { items: T[] };
+export type List<T> = { items: T[]; metadata?: { continue?: string } };
 
 /** A published MCP server as every team may see it (fleet-control CatalogEntry): no upstream, readme or actors. */
 export type CatalogEntry = {
@@ -124,6 +151,80 @@ export class FleetControlError extends Error {
   }
 }
 
+// Prod-only read-only diagnostic against dev fleet-control (#3321). Hardcoded so prod tokens never leave for dev.
+const DEV_PROBE = {
+  cluster: "prod-gcp",
+  url: FLEET_TARGETS["dev-gcp"].remoteUrl,
+  audience: FLEET_TARGETS["dev-gcp"].audience,
+  path: "/apis/fleet.nav.no/v1alpha1/whoami",
+} as const;
+const DEV_PROBE_MAX_BYTES = 16 * 1024;
+const DEV_PROBE_TIMEOUT_MS = 2000;
+const NAV_IDENT = /^[A-Z][0-9]{6}$/;
+
+export function fleetTarget(environment: string | undefined) {
+  if (!isEnvironment(environment)) throw new FleetControlError(503);
+  const { url, audience } = FLEET_TARGETS[environment];
+  return { url, audience };
+}
+
+type DevWhoamiResult =
+  { state: "ok"; status: number; ident: string; teams: number } | { state: "unavailable"; status?: number };
+
+async function runFleetDevWhoami(signal: AbortSignal): Promise<DevWhoamiResult> {
+  let obo: string;
+  try {
+    const token = await getUserToken();
+    if (!token) return { state: "unavailable", status: 401 };
+    obo = await exchangeTokenForAudience(token, DEV_PROBE.audience);
+  } catch {
+    return { state: "unavailable" };
+  }
+  // A late exchange must not start the dev call after the deadline has passed.
+  if (signal.aborted) return { state: "unavailable" };
+  try {
+    const res = await fetch(`${DEV_PROBE.url}${DEV_PROBE.path}`, {
+      method: "GET",
+      headers: { Accept: "application/json", Authorization: `Bearer ${obo}` },
+      cache: "no-store",
+      redirect: "error",
+      signal,
+    });
+    if (!res.ok) {
+      void res.body?.cancel().catch(() => {});
+      return { state: "unavailable", status: res.status };
+    }
+    const data: unknown = JSON.parse(await readCapped(res, DEV_PROBE_MAX_BYTES));
+    if (!data || typeof data !== "object" || Array.isArray(data)) return { state: "unavailable" };
+    const { name, teams } = data as { name?: unknown; teams?: unknown };
+    if (typeof name !== "string" || !NAV_IDENT.test(name)) return { state: "unavailable" };
+    if (!Array.isArray(teams) || !teams.every((t) => typeof t === "string")) return { state: "unavailable" };
+    return { state: "ok", status: res.status, ident: name, teams: teams.length };
+  } catch {
+    return { state: "unavailable" };
+  }
+}
+
+export async function fleetDevWhoami(): Promise<DevWhoamiResult> {
+  if (process.env.NAIS_CLUSTER_NAME !== DEV_PROBE.cluster || process.env.FLEET_DEV_PROBE !== "true") {
+    return { state: "unavailable" };
+  }
+  // One deadline for the exchange, the call and the body.
+  const deadline = new AbortController();
+  const timer = setTimeout(() => deadline.abort(), DEV_PROBE_TIMEOUT_MS);
+  try {
+    return await Promise.race([
+      runFleetDevWhoami(deadline.signal),
+      new Promise<DevWhoamiResult>((resolve) => {
+        deadline.signal.addEventListener("abort", () => resolve({ state: "unavailable" }), { once: true });
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+    deadline.abort();
+  }
+}
+
 /** The pages are 404 unless FLEET_CONTROL_URL is set. */
 export function requireFleet(): string {
   const url = process.env.FLEET_CONTROL_URL;
@@ -132,39 +233,61 @@ export function requireFleet(): string {
 }
 
 export async function fleetGet<T>(path: string, method = "GET", body?: unknown): Promise<T> {
-  const url = requireFleet();
+  let url = requireFleet();
   const headers: Record<string, string> = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (!isLocalDev()) {
+    const target = fleetTarget(process.env.NAIS_CLUSTER_NAME);
+    if (url !== target.url) throw new FleetControlError(503);
+    url = target.url;
     const token = await getUserToken();
     if (!token) throw new FleetControlError(401);
-    headers.Authorization = `Bearer ${await exchangeTokenFor(token, "fleet-control")}`;
+    headers.Authorization = `Bearer ${await exchangeTokenForAudience(token, target.audience)}`;
   }
-  const res = await fetchWithTimeout(
-    `${url}${path}`,
-    { method, headers, cache: "no-store", body: body === undefined ? undefined : JSON.stringify(body) },
-    10000,
-    "fleet-control timed out"
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 10000);
+  let res: Response | undefined;
+  let data: unknown = null;
+  try {
+    res = await fetch(`${url}${path}`, {
+      method,
+      headers,
+      cache: "no-store",
+      redirect: "error",
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: controller.signal,
+    });
+    data = JSON.parse(await readCapped(res));
+  } catch (err) {
+    if (controller.signal.aborted || (err instanceof Error && err.name === "AbortError")) {
+      throw new Error("fleet-control timed out");
+    }
+    if (err instanceof BodyTooLarge) throw new FleetControlError(502);
+    if (!res || res.ok || err instanceof FleetControlError) throw err;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+  if (!res.ok) throw fleetStatusError(res.status, data);
+  return data as T;
+}
+
+export function fleetStatusError(status: number, data: unknown): FleetControlError {
+  const st = data as {
+    kind?: string;
+    reason?: unknown;
+    message?: unknown;
+    details?: { causes?: unknown };
+  } | null;
+  const isStatus = st?.kind === "Status";
+  const reason = isStatus && typeof st.reason === "string" ? st.reason : undefined;
+  const detail = isStatus && typeof st.message === "string" ? st.message.slice(0, 300) : undefined;
+  const causes = isStatus && Array.isArray(st.details?.causes) ? (st.details.causes as unknown[]) : [];
+  const fields = causes.flatMap((c) =>
+    c && typeof c === "object" && typeof (c as { field?: unknown }).field === "string"
+      ? [(c as { field: string }).field]
+      : []
   );
-  if (!res.ok) {
-    const st = (await res.json().catch(() => null)) as {
-      kind?: string;
-      reason?: unknown;
-      message?: unknown;
-      details?: { causes?: unknown };
-    } | null;
-    const isStatus = st?.kind === "Status";
-    const reason = isStatus && typeof st.reason === "string" ? st.reason : undefined;
-    const detail = isStatus && typeof st.message === "string" ? st.message.slice(0, 300) : undefined;
-    const causes = isStatus && Array.isArray(st.details?.causes) ? (st.details.causes as unknown[]) : [];
-    const fields = causes.flatMap((c) =>
-      c && typeof c === "object" && typeof (c as { field?: unknown }).field === "string"
-        ? [(c as { field: string }).field]
-        : []
-    );
-    throw new FleetControlError(res.status, reason, detail, fields);
-  }
-  return (await res.json()) as T;
+  return new FleetControlError(status, reason, detail, fields);
 }
 
 /**
@@ -194,17 +317,37 @@ const seg = (s: string) => {
   if (!isName(s)) throw new FleetControlError(404);
   return s;
 };
-const API = "/apis/fleet.nav.no/v1alpha1";
+export const API = "/apis/fleet.nav.no/v1alpha1";
 const ns = (namespace: string) => `${API}/namespaces/${seg(namespace)}`;
+
+// fleet-control pages MCP server lists (50 by default); follow metadata.continue so no page is silently dropped.
+async function fleetServerList(path: string): Promise<List<MCPServer>> {
+  const items: MCPServer[] = [];
+  const seen = new Set<string>();
+  let cursor = "";
+  for (;;) {
+    const query = cursor ? `${path.includes("?") ? "&" : "?"}cursor=${encodeURIComponent(cursor)}` : "";
+    const list = await fleetGet<List<MCPServer>>(`${path}${query}`);
+    items.push(...list.items);
+    cursor = list.metadata?.continue ?? "";
+    if (!cursor) return { items };
+    if (seen.has(cursor)) throw new FleetControlError(503); // a backend that repeats a cursor would loop forever
+    seen.add(cursor);
+  }
+}
 
 // Only /apis: the old /admin/v1 routes are never a fallback (#2748).
 export const fleetApi = {
   whoami: () => fleetGet<Me>(`${API}/whoami`),
   apps: (namespace: string) => fleetGet<List<TeamApp>>(`${ns(namespace)}/apps`),
   // The caller's teams' servers; for the platform team also every namespace with a pending version (#3071).
-  myServers: () => fleetGet<List<MCPServer>>(`${API}/mcpservers`),
-  servers: (namespace: string) => fleetGet<List<MCPServer>>(`${ns(namespace)}/mcpservers`),
+  myServers: () => fleetServerList(`${API}/mcpservers`),
+  // Platform team only: every namespace's servers, not just its own (#3289).
+  allServers: () => fleetServerList(`${API}/mcpservers?all=true`),
+  servers: (namespace: string) => fleetServerList(`${ns(namespace)}/mcpservers`),
   server: (namespace: string, name: string) => fleetGet<MCPServer>(`${ns(namespace)}/mcpservers/${seg(name)}`),
+  serverGeneration: (namespace: string, name: string, n: number) =>
+    fleetGet<MCPServer>(`${ns(namespace)}/mcpservers/${seg(name)}/generations/${n}`),
   catalog: () => fleetGet<List<CatalogEntry>>(`${API}/mcpservercatalogentries`),
   catalogEntry: (namespace: string, name: string) =>
     fleetGet<CatalogEntry>(`${ns(namespace)}/mcpservercatalogentries/${seg(name)}`),
@@ -232,11 +375,17 @@ export const fleetApi = {
       reason,
     }),
   // A new generation; it waits for a second person like the first one did.
-  updateServer: (namespace: string, name: string, resourceVersion: string, spec: MCPServerSpec) =>
+  updateServer: (
+    namespace: string,
+    name: string,
+    resourceVersion: string,
+    spec: MCPServerSpec,
+    { labels, annotations }: Pick<Metadata, "labels" | "annotations">
+  ) =>
     fleetGet<MCPServer>(`${ns(namespace)}/mcpservers/${seg(name)}`, "PUT", {
       apiVersion: "fleet.nav.no/v1alpha1",
       kind: "MCPServer",
-      metadata: { namespace: seg(namespace), name: seg(name), resourceVersion },
+      metadata: { namespace: seg(namespace), name: seg(name), resourceVersion, labels, annotations },
       spec,
     }),
   grantAccess: (namespace: string, name: string, generation: number, serverRef: ServerRef, contentHash: string) =>

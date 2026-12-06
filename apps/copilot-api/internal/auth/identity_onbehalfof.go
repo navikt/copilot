@@ -17,7 +17,7 @@ var validGitHubUsername = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,37}[a-
 
 // IsValidGitHubUsername reports whether s is a well-formed GitHub username.
 func IsValidGitHubUsername(s string) bool {
-	return validGitHubUsername.MatchString(s)
+	return validGitHubUsername.MatchString(s) && !strings.Contains(s, "--")
 }
 
 // OnBehalfOfIdentityResolver trusts the X-On-Behalf-Of header as the
@@ -47,7 +47,7 @@ func NewOnBehalfOfIdentityResolver(trustedClientIDs map[string]bool) *OnBehalfOf
 }
 
 // onBehalfOfRoutes are the only routes X-On-Behalf-Of is honoured on: the
-// per-user usage reads copilot-cli forwards for nav-pilot. Keyed on the
+// per-user usage and budget reads copilot-cli forwards for nav-pilot. Keyed on the
 // ServeMux pattern, so it matches only in the per-route
 // RequireResolvedIdentity. The global IdentityMiddleware pass sees the outer
 // mux's pattern, "/api/v1/", so it never resolves (and never writes the
@@ -56,6 +56,8 @@ var onBehalfOfRoutes = map[string]bool{
 	"GET /api/v1/copilot/usage/user/{username}":               true,
 	"GET /api/v1/copilot/usage/user/{username}/weekly":        true,
 	"GET /api/v1/copilot/usage/user/{username}/daily-credits": true,
+	"GET /api/v1/copilot/budget":                              true,
+	"GET /api/v1/copilot/budget/raises":                       true,
 }
 
 // OnBehalfOfRoutePatterns returns a copy of onBehalfOfRoutes, so main can test

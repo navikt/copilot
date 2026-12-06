@@ -139,6 +139,21 @@ export default function AgentpakkerReferanse() {
       description="Detaljene du trenger når du lager og vedlikeholder en agentpakke."
       toc={TOC}
     >
+      <BodyLong>
+        Se{" "}
+        <NextLink href="/verktoy?type=mcp" className={linkClass}>
+          tilgjengelige MCP-servere i verktøykatalogen
+        </NextLink>
+        . Skal teamet registrere en server, se{" "}
+        <NextLink href="/mcp/tilby-server" className={linkClass}>
+          Tilby en MCP-server
+        </NextLink>
+        . Se{" "}
+        <NextLink href="#mcp-servere" className={linkClass}>
+          MCP-servere i agentpakka
+        </NextLink>{" "}
+        for feltet du bruker til å vise til en server fra registeret.
+      </BodyLong>
       <section>
         <VStack gap="space-16">
           <LinkableHeading id="artefakttyper" size="medium" level="2">
@@ -223,8 +238,7 @@ export default function AgentpakkerReferanse() {
             hver launch i begge tier: nav-pilot spør klienten om versjonen og nekter en versjon utenfor. Svarer ikke
             klienten, eller er svaret uleselig, er det også fatalt. Et område nav-pilot ikke kan håndheve, er ikke
             håndhevet. Området sier hvilke versjoner pakken virker med. Det er ikke det samme som versjonene nav-pilot
-            selv er testet mot, som for opencode er <code className={code}>&quot;&gt;=1.18.20,&lt;1.19&quot;</code> og{" "}
-            <code className={code}>&quot;&gt;=2.0.24,&lt;2.2&quot;</code> (se{" "}
+            selv er testet mot, som for opencode er <code className={code}>&quot;&gt;=2.0.24,&lt;2.2&quot;</code> (se{" "}
             <NextLink href="/nav-pilot/klienter" className={linkClass}>
               klientene
             </NextLink>
@@ -298,10 +312,9 @@ export default function AgentpakkerReferanse() {
             <a href="https://mcp-registry.nav.no" className={linkClass}>
               Navs MCP-register
             </a>
-            . Du kan ikke definere din egen, men du kan si hvilke av registerets servere agentene og skillene dine
-            forventer. nav-pilot spør registeret når den validerer og installerer: et navn det ikke publiserer, er et
-            funn. Svarer ikke registeret, blir det en advarsel i stedet, så en CI-jobb uten nett ikke feiler på noe den
-            ikke kan sjekke.
+            . I agentpakka oppgir du hvilke av registerets servere agentene og skillene dine forventer. nav-pilot spør
+            registeret når den validerer og installerer: et navn det ikke publiserer, er et funn. Svarer ikke
+            registeret, blir det en advarsel i stedet, så en CI-jobb uten nett ikke feiler på noe den ikke kan sjekke.
           </BodyLong>
           <CodeBlock filename=".nav-pilot/agentpakke.json">{MCP}</CodeBlock>
           <BodyLong textColor="subtle">

@@ -1,0 +1,25 @@
+ $ Shell Read file 63 lines…
+   cat -n src/main/kotlin/no/nav/demo/sak/SakService.kt; ls; ls src/main/kotlin/no/nav/demo/sak/
+
+ $ Shell Check context 17 lines…
+   cat nais.yaml; ls src/test 2>&1; which mise && mise check 2>&1 | tail -5
+
+### Oppsummering
+Jeg fant ingen blokkere i filen. Spørringen er parameterisert. `fnr` kommer fra `pid`-claimet i TokenX-tokenet, så brukeren får bare sine egne saker. Ingen fødselsnumre havner i loggen, og `maskert()` skjuler hele verdien. `mise check` kunne ikke kjøre fordi repoet ikke har definert noen mise-oppgaver.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|---|---|---|---|
+| `SakService.kt` | 36–44 | 🟡 | Ingen tester. Det finnes ikke noe `src/test`. |
+| `SakService.kt` | 41 | 🟡 | Feilloggen tar bare med klassenavnet. Det hindrer at fnr lekker via SQL-feilmeldingen, men stack trace og årsak forsvinner. |
+| `nais.yaml` | – | 🟡 | `accessPolicy` mangler. Ruten bruker `tokenx`, så frontenden må stå i `inbound`. Ellers kan den ikke hente token til tjenesten. |
+| `SakService.kt` | 37 | 💭 | `maskert()` gir alltid `***********`. Logglinjen kan ikke skille kall fra hverandre. |
+| `SakService.kt` | 50–53 | 💭 | `authenticate` avviser allerede ugyldige token. Mangler `pid`, er token gyldig, men claimet mangler. Da passer `401` dårlig, og `403` er riktigere. |
+
+### Detaljer
+- **Test (linje 36–44):** Én test bør sjekke at `/api/saker` bare gir saker for `pid` i tokenet. En annen bør sjekke svaret når `pid` mangler. Bruk MockOAuth2Server og Testcontainers. Dette er tilgangskontroll, så en endring her bør stoppe i testene.
+- **Feillogg (linje 41):** Valget er forsvarlig, siden meldinger fra JDBC-driveren kan inneholde parameterverdier. Vil dere ha mer feilsøkingsinformasjon, kan dere legge en ID for kallet i loggen. Ikke logg `e` med meldingen.
+
+Still gjerne spørsmål om valgene over.
+

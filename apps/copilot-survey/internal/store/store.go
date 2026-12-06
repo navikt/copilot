@@ -194,6 +194,7 @@ func (s *Store) Retain(parent context.Context, now time.Time) {
 	}{
 		{`DELETE FROM survey_participation WHERE closes_on <= $1`, []any{today}},
 		{`DELETE FROM survey_answers WHERE delete_after < $1 AND NOT survey_id = ANY($2)`, []any{today, ids}},
+		{`DELETE FROM survey_freetext_hidden h WHERE NOT EXISTS (SELECT 1 FROM survey_answers a WHERE a.survey_id = h.survey_id)`, nil},
 		// Codes and decisions go with the last row of their survey.
 		{`DELETE FROM survey_freetext_codes c WHERE NOT EXISTS (SELECT 1 FROM survey_answers a WHERE a.survey_id = c.survey_id)`, nil},
 		{`DELETE FROM survey_freetext_decisions d WHERE NOT EXISTS (SELECT 1 FROM survey_answers a WHERE a.survey_id = d.survey_id)`, nil},
@@ -231,7 +232,12 @@ func (s *Store) purge(ctx context.Context, d survey.Survey, today time.Time) (in
 			s.purgeHook(d.ID)
 		}
 		tag, err := tx.Exec(ctx, `DELETE FROM survey_answers WHERE survey_id = $1 AND delete_after < $2`, d.ID, today)
+		if err != nil {
+			return err
+		}
 		n = tag.RowsAffected()
+		_, err = tx.Exec(ctx, `DELETE FROM survey_freetext_hidden WHERE survey_id = $1
+			AND NOT EXISTS (SELECT 1 FROM survey_answers WHERE survey_id = $1)`, d.ID)
 		return err
 	})
 	return n, err

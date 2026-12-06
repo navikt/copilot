@@ -14,7 +14,7 @@ routes:
     team: copilot
     target: dev-gcp:copilot:mcp-dolly
     upstream_url: http://mcp-dolly.copilot/
-    # Same Dolly dev backend as prod (#2662); token store, quota and Postgres are per cluster.
+    # Same Dolly dev backend as prod (#2662); token store and quota are in memory per pod.
     tools:
       - dolly_current_user
       - dolly_list_groups

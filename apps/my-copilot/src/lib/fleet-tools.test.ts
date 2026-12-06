@@ -7,7 +7,7 @@ vi.mock("@/lib/backend-api", async (orig) => ({
   isLocalDev: () => false,
 }));
 
-import { DiscoveryError, MAX_BODY_BYTES, discoverTools, parseTools } from "./fleet-tools";
+import { DiscoveryError, MAX_BODY_BYTES, classify, discoverTools, parseTools } from "./fleet-tools";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -18,6 +18,21 @@ const kind = (p: Promise<unknown>) =>
     () => "ok",
     (e) => (e instanceof DiscoveryError ? e.kind : String(e))
   );
+
+describe("classify", () => {
+  it.each([
+    ["annotation readOnly beats a write name", "delete_x", { readOnlyHint: true }, "read"],
+    ["annotation destructive beats a read name", "get_x", { destructiveHint: true }, "write"],
+    ["readOnlyHint false beats a read name", "list_x", { readOnlyHint: false }, "write"],
+    ["destructive wins over readOnly", "get_x", { readOnlyHint: true, destructiveHint: true }, "write"],
+    ["read prefix", "search_docs", {}, "read"],
+    ["write prefix", "create_issue", {}, "write"],
+    ["propose prefix", "draft_reply", {}, "propose"],
+    ["unknown name", "frobnicate", {}, "write"],
+    ["mixed case", "List_Items", {}, "read"],
+    ["mixed case propose", "PLAN_x", {}, "propose"],
+  ])("%s", (_, name, ann, want) => expect(classify(name, ann)).toBe(want));
+});
 
 describe("parseTools", () => {
   it("pre-fills risk from annotations and never trusts more than a hint", () => {
@@ -34,6 +49,13 @@ describe("parseTools", () => {
       { name: "slett_kode", suggestedRisk: "write", destructive: true },
       // A string "true" is not a boolean hint: write.
       { name: "lag.notat", suggestedRisk: "write", destructive: false },
+    ]);
+  });
+
+  it("an unannotated list_ tool is read, an unknown one write", () => {
+    expect(parseTools({ tools: [{ name: "list_a" }, { name: "zap" }] }).map((t) => t.suggestedRisk)).toEqual([
+      "read",
+      "write",
     ]);
   });
 
@@ -76,6 +98,7 @@ describe("discoverTools", () => {
     expect(url).toBe("https://gw/probe/v1/tools");
     expect(init.method).toBe("POST");
     expect(init.headers.Authorization).toBe("Bearer obo-token");
+    expect(init.redirect).toBe("error");
     expect(JSON.parse(init.body)).toEqual({ team: "team-a", upstream_url: URL_ });
   });
 
@@ -111,6 +134,42 @@ describe("discoverTools", () => {
     expect(await kind(discoverTools("t", "team-a", URL_))).toBe("toolarge");
     fetch.mockResolvedValueOnce(new Response("x".repeat(MAX_BODY_BYTES + 1)));
     expect(await kind(discoverTools("t", "team-a", URL_))).toBe("toolarge");
+  });
+
+  it("ends a body that stalls after the headers at the deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      fetch.mockImplementationOnce((_url: string, init: RequestInit) => {
+        const body = new ReadableStream({
+          start(c) {
+            init.signal?.addEventListener("abort", () => c.error(new DOMException("aborted", "AbortError")));
+          },
+        });
+        return Promise.resolve(new Response(body, { status: 200 }));
+      });
+      const result = kind(discoverTools("t", "team-a", URL_));
+      await vi.advanceTimersByTimeAsync(15000);
+      expect(await result).toBe("unavailable");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("releases the connection when it returns before reading the body", async () => {
+    fetch.mockResolvedValueOnce(new Response("404 page not found", { status: 404 }));
+    expect(await kind(discoverTools("t", "team-a", URL_))).toBe("off");
+    expect(fetch.mock.calls[0][1].signal.aborted).toBe(true);
+  });
+
+  it("clears the deadline timer when it is done", async () => {
+    vi.useFakeTimers();
+    try {
+      fetch.mockResolvedValueOnce(json({ tools: [] }));
+      await discoverTools("t", "team-a", URL_);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("is off without FLEET_GATEWAY_URL, and refuses bad input, before any call", async () => {

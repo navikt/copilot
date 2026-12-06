@@ -97,7 +97,7 @@ func pakkeDeclaredModel(client string) string {
 	if model == agentpakke.InheritModel {
 		return ""
 	}
-	return model
+	return domain.ReplaceRetiredCopilotModel(model)
 }
 
 // pakkeAcceptsUserContext reports whether the agentpakke declares that it
@@ -117,15 +117,14 @@ func pakkeAcceptsUserContext(client string) bool {
 }
 
 // openCodeSubcommands are opencode's own subcommands, transcribed from the
-// reference launcher's OPENCODE_COMMANDS (grillmester.py lines 37-63). A
-// forwarded argument vector starting with one of these is not a session entry
-// point, so no --agent may be bound to it.
+// reference launcher's OPENCODE_COMMANDS and OpenCode 2.1.4 --help. Only the
+// default launch and run get nav-pilot's automatic agent binding.
 var openCodeSubcommands = map[string]bool{
-	"acp": true, "agent": true, "attach": true, "auth": true, "completion": true,
+	"acp": true, "agent": true, "api": true, "attach": true, "auth": true, "completion": true,
 	"db": true, "debug": true, "export": true, "github": true, "import": true,
-	"mcp": true, "models": true, "plugin": true, "plug": true, "pr": true,
-	"providers": true, "run": true, "serve": true, "session": true, "stats": true,
-	"uninstall": true, "upgrade": true, "web": true,
+	"mcp": true, "mini": true, "models": true, "pair": true, "plugin": true, "plug": true, "pr": true,
+	"providers": true, "reload": true, "run": true, "serve": true, "service": true, "session": true,
+	"stats": true, "uninstall": true, "update": true, "upgrade": true, "web": true,
 }
 
 // openCodeClientArgs binds the agent selection only to opencode entry points
@@ -298,16 +297,14 @@ func buildStagedOpenCodeSpec(r domain.ResolvedConfig, s StagedLaunch) (cpltLaunc
 	agentArgs := openCodeClientArgs(bind, client, forwarded, r.ReasoningEffort)
 	cpltArgs := []string{"--allow-read", s.Dir, "--pass-env", "OPENCODE_CONFIG_DIR"}
 	cpltArgs = withDenyVoiceEnv(cpltArgs)
-	if openCodeMajor() >= 2 {
-		agentArgs, env = openCodeV2Args(agentArgs, env)
-		env, err = withOpenCode2UserConfig(env, s.Dir)
-		if err != nil {
-			return cpltLaunch{}, err
-		}
-		// Not in cplt's allowlist: without it the user's config is gone.
-		if slices.ContainsFunc(env, func(e string) bool { return strings.HasPrefix(e, "OPENCODE_CONFIG=") }) {
-			cpltArgs = append(cpltArgs, "--pass-env", "OPENCODE_CONFIG")
-		}
+	agentArgs, env = openCodeV2Args(agentArgs, env)
+	env, err = withOpenCode2UserConfig(env, s.Dir)
+	if err != nil {
+		return cpltLaunch{}, err
+	}
+	// Not in cplt's allowlist: without it the user's config is gone.
+	if slices.ContainsFunc(env, func(e string) bool { return strings.HasPrefix(e, "OPENCODE_CONFIG=") }) {
+		cpltArgs = append(cpltArgs, "--pass-env", "OPENCODE_CONFIG")
 	}
 	return cpltLaunch{
 		sessionFlags:  r.CpltFlags,
@@ -322,6 +319,51 @@ func buildStagedOpenCodeSpec(r domain.ResolvedConfig, s StagedLaunch) (cpltLaunc
 		messageSuffix: s.suffix(),
 		projectDir:    r.ProjectDir,
 	}, nil
+}
+
+// prepareStagedOpenCodeAgent leaves the verified revision intact. Only agents
+// that cannot be inlined need a separate payload for this session.
+func prepareStagedOpenCodeAgent(s StagedLaunch, primary string) (StagedLaunch, func()) {
+	unchanged := func() {}
+	name := primary + ".md"
+	if !fs.ValidPath(name) {
+		return s, unchanged
+	}
+	updates := map[string][]byte{}
+	for _, sub := range openCodeAgentDirs {
+		if strings.HasPrefix(sub, "mode") && strings.Contains(name, "/") {
+			continue
+		}
+		rel := filepath.Join(sub, name)
+		b, err := os.ReadFile(filepath.Join(s.Dir, rel))
+		if err != nil || !hasOpenCodeAgentRefs(b) {
+			continue
+		}
+		if updated := replaceRetiredOpenCodeModelLine(b); updated != nil {
+			updates[rel] = updated
+		}
+	}
+	if len(updates) == 0 {
+		return s, unchanged
+	}
+	root, err := os.MkdirTemp("", "nav-pilot-opencode-payload-")
+	if err != nil {
+		return s, unchanged
+	}
+	cleanup := func() { _ = os.RemoveAll(root) }
+	copyDir := filepath.Join(root, "payload")
+	if err := os.CopyFS(copyDir, os.DirFS(s.Dir)); err != nil {
+		cleanup()
+		return s, unchanged
+	}
+	for rel, b := range updates {
+		if err := source.WriteFileAtomic(filepath.Join(copyDir, rel), b, root); err != nil {
+			cleanup()
+			return s, unchanged
+		}
+	}
+	s.Dir = copyDir
+	return s, cleanup
 }
 
 // buildStagedPiSpec builds the cplt invocation for a staged pi launch.
@@ -456,7 +498,7 @@ func LaunchOpenCodeStaged(r domain.ResolvedConfig, s StagedLaunch) error {
 		return fmt.Errorf("opencode not found in PATH — install it first: https://opencode.ai")
 	}
 	if err := CheckOpenCodeMajor(); err != nil {
-		telemetryRecorder.RecordLaunchError("opencode", "client_unsupported")
+		telemetryRecorder.RecordLaunchError("opencode", "client_unsupported", "na")
 		return err
 	}
 	if err := checkOpenCode2Launch(openCodeUserArgs(r)); err != nil {
@@ -464,7 +506,7 @@ func LaunchOpenCodeStaged(r domain.ResolvedConfig, s StagedLaunch) error {
 		if errors.Is(err, errCpltTooOld) {
 			reason = "cplt_too_old"
 		}
-		telemetryRecorder.RecordLaunchError("opencode", reason)
+		telemetryRecorder.RecordLaunchError("opencode", reason, "na")
 		return err
 	}
 	// A fresh machine has no .gitignore in the opencode config dir, and under
@@ -476,13 +518,21 @@ func LaunchOpenCodeStaged(r domain.ResolvedConfig, s StagedLaunch) error {
 	if err := checkStagedRuntime("opencode", pakkeCompatibility("opencode")); err != nil {
 		return err
 	}
+	if r.Mode != "plan" {
+		primary, err := stagedPrimaryAgent("opencode", s.Context, s.PakkeName)
+		if err != nil {
+			return err
+		}
+		prepared, cleanup := prepareStagedOpenCodeAgent(s, primary)
+		defer cleanup()
+		s = prepared
+	}
 	spec, err := buildStagedOpenCodeSpec(r, s)
 	if err != nil {
 		return err
 	}
 	spec.pakke = s.PakkeName
 	warnUntestedOpenCode()
-	warnOpenCode1()
 	spec.env, spec.cpltArgs = openCodeSessionEnv(r, spec.openCodeAgent, spec.env, spec.cpltArgs)
 	warnUnsupported("opencode", OpenCodeUnsupportedConfigWarnings(r))
 	return launchOpenCodeViaCplt(spec)
@@ -496,7 +546,7 @@ func LaunchOpenCodeStaged(r domain.ResolvedConfig, s StagedLaunch) error {
 // contract anyone reviewed. There is no fallback and no confirmation prompt.
 func LaunchCopilotStaged(r domain.ResolvedConfig, s StagedLaunch) error {
 	if _, name := FindCopilotCLI(); name != "cplt" {
-		telemetryRecorder.RecordLaunchError("copilot", "client_not_found")
+		telemetryRecorder.RecordLaunchError("copilot", "client_not_found", "na")
 		return fmt.Errorf(
 			"launching agentpakke %q requires the cplt sandbox, which is not in PATH.\n"+
 				"A Tier 2 agentpakke ships pre-built payloads that nav-pilot only hands to a sandboxed client.\n\n"+
@@ -524,14 +574,14 @@ func LaunchCopilotStaged(r domain.ResolvedConfig, s StagedLaunch) error {
 	return launchViaCplt(spec)
 }
 
-// openCodeV2Args rewrites a launch's opencode 1 arguments for opencode 2
-// (2.0.24 `opencode --help`, `opencode run --help`), and puts what moved into
-// OPENCODE_CONFIG_CONTENT:
+// openCodeV2Args adapts the launch options and user-supplied arguments to
+// opencode 2, moving TUI agent and model selection into OPENCODE_CONFIG_CONTENT
+// (2.0.24 `opencode --help`, `opencode run --help`):
 //
 //   - The TUI takes no --agent or --model: they become default_agent and model.
 //   - `run` takes --agent, and --model as provider/model#variant; there is no
 //     --variant.
-//   - There is no --pure.
+//   - A forwarded --pure is dropped because opencode 2 has no such flag.
 //   - --log-level is lowercase.
 //   - No --standalone: cplt (navikt/cplt#716) gives each session its own
 //     service, started by the client inside the sandbox, so it inherits the
@@ -596,32 +646,6 @@ func openCodeV2Args(args, env []string) ([]string, []string) {
 	return out, env
 }
 
-// withOpenCode2UserConfig keeps the user's own opencode config in a Tier 2
-// launch on opencode 2. opencode 1 reads OPENCODE_CONFIG_DIR beside the user's
-// config dir; opencode 2 reads it in place of that dir
-// (packages/cli/src/server-process.ts at v2.0.24), so the payload would be
-// the only global config. Put back:
-//
-//   - the user's opencode.jsonc, else opencode.json, as OPENCODE_CONFIG,
-//     unless the user set that themselves;
-//   - the user's skills directories, as "skills" in OPENCODE_CONFIG_CONTENT.
-//
-// opencode 2 ranks OPENCODE_CONFIG above the config dir, which would let the
-// user's file override the payload's opencode.json; opencode 1 ranks the
-// payload higher. So the payload's permissions and agents go into
-// OPENCODE_CONFIG_CONTENT as well, which ranks above both: opencode 2 lays a
-// later source's agent fields over an earlier one's, so a user agent with a
-// payload agent's name would otherwise replace its prompt and model. Agents
-// come from the payload's opencode.json, with relative {file:} paths made
-// absolute (the content resolves them from the project), and from its
-// agent/mode markdown files, read as opencode reads them: the payload is a
-// third-party tree nav-pilot never authors (agentpakke/payload.go). Nothing
-// else: other keys may name paths relative to the payload. Key order is kept,
-// since opencode resolves permission rules in order.
-//
-// Not put back: the user's agents, commands, modes, tools and plugins
-// directories under the config dir. opencode 2 reads those only from a config
-// directory, and it takes one global directory, the payload.
 func resolvePayloadFileRefs(payload string, b []byte) ([]byte, error) {
 	var refErr error
 	out := openCodeFileRefs.ReplaceAllFunc(b, func(m []byte) []byte {
@@ -663,6 +687,16 @@ func validatePayloadOpenCodeConfig(payload string) error {
 	return nil
 }
 
+// withOpenCode2UserConfig restores the user's config file and skills for Tier 2.
+// OpenCode 2 uses OPENCODE_CONFIG_DIR in place of the user's config directory
+// (packages/cli/src/server-process.ts at v2.0.24). The user's agents, commands,
+// modes, tools and plugins directories still require a config directory.
+//
+// OPENCODE_CONFIG ranks above the payload directory. Put the payload's agents
+// and permissions in OPENCODE_CONFIG_CONTENT, which ranks above both, so a
+// user's config cannot override a payload agent's prompt or model. Keep rule
+// order and make {file:} paths absolute, since inline config resolves them
+// from the project. Other payload keys may depend on payload-relative paths.
 func withOpenCode2UserConfig(env []string, payload string) ([]string, error) {
 	dir := openCodeConfigDir()
 	if !slices.ContainsFunc(env, func(e string) bool { return strings.HasPrefix(e, "OPENCODE_CONFIG=") }) {
@@ -729,6 +763,12 @@ func withOpenCode2UserConfig(env []string, payload string) ([]string, error) {
 
 var openCodeFileRefs = regexp.MustCompile(`\{file:[^}]+\}`)
 
+var openCodeAgentDirs = [...]string{"agent", "agents", "mode", "modes"}
+
+func hasOpenCodeAgentRefs(b []byte) bool {
+	return bytes.Contains(b, []byte("{file:")) || bytes.Contains(b, []byte("{env:"))
+}
+
 // openCodeMarkdownAgents reads a config dir's agent and mode files as opencode
 // 2 does (packages/core/src/config/plugin/agent.ts at v2.0.24): the path under
 // the folder without .md names the agent, a mode file is a primary agent, and
@@ -739,7 +779,8 @@ var openCodeFileRefs = regexp.MustCompile(`\{file:[^}]+\}`)
 // agent file.
 func openCodeMarkdownAgents(dir string) (legacy, native *yaml.Node) {
 	legacy, native = &yaml.Node{Kind: yaml.MappingNode}, &yaml.Node{Kind: yaml.MappingNode}
-	for _, sub := range []string{"agent", "agents", "mode", "modes"} {
+	warned := map[string]bool{}
+	for _, sub := range openCodeAgentDirs {
 		root := filepath.Join(dir, sub)
 		_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() || !strings.HasSuffix(p, ".md") || (strings.HasPrefix(sub, "mode") && filepath.Dir(p) != root) {
@@ -751,8 +792,11 @@ func openCodeMarkdownAgents(dir string) (legacy, native *yaml.Node) {
 			}
 			rel, _ := filepath.Rel(root, p)
 			name := strings.TrimSuffix(filepath.ToSlash(rel), ".md")
-			if bytes.Contains(b, []byte("{file:")) || bytes.Contains(b, []byte("{env:")) {
-				fmt.Fprintf(os.Stderr, "%s The payload's agent %s uses {file:} or {env:}; a user agent of that name outranks it.\n", domain.Yellow("⚠"), name)
+			if hasOpenCodeAgentRefs(b) {
+				if !warned[name] {
+					fmt.Fprintf(os.Stderr, "%s The payload's agent %q uses {file:} or {env:}; a user agent of that name outranks it. If the payload still pins a retired model, update the agentpakke and run `nav-pilot sync --apply`.\n", domain.Yellow("⚠"), name)
+					warned[name] = true
+				}
 				return nil
 			}
 			// No frontmatter is a native agent, the whole file its system.
@@ -830,9 +874,8 @@ func sanitizeFrontmatter(fm []byte) []byte {
 
 var openCodeFrontmatterEntry = regexp.MustCompile(`^([a-zA-Z_][a-zA-Z0-9_]*)\s*:\s*(.*)$`)
 
-// openCodeV1AgentValid checks the fields of opencode's v1 agent schema
-// (core/src/v1/config/agent.ts) a file most likely gets wrong; opencode drops
-// a file that fails it.
+// openCodeV1AgentValid mirrors OpenCode 2's validation of legacy agent files
+// (core/src/v1/config/agent.ts). A rejected file must not replace a JSON agent.
 //
 // ponytail: types only, not color patterns or positive steps; extend if a
 // payload trips over those.
@@ -875,7 +918,7 @@ func openCodeV1AgentValid(a *yaml.Node) bool {
 }
 
 // openCodeNativeAgentKeys are the frontmatter keys of an opencode 2 agent
-// (ConfigAgent.Info, and variant); any other key makes the file a v1 agent.
+// (ConfigAgent.Info, and variant); any other key selects the legacy schema.
 var openCodeNativeAgentKeys = map[string]bool{
 	"variant": true, "model": true, "request": true, "system": true, "description": true, "mode": true,
 	"hidden": true, "color": true, "steps": true, "disabled": true, "permissions": true,

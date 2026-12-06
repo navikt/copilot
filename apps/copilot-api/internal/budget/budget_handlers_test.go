@@ -2,8 +2,11 @@ package budget
 
 import (
 	"context"
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/navikt/copilot/apps/copilot-api/internal/auth"
@@ -45,6 +48,65 @@ func TestBudgetHandlersHandleGetBudget(t *testing.T) {
 			t.Errorf("expected identity check to pass with a resolved identity in context, got 401")
 		}
 	})
+}
+
+func TestBudgetSummaryRejectsWrongLogin(t *testing.T) {
+	for _, tt := range []struct{ name, billing string }{
+		{"response", `{"user":"kari","effective_budget":{"budget_amount":300,"consumed_amount":50}}`},
+		{"effective budget", `{"user":"ola","effective_budget":{"user":"kari","budget_amount":300,"consumed_amount":50}}`},
+		{"budget entry", `{"user":"ola","effective_budget":{"budget_amount":300,"consumed_amount":50},"budgets":[{"user":"kari"}]}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			client := NewBudgetClient(staticToken("test-token"), "nav")
+			client.httpClient = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(tt.billing))}, nil
+			})}
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/copilot/budget", nil)
+			req = req.WithContext(context.WithValue(req.Context(), auth.ResolvedIdentityContextKey, &auth.ResolvedIdentity{GitHubUsername: "ola"}))
+			rec := httptest.NewRecorder()
+			NewBudgetHandlers(client, nil).HandleGetBudget(rec, req)
+			if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), `/errors/budget_error"`) {
+				t.Fatalf("expected budget_error, got %d %s", rec.Code, rec.Body)
+			}
+			if strings.Contains(rec.Body.String(), `"budgetAmount"`) || strings.Contains(rec.Body.String(), `"consumedAmount"`) {
+				t.Fatalf("error response exposed budget amounts: %s", rec.Body)
+			}
+		})
+	}
+}
+
+func TestBudgetSummaryUnknownAndZeroAmounts(t *testing.T) {
+	for _, tt := range []struct{ name, billing, budgetKnown, consumedKnown string }{
+		{"missing", `{}`, `false`, `false`},
+		{"null", `{"budget_amount":null,"consumed_amount":null}`, `false`, `false`},
+		{"zero", `{"budget_amount":0,"consumed_amount":0}`, `true`, `true`},
+		{"only budget known", `{"budget_amount":0,"consumed_amount":null}`, `true`, `false`},
+		{"only consumption known", `{"consumed_amount":0}`, `false`, `true`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			client := NewBudgetClient(staticToken("test-token"), "nav")
+			client.httpClient = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+				body := `{"user":"OLA","effective_budget":` + tt.billing + `}`
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+			})}
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/copilot/budget", nil)
+			req = req.WithContext(context.WithValue(req.Context(), auth.ResolvedIdentityContextKey, &auth.ResolvedIdentity{GitHubUsername: "ola"}))
+			rec := httptest.NewRecorder()
+			NewBudgetHandlers(client, nil).HandleGetBudget(rec, req)
+			var out map[string]json.RawMessage
+			if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || rec.Code != http.StatusOK {
+				t.Fatalf("budget response: %d %s (%v)", rec.Code, rec.Body, err)
+			}
+			for key, want := range map[string]string{
+				"budgetAmount": "0", "consumedAmount": "0", "defaultBudget": "0",
+				"budgetKnown": tt.budgetKnown, "consumedKnown": tt.consumedKnown,
+			} {
+				if got := string(out[key]); got != want {
+					t.Errorf("%s = %q, want %s", key, got, want)
+				}
+			}
+		})
+	}
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/navikt/copilot/apps/copilot-api/internal/api/httpx"
@@ -13,10 +14,33 @@ import (
 	"github.com/navikt/copilot/apps/copilot-api/internal/problem"
 )
 
-// HandleCostForecast handles GET /api/v1/admin/billing/cost-forecast.
+func billingMonth(w http.ResponseWriter, r *http.Request, now time.Time) (time.Time, bool) {
+	const layout = "2006-01"
+	value := r.URL.Query().Get("month")
+	if value == "" {
+		value = now.UTC().Format(layout)
+	}
+	month, err := time.Parse(layout, value)
+	if err != nil || month.Format(layout) != value {
+		problem.Respond(w, "invalid_parameter", "month must be YYYY-MM", http.StatusBadRequest)
+		return time.Time{}, false
+	}
+	osloNow := now.In(bqstore.Oslo)
+	nextMonth := time.Date(osloNow.Year(), osloNow.Month()+1, 1, 0, 0, 0, 0, time.UTC)
+	if month.Year() < 2024 || month.After(nextMonth) {
+		problem.Respond(w, "invalid_parameter", "month must be between 2024-01 and "+nextMonth.Format(layout), http.StatusBadRequest)
+		return time.Time{}, false
+	}
+	return month, true
+}
+
+// HandleCostForecast handles GET /api/v1/admin/billing/cost-forecast?month=YYYY-MM.
 func (h *Handlers) HandleCostForecast(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().UTC()
-	month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	month, ok := billingMonth(w, r, now)
+	if !ok {
+		return
+	}
 	days, err := h.bqClient.GetCostDays(r.Context(), month.Format("2006-01"))
 	if err != nil {
 		slog.Error("Failed to fetch cost days", "error", err)
@@ -45,15 +69,13 @@ func (h *Handlers) HandleCostForecast(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	out := cost.BuildCostForecast(days, users, month, budgetUSD, status)
 	snaps, err := h.bqClient.GetLimitSnapshots(r.Context())
 	if err != nil {
-		// The markers are a nicety; the documented limits still give the history.
 		slog.Warn("Failed to fetch limit snapshots", "error", err)
 	}
-	out.LimitChanges = bqstore.LimitChanges(snaps)
+	out := cost.BuildCostForecast(days, users, snaps, month, now, budgetUSD, status)
 	out.YearForecast = []cost.YearForecastPoint{}
-	if len(out.Models) > 0 && out.Models[0].Model == cost.ModelTrend {
+	if i := slices.IndexFunc(out.Models, func(m cost.ModelForecast) bool { return m.Model == out.HeadlineModel }); i >= 0 {
 		// The year chart is a nicety too: without it the month forecast still stands.
 		var months []bqstore.AdminMonth
 		var err error
@@ -62,7 +84,7 @@ func (h *Handlers) HandleCostForecast(w http.ResponseWriter, r *http.Request) {
 			if y < month.Year() && int(month.Month()) > cost.YearFitMonths {
 				continue
 			}
-			overview, oerr := h.bqClient.GetAdminMonthlyOverview(r.Context(), y)
+			overview, oerr := h.bqClient.GetAdminMonthlyOverview(r.Context(), y, now)
 			if oerr != nil {
 				err = errors.Join(err, oerr)
 				continue
@@ -73,7 +95,7 @@ func (h *Handlers) HandleCostForecast(w http.ResponseWriter, r *http.Request) {
 		if err != nil || uerr != nil {
 			slog.Warn("Failed to fetch year forecast data", "error", errors.Join(err, uerr))
 		} else {
-			out.YearForecast, out.YearEnd = cost.YearForecast(months, users, out.Models[0], month)
+			out.YearForecast, out.YearEnd = cost.YearForecast(months, users, out.Models[i], month)
 		}
 	}
 	httpx.CacheControl(w, 900, false)

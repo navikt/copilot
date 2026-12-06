@@ -1,6 +1,6 @@
 ---
 name: worker
-description: Carries out one scoped, pre-planned change from a brief and reports back. Dispatched by a coordinating agent, not for open-ended work
+description: Gjør én avgrenset, ferdig planlagt endring etter et oppdrag og rapporterer tilbake. Sendes ut av en koordinerende agent, ikke for åpent arbeid
 model: GPT-6 Luna
 tools:
   - read

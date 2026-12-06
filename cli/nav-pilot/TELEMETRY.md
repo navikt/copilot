@@ -2,6 +2,12 @@
 
 > **Beta-dokument for interne Nav-utviklere.** Dette gjelder nav-pilot CLI med OpenTelemetry-støtte (datobaserte versjoner, for eksempel `2026.11.26-…`).
 
+Release-bygg sender telemetri som standard. Utviklingsbygg sender bare hvis du setter
+`NAV_PILOT_TELEMETRY_DEV=1` for feilsøking. De bruker da samme produksjonsendepunkt som
+release-bygg, med de samme overstyringene. `DO_NOT_TRACK=1` og
+`NAV_PILOT_TELEMETRY_ENABLED=false` overstyrer også denne aktiveringen.
+En kjøring med `NAV_PILOT_BENCH_MANIFEST` sender ingen telemetri, uansett bygg.
+
 ## 1. Hva samles inn?
 
 nav-pilot sender **pseudonymiserte bruks- og ytelsesmetrikker** via OpenTelemetry (OTLP/HTTP). Ingen navn, e-post, brukernavn eller kode blir logget, men den pseudonyme `device_id` (se under) regnes som personopplysning.
@@ -10,7 +16,7 @@ nav-pilot sender **pseudonymiserte bruks- og ytelsesmetrikker** via OpenTelemetr
 |---------|------|-------------|--------------------------|
 | `nav_pilot_command_duration_ms` | Histogram | Kjøringstid per kommando (ms). `_count` er også antallet kommandoer kjørt | `command=install`, `mode=interactive`, `scope=repo`, `result=success` |
 | `nav_pilot_command_error_total` | Counter | Antall kommandoer som feilet | `command=sync`, `scope=user` |
-| `nav_pilot_launch_error_total` | Counter | Klient-oppstart som feilet | `client=copilot`, `error_type=launch_failed` |
+| `nav_pilot_launch_error_total` | Counter | Klient-oppstart som feilet | `client=copilot`, `error_type=client_exit`, `exit_group=exit_1` (`exit_1`, `exit_2`, `exit_126`, `exit_127`, `exit_other`, `start_failed`, ellers `na`) |
 | `nav_pilot_install_items_total` | Counter | Antall elementer installert | `command=install`, `scope=repo`, `mode=interactive` |
 | `nav_pilot_sync_updates_total` | Counter | Antall oppdateringer funnet ved sync | `command=sync`, `scope=user` |
 | `nav_pilot_sync_conflicts_total` | Counter | Antall konflikter ved sync | `command=sync`, `scope=repo` |
@@ -34,7 +40,7 @@ nav-pilot sender **pseudonymiserte bruks- og ytelsesmetrikker** via OpenTelemetr
 | `nav_pilot_genai_session_calls_total` | Counter | Modellkall (svar fra modellen) i en opencode-økt. Én verdi per økt | `client=opencode`, `gen_ai_provider_name`, `gen_ai_request_model`, `nav_repo` |
 | `nav_pilot_genai_session_tool_calls_total` | Counter | Verktøykall i en opencode-økt. Én verdi per økt | `client=opencode`, `gen_ai_tool_name`, `nav_repo` |
 | `nav_pilot_session_skill_loads_total` | Counter | Skills en Copilot- eller opencode-økt lastet | `skill` (installert av nav-pilot eller `other`), `source`, `trigger`, `client`, `version` |
-| `nav_pilot_session_tool_calls_total` | Counter | Verktøykall i en Copilot- eller opencode-økt | `tool` (klientens innebygde eller `other`), `outcome=success\|error\|unset`, `client`, `version` |
+| `nav_pilot_session_tool_calls_total` | Counter | Verktøykall i en Copilot- eller opencode-økt | `tool` (klientens innebygde eller `other`), `outcome=success\|error\|denied\|unset` (`denied`: avvist av brukeren, en tillatelsesregel eller en hook), `client`, `version` |
 | `nav_pilot_session_hook_runs_total` | Counter | Hook-kjøringer i en Copilot-økt | `hook_type=preToolUse\|postToolUse\|…\|other`, `outcome=success\|error\|unset`, `client`, `version` |
 | `nav_pilot_session_tokens_total` | Counter | Tokens en Copilot-økt brukte | `model`, `kind=input\|output\|cache_read\|cache_write`, `client`, `version` |
 | `nav_pilot_session_premium_requests_total` | Counter | Premium requests en Copilot-økt brukte | `model`, `client`, `version` |
@@ -90,11 +96,13 @@ nav-pilot sender **pseudonymiserte bruks- og ytelsesmetrikker** via OpenTelemetr
 - Dette sendes:
   - `nav_pilot_session_tool_calls_total`: verktøynavn (opencodes innebygde
     eller `other`) og `outcome` fra `state.status` (`completed` blir
-    `success`, `error` blir `error`, alt annet `unset`).
+    `success`, `error` blir `error`, alt annet `unset`). En `error` der
+    `state.error` er opencodes faste tekst for et avslag fra brukeren eller en
+    tillatelsesregel, blir `denied`. Teksten sammenlignes bare og sendes aldri.
   - `nav_pilot_session_turns`: antall svar fra modellen, ett per modellkall,
     som `nav_pilot_genai_session_calls_total`.
   - `nav_pilot_session_duration_seconds`: fra første til siste melding etter
-    oppstarten, med `shutdown_type=unset`.
+    oppstarten. `shutdown_type` er hvordan cplt avsluttet: `routine`, `signal`, `exit_1`, `exit_2`, `exit_126`, `exit_127`, `exit_other` eller `start_failed`.
   - `nav_pilot_session_skill_loads_total`: kall til `skill`-verktøyet, med
     skillens navn og `source` og `trigger` lik `unset`.
   - `nav_pilot_subagent_selected_total`: kall til `task`-verktøyet, med
@@ -145,8 +153,8 @@ nav-pilot sender **pseudonymiserte bruks- og ytelsesmetrikker** via OpenTelemetr
   nav-pilot-kjøringer. Krasjet en tidligere nav-pilot-kjøring før den fikk
   lest økten, telles heller ikke det den kjøringen gjorde.
 - nav-pilot dekoder bare disse feltene: navn, kilde og utløser fra
-  `skill.invoked`; verktøynavn fra `tool.execution_start`; `success` fra
-  `tool.execution_complete`; `hookType` og `success` fra `hook.end`;
+  `skill.invoked`; verktøynavn fra `tool.execution_start`; `success` og
+  `error.code` fra `tool.execution_complete` (`denied` gir `outcome=denied`); `hookType` og `success` fra `hook.end`;
   `agentName` fra `subagent.selected`; antall `assistant.turn_start`;
   tidspunktet for `session.start` og `session.resume`; og `modelMetrics`,
   `totalApiDurationMs`, `currentModel`, `sessionStartTime` og `shutdownType`
@@ -270,9 +278,10 @@ Klassifisering prioriterer:
   - **Pseudonym, ikke anonym:** inneholder ikke hostname, sti eller MAC i klartekst, men er stabil per maskin og kan knyttes til en person sammen med andre data (f.eks. `nav.repo` på Copilot CLI- og opencode-spor). Regnes derfor som personopplysning
 
 **Usendte metrikker:**
-- Den siste sendingen fra en kommando legges i `~/.nav-pilot/telemetry-spool/`. Rett etter at kommandoen er ferdig, sender en egen prosess den (se «Ved avslutning» under). Det den ikke rekker, sender neste nav-pilot i bakgrunnen
+- Den siste sendingen fra en kommando legges i en kø under `~/.nav-pilot/telemetry-spool/`. Hver kombinasjon av byggtype og endepunkt har sin egen kø. En egen prosess sender fila etter at kommandoen er ferdig. Det den ikke rekker, sender neste kjøring med samme byggtype og endepunkt.
+- Et release-bygg flytter eldre filer uten kjent endepunkt til køen for standardmottakeren og sender dem som vanlig hvis verken `NAV_PILOT_TELEMETRY_ENDPOINT` eller `OTEL_EXPORTER_OTLP_ENDPOINT` er satt. Går du tilbake til en release fra før køene ble innført, sender den ikke filer fra de nye køene.
 - Filene inneholder de samme metrikkene som ellers ville blitt sendt, og ikke noe mer
-- Filer eldre enn sju dager slettes usendt, og det ligger aldri mer enn 50 filer der
+- nav-pilot sletter filer eldre enn sju dager og beholder høyst 50 usendte `.pb`-filer til sammen, også i køer for endepunkter som ikke lenger er i bruk.
 - Slår du av telemetrien, slettes mappa ved neste kjøring, og ingenting i den sendes
 
 **Dataoppbevaring:**
@@ -401,13 +410,6 @@ tredjeparts-binær vi ikke instrumenterer) — vi injiserer den som
 > span-attributt, men har ingen dokumentert kobling til GitHub-brukernavn —
 > `nav.pilot.device_id` er derfor det stabile håndtaket for egen-data.
 
-For å eksplisitt tvinge på i `~/.bashrc` / `~/.zshrc`:
-
-```bash
-# ~/.zshrc
-export NAV_PILOT_TELEMETRY_ENABLED=1
-```
-
 ### Verifisering
 
 Kjør kommando med `--verbose` eller debug-logging for å se telemetri-status:
@@ -419,6 +421,8 @@ $ nav-pilot list
 ```
 
 ### Dashboard-eksempler (Grafana / Prometheus)
+
+> **Tell ikke utviklingsbygg som enheter.** Historiske målinger og målinger fra utviklingsbygg der telemetri er slått på, kan ha `version="dev"`. Filtrer dem bort med `version!="dev"` i spørringer mot `nav_pilot_info` (#3197). Arkivet i copilot-metrics gjør det allerede.
 
 > **Viktig: bruk `sum_over_time`, ikke `increase()`.** Seriene har ingen etikett per prosess,
 > så alle kjøringer på en maskin skriver til samme serie, og hver starter på sin egen 1.
@@ -551,58 +555,13 @@ export NAV_PILOT_TELEMETRY_ENABLED=0
 
 ---
 
-## 5. Aktivering — Steg for steg for pilot-brukere
+## 5. Aktivering
 
-### A. Enkel aktivering (anbefalt for demo)
-
-```bash
-# 1. Kjør nav-pilot som vanlig (telemetri er på som standard)
-nav-pilot install nav-pilot
-
-# 2. Data sendes automatisk til backend
-# (ingen output, veldig stille)
-```
-
-### B. Permanent eksplisitt aktivering (utviklermaskin, valgfritt)
+Release-bygg trenger ingen aktivering. Hvis du har slått av telemetri, fjern
+innstillingen som slår den av. For én kjøring med et utviklingsbygg:
 
 ```bash
-# 1. Åpne shell-konfigfil
-vim ~/.zshrc  # eller ~/.bashrc, ~/.config/fish/config.fish osv.
-
-# 2. Legg til på slutten:
-export NAV_PILOT_TELEMETRY_ENABLED=1
-
-# 3. Last inn shell på nytt
-source ~/.zshrc
-
-# 4. Verifiser
-echo $NAV_PILOT_TELEMETRY_ENABLED  # → 1
-nav-pilot list
-```
-
-### C. Deaktivering (hvis du ombestemmer deg)
-
-```bash
-# Legg til i ~/.zshrc:
-export NAV_PILOT_TELEMETRY_ENABLED=0
-
-# Reload
-source ~/.zshrc
-
-# Verifiser
-echo $NAV_PILOT_TELEMETRY_ENABLED  # → 0
-```
-
-### D. Sjekke status
-
-```bash
-# Er telemetri aktivert? (default er aktivert)
-if [ "${NAV_PILOT_TELEMETRY_ENABLED:-1}" = "0" ] || [ "${NAV_PILOT_TELEMETRY_ENABLED:-1}" = "off" ]; then
-  echo "✗ Telemetri deaktivert"
-else
-  echo "✓ Telemetri aktivert"
-  echo "  Endpoint: ${NAV_PILOT_TELEMETRY_ENDPOINT:-https://collector-internet.nav.cloud.nais.io/v1/metrics}"
-fi
+NAV_PILOT_TELEMETRY_DEV=1 nav-pilot list
 ```
 
 ---

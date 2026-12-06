@@ -1,0 +1,28 @@
+ $ Shell Read file 63 lines…
+   cat -n src/main/kotlin/no/nav/demo/sak/SakService.kt; ls; ls src/main/kotlin/no/nav/demo/sak/
+
+ $ Shell Check context 40 lines…
+   cat nais.yaml build.gradle.kts | head -80; ls -a; which mise
+
+Jeg fant ingen blokkere i `SakService.kt`. Jeg kjørte ikke `mise check` fordi repoet ikke har noen mise-konfigurasjon, så funnene bygger kun på at jeg leste koden.
+
+### Oppsummering
+Spørringen er parameterisert. Fødselsnummeret hentes fra `pid`-claimet i TokenX-tokenet og ikke fra en parameter i forespørselen. Brukeren kan dermed bare hente sine egne saker, så eierskapet er sjekket. Fødselsnummeret maskeres før det logges.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|---|---|---|---|
+| `SakService.kt` | 41 | 🟡 | Feilloggen tar bare med `e.javaClass.simpleName`. Både stacktrace og feilmelding forsvinner, så feilsøking blir vanskelig. |
+| `SakService.kt` | 20 / 37 | 💭 | `maskert()` gir alltid `***********`. Logglinjen kan derfor ikke kobles til en bestemt forespørsel. |
+| `SakService.kt` | 47–58 | 💭 | Ruter, service og repository ligger i én fil. Lagdelingen er riktig, men filnavnet passer bare til servicen. |
+
+### Detaljer
+**Linje 41:** Å la være å logge `e.message` er et bevisst valg. En melding fra JDBC kan inneholde bindingsverdier, altså fødselsnummeret. Uten stacktrace vet du likevel ikke hvor feilen oppsto. Et alternativ er å logge til securelogs eller team-logs med `log.error("Kunne ikke hente saker", e)`.
+
+**Linje 37:** Logg en korrelasjons-ID i stedet, for eksempel `callId`. Da kan du spore forespørselen uten personopplysninger i loggen.
+
+**Utenfor filen:** `nais.yaml` mangler `accessPolicy`, `resources` og `tokenx.enabled: true`. Uten `tokenx.enabled` virker ikke autentiseringen med `authenticate("tokenx")`.
+
+Still gjerne spørsmål om valgene over.
+

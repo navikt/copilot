@@ -12,6 +12,14 @@ import { GET } from "./route";
 afterEach(() => vi.restoreAllMocks());
 
 describe("GET /api/budget", () => {
+  it("keeps the backend's known budget and consumption flags", async () => {
+    const budget = { budgetAmount: 100, consumedAmount: 80, budgetKnown: false, consumedKnown: true };
+    vi.mocked(backendRequest).mockResolvedValue(budget);
+    const res = await GET();
+    expect(await res.json()).toEqual(budget);
+    expect(backendRequest).toHaveBeenLastCalledWith("/api/v1/copilot/budget", "t");
+  });
+
   it.each([
     [403, "no_github_account"],
     [404, "no_budget"],

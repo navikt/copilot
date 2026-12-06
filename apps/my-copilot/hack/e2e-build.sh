@@ -10,6 +10,7 @@ for v in a b; do
   # gives both builds the same ids; the Docker build in CI starts without it.
   rm -rf .next
   pnpm build
+  node scripts/prepare-standalone.mjs
   rm -rf ".e2e/$v"
   cp -R .next/standalone ".e2e/$v"
   cp -R .next/static ".e2e/$v/.next/static"

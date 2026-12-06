@@ -1,6 +1,6 @@
 ---
 name: aksel-builder
-description: Build and refactor UI with Aksel, Nav's design system. Use for frontend tasks involving Aksel, Nav/Navikt, or @navikt/ds- and @navikt/aksel-packages, and for Figma-to-code with Aksel. Covers components, layout, tokens, theming, icons, Tailwind, accessibility, and migrations. Do not use when the user opts out of Aksel.
+description: Bygg og refaktorer brukergrensesnitt med Aksel, Navs designsystem. Bruk for frontend-oppgaver med Aksel, Nav/Navikt eller @navikt/ds- og @navikt/aksel-pakker, og for Figma til kode med Aksel. Dekker komponenter, layout, tokens, theming, ikoner, Tailwind, tilgjengelighet og migreringer. Ikke bruk når brukeren velger bort Aksel.
 license: MIT
 metadata:
   domain: frontend
@@ -198,6 +198,7 @@ contains_. Load on demand to keep context small.
 - [references/icons.md](references/icons.md) — finding icons, `name` → `${name}Icon`, sizing, a11y.
 - [references/accessibility.md](references/accessibility.md) — required a11y props, semantic structure, Norwegian content.
 - [references/migrations.md](references/migrations.md) — upgrading versions, codemods, v7→v8 highlights.
+- [references/nextjs-performance.md](references/nextjs-performance.md) — Next.js performance examples: Server Components, data fetching, images, fonts, bundles, caching, Web Vitals.
 
 ---
 

@@ -5,14 +5,17 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	dto "github.com/prometheus/client_model/go"
 
+	"github.com/navikt/copilot/fleet-gateway/internal/audit"
 	"github.com/navikt/copilot/fleet-gateway/internal/metrics"
 	"github.com/navikt/copilot/fleet-gateway/internal/routing"
+	"github.com/navikt/copilot/fleet-gateway/internal/teamtoken"
 )
 
 // /metrics must not be reachable through the public handler (it has an ingress),
@@ -45,6 +48,128 @@ func TestKillSwitch503IsLabelled(t *testing.T) {
 	}
 	if testutil.ToFloat64(shed) != beforeShed+1 || testutil.ToFloat64(unlabelled) != beforeReal {
 		t.Fatalf("kill-switch 503 not labelled reason=disabled")
+	}
+}
+
+func TestRouteStatusMetrics(t *testing.T) {
+	te := newTestEnv(t)
+	g := te.gw
+	g.cfg.GatewayDisabled = true
+	const active, configuredOff, operatorOff = "/mcp/metric/active", "/mcp/metric/config-off", "/mcp/metric/operator-off"
+	g.cfg.DisabledRoutes = map[string]bool{operatorOff: true}
+	off := false
+	g.routeTable.Store(routing.NewTable([]routing.Route{{Route: active}, {Route: configuredOff, Enabled: &off}, {Route: operatorOff}}))
+	g.initMetrics()
+	if got := testutil.ToFloat64(metrics.Disabled); got != 1 {
+		t.Fatalf("global kill switch = %v, want 1", got)
+	}
+	for path, want := range map[string]float64{active: 1, configuredOff: 0, operatorOff: 0} {
+		m := labelled("fleet_gateway_route_enabled", "route", path).find()
+		if m == nil || m.GetGauge().GetValue() != want {
+			t.Errorf("route %s gauge = %v, want %v", path, m, want)
+		}
+	}
+	g.cfg.GatewayDisabled = false
+	g.initMetrics()
+	if got := testutil.ToFloat64(metrics.Disabled); got != 0 {
+		t.Errorf("global kill switch = %v, want 0", got)
+	}
+	g.swapRoutes([]routing.Route{{Route: configuredOff}})
+	if m := labelled("fleet_gateway_route_enabled", "route", active).find(); m != nil {
+		t.Errorf("removed route still has a gauge: %v", m)
+	}
+	if m := labelled("fleet_gateway_route_enabled", "route", configuredOff).find(); m == nil || m.GetGauge().GetValue() != 1 {
+		t.Errorf("re-enabled route gauge = %v, want 1", m)
+	}
+}
+
+func TestMCPDurationUsesResponseKind(t *testing.T) {
+	var stream atomic.Bool
+	te := newTestEnvWithUpstream(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if stream.Load() {
+			w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+			_, _ = io.WriteString(w, "data: {}\n\n")
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{}`)
+	}))
+	path := te.gw.cfg.Routes[0].Route
+	token := te.obtainAccessTokenForResource(te.resource)
+	const name = "fleet_gateway_mcp_request_duration_seconds"
+	const acceptsSSE = "application/json, text/event-stream"
+	jsonSeries := labelled(name, "route", path, "kind", "json")
+	sseSeries := labelled(name, "route", path, "kind", "sse")
+	for _, tc := range []struct {
+		name, accept, contentType string
+		stream                    bool
+		status                    int
+		jsonDelta, sseDelta       uint64
+	}{
+		{"json", acceptsSSE, "application/json", false, http.StatusOK, 1, 0},
+		{"sse", acceptsSSE, "text/event-stream", true, http.StatusOK, 0, 1},
+		{"unrequested sse", "application/json", "application/json", true, http.StatusBadGateway, 1, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			beforeJSON, beforeSSE := jsonSeries.sampleCount(), sseSeries.sampleCount()
+			stream.Store(tc.stream)
+			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+			req.Header.Set("Authorization", "Bearer "+token)
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Accept", tc.accept)
+			rec := httptest.NewRecorder()
+			te.handler.ServeHTTP(rec, req)
+			if ct := rec.Header().Get("Content-Type"); rec.Code != tc.status || !strings.HasPrefix(ct, tc.contentType) {
+				t.Fatalf("response = %d %q, want %d %q", rec.Code, ct, tc.status, tc.contentType)
+			}
+			j, s := jsonSeries.sampleCount()-beforeJSON, sseSeries.sampleCount()-beforeSSE
+			if j != tc.jsonDelta || s != tc.sseDelta {
+				t.Errorf("histogram deltas: json=%d sse=%d, want json=%d sse=%d", j, s, tc.jsonDelta, tc.sseDelta)
+			}
+		})
+	}
+}
+
+func TestTexasDurationByOutcome(t *testing.T) {
+	for _, tc := range []struct{ outcome, body string }{{"ok", `{"access_token":"test"}`}, {"error", `{}`}} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, tc.body)
+		}))
+		defer srv.Close()
+		m2m := fleetControlRoutes{cfg: &Config{TexasTokenEndpoint: srv.URL}, client: srv.Client()}
+		for _, call := range []func() (string, error){
+			func() (string, error) {
+				return teamtoken.ExchangeOBO(t.Context(), srv.Client(), srv.URL, "target", "app", "test")
+			},
+			func() (string, error) { return m2m.m2mToken(t.Context()) },
+		} {
+			series := labelled("fleet_gateway_texas_request_duration_seconds", "outcome", tc.outcome)
+			before := series.sampleCount()
+			_, err := call()
+			if (err == nil) != (tc.outcome == "ok") || series.sampleCount() != before+1 {
+				t.Errorf("outcome %s: err=%v, histogram count=%d, want %d", tc.outcome, err, series.sampleCount(), before+1)
+			}
+		}
+	}
+}
+
+func TestAuditMetricsByOutcome(t *testing.T) {
+	const name = "fleet_gateway_audit_events_total"
+	tokenError := labelled(name, "outcome", "upstream_token_error")
+	status := labelled(name, "outcome", "upstream_status")
+	beforeTokenError, beforeStatus := testutil.ToFloat64(tokenError), testutil.ToFloat64(status)
+	audit.LogMCP(audit.MCP{Outcome: "upstream_token_error"})
+	for _, outcome := range []string{"upstream_404", "upstream_502"} {
+		audit.LogMCP(audit.MCP{Outcome: outcome})
+		if m := labelled(name, "outcome", outcome).find(); m != nil {
+			t.Errorf("unexpected per-status audit series: %s", outcome)
+		}
+	}
+	if got := testutil.ToFloat64(tokenError); got != beforeTokenError+1 {
+		t.Errorf("upstream_token_error audit count = %v, want %v", got, beforeTokenError+1)
+	}
+	if got := testutil.ToFloat64(status); got != beforeStatus+2 {
+		t.Errorf("upstream_status audit count = %v, want %v", got, beforeStatus+2)
 	}
 }
 
@@ -159,7 +284,12 @@ func (s series) desc() *prometheus.Desc { return prometheus.NewDesc(s.name, "tes
 func (s series) Describe(ch chan<- *prometheus.Desc) { ch <- s.desc() }
 
 func (s series) Collect(ch chan<- prometheus.Metric) {
-	v := 0.0
+	ch <- prometheus.MustNewConstMetric(s.desc(), prometheus.CounterValue, s.find().GetCounter().GetValue())
+}
+
+func (s series) sampleCount() uint64 { return s.find().GetHistogram().GetSampleCount() }
+
+func (s series) find() *dto.Metric {
 	for _, m := range gatherFamily(s.name) {
 		if len(m.GetLabel()) != len(s.labels) {
 			continue
@@ -171,10 +301,10 @@ func (s series) Collect(ch chan<- prometheus.Metric) {
 			}
 		}
 		if match {
-			v = m.GetCounter().GetValue()
+			return m
 		}
 	}
-	ch <- prometheus.MustNewConstMetric(s.desc(), prometheus.CounterValue, v)
+	return nil
 }
 
 // gatherFamily returns every series of one metric family in the default registry.

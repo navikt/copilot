@@ -1,10 +1,11 @@
 import { Box, Skeleton, VStack } from "@navikt/ds-react";
+import styles from "@/components/admin/admin-responsive.module.css";
 
 /** Shown while a /fleet page waits for Fleet. */
 export default function Loading() {
   return (
     <main id="hovedinnhold" tabIndex={-1} aria-busy="true">
-      <div className="max-w-7xl mx-auto">
+      <div className={`max-w-7xl ${styles.centered}`}>
         <Box paddingBlock="space-24" paddingInline={{ xs: "space-16", md: "space-32", lg: "space-40" }}>
           <VStack gap="space-16">
             <Skeleton variant="text" width="30%" height={40} />

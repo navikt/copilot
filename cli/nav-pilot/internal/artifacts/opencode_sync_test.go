@@ -604,7 +604,7 @@ func TestLocalWorkerShipsUnderAPakkeWithoutOne(t *testing.T) {
 	if err != nil {
 		t.Fatalf("no local-worker under a pakke without one: %v", err)
 	}
-	for _, want := range []string{"Runs scoped tasks on a local model", "mode: subagent", "# Local worker"} {
+	for _, want := range []string{"Kjører avgrensede oppgaver på en lokal modell", "mode: subagent", "# Local worker"} {
 		if !strings.Contains(string(got), want) {
 			t.Errorf("materialized local-worker lacks %q:\n%s", want, got)
 		}

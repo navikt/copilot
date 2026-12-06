@@ -19,6 +19,7 @@ import (
 
 	"golang.org/x/sync/singleflight"
 
+	"github.com/navikt/copilot/fleet-gateway/internal/metrics"
 	"github.com/navikt/copilot/fleet-gateway/internal/oauth"
 	"github.com/navikt/copilot/fleet-gateway/internal/routing"
 	"github.com/navikt/copilot/fleet-gateway/internal/session"
@@ -91,7 +92,7 @@ func (s *OBO) TeamToken(ctx context.Context, sessionID string, route routing.Rou
 
 // ExchangeOBO exchanges userToken at Texas for a token to target (cluster:namespace:app).
 // The probe uses it too, so a probe authenticates the way a route does (#2985).
-func ExchangeOBO(ctx context.Context, client *http.Client, endpoint, target, app, userToken string) (string, error) {
+func ExchangeOBO(ctx context.Context, client *http.Client, endpoint, target, app, userToken string) (_ string, err error) {
 	payload, err := json.Marshal(struct {
 		IdentityProvider string `json:"identity_provider"`
 		Target           string `json:"target"`
@@ -113,6 +114,8 @@ func ExchangeOBO(ctx context.Context, client *http.Client, endpoint, target, app
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "fleet-gateway/1.0")
 
+	start := time.Now()
+	defer func() { metrics.ObserveTexasRequest(start, err) }()
 	resp, err := client.Do(req) //nolint:gosec // endpoint validated at startup
 	if err != nil {
 		return "", &upstreamTokenError{reason: "texas exchange request failed"}

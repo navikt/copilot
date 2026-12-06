@@ -178,14 +178,9 @@ func readOpenCodeUsage(dir string, since time.Time) (telemetry.ClientUsage, []te
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	// v1 runs in-process with --pure; v2 needs --standalone so it does not
-	// start or reuse the background service.
-	list := []string{"session", "list", "--format", "json", "-n", "20", "--pure"}
-	export := []string{"export", "--pure"}
-	if openCodeMajor() >= 2 {
-		list = []string{"session", "list", "--format", "json", "-n", "20", "--standalone"}
-		export = []string{"session", "export", "--standalone"}
-	}
+	// --standalone so it does not start or reuse the background service.
+	list := []string{"session", "list", "--format", "json", "-n", "20", "--standalone"}
+	export := []string{"session", "export", "--standalone"}
 	out, err := openCodeCommand(ctx, dir, list...)
 	if err != nil {
 		return u, nil
@@ -271,6 +266,7 @@ func addOpenCodeExport(u *telemetry.ClientUsage, export []byte, sinceMS int64, s
 				Tool  string `json:"tool"`
 				State struct {
 					Status string `json:"status"`
+					Error  string `json:"error"` // only compared, never sent
 					Input  struct {
 						Name         string `json:"name"`
 						SubagentType string `json:"subagent_type"`
@@ -313,7 +309,7 @@ func addOpenCodeExport(u *telemetry.ClientUsage, export []byte, sinceMS int64, s
 					tool = "other"
 				}
 				u.Tools[tool]++
-				sess.Tools[telemetry.ToolKey{Tool: tool, Outcome: openCodeOutcome(p.State.Status)}]++
+				sess.Tools[telemetry.ToolKey{Tool: tool, Outcome: openCodeOutcome(p.State.Status, p.State.Error)}]++
 				switch p.Tool {
 				case "skill":
 					sess.Skills[telemetry.SkillKey{Skill: navName(p.State.Input.Name, skills), Source: "unset", Trigger: "unset"}]++
@@ -349,11 +345,17 @@ func navName(name string, allow map[string]bool) string {
 // openCodeOutcome maps a tool part's state.status to the outcome label the
 // Copilot sessions use. A tool still pending or running when opencode exited
 // is "unset".
-func openCodeOutcome(status string) string {
+func openCodeOutcome(status, errText string) string {
 	switch status {
 	case "completed":
 		return "success"
 	case "error":
+		// opencode's RejectedError, CorrectedError and DeniedError: the user
+		// or a permission rule refused the call (#3267).
+		if strings.HasPrefix(errText, "The user rejected permission") ||
+			strings.HasPrefix(errText, "The user has specified a rule which prevents you") {
+			return "denied"
+		}
 		return "error"
 	}
 	return "unset"

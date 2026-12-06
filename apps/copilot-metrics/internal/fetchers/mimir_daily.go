@@ -92,6 +92,8 @@ var mimirSession = []mimirSpec{
 	{metric: "nav_pilot_session_duration_seconds", cols: sessionCols(mimirCol{"shutdown_type", "shutdown_type"}), hist: true},
 	{metric: "nav_pilot_session_api_duration_ms", cols: sessionCols(mimirCol{"model", "model"}), hist: true},
 	{metric: "nav_pilot_session_events_skipped_total", cols: sessionCols()},
+	// Delta-exported like the session series; _count is the number of commands run.
+	{family: "nav_pilot_command", metric: "nav_pilot_command_duration_ms", cols: sessionCols(mimirCol{"operation", "command"}, mimirCol{"outcome", "result"}), hist: true},
 	{metric: "nav_pilot_genai_session_tokens_total", cols: clientCols(mimirCol{"source", "gen_ai_provider_name"}, mimirCol{"model", "gen_ai_request_model"}, mimirCol{"token_type", "gen_ai_token_type"}), merge: "model", device: true},
 	{metric: "nav_pilot_genai_session_calls_total", cols: clientCols(mimirCol{"source", "gen_ai_provider_name"}, mimirCol{"model", "gen_ai_request_model"}), merge: "model", device: true},
 	{metric: "nav_pilot_local_dispatches", cols: clientCols(mimirCol{"model", "model"}, mimirCol{"operation", "dispatch_level"}, mimirCol{"outcome", "saw_traffic"}), merge: "model,operation", hist: true, device: true},
@@ -379,6 +381,13 @@ func mimirChatRows(ctx context.Context, m *MimirClient, day string, t time.Time)
 	return out, nil
 }
 
+func sessionFamily(s mimirSpec) string {
+	if s.family != "" {
+		return s.family
+	}
+	return "nav_pilot_session"
+}
+
 func mimirSessionRows(ctx context.Context, m *MimirClient, day string, t time.Time) ([]types.MimirRow, error) {
 	var out []types.MimirRow
 	for _, s := range mimirSession {
@@ -412,7 +421,7 @@ func mimirSessionRows(ctx context.Context, m *MimirClient, day string, t time.Ti
 				k := keyOf(r, labels)
 				id := strings.Join(k, "\x00")
 				if rows[id] == nil {
-					rows[id] = types.MimirRow{"day": day, "family": "nav_pilot_session", "metric": s.metric, "counter_reliable": true}
+					rows[id] = types.MimirRow{"day": day, "family": sessionFamily(s), "metric": s.metric, "counter_reliable": true}
 					setCols(rows[id], s.cols, k)
 					order = append(order, id)
 				}

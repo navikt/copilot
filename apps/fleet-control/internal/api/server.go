@@ -29,6 +29,11 @@ type Config struct {
 	// Empty: none of these.
 	OperatorTeam    string
 	SlackWebhookURL string
+	// ProdCallerRoutes is FLEET_PROD_CALLER_ROUTES. Empty or unknown: the
+	// prod my-copilot client may call whoami only.
+	ProdCallerRoutes string
+	// ProdCallerSubs is FLEET_PROD_CALLER_SUBS, see parseProdSubs. Empty: nobody.
+	ProdCallerSubs string
 }
 
 // API is the wired HTTP layer. The database arrives later, through Connect.
@@ -42,7 +47,19 @@ type API struct {
 // New builds the handler. Until Connect succeeds, snapshot and write routes answer 503.
 func New(cfg Config) (*API, error) {
 	srv := newServer()
+	lookup := os.Getenv("FLEET_LEASE_LOOKUP")
+	if lookup != "" && lookup != "on" {
+		return nil, errors.New("FLEET_LEASE_LOOKUP must be empty or on")
+	}
+	srv.leaseLookup = lookup == "on"
 	srv.cluster = cfg.Cluster
+	srv.devPublish = auth.DevCluster(cfg.Cluster)
+	srv.prodCaller = prodCallerRoutes(cfg.ProdCallerRoutes)
+	subs, err := parseProdSubs(cfg.ProdCallerSubs)
+	if err != nil {
+		return nil, err
+	}
+	srv.prodSubs = subs
 	if cfg.OperatorTeam == "" {
 		slog.Warn("FLEET_CONTROL_OPERATOR_TEAM empty: nobody can approve MCP servers")
 	}
@@ -75,6 +92,7 @@ func (a *API) Connect(ctx context.Context) {
 		return
 	}
 	a.srv.store.Store(&storeBox{db})
+	go legacyProfileLoop(ctx, db, a.srv.cluster, 5*time.Minute)
 	if a.ra != nil {
 		go sweepLoop(ctx, db, a.sweepEvery)
 	}
@@ -185,29 +203,28 @@ func ownerFallbackAllowed(cluster string) error {
 	return nil
 }
 
-// seedFromEnv imports SEED_ROUTES_FILE and SEED_ALLOWLIST_FILE when both are set.
+// seedFromEnv imports routes only into an empty database.
 func seedFromEnv(ctx context.Context, db *DB, cluster string) error {
-	routesPath, allowlistPath := os.Getenv("SEED_ROUTES_FILE"), os.Getenv("SEED_ALLOWLIST_FILE")
-	if routesPath == "" || allowlistPath == "" {
+	routesPath := os.Getenv("SEED_ROUTES_FILE")
+	if routesPath == "" {
 		return nil
 	}
-	// A running instance never needs the files again.
-	if seeded, err := db.HasServers(ctx); err != nil || seeded {
+	populated, err := db.HasServers(ctx)
+	if err != nil {
 		return err
+	}
+	if populated {
+		return nil
 	}
 	routes, err := os.ReadFile(routesPath) //nolint:gosec // operator-set path baked into the image
 	if err != nil {
 		return err
 	}
-	allowlist, err := os.ReadFile(allowlistPath) //nolint:gosec // operator-set path baked into the image
-	if err != nil {
-		return err
-	}
-	servers, err := seedServers(cluster, routes, allowlist)
+	servers, err := seedServers(cluster, routes)
 	if err != nil {
 		return fmt.Errorf("seed: %w", err)
 	}
-	seeded, err := db.Seed(ctx, servers, routesPath+" + "+allowlistPath)
+	seeded, err := db.Seed(ctx, servers, routesPath)
 	if err != nil {
 		return fmt.Errorf("seed: %w", err)
 	}
@@ -228,13 +245,22 @@ type snapshotStore interface {
 }
 
 type server struct {
+	// prodCaller is what the prod my-copilot client may call here, by mux
+	// pattern (FLEET_PROD_CALLER_ROUTES, default whoami only).
+	prodCaller map[string][]string
+	// prodSubs limits which persons the prod client may act for; zero is nobody.
+	prodSubs prodSubs
 	// teamsUnbound: no Console service account yet; /ready says so but stays 200.
 	teamsUnbound bool
 	// cluster is NAIS_CLUSTER_NAME; route targets must be in it, since the
 	// gateway resolves service DNS in its own cluster.
 	cluster string
+	// devPublish: escalating submissions publish at once (dev-* only). Zero
+	// value keeps the approval step, so tests opt in.
+	devPublish bool
 	// operatorTeam is the platform team; see Config.OperatorTeam.
 	operatorTeam string
+	leaseLookup  bool
 	store        atomic.Pointer[storeBox]
 	// lastGood holds the last served snapshot per kind, so a database outage
 	// keeps serving it; after a restart there is none and the answer is 503.
@@ -248,5 +274,5 @@ type server struct {
 }
 
 func newServer() *server {
-	return &server{lastGood: map[string]*atomic.Pointer[model.Snapshot]{"routes": {}, "registry": {}}}
+	return &server{lastGood: map[string]*atomic.Pointer[model.Snapshot]{"routes": {}, "registry": {}}, prodCaller: prodCallerRoutes("")}
 }

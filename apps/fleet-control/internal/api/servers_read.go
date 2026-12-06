@@ -59,9 +59,12 @@ type versionRow struct {
 	CreatedAt                  time.Time
 	Blocked                    bool
 	SubOid, RegName, ApprovOid *string
+	SubDisplay, ApprovDisplay  *string
 }
 
-func (v versionRow) submitter() *Actor { return &Actor{Kind: deref(v.SubKind), Name: v.SubName} }
+func (v versionRow) submitter() *Actor {
+	return &Actor{Kind: deref(v.SubKind), Name: v.SubName, DisplayName: deref(v.SubDisplay)}
+}
 
 func (v versionRow) expiresAt() time.Time { return v.CreatedAt.Add(pendingValidity) }
 
@@ -78,7 +81,7 @@ func (v versionRow) approver() *Actor {
 		return nil
 	}
 	// Approval is by a person: /admin/v1 and v1alpha1 both take a person's token.
-	return &Actor{Kind: "User", Name: *v.ApprovedBy}
+	return &Actor{Kind: "User", Name: *v.ApprovedBy, DisplayName: deref(v.ApprovDisplay)}
 }
 
 func deref(s *string) string {
@@ -92,9 +95,10 @@ func loadVersion(ctx context.Context, q store.Querier, ns, name string, version 
 	var v versionRow
 	var spec string
 	err := q.QueryRow(ctx, `SELECT v.version, COALESCE(v.spec, `+legacySpecSQL+`)::text, v.spec_hash, v.submitted_by_kind, v.submitted_by,
-		v.approved_by, v.approved_at, v.published_at, v.revoked_at, v.blocked, v.submitted_by_oid::text, v.registry->>'name', v.approved_by_oid::text, v.created_at
+		v.approved_by, v.approved_at, v.published_at, v.revoked_at, v.blocked, v.submitted_by_oid::text, v.registry->>'name', v.approved_by_oid::text, v.created_at,
+		(SELECT n.name FROM person_names n WHERE n.ident = v.submitted_by), (SELECT n.name FROM person_names n WHERE n.ident = v.approved_by)
 		FROM server_versions v WHERE v.namespace = $1 AND v.name = $2 AND v.version = $3`, ns, name, version).
-		Scan(&v.Version, &spec, &v.Hash, &v.SubKind, &v.SubName, &v.ApprovedBy, &v.ApprovedAt, &v.PublishedAt, &v.RevokedAt, &v.Blocked, &v.SubOid, &v.RegName, &v.ApprovOid, &v.CreatedAt)
+		Scan(&v.Version, &spec, &v.Hash, &v.SubKind, &v.SubName, &v.ApprovedBy, &v.ApprovedAt, &v.PublishedAt, &v.RevokedAt, &v.Blocked, &v.SubOid, &v.RegName, &v.ApprovOid, &v.CreatedAt, &v.SubDisplay, &v.ApprovDisplay)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return v, errV1NotFound
 	}
@@ -141,15 +145,20 @@ func meta(ns, name, uid string, rv int64, gen int, created time.Time, labels, an
 
 // serverObject builds the full MCPServer for its owner team.
 func (d *DB) serverObject(ctx context.Context, ns, name string) (MCPServer, error) {
-	row, err := scanServerRow(d.pool.QueryRow(ctx, `SELECT `+serverRowCols+` FROM servers s WHERE s.namespace = $1 AND s.name = $2`, ns, name))
+	return serverObject(ctx, d.pool, ns, name)
+}
+
+func serverObject(ctx context.Context, q store.Querier, ns, name string) (MCPServer, error) {
+	row, err := scanServerRow(q.QueryRow(ctx, `SELECT `+serverRowCols+` FROM servers s WHERE s.namespace = $1 AND s.name = $2`, ns, name))
 	if err != nil {
 		return MCPServer{}, err
 	}
-	return d.buildServer(ctx, row)
+	return buildServer(ctx, q, row)
 }
 
-func (d *DB) serverObjects(ctx context.Context, teams []string, name string) ([]MCPServer, error) {
-	rows, err := d.pool.Query(ctx, `SELECT `+serverRowCols+` FROM servers s WHERE s.namespace = ANY($1) AND ($2 = '' OR s.name = $2) ORDER BY s.namespace, s.name`, nonNil(teams), name)
+func (d *DB) serverObjects(ctx context.Context, teams []string, after serverCursor, limit int) ([]MCPServer, error) {
+	rows, err := d.pool.Query(ctx, `SELECT `+serverRowCols+` FROM servers s WHERE s.namespace = ANY($1)
+		AND (s.namespace, s.name) > ($2, $3) ORDER BY s.namespace, s.name LIMIT $4`, nonNil(teams), after.Namespace, after.Name, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -159,7 +168,7 @@ func (d *DB) serverObjects(ctx context.Context, teams []string, name string) ([]
 	}
 	out := make([]MCPServer, 0, len(list))
 	for _, row := range list {
-		obj, err := d.buildServer(ctx, row)
+		obj, err := buildServer(ctx, d.pool, row)
 		if err != nil {
 			return nil, err
 		}
@@ -168,14 +177,14 @@ func (d *DB) serverObjects(ctx context.Context, teams []string, name string) ([]
 	return out, nil
 }
 
-func (d *DB) buildServer(ctx context.Context, row serverRow) (MCPServer, error) {
+func buildServer(ctx context.Context, q store.Querier, row serverRow) (MCPServer, error) {
 	obj := MCPServer{APIVersion: apiGroupVersion, Kind: "MCPServer", Metadata: meta(row.NS, row.Name, row.UID, row.RV, row.Latest, row.Created, row.Labels, row.Annots)}
 	gen := int64(row.Latest)
 	st := &obj.Status
 	st.ObservedGeneration = gen
 	var pub *versionRow
 	if row.Published != nil {
-		v, err := loadVersion(ctx, d.pool, row.NS, row.Name, *row.Published)
+		v, err := loadVersion(ctx, q, row.NS, row.Name, *row.Published)
 		if err != nil {
 			return obj, err
 		}
@@ -185,7 +194,7 @@ func (d *DB) buildServer(ctx context.Context, row serverRow) (MCPServer, error) 
 		st.SubmittedBy, st.ApprovedBy, st.ApprovedAt = v.submitter(), v.approver(), v.ApprovedAt
 	}
 	if row.Pending != nil {
-		v, err := loadVersion(ctx, d.pool, row.NS, row.Name, *row.Pending)
+		v, err := loadVersion(ctx, q, row.NS, row.Name, *row.Pending)
 		if err != nil {
 			return obj, err
 		}
@@ -199,7 +208,7 @@ func (d *DB) buildServer(ctx context.Context, row serverRow) (MCPServer, error) 
 	if obj.Spec.Upstream != nil {
 		st.Route = &RouteStatus{Path: "/mcp/" + row.NS + "/" + row.Name}
 	}
-	ev, err := lastEvents(ctx, d.pool, "MCPServer", row.NS, row.Name, serverActions)
+	ev, err := lastEvents(ctx, q, "MCPServer", row.NS, row.Name, serverActions)
 	if err != nil {
 		return obj, err
 	}
@@ -223,7 +232,7 @@ func (d *DB) buildServer(ctx context.Context, row serverRow) (MCPServer, error) 
 	if revoked {
 		revReason = "RevokedByOwner"
 		var by string
-		_ = d.pool.QueryRow(ctx, `SELECT by_role FROM resource_status WHERE namespace = $1 AND name = $2 AND action = 'revoked' ORDER BY at DESC LIMIT 1`, row.NS, row.Name).Scan(&by)
+		_ = q.QueryRow(ctx, `SELECT by_role FROM resource_status WHERE namespace = $1 AND name = $2 AND action = 'revoked' ORDER BY at DESC LIMIT 1`, row.NS, row.Name).Scan(&by)
 		if by == "platform" {
 			revReason = "RevokedByPlatform"
 		}

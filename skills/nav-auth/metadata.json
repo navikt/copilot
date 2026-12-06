@@ -1,5 +1,5 @@
 {
-  "description": "Entra ID, TokenX, ID-porten, Maskinporten og JWT-validering for Nav-applikasjoner",
+  "description": "Oversikt over Entra ID, ID-porten og Maskinporten i Nais, tokenvalidering via Texas og autorisering av bruker- og M2M-tokener. Bruk tokenx-auth for TokenX.",
   "domain": "auth",
   "tags": ["auth", "azure-ad", "tokenx", "id-porten", "maskinporten", "jwt", "oasis"]
 }

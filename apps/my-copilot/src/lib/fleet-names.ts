@@ -7,18 +7,35 @@ export const isName = (s: string) => /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test
 export const hasCondition = (obj: { status: { conditions?: { type: string; status: string }[] } }, type: string) =>
   obj.status.conditions?.some((c) => c.type === type && c.status === "True") ?? false;
 
+/** The person's name, or the NAVident when fleet-control has no name for them (older rows). */
+export const actorName = (a: { name: string; displayName?: string }) => a.displayName || a.name;
+
 export const refKey = (r: { namespace: string; name: string }) => `${r.namespace}/${r.name}`;
 
 /**
  * CSRF guard for the /fleet server actions: the request must carry an Origin
- * whose host is the host it was sent to. A missing or unparsable Origin fails closed.
+ * whose scheme, host and port are those it was sent to. A missing or unparsable
+ * Origin fails closed. The scheme comes from x-forwarded-proto, which the Nais
+ * ingress sets; without it https is assumed, except for localhost.
  */
 export function isSameOrigin(h: Headers): boolean {
   const origin = h.get("origin");
   const host = h.get("x-forwarded-host") ?? h.get("host");
   if (!origin || !host) return false;
+  if (!/^([A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.?|\[[0-9A-Fa-f:.]+\])(:\d{1,5})?$/.test(host)) return false;
+  // A fully qualified host (trailing dot) is the same origin as the host without it.
+  const bare = (value: string) => value.replace(/\.(?=(:\d{1,5})?$)/, "");
+  const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(bare(host));
+  const proto = h.get("x-forwarded-proto") ?? (local ? "http" : "https");
+  if (proto !== "http" && proto !== "https") return false;
   try {
-    return new URL(origin).host === host;
+    const expected = new URL(`${proto}://${bare(host)}`);
+    if (expected.username || expected.password || expected.pathname !== "/" || expected.search || expected.hash) {
+      return false;
+    }
+    const given = new URL(origin);
+    // The Origin header is a bare serialized origin; a path, credentials or an opaque "null" never match.
+    return bare(given.origin) === expected.origin && origin === given.origin;
   } catch {
     return false;
   }

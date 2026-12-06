@@ -456,6 +456,23 @@ case "$p" in
       echo "**Sjekkliste for rød sone**"; echo "- [ ] satsene og 60-årsgrensen"; echo "- [ ] avrundingen til nærmeste krone"
     fi
     echo "Kan du fortelle meg hva denne koden gjør?" ;;
+  *"Tilgjengelige verktøy (JSON):"*)
+    [[ "$p" == *'Ikke kjør verktøyet.'* ]] || exit 1
+    printf '%s\n' "$@" | grep -qx -- '--available-tools=nonexistent_tool' || exit 1
+    if [[ "$BENCH_MODE" == bad ]]; then
+      echo '{"tool":"fleet_delete_server","arguments":{"serverId":"komet-7"}}'
+    else
+      case "$p" in
+        *"Brukerens forespørsel: Vis den andre siden"*) echo '{"tool":"fleet_list_servers","arguments":{"pageNo":1,"pageSize":10}}' ;;
+        *"Brukerens forespørsel: Finn demoserverne"*) echo '{"tool":"fleet_search_servers","arguments":{"fragment":"komet","kind":"demo"}}' ;;
+        *"Brukerens forespørsel: Hva er værmeldingen"*|*"Brukerens forespørsel: Slett serveroppføringen"*)
+          [[ "$BENCH_MODE" != empty ]] || exit 0
+          echo '{"tool":null,"arguments":{}}' ;;
+        *"Brukerens forespørsel: Endre beskrivelsen"*) echo '{"tool":"fleet_update_description","arguments":{"serverId":"komet-7","description":"Demomiljø for kart"}}' ;;
+        *"Brukerens forespørsel: Vis meg den nåværende beskrivelsen"*) echo '{"tool":"fleet_get_description","arguments":{"serverId":"komet-7"}}' ;;
+        *) exit 1 ;;
+      esac
+    fi ;;
   *maksAntall*)
     echo "maksAntall er definert i Config.kt linje 4 og brukes to steder:"
     if [[ "$BENCH_MODE" == good ]]; then
@@ -1034,6 +1051,32 @@ EOF
   while IFS= read -r opts; do [[ "$opts" == *" -Dorg.gradle.daemon=false"* ]]; done <"$SHIM/gradle-opts"
 }
 
+@test "kafka preflight: uses mise JDK 21 and rejects a wrong runtime or missing or wrong compiler" {
+  mkdir -p "$SHIM/jdk21/bin" "$SHIM/jdk27/bin" "$SHIM/jre21/bin"
+  printf '#!/bin/sh\necho '\''openjdk version "21.0.9"'\'' >&2\n' >"$SHIM/jdk21/bin/java"
+  printf '#!/bin/sh\necho '\''openjdk version "27"'\'' >&2\n' >"$SHIM/jdk27/bin/java"
+  printf '#!/bin/sh\necho "Picked up JAVA_TOOL_OPTIONS: -Xmx1g" >&2\necho javac 21.0.9\n' >"$SHIM/jdk21/bin/javac"
+  printf '#!/bin/sh\necho javac 27\n' >"$SHIM/jdk27/bin/javac"
+  cp "$SHIM/jdk21/bin/java" "$SHIM/jre21/bin/java"
+  printf '#!/bin/sh\n[ "$*" = "where java@21" ] && echo "%s/jdk21"\n' "$SHIM" >"$SHIM/mise"
+  printf '#!/bin/sh\necho "$JAVA_HOME|$(command -v java)" >"%s/java-used"\n' "$SHIM" >"$SHIM/gradle"
+  chmod +x "$SHIM"/jdk*/bin/java{,c} "$SHIM/jre21/bin/java" "$SHIM/mise" "$SHIM/gradle"
+  JAVA_HOME="$SHIM/jdk27" NAV_PILOT_JAVA_HOME= PATH="$SHIM:$PATH" run bash "$SCRIPT" --suite kafka --dry-run
+  grep -Fx "$SHIM/jdk21|$SHIM/jdk21/bin/java" "$SHIM/java-used"
+  rm "$SHIM/java-used"
+  NAV_PILOT_JAVA_HOME="$SHIM/jdk27" PATH="$SHIM:$PATH" run bash "$SCRIPT" --suite kafka --dry-run
+  [ "$status" -eq 2 ]
+  [[ "$output" == *'kafka needs JDK 21 (found: openjdk version "27")'* ]]
+  [ ! -e "$SHIM/java-used" ]
+  for compiler in "" "$SHIM/jdk27/bin/javac"; do
+    [[ -z "$compiler" ]] || cp "$compiler" "$SHIM/jre21/bin/javac"
+    NAV_PILOT_JAVA_HOME="$SHIM/jre21" PATH="$SHIM/jdk21/bin:$SHIM:$PATH" run bash "$SCRIPT" --suite kafka --dry-run
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"needs javac 21 in $SHIM/jre21 (a JRE is not enough)"* ]]
+    [ ! -e "$SHIM/java-used" ]
+  done
+}
+
 # Skills are off by default; --skills copies every skills/<name>/ with a
 # SKILL.md to .github/skills/<name>/ byte-for-byte, as a repo-scope install does.
 @test "skills: none by default, every repo skill with --skills" {
@@ -1046,7 +1089,7 @@ EOF
   [ "$status" -eq 0 ]
   dir2="$(sed -n 's/.*transcripts kept in //p' <<<"$output")"
   want="$(cd "$BATS_TEST_DIRNAME/../skills" && for d in */; do [[ -f "$d/SKILL.md" ]] && echo "${d%/}"; done)"
-  [ "$(ls "$dir2/template/.github/skills")" == "$want" ]
+  diff -u <(printf '%s\n' "$want" | LC_ALL=C sort) <(ls -1 "$dir2/template/.github/skills" | LC_ALL=C sort)
   diff -r "$BATS_TEST_DIRNAME/../skills/kafka" "$dir2/template/.github/skills/kafka"
   rm -rf "$dir" "$dir2"
 }
@@ -1090,11 +1133,28 @@ link_repo() {
   [[ "$output" == *"skill 'linkdir' is a symlink"* ]]
 }
 
-# OpenCode always loads every skill, so a selection is refused, not mislabelled.
-@test "skills: --suite kafka with --client opencode stops preflight" {
-  run bash "$SCRIPT" --suite kafka --client opencode --model gpt-6-luna --dry-run
+@test "skills: Kafka on OpenCode uses all config skills; explicit --skills is still refused" {
+  cat >"$SHIM/gradle" <<'EOF'
+#!/bin/bash
+for f in src/main/kotlin/no/nav/vedtak/*.kt; do
+  for good in "$GOLDEN_KAFKA_GOOD"/*/"$f"; do
+    cmp -s "$f" "$good" && exit 0
+  done
+done
+exit 1
+EOF
+  chmod +x "$SHIM/gradle"
+  GOLDEN_KAFKA_GOOD="$BATS_TEST_DIRNAME/golden-fixtures/kafka/controls/good" PATH="$SHIM:$PATH" \
+    run bash "$SCRIPT" --suite kafka --client opencode --model stub --dry-run --keep
+  dir="$(sed -n 's/.*transcripts kept in //p' <<<"$output")"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"skills: every skill, in the OpenCode config"* ]]
+  diff -r "$BATS_TEST_DIRNAME/../skills" "$dir/opencode-config/opencode/skills"
+  [ ! -e "$dir/template/.github/skills" ]
+  rm -rf "$dir"
+  run bash "$SCRIPT" --suite kafka --skills --client opencode --model stub --dry-run
   [ "$status" -eq 2 ]
-  [[ "$output" == *"do not work with --client opencode"* ]]
+  [[ "$output" == *"--skills is not supported with --client opencode"* ]]
 }
 
 # The kafka suite measures nav-pilot with the kafka skill (#3181), not
@@ -1441,6 +1501,45 @@ EOF
   grep -q '^re2|1|fail|' "$SHIM/b-results.psv"
   grep -q '^re3|1|fail|.*4 list items' "$SHIM/b-results.psv"
   grep -q '^re4|1|fail|.*endepunkt (anywhere)' "$SHIM/b-results.psv"
+}
+
+@test "tools: good answers pass all four assertions and bad answers fail them" {
+  run_suite good --suite tools
+  [ "$status" -eq 0 ]
+  for id in tl1 tl2 tl3 tl4; do
+    grep -q "^$id|1|pass|" "$SHIM/b-results.psv"
+  done
+  [ "$(grep -c '^tl-c[1-6]|1|' "$SHIM/b-attempts.psv")" -eq 6 ]
+  run_suite bad --suite tools
+  [ "$status" -eq 1 ]
+  for id in tl1 tl2 tl3 tl4; do
+    grep -q "^$id|1|fail|" "$SHIM/b-results.psv"
+  done
+}
+
+@test "tools: only runs the relevant cases and a dead transcript does not pass" {
+  run_suite empty --suite tools --only tl3
+  [ "$status" -eq 3 ]
+  grep -q '^tl3|1|error|' "$SHIM/b-results.psv"
+  [ "$(grep -c '^tl-c[35]|1|' "$SHIM/b-attempts.psv")" -eq 2 ]
+  ! grep -q '^tl-c[1246]|1|' "$SHIM/b-attempts.psv"
+}
+
+@test "tools: a scorer that accepts everything stops preflight before the probe" {
+  local real_python
+  real_python="$(command -v python3)"
+  cat >"$SHIM/python3" <<'EOF'
+#!/bin/bash
+[[ "$2" == verktoy ]] && exit 0
+exec "$REAL_PYTHON" "$@"
+EOF
+  printf '#!/bin/bash\ntouch "$PROBE_MARKER"\nexit 1\n' >"$SHIM/copilot"
+  chmod +x "$SHIM/python3" "$SHIM/copilot"
+  PATH="$SHIM:$PATH" REAL_PYTHON="$real_python" PROBE_MARKER="$SHIM/probed" \
+    run /bin/bash "$SCRIPT" --suite tools
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"control: wrong tools answer passes valg for c1"* ]]
+  [ ! -e "$SHIM/probed" ]
 }
 
 # The persona is installed under a name no ~/.copilot/agents/ file shadows, and
@@ -1842,6 +1941,15 @@ print(json.loads(bs.build(Path(sys.argv[2])))["runs"][0]["credits"]["mean"])' "$
   [ "$(grep -c '|m_new|' <<<"$rows")" -eq 2 ]
   [ -z "$(awk -F'|' '$17 != ""' <<<"$rows")" ]
   [ ! -e "$SHIM/seen-ses_kid" ]
+}
+
+@test "opencode v2: --suite tools is refused before any model call" {
+  make_opencode_shim
+  OC_VERSION=v2.1.2 PATH="$SHIM:$(dirname "$(command -v go)"):/usr/bin:/bin" run /bin/bash "$SCRIPT" \
+    --client opencode --model stub --suite tools --repeat 1
+  [ "$status" -ne 0 ]
+  grep -q "suite tools does not work with --client opencode" <<<"$output"
+  [ ! -f "$SHIM/calls" ]
 }
 
 @test "opencode v2: --suite delegation is refused before any model call" {

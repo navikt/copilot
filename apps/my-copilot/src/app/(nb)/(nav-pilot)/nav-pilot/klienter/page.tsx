@@ -1,4 +1,4 @@
-import { BodyLong, BodyShort, Box, Tag, VStack } from "@navikt/ds-react";
+import { BodyLong, BodyShort, Box, ReadMore, Tag, VStack } from "@navikt/ds-react";
 import type { Metadata } from "next";
 import NextLink from "next/link";
 import type { ReactNode } from "react";
@@ -17,6 +17,7 @@ export const metadata: Metadata = {
 };
 
 const TOC: TocItem[] = [
+  { id: "velg-klient", label: "Velg klient og kjøremiljø" },
   { id: "stotte-klienter", label: "Klientene" },
   { id: "paritet", label: "Hva hver klient kan" },
   { id: "innstillinger", label: "Innstillinger per klient" },
@@ -31,8 +32,7 @@ const TOC: TocItem[] = [
 
 const GH = "https://github.com/navikt/copilot";
 const HOOKS_DOC = `${GH}/blob/main/cli/nav-pilot/docs/opencode-hooks.md`;
-// OpenCode1TestedRange and OpenCode2TestedRange in cli/nav-pilot/internal/provider/opencode_policy.go
-const OPENCODE_RANGE = ">=1.18.20,<1.19";
+// OpenCode2TestedRange in cli/nav-pilot/internal/provider/opencode_policy.go
 const OPENCODE2_RANGE = ">=2.0.24,<2.2";
 const c = (s: string) => <code className={code}>{s}</code>;
 
@@ -77,7 +77,7 @@ const PARITY: { what: ReactNode; copilot: string; opencode: string; pi: string; 
     copilot: "Ja",
     opencode: "Ja",
     pi: "Nei",
-    note: "I opencode 2 spør nav-pilot før gates fra repoet kjører, i samme spørsmål som repoets plugins (nav-pilot plugins). I opencode 1 kjører de uten spørsmål.",
+    note: "I OpenCode ber nav-pilot om godkjenning for repoets gates og plugins samtidig. Se nav-pilot plugins.",
   },
   {
     what: <>{c("tools:")} i agentene</>,
@@ -100,8 +100,8 @@ const PARITY: { what: ReactNode; copilot: string; opencode: string; pi: string; 
     pi: "Nei",
     note: (
       <>
-        opencode {c(OPENCODE_RANGE)} og {c(OPENCODE2_RANGE)}. Utenfor dette advarer nav-pilot ved oppstart og i{" "}
-        {c("nav-pilot doctor")}.
+        opencode {c(OPENCODE2_RANGE)}. Utenfor dette advarer nav-pilot ved oppstart og i {c("nav-pilot doctor")}.
+        opencode 1 starter ikke.
       </>
     ),
   },
@@ -112,7 +112,7 @@ const PARITY: { what: ReactNode; copilot: string; opencode: string; pi: string; 
     copilot: "Nei",
     opencode: "Ja",
     pi: "Nei",
-    note: "Copilot CLI kjører en sesjon helt lokalt eller helt i skyen, aldri blandet.",
+    note: "Copilot CLI bruker enten en lokal modell eller en skymodell for hele sesjonen.",
   },
   {
     what: "Delegeringssperre",
@@ -225,6 +225,111 @@ export default function Klienter() {
       wide
     >
       <Section>
+        <LinkableHeading id="velg-klient" size="medium" level="2">
+          Velg klient og kjøremiljø
+        </LinkableHeading>
+        <BodyLong>
+          Skal du jobbe i terminalen i Nav, start Copilot CLI eller opencode med {c("nav-pilot")}. nav-pilot setter opp
+          og starter klienten. cplt begrenser tilgangen til filer, nettverk og innlogging på maskinen. Manuell sync
+          oppdaterer agentpakkefiler, men gir ikke oppsettet og sandkassen du får ved oppstart med nav-pilot.
+        </BodyLong>
+        <BodyLong>
+          I{" "}
+          <a href="https://docs.github.com/en/copilot/how-tos/github-copilot-app/agent-sessions" className={linkClass}>
+            Copilot-appen
+          </a>{" "}
+          kjører «This computer» verktøyene på maskinen din. Appen har sin egen lokale sandkasse fra GitHub. I en{" "}
+          <a
+            href="https://docs.github.com/en/copilot/concepts/security-governance-and-network-settings/about-cloud-sandboxes"
+            className={linkClass}
+          >
+            cloud session
+          </a>{" "}
+          kjører hele sesjonen hos GitHub, uten tilgang til lokale filer. At verktøyene kjører lokalt, betyr ikke at
+          modellen gjør det.
+        </BodyLong>
+        <ReadMore header="Modeller, språkservere, GitHub og kostnader" size="small">
+          <VStack gap="space-8">
+            <BodyLong>
+              Med{" "}
+              <NextLink href="/nav-pilot/lokal" className={linkClass}>
+                lokal modell i nav-pilot
+              </NextLink>{" "}
+              bruker Copilot CLI den lokale modellen for hele sesjonen. I opencode kan en skymodell også delegere
+              enkelte oppgaver til en lokal modell. GitHub dokumenterer{" "}
+              <a
+                href="https://docs.github.com/en/copilot/how-tos/github-copilot-app/add-llm-models"
+                className={linkClass}
+              >
+                lokale modellvalg i Copilot-appen
+              </a>{" "}
+              som en forhåndsversjon.
+            </BodyLong>
+            <BodyLong>
+              <a href="https://docs.github.com/en/copilot/concepts/customizations/lsp-servers" className={linkClass}>
+                Copilot CLI kan bruke språkservere (LSP)
+              </a>{" "}
+              når de er satt opp.{" "}
+              <a href="https://opencode.ai/docs/migrate-v1/" className={linkClass}>
+                opencode 2 kjører ikke språkservere
+              </a>
+              .
+            </BodyLong>
+            <BodyLong>
+              <a href="https://docs.github.com/en/copilot/concepts/copilot-surfaces/copilot-cli" className={linkClass}>
+                Copilot CLI
+              </a>{" "}
+              har GitHub-integrasjon for saker og pull requests. Med nav-pilot kan opencode bruke Copilot-abonnementet
+              til modellkall og{" "}
+              <NextLink href="/nav-pilot/guider/mcp-gjennom-cplt" className={linkClass}>
+                GitHub MCP gjennom cplt
+              </NextLink>{" "}
+              til å jobbe med GitHub.
+            </BodyLong>
+            <BodyLong>
+              Copilot-modellbruk belastes i AI Credits. Du bruker ingen GitHub AI Credits når du kjører{" "}
+              <a
+                href="https://docs.github.com/en/copilot/how-tos/github-copilot-app/add-llm-models"
+                className={linkClass}
+              >
+                en lokal modell i Copilot-appen
+              </a>
+              . Regnekraft og minne i{" "}
+              <a
+                href="https://docs.github.com/en/billing/concepts/product-billing/cloud-and-local-sandboxes"
+                className={linkClass}
+              >
+                skysandkassen
+              </a>{" "}
+              går først av kvoten som er inkludert i abonnementet. GitHub fakturerer for bruk utover kvoten. Tilgang til{" "}
+              <a
+                href="https://docs.github.com/en/copilot/concepts/copilot-surfaces/github-copilot-app"
+                className={linkClass}
+              >
+                appen
+              </a>{" "}
+              og skysesjoner styres av hver sin GitHub-policy. Se{" "}
+              <NextLink href="/retningslinjer" className={linkClass}>
+                Navs retningslinjer
+              </NextLink>{" "}
+              og{" "}
+              <NextLink href="/priser" className={linkClass}>
+                priser og modeller
+              </NextLink>
+              .
+            </BodyLong>
+            <BodyLong>
+              Trenger du Docker lokalt, se{" "}
+              <NextLink href="/nav-pilot/guider/cplt-gradle#testcontainers" className={linkClass}>
+                midlertidig Docker-tilgang gjennom cplt
+              </NextLink>
+              .
+            </BodyLong>
+          </VStack>
+        </ReadMore>
+      </Section>
+
+      <Section>
         <LinkableHeading id="stotte-klienter" size="medium" level="2">
           Klientene
         </LinkableHeading>
@@ -330,7 +435,7 @@ export default function Klienter() {
         <Box background="warning-soft" borderRadius="8" padding="space-16">
           <BodyShort>
             Uten nav-pilots hooks er det verken loop guard (stopper agenten når den gjentar seg) eller maskering. Det
-            gjelder alltid pi, og opencode 1 med {c("--pure")} og opencode uten nav-pilot. Se{" "}
+            gjelder alltid pi og opencode uten nav-pilot. Se{" "}
             <a href="#kjente-hull" className={linkClass}>
               Kjente mangler i opencode
             </a>
@@ -384,10 +489,7 @@ export default function Klienter() {
             Servere i opencode-konfigen din som ikke står i registeret, slås av for sesjonen. En ekstern server må ha
             samme URL som i registeret, en lokal må starte en pakke registeret lister.
           </li>
-          <li>
-            Kobler du til en avslått server med {c("/mcp")} i sesjonen, avviser hooks-pluginen verktøyene dens. Med{" "}
-            {c("--pure")} i opencode 1 kjører ingen hooks, så da virker ikke dette.
-          </li>
+          <li>Kobler du til en avslått server med {c("/mcp")} i sesjonen, avviser hooks-pluginen verktøyene dens.</li>
           <li>Konfigen din endres ikke, og opencode du starter uten nav-pilot, berøres ikke.</li>
           <li>Mangler {c("gh")}, eller svarer ikke GitHub, slår nav-pilot ingenting av. Du får en advarsel.</li>
         </Bullets>
@@ -425,12 +527,16 @@ export default function Klienter() {
           Få en server inn i registeret
         </LinkableHeading>
         <BodyLong>
-          Legg den til i {c("apps/mcp-registry/allowlist.json")} i navikt/copilot og lag en pull request. Den må gjennom
-          en sikkerhetsgjennomgang. Hvordan du skriver oppføringen, står i{" "}
+          Kjører serveren bak fleet-gateway, fyller du ut registerfeltene når du registrerer eller endrer den i{" "}
+          <NextLink href="/fleet" className={linkClass}>
+            Fleet
+          </NextLink>
+          . Team copilot gjør en sikkerhetsgjennomgang før de godkjenner oppføringen. Godkjente oppføringer vises i
+          MCP-registeret. Se{" "}
           <a href={`${GH}/blob/main/apps/mcp-registry/README.md#adding-servers`} className={linkClass}>
             README for MCP-registeret
-          </a>
-          .
+          </a>{" "}
+          for hvilke felt du skal fylle ut.
         </BodyLong>
       </Section>
 
@@ -469,15 +575,16 @@ export default function Klienter() {
             {c("nav-pilot export opencode")} skriver agentpakka til {c(".opencode/")} i repoet. Du trenger det ikke for
             å bruke opencode.
           </li>
-          <li>nav-pilot setter opp OpenTelemetry for opencode, med mindre du har slått av telemetri.</li>
+          <li>nav-pilot setter opp OpenTelemetry for opencode når telemetri er på i nav-pilot.</li>
         </Bullets>
         <LinkableHeading id="testet-versjon" size="small" level="3">
           Testet versjon
         </LinkableHeading>
         <BodyLong>
-          nav-pilot er testet mot opencode {c(OPENCODE_RANGE)} og {c(OPENCODE2_RANGE)}. Utenfor dette advarer nav-pilot
-          og starter likevel, men hooks og delegeringssperre er ikke testet. {c("nav-pilot doctor")} viser versjonen
-          din. opencode 3 starter ikke før vi har testet den.
+          nav-pilot er testet mot opencode {c(OPENCODE2_RANGE)}. Utenfor dette advarer nav-pilot og starter likevel, men
+          hooks og delegeringssperre er ikke testet. {c("nav-pilot doctor")} viser versjonen din. opencode 1 er ikke
+          lenger støttet og starter ikke. Da viser nav-pilot kommandoen som oppgraderer til opencode 2. opencode 3
+          starter ikke før vi har testet den.
         </BodyLong>
         <BodyLong>opencode 2 krever:</BodyLong>
         <Bullets>
@@ -495,8 +602,8 @@ export default function Klienter() {
           Fra opencode 1 til 2
         </LinkableHeading>
         <BodyLong>
-          nav-pilot støtter ikke opencode 1 fra 6. desember 2026. Oppdateringen opencode 1 selv tilbyr, holder deg på
-          opencode 1. Oppgrader slik, etter hvordan du installerte opencode:
+          nav-pilot sluttet å støtte OpenCode 1 den 3. desember 2026. Oppdateringen OpenCode 1 selv tilbyr, holder deg
+          på versjon 1. Bruk kommandoen som passer for måten du installerte OpenCode på:
         </BodyLong>
         <Bullets>
           <li>Homebrew: {c("brew uninstall opencode && brew install anomalyco/tap/opencode-v2")}</li>
@@ -598,7 +705,6 @@ export default function Klienter() {
         </LinkableHeading>
         <BodyLong>Hookene kjører som en plugin nav-pilot legger inn ved oppstart. Dette dekker de ikke:</BodyLong>
         <Bullets>
-          <li>{c("--pure")}: opencode laster ingen plugins, så ingen hooks kjører. nav-pilot sier fra ved oppstart.</li>
           <li>Vedlegg som bilder og PDF-er går til modellen uten maskering. Maskeringen virker på tekst.</li>
           <li>
             Sjekken mot MCP-registeret dekker ikke servere du legger til midt i sesjonen, konfig fra{" "}

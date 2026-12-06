@@ -395,6 +395,13 @@ func modelAdvice(model, client string, localModelSet, atLaunch bool) (problem, a
 	if err := validateModelForClient(model, client); err != nil {
 		return err.Error(), ""
 	}
+	if replacement := domain.ReplaceRetiredCopilotModel(model); replacement != model {
+		if !atLaunch {
+			id := strings.TrimPrefix(replacement, domain.OpenCodeProviderPrefix)
+			return "", fmt.Sprintf("model %q is retired. Use %s.", model, bold("nav-pilot config set model "+id))
+		}
+		model = replacement
+	}
 	// model naming a local id is legal and means "run the session locally".
 	// It is also the mistake people make when they meant to pick which model
 	// the worker loads, so it is said out loud rather than guessed at — but
@@ -505,7 +512,7 @@ func loadConfigForLaunch(cli CLIOverrides) (ResolvedConfig, error) {
 		launchClientMajor(resolved.Client),
 		sandbox, cpltVersion,
 		resolved.Mode,
-		configModelLabel(resolved.Model),
+		configModelLabel(domain.ReplaceRetiredCopilotModel(resolved.Model)),
 		resolved.ReasoningEffort,
 		resolved.ContextTier,
 		resolved.OtelLogLevel,
@@ -518,12 +525,10 @@ func loadConfigForLaunch(cli CLIOverrides) (ResolvedConfig, error) {
 // openCodeMajor is a variable so tests can fake the installed opencode.
 var openCodeMajor = providerpkg.OpenCodeMajor
 
-// launchClientMajor is the launched client's major version for the config
-// gauge, "" when not measured. Only opencode, for its 1-to-2 migration (#1907).
-// The probe is the cached one the launch runs anyway, and it is skipped when
-// telemetry is off.
+// launchClientMajor records the installed OpenCode major before the launch
+// check can refuse it. It returns "" for other clients or when telemetry is off.
 func launchClientMajor(client string) string {
-	if client != "opencode" || !telemetrypkg.TelemetryEnabled() {
+	if client != "opencode" || !telemetryEnabled() {
 		return ""
 	}
 	return strconv.Itoa(openCodeMajor())
@@ -537,7 +542,7 @@ var knownCpltVersion = providerpkg.KnownVersion
 // No probe runs for it beyond FindCopilotCLI's own, which the launch runs
 // anyway, and none at all when telemetry is off.
 func launchSandbox() (sandbox, cpltVersion string) {
-	if !telemetrypkg.TelemetryEnabled() {
+	if !telemetryEnabled() {
 		return "", ""
 	}
 	p, name := findCopilotCLI()

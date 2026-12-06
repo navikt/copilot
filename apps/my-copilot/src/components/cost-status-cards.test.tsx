@@ -30,19 +30,25 @@ const base: CostForecast = {
 };
 
 describe("CostStatusCardsView", () => {
-  it("shows to date, both forecasts, budget use and run-out date", () => {
+  it("shows to date, the trend fallback, budget use and run-out date", () => {
     render(<CostStatusCardsView data={base} />);
-    expect(screen.getByText(/Nav samlet: 500 USD \(400 USD–600 USD\)/)).toBeInTheDocument();
-    expect(screen.getByText(/Hver person: 550 USD/)).toBeInTheDocument();
+    expect(screen.getByText("500 USD (400 USD–600 USD)")).toBeInTheDocument();
+    expect(screen.getByText("Anslag (trend).")).toBeInTheDocument();
     expect(screen.getByText(/Brukt: 250 USD \(25 %\)/)).toBeInTheDocument();
     expect(screen.getByText(/Blir brukt opp rundt/)).toBeInTheDocument();
     expect(screen.queryByText("Månedsinnsikt")).not.toBeInTheDocument();
   });
 
-  it("hides the per-person model until its backtest error is within the limit", () => {
-    const off = { ...model("per_user", 550), backtest_error_pct: 16 };
-    render(<CostStatusCardsView data={{ ...base, models: [model("trend", 500), off] }} />);
-    expect(screen.queryByText(/Hver person/)).not.toBeInTheDocument();
+  it("shows the capped headline even when its backtest error is high and only trend is over budget", () => {
+    const capped = { ...model("per_user", 300), backtest_error_pct: 16 };
+    render(
+      <CostStatusCardsView
+        data={{ ...base, headline_model: "per_user", models: [model("trend", 1200, true), capped] }}
+      />
+    );
+    expect(screen.getByText("300 USD (200 USD–400 USD)")).toBeInTheDocument();
+    expect(screen.getByText("Anslag (per bruker, med grenser).")).toBeInTheDocument();
+    expect(screen.queryByText(/Forventet faktura er over budsjettet/)).not.toBeInTheDocument();
   });
 
   it("says so when no budget is set", () => {

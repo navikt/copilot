@@ -6,9 +6,22 @@ import { useState, type ReactNode } from "react";
 import { Alert, BodyShort, Box, Button, Heading, HStack, List, Tag, TextField, VStack } from "@navikt/ds-react";
 import { ListItem } from "@navikt/ds-react/List";
 import type { MCPServer, MCPServerSpec, TeamApp } from "@/lib/fleet-control";
-import { fromSpec, specChanges, toSpec, validateStep, type WizardState } from "@/lib/fleet-wizard";
-import { APPROVER } from "@/lib/fleet-approval";
-import { AddressField, AppField, DataFields, ToolsFields } from "./server-fields";
+import {
+  fromSpec,
+  isRegistryOnly,
+  formEntry,
+  mergeHeld,
+  specChanges,
+  toRegistryOnlySpec,
+  toSpec,
+  validateRegistryOnly,
+  validateStep,
+  type WizardState,
+} from "@/lib/fleet-wizard";
+import { hasCondition } from "@/lib/fleet-names";
+import { APPROVER, approvalRule } from "@/lib/fleet-approval";
+import { ENV_LABEL } from "./fleet-status";
+import { AddressField, AppField, DataFields, RegistryFields, ToolsFields } from "./server-fields";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -23,6 +36,34 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+const V1_ERRORS: Record<string, string> = {
+  stale_precondition: "Noen andre har endret serveren. Last inn siden på nytt og gjør endringen igjen.",
+  approval_expired: "Versjonen som ventet, har utløpt. Last inn siden på nytt og send inn på nytt.",
+  already_exists: "Serveren finnes allerede.",
+  registry_name_taken: "Navnet i registeret er tatt. Velg et annet navn.",
+  blocked: "Endringen er stoppet av en regel i Fleet. Be team copilot om hjelp.",
+  forbidden: "Du har ikke lov til å endre denne serveren. Bare eierteamet kan det.",
+  invalid_credentials: "Innloggingen er utløpt. Last inn siden på nytt og logg inn.",
+  invalid_spec: "Fleet avviste innholdet. Sjekk feltene og prøv igjen.",
+  request_too_large: "Endringen er for stor. Korte ned teksten og prøv igjen.",
+  rate_limited: "Det er for mange endringer akkurat nå. Prøv igjen om litt.",
+  not_found: "Serveren finnes ikke i dette miljøet, eller du har ikke tilgang.",
+  write_outcome_unknown:
+    "Vi vet ikke om endringen ble lagret. Last inn siden på nytt og sjekk serveren før du prøver igjen.",
+};
+// The codes Fleet answers with when the write did not happen; any other 5xx may come from a proxy.
+const KNOWN = new Set([...Object.keys(V1_ERRORS), "dependency_unavailable"]);
+const V1_FALLBACK = "Vi får ikke kontakt med Fleet akkurat nå. Prøv igjen om litt.";
+
+const HELD_REGISTRY_FIELDS = ["title", "websiteUrl", "repository", "tags"] as const;
+const clearsHeldRegistry = (held: MCPServerSpec["registry"], next: MCPServerSpec["registry"]) =>
+  !!held &&
+  (!next ||
+    HELD_REGISTRY_FIELDS.some((k) => {
+      const had = held[k];
+      return (Array.isArray(had) ? had.length > 0 : !!had) && !next[k];
+    }));
+
 /**
  * The edit page (#3118): the wizard's fields on one page, then what changes against the published version and
  * whether team copilot must approve it. published undefined: nothing is published, so everything waits.
@@ -33,7 +74,12 @@ export function EditServer({
   apps,
   requireRos,
   discoveryEnabled,
+  environment,
+  precondition,
 }: {
+  /** With environment and precondition (strings only, never a function: the page is a server component) the edit goes through /api/fleet/v1. */
+  environment?: string;
+  precondition?: string;
   server: MCPServer;
   published?: MCPServerSpec;
   apps: TeamApp[] | null;
@@ -43,23 +89,47 @@ export function EditServer({
   const router = useRouter();
   const { namespace, name } = server.metadata;
   const href = `/fleet/mcp-servere/${namespace}/${name}`;
-  const [s, setS] = useState<WizardState>(() => fromSpec(namespace, name, server.status.pending?.spec ?? server.spec));
+  const held = server.status.pending?.spec ?? server.spec;
+  const registryOnly = isRegistryOnly(held);
+  const requireRemotes = registryOnly && !!held?.registry?.remotes?.length;
+  const [s, setS] = useState<WizardState>(() => fromSpec(namespace, name, held));
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [submit, setSubmit] = useState<{ busy?: boolean; error?: string; detail?: string }>({});
+  const [submit, setSubmit] = useState<{ busy?: boolean; error?: string; detail?: string; unknown?: boolean }>({});
+  // Dev publishes every version at once, except for a revoked server (as in fleet-control); prod asks team copilot.
+  const immediate = environment === "dev-gcp" && !hasCondition(server, "Revoked");
   const set = (patch: Partial<WizardState>) => {
     setS((p) => ({ ...p, ...patch }));
     setErrors((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !(k in patch))));
   };
   const fields = { s, set, errors };
-  const changes = specChanges(published, toSpec(s));
-  const approval = changes.some((c) => c.approval);
+  const spec = registryOnly ? toRegistryOnlySpec(s) : toSpec(s);
+  const changes = specChanges(
+    published,
+    registryOnly
+      ? {
+          ...spec,
+          rosRef: held?.rosRef,
+          registry: spec.registry && mergeHeld(held?.registry, formEntry(spec.registry, held?.registry), true),
+        }
+      : spec
+  );
+  const approval = !immediate && changes.some((c) => c.approval);
 
   async function send() {
-    const e = Object.assign({}, ...[2, 3, 4, 5].map((n) => validateStep(n, s, { requireRos })));
+    const e = registryOnly
+      ? validateRegistryOnly(s, requireRemotes)
+      : Object.assign({}, ...[2, 3, 4, 5].map((n) => validateStep(n, s, { requireRos })));
     setErrors(e);
     if (Object.keys(e).length) return setSubmit({ error: "Rett feltene som er merket, og prøv igjen." });
+    // The shared service lays the submitted entry over the held one, so it cannot clear a field or remove the entry.
+    if (environment !== undefined && clearsHeldRegistry(held?.registry, spec.registry)) {
+      return setSubmit({
+        error: "Registeroppføringen og feltene i den kan ikke tømmes her ennå. Behold dem, eller be team copilot.",
+      });
+    }
     setSubmit({ busy: true });
     try {
+      if (environment !== undefined) return await sendV1();
       const res = await fetch("/api/fleet", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -68,7 +138,8 @@ export function EditServer({
           namespace,
           name,
           resourceVersion: server.metadata.resourceVersion ?? "",
-          spec: toSpec(s),
+          // null removes the entry; leaving registry out would keep the one fleet-control holds.
+          spec: { ...spec, registry: spec.registry ?? null },
         }),
       });
       const out = (await res.json().catch(() => ({}))) as {
@@ -89,36 +160,103 @@ export function EditServer({
     }
   }
 
+  async function sendV1() {
+    // A success is a Fleet answer for this very server in this environment, nothing less.
+    const wrote = (out: { items?: unknown[] } | null) => {
+      const item = out?.items?.[0] as
+        { environment?: string; data?: { environment?: string; team?: string; name?: string } } | undefined;
+      return (
+        out?.items?.length === 1 &&
+        item?.environment === environment &&
+        item?.data?.environment === environment &&
+        item?.data?.team === namespace &&
+        item?.data?.name === name
+      );
+    };
+    const lost = () => setSubmit({ error: V1_ERRORS.write_outcome_unknown, unknown: true });
+    let res: Response;
+    try {
+      res = await fetch(`/api/fleet/v1/mcpservers/${namespace}/${name}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
+        // The service keeps the registry entry the controller holds when it is left out.
+        body: JSON.stringify({
+          environment,
+          precondition,
+          spec: { ...spec, ...(registryOnly && { rosRef: held?.rosRef }), registry: spec.registry ?? undefined },
+        }),
+      });
+    } catch {
+      return lost();
+    }
+    const out = (await res.json().catch(() => null)) as { items?: unknown[]; error?: { code?: string } } | null;
+    // Only a Fleet answer that says what was written is a success; anything else may have been written.
+    if (res.ok && wrote(out)) {
+      router.push(`/fleet/mcp-servere/${namespace}/${name}?sendt=1&miljo=${environment}`);
+      router.refresh();
+      return;
+    }
+    const code = out?.error?.code ?? "";
+    // No Fleet error code on a 5xx (a proxy timeout, say) leaves the outcome open.
+    if (res.ok || code === "write_outcome_unknown" || (!KNOWN.has(code) && res.status >= 500)) return lost();
+    setSubmit({ error: V1_ERRORS[code] ?? V1_FALLBACK });
+  }
+
   return (
     <VStack gap="space-24" className="max-w-3xl">
       <Section title="Team og navn">
-        <BodyShort>
-          Team og navn kan ikke endres, fordi de er en del av adressen{" "}
-          <code>
-            /mcp/{namespace}/{name}
-          </code>
-          .
-        </BodyShort>
+        {environment !== undefined && (
+          <BodyShort>
+            Du endrer serveren i <strong>{ENV_LABEL[environment] ?? environment}</strong>. Endringen gjelder bare det
+            miljøet.
+          </BodyShort>
+        )}
+        {registryOnly ? (
+          <BodyShort>
+            Denne MCP-serveren har ingen rute i fleet-gateway. Her kan du endre datakategori, beskrivelse og oppføringen
+            i MCP-registeret.
+          </BodyShort>
+        ) : (
+          <BodyShort>
+            Team og navn kan ikke endres, fordi de er en del av adressen{" "}
+            <code>
+              /mcp/{namespace}/{name}
+            </code>
+            .
+          </BodyShort>
+        )}
         <HStack gap="space-16">
           <TextField label="Team" value={namespace} readOnly />
           <TextField label="Navn" value={name} readOnly />
         </HStack>
       </Section>
-      <Section title="App og adresse">
-        <AppField {...fields} apps={apps} />
-        <AddressField
-          {...fields}
-          discoveryEnabled={discoveryEnabled}
-          onManual={() => document.getElementById("verktoy")?.scrollIntoView()}
-        />
-      </Section>
-      <div id="verktoy">
-        <Section title="Verktøy og risiko">
-          <ToolsFields {...fields} requireRos={requireRos} />
-        </Section>
-      </div>
+      {!registryOnly && (
+        <>
+          <Section title="App og adresse">
+            <AppField {...fields} apps={apps} />
+            <AddressField
+              {...fields}
+              discoveryEnabled={discoveryEnabled}
+              onManual={() => document.getElementById("verktoy")?.scrollIntoView()}
+            />
+          </Section>
+          <div id="verktoy">
+            <Section title="Verktøy og risiko">
+              <ToolsFields {...fields} requireRos={requireRos} />
+            </Section>
+          </div>
+        </>
+      )}
       <Section title="Data og beskrivelse">
         <DataFields {...fields} />
+      </Section>
+      <Section title="Registeret">
+        <RegistryFields
+          {...fields}
+          requireRos={requireRos}
+          registryOnly={registryOnly}
+          requireRemotes={requireRemotes}
+        />
       </Section>
       <Section title="Hva endres">
         {changes.length === 0 ? (
@@ -131,16 +269,18 @@ export function EditServer({
                   <HStack gap="space-8" align="center">
                     <span>{c.text}</span>
                     <Tag size="xsmall" variant={c.approval ? "warning" : "neutral"}>
-                      {c.approval ? `Må godkjennes av ${APPROVER}` : "Publiseres med en gang"}
+                      {c.approval && !immediate ? `Må godkjennes av ${APPROVER}` : "Publiseres med en gang"}
                     </Tag>
                   </HStack>
                 </ListItem>
               ))}
             </List>
             <Alert variant="info" size="small">
-              {approval
-                ? `Endringen må godkjennes av ${APPROVER}. Til da gjelder versjonen som er publisert nå.`
-                : "Endringen gir ikke mer tilgang og publiseres med en gang."}
+              {immediate
+                ? approvalRule("dev-gcp")
+                : approval
+                  ? `Endringen må godkjennes av ${APPROVER}. Til da gjelder versjonen som er publisert nå.`
+                  : "Endringen gir ikke mer tilgang og publiseres med en gang."}
             </Alert>
           </>
         )}
@@ -156,8 +296,13 @@ export function EditServer({
             </VStack>
           </Alert>
         )}
+        {submit.unknown && (
+          <Button type="button" variant="secondary" onClick={() => window.location.reload()}>
+            Last inn siden og sjekk serveren
+          </Button>
+        )}
         <HStack gap="space-16" justify="space-between">
-          <Button type="button" onClick={send} loading={submit.busy} disabled={changes.length === 0}>
+          <Button type="button" onClick={send} loading={submit.busy} disabled={changes.length === 0 || submit.unknown}>
             {approval ? "Send til godkjenning" : "Publiser endringen"}
           </Button>
           <Button as={NextLink} href={href} variant="tertiary">

@@ -1944,6 +1944,7 @@ func TestCopilotEnv_NoInstructions(t *testing.T) {
 	// developer's own DO_NOT_TRACK setting rather than the code.
 	t.Setenv("DO_NOT_TRACK", "")
 	t.Setenv("NAV_PILOT_TELEMETRY_ENABLED", "")
+	enableDevTelemetry(t)
 	env := copilotEnv("none")
 	if env == nil {
 		t.Fatal("expected non-nil env from copilotEnv")

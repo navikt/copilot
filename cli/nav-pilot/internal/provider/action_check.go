@@ -1,8 +1,10 @@
 package provider
 
 import (
+	"fmt"
 	"net"
 	"net/url"
+	"os"
 
 	"github.com/navikt/copilot/cli/nav-pilot/internal/domain"
 	"github.com/navikt/copilot/cli/nav-pilot/internal/local"
@@ -34,13 +36,27 @@ func actionCheckServer(r domain.ResolvedConfig) (base, model string, endpoint bo
 		return base, model, true
 	}
 	if local.EnsureOwnServer() != nil {
+		printActionCheckNoServer()
 		return "", "", false
 	}
 	st, ok, err := local.LoadState()
 	if err != nil || !ok {
+		printActionCheckNoServer()
 		return "", "", false
 	}
 	return local.ServerURL(), st.Model, false
+}
+
+// printActionCheckNoServer says, once per machine, that the action check is on
+// but skips this session because no local server runs at launch: in
+// production every check came back skipped_no_server and nobody knew (#3229).
+func printActionCheckNoServer() {
+	if !IsTerminal(os.Stdin) || !FirstTime("action-check-no-server") {
+		return
+	}
+	fmt.Printf("%s The action check is on, but no local model server is running, so it skips every command this session.\n", domain.Dim("ℹ"))
+	fmt.Printf("  Start the server before nav-pilot: %s. Or turn the check off: %s\n\n",
+		domain.Bold("nav-pilot alpha local start"), domain.Bold("nav-pilot config set hook_action_check off"))
 }
 
 // withActionCheckServer sets ActionCheckServerEnv for the session and returns

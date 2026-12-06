@@ -988,7 +988,7 @@ func getCachedValue[T any](c *CachedBigQueryClient, cacheKey string, loader func
 	var zero T
 	if cached, ok := c.cache.Get(cacheKey); ok {
 		if value, ok := cached.(T); ok {
-			slog.Debug("Cache hit", "key", cacheKey)
+			slog.Debug("Cache hit")
 			return value, nil
 		}
 	}
@@ -1108,15 +1108,6 @@ func (c *CachedBigQueryClient) GetMonthlyTrends(ctx context.Context, months int)
 	cacheKey := fmt.Sprintf("monthly_trends_%d", months)
 	return getCachedValue(c, cacheKey, func() ([]MonthlyTrend, error) {
 		return c.client.GetMonthlyTrends(ctx, months)
-	})
-}
-
-func (c *CachedBigQueryClient) GetMonthlyBillingUsage(ctx context.Context, months int) ([]MonthlyBillingUsage, error) {
-	ctx, cancel := withQueryTimeout(ctx)
-	defer cancel()
-	cacheKey := fmt.Sprintf("monthly_billing_usage_%d", months)
-	return getCachedValue(c, cacheKey, func() ([]MonthlyBillingUsage, error) {
-		return c.client.GetMonthlyBillingUsage(ctx, months)
 	})
 }
 

@@ -47,6 +47,7 @@ type usageResponse struct {
 	ChatEditRequests    int64        `json:"chat_edit_requests"`
 	ChatPlanRequests    int64        `json:"chat_plan_requests"`
 	ChatCustomRequests  int64        `json:"chat_custom_requests"`
+	ChatModeDataKnown   bool         `json:"chat_mode_data_known"`
 	CLITotalRequests    int64        `json:"cli_total_requests"`
 	CLIPrompts          int64        `json:"cli_prompts"`
 	CLISessions         int64        `json:"cli_sessions"`
@@ -151,18 +152,12 @@ func cmdUsage(jsonOutput bool, tmuxFormat bool) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
-	token, err := currentToken(ctx)
+	token, err := gatewayToken(ctx)
 	if err != nil {
-		if errors.Is(err, keyring.ErrNotFound) {
-			return fmt.Errorf("ikke logget inn: kjør 'nav-pilot auth login' først")
-		}
-		return fmt.Errorf("kunne ikke lese lagret token: %w", err)
-	}
-	if token.expired() {
-		return fmt.Errorf("innloggingen utløp %s: kjør 'nav-pilot auth login' for å logge inn på nytt", token.ExpiresAt.Format("2006-01-02 15:04"))
+		return err
 	}
 
-	usage, err := fetchUsage(ctx, copilotCLIURL(), token.AccessToken)
+	usage, err := fetchUsage(ctx, copilotCLIURL(), token)
 	if errors.Is(err, errUnreachableNB) {
 		return err
 	}
@@ -188,38 +183,63 @@ func cmdUsage(jsonOutput bool, tmuxFormat bool) error {
 	return nil
 }
 
-// fetchUsage calls GET {baseURL}/api/v1/usage with the developer's GitHub
-// token as a Bearer token, per the copilot-cli auth contract.
-func fetchUsage(ctx context.Context, baseURL, githubToken string) (*usageResponse, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(baseURL, "/")+"/api/v1/usage", nil)
+type gatewayLoginError string
+
+func (e gatewayLoginError) Error() string { return string(e) }
+
+func gatewayToken(ctx context.Context) (string, error) {
+	token, err := currentToken(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("building request: %w", err)
+		if errors.Is(err, keyring.ErrNotFound) {
+			return "", gatewayLoginError("ikke logget inn: kjør 'nav-pilot auth login' først")
+		}
+		return "", fmt.Errorf("kunne ikke lese lagret token: %w", err)
+	}
+	if token.expired() {
+		return "", gatewayLoginError(fmt.Sprintf("innloggingen utløp %s: kjør 'nav-pilot auth login' for å logge inn på nytt", token.ExpiresAt.Format("2006-01-02 15:04")))
+	}
+	return token.AccessToken, nil
+}
+
+func fetchUsage(ctx context.Context, baseURL, githubToken string) (*usageResponse, error) {
+	var usage usageResponse
+	if err := gatewayGET(ctx, baseURL, "/api/v1/usage", githubToken, &usage); err != nil {
+		return nil, err
+	}
+	return &usage, nil
+}
+
+func gatewayGET(ctx context.Context, baseURL, path, githubToken string, dst any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(baseURL, "/")+path, nil)
+	if err != nil {
+		return fmt.Errorf("building request: %w", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+githubToken)
 
-	resp, err := http.DefaultClient.Do(req)
+	client := *http.DefaultClient
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := client.Do(req)
 	if err != nil {
 		if unreachable(err) {
-			return nil, errUnreachableNB
+			return errUnreachableNB
 		}
-		return nil, err
+		return err
 	}
 	defer resp.Body.Close()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, fmt.Errorf("kunne ikke lese svaret: %w", err)
+		return fmt.Errorf("kunne ikke lese svaret: %w", err)
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, usageHTTPError(resp.StatusCode, body)
+		return usageHTTPError(resp.StatusCode, body)
 	}
 
-	var usage usageResponse
-	if err := json.Unmarshal(body, &usage); err != nil {
-		return nil, fmt.Errorf("kunne ikke tolke svaret: %w", err)
+	if err := json.Unmarshal(body, dst); err != nil {
+		return fmt.Errorf("kunne ikke tolke svaret: %w", err)
 	}
-	return &usage, nil
+	return nil
 }
 
 // cliErrorBody captures the error payloads nav-pilot can receive from a
@@ -258,7 +278,7 @@ func usageHTTPError(status int, body []byte) error {
 
 	switch status {
 	case http.StatusUnauthorized:
-		return fmt.Errorf("ugyldig eller utløpt GitHub-token — kjør 'nav-pilot auth login' for å logge inn på nytt")
+		return gatewayLoginError("ugyldig eller utløpt GitHub-token — kjør 'nav-pilot auth login' for å logge inn på nytt")
 	case http.StatusForbidden:
 		return fmt.Errorf("tilgang nektet: GitHub-brukeren din er trolig ikke medlem av navikt-organisasjonen")
 	case http.StatusNotFound:

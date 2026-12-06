@@ -262,7 +262,7 @@ func TestEveryInstrumentCarriesDeviceID(t *testing.T) {
 	tel.RecordStalenessCheck("cli", "repo", "up_to_date")
 	tel.RecordUpToDate("cli", "repo", true)
 	tel.RecordVersionSkewDays("cli", "repo", 9)
-	tel.RecordLaunchError("opencode", "client_not_found")
+	tel.RecordLaunchError("opencode", "client_not_found", "na")
 	tel.RecordLocalSession("opencode", "some/model", "mlx", "balanced", 0, true)
 	tel.RecordLocalReadySeconds("some/model", "ready", 4)
 	tel.RecordConfig("opencode", "", "", "", "repo", "custom", "high", "large", "info", false, true)

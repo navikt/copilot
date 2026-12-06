@@ -43,6 +43,8 @@ spec:
       value: "{{log_level}}"
     - name: "LOGGED_ENDPOINTS"
       value: "{{logged_endpoints}}"
+    - name: "MY_COPILOT_CLIENT_ID"
+      value: "{{my_copilot_client_id}}"
     - name: "GITHUB_ORG"
       value: "navikt"
     - name: "COPILOT_METRICS_DATASET"
@@ -60,8 +62,8 @@ spec:
     - name: "VIDEO_BUCKET_PUBLIC"
       value: "{{video_bucket_public}}"
     # off | dry_run | on. The write app's BUDGET_GITHUB_APP_* keys live in
-    # the copilot-api secret; without them raises answer 503 in on mode,
-    # while dry_run computes from the database alone.
+    # the copilot-api secret. Dry runs without verified GitHub billing data
+    # audit the attempt without reporting eligibility.
     - name: "BUDGET_WRITES"
       value: "{{budget_writes}}"
     - name: "BUDGET_RAISES_OPEN"
@@ -96,12 +98,13 @@ spec:
 
   resources:
     limits:
-      memory: "512Mi"
+      memory: "{{memory_limit}}"
     requests:
-      cpu: "50m"
-      memory: "128Mi"
+      cpu: "{{cpu_request}}"
+      memory: "{{memory_request}}"
 
   gcp:
+{{#if db_tier}}
     # Personal budget raises (budget_raise.go). Smallest tier, no HA.
     # retainedBackups 7: deleted free text must not outlive 7 days in backups
     # (PRD F23). Insights off: query samples must not keep free text.
@@ -114,6 +117,7 @@ spec:
         databases:
           - name: copilot-api
             envVarPrefix: DB
+{{/if}}
     buckets:
       - name: "{{video_bucket_public}}"
     bigQueryDatasets:
@@ -178,6 +182,44 @@ spec:
             summary: Budget raise stuck in pending for more than one hour
             consequence: A personal budget raise could not be reconciled against GitHub. The user cannot make a new raise while it stays pending.
             action: Check copilot-api logs for reconcile errors and inspect budget_raises where status = 'pending' against the user's budgets in GitHub.
+        - alert: CopilotApiBudgetRetentionOverdue
+          expr: max(copilot_api_budget_retention_overdue{app="copilot-api"}) > 0
+          for: 1h
+          labels:
+            namespace: copilot
+            severity: warning
+            alert_type: custom
+            app: copilot-api
+          annotations:
+            summary: Budget rows kept past their retention limit
+            consequence: Raise free text from an earlier year, or raise and profile rows older than 400 days, are still stored (PRD F22/F23).
+            action: Check copilot-api logs for "Budget retention pass failed" and the rows in budget_raises and budget_profiles.
+        - alert: CopilotApiBudgetRetentionNotRunning
+          expr: time() - max(copilot_api_budget_retention_last_success_timestamp_seconds{app="copilot-api"}) > 3600
+          for: 15m
+          labels:
+            namespace: copilot
+            severity: warning
+            alert_type: custom
+            app: copilot-api
+          annotations:
+            summary: No successful budget retention pass for more than one hour
+            consequence: Raise free text and old budget rows may be kept past their limit (PRD F22/F23), and the age gauges may be stale.
+            action: Check copilot-api logs for "Budget retention pass failed" and whether the budget database is reachable.
+        - alert: CopilotApiFeedbackRetentionNotRunning
+          expr: >-
+            (time() - max(copilot_api_feedback_retention_last_success_timestamp_seconds{app="copilot-api"}) > 3600)
+            or absent(copilot_api_feedback_retention_last_success_timestamp_seconds{app="copilot-api"})
+          for: 15m
+          labels:
+            namespace: copilot
+            severity: warning
+            alert_type: custom
+            app: copilot-api
+          annotations:
+            summary: No successful feedback retention pass for more than one hour
+            consequence: Feedback text, usage summaries and audit entries may be kept past their retention limits.
+            action: Check copilot-api logs for "Feedback retention pass failed" and whether the budget database is reachable.
 ---
 # Sends this app's custom alerts to #github-copilot-alerts instead of the team
 # default channel. Rules opt in with alert_type: custom (keeps them off the Nais

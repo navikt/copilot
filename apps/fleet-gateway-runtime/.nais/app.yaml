@@ -1,0 +1,43 @@
+# Dev only (copilot-dev-e17a). No ingress, no Azure and no database: the runtime plan
+# (#2686, step 1.6) adds the ingress in a later PR, after the Nais and Digital sikkerhet answers.
+apiVersion: nais.io/v1alpha1
+kind: Application
+metadata:
+  name: fleet-gateway-runtime
+  namespace: copilot
+  labels:
+    team: copilot
+spec:
+  image: {{image}}
+  port: 8080
+  replicas:
+    min: 1
+    max: 1
+  resources:
+    limits:
+      memory: {{memory_limit}}
+    requests:
+      cpu: {{cpu_request}}
+      memory: {{memory_request}}
+  liveness:
+    path: /health
+    initialDelay: 5
+  readiness:
+    path: /ready
+    initialDelay: 5
+  env:
+    - name: GOMEMLIMIT
+      value: "{{gomemlimit}}"
+    - name: PORT
+      value: "8080"
+    # Off: the app runs no jobs. Any other value stops startup until the worker exists.
+    - name: RUNTIME_ENABLED
+      value: "false"
+    # FLEET_VERTEX_PROXY is deliberately not set: the Vertex proxy is off.
+  accessPolicy:
+    # Default deny inbound. Outbound only to fleet-control; fleet-control must add this
+    # app to its own inbound rules before the worker can call it.
+    outbound:
+      rules:
+        - application: fleet-control
+          namespace: copilot

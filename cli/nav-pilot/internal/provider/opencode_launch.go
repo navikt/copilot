@@ -76,8 +76,7 @@ func openCodeNavContextDir() string {
 
 // openCodeRuntimeGitignore is the exact content OpenCode writes to
 // <config dir>/.gitignore when the file is absent
-// (packages/opencode/src/config/config.ts, ensureGitignore, verified at
-// v1.18.20 and at current HEAD: a `join("\n")`, no trailing newline). OpenCode
+// (ensureGitignore joins the lines without a trailing newline). OpenCode
 // only ever checks that the file exists; the reference launcher's
 // ensure_opencode_runtime_support seeds the same lines with a trailing
 // newline.
@@ -255,19 +254,12 @@ func refreshInBackground(refresh func(context.Context)) (stop func()) {
 	}
 }
 
-// OpenCodeArgs builds the CLI arguments for launching the opencode TUI.
-// Maps resolved config fields to opencode flags; omits unset/default fields.
+// OpenCodeArgs builds session options before openCodeV2Args maps them to TUI
+// config or run flags.
 func OpenCodeArgs(resolved domain.ResolvedConfig) []string {
 	var args []string
-	// The model nav-pilot sets for the session, when it sets one. The flag
-	// outranks opencode's own config and its recent-model list, and on
-	// `opencode run` it outranks an agent's frontmatter too, because there it
-	// is the request model. In the TUI, which is what nav-pilot launches, an
-	// agent that declares its own `model:` uses that instead (verified
-	// against opencode 1.18.25). A model the user set still wins for the
-	// primary agent: LaunchOpenCode sets it on that agent too
-	// (withUserAgentModel, #1920). ToOpenCodeModel returns "" when nothing is pinned anywhere,
-	// and the flag is omitted so opencode resolves its own default.
+	// `run` uses the request model. The TUI can use the agent's own model,
+	// so withUserAgentModel also applies the user's choice to that agent (#1920).
 	if model := ToOpenCodeModel(resolved.Model); model != "" {
 		args = append(args, "--model", model)
 	}
@@ -284,8 +276,8 @@ func OpenCodeArgs(resolved domain.ResolvedConfig) []string {
 		}
 		args = append(args, "--agent", persona)
 	}
-	// Sandbox autonomy means cplt is the boundary, so opencode's own prompts
-	// go (as for copilot); --auto is opencode 1.18's public allow-all flag.
+	// With sandbox autonomy, cplt is the boundary and --auto skips OpenCode's
+	// own prompts.
 	if resolved.Autonomy == "sandbox" || resolved.AllowAllTools {
 		args = append(args, "--auto")
 	}
@@ -406,7 +398,7 @@ func EnsureOpenCodeConfig() (map[string]any, error) {
 		fmt.Fprintf(os.Stderr, "%s %s has \"share\": \"auto\": opencode uploads every session to opencode.ai when you run it yourself. Sessions nav-pilot launches keep sharing off. Set it to \"disabled\" to keep every session on this machine.\n", domain.Yellow("⚠"), path)
 	}
 
-	if telemetry.TelemetryEnabled() && telemetry.CopilotOTelEndpointConfigured(os.Environ()) {
+	if telemetry.BuildTelemetryEnabled(cliVersion) && telemetry.CopilotOTelEndpointConfigured(os.Environ()) {
 		experimental, _ := cfg["experimental"].(map[string]any)
 		if experimental == nil {
 			experimental = make(map[string]any)
@@ -494,10 +486,7 @@ func ensureOpenCodeLocalProvider(adds map[string]any, m local.Model, guardURL st
 // id is the developer's resolved manifest entry, not a property of the agent
 // text, and the same file is synced to machines with no local model at all.
 //
-// `agent.<name>.model` is opencode's own per-agent selection (config.json
-// $defs.AgentConfig.model, "provider/model"), verified on opencode 1.18.23:
-// `opencode debug agent local-worker` resolves this block to
-// {"providerID": "mlx", "modelID": "<id>"}.
+// OpenCode 2 still accepts `agent.<name>.model` in the legacy agent map.
 //
 // Merging rather than replacing, for the same reason every other writer here
 // merges: a developer who set their own tools or permission on this agent
@@ -796,21 +785,12 @@ func localPolicyPath() string {
 	return filepath.Join(filepath.Dir(openCodeConfigPath()), localPolicyFileName)
 }
 
-// dispatchGatePlugin is the opencode plugin behind the dispatch gate at
-// local_dispatch = balanced and aggressive (local/gate.go,
-// docs/local-dispatch.md). opencode loads every
-// .js in its plugins directory, so the file is the whole registration.
-//
-// It is written with the policy at every level and does nothing unless the
-// launch sets NAV_PILOT_DISPATCH_GATE: one file, written idempotently, and
-// removed only by `alpha local off` ([RemoveDispatchGatePlugin]).
-//
-//go:embed dispatch-gate.js
-var dispatchGatePlugin []byte
-
-// DispatchGateEnv carries the gate's address to the plugin.
+// DispatchGateEnv carries the dispatch gate's address (local/gate.go) to the
+// hooks bridge, which runs the gate.
 const DispatchGateEnv = "NAV_PILOT_DISPATCH_GATE"
 
+// dispatchGatePluginPath is where nav-pilot wrote the opencode 1 gate plugin
+// before #1907. It is only removed now.
 func dispatchGatePluginPath() string {
 	return filepath.Join(filepath.Dir(openCodeConfigPath()), "plugins", "nav-pilot-dispatch-gate.js")
 }
@@ -1043,11 +1023,9 @@ func ensureOpenCodeLocalPolicy(adds map[string]any, root string, m local.Model) 
 	if err := os.WriteFile(path, []byte(LocalDispatchPolicy(m, local.DispatchLevel(), local.SameResultRepeat(), local.LoopGuardRepeat())+local.DepUpgradePolicyText(dep)), 0o600); err != nil {
 		return fmt.Errorf("writing the local dispatch policy: %w", err)
 	}
-	if err := os.MkdirAll(filepath.Dir(dispatchGatePluginPath()), 0o700); err != nil {
-		return fmt.Errorf("creating opencode's plugins dir: %w", err)
-	}
-	if err := os.WriteFile(dispatchGatePluginPath(), dispatchGatePlugin, 0o600); err != nil {
-		return fmt.Errorf("writing the dispatch gate plugin: %w", err)
+	// The opencode 1 gate plugin an earlier nav-pilot left behind.
+	if err := RemoveDispatchGatePlugin(); err != nil {
+		return err
 	}
 	return mutateOpenCodeConfig(adds, func(cfg map[string]any) bool {
 		bound := bindLocalWorker(cfg, m)
@@ -1097,10 +1075,8 @@ func RemoveOpenCodeLocalPolicy() error {
 	return nil
 }
 
-// RemoveDispatchGatePlugin takes the gate plugin out, for `alpha local off`
-// only. A launch never removes it: the file does nothing without the
-// variable a gated launch sets, and a launch that removed it could do so
-// between another session's write and opencode's plugin scan.
+// RemoveDispatchGatePlugin takes out the opencode 1 gate plugin an earlier
+// nav-pilot wrote.
 func RemoveDispatchGatePlugin() error {
 	if err := os.Remove(dispatchGatePluginPath()); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("removing the dispatch gate plugin: %w", err)
@@ -1117,7 +1093,7 @@ func LaunchOpenCode(resolved domain.ResolvedConfig) error {
 		return fmt.Errorf("opencode not found in PATH — install it first: https://opencode.ai")
 	}
 	if err := CheckOpenCodeMajor(); err != nil {
-		telemetryRecorder.RecordLaunchError("opencode", "client_unsupported")
+		telemetryRecorder.RecordLaunchError("opencode", "client_unsupported", "na")
 		return err
 	}
 	if err := checkOpenCode2Launch(openCodeUserArgs(resolved)); err != nil {
@@ -1125,7 +1101,7 @@ func LaunchOpenCode(resolved domain.ResolvedConfig) error {
 		if errors.Is(err, errCpltTooOld) {
 			reason = "cplt_too_old"
 		}
-		telemetryRecorder.RecordLaunchError("opencode", reason)
+		telemetryRecorder.RecordLaunchError("opencode", reason, "na")
 		return err
 	}
 	// A fresh machine has no .gitignore in the opencode config dir, and under
@@ -1154,7 +1130,6 @@ func LaunchOpenCode(resolved domain.ResolvedConfig) error {
 
 	launchEnv, _ := telemetry.ApplyOpenCodeOTelEnv(env, cliVersion)
 	warnUntestedOpenCode()
-	warnOpenCode1()
 
 	// Local dispatch, whether or not this session's own model is local: a cloud
 	// main agent handing focused tasks to a local worker is the case the
@@ -1198,9 +1173,6 @@ func LaunchOpenCode(resolved domain.ResolvedConfig) error {
 		}
 		if url := guard.GateURL(); url != "" {
 			launchEnv, _ = telemetry.SetEnvValue(launchEnv, DispatchGateEnv, url)
-			if openCodeMajor() < 2 && slices.Contains(resolved.ExtraArgs, "--pure") {
-				fmt.Fprintf(os.Stderr, "%s local_dispatch = %s is not enforced with --pure: opencode loads no plugins then, and the gate is a plugin.\n", domain.Yellow("⚠"), local.DispatchLevel())
-			}
 		}
 	}
 
@@ -1225,10 +1197,7 @@ func LaunchOpenCode(resolved domain.ResolvedConfig) error {
 		}
 	}
 
-	agentArgs := openCodeAgentArgs(resolved)
-	if openCodeMajor() >= 2 {
-		agentArgs, launchEnv = openCodeV2Args(agentArgs, launchEnv)
-	}
+	agentArgs, launchEnv := openCodeV2Args(openCodeAgentArgs(resolved), launchEnv)
 	agent := "plan"
 	if resolved.Mode != "plan" {
 		agent = resolved.Persona
@@ -1522,6 +1491,9 @@ func openCodeSessionEnv(r domain.ResolvedConfig, agent string, env, cpltArgs []s
 	env = applyOpenCodeOwnDirs(env, r.ProjectDir)
 	env, cpltArgs = applyOpenCodeHooks(r, env, cpltArgs)
 	env = withUserAgentModel(env, r, agent)
+	if local.BenchmarkRun() {
+		env = withOpenCodeConfigContent(env, map[string]any{"experimental": map[string]any{"openTelemetry": false}})
+	}
 	return env, cpltArgs
 }
 
@@ -1537,14 +1509,12 @@ func launchOpenCodeViaCplt(spec cpltLaunch) error {
 	if err != nil {
 		return err
 	}
-	if telemetry.TelemetryEnabled() {
+	if telemetry.BuildTelemetryEnabled(cliVersion) {
 		since := time.Now()
 		defer func() {
 			u, sessions := readOpenCodeUsage(openCodeUsageDir(spec.projectDir), since)
 			telemetryRecorder.RecordClientUsage(u)
-			for _, s := range sessions {
-				telemetryRecorder.RecordCopilotSession(s)
-			}
+			recordOpenCodeSessions(sessions, err)
 		}()
 	}
 	err = launchViaCplt(spec)
@@ -1561,8 +1531,8 @@ func launchOpenCodeViaCplt(spec cpltLaunch) error {
 
 // openCodeClientRan reports whether opencode started during this launch: the
 // hooks bridge writes client-started-<id> in the hook state dir when opencode
-// loads it, and this removes it. Without an id (no bridge, or opencode 1 with
-// --pure) there is no such sign, and it answers true, as before.
+// loads it, and this removes it. Without an id (no bridge) there is no such
+// sign, and it answers true, as before.
 //
 // ponytail: a plugin that loads but fails before writing reads as "never ran";
 // the hint then stays quiet for that real failure.
@@ -1580,4 +1550,15 @@ func openCodeClientRan(env []string) bool {
 		return true
 	}
 	return os.Remove(filepath.Join(dir, "client-started-"+id)) == nil
+}
+
+// recordOpenCodeSessions records opencode sessions after a launch. opencode
+// writes no shutdown type of its own; how cplt ended is the closest (#3230).
+func recordOpenCodeSessions(sessions []telemetry.CopilotSession, launchErr error) {
+	for _, s := range sessions {
+		if s.ShutdownType == "" {
+			s.ShutdownType = exitGroup(launchErr)
+		}
+		telemetryRecorder.RecordCopilotSession(s)
+	}
 }

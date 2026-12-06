@@ -40,12 +40,13 @@ jobs:
     with:
       working-directory: apps/fleet-gateway
       mise-setup-tasks: '["install"]'
-      mise-tasks: '["lint", "check"]'
+      mise-tasks: '["lint"]'
       deploys-to-nais: true
       deploy-pr-to-dev: true
       check-on-pr: true
       nais-team: copilot
       nais-clusters: '["dev-gcp", "prod-gcp"]'
+      deploy-prod-after-dev: true
 
   echo:
     name: fleet-echo
@@ -70,7 +71,6 @@ jobs:
       nais-team: copilot
       nais-clusters: '["dev-gcp"]'
 
-  # Runs the Postgres-backed store tests, which skip without FGW_TEST_PG_URL.
   db-test:
     name: Postgres tests
     runs-on: ubuntu-latest

@@ -639,17 +639,26 @@ gh pr create --head min-branch`}
             the worktree links of this repository do not match what git writes
           </LinkableHeading>
           <BodyLong>
-            Det ligger igjen et halvferdig eller halvveis slettet worktree i{" "}
-            <code className={code}>~/.cplt-worktrees/&lt;id&gt;</code>. Det skjer når noen kjører{" "}
-            <code className={code}>git worktree remove</code> inne i sandkassen, eller når agenten kjører vanlig{" "}
-            <code className={code}>git worktree add</code> i stedet for <code className={code}>cplt worktree add</code>{" "}
-            i et repo med beskyttede filer som <code className={code}>.cplt.toml</code>. Slett mappa feilmeldingen
-            lister opp, og rydd opp i git utenfor cplt:
+            Ikke kjør Git i mappene cplt peker ut. Undersøk stiene under <code className={code}>Found:</code> fra en
+            vanlig terminal utenfor cplt. Bruk <code className={code}>ls -ld -- "&lt;sti&gt;"</code> for å se hva som
+            ligger der, og <code className={code}>readlink -- "&lt;sti&gt;"</code> for å se hvor en symlenke peker. Bytt
+            ut <code className={code}>&lt;sti&gt;</code> med stien i feilmeldingen.
           </BodyLong>
-          <CodeBlock compact>
-            {`rm -rf ~/.cplt-worktrees/<id>/<navn>
-git worktree prune`}
-          </CodeBlock>
+          <Bullets>
+            <li>Flytt midlertidige data, som et nøstet testrepo, ut av den administrerte worktree-mappa.</li>
+            <li>
+              Peker en symlenke ut av worktreet, sjekk målet. Fjern bare selve lenken hvis du har bekreftet at målet er
+              borte og lenken ikke trengs. Det kan skje med lenker i <code className={code}>.pnpm-store/</code> til
+              slettede worktrees. <code className={code}>.gitignore</code> påvirker ikke cplts sjekk.
+            </li>
+            <li>
+              Viser feilen til en Git-registrering for et worktree som ikke lenger finnes, kjør{" "}
+              <code className={code}>git worktree prune -n -v --expire now</code> fra en kjent trygg utsjekking av samme
+              repo. Kjør <code className={code}>git worktree prune -v --expire now</code> derfra først når du har
+              bekreftet at alle registreringene som listes opp, kan fjernes. Kommandoen rydder Git-registreringer og
+              fjerner verken nøstede repoer eller pnpm-lenker.
+            </li>
+          </Bullets>
           <BodyLong>
             Hvordan subagenter oppretter worktrees med <code className={code}>cplt worktree add</code>, står under{" "}
             <NextLink href="/nav-pilot/guider/worktrees#subagenter" className={linkClass}>

@@ -25,9 +25,7 @@ func NewBudgetHandlers(budgetClient *BudgetClient, activeSeats func() int64) *Bu
 }
 
 // HandleGetBudget handles GET /api/v1/copilot/budget.
-// Relies on IdentityMiddleware (see identity_middleware.go) having already
-// resolved the caller's GitHub username — mechanism-agnostic, works
-// identically whether resolution came from SAML or X-On-Behalf-Of.
+// Uses the resolved caller identity and limits raise details for X-On-Behalf-Of.
 func (h *BudgetHandlers) HandleGetBudget(w http.ResponseWriter, r *http.Request) {
 	identity, ok := auth.GetResolvedIdentity(r.Context())
 	if !ok {
@@ -48,14 +46,21 @@ func (h *BudgetHandlers) HandleGetBudget(w http.ResponseWriter, r *http.Request)
 
 	out := struct {
 		*UserBudget
-		Raises []raiseView `json:"raises"`
+		Raises           any               `json:"raises"`
+		RaisesLeft       *int              `json:"raisesLeft,omitempty"`
+		RaiseEligibility *raiseEligibility `json:"raiseEligibility,omitempty"`
 	}{UserBudget: budget}
 	if h.raises != nil {
 		now := h.raises.now().In(h.raises.loc)
 		month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, h.raises.loc)
+		login := strings.ToLower(identity.GitHubUsername)
 		// Raises are extra: a Postgres outage leaves them out, not the budget.
-		if raises, err := h.raises.monthRaises(r.Context(), strings.ToLower(identity.GitHubUsername), month); err == nil {
-			out.Raises = raises
+		if raises, eligibility, err := h.raises.monthRaises(r.Context(), login, month); err == nil {
+			out.Raises = raisesForCaller(r.Context(), raises)
+			out.RaiseEligibility = &eligibility
+			if eligibility.Reason == "" {
+				out.RaisesLeft = new(h.raises.policy.remainingRaises(eligibility.BudgetUSD))
+			}
 		} else {
 			slog.Warn("Budget raises unavailable for GET budget", "error", err)
 		}
@@ -96,7 +101,7 @@ func (h *BudgetHandlers) HandleGetGlobalBudget(w http.ResponseWriter, r *http.Re
 		budget.ActiveUsers = int(activeSeats)
 	}
 
-	cacheControl(w, 30*60, true) // public — same for all users
+	cacheControl(w, 30*60, false)
 	respondJSON(w, budget, http.StatusOK)
 }
 

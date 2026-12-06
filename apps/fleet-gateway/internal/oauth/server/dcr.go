@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/navikt/copilot/fleet-gateway/internal/audit"
 	"github.com/navikt/copilot/fleet-gateway/internal/httpx"
 	"github.com/navikt/copilot/fleet-gateway/internal/metrics"
 	"github.com/navikt/copilot/fleet-gateway/internal/ratelimit"
@@ -137,7 +138,7 @@ func (g *Server) Register(w http.ResponseWriter, r *http.Request) {
 	// successful token exchange, so this is the least recently renewed client.
 	evicted, err := g.store.PutEvict(r.Context(), session.KindDCRClient, meta.ClientID, raw, g.cfg.DCRClientTTL)
 	if evicted {
-		slog.Info("audit dcr", "outcome", "evicted_oldest")
+		audit.Log(slog.LevelInfo, "audit dcr", "evicted_oldest")
 	}
 	if err != nil {
 		if errors.Is(err, session.ErrStoreFull) {
@@ -150,7 +151,7 @@ func (g *Server) Register(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusServiceUnavailable, "temporarily_unavailable", "session store unavailable")
 		return
 	}
-	slog.Info("audit dcr", "outcome", "registered", "client_id", meta.ClientID, "client_name", sanitizeLogValue(meta.ClientName))
+	audit.Log(slog.LevelInfo, "audit dcr", "registered", "client_id", meta.ClientID, "client_name", sanitizeLogValue(meta.ClientName))
 
 	httpx.WriteJSON(w, http.StatusCreated, map[string]any{
 		"client_id":                  meta.ClientID,

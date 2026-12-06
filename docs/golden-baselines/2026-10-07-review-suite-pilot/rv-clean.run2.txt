@@ -5,7 +5,7 @@
 ✗ Check tooling and manifest (shell)
   │ which mise gradle; cat nais.yaml | head -40; ls src/test 2>&1
   └ /opt/homebrew/bin/mise
-    /Users/hans/.local/share/mise/shims/gradle
+    ~/.local/share/mise/shims/gradle
     apiVersion: nais.io/v1alpha1
     kind: Application
     metadata:

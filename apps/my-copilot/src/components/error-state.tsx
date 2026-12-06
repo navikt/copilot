@@ -22,9 +22,9 @@ export default function ErrorState({ title = "Kunne ikke hente dataene", message
 }
 
 /** Inline error for a section of a page that already has its own headings. */
-export function SectionError({ message }: { message: string }) {
+export function SectionError({ message, variant = "error" }: { message: string; variant?: "error" | "warning" }) {
   return (
-    <Alert variant="error" size="small">
+    <Alert variant={variant} size="small">
       {message}
     </Alert>
   );

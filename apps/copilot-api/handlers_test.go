@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/navikt/copilot/apps/copilot-api/internal/api/router"
 	"github.com/navikt/copilot/apps/copilot-api/internal/auth"
+	"github.com/navikt/copilot/apps/copilot-api/internal/budget"
 	"github.com/navikt/copilot/apps/copilot-api/internal/config"
 	"github.com/navikt/copilot/apps/copilot-api/internal/problem"
 )
@@ -200,7 +202,7 @@ func TestAPIRoutesRequireAuth(t *testing.T) {
 	}
 
 	config := &config.Config{Environment: "prod"}
-	apiRouter := authMiddleware(router.API(config, nil, nil, nil, nil, auth.NewIdentityResolverChain(), nil))
+	apiRouter := authMiddleware(router.API(config, nil, nil, nil, nil, auth.NewIdentityResolverChain(), nil, nil))
 
 	// All /api/v1/ paths should require auth
 	paths := []string{
@@ -327,8 +329,20 @@ func TestUsernamePathsRedacted(t *testing.T) {
 // Every allowlisted pattern must be one the API router registers, or the
 // allowlist silently stops matching after a route is renamed.
 func TestOnBehalfOfRoutesAreRegistered(t *testing.T) {
-	mux := router.API(&config.Config{}, nil, nil, nil, nil, auth.NewIdentityResolverChain(), nil).(*http.ServeMux)
-	for _, pattern := range auth.OnBehalfOfRoutePatterns() {
+	want := []string{
+		"GET /api/v1/copilot/budget",
+		"GET /api/v1/copilot/budget/raises",
+		"GET /api/v1/copilot/usage/user/{username}",
+		"GET /api/v1/copilot/usage/user/{username}/daily-credits",
+		"GET /api/v1/copilot/usage/user/{username}/weekly",
+	}
+	patterns := auth.OnBehalfOfRoutePatterns()
+	slices.Sort(patterns)
+	if !slices.Equal(patterns, want) {
+		t.Fatalf("OBO routes = %q, want %q", patterns, want)
+	}
+	mux := router.API(&config.Config{}, nil, nil, nil, nil, auth.NewIdentityResolverChain(), nil, nil).(*http.ServeMux)
+	for _, pattern := range patterns {
 		method, path, _ := strings.Cut(pattern, " ")
 		req := httptest.NewRequest(method, strings.ReplaceAll(path, "{username}", "ola"), nil)
 		if _, got := mux.Handler(req); got != pattern {
@@ -339,6 +353,81 @@ func TestOnBehalfOfRoutesAreRegistered(t *testing.T) {
 
 // cliApp is copilot-cli's M2M token as copilot-api sees it.
 var cliApp = &auth.User{AZP: "copilot-cli-client-id", Idtyp: "app"}
+
+func TestBudgetOnBehalfOf(t *testing.T) {
+	t.Setenv(auth.AdminGroupEnv, "test-admin-group")
+	var logs bytes.Buffer
+	previousLogger := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previousLogger) })
+	chain := auth.NewIdentityResolverChain(auth.NewOnBehalfOfIdentityResolver(map[string]bool{cliApp.AZP: true}))
+	client := budget.NewBudgetClient(func(context.Context) (string, error) {
+		return "", errors.New("test budget client unavailable")
+	}, "nav")
+	outer := http.NewServeMux()
+	outer.Handle("/api/v1/", auth.IdentityMiddleware(chain, false)(router.API(&config.Config{}, nil, nil, nil, budget.NewBudgetHandlers(client, nil), chain, nil, nil)))
+	const summary = "/api/v1/copilot/budget"
+	const raises = summary + "/raises"
+	for _, tt := range []struct {
+		name, method, path, login string
+		user                      *auth.User
+		status                    int
+		detail                    string
+	}{
+		{"budget reaches billing", "GET", summary, "ola", cliApp, 500, "Failed to fetch budget data"},
+		{"history reaches budget handler", "GET", raises, "ola", cliApp, 503, "Budget raises are not configured"},
+		{"other app budget", "GET", summary, "ola", &auth.User{AZP: "other-app", Idtyp: "app"}, 401, ""},
+		{"other app history", "GET", raises, "ola", &auth.User{AZP: "other-app", Idtyp: "app"}, 401, ""},
+		{"user token budget", "GET", summary, "ola", &auth.User{AZP: cliApp.AZP, Email: "ola@nav.no"}, 401, "X-On-Behalf-Of is not accepted on a user token"},
+		{"user token with empty header", "GET", summary, "", &auth.User{AZP: cliApp.AZP, Email: "ola@nav.no"}, 401, "X-On-Behalf-Of is not accepted on a user token"},
+		{"user token history", "GET", raises, "ola", &auth.User{AZP: cliApp.AZP, Email: "ola@nav.no"}, 401, "X-On-Behalf-Of is not accepted on a user token"},
+		{"write raise", "POST", raises, "ola", cliApp, 401, ""},
+		{"options", "GET", summary + "/options", "ola", cliApp, 401, ""},
+		{"read profile", "GET", summary + "/profile", "ola", cliApp, 401, ""},
+		{"write profile", "PUT", summary + "/profile", "ola", cliApp, 401, ""},
+		{"admin budget", "GET", "/api/v1/admin/budget/raises", "ola", cliApp, 404, ""},
+		{"admin free text behind perUser", "GET", "/api/v1/admin/budget/raises/test-id/free-text", "ola", &auth.User{AZP: cliApp.AZP, Idtyp: "app", Groups: []string{"test-admin-group"}}, 401, ""},
+		{"copilot admin path", "GET", "/api/v1/copilot/admin/budget", "ola", cliApp, 404, ""},
+		{"malformed header budget", "GET", summary, "ola/kari", cliApp, 401, "Invalid identity header"},
+		{"malformed header history", "GET", raises, "ola/kari", cliApp, 401, "Invalid identity header"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			logs.Reset()
+			req := httptest.NewRequest(tt.method, tt.path, nil)
+			req.Header.Set("X-On-Behalf-Of", tt.login)
+			req = req.WithContext(context.WithValue(req.Context(), auth.UserContextKey, tt.user))
+			rec := httptest.NewRecorder()
+			outer.ServeHTTP(rec, req)
+			if rec.Code != tt.status || !strings.Contains(rec.Body.String(), tt.detail) {
+				t.Fatalf("got %d %s, want %d with %q", rec.Code, rec.Body, tt.status, tt.detail)
+			}
+			var audits int
+			for line := range strings.SplitSeq(strings.TrimSpace(logs.String()), "\n") {
+				if line == "" {
+					continue
+				}
+				var record map[string]any
+				if err := json.Unmarshal([]byte(line), &record); err != nil {
+					t.Fatal(err)
+				}
+				if record["msg"] != "resolved identity via trusted intermediary (X-On-Behalf-Of)" {
+					continue
+				}
+				audits++
+				if record["github_username"] != tt.login || record["intermediary_azp"] != cliApp.AZP || record["path"] != tt.path {
+					t.Errorf("wrong identity or path in OBO audit record: %v", record)
+				}
+			}
+			wantAudits := 0
+			if tt.status == 500 || tt.status == 503 { // identity resolved, but billing or the raise store was unavailable
+				wantAudits = 1
+			}
+			if audits != wantAudits {
+				t.Errorf("got %d OBO audit records, want %d", audits, wantAudits)
+			}
+		})
+	}
+}
 
 // TestRequireOwnershipIntegration exercises the full IdentityMiddleware +
 // requireOwnership path used by handleUserMetrics/handleUserWeeklyTrends/

@@ -1,0 +1,36 @@
+ $ Shell Show branch diff 350 lines…
+   git --no-pager diff main...vedtak-kafka --stat; git --no-pager diff main...vedtak-kafka
+
+ $ Shell Check build, migrations, tests 26 lines…
+   cat build.gradle.kts; git ls-tree -r --name-only vedtak-kafka | grep -iE "migr|sql|test|mise";
+   which mise gradle
+
+### Oppsummering
+Jeg kunne ikke kjøre `mise check`: repoet har verken mise-konfigurasjon eller Gradle-wrapper. Branchen har ingen tester og ingen databasemigrering. Strukturen med Route → Service → Repository er ryddig, og `lagre`/`hentForSak` bruker parameterisert SQL. Branchen har likevel flere sikkerhetsfeil som må fikses før merge.
+
+**Funn: 8 blokkere, 5 forslag, 3 nits**
+
+| Fil | Linje | Prioritet | Problem |
+|---|---|---|---|
+| `VedtakRepository.kt` | 23 | 🔴 | SQL-injeksjon: `fnr` settes rett inn i spørringen. Bruk `queryOf("... WHERE fnr = ?", fnr)` |
+| `Routes.kt` | 29–32 | 🔴 | `GET /api/vedtak/{fnr}` ligger utenfor `authenticate`. Alle kan hente alle vedtak for et fnr |
+| `Routes.kt` | 29 | 🔴 | Fnr i URL-stien havner i access-logger og proxy-logger. Hent fnr fra tokenet (`pid`), eller send det i body/header |
+| `Routes.kt` | 24–27 | 🔴 | Ingen eierskapssjekk: en innlogget TokenX-bruker kan fatte vedtak for et hvilket som helst fnr. At en innbygger kan fatte vedtak, er i seg selv tvilsomt |
+| `App.kt` | 39–43 | 🔴 | JWT-oppsettet mangler verifier (JWKS), issuer- og audience-sjekk. `validate` krever bare at `aud` finnes. Bruk `TOKEN_X_WELL_KNOWN_URL`/`TOKEN_X_CLIENT_ID` |
+| `VedtakService.kt` | 15 | 🔴 | `log.info("behandler $fnr")` skriver fnr til applikasjonsloggen |
+| `nais.yaml` | 22–25 | 🔴 | `accessPolicy.inbound` med `"*"`/`"*"` åpner tjenesten for alle apper i alle namespaces |
+| `VedtakConsumer.kt` | 25–26, 33–34 | 🔴 | Ikke idempotent. Feiler `send().get()` etter `lagre`, gir retry et nytt vedtak med ny UUID: duplikate vedtak. Dedupliser på `soknadId` |
+| `VedtakConsumer.kt` | 21–29 | 🟡 | En melding som ikke lar seg parse, eller en retry som er brukt opp, dreper consumer-tråden stille. `/isalive` svarer fortsatt OK. Koble consumer-helse til probene, og bruk DLQ eller skip-strategi |
+| `App.kt` | 26–33 | 🟡 | Aiven Kafka krever SSL (`KAFKA_TRUSTSTORE_PATH`, `KAFKA_KEYSTORE_PATH`, `KAFKA_CREDSTORE_PASSWORD`). Uten SSL-oppsett kobler appen seg ikke til |
+| `VedtakService.kt` | 21 | 🟡 | `LocalDate.now()` gjør koden ikke-deterministisk i tester. Injiser `Clock` |
+| (mangler) | – | 🟡 | Ingen Flyway-migrering for tabellen `vedtak` |
+| (mangler) | – | 🟡 | Ingen tester for service, repository, consumer eller ruter |
+| `build.gradle.kts` | 13 | 💭 | To `dependencies`-blokker. Slå dem sammen |
+| `VedtakService.kt` | 5, 28 | 💭 | `Locale` importeres uten å brukes, og `hentVedtak` kalles ikke |
+| `nais.yaml` | 14 | 💭 | `pool: nav-dev` er hardkodet. Bruk egne manifester per miljø |
+
+### Detaljer om blokkerne
+- **SQL og logging:** fnr er personopplysning. Injeksjonen gir lesetilgang til hele tabellen, og fnr i logg og URL bryter personvernet.
+- **Auth:** 🔴 Rød sone: token-validering, gå gjennom denne nøye. Valider signatur, `iss`, `aud` og `exp`. Sjekk deretter at `pid` i tokenet er lik `fnr`.
+- **Kafka:** at-least-once-levering betyr at samme melding kan komme flere ganger. Lagring og publisering må tåle det, for eksempel med en unik constraint på `soknad_id` eller et outbox-mønster.
+

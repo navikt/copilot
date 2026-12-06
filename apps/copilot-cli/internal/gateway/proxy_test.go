@@ -141,6 +141,11 @@ func TestRoutesRefuseBeforeForwarding(t *testing.T) {
 		{"GET", "/api/v1/surveys/q4-2026/status", "", 401},
 		{"POST", "/api/v1/surveys/q4-2026/status", "good-token", 405},
 		{"GET", "/api/v1/usage", "", 401},
+		{"GET", "/api/v1/budget", "", 401},
+		{"GET", "/api/v1/budget", "outsider-token", 403},
+		{"GET", "/api/v1/budget/raises", "", 401},
+		{"GET", "/api/v1/budget/raises", "outsider-token", 403},
+		{"POST", "/api/v1/budget/raises", "good-token", 405},
 		{"POST", "/api/v1/usage", "", 405},
 		{"GET", "/api/v1/surveys/q4-2026/responses", "good-token", 405},
 	} {
@@ -153,6 +158,61 @@ func TestRoutesRefuseBeforeForwarding(t *testing.T) {
 		if rec.Code != tc.want || got != (seen{}) {
 			t.Fatalf("%s %s: %d, upstream saw %+v; want %d and nothing", tc.method, tc.path, rec.Code, got, tc.want)
 		}
+	}
+}
+
+func TestBudgetResponsesFilterUpstream(t *testing.T) {
+	a := testAuthenticator(t)
+	for _, tt := range []struct {
+		name, path, body, want string
+		upstreamCode, code     int
+	}{
+		{"known summary amounts", "/budget", `{"budgetAmount":300,"budgetKnown":true,"consumedAmount":42.5,"consumedKnown":true,"raisesLeft":3,"raises":[{"freeText":"private"}]}`, `{"budgetAmount":300,"consumedAmount":42.5,"raisesLeft":3}`, 200, 200},
+		{"false summary flags", "/budget", `{"budgetAmount":0,"budgetKnown":false,"consumedAmount":0,"consumedKnown":false}`, `{"budgetAmount":null,"consumedAmount":null,"raisesLeft":null}`, 200, 200},
+		{"absent summary flags", "/budget", `{"budgetAmount":300,"consumedAmount":42.5}`, `{"budgetAmount":null,"consumedAmount":null,"raisesLeft":null}`, 200, 200},
+		{"known zero budget", "/budget", `{"budgetAmount":0,"budgetKnown":true,"consumedAmount":0,"consumedKnown":false}`, `{"budgetAmount":0,"consumedAmount":null,"raisesLeft":null}`, 200, 200},
+		{"known zero consumption", "/budget", `{"budgetAmount":300,"consumedAmount":0,"consumedKnown":true}`, `{"budgetAmount":null,"consumedAmount":0,"raisesLeft":null}`, 200, 200},
+		{"history", "/budget/raises", `{"freeText":"private","raises":[{"createdAt":"2026-03-04T10:00:00Z","amountUsd":150,"category":"koding","status":"applied","freeText":"private","expectedValue":"spare_tid","extra":{"freeText":"private"}},{"createdAt":"2026-01-02T10:00:00Z","amountUsd":150,"category":"testing","status":"failed"}]}`, `{"raises":[{"createdAt":"2026-03-04T10:00:00Z","amountUsd":150,"category":"koding","status":"applied"},{"createdAt":"2026-01-02T10:00:00Z","amountUsd":150,"category":"testing","status":"failed"}]}`, 200, 200},
+		{"malformed history", "/budget/raises", `{"raises":[],"freeText":"private"} trailing`, "", 200, 502},
+		{"unknown history codes", "/budget/raises", `{"raises":[{"category":"private category","status":"private status"}]}`, `{"raises":[{"createdAt":"0001-01-01T00:00:00Z","amountUsd":0,"category":"other","status":"unknown"}]}`, 200, 200},
+		{"oversized history", "/budget/raises", `{"raises":[],"padding":"` + strings.Repeat("x", 1<<20) + `"}`, "", 200, 502},
+		{"wrong field type", "/budget/raises", `{"raises":[{"createdAt":"private"}]}`, "", 200, 502},
+		{"history error", "/budget/raises", `{"error":"private"}`, "", 500, 502},
+		{"summary error", "/budget", `{"error":"private"}`, "", 404, 502},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/token" {
+					_, _ = w.Write([]byte(`{"access_token":"m2m","expires_in":3600}`))
+					return
+				}
+				if r.Method != http.MethodGet || r.URL.RequestURI() != "/api/v1/copilot"+tt.path {
+					t.Errorf("unexpected upstream route: %s %s", r.Method, r.URL.RequestURI())
+				}
+				if r.Header.Get("Authorization") != "Bearer m2m" || r.Header.Get("X-On-Behalf-Of") != "hans" || r.Header.Get("X-GitHub-Login") != "" {
+					t.Error("upstream did not receive only the gateway's verified identity")
+				}
+				w.WriteHeader(tt.upstreamCode)
+				_, _ = io.WriteString(w, tt.body)
+			}))
+			defer srv.Close()
+			api := upstream.New("copilot-api", srv.URL, texas.New(srv.URL+"/token", "api://x"))
+			req := httptest.NewRequest(http.MethodGet, "/api/v1"+tt.path+"?username=kari", nil)
+			req.Header.Set("Authorization", "Bearer good-token")
+			req.Header.Set("X-On-Behalf-Of", "kari")
+			req.Header.Set("X-GitHub-Login", "kari")
+			rec := httptest.NewRecorder()
+			makeRouter(a, api, api).ServeHTTP(rec, req)
+			if rec.Code != tt.code || strings.Contains(rec.Body.String(), "private") || strings.Contains(rec.Body.String(), "freeText") {
+				t.Fatalf("got %d %s, want %d without private data", rec.Code, rec.Body, tt.code)
+			}
+			if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+				t.Errorf("Cache-Control = %q, want no-store", got)
+			}
+			if tt.want != "" && strings.TrimSpace(rec.Body.String()) != tt.want {
+				t.Errorf("got %s, want %s", rec.Body, tt.want)
+			}
+		})
 	}
 }
 

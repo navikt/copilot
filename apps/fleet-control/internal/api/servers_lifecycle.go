@@ -21,8 +21,23 @@ import (
 // columns. detail never holds an oid. version mirrors generation, so the
 // /admin/v1 audit view keeps working.
 func auditV1(ctx context.Context, tx pgx.Tx, c caller, action, kind, ns, name string, gen *int, detail map[string]any) error {
+	detail = auditRequestDetail(ctx, detail)
 	return store.InsertAudit(ctx, tx, store.AuditRow{Actor: c.Ident, ActorKind: c.actor().Kind, ActorOid: c.Oid, ActorClientID: c.Azp,
 		Action: action, ResourceKind: kind, Namespace: ns, Name: name, Version: gen, Generation: gen, Detail: detail})
+}
+
+func auditRequestDetail(ctx context.Context, detail map[string]any) map[string]any {
+	request, _ := ctx.Value(apisRequestKey{}).(apisRequest)
+	if detail == nil && (request.environment != "" || request.correlationID != "") {
+		detail = make(map[string]any)
+	}
+	if request.environment != "" {
+		detail["environment"] = request.environment
+	}
+	if request.correlationID != "" {
+		detail["correlationId"] = request.correlationID
+	}
+	return detail
 }
 
 // blockedContent is 422 when any of hashes equals a blocked generation's
@@ -42,14 +57,14 @@ func blockedContent(ctx context.Context, tx pgx.Tx, table, ns, name string, hash
 // the spec differs from both the pending and the published one, or when the
 // server is revoked (restart). Otherwise only labels and annotations change.
 // It returns the changed fields (non-nil) when the generation auto-published.
-func (d *DB) submitServer(ctx context.Context, c caller, m ObjectMeta, spec MCPServerSpec, sv model.Server, create bool) ([]string, error) {
+func (d *DB) submitServer(ctx context.Context, c caller, m ObjectMeta, spec MCPServerSpec, sv model.Server, create, dev bool, idem *serverIdempotency) ([]string, error) {
 	hashes, herr := canon.Hashes(spec)
 	if herr != nil {
 		return nil, herr
 	}
 	hash := hashes[0]
 	var auto []string
-	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
+	write := func(tx pgx.Tx) error {
 		if create {
 			tag, err := tx.Exec(ctx, `INSERT INTO servers (namespace, name, status, labels, annotations) VALUES ($1, $2, 'draft', $3::jsonb, $4::jsonb) ON CONFLICT DO NOTHING`,
 				sv.Namespace, sv.Name, jsonText(m.Labels), jsonText(m.Annotations))
@@ -121,15 +136,29 @@ func (d *DB) submitServer(ctx context.Context, c caller, m ObjectMeta, spec MCPS
 		if err != nil {
 			return err
 		}
-		if !change.Escalates {
+		// Owner decision 2026-12-03: in dev-* an escalation publishes at once
+		// too, audited with its reasons. A revoked server still waits.
+		var devReasons []string
+		if change.Escalates && dev && row.Status != "revoked" {
+			devReasons = change.Reasons
+		}
+		if !change.Escalates || devReasons != nil {
 			auto = append([]string{}, change.Changed...)
-			return autoPublish(ctx, tx, c, sv, version, hash, row.Pending, change.Changed)
+			return autoPublish(ctx, tx, c, sv, version, hash, row.Pending, change.Changed, devReasons)
 		}
 		if _, err := tx.Exec(ctx, `UPDATE servers SET pending_version = $3, updated_at = now() WHERE namespace = $1 AND name = $2`, sv.Namespace, sv.Name, version); err != nil {
 			return err
 		}
 		return auditV1(ctx, tx, c, "draft_submitted", "MCPServer", sv.Namespace, sv.Name, &version, map[string]any{"contentHash": hash, "replaced": row.Pending, "escalations": change.Reasons})
-	})
+	}
+	if idem != nil {
+		err := d.submitIdempotent(ctx, idem, sv.Namespace, sv.Name, write)
+		if idem.replayed || err != nil {
+			return nil, err
+		}
+		return auto, nil
+	}
+	err := pgx.BeginFunc(ctx, d.pool, write)
 	if err != nil {
 		return nil, err
 	}
@@ -158,7 +187,8 @@ func classifySubmit(ctx context.Context, tx pgx.Tx, row serverRow, ns, name stri
 // autoPublish publishes an owner-team change that adds no access, in the
 // submit transaction, with the same route-lock and snapshot-budget checks
 // as approveServer. A pending generation it replaces is dropped.
-func autoPublish(ctx context.Context, tx pgx.Tx, c caller, sv model.Server, version int, hash string, replaced *int, changed []string) error {
+// devReasons, set only in dev-*, are the escalations it published past.
+func autoPublish(ctx context.Context, tx pgx.Tx, c caller, sv model.Server, version int, hash string, replaced *int, changed, devReasons []string) error {
 	before, err := lockRoutes(ctx, tx)
 	if err != nil {
 		return err
@@ -181,8 +211,11 @@ func autoPublish(ctx context.Context, tx pgx.Tx, c caller, sv model.Server, vers
 	if err := checkRoutesFit(ctx, tx, sv.Namespace, before); err != nil {
 		return err
 	}
-	return auditV1(ctx, tx, c, "auto_published", "MCPServer", sv.Namespace, sv.Name, &version,
-		map[string]any{"contentHash": hash, "approvedBy": "auto", "changed": changed, "replaced": replaced})
+	detail := map[string]any{"contentHash": hash, "approvedBy": "auto", "changed": changed, "replaced": replaced}
+	if devReasons != nil {
+		detail["reason"], detail["escalations"] = "dev", devReasons
+	}
+	return auditV1(ctx, tx, c, "auto_published", "MCPServer", sv.Namespace, sv.Name, &version, detail)
 }
 
 // approveServer publishes the pending generation. The approver is a member
@@ -229,6 +262,9 @@ func (d *DB) approveServer(ctx context.Context, c caller, platform, ns, name str
 		}
 		hashes := []string{hash}
 		if err = blockedContent(ctx, tx, "server_versions", ns, name, hashes); err != nil {
+			return err
+		}
+		if err = validateConfidentialToolRisk(v.Spec, model.ResolveToolRisk(v.Spec.AllowedTools, v.Spec.ToolRisk, v.Spec.DefaultRisk)); err != nil {
 			return err
 		}
 		// Routes are locked after the expiry and approver checks, so neither waits on the route lock.
@@ -305,8 +341,8 @@ func (d *DB) revokeServer(ctx context.Context, c caller, by, ns, name, reason st
 }
 
 // rollbackServer republishes an earlier published generation. fromGeneration
-// must be the published one. A refused target is 409, never a skip to an
-// older generation the person did not choose.
+// must be the published one. Target conflicts return 409 and spec policy
+// refusals return 422. A refusal never skips to an older generation.
 func (d *DB) rollbackServer(ctx context.Context, c caller, platform, by, ns, name string, from int, to *int, reason string) error {
 	return pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
 		row, err := lockServerRow(ctx, tx, ns, name)
@@ -362,6 +398,9 @@ func (d *DB) rollbackServer(ctx context.Context, c caller, platform, by, ns, nam
 		}
 		if v.RegName != nil && !registryNameAllowed(platform, ns, *v.RegName) {
 			return invalid("spec.registry.name", "generation %d has registry name %q, which team %s may not use", target, *v.RegName, ns).because(ReasonRegistryNameNotYours)
+		}
+		if err := validateConfidentialToolRisk(v.Spec, model.ResolveToolRisk(v.Spec.AllowedTools, v.Spec.ToolRisk, v.Spec.DefaultRisk)); err != nil {
+			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE servers SET published_version = $3, registry_name = $4, updated_at = now() WHERE namespace = $1 AND name = $2`, ns, name, target, v.RegName); err != nil {
 			if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" {

@@ -138,6 +138,25 @@ func TestAdminMonthlyOverview(t *testing.T) {
 	}
 }
 
+func TestAdminMonthlyOverviewAtOsloMonthRollover(t *testing.T) {
+	now := time.Date(2026, 12, 31, 23, 30, 0, 0, time.UTC)
+	rows := []adminMonthRow{
+		{Month: "2027-01-01", Gross: f(125)},
+		{Month: "2027-02-01", Gross: f(200)},
+	}
+	oslo := adminMonthlyOverview(2027, rows, now.In(Oslo))
+	if len(oslo.Months) != 1 {
+		t.Fatalf("Oslo months = %+v, want January only", oslo.Months)
+	}
+	jan := oslo.Months[0]
+	if jan.Month != "2027-01" || jan.Basis != basisGross || jan.GrossUSD == nil || *jan.GrossUSD != 125 {
+		t.Errorf("January = %+v, want gross of 125 USD", jan)
+	}
+	if utc := adminMonthlyOverview(2027, rows, now); len(utc.Months) != 0 {
+		t.Errorf("UTC months = %+v, want none before UTC midnight", utc.Months)
+	}
+}
+
 func TestAdminMonthlyQueryReusesSharedCTEs(t *testing.T) {
 	bqc, err := bigquery.NewClient(context.Background(), "p", option.WithoutAuthentication())
 	if err != nil {
@@ -325,7 +344,8 @@ func TestAdminMonthlyReconcilesBigQuery(t *testing.T) {
 	t.Cleanup(func() { _ = client.client.Close() })
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	out, err := client.GetAdminMonthlyOverview(ctx, time.Now().UTC().Year())
+	now := time.Now().UTC()
+	out, err := client.GetAdminMonthlyOverview(ctx, now.Year(), now)
 	if err != nil {
 		t.Fatal(err)
 	}

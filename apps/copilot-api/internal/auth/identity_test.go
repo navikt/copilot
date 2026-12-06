@@ -127,16 +127,16 @@ func TestOnBehalfOfIdentityResolverCanResolve(t *testing.T) {
 
 	// Only the allowlisted routes: never the outer mux's "/api/v1/" (the
 	// global pass) or an empty pattern.
-	for _, pattern := range []string{"", "/api/v1/", "GET /api/v1/copilot/seats/{username}", "GET /api/v1/copilot/budget", "GET /api/v1/copilot/usage/metrics"} {
+	for _, pattern := range []string{"", "/api/v1/", "GET /api/v1/copilot/seats/{username}", "GET /api/v1/copilot/budget/options", "GET /api/v1/copilot/usage/metrics"} {
 		if r.CanResolve(cliApp, routed(http.MethodGet, pattern)) {
 			t.Errorf("expected CanResolve false on %q", pattern)
 		}
 	}
 
-	// Trust is scoped to read-only routes: write methods must never match,
+	// Trust is scoped to GET: other methods must never match,
 	// even for a trusted azp, so a compromised intermediary can't mutate
 	// arbitrary users' resources (e.g. seats) via X-On-Behalf-Of.
-	for _, method := range []string{http.MethodPost, http.MethodDelete, http.MethodPut, http.MethodPatch} {
+	for _, method := range []string{http.MethodHead, http.MethodPost, http.MethodDelete, http.MethodPut, http.MethodPatch} {
 		if r.CanResolve(cliApp, routed(method, "GET /api/v1/copilot/usage/user/{username}")) {
 			t.Errorf("expected CanResolve false for trusted azp on %s (read-only trust)", method)
 		}
@@ -190,6 +190,7 @@ func TestOnBehalfOfIdentityResolverResolve(t *testing.T) {
 			"has spaces",
 			"-leading-hyphen",
 			"trailing-hyphen-",
+			"two--hyphens",
 			"inv@lid",
 			strings.Repeat("a", 40),
 		}

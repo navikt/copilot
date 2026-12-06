@@ -80,6 +80,13 @@ func makeTestIDToken(claims map[string]any) string {
 
 func newTestEnv(t *testing.T) *testEnv {
 	t.Helper()
+	return newTestEnvWithUpstream(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"jsonrpc": "2.0", "id": 1, "result": map[string]any{}})
+	}))
+}
+
+func newTestEnvWithUpstream(t *testing.T, upstream http.Handler) *testEnv {
+	t.Helper()
 	te := &testEnv{
 		t:           t,
 		redirectURI: "http://127.0.0.1:38249/callback",
@@ -259,9 +266,7 @@ func newTestEnv(t *testing.T) *testEnv {
 	}))
 	t.Cleanup(te.texasServer.Close)
 
-	te.upstreamServer = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		httpx.WriteJSON(w, http.StatusOK, map[string]any{"jsonrpc": "2.0", "id": 1, "result": map[string]any{}})
-	}))
+	te.upstreamServer = httptest.NewServer(upstream)
 	t.Cleanup(te.upstreamServer.Close)
 
 	te.clientID = te.cimdServer.URL + "/oauth-client.json"

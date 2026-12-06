@@ -33,10 +33,7 @@ func normEmail(s string) string {
 	return strings.ToLower(s)
 }
 
-// staticTeams is a fixed team -> member email list, compared with normEmail.
-// Members live in a Nais secret, never in the repo (it is public).
-// It is the dev fallback when no Nais service account is bound; see
-// consoleTeams for the real lookup.
+// staticTeams is a local-only team-to-member email list, compared with normEmail.
 type staticTeams map[string][]string
 
 // IsMember reports whether email is listed under team.
@@ -60,8 +57,7 @@ func (s staticTeams) Teams(ctx context.Context, email string) ([]string, error) 
 	return out, nil
 }
 
-// DevCluster reports whether cluster may run the write API with the static
-// team list. Only dev-* counts; anything else, unset included, fails closed.
+// DevCluster reports whether cluster starts with dev-.
 func DevCluster(cluster string) bool {
 	return strings.HasPrefix(cluster, "dev-")
 }
@@ -91,30 +87,24 @@ func (UnboundTeams) IsMember(context.Context, string, string) (bool, error) {
 // Teams always fails with errNoServiceAccount.
 func (UnboundTeams) Teams(context.Context, string) ([]string, error) { return nil, errNoServiceAccount }
 
-// TeamsFromEnv picks the team directory. With a Nais service account binding
-// (NAIS_SERVICE_ACCOUNT_TOKEN_PATH) it is the Nais Console API. Otherwise it
-// reads FLEET_CONTROL_STATIC_TEAMS, a JSON object of team to member emails,
-// from the fleet-control-static-teams secret, in dev only. Neither set means
-// no members in dev-*, and unboundTeams elsewhere.
+// TeamsFromEnv rejects FLEET_CONTROL_STATIC_TEAMS in any non-empty cluster.
+// It uses Nais Console when NAIS_SERVICE_ACCOUNT_TOKEN_PATH is set. Otherwise,
+// a local run can provide a JSON map of teams to member emails in
+// FLEET_CONTROL_STATIC_TEAMS. With neither source, lookups fail with 503.
 func TeamsFromEnv(cluster string) (TeamDirectory, error) {
-	raw := os.Getenv("FLEET_CONTROL_STATIC_TEAMS")
+	raw, staticSet := os.LookupEnv("FLEET_CONTROL_STATIC_TEAMS")
+	_, clusterSet := os.LookupEnv("NAIS_CLUSTER_NAME")
+	if (cluster != "" || clusterSet) && staticSet {
+		return nil, fmt.Errorf("FLEET_CONTROL_STATIC_TEAMS is only for local runs, refused in cluster %q", cluster)
+	}
 	if path := strings.TrimSpace(os.Getenv("NAIS_SERVICE_ACCOUNT_TOKEN_PATH")); path != "" {
-		if raw != "" && !DevCluster(cluster) {
-			return nil, fmt.Errorf("FLEET_CONTROL_STATIC_TEAMS is for dev only, refused in cluster %q", cluster)
-		}
 		return newConsoleTeams(consoleTeamsURL, path), nil
 	}
-	if raw == "" && !DevCluster(cluster) {
-		// Prod before the Console binding exists: start, but fail every lookup closed (503).
+	if raw == "" {
+		// No source yet: start, but fail every lookup closed (503), not as an empty list.
 		return UnboundTeams{}, nil
 	}
 	t := staticTeams{}
-	if raw == "" {
-		return t, nil
-	}
-	if !DevCluster(cluster) {
-		return nil, fmt.Errorf("FLEET_CONTROL_STATIC_TEAMS is for dev only, refused in cluster %q", cluster)
-	}
 	if err := json.Unmarshal([]byte(raw), &t); err != nil {
 		return nil, fmt.Errorf("FLEET_CONTROL_STATIC_TEAMS: %w", err)
 	}

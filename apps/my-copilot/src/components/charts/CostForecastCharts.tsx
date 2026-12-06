@@ -1,12 +1,17 @@
 "use client";
 
+import { useState } from "react";
+import type { ChartDataset } from "chart.js";
 import { Line } from "react-chartjs-2";
 import { BodyShort, HGrid, Heading, VStack } from "@navikt/ds-react";
 import { Table, TableBody, TableDataCell, TableHeader, TableHeaderCell, TableRow } from "@navikt/ds-react/Table";
-import { bottomLegend, commonLineOptions, seriesColor } from "@/lib/chart-utils";
+import { ScrollRegion } from "@/components/scroll-region";
+import { commonLineOptions, seriesColor } from "@/lib/chart-utils";
 import { costEvents, eventAnnotations, eventSummary } from "@/lib/cost-events";
+import { christmasForecastNote, forecastMethodLabel, headlineForecast } from "@/lib/cost-forecast";
 import { ChartFigure, NumbersFold, PlainTable } from "./chart-figure";
 import { eventMarkers, withEvents } from "./chart-events";
+import { ChartWithLegend } from "./chart-with-legend";
 import { formatUSD } from "@/lib/format";
 import { monthName } from "@/lib/team-year";
 import type { AdminMonth, CostForecast } from "@/lib/types";
@@ -16,19 +21,19 @@ const dayLong = (day: string) =>
 const dayLabel = (day: string) =>
   new Date(`${day}T00:00:00Z`).toLocaleDateString("nb-NO", { day: "numeric", month: "short", timeZone: "UTC" });
 
-/** Cumulative net this month: actual, then the trend midpoint with a range that widens to ±range_pct at month end. */
+/** Cumulative net this month: actual, then the headline midpoint with its range. */
 export function monthSeries(data: CostForecast) {
-  const trend = data.models.find((m) => m.model === "trend");
+  const headline = headlineForecast(data);
   const days = data.days ?? [];
   const lastActual = days.findLastIndex((d) => !d.forecast);
-  const pct = (trend?.range_pct ?? 0) / 100;
+  const pct = (headline?.range_pct ?? 0) / 100;
   const end = days.at(-1)?.net_usd ?? 0;
   const span = days.length - 1 - lastActual;
-  const runOut = trend?.allowance_runs_out;
-  const series = monthSeriesBase(days, lastActual, trend, pct, end, span, runOut, data);
+  const runOut = headline?.allowance_runs_out;
+  const series = monthSeriesBase(days, lastActual, headline, pct, end, span, runOut, data);
   // A projected daily series from the API, when present, replaces the midpoint and the widening range.
   const byDate = new Map((data.daily_forecast ?? []).map((p) => [p.date, p]));
-  if (trend && byDate.size) {
+  if (headline && byDate.size) {
     const pick = (k: "cumulative_net_usd" | "low" | "high", fallback: (number | null)[]) =>
       days.map((d, i) => (i > lastActual && byDate.has(d.day) ? byDate.get(d.day)![k] : fallback[i]));
     return {
@@ -44,7 +49,7 @@ export function monthSeries(data: CostForecast) {
 function monthSeriesBase(
   days: NonNullable<CostForecast["days"]>,
   lastActual: number,
-  trend: CostForecast["models"][number] | undefined,
+  headline: CostForecast["models"][number] | undefined,
   pct: number,
   end: number,
   span: number,
@@ -55,18 +60,18 @@ function monthSeriesBase(
     labels: days.map((d) => dayLabel(d.day)),
     actual: days.map((d, i) => (i <= lastActual ? d.net_usd : null)),
     // Starts at the last actual day so the two lines join.
-    forecast: days.map((d, i) => (trend && i >= lastActual && lastActual >= 0 ? d.net_usd : null)),
+    forecast: days.map((d, i) => (headline && i >= lastActual && lastActual >= 0 ? d.net_usd : null)),
     low: days.map((d, i) =>
-      trend && i >= lastActual ? Math.max(0, d.net_usd - (end * pct * (i - lastActual)) / (span || 1)) : null
+      headline && i >= lastActual ? Math.max(0, d.net_usd - (end * pct * (i - lastActual)) / (span || 1)) : null
     ),
     high: days.map((d, i) =>
-      trend && i >= lastActual ? d.net_usd + (end * pct * (i - lastActual)) / (span || 1) : null
+      headline && i >= lastActual ? d.net_usd + (end * pct * (i - lastActual)) / (span || 1) : null
     ),
     runOut: days.map((d) => (d.day === runOut ? d.net_usd : null)),
     runOutDay: days.some((d) => d.day === runOut) ? runOut : undefined,
     budget: data.budget_status === "set" && data.budget_usd ? data.budget_usd : undefined,
     toDate: lastActual >= 0 ? days[lastActual] : undefined,
-    trend,
+    headline,
   };
 }
 
@@ -106,13 +111,42 @@ export const rangeLabel = (pct: number) => `Usikkerhet (±${Math.round(pct)} %)`
 
 const usdTicks = { ...commonLineOptions.scales.y.ticks, callback: (v: string | number) => formatUSD(Number(v)) };
 
+type ForecastDataset = ChartDataset<"line"> & { label: string; color: number; legendLabel?: string };
+
+function ForecastLine({
+  data,
+  ...props
+}: Omit<Parameters<typeof Line>[0], "data"> & { data: { labels: string[]; datasets: ForecastDataset[] } }) {
+  const [hidden, setHidden] = useState(() => new Set<string>());
+  const datasets = data.datasets.map((dataset) => ({
+    ...dataset,
+    hidden: hidden.has(dataset.legendLabel ?? dataset.label),
+  }));
+  return (
+    <ChartWithLegend
+      items={datasets.filter(({ label }) => label !== "")}
+      onToggle={(label, wasHidden) =>
+        setHidden((current) => {
+          const next = new Set(current);
+          if (wasHidden) next.delete(label);
+          else next.add(label);
+          return next;
+        })
+      }
+    >
+      <Line {...props} data={{ ...data, datasets }} />
+    </ChartWithLegend>
+  );
+}
+
 function MonthChart({ data }: { data: CostForecast }) {
   const s = monthSeries(data);
   if (!s.toDate) return <BodyShort>Ingen dager med data denne måneden ennå.</BodyShort>;
+  const method = s.headline ? `Anslag (${forecastMethodLabel[s.headline.model]})` : "";
   const summary =
     `Fakturert ${formatUSD(s.toDate.net_usd)} per ${dayLong(s.toDate.day)}.` +
-    (s.trend
-      ? ` Forventet faktura ved månedsslutt er ${formatUSD(s.trend.net_mid_usd)}, mellom ${formatUSD(s.trend.net_low_usd)} og ${formatUSD(s.trend.net_high_usd)}.`
+    (s.headline
+      ? ` Forventet faktura ved månedsslutt er ${formatUSD(s.headline.net_mid_usd)}, mellom ${formatUSD(s.headline.net_low_usd)} og ${formatUSD(s.headline.net_high_usd)}. ${method}.`
       : "") +
     (s.budget ? ` Budsjettet i GitHub er ${formatUSD(s.budget)}.` : "") +
     (s.runOutDay
@@ -121,6 +155,7 @@ function MonthChart({ data }: { data: CostForecast }) {
         : ` Kredittene i lisensene brukes etter prognosen opp ${dayLong(s.runOutDay)}.`
       : "");
   const line = (i: number, extra: object) => ({
+    color: i,
     borderColor: seriesColor(i),
     backgroundColor: seriesColor(i),
     pointRadius: 0,
@@ -129,24 +164,25 @@ function MonthChart({ data }: { data: CostForecast }) {
   });
   const datasets = [
     { label: "Fakturert", data: s.actual, ...line(0, {}) },
-    ...(s.trend
+    ...(s.headline
       ? [
-          { label: "Forventet faktura", data: s.forecast, ...line(0, { borderDash: [6, 4] }) },
+          { label: method, data: s.forecast, ...line(0, { borderDash: [6, 4] }) },
           {
-            label: rangeLabel(s.trend.range_pct),
+            label: rangeLabel(s.headline.range_pct),
             data: s.low,
             ...line(0, { borderWidth: 0, backgroundColor: seriesColor(0, 0.15) }),
           },
           // Fills down to the low edge; hidden from the legend so the range shows once.
           {
             label: "",
+            legendLabel: rangeLabel(s.headline.range_pct),
             data: s.high,
             ...line(0, { borderWidth: 0, backgroundColor: seriesColor(0, 0.15), fill: "-1" }),
           },
         ]
       : []),
     ...(s.budget
-      ? [{ label: "Budsjett i GitHub", data: s.labels.map(() => s.budget), ...line(4, { borderDash: [2, 2] }) }]
+      ? [{ label: "Budsjett i GitHub", data: s.labels.map(() => s.budget ?? null), ...line(4, { borderDash: [2, 2] }) }]
       : []),
   ];
   const keys = (data.days ?? []).map((d) => d.day);
@@ -157,10 +193,7 @@ function MonthChart({ data }: { data: CostForecast }) {
     spanGaps: false,
     plugins: {
       ...events.plugins,
-      legend: {
-        ...bottomLegend,
-        labels: { ...bottomLegend.labels, filter: (item: { text: string }) => item.text !== "" },
-      },
+      legend: { display: false },
       tooltip: {
         ...events.plugins.tooltip,
         filter: (item: { dataset: { label?: string }; raw: unknown }) => !!item.dataset.label && item.raw != null,
@@ -186,25 +219,32 @@ function MonthChart({ data }: { data: CostForecast }) {
     },
   };
   return (
-    <ChartFigure
-      title="Er vi på vei over budsjettet?"
-      summary={
-        summary +
-        eventSummary(
-          eventAnnotations(
-            costEvents(data).filter((e) => !e.runOut),
-            keys
+    <VStack gap="space-4">
+      <ChartFigure
+        title="Er vi på vei over budsjettet?"
+        summary={
+          summary +
+          eventSummary(
+            eventAnnotations(
+              costEvents(data).filter((e) => !e.runOut),
+              keys
+            )
           )
-        )
-      }
-      chart={
-        <Line
-          data={{ labels: s.labels, datasets } as Parameters<typeof Line>[0]["data"]}
-          options={options as Parameters<typeof Line>[0]["options"]}
-          plugins={[eventMarkers<"line">(keys, markers)]}
-        />
-      }
-    />
+        }
+        chart={
+          <ForecastLine
+            data={{ labels: s.labels, datasets }}
+            options={options as Parameters<typeof Line>[0]["options"]}
+            plugins={[eventMarkers<"line">(keys, markers)]}
+          />
+        }
+      />
+      {s.headline && data.month.endsWith("-12") && (
+        <BodyShort size="small" textColor="subtle">
+          {christmasForecastNote}
+        </BodyShort>
+      )}
+    </VStack>
   );
 }
 
@@ -218,6 +258,7 @@ function YearChart({ months, data }: { months: AdminMonth[]; data: CostForecast 
       ? ` Forventet ved årets slutt er ${formatUSD(s.end.mid)}, mellom ${formatUSD(s.end.low)} og ${formatUSD(s.end.high)}.`
       : "");
   const line = (i: number, extra: object) => ({
+    color: i,
     borderColor: seriesColor(i),
     backgroundColor: seriesColor(i),
     pointRadius: 0,
@@ -237,6 +278,7 @@ function YearChart({ months, data }: { months: AdminMonth[]; data: CostForecast 
           },
           {
             label: "",
+            legendLabel: yearRangeLabel(s.end),
             data: s.high,
             ...line(0, { borderWidth: 0, backgroundColor: seriesColor(0, 0.15), fill: "-1" }),
           },
@@ -251,10 +293,7 @@ function YearChart({ months, data }: { months: AdminMonth[]; data: CostForecast 
     spanGaps: false,
     plugins: {
       ...events.plugins,
-      legend: {
-        ...bottomLegend,
-        labels: { ...bottomLegend.labels, filter: (item: { text: string }) => item.text !== "" },
-      },
+      legend: { display: false },
       tooltip: {
         ...events.plugins.tooltip,
         // The last actual month starts the forecast lines; show it once, as Fakturert.
@@ -283,8 +322,8 @@ function YearChart({ months, data }: { months: AdminMonth[]; data: CostForecast 
         title="Hvor havner vi ved årets slutt?"
         summary={summary + eventSummary(markers)}
         chart={
-          <Line
-            data={{ labels: s.labels, datasets } as Parameters<typeof Line>[0]["data"]}
+          <ForecastLine
+            data={{ labels: s.labels, datasets }}
             options={options as Parameters<typeof Line>[0]["options"]}
             plugins={[eventMarkers<"line">(keys, markers)]}
           />
@@ -309,9 +348,9 @@ function DayTable({ data }: { data: CostForecast }) {
       <BodyShort size="small" textColor="subtle">
         Grå rader er prognose.
       </BodyShort>
-      <div className="max-h-96 overflow-y-auto">
+      <ScrollRegion label="Fakturert og prognose per dag" className="max-h-96 overflow-y-auto">
         <Table size="small">
-          <TableHeader className="sticky top-0 bg-(--ax-bg-default)">
+          <TableHeader className="sticky top-0 z-2 bg-(--ax-bg-default)">
             <TableRow>
               <TableHeaderCell scope="col">Dag</TableHeaderCell>
               <TableHeaderCell scope="col" align="right">
@@ -338,7 +377,7 @@ function DayTable({ data }: { data: CostForecast }) {
             ))}
           </TableBody>
         </Table>
-      </div>
+      </ScrollRegion>
     </VStack>
   );
 }
@@ -353,7 +392,7 @@ export function CostForecastCharts({ data, months }: { data: CostForecast; month
         <MonthChart data={data} />
         <YearChart months={months} data={data} />
       </HGrid>
-      <NumbersFold label="Tabell: prognose per dag og for året">
+      <NumbersFold>
         <HGrid columns={{ xs: 1, md: 2 }} gap="space-24">
           <DayTable data={data} />
           <VStack gap="space-4">
@@ -361,6 +400,7 @@ export function CostForecastCharts({ data, months }: { data: CostForecast; month
               Hele året
             </Heading>
             <PlainTable
+              scrollLabel="Fakturert og prognose per måned"
               rows={[
                 ["Måned", "Fakturert hittil i år"],
                 ...s.points.map((p) =>

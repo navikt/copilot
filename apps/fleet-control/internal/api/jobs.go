@@ -75,6 +75,16 @@ type Lease struct {
 	Attempt        int             `json:"attempt"`
 }
 
+// ActiveLease gives the gateway the lease credentials without exposing job content.
+type ActiveLease struct {
+	JobID           int64     `json:"job_id"`
+	Team            string    `json:"team"`
+	LeaseID         string    `json:"lease_id"`
+	ClaimToken      string    `json:"claim_token"`
+	LeaseTTLSeconds int       `json:"lease_ttl_seconds"`
+	LeaseExpiresAt  time.Time `json:"lease_expires_at"`
+}
+
 // HeartbeatRequest is POST /runtime/v1/heartbeat.
 type HeartbeatRequest struct {
 	LeaseID string `json:"lease_id"`
@@ -129,6 +139,7 @@ type jobStore interface {
 	SetJobCommand(ctx context.Context, by caller, team string, id int64, cmd, reason string) error
 	SetKillSwitch(ctx context.Context, by caller, scope string, on bool, reason string, byOperator bool) error
 	Claim(ctx context.Context, runtime string, teams []string, token string, ttl time.Duration) (*Lease, error)
+	ActiveLease(ctx context.Context, clientID string, jobID int64) (*ActiveLease, error)
 	Heartbeat(ctx context.Context, runtime, leaseID string, ttl time.Duration) (HeartbeatResponse, error)
 	Finish(ctx context.Context, runtime, leaseID string, ok bool, code, message string) error
 }
@@ -140,7 +151,7 @@ func jobAuditRow(by caller, action, team string, id int64, detail any) store.Aud
 }
 
 func jobAudit(ctx context.Context, tx pgx.Tx, by caller, action, team string, id int64, detail map[string]any) error {
-	return store.InsertAudit(ctx, tx, jobAuditRow(by, action, team, id, detail))
+	return store.InsertAudit(ctx, tx, jobAuditRow(by, action, team, id, auditRequestDetail(ctx, detail)))
 }
 
 // SetJobCommand cancels or kills one job. A queued job stops at once; a
@@ -432,6 +443,36 @@ func (d *DB) Claim(ctx context.Context, runtime string, teams []string, token st
 	return d.leaseByToken(ctx, runtime, token)
 }
 
+// ActiveLease treats out-of-scope leases as missing so clients cannot infer which jobs exist.
+func (d *DB) ActiveLease(ctx context.Context, clientID string, jobID int64) (*ActiveLease, error) {
+	p, err := scanLiveProfile(d.pool.QueryRow(ctx, liveProfileSQL+`r.published_client_id = $1::uuid AND g.entra_client_id = $1::uuid`, clientID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, stErr(http.StatusUnauthorized, ReasonUnknownClient, "the client is not a published agent profile")
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	var l ActiveLease
+	// Read the expiry and check it in the same statement so a heartbeat cannot change it between reads.
+	err = d.pool.QueryRow(ctx, `SELECT l.claim_token, l.expires_at, `+strings.ReplaceAll(ttlSQL, "expires_at", "l.expires_at")+`, j.id, j.team, l.id::text
+		FROM runtime_leases l JOIN runtime_jobs j ON j.id = l.job_id
+		WHERE j.id = $1 AND l.ended_at IS NULL AND l.expires_at > clock_timestamp()
+		  AND j.state = 'leased' AND j.command <> 'kill'
+		  AND NOT EXISTS (SELECT 1 FROM runtime_kill_switches k WHERE k.scope IN ('global', 'team:' || j.team))
+		  AND j.team = $2 AND j.submitted_spec->'agentProfile'->>'namespace' = $2
+		  AND j.submitted_spec->'agentProfile'->>'name' = $3 AND j.agent_profile_generation = $4
+		  AND EXISTS (`+jobProfileLive+`)`, jobID, p.Namespace, p.Name, p.Generation).
+		Scan(&l.ClaimToken, &l.LeaseExpiresAt, &l.LeaseTTLSeconds, &l.JobID, &l.Team, &l.LeaseID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, errV1NotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &l, nil
+}
+
 func (d *DB) leaseByToken(ctx context.Context, runtime, token string) (*Lease, error) {
 	var l Lease
 	var params string
@@ -657,6 +698,34 @@ func (s *server) jobs() jobStore {
 	return nil
 }
 
+func (s *server) activeLease(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	q := r.URL.Query()
+	jobID, err := strconv.ParseInt(q.Get("job_id"), 10, 64)
+	if err != nil || jobID <= 0 {
+		http.Error(w, "job_id must be a positive integer", http.StatusBadRequest)
+		return
+	}
+	clientID := q.Get("client_id")
+	if !uuidRe.MatchString(clientID) {
+		http.Error(w, "client_id must be a lowercase UUID", http.StatusBadRequest)
+		return
+	}
+	js := s.jobs()
+	if js == nil {
+		http.Error(w, "database unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	ctx, cancel := dbCtx(r)
+	defer cancel()
+	l, err := js.ActiveLease(ctx, clientID, jobID)
+	if err != nil {
+		writeAPIError(w, "active lease lookup", err)
+		return
+	}
+	writeJSON(w, l)
+}
+
 func dbCtx(r *http.Request) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(r.Context(), 5*time.Second)
 }
@@ -803,6 +872,10 @@ func writeAPIError(w http.ResponseWriter, what string, err error) {
 	}
 	if apiErr, ok := errors.AsType[*apiError](err); ok {
 		http.Error(w, apiErr.msg, apiErr.code)
+		return
+	}
+	if status, ok := errors.AsType[*statusError](err); ok {
+		http.Error(w, status.msg, status.code)
 		return
 	}
 	slog.Error(what+" failed", "error", err)

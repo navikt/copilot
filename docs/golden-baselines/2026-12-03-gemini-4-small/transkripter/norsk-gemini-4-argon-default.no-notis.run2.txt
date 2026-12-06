@@ -1,0 +1,14 @@
+Jeg leser `fakta.md` og språkreglene før jeg skriver notisen til `notis.md`.
+
+ MD Read fakta.md 6 lines read
+
+ MD Read .github/instructions/norwegian-text.instructions.md 56 lines read
+
+ / Search "**/*klarsprak*" No matches found
+
+ ● List directory .github 2 files found
+
+ MD Create notis.md +5
+
+Nyhetsnotisen er lagra i `notis.md` (52 ord). Den starter med nyheten, beholder engelske fagtermer (`pull requests`, `review-agenten`) og bruker «KI» i stedet for «AI».
+

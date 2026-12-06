@@ -280,28 +280,31 @@ describe("POST /api/fleet", () => {
   });
 
   it("needs a data category, and sends none by default", async () => {
+    fetch.mockResolvedValueOnce(Response.json(current));
     expect(
       (await post({ ...editForm, resourceVersion: "7", spec: { ...register.spec, dataCategory: "" } })).status
     ).toBe(400);
     expect((await post({ ...register, spec: { ...register.spec, dataCategory: undefined } })).status).toBe(400);
-    expect(fetch).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it("edits with PUT and the resourceVersion, which makes a new version", async () => {
-    fetch.mockResolvedValueOnce(Response.json(current));
+    const labels = { managed: "held" };
+    const annotations = { owner: "held" };
+    fetch.mockResolvedValueOnce(Response.json({ ...current, metadata: { ...current.metadata, labels, annotations } }));
     const res = await post({
       ...editForm,
-      resourceVersion: "7",
+      resourceVersion: "6",
+      metadata: { labels: { managed: "client", extra: "client" }, annotations: { owner: "client", extra: "client" } },
       spec: { ...register.spec, allowedTools: ["search", "read"] },
     });
     await expect(res.json()).resolves.toEqual({ href: "/fleet/mcp-servere/team-a/docs?sendt=1" });
     const [url, init] = fetch.mock.calls[1];
     expect(url).toBe("http://fc/apis/fleet.nav.no/v1alpha1/namespaces/team-a/mcpservers/docs");
     expect(init.method).toBe("PUT");
-    expect(JSON.parse(init.body)).toMatchObject({
-      metadata: { namespace: "team-a", name: "docs", resourceVersion: "7" },
-      spec: { allowedTools: ["search", "read"], dataCategory: "Intern" },
-    });
+    const body = JSON.parse(init.body);
+    expect(body.metadata).toEqual({ namespace: "team-a", name: "docs", resourceVersion: "6", labels, annotations });
+    expect(body.spec).toMatchObject({ allowedTools: ["search", "read"], dataCategory: "Intern" });
     expect((await post(editForm)).status).toBe(400);
     expect(fetch).toHaveBeenCalledTimes(2);
   });
@@ -335,18 +338,329 @@ describe("POST /api/fleet", () => {
     return JSON.parse(init.body).spec;
   };
 
-  it("sends the page's spec, and keeps registry from what fleet-control holds, never the client's", async () => {
-    expect(await editTo({ ...current.spec, readme: "new", registry: { version: "9.9.9" } })).toEqual({
+  const gw = "https://fleet-gateway.{{domain_internal}}/mcp/team-a/docs";
+  const entry = {
+    name: "no.nav.team-a/docs",
+    description: "Dokumenter.",
+    remotes: [{ type: "streamable-http", url: gw }],
+  };
+
+  const external = {
+    dataCategory: "Intern",
+    registry: {
+      name: "com.figma/figma-mcp",
+      description: "Designkontekst.",
+      remotes: [{ type: "sse", url: "https://mcp.figma.com/mcp", headers: [{ name: "X-Test" }] }],
+      version: "2.0.0",
+      status: "active",
+      tags: [],
+    },
+    rosRef: "held-ros",
+  };
+  const externalEdit = (spec: Record<string, unknown>, pending = false) => {
+    fetch.mockResolvedValueOnce(
+      Response.json(
+        pending
+          ? { ...current, status: { pending: { generation: 3, spec: external } } }
+          : { ...current, spec: external }
+      )
+    );
+    return post({ action: "edit", namespace: "copilot", name: "figma-mcp", resourceVersion: "7", spec });
+  };
+
+  it.each([
+    { upstream: { app: "docs", url: "http://docs" }, allowedTools: ["search"] },
+    { upstream: { app: "docs", url: "http://docs" } },
+    { allowedTools: [] },
+    { tools: [] },
+    { toolRisk: {} },
+    { defaultRisk: null },
+  ])("rejects route and tool fields %j based on the held pending spec", async (fields) => {
+    const res = await externalEdit({ ...external, ...fields }, true);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: expect.stringMatching(/^En MCP-server uten rute/) });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects an edit without upstream when the held spec has a route", async () => {
+    fetch.mockResolvedValueOnce(Response.json(current));
+    const res = await post({ ...editForm, resourceVersion: "7", spec: external });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: expect.stringMatching(/^App må/) });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("edits a registry-only server without adding a gateway address and keeps held metadata", async () => {
+    const res = await externalEdit({
+      dataCategory: "Intern",
+      readme: "Ny veiledning.",
+      rosRef: "client-ros",
+      registry: { ...external.registry, title: "Figma", status: "deprecated", version: "9.9.9" },
+    });
+    expect(res.status).toBe(200);
+    const [url, init] = fetch.mock.calls[1];
+    expect(url).toContain("/namespaces/copilot/mcpservers/figma-mcp");
+    expect(init.method).toBe("PUT");
+    expect(JSON.parse(init.body).spec).toEqual({
+      ...external,
+      readme: "Ny veiledning.",
+      registry: { ...external.registry, title: "Figma" },
+    });
+  });
+
+  it.each([
+    {
+      name: "com.microsoft/playwright-mcp",
+      packages: [{ registryType: "npm", identifier: "@playwright/mcp", transport: { type: "stdio" } }],
+    },
+    {
+      name: "io.github.nais/nais-mcp",
+      remotes: [],
+      _meta: { "io.github.navikt/broker": { v: 1, credential: "nais-keychain" } },
+    },
+  ])("edits $name without inventing a remote or changing its transport", async (transport) => {
+    const name = transport.name.split("/")[1];
+    const registry = { ...transport, description: "Gammel tekst.", version: "2.0.0" };
+    fetch.mockResolvedValueOnce(
+      Response.json({
+        ...current,
+        metadata: { ...current.metadata, namespace: "copilot", name },
+        status: { pending: { generation: 3, spec: { dataCategory: "Intern", registry } } },
+      })
+    );
+    const res = await post({
+      action: "edit",
+      namespace: "copilot",
+      name,
+      resourceVersion: "7",
+      spec: { dataCategory: "Intern", registry: { name: registry.name, description: "Ny tekst.", remotes: [] } },
+    });
+    expect(res.status).toBe(200);
+    const [, init] = fetch.mock.calls[1];
+    expect(init.method).toBe("PUT");
+    expect(JSON.parse(init.body).spec.registry).toEqual({ ...registry, description: "Ny tekst." });
+  });
+
+  it("allows a team to change the registry prefix while keeping its resource name", async () => {
+    const registry = { ...external.registry, name: "no.nav.team-a/team-a" };
+    fetch.mockResolvedValueOnce(
+      Response.json({ ...current, metadata: { ...current.metadata, name: "team-a" }, spec: { ...external, registry } })
+    );
+    const res = await post({
+      ...editForm,
+      name: "team-a",
+      resourceVersion: "7",
+      spec: { ...external, registry: { ...registry, name: "io.github.navikt/Team-A" } },
+    });
+    expect(res.status).toBe(200);
+    const [, init] = fetch.mock.calls[1];
+    expect(init.method).toBe("PUT");
+    expect(JSON.parse(init.body).spec.registry.name).toBe("io.github.navikt/Team-A");
+  });
+
+  it("rejects a registry name that maps to a different resource", async () => {
+    const res = await externalEdit({ ...external, registry: { ...external.registry, name: "no.nav.copilot/other" } });
+    expect(res.status).toBe(400);
+    const { error } = await res.json();
+    expect(error).toContain("figma-mcp");
+    expect(error).toContain("no.nav.copilot/");
+    expect(error).not.toContain("io.github.navikt/copilot");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["dataCategory", "Ukjent", "Velg en datakategori."],
+    ["readme", "å".repeat(32769), "Beskrivelsen kan være høyst 64 KiB."],
+  ])("rejects invalid registry-only %s before PUT", async (field, value, error) => {
+    const res = await externalEdit({ ...external, [field]: value });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    gw,
+    "https://fleet-gateway.intern.nav.no/mcp/team-a/docs",
+    "https://fleet-gateway.intern.dev.nav.no./mcp/team-a/docs",
+  ])("rejects a gateway address %s for a registry-only server", async (url) => {
+    const res = await externalEdit({ ...external, registry: { ...external.registry, remotes: [{ url }] } });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "En adresse via fleet-gateway krever at MCP-serveren har en rute." });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([null, undefined, { ...external.registry, name: " " }, { ...external.registry, name: undefined }])(
+    "refuses removal of the only registry entry by sending %j",
+    async (registry) => {
+      const res = await externalEdit({ ...external, registry });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({
+        error: "En MCP-server uten rute må ha en oppføring i registeret. Bruk «Avpubliser» for å fjerne den.",
+      });
+      expect(fetch).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it("requires at least one address for a registry-only server", async () => {
+    const res = await externalEdit({ ...external, registry: { ...external.registry, remotes: [] } });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "Skriv minst én adresse." });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the held registry entry alone when the form sends none", async () => {
+    expect(await editTo({ ...current.spec, readme: "new", registry: undefined })).toEqual({
       ...current.spec,
       readme: "new",
     });
   });
 
-  it("refuses a bad app name or a risk level for a tool that is not allowed, before any call", async () => {
+  it("removes the held registry entry on an explicit null", async () => {
+    expect((await editTo({ ...current.spec, registry: null })).registry).toBeUndefined();
+  });
+
+  it("keeps held repository subfolder and remote objects when the form's values are unchanged", async () => {
+    const held = {
+      ...entry,
+      version: "1.0.0",
+      repository: { url: "https://github.com/a/b", source: "github", subfolder: "apps/docs" },
+      remotes: [
+        { type: "streamable-http", url: gw },
+        { type: "sse", url: "https://x.example.com/mcp", headers: [{ name: "X-Test" }] },
+      ],
+    };
+    fetch.mockResolvedValueOnce(Response.json({ ...current, spec: { ...current.spec, registry: held } }));
+    const form = {
+      ...entry,
+      repository: { url: "https://github.com/a/b" },
+      remotes: [{ url: "https://x.example.com/mcp" }],
+    };
+    expect((await post({ ...editForm, resourceVersion: "7", spec: { ...current.spec, registry: form } })).status).toBe(
+      200
+    );
+    expect(JSON.parse(fetch.mock.calls[1][1].body).spec.registry).toEqual(held);
+  });
+
+  it("builds the registry entry from the validated fields: keeps what the form does not edit, never the client's version or gateway address", async () => {
+    const sent = {
+      ...entry,
+      version: "9.9.9",
+      status: "deprecated",
+      title: " Docs ",
+      tags: ["a-b"],
+      remotes: [
+        { type: "streamable-http", url: "https://fleet-gateway.{{domain_internal}}/mcp/team-b/evil" },
+        { type: "sse", url: "https://x.example.com/mcp" },
+      ],
+    };
+    fetch.mockResolvedValueOnce(
+      Response.json({
+        ...current,
+        spec: { ...current.spec, registry: { version: "1.2.0", status: "active", title: "Gammel", tags: ["x"] } },
+      })
+    );
+    const res = await post({ ...editForm, resourceVersion: "7", spec: { ...current.spec, registry: sent } });
+    expect(res.status).toBe(200);
+    expect(JSON.parse(fetch.mock.calls[1][1].body).spec.registry).toEqual({
+      name: "no.nav.team-a/docs",
+      title: "Docs",
+      description: "Dokumenter.",
+      tags: ["a-b"],
+      version: "1.2.0",
+      status: "active",
+      remotes: [
+        { type: "streamable-http", url: gw },
+        { type: "streamable-http", url: "https://x.example.com/mcp" },
+      ],
+    });
+  });
+
+  it("keeps the held remote list when the addresses are unchanged, even in another order or with the same address twice", async () => {
+    const held = {
+      ...entry,
+      version: "1.0.0",
+      remotes: [
+        { type: "sse", url: "https://x.example.com/mcp" },
+        { type: "streamable-http", url: gw },
+        { type: "streamable-http", url: "https://x.example.com/mcp" },
+      ],
+    };
+    fetch.mockResolvedValueOnce(Response.json({ ...current, spec: { ...current.spec, registry: held } }));
+    const form = { ...entry, remotes: [{ url: "https://x.example.com/mcp" }] };
+    expect((await post({ ...editForm, resourceVersion: "7", spec: { ...current.spec, registry: form } })).status).toBe(
+      200
+    );
+    expect(JSON.parse(fetch.mock.calls[1][1].body).spec.registry.remotes).toEqual(held.remotes);
+  });
+
+  it("adding an address keeps the retained remotes as held, and builds only the new one", async () => {
+    const sse = { type: "sse", url: "https://x.example.com/mcp", headers: [{ name: "X-Test" }] };
+    const held = { ...entry, version: "1.0.0", remotes: [sse, { type: "streamable-http", url: gw }] };
+    fetch.mockResolvedValueOnce(Response.json({ ...current, spec: { ...current.spec, registry: held } }));
+    const form = { ...entry, remotes: [{ url: sse.url }, { url: "https://y.example.com/mcp" }] };
+    expect((await post({ ...editForm, resourceVersion: "7", spec: { ...current.spec, registry: form } })).status).toBe(
+      200
+    );
+    expect(JSON.parse(fetch.mock.calls[1][1].body).spec.registry.remotes).toEqual([
+      sse,
+      { type: "streamable-http", url: gw },
+      { type: "streamable-http", url: "https://y.example.com/mcp" },
+    ]);
+  });
+
+  it.each([{ remotes: "x" }, { tags: "x" }])(
+    "refuses a wrongly typed field %j instead of clearing it",
+    async (over) => {
+      fetch.mockResolvedValueOnce(Response.json(current));
+      expect(
+        (await post({ ...editForm, resourceVersion: "7", spec: { ...current.spec, registry: { ...entry, ...over } } }))
+          .status
+      ).toBe(400);
+      expect(fetch).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it("refuses a new loopback address, and a remote without a string url", async () => {
+    const post400 = async (remotes: unknown[]) => {
+      fetch.mockResolvedValueOnce(Response.json(current));
+      return (
+        await post({ ...editForm, resourceVersion: "7", spec: { ...current.spec, registry: { ...entry, remotes } } })
+      ).status;
+    };
+    expect(await post400([{ url: 42 }])).toBe(400);
+    expect(await post400([{ url: "HTTP://localhost:3000/mcp" }])).toBe(400);
+    expect(fetch.mock.calls.map(([, init]) => init.method)).toEqual(["GET", "GET"]);
+  });
+
+  it("refuses a registry object without a name instead of treating it as a removal", async () => {
+    fetch.mockResolvedValueOnce(Response.json(current));
+    expect((await post({ ...editForm, resourceVersion: "7", spec: { ...current.spec, registry: {} } })).status).toBe(
+      400
+    );
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["a description over 100 characters", { description: "x".repeat(101) }],
+    ["an http website", { websiteUrl: "http://x.example.com" }],
+    ["a bad tag", { tags: ["Bad Tag"] }],
+    ["a name without a slash", { name: "docs" }],
+    ["a remote that is not https", { remotes: [{ url: "http://x.example.com" }] }],
+    ["a registry that is not an object", "x"],
+    ["a remote on another port", { remotes: [{ url: "https://x.example.com:8443/mcp" }] }],
+  ])("refuses %s before updating fleet-control", async (_, over) => {
+    fetch.mockResolvedValueOnce(Response.json(current));
+    const registry = typeof over === "string" ? over : { ...entry, ...over };
+    expect((await post({ ...editForm, resourceVersion: "7", spec: { ...current.spec, registry } })).status).toBe(400);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a bad app name or a risk level for a tool that is not allowed, before updating fleet-control", async () => {
+    fetch.mockImplementation(() => Promise.resolve(Response.json(current)));
     const bad = (spec: Record<string, unknown>) => post({ ...editForm, resourceVersion: "7", spec });
     expect((await bad({ ...register.spec, upstream: { app: "Bad_App", url: "x" } })).status).toBe(400);
     expect((await bad({ ...register.spec, toolRisk: { other: "read" } })).status).toBe(400);
-    expect(fetch).not.toHaveBeenCalled();
+    expect(fetch.mock.calls.map(([, init]) => init.method)).toEqual(["GET", "GET"]);
   });
 
   const grant = {
@@ -394,6 +708,26 @@ describe("POST /api/fleet", () => {
     let res = await post(edit);
     expect(res.status).toBe(409);
     await expect(res.json()).resolves.toMatchObject({ error: expect.stringMatching(/Noen andre har endret/) });
+    fetch.mockResolvedValueOnce(Response.json(current));
+    fetch.mockResolvedValueOnce(status(409, "StaleResourceVersion", "modified", ["metadata.resourceVersion"]));
+    await expect((await post(edit)).json()).resolves.toMatchObject({
+      error: "Noen andre har endret dette. Last inn siden på nytt.",
+    });
+    fetch.mockResolvedValueOnce(Response.json(current));
+    fetch.mockResolvedValueOnce(status(409, "RegistryNameTaken", "taken", ["spec.registry.name"]));
+    await expect((await post(edit)).json()).resolves.toMatchObject({
+      error: "Registernavnet er allerede i bruk av en annen MCP-server.",
+    });
+    fetch.mockResolvedValueOnce(Response.json(current));
+    fetch.mockResolvedValueOnce(status(409, "Conflict", "registry name is used", ["spec.registry.name"]));
+    await expect((await post(edit)).json()).resolves.toMatchObject({
+      error: "Registernavnet er allerede i bruk av en annen MCP-server.",
+    });
+    fetch.mockResolvedValueOnce(Response.json(current));
+    fetch.mockResolvedValueOnce(status(409, "OverTeamBudget", "routes of team team-a would be too big"));
+    await expect((await post(edit)).json()).resolves.toMatchObject({
+      error: expect.stringContaining("(OverTeamBudget)"),
+    });
     fetch.mockResolvedValueOnce(Response.json(current));
     fetch.mockResolvedValueOnce(status(422, "Invalid", "tools must be unique", ["spec.allowedTools"]));
     res = await post(edit);

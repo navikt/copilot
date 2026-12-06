@@ -74,9 +74,14 @@ func TestDCR_RegisterAndAuthorize(t *testing.T) {
 		t.Fatalf("metadata missing registration_endpoint: %s", rec.Body.String())
 	}
 
+	auditRegistered := metrics.AuditEvents.WithLabelValues("registered")
+	before := testutil.ToFloat64(auditRegistered)
 	code, out := postRegister(te, opencodeRegistration(), "10.0.0.1")
 	if code != http.StatusCreated {
 		t.Fatalf("register status %d: %v", code, out)
+	}
+	if got := testutil.ToFloat64(auditRegistered) - before; got != 1 {
+		t.Errorf("registration audit count delta = %v, want 1", got)
 	}
 	clientID, _ := out["client_id"].(string)
 	if !strings.HasPrefix(clientID, dcrClientIDPrefix) || len(clientID) < 40 {

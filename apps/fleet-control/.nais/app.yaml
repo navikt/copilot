@@ -1,6 +1,7 @@
-# dev-gcp and prod-gcp (#2754). No ingress: the API is reachable in-cluster only,
-# and accessPolicy.inbound admits only its callers. Each request also
-# needs the caller's Entra token, checked against the client ids below.
+# dev-gcp and prod-gcp (#2754). Dev has a naisdevice-only ingress on the
+# /apis prefix (#3317); prod has no ingress. In-cluster, accessPolicy.inbound
+# admits only the callers. Each request also needs the caller's Entra token,
+# checked against the client ids below.
 apiVersion: nais.io/v1alpha1
 kind: Application
 metadata:
@@ -11,6 +12,12 @@ metadata:
 spec:
   image: {{image}}
   port: 8080
+{{#if ingresses}}
+  ingresses:
+    {{#each ingresses}}
+    - {{this}}
+    {{/each}}
+{{/if}}
   replicas:
     min: {{replicas_min}}
     max: {{replicas_max}}
@@ -39,17 +46,8 @@ spec:
   prometheus:
     enabled: true
     path: /metrics
-{{#if static_teams_secret}}
-  envFrom:
-{{else}}{{#if slack_webhook_secret}}
-  envFrom:
-{{/if}}{{/if}}
-{{#if static_teams_secret}}
-    # Key FLEET_CONTROL_STATIC_TEAMS: JSON of team to member emails, created by
-    # a human. Dev only: the app refuses the list outside dev-* clusters.
-    - secret: {{static_teams_secret}}
-{{/if}}
 {{#if slack_webhook_secret}}
+  envFrom:
     # Nais-managed slack-webhook secret (key apiUrl; FLEET_SLACK_WEBHOOK_URL
     # overrides it if set) for team copilot's channel (ROS FG-14).
     - secret: {{slack_webhook_secret}}
@@ -62,8 +60,6 @@ spec:
       value: "8080"
     - name: SEED_ROUTES_FILE
       value: /app/seed/pilot-routes.{{env}}.yaml
-    - name: SEED_ALLOWLIST_FILE
-      value: /app/seed/allowlist.json
     # Agent profile drafts, dev only (#2582). Empty: no seed.
     - name: SEED_AGENTS_FILE
       value: "{{ seed_agents_file }}"
@@ -75,6 +71,11 @@ spec:
     # Client id for my-copilot's OBO tokens on the /apis and /admin write routes.
     - name: MY_COPILOT_CLIENT_ID
       value: "{{my_copilot_client_id}}"
+    # Prod my-copilot as caller (ADR 0002). Empty: whoami only, nobody.
+    - name: FLEET_PROD_CALLER_ROUTES
+      value: "{{ prod_caller_routes }}"
+    - name: FLEET_PROD_CALLER_SUBS
+      value: "{{ prod_caller_subs }}"
     # Platform team: the only approver of MCPServer versions, in every
     # namespace; MCPServer revocation everywhere, vendor registry names and the
     # global job kill switch (#2634, #2752). Empty: nobody can approve.
@@ -100,6 +101,13 @@ spec:
           namespace: copilot
         - application: my-copilot
           namespace: copilot
+{{#if my_copilot_inbound_cluster}}
+        # Prod my-copilot's step-2 diagnostic (#3321). The receiver accepts
+        # this client for GET whoami only. Never set in prod.
+        - application: my-copilot
+          namespace: copilot
+          cluster: {{my_copilot_inbound_cluster}}
+{{/if}}
 ---
 # Alerts for fleet-control (#2891). Runbooks are in the README under "Alerts".
 apiVersion: monitoring.coreos.com/v1

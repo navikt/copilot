@@ -245,6 +245,17 @@ func TestRetainWaitsForSkipCounts(t *testing.T) {
 		_ = st.Pool.QueryRow(ctx, `SELECT count(*) FROM survey_answers WHERE survey_id = $1`, id).Scan(&n)
 		return n
 	}
+	hash := survey.TextHash("hide this fixture")
+	if err := st.Hide(ctx, "spring", "comment", hash); err != nil {
+		t.Fatal(err)
+	}
+	checkHidden := func(want bool) {
+		t.Helper()
+		hidden, err := st.Hidden(ctx, "spring")
+		if err != nil || hidden[survey.HiddenKey("comment", hash)] != want {
+			t.Fatalf("spring has hidden marker: want %t, error: %v", want, err)
+		}
+	}
 	block := func(on bool) {
 		q := `ALTER TABLE survey_skip_results DROP CONSTRAINT IF EXISTS skip_block`
 		if on {
@@ -269,11 +280,20 @@ func TestRetainWaitsForSkipCounts(t *testing.T) {
 	if count("spring") != 6 || count("autumn") != 0 {
 		t.Fatalf("while skip counts are missing: spring %d (want 6 kept), autumn %d (want 0)", count("spring"), count("autumn"))
 	}
+	checkHidden(true)
 	block(false)
-	st.Retain(ctx, now)
+	st.CloseOut(ctx, now)
+	if _, err := st.purge(ctx, defs[0], now); err != nil {
+		t.Fatal(err)
+	}
 	if count("spring") != 0 {
 		t.Fatalf("after skip counts are written: spring %d rows", count("spring"))
 	}
+	checkHidden(false)
+	if err := st.Hide(ctx, "spring", "comment", hash); err != nil {
+		t.Fatal(err)
+	}
+	checkHidden(false)
 	var marker int
 	_ = st.Pool.QueryRow(ctx, `SELECT count(*) FROM survey_skip_results WHERE survey_id = 'spring' AND version = -1`).Scan(&marker)
 	if marker != 2 { // fast and slow

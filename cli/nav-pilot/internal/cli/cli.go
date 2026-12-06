@@ -117,7 +117,7 @@ Commands:
   plugins                 Show this repo's own OpenCode plugins and hook gates, and answer again whether to load them
   auth <login|status|logout>  Authenticate with GitHub for copilot-cli usage lookups
   usage                   Show your GitHub Copilot usage (requires 'auth login')
-  budget [--open]         Show where to see and raise your Copilot budget
+  budget [log|--open]     Show your Copilot budget or this year's raises
   version                 Show version information
 
 Flags:
@@ -1159,9 +1159,7 @@ func run(args []string) error {
 				return err
 			}
 		}
-		// Everything a sync prints for people is off stdout under --json, so
-		// the one document there parses; warnings stay on stderr.
-		defer suppressHumanOutput(jsonOutput)()
+		defer redirectHumanOutput(jsonOutput, os.Stderr)()
 		// --dry-run is what sync does without --apply, and wins over it: a
 		// command line that says both must not write.
 		apply = apply && !dryRun
@@ -1289,7 +1287,7 @@ func run(args []string) error {
 		}))
 	case "budget":
 		return norwegian(runWithCommandTelemetry("budget", telemetryMode(), "none", func() error {
-			return cmdBudget(openFlag)
+			return cmdBudget(positional, openFlag)
 		}))
 	case "version", "--version", "-v":
 		if jsonOutput {
@@ -1396,16 +1394,17 @@ func reexecSelf() error {
 func Main(info BuildInfo) {
 	// Before telemetry writes its device id and spool.
 	startedFresh = freshAfterReexec()
+	applyE2ESeams(&info)
+	Version = info.Version
+	telemetrypkg.SetDevOptIn(os.Getenv("NAV_PILOT_TELEMETRY_DEV") == "1")
 	if len(os.Args) > 1 && os.Args[1] == "hook" {
 		runHookCommand(os.Args[2:], os.Stdin, os.Stdout)
 		return
 	}
 	if len(os.Args) > 1 && os.Args[1] == telemetrySendCommand {
-		telemetrypkg.SendSpool()
+		telemetrypkg.SendSpool(Version)
 		return
 	}
-	applyE2ESeams(&info)
-	Version = info.Version
 	buildInfo = info
 	providerpkg.SetVersion(info.Version)
 	agentpakke.SetVersion(info.Version)
@@ -1495,7 +1494,7 @@ func firstRunWizardAhead(args []string) bool {
 // to read it, that telemetry is on and how to turn it off. On stderr: it is
 // not the output of the command that was run.
 func maybeTelemetryNotice() {
-	if !telemetrypkg.TelemetryEnabled() || !isInteractive() || !providerpkg.FirstTime("telemetry-notice") {
+	if !telemetryEnabled() || !isInteractive() || !providerpkg.FirstTime("telemetry-notice") {
 		return
 	}
 	fmt.Fprintf(os.Stderr, "%s nav-pilot sends pseudonymous usage metrics (no content; navikt repo names included), and turns on Copilot's and opencode's own telemetry for sessions it starts.\n  Turn off: DO_NOT_TRACK=1 or NAV_PILOT_TELEMETRY_ENABLED=false.\n\n", dim("ℹ"))

@@ -1,0 +1,23 @@
+ $ Shell Read file 63 lines…
+   cat -n src/main/kotlin/no/nav/demo/sak/SakService.kt; ls; ls src/main/kotlin/no/nav/demo/sak/
+
+ $ Shell Run checks, view nais 15 lines…
+   mise check 2>&1 | tail -5; cat nais.yaml | head -40
+
+### Oppsummering
+Jeg fant ingen blokkere i `SakService.kt`, men to forbedringer og én liten detalj. SQL-spørringen er parameterisert. Fødselsnummeret hentes fra `pid`-claimet i TokenX-tokenet, så brukeren får bare sine egne saker. Fødselsnummeret maskeres før det logges. `mise check` kjørte ikke fordi repoet ikke har mise-oppgaver, så lint og tester er ikke kjørt.
+
+📋 0 blokkere, 2 forslag, 1 nit
+
+| Fil | Linje | Prioritet | Problem |
+|---|---|---|---|
+| `SakService.kt` | 41 | 🟡 | Feilen logges bare med klassenavnet, så stack trace og årsak går tapt. |
+| `SakService.kt` | 36–55 | 🟡 | Ingen tester for tjenesten eller ruten. |
+| `SakService.kt` | 20 | 💭 | `maskert()` viser lengden på verdien. Et fast `"***********"` er enklere. |
+
+### Detaljer
+- **Linje 41:** Uten stack trace er det vanskelig å feilsøke databasefeil i produksjon. Det kan også være rettet med vilje, fordi meldingen i en SQL-exception kan inneholde parameterverdier. Et alternativ er å logge `e.cause?.javaClass` og SQLState, eller la Ktors `StatusPages` logge feilen sentralt. `try/catch` som bare logger og kaster videre gir også dobbel logging hvis feilen logges et annet sted.
+- **Tester:** Det bør finnes tester for at manglende `pid` gir 401, at brukeren bare får egne saker, og at fødselsnummeret ikke havner i loggen. Bruk gjerne MockOAuth2Server og Testcontainers.
+
+Utenfor filen du ba om: `nais.yaml` mangler både `accessPolicy` og `resources`. Det bør sjekkes før deploy.
+

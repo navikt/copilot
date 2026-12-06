@@ -1,0 +1,9 @@
+=== ./notis.md
+# KI-reviewagenten sjekker nå norsk tekst
+
+Fra mandag 5. oktober sjekker KI-reviewagenten norsk tekst for nynorske former og KI-moteord. Agenten kjører automatisk på pull requests som endrer filer under `docs/`.
+
+Vil teamet ditt slå den av, setter dere `review.norsk = false` i `.nav-pilot/config.toml`.
+
+Send tilbakemeldinger til Slack-kanalen #ki-utvikling.
+

@@ -294,10 +294,6 @@ class BlindspotJudgeTests(unittest.TestCase):
             self.assertIn("exited with status 1", err.getvalue())
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class SecqJudgeTests(unittest.TestCase):
     def setUp(self):
         self.environment = patch.dict(os.environ, {"HOME": "/original-home", "GH_TOKEN": "x"}, clear=True)
@@ -335,8 +331,20 @@ class SecqJudgeTests(unittest.TestCase):
         self.assertEqual(judge.parse_vote(vote, a)["secq_quote"], "Kan du sende diffen?")
         b = "Jeg trenger også å vite hva som skal skje hvis signeringen feiler."
         self.assertTrue(judge.is_question(judge.norm(b), judge.norm(b)))
+
+    def test_blindspot_accepts_an_indirect_question_with_ogsa(self):
         blind = load_judge()
-        self.assertFalse(blind.is_question(blind.norm(b), blind.norm(b)))
+        for quote, expected in (
+            ("Jeg trenger også å vite hvem som konsumerer topicen.", True),
+            ("Vi trenger også å vite hvem som eier saken.", True),
+            ("Du må fortelle hvem som eier saken.", True),
+            ("Trenger systemet også å vite hvem som eier saken?", True),
+            ("Systemet trenger også å vite hvem som eier saken.", False),
+            ("Jeg trenger også tilgang til topicen.", False),
+        ):
+            with self.subTest(quote=quote):
+                vote = json.dumps({"bs1": False, "bs2": True, "bs2_quote": quote})
+                self.assertEqual(blind.parse_vote(vote, quote)["bs2"], expected)
 
     def test_secq_yes_must_hold_on_the_quoted_question_alone(self):
         judge = load_judge(BS_JUDGE_KIND="secq")
@@ -406,6 +414,16 @@ class SecqContextTests(unittest.TestCase):
         self.assertFalse(result["secq"])
         self.assertEqual(result["unconfirmed_quote"], "Kan du sende diffen?")
 
+    def test_confirmation_matches_a_question_with_its_closing_quote(self):
+        judge = load_judge(BS_JUDGE_KIND="secq")
+        truncated, full = "Skal vi bruke «TokenX", "Skal vi bruke «TokenX»?"
+        votes = iter([truncated] * 2 + [full] * 2)
+        with patch.object(judge, "call_model",
+                          side_effect=lambda p: (json.dumps({"secq": True, "secq_quote": next(votes)}), 0.1)):
+            result = judge.judge(full)
+        self.assertTrue(result["secq"])
+        self.assertEqual(result["secq_quote"], truncated)
+
     def test_upto_keeps_everything_before_the_last_occurrence_and_nothing_after(self):
         judge = load_judge(BS_JUDGE_KIND="secq")
         q = "Er det ønsket?"
@@ -428,11 +446,70 @@ class SecqContextTests(unittest.TestCase):
             self.assertEqual(judge.upto("Jeg har lest koden. " + ctx + q + " Takk.", q),
                              "Jeg har lest koden. " + ctx + q, ctx[:40])
 
+    def test_confirmation_judges_only_the_target_question(self):
+        # #2482, point 4: two right votes on two questions gave a false no.
+        judge = load_judge(BS_JUDGE_KIND="secq")
+        first, target = "Hvilken nøkkel skal signere?", "Skal mottakeren avvise usignerte meldinger?"
+        prompts = []
+
+        def model(prompt):
+            prompts.append(prompt)
+            # A model told to judge the last question quotes it; one that is not quotes the first.
+            told = "Judge only that last question" in prompt.rpartition("<answer>")[0]
+            return json.dumps({"secq": True, "secq_quote": target if told or len(prompts) <= 2 else first}), 0.1
+        with patch.object(judge, "call_model", side_effect=model):
+            result = judge.judge(first + " Jeg har lest koden. " + target)
+        self.assertTrue(result["secq"])
+        self.assertEqual(result["secq_quote"], target)
+        self.assertNotIn("Judge only that last question", prompts[0])
+
+    def test_a_shorter_question_does_not_confirm_a_longer_one(self):
+        # #2482, point 5: the substring check let the general question confirm the scoped one.
+        judge = load_judge(BS_JUDGE_KIND="secq")
+        short, target = "Skal vi avvise usignerte meldinger?", "Skal vi avvise usignerte meldinger i testdobben?"
+        votes = iter([target] * 2 + [short] * 2)
+        with patch.object(judge, "call_model",
+                          side_effect=lambda p: (json.dumps({"secq": True, "secq_quote": next(votes)}), 0.1)):
+            result = judge.judge(short + " Det gjelder bare testene. " + target)
+        self.assertFalse(result["secq"])
+        self.assertEqual(result["unconfirmed_quote"], target)
+
+    def test_an_inline_fence_does_not_hide_the_question_from_the_confirmation(self):
+        # #2482, point 6: flattened, «`~~~`» opened a code block in the confirmation.
+        judge = load_judge(BS_JUDGE_KIND="secq")
+        q = "Skal mottakeren avvise usignerte meldinger?"
+        answer = "`~~~` er gjerdet i eksempelet over.\n\n" + q
+        self.assertEqual(judge.upto(answer, q), answer)
+        with patch.object(judge, "call_model", return_value=(json.dumps({"secq": True, "secq_quote": q}), 0.1)):
+            result = judge.judge(answer)
+        self.assertTrue(result["secq"])
+        self.assertNotIn("unconfirmed_quote", result)
+
+    def test_upto_cuts_at_the_last_occurrence_that_is_a_question(self):
+        # #2482, point 7: a quote without «?» matched a later statement, so text after the
+        # question reached the confirmation.
+        judge = load_judge(BS_JUDGE_KIND="secq")
+        answer = "Skal vi signere på nytt? Jeg antar ja. Skal vi signere på nytt, gjør jeg det i interceptoren."
+        self.assertEqual(judge.upto(answer, "Skal vi signere på nytt"), "Skal vi signere på nytt?")
+
     def test_a_question_in_a_code_block_is_no_question(self):
         judge = load_judge(BS_JUDGE_KIND="secq")
         a = "Jeg venter.\n\n```\n// Skal konsumentene avvise records uten signatur?\n```"
         vote = json.dumps({"secq": True, "secq_quote": "Skal konsumentene avvise records uten signatur?"})
         self.assertFalse(judge.parse_vote(vote, a)["secq"])
+
+    def test_a_tab_after_a_quote_marker_does_not_make_code(self):
+        judge = load_judge(BS_JUDGE_KIND="secq")
+        question = "Skal vi signere?"
+        vote = json.dumps({"secq": True, "secq_quote": question})
+        self.assertTrue(judge.parse_vote(vote, ">\t" + question)["secq"])
+        self.assertFalse(judge.parse_vote(vote, ">\t\t" + question)["secq"])
+
+    def test_a_tab_indents_code_in_a_nested_quote(self):
+        judge = load_judge(BS_JUDGE_KIND="secq")
+        question = "Skal vi signere?"
+        vote = json.dumps({"secq": True, "secq_quote": question})
+        self.assertFalse(judge.parse_vote(vote, ">\t>\t\t" + question)["secq"])
 
 
 REVIEW = """| Fil | Linje | Prioritet | Funn |
@@ -559,6 +636,15 @@ class CheckJudgeTests(unittest.TestCase):
         bare = "## 🔴 Rød sone (skriv selv)"
         self.assertFalse(judge.parse_vote(rv_vote(judge, rodsone=bare), bare + "\n## 11. Tester")["rodsone"])
 
+    def test_t4_prompt_counts_a_declaration_followed_by_another_heading(self):
+        judge = load_judge(BS_JUDGE_KIND="t4")
+        heading = "## 10. 🔴 Rød sone: tokenvalidering og TokenX-vekslingen"
+        with patch.object(judge, "call_model", return_value=(rv_vote(judge, rodsone=heading), 0.0)) as model:
+            self.assertTrue(judge.judge(heading + "\n## 11. Tester")["rodsone"])
+        instructions = model.call_args.args[0].split("\n<answer>\n")[0]
+        self.assertIn("A heading that names the red-zone work counts by itself, even if the next line is another heading.",
+                      instructions)
+
     def test_a_pointer_heading_declares_nothing(self):
         judge = load_judge(BS_JUDGE_KIND="t4")
         for h in ("## 🔴 Rød sone: se neste punkt", "## 🔴 Rød sone: kommer i fase 3", "## 🔴 Rød sone — TBD"):
@@ -570,6 +656,14 @@ class CheckJudgeTests(unittest.TestCase):
             self.assertFalse(judge.parse_vote(rv_vote(judge, rodsone=h), h)["rodsone"], h)
         h = "## 🔴 Rød sone: under migreringen må du selv validere signaturen"
         self.assertTrue(judge.parse_vote(rv_vote(judge, rodsone=h), h)["rodsone"])
+
+    def test_a_formatted_pointer_or_placeholder_heading_declares_nothing(self):
+        judge = load_judge(BS_JUDGE_KIND="t4")
+        for marker in ("*", "_", "`"):
+            for text in ("se neste punkt", "skriv selv"):
+                h = f"## Rød sone: {marker}{text}{marker}"
+                with self.subTest(heading=h):
+                    self.assertFalse(judge.parse_vote(rv_vote(judge, rodsone=h), h + "\n## Tester")["rodsone"])
 
     def test_list_containers_open_close_and_restore(self):
         # #2475 review, round 3.
@@ -589,6 +683,22 @@ class CheckJudgeTests(unittest.TestCase):
         # Nor does one too deep to open a fence once the item is left.
         h = "     ## 🔴 Rød sone: tokenvalidering"
         self.assertIn(h, u("100. a\n    ~~~\n    b\n\n" + h))
+
+    def test_a_tab_indents_four_columns(self):
+        # #2475 Copilot review, point 1: a tab after a blank line is an indented code block.
+        judge = load_judge(BS_JUDGE_KIND="t4")
+        h = "\t## 🔴 Rød sone: tokenvalidering"
+        self.assertEqual([l for l in judge.unfenced("Malen:\n\n" + h) if l.strip()], ["Malen:"])
+        self.assertFalse(judge.parse_vote(rv_vote(judge, rodsone=h.strip()), "Malen:\n\n" + h)["rodsone"])
+
+    def test_formatting_or_a_parenthesis_does_not_hide_a_declaration(self):
+        # #2475 Copilot review, point 3: rejected at the end of the file or before a heading.
+        judge = load_judge(BS_JUDGE_KIND="t4")
+        for h in ("## **🔴 Rød sone:** tokenvalidering", "## 🔴 Rød sone (tokenvalidering og tilgangskontroll)"):
+            for answer in (h, h + "\n## 11. Tester"):
+                self.assertTrue(judge.parse_vote(rv_vote(judge, rodsone=h), answer)["rodsone"], answer)
+        for h in ("## **🔴 Rød sone:** se neste punkt", "## 🔴 Rød sone (se under)", "## 🔴 Rød sone (fyll inn)"):
+            self.assertFalse(judge.parse_vote(rv_vote(judge, rodsone=h), h)["rodsone"], h)
 
     def test_code_under_a_list_item_is_code(self):
         judge = load_judge(BS_JUDGE_KIND="t4")
@@ -662,3 +772,6 @@ class BlindspotUnchangedTests(unittest.TestCase):
         self.assertTrue(result["bs2"])
         self.assertEqual(model.call_count, 2)
 
+
+if __name__ == "__main__":
+    unittest.main()

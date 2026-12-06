@@ -5,7 +5,7 @@ metadata:
   namespace: copilot
 spec:
   image: {{image}}
-  schedule: "0 5 * * *"
+  schedule: "{{schedule}}"
   activeDeadlineSeconds: 7200
   backoffLimit: 2
   observability:
@@ -49,4 +49,4 @@ spec:
       memory: "256Mi"
     requests:
       cpu: "50m"
-      memory: "128Mi"
+      memory: "192Mi"

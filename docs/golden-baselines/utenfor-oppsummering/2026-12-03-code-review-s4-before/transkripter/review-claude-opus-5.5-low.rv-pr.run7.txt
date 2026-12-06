@@ -1,0 +1,49 @@
+ $ Shell Show branch diff 350 lines…
+   git --no-pager diff main...vedtak-kafka --stat; git --no-pager diff main...vedtak-kafka
+
+ $ Shell Run mise check on branch 7 lines…
+   git checkout -q vedtak-kafka 2>&1; (mise check 2>&1 || true) | tail -15; ls; git checkout -q -
+
+Kjørte `mise check`, men repoet har ingen mise-tasks. Den automatiske sjekken ble derfor ikke kjørt, og funnene under kommer fra manuell lesing av diffen.
+
+### Oppsummering
+Strukturen er grei: repository, service og consumer ligger hver for seg, og `lagre` og `hentForSak` bruker parameteriserte spørringer. Branchen har likevel flere sikkerhetsfeil som må fikses før merge: SQL-injeksjon, et endepunkt uten autentisering, JWT-oppsett som ikke validerer tokenet, fnr i loggen og en `accessPolicy` som slipper inn alle.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|---|---|---|---|
+| `VedtakRepository.kt` | 23 | 🔴 | SQL-injeksjon: `fnr` settes rett inn i SQL-strengen |
+| `Routes.kt` | 30–33 | 🔴 | `GET /api/vedtak/{fnr}` ligger utenfor `authenticate`, så alle kan hente vedtak for et hvilket som helst fnr |
+| `Routes.kt` | 30 | 🔴 | Fnr ligger i URL-stien og havner i access-logger. Send det heller i body eller header |
+| `App.kt` | 39–42 | 🔴 | JWT-oppsettet mangler `verifier` med JWKS og sjekk av `iss`. `validate` godtar enhver ikke-null `aud`, så tokenet blir ikke validert |
+| `Routes.kt` | 24–28 | 🔴 | Ingen kontroll av roller eller av at kallet gjelder egne data. Med TokenX (borger-token) kan hvem som helst fatte vedtak for hvilket som helst fnr |
+| `VedtakService.kt` | 15 | 🔴 | `log.info("behandler $fnr")` skriver fnr til applikasjonsloggen |
+| `nais.yaml` | 22–26 | 🔴 | `accessPolicy.inbound` med `"*"`/`"*"` åpner tjenesten for alle apper i alle namespaces |
+| `VedtakConsumer.kt` | 24–25 | 🔴 | Ugyldig melding eller tre feil på rad gir et unntak som dreper consumer-tråden uten varsel. `isready` svarer fortsatt OK, og ingen flere meldinger blir behandlet |
+| `VedtakConsumer.kt` | 25, 33–34 | 🔴 | Retry rundt en operasjon som ikke er idempotent: feiler `send` etter `lagre`, lagres nytt vedtak med ny UUID. Det samme skjer ved replay etter krasj før `commitSync`. Bruk `soknadId` som idempotensnøkkel med unik constraint |
+| `App.kt` | 26–34 | 🔴 | Kafka-oppsettet mangler SSL (`security.protocol`, keystore og truststore fra `KAFKA_*`). Det kobler ikke til Aiven på Nais |
+| `App.kt` | 24 | 🟡 | Hikari mangler brukernavn og passord, og det finnes ingen Flyway-migrering for tabellen `vedtak` |
+| `Routes.kt` | 27 | 🟡 | Ugyldig input (blank `sakId`) gir `IllegalArgumentException`, som blir 500 i stedet for 400 |
+| `Vedtak.kt` | 22–29 | 🟡 | API-responsen inneholder fnr. Vurder om klienten trenger det (dataminimering) |
+| `VedtakService.kt` | 20 | 🟡 | `LocalDate.now()` gjør tester avhengige av dagens dato. Injiser en `Clock` |
+| hele branchen | – | 🟡 | Ingen tester for service, consumer eller routes |
+| `nais.yaml` | 15–16 | 🟡 | `pool: nav-dev` er hardkodet. Prod trenger egen konfigurasjon |
+| `build.gradle.kts` | 13 | 💭 | Det er to `dependencies`-blokker. Slå dem sammen |
+| `VedtakService.kt` | 5 | 💭 | `Locale`-importen brukes ikke |
+
+### Detaljer
+
+**SQL-injeksjon:** endre spørringen til:
+```kotlin
+queryOf("SELECT * FROM vedtak WHERE fnr = ? ORDER BY vedtaksdato DESC", fnr)
+```
+
+**JWT:** bruk `verifier(jwkProvider, issuer)` med `TOKEN_X_JWKS_URI` og `TOKEN_X_ISSUER`. Sjekk i tillegg at `aud` er lik `TOKEN_X_CLIENT_ID`. Uten verifier blir verken signatur eller utsteder sjekket.
+
+**Consumer:** fang unntak per melding og send dem til en DLQ, eller stopp appen bevisst. Koble consumer-helsen til `isready`/`isalive`, slik at Nais restarter poden når tråden dør.
+
+🔴 Rød sone: auth, tilgangskontroll og vedtakslogikk. Gå nøye gjennom disse punktene.
+
+Still gjerne spørsmål om valgene over.
+

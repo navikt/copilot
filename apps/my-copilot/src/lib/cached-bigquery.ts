@@ -144,16 +144,35 @@ export async function getTeamYearOverview(team: string, year: number, token: str
 }
 
 // react cache(): streamed sections of one render share a single request, not a second BFF cache.
-export const getAdminMonthlyOverview = cache((year: number, token: string): Promise<AdminMonthlyOverview> =>
-  backendRequest<AdminMonthlyOverview>(`/api/v1/admin/billing/monthly?year=${year}`, token)
+export const getAdminMonthlyOverview = cache(
+  (year: number, token: string, month?: string): Promise<AdminMonthlyOverview> =>
+    backendRequest<AdminMonthlyOverview>(
+      `/api/v1/admin/billing/monthly?year=${year}${month ? `&month=${encodeURIComponent(month)}` : ""}`,
+      token
+    )
 );
+
+type SeatCount = { count: number | null; suppressed: boolean };
+
+type InactiveSeatReport = {
+  org: string;
+  generatedAt: string;
+  activityWindowDays: number;
+  counts: Record<"active" | "stale" | "never_used" | "unknown" | "total", SeatCount>;
+  never_used_note: string;
+  coverage: { covered: string[]; not_covered_note: string };
+};
+
+export function getInactiveSeatReport(token: string): Promise<InactiveSeatReport> {
+  return backendRequest<InactiveSeatReport>("/api/v1/admin/seats/inactive", token, { cache: "no-store" });
+}
 
 export async function getSpendBands(token: string): Promise<SpendBands> {
   return backendRequest<SpendBands>("/api/v1/copilot/usage/spend-bands", token);
 }
 
-export const getCostForecast = cache((token: string): Promise<CostForecast> =>
-  backendRequest<CostForecast>("/api/v1/admin/billing/cost-forecast", token)
+export const getCostForecast = cache((token: string, month?: string): Promise<CostForecast> =>
+  backendRequest<CostForecast>(`/api/v1/admin/billing/cost-forecast${month ? `?month=${month}` : ""}`, token)
 );
 
 /** Admin only: copilot-api answers 404 to everyone else. */

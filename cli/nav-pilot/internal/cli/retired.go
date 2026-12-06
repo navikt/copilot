@@ -97,6 +97,8 @@ type retiredOrphan struct {
 	// Artifact is the artifact the file belongs to: the skill directory
 	// ("skills/aksel-spacing") or the file itself for a one-file kind.
 	Artifact string
+	// Blob is the hash the file matched when it was found.
+	Blob string
 }
 
 // findRetiredOrphans returns the installed artifacts the source has retired,
@@ -141,7 +143,7 @@ func findRetiredOrphans(scope *InstallScope, sourceDir string, pakke *agentpakke
 		for _, b := range blobs {
 			if b == have {
 				found = append(found, retiredOrphan{Path: srcPath, Local: local, Replacement: m.replacementFor(srcPath),
-					Artifact: strings.TrimSuffix(srcPath, file) + strings.SplitN(file, "/", 2)[0]})
+					Artifact: strings.TrimSuffix(srcPath, file) + strings.SplitN(file, "/", 2)[0], Blob: have})
 				break
 			}
 		}
@@ -201,13 +203,29 @@ func kindForPath(srcPath string, layout *agentpakke.Layout) (*source.ArtifactKin
 	return nil, ""
 }
 
-// removeRetiredOrphans deletes the given files, returning how many went away.
+// removeRetiredOrphans deletes the given files, returning how many went away
+// and the paths kept because they changed since the scan.
 // Best effort per file: one unremovable leftover must not fail a sync that has
 // already done its real work.
-func removeRetiredOrphans(scope *InstallScope, orphans []retiredOrphan, quiet bool) int {
+func removeRetiredOrphans(scope *InstallScope, orphans []retiredOrphan, quiet bool) (int, []string) {
 	removed := 0
+	var kept []string
 	for _, o := range orphans {
-		err := os.Remove(o.Local)
+		// Check again right before the delete: an edit made since the scan is
+		// the user's work (#3331). Lstat first, so a symlink or FIFO is never
+		// opened; anything but a regular file with the scanned bytes stays.
+		fi, err := os.Lstat(o.Local)
+		if os.IsNotExist(err) {
+			continue // already gone, and not removed by this pass
+		}
+		if err != nil && !os.IsNotExist(err) || err == nil && !unchangedRegular(o.Local, fi, o.Blob) {
+			if !quiet {
+				fmt.Printf("  %s %s changed during the sync and was kept\n", yellow("⚠"), o.Path)
+			}
+			kept = append(kept, o.Path)
+			continue
+		}
+		err = os.Remove(o.Local)
 		if err != nil && !os.IsNotExist(err) {
 			if !quiet {
 				fmt.Printf("  %s %s could not be removed: %v\n", yellow("⚠"), o.Path, err)
@@ -222,11 +240,21 @@ func removeRetiredOrphans(scope *InstallScope, orphans []retiredOrphan, quiet bo
 		}
 		afterArtifactRemoved(scope, o.Local, quiet)
 		if !quiet {
-			fmt.Printf("  %s %s\n", red("×"), o.Path)
+			fmt.Printf("  %s %s%s\n", red("×"), o.Path, formatReplacementNote(o.Replacement))
 		}
 		removed++
 	}
-	return removed
+	return removed, kept
+}
+
+// unchangedRegular reports whether fi is a regular file whose bytes still hash
+// to blob. It reads only after the regular-file check.
+func unchangedRegular(path string, fi os.FileInfo, blob string) bool {
+	if !fi.Mode().IsRegular() {
+		return false
+	}
+	data, err := os.ReadFile(path)
+	return err == nil && blobHash(data) == blob
 }
 
 // retiredPaths is the orphan list as source paths, for the JSON document.
@@ -373,4 +401,48 @@ func mergeRetired(a, b []retiredOrphan) []retiredOrphan {
 	}
 	sort.Slice(a, func(i, j int) bool { return a[i].Path < a[j].Path })
 	return a
+}
+
+// replacementsByLocal maps an installed path (relative to the scope root, as
+// the state file records it) to the artifact the source names as its
+// replacement. The ordinary deletion pass uses it to say, once, what to use
+// instead of a file it removes (#604).
+func replacementsByLocal(scope *InstallScope, sourceDir string, pakke *agentpakke.Manifest) map[string]string {
+	m := loadRetired(sourceDir)
+	if m == nil || len(m.Replacements) == 0 {
+		return nil
+	}
+	var layout *agentpakke.Layout
+	if pakke != nil {
+		layout = pakke.Layout
+	}
+	out := map[string]string{}
+	for srcPath, repl := range m.Replacements {
+		kind, file := kindForPath(srcPath, layout)
+		if kind == nil {
+			continue
+		}
+		if rel, err := filepath.Rel(scope.RootDir, scope.DstPath(kind.Dir, file)); err == nil {
+			out[filepath.ToSlash(rel)] = repl
+		}
+	}
+	return out
+}
+
+// replacementNote is the suffix a removal line carries when the source names a
+// replacement, or "" when it does not.
+func replacementNote(repl map[string]string, p string) string {
+	for q := strings.TrimSuffix(p, "/"); q != "." && q != "/" && q != ""; q = path.Dir(q) {
+		if r := repl[q]; r != "" {
+			return formatReplacementNote(r)
+		}
+	}
+	return ""
+}
+
+func formatReplacementNote(replacement string) string {
+	if replacement == "" {
+		return ""
+	}
+	return "; use the " + domain.SafeText(replacement, 120) + " skill instead"
 }

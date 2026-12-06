@@ -344,23 +344,32 @@ cplt config set allow.domains min.host.no`}
             pnpm
           </LinkableHeading>
           <BodyLong>
-            I sandkassen legger pnpm lageret i repoet, i <code className={code}>.pnpm-store/</code> eller{" "}
-            <code className={code}>node_modules/.pnpm-store/</code>, og laster ned alle pakkene på nytt i hvert repo og
-            hvert worktree. Årsaken er at pnpm vil lage en mappe i <code className={code}>$PNPM_HOME</code>, der agenten
-            ikke får skrive (
-            <a href="https://github.com/navikt/cplt/issues/637" className={linkClass}>
-              cplt#637
-            </a>
-            ). Pek pnpm på det felles lageret, her på macOS:
+            Sjekk hvilket lager pnpm bruker før du endrer oppsettet. Kjør begge kommandoene fra mappa der du starter
+            nav-pilot, eller fra mappa du oppgir med <code className={code}>--project-dir</code>:
           </BodyLong>
           <CodeBlock compact>
-            {`export pnpm_config_store_dir=$HOME/Library/pnpm/store   # i skallet, for eksempel ~/.zshrc
-cplt config set sandbox.pass_env pnpm_config_store_dir   # send den inn i sandkassen`}
+            {`pnpm store path
+cplt --project-dir "$PWD" exec -- pnpm store path`}
           </CodeBlock>
           <BodyLong>
-            Ellers legger du lageret i <code className={code}>.gitignore</code>:
+            Viser begge samme sti utenfor det administrerte worktreet, trenger du ingen ekstra innstilling. Nyere cplt
+            peker pnpm 11 og nyere på det felles standardlageret når lageret finnes, cplt har tilgang og cplt ikke
+            finner en egen lagerinnstilling. Da slipper pnpm å prøve å opprette en midlertidig mappe direkte i det
+            skrivebeskyttede <code className={code}>$PNPM_HOME</code> og falle tilbake til et lokalt lager. Se{" "}
+            <a href="https://github.com/navikt/cplt/pull/879" className={linkClass}>
+              cplt#879
+            </a>
+            .
           </BodyLong>
-          <CodeBlock compact>{`echo ".pnpm-store/" >> .gitignore`}</CodeBlock>
+          <BodyLong>
+            Ligger lageret i worktreet, sjekk pnpm- og cplt-versjonen og se etter en overstyring av lagerstien. Bruk et
+            lager utenfor worktreet for å unngå prosjektlenker til andre worktrees.{" "}
+            <code className={code}>.gitignore</code> påvirker ikke cplts sjekk. Stopper cplt før pnpm får kjørt, se{" "}
+            <NextLink href="/nav-pilot/guider/cplt-feilmeldinger#worktree-links" className={linkClass}>
+              feilsøking for administrerte worktrees
+            </NextLink>
+            .
+          </BodyLong>
           <BodyLong>
             Skript som kjører når en pakke installeres, er slått av i sandkassen for npm, pnpm og yarn 1 (ikke yarn 2 og
             nyere), se{" "}

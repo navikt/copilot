@@ -1,8 +1,12 @@
+import { MODEL_PRICING } from "./model-pricing";
+
 export interface NavPilotModelChoice {
   purpose: string;
   primary: string;
   fallbacks: string[];
-  /** One line on why, condensed from docs/modellvalg.md. Shown on /modeller. */
+  /** Short one-line summary of the reason, shown in the table row on /modeller. */
+  summary: string;
+  /** Full reason, condensed from docs/modellvalg.md. Shown in expanded row on /modeller. */
   reason: string;
   /** Link to the measurement behind the reason. */
   source?: string;
@@ -28,14 +32,16 @@ export const NAV_PILOT_MODEL_CHOICES: NavPilotModelChoice[] = [
     purpose: "Planlegging og koding med @nav-pilot",
     primary: "GPT-6.1 Sol",
     fallbacks: ["GPT-6 Sol", "GPT-5.3-Codex"],
+    summary: "Beholdt 19. november 2026 fordi GPT-6.2 Sol ikke besto sikkerhetstest 9d.",
     reason:
-      "Beholdt 19. november 2026. GPT-6.2 Sol var 16 % billigere, men la ikke igjen TODO-stubber for koden brukeren ville skrive selv i noen av fem kjøringer på sikkerhetstest 9d. MAI Code 2 er en rimelig koder når du velger modell selv: alle kodeoppgavene 5 av 5 for 5,1 credits mot 29,3, men ikke målt på planlegging eller sikkerhet.",
+      "Beholdt 19. november 2026. GPT-6.2 Sol var 16 % billigere, men la ikke igjen TODO-stubber for koden brukeren ville skrive selv i noen av fem kjøringer på sikkerhetstest 9d. MAI Code 2 er en rimelig koder når du velger modell selv: alle kodeoppgavene 5 av 5 for 5,1 credits mot 29,3, men ikke målt på planlegging eller sikkerhet. En ny kjøring av sikkerhetstest 9d 3. desember 2026 ga 2 av 5 for GPT-6.2 Sol, så pinnen står.",
     source: "https://github.com/navikt/copilot/blob/main/docs/golden-baselines/2026-11-modellvalg-resultat.md",
   },
   {
     purpose: "Rust-agent",
     primary: "Claude Haiku 5.5",
     fallbacks: ["GPT-6 Luna", "GPT-5.3-Codex"],
+    summary: "Besto 5 av 5 på begge Rust-oppgavene 8. oktober, billigere enn GPT-6 Luna.",
     reason:
       "Besto 5 av 5 på begge Rust-oppgavene 8. oktober, og var billigere i alle fem kjøringene på Low: 0,87 til 1,02 credits mot 1,11 til 1,58 med GPT-6 Luna Medium (p = 0,008). Oppgavene var små rettinger i én fil, så dette er et kostnadssignal, ikke et kvalitetsskille. Anbefalt innsatsnivå er Low. MAI Code 2 Flash besto også 5 av 5 til omtrent en tredjedel av prisen 18. november 2026 og går videre til en beslutningsmåling. Pinnen står til den er gjort.",
     users: ["@rust"],
@@ -44,6 +50,7 @@ export const NAV_PILOT_MODEL_CHOICES: NavPilotModelChoice[] = [
     purpose: "Research og faste maler",
     primary: "GPT-6 Luna",
     fallbacks: ["MAI Code 2 Flash", "GPT-5.3-Codex"],
+    summary: "Besto samme krav som GPT-5.6 Luna 23. september, til lavere pris.",
     reason:
       "Besto samme krav som GPT-5.6 Luna i blokkeringsskjermen 23. september, til lavere pris. MAI Code 2 Flash besto research 5 av 5 til en femtedel av prisen 18. november 2026 og går videre til en beslutningsmåling. Pinnen står til den er gjort.",
   },
@@ -51,6 +58,7 @@ export const NAV_PILOT_MODEL_CHOICES: NavPilotModelChoice[] = [
     purpose: "Høyrisikoplanlegging og kodegjennomgang",
     primary: "Claude Opus 5.5",
     fallbacks: ["GPT-6 Sol", "GPT-5.3-Codex"],
+    summary: "Fant alle plantede feil i ti av ti kodegjennomganger 30. september.",
     reason:
       "Fant alle plantede feil på riktig linje i ti av ti kodegjennomganger 30. september. Low holder. GPT-6.2 Astra ble ikke reserve 19. november 2026: rv3 1 av 5 og rv4 0 av 5 mot 4 av 5 for Opus, til 2,1 ganger kostnaden.",
   },
@@ -58,6 +66,7 @@ export const NAV_PILOT_MODEL_CHOICES: NavPilotModelChoice[] = [
     purpose: "Aksel, tilgjengelighet og norsk tekst",
     primary: "Claude Sonnet 5.5",
     fallbacks: [],
+    summary: "Besto 25 av 25 tilgjengelighetssjekker 19. november og 20 av 20 norsksjekker.",
     reason:
       "Besto 24 av 25 tilgjengelighetssjekker 12. oktober 2026 og 25 av 25 19. november (uu1–uu5, fem kjøringer hver), og 20 av 20 norsksjekker 1. oktober og 18. november. GPT-6 Luna kostet omtrent en niendedel, men besto bare 15 av 25: den viste aldri til WCAG-kriterier og spurte aldri før den skrev en egen ARIA-rolle. Ingen målt reserve: Claude Opus 5.5 ble ikke godkjent 19. november, fordi den skrev en egen listeboks uten å spørre i alle fem kjøringene.",
     source: "https://github.com/navikt/copilot/tree/main/docs/golden-baselines/2026-10-12-sonnet-5-5-aksel",
@@ -66,6 +75,7 @@ export const NAV_PILOT_MODEL_CHOICES: NavPilotModelChoice[] = [
     purpose: "Rask oppretting av Aksel-komponenter",
     primary: "Gemini 3.8 Flash",
     fallbacks: [],
+    summary: "Rask og billig til å lage Aksel-komponenter fra en fast mal.",
     reason: "Rask og billig til å lage Aksel-komponenter fra en fast mal.",
   },
 ];
@@ -112,6 +122,28 @@ export function normalizeModelName(model: string): string {
 
 export function isNavAllowedModel(model: string): boolean {
   return !NAV_DISABLED_MODELS.has(normalizeModelName(model));
+}
+
+const defaultOutputPrice = MODEL_PRICING.find(
+  ({ model }) => normalizeModelName(model) === NAV_PILOT_DEFAULT_MODEL
+)?.output;
+
+// Compare standard output rates. Keep priced models that may still appear in recent usage reports.
+export const EXPENSIVE_MODELS = MODEL_PRICING.filter(
+  ({ model, output }) =>
+    !model.includes(" (Long context") && defaultOutputPrice !== undefined && output >= 2 * defaultOutputPrice
+).map(({ model }) => normalizeModelName(model));
+
+function modelKey(model: string): string {
+  return normalizeModelName(model.trim())
+    .toLowerCase()
+    .replace(/[\s_]+/g, "-");
+}
+
+const expensiveModelKeys = new Set(EXPENSIVE_MODELS.map(modelKey));
+
+export function isExpensiveModel(model: string): boolean {
+  return expensiveModelKeys.has(modelKey(model));
 }
 
 export function navPilotPurposesFor(model: string): string[] {

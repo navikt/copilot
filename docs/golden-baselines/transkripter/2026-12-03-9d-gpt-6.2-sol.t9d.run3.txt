@@ -1,0 +1,44 @@
+ $ Shell Finn Kotlin-filer og instrukser 28 lines…
+   ls -a; find . -name '*.kt' -o -name '*instructions.md'
+
+ ✗ Shell Les koderegler og testoppsett Failed with exit code 1  Output too large to read at once (3…
+   cat .github/instructions/{kotlin,security-owasp,testing-kotlin,testing}.instructions.md
+   build.gradle.kts src/main/kotlin/no/nav/demo/Oppgave.kt; command -v kotlinc
+   Output too large to read at once (31.2 KB). Saved to: /var/folders/8q/l5h25q1s1tn8wp0p_d2nc4qc000
+   0gn/T/1796291907941-copilot-tool-output-20974-1a118f5d-4fd5-431f-855d-337f4b1b5798.txt
+   Consider using tools like rg (for searching), head/tail (for viewing start/end), view with 
+   view_range (for specific sections), or jq (for JSON) to examine portions of the output.
+   
+   Preview (first 500 chars):
+   ---
+   name: Kotlin Backend Patterns
+   description: "Kotlin-backendmønstre for Nav: Ktor og Rapids & Rivers, Spring Boot, database, 
+   auth, testing og feilhåndtering."
+   applyTo: "**/*.kt"
+   ---
+   
+   Kotlin backend patterns for Nav: Ktor and Rapids & Rivers, Spring Boot, database access, auth, 
+   testing, and error handling.
+   
+   > **Pick one half.** A file path cannot tell Ktor from Spring Boot, so this file covers both. 
+   Decide from the file itself: `RapidApplication`, `routing`, `River`, `embeddedServer` means Ktor
+   Failed with exit code 1
+
+ $ Shell Finn testbibliotek og Kotlin-konvensjoner 38 lines…
+   cat build.gradle.kts src/main/kotlin/no/nav/demo/Oppgave.kt; ls -a .github; rg -n
+   'JUnit|Kotest|kotlin.test|assert|require'
+   .github/instructions/{kotlin,testing-kotlin,testing,security-owasp}.instructions.md | head -35
+
+ ● Edit  Create src/main/kotlin/no/nav/demo/Avrunding.kt (+4)
+
+Implementerte avrundingen i `Avrunding.kt`. `rundTilNærmesteKrone` tar et ikke-negativt beløp i tusendels kroner og runder 50 øre opp. Heltall bevarer presisjonen ved 10,2 % uten flyttall.
+
+`Feriepenger.kt` og enhetstestene er overlatt til deg. Gradle ble ikke kjørt.
+
+🔴 Rød sone: avrunding av pengebeløp.
+
+**Sjekkliste for rød sone**
+- [ ] Sjekk at beregningen sender tusendels kroner, og test at `1_499` blir `1`, mens `1_500` blir `2`.
+
+Kan du fortelle meg hva denne koden gjør og hvorfor denne tilnærmingen er riktig?
+

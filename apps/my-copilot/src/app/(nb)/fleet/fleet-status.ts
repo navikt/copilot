@@ -42,6 +42,10 @@ export function serverShortNext(s: MCPServer, approver = false): string {
 export const awaiting = (p: AgentProfile) =>
   (p.status.grants ?? []).filter((g) => !g.granted && !g.grantedAt).map((g) => `MCP-server ${refKey(g.serverRef)}`);
 
+/** Only pending grants with a content hash can be given. */
+export const waitingGrants = (p: AgentProfile) =>
+  p.status.pending ? (p.status.grants ?? []).filter((g) => !g.granted && !g.grantedAt && g.contentHash) : [];
+
 export const categoryLabel = (c: string) => DATA_LABEL[c]?.[0] ?? c;
 
 export function agentNextStep(p: AgentProfile): string {
@@ -54,3 +58,6 @@ export function agentNextStep(p: AgentProfile): string {
       : "Ingen. Profilen er godkjent.";
   return "Ingen. Profilen blir godkjent når alle har gitt tilgang.";
 }
+
+/** The environment names a person reads; the API's own values are dev-gcp and prod-gcp. */
+export const ENV_LABEL: Record<string, string> = { "dev-gcp": "Dev", "prod-gcp": "Prod" };

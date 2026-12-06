@@ -354,8 +354,8 @@
     },
     {
       "type": "stat",
-      "title": "Latency p95 incl. SSE",
-      "description": "No latency alert; shown for trend. Includes SSE streams, which count until they close, and fast 401s. Shown as p95 incl. SSE until the gateway has an SSE label.",
+      "title": "MCP latency p95 excl. SSE",
+      "description": "Non-streaming MCP responses, including fast 401s. No latency alert.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_METRICS}"
@@ -396,7 +396,7 @@
       },
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(fleet_gateway_mcp_request_duration_seconds_bucket{namespace=\"$namespace\", k8s_cluster_name=~\"$env\", route=~\"$route\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(fleet_gateway_mcp_request_duration_seconds_bucket{namespace=\"$namespace\", k8s_cluster_name=~\"$env\", route=~\"$route\", kind=\"json\"}[5m])))",
           "legendFormat": "",
           "refId": "A"
         }
@@ -412,7 +412,7 @@
     {
       "type": "stat",
       "title": "Worst route error ratio (5 min)",
-      "description": "Highest 5-minute error ratio of any route, from the recording rule the SLO alerts use (#2972). Orange from 3 % and red from 7.2 %, the slow and fast burn thresholds for the 99.5 % target. Errors follow the SLO in #2972: gateway faults count as bad (store_error, upstream_token_error, over_capacity, sse_over_capacity); unauthorized, disabled and tool_denied are left out of the total; upstream_<code> and upstream_error are not counted as bad. Target 99.5 % availability per route per month. The latency SLO (p95 below 1 s, SSE excluded) has no panel until #2973 adds an SSE label.",
+      "description": "Highest 5-minute error ratio of any route, from the recording rule the SLO alerts use (#2972). Orange from 3 % and red from 7.2 %, the slow and fast burn thresholds for the 99.5 % target. Errors follow the SLO in #2972: gateway faults count as bad (store_error, upstream_token_error, over_capacity, sse_over_capacity); unauthorized, disabled and tool_denied are left out of the total; upstream_<code> and upstream_error are not counted as bad. Target 99.5 % availability per route per month.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_METRICS}"
@@ -552,7 +552,7 @@
     {
       "type": "stat",
       "title": "Availability (1 d) by route",
-      "description": "Share of counted MCP calls that succeeded over the last day, per route. Red below 97 %: an error ratio of 3 %, which is 6x burn, the slow alert's threshold on its own 1 d window. The fast alert (14.4x) uses 5 min and 1 h windows; see the fast burn panel. A route with fewer than 20 counted calls in a day shows no tile: too little traffic to judge. Errors follow the SLO in #2972: gateway faults count as bad (store_error, upstream_token_error, over_capacity, sse_over_capacity); unauthorized, disabled and tool_denied are left out of the total; upstream_<code> and upstream_error are not counted as bad. Target 99.5 % availability per route per month. The latency SLO (p95 below 1 s, SSE excluded) has no panel until #2973 adds an SSE label.",
+      "description": "Share of counted MCP calls that succeeded over the last day, per route. Red below 97 %: an error ratio of 3 %, which is 6x burn, the slow alert's threshold on its own 1 d window. The fast alert (14.4x) uses 5 min and 1 h windows; see the fast burn panel. A route with fewer than 20 counted calls in a day shows no tile: too little traffic to judge. Errors follow the SLO in #2972: gateway faults count as bad (store_error, upstream_token_error, over_capacity, sse_over_capacity); unauthorized, disabled and tool_denied are left out of the total; upstream_<code> and upstream_error are not counted as bad. Target 99.5 % availability per route per month.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_METRICS}"
@@ -676,7 +676,7 @@
     {
       "type": "timeseries",
       "title": "Fast burn (5 min and 1 h)",
-      "description": "Error ratio divided by the error budget (0.5 %), over the two windows FleetGatewayAvailabilityBurnFast uses. It fires when both are above 14.4x (dashed line). Errors follow the SLO in #2972: gateway faults count as bad (store_error, upstream_token_error, over_capacity, sse_over_capacity); unauthorized, disabled and tool_denied are left out of the total; upstream_<code> and upstream_error are not counted as bad. Target 99.5 % availability per route per month. The latency SLO (p95 below 1 s, SSE excluded) has no panel until #2973 adds an SSE label.",
+      "description": "Error ratio divided by the error budget (0.5 %), over the two windows FleetGatewayAvailabilityBurnFast uses. It fires when both are above 14.4x (dashed line). Errors follow the SLO in #2972: gateway faults count as bad (store_error, upstream_token_error, over_capacity, sse_over_capacity); unauthorized, disabled and tool_denied are left out of the total; upstream_<code> and upstream_error are not counted as bad. Target 99.5 % availability per route per month.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_METRICS}"
@@ -753,7 +753,7 @@
     {
       "type": "timeseries",
       "title": "Slow burn (6 h and 1 d)",
-      "description": "Error ratio divided by the error budget (0.5 %), over the two windows FleetGatewayAvailabilityBurnSlow uses. It fires when both are above 6x (dashed line). Errors follow the SLO in #2972: gateway faults count as bad (store_error, upstream_token_error, over_capacity, sse_over_capacity); unauthorized, disabled and tool_denied are left out of the total; upstream_<code> and upstream_error are not counted as bad. Target 99.5 % availability per route per month. The latency SLO (p95 below 1 s, SSE excluded) has no panel until #2973 adds an SSE label.",
+      "description": "Error ratio divided by the error budget (0.5 %), over the two windows FleetGatewayAvailabilityBurnSlow uses. It fires when both are above 6x (dashed line). Errors follow the SLO in #2972: gateway faults count as bad (store_error, upstream_token_error, over_capacity, sse_over_capacity); unauthorized, disabled and tool_denied are left out of the total; upstream_<code> and upstream_error are not counted as bad. Target 99.5 % availability per route per month.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_METRICS}"
@@ -2800,19 +2800,19 @@
           "pluginVersion": "12.3.2",
           "targets": [
             {
-              "expr": "histogram_quantile(0.5, sum by (route, le) (rate(fleet_gateway_mcp_request_duration_seconds_bucket{namespace=\"$namespace\", k8s_cluster_name=~\"$env\", route=~\"$route\"}[$__rate_interval]))) and on (route) sum by (route) (rate(fleet_gateway_mcp_request_duration_seconds_count{namespace=\"$namespace\", k8s_cluster_name=~\"$env\", route=~\"$route\"}[$__rate_interval])) > 0",
+              "expr": "histogram_quantile(0.5, sum by (route, le) (rate(fleet_gateway_mcp_request_duration_seconds_bucket{namespace=\"$namespace\", k8s_cluster_name=~\"$env\", route=~\"$route\", kind=\"json\"}[$__rate_interval]))) and on (route) sum by (route) (rate(fleet_gateway_mcp_request_duration_seconds_count{namespace=\"$namespace\", k8s_cluster_name=~\"$env\", route=~\"$route\", kind=\"json\"}[$__rate_interval])) > 0",
               "legendFormat": "{{route}} p50",
               "refId": "A"
             },
             {
-              "expr": "histogram_quantile(0.95, sum by (route, le) (rate(fleet_gateway_mcp_request_duration_seconds_bucket{namespace=\"$namespace\", k8s_cluster_name=~\"$env\", route=~\"$route\"}[$__rate_interval]))) and on (route) sum by (route) (rate(fleet_gateway_mcp_request_duration_seconds_count{namespace=\"$namespace\", k8s_cluster_name=~\"$env\", route=~\"$route\"}[$__rate_interval])) > 0",
+              "expr": "histogram_quantile(0.95, sum by (route, le) (rate(fleet_gateway_mcp_request_duration_seconds_bucket{namespace=\"$namespace\", k8s_cluster_name=~\"$env\", route=~\"$route\", kind=\"json\"}[$__rate_interval]))) and on (route) sum by (route) (rate(fleet_gateway_mcp_request_duration_seconds_count{namespace=\"$namespace\", k8s_cluster_name=~\"$env\", route=~\"$route\", kind=\"json\"}[$__rate_interval])) > 0",
               "legendFormat": "{{route}} p95",
               "refId": "B"
             }
           ],
-          "title": "Latency p50 / p95 by route incl. SSE",
+          "title": "MCP latency p50 / p95 by route excl. SSE",
           "type": "timeseries",
-          "description": "MCP call duration by route. Includes SSE streams, which count until they close, and fast 401s. Shown as p95 incl. SSE until the gateway has an SSE label."
+          "description": "Non-streaming MCP responses by route, including fast 401s."
         },
         {
           "datasource": {

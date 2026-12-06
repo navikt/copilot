@@ -5,6 +5,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/navikt/copilot/lib/mcpkit"
 )
 
 func postMCP(t *testing.T, body string, hdr map[string]string) *httptest.ResponseRecorder {
@@ -28,7 +30,7 @@ func TestModernOversizedBodyIs413(t *testing.T) {
 		t.Fatalf("no header: status = %d, want 413", rec.Code)
 	}
 	// An explicit legacy header keeps the old behaviour: no 413.
-	if rec := postMCP(t, big, map[string]string{"MCP-Protocol-Version": mcpLegacyVersions[0]}); rec.Code == http.StatusRequestEntityTooLarge {
+	if rec := postMCP(t, big, map[string]string{"MCP-Protocol-Version": mcpkit.LegacyVersions[0]}); rec.Code == http.StatusRequestEntityTooLarge {
 		t.Fatalf("legacy: got 413, want the old parse error")
 	}
 }

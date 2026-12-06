@@ -1,14 +1,15 @@
 "use client";
 
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useMemo, useState } from "react";
 import { BodyShort, Checkbox, CheckboxGroup, HStack, Search, VStack } from "@navikt/ds-react";
-import { MODEL_PRICING, PRICING_LAST_UPDATED } from "@/lib/model-pricing";
+import { MODEL_PRICING } from "@/lib/model-pricing";
 import type { ModelPrice } from "@/lib/model-pricing";
-import { getOsloDate, resolveModelPricing } from "@/lib/model-pricing-helpers";
+import { resolveModelPricing } from "@/lib/model-pricing-helpers";
 import type { ResolvedModelPrice } from "@/lib/model-pricing-helpers";
 import { isNavAllowedModel, normalizeModelName } from "@/lib/model-policy";
 import { ModelCategoryIcon, ModelProviderIcon } from "@/components/model-icons";
 import { ScrollRegion } from "@/components/scroll-region";
+import { AdminFilters, searchFilterChip } from "@/components/admin/admin-filters";
 
 const PROVIDER_ORDER = ["OpenAI", "Anthropic", "Google", "GitHub", "Moonshot AI", "Microsoft"] as const;
 
@@ -122,25 +123,21 @@ function SortableHeader({
   );
 }
 
-const subscribe = () => () => {};
-const getClientOsloDate = () => getOsloDate();
-const getServerOsloDate = () => PRICING_LAST_UPDATED;
-
 /** With `only`, the table shows just those models (names without price-tier suffix) and no filters. */
 export function ModelPricingTables({
   only,
   asOfDate,
   models: sourceModels,
-}: { only?: string[]; asOfDate?: string; models?: readonly ModelPrice[] } = {}) {
-  // /priser is statically prerendered (cacheComponents: true), so SSR uses
-  // PRICING_LAST_UPDATED and the client switches to today's Oslo date after hydration.
-  const clientOsloDate = useSyncExternalStore(subscribe, getClientOsloDate, getServerOsloDate);
-  const effectiveDate = asOfDate ?? clientOsloDate;
+}: {
+  only?: string[];
+  asOfDate: string;
+  models?: readonly ModelPrice[];
+}) {
   const navModels: ResolvedModelPrice[] = useMemo(() => {
     const baseModels = sourceModels ?? ALL_NAV_MODELS;
     const scoped = only ? baseModels.filter((model) => only.includes(normalizeModelName(model.model))) : baseModels;
-    return resolveModelPricing(scoped, effectiveDate);
-  }, [sourceModels, only, effectiveDate]);
+    return resolveModelPricing(scoped, asOfDate);
+  }, [sourceModels, only, asOfDate]);
   const [search, setSearch] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("provider");
   const [sortDirection, setSortDirection] = useState<SortDirection>("ascending");
@@ -213,133 +210,168 @@ export function ModelPricingTables({
   }
 
   const hasCacheWrite = models.some((model) => model.cacheWrite !== undefined);
+  const chips = [
+    ...searchFilterChip(search, () => setSearch("")),
+    ...DISCRETE_FILTER_COLUMNS.flatMap(({ key, label }) => {
+      const selected = columnFilters[key];
+      return selected
+        ? [
+            {
+              id: key,
+              label: `${label}: ${selected.length ? selected.join(", ") : "ingen"}`,
+              onRemove: () => setColumnFilters((current) => ({ ...current, [key]: undefined })),
+            },
+          ]
+        : [];
+    }),
+    ...RANGE_FILTER_COLUMNS.flatMap(({ key, label }) => {
+      const range = columnFilters[key];
+      return range?.min || range?.max
+        ? [
+            {
+              id: key,
+              label: `${label}: ${range.min || "Min"}–${range.max || "Maks"}`,
+              onRemove: () => setColumnFilters((current) => ({ ...current, [key]: undefined })),
+            },
+          ]
+        : [];
+    }),
+  ];
 
   return (
     <VStack gap="space-16">
       {!only && (
-        <>
-          <HStack gap="space-16" align="end" wrap>
-            <Search
-              label="Filtrer modeller"
-              description="Søk på modell, leverandør eller kategori."
-              size="small"
-              variant="simple"
-              value={search}
-              onChange={setSearch}
-              className="max-w-md"
-            />
-          </HStack>
-          <HStack gap="space-8" wrap aria-label="Filtrer på kolonneverdier" className="relative">
-            {DISCRETE_FILTER_COLUMNS.map(({ key, label }) => {
-              const values = filterOptions[key];
-              const selectedValues = columnFilters[key] ?? values;
-              const allSelected = selectedValues.length === values.length;
-              return (
-                <details key={key} className="static sm:relative">
-                  <summary
-                    className="cursor-pointer rounded-md border border-gray-300 text-sm"
-                    style={{ paddingBlock: "var(--ax-space-8)", paddingInline: "var(--ax-space-12)" }}
-                  >
-                    {label}: {allSelected ? "Alle" : `${selectedValues.length}/${values.length}`}
-                  </summary>
-                  <div
-                    className="absolute left-0 right-0 sm:right-auto z-10 max-h-80 sm:min-w-56 overflow-y-auto rounded-md border border-gray-200 bg-white shadow-lg"
-                    style={{ marginTop: "var(--ax-space-4)", padding: "var(--ax-space-12)" }}
-                  >
-                    <CheckboxGroup
-                      legend={`Vis ${label.toLocaleLowerCase("nb-NO")}`}
-                      size="small"
-                      value={selectedValues}
-                      onChange={(value) =>
-                        setColumnFilters((current) => ({
-                          ...current,
-                          [key]: value.length === values.length ? undefined : value,
-                        }))
-                      }
+        <AdminFilters chips={chips}>
+          <VStack gap="space-16">
+            <HStack gap="space-16" align="end" wrap>
+              <Search
+                label="Filtrer modeller"
+                description="Søk på modell, leverandør eller kategori."
+                size="small"
+                variant="simple"
+                value={search}
+                onChange={setSearch}
+                className="max-w-md"
+              />
+            </HStack>
+            <HStack gap="space-8" wrap aria-label="Filtrer på kolonneverdier" className="relative">
+              {DISCRETE_FILTER_COLUMNS.map(({ key, label }) => {
+                const values = filterOptions[key];
+                const selectedValues = columnFilters[key] ?? values;
+                const allSelected = selectedValues.length === values.length;
+                return (
+                  <details key={key} className="static sm:relative">
+                    <summary
+                      className="cursor-pointer rounded-md border border-gray-300 text-sm"
+                      style={{ paddingBlock: "var(--ax-space-8)", paddingInline: "var(--ax-space-12)" }}
                     >
-                      <VStack gap="space-4">
-                        {values.map((value) => (
-                          <Checkbox key={value} value={value}>
-                            {value}
-                          </Checkbox>
-                        ))}
-                      </VStack>
-                    </CheckboxGroup>
-                  </div>
-                </details>
-              );
-            })}
-            {RANGE_FILTER_COLUMNS.map(({ key, label }) => {
-              const range = columnFilters[key] ?? {};
-              const prices = navModels
-                .map((model) => model[key])
-                .filter((price): price is number => price !== undefined);
-              const minimum = Math.min(...prices);
-              const maximum = Math.max(...prices);
-              const summary = range.min || range.max ? `${range.min || "Min"}–${range.max || "Maks"}` : "Alle";
+                      {label}: {allSelected ? "Alle" : `${selectedValues.length}/${values.length}`}
+                    </summary>
+                    <div
+                      data-filter-options=""
+                      className="absolute left-0 right-0 sm:right-auto z-10 max-h-80 sm:min-w-56 overflow-y-auto rounded-md border border-gray-200 bg-white shadow-lg"
+                      style={{ marginTop: "var(--ax-space-4)", padding: "var(--ax-space-12)" }}
+                    >
+                      <CheckboxGroup
+                        legend={`Vis ${label.toLocaleLowerCase("nb-NO")}`}
+                        size="small"
+                        value={selectedValues}
+                        onChange={(value) =>
+                          setColumnFilters((current) => ({
+                            ...current,
+                            [key]: value.length === values.length ? undefined : value,
+                          }))
+                        }
+                      >
+                        <VStack gap="space-4">
+                          {values.map((value) => (
+                            <Checkbox key={value} value={value}>
+                              {value}
+                            </Checkbox>
+                          ))}
+                        </VStack>
+                      </CheckboxGroup>
+                    </div>
+                  </details>
+                );
+              })}
+              {RANGE_FILTER_COLUMNS.map(({ key, label }) => {
+                const range = columnFilters[key] ?? {};
+                const prices = navModels
+                  .map((model) => model[key])
+                  .filter((price): price is number => price !== undefined);
+                const minimum = Math.min(...prices);
+                const maximum = Math.max(...prices);
+                const summary = range.min || range.max ? `${range.min || "Min"}–${range.max || "Maks"}` : "Alle";
 
-              return (
-                <details key={key} className="static sm:relative">
-                  <summary
-                    className="cursor-pointer rounded-md border border-gray-300 text-sm"
-                    style={{ paddingBlock: "var(--ax-space-8)", paddingInline: "var(--ax-space-12)" }}
-                  >
-                    {label}: {summary}
-                  </summary>
-                  <div
-                    className="absolute left-0 right-0 sm:right-auto z-10 flex sm:min-w-64 rounded-md border border-gray-200 bg-white shadow-lg"
-                    style={{ marginTop: "var(--ax-space-4)", gap: "var(--ax-space-12)", padding: "var(--ax-space-12)" }}
-                  >
-                    <label
-                      className="flex flex-1 sm:flex-initial min-w-0 flex-col text-sm"
-                      style={{ gap: "var(--ax-space-4)" }}
+                return (
+                  <details key={key} className="static sm:relative">
+                    <summary
+                      className="cursor-pointer rounded-md border border-gray-300 text-sm"
+                      style={{ paddingBlock: "var(--ax-space-8)", paddingInline: "var(--ax-space-12)" }}
                     >
-                      Min
-                      <input
-                        aria-label={`${label} min`}
-                        type="number"
-                        min={minimum}
-                        max={maximum}
-                        step="any"
-                        value={range.min ?? ""}
-                        onChange={(event) =>
-                          setColumnFilters((current) => ({
-                            ...current,
-                            [key]: { ...current[key], min: event.target.value || undefined },
-                          }))
-                        }
-                        className="w-full sm:w-28 rounded-md border border-gray-300"
-                        style={{ paddingBlock: "var(--ax-space-4)", paddingInline: "var(--ax-space-8)" }}
-                      />
-                    </label>
-                    <label
-                      className="flex flex-1 sm:flex-initial min-w-0 flex-col text-sm"
-                      style={{ gap: "var(--ax-space-4)" }}
+                      {label}: {summary}
+                    </summary>
+                    <div
+                      data-filter-options=""
+                      className="absolute left-0 right-0 sm:right-auto z-10 flex sm:min-w-64 rounded-md border border-gray-200 bg-white shadow-lg"
+                      style={{
+                        marginTop: "var(--ax-space-4)",
+                        gap: "var(--ax-space-12)",
+                        padding: "var(--ax-space-12)",
+                      }}
                     >
-                      Maks
-                      <input
-                        aria-label={`${label} maks`}
-                        type="number"
-                        min={minimum}
-                        max={maximum}
-                        step="any"
-                        value={range.max ?? ""}
-                        onChange={(event) =>
-                          setColumnFilters((current) => ({
-                            ...current,
-                            [key]: { ...current[key], max: event.target.value || undefined },
-                          }))
-                        }
-                        className="w-full sm:w-28 rounded-md border border-gray-300"
-                        style={{ paddingBlock: "var(--ax-space-4)", paddingInline: "var(--ax-space-8)" }}
-                      />
-                    </label>
-                  </div>
-                </details>
-              );
-            })}
-          </HStack>
-        </>
+                      <label
+                        className="flex flex-1 sm:flex-initial min-w-0 flex-col text-sm"
+                        style={{ gap: "var(--ax-space-4)" }}
+                      >
+                        Min
+                        <input
+                          aria-label={`${label} min`}
+                          type="number"
+                          min={minimum}
+                          max={maximum}
+                          step="any"
+                          value={range.min ?? ""}
+                          onChange={(event) =>
+                            setColumnFilters((current) => ({
+                              ...current,
+                              [key]: { ...current[key], min: event.target.value || undefined },
+                            }))
+                          }
+                          className="w-full sm:w-28 rounded-md border border-gray-300"
+                          style={{ paddingBlock: "var(--ax-space-4)", paddingInline: "var(--ax-space-8)" }}
+                        />
+                      </label>
+                      <label
+                        className="flex flex-1 sm:flex-initial min-w-0 flex-col text-sm"
+                        style={{ gap: "var(--ax-space-4)" }}
+                      >
+                        Maks
+                        <input
+                          aria-label={`${label} maks`}
+                          type="number"
+                          min={minimum}
+                          max={maximum}
+                          step="any"
+                          value={range.max ?? ""}
+                          onChange={(event) =>
+                            setColumnFilters((current) => ({
+                              ...current,
+                              [key]: { ...current[key], max: event.target.value || undefined },
+                            }))
+                          }
+                          className="w-full sm:w-28 rounded-md border border-gray-300"
+                          style={{ paddingBlock: "var(--ax-space-4)", paddingInline: "var(--ax-space-8)" }}
+                        />
+                      </label>
+                    </div>
+                  </details>
+                );
+              })}
+            </HStack>
+          </VStack>
+        </AdminFilters>
       )}
       {models.length > 0 ? (
         <>
@@ -353,8 +385,8 @@ export function ModelPricingTables({
           )}
           <ScrollRegion label="Tabell: modellpriser" className="w-full">
             <table
-              className="w-full text-sm border-collapse"
-              style={{ borderRadius: "0.75rem", overflow: "hidden", border: "1px solid #e2e8f0" }}
+              className="w-full text-sm border-collapse lg:overflow-hidden"
+              style={{ borderRadius: "0.75rem", border: "1px solid #e2e8f0" }}
             >
               <thead>
                 <tr style={{ background: "#f8fafc" }}>

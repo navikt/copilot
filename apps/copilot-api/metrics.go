@@ -3,14 +3,15 @@ package main
 import (
 	"context"
 	"fmt"
-	"github.com/navikt/copilot/apps/copilot-api/internal/api/service"
 	"log/slog"
 	"net/http"
 	"sync"
 	"time"
 
+	"github.com/navikt/copilot/apps/copilot-api/internal/api/service"
 	"github.com/navikt/copilot/apps/copilot-api/internal/budget"
 	"github.com/navikt/copilot/apps/copilot-api/internal/config"
+	"github.com/navikt/copilot/apps/copilot-api/internal/feedback"
 	"github.com/navikt/copilot/apps/copilot-api/internal/github"
 )
 
@@ -81,7 +82,7 @@ copilot_seats_pending_cancellation %d
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(metrics + service.SAMLNameIDMetrics() + budget.BudgetReconcileMetrics() + httpMetricsText()))
+		w.Write([]byte(metrics + service.SAMLNameIDMetrics() + budget.BudgetReconcileMetrics() + budget.BudgetRetentionMetrics() + feedback.RetentionMetrics() + httpMetricsText()))
 	})
 }
 

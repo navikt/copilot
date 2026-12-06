@@ -73,3 +73,13 @@ condition = "AND"
 regexTarget = "line"
 paths = ['''^plugins/nav-design-beta/\.generated\.json$''']
 regexes = ['''^\s*"[a-zA-Z0-9_./\-]+\.md":\s*"[0-9a-f]{64}",?\s*$''']
+
+# Falsk positiv: SHA-256 av én kontos oid i fleet_dev_api_subs og
+# prod_caller_subs (#3322). Hashen er ensrettet og ikke en hemmelighet;
+# oid-en står ikke i repoet. Regexen er den ene hashen i to .nais-filer,
+# så en annen verdi i samme felt fanges fortsatt.
+[[allowlists]]
+description = "SHA-256 av røyktestkontoens oid i .nais-variabler (#3322)"
+condition = "AND"
+paths = ['''^apps/my-copilot/\.nais/prod-gcp\.yaml$''', '''^apps/fleet-control/\.nais/dev-gcp\.yaml$''']
+regexes = ['''^b4bb957b4cb400528749077a3916a6008dfaacc5a43a2e7578120da80a052826$''']

@@ -1,13 +1,100 @@
 import {
   emptyState,
   firstInvalidStep,
+  formEntry,
   fromSpec,
+  mergeHeld,
+  isRegistryOnly,
   mergeDiscovered,
+  newLoopback,
   specChanges,
+  toRegistry,
+  toRegistryOnlySpec,
+  validateRegistry,
+  validateRegistryOnly,
   toSpec,
   validateStep,
   type WizardState,
 } from "./fleet-wizard";
+
+describe("newLoopback", () => {
+  it.each([
+    ["localhost.", true],
+    ["LOCALHOST.", true],
+    ["127.0.0.1.", true],
+    ["[::1]", true],
+    ["localhost..", false],
+  ])("classifies %s as a new loopback: %s", (hostname, expected) => {
+    expect(newLoopback({ remotes: [{ url: `http://${hostname}/mcp` }] }, undefined)).toBe(expected);
+  });
+});
+
+describe("registry-only servers", () => {
+  const address = { type: "sse", url: "https://mcp.figma.com/mcp" };
+  const extra = { type: "streamable-http", url: "https://other.example.com/mcp" };
+  const registry = { name: "com.figma/figma-mcp", description: "Designkontekst.", remotes: [address, extra] };
+  const spec = { dataCategory: "Intern", registry, rosRef: "held-ros" };
+
+  it("loads all held addresses and sends only the editable fields without adding a gateway address", () => {
+    expect(isRegistryOnly(spec)).toBe(true);
+    expect(isRegistryOnly(toSpec(filled()))).toBe(false);
+    const legacy = { url: "https://fleet-gateway.{{domain_internal}}/mcp/copilot/figma-mcp" };
+    const state = fromSpec("copilot", "figma-mcp", {
+      ...spec,
+      registry: { ...registry, remotes: [address, extra, legacy] },
+    });
+    expect(state.extraRemotes).toBe(`${address.url}\n${extra.url}\n${legacy.url}`);
+    const next = toRegistryOnlySpec({ ...state, readme: "Veiledning.", extraRemotes: `${address.url}\n${extra.url}` });
+    expect(next).toEqual({
+      dataCategory: "Intern",
+      readme: "Veiledning.",
+      registry: { ...registry, remotes: [{ ...address, type: "streamable-http" }, extra] },
+    });
+  });
+
+  it.each([
+    ["dataCategory", ""],
+    ["readme", "å".repeat(32769)],
+    ["regName", ""],
+    ["regDescription", ""],
+    ["extraRemotes", ""],
+  ])("validates %s without requiring app or tool fields", (field, value) => {
+    const state = fromSpec("copilot", "figma-mcp", spec);
+    expect(validateRegistryOnly(state, true)).toEqual({});
+    expect(validateRegistryOnly({ ...state, [field]: value }, true)).toEqual({ [field]: expect.any(String) });
+  });
+
+  it.each([
+    { title: "Figma" },
+    { description: "Ny tekst." },
+    { websiteUrl: "https://figma.com" },
+    { repository: { url: "https://github.com/example/repo" } },
+    { version: "2.0.0" },
+  ])("publishes a metadata-only change %j immediately", (patch) => {
+    expect(specChanges(spec, { ...spec, registry: { ...registry, ...patch } })).toEqual([
+      { text: "Oppføringen i MCP-registeret", approval: false },
+    ]);
+  });
+
+  it.each([
+    { name: "com.figma/another-mcp" },
+    { tags: ["design"] },
+    { remotes: [extra] },
+    { remotes: [extra, address] },
+    { remotes: [{ ...address, type: "streamable-http" }, extra] },
+    { status: "deprecated" },
+  ])("requires approval for registry change %j", (patch) => {
+    expect(specChanges(spec, { ...spec, registry: { ...registry, ...patch } })).toEqual([
+      { text: "Oppføringen i MCP-registeret", approval: true },
+    ]);
+  });
+
+  it("requires approval for an entry added or removed", () => {
+    const without = { ...spec, registry: undefined };
+    expect(specChanges(without, spec)).toEqual([{ text: "Oppføring i MCP-registeret", approval: true }]);
+    expect(specChanges(spec, without)).toEqual([{ text: "Oppføringen i MCP-registeret er fjernet", approval: true }]);
+  });
+});
 
 const dev = { requireRos: false };
 const prod = { requireRos: true };
@@ -192,5 +279,111 @@ describe("fromSpec and mergeDiscovered", () => {
       ["send", false, "write"],
       ["gone", true, ""],
     ]);
+  });
+});
+
+describe("registry fields (#3330)", () => {
+  const reg = (over: Partial<WizardState> = {}) =>
+    filled({ regName: "no.nav.team-a/kodeverk", regDescription: "Kodeverk for Nav.", ...over });
+
+  it("is optional: an empty name means no entry and the other fields are not read", () => {
+    expect(validateRegistry(filled())).toEqual({});
+    expect(validateRegistry(filled({ tags: "Bad Tag" }))).toEqual({});
+    expect(toSpec(filled({ tags: "a" })).registry).toBeUndefined();
+    expect(validateRegistry(reg())).toEqual({});
+  });
+
+  it.each([
+    ["regDescription", { regDescription: "" }],
+    ["regDescription", { regDescription: "x".repeat(101) }],
+    ["websiteUrl", { websiteUrl: "http://x.example.com" }],
+    ["repoUrl", { repoUrl: "ikke en url" }],
+    ["tags", { tags: "Bad Tag" }],
+    ["tags", { tags: "a, a" }],
+    ["tags", { tags: "a--b" }],
+    ["regTitle", { regTitle: "ø".repeat(60) }],
+    ["extraRemotes", { extraRemotes: "http://x.example.com" }],
+    ["regName", { regName: "uten-skråstrek" }],
+  ])("refuses a bad %s", (field, over) => {
+    expect(validateRegistry(reg(over))).toHaveProperty(field);
+  });
+
+  it("builds the entry with the gateway address first, and puts it in the spec", () => {
+    const r = toRegistry(
+      reg({ tags: "a, b", extraRemotes: "https://x.example.com/mcp", repoUrl: "https://github.com/a/b" })
+    );
+    expect(r).toMatchObject({
+      name: "no.nav.team-a/kodeverk",
+      tags: ["a", "b"],
+      repository: { url: "https://github.com/a/b" },
+    });
+    expect(r?.remotes?.map((x) => x.url)).toEqual([
+      "https://fleet-gateway.{{domain_internal}}/mcp/team-a/kodeverk",
+      "https://x.example.com/mcp",
+    ]);
+    expect(toSpec(reg()).registry).toBeDefined();
+    expect(toSpec(filled()).registry).toBeUndefined();
+  });
+
+  it("round-trips through fromSpec without the gateway address in the extra list", () => {
+    const back = fromSpec("team-a", "kodeverk", toSpec(reg({ extraRemotes: "https://x.example.com/mcp", tags: "a" })));
+    expect(back).toMatchObject({
+      regName: "no.nav.team-a/kodeverk",
+      tags: "a",
+      extraRemotes: "https://x.example.com/mcp",
+    });
+  });
+
+  it.each([
+    ["http://[::1]:3000/mcp", true],
+    ["http://127.0.0.2:3000", true],
+    ["https://localhost/mcp", false],
+    ["https://x.example.com:8443/mcp", false],
+  ])("extra address %s valid=%s", (extraRemotes, ok) => {
+    expect("extraRemotes" in validateRegistry(reg({ extraRemotes }))).toBe(!ok);
+  });
+
+  it("previews approval: name, tags and remotes need team copilot; title and description do not, and key order does not matter", () => {
+    const pub = toSpec(reg({ tags: "a" }));
+    const next = (over: Partial<WizardState>) => toSpec(reg({ tags: "a", ...over }));
+    expect(specChanges(pub, next({ regDescription: "Ny tekst." })).map((c) => c.approval)).toEqual([false]);
+    for (const over of [{ tags: "a, b" }, { extraRemotes: "https://x.example.com" }])
+      expect(specChanges(pub, next(over)).map((c) => c.approval)).toEqual([true]);
+    expect(specChanges(toSpec(filled()), toSpec(reg())).map((c) => c.approval)).toEqual([true]);
+    const held = {
+      ...pub,
+      registry: { ...pub.registry!, remotes: pub.registry!.remotes!.map((r) => ({ url: r.url, type: r.type })) },
+    };
+    expect(specChanges(held, next({}))).toEqual([]);
+  });
+});
+
+describe("mergeHeld", () => {
+  const held = {
+    name: "a/b",
+    description: "d",
+    version: "1.0.0",
+    status: "active",
+    remotes: [{ type: "streamable-http", url: "https://x" }],
+  };
+
+  it("lets a submitted version win and keeps the held one when none is submitted", () => {
+    expect(mergeHeld(held, { ...held, version: "2.0.0" }).version).toBe("2.0.0");
+    expect(mergeHeld(held, { name: "a/b", description: "d", remotes: held.remotes }).version).toBe("1.0.0");
+  });
+
+  it("keeps an explicit empty remotes list for a registry-only entry with no held remotes", () => {
+    const bare = { name: "a/b", description: "d", version: "1.0.0" };
+    expect(mergeHeld(bare, { ...bare, remotes: [] }, true).remotes).toEqual([]);
+    expect(mergeHeld(bare, bare, true).remotes).toBeUndefined();
+  });
+
+  it("formEntry keeps the legacy form behaviour: held version and held remotes", () => {
+    const bare = { name: "a/b", description: "d", version: "1.0.0" };
+    const form = { name: "a/b", description: "d", version: "1.0.0", remotes: [] };
+    expect(mergeHeld({ ...bare, version: "3.0.0" }, formEntry(form, { ...bare, version: "3.0.0" }), true).version).toBe(
+      "3.0.0"
+    );
+    expect(mergeHeld(bare, formEntry(form, bare), true).remotes).toBeUndefined();
   });
 });

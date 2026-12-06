@@ -35,12 +35,27 @@
       "docs/news/articles/dette-er-retningen.md"
     ],
     "anchors": {
+      "daglig-forbruk": ["apps/my-copilot/src/components/budget-tip.tsx"],
       "din-plassering-i-nav": ["apps/my-copilot/src/app/(nb)/abonnement/page.tsx"]
     }
   },
   "/admin": {
     "sources": ["apps/my-copilot/src/app/(nb)/admin/page.tsx"],
-    "anchors": {}
+    "anchors": {
+      "administrasjon": ["apps/my-copilot/src/app/(nb)/admin/page.tsx"],
+      "kilde-og-metode": ["apps/my-copilot/src/components/insight-page.tsx"]
+    }
+  },
+  "/admin/budsjett": {
+    "sources": [
+      "apps/my-copilot/src/app/(nb)/admin/budsjett/page.tsx",
+      "apps/my-copilot/src/app/(nb)/admin/kostnad/page.tsx",
+      "apps/my-copilot/src/app/(nb)/admin/page.tsx"
+    ],
+    "anchors": {
+      "kilde-og-metode": ["apps/my-copilot/src/components/insight-page.tsx"],
+      "kort-fortalt": ["apps/my-copilot/src/app/(nb)/admin/budsjett/page.tsx"]
+    }
   },
   "/admin/kostnad": {
     "sources": [
@@ -52,7 +67,9 @@
       "avvik": ["apps/my-copilot/src/components/cost-anomalies.tsx"],
       "budsjett-per-dag": ["apps/my-copilot/src/components/budget-days-section.tsx"],
       "kilde-og-metode": ["apps/my-copilot/src/components/insight-page.tsx"],
+      "kort-fortalt": ["apps/my-copilot/src/app/(nb)/admin/kostnad/page.tsx"],
       "maanedsinnsikt": ["apps/my-copilot/src/components/cost-anomalies.tsx"],
+      "oversikt": ["apps/my-copilot/src/app/(nb)/admin/kostnad/page.tsx"],
       "per-maned": ["apps/my-copilot/src/app/(nb)/admin/kostnad/page.tsx"],
       "prognose": ["apps/my-copilot/src/components/cost-forecast.tsx"],
       "storforbrukere": ["apps/my-copilot/src/components/high-consumers.tsx"],
@@ -71,12 +88,38 @@
     ],
     "anchors": {
       "kilde-og-metode": ["apps/my-copilot/src/components/insight-page.tsx"],
+      "kort-fortalt": ["apps/my-copilot/src/app/(nb)/admin/kostnad/manedsutkast/page.tsx"],
       "manedsutkast": ["apps/my-copilot/src/app/(nb)/admin/kostnad/manedsutkast/page.tsx"]
     }
   },
   "/admin/kostnad/rapport": {
     "sources": ["apps/my-copilot/src/app/(nb)/admin/kostnad/rapport/page.tsx"],
     "anchors": {}
+  },
+  "/admin/tilbakemeldinger": {
+    "sources": [
+      "apps/my-copilot/src/app/(nb)/admin/page.tsx",
+      "apps/my-copilot/src/app/(nb)/admin/tilbakemeldinger/page.tsx"
+    ],
+    "anchors": {
+      "fritekst": ["apps/my-copilot/src/app/(nb)/admin/tilbakemeldinger/page.tsx"],
+      "kilde-og-metode": ["apps/my-copilot/src/components/insight-page.tsx"],
+      "kort-fortalt": ["apps/my-copilot/src/app/(nb)/admin/tilbakemeldinger/page.tsx"],
+      "per-side": ["apps/my-copilot/src/app/(nb)/admin/tilbakemeldinger/page.tsx"],
+      "reaksjoner": ["apps/my-copilot/src/app/(nb)/admin/tilbakemeldinger/page.tsx"],
+      "trend": ["apps/my-copilot/src/app/(nb)/admin/tilbakemeldinger/page.tsx"]
+    }
+  },
+  "/admin/ubrukte-lisenser": {
+    "sources": [
+      "apps/my-copilot/src/app/(nb)/admin/page.tsx",
+      "apps/my-copilot/src/app/(nb)/admin/ubrukte-lisenser/page.tsx"
+    ],
+    "anchors": {
+      "kilde-og-metode": ["apps/my-copilot/src/components/insight-page.tsx"],
+      "kort-fortalt": ["apps/my-copilot/src/app/(nb)/admin/ubrukte-lisenser/page.tsx"],
+      "lisensstatus": ["apps/my-copilot/src/app/(nb)/admin/ubrukte-lisenser/page.tsx"]
+    }
   },
   "/admin/undersokelser": {
     "sources": [
@@ -85,7 +128,11 @@
       "apps/my-copilot/src/app/(nb)/admin/undersokelser/page.tsx",
       "apps/my-copilot/src/app/(nb)/admin/undersokelser/sammenlign/page.tsx"
     ],
-    "anchors": {}
+    "anchors": {
+      "kilde-og-metode": ["apps/my-copilot/src/components/insight-page.tsx"],
+      "kort-fortalt": ["apps/my-copilot/src/app/(nb)/admin/undersokelser/comparison.tsx"],
+      "undersokelser": ["apps/my-copilot/src/app/(nb)/admin/undersokelser/page.tsx"]
+    }
   },
   "/admin/undersokelser/sammenlign": {
     "sources": [
@@ -93,7 +140,10 @@
       "apps/my-copilot/src/app/(nb)/admin/undersokelser/page.tsx",
       "apps/my-copilot/src/app/(nb)/admin/undersokelser/sammenlign/page.tsx"
     ],
-    "anchors": {}
+    "anchors": {
+      "kilde-og-metode": ["apps/my-copilot/src/components/insight-page.tsx"],
+      "kort-fortalt": ["apps/my-copilot/src/app/(nb)/admin/undersokelser/comparison.tsx"]
+    }
   },
   "/admin/verdi": {
     "sources": ["apps/my-copilot/src/app/(nb)/admin/page.tsx", "apps/my-copilot/src/app/(nb)/admin/verdi/page.tsx"],
@@ -102,6 +152,7 @@
       "kodeagent": ["apps/my-copilot/src/app/(nb)/admin/verdi/page.tsx"],
       "kodegjennomgang": ["apps/my-copilot/src/app/(nb)/admin/verdi/page.tsx"],
       "kontekst": ["apps/my-copilot/src/app/(nb)/admin/verdi/page.tsx"],
+      "kort-fortalt": ["apps/my-copilot/src/app/(nb)/admin/verdi/page.tsx"],
       "kostnad-per-resultat": ["apps/my-copilot/src/app/(nb)/admin/verdi/page.tsx"],
       "metode": ["apps/my-copilot/src/app/(nb)/admin/verdi/page.tsx"],
       "nav-pilot-drift": ["apps/my-copilot/src/app/(nb)/admin/verdi/page.tsx"],
@@ -212,7 +263,9 @@
   },
   "/fleet": {
     "sources": [
+      "apps/mcp-registry/README.md",
       "apps/my-copilot/src/app/(nb)/(mcp)/mcp/tilby-server/vanlige-sporsmal/page.tsx",
+      "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/klienter/page.tsx",
       "apps/my-copilot/src/app/(nb)/fleet/catalog.tsx",
       "apps/my-copilot/src/app/(nb)/fleet/frame.tsx",
       "apps/my-copilot/src/app/(nb)/fleet/nav.tsx",
@@ -220,6 +273,10 @@
       "apps/my-copilot/src/app/(nb)/fleet/registrer/wizard.tsx",
       "apps/my-copilot/src/lib/fleet-tools.ts"
     ],
+    "anchors": {}
+  },
+  "/fleet/admin": {
+    "sources": ["apps/my-copilot/src/app/(nb)/fleet/admin/page.tsx", "apps/my-copilot/src/app/(nb)/fleet/nav.tsx"],
     "anchors": {}
   },
   "/fleet/agenter": {
@@ -239,6 +296,10 @@
       "apps/my-copilot/src/app/(nb)/fleet/nav.tsx",
       "apps/my-copilot/src/app/(nb)/fleet/page.tsx"
     ],
+    "anchors": {}
+  },
+  "/fleet/mcp-servere": {
+    "sources": ["apps/my-copilot/next.config.ts"],
     "anchors": {}
   },
   "/fleet/mcp-servere/[namespace]/[name]": {
@@ -690,6 +751,7 @@
       "apps/my-copilot/src/app/(nb)/(mcp)/mcp/tilby-server/page.tsx",
       "apps/my-copilot/src/app/(nb)/(mcp)/mcp/tilby-server/retningslinjer/page.tsx",
       "apps/my-copilot/src/app/(nb)/(mcp)/mcp/tilby-server/vanlige-sporsmal/page.tsx",
+      "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/agentpakker/referanse/page.tsx",
       "apps/my-copilot/src/app/(nb)/mcp/page.tsx",
       "apps/my-copilot/src/components/mcp-hero-diagram.tsx",
       "apps/my-copilot/src/lib/nav-items.ts",
@@ -768,7 +830,12 @@
     }
   },
   "/min-side/budsjett": {
-    "sources": ["apps/my-copilot/src/app/(nb)/min-side/budsjett/page.tsx", "cli/nav-pilot/internal/cli/budget.go"],
+    "sources": [
+      "apps/my-copilot/src/app/(nb)/min-side/budsjett/page.tsx",
+      "apps/my-copilot/src/components/subscription.tsx",
+      "cli/nav-pilot/internal/cli/budget.go",
+      "docs/news/articles/copilot-bruk-hosten-2026.md"
+    ],
     "anchors": {}
   },
   "/modeller": {
@@ -780,6 +847,7 @@
       "apps/my-copilot/src/app/sitemap.ts",
       "docs/modellvalg.md",
       "docs/nav-pilot-changelog.md",
+      "docs/nav-pilot-changelog/agenter-og-skills.md",
       "docs/news/articles/copilot-bruk-hosten-2026.md"
     ],
     "anchors": {
@@ -788,7 +856,8 @@
       "kort-fortalt": ["apps/my-copilot/src/app/(nb)/modeller/modeller-content.tsx"],
       "malinger": ["apps/my-copilot/src/app/(nb)/modeller/modeller-content.tsx"],
       "priser": ["apps/my-copilot/src/app/(nb)/modeller/modeller-content.tsx"],
-      "vare-valg": ["apps/my-copilot/src/app/(nb)/modeller/modeller-content.tsx"]
+      "vare-valg": ["apps/my-copilot/src/app/(nb)/modeller/modeller-content.tsx"],
+      "veiledning-for-team": ["apps/my-copilot/src/app/(nb)/modeller/modeller-content.tsx"]
     }
   },
   "/nav-pilot": {
@@ -803,8 +872,10 @@
       "apps/my-copilot/src/app/sitemap.ts",
       "apps/my-copilot/src/components/navigation/site-nav.tsx",
       "apps/my-copilot/src/lib/nav-items.ts",
+      "cli/nav-pilot/internal/cli/feedback.go",
       "docs/README.nav-pilot.md",
       "docs/nav-pilot-changelog.md",
+      "docs/nav-pilot-changelog/ovrig-historikk.md",
       "docs/nav-pilot-design.md",
       "docs/news/articles/copilot-bruk-hosten-2026.md",
       "docs/news/articles/cplt-lokal-config-og-flere-repoer.md",
@@ -1264,7 +1335,8 @@
       "apps/my-copilot/src/app/(nb)/nav-pilot/referanse/page.tsx",
       "apps/my-copilot/src/app/sitemap.ts",
       "apps/my-copilot/src/components/nav-pilot/doc-pages.ts",
-      "docs/nav-pilot-changelog.md"
+      "docs/nav-pilot-changelog.md",
+      "docs/nav-pilot-changelog/cli.md"
     ],
     "anchors": {
       "brukerundersokelser": [
@@ -1297,7 +1369,8 @@
       "apps/my-copilot/src/app/(nb)/nav-pilot/forklaring/planlegging/page.tsx",
       "apps/my-copilot/src/app/sitemap.ts",
       "apps/my-copilot/src/components/nav-pilot/doc-pages.ts",
-      "docs/nav-pilot-changelog.md"
+      "docs/nav-pilot-changelog.md",
+      "docs/nav-pilot-changelog/agenter-og-skills.md"
     ],
     "anchors": {
       "demo-i-praksis": [
@@ -1475,7 +1548,8 @@
       "puppeteer": ["apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/cplt-feilmeldinger/page.tsx"],
       "rapporter": [
         "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/cplt-feilmeldinger/page.tsx",
-        "docs/nav-pilot-changelog.md"
+        "docs/nav-pilot-changelog.md",
+        "docs/nav-pilot-changelog/cli.md"
       ],
       "self-attach": ["apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/cplt-feilmeldinger/page.tsx"],
       "setuid": ["apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/cplt-feilmeldinger/page.tsx"],
@@ -1484,7 +1558,11 @@
       "tcc": ["apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/cplt-feilmeldinger/page.tsx"],
       "unknown-config-key": ["apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/cplt-feilmeldinger/page.tsx"],
       "versjon": ["apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/cplt-feilmeldinger/page.tsx"],
-      "worktree-links": ["apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/cplt-feilmeldinger/page.tsx"],
+      "worktree-links": [
+        "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/cplt-feilmeldinger/page.tsx",
+        "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/cplt-oppsett/page.tsx",
+        "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/worktrees/page.tsx"
+      ],
       "yarnrc": ["apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/cplt-feilmeldinger/page.tsx"]
     }
   },
@@ -1554,6 +1632,7 @@
       "testcontainers": [
         "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/cplt-gradle/page.tsx",
         "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/cplt-oppsett/page.tsx",
+        "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/klienter/page.tsx",
         "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/referanse/cplt-begrensninger/page.tsx"
       ],
       "tillatelsesliste": ["apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/cplt-gradle/page.tsx"]
@@ -1916,6 +1995,10 @@
         "apps/my-copilot/src/app/(nb)/nav-pilot/guider/synkronisere/page.tsx",
         "docs/README.sync.md"
       ],
+      "formatting-tolerance": [
+        "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/synkronisere/page.tsx",
+        "docs/README.sync.md"
+      ],
       "hvordan-nav-pilot-finner-filer": [
         "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/synkronisere/page.tsx",
         "apps/my-copilot/src/app/(nb)/nav-pilot/guider/synkronisere/page.tsx",
@@ -1924,6 +2007,10 @@
       "lokal-sync": [
         "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/synkronisere/page.tsx",
         "apps/my-copilot/src/app/(nb)/nav-pilot/guider/synkronisere/page.tsx"
+      ],
+      "staleness-tracking": [
+        "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/synkronisere/page.tsx",
+        "docs/README.sync.md"
       ],
       "tilpasse-sync": [
         "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/synkronisere/page.tsx",
@@ -2028,6 +2115,7 @@
       "docs/CLIENT-SUPPORT-MATRIX.md",
       "docs/README.nav-pilot.md",
       "docs/nav-pilot-changelog.md",
+      "docs/nav-pilot-changelog/cli.md",
       "docs/news/articles/nav-pilot-mcp-og-cplt-init.md",
       "docs/news/articles/opencode-2-pa-mac.md"
     ],
@@ -2047,7 +2135,8 @@
       ],
       "innstillinger": [
         "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/klienter/page.tsx",
-        "docs/nav-pilot-changelog.md"
+        "docs/nav-pilot-changelog.md",
+        "docs/nav-pilot-changelog/cli.md"
       ],
       "installere-i-github-klienter": [
         "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/klienter/page.tsx",
@@ -2056,7 +2145,8 @@
       "kjente-hull": [
         "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/klienter/page.tsx",
         "apps/my-copilot/src/app/(nb)/nav-pilot/klienter/page.tsx",
-        "docs/nav-pilot-changelog.md"
+        "docs/nav-pilot-changelog.md",
+        "docs/nav-pilot-changelog/cli.md"
       ],
       "legg-til-server": [
         "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/feilsoking/page.tsx",
@@ -2105,7 +2195,8 @@
       "utsending": [
         "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/klienter/page.tsx",
         "apps/my-copilot/src/app/(nb)/nav-pilot/klienter/page.tsx"
-      ]
+      ],
+      "velg-klient": ["apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/klienter/page.tsx"]
     }
   },
   "/nav-pilot/lokal": {
@@ -2459,7 +2550,11 @@
     "anchors": {}
   },
   "/nyheter/budsjett-for-premium-foresporsler-fra-1-desember": {
-    "sources": ["apps/my-copilot/src/app/(nb)/nyheter/[slug]/page.tsx", "apps/my-copilot/src/app/sitemap.ts"],
+    "sources": [
+      "apps/my-copilot/src/app/(nb)/nyheter/[slug]/page.tsx",
+      "apps/my-copilot/src/app/sitemap.ts",
+      "docs/news/articles/copilot-bruk-hosten-2026.md"
+    ],
     "anchors": {}
   },
   "/nyheter/chronicle-agent-insights": {
@@ -3113,7 +3208,8 @@
     "sources": [
       "apps/my-copilot/src/components/navigation/site-nav.tsx",
       "apps/my-copilot/src/components/site-shell.tsx",
-      "apps/my-copilot/src/lib/fleet-control.ts"
+      "apps/my-copilot/src/lib/fleet-control.ts",
+      "apps/my-copilot/src/lib/fleet-v1/page.ts"
     ],
     "anchors": {}
   },
@@ -3278,6 +3374,7 @@
   },
   "/priser": {
     "sources": [
+      "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/klienter/page.tsx",
       "apps/my-copilot/src/app/(nb)/innsikt/page.tsx",
       "apps/my-copilot/src/app/(nb)/modeller/modeller-content.tsx",
       "apps/my-copilot/src/app/(nb)/modeller/page.tsx",
@@ -3293,6 +3390,7 @@
       "copilot-intern/godkjente-agenter.md",
       "copilot-intern/retningslinjer.md",
       "copilot-intern/underlag/kostnadsanalyse-ai-agenter.md",
+      "docs/news/articles/copilot-bruk-hosten-2026.md",
       "docs/news/articles/model-pinning-kostnadsoptimalisering.md",
       "docs/news/articles/nye-modeller-juli-2026.md",
       "docs/news/articles/usage-based-billing.md"
@@ -3317,6 +3415,7 @@
   },
   "/retningslinjer": {
     "sources": [
+      "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/klienter/page.tsx",
       "apps/my-copilot/src/app/(nb)/ma-vite/page.tsx",
       "apps/my-copilot/src/app/(nb)/ordliste/terms.ts",
       "apps/my-copilot/src/app/(nb)/praksis/eierskap/page.tsx",
@@ -3411,6 +3510,7 @@
       "apps/mcp-onboarding/README.md",
       "apps/my-copilot/src/app/(nb)/(mcp)/mcp/bruke/page.tsx",
       "apps/my-copilot/src/app/(nb)/(mcp)/mcp/koble-til/page.tsx",
+      "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/agentpakker/referanse/page.tsx",
       "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/nav-mcp-servere/page.tsx",
       "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/klienter/page.tsx",
       "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/referanse/page.tsx",
@@ -3436,6 +3536,7 @@
       "apps/my-copilot/src/components/pulse-strip.tsx",
       "apps/my-copilot/src/components/sidebar.tsx",
       "apps/my-copilot/src/lib/nav-items.ts",
+      "benchmark/realistic/runs/2026-12-02-kotlin-skill-split/treatment/kotlin.instructions.B.md",
       "cli/nav-pilot/internal/provider/opencode_mcp.go",
       "copilot-intern/godkjente-agenter.md",
       "docs/README.agents.md",

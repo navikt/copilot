@@ -1,8 +1,10 @@
 package cli
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -127,10 +129,124 @@ func TestRetiredSweepDoesNotCountAlreadyDeletedFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	orphans := []retiredOrphan{
-		{Path: "agents/finnes.agent.md", Local: finnes},
+		{Path: "agents/finnes.agent.md", Local: finnes, Blob: blobHash([]byte("x"))},
 		{Path: "agents/alt-slettet.agent.md", Local: filepath.Join(agentsDir, "alt-slettet.agent.md")},
 	}
-	if got := removeRetiredOrphans(scope, orphans, true); got != 1 {
+	if got, _ := removeRetiredOrphans(scope, orphans, true); got != 1 {
 		t.Errorf("telte %d fjernede, ventet 1: den andre var borte fra før", got)
+	}
+}
+
+// En fil som endres mellom skanning og sletting er brukerens og skal stå (#3331).
+func TestRetiredSweepKeepsFileChangedAfterScan(t *testing.T) {
+	scope, agentDir := userScopeWithAgents(t)
+	published := []byte("published body\n")
+	local := filepath.Join(agentDir, "auth.agent.md")
+	if err := os.WriteFile(local, published, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sourceDir := t.TempDir()
+	writeRetired(t, sourceDir, `{"paths":{"agents/auth.agent.md":["`+blobHash(published)+`"]}}`)
+	orphans := findRetiredOrphans(scope, sourceDir, nil)
+	if len(orphans) != 1 {
+		t.Fatalf("orphans = %+v, want one", orphans)
+	}
+	if err := os.WriteFile(local, []byte("my edit\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, kept := removeRetiredOrphans(scope, orphans, true)
+	if got != 0 || !slices.Equal(kept, []string{"agents/auth.agent.md"}) {
+		t.Errorf("removed %d, kept %v; want 0 removed and the file kept", got, kept)
+	}
+	if _, err := os.Stat(local); err != nil {
+		t.Errorf("edited file was deleted: %v", err)
+	}
+}
+
+// Med --json skal stdout bare inneholde JSON-dokumentet; framdriften går til
+// stderr (#3363).
+func TestSyncApplyJSONSendsProgressToStderr(t *testing.T) {
+	dir, _, _ := deletionScope(t)
+	t.Chdir(dir)
+	var err error
+	out, progress := captureRun(t, func() {
+		err = run([]string{"sync", "--repo", "--apply", "--json"})
+	})
+	if err != nil {
+		t.Fatalf("sync --apply --json: %v", err)
+	}
+	if !json.Valid([]byte(out)) {
+		t.Errorf("stdout = %q, want one JSON document", out)
+	}
+	if !strings.Contains(progress, "Removed 2 file(s).") {
+		t.Errorf("stderr = %q, want removal progress", progress)
+	}
+}
+
+// Samme for den sporede slettestien, gjennom hele sync --apply --json: fila
+// endres etter skanningen, blir stående, står under kept, og neste sync
+// lagrer kopien som .orig før den fjerner fila.
+func TestSyncKeepsTrackedFileChangedAfterScan(t *testing.T) {
+	dir, scope, _ := deletionScope(t)
+	t.Chdir(dir)
+	gone := filepath.Join(dir, ".github", "agents", "gone.agent.md")
+	afterSyncScan = func() { mustWrite(t, gone, "# edited mid-sync\n") }
+	t.Cleanup(func() { afterSyncScan = nil })
+
+	var err error
+	out, _ := captureRun(t, func() { err = run([]string{"sync", "--repo", "--apply", "--json"}) })
+	if err != nil {
+		t.Fatalf("sync --apply --json: %v\n%s", err, out)
+	}
+	if got, readErr := os.ReadFile(gone); readErr != nil || string(got) != "# edited mid-sync\n" {
+		t.Fatalf("the file edited mid-sync was lost: %q, %v", got, readErr)
+	}
+	var doc struct {
+		Deletions []string `json:"deletions"`
+		Kept      []string `json:"kept"`
+	}
+	if jsonErr := json.Unmarshal([]byte(out), &doc); jsonErr != nil {
+		t.Fatalf("sync --json: %v\n%s", jsonErr, out)
+	}
+	if !slices.Contains(doc.Kept, ".github/agents/gone.agent.md") || slices.Contains(doc.Deletions, ".github/agents/gone.agent.md") {
+		t.Errorf("kept = %v, deletions = %v; want the file under kept only", doc.Kept, doc.Deletions)
+	}
+
+	afterSyncScan = nil
+	out = captureStdoutFor(t, func() { err = cmdSync(scope, "", "", true, false) })
+	if err != nil {
+		t.Fatalf("second sync --apply: %v\n%s", err, out)
+	}
+	if got, readErr := os.ReadFile(gone + ".orig"); readErr != nil || string(got) != "# edited mid-sync\n" {
+		t.Errorf("next sync did not save the edit as .orig: %q, %v", got, readErr)
+	}
+	if _, statErr := os.Stat(gone); !os.IsNotExist(statErr) {
+		t.Errorf("next sync left the file in place: %v", statErr)
+	}
+}
+
+// Gjenkontrollen åpner aldri en symlenke eller FIFO, og sletter dem ikke (#3331).
+func TestRetiredSweepSkipsSymlinkAndFIFO(t *testing.T) {
+	scope, agentDir := userScopeWithAgents(t)
+	target := filepath.Join(t.TempDir(), "target")
+	mustWrite(t, target, "x")
+	link := filepath.Join(agentDir, "link.agent.md")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	orphans := []retiredOrphan{{Path: "agents/link.agent.md", Local: link, Blob: blobHash([]byte("x"))}}
+	fifo := filepath.Join(agentDir, "fifo.agent.md")
+	if mkfifo(fifo) == nil {
+		// Reading a FIFO with no writer blocks: a hang here is the failure.
+		orphans = append(orphans, retiredOrphan{Path: "agents/fifo.agent.md", Local: fifo, Blob: blobHash(nil)})
+	}
+	got, kept := removeRetiredOrphans(scope, orphans, true)
+	if got != 0 || len(kept) != len(orphans) {
+		t.Errorf("removed %d, kept %v; want none removed", got, kept)
+	}
+	for _, o := range orphans {
+		if _, err := os.Lstat(o.Local); err != nil {
+			t.Errorf("%s was deleted: %v", o.Path, err)
+		}
 	}
 }

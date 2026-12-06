@@ -26,6 +26,116 @@ func TestInteriorDeciles(t *testing.T) {
 	}
 }
 
+func TestUserUsageQueryCalendarDates(t *testing.T) {
+	bqc, err := bigquery.NewClient(t.Context(), "p", option.WithoutAuthentication())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = bqc.Close() })
+	client := &BigQueryClient{client: bqc, projectID: "p", metricsDataset: "d"}
+	const bounds = "WHERE day BETWEEN DATE_SUB(CURRENT_DATE(), INTERVAL (@days - 1) DAY) AND CURRENT_DATE()"
+	for _, tc := range []struct {
+		name  string
+		build func(string, int) *bigquery.Query
+		days  int
+		want  []string
+	}{
+		{"subscription summary", client.userMetricsQuery, 30, []string{bounds}},
+		{"CLI default summary", client.userMetricsQuery, 7, []string{bounds}},
+		{"daily credits", client.userDailyCreditsQuery, 30, []string{
+			bounds,
+			"GENERATE_DATE_ARRAY(DATE_SUB(CURRENT_DATE(), INTERVAL (@days - 1) DAY), CURRENT_DATE())",
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			q := tc.build("caller", tc.days)
+			for _, want := range tc.want {
+				if !strings.Contains(q.Q, want) {
+					t.Errorf("query lacks calendar date boundary %q", want)
+				}
+			}
+			if len(q.Parameters) != 2 || q.Parameters[0] != (bigquery.QueryParameter{Name: "days", Value: tc.days}) {
+				t.Errorf("want days=%d as the first of two query parameters", tc.days)
+			}
+		})
+	}
+}
+
+func TestUserDailyCreditsQueryDistinguishesMissingAndZero(t *testing.T) {
+	bqc, err := bigquery.NewClient(t.Context(), "p", option.WithoutAuthentication())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = bqc.Close() })
+	client := &BigQueryClient{client: bqc, projectID: "p", metricsDataset: "d"}
+	q := client.userDailyCreditsQuery("caller", 30)
+	for _, want := range []string{
+		"FROM date_spine d",
+		"LEFT JOIN user_data u USING (day)",
+		"u.day IS NOT NULL AS reported",
+		"SAFE_CAST(JSON_VALUE(raw_record, '$.ai_credits_used') AS FLOAT64) AS credits",
+		"SAFE_CAST(JSON_VALUE(raw_record, '$.user_initiated_interaction_count') AS INT64) AS interactions",
+		"u.credits IS NOT NULL AND u.interactions IS NOT NULL AS activity_data_known",
+		"COALESCE(u.credits, 0.0) AS credits",
+		"COALESCE(u.interactions, 0) AS interactions",
+	} {
+		if !strings.Contains(q.Q, want) {
+			t.Errorf("query lacks missing-data guard %q", want)
+		}
+	}
+}
+
+func TestUserMetricsQueryUsesReportedChatModes(t *testing.T) {
+	bqc, err := bigquery.NewClient(t.Context(), "p", option.WithoutAuthentication())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = bqc.Close() })
+	client := &BigQueryClient{client: bqc, projectID: "p", metricsDataset: "d"}
+	q := client.userMetricsQuery("caller", 30)
+	for _, want := range []string{
+		"JSON_QUERY_ARRAY(raw_record, '$.totals_by_feature') AS features",
+		"JSON_VALUE(item, '$.feature') AS feature",
+		"SAFE_CAST(JSON_VALUE(item, '$.user_initiated_interaction_count') AS INT64) AS interactions",
+		"features IS NULL AS breakdown_missing",
+		"LEFT JOIN UNNEST(features) AS item WITH OFFSET AS feature_offset ON TRUE",
+		"COUNTIF(breakdown_missing OR (feature_reported AND feature IS NULL) OR (",
+		"AND (interactions IS NULL OR interactions < 0 OR feature NOT IN (",
+		")) = 0 AS chat_mode_data_known",
+	} {
+		if !strings.Contains(q.Q, want) {
+			t.Errorf("query lacks chat breakdown guard %q", want)
+		}
+	}
+	for _, mode := range []string{"agent", "ask", "edit", "plan", "custom"} {
+		want := "COALESCE(SUM(IF(feature = 'chat_panel_" + mode + "_mode', interactions, 0)), 0) AS chat_" + mode + "_requests"
+		if !strings.Contains(q.Q, want) {
+			t.Errorf("query lacks feature count %q", want)
+		}
+	}
+}
+
+func TestUserMetricsQueryRejectsUnknownChatModes(t *testing.T) {
+	bqc, err := bigquery.NewClient(t.Context(), "p", option.WithoutAuthentication())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = bqc.Close() })
+	client := &BigQueryClient{client: bqc, projectID: "p", metricsDataset: "d"}
+	q := client.userMetricsQuery("caller", 30)
+
+	normalized := strings.Join(strings.Fields(q.Q), " ")
+	want := "COUNTIF(breakdown_missing OR (feature_reported AND feature IS NULL) OR ( " +
+		"STARTS_WITH(feature, 'chat_panel_') AND ENDS_WITH(feature, '_mode') " +
+		"AND (interactions IS NULL OR interactions < 0 OR feature NOT IN ( " +
+		"'chat_panel_agent_mode', 'chat_panel_ask_mode', 'chat_panel_edit_mode', " +
+		"'chat_panel_plan_mode', 'chat_panel_custom_mode' " +
+		")) )) = 0 AS chat_mode_data_known"
+	if !strings.Contains(normalized, want) {
+		t.Errorf("query lacks unknown-chat-mode guard %q", want)
+	}
+}
+
 func TestBillingModelDailyQueryConstruction(t *testing.T) {
 	bqc, err := bigquery.NewClient(context.Background(), "p", option.WithoutAuthentication())
 	if err != nil {

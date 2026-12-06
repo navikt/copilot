@@ -1,291 +1,178 @@
 ---
 name: nav-troubleshoot
-description: Strukturerte diagnostiske trær for vanlige Nav-plattformproblemer — pod-krasj, auth-feil, Kafka-lag og databaseproblemer
+description: Strukturerte feilsøkingstrær for vanlige problemer på Nais, som pod-krasj, autentiseringsfeil, Kafka-lag og databaseproblemer
 license: MIT
-compatibility: Application deployed on Nais
+compatibility: Applikasjon på Nais
 metadata:
   domain: platform
   tags: troubleshooting diagnostics nais kubernetes
 ---
 
-# Nav Troubleshoot — Platform Diagnostics
+# Troubleshoot applications on Nais
 
-Strukturerte diagnostiske trær for vanlige problemer på Nais-plattformen. Erstatter «spør i Slack-kanalen» med guidet feilsøking.
+Identify the symptom, follow the diagnostic tree, and fix the cause with the smallest change. See [diagnostic-trees.md](./references/diagnostic-trees.md) for more commands.
 
-## Workflow
+| Symptom | Start here |
+|---------|------------|
+| Pod does not start or crashes | [Pod problems](#pod-problems) |
+| 401 Unauthorized / 403 Forbidden | [Authentication failures](#authentication-failures) |
+| Kafka consumer lag or unprocessed messages | [Kafka problems](#kafka-problems) |
+| Database connection failure or stuck restore | [Database problems](#database-problems) |
+| Slow responses | [Performance problems](#performance-problems) |
+| Deployment fails | [Deployment problems](#deployment-problems) |
 
-1. **Identifiser symptomet** — hva feiler?
-2. **Følg diagnostisk tre** — steg-for-steg med kommandoer
-3. **Finn rotårsak** — hva outputen betyr
-4. **Fiks** — konkret løsning
-
-## Symptom-oversikt
-
-| Symptom | Start her |
-|---------|-----------|
-| Pod starter ikke / krasjer | [Pod-problemer](#pod-problemer) |
-| 401 Unauthorized / 403 Forbidden | [Auth-feil](#auth-feil) |
-| Kafka consumer lag / meldinger prosesseres ikke | [Kafka-problemer](#kafka-problemer) |
-| Database-tilkoblingsfeil | [Database-problemer](#database-problemer) |
-| Treg responstid | [Ytelse](#ytelsesproblemer) |
-| Deploy feiler | [Deploy-problemer](#deploy-problemer) |
-
-Se [diagnostic-trees.md](./references/diagnostic-trees.md) for detaljerte diagnostiske trær med kommandoer.
-
-## Pod-problemer
+## Pod problems
 
 ### CrashLoopBackOff
 
 ```bash
-# 1. Sjekk pod-status
 kubectl get pods -n {namespace} -l app={app-name}
-
-# 2. Sjekk logs fra forrige krasj
 kubectl logs -n {namespace} -l app={app-name} --previous --tail=50
-
-# 3. Sjekk events
-kubectl describe pod -n {namespace} {pod-name} | grep -A 20 Events
+kubectl get events -n {namespace} --field-selector involvedObject.kind=Pod,involvedObject.name={pod-name}
 ```
 
-**Vanlige årsaker:**
-
-| Log-output | Årsak | Løsning |
-|-----------|-------|---------|
-| `OOMKilled` | For lite minne | Øk `resources.limits.memory` |
-| `java.lang.OutOfMemoryError` | Java heap for liten | Legg til `-Xmx` eller øk memory limit |
-| `Connection refused: localhost:5432` | Database ikke klar | Sjekk Cloud SQL-instans, Flyway-migrasjon |
-| `AZURE_APP_CLIENT_ID not set` | Manglende env-var | Sjekk at `azure.application.enabled: true` i Nais |
-| `No such file or directory` | Feil Dockerfile COPY | Verifiser at build-artefakt kopieres riktig |
-| Port-mismatch | App lytter på feil port | Sjekk at `spec.port` matcher appens port |
+| Symptom | Cause | Check or fix |
+|---------|-------|--------------|
+| `OOMKilled` | Pod ran out of memory | Increase `resources.limits.memory` |
+| `java.lang.OutOfMemoryError` | Java heap is too small | Set `-Xmx` or increase the memory limit |
+| Database connection refused | Database unavailable | Check the Cloud SQL instance and Flyway migrations |
+| `AZURE_APP_CLIENT_ID not set` | Missing environment variable | Check `azure.application.enabled: true` in Nais |
+| `No such file or directory` | Wrong Dockerfile `COPY` | Verify the image contains the build artifact |
+| Port mismatch | App listens on the wrong port | Match `spec.port` to the app's port |
 
 ### ImagePullBackOff
 
 ```bash
-# Sjekk image-navn
-kubectl describe pod -n {namespace} {pod-name} | grep Image
-
-# Vanlige årsaker:
-# - Feil image-tag (bygget mislyktes)
-# - GAR-autentisering feilet
-# - Image finnes ikke
+kubectl get pod -n {namespace} {pod-name} -o jsonpath='{.spec.containers[*].image}'
 ```
 
-### Pending (pod starter aldri)
+Check the image tag, whether the build published the image, and GAR authentication.
+
+### Pending
 
 ```bash
-# Sjekk om det er ressurs-begrensninger
-kubectl describe pod -n {namespace} {pod-name} | grep -A 5 Conditions
-
-# Vanlige årsaker:
-# - Ikke nok ressurser i klusteret
-# - PersistentVolumeClaim ikke bundet
-# - Node-selektor matcher ikke
+kubectl get pod -n {namespace} {pod-name} -o jsonpath='{.status.conditions}'
 ```
 
-## Auth-feil
+Check for insufficient cluster resources, an unbound PersistentVolumeClaim or a node selector with no match.
+
+## Authentication failures
 
 ### 401 Unauthorized
 
-```bash
-# 1. Sjekk om token er gyldig
-echo "{token}" | cut -d'.' -f2 | base64 -d 2>/dev/null | jq .
-
-# 2. Sjekk issuer
-# Token bør ha: "iss": "https://login.microsoftonline.com/{tenant}/v2.0"
-
-# 3. Sjekk audience
-# Token bør ha: "aud": "{din-app-client-id}"
-
-# 4. Sjekk om JWKS er tilgjengelig
-kubectl exec -n {namespace} {pod} -- wget -qO- $AZURE_OPENID_CONFIG_JWKS_URI | head -1
-```
-
-**Diagnostisk tre:**
-
-```
-401 Unauthorized
-├── Har forespørselen Authorization-header?
-│   ├── Nei → Kaller mangler token, sjekk frontend/sidecar
-│   └── Ja → Gå videre
-│
-├── Er token fra riktig issuer?
-│   ├── Entra ID men forventet TokenX → Feil auth-flow
-│   ├── ID-porten men forventet Entra ID → Feil sidecar-config
-│   └── Riktig issuer → Gå videre
-│
-├── Er audience riktig?
-│   ├── Feil audience → Kaller sender token til feil mottaker
-│   └── Riktig → Gå videre
-│
-├── Er token utløpt?
-│   ├── exp < nåtid → Token expired, sjekk token-refresh
-│   └── Gyldig → Gå videre
-│
-└── Er JWKS tilgjengelig fra podden?
-    ├── Nei → Nettverksproblem, sjekk accessPolicy outbound
-    └── Ja → Sjekk token-validation-konfigurasjon
-```
+1. Check whether the caller or login proxy sent a bearer credential. Record presence only.
+2. Use the app's [Texas introspection](https://github.com/nais/doc/blob/main/docs/auth/partials/validate.md) result or Oasis result. Oasis validates locally against the configured issuer's JWKS. With Texas, send the app's expected `identity_provider` and the request token from inside the app. HTTP success alone does not establish validity: require `active: true` before authorization. `active: false` gives 401; an unavailable endpoint or a malformed response gives 5xx and denies access.
+3. Check the [sanitized failure category](./references/diagnostic-trees.md#sanitized-auth-failure-categories) against the configured issuer and audience. Keep bearer tokens, claim dumps, `fnr`/`pid` and environment values out of shell history, logs, traces and agent context.
 
 ### 403 Forbidden
 
-```
-403 Forbidden
-├── Er accessPolicy.inbound konfigurert?
-│   ├── Nei → Legg til kaller i inbound rules
-│   └── Ja → Gå videre
-│
-├── Er kaller registrert i inbound?
-│   ├── Nei → Legg til: application: {kaller}, namespace: {ns}
-│   └── Ja → Gå videre
-│
-└── Er det applikasjonsnivå-autorisasjon?
-    ├── Ja → Sjekk roller/grupper i token
-    └── Nei → Sjekk Nais app-status: kubectl get app {name} -o yaml
-```
+Identify which component returned 403. For an application denial, check the route owner's policy for caller type, required claims and resource ownership. For direct service-discovery traffic, check `accessPolicy.inbound` against the callers the owner has approved. This policy does not restrict ingress traffic, including internal domains.
 
-## Kafka-problemer
+## Kafka problems
 
 ### Consumer lag
 
+Check the consumer group with the Kafka CLI or use the Prometheus metric `kafka_consumer_group_lag`.
+
 ```bash
-# 1. Sjekk consumer group status (krever Kafka CLI-tilgang)
-# Alternativt: sjekk Prometheus-metrikker
-# kafka_consumer_group_lag > 0
-
-# 2. Sjekk pod-logs for feil
-kubectl logs -n {namespace} -l app={app-name} --tail=100 | grep -i "error\|exception\|failed"
-
-# 3. Sjekk om konsumenten prosesserer
-kubectl logs -n {namespace} -l app={app-name} --tail=20 | grep -i "processed\|consumed"
+kubectl logs -n {namespace} -l app={app-name} --tail=100 | grep -Ei 'error|exception|failed'
+kubectl logs -n {namespace} -l app={app-name} --tail=20 | grep -Ei 'processed|consumed'
 ```
 
-**Diagnostisk tre:**
-
-```
+```text
 Kafka consumer lag
-├── Øker lag kontinuerlig?
-│   ├── Ja → Konsumenten kan ikke holde tritt
-│   │   ├── Sjekk prosesseringstid per melding
-│   │   ├── Vurder å øke partitions + replicas
-│   │   └── Sjekk om det er en poison pill (melding som feiler)
-│   └── Nei, sporadisk → Normal variasjon, sannsynligvis OK
-│
-├── Er konsumenten oppe?
-│   ├── Nei → Sjekk pod-status (CrashLoopBackOff?)
-│   └── Ja → Gå videre
-│
-├── Logger konsumenten feil?
-│   ├── Deserialisering-feil → Schema-mismatch, sjekk producer
-│   ├── DB-feil → Database-problem, se database-seksjon
-│   └── Ingen feil → Sjekk om den faktisk leser fra riktig topic
-│
-└── Rapids & Rivers?
-    ├── Sjekk at validate()-regler matcher meldingsformat
-    ├── Sjekk at @event_name er riktig
-    └── Prøv å legge til interestedIn() for feilsøking
+├── Lag keeps growing → Check processing time and messages that repeatedly fail.
+│   Consider increasing partitions and replicas. Intermittent lag may be normal.
+├── Consumer not running → Check pod status for CrashLoopBackOff.
+├── Deserialization errors → Check for a schema mismatch with the producer.
+├── Database errors → See the database section.
+├── No errors → Check whether the consumer reads the correct topic.
+└── Rapids & Rivers → Check validate() rules and @event_name; try interestedIn().
 ```
 
-## Database-problemer
+## Database problems
 
-### Connection refused / timeout
+### Cloud SQL connection refused or timeout
+
+Check the Cloud SQL instance in Nais Console or GCP Console.
 
 ```bash
-# 1. Sjekk at Cloud SQL-instans kjører
-# Nais Console → App → Database → Status
-
-# 2. Sjekk env-vars
-kubectl get pod {pod} -n {namespace} -o jsonpath='{range .spec.containers[0].env[*]}{.name}={.value}{"\n"}{end}' | grep DB_
-
-# 3. Sjekk pool-status (i app-logs)
-kubectl logs -n {namespace} -l app={app-name} | grep -i "hikari\|connection\|pool"
+# List names only. A name being present does not prove a usable value was injected.
+kubectl get pod {pod} -n {namespace} -o jsonpath='{range .spec.containers[0].env[*]}{.name}{"\n"}{end}' | grep '^DB_'
+kubectl logs -n {namespace} -l app={app-name} | grep -Ei 'hikari|connection|pool'
 ```
 
-**Diagnostisk tre:**
-
-```
-Database-tilkoblingsfeil
-├── Er Cloud SQL-instans oppe?
-│   ├── Nei → Sjekk GCP Console / Nais Console
-│   └── Ja → Gå videre
-│
-├── Er env-vars satt?
-│   ├── DB_HOST/DB_PORT/DB_DATABASE mangler → Sjekk Nais-manifest gcp.sqlInstances
-│   └── Satt → Gå videre
-│
-├── Feilet Flyway-migrasjon?
-│   ├── Ja → Sjekk SQL-feil i startup-log
-│   └── Nei → Gå videre
-│
-├── Pool exhaustion?
-│   ├── «Connection is not available» → Reduser maxPoolSize, sjekk lekkasjer
-│   ├── Mange «active» connections → Trege queries, sjekk EXPLAIN
-│   └── Nei → Gå videre
-│
-└── max_connections nådd?
-    ├── Ja → Reduser pool per replica: replicas × maxPool < max_connections
-    └── Nei → Sjekk nettverks-tilgang (Cloud SQL proxy)
+```text
+Database connection failure
+├── Expected environment variable names missing → Check gcp.sqlInstances.
+├── Flyway migration failed → Check startup logs for SQL errors.
+├── Pool exhausted → Check for leaked connections and review pool size.
+├── Many active connections → Start with plain EXPLAIN on slow queries.
+├── Reached max_connections → Ensure replicas × maxPool < max_connections.
+└── Otherwise → Check network access and Cloud SQL Proxy.
 ```
 
-## Ytelsesproblemer
+### Nais Postgres `psql` relay timeout
 
-```
-Treg responstid
-├── Hvor er flaskehalsen?
-│   ├── Sjekk Prometheus: http_request_duration_seconds
-│   ├── Sjekk Tempo: distribuert trace
-│   └── Sjekk Grafana Loki: loggtider
-│
-├── Database-queries?
-│   ├── Manglende indekser → EXPLAIN ANALYZE
-│   ├── N+1 queries → Bruk JOIN eller batch
-│   └── Store result sets → Paginering
-│
-├── Ekstern tjeneste treg?
-│   ├── Sjekk response time per dependency
-│   ├── Vurder circuit breaker
-│   └── Vurder caching
-│
-└── Ressursbegrensning?
-    ├── CPU throttling → ALDRI sett CPU limits, sjekk requests
-    └── Memory pressure → Øk memory limit
+If `nais postgres psql` times out at the relay before the count completes, record the environment, time and error. The row count is **unknown**. Keep the source and retry the count once authorized read access works.
+
+### CNPG restore stuck `In progress`
+
+1. Run `nais postgres get <restore-target> --team <team> --environment <environment>` and check **Restore status**. Look for `PostgresRecoveryTooLong` in Alertmanager. The alert can take hours to fire.
+2. If you have platform log access, check the pgrator manager and Kubernetes events in Loki around the time the restore started. Use the `observability-debugging` Loki wrapper with `--org nais`. At Nav, the Loki label `k8s_cluster_name` is `dev` or `prod`. The environment passed to `nais postgres get` is a separate value (for example, `dev-gcp`). Set the label for the target cluster, replace `<restore-target>` with the target instance name, and set `<start>` and `<end>` to timestamps around the restore:
+
+   ```bash
+   bash "$NAV_PILOT_SKILLS_DIR/observability-debugging/obs-query.sh" loki \
+     '{k8s_cluster_name="dev",service_name=~"pgrator|pgrator-manager|kube-events"} |= "<restore-target>"' \
+     --org nais --range '<start>' '<end>'
+   ```
+
+3. Keep the source while recovery is unresolved. If the API reports a missing deletion finalizer, ask Nais for help. Do not force deletion.
+
+## Performance problems
+
+```text
+Slow responses
+├── Locate the bottleneck → Check http_request_duration_seconds in Prometheus,
+│   distributed traces in Tempo and log timings in Grafana Loki.
+├── Database → Start with plain EXPLAIN for suspected missing indexes.
+│   Use JOIN or batching for N+1 queries and pagination for large result sets.
+├── External service → Measure response time and consider caching or a circuit breaker.
+└── Resources → Check CPU requests for throttling. Avoid CPU limits.
+    Increase the memory limit if the app is under memory pressure.
 ```
 
-## Deploy-problemer
+## Deployment problems
 
-```
-Deploy feiler
-├── GitHub Actions-feil?
-│   ├── Build-feil → Sjekk kompileringsfeil i actions-log
-│   ├── Docker build-feil → Sjekk Dockerfile
-│   └── Push-feil → Sjekk GAR-tilgang
-│
-├── Nais deploy-feil?
-│   ├── «invalid manifest» → Valider YAML-syntaks
-│   ├── «unauthorized» → Sjekk deploy-key/workload-identity
-│   └── «resource quota exceeded» → Sjekk team-kvote
-│
-└── Deploy OK, men app feiler?
-    ├── Sjekk pod-status (se Pod-problemer over)
-    └── Sjekk rollout: kubectl rollout status deployment/{app}
+```text
+Deployment fails
+├── GitHub Actions failure?
+│   ├── Build failed → Check the workflow log for compiler errors.
+│   ├── Docker build failed → Check the Dockerfile.
+│   └── Push failed → Check GAR access.
+├── Nais deployment failure?
+│   ├── invalid manifest → Validate the YAML.
+│   ├── unauthorized → Check the deploy key or workload identity.
+│   └── resource quota exceeded → Check the team quota.
+└── Deployment succeeds but the app fails → Check pod status and run
+    kubectl rollout status deployment/{app}.
 ```
 
 ## Boundaries
 
-### ✅ Always
+### Always
 
-- Start med å identifisere symptomet før du kjører kommandoer
-- Følg det diagnostiske treet steg for steg
-- Sjekk logs og events før du endrer konfigurasjon
-- Foreslå minst invasive fiks først
+- Check logs and events before changing configuration. Only collect logs known to omit secrets and personal data.
+- Suggest the least invasive fix first.
 
-### ⚠️ Ask First
+### Ask first
 
-- Endre produksjons-konfigurasjon
-- Restarte pods i produksjon
-- Endre database-konfigurasjon
+- Changing production configuration
+- Restarting production pods
+- Changing database configuration
 
-### 🚫 Never
+### Never
 
-- Endre secrets direkte i klusteret
-- Kjør `kubectl delete pod` i prod uten å forstå årsaken
-- Ignorer OOMKilled — det vil skje igjen
+- Edit secrets directly in the cluster.
+- Run `kubectl delete pod` in production before you know the cause.
+- Ignore an `OOMKilled` status. The pod can hit the same limit again.

@@ -1,9 +1,11 @@
 cluster: dev-gcp
 env: dev
+ingresses:
+  - https://fleet-control.intern.dev.nav.no/apis/fleet.nav.no/v1alpha1
 replicas_min: "1"
 replicas_max: "2"
-cpu_request: 50m
-memory_request: 64Mi
+cpu_request: 10m
+memory_request: 32Mi
 memory_limit: 128Mi
 # Measured 15Mi in dev (kubectl top, 2026-11-25); 128Mi has ample headroom.
 gomemlimit: 115MiB
@@ -12,11 +14,15 @@ gomemlimit: 115MiB
 fleet_gateway_client_id: 3c9d6972-9c61-4a8c-9450-2274dd721345
 mcp_registry_client_id: 92693693-8566-4ce5-b778-a4d58e5b24f7
 my_copilot_client_id: 1c401702-0190-41fa-9c19-faeae7b8fa5c
+# Prod my-copilot may call whoami in dev (#3321). Never set in prod.
+my_copilot_inbound_cluster: prod-gcp
+# Step 3 (#3322): open the server routes to prod my-copilot for one smoke
+# account, by SHA-256 of its oid. Never set in prod, never "all".
+prod_caller_routes: v1-servers
+prod_caller_subs: b4bb957b4cb400528749077a3916a6008dfaacc5a43a2e7578120da80a052826
 # Agent profile drafts to seed (#2582). Never set in prod. The studio-api
 # client id in the file is a placeholder: the profile stays unverified.
 seed_agents_file: /app/seed/agents.dev.json
-# Secret holding FLEET_CONTROL_STATIC_TEAMS. Never set in prod.
-static_teams_secret: fleet-control-static-teams
 # Nais-managed Slack webhook secret (key apiUrl, ROS FG-14).
 slack_webhook_secret: slack-webhook
 # Owner decision 2026-11-26 (#2634): the platform team approves, in dev too.

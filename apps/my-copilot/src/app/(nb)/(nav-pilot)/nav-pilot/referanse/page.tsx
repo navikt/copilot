@@ -283,6 +283,11 @@ export default function Referanse() {
             Telemetri
           </LinkableHeading>
           <BodyLong>
+            Telemetri er på som standard i release-bygg og av i utviklingsbygg. Sett{" "}
+            <code className={code}>NAV_PILOT_TELEMETRY_DEV=1</code> for å sende fra et utviklingsbygg til det vanlige
+            produksjonsendepunktet ved feilsøking. Begge måtene å slå av telemetri på gjelder fortsatt.
+          </BodyLong>
+          <BodyLong>
             Slå av målingene i skallprofilen din med én av disse. Hva som måles og hvorfor, står i{" "}
             <NextLink href="/nav-pilot/forklaring/personvern" className={linkClass}>
               Personvern og telemetri
@@ -302,15 +307,17 @@ export default function Referanse() {
                     <code className={code}>DO_NOT_TRACK=1</code>
                   </TableDataCell>
                   <TableDataCell role="cell">
-                    Slår av målingene i nav-pilot, i Copilot og opencode når nav-pilot starter dem, og i andre verktøy
-                    som følger konvensjonen.
+                    Slår av målingene i nav-pilot og andre verktøy som følger konvensjonen. nav-pilot slår heller ikke
+                    på målingene i Copilot eller opencode.
                   </TableDataCell>
                 </TableRow>
                 <TableRow role="row">
                   <TableDataCell role="cell">
                     <code className={code}>NAV_PILOT_TELEMETRY_ENABLED=false</code>
                   </TableDataCell>
-                  <TableDataCell role="cell">Slår av målingene i nav-pilot.</TableDataCell>
+                  <TableDataCell role="cell">
+                    Slår av målingene i nav-pilot. nav-pilot slår heller ikke på målingene i Copilot eller opencode.
+                  </TableDataCell>
                 </TableRow>
               </TableBody>
             </Table>

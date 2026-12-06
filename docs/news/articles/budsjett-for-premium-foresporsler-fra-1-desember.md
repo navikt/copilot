@@ -52,4 +52,8 @@ teamnivå de største gevinstene viser seg.
 
 - Du ser din egen historikk.
 - Andre ser bare samlede tall for grupper på minst fem personer.
-- Fritekst slettes ved årsskiftet. Resten slettes etter 400 dager.
+- Fritekst slettes ved årsskiftet. Ferdigbehandlede påfyll slettes etter
+  400 dager. Profiler slettes når de ikke har vært oppdatert på 400 dager.
+- Revisjonsloggen viser hvem som leste friteksten til hvem. Vi beholder loggen i
+  24 måneder for å kunne kontrollere oppslag, og sletter deretter radene for å
+  begrense hvor lenge vi lagrer personopplysningene.

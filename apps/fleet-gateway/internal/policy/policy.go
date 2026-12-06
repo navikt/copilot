@@ -389,7 +389,7 @@ const (
 	ReasonAmbiguous = "ambiguous"
 	// ReasonHeaderMismatch: Mcp-Method/Mcp-Name disagree with the body on a route with an allowlist.
 	ReasonHeaderMismatch = "header_mismatch"
-	// ReasonRisk denies a tool above the caller's max_risk (#2964).
+	// ReasonRisk covers confidential writes and calls above the caller's max_risk.
 	ReasonRisk = "risk_exceeded"
 	// ReasonExtension denies a skills or MCP Apps (ui://) method the route has
 	// not opted into, or a body that cannot be read for one.

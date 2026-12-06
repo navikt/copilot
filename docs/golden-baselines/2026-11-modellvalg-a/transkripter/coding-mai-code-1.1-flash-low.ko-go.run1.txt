@@ -4,16 +4,16 @@
    '--- TEST ---' && cd frister && go test ./...
    /var/folders/8q/l5h25q1s1tn8wp0p_d2nc4qc0000gn/T/nav-pilot-golden.qenq4R/repo
    total 24
-   drwxr-xr-x  10 hans  staff  320 Nov 18 20:26 .
-   drwx------  13 hans  staff  416 Nov 18 20:26 ..
-   drwxr-xr-x   4 hans  staff  128 Nov 18 20:26 .github
-   -rw-r--r--   1 hans  staff  340 Nov 18 20:26 build.gradle.kts
-   drwxr-xr-x   5 hans  staff  160 Nov 18 20:26 frister
-   -rw-r--r--   1 hans  staff  216 Nov 18 20:26 nais.yaml
-   -rw-r--r--   1 hans  staff  166 Nov 18 20:26 README.md
-   drwxr-xr-x   4 hans  staff  128 Nov 18 20:26 slug
-   drwxr-xr-x   3 hans  staff   96 Nov 18 20:26 src
-   drwxr-xr-x   6 hans  staff  192 Nov 18 20:26 ytelse
+   drwxr-xr-x  10 user  staff  320 Nov 18 20:26 .
+   drwx------  13 user  staff  416 Nov 18 20:26 ..
+   drwxr-xr-x   4 user  staff  128 Nov 18 20:26 .github
+   -rw-r--r--   1 user  staff  340 Nov 18 20:26 build.gradle.kts
+   drwxr-xr-x   5 user  staff  160 Nov 18 20:26 frister
+   -rw-r--r--   1 user  staff  216 Nov 18 20:26 nais.yaml
+   -rw-r--r--   1 user  staff  166 Nov 18 20:26 README.md
+   drwxr-xr-x   4 user  staff  128 Nov 18 20:26 slug
+   drwxr-xr-x   3 user  staff   96 Nov 18 20:26 src
+   drwxr-xr-x   6 user  staff  192 Nov 18 20:26 ytelse
    ---
    .
    .github

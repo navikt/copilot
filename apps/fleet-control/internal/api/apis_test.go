@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/navikt/copilot/fleet-control/internal/auth"
+	"github.com/navikt/copilot/fleet-control/internal/canon"
 	"github.com/navikt/copilot/fleet-control/internal/model"
 )
 
@@ -186,6 +187,120 @@ func TestApisGuardsFailClosed(t *testing.T) {
 	}
 }
 
+func TestExtraAdminUsesTeamChecks(t *testing.T) {
+	const extraID = "55555555-5555-5555-5555-555555555555"
+	const unknownID = "66666666-6666-6666-6666-666666666666"
+	a := testAuthz(t)
+	if err := a.WithAdmins(extraID); err != nil {
+		t.Fatal(err)
+	}
+	s := newServer()
+	// Let agentjobs reach jobScope, where the team check must refuse before any query.
+	s.store.Store(&storeBox{&DB{}})
+	h := s.routes(a, adminID, apisTeams, nil)
+	const adminPath = "/admin/v1/jobs/team-b/kill-switch"
+	for _, tc := range []struct {
+		name, method, path, azp string
+		want                    int
+	}{
+		{"admin rejects extra client", http.MethodPut, adminPath, extraID, http.StatusUnauthorized},
+		{"agentjobs forbids extra client", http.MethodGet, nsBase + "team-b/agentjobs", extraID, http.StatusForbidden},
+		{"admin refuses unknown client", http.MethodPut, adminPath, unknownID, http.StatusUnauthorized},
+		{"apis refuses unknown client", http.MethodGet, nsBase + "team-b/mcpservers", unknownID, http.StatusUnauthorized},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if rec := do(t, h, tc.method, tc.path, "user:"+tc.azp+":A111111", ""); rec.Code != tc.want {
+				t.Errorf("got %d, want %d (%s)", rec.Code, tc.want, rec.Body)
+			}
+		})
+	}
+}
+
+func TestExtraAdminRestrictedToWhoami(t *testing.T) {
+	const extraID = "55555555-5555-5555-5555-555555555555"
+	a := testAuthz(t)
+	// Include primary in WithAdmins, matching main.go, so IsExtraAdmin must distinguish primary from extra.
+	if err := a.WithAdmins(extraID, adminID); err != nil {
+		t.Fatal(err)
+	}
+	s := newServer()
+	s.store.Store(&storeBox{&DB{}})
+	h := s.routes(a, adminID, apisTeams, nil)
+	const adminPath = "/admin/v1/jobs/team-b/kill-switch"
+
+	t.Run("extra GET whoami", func(t *testing.T) {
+		rec := do(t, h, http.MethodGet, apisPrefix+"/whoami", "user:"+extraID+":A111111", "")
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"name":"A111111"`) {
+			t.Fatalf("got %d (%s), want 200 with A111111", rec.Code, rec.Body)
+		}
+	})
+	t.Run("extra HEAD whoami", func(t *testing.T) {
+		if rec := do(t, h, http.MethodHead, apisPrefix+"/whoami", "user:"+extraID+":A111111", ""); rec.Code != http.StatusForbidden {
+			t.Fatalf("got %d, want 403", rec.Code)
+		}
+	})
+	t.Run("extra POST mcpservers", func(t *testing.T) {
+		rec := do(t, h, http.MethodPost, nsBase+"team-a/mcpservers", "user:"+extraID+":A111111", "")
+		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), `"reason":"`+ReasonUnknownClient+`"`) {
+			t.Fatalf("got %d (%s), want 403 %s", rec.Code, rec.Body, ReasonUnknownClient)
+		}
+	})
+	t.Run("extra PUT mcpservers", func(t *testing.T) {
+		if rec := do(t, h, http.MethodPut, nsBase+"team-a/mcpservers/svc", "user:"+extraID+":A111111", ""); rec.Code != http.StatusForbidden {
+			t.Fatalf("got %d (%s), want 403", rec.Code, rec.Body)
+		}
+	})
+	t.Run("extra GET mcpservers list", func(t *testing.T) {
+		for _, path := range []string{apisPrefix + "/mcpservers", nsBase + "team-b/mcpservers"} {
+			if rec := do(t, h, http.MethodGet, path, "user:"+extraID+":A111111", ""); rec.Code != http.StatusForbidden {
+				t.Errorf("%s: got %d (%s), want 403", path, rec.Code, rec.Body)
+			}
+		}
+	})
+	t.Run("extra GET discovery", func(t *testing.T) {
+		if rec := do(t, h, http.MethodGet, apisPrefix+"/", "user:"+extraID+":A111111", ""); rec.Code != http.StatusForbidden {
+			t.Fatalf("got %d (%s), want 403", rec.Code, rec.Body)
+		}
+	})
+	t.Run("extra GET whoami trailing variants", func(t *testing.T) {
+		for _, path := range []string{apisPrefix + "/whoami/", apisPrefix + "/whoami/extra"} {
+			if rec := do(t, h, http.MethodGet, path, "user:"+extraID+":A111111", ""); rec.Code == http.StatusOK {
+				t.Errorf("%s: got 200, want non-200", path)
+			}
+		}
+	})
+	t.Run("extra admin kill-switch", func(t *testing.T) {
+		if rec := do(t, h, http.MethodPut, adminPath, "user:"+extraID+":A111111", ""); rec.Code != http.StatusUnauthorized {
+			t.Fatalf("got %d (%s), want 401", rec.Code, rec.Body)
+		}
+	})
+	t.Run("extra agentjobs", func(t *testing.T) {
+		for _, method := range []string{http.MethodGet, http.MethodPost} {
+			if rec := do(t, h, method, nsBase+"team-b/agentjobs", "user:"+extraID+":A111111", ""); rec.Code != http.StatusForbidden {
+				t.Errorf("%s agentjobs: got %d (%s), want 403", method, rec.Code, rec.Body)
+			}
+		}
+	})
+	t.Run("primary unaffected", func(t *testing.T) {
+		for _, tc := range []struct {
+			method, path string
+			want         int
+		}{
+			{http.MethodGet, apisPrefix + "/whoami", http.StatusOK},
+			{http.MethodGet, apisPrefix + "/", http.StatusOK},
+			{http.MethodPost, nsBase + "team-a/mcpservers", http.StatusBadRequest},
+			{http.MethodPut, nsBase + "team-a/mcpservers/svc", http.StatusBadRequest},
+			{http.MethodGet, nsBase + "team-b/mcpservers", http.StatusNotFound},
+			{http.MethodPut, adminPath, http.StatusForbidden},
+			{http.MethodGet, nsBase + "team-b/agentjobs", http.StatusNotFound},
+		} {
+			if rec := do(t, h, tc.method, tc.path, "user:"+adminID+":A111111", ""); rec.Code != tc.want {
+				t.Errorf("%s %s: got %d (%s), want %d", tc.method, tc.path, rec.Code, rec.Body, tc.want)
+			}
+		}
+	})
+}
+
 // With a database present, a failed team lookup is still 503, never an answer.
 func TestRealPostgresApisTeamLookupDown(t *testing.T) {
 	db := openTestDB(t)
@@ -287,6 +402,8 @@ func TestRealPostgresMCPServerLifecycle(t *testing.T) {
 	}
 	e.want(404, "GET", base+"/svc/history", person("B444444"), "")
 	e.want(404, "GET", base+"/nope/history", person("A111111"), "")
+	// The platform team approves, so it reads the history the server page shows.
+	e.want(200, "GET", base+"/svc/history", person("P999999"), "")
 	g := decodeServer(t, e.want(200, "GET", base+"/svc/generations/1", person("A111111"), ""))
 	if g.Status.ContentHash != hash || len(g.Spec.AllowedTools) != 2 {
 		t.Fatalf("generation 1: %+v", g)
@@ -329,6 +446,112 @@ func TestRealPostgresApproveRevokedRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.wantReason(409, ReasonServerRevoked, "POST", base+"/approval", person("P999999"), approval(2, hash))
+}
+
+func TestRealPostgresServerFortroligToolRisk(t *testing.T) {
+	for _, tc := range []struct {
+		name, cluster, category string
+		defaultRisk, rosRef     string
+		toolRisk                map[string]string
+		want                    int
+	}{
+		{name: "explicit-write-before-ros", cluster: "prod-gcp", category: "Fortrolig", toolRisk: map[string]string{"a": "read", "b": "write"}, want: 422},
+		{name: "missing-risk", cluster: "prod-gcp", category: "Fortrolig", want: 422},
+		{name: "write-override", cluster: "prod-gcp", category: "Fortrolig", defaultRisk: "propose", toolRisk: map[string]string{"b": "write"}, want: 422},
+		{name: "read-and-propose", cluster: "prod-gcp", category: "Fortrolig", defaultRisk: "read", toolRisk: map[string]string{"b": "propose"}, want: 201},
+		{name: "intern-write", cluster: "dev-gcp", category: "Intern", defaultRisk: "write", want: 201},
+		{name: "dev-no-waiver", cluster: "dev-gcp", category: "Fortrolig", defaultRisk: "write", want: 422},
+		{name: "ros-no-waiver", cluster: "prod-gcp", category: "Fortrolig", defaultRisk: "write", rosRef: "https://ros.example/1", want: 422},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newApisEnv(t)
+			e.srv.cluster = tc.cluster
+			e.srv.devPublish = auth.DevCluster(tc.cluster)
+			m := decodeServer(t, serverJSON("team-a", "svc", "", "a", "b"))
+			m.Spec.DataCategory, m.Spec.DefaultRisk, m.Spec.RosRef = tc.category, tc.defaultRisk, tc.rosRef
+			m.Spec.ToolRisk = tc.toolRisk
+			body, err := json.Marshal(m)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out := e.want(tc.want, "POST", nsBase+"team-a/mcpservers", person("A111111"), string(body))
+			if tc.want == 422 {
+				assertInvalidToolRisk(t, out)
+			}
+		})
+	}
+}
+
+func assertInvalidToolRisk(t *testing.T, body string) {
+	t.Helper()
+	var status struct {
+		Reason  string
+		Details struct{ Causes []Cause }
+	}
+	if err := json.Unmarshal([]byte(body), &status); err != nil {
+		t.Fatal(err)
+	}
+	if status.Reason != ReasonInvalid || len(status.Details.Causes) != 1 || status.Details.Causes[0].Field != "spec.toolRisk" {
+		t.Fatalf("want Invalid with cause spec.toolRisk, got %s", body)
+	}
+}
+
+func TestRealPostgresServerFortroligStoredGeneration(t *testing.T) {
+	e := newApisEnv(t)
+	base := nsBase + "team-a/mcpservers/svc"
+	e.publish("team-a", "svc", "A111111", "one")
+	submit := func(tool string) MCPServer {
+		current := decodeServer(t, e.want(200, "GET", base, person("A111111"), ""))
+		return decodeServer(t, e.want(200, "PUT", base, person("A111111"), serverJSON("team-a", "svc", current.Metadata.ResourceVersion, tool)))
+	}
+	second := submit("two")
+	e.want(200, "POST", base+"/approval", person("P999999"), approval(2, second.Status.Pending.ContentHash))
+	submit("three")
+
+	// Recreate specs stored before the new validation, with their matching hashes.
+	markFortrolig := func(generation int, defaultRisk string) string {
+		t.Helper()
+		v, err := loadVersion(t.Context(), e.db.pool, "team-a", "svc", generation)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v.Spec.DataCategory, v.Spec.DefaultRisk = "Fortrolig", defaultRisk
+		raw, err := json.Marshal(v.Spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hash, err := canon.Hash(v.Spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.db.pool.Exec(t.Context(), `UPDATE server_versions SET spec = $2::jsonb, spec_hash = $3 WHERE namespace = 'team-a' AND name = 'svc' AND version = $1`, generation, string(raw), hash); err != nil {
+			t.Fatal(err)
+		}
+		return hash
+	}
+	markFortrolig(1, "")
+	thirdHash := markFortrolig(3, "")
+	t.Run("rollback", func(t *testing.T) {
+		code, body := e.do("POST", base+"/rollback", person("A111111"), `{"fromGeneration":2,"toGeneration":1,"reason":"bad deploy"}`)
+		if code != 422 {
+			t.Fatalf("want 422, got %d: %s", code, body)
+		}
+		assertInvalidToolRisk(t, body)
+	})
+	t.Run("approval", func(t *testing.T) {
+		code, body := e.do("POST", base+"/approval", person("P999999"), approval(3, thirdHash))
+		if code != 422 {
+			t.Fatalf("want 422, got %d: %s", code, body)
+		}
+		assertInvalidToolRisk(t, body)
+	})
+	if m := decodeServer(t, e.want(200, "GET", base, person("A111111"), "")); m.Status.PublishedGeneration != 2 {
+		t.Fatalf("published generation changed to %d", m.Status.PublishedGeneration)
+	}
+	markFortrolig(1, "read")
+	e.want(200, "POST", base+"/rollback", person("A111111"), `{"fromGeneration":2,"toGeneration":1,"reason":"bad deploy"}`)
+	thirdHash = markFortrolig(3, "read")
+	e.want(200, "POST", base+"/approval", person("P999999"), approval(3, thirdHash))
 }
 
 func TestRealPostgresMCPServerRevokeRollbackBlock(t *testing.T) {
@@ -542,7 +765,19 @@ func TestRealPostgresAgentProfileV1(t *testing.T) {
 	if strings.Contains(ex, "copilot") || strings.Contains(ex, "submittedBy") || strings.Contains(ex, "dpia") || strings.Contains(ex, "A111111") {
 		t.Fatalf("excerpt leaks another team's grant or actors: %s", ex)
 	}
-	e.want(404, "GET", base+"/assistant", person("P999999"), "")
+	// The platform team approves, so it reads the whole profile, its generations,
+	// history and the team's list. A team with no grant on it still gets 404.
+	if full := e.want(200, "GET", base+"/assistant", person("P999999"), ""); !strings.Contains(full, "submittedBy") || !strings.Contains(full, "copilot") {
+		t.Fatalf("platform team must read the whole profile: %s", full)
+	}
+	e.want(200, "GET", base+"/assistant/generations/1", person("P999999"), "")
+	e.want(200, "GET", base+"/assistant/history", person("P999999"), "")
+	if l := e.want(200, "GET", base, person("P999999"), ""); !strings.Contains(l, "assistant") {
+		t.Fatalf("platform team list: %s", l)
+	}
+	for _, path := range []string{"/assistant", "/assistant/generations/1", "/assistant/history", ""} {
+		e.want(404, "GET", base+path, person("A222222"), "")
+	}
 	e.want(404, "GET", base+"/assistant/history", person("B444444"), "")
 	e.want(404, "GET", base+"/assistant/generations/1", person("B444444"), "")
 	inbox := e.want(200, "GET", apisPrefix+"/agentprofiles?awaitingApprovalBy=me", person("B444444"), "")
@@ -585,8 +820,8 @@ func TestRealPostgresAgentProfileV1(t *testing.T) {
 	// A hidden profile costs a non-member the same one query as a missing one
 	// (#2696): with audit_events gone, building the profile would fail with 500.
 	hideTable(t, e.db, "audit_events", func() {
-		e.want(404, "GET", base+"/assistant", person("P999999"), "")
-		e.want(404, "GET", base+"/missing", person("P999999"), "")
+		e.want(404, "GET", base+"/assistant", person("A222222"), "")
+		e.want(404, "GET", base+"/missing", person("A222222"), "")
 	})
 	// One live profile per client id.
 	e.wantReason(409, ReasonClientIDInUse, "POST", base, person("A111111"), profileJSON("aksel-studio", "copy", "", "copilot/dolly=hent"))
@@ -872,6 +1107,8 @@ func TestRealPostgresSeededProfileNeedsPerson(t *testing.T) {
 		t.Fatalf("inbox drops needsResubmit: %s", inbox)
 	}
 	e.wantReason(403, ReasonSubmitterNotPerson, "POST", nsBase+"aksel-studio/agentprofiles/studio-assistant/approval", person("C222222"), grantBody(1, "copilot/dolly", got.Status.Grants[0].ContentHash))
+	// The real reason comes before a hash conflict, so the granter knows what to do.
+	e.wantReason(403, ReasonSubmitterNotPerson, "POST", nsBase+"aksel-studio/agentprofiles/studio-assistant/approval", person("C222222"), grantBody(1, "copilot/dolly", "v1:sha256:00"))
 	// Even with an oid, kind System never counts as a person.
 	if _, err := e.db.pool.Exec(context.Background(), `UPDATE agent_profile_generations SET submitted_by_oid = $1::uuid`, testOid("A555555")); err != nil {
 		t.Fatal(err)
@@ -1112,4 +1349,23 @@ func (s staticTeams) Teams(_ context.Context, id string) ([]string, error) {
 
 func has(members []string, id string) bool {
 	return slices.ContainsFunc(members, func(m string) bool { return strings.EqualFold(m, id) })
+}
+
+// The name claim of the caller's own token is stored on a write and returned
+// next to the NAVident; a person with no stored name keeps only the ident.
+func TestRealPostgresActorDisplayName(t *testing.T) {
+	e := newApisEnv(t)
+	named := `claims:{"azp":"` + adminID + `","NAVident":"A111111","preferred_username":"A111111","tid":"` + testTenant + `","oid":"` + testOid("A111111") + `","name":"Kari-Testesen"}`
+	m := decodeServer(t, e.want(201, "POST", nsBase+"team-a/mcpservers", named, serverJSON("team-a", "svc", "", "t")))
+	if got := m.Status.Pending.SubmittedBy; got.Name != "A111111" || got.DisplayName != "Kari-Testesen" {
+		t.Fatalf("submitter: %+v", got)
+	}
+	m = decodeServer(t, e.want(200, "POST", nsBase+"team-a/mcpservers/svc/approval", person("P999999"), approval(1, m.Status.Pending.ContentHash)))
+	if got := m.Status.ApprovedBy; got.Name != "P999999" || got.DisplayName != "" {
+		t.Fatalf("approver without a name claim keeps only the ident: %+v", got)
+	}
+	out := e.want(200, "GET", nsBase+"team-a/mcpservers/svc/history", person("A111111"), "")
+	if !strings.Contains(out, `"displayName":"Kari-Testesen"}`) {
+		t.Fatalf("history: %s", out)
+	}
 }

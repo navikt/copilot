@@ -1,0 +1,10 @@
+ MD Read fakta.md 6 lines read
+
+ MD Create notis.md +7
+
+Notisen ligger i `notis.md` og er på omtrent 55 ord. Innholdet bygger bare på `fakta.md`.
+
+Utkastet sier at agenten er tilgjengelig fra mandag 5. oktober. Den datoen har allerede vært, så jeg skrev «har vært tilgjengelig siden». Er lanseringen flyttet, eller skal notisen ut før den datoen, må du endre den setningen.
+
+Jeg oversatte «AI buzzwords» til «KI-moteord» og brukte «KI-agenten» om «AI review agent». Har agenten et eget navn, bør du bruke det i stedet.
+

@@ -1,0 +1,332 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"io/fs"
+	"maps"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"text/template"
+
+	"go.yaml.in/yaml/v3"
+)
+
+const fleetControlDevIngress = "https://fleet-control.intern.dev.nav.no/apis/fleet.nav.no/v1alpha1"
+
+type manifestApplication struct {
+	Spec struct {
+		Fields       map[string]yaml.Node `yaml:",inline"`
+		AccessPolicy struct {
+			Inbound struct {
+				Rules []map[string]string
+			}
+		} `yaml:"accessPolicy"`
+	}
+}
+
+func TestFleetControlManifest(t *testing.T) {
+	source := string(readManifestFile(t, "app.yaml"))
+	dev := readManifestVars(t, "dev-gcp.yaml")
+	prod := readManifestVars(t, "prod-gcp.yaml")
+	for key := range dev {
+		if _, ok := prod[key]; !ok {
+			prod[key] = nil
+		}
+	}
+	for key := range prod {
+		if _, ok := dev[key]; !ok {
+			dev[key] = nil
+		}
+	}
+
+	for _, env := range []struct {
+		name string
+		vars map[string]any
+		prod bool
+	}{
+		{"dev-gcp", dev, false},
+		{"prod-gcp", prod, true},
+	} {
+		t.Run(env.name, func(t *testing.T) {
+			app := decodeManifestApplication(t, renderManifest(t, source, env.vars))
+			if err := checkManifestApplication(app, env.prod); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+
+	t.Run("rejects unsafe configuration", func(t *testing.T) {
+		withIngress := maps.Clone(prod)
+		withIngress["ingresses"] = []any{fleetControlDevIngress}
+		if err := checkManifestApplication(decodeManifestApplication(t, renderManifest(t, source, withIngress)), true); err == nil {
+			t.Fatal("accepted a production Application with an ingress")
+		}
+		// One field or rule at a time in the rendered dev rules.
+		devApp := func() manifestApplication {
+			app := decodeManifestApplication(t, renderManifest(t, source, dev))
+			app.Spec.AccessPolicy.Inbound.Rules = slices.Clone(app.Spec.AccessPolicy.Inbound.Rules)
+			return app
+		}
+		for name, mutate := range map[string]func(*manifestApplication){
+			"duplicate cross-cluster rule": func(a *manifestApplication) {
+				r := a.Spec.AccessPolicy.Inbound.Rules
+				a.Spec.AccessPolicy.Inbound.Rules = append(slices.Clone(r), maps.Clone(r[len(r)-1]))
+			},
+			"wrong application": func(a *manifestApplication) {
+				a.Spec.AccessPolicy.Inbound.Rules[len(a.Spec.AccessPolicy.Inbound.Rules)-1] = map[string]string{"application": "x", "namespace": "copilot", "cluster": "prod-gcp"}
+			},
+			"wrong namespace": func(a *manifestApplication) {
+				a.Spec.AccessPolicy.Inbound.Rules[len(a.Spec.AccessPolicy.Inbound.Rules)-1] = map[string]string{"application": "my-copilot", "namespace": "other", "cluster": "prod-gcp"}
+			},
+			"extra field": func(a *manifestApplication) {
+				a.Spec.AccessPolicy.Inbound.Rules[len(a.Spec.AccessPolicy.Inbound.Rules)-1]["extra"] = "x"
+			},
+		} {
+			app := devApp()
+			mutate(&app)
+			if err := checkManifestApplication(app, false); err == nil {
+				t.Errorf("dev accepted a bad cross-cluster rule (%s)", name)
+			}
+		}
+		// Through the rendered YAML, so a broken binding of the rules turns the test red.
+		const anchor = "        - application: my-copilot\n          namespace: copilot\n"
+		if !strings.Contains(source, anchor) {
+			t.Fatal("app.yaml no longer has the my-copilot inbound rule the control builds on")
+		}
+		// The dev-only variable must not make prod render the cross-cluster rule.
+		leaked := maps.Clone(prod)
+		leaked["my_copilot_inbound_cluster"] = "prod-gcp"
+		if err := checkManifestApplication(decodeManifestApplication(t, renderManifest(t, source, leaked)), true); err == nil {
+			t.Error("prod accepted the dev cross-cluster rule")
+		}
+		// Dev without the variable has no prod my-copilot rule, so dev must refuse it too.
+		noRule := maps.Clone(dev)
+		noRule["my_copilot_inbound_cluster"] = nil
+		if err := checkManifestApplication(decodeManifestApplication(t, renderManifest(t, source, noRule)), false); err == nil {
+			t.Error("dev accepted a manifest without the prod my-copilot rule")
+		}
+		wrong := maps.Clone(dev)
+		wrong["my_copilot_inbound_cluster"] = "dev-gcp"
+		if err := checkManifestApplication(decodeManifestApplication(t, renderManifest(t, source, wrong)), false); err == nil {
+			t.Error("dev accepted a cross-cluster rule for another cluster")
+		}
+		for name, rule := range map[string]string{
+			"empty cluster": "          cluster: \"\"\n",
+			"cluster key":   "          cluster: dev-gcp\n",
+			"namespace":     "        - application: x\n          namespace: dev-gcp\n",
+			"other cluster": "        - application: x\n          namespace: copilot\n          cluster: prod-gcp\n",
+		} {
+			bad := strings.Replace(source, anchor, anchor+rule, 1)
+			if err := checkManifestApplication(decodeManifestApplication(t, renderManifest(t, bad, prod)), true); err == nil {
+				t.Errorf("prod accepted an inbound rule (%s)", name)
+			}
+		}
+	})
+}
+
+func checkManifestApplication(app manifestApplication, prod bool) error {
+	ingresses, present := app.Spec.Fields["ingresses"]
+	if prod {
+		if present {
+			return fmt.Errorf("spec.ingresses must be absent in prod")
+		}
+	} else {
+		var urls []string
+		if err := ingresses.Decode(&urls); err != nil {
+			return fmt.Errorf("decode spec.ingresses: %w", err)
+		}
+		if len(urls) != 1 || urls[0] != fleetControlDevIngress {
+			return fmt.Errorf("spec.ingresses = %q, want [%q]", urls, fleetControlDevIngress)
+		}
+	}
+	// Dev: exactly one rule names another cluster, prod my-copilot (#3321).
+	var crossCluster []map[string]string
+	for _, rule := range app.Spec.AccessPolicy.Inbound.Rules {
+		if _, present := rule["cluster"]; present {
+			crossCluster = append(crossCluster, rule)
+		}
+	}
+	if !prod {
+		if len(crossCluster) != 1 || crossCluster[0]["application"] != "my-copilot" || crossCluster[0]["namespace"] != "copilot" || crossCluster[0]["cluster"] != "prod-gcp" || len(crossCluster[0]) != 3 {
+			return fmt.Errorf("dev must have exactly one cross-cluster inbound rule, my-copilot/copilot/prod-gcp, got %v", crossCluster)
+		}
+		return nil
+	}
+	for i, rule := range app.Spec.AccessPolicy.Inbound.Rules {
+		if _, present := rule["cluster"]; present {
+			return fmt.Errorf("spec.accessPolicy.inbound.rules[%d] has a cluster key in prod", i)
+		}
+		for key, value := range rule {
+			if strings.Contains(value, "dev-gcp") {
+				return fmt.Errorf("spec.accessPolicy.inbound.rules[%d].%s = %q names dev-gcp in prod", i, key, value)
+			}
+		}
+	}
+	return nil
+}
+
+func readManifestFile(t *testing.T, name string) []byte {
+	t.Helper()
+	data, err := fs.ReadFile(os.DirFS(".nais"), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func readManifestVars(t *testing.T, path string) map[string]any {
+	t.Helper()
+	vars := map[string]any{}
+	if err := yaml.Unmarshal(readManifestFile(t, path), &vars); err != nil {
+		t.Fatalf("decode vars %s: %v", path, err)
+	}
+	// CI supplies the image separately from the vars file.
+	vars["image"] = "fleet-control:test"
+	return vars
+}
+
+var manifestAction = regexp.MustCompile(`\{\{[^}\r\n]*\}\}`)
+
+func renderManifest(t *testing.T, source string, vars map[string]any) string {
+	t.Helper()
+	if strings.Contains(source, "[[") || strings.Contains(source, "]]") {
+		t.Fatal("app.yaml contains [[ or ]], which the test renderer would execute as template syntax")
+	}
+	var translated strings.Builder
+	for i, line := range strings.SplitAfter(source, "\n") {
+		rest := manifestAction.ReplaceAllString(line, "")
+		if strings.Contains(rest, "{{") {
+			t.Fatalf("app.yaml:%d: malformed template action", i+1)
+		}
+		blockLine := false
+		rendered := manifestAction.ReplaceAllStringFunc(line, func(action string) string {
+			directive := strings.TrimSpace(action[2 : len(action)-2])
+			parts := strings.Fields(directive)
+			switch {
+			case len(parts) == 2 && (parts[0] == "#if" || parts[0] == "#each"):
+				key := parts[1]
+				if _, ok := vars[key]; ok {
+					blockLine = true
+					if parts[0] == "#if" {
+						return fmt.Sprintf("[[if index $ %q]]", key)
+					}
+					return fmt.Sprintf("[[range index $ %q]]", key)
+				}
+			case directive == "else":
+				blockLine = true
+				return "[[else]]"
+			case directive == "/if" || directive == "/each":
+				blockLine = true
+				return "[[end]]"
+			case directive == "this":
+				return "[[.]]"
+			case len(parts) == 1:
+				if _, ok := vars[directive]; ok {
+					return fmt.Sprintf("[[value (index $ %q)]]", directive)
+				}
+			}
+			t.Fatalf("app.yaml:%d: unsupported template action %q", i+1, action)
+			return ""
+		})
+		if blockLine {
+			if strings.TrimSpace(rest) != "" {
+				t.Fatalf("app.yaml:%d: block directives must be on their own line", i+1)
+			}
+			rendered = strings.TrimSpace(rendered)
+		}
+		translated.WriteString(rendered)
+	}
+	tmpl, err := template.New("app.yaml").Delims("[[", "]]").Funcs(template.FuncMap{
+		"value": func(value any) string {
+			if value == nil {
+				return ""
+			}
+			return fmt.Sprint(value)
+		},
+	}).Parse(translated.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rendered strings.Builder
+	if err := tmpl.Execute(&rendered, vars); err != nil {
+		t.Fatal(err)
+	}
+	return rendered.String()
+}
+
+func decodeManifestApplication(t *testing.T, rendered string) manifestApplication {
+	t.Helper()
+	decoder := yaml.NewDecoder(strings.NewReader(rendered))
+	var app manifestApplication
+	found := false
+	for {
+		var doc yaml.Node
+		err := decoder.Decode(&doc)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatalf("decode rendered app.yaml: %v", err)
+		}
+		var header struct{ Kind string }
+		if err := doc.Decode(&header); err != nil {
+			t.Fatalf("decode manifest kind: %v", err)
+		}
+		if header.Kind != "Application" {
+			continue
+		}
+		if found {
+			t.Fatal("more than one Application in app.yaml")
+		}
+		if err := doc.Decode(&app); err != nil {
+			t.Fatalf("decode Application: %v", err)
+		}
+		found = true
+	}
+	if !found {
+		t.Fatal("no Application in app.yaml")
+	}
+	return app
+}
+
+func TestProdCallerSwitchIsDevOnlyAndOnePerson(t *testing.T) {
+	app := string(readManifestFile(t, "app.yaml"))
+	for _, want := range []string{
+		"name: FLEET_PROD_CALLER_ROUTES\n      value: \"{{ prod_caller_routes }}\"",
+		"name: FLEET_PROD_CALLER_SUBS\n      value: \"{{ prod_caller_subs }}\"",
+	} {
+		if !strings.Contains(app, want) {
+			t.Errorf("app.yaml lacks %q", want)
+		}
+	}
+	if strings.Contains(string(readManifestFile(t, "prod-gcp.yaml")), "prod_caller") {
+		t.Error("prod-gcp.yaml sets the prod caller switch")
+	}
+	prodVars := readManifestVars(t, "prod-gcp.yaml")
+	for key := range readManifestVars(t, "dev-gcp.yaml") {
+		if _, ok := prodVars[key]; !ok {
+			prodVars[key] = nil
+		}
+	}
+	prodVars["prod_caller_routes"], prodVars["prod_caller_subs"] = nil, nil
+	rendered := renderManifest(t, app, prodVars)
+	for _, name := range []string{"FLEET_PROD_CALLER_ROUTES", "FLEET_PROD_CALLER_SUBS"} {
+		if n := strings.Count(rendered, "name: "+name+"\n      value: \"\"\n"); n != 1 {
+			t.Errorf("prod renders %s with an empty value %d times, want 1", name, n)
+		}
+		if n := strings.Count(rendered, "name: "+name); n != 1 {
+			t.Errorf("prod renders %s %d times, want 1", name, n)
+		}
+	}
+	dev := readManifestVars(t, "dev-gcp.yaml")
+	if dev["prod_caller_routes"] != "v1-servers" {
+		t.Errorf("prod_caller_routes = %v", dev["prod_caller_routes"])
+	}
+	if s, _ := dev["prod_caller_subs"].(string); !regexp.MustCompile(`^[a-f0-9]{64}$`).MatchString(s) {
+		t.Errorf("prod_caller_subs must be exactly one lowercase sha256 hex, got %q", s)
+	}
+}

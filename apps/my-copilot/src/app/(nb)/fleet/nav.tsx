@@ -7,8 +7,16 @@ import { TEAM_COOKIE } from "@/lib/fleet-names";
 import { BodyShort, Box, Button, Detail, Hide, HStack, Link, Select, Show, Tag, VStack } from "@navikt/ds-react";
 
 /** A Button that is a link, for server components (they cannot pass NextLink themselves). */
-export const LinkButton = ({ href, children }: { href: string; children: ReactNode }) => (
-  <Button as={NextLink} href={href} className="w-full sm:w-auto">
+export const LinkButton = ({
+  href,
+  children,
+  "aria-label": ariaLabel,
+}: {
+  href: string;
+  children: ReactNode;
+  "aria-label"?: string;
+}) => (
+  <Button as={NextLink} href={href} aria-label={ariaLabel} className="w-full sm:w-auto">
     {children}
   </Button>
 );
@@ -53,6 +61,8 @@ export type FleetNavProps = {
   pending?: number;
   /** Another team's MCP server is a catalogue page: «Katalog» is the current section. */
   inCatalog?: boolean;
+  /** Team copilot: a link to the platform-wide overview at /fleet/admin. */
+  approver?: boolean;
 };
 
 function NavItem({ href, current, children }: { href: string; current?: boolean; children: ReactNode }) {
@@ -78,7 +88,7 @@ function NavItem({ href, current, children }: { href: string; current?: boolean;
   );
 }
 
-export function FleetNav({ team, teams = [], pending = 0, inCatalog = false }: FleetNavProps) {
+export function FleetNav({ team, teams = [], pending = 0, inCatalog = false, approver = false }: FleetNavProps) {
   const path = usePathname();
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => {
@@ -115,6 +125,12 @@ export function FleetNav({ team, teams = [], pending = 0, inCatalog = false }: F
         { label: "Katalog", href: "/fleet/katalog", current: inCatalog || path === "/fleet/katalog" },
         { label: "Vanlige spørsmål", href: "/mcp/tilby-server/vanlige-sporsmal" },
       ];
+  if (approver)
+    links.splice(links.length - 1, 0, {
+      label: "Oversikt for team copilot",
+      href: "/fleet/admin",
+      current: path === "/fleet/admin",
+    });
   return (
     <nav aria-label="Fleet">
       <VStack gap="space-16">

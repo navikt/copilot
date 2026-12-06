@@ -7,7 +7,6 @@ on:
       - 'apps/fleet-control/**'
       # Seed files baked into the image.
       - 'apps/fleet-gateway/pilot-routes.*.yaml'
-      - 'apps/mcp-registry/allowlist.json'
       - '.github/workflows/fleet-control.yaml'
       - '.github/workflows/mise-build-deploy-nais.yaml'
   pull_request:
@@ -15,7 +14,6 @@ on:
     paths:
       - 'apps/fleet-control/**'
       - 'apps/fleet-gateway/pilot-routes.*.yaml'
-      - 'apps/mcp-registry/allowlist.json'
       - '.github/workflows/fleet-control.yaml'
       - '.github/workflows/mise-build-deploy-nais.yaml'
   workflow_dispatch:
@@ -41,7 +39,7 @@ jobs:
     uses: ./.github/workflows/mise-build-deploy-nais.yaml
     with:
       working-directory: apps/fleet-control
-      # Build context is the repo root: the image carries seed files from fleet-gateway and mcp-registry.
+      # Build from the repo root to include the fleet-gateway route seed files.
       docker-context: ../..
       mise-setup-tasks: '["install"]'
       mise-tasks: '["lint", "check"]'
@@ -53,6 +51,7 @@ jobs:
       nais-team: copilot
       # Prod for the closed pilot (#2754). Owner steps after the first deploy: apps/fleet-control/README.md, "Prod rollout".
       nais-clusters: '["dev-gcp", "prod-gcp"]'
+      deploy-prod-after-dev: true
 
   # Runs the Postgres-backed tests, which skip without TEST_DATABASE_URL.
   db-test:

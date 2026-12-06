@@ -1,0 +1,8 @@
+ MD Read fakta.md 6 lines read
+
+ MD Create notis.md +7
+
+Jeg har lagret notisen i `notis.md`. Brødteksten er på omtrent 55 ord og bygger bare på punktene i `fakta.md`.
+
+Datoen bør sjekkes før publisering. I dag er det 3. desember 2026, men `fakta.md` sier at agenten er tilgjengelig «fra mandag 5. oktober». Hvis det gjelder 2026, er datoen passert, og da bør setningen stå i fortid. Kanskje lanseringen er flyttet, og da må datoen rettes.
+

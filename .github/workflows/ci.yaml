@@ -46,6 +46,7 @@ jobs:
       copilot-survey: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.copilot-survey || 'false' }}
       copilot-metrics: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.copilot-metrics || 'false' }}
       fleet-gateway: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.fleet-gateway || 'false' }}
+      fleet-gateway-runtime: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.fleet-gateway-runtime || 'false' }}
       mcp-dolly: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.mcp-dolly || 'false' }}
       mcp-kodeverk: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.mcp-kodeverk || 'false' }}
       mcp-onboarding: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.mcp-onboarding || 'false' }}
@@ -140,13 +141,11 @@ jobs:
               - 'apps/fleet-control/**'
               # The seed tests read these files.
               - 'apps/fleet-gateway/pilot-routes.*.yaml'
-              - 'apps/mcp-registry/allowlist.json'
               - '.github/workflows/fleet-control.yaml'
               - '.github/workflows/mise-build-deploy-nais.yaml'
               - '.github/workflows/ci.yaml'
             fleet-gateway:
               - 'apps/fleet-gateway/**'
-              - 'apps/mcp-registry/allowlist.json'
               # TestProdRouteToolsExist reads these servers' tool lists (#2447).
               - 'apps/mcp-onboarding/**'
               - 'apps/mcp-kodeverk/**'
@@ -156,6 +155,9 @@ jobs:
               - 'apps/fleet-control/internal/model/testdata/validator_contract.json'
               - '.github/workflows/fleet-gateway.yaml'
               - '.github/workflows/mise-build-deploy-nais.yaml'
+              - '.github/workflows/ci.yaml'
+            fleet-gateway-runtime:
+              - 'apps/fleet-gateway-runtime/**'
               - '.github/workflows/ci.yaml'
             mcp-dolly:
               - 'apps/mcp-dolly/**'
@@ -270,7 +272,6 @@ jobs:
             # to ki-utvikling.nav.no, and the MCP ids it checks ?item= against.
             link-guard:
               - 'apps/my-copilot/**'
-              - 'apps/mcp-registry/allowlist.json'
               - '**/*.md'
               - 'cli/**/*.go'
               - 'scripts/**'
@@ -442,6 +443,20 @@ jobs:
     if: needs.changes.outputs.fleet-gateway == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18@sha256:2ea8630df176ad090ec92136dee850397c5af8781e4bcf2e4162593691c61bbc
+        env:
+          POSTGRES_PASSWORD: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      FGW_TEST_PG_URL: postgres://postgres:test@localhost:5432/postgres?sslmode=disable
     defaults:
       run:
         working-directory: apps/fleet-gateway
@@ -493,6 +508,33 @@ jobs:
       - run: mise run install
       - run: mise run lint
       - run: mise run check
+
+  fleet-gateway-runtime:
+    name: fleet-gateway-runtime
+    needs: changes
+    if: needs.changes.outputs.fleet-gateway-runtime == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/fleet-gateway-runtime
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # ratchet:actions/cache@v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # ratchet:jdx/mise-action@v5.3.0
+        with:
+          experimental: true
+      - run: mise run install
+      - run: mise run lint
+      - run: mise run check
+      - run: mise run test
 
   mcp-kodeverk:
     name: mcp-kodeverk
@@ -800,6 +842,8 @@ jobs:
           cache: true
       - name: Build
         run: cd cli/nav-pilot && go build -o nav-pilot .
+      - name: Validate agentpakke
+        run: ./cli/nav-pilot/nav-pilot validate --source "$GITHUB_WORKSPACE"
       - name: Test and Coverage
         run: |
           cd cli/nav-pilot && go test -race -v -coverpkg=./... -coverprofile=cover.out -skip TestLaunchBudget ./...
@@ -995,6 +1039,7 @@ jobs:
       - copilot-metrics
       - fleet-control
       - fleet-gateway
+      - fleet-gateway-runtime
       - mcp-dolly
       - mcp-kodeverk
       - mcp-onboarding

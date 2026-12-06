@@ -2,15 +2,43 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/navikt/copilot/fleet-control/internal/model"
 )
 
 const testIssuer = "https://login.microsoftonline.com/test-tenant/v2.0"
+
+func waitForBlockedBackend(t *testing.T, db *DB, blocker uint32, done <-chan struct{}) uint32 {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		var pid uint32
+		if err := db.pool.QueryRow(ctx, `SELECT COALESCE(min(pid), 0) FROM pg_stat_activity
+			WHERE wait_event_type = 'Lock' AND $1::bigint = ANY(pg_blocking_pids(pid))`, int64(blocker)).Scan(&pid); err != nil {
+			t.Fatal(err)
+		}
+		if pid != 0 {
+			return pid
+		}
+		select {
+		case <-done:
+			return 0
+		case <-ctx.Done():
+			t.Fatal("request never reached the expected PostgreSQL lock")
+		case <-ticker.C:
+		}
+	}
+}
 
 // openTestDB connects to TEST_DATABASE_URL on a clean schema. Skips when unset.
 func openTestDB(t *testing.T) *DB {
@@ -43,13 +71,18 @@ func TestRealPostgresSeedAndSnapshot(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	routes, allowlist := readSeedFiles(t, "prod")
-	servers, err := seedServers("prod-gcp", routes, allowlist)
+	routes := readSeedRoutes(t, "prod")
+	servers, err := seedServers("prod-gcp", routes)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if seeded, seedErr := db.Seed(ctx, servers, "test"); seedErr != nil || !seeded {
-		t.Fatalf("first seed: %v %v", seeded, seedErr)
+	routesPath := filepath.Join(t.TempDir(), "routes.yaml")
+	if writeErr := os.WriteFile(routesPath, routes, 0o600); writeErr != nil {
+		t.Fatal(writeErr)
+	}
+	t.Setenv("SEED_ROUTES_FILE", routesPath)
+	if seedErr := seedFromEnv(ctx, db, "prod-gcp"); seedErr != nil {
+		t.Fatalf("first seed: %v", seedErr)
 	}
 	if seeded, seedErr := db.Seed(ctx, servers[:1], "test"); seedErr != nil || seeded {
 		t.Fatalf("second seed must be a no-op: %v %v", seeded, seedErr)
@@ -67,15 +100,16 @@ func TestRealPostgresSeedAndSnapshot(t *testing.T) {
 
 	srv := newServer()
 	srv.store.Store(&storeBox{db})
-	for _, kind := range []string{"routes", "registry"} {
-		a, aErr := srv.resolve(ctx, kind)
-		if aErr != nil || a.Generation != 1 {
-			t.Fatalf("%s: %v %+v", kind, aErr, a)
-		}
-		b, bErr := srv.resolve(ctx, kind)
-		if bErr != nil || b.Generation != 1 || b.ETag != a.ETag {
-			t.Errorf("%s rebuilt from the database must keep its generation: %+v", kind, b)
-		}
+	a, err := srv.resolve(ctx, "routes")
+	if err != nil || a.Generation != 1 {
+		t.Fatalf("routes: %v %+v", err, a)
+	}
+	b, err := srv.resolve(ctx, "routes")
+	if err != nil || b.Generation != 1 || b.ETag != a.ETag {
+		t.Errorf("routes rebuilt from the database must keep their generation: %v %+v", err, b)
+	}
+	if _, registryErr := srv.resolve(ctx, "registry"); !errors.Is(registryErr, errEmptySnapshot) {
+		t.Errorf("route seed must leave the registry empty: %v", registryErr)
 	}
 
 	if _, err = db.pool.Exec(ctx, "UPDATE servers SET status = 'revoked' WHERE name = 'dolly'"); err != nil {
@@ -88,7 +122,6 @@ func TestRealPostgresSeedAndSnapshot(t *testing.T) {
 
 	// A running instance does not read the seed files again.
 	t.Setenv("SEED_ROUTES_FILE", "/nonexistent/routes.yaml")
-	t.Setenv("SEED_ALLOWLIST_FILE", "/nonexistent/allowlist.json")
 	if err = seedFromEnv(ctx, db, "prod-gcp"); err != nil {
 		t.Errorf("seed with a populated database must not read the files: %v", err)
 	}
@@ -98,7 +131,7 @@ func TestRealPostgresSeedAndSnapshot(t *testing.T) {
 	errs := make(chan error, 10)
 	for i := range 10 {
 		wg.Go(func() {
-			_, pubErr := db.Publish(ctx, "registry", func(kind string, servers []model.Server, prev *model.Snapshot) (*model.Snapshot, error) {
+			_, pubErr := db.Publish(ctx, "routes", func(kind string, servers []model.Server, prev *model.Snapshot) (*model.Snapshot, error) {
 				next, buildErr := buildSnapshot(kind, servers, prev)
 				if buildErr != nil {
 					return nil, buildErr
@@ -115,8 +148,8 @@ func TestRealPostgresSeedAndSnapshot(t *testing.T) {
 			t.Errorf("concurrent publish: %v", pubErr)
 		}
 	}
-	if latest, _ := db.LatestSnapshot(ctx, "registry"); latest == nil || latest.Generation != 11 {
-		t.Errorf("want generation 11 after 10 publishes, got %+v", latest)
+	if latest, _ := db.LatestSnapshot(ctx, "routes"); latest == nil || latest.Generation != 12 {
+		t.Errorf("want generation 12 after 10 publishes, got %+v", latest)
 	}
 
 	for _, stmt := range []string{"UPDATE audit_events SET actor = 'x'", "DELETE FROM audit_events", "TRUNCATE audit_events"} {

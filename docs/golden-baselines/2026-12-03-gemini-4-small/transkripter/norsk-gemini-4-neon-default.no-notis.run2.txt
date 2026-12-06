@@ -1,0 +1,20 @@
+Leser `fakta.md`, språkretningslinjene og sjekker hva som ligger i arbeidsmappa.
+
+ MD Read fakta.md 6 lines read
+
+ ● List directory . 7 files found
+
+ MD Read .github/instructions/norwegian-text.instructions.md 56 lines read
+
+Jeg leser `fakta.md` og sjekker om det finnes lokale språkretningslinjer i `.github` før jeg skriver notisen.
+
+ / Search "**/*klarsprak*" in .github No matches found
+
+Jeg har lest `fakta.md` og skriveinstruksjonene, og lagrer nå nyhetsnotisen i `notis.md`.
+
+ MD Create notis.md +7
+
+ MD Read notis.md 7 lines read
+
+Nyhetsnotisen er lagret i `notis.md` (46 ord, bokmål, alle punkter fra `fakta.md` inkludert).
+

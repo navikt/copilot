@@ -1,8 +1,8 @@
 ---
 name: dependency-upgrade
-description: Oppgrader direkte avhengigheter i Go-, npm-, Gradle- og .NET-prosjekter med repoets låste pakkehåndterer, sjekk hver ny versjon mot pakkeregisteret, kjør bygg og tester, hold tilbake verktøypinner og major-hopp på database og infrastruktur med mindre du ber om dem, sett opp Dependabot-grupper i .github/dependabot.yml, og finn og fjern ubrukte avhengigheter
+description: Oppgrader avhengigheter i Go, npm, Gradle og .NET med repoets låste pakkehåndterer. Sjekk versjoner mot pakkeregisteret og kjør bygg og tester. Hold tilbake verktøypinner og major-hopp for database og infrastruktur med mindre brukeren ber om dem. Utbedre CVE-er i transitive avhengigheter, gå gjennom Dependabot-varsler og PR-er, sett opp Dependabot-grupper og fjern ubrukte avhengigheter.
 license: MIT
-compatibility: Repos with a lockfile and a test command (Go modules, npm/pnpm/yarn, Gradle, .NET). Written for local models in nav-pilot's local mode; works with any model.
+compatibility: Repoer med låsefil og testkommando (Go-moduler, npm/pnpm/yarn, Gradle, .NET). Skrevet for lokale modeller i nav-pilot, men virker med alle modeller.
 metadata:
   domain: platform
   tags: dependencies upgrade dependabot unused go npm gradle dotnet local-model
@@ -23,7 +23,8 @@ The rule behind every step: **only change what something in the repo will check.
 ## When to Use
 
 - "Upgrade the dependencies", "bump everything", "update npm packages"
-- A Dependabot or Renovate backlog you want to clear in one pass
+- A transitive CVE or a Dependabot backlog: see [Transitive CVEs](#transitive-cves) and [Dependabot triage](#dependabot-triage)
+- A Renovate backlog you want to clear in one pass
 - "Set up Dependabot groups", "tidy dependabot.yml": see [Dependabot groups](#dependabot-groups)
 - "Find unused dependencies and remove them": see [Remove unused dependencies](#remove-unused-dependencies)
 
@@ -68,7 +69,7 @@ mise ls --current 2>/dev/null || true
 
 ## 3. Upgrade direct dependencies only
 
-- Do not edit transitive versions by hand; let the package manager and lockfile resolve them.
+- For routine bumps, let the package manager resolve transitive versions. Never edit a lockfile by hand. For a transitive CVE, follow the exception below.
 - Upgrade one project at a time, run its verify command, and only then move to the next project.
 
 ## 4. Verify every new version exists and is stable
@@ -133,6 +134,19 @@ End with one table per project:
 | eslint | 8.57.0 | — | held: 9.x broke config, tests red after one fix |
 
 Follow the tables with each project's verify command and exit status, plus any package-manager version mismatch or `mise` `latest` override spotted in step 2.
+
+## Transitive CVEs
+
+1. Find the affected manifest, dependency paths and fixed versions. Prefer upgrading the direct parent.
+2. If that cannot fix it, use a narrowly scoped [npm override](https://docs.npmjs.com/cli/v11/configuring-npm/package-json/#overrides), [pnpm override](https://pnpm.io/settings/dependency-resolution#overrides) or [Gradle constraint](https://docs.gradle.org/current/userguide/dependency_constraints.html). For Go, prefer `go get <module>@<fixed-version>`. Use [`replace`](https://go.dev/ref/mod#go-mod-file-replace) only if needed, in the `go.mod` of the main module you build and release. A `replace` in a library's `go.mod` is ignored by modules that depend on it.
+3. Every temporary override must have a comment with the CVE and a concrete removal condition. If the manifest forbids comments, record the same details in tracked notes beside it, keyed by package and version.
+4. Verify the version per step 4, regenerate any lockfile, check the resolved graph for remaining affected versions, and run the project's checks. Report alerts with no compatible fix as unresolved.
+
+## Dependabot triage
+
+1. List open [Dependabot alerts](https://docs.github.com/en/code-security/how-tos/manage-security-alerts/manage-dependabot-alerts/view-dependabot-alerts) and PRs. Group by ecosystem and manifest. Match security PRs to alerts and prioritize security fixes.
+2. Verify each affected dependency path. Leave alerts open for GitHub to detect the fix on the default branch.
+3. After the direct bump lands, close only fully superseded PRs and link to the merged fix. Report remaining alerts and blockers.
 
 ## Dependabot groups
 

@@ -5,6 +5,7 @@ import { NAV_PILOT_DEFAULT_MODEL, NAV_PILOT_MODEL_CHOICES } from "@/lib/model-po
 import ModellerPage from "./page";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/modeller" }));
+vi.mock("../priser/current-model-pricing-tables", () => ({ CurrentModelPricingTables: () => null }));
 // Chart.js needs a canvas; the table under each chart carries the same numbers.
 vi.mock("./pass-rate-chart", () => ({
   PassRateChart: ({ title, points }: { title: string; points: { model: string; effort: string }[] }) => (
@@ -29,12 +30,11 @@ function showAll() {
     if (chip.getAttribute("aria-pressed") !== "true") fireEvent.click(chip);
 }
 
-/** One benchmark is shown at a time, in its own tab. */
-function openTab(name: string) {
-  const tab = screen.getByRole("tab", { name });
-  fireEvent.mouseDown(tab);
-  fireEvent.click(tab);
-  expect(tab).toHaveAttribute("aria-selected", "true");
+function chooseSuite(name: string) {
+  const select = screen.getByRole("combobox", { name: "Måling" });
+  const option = within(select).getByRole<HTMLOptionElement>("option", { name });
+  fireEvent.change(select, { target: { value: option.value } });
+  expect(select).toHaveDisplayValue(name);
 }
 
 const FIXTURE = path.join(__dirname, "..", "..", "..", "lib", "__fixtures__", "golden-summary.json");
@@ -52,7 +52,7 @@ describe("modellsiden", () => {
     summaryFile.path = FIXTURE;
     render(<ModellerPage />);
     showAll();
-    openTab("Planlegging");
+    chooseSuite("Planlegging");
     const row = screen.getByRole("link", { name: "fixture-a.txt" }).closest("tr")!;
     expect(within(row).getByText("GPT-6 Sol")).toBeInTheDocument();
     expect(within(row).getByText("90 %")).toBeInTheDocument();
@@ -75,7 +75,7 @@ describe("modellsiden", () => {
     const dash = /Strek \(–\) betyr at forbruket ikke ble registrert for alle kall/;
 
     // usage_complete: false and credits: null are both unknown, not a number.
-    openTab("Planlegging");
+    chooseSuite("Planlegging");
     expect(within(rowFor("fixture-c.txt")).getAllByText("–")).toHaveLength(2);
     expect(screen.getByRole("figure", { name: "Planlegging: andel bestått mot median credits" })).toHaveAttribute(
       "data-points",
@@ -86,7 +86,7 @@ describe("modellsiden", () => {
     expect(within(rowFor("fixture-b.txt")).getByText("medium (kjørte på high)")).toBeInTheDocument();
     expect(within(rowFor("fixture-c.txt")).getByText("high")).toBeInTheDocument();
 
-    openTab("Kodegjennomgang");
+    chooseSuite("Kodegjennomgang");
     expect(within(rowFor("fixture-f.txt")).getAllByText("–")).toHaveLength(2);
     expect(screen.getAllByText(dash)).toHaveLength(1);
     expect(within(rowFor("fixture-e.txt")).getByText("GPT-6 Luna (benchmark)")).toBeInTheDocument();
@@ -97,7 +97,7 @@ describe("modellsiden", () => {
     summaryFile.path = FIXTURE;
     render(<ModellerPage />);
     showAll();
-    openTab("Planlegging");
+    chooseSuite("Planlegging");
     const rowFor = (file: string) => screen.getByRole("link", { name: file }).closest("tr")!;
 
     // fixture-h has credits; only model_verified: false keeps them off the table and the chart.
@@ -118,7 +118,7 @@ describe("modellsiden", () => {
     summaryFile.path = FIXTURE;
     render(<ModellerPage />);
     showAll();
-    openTab("Kodegjennomgang");
+    chooseSuite("Kodegjennomgang");
 
     // The smoke run on GPT-6 Luna has known credits, so only the smoke flag keeps it off the chart.
     expect(screen.getByRole("figure", { name: "Kodegjennomgang: andel bestått mot median credits" })).toHaveAttribute(
@@ -136,7 +136,7 @@ describe("modellsiden", () => {
     expect(screen.getAllByText(smokeNote)).toHaveLength(1);
 
     // A suite with only smoke runs gets its table, no chart, and the same note.
-    openTab("Norsk tekst");
+    chooseSuite("Norsk tekst");
     expect(screen.getByText("Claude Sonnet 5.5 (benchmark)")).toBeInTheDocument();
     expect(screen.queryByRole("figure", { name: /^Norsk tekst/ })).toBeNull();
     expect(screen.getAllByText(smokeNote)).toHaveLength(1);
@@ -146,7 +146,7 @@ describe("modellsiden", () => {
     summaryFile.path = FIXTURE;
     render(<ModellerPage />);
     showAll();
-    openTab("Research");
+    chooseSuite("Research");
     expect(screen.getByRole("figure", { name: "Research: andel bestått mot median credits" })).toHaveAttribute(
       "data-points",
       "GPT-6 Luna/medium"
@@ -160,7 +160,7 @@ describe("modellsiden", () => {
     summaryFile.path = FIXTURE;
     render(<ModellerPage />);
     showAll();
-    openTab("Planlegging");
+    chooseSuite("Planlegging");
     const planning = () => screen.getByRole("figure", { name: "Planlegging: andel bestått mot median credits" });
     expect(planning().getAttribute("data-points")).toContain("medium");
 
@@ -177,12 +177,31 @@ describe("modellsiden", () => {
     summaryFile.path = FIXTURE;
     render(<ModellerPage />);
     showAll();
-    const opus = screen.getByRole("cell", { name: "Høyrisikoplanlegging og kodegjennomgang" }).closest("tr")!;
+    const opus = screen.getByText("Høyrisikoplanlegging og kodegjennomgang").closest("tr")!;
     expect(within(opus).getByText("@code-review, @nav-pilot-opus, @security-champion")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "#ki-produktutvikling-diskusjon på Slack" })).toHaveAttribute(
       "href",
       "https://nav-it.slack.com/archives/C0ASJSZK8P8"
     );
+  });
+
+  it("viser kort sammendrag i raden og full begrunnelse når raden åpnes", () => {
+    summaryFile.path = FIXTURE;
+    render(<ModellerPage />);
+    for (const choice of NAV_PILOT_MODEL_CHOICES) {
+      const row = screen.getByText(choice.purpose).closest("tr")!;
+      expect(within(row).getByText(choice.summary)).toBeInTheDocument();
+      const toggle = within(row).getByRole("button");
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute("aria-expanded", "true");
+      const expanded = row.nextElementSibling as HTMLElement;
+      expect(expanded).toHaveAttribute("aria-hidden", "false");
+      expect(expanded).toHaveTextContent(choice.reason);
+      if (choice.source) {
+        expect(within(expanded).getByRole("link", { name: "Se målingen" })).toHaveAttribute("href", choice.source);
+      }
+    }
   });
 });
 
@@ -208,22 +227,22 @@ it("har innholdsfortegnelse med lenker til hver seksjon og suite", () => {
   }
 });
 
-it("beholder fane og anker når filteret tømmer en suite", () => {
+it("beholder måling og anker når filteret tømmer en suite", () => {
   summaryFile.path = FIXTURE;
   const { container } = render(<ModellerPage />);
   showAll();
   fireEvent.click(screen.getByRole("button", { name: "standard" }));
   expect(container.querySelector("#maling-norsk")).not.toBeNull();
-  openTab("Norsk tekst");
-  expect(screen.getByRole("tabpanel")).toHaveTextContent("Ingen målinger passer filteret.");
+  chooseSuite("Norsk tekst");
+  expect(screen.getByRole("region", { name: "Norsk tekst" })).toHaveTextContent("Ingen målinger passer filteret.");
 });
 
-it("åpner fanen som #maling-<suite> peker på, og skriver valgt fane til adressen", () => {
+it("åpner målingen som #maling-<suite> peker på, og skriver valget til adressen", () => {
   summaryFile.path = FIXTURE;
   window.history.replaceState(null, "", "#maling-review");
   render(<ModellerPage />);
-  expect(screen.getByRole("tab", { name: "Kodegjennomgang" })).toHaveAttribute("aria-selected", "true");
-  openTab("Research");
+  expect(screen.getByRole("combobox", { name: "Måling" })).toHaveDisplayValue("Kodegjennomgang");
+  chooseSuite("Research");
   expect(window.location.hash).toBe("#maling-research");
   window.history.replaceState(null, "", "#");
 });
@@ -236,4 +255,29 @@ it("anbefaler GPT-6.1 Sol til daglig koding og til @nav-pilot", () => {
   const pilot = screen.getByRole("rowheader", { name: "@nav-pilot" }).closest("tr")!;
   expect(within(pilot).getByText(NAV_PILOT_DEFAULT_MODEL)).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "GPT-6.1 Sol og personopplysninger" })).toBeInTheDocument();
+});
+
+it("viser veiledning for team med stegliste og sammenklappede detaljer", () => {
+  summaryFile.path = FIXTURE;
+  render(<ModellerPage />);
+  const heading = screen.getByRole("heading", { level: 2, name: "Veiledning for team" });
+  const section = heading.parentElement!;
+  expect(within(section).getByRole("heading", { level: 3, name: "Gjør dette" })).toBeInTheDocument();
+  expect(within(section).getAllByRole("listitem").length).toBeGreaterThanOrEqual(4);
+  expect(within(section).getByRole("button", { name: "Hvilken modell til hvilken jobb" })).toHaveAttribute(
+    "aria-expanded",
+    "false"
+  );
+  expect(within(section).getByRole("button", { name: "Slik holder dere kostnaden nede" })).toHaveAttribute(
+    "aria-expanded",
+    "false"
+  );
+  expect(within(section).getByRole("button", { name: "Kjente fallgruver" })).toHaveAttribute("aria-expanded", "false");
+  expect(section.textContent).not.toMatch(/claude|opus|sonnet|anthropic/i);
+  const retirement = "GitHub faser ut Gemini 4 Argon 14. desember 2026.";
+  const text = section.textContent ?? "";
+  expect(text).toContain(retirement);
+  expect(text.split(retirement).join("")).not.toMatch(/argon/i);
+  expect(section.textContent).toContain("Gemini 4 Carbon");
+  expect(section.textContent).toContain("14. desember 2026");
 });

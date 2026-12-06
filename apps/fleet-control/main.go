@@ -47,6 +47,17 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// The whole admin set, the primary included, must differ from the M2M callers.
+	admins, err := auth.ExtraAdminClientIDsFromEnv(cluster)
+	if err != nil {
+		return err
+	}
+	if myCopilotID != "" {
+		admins = append(admins, myCopilotID)
+	}
+	if err = authz.WithAdmins(admins...); err != nil {
+		return err
+	}
 	a, err := api.New(api.Config{
 		Authz:         authz,
 		Teams:         teams,
@@ -54,8 +65,10 @@ func run() error {
 		Cluster:       cluster,
 		// FLEET_CONTROL_OPERATOR_TEAM is the platform team: it approves MCP servers,
 		// may revoke them anywhere and sets the global job kill switch. Unset: nobody can.
-		OperatorTeam:    strings.TrimSpace(os.Getenv("FLEET_CONTROL_OPERATOR_TEAM")),
-		SlackWebhookURL: cmp.Or(os.Getenv("FLEET_SLACK_WEBHOOK_URL"), os.Getenv("apiUrl")),
+		OperatorTeam:     strings.TrimSpace(os.Getenv("FLEET_CONTROL_OPERATOR_TEAM")),
+		ProdCallerRoutes: os.Getenv("FLEET_PROD_CALLER_ROUTES"),
+		ProdCallerSubs:   os.Getenv("FLEET_PROD_CALLER_SUBS"),
+		SlackWebhookURL:  cmp.Or(os.Getenv("FLEET_SLACK_WEBHOOK_URL"), os.Getenv("apiUrl")),
 	})
 	if err != nil {
 		return err

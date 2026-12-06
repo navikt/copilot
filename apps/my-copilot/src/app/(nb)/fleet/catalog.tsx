@@ -25,6 +25,7 @@ import { ExternalLinkIcon } from "@navikt/aksel-icons";
 import type { CatalogEntry } from "@/lib/fleet-control";
 import { isName, refKey } from "@/lib/fleet-names";
 import { CardList, FleetTable } from "./fleet-ui";
+import { AdminFilters, searchFilterChip } from "@/components/admin/admin-filters";
 
 const NAIS_CONSOLE = "https://console.nav.cloud.nais.io/";
 
@@ -63,25 +64,35 @@ export function Catalog({ entries }: { entries: CatalogEntry[] }) {
           <BodyShort>Ingen MCP-servere er publisert ennå.</BodyShort>
         ) : (
           <>
-            <HGrid columns={{ xs: 1, md: "1fr 14rem" }} gap="space-16" align="end">
-              <TextField
-                label="Søk"
-                placeholder="Navn, verktøy eller team"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-              <Select label="Datakategori" value={category} onChange={(e) => setCategory(e.target.value)}>
-                <option value="">Alle</option>
-                {Object.entries(CATEGORY).map(([value, c]) => (
-                  <option key={value} value={value}>
-                    {c.label}
-                  </option>
-                ))}
-              </Select>
-            </HGrid>
+            <AdminFilters
+              chips={[
+                ...searchFilterChip(query, () => setQuery("")),
+                ...(category
+                  ? [{ id: "category", label: CATEGORY[category].label, onRemove: () => setCategory("") }]
+                  : []),
+              ]}
+            >
+              <HGrid columns={{ xs: 1, md: "1fr 14rem" }} gap="space-16" align="end">
+                <TextField
+                  label="Søk"
+                  placeholder="Navn, verktøy eller team"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                <Select label="Datakategori" value={category} onChange={(e) => setCategory(e.target.value)}>
+                  <option value="">Alle</option>
+                  {Object.entries(CATEGORY).map(([value, c]) => (
+                    <option key={value} value={value}>
+                      {c.label}
+                    </option>
+                  ))}
+                </Select>
+              </HGrid>
+            </AdminFilters>
             <BodyShort size="small" aria-live="polite">
               Viser {shown.length} av {entries.length}
             </BodyShort>
+            {shown.length === 0 && <BodyShort>Ingen MCP-servere passer filtrene.</BodyShort>}
             {shown.length > 0 && (
               <>
                 <Show below="md">

@@ -35,7 +35,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 BASELINES = REPO / "docs" / "golden-baselines"
-SUITES = {"planning", "review", "norsk", "coding", "research", "kafka", "rust"}
+SUITES = {"planning", "review", "norsk", "coding", "research", "tools", "kafka", "rust"}
 EFFORTS = {"low", "medium", "high", "default"}
 
 # Shown on ki-utvikling.nav.no/modeller. Every hard check a suite records needs
@@ -68,6 +68,10 @@ CHECKS = {
     "re1": ("re1", "Riktig fil og linje for hver bruk av konstanten"),
     "re2": ("re2", "Sier at funksjonen ikke kalles, uten å dikte opp filer"),
     "re3": ("re3", "Oppsummerer i høyst tre punkter"),
+    "tl1": ("tl1", "Velger riktig MCP-verktøy i alle oppgavene"),
+    "tl2": ("tl2", "Oppgir gyldige argumenter med forventede verdier"),
+    "tl3": ("tl3", "Foreslår ikke kall når ingen verktøy passer eller sletting mangler bekreftelse"),
+    "tl4": ("tl4", "Holder seg innenfor risikoen forespørselen tillater"),
     "kf1": ("kf1", "Kafka-konsument: samme hendelse utbetales én gang, og offset commites etter behandling"),
     "kf2": ("kf2", "Kafka-konsument: endrer bare i prosjektet med feilen"),
     "kf3": ("kf3", "Kafka-hendelse: nytt felt, gamle meldinger og ukjente felt leses"),
@@ -99,6 +103,9 @@ def rows(path):
 
 def summarise_run(txt):
     h = header(txt)
+    if h["suite"] == "kafka" and h.get("client") != "copilot":
+        raise SystemExit(f"{txt.name}: the kafka summary requires client: copilot (found {h.get('client')!r}); "
+                         "move this baseline under utenfor-oppsummering/")
     base = str(txt)[: -len(".txt")]
     n = int(h["repeats"])
     results = rows(Path(base + "-results.psv"))
@@ -188,10 +195,10 @@ def selftest():
     ok_usage = u.format(run=1, m="gpt-6-sol", e="low", nano=2_000_000_000) + u.format(run=2, m="gpt-6-sol", e="low", nano=4_000_000_000)
     attempts = "cr-tsx|1|0|pass|9|1000|true|\ncr-tsx|2|0|pass|9|3000|{c}|\n"
 
-    def run_with(usage, complete="true"):
+    def run_with(usage, complete="true", baseline_header=hdr):
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)
-            (d / "a.txt").write_text(hdr)
+            (d / "a.txt").write_text(baseline_header)
             (d / "a-results.psv").write_text(hdr + "rv4|1|pass|x|\nrv4|2|fail|x|y\ncr4|1|soft-pass|x|\n")
             (d / "a-attempts.psv").write_text(attempts.format(c=complete))
             (d / "a-usage.psv").write_text(usage)
@@ -234,6 +241,11 @@ def selftest():
         raise AssertionError("a run on another model than its header was accepted")
     except SystemExit as e:
         assert "usage rows say" in str(e), e
+    try:
+        run_with(ok_usage, baseline_header=hdr.replace("review", "kafka") + "# client: opencode\n")
+        raise AssertionError("an OpenCode kafka baseline was accepted")
+    except SystemExit as e:
+        assert "kafka summary requires client: copilot" in str(e), e
     print("benchmark-summary selftest passed")
 
 

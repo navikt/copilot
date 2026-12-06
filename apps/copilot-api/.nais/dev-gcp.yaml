@@ -1,5 +1,6 @@
 log_level: "DEBUG"
 logged_endpoints: "/api/v1/,/health,/ready"
+my_copilot_client_id: "1c401702-0190-41fa-9c19-faeae7b8fa5c"
 video_bucket_public: "copilot-videos-public-dev"
 video_feed_cache_seconds: "60"
 
@@ -11,7 +12,9 @@ video_feed_cache_seconds: "60"
 # copilot-cli is granted inbound access via accessPolicy.inbound.rules, NAIS
 # injects its client ID into AZURE_APP_PRE_AUTHORIZED_APPS and copilot-api
 # derives the trusted azp from there automatically (see trustedClientIDForApp).
-db_tier: "db-f1-micro"
+cpu_request: "10m"
+memory_request: "64Mi"
+memory_limit: "256Mi"
 budget_writes: "on"
 budget_raises_open: "false"
 budget_test_users: "einarbj,MauriceLouis"

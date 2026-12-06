@@ -220,6 +220,9 @@ func TestMimirSessionRows(t *testing.T) {
 		"nav_pilot_subagent_selected_total[1d]": {
 			{map[string]string{"version": "0.18.0", "client": "copilot", "agent": "security"}, "4"},
 		},
+		"nav_pilot_command_duration_ms_count[1d]": {
+			{map[string]string{"version": "0.18.0", "client": "copilot", "command": "sync", "result": "success", "device_id": "d1"}, "9"},
+		},
 		"nav_pilot_session_turns_count[1d]": {
 			{map[string]string{"version": "0.18.0", "client": "copilot"}, "20"},
 		},
@@ -292,8 +295,8 @@ func TestMimirSessionRows(t *testing.T) {
 			t.Fatalf("session query must reference version, got %s", q)
 		}
 	}
-	if len(rows) != 8 {
-		t.Fatalf("expected 8 rows (saw_traffic=true merged into andre across 5 devices, rare-model <5 devices dropped), got %d: %v", len(rows), rows)
+	if len(rows) != 9 {
+		t.Fatalf("expected 9 rows (saw_traffic=true merged into andre across 5 devices, rare-model <5 devices dropped), got %d: %v", len(rows), rows)
 	}
 	byMetric := map[string]types.MimirRow{}
 	dispByOutcome := map[string]types.MimirRow{}
@@ -302,7 +305,11 @@ func TestMimirSessionRows(t *testing.T) {
 		if r["metric"] == "nav_pilot_local_dispatches" {
 			dispByOutcome[r["outcome"].(string)] = r
 		}
-		if r["family"] != "nav_pilot_session" || r["counter_reliable"] != true {
+		wantFamily := "nav_pilot_session"
+		if r["metric"] == "nav_pilot_command_duration_ms" {
+			wantFamily = "nav_pilot_command"
+		}
+		if r["family"] != wantFamily || r["counter_reliable"] != true {
 			t.Errorf("unexpected row metadata: %v", r)
 		}
 	}
@@ -336,6 +343,13 @@ func TestMimirSessionRows(t *testing.T) {
 	decide := byMetric["nav_pilot_decide_result_total"]
 	if decide["increase"] != 18.0 || decide["outcome"] != "local" || decide["source"] != "opencode" || decide["operation"] != "ollama" || decide["devices"] != 7 {
 		t.Errorf("decide row = %v", decide)
+	}
+	cmd := byMetric["nav_pilot_command_duration_ms"]
+	if cmd["hist_count"] != 9.0 || cmd["operation"] != "sync" || cmd["outcome"] != "success" || cmd["client"] != "copilot" {
+		t.Errorf("command row = %v", cmd)
+	}
+	if _, ok := cmd["device_id"]; ok {
+		t.Errorf("rows must never carry device_id: %v", cmd)
 	}
 	launchErr := byMetric["nav_pilot_launch_error_total"]
 	if launchErr["increase"] != 14.0 || launchErr["client"] != "opencode" || launchErr["error_type"] != "exit_code" || launchErr["devices"] != 5 {

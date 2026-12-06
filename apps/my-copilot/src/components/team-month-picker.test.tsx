@@ -1,6 +1,8 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import TeamMonthPicker from "./team-month-picker";
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+
 it("provides independent month navigation without usage data", () => {
   render(<TeamMonthPicker month="2026-09" />);
   expect(screen.getByRole("form", { name: "Velg måned" })).toHaveAttribute("action", "/innsikt/team");

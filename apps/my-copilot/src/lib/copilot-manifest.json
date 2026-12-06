@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-02T20:33:33.869Z",
+  "generatedAt": "2026-12-05T17:35:37.975Z",
   "items": [
     {
       "id": "accessibility-agent",
@@ -11,7 +11,7 @@
       "filePath": ".github/agents/accessibility.agent.md",
       "repoPath": "agents/accessibility.agent.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/agents/accessibility.agent.md",
-      "contentHash": "58c52471139c6f721e6f951f96e007b4178e559a0ce796573ac5315ceb5aac72",
+      "contentHash": "195f7a4010029960e3c40193d46c05600f999cc4e086a180ffba1e427d4f80de",
       "installUrl": "/install/agent?url=vscode%3Achat-agent%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fagents%2Faccessibility.agent.md",
       "insidersInstallUrl": "/install/agent?url=vscode-insiders%3Achat-agent%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fagents%2Faccessibility.agent.md",
       "tools": [
@@ -130,7 +130,7 @@
       "filePath": ".github/agents/code-review.agent.md",
       "repoPath": "agents/code-review.agent.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/agents/code-review.agent.md",
-      "contentHash": "b0f80e958c5c7c6d646aabefb46480806940c7ac1329b653363b66d3acd704ae",
+      "contentHash": "24c82e454d70d94bc77a3b7a8ccdf7f8c572dbacc30d3b02e58e720fd277e704",
       "installUrl": "/install/agent?url=vscode%3Achat-agent%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fagents%2Fcode-review.agent.md",
       "insidersInstallUrl": "/install/agent?url=vscode-insiders%3Achat-agent%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fagents%2Fcode-review.agent.md",
       "tools": [
@@ -147,7 +147,6 @@
         "github/search_pull_requests"
       ],
       "model": ["Claude Opus 5.5"],
-      "agentReferences": ["accessibility-agent", "aksel-agent", "security-champion-agent"],
       "tags": ["code-review", "quality", "conventions", "pre-merge"],
       "examples": [
         {
@@ -173,7 +172,7 @@
       "filePath": ".github/agents/forfatter.agent.md",
       "repoPath": "agents/forfatter.agent.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/agents/forfatter.agent.md",
-      "contentHash": "d7a13843e9a7291617bdc2dc4abfc468bab3cdcb883d0751479c66aa2d076559",
+      "contentHash": "7dc812f5b7ff27338023000d5850a35386ea9cf60fe89cc93a1580b65c9e15d3",
       "installUrl": "/install/agent?url=vscode%3Achat-agent%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fagents%2Fforfatter.agent.md",
       "insidersInstallUrl": "/install/agent?url=vscode-insiders%3Achat-agent%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fagents%2Fforfatter.agent.md",
       "tools": ["read", "edit", "grep", "glob", "todo", "github/get_file_contents", "github/search_code"],
@@ -268,7 +267,7 @@
       "filePath": ".github/agents/nav-pilot.agent.md",
       "repoPath": "agents/nav-pilot.agent.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/agents/nav-pilot.agent.md",
-      "contentHash": "87c96769880c4ba4d83a1faaf340fdfae3d469f56e008b3f2900e4dba93c16cd",
+      "contentHash": "f51e315558294a29d2a07fdb31f0aed399d4f5c1a45f8b547205588277481c7c",
       "installUrl": "/install/agent?url=vscode%3Achat-agent%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fagents%2Fnav-pilot.agent.md",
       "insidersInstallUrl": "/install/agent?url=vscode-insiders%3Achat-agent%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fagents%2Fnav-pilot.agent.md",
       "tools": [],
@@ -306,7 +305,7 @@
       "filePath": ".github/agents/research.agent.md",
       "repoPath": "agents/research.agent.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/agents/research.agent.md",
-      "contentHash": "8610e613873bde4af89c9172b15930c24b82c557c8bb2c5c4867b5ca57e54777",
+      "contentHash": "ac9c124b3fbe474a79876ac7cc8766371f831505476b7e769c9a2f225800e8d6",
       "installUrl": "/install/agent?url=vscode%3Achat-agent%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fagents%2Fresearch.agent.md",
       "insidersInstallUrl": "/install/agent?url=vscode-insiders%3Achat-agent%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fagents%2Fresearch.agent.md",
       "tools": [
@@ -448,7 +447,7 @@
       "filePath": ".github/instructions/cplt-sandbox.instructions.md",
       "repoPath": "instructions/cplt-sandbox.instructions.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/cplt-sandbox.instructions.md",
-      "contentHash": "444dc0451f868f73d6caed7d062a49fe235b23f7c9a6c87d7ffd7283408632e9",
+      "contentHash": "1bdc91c4acca0f19cc35eb8d77ab618276c31b3a98c10654284c003ac3517fb6",
       "installUrl": "/install/instructions?url=vscode%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fcplt-sandbox.instructions.md",
       "insidersInstallUrl": "/install/instructions?url=vscode-insiders%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fcplt-sandbox.instructions.md",
       "applyTo": "**",
@@ -464,7 +463,7 @@
       "filePath": ".github/instructions/database.instructions.md",
       "repoPath": "instructions/database.instructions.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/database.instructions.md",
-      "contentHash": "88409a46c2ce03ef7eecdce6754c32e13027162fe3b4bebf53d6cc8197a54276",
+      "contentHash": "1f455c63cab6c85282aa08eb9af08391f5e88f657b1d403eebd47305535c4dfd",
       "installUrl": "/install/instructions?url=vscode%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fdatabase.instructions.md",
       "insidersInstallUrl": "/install/instructions?url=vscode-insiders%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fdatabase.instructions.md",
       "applyTo": "**/db/migration/**,**/migrations/**/*.sql",
@@ -480,7 +479,7 @@
       "filePath": ".github/instructions/deliberate-ai-use.instructions.md",
       "repoPath": "instructions/deliberate-ai-use.instructions.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/deliberate-ai-use.instructions.md",
-      "contentHash": "c323e573246943749c88364c2c40aae13f389efb92b8ab604b63ab87f3133af5",
+      "contentHash": "3161ac94c9860f2836d9f2448160aa64bd7c5d98d0e8cd71b1b1615504669629",
       "installUrl": "/install/instructions?url=vscode%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fdeliberate-ai-use.instructions.md",
       "insidersInstallUrl": "/install/instructions?url=vscode-insiders%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fdeliberate-ai-use.instructions.md",
       "applyTo": "**",
@@ -499,7 +498,7 @@
       "filePath": ".github/instructions/docker.instructions.md",
       "repoPath": "instructions/docker.instructions.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/docker.instructions.md",
-      "contentHash": "3301a7f3360d0daf54a1ea143e77ec80e628903c9fd6994f39dca6cc700b723f",
+      "contentHash": "82f8d3f7c19bb673879e7678d3017d07a2162e3546cc71d2c08e758e76c3afdd",
       "installUrl": "/install/instructions?url=vscode%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fdocker.instructions.md",
       "insidersInstallUrl": "/install/instructions?url=vscode-insiders%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fdocker.instructions.md",
       "applyTo": "**/Dockerfile",
@@ -624,7 +623,7 @@
       "filePath": ".github/instructions/performance.instructions.md",
       "repoPath": "instructions/performance.instructions.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/performance.instructions.md",
-      "contentHash": "41cd41a4a5afb32844b0b70d0e2e8917aa804bd00ec9b28f04ab4fe017be7485",
+      "contentHash": "caf70e7204140f9ca49305e97968db4f74c401047efe4099b9e85f823ec69486",
       "installUrl": "/install/instructions?url=vscode%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fperformance.instructions.md",
       "insidersInstallUrl": "/install/instructions?url=vscode-insiders%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fperformance.instructions.md",
       "applyTo": "src/**/*.tsx,src/**/*.ts,app/**/*.tsx,app/**/*.ts",
@@ -681,7 +680,7 @@
       "filePath": ".github/instructions/testing-kotlin.instructions.md",
       "repoPath": "instructions/testing-kotlin.instructions.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/testing-kotlin.instructions.md",
-      "contentHash": "6c7f23814c15a3f0ff005cbf90e5b84ebfe82b239dc5f10c5fd423c872a794f3",
+      "contentHash": "d892b1c1280eab35cff6821aefffa6ac5eeed857ce6b45184d5a121068a6e137",
       "installUrl": "/install/instructions?url=vscode%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Ftesting-kotlin.instructions.md",
       "insidersInstallUrl": "/install/instructions?url=vscode-insiders%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Ftesting-kotlin.instructions.md",
       "applyTo": "**/*Test.kt,**/src/test/**/*.kt"
@@ -717,145 +716,15 @@
       "examples": ["Skriv en test for validateSøknad() med grensetilfeller"]
     },
     {
-      "id": "aksel-component",
-      "name": "aksel-component",
-      "description": "Scaffold en responsiv React-komponent med Aksel Design System, riktige tokens og props verifisert via Aksel MCP / aksel-builder-skillen",
-      "type": "prompt",
-      "domain": "frontend",
-      "filePath": ".github/prompts/aksel-component.prompt.md",
-      "repoPath": "prompts/aksel-component.prompt.md",
-      "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/prompts/aksel-component.prompt.md",
-      "contentHash": "a86d83671cddc887a000c75bc2a58d10df1799b7a9016606a9ddea2adc83a68f",
-      "installUrl": "/install/prompt?url=vscode%3Achat-prompt%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fprompts%2Faksel-component.prompt.md",
-      "insidersInstallUrl": "/install/prompt?url=vscode-insiders%3Achat-prompt%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fprompts%2Faksel-component.prompt.md",
-      "invocation": "#aksel-component",
-      "model": ["GPT-6 Luna"],
-      "tags": [
-        "aksel",
-        "design-system",
-        "react",
-        "component",
-        "spacing",
-        "tokens",
-        "layout",
-        "responsive",
-        "accessibility",
-        "mcp"
-      ],
-      "examples": [
-        "#aksel-component Lag en varslingsbanner med ikon og lukkeknapp",
-        "#aksel-component Lag et responsivt kort med tittel, ingress og knapp",
-        "#aksel-component Scaffold en skjemaseksjon med tekstfelt og lagre-knapp"
-      ]
-    },
-    {
-      "id": "golang-service",
-      "name": "golang-service",
-      "description": "Scaffold en Go HTTP-tjeneste med NAIS-mønster, prober, slog og ryddig nedstenging",
-      "type": "prompt",
-      "domain": "general",
-      "filePath": ".github/prompts/golang-service.prompt.md",
-      "repoPath": "prompts/golang-service.prompt.md",
-      "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/prompts/golang-service.prompt.md",
-      "contentHash": "de65e5f90f14aeb17ecaa426d4b11f5076fa5a2f86069e1c437cc57b979bc81a",
-      "installUrl": "/install/prompt?url=vscode%3Achat-prompt%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fprompts%2Fgolang-service.prompt.md",
-      "insidersInstallUrl": "/install/prompt?url=vscode-insiders%3Achat-prompt%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fprompts%2Fgolang-service.prompt.md",
-      "invocation": "#golang-service",
-      "model": ["GPT-6 Luna"]
-    },
-    {
-      "id": "kafka-topic",
-      "name": "kafka-topic",
-      "description": "Legg til Kafka-topic-konfigurasjon i Nais-manifest og lag Rapids & Rivers event handler",
-      "type": "prompt",
-      "domain": "backend",
-      "filePath": ".github/prompts/kafka-topic.prompt.md",
-      "repoPath": "prompts/kafka-topic.prompt.md",
-      "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/prompts/kafka-topic.prompt.md",
-      "contentHash": "4dedc8bfb89c321c87e932baa8e289705819206cdcb84da1c464bb9455135169",
-      "installUrl": "/install/prompt?url=vscode%3Achat-prompt%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fprompts%2Fkafka-topic.prompt.md",
-      "insidersInstallUrl": "/install/prompt?url=vscode-insiders%3Achat-prompt%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fprompts%2Fkafka-topic.prompt.md",
-      "invocation": "#kafka-topic",
-      "model": ["GPT-6 Luna"],
-      "tags": ["nais", "kafka", "rapids-rivers", "infrastructure"],
-      "examples": ["#kafka-topic Legg til et topic for sykmeldingshendelser"]
-    },
-    {
-      "id": "ktor-endpoint",
-      "name": "ktor-endpoint",
-      "description": "Generer en Ktor-rute med autentisering, validering og feilhåndtering",
-      "type": "prompt",
-      "domain": "general",
-      "filePath": ".github/prompts/ktor-endpoint.prompt.md",
-      "repoPath": "prompts/ktor-endpoint.prompt.md",
-      "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/prompts/ktor-endpoint.prompt.md",
-      "contentHash": "adabaceeff6f29cc82f4b921aa77f9c82d93fdd847bd198164382aa5c75c15b5",
-      "installUrl": "/install/prompt?url=vscode%3Achat-prompt%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fprompts%2Fktor-endpoint.prompt.md",
-      "insidersInstallUrl": "/install/prompt?url=vscode-insiders%3Achat-prompt%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fprompts%2Fktor-endpoint.prompt.md",
-      "invocation": "#ktor-endpoint",
-      "model": ["GPT-6 Luna"]
-    },
-    {
-      "id": "nais-manifest",
-      "name": "nais-manifest",
-      "description": "Generer et produksjonsklart Nais-applikasjonsmanifest for Kubernetes-deployment",
-      "type": "prompt",
-      "domain": "platform",
-      "filePath": ".github/prompts/nais-manifest.prompt.md",
-      "repoPath": "prompts/nais-manifest.prompt.md",
-      "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/prompts/nais-manifest.prompt.md",
-      "contentHash": "887655a1d3848e14eef32e81949a9e791fcba6a5b9287cee4eed2daacf59fb18",
-      "installUrl": "/install/prompt?url=vscode%3Achat-prompt%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fprompts%2Fnais-manifest.prompt.md",
-      "insidersInstallUrl": "/install/prompt?url=vscode-insiders%3Achat-prompt%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fprompts%2Fnais-manifest.prompt.md",
-      "invocation": "#nais-manifest",
-      "model": ["GPT-6 Luna"],
-      "tags": ["nais", "kubernetes", "deployment", "infrastructure"],
-      "examples": ["#nais-manifest Generer et manifest for dp-soknad i prod-gcp"]
-    },
-    {
-      "id": "nextjs-api-route",
-      "name": "nextjs-api-route",
-      "description": "Scaffold en Next.js App Router API-rute med validering, feilhåndtering, auth og test",
-      "type": "prompt",
-      "domain": "frontend",
-      "filePath": ".github/prompts/nextjs-api-route.prompt.md",
-      "repoPath": "prompts/nextjs-api-route.prompt.md",
-      "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/prompts/nextjs-api-route.prompt.md",
-      "contentHash": "f5344c834c5fb49269251a038ef94913557175a179254683df817204b7e621e6",
-      "installUrl": "/install/prompt?url=vscode%3Achat-prompt%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fprompts%2Fnextjs-api-route.prompt.md",
-      "insidersInstallUrl": "/install/prompt?url=vscode-insiders%3Achat-prompt%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fprompts%2Fnextjs-api-route.prompt.md",
-      "invocation": "#nextjs-api-route",
-      "model": ["GPT-6 Luna"],
-      "tags": ["nextjs", "api-route", "app-router", "scaffold"],
-      "examples": ["#api-route Lag en API-route for å hente brukerdata fra BigQuery"]
-    },
-    {
-      "id": "spring-boot-endpoint",
-      "name": "spring-boot-endpoint",
-      "description": "Scaffold et Spring Boot REST-endpoint med Controller, Service, Repository, Test og Nais-konfig",
-      "type": "prompt",
-      "domain": "backend",
-      "filePath": ".github/prompts/spring-boot-endpoint.prompt.md",
-      "repoPath": "prompts/spring-boot-endpoint.prompt.md",
-      "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/prompts/spring-boot-endpoint.prompt.md",
-      "contentHash": "67606488a1368fdb000ca987c334a23c2c91d133ec9387f49556848ba26b75f9",
-      "installUrl": "/install/prompt?url=vscode%3Achat-prompt%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fprompts%2Fspring-boot-endpoint.prompt.md",
-      "insidersInstallUrl": "/install/prompt?url=vscode-insiders%3Achat-prompt%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Fprompts%2Fspring-boot-endpoint.prompt.md",
-      "invocation": "#spring-boot-endpoint",
-      "model": ["GPT-6 Luna"],
-      "tags": ["spring-boot", "kotlin", "rest", "endpoint", "scaffold"],
-      "examples": ["#spring-boot-endpoint Lag et CRUD-endpoint for vedtak med PostgreSQL"]
-    },
-    {
       "id": "aksel-builder",
       "name": "aksel-builder",
-      "description": "Build and refactor UI with Aksel, Nav's design system. Use for frontend tasks involving Aksel, Nav/Navikt, or @navikt/ds- and @navikt/aksel-packages, and for Figma-to-code with Aksel. Covers components, layout, tokens, theming, icons, Tailwind, accessibility, and migrations. Do not use when the user opts out of Aksel.",
+      "description": "Bygg og refaktorer brukergrensesnitt med Aksel, Navs designsystem. Bruk for frontend-oppgaver med Aksel, Nav/Navikt eller @navikt/ds- og @navikt/aksel-pakker, og for Figma til kode med Aksel. Dekker komponenter, layout, tokens, theming, ikoner, Tailwind, tilgjengelighet og migreringer. Ikke bruk når brukeren velger bort Aksel.",
       "type": "skill",
       "domain": "frontend",
       "filePath": "skills/aksel-builder/SKILL.md",
       "repoPath": "skills/aksel-builder/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/aksel-builder/SKILL.md",
-      "contentHash": "8727e318ed714f65ae398d12370ce34c14958f3b166b659d817021f3a17b1846",
+      "contentHash": "d6754e9c5d7206f17fd4ae1b5e2f63a5194a98f44bede4abdb07ae05ea447c09",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": [
@@ -925,6 +794,10 @@
         {
           "path": "references/figma-to-code.md",
           "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/aksel-builder/references/figma-to-code.md"
+        },
+        {
+          "path": "references/nextjs-performance.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/aksel-builder/references/nextjs-performance.md"
         }
       ]
     },
@@ -937,7 +810,7 @@
       "filePath": "skills/api-design/SKILL.md",
       "repoPath": "skills/api-design/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/api-design/SKILL.md",
-      "contentHash": "6b1fc743f43765606c960e821d8fc6cc231b2c10f5f2e478ec6bf512725b151a",
+      "contentHash": "b2f9172d73df48911a9b7fd80900671346e2b28d58b82824a7c72413c8728fbb",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["api", "rest", "design", "openapi", "error-handling"],
@@ -1047,13 +920,13 @@
     {
       "id": "dependency-upgrade",
       "name": "dependency-upgrade",
-      "description": "Oppgrader direkte avhengigheter i Go-, npm-, Gradle- og .NET-prosjekter med repoets låste pakkehåndterer, sjekk hver ny versjon mot pakkeregisteret, kjør bygg og tester, hold tilbake verktøypinner og major-hopp på database og infrastruktur med mindre du ber om dem, sett opp Dependabot-grupper i .github/dependabot.yml, og finn og fjern ubrukte avhengigheter",
+      "description": "Oppgrader avhengigheter i Go, npm, Gradle og .NET med repoets låste pakkehåndterer. Sjekk versjoner mot pakkeregisteret og kjør bygg og tester. Hold tilbake verktøypinner og major-hopp for database og infrastruktur med mindre brukeren ber om dem. Utbedre CVE-er i transitive avhengigheter, gå gjennom Dependabot-varsler og PR-er, sett opp Dependabot-grupper og fjern ubrukte avhengigheter.",
       "type": "skill",
       "domain": "platform",
       "filePath": "skills/dependency-upgrade/SKILL.md",
       "repoPath": "skills/dependency-upgrade/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/dependency-upgrade/SKILL.md",
-      "contentHash": "e46b209657823e94ecd457cb4f8bd5f162dac7ae27827021e3eb59e72d2fc259",
+      "contentHash": "f0ef9297c988de2e740f26d32b9399e1d244843cb7634a4a6c81fda92a952334",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["dependencies", "upgrade", "dependabot", "unused", "go", "npm", "gradle", "dotnet", "local-model"],
@@ -1085,11 +958,17 @@
       "filePath": "skills/flyway-migration/SKILL.md",
       "repoPath": "skills/flyway-migration/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/flyway-migration/SKILL.md",
-      "contentHash": "e0a702398ad2b236586726c6f2d92257e081fc3e3ee0b9843d548c6328bc0f29",
+      "contentHash": "48969cfb45d589656c65a9924c489525d58ff28c796d0a14c88ba22027c147c8",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["database", "flyway", "sql", "migration"],
-      "examples": ["Lag en Flyway-migrasjon som legger til en indeks på fødselsnummer"]
+      "examples": ["Lag en Flyway-migrasjon som legger til en indeks på fødselsnummer"],
+      "references": [
+        {
+          "path": "references/schema-patterns.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/flyway-migration/references/schema-patterns.md"
+        }
+      ]
     },
     {
       "id": "go-patterns",
@@ -1212,7 +1091,7 @@
       "filePath": "skills/kafka/SKILL.md",
       "repoPath": "skills/kafka/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/kafka/SKILL.md",
-      "contentHash": "30d858f94ed9b8426bf61d0bac628bfdc456f561018bf93e9771dcb9fb0ea50f",
+      "contentHash": "16d964c32c150e99a96e5b72d8e3328cf792859956b67e4aa9383409faaf0250",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["kafka", "events", "rapids-rivers", "streaming", "event-driven"],
@@ -1232,7 +1111,7 @@
       "filePath": "skills/klarsprak/SKILL.md",
       "repoPath": "skills/klarsprak/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/klarsprak/SKILL.md",
-      "contentHash": "fdf74d2b59f1ec678b19d4a341eb3ab70dce5e038eafafe490ec7b29cc1590bb",
+      "contentHash": "e324c1e809a3dd329323ded65fd17a88df842f141d46a122d7d74ccb446b1fef",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["norwegian", "klarspråk", "ai-markers", "anglicisms", "text-quality", "spraakvask"],
@@ -1252,6 +1131,12 @@
         {
           "scenario": "Commit-melding på norsk",
           "prompt": "Skriv om denne commit-meldingen til klarspråk"
+        }
+      ],
+      "references": [
+        {
+          "path": "references/forfatter-reference.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/klarsprak/references/forfatter-reference.md"
         }
       ]
     },
@@ -1279,7 +1164,7 @@
       "filePath": "skills/ktor-scaffold/SKILL.md",
       "repoPath": "skills/ktor-scaffold/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/ktor-scaffold/SKILL.md",
-      "contentHash": "8fb3f1cda868242e432c5248e0d76ce2d6b24f4dc0f26aaf4cb696f3881d41e6",
+      "contentHash": "fbb1dc3962792eed06707a8a03264dce7ea1991480739f29d3e71d7b39eb27c0",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["kotlin", "ktor", "scaffold", "nais"],
@@ -1292,6 +1177,12 @@
           "prompt": "Lag boilerplate for en Ktor API med database og migreringer",
           "scenario": "API-tjeneste med database"
         }
+      ],
+      "references": [
+        {
+          "path": "references/kotlin-testing-examples.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/ktor-scaffold/references/kotlin-testing-examples.md"
+        }
       ]
     },
     {
@@ -1303,7 +1194,7 @@
       "filePath": "skills/mcp-server-authoring/SKILL.md",
       "repoPath": "skills/mcp-server-authoring/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/mcp-server-authoring/SKILL.md",
-      "contentHash": "24eb931aa779774cc39c3761223e6b5146a8578dbf1d3dbdef311d7b09b9b2a2",
+      "contentHash": "faa39aa987b7fe9425f20bdade379f820eead68b43b4b287d6ef8659dde2a2e0",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["mcp", "fleet-gateway", "texas", "kotlin", "typescript", "go", "owasp", "security"],
@@ -1323,10 +1214,50 @@
       "filePath": "skills/nais/SKILL.md",
       "repoPath": "skills/nais/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nais/SKILL.md",
-      "contentHash": "588e49a8b9533769e0ed13181e1a6f196ce74274aef0fc878b985f206be36378",
+      "contentHash": "572ae76413deb415c1a5c17722c83f033d40754774f578242762b2c4407f3c0d",
       "installUrl": null,
       "insidersInstallUrl": null,
-      "tags": ["nais", "kubernetes", "deployment", "gcp", "infrastructure", "troubleshooting"]
+      "tags": ["nais", "kubernetes", "deployment", "gcp", "infrastructure", "troubleshooting"],
+      "references": [
+        {
+          "path": "references/dockerfile-examples.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nais/references/dockerfile-examples.md"
+        }
+      ]
+    },
+    {
+      "id": "nais-cost-rightsizing",
+      "name": "nais-cost-rightsizing",
+      "description": "Finn ut hva Nais-ressursene koster, og bruk målt bruk til å justere størrelsen på apper, NaisJobs og databaser eller fjerne ubrukte GCP-ressurser",
+      "type": "skill",
+      "domain": "platform",
+      "filePath": "skills/nais-cost-rightsizing/SKILL.md",
+      "repoPath": "skills/nais-cost-rightsizing/SKILL.md",
+      "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nais-cost-rightsizing/SKILL.md",
+      "contentHash": "6ec20afaa4c15e774b549845958b1d64fe8c9ae003aaef0f0efd7dcbcdef9a8d",
+      "installUrl": null,
+      "insidersInstallUrl": null,
+      "tags": ["nais", "cost", "rightsizing", "mimir", "kubectl", "postgres", "gcp"],
+      "examples": [
+        {
+          "prompt": "Hva koster appene våre, og hvor kan vi spare?",
+          "scenario": "Sammenligne kostnader og målt ressursbruk for Nais-apper"
+        },
+        {
+          "prompt": "Hvor mye CPU og minne trenger de planlagte jobbene våre?",
+          "scenario": "Foreslå ressursgrenser for NaisJobs ut fra målinger i Mimir"
+        },
+        {
+          "prompt": "Kan vi fjerne databasen i dev, og ligger det igjen noe fra GCP-eksperimentet vårt?",
+          "scenario": "Kartlegge ubrukte databaser og GCP-ressurser før sletting"
+        }
+      ],
+      "references": [
+        {
+          "path": "references/queries.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nais-cost-rightsizing/references/queries.md"
+        }
+      ]
     },
     {
       "id": "nav-architecture-review",
@@ -1371,7 +1302,7 @@
       "filePath": "skills/nav-auth/SKILL.md",
       "repoPath": "skills/nav-auth/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nav-auth/SKILL.md",
-      "contentHash": "57c1c6b94389a7c48b498e8f6d2158041110401a22072c4d7120632df45ed0cd",
+      "contentHash": "c6ee360c36de03c79eff5482de374df1e488133651e803a34f8754a95ad4e010",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["auth", "azure-ad", "tokenx", "id-porten", "maskinporten", "jwt", "oasis"]
@@ -1507,13 +1438,13 @@
     {
       "id": "nav-troubleshoot",
       "name": "nav-troubleshoot",
-      "description": "Strukturerte diagnostiske trær for vanlige Nav-plattformproblemer — pod-krasj, auth-feil, Kafka-lag og databaseproblemer",
+      "description": "Strukturerte feilsøkingstrær for vanlige problemer på Nais, som pod-krasj, autentiseringsfeil, Kafka-lag og databaseproblemer",
       "type": "skill",
       "domain": "platform",
       "filePath": "skills/nav-troubleshoot/SKILL.md",
       "repoPath": "skills/nav-troubleshoot/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nav-troubleshoot/SKILL.md",
-      "contentHash": "b3a8bbbc715524b0fb136fc7c6bee2b1a1571152fd6fff84b66c66bd8efaf25b",
+      "contentHash": "4a0ed1e6a7331452225308144b484c26180b436cf32a902a247e72bc87ebc110",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["troubleshooting", "diagnostics", "nais", "kubernetes", "nav-pilot"],
@@ -1589,7 +1520,7 @@
       "filePath": "skills/observability-setup/SKILL.md",
       "repoPath": "skills/observability-setup/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/observability-setup/SKILL.md",
-      "contentHash": "651f11257edd7d710cbe7a739485dcf3c793e2e3f397314e1fba0d54bbdb590f",
+      "contentHash": "da64f8e90af58c57d63e7ad16569e1108db88a1b5ac0aeb924a3151e686a1cac",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["prometheus", "opentelemetry", "health", "metrics"],
@@ -1674,7 +1605,7 @@
       "filePath": "skills/postgresql-review/SKILL.md",
       "repoPath": "skills/postgresql-review/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/postgresql-review/SKILL.md",
-      "contentHash": "3b7753c29e0bc8343183d8c893fbee81d196d6733b6bc33541ceb0b25f5eeec5",
+      "contentHash": "c80f3c1116a4c88832ffe99c5ffbdd2121b21d03c2a37f56f74d44f5844e00de",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["postgresql", "sql", "optimization", "review", "indexing"],
@@ -1917,13 +1848,13 @@
     {
       "id": "spring-boot-scaffold",
       "name": "spring-boot-scaffold",
-      "description": "Scaffold et nytt Spring Boot Kotlin-prosjekt med Nais-konfigurasjon, Flyway og standard Nav-mønstre",
+      "description": "Sett opp et nytt Spring Boot-prosjekt i Kotlin med Nais-konfigurasjon, Flyway og standardmønstre fra Nav",
       "type": "skill",
       "domain": "backend",
       "filePath": "skills/spring-boot-scaffold/SKILL.md",
       "repoPath": "skills/spring-boot-scaffold/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/spring-boot-scaffold/SKILL.md",
-      "contentHash": "21b0abb29bf78265d65d75fc4d3ffff72a325bed6b05e35abc9f9285da46ca53",
+      "contentHash": "0ce4d5a3f426d5011e1b0da3af3f432fc5ba26e0cdf7fc1c96012b8df011f9ba",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["spring-boot", "kotlin", "scaffold", "nais", "project-setup"],

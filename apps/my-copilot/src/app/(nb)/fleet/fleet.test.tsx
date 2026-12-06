@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { vi } from "vitest";
 
 const cookieJar = new Map<string, string>();
@@ -20,14 +20,24 @@ vi.mock("next/navigation", () => ({
   usePathname: () => nav.path,
   useRouter: () => ({ refresh: vi.fn(), replace: vi.fn(), push: vi.fn() }),
 }));
+vi.mock("@/lib/fleet-control", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/fleet-control")>();
+  return { ...actual, fleetDevWhoami: vi.fn(actual.fleetDevWhoami) };
+});
 
+// The stacked environments are async server components; environments.test.tsx covers them.
+vi.mock("./environments", () => ({ ServerEnvironments: () => null }));
+
+import { notFound, redirect } from "next/navigation";
 import FleetPage from "./page";
 import ServerPage from "./mcp-servere/[namespace]/[name]/page";
+import EditServerPage from "./mcp-servere/[namespace]/[name]/endre/page";
 import AgentPage from "./agenter/[namespace]/[name]/page";
 import OldRoutePage from "./ruter/[namespace]/[name]/page";
 import CatalogPage from "./katalog/page";
 import { ServerInbox } from "./inbox";
-import type { MCPServer } from "@/lib/fleet-control";
+import { Historikk } from "./fleet-ui";
+import { fleetDevWhoami, type MCPServer } from "@/lib/fleet-control";
 
 const API = "/apis/fleet.nav.no/v1alpha1";
 const T = "2026-11-20T10:00:00Z";
@@ -589,6 +599,15 @@ describe("/fleet", () => {
     expect(table.querySelector('input[name="generation"]')).toHaveValue("1");
   });
 
+  it("offers no «gi tilgang» when a person must submit the version again", async () => {
+    const seeded = waiting();
+    Object.assign(seeded.status, { needsResubmit: true });
+    stub({ [`${API}/agentprofiles?awaitingApprovalBy=me`]: { items: [seeded] } });
+    const { default: AgentsPage } = await import("./agenter/page");
+    render(await AgentsPage(sp("team-a")));
+    expect(screen.queryByRole("button", { name: /Gi tilgang/ })).toBeNull();
+  });
+
   it("offers no «gi tilgang» without a pending version or hash", async () => {
     render(await FleetPage(sp()));
     expect(screen.queryByRole("button", { name: /Gi tilgang/ })).toBeNull();
@@ -608,6 +627,73 @@ describe("/fleet", () => {
     await vi.waitFor(() => expect(vi.mocked(fetch).mock.calls.length).toBe(before + 1));
     const sent = JSON.parse(String((vi.mocked(fetch).mock.calls.at(-1)![1] as RequestInit).body));
     expect(sent).toMatchObject({ action: "revoke", name: "docs", reason: "lekker data" });
+  });
+
+  it("keeps the live route's access policy while a registry-only draft waits", async () => {
+    const live: MCPServer = {
+      metadata: { namespace: "team-a", name: "docs" },
+      spec: { dataCategory: "Intern", upstream: { app: "docs-app", url: "http://docs-app" }, allowedTools: ["search"] },
+      status: {
+        publishedGeneration: 1,
+        route: { path: "/mcp/team-a/docs" },
+        pending: { generation: 2, contentHash: "h2", spec: { dataCategory: "Intern", registry: { name: "x/docs" } } },
+        conditions: [cond("Published", true), cond("PendingApproval", true)],
+      },
+    };
+    const { ServerDetail } = await import("./server-detail");
+    render(<ServerDetail server={live} events={[]} owner />);
+    expect(screen.getByRole("heading", { name: "Slipp inn fleet-gateway" })).toBeInTheDocument();
+  });
+
+  it("lets the owner revoke a published registry-only server through the Fleet API", async () => {
+    const published: MCPServer = {
+      metadata: { namespace: "copilot", name: "figma-mcp" },
+      spec: { registry: { name: "com.figma/figma-mcp", remotes: [{ url: "https://mcp.figma.com/mcp" }] } },
+      status: { publishedGeneration: 1, conditions: [cond("Published", true)] },
+    };
+    const { ServerDetail, ServerHeader } = await import("./server-detail");
+    const { POST } = await import("@/app/api/fleet/route");
+    vi.stubEnv("NAIS_TOKEN_INTROSPECTION_ENDPOINT", undefined);
+    const revocation = `http://fc${API}/namespaces/copilot/mcpservers/figma-mcp/revocation`;
+    const requests = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/fleet") {
+        return POST({
+          headers: new Headers({ origin: "https://my.nav.no", host: "my.nav.no" }),
+          json: async () => JSON.parse(String(init?.body)),
+        } as unknown as Request);
+      }
+      return Response.json({}, { status: url === revocation ? 200 : 404 });
+    });
+    vi.stubGlobal("fetch", requests);
+
+    render(
+      <>
+        <ServerHeader server={published} />
+        <ServerDetail server={published} events={[]} owner />
+      </>
+    );
+    expect(screen.getByText("Ingen rute i fleet-gateway")).toBeInTheDocument();
+    expect(screen.queryByText("0 verktøy")).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Slipp inn fleet-gateway" })).not.toBeInTheDocument();
+    expect(screen.getByText("Oppføringen fjernes fra MCP-registeret.")).toBeInTheDocument();
+    expect(screen.queryByText(/Adressen slutter å svare/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Avpubliser…" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Avpublisere figma-mcp?" }));
+    expect(dialog.getByText(/^Oppføringen fjernes fra MCP-registeret\./)).toBeInTheDocument();
+    expect(dialog.queryByText(/Ingen kan bruke MCP-serveren/)).not.toBeInTheDocument();
+    fireEvent.change(dialog.getByRole("textbox", { name: "Begrunnelse" }), {
+      target: { value: "Serveren er tatt ut av bruk." },
+    });
+    await act(async () => {
+      fireEvent.click(dialog.getByRole("button", { name: "Avpubliser" }));
+      const response = await requests.mock.results[0].value;
+      expect(response.status).toBe(200);
+    });
+    expect(requests).toHaveBeenCalledWith(revocation, expect.objectContaining({ method: "POST" }));
+    expect(JSON.parse(String(requests.mock.calls.find(([url]) => url === revocation)?.[1]?.body))).toEqual({
+      reason: "Serveren er tatt ut av bruk.",
+      block: false,
+    });
   });
 
   it("tells a revoked MCP server how to come back, not «Ingen»", async () => {
@@ -710,6 +796,74 @@ describe("/fleet", () => {
     expect(within(table).getAllByText("Uendret").length).toBeGreaterThan(0);
   });
 
+  it.each([
+    {
+      field: "Navn i registeret",
+      before: "no.nav.team-a/docs",
+      after: "no.nav.team-a/DOCS",
+      patch: { name: "no.nav.team-a/DOCS" },
+    },
+    { field: "Tagger", before: "docs", after: "docs, search", patch: { tags: ["docs", "search"] } },
+  ])(
+    "shows a change to $field in both the approval table and the version card",
+    async ({ field, before, after, patch }) => {
+      const registry = { name: "no.nav.team-a/docs", tags: ["docs"] };
+      const s = server();
+      const spec = { dataCategory: "Intern", registry };
+      stub({
+        [`${API}/namespaces/team-a/mcpservers/docs`]: {
+          ...s,
+          spec,
+          status: {
+            ...s.status,
+            route: undefined,
+            pending: { ...s.status.pending, spec: { ...spec, registry: { ...registry, ...patch } } },
+          },
+        },
+      });
+      render(await ServerPage(params("team-a", "docs")));
+      const table = within(screen.getByRole("table", { name: /versjonen som venter/ }));
+      const row = table.getByRole("rowheader", { name: field }).closest("tr")!;
+      expect(
+        within(row)
+          .getAllByRole("cell")
+          .map((cell) => cell.textContent)
+      ).toEqual([before, after]);
+      const card = screen.getByText(field, { selector: "dt" }).parentElement!;
+      expect(within(card).getByText(after)).toBeInTheDocument();
+    }
+  );
+
+  it("does not fetch apps on the edit page for a held registry-only draft", async () => {
+    const s = server();
+    const spec = { dataCategory: "Intern", registry: { name: "no.nav.team-a/docs", description: "Dokumenter." } };
+    stub({
+      [`${API}/namespaces/team-a/mcpservers/docs`]: {
+        ...s,
+        spec: { ...spec, upstream: { app: "docs", url: "http://docs" } },
+        status: { ...s.status, pending: { ...s.status.pending, spec } },
+      },
+    });
+    render(await EditServerPage(params("team-a", "docs")));
+    expect(screen.getByRole("textbox", { name: "Navn i registeret" })).toHaveValue(spec.registry.name);
+    expect(vi.mocked(fetch).mock.calls.map(([url]) => url)).not.toContain(`http://fc${API}/namespaces/team-a/apps`);
+  });
+
+  it("excludes a revoked registry-only version from the edit page's published baseline", async () => {
+    const s = server(true);
+    const spec = { dataCategory: "Intern", registry: { name: "no.nav.team-a/docs", description: "Dokumenter." } };
+    stub({
+      [`${API}/namespaces/team-a/mcpservers/docs`]: {
+        ...s,
+        spec,
+        status: { ...s.status, route: undefined, pending: undefined },
+      },
+    });
+    render(await EditServerPage(params("team-a", "docs")));
+    expect(screen.getByText("Ingen versjon er publisert ennå")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send til godkjenning" })).toBeEnabled();
+  });
+
   it("marks Katalog, not MCP-servere, on another team's server, and keeps the approval count on every page", async () => {
     nav.path = "/fleet/mcp-servere/team-b/saker";
     const { container } = render(await ServerPage(params("team-b", "saker")));
@@ -744,20 +898,55 @@ describe("/fleet", () => {
       ],
     },
   });
+  const serverPath = `${API}/namespaces/team-a/mcpservers/docs`;
 
-  it("lists published versions and offers «Bruk denne versjonen» only on older approved ones", async () => {
-    stub(versions());
+  it("lists every version newest first, with its status and only eligible rollback buttons", async () => {
+    const active = server();
+    stub({
+      [serverPath]: {
+        ...active,
+        status: { ...active.status, publishedGeneration: 5, pending: { ...active.status.pending, generation: 6 } },
+      },
+      [`${serverPath}/generations/4`]: {
+        spec: { allowedTools: ["importert_verktøy"] },
+        status: { submittedBy: { name: "seed" } },
+      },
+      [`${serverPath}/generations/3`]: { spec: {}, status: { submittedBy: { name: "A123456" } } },
+      [`${serverPath}/generations/2`]: { spec: {}, status: { approvedAt: T } },
+      [`${serverPath}/history`]: {
+        items: [
+          { at: T, actor: { name: "A1" }, action: "revoked", generation: 8 },
+          { at: T, actor: { name: "A1" }, action: "rolled_back", generation: 7 },
+          { at: T, actor: { name: "A1" }, action: "approved_published", generation: 5 },
+          { at: T, actor: { name: "A1" }, action: "approved_published", generation: 2 },
+          { at: T, actor: { name: "A1" }, action: "draft_submitted", generation: 3 },
+        ],
+      },
+    });
     render(await ServerPage(params("team-a", "docs")));
     const list = screen.getByRole("list", { name: "Versjoner" });
     const rows = within(list).getAllByRole("listitem");
-    expect(rows).toHaveLength(2);
-    expect(rows[0]).toHaveTextContent("Versjon 2");
-    expect(rows[0]).toHaveTextContent("I bruk");
-    expect(rows[0]).toHaveTextContent("Godkjent og publisert");
-    expect(within(rows[0]).queryByRole("button", { name: "Bruk denne versjonen" })).toBeNull();
-    expect(within(rows[1]).getByRole("button", { name: "Bruk denne versjonen" })).toBeInTheDocument();
-    cleanup();
-    // Never to a version that was unpublished, and never on a server that is not live.
+    expect(rows.map((row) => within(row).getByRole("heading").textContent)).toEqual([
+      "Versjon 8 Avpublisert",
+      "Versjon 7 Publisert tidligere",
+      "Versjon 6 Venter på godkjenning",
+      "Versjon 5 I bruk",
+      "Versjon 4 Fra importen",
+      "Versjon 3 Aldri publisert",
+      "Versjon 2 Publisert tidligere",
+      "Versjon 1 Ukjent status",
+    ]);
+    expect(rows[3]).toHaveTextContent("Godkjent og publisert");
+    expect(within(list).getAllByRole("button", { name: "Bruk denne versjonen" })).toEqual([
+      within(rows[6]).getByRole("button", { name: "Bruk denne versjonen" }),
+    ]);
+    const expandImport = within(rows[4]).getByRole("button", { expanded: false });
+    fireEvent.click(expandImport);
+    expect(expandImport).toHaveAttribute("aria-expanded", "true");
+    expect(within(rows[4]).getByText("importert_verktøy")).toBeVisible();
+  });
+
+  it("never offers rollback to a revoked version, on a revoked server or outside the owner team", async () => {
     stub(versions([{ at: T, actor: { name: "A1" }, action: "revoked", generation: 1 }]));
     render(await ServerPage(params("team-a", "docs")));
     expect(screen.queryByRole("button", { name: "Bruk denne versjonen" })).toBeNull();
@@ -766,29 +955,171 @@ describe("/fleet", () => {
     render(await ServerPage(params("team-a", "docs")));
     expect(screen.queryByRole("button", { name: "Bruk denne versjonen" })).toBeNull();
     cleanup();
-    // Only the owner team rolls back.
     stub({ ...versions(), [`${API}/whoami`]: { name: "B654321", teams: ["copilot"] } });
     render(await ServerPage(params("team-a", "docs")));
     expect(screen.queryByRole("button", { name: "Bruk denne versjonen" })).toBeNull();
   });
 
-  it("rolls back with the reason, from the published version to the chosen one", async () => {
-    stub(versions());
+  it("requests and lists the newest 50 generations plus the older published and pending versions", async () => {
+    stub(versions([{ at: T, actor: { name: "A1" }, action: "draft_submitted", generation: 55 }]));
+    render(await ServerPage(params("team-a", "docs")));
+    const newest = Array.from({ length: 50 }, (_, i) => 55 - i);
+    const requests = vi
+      .mocked(fetch)
+      .mock.calls.map(([url]) => String(url))
+      .filter((url) => url.includes("/generations/"));
+    expect(requests).toEqual([...newest, 2, 3].map((n) => `http://fc${serverPath}/generations/${n}`));
+    expect(
+      screen.getByText("Du kan lese innholdet i de 50 nyeste versjonene og i versjonen som er i bruk.")
+    ).toBeVisible();
+    const list = screen.getByRole("list", { name: "Versjoner" });
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows.map((row) => row.querySelector("h3")?.textContent)).toEqual(
+      Array.from({ length: 55 }, (_, i) => {
+        const n = 55 - i;
+        return `Versjon ${n} ${n === 3 ? "Venter på godkjenning" : n === 2 ? "I bruk" : n === 1 ? "Publisert tidligere" : "Ukjent status"}`;
+      })
+    );
+    fireEvent.click(within(rows[0]).getByRole("button", { expanded: false }));
+    expect(within(rows[0]).getByText("Vi fikk ikke hentet innholdet i denne versjonen.")).toBeVisible();
+    fireEvent.click(within(rows[54]).getByRole("button", { expanded: false }));
+    expect(within(rows[54]).getByText("Innholdet i eldre versjoner hentes ikke på denne siden.")).toBeVisible();
+    // An older published version is still listed; its rollback dialog says the difference cannot be shown.
+    expect(within(rows[54]).getByRole("button", { name: "Bruk denne versjonen" })).toBeVisible();
+  });
+
+  it("starts at metadata.generation when it is higher than the history and dedupes published and pending", async () => {
+    const active = server();
+    stub({ ...versions(), [serverPath]: { ...active, metadata: { ...active.metadata, generation: 5 } } });
+    render(await ServerPage(params("team-a", "docs")));
+    const requests = vi
+      .mocked(fetch)
+      .mock.calls.map(([url]) => String(url))
+      .filter((url) => url.includes("/generations/"));
+    expect(requests).toEqual([5, 4, 3, 2, 1].map((n) => `http://fc${serverPath}/generations/${n}`));
+    expect(screen.getByRole("heading", { name: "Versjon 5 Ukjent status" })).toBeVisible();
+    expect(screen.queryByText(/de 50 nyeste versjonene/)).not.toBeInTheDocument();
+  });
+
+  it("recognizes an approved snapshot as previously published with an empty history", async () => {
+    stub({
+      [`${serverPath}/history`]: { items: [] },
+      [`${serverPath}/generations/1`]: { spec: {}, status: { submittedBy: { name: "A1" }, approvedAt: T } },
+    });
+    render(await ServerPage(params("team-a", "docs")));
+    const row = screen.getByRole("heading", { name: "Versjon 1 Publisert tidligere" }).closest("li")!;
+    // The snapshot's approval only labels it: a revocation may have left the history, so no rollback button.
+    expect(within(row).queryByRole("button", { name: "Bruk denne versjonen" })).toBeNull();
+  });
+
+  it("shows an expired pending version as requiring resubmission", async () => {
+    const active = server();
+    stub({
+      [serverPath]: {
+        ...active,
+        status: { ...active.status, pending: { ...active.status.pending, expiresAt: "2000-01-01T00:00:00Z" } },
+      },
+    });
+    render(await ServerPage(params("team-a", "docs")));
+    expect(screen.getByRole("heading", { name: "Versjon 3 Utløpt, må sendes inn på nytt" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Versjon 3 Venter på godkjenning" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Versjon 3 er utløpt" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Godkjenn versjon/ })).toBeNull();
+    expect(screen.queryByText(/Neste steg/)).toBeNull();
+  });
+
+  it("shows effective risk changes in the rollback diff when allowed tools are unchanged", async () => {
+    const allowedTools = ["search", "constructor"];
+    stub({
+      ...versions(),
+      [serverPath]: { ...server(), spec: { allowedTools, defaultRisk: "read" } },
+      [`${serverPath}/generations/1`]: { spec: { allowedTools, toolRisk: { search: "propose" } }, status: {} },
+    });
+    render(await ServerPage(params("team-a", "docs")));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Bruk denne versjonen" })));
+    const dialog = within(screen.getByRole("dialog", { name: "Bruke versjon 1 igjen?" }));
+    const diff = within(dialog.getByRole("table", { name: /Forskjellen mellom versjonen/ }));
+    const row = diff.getByRole("rowheader", { name: "Risikonivå" }).closest("tr")!;
+    expect(
+      within(row)
+        .getAllByRole("cell")
+        .map((cell) => cell.textContent)
+    ).toEqual(["search (Leser), constructor (Leser)", "search (Foreslår), constructor (Utfører)"]);
+    const tools = diff.getByRole("rowheader", { name: "Verktøy" }).closest("tr")!;
+    expect(within(tools).queryByText(/^[+−]/)).not.toBeInTheDocument();
+  });
+
+  it("shows the rollback diff and submits only the identifiers, generations and reason", async () => {
+    stub({
+      ...versions(),
+      [serverPath]: {
+        ...server(),
+        spec: {
+          dataCategory: "Intern",
+          upstream: { app: "live-app", url: "https://live.example.com/mcp" },
+          allowedTools: ["nytt_verktøy"],
+          registry: {
+            name: "nav/docs",
+            version: "2.0.0",
+            remotes: [{ type: "streamable-http", url: "https://registry.example.com/mcp" }],
+          },
+        },
+      },
+      [`${serverPath}/generations/1`]: {
+        spec: {
+          dataCategory: "Fortrolig",
+          upstream: { app: "old-app", url: "https://old.example.com/mcp" },
+          allowedTools: ["gammelt_verktøy"],
+        },
+        status: {},
+      },
+    });
     render(await ServerPage(params("team-a", "docs")));
     const before = vi.mocked(fetch).mock.calls.length;
     fireEvent.click(screen.getByRole("button", { name: "Bruk denne versjonen" }));
     const dialog = screen.getByRole("dialog", { name: "Bruke versjon 1 igjen?" });
+    const diff = within(dialog).getByRole("table", { name: /Forskjellen mellom versjonen/ });
+    expect(within(diff).getByText("+ gammelt_verktøy")).toBeInTheDocument();
+    expect(within(diff).getByText("− nytt_verktøy")).toBeInTheDocument();
+    for (const [label, current, target] of [
+      ["Datakategori", "Interne data", "Fortrolige data"],
+      ["App", "live-app", "old-app"],
+      ["Adresse til appen", "https://live.example.com/mcp", "https://old.example.com/mcp"],
+      ["Registeroppføring", "nav/docs", "Fjernet"],
+      ["Versjon i registeret", "2.0.0", "Fjernet"],
+      ["Adresser i registeret", "streamable-http https://registry.example.com/mcp", "Fjernet"],
+    ]) {
+      const row = within(diff).getByRole("rowheader", { name: label }).closest("tr")!;
+      expect(
+        within(row)
+          .getAllByRole("cell")
+          .map((cell) => cell.textContent)
+      ).toEqual([current, target]);
+    }
     fireEvent.change(within(dialog).getByRole("textbox", { name: /Begrunnelse/ }), { target: { value: "feil i v2" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Bruk denne versjonen" }));
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Bruk denne versjonen" }));
+    });
     await vi.waitFor(() => expect(vi.mocked(fetch).mock.calls.length).toBe(before + 1));
     const sent = JSON.parse(String((vi.mocked(fetch).mock.calls.at(-1)![1] as RequestInit).body));
-    expect(sent).toMatchObject({
+    expect(sent).toEqual({
       action: "rollback",
+      namespace: "team-a",
       name: "docs",
       fromGeneration: "2",
       generation: "1",
       reason: "feil i v2",
     });
+  });
+
+  it.each([404, 503])("warns but allows rollback if the target generation returns %s", async (status) => {
+    stub(versions(), { [`${serverPath}/generations/1`]: status });
+    render(await ServerPage(params("team-a", "docs")));
+    fireEvent.click(screen.getByRole("button", { name: "Bruk denne versjonen" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Bruke versjon 1 igjen?" }));
+    expect(dialog.getByText("Vi kunne ikke vise forskjellen mellom versjonene.")).toBeVisible();
+    expect(dialog.queryByRole("table")).not.toBeInTheDocument();
+    expect(dialog.getByRole("button", { name: "Bruk denne versjonen" })).toBeEnabled();
   });
 
   it("renders without the badge when the badge call is slow, after the short timeout", async () => {
@@ -1010,7 +1341,7 @@ describe("ServerInbox avatars", () => {
     expect(screen.queryByRole("button", { name: "Godkjenn" })).toBeNull();
     expect(screen.getByText("Venter på:")).toBeInTheDocument();
   });
-  it("shows a person icon for someone else, since fleet-control only has the NAVident", () => {
+  it("shows a person icon for someone else when fleet-control has no name, only the NAVident", () => {
     const { container } = render(
       <ServerInbox servers={[by("F123456")]} me="Z990001" myName="Hans Kristian Flaatten" />
     );
@@ -1018,6 +1349,28 @@ describe("ServerInbox avatars", () => {
     const avatar = container.querySelector("[aria-hidden]")!;
     expect(avatar.querySelector("svg")).not.toBeNull();
     expect(avatar.textContent).toBe("");
+  });
+  it("shows someone else's name and initials when fleet-control has it, the NAVident otherwise", () => {
+    const s = by("F123456");
+    s.status.pending!.submittedBy = { name: "F123456", displayName: "Ola Testmann" };
+    const { container } = render(<ServerInbox servers={[s]} me="Z990001" />);
+    expect(screen.getByText(/^Sendt inn av Ola Testmann for \d+ dager siden$/)).toBeInTheDocument();
+    expect(container.textContent).not.toContain("F123456");
+    expect(container.querySelector("[aria-hidden]")!.textContent).toBe("OT");
+  });
+  it("shows the history actor's name, falling back to the NAVident", () => {
+    const at = new Date().toISOString();
+    render(
+      <Historikk
+        events={[
+          { at, action: "draft_submitted", actor: { kind: "User", name: "F123456", displayName: "Ola Testmann" } },
+          { at, action: "approved_published", actor: { kind: "User", name: "G654321" } },
+        ]}
+      />
+    );
+    expect(screen.getByText("Ola Testmann")).toBeInTheDocument();
+    expect(screen.queryByText("F123456")).toBeNull();
+    expect(screen.getByText("G654321")).toBeInTheDocument();
   });
   const initials = (myName?: string) =>
     render(<ServerInbox servers={[by("Z990001")]} me="Z990001" myName={myName} />).container.querySelector(
@@ -1050,4 +1403,171 @@ describe("ServerInbox avatars", () => {
     expect(screen.getByText("deg")).toBeInTheDocument();
     expect(screen.queryByText(/\(deg\)/)).toBeNull();
   });
+});
+
+describe("/fleet/admin", () => {
+  const page = async () => render(await (await import("./admin/page")).default());
+  const ours = () => {
+    const p = profile({ granted: false, contentHash: "c1" });
+    const r = { ...ref, namespace: "copilot", name: "tools" };
+    p.metadata = { namespace: "team-c", name: "helper" };
+    p.status.grants = p.status.grants.map((g) => ({ ...g, serverRef: r }));
+    return p;
+  };
+  const platformRoutes = (extra: Record<string, unknown> = {}) => ({
+    [`${API}/whoami`]: { name: "A123456", oid: "x", teams: ["copilot"] },
+    [`${API}/mcpservers?all=true`]: { items: [server()] },
+    [`${API}/agentprofiles?awaitingApprovalBy=me`]: {
+      items: [ours(), profile({ granted: false, contentHash: "c2" })],
+    },
+    ...extra,
+  });
+  const platform = (extra: Record<string, unknown> = {}) => stub(platformRoutes(extra));
+  const stubCluster = (
+    cluster: "prod-gcp" | "dev-gcp",
+    overrides: Record<string, unknown> = {},
+    status: Record<string, number> = {}
+  ) => {
+    vi.stubEnv("NAIS_CLUSTER_NAME", cluster);
+    vi.stubEnv("FLEET_CONTROL_URL", "http://fleet-control");
+    vi.stubEnv("NAIS_TOKEN_EXCHANGE_ENDPOINT", "http://texas/exchange");
+    const all = { ...routes, ...overrides };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url === "http://texas/exchange") return new Response(JSON.stringify({ access_token: "obo" }));
+        const path = url.replace("http://fleet-control", "");
+        if (status[path]) return new Response("{}", { status: status[path] });
+        return path in all ? new Response(JSON.stringify(all[path])) : new Response("{}", { status: 404 });
+      })
+    );
+  };
+  beforeEach(() => {
+    nav.path = "/fleet/admin";
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.mocked(fleetDevWhoami).mockClear();
+    vi.mocked(notFound).mockClear();
+    vi.mocked(redirect).mockClear();
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("FLEET_CONTROL_URL", "http://fc");
+    cookieJar.clear();
+    stub();
+  });
+
+  // A server component may hand a client component only serialisable props; a function crashes the page in prod.
+  it("passes no function props to client components", async () => {
+    platform();
+    const tree = await (await import("./admin/page")).default();
+    const fns: string[] = [];
+    const walk = (node: unknown): void => {
+      if (Array.isArray(node)) return node.forEach(walk);
+      if (!node || typeof node !== "object" || !("props" in node)) return;
+      const el = node as { type: unknown; props: Record<string, unknown> };
+      if (typeof el.type === "function" && el.type.name === "PendingInbox")
+        for (const [k, v] of Object.entries(el.props)) if (typeof v === "function") fns.push(k);
+      walk(el.props.children);
+    };
+    walk(tree);
+    expect(fns).toEqual([]);
+  });
+
+  it("is 404 for anyone outside team copilot, before any list is fetched", async () => {
+    await expect(page()).rejects.toThrow("NEXT_NOT_FOUND");
+    const urls = vi.mocked(fetch).mock.calls.map((c) => String(c[0]));
+    expect(urls.some((u) => u.includes(`${API}/mcpservers`) || u.includes("awaitingApprovalBy"))).toBe(false);
+  });
+
+  it("offers «Gi tilgang» only on team copilot's own MCP servers; others link to the profile", async () => {
+    platform();
+    await page();
+    expect(screen.getByRole("heading", { name: "Oversikt for team copilot", level: 1 })).toBeInTheDocument();
+    expect(screen.getByText(/1 MCP-server venter på godkjenning/)).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Gi tilgang til tools" }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Gi tilgang til docs" })).toBeNull();
+    expect(screen.getByRole("link", { name: "aksel/studio" })).toHaveAttribute("href", "/fleet/agenter/aksel/studio");
+  });
+
+  it("says nothing waits when nothing does", async () => {
+    platform({
+      [`${API}/mcpservers?all=true`]: { items: [] },
+      [`${API}/agentprofiles?awaitingApprovalBy=me`]: { items: [] },
+    });
+    await page();
+    expect(screen.getByText("Ingenting venter på team copilot nå.")).toBeInTheDocument();
+  });
+
+  it("shows a problem alert when fleet-control fails", async () => {
+    stub({}, { [`${API}/whoami`]: 503 });
+    await page();
+    expect(screen.getByRole("button", { name: "Prøv igjen" })).toBeInTheDocument();
+  });
+
+  it("links to the page from the side menu for team copilot only", async () => {
+    platform({ [`${API}/mcpservers`]: { items: [server()] } });
+    nav.path = "/fleet/godkjenning";
+    const { container } = render(await (await import("./godkjenning/page")).default(sp("copilot")));
+    const menu = within(container.querySelector('nav[aria-label="Fleet"]') as HTMLElement);
+    expect(menu.getAllByRole("link", { name: "Oversikt for team copilot" })[0]).toHaveAttribute("href", "/fleet/admin");
+    cleanup();
+    stub();
+    const other = render(await (await import("./godkjenning/page")).default(sp("team-a")));
+    const otherMenu = within(other.container.querySelector('nav[aria-label="Fleet"]') as HTMLElement);
+    expect(otherMenu.queryByRole("link", { name: "Oversikt for team copilot" })).toBeNull();
+  });
+
+  it("does not run the dev probe for non-members of team copilot", async () => {
+    // The admin lists succeed, so only the membership check can stop the page before the probe.
+    stubCluster("prod-gcp", {
+      ...platformRoutes(),
+      [`${API}/whoami`]: { name: "B123456", oid: "x", teams: ["team-a"] },
+    });
+    vi.stubEnv("FLEET_DEV_PROBE", "true");
+    await expect(page()).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(fleetDevWhoami).not.toHaveBeenCalled();
+  });
+
+  it("does not run the dev probe when whoami fails with 503", async () => {
+    stubCluster("prod-gcp", {}, { [`${API}/whoami`]: 503 });
+    vi.stubEnv("FLEET_DEV_PROBE", "true");
+    await page();
+    expect(screen.getByRole("button", { name: "Prøv igjen" })).toBeInTheDocument();
+    expect(fleetDevWhoami).not.toHaveBeenCalled();
+  });
+
+  it("shows the dev probe section when the probe succeeds for a team copilot member", async () => {
+    stubCluster("prod-gcp", platformRoutes());
+    vi.stubEnv("FLEET_DEV_PROBE", "true");
+    vi.mocked(fleetDevWhoami).mockResolvedValueOnce({ state: "ok", status: 200, ident: "A123456", teams: 2 });
+    await page();
+    expect(fleetDevWhoami).toHaveBeenCalledOnce();
+    expect(screen.getByRole("heading", { name: "Diagnose: dev-fleet-control" })).toBeInTheDocument();
+    expect(screen.getByText("Dev svarte 200. Identitet: A123456, 2 team.")).toBeInTheDocument();
+  });
+
+  it("shows the dev probe 401 status without navigating", async () => {
+    stubCluster("prod-gcp", platformRoutes());
+    vi.stubEnv("FLEET_DEV_PROBE", "true");
+    vi.mocked(fleetDevWhoami).mockResolvedValueOnce({ state: "unavailable", status: 401 });
+    await page();
+    expect(fleetDevWhoami).toHaveBeenCalledOnce();
+    expect(screen.getByRole("heading", { name: "Diagnose: dev-fleet-control" })).toBeInTheDocument();
+    expect(screen.getByText("Dev svarte ikke (401).")).toBeInTheDocument();
+    expect(redirect).not.toHaveBeenCalled();
+    expect(notFound).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["prod-gcp" as const, undefined],
+    ["dev-gcp" as const, "true"],
+  ])(
+    "hides the dev probe section and skips the probe when cluster=%s and FLEET_DEV_PROBE=%j",
+    async (cluster, flag) => {
+      stubCluster(cluster, platformRoutes());
+      vi.stubEnv("FLEET_DEV_PROBE", flag);
+      await page();
+      expect(screen.queryByRole("heading", { name: "Diagnose: dev-fleet-control" })).toBeNull();
+      expect(fleetDevWhoami).not.toHaveBeenCalled();
+    }
+  );
 });

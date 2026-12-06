@@ -4,10 +4,103 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 )
+
+const wantFeedbackLine = "Gi tilbakemelding på nav-pilot: https://ki-utvikling.nav.no/nav-pilot\n"
+
+func TestNewsFeedbackNotice(t *testing.T) {
+	for _, tt := range []struct {
+		name                string
+		pipe                string
+		ci                  string
+		forceNonInteractive bool
+		mute                bool
+		json                bool
+	}{
+		{name: "once per version"},
+		{name: "stdin is not a terminal", pipe: "stdin"},
+		{name: "stdout is piped", pipe: "stdout"},
+		{name: "stderr is piped", pipe: "stderr"},
+		{name: "CI with a terminal", ci: "CI"},
+		{name: "GitHub Actions with a terminal", ci: "GITHUB_ACTIONS"},
+		{name: "forced non-interactive with a terminal", forceNonInteractive: true},
+		{name: "news disabled", mute: true},
+		{name: "JSON output", json: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			config := isolatedConfig(t)
+			t.Setenv("CI", "")
+			t.Setenv("GITHUB_ACTIONS", "")
+			t.Setenv("DO_NOT_TRACK", "")
+			t.Setenv("NAV_PILOT_TELEMETRY_ENABLED", "true")
+			if tt.ci != "" {
+				t.Setenv(tt.ci, "true")
+			}
+			if tt.mute {
+				if err := os.WriteFile(config, []byte("news = false\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			version, terminal, forced := Version, isTerminal, forceNonInteractive
+			t.Cleanup(func() { Version, isTerminal, forceNonInteractive = version, terminal, forced })
+			forceNonInteractive = tt.forceNonInteractive
+			isTerminal = func(f *os.File) bool {
+				return !(tt.pipe == "stdin" && f == os.Stdin ||
+					tt.pipe == "stdout" && f == os.Stdout ||
+					tt.pipe == "stderr" && f == os.Stderr)
+			}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				fmt.Fprint(w, `{"items":[{"title":"Ny sak","date":"2026-12-05","url":"https://ki-utvikling.nav.no/nyheter/ny"}]}`)
+			}))
+			t.Cleanup(srv.Close)
+			t.Setenv("NAV_PILOT_NEWS_URL", srv.URL)
+
+			check := func(version, want string) {
+				t.Helper()
+				Version = version
+				var err error
+				got := captureStderrFor(t, func() {
+					captureStdoutFor(t, func() { err = cmdNews(tt.json) })
+				})
+				if err != nil || got != want {
+					t.Fatalf("cmdNews() error = %v, stderr = %q, want %q", err, got, want)
+				}
+			}
+			if tt.pipe != "" || tt.ci != "" || tt.forceNonInteractive || tt.mute || tt.json {
+				check("v1", "")
+				return
+			}
+			check("v1", wantFeedbackLine)
+			check("v1", "")
+			check("v2", wantFeedbackLine)
+			check("v1", "")
+		})
+	}
+}
+
+func TestShowNewsPrintsFeedbackAfterArticle(t *testing.T) {
+	isolatedConfig(t)
+	t.Setenv("CI", "")
+	t.Setenv("GITHUB_ACTIONS", "")
+	t.Setenv("DO_NOT_TRACK", "")
+	t.Setenv("NAV_PILOT_TELEMETRY_ENABLED", "true")
+	terminal, forced, prompted := isTerminal, forceNonInteractive, sessionPrompted
+	t.Cleanup(func() { isTerminal, forceNonInteractive, sessionPrompted = terminal, forced, prompted })
+	isTerminal = func(*os.File) bool { return true }
+	forceNonInteractive, sessionPrompted = false, false
+
+	article := newsItem{Title: "Ny sak", Date: time.Now().Format(time.DateOnly), URL: "https://ki-utvikling.nav.no/nyheter/ny", CLI: true}
+	writeNewsState(newsState{Items: []newsItem{article}})
+	got := captureStderrFor(t, func() { showNews("copilot") })
+	if want := "Nytt fra ki-utvikling: " + article.Title + " " + article.URL + "\n" + wantFeedbackLine; !strings.HasSuffix(got, want) {
+		t.Fatalf("showNews() stderr = %q, want suffix %q", got, want)
+	}
+}
 
 func TestNewsCleanDropsWhatIsUnsafeToPrint(t *testing.T) {
 	got := cleanNews([]newsItem{

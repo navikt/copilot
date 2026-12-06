@@ -3,7 +3,7 @@
 nav-pilot er et CLI-verktøy og en KI-agent for Nav-utvikling med GitHub Copilot, opencode og pi (eksperimentell).
 
 📖 **Online docs (primær):** https://ki-utvikling.nav.no/nav-pilot  
-📝 **Endringslogg:** [docs/nav-pilot-changelog.md](nav-pilot-changelog.md)
+📝 **Endringslogg:** [CLI](nav-pilot-changelog/cli.md) og [agenter og skills](nav-pilot-changelog/agenter-og-skills.md)
 
 ## Kom i gang
 
@@ -69,7 +69,8 @@ Har du ingen av klientene, tilbyr nav-pilot å installere opencode 2: med Homebr
 bytter senere. Har du verken Homebrew eller Node.js, installerer nav-pilot ingenting, men sier
 hva du må installere først og hvilken kommando du kjører etterpå. Mangler Copilot CLI også, viser
 den installasjonskommandoen for begge. opencode 2 krever cplt 2026.10.22-172931 eller nyere.
-Bruker du opencode 1, varsler nav-pilot om at støtten slutter etter 19. november 2026.
+opencode 1 er ikke lenger støttet: nav-pilot starter den ikke, men viser
+kommandoen som oppgraderer til opencode 2.
 Se [Klienter](#klienter).
 
 En ny installasjon havner i `~/.copilot` med hele pakka. Repoet brukes bare når det har
@@ -295,7 +296,7 @@ nav-pilot noterer i `~/.nav-pilot/` hvilken server som kjører, og den mappa nå
 i sandkassen. Derfor slår nav-pilot opp serveren ved oppstart og gir hooken adressen og
 modellen i miljøvariabelen `NAV_PILOT_ACTION_CHECK_SERVER`. cplt slipper gjennom variabelen
 og porten til serveren, ikke mer. Starter du serveren etter nav-pilot, hopper sjekken over
-til neste gang du starter nav-pilot.
+til neste gang du starter nav-pilot. Mangler serveren ved oppstart, sier nav-pilot fra én gang.
 
 I sandkassen til cplt får hookene verken lese eller skrive `~/.nav-pilot/`. Der bruker de
 innstillingene nav-pilot skrev inn i hook-kommandoen ved siste oppstart. En endring med
@@ -320,7 +321,7 @@ med feil type, for eksempel `guards = "false"` med anførselstegn, blir hoppet
 over, så standardverdien gjelder, og hooken sier fra om det på stderr.
 `nav-pilot doctor` sier fra om fila, og `nav-pilot` starter ikke før den er rettet. Hookene kjører også i en
 OpenCode-sesjon som nav-pilot starter, via hook-broen ([opencode-hooks.md](../cli/nav-pilot/docs/opencode-hooks.md)).
-Der holder nav-pilot resultatet tilbake hvis maskeringen feiler. Starter du `opencode` selv, eller med `--pure`, kjører de ikke.
+Der holder nav-pilot resultatet tilbake hvis maskeringen feiler. Starter du `opencode` selv, kjører de ikke.
 
 ### Hub-repo
 
@@ -686,15 +687,19 @@ nav-pilot validate --source navikt/<repo>   # sjekk en pakke mot kontrakten
 **[Lag din egen agentpakke →](README.agentpakke.md)** med manifestreferanse,
 kompatibilitetsregler og CI-validering.
 
-## Telemetry (pilot, default on)
+## Telemetri
 
-nav-pilot sender OTel-metrikker som standard i pilot. Standard endpoint er
-`https://collector-internet.nav.cloud.nais.io/v1/metrics`, og du kan overstyre den med
-`NAV_PILOT_TELEMETRY_ENDPOINT`. `NAV_PILOT_TELEMETRY_ENABLED=0` (eller `off`) eller
-`DO_NOT_TRACK=1` slår av telemetry. Første gang nav-pilot kjører i en terminal med telemetry
-på, sier den det på én linje på stderr, én gang per maskin.
+Release-bygg sender OTel-metrikker som standard. Utviklingsbygg sender bare hvis du setter
+`NAV_PILOT_TELEMETRY_DEV=1` for feilsøking. Da bruker de samme produksjonsendepunkt som
+release-bygg, `https://collector-internet.nav.cloud.nais.io/v1/metrics`, med mindre du
+overstyrer det med `NAV_PILOT_TELEMETRY_ENDPOINT`.
 
-Når nav-pilot starter `cplt`/`copilot`, setter den `OTEL_EXPORTER_OTLP_ENDPOINT` for Copilot
+Slå av telemetrien med `NAV_PILOT_TELEMETRY_ENABLED=0` (eller `off`) eller `DO_NOT_TRACK=1`.
+Begge valgene gjelder også når telemetri er slått på for et utviklingsbygg. Første gang
+nav-pilot kjører i en terminal med telemetri på, sier den fra på stderr, én gang per maskin.
+Tester og benchmark-kjøringer sender ingenting til Nav.
+
+Når telemetri er på og nav-pilot starter `cplt`/`copilot`, setter den `OTEL_EXPORTER_OTLP_ENDPOINT` for Copilot
 CLI til samme collector-base (`https://collector-internet.nav.cloud.nais.io`, uten
 `/v1/metrics`), slik at Copilot kan sende både metrics og traces. Overstyr med
 `NAV_PILOT_COPILOT_OTEL_ENDPOINT`. Den har forrang over generell
@@ -757,7 +762,7 @@ Nøklene, med flagget som overstyrer dem for én kjøring. Tabellen lages fra ko
 | `source` | --source | owner/name eller en absolutt sti (standard: navikt/copilot) | Hvor agentpakka hentes fra: et GitHub-repo eller en lokal checkout. Settes av install --source --save-source; nav-pilot config unset source går tilbake til standarden. |
 | `model` | --model | modell-id, f.eks. claude-opus-4.8 | Modell å bruke. En Copilot-id som claude-opus-4.8 virker for copilot og opencode; opencode tar også provider/model. nav-pilot config explain model lister id-ene. |
 | `mode` | --mode | default · plan · autopilot (standard: default) | Modus for Copilot-agenten. plan tilsvarer opencode --agent plan; autopilot er bare Copilot. |
-| `reasoning_effort` | --effort | none · low · medium · high · xhigh · max | Resonneringsinnsats. Copilot: --effort. OpenCode-TUI: ignoreres; velg variant der. opencode run: v1 --variant, v2 --model provider/model#variant. V2 krever en avklart modell; ellers utelates innsatsnivået med en advarsel. |
+| `reasoning_effort` | --effort | none · low · medium · high · xhigh · max | Resonneringsinnsats. Copilot bruker --effort. I OpenCode-TUI-en velger du variant selv. Ved opencode run bruker nav-pilot --model provider/model#variant. Hvis nav-pilot ikke finner en modell, advarer den og utelater innsatsnivået. |
 | `context_tier` | --context | default · long_context | Kontekstnivå. Bare Copilot, og nav-pilot advarer om feltet er satt for opencode. |
 | `allow_all_tools` | --allow-all-tools / --no-allow-all-tools | true · false (standard: false) | La agenten kjøre uten å spørre også med autonomy = conservative (Copilot: --allow-all-tools, OpenCode: --auto). |
 | `ask_user` | --ask-user / --no-ask-user | true · false (standard: true) | La agenten stoppe og spørre deg. Bare Copilot, og nav-pilot advarer om feltet er satt for opencode. |
@@ -857,10 +862,10 @@ Veiviseren (`nav-pilot config setup`) viser en modellvelger tilpasset valgt klie
 `context_tier`, `ask_user = false`) gir en ⚠-advarsel ved oppstart.
 
 `reasoning_effort` brukes ikke i OpenCode-TUI-en. nav-pilot advarer ved oppstart;
-velg variant i TUI-en i stedet. Ved `opencode run` får v1 `--variant <nivå>`, mens
-v2 får `--model provider/model#variant`. V2 krever at nav-pilot har en avklart
-modell; ellers utelates innsatsnivået med en advarsel. Dette gjelder både med og
-uten en ferdigbygd agentpakke-payload.
+velg variant i TUI-en i stedet. Ved `opencode run` bruker nav-pilot
+`--model provider/model#variant`. Hvis nav-pilot ikke finner en modell, advarer den
+og utelater innsatsnivået. Dette gjelder både med og uten en ferdigbygd
+agentpakke-payload.
 
 ## Ytelse
 
@@ -897,10 +902,10 @@ En oppstart som ikke trenger noe fra deg, skriver ingenting. Det som er nytt, si
 klient, agent og modell.
 
 Testen `TestLaunchBudget` (`cli/nav-pilot/e2e/budget_test.go`) passer på målene i CI. Den
-starter nav-pilot med falske klienter, med telemetrien på og et nett som tar imot forbindelser
-uten å svare. Den feiler når medianen av seks kjøringer er mer enn tre ganger målet. Så mye
-tregere blir det bare når noe venter på nettet. Hver kjøring gjøres tre ganger: med
-versjonssjekken ugjort, og med den gjort både med og uten telemetri. Verken en ugjort
+starter nav-pilot med falske klienter og et lokalt endepunkt som tar imot forbindelser uten
+å svare. Ingen målinger sendes til Nav. Testen feiler når medianen av seks kjøringer er mer
+enn tre ganger målet. Så mye tregere blir det bare når noe venter på nettet. Hver kjøring gjøres
+tre ganger: med versjonssjekken ugjort, og med den gjort både med og uten telemetri. Verken en ugjort
 versjonssjekk eller telemetrien får gjøre kjøringen mer enn 40 ms tregere.
 
 For å måle oppstartstid før og etter en endring og sjekke at nav-pilot ikke starter ekstra

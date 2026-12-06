@@ -391,12 +391,13 @@ Flags:
   --tmux                  One compact line, for a tmux status bar
 `,
 	"budget": `Usage: nav-pilot budget [--open]
+       nav-pilot budget log
 
-Show the link to your Copilot budget page, where you see your budget and
-consumption this month and can ask for more.
+Vis budsjett, forbruk og påfyll igjen denne måneden. Med log ser du
+årets påfyll uten fritekst, etter lokal tid. Logg inn med nav-pilot auth login.
 
-Flags:
-  --open                  Open the page in your browser
+Flagg:
+  --open                  Åpne budsjettsiden i nettleseren
 `,
 	"version": `Usage: nav-pilot version [--json]
 

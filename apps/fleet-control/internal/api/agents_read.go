@@ -46,7 +46,7 @@ type profileGen struct {
 	ClientID              string
 	SubName               string
 	SubKind               string
-	SubOid                *string
+	SubOid, SubDisplay    *string
 	ApprovedAt, ExpiresAt *time.Time
 	VerifiedAt, RevokedAt *time.Time
 	CreatedAt             time.Time
@@ -57,12 +57,15 @@ type profileGen struct {
 
 type grantRow struct {
 	By        string
+	Display   *string
 	Kind      string
 	At        time.Time
 	RevokedAt *time.Time
 }
 
-func (g profileGen) submitter() *Actor { return &Actor{Kind: g.SubKind, Name: g.SubName} }
+func (g profileGen) submitter() *Actor {
+	return &Actor{Kind: g.SubKind, Name: g.SubName, DisplayName: deref(g.SubDisplay)}
+}
 
 func (g profileGen) pendingExpiresAt() time.Time { return g.CreatedAt.Add(pendingValidity) }
 
@@ -70,9 +73,10 @@ func loadProfileGen(ctx context.Context, q store.Querier, ns, name string, gen i
 	var g profileGen
 	var spec, hashes string
 	err := q.QueryRow(ctx, `SELECT generation, spec::text, spec_hash, entra_client_id::text, submitted_by, submitted_by_kind, submitted_by_oid::text,
-		approved_at, expires_at, identity_verified_at, revoked_at, blocked, grant_hashes::text, created_at
+		approved_at, expires_at, identity_verified_at, revoked_at, blocked, grant_hashes::text, created_at,
+		(SELECT n.name FROM person_names n WHERE n.ident = submitted_by)
 		FROM agent_profile_generations WHERE namespace = $1 AND name = $2 AND generation = $3`, ns, name, gen).
-		Scan(&g.Gen, &spec, &g.Hash, &g.ClientID, &g.SubName, &g.SubKind, &g.SubOid, &g.ApprovedAt, &g.ExpiresAt, &g.VerifiedAt, &g.RevokedAt, &g.Blocked, &hashes, &g.CreatedAt)
+		Scan(&g.Gen, &spec, &g.Hash, &g.ClientID, &g.SubName, &g.SubKind, &g.SubOid, &g.ApprovedAt, &g.ExpiresAt, &g.VerifiedAt, &g.RevokedAt, &g.Blocked, &hashes, &g.CreatedAt, &g.SubDisplay)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return g, errV1NotFound
 	}
@@ -85,7 +89,7 @@ func loadProfileGen(ctx context.Context, q store.Querier, ns, name string, gen i
 	if err = json.Unmarshal([]byte(hashes), &g.GrantHashes); err != nil {
 		return g, err
 	}
-	rows, err := q.Query(ctx, `SELECT server, granted_by, granted_by_kind, granted_at, revoked_at FROM agent_profile_grants
+	rows, err := q.Query(ctx, `SELECT server, granted_by, (SELECT n.name FROM person_names n WHERE n.ident = granted_by), granted_by_kind, granted_at, revoked_at FROM agent_profile_grants
 		WHERE namespace = $1 AND name = $2 AND generation = $3`, ns, name, gen)
 	if err != nil {
 		return g, err
@@ -94,7 +98,7 @@ func loadProfileGen(ctx context.Context, q store.Querier, ns, name string, gen i
 	_, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (struct{}, error) {
 		var key string
 		var gr grantRow
-		scanErr := row.Scan(&key, &gr.By, &gr.Kind, &gr.At, &gr.RevokedAt)
+		scanErr := row.Scan(&key, &gr.By, &gr.Display, &gr.Kind, &gr.At, &gr.RevokedAt)
 		g.grants[key] = gr
 		return struct{}{}, scanErr
 	})
@@ -114,7 +118,7 @@ func (d *DB) grantStatus(ctx context.Context, g profileGen) ([]GrantStatus, erro
 		row, granted := g.grants[key]
 		if granted {
 			at := row.At.UTC()
-			st.Granted, st.GrantedBy, st.GrantedAt = row.RevokedAt == nil, &Actor{Kind: row.Kind, Name: row.By}, &at
+			st.Granted, st.GrantedBy, st.GrantedAt = row.RevokedAt == nil, &Actor{Kind: row.Kind, Name: row.By, DisplayName: deref(row.Display)}, &at
 			if row.RevokedAt != nil {
 				st.Reason = "AccessRevoked"
 			}

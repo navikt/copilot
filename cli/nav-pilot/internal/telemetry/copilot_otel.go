@@ -1,6 +1,10 @@
 package telemetry
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/navikt/copilot/cli/nav-pilot/internal/local"
+)
 
 const copilotOTelEndpointOverride = "NAV_PILOT_COPILOT_OTEL_ENDPOINT"
 
@@ -17,10 +21,13 @@ const copilotOTelEndpointOverride = "NAV_PILOT_COPILOT_OTEL_ENDPOINT"
 //
 // An explicit endpoint override does not survive the opt-out. Someone who sets
 // both has said "do not track" second, and that is the one to honour.
-func clientTelemetryOptedOut() bool { return !TelemetryEnabled() }
+func clientTelemetryOptedOut(version string) bool { return !BuildTelemetryEnabled(version) }
 
 func ApplyCopilotOTelEnv(env []string, cliVersion string) ([]string, bool) {
-	if clientTelemetryOptedOut() {
+	if local.BenchmarkRun() {
+		return SetEnvValue(env, "COPILOT_OTEL_ENABLED", "false")
+	}
+	if clientTelemetryOptedOut(cliVersion) {
 		return env, false
 	}
 	changed := false
@@ -57,7 +64,7 @@ func ApplyCopilotOTelEnv(env []string, cliVersion string) ([]string, bool) {
 // ApplyOpenCodeOTelEnv injects OTel env vars for opencode, reusing the same
 // approach as ApplyCopilotOTelEnv. Also sets OPENCODE_CLIENT=nav-pilot.
 func ApplyOpenCodeOTelEnv(env []string, cliVersion string) ([]string, bool) {
-	if clientTelemetryOptedOut() {
+	if clientTelemetryOptedOut(cliVersion) {
 		return env, false
 	}
 	changed := false
@@ -72,10 +79,8 @@ func ApplyOpenCodeOTelEnv(env []string, cliVersion string) ([]string, bool) {
 
 	// The Nav collector takes metrics, traces and logs. opencode sends traces
 	// and logs but no metrics; its logs are dropped by the collector
-	// (filter/drop_opencode_logs in nais/helm-charts). opencode 1.18 ignores
-	// this variable and sends logs anyway; it stays for a release that honours
-	// it. Token and tool usage reach Mimir through nav-pilot instead: see
-	// readOpenCodeUsage.
+	// (filter/drop_opencode_logs in nais/helm-charts). Token and tool usage
+	// reach Mimir through nav-pilot instead: see readOpenCodeUsage.
 	env, updated = SetEnvIfAbsent(env, "OTEL_LOGS_EXPORTER", "none")
 	changed = changed || updated
 

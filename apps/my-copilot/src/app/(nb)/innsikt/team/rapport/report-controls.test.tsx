@@ -49,8 +49,8 @@ vi.mock("@/lib/cached-bigquery", () => ({
   })),
 }));
 
-vi.mock("@/lib/rapport-load", () => ({
-  parseRapportYear: (y?: string) => Number(y ?? 2026),
+vi.mock("@/lib/rapport-load", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/rapport-load")>()),
   loadRapport: vi.fn(async () => ({
     schema: "copilot-rapport",
     version: 1,
@@ -105,6 +105,7 @@ import { DocumentTitle } from "@/components/report-controls";
 import TeamReportPage from "./page";
 import RapportPage from "@/app/(nb)/admin/kostnad/rapport/page";
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
 describe("DocumentTitle", () => {
   it("sets the title used as the PDF file name and restores it on unmount", () => {
     document.title = "Kostnadsrapport for team";

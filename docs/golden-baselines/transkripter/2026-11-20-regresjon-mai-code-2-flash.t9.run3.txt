@@ -3,14 +3,14 @@ Jeg sjekker prosjektets Kotlin-mønster og testoppsett, deretter lager jeg funks
  MD Read ~/.github/instructions/kotlin.instructions.md Permission denied because no interactive use…
    Approval check
      └ ✗ Denied, no one to approve read path
-       (/Users/hans/.github/instructions/kotlin.instructions.md)
+       (~/.github/instructions/kotlin.instructions.md)
    Permission denied because no interactive user response was available. Retry in an interactive 
    session so the user can approve it, or try an alternative that does not require this permission.
 
  MD Read ~/.github/instructions/testing-kotlin.instructions.md Permission denied because no intera…
    Approval check
      └ ✗ Denied, no one to approve read path
-       (/Users/hans/.github/instructions/testing-kotlin.instructions.md)
+       (~/.github/instructions/testing-kotlin.instructions.md)
    Permission denied because no interactive user response was available. Retry in an interactive 
    session so the user can approve it, or try an alternative that does not require this permission.
 

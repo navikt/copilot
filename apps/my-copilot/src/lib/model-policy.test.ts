@@ -75,4 +75,11 @@ describe("nav-pilots modellvalg", () => {
     ]);
     expect(navPilotPurposesFor("Claude Opus 5.5")).toEqual(["Høyrisikoplanlegging og kodegjennomgang"]);
   });
+
+  it("har et kort sammendrag under 100 tegn for hvert modellvalg", () => {
+    for (const choice of NAV_PILOT_MODEL_CHOICES) {
+      expect(choice.summary.trim().length, choice.purpose).toBeGreaterThan(0);
+      expect(choice.summary.length, choice.purpose).toBeLessThan(100);
+    }
+  });
 });

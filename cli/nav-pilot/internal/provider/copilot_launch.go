@@ -163,10 +163,11 @@ func copilotSessionModel(model string) string {
 
 // CopilotModelID is the id the Copilot CLI gets for a configured model: the
 // opencode-style "github-copilot/<id>" loses its prefix, which Copilot does
-// not know. dropped says the prefix was removed. Any other value is returned
-// as it is.
+// not know. dropped says the prefix was removed. Retired Copilot ids resolve
+// to their replacements.
 func CopilotModelID(model string) (id string, dropped bool) {
-	if rest, ok := strings.CutPrefix(model, "github-copilot/"); ok && rest != "" {
+	model = domain.ReplaceRetiredCopilotModel(model)
+	if rest, ok := strings.CutPrefix(model, domain.OpenCodeProviderPrefix); ok && rest != "" {
 		return rest, true
 	}
 	return model, false
@@ -334,15 +335,15 @@ func LaunchCopilotResolved(resolved domain.ResolvedConfig) error {
 
 	cliPath, cliName := FindCopilotCLI()
 	if cliPath == "" {
-		telemetryRecorder.RecordLaunchError("copilot", "client_not_found")
+		telemetryRecorder.RecordLaunchError("copilot", "client_not_found", "na")
 		return fmt.Errorf("the Copilot CLI (copilot) is not on PATH. Install it: %s", domain.Bold(CopilotInstallCommand))
 	}
 	if cliName != "cplt" {
-		telemetryRecorder.RecordLaunchError("copilot", "client_not_found")
+		telemetryRecorder.RecordLaunchError("copilot", "client_not_found", "na")
 		return ErrCpltMissing("Copilot")
 	}
 	if !CopilotBesideCplt(cliPath) {
-		telemetryRecorder.RecordLaunchError("copilot", "client_not_found")
+		telemetryRecorder.RecordLaunchError("copilot", "client_not_found", "na")
 		return errors.New(CopilotMissingBehindCplt())
 	}
 	PrintAutonomyNotice(resolved)
@@ -646,7 +647,7 @@ func PrintModelAvailabilityHint(model string) {
 	if !IsTerminal(os.Stdin) {
 		return
 	}
-	if model == "" || model == "auto" {
+	if model == "" || model == "auto" || domain.ReplaceRetiredCopilotModel(model) != model {
 		return
 	}
 	// github-copilot/<id> is covered by the session-model line, which says the

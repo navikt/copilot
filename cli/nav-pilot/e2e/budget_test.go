@@ -98,9 +98,9 @@ func runBudgetClient() {
 	if slices.Contains(os.Args[1:], "--version") {
 		switch name {
 		case "cplt":
-			fmt.Println("cplt 2026.09.24-192459-38642b4")
+			fmt.Println("cplt 2026.10.22-172931-b37a8ab")
 		case "opencode":
-			fmt.Println("1.18.25")
+			fmt.Println("opencode v2.1.3")
 		default:
 			fmt.Println("GitHub Copilot CLI 1.0.40")
 		}
@@ -213,6 +213,7 @@ func TestLaunchBudget(t *testing.T) {
 		// Telemetry on, as for a user, with its collector in the blackhole.
 		"NAV_PILOT_TELEMETRY_ENABLED=true", "DO_NOT_TRACK=",
 		"NAV_PILOT_TELEMETRY_ENDPOINT=http://"+hole+"/v1/metrics",
+		"NAV_PILOT_COPILOT_OTEL_ENDPOINT=http://"+hole,
 		// A release build's version, so the daily release check runs too.
 		"NAV_PILOT_E2E_VERSION=2026.09.01-120000-aaaaaaa",
 		"HTTP_PROXY=http://"+hole, "HTTPS_PROXY=http://"+hole,

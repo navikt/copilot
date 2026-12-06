@@ -15,6 +15,9 @@ import {
   Table,
   VStack,
 } from "@navikt/ds-react";
+import { StatCard, StatCardValue, StatStrip } from "@/components/admin/stat-strip";
+import { InsightSection } from "@/components/insight-page";
+import { ScrollRegion } from "@/components/scroll-region";
 import { formatNumber, formatShare } from "@/lib/format";
 import type { CodedField, CodingField, CodingText, FreetextCode, SurveyCoding } from "@/lib/survey";
 
@@ -144,7 +147,7 @@ function NextText({ coding }: { coding: SurveyCoding }) {
   const [failed, setFailed] = useState(false);
   const [model, setModel] = useState<FreetextCode[] | null | undefined>(undefined);
   const next = coding.next;
-  if (!next) return <BodyShort>Du har kodet alle tekstene.</BodyShort>;
+  if (!next) return <BodyShort>Ingen fritekstsvar venter på koding.</BodyShort>;
   const field = fieldOf(coding, next.field);
 
   const save = (codes: FreetextCode[]) =>
@@ -272,37 +275,39 @@ function Results({ field }: { field: CodedField }) {
       <BodyShort size="small">
         {formatNumber(field.coded)} av {formatNumber(field.written)} som skrev, er ferdig kodet.
       </BodyShort>
-      <Table size="small">
-        <Table.Header>
-          <Table.Row>
-            <Table.HeaderCell scope="col">Kategori</Table.HeaderCell>
-            <Table.HeaderCell scope="col" align="right">
-              Antall
-            </Table.HeaderCell>
-            <Table.HeaderCell scope="col" align="right">
-              Ønske
-            </Table.HeaderCell>
-            <Table.HeaderCell scope="col" align="right">
-              Kappa
-            </Table.HeaderCell>
-            <Table.HeaderCell scope="col">Publisering</Table.HeaderCell>
-          </Table.Row>
-        </Table.Header>
-        <Table.Body>
-          {(field.categories ?? []).map((c) => (
-            <Table.Row key={c.id}>
-              <Table.DataCell>{c.name}</Table.DataCell>
-              <Table.DataCell align="right">{formatNumber(c.count ?? 0)}</Table.DataCell>
-              <Table.DataCell align="right">{formatNumber(c.onske ?? 0)}</Table.DataCell>
-              <Table.DataCell align="right">{kappaText(c.kappa)}</Table.DataCell>
-              <Table.DataCell>
-                {statusText[c.status]}
-                {c.merged_into ? ` (${c.merged_into})` : ""}
-              </Table.DataCell>
+      <ScrollRegion label={`Tabell: koding av «${field.question}»`}>
+        <Table size="small">
+          <Table.Header>
+            <Table.Row>
+              <Table.HeaderCell scope="col">Kategori</Table.HeaderCell>
+              <Table.HeaderCell scope="col" align="right">
+                Antall
+              </Table.HeaderCell>
+              <Table.HeaderCell scope="col" align="right">
+                Ønske
+              </Table.HeaderCell>
+              <Table.HeaderCell scope="col" align="right">
+                Kappa
+              </Table.HeaderCell>
+              <Table.HeaderCell scope="col">Publisering</Table.HeaderCell>
             </Table.Row>
-          ))}
-        </Table.Body>
-      </Table>
+          </Table.Header>
+          <Table.Body>
+            {(field.categories ?? []).map((c) => (
+              <Table.Row key={c.id}>
+                <Table.DataCell>{c.name}</Table.DataCell>
+                <Table.DataCell align="right">{formatNumber(c.count ?? 0)}</Table.DataCell>
+                <Table.DataCell align="right">{formatNumber(c.onske ?? 0)}</Table.DataCell>
+                <Table.DataCell align="right">{kappaText(c.kappa)}</Table.DataCell>
+                <Table.DataCell>
+                  {statusText[c.status]}
+                  {c.merged_into ? ` (${c.merged_into})` : ""}
+                </Table.DataCell>
+              </Table.Row>
+            ))}
+          </Table.Body>
+        </Table>
+      </ScrollRegion>
       {field.published ? (
         <BodyShort size="small">
           Publiseres:{" "}
@@ -323,11 +328,8 @@ export function CodingPanel({ coding }: { coding: SurveyCoding }) {
   const open = coding.progress.reduce((n, p) => n + p.disagreements, 0);
   return (
     <VStack gap="space-32">
-      <section>
-        <VStack gap="space-12">
-          <Heading level="2" size="small">
-            Fremdrift (kodebok versjon {coding.codebook.version})
-          </Heading>
+      <InsightSection id="fremdrift" title={`Fremdrift (kodebok versjon ${coding.codebook.version})`}>
+        <ScrollRegion label="Tabell: fremdrift per felt">
           <Table size="small">
             <Table.Header>
               <Table.Row>
@@ -362,50 +364,31 @@ export function CodingPanel({ coding }: { coding: SurveyCoding }) {
               ))}
             </Table.Body>
           </Table>
-        </VStack>
-      </section>
-      <section>
-        <VStack gap="space-12">
-          <Heading level="2" size="small">
-            Kod neste tekst
-          </Heading>
-          <NextText coding={coding} />
-        </VStack>
-      </section>
-      <section>
-        <VStack gap="space-12">
-          <Heading level="2" size="small">
-            Uenighet ({formatNumber(open)})
-          </Heading>
-          {coding.disagreements.length === 0 ? (
-            <BodyShort>Ingen uavklart uenighet.</BodyShort>
-          ) : (
-            coding.disagreements.map((t) => <Disagreement key={t.token} coding={coding} text={t} />)
-          )}
-        </VStack>
-      </section>
-      <section>
-        <VStack gap="space-12">
-          <Heading level="2" size="small">
-            Modellens koder
-          </Heading>
-          <ModelImport surveyId={coding.id} />
-        </VStack>
-      </section>
-      <section>
-        <VStack gap="space-16">
-          <Heading level="2" size="small">
-            Resultat og samsvar
-          </Heading>
-          <BodyShort size="small">
-            Kappa er samsvaret mellom deg og modellen per kategori. Under 0,6 slås kategorien sammen med partneren sin
-            hvis paret når 0,6, ellers skjules den. Antall under 5 publiseres som «&lt;5».
-          </BodyShort>
-          {coding.results.map((f) => (
-            <Results key={f.id} field={f} />
-          ))}
-        </VStack>
-      </section>
+        </ScrollRegion>
+      </InsightSection>
+      <InsightSection id="kod-neste-tekst" title="Kod neste tekst">
+        <NextText coding={coding} />
+      </InsightSection>
+      <InsightSection id="uenighet" title="Uenighet">
+        <StatStrip variant="counters" columns={1}>
+          <StatCard title="Uavklarte uenigheter">
+            <StatCardValue size="large">{formatNumber(open)}</StatCardValue>
+          </StatCard>
+        </StatStrip>
+        {coding.disagreements.length === 0 ? (
+          <BodyShort>Ingen uavklart uenighet.</BodyShort>
+        ) : (
+          coding.disagreements.map((t) => <Disagreement key={t.token} coding={coding} text={t} />)
+        )}
+      </InsightSection>
+      <InsightSection id="modellens-koder" title="Modellens koder">
+        <ModelImport surveyId={coding.id} />
+      </InsightSection>
+      <InsightSection id="resultat-og-samsvar" title="Resultat og samsvar">
+        {coding.results.map((f) => (
+          <Results key={f.id} field={f} />
+        ))}
+      </InsightSection>
     </VStack>
   );
 }

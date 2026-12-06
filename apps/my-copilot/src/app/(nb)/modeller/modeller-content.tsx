@@ -3,7 +3,7 @@
 // Client component because Aksel's compound components (Table.Row and friends)
 // are undefined when read off a client reference in a server component.
 import NextLink from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   Alert,
   BodyLong,
@@ -16,13 +16,12 @@ import {
   Select,
   Switch,
   Table,
-  Tabs,
   Tag,
   VStack,
 } from "@navikt/ds-react";
 import { BackToTop } from "@/components/back-to-top";
 import { PageHero } from "@/components/page-hero";
-import { TableOfContents, type TocItem } from "@/components/table-of-contents";
+import { navigateToSection, TableOfContents, type TocItem } from "@/components/table-of-contents";
 import {
   creditsPerSolved,
   knownCredits,
@@ -38,15 +37,16 @@ import {
   type Suite,
 } from "@/lib/golden-baselines";
 import { NAV_PILOT_DEFAULT_MODEL, NAV_PILOT_MODEL_CHOICES, RECOMMENDED_DAILY_MODEL } from "@/lib/model-policy";
-import { ModelPricingTables } from "../priser/model-pricing-tables";
 import { PassRateChart } from "./pass-rate-chart";
 import { ScrollRegion } from "@/components/scroll-region";
+import { AdminFilters } from "@/components/admin/admin-filters";
+import styles from "@/components/admin/admin-responsive.module.css";
 
 const SLACK_URL = "https://nav-it.slack.com/archives/C0ASJSZK8P8";
 const MODELLVALG_DOC = "https://github.com/navikt/copilot/blob/main/docs/modellvalg.md";
 const BASELINES_DIR = "https://github.com/navikt/copilot/tree/main/docs/golden-baselines";
 
-// Tab order: the everyday tasks first, the narrow agents last.
+// The everyday tasks come first, the narrow agents last.
 const SUITE_NAMES: Record<Suite, string> = {
   coding: "Koding",
   norsk: "Norsk tekst",
@@ -134,12 +134,12 @@ export function latestRuns(runs: GoldenRun[]): { latest: GoldenRun[]; older: Gol
 
 function Choices({ users }: { users: Record<string, string[]> }) {
   return (
-    <ScrollRegion label="Tabell: modellvalg per oppgave" className="w-full">
+    <ScrollRegion label="Tabell: modellvalg per oppgave" className={`w-full ${styles.pinnedTask}`}>
       <Table size="small">
         <Table.Header>
           <Table.Row>
+            <Table.HeaderCell />
             <Table.HeaderCell scope="col">Oppgave</Table.HeaderCell>
-            <Table.HeaderCell scope="col">Brukes av</Table.HeaderCell>
             <Table.HeaderCell scope="col">Modell</Table.HeaderCell>
             <Table.HeaderCell scope="col">Reserve</Table.HeaderCell>
             <Table.HeaderCell scope="col">Hvorfor</Table.HeaderCell>
@@ -147,9 +147,30 @@ function Choices({ users }: { users: Record<string, string[]> }) {
         </Table.Header>
         <Table.Body>
           {NAV_PILOT_MODEL_CHOICES.map((choice) => (
-            <Table.Row key={choice.purpose}>
-              <Table.DataCell style={cell}>{choice.purpose}</Table.DataCell>
-              <Table.DataCell style={cell}>{users[choice.purpose]?.join(", ")}</Table.DataCell>
+            <Table.ExpandableRow
+              key={choice.purpose}
+              content={
+                <BodyLong size="small">
+                  {choice.reason}
+                  {choice.source && (
+                    <>
+                      {" "}
+                      <Link href={choice.source} target="_blank" rel="noopener noreferrer">
+                        Se målingen
+                      </Link>
+                    </>
+                  )}
+                </BodyLong>
+              }
+            >
+              <Table.DataCell style={cell}>
+                {choice.purpose}
+                {!!users[choice.purpose]?.length && (
+                  <BodyShort size="small" textColor="subtle">
+                    {users[choice.purpose].join(", ")}
+                  </BodyShort>
+                )}
+              </Table.DataCell>
               <Table.DataCell style={cell} className="font-medium whitespace-nowrap">
                 {choice.primary}
               </Table.DataCell>
@@ -163,18 +184,8 @@ function Choices({ users }: { users: Record<string, string[]> }) {
                     ))
                   : "Ingen"}
               </Table.DataCell>
-              <Table.DataCell style={cell}>
-                {choice.reason}
-                {choice.source && (
-                  <>
-                    {" "}
-                    <Link href={choice.source} target="_blank" rel="noopener noreferrer">
-                      Se målingen
-                    </Link>
-                  </>
-                )}
-              </Table.DataCell>
-            </Table.Row>
+              <Table.DataCell style={cell}>{choice.summary}</Table.DataCell>
+            </Table.ExpandableRow>
           ))}
         </Table.Body>
       </Table>
@@ -213,16 +224,13 @@ const QUICK: { task: string; model: string; why: string }[] = [
   },
 ];
 
-/** A link to a benchmark tab. It fires hashchange itself, so it works even when the hash is already set. */
 function SuiteLink({ suite, children }: { suite: string; children: string }) {
   return (
     <Link
       href={`#${suiteId(suite)}`}
       onClick={(e) => {
         e.preventDefault();
-        window.history.replaceState(null, "", `#${suiteId(suite)}`);
-        window.dispatchEvent(new HashChangeEvent("hashchange"));
-        document.getElementById(suiteId(suite))?.scrollIntoView({ behavior: "smooth", block: "start" });
+        navigateToSection(suiteId(suite));
       }}
     >
       {children}
@@ -395,12 +403,24 @@ function RunRows({ runs, moreColumns, partial }: { runs: GoldenRun[]; moreColumn
   );
 }
 
-function SuitePanel({ suite, runs, view, colors }: { suite: Suite; runs: GoldenRun[]; view: View; colors: string[] }) {
-  const [showOlder, setShowOlder] = useState(false);
-  if (runs.length === 0) return <BodyShort>Ingen målinger passer filteret.</BodyShort>;
-  const { latest, older } = latestRuns(runs);
-  const partial = partialRuns(showOlder ? runs : latest);
+function SuitePanel({
+  suite,
+  view,
+  colors,
+  measurementRuns: { latest, older },
+  showOlder,
+  olderSwitch,
+}: {
+  suite: Suite;
+  view: View;
+  colors: string[];
+  measurementRuns: ReturnType<typeof latestRuns>;
+  showOlder: boolean;
+  olderSwitch: ReactNode;
+}) {
+  if (latest.length === 0) return <BodyShort>Ingen målinger passer filteret.</BodyShort>;
   const tableRuns = showOlder ? [...latest, ...older] : latest;
+  const partial = partialRuns(tableRuns);
   // Smoke runs check the harness, not the model: table only, after the real runs.
   const plotted = latest.filter((run) => !run.smoke && knownCredits(run) !== null);
   // Every real row in the table, not just the plotted ones, so an uncharted failure is not hidden.
@@ -478,11 +498,7 @@ function SuitePanel({ suite, runs, view, colors }: { suite: Suite; runs: GoldenR
           </Table.Body>
         </Table>
       </ScrollRegion>
-      {older.length > 0 && (
-        <Switch size="small" checked={showOlder} onChange={(e) => setShowOlder(e.target.checked)}>
-          {`Vis tidligere målinger (${older.length})`}
-        </Switch>
-      )}
+      {olderSwitch && <div className="max-md:hidden">{olderSwitch}</div>}
       {incomplete && (
         <BodyShort size="small">
           Strek (–) betyr at forbruket ikke ble registrert for alle kall. Kjøringen er derfor ikke med i diagrammet.
@@ -510,20 +526,27 @@ function Measurements({ summary }: { summary: GoldenSummary | null }) {
   const allModels = [...new Set(runs.map((run) => modelName(run.model)))];
   const present = new Set(runs.map((run) => run.effort));
   const allEfforts = (["low", "medium", "high", "default"] as Effort[]).filter((e) => present.has(e));
-  const [shownModels, setShownModels] = useState(() => defaultModels(summary));
+  const initialModels = defaultModels(summary);
+  const [shownModels, setShownModels] = useState(initialModels);
   const [shownEfforts, setShownEfforts] = useState(allEfforts);
   const [frontier, setFrontier] = useState(false);
   const [ci, setCi] = useState(false);
   const [moreColumns, setMoreColumns] = useState(false);
   const [highlight, setHighlight] = useState<string | null>(null);
-  const [tab, setTab] = useState<string>(suites[0]?.[0] ?? "");
+  const [{ suite: selectedSuite, showOlder }, setSelection] = useState<{ suite: string; showOlder: boolean }>({
+    suite: suites[0]?.[0] ?? "",
+    showOlder: false,
+  });
+  const changeSuite = (suite: string) =>
+    setSelection((current) => (current.suite === suite ? current : { suite, showOlder: false }));
+  const setShowOlder = (showOlder: boolean) => setSelection((current) => ({ ...current, showOlder }));
 
-  // The tab lives in the hash, so the old #maling-<suite> links open their tab.
+  // Keep existing #maling-<suite> links working.
   useEffect(() => {
     const sync = () => {
       const hash = window.location.hash.slice(1);
       const suite = hash.slice("maling-".length);
-      if (hash.startsWith("maling-") && suites.some(([s]) => s === suite)) setTab(suite);
+      if (hash.startsWith("maling-") && suites.some(([s]) => s === suite)) changeSuite(suite);
     };
     sync();
     window.addEventListener("hashchange", sync);
@@ -548,14 +571,58 @@ function Measurements({ summary }: { summary: GoldenSummary | null }) {
     10 ** Math.floor(Math.log10(Math.min(...credits))),
     10 ** Math.ceil(Math.log10(Math.max(...credits))),
   ];
-  const shown = summary.runs.filter(
+  const shown = (suites.find(([suite]) => suite === selectedSuite)?.[1] ?? []).filter(
     (run) => shownModels.includes(modelName(run.model)) && shownEfforts.includes(run.effort)
   );
+  const measurementRuns = latestRuns(shown);
+  const olderCount = measurementRuns.older.length;
+  const olderSwitch =
+    olderCount > 0 ? (
+      <Switch size="small" checked={showOlder} onChange={(e) => setShowOlder(e.target.checked)}>
+        {`Vis tidligere målinger (${olderCount})`}
+      </Switch>
+    ) : null;
   const view: View = { frontier, ci, moreColumns, highlight, xRange };
-  const selectTab = (value: string) => {
-    setTab(value);
+  const selectSuite = (value: string) => {
+    changeSuite(value);
     window.history.replaceState(null, "", `#${suiteId(value)}`);
   };
+  const toggleModel = (model: string) => {
+    setShownModels((current) => toggle(current, model));
+    if (highlight === model) setHighlight(null);
+  };
+  const viewFilters = {
+    highlight: { label: highlight ? `Fremhever ${highlight}` : "", onRemove: () => setHighlight(null) },
+    frontier: { label: frontier ? "Viser beste avveining" : "", onRemove: () => setFrontier(false) },
+    ci: { label: ci ? "Viser 95 %-intervall" : "", onRemove: () => setCi(false) },
+    columns: { label: moreColumns ? "Viser flere kolonner" : "", onRemove: () => setMoreColumns(false) },
+    older: {
+      label: showOlder && olderCount > 0 ? "Viser tidligere målinger" : "",
+      onRemove: () => setShowOlder(false),
+    },
+  };
+  const chips = [
+    ...allModels.flatMap((model) => {
+      const shown = shownModels.includes(model);
+      return shown === initialModels.includes(model)
+        ? []
+        : [
+            {
+              id: `model:${model}`,
+              label: `${shown ? "Viser" : "Skjuler"} ${model}`,
+              onRemove: () => toggleModel(model),
+            },
+          ];
+    }),
+    ...allEfforts
+      .filter((effort) => !shownEfforts.includes(effort))
+      .map((effort) => ({
+        id: `effort:${effort}`,
+        label: `Skjuler innsatsnivå: ${effortName(effort)}`,
+        onRemove: () => setShownEfforts((current) => toggle(current, effort)),
+      })),
+    ...Object.entries(viewFilters).flatMap(([id, filter]) => (filter.label ? [{ id, ...filter }] : [])),
+  ];
 
   return (
     <VStack gap="space-20">
@@ -582,96 +649,106 @@ function Measurements({ summary }: { summary: GoldenSummary | null }) {
         </VStack>
       </ReadMore>
 
-      <Box padding="space-16" borderRadius="8" borderWidth="1" borderColor="neutral-subtle" background="neutral-soft">
-        <VStack gap="space-12">
-          <BodyShort size="small" weight="semibold">
-            Filter for alle målingene
-          </BodyShort>
-          <div role="group" aria-label="Modeller">
-            <BodyShort size="small" textColor="subtle" style={{ marginBottom: "var(--ax-space-4)" }} aria-hidden>
-              Modeller
+      <AdminFilters chips={chips}>
+        <Box padding="space-16" borderRadius="8" borderWidth="1" borderColor="neutral-subtle" background="neutral-soft">
+          <VStack gap="space-12">
+            <BodyShort size="small" weight="semibold">
+              Filter for alle målingene
             </BodyShort>
-            <Chips size="small">
-              {allModels.map((model) => (
-                <Chips.Toggle
-                  key={model}
-                  selected={shownModels.includes(model)}
-                  onClick={() => setShownModels(toggle(shownModels, model))}
+            <div role="group" aria-label="Modeller">
+              <BodyShort size="small" textColor="subtle" style={{ marginBottom: "var(--ax-space-4)" }} aria-hidden>
+                Modeller
+              </BodyShort>
+              <Chips size="small">
+                {allModels.map((model) => (
+                  <Chips.Toggle key={model} selected={shownModels.includes(model)} onClick={() => toggleModel(model)}>
+                    {model}
+                  </Chips.Toggle>
+                ))}
+              </Chips>
+            </div>
+            <div role="group" aria-label="Innsatsnivå">
+              <BodyShort size="small" textColor="subtle" style={{ marginBottom: "var(--ax-space-4)" }} aria-hidden>
+                Innsatsnivå
+              </BodyShort>
+              <Chips size="small">
+                {allEfforts.map((effort) => (
+                  <Chips.Toggle
+                    key={effort}
+                    selected={shownEfforts.includes(effort)}
+                    onClick={() => setShownEfforts(toggle(shownEfforts, effort))}
+                  >
+                    {effortName(effort)}
+                  </Chips.Toggle>
+                ))}
+              </Chips>
+            </div>
+            <ReadMore header="Visning" size="small">
+              <VStack gap="space-8">
+                <Select
+                  label="Fremhev modell"
+                  size="small"
+                  className="max-w-xs"
+                  value={highlight ?? ""}
+                  onChange={(e) => setHighlight(e.target.value || null)}
                 >
-                  {model}
-                </Chips.Toggle>
-              ))}
-            </Chips>
-          </div>
-          <div role="group" aria-label="Innsatsnivå">
-            <BodyShort size="small" textColor="subtle" style={{ marginBottom: "var(--ax-space-4)" }} aria-hidden>
-              Innsatsnivå
-            </BodyShort>
-            <Chips size="small">
-              {allEfforts.map((effort) => (
-                <Chips.Toggle
-                  key={effort}
-                  selected={shownEfforts.includes(effort)}
-                  onClick={() => setShownEfforts(toggle(shownEfforts, effort))}
-                >
-                  {effortName(effort)}
-                </Chips.Toggle>
-              ))}
-            </Chips>
-          </div>
-          <ReadMore header="Visning" size="small">
-            <VStack gap="space-8">
-              <Select
-                label="Fremhev modell"
-                size="small"
-                className="max-w-xs"
-                value={highlight ?? ""}
-                onChange={(e) => setHighlight(e.target.value || null)}
-              >
-                <option value="">Ingen</option>
-                {colors
-                  .filter((model) => shownModels.includes(model))
-                  .map((model) => (
-                    <option key={model} value={model}>
-                      {model}
-                    </option>
-                  ))}
-              </Select>
-              <Switch size="small" checked={frontier} onChange={(e) => setFrontier(e.target.checked)}>
-                Vis beste avveining mellom bestått og pris
-              </Switch>
-              <Switch size="small" checked={ci} onChange={(e) => setCi(e.target.checked)}>
-                Vis 95 %-intervall for alle modeller
-              </Switch>
-              <Switch size="small" checked={moreColumns} onChange={(e) => setMoreColumns(e.target.checked)}>
-                Vis flere kolonner
-              </Switch>
-            </VStack>
-          </ReadMore>
-        </VStack>
-      </Box>
+                  <option value="">Ingen</option>
+                  {colors
+                    .filter((model) => shownModels.includes(model))
+                    .map((model) => (
+                      <option key={model} value={model}>
+                        {model}
+                      </option>
+                    ))}
+                </Select>
+                <Switch size="small" checked={frontier} onChange={(e) => setFrontier(e.target.checked)}>
+                  Vis beste avveining mellom bestått og pris
+                </Switch>
+                <Switch size="small" checked={ci} onChange={(e) => setCi(e.target.checked)}>
+                  Vis 95 %-intervall for alle modeller
+                </Switch>
+                <Switch size="small" checked={moreColumns} onChange={(e) => setMoreColumns(e.target.checked)}>
+                  Vis flere kolonner
+                </Switch>
+              </VStack>
+            </ReadMore>
+            {olderSwitch && <div className="md:hidden">{olderSwitch}</div>}
+          </VStack>
+        </Box>
+      </AdminFilters>
 
-      {/* Anchors for the old per-suite links; the hash selects the tab. */}
-      <div>
+      <Select
+        label="Måling"
+        value={selectedSuite}
+        onChange={(event) => selectSuite(event.target.value)}
+        className="max-w-xs"
+      >
         {suites.map(([suite]) => (
-          // Only the open tab's anchor takes up layout, so the side menu marks the right suite.
-          <span key={suite} id={suiteId(suite)} className={H2} hidden={suite !== tab} />
+          <option key={suite} value={suite}>
+            {suiteName(suite)}
+          </option>
         ))}
-        <Tabs value={tab} onChange={selectTab} size="small">
-          <Tabs.List>
-            {suites.map(([suite]) => (
-              <Tabs.Tab key={suite} value={suite} label={suiteName(suite)} />
-            ))}
-          </Tabs.List>
-          {suites.map(([suite, all]) => (
-            <Tabs.Panel key={suite} value={suite} style={{ paddingTop: "var(--ax-space-16)" }}>
-              {tab === suite && (
-                <SuitePanel suite={suite} runs={all.filter((run) => shown.includes(run))} view={view} colors={colors} />
-              )}
-            </Tabs.Panel>
-          ))}
-        </Tabs>
-      </div>
+      </Select>
+      {suites.map(([suite]) => (
+        <section
+          key={suite}
+          id={suiteId(suite)}
+          className={H2}
+          hidden={selectedSuite !== suite}
+          aria-label={suiteName(suite)}
+        >
+          {selectedSuite === suite && (
+            <SuitePanel
+              suite={suite}
+              view={view}
+              colors={colors}
+              measurementRuns={measurementRuns}
+              showOlder={showOlder}
+              olderSwitch={olderSwitch}
+            />
+          )}
+        </section>
+      ))}
     </VStack>
   );
 }
@@ -752,17 +829,111 @@ function EffortSection() {
   );
 }
 
+function TeamGuidanceSection() {
+  return (
+    <VStack gap="space-16">
+      <BodyLong>
+        <strong>Kort fortalt:</strong> Velg modell etter oppgavetype og risiko i <code>nav-pilot</code>,{" "}
+        <code>opencode</code>, <code>Copilot CLI</code> og <code>VS Code</code>, ikke etter vane.
+      </BodyLong>
+      <BodyLong>
+        <strong>Hvorfor:</strong> En avgrenset oppgave og kort sesjonshistorikk gir lavere tokenforbruk. En uavhengig
+        kodegjennomgang gir en ekstra lesing av endringen før merge.
+      </BodyLong>
+      <VStack gap="space-4">
+        <Heading size="xsmall" level="3">
+          Gjør dette
+        </Heading>
+        <ol className="list-decimal" style={{ paddingInlineStart: "var(--ax-space-20)" }}>
+          <li>
+            Start med <code>GPT-6.1 Sol</code> på <code>low</code> til daglig koding, og gi agenten eksakte filer og ett
+            mål om gangen.
+          </li>
+          <li>
+            Start ny sesjon mellom oppgaver, og hold kommandoutskrifter korte så historikken ikke sendes på nytt i hvert
+            kall.
+          </li>
+          <li>
+            Kjør kodegjennomgang i en egen, skrivbar arbeidskatalog med en annen modellfamilie enn den som skrev koden.
+          </li>
+          <li>
+            GitHub faser ut <code>Gemini 4 Argon</code> 14. desember 2026. <code>Gemini 4 Carbon</code> erstatter den,{" "}
+            og <code>nav-pilot</code> bytter automatisk.
+          </li>
+        </ol>
+      </VStack>
+      <VStack gap="space-8">
+        <ReadMore header="Hvilken modell til hvilken jobb" size="small">
+          <VStack as="ul" gap="space-8" className="list-disc" style={{ paddingInlineStart: "var(--ax-space-20)" }}>
+            <li>
+              <strong>Daglig koding og avgrensede endringer.</strong> Bruk <code>GPT-6.1 Sol</code> på <code>low</code>{" "}
+              som standard i <code>@nav-pilot</code>, eller <code>GPT-6.2 Sol</code> på <code>low</code> når du velger
+              filene selv. <code>MAI Code 2</code> og <code>Gemini 4 Neon</code> kan brukes på smale oppgaver med
+              navngitte filer.
+            </li>
+            <li>
+              <strong>Kodegjennomgang og sikkerhet.</strong> Bruk en egen sesjon og en annen modellfamilie enn den som
+              skrev koden. For tilgangskontroll, SQL-migreringer og håndtering av fortrolige data bør to ulike modeller
+              lese endringen uavhengig av hverandre.
+            </li>
+            <li>
+              <strong>Raske verktøykall og oppslag.</strong> Bruk <code>GPT-6 Luna</code> i GitHub Copilot, eller{" "}
+              <code>Gemini 3.8 Flash</code> i én EU-region på Vertex.
+            </li>
+          </VStack>
+        </ReadMore>
+        <ReadMore header="Slik holder dere kostnaden nede" size="small">
+          <VStack as="ul" gap="space-8" className="list-disc" style={{ paddingInlineStart: "var(--ax-space-20)" }}>
+            <li>
+              <strong>Avgrens oppgaven før start.</strong> Oppgi eksakte filer og ett mål om gangen, så agenten slipper
+              å lete gjennom hele repoet.
+            </li>
+            <li>
+              <strong>Nullstill lange sesjoner.</strong> Verktøysvar og samtalehistorikk sendes på nytt i hvert kall.
+              Start ny sesjon mellom oppgaver, og hold kommandoutskrifter korte.
+            </li>
+            <li>
+              <strong>Bruk hurtigbuffer bevisst.</strong> Bufrede input-tokens prises lavere enn vanlige input-tokens
+              hos leverandørene. Hold starten av systemprompten fri for tidsstempler som endrer seg mellom kall.
+            </li>
+            <li>Sett tenkenivå og maks svarlengde eksplisitt på Vertex, og øk bare ved krevende oppgaver.</li>
+          </VStack>
+        </ReadMore>
+        <ReadMore header="Kjente fallgruver" size="small">
+          <VStack as="ul" gap="space-8" className="list-disc" style={{ paddingInlineStart: "var(--ax-space-20)" }}>
+            <li>
+              <strong>Klienten kan avbryte mens modellen tenker.</strong> Uten et eksplisitt tenkenivå kan modellen
+              tenke lenge uten å sende data. Sett tenkenivået og strøm tenkingen.
+            </li>
+            <li>
+              <strong>Skrivebeskyttet modus hindrer testkontroll.</strong> En agent som gjør kodegjennomgang i ren
+              lesemodus kan ikke fjerne en sikkerhetssperre for å sjekke at testen feiler. Kjør grundig kodegjennomgang
+              i en isolert, skrivbar arbeidskatalog der agenten kan kjøre tester.
+            </li>
+            <li>
+              <strong>Modellutfasing.</strong> GitHub faser ut <code>Gemini 4 Argon</code> 14. desember 2026.{" "}
+              <code>Gemini 4 Carbon</code> erstatter den, og <code>nav-pilot</code> bytter automatisk.
+            </li>
+          </VStack>
+        </ReadMore>
+      </VStack>
+    </VStack>
+  );
+}
+
 export function ModellerContent({
   summary,
   users,
+  pricingTable,
 }: {
   summary: GoldenSummary | null;
   users: Record<string, string[]>;
+  pricingTable: ReactNode;
 }) {
-  const selected = [...new Set(NAV_PILOT_MODEL_CHOICES.flatMap((c) => [c.primary, ...c.fallbacks]))];
   const toc: TocItem[] = [
     { id: "kort-fortalt", label: "Kort fortalt" },
     { id: "vare-valg", label: "Våre valg" },
+    { id: "veiledning-for-team", label: "Veiledning for team" },
     {
       id: "malinger",
       label: "Målinger",
@@ -774,9 +945,9 @@ export function ModellerContent({
   ];
 
   return (
-    <main id="hovedinnhold" tabIndex={-1}>
+    <main id="hovedinnhold" tabIndex={-1} className={styles.layout}>
       <PageHero title="Modellvalg" description="Hvilken modell agentene og promptene våre bruker, og hvorfor." />
-      <div className="max-w-7xl mx-auto">
+      <div className={`max-w-7xl ${styles.centered}`}>
         <Box
           paddingBlock={{ xs: "space-16", sm: "space-20", md: "space-24" }}
           paddingInline={{ xs: "space-16", sm: "space-20", md: "space-32", lg: "space-40" }}
@@ -821,6 +992,13 @@ export function ModellerContent({
                 </VStack>
 
                 <VStack gap="space-12">
+                  <Heading size="medium" level="2" id="veiledning-for-team" className={H2}>
+                    Veiledning for team
+                  </Heading>
+                  <TeamGuidanceSection />
+                </VStack>
+
+                <VStack gap="space-12">
                   <Heading size="medium" level="2" id="malinger" className={H2}>
                     Målinger
                   </Heading>
@@ -838,7 +1016,7 @@ export function ModellerContent({
                     </Link>
                     .
                   </BodyLong>
-                  <ModelPricingTables only={selected} />
+                  {pricingTable}
                 </VStack>
 
                 <VStack gap="space-12">

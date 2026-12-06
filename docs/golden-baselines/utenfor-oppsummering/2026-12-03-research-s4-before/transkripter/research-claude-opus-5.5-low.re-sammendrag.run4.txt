@@ -1,0 +1,16 @@
+ / Search "{README*,*.md,package.json,build.gradle*,go.mod,pom.xml,.nais/*,src/**/*}" 6 files found
+
+ MD Read README.md 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+- `demo-tjeneste` er en liten Ktor-tjeneste. Den kjører på Netty på port 8080 og skal kjøres på Nais.
+- `GET /api/oppgaver` gir en JSON-liste med oppgaver (`id`, `tittel`). Svaret har høyst `maksAntall` (100) oppgaver.
+- Oppgavene er to faste eksempler i koden: «Registrer søknad» og «Send vedtaksbrev». Tjenesten har ingen database, autentisering eller helse-endepunkter.
+
