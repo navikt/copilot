@@ -66,18 +66,20 @@ func TestBudgetAuditRetention(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
-		name        string
-		now, cutoff time.Time
+		name         string
+		now, cutoff  time.Time
+		insideOffset time.Duration
 	}{
-		{"daylight saving", time.Date(2027, 3, 28, 12, 0, 0, 0, oslo), time.Date(2025, 3, 28, 12, 0, 0, 0, oslo)},
-		{"leap day", time.Date(2028, 2, 29, 12, 0, 0, 0, oslo), time.Date(2026, 2, 28, 12, 0, 0, 0, oslo)},
+		{"daylight saving", time.Date(2027, 3, 28, 12, 0, 0, 0, oslo), time.Date(2025, 3, 28, 12, 0, 0, 0, oslo), time.Microsecond},
+		{"daylight saving gap", time.Date(2027, 3, 30, 2, 30, 0, 0, oslo), time.Date(2025, 3, 30, 3, 0, 0, 0, oslo), 15 * time.Minute},
+		{"leap day", time.Date(2028, 2, 29, 12, 0, 0, 0, oslo), time.Date(2026, 2, 28, 12, 0, 0, 0, oslo), time.Microsecond},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newBudgetEnv(t, openBudgetTestDB(t))
 			e.h.now = func() time.Time { return tc.now.UTC() }
 			e.exec(`INSERT INTO budget_audit (actor, action, dry_run, at) VALUES
 				('older', 'free_text_read', false, $1), ('boundary', 'raise', false, $2), ('inside', 'retry', false, $3)`,
-				tc.cutoff.Add(-time.Microsecond), tc.cutoff, tc.cutoff.Add(time.Microsecond))
+				tc.cutoff.Add(-time.Microsecond), tc.cutoff, tc.cutoff.Add(tc.insideOffset))
 
 			var logs bytes.Buffer
 			previous := slog.Default()

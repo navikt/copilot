@@ -61,10 +61,21 @@ func (h *BudgetRaiseHandlers) runRetention(ctx context.Context) error {
 	cutoff := now.AddDate(0, 0, -budgetRetentionDays)
 	// Audit rows record who read whose free text. Keep 24 months for audit and
 	// delete older rows to minimize how long we store those identities (#3272).
-	auditCutoff := now.AddDate(0, -24, 0)
-	if auditCutoff.Day() != now.Day() {
+	year, month, day := now.Date()
+	hour, minute, second := now.Clock()
+	wallCutoff := time.Date(year-2, month, day, hour, minute, second, now.Nanosecond(), time.UTC)
+	if wallCutoff.Day() != day {
 		// Clamp 29 February to 28 February in a non-leap year.
-		auditCutoff = auditCutoff.AddDate(0, 0, -1)
+		wallCutoff = wallCutoff.AddDate(0, 0, -1)
+	}
+	auditCutoff := time.Date(wallCutoff.Year(), wallCutoff.Month(), wallCutoff.Day(), hour, minute, second, now.Nanosecond(), h.loc)
+	// If time.Date moved the clock into either side of a DST gap, use the transition itself.
+	_, offset := auditCutoff.Zone()
+	cutoffAtOffset := wallCutoff.Add(-time.Duration(offset) * time.Second)
+	if auditCutoff.After(cutoffAtOffset) {
+		auditCutoff, _ = auditCutoff.ZoneBounds()
+	} else if auditCutoff.Before(cutoffAtOffset) {
+		_, auditCutoff = auditCutoff.ZoneBounds()
 	}
 
 	// A failing step must not skip the rest or the measurement below, or the
