@@ -169,6 +169,11 @@ describe("admin layout", () => {
     expect(offenders).toEqual([]);
   });
 
+  it("uses spacing tokens in the local-model charts", () => {
+    const file = path.join(__dirname, "../../../components/nav-pilot/local-model-charts.tsx");
+    expect(spacingClasses(parse(file, fs.readFileSync(file, "utf8")))).toEqual([]);
+  });
+
   it("detects mutations that remove InsightPage or add Tailwind spacing", () => {
     expect(usesInsightPage(parse("page.tsx", "export default function Page() { return <main />; }"))).toBe(false);
     expect(spacingClasses(parse("component.tsx", '<div className="mx-auto" />'))).toEqual(["mx-auto"]);

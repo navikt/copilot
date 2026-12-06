@@ -634,7 +634,11 @@ export function ReportTimeline({ index, listUrl }: { index: ReportIndex; listUrl
             })
           )}
         </div>
-        <div className="relative mt-1 h-5 text-xs" style={{ color: "var(--ax-text-neutral-subtle)" }} aria-hidden>
+        <div
+          className="relative h-5 text-xs"
+          style={{ marginBlockStart: "var(--ax-space-4)", color: "var(--ax-text-neutral-subtle)" }}
+          aria-hidden
+        >
           {ticks.map((d, i) => (
             <span
               key={`${d}-${i}`}
