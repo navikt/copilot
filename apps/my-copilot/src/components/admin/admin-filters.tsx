@@ -5,7 +5,35 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import styles from "./admin-responsive.module.css";
 
+const desktopFilters = "(min-width: 768px)";
+
 type FilterChip = { id: string; label: string } & ({ href: string } | { onRemove: () => void });
+
+export function searchFilterChip(value: string, clear: () => void): FilterChip[] {
+  const query = value.trim();
+  return query ? [{ id: "search", label: `Søk: ${query}`, onRemove: clear }] : [];
+}
+
+export function filterHref(path: string, entries: [string, string][], name: string, value?: string) {
+  const query = new URLSearchParams(entries);
+  if (value) query.set(name, value);
+  else query.delete(name);
+  return query.size ? `${path}?${query}` : path;
+}
+
+function FilterLinkChip({ label, href, restoreFocus }: { label: string; href: string; restoreFocus: () => void }) {
+  const router = useRouter();
+  return (
+    <Chips.Removable
+      onDelete={() => {
+        router.replace(href, { scroll: false });
+        restoreFocus();
+      }}
+    >
+      {label}
+    </Chips.Removable>
+  );
+}
 
 export function AdminFilters({
   chips,
@@ -20,24 +48,25 @@ export function AdminFilters({
   mobileOnly?: boolean;
   mobileContent?: ReactNode;
 }) {
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const inline = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
+  const restoreFocus = () => trigger.current?.focus({ preventScroll: true });
 
   useEffect(() => {
     if (!open) return;
-    const desktop = window.matchMedia("(min-width: 768px)");
+    const desktop = window.matchMedia(desktopFilters);
     const closeOnDesktop = (event: MediaQueryListEvent) => {
-      if (event.matches) {
-        dialog.current?.close();
-        setOpen(false);
-        const control = inline.current?.querySelector<HTMLElement>(
-          "select:enabled, input:not([type=hidden]):enabled, button:enabled"
-        );
-        (control ?? trigger.current?.closest("main"))?.focus();
-      }
+      if (!event.matches) return;
+      dialog.current?.close();
+      setOpen(false);
+      const target = inline.current?.querySelector<HTMLElement>(
+        "input:not([type=hidden]):enabled, select:enabled, button:enabled, summary"
+      );
+      (target ?? trigger.current?.closest("main") ?? document.querySelector<HTMLElement>("main[tabindex]"))?.focus({
+        preventScroll: true,
+      });
     };
     desktop.addEventListener("change", closeOnDesktop);
     return () => desktop.removeEventListener("change", closeOnDesktop);
@@ -56,24 +85,30 @@ export function AdminFilters({
         </Button>
         {chips.length > 0 && (
           <Chips aria-label="Aktive filtre">
-            {chips.map((chip) => (
-              <Chips.Removable
-                key={chip.id}
-                onDelete={() => {
-                  if ("href" in chip) router.replace(chip.href, { scroll: false });
-                  else chip.onRemove();
-                  trigger.current?.focus();
-                }}
-              >
-                {chip.label}
-              </Chips.Removable>
-            ))}
+            {chips.map((chip) =>
+              "href" in chip ? (
+                <FilterLinkChip key={chip.id} {...chip} restoreFocus={restoreFocus} />
+              ) : (
+                <Chips.Removable
+                  key={chip.id}
+                  onDelete={() => {
+                    chip.onRemove();
+                    restoreFocus();
+                  }}
+                >
+                  {chip.label}
+                </Chips.Removable>
+              )
+            )}
           </Chips>
         )}
         <Modal
           ref={dialog}
           open={open}
-          onClose={() => setOpen(false)}
+          onClose={() => {
+            setOpen(false);
+            if (!window.matchMedia(desktopFilters).matches) restoreFocus();
+          }}
           className={styles.sheet}
           header={{ heading: "Filter" }}
         >

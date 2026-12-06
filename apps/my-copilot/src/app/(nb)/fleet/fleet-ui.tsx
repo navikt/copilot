@@ -26,10 +26,11 @@ import {
   VStack,
 } from "@navikt/ds-react";
 import { actorName, hasCondition, refKey } from "@/lib/fleet-names";
+import styles from "@/components/admin/admin-responsive.module.css";
 import type { AgentProfile, AuditEvent, FleetProblem, MCPServer } from "@/lib/fleet-control";
 import { type TagVariant, agentStatus, categoryLabel, date, serverShortNext, serverStatus } from "./fleet-status";
 
-export const linkClass = "text-blue-600 hover:underline";
+export const linkClass = `${styles.touchLink} text-blue-600 hover:underline`;
 
 export const ACTIONS: Record<string, string> = {
   draft_submitted: "Utkast sendt inn",

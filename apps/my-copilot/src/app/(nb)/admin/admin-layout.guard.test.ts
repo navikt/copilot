@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
-import { AdminFilters } from "@/components/admin/admin-filters";
+import { AdminFilters, filterHref, searchFilterChip } from "@/components/admin/admin-filters";
 import { periodFilterChips, queryFilterChip } from "@/components/admin/period-picker";
 import { countActiveFilters, removeFilterValue } from "@/lib/admin-helpers";
 
@@ -156,10 +156,16 @@ describe("admin layout", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("avoids Tailwind padding and margin in className throughout admin", () => {
+  it("avoids Tailwind padding and margin in responsive pages and admin helpers", () => {
     const helperDir = path.join(__dirname, "../../../components/admin");
     const helpers = fs.readdirSync(helperDir).map((file) => path.join(helperDir, file));
-    const offenders = [...files, ...helpers].flatMap((file) => {
+    const responsivePages = ["fleet", "modeller", "priser"].flatMap((segment) =>
+      fs
+        .readdirSync(path.join(__dirname, "..", segment), { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile() && entry.name.endsWith(".tsx") && !entry.name.endsWith(".test.tsx"))
+        .map((entry) => path.join(entry.parentPath, entry.name))
+    );
+    const offenders = [...files, ...helpers, ...responsivePages].flatMap((file) => {
       const source = fs.readFileSync(file, "utf8");
       const classes = source.includes("className") ? spacingClasses(parse(file, source)) : [];
       return classes.length
@@ -199,6 +205,28 @@ describe("admin layout", () => {
 });
 
 describe("admin filters", () => {
+  it("counts trimmed search once and removes it with the supplied clear action", () => {
+    const clear = vi.fn();
+    expect(searchFilterChip("  ", clear)).toEqual([]);
+    render(createElement(AdminFilters, { chips: searchFilterChip("  test query  ", clear) }));
+    expect(screen.getByRole("button", { name: "Filter (1)" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: /Søk: test query/ }));
+    expect(clear).toHaveBeenCalledOnce();
+  });
+
+  it("sets or removes only the selected URL filter and preserves repeated parameters", () => {
+    const path = "/fleet/godkjenning";
+    const entries: [string, string][] = [
+      ["vis", "a"],
+      ["eier", "gammelt"],
+      ["vis", "b"],
+      ["eier", "annet"],
+    ];
+    expect(filterHref(path, entries, "eier", "team-nytt")).toBe(`${path}?vis=a&eier=team-nytt&vis=b`);
+    expect(filterHref(path, entries, "eier")).toBe(`${path}?vis=a&vis=b`);
+    expect(filterHref(path, [["eier", "gammelt"]], "eier")).toBe(path);
+  });
+
   it("counts active chips and calls the corresponding removal handler", () => {
     const clearStatus = vi.fn();
     const clearTeam = vi.fn();

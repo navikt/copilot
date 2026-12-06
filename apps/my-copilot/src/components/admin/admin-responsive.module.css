@@ -6,6 +6,11 @@
   min-inline-size: 0;
 }
 
+.centered,
+.insightReport {
+  margin-inline: auto;
+}
+
 @media screen and (width < 1024px) {
   .layout :global([role="region"][tabindex="0"] table) {
     min-inline-size: max-content;
@@ -18,18 +23,60 @@
     z-index: 1;
     max-inline-size: clamp(8rem, 40vw, 15rem);
     white-space: normal;
-    overflow-wrap: break-word;
+    overflow-wrap: anywhere;
     background: var(--ax-bg-default);
+  }
+
+  .layout :global([role="region"][tabindex="0"] table thead) {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
   }
 
   .layout :global([role="region"][tabindex="0"] table thead tr) > :first-child {
     z-index: 2;
   }
+
+  .pinnedTask {
+    --expander-width: var(--ax-space-48);
+  }
+
+  .layout .pinnedTask table tr > :first-child:not([colspan]) {
+    box-sizing: border-box;
+    inline-size: var(--expander-width);
+    min-inline-size: var(--expander-width);
+    padding-inline: 0;
+  }
+
+  .pinnedTask table tr > :nth-child(2) {
+    position: sticky;
+    inset-inline-start: var(--expander-width);
+    z-index: 1;
+    max-inline-size: clamp(8rem, 40vw, 15rem);
+    white-space: normal;
+    overflow-wrap: anywhere;
+    background: var(--ax-bg-default);
+  }
 }
 
-.centered,
-.insightReport {
-  margin-inline: auto;
+.layout [data-measurement-chart] {
+  block-size: 20rem;
+}
+
+@media screen and (768px <= width < 1024px) {
+  .inlineFilters details:has(> [data-filter-options]) {
+    position: static;
+  }
+
+  .inlineFilters [data-filter-options] {
+    inset-inline: 0;
+  }
+}
+
+@media screen and (width >= 768px) {
+  .mobileChartLegend {
+    display: none;
+  }
 }
 
 .insightReport {
@@ -54,6 +101,10 @@
   .layout :global([role="region"][tabindex="0"] table.table-stack) {
     min-inline-size: initial;
     overflow-wrap: inherit;
+  }
+
+  .layout :global([role="region"][tabindex="0"] table.table-stack thead) {
+    position: absolute;
   }
 
   .layout :global([role="region"][tabindex="0"] table.table-stack tr) > :first-child:not([colspan]) {
@@ -84,10 +135,19 @@
   }
 
   .sheet form > div,
-  .sheet :global(.aksel-hstack) {
+  .sheet :global(.aksel-hstack):not(:global(.aksel-button)) {
     display: flex;
     flex-direction: column;
     align-items: stretch;
+  }
+
+  .sheet [data-filter-options] {
+    position: static;
+  }
+
+  .sheet summary {
+    display: list-item;
+    align-content: center;
   }
 
   .layout {
@@ -107,22 +167,40 @@
     flex: none;
   }
 
+  .layout [data-measurement-chart] {
+    block-size: auto;
+  }
+
   .layout [data-likert-legend] {
     order: 1;
   }
 
-  .layout :is(button, select, input:not([type]), input[type="text"], input[type="search"], summary),
+  :is(.layout, .sheet)
+    :is(
+      button,
+      select,
+      textarea,
+      input:not([type]),
+      input[type="text"],
+      input[type="search"],
+      input[type="number"],
+      summary
+    ),
   .layout input::file-selector-button {
     min-block-size: 44px;
   }
 
-  .layout button {
+  :is(.layout, .sheet) button {
     min-inline-size: 44px;
   }
 
-  .layout :global(.aksel-checkbox__label) {
+  :is(.layout, .sheet) :is(:global(.aksel-checkbox__label), :global(.aksel-switch)) {
     min-block-size: 44px;
     align-content: center;
+  }
+
+  .layout :global(.aksel-checkbox__input-wrapper[data-standalone="true"]) {
+    --__axc-radio-checkbox-marker-target: 44px;
   }
 
   .insight :global(.aksel-switch) {
@@ -156,12 +234,22 @@
     min-inline-size: 44px;
   }
 
-  .layout :global(.aksel-chips__chip-text) {
+  :is(.layout, .sheet) :global(.aksel-chips__chip-text) {
     white-space: normal;
     overflow-wrap: anywhere;
   }
 
-  .layout :is(a:global(.aksel-link), a:global(.aksel-button), td a, th a, h2 > a, h3 > a) {
+  .layout
+    :is(
+      .touchLink,
+      a:global(.aksel-link),
+      a:global(.aksel-button),
+      [aria-label="Innholdsfortegnelse"] a,
+      td a,
+      th a,
+      h2 > a,
+      h3 > a
+    ) {
     display: inline-flex;
     align-items: center;
     min-block-size: 44px;

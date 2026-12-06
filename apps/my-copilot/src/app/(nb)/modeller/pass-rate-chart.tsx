@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { Scatter } from "react-chartjs-2";
 import type { Chart, ChartDataset, Plugin, TooltipItem } from "chart.js";
+import { ChartWithLegend } from "@/components/charts/chart-with-legend";
+import styles from "@/components/admin/admin-responsive.module.css";
 // Registers the Chart.js scales and elements the site uses.
 import "@/lib/chart-utils";
 
@@ -35,7 +37,7 @@ const FRONTIER = "Beste avveining";
 const PARTIAL = " (delvis testsett)";
 const modelOf = (label: string | null | undefined) => label?.replace(PARTIAL, "") ?? null;
 // Below this width the direct labels have no room, so the legend takes over.
-const LABEL_MIN_WIDTH = 640;
+const LABEL_MIN_WIDTH = 768;
 // With this many repeats the interval is narrow enough that the bar adds nothing.
 const CI_MAX_N = 30;
 
@@ -141,6 +143,7 @@ export function PassRateChart({
   highlight?: string | null;
 }) {
   const [hovered, setHovered] = useState<string | null>(null);
+  const [hidden, setHidden] = useState<string[]>([]);
   const highlight = hovered ?? selected;
   const [wide, setWide] = useState(true);
   useEffect(() => {
@@ -153,51 +156,52 @@ export function PassRateChart({
 
   const toData = (own: ChartPoint[]) =>
     own.map((p) => ({ x: p.credits, y: p.passPercent, effort: p.effort, n: p.n, low: p.low, high: p.high }));
-  const datasets: ChartDataset<"scatter">[] = models
-    .filter((model) => points.some((p) => p.model === model))
-    .flatMap((model) => {
-      const base = SERIES[models.indexOf(model) % SERIES.length];
-      const color = fade(base, !highlight || highlight === model);
-      // Line runs cheapest → dearest, so it never doubles back on the log axis.
-      const own = points.filter((p) => p.model === model).sort((a, b) => a.credits - b.credits);
-      const full = own.filter((p) => !p.partial);
-      const part = own.filter((p) => p.partial);
-      const common = {
-        borderColor: color,
-        pointRadius: 7,
-        pointHoverRadius: 9,
-        pointHitRadius: 12,
-        order: highlight === model ? 0 : 1,
-      };
-      const sets: ChartDataset<"scatter">[] = [];
-      if (full.length)
-        sets.push({
-          ...common,
-          label: model,
-          data: toData(full),
-          pointStyle: full.map((p) => EFFORT_SHAPE[p.effort] ?? "circle"),
-          backgroundColor: color,
-          borderWidth: highlight === model ? 2.5 : 1.5,
-          pointBorderColor: "#ffffff",
-          pointBorderWidth: 2,
-          showLine: true,
-        });
-      if (part.length)
-        sets.push({
-          ...common,
-          label: model + PARTIAL,
-          data: toData(part),
-          pointStyle: part.map((p) => EFFORT_SHAPE[p.effort] ?? "circle"),
-          backgroundColor: "#ffffff",
-          pointBorderColor: color,
-          pointBorderWidth: 2,
-          showLine: false,
-        });
-      return sets;
-    });
+  const plottedModels = models.filter((model) => points.some((p) => p.model === model));
+  const datasets: ChartDataset<"scatter">[] = plottedModels.flatMap((model) => {
+    const base = SERIES[models.indexOf(model) % SERIES.length];
+    const color = fade(base, !highlight || highlight === model);
+    // Line runs cheapest → dearest, so it never doubles back on the log axis.
+    const own = points.filter((p) => p.model === model).sort((a, b) => a.credits - b.credits);
+    const full = own.filter((p) => !p.partial);
+    const part = own.filter((p) => p.partial);
+    const common = {
+      borderColor: color,
+      hidden: !wide && hidden.includes(model),
+      pointRadius: 7,
+      pointHoverRadius: 9,
+      pointHitRadius: 12,
+      order: highlight === model ? 0 : 1,
+    };
+    const sets: ChartDataset<"scatter">[] = [];
+    if (full.length)
+      sets.push({
+        ...common,
+        label: model,
+        data: toData(full),
+        pointStyle: full.map((p) => EFFORT_SHAPE[p.effort] ?? "circle"),
+        backgroundColor: color,
+        borderWidth: highlight === model ? 2.5 : 1.5,
+        pointBorderColor: "#ffffff",
+        pointBorderWidth: 2,
+        showLine: true,
+      });
+    if (part.length)
+      sets.push({
+        ...common,
+        label: model + PARTIAL,
+        data: toData(part),
+        pointStyle: part.map((p) => EFFORT_SHAPE[p.effort] ?? "circle"),
+        backgroundColor: "#ffffff",
+        pointBorderColor: color,
+        pointBorderWidth: 2,
+        showLine: false,
+      });
+    return sets;
+  });
   if (frontier) {
     datasets.push({
       label: FRONTIER,
+      hidden: !wide && hidden.includes(FRONTIER),
       data: paretoFrontier(points).map((p) => ({ x: p.credits, y: p.passPercent, effort: p.effort, n: p.n })),
       showLine: true,
       borderColor: "#475569",
@@ -214,6 +218,12 @@ export function PassRateChart({
     });
   }
   const overlayOptions: OverlayOptions = { ci, labels: wide, highlight };
+  const legend = plottedModels.map((label) => ({
+    label,
+    color: SERIES[models.indexOf(label) % SERIES.length],
+    hidden: hidden.includes(label),
+  }));
+  if (frontier) legend.push({ label: FRONTIER, color: "#475569", hidden: hidden.includes(FRONTIER) });
 
   return (
     <figure
@@ -221,76 +231,76 @@ export function PassRateChart({
       style={{ padding: "var(--ax-space-16)" }}
       aria-label={title}
     >
-      <div style={{ position: "relative", height: "20rem" }} onMouseLeave={() => setHovered(null)}>
-        <Scatter
-          aria-label={title}
-          role="img"
-          data={{ datasets }}
-          plugins={[overlay]}
-          options={{
-            responsive: true,
-            maintainAspectRatio: false,
-            // Static render, so screenshots are deterministic.
-            animation: false,
-            // Points on 100 % or the largest credit value would otherwise be cut in half.
-            clip: false,
-            // Room on the right for the direct labels.
-            layout: { padding: { top: 12, bottom: 12, left: 12, right: wide ? 140 : 12 } },
-            onHover: (_event, elements, chart) => {
-              const label = elements.length ? chart.data.datasets[elements[0].datasetIndex].label : null;
-              setHovered(label === FRONTIER ? null : modelOf(label));
-            },
-            plugins: {
-              // @ts-expect-error: options for the local overlay plugin above.
-              passOverlay: overlayOptions,
-              legend: {
-                display: !wide,
-                position: "top",
-                labels: {
-                  usePointStyle: true,
-                  pointStyle: "circle",
-                  color: "#475569",
-                  filter: (item) => !item.text.endsWith(PARTIAL),
-                },
+      <div data-measurement-chart="">
+        <ChartWithLegend
+          items={legend}
+          legendClassName={styles.mobileChartLegend}
+          onToggle={(label, isHidden) =>
+            setHidden((current) => (isHidden ? current.filter((item) => item !== label) : [...current, label]))
+          }
+        >
+          <Scatter
+            aria-label={title}
+            role="img"
+            onMouseLeave={() => setHovered(null)}
+            data={{ datasets }}
+            plugins={[overlay]}
+            options={{
+              responsive: true,
+              maintainAspectRatio: false,
+              // Static render, so screenshots are deterministic.
+              animation: false,
+              // Points on 100 % or the largest credit value would otherwise be cut in half.
+              clip: false,
+              // Room on the right for the direct labels.
+              layout: { padding: { top: 12, bottom: 12, left: 12, right: wide ? 140 : 12 } },
+              onHover: (_event, elements, chart) => {
+                const label = elements.length ? chart.data.datasets[elements[0].datasetIndex].label : null;
+                setHovered(label === FRONTIER ? null : modelOf(label));
               },
-              tooltip: {
-                filter: (item) => item.dataset.label !== FRONTIER,
-                callbacks: {
-                  label: (ctx: TooltipItem<"scatter">) => {
-                    const raw = ctx.raw as Raw;
-                    return `${ctx.dataset.label} (${raw.effort}): ${Math.round(raw.y)} % bestått (95 %-intervall ${Math.round(raw.low)}–${Math.round(raw.high)} %), ${raw.x.toLocaleString("nb-NO")} credits, n=${raw.n}`;
+              plugins: {
+                // @ts-expect-error: options for the local overlay plugin above.
+                passOverlay: overlayOptions,
+                legend: { display: false },
+                tooltip: {
+                  filter: (item) => item.dataset.label !== FRONTIER,
+                  callbacks: {
+                    label: (ctx: TooltipItem<"scatter">) => {
+                      const raw = ctx.raw as Raw;
+                      return `${ctx.dataset.label} (${raw.effort}): ${Math.round(raw.y)} % bestått (95 %-intervall ${Math.round(raw.low)}–${Math.round(raw.high)} %), ${raw.x.toLocaleString("nb-NO")} credits, n=${raw.n}`;
+                    },
                   },
                 },
               },
-            },
-            scales: {
-              x: {
-                // Log scale: 1.6 and 154 credits both stay readable.
-                type: "logarithmic",
-                min: xRange[0],
-                max: xRange[1],
-                title: { display: true, text: "Median credits per kjøring", color: "#475569" },
-                grid: { color: "rgba(0, 0, 0, 0.06)" },
-                ticks: {
-                  color: "#6B7280",
-                  // Only 1-2-5 steps, so the axis is not crowded.
-                  callback: (value) => {
-                    const v = Number(value);
-                    const lead = v / 10 ** Math.floor(Math.log10(v));
-                    return [1, 2, 5].some((d) => Math.abs(lead - d) < 1e-9) ? v.toLocaleString("nb-NO") : "";
+              scales: {
+                x: {
+                  // Log scale: 1.6 and 154 credits both stay readable.
+                  type: "logarithmic",
+                  min: xRange[0],
+                  max: xRange[1],
+                  title: { display: true, text: "Median credits per kjøring", color: "#475569" },
+                  grid: { color: "rgba(0, 0, 0, 0.06)" },
+                  ticks: {
+                    color: "#6B7280",
+                    // Only 1-2-5 steps, so the axis is not crowded.
+                    callback: (value) => {
+                      const v = Number(value);
+                      const lead = v / 10 ** Math.floor(Math.log10(v));
+                      return [1, 2, 5].some((d) => Math.abs(lead - d) < 1e-9) ? v.toLocaleString("nb-NO") : "";
+                    },
                   },
                 },
+                y: {
+                  min: 0,
+                  max: 100,
+                  title: { display: true, text: "Bestått (%)", color: "#475569" },
+                  grid: { color: "rgba(0, 0, 0, 0.06)" },
+                  ticks: { color: "#6B7280" },
+                },
               },
-              y: {
-                min: 0,
-                max: 100,
-                title: { display: true, text: "Bestått (%)", color: "#475569" },
-                grid: { color: "rgba(0, 0, 0, 0.06)" },
-                ticks: { color: "#6B7280" },
-              },
-            },
-          }}
-        />
+            }}
+          />
+        </ChartWithLegend>
       </div>
       <figcaption className="text-sm" style={{ color: "#475569", marginTop: "var(--ax-space-8)" }}>
         Slik leser du diagrammet: jo høyere og lenger til venstre et punkt står, jo flere sjekker besto modellen og jo

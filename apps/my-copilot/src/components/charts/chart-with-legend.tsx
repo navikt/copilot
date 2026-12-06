@@ -6,11 +6,13 @@ export function ChartWithLegend({
   children,
   items,
   onToggle,
+  legendClassName,
   plotHeight,
 }: {
   children: ReactNode;
   items: { label: string; color: number | string; hidden: boolean }[];
   onToggle: (label: string, hidden: boolean) => void;
+  legendClassName?: string;
   plotHeight?: number;
 }) {
   return (
@@ -18,7 +20,7 @@ export function ChartWithLegend({
       <div className="relative min-h-0 flex-1" style={{ blockSize: plotHeight }} data-event-plot>
         {children}
       </div>
-      <HStack justify="center" wrap>
+      <HStack justify="center" wrap className={legendClassName}>
         {items.map(({ label, color, hidden }) => (
           <Button
             key={label}
