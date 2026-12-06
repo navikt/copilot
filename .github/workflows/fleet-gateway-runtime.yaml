@@ -1,0 +1,43 @@
+name: fleet-gateway-runtime build-deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/fleet-gateway-runtime/**'
+      - '.github/workflows/fleet-gateway-runtime.yaml'
+      - '.github/workflows/mise-build-deploy-nais.yaml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'apps/fleet-gateway-runtime/**'
+      - '.github/workflows/fleet-gateway-runtime.yaml'
+      - '.github/workflows/mise-build-deploy-nais.yaml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    permissions:
+      contents: read
+      # Read ci.yaml runs: deploy waits for a green ci-ok on this commit.
+      actions: read
+      id-token: write
+      packages: read
+    uses: ./.github/workflows/mise-build-deploy-nais.yaml
+    with:
+      working-directory: apps/fleet-gateway-runtime
+      mise-setup-tasks: '["install"]'
+      mise-tasks: '["lint", "check"]'
+      deploys-to-nais: true
+      deploy-pr-to-dev: false
+      check-on-pr: true
+      nais-team: copilot
+      # Dev only. No prod manifest exists; prod needs ROS and an owner decision (#2686).
+      nais-clusters: '["dev-gcp"]'
