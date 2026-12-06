@@ -331,7 +331,7 @@ func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, 
 	// Usage is untrusted. The total must be present and reconcile with the parts, so thinking tokens
 	// cannot be dropped silently; anything else keeps the hold.
 	const sane = 1 << 30
-	if um.Prompt == nil || um.Candidates == nil || um.Total == nil || *um.Prompt < 0 || *um.Candidates < 0 || *um.Candidates > sane || *um.Total > sane {
+	if um.Prompt == nil || um.Candidates == nil || um.Total == nil || *um.Prompt < 0 || *um.Candidates < 0 || *um.Candidates > sane || *um.Total < *um.Prompt || *um.Total > sane {
 		return http.StatusBadGateway, nil, usage{}, gid, "usage_missing"
 	}
 	var th int64

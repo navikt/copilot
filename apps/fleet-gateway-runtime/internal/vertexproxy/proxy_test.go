@@ -639,3 +639,13 @@ func TestFinalAuditFailureWithholdsAnswer(t *testing.T) {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 }
+
+func TestNegativeTotalKeepsHold(t *testing.T) {
+	e := newEnv(t)
+	e.reply = func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"usageMetadata":{"promptTokenCount":5,"candidatesTokenCount":0,"totalTokenCount":-9223372036854775808}}`)
+	}
+	if w := e.do(goodPath, goodBody, nil); w.Code != 502 || e.used() == 0 {
+		t.Fatalf("%d used=%d", w.Code, e.used())
+	}
+}
