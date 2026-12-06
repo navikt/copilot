@@ -73,6 +73,22 @@ export const gatewayRemote = (team: string, name: string) =>
 const GATEWAY_PREFIX = "https://fleet-gateway.{{domain_internal}}";
 export const isGatewayRemote = (u?: string) => !!u && u.startsWith(GATEWAY_PREFIX);
 export const isRegistryOnly = (spec?: MCPServerSpec) => spec?.upstream === undefined;
+
+const IPV4_LOOPBACK = /^127(\.\d{1,3}){3}$/;
+const isLoopback = (u: URL) =>
+  u.hostname === "localhost" || u.hostname === "localhost." || u.hostname === "[::1]" || IPV4_LOOPBACK.test(u.hostname);
+
+/** How a registry-only server runs: remote hosts other than loopback make it external, otherwise it is local. */
+export function registryRunLabel(registry?: RegistryEntry) {
+  const remotes = registry?.remotes ?? [];
+  if (!remotes.length) return "Lokal";
+  const parsed = remotes.map((r) => ({ r, u: r.url ? URL.parse(r.url) : null }));
+  if (parsed.every(({ u }) => u && isLoopback(u))) return "Lokal";
+  const pick = parsed.find(({ u }) => !u || !isLoopback(u)) ?? parsed[0];
+  const detail = pick.u?.host || pick.r.type;
+  return detail ? `Ekstern: ${detail}` : "Ekstern";
+}
+
 export const REGISTRY_REQUIRED =
   "En MCP-server uten rute må ha en oppføring i registeret. Bruk «Avpubliser» for å fjerne den.";
 
