@@ -4,12 +4,13 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -77,6 +78,9 @@ func New(cfg Config, d Deps) (*Handler, error) {
 	if d.Verifier == nil || d.Authz == nil || d.Ledger == nil || d.Audit == nil || d.Tokens == nil {
 		return nil, errors.New("all dependencies are required")
 	}
+	if d.Upstream != "" && !loopbackURL(d.Upstream) {
+		return nil, errors.New("upstream override must be a loopback http(s) URL")
+	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
@@ -87,6 +91,16 @@ func New(cfg Config, d Deps) (*Handler, error) {
 	// No redirects, and no transparent retries: a retry is a new reservation made by the caller.
 	c := &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return &Handler{cfg: cfg, d: d, client: c}, nil
+}
+
+// loopbackURL keeps the test-only Upstream override from ever pointing at a real host.
+func loopbackURL(s string) bool {
+	u, err := url.Parse(s)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil {
+		return false
+	}
+	ip := net.ParseIP(u.Hostname())
+	return ip != nil && ip.IsLoopback()
 }
 
 var pathRe = regexp.MustCompile(`^/v1/models/([a-z0-9-]+):generateContent$`)
@@ -155,7 +169,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Body is read only after authorization, with a size cap, so unauthenticated callers cannot hold the connection.
-	_ = http.NewResponseController(w).SetReadDeadline(start.Add(10 * time.Second))
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(10 * time.Second))
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, h.cfg.MaxBodyBytes))
 	if err != nil {
 		reply(w, http.StatusBadRequest, "bad_request")
@@ -192,7 +206,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A panic after Reserve must not leave the hold open: close it and keep it charged, since Google may have billed.
+	open := true
+	defer func() {
+		if open {
+			_ = h.d.Ledger.Keep(context.WithoutCancel(r.Context()), callID)
+		}
+	}()
 	status, resp, usage, gid, reason := h.dispatch(r.Context(), g, cl.Expires, out)
+	open = false
 	rec.GoogleRequestID = gid
 	rec.InputTokens, rec.OutputTokens = usage.in, usage.out
 	switch reason {
@@ -222,6 +244,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.audit(r.Context(), rec, "released", reason, start)
+		if reason == "token_expired" { // uniform body: do not tell the caller why
+			unauthorized(w)
+			return
+		}
 		reply(w, status, reason)
 	default:
 		// Transport error, 5xx, missing usage, cancel: Google may have charged. Keep the hold.
@@ -384,5 +410,3 @@ func newCallID() string {
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
 }
-
-var _ = subtle.ConstantTimeCompare

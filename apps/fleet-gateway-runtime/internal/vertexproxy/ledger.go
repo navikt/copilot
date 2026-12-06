@@ -84,22 +84,29 @@ func (l *MemLedger) Reserve(_ context.Context, team, callID string, amount int64
 	}
 	month := now.UTC().Format("2006-01")
 	l.mu.Lock()
-	defer l.mu.Unlock()
 	if l.seen[callID] {
+		l.mu.Unlock()
 		return ErrDuplicate
 	}
 	k := team + "|" + month
 	if l.used[k] > l.capFor(team)-amount { // no overflow: amount > 0 and cap <= ceiling
+		l.mu.Unlock()
 		return ErrCapExceeded
-	}
-	if commit != nil {
-		if err := commit(); err != nil {
-			return err
-		}
 	}
 	l.seen[callID] = true
 	l.used[k] += amount
 	l.open[callID] = hold{team, month, amount}
+	l.mu.Unlock()
+	if commit != nil {
+		if err := commit(); err != nil { // commit runs unlocked; roll the provisional hold back
+			l.mu.Lock()
+			delete(l.seen, callID)
+			delete(l.open, callID)
+			l.used[k] -= amount
+			l.mu.Unlock()
+			return err
+		}
+	}
 	return nil
 }
 
