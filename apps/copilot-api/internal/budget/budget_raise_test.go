@@ -100,10 +100,13 @@ type fakeGitHub struct {
 	noExpiry      bool            // ignore expires_at like a GitHub that drops it
 	failList      int             // fail the next N list calls
 	hideLists     int             // omit stored budgets from the next N lists that would show them
+	staleLists    int             // the next N lists after a PATCH show the budget as it was before it
 	failListUsers map[string]bool // always fail list calls for these logins
 	skew          float64         // stored amount differs from the one sent
 	noSKU         bool            // list without budget_product_sku
 	truncate      bool            // create, then answer 201 with a cut-off body
+
+	beforePatch map[string]ghBudget // what staleLists shows, by ID
 }
 
 func (f *fakeGitHub) handler() http.Handler {
@@ -143,6 +146,15 @@ func (f *fakeGitHub) handler() http.Handler {
 			if len(budgets) > 0 && f.hideLists > 0 {
 				f.hideLists--
 				budgets = nil
+			}
+			if len(f.beforePatch) > 0 && f.staleLists > 0 {
+				f.staleLists--
+				budgets = slices.Clone(budgets)
+				for i, b := range budgets {
+					if old, ok := f.beforePatch[b.ID]; ok {
+						budgets[i] = old
+					}
+				}
 			}
 			out := ghUserBudgets{User: u, Budgets: append([]ghBudget{shared}, budgets...), Effective: eff, HasNextPage: new(f.nextPage)}
 			if f.editList != nil {
@@ -207,7 +219,13 @@ func (f *fakeGitHub) handler() http.Handler {
 			for login, bs := range f.budgets {
 				for i := range bs {
 					if bs[i].ID == id {
-						f.budgets[login][i].Amount = body["budget_amount"].(float64)
+						if f.staleLists > 0 {
+							if f.beforePatch == nil {
+								f.beforePatch = map[string]ghBudget{}
+							}
+							f.beforePatch[id] = bs[i]
+						}
+						f.budgets[login][i].Amount = body["budget_amount"].(float64) + f.skew
 						f.budgets[login][i].ExpiresAt = body["expires_at"].(string)
 						w.WriteHeader(http.StatusOK)
 						return
@@ -1534,6 +1552,100 @@ func TestBudgetRaiseReadBackMissing(t *testing.T) {
 	}
 }
 
+// TestBudgetRaiseReadBackLagging: GitHub's list can still show the budget as it
+// was before a PATCH that returned 200. That is retried like a missing ID and
+// ends unknown, never failed or applied. Any other value fails at once.
+func TestBudgetRaiseReadBackLagging(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		staleLists int
+		skew       float64
+		code       int
+		status     string
+		lists      int // list calls in the read-back
+	}{
+		{"old amount, then new", 1, 0, http.StatusCreated, "applied", 2},
+		{"old amount through retries", 4, 0, http.StatusBadGateway, "pending", 4},
+		{"neither old nor new", 0, 0.9, http.StatusBadGateway, "failed", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newBudgetEnv(t, openBudgetTestDB(t))
+			e.profile("ola")
+			e.h.verifyRetryDelays = []time.Duration{0, 0, 0}
+			e.gh.defaultUSD = 100
+			if code, out := e.raise("ola", "k1"); code != http.StatusCreated {
+				t.Fatalf("first raise: %d %v", code, out)
+			}
+			e.gh.mu.Lock()
+			before := e.gh.budgets["ola"][0]
+			e.gh.staleLists, e.gh.skew = tc.staleLists, tc.skew
+			listsBefore := e.gh.lists
+			e.gh.mu.Unlock()
+
+			code, out := e.raise("ola", "k2")
+			raise, _ := out["raise"].(map[string]any)
+			if code != tc.code || raise["status"] != tc.status {
+				t.Fatalf("want %d %s, got %d %v", tc.code, tc.status, code, out)
+			}
+			e.gh.mu.Lock()
+			writes, lists, left := strings.Join(e.gh.writes, ","), e.gh.lists-listsBefore, e.gh.staleLists
+			e.gh.mu.Unlock()
+			if writes != "POST,PATCH "+before.ID {
+				t.Errorf("writes = %s", writes)
+			}
+			// One list before the write, the rest are read-back attempts.
+			if lists-1 != tc.lists || left != 0 {
+				t.Errorf("read-back lists = %d, stale lists left = %d; want %d, 0", lists-1, left, tc.lists)
+			}
+			if n := e.count(`SELECT count(*) FROM budget_audit a JOIN budget_raises r ON r.id = a.raise_id
+				WHERE r.idempotency_key = 'k2' AND r.status = $1 AND a.github_status = 200 AND a.github_budget_id = $2`, tc.status, before.ID); n != 1 {
+				t.Errorf("want the raise %s with an audit row for PATCH 200 on %s, got %d", tc.status, before.ID, n)
+			}
+			if tc.status == "pending" {
+				// Reconciliation settles it; a later list never credits it.
+				e.exec("UPDATE budget_raises SET created_at = now() - interval '2 hours' WHERE idempotency_key = 'k2'")
+				if n, err := e.h.reconcileStuck(context.Background()); err != nil || n != 1 {
+					t.Fatalf("reconcileStuck = %d, %v; want 1, nil", n, err)
+				}
+				if n := e.count("SELECT count(*) FROM budget_raises WHERE idempotency_key = 'k2' AND status = 'failed'"); n != 1 {
+					t.Error("reconciled raise must be failed, not applied")
+				}
+			}
+		})
+	}
+}
+
+func TestBudgetRaiseAuditSurvivesReadBackTimeout(t *testing.T) {
+	e := newBudgetEnv(t, openBudgetTestDB(t))
+	e.profile("ola")
+	if code, out := e.raise("ola", "k1"); code != http.StatusCreated {
+		t.Fatalf("first raise: %d %v", code, out)
+	}
+
+	e.h.writeTimeout = 500 * time.Millisecond
+	e.h.verifyRetryDelays = []time.Duration{time.Hour}
+	e.gh.mu.Lock()
+	id := e.gh.budgets["ola"][0].ID
+	e.gh.staleLists = 2
+	e.gh.mu.Unlock()
+
+	code, out := e.raise("ola", "k2")
+	raise, _ := out["raise"].(map[string]any)
+	if code != http.StatusBadGateway || raise["status"] != "pending" {
+		t.Fatalf("want 502 pending, got %d %v", code, out)
+	}
+	e.gh.mu.Lock()
+	left := e.gh.staleLists
+	e.gh.mu.Unlock()
+	if left != 1 {
+		t.Fatalf("stale lists left = %d, want 1 after the first read-back", left)
+	}
+	if n := e.count(`SELECT count(*) FROM budget_audit a JOIN budget_raises r ON r.id = a.raise_id
+		WHERE r.idempotency_key = 'k2' AND r.status = 'pending' AND a.github_status = 200 AND a.github_budget_id = $1`, id); n != 1 {
+		t.Errorf("want a pending raise with an audit row for PATCH 200 on %s, got %d", id, n)
+	}
+}
+
 func TestBudgetReconcileMissingWrittenIDDoesNotAdopt(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
@@ -1601,7 +1713,7 @@ func TestBudgetRaiseReadBackCanceled(t *testing.T) {
 			},
 		}
 		result := make(chan error, 1)
-		go func() { result <- h.verify(ctx, "ola", "b1", 300, time.Time{}) }()
+		go func() { result <- h.verify(ctx, "ola", "b1", ghBudget{}, 300, time.Time{}) }()
 		synctest.Wait()
 		cancel()
 		if err := <-result; !errors.Is(err, errReadBackUnavailable) || !errors.Is(err, context.Canceled) {
