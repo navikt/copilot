@@ -56,7 +56,8 @@ type Config struct {
 	Now              func() time.Time // test seam
 }
 
-var modelIDRe = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,63}$`)
+// Only a Neon ID is accepted, so a Carbon ID cannot be billed and audited as Neon.
+var modelIDRe = regexp.MustCompile(`^gemini-4-neon[a-z0-9.-]{0,40}$`)
 
 // ErrDisabled is returned by New when the switch is off.
 var ErrDisabled = errors.New("vertex proxy is off")
@@ -68,7 +69,7 @@ func (c Config) validate() error {
 	case c.Project != DevProject:
 		return errors.New("project must be the dev project; prod is not configured")
 	case !modelIDRe.MatchString(c.NeonModelID):
-		return errors.New("NeonModelID must be an exact model ID")
+		return errors.New("NeonModelID must be a gemini-4-neon model ID")
 	case c.Price.InputPerMTok <= 0 || c.Price.OutputPerMTok <= 0 || c.Price.InputPerMTok > 1e9 || c.Price.OutputPerMTok > 1e9:
 		return errors.New("price missing or out of range")
 	case c.Issuer == "" || c.Audience == "" || c.Role == "":

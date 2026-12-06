@@ -18,7 +18,8 @@ var (
 // A Postgres ledger shared with the Copilot spend replaces MemLedger before more than one replica runs.
 type Ledger interface {
 	// Reserve holds amount against the team's cap for the UTC month of now. It must be atomic across callers.
-	Reserve(ctx context.Context, team, callID string, amount int64, now time.Time) error
+	// commit writes the admission audit row; a real ledger runs it in the same transaction, and an error means no hold.
+	Reserve(ctx context.Context, team, callID string, amount int64, now time.Time, commit func() error) error
 	// Settle closes the call at the actual cost. The unspent part is refunded; an overrun refunds nothing and is returned.
 	Settle(ctx context.Context, callID string, actual int64) (overrun int64, err error)
 	// Release refunds the whole hold. Only for refusals where no charge can exist.
@@ -76,7 +77,7 @@ func (l *MemLedger) SetCap(team string, newCap int64, who, reason string, now ti
 	return nil
 }
 
-func (l *MemLedger) Reserve(_ context.Context, team, callID string, amount int64, now time.Time) error {
+func (l *MemLedger) Reserve(_ context.Context, team, callID string, amount int64, now time.Time, commit func() error) error {
 	if team == "" || callID == "" || amount <= 0 {
 		return errors.New("invalid reservation")
 	}
@@ -89,6 +90,11 @@ func (l *MemLedger) Reserve(_ context.Context, team, callID string, amount int64
 	k := team + "|" + month
 	if l.used[k] > l.capFor(team)-amount { // no overflow: amount > 0 and cap <= ceiling
 		return ErrCapExceeded
+	}
+	if commit != nil {
+		if err := commit(); err != nil {
+			return err
+		}
 	}
 	l.seen[callID] = true
 	l.used[k] += amount
@@ -115,7 +121,8 @@ func (l *MemLedger) Settle(_ context.Context, callID string, actual int64) (int6
 	if actual < 0 {
 		return 0, errors.New("negative usage") // hold stays charged: take already closed it without refund
 	}
-	if actual >= h.amount {
+	if actual >= h.amount { // overrun: the real cost counts against the month, the refund is zero
+		l.used[h.team+"|"+h.month] += actual - h.amount
 		return actual - h.amount, nil
 	}
 	l.used[h.team+"|"+h.month] -= h.amount - actual // refund against the stored month, not now

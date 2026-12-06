@@ -28,13 +28,17 @@ type fakeAuthz struct {
 	err        error
 	revalidate atomic.Value // error
 	grant      Grant
+	loose      bool // skips the lease comparison, to test the proxy's own check
 }
 
-func (f *fakeAuthz) Authorize(_ context.Context, azp, job, model string) (Grant, error) {
+func (f *fakeAuthz) Authorize(_ context.Context, azp, job, lease, alias string) (Grant, error) {
 	if f.err != nil {
 		return Grant{}, f.err
 	}
-	if model != ModelNeon {
+	if f.grant == (Grant{}) {
+		return f.grant, nil
+	}
+	if alias != NeonAlias || (lease != f.grant.LeaseID && !f.loose) {
 		return Grant{}, ErrNoAccess
 	}
 	return f.grant, nil
@@ -80,7 +84,7 @@ type env struct {
 	reply  func(w http.ResponseWriter, r *http.Request)
 }
 
-const okReply = `{"candidates":[{"content":{"parts":[{"text":"hi"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":5,"thoughtsTokenCount":5}}`
+const okReply = `{"candidates":[{"content":{"parts":[{"text":"hi"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":5,"thoughtsTokenCount":5,"totalTokenCount":20}}`
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
@@ -94,7 +98,7 @@ func newEnv(t *testing.T) *env {
 		e.reply(w, r)
 	}))
 	t.Cleanup(e.srv.Close)
-	e.cfg = Config{Enabled: true, Project: DevProject, NeonModelID: "neon-test-1", Price: Price{1_000_000, 4_000_000},
+	e.cfg = Config{Enabled: true, Project: DevProject, NeonModelID: "gemini-4-neon-test", Price: Price{1_000_000, 4_000_000},
 		Issuer: "iss", Audience: "aud", Role: "vertex.invoke", MaxBodyBytes: 1 << 16, MaxResponseBytes: 1 << 16,
 		MaxOutputTokens: 1000, CallDeadline: 5 * time.Second, RevalidateEvery: 10 * time.Millisecond, Now: func() time.Time { return t0 }}
 	e.ver = &fakeVerifier{cl: Claims{Issuer: "iss", Audience: []string{"aud"}, AuthorizedParty: "app-1", IDType: "app",
@@ -120,6 +124,7 @@ func (e *env) do(path, body string, mod func(*http.Request)) *httptest.ResponseR
 	r.Header.Set("Authorization", "Bearer tok")
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("X-Fleet-Job-Id", "job-1")
+	r.Header.Set("X-Fleet-Lease-Id", "lease-1")
 	if mod != nil {
 		mod(r)
 	}
@@ -157,6 +162,7 @@ func TestNewFailsClosed(t *testing.T) {
 		"prod":          func(c *Config) { c.Project = "copilot-prod-c697" },
 		"no price":      func(c *Config) { c.Price = Price{} },
 		"bad id":        func(c *Config) { c.NeonModelID = "gemini-4-neon/../x" },
+		"carbon id":     func(c *Config) { c.NeonModelID = "gemini-4-carbon-1" },
 		"no aud":        func(c *Config) { c.Audience = "" },
 		"long deadline": func(c *Config) { c.CallDeadline = time.Hour },
 	} {
@@ -295,11 +301,11 @@ func TestOutboundIsRebuilt(t *testing.T) {
 		t.Fatal(w.Code, w.Body)
 	}
 	r := e.last.Load().(*http.Request)
-	wantPath := "/v1/projects/" + DevProject + "/locations/eu/publishers/google/models/neon-test-1:generateContent"
+	wantPath := "/v1/projects/" + DevProject + "/locations/eu/publishers/google/models/gemini-4-neon-test:generateContent"
 	if r.URL.Path != wantPath || r.URL.RawQuery != "" {
 		t.Errorf("path %q", r.URL.String())
 	}
-	if r.Header.Get("Authorization") != "Bearer google-token" || r.Header.Get("X-Goog-User-Project") != "" || r.Header.Get("Cookie") != "" || r.Header.Get("X-Fleet-Job-Id") != "" {
+	if r.Header.Get("Authorization") != "Bearer google-token" || r.Header.Get("X-Goog-User-Project") != "" || r.Header.Get("Cookie") != "" || r.Header.Get("X-Fleet-Job-Id") != "" || r.Header.Get("X-Fleet-Lease-Id") != "" {
 		t.Errorf("headers leaked: %v", r.Header)
 	}
 	var sent struct {
@@ -348,11 +354,16 @@ func TestUpstreamOutcomes(t *testing.T) {
 		"401 maps to 502":         {401, `x`, false, 502, "model_auth"},
 		"429 refund":              {429, `x`, false, 502, "model_quota"},
 		"400 refund":              {400, `x`, false, 502, "model_rejected"},
+		"404 refund":              {404, `x`, false, 502, "model_rejected"},
+		"408 keeps hold":          {408, `x`, true, 502, "upstream_error"},
+		"409 keeps hold":          {409, `x`, true, 502, "upstream_error"},
 		"500 keeps hold":          {500, `x`, true, 502, "upstream_error"},
 		"redirect not followed":   {302, ``, true, 502, "upstream_error"},
 		"200 no usage":            {200, `{"candidates":[]}`, true, 502, "usage_missing"},
-		"200 negative usage":      {200, `{"usageMetadata":{"promptTokenCount":-5,"candidatesTokenCount":1}}`, true, 502, "usage_missing"},
-		"200 huge usage":          {200, `{"usageMetadata":{"promptTokenCount":99999999999,"candidatesTokenCount":1}}`, true, 502, "usage_missing"},
+		"200 no total":            {200, `{"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":1}}`, true, 502, "usage_missing"},
+		"200 hidden thoughts":     {200, `{"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":1,"thoughtsTokenCount":50,"totalTokenCount":10}}`, true, 502, "usage_missing"},
+		"200 negative usage":      {200, `{"usageMetadata":{"promptTokenCount":-5,"candidatesTokenCount":1,"totalTokenCount":1}}`, true, 502, "usage_missing"},
+		"200 huge usage":          {200, `{"usageMetadata":{"promptTokenCount":99999999999,"candidatesTokenCount":1,"totalTokenCount":99999999999}}`, true, 502, "usage_missing"},
 		"200 truncated json":      {200, `{"usageMetadata":{"promptTok`, true, 502, "usage_missing"},
 	}
 	for name, c := range cases {
@@ -373,6 +384,9 @@ func TestUpstreamOutcomes(t *testing.T) {
 			if (e.used() > 0) != c.keep {
 				t.Fatalf("used=%d keep=%v", e.used(), c.keep)
 			}
+			if len(e.ledger.open) != 0 {
+				t.Fatal("call left open: hold neither kept nor released")
+			}
 			if strings.Contains(w.Body.String(), `"error":"x"`) {
 				t.Fatal("upstream error body passed through")
 			}
@@ -384,11 +398,11 @@ func TestOverrunClampsRefundAndIsRecorded(t *testing.T) {
 	e := newEnv(t)
 	e.cfg.Price = Price{1_000_000, 4_000_000}
 	e.reply = func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.WriteString(w, `{"usageMetadata":{"promptTokenCount":1000000,"candidatesTokenCount":1000}}`)
+		_, _ = io.WriteString(w, `{"usageMetadata":{"promptTokenCount":1000000,"candidatesTokenCount":1000,"totalTokenCount":1001000}}`)
 	}
 	e.do(goodPath, goodBody, nil)
 	last := e.audit.recs[len(e.audit.recs)-1]
-	if last.OverrunMicro <= 0 || last.SettledMicro != last.ReservedMicro || e.used() != last.ReservedMicro {
+	if last.OverrunMicro <= 0 || last.SettledMicro != last.ReservedMicro || e.used() != last.ReservedMicro+last.OverrunMicro {
 		t.Fatalf("%+v used=%d", last, e.used())
 	}
 }
@@ -431,7 +445,7 @@ func TestConcurrentReservationsNeverPassCap(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if l.Reserve(context.Background(), "t", fmt.Sprint("c", i), 1000, t0) == nil {
+			if l.Reserve(context.Background(), "t", fmt.Sprint("c", i), 1000, t0, nil) == nil {
 				ok.Add(1)
 			}
 		}()
@@ -462,10 +476,10 @@ func TestLedgerReplayAndMonth(t *testing.T) {
 	l := NewMemLedger()
 	ctx := context.Background()
 	late := time.Date(2026, 12, 31, 23, 59, 58, 0, time.UTC)
-	if err := l.Reserve(ctx, "t", "c1", 1000, late); err != nil {
+	if err := l.Reserve(ctx, "t", "c1", 1000, late, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.Reserve(ctx, "t", "c1", 1000, late); !errors.Is(err, ErrDuplicate) {
+	if err := l.Reserve(ctx, "t", "c1", 1000, late, nil); !errors.Is(err, ErrDuplicate) {
 		t.Fatal("duplicate call id must be refused")
 	}
 	if _, err := l.Settle(ctx, "c1", 400); err != nil { // settled in January, refunded to December
@@ -480,17 +494,17 @@ func TestLedgerReplayAndMonth(t *testing.T) {
 	if l.used["t|2026-12"] != 400 || l.used["t|2027-01"] != 0 {
 		t.Fatalf("%v", l.used)
 	}
-	if err := l.Reserve(ctx, "t", "c2", 0, late); err == nil {
+	if err := l.Reserve(ctx, "t", "c2", 0, late, nil); err == nil {
 		t.Fatal("zero amount")
 	}
 }
 
 func TestSingleCallOverCapAndOverflow(t *testing.T) {
 	l := NewMemLedger()
-	if err := l.Reserve(context.Background(), "t", "c", DefaultCapMicroUSD+1, t0); !errors.Is(err, ErrCapExceeded) {
+	if err := l.Reserve(context.Background(), "t", "c", DefaultCapMicroUSD+1, t0, nil); !errors.Is(err, ErrCapExceeded) {
 		t.Fatal("single reservation above the cap")
 	}
-	if err := l.Reserve(context.Background(), "t", "d", 1<<62, t0); !errors.Is(err, ErrCapExceeded) {
+	if err := l.Reserve(context.Background(), "t", "d", 1<<62, t0, nil); !errors.Is(err, ErrCapExceeded) {
 		t.Fatal("huge reservation")
 	}
 }
@@ -499,7 +513,7 @@ func TestAuditNeverHoldsContent(t *testing.T) {
 	e := newEnv(t)
 	e.reply = func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Goog-Request-Id", "req-123")
-		_, _ = io.WriteString(w, `{"candidates":[{"content":{"parts":[{"text":"SECRET-RESPONSE"}]}}],"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":1}}`)
+		_, _ = io.WriteString(w, `{"candidates":[{"content":{"parts":[{"text":"SECRET-RESPONSE"}]}}],"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":1,"totalTokenCount":2}}`)
 	}
 	e.do(goodPath, goodBody, nil)
 	e.reply = func(w http.ResponseWriter, r *http.Request) {
@@ -544,5 +558,43 @@ func TestLeaseLostCancelsOpenCall(t *testing.T) {
 	}
 	if e.used() == 0 {
 		t.Fatal("hold must stay: Google may have accepted the call")
+	}
+}
+
+func TestLeaseMismatchAndProfileFirst(t *testing.T) {
+	e := newEnv(t)
+	if w := e.do(goodPath, goodBody, func(r *http.Request) { r.Header.Set("X-Fleet-Lease-Id", "old-lease") }); w.Code != 403 || e.hits.Load() != 0 {
+		t.Fatalf("old lease: %d", w.Code)
+	}
+	e.authz.err = ErrUnknownProfile
+	if w := e.do("/v1/models/gemini-4-carbon:generateContent", goodBody, nil); w.Code != 401 {
+		t.Fatalf("unverified profile must get 401, not a model verdict: %d", w.Code)
+	}
+}
+
+func TestRevalidateBeforeSend(t *testing.T) {
+	e := newEnv(t)
+	e.authz.revalidate.Store(errors.New("cancelled"))
+	if w := e.do(goodPath, goodBody, nil); w.Code != 503 || e.hits.Load() != 0 || e.used() != 0 {
+		t.Fatalf("%d hits=%d used=%d", w.Code, e.hits.Load(), e.used())
+	}
+}
+
+func TestCallBoundedByTokenExpiry(t *testing.T) {
+	e := newEnv(t)
+	e.ver.cl.Expires = t0.Add(30 * time.Millisecond)
+	e.reply = func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() }
+	start := time.Now()
+	if w := e.do(goodPath, goodBody, nil); w.Code != 502 || time.Since(start) > 2*time.Second {
+		t.Fatalf("%d after %v", w.Code, time.Since(start))
+	}
+}
+
+func TestProxyComparesLeaseItself(t *testing.T) {
+	e := newEnv(t)
+	e.authz.loose = true
+	e.authz.grant.LeaseID = "lease-2"
+	if w := e.do(goodPath, goodBody, nil); w.Code != 403 || e.hits.Load() != 0 {
+		t.Fatalf("%d", w.Code)
 	}
 }

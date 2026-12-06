@@ -134,12 +134,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Model: exact match on the alias; Carbon and everything else is a plain 403.
-	if m[1] != NeonAlias {
-		forbidden(w)
-		return
-	}
-	g, err := h.d.Authz.Authorize(r.Context(), cl.AuthorizedParty, r.Header.Get("X-Fleet-Job-Id"), ModelNeon)
+	// Profile and lease first, so only a verified profile can learn that a model is denied.
+	g, err := h.d.Authz.Authorize(r.Context(), cl.AuthorizedParty, r.Header.Get("X-Fleet-Job-Id"), r.Header.Get("X-Fleet-Lease-Id"), m[1])
 	switch {
 	case errors.Is(err, ErrUnknownProfile):
 		unauthorized(w)
@@ -149,6 +145,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case err != nil || g.Team == "" || g.JobID == "" || g.LeaseID == "":
 		reply(w, http.StatusServiceUnavailable, "unavailable")
+		return
+	}
+
+	// Model: exact match on the alias; Carbon and everything else is a plain 403.
+	if m[1] != NeonAlias || g.LeaseID != r.Header.Get("X-Fleet-Lease-Id") {
+		forbidden(w)
 		return
 	}
 
@@ -174,7 +176,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	callID := newCallID()
 	rec := AuditRecord{CallID: callID, Team: g.Team, JobID: g.JobID, LeaseID: g.LeaseID, Profile: cl.AuthorizedParty,
 		Model: ModelNeon, Project: h.cfg.Project, Region: Location, RequestBytes: len(out), ReservedMicro: reserve}
-	if err := h.d.Ledger.Reserve(r.Context(), g.Team, callID, reserve, start); err != nil {
+	// Admission is recorded in the same commit as the hold. No record, no hold, no call.
+	err = h.d.Ledger.Reserve(r.Context(), g.Team, callID, reserve, start, func() error {
+		if !h.audit(r.Context(), rec, "admitted", "ok", start) {
+			return errors.New("audit unavailable")
+		}
+		return nil
+	})
+	if err != nil {
 		if errors.Is(err, ErrCapExceeded) {
 			forbidden(w)
 			return
@@ -182,20 +191,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusServiceUnavailable, "unavailable")
 		return
 	}
-	// Admission is recorded before dispatch. No record, no call.
-	if !h.audit(r.Context(), rec, "admitted", "ok", start) {
-		_ = h.d.Ledger.Release(r.Context(), callID)
-		reply(w, http.StatusServiceUnavailable, "unavailable")
-		return
-	}
 
-	status, resp, usage, gid, reason := h.dispatch(r.Context(), g, callID, sent.GenerationConfig.MaxOutputTokens, out)
+	status, resp, usage, gid, reason := h.dispatch(r.Context(), g, cl.Expires, out)
 	rec.GoogleRequestID = gid
 	rec.InputTokens, rec.OutputTokens = usage.in, usage.out
 	switch reason {
 	case "ok":
 		actual := cost(usage.in, h.cfg.Price.InputPerMTok) + cost(usage.out, h.cfg.Price.OutputPerMTok)
-		over, err := h.d.Ledger.Settle(r.Context(), callID, actual)
+		over, err := h.d.Ledger.Settle(context.WithoutCancel(r.Context()), callID, actual)
 		rec.SettledMicro, rec.OverrunMicro = min(actual, reserve), over
 		if err != nil {
 			rec.SettledMicro = reserve
@@ -207,14 +210,21 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(resp)
-	case "model_rejected", "model_auth", "model_quota", "token_failed":
+	case "model_rejected", "model_auth", "model_quota", "token_failed", "lease_lost_before_send":
 		// Refused before any charge can exist: refund in full.
-		_ = h.d.Ledger.Release(r.Context(), callID)
+		if h.d.Ledger.Release(context.WithoutCancel(r.Context()), callID) != nil {
+			rec.SettledMicro = reserve
+			h.audit(r.Context(), rec, "kept", "ledger_failed", start)
+			reply(w, http.StatusBadGateway, "ledger_failed")
+			return
+		}
 		h.audit(r.Context(), rec, "released", reason, start)
 		reply(w, status, reason)
 	default:
 		// Transport error, 5xx, missing usage, cancel: Google may have charged. Keep the hold.
-		_ = h.d.Ledger.Keep(r.Context(), callID)
+		if h.d.Ledger.Keep(context.WithoutCancel(r.Context()), callID) != nil {
+			reason = "ledger_failed"
+		}
 		rec.SettledMicro = reserve
 		h.audit(r.Context(), rec, "kept", reason, start)
 		reply(w, status, reason)
@@ -224,8 +234,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 type usage struct{ in, out int64 }
 
 // dispatch builds the one outbound POST. Project, location, host, model ID and path come from config only.
-func (h *Handler) dispatch(parent context.Context, g Grant, callID string, maxOut int64, body []byte) (int, []byte, usage, string, string) {
-	ctx, cancel := context.WithTimeout(parent, h.cfg.CallDeadline)
+func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, body []byte) (int, []byte, usage, string, string) {
+	// The call cannot outlive the caller's token.
+	d := h.cfg.CallDeadline
+	if left := tokenExp.Sub(h.cfg.Now()); left < d {
+		d = left
+	}
+	ctx, cancel := context.WithTimeout(parent, d)
 	defer cancel()
 	lost := make(chan struct{})
 	go func() { // cancel the open call when the lease, grant or job state changes
@@ -245,6 +260,9 @@ func (h *Handler) dispatch(parent context.Context, g Grant, callID string, maxOu
 		}
 	}()
 
+	if h.d.Authz.Revalidate(ctx, g) != nil { // nothing is sent yet, so the hold is released
+		return http.StatusServiceUnavailable, nil, usage{}, "", "lease_lost_before_send"
+	}
 	tok, err := h.d.Tokens.Token(ctx)
 	if err != nil || tok == "" {
 		return http.StatusBadGateway, nil, usage{}, "", "token_failed"
@@ -274,13 +292,13 @@ func (h *Handler) dispatch(parent context.Context, g Grant, callID string, maxOu
 	if !googleIDRe.MatchString(gid) {
 		gid = ""
 	}
-	switch c := resp.StatusCode; {
-	case c == http.StatusOK:
-	case c == http.StatusUnauthorized || c == http.StatusForbidden:
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusUnauthorized, http.StatusForbidden:
 		return http.StatusBadGateway, nil, usage{}, gid, "model_auth" // never passed through as 401/403
-	case c == http.StatusTooManyRequests:
+	case http.StatusTooManyRequests:
 		return http.StatusBadGateway, nil, usage{}, gid, "model_quota"
-	case c >= 400 && c < 500:
+	case http.StatusBadRequest, http.StatusNotFound:
 		return http.StatusBadGateway, nil, usage{}, gid, "model_rejected"
 	default:
 		return http.StatusBadGateway, nil, usage{}, gid, "upstream_error"
@@ -295,35 +313,32 @@ func (h *Handler) dispatch(parent context.Context, g Grant, callID string, maxOu
 	default:
 	}
 	var rb struct {
-		UsageMetadata *struct {
-			Prompt, Candidates, Thoughts *int64
-		} `json:"-"`
 		Raw struct {
 			Prompt     *int64 `json:"promptTokenCount"`
 			Candidates *int64 `json:"candidatesTokenCount"`
 			Thoughts   *int64 `json:"thoughtsTokenCount"`
+			Total      *int64 `json:"totalTokenCount"`
 		} `json:"usageMetadata"`
 	}
 	if json.Unmarshal(buf, &rb) != nil {
 		return http.StatusBadGateway, nil, usage{}, gid, "usage_missing"
 	}
-	u2 := rb.Raw
-	// Usage is untrusted: missing prompt or candidate count, negative or absurd values keep the hold.
-	if u2.Prompt == nil || u2.Candidates == nil || *u2.Prompt < 0 || *u2.Candidates < 0 {
+	um := rb.Raw
+	// Usage is untrusted. The total must be present and reconcile with the parts, so thinking tokens
+	// cannot be dropped silently; anything else keeps the hold.
+	const sane = 1 << 30
+	if um.Prompt == nil || um.Candidates == nil || um.Total == nil || *um.Prompt < 0 || *um.Candidates < 0 || *um.Total > sane {
 		return http.StatusBadGateway, nil, usage{}, gid, "usage_missing"
 	}
 	var th int64
-	if u2.Thoughts != nil {
-		if *u2.Thoughts < 0 {
-			return http.StatusBadGateway, nil, usage{}, gid, "usage_missing"
-		}
-		th = *u2.Thoughts
+	if um.Thoughts != nil {
+		th = *um.Thoughts
 	}
-	const sane = 1 << 30
-	if *u2.Prompt > sane || *u2.Candidates > sane || th > sane {
+	out := *um.Total - *um.Prompt
+	if th < 0 || out < *um.Candidates+th || *um.Prompt > sane {
 		return http.StatusBadGateway, nil, usage{}, gid, "usage_missing"
 	}
-	return http.StatusOK, buf, usage{*u2.Prompt, *u2.Candidates + th}, gid, "ok"
+	return http.StatusOK, buf, usage{*um.Prompt, out}, gid, "ok"
 }
 
 func (h *Handler) audit(ctx context.Context, r AuditRecord, decision, reason string, start time.Time) bool {
