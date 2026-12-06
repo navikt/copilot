@@ -29,11 +29,12 @@ func Parse(toolPath, jobChannel string) (Config, error) {
 // ModelAllowed checks ADR model names. Provider-specific IDs and team approval are separate.
 func ModelAllowed(model string, viaCopilotAPI bool) bool {
 	switch model {
-	case DefaultModel, "Gemini 4 Carbon":
+	case DefaultModel:
 		return true
 	case "GPT-6.x Sol", "GPT-6.x Astra":
 		return viaCopilotAPI
 	default:
+		// Gemini 4 Carbon waits for Vertex price and EU availability check (owner decision 2026-12-06, navikt/copilot#3369).
 		return false
 	}
 }
