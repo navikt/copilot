@@ -414,13 +414,15 @@ test("the local-model table keeps its first column sticky on tablets", async ({ 
   await page.goto(`${BASE}/innsikt/lokale-modeller`);
   const table = page.getByRole("region", { name: "Tabell: antall per oppgavetype" }).first();
   const first = table.getByRole("columnheader", { name: "Modell" });
-  await expect(first).toHaveCSS("position", "sticky", { timeout: 5000 });
-  const before = (await first.boundingBox())!.x;
+  await expect(first).toBeVisible({ timeout: 5000 });
+  await expect(first).toHaveCSS("position", "sticky");
+  const x = () => first.evaluate((el) => el.getBoundingClientRect().x);
+  const before = await x();
   await table.evaluate((el) => {
     el.scrollLeft = el.scrollWidth;
   });
   expect(await table.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
-  expect((await first.boundingBox())!.x).toBeCloseTo(before, 0);
+  expect(await x()).toBeCloseTo(before, 0);
   await page.setViewportSize({ width: 767, height: 812 });
   await expect(table.locator("tbody tr").first()).toHaveCSS("display", "block");
   expect(await table.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
