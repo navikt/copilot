@@ -9,6 +9,7 @@ import { getUser, getUserToken } from "@/lib/auth";
 import { BackendApiError } from "@/lib/backend-api";
 import { teamInsightMonth } from "@/lib/month-utils";
 import TeamControls from "@/components/team-controls";
+import type { SearchParams } from "@/components/admin/period-picker";
 import TeamSpendSkeleton from "./team-spend-skeleton";
 
 // Shared by the section and «Sist oppdatert» so the no-store request runs once per render.
@@ -20,7 +21,7 @@ export const metadata: Metadata = {
   description: "Copilot-bruk og kostnad per team i Nav.",
 };
 
-async function TeamSpend({ month, token, mine }: { month: string; token: string; mine: boolean }) {
+async function TeamSpend({ month, token }: { month: string; token: string }) {
   let gross;
   try {
     gross = await grossOverview(month, token);
@@ -52,16 +53,14 @@ async function TeamSpend({ month, token, mine }: { month: string; token: string;
     previous_net_missing: "Endring mangler fordi fakturert forbruk for forrige måned ikke er tilgjengelig.",
     incomplete: "Endring mangler fordi en av månedene har ufullstendige data.",
   }[(net ?? gross).comparison];
-  return (
-    <TeamGrossUsage data={gross} net={net} myTeams={myTeams} comparisonReason={comparisonReason} initialMine={mine} />
-  );
+  return <TeamGrossUsage data={gross} net={net} myTeams={myTeams} comparisonReason={comparisonReason} />;
 }
 
-export default async function TeamPage({ searchParams }: { searchParams: Promise<{ month?: string; mine?: string }> }) {
+export default async function TeamPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   await getUser();
   const token = await getUserToken();
-  const { month: requestedMonth, mine } = await searchParams;
-  const month = teamInsightMonth(requestedMonth);
+  const params = await searchParams;
+  const month = teamInsightMonth(typeof params.month === "string" ? params.month : undefined);
 
   if (!token) return <ErrorState message="Mangler innloggingstoken" />;
 
@@ -85,9 +84,9 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
       <InsightSection id="teamkostnad" title="Kostnad og bruk">
         {/* Old links to the removed «Hittil i år» panel land here; the CSV is in the table. */}
         <div id="hittil-i-ar" />
-        <TeamControls month={month}>
+        <TeamControls month={month} searchParams={params}>
           <Suspense key={month} fallback={<TeamSpendSkeleton />}>
-            <TeamSpend month={month} token={token} mine={mine === "1"} />
+            <TeamSpend month={month} token={token} />
           </Suspense>
         </TeamControls>
       </InsightSection>

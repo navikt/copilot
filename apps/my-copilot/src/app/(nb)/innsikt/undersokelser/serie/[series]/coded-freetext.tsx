@@ -2,6 +2,7 @@ import { BodyShort, Heading, VStack } from "@navikt/ds-react";
 import { Table, TableBody, TableDataCell, TableHeader, TableHeaderCell, TableRow } from "@/components/aksel-table";
 import { formatNumber, formatShare } from "@/lib/format";
 import type { WaveFreetext, WaveMeta } from "@/lib/survey";
+import { ScrollRegion } from "@/components/scroll-region";
 
 const kappa = (k: number | null) => (k === null ? "–" : k.toFixed(2).replace(".", ","));
 
@@ -29,42 +30,44 @@ export function CodedFreetext({ waves, freetext }: { waves: WaveMeta[]; freetext
               {waves.find((s) => s.id === w.survey_id)?.title ?? w.survey_id}
             </Heading>
             {w.fields.map((f) => (
-              <Table key={f.id} size="small">
-                <caption>
-                  <BodyShort size="small" weight="semibold" className="text-left">
-                    {f.question}
-                    {f.other ? ` (svar under «${f.other}»)` : ""}, {formatNumber(f.written)} skrev
-                  </BodyShort>
-                </caption>
-                <TableHeader>
-                  <TableRow>
-                    <TableHeaderCell scope="col">Kategori</TableHeaderCell>
-                    <TableHeaderCell scope="col" align="right">
-                      Antall
-                    </TableHeaderCell>
-                    <TableHeaderCell scope="col" align="right">
-                      Andel
-                    </TableHeaderCell>
-                    <TableHeaderCell scope="col" align="right">
-                      Herav ønsker
-                    </TableHeaderCell>
-                    <TableHeaderCell scope="col" align="right">
-                      Kappa
-                    </TableHeaderCell>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {f.published.map((c) => (
-                    <TableRow key={c.id}>
-                      <TableDataCell>{c.name}</TableDataCell>
-                      <TableDataCell align="right">{c.count === null ? "<5" : formatNumber(c.count)}</TableDataCell>
-                      <TableDataCell align="right">{c.share === null ? "<5" : formatShare(c.share)}</TableDataCell>
-                      <TableDataCell align="right">{c.onske === null ? "<5" : formatNumber(c.onske)}</TableDataCell>
-                      <TableDataCell align="right">{kappa(c.kappa)}</TableDataCell>
+              <ScrollRegion key={f.id} label={`Tabell: ${f.question}`}>
+                <Table size="small">
+                  <caption>
+                    <BodyShort size="small" weight="semibold" className="text-left">
+                      {f.question}
+                      {f.other ? ` (svar under «${f.other}»)` : ""}, {formatNumber(f.written)} skrev
+                    </BodyShort>
+                  </caption>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHeaderCell scope="col">Kategori</TableHeaderCell>
+                      <TableHeaderCell scope="col" align="right">
+                        Antall
+                      </TableHeaderCell>
+                      <TableHeaderCell scope="col" align="right">
+                        Andel
+                      </TableHeaderCell>
+                      <TableHeaderCell scope="col" align="right">
+                        Herav ønsker
+                      </TableHeaderCell>
+                      <TableHeaderCell scope="col" align="right">
+                        Kappa
+                      </TableHeaderCell>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                  </TableHeader>
+                  <TableBody>
+                    {f.published.map((c) => (
+                      <TableRow key={c.id}>
+                        <TableDataCell>{c.name}</TableDataCell>
+                        <TableDataCell align="right">{c.count === null ? "<5" : formatNumber(c.count)}</TableDataCell>
+                        <TableDataCell align="right">{c.share === null ? "<5" : formatShare(c.share)}</TableDataCell>
+                        <TableDataCell align="right">{c.onske === null ? "<5" : formatNumber(c.onske)}</TableDataCell>
+                        <TableDataCell align="right">{kappa(c.kappa)}</TableDataCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </ScrollRegion>
             ))}
           </VStack>
         ))}

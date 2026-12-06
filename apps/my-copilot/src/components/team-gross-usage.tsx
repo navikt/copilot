@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { BodyShort, Button, ErrorMessage, Heading, HStack, Switch, Table, Tag, VStack } from "@navikt/ds-react";
+import { useEffect, useState } from "react";
+import { BodyShort, Button, ErrorMessage, Heading, HStack, Table, Tag, VStack } from "@navikt/ds-react";
 import { Buildings3Icon, CodeIcon, CpuIcon, DownloadIcon, FilePdfIcon, WrenchIcon } from "@navikt/aksel-icons";
 import { TableBody, TableDataCell, TableHeader, TableRow } from "@navikt/ds-react/Table";
 import type { TeamGrossOverview, TeamNetOverview, TeamSpend } from "@/lib/types";
@@ -9,6 +9,7 @@ import { useTeamControls } from "./team-controls";
 import TeamUsageValue from "./team-usage-value";
 import { formatDate, formatUSD } from "@/lib/format";
 import { ScrollRegion } from "@/components/scroll-region";
+import styles from "@/components/admin/admin-responsive.module.css";
 
 type Team = TeamSpend;
 
@@ -71,30 +72,25 @@ export default function TeamGrossUsage({
   net,
   myTeams,
   comparisonReason = null,
-  initialMine = false,
 }: {
   data: TeamGrossOverview;
   net: TeamNetOverview | null;
   myTeams: string[] | null;
   comparisonReason?: string | null;
-  initialMine?: boolean;
 }) {
-  const { search, columns } = useTeamControls();
+  const { search, columns, onlyMine, mineControl, setMineAvailability } = useTeamControls();
   const [sortKey, setSortKey] = useState("team");
   const [direction, setDirection] = useState<"ascending" | "descending">("ascending");
   const source = net?.teams ?? data.teams;
   const mine = new Set((myTeams ?? []).map((team) => team.toLowerCase()));
   const isMine = (team: Team) => mine.has(team.team_slug.toLowerCase());
-  // ?mine=1 keeps the filter across reloads and shared links without a navigation.
-  const [onlyMine, setOnlyMine] = useState(initialMine);
-  const toggleMine = (on: boolean) => {
-    setOnlyMine(on);
-    const url = new URL(window.location.href);
-    if (on) url.searchParams.set("mine", "1");
-    else url.searchParams.delete("mine");
-    window.history.replaceState(window.history.state, "", url);
-  };
   const hasMine = source.some(isMine);
+  const mineAvailable = myTeams === null ? undefined : hasMine;
+  useEffect(() => {
+    if (mineAvailable === undefined) return;
+    setMineAvailability({ month: data.month, hasMine: mineAvailable });
+    return () => setMineAvailability(undefined);
+  }, [data.month, mineAvailable, setMineAvailability]);
   const visible = onlyMine && hasMine ? source.filter(isMine) : source;
   const filtered = (teams: Team[]) =>
     teams
@@ -346,14 +342,7 @@ export default function TeamGrossUsage({
           {myTeams === null && <BodyShort>Kunne ikke finne dine team. Du kan fortsatt søke i teamlisten.</BodyShort>}
           {myTeams !== null && (
             <VStack gap="space-4">
-              <Switch
-                size="small"
-                checked={onlyMine && hasMine}
-                disabled={!hasMine}
-                onChange={(e) => toggleMine(e.target.checked)}
-              >
-                Vis bare mine team
-              </Switch>
+              <div className={styles.inlineFilters}>{mineControl}</div>
               {!hasMine && <BodyShort size="small">Ingen av dine team vises denne måneden.</BodyShort>}
             </VStack>
           )}

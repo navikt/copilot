@@ -6,6 +6,7 @@ import { TableBody, TableDataCell, TableHeader, TableRow } from "@navikt/ds-reac
 import type { RepositoryUsage } from "@/lib/types";
 import { formatNumber, formatMinutes } from "@/lib/format";
 import { ScrollRegion } from "@/components/scroll-region";
+import { AdminFilters } from "@/components/admin/admin-filters";
 
 function CopyJsonButton({ data, label = "Kopier JSON" }: { data: unknown; label?: string }) {
   const [copied, setCopied] = useState(false);
@@ -59,8 +60,8 @@ export default function RepositoryUsageTable({ repositories }: RepositoryUsageTa
   const [sortDirection, setSortDirection] = useState<"ascending" | "descending">("descending");
 
   const filteredRepos = useMemo(() => {
-    if (!search.trim()) return repositories;
-    const query = search.toLowerCase();
+    const query = search.trim().toLowerCase();
+    if (!query) return repositories;
     return repositories.filter((r) => `${r.repo_owner}/${r.repo_name}`.toLowerCase().includes(query));
   }, [repositories, search]);
 
@@ -114,7 +115,11 @@ export default function RepositoryUsageTable({ repositories }: RepositoryUsageTa
       </Alert>
 
       <HStack gap="space-8" align="end" wrap>
-        <Search label="Søk" variant="simple" value={search} onChange={handleSearch} className="max-w-xs" />
+        <AdminFilters
+          chips={search.trim() ? [{ id: "search", label: search.trim(), onRemove: () => handleSearch("") }] : []}
+        >
+          <Search label="Søk" variant="simple" value={search} onChange={handleSearch} className="max-w-xs" />
+        </AdminFilters>
         <CopyJsonButton data={sortedRepos} label="📋 JSON" />
       </HStack>
 
@@ -170,7 +175,7 @@ export default function RepositoryUsageTable({ repositories }: RepositoryUsageTa
               <TableRow>
                 <TableDataCell colSpan={6}>
                   <BodyShort textColor="subtle">
-                    {search ? "Ingen repoer passer søket." : "Ingen data om repoer ennå."}
+                    {search.trim() ? "Ingen repoer passer søket." : "Ingen data om repoer ennå."}
                   </BodyShort>
                 </TableDataCell>
               </TableRow>

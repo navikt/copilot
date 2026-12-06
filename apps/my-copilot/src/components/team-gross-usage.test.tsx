@@ -3,6 +3,11 @@ import TeamGrossUsage from "./team-gross-usage";
 import TeamControls from "./team-controls";
 import type { TeamGrossOverview, TeamNetOverview } from "@/lib/types";
 
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(window.location.search),
+}));
+
 const row = (
   team_id: string,
   team_slug: string,
@@ -213,21 +218,33 @@ describe("Team insight", () => {
   });
 
   it("filters to own teams and keeps the choice in the URL", () => {
-    render(<TeamGrossUsage data={gross} net={net} myTeams={["beta"]} />);
+    const view = () => (
+      <TeamControls month={gross.month}>
+        <TeamGrossUsage data={gross} net={net} myTeams={["beta"]} />
+      </TeamControls>
+    );
+    const { rerender } = render(view());
     const table = () => within(screen.getByRole("table", { name: "Forbruk per team" }));
     const toggle = screen.getByRole("checkbox", { name: "Vis bare mine team" });
     expect(table().getAllByRole("row")).toHaveLength(3);
     fireEvent.click(toggle);
     expect(window.location.search).toBe("?mine=1");
+    rerender(view());
     expect(table().getAllByRole("row")).toHaveLength(2);
     expect(table().queryByText("alpha")).not.toBeInTheDocument();
     fireEvent.click(toggle);
     expect(window.location.search).toBe("");
+    rerender(view());
     expect(table().getAllByRole("row")).toHaveLength(3);
   });
 
   it("starts filtered when the page has ?mine=1", () => {
-    render(<TeamGrossUsage data={gross} net={net} myTeams={["beta"]} initialMine />);
+    window.history.replaceState(null, "", "?mine=1");
+    render(
+      <TeamControls month={gross.month}>
+        <TeamGrossUsage data={gross} net={net} myTeams={["beta"]} />
+      </TeamControls>
+    );
     expect(screen.getByRole("checkbox", { name: "Vis bare mine team" })).toBeChecked();
     expect(
       within(screen.getByRole("table", { name: "Forbruk per team" })).queryByText("alpha")
@@ -235,7 +252,12 @@ describe("Team insight", () => {
   });
 
   it("disables the filter when the user has no visible teams", () => {
-    render(<TeamGrossUsage data={gross} net={net} myTeams={[]} initialMine />);
+    window.history.replaceState(null, "", "?mine=1");
+    render(
+      <TeamControls month={gross.month}>
+        <TeamGrossUsage data={gross} net={net} myTeams={[]} />
+      </TeamControls>
+    );
     expect(screen.getByRole("checkbox", { name: "Vis bare mine team" })).toBeDisabled();
     expect(screen.getByText(/ingen av dine team vises denne måneden/i)).toBeInTheDocument();
     expect(within(screen.getByRole("table", { name: "Forbruk per team" })).getAllByRole("row")).toHaveLength(3);
