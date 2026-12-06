@@ -23,7 +23,9 @@ import { DOMAIN_CONFIGS, TYPE_LABELS } from "@/lib/customization-types";
 import { findByItemKey, itemKey } from "@/lib/item-key";
 import type { EnrichedCustomization } from "@/lib/enrich-customizations";
 import { countActiveFilters, removeFilterValue } from "@/lib/admin-helpers";
+import { isToolFeedback, TOOL_FEEDBACK_PAGE, type ToolTotals } from "@/lib/feedback-details";
 import { DetailDrawer } from "./detail-drawer";
+import { Tilbakemelding } from "./tilbakemelding";
 import { TYPE_ORDER, TypeBadge, TypeIcon, TypeIconBadge, typeClassName } from "./verktoy-type-meta";
 
 type SortOption = "most-used" | "alpha";
@@ -211,6 +213,28 @@ export function CustomizationCatalog({ items }: CustomizationCatalogProps) {
   const filterButtonRef = useRef<HTMLButtonElement>(null);
   const filterModalRef = useRef<HTMLDialogElement>(null);
   const inlineFiltersRef = useRef<HTMLDivElement>(null);
+  const [feedbackTotals, setFeedbackTotals] = useState<ToolTotals | null>();
+  const requestedFeedback = useRef(false);
+  const feedbackItem = selectedItem ? itemKey(selectedItem) : "";
+
+  useEffect(() => {
+    if (requestedFeedback.current) return;
+    requestedFeedback.current = true;
+    const params = new URLSearchParams({ page: TOOL_FEEDBACK_PAGE });
+    fetch(`/api/feedback?${params}`, { credentials: "omit", signal: AbortSignal.timeout(5000) })
+      .then(async (response) => (response.ok ? ((await response.json()) as ToolTotals) : null))
+      .catch(() => null)
+      .then(setFeedbackTotals);
+  }, []);
+
+  function countVote(useful: boolean) {
+    setFeedbackTotals((totals) => {
+      const votes = totals?.[feedbackItem];
+      const direction = useful ? "useful" : "notUseful";
+      if (typeof votes?.[direction] !== "number") return totals;
+      return { ...totals, [feedbackItem]: { ...votes, [direction]: votes[direction] + 1 } };
+    });
+  }
 
   useEffect(() => {
     if (!filtersOpen) return;
@@ -614,6 +638,19 @@ export function CustomizationCatalog({ items }: CustomizationCatalogProps) {
         open={selectedItem !== null}
         onClose={() => setSelectedItem(null)}
         onNavigate={setSelectedItem}
+        feedback={
+          isToolFeedback({ page: TOOL_FEEDBACK_PAGE, item: feedbackItem }) && (
+            <Tilbakemelding
+              page={TOOL_FEEDBACK_PAGE}
+              item={feedbackItem}
+              variant="tool"
+              votes={feedbackTotals?.[feedbackItem]}
+              // Take the snapshot before voting so it can't already include the local increment.
+              loadingVotes={feedbackTotals === undefined}
+              onSubmitted={countVote}
+            />
+          )
+        }
       />
     </VStack>
   );

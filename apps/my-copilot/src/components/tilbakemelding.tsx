@@ -1,6 +1,7 @@
 "use client";
 
 import { BodyShort, Box, Button, Checkbox, ErrorMessage, HStack, Textarea, VStack } from "@navikt/ds-react";
+import { ThumbDownIcon, ThumbUpIcon } from "@navikt/aksel-icons";
 import { usePathname } from "next/navigation";
 import {
   createContext,
@@ -13,7 +14,7 @@ import {
   type ReactNode,
 } from "react";
 import { feedbackRouteFor } from "@/lib/feedback-routes";
-import { MAX_FEEDBACK_TEXT, type FeedbackUsageSummary } from "@/lib/feedback-details";
+import { MAX_FEEDBACK_TEXT, type FeedbackUsageSummary, type ToolVotes } from "@/lib/feedback-details";
 import { FeedbackUsageSummaryView } from "@/components/feedback-usage-summary";
 
 const STORAGE_PREFIX = "ki-utvikling:tilbakemelding:";
@@ -67,15 +68,18 @@ export interface TilbakemeldingProps {
   /** Optional fixed item identifier, e.g. a budget tip category. */
   item?: string;
   /** Explicit wording variant; defaults to "tip" when item is provided, else "page". */
-  variant?: "page" | "tip";
+  variant?: "page" | "tip" | "tool";
   usageSummary?: FeedbackUsageSummary;
+  votes?: ToolVotes;
+  loadingVotes?: boolean;
+  onSubmitted?: (useful: boolean) => void;
 }
 
 export function Tilbakemelding(props: TilbakemeldingProps) {
   return <FeedbackForm key={storageKey(props.page, props.item ?? "")} {...props} />;
 }
 
-function FeedbackForm({ page, item, variant, usageSummary }: TilbakemeldingProps) {
+function FeedbackForm({ page, item, variant, usageSummary, votes, loadingVotes, onSubmitted }: TilbakemeldingProps) {
   const normalizedItem = item ?? "";
   const key = storageKey(page, normalizedItem);
   const questionId = useId();
@@ -92,8 +96,13 @@ function FeedbackForm({ page, item, variant, usageSummary }: TilbakemeldingProps
   );
 
   const isTip = (variant ?? (normalizedItem ? "tip" : "page")) === "tip";
-  const question = isTip ? "Var dette relevant for deg?" : "Var dette nyttig?";
-  const regionLabel = isTip ? "Tilbakemelding på råd" : "Tilbakemelding på siden";
+  const isTool = variant === "tool";
+  const question = isTip ? "Var dette relevant for deg?" : isTool ? "Var verktøyet nyttig?" : "Var dette nyttig?";
+  const regionLabel = isTip
+    ? "Tilbakemelding på råd"
+    : isTool
+      ? "Tilbakemelding på verktøy"
+      : "Tilbakemelding på siden";
 
   function selectAnswer(answer: boolean) {
     if (useful === undefined) setPreview(usageSummary);
@@ -101,7 +110,7 @@ function FeedbackForm({ page, item, variant, usageSummary }: TilbakemeldingProps
   }
 
   async function send() {
-    if (useful === undefined || pendingInMemory.has(key) || readAnswered(key)) return;
+    if (useful === undefined || loadingVotes || pendingInMemory.has(key) || readAnswered(key)) return;
     pendingInMemory.add(key);
     setSubmitting(true);
     setError(null);
@@ -119,55 +128,65 @@ function FeedbackForm({ page, item, variant, usageSummary }: TilbakemeldingProps
       });
       if (res.ok) {
         markAnswered(key);
-      } else if (res.status === 429) {
-        setError("For mange svar akkurat nå. Prøv igjen om litt.");
-      } else {
-        setError("Kunne ikke sende tilbakemelding. Prøv igjen.");
+        onSubmitted?.(useful);
+        return;
       }
+      setError(
+        res.status === 429
+          ? "For mange svar akkurat nå. Prøv igjen om litt."
+          : "Kunne ikke sende tilbakemelding. Prøv igjen."
+      );
     } catch {
       setError("Kunne ikke sende tilbakemelding. Prøv igjen.");
     } finally {
       pendingInMemory.delete(key);
       setSubmitting(false);
     }
+    if (isTool) setUseful(undefined);
   }
 
-  const content = answered ? (
+  const thanks = (
     <BodyShort size="small" role="status">
       Takk
     </BodyShort>
-  ) : (
+  );
+  const form = (
     <VStack gap="space-8">
       <HStack gap="space-12" align="center" wrap>
         <BodyShort id={questionId} size="small">
           {question}
         </BodyShort>
         <HStack gap="space-8">
-          <Button
-            type="button"
-            size="small"
-            variant="secondary"
-            disabled={submitting}
-            aria-pressed={useful === true}
-            aria-describedby={questionId}
-            onClick={() => selectAnswer(true)}
-          >
-            Ja
-          </Button>
-          <Button
-            type="button"
-            size="small"
-            variant="secondary"
-            disabled={submitting}
-            aria-pressed={useful === false}
-            aria-describedby={questionId}
-            onClick={() => selectAnswer(false)}
-          >
-            Nei
-          </Button>
+          {[true, false].map((answer) => {
+            const label = answer ? "Ja" : "Nei";
+            const Icon = answer ? ThumbUpIcon : ThumbDownIcon;
+            const voteCount = answer ? votes?.useful : votes?.notUseful;
+            const text = isTool ? `${label} ${voteCount ?? "–"}` : label;
+            return answered ? (
+              <HStack key={label} align="center" gap="space-4">
+                <Icon aria-hidden />
+                <BodyShort size="small">{text}</BodyShort>
+              </HStack>
+            ) : (
+              <Button
+                key={label}
+                type="button"
+                size="small"
+                variant={isTool && useful === answer ? "primary" : "secondary"}
+                icon={isTool ? <Icon aria-hidden /> : undefined}
+                disabled={submitting}
+                aria-pressed={useful === answer}
+                aria-describedby={questionId}
+                onClick={() => selectAnswer(answer)}
+              >
+                {text}
+              </Button>
+            );
+          })}
         </HStack>
       </HStack>
-      {useful !== undefined && (
+      {answered && thanks}
+      {!answered && useful !== undefined && (
         <VStack gap="space-8">
           <Textarea
             label="Vil du si mer? (valgfritt)"
@@ -191,21 +210,22 @@ function FeedbackForm({ page, item, variant, usageSummary }: TilbakemeldingProps
             </>
           )}
           <HStack>
-            <Button type="button" size="small" onClick={() => void send()} loading={submitting}>
+            <Button type="button" size="small" onClick={() => void send()} loading={submitting || loadingVotes}>
               Send tilbakemelding
             </Button>
           </HStack>
         </VStack>
       )}
-      {error && (
+      {!answered && error && (
         <ErrorMessage size="small" role="alert">
           {error}
         </ErrorMessage>
       )}
     </VStack>
   );
+  const content = answered && !isTool ? thanks : form;
 
-  if (isTip) {
+  if (isTip || isTool) {
     return (
       <div role="group" aria-label={regionLabel}>
         {content}

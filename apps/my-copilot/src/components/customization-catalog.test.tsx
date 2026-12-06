@@ -82,7 +82,12 @@ describe("CustomizationCatalog", () => {
   beforeEach(() => {
     mockReplace.mockReset();
     mockSearchParams = new URLSearchParams();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
+      Response.json(String(url).includes("/api/feedback?") ? {} : [])
+    );
   });
+
+  afterEach(() => vi.restoreAllMocks());
 
   it("counts distinct filters and preserves repeated unrelated params when a type chip is removed", () => {
     mockSearchParams = new URLSearchParams("type=agent,agent,mcp&domain=frontend&q=aksel&view=a&view=b");
@@ -204,7 +209,6 @@ describe("CustomizationCatalog", () => {
   });
 
   it("opens the drawer from ?item= and closes with the close button and Esc", () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("[]"));
     mockSearchParams = new URLSearchParams("item=agent:aksel-agent");
     const { unmount } = render(<CustomizationCatalog items={ITEMS} />);
     expect(screen.getByRole("dialog")).toBeInTheDocument();
@@ -216,7 +220,6 @@ describe("CustomizationCatalog", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    vi.restoreAllMocks();
   });
 
   it("filters on a legacy ?domain= link alone", () => {
