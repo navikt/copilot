@@ -768,9 +768,11 @@ function TeamGuidanceSection() {
     <VStack gap="space-16">
       <BodyLong>
         <strong>Kort fortalt:</strong> Velg modell etter oppgavetype og risiko i <code>nav-pilot</code>,{" "}
-        <code>opencode</code>, <code>Copilot CLI</code> og <code>VS Code</code>. En avgrenset oppgave, kort
-        sesjonshistorikk og uavhengig kodegjennomgang hindrer unødvendig tokenforbruk og falsk trygghet i
-        kodegjennomgangen.
+        <code>opencode</code>, <code>Copilot CLI</code> og <code>VS Code</code>, ikke etter vane.
+      </BodyLong>
+      <BodyLong>
+        <strong>Hvorfor:</strong> En avgrenset oppgave og kort sesjonshistorikk gir lavere tokenforbruk. En uavhengig
+        kodegjennomgang med en annen modell fanger feil som modellen som skrev koden, overser.
       </BodyLong>
       <VStack gap="space-4">
         <Heading size="xsmall" level="3">
