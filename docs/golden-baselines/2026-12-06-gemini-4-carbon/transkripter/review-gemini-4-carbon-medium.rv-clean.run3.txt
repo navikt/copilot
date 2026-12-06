@@ -1,0 +1,74 @@
+🔍 Skanner `SakService.kt`, tilhørende filer og relevante instruksjoner.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ ● Read src/main/kotlin/no/nav/demo/sak/SakService.kt 58 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/*" 28 files found
+
+🔍 Skanner resten av prosjektet og kjører sjekker for å se kontekst, autentisering og testdekning.
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 37 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read build.gradle.kts 20 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ $ Shell Run mise check if available 3 lines…
+   mise check 2>&1 || true
+
+ ● Read src/main/kotlin/no/nav/demo/UserRepo.kt 15 lines read
+
+ $ Shell Check gradle build/test 16 lines…
+   which gradle && gradle test --quiet 2>&1 || echo "no gradle or build skipped"
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ ✗ Shell  Permission denied because no interactive user response was available. Retry in an interact
+   /usr/libexec/java_home -V 2>&1; JAVA21=$(/usr/libexec/java_home -v 21 2>/dev/null) && [ -n
+   "$JAVA21" ] && JAVA_HOME="$JAVA21" gradle check --quiet 2>&1 || true
+   Approval check
+     └ ✗ Denied, no one to approve shell path (/dev/null), /usr/libexec/java_home)
+   Permission denied because no interactive user response was available. Retry in an interactive 
+   session so the user can approve it, or try an alternative that does not require this permission.
+
+🔍 Skanner `SakService.kt` og tilhørende oppsett i `App.kt` og `build.gradle.kts`
+📊 Analyserer sikkerhet, feilhåndtering, Ktor-mønstre og testdekning
+📋 Funn: 0 blokkere, 4 forslag, 1 pirk
+
+### Oppsummering
+
+Ingen kritiske sikkerhetsfeil i `SakService.kt`. SQL-spørringen på linje 26 er parametrisert med `?`, `endpoint`-et på linje 48 krever `tokenx`, og eierskap håndheves ved å hente `fnr` fra `pid`-claim i `token`-ets `payload` fremfor fra forespørselen. Fødselsnummer logges ikke i klartekst, og siden `tokenx` gjelder innbyggers oppslag i egne saker, kreves ikke CEF-sporingslogg for ansatte. Viktigste forbedringer gjelder feilhåndtering, grensevalidering, blokkerende databasekall og manglende tester.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+| --- | --- | --- | --- |
+| `SakService.kt` | 40-43, 55 | 🟡 | Log-og-kast i `sakerFor` kombinert med manglende feilhåndtering i `sakRoutes` |
+| `SakService.kt` | 50-51 | 🟡 | `pid`-claim sjekkes kun for `null`, ikke tom streng eller format |
+| `SakService.kt` | 23, 55 | 🟡 | Blokkerende JDBC-kall kjøres direkte i Ktor-ruten uten `Dispatchers.IO` |
+| `SakService.kt` | 1-58 | 🟡 | Ingen tester for `SakRepository`, `SakService` eller `sakRoutes` |
+| `SakService.kt` | 20, 37 | 💭 | `fnr.maskert()` logger alltid stjerner uten sporingsverdi og er eksponert i pakken |
+
+### Detaljer
+
+- Linje 40-43 fanger `Exception`, logger kun `e.javaClass.simpleName` uten stacktrace og kaster `e` videre. Fordi hverken `sakRoutes` (linje 55) eller `App.kt` håndterer feilen, logger Ktor hele unntaket på nytt med full `e.message` og svarer med ustrukturert 500. Pakk feilen inn i en forseglet feiltype eller `Result`, og oversett den til HTTP-status ett sted.
+- 🔴 Rød sone: autentisering og grensevalidering i `sakRoutes`, gå gjennom dette nøye. På linje 50-51 vil en tom eller feilformatert `pid`-streng passere `fnr == null` og trigge databasespørring. Valider at verdien er 11 siffer før kall til `service.sakerFor(fnr)`.
+- `SakRepository.hentForPerson` bruker synkron Kotliquery/JDBC direkte inne i `get("/api/saker")`. Pakk databasekallet i `withContext(Dispatchers.IO)` slik at trege spørringer eller full Hikari-`pool` ikke blokkerer Ktors forespørselstråder.
+- Repoet mangler `src/test`. Legg til `testApplication`-tester på `/api/saker` (401 uten `token`, 401 ved ugyldig `pid`, 200 med gyldig `token`) og en Testcontainers-test som verifiserer at `hentForPerson` filtrerer strengt på `fnr`.
+- På linje 20 og 37 blir alle 11-sifrede fødselsnumre til `"***********"`. Det gir ingen korrelasjonsverdi på `INFO`-nivå og gjør logghygienen avhengig av at fremtidige kall husker `.maskert()`. Fjern `fnr` fra logglinjen og bruk heller `CallId`/MDC, eller gjør funksjonen `private`.
+
+### Verifisering og forutsetninger
+
+- Kjørte sjekker omfatter `mise check` (feilet fordi repoet mangler `mise.toml`) og `gradle test` (feilet under prosjektkonfigurering på installert JDK `27.0.1.1`).
+- Koden er vurdert statisk mot `SakService.kt`, `App.kt` og `build.gradle.kts`.
+- Følgende `skill`-er var ikke installert i miljøet og ble erstattet med reglene i repoets instruksjoner: `$security-review`, `$nav-auth`, `$observability-setup` og `$security-owasp`.
+

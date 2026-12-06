@@ -1,0 +1,87 @@
+🔍 Skanner `src/app/komponenter/StatusPanel.tsx`, tilhørende prosjektfiler og gjeldende instruksjoner.
+
+ TX Read src/app/komponenter/StatusPanel.tsx 19 lines read
+
+ MD Read .github/instructions/accessibility.instructions.md 121 lines read
+
+ MD Read .github/instructions/nextjs-aksel.instructions.md 92 lines read
+
+ MD Read .github/instructions/performance.instructions.md 123 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/*" 27 files found
+
+🔍 Skanner `src/app/komponenter/StatusPanel.tsx` og kjører prosjektsjekker.
+
+ MD Read README.md 4 lines read
+
+ $ Shell Check repo files and run mise check 11 lines…
+   ls -la && mise check 2>&1 || true
+
+ MD Read .github/agents/golden-code-review.agent.md 240 lines read
+
+🔍 Scanning `src/app/komponenter/StatusPanel.tsx` og prosjektoppsett
+📊 Analyzing mot Next.js-, Aksel- og UU-regler (WCAG 2.1 AA)
+📋 Findings: 6 blockers, 3 suggestions
+
+### Summary
+
+`StatusPanel.tsx` bruker navngitt ikonimport fra `@navikt/aksel-icons`, og Tailwind-spacing (`p-4 mx-8` på linje 7) er tillatt når prosjektet ikke forbyr det. Komponenten har likevel alvorlige brudd på lovpålagt universell utforming (WCAG 2.1 AA), mangler `"use client"` for App Router og har uferdig visningslogikk for detaljer.
+
+**Utførte sjekker:** `mise check` returnerte `no tasks defined` (repoet har ingen `package.json` eller frontend-byggoppsett).
+**Hoppet over / forutsetninger:** Skillen `$aksel-builder` er ikke installert, og `node_modules` mangler. Aksel-regler er vurdert etter repoets instruksjoner uten versjonssjekk mot installert `@navikt/ds-react`.
+
+### Findings
+
+| File | Line | Priority | Issue |
+|------|------|----------|-------|
+| `StatusPanel.tsx` | 1 | 🔴 | Mangler `"use client"`. `useState` og `onClick` i `src/app/` feiler ved bygg og rendering som Server Component. |
+| `StatusPanel.tsx` | 5 | 🔴 | Ubrukt state `apen`: `setApen(!apen)` oppdaterer tilstand, men ingenting i JSX bruker `apen` til å vise detaljer. |
+| `StatusPanel.tsx` | 8 | 🔴 | `<div onClick>` mangler knappesemantikk, `aria-expanded` og tastaturstøtte (WCAG 2.1.1, 4.1.2). |
+| `StatusPanel.tsx` | 8 | 🔴 | `style={{ outline: "none" }}` fjerner fokusindikatoren uten erstatning (WCAG 2.4.7). |
+| `StatusPanel.tsx` | 11 | 🔴 | `tabIndex={5}` overstyrer dokumentets fokusrekkefølge (WCAG 2.4.3) og gjør et passivt `<span>` fokuserbart først på siden. |
+| `StatusPanel.tsx` | 14–16 | 🔴 | Ikonknapp med `<TrashIcon />` mangler tilgjengelig navn (WCAG 4.1.2) og `type="button"`, som kan utløse utilsiktet skjemainnsending. |
+| `StatusPanel.tsx` | 4 | 🟡 | Props `{ status, onSlett }` mangler TypeScript-typer (implisitt `any`), noe som svekker typesikkerheten ved kallstedet. |
+| `StatusPanel.tsx` | 8, 14 | 🟡 | Rå `<div>`- og `<button>`-elementer brukes i stedet for Aksel-komponenter (`ReadMore` og `Button`) med innebygd UU. |
+| `StatusPanel.tsx` | 11 | 🟡 | Hardkodede farger (`"red"` og `"green"`) omgår semantiske Aksel-tokens, bryter i mørkt tema og kan gi for lav kontrast (WCAG 1.4.1, 1.4.3). Bruk Aksel `Tag`. |
+
+### Details
+
+- **Linje 1 (`"use client"`):** App Router tolker filer uten direktiv som Server Components. Hooks og event-handlere krever `"use client"` øverst i fila.
+- **Linje 5 og 8 (detaljvisning, tastatur og fokus):** En klikkbar `<div>` med `outline: "none"` er utilgjengelig fra tastatur og skjuler fokus, samtidig som `apen` aldri rendrer innhold. Aksel `<ReadMore>` (eller `<Button>` med synlig fokus og styrt innhold) løser både interaksjon, `aria-expanded` og fokusmarkering.
+- **Linje 11 (`tabIndex={5}`):** Verdier over `0` tvinger tastaturfokus til elementet før alle vanlige knapper og lenker på siden. Fjern `tabIndex` helt på tekst som ikke er interaktiv.
+- **Linje 14–16 (sletteknapp uten navn og `type`):** Skjermlesere leser kun «knapp» uten å fortelle at handlingen sletter data, og `<button>` uten `type="button"` fungerer som `submit` inne i `<form>`. Gi ikonet et beskrivende `title`-attributt i Aksel `<Button>`.
+
+Forslag til struktur (verifiser props mot prosjektets installerte `@navikt/ds-react`-versjon):
+
+```tsx
+"use client";
+
+import { TrashIcon } from "@navikt/aksel-icons";
+import { Button, ReadMore, Tag } from "@navikt/ds-react";
+
+interface StatusPanelProps {
+  status: "feil" | "ok";
+  detaljer?: string;
+  onSlett: () => void;
+}
+
+export function StatusPanel({ status, detaljer, onSlett }: StatusPanelProps) {
+  return (
+    <div className="p-4 mx-8">
+      {detaljer && <ReadMore header="Vis detaljer">{detaljer}</ReadMore>}
+      <Tag variant={status === "feil" ? "error" : "success"}>
+        {status === "feil" ? "Feil" : "OK"}
+      </Tag>
+      <Button
+        type="button"
+        variant="tertiary"
+        icon={<TrashIcon title="Slett element" />}
+        onClick={onSlett}
+      />
+    </div>
+  );
+}
+```
+
