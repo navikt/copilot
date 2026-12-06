@@ -101,6 +101,11 @@ spec:
           namespace: copilot
         - application: my-copilot
           namespace: copilot
+{{#if fleet_gateway_runtime_dev}}
+        # Dev only (#2686). fleet-gateway-runtime's outbound rule names fleet-control.
+        - application: fleet-gateway-runtime
+          namespace: copilot
+{{/if}}
 {{#if my_copilot_inbound_cluster}}
         # Prod my-copilot's step-2 diagnostic (#3321). The receiver accepts
         # this client for GET whoami only. Never set in prod.
