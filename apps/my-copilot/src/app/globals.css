@@ -605,7 +605,7 @@ pre.text-sm {
 /* Reference tables: on a phone, the description goes under the
    command instead of beside it. The roles on the cells keep the table
    semantics that display: block would drop. */
-@media (max-width: 767px) {
+@media (width < 768px) {
   .table-stack thead {
     position: absolute;
     clip: rect(0 0 0 0);

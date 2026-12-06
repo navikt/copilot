@@ -6,7 +6,8 @@
   min-inline-size: 0;
 }
 
-.centered {
+.centered,
+.insightReport {
   margin-inline: auto;
 }
 
@@ -29,6 +30,10 @@
   .layout :global([role="region"][tabindex="0"] table thead) {
     position: sticky;
     inset-block-start: 0;
+    z-index: 2;
+  }
+
+  .layout :global([role="region"][tabindex="0"] table thead tr) > :first-child {
     z-index: 2;
   }
 
@@ -74,7 +79,42 @@
   }
 }
 
+.insightReport {
+  padding: var(--ax-space-32) var(--ax-space-16);
+}
+
+.insightReport ul {
+  padding-inline-start: var(--ax-space-24);
+}
+
+.insight :is([data-timeline-dot], [data-timeline-mobile], [data-timeline-extra]) {
+  display: none;
+}
+
+@media print {
+  .insightReport {
+    padding: 0;
+  }
+}
+
 @media screen and (width < 768px) {
+  .layout :global([role="region"][tabindex="0"] table.table-stack) {
+    min-inline-size: initial;
+    overflow-wrap: inherit;
+  }
+
+  .layout :global([role="region"][tabindex="0"] table.table-stack thead) {
+    position: absolute;
+  }
+
+  .layout :global([role="region"][tabindex="0"] table.table-stack tr) > :first-child:not([colspan]) {
+    position: static;
+    max-inline-size: none;
+    white-space: inherit;
+    overflow-wrap: inherit;
+    background: revert;
+  }
+
   .inlineFilters {
     display: none;
   }
@@ -161,6 +201,37 @@
 
   .layout :global(.aksel-checkbox__input-wrapper[data-standalone="true"]) {
     --__axc-radio-checkbox-marker-target: 44px;
+  }
+
+  .insight :global(.aksel-switch) {
+    min-block-size: 44px;
+  }
+
+  .insight [data-timeline] > figcaption {
+    order: -2;
+  }
+
+  .insight [data-timeline-plot] {
+    order: -1;
+  }
+
+  .insight :is([data-timeline-plot] a, [data-timeline-desktop]) {
+    display: none;
+  }
+
+  .insight :is([data-timeline-dot], [data-timeline-extra]) {
+    display: flex;
+  }
+
+  .insight [data-timeline-mobile] {
+    display: inline;
+  }
+
+  .insight main :where(a[href]:not(:global(.aksel-link-anchor))) {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: 44px;
+    min-inline-size: 44px;
   }
 
   :is(.layout, .sheet) :global(.aksel-chips__chip-text) {

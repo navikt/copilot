@@ -103,9 +103,10 @@ const COMPARE = {
 
 let mock: Server;
 let app: ChildProcess | undefined;
+let teamLoad: Promise<void> | undefined;
 
 test.beforeAll(async () => {
-  mock = createServer((req, res) => {
+  mock = createServer(async (req, res) => {
     const json = (data: unknown) => {
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify(data));
@@ -140,6 +141,80 @@ test.beforeAll(async () => {
     if (req.url === "/defs/q4-2026.json")
       return json(JSON.parse(readFileSync("../copilot-survey/surveys/q4-2026.json", "utf8")));
     const path = new URL(req.url!, "http://localhost").pathname;
+    if (path === "/api/v1/copilot/usage/copilot-prs")
+      return json([
+        { month: new Date().toISOString().slice(0, 7), created_by_copilot: 20, reviewed_by_copilot: 40, days: 1 },
+      ]);
+    if (path === "/api/v1/copilot/usage/cohort-retention") return json([]);
+    if (path === "/api/v1/copilot/usage/segments" || path === "/api/v1/copilot/usage/daily-summary") return json(null);
+    if (/^\/api\/v1\/copilot\/usage\/(metrics|trends|clients|editors|credits-per-user)$/.test(path)) return json([]);
+    if (path === "/api/v1/copilot/adoption/cohorts") return json([]);
+    if (path === "/api/v1/copilot/adoption/summary" || path === "/api/v1/copilot/adoption/staleness") return json(null);
+    if (path === "/api/v1/copilot/adoption/teams") {
+      const teams = Array.from({ length: 10 }, (_, i) => ({
+        team_slug: `team-${i}`,
+        team_name: `Team ${i}`,
+        active_repos: 10,
+        recently_active_repos: 8,
+        repos_with_customizations: 4,
+        adoption_pct: 40,
+        adoption_active_pct: 50,
+      }));
+      return json({ teams, total_teams: 10, teams_with_adoption: 10, adoption_pct: 100, small_teams: 0 });
+    }
+    if (path === "/api/v1/copilot/adoption/languages")
+      return json(
+        Array.from({ length: 10 }, (_, i) => ({
+          language: `Språk ${i}`,
+          total_repos: 10,
+          recently_active_repos: 8,
+          repos_with_customizations: 4,
+          adoption_rate: 0.4,
+          adoption_rate_active_only: 0.5,
+        }))
+      );
+    if (path === "/api/v1/copilot/customizations/details")
+      return json(
+        Array.from({ length: 8 }, (_, i) => ({
+          category: "skills",
+          file_name: `skill-${i}`,
+          repo_count: 10 - i,
+          active_repo_count: 2,
+        }))
+      );
+    if (path === "/api/v1/copilot/usage/team-gross") {
+      const month = new URL(req.url!, "http://localhost").searchParams.get("month");
+      if (month === "2026-05") await teamLoad;
+      return json({
+        month,
+        last_usage_day: `${month}-01`,
+        comparison: "incomplete",
+        small_teams: 0,
+        teams: ["alpha", "beta"].map((team_slug, i) => ({
+          team_id: String(i + 1),
+          team_slug,
+          users: 5,
+          amount_usd: 30,
+          per_user_usd: 6,
+          change_usd: null,
+        })),
+      });
+    }
+    if (path === "/api/v1/copilot/usage/team-net") return json(null);
+    if (path === "/api/v1/copilot/usage/my-teams") return json(["alpha"]);
+    if (path === "/api/v1/copilot/usage/repositories")
+      return json([
+        {
+          repo_id: "1",
+          repo_owner: "eksempel",
+          repo_name: "test-repo",
+          repo_visibility: "PUBLIC",
+          pr_created_by_copilot: 20,
+          pr_reviewed_by_copilot: 40,
+          pr_total_merged: 80,
+          pr_avg_median_minutes_to_merge: 150,
+        },
+      ]);
     if (path === "/api/v1/admin/billing/monthly") return json({ months: [], coverage: {} });
     if (path === "/api/v1/copilot/billing/model-daily")
       return json([{ day: `${new Date().toISOString().slice(0, 7)}-01`, net_amount: 100 }]);
@@ -208,6 +283,198 @@ test.afterAll(async () => {
 });
 
 test.use({ extraHTTPHeaders: { Authorization: "Bearer e2e" } });
+
+test("trend filters keep focus and preserve repeated parameters on mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const url = `${BASE}/innsikt/trender`;
+  await page.goto(`${url}?periode=6&hendelser=alle&visning=a&visning=b`);
+  const two = page.getByRole("button", { name: "Filter (2)" });
+  await two.click();
+  const dialog = page.getByRole("dialog", { name: "Filter" });
+  await expect(dialog.getByRole("combobox", { name: "Periode" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(two).toBeFocused();
+  await page.getByRole("button", { name: /Alle hendelser/ }).click();
+  await expect(page).toHaveURL(`${url}?periode=6&visning=a&visning=b`);
+  const one = page.getByRole("button", { name: "Filter (1)" });
+  await expect(one).toBeFocused();
+  await one.click();
+  await page.setViewportSize({ width: 768, height: 812 });
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("combobox", { name: "Periode" })).toBeFocused();
+});
+
+test("the mobile chart legend sits below the plot and toggles by keyboard", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE}/innsikt/trender`);
+  const figure = page.getByRole("region", { name: "Copilot i pull requests" });
+  const plot = figure.getByRole("img", { name: /Pull requests laget av Copilot/ });
+  const series = figure.getByRole("button", { name: "Laget av Copilot", exact: true });
+  await expect(series).toBeVisible();
+  const bounds = (await series.boundingBox())!;
+  const chart = (await plot.boundingBox())!;
+  expect(bounds.height).toBeGreaterThanOrEqual(44);
+  expect(bounds.width).toBeGreaterThanOrEqual(44);
+  expect(bounds.y).toBeGreaterThanOrEqual(chart.y + chart.height - 1);
+  await series.press("Space");
+  await expect(series).toHaveAttribute("aria-pressed", "false");
+  await page.setViewportSize({ width: 1280, height: 812 });
+  await expect(series).toBeHidden();
+  await expect(plot).toBeVisible();
+});
+
+test("adoption legends keep the row-based plot height and toggle by keyboard", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE}/innsikt/tilpasninger`);
+  const charts = [
+    ["Team med høyest andel aktive repoer med tilpasninger", "Aktive repoer", 400],
+    ["Andel repoer med tilpasninger per programmeringsspråk", "Aktive repoer", 400],
+    ["Skills", "Egne", 284],
+  ] as const;
+  for (const [title, label, height] of charts) {
+    const figure = page.locator("figure").filter({ has: page.getByRole("heading", { name: title, exact: true }) });
+    const button = figure.getByRole("button", { name: label, exact: true });
+    await expect(button).toBeVisible({ timeout: 5000 });
+    const plot = (await figure.locator("canvas").boundingBox())!;
+    const target = (await button.boundingBox())!;
+    expect(plot.height).toBe(height);
+    expect(target.y).toBeGreaterThanOrEqual(plot.y + plot.height - 1);
+    expect(target.width).toBeGreaterThanOrEqual(44);
+    expect(target.height).toBeGreaterThanOrEqual(44);
+    await button.press("Space");
+    await expect(button).toHaveAttribute("aria-pressed", "false");
+  }
+  await page.setViewportSize({ width: 1280, height: 812 });
+  for (const [title, label, height] of charts) {
+    const figure = page.locator("figure").filter({ has: page.getByRole("heading", { name: title, exact: true }) });
+    await expect(figure.getByRole("button", { name: label, exact: true })).toBeHidden();
+    await expect.poll(async () => (await figure.locator("canvas").boundingBox())?.height).toBe(height);
+  }
+});
+
+test("team filter keeps the open sheet and edits when data arrives", async ({ page }) => {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  teamLoad = promise;
+  try {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto(`${BASE}/innsikt/team?month=2026-05`, { waitUntil: "commit" });
+    await page.getByRole("button", { name: "Filter (1)" }).click();
+    const dialog = page.getByRole("dialog", { name: "Filter" });
+    await dialog.getByRole("checkbox", { name: "Språk" }).check();
+    const search = dialog.getByRole("searchbox");
+    await search.fill("alpha");
+    const mine = dialog.getByRole("checkbox", { name: "Vis bare mine team" });
+    await expect(mine).toBeHidden();
+    resolve();
+    await expect(mine).toBeEnabled({ timeout: 5000 });
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue("alpha");
+    await expect(dialog.getByRole("checkbox", { name: "Språk" })).toBeChecked();
+  } finally {
+    resolve();
+    teamLoad = undefined;
+  }
+});
+
+test("team ownership follows Back and Forward", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const url = `${BASE}/innsikt/team`;
+  await page.goto(`${url}?month=2026-09`);
+  const filter = page.getByRole("button", { name: /^Filter \(/ });
+  const dialog = page.getByRole("dialog", { name: "Filter" });
+  const mine = dialog.getByRole("checkbox", { name: "Vis bare mine team" });
+  const beta = page.getByRole("region", { name: "Forbruk per team" }).getByText("beta");
+  const chip = page.getByRole("button", { name: /Vis bare mine team/ });
+  await expect(beta).toBeVisible();
+  await filter.click();
+  await dialog.getByRole("combobox", { name: "Måned" }).selectOption("2026-10");
+  await dialog.getByRole("button", { name: "Vis resultat" }).click();
+  await expect(page).toHaveURL(`${url}?month=2026-10`);
+  await filter.click();
+  await mine.click();
+  await dialog.getByRole("button", { name: "Vis resultat" }).click();
+  await expect(page).toHaveURL(`${url}?month=2026-10&mine=1`);
+  await expect(chip).toBeVisible();
+  await expect(beta).toBeHidden();
+  await page.goBack();
+  await expect(page).toHaveURL(`${url}?month=2026-09`);
+  await expect(chip).toBeHidden();
+  await expect(beta).toBeVisible();
+  await filter.click();
+  await expect(mine).not.toBeChecked();
+  await page.keyboard.press("Escape");
+  await page.goForward();
+  await expect(page).toHaveURL(`${url}?month=2026-10&mine=1`);
+  await expect(chip).toBeVisible();
+  await expect(beta).toBeHidden();
+});
+
+test("the local-model table keeps its first column sticky on tablets", async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 812 });
+  await page.goto(`${BASE}/innsikt/lokale-modeller`);
+  const table = page.getByRole("region", { name: "Tabell: antall per oppgavetype" }).first();
+  const first = table.getByRole("columnheader", { name: "Modell" });
+  await expect(first).toHaveCSS("position", "sticky", { timeout: 5000 });
+  const before = (await first.boundingBox())!.x;
+  await table.evaluate((el) => {
+    el.scrollLeft = el.scrollWidth;
+  });
+  expect(await table.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+  expect((await first.boundingBox())!.x).toBeCloseTo(before, 0);
+  await page.setViewportSize({ width: 767, height: 812 });
+  await expect(table.locator("tbody tr").first()).toHaveCSS("display", "block");
+  expect(await table.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+});
+
+test("the team filter combines month, search, own teams and columns in one sheet", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const url = `${BASE}/innsikt/team`;
+  await page.goto(`${url}?month=2026-09&mine=1&visning=a&visning=b`);
+  const filter = (count: number) => page.getByRole("button", { name: `Filter (${count})` });
+  await filter(2).click();
+  const dialog = page.getByRole("dialog", { name: "Filter" });
+  await dialog.getByRole("searchbox").fill("  ukjent  ");
+  await dialog.getByRole("checkbox", { name: "Språk" }).check();
+  await dialog.getByRole("button", { name: "Vis resultat" }).click();
+  await expect(filter(4)).toBeFocused();
+  await expect(page.getByText("Ingen av dine team passer søket.")).toBeVisible();
+  await page.getByRole("button", { name: /ukjent/ }).click();
+  await expect(filter(3)).toBeFocused();
+  await page.getByRole("button", { name: /september 2026/ }).click();
+  await expect(page).toHaveURL(`${url}?mine=1&visning=a&visning=b`);
+  await expect(filter(2)).toBeFocused();
+  await page.getByRole("button", { name: /Vis bare mine team/ }).click();
+  await expect(page).toHaveURL(`${url}?visning=a&visning=b`);
+  await expect(filter(1)).toBeFocused();
+  await expect(page.getByRole("region", { name: "Forbruk per team" }).getByText("beta")).toBeVisible();
+});
+
+test("the repo table scrolls inside the 375px page while wide data is visible", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE}/innsikt/bruk`);
+  const region = page.getByRole("region", { name: "Tabell: bruk per repo" });
+  await expect(region.getByRole("link", { name: /test-repo/ })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+  const first = region.getByRole("columnheader", { name: "Repo", exact: true });
+  const before = (await first.boundingBox())!.x;
+  await region.evaluate((element) => {
+    element.scrollLeft = element.scrollWidth;
+  });
+  expect(await region.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+  expect((await first.boundingBox())!.x).toBeCloseTo(before, 0);
+  await page.getByRole("button", { name: "Filter (0)" }).click();
+  const dialog = page.getByRole("dialog", { name: "Filter" });
+  await dialog.getByRole("searchbox").fill("   ");
+  await dialog.getByRole("button", { name: "Vis resultat" }).click();
+  await expect(page.getByRole("button", { name: "Filter (0)" })).toBeFocused();
+  await page.getByRole("button", { name: "Filter (0)" }).click();
+  await dialog.getByRole("searchbox").fill("  ukjent  ");
+  await dialog.getByRole("button", { name: "Vis resultat" }).click();
+  await expect(region.getByText(/Ingen repoer/)).toBeVisible();
+  await page.getByRole("button", { name: /ukjent/ }).click();
+  await expect(region.getByRole("link", { name: /test-repo/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Filter (0)" })).toBeFocused();
+});
 
 test("mobile cost page exposes the download and filters budget data by month", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });

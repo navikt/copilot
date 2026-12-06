@@ -7,15 +7,17 @@ export function ChartWithLegend({
   items,
   onToggle,
   legendClassName,
+  plotHeight,
 }: {
   children: ReactNode;
   items: { label: string; color: number | string; hidden: boolean }[];
   onToggle: (label: string, hidden: boolean) => void;
   legendClassName?: string;
+  plotHeight?: number;
 }) {
   return (
     <div className="flex h-full min-w-0 flex-col">
-      <div className="relative min-h-0 flex-1" data-event-plot>
+      <div className="relative min-h-0 flex-1" style={{ blockSize: plotHeight }} data-event-plot>
         {children}
       </div>
       <HStack justify="center" wrap className={legendClassName}>
@@ -33,7 +35,7 @@ export function ChartWithLegend({
                 aria-hidden
                 className="size-2 rounded-full"
                 style={{
-                  backgroundColor: typeof color === "number" ? `var(--ax-${axSeries[color % axSeries.length]})` : color,
+                  backgroundColor: typeof color === "string" ? color : `var(--ax-${axSeries[color % axSeries.length]})`,
                 }}
               />
             }

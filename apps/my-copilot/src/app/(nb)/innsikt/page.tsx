@@ -1,9 +1,10 @@
 import { CurrencyExchangeIcon, PadlockLockedIcon, CpuIcon, MonitorIcon, ClockIcon } from "@navikt/aksel-icons";
-import { Box, Heading, VStack } from "@navikt/ds-react";
+import { Box, Heading, HGrid, VStack } from "@navikt/ds-react";
 import type { Metadata } from "next";
 import { NavCard } from "@/components/navigation/nav-card";
 import { PageHero } from "@/components/page-hero";
 import { HeroRibbons } from "@/components/hero-ribbons/hero-ribbons";
+import styles from "@/components/admin/admin-responsive.module.css";
 
 export const metadata: Metadata = {
   title: "Innsikt",
@@ -26,14 +27,14 @@ export default function Innsikt() {
       <Box
         paddingBlock={{ xs: "space-16", sm: "space-20", md: "space-24" }}
         paddingInline={{ xs: "space-16", sm: "space-20", md: "space-32", lg: "space-40" }}
-        className="max-w-7xl mx-auto"
+        className={`max-w-7xl ${styles.centered}`}
       >
         <nav aria-labelledby="sider-i-denne-delen">
           <VStack gap="space-16">
             <Heading size="medium" level="2" id="sider-i-denne-delen">
               Sider i denne delen
             </Heading>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <HGrid columns={{ xs: 1, sm: 2 }} gap="space-16">
               <NavCard
                 href="/innsikt/bruk"
                 prefetch={false}
@@ -100,7 +101,7 @@ export default function Innsikt() {
                 title="Reisen"
                 description="Hva Nav har bygget med KI-agenter, steg for steg."
               />
-            </div>
+            </HGrid>
           </VStack>
         </nav>
       </Box>

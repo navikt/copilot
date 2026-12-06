@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import styles from "./admin-responsive.module.css";
 
+const desktopFilters = "(min-width: 768px)";
+
 type FilterChip = { id: string; label: string } & ({ href: string } | { onRemove: () => void });
 
 export function searchFilterChip(value: string, clear: () => void): FilterChip[] {
@@ -38,11 +40,13 @@ export function AdminFilters({
   children,
   submit,
   mobileOnly,
+  mobileContent = children,
 }: {
   chips: FilterChip[];
   children?: ReactNode;
   submit?: boolean;
   mobileOnly?: boolean;
+  mobileContent?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -52,13 +56,17 @@ export function AdminFilters({
 
   useEffect(() => {
     if (!open) return;
-    const desktop = window.matchMedia("(min-width: 768px)");
+    const desktop = window.matchMedia(desktopFilters);
     const closeOnDesktop = (event: MediaQueryListEvent) => {
       if (!event.matches) return;
       dialog.current?.close();
       setOpen(false);
-      const target = inline.current?.querySelector<HTMLElement>("input:not([type=hidden]), select, button, summary");
-      (target ?? document.querySelector<HTMLElement>("main[tabindex]"))?.focus({ preventScroll: true });
+      const target = inline.current?.querySelector<HTMLElement>(
+        "input:not([type=hidden]):enabled, select:enabled, button:enabled, summary"
+      );
+      (target ?? trigger.current?.closest("main") ?? document.querySelector<HTMLElement>("main[tabindex]"))?.focus({
+        preventScroll: true,
+      });
     };
     desktop.addEventListener("change", closeOnDesktop);
     return () => desktop.removeEventListener("change", closeOnDesktop);
@@ -99,12 +107,12 @@ export function AdminFilters({
           open={open}
           onClose={() => {
             setOpen(false);
-            restoreFocus();
+            if (!window.matchMedia(desktopFilters).matches) restoreFocus();
           }}
           className={styles.sheet}
           header={{ heading: "Filter" }}
         >
-          <Modal.Body>{open && children}</Modal.Body>
+          <Modal.Body>{open && mobileContent}</Modal.Body>
           {!submit && (
             <Modal.Footer>
               <Button type="button" onClick={() => setOpen(false)}>

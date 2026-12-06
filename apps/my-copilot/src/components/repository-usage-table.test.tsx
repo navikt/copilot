@@ -1,5 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import RepositoryUsageTable from "./repository-usage-table";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
 import type { RepositoryUsage } from "@/lib/types";
 
 function makeRepo(overrides: Partial<RepositoryUsage>): RepositoryUsage {
