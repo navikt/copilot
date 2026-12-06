@@ -5,7 +5,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
 import { AdminFilters } from "@/components/admin/admin-filters";
-import { periodFilterChips } from "@/components/admin/period-picker";
+import { periodFilterChips, queryFilterChip } from "@/components/admin/period-picker";
 import { countActiveFilters, removeFilterValue } from "@/lib/admin-helpers";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
@@ -228,5 +228,17 @@ describe("admin filters", () => {
     expect(periodFilterChips("/sammenlign", "month", params, options, ["2026-11"], true)[0].href).toBe(
       "/sammenlign?view=a&view=b&month=%2C"
     );
+  });
+
+  it("removes an entire URL filter and keeps the other parameters in order", () => {
+    const action = "/innsikt/trender";
+    const params = { hendelser: ["alle", "annet"], periode: "6", visning: ["a+b", "c d"] };
+    expect(queryFilterChip(action, params, "hendelser", "Alle hendelser")).toEqual({
+      id: "hendelser",
+      label: "Alle hendelser",
+      href: `${action}?periode=6&visning=a%2Bb&visning=c+d`,
+    });
+    expect(queryFilterChip(action, { hendelser: "alle" }, "hendelser", "Alle hendelser").href).toBe(action);
+    expect(params.hendelser).toEqual(["alle", "annet"]);
   });
 });

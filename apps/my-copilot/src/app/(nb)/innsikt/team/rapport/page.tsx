@@ -11,6 +11,7 @@ import { formatDate } from "@/lib/format";
 import { hasNoUsageAmounts, monthName, teamYearCaveats, teamYearRows } from "@/lib/team-year";
 import { DocumentTitle, PrintButton, ReportNote } from "@/components/report-controls";
 import { ScrollRegion } from "@/components/scroll-region";
+import styles from "@/components/admin/admin-responsive.module.css";
 
 export const metadata: Metadata = {
   title: "Kostnadsrapport for team",
@@ -87,7 +88,7 @@ export default async function TeamReportPage({
   const periodLine = `Tallene går til og med ${last_usage_day ? formatDate(last_usage_day) : "ukjent dato"}. Alle beløp er i USD.`;
 
   return (
-    <main id="hovedinnhold" tabIndex={-1} className="print-report mx-auto max-w-4xl px-4 py-8 print:p-0">
+    <main id="hovedinnhold" tabIndex={-1} className={`print-report max-w-4xl ${styles.insightReport}`}>
       <DocumentTitle
         title={`Copilot-kostnad ${data.team_slug} ${data.year}${last_usage_day ? ` (til og med ${last_usage_day})` : ""}`}
       />
@@ -153,13 +154,13 @@ export default async function TeamReportPage({
           <Heading id="slik-regner-vi" level="2" size="small" spacing>
             Slik regner vi
           </Heading>
-          <ul className="list-disc space-y-1 pl-6">
+          <VStack as="ul" gap="space-4" className="list-disc">
             {caveats.map((c) => (
               <li key={c}>
                 <BodyShort size="small">{c}</BodyShort>
               </li>
             ))}
-          </ul>
+          </VStack>
         </section>
       </VStack>
     </main>

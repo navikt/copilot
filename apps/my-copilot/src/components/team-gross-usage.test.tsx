@@ -3,6 +3,8 @@ import TeamGrossUsage from "./team-gross-usage";
 import TeamControls from "./team-controls";
 import type { TeamGrossOverview, TeamNetOverview } from "@/lib/types";
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
+
 const row = (
   team_id: string,
   team_slug: string,
@@ -213,7 +215,11 @@ describe("Team insight", () => {
   });
 
   it("filters to own teams and keeps the choice in the URL", () => {
-    render(<TeamGrossUsage data={gross} net={net} myTeams={["beta"]} />);
+    render(
+      <TeamControls month={gross.month} hasMine>
+        <TeamGrossUsage data={gross} net={net} myTeams={["beta"]} />
+      </TeamControls>
+    );
     const table = () => within(screen.getByRole("table", { name: "Forbruk per team" }));
     const toggle = screen.getByRole("checkbox", { name: "Vis bare mine team" });
     expect(table().getAllByRole("row")).toHaveLength(3);
@@ -227,7 +233,11 @@ describe("Team insight", () => {
   });
 
   it("starts filtered when the page has ?mine=1", () => {
-    render(<TeamGrossUsage data={gross} net={net} myTeams={["beta"]} initialMine />);
+    render(
+      <TeamControls month={gross.month} hasMine searchParams={{ mine: "1" }}>
+        <TeamGrossUsage data={gross} net={net} myTeams={["beta"]} />
+      </TeamControls>
+    );
     expect(screen.getByRole("checkbox", { name: "Vis bare mine team" })).toBeChecked();
     expect(
       within(screen.getByRole("table", { name: "Forbruk per team" })).queryByText("alpha")
@@ -235,7 +245,11 @@ describe("Team insight", () => {
   });
 
   it("disables the filter when the user has no visible teams", () => {
-    render(<TeamGrossUsage data={gross} net={net} myTeams={[]} initialMine />);
+    render(
+      <TeamControls month={gross.month} hasMine={false} searchParams={{ mine: "1" }}>
+        <TeamGrossUsage data={gross} net={net} myTeams={[]} />
+      </TeamControls>
+    );
     expect(screen.getByRole("checkbox", { name: "Vis bare mine team" })).toBeDisabled();
     expect(screen.getByText(/ingen av dine team vises denne måneden/i)).toBeInTheDocument();
     expect(within(screen.getByRole("table", { name: "Forbruk per team" })).getAllByRole("row")).toHaveLength(3);

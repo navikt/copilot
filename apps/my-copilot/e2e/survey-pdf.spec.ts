@@ -140,6 +140,46 @@ test.beforeAll(async () => {
     if (req.url === "/defs/q4-2026.json")
       return json(JSON.parse(readFileSync("../copilot-survey/surveys/q4-2026.json", "utf8")));
     const path = new URL(req.url!, "http://localhost").pathname;
+    if (path === "/api/v1/copilot/usage/copilot-prs")
+      return json([
+        { month: new Date().toISOString().slice(0, 7), created_by_copilot: 20, reviewed_by_copilot: 40, days: 1 },
+      ]);
+    if (path === "/api/v1/copilot/usage/cohort-retention") return json([]);
+    if (path === "/api/v1/copilot/usage/segments" || path === "/api/v1/copilot/usage/daily-summary") return json(null);
+    if (/^\/api\/v1\/copilot\/usage\/(metrics|trends|clients|editors|credits-per-user)$/.test(path)) return json([]);
+    if (path === "/api/v1/copilot/adoption/cohorts") return json([]);
+    if (path === "/api/v1/copilot/usage/team-gross") {
+      const month = new URL(req.url!, "http://localhost").searchParams.get("month");
+      return json({
+        month,
+        last_usage_day: `${month}-01`,
+        comparison: "incomplete",
+        small_teams: 0,
+        teams: ["alpha", "beta"].map((team_slug, i) => ({
+          team_id: String(i + 1),
+          team_slug,
+          users: 5,
+          amount_usd: 30,
+          per_user_usd: 6,
+          change_usd: null,
+        })),
+      });
+    }
+    if (path === "/api/v1/copilot/usage/team-net") return json(null);
+    if (path === "/api/v1/copilot/usage/my-teams") return json(["alpha"]);
+    if (path === "/api/v1/copilot/usage/repositories")
+      return json([
+        {
+          repo_id: "1",
+          repo_owner: "eksempel",
+          repo_name: "test-repo",
+          repo_visibility: "PUBLIC",
+          pr_created_by_copilot: 20,
+          pr_reviewed_by_copilot: 40,
+          pr_total_merged: 80,
+          pr_avg_median_minutes_to_merge: 150,
+        },
+      ]);
     if (path === "/api/v1/admin/billing/monthly") return json({ months: [], coverage: {} });
     if (path === "/api/v1/copilot/billing/model-daily")
       return json([{ day: `${new Date().toISOString().slice(0, 7)}-01`, net_amount: 100 }]);
@@ -208,6 +248,95 @@ test.afterAll(async () => {
 });
 
 test.use({ extraHTTPHeaders: { Authorization: "Bearer e2e" } });
+
+test("trend filters keep focus and preserve repeated parameters on mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const url = `${BASE}/innsikt/trender`;
+  await page.goto(`${url}?periode=6&hendelser=alle&visning=a&visning=b`);
+  const two = page.getByRole("button", { name: "Filter (2)" });
+  await two.click();
+  const dialog = page.getByRole("dialog", { name: "Filter" });
+  await expect(dialog.getByRole("combobox", { name: "Periode" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(two).toBeFocused();
+  await page.getByRole("button", { name: /Alle hendelser/ }).click();
+  await expect(page).toHaveURL(`${url}?periode=6&visning=a&visning=b`);
+  const one = page.getByRole("button", { name: "Filter (1)" });
+  await expect(one).toBeFocused();
+  await one.click();
+  await page.setViewportSize({ width: 768, height: 812 });
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("combobox", { name: "Periode" })).toBeFocused();
+});
+
+test("the mobile chart legend sits below the plot and toggles by keyboard", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE}/innsikt/trender`);
+  const figure = page.getByRole("region", { name: "Copilot i pull requests" });
+  const plot = figure.getByRole("img", { name: /Pull requests laget av Copilot/ });
+  const series = figure.getByRole("button", { name: "Laget av Copilot", exact: true });
+  await expect(series).toBeVisible();
+  const bounds = (await series.boundingBox())!;
+  const chart = (await plot.boundingBox())!;
+  expect(bounds.height).toBeGreaterThanOrEqual(44);
+  expect(bounds.width).toBeGreaterThanOrEqual(44);
+  expect(bounds.y).toBeGreaterThanOrEqual(chart.y + chart.height - 1);
+  await series.press("Space");
+  await expect(series).toHaveAttribute("aria-pressed", "false");
+  await page.setViewportSize({ width: 1280, height: 812 });
+  await expect(series).toBeHidden();
+  await expect(plot).toBeVisible();
+});
+
+test("the team filter combines month, search, own teams and columns in one sheet", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const url = `${BASE}/innsikt/team`;
+  await page.goto(`${url}?month=2026-09&mine=1&visning=a&visning=b`);
+  const filter = (count: number) => page.getByRole("button", { name: `Filter (${count})` });
+  await filter(2).click();
+  const dialog = page.getByRole("dialog", { name: "Filter" });
+  await dialog.getByRole("searchbox").fill("  ukjent  ");
+  await dialog.getByRole("checkbox", { name: "Språk" }).check();
+  await dialog.getByRole("button", { name: "Vis resultat" }).click();
+  await expect(filter(4)).toBeFocused();
+  await expect(page.getByText("Ingen av dine team passer søket.")).toBeVisible();
+  await page.getByRole("button", { name: /ukjent/ }).click();
+  await expect(filter(3)).toBeFocused();
+  await page.getByRole("button", { name: /september 2026/ }).click();
+  await expect(page).toHaveURL(`${url}?mine=1&visning=a&visning=b`);
+  await expect(filter(2)).toBeFocused();
+  await page.getByRole("button", { name: /Vis bare mine team/ }).click();
+  await expect(page).toHaveURL(`${url}?visning=a&visning=b`);
+  await expect(filter(1)).toBeFocused();
+  await expect(page.getByRole("region", { name: "Forbruk per team" }).getByText("beta")).toBeVisible();
+});
+
+test("the repo table scrolls inside the 375px page while wide data is visible", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE}/innsikt/bruk`);
+  const region = page.getByRole("region", { name: "Tabell: bruk per repo" });
+  await expect(region.getByRole("link", { name: /test-repo/ })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+  const first = region.getByRole("columnheader", { name: "Repo", exact: true });
+  const before = (await first.boundingBox())!.x;
+  await region.evaluate((element) => {
+    element.scrollLeft = element.scrollWidth;
+  });
+  expect(await region.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+  expect((await first.boundingBox())!.x).toBeCloseTo(before, 0);
+  await page.getByRole("button", { name: "Filter (0)" }).click();
+  const dialog = page.getByRole("dialog", { name: "Filter" });
+  await dialog.getByRole("searchbox").fill("   ");
+  await dialog.getByRole("button", { name: "Vis resultat" }).click();
+  await expect(page.getByRole("button", { name: "Filter (0)" })).toBeFocused();
+  await page.getByRole("button", { name: "Filter (0)" }).click();
+  await dialog.getByRole("searchbox").fill("  ukjent  ");
+  await dialog.getByRole("button", { name: "Vis resultat" }).click();
+  await expect(region.getByText(/Ingen repoer/)).toBeVisible();
+  await page.getByRole("button", { name: /ukjent/ }).click();
+  await expect(region.getByRole("link", { name: /test-repo/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Filter (0)" })).toBeFocused();
+});
 
 test("mobile cost page exposes the download and filters budget data by month", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });

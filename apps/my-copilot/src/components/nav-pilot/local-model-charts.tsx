@@ -1,4 +1,5 @@
 import { Box, BodyShort, ReadMore } from "@navikt/ds-react";
+import { Fragment } from "react";
 import { Table, TableBody, TableDataCell, TableRow } from "@/components/aksel-table";
 import { HeaderRow, linkClass } from "@/components/nav-pilot/doc-page";
 import type { CloudComparison, DelegationRange } from "@/lib/local-model-results";
@@ -585,11 +586,13 @@ export function ReportTimeline({ index, listUrl }: { index: ReportIndex; listUrl
   const dates = [...byDate.keys()];
   const ticks = [dates[0], dates[Math.floor(dates.length / 2)], dates[dates.length - 1]];
   return (
-    <figure className="flex flex-col gap-3">
+    <figure className="flex flex-col gap-3" data-timeline>
       <figcaption>
         <BodyShort weight="semibold">Rapporter over tid</BodyShort>
         <BodyShort size="small" textColor="subtle">
-          Hver prikk er én rapport. Rapporter fra samme dag ligger over hverandre. Velg en prikk for å åpne rapporten.
+          Hver prikk er én rapport. Rapporter fra samme dag ligger over hverandre.{" "}
+          <span data-timeline-desktop>Velg en prikk for å åpne rapporten.</span>
+          <span data-timeline-mobile>Lenker til rapportene ligger under diagrammet.</span>
         </BodyShort>
       </figcaption>
       <ul className="flex flex-wrap gap-x-4 gap-y-1" aria-label="Tegnforklaring">
@@ -602,24 +605,33 @@ export function ReportTimeline({ index, listUrl }: { index: ReportIndex; listUrl
           </li>
         ))}
       </ul>
-      <Box paddingInline="space-8">
+      <Box paddingInline="space-8" data-timeline-plot>
         <div
           className="relative border-b"
           style={{ height: `${tallest * 1.25 + 0.5}rem`, borderColor: "var(--ax-border-neutral)" }}
         >
           {[...byDate.entries()].map(([date, group]) =>
-            group.map((r, i) => (
-              <a
-                key={r.id}
-                href={r.url}
-                aria-label={`${formatDate(r.date)}: ${r.title}. ${VERDICT[vkey(r)].label}${headline(r) ? `, ${headline(r)}` : ""}.`}
-                title={`${short(r.date)}: ${r.title}`}
-                className="absolute flex h-5 w-5 -translate-x-1/2 items-center justify-center rounded-full focus-visible:outline-2"
-                style={{ left: pos((day(date) - first) / span), bottom: `${i * 1.25 + 0.25}rem` }}
-              >
-                <Marker k={vkey(r)} />
-              </a>
-            ))
+            group.map((r, i) => {
+              const position = { left: pos((day(date) - first) / span), bottom: `${i * 1.25 + 0.25}rem` };
+              const className =
+                "absolute flex h-5 w-5 -translate-x-1/2 items-center justify-center rounded-full focus-visible:outline-2";
+              return (
+                <Fragment key={r.id}>
+                  <a
+                    href={r.url}
+                    aria-label={`${formatDate(r.date)}: ${r.title}. ${VERDICT[vkey(r)].label}${headline(r) ? `, ${headline(r)}` : ""}.`}
+                    title={`${short(r.date)}: ${r.title}`}
+                    className={className}
+                    style={position}
+                  >
+                    <Marker k={vkey(r)} />
+                  </a>
+                  <span aria-hidden data-timeline-dot className={className} style={position}>
+                    <Marker k={vkey(r)} />
+                  </span>
+                </Fragment>
+              );
+            })
           )}
         </div>
         <div className="relative mt-1 h-5 text-xs" style={{ color: "var(--ax-text-neutral-subtle)" }} aria-hidden>
@@ -638,11 +650,16 @@ export function ReportTimeline({ index, listUrl }: { index: ReportIndex; listUrl
         Rapportene er på engelsk. Bare rapporter som oppgir en vurdering, har farge.
       </BodyShort>
       <BodyShort size="small" weight="semibold" as="h3">
-        Nyeste rapporter
+        <span data-timeline-desktop>Nyeste rapporter</span>
+        <span data-timeline-mobile>Rapporter</span>
       </BodyShort>
       <ul className="flex flex-col gap-2">
-        {reports.slice(0, 8).map((r) => (
-          <li key={r.id} className="grid grid-cols-[1rem_1fr] items-baseline gap-2">
+        {reports.map((r, index) => (
+          <li
+            key={r.id}
+            data-timeline-extra={index >= 8 ? "" : undefined}
+            className="grid grid-cols-[1rem_1fr] items-baseline gap-2"
+          >
             <Marker k={vkey(r)} className="translate-y-0.5" />
             <BodyShort size="small">
               <span style={{ color: "var(--ax-text-neutral-subtle)" }}>{short(r.date)}</span>{" "}

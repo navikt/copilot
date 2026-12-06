@@ -3,6 +3,8 @@ import { Heading, VStack } from "@navikt/ds-react";
 import { Table, TableBody, TableDataCell, TableHeader, TableHeaderCell, TableRow } from "@navikt/ds-react/Table";
 import { chartBoxClass } from "@/lib/chart-utils";
 import { ScrollRegion } from "@/components/scroll-region";
+import { ResponsiveInsightChart } from "@/components/admin/responsive-insight-chart";
+import type { ChartData, ChartOptions } from "chart.js";
 
 /**
  * Chart first, then a text summary, then the numbers in a «Vis tallene» fold. The title is a question
@@ -22,7 +24,7 @@ export function ChartFigure({
   /** Leave out when the section heading above already names the chart. */
   title?: string;
   summary: string;
-  chart: ReactElement<{ "aria-label"?: string }>;
+  chart: ReactElement<{ "aria-label"?: string; data?: ChartData; options?: ChartOptions }>;
   /** Canvas height in px for charts that grow with their rows; the default is chartBoxClass. */
   height?: number;
   /** A ready table, or the cells for a plain one: the first row is the header. */
@@ -32,6 +34,8 @@ export function ChartFigure({
   /** Names the table's scroll region when the figure has no title. */
   tableRegionLabel?: string;
 }) {
+  const labelledChart = cloneElement(chart, { "aria-label": summary });
+  const legend = chart.props.options?.plugins?.legend;
   return (
     <figure className="min-w-0 break-inside-avoid" style={{ margin: 0 }}>
       <VStack gap="space-8">
@@ -45,7 +49,11 @@ export function ChartFigure({
           style={height ? { height } : undefined}
           data-chart-frame={height === undefined ? "" : undefined}
         >
-          {cloneElement(chart, { "aria-label": summary })}
+          {!height && legend && legend.display !== false && chart.props.data ? (
+            <ResponsiveInsightChart chart={labelledChart as Parameters<typeof ResponsiveInsightChart>[0]["chart"]} />
+          ) : (
+            labelledChart
+          )}
         </div>
         <figcaption aria-hidden="true" className="sr-only text-sm print:not-sr-only">
           {summary}

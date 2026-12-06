@@ -8,7 +8,7 @@ export function ChartWithLegend({
   onToggle,
 }: {
   children: ReactNode;
-  items: { label: string; color: number; hidden: boolean }[];
+  items: { label: string; color: number | string; hidden: boolean }[];
   onToggle: (label: string, hidden: boolean) => void;
 }) {
   return (
@@ -30,7 +30,9 @@ export function ChartWithLegend({
               <span
                 aria-hidden
                 className="size-2 rounded-full"
-                style={{ backgroundColor: `var(--ax-${axSeries[color % axSeries.length]})` }}
+                style={{
+                  backgroundColor: typeof color === "string" ? color : `var(--ax-${axSeries[color % axSeries.length]})`,
+                }}
               />
             }
             onClick={() => onToggle(label, hidden)}

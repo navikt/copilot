@@ -9,6 +9,7 @@ import { getUser, getUserToken } from "@/lib/auth";
 import { BackendApiError } from "@/lib/backend-api";
 import { teamInsightMonth } from "@/lib/month-utils";
 import TeamControls from "@/components/team-controls";
+import type { SearchParams } from "@/components/admin/period-picker";
 import TeamSpendSkeleton from "./team-spend-skeleton";
 
 // Shared by the section and «Sist oppdatert» so the no-store request runs once per render.
@@ -20,15 +21,24 @@ export const metadata: Metadata = {
   description: "Copilot-bruk og kostnad per team i Nav.",
 };
 
-async function TeamSpend({ month, token, mine }: { month: string; token: string; mine: boolean }) {
+async function TeamSpend({ month, token, params }: { month: string; token: string; params: SearchParams }) {
   let gross;
   try {
     gross = await grossOverview(month, token);
   } catch (error) {
     console.error("[team] Gross usage failed:", error);
-    return <SectionError message="Kunne ikke hente teamenes brutto KI-bruk." />;
+    return (
+      <TeamControls month={month} searchParams={params}>
+        <SectionError message="Kunne ikke hente teamenes brutto KI-bruk." />
+      </TeamControls>
+    );
   }
-  if (!gross.last_usage_day) return <BodyShort>Ingen teamdata for denne måneden.</BodyShort>;
+  if (!gross.last_usage_day)
+    return (
+      <TeamControls month={month} searchParams={params}>
+        <BodyShort>Ingen teamdata for denne måneden.</BodyShort>
+      </TeamControls>
+    );
 
   let net = null;
   try {
@@ -52,16 +62,21 @@ async function TeamSpend({ month, token, mine }: { month: string; token: string;
     previous_net_missing: "Endring mangler fordi fakturert forbruk for forrige måned ikke er tilgjengelig.",
     incomplete: "Endring mangler fordi en av månedene har ufullstendige data.",
   }[(net ?? gross).comparison];
+  const mine = new Set(myTeams?.map((team) => team.toLowerCase()));
+  const hasMine =
+    myTeams === null ? undefined : (net ?? gross).teams.some((team) => mine.has(team.team_slug.toLowerCase()));
   return (
-    <TeamGrossUsage data={gross} net={net} myTeams={myTeams} comparisonReason={comparisonReason} initialMine={mine} />
+    <TeamControls month={month} searchParams={params} hasMine={hasMine}>
+      <TeamGrossUsage data={gross} net={net} myTeams={myTeams} comparisonReason={comparisonReason} />
+    </TeamControls>
   );
 }
 
-export default async function TeamPage({ searchParams }: { searchParams: Promise<{ month?: string; mine?: string }> }) {
+export default async function TeamPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   await getUser();
   const token = await getUserToken();
-  const { month: requestedMonth, mine } = await searchParams;
-  const month = teamInsightMonth(requestedMonth);
+  const params = await searchParams;
+  const month = teamInsightMonth(typeof params.month === "string" ? params.month : undefined);
 
   if (!token) return <ErrorState message="Mangler innloggingstoken" />;
 
@@ -85,11 +100,15 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
       <InsightSection id="teamkostnad" title="Kostnad og bruk">
         {/* Old links to the removed «Hittil i år» panel land here; the CSV is in the table. */}
         <div id="hittil-i-ar" />
-        <TeamControls month={month}>
-          <Suspense key={month} fallback={<TeamSpendSkeleton />}>
-            <TeamSpend month={month} token={token} mine={mine === "1"} />
-          </Suspense>
-        </TeamControls>
+        <Suspense
+          fallback={
+            <TeamControls month={month} searchParams={params}>
+              <TeamSpendSkeleton />
+            </TeamControls>
+          }
+        >
+          <TeamSpend month={month} token={token} params={params} />
+        </Suspense>
       </InsightSection>
     </InsightPage>
   );

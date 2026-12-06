@@ -12,6 +12,12 @@ export function searchParamEntries(params: SearchParams): [string, string][] {
 
 type Field = { label: string; value: string };
 
+export function queryFilterChip(action: string, searchParams: SearchParams, name: string, label: string) {
+  const query = new URLSearchParams(searchParamEntries(searchParams));
+  query.delete(name);
+  return { id: name, label, href: query.size ? `${action}?${query}` : action };
+}
+
 export function periodFilterChips(
   action: string,
   name: string,

@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Alert, Link } from "@navikt/ds-react";
 import { InsightPage, InsightSection } from "@/components/insight-page";
 import { Table, TableBody, TableDataCell, TableHeader, TableHeaderCell, TableRow } from "@/components/aksel-table";
+import { ScrollRegion } from "@/components/scroll-region";
 import ErrorState, { SectionError } from "@/components/error-state";
 import { getUserToken } from "@/lib/auth";
 import { formatDate, formatNumber } from "@/lib/format";
@@ -47,30 +48,32 @@ export default async function PublishedSurveysPage() {
             gjennomgått.
           </Alert>
         ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHeaderCell scope="col">Undersøkelse</TableHeaderCell>
-                <TableHeaderCell scope="col">Periode</TableHeaderCell>
-                <TableHeaderCell scope="col" align="right">
-                  Svar
-                </TableHeaderCell>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {surveys.map((s) => (
-                <TableRow key={s.id}>
-                  <TableDataCell>
-                    <Link href={`/innsikt/undersokelser/${s.id}`}>{s.title}</Link>
-                  </TableDataCell>
-                  <TableDataCell>
-                    {formatDate(s.starts)}–{formatDate(s.ends)}
-                  </TableDataCell>
-                  <TableDataCell align="right">{formatNumber(s.responses)}</TableDataCell>
+          <ScrollRegion label="Tabell: publiserte undersøkelser">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHeaderCell scope="col">Undersøkelse</TableHeaderCell>
+                  <TableHeaderCell scope="col">Periode</TableHeaderCell>
+                  <TableHeaderCell scope="col" align="right">
+                    Svar
+                  </TableHeaderCell>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {surveys.map((s) => (
+                  <TableRow key={s.id}>
+                    <TableDataCell>
+                      <Link href={`/innsikt/undersokelser/${s.id}`}>{s.title}</Link>
+                    </TableDataCell>
+                    <TableDataCell>
+                      {formatDate(s.starts)}–{formatDate(s.ends)}
+                    </TableDataCell>
+                    <TableDataCell align="right">{formatNumber(s.responses)}</TableDataCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </ScrollRegion>
         )}
         {series.map((name) => (
           <Link key={name} href={`/innsikt/undersokelser/serie/${name}`}>
