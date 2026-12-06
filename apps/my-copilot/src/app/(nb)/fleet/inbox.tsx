@@ -1,7 +1,7 @@
 "use client";
 
 import NextLink from "next/link";
-import { useRef } from "react";
+import { useRouter } from "next/navigation";
 import {
   BodyShort,
   Box,
@@ -23,7 +23,8 @@ import { actorName, refKey } from "@/lib/fleet-names";
 import type { AgentProfile, MCPServer, ServerRef } from "@/lib/fleet-control";
 import { APPROVER } from "@/lib/fleet-approval";
 import { ActionError, CardList, FleetTable, linkClass, useFleetPost } from "./fleet-ui";
-import { awaiting } from "./fleet-status";
+import { awaiting, waitingGrants } from "./fleet-status";
+import { AdminFilters, filterHref } from "@/components/admin/admin-filters";
 
 /** MCP server versions that wait for someone on the team: approve, or wait for the others. */
 const DAY = 24 * 60 * 60 * 1000;
@@ -66,32 +67,45 @@ function InboxApprove({ server }: { server: MCPServer }) {
   );
 }
 
-/** The platform team's filter by owner team: a GET form, so the choice is in the URL. */
-export function OwnerFilter({ team, owners, owner }: { team: string; owners: string[]; owner?: string }) {
-  const form = useRef<HTMLFormElement>(null);
+export function OwnerFilter({
+  owners,
+  owner,
+  entries,
+}: {
+  owners: string[];
+  owner?: string;
+  entries: [string, string][];
+}) {
+  const router = useRouter();
+  const path = "/fleet/godkjenning";
+  const href = (value?: string) => filterHref(path, entries, "eier", value);
   return (
-    <form method="get" ref={form}>
-      <input type="hidden" name="team" value={team} />
-      <Select
-        label="Vis team"
-        name="eier"
-        defaultValue={owner ?? ""}
-        onChange={() => form.current?.requestSubmit()}
-        className="max-w-xs"
-      >
-        <option value="">Alle team ({owners.length})</option>
-        {owners.map((o) => (
-          <option key={o} value={o}>
-            {o}
-          </option>
-        ))}
-      </Select>
-      <noscript>
-        <Button size="small" variant="secondary">
-          Vis
-        </Button>
-      </noscript>
-    </form>
+    <AdminFilters chips={owner ? [{ id: "eier", label: `Team: ${owner}`, href: href() }] : []}>
+      <form method="get" action={path}>
+        {entries.map(([key, value], index) =>
+          key === "eier" ? null : <input key={index} type="hidden" name={key} value={value} />
+        )}
+        <Select
+          label="Vis team"
+          name="eier"
+          value={owner ?? ""}
+          onChange={(event) => router.replace(href(event.target.value), { scroll: false })}
+          className="max-w-xs"
+        >
+          <option value="">Alle team ({owners.length})</option>
+          {owners.map((o) => (
+            <option key={o} value={o}>
+              {o}
+            </option>
+          ))}
+        </Select>
+        <noscript>
+          <Button size="small" variant="secondary">
+            Vis
+          </Button>
+        </noscript>
+      </form>
+    </AdminFilters>
   );
 }
 
@@ -214,10 +228,6 @@ export function Initials({ name }: { name?: string }) {
     </Box>
   );
 }
-
-/** Grants on the pending generation that the owner team has not given yet; only those can be given. */
-export const waitingGrants = (p: AgentProfile) =>
-  p.status.pending ? (p.status.grants ?? []).filter((g) => !g.granted && !g.grantedAt && g.contentHash) : [];
 
 /** «Gi tilgang»: the owner team of the MCP server grants the agent profile access. fleet-control checks the team. */
 export function GrantAccess({

@@ -42,6 +42,10 @@ export function serverShortNext(s: MCPServer, approver = false): string {
 export const awaiting = (p: AgentProfile) =>
   (p.status.grants ?? []).filter((g) => !g.granted && !g.grantedAt).map((g) => `MCP-server ${refKey(g.serverRef)}`);
 
+/** Only pending grants with a content hash can be given. */
+export const waitingGrants = (p: AgentProfile) =>
+  p.status.pending ? (p.status.grants ?? []).filter((g) => !g.granted && !g.grantedAt && g.contentHash) : [];
+
 export const categoryLabel = (c: string) => DATA_LABEL[c]?.[0] ?? c;
 
 export function agentNextStep(p: AgentProfile): string {

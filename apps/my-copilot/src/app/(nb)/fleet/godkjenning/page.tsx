@@ -9,10 +9,11 @@ import { approvalRule, PLATFORM_TEAM } from "@/lib/fleet-approval";
 import { LinkText } from "../nav";
 import { FleetProblemAlert } from "../fleet-ui";
 import { OwnerFilter, ServerInbox } from "../inbox";
+import { searchParamEntries, type SearchParams } from "@/components/admin/period-picker";
 
 export const metadata: Metadata = { title: "Til godkjenning – Fleet", robots: fleetRobots };
 
-type Props = { searchParams: Promise<{ team?: string; eier?: string }> };
+type Props = { searchParams: Promise<SearchParams> };
 
 /**
  * What waits on the team: the side navigation's «Til godkjenning».
@@ -21,7 +22,7 @@ type Props = { searchParams: Promise<{ team?: string; eier?: string }> };
 export default async function ApprovalPage({ searchParams }: Props) {
   requireFleet();
   const params = await searchParams;
-  const asked = params.team ?? (await cookies()).get(TEAM_COOKIE)?.value;
+  const asked = typeof params.team === "string" ? params.team : (await cookies()).get(TEAM_COOKIE)?.value;
   const navFor = teamNavLoader(asked && isName(asked) ? asked : undefined);
   const result = await fleetLoad(async () => {
     const me = await fleetApi.whoami();
@@ -44,7 +45,7 @@ export default async function ApprovalPage({ searchParams }: Props) {
   const { team, teams, me, approver, servers, pending } = result.data;
   const all = servers.filter((s) => s.status.pending);
   const owners = [...new Set(all.map((s) => s.metadata.namespace))].sort();
-  const owner = approver && params.eier && owners.includes(params.eier) ? params.eier : undefined;
+  const owner = approver && typeof params.eier === "string" && owners.includes(params.eier) ? params.eier : undefined;
   const shown = owner ? all.filter((s) => s.metadata.namespace === owner) : all;
   const waiting = shown.length > 0;
   return (
@@ -58,7 +59,13 @@ export default async function ApprovalPage({ searchParams }: Props) {
         <BodyLong>Du må være med i et team i Nais for å godkjenne endringer.</BodyLong>
       ) : (
         <>
-          {approver && owners.length > 1 && <OwnerFilter team={team} owners={owners} owner={owner} />}
+          {approver && owners.length > 1 && (
+            <OwnerFilter
+              owners={owners}
+              owner={owner}
+              entries={searchParamEntries({ ...params, team: params.team ?? team })}
+            />
+          )}
           <ServerInbox
             servers={shown}
             me={me}
