@@ -17,7 +17,8 @@ fleet_control_url: http://fleet-control
 fleet_gateway_url: http://fleet-gateway
 # Prod-to-dev fleet-control whoami diagnostic (#3321 pilot).
 fleet_dev_probe: "true"
-# The PR owner enables this in a separate change.
-fleet_dev_api: "false"
-fleet_dev_api_subs: ""
+# Step 3 (#3322): on for one smoke account only, by SHA-256 of its oid.
+# Never "all". Revert this change to switch off.
+fleet_dev_api: "true"
+fleet_dev_api_subs: "b4bb957b4cb400528749077a3916a6008dfaacc5a43a2e7578120da80a052826"
 extra_external_hosts: [fleet-control.intern.dev.nav.no]

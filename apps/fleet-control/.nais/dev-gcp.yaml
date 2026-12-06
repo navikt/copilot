@@ -16,6 +16,10 @@ mcp_registry_client_id: 92693693-8566-4ce5-b778-a4d58e5b24f7
 my_copilot_client_id: 1c401702-0190-41fa-9c19-faeae7b8fa5c
 # Prod my-copilot may call whoami in dev (#3321). Never set in prod.
 my_copilot_inbound_cluster: prod-gcp
+# Step 3 (#3322): open the server routes to prod my-copilot for one smoke
+# account, by SHA-256 of its oid. Never set in prod, never "all".
+prod_caller_routes: v1-servers
+prod_caller_subs: b4bb957b4cb400528749077a3916a6008dfaacc5a43a2e7578120da80a052826
 # Agent profile drafts to seed (#2582). Never set in prod. The studio-api
 # client id in the file is a placeholder: the profile stays unverified.
 seed_agents_file: /app/seed/agents.dev.json

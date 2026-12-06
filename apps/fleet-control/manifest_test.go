@@ -292,3 +292,41 @@ func decodeManifestApplication(t *testing.T, rendered string) manifestApplicatio
 	}
 	return app
 }
+
+func TestProdCallerSwitchIsDevOnlyAndOnePerson(t *testing.T) {
+	app := string(readManifestFile(t, "app.yaml"))
+	for _, want := range []string{
+		"name: FLEET_PROD_CALLER_ROUTES\n      value: \"{{ prod_caller_routes }}\"",
+		"name: FLEET_PROD_CALLER_SUBS\n      value: \"{{ prod_caller_subs }}\"",
+	} {
+		if !strings.Contains(app, want) {
+			t.Errorf("app.yaml lacks %q", want)
+		}
+	}
+	if strings.Contains(string(readManifestFile(t, "prod-gcp.yaml")), "prod_caller") {
+		t.Error("prod-gcp.yaml sets the prod caller switch")
+	}
+	prodVars := readManifestVars(t, "prod-gcp.yaml")
+	for key := range readManifestVars(t, "dev-gcp.yaml") {
+		if _, ok := prodVars[key]; !ok {
+			prodVars[key] = nil
+		}
+	}
+	prodVars["prod_caller_routes"], prodVars["prod_caller_subs"] = nil, nil
+	rendered := renderManifest(t, app, prodVars)
+	for _, name := range []string{"FLEET_PROD_CALLER_ROUTES", "FLEET_PROD_CALLER_SUBS"} {
+		if n := strings.Count(rendered, "name: "+name+"\n      value: \"\"\n"); n != 1 {
+			t.Errorf("prod renders %s with an empty value %d times, want 1", name, n)
+		}
+		if n := strings.Count(rendered, "name: "+name); n != 1 {
+			t.Errorf("prod renders %s %d times, want 1", name, n)
+		}
+	}
+	dev := readManifestVars(t, "dev-gcp.yaml")
+	if dev["prod_caller_routes"] != "v1-servers" {
+		t.Errorf("prod_caller_routes = %v", dev["prod_caller_routes"])
+	}
+	if s, _ := dev["prod_caller_subs"].(string); !regexp.MustCompile(`^[a-f0-9]{64}$`).MatchString(s) {
+		t.Errorf("prod_caller_subs must be exactly one lowercase sha256 hex, got %q", s)
+	}
+}
