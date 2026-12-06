@@ -298,6 +298,10 @@
     ],
     "anchors": {}
   },
+  "/fleet/mcp-servere": {
+    "sources": ["apps/my-copilot/next.config.ts"],
+    "anchors": {}
+  },
   "/fleet/mcp-servere/[namespace]/[name]": {
     "sources": [],
     "anchors": {

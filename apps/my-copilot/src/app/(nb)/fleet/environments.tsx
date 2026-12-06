@@ -84,7 +84,12 @@ export async function EnvironmentSection({
       {env === "dev-gcp" && <BodyShort size="small">Dev er ikke i Copilot-registeret.</BodyShort>}
       {precondition && (
         <div>
-          <LinkButton href={`/fleet/mcp-servere/${team}/${name}/endre?miljo=${env}`}>Endre i {label}</LinkButton>
+          <LinkButton
+            href={`/fleet/mcp-servere/${team}/${name}/endre?miljo=${env}`}
+            aria-label={`Endre ${name} i ${label}`}
+          >
+            Endre
+          </LinkButton>
         </div>
       )}
     </Shell>
