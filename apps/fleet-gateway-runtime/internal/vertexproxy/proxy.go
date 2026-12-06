@@ -96,7 +96,7 @@ func New(cfg Config, d Deps) (*Handler, error) {
 // loopbackURL keeps the test-only Upstream override from ever pointing at a real host.
 func loopbackURL(s string) bool {
 	u, err := url.Parse(s)
-	if strings.ContainsAny(s, "#?") { // url.Parse drops an empty fragment or query
+	if strings.ContainsAny(s, "#?") { // a bare ? survives only as ForceQuery and a bare # is dropped, so check the raw string
 		return false
 	}
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {

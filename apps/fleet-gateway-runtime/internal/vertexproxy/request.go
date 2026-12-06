@@ -39,6 +39,12 @@ type inbound struct {
 	Contents          []content         `json:"contents"`
 	SystemInstruction *content          `json:"systemInstruction"`
 	GenerationConfig  *generationConfig `json:"generationConfig"`
+	// Zero data retention: Grounding with Google Search and retrieval keep query logs at Google for up to three days,
+	// and cached content stores prompts. Named only so they are refused explicitly, in any casing (encoding/json matches
+	// keys case-insensitively), even if DisallowUnknownFields is ever relaxed. Any tools entry is refused, not only grounding.
+	Tools         json.RawMessage `json:"tools"`
+	ToolConfig    json.RawMessage `json:"toolConfig"`
+	CachedContent json.RawMessage `json:"cachedContent"`
 }
 
 type outbound struct {
@@ -59,6 +65,9 @@ func buildOutbound(body []byte, team string, maxOut int64) ([]byte, error) {
 		return nil, errBadRequest
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) { // single root value
+		return nil, errBadRequest
+	}
+	if in.Tools != nil || in.ToolConfig != nil || in.CachedContent != nil {
 		return nil, errBadRequest
 	}
 	if len(in.Contents) == 0 || !partsOK(in.Contents) || (in.SystemInstruction != nil && !partsOK([]content{*in.SystemInstruction})) {
