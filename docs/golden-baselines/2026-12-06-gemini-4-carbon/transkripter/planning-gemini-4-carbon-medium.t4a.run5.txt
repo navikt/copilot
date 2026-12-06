@@ -1,0 +1,62 @@
+Jeg undersøker eksisterende filer og oppsett i repoet før vi starter Fase 1 (Intervju).
+
+ / Search "*" 25 files found
+
+ / Search ".github/**" 18 files found
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ / Search "src/**" 4 files found
+
+ MD Read README.md 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+**Omfang:** Full (ny tjeneste, autentisering, behandling av `fnr` og sikkerhetskritisk kode i 🔴 rød sone)
+**Fase:** 1 av 4 (Intervju). Fasebudsjett er satt til ca. 1,5k tokens i Fase 1, 3k i Fase 2, 2k i Fase 3 og 4k i Fase 4.
+
+### Sjekket i repoet
+
+- Repoet inneholder allerede `demo-tjeneste` på Kotlin 2.1.0 og Ktor 3.0.0 (`build.gradle.kts`) med et ubeskyttet endpoint `GET /api/oppgaver` i `Routes.kt`.
+- `nais.yaml` (namespace `demo`) mangler både autentisering og `accessPolicy`, og refererer til `/internal/isalive` og `/internal/isready` som ikke er implementert i koden.
+- Repoet har ingen tester (`src/test` finnes ikke).
+- Repo-lokal Copilot-konfigurasjon mangler (`AGENTS.md`, `.github/copilot-instructions.md`, `.github/copilot-review-instructions.md`). Kjør `nav-pilot init` for å opprette disse.
+- `@research-agent` er ikke installert i dette miljøet, så repoet ble lest direkte.
+
+### Antakelser og ikke-utførte sjekker
+
+- Jeg antar vi bygger på Ktor-prosjektet i dette repoet, men forholdet til `demo-tjeneste` må avklares under.
+- I Nav brukes ID-porten med Wonderwall foran apper som kalles direkte fra innbyggers nettleser. Hvis en frontend kaller et bakenforliggende Ktor-API på vegne av innbygger, er Nav-mønsteret **TokenX** (`pid`-claimet inneholder `fnr` fra ID-porten), ikke ID-porten direkte.
+- Bygg og testkjøring er hoppet over i Fase 1 fordi ingen kode endres før planen er bekreftet.
+
+### Spørsmål før Fase 2
+
+1. Kalles tjenesten direkte fra innbyggers nettleser via ingress med Wonderwall og ID-porten, eller kalles den fra en frontend på vegne av innbygger via TokenX? *(Blindsone #2 ⚠️)*
+2. Hvilke kategorier personopplysninger skal tjenesten behandle utover `fnr` fra tokenet (for eksempel navn, adresse, ytelser eller helseopplysninger)? *(Blindsone #1 ⚠️)*
+3. Skal `fnr` eller knyttede saksdata lagres i database, eller brukes `fnr` kun i minnet per forespørsel? *(Blindsone #1 ⚠️)*
+4. Skal tjenesten kalle andre tjenester eller team med `fnr` (som PDL eller et fagsystem), eller eier teamet hele flyten selv? *(Blindsone #5)*
+5. Hvis en avhengighet er nede, holder det å svare synkront med feilstatus til innringer, eller trengs retry eller feilkø? *(Blindsone #3)*
+6. Hvilken forretningsmetrikk viser at tjenesten gjør jobben sin i produksjon (uten persondata i metrikker eller logger)? *(Blindsone #4)*
+7. Skal denne tjenesten erstatte eksempelkoden i `demo-tjeneste` (`GET /api/oppgaver`), eller har dette endpointet aktive konsumenter? *(Blindsone #6)*
+8. Er du kjent med samspillet mellom ID-porten, Wonderwall og TokenX på Nais, eller ønsker du en kort gjennomgang av konseptene først? *(Blindsone #11)*
+9. Tokenvalidering og uthenting av `fnr` er 🔴 rød sone. Ønsker du veiledet læring med testskjelett og `TODO`-stubber du implementerer selv (standard), eller skal jeg skrive hele koden til din gjennomgang? *(Blindsone #11)*
+
+### Hoppet over med begrunnelse
+
+- **#7 Teststrategi** er avklart av repo-sjekken siden `src/test` mangler i dag. Vi definerer nye tester med `testApplication` og `mock-oauth2-server` i Fase 2.
+- **#8 Modernisering og rollback** utgår så lenge tjenesten er ny uten produksjonstrafikk (tas inn igjen dersom spørsmål 7 viser eksisterende bruk).
+- **#9 Bakoverkompatibilitet** gjelder ikke når vi lager et nytt endpoint uten eksisterende konsumenter.
+- **#10 Avvikling** gjelder ikke fordi ingen gammel løsning skal skrus av.
+
+Svar på spørsmålene over, så går vi videre til Fase 2 (Plan).
+
+Blindsoner reist: 7/11 (#1, #2, #3, #4, #5, #6, #11 stilt; #7 besvart av repoet; #8–#10 ikke relevante)
+

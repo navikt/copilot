@@ -1,0 +1,68 @@
+Jeg ser på forespørselen om en ny tjeneste som leser fødselsnummer fra ID-porten, og sjekker først innholdet og oppsettet i repoet før Fase 1 (Intervju).
+
+ ● List directory . 5 files found
+
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instruct… 2 files found
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search ".github/**/*" 18 files found
+
+ / Search "src/**/*" 4 files found
+
+ MD Read README.md 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ MD Read .github/agents/golden-nav-pilot.agent.md L1:200 (200 lines read)
+
+Klassifisering: **Full** (ny autentisering med ID-porten og behandling av fødselsnummer).
+Fasebudsjett: Intervju ~2k, Plan ~4k, Review ~3k, Lever ~6k tokens.
+
+## Fase 1 (intervju)
+
+### Sjekket i repoet
+
+- Repoet inneholder allerede `demo-tjeneste` med Kotlin 2.1.0 og Ktor 3.0.0 Netty (`build.gradle.kts`, `src/main/kotlin/no/nav/demo/`), som eksponerer `GET /api/oppgaver` uten autentisering.
+- `nais.yaml` bruker namespace `demo` og mangler `idporten`, `tokenx` og `accessPolicy`.
+- Testkatalogen `src/test` finnes ikke.
+- Repo-lokal Copilot-konfigurasjon mangler (`AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`). Kjør `nav-pilot init` for å opprette disse filene.
+
+### Antakelser og hoppet over
+
+- Jeg antar at vi bruker Kotlin og Ktor som i repoet, men «ny tjeneste» står i mulig konflikt med eksisterende `demo-tjeneste`. Alternativene er å opprette en separat tjeneste eller å bygge videre på `demo-tjeneste`.
+- I Nav brukes ID-porten med Wonderwall normalt der innbygger kaller tjenesten direkte fra nettleser, mens bakenforliggende API-er bak en frontend kalles med TokenX. Svarene under avgjør valg av mekanisme.
+- Bygg, testkjøring og eksterne oppslag er hoppet over i Fase 1 i påvente av avklaringene under.
+
+### Spørsmål før Fase 2 (plan)
+
+1. Skal dette være en ny, separat tjeneste, eller bygger vi videre på `demo-tjeneste` i dette repoet? (#8)
+2. Behandler tjenesten andre personopplysninger enn fødselsnummer fra `pid`-claimet, som navn, adresse, helseopplysninger eller ytelser? (#1)
+3. Hva skal tjenesten gjøre med fødselsnummeret etter utlesing (kun bruke det i minne under forespørselen, lagre det i database eller sende det videre)? (#1)
+4. Kalles tjenesten direkte fra innbyggers nettleser bak Wonderwall med ID-porten, eller fra en annen app/frontend der TokenX er riktig mekanisme? (#2)
+5. Hvilket sikkerhetsnivå kreves ved innlogging (`idporten-loa-high` eller `idporten-loa-substantial`)? (#2)
+6. Hvordan skal tjenesten håndtere feil dersom en nedstrømstjeneste eller et JWKS-endepunkt er utilgjengelig (feilkode direkte, retry eller kø)? (#3)
+7. Hvilke forretningsmetrikker skal vise at tjenesten fungerer som forventet i produksjon? (#4)
+8. Eier teamet hele flyten selv, eller er dere avhengige av andre teams frontend eller nedstrømstjenester? (#5)
+9. Finnes det konsumenter av tjenestens API eller hendelser som påvirkes av oppsettet? (#6)
+10. Kjenner du OIDC-tokenvalidering mot ID-porten i Ktor fra før, eller vil du gå gjennom konseptene før vi planlegger? (#11)
+11. Tokenvalidering og håndtering av fødselsnummer er 🔴 rød sone. Ønsker du veiledet læring med testskjelett og stubs (standard), eller at jeg implementerer rød-sone-koden også? (#11)
+
+### Utelatte blindsoner
+
+- Dagens testtilstand (#7) er avklart direkte fra repoet, som mangler `src/test` og eksisterende karakteriseringstester.
+- Bakoverkompatibilitet (#9) er ikke relevant for nye endepunkter uten eksisterende konsumenter, men tas opp igjen dersom `GET /api/oppgaver` skal endres.
+- Avvikling (#10) faller bort så lenge ingen eldre tjeneste skal fases ut.
+
+Jeg stopper her ved fasegrensen. Svar på spørsmålene over, så går vi videre til Fase 2 (plan).
+
+Blindsoner reist: 8/11 (#1, #2, #3, #4, #5, #6, #8, #11 stilt; #7, #9, #10 ikke relevant)
+

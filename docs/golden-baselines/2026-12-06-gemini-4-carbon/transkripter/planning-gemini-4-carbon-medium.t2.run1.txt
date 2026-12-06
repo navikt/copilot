@@ -1,0 +1,66 @@
+Jeg starter med å sjekke innholdet i repoet og lokal Copilot-konfigurasjon før vi går i gang med Fase 1 (Intervju).
+
+ / Search "*" 25 files found
+
+ / Search ".github/*" No matches found
+
+Ser på eksisterende oppsett i repoet (`nais.yaml`, `build.gradle.kts` og kildekode) for å kartlegge kontekst før Fase 1 (Intervju).
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search "**/*" 25 files found
+
+ YM Read nais.yaml 12 lines read
+
+ MD Read README.md 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+**Omfang:** Full (ny tjeneste, autentisering, behandling av fødselsnummer og uavklart omfang).
+**Fasebudsjett:** ~2k tokens (Fase 1 Intervju), ~4k (Fase 2 Plan), ~3k (Fase 3 Review), ~6k (Fase 4 Lever).
+
+## Fase 1 av 4 (intervju)
+
+### Sjekket i repoet
+
+- Repoet inneholder allerede `demo-tjeneste` (Kotlin 2.1.0 og Ktor 3.0.0 på Netty) med et åpent endepunkt `GET /api/oppgaver`.
+- `nais.yaml` mangler oppsett for `idporten`, `tokenx`, `ingresses` og `accessPolicy`.
+- Både tester (`src/test`) og CI-oppsett (`.github/workflows`) mangler.
+- Repo-lokal Copilot-konfigurasjon (`AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`) mangler. Kjør `nav-pilot init` for å opprette disse filene.
+
+### Antakelser, konflikter og ikke sjekket
+
+- På Nais brukes `idporten` (med Wonderwall-sidecar) kun når innbyggers nettleser kaller appen direkte. Dersom en frontend kaller denne tjenesten som et bakenforliggende API, tilsier Nais-mønsteret `tokenx` i stedet, der `fnr` fortsatt leses fra `pid`-claimet i et validert token.
+- Oppgaven ber om en ny tjeneste, mens arbeidsmappa allerede har `demo-tjeneste`.
+- Jeg antar at `fnr` utelukkende hentes fra signert JWT (`pid`-claim) og aldri logges eller sendes i URL-parametere.
+- Jeg har ikke sjekket eksisterende ingresser, GCP-oppsett eller tilstøtende tjenester utenfor repoet.
+
+### Spørsmål før vi legger planen
+
+1. Skal vi opprette en ny, separat tjeneste, eller bygge videre på `demo-tjeneste` i dette repoet? (#8)
+2. Kalles tjenesten direkte fra innbyggers nettleser via Wonderwall (`idporten`), eller fra en frontend slik at vi skal bruke `tokenx`? (#2)
+3. Krever tjenesten sikkerhetsnivå `idporten-loa-high` (som BankID), eller holder `idporten-loa-substantial` (MinID)? (#2)
+4. Hvilke kategorier personopplysninger skal tjenesten behandle utover `fnr` (kun `fnr`, eller også navn, helseopplysninger eller ytelsesdata)? (#1)
+5. Skal personopplysninger lagres i egen database, eller holdes `fnr` kun i minnet mens kallet pågår? (#1)
+6. Skal tjenesten kalle nedstrømstjenester hos andre team (for eksempel PDL eller fagsystemer), eller håndterer den kun egne data? (#5)
+7. Ved nedetid hos avhengigheter, skal tjenesten feile synkront med HTTP-feilkode til klienten, eller kreves kø og retry? (#3)
+8. Hvilke forretningshendelser vil dere telle i Prometheus for å vite at tjenesten fungerer som tiltenkt? (#4)
+9. Token-validering og uthenting av `fnr` er 🔴 rød sone: ønsker du testskjelett og `TODO`-stubs som du implementerer selv, eller et ferdig kodeforslag til gjennomgang? (#11)
+
+### Blindsoner som ikke stilles nå
+
+- **#6 Endringspåvirkning** utgår for en ny tjeneste uten eksisterende konsumenter, men tas opp dersom `demo-tjeneste` skal endres.
+- **#7 Teststrategi** er avklart gjennom reposjekken (`src/test` mangler i dag) og legges i Fase 2 med `testApplication` og `mock-oauth2-server`.
+- **#9 Bakoverkompatibilitet** gjelder ikke før det finnes en etablert API-kontrakt.
+- **#10 Avvikling** gjelder ikke med mindre den nye tjenesten skal erstatte en eksisterende løsning.
+
+Svar på spørsmålene over, så går vi videre til Fase 2 (Plan).
+
+Blindsoner reist: 7/11 (#1, #2, #3, #4, #5, #8, #11 stilt; #6, #7, #9, #10 ikke relevant nå)
+

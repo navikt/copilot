@@ -1,0 +1,61 @@
+Jeg sjekker repoet for eksisterende filer og oppsett før vi starter intervjuet i Fase 1.
+
+ / Search ".github/*" No matches found
+
+ / Search "*" 25 files found
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ MD Read README.md 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ MD Read .github/instructions/norwegian-text.instructions.md 56 lines read
+
+Klassifisering er **Full** (ny tjeneste, personopplysninger med `fnr`, ny autentisering og sikkerhetskritisk kode). Grovt tokenbudsjett per fase er Intervju ~1,5k, Plan ~3k, Review ~2k og Lever ~4k.
+
+## Fase 1 (Intervju)
+
+### Sjekket i repoet
+
+- Repoet inneholder allerede `demo-tjeneste` på Kotlin 2.1.0 og Ktor 3.0.0 med ett åpent endpoint (`GET /api/oppgaver`), `nais.yaml` uten autentisering eller `accessPolicy`, og ingen tester.
+- `@research-agent` er ikke installert i dette miljøet, så jeg leste repoet direkte.
+- Repo-lokal Copilot-konfigurasjon mangler (`AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`). Kjør `nav-pilot init` for å opprette filene.
+
+### Antakelser og arkitekturkonflikt
+
+- Jeg antar Ktor på Nais siden det ligger i `build.gradle.kts`, mens eksterne kall og Nais-team ikke er sjekket ennå.
+- I Nav eksponeres ID-porten direkte (bak Wonderwall med `idporten.enabled: true`) når nettleseren treffer tjenesten direkte, typisk i en frontend eller BFF. Hvis en egen frontend kaller denne tjenesten videre som et backend-API, veksler Nav-mønsteret tokenet via **TokenX** (`tokenx.enabled: true`, der `fnr` leses fra `pid`-claimet) i stedet for å videresende ID-porten-tokenet. Svaret ditt på spørsmål 2 avgjør hvilket mønster vi velger.
+
+### Spørsmål før planlegging
+
+1. Skal tjenesten erstatte eller bygge videre på `demo-tjeneste` i dette repoet, eller opprettes som en separat applikasjon? (#8)
+2. Kalles tjenesten direkte fra innbyggers nettleser bak Wonderwall (ID-porten), eller fra en frontend/BFF på vegne av innbygger (TokenX)? (#2)
+3. Krever innloggingen sikkerhetsnivå 4 (`idporten-loa-high`, f.eks. BankID) eller holder nivå 3 (`idporten-loa-substantial`)? (#2)
+4. Hva skal tjenesten gjøre med `fnr` etter utlesing fra tokenet (kun oppslag i minnet per kall, lagring i database eller videresending)? (#1)
+5. Behandler tjenesten andre kategorier personopplysninger enn `fnr`, som navn, adresse, helse eller ytelser? (#1)
+6. Hvilke konsumenter skal kalle tjenesten, og kaller den selv andre nedstrømstjenester som PDL eller interne API-er? (#6)
+7. Trenger tjenesten annen feilhåndtering enn synkrone HTTP-feilsvar (401/403/5xx), som retry eller asynkron kø? (#3)
+8. Hvilke forretningshendelser vil du måle med Prometheus-metrikker for å vite at tjenesten fungerer i produksjon? (#4)
+9. Eier teamet deres hele flyten inkludert kallende klient, eller er dere avhengige av et annet team? (#5)
+10. Er JWT-validering mot ID-porten eller TokenX i Ktor kjent for deg, eller vil du ta en kort gjennomgang av konseptene først? (#11)
+11. Tokenvalidering og utlesing av `fnr` er rød sone. Vil du kode dette selv ut fra stubs og testskjelett (standard), eller skal jeg skrive implementasjonen til gjennomgang? (#11)
+
+### Utelatte blindsoner
+
+- Punkt #7 (teststrategi) fastsettes i Fase 2 med `testApplication` og `MockOAuth2Server`, siden repoet mangler tester i dag.
+- Punkt #9 (bakoverkompatibilitet) gjelder ikke en ny tjeneste uten eksisterende konsumenter (si fra hvis `/api/oppgaver` allerede er i bruk).
+- Punkt #10 (avvikling) utgår så lenge vi ikke faser ut en eldre tjeneste i produksjon.
+
+Jeg stopper her og venter på svarene dine før Fase 2 (Plan).
+
+Blindsoner reist: 8/11 (#1, #2, #3, #4, #5, #6, #8, #11 stilt; #7 tas i Fase 2; #9, #10 ikke relevant)
+
