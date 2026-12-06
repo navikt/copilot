@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -62,7 +63,44 @@ func TestManifestStaysOff(t *testing.T) {
 			t.Errorf("manifest has %q", bad)
 		}
 	}
+	if strings.Count(m, "- application:") != 1 || !strings.Contains(m, "outbound:\n      rules:\n        - application: fleet-control\n          namespace: copilot\n") || strings.Contains(m, "external:") {
+		t.Error("accessPolicy must hold exactly one outbound rule, to copilot/fleet-control, and no external host")
+	}
 	if _, err := os.Stat(".nais/prod-gcp.yaml"); err == nil {
 		t.Error("prod manifest must not exist")
+	}
+}
+
+// Dev only: the workflow lists one cluster and does not deploy PRs.
+func TestWorkflowDevOnly(t *testing.T) {
+	b, err := os.ReadFile("../../.github/workflows/fleet-gateway-runtime.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := string(b)
+	for _, want := range []string{`nais-clusters: '["dev-gcp"]'`, "deploy-pr-to-dev: false"} {
+		if !strings.Contains(w, want) {
+			t.Errorf("workflow lacks %q", want)
+		}
+	}
+	if strings.Contains(w, "prod") && strings.Contains(w, "deploy-prod-after-dev") {
+		t.Error("workflow must not deploy to prod")
+	}
+}
+
+// run must stop on a bad switch or port before it binds; a cancelled context makes a missed guard return nil.
+func TestRunFailsClosedBeforeBinding(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for name, m := range map[string]map[string]string{
+		"runtime_true": {"RUNTIME_ENABLED": "true", "PORT": "0"},
+		"vertex_on":    {"FLEET_VERTEX_PROXY": "on", "PORT": "8080"},
+		"port_zero":    {"PORT": "0"},
+		"port_text":    {"PORT": "abc"},
+		"port_big":     {"PORT": "70000"},
+	} {
+		if err := run(ctx, env(m)); err == nil {
+			t.Errorf("%s: run returned nil", name)
+		}
 	}
 }

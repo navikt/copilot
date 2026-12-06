@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -51,22 +52,25 @@ func newMux() *http.ServeMux {
 
 func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
-	if err := run(); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx, os.Getenv); err != nil {
 		slog.Error("fleet-gateway-runtime stopped", "error", err)
+		stop()
 		os.Exit(1)
 	}
 }
 
-func run() error {
-	if err := checkSwitches(os.Getenv); err != nil {
+func run(ctx context.Context, getenv func(string) string) error {
+	if err := checkSwitches(getenv); err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
-	port := os.Getenv("PORT")
+	port := getenv("PORT")
 	if port == "" {
 		port = "8080"
+	}
+	if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+		return errors.New("PORT must be a number in 1..65535")
 	}
 	srv := &http.Server{
 		Addr:              ":" + port,
