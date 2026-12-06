@@ -697,7 +697,7 @@ func TestTokenExpiredBeforeSendReleases(t *testing.T) {
 
 func TestSetCapRejectsBlank(t *testing.T) {
 	l := NewMemLedger()
-	for _, c := range [][3]string{{"", "a", "b"}, {"t", "  ", "b"}, {"t", "a", "\t"}} {
+	for _, c := range [][3]string{{"", "a", "b"}, {" ", "a", "b"}, {"t", "  ", "b"}, {"t", "a", "\t"}} {
 		if l.SetCap(c[0], 1000, c[1], c[2], t0) == nil {
 			t.Errorf("%q accepted", c)
 		}

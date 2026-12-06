@@ -65,7 +65,7 @@ func (l *MemLedger) capFor(team string) int64 {
 
 // SetCap lets a team change its own cap with a reason, up to the platform ceiling. The logged row is the only record.
 func (l *MemLedger) SetCap(team string, newCap int64, who, reason string, now time.Time) error {
-	if team == "" || newCap <= 0 || strings.TrimSpace(who) == "" || strings.TrimSpace(reason) == "" {
+	if strings.TrimSpace(team) == "" || newCap <= 0 || strings.TrimSpace(who) == "" || strings.TrimSpace(reason) == "" {
 		return errors.New("cap, who and reason are required")
 	}
 	if newCap > PlatformCeilingMicroUSD {
