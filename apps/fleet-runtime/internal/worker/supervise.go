@@ -120,10 +120,14 @@ const minHeartbeatGap = 100 * time.Millisecond
 // untilNext is how long to wait before the next heartbeat: the interval, or a
 // third of what is left of the lease if that is shorter, so a slow claim answer
 // or a short renewal still gets a heartbeat before the deadline.
-func (l *lease) untilNext(every time.Duration) time.Duration {
+func (l *lease) untilNext(every time.Duration, first bool) time.Duration {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return max(minHeartbeatGap, min(every, l.deadline.Sub(l.now())/3))
+	d := min(every, l.deadline.Sub(l.now())/3)
+	if first {
+		return max(0, d) // the first heartbeat must fit even a nearly spent lease
+	}
+	return max(minHeartbeatGap, d)
 }
 
 // finish records that the work returned. Returning at or after the deadline is
@@ -205,11 +209,11 @@ func supervise(parent context.Context, ch jobchannel.Channel, leaseID string, se
 }
 
 func heartbeats(job context.Context, ch jobchannel.Channel, leaseID string, l *lease, every time.Duration) {
-	for {
+	for first := true; ; first = false {
 		select {
 		case <-job.Done():
 			return
-		case <-time.After(l.untilNext(every)):
+		case <-time.After(l.untilNext(every, first)):
 		}
 		sent, deadline, ok := l.beginHeartbeat()
 		if !ok {
