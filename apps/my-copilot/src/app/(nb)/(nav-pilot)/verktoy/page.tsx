@@ -71,7 +71,7 @@ export default async function CustomizationsPage() {
 
   return (
     <main id="hovedinnhold" tabIndex={-1} className="verktoy-page">
-      <div className="max-w-6xl mx-auto">
+      <div className="verktoy-content">
         <Box
           paddingBlock={{ xs: "space-20", md: "space-32" }}
           paddingInline={{ xs: "space-16", sm: "space-20", md: "space-32", lg: "space-40" }}

@@ -11,7 +11,9 @@ import {
   Heading,
   HGrid,
   HStack,
+  Modal,
   Search,
+  Select,
   Tag,
   ToggleGroup,
   VStack,
@@ -20,6 +22,7 @@ import type { CustomizationType, Domain } from "@/lib/customization-types";
 import { DOMAIN_CONFIGS, TYPE_LABELS } from "@/lib/customization-types";
 import { findByItemKey, itemKey } from "@/lib/item-key";
 import type { EnrichedCustomization } from "@/lib/enrich-customizations";
+import { countActiveFilters, removeFilterValue } from "@/lib/admin-helpers";
 import { DetailDrawer } from "./detail-drawer";
 import { TYPE_ORDER, TypeBadge, TypeIcon, TypeIconBadge, typeClassName } from "./verktoy-type-meta";
 
@@ -75,7 +78,9 @@ const INTENTS: IntentOption[] = [
 
 function parseTypes(value: string | null): CustomizationType[] {
   if (!value) return [];
-  return value.split(",").filter((v): v is CustomizationType => TYPE_ORDER.includes(v as CustomizationType));
+  return [...new Set(value.split(","))].filter((v): v is CustomizationType =>
+    TYPE_ORDER.includes(v as CustomizationType)
+  );
 }
 
 function isValidDomain(value: string | null, domains: Domain[]): value is Domain {
@@ -199,6 +204,9 @@ export function CustomizationCatalog({ items }: CustomizationCatalogProps) {
     return null;
   });
   const [sortBy, setSortBy] = useState<SortOption>("most-used");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filterButtonRef = useRef<HTMLButtonElement>(null);
+  const filterModalRef = useRef<HTMLDialogElement>(null);
 
   // "Se alle" unmounts its own button; move focus to the results heading instead of losing it.
   const resultsHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -266,10 +274,10 @@ export function CustomizationCatalog({ items }: CustomizationCatalogProps) {
     return sortItems(result, sortBy);
   }, [activeItems, search, selectedTypes, selectedDomain, sortBy]);
 
-  const hasActiveFilters = selectedTypes.length > 0 || selectedDomain !== null || search.length > 0;
+  const filterCount = countActiveFilters(selectedTypes, selectedDomain, search);
 
   function toggleType(type: CustomizationType) {
-    setSelectedTypes((prev) => (prev.includes(type) ? prev.filter((t) => t !== type) : [...prev, type]));
+    setSelectedTypes((prev) => (prev.includes(type) ? removeFilterValue(prev, type) : [...prev, type]));
   }
 
   function handleIntentClick(intent: IntentOption) {
@@ -294,6 +302,47 @@ export function CustomizationCatalog({ items }: CustomizationCatalogProps) {
     setSearch("");
   }
 
+  const filterOptions = (
+    <>
+      <Chips size="small" className="justify-center">
+        {INTENTS.map((intent) => (
+          <Chips.Toggle
+            key={intent.label}
+            checkmark={false}
+            selected={isIntentActive(intent)}
+            onClick={() => handleIntentClick(intent)}
+            className="verktoy-intent-item"
+          >
+            {intent.label}
+          </Chips.Toggle>
+        ))}
+      </Chips>
+
+      <div role="group" aria-label="Filtrer på type" className="max-w-full">
+        <Chips size="small" className="justify-center">
+          {TYPE_ORDER.map((type) => {
+            const selected = selectedTypes.includes(type);
+            return (
+              <button
+                key={type}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => toggleType(type)}
+                className={`aksel-chips__chip aksel-chips__toggle verktoy-type-chip ${typeClassName(type)}`}
+              >
+                <HStack as="span" gap="space-6" align="center">
+                  <TypeIcon type={type} size="1rem" />
+                  <span>{TYPE_LABELS[type]}</span>
+                  <span className="verktoy-chip-count">{typeCounts[type]}</span>
+                </HStack>
+              </button>
+            );
+          })}
+        </Chips>
+      </div>
+    </>
+  );
+
   return (
     <VStack gap="space-24">
       <VStack gap="space-16" align="center" className="verktoy-hero">
@@ -310,53 +359,92 @@ export function CustomizationCatalog({ items }: CustomizationCatalogProps) {
           <TypingSearch value={search} onChange={setSearch} />
         </div>
 
-        <Chips size="small" className="justify-center verktoy-chip-row">
-          {INTENTS.map((intent) => (
-            <Chips.Toggle
-              key={intent.label}
-              checkmark={false}
-              selected={isIntentActive(intent)}
-              onClick={() => handleIntentClick(intent)}
-              className="verktoy-intent-item"
-            >
-              {intent.label}
-            </Chips.Toggle>
-          ))}
-        </Chips>
+        <VStack gap="space-16" align="center" className="verktoy-filters-inline">
+          {filterOptions}
+        </VStack>
 
-        <div role="group" aria-label="Filtrer på type" className="max-w-full">
-          <Chips size="small" className="justify-center verktoy-chip-row">
-            {TYPE_ORDER.map((type) => {
-              const selected = selectedTypes.includes(type);
-              return (
-                <button
-                  key={type}
-                  type="button"
-                  aria-pressed={selected}
-                  onClick={() => toggleType(type)}
-                  className={`aksel-chips__chip aksel-chips__toggle verktoy-type-chip ${typeClassName(type)}`}
+        <VStack gap="space-8" className="verktoy-filters-mobile">
+          <Button ref={filterButtonRef} variant="secondary" aria-haspopup="dialog" onClick={() => setFiltersOpen(true)}>
+            Filter ({filterCount})
+          </Button>
+          {filterCount > 0 && (
+            <Chips aria-label="Aktive filtre">
+              {search && (
+                <Chips.Removable
+                  onClick={() => {
+                    setSearch("");
+                    filterButtonRef.current?.focus();
+                  }}
                 >
-                  <HStack as="span" gap="space-6" align="center">
-                    <TypeIcon type={type} size="1rem" />
-                    <span>{TYPE_LABELS[type]}</span>
-                    <span className="verktoy-chip-count">{typeCounts[type]}</span>
-                  </HStack>
-                </button>
-              );
-            })}
-          </Chips>
-        </div>
+                  {`Søk: ${search}`}
+                </Chips.Removable>
+              )}
+              {selectedDomain && (
+                <Chips.Removable
+                  onClick={() => {
+                    setSelectedDomain(null);
+                    filterButtonRef.current?.focus();
+                  }}
+                >
+                  {DOMAIN_CONFIGS[selectedDomain].label}
+                </Chips.Removable>
+              )}
+              {selectedTypes.map((type) => (
+                <Chips.Removable
+                  key={type}
+                  onClick={() => {
+                    toggleType(type);
+                    filterButtonRef.current?.focus();
+                  }}
+                >
+                  {TYPE_LABELS[type]}
+                </Chips.Removable>
+              ))}
+            </Chips>
+          )}
+        </VStack>
       </VStack>
 
-      {hasActiveFilters ? (
+      <Modal
+        ref={filterModalRef}
+        open={filtersOpen}
+        onClose={() => setFiltersOpen(false)}
+        header={{ heading: "Filtrer verktøy" }}
+        className="verktoy-filter-sheet"
+      >
+        <Modal.Body>
+          {filtersOpen && (
+            <VStack gap="space-16">
+              <Select
+                label="Fagområde"
+                value={selectedDomain ?? ""}
+                onChange={({ target: { value } }) => setSelectedDomain(isValidDomain(value, allDomains) ? value : null)}
+              >
+                <option value="">Alle fagområder</option>
+                {allDomains.map((domain) => (
+                  <option key={domain} value={domain}>
+                    {DOMAIN_CONFIGS[domain].label}
+                  </option>
+                ))}
+              </Select>
+              {filterOptions}
+            </VStack>
+          )}
+        </Modal.Body>
+        <Modal.Footer>
+          <Button onClick={() => filterModalRef.current?.close()}>Vis {filtered.length} treff</Button>
+        </Modal.Footer>
+      </Modal>
+
+      {filterCount > 0 ? (
         <VStack gap="space-16">
           <HStack gap="space-12" align="center" justify="space-between" wrap>
             <HStack gap="space-12" align="center" wrap>
-              <BodyShort size="small" className="verktoy-subtle">
+              <BodyShort size="small" className="verktoy-subtle" role="status">
                 {filtered.length} av {activeItems.length} verktøy
               </BodyShort>
               {selectedDomain && (
-                <Chips size="small">
+                <Chips size="small" className="verktoy-filters-inline">
                   <Chips.Removable onClick={() => setSelectedDomain(null)}>
                     {DOMAIN_CONFIGS[selectedDomain].label}
                   </Chips.Removable>
@@ -429,7 +517,7 @@ export function CustomizationCatalog({ items }: CustomizationCatalogProps) {
             </Box>
           )}
         </VStack>
-      ) : (
+      ) : groupedByDomain.length > 0 ? (
         <VStack gap="space-24">
           {groupedByDomain.map(({ domain, total, preview }) => (
             <section key={domain} aria-labelledby={`domain-${domain}`}>
@@ -484,11 +572,13 @@ export function CustomizationCatalog({ items }: CustomizationCatalogProps) {
             </section>
           ))}
         </VStack>
+      ) : (
+        <BodyShort className="verktoy-subtle text-center">Ingen verktøy å vise.</BodyShort>
       )}
 
       <BodyShort size="small" className="verktoy-subtle text-center">
         Eier teamet en MCP-server?{" "}
-        <NextLink href="/mcp/fleet-gateway" className="verktoy-subtle underline">
+        <NextLink href="/mcp/fleet-gateway" className="verktoy-subtle verktoy-touch-link underline">
           Tilby den gjennom fleet-gateway
         </NextLink>
       </BodyShort>
