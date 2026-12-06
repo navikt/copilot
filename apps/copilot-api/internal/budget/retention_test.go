@@ -1,7 +1,9 @@
 package budget
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -55,6 +57,64 @@ func TestBudgetRetention(t *testing.T) {
 	}
 	if m := BudgetRetentionMetrics(); !strings.Contains(m, "copilot_api_budget_oldest_row_days 401") {
 		t.Errorf("metrics: %s", m)
+	}
+}
+
+func TestBudgetAuditRetention(t *testing.T) {
+	oslo, err := time.LoadLocation("Europe/Oslo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name        string
+		now, cutoff time.Time
+	}{
+		{"daylight saving", time.Date(2027, 3, 28, 12, 0, 0, 0, oslo), time.Date(2025, 3, 28, 12, 0, 0, 0, oslo)},
+		{"leap day", time.Date(2028, 2, 29, 12, 0, 0, 0, oslo), time.Date(2026, 2, 28, 12, 0, 0, 0, oslo)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newBudgetEnv(t, openBudgetTestDB(t))
+			e.h.now = func() time.Time { return tc.now.UTC() }
+			e.exec(`INSERT INTO budget_audit (actor, action, dry_run, at) VALUES
+				('older', 'free_text_read', false, $1), ('boundary', 'raise', false, $2), ('inside', 'retry', false, $3)`,
+				tc.cutoff.Add(-time.Microsecond), tc.cutoff, tc.cutoff.Add(time.Microsecond))
+
+			var logs bytes.Buffer
+			previous := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+			t.Cleanup(func() { slog.SetDefault(previous) })
+			if err := e.h.runRetention(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			for actor, want := range map[string]int{"older": 0, "boundary": 1, "inside": 1} {
+				if got := e.count(`SELECT count(*) FROM budget_audit WHERE actor = $1`, actor); got != want {
+					t.Errorf("%s audit rows = %d, want %d", actor, got, want)
+				}
+			}
+			if !strings.Contains(logs.String(), " audit_deleted=1\n") {
+				t.Error("retention log missing audit_deleted=1")
+			}
+		})
+	}
+}
+
+func TestBudgetAuditRetentionRejectsInvalidCutoff(t *testing.T) {
+	e := newBudgetEnv(t, openBudgetTestDB(t))
+	now := e.h.now()
+	e.exec(`INSERT INTO budget_audit (actor, action, dry_run, at) VALUES ('system', 'raise', false, $1)`, now)
+	pool, err := e.h.store.get(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, cutoff := range map[string]time.Time{"zero": {}, "future": now.Add(time.Microsecond)} {
+		t.Run(name, func(t *testing.T) {
+			if deleted, err := deleteBudgetAuditBefore(t.Context(), pool, now, cutoff); deleted != 0 || err == nil {
+				t.Errorf("invalid cutoff: deleted %d rows, error = %v; want 0 and an error", deleted, err)
+			}
+			if got := e.count(`SELECT count(*) FROM budget_audit`); got != 1 {
+				t.Errorf("audit rows after invalid cutoff = %d, want 1", got)
+			}
+		})
 	}
 }
 
