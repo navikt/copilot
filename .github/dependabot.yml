@@ -51,6 +51,7 @@ updates:
       - "/apps/copilot-survey"
       - "/apps/fleet-control"
       - "/apps/fleet-gateway"
+      - "/apps/fleet-gateway-runtime"
       - "/apps/mcp-dolly"
       - "/apps/mcp-kodeverk"
       - "/apps/mcp-onboarding"
