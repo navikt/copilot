@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { getAllCustomizations } from "@/lib/customizations";
 import { loadGoldenSummary } from "@/lib/golden-summary-file";
 import { NAV_PILOT_DEFAULT_MODEL, NAV_PILOT_MODEL_CHOICES } from "@/lib/model-policy";
+import { CurrentModelPricingTables } from "../priser/current-model-pricing-tables";
 import { ModellerContent } from "./modeller-content";
 
 export const metadata: Metadata = {
@@ -27,5 +28,12 @@ export default function ModellerPage() {
       usersOf(c.primary).filter((u) => (c.users ? c.users.includes(u) : !claimed.has(u))),
     ])
   );
-  return <ModellerContent summary={loadGoldenSummary()} users={users} />;
+  const selected = [...new Set(NAV_PILOT_MODEL_CHOICES.flatMap((c) => [c.primary, ...c.fallbacks]))];
+  return (
+    <ModellerContent
+      summary={loadGoldenSummary()}
+      users={users}
+      pricingTable={<CurrentModelPricingTables only={selected} />}
+    />
+  );
 }

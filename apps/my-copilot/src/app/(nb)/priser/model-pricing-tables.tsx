@@ -1,10 +1,10 @@
 "use client";
 
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useMemo, useState } from "react";
 import { BodyShort, Checkbox, CheckboxGroup, HStack, Search, VStack } from "@navikt/ds-react";
-import { MODEL_PRICING, PRICING_LAST_UPDATED } from "@/lib/model-pricing";
+import { MODEL_PRICING } from "@/lib/model-pricing";
 import type { ModelPrice } from "@/lib/model-pricing";
-import { getOsloDate, resolveModelPricing } from "@/lib/model-pricing-helpers";
+import { resolveModelPricing } from "@/lib/model-pricing-helpers";
 import type { ResolvedModelPrice } from "@/lib/model-pricing-helpers";
 import { isNavAllowedModel, normalizeModelName } from "@/lib/model-policy";
 import { ModelCategoryIcon, ModelProviderIcon } from "@/components/model-icons";
@@ -123,25 +123,21 @@ function SortableHeader({
   );
 }
 
-const subscribe = () => () => {};
-const getClientOsloDate = () => getOsloDate();
-const getServerOsloDate = () => PRICING_LAST_UPDATED;
-
 /** With `only`, the table shows just those models (names without price-tier suffix) and no filters. */
 export function ModelPricingTables({
   only,
   asOfDate,
   models: sourceModels,
-}: { only?: string[]; asOfDate?: string; models?: readonly ModelPrice[] } = {}) {
-  // /priser is statically prerendered (cacheComponents: true), so SSR uses
-  // PRICING_LAST_UPDATED and the client switches to today's Oslo date after hydration.
-  const clientOsloDate = useSyncExternalStore(subscribe, getClientOsloDate, getServerOsloDate);
-  const effectiveDate = asOfDate ?? clientOsloDate;
+}: {
+  only?: string[];
+  asOfDate: string;
+  models?: readonly ModelPrice[];
+}) {
   const navModels: ResolvedModelPrice[] = useMemo(() => {
     const baseModels = sourceModels ?? ALL_NAV_MODELS;
     const scoped = only ? baseModels.filter((model) => only.includes(normalizeModelName(model.model))) : baseModels;
-    return resolveModelPricing(scoped, effectiveDate);
-  }, [sourceModels, only, effectiveDate]);
+    return resolveModelPricing(scoped, asOfDate);
+  }, [sourceModels, only, asOfDate]);
   const [search, setSearch] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("provider");
   const [sortDirection, setSortDirection] = useState<SortDirection>("ascending");
