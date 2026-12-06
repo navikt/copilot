@@ -140,7 +140,39 @@ test.beforeAll(async () => {
       });
     if (req.url === "/defs/q4-2026.json")
       return json(JSON.parse(readFileSync("../copilot-survey/surveys/q4-2026.json", "utf8")));
-    const path = new URL(req.url!, "http://localhost").pathname;
+    const { pathname: path, searchParams } = new URL(req.url!, "http://localhost");
+    const reportMonth = searchParams.get("month") ?? new Date().toISOString().slice(0, 7);
+    if (path === "/api/v1/admin/feedback")
+      return json({ month: reportMonth, rows: [{ page: "/eksempel", item: "page", useful: 7, notUseful: 3 }] });
+    if (path === "/api/v1/admin/feedback/entries") return json([]);
+    if (path === "/api/v1/admin/billing/budget-pressure")
+      return json({ asOf: `${reportMonth}-01`, total: 42, near: 6, atOrOver: 3, estimated: false });
+    if (path === "/api/v1/admin/budget/raises")
+      return json({
+        month: reportMonth,
+        page: Number(searchParams.get("page") ?? 1),
+        pageSize: 50,
+        total: 1,
+        raises: [
+          {
+            id: "1",
+            createdAt: `${reportMonth}-01T00:00:00Z`,
+            githubLogin: "testbruker",
+            displayName: null,
+            amountUsd: 50,
+            budgetSetUsd: 100,
+            category: "testing",
+            teamId: "test",
+            expectedValue: "",
+            status: "applied",
+            adminOverride: false,
+            hasFreeText: false,
+            flag: "",
+          },
+        ],
+      });
+    if (path === "/api/v1/admin/budget/users") return json({ month: reportMonth, users: [] });
+
     if (path === "/api/v1/copilot/usage/copilot-prs")
       return json([
         { month: new Date().toISOString().slice(0, 7), created_by_copilot: 20, reviewed_by_copilot: 40, days: 1 },
@@ -283,6 +315,56 @@ test.afterAll(async () => {
 });
 
 test.use({ extraHTTPHeaders: { Authorization: "Bearer e2e" } });
+
+for (const width of [320, 375]) {
+  test(`feedback counters share a row without overflow at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 812 });
+    await page.goto(`${BASE}/admin/tilbakemeldinger`);
+
+    const positions = await Promise.all(
+      (
+        [
+          ["Nyttig", "7"],
+          ["Ikke nyttig", "3"],
+          ["Andel nyttige svar", /70\s%/],
+        ] as const
+      ).map(async ([name, value]) => {
+        const card = page.getByRole("region", { name, exact: true });
+        await expect(card.getByText(value)).toBeVisible();
+        return (await card.boundingBox())!.y;
+      })
+    );
+
+    expect(new Set(positions).size).toBe(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  });
+}
+
+test("budget stats stack on mobile and keep links and details accessible", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE}/admin/budsjett`);
+
+  const strip = page.getByRole("region", { name: "Kort fortalt" });
+  for (const name of ["Se påfyll", "Se hvem som har fylt på", "Se aktive og utløpte påfyll"]) {
+    await expect(strip.getByRole("link", { name, exact: true })).toBeVisible();
+  }
+  const cards = await Promise.all(
+    ["Påfyll i måneden", "Personer med påfyll", "Ekstra budsjett", "Har brukt opp budsjettet"].map((name) =>
+      strip.getByRole("region", { name, exact: true }).boundingBox()
+    )
+  );
+  expect(new Set(cards.map((card) => card!.x)).size).toBe(1);
+  expect(new Set(cards.map((card) => card!.y)).size).toBe(4);
+
+  const pressure = strip.getByRole("region", { name: "Har brukt opp budsjettet" });
+  const toggle = pressure.getByRole("button", { name: "Vis mer" });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(pressure.getByText(/Nær grensen: 6 personer/)).toBeHidden();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(pressure.getByText(/Nær grensen: 6 personer/)).toBeVisible();
+  await expect(pressure.getByText(/42 personer med budsjett\. Data til og med/)).toBeVisible();
+});
 
 test("trend filters keep focus and preserve repeated parameters on mobile", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });

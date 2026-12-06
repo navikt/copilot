@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
 import { cache } from "react";
-import { BodyLong, BodyShort, Heading, HelpText, HStack, VStack } from "@navikt/ds-react";
+import { BodyLong, BodyShort, HelpText, HStack, VStack } from "@navikt/ds-react";
 import { MissingDataAlert, MissingDataNote } from "@/components/admin/missing-data-alert";
-import { StatCard } from "@/components/admin/stat-card";
-import { StatStrip } from "@/components/admin/stat-strip";
+import { StatCard, StatCardValue, StatStrip } from "@/components/admin/stat-strip";
 import { InsightPage, InsightSection } from "@/components/insight-page";
 import { PlainTable } from "@/components/charts/chart-figure";
 import ErrorState from "@/components/error-state";
@@ -113,9 +112,7 @@ function VerdiStatCard({
     <StatCard title={label}>
       <VStack gap="space-4">
         <HStack align="center" gap="space-4">
-          <Heading as="p" size={value.length > 6 ? "medium" : "xlarge"} style={{ overflowWrap: "anywhere" }}>
-            {value}
-          </Heading>
+          <StatCardValue size={value.length > 6 ? "medium" : "xlarge"}>{value}</StatCardValue>
           <HelpText title={helpTitle}>{helpText}</HelpText>
         </HStack>
         <BodyShort size="small" textColor="subtle">
@@ -232,7 +229,7 @@ export default async function AdminVerdiPage() {
         {agentSources.length > 0 ? (
           <MissingDataNote message="Kunne ikke hente kostnad per resultat." />
         ) : latestPR ? (
-          <StatStrip>
+          <StatStrip variant="rich">
             <VerdiStatCard
               value={fmtUsd(latestPR.usdPerMergedPR)}
               label="USD per merget PR (total)"
@@ -290,7 +287,7 @@ export default async function AdminVerdiPage() {
         {agentSources.length > 0 ? (
           <MissingDataNote message="Kunne ikke hente tall for kodeagenten." />
         ) : latestPR ? (
-          <StatStrip>
+          <StatStrip variant="rich">
             <VerdiStatCard
               value={formatNumber(latestPR.prCreatedByCopilot)}
               label="PR-er opprettet av agent"
@@ -368,7 +365,7 @@ export default async function AdminVerdiPage() {
         {reviewSources.length > 0 ? (
           <MissingDataNote message="Kunne ikke hente tall for kodegjennomgang." />
         ) : latestPR ? (
-          <StatStrip>
+          <StatStrip variant="rich">
             <VerdiStatCard
               value={formatNumber(latestPR.prReviewedByCopilot)}
               label="PR-er gjennomgått av Copilot"
@@ -436,7 +433,7 @@ export default async function AdminVerdiPage() {
         </BodyShort>
         {(missing.volume || missing.telemetry) && <MissingDataNote message="Kunne ikke hente alle tokentallene." />}
         {missing.volume ? null : latestToken ? (
-          <StatStrip>
+          <StatStrip variant="rich">
             <VerdiStatCard
               value={fmtRatio(latestToken.cliRatio)}
               label="Forhold inn:ut i CLI"
@@ -646,7 +643,7 @@ export default async function AdminVerdiPage() {
             Telleverk fra avsluttede <code>nav-pilot</code>-sesjoner og synkronisering siste syv dager (rapporteres bare
             når minst fem enheter bidrar).
           </BodyShort>
-          <StatStrip>
+          <StatStrip variant="rich">
             <VerdiStatCard
               value={formatNumber(telemetry.hook_runs_7d ?? 0)}
               label="Sikkerhetssjekker i sesjon"

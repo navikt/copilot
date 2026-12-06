@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
-import { Alert, BodyShort, Heading } from "@navikt/ds-react";
+import { Alert, BodyShort } from "@navikt/ds-react";
 import { PeriodPicker, type SearchParams } from "@/components/admin/period-picker";
-import { StatCard } from "@/components/admin/stat-card";
-import { StatStrip } from "@/components/admin/stat-strip";
+import { StatCard, StatCardValue, StatStrip } from "@/components/admin/stat-strip";
 import { Table, TableBody, TableDataCell, TableHeader, TableHeaderCell, TableRow } from "@/components/aksel-table";
 import { ChartFigure } from "@/components/charts/chart-figure";
 import { EventChart } from "@/components/charts/EventChart";
@@ -107,16 +106,14 @@ export default async function FeedbackPage({ searchParams }: { searchParams: Pro
         {report ? (
           <>
             <BodyShort>Nøkkeltall for {monthLabel(selected)}.</BodyShort>
-            <StatStrip columns={3}>
+            <StatStrip variant="counters" columns={3}>
               {[
                 ["Nyttig", formatNumber(report.useful)],
                 ["Ikke nyttig", formatNumber(report.notUseful)],
                 ["Andel nyttige svar", report.shareLabel],
               ].map(([label, value]) => (
                 <StatCard key={label} title={label}>
-                  <Heading as="p" size="large">
-                    {value}
-                  </Heading>
+                  <StatCardValue size="large">{value}</StatCardValue>
                 </StatCard>
               ))}
             </StatStrip>

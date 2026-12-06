@@ -1,0 +1,49 @@
+@media screen and (width < 768px) {
+  .counters {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .counters > * {
+    grid-column: span 3;
+  }
+
+  /* End an odd-sized group with three cards so no row has a lone counter. */
+  .counters:has(> :first-child:nth-last-child(odd):not(:only-child)) > :nth-last-child(-n + 3) {
+    grid-column: span 2;
+  }
+
+  .counters > :only-child {
+    grid-column: 1 / -1;
+  }
+
+  .rich {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .card {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .value,
+  .card > :global(.aksel-body-short--large) {
+    font-size: var(--ax-font-size-medium);
+    line-height: var(--ax-font-line-height-medium);
+  }
+}
+
+.value {
+  overflow-wrap: anywhere;
+}
+
+/* Preserve a single copy of the explanation and its original layout on desktop and in print. */
+@media print, (width >= 768px) {
+  .details,
+  .details[data-state] > :global(.aksel-read-more__content) {
+    display: contents;
+  }
+
+  .details > button {
+    display: none;
+  }
+}
