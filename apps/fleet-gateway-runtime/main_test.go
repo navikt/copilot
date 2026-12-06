@@ -39,10 +39,12 @@ func TestMuxServesOnlyHealth(t *testing.T) {
 			t.Errorf("%s: %d, want %d", path, rec.Code, want)
 		}
 	}
-	rec := httptest.NewRecorder()
-	newMux().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/health", nil))
-	if rec.Code != http.StatusMethodNotAllowed {
-		t.Errorf("POST /health: %d", rec.Code)
+	for _, p := range []string{"/health", "/ready"} {
+		rec := httptest.NewRecorder()
+		newMux().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, p, nil))
+		if rec.Code != http.StatusMethodNotAllowed {
+			t.Errorf("POST %s: %d", p, rec.Code)
+		}
 	}
 }
 
@@ -58,7 +60,7 @@ func TestManifestStaysOff(t *testing.T) {
 			t.Errorf("manifest lacks %q", want)
 		}
 	}
-	for _, bad := range []string{"\n  ingresses:", "name: FLEET_VERTEX_PROXY", "inbound:", "azure:"} {
+	for _, bad := range []string{"\n  ingresses:", "name: FLEET_VERTEX_PROXY", "inbound:", "azure:", "cluster:", "gcp:", "\n---"} {
 		if strings.Contains(m, bad) {
 			t.Errorf("manifest has %q", bad)
 		}
@@ -71,20 +73,31 @@ func TestManifestStaysOff(t *testing.T) {
 	}
 }
 
-// Dev only: the workflow lists one cluster and does not deploy PRs.
+// Dev only: the workflow lists one cluster, does not deploy PRs and has no prod path.
 func TestWorkflowDevOnly(t *testing.T) {
 	b, err := os.ReadFile("../../.github/workflows/fleet-gateway-runtime.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := string(b)
-	for _, want := range []string{`nais-clusters: '["dev-gcp"]'`, "deploy-pr-to-dev: false"} {
-		if !strings.Contains(w, want) {
-			t.Errorf("workflow lacks %q", want)
+	var live []string
+	for _, l := range strings.Split(string(b), "\n") {
+		if !strings.HasPrefix(strings.TrimSpace(l), "#") {
+			live = append(live, l)
 		}
 	}
-	if strings.Contains(w, "prod") && strings.Contains(w, "deploy-prod-after-dev") {
-		t.Error("workflow must not deploy to prod")
+	w := strings.Join(live, "\n")
+	for _, want := range []string{`nais-clusters: '["dev-gcp"]'`, "deploy-pr-to-dev: false"} {
+		if strings.Count(w, want) != 1 {
+			t.Errorf("workflow must hold %q once", want)
+		}
+	}
+	for _, bad := range []string{"prod-gcp", "deploy-prod-after-dev", "deploy-pr-to-dev: true"} {
+		if strings.Contains(w, bad) {
+			t.Errorf("workflow has %q", bad)
+		}
+	}
+	if strings.Count(w, "nais-clusters:") != 1 || strings.Count(w, "uses: ./.github/workflows/mise-build-deploy-nais.yaml") != 1 {
+		t.Error("workflow must have one deploy job and one cluster list")
 	}
 }
 
@@ -93,11 +106,11 @@ func TestRunFailsClosedBeforeBinding(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	for name, m := range map[string]map[string]string{
-		"runtime_true": {"RUNTIME_ENABLED": "true", "PORT": "0"},
+		"runtime_true": {"RUNTIME_ENABLED": "true", "PORT": "8080"},
 		"vertex_on":    {"FLEET_VERTEX_PROXY": "on", "PORT": "8080"},
 		"port_zero":    {"PORT": "0"},
 		"port_text":    {"PORT": "abc"},
-		"port_big":     {"PORT": "70000"},
+		"port_big":     {"PORT": "65536"},
 	} {
 		if err := run(ctx, env(m)); err == nil {
 			t.Errorf("%s: run returned nil", name)
