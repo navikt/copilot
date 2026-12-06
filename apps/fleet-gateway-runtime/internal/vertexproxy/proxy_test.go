@@ -690,8 +690,8 @@ func TestTokenExpiredBeforeSendReleases(t *testing.T) {
 	e.cfg.Now = func() time.Time { n++; return t0.Add(time.Duration(n) * 10 * time.Millisecond) }
 	e.ver.cl.Expires = t0.Add(25 * time.Millisecond) // valid at the claim check (call 1), gone at dispatch
 	e.build(t)
-	if w := e.do(goodPath, goodBody, nil); w.Code != 401 || e.hits.Load() != 0 || e.used() != 0 {
-		t.Fatalf("%d used=%d", w.Code, e.used())
+	if w := e.do(goodPath, goodBody, nil); w.Code != 401 || e.hits.Load() != 0 || e.used() != 0 || strings.TrimSpace(w.Body.String()) != `{"error":"unauthorized"}` {
+		t.Fatalf("%d used=%d body=%s", w.Code, e.used(), w.Body)
 	}
 }
 
@@ -701,5 +701,94 @@ func TestSetCapRejectsBlank(t *testing.T) {
 		if l.SetCap(c[0], 1000, c[1], c[2], t0) == nil {
 			t.Errorf("%q accepted", c)
 		}
+	}
+}
+
+type panicTokens struct{}
+
+func (panicTokens) Token(context.Context) (string, error) { panic("boom") }
+
+func TestPanicAfterReserveClosesHold(t *testing.T) {
+	e := newEnv(t)
+	h, _ := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Audit: e.audit, Tokens: panicTokens{}, Upstream: e.srv.URL})
+	e.h = h
+	func() {
+		defer func() { _ = recover() }()
+		e.do(goodPath, goodBody, nil)
+	}()
+	e.ledger.mu.Lock()
+	open := len(e.ledger.open)
+	e.ledger.mu.Unlock()
+	if open != 0 || e.used() == 0 {
+		t.Fatalf("open holds=%d used=%d: hold must be closed and stay charged", open, e.used())
+	}
+}
+
+func TestUpstreamOverrideMustBeLoopback(t *testing.T) {
+	e := newEnv(t)
+	d := Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}}
+	for _, u := range []string{"https://evil.example", "http://10.0.0.1", "http://localhost.evil.example", "ftp://127.0.0.1", "http://u@127.0.0.1", "::bad", "http://127.0.0.1/x", "http://127.0.0.1?x=1", "http://127.0.0.1#f", "http://127.0.0.1#", "http://127.0.0.1?"} {
+		d.Upstream = u
+		if _, err := New(e.cfg, d); err == nil {
+			t.Errorf("%q accepted", u)
+		}
+	}
+}
+
+func TestReserveCommitRunsUnlocked(t *testing.T) {
+	l := NewMemLedger()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = l.Reserve(context.Background(), "t", "c1", 10, t0, func() error { _ = l.Changes(); return nil }) // Changes takes the mutex
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("commit ran with the ledger mutex held")
+	}
+	if err := l.Reserve(context.Background(), "t", "c2", 10, t0, func() error { return errors.New("no") }); err == nil || l.used["t|2026-12"] != 10 || len(l.open) != 1 {
+		t.Fatalf("failed commit must roll back: %v used=%d", err, l.used["t|2026-12"])
+	}
+	if err := l.Reserve(context.Background(), "t", "c2", 10, t0, nil); err != nil { // the rolled-back ID is usable again
+		t.Fatal(err)
+	}
+	// A hold cannot be closed while its commit is still running, so a failing commit cannot refund twice.
+	var relErr error
+	_ = l.Reserve(context.Background(), "t", "c3", 10, t0, func() error { relErr = l.Release(context.Background(), "c3"); return errors.New("no") })
+	if !errors.Is(relErr, ErrUnknownCall) || l.used["t|2026-12"] != 20 {
+		t.Fatalf("release during commit: %v used=%d", relErr, l.used["t|2026-12"])
+	}
+	func() { // a panicking commit rolls back too
+		defer func() { _ = recover() }()
+		_ = l.Reserve(context.Background(), "t", "c4", 10, t0, func() error { panic("boom") })
+	}()
+	if l.used["t|2026-12"] != 20 || l.seen["c4"] {
+		t.Fatalf("panic in commit leaked: used=%d", l.used["t|2026-12"])
+	}
+}
+
+func TestReadDeadlineUsesRealClock(t *testing.T) {
+	e := newEnv(t) // handler clock is hours in the past; a deadline derived from it would already be over
+	s := httptest.NewServer(e.h)
+	defer s.Close()
+	pr, pw := io.Pipe()
+	go func() { // body arrives after the headers, so the read really waits on the deadline
+		time.Sleep(100 * time.Millisecond)
+		_, _ = io.WriteString(pw, goodBody)
+		_ = pw.Close()
+	}()
+	req, _ := http.NewRequest(http.MethodPost, s.URL+goodPath, pr)
+	req.Header.Set("Authorization", "Bearer tok")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Fleet-Job-Id", "job-1")
+	req.Header.Set("X-Fleet-Lease-Id", "lease-1")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatal(resp.StatusCode)
 	}
 }
