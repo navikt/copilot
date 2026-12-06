@@ -1,0 +1,173 @@
+package worker
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"log/slog"
+	randv2 "math/rand/v2"
+	"net/http"
+	"sync/atomic"
+	"time"
+
+	"github.com/navikt/copilot/fleet-runtime/internal/jobchannel"
+	"github.com/navikt/copilot/fleet-runtime/internal/runtimecfg"
+)
+
+// ErrWorkStuck is returned by Run when a job's work ignored its cancelled
+// context. The worker stops claiming rather than run two jobs side by side.
+var ErrWorkStuck = errors.New("work did not stop after its lease ended")
+
+// ErrRunning is returned when Run is called twice on one Worker.
+var ErrRunning = errors.New("worker already running")
+
+// WorkFunc runs one job. It must stop when ctx ends, and must not return job content in its error.
+type WorkFunc func(ctx context.Context, l jobchannel.Lease) error
+
+// Worker claims one job at a time. Off unless RUNTIME_ENABLED=true.
+type Worker struct {
+	Channel jobchannel.Channel
+	Work    WorkFunc
+	Logger  *slog.Logger
+
+	// Timing, defaulted in Run. Tests shorten them.
+	idle, backoffBase, backoffMax, grace time.Duration
+
+	running      atomic.Bool
+	pendingToken string // claim token whose outcome is unknown
+}
+
+// Run loads the runtime config and, only when enabled, claims and runs jobs
+// until ctx ends. Disabled returns nil without touching the Channel.
+func (w *Worker) Run(ctx context.Context, getenv func(string) string) error {
+	if _, _, enabled, err := runtimecfg.Load(getenv); err != nil || !enabled {
+		return err
+	}
+	if !w.running.CompareAndSwap(false, true) {
+		return ErrRunning
+	}
+	defer w.running.Store(false)
+	if w.Logger == nil {
+		w.Logger = slog.New(slog.DiscardHandler)
+	}
+	w.idle, w.backoffBase, w.backoffMax, w.grace = or(w.idle, time.Second), or(w.backoffBase, time.Second), or(w.backoffMax, 30*time.Second), or(w.grace, 5*time.Second)
+
+	fails := 0
+	for ctx.Err() == nil {
+		l, sent, ok, err := w.claim(ctx)
+		if err != nil {
+			fails++
+			w.Logger.Warn("claim failed", "err", err, "consecutive", fails)
+			sleep(ctx, w.backoff(fails))
+			continue
+		}
+		fails = 0
+		if !ok {
+			sleep(ctx, w.idle) // the server long-polls; this only guards against a fast empty answer
+			continue
+		}
+		if w.runJob(ctx, l, sent) {
+			return ErrWorkStuck
+		}
+	}
+	return nil
+}
+
+// claim sends one claim. The token is kept after an unknown outcome (network
+// error, 5xx) and sent again, so a lost answer gets the same lease back instead
+// of a second one. A definite answer, including 410 and other 4xx, drops it.
+func (w *Worker) claim(ctx context.Context) (l jobchannel.Lease, sent time.Time, ok bool, err error) {
+	if w.pendingToken == "" {
+		var b [16]byte
+		_, _ = rand.Read(b[:])
+		w.pendingToken = hex.EncodeToString(b[:])
+	}
+	sent = time.Now() // monotonic; the deadline counts from here, not from the answer
+	l, ok, err = w.Channel.Claim(ctx, w.pendingToken)
+	if err == nil || !unknownOutcome(err) {
+		w.pendingToken = ""
+	}
+	return l, sent, ok, err
+}
+
+func unknownOutcome(err error) bool {
+	if errors.Is(err, jobchannel.ErrGone) {
+		return false
+	}
+	se, ok := errors.AsType[*jobchannel.StatusError](err)
+	return !ok || se.Code >= http.StatusInternalServerError
+}
+
+// runJob reports whether the work got stuck.
+func (w *Worker) runJob(ctx context.Context, l jobchannel.Lease, sent time.Time) bool {
+	if err := jobchannel.CheckLease(l); err != nil {
+		w.Logger.Warn("claim answer rejected", "err", err) // a lease we cannot time is never run
+		return false
+	}
+	ttl := time.Duration(l.LeaseTTLSeconds) * time.Second
+	out := supervise(ctx, w.Channel, l.LeaseID, sent, ttl, ttl/3, w.grace, func(c context.Context) error { return w.Work(c, l) })
+	w.Logger.Info("job ended", "job_id", l.JobID, "reason", out.Reason, "stuck", out.Stuck)
+	if out.ReportBy.IsZero() || out.Stuck {
+		return out.Stuck
+	}
+	code, fail := "ok", false
+	switch {
+	case out.Reason == Cancelled:
+		code, fail = "cancelled", true
+	case out.Reason == Aborted:
+		code, fail = "shutdown", true
+	case out.Err != nil:
+		code, fail = "work_failed", true
+	}
+	w.report(l.LeaseID, code, fail, out.ReportBy)
+	return false
+}
+
+// report sends the result while the lease is held. Network errors and 5xx are
+// retried with backoff, never past reportBy and never after 410 or another 4xx.
+func (w *Worker) report(leaseID, code string, fail bool, reportBy time.Time) {
+	ctx, cancel := context.WithDeadline(context.Background(), reportBy)
+	defer cancel()
+	for n := 1; ctx.Err() == nil; n++ {
+		var err error
+		if fail {
+			err = w.Channel.Fail(ctx, leaseID, code, "")
+		} else {
+			err = w.Channel.Complete(ctx, leaseID, code, "")
+		}
+		if err == nil || !unknownOutcome(err) {
+			if err != nil {
+				w.Logger.Warn("result not accepted", "err", err)
+			}
+			return
+		}
+		sleep(ctx, w.backoff(n))
+	}
+}
+
+// backoff is exponential with equal jitter: half fixed, half random, so a
+// crowd of workers spreads out but none retries at once.
+func (w *Worker) backoff(n int) time.Duration {
+	d := w.backoffBase << min(n-1, 20)
+	if d <= 0 || d > w.backoffMax {
+		d = w.backoffMax
+	}
+	return d/2 + time.Duration(randv2.Int64N(int64(d/2)+1))
+}
+
+func sleep(ctx context.Context, d time.Duration) {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+	case <-t.C:
+	}
+}
+
+func or(d, def time.Duration) time.Duration {
+	if d > 0 {
+		return d
+	}
+	return def
+}
