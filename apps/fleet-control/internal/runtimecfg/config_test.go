@@ -32,12 +32,12 @@ func TestRuntimeContractModelAllowlist(t *testing.T) {
 	if DefaultModel != "Gemini 4 Neon" {
 		t.Errorf("default model = %q, want Gemini 4 Neon", DefaultModel)
 	}
-	for _, model := range []string{"Gemini 4 Neon", "Gemini 4 Carbon"} {
+	for _, model := range []string{"Gemini 4 Neon"} {
 		if !ModelAllowed(model, false) {
 			t.Errorf("rejected %q", model)
 		}
 	}
-	for _, model := range []string{"Gemini 4 Argon", "Gemini 4 Hydrogen", "unknown"} {
+	for _, model := range []string{"Gemini 4 Carbon", "Gemini 4 Argon", "Gemini 4 Hydrogen", "unknown"} {
 		if ModelAllowed(model, true) || ModelAllowed(model, false) {
 			t.Errorf("accepted unlisted model %q", model)
 		}

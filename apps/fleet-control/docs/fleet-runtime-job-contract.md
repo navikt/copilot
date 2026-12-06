@@ -121,7 +121,7 @@ Worker endpoints return plain text errors. The separate `/apis/fleet.nav.no/v1al
 
 ## ModelProvider
 
-Use the allowlist in [ADR-0002](../../../docs/fleet/adr/0002-steg-3-ett-api-og-styrt-teamkontroll.md): Gemini 4 Neon (default), Gemini 4 Carbon, and GPT-6.x Sol and GPT-6.x Astra via the Copilot API only. Model approval is scoped to the team, project and EU location. Verify Carbon availability in the approved EU location before enabling it. Changes to the list are an owner decision.
+Use the allowlist in [ADR-0002](../../../docs/fleet/adr/0002-steg-3-ett-api-og-styrt-teamkontroll.md): Gemini 4 Neon (default), GPT-6.x Sol and GPT-6.x Astra via the Copilot API only. Gemini 4 Carbon is not allowed yet; it waits until Vertex pricing and EU availability are verified. Model approval is scoped to the team, project and EU location. Changes to the list are an owner decision.
 
 The monthly cap starts at 50 USD per team across all models, including Copilot. Reserve against that shared cap before each call, including concurrent calls and retries. No price or failed reservation means no model call. Teams can raise the cap with a logged justification. `internal/runtimecfg` pins the allowlist and default cap; it does not reserve funds.
 
