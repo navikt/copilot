@@ -1,6 +1,6 @@
 # fleet-gateway-runtime
 
-Library only: `internal/vertexproxy`, the ADR-0002 Vertex model proxy (#3369). No `main`, no Nais manifest and no deploy yet. `ci.yaml` runs lint, check and the race tests. Step 1.6 of the runtime plan creates the app and wires the package in. Dev only (`copilot-dev-e17a`); there is no prod configuration.
+Runtime app (#2686, step 1.6) with `internal/vertexproxy`, the ADR-0002 Vertex model proxy (#3369). `main` serves `/health` and `/ready` only and runs no jobs. The dev manifest is `.nais/app.yaml` with `RUNTIME_ENABLED=false`; there is no ingress and no prod manifest. Startup fails if `RUNTIME_ENABLED` is anything but unset, empty or `false`, or if `FLEET_VERTEX_PROXY` is set to `on` (the verifier, lease lookup and token source are not wired in yet). `internal/runtimecfg` lives in the fleet-control module and cannot be imported here; the worker PR decides how to share it. Deploys to dev only (`.github/workflows/fleet-gateway-runtime.yaml`).
 
 Run the tests with `mise run test` in this directory.
 

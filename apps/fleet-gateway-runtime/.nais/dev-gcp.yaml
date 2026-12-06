@@ -1,0 +1,6 @@
+cluster: dev-gcp
+env: dev
+cpu_request: 10m
+memory_request: 16Mi
+memory_limit: 64Mi
+gomemlimit: 57MiB
