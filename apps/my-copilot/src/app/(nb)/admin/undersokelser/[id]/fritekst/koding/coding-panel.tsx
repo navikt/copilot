@@ -17,6 +17,7 @@ import {
 } from "@navikt/ds-react";
 import { StatCard } from "@/components/admin/stat-card";
 import { InsightSection } from "@/components/insight-page";
+import { ScrollRegion } from "@/components/scroll-region";
 import { formatNumber, formatShare } from "@/lib/format";
 import type { CodedField, CodingField, CodingText, FreetextCode, SurveyCoding } from "@/lib/survey";
 
@@ -274,37 +275,39 @@ function Results({ field }: { field: CodedField }) {
       <BodyShort size="small">
         {formatNumber(field.coded)} av {formatNumber(field.written)} som skrev, er ferdig kodet.
       </BodyShort>
-      <Table size="small">
-        <Table.Header>
-          <Table.Row>
-            <Table.HeaderCell scope="col">Kategori</Table.HeaderCell>
-            <Table.HeaderCell scope="col" align="right">
-              Antall
-            </Table.HeaderCell>
-            <Table.HeaderCell scope="col" align="right">
-              Ønske
-            </Table.HeaderCell>
-            <Table.HeaderCell scope="col" align="right">
-              Kappa
-            </Table.HeaderCell>
-            <Table.HeaderCell scope="col">Publisering</Table.HeaderCell>
-          </Table.Row>
-        </Table.Header>
-        <Table.Body>
-          {(field.categories ?? []).map((c) => (
-            <Table.Row key={c.id}>
-              <Table.DataCell>{c.name}</Table.DataCell>
-              <Table.DataCell align="right">{formatNumber(c.count ?? 0)}</Table.DataCell>
-              <Table.DataCell align="right">{formatNumber(c.onske ?? 0)}</Table.DataCell>
-              <Table.DataCell align="right">{kappaText(c.kappa)}</Table.DataCell>
-              <Table.DataCell>
-                {statusText[c.status]}
-                {c.merged_into ? ` (${c.merged_into})` : ""}
-              </Table.DataCell>
+      <ScrollRegion label={`Tabell: koding av «${field.question}»`}>
+        <Table size="small">
+          <Table.Header>
+            <Table.Row>
+              <Table.HeaderCell scope="col">Kategori</Table.HeaderCell>
+              <Table.HeaderCell scope="col" align="right">
+                Antall
+              </Table.HeaderCell>
+              <Table.HeaderCell scope="col" align="right">
+                Ønske
+              </Table.HeaderCell>
+              <Table.HeaderCell scope="col" align="right">
+                Kappa
+              </Table.HeaderCell>
+              <Table.HeaderCell scope="col">Publisering</Table.HeaderCell>
             </Table.Row>
-          ))}
-        </Table.Body>
-      </Table>
+          </Table.Header>
+          <Table.Body>
+            {(field.categories ?? []).map((c) => (
+              <Table.Row key={c.id}>
+                <Table.DataCell>{c.name}</Table.DataCell>
+                <Table.DataCell align="right">{formatNumber(c.count ?? 0)}</Table.DataCell>
+                <Table.DataCell align="right">{formatNumber(c.onske ?? 0)}</Table.DataCell>
+                <Table.DataCell align="right">{kappaText(c.kappa)}</Table.DataCell>
+                <Table.DataCell>
+                  {statusText[c.status]}
+                  {c.merged_into ? ` (${c.merged_into})` : ""}
+                </Table.DataCell>
+              </Table.Row>
+            ))}
+          </Table.Body>
+        </Table>
+      </ScrollRegion>
       {field.published ? (
         <BodyShort size="small">
           Publiseres:{" "}
@@ -326,40 +329,42 @@ export function CodingPanel({ coding }: { coding: SurveyCoding }) {
   return (
     <VStack gap="space-32">
       <InsightSection id="fremdrift" title={`Fremdrift (kodebok versjon ${coding.codebook.version})`}>
-        <Table size="small">
-          <Table.Header>
-            <Table.Row>
-              <Table.HeaderCell scope="col">Felt</Table.HeaderCell>
-              <Table.HeaderCell scope="col" align="right">
-                Tekster
-              </Table.HeaderCell>
-              <Table.HeaderCell scope="col" align="right">
-                Kodet av deg
-              </Table.HeaderCell>
-              <Table.HeaderCell scope="col" align="right">
-                Kodet av modellen
-              </Table.HeaderCell>
-              <Table.HeaderCell scope="col" align="right">
-                Ferdige
-              </Table.HeaderCell>
-              <Table.HeaderCell scope="col" align="right">
-                Uenige
-              </Table.HeaderCell>
-            </Table.Row>
-          </Table.Header>
-          <Table.Body>
-            {coding.progress.map((p) => (
-              <Table.Row key={p.field}>
-                <Table.DataCell>{fieldOf(coding, p.field).question}</Table.DataCell>
-                <Table.DataCell align="right">{formatNumber(p.texts)}</Table.DataCell>
-                <Table.DataCell align="right">{formatNumber(p.human)}</Table.DataCell>
-                <Table.DataCell align="right">{formatNumber(p.model)}</Table.DataCell>
-                <Table.DataCell align="right">{formatNumber(p.final)}</Table.DataCell>
-                <Table.DataCell align="right">{formatNumber(p.disagreements)}</Table.DataCell>
+        <ScrollRegion label="Tabell: fremdrift per felt">
+          <Table size="small">
+            <Table.Header>
+              <Table.Row>
+                <Table.HeaderCell scope="col">Felt</Table.HeaderCell>
+                <Table.HeaderCell scope="col" align="right">
+                  Tekster
+                </Table.HeaderCell>
+                <Table.HeaderCell scope="col" align="right">
+                  Kodet av deg
+                </Table.HeaderCell>
+                <Table.HeaderCell scope="col" align="right">
+                  Kodet av modellen
+                </Table.HeaderCell>
+                <Table.HeaderCell scope="col" align="right">
+                  Ferdige
+                </Table.HeaderCell>
+                <Table.HeaderCell scope="col" align="right">
+                  Uenige
+                </Table.HeaderCell>
               </Table.Row>
-            ))}
-          </Table.Body>
-        </Table>
+            </Table.Header>
+            <Table.Body>
+              {coding.progress.map((p) => (
+                <Table.Row key={p.field}>
+                  <Table.DataCell>{fieldOf(coding, p.field).question}</Table.DataCell>
+                  <Table.DataCell align="right">{formatNumber(p.texts)}</Table.DataCell>
+                  <Table.DataCell align="right">{formatNumber(p.human)}</Table.DataCell>
+                  <Table.DataCell align="right">{formatNumber(p.model)}</Table.DataCell>
+                  <Table.DataCell align="right">{formatNumber(p.final)}</Table.DataCell>
+                  <Table.DataCell align="right">{formatNumber(p.disagreements)}</Table.DataCell>
+                </Table.Row>
+              ))}
+            </Table.Body>
+          </Table>
+        </ScrollRegion>
       </InsightSection>
       <InsightSection id="kod-neste-tekst" title="Kod neste tekst">
         <NextText coding={coding} />

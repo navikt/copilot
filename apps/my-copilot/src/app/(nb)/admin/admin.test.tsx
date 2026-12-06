@@ -1,4 +1,5 @@
 import { vi } from "vitest";
+import { render, screen } from "@testing-library/react";
 
 vi.mock("next/headers", () => ({ headers: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -38,6 +39,7 @@ describe("/admin", () => {
 
   it("lets an admin through the layout", async () => {
     vi.stubEnv("DEV_USER_GROUPS", `other,${group}`);
-    await expect(AdminLayout({ children: "ok" })).resolves.toBe("ok");
+    render(await AdminLayout({ children: "Admininnhold" }));
+    expect(screen.getByText("Admininnhold")).toBeVisible();
   });
 });

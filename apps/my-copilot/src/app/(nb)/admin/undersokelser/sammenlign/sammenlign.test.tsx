@@ -3,6 +3,7 @@ import { vi } from "vitest";
 
 vi.mock("next/headers", () => ({ headers: vi.fn() }));
 vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: vi.fn() }),
   notFound: vi.fn(() => {
     throw new Error("NEXT_NOT_FOUND");
   }),
@@ -125,7 +126,7 @@ function respond(body: unknown, status = 200) {
 
 // Suspense children are async server components: render the resolved tree.
 async function renderPage(ids?: string) {
-  const page = await ComparePage({ searchParams: Promise.resolve(ids ? { ids } : {}) });
+  const page = await ComparePage({ searchParams: Promise.resolve(ids === undefined ? {} : { ids }) });
   const resolve = async (node: unknown): Promise<unknown> => {
     if (!node || typeof node !== "object") return node;
     if (Array.isArray(node)) return Promise.all(node.map(resolve));
@@ -179,6 +180,15 @@ describe("/admin/undersokelser/sammenlign", () => {
       expect(screen.getByRole("combobox", { name: "Andre runde" })).toHaveValue("q4-2026");
     }
   );
+
+  it.each(["", "q4-2026"])("keeps an explicitly reduced selection: ids=%s", async (ids) => {
+    const fetch = respond(comparison);
+    await renderPage(`${ids},`);
+    expect(screen.getByRole("combobox", { name: "Første runde" })).toHaveValue(ids);
+    expect(screen.getByRole("combobox", { name: "Andre runde" })).toHaveValue("");
+    expect(screen.getByText("Det trengs minst to runder for å sammenligne.")).toBeVisible();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
 
   it("redirects a native GET submission to the comma-separated ids URL and keeps other params", async () => {
     const fetch = respond(comparison);

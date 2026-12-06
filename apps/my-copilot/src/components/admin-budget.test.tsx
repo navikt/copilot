@@ -4,7 +4,9 @@ import { AdminBudget } from "./admin-budget";
 
 const replace = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
-vi.mock("@/components/charts/EventChart", () => ({ EventChart: () => null }));
+vi.mock("@/components/charts/EventChart", () => ({
+  EventChart: ({ "aria-label": label }: { "aria-label"?: string }) => <canvas role="img" aria-label={label} />,
+}));
 
 const props = {
   month: "2026-12",

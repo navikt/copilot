@@ -4,12 +4,17 @@ import { backendRequest } from "@/lib/backend-api";
 import { FeedbackTable } from "./feedback-table";
 import FeedbackPage from "./page";
 
-vi.mock("next/navigation", () => ({ usePathname: () => "/admin/tilbakemeldinger" }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/admin/tilbakemeldinger",
+  useRouter: () => ({ replace: vi.fn() }),
+}));
 vi.mock("@/lib/auth", () => ({ requireAdmin: vi.fn(), getUserToken: vi.fn().mockResolvedValue("test-token") }));
 vi.mock("@/lib/backend-api", () => ({ backendRequest: vi.fn() }));
 vi.mock("@/components/charts/EventChart", () => ({
-  EventChart: ({ series }: { series: { data: (number | null)[] }[] }) => (
-    <div data-testid="trend-series">{JSON.stringify(series[0].data)}</div>
+  EventChart: ({ series, "aria-label": label }: { series: { data: (number | null)[] }[]; "aria-label"?: string }) => (
+    <canvas role="img" aria-label={label} data-testid="trend-series">
+      {JSON.stringify(series[0].data)}
+    </canvas>
   ),
 }));
 

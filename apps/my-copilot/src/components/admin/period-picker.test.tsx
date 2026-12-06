@@ -1,6 +1,8 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { PeriodPicker } from "./period-picker";
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
+
 it("renders the options and submits the new value with the other search params", () => {
   render(
     <PeriodPicker

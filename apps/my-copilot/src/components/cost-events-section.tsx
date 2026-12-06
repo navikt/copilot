@@ -3,6 +3,7 @@ import { List, ListItem } from "@navikt/ds-react/List";
 import { Table, TableBody, TableDataCell, TableHeader, TableHeaderCell, TableRow } from "@/components/aksel-table";
 import { NumbersFold } from "@/components/charts/chart-figure";
 import { InsightSection } from "@/components/insight-page";
+import { ScrollRegion } from "@/components/scroll-region";
 import { getAdminActiveUsers, getAdminBudgetDays, getBillingModelDaily, getCostForecast } from "@/lib/cached-bigquery";
 import {
   type CostEvent,
@@ -39,71 +40,75 @@ export function CostEventsView({ effects }: { effects: EventEffect[] }) {
           <BodyShort>
             <strong>{e.event.label}.</strong> {e.summary}
           </BodyShort>
-          <Table size="small">
-            <TableHeader>
-              <TableRow>
-                <TableHeaderCell scope="col">Mål (14 dager, ukedagsjustert)</TableHeaderCell>
-                <TableHeaderCell scope="col" align="right">
-                  Før
-                </TableHeaderCell>
-                <TableHeaderCell scope="col" align="right">
-                  Etter
-                </TableHeaderCell>
-                <TableHeaderCell scope="col" align="right">
-                  Endring
-                </TableHeaderCell>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {e.costPerUser && (
+          <ScrollRegion label={`Tabell: før og etter ${e.event.label}`}>
+            <Table size="small">
+              <TableHeader>
                 <TableRow>
-                  <TableHeaderCell scope="row">
-                    {e.costPerUser.provisional
-                      ? "Kostnad per person (foreløpig, listepris)"
-                      : "Kostnad per fakturert person (listepris)"}
+                  <TableHeaderCell scope="col">Mål (14 dager, ukedagsjustert)</TableHeaderCell>
+                  <TableHeaderCell scope="col" align="right">
+                    Før
                   </TableHeaderCell>
-                  <TableDataCell align="right">{formatUSD(e.costPerUser.beforeUsd)}</TableDataCell>
-                  <TableDataCell align="right">{formatUSD(e.costPerUser.afterUsd)}</TableDataCell>
-                  <TableDataCell align="right">{signedPct(e.costPerUser.changePct)}</TableDataCell>
-                </TableRow>
-              )}
-              {e.atLimit90 && (
-                <TableRow>
-                  <TableHeaderCell scope="row">
-                    Andel på 90 % eller mer av grensen{e.atLimit90.minimum ? " (minimum)" : ""}
+                  <TableHeaderCell scope="col" align="right">
+                    Etter
                   </TableHeaderCell>
-                  <TableDataCell align="right">
-                    {pct(e.atLimit90.beforePct)} ({dayMonth(e.atLimit90.beforeDay)})
-                  </TableDataCell>
-                  <TableDataCell align="right">
-                    {pct(e.atLimit90.afterPct)} ({dayMonth(e.atLimit90.afterDay)})
-                  </TableDataCell>
-                  <TableDataCell align="right">{signedPp(e.atLimit90.afterPct - e.atLimit90.beforePct)}</TableDataCell>
+                  <TableHeaderCell scope="col" align="right">
+                    Endring
+                  </TableHeaderCell>
                 </TableRow>
-              )}
-              {e.runOut && (
-                <TableRow>
-                  <TableHeaderCell scope="row">Dato kredittene i lisensene går tom</TableHeaderCell>
-                  <TableDataCell align="right">
-                    {formatRunOutCell(e.runOut.beforeMonth, e.runOut.beforeDate, e.runOut.beforeStatus)}
-                  </TableDataCell>
-                  <TableDataCell align="right">
-                    {formatRunOutCell(e.runOut.afterMonth, e.runOut.afterDate, e.runOut.afterStatus)}
-                  </TableDataCell>
-                  <TableDataCell align="right">
-                    {e.runOut.beforeDate && e.runOut.afterDate
-                      ? (() => {
-                          const diff = Number(e.runOut.afterDate.slice(8)) - Number(e.runOut.beforeDate.slice(8));
-                          return diff === 0
-                            ? "Samme dag"
-                            : `${Math.abs(diff)} ${Math.abs(diff) === 1 ? "dag" : "dager"} ${diff < 0 ? "tidligere" : "senere"}`;
-                        })()
-                      : "–"}
-                  </TableDataCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {e.costPerUser && (
+                  <TableRow>
+                    <TableHeaderCell scope="row">
+                      {e.costPerUser.provisional
+                        ? "Kostnad per person (foreløpig, listepris)"
+                        : "Kostnad per fakturert person (listepris)"}
+                    </TableHeaderCell>
+                    <TableDataCell align="right">{formatUSD(e.costPerUser.beforeUsd)}</TableDataCell>
+                    <TableDataCell align="right">{formatUSD(e.costPerUser.afterUsd)}</TableDataCell>
+                    <TableDataCell align="right">{signedPct(e.costPerUser.changePct)}</TableDataCell>
+                  </TableRow>
+                )}
+                {e.atLimit90 && (
+                  <TableRow>
+                    <TableHeaderCell scope="row">
+                      Andel på 90 % eller mer av grensen{e.atLimit90.minimum ? " (minimum)" : ""}
+                    </TableHeaderCell>
+                    <TableDataCell align="right">
+                      {pct(e.atLimit90.beforePct)} ({dayMonth(e.atLimit90.beforeDay)})
+                    </TableDataCell>
+                    <TableDataCell align="right">
+                      {pct(e.atLimit90.afterPct)} ({dayMonth(e.atLimit90.afterDay)})
+                    </TableDataCell>
+                    <TableDataCell align="right">
+                      {signedPp(e.atLimit90.afterPct - e.atLimit90.beforePct)}
+                    </TableDataCell>
+                  </TableRow>
+                )}
+                {e.runOut && (
+                  <TableRow>
+                    <TableHeaderCell scope="row">Dato kredittene i lisensene går tom</TableHeaderCell>
+                    <TableDataCell align="right">
+                      {formatRunOutCell(e.runOut.beforeMonth, e.runOut.beforeDate, e.runOut.beforeStatus)}
+                    </TableDataCell>
+                    <TableDataCell align="right">
+                      {formatRunOutCell(e.runOut.afterMonth, e.runOut.afterDate, e.runOut.afterStatus)}
+                    </TableDataCell>
+                    <TableDataCell align="right">
+                      {e.runOut.beforeDate && e.runOut.afterDate
+                        ? (() => {
+                            const diff = Number(e.runOut.afterDate.slice(8)) - Number(e.runOut.beforeDate.slice(8));
+                            return diff === 0
+                              ? "Samme dag"
+                              : `${Math.abs(diff)} ${Math.abs(diff) === 1 ? "dag" : "dager"} ${diff < 0 ? "tidligere" : "senere"}`;
+                          })()
+                        : "–"}
+                    </TableDataCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </ScrollRegion>
           {e.modelMix.length > 0 && (
             <NumbersFold summary="Modellmiks før og etter">
               <List size="small">

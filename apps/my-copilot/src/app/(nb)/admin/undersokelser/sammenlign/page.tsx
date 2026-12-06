@@ -53,8 +53,10 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
   if (list.status === "error") return <ErrorState title="Sammenlign" message="Kunne ikke hente undersøkelsene." />;
   const surveys = list.data.surveys;
   let ids = typeof requested === "string" ? requested.split(",") : [];
+  const cleared = ids.length === 2 && ids[1] === "";
+  if (cleared) ids = ids.slice(0, 1).filter(Boolean);
   if (
-    ids.length < 2 ||
+    (!cleared && ids.length < 2) ||
     ids.length > 4 ||
     new Set(ids).size !== ids.length ||
     !ids.every((id) => surveyId.test(id) && surveys.some((survey) => survey.id === id))
@@ -95,6 +97,7 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
           label="Første runde"
           value={ids[0] ?? ""}
           second={{ label: "Andre runde", value: ids[1] ?? "" }}
+          appliedValues={ids}
           options={[{ value: "", label: "Velg runde" }, ...surveys.map((s) => ({ value: s.id, label: s.title }))]}
           searchParams={params}
           submitLabel="Sammenlign"

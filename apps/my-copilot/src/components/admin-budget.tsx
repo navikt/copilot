@@ -21,6 +21,7 @@ import { AdminBudgetCharts } from "./admin-budget-charts";
 import { AdminBudgetOverview, type BudgetPressure } from "./admin-budget-overview";
 import { MissingDataAlert } from "@/components/admin/missing-data-alert";
 import { ScrollRegion } from "@/components/scroll-region";
+import { AdminFilters } from "@/components/admin/admin-filters";
 import { benefitLabel, countsAsExtraBudget } from "@/lib/admin-budget";
 import { formatNumber, formatUSD } from "@/lib/format";
 import {
@@ -188,47 +189,78 @@ export function AdminBudget({
     setOnlyExtraBudget(onlyExtraBudget);
     setPage(1);
   };
+  const changeMonth = (selected: string) => {
+    startMonthChange(() => {
+      setPage(1);
+      const params = new URLSearchParams(window.location.search);
+      params.set("month", selected);
+      router.replace(`?${params}`, { scroll: false });
+    });
+  };
+  const latestMonth = months[0];
+  const chips = [
+    ...(latestMonth && month !== latestMonth
+      ? [
+          {
+            id: "month",
+            label: monthFmt.format(new Date(`${month}-01T12:00:00`)),
+            onRemove: () => changeMonth(latestMonth),
+          },
+        ]
+      : []),
+    ...(status
+      ? [{ id: "status", label: `Status: ${raiseStatusLabels[status]}`, onRemove: () => filter(setStatus)("") }]
+      : []),
+    ...(category
+      ? [{ id: "category", label: `Kategori: ${label(category)}`, onRemove: () => filter(setCategory)("") }]
+      : []),
+    ...(loginFilter
+      ? [
+          {
+            id: "login",
+            label: `GitHub-bruker: ${loginFilter}`,
+            onRemove: () => {
+              setLogin("");
+              filter(setLoginFilter)("");
+            },
+          },
+        ]
+      : []),
+    ...(team.trim() ? [{ id: "team", label: `Team: ${team.trim()}`, onRemove: () => filter(setTeam)("") }] : []),
+    ...(onlyExtraBudget ? [{ id: "extra", label: "Aktive og utløpte påfyll", onRemove: () => showRaises(false) }] : []),
+  ];
 
   return (
     <VStack gap="space-32">
-      <HStack gap="space-16" align="end" wrap>
-        <Select
-          label="Måned"
-          value={month}
-          disabled={changingMonth}
-          onChange={(e) => {
-            const selected = e.target.value;
-            startMonthChange(() => {
-              setPage(1);
-              router.replace(`?${new URLSearchParams({ month: selected })}`, { scroll: false });
-            });
-          }}
-        >
-          {months.map((m) => (
-            <option key={m} value={m}>
-              {monthFmt.format(new Date(`${m}-01T12:00:00`))}
-            </option>
-          ))}
-        </Select>
-        <Select label="Status" value={status} onChange={(e) => filter(setStatus)(e.target.value)}>
-          <option value="">Alle</option>
-          {Object.entries(raiseStatusLabels).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
-        </Select>
-        <Select label="Kategori" value={category} onChange={(e) => filter(setCategory)(e.target.value)}>
-          <option value="">Alle</option>
-          {CATEGORIES.map((c) => (
-            <option key={c} value={c}>
-              {label(c)}
-            </option>
-          ))}
-        </Select>
-        <TextField label="GitHub-bruker" value={login} onChange={(e) => setLogin(e.target.value)} />
-        <TextField label="Team" value={team} onChange={(e) => filter(setTeam)(e.target.value)} />
-      </HStack>
+      <AdminFilters chips={chips}>
+        <HStack gap="space-16" align="end" wrap>
+          <Select label="Måned" value={month} disabled={changingMonth} onChange={(e) => changeMonth(e.target.value)}>
+            {months.map((m) => (
+              <option key={m} value={m}>
+                {monthFmt.format(new Date(`${m}-01T12:00:00`))}
+              </option>
+            ))}
+          </Select>
+          <Select label="Status" value={status} onChange={(e) => filter(setStatus)(e.target.value)}>
+            <option value="">Alle</option>
+            {Object.entries(raiseStatusLabels).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </Select>
+          <Select label="Kategori" value={category} onChange={(e) => filter(setCategory)(e.target.value)}>
+            <option value="">Alle</option>
+            {CATEGORIES.map((c) => (
+              <option key={c} value={c}>
+                {label(c)}
+              </option>
+            ))}
+          </Select>
+          <TextField label="GitHub-bruker" value={login} onChange={(e) => setLogin(e.target.value)} />
+          <TextField label="Team" value={team} onChange={(e) => filter(setTeam)(e.target.value)} />
+        </HStack>
+      </AdminFilters>
 
       <MissingDataAlert sources={missing} />
       <AdminBudgetOverview raises={aggregates} pressure={pressure} onShowRaises={showRaises} />
