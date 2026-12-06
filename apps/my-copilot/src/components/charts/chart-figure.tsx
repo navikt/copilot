@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react";
+import { cloneElement, type ReactElement, type ReactNode } from "react";
 import { Heading, VStack } from "@navikt/ds-react";
 import { Table, TableBody, TableDataCell, TableHeader, TableHeaderCell, TableRow } from "@navikt/ds-react/Table";
 import { chartBoxClass } from "@/lib/chart-utils";
@@ -21,8 +21,8 @@ export function ChartFigure({
 }: {
   /** Leave out when the section heading above already names the chart. */
   title?: string;
-  summary: ReactNode;
-  chart: ReactNode;
+  summary: string;
+  chart: ReactElement<{ "aria-label"?: string }>;
   /** Canvas height in px for charts that grow with their rows; the default is chartBoxClass. */
   height?: number;
   /** A ready table, or the cells for a plain one: the first row is the header. */
@@ -32,7 +32,6 @@ export function ChartFigure({
   /** Names the table's scroll region when the figure has no title. */
   tableRegionLabel?: string;
 }) {
-  const id = useId();
   return (
     <figure className="min-w-0 break-inside-avoid" style={{ margin: 0 }}>
       <VStack gap="space-8">
@@ -45,12 +44,10 @@ export function ChartFigure({
           className={height ? "relative" : chartBoxClass}
           style={height ? { height } : undefined}
           data-chart-frame={height === undefined ? "" : undefined}
-          role="group"
-          aria-labelledby={id}
         >
-          {chart}
+          {cloneElement(chart, { "aria-label": summary })}
         </div>
-        <figcaption id={id} className="sr-only text-sm print:not-sr-only">
+        <figcaption aria-hidden="true" className="sr-only text-sm print:not-sr-only">
           {summary}
         </figcaption>
         {table !== undefined && (

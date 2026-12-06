@@ -156,15 +156,21 @@ test.beforeAll(async () => {
     if (path === "/api/v1/admin/billing/cost-forecast")
       return json({
         month: "2026-11",
-        days_elapsed: 30,
+        days_elapsed: 20,
         days_in_month: 30,
         budget_status: "missing",
-        models: [],
+        models: [{ model: "trend", net_low_usd: 2400, net_mid_usd: 3000, net_high_usd: 3600, range_pct: 20 }],
         days: Array.from({ length: 30 }, (_, i) => ({
           day: `2026-11-${String(i + 1).padStart(2, "0")}`,
           net_usd: 100 * (i + 1),
-          forecast: false,
+          forecast: i >= 20,
         })),
+        year_forecast: [
+          { month: "2026-10", cumulative_net_usd: 8000, low: 8000, high: 8000, forecast: false },
+          { month: "2026-11", cumulative_net_usd: 11000, low: 10000, high: 12000, forecast: true },
+          { month: "2026-12", cumulative_net_usd: 14000, low: 12000, high: 16000, forecast: true },
+        ],
+        year_end: { mid: 14000, low: 12000, high: 16000 },
       });
     res.writeHead(404).end();
   });
@@ -304,6 +310,15 @@ test("event chart series have 44px controls that toggle by keyboard", async ({ p
   await expect.poll(picture).not.toBe(before);
   await series.press("Enter");
   await expect(series).toHaveAttribute("aria-pressed", "true");
+});
+
+test("chart canvases expose their summary as an accessible name", async ({ page }) => {
+  await page.goto(`${BASE}/admin/kostnad`);
+  for (const name of [/^Fakturert .+ per /, /^Fakturert .+ fra januar/, /^Andel brukere per dag/]) {
+    const canvas = page.getByRole("img", { name }).and(page.locator("canvas"));
+    await expect(canvas).toBeVisible();
+    await expect(canvas).toHaveAttribute("aria-label", name);
+  }
 });
 
 test("populated survey comparison fits 375px and keeps the first column visible", async ({ page }) => {

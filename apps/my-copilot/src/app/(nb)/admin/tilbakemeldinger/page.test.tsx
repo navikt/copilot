@@ -11,8 +11,10 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/auth", () => ({ requireAdmin: vi.fn(), getUserToken: vi.fn().mockResolvedValue("test-token") }));
 vi.mock("@/lib/backend-api", () => ({ backendRequest: vi.fn() }));
 vi.mock("@/components/charts/EventChart", () => ({
-  EventChart: ({ series }: { series: { data: (number | null)[] }[] }) => (
-    <div data-testid="trend-series">{JSON.stringify(series[0].data)}</div>
+  EventChart: ({ series, "aria-label": label }: { series: { data: (number | null)[] }[]; "aria-label"?: string }) => (
+    <canvas role="img" aria-label={label} data-testid="trend-series">
+      {JSON.stringify(series[0].data)}
+    </canvas>
   ),
 }));
 
@@ -87,7 +89,7 @@ it("includes small counts in the table, summary and trend, and sorts by page and
   ).toEqual(["0", "0", "0", "2"]);
   const trend = within(screen.getByRole("region", { name: "Andel nyttige svar per måned" }));
   expect(
-    trend.getByRole("group", { name: /sep\. 2026: –.*okt\. 2026: Kunne ikke hente tall.*des\. 2026: 50\s%/ })
+    trend.getByRole("img", { name: /sep\. 2026: –.*okt\. 2026: Kunne ikke hente tall.*des\. 2026: 50\s%/ })
   ).toBeInTheDocument();
 });
 

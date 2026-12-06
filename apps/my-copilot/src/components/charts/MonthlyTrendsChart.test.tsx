@@ -3,7 +3,12 @@ import type { MonthlyTrend } from "@/lib/types";
 import MonthlyTrendsChart from "./MonthlyTrendsChart";
 
 vi.mock("react-chartjs-2", () => ({
-  Bar: ({ data }: { data: { labels: string[] } }) => <div>{data.labels.join(", ")}</div>,
+  Bar: ({ data, "aria-label": label }: { data: { labels: string[] }; "aria-label"?: string }) => (
+    <div>
+      {data.labels.join(", ")}
+      <canvas role="img" aria-label={label} />
+    </div>
+  ),
 }));
 
 const month: MonthlyTrend = {
@@ -32,11 +37,9 @@ describe("MonthlyTrendsChart", () => {
     render(<MonthlyTrendsChart data={[month, { ...month, month: "2026-10", unique_users: 120 }]} />);
 
     expect(screen.getAllByText("2026-09 *, 2026-10 *")).toHaveLength(2);
-    const descriptions = screen
-      .getAllByRole("group")
-      .map((chart) => document.getElementById(chart.getAttribute("aria-labelledby")!)!.textContent);
-    expect(descriptions[0]).toContain("2026-10 *: 120 brukere");
-    expect(descriptions[1]).toContain("2026-09 *: 200 kodeforslag");
+    const [users, activity] = screen.getAllByRole("img");
+    expect(users).toHaveAccessibleName(/2026-10 \*: 120 brukere/);
+    expect(activity).toHaveAccessibleName(/2026-09 \*: 200 kodeforslag/);
     expect(screen.getByText(/Måneder merket med \* mangler data/)).toBeInTheDocument();
     expect(screen.queryByText("Linjer lagt til")).not.toBeInTheDocument();
     expect(screen.queryByText("CLI-brukere")).not.toBeInTheDocument();

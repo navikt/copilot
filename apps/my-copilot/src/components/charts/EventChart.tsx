@@ -33,6 +33,7 @@ export function EventChart({
   stacked = false,
   max,
   annotations = [],
+  "aria-label": ariaLabel,
 }: {
   kind: "bar" | "line";
   /** Category keys the annotations refer to, in axis order. */
@@ -43,6 +44,7 @@ export function EventChart({
   stacked?: boolean;
   max?: number;
   annotations?: MonthAnnotation[];
+  "aria-label"?: string;
 }) {
   const [visibility, setVisibility] = useState(() => new Map<string, boolean>());
   const format = { usd: formatUSD, pct: formatPercent, count: formatNumber }[unit];
@@ -92,12 +94,14 @@ export function EventChart({
       <div className="relative min-h-0 flex-1" data-event-plot>
         {kind === "line" ? (
           <Line
+            aria-label={ariaLabel}
             data={{ labels, datasets }}
             options={{ ...options, spanGaps: false } as Parameters<typeof Line>[0]["options"]}
             plugins={[eventMarkers<"line">(keys, annotations)]}
           />
         ) : (
           <Bar
+            aria-label={ariaLabel}
             data={{ labels, datasets }}
             options={options as Parameters<typeof Bar>[0]["options"]}
             plugins={[eventMarkers<"bar">(keys, annotations)]}
