@@ -16,13 +16,21 @@
     grid-column: 1 / -1;
   }
 
-  .counters:has(> :first-child:nth-last-child(3)) {
+  .counters:has(> :first-child:nth-last-child(3), > :first-child:nth-last-child(4)) {
     display: flex;
   }
 
-  .counters:has(> :first-child:nth-last-child(3)) > * {
+  .counters:has(> :first-child:nth-last-child(3), > :first-child:nth-last-child(4)) > * {
     flex: 1 1 auto;
     padding-inline: var(--ax-space-4);
+  }
+
+  .counters:has(> :first-child:nth-last-child(4)) > * {
+    flex-basis: 0;
+  }
+
+  .counters:has(> :first-child:nth-last-child(4)) .label {
+    hyphens: auto;
   }
 
   .rich {

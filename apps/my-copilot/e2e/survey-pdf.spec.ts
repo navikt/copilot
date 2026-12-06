@@ -101,6 +101,13 @@ const COMPARE = {
   ],
 };
 
+const FOUR_ROUNDS = [
+  wave("q2-2025", "Utviklerundersøkelsen våren 2025", "2025-03-24", "2025-04-30", 95),
+  wave("q4-2025", "Utviklerundersøkelsen høsten 2025", "2025-10-13", "2025-10-27", 104),
+  ...COMPARE.surveys,
+];
+const FOUR_ROUND_IDS = FOUR_ROUNDS.map((round) => round.id).join(",");
+
 let mock: Server;
 let app: ChildProcess | undefined;
 let teamLoad: Promise<void> | undefined;
@@ -115,32 +122,14 @@ test.beforeAll(async () => {
       return json({ active: true, name: "E2E, Test", preferred_username: "e2e@nav.no", groups: [ADMINS] });
     if (req.url === "/api/v1/surveys/active") return json({ surveys: [] });
     if (req.url === "/api/v1/admin/surveys/q4-2026/results") return json(RESULTS);
-    if (req.url?.startsWith("/api/v1/admin/surveys/compare")) return json(COMPARE);
+    const { pathname: path, searchParams } = new URL(req.url!, "http://localhost");
+    if (path === "/api/v1/admin/surveys/compare") {
+      return json(searchParams.get("ids") === FOUR_ROUND_IDS ? { surveys: FOUR_ROUNDS, questions: [] } : COMPARE);
+    }
     // The compare page only accepts ids that the admin survey list knows (#3482).
-    if (req.url === "/api/v1/admin/surveys")
-      return json({
-        surveys: [
-          {
-            id: "q2-2026",
-            title: "Utviklerundersøkelsen våren 2026",
-            starts: "2026-03-24",
-            ends: "2026-04-30",
-            status: "stengt",
-            responses: 165,
-          },
-          {
-            id: "q4-2026",
-            title: "Utviklerundersøkelsen høsten 2026",
-            starts: "2026-10-13",
-            ends: "2026-10-27",
-            status: "stengt",
-            responses: 142,
-          },
-        ],
-      });
+    if (req.url === "/api/v1/admin/surveys") return json({ surveys: FOUR_ROUNDS });
     if (req.url === "/defs/q4-2026.json")
       return json(JSON.parse(readFileSync("../copilot-survey/surveys/q4-2026.json", "utf8")));
-    const { pathname: path, searchParams } = new URL(req.url!, "http://localhost");
     const reportMonth = searchParams.get("month") ?? new Date().toISOString().slice(0, 7);
     if (path === "/api/v1/admin/feedback")
       return json({ month: reportMonth, rows: [{ page: "/eksempel", item: "page", useful: 12, notUseful: 5 }] });
@@ -345,6 +334,23 @@ for (const width of [320, 375]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   });
 }
+
+test("four survey round counters share a row without overflow at 320px", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 812 });
+  await page.goto(`${BASE}/admin/undersokelser/sammenlign?ids=${FOUR_ROUND_IDS}`);
+
+  const strip = page.getByRole("region", { name: "Kort fortalt" });
+  const positions = await Promise.all(
+    FOUR_ROUNDS.map(async ({ title, responses }) => {
+      const card = strip.getByRole("region", { name: title, exact: true });
+      await expect(card.getByText(String(responses), { exact: true })).toBeVisible();
+      return (await card.boundingBox())!.y;
+    })
+  );
+
+  expect(new Set(positions).size).toBe(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
 
 test("budget stats stack on mobile and keep links and details accessible", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
