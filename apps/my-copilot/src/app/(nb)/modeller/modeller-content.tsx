@@ -763,6 +763,110 @@ function EffortSection() {
   );
 }
 
+function TeamGuidanceSection() {
+  return (
+    <VStack gap="space-16">
+      <BodyLong>
+        <strong>Kort fortalt:</strong> Velg modell etter oppgavetype og risiko i <code>nav-pilot</code>,{" "}
+        <code>opencode</code>, <code>Copilot CLI</code> og <code>VS Code</code>. En avgrenset oppgave, kort
+        sesjonshistorikk og uavhengig kodegjennomgang hindrer unødvendig tokenforbruk og falsk trygghet i
+        kodegjennomgangen.
+      </BodyLong>
+      <VStack gap="space-4">
+        <Heading size="xsmall" level="3">
+          Gjør dette
+        </Heading>
+        <ol className="list-decimal" style={{ paddingInlineStart: "var(--ax-space-20)" }}>
+          <li>
+            Start med <code>GPT-6.1 Sol</code> på <code>low</code> til daglig koding, og gi agenten eksakte filer og ett
+            mål om gangen.
+          </li>
+          <li>
+            Start ny sesjon mellom oppgaver, og hold kommandoutskrifter korte så historikken ikke sendes på nytt i hvert
+            kall.
+          </li>
+          <li>
+            Kjør kodegjennomgang i en egen, skrivbar arbeidskatalog med en annen modellfamilie enn den som skrev koden.
+          </li>
+          <li>
+            Bruk <code>Gemini 4 Carbon</code> der dere tidligere brukte <code>Gemini 4 Argon</code>. GitHub faser ut{" "}
+            <code>Gemini 4 Argon</code> 14. desember 2026, og <code>nav-pilot</code> bytter automatisk.
+          </li>
+        </ol>
+      </VStack>
+      <VStack gap="space-8">
+        <ReadMore header="Hvilken modell til hvilken jobb" size="small">
+          <VStack as="ul" gap="space-8" className="list-disc" style={{ paddingInlineStart: "var(--ax-space-20)" }}>
+            <li>
+              <strong>Daglig koding og avgrensede endringer.</strong> Bruk <code>GPT-6.1 Sol</code> på <code>low</code>{" "}
+              som standard i <code>@nav-pilot</code>, eller <code>GPT-6.2 Sol</code> på <code>low</code> når du velger
+              filene selv. <code>MAI Code 2</code> og <code>Gemini 4 Neon</code> kan brukes på smale oppgaver med
+              navngitte filer.
+            </li>
+            <li>
+              <strong>Kodegjennomgang og sikkerhet.</strong> Bruk en egen sesjon og en annen modellfamilie enn den som
+              skrev koden, for eksempel <code>GPT-6.2 Astra</code> eller <code>Gemini 4 Carbon</code>. For
+              tilgangskontroll, SQL-migreringer og håndtering av fortrolige data bør to ulike modeller lese endringen
+              uavhengig av hverandre.
+            </li>
+            <li>
+              <strong>Planlegging og arkitektur.</strong> Bruk <code>Gemini 4 Carbon</code> eller{" "}
+              <code>GPT-6.1 Sol</code> på <code>low</code> til å utforske alternativer og avklare åpne spørsmål før dere
+              skriver kode.
+            </li>
+            <li>
+              <strong>Raske verktøykall og oppslag.</strong> Bruk <code>GPT-6 Luna</code> i GitHub Copilot, eller{" "}
+              <code>Gemini 3.8 Flash</code> i én EU-region på Vertex.
+            </li>
+          </VStack>
+        </ReadMore>
+        <ReadMore header="Slik holder dere kostnaden nede" size="small">
+          <VStack as="ul" gap="space-8" className="list-disc" style={{ paddingInlineStart: "var(--ax-space-20)" }}>
+            <li>
+              <strong>Avgrens oppgaven før start.</strong> Oppgi eksakte filer og ett mål om gangen, så agenten slipper
+              å lete gjennom hele repoet.
+            </li>
+            <li>
+              <strong>Nullstill lange sesjoner.</strong> Verktøysvar og samtalehistorikk sendes på nytt i hvert kall.
+              Start ny sesjon mellom oppgaver, og hold kommandoutskrifter korte.
+            </li>
+            <li>
+              <strong>Bruk hurtigbuffer bevisst.</strong> Bufrede input-tokens prises lavere enn vanlige input-tokens
+              hos leverandørene. Hold starten av systemprompten fri for tidsstempler som endrer seg mellom kall.
+            </li>
+            <li>
+              <strong>Sett tak på tenking og lengde på Vertex.</strong> Leverandøren fakturerer tenketokens som
+              output-tokens, og svar som avbrytes av tidsavbrudd kan likevel bli fakturert. Sett{" "}
+              <code>thinkingLevel: LOW</code>, <code>includeThoughts: true</code> og <code>maxOutputTokens</code> til{" "}
+              <code>16 000</code> som standard, og øk til <code>MEDIUM</code> på krevende planleggingsoppgaver.
+            </li>
+          </VStack>
+        </ReadMore>
+        <ReadMore header="Kjente fallgruver" size="small">
+          <VStack as="ul" gap="space-8" className="list-disc" style={{ paddingInlineStart: "var(--ax-space-20)" }}>
+            <li>
+              <strong>Stille tidsavbrudd uten strømmet tenking.</strong> Uten eksplisitt tenkenivå kan Gemini-modeller
+              bruke lang tid på resonnering uten å sende data, slik at klienten bryter forbindelsen. Sett{" "}
+              <code>includeThoughts: true</code> og gi agentjobber minst 180 sekunders grense for inaktivitet.
+            </li>
+            <li>
+              <strong>Skrivebeskyttet modus hindrer testkontroll.</strong> En agent som gjør kodegjennomgang i ren
+              lesemodus kan ikke fjerne en sikkerhetssperre for å sjekke at testen feiler. Kjør grundig kodegjennomgang
+              i en isolert, skrivbar arbeidskatalog der agenten kan kjøre tester.
+            </li>
+            <li>
+              <strong>Modellutfasing og regionkrav.</strong> GitHub faser ut <code>Gemini 4 Argon</code> 14. desember
+              2026. <code>Gemini 4 Carbon</code> erstatter den, og <code>nav-pilot</code> bytter automatisk. På Vertex
+              er Gemini 4 bare tilgjengelig på flerregionen <code>eu</code>, og lagringsbøtter og logger må låses til EU
+              i eget prosjekt.
+            </li>
+          </VStack>
+        </ReadMore>
+      </VStack>
+    </VStack>
+  );
+}
+
 export function ModellerContent({
   summary,
   users,
@@ -774,6 +878,7 @@ export function ModellerContent({
   const toc: TocItem[] = [
     { id: "kort-fortalt", label: "Kort fortalt" },
     { id: "vare-valg", label: "Våre valg" },
+    { id: "veiledning-for-team", label: "Veiledning for team" },
     {
       id: "malinger",
       label: "Målinger",
@@ -829,6 +934,13 @@ export function ModellerContent({
                     <code>@nav-pilot</code> en annen agent som subagent, arver den modellen fra <code>@nav-pilot</code>.
                   </BodyLong>
                   <Choices users={users} />
+                </VStack>
+
+                <VStack gap="space-12">
+                  <Heading size="medium" level="2" id="veiledning-for-team" className={H2}>
+                    Veiledning for team
+                  </Heading>
+                  <TeamGuidanceSection />
                 </VStack>
 
                 <VStack gap="space-12">
