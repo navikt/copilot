@@ -72,6 +72,7 @@ func TestBudgetAuditRetention(t *testing.T) {
 	}{
 		{"daylight saving", time.Date(2027, 3, 28, 12, 0, 0, 0, oslo), time.Date(2025, 3, 28, 12, 0, 0, 0, oslo), time.Microsecond},
 		{"daylight saving gap", time.Date(2027, 3, 30, 2, 30, 0, 0, oslo), time.Date(2025, 3, 30, 3, 0, 0, 0, oslo), 15 * time.Minute},
+		{"daylight saving fold", time.Date(2027, 10, 26, 2, 30, 0, 0, oslo), time.Date(2025, 10, 26, 0, 30, 0, 0, time.UTC), 15 * time.Minute},
 		{"leap day", time.Date(2028, 2, 29, 12, 0, 0, 0, oslo), time.Date(2026, 2, 28, 12, 0, 0, 0, oslo), time.Microsecond},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

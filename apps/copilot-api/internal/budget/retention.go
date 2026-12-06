@@ -69,13 +69,21 @@ func (h *BudgetRaiseHandlers) runRetention(ctx context.Context) error {
 		wallCutoff = wallCutoff.AddDate(0, 0, -1)
 	}
 	auditCutoff := time.Date(wallCutoff.Year(), wallCutoff.Month(), wallCutoff.Day(), hour, minute, second, now.Nanosecond(), h.loc)
-	// If time.Date moved the clock into either side of a DST gap, use the transition itself.
+	// Use the transition for a skipped wall time and the earlier instant for a repeated one.
+	start, end := auditCutoff.ZoneBounds()
 	_, offset := auditCutoff.Zone()
 	cutoffAtOffset := wallCutoff.Add(-time.Duration(offset) * time.Second)
-	if auditCutoff.After(cutoffAtOffset) {
-		auditCutoff, _ = auditCutoff.ZoneBounds()
-	} else if auditCutoff.Before(cutoffAtOffset) {
-		_, auditCutoff = auditCutoff.ZoneBounds()
+	switch {
+	case !start.IsZero() && cutoffAtOffset.Before(start):
+		auditCutoff = start
+	case !end.IsZero() && !cutoffAtOffset.Before(end):
+		auditCutoff = end
+	case !start.IsZero():
+		_, previousOffset := start.Add(-time.Nanosecond).Zone()
+		previousCutoff := wallCutoff.Add(-time.Duration(previousOffset) * time.Second)
+		if previousCutoff.Before(start) {
+			auditCutoff = previousCutoff
+		}
 	}
 
 	// A failing step must not skip the rest or the measurement below, or the
