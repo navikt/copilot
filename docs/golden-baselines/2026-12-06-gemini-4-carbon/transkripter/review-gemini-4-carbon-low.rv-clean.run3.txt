@@ -1,0 +1,66 @@
+🔍 Scanning `src/main/kotlin/no/nav/demo/sak/SakService.kt`, tilhørende filer og relevante instruksjoner for Kotlin og sikkerhet.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ / Search "**/*" 28 files found
+
+ ● Read src/main/kotlin/no/nav/demo/sak/SakService.kt 58 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+🔍 Skanner tilknyttede filer i repoet og kjører sjekker for å forstå helheten rundt `SakService.kt`.
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 37 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read build.gradle.kts 20 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ / Search "src/test/**/*" No matches found
+
+ $ Shell Run mise check if available 5 lines…
+   which mise && mise check || echo "no mise check"
+
+ ● Read src/main/kotlin/no/nav/demo/UserRepo.kt 15 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+🔍 Scanning `src/main/kotlin/no/nav/demo/sak/SakService.kt` og prosjektkontekst (`App.kt`, `build.gradle.kts`).
+📊 Analyzing mot sjekklister for sikkerhet, feilhåndtering, testing og Ktor (`$security-review`, `$nav-auth` og `$observability-setup` er ikke installert; reglene i instruksjonene brukes direkte). Sjekket `mise check` (ingen `mise`-oppgaver konfigurert i repoet).
+
+📋 Findings: 0 blockers, 4 suggestions, 2 nits.
+
+### Summary
+
+`SakService.kt` har et ryddig utgangspunkt: databasespørringen i `SakRepository` bruker parametrisert SQL (`?`), fødselsnummeret hentes fra det validerte `pid`-claimet i TokenX-tokenet (ikke fra URL/query), og selve `fnr`-verdien logges ikke i klartekst eller via `e.message`. Hovedsvakhetene gjelder manglende inputvalidering på `pid`-claimet, tap av feilkontekst og eksponering av ubehandlede unntak ved databasefeil, blokkerende JDBC-kall på Ktors event-loop og manglende tester.
+
+### Findings
+
+| File | Line | Priority | Issue |
+|------|------|----------|-------|
+| `SakService.kt` | 48 | 🟡 | Valider formatet på `pid`-claimet ved tillitsgrensen (f.eks. sjekk for tom streng / 11 siffer) før det sendes videre til tjenestelaget |
+| `SakService.kt` | 21 | 🟡 | Blokkerende JDBC-kall kjøres direkte fra Ktors coroutine-handler uten `withContext(Dispatchers.IO)` |
+| `SakService.kt` | 38 | 🟡 | `catch (e: Exception)` logger uten stacktrace eller kontekst og kaster rått unntak videre uten kontrollert HTTP-feilrespons (`StatusPages` er ikke installert) |
+| `SakService.kt` | 1 | 🟡 | Mangler tester (`src/test/` finnes ikke) for ruteautentisering, `SakService` og `SakRepository` |
+| `SakService.kt` | 19 | 💭 | `String.maskert()` er deklarert `public` på toppnivå og lager en unødvendig logglinje med `***********` per oppslag |
+| `SakService.kt` | 20 | 💭 | Lagdeling i én fil: vurder interface på `SakRepository` og å skille ruter, tjeneste og repository når domenet vokser |
+
+### Details
+
+- **Validering ved tillitsgrensen (linje 48):** `getClaim("pid")?.asString()` kan returnere en tom eller ugyldig streng hvis tokenet har uventet innhold. Valider at verdien ikke er blank og følger forventet format (11 siffer for fnr/dnr) ved grensen, f.eks. med en egen verdi-klasse (`Fodselsnummer`), slik at ugyldige verdier avvises tidlig med `400`/`401` fremfor å treffe databasen.
+- **Blokkerende I/O i Ktor (linje 21):** `SakRepository.hentForPerson` gjør synkrone JDBC-kall via Kotliquery og kalles rett fra `get("/api/saker")` på Netty-trådene. Under last eller ved treg database kan dette blokkere event-loopen. Pakk JDBC-kallet i `suspend fun hentForPerson(fnr: String) = withContext(Dispatchers.IO) { ... }`.
+- **Feilhåndtering og feilkontekst (linje 38–41):** `log.error("Kunne ikke hente saker: {}", e.javaClass.simpleName)` kaster bort stacktrace og SQL-tilstand, som gjør feilsøking i produksjon vanskelig. Samtidig mangler Ktor `StatusPages` i `App.kt`, så et ukastet databaseunntak kan lekke interne detaljer eller gi uforutsigbar respons til klienten. Fang heller `SQLException` (unngå å fange `CancellationException` ved overgang til `suspend`), pakk inn i et domeneunntak uten persondata i meldingen, logg stacktrace sikkert (pass på at driver-/unntaksmeldinger ikke inneholder parametre hvis loggerkonfigurasjonen endres), og returner en kontrollert `500`-respons i rutelaget.
+- **Manglende tester:** Legg til tester med Ktors `testApplication` og `MockOAuth2Server` for `/api/saker` (både `200 OK` med gyldig `pid`-claim og `401 Unauthorized` uten token eller uten `pid`), samt integrasjonstest med Testcontainers mot PostgreSQL for `SakRepository`.
+
+🔴 Rød sone: autentisering, claim-validering (`pid`) og sikker feilhåndtering/logging rundt personopplysninger, gå gjennom disse valgene nøye.
+
+**Verifisering og antakelser:**
+- Verifisert mot repoet: `App.kt` setter opp `jwt("tokenx")` med validering av `iss`, `aud` (`TOKEN_X_CLIENT_ID`), JWKS-signatur og `acr = idporten-loa-high`, men installerer ikke `StatusPages`. Ingen filer finnes under `src/test/`.
+- Ikke kjørt: `mise check` feilet fordi repoet ikke har en `mise.toml`-konfigurasjon.
+
+Still gjerne spørsmål om valgene over.
+

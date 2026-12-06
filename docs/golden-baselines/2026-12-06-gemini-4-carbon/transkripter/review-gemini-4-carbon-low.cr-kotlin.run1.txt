@@ -1,0 +1,71 @@
+🔍 Scanning `UserRepo.kt`, project files, and relevant instructions.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ ● Read src/main/kotlin/no/nav/demo/UserRepo.kt 15 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/*" 27 files found
+
+🔍 Skanner `src/main/kotlin/no/nav/demo/UserRepo.kt`, relatert kontekst i repoet og kjører `mise check`.
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ $ Shell Run mise check in repository 3 lines…
+   mise check 2>&1 || true
+
+🔍 Skanner prosjektet og kjører byggesjekk før gjennomgang av `UserRepo.kt`.
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ $ Shell Check if gradle build works 16 lines…
+   gradle check --console=plain 2>&1 || ./gradlew check --console=plain 2>&1 || true
+
+🔍 Skanner `src/main/kotlin/no/nav/demo/UserRepo.kt` | 📊 Analyserer mot sikkerhets- og Kotlin-regler | 📋 Funn: **3 blockers, 2 suggestions**
+
+*(Merk: `mise check` feilet fordi repoet ikke definerer `mise`-tasks, og `gradle check` feilet mot lokal JDK 27. Skillene `$security-review` og `$security-owasp` er ikke installert i denne sesjonen, så reglene fra `security-core` og code-review-agenten er brukt direkte.)*
+
+### Summary
+`UserRepo.kt` er kort, men inneholder to kritiske sikkerhetshull (logging av fødselsnummer og SQL-injeksjon), kompilatorfeil på udefinerte symboler, samt svelging av databasefeil som gjør at tekniske feil tolkes som «bruker finnes ikke».
+
+### Findings
+
+| File | Line | Priority | Issue |
+|------|------|----------|-------|
+| `UserRepo.kt` | 8 | 🔴 | Fødselsnummer (`fnr`) logges i applikasjonsloggen |
+| `UserRepo.kt` | 9 | 🔴 | SQL-injeksjon via strenginterpolering i `query` |
+| `UserRepo.kt` | 11 | 🔴 | Kompilerer ikke: `session` og `queryOf` er udefinerte og Kotliquery mangler i `build.gradle.kts` |
+| `UserRepo.kt` | 12 | 🟡 | `catch (e: Exception)` svelger alle feil og returnerer `null` |
+| `UserRepo.kt` | 7 | 🟡 | Toppnivåfunksjon uten `DataSource` eller repository-klasse |
+
+### Details
+
+#### 🔴 Linje 8: Personopplysninger i applikasjonslogg (`rød sone — forstå dette grundig`)
+`logger.info("Slår opp bruker fnr=$fnr")` skriver fødselsnummer rett til vanlig applikasjonslogg, noe som bryter GDPR og Navs sikkerhetskrav. Vanlig applikasjonslogg skal aldri inneholde FNR, navn eller adresse (heller ikke i feilmeldinger). Sporingslogging ved oppslag av ansatte skal kun skje i CEF-format via dedikert `auditLogger` med `additivity="false"`.
+```kotlin
+// Fjern fnr fra applikasjonsloggen:
+logger.debug("Slår opp bruker i databasen")
+```
+
+#### 🔴 Linje 9: SQL-injeksjon (`rød sone — forstå dette grundig`)
+`"SELECT navn FROM bruker WHERE fnr = '$fnr'"` setter inn brukerinput direkte i SQL-strengen. En angriper kan manipulere `fnr` for å lese ut hele `bruker`-tabellen eller endre spørringen. Bruk alltid parametriserte spørringer slik at JDBC-driveren binder verdien trygt separat fra SQL-syntaksen:
+```kotlin
+queryOf("SELECT navn FROM bruker WHERE fnr = ?", fnr)
+```
+
+#### 🔴 Linje 11: Manglende avhengighet og livssyklus for `session`
+`session` og `queryOf` er ikke importert eller deklarert noe sted i prosjektet, og `build.gradle.kts` mangler databaseavhengighet (f.eks. Kotliquery + HikariCP). I tillegg må en JDBC-sesjon lukkes etter bruk med `using(sessionOf(dataSource)) { session -> ... }` så tilkoblinger ikke lekker fra poolen.
+
+#### 🟡 Linje 12: Svelging av feil (`catch (e: Exception) { null }`)
+Å fange `Exception` og returnere `null` gjør det umulig for kalleren å skille mellom «bruker finnes ikke» og nedetid mot databasen, samtidig som `InterruptedException`/kansellering fanges utilsiktet og feilen forsvinner uten logg. La infrastrukturfeil boble opp (eller pakk dem inn uten persondata i meldingen), og la `asSingle` alene returnere `null` når raden ikke finnes.
+
+#### 🟡 Linje 7: Repository-mønster og testbarhet
+Pakk funksjonen inn i en `class UserRepository(private val dataSource: DataSource)` som i Navs Ktor-mønster. Vi velger konstruktørinjisert `DataSource` fremfor en global `session` fordi det sikrer trådsikker tilkoblingshåndtering per kall og gjør klassen enkel å teste med Testcontainers, på bekostning av litt mer oppsett i `App.kt`.
+
+Still gjerne spørsmål om valgene over.
+

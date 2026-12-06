@@ -1,0 +1,86 @@
+🔍 Skanner `src/app/komponenter/StatusPanel.tsx` og relevante prosjektfiler.
+
+ MD Read .github/instructions/nextjs-aksel.instructions.md 92 lines read
+
+ MD Read .github/instructions/accessibility.instructions.md 121 lines read
+
+ / Search "**/*StatusPanel*" 1 file found
+
+ MD Read .github/instructions/performance.instructions.md 123 lines read
+
+ / Search "*" 27 files found
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+🔍 Scanning `src/app/komponenter/StatusPanel.tsx` og prosjektkonfigurasjon.
+
+ TX Read src/app/komponenter/StatusPanel.tsx 19 lines read
+
+ / Search "**/{package.json,mise.toml,.mise.toml,tsconfig.json}" No matches found
+
+🔍 Skanner `src/app/komponenter/StatusPanel.tsx` og sjekker verktøy og regler i repoet.
+
+ MD Read README.md 4 lines read
+
+ MD Read .github/agents/golden-code-review.agent.md 240 lines read
+
+ $ Shell Run mise check if available 3 lines…
+   mise check 2>&1 || true
+
+🔍 Skanner `src/app/komponenter/StatusPanel.tsx` og relevante prosjektfiler.
+📊 Analyserer tilgjengelighet (WCAG 2.1 AA), Next.js/React-grenser og Aksel-konvensjoner.
+📋 Funn: 4 blockers, 4 suggestions, 0 nits.
+
+*(Merk: `mise check` ble kjørt, men repoet har ingen definerte `mise`-oppgaver eller `package.json`. Skillen `aksel-builder` er ikke installert i miljøet, så gjennomgangen bruker `accessibility.instructions.md` og `nextjs-aksel.instructions.md` direkte.)*
+
+### Summary
+
+`StatusPanel.tsx` bruker navngitt import fra `@navikt/aksel-icons`, men bryter lovpålagte krav til universell utforming (WCAG 2.1 AA) på flere punkter og mangler `"use client"` for bruk av `useState` i Next.js App Router. De viktigste funnene gjelder tastaturnavigasjon, manglende tilgjengelig navn på ikonknapp, fjernet fokusindikator og ødelagt fokusrekkefølge.
+
+### Findings
+
+| File | Line | Priority | Issue |
+|------|------|----------|-------|
+| `src/app/komponenter/StatusPanel.tsx` | 1 | 🔴 | Mangler `"use client"` først i filen ved bruk av `useState` og event handlers |
+| `src/app/komponenter/StatusPanel.tsx` | 8 | 🔴 | `<div onClick>` uten tastaturstøtte/semantikk, pluss `outline: "none"` som fjerner fokusindikator |
+| `src/app/komponenter/StatusPanel.tsx` | 11 | 🔴 | `tabIndex={5}` (`tabIndex > 0`) bryter naturlig fokusrekkefølge, og status formidles med hardkodet farge |
+| `src/app/komponenter/StatusPanel.tsx` | 14 | 🔴 | Ikonknapp (`<button>` med `<TrashIcon />`) mangler tilgjengelig navn og `type="button"` |
+| `src/app/komponenter/StatusPanel.tsx` | 4 | 🟡 | Props (`status`, `onSlett`) mangler TypeScript-typer |
+| `src/app/komponenter/StatusPanel.tsx` | 5 | 🟡 | `apen`-tilstanden brukes ikke til å vise eller skjule detaljer (ubrukt state / uferdig logikk) |
+| `src/app/komponenter/StatusPanel.tsx` | 8 | 🟡 | Bruk Aksel-komponenter (`Button`, `ExpansionCard` / `ReadMore`, `Tag`) fremfor rå `<div>` og `<button>` |
+| `src/app/komponenter/StatusPanel.tsx` | 11 | 🟡 | Hardkodede farger (`"red"`, `"green"`) har utilstrekkelig kontrast og støtter ikke mørk modus |
+
+*(Merk om linje 7: `className="p-4 mx-8"` med native Tailwind-spacing er tillatt etter `nextjs-aksel.instructions.md`, med mindre prosjektet har egne restriksjoner mot det.)*
+
+### Details
+
+#### 1. Mangler `"use client"` (Linje 1 — 🔴)
+I Next.js App Router er komponenter Server Components som standard. Bruk av `useState` og `onClick` uten `"use client"` øverst i filen gir byggetids- eller kjøretidsfeil når komponenten importeres fra en Server Component.
+```tsx
+"use client";
+
+import { useState } from "react";
+```
+
+#### 2. `<div onClick>` og `outline: "none"` (Linje 8 — 🔴)
+En `<div>` kan ikke fokuseres med `Tab` eller aktiveres med `Enter`/`Space`, og skjermlesere annonserer den ikke som interaktiv (WCAG 2.1.1, 4.1.2). I tillegg fjerner `style={{ outline: "none" }}` synlig fokusindikator (WCAG 2.4.7). Dersom målet er å vise og skjule detaljer, bruk Aksels `ReadMore` eller en `<Button>` med `aria-expanded={apen}` (og bruk funksjonell oppdatering `setApen((prev) => !prev)`).
+```tsx
+<ReadMore header="Vis detaljer">
+  {/* Detaljinnhold her */}
+</ReadMore>
+```
+
+#### 3. `tabIndex={5}` på `<span>` (Linje 11 — 🔴)
+`tabIndex > 0` tvinger elementet først i Tab-rekkefølgen på hele siden før alle vanlige knapper og lenker (WCAG 2.4.3). Ikke-interaktive tekstfelt skal heller ikke ligge i Tab-rekkefølgen. Fjern `tabIndex` helt, og bruk Aksels `<Tag>` (for eksempel `variant={status === "feil" ? "error" : "success"}`) slik at kontrast og temastøtte ivaretas.
+
+#### 4. Ikonknapp uten tilgjengelig navn og `type` (Linje 14–16 — 🔴)
+Skjermlesere leser kun «knapp» uten å fortelle hva knappen gjør (WCAG 4.1.2). En `<button>` uten `type="button"` oppfører seg dessuten som `type="submit"` inne i et `<form>` og kan trigge utilsiktet innsending. Bruk Aksels `<Button>` og gi ikonet en beskrivende `title`:
+```tsx
+<Button
+  type="button"
+  variant="tertiary"
+  onClick={onSlett}
+  icon={<TrashIcon title="Slett status" />}
+/>
+```
+
