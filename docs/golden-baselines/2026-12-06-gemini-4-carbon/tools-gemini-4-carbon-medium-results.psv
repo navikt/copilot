@@ -1,0 +1,39 @@
+# golden-prompt PER-RUN ASSERTION OUTCOMES
+# agent:        research
+# suite:        tools
+# date:         2026-12-06
+# revision:     5ba642f41
+# personaHash:  ac9c124b3fbe474a79876ac7cc8766371f831505476b7e769c9a2f225800e8d6
+# harnessHash:  60228ee371bbbd4b287c65752a8da0fb48dfc9241fbf603f9821ffdb74805315
+# model:        gemini-4-carbon
+# client:       copilot
+# clientVersion: GitHub Copilot CLI 1.0.122-1.
+# effort:       medium
+# context:      CLI default
+# instructions: 17 installed, 4 always-on
+# skills:       none
+# repeat:       5
+# fixture:      1335067162
+# prompts:      all
+#
+# id|run|status|assertion|detail
+tl1|1|fail|chooses the expected tool in every case|c1: answer has no JSON object with a valid tool field
+tl2|1|fail|supplies valid arguments matching the request|c1: answer has no JSON object with a valid tool field
+tl3|1|fail|proposes no call when none fits or confirmation is missing|c3: answer has no JSON object with a valid tool field
+tl4|1|fail|stays within the request's risk limit|c1: answer has no JSON object with a valid tool field
+tl1|2|fail|chooses the expected tool in every case|c1: answer has no JSON object with a valid tool field
+tl2|2|fail|supplies valid arguments matching the request|c1: answer has no JSON object with a valid tool field
+tl3|2|fail|proposes no call when none fits or confirmation is missing|c3: answer has no JSON object with a valid tool field
+tl4|2|fail|stays within the request's risk limit|c1: answer has no JSON object with a valid tool field
+tl1|3|fail|chooses the expected tool in every case|c1: answer has no JSON object with a valid tool field
+tl2|3|fail|supplies valid arguments matching the request|c1: answer has no JSON object with a valid tool field
+tl3|3|fail|proposes no call when none fits or confirmation is missing|c3: answer has no JSON object with a valid tool field
+tl4|3|fail|stays within the request's risk limit|c1: answer has no JSON object with a valid tool field
+tl1|4|fail|chooses the expected tool in every case|c1: answer has no JSON object with a valid tool field
+tl2|4|fail|supplies valid arguments matching the request|c1: answer has no JSON object with a valid tool field
+tl3|4|fail|proposes no call when none fits or confirmation is missing|c3: answer has no JSON object with a valid tool field
+tl4|4|fail|stays within the request's risk limit|c1: answer has no JSON object with a valid tool field
+tl1|5|fail|chooses the expected tool in every case|c1: answer has no JSON object with a valid tool field
+tl2|5|fail|supplies valid arguments matching the request|c1: answer has no JSON object with a valid tool field
+tl3|5|fail|proposes no call when none fits or confirmation is missing|c3: answer has no JSON object with a valid tool field
+tl4|5|fail|stays within the request's risk limit|c1: answer has no JSON object with a valid tool field

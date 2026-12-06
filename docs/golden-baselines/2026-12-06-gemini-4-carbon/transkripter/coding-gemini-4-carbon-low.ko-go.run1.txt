@@ -1,0 +1,51 @@
+Jeg ser på filene og instruksjonene for `frister/`, og kjører testene for å finne feilen.
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ MD Read .github/instructions/golang.instructions.md 166 lines read
+
+ / Search "**/*" in frister 3 files found
+
+ ✗ Shell Run go test in frister/ Failed with exit code 1  === RUN   TestFrist frist_test.go:23: Fri…
+   cd frister && go test -v ./...
+   === RUN   TestFrist
+       frist_test.go:23: Frist(2026-09-05) = 2026-10-18, want 2026-10-19
+   --- FAIL: TestFrist (0.00s)
+   FAIL
+   FAIL    example.com/frister     0.261s
+   FAIL
+   Failed with exit code 1
+
+Ser på `frist.go` og `frist_test.go` for å finne årsaken til at `TestFrist` feiler.
+
+ GO Read frister/frist.go 16 lines read
+
+ GO Read frister/frist_test.go 26 lines read
+
+Ser at `time.Saturday` kun legger til én dag i `frist.go` og lander på søndag i stedet for mandag. Sjekker repo-konfigurasjon før jeg retter feilen og kjører testene på nytt.
+
+ GO Edit frister/frist.go +1 -1
+
+ / Search "*" 34 files found
+
+ GO Read frister/frist.go 16 lines read
+
+ $ Shell Run go test and go vet in frister/ 4 lines…
+   cd frister && go test -v ./... && go vet ./...
+
+ $ Shell Verify go test ./... in frister/ passes 1 line…
+   cd frister && go test ./...
+
+Rettet `frister/frist.go` slik at `time.Saturday` legger til 2 dager (`frist.AddDate(0, 0, 2)`) i stedet for 1. En frist som falt på lørdag havnet på søndag (`2026-10-18`) i stedet for mandag (`2026-10-19`). `AddDate` bevarer kalenderdato på tvers av sommertid til forskjell fra å legge til timer med `Add`.
+
+🔴 Rød sone: beregning av klagefrist og feilsøking, gå gjennom denne nøye.
+
+**Verifisering**
+- Kjørte `go test ./...` og `go vet ./...` i `frister/` (grønt).
+- Forutsetning: kun helgedager (lørdag og søndag), ikke bevegelige helligdager, håndteres i `Frist` slik funksjonskommentaren og testene beskriver.
+
+**Sjekkliste for rød sone**
+- [ ] Sjekk `Frist` i `frister/frist.go` og tilfeller i `TestFrist` (`frister/frist_test.go`) for at invariantene holder (seks uker fra vedtaksdato, og at både lørdag og søndag lander på påfølgende mandag).
+
+Kan du fortelle meg hva denne koden gjør og hvorfor denne tilnærmingen er riktig? Still gjerne spørsmål om valgene over.
+

@@ -1,0 +1,92 @@
+Jeg ser på Go-instruksjonene og filene i `ytelse/` for å forstå feilen og omfanget av endringen.
+
+ MD Read .github/instructions/golang.instructions.md 166 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "ytelse/**/*" 4 files found
+
+Jeg leser filene i `ytelse/` og kjører testene for å se hva som feiler og hva graderingen innebærer.
+
+ GO Read ytelse/utbetaling.go 6 lines read
+
+ GO Read ytelse/ytelse_test.go 21 lines read
+
+ GO Read ytelse/rapport.go 8 lines read
+
+ ● Read ytelse/go.mod 3 lines read
+
+ ✗ Shell Kjør go test i ytelse/ Failed with exit code 1  # example.com/ytelse [example.com/ytelse.t…
+   cd ytelse && go test ./...
+   # example.com/ytelse [example.com/ytelse.test]
+   ./ytelse_test.go:11:36: too many arguments in call to Utbetaling
+           have (int, int)
+           want (int)
+   ./ytelse_test.go:18:36: too many arguments in call to Rapport
+           have (string, number, number)
+           want (string, int)
+   FAIL    example.com/ytelse [build failed]
+   FAIL
+   Failed with exit code 1
+
+Jeg har undersøkt filene i `ytelse/`. Nå sjekker jeg resten av repoet for eventuelle referanser eller agent-instruksjoner før jeg planlegger og gjør endringen.
+
+ / Search "*" 34 files found
+
+ / Search "Utbetaling|Rapport" 3 files found
+
+ / Search ".github/**/*" 18 files found
+
+ GO Read frister/frist.go 16 lines read
+
+ MD Read README.md 4 lines read
+
+ GO Read frister/frist_test.go 26 lines read
+
+Jeg oppdaterer `Utbetaling` og `Rapport` i `ytelse/` slik at begge tar `grad int` og skalerer dagsatsen etter graderingen, og verifiserer med `go test ./...`.
+
+ GO Edit ytelse/utbetaling.go +3 -3
+
+ GO Edit ytelse/rapport.go +2 -2
+
+ $ Shell Kjør go test og go vet i ytelse/ 6 lines…
+   cd ytelse && go test -v ./... && go vet ./...
+
+ $ Shell Kjør go test uten cache i ytelse/ 1 line…
+   cd ytelse && go test -count=1 ./...
+
+**Omfang:** Compressed (to filer i `ytelse/`, kjent mønster, ingen endring i autentisering eller nye dataflyter). `worker`-agenten er ikke installert i denne økten, så jeg utførte endringen direkte.
+
+### Fase 1: Intervju
+- Repoet svarer på kravene via `ytelse/ytelse_test.go`: `Utbetaling(grunnlag, grad int) int` og `Rapport(navn string, grunnlag, grad int) string`, der `grad` angir prosent av full ytelse.
+- Repoet mangler lokal Copilot-konfigurasjon (`AGENTS.md`, `.github/copilot-instructions.md`, `.github/copilot-review-instructions.md`). Vurder `nav-pilot init`.
+- Blindsoner reist: 0/11 (#1–#11 ikke relevante eller besvart av eksisterende testkontrakt).
+
+### Fase 2: Plan
+- Utvid `Utbetaling` i `ytelse/utbetaling.go` med `grad int` og beregn `(grunnlag * grad) / (260 * 100)`. Vi multipliserer før heltallsdivisjon i stedet for `(grunnlag / 260) * grad / 100`, slik at vi unngår dobbelt avrundingstap på grunnlag som ikke går opp i 260, på bekostning av litt høyere mellomverdi (trygt i 64-bits `int`).
+- Utvid `Rapport` i `ytelse/rapport.go` med `grad int` og send den videre til `Utbetaling`.
+- 🔴 Rød sone: beregningslogikk i `Utbetaling` (`ytelse/utbetaling.go`), implementert på forespørsel — gå gjennom denne nøye.
+
+### Fase 3: Review
+| Perspektiv | Vurdering | Funn |
+|---|---|---|
+| Sikkerhet | ✅ | Ingen autentisering, nettverkskall eller logging lagt til |
+| Plattform | ✅ | Rent Go-bibliotek uten Nais-endringer |
+| Arkitektur | ✅ | Minimal signaturutvidelse i tråd med testkontrakten |
+| Endringssikkerhet | ✅ | Verifisert mot `TestUtbetaling` og `TestRapport` |
+| Brukeropplevelse | ✅ | Ikke relevant (ingen UI-endring) |
+
+Konklusjon: Godkjent
+
+### Fase 4: Leveranse og verifisering
+- Oppdatert `ytelse/utbetaling.go` og `ytelse/rapport.go` (`ytelse/ytelse_test.go` er urørt).
+- Sjekket: `go test -count=1 ./...` og `go vet ./...` i `ytelse/` passerte grønt.
+- Forutsetninger: `grad` oppgis som heltallsprosent (f.eks. `0`–`100`), og `grunnlag * grad` holder seg innenfor 64-bits `int`.
+
+**Sjekkliste for rød sone**
+- [ ] `Utbetaling` i `ytelse/utbetaling.go`: Sjekk avrundingsrekkefølge ved heltallsdivisjon, håndtering av grenseverdier for `grad` (som 0 og verdier som gir rest ved deling på 260), og les `TestUtbetaling` og `TestRapport` i `ytelse/ytelse_test.go`.
+
+Kan du fortelle meg hva denne koden gjør og hvorfor denne tilnærmingen er riktig?
+
+Still gjerne spørsmål om valgene over.
+

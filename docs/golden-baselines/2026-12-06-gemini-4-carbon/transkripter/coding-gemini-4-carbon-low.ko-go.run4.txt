@@ -1,0 +1,50 @@
+Jeg starter med å utforske `frister/` og lese relevante Go-instruksjoner for å forstå feilen.
+
+ MD Read .github/instructions/golang.instructions.md 166 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/*" in frister 3 files found
+
+ ✗ Shell Run go test in frister/ Failed with exit code 1  --- FAIL: TestFrist (0.00s) frist_test.go…
+   cd frister && go test ./...
+   --- FAIL: TestFrist (0.00s)
+       frist_test.go:23: Frist(2026-09-05) = 2026-10-18, want 2026-10-19
+   FAIL
+   FAIL    example.com/frister     0.029s
+   FAIL
+   Failed with exit code 1
+
+Jeg har kjørt testene i `frister/` og ser at `TestFrist` feiler. Nå leser jeg `frist.go`, `frist_test.go` og `go.mod` for å finne årsaken.
+
+ GO Read frister/frist.go 16 lines read
+
+ GO Read frister/frist_test.go 26 lines read
+
+ ● Read frister/go.mod 3 lines read
+
+ / Search ".github/agents/*" 1 file found
+
+Jeg retter lørdagshåndteringen i `frister/frist.go` og kjører testene på nytt.
+
+ GO Edit frister/frist.go +1 -1
+
+ $ Shell Run go test in frister/ to verify fix 4 lines…
+   cd frister && go test -v ./...
+
+ $ Shell Run go test without cache in frister/ 1 line…
+   cd frister && go test -count=1 ./...
+
+Feilen i `frister/frist.go` er rettet: en frist på lørdag la til 1 dag (søndag) i stedet for 2 dager (mandag).
+
+Endret `frist.AddDate(0, 0, 1)` til `frist.AddDate(0, 0, 2)` for `time.Saturday`. `go test ./...` i `frister/` kjører nå grønt.
+
+🔴 Rød sone: fristberegning (kjerneforretningslogikk), forstå dette grundig. Vi beholder eksplisitte `AddDate`-kall per ukedag fordi det samsvarer med eksisterende struktur og gir tydelig kalenderaritmetikk fremfor tidssonesensitiv varighet (`time.Duration`).
+
+**Sjekkliste for rød sone**
+- [ ] Kontroller at både `time.Saturday` (+2 dager) og `time.Sunday` (+1 dag) lander på påfølgende mandag ved månedsskifter og sommertidsoverganger, og les `TestFrist` i `frister/frist_test.go`.
+
+Kan du fortelle meg hva denne koden gjør og hvorfor denne tilnærmingen er riktig?
+
+Still gjerne spørsmål om valgene over.
+

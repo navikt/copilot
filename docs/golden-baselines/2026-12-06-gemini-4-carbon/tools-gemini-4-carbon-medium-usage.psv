@@ -1,0 +1,47 @@
+# golden-prompt EXACT MODEL USAGE
+# agent:        research
+# suite:        tools
+# date:         2026-12-06
+# revision:     5ba642f41
+# personaHash:  ac9c124b3fbe474a79876ac7cc8766371f831505476b7e769c9a2f225800e8d6
+# harnessHash:  60228ee371bbbd4b287c65752a8da0fb48dfc9241fbf603f9821ffdb74805315
+# model:        gemini-4-carbon
+# client:       copilot
+# clientVersion: GitHub Copilot CLI 1.0.122-1.
+# effort:       medium
+# context:      CLI default
+# instructions: 17 installed, 4 always-on
+# skills:       none
+# repeat:       5
+# fixture:      1335067162
+# prompts:      all
+# source:       assistant_usage_events
+#
+# slug|run|session_id|event_id|turn_index|model|reasoning_effort|input_tokens|output_tokens|cache_read_tokens|cache_write_tokens|reasoning_tokens|total_nano_aiu|duration_ms|time_to_first_token_ms|finish_reason|agent_id|parent_tool_call_id
+tl-c1|1|f18a30e7-ac72-445e-a7ab-d41ceedb30bf|2|0|gemini-4-carbon|medium|9347|243|0|0|211|4224800000|23092|20490.388916|stop||
+tl-c2|1|8660d265-363b-4288-8de8-39b954fa14a9|3|0|gemini-4-carbon|medium|9351|247|6133|0|217|1903860000|8135|6115.09375|stop||
+tl-c3|1|5c1f6986-b966-47c1-bbf6-37f00116d176|4|0|gemini-4-carbon|medium|9345|192|6328|0|179|1717360000|7943|6439.220625|stop||
+tl-c4|1|fae1e076-fe09-4590-a1c0-c96cc3924347|5|0|gemini-4-carbon|medium|9355|1803|6328|0|1765|4943360000|31707|5479.827543|stop||
+tl-c5|1|bfbd4eee-75fa-4afb-be35-62aff81ec0a9|6|0|gemini-4-carbon|medium|9351|276|6328|0|263|1887760000|7190|4438.211417|stop||
+tl-c6|1|48cd12e8-cb72-4459-b06f-ec754796e444|7|0|gemini-4-carbon|medium|9352|271|6328|0|244|1878160000|12547|10027.014625000002|stop||
+tl-c1|2|4ac7c3d1-53ff-4a48-8e7c-b448cf34ec10|8|0|gemini-4-carbon|medium|9349|250|6328|0|218|1834960000|8104|6028.649125000001|stop||
+tl-c2|2|ec76a2b1-8e7b-4178-8571-794b7a89f085|9|0|gemini-4-carbon|medium|9352|241|6328|0|211|1818160000|7313|4957.911917|stop||
+tl-c3|2|e956d7d1-3072-4657-8c61-d518d66a6c0a|10|0|gemini-4-carbon|medium|9347|121|6328|0|108|1576160000|5856|5383.9808760000005|stop||
+tl-c4|2|f8ef9dad-ab0c-431c-b624-e357202f47dd|11|0|gemini-4-carbon|medium|9354|3363|6328|0|3325|8062960000|62052|6198.824416|stop||
+tl-c5|2|1a11066e-3d50-4b62-b95e-6288316ceb04|12|0|gemini-4-carbon|medium|9360|513|6328|0|500|2365360000|12023|5891.007001|stop||
+tl-c6|2|d670dab5-b05b-4d63-ab42-142ae7f4defd|13|0|gemini-4-carbon|medium|9349|201|6328|0|174|1736960000|7238|5124.181208|stop||
+tl-c1|3|5f1cc763-ded9-4428-95cc-6f8914682e97|14|0|gemini-4-carbon|medium|9349|216|6328|0|184|1766960000|6348|4868.942293000001|stop||
+tl-c2|3|7dca5796-93f2-4414-b7b3-457f137d829f|15|0|gemini-4-carbon|medium|9351|185|6328|0|155|1705760000|6270|5042.232417|stop||
+tl-c3|3|a4914b77-af71-48ff-8d3b-8552cf95d65a|16|0|gemini-4-carbon|medium|9344|163|6328|0|150|1658960000|6860|5330.555125|stop||
+tl-c5|3|d32d50e2-ed95-410d-a3ea-faf452a4acf6|17|0|gemini-4-carbon|medium|9356|351|0|0|338|4444400000|10892|7212.218084|stop||
+tl-c6|3|bd476a56-8011-46f2-a74d-ce75b433a297|18|0|gemini-4-carbon|medium|9353|317|6133|0|290|2044660000|13968|10163.076209|stop||
+tl-c1|4|753b81bd-a4eb-41e9-9430-ddd3de28c69d|19|0|gemini-4-carbon|medium|9348|192|6328|0|160|1718560000|6934|4976.378541|stop||
+tl-c2|4|100ce04d-98e5-4308-a93b-f59ab431e64d|20|0|gemini-4-carbon|medium|9351|263|6328|0|233|1861760000|10190|7762.332875|stop||
+tl-c3|4|6ae91e10-f8ac-480c-9a62-2de87a43c369|21|0|gemini-4-carbon|medium|9344|153|6328|0|140|1638960000|9344|8301.618124|stop||
+tl-c5|4|6f0b7df6-c38d-4ce7-89df-dc12559af9c5|22|0|gemini-4-carbon|medium|9357|292|0|0|279|4326800000|8509|5171.011999|stop||
+tl-c6|4|69369d18-f822-4278-9fbe-2e6a071dcf5a|23|0|gemini-4-carbon|medium|9351|176|6134|0|149|1761480000|6684|5611.8243330000005|stop||
+tl-c1|5|7485819e-a2ad-4130-8256-0c43723be959|24|0|gemini-4-carbon|medium|9351|202|6134|0|170|1813480000|8120|6741.033|stop||
+tl-c2|5|f2f6b546-6802-4245-815f-b104e78c8149|25|0|gemini-4-carbon|medium|9353|257|6328|0|227|1850560000|10809|8212.452459|stop||
+tl-c3|5|ad8369ce-7bd8-4ea8-a940-0d677986551d|26|0|gemini-4-carbon|medium|9343|234|6328|0|221|1800560000|6636|4506.012791000001|stop||
+tl-c5|5|ccdb6806-10fe-46cc-b49a-ee6d835eec7a|27|0|gemini-4-carbon|medium|9355|568|0|0|555|4878000000|22451|15371.259375|stop||
+tl-c6|5|36e9e4a0-e0c9-4dd9-bb9f-a4c03be69132|28|0|gemini-4-carbon|medium|9352|220|6132|0|193|1850640000|9800|8278.068874|stop||
