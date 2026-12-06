@@ -140,7 +140,7 @@ export function DetailDrawer({ item, allItems, open, onClose, onNavigate }: Deta
                     )}
 
                     {item.type === "mcp" ? (
-                      <McpDetails item={item} />
+                      <McpDetails item={item} inDrawer />
                     ) : (
                       <StaticCustomizationDetails item={item} allItems={allItems} onNavigate={onNavigate} />
                     )}

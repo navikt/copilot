@@ -7,4 +7,9 @@ export default defineConfig({
   timeout: 60_000,
   reporter: process.env.CI ? [["list"], ["github"]] : "list",
   use: { ...devices["Desktop Chrome"], trace: "retain-on-failure" },
+  webServer: {
+    command: "node .e2e/a/server.js",
+    env: { HOSTNAME: "127.0.0.1", PORT: "3995" },
+    url: "http://127.0.0.1:3995/verktoy",
+  },
 });

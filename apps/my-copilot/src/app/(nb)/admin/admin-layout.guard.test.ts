@@ -2,6 +2,21 @@ import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { countActiveFilters, removeFilterValue } from "@/lib/admin-helpers";
+
+describe("responsive filters", () => {
+  it("counts the selected values, excluding empty single filters", () => {
+    expect(countActiveFilters([], null, "")).toBe(0);
+    expect(countActiveFilters(["agent", "mcp"], "frontend", "aksel")).toBe(4);
+  });
+
+  it("removes only the selected chip without mutating other values", () => {
+    const filters = ["agent", "skill", "mcp"];
+    expect(removeFilterValue(filters, "skill")).toEqual(["agent", "mcp"]);
+    expect(removeFilterValue(filters, "prompt")).toEqual(filters);
+    expect(filters).toEqual(["agent", "skill", "mcp"]);
+  });
+});
 
 const insightPageExceptions = new Map([["kostnad/rapport/page.tsx", "utskriftsside"]]);
 
