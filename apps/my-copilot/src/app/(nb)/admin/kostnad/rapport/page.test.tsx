@@ -4,6 +4,7 @@ import { buildRapport } from "@/lib/rapport";
 import { loadRapport } from "@/lib/rapport-load";
 import RapportPage from "./page";
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
 vi.mock("@/lib/auth", () => ({ requireAdmin: vi.fn(), getUserToken: vi.fn().mockResolvedValue("test-token") }));
 vi.mock("@/lib/rapport-load", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/rapport-load")>()),

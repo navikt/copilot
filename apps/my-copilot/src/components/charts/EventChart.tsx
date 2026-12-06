@@ -1,20 +1,12 @@
 "use client";
 
+import { Button, HStack } from "@navikt/ds-react";
+import { useState } from "react";
 import { Bar, Line } from "react-chartjs-2";
-import type { Plugin } from "chart.js";
-import { commonLineOptions, seriesColor } from "@/lib/chart-utils";
+import { axSeries, commonLineOptions, seriesColor } from "@/lib/chart-utils";
 import { formatNumber, formatPercent, formatUSD } from "@/lib/format";
 import type { MonthAnnotation } from "@/lib/trends";
 import { eventMarkers, withEvents } from "./chart-events";
-
-const responsiveLegend: Plugin<"bar" | "line"> = {
-  id: "responsiveAdminLegend",
-  beforeLayout(chart) {
-    if (!chart.legend) return;
-    const position = getComputedStyle(chart.canvas).getPropertyValue("--admin-chart-legend-position").trim();
-    chart.legend.position = position === "bottom" ? "bottom" : commonLineOptions.plugins.legend.position;
-  },
-};
 
 export interface EventSeries {
   label: string;
@@ -52,6 +44,7 @@ export function EventChart({
   max?: number;
   annotations?: MonthAnnotation[];
 }) {
+  const [visibility, setVisibility] = useState(() => new Map<string, boolean>());
   const format = { usd: formatUSD, pct: formatPercent, count: formatNumber }[unit];
   const datasets = series.map((s) => ({
     label: s.label,
@@ -61,7 +54,7 @@ export function EventChart({
     borderWidth: kind === "bar" ? 0 : 2,
     pointRadius: kind === "line" ? 3 : 0,
     ...(s.dashed ? { borderDash: [6, 4] } : {}),
-    hidden: s.hidden,
+    hidden: !(visibility.get(s.label) ?? !s.hidden),
   }));
   const base = {
     ...commonLineOptions,
@@ -92,21 +85,48 @@ export function EventChart({
       },
     },
   };
-  const options = withEvents(base, keys, annotations);
-  if (kind === "line") {
-    return (
-      <Line
-        data={{ labels, datasets }}
-        options={{ ...options, spanGaps: false } as Parameters<typeof Line>[0]["options"]}
-        plugins={[eventMarkers<"line">(keys, annotations), responsiveLegend]}
-      />
-    );
-  }
+  const events = withEvents(base, keys, annotations);
+  const options = { ...events, plugins: { ...events.plugins, legend: { display: false } } };
   return (
-    <Bar
-      data={{ labels, datasets }}
-      options={options as Parameters<typeof Bar>[0]["options"]}
-      plugins={[eventMarkers<"bar">(keys, annotations), responsiveLegend]}
-    />
+    <div className="flex h-full min-w-0 flex-col">
+      <div className="relative min-h-0 flex-1" data-event-plot>
+        {kind === "line" ? (
+          <Line
+            data={{ labels, datasets }}
+            options={{ ...options, spanGaps: false } as Parameters<typeof Line>[0]["options"]}
+            plugins={[eventMarkers<"line">(keys, annotations)]}
+          />
+        ) : (
+          <Bar
+            data={{ labels, datasets }}
+            options={options as Parameters<typeof Bar>[0]["options"]}
+            plugins={[eventMarkers<"bar">(keys, annotations)]}
+          />
+        )}
+      </div>
+      <HStack justify="center" wrap>
+        {datasets.map(({ label, hidden }, index) => (
+          <Button
+            key={label}
+            type="button"
+            size="xsmall"
+            variant="tertiary"
+            data-color="neutral"
+            className="min-h-[44px] min-w-[44px] max-w-full whitespace-normal"
+            aria-pressed={!hidden}
+            icon={
+              <span
+                aria-hidden
+                className="size-2 rounded-full"
+                style={{ backgroundColor: `var(--ax-${axSeries[series[index].color % axSeries.length]})` }}
+              />
+            }
+            onClick={() => setVisibility((current) => new Map(current).set(label, hidden))}
+          >
+            <span className={hidden ? "line-through" : undefined}>{label}</span>
+          </Button>
+        ))}
+      </HStack>
+    </div>
   );
 }

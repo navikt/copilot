@@ -45,7 +45,7 @@ export function ChartFigure({
           className={height ? "relative" : chartBoxClass}
           style={height ? { height } : undefined}
           data-chart-frame={height === undefined ? "" : undefined}
-          role="img"
+          role="group"
           aria-labelledby={id}
         >
           {chart}

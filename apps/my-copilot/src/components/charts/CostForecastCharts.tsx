@@ -321,7 +321,7 @@ function DayTable({ data }: { data: CostForecast }) {
       </BodyShort>
       <ScrollRegion label="Fakturert og prognose per dag" className="max-h-96 overflow-y-auto">
         <Table size="small">
-          <TableHeader className="sticky top-0 bg-(--ax-bg-default)">
+          <TableHeader className="sticky top-0 z-2 bg-(--ax-bg-default)">
             <TableRow>
               <TableHeaderCell scope="col">Dag</TableHeaderCell>
               <TableHeaderCell scope="col" align="right">

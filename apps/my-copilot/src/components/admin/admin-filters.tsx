@@ -1,6 +1,7 @@
 "use client";
 
 import { Button, Chips, Modal, VStack } from "@navikt/ds-react";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import styles from "./admin-responsive.module.css";
 
@@ -17,6 +18,7 @@ export function AdminFilters({
   submit?: boolean;
   mobileOnly?: boolean;
 }) {
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
 
@@ -43,11 +45,9 @@ export function AdminFilters({
               <Chips.Removable
                 key={chip.id}
                 onDelete={() => {
-                  if ("href" in chip) window.location.assign(chip.href);
-                  else {
-                    chip.onRemove();
-                    trigger.current?.focus();
-                  }
+                  if ("href" in chip) router.replace(chip.href, { scroll: false });
+                  else chip.onRemove();
+                  trigger.current?.focus();
                 }}
               >
                 {chip.label}

@@ -33,7 +33,7 @@ describe("HighConsumersView", () => {
     const merged = screen.getByText("5 %", { selector: "td" });
     expect(merged.getAttribute("colspan")).toBe("6");
     expect(screen.getByText("800 USD (endret)")).toBeInTheDocument();
-    expect(screen.getByRole("img", { name: /brukte 90 % eller mer av grensen/ })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: /brukte 90 % eller mer av grensen/ })).toBeInTheDocument();
     expect(screen.getByText("Vis tallene")).toBeInTheDocument();
   });
 
@@ -52,7 +52,7 @@ describe("HighConsumersView", () => {
     expect(screen.getByText("Egen grense")).toBeInTheDocument();
     // Not in the chart or the full-month table: only the panel's own row.
     expect(screen.getAllByRole("row").filter((r) => r.textContent?.includes("Hittil"))).toHaveLength(1);
-    expect(screen.getByRole("img", { name: /^Andel brukere.*hele måneder\. sep.*2026/ })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: /^Andel brukere.*hele måneder\. sep.*2026/ })).toBeInTheDocument();
   });
 
   it("says so when no month is billed", () => {

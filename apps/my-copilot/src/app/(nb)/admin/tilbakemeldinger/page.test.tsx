@@ -4,7 +4,10 @@ import { backendRequest } from "@/lib/backend-api";
 import { FeedbackTable } from "./feedback-table";
 import FeedbackPage from "./page";
 
-vi.mock("next/navigation", () => ({ usePathname: () => "/admin/tilbakemeldinger" }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/admin/tilbakemeldinger",
+  useRouter: () => ({ replace: vi.fn() }),
+}));
 vi.mock("@/lib/auth", () => ({ requireAdmin: vi.fn(), getUserToken: vi.fn().mockResolvedValue("test-token") }));
 vi.mock("@/lib/backend-api", () => ({ backendRequest: vi.fn() }));
 vi.mock("@/components/charts/EventChart", () => ({
@@ -84,7 +87,7 @@ it("includes small counts in the table, summary and trend, and sorts by page and
   ).toEqual(["0", "0", "0", "2"]);
   const trend = within(screen.getByRole("region", { name: "Andel nyttige svar per måned" }));
   expect(
-    trend.getByRole("img", { name: /sep\. 2026: –.*okt\. 2026: Kunne ikke hente tall.*des\. 2026: 50\s%/ })
+    trend.getByRole("group", { name: /sep\. 2026: –.*okt\. 2026: Kunne ikke hente tall.*des\. 2026: 50\s%/ })
   ).toBeInTheDocument();
 });
 

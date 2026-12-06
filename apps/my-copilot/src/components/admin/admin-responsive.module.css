@@ -51,12 +51,20 @@
   }
 
   .layout {
-    --admin-chart-legend-position: bottom;
     overflow-wrap: anywhere;
   }
 
   .layout [data-chart-frame] {
     block-size: 18rem;
+  }
+
+  .layout [data-chart-frame]:has([data-event-plot]) {
+    block-size: auto;
+  }
+
+  .layout [data-event-plot] {
+    block-size: 15rem;
+    flex: none;
   }
 
   .layout [data-likert-legend] {

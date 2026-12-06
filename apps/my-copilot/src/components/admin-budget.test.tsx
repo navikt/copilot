@@ -276,14 +276,14 @@ describe("AdminBudget", () => {
     const trend = region("Påfyll per dag");
     const teams = region("Formål og forventet nytte per team");
     const limit = () => card("Har brukt opp budsjettet");
-    await trend.findByRole("img", { name: /3\.12\.: 5/ });
+    await trend.findByRole("group", { name: /3\.12\.: 5/ });
 
     fireEvent.change(screen.getByLabelText("Status"), { target: { value: "applied" } });
     fireEvent.change(screen.getByLabelText("Kategori"), { target: { value: "koding" } });
     fireEvent.change(screen.getByLabelText("Team"), { target: { value: "team-a" } });
     fireEvent.change(screen.getByLabelText("GitHub-bruker"), { target: { value: "testbruker" } });
 
-    await trend.findByRole("img", { name: /3\.12\.: 1/ });
+    await trend.findByRole("group", { name: /3\.12\.: 1/ });
     expect(card("Påfyll i måneden")).toHaveTextContent("1");
     expect(card("Personer med påfyll")).toHaveTextContent("1");
     expect(card("Ekstra budsjett")).toHaveTextContent("10 USD");
@@ -301,7 +301,7 @@ describe("AdminBudget", () => {
     rerender(
       <AdminBudget {...props} month="2026-11" pressure={{ ...props.pressure, asOf: "2026-11-30", atOrOver: 8 }} />
     );
-    await trend.findByRole("img", { name: /2\.11\.: 0; 3\.11\.: 1/ });
+    await trend.findByRole("group", { name: /2\.11\.: 0; 3\.11\.: 1/ });
     expect(card("Ekstra budsjett")).toHaveTextContent("60 USD");
     expect(region("Påfyll").getByRole("cell", { name: "+60 → 80 USD" })).toBeVisible();
     expect(limit()).toHaveTextContent("8");

@@ -33,7 +33,7 @@ describe("MonthlyTrendsChart", () => {
 
     expect(screen.getAllByText("2026-09 *, 2026-10 *")).toHaveLength(2);
     const descriptions = screen
-      .getAllByRole("img")
+      .getAllByRole("group")
       .map((chart) => document.getElementById(chart.getAttribute("aria-labelledby")!)!.textContent);
     expect(descriptions[0]).toContain("2026-10 *: 120 brukere");
     expect(descriptions[1]).toContain("2026-09 *: 200 kodeforslag");

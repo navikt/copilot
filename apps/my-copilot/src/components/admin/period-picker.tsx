@@ -45,6 +45,7 @@ export function PeriodPicker({
   second,
   appliedValues = searchParams[name] === value ? [value] : [],
   size,
+  filter = true,
 }: Field & {
   action: string;
   name: string;
@@ -54,38 +55,46 @@ export function PeriodPicker({
   second?: Field;
   appliedValues?: string[];
   size?: "small";
+  filter?: boolean;
 }) {
   const fields = second ? [{ label, value }, second] : [{ label, value }];
+  const form = (
+    <form method="get" action={action}>
+      {searchParamEntries(searchParams).map(([key, item], index) =>
+        key === name ? null : <input key={index} type="hidden" name={key} value={item} />
+      )}
+      <HStack gap="space-8" align="end" wrap>
+        {fields.map((field) => (
+          <Select
+            key={`${field.label}:${field.value}`}
+            label={field.label}
+            name={name}
+            defaultValue={field.value}
+            size={size}
+            required
+          >
+            {options.map((option) => (
+              <option key={option.value} value={option.value} disabled={option.value === ""}>
+                {option.label}
+              </option>
+            ))}
+          </Select>
+        ))}
+        <Button type="submit" variant="secondary" size={size}>
+          {submitLabel}
+        </Button>
+      </HStack>
+    </form>
+  );
   return (
     <div className="print-hidden">
-      <AdminFilters chips={periodFilterChips(action, name, searchParams, options, appliedValues, !!second)} submit>
-        <form method="get" action={action}>
-          {searchParamEntries(searchParams).map(([key, item], index) =>
-            key === name ? null : <input key={index} type="hidden" name={key} value={item} />
-          )}
-          <HStack gap="space-8" align="end" wrap>
-            {fields.map((field) => (
-              <Select
-                key={`${field.label}:${field.value}`}
-                label={field.label}
-                name={name}
-                defaultValue={field.value}
-                size={size}
-                required
-              >
-                {options.map((option) => (
-                  <option key={option.value} value={option.value} disabled={option.value === ""}>
-                    {option.label}
-                  </option>
-                ))}
-              </Select>
-            ))}
-            <Button type="submit" variant="secondary" size={size}>
-              {submitLabel}
-            </Button>
-          </HStack>
-        </form>
-      </AdminFilters>
+      {filter ? (
+        <AdminFilters chips={periodFilterChips(action, name, searchParams, options, appliedValues, !!second)} submit>
+          {form}
+        </AdminFilters>
+      ) : (
+        form
+      )}
     </div>
   );
 }

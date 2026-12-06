@@ -16,6 +16,7 @@ export function RapportDownload() {
       }))}
       searchParams={{}}
       submitLabel="Last ned rapport"
+      filter={false}
       size="small"
     />
   );

@@ -7,6 +7,8 @@ import { describe, expect, it, vi } from "vitest";
 import { AdminFilters } from "@/components/admin/admin-filters";
 import { periodFilterChips } from "@/components/admin/period-picker";
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
+
 const insightPageExceptions = new Map([["kostnad/rapport/page.tsx", "utskriftsside"]]);
 
 function parse(file: string, source: string) {

@@ -139,6 +139,33 @@ test.beforeAll(async () => {
       });
     if (req.url === "/defs/q4-2026.json")
       return json(JSON.parse(readFileSync("../copilot-survey/surveys/q4-2026.json", "utf8")));
+    const path = new URL(req.url!, "http://localhost").pathname;
+    if (path === "/api/v1/admin/billing/monthly") return json({ months: [], coverage: {} });
+    if (path === "/api/v1/copilot/billing/model-daily")
+      return json([{ day: `${new Date().toISOString().slice(0, 7)}-01`, net_amount: 100 }]);
+    if (/\/(active-users|volume|model-breakdown|monthly-trend|high-consumers)$/.test(path)) return json([]);
+    if (path === "/api/v1/admin/billing/budget-days")
+      return json(
+        ["2026-10-01", "2026-11-01"].map((day) => ({
+          day,
+          users: 10,
+          snapshots: 10,
+          bands: [{ first: 0, last: 6, label: "Alle", users: 10 }],
+        }))
+      );
+    if (path === "/api/v1/admin/billing/cost-forecast")
+      return json({
+        month: "2026-11",
+        days_elapsed: 30,
+        days_in_month: 30,
+        budget_status: "missing",
+        models: [],
+        days: Array.from({ length: 30 }, (_, i) => ({
+          day: `2026-11-${String(i + 1).padStart(2, "0")}`,
+          net_usd: 100 * (i + 1),
+          forecast: false,
+        })),
+      });
     res.writeHead(404).end();
   });
   await new Promise<void>((r) => mock.listen(0, "127.0.0.1", r));
@@ -175,6 +202,109 @@ test.afterAll(async () => {
 });
 
 test.use({ extraHTTPHeaders: { Authorization: "Bearer e2e" } });
+
+test("mobile cost page exposes the download and filters budget data by month", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE}/admin/kostnad`);
+  await expect(page.getByRole("button", { name: "Last ned rapport" })).toBeVisible();
+  const budget = page.getByRole("region", { name: /Personlig budsjett gjennom måneden/ });
+  const month = budget.getByRole("combobox", { name: "Måned" });
+  await expect(month).toBeHidden();
+  await budget.getByRole("button", { name: "Filter (0)" }).click();
+  const dialog = page.getByRole("dialog", { name: "Filter" });
+  await dialog.getByRole("combobox", { name: "Måned" }).selectOption("2026-10");
+  await dialog.getByRole("button", { name: "Vis resultat" }).click();
+  await expect(budget.getByRole("button", { name: "Filter (1)" })).toBeFocused();
+  await budget.locator("summary", { hasText: "Vis tallene" }).click();
+  const table = budget.getByRole("table");
+  await expect(table.getByRole("rowheader")).toHaveText(/okt/);
+  const october = budget.getByRole("button", { name: /okt\. 2026/i });
+  await expect(october).toBeVisible();
+  await october.click();
+  await expect(budget.getByRole("button", { name: "Filter (0)" })).toBeFocused();
+  await expect(table.getByRole("rowheader")).toHaveText(/nov/);
+
+  await page.setViewportSize({ width: 1280, height: 812 });
+  await expect(month).toBeVisible();
+  await expect(month).toHaveValue("2026-11");
+});
+
+test("removing the report year preserves the unsaved note and focus", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const url = `${BASE}/admin/kostnad/rapport`;
+  const year = new Date().getUTCFullYear();
+  await page.goto(`${url}?year=${year}`);
+  const note = page.getByRole("textbox", { name: "Merknad" });
+  await note.fill("Utkast til utskrift");
+  await page.getByRole("button", { name: new RegExp(String(year)) }).click();
+  await expect(page).toHaveURL(url);
+  await expect(note).toHaveValue("Utkast til utskrift");
+  await expect(page.getByRole("button", { name: "Filter (0)" })).toBeFocused();
+});
+
+test("forecast day header stays above the sticky column when scrolled", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE}/admin/kostnad`);
+  await page
+    .getByRole("region", { name: /^Prognose$/ })
+    .locator("summary", { hasText: "Vis tallene" })
+    .click();
+  const region = page.getByRole("region", { name: "Fakturert og prognose per dag" });
+  const heading = region.getByRole("columnheader", { name: "Dag" });
+  await region.scrollIntoViewIfNeeded();
+  await region.evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+    element.scrollLeft = element.scrollWidth;
+  });
+  expect(await region.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  expect(await region.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+  expect(
+    await heading.evaluate((cell) => {
+      const { x, y, width, height } = cell.getBoundingClientRect();
+      return cell.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    })
+  ).toBe(true);
+});
+
+test("event chart legend stays below the plot on mobile and desktop", async ({ page }) => {
+  await page.goto(`${BASE}/admin/kostnad`);
+  const chart = page.getByRole("region", { name: /Personlig budsjett gjennom måneden/ }).locator("[data-chart-frame]");
+  const series = chart.getByRole("button").first();
+  for (const width of [375, 1280]) {
+    await page.setViewportSize({ width, height: 812 });
+    await expect(series).toBeVisible();
+    const plot = (await chart.locator("canvas").boundingBox())!;
+    expect((await series.boundingBox())!.y).toBeGreaterThanOrEqual(plot.y + plot.height - 1);
+  }
+  await page.goto(`${BASE}/innsikt/bruk`);
+  const sharedSeries = page.getByRole("button", { name: "Foreløpig forbruk, samlet" });
+  await expect(sharedSeries).toBeVisible();
+  const sharedPlot = (await page
+    .locator("[data-chart-frame]")
+    .filter({ has: sharedSeries })
+    .locator("canvas")
+    .boundingBox())!;
+  expect((await sharedSeries.boundingBox())!.y).toBeGreaterThanOrEqual(sharedPlot.y + sharedPlot.height - 1);
+});
+
+test("event chart series have 44px controls that toggle by keyboard", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE}/admin/kostnad`);
+  const series = page.getByRole("button", { name: "0–10 %", exact: true });
+  await expect(series).toHaveAttribute("aria-pressed", "true");
+  const { width, height } = (await series.boundingBox())!;
+  expect(width).toBeGreaterThanOrEqual(44);
+  expect(height).toBeGreaterThanOrEqual(44);
+  const canvas = page.getByRole("region", { name: /Personlig budsjett gjennom måneden/ }).locator("canvas");
+  const picture = () => canvas.evaluate((element: HTMLCanvasElement) => element.toDataURL());
+  const before = await picture();
+  await series.press("Space");
+  await expect(series).toHaveAttribute("aria-pressed", "false");
+  await expect.poll(picture).not.toBe(before);
+  await series.press("Enter");
+  await expect(series).toHaveAttribute("aria-pressed", "true");
+});
 
 test("mobile survey filters keep focus and remove one period at a time", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
