@@ -232,7 +232,7 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 			return
 		}
 		if a.IsExtraAdmin(adminClientID, azp) {
-			if err = s.checkProdCaller(r); err != nil {
+			if err = s.checkProdCaller(r, oid); err != nil {
 				writeStatus(w, r, kind, err)
 				return
 			}
