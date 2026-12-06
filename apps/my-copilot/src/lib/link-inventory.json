@@ -852,7 +852,8 @@
       "kort-fortalt": ["apps/my-copilot/src/app/(nb)/modeller/modeller-content.tsx"],
       "malinger": ["apps/my-copilot/src/app/(nb)/modeller/modeller-content.tsx"],
       "priser": ["apps/my-copilot/src/app/(nb)/modeller/modeller-content.tsx"],
-      "vare-valg": ["apps/my-copilot/src/app/(nb)/modeller/modeller-content.tsx"]
+      "vare-valg": ["apps/my-copilot/src/app/(nb)/modeller/modeller-content.tsx"],
+      "veiledning-for-team": ["apps/my-copilot/src/app/(nb)/modeller/modeller-content.tsx"]
     }
   },
   "/nav-pilot": {
@@ -867,6 +868,7 @@
       "apps/my-copilot/src/app/sitemap.ts",
       "apps/my-copilot/src/components/navigation/site-nav.tsx",
       "apps/my-copilot/src/lib/nav-items.ts",
+      "cli/nav-pilot/internal/cli/feedback.go",
       "docs/README.nav-pilot.md",
       "docs/nav-pilot-changelog.md",
       "docs/nav-pilot-changelog/ovrig-historikk.md",
@@ -1552,7 +1554,11 @@
       "tcc": ["apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/cplt-feilmeldinger/page.tsx"],
       "unknown-config-key": ["apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/cplt-feilmeldinger/page.tsx"],
       "versjon": ["apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/cplt-feilmeldinger/page.tsx"],
-      "worktree-links": ["apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/cplt-feilmeldinger/page.tsx"],
+      "worktree-links": [
+        "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/cplt-feilmeldinger/page.tsx",
+        "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/cplt-oppsett/page.tsx",
+        "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/worktrees/page.tsx"
+      ],
       "yarnrc": ["apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/cplt-feilmeldinger/page.tsx"]
     }
   },
@@ -3198,7 +3204,8 @@
     "sources": [
       "apps/my-copilot/src/components/navigation/site-nav.tsx",
       "apps/my-copilot/src/components/site-shell.tsx",
-      "apps/my-copilot/src/lib/fleet-control.ts"
+      "apps/my-copilot/src/lib/fleet-control.ts",
+      "apps/my-copilot/src/lib/fleet-v1/page.ts"
     ],
     "anchors": {}
   },

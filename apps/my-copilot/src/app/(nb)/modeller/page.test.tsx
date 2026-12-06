@@ -255,3 +255,28 @@ it("anbefaler GPT-6.1 Sol til daglig koding og til @nav-pilot", () => {
   expect(within(pilot).getByText(NAV_PILOT_DEFAULT_MODEL)).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "GPT-6.1 Sol og personopplysninger" })).toBeInTheDocument();
 });
+
+it("viser veiledning for team med stegliste og sammenklappede detaljer", () => {
+  summaryFile.path = FIXTURE;
+  render(<ModellerPage />);
+  const heading = screen.getByRole("heading", { level: 2, name: "Veiledning for team" });
+  const section = heading.parentElement!;
+  expect(within(section).getByRole("heading", { level: 3, name: "Gjør dette" })).toBeInTheDocument();
+  expect(within(section).getAllByRole("listitem").length).toBeGreaterThanOrEqual(4);
+  expect(within(section).getByRole("button", { name: "Hvilken modell til hvilken jobb" })).toHaveAttribute(
+    "aria-expanded",
+    "false"
+  );
+  expect(within(section).getByRole("button", { name: "Slik holder dere kostnaden nede" })).toHaveAttribute(
+    "aria-expanded",
+    "false"
+  );
+  expect(within(section).getByRole("button", { name: "Kjente fallgruver" })).toHaveAttribute("aria-expanded", "false");
+  expect(section.textContent).not.toMatch(/claude|opus|sonnet|anthropic/i);
+  const retirement = "GitHub faser ut Gemini 4 Argon 14. desember 2026.";
+  const text = section.textContent ?? "";
+  expect(text).toContain(retirement);
+  expect(text.split(retirement).join("")).not.toMatch(/argon/i);
+  expect(section.textContent).toContain("Gemini 4 Carbon");
+  expect(section.textContent).toContain("14. desember 2026");
+});
