@@ -211,3 +211,24 @@ func TestRun(t *testing.T) {
 		})
 	}
 }
+
+func TestClientUsesHTTP1(t *testing.T) {
+	var proto int
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		proto = r.ProtoMajor
+	}))
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	defer srv.Close()
+
+	client := newHTTPClient()
+	client.Transport.(*http.Transport).TLSClientConfig.RootCAs = srv.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs
+	resp, err := client.Get(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if proto != 1 {
+		t.Errorf("request used HTTP/%d, want HTTP/1.1", proto)
+	}
+}

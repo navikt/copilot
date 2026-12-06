@@ -190,6 +190,7 @@ func newHTTPClient() *http.Client {
 	// HTTP/1.1 only: Go's HTTP/2 debug tracing can log header values, the bearer token included.
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.ForceAttemptHTTP2 = false
+	transport.TLSClientConfig = &tls.Config{NextProtos: []string{"http/1.1"}, MinVersion: tls.VersionTLS12}
 	transport.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}
 	return &http.Client{
 		Transport: transport,
@@ -308,8 +309,14 @@ func run(ctx context.Context, cfg config, out io.Writer) error {
 			continue
 		}
 
+		stored := putResp.Spec
+		if putResp.Status.Pending != nil {
+			stored = putResp.Status.Pending.Spec
+		}
+		storedSpec, _ := decodeSpecMap(stored)
+		storedClass, _ := extractDataCategory(storedSpec)
 		switch {
-		case putResp.Team != r.team || putResp.Name != r.name:
+		case putResp.Team != r.team || putResp.Name != r.name || storedClass != r.class:
 			fmt.Fprintf(out, "%s: error: unexpected PUT response\n", label)
 			failedCount++
 			continue
