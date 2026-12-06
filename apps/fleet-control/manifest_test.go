@@ -292,3 +292,25 @@ func decodeManifestApplication(t *testing.T, rendered string) manifestApplicatio
 	}
 	return app
 }
+
+func TestProdCallerSwitchIsDevOnlyAndOnePerson(t *testing.T) {
+	app := string(readManifestFile(t, "app.yaml"))
+	for _, want := range []string{
+		"name: FLEET_PROD_CALLER_ROUTES\n      value: \"{{ prod_caller_routes }}\"",
+		"name: FLEET_PROD_CALLER_SUBS\n      value: \"{{ prod_caller_subs }}\"",
+	} {
+		if !strings.Contains(app, want) {
+			t.Errorf("app.yaml lacks %q", want)
+		}
+	}
+	if strings.Contains(string(readManifestFile(t, "prod-gcp.yaml")), "prod_caller") {
+		t.Error("prod-gcp.yaml sets the prod caller switch")
+	}
+	dev := readManifestVars(t, "dev-gcp.yaml")
+	if dev["prod_caller_routes"] != "v1-servers" {
+		t.Errorf("prod_caller_routes = %v", dev["prod_caller_routes"])
+	}
+	if s, _ := dev["prod_caller_subs"].(string); !regexp.MustCompile(`^[a-f0-9]{64}$`).MatchString(s) {
+		t.Errorf("prod_caller_subs must be exactly one lowercase sha256 hex, got %q", s)
+	}
+}

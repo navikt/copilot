@@ -13,13 +13,15 @@ describe("nais manifest", () => {
     expect(read("dev-gcp.yaml")).toMatch(/^extra_external_hosts: \[\]$/m);
   });
 
-  it("keeps fleet_dev_api off in prod", () => {
-    expect(read("prod-gcp.yaml")).toMatch(/^fleet_dev_api: "false"$/m);
+  it("turns fleet_dev_api on in prod for exactly one hashed account, never all", () => {
+    const prod = read("prod-gcp.yaml");
+    expect(prod).toMatch(/^fleet_dev_api: "true"$/m);
+    expect(prod).toMatch(/^fleet_dev_api_subs: "[a-f0-9]{64}"$/m);
+    expect(prod).not.toMatch(/fleet_dev_api_subs: .*all/);
   });
 
-  it("maps the dev allowlist and defaults to no callers in both clusters", () => {
+  it("maps the dev allowlist and defaults to no callers in dev", () => {
     expect(read("app.yaml")).toContain('name: FLEET_DEV_API_SUBS\n      value: "{{fleet_dev_api_subs}}"');
-    expect(read("prod-gcp.yaml")).toMatch(/^fleet_dev_api_subs: ""$/m);
     expect(read("dev-gcp.yaml")).toMatch(/^fleet_dev_api_subs: ""$/m);
   });
 });
