@@ -185,6 +185,7 @@ type BudgetRaiseHandlers struct {
 	midReserve   func()         // test hook: runs inside reserve, after budget_github is read
 	midReconcile func()         // test hook: runs inside reconcileUser's tx, after the version check
 
+	writeTimeout      time.Duration
 	verifyRetryDelays []time.Duration
 }
 
@@ -199,6 +200,7 @@ func newBudgetRaiseHandlers(cfg *config.Config, policy raisePolicy, writer *budg
 		policy: policy,
 		open:   cfg.BudgetRaisesOpen, testUsers: cfg.BudgetTestUsers, now: time.Now,
 		limiter:           &loginLimiter{per: budgetRatePerMin, window: time.Minute, seen: map[string]*loginWindow{}},
+		writeTimeout:      budgetWriteTimeout,
 		verifyRetryDelays: []time.Duration{time.Second, 2 * time.Second, 4 * time.Second},
 	}
 	h.profiles = profile.NewHandlers(h.store.get, nil, func(login string) bool { return h.limiter.allow(login, h.now()) })
@@ -574,9 +576,6 @@ type raiseResult struct {
 // next request for the same user reconciles it (process died mid-write).
 const budgetPendingStale = 2 * time.Minute
 
-// budgetWriteTimeout bounds the GitHub write and the bookkeeping after it.
-// They run detached from the request, so a client that hangs up cannot leave
-// a budget in GitHub that we did not record.
 const budgetWriteTimeout = 45 * time.Second
 
 func (h *BudgetRaiseHandlers) budgetMonth() time.Time {
@@ -740,7 +739,7 @@ func (h *BudgetRaiseHandlers) raise(w http.ResponseWriter, r *http.Request, acto
 		return
 	}
 
-	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), budgetWriteTimeout)
+	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), h.writeTimeout)
 	defer cancel()
 	ownID, ghStatus, unknown, err := h.write(wctx, pool, target, plan, month, expires)
 	final := "applied"
@@ -755,17 +754,20 @@ func (h *BudgetRaiseHandlers) raise(w http.ResponseWriter, r *http.Request, acto
 		slog.Error("Budget write failed", "github_status", ghStatus, "error", err)
 	}
 	var settled string // set when a reconciliation settled the raise first
+	// Read-back retries can exhaust wctx after GitHub has accepted the write.
+	resultCtx, cancelResult := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancelResult()
 	// Result audit and status in one transaction under the user's lock. If it
 	// fails, the raise stays pending and the next raise reconciles it.
-	if dbErr := lockedTx(wctx, pool, target, writes(func(tx pgx.Tx) error {
-		if _, err := tx.Exec(wctx, "UPDATE budget_audit SET github_status = NULLIF($2, 0), github_budget_id = NULLIF($3, '') WHERE id = $1", plan.auditID, ghStatus, ownID); err != nil {
+	if dbErr := lockedTx(resultCtx, pool, target, writes(func(tx pgx.Tx) error {
+		if _, err := tx.Exec(resultCtx, "UPDATE budget_audit SET github_status = NULLIF($2, 0), github_budget_id = NULLIF($3, '') WHERE id = $1", plan.auditID, ghStatus, ownID); err != nil {
 			return err
 		}
 		// Only from pending: a reconciliation that already settled this raise
 		// (another replica, after budgetPendingStale) wins.
-		tag, err := tx.Exec(wctx, "UPDATE budget_raises SET status = $2 WHERE id = $1 AND status = 'pending'", plan.raise.ID, final)
+		tag, err := tx.Exec(resultCtx, "UPDATE budget_raises SET status = $2 WHERE id = $1 AND status = 'pending'", plan.raise.ID, final)
 		if err == nil && tag.RowsAffected() == 0 {
-			err = tx.QueryRow(wctx, "SELECT status FROM budget_raises WHERE id = $1", plan.raise.ID).Scan(&settled)
+			err = tx.QueryRow(resultCtx, "SELECT status FROM budget_raises WHERE id = $1", plan.raise.ID).Scan(&settled)
 		}
 		return err
 	})); dbErr != nil {

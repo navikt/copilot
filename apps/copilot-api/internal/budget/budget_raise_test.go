@@ -1615,6 +1615,37 @@ func TestBudgetRaiseReadBackLagging(t *testing.T) {
 	}
 }
 
+func TestBudgetRaiseAuditSurvivesReadBackTimeout(t *testing.T) {
+	e := newBudgetEnv(t, openBudgetTestDB(t))
+	e.profile("ola")
+	if code, out := e.raise("ola", "k1"); code != http.StatusCreated {
+		t.Fatalf("first raise: %d %v", code, out)
+	}
+
+	e.h.writeTimeout = 500 * time.Millisecond
+	e.h.verifyRetryDelays = []time.Duration{time.Hour}
+	e.gh.mu.Lock()
+	id := e.gh.budgets["ola"][0].ID
+	e.gh.staleLists = 2
+	e.gh.mu.Unlock()
+
+	code, out := e.raise("ola", "k2")
+	raise, _ := out["raise"].(map[string]any)
+	if code != http.StatusBadGateway || raise["status"] != "pending" {
+		t.Fatalf("want 502 pending, got %d %v", code, out)
+	}
+	e.gh.mu.Lock()
+	left := e.gh.staleLists
+	e.gh.mu.Unlock()
+	if left != 1 {
+		t.Fatalf("stale lists left = %d, want 1 after the first read-back", left)
+	}
+	if n := e.count(`SELECT count(*) FROM budget_audit a JOIN budget_raises r ON r.id = a.raise_id
+		WHERE r.idempotency_key = 'k2' AND r.status = 'pending' AND a.github_status = 200 AND a.github_budget_id = $1`, id); n != 1 {
+		t.Errorf("want a pending raise with an audit row for PATCH 200 on %s, got %d", id, n)
+	}
+}
+
 func TestBudgetReconcileMissingWrittenIDDoesNotAdopt(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
