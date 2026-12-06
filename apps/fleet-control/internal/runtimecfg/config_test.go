@@ -62,3 +62,49 @@ func TestRuntimeContractDefaultMonthlyCap(t *testing.T) {
 		}
 	}
 }
+
+func env(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+
+func TestRuntimeContractLoad(t *testing.T) {
+	ok := map[string]string{EnvEnabled: "true", EnvToolPath: "ingress", EnvChannel: "http", EnvWhitelist: "203.0.113.4/32, 198.51.100.0/24"}
+	with := func(k, v string) map[string]string {
+		m := map[string]string{}
+		for a, b := range ok {
+			m[a] = b
+		}
+		m[k] = v
+		return m
+	}
+	cfg, wl, enabled, err := Load(env(ok))
+	if err != nil || !enabled || cfg != (Config{ToolPath: "ingress", JobChannel: "http"}) || len(wl) != 2 {
+		t.Fatalf("Load(ok) = %+v %v %t %v", cfg, wl, enabled, err)
+	}
+	t.Run("off_by_default", func(t *testing.T) {
+		for _, m := range []map[string]string{{}, {EnvEnabled: "false"}, {EnvEnabled: "false", EnvToolPath: "bogus"}} {
+			if _, _, enabled, err := Load(env(m)); enabled || err != nil {
+				t.Errorf("Load(%v) enabled=%t err=%v; want off, no error", m, enabled, err)
+			}
+		}
+	})
+	t.Run("unknown_enabled", func(t *testing.T) {
+		for _, v := range []string{"1", "yes", "TRUE", "on"} {
+			if _, _, enabled, err := Load(env(with(EnvEnabled, v))); enabled || err == nil {
+				t.Errorf("accepted RUNTIME_ENABLED %q", v)
+			}
+		}
+	})
+	t.Run("enabled_requires_transport", func(t *testing.T) {
+		for _, k := range []string{EnvToolPath, EnvChannel} {
+			if _, _, enabled, err := Load(env(with(k, ""))); enabled || err == nil {
+				t.Errorf("enabled with empty %s", k)
+			}
+		}
+	})
+	t.Run("enabled_requires_whitelist", func(t *testing.T) {
+		for _, v := range []string{"", "  ", ",", "203.0.113.4/32,", "bogus", "203.0.113.4", "0.0.0.0/0", "::/0", "10.0.0.0/8,0.0.0.0/0"} {
+			if _, _, enabled, err := Load(env(with(EnvWhitelist, v))); enabled || err == nil {
+				t.Errorf("accepted whitelist %q", v)
+			}
+		}
+	})
+}

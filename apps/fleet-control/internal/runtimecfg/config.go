@@ -1,7 +1,12 @@
 // Package runtimecfg defines the worker's initial configuration and model policy without wiring either into fleet-control.
 package runtimecfg
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+	"net/netip"
+	"strings"
+)
 
 // Model and budget defaults are fixed by ADR-0002.
 const (
@@ -24,6 +29,53 @@ func Parse(toolPath, jobChannel string) (Config, error) {
 		return Config{}, errors.New("JOB_CHANNEL must be http")
 	}
 	return Config{ToolPath: toolPath, JobChannel: jobChannel}, nil
+}
+
+// Environment variables read by Load. All are set by the deployer (Nais manifest);
+// none is user or request input. Unset RUNTIME_ENABLED keeps the runtime off.
+const (
+	EnvEnabled   = "RUNTIME_ENABLED"
+	EnvToolPath  = "TOOL_PATH"
+	EnvChannel   = "JOB_CHANNEL"
+	EnvWhitelist = "RUNTIME_INGRESS_WHITELIST"
+)
+
+// Load reads the runtime config. enabled is false only when RUNTIME_ENABLED is unset,
+// empty or "false"; then nothing else is read. "true" requires a valid transport
+// and a non-empty ingress whitelist. Any other RUNTIME_ENABLED value is an error.
+func Load(getenv func(string) string) (cfg Config, whitelist []netip.Prefix, enabled bool, err error) {
+	switch getenv(EnvEnabled) {
+	case "", "false":
+		return Config{}, nil, false, nil
+	case "true":
+	default:
+		return Config{}, nil, false, fmt.Errorf("%s must be true or false", EnvEnabled)
+	}
+	if cfg, err = Parse(getenv(EnvToolPath), getenv(EnvChannel)); err != nil {
+		return Config{}, nil, false, err
+	}
+	if whitelist, err = ParseWhitelist(getenv(EnvWhitelist)); err != nil {
+		return Config{}, nil, false, err
+	}
+	return cfg, whitelist, true, nil
+}
+
+// ParseWhitelist parses a comma-separated CIDR list, the format of the
+// nginx whitelist-source-range annotation. Empty lists, empty entries, invalid
+// CIDRs and catch-all ranges are rejected, so the ingress is never open to everyone.
+func ParseWhitelist(list string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for _, entry := range strings.Split(list, ",") {
+		p, err := netip.ParsePrefix(strings.TrimSpace(entry))
+		if err != nil {
+			return nil, fmt.Errorf("ingress whitelist entry %q: %w", entry, err)
+		}
+		if p.Bits() == 0 {
+			return nil, fmt.Errorf("ingress whitelist entry %q matches every address", entry)
+		}
+		out = append(out, p.Masked())
+	}
+	return out, nil
 }
 
 // ModelAllowed checks ADR model names. Provider-specific IDs and team approval are separate.
