@@ -21,13 +21,13 @@ Run the tests with `mise run test` in this directory.
 |---|---|---|
 | Bearer token | caller (untrusted) | `Verifier` checks signature; then exact issuer, exactly one audience equal to ours, `idtyp=app`, app role, `exp`/`nbf` with no skew. Anything else is 401 |
 | `azp` claim | Entra, after verification | Only source of the profile. Never a caller-supplied client ID |
-| `X-Fleet-Job-Id` | caller | Only a key into `Authz.Authorize`; team, lease and model come from the grant |
+| `X-Fleet-Job-Id`, `X-Fleet-Lease-Id` | caller | Claims only. `Authz.Authorize` must match the lease to the active attempt (an old attempt gets 403); the proxy compares it again. Team comes from the grant. A profile is checked before any model verdict |
 | Path, query, method, headers | caller | Fixed regex on the decoded path, `RawPath` and query must be empty; the outbound request copies no caller header |
 | Request body | agent, prompt injection | Closed structs, unknown fields rejected, one root value, text parts only, role enum, `candidateCount` 1, `maxOutputTokens` clamped, `labels` forced to the team; the body is re-marshalled, never forwarded |
 | Replay | anyone holding a token | Audience and issuer pinned, short `exp`. Call IDs are server-made and unique in the ledger, so a call can be settled once. A replayed request is a new call with its own reservation |
 | Concurrent calls | any | `MemLedger` reserves under one lock; the Postgres ledger must use `SELECT ... FOR UPDATE` per team and UTC month. Settlement uses the stored month |
 | Lease, cancel, kill switch | fleet-control | Checked at admission and every `RevalidateEvery` (at most 10 s) while a call is open; a change cancels the outbound context |
-| Vertex response and `usageMetadata` | Google (untrusted) | Missing, negative or huge counts keep the hold; response size capped; upstream error text never reaches the agent or the log |
+| Vertex response and `usageMetadata` | Google (untrusted) | `totalTokenCount` is required and must reconcile with prompt, candidates and thoughts; anything else keeps the hold. Only 400, 401, 403, 404 and 429 release a hold; response size capped; upstream error text never reaches the agent or the log |
 | Google token | `TokenSource` | Added at the outbound call only; the sandbox never sees it |
 | Price and config | platform | Missing price, wrong project, bad model ID, off switch: `New` fails |
 
