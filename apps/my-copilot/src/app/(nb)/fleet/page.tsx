@@ -107,9 +107,9 @@ export default async function FleetPage({ searchParams }: Props) {
           <TeamSections teams={[picked]} approver={approver} />
           <KortFortalt collapsed>
             <BodyLong>
-              Teamet registrerer en <strong>MCP-server</strong>. Team copilot godkjenner. Da får MCP-serveren en{" "}
-              <strong>rute</strong> i fleet-gateway, adressen <code>/mcp/team/navn</code>, og team dere gir tilgang, kan
-              bruke den.
+              Teamet registrerer en <strong>MCP-server</strong>. Team copilot godkjenner. Kjører den gjennom Fleet, får
+              den en <strong>rute</strong> i fleet-gateway, adressen <code>/mcp/team/navn</code>, og team dere gir
+              tilgang, kan bruke den. Bare-registeret-oppføringer får ingen rute.
             </BodyLong>
             <BodyLong>
               En <strong>agentprofil</strong> bestemmer hvilken app som får bruke hvilke verktøy på hvilke MCP-servere,

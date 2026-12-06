@@ -169,7 +169,14 @@ export function EmptyTeam({ team }: { team: string }) {
 
 /** After register or edit: the version waits for team copilot unless it gives no more access. */
 export function SubmittedAlert({ server, environment }: { server: MCPServer; environment?: string }) {
-  const path = server.status.route?.path ?? `/mcp/${server.metadata.namespace}/${server.metadata.name}`;
+  const registryOnly = isRegistryOnly(server.status.pending?.spec ?? server.spec);
+  const where = registryOnly ? (
+    "i registeret"
+  ) : (
+    <>
+      på <code>{server.status.route?.path ?? `/mcp/${server.metadata.namespace}/${server.metadata.name}`}</code>
+    </>
+  );
   if (!server.status.pending)
     return (
       <Alert variant="success">
@@ -177,7 +184,7 @@ export function SubmittedAlert({ server, environment }: { server: MCPServer; env
           Endringen er publisert
         </Heading>
         <BodyLong>
-          Versjon {server.status.publishedGeneration} gjelder nå på <code>{path}</code>.{" "}
+          Versjon {server.status.publishedGeneration} gjelder nå {where}.{" "}
           {environment !== "dev-gcp" && "Endringen ga ikke mer tilgang, så team copilot trengte ikke å godkjenne den."}
         </BodyLong>
       </Alert>
@@ -188,8 +195,7 @@ export function SubmittedAlert({ server, environment }: { server: MCPServer; env
         {server.metadata.name} er sendt til godkjenning
       </Heading>
       <BodyLong>
-        Versjon {server.status.pending.generation} blir publisert på <code>{path}</code> når team copilot har godkjent
-        den.
+        Versjon {server.status.pending.generation} blir publisert {where} når team copilot har godkjent den.
       </BodyLong>
     </Alert>
   );
@@ -246,6 +252,7 @@ export function TeamStats({ servers, me }: { servers: MCPServer[]; me?: string }
         <Stat
           key={label}
           label={label}
+          help="publiserte"
           value={published.filter((s) => isRegistryOnly(s.spec) === registryOnly).length}
         />
       ))}
@@ -263,13 +270,13 @@ export const SERVER_GROUPS = {
   fleet: {
     registryOnly: false,
     label: "Kjører gjennom Fleet",
-    description: "MCP-serverne har rute, verktøyliste og datakategori, og plattformen godkjenner dem.",
+    description: "Publiserte MCP-servere har rute, verktøyliste og datakategori, og plattformen godkjenner dem.",
   },
   registry: {
     registryOnly: true,
     label: "Bare i registeret",
     description:
-      "Du finner dem i registeret, men de kjører eksternt eller lokalt. Fleet verken ruter eller kontrollerer dem.",
+      "Publiserte oppføringer du finner i registeret. De kjører eksternt eller lokalt, og Fleet verken ruter eller kontrollerer dem.",
   },
 } as const;
 

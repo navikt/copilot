@@ -36,7 +36,7 @@ import AgentPage from "./agenter/[namespace]/[name]/page";
 import OldRoutePage from "./ruter/[namespace]/[name]/page";
 import CatalogPage from "./katalog/page";
 import { ServerInbox } from "./inbox";
-import { Historikk } from "./fleet-ui";
+import { Historikk, SubmittedAlert } from "./fleet-ui";
 import { fleetDevWhoami, type MCPServer } from "@/lib/fleet-control";
 
 const API = "/apis/fleet.nav.no/v1alpha1";
@@ -125,6 +125,20 @@ function stub(overrides: Record<string, unknown> = {}, status: Record<string, nu
 
 const sp = (team?: string) => ({ searchParams: Promise.resolve(team === undefined ? {} : { team }) });
 const params = (namespace: string, name: string) => ({ params: Promise.resolve({ namespace, name }) });
+
+describe("SubmittedAlert", () => {
+  it("promises no gateway address for a registry-only server", () => {
+    const server = {
+      metadata: { namespace: "demo-team", name: "demo-ext" },
+      spec: {},
+      status: { publishedGeneration: 2 },
+    } as unknown as MCPServer;
+    render(<SubmittedAlert server={server} environment="dev-gcp" />);
+    expect(screen.getByText(/gjelder nå i registeret/)).toBeTruthy();
+    expect(document.querySelector("code")).toBeNull();
+    cleanup();
+  });
+});
 
 describe("/fleet", () => {
   beforeEach(() => {

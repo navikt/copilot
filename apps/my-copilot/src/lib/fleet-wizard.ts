@@ -76,7 +76,10 @@ export const isRegistryOnly = (spec?: MCPServerSpec) => spec?.upstream === undef
 
 export function registryRunLabel(registry?: RegistryEntry) {
   const remote = registry?.remotes?.[0];
-  if (!remote) return "Lokal";
+  const hosts = (registry?.remotes ?? []).map((r) => (r.url ? URL.parse(r.url) : null));
+  const loopback = (u: URL | null) =>
+    !!u && (u.hostname === "localhost" || u.hostname === "[::1]" || /^127\./.test(u.hostname));
+  if (!remote || hosts.every(loopback)) return "Lokal";
   const host = remote.url ? URL.parse(remote.url)?.host : undefined;
   const detail = host || remote.type;
   return detail ? `Ekstern: ${detail}` : "Ekstern";
