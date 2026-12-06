@@ -51,6 +51,33 @@ beforeEach(() => {
 
 afterEach(() => vi.useRealTimers());
 
+it("filters tool votes and tool text entries without fetching their content", async () => {
+  const tool = { page: "/verktoy", item: "skill:klarsprak", useful: 1, notUseful: 0, usefulPct: 100 };
+  const page = { ...tool, item: "" };
+  vi.mocked(backendRequest).mockImplementation(async (path) =>
+    path.startsWith("/api/v1/admin/feedback/entries?")
+      ? [
+          { ...tool, id: "tool", useful: true },
+          { ...page, id: "page", useful: true },
+        ]
+      : { month: path.split("=")[1], rows: [tool, page] }
+  );
+  render(await FeedbackPage({ searchParams: Promise.resolve({ innhold: "verktoy" }) }));
+
+  expect(screen.getByRole("combobox", { name: "Vis svar og fritekst for" })).toHaveValue("verktoy");
+  const table = within(screen.getByRole("region", { name: "Tilbakemeldinger per side og innhold" })).getByRole("table");
+  expect(within(table).getAllByRole("rowheader")).toHaveLength(1);
+  expect(within(table).getByRole("cell", { name: "skill:klarsprak" })).toBeVisible();
+  const details = within(screen.getByRole("region", { name: "Fritekst og bruksoppsummeringer" }));
+  expect(details.getByText("/verktoy / skill:klarsprak (1)")).toBeVisible();
+  expect(details.queryByText("/verktoy (1)")).not.toBeInTheDocument();
+  expect(backendRequest).not.toHaveBeenCalledWith(
+    expect.stringContaining("/details?"),
+    expect.anything(),
+    expect.anything()
+  );
+});
+
 it("includes small counts in the table, summary and trend, and sorts by page and item", async () => {
   render(await FeedbackPage({ searchParams: Promise.resolve({ month: "2026-11" }) }));
 

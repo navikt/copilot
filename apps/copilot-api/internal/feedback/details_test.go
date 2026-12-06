@@ -18,14 +18,16 @@ import (
 func TestFeedbackTextLimit(t *testing.T) {
 	store := newMemStore()
 	router := newTestRouter(NewHandlersWithStore(store, time.UTC))
-	for _, tc := range []struct{ n, want int }{{1000, http.StatusOK}, {1001, http.StatusBadRequest}} {
-		body := `{"page":"/praksis","useful":true,"freeText":"` + strings.Repeat("👍", tc.n) + `"}`
-		if rec := postFeedback(router, body, "", nil); rec.Code != tc.want {
-			t.Fatalf("%d characters: got %d, want %d", tc.n, rec.Code, tc.want)
+	for _, target := range []string{`"page":"/praksis"`, `"page":"/verktoy","item":"agent:accessibility-agent"`} {
+		for _, tc := range []struct{ n, want int }{{1000, http.StatusOK}, {1001, http.StatusBadRequest}} {
+			body := `{` + target + `,"useful":true,"freeText":"` + strings.Repeat("👍", tc.n) + `"}`
+			if rec := postFeedback(router, body, "", nil); rec.Code != tc.want {
+				t.Fatalf("%s, %d characters: got %d, want %d", target, tc.n, rec.Code, tc.want)
+			}
 		}
 	}
-	if len(store.calls) != 1 {
-		t.Fatalf("got %d writes, want one", len(store.calls))
+	if len(store.calls) != 2 {
+		t.Fatalf("got %d writes, want two", len(store.calls))
 	}
 }
 
@@ -81,8 +83,8 @@ func TestFeedbackDetailsPostgres(t *testing.T) {
 			t.Fatalf("could not read the opted-in summary: %+v (%v)", details, err)
 		}
 	})
-	if err := store.Increment(ctx, h.currentMonth(), "/praksis", "", true, Details{FreeText: "revisjon"}); err != nil {
-		t.Fatal(err)
+	if rec := postFeedback(router, `{"page":"/verktoy","item":"agent:accessibility-agent","useful":true,"freeText":"revisjon"}`, "", nil); rec.Code != http.StatusOK {
+		t.Fatalf("store tool feedback: %d %s", rec.Code, rec.Body)
 	}
 	var id string
 	if err := pool.QueryRow(ctx, `SELECT id::text FROM feedback_details WHERE free_text = 'revisjon'`).Scan(&id); err != nil {
@@ -105,7 +107,7 @@ func TestFeedbackDetailsPostgres(t *testing.T) {
 	})
 	t.Run("expired detail still in the database returns not found", func(t *testing.T) {
 		month := h.currentMonth().AddDate(0, -12, 0)
-		if err := store.Increment(ctx, month, "/praksis", "", true, Details{FreeText: "utløpt"}); err != nil {
+		if err := store.Increment(ctx, month, toolPage, "agent:accessibility-agent", true, Details{FreeText: "utløpt"}); err != nil {
 			t.Fatal(err)
 		}
 		rows, err := store.ListDetails(ctx, month)
@@ -136,11 +138,16 @@ func TestFeedbackDetailsPostgres(t *testing.T) {
 				t.Fatalf("got %d audit rows, want %d (%v)", count, want, err)
 			}
 		}
-		if _, err := pool.Exec(ctx, `ALTER TABLE feedback_audit ADD CHECK (actor <> 'admin-reader') NOT VALID`); err != nil {
+		if _, err := pool.Exec(ctx, `CREATE TABLE audit_actors_for_test (actor text PRIMARY KEY);
+			ALTER TABLE feedback_audit ADD FOREIGN KEY (actor) REFERENCES audit_actors_for_test(actor)
+			DEFERRABLE INITIALLY DEFERRED NOT VALID`); err != nil {
 			t.Fatal(err)
 		}
 		if rec := read(id, group); rec.Code != http.StatusServiceUnavailable || strings.Contains(rec.Body.String(), "revisjon") {
-			t.Fatalf("failed audit returned %d: %s", rec.Code, rec.Body.String())
+			t.Fatalf("failed audit commit returned %d: %s", rec.Code, rec.Body.String())
+		}
+		if _, err := pool.Exec(ctx, `ALTER TABLE feedback_audit DROP CONSTRAINT feedback_audit_actor_fkey`); err != nil {
+			t.Fatal(err)
 		}
 	})
 	t.Run("retention expires details and audit rows without changing counts", func(t *testing.T) {

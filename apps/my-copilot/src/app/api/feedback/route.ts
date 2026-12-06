@@ -2,7 +2,7 @@ import { getUser, getUserToken } from "@/lib/auth";
 import { backendRequest, BackendApiError, exchangeToken, isLocalDev } from "@/lib/backend-api";
 import { getLoggerWithTraceContext } from "@/lib/logger";
 import type { ReactionTotals } from "@/lib/news-reactions";
-import { MAX_FEEDBACK_TEXT } from "@/lib/feedback-details";
+import { MAX_FEEDBACK_TEXT, type ToolTotals } from "@/lib/feedback-details";
 import { context } from "@opentelemetry/api";
 import { NextResponse } from "next/server";
 
@@ -14,9 +14,13 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
   try {
-    const data = await backendRequest<ReactionTotals>(`/api/v1/feedback?${new URLSearchParams({ page })}`, null, {
-      cache: "no-store",
-    });
+    const data = await backendRequest<ReactionTotals | ToolTotals>(
+      `/api/v1/feedback?${new URLSearchParams({ page })}`,
+      null,
+      {
+        cache: "no-store",
+      }
+    );
     return NextResponse.json(data, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return feedbackError(error);

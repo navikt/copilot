@@ -11,6 +11,7 @@ import { InsightPage, InsightSection } from "@/components/insight-page";
 import { ScrollRegion } from "@/components/scroll-region";
 import { getUserToken, requireAdmin } from "@/lib/auth";
 import { backendRequest } from "@/lib/backend-api";
+import { isToolFeedback } from "@/lib/feedback-details";
 import { formatNumber, formatShare } from "@/lib/format";
 import { previousMonth } from "@/lib/month-utils";
 import { NEWS_REACTIONS } from "@/lib/news-reactions";
@@ -69,6 +70,7 @@ export default async function FeedbackPage({ searchParams }: { searchParams: Pro
   const reports = new Map(trendMonths.map((month) => [month, readMonth(month, token).catch(() => null)]));
   const params = await searchParams;
   const requested = params.month;
+  const toolsOnly = params.innhold === "verktoy";
   const selected = typeof requested === "string" && months.includes(requested) ? requested : months[0];
   const [report, trend, details] = await Promise.all([
     reports.get(selected) ?? readMonth(selected, token).catch(() => null),
@@ -81,11 +83,13 @@ export default async function FeedbackPage({ searchParams }: { searchParams: Pro
     monthLabel(month),
     report?.shareLabel ?? "Kunne ikke hente tall",
   ]);
+  const rows = toolsOnly ? report?.rows.filter(isToolFeedback) : report?.rows;
+  const detailRows = toolsOnly ? details?.filter(isToolFeedback) : details;
 
   return (
     <InsightPage
       title={title}
-      description="Svar på om sider og tips var nyttige, og reaksjoner på nyhetsartikler."
+      description="Svar på om sider, tips og verktøy var nyttige, og reaksjoner på nyhetsartikler."
       feedback={false}
       collapseSource
       source="Copilot-API-et teller anonyme ja- og nei-svar og reaksjoner per måned. Nøkkeltall og trend viser ja- og nei-svar."
@@ -145,20 +149,40 @@ export default async function FeedbackPage({ searchParams }: { searchParams: Pro
           tableRegionLabel="Tall for andel nyttige svar per måned"
         />
       </InsightSection>
-      {report && (
-        <InsightSection id="per-side" title="Tilbakemeldinger per side og innhold">
-          <BodyShort>Svar i {monthLabel(selected)}.</BodyShort>
-          {report.rows.length ? <FeedbackTable rows={report.rows} /> : <BodyShort>Ingen svar denne måneden.</BodyShort>}
-        </InsightSection>
-      )}
+      <InsightSection id="per-side" title="Tilbakemeldinger per side og innhold">
+        <PeriodPicker
+          action="/admin/tilbakemeldinger"
+          name="innhold"
+          label="Vis svar og fritekst for"
+          value={toolsOnly ? "verktoy" : "alle"}
+          options={[
+            { value: "alle", label: "Alt innhold" },
+            { value: "verktoy", label: "Verktøy" },
+          ]}
+          searchParams={params}
+          submitLabel="Filtrer"
+        />
+        <BodyShort>Svar i {monthLabel(selected)}.</BodyShort>
+        {!rows ? (
+          <Alert variant="warning">Kunne ikke hente svarene for valgt måned.</Alert>
+        ) : rows.length ? (
+          <FeedbackTable rows={rows} />
+        ) : (
+          <BodyShort>Ingen svar for dette utvalget.</BodyShort>
+        )}
+      </InsightSection>
       <InsightSection id="fritekst" title="Fritekst og bruksoppsummeringer">
         <BodyShort>Svar i {monthLabel(selected)}. Hver åpning av et svar blir logget.</BodyShort>
         {details === null ? (
           <Alert variant="warning">Kunne ikke hente listen over svar.</Alert>
-        ) : details.length ? (
-          <FeedbackDetailsList key={selected} rows={details} />
+        ) : detailRows?.length ? (
+          <FeedbackDetailsList key={`${selected}:${toolsOnly}`} rows={detailRows} />
         ) : (
-          <BodyShort>Ingen svar med fritekst eller bruksoppsummering denne måneden.</BodyShort>
+          <BodyShort>
+            {toolsOnly
+              ? "Ingen fritekstsvar om verktøy denne måneden."
+              : "Ingen svar med fritekst eller bruksoppsummering denne måneden."}
+          </BodyShort>
         )}
       </InsightSection>
       {report && (

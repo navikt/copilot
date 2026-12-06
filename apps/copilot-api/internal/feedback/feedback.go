@@ -52,6 +52,7 @@ type Store interface {
 	Increment(ctx context.Context, month time.Time, page, item string, useful bool, details Details) error
 	ListMonth(ctx context.Context, month time.Time) ([]CountRow, error)
 	ReactionTotals(ctx context.Context, page string) (map[string]int64, error)
+	ToolTotals(ctx context.Context, since time.Time) (map[string]ToolVotes, error)
 	ListDetails(ctx context.Context, month time.Time) ([]DetailRow, error)
 	ReadDetail(ctx context.Context, cutoff time.Time, id, actor string) (Details, error)
 	DeleteExpired(ctx context.Context, cutoff, auditCutoff time.Time) error
@@ -166,6 +167,8 @@ type Handlers struct {
 	anonLimiter     *windowLimiter
 	reactionLimiter *windowLimiter
 	reactionCache   map[string]*cachedReactionTotals
+	toolLimiter     *windowLimiter
+	toolCache       cachedToolTotals
 }
 
 // NewHandlers builds feedback handlers backed by Postgres.
@@ -200,6 +203,7 @@ func NewHandlersWithStore(store Store, loc *time.Location) *Handlers {
 		anonLimiter:     newWindowLimiter(anonRatePerMin, time.Minute),
 		reactionLimiter: newWindowLimiter(reactionReadRatePerMin, time.Minute),
 		reactionCache:   reactionCache,
+		toolLimiter:     newWindowLimiter(reactionReadRatePerMin, time.Minute),
 	}
 }
 
@@ -212,7 +216,15 @@ type AdminRoute struct {
 // RegisterRoutes mounts the public feedback routes.
 func RegisterRoutes(mux *http.ServeMux, h *Handlers) {
 	mux.HandleFunc("POST /api/v1/feedback", h.handlePost)
-	mux.HandleFunc("GET /api/v1/feedback", h.handleReactionTotals)
+	mux.HandleFunc("GET /api/v1/feedback", h.handlePublicTotals)
+}
+
+func (h *Handlers) handlePublicTotals(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("page") == toolPage {
+		h.handleToolTotals(w, r)
+		return
+	}
+	h.handleReactionTotals(w, r)
 }
 
 // AdminRoutes lists the admin feedback routes behind auth.RequireAdmin.
