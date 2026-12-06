@@ -7,6 +7,7 @@ import {
   isRegistryOnly,
   mergeDiscovered,
   newLoopback,
+  registryRunLabel,
   specChanges,
   toRegistry,
   toRegistryOnlySpec,
@@ -34,6 +35,17 @@ describe("registry-only servers", () => {
   const extra = { type: "streamable-http", url: "https://other.example.com/mcp" };
   const registry = { name: "com.figma/figma-mcp", description: "Designkontekst.", remotes: [address, extra] };
   const spec = { dataCategory: "Intern", registry, rosRef: "held-ros" };
+
+  it("labels the first remote by host or type and entries without remotes as local", () => {
+    expect(registryRunLabel({ remotes: [{ url: "https://demo.example.org:8443/mcp" }, address] })).toBe(
+      "Ekstern: demo.example.org:8443"
+    );
+    expect(registryRunLabel({ remotes: [{ type: "sse" }] })).toBe("Ekstern: sse");
+    expect(registryRunLabel({ remotes: [{ type: "sse", url: "invalid" }] })).toBe("Ekstern: sse");
+    expect(registryRunLabel({ remotes: [{}] })).toBe("Ekstern");
+    expect(registryRunLabel({ remotes: [] })).toBe("Lokal");
+    expect(registryRunLabel()).toBe("Lokal");
+  });
 
   it("loads all held addresses and sends only the editable fields without adding a gateway address", () => {
     expect(isRegistryOnly(spec)).toBe(true);

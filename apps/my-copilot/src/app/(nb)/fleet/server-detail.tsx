@@ -29,9 +29,18 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { actorName, hasCondition } from "@/lib/fleet-names";
 import type { AgentProfile, AuditEvent, Generation, MCPServer, MCPServerSpec } from "@/lib/fleet-control";
-import { isRegistryOnly, levels, riskLabel } from "@/lib/fleet-wizard";
+import { isRegistryOnly, levels, registryRunLabel, riskLabel } from "@/lib/fleet-wizard";
 import { APPROVAL_RULE, APPROVER, CHANGE_RULE, ownVersionText, waitingText } from "@/lib/fleet-approval";
-import { ACTIONS, ActionError, ConfirmForm, FleetTable, SubmittedAlert, linkClass, useFleetPost } from "./fleet-ui";
+import {
+  ACTIONS,
+  ActionError,
+  ConfirmForm,
+  FleetTable,
+  SERVER_GROUPS,
+  SubmittedAlert,
+  linkClass,
+  useFleetPost,
+} from "./fleet-ui";
 import { categoryLabel, date, serverShortNext } from "./fleet-status";
 import { Initials, WaitingForAccess } from "./inbox";
 import { AccessPolicy } from "./server-form";
@@ -171,7 +180,8 @@ export function ServerDetail({
 }
 
 export function ServerHeader({ server }: { server: MCPServer }) {
-  const spec = server.status.pending?.spec ?? server.spec;
+  const spec = server.spec;
+  const registryOnly = isRegistryOnly(spec);
   const tools = spec?.allowedTools?.length ?? 0;
   const path = server.status.route?.path;
   return (
@@ -185,8 +195,9 @@ export function ServerHeader({ server }: { server: MCPServer }) {
         </HStack>
       )}
       <HStack gap="space-16" wrap>
+        <BodyShort size="small">{(registryOnly ? SERVER_GROUPS.registry : SERVER_GROUPS.fleet).label}</BodyShort>
         <BodyShort size="small">Eierteam: {server.metadata.namespace}</BodyShort>
-        <BodyShort size="small">{isRegistryOnly(spec) ? "Ingen rute i fleet-gateway" : `${tools} verktøy`}</BodyShort>
+        <BodyShort size="small">{registryOnly ? registryRunLabel(spec?.registry) : `${tools} verktøy`}</BodyShort>
         {spec?.dataCategory && <BodyShort size="small">{categoryLabel(spec.dataCategory)}</BodyShort>}
       </HStack>
     </VStack>

@@ -73,6 +73,15 @@ export const gatewayRemote = (team: string, name: string) =>
 const GATEWAY_PREFIX = "https://fleet-gateway.{{domain_internal}}";
 export const isGatewayRemote = (u?: string) => !!u && u.startsWith(GATEWAY_PREFIX);
 export const isRegistryOnly = (spec?: MCPServerSpec) => spec?.upstream === undefined;
+
+export function registryRunLabel(registry?: RegistryEntry) {
+  const remote = registry?.remotes?.[0];
+  if (!remote) return "Lokal";
+  const host = remote.url ? URL.parse(remote.url)?.host : undefined;
+  const detail = host || remote.type;
+  return detail ? `Ekstern: ${detail}` : "Ekstern";
+}
+
 export const REGISTRY_REQUIRED =
   "En MCP-server uten rute må ha en oppføring i registeret. Bruk «Avpubliser» for å fjerne den.";
 

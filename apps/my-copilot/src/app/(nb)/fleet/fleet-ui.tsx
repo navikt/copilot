@@ -28,6 +28,7 @@ import {
 import { actorName, hasCondition, refKey } from "@/lib/fleet-names";
 import styles from "@/components/admin/admin-responsive.module.css";
 import type { AgentProfile, AuditEvent, FleetProblem, MCPServer } from "@/lib/fleet-control";
+import { isRegistryOnly, registryRunLabel } from "@/lib/fleet-wizard";
 import { type TagVariant, agentStatus, categoryLabel, date, serverShortNext, serverStatus } from "./fleet-status";
 
 export const linkClass = `${styles.touchLink} text-blue-600 hover:underline`;
@@ -209,7 +210,7 @@ export function Stat({
   return (
     <Box background="default" borderWidth="1" borderColor="neutral-subtle" borderRadius="12" padding="space-16">
       <VStack gap="space-4">
-        <BodyShort size="small" className="xl:whitespace-nowrap">
+        <BodyShort size="small">
           {short ? (
             <>
               <Hide below="xl" asChild>
@@ -234,19 +235,20 @@ export function Stat({
 
 /** The team's overview numbers. Calls and users per team are not in Fleet's API; Grafana has them per MCP server. */
 export function TeamStats({ servers, me }: { servers: MCPServer[]; me?: string }) {
-  const published = servers.filter((s) => hasCondition(s, "Published") && !hasCondition(s, "Revoked")).length;
+  const published = servers.filter((s) => hasCondition(s, "Published") && !hasCondition(s, "Revoked"));
   const pending = servers.filter((s) => s.status.pending);
   const forMe = pending.filter(
     (s) => s.status.pending?.contentHash && s.status.pending.submittedBy?.name !== me
   ).length;
   return (
-    <HGrid columns={{ xs: 2, md: 4 }} gap="space-16">
-      <Stat
-        label="Publiserte MCP-servere"
-        short="Publisert"
-        value={published}
-        help={`av ${servers.length} registrerte`}
-      />
+    <HGrid columns={{ xs: 2, md: 3, xl: 5 }} gap="space-16">
+      {Object.values(SERVER_GROUPS).map(({ registryOnly, label }) => (
+        <Stat
+          key={label}
+          label={label}
+          value={published.filter((s) => isRegistryOnly(s.spec) === registryOnly).length}
+        />
+      ))}
       <Stat label="Venter på godkjenning" short="Venter" value={pending.length} help={`${forMe} venter på deg`} />
       {/* shortcut: Fleet has no calls or users per team yet (#2753); the cards stay so the layout matches. */}
       <Stat label="Kall siste 7 dager" short="Kall, 7 dager" value="–" help="Kommer" />
@@ -257,89 +259,113 @@ export function TeamStats({ servers, me }: { servers: MCPServer[]; me?: string }
 
 export type TeamData = { team: string; servers: MCPServer[]; agents: AgentProfile[] };
 
+export const SERVER_GROUPS = {
+  fleet: {
+    registryOnly: false,
+    label: "Kjører gjennom Fleet",
+    description: "MCP-serverne har rute, verktøyliste og datakategori, og plattformen godkjenner dem.",
+  },
+  registry: {
+    registryOnly: true,
+    label: "Bare i registeret",
+    description:
+      "Du finner dem i registeret, men de kjører eksternt eller lokalt. Fleet verken ruter eller kontrollerer dem.",
+  },
+} as const;
+
 export function TeamSections({ teams, approver }: { teams: TeamData[]; approver?: boolean }) {
   return (
     <VStack gap="space-32">
       {teams.map((t) => (
         <section key={t.team} aria-label={t.team}>
           <VStack gap="space-24">
-            <VStack gap="space-8">
+            <VStack gap="space-16">
               <Heading id="mcp-servere" level="2" size="medium">
                 MCP-servere
               </Heading>
-              {t.servers.length === 0 ? (
-                <EmptyTeam team={t.team} />
-              ) : (
-                <>
-                  <Show below="md">
-                    <Box background="default" borderWidth="1" borderColor="neutral-subtle" borderRadius="12">
-                      <VStack as="ul" aria-label={`MCP-serverne til ${t.team}`}>
-                        {t.servers.map((s, i) => (
-                          <Box
-                            as="li"
-                            key={s.metadata.name}
-                            padding="space-16"
-                            borderWidth={i ? "1 0 0 0" : "0"}
-                            borderColor="neutral-subtle"
-                          >
-                            <VStack gap="space-4" align="start">
-                              <StatusTag s={serverStatus(s)} />
-                              <NextLink
-                                className={`${linkClass} [overflow-wrap:anywhere]`}
-                                href={`/fleet/mcp-servere/${refKey(s.metadata)}`}
-                              >
-                                <strong>{s.metadata.name}</strong>
-                              </NextLink>
-                              {s.status.route && (
-                                <Detail as="code" className="[overflow-wrap:anywhere]">
-                                  {s.status.route.path}
-                                </Detail>
-                              )}
-                              {serverShortNext(s, approver) && <Detail>{serverShortNext(s, approver)}</Detail>}
-                            </VStack>
-                          </Box>
-                        ))}
-                      </VStack>
-                    </Box>
-                  </Show>
-                  <Hide below="md">
-                    <FleetTable aria-label={`MCP-serverne til ${t.team}`}>
-                      <Table.Header>
-                        <Table.Row>
-                          <Table.HeaderCell scope="col">MCP-server</Table.HeaderCell>
-                          <Table.HeaderCell scope="col">Status</Table.HeaderCell>
-                        </Table.Row>
-                      </Table.Header>
-                      <Table.Body>
-                        {t.servers.map((s) => (
-                          <Table.Row key={s.metadata.name}>
-                            <Table.DataCell>
-                              <VStack gap="space-4">
-                                <NextLink className={linkClass} href={`/fleet/mcp-servere/${refKey(s.metadata)}`}>
-                                  <strong>{s.metadata.name}</strong>
-                                </NextLink>
-                                {s.status.route && <Detail as="code">{s.status.route.path}</Detail>}
-                                <Detail>
-                                  {(s.spec?.allowedTools?.length ?? 0) === 1
-                                    ? "1 verktøy"
-                                    : `${s.spec?.allowedTools?.length ?? 0} verktøy`}
-                                  {s.spec?.dataCategory && ` · ${categoryLabel(s.spec.dataCategory)}`}
-                                </Detail>
-                              </VStack>
-                            </Table.DataCell>
-                            <Table.DataCell>
-                              <VStack gap="space-4" align="start">
-                                <StatusTag s={serverStatus(s)} />
-                                {serverShortNext(s, approver) && <Detail>{serverShortNext(s, approver)}</Detail>}
-                              </VStack>
-                            </Table.DataCell>
-                          </Table.Row>
-                        ))}
-                      </Table.Body>
-                    </FleetTable>
-                  </Hide>
-                </>
-              )}
+              {t.servers.length === 0 && <EmptyTeam team={t.team} />}
+              {Object.values(SERVER_GROUPS).map(({ registryOnly, label, description }) => {
+                const tableLabel = `${label}: ${t.team}`;
+                const items = t.servers
+                  .filter((s) => isRegistryOnly(s.spec) === registryOnly)
+                  .map((s) => {
+                    const next = serverShortNext(s, approver);
+                    return {
+                      key: s.metadata.name,
+                      title: (
+                        <NextLink className={linkClass} href={`/fleet/mcp-servere/${refKey(s.metadata)}`}>
+                          <strong>{s.metadata.name}</strong>
+                        </NextLink>
+                      ),
+                      status: <StatusTag s={serverStatus(s)} />,
+                      lines: [
+                        ...(s.status.route
+                          ? [
+                              <Detail key="route" as="code">
+                                {s.status.route.path}
+                              </Detail>,
+                            ]
+                          : []),
+                        <Detail key="facts">
+                          {registryOnly
+                            ? registryRunLabel(s.spec?.registry)
+                            : `${s.spec?.allowedTools?.length ?? 0} verktøy`}
+                          {s.spec?.dataCategory && ` · ${categoryLabel(s.spec.dataCategory)}`}
+                        </Detail>,
+                      ],
+                      next: next && <Detail>{next}</Detail>,
+                    };
+                  });
+                return (
+                  <VStack key={label} gap="space-8">
+                    <Heading level="3" size="small">
+                      {label}
+                    </Heading>
+                    <BodyShort>{description}</BodyShort>
+                    {items.length > 0 && (
+                      <>
+                        <Show below="md">
+                          <CardList
+                            label={tableLabel}
+                            items={items.map((item) => ({
+                              ...item,
+                              lines: [item.status, ...item.lines, ...(item.next ? [item.next] : [])],
+                            }))}
+                          />
+                        </Show>
+                        <Hide below="md">
+                          <FleetTable aria-label={tableLabel}>
+                            <Table.Header>
+                              <Table.Row>
+                                <Table.HeaderCell scope="col">MCP-server</Table.HeaderCell>
+                                <Table.HeaderCell scope="col">Status</Table.HeaderCell>
+                              </Table.Row>
+                            </Table.Header>
+                            <Table.Body>
+                              {items.map((item) => (
+                                <Table.Row key={item.key}>
+                                  <Table.DataCell>
+                                    <VStack gap="space-4">
+                                      {item.title}
+                                      {item.lines}
+                                    </VStack>
+                                  </Table.DataCell>
+                                  <Table.DataCell>
+                                    <VStack gap="space-4" align="start">
+                                      {item.status}
+                                      {item.next}
+                                    </VStack>
+                                  </Table.DataCell>
+                                </Table.Row>
+                              ))}
+                            </Table.Body>
+                          </FleetTable>
+                        </Hide>
+                      </>
+                    )}
+                  </VStack>
+                );
+              })}
             </VStack>
           </VStack>
         </section>
