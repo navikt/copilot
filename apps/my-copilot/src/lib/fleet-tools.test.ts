@@ -7,7 +7,7 @@ vi.mock("@/lib/backend-api", async (orig) => ({
   isLocalDev: () => false,
 }));
 
-import { DiscoveryError, MAX_BODY_BYTES, discoverTools, parseTools } from "./fleet-tools";
+import { DiscoveryError, MAX_BODY_BYTES, classify, discoverTools, parseTools } from "./fleet-tools";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -18,6 +18,21 @@ const kind = (p: Promise<unknown>) =>
     () => "ok",
     (e) => (e instanceof DiscoveryError ? e.kind : String(e))
   );
+
+describe("classify", () => {
+  it.each([
+    ["annotation readOnly beats a write name", "delete_x", { readOnlyHint: true }, "read"],
+    ["annotation destructive beats a read name", "get_x", { destructiveHint: true }, "write"],
+    ["readOnlyHint false beats a read name", "list_x", { readOnlyHint: false }, "write"],
+    ["destructive wins over readOnly", "get_x", { readOnlyHint: true, destructiveHint: true }, "write"],
+    ["read prefix", "search_docs", {}, "read"],
+    ["write prefix", "create_issue", {}, "write"],
+    ["propose prefix", "draft_reply", {}, "propose"],
+    ["unknown name", "frobnicate", {}, "write"],
+    ["mixed case", "List_Items", {}, "read"],
+    ["mixed case propose", "PLAN_x", {}, "propose"],
+  ])("%s", (_, name, ann, want) => expect(classify(name, ann)).toBe(want));
+});
 
 describe("parseTools", () => {
   it("pre-fills risk from annotations and never trusts more than a hint", () => {
@@ -34,6 +49,13 @@ describe("parseTools", () => {
       { name: "slett_kode", suggestedRisk: "write", destructive: true },
       // A string "true" is not a boolean hint: write.
       { name: "lag.notat", suggestedRisk: "write", destructive: false },
+    ]);
+  });
+
+  it("an unannotated list_ tool is read, an unknown one write", () => {
+    expect(parseTools({ tools: [{ name: "list_a" }, { name: "zap" }] }).map((t) => t.suggestedRisk)).toEqual([
+      "read",
+      "write",
     ]);
   });
 
