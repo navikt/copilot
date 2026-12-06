@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	randv2 "math/rand/v2"
 	"net/http"
+	"strconv"
 	"sync/atomic"
 	"time"
 
@@ -40,14 +41,18 @@ type Worker struct {
 
 // Run loads the runtime config and, only when enabled, claims and runs jobs
 // until ctx ends. Disabled returns nil without touching the Channel.
-func (w *Worker) Run(ctx context.Context, getenv func(string) string) error {
-	if _, _, enabled, err := runtimecfg.Load(getenv); err != nil || !enabled {
-		return err
+func (w *Worker) Run(ctx context.Context, getenv func(string) string) (err error) {
+	if _, _, enabled, lerr := runtimecfg.Load(getenv); lerr != nil || !enabled {
+		return lerr
 	}
 	if !w.running.CompareAndSwap(false, true) {
 		return ErrRunning
 	}
-	defer w.running.Store(false)
+	defer func() {
+		if !errors.Is(err, ErrWorkStuck) { // stuck work may still run: this worker never claims again
+			w.running.Store(false)
+		}
+	}()
 	if w.Logger == nil {
 		w.Logger = slog.New(slog.DiscardHandler)
 	}
@@ -55,10 +60,10 @@ func (w *Worker) Run(ctx context.Context, getenv func(string) string) error {
 
 	fails := 0
 	for ctx.Err() == nil {
-		l, sent, ok, err := w.claim(ctx)
-		if err != nil {
+		l, sent, ok, cerr := w.claim(ctx)
+		if cerr != nil {
 			fails++
-			w.Logger.Warn("claim failed", "err", err, "consecutive", fails)
+			w.Logger.Warn("claim failed", "kind", errKind(cerr), "consecutive", fails)
 			sleep(ctx, w.backoff(fails))
 			continue
 		}
@@ -91,6 +96,23 @@ func (w *Worker) claim(ctx context.Context) (l jobchannel.Lease, sent time.Time,
 	return l, sent, ok, err
 }
 
+// errKind names an error without its text: decode and token errors can carry
+// server-supplied or credential-bearing strings.
+func errKind(err error) string {
+	if se, ok := errors.AsType[*jobchannel.StatusError](err); ok {
+		return "http " + strconv.Itoa(se.Code)
+	}
+	switch {
+	case errors.Is(err, jobchannel.ErrGone):
+		return "gone"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	}
+	return "error"
+}
+
 func unknownOutcome(err error) bool {
 	if errors.Is(err, jobchannel.ErrGone) {
 		return false
@@ -102,7 +124,7 @@ func unknownOutcome(err error) bool {
 // runJob reports whether the work got stuck.
 func (w *Worker) runJob(ctx context.Context, l jobchannel.Lease, sent time.Time) bool {
 	if err := jobchannel.CheckLease(l); err != nil {
-		w.Logger.Warn("claim answer rejected", "err", err) // a lease we cannot time is never run
+		w.Logger.Warn("claim answer rejected", "kind", errKind(err)) // a lease we cannot time is never run
 		return false
 	}
 	ttl := time.Duration(l.LeaseTTLSeconds) * time.Second
@@ -138,7 +160,7 @@ func (w *Worker) report(leaseID, code string, fail bool, reportBy time.Time) {
 		}
 		if err == nil || !unknownOutcome(err) {
 			if err != nil {
-				w.Logger.Warn("result not accepted", "err", err)
+				w.Logger.Warn("result not accepted", "kind", errKind(err))
 			}
 			return
 		}

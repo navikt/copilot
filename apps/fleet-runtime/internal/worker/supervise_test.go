@@ -52,7 +52,10 @@ func TestSuperviseDeadlineCountsFromSendTime(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
 		// Claim sent 900 ms before the answer arrived: 1 s TTL leaves 100 ms.
-		out := sup(t.Context(), &fake{}, start.Add(-900*time.Millisecond), sec, time.Hour, blockUntilDone)
+		noAck := &fake{hb: func(context.Context, int) (jobchannel.HeartbeatResponse, error) {
+			return jobchannel.HeartbeatResponse{}, io.ErrUnexpectedEOF
+		}}
+		out := sup(t.Context(), noAck, start.Add(-900*time.Millisecond), sec, time.Hour, blockUntilDone)
 		if out.Reason != Expired || time.Since(start) != 100*time.Millisecond {
 			t.Fatalf("reason %v after %v, want Expired after 100ms", out.Reason, time.Since(start))
 		}
@@ -132,8 +135,14 @@ func TestSuperviseKeepsRunningOnHeartbeatErrors(t *testing.T) {
 		if out.Reason != Expired || time.Since(start) != 3500*time.Millisecond {
 			t.Fatalf("reason %v after %v, want Expired at the deadline", out.Reason, time.Since(start))
 		}
-		if len(f.hbTimes()) != 3 {
-			t.Errorf("%d heartbeats, want 3 (one per second)", len(f.hbTimes()))
+		at := f.hbTimes()
+		if len(at) < 3 || len(at) > 10 {
+			t.Errorf("%d heartbeats in 3.5 s, want one per second and a few more near the end", len(at))
+		}
+		for i := 1; i < len(at); i++ {
+			if at[i].Sub(at[i-1]) < minHeartbeatGap {
+				t.Errorf("heartbeats %v apart: a retry storm", at[i].Sub(at[i-1]))
+			}
 		}
 	})
 }
@@ -185,7 +194,10 @@ func TestSuperviseStuckWork(t *testing.T) {
 		release := make(chan struct{})
 		defer close(release)
 		start := time.Now()
-		out := sup(t.Context(), &fake{}, start, 2*sec, time.Hour, func(context.Context) error { <-release; return nil })
+		noAck := &fake{hb: func(context.Context, int) (jobchannel.HeartbeatResponse, error) {
+			return jobchannel.HeartbeatResponse{}, io.ErrUnexpectedEOF
+		}}
+		out := sup(t.Context(), noAck, start, 2*sec, time.Hour, func(context.Context) error { <-release; return nil })
 		if !out.Stuck || time.Since(start) != 7*sec {
 			t.Fatalf("outcome %+v after %v, want Stuck after expiry + 5s grace", out, time.Since(start))
 		}
@@ -204,15 +216,21 @@ func TestSuperviseShutdownKeepsReportWindow(t *testing.T) {
 	})
 }
 
+// clocked builds a lease whose clock the test moves.
+func clocked(deadline time.Time, now *time.Time) *lease {
+	return &lease{deadline: deadline, cancel: func() {}, timer: time.NewTimer(time.Hour), now: func() time.Time { return *now }}
+}
+
 func TestLeaseFinishAtDeadlineIsExpiry(t *testing.T) {
-	now := time.Now()
+	base := time.Now()
 	for name, tc := range map[string]struct {
 		at   time.Time
 		want Reason
-	}{"before": {now.Add(sec - 1), Finished}, "at": {now.Add(sec), Expired}, "after": {now.Add(2 * sec), Expired}} {
+	}{"before": {base.Add(sec - 1), Finished}, "at": {base.Add(sec), Expired}, "after": {base.Add(2 * sec), Expired}} {
 		t.Run(name, func(t *testing.T) {
-			l := &lease{deadline: now.Add(sec), cancel: func() {}}
-			l.finish(tc.at)
+			now := tc.at
+			l := clocked(base.Add(sec), &now)
+			l.finish()
 			if l.reason != tc.want {
 				t.Fatalf("reason %v, want %v", l.reason, tc.want)
 			}
@@ -220,39 +238,102 @@ func TestLeaseFinishAtDeadlineIsExpiry(t *testing.T) {
 	}
 }
 
-func TestLeaseTimerFiredBeforeRenewalDoesNotStop(t *testing.T) {
-	now := time.Now()
-	l := &lease{deadline: now.Add(10 * sec), cancel: func() {}}
-	l.timer = time.NewTimer(time.Hour)
-	l.expire(now.Add(sec)) // a stale firing: the deadline moved since the timer was set
+func TestLeaseStaleTimerDoesNotStopOrOverArm(t *testing.T) {
+	base := time.Now()
+	now := base.Add(sec)
+	l := clocked(base.Add(10*sec), &now)
+	l.expire() // fired for an old deadline: the lease was renewed since
 	if l.stopped {
 		t.Fatal("stale timer stopped a job with a live lease")
 	}
-	l.expire(now.Add(10 * sec))
+	now = base.Add(10 * sec)
+	l.expire()
 	if !l.stopped || l.reason != Expired {
 		t.Fatal("timer at the deadline must stop the job")
 	}
 }
 
 func TestLeaseNoHeartbeatAtOrAfterDeadline(t *testing.T) {
-	now := time.Now()
-	l := &lease{deadline: now.Add(sec), cancel: func() {}}
-	if _, ok := l.beginHeartbeat(now); !ok {
+	base := time.Now()
+	now := base
+	l := clocked(base.Add(sec), &now)
+	if _, _, ok := l.beginHeartbeat(); !ok {
 		t.Fatal("heartbeat before the deadline refused")
 	}
-	if _, ok := l.beginHeartbeat(now.Add(sec)); ok {
+	now = base.Add(sec)
+	if _, _, ok := l.beginHeartbeat(); ok {
 		t.Fatal("heartbeat sent at the deadline")
 	}
 }
 
 func TestLeaseRenewRefusedAfterStopOrDeadline(t *testing.T) {
-	now := time.Now()
-	l := &lease{deadline: now.Add(sec), cancel: func() {}, timer: time.NewTimer(time.Hour)}
-	if l.renew(now.Add(sec), now, time.Minute) {
+	base := time.Now()
+	now := base.Add(sec)
+	l := clocked(base.Add(sec), &now)
+	if l.renew(base, time.Minute) {
 		t.Fatal("renewed with an ack at the deadline")
 	}
+	now = base
 	l.stop(Killed, time.Time{})
-	if l.renew(now, now, time.Minute) {
+	if l.renew(base, time.Minute) {
 		t.Fatal("renewed after stop")
+	}
+}
+
+func TestLeaseUntilNext(t *testing.T) {
+	base := time.Now()
+	now := base
+	l := clocked(base.Add(30*sec), &now)
+	if d := l.untilNext(10 * sec); d != 10*sec {
+		t.Errorf("full lease: %v", d)
+	}
+	now = base.Add(28 * sec)
+	if d := l.untilNext(10 * sec); d != 2*sec/3 {
+		t.Errorf("two seconds left: %v, want a third of that", d)
+	}
+	now = base.Add(40 * sec)
+	if d := l.untilNext(10 * sec); d != minHeartbeatGap {
+		t.Errorf("past the deadline: %v, want the floor", d)
+	}
+}
+
+func TestSuperviseFirstHeartbeatFitsSlowClaimAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		f := &fake{hb: func(context.Context, int) (jobchannel.HeartbeatResponse, error) {
+			return jobchannel.HeartbeatResponse{}, io.ErrUnexpectedEOF
+		}}
+		// Claim sent 8 s ago, 10 s TTL: ttl/3 = 3.3 s would be too late for the first heartbeat.
+		out := sup(t.Context(), f, start.Add(-8*sec), 10*sec, 10*sec/3, blockUntilDone)
+		at := f.hbTimes()
+		if len(at) == 0 || at[0].Sub(start) >= 2*sec {
+			t.Fatalf("heartbeats at %v: none sent before the lease ran out", at)
+		}
+		if out.Reason != Expired {
+			t.Errorf("reason %v", out.Reason)
+		}
+	})
+}
+
+func TestSuperviseUntrustedTTLInHeartbeat(t *testing.T) {
+	for name, tc := range map[string]struct {
+		cmd  string
+		want Reason
+	}{
+		"continue ignored then expires": {jobchannel.CmdContinue, Expired},
+		"cancel stops without report":   {jobchannel.CmdCancel, Killed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := &fake{hb: func(context.Context, int) (jobchannel.HeartbeatResponse, error) {
+					return jobchannel.HeartbeatResponse{Command: tc.cmd, LeaseTTLSeconds: 3600}, nil
+				}}
+				start := time.Now()
+				out := sup(t.Context(), f, start, 5*sec, sec, blockUntilDone)
+				if out.Reason != tc.want || !out.ReportBy.IsZero() || time.Since(start) > 5*sec {
+					t.Fatalf("outcome %+v after %v", out, time.Since(start))
+				}
+			})
+		})
 	}
 }

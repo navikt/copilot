@@ -70,6 +70,14 @@ const maxMessage = 500
 // ValidClaimToken reports whether s is an acceptable worker-chosen claim token.
 func ValidClaimToken(s string) bool { return claimTokenRE.MatchString(s) }
 
+// MaxTTLSeconds is the longest lease fleet-control grants (FLEET_RUNTIME_LEASE_TTL
+// is limited to 10 minutes). A longer ttl from a server is not trusted.
+const MaxTTLSeconds = 600
+
+// TTLInRange reports whether a ttl from a heartbeat answer is believable. Zero
+// is valid there: kill carries it.
+func TTLInRange(sec int) bool { return sec >= 0 && sec <= MaxTTLSeconds }
+
 // CheckLease rejects a claim answer the worker must not run: a malformed lease
 // id, or no remaining TTL (an older server that omits it would otherwise give a
 // job that is already past its deadline, or one that never ends).
@@ -77,8 +85,8 @@ func CheckLease(l Lease) error {
 	if !leaseIDRE.MatchString(l.LeaseID) {
 		return errors.New("claim returned an invalid lease_id")
 	}
-	if l.LeaseTTLSeconds <= 0 {
-		return errors.New("claim returned no lease_ttl_seconds")
+	if l.LeaseTTLSeconds <= 0 || l.LeaseTTLSeconds > MaxTTLSeconds {
+		return errors.New("claim returned no usable lease_ttl_seconds")
 	}
 	return nil
 }

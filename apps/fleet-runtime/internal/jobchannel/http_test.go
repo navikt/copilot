@@ -193,6 +193,13 @@ func TestFinishValidatesBeforeSending(t *testing.T) {
 	}
 }
 
+func TestFinishNeedsNoContent(t *testing.T) {
+	c, _ := server(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "{}") }) // 200
+	if se, ok := errors.AsType[*StatusError](c.Complete(t.Context(), lid, "ok", "")); !ok || se.Code != 200 {
+		t.Fatal("a 200 was taken as an accepted result")
+	}
+}
+
 func TestFinishGoneAndOtherStatus(t *testing.T) {
 	c, _ := server(t, status(410))
 	if err := c.Complete(t.Context(), lid, "ok", ""); !errors.Is(err, ErrGone) {
@@ -239,6 +246,7 @@ func TestNewHTTPBaseURL(t *testing.T) {
 		"ftp://127.0.0.1":                  false,
 		"https://user:pw@fleet.example.no": false,
 		"https://fleet.example.no?x=1":     false,
+		"https://fleet.example.no?":        false,
 		"":                                 false,
 		"https://":                         false,
 	} {
@@ -255,7 +263,7 @@ func TestCheckLease(t *testing.T) {
 	if CheckLease(Lease{LeaseID: lid, LeaseTTLSeconds: 1}) != nil {
 		t.Error("valid lease refused")
 	}
-	for _, l := range []Lease{{LeaseID: lid}, {LeaseID: lid, LeaseTTLSeconds: -1}, {LeaseID: strings.ToUpper(lid), LeaseTTLSeconds: 1}, {LeaseTTLSeconds: 1}} {
+	for _, l := range []Lease{{LeaseID: lid, LeaseTTLSeconds: MaxTTLSeconds + 1}, {LeaseID: lid}, {LeaseID: lid, LeaseTTLSeconds: -1}, {LeaseID: strings.ToUpper(lid), LeaseTTLSeconds: 1}, {LeaseTTLSeconds: 1}} {
 		if CheckLease(l) == nil {
 			t.Errorf("%+v accepted", l)
 		}

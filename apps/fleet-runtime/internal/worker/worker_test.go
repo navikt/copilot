@@ -1,9 +1,12 @@
 package worker
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
+	"log/slog"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -314,5 +317,82 @@ func TestStuckWorkStopsClaiming(t *testing.T) {
 			t.Errorf("claims=%d results=%v after stuck work", len(f.tokenList()), f.finished())
 		}
 		close(release)
+	})
+}
+
+func TestStuckWorkerCannotRestart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		f := &fake{claim: once(mkLease(5))}
+		w := &Worker{Channel: f, Work: func(context.Context, jobchannel.Lease) error { <-release; return nil }}
+		stop := start(t, w, enabled)
+		time.Sleep(time.Minute)
+		if err := stop(); !errors.Is(err, ErrWorkStuck) {
+			t.Fatalf("Run = %v", err)
+		}
+		if err := w.Run(t.Context(), enabled); !errors.Is(err, ErrRunning) {
+			t.Errorf("second Run = %v, want ErrRunning while the old work may still run", err)
+		}
+		if len(f.tokenList()) != 1 {
+			t.Errorf("%d claims", len(f.tokenList()))
+		}
+		close(release)
+	})
+}
+
+func TestClaimTokenRotatesAfterSuccess(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := &fake{claim: func(ctx context.Context, n int, _ string) (jobchannel.Lease, bool, error) {
+			if n <= 2 {
+				return mkLease(30), true, nil
+			}
+			<-ctx.Done()
+			return jobchannel.Lease{}, false, ctx.Err()
+		}}
+		stop := start(t, &Worker{Channel: f, Work: func(context.Context, jobchannel.Lease) error { return nil }}, enabled)
+		time.Sleep(time.Minute)
+		_ = stop()
+		if tk := f.tokenList(); len(tk) < 2 || tk[0] == tk[1] {
+			t.Fatalf("tokens %v: a claim that succeeded must not be repeated", tk)
+		}
+	})
+}
+
+func TestClaimWithUntrustedTTLIsNotRun(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := &fake{claim: once(mkLease(3600))}
+		w := &Worker{Channel: f, Work: func(context.Context, jobchannel.Lease) error { t.Error("work ran"); return nil }}
+		stop := start(t, w, enabled)
+		time.Sleep(10 * time.Second)
+		_ = stop()
+	})
+}
+
+func TestErrKindHasNoServerText(t *testing.T) {
+	for err, want := range map[error]string{
+		&jobchannel.StatusError{Code: 503}:                   "http 503",
+		jobchannel.ErrGone:                                   "gone",
+		context.DeadlineExceeded:                             "timeout",
+		errors.New(`parsing time "secret-from-server": bad`): "error",
+		&time.ParseError{Value: "secret-from-server"}:        "error",
+	} {
+		if got := errKind(err); got != want {
+			t.Errorf("errKind(%v) = %q, want %q", err, got, want)
+		}
+	}
+}
+
+func TestClaimFailureLogHasNoServerText(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var buf bytes.Buffer
+		f := &fake{claim: func(context.Context, int, string) (jobchannel.Lease, bool, error) {
+			return jobchannel.Lease{}, false, &time.ParseError{Value: "secret-from-server"}
+		}}
+		stop := start(t, &Worker{Channel: f, Logger: slog.New(slog.NewTextHandler(&buf, nil))}, enabled)
+		time.Sleep(5 * time.Second)
+		_ = stop()
+		if !strings.Contains(buf.String(), "claim failed") || strings.Contains(buf.String(), "secret-from-server") {
+			t.Fatalf("log: %s", buf.String())
+		}
 	})
 }

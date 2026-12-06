@@ -33,7 +33,7 @@ type HTTP struct {
 // are never followed, so the bearer token cannot be sent to another host.
 func NewHTTP(baseURL string, tokenSource func(context.Context) (string, error), client *http.Client) (*HTTP, error) {
 	u, err := url.Parse(baseURL)
-	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
 		return nil, errors.New("invalid fleet-control base URL")
 	}
 	if u.Scheme != "https" {
@@ -159,7 +159,7 @@ func (h *HTTP) finish(ctx context.Context, op, leaseID, code, message string) er
 	if err != nil {
 		return err
 	}
-	if status != http.StatusNoContent && status != http.StatusOK {
+	if status != http.StatusNoContent {
 		return &StatusError{status}
 	}
 	return nil
