@@ -143,7 +143,7 @@ test.beforeAll(async () => {
     const { pathname: path, searchParams } = new URL(req.url!, "http://localhost");
     const reportMonth = searchParams.get("month") ?? new Date().toISOString().slice(0, 7);
     if (path === "/api/v1/admin/feedback")
-      return json({ month: reportMonth, rows: [{ page: "/eksempel", item: "page", useful: 7, notUseful: 3 }] });
+      return json({ month: reportMonth, rows: [{ page: "/eksempel", item: "page", useful: 12, notUseful: 5 }] });
     if (path === "/api/v1/admin/feedback/entries") return json([]);
     if (path === "/api/v1/admin/billing/budget-pressure")
       return json({ asOf: `${reportMonth}-01`, total: 42, near: 6, atOrOver: 3, estimated: false });
@@ -324,13 +324,19 @@ for (const width of [320, 375]) {
     const positions = await Promise.all(
       (
         [
-          ["Nyttig", "7"],
-          ["Ikke nyttig", "3"],
-          ["Andel nyttige svar", /70\s%/],
+          ["Nyttig", "12"],
+          ["Ikke nyttig", "5"],
+          ["Andel nyttige svar", /71\s%/],
         ] as const
       ).map(async ([name, value]) => {
         const card = page.getByRole("region", { name, exact: true });
-        await expect(card.getByText(value)).toBeVisible();
+        const number = card.getByText(value, { exact: true });
+        await expect(number).toBeVisible();
+        await expect(number).toHaveCSS("font-size", "18px");
+        await expect(number).toHaveCSS("font-weight", "600");
+        const label = card.getByRole("heading");
+        await expect(label).toHaveCSS("font-size", "14px");
+        await expect(label).toHaveCSS("height", "20px");
         return (await card.boundingBox())!.y;
       })
     );

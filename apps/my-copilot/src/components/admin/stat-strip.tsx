@@ -35,7 +35,7 @@ export function StatCard({ title, children }: { title: string; children: ReactNo
       borderRadius="8"
       borderColor="neutral-subtle"
     >
-      <Label as="h3" size="small" id={id}>
+      <Label as="h3" size="small" id={id} className={styles.label}>
         {title}
       </Label>
       {children}

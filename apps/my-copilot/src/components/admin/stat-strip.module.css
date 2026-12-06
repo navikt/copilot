@@ -16,6 +16,15 @@
     grid-column: 1 / -1;
   }
 
+  .counters:has(> :first-child:nth-last-child(3)) {
+    display: flex;
+  }
+
+  .counters:has(> :first-child:nth-last-child(3)) > * {
+    flex: 1 1 auto;
+    padding-inline: var(--ax-space-4);
+  }
+
   .rich {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -25,10 +34,17 @@
     overflow-wrap: anywhere;
   }
 
+  .label {
+    font-size: var(--ax-font-size-small);
+    font-weight: var(--ax-font-weight-regular);
+    line-height: var(--ax-font-line-height-medium);
+  }
+
   .value,
   .card > :global(.aksel-body-short--large) {
-    font-size: var(--ax-font-size-medium);
-    line-height: var(--ax-font-line-height-medium);
+    font-size: var(--ax-font-size-large);
+    font-weight: var(--ax-font-weight-bold);
+    line-height: var(--ax-font-line-height-large);
   }
 }
 

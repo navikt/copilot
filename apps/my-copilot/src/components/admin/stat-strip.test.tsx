@@ -4,9 +4,9 @@ import styles from "./stat-strip.module.css";
 
 it("puts three counters directly in the compact mobile grid and keeps their labels", () => {
   const counters = [
-    ["Nyttig", "7"],
-    ["Ikke nyttig", "3"],
-    ["Andel nyttige svar", "70 %"],
+    ["Nyttig", "12"],
+    ["Ikke nyttig", "5"],
+    ["Andel nyttige svar", "71 %"],
   ];
   const { container } = render(
     <StatStrip variant="counters" columns={3}>
