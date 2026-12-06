@@ -104,6 +104,8 @@ interface CustomizationCatalogProps {
 }
 
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
+// Match the breakpoint that swaps the filter controls in globals.css.
+const MOBILE_FILTERS = "(width < 768px)";
 
 function subscribeReducedMotion(onChange: () => void) {
   if (typeof window.matchMedia !== "function") return () => {};
@@ -208,6 +210,21 @@ export function CustomizationCatalog({ items }: CustomizationCatalogProps) {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filterButtonRef = useRef<HTMLButtonElement>(null);
   const filterModalRef = useRef<HTMLDialogElement>(null);
+  const inlineFiltersRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!filtersOpen) return;
+    const mobile = window.matchMedia(MOBILE_FILTERS);
+    const closeOnDesktop = () => {
+      if (mobile.matches) return;
+      filterModalRef.current?.close();
+      setFiltersOpen(false);
+      inlineFiltersRef.current?.querySelector("button")?.focus({ preventScroll: true });
+    };
+    mobile.addEventListener("change", closeOnDesktop);
+    closeOnDesktop();
+    return () => mobile.removeEventListener("change", closeOnDesktop);
+  }, [filtersOpen]);
 
   // "Se alle" unmounts its own button; move focus to the results heading instead of losing it.
   const resultsHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -367,7 +384,7 @@ export function CustomizationCatalog({ items }: CustomizationCatalogProps) {
           <TypingSearch value={search} onChange={setSearch} />
         </div>
 
-        <VStack gap="space-16" align="center" className="verktoy-filters-inline">
+        <VStack ref={inlineFiltersRef} gap="space-16" align="center" className="verktoy-filters-inline">
           {filterOptions}
         </VStack>
 
