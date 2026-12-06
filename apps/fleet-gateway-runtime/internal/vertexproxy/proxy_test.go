@@ -28,6 +28,7 @@ type fakeAuthz struct {
 	err        error
 	revalidate atomic.Value // error
 	grant      Grant
+	anyAlias   bool // grants every alias, to test the proxy's own allowlist
 	loose      bool // skips the lease comparison, to test the proxy's own check
 }
 
@@ -38,7 +39,7 @@ func (f *fakeAuthz) Authorize(_ context.Context, azp, job, lease, alias string) 
 	if f.grant == (Grant{}) {
 		return f.grant, nil
 	}
-	if alias != NeonAlias || (lease != f.grant.LeaseID && !f.loose) {
+	if (alias != NeonAlias && !f.anyAlias) || (lease != f.grant.LeaseID && !f.loose) {
 		return Grant{}, ErrNoAccess
 	}
 	return f.grant, nil
@@ -51,15 +52,16 @@ func (f *fakeAuthz) Revalidate(context.Context, Grant) error {
 }
 
 type fakeAudit struct {
-	mu   sync.Mutex
-	recs []AuditRecord
-	fail bool
+	mu        sync.Mutex
+	recs      []AuditRecord
+	fail      bool
+	failAfter int // fail every record after this many succeeded, when > 0
 }
 
 func (f *fakeAudit) Record(_ context.Context, r AuditRecord) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.fail {
+	if f.fail || (f.failAfter > 0 && len(f.recs) >= f.failAfter) {
 		return errors.New("down")
 	}
 	f.recs = append(f.recs, r)
@@ -98,12 +100,12 @@ func newEnv(t *testing.T) *env {
 		e.reply(w, r)
 	}))
 	t.Cleanup(e.srv.Close)
-	e.cfg = Config{Enabled: true, Project: DevProject, NeonModelID: "gemini-4-neon-test", Price: Price{1_000_000, 4_000_000},
+	e.cfg = Config{Enabled: true, Project: DevProject, Price: Price{1_000_000, 4_000_000},
 		Issuer: "iss", Audience: "aud", Role: "vertex.invoke", MaxBodyBytes: 1 << 16, MaxResponseBytes: 1 << 16,
 		MaxOutputTokens: 1000, CallDeadline: 5 * time.Second, RevalidateEvery: 10 * time.Millisecond, Now: func() time.Time { return t0 }}
 	e.ver = &fakeVerifier{cl: Claims{Issuer: "iss", Audience: []string{"aud"}, AuthorizedParty: "app-1", IDType: "app",
 		Roles: []string{"vertex.invoke"}, Expires: t0.Add(time.Hour)}}
-	e.authz = &fakeAuthz{grant: Grant{Team: "copilot", JobID: "job-1", LeaseID: "lease-1"}}
+	e.authz = &fakeAuthz{grant: Grant{Team: "copilot", JobID: "job-1", LeaseID: "lease-1", Profile: "app-1"}}
 	e.build(t)
 	return e
 }
@@ -161,8 +163,6 @@ func TestNewFailsClosed(t *testing.T) {
 		"off":           func(c *Config) { c.Enabled = false },
 		"prod":          func(c *Config) { c.Project = "copilot-prod-c697" },
 		"no price":      func(c *Config) { c.Price = Price{} },
-		"bad id":        func(c *Config) { c.NeonModelID = "gemini-4-neon/../x" },
-		"carbon id":     func(c *Config) { c.NeonModelID = "gemini-4-carbon-1" },
 		"no aud":        func(c *Config) { c.Audience = "" },
 		"long deadline": func(c *Config) { c.CallDeadline = time.Hour },
 	} {
@@ -233,6 +233,7 @@ func TestIdenticalDenialBodies(t *testing.T) {
 func TestModelAllowlist(t *testing.T) {
 	for _, alias := range []string{"gemini-4-carbon", "gemini-4-argon", "gemini-4-neon-x", "gemini-4-hydrogen", "gpt-6-sol"} {
 		e := newEnv(t)
+		e.authz.anyAlias = true
 		if w := e.do("/v1/models/"+alias+":generateContent", goodBody, nil); w.Code != 403 || e.hits.Load() != 0 {
 			t.Errorf("%s: %d", alias, w.Code)
 		}
@@ -301,7 +302,7 @@ func TestOutboundIsRebuilt(t *testing.T) {
 		t.Fatal(w.Code, w.Body)
 	}
 	r := e.last.Load().(*http.Request)
-	wantPath := "/v1/projects/" + DevProject + "/locations/eu/publishers/google/models/gemini-4-neon-test:generateContent"
+	wantPath := "/v1/projects/" + DevProject + "/locations/eu/publishers/google/models/" + NeonVertexID + ":generateContent"
 	if r.URL.Path != wantPath || r.URL.RawQuery != "" {
 		t.Errorf("path %q", r.URL.String())
 	}
@@ -596,5 +597,45 @@ func TestProxyComparesLeaseItself(t *testing.T) {
 	e.authz.grant.LeaseID = "lease-2"
 	if w := e.do(goodPath, goodBody, nil); w.Code != 403 || e.hits.Load() != 0 {
 		t.Fatalf("%d", w.Code)
+	}
+}
+
+func TestRevalidateAfterTokenFetch(t *testing.T) {
+	e := newEnv(t)
+	h, _ := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Audit: e.audit, Upstream: e.srv.URL,
+		Tokens: tokenFunc(func() (string, error) { e.authz.revalidate.Store(errors.New("revoked")); return "t", nil })})
+	e.h = h
+	if w := e.do(goodPath, goodBody, nil); w.Code != 503 || e.hits.Load() != 0 || e.used() != 0 {
+		t.Fatalf("%d hits=%d used=%d", w.Code, e.hits.Load(), e.used())
+	}
+}
+
+type tokenFunc func() (string, error)
+
+func (f tokenFunc) Token(context.Context) (string, error) { return f() }
+
+func TestGrantMustCarryVerifiedProfile(t *testing.T) {
+	e := newEnv(t)
+	e.authz.grant.Profile = "someone-else"
+	if w := e.do(goodPath, goodBody, nil); w.Code != 503 || e.hits.Load() != 0 {
+		t.Fatalf("%d", w.Code)
+	}
+}
+
+func TestUsageOverflowKeepsHold(t *testing.T) {
+	e := newEnv(t)
+	e.reply = func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":9223372036854775000,"thoughtsTokenCount":9223372036854775000,"totalTokenCount":5}}`)
+	}
+	if w := e.do(goodPath, goodBody, nil); w.Code != 502 || e.used() == 0 {
+		t.Fatalf("%d used=%d", w.Code, e.used())
+	}
+}
+
+func TestFinalAuditFailureWithholdsAnswer(t *testing.T) {
+	e := newEnv(t)
+	e.audit.failAfter = 1
+	if w := e.do(goodPath, goodBody, nil); w.Code != 502 || strings.Contains(w.Body.String(), "candidates") {
+		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 }

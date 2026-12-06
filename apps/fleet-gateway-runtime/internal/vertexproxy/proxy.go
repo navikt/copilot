@@ -143,7 +143,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, ErrNoAccess):
 		forbidden(w)
 		return
-	case err != nil || g.Team == "" || g.JobID == "" || g.LeaseID == "":
+	case err != nil || g.Team == "" || g.JobID == "" || g.LeaseID == "" || g.Profile != cl.AuthorizedParty:
 		reply(w, http.StatusServiceUnavailable, "unavailable")
 		return
 	}
@@ -206,7 +206,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			reply(w, http.StatusBadGateway, "settle_failed")
 			return
 		}
-		h.audit(r.Context(), rec, "settled", "ok", start)
+		if !h.audit(r.Context(), rec, "settled", "ok", start) { // spend is settled; withhold the answer so the gap is visible
+			reply(w, http.StatusBadGateway, "audit_failed")
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(resp)
@@ -260,18 +263,19 @@ func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, 
 		}
 	}()
 
-	if h.d.Authz.Revalidate(ctx, g) != nil { // nothing is sent yet, so the hold is released
-		return http.StatusServiceUnavailable, nil, usage{}, "", "lease_lost_before_send"
-	}
 	tok, err := h.d.Tokens.Token(ctx)
 	if err != nil || tok == "" {
 		return http.StatusBadGateway, nil, usage{}, "", "token_failed"
+	}
+	// Last check before bytes leave; nothing is sent yet, so a failure releases the hold.
+	if h.d.Authz.Revalidate(ctx, g) != nil {
+		return http.StatusServiceUnavailable, nil, usage{}, "", "lease_lost_before_send"
 	}
 	base := "https://" + Host
 	if h.d.Upstream != "" {
 		base = h.d.Upstream
 	}
-	u := base + "/v1/projects/" + h.cfg.Project + "/locations/" + Location + "/publishers/google/models/" + h.cfg.NeonModelID + ":generateContent"
+	u := base + "/v1/projects/" + h.cfg.Project + "/locations/" + Location + "/publishers/google/models/" + NeonVertexID + ":generateContent"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(body))
 	if err != nil {
 		return http.StatusBadGateway, nil, usage{}, "", "upstream_error"
@@ -327,12 +331,15 @@ func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, 
 	// Usage is untrusted. The total must be present and reconcile with the parts, so thinking tokens
 	// cannot be dropped silently; anything else keeps the hold.
 	const sane = 1 << 30
-	if um.Prompt == nil || um.Candidates == nil || um.Total == nil || *um.Prompt < 0 || *um.Candidates < 0 || *um.Total > sane {
+	if um.Prompt == nil || um.Candidates == nil || um.Total == nil || *um.Prompt < 0 || *um.Candidates < 0 || *um.Candidates > sane || *um.Total > sane {
 		return http.StatusBadGateway, nil, usage{}, gid, "usage_missing"
 	}
 	var th int64
 	if um.Thoughts != nil {
 		th = *um.Thoughts
+		if th > sane {
+			return http.StatusBadGateway, nil, usage{}, gid, "usage_missing"
+		}
 	}
 	out := *um.Total - *um.Prompt
 	if th < 0 || out < *um.Candidates+th || *um.Prompt > sane {
@@ -345,7 +352,9 @@ func (h *Handler) audit(ctx context.Context, r AuditRecord, decision, reason str
 	r.Time, r.Decision, r.Reason = h.cfg.Now().UTC(), decision, reason
 	r.LatencyMS = r.Time.Sub(start).Milliseconds()
 	// Detached from the request: a disconnecting client must not drop the audit row.
-	return h.d.Audit.Record(context.WithoutCancel(ctx), r) == nil
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer cancel()
+	return h.d.Audit.Record(ctx, r) == nil
 }
 
 // cost rounds up so a reservation is never below the real price.

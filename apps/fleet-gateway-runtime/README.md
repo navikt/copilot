@@ -9,7 +9,7 @@ Run the tests with `mise run test` in this directory.
 - Off unless `FLEET_VERTEX_PROXY=on`. Unset or empty is off; any other value fails startup (`ParseSwitch`).
 - `generateContent` only, on `POST /v1/models/gemini-4-neon:generateContent`. Streaming, `countTokens`, encoded paths, query strings and `Content-Encoding` are refused.
 - One model: Gemini 4 Neon. Carbon is not allowed until price, EU entitlement and abuse terms are pinned (ADR-0002, review F-14). Sol and Astra go through the Copilot API, never here.
-- Project, host (`aiplatform.eu.rep.googleapis.com`), location `eu`, model ID and path come from config. The agent chooses none of them.
+- Project, host (`aiplatform.eu.rep.googleapis.com`), location `eu`, model ID (pinned const) and path are fixed. The agent chooses none of them.
 - Budget: reserve an upper bound before each call (body bytes as input tokens, clamped `maxOutputTokens` as output, thinking included), settle from the final usage, refund the unspent part. Overrun refunds nothing and is recorded. Ambiguous outcomes (5xx, transport error, missing usage, lease lost) keep the whole hold. Refusals before a charge can exist (400, 401, 403, 429, token failure) release it.
 - Team cap starts at 50 USD per month. A team can raise it with a logged reason (who, when, old, new). Above the platform ceiling (150 USD) the change is refused here; that needs platform approval.
 - 401 for an unverified or unknown profile, 403 for a known profile without access (also model and cap denials, same body). Lookup outage is 503. Upstream 401/403 become 502 `model_auth`.
@@ -29,7 +29,7 @@ Run the tests with `mise run test` in this directory.
 | Lease, cancel, kill switch | fleet-control | Checked at admission and every `RevalidateEvery` (at most 10 s) while a call is open; a change cancels the outbound context |
 | Vertex response and `usageMetadata` | Google (untrusted) | `totalTokenCount` is required and must reconcile with prompt, candidates and thoughts; anything else keeps the hold. Only 400, 401, 403, 404 and 429 release a hold; response size capped; upstream error text never reaches the agent or the log |
 | Google token | `TokenSource` | Added at the outbound call only; the sandbox never sees it |
-| Price and config | platform | Missing price, wrong project, bad model ID, off switch: `New` fails |
+| Price and config | platform | Missing price, wrong project, off switch: `New` fails |
 
 ## IAM (documented, not changed here)
 

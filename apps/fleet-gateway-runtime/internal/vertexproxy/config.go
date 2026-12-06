@@ -5,7 +5,6 @@ package vertexproxy
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"time"
 )
 
@@ -19,6 +18,8 @@ const (
 	ModelNeon = "Gemini 4 Neon"
 	// NeonAlias is the name the agent uses in the path.
 	NeonAlias = "gemini-4-neon"
+	// NeonVertexID is the pinned Vertex model ID, matched by equality. Unverified: confirm on the Vertex model page before the first dev call.
+	NeonVertexID = "gemini-4-neon"
 
 	DefaultCapMicroUSD      int64 = 50_000_000  // 50 USD per team and month
 	PlatformCeilingMicroUSD int64 = 150_000_000 // above this needs platform approval; refused here
@@ -42,9 +43,7 @@ type Price struct{ InputPerMTok, OutputPerMTok int64 }
 type Config struct {
 	Enabled bool
 	Project string // must be DevProject
-	// NeonModelID is the exact Vertex model ID for ModelNeon, matched with ==.
-	NeonModelID string
-	Price       Price
+	Price   Price
 	// Token checks: exact issuer, exact audience, app-role.
 	Issuer, Audience, Role string
 
@@ -56,9 +55,6 @@ type Config struct {
 	Now              func() time.Time // test seam
 }
 
-// Only a Neon ID is accepted, so a Carbon ID cannot be billed and audited as Neon.
-var modelIDRe = regexp.MustCompile(`^gemini-4-neon[a-z0-9.-]{0,40}$`)
-
 // ErrDisabled is returned by New when the switch is off.
 var ErrDisabled = errors.New("vertex proxy is off")
 
@@ -68,8 +64,6 @@ func (c Config) validate() error {
 		return ErrDisabled
 	case c.Project != DevProject:
 		return errors.New("project must be the dev project; prod is not configured")
-	case !modelIDRe.MatchString(c.NeonModelID):
-		return errors.New("NeonModelID must be a gemini-4-neon model ID")
 	case c.Price.InputPerMTok <= 0 || c.Price.OutputPerMTok <= 0 || c.Price.InputPerMTok > 1e9 || c.Price.OutputPerMTok > 1e9:
 		return errors.New("price missing or out of range")
 	case c.Issuer == "" || c.Audience == "" || c.Role == "":

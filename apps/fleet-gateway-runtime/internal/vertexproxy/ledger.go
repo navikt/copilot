@@ -18,7 +18,7 @@ var (
 // A Postgres ledger shared with the Copilot spend replaces MemLedger before more than one replica runs.
 type Ledger interface {
 	// Reserve holds amount against the team's cap for the UTC month of now. It must be atomic across callers.
-	// commit writes the admission audit row; a real ledger runs it in the same transaction, and an error means no hold.
+	// commit writes the admission audit row; an error means no hold. A Postgres ledger writes the admission row itself inside its own transaction; the callback is the in-memory seam.
 	Reserve(ctx context.Context, team, callID string, amount int64, now time.Time, commit func() error) error
 	// Settle closes the call at the actual cost. The unspent part is refunded; an overrun refunds nothing and is returned.
 	Settle(ctx context.Context, callID string, actual int64) (overrun int64, err error)
