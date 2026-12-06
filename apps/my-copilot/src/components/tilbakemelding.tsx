@@ -20,9 +20,9 @@ import { FeedbackUsageSummaryView } from "@/components/feedback-usage-summary";
 const STORAGE_PREFIX = "ki-utvikling:tilbakemelding:";
 const EVENT = "ki-utvikling-tilbakemelding";
 
-// Fallback when localStorage throws (private mode, blocked storage) and in-flight dedupe.
+// Fallback when localStorage throws (private mode, blocked storage).
 const answeredInMemory = new Set<string>();
-const pendingInMemory = new Set<string>();
+const submissions = new Map<string, { useful: boolean } | { error: string }>();
 
 function storageKey(page: string, item: string): string {
   return `${STORAGE_PREFIX}${page}:${item}`;
@@ -59,7 +59,7 @@ function subscribe(onChange: () => void) {
 /** @internal Exposed only for tests to reset module-level memory between runs. */
 export function _resetTilbakemeldingMemoryForTest() {
   answeredInMemory.clear();
-  pendingInMemory.clear();
+  submissions.clear();
 }
 
 export interface TilbakemeldingProps {
@@ -83,8 +83,6 @@ function FeedbackForm({ page, item, variant, usageSummary, votes, loadingVotes, 
   const normalizedItem = item ?? "";
   const key = storageKey(page, normalizedItem);
   const questionId = useId();
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [useful, setUseful] = useState<boolean>();
   const [preview, setPreview] = useState<FeedbackUsageSummary>();
   const [freeText, setFreeText] = useState("");
@@ -94,6 +92,14 @@ function FeedbackForm({ page, item, variant, usageSummary, votes, loadingVotes, 
     () => readAnswered(key),
     () => false
   );
+  const submission = useSyncExternalStore(
+    subscribe,
+    () => submissions.get(key),
+    () => undefined
+  );
+  const pending = submission && "useful" in submission ? submission : undefined;
+  const selected = pending?.useful ?? useful;
+  const error = submission && "error" in submission ? submission.error : undefined;
 
   const isTip = (variant ?? (normalizedItem ? "tip" : "page")) === "tip";
   const isTool = variant === "tool";
@@ -110,10 +116,12 @@ function FeedbackForm({ page, item, variant, usageSummary, votes, loadingVotes, 
   }
 
   async function send() {
-    if (useful === undefined || loadingVotes || pendingInMemory.has(key) || readAnswered(key)) return;
-    pendingInMemory.add(key);
-    setSubmitting(true);
-    setError(null);
+    const current = submissions.get(key);
+    if (useful === undefined || loadingVotes || (current && "useful" in current) || readAnswered(key)) return;
+    submissions.set(key, { useful });
+    window.dispatchEvent(new Event(EVENT));
+    if (isTool) setUseful(undefined);
+    let failure: string | undefined;
     try {
       const res = await fetch("/api/feedback", {
         method: "POST",
@@ -131,18 +139,17 @@ function FeedbackForm({ page, item, variant, usageSummary, votes, loadingVotes, 
         onSubmitted?.(useful);
         return;
       }
-      setError(
+      failure =
         res.status === 429
           ? "For mange svar akkurat nå. Prøv igjen om litt."
-          : "Kunne ikke sende tilbakemelding. Prøv igjen."
-      );
+          : "Kunne ikke sende tilbakemelding. Prøv igjen.";
     } catch {
-      setError("Kunne ikke sende tilbakemelding. Prøv igjen.");
+      failure = "Kunne ikke sende tilbakemelding. Prøv igjen.";
     } finally {
-      pendingInMemory.delete(key);
-      setSubmitting(false);
+      if (failure) submissions.set(key, { error: failure });
+      else submissions.delete(key);
+      window.dispatchEvent(new Event(EVENT));
     }
-    if (isTool) setUseful(undefined);
   }
 
   const thanks = (
@@ -162,37 +169,52 @@ function FeedbackForm({ page, item, variant, usageSummary, votes, loadingVotes, 
             const Icon = answer ? ThumbUpIcon : ThumbDownIcon;
             const voteCount = answer ? votes?.useful : votes?.notUseful;
             const text = isTool ? `${label} ${voteCount ?? "–"}` : label;
+            const countId = `${questionId}-${label}`;
+            const countDescription =
+              voteCount === undefined
+                ? "Antall stemmer er ukjent."
+                : `${voteCount} ${voteCount === 1 ? "stemme" : "stemmer"} de siste 12 månedene.`;
             return answered ? (
               <HStack key={label} align="center" gap="space-4">
                 <Icon aria-hidden />
-                <BodyShort size="small">{text}</BodyShort>
+                <BodyShort size="small">
+                  <span aria-hidden>{text}</span>
+                  <span className="sr-only">
+                    {label}. {countDescription}
+                  </span>
+                </BodyShort>
               </HStack>
             ) : (
               <Button
                 key={label}
                 type="button"
                 size="small"
-                variant={isTool && useful === answer ? "primary" : "secondary"}
+                variant={isTool && selected === answer ? "primary" : "secondary"}
                 icon={isTool ? <Icon aria-hidden /> : undefined}
-                disabled={submitting}
-                aria-pressed={useful === answer}
-                aria-describedby={questionId}
+                disabled={pending !== undefined}
+                aria-pressed={selected === answer}
+                aria-describedby={isTool ? `${questionId} ${countId}` : questionId}
                 onClick={() => selectAnswer(answer)}
               >
                 {text}
+                {isTool && (
+                  <span id={countId} hidden>
+                    {countDescription}
+                  </span>
+                )}
               </Button>
             );
           })}
         </HStack>
       </HStack>
       {answered && thanks}
-      {!answered && useful !== undefined && (
+      {!answered && selected !== undefined && (
         <VStack gap="space-8">
           <Textarea
             label="Vil du si mer? (valgfritt)"
             description="Ikke skriv personopplysninger eller saksopplysninger. Maks 1 000 tegn."
             size="small"
-            disabled={submitting}
+            disabled={pending !== undefined}
             value={freeText}
             onChange={(event) => setFreeText(Array.from(event.target.value).slice(0, MAX_FEEDBACK_TEXT).join(""))}
           />
@@ -202,7 +224,7 @@ function FeedbackForm({ page, item, variant, usageSummary, votes, loadingVotes, 
               <Checkbox
                 size="small"
                 checked={shareUsage}
-                disabled={submitting}
+                disabled={pending !== undefined}
                 onChange={(e) => setShareUsage(e.target.checked)}
               >
                 Del dette sammendraget av bruken min
@@ -210,7 +232,12 @@ function FeedbackForm({ page, item, variant, usageSummary, votes, loadingVotes, 
             </>
           )}
           <HStack>
-            <Button type="button" size="small" onClick={() => void send()} loading={submitting || loadingVotes}>
+            <Button
+              type="button"
+              size="small"
+              onClick={() => void send()}
+              loading={pending !== undefined || loadingVotes}
+            >
               Send tilbakemelding
             </Button>
           </HStack>

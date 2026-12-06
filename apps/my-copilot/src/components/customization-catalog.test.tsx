@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, within } from "@testing-library/react";
+import { act, render, screen, fireEvent, within } from "@testing-library/react";
 import type { EnrichedCustomization } from "@/lib/enrich-customizations";
 import { getAllCustomizations } from "@/lib/customizations";
 import { enrichWithUsage } from "@/lib/enrich-customizations";
@@ -88,6 +88,15 @@ describe("CustomizationCatalog", () => {
   });
 
   afterEach(() => vi.restoreAllMocks());
+
+  it("requests feedback totals once across Strict Mode effect replay", async () => {
+    await act(async () => {
+      render(<CustomizationCatalog items={ITEMS} />, { reactStrictMode: true });
+    });
+
+    const totalsRequests = vi.mocked(fetch).mock.calls.filter(([url]) => url === "/api/feedback?page=%2Fverktoy");
+    expect(totalsRequests).toHaveLength(1);
+  });
 
   it("counts distinct filters and preserves repeated unrelated params when a type chip is removed", () => {
     mockSearchParams = new URLSearchParams("type=agent,agent,mcp&domain=frontend&q=aksel&view=a&view=b");
