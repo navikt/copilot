@@ -124,7 +124,7 @@ Worker endpoints return plain text errors. The separate `/apis/fleet.nav.no/v1al
 | `RUNTIME_ENABLED` | Deployer | `true`, `false` | Off; no other variable is read | Startup error |
 | `TOOL_PATH` | Deployer | `ingress` | Startup error when enabled | Startup error (`psc`, `mesh`, `relay` are reserved) |
 | `JOB_CHANNEL` | Deployer | `http` | Startup error when enabled | Startup error (`pubsub` is reserved) |
-| `RUNTIME_INGRESS_WHITELIST` | Deployer | Comma-separated CIDRs; IPv4 not shorter than `/8`, IPv6 not shorter than `/32`, no IPv4-mapped IPv6 | Startup error when enabled | Startup error on any invalid or empty entry |
+| `RUNTIME_INGRESS_WHITELIST` | Deployer | Comma-separated CIDRs; IPv4 not shorter than `/8`, IPv6 not shorter than `/32`, no IPv4-mapped IPv6; at most 32 entries | Startup error when enabled | Startup error on any invalid or empty entry |
 
 The runtime is off unless `RUNTIME_ENABLED=true`. Fail closed means no fallback transport and no default whitelist.
 

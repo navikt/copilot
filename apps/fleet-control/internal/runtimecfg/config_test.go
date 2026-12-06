@@ -1,6 +1,10 @@
 package runtimecfg
 
-import "testing"
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
 
 func TestRuntimeContractConfig(t *testing.T) {
 	want := Config{ToolPath: "ingress", JobChannel: "http"}
@@ -98,6 +102,15 @@ func TestRuntimeContractLoad(t *testing.T) {
 			if _, _, enabled, err := Load(env(with(k, ""))); enabled || err == nil {
 				t.Errorf("enabled with empty %s", k)
 			}
+		}
+	})
+	t.Run("whitelist_too_many_entries", func(t *testing.T) {
+		var parts []string
+		for i := 0; i < 256; i++ {
+			parts = append(parts, fmt.Sprintf("%d.0.0.0/8", i))
+		}
+		if _, err := ParseWhitelist(strings.Join(parts, ",")); err == nil {
+			t.Error("accepted 256 /8 entries")
 		}
 	})
 	t.Run("enabled_requires_whitelist", func(t *testing.T) {

@@ -60,6 +60,9 @@ func Load(getenv func(string) string) (cfg Config, whitelist []netip.Prefix, ena
 	return cfg, whitelist, true, nil
 }
 
+// maxWhitelistEntries keeps many /8s from adding up to every address (256 of them do).
+const maxWhitelistEntries = 32
+
 // minBits is the shortest prefix accepted: broad enough for NAT ranges, too narrow
 // for a catch-all, also when a catch-all is split into halves.
 func minBits(p netip.Prefix) int {
@@ -73,8 +76,12 @@ func minBits(p netip.Prefix) int {
 // nginx whitelist-source-range annotation. Empty lists, empty entries, invalid
 // CIDRs, IPv4-mapped IPv6, and prefixes shorter than /8 (IPv4) or /32 (IPv6) are rejected, so the ingress is never open to everyone.
 func ParseWhitelist(list string) ([]netip.Prefix, error) {
+	entries := strings.Split(list, ",")
+	if len(entries) > maxWhitelistEntries {
+		return nil, fmt.Errorf("ingress whitelist has more than %d entries", maxWhitelistEntries)
+	}
 	var out []netip.Prefix
-	for _, entry := range strings.Split(list, ",") {
+	for _, entry := range entries {
 		p, err := netip.ParsePrefix(strings.TrimSpace(entry))
 		if err != nil {
 			return nil, fmt.Errorf("ingress whitelist entry %q: %w", entry, err)
