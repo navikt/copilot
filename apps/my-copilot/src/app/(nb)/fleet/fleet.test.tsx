@@ -1182,7 +1182,8 @@ describe("/fleet", () => {
 });
 
 describe("/fleet/godkjenning", () => {
-  const page = async (team?: string) => render(await (await import("./godkjenning/page")).default(sp(team)));
+  const page = async (team?: string) =>
+    render(await (await import("../(fleet-approval)/fleet/godkjenning/page")).default(sp(team)));
   beforeEach(() => {
     nav.path = "/fleet/godkjenning";
     vi.unstubAllEnvs();
@@ -1242,7 +1243,11 @@ describe("/fleet/godkjenning", () => {
       });
     const owner = async (eier: string) =>
       render(
-        await (await import("./godkjenning/page")).default({ searchParams: Promise.resolve({ team: "copilot", eier }) })
+        await (
+          await import("../(fleet-approval)/fleet/godkjenning/page")
+        ).default({
+          searchParams: Promise.resolve({ team: "copilot", eier }),
+        })
       );
 
     it("lists every team's pending version from the cross-namespace list, with a team filter", async () => {
@@ -1506,12 +1511,14 @@ describe("/fleet/admin", () => {
   it("links to the page from the side menu for team copilot only", async () => {
     platform({ [`${API}/mcpservers`]: { items: [server()] } });
     nav.path = "/fleet/godkjenning";
-    const { container } = render(await (await import("./godkjenning/page")).default(sp("copilot")));
+    const { container } = render(
+      await (await import("../(fleet-approval)/fleet/godkjenning/page")).default(sp("copilot"))
+    );
     const menu = within(container.querySelector('nav[aria-label="Fleet"]') as HTMLElement);
     expect(menu.getAllByRole("link", { name: "Oversikt for team copilot" })[0]).toHaveAttribute("href", "/fleet/admin");
     cleanup();
     stub();
-    const other = render(await (await import("./godkjenning/page")).default(sp("team-a")));
+    const other = render(await (await import("../(fleet-approval)/fleet/godkjenning/page")).default(sp("team-a")));
     const otherMenu = within(other.container.querySelector('nav[aria-label="Fleet"]') as HTMLElement);
     expect(otherMenu.queryByRole("link", { name: "Oversikt for team copilot" })).toBeNull();
   });

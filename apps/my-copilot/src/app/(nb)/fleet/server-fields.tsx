@@ -164,10 +164,18 @@ export function ToolsFields({ s, set, errors, requireRos }: FieldProps & { requi
             </caption>
             <Table.Header role="rowgroup" className="max-md:sr-only">
               <Table.Row role="row">
-                <Table.HeaderCell role="columnheader" scope="col">Tillatt</Table.HeaderCell>
-                <Table.HeaderCell role="columnheader" scope="col">Verktøy</Table.HeaderCell>
-                <Table.HeaderCell role="columnheader" scope="col">Beskrivelse</Table.HeaderCell>
-                <Table.HeaderCell role="columnheader" scope="col">Hva gjør verktøyet?</Table.HeaderCell>
+                <Table.HeaderCell role="columnheader" scope="col">
+                  Tillatt
+                </Table.HeaderCell>
+                <Table.HeaderCell role="columnheader" scope="col">
+                  Verktøy
+                </Table.HeaderCell>
+                <Table.HeaderCell role="columnheader" scope="col">
+                  Beskrivelse
+                </Table.HeaderCell>
+                <Table.HeaderCell role="columnheader" scope="col">
+                  Hva gjør verktøyet?
+                </Table.HeaderCell>
               </Table.Row>
             </Table.Header>
             <Table.Body role="rowgroup" className="max-md:!block">

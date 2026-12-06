@@ -4,11 +4,11 @@ import { BodyLong } from "@navikt/ds-react";
 import { fullName, getUser } from "@/lib/auth";
 import { fleetApi, fleetLoad, requireFleet } from "@/lib/fleet-control";
 import { TEAM_COOKIE, isName } from "@/lib/fleet-names";
-import { FleetFrame, fleetRobots, teamNavLoader } from "../frame";
+import { FleetFrame, fleetRobots, teamNavLoader } from "@/app/(nb)/fleet/frame";
 import { approvalRule, PLATFORM_TEAM } from "@/lib/fleet-approval";
-import { LinkText } from "../nav";
-import { FleetProblemAlert } from "../fleet-ui";
-import { OwnerFilter, ServerInbox } from "../inbox";
+import { LinkText } from "@/app/(nb)/fleet/nav";
+import { FleetProblemAlert } from "@/app/(nb)/fleet/fleet-ui";
+import { OwnerFilter, ServerInbox } from "@/app/(nb)/fleet/inbox";
 import { searchParamEntries, type SearchParams } from "@/components/admin/period-picker";
 
 export const metadata: Metadata = { title: "Til godkjenning – Fleet", robots: fleetRobots };
@@ -18,6 +18,7 @@ type Props = { searchParams: Promise<SearchParams> };
 /**
  * What waits on the team: the side navigation's «Til godkjenning».
  * The platform team sees every team's pending versions, with a filter by owner team (#3095).
+ * The separate route group keeps the GET form out of Fleet's streamed loading boundary, which needs JavaScript.
  */
 export default async function ApprovalPage({ searchParams }: Props) {
   requireFleet();
