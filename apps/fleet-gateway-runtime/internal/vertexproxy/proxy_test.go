@@ -727,7 +727,7 @@ func TestPanicAfterReserveClosesHold(t *testing.T) {
 func TestUpstreamOverrideMustBeLoopback(t *testing.T) {
 	e := newEnv(t)
 	d := Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}}
-	for _, u := range []string{"https://evil.example", "http://10.0.0.1", "http://localhost.evil.example", "ftp://127.0.0.1", "http://u@127.0.0.1", "::bad", "http://127.0.0.1/x", "http://127.0.0.1?x=1", "http://127.0.0.1#f"} {
+	for _, u := range []string{"https://evil.example", "http://10.0.0.1", "http://localhost.evil.example", "ftp://127.0.0.1", "http://u@127.0.0.1", "::bad", "http://127.0.0.1/x", "http://127.0.0.1?x=1", "http://127.0.0.1#f", "http://127.0.0.1#", "http://127.0.0.1?"} {
 		d.Upstream = u
 		if _, err := New(e.cfg, d); err == nil {
 			t.Errorf("%q accepted", u)
