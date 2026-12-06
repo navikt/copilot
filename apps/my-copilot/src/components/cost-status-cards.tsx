@@ -1,6 +1,5 @@
 import { BodyShort, Detail, Link } from "@navikt/ds-react";
-import { StatCard } from "@/components/admin/stat-card";
-import { StatStrip } from "@/components/admin/stat-strip";
+import { StatCard, StatCardDetails, StatStrip } from "@/components/admin/stat-strip";
 import { loadMonthInsights } from "@/components/cost-anomalies";
 import { getCostForecast } from "@/lib/cached-bigquery";
 import { forecastMethodLabel, headlineForecast } from "@/lib/cost-forecast";
@@ -25,7 +24,7 @@ export function CostStatusCardsView({
   const headline = headlineForecast(data);
   const used = data.net_to_date_usd;
   return (
-    <StatStrip columns={insights === undefined ? 4 : 5}>
+    <StatStrip variant="rich" columns={insights === undefined ? 4 : 5}>
       <StatCard title={`Forbruk hittil i ${monthName(data.month)}`}>
         <BodyShort size="large" weight="semibold">
           {formatUSD(used)}
@@ -40,7 +39,9 @@ export function CostStatusCardsView({
           <>
             <BodyShort>{range(headline)}</BodyShort>
             <Detail textColor="subtle">Anslag ({forecastMethodLabel[headline.model]}).</Detail>
-            <Detail textColor="subtle">Ved månedsslutt. Usikkerhetsområdet dekker omtrent ni av ti utfall.</Detail>
+            <StatCardDetails>
+              <Detail textColor="subtle">Ved månedsslutt. Usikkerhetsområdet dekker omtrent ni av ti utfall.</Detail>
+            </StatCardDetails>
           </>
         ) : (
           <BodyShort>For lite data ennå.</BodyShort>

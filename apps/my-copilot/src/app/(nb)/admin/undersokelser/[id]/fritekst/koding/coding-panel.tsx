@@ -15,7 +15,7 @@ import {
   Table,
   VStack,
 } from "@navikt/ds-react";
-import { StatCard } from "@/components/admin/stat-card";
+import { StatCard, StatCardValue, StatStrip } from "@/components/admin/stat-strip";
 import { InsightSection } from "@/components/insight-page";
 import { ScrollRegion } from "@/components/scroll-region";
 import { formatNumber, formatShare } from "@/lib/format";
@@ -370,11 +370,11 @@ export function CodingPanel({ coding }: { coding: SurveyCoding }) {
         <NextText coding={coding} />
       </InsightSection>
       <InsightSection id="uenighet" title="Uenighet">
-        <StatCard title="Uavklarte uenigheter">
-          <Heading as="p" size="large">
-            {formatNumber(open)}
-          </Heading>
-        </StatCard>
+        <StatStrip variant="counters" columns={1}>
+          <StatCard title="Uavklarte uenigheter">
+            <StatCardValue size="large">{formatNumber(open)}</StatCardValue>
+          </StatCard>
+        </StatStrip>
         {coding.disagreements.length === 0 ? (
           <BodyShort>Ingen uavklart uenighet.</BodyShort>
         ) : (

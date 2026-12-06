@@ -101,6 +101,13 @@ const COMPARE = {
   ],
 };
 
+const FOUR_ROUNDS = [
+  wave("q2-2025", "Utviklerundersøkelsen våren 2025", "2025-03-24", "2025-04-30", 95),
+  wave("q4-2025", "Utviklerundersøkelsen høsten 2025", "2025-10-13", "2025-10-27", 104),
+  ...COMPARE.surveys,
+];
+const FOUR_ROUND_IDS = FOUR_ROUNDS.map((round) => round.id).join(",");
+
 let mock: Server;
 let app: ChildProcess | undefined;
 let teamLoad: Promise<void> | undefined;
@@ -115,32 +122,46 @@ test.beforeAll(async () => {
       return json({ active: true, name: "E2E, Test", preferred_username: "e2e@nav.no", groups: [ADMINS] });
     if (req.url === "/api/v1/surveys/active") return json({ surveys: [] });
     if (req.url === "/api/v1/admin/surveys/q4-2026/results") return json(RESULTS);
-    if (req.url?.startsWith("/api/v1/admin/surveys/compare")) return json(COMPARE);
+    const { pathname: path, searchParams } = new URL(req.url!, "http://localhost");
+    if (path === "/api/v1/admin/surveys/compare") {
+      return json(searchParams.get("ids") === FOUR_ROUND_IDS ? { surveys: FOUR_ROUNDS, questions: [] } : COMPARE);
+    }
     // The compare page only accepts ids that the admin survey list knows (#3482).
-    if (req.url === "/api/v1/admin/surveys")
+    if (req.url === "/api/v1/admin/surveys") return json({ surveys: FOUR_ROUNDS });
+    if (req.url === "/defs/q4-2026.json")
+      return json(JSON.parse(readFileSync("../copilot-survey/surveys/q4-2026.json", "utf8")));
+    const reportMonth = searchParams.get("month") ?? new Date().toISOString().slice(0, 7);
+    if (path === "/api/v1/admin/feedback")
+      return json({ month: reportMonth, rows: [{ page: "/eksempel", item: "page", useful: 12, notUseful: 5 }] });
+    if (path === "/api/v1/admin/feedback/entries") return json([]);
+    if (path === "/api/v1/admin/billing/budget-pressure")
+      return json({ asOf: `${reportMonth}-01`, total: 42, near: 6, atOrOver: 3, estimated: false });
+    if (path === "/api/v1/admin/budget/raises")
       return json({
-        surveys: [
+        month: reportMonth,
+        page: Number(searchParams.get("page") ?? 1),
+        pageSize: 50,
+        total: 1,
+        raises: [
           {
-            id: "q2-2026",
-            title: "Utviklerundersøkelsen våren 2026",
-            starts: "2026-03-24",
-            ends: "2026-04-30",
-            status: "stengt",
-            responses: 165,
-          },
-          {
-            id: "q4-2026",
-            title: "Utviklerundersøkelsen høsten 2026",
-            starts: "2026-10-13",
-            ends: "2026-10-27",
-            status: "stengt",
-            responses: 142,
+            id: "1",
+            createdAt: `${reportMonth}-01T00:00:00Z`,
+            githubLogin: "testbruker",
+            displayName: null,
+            amountUsd: 50,
+            budgetSetUsd: 100,
+            category: "testing",
+            teamId: "test",
+            expectedValue: "",
+            status: "applied",
+            adminOverride: false,
+            hasFreeText: false,
+            flag: "",
           },
         ],
       });
-    if (req.url === "/defs/q4-2026.json")
-      return json(JSON.parse(readFileSync("../copilot-survey/surveys/q4-2026.json", "utf8")));
-    const path = new URL(req.url!, "http://localhost").pathname;
+    if (path === "/api/v1/admin/budget/users") return json({ month: reportMonth, users: [] });
+
     if (path === "/api/v1/copilot/usage/copilot-prs")
       return json([
         { month: new Date().toISOString().slice(0, 7), created_by_copilot: 20, reviewed_by_copilot: 40, days: 1 },
@@ -283,6 +304,79 @@ test.afterAll(async () => {
 });
 
 test.use({ extraHTTPHeaders: { Authorization: "Bearer e2e" } });
+
+for (const width of [320, 375]) {
+  test(`feedback counters share a row without overflow at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 812 });
+    await page.goto(`${BASE}/admin/tilbakemeldinger`);
+
+    const positions = await Promise.all(
+      (
+        [
+          ["Nyttig", "12"],
+          ["Ikke nyttig", "5"],
+          ["Andel nyttige svar", /71\s%/],
+        ] as const
+      ).map(async ([name, value]) => {
+        const card = page.getByRole("region", { name, exact: true });
+        const number = card.getByText(value, { exact: true });
+        await expect(number).toBeVisible();
+        await expect(number).toHaveCSS("font-size", "18px");
+        await expect(number).toHaveCSS("font-weight", "600");
+        const label = card.getByRole("heading");
+        await expect(label).toHaveCSS("font-size", "14px");
+        await expect(label).toHaveCSS("height", "20px");
+        return (await card.boundingBox())!.y;
+      })
+    );
+
+    expect(new Set(positions).size).toBe(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  });
+}
+
+test("four survey round counters share a row without overflow at 320px", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 812 });
+  await page.goto(`${BASE}/admin/undersokelser/sammenlign?ids=${FOUR_ROUND_IDS}`);
+
+  const strip = page.getByRole("region", { name: "Kort fortalt" });
+  const positions = await Promise.all(
+    FOUR_ROUNDS.map(async ({ title, responses }) => {
+      const card = strip.getByRole("region", { name: title, exact: true });
+      await expect(card.getByText(String(responses), { exact: true })).toBeVisible();
+      return (await card.boundingBox())!.y;
+    })
+  );
+
+  expect(new Set(positions).size).toBe(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
+test("budget stats stack on mobile and keep links and details accessible", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE}/admin/budsjett`);
+
+  const strip = page.getByRole("region", { name: "Kort fortalt" });
+  for (const name of ["Se påfyll", "Se hvem som har fylt på", "Se aktive og utløpte påfyll"]) {
+    await expect(strip.getByRole("link", { name, exact: true })).toBeVisible();
+  }
+  const cards = await Promise.all(
+    ["Påfyll i måneden", "Personer med påfyll", "Ekstra budsjett", "Har brukt opp budsjettet"].map((name) =>
+      strip.getByRole("region", { name, exact: true }).boundingBox()
+    )
+  );
+  expect(new Set(cards.map((card) => card!.x)).size).toBe(1);
+  expect(new Set(cards.map((card) => card!.y)).size).toBe(4);
+
+  const pressure = strip.getByRole("region", { name: "Har brukt opp budsjettet" });
+  const toggle = pressure.getByRole("button", { name: "Vis mer" });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(pressure.getByText(/Nær grensen: 6 personer/)).toBeHidden();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(pressure.getByText(/Nær grensen: 6 personer/)).toBeVisible();
+  await expect(pressure.getByText(/42 personer med budsjett\. Data til og med/)).toBeVisible();
+});
 
 test("trend filters keep focus and preserve repeated parameters on mobile", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });

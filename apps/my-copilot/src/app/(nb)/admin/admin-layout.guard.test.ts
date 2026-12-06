@@ -51,6 +51,19 @@ function spacingClasses(source: ts.SourceFile) {
   return [...classes];
 }
 
+function ungroupedStatCards(source: ts.SourceFile) {
+  return [...descendants(source)].flatMap((node) => {
+    if (!ts.isJsxOpeningElement(node) && !ts.isJsxSelfClosingElement(node)) return [];
+    const tag = node.tagName.getText();
+    if (!tag.endsWith("StatCard")) return [];
+    for (let parent: ts.Node | undefined = node.parent; parent; parent = parent.parent) {
+      if (ts.isJsxElement(parent) && parent.openingElement.tagName.getText() === "StatStrip") return [];
+      if (tag === "StatCard" && ts.isFunctionDeclaration(parent) && parent.name?.text.endsWith("StatCard")) return [];
+    }
+    return [tag];
+  });
+}
+
 function componentBody(source: ts.SourceFile, name: string): ts.ConciseBody | undefined {
   for (const statement of source.statements) {
     if (ts.isFunctionDeclaration(statement)) {
@@ -154,6 +167,23 @@ describe("admin layout", () => {
         return usesLayout || insightPageExceptions.has(relative) ? [] : [`admin/${relative}: must use InsightPage`];
       });
     expect(offenders).toEqual([]);
+  });
+
+  it("groups admin stat cards in StatStrip", () => {
+    const components = path.join(__dirname, "../../../components");
+    const statViews = ["admin-budget-overview.tsx", "cost-status-cards.tsx"].map((file) => path.join(components, file));
+    const offenders = [...files, ...statViews]
+      .filter((file) => file.endsWith(".tsx") && !file.endsWith(".test.tsx"))
+      .flatMap((file) =>
+        ungroupedStatCards(parse(file, fs.readFileSync(file, "utf8"))).map(
+          (tag) => `${path.relative(__dirname, file)}: wrap ${tag} in StatStrip`
+        )
+      );
+    expect(offenders).toEqual([]);
+    expect(ungroupedStatCards(parse("page.tsx", "<HGrid><StatCard /><CountStatCard /></HGrid>"))).toEqual([
+      "StatCard",
+      "CountStatCard",
+    ]);
   });
 
   it("avoids Tailwind padding and margin in responsive pages and admin helpers", () => {

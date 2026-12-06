@@ -15,8 +15,7 @@ import {
 import { nText, unsureLabel } from "./[id]/likert";
 import { fill, Legend, LikertBar, pct } from "./likert-bar";
 import { PrintHeader } from "./print-header";
-import { StatCard } from "@/components/admin/stat-card";
-import { StatStrip } from "@/components/admin/stat-strip";
+import { StatCard, StatCardValue, StatStrip } from "@/components/admin/stat-strip";
 import { InsightSection } from "@/components/insight-page";
 import { ScrollRegion } from "@/components/scroll-region";
 
@@ -524,12 +523,10 @@ export function ComparisonView({
             {caveat}
           </Alert>
           <div className="print-hidden">
-            <StatStrip>
+            <StatStrip variant="counters">
               {waves.map((w) => (
                 <StatCard key={w.id} title={w.title}>
-                  <Heading as="p" size="xlarge">
-                    {w.suppressed ? UNDER_FIVE : formatNumber(w.responses)}
-                  </Heading>
+                  <StatCardValue>{w.suppressed ? UNDER_FIVE : formatNumber(w.responses)}</StatCardValue>
                   <BodyShort size="small">Svar</BodyShort>
                 </StatCard>
               ))}

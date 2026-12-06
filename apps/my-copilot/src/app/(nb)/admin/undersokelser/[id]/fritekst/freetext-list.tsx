@@ -1,8 +1,8 @@
 "use client";
 
 import { useState, useTransition, type ReactNode } from "react";
-import { Alert, BodyLong, BodyShort, Box, Button, Heading, HStack, Search, VStack } from "@navikt/ds-react";
-import { StatCard } from "@/components/admin/stat-card";
+import { Alert, BodyLong, BodyShort, Box, Button, HStack, Search, VStack } from "@navikt/ds-react";
+import { StatCard, StatCardValue, StatStrip } from "@/components/admin/stat-strip";
 import { AdminFilters } from "@/components/admin/admin-filters";
 import styles from "@/components/admin/admin-responsive.module.css";
 import { InsightSection } from "@/components/insight-page";
@@ -35,11 +35,11 @@ function Field({
 
   return (
     <InsightSection id={`felt-${field.id}`} title={field.question}>
-      <StatCard title={field.other ? `Svar under «${field.other}»` : "Fritekst"}>
-        <Heading as="p" size="large">
-          {formatNumber(texts.length)} svar
-        </Heading>
-      </StatCard>
+      <StatStrip variant="counters" columns={1}>
+        <StatCard title={field.other ? `Svar under «${field.other}»` : "Fritekst"}>
+          <StatCardValue size="large">{formatNumber(texts.length)} svar</StatCardValue>
+        </StatCard>
+      </StatStrip>
       {texts.length > 0 && <div className={styles.inlineFilters}>{search}</div>}
       {failed ? <Alert variant="error">Kunne ikke skjule svaret. Prøv igjen.</Alert> : null}
       {texts.length === 0 ? (
