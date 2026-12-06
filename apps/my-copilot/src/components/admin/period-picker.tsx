@@ -1,4 +1,5 @@
 import { Button, HStack, Select } from "@navikt/ds-react";
+import { AdminFilters } from "./admin-filters";
 
 export type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -11,6 +12,28 @@ export function searchParamEntries(params: SearchParams): [string, string][] {
 
 type Field = { label: string; value: string };
 
+export function periodFilterChips(
+  action: string,
+  name: string,
+  searchParams: SearchParams,
+  options: Field[],
+  values: string[],
+  multi: boolean
+) {
+  return values.flatMap((value) => {
+    const option = options.find((item) => item.value === value);
+    if (!value || !option) return [];
+    const query = new URLSearchParams(searchParamEntries(searchParams));
+    query.delete(name);
+    if (multi) {
+      const remaining = values.filter((item) => item !== value);
+      // An empty second slot distinguishes a cleared picker from an old or missing selection URL.
+      query.set(name, remaining.length < 2 ? `${remaining[0] ?? ""},` : remaining.join(","));
+    }
+    return [{ id: value, label: option.label, href: query.size ? `${action}?${query}` : action }];
+  });
+}
+
 export function PeriodPicker({
   action,
   name,
@@ -20,6 +43,8 @@ export function PeriodPicker({
   searchParams,
   submitLabel,
   second,
+  appliedValues = searchParams[name] === value ? [value] : [],
+  size,
 }: Field & {
   action: string;
   name: string;
@@ -27,33 +52,40 @@ export function PeriodPicker({
   searchParams: SearchParams;
   submitLabel: string;
   second?: Field;
+  appliedValues?: string[];
+  size?: "small";
 }) {
   const fields = second ? [{ label, value }, second] : [{ label, value }];
   return (
-    <form method="get" action={action} className="print-hidden">
-      {searchParamEntries(searchParams).map(([key, item], index) =>
-        key === name ? null : <input key={index} type="hidden" name={key} value={item} />
-      )}
-      <HStack gap="space-8" align="end">
-        {fields.map((field) => (
-          <Select
-            key={`${field.label}:${field.value}`}
-            label={field.label}
-            name={name}
-            defaultValue={field.value}
-            required
-          >
-            {options.map((option) => (
-              <option key={option.value} value={option.value} disabled={option.value === ""}>
-                {option.label}
-              </option>
+    <div className="print-hidden">
+      <AdminFilters chips={periodFilterChips(action, name, searchParams, options, appliedValues, !!second)} submit>
+        <form method="get" action={action}>
+          {searchParamEntries(searchParams).map(([key, item], index) =>
+            key === name ? null : <input key={index} type="hidden" name={key} value={item} />
+          )}
+          <HStack gap="space-8" align="end" wrap>
+            {fields.map((field) => (
+              <Select
+                key={`${field.label}:${field.value}`}
+                label={field.label}
+                name={name}
+                defaultValue={field.value}
+                size={size}
+                required
+              >
+                {options.map((option) => (
+                  <option key={option.value} value={option.value} disabled={option.value === ""}>
+                    {option.label}
+                  </option>
+                ))}
+              </Select>
             ))}
-          </Select>
-        ))}
-        <Button type="submit" variant="secondary">
-          {submitLabel}
-        </Button>
-      </HStack>
-    </form>
+            <Button type="submit" variant="secondary" size={size}>
+              {submitLabel}
+            </Button>
+          </HStack>
+        </form>
+      </AdminFilters>
+    </div>
   );
 }

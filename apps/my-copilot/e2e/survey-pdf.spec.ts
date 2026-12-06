@@ -176,6 +176,49 @@ test.afterAll(async () => {
 
 test.use({ extraHTTPHeaders: { Authorization: "Bearer e2e" } });
 
+test("mobile survey filters keep focus and remove one period at a time", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 375, height: 812 });
+  const path = `${BASE}/admin/undersokelser/sammenlign`;
+  await page.goto(`${path}?ids=q2-2026,q4-2026&view=a&view=b`);
+  const trigger = page.getByRole("button", { name: "Filter (2)" });
+  await expect(page.getByRole("combobox", { name: "Første runde" })).toBeHidden();
+  await trigger.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Filter" });
+  await expect(dialog).toBeVisible();
+  const sheet = await dialog.boundingBox();
+  expect(sheet!.y + sheet!.height).toBeCloseTo(812, 0);
+  await expect(dialog.getByRole("combobox", { name: "Første runde" })).toHaveValue("q2-2026");
+  await page.keyboard.press("Tab");
+  await expect(dialog.locator(":focus")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+
+  await page.getByRole("button", { name: /Utviklerundersøkelsen våren 2026/ }).click();
+  await expect(page).toHaveURL(`${path}?view=a&view=b&ids=q4-2026%2C`);
+  await expect(page.getByRole("button", { name: "Filter (1)" })).toBeVisible();
+  await expect(page.getByText("Det trengs minst to runder for å sammenligne.")).toBeVisible();
+  await page.getByRole("button", { name: /Utviklerundersøkelsen høsten 2026/ }).click();
+  await expect(page).toHaveURL(`${path}?view=a&view=b&ids=%2C`);
+  await expect(page.getByRole("button", { name: "Filter (0)" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+
+  await page.getByRole("button", { name: "Filter (0)" }).click();
+  await dialog.getByRole("combobox", { name: "Første runde" }).selectOption("q2-2026");
+  await dialog.getByRole("combobox", { name: "Andre runde" }).selectOption("q4-2026");
+  await dialog.getByRole("button", { name: "Sammenlign" }).click();
+  await expect(page).toHaveURL(`${path}?view=a&view=b&ids=q2-2026%2Cq4-2026`);
+  await expect(trigger).toBeVisible();
+  await trigger.click();
+  await page.setViewportSize({ width: 1280, height: 812 });
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  await expect(trigger).toBeHidden();
+  await expect(page.getByRole("combobox", { name: "Første runde" })).toBeVisible();
+});
+
 for (const [name, path, title] of [
   ["resultater", "/admin/undersokelser/q4-2026", "Utviklerundersøkelsen høsten 2026"],
   ["sammenligning", "/admin/undersokelser/sammenlign?ids=q2-2026,q4-2026", "Sammenligning: Våren 2026 og Høsten 2026"],

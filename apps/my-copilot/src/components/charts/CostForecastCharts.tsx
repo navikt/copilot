@@ -3,6 +3,7 @@
 import { Line } from "react-chartjs-2";
 import { BodyShort, HGrid, Heading, VStack } from "@navikt/ds-react";
 import { Table, TableBody, TableDataCell, TableHeader, TableHeaderCell, TableRow } from "@navikt/ds-react/Table";
+import { ScrollRegion } from "@/components/scroll-region";
 import { bottomLegend, commonLineOptions, seriesColor } from "@/lib/chart-utils";
 import { costEvents, eventAnnotations, eventSummary } from "@/lib/cost-events";
 import { christmasForecastNote, forecastMethodLabel, headlineForecast } from "@/lib/cost-forecast";
@@ -318,7 +319,7 @@ function DayTable({ data }: { data: CostForecast }) {
       <BodyShort size="small" textColor="subtle">
         Grå rader er prognose.
       </BodyShort>
-      <div className="max-h-96 overflow-y-auto">
+      <ScrollRegion label="Fakturert og prognose per dag" className="max-h-96 overflow-y-auto">
         <Table size="small">
           <TableHeader className="sticky top-0 bg-(--ax-bg-default)">
             <TableRow>
@@ -347,7 +348,7 @@ function DayTable({ data }: { data: CostForecast }) {
             ))}
           </TableBody>
         </Table>
-      </div>
+      </ScrollRegion>
     </VStack>
   );
 }
@@ -362,7 +363,7 @@ export function CostForecastCharts({ data, months }: { data: CostForecast; month
         <MonthChart data={data} />
         <YearChart months={months} data={data} />
       </HGrid>
-      <NumbersFold label="Tabell: prognose per dag og for året">
+      <NumbersFold>
         <HGrid columns={{ xs: 1, md: 2 }} gap="space-24">
           <DayTable data={data} />
           <VStack gap="space-4">
@@ -370,6 +371,7 @@ export function CostForecastCharts({ data, months }: { data: CostForecast; month
               Hele året
             </Heading>
             <PlainTable
+              scrollLabel="Fakturert og prognose per måned"
               rows={[
                 ["Måned", "Fakturert hittil i år"],
                 ...s.points.map((p) =>

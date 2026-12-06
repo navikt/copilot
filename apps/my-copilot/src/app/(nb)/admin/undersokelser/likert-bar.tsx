@@ -78,7 +78,7 @@ export function LikertBar({ v, min, max, labels }: { v: VersionResult; min: numb
 /** unsure: the «Vet ikke» label, shown last and marked as left out of n and mean. */
 export function Legend({ labels, unsure }: { labels: string[]; unsure?: string }) {
   return (
-    <div aria-hidden className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+    <div aria-hidden data-likert-legend className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
       {labels.map((l, i) => (
         <span key={l} className="flex items-center gap-1">
           <span

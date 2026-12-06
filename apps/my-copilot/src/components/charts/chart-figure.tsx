@@ -44,6 +44,7 @@ export function ChartFigure({
         <div
           className={height ? "relative" : chartBoxClass}
           style={height ? { height } : undefined}
+          data-chart-frame={height === undefined ? "" : undefined}
           role="img"
           aria-labelledby={id}
         >
@@ -102,8 +103,8 @@ export function NumbersFold({
 }
 
 /** First column left, the rest right-aligned numbers; the first row is the header. */
-export function PlainTable({ rows: [head, ...rows] }: { rows: string[][] }) {
-  return (
+export function PlainTable({ rows: [head, ...rows], scrollLabel }: { rows: string[][]; scrollLabel?: string }) {
+  const table = (
     <Table size="small">
       <TableHeader>
         <TableRow>
@@ -133,4 +134,5 @@ export function PlainTable({ rows: [head, ...rows] }: { rows: string[][] }) {
       </TableBody>
     </Table>
   );
+  return scrollLabel ? <ScrollRegion label={scrollLabel}>{table}</ScrollRegion> : table;
 }

@@ -257,6 +257,7 @@ export default async function AdminVerdiPage() {
         )}
         {agentSources.length === 0 && prMonths.length > 0 && (
           <PlainTable
+            scrollLabel="Kostnad per resultat per måned"
             rows={[
               [
                 "Måned",
@@ -332,6 +333,7 @@ export default async function AdminVerdiPage() {
         )}
         {agentSources.length === 0 && prMonths.length > 0 && (
           <PlainTable
+            scrollLabel="Kodeagentens effekt per måned"
             rows={[
               [
                 "Måned",
@@ -398,6 +400,7 @@ export default async function AdminVerdiPage() {
         )}
         {reviewSources.length === 0 && prMonths.length > 0 && (
           <PlainTable
+            scrollLabel="Kodegjennomgang per måned"
             rows={[
               [
                 "Måned",
@@ -472,6 +475,7 @@ export default async function AdminVerdiPage() {
               Hurtigbuffer og fersk inndata siste syv dager fra <code>nav-pilot</code>-sesjoner (minst fem enheter):
             </BodyShort>
             <PlainTable
+              scrollLabel="Hurtigbuffer og inndata per klient"
               rows={[
                 [
                   "Klient (siste 7 dager)",
@@ -489,6 +493,7 @@ export default async function AdminVerdiPage() {
         )}
         {!missing.volume && tokenMonths.length > 0 && (
           <PlainTable
+            scrollLabel="Tokens per måned"
             rows={[
               ["Måned", "CLI inn", "CLI ut", "CLI inn:ut", "App inn", "App ut", "App inn:ut"],
               ...tokenMonths.map((m) => [
@@ -520,6 +525,7 @@ export default async function AdminVerdiPage() {
                 PR-gjennomstrømning siste 30 dager for offentlige og interne repoer med og uten KI-tilpasninger:
               </BodyShort>
               <PlainTable
+                scrollLabel="PR-gjennomstrømning per repogruppe"
                 rows={[
                   [
                     "Repogruppe (siste 30 dager)",
@@ -543,6 +549,7 @@ export default async function AdminVerdiPage() {
                 fem mergede PR-er).
               </BodyShort>
               <PlainTable
+                scrollLabel="Kostnad og aktivitet per team"
                 rows={[
                   [
                     "Team",
@@ -598,6 +605,7 @@ export default async function AdminVerdiPage() {
                 PR-er totalt i repoet).
               </BodyShort>
               <PlainTable
+                scrollLabel="PR-er per repo"
                 rows={[
                   [
                     "Repo",

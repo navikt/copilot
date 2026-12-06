@@ -1,10 +1,20 @@
 "use client";
 
 import { Bar, Line } from "react-chartjs-2";
+import type { Plugin } from "chart.js";
 import { commonLineOptions, seriesColor } from "@/lib/chart-utils";
 import { formatNumber, formatPercent, formatUSD } from "@/lib/format";
 import type { MonthAnnotation } from "@/lib/trends";
 import { eventMarkers, withEvents } from "./chart-events";
+
+const responsiveLegend: Plugin<"bar" | "line"> = {
+  id: "responsiveAdminLegend",
+  beforeLayout(chart) {
+    if (!chart.legend) return;
+    const position = getComputedStyle(chart.canvas).getPropertyValue("--admin-chart-legend-position").trim();
+    chart.legend.position = position === "bottom" ? "bottom" : commonLineOptions.plugins.legend.position;
+  },
+};
 
 export interface EventSeries {
   label: string;
@@ -88,7 +98,7 @@ export function EventChart({
       <Line
         data={{ labels, datasets }}
         options={{ ...options, spanGaps: false } as Parameters<typeof Line>[0]["options"]}
-        plugins={[eventMarkers<"line">(keys, annotations)]}
+        plugins={[eventMarkers<"line">(keys, annotations), responsiveLegend]}
       />
     );
   }
@@ -96,7 +106,7 @@ export function EventChart({
     <Bar
       data={{ labels, datasets }}
       options={options as Parameters<typeof Bar>[0]["options"]}
-      plugins={[eventMarkers<"bar">(keys, annotations)]}
+      plugins={[eventMarkers<"bar">(keys, annotations), responsiveLegend]}
     />
   );
 }

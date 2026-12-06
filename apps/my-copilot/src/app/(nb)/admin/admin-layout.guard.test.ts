@@ -1,7 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
+import { createElement } from "react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import ts from "typescript";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { AdminFilters } from "@/components/admin/admin-filters";
+import { periodFilterChips } from "@/components/admin/period-picker";
 
 const insightPageExceptions = new Map([["kostnad/rapport/page.tsx", "utskriftsside"]]);
 
@@ -136,7 +140,9 @@ describe("admin layout", () => {
   });
 
   it("avoids Tailwind padding and margin in className throughout admin", () => {
-    const offenders = files.flatMap((file) => {
+    const helperDir = path.join(__dirname, "../../../components/admin");
+    const helpers = fs.readdirSync(helperDir).map((file) => path.join(helperDir, file));
+    const offenders = [...files, ...helpers].flatMap((file) => {
       const source = fs.readFileSync(file, "utf8");
       const classes = source.includes("className") ? spacingClasses(parse(file, source)) : [];
       return classes.length
@@ -167,5 +173,43 @@ describe("admin layout", () => {
     expect(usesInsightPage(page("{ if (!data) return <ErrorState />; return <Content />; }"))).toBe(true);
     expect(usesInsightPage(page("<main><Content /></main>"))).toBe(false);
     expect(usesInsightPage(page("<main />"))).toBe(false);
+  });
+});
+
+describe("admin filters", () => {
+  it("counts active chips and calls the corresponding removal handler", () => {
+    const clearStatus = vi.fn();
+    const clearTeam = vi.fn();
+    const status = { id: "status", label: "Status: Søknad innvilget", onRemove: clearStatus };
+    const team = { id: "team", label: "Team: eksempel", onRemove: clearTeam };
+    const view = (chips: (typeof team)[]) => createElement(AdminFilters, { chips });
+    const { rerender } = render(view([status, team]));
+    expect(screen.getByRole("button", { name: "Filter (2)" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: /Team: eksempel/ }));
+    expect(clearTeam).toHaveBeenCalledOnce();
+    expect(clearStatus).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Filter (2)" })).toHaveFocus();
+    rerender(view([status]));
+    expect(screen.getByRole("button", { name: "Filter (1)" })).toBeVisible();
+    rerender(view([]));
+    expect(screen.getByRole("button", { name: "Filter (0)" })).toBeVisible();
+  });
+
+  it("removes the chosen period and keeps unrelated repeated parameters", () => {
+    const options = [
+      { value: "2026-10", label: "oktober" },
+      { value: "2026-11", label: "november" },
+    ];
+    const params = { month: "2026-11", view: ["a", "b"] };
+    expect(periodFilterChips("/admin/tilbakemeldinger", "month", params, options, ["2026-11", ""], false)).toEqual([
+      { id: "2026-11", label: "november", href: "/admin/tilbakemeldinger?view=a&view=b" },
+    ]);
+    expect(periodFilterChips("/sammenlign", "month", params, options, ["2026-11", "2026-10"], true)).toEqual([
+      { id: "2026-11", label: "november", href: "/sammenlign?view=a&view=b&month=2026-10%2C" },
+      { id: "2026-10", label: "oktober", href: "/sammenlign?view=a&view=b&month=2026-11%2C" },
+    ]);
+    expect(periodFilterChips("/sammenlign", "month", params, options, ["2026-11"], true)[0].href).toBe(
+      "/sammenlign?view=a&view=b&month=%2C"
+    );
   });
 });
