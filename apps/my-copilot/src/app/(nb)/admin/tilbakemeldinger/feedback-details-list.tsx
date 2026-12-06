@@ -42,7 +42,7 @@ export function FeedbackDetailsList({ rows }: { rows: DetailRow[] }) {
     <VStack gap="space-8">
       {[...groups].map(([label, entries]) => (
         <details key={label}>
-          <summary>
+          <summary className="wrap-anywhere">
             {label} ({entries.length})
           </summary>
           <Box paddingBlock="space-8">

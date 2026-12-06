@@ -50,6 +50,27 @@ it("reads public article totals and writes a reaction without consulting the ses
   );
 });
 
+it("reads public tool counts without a session and forwards the read rate limit", async () => {
+  const totals = { "agent:accessibility-agent": { useful: 1, notUseful: 0 } };
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json(totals))
+    .mockResolvedValueOnce(Response.json({ type: "https://ki-utvikling.nav.no/errors/rate_limited" }, { status: 429 }));
+  vi.stubGlobal("fetch", fetchMock);
+  vi.mocked(getUser).mockClear();
+
+  const request = new Request("https://ki-utvikling.nav.no/api/feedback?page=%2Fverktoy");
+  const response = await GET(request);
+  expect(await response.json()).toEqual(totals);
+  expect(response.headers.get("Cache-Control")).toBe("no-store");
+  expect((await GET(request)).status).toBe(429);
+  expect(fetchMock).toHaveBeenCalledWith(
+    "http://copilot-api/api/v1/feedback?page=%2Fverktoy",
+    expect.objectContaining({ headers: { "Content-Type": "application/json" } })
+  );
+  expect(getUser).not.toHaveBeenCalled();
+});
+
 describe("POST /api/feedback", () => {
   it("forwards with OBO token when logged in", async () => {
     vi.stubEnv("NAIS_CLUSTER_NAME", "prod-gcp");

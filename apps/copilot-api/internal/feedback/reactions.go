@@ -35,6 +35,9 @@ var newsArticlePaths string
 var allowedNewsArticles = strings.Fields(newsArticlePaths)
 
 func isAllowedFeedback(page, item string, useful bool) bool {
+	if page == toolPage {
+		return item == "" || slices.Contains(allowedToolItems, item)
+	}
 	if key, reaction := strings.CutPrefix(item, reactionPrefix); reaction {
 		return useful && slices.Contains(reactionKeys, key) && slices.Contains(allowedNewsArticles, page)
 	}

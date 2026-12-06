@@ -71,12 +71,12 @@ run = "pnpm tsx scripts/mock-texas.ts & sleep 1 && NAIS_TOKEN_INTROSPECTION_ENDP
 description = "Start dev server with mock Texas (tests auth flows locally)"
 
 [tasks.generate]
-run = "pnpm generate && pnpm prettier --write src/lib/copilot-manifest.json"
+run = "pnpm generate && pnpm prettier --write src/lib/copilot-manifest.json && node ../../scripts/generate-tool-feedback-keys.mjs"
 description = "Generate customizations manifest from .github files"
 
 [tasks."generate:check"]
 description = "Check if generated manifest is up to date"
-run = "bash hack/generate-check.sh"
+run = "bash hack/generate-check.sh && node ../../scripts/generate-tool-feedback-keys.mjs --check"
 
 [tasks.knip]
 run = "pnpm knip"
