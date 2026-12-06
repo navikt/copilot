@@ -627,7 +627,8 @@ func TestUsageOverflowKeepsHold(t *testing.T) {
 	e.reply = func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":9223372036854775000,"thoughtsTokenCount":9223372036854775000,"totalTokenCount":5}}`)
 	}
-	if w := e.do(goodPath, goodBody, nil); XX		t.Fatalf("%d used=%d", w.Code, e.used())
+	if w := e.do(goodPath, goodBody, nil); w.Code != 502 || e.used() == 0 {
+		t.Fatalf("%d used=%d", w.Code, e.used())
 	}
 }
 
@@ -678,7 +679,8 @@ func TestMoreRequestGuards(t *testing.T) {
 	e.cfg.MaxBodyBytes = 1 << 16
 	e.cfg.MaxResponseBytes = 20
 	e.build(t)
-	if w := e.do(goodPath, goodBody, nil); XX		t.Errorf("response cap: %d used=%d", w.Code, e.used())
+	if w := e.do(goodPath, goodBody, nil); w.Code != 502 || e.used() == 0 || !strings.Contains(w.Body.String(), "response_unreadable") {
+		t.Errorf("response cap: %d used=%d", w.Code, e.used())
 	}
 }
 
