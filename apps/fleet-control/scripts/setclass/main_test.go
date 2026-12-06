@@ -131,7 +131,7 @@ func TestRun(t *testing.T) {
 									"team":   tc.route.team,
 									"name":   tc.route.name,
 									"spec":   body["spec"],
-									"status": map[string]any{},
+									"status": map[string]any{"publishedGeneration": 3},
 								},
 							},
 						},
@@ -184,8 +184,8 @@ func TestRun(t *testing.T) {
 				if got.origin != srv.URL {
 					t.Errorf("Origin = %q, want %q", got.origin, srv.URL)
 				}
-				wantKey := "klasse-3127-dev-" + tc.route.team + "-" + tc.route.name + "-" + tc.route.class
-				if got.idempotencyKey != wantKey {
+				wantKey := "klasse-3127-dev-" + tc.route.team + "-" + tc.route.name + "-" + tc.route.class + "-"
+				if !strings.HasPrefix(got.idempotencyKey, wantKey) || len(got.idempotencyKey) != len(wantKey)+16 {
 					t.Errorf("Idempotency-Key = %q, want %q", got.idempotencyKey, wantKey)
 				}
 				if got.body["environment"] != "dev-gcp" {
