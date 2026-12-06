@@ -1,0 +1,349 @@
+package vertexproxy
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// AuditRecord is metadata only. There is deliberately no field that can hold prompt, response, thought text,
+// tool data, headers, tokens or upstream error text. Add a field only after privacy review.
+type AuditRecord struct {
+	Time            time.Time `json:"time"`
+	CallID          string    `json:"callId"`
+	Team            string    `json:"team"`
+	JobID           string    `json:"jobId"`
+	LeaseID         string    `json:"leaseId"`
+	Profile         string    `json:"profile"`
+	Model           string    `json:"model"`
+	Project         string    `json:"project"`
+	Region          string    `json:"region"`
+	Decision        string    `json:"decision"` // admitted, settled, kept, released
+	Reason          string    `json:"reason"`   // fixed codes only
+	InputTokens     int64     `json:"inputTokens"`
+	OutputTokens    int64     `json:"outputTokens"`
+	RequestBytes    int       `json:"requestBytes"`
+	ReservedMicro   int64     `json:"reservedMicroUsd"`
+	SettledMicro    int64     `json:"settledMicroUsd"`
+	OverrunMicro    int64     `json:"overrunMicroUsd"`
+	LatencyMS       int64     `json:"latencyMs"`
+	GoogleRequestID string    `json:"googleRequestId,omitempty"`
+}
+
+// Auditor must persist before returning. An error on the admitted record stops the call.
+type Auditor interface {
+	Record(ctx context.Context, r AuditRecord) error
+}
+
+// TokenSource gives a short-lived Google access token for the proxy's own service account.
+type TokenSource interface {
+	Token(ctx context.Context) (string, error)
+}
+
+// Deps are the seams to the rest of the system.
+type Deps struct {
+	Verifier Verifier
+	Authz    Authz
+	Ledger   Ledger
+	Audit    Auditor
+	Tokens   TokenSource
+	// Transport carries the outbound call. Nil means a plain http.Transport without proxy or redirects.
+	Transport http.RoundTripper
+	// Upstream overrides the base URL in tests only; production leaves it empty for https://Host.
+	Upstream string
+}
+
+// Handler serves POST /v1/models/{alias}:generateContent. Nothing else.
+type Handler struct {
+	cfg    Config
+	d      Deps
+	client *http.Client
+}
+
+// New fails closed: off switch, wrong project, missing price or any missing dependency refuses to build.
+func New(cfg Config, d Deps) (*Handler, error) {
+	if err := cfg.validate(); err != nil {
+		return nil, err
+	}
+	if d.Verifier == nil || d.Authz == nil || d.Ledger == nil || d.Audit == nil || d.Tokens == nil {
+		return nil, errors.New("all dependencies are required")
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	tr := d.Transport
+	if tr == nil {
+		tr = &http.Transport{Proxy: nil, ForceAttemptHTTP2: true}
+	}
+	// No redirects, and no transparent retries: a retry is a new reservation made by the caller.
+	c := &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return &Handler{cfg: cfg, d: d, client: c}, nil
+}
+
+var pathRe = regexp.MustCompile(`^/v1/models/([a-z0-9-]+):generateContent$`)
+var googleIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+func reply(w http.ResponseWriter, code int, msg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_, _ = io.WriteString(w, `{"error":"`+msg+`"}`)
+}
+
+// Identical bodies per class so a caller cannot tell why it was refused.
+func unauthorized(w http.ResponseWriter) { reply(w, http.StatusUnauthorized, "unauthorized") }
+func forbidden(w http.ResponseWriter)    { reply(w, http.StatusForbidden, "forbidden") }
+
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	start := h.cfg.Now()
+	m := pathRe.FindStringSubmatch(r.URL.Path)
+	// RawPath is set when the path has encoded forms such as %2e or %3a; none are accepted.
+	if m == nil || r.URL.RawPath != "" || r.URL.RawQuery != "" || r.URL.Fragment != "" {
+		reply(w, http.StatusNotFound, "not_found")
+		return
+	}
+	if r.Method != http.MethodPost || r.Header.Get("Content-Encoding") != "" || !isJSON(r.Header.Get("Content-Type")) {
+		reply(w, http.StatusBadRequest, "bad_request")
+		return
+	}
+
+	bearer, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok || bearer == "" {
+		unauthorized(w)
+		return
+	}
+	cl, err := h.d.Verifier.Verify(r.Context(), bearer)
+	if errors.Is(err, ErrInvalidToken) {
+		unauthorized(w)
+		return
+	}
+	if err != nil {
+		reply(w, http.StatusServiceUnavailable, "unavailable")
+		return
+	}
+	if !h.cfg.claimsOK(cl, start) {
+		unauthorized(w)
+		return
+	}
+
+	// Model: exact match on the alias; Carbon and everything else is a plain 403.
+	if m[1] != NeonAlias {
+		forbidden(w)
+		return
+	}
+	g, err := h.d.Authz.Authorize(r.Context(), cl.AuthorizedParty, r.Header.Get("X-Fleet-Job-Id"), ModelNeon)
+	switch {
+	case errors.Is(err, ErrUnknownProfile):
+		unauthorized(w)
+		return
+	case errors.Is(err, ErrNoAccess):
+		forbidden(w)
+		return
+	case err != nil || g.Team == "" || g.JobID == "" || g.LeaseID == "":
+		reply(w, http.StatusServiceUnavailable, "unavailable")
+		return
+	}
+
+	// Body is read only after authorization, with a size cap, so unauthenticated callers cannot hold the connection.
+	_ = http.NewResponseController(w).SetReadDeadline(start.Add(10 * time.Second))
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, h.cfg.MaxBodyBytes))
+	if err != nil {
+		reply(w, http.StatusBadRequest, "bad_request")
+		return
+	}
+	out, err := buildOutbound(body, g.Team, h.cfg.MaxOutputTokens)
+	if err != nil {
+		reply(w, http.StatusBadRequest, "bad_request")
+		return
+	}
+	var sent struct {
+		GenerationConfig generationConfig `json:"generationConfig"`
+	}
+	_ = json.Unmarshal(out, &sent)
+	// Upper bound: one token per body byte in, the clamped maximum out (thinking counts as output).
+	reserve := cost(int64(len(out)), h.cfg.Price.InputPerMTok) + cost(sent.GenerationConfig.MaxOutputTokens, h.cfg.Price.OutputPerMTok)
+
+	callID := newCallID()
+	rec := AuditRecord{CallID: callID, Team: g.Team, JobID: g.JobID, LeaseID: g.LeaseID, Profile: cl.AuthorizedParty,
+		Model: ModelNeon, Project: h.cfg.Project, Region: Location, RequestBytes: len(out), ReservedMicro: reserve}
+	if err := h.d.Ledger.Reserve(r.Context(), g.Team, callID, reserve, start); err != nil {
+		if errors.Is(err, ErrCapExceeded) {
+			forbidden(w)
+			return
+		}
+		reply(w, http.StatusServiceUnavailable, "unavailable")
+		return
+	}
+	// Admission is recorded before dispatch. No record, no call.
+	if !h.audit(r.Context(), rec, "admitted", "ok", start) {
+		_ = h.d.Ledger.Release(r.Context(), callID)
+		reply(w, http.StatusServiceUnavailable, "unavailable")
+		return
+	}
+
+	status, resp, usage, gid, reason := h.dispatch(r.Context(), g, callID, sent.GenerationConfig.MaxOutputTokens, out)
+	rec.GoogleRequestID = gid
+	rec.InputTokens, rec.OutputTokens = usage.in, usage.out
+	switch reason {
+	case "ok":
+		actual := cost(usage.in, h.cfg.Price.InputPerMTok) + cost(usage.out, h.cfg.Price.OutputPerMTok)
+		over, err := h.d.Ledger.Settle(r.Context(), callID, actual)
+		rec.SettledMicro, rec.OverrunMicro = min(actual, reserve), over
+		if err != nil {
+			rec.SettledMicro = reserve
+			h.audit(r.Context(), rec, "kept", "settle_failed", start)
+			reply(w, http.StatusBadGateway, "settle_failed")
+			return
+		}
+		h.audit(r.Context(), rec, "settled", "ok", start)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(resp)
+	case "model_rejected", "model_auth", "model_quota", "token_failed":
+		// Refused before any charge can exist: refund in full.
+		_ = h.d.Ledger.Release(r.Context(), callID)
+		h.audit(r.Context(), rec, "released", reason, start)
+		reply(w, status, reason)
+	default:
+		// Transport error, 5xx, missing usage, cancel: Google may have charged. Keep the hold.
+		_ = h.d.Ledger.Keep(r.Context(), callID)
+		rec.SettledMicro = reserve
+		h.audit(r.Context(), rec, "kept", reason, start)
+		reply(w, status, reason)
+	}
+}
+
+type usage struct{ in, out int64 }
+
+// dispatch builds the one outbound POST. Project, location, host, model ID and path come from config only.
+func (h *Handler) dispatch(parent context.Context, g Grant, callID string, maxOut int64, body []byte) (int, []byte, usage, string, string) {
+	ctx, cancel := context.WithTimeout(parent, h.cfg.CallDeadline)
+	defer cancel()
+	lost := make(chan struct{})
+	go func() { // cancel the open call when the lease, grant or job state changes
+		t := time.NewTicker(h.cfg.RevalidateEvery)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				if h.d.Authz.Revalidate(ctx, g) != nil && ctx.Err() == nil {
+					close(lost)
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+
+	tok, err := h.d.Tokens.Token(ctx)
+	if err != nil || tok == "" {
+		return http.StatusBadGateway, nil, usage{}, "", "token_failed"
+	}
+	base := "https://" + Host
+	if h.d.Upstream != "" {
+		base = h.d.Upstream
+	}
+	u := base + "/v1/projects/" + h.cfg.Project + "/locations/" + Location + "/publishers/google/models/" + h.cfg.NeonModelID + ":generateContent"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(body))
+	if err != nil {
+		return http.StatusBadGateway, nil, usage{}, "", "upstream_error"
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := h.client.Do(req)
+	if err != nil {
+		select {
+		case <-lost:
+			return http.StatusServiceUnavailable, nil, usage{}, "", "lease_lost"
+		default:
+		}
+		return http.StatusBadGateway, nil, usage{}, "", "upstream_error"
+	}
+	defer func() { _ = resp.Body.Close() }()
+	gid := resp.Header.Get("X-Goog-Request-Id")
+	if !googleIDRe.MatchString(gid) {
+		gid = ""
+	}
+	switch c := resp.StatusCode; {
+	case c == http.StatusOK:
+	case c == http.StatusUnauthorized || c == http.StatusForbidden:
+		return http.StatusBadGateway, nil, usage{}, gid, "model_auth" // never passed through as 401/403
+	case c == http.StatusTooManyRequests:
+		return http.StatusBadGateway, nil, usage{}, gid, "model_quota"
+	case c >= 400 && c < 500:
+		return http.StatusBadGateway, nil, usage{}, gid, "model_rejected"
+	default:
+		return http.StatusBadGateway, nil, usage{}, gid, "upstream_error"
+	}
+	buf, err := io.ReadAll(io.LimitReader(resp.Body, h.cfg.MaxResponseBytes+1))
+	if err != nil || int64(len(buf)) > h.cfg.MaxResponseBytes {
+		return http.StatusBadGateway, nil, usage{}, gid, "response_unreadable"
+	}
+	select {
+	case <-lost:
+		return http.StatusServiceUnavailable, nil, usage{}, gid, "lease_lost"
+	default:
+	}
+	var rb struct {
+		UsageMetadata *struct {
+			Prompt, Candidates, Thoughts *int64
+		} `json:"-"`
+		Raw struct {
+			Prompt     *int64 `json:"promptTokenCount"`
+			Candidates *int64 `json:"candidatesTokenCount"`
+			Thoughts   *int64 `json:"thoughtsTokenCount"`
+		} `json:"usageMetadata"`
+	}
+	if json.Unmarshal(buf, &rb) != nil {
+		return http.StatusBadGateway, nil, usage{}, gid, "usage_missing"
+	}
+	u2 := rb.Raw
+	// Usage is untrusted: missing prompt or candidate count, negative or absurd values keep the hold.
+	if u2.Prompt == nil || u2.Candidates == nil || *u2.Prompt < 0 || *u2.Candidates < 0 {
+		return http.StatusBadGateway, nil, usage{}, gid, "usage_missing"
+	}
+	var th int64
+	if u2.Thoughts != nil {
+		if *u2.Thoughts < 0 {
+			return http.StatusBadGateway, nil, usage{}, gid, "usage_missing"
+		}
+		th = *u2.Thoughts
+	}
+	const sane = 1 << 30
+	if *u2.Prompt > sane || *u2.Candidates > sane || th > sane {
+		return http.StatusBadGateway, nil, usage{}, gid, "usage_missing"
+	}
+	return http.StatusOK, buf, usage{*u2.Prompt, *u2.Candidates + th}, gid, "ok"
+}
+
+func (h *Handler) audit(ctx context.Context, r AuditRecord, decision, reason string, start time.Time) bool {
+	r.Time, r.Decision, r.Reason = h.cfg.Now().UTC(), decision, reason
+	r.LatencyMS = r.Time.Sub(start).Milliseconds()
+	// Detached from the request: a disconnecting client must not drop the audit row.
+	return h.d.Audit.Record(context.WithoutCancel(ctx), r) == nil
+}
+
+// cost rounds up so a reservation is never below the real price.
+func cost(tokens, perMTok int64) int64 { return (tokens*perMTok + 999_999) / 1_000_000 }
+
+func isJSON(ct string) bool {
+	return ct == "application/json" || strings.HasPrefix(ct, "application/json;")
+}
+
+func newCallID() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+var _ = subtle.ConstantTimeCompare
