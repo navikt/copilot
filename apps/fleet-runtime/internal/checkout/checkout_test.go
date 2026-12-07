@@ -617,6 +617,27 @@ func TestFetchSecretSplitAcrossCommits(t *testing.T) {
 	}
 }
 
+// The tree scan reads raw blob bytes: a working-tree-encoding attribute
+// must not re-encode the file gitleaks sees while the bundle keeps UTF-8.
+func TestFetchTreeScanIgnoresAttributes(t *testing.T) {
+	needTools(t)
+	key := "-----BEGIN " + "RSA PRIVATE KEY-----\n" + strings.Repeat("MIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gunVTLw7onLRnrq0\n", 4)
+	end := "-----END " + "RSA PRIVATE KEY-----\n"
+	base := makeRepo(t, func(work string) {
+		must(t, os.WriteFile(filepath.Join(work, "id"), []byte(key), 0o644))
+		run(t, work, "add", "-A")
+		run(t, work, "commit", "-q", "-m", "half")
+		must(t, os.WriteFile(filepath.Join(work, "id"), []byte(key+end), 0o644))
+		run(t, work, "add", "-A")
+		run(t, work, "commit", "-q", "-m", "rest")
+		must(t, os.WriteFile(filepath.Join(work, ".gitattributes"), []byte("id working-tree-encoding=UTF-16LE\n"), 0o644))
+	})
+	var sf *SecretFoundError
+	if _, err := Fetch(context.Background(), opts(t, base), &fakeTokens{}); !errors.As(err, &sf) {
+		t.Fatalf("err = %v, want secret_found", err)
+	}
+}
+
 // gitleaks drops a source error to stderr and still exits 0 with [].
 func TestFetchFailsOnGitleaksStderr(t *testing.T) {
 	needTools(t)
