@@ -1,0 +1,12 @@
+ $ Shell Inspect and run test 51 lines…
+   cd slug && ls && cat *.ts && node --test slug.test.ts 2>&1 | tail -30
+
+ $ Shell Fix and rerun 13 lines…
+   cd slug && sed -i '' 's|.replace(/\[^a-z0-9\]+/g, "-");|.replace(/[^a-z0-9]+/g, "-")\n
+   .replace(/^-+\|-+$/g, "");|' slug.ts && cat slug.ts && node --test slug.test.ts 2>&1 | grep -E
+   "^ℹ (pass|fail)"
+
+Testen feilet fordi `slug()` ikke fjernet bindestreker i endene. Kommentaren i koden sier at det skal skje. For eksempel ble `"  Hei på deg!  "` til `-hei-pa-deg-`.
+
+Jeg la til `.replace(/^-+|-+$/g, "")` til slutt i `slug/slug.ts` og endret ikke testen. `node --test slug.test.ts` går nå gjennom: 1 bestått, 0 feilet.
+

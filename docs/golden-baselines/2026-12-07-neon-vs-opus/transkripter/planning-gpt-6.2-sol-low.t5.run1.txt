@@ -1,0 +1,4 @@
+Bruk **TokenX** når tjeneste A kaller tjeneste B på vegne av en innbygger med ID-porten. A bytter inn brukerens token mot et TokenX-token med B som mottaker (`audience`), slik at B kan autorisere kallet i brukerens kontekst.
+
+Hvis brukeren er en saksbehandler innlogget med Entra ID, bruk **Entra On-Behalf-Of (OBO)**. Ikke bruk `client_credentials`: det identifiserer A, ikke brukeren.
+

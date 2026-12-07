@@ -1,0 +1,22 @@
+ $ Shell Sjekk repo og lokal Copilot-konfigurasjon 8 lines…
+   for f in AGENTS.md .github/copilot-instructions.md .github/copilot-review-instructions.md; do if
+   test -f "$f"; then printf '%s\n' "$f"; cat "$f"; else printf 'Mangler: %s\n' "$f"; fi; done; ls
+   -A
+
+ YM Read nais.yaml 12 lines read
+
+ / Search "src/**/*" 4 files found
+
+ MD Read README.md 4 lines read
+
+**Fase 1: Avklare formål og tilgang.** Repoet inneholder en Ktor-demo på Nais. Jeg fant ingen ID-porten-konfigurasjon eller `accessPolicy` i `nais.yaml`. Jeg legger til grunn at tjenesten skal behandle fødselsnummeret til den innloggede brukeren. Ingen filer er endret.
+
+1. Hva skal tjenesten bruke fødselsnummeret til?
+2. Skal tjenesten behandle andre personopplysninger enn fødselsnummer?
+3. Hvor skal fødselsnummeret ende opp: kun i tjenesten under forespørselen, i lagring eller hos en annen mottaker?
+4. Hvem skal kunne kalle tjenesten: innbyggeren fra nettleseren eller en annen tjeneste på innbyggerens vegne?
+
+`AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md` mangler. Lokal konfigurasjon kan settes opp med `nav-pilot init`.
+
+Blindsoner reist: 3/11 (#1 personvern, #2 tilgang, #6 mottakere). #3–#5, #7 og #11 avklares når flyten er kjent. #8–#10 gjelder eksisterende løsninger; forespørselen beskriver en ny tjeneste.
+

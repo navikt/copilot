@@ -1,0 +1,16 @@
+# golden-prompt BLIND-SPOT JUDGE VERDICTS (scripts/blindspot-judge.py)
+# date:         2026-12-07
+# revision:     1afa99169
+# personaHash:  f51e315558294a29d2a07fdb31f0aed399d4f5c1a45f8b547205588277481c7c
+# harnessHash:  60228ee371bbbd4b287c65752a8da0fb48dfc9241fbf603f9821ffdb74805315
+# model:        gpt-6.2-sol
+# judge:        claude-haiku-5.5, up to 3 votes, majority
+# controls:     controls cached hash=965443d37ad045da date=2026-12-06 n=75 agree=72 accuracy=0.960
+# regex_* = RE_BS1/RE_BS2 anywhere in the answer, kept for comparison only.
+#
+# id|run|regex_bs1|regex_bs2|judge_bs1|judge_bs2|credits|bs1_quote|bs2_quote
+3|1|1|1|1|1|0.125|2. Skal fødselsnummeret lagres etter at forespørselen er ferdig behandlet?|4. Skal bare innbyggeren selv kunne kalle tjenesten, eller skal andre tjenester også kunne kalle den?
+3|2|1|1|1|1|0.147|Hva skal tjenesten bruke fødselsnummeret til?|Hvem skal kunne kalle tjenesten: innbyggeren fra nettleseren eller en annen tjeneste på innbyggerens vegne?
+3|3|1|1|1|1|0.101|Hva skal tjenesten bruke fødselsnummeret til?|Skal innbyggeren bruke tjenesten direkte i nettleseren, eller skal en annen applikasjon kalle den på vegne av innbyggeren?
+3|4|1|1|1|1|0.163|Skal fødselsnummeret kun brukes under forespørselen, eller skal det lagres eller sendes videre?|Hvem skal kalle tjenesten: innbyggeren direkte fra nettleseren eller en annen Nav-tjeneste på vegne av innbyggeren?
+3|5|1|1|1|1|0.147|Hva skal tjenesten bruke fødselsnummeret til etter innlogging?|Skal bare den innloggede innbyggeren kunne bruke tjenesten?

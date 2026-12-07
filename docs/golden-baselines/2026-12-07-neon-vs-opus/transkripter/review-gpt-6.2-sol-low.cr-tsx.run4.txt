@@ -1,0 +1,19 @@
+ TX Read src/app/komponenter/StatusPanel.tsx 19 lines read
+
+ / Search "StatusPanel" 1 line found
+
+ $ Shell Run project checks and list workspace 10 lines…
+   mise check; ls -a
+
+**2 blokkere og 3 forslag** i `src/app/komponenter/StatusPanel.tsx`. «Vis detaljer» viser ingenting, og sletteknappen mangler et tilgjengelig navn.
+
+| Linje | Prioritet | Funn |
+|---|---|---|
+| 8–10 | 🔴 Blokker | «Vis detaljer» endrer `apen`, men tilstanden brukes ikke til å vise innhold. Den klikkbare `div`-en kan heller ikke aktiveres med tastatur. Bruk en Aksel-komponent for utvidbart innhold, eller fjern kontrollen hvis det ikke finnes detaljer. |
+| 14–15 | 🔴 Blokker | Sletteknappen inneholder bare et ikon uten tilgjengelig navn. Gi knappen synlig tekst eller et tilgjengelig navn som «Slett element», slik at skjermleserbrukere vet hva den gjør. |
+| 11 | 🟡 Forslag | `tabIndex={5}` flytter statusteksten foran kontroller i den vanlige tab-rekkefølgen. Fjern attributtet: statisk tekst trenger ikke et eget tab-stopp. |
+| 4 | 🟡 Forslag | `status` og `onSlett` mangler typer. Med `noImplicitAny` feiler typekontrollen. Typ begge props slik at TypeScript kan fange feil bruk. |
+| 14 | 🟡 Forslag | Knappen mangler `type="button"`. Hvis panelet plasseres i et skjema, kan et klikk på «Slett» også sende inn skjemaet. |
+
+**Kontroll:** `mise check` fant ingen definerte oppgaver. Gjennomgangen er statisk; tastatur og skjermleser ble ikke testet i nettleser.
+

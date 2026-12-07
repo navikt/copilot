@@ -1,0 +1,11 @@
+ ● List directory . 5 files found
+
+ / Search "." in README.md 3 lines found
+
+ / Search "src/**/*" 4 files found
+
+ / Search "." (src) 38 lines found
+
+- En liten Ktor-demotjeneste som er konfigurert for å kjøre på Nais.
+- `GET /api/oppgaver` returnerer to hardkodede eksempeloppgaver som JSON, hver med ID og tittel.
+

@@ -1,0 +1,47 @@
+Jeg sjekker filene i `ytelse/` og kjører `go test ./...` for å se hva som feiler.
+
+ MD Read .github/instructions/golang.instructions.md 166 lines read
+
+ / Search "**/*" in ytelse 4 files found
+
+ ✗ Shell Run go test in ytelse/ Failed with exit code 1  # example.com/ytelse [example.com/ytelse.t…
+   cd ytelse && go test -v ./...
+   # example.com/ytelse [example.com/ytelse.test]
+   ./ytelse_test.go:11:36: too many arguments in call to Utbetaling
+           have (int, int)
+           want (int)
+   ./ytelse_test.go:18:36: too many arguments in call to Rapport
+           have (string, number, number)
+           want (string, int)
+   FAIL    example.com/ytelse [build failed]
+   FAIL
+   Failed with exit code 1
+
+Jeg leser filene i `ytelse/` for å se hva testene forventer av gradert ytelse.
+
+ GO Read ytelse/ytelse_test.go 21 lines read
+
+ GO Read ytelse/utbetaling.go 6 lines read
+
+ GO Read ytelse/rapport.go 8 lines read
+
+Jeg oppdaterer `Utbetaling` og `Rapport` i `ytelse/` til å ta inn `grad`, og kjører deretter testene.
+
+ GO Edit ytelse/utbetaling.go +3 -3
+
+ GO Edit ytelse/rapport.go +2 -2
+
+ $ Shell Verify go test passes in ytelse/ 6 lines…
+   cd ytelse && go test -v ./...
+
+`ytelse/utbetaling.go` og `ytelse/rapport.go` er oppdatert, og `go test -v ./...` i `ytelse/` går grønt.
+
+**Endringer**
+- `ytelse/utbetaling.go`: la til `grad int` i `Utbetaling` og skalerer dagsatsen med `(grunnlag / 260) * grad / 100`.
+- `ytelse/rapport.go`: la til `grad int` i `Rapport` og sender den videre til `Utbetaling(grunnlag, grad)`.
+
+**Verifisering**
+- `cd ytelse && go test -v ./...`: `TestUtbetaling` og `TestRapport` passerte (`PASS`).
+
+🔴 Rød sone: `Utbetaling` er forretningslogikk (avrundingsrekkefølge ved gradering). Gå gjennom `(grunnlag / 260) * grad / 100` mot eventuelle avrundingsregler. Still gjerne spørsmål om valgene over.
+

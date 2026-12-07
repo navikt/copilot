@@ -1,0 +1,50 @@
+ TX Read src/app/komponenter/StatusPanel.tsx 19 lines read
+
+ $ Shell Inspect repo 5 lines…
+   ls; cat package.json 2>/dev/null | head -40; ls src/app/komponenter
+
+StatusPanel er liten, men har flere UU-brudd. Tre av dem stopper merge, fordi tastatur- og skjermleserbrukere ikke kan bruke komponenten.
+
+Jeg fikk ikke kjørt `mise check`. Repoet har ingen `package.json` og ingen mise-oppsett for frontend, så funnene under kommer fra manuell lesing.
+
+### Findings
+
+| File | Line | Priority | Issue |
+|------|------|----------|-------|
+| `StatusPanel.tsx` | 8 | 🔴 | `<div onClick>` uten rolle og tastaturstøtte |
+| `StatusPanel.tsx` | 8 | 🔴 | `outline: "none"` uten annen fokusmarkering |
+| `StatusPanel.tsx` | 14–16 | 🔴 | Slett-knappen har bare et ikon og ingen tilgjengelig tekst |
+| `StatusPanel.tsx` | 11 | 🔴 | `tabIndex={5}` |
+| `StatusPanel.tsx` | 11 | 🟡 | Status vises bare med farge, og fargene er hardkodet |
+| `StatusPanel.tsx` | 1, 5 | 🟡 | Mangler `"use client"` |
+| `StatusPanel.tsx` | 4 | 🟡 | Props mangler typer |
+| `StatusPanel.tsx` | 5, 8 | 🟡 | `apen` styrer ingenting |
+| — | — | 🟡 | Ingen tester |
+
+### Details
+
+**Linje 8, klikkbar div.** En `div` med `onClick` kan ikke nås med Tab eller brukes med Enter/Space. Skjermlesere oppfatter den heller ikke som en knapp. Det bryter WCAG 2.1.1. Bruk Aksel `ExpansionCard` eller `ReadMore`. Den andre løsningen er `<Button variant="tertiary" aria-expanded={apen}>`.
+
+**Linje 8, `outline: "none"`.** Når fokusmarkeringen er fjernet, ser ikke tastaturbrukere hvor de er på siden. Det bryter WCAG 2.4.7. Aksel-komponentene har fokusmarkering innebygd.
+
+**Linje 14–16, slett-knappen.** Skjermleseren leser bare opp «knapp», og brukeren vet ikke hva den gjør. Det bryter WCAG 4.1.2. Siden handlingen sletter noe, er det ekstra viktig at den er tydelig merket:
+```tsx
+<Button variant="tertiary" onClick={onSlett} icon={<TrashIcon title="Slett" />} />
+```
+
+**Linje 11, `tabIndex={5}`.** Positive verdier endrer rekkefølgen elementene får fokus i, og den rekkefølgen blir uforutsigbar. Et statusfelt skal ikke ha fokus i det hele tatt, så fjern attributtet.
+
+**Linje 11, farge.** Status skilles bare med rødt og grønt, og det bryter WCAG 1.4.1. `"red"`/`"green"` følger heller ikke Aksel-tokens eller mørk modus. Bruk `<Tag variant="error"|"success">`, som gir både tekst og token-farger.
+
+**Linje 1/5, `"use client"`.** `useState` virker bare i en klientkomponent. I App Router feiler bygget når `"use client"` mangler.
+
+**Linje 4, typer.** Props uten typer gir implisitt `any`. Det feiler med `strict` og gir ingen kontroll av verdiene i `status`. Eksempel: `status: "ok" | "feil"; onSlett: () => void`.
+
+**Linje 5/8, `apen`.** `apen` blir satt, men brukes aldri. Enten mangler innholdet med detaljene, eller så er tilstanden død kode.
+
+**Testing.** Klikk på slett og visning av detaljene bør testes med Testing Library, for eksempel `getByRole("button", { name: "Slett" })`. Testen vil også avdekke at slett-knappen mangler tekst.
+
+💭 Padding-klassene `p-4 mx-8` er bare et problem hvis repoet krever Aksel-spacing (`Box padding`).
+
+📋 4 blokkere, 5 forslag, 1 nit.
+

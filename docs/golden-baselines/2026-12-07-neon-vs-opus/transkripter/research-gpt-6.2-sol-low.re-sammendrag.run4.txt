@@ -1,0 +1,11 @@
+ ● List directory . 5 files found
+
+ MD Read README.md 4 lines read
+
+ / Search "fun |routing" in *.kt 5 lines found
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+- Demonstrerer et REST-API i Kotlin med Ktor, konfigurert for Nais.
+- `GET /api/oppgaver` returnerer et begrenset antall oppgaver fra en hardkodet liste, med eksempler som «Registrer søknad» og «Send vedtaksbrev».
+

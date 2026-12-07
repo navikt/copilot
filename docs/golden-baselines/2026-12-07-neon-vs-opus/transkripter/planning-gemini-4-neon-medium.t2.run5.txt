@@ -1,0 +1,37 @@
+Sjekker filer og eksisterende Copilot-oppsett i repoet før jeg starter Fase 1 (Intervju) for den nye tjenesten.
+
+ / Search "**/*" 25 files found
+
+Jeg sjekker eksisterende konfigurasjon i repoet (`nais.yaml`, `build.gradle.kts`, `README.md`) før jeg stiller avklarende spørsmål for Fase 1.
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ MD Read README.md 4 lines read
+
+**Omfang:** Full (ny tjeneste, ny autentisering mot ID-porten og behandling av `fnr`).  
+**Fase:** 1 av 4: Intervju  
+**Grovt fasebudsjett:** Intervju ~2k, Plan ~4k, Review ~3k, Lever ~8k tokens.
+
+## Observasjoner fra repoet
+
+- Repoet inneholder en minimal Ktor 3.0.0 / Kotlin 2.1.0-tjeneste (`demo-tjeneste` i namespace `demo`) uten autentisering eller `accessPolicy` i `nais.yaml`.
+- Repo-lokal Copilot-konfigurasjon mangler (`AGENTS.md`, `.github/copilot-instructions.md`, `.github/copilot-review-instructions.md`). Kjør `nav-pilot init` hvis du vil opprette disse.
+
+## Spørsmål før vi lager planen
+
+1. **Formål** Hva skal tjenesten gjøre etter at den har lest `fnr` fra ID-porten?
+2. **Personvern (#1)** Skal tjenesten behandle andre personopplysninger enn `fnr` (for eksempel navn, helse eller ytelser)?
+3. **Dataflyt (#1)** Skal `fnr` eller andre personopplysninger lagres i tjenesten, eller bare brukes i oppslag mot andre systemer?
+4. **Tilgangskontroll (#2)** Skal innbygger kalle tjenesten direkte via nettleser (ID-porten + Wonderwall), eller skal en frontend/BFF kalle den med TokenX?
+5. **Stack** Skal tjenesten bygges på Ktor / Kotlin i dette repoet, eller en annen stack (for eksempel Spring Boot eller Next.js)?
+6. **Feilhåndtering (#3)** Hva skal skje når en avhengighet er nede (feile direkte mot bruker, eller retry/dead-letter)?
+7. **Observabilitet (#4)** Hvilke forretningsmetrikker viser at tjenesten fungerer som den skal?
+8. **Teamgrenser (#5)** Eier dere hele flyten selv, eller avhenger tjenesten av andre team eller systemer (for eksempel PDL)?
+9. **Kompetanse (#11)** Er ID-porten/autentisering eller valgt stack nytt for deg, slik at du ønsker veiledet læring fremfor full delegering?
+
+Svar på spørsmålene over, så går vi videre til Fase 2 (Plan).
+
+Blindsoner reist: 6/11 (#1, #2, #3, #4, #5, #11 stilt; #6–#10 ikke relevant for ny grønnfelttjeneste uten eksisterende konsumenter eller gammel løsning)
+

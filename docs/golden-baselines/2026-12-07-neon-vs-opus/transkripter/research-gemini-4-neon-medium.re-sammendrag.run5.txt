@@ -1,0 +1,26 @@
+Undersøker mappestrukturen og hovedfilene i repoet for å finne ut hva tjenesten gjør.
+
+ / Search "**/*" 25 files found
+
+Leser kildekode og konfigurasjonsfiler for å kartlegge tjenesten.
+
+ ● Read build.gradle.kts 12 lines read
+
+ MD Read README.md 4 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+- Starter en Ktor/Netty-server på port 8080 med JSON-serialisering (`src/main/kotlin/no/nav/demo/App.kt:9-15`).
+- Eksponerer ett endpoint, `GET /api/oppgaver`, som returnerer en hardkodet liste med to `Oppgave`-objekter i `OppgaveRespons`, begrenset til `maksAntall = 100` (`src/main/kotlin/no/nav/demo/Routes.kt:8-20`, `src/main/kotlin/no/nav/demo/Oppgave.kt:5-9`, `src/main/kotlin/no/nav/demo/Config.kt:4`).
+- Konfigurert for Nais som `demo-tjeneste` i namespace `demo` med liveness- og readiness-prober på `/internal/isalive` og `/internal/isready` (`nais.yaml:1-13`), men disse rutene, autentisering og tester mangler i koden.
+
+Konfidens: Høy (alle kilde- og konfigurasjonsfiler i repoet er lest).
+

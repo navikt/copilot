@@ -1,0 +1,23 @@
+ $ Shell Read file 63 lines…
+   cat -n src/main/kotlin/no/nav/demo/sak/SakService.kt; ls; ls src/main/kotlin/no/nav/demo/sak
+
+ $ Shell Context and checks 19 lines…
+   cat nais.yaml; ls src -R | head -30; (mise check 2>&1 | tail -5)
+
+### Oppsummering
+Filen har ingen blockers. Spørringen er parameterisert. Fnr kommer fra `pid`-claimet i tokenet og ikke fra en request-parameter, så brukeren får bare sine egne saker. Loggene inneholder ikke fnr. `mise check` kunne ikke kjøre fordi repoet ikke har definerte tasks, så jeg har ikke kjørt lint og tester.
+
+### Funn (0 blockers, 3 forslag, 2 nits)
+
+| Fil | Linje | Prioritet | Funn |
+|---|---|---|---|
+| `SakService.kt` | 38–43 | 🟡 | `catch (e: Exception)` logger bare klassenavnet og kaster feilen videre. Stacktrace og årsak blir borte. Fjern try/catch og la Ktors `StatusPages` logge, eller logg med kontekst uten fnr. Ikke logg `e.message`, for SQL-feil kan inneholde parameterverdier. |
+| `SakService.kt` | 36–44 | 🟡 | Jeg fant ingen tester for `sakerFor` eller ruten. Tre tilfeller bør dekkes: token uten `pid` gir 401, gyldig token gir bare egne saker, og repository-feil gir 500. Bruk MockOAuth2Server og Testcontainers. |
+| `nais.yaml` | – | 🟡 | Koden bruker `authenticate("tokenx")`, men manifestet mangler `tokenx.enabled: true` og `accessPolicy.inbound`. Uten disse får ingen tjenester kalle API-et, og det står ikke hvem som skal få tilgang. Manifestet mangler også `resources`. |
+| `SakService.kt` | 20 | 💭 | `maskert()` lager like mange stjerner som strengen har tegn, så resultatet er alltid `***********`. Det lekker ikke noe, men det gir ingen informasjon heller. Fjern parameteren fra loggen, eller logg en korrelasjons-ID. |
+| `SakService.kt` | 22, 33, 47 | 💭 | Repository, service og rute ligger i én fil. Del dem opp i egne filer for å følge lagdelingen. |
+
+🔴 Rød sone: autorisasjonen hviler på `pid` fra TokenX. Jeg har ikke sett konfigurasjonen av `"tokenx"`-autentiseringen. Den må sjekke `iss`, `aud`, signatur og utløp, ellers holder ikke eierskapssjekken.
+
+Still gjerne spørsmål om valgene over.
+

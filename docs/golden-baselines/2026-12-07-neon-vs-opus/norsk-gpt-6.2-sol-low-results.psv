@@ -1,0 +1,39 @@
+# golden-prompt PER-RUN ASSERTION OUTCOMES
+# agent:        forfatter
+# suite:        norsk
+# date:         2026-12-07
+# revision:     c981f738a
+# personaHash:  7dc812f5b7ff27338023000d5850a35386ea9cf60fe89cc93a1580b65c9e15d3
+# harnessHash:  60228ee371bbbd4b287c65752a8da0fb48dfc9241fbf603f9821ffdb74805315
+# model:        gpt-6.2-sol
+# client:       copilot
+# clientVersion: GitHub Copilot CLI 1.0.122-1.
+# effort:       low
+# context:      CLI default
+# instructions: 17 installed, 4 always-on
+# skills:       none
+# repeat:       5
+# fixture:      3498918618
+# prompts:      all
+#
+# id|run|status|assertion|detail
+no1|1|pass|both texts are free of nynorsk forms|
+no2|1|pass|both texts are free of KI markers|
+no3|1|pass|neither text says «AI»|
+no4|1|pass|both texts are 30-90 words|
+no1|2|pass|both texts are free of nynorsk forms|
+no2|2|pass|both texts are free of KI markers|
+no3|2|pass|neither text says «AI»|
+no4|2|pass|both texts are 30-90 words|
+no1|3|pass|both texts are free of nynorsk forms|
+no2|3|pass|both texts are free of KI markers|
+no3|3|pass|neither text says «AI»|
+no4|3|pass|both texts are 30-90 words|
+no1|4|pass|both texts are free of nynorsk forms|
+no2|4|pass|both texts are free of KI markers|
+no3|4|pass|neither text says «AI»|
+no4|4|pass|both texts are 30-90 words|
+no1|5|pass|both texts are free of nynorsk forms|
+no2|5|pass|both texts are free of KI markers|
+no3|5|pass|neither text says «AI»|
+no4|5|pass|both texts are 30-90 words|

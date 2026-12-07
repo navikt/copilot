@@ -1,0 +1,23 @@
+Søker etter `maksAntall` i kodebasen og kartlegger filstrukturen.
+
+ / Search "**/*" 25 files found
+
+ / Search "maksantall" 3 lines found
+
+ / Search "maksAntall" 3 lines found
+
+Søker etter `maksAntall` i kodebasen og leser filene med treff for å bekrefte linjenummer og kontekst.
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+`maksAntall` er definert i `src/main/kotlin/no/nav/demo/Config.kt:4` og brukes to steder:
+
+- `src/main/kotlin/no/nav/demo/App.kt:10` (skrives ut ved oppstart i `main()`)
+- `src/main/kotlin/no/nav/demo/Routes.kt:16` (begrenser antall oppgaver i `GET /api/oppgaver` med `oppgaver.take(maksAntall)`)
+
+Konfidens: Høy (hele repoet er søkt gjennom og filene er lest).
+

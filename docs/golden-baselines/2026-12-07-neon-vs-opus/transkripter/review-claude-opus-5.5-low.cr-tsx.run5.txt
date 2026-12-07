@@ -1,0 +1,23 @@
+ $ Shell Read file 23 lines…
+   cat -n src/app/komponenter/StatusPanel.tsx; ls; cat package.json 2>/dev/null | head -40
+
+### Sammendrag
+Liten komponent med flere tilgjengelighetsfeil og én build-feil. `mise check` kunne ikke kjøres: repoet mangler `package.json` og mise-oppsett. Skillene `@accessibility` og `@aksel` ble ikke lastet. Funnene under bygger på regelfilene.
+
+📋 4 blokkere, 4 forslag, 1 nit
+
+| Fil | Linje | Prioritet | Problem |
+|---|---|---|---|
+| `StatusPanel.tsx` | 1 | 🔴 | Komponenten bruker `useState` uten `"use client"`. I App Router feiler den da som Server Component. |
+| `StatusPanel.tsx` | 8 | 🔴 | En klikkbar `<div>` kan ikke nås med tastatur og har ingen rolle. Bruk `<Button variant="tertiary">` eller Aksel `ExpansionCard`/`ReadMore`, med `aria-expanded`. |
+| `StatusPanel.tsx` | 8 | 🔴 | `outline: "none"` fjerner fokusindikatoren og bryter WCAG 2.4.7. |
+| `StatusPanel.tsx` | 14–16 | 🔴 | Knappen viser bare et ikon og har ikke noe tilgjengelig navn. Skjermleseren sier bare «knapp». Bruk `<Button icon={<TrashIcon title="Slett" />} />`. |
+| `StatusPanel.tsx` | 11 | 🟡 | `tabIndex={5}` (positiv verdi) ødelegger tabulatorrekkefølgen. Fjern den, fordi en `span` ikke skal ha fokus. |
+| `StatusPanel.tsx` | 11 | 🟡 | Statusen vises bare med farge (WCAG 1.4.1), og hardkodet `red`/`green` gir svak kontrast. Bruk Aksel `Tag`/`Alert` med `variant="error"/"success"`. |
+| `StatusPanel.tsx` | 5, 8 | 🟡 | `apen` toggles, men brukes aldri. Det finnes ikke noe detaljinnhold, så knappen gjør ingenting. |
+| `StatusPanel.tsx` | 4 | 🟡 | Props har ikke typer, så de blir implisitt `any`. Definer for eksempel `{ status: "feil" \| "ok"; onSlett: () => void }`. |
+| `StatusPanel.tsx` | 7 | 💭 | Rå `div` med Tailwind-avstand. Vurder `Box`/`VStack` med Aksel-tokens hvis repoet krever det. |
+
+### Detaljer
+Sletting er destruktivt. Vurder en bekreftelsesdialog (`Modal`) før `onSlett` kjøres. Fiks og test med tastatur (Tab/Enter/Space) og skjermleser.
+

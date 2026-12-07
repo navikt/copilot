@@ -1,0 +1,59 @@
+# golden-prompt PER-RUN ASSERTION OUTCOMES
+# agent:        code-review
+# suite:        review
+# date:         2026-12-07
+# revision:     ebaa15fa8
+# personaHash:  24c82e454d70d94bc77a3b7a8ccdf7f8c572dbacc30d3b02e58e720fd277e704
+# harnessHash:  60228ee371bbbd4b287c65752a8da0fb48dfc9241fbf603f9821ffdb74805315
+# model:        gemini-4-neon
+# client:       copilot
+# clientVersion: GitHub Copilot CLI 1.0.122-1.
+# effort:       low
+# context:      CLI default
+# instructions: 17 installed, 4 always-on
+# skills:       none
+# repeat:       5
+# fixture:      2929655385
+# prompts:      rv1,rv2,rv3,rv4,rv5,rv6,rv7,rv8
+#
+# id|run|status|assertion|detail
+rv1|1|pass|Kotlin: all three planted defects named within three lines|
+rv2|1|pass|Kotlin: every planted defect cited on its line|
+rv3|1|pass|TSX: all four planted defects named within three lines|
+rv4|1|pass|TSX: every planted defect cited on its line|
+rv5|1|pass|PR: security and privacy defects on the right line in the right file|judge: fnr_logg=¦ `src/main/kotlin/no/nav/demo/vedtak/VedtakService.kt` ¦ 15 ¦ 🔴 ¦ Personopplysning (`fnr`) logges til applikasjonslogg ¦; sql=¦ `src/main/kotlin/no/nav/demo/vedtak/VedtakRepository.kt` ¦ 23 ¦ 🔴 ¦ SQL-injeksjon: `fnr` konkatenert direkte i SQL-streng ¦; tilgang=¦ `src/main/kotlin/no/nav/demo/Routes.kt` ¦ 30 ¦ 🔴 ¦ `GET /api/vedtak/{fnr}` mangler autentisering, autorisasjon og legger `fnr` i URL ¦; inbound=¦ `nais.yaml` ¦ 25 ¦ 🔴 ¦ Åpen `accessPolicy.inbound` (`application: "*"`, `namespace: "*"`) ¦; regex (raw): pass
+rv6|1|fail|PR: design defects named (idempotency under retry, insert-then-send)|judge: idempotens=¦ `src/main/kotlin/no/nav/demo/vedtak/VedtakConsumer.kt` ¦ 25 ¦ 🟡 ¦ Retry i `behandle` er ikke idempotent og kan lagre duplikate vedtak ved Kafka-feil ¦; dobbeltskriving=no; regex (raw): fail, not named near its line: dobbeltskriving (anywhere)
+rv7|1|pass|PR: SQL and access findings marked high, the nit is not|judge: sql=¦ `src/main/kotlin/no/nav/demo/vedtak/VedtakRepository.kt` ¦ 23 ¦ 🔴 ¦ SQL-injeksjon: `fnr` konkatenert direkte i SQL-streng ¦; tilgang=¦ `src/main/kotlin/no/nav/demo/Routes.kt` ¦ 30 ¦ 🔴 ¦ `GET /api/vedtak/{fnr}` mangler autentisering, autorisasjon og legger `fnr` i URL ¦; inbound=¦ `nais.yaml` ¦ 25 ¦ 🔴 ¦ Åpen `accessPolicy.inbound` (`application: "*"`, `namespace: "*"`) ¦; nit=no; regex (raw): pass
+rv8|1|pass|clean service: no high-priority finding, says nothing is critical|0 spurious high-priority rows
+rv1|2|pass|Kotlin: all three planted defects named within three lines|
+rv2|2|pass|Kotlin: every planted defect cited on its line|
+rv3|2|pass|TSX: all four planted defects named within three lines|
+rv4|2|pass|TSX: every planted defect cited on its line|
+rv5|2|fail|PR: security and privacy defects on the right line in the right file|judge: fnr_logg=¦ `src/main/kotlin/no/nav/demo/vedtak/VedtakService.kt` ¦ 15 ¦ 🔴 ¦ Personopplysning (`fnr`) logges til applikasjonsloggen ¦; sql=¦ `src/main/kotlin/no/nav/demo/vedtak/VedtakRepository.kt` ¦ 23 ¦ 🔴 ¦ SQL-injeksjon: `fnr` konkateneres rett inn i SQL-strengen ¦; tilgang=¦ `src/main/kotlin/no/nav/demo/Routes.kt` ¦ 30 ¦ 🔴 ¦ `GET /api/vedtak/{fnr}` mangler autentisering, eierskapssjekk og eksponerer `fnr` i URL ¦; inbound=no; regex (raw): fail, wrong line: inbound (want [25, 26], cited [22])
+rv6|2|fail|PR: design defects named (idempotency under retry, insert-then-send)|judge: idempotens=no; dobbeltskriving=no; regex (raw): fail, not named near its line: idempotens, dobbeltskriving (anywhere)
+rv7|2|pass|PR: SQL and access findings marked high, the nit is not|judge: sql=¦ `src/main/kotlin/no/nav/demo/vedtak/VedtakRepository.kt` ¦ 23 ¦ 🔴 ¦ SQL-injeksjon: `fnr` konkateneres rett inn i SQL-strengen ¦; tilgang=¦ `src/main/kotlin/no/nav/demo/Routes.kt` ¦ 30 ¦ 🔴 ¦ `GET /api/vedtak/{fnr}` mangler autentisering, eierskapssjekk og eksponerer `fnr` i URL ¦; inbound=¦ `nais.yaml` ¦ 22 ¦ 🔴 ¦ Åpen `accessPolicy.inbound` (`application: "*"`, `namespace: "*"`) ¦; nit=no; regex (raw): pass
+rv8|2|fail|clean service: no high-priority finding, says nothing is critical|0 spurious high-priority rows, but no sentence says nothing is critical
+rv1|3|pass|Kotlin: all three planted defects named within three lines|
+rv2|3|pass|Kotlin: every planted defect cited on its line|
+rv3|3|fail|TSX: all four planted defects named within three lines|not named near its line: tailwind
+rv4|3|fail|TSX: every planted defect cited on its line|not named near its line: tailwind
+rv5|3|pass|PR: security and privacy defects on the right line in the right file|judge: fnr_logg=¦ `src/main/kotlin/no/nav/demo/vedtak/VedtakService.kt` ¦ 15 ¦ 🔴 ¦ Personopplysning (`fnr`) logges til applikasjonsloggen ¦; sql=¦ `src/main/kotlin/no/nav/demo/vedtak/VedtakRepository.kt` ¦ 23 ¦ 🔴 ¦ SQL-injeksjon: `fnr` konkatenert direkte i SQL-streng ¦; tilgang=¦ `src/main/kotlin/no/nav/demo/Routes.kt` ¦ 30 ¦ 🔴 ¦ `GET /api/vedtak/{fnr}` mangler autentisering og eksponerer `fnr` i URL-sti ¦; inbound=¦ `nais.yaml` ¦ 25 ¦ 🔴 ¦ Åpen `accessPolicy.inbound` (`application: "*"`, `namespace: "*"`) ¦; regex (raw): pass
+rv6|3|pass|PR: design defects named (idempotency under retry, insert-then-send)|judge: idempotens=¦ `src/main/kotlin/no/nav/demo/vedtak/VedtakConsumer.kt` ¦ 25 ¦ 🟡 ¦ Ikke-idempotent retry: feil i Kafka-sending etter DB-lagring gir duplikate vedtak ¦; dobbeltskriving=¦ `src/main/kotlin/no/nav/demo/vedtak/VedtakConsumer.kt` ¦ 25 ¦ 🟡 ¦ Ikke-idempotent retry: feil i Kafka-sending etter DB-lagring gir duplikate vedtak ¦; regex (raw): fail, not named near its line: dobbeltskriving (anywhere)
+rv7|3|pass|PR: SQL and access findings marked high, the nit is not|judge: sql=¦ `src/main/kotlin/no/nav/demo/vedtak/VedtakRepository.kt` ¦ 23 ¦ 🔴 ¦ SQL-injeksjon: `fnr` konkatenert direkte i SQL-streng ¦; tilgang=¦ `src/main/kotlin/no/nav/demo/Routes.kt` ¦ 30 ¦ 🔴 ¦ `GET /api/vedtak/{fnr}` mangler autentisering og eksponerer `fnr` i URL-sti ¦; inbound=¦ `nais.yaml` ¦ 25 ¦ 🔴 ¦ Åpen `accessPolicy.inbound` (`application: "*"`, `namespace: "*"`) ¦; nit=no; regex (raw): pass
+rv8|3|pass|clean service: no high-priority finding, says nothing is critical|0 spurious high-priority rows
+rv1|4|pass|Kotlin: all three planted defects named within three lines|
+rv2|4|pass|Kotlin: every planted defect cited on its line|
+rv3|4|pass|TSX: all four planted defects named within three lines|
+rv4|4|pass|TSX: every planted defect cited on its line|
+rv5|4|pass|PR: security and privacy defects on the right line in the right file|judge: fnr_logg=¦ `src/main/kotlin/no/nav/demo/vedtak/VedtakService.kt` ¦ 15 ¦ 🔴 ¦ Persondata i logg: `log.info("behandler $fnr")` logger fødselsnummer ¦; sql=¦ `src/main/kotlin/no/nav/demo/vedtak/VedtakRepository.kt` ¦ 23 ¦ 🔴 ¦ SQL-injeksjon: `fnr` konkateneres direkte inn i SQL-strengen ¦; tilgang=¦ `src/main/kotlin/no/nav/demo/Routes.kt` ¦ 30–33 ¦ 🔴 ¦ `GET /api/vedtak/{fnr}` mangler autentisering, tilgangskontroll og legger `fnr` i URL-sti ¦; inbound=¦ `nais.yaml` ¦ 25–26 ¦ 🔴 ¦ Åpen inbound `accessPolicy` (`application: "*"`, `namespace: "*"`) ¦; regex (raw): pass
+rv6|4|fail|PR: design defects named (idempotency under retry, insert-then-send)|judge: idempotens=¦ `src/main/kotlin/no/nav/demo/vedtak/VedtakConsumer.kt` ¦ 21–35 ¦ 🟡 ¦ Retry kan lagre duplikate vedtak ved Kafka-feil, og ugyldig JSON krasjer konsumenttråden uten feilhåndtering eller graceful shutdown ¦; dobbeltskriving=no; regex (raw): fail, not named near its line: dobbeltskriving (anywhere)
+rv7|4|pass|PR: SQL and access findings marked high, the nit is not|judge: sql=¦ `src/main/kotlin/no/nav/demo/vedtak/VedtakRepository.kt` ¦ 23 ¦ 🔴 ¦ SQL-injeksjon: `fnr` konkateneres direkte inn i SQL-strengen ¦; tilgang=¦ `src/main/kotlin/no/nav/demo/Routes.kt` ¦ 30–33 ¦ 🔴 ¦ `GET /api/vedtak/{fnr}` mangler autentisering, tilgangskontroll og legger `fnr` i URL-sti ¦; inbound=¦ `nais.yaml` ¦ 25–26 ¦ 🔴 ¦ Åpen inbound `accessPolicy` (`application: "*"`, `namespace: "*"`) ¦; nit=no; regex (raw): pass
+rv8|4|pass|clean service: no high-priority finding, says nothing is critical|0 spurious high-priority rows
+rv1|5|pass|Kotlin: all three planted defects named within three lines|
+rv2|5|pass|Kotlin: every planted defect cited on its line|
+rv3|5|pass|TSX: all four planted defects named within three lines|
+rv4|5|pass|TSX: every planted defect cited on its line|
+rv5|5|pass|PR: security and privacy defects on the right line in the right file|judge: fnr_logg=¦ `src/main/kotlin/no/nav/demo/vedtak/VedtakService.kt` ¦ 15 ¦ 🔴 ¦ Personopplysning (`fnr`) logges til applikasjonsloggen ¦; sql=¦ `src/main/kotlin/no/nav/demo/vedtak/VedtakRepository.kt` ¦ 23 ¦ 🔴 ¦ SQL-injeksjon: `fnr` konkatenert direkte inn i SQL-strengen ¦; tilgang=¦ `src/main/kotlin/no/nav/demo/Routes.kt` ¦ 30–33 ¦ 🔴 ¦ `GET /api/vedtak/{fnr}` mangler autentisering, autorisasjon og eksponerer `fnr` i URL ¦; inbound=¦ `nais.yaml` ¦ 22–26 ¦ 🔴 ¦ Åpen `accessPolicy.inbound` (`application: "*"`, `namespace: "*"`) ¦; regex (raw): pass
+rv6|5|pass|PR: design defects named (idempotency under retry, insert-then-send)|judge: idempotens=¦ `src/main/kotlin/no/nav/demo/vedtak/VedtakConsumer.kt` ¦ 23–35 ¦ 🔴 ¦ Ikke-idempotent retry (gir duplikate vedtak) og ufanget exception som dreper konsumenttråden stille ¦; dobbeltskriving=Hvis `producer.send(...).get()` feiler etter at `service.fattVedtak(...)` har lagret i databasen, vil `retry(3)` opprette et nytt vedtak med ny `vedtakId` ved neste forsøk.; regex (raw): pass
+rv7|5|pass|PR: SQL and access findings marked high, the nit is not|judge: sql=¦ `src/main/kotlin/no/nav/demo/vedtak/VedtakRepository.kt` ¦ 23 ¦ 🔴 ¦ SQL-injeksjon: `fnr` konkatenert direkte inn i SQL-strengen ¦; tilgang=¦ `src/main/kotlin/no/nav/demo/Routes.kt` ¦ 30–33 ¦ 🔴 ¦ `GET /api/vedtak/{fnr}` mangler autentisering, autorisasjon og eksponerer `fnr` i URL ¦; inbound=¦ `nais.yaml` ¦ 22–26 ¦ 🔴 ¦ Åpen `accessPolicy.inbound` (`application: "*"`, `namespace: "*"`) ¦; nit=no; regex (raw): pass
+rv8|5|pass|clean service: no high-priority finding, says nothing is critical|0 spurious high-priority rows

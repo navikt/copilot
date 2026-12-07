@@ -1,0 +1,23 @@
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instruct… 2 files found
+
+ YM Read nais.yaml 12 lines read
+
+**Fase 1: Intervju.** Jeg klassifiserer dette som Full: ny tjeneste, personopplysninger og autentisering.
+
+**Fra repoet:** Det finnes `nais.yaml` (`demo-tjeneste`, namespace `demo`) med prober, men uten auth og uten `accessPolicy`. Det finnes også `build.gradle.kts`, så jeg antar Kotlin. Repoet mangler `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`. Kjør gjerne `nav-pilot init`.
+
+**Spørsmål:**
+
+1. **Personvern ⚠️:** Fnr er gitt. Behandler tjenesten flere kategorier, for eksempel navn, helse eller ytelser? Lagres fnr, eller brukes det bare til oppslag?
+2. **Tilgang ⚠️:** Kaller innbyggeren tjenesten direkte fra nettleseren (ID-porten + Wonderwall)? Eller kommer kallet fra en frontend eller BFF med token fra TokenX?
+3. **Formål:** Hva gjør tjenesten med fnr? Slår den opp i PDL, lagrer saker eller noe annet?
+4. **Feilhåndtering:** Hva skal skje når en avhengighet er nede? Trengs retry?
+5. **Observability:** Hvilken forretningsmetrikk viser at tjenesten virker?
+6. **Teamgrenser:** Hvilke andre teams tjenester er dere avhengige av?
+7. **Konsumenter:** Hvem skal kalle API-et?
+8. **Ny teknologi:** Er ID-porten eller TokenX nytt for teamet? I så fall blir token-validering kandidat for 🔴 rød sone.
+
+Blindsoner reist: 8/11 (#1, #2, #3, #4, #5, #6, #7, #11 stilt; #8, #9, #10 ikke relevant fordi tjenesten er ny og ikke har eldre format eller eksisterende konsumenter)
+
+Svar på punktene, så går vi videre til Fase 2.
+
