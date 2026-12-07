@@ -946,12 +946,14 @@ func (h *BudgetRaiseHandlers) reserve(ctx context.Context, pool *pgxpool.Pool, r
 		// GitHub's list can lag a raise this month that we already confirmed
 		// (#3525). Building on it would write the same target twice and credit
 		// both, so treat it as stale and read again. Only while our budget is
-		// listed: one deleted in GitHub is replaced, as before.
+		// listed: one deleted in GitHub is replaced, as before. An admin
+		// override builds on the list as read (owner decision, #3557); its
+		// audit row keeps budget_before_usd.
 		var confirmed int
 		if err := tx.QueryRow(ctx, "SELECT COALESCE(max(budget_set_usd), 0) FROM budget_raises WHERE github_login = $1 AND month = $2 AND status = 'applied'", rv.target, rv.month).Scan(&confirmed); err != nil {
 			return err
 		}
-		if own.ownID != "" && current < confirmed {
+		if !rv.admin && own.ownID != "" && current < confirmed {
 			slog.Warn("Budget list is below the last confirmed target this month, reading again", "budget_usd", current, "confirmed_usd", confirmed)
 			code = "stale"
 			return nil

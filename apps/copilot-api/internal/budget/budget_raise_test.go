@@ -2677,3 +2677,47 @@ func TestBudgetRaiseReadBackListError(t *testing.T) {
 		t.Fatalf("want 502 pending, got %d %v", code, out)
 	}
 }
+
+// #3557: an admin override builds on the list as read, stale or not, and the
+// audit keeps the amount it built on. Self-service in the same state gets 409.
+func TestBudgetAdminOverrideBypassesStaleListGuard(t *testing.T) {
+	e := newBudgetEnv(t, openBudgetTestDB(t))
+	e.profile("ola")
+	for _, k := range []string{"k1", "k2"} {
+		if code, out := e.raise("ola", k); code != http.StatusCreated {
+			t.Fatalf("raise %s: %d %v", k, code, out)
+		}
+	}
+	stale := 0
+	e.gh.mu.Lock()
+	e.gh.editList = func(l *ghUserBudgets) {
+		if stale == 0 {
+			return
+		}
+		stale--
+		for i := range l.Budgets {
+			if l.Budgets[i].ID == "b1" {
+				l.Budgets[i].Amount = 300
+			}
+		}
+		l.Effective.BudgetAmount, l.Effective.ConsumedAmount = json.RawMessage("300"), json.RawMessage("300")
+	}
+	stale = 99
+	e.gh.mu.Unlock()
+	if code, out := e.raise("ola", "k3"); code != http.StatusConflict || !strings.HasSuffix(out["type"].(string), "raise_in_progress") {
+		t.Fatalf("self-service on a stale list: want 409 raise_in_progress, got %d %v", code, out)
+	}
+
+	t.Setenv(auth.AdminGroupEnv, "admins")
+	e.gh.mu.Lock()
+	stale = 1 // only the list the override reserves on
+	e.gh.mu.Unlock()
+	code, out := e.do("POST", "/api/v1/copilot/budget/admin/override", "boss", "a1", `{"githubLogin":"ola"}`, "admins")
+	// Without the bypass it would re-read and build on 450, giving 600.
+	if code != http.StatusCreated || out["budgetUsd"] != float64(450) {
+		t.Fatalf("override on a stale list: want 201 at 450, got %d %v", code, out)
+	}
+	if n := e.count("SELECT count(*) FROM budget_audit WHERE action = 'admin_override' AND actor = 'boss' AND budget_before_usd = 300 AND budget_set_usd = 450"); n != 1 {
+		t.Errorf("override audit with the stale base: %d", n)
+	}
+}
