@@ -77,10 +77,17 @@ describe("registry-only servers", () => {
     ["regName", ""],
     ["regDescription", ""],
     ["extraRemotes", ""],
+    ["rosRef", "x".repeat(513)],
   ])("validates %s without requiring app or tool fields", (field, value) => {
     const state = fromSpec("copilot", "figma-mcp", spec);
     expect(validateRegistryOnly(state, true)).toEqual({});
     expect(validateRegistryOnly({ ...state, [field]: value }, true)).toEqual({ [field]: expect.any(String) });
+  });
+
+  it("trims the ROS link of a registry-only spec", () => {
+    const state = fromSpec("copilot", "figma-mcp", spec);
+    expect(toRegistryOnlySpec({ ...state, rosRef: " https://ros.example/1 " }).rosRef).toBe("https://ros.example/1");
+    expect(toRegistryOnlySpec({ ...state, rosRef: "  " })).not.toHaveProperty("rosRef");
   });
 
   it.each([

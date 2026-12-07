@@ -203,7 +203,9 @@ export function validateData(s: Pick<WizardState, "dataCategory" | "readme">): R
 }
 
 export function validateRegistryOnly(s: WizardState, requireRemotes: boolean): Record<string, string> {
-  return { ...validateData(s), ...validateRegistry(s, true, requireRemotes) };
+  const e = { ...validateData(s), ...validateRegistry(s, true, requireRemotes) };
+  if (bytes(s.rosRef.trim()) > MAX_ROS_BYTES) e.rosRef = "Lenken til ROS-en kan være høyst 512 tegn.";
+  return e;
 }
 
 export function validateRegistry(s: WizardState, registryOnly = false, requireRemotes = false): Record<string, string> {
@@ -259,7 +261,7 @@ export function toRegistryOnlySpec(s: WizardState): MCPServerSpec {
   return {
     dataCategory: s.dataCategory,
     ...(s.readme.trim() && { readme: s.readme }),
-    ...(s.rosRef && { rosRef: s.rosRef }),
+    ...(s.rosRef.trim() && { rosRef: s.rosRef.trim() }),
     registry: toRegistry(s, true),
   };
 }
