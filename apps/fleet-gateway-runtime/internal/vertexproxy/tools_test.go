@@ -357,6 +357,70 @@ func TestPreSendRevalidationShortensLease(t *testing.T) {
 	}
 }
 
+// A revalidation that confirms an earlier lease end moves the timer forward.
+func TestLeaseEndShortenedByRevalidation(t *testing.T) {
+	e := newEnv(t)
+	e.cfg.RevalidateEvery = 50 * time.Millisecond
+	ea := &expiringAuthz{fakeAuthz: e.authz}
+	ea.until.Store(time.Now().Add(time.Minute))
+	h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: ea, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.h = h
+	e.reply = func(w http.ResponseWriter, r *http.Request) {
+		ea.until.Store(time.Now().Add(200 * time.Millisecond)) // the next revalidation confirms a shorter lease
+		<-r.Context().Done()
+	}
+	start := time.Now()
+	if w := e.do(goodPath, goodBody, nil); w.Code != 503 || !strings.Contains(w.Body.String(), "lease_lost") || time.Since(start) > 3*time.Second {
+		t.Fatalf("%d %s after %v", w.Code, w.Body, time.Since(start))
+	}
+}
+
+// A shorter end confirmed by one call reaches every open call on the same lease.
+func TestShorterLeaseReachesOtherCalls(t *testing.T) {
+	e := newEnv(t)
+	e.cfg.RevalidateEvery = 10 * time.Second // only pre-send revalidations run
+	ea := &expiringAuthz{fakeAuthz: e.authz}
+	ea.until.Store(time.Now().Add(time.Minute))
+	sa := &sharedAuthz{expiringAuthz: ea}
+	h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: sa, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.h = h
+	aOpen := make(chan struct{})
+	var once sync.Once
+	e.reply = func(w http.ResponseWriter, r *http.Request) { once.Do(func() { close(aOpen) }); <-r.Context().Done() }
+	start := time.Now()
+	bodyA := make(chan string, 1)
+	go func() { bodyA <- e.do(goodPath, goodBody, nil).Body.String() }()
+	<-aOpen
+	sa.shorten.Store(true) // call B's pre-send revalidation confirms a lease ending in 200 ms
+	go func() { e.do(goodPath, goodBody, nil) }()
+	select {
+	case body := <-bodyA:
+		if body != `{"error":"lease_lost"}` || time.Since(start) > 3*time.Second {
+			t.Fatalf("call A: %s after %v", body, time.Since(start))
+		}
+	case <-time.After(4 * time.Second):
+		t.Fatal("call A outlived the shorter lease confirmed by call B")
+	}
+}
+
+type sharedAuthz struct {
+	*expiringAuthz
+	shorten atomic.Bool
+}
+
+func (a *sharedAuthz) Revalidate(context.Context, Grant) error {
+	if a.shorten.CompareAndSwap(true, false) {
+		a.until.Store(time.Now().Add(200 * time.Millisecond))
+	}
+	return nil
+}
+
 // A lookup that hangs does not hold back the cancel at the lease end.
 func TestLeaseEndWhileLookupHangs(t *testing.T) {
 	e := newEnv(t)

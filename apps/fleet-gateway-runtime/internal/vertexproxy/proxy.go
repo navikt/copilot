@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -69,6 +70,24 @@ type Handler struct {
 	d      Deps
 	exp    LeaseExpirer
 	client *http.Client
+
+	// changed is closed and replaced after every successful revalidation. A confirmed lease end is shared by
+	// every call on that lease, so each open call re-reads its own end when this fires.
+	mu      sync.Mutex
+	changed chan struct{}
+}
+
+func (h *Handler) leaseChanged() <-chan struct{} {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.changed
+}
+
+func (h *Handler) notifyLeaseChange() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	close(h.changed)
+	h.changed = make(chan struct{})
 }
 
 // New fails closed: off switch, wrong project, missing price or any missing dependency refuses to build.
@@ -95,7 +114,7 @@ func New(cfg Config, d Deps) (*Handler, error) {
 	}
 	// No redirects, and no transparent retries: a retry is a new reservation made by the caller.
 	c := &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return &Handler{cfg: cfg, d: d, exp: exp, client: c}, nil
+	return &Handler{cfg: cfg, d: d, exp: exp, client: c, changed: make(chan struct{})}, nil
 }
 
 // loopbackURL keeps the test-only Upstream override from ever pointing at a real host.
@@ -287,9 +306,8 @@ func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, 
 	ctx, cancel := context.WithTimeout(parent, d)
 	defer cancel()
 	lost := make(chan struct{})
-	// The pre-send revalidation may confirm a shorter lease; rearm hands it to the watcher.
-	rearm := make(chan struct{}, 1)
-	go func() { // cancel the open call when the lease, grant or job state changes, or the lease runs out
+	changed := h.leaseChanged() // taken before the first arm, so no confirmation in between is missed
+	go func() {                 // cancel the open call when the lease, grant or job state changes, or the lease runs out
 		t := time.NewTicker(h.cfg.RevalidateEvery)
 		defer t.Stop()
 		end := time.NewTimer(time.Hour)
@@ -330,13 +348,17 @@ func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, 
 					busy = true
 					go func() { res <- h.d.Authz.Revalidate(ctx, g) }()
 				}
-			case <-rearm:
+			case <-changed: // any call's revalidation may have moved this lease's end, earlier or later
+				changed = h.leaseChanged()
 				if !arm() {
 					stop()
 					return
 				}
 			case err := <-res:
 				busy = false
+				if err == nil {
+					h.notifyLeaseChange()
+				}
 				if err != nil || !arm() {
 					stop()
 					return
@@ -353,7 +375,7 @@ func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, 
 	if h.d.Authz.Revalidate(ctx, g) != nil {
 		return http.StatusServiceUnavailable, nil, usage{}, "", "lease_lost_before_send"
 	}
-	rearm <- struct{}{}
+	h.notifyLeaseChange()
 	base := "https://" + Host
 	if h.d.Upstream != "" {
 		base = h.d.Upstream
