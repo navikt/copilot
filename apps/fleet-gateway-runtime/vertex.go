@@ -91,8 +91,17 @@ func postJSON(ctx context.Context, c *http.Client, u string, body any, header ht
 	return c.Do(req)
 }
 
+// decodeLimited reads the whole answer, refuses more than 1 MiB, and refuses trailing data after the JSON value.
 func decodeLimited(r io.Reader, v any) error {
-	return json.NewDecoder(io.LimitReader(r, 1<<20)).Decode(v)
+	const limit = 1 << 20
+	b, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return err
+	}
+	if len(b) > limit {
+		return errors.New("answer too large")
+	}
+	return json.Unmarshal(b, v)
 }
 
 // texasVerifier asks Texas to validate the caller's Entra token. Texas checks the signature; the proxy checks the claims.
@@ -113,7 +122,7 @@ func (a *audience) UnmarshalJSON(b []byte) error {
 }
 
 func (v *texasVerifier) Verify(ctx context.Context, bearer string) (vertexproxy.Claims, error) {
-	resp, err := postJSON(ctx, v.client, v.url, map[string]string{"identity_provider": "azure", "token": bearer}, nil)
+	resp, err := postJSON(ctx, v.client, v.url, map[string]string{"identity_provider": "entra_id", "token": bearer}, nil)
 	if err != nil {
 		return vertexproxy.Claims{}, err
 	}
@@ -148,17 +157,52 @@ func (v *texasVerifier) Verify(ctx context.Context, bearer string) (vertexproxy.
 type leaseAuthz struct {
 	base, texas string
 	client      *http.Client
+	now         func() time.Time // test seam; nil is time.Now
+	mu          sync.Mutex
+	validUntil  map[string]time.Time // lease ID -> request send time + TTL of the last good answer
+}
+
+func (a *leaseAuthz) clock() time.Time {
+	if a.now == nil {
+		return time.Now()
+	}
+	return a.now()
+}
+
+// remember keeps the local lease expiry. Expired entries are pruned on every write.
+func (a *leaseAuthz) remember(leaseID string, until time.Time) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.validUntil == nil {
+		a.validUntil = map[string]time.Time{}
+	}
+	now := a.clock()
+	for k, v := range a.validUntil {
+		if !now.Before(v) {
+			delete(a.validUntil, k)
+		}
+	}
+	a.validUntil[leaseID] = until
+}
+
+func (a *leaseAuthz) known(leaseID string) (time.Time, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	t, ok := a.validUntil[leaseID]
+	return t, ok
 }
 
 type activeLease struct {
-	JobID   int64  `json:"job_id"`
-	Team    string `json:"team"`
-	LeaseID string `json:"lease_id"`
-	Command string `json:"command"`
+	JobID      int64  `json:"job_id"`
+	Team       string `json:"team"`
+	LeaseID    string `json:"lease_id"`
+	TTLSeconds int    `json:"lease_ttl_seconds"`
+	Command    string `json:"command"`
+	validUntil time.Time
 }
 
 func (a *leaseAuthz) m2mToken(ctx context.Context) (string, error) {
-	resp, err := postJSON(ctx, a.client, a.texas, map[string]string{"identity_provider": "azure", "target": fleetControlAPI}, nil)
+	resp, err := postJSON(ctx, a.client, a.texas, map[string]string{"identity_provider": "entra_id", "target": fleetControlAPI}, nil)
 	if err != nil {
 		return "", err
 	}
@@ -180,6 +224,8 @@ func (a *leaseAuthz) lookup(ctx context.Context, azp, jobID string) (activeLease
 	if err != nil || id <= 0 || strconv.FormatInt(id, 10) != jobID {
 		return activeLease{}, vertexproxy.ErrNoAccess
 	}
+	// TTL counts from before the request leaves, so a slow answer cannot stretch the lease.
+	sent := a.clock()
 	tok, err := a.m2mToken(ctx)
 	if err != nil {
 		return activeLease{}, err
@@ -208,12 +254,19 @@ func (a *leaseAuthz) lookup(ctx context.Context, azp, jobID string) (activeLease
 		return activeLease{}, fmt.Errorf("lease lookup: status %d", resp.StatusCode)
 	}
 	var l activeLease
-	if err := decodeLimited(resp.Body, &l); err != nil || l.JobID != id || l.Team == "" || l.LeaseID == "" {
+	if err := decodeLimited(resp.Body, &l); err != nil || l.JobID != id || l.Team == "" || l.LeaseID == "" || l.TTLSeconds <= 0 || l.TTLSeconds > 3600 {
 		return activeLease{}, errors.New("lease lookup: malformed answer")
 	}
-	// A cancelled job keeps its lease for one TTL so the worker can stop; it starts no new model call.
-	if l.Command != "continue" {
+	l.validUntil = sent.Add(time.Duration(l.TTLSeconds) * time.Second)
+	if !a.clock().Before(l.validUntil) {
+		return activeLease{}, errors.New("lease lookup: answer arrived after the lease ended")
+	}
+	switch l.Command {
+	case "continue":
+	case "cancel": // the job keeps its lease for one TTL so the worker can stop; it starts no new model call
 		return activeLease{}, vertexproxy.ErrNoAccess
+	default:
+		return activeLease{}, errors.New("lease lookup: unknown command")
 	}
 	return l, nil
 }
@@ -228,10 +281,19 @@ func (a *leaseAuthz) Authorize(ctx context.Context, azp, jobID, leaseID, _ strin
 	if leaseID == "" || !sameLease(l.LeaseID, leaseID) {
 		return vertexproxy.Grant{}, vertexproxy.ErrNoAccess
 	}
+	a.remember(l.LeaseID, l.validUntil)
 	return vertexproxy.Grant{Team: l.Team, JobID: jobID, LeaseID: l.LeaseID, Profile: azp}, nil
 }
 
+// Revalidate fails once the last confirmed lease expiry has passed, and the lookup itself may not run past it,
+// so a slow or unreachable fleet-control cannot keep a call alive on an ended lease.
 func (a *leaseAuthz) Revalidate(ctx context.Context, g vertexproxy.Grant) error {
+	until, ok := a.known(g.LeaseID)
+	if !ok || !a.clock().Before(until) {
+		return vertexproxy.ErrNoAccess
+	}
+	ctx, cancel := context.WithDeadline(ctx, until)
+	defer cancel()
 	l, err := a.lookup(ctx, g.Profile, g.JobID)
 	if err != nil {
 		return err
@@ -239,6 +301,7 @@ func (a *leaseAuthz) Revalidate(ctx context.Context, g vertexproxy.Grant) error 
 	if !sameLease(l.LeaseID, g.LeaseID) || l.Team != g.Team {
 		return vertexproxy.ErrNoAccess
 	}
+	a.remember(l.LeaseID, l.validUntil)
 	return nil
 }
 
@@ -285,8 +348,12 @@ func (s *saTokens) Token(ctx context.Context) (string, error) {
 		AccessToken string    `json:"accessToken"`
 		ExpireTime  time.Time `json:"expireTime"`
 	}
-	if resp.StatusCode != http.StatusOK || decodeLimited(resp.Body, &sa) != nil || sa.AccessToken == "" || sa.ExpireTime.IsZero() {
+	if resp.StatusCode != http.StatusOK || decodeLimited(resp.Body, &sa) != nil || sa.AccessToken == "" {
 		return "", fmt.Errorf("generateAccessToken: status %d", resp.StatusCode)
+	}
+	// We asked for 900 s. Refuse a token that is nearly spent or lives longer than asked (1 min clock tolerance).
+	if left := time.Until(sa.ExpireTime); left < 2*time.Minute || left > 16*time.Minute {
+		return "", errors.New("generateAccessToken: lifetime out of range")
 	}
 	s.tok, s.exp = sa.AccessToken, sa.ExpireTime
 	return s.tok, nil
@@ -311,4 +378,24 @@ func (a *stdoutAudit) Record(_ context.Context, r vertexproxy.AuditRecord) error
 	defer a.mu.Unlock()
 	_, err = a.w.Write(append(b, '\n'))
 	return err
+}
+
+// maxVertexInFlight bounds memory: each call may hold about 2 x 4 MiB in and 2 x 8 MiB out for up to 15 minutes,
+// so 4 calls stay near 100 MiB of the 256 MiB limit. An OOM would also wipe the in-memory ledger.
+const maxVertexInFlight = 4
+
+// limitInFlight refuses a call at once with 503 when all slots are taken, before the body is read.
+func limitInFlight(h http.Handler, n int) http.Handler {
+	slots := make(chan struct{}, n)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case slots <- struct{}{}:
+			defer func() { <-slots }()
+			h.ServeHTTP(w, r)
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = io.WriteString(w, `{"error":"unavailable"}`)
+		}
+	})
 }

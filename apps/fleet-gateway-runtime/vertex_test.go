@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -28,6 +29,9 @@ type fakeNais struct {
 	command                     atomic.Value // string
 	bare                        atomic.Bool  // answer like the guard or the mux, not the handler
 	leaseJob                    atomic.Int64
+	leaseTTL                    atomic.Int64
+	leaseDelay                  atomic.Int64 // nanoseconds before the lease answer
+	providers                   atomic.Value // string: last bad identity_provider, if any
 	introspect                  atomic.Value // string: JSON answer
 	lookups, metaHits, iamHits  atomic.Int32
 	lastTarget, lastLeaseBearer atomic.Value
@@ -41,20 +45,41 @@ func newFakeNais(t *testing.T) *fakeNais {
 	f.leaseID.Store("lease-1")
 	f.command.Store("continue")
 	f.leaseJob.Store(42)
+	f.leaseTTL.Store(60)
+	f.providers.Store("")
 	f.introspect.Store(`{"active":true,"iss":"iss","aud":"aud","azp":"` + profileID + `","idtyp":"app","roles":["vertex.invoke"],"exp":4102444800}`)
 	f.iamExpiry.Store(time.Now().Add(15 * time.Minute))
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/introspect":
+			var in map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&in)
+			if in["identity_provider"] != "entra_id" {
+				f.providers.Store(in["identity_provider"])
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
 			_, _ = io.WriteString(w, f.introspect.Load().(string))
 		case "/token":
 			var in map[string]string
 			_ = json.NewDecoder(r.Body).Decode(&in)
+			if in["identity_provider"] != "entra_id" {
+				f.providers.Store(in["identity_provider"])
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
 			f.lastTarget.Store(in["target"])
 			_, _ = io.WriteString(w, `{"access_token":"`+m2mToken+`","expires_in":3600}`)
 		case "/internal/v1/runtime/leases":
 			f.lookups.Add(1)
 			f.lastLeaseBearer.Store(r.Header.Get("Authorization"))
+			if d := time.Duration(f.leaseDelay.Load()); d > 0 {
+				select {
+				case <-time.After(d):
+				case <-r.Context().Done():
+					return
+				}
+			}
 			if f.bare.Load() {
 				if f.leaseStatus.Load() == 401 {
 					w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
@@ -66,7 +91,7 @@ func newFakeNais(t *testing.T) *fakeNais {
 				w.WriteHeader(st)
 				return
 			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"job_id": f.leaseJob.Load(), "team": "copilot", "lease_id": f.leaseID.Load(), "claim_token": "never-used", "command": f.command.Load()})
+			_ = json.NewEncoder(w).Encode(map[string]any{"job_id": f.leaseJob.Load(), "team": "copilot", "lease_id": f.leaseID.Load(), "lease_ttl_seconds": f.leaseTTL.Load(), "command": f.command.Load()})
 		case "/meta":
 			f.metaHits.Add(1)
 			if r.Header.Get("Metadata-Flavor") != "Google" {
@@ -231,7 +256,10 @@ func TestLeaseAuthz(t *testing.T) {
 func TestLeaseRevalidateCatchesNewLease(t *testing.T) {
 	f := newFakeNais(t)
 	a := newLeaseAuthz(f)
-	g := vertexproxy.Grant{Team: "copilot", JobID: "42", LeaseID: "lease-1", Profile: profileID}
+	g, err := a.Authorize(context.Background(), profileID, "42", "lease-1", "gemini-4-neon")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := a.Revalidate(context.Background(), g); err != nil {
 		t.Fatal(err)
 	}
@@ -309,5 +337,128 @@ func TestStdoutAudit(t *testing.T) {
 	}
 	if err := (&stdoutAudit{w: failWriter{}}).Record(context.Background(), vertexproxy.AuditRecord{}); err == nil {
 		t.Error("a failed write must fail the record, so the call stops")
+	}
+}
+
+func TestTexasProviderIsEntraID(t *testing.T) {
+	f := newFakeNais(t)
+	if _, err := (&texasVerifier{url: f.srv.URL + "/introspect", client: f.srv.Client()}).Verify(context.Background(), "tok"); err != nil {
+		t.Errorf("introspect: %v", err)
+	}
+	if _, err := newLeaseAuthz(f).m2mToken(context.Background()); err != nil {
+		t.Errorf("token: %v", err)
+	}
+	if p := f.providers.Load(); p != "" {
+		t.Errorf("unsupported identity_provider %q sent to Texas", p)
+	}
+}
+
+func TestLeaseAnswerStrict(t *testing.T) {
+	f := newFakeNais(t)
+	a := newLeaseAuthz(f)
+	for name, mut := range map[string]func(){
+		"ttl zero":        func() { f.leaseTTL.Store(0) },
+		"ttl huge":        func() { f.leaseTTL.Store(7200) },
+		"unknown command": func() { f.command.Store("pause") },
+		"empty command":   func() { f.command.Store("") },
+	} {
+		mut()
+		_, err := a.Authorize(context.Background(), profileID, "42", "lease-1", "gemini-4-neon")
+		if err == nil || errors.Is(err, vertexproxy.ErrNoAccess) || errors.Is(err, vertexproxy.ErrUnknownProfile) {
+			t.Errorf("%s: err = %v, want an outage", name, err)
+		}
+		f.leaseTTL.Store(60)
+		f.command.Store("continue")
+	}
+	var v struct{ A int }
+	for name, body := range map[string]string{"trailing": `{"A":1}{"A":2}`, "garbage after": `{"A":1}x`, "oversize": `{"A":1}` + strings.Repeat(" ", 1<<20)} {
+		if decodeLimited(strings.NewReader(body), &v) == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+// The TTL counts from the send time: an answer that arrives after it is stale even if fleet-control said 200.
+func TestLeaseLateAnswerRefused(t *testing.T) {
+	f := newFakeNais(t)
+	base := time.Now()
+	var calls atomic.Int64
+	a := newLeaseAuthz(f)
+	a.now = func() time.Time { return base.Add(time.Duration(calls.Add(1)) * 70 * time.Second) } // 70 s per clock read, TTL 60 s
+	if _, err := a.Authorize(context.Background(), profileID, "42", "lease-1", "gemini-4-neon"); err == nil {
+		t.Error("answer that arrived after the lease ended was accepted")
+	}
+}
+
+func TestRevalidateStopsAtLocalExpiry(t *testing.T) {
+	f := newFakeNais(t)
+	a := newLeaseAuthz(f)
+	g, err := a.Authorize(context.Background(), profileID, "42", "lease-1", "gemini-4-neon")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Unknown lease: never authorized here.
+	if err := a.Revalidate(context.Background(), vertexproxy.Grant{Team: "copilot", JobID: "42", LeaseID: "other", Profile: profileID}); !errors.Is(err, vertexproxy.ErrNoAccess) {
+		t.Errorf("unknown lease: %v", err)
+	}
+	// Fleet-control hangs: the lookup may not outlive the last confirmed expiry.
+	a.remember(g.LeaseID, time.Now().Add(200*time.Millisecond))
+	f.leaseDelay.Store(int64(5 * time.Second))
+	start := time.Now()
+	if err := a.Revalidate(context.Background(), g); err == nil {
+		t.Error("hung lookup accepted")
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("revalidate waited %v past the lease expiry", d)
+	}
+	// Expired locally: refused without asking.
+	f.leaseDelay.Store(0)
+	a.remember(g.LeaseID, time.Now().Add(-time.Second))
+	before := f.lookups.Load()
+	if err := a.Revalidate(context.Background(), g); !errors.Is(err, vertexproxy.ErrNoAccess) || f.lookups.Load() != before {
+		t.Errorf("expired lease: err = %v, lookups %d -> %d", err, before, f.lookups.Load())
+	}
+}
+
+func TestSATokenLifetimeBounded(t *testing.T) {
+	for name, left := range map[string]time.Duration{"nearly spent": time.Minute, "expired": -time.Minute, "too long": time.Hour} {
+		f := newFakeNais(t)
+		f.iamExpiry.Store(time.Now().Add(left))
+		s := &saTokens{metadata: f.srv.URL + "/meta", iam: f.srv.URL + "/iam", client: f.srv.Client()}
+		if _, err := s.Token(context.Background()); err == nil {
+			t.Errorf("%s: token accepted", name)
+		}
+	}
+}
+
+func TestLimitInFlight(t *testing.T) {
+	release := make(chan struct{})
+	var entered sync.WaitGroup
+	h := limitInFlight(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		entered.Done()
+		<-release
+	}), 2)
+	entered.Add(2)
+	var done sync.WaitGroup
+	for range 2 {
+		done.Add(1)
+		go func() {
+			defer done.Done()
+			h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/", nil))
+		}()
+	}
+	entered.Wait()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/", nil))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("third call: %d, want 503", rec.Code)
+	}
+	close(release)
+	done.Wait()
+	entered.Add(1) // release is closed, so the handler returns at once
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/", nil))
+	if rec.Code != http.StatusOK {
+		t.Errorf("after release: %d, want the slot back", rec.Code)
 	}
 }

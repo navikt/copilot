@@ -2,6 +2,7 @@ package vertexproxy
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -107,7 +108,7 @@ func buildOutbound(body []byte, team string, maxOut int64) ([]byte, error) {
 			return nil, err
 		}
 	}
-	if len(in.Contents) == 0 || !partsOK(in.Contents) || (in.SystemInstruction != nil && !partsOK([]content{*in.SystemInstruction})) {
+	if len(in.Contents) == 0 || !partsOK(in.Contents) || (in.SystemInstruction != nil && !systemOK(*in.SystemInstruction)) {
 		return nil, errBadRequest
 	}
 	gc := generationConfig{MaxOutputTokens: maxOut, CandidateCount: 1}
@@ -172,6 +173,32 @@ func isObject(raw json.RawMessage) bool {
 	return json.Unmarshal(raw, &m) == nil && m != nil
 }
 
+// systemOK: no role and plain text only. Tool fields, thoughts and signatures belong in the turns.
+func systemOK(c content) bool {
+	if c.Role != "" || len(c.Parts) == 0 {
+		return false
+	}
+	for _, p := range c.Parts {
+		if p.Text == nil || p.Thought || p.ThoughtSignature != "" || p.FunctionCall != nil || p.FunctionResponse != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// signatureOK: base64 in one of the four encodings, checked by decoding; the original string is what we forward.
+func signatureOK(s string) bool {
+	if !signatureRe.MatchString(s) {
+		return false
+	}
+	for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.URLEncoding, base64.RawStdEncoding, base64.RawURLEncoding} {
+		if _, err := enc.DecodeString(s); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
 func partsOK(cs []content) bool {
 	for _, c := range cs {
 		if c.Role != "" && c.Role != "user" && c.Role != "model" {
@@ -204,7 +231,7 @@ func partOK(role string, p part) bool {
 		return false
 	case (p.ThoughtSignature != "" || p.Thought) && role != "model":
 		return false
-	case p.ThoughtSignature != "" && !signatureRe.MatchString(p.ThoughtSignature):
+	case p.ThoughtSignature != "" && !signatureOK(p.ThoughtSignature):
 		return false
 	case p.Thought && p.FunctionCall != nil, p.Thought && p.FunctionResponse != nil:
 		return false

@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	sig1 = "CiQB0e2Kb+/x9q3Zr7LTd1Uv/AbC+dEf==" // base64 with + / =, which a careless re-encode would change
+	sig1 = "CiQB0e2Kb+/x9q3Zr7LTd1Uv/AbC+dE=" // base64 with + / =, which a careless re-encode would change
 	sig2 = "Eh8KHQoKcmVhZF9maWxlEg8KDXBhdGgvc3ludGhldGljLw-_"
 )
 
@@ -113,6 +113,11 @@ func TestToolFieldsRefused(t *testing.T) {
 		"file data":                `[{"role":"user","parts":[{"fileData":{"fileUri":"gs://b/o"}}]}]`,
 		"executable code":          `[` + u + `,{"role":"model","parts":[{"executableCode":{"code":"x"}}]}]`,
 		"signature in system":      `[` + u + `],"systemInstruction":{"parts":[{"text":"x","thoughtSignature":"` + sig1 + `"}]}`,
+		"model role system call":   `[` + u + `],"systemInstruction":{"role":"model","parts":[{"functionCall":{"name":"f"}}]}`,
+		"model role system sig":    `[` + u + `],"systemInstruction":{"role":"model","parts":[{"text":"x","thoughtSignature":"` + sig1 + `"}]}`,
+		"user role system":         `[` + u + `],"systemInstruction":{"role":"user","parts":[{"text":"x"}]}`,
+		"signature bad padding":    `[` + u + `,{"role":"model","parts":[{"text":"x","thoughtSignature":"ab=c"}]}]`,
+		"signature bad length":     `[` + u + `,{"role":"model","parts":[{"text":"x","thoughtSignature":"abcde"}]}]`,
 	} {
 		e := newEnv(t)
 		if w := e.do(goodPath, `{"contents":`+body+`,`+toolsDecl+`}`, nil); w.Code != 400 || e.hits.Load() != 0 {

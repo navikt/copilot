@@ -41,7 +41,7 @@ func newMux(vertex http.Handler) *http.ServeMux {
 	mux.HandleFunc("GET /health", ok)
 	mux.HandleFunc("GET /ready", ok)
 	if vertex != nil {
-		mux.Handle("/v1/models/", vertex)
+		mux.Handle("/v1/models/", limitInFlight(vertex, maxVertexInFlight))
 	}
 	return mux
 }
