@@ -17,3 +17,5 @@ slack_webhook_secret: slack-webhook
 operator_team: copilot
 # Nødstopp detector and its FleetNodstoppCheckStale alert (#2686). Needs the runtime pilot.
 nodstopp: false
+# operator_group_id is deliberately unset: the kill switch routes stay
+# unmounted in prod until the owner enables them there (#3609).

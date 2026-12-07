@@ -354,3 +354,29 @@ func TestProdCallerSwitchIsDevOnlyAndOnePerson(t *testing.T) {
 		t.Errorf("prod_caller_subs must be exactly one lowercase sha256 hex, got %q", s)
 	}
 }
+
+func TestOperatorGroupIsDevOnly(t *testing.T) {
+	app := string(readManifestFile(t, "app.yaml"))
+	const group = "f59c8c77-7b73-4753-890a-2b483a07d18a"
+	if got := readManifestVars(t, "dev-gcp.yaml")["operator_group_id"]; got != group {
+		t.Errorf("dev operator_group_id = %v, want team copilot's group", got)
+	}
+	if _, set := readManifestVars(t, "prod-gcp.yaml")["operator_group_id"]; set {
+		t.Error("prod-gcp.yaml sets operator_group_id")
+	}
+	dev := renderManifest(t, app, readManifestVars(t, "dev-gcp.yaml"))
+	for _, want := range []string{"- id: " + group, "name: FLEET_CONTROL_OPERATOR_GROUP_ID\n      value: \"" + group + "\""} {
+		if !strings.Contains(dev, want) {
+			t.Errorf("dev renders without %q", want)
+		}
+	}
+	prodVars := readManifestVars(t, "prod-gcp.yaml")
+	for key := range readManifestVars(t, "dev-gcp.yaml") {
+		if _, ok := prodVars[key]; !ok {
+			prodVars[key] = nil
+		}
+	}
+	if prod := renderManifest(t, app, prodVars); strings.Contains(prod, "OPERATOR_GROUP_ID") || strings.Contains(prod, "claims:") {
+		t.Error("prod renders the operator group")
+	}
+}
