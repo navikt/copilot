@@ -36,7 +36,7 @@ map(
 map(
   403,
   "forbidden",
-  "NotPlatformTeam NotOperatorTeam SelfApproval NotServerOwnerTeam ApproverNoOid SubmitterNotPerson"
+  "NotPlatformTeam NotOperatorTeam SelfApproval NotServerOwnerTeam ApproverNoOid SubmitterNotPerson AppNotPreAuthorized"
 );
 map(401, "invalid_credentials", "PersonTokenRequired");
 map(
@@ -49,7 +49,11 @@ map(422, "invalid_spec", "InvalidSnapshot");
 map(404, "not_found", "NotFound NotPublished NoActiveGrant GrantNotInGeneration");
 map(413, "request_too_large", "RequestTooLarge");
 map(429, "rate_limited", "OverTeamBudget");
-map(503, "dependency_unavailable", "ConsoleUnavailable ServiceUnavailable IssuerNotConfigured UnknownClient");
+map(
+  503,
+  "dependency_unavailable",
+  "ConsoleUnavailable ServiceUnavailable IssuerNotConfigured IdentityLookupFailed UnknownClient"
+);
 
 const unreachable = new Set(
   "AlreadyKilling JobNotActive KillSwitchOn LeaseEnded OrdererUnknown OverSnapshotBudget".split(" ")

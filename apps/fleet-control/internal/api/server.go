@@ -296,8 +296,9 @@ type server struct {
 	// lastGood holds the last served snapshot per kind, so a database outage
 	// keeps serving it; after a restart there is none and the answer is 503.
 	lastGood map[string]*atomic.Pointer[model.Snapshot]
-	// verifier binds an agent's client id to its app; nil leaves profiles unverified.
-	verifier identityVerifier
+	// resolveClientID finds an agent app's Entra client id from its cluster,
+	// namespace and app (auth.ResolveAppClientID); tests swap it.
+	resolveClientID func(cluster, namespace, app string) (string, error)
 	// notifier posts MCPServer changes to Slack; nil sends nothing.
 	notifier *slackNotifier
 	// publishTimeout overrides the default 5s snapshot Publish timeout in tests.
@@ -305,7 +306,7 @@ type server struct {
 }
 
 func newServer() *server {
-	return &server{lastGood: map[string]*atomic.Pointer[model.Snapshot]{"routes": {}, "registry": {}}, prodCaller: prodCallerRoutes("")}
+	return &server{lastGood: map[string]*atomic.Pointer[model.Snapshot]{"routes": {}, "registry": {}}, prodCaller: prodCallerRoutes(""), resolveClientID: auth.ResolveAppClientID}
 }
 
 // breakGlassFailed is set when the break-glass role could not be set up; /ready says so.

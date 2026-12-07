@@ -5,6 +5,8 @@ package api
 // message. reasons.json pins the set; TestReasonsPinned fails on any change.
 const (
 	ReasonAlreadyExists             = "AlreadyExists"
+	ReasonAppNotPreAuthorized       = "AppNotPreAuthorized"
+	ReasonIdentityLookupFailed      = "IdentityLookupFailed"
 	ReasonAlreadyGranted            = "AlreadyGranted"
 	ReasonAlreadyKilling            = "AlreadyKilling"
 	ReasonApproverNoOid             = "ApproverNoOid"
