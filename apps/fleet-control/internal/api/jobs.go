@@ -531,6 +531,7 @@ func (d *DB) ActiveLease(ctx context.Context, clientID string, jobID int64) (*Ac
 	}
 
 	var l ActiveLease
+	// The client id is checked again here: the profile may change identity between the two statements.
 	// Read the expiry and check it in the same statement so a heartbeat cannot change it between reads.
 	err = d.pool.QueryRow(ctx, `SELECT l.claim_token, LEAST(l.expires_at, `+d.deadline("j")+`), `+strings.ReplaceAll(ttlSQL, "expires_at", "LEAST(l.expires_at, "+d.deadline("j")+")")+`, j.id, j.team, l.id::text, j.command
 		FROM runtime_leases l JOIN runtime_jobs j ON j.id = l.job_id
@@ -540,7 +541,7 @@ func (d *DB) ActiveLease(ctx context.Context, clientID string, jobID int64) (*Ac
 		  AND NOT EXISTS (SELECT 1 FROM runtime_kill_switches k WHERE k.scope IN ('global', 'team:' || j.team))
 		  AND j.team = $2 AND j.submitted_spec->'agentProfile'->>'namespace' = $2
 		  AND j.submitted_spec->'agentProfile'->>'name' = $3 AND j.agent_profile_generation = $4
-		  AND EXISTS (`+jobProfileLive+`)`, jobID, p.Namespace, p.Name, p.Generation).
+		  AND EXISTS (`+jobProfileLive+` AND r.published_client_id = $5::uuid AND g.entra_client_id = $5::uuid)`, jobID, p.Namespace, p.Name, p.Generation, clientID).
 		Scan(&l.ClaimToken, &l.LeaseExpiresAt, &l.LeaseTTLSeconds, &l.JobID, &l.Team, &l.LeaseID, &l.Command)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errV1NotFound
@@ -764,18 +765,12 @@ func newRuntimeAuth(a *auth.Authz, ids, ttlRaw string) (*runtimeAuth, error) {
 
 type runtimeHandler func(w http.ResponseWriter, r *http.Request, js jobStore, runtime string) error
 
-// guard checks the token (401, 503 when Texas fails), the allowlist (403)
+// runtimeRoute needs a runtime worker admitted by routeTable (403 otherwise)
 // and the database (503).
-func (s *server) runtimeRoute(ra *runtimeAuth, h runtimeHandler) http.HandlerFunc {
+func (s *server) runtimeRoute(h runtimeHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		claims, err := ra.a.Introspect(r.Context(), r.Header.Get("Authorization"))
-		if err == nil && claims.Idtyp != "app" {
-			err = auth.ErrUnauthorized
-		}
-		if !writeAuthError(w, err) {
-			return
-		}
-		if _, ok := ra.allow[claims.Azp]; !ok {
+		c := callerOf(r.Context())
+		if c == nil || c.typ != callerRuntimeWorker {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
@@ -784,7 +779,7 @@ func (s *server) runtimeRoute(ra *runtimeAuth, h runtimeHandler) http.HandlerFun
 			http.Error(w, "database unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		writeAPIError(w, "runtime", h(w, r, js, claims.Azp))
+		writeAPIError(w, "runtime", h(w, r, js, c.azp))
 	}
 }
 

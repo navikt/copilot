@@ -275,6 +275,14 @@ func TestRealPostgresLeaseLookupProfileChangesBetweenReads(t *testing.T) {
 			e.exec(`UPDATE runtime_jobs SET agent_profile_generation = 2`)
 		})
 	})
+	t.Run("client_changes", func(t *testing.T) {
+		e, l, _ := claimedLeaseForLookup(t)
+		assertLeaseLookupAfterProfileRead(t, e, l, func() {
+			// The profile stays live under a new identity; only the client recheck in the lease read rejects it.
+			e.exec(`UPDATE agent_profile_resources SET published_client_id = '66666666-6666-4666-8666-666666666666'`)
+			e.exec(`UPDATE agent_profile_generations SET entra_client_id = '66666666-6666-4666-8666-666666666666'`)
+		})
+	})
 }
 
 func assertLeaseLookupAfterProfileRead(t *testing.T, e *jobEnv, l Lease, change func()) {

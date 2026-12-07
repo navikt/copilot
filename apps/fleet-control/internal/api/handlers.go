@@ -17,7 +17,8 @@ import (
 	"github.com/navikt/copilot/fleet-control/internal/model"
 )
 
-// routes registers the API. Prod has no ingress; dev exposes only the
+// routes registers the API. The snapshot, lease, runtime and kill switch routes are authorised
+// only through routeTable (authtable.go). Prod has no ingress; dev exposes only the
 // /apis/fleet.nav.no/v1alpha1 prefix (#3317). accessPolicy.inbound
 // admits only its callers, and each /internal route also needs that caller's
 // Entra app token (#2623). The /admin write routes exist only when
@@ -34,22 +35,23 @@ func (s *server) routes(a *auth.Authz, adminClientID string, teams auth.TeamDire
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /ready", s.ready)
 	mux.Handle("GET /metrics", promhttp.Handler())
-	mux.HandleFunc("GET /internal/v1/snapshots/routes", a.Require(s.snapshotOf("routes"), auth.CallerGateway))
-	mux.HandleFunc("GET /internal/v1/snapshots/registry", a.Require(s.snapshotOf("registry"), auth.CallerRegistry))
+	g := gate{mux: mux, a: a, adminClientID: adminClientID, ra: ra}
+	g.handle("GET /internal/v1/snapshots/routes", s.snapshotOf("routes"))
+	g.handle("GET /internal/v1/snapshots/registry", s.snapshotOf("registry"))
 	if s.leaseLookup {
-		mux.HandleFunc("GET /internal/v1/runtime/leases", a.Require(s.activeLease, auth.CallerGateway, auth.CallerRuntimeGateway))
+		g.handle("GET /internal/v1/runtime/leases", s.activeLease)
 	}
 	if adminClientID != "" {
 		// The only /admin/v1 route left (#2895): everything else is under /apis.
-		mux.HandleFunc("PUT /admin/v1/jobs/{namespace}/kill-switch", s.admin(a, adminClientID, teams, putKillSwitch(s.operatorTeam)))
+		g.handle("PUT /admin/v1/jobs/{namespace}/kill-switch", s.admin(teams, putKillSwitch(s.operatorTeam)))
 	}
 	s.apisRoutes(mux, a, adminClientID, teams)
 
 	if ra != nil {
-		mux.HandleFunc("POST /runtime/v1/claim", s.runtimeRoute(ra, ra.claim))
-		mux.HandleFunc("POST /runtime/v1/heartbeat", s.runtimeRoute(ra, ra.heartbeat))
-		mux.HandleFunc("POST /runtime/v1/complete", s.runtimeRoute(ra, finish(true)))
-		mux.HandleFunc("POST /runtime/v1/fail", s.runtimeRoute(ra, finish(false)))
+		g.handle("POST /runtime/v1/claim", s.runtimeRoute(ra.claim))
+		g.handle("POST /runtime/v1/heartbeat", s.runtimeRoute(ra.heartbeat))
+		g.handle("POST /runtime/v1/complete", s.runtimeRoute(finish(true)))
+		g.handle("POST /runtime/v1/fail", s.runtimeRoute(finish(false)))
 	}
 	return metrics.Instrument(mux)
 }
