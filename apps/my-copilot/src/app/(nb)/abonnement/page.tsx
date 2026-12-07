@@ -82,9 +82,11 @@ async function UserDistribution({ email }: { email?: string | null }) {
   const currentMonthRows = credits.filter(({ day }) => day.startsWith(`${month}-`));
   const currentUserCredits =
     creditsError || currentMonthRows.length === 0 ? null : currentMonthRows.reduce((sum, c) => sum + c.credits, 0);
-  const currentUserBudgetCredits =
-    budget?.budgetAmount != null && (budget.budgetKnown ?? budget.budgetAmount !== 0)
-      ? budget.budgetAmount / 0.01
+  // The marker is always measured against the standard limit, like the bars; påfyll is shown as its own line.
+  const budgetKnown = budget?.budgetAmount != null && (budget.budgetKnown ?? budget.budgetAmount !== 0);
+  const ownLimitUsd =
+    budget && budgetKnown && (budget.isOverride || budget.budgetAmount > budget.defaultBudget)
+      ? budget.budgetAmount
       : null;
 
   return (
@@ -95,7 +97,7 @@ async function UserDistribution({ email }: { email?: string | null }) {
       <UsageDistributionChart
         distribution={distribution}
         currentUserCredits={currentUserCredits}
-        currentUserBudgetCredits={currentUserBudgetCredits}
+        ownLimitUsd={ownLimitUsd}
       />
     </VStack>
   );
