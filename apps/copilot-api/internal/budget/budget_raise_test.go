@@ -1713,7 +1713,7 @@ func TestBudgetRaiseReadBackCanceled(t *testing.T) {
 			},
 		}
 		result := make(chan error, 1)
-		go func() { result <- h.verify(ctx, "ola", "b1", ghBudget{}, 0, 300, time.Time{}) }()
+		go func() { result <- h.verify(ctx, "ola", "b1", ghBudget{}, 300, time.Time{}) }()
 		synctest.Wait()
 		cancel()
 		if err := <-result; !errors.Is(err, errReadBackUnavailable) || !errors.Is(err, context.Canceled) {
@@ -2709,6 +2709,8 @@ func TestBudgetAdminOverrideOnStaleList(t *testing.T) {
 		{"stale through reserve and read-back", []float64{300, 300, 300}},
 		// The read-back first shows the real budget before our PATCH.
 		{"read-back shows the confirmed amount", []float64{300, 450}},
+		// Above the confirmed target, below ours: still lag, never failed.
+		{"read-back between confirmed and target", []float64{300, 525}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newBudgetEnv(t, openBudgetTestDB(t))

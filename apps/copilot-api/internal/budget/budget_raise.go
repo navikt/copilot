@@ -820,7 +820,6 @@ type raisePlan struct {
 	before  *int
 	ownID   string   // our budget to PATCH; empty means POST
 	prev    ghBudget // ownID as listed before the write
-	base    int      // amount the raise builds on: listed, or the confirmed target for an admin on a stale list
 	gone    []string // our recorded IDs GitHub no longer lists
 	auditID int64    // audit intent row written with the reservation
 }
@@ -972,7 +971,6 @@ func (h *BudgetRaiseHandlers) reserve(ctx context.Context, pool *pgxpool.Pool, r
 		}
 		plan.before = new(current)
 		plan.amount = base + rv.in.AmountUSD
-		plan.base = base
 		for _, b := range own.owned {
 			if b.ID == plan.ownID {
 				plan.prev = b
@@ -1121,7 +1119,7 @@ func (h *BudgetRaiseHandlers) write(ctx context.Context, pool *pgxpool.Pool, tar
 		// unknown, so reconciliation verifies it instead of a false failed.
 		return ownID, status, true, err
 	}
-	err = h.verify(ctx, target, ownID, plan.prev, plan.base, plan.amount, expires)
+	err = h.verify(ctx, target, ownID, plan.prev, plan.amount, expires)
 	// Read-back detects out-of-band edits that leave different values in GitHub.
 	// An unavailable read-back leaves the outcome unknown for reconciliation.
 	return ownID, status, errors.Is(err, errReadBackUnavailable), err
@@ -1161,9 +1159,9 @@ func sameBudget(b, prev ghBudget) bool {
 // prev, the budget as it was before our PATCH. Retry both within ctx, then
 // leave the outcome unknown for reconciliation. Any other value is a real
 // mismatch and fails at once.
-// base: a read-back between prev's amount and base is lag too (an admin
-// override on a stale list builds above what prev showed).
-func (h *BudgetRaiseHandlers) verify(ctx context.Context, login, id string, prev ghBudget, base, amount int, expires time.Time) error {
+// A read-back from prev's amount up to below ours is lag too: an admin
+// override on a stale list builds above what prev showed.
+func (h *BudgetRaiseHandlers) verify(ctx context.Context, login, id string, prev ghBudget, amount int, expires time.Time) error {
 	for attempt := 0; ; attempt++ {
 		if err := ctx.Err(); err != nil {
 			return errors.Join(errReadBackUnavailable, err)
@@ -1189,7 +1187,7 @@ func (h *BudgetRaiseHandlers) verify(ctx context.Context, login, id string, prev
 			}
 			mismatch := fmt.Errorf("budget %s read back as amount %v, expires %q, type %q, sku %q", id, b.Amount, b.ExpiresAt, b.BudgetType, b.SKU)
 			lag := b
-			if b.Amount >= prev.Amount && b.Amount <= float64(base) {
+			if b.Amount >= prev.Amount && b.Amount < float64(amount) {
 				lag.Amount = prev.Amount
 			}
 			if !sameBudget(lag, prev) {
