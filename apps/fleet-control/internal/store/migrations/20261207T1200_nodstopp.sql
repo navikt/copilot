@@ -16,3 +16,6 @@ CREATE TABLE nodstopp_signals (
     acked_by TEXT,
     PRIMARY KEY (criterion, ref)
 );
+
+-- lease_not_expiring also reads leases ended since its checkpoint.
+CREATE INDEX runtime_leases_ended_at ON runtime_leases (ended_at) WHERE ended_at IS NOT NULL;

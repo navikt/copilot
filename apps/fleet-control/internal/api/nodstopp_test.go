@@ -150,7 +150,7 @@ func TestRealPostgresNodstoppFirstCheckpointSurvivesFailure(t *testing.T) {
 	var got time.Time
 	d.criteria = []Criterion{recordSince{name: "c1", since: &got}}
 	d.run(context.Background())
-	if age := time.Since(got); age < time.Hour {
+	if age := time.Since(got); got.IsZero() || age < time.Hour {
 		t.Fatalf("retry read from %v ago, want the stored first start (over 1h)", age)
 	}
 }

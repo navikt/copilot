@@ -127,8 +127,8 @@ With `FLEET_NODSTOPP=on`, a detector checks stop criteria every sweep interval a
 
 Criteria:
 
-- `lease_not_expiring`: an active lease is more than 2 × sweep interval + 30 s past expiry, or has no finite expiry. The sweep should have ended it, so this signals a stalled sweeper. Each such lease is one piece of evidence.
-- `security_incident`: a runtime's own audit row (`job_claimed`, `job_completed`, `job_failed`, `kill_delivered` or `cancel_delivered`) is on a team outside its `FLEET_RUNTIME_CLIENT_IDS` entry. Each such row is one piece of evidence. `lease_expired` is written by the sweeper and is not counted; heartbeats are not audited, so they are not covered. The check uses this replica's current `FLEET_RUNTIME_CLIENT_IDS`, not the one in force when the row was written, so changing it during a rollout can trigger it.
+- `lease_not_expiring`: an active lease is more than 2 × sweep interval + 30 s past expiry, or has no finite expiry, or the sweep ended it that late since the checkpoint. The sweep should have ended it in time, so this signals a stalled sweeper. Each such lease is one piece of evidence.
+- `security_incident`: a runtime's own audit row (`job_claimed`, `job_succeeded`, `job_failed`, `job_killed`, `job_cancelled`, `kill_delivered` or `cancel_delivered`) is on a team outside its `FLEET_RUNTIME_CLIENT_IDS` entry. Each such row is one piece of evidence. `lease_expired` is written by the sweeper and is not counted; heartbeats are not audited, so they are not covered. The check uses this replica's current `FLEET_RUNTIME_CLIENT_IDS`, not the one in force when the row was written, so changing it during a rollout can trigger it.
 
 The detector reads the pilot's tables and writes only `nodstopp_checkpoints` and `nodstopp_signals`. Each criterion reads from its checkpoint, the database time the last successful read started, minus 2 × sweep interval + 30 s, so a restart or a late commit does not skip evidence. New evidence becomes a row in `nodstopp_signals`, recorded once whichever replica sees it, and the checkpoint moves forward in the same transaction. Every replica sets `fleet_nodstopp_signal{criterion,team}` to the number of unacknowledged rows, so an alert survives restarts and does not clear when the cause goes away. New evidence also logs `nødstopp: stop criterion met` at warn level with `criterion` and `team`. `team` is a team from `FLEET_RUNTIME_CLIENT_IDS`; any other value becomes `unknown`.
 
@@ -160,6 +160,8 @@ curl -fsS -w '%{http_code}\n' -X PUT http://localhost:8080/admin/v1/jobs/copilot
   -d '{"scope":"global","on":true,"reason":"FleetNodstoppSignal security_incident team-x"}'
 ```
 
+Confirm the stop after 2 × lease TTL, before you resume: no lease in the paused scope is active (SQL: `SELECT count(*) FROM runtime_leases l JOIN runtime_jobs j ON j.id = l.job_id WHERE l.ended_at IS NULL`, add `AND j.team = '<team>'` for a team pause), **and** the runtime pods are stopped or Substrate has no actors in `RUNNING`. The lease lookup endpoint cannot show this, and an empty lease table alone does not prove a runtime stopped. If either check fails, stop the runtime app (`kubectl scale --replicas=0`).
+
 Resume once the cause is fixed. Cancelled jobs do not come back; the team queues them again.
 
 ```sh
@@ -167,8 +169,6 @@ curl -fsS -w '%{http_code}\n' -X PUT http://localhost:8080/admin/v1/jobs/copilot
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"scope":"global","on":false}'
 ```
-
-Before you resume after a pause, confirm the stop: after 2 × lease TTL, no lease is active (`GET /internal/v1/runtime/leases` or SQL), **and** the runtime pods are stopped or Substrate has no actors in `RUNNING`. An empty lease table alone does not prove a runtime stopped. If either check fails, stop the runtime app (`kubectl scale --replicas=0`).
 
 Acknowledge the signals once you have handled them, so the alert clears. Use the database (`nais postgres proxy`). List the open rows, then acknowledge only the refs you reviewed, so evidence that arrived later stays open:
 
