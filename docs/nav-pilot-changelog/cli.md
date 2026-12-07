@@ -6,6 +6,7 @@ Endringer i installasjon, synkronisering, oppstart, klienter, telemetri og integ
 
 - Standardmodellen i nav-pilot-agentpakka er nå GPT-6.2 Sol (`gpt-6.2-sol`, og `github-copilot/gpt-6.2-sol` for OpenCode og pi), ikke GPT-6.1 Sol. Vi bytter fordi GPT-6.1 Sol skal fases ut. GPT-6.2 Sol besto ikke kravet vi satte på forhånd i golden-målingen: den løste 16,7 prosentpoeng færre kodeoppgaver og 15 prosentpoeng færre review-oppgaver enn Opus 5.5 low, og gjorde det dårligere enn GPT-6.1 Sol på koding. Målingen ble kjørt med en eldre klient (#3540).
 - Har du valgt modell selv med `nav-pilot config set model`, beholder du den. nav-pilot spør én gang om du vil bytte til anbefalingen.
+- `nav-pilot sync --apply` oppdaterer cplt-brokerspesifikasjonen for MCP-servere du allerede har slått på, når registeret endrer dem. Du får én linje om hva som endret seg, for eksempel en ny egress-vert. Verktøyene du har valgt, beholdes. Når registeret ikke svarer, serveren er borte fra registeret eller et lese-verktøy har blitt et skriveverktøy, beholder nav-pilot spesifikasjonen og gir en advarsel. sync slår aldri på nye servere.
 
 ## 2026-12-05
 
