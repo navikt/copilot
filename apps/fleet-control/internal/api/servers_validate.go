@@ -187,7 +187,12 @@ func keyCase(field string, v, tree any) error {
 	}
 	switch v := v.(type) {
 	case []any:
+		// One array level per schema node: an array in an array is not an entry shape, and walking it
+		// would let nesting, not the schema, set the depth. The walk is then bounded by the key tree.
 		for i, e := range v {
+			if _, ok := e.(map[string]any); !ok {
+				continue
+			}
 			if err := keyCase(fmt.Sprintf("%s[%d]", field, i), e, tree); err != nil {
 				return err
 			}

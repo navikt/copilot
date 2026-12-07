@@ -185,3 +185,15 @@ func TestRegistryKeyCaseFollowsKeyTree(t *testing.T) {
 		}
 	}
 }
+
+// Nesting outside the key tree is not walked, so a deep body cannot set the depth.
+func TestRegistryKeyCaseIgnoresNestedArrays(t *testing.T) {
+	deep := strings.Repeat("[", 5000) + `{"Name":1}` + strings.Repeat("]", 5000)
+	var v any
+	if err := json.Unmarshal([]byte(`{"remotes":`+deep+`}`), &v); err != nil {
+		t.Fatal(err)
+	}
+	if err := keyCase("spec.registry", v, map[string]any{"remotes": map[string]any{"name": nil}}); err != nil {
+		t.Fatalf("walked into nested arrays: %v", err)
+	}
+}

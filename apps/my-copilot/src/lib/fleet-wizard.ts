@@ -204,7 +204,7 @@ export function validateData(s: Pick<WizardState, "dataCategory" | "readme">): R
 
 export function validateRegistryOnly(s: WizardState, requireRemotes: boolean): Record<string, string> {
   const e = { ...validateData(s), ...validateRegistry(s, true, requireRemotes) };
-  if (bytes(s.rosRef.trim()) > MAX_ROS_BYTES) e.rosRef = "Lenken til ROS-en kan være høyst 512 tegn.";
+  if (bytes(s.rosRef.trim()) > MAX_ROS_BYTES) e.rosRef = "Lenken til ROS-en kan være høyst 512 byte.";
   return e;
 }
 

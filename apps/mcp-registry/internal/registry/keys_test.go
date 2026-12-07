@@ -25,20 +25,42 @@ func keyTree(t reflect.Type) any {
 		return "*"
 	case reflect.Struct:
 		out := map[string]any{}
-		for i := range t.NumField() {
-			f := t.Field(i)
-			name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
-			if !f.IsExported() || name == "-" || name == "" {
-				continue
-			}
-			out[name] = keyTree(f.Type)
-		}
+		addFields(t, out)
 		if len(out) == 0 {
 			return nil
 		}
 		return out
 	}
 	return nil
+}
+
+// addFields follows encoding/json: an untagged field uses its Go name, an untagged embedded struct
+// promotes its fields, "-" and unexported fields are skipped. shortcut: no dominance rules for
+// conflicting promoted names, upgrade if an entry type ever embeds two structs with a shared key.
+func addFields(t reflect.Type, out map[string]any) {
+	for i := range t.NumField() {
+		f := t.Field(i)
+		tag := f.Tag.Get("json")
+		name, _, _ := strings.Cut(tag, ",")
+		if tag == "-" {
+			continue
+		}
+		ft := f.Type
+		if ft.Kind() == reflect.Pointer {
+			ft = ft.Elem()
+		}
+		if f.Anonymous && name == "" && ft.Kind() == reflect.Struct {
+			addFields(ft, out)
+			continue
+		}
+		if !f.IsExported() {
+			continue
+		}
+		if name == "" {
+			name = f.Name
+		}
+		out[name] = keyTree(f.Type)
+	}
 }
 
 func TestFleetControlKeyTreeMatchesEntry(t *testing.T) {
@@ -62,15 +84,23 @@ func TestFleetControlKeyTreeMatchesEntry(t *testing.T) {
 }
 
 func TestKeyTreeFollowsNewFields(t *testing.T) {
+	type embedded struct {
+		Promoted string `json:"promoted"`
+	}
 	type entry struct {
-		StaticServerData
-		Added []struct {
+		embedded
+		Untagged string
+		Skipped  string `json:"-"`
+		Added    []struct {
 			Inner string `json:"innerKey"`
 		} `json:"addedKey"`
 		Data map[string]string `json:"data"`
 	}
 	tree := keyTree(reflect.TypeFor[entry]()).(map[string]any)
-	if !reflect.DeepEqual(tree["addedKey"], map[string]any{"innerKey": nil}) || tree["data"] != "*" {
+	if !reflect.DeepEqual(tree["addedKey"], map[string]any{"innerKey": nil}) || tree["data"] != "*" ||
+		!hasKey(tree, "promoted") || !hasKey(tree, "Untagged") || hasKey(tree, "Skipped") || hasKey(tree, "-") {
 		t.Fatalf("new fields missing from the key tree: %v", tree)
 	}
 }
+
+func hasKey(m map[string]any, k string) bool { _, ok := m[k]; return ok }

@@ -84,6 +84,14 @@ describe("registry-only servers", () => {
     expect(validateRegistryOnly({ ...state, [field]: value }, true)).toEqual({ [field]: expect.any(String) });
   });
 
+  it("measures the registry-only ROS link in bytes", () => {
+    const state = fromSpec("copilot", "figma-mcp", spec);
+    expect(validateRegistryOnly({ ...state, rosRef: "å".repeat(256) }, true)).toEqual({});
+    expect(validateRegistryOnly({ ...state, rosRef: "å".repeat(257) }, true)).toEqual({
+      rosRef: "Lenken til ROS-en kan være høyst 512 byte.",
+    });
+  });
+
   it("trims the ROS link of a registry-only spec", () => {
     const state = fromSpec("copilot", "figma-mcp", spec);
     expect(toRegistryOnlySpec({ ...state, rosRef: " https://ros.example/1 " }).rosRef).toBe("https://ros.example/1");
