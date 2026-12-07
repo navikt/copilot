@@ -10,7 +10,6 @@ CREATE TABLE repository_bindings (
     resource_version        BIGINT      NOT NULL DEFAULT 1,
     repository_id           BIGINT      NOT NULL CHECK (repository_id > 0),
     repository_owner_id     BIGINT      NOT NULL CHECK (repository_owner_id > 0),
-    workflow_path           TEXT        NOT NULL,
     proposed_by             TEXT        NOT NULL,
     proposed_by_oid         UUID        NOT NULL,
     approved_by             TEXT,

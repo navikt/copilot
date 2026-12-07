@@ -13,7 +13,7 @@ const testOrgID = 9000001
 
 func bindingJSON(ns, name string, repoID, ownerID int64) string {
 	return fmt.Sprintf(`{"apiVersion":%q,"kind":"RepositoryBinding","metadata":{"name":%q,"namespace":%q},
-		"spec":{"repositoryID":%d,"repositoryOwnerID":%d,"workflowPath":".github/workflows/fleet.yml","namespace":%q}}`,
+		"spec":{"repositoryID":%d,"repositoryOwnerID":%d,"namespace":%q}}`,
 		apiGroupVersion, name, ns, repoID, ownerID, ns)
 }
 
@@ -100,9 +100,9 @@ func TestRealPostgresRepositoryBindingLifecycle(t *testing.T) {
 func TestRealPostgresRepositoryBindingOwnerID(t *testing.T) {
 	e := newBindingEnv(t)
 	base := nsBase + "team-a/repositorybindings"
-	e.wantReason(http.StatusBadRequest, ReasonInvalid, "POST", base, person("A111111"), bindingJSON("team-a", "app", 101, 42))
-	e.wantReason(http.StatusBadRequest, ReasonInvalid, "POST", base, person("A111111"), `{"apiVersion":"`+apiGroupVersion+`","kind":"RepositoryBinding","metadata":{"name":"app","namespace":"team-a"},
-		"spec":{"repositoryID":101,"repositoryOwnerID":9000001,"workflowPath":".github/workflows/fleet.yml","namespace":"team-b"}}`)
+	e.wantReason(http.StatusUnprocessableEntity, ReasonInvalid, "POST", base, person("A111111"), bindingJSON("team-a", "app", 101, 42))
+	e.wantReason(http.StatusUnprocessableEntity, ReasonInvalid, "POST", base, person("A111111"), `{"apiVersion":"`+apiGroupVersion+`","kind":"RepositoryBinding","metadata":{"name":"app","namespace":"team-a"},
+		"spec":{"repositoryID":101,"repositoryOwnerID":9000001,"namespace":"team-b"}}`)
 	e.srv.githubOrgID = 0
 	e.wantReason(http.StatusServiceUnavailable, ReasonServiceUnavailable, "POST", base, person("A111111"), bindingJSON("team-a", "app", 101, testOrgID))
 }

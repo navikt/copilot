@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strconv"
 	"time"
 
@@ -20,7 +19,6 @@ const bindingKind = "RepositoryBinding"
 type RepositoryBindingSpec struct {
 	RepositoryID      int64  `json:"repositoryID"`
 	RepositoryOwnerID int64  `json:"repositoryOwnerID"`
-	WorkflowPath      string `json:"workflowPath"`
 	Namespace         string `json:"namespace"`
 }
 
@@ -38,8 +36,6 @@ type RepositoryBinding struct {
 		RevokedAt             *time.Time `json:"revokedAt,omitempty"`
 	} `json:"status"`
 }
-
-var workflowPathRe = regexp.MustCompile(`^\.github/workflows/[A-Za-z0-9._-]+\.ya?ml$`)
 
 // bindingGuard is the binding routes' extra rule: a person through
 // my-copilot only. A delegated app's caller never reaches these routes
@@ -64,21 +60,13 @@ func (s *server) createBinding(w http.ResponseWriter, r *http.Request, c caller,
 		return stErr(http.StatusServiceUnavailable, ReasonServiceUnavailable, "the GitHub organisation id is not configured")
 	}
 	sp := in.Spec
-	// 400, not invalid's 422: the contract (5-api-flater) answers a wrong id with 400.
-	badSpec := func(field, format string, a ...any) error {
-		se := invalid(field, format, a...)
-		se.code = http.StatusBadRequest
-		return se
-	}
 	switch {
 	case sp.Namespace != ns:
-		return badSpec("spec.namespace", "must be %s, as metadata.namespace", ns)
+		return invalid("spec.namespace", "must be %s, as metadata.namespace", ns)
 	case sp.RepositoryID <= 0:
-		return badSpec("spec.repositoryID", "must be a GitHub repository id")
+		return invalid("spec.repositoryID", "must be a GitHub repository id")
 	case sp.RepositoryOwnerID != s.githubOrgID:
-		return badSpec("spec.repositoryOwnerID", "must be the navikt organisation id %d", s.githubOrgID)
-	case !workflowPathRe.MatchString(sp.WorkflowPath):
-		return badSpec("spec.workflowPath", "must be .github/workflows/<file>.yml")
+		return invalid("spec.repositoryOwnerID", "must be the navikt organisation id %d", s.githubOrgID)
 	}
 	if err := db.proposeBinding(r.Context(), c, in.Metadata, sp); err != nil {
 		return err
@@ -127,8 +115,8 @@ func (s *server) approveBinding(w http.ResponseWriter, r *http.Request, c caller
 		return err
 	}
 	if s.notifier != nil {
-		s.notifier.notify(fmt.Sprintf("RepositoryBinding godkjent: %s/%s, repo-ID %d, workflow %s, team %s",
-			slackEscaper.Replace(ns), slackEscaper.Replace(name), b.Spec.RepositoryID, slackEscaper.Replace(b.Spec.WorkflowPath), slackEscaper.Replace(ns)))
+		s.notifier.notify(fmt.Sprintf("RepositoryBinding godkjent: %s/%s, repo-ID %d, team %s",
+			slackEscaper.Replace(ns), slackEscaper.Replace(name), b.Spec.RepositoryID, slackEscaper.Replace(ns)))
 	}
 	writeObject(w, http.StatusOK, b)
 	return nil
@@ -155,7 +143,7 @@ func revokeBinding(w http.ResponseWriter, r *http.Request, c caller, db *DB) err
 	return writeBinding(r.Context(), w, db, ns, name, http.StatusOK)
 }
 
-const bindingCols = `namespace, name, uid::text, generation, resource_version, created_at, repository_id, repository_owner_id, workflow_path,
+const bindingCols = `namespace, name, uid::text, generation, resource_version, created_at, repository_id, repository_owner_id,
 	proposed_by_oid::text, approved_by_oid::text, approved_generation, approved_at, declaration_verified_at, revoked_at`
 
 // bindingRow is a binding plus what the API never returns (the oids).
@@ -173,7 +161,7 @@ func scanBindingRow(row pgx.Row) (bindingRow, error) {
 	var rv int64
 	m := &b.Metadata
 	if err := row.Scan(&m.Namespace, &m.Name, &m.UID, &m.Generation, &rv, &created, &b.Spec.RepositoryID, &b.Spec.RepositoryOwnerID,
-		&b.Spec.WorkflowPath, &b.proposerOid, &b.approverOid, &approvedGen, &approvedAt, &b.Status.DeclarationVerifiedAt, &b.Status.RevokedAt); err != nil {
+		&b.proposerOid, &b.approverOid, &approvedGen, &approvedAt, &b.Status.DeclarationVerifiedAt, &b.Status.RevokedAt); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return b, errV1NotFound
 		}
@@ -210,8 +198,8 @@ func writeBinding(ctx context.Context, w http.ResponseWriter, db *DB, ns, name s
 
 func (d *DB) proposeBinding(ctx context.Context, c caller, m ObjectMeta, sp RepositoryBindingSpec) error {
 	return pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO repository_bindings (namespace, name, repository_id, repository_owner_id, workflow_path, proposed_by, proposed_by_oid)
-			VALUES ($1, $2, $3, $4, $5, $6, $7::uuid)`, m.Namespace, m.Name, sp.RepositoryID, sp.RepositoryOwnerID, sp.WorkflowPath, c.Ident, c.Oid)
+		_, err := tx.Exec(ctx, `INSERT INTO repository_bindings (namespace, name, repository_id, repository_owner_id, proposed_by, proposed_by_oid)
+			VALUES ($1, $2, $3, $4, $5, $6::uuid)`, m.Namespace, m.Name, sp.RepositoryID, sp.RepositoryOwnerID, c.Ident, c.Oid)
 		if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" {
 			if pgErr.ConstraintName == "repository_bindings_one_active" {
 				return conflict("spec.repositoryID", ReasonRepositoryAlreadyBound, "repository %d already has a binding that is not revoked", sp.RepositoryID)
@@ -223,7 +211,7 @@ func (d *DB) proposeBinding(ctx context.Context, c caller, m ObjectMeta, sp Repo
 		}
 		gen := 1
 		return auditV1(ctx, tx, c, "repository_binding_proposed", bindingKind, m.Namespace, m.Name, &gen,
-			map[string]any{"repositoryID": sp.RepositoryID, "repositoryOwnerID": sp.RepositoryOwnerID, "workflowPath": sp.WorkflowPath})
+			map[string]any{"repositoryID": sp.RepositoryID, "repositoryOwnerID": sp.RepositoryOwnerID})
 	})
 }
 
@@ -252,7 +240,7 @@ func (d *DB) approveBinding(ctx context.Context, c caller, ns, name string, gen 
 		}
 		g := int(gen)
 		if err = auditV1(ctx, tx, c, "repository_binding_approved", bindingKind, ns, name, &g,
-			map[string]any{"repositoryID": b.Spec.RepositoryID, "workflowPath": b.Spec.WorkflowPath}); err != nil {
+			map[string]any{"repositoryID": b.Spec.RepositoryID}); err != nil {
 			return err
 		}
 		out, err = scanBinding(tx.QueryRow(ctx, `SELECT `+bindingCols+` FROM repository_bindings WHERE namespace = $1 AND name = $2`, ns, name))
