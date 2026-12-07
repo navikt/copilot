@@ -21,7 +21,10 @@ function dailyCredits(day: string, credits: number): DailyCredits {
   return { day, credits, generations: 0, acceptances: 0, interactions: 0, cli_requests: 0 };
 }
 
-async function renderPage(credits: DailyCredits[], budget?: { budgetAmount: number; budgetKnown?: boolean }) {
+async function renderPage(
+  credits: DailyCredits[],
+  budget?: { budgetAmount: number; budgetKnown?: boolean; isOverride?: boolean; defaultBudget?: number }
+) {
   vi.mocked(getUserDailyCredits).mockResolvedValue({ credits, error: null });
   vi.mocked(getUsageDistribution).mockResolvedValue({
     error: null,
@@ -72,41 +75,46 @@ describe("Din plassering i Nav", () => {
     expect(screen.getByRole("img")).toHaveAccessibleName(/0\s*%: 5 brukere, her er du/);
   });
 
-  it("places someone with a raised limit by their effective budget without moving the bars", async () => {
+  // Bars and marker share one denominator: the standard limit (budget_credits, 1000 = 10 USD here).
+  it("measures someone with påfyll against the standard limit, not their own limit", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-07-31T12:00:00Z"));
-    await renderPage([dailyCredits("2026-07-01", 1300)], { budgetAmount: 20, budgetKnown: true });
+    await renderPage([dailyCredits("2026-07-01", 1300)], {
+      budgetAmount: 20,
+      budgetKnown: true,
+      isOverride: true,
+      defaultBudget: 10,
+    });
 
-    expect(screen.getByRole("img")).toHaveAccessibleName(/50-74\s*%: 8 brukere, her er du\. 100\s*%\+: 11 brukere\.$/);
+    expect(screen.getByRole("img")).toHaveAccessibleName(/100\s*%\+: 11 brukere, her er du\.$/);
+    expect(screen.getByText(/100 % er standardgrensen på/)).toBeInTheDocument();
+    expect(screen.getByText("Din grense denne måneden: 20 USD (inkludert påfyll)")).toBeInTheDocument();
     expect(getUserDailyCredits).toHaveBeenLastCalledWith("test-user", "test-token", 31);
   });
 
-  // The backend falls back to a fixed amount when the global budget lookup fails,
-  // so the text may only call it the comparison basis, never a verified limit.
-  it("describes the budget as the bars' comparison basis, not as the standard limit", async () => {
+  it("shows no own-limit line without påfyll", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-07-04T12:00:00Z"));
-    await renderPage([dailyCredits("2026-07-01", 0)]);
-
-    expect(
-      screen.getByText(/Søylene viser hvor mange brukere som ligger i hvert intervall, regnet mot/)
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/Standardgrensen er/)).not.toBeInTheDocument();
-  });
-
-  it.each([false, undefined])("uses the standard budget for zero when budgetKnown is %s", async (budgetKnown) => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-07-04T12:00:00Z"));
-    await renderPage([dailyCredits("2026-07-01", 650)], { budgetAmount: 0, budgetKnown });
+    await renderPage([dailyCredits("2026-07-01", 650)], {
+      budgetAmount: 10,
+      budgetKnown: true,
+      isOverride: false,
+      defaultBudget: 10,
+    });
 
     expect(screen.getByRole("img")).toHaveAccessibleName(/50-74\s*%: 8 brukere, her er du/);
+    expect(screen.queryByText(/Din grense denne måneden/)).not.toBeInTheDocument();
   });
 
-  it("preserves an explicitly known zero budget", async () => {
+  it.each([
+    ["unavailable", undefined],
+    ["unknown", { budgetAmount: 0, budgetKnown: false, isOverride: true, defaultBudget: 10 }],
+  ])("falls back to the standard limit when the budget is %s", async (_, budget) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-07-04T12:00:00Z"));
-    await renderPage([dailyCredits("2026-07-01", 650)], { budgetAmount: 0, budgetKnown: true });
+    await renderPage([dailyCredits("2026-07-01", 650)], budget);
 
-    expect(screen.getByRole("img")).toHaveAccessibleName(/100\s*%\+: 11 brukere, her er du/);
+    expect(screen.getByRole("img")).toHaveAccessibleName(/50-74\s*%: 8 brukere, her er du/);
+    expect(screen.queryByText(/Din grense denne måneden/)).not.toBeInTheDocument();
   });
 });
