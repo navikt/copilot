@@ -113,6 +113,16 @@ export default async function AdminPage() {
           <LinkText href="/fleet/pause">Pause Fleet-jobber for alle team eller ett team</LinkText>
         </BodyLong>
       </VStack>
+      <VStack gap="space-8">
+        <Heading level="2" size="medium">
+          Runtime-tilgang
+        </Heading>
+        <BodyLong>
+          <LinkText href="/fleet/runtime">
+            Bestem hvilke runtime-apper som kan hente agentjobbene til hvilke team
+          </LinkText>
+        </BodyLong>
+      </VStack>
       {devProbe && (
         <VStack gap="space-8">
           <Heading level="2" size="medium">

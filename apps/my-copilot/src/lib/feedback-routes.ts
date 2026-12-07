@@ -12,6 +12,7 @@ const STATIC_ROUTES = new Set([
   "/fleet/katalog",
   "/fleet/pause",
   "/fleet/registrer",
+  "/fleet/runtime",
   "/innsikt",
   "/innsikt/bruk",
   "/innsikt/forbruk",

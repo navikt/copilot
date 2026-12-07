@@ -18,7 +18,7 @@ import {
   type WizardState,
 } from "@/lib/fleet-wizard";
 import { isName, isSameOrigin } from "@/lib/fleet-names";
-import { fail, failure, teamApprovalFailure } from "@/lib/fleet-errors";
+import { bindingFailure, fail, failure, teamApprovalFailure } from "@/lib/fleet-errors";
 
 /**
  * Writes for /fleet: register, edit, approve, roll back and unpublish an MCP server, and «gi tilgang» to an agent profile. A route
@@ -189,6 +189,32 @@ async function killSwitch(b: Body, verb: "engage" | "release") {
   return NextResponse.json({ href: "/fleet/pause" });
 }
 
+/** RuntimeBinding (#3603): propose, approve the generation the page showed, or revoke. fleet-control checks the operator group and four eyes again. */
+async function runtimeBinding(b: Body) {
+  const clientID = str(b, "clientID");
+  if (!isName(clientID))
+    return fail("Klient-ID-en må være små bokstaver, tall og bindestrek, for eksempel en UUID.", 400);
+  try {
+    if (b.action === "bindingPropose") {
+      const teams = splitList(str(b, "teams"), /[\s,]+/);
+      if (teams.length === 0 || teams.length > 50 || !teams.every(isName))
+        return fail("Skriv 1 til 50 teamnavn med små bokstaver, tall og bindestrek.", 400);
+      await fleetApi.proposeRuntimeBinding(clientID, teams);
+    } else if (b.action === "bindingApprove") {
+      // The generation the approver saw, never refetched: a stale view must get 409.
+      const raw = str(b, "generation");
+      const generation = /^[1-9]\d*$/.test(raw) ? Number(raw) : NaN;
+      if (!Number.isSafeInteger(generation)) return fail(BAD_FORM, 400);
+      await fleetApi.approveRuntimeBinding(clientID, generation);
+    } else {
+      await fleetApi.revokeRuntimeBinding(clientID);
+    }
+  } catch (err) {
+    return bindingFailure(err);
+  }
+  return NextResponse.json({ href: "/fleet/runtime" });
+}
+
 export async function POST(request: Request) {
   requireFleet();
   // Same check as the other protected API routes: an introspected user, not only a token.
@@ -199,6 +225,8 @@ export async function POST(request: Request) {
   const b = (await request.json().catch(() => null)) as Body | null;
   if (!b || typeof b !== "object") return fail("Noe er galt med skjemaet. Last inn siden på nytt.", 400);
   if (b.action === "engage" || b.action === "release") return killSwitch(b, b.action);
+  if (b.action === "bindingPropose" || b.action === "bindingApprove" || b.action === "bindingRevoke")
+    return runtimeBinding(b);
   const [ns, name] = [str(b, "namespace"), str(b, "name")];
   if (!isName(ns) || !isName(name))
     return fail("Team og navn må være små bokstaver, tall og bindestrek, høyst 63 tegn.", 400);
