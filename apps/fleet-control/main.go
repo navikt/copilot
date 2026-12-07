@@ -58,6 +58,13 @@ func run() error {
 	if err = authz.WithAdmins(admins...); err != nil {
 		return err
 	}
+	runtimeGW, err := auth.ClientIDFromEnv("FLEET_GATEWAY_RUNTIME_CLIENT_ID", "fleet-gateway-runtime")
+	if err != nil {
+		return err
+	}
+	if err = authz.WithRuntimeGateway(runtimeGW, cluster); err != nil {
+		return err
+	}
 	a, err := api.New(api.Config{
 		Authz:         authz,
 		Teams:         teams,
