@@ -211,6 +211,10 @@ func supervise(parent context.Context, ch jobchannel.Channel, leaseID string, se
 		select {
 		case err = <-res:
 		case <-time.After(grace):
+			// shortcut: no test pins this order, the AfterFunc race is scheduler-timed; add an abort hook if the reason starts to matter beyond logs.
+			if parent.Err() != nil {
+				l.abort() // the grace timer may beat the AfterFunc, which would leave the reason unset
+			}
 			l.mu.Lock()
 			defer l.mu.Unlock()
 			return Outcome{Reason: l.reason, Stuck: true}

@@ -493,8 +493,22 @@ func TestClaimAnsweredAfterShutdownIsNotRun(t *testing.T) {
 		time.Sleep(time.Second)
 		t0 := time.Now()
 		_ = stop()
-		if d := time.Since(t0); ran.Load() || d != 6*time.Second {
-			t.Fatalf("work ran: %v, shutdown took %v; want no work and no grace beyond the claim", ran.Load(), d)
+		if d := time.Since(t0); ran.Load() || d != 6*time.Second || f.tries() != 0 {
+			t.Fatalf("work ran: %v, shutdown took %v, %d report attempts; want no work and no grace beyond the claim", ran.Load(), d, f.tries())
+		}
+	})
+}
+
+func TestShutdownDuringClaimIsNotLoggedAsFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var buf bytes.Buffer
+		stop := start(t, &Worker{Channel: &fake{}, Logger: slog.New(slog.NewTextHandler(&buf, nil))}, enabled)
+		time.Sleep(time.Second)
+		if err := stop(); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(buf.String(), "claim failed") {
+			t.Fatalf("shutdown logged as a failed claim: %s", buf.String())
 		}
 	})
 }
