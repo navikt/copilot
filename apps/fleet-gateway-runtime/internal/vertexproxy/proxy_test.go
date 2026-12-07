@@ -30,6 +30,18 @@ type fakeAuthz struct {
 	grant      Grant
 	anyAlias   bool // grants every alias, to test the proxy's own allowlist
 	loose      bool // skips the lease comparison, to test the proxy's own check
+	leases     Leases
+	until      atomic.Value // time.Time: the lease end the next answer confirms; unset is an hour ahead
+	onGrant    func(*Lease)
+}
+
+// publish confirms the lease end the way leaseAuthz does: every answer goes through Leases.
+func (f *fakeAuthz) publish(g Grant) *Lease {
+	end, ok := f.until.Load().(time.Time)
+	if !ok {
+		end = time.Now().Add(time.Hour)
+	}
+	return f.leases.Publish(g.Profile+"\x00"+g.JobID, g.LeaseID, g.Team, end)
 }
 
 func (f *fakeAuthz) Authorize(_ context.Context, azp, job, lease, alias string) (Grant, error) {
@@ -42,11 +54,20 @@ func (f *fakeAuthz) Authorize(_ context.Context, azp, job, lease, alias string) 
 	if (alias != NeonAlias && !f.anyAlias) || (lease != f.grant.LeaseID && !f.loose) {
 		return Grant{}, ErrNoAccess
 	}
-	return f.grant, nil
+	g := f.grant
+	g.Lease = f.publish(g)
+	if f.onGrant != nil {
+		f.onGrant(g.Lease)
+	}
+	return g, nil
 }
-func (f *fakeAuthz) Revalidate(context.Context, Grant) error {
+func (f *fakeAuthz) Revalidate(_ context.Context, g Grant) error {
 	if e, _ := f.revalidate.Load().(error); e != nil {
 		return e
+	}
+	f.publish(g)
+	if _, _, live := g.Lease.State(); !live {
+		return ErrNoAccess
 	}
 	return nil
 }
@@ -815,5 +836,37 @@ func TestReadDeadlineUsesRealClock(t *testing.T) {
 	_ = resp.Body.Close()
 	if resp.StatusCode != 200 {
 		t.Fatal(resp.StatusCode)
+	}
+}
+
+func TestOutboundStaysWithinBodyLimit(t *testing.T) {
+	body := []byte(`{"contents":[{"role":"user","parts":[{"text":"` + strings.Repeat("<>&", 1000) + `"}]}]}`)
+	limit := int64(len(body))
+	out, err := buildOutbound(body, "team-a", 100, limit)
+	if err != nil || int64(len(out)) > limit+outboundSlack {
+		t.Fatalf("outbound %d bytes over limit %d: %v", len(out), limit, err)
+	}
+	if _, err := buildOutbound(body, "team-a", 100, int64(len(out))-outboundSlack-1); err != errBadRequest {
+		t.Fatalf("outbound over limit accepted: %v", err)
+	}
+}
+
+func TestOutboundRefusesGrowingBodies(t *testing.T) {
+	wrap := func(text string) []byte {
+		return []byte(`{"contents":[{"role":"user","parts":[{"text":"` + text + `"}]}]}`)
+	}
+	if _, err := buildOutbound(wrap("ok\xff"), "team-a", 100, 1<<20); err != errBadRequest {
+		t.Fatalf("invalid UTF-8 accepted: %v", err)
+	}
+	seps := wrap(strings.Repeat("  ", 500))
+	if _, err := buildOutbound(seps, "team-a", 100, int64(len(seps))+3000); err != nil {
+		t.Fatalf("separators within the limit refused: %v", err)
+	}
+	if _, err := buildOutbound(seps, "team-a", 100, int64(len(seps))); err != errBadRequest {
+		t.Fatalf("separators that grow past the limit accepted: %v", err)
+	}
+	// Refused before decoding: no allocation, so the growth never reaches memory.
+	if n := testing.AllocsPerRun(10, func() { _, _ = buildOutbound(seps, "team-a", 100, int64(len(seps))) }); n > 0 {
+		t.Fatalf("separators decoded before refusal: %v allocations", n)
 	}
 }
