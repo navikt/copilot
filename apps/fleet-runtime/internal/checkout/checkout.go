@@ -45,6 +45,7 @@ type Options struct {
 	gitleaks  string
 	// beforeScan lets tests break the clone between checks and scan.
 	beforeScan func(repo string)
+	realGit    string // the git the scan shim runs; tests swap in a failing one
 }
 
 // Result points at the bundle for the sandbox and the commit it was made
@@ -69,6 +70,8 @@ var (
 	ErrTooLarge = errors.New("repository exceeds size cap")
 	ErrInput    = errors.New("invalid repo or ref")
 	ErrRevoke   = errors.New("token revoke failed")
+	// ErrScanIncomplete: a git call under gitleaks failed, so the history was not fully scanned.
+	ErrScanIncomplete = errors.New("secret scan incomplete")
 
 	repoRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$`)
 	refRe  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$`)
@@ -215,7 +218,13 @@ func Fetch(ctx context.Context, opts Options, ts TokenSource) (_ *Result, err er
 	if opts.beforeScan != nil {
 		opts.beforeScan(repo)
 	}
-	if err := scan(ctx, opts.gitleaks, safeEnv, repo, empty, work); err != nil {
+	realGit := opts.realGit
+	if realGit == "" {
+		if realGit, err = exec.LookPath("git"); err != nil {
+			return nil, err
+		}
+	}
+	if err := scan(ctx, opts.gitleaks, realGit, safeEnv, repo, empty, work); err != nil {
 		return nil, err
 	}
 
@@ -241,7 +250,8 @@ func Fetch(ctx context.Context, opts Options, ts TokenSource) (_ *Result, err er
 
 // Limits on the recursive tree listing: reused subtrees can expand to far
 // more paths than the object count suggests.
-var maxTreeEntries, maxTreeBytes = 1_000_000, 256 << 20 // vars so tests can lower them
+// vars so tests can lower them; one entry is a mode, a hash and a path.
+var maxTreeEntries, maxTreeBytes, maxTreeEntryBytes = 1_000_000, 256 << 20, 64 << 10
 
 // specialEntries streams the recursive tree of commit and keeps only the
 // symlinks and gitlinks.
@@ -258,9 +268,17 @@ func specialEntries(ctx context.Context, env []string, repo, dir, commit string)
 		return nil, fmt.Errorf("ls-tree: %w", err)
 	}
 	t, n, size := BaseTree{}, 0, 0
-	r := bufio.NewReaderSize(out, 64<<10)
+	r := bufio.NewReaderSize(out, maxTreeEntryBytes)
 	for {
-		e, rerr := r.ReadString(0)
+		// ReadSlice never grows past the reader's buffer: an oversized entry
+		// is an error here, not an allocation.
+		b, rerr := r.ReadSlice(0)
+		if errors.Is(rerr, bufio.ErrBufferFull) {
+			cancel()
+			_ = c.Wait()
+			return nil, ErrTooLarge
+		}
+		e := string(b)
 		n, size = n+1, size+len(e)
 		if n > maxTreeEntries || size > maxTreeBytes {
 			cancel()
@@ -318,30 +336,42 @@ func checkExpanded(git func(...string) ([]byte, error), maxBytes int64) error {
 
 // scan runs gitleaks over every commit in the clone with the platform's own
 // config; the repository's .gitleaks.toml and .gitleaksignore are never read.
-func scan(ctx context.Context, bin string, env []string, repo, empty, dir string) error {
+func scan(ctx context.Context, bin, realGit string, env []string, repo, empty, dir string) error {
 	cfg, report := filepath.Join(dir, "gitleaks.toml"), filepath.Join(dir, "gitleaks.json")
 	if err := os.WriteFile(cfg, gitleaksConfig, 0o600); err != nil {
 		return err
 	}
 	defer func() { _ = os.Remove(report) }() // redacted, but holds file names and rule hits
 	// gitleaks git exits 0 with an empty report when its own git log fails or
-	// is killed, so the same log runs here first and must succeed. The clone
-	// is ours and nothing writes to it between the two runs.
-	// -m and --text: secrets added in merges or in files git calls binary.
-	logOpts := []string{"--all", "--full-history", "-m", "--text"}
-	pre := command(ctx, "git", append([]string{"--git-dir=" + repo, "log", "-p", "-U0", "--no-color",
-		"--no-ext-diff", "--no-textconv", "--format=%H"}, logOpts...)...)
-	pre.Env, pre.Dir, pre.Stdout = env, empty, io.Discard
-	if err := pre.Run(); err != nil {
-		return fmt.Errorf("git log: %w", err) // fail closed: history not readable
+	// is killed (a big repo can get it OOM-killed). So gitleaks finds a git
+	// shim first on PATH that records every call's start and exit status; the
+	// scan counts only if every call it started ended with 0.
+	shim, status := filepath.Join(dir, "shim"), filepath.Join(dir, "status")
+	for _, d := range []string{shim, status} {
+		if err := os.Mkdir(d, 0o700); err != nil {
+			return err
+		}
 	}
-	err := runCapped(ctx, append(env[:len(env):len(env)], "GITLEAKS_CONFIG="+cfg), dir, dirSize(dir)+16<<20, nil,
+	script := "#!/bin/sh\n: > \"$FLEET_GIT_STATUS/start.$$\"\n\"$FLEET_REAL_GIT\" \"$@\"\ns=$?\n" +
+		"printf '%s\\n' \"$s\" > \"$FLEET_GIT_STATUS/exit.$$\"\nexit $s\n"
+	if err := os.WriteFile(filepath.Join(shim, "git"), []byte(script), 0o700); err != nil {
+		return err
+	}
+	// -m and --text: secrets added in merges or in files git calls binary.
+	// --no-renames: a pure rename has no added lines, so rules keyed on the
+	// new file name would never see the content.
+	err := runCapped(ctx, append(env[:len(env):len(env)], "GITLEAKS_CONFIG="+cfg,
+		"PATH="+shim+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"FLEET_REAL_GIT="+realGit, "FLEET_GIT_STATUS="+status), dir, dirSize(dir)+16<<20, nil,
 		bin, "git", "--no-banner", "--redact", "--log-level", "error",
 		"--config", cfg, "--gitleaks-ignore-path", empty, "--ignore-gitleaks-allow",
-		"--log-opts", strings.Join(logOpts, " "),
+		"--log-opts", "--all --full-history -m --text --no-renames",
 		"--exit-code", "0", "--report-format", "json", "--report-path", report, repo)
 	if err != nil {
 		return fmt.Errorf("gitleaks: %w", err) // fail closed: no scan, no bundle
+	}
+	if err := gitCallsOK(status); err != nil {
+		return err
 	}
 	if fi, err := os.Stat(report); err != nil || fi.Size() > 16<<20 {
 		return fmt.Errorf("gitleaks report missing or too large")
@@ -356,6 +386,23 @@ func scan(ctx context.Context, bin string, env []string, repo, empty, dir string
 	}
 	if len(findings) > 0 {
 		return &SecretFoundError{Count: len(findings)}
+	}
+	return nil
+}
+
+// gitCallsOK checks the shim's records: at least one git call, and every
+// call that started wrote exit status 0. A shell killed by signal N leaves
+// 128+N, and a killed shim leaves no exit file at all.
+func gitCallsOK(dir string) error {
+	starts, _ := filepath.Glob(filepath.Join(dir, "start.*"))
+	if len(starts) == 0 {
+		return ErrScanIncomplete
+	}
+	for _, st := range starts {
+		b, err := os.ReadFile(filepath.Join(dir, "exit."+strings.TrimPrefix(filepath.Base(st), "start.")))
+		if err != nil || strings.TrimSpace(string(b)) != "0" {
+			return ErrScanIncomplete
+		}
 	}
 	return nil
 }

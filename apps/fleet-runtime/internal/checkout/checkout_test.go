@@ -513,8 +513,8 @@ func TestFetchFailsWhenHistoryUnreadable(t *testing.T) {
 			must(t, os.Remove(f))
 		}
 	}
-	if _, err := Fetch(context.Background(), o, &fakeTokens{}); err == nil || !strings.Contains(err.Error(), "git log") {
-		t.Fatalf("err = %v, want git log failure", err)
+	if _, err := Fetch(context.Background(), o, &fakeTokens{}); !errors.Is(err, ErrScanIncomplete) {
+		t.Fatalf("err = %v, want ErrScanIncomplete", err)
 	}
 }
 
@@ -541,6 +541,54 @@ func TestFetchTreeListingCapped(t *testing.T) {
 	old := maxTreeEntries
 	maxTreeEntries = 10
 	t.Cleanup(func() { maxTreeEntries = old })
+	if _, err := Fetch(context.Background(), opts(t, base), &fakeTokens{}); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("err = %v, want ErrTooLarge", err)
+	}
+}
+
+// A git log killed mid-scan (as the OOM killer would) leaves gitleaks with
+// an empty report and exit 0; the shim's record must stop the job.
+func TestFetchFailsWhenScanGitKilled(t *testing.T) {
+	needTools(t)
+	fake := "ghp_" + "R7wq2LmX9kTzB4vN8cYp" + "3sHd6JfA1gUe5iOo"
+	base := makeRepo(t, func(work string) {
+		must(t, os.WriteFile(filepath.Join(work, "cfg.txt"), []byte("token = \""+fake+"\"\n"), 0o644))
+	})
+	real, err := exec.LookPath("git")
+	must(t, err)
+	killer := filepath.Join(t.TempDir(), "git")
+	must(t, os.WriteFile(killer, []byte("#!/bin/sh\nfor a in \"$@\"; do [ \"$a\" = log ] && kill -9 $$; done\nexec "+real+" \"$@\"\n"), 0o755))
+	o := opts(t, base)
+	o.realGit = killer
+	if _, err := Fetch(context.Background(), o, &fakeTokens{}); !errors.Is(err, ErrScanIncomplete) {
+		t.Fatalf("err = %v, want ErrScanIncomplete", err)
+	}
+}
+
+// pkcs12-file matches on the file name alone. A pure rename to .p12 has no
+// added lines, so only --no-renames makes the scan see the new name.
+func TestFetchSecretByRenameToKeyFile(t *testing.T) {
+	needTools(t)
+	base := makeRepo(t, func(work string) {
+		must(t, os.WriteFile(filepath.Join(work, "cert.bin"), []byte("opaque\n"), 0o644))
+		run(t, work, "add", "-A")
+		run(t, work, "commit", "-q", "-m", "add")
+		run(t, work, "mv", "cert.bin", "cert.p12")
+	})
+	var sf *SecretFoundError
+	if _, err := Fetch(context.Background(), opts(t, base), &fakeTokens{}); !errors.As(err, &sf) {
+		t.Fatalf("err = %v, want secret_found", err)
+	}
+}
+
+func TestFetchTreeEntrySizeCapped(t *testing.T) {
+	needTools(t)
+	base := makeRepo(t, func(work string) {
+		must(t, os.WriteFile(filepath.Join(work, strings.Repeat("n", 200)), []byte("x"), 0o644))
+	})
+	old := maxTreeEntryBytes
+	maxTreeEntryBytes = 128
+	t.Cleanup(func() { maxTreeEntryBytes = old })
 	if _, err := Fetch(context.Background(), opts(t, base), &fakeTokens{}); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("err = %v, want ErrTooLarge", err)
 	}
