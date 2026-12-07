@@ -91,6 +91,9 @@ func (a *API) Connect(ctx context.Context) {
 		slog.Error("database setup failed; snapshots stay unavailable", "error", err)
 		return
 	}
+	if a.ra != nil {
+		db.maxRuntime = a.ra.maxRuntime
+	}
 	a.srv.store.Store(&storeBox{db})
 	go legacyProfileLoop(ctx, db, a.srv.cluster, 5*time.Minute)
 	if a.ra != nil {

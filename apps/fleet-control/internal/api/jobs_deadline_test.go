@@ -103,24 +103,44 @@ func TestRealPostgresLeaseReadsAfterDeadlineRefused(t *testing.T) {
 	}
 }
 
-func TestRealPostgresMissingDeadlineCountsFromFirstLease(t *testing.T) {
+// A job claimed by an older replica during rollout has no stored deadline;
+// its effective deadline is its first lease plus the max runtime.
+func TestRealPostgresMissingDeadlinePastLimit(t *testing.T) {
+	e, l, token := claimedLeaseForLookup(t)
+	e.exec(`UPDATE runtime_jobs SET deadline_at = NULL WHERE id = $1`, l.JobID)
+	e.exec(`UPDATE runtime_leases SET created_at = now() - interval '2 hours', expires_at = now() + interval '10 minutes' WHERE job_id = $1`, l.JobID)
+	if r := lookupLease(t, e.h, l.JobID, appClientID, gatewayID); r.Code != http.StatusNotFound {
+		t.Errorf("gateway lookup: %d", r.Code)
+	}
+	if c, _ := e.claim(token); c != http.StatusGone {
+		t.Errorf("same-token claim: %d", c)
+	}
+	if rec := do(t, e.h, http.MethodPost, "/runtime/v1/complete", runtimeID, `{"lease_id":"`+l.LeaseID+`","code":"ok"}`); rec.Code != http.StatusGone {
+		t.Errorf("complete: %d", rec.Code)
+	}
+	if n, err := e.db.SweepLeases(context.Background()); err != nil || n != 1 {
+		t.Fatalf("sweep: %d %v", n, err)
+	}
+	if st, _ := e.state(l.JobID); st != "failed" {
+		t.Errorf("after sweep: %s", st)
+	}
+	// The expiry itself fails it; it is not requeued and then failed.
+	if got := e.audit(l.JobID); got[len(got)-1] != "lease_expired" {
+		t.Errorf("audit: %v", got)
+	}
+}
+
+func TestRealPostgresRequeueWithoutDeadlineKeepsFirstLease(t *testing.T) {
 	e := newJobEnv(t)
-	job := e.createJob(`{"kind":"review"}`)
-	_, l := e.claim(tok(1))
-	// As if an older replica claimed it 30 minutes ago during rollout.
+	job := e.createJob(`{"kind":"review","max_attempts":3}`)
+	e.claim(tok(1))
 	e.exec(`UPDATE runtime_jobs SET deadline_at = NULL WHERE id = $1`, job)
-	e.exec(`UPDATE runtime_leases SET created_at = now() - interval '30 minutes' WHERE job_id = $1`, job)
-	if c, _ := e.heartbeat(l.LeaseID); c != 200 {
-		t.Fatalf("heartbeat: %d", c)
+	e.exec(`UPDATE runtime_leases SET created_at = now() - interval '30 minutes', expires_at = now() - interval '1 second' WHERE job_id = $1`, job)
+	if c, l := e.claim(tok(2)); c != 200 || l.Attempt != 2 {
+		t.Fatalf("retry claim: %d %+v", c, l)
 	}
 	if left := time.Until(e.deadline(job)); left < 29*time.Minute || left > 31*time.Minute {
-		t.Errorf("deadline not from the first lease: %v left", left)
-	}
-	// Two hours ago: already past, so finish is refused.
-	e.exec(`UPDATE runtime_jobs SET deadline_at = NULL WHERE id = $1`, job)
-	e.exec(`UPDATE runtime_leases SET created_at = now() - interval '2 hours' WHERE job_id = $1`, job)
-	if rec := do(t, e.h, http.MethodPost, "/runtime/v1/complete", runtimeID, `{"lease_id":"`+l.LeaseID+`","code":"ok"}`); rec.Code != http.StatusGone {
-		t.Errorf("complete with a passed first-lease deadline: %d", rec.Code)
+		t.Errorf("retry got a fresh budget: %v left", left)
 	}
 }
 
@@ -167,5 +187,16 @@ func TestRealPostgresKillWinsOverDeadline(t *testing.T) {
 	}
 	if st != "killed" || code != nil {
 		t.Errorf("kill past deadline: %s %v", st, code)
+	}
+}
+
+func TestRealPostgresHeartbeatCapsAtFirstLeaseDeadline(t *testing.T) {
+	e := newJobEnv(t)
+	job := e.createJob(`{"kind":"review"}`)
+	_, l := e.claim(tok(1))
+	e.exec(`UPDATE runtime_jobs SET deadline_at = NULL WHERE id = $1`, job)
+	e.exec(`UPDATE runtime_leases SET created_at = now() - interval '1 hour' + interval '5 seconds' WHERE job_id = $1`, job)
+	if c, hb := e.heartbeatResp(l.LeaseID); c != 200 || hb.LeaseTTLSeconds > 5 {
+		t.Errorf("heartbeat past the first-lease deadline: %d %+v", c, hb)
 	}
 }

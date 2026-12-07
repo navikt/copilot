@@ -19,6 +19,15 @@ import (
 type DB struct {
 	*store.Store
 	pool *pgxpool.Pool
+	// maxRuntime is FLEET_RUNTIME_MAX_JOB_RUNTIME; zero means defaultMaxRuntime.
+	maxRuntime time.Duration
+}
+
+func (d *DB) maxRuntimeOrDefault() time.Duration {
+	if d.maxRuntime <= 0 {
+		return defaultMaxRuntime
+	}
+	return d.maxRuntime
 }
 
 // OpenDB connects to dsn, or to the libpq PG* variables Nais sets when dsn is empty.
