@@ -771,6 +771,38 @@ describe("POST /api/fleet", () => {
     expect((await post({ ...grant, serverName: "../x" })).status).toBe(400);
   });
 
+  const teamApprove = { action: "teamApprove", namespace: "team-a", name: "agent", generation: "3", contentHash: "h3" };
+
+  it("approves for the team with the generation and hash the page showed, never refetched", async () => {
+    const res = await post(teamApprove);
+    await expect(res.json()).resolves.toEqual({ href: "/fleet/agenter/team-a/agent" });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [url, init] = fetch.mock.calls[0];
+    expect(url).toBe("http://fc/apis/fleet.nav.no/v1alpha1/namespaces/team-a/agentprofiles/agent/approval");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body)).toEqual({ generation: 3, contentHash: "h3" });
+    expect((await post({ ...teamApprove, contentHash: "" })).status).toBe(400);
+    for (const generation of ["", "0", "-1", "1.5", "abc", undefined])
+      expect((await post({ ...teamApprove, generation })).status).toBe(400);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [404, "NotFound", "Bare medlemmer av team-a kan godkjenne agentprofilen. Be en på teamet godkjenne."],
+    [403, "SubmitterNotPerson", "Ingen person sendte inn versjon 3. Noen på team-a må sende den inn på nytt."],
+    [403, "SelfApproval", "Du sendte inn denne versjonen selv. En annen på team-a må godkjenne den."],
+    [409, "ContentHashMismatch", "Profilen er endret. Last inn siden på nytt og se over endringene."],
+    [409, "GenerationNotPending", "Profilen er endret. Last inn siden på nytt og se over endringene."],
+    [409, "AlreadyGranted", "Profilen er allerede godkjent av teamet."],
+    [410, "Expired", "Versjonen er utløpt. Noen på teamet må sende inn profilen på nytt."],
+    [422, "ContentBlocked", "Innholdet er sperret og kan ikke godkjennes. Send inn en endret profil."],
+  ])("maps team approval %i %s", async (code, reason, error) => {
+    fetch.mockResolvedValueOnce(status(code, reason, "x"));
+    const res = await post(teamApprove);
+    expect(res.status).toBe(code);
+    await expect(res.json()).resolves.toMatchObject({ error });
+  });
+
   it("maps a failed edit: stale resourceVersion is a conflict, a bad field is marked", async () => {
     const edit = { ...editForm, resourceVersion: "7" };
     fetch.mockResolvedValueOnce(Response.json(current));

@@ -122,3 +122,19 @@ export function failure(err: unknown, team: string, name: string, generation: nu
   }
   return fail("Vi får ikke kontakt med Fleet akkurat nå. Prøv igjen om litt.", 502);
 }
+
+/** Team approval of an agent profile (#3583): each refusal says what to do next. */
+export function teamApprovalFailure(err: unknown, team: string, name: string, generation: number) {
+  const fce = err instanceof FleetControlError ? err : null;
+  const status = fce?.status ?? 0;
+  const reason = fce?.reason ?? "";
+  if (status === 404)
+    return fail(`Bare medlemmer av ${team} kan godkjenne agentprofilen. Be en på teamet godkjenne.`, 404);
+  if (status === 403 && reason === "SelfApproval")
+    return fail(`Du sendte inn denne versjonen selv. En annen på ${team} må godkjenne den.`, 403);
+  if (status === 409 && reason === "AlreadyGranted") return fail("Profilen er allerede godkjent av teamet.", 409);
+  if (status === 409) return fail("Profilen er endret. Last inn siden på nytt og se over endringene.", 409);
+  if (status === 410) return fail("Versjonen er utløpt. Noen på teamet må sende inn profilen på nytt.", 410);
+  if (status === 422) return fail("Innholdet er sperret og kan ikke godkjennes. Send inn en endret profil.", 422);
+  return failure(err, team, name, generation, "agentprofilen");
+}

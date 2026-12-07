@@ -53,6 +53,7 @@ type profileGen struct {
 	Blocked               bool
 	GrantHashes           map[string]string
 	grants                map[string]grantRow
+	team                  *grantRow
 }
 
 type grantRow struct {
@@ -107,7 +108,21 @@ func loadProfileGen(ctx context.Context, q store.Querier, ns, name string, gen i
 		g.grants[key] = gr
 		return struct{}{}, scanErr
 	})
-	return g, err
+	if err != nil {
+		return g, err
+	}
+	var team grantRow
+	err = q.QueryRow(ctx, `SELECT approved_by, (SELECT n.name FROM person_names n WHERE n.ident = approved_by), approved_at FROM agent_profile_team_approvals
+		WHERE namespace = $1 AND name = $2 AND generation = $3`, ns, name, gen).Scan(&team.By, &team.Display, &team.At)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return g, nil
+	case err != nil:
+		return g, err
+	}
+	team.Kind = "User"
+	g.team = &team
+	return g, nil
 }
 
 // grantStatus is the live state of each grant in g.
@@ -245,6 +260,10 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 			return obj, err
 		}
 		st.Grants = grants
+		if t := shown.team; t != nil {
+			at := t.At.UTC()
+			st.TeamApprovedBy, st.TeamApprovedAt = &Actor{Kind: t.Kind, Name: t.By, DisplayName: deref(t.Display)}, &at
+		}
 	}
 	ev, err := lastEvents(ctx, d.pool, "AgentProfile", row.NS, row.Name, nil)
 	if err != nil {
@@ -265,6 +284,9 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 	pendReason := "NothingPending"
 	if pend != nil {
 		pendReason = "AwaitingGrant"
+		if pend.team == nil && !slices.ContainsFunc(st.Grants, func(g GrantStatus) bool { return !g.Granted }) {
+			pendReason = "AwaitingTeamApproval"
+		}
 	}
 	revReason := "NotRevoked"
 	if row.Revoked {

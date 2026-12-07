@@ -216,6 +216,8 @@ func (e *jobEnv) replaceGen1() {
 		SELECT namespace, name, 2, server, content_hash, granted_by, now()
 		FROM agent_profile_grants WHERE generation = 1`)
 	e.exec(`UPDATE agent_profile_generations SET revoked_at = now() WHERE generation = 1`)
+	e.exec(`INSERT INTO agent_profile_team_approvals (namespace, name, generation, content_hash, approved_by, approved_by_oid)
+		SELECT namespace, name, 2, spec_hash, 'T000000', gen_random_uuid() FROM agent_profile_generations WHERE generation = 2`)
 	e.exec(`UPDATE agent_profile_resources SET published_generation = 2`)
 }
 
