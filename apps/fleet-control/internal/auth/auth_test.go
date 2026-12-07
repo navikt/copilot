@@ -481,7 +481,7 @@ func TestRequirePutsCallerInContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	var seen string
-	h := a.Require(func(w http.ResponseWriter, r *http.Request) { seen = CallerFrom(r.Context()) }, CallerGateway, CallerRuntimeGateway)
+	h := a.Require(func(_ http.ResponseWriter, r *http.Request) { seen = CallerFrom(r.Context()) }, CallerGateway, CallerRuntimeGateway)
 	for token, want := range map[string]string{gatewayID: CallerGateway, rtID: CallerRuntimeGateway} {
 		seen = ""
 		r := httptest.NewRequest(http.MethodGet, "/", nil)
