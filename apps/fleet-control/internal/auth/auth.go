@@ -404,6 +404,8 @@ func ResolveAppClientID(cluster, namespace, app string) (string, error) {
 	switch {
 	case err != nil:
 		return "", err
+	case id == "" && strings.Contains(os.Getenv("AZURE_APP_PRE_AUTHORIZED_APPS"), `"`+name+`"`):
+		return "", errors.New("AZURE_APP_PRE_AUTHORIZED_APPS: " + name + " has no client id")
 	case id == "":
 		return "", ErrNotPreAuthorized
 	case !uuidRe.MatchString(id):

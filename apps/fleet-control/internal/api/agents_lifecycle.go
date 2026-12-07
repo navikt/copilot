@@ -219,7 +219,9 @@ func (d *DB) grantProfile(ctx context.Context, c caller, ns, name string, gen in
 		case *g.SubOid == c.Oid || g.SubName == c.Ident:
 			return stErr(http.StatusForbidden, ReasonSelfApproval, "the submitter cannot grant access to their own profile")
 		}
-		hashes, err := canon.Hashes(g.Spec)
+		content := g.Spec
+		content.Identity.EntraClientID = ""
+		hashes, err := canon.Hashes(content)
 		if err != nil {
 			return err
 		}

@@ -19,6 +19,7 @@ func TestResolveAppClientID(t *testing.T) {
 		{"no entry", `[{"name":"dev-gcp:team-a:other","clientId":"` + id + `"}]`, "", true, true},
 		{"other namespace", `[{"name":"dev-gcp:team-b:app","clientId":"` + id + `"}]`, "", true, true},
 		{"two ids", `[{"name":"dev-gcp:team-a:app","clientId":"` + id + `"},{"name":"dev-gcp:team-a:app","clientId":"66666666-6666-4666-8666-666666666666"}]`, "", true, false},
+		{"blank id", `[{"name":"dev-gcp:team-a:app","clientId":" "}]`, "", true, false},
 		{"not a uuid", `[{"name":"dev-gcp:team-a:app","clientId":"ABC"}]`, "", true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

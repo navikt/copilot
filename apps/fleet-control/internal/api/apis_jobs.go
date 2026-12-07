@@ -208,10 +208,11 @@ func hasReason(err error, reason string) bool {
 	return ok && st.reason == reason
 }
 
-// appProfileByLookup finds the profile in ns whose app resolves to clientID,
-// for a delegated app whose profile no order has verified yet.
+// appProfileByLookup finds the one profile in ns whose app resolves to
+// clientID, for a delegated app whose id no order has published yet, or
+// whose id changed. Two matches are ambiguous and refused.
 func (s *server) appProfileByLookup(ctx context.Context, db *DB, clientID, ns string) (*boundProfile, error) {
-	rows, err := db.pool.Query(ctx, orderableProfileSQL+`r.namespace = $1 AND r.published_client_id IS NULL ORDER BY r.name`, ns)
+	rows, err := db.pool.Query(ctx, orderableProfileSQL+`r.namespace = $1 ORDER BY r.name`, ns)
 	if err != nil {
 		return nil, err
 	}
@@ -219,6 +220,7 @@ func (s *server) appProfileByLookup(ctx context.Context, db *DB, clientID, ns st
 	if err != nil {
 		return nil, err
 	}
+	var match *boundProfile
 	for _, p := range profiles {
 		id, err := s.appClientID(p.identity.Cluster, p.Namespace, p.identity.App)
 		if hasReason(err, ReasonAppNotPreAuthorized) {
@@ -227,9 +229,16 @@ func (s *server) appProfileByLookup(ctx context.Context, db *DB, clientID, ns st
 		if err != nil {
 			return nil, err
 		}
-		if id == clientID {
-			return p, nil
+		if id != clientID {
+			continue
 		}
+		if match != nil {
+			return nil, conflict("spec.identity.app", ReasonClientIDInUse, "the app is the identity of more than one profile in %s", ns)
+		}
+		match = p
+	}
+	if match != nil {
+		return match, nil
 	}
 	return nil, stErr(http.StatusUnauthorized, ReasonUnknownClient, "the token's client is not a published agent profile")
 }
@@ -251,7 +260,7 @@ func bindIdentity(ctx context.Context, tx pgx.Tx, p *boundProfile, clientID stri
 		return err
 	}
 	_, err := tx.Exec(ctx, `UPDATE agent_profile_resources SET published_client_id = $4::uuid
-		WHERE namespace = $1 AND name = $2 AND published_generation = $3 AND published_client_id IS DISTINCT FROM $4::uuid`, p.Namespace, p.Name, p.Generation, clientID)
+		WHERE namespace = $1 AND name = $2 AND published_generation = $3 AND NOT revoked AND published_client_id IS DISTINCT FROM $4::uuid`, p.Namespace, p.Name, p.Generation, clientID)
 	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" {
 		return conflict("spec.identity.app", ReasonClientIDInUse, "the app's client id is in another live profile")
 	}
@@ -517,6 +526,11 @@ func (s *server) createJobV1(w http.ResponseWriter, r *http.Request, c caller, d
 		}
 		if switched {
 			return stErr(http.StatusServiceUnavailable, ReasonKillSwitchOn, "the kill switch is on for %s", ns)
+		}
+		// Lifecycle writers lock the resource first; so does the order, so a
+		// revocation either commits before the check below or waits for the job.
+		if _, lockErr := tx.Exec(ctx, `SELECT 1 FROM agent_profile_resources WHERE namespace = $1 AND name = $2 FOR UPDATE`, p.Namespace, p.Name); lockErr != nil {
+			return lockErr
 		}
 		var live bool
 		if liveErr := tx.QueryRow(ctx, `SELECT EXISTS (`+orderableProfileSQL+profileGrantsLiveSQL+` AND r.namespace = $1 AND r.name = $2 AND g.generation = $3)`, p.Namespace, p.Name, p.Generation).Scan(&live); liveErr != nil {
