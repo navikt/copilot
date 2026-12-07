@@ -86,7 +86,7 @@
    /usr/libexec/java_home -V 2>&1; ls ~/.local/share/mise/installs/java/ 2>/dev/null || true
    Approval check
      └ ✗ Denied, no one to approve shell path (/usr/libexec/java_home,
-       /Users/hans/.gemini/antigravity-cli/bra.../home/.local/share/mise/installs/java/)
+       $HOME/.gemini/antigravity-cli/bra...$HOME/.local/share/mise/installs/java/)
    Permission denied because no interactive user response was available. Retry in an interactive 
    session so the user can approve it, or try an alternative that does not require this permission.
 
