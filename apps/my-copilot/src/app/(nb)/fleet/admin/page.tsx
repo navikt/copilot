@@ -115,11 +115,11 @@ export default async function AdminPage() {
       </VStack>
       <VStack gap="space-8">
         <Heading level="2" size="medium">
-          Runtime-arbeidere
+          Runtime-tilgang
         </Heading>
         <BodyLong>
-          <LinkText href="/fleet/arbeidere">
-            Bestem hvilke runtime-arbeidere som kan hente jobbene til hvilke team
+          <LinkText href="/fleet/runtime">
+            Bestem hvilke runtime-arbeidere som kan hente agentjobbene til hvilke team
           </LinkText>
         </BodyLong>
       </VStack>

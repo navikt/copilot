@@ -212,7 +212,7 @@ async function runtimeBinding(b: Body) {
   } catch (err) {
     return bindingFailure(err);
   }
-  return NextResponse.json({ href: "/fleet/arbeidere" });
+  return NextResponse.json({ href: "/fleet/runtime" });
 }
 
 export async function POST(request: Request) {

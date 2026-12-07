@@ -34,9 +34,9 @@ describe("runtime bindings", () => {
 
   it("revokes only after the confirmation", async () => {
     render(<RuntimeBindings items={[proposed()]} me="B222222" />);
-    fireEvent.click(screen.getByRole("button", { name: "Opphev…" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fjern tilgang…" }));
     expect(fetch).not.toHaveBeenCalled();
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Opphev" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Fjern tilgang" }));
     await waitFor(() => expect(fetch).toHaveBeenCalled());
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ action: "bindingRevoke", clientID: "abc-1" });
   });
@@ -64,7 +64,7 @@ describe("runtime bindings", () => {
   it("asks before revoking, and has no revoke for a revoked binding", () => {
     const revoked = { ...proposed(), status: { ...proposed().status, phase: "revoked" } };
     render(<RuntimeBindings items={[revoked]} me="B222222" />);
-    expect(screen.queryByRole("button", { name: "Opphev…" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Fjern tilgang…" })).toBeNull();
   });
 
   it("explains a bad client id and team in Norwegian", async () => {

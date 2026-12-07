@@ -6,8 +6,8 @@ import { FleetFrame, fleetRobots } from "../frame";
 import { FleetProblemAlert, KortFortalt } from "../fleet-ui";
 import { RuntimeBindings } from "./bindings";
 
-const TITLE = "Runtime-arbeidere";
-const DESCRIPTION = "Hvilke runtime-arbeidere som kan hente jobbene til hvilke team. Bare for operatørgruppen.";
+const TITLE = "Runtime-tilgang";
+const DESCRIPTION = "Hvilke runtime-arbeidere som kan hente agentjobbene til hvilke team. Bare for operatørgruppen.";
 
 export const metadata: Metadata = { title: `${TITLE} – Fleet`, robots: fleetRobots };
 
@@ -35,7 +35,7 @@ export default async function RuntimeBindingPage() {
     <FleetFrame title={TITLE} description={DESCRIPTION}>
       <KortFortalt>
         <BodyLong>
-          En arbeider får bare jobber fra team som en godkjent tilgang nevner. Klient-ID-en må også stå i
+          En arbeider får bare agentjobber fra team som en godkjent tilgang nevner. Klient-ID-en må også stå i
           FLEET_RUNTIME_CLIENT_IDS.
         </BodyLong>
         <BodyLong>

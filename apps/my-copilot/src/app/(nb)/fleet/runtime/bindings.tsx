@@ -9,7 +9,7 @@ import { date, type TagVariant } from "../fleet-status";
 const PHASE: Record<string, { label: string; variant: TagVariant }> = {
   proposed: { label: "Venter på godkjenning", variant: "warning" },
   approved: { label: "Aktiv", variant: "success" },
-  revoked: { label: "Opphevet", variant: "neutral" },
+  revoked: { label: "Tilgang fjernet", variant: "neutral" },
 };
 
 const phase = (p: string) => PHASE[p] ?? { label: p, variant: "neutral" as TagVariant };
@@ -33,7 +33,7 @@ function Approve({ b }: { b: RuntimeBinding }) {
     <ConfirmForm
       onSubmit={post.onSubmit}
       heading="Godkjenne tilgangen?"
-      question={`Arbeideren ${b.spec.clientID} kan da hente jobbene til ${b.spec.teams.join(", ")}.`}
+      question={`Arbeideren ${b.spec.clientID} kan da hente agentjobbene til ${b.spec.teams.join(", ")}.`}
       confirm="Godkjenn"
       variant="secondary"
       busy={post.busy}
@@ -50,10 +50,10 @@ function Revoke({ b }: { b: RuntimeBinding }) {
   return (
     <ConfirmForm
       onSubmit={post.onSubmit}
-      heading="Oppheve tilgangen?"
-      question="Arbeideren får ikke nye jobber fra disse teamene. Vil du gi tilgang igjen, må du foreslå den på nytt."
-      confirm="Opphev…"
-      confirmModal="Opphev"
+      heading="Fjerne tilgangen?"
+      question="Arbeideren får ikke nye agentjobber fra disse teamene. Vil du gi tilgang igjen, må du foreslå den på nytt."
+      confirm="Fjern tilgang…"
+      confirmModal="Fjern tilgang"
       busy={post.busy}
     >
       <input type="hidden" name="clientID" value={b.metadata.name} />
@@ -82,7 +82,7 @@ function Binding({ b, me }: { b: RuntimeBinding; me?: string }) {
         </BodyShort>
         {s.decidedBy && (
           <BodyShort size="small">
-            {s.phase === "revoked" ? "Opphevet" : "Godkjent"} av {actorName(s.decidedBy)}
+            {s.phase === "revoked" ? "Tilgang fjernet" : "Godkjent"} av {actorName(s.decidedBy)}
             {s.decidedAt && ` ${date(s.decidedAt)}`}
           </BodyShort>
         )}
@@ -131,7 +131,7 @@ function Propose() {
             />
             <TextField
               label="Team"
-              description="Nais-teamene arbeideren kan hente jobber fra, skilt med komma."
+              description="Nais-teamene arbeideren kan hente agentjobber fra, skilt med komma."
               name="teams"
               form={formId}
               autoComplete="off"

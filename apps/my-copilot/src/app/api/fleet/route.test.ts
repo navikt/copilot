@@ -61,7 +61,7 @@ describe("POST /api/fleet", () => {
 
   it("approves a runtime binding with the generation from the form, without refetching", async () => {
     const res = await post({ action: "bindingApprove", clientID: "abc-1", generation: "3" });
-    await expect(res.json()).resolves.toEqual({ href: "/fleet/arbeidere" });
+    await expect(res.json()).resolves.toEqual({ href: "/fleet/runtime" });
     expect(fetch).toHaveBeenCalledTimes(1);
     const [url, init] = fetch.mock.calls[0];
     expect(url).toBe("http://fc/apis/fleet.nav.no/v1alpha1/runtimebindings/abc-1/approval");
@@ -101,7 +101,7 @@ describe("POST /api/fleet", () => {
     [403, "NotOperatorTeam", /Bare operatørgruppen/],
     [403, "ApproverNoOid", /objekt-ID/],
     [409, "GenerationNotPending", /Last inn siden på nytt og se over/],
-    [409, "GenerationRevoked", /allerede opphevet/],
+    [409, "GenerationRevoked", /allerede fjernet/],
     [409, "AlreadyExists", /før du foreslår en endring/],
     [409, "ClientIDInUse", /har allerede en tilgang/],
     [422, "UnknownClient", /FLEET_RUNTIME_CLIENT_IDS/],

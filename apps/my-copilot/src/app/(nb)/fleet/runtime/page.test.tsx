@@ -14,7 +14,7 @@ vi.mock("../frame", () => ({ FleetFrame: () => null, fleetRobots: {} }));
 
 import Page from "./page";
 
-describe("/fleet/arbeidere", () => {
+describe("/fleet/runtime", () => {
   it("is 404 for anyone outside the operator group", async () => {
     await expect(Page()).rejects.toThrow("NEXT_NOT_FOUND");
   });
