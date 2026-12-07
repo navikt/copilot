@@ -27,7 +27,8 @@ import (
 // GET /apis/fleet.nav.no/v1alpha1/whoami.
 //
 // The /runtime routes exist only when ra is set (FLEET_RUNTIME_CLIENT_IDS),
-// and need an Entra app token from an allowlisted fleet-runtime client.
+// and need an Entra app token from an allowlisted fleet-runtime client with an
+// approved RuntimeBinding.
 // The internal lease lookup needs the Entra app token of the gateway or, in dev,
 // the runtime gateway (#3369), and is only mounted with FLEET_LEASE_LOOKUP=on.
 func (s *server) routes(a *auth.Authz, adminClientID string, teams auth.TeamDirectory, ra *runtimeAuth) http.Handler {
@@ -48,6 +49,11 @@ func (s *server) routes(a *auth.Authz, adminClientID string, teams auth.TeamDire
 	s.apisRoutes(mux, a, adminClientID, teams)
 	if adminClientID != "" && s.operatorGroup != "" {
 		s.operatorRoutes(g)
+		var manifest map[string][]string
+		if ra != nil {
+			manifest = ra.allow
+		}
+		s.bindingRoutes(g, manifest)
 	}
 
 	if ra != nil {

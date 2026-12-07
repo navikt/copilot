@@ -27,7 +27,7 @@ func tableRoutes(t *testing.T) http.Handler {
 
 func tablePath(pattern string) (method, path string) {
 	method, path, _ = strings.Cut(pattern, " ")
-	return method, strings.ReplaceAll(path, "{namespace}", "team-a")
+	return method, strings.NewReplacer("{namespace}", "team-a", "{name}", "x").Replace(path)
 }
 
 // Each row admits exactly its callers: the others get 401 (wrong token kind) or 403 (an app the row does not list).
@@ -57,6 +57,11 @@ func TestRouteTableMatrix(t *testing.T) {
 		"POST /apis/fleet.nav.no/v1alpha1/killswitches/global/release":                      {callerOperatorGroup},
 		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/killswitches/team/engage":  {callerOperatorGroup},
 		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/killswitches/team/release": {callerOperatorGroup},
+		"GET /apis/fleet.nav.no/v1alpha1/runtimebindings":                                   {callerOperatorGroup},
+		"POST /apis/fleet.nav.no/v1alpha1/runtimebindings":                                  {callerOperatorGroup},
+		"GET /apis/fleet.nav.no/v1alpha1/runtimebindings/{name}":                            {callerOperatorGroup},
+		"POST /apis/fleet.nav.no/v1alpha1/runtimebindings/{name}/approval":                  {callerOperatorGroup},
+		"POST /apis/fleet.nav.no/v1alpha1/runtimebindings/{name}/revocation":                {callerOperatorGroup},
 	}
 	if len(want) != len(routeTable) {
 		t.Errorf("routeTable has %d routes, want %d", len(routeTable), len(want))

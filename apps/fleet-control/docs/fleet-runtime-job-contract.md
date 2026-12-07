@@ -2,7 +2,7 @@
 
 Workers pull jobs over HTTP, renew their lease by heartbeat, and report a result while they still hold the lease. Fleet-control sends `cancel` and `kill` in heartbeat responses. If the connection breaks, the worker stops the running attempt when its local lease deadline passes and fleet-control expires the lease independently.
 
-The worker calls `POST /runtime/v1/{claim,heartbeat,complete,fail}` with an Entra app bearer token (`idtyp=app`). The token's `azp` must appear in `FLEET_RUNTIME_CLIENT_IDS`, which also lists the teams the worker serves. An unset allowlist leaves these routes unmounted. The worker has no inbound job endpoint.
+The worker calls `POST /runtime/v1/{claim,heartbeat,complete,fail}` with an Entra app bearer token (`idtyp=app`). The token's `azp` must appear in `FLEET_RUNTIME_CLIENT_IDS`, and the client needs an approved `RuntimeBinding` naming the teams it serves; without one every call is 403. An unset allowlist leaves these routes unmounted. The worker has no inbound job endpoint.
 
 ## Claim
 

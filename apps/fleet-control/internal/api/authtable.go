@@ -22,7 +22,7 @@ const (
 	callerGateway        callerType = auth.CallerGateway
 	callerRegistry       callerType = auth.CallerRegistry
 	callerRuntimeGateway callerType = auth.CallerRuntimeGateway
-	// callerRuntimeWorker is a client in FLEET_RUNTIME_CLIENT_IDS.
+	// callerRuntimeWorker is a client in FLEET_RUNTIME_CLIENT_IDS; the runtime route also needs its RuntimeBinding.
 	callerRuntimeWorker callerType = "fleet-runtime"
 	// callerOperator is a person; the handler still checks the namespace (team membership).
 	callerOperator callerType = "person-obo"
@@ -47,6 +47,11 @@ var routeTable = map[string][]callerType{
 	"POST " + apisPrefix + "/killswitches/global/release":                      {callerOperatorGroup},
 	"POST " + apisPrefix + "/namespaces/{namespace}/killswitches/team/engage":  {callerOperatorGroup},
 	"POST " + apisPrefix + "/namespaces/{namespace}/killswitches/team/release": {callerOperatorGroup},
+	"GET " + apisPrefix + "/runtimebindings":                                   {callerOperatorGroup},
+	"POST " + apisPrefix + "/runtimebindings":                                  {callerOperatorGroup},
+	"GET " + apisPrefix + "/runtimebindings/{name}":                            {callerOperatorGroup},
+	"POST " + apisPrefix + "/runtimebindings/{name}/approval":                  {callerOperatorGroup},
+	"POST " + apisPrefix + "/runtimebindings/{name}/revocation":                {callerOperatorGroup},
 }
 
 // tableCaller is the identity the table admitted.

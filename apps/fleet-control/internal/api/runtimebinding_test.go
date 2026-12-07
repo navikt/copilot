@@ -1,0 +1,134 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"testing"
+	"time"
+)
+
+const bindingsPath = apisPrefix + "/runtimebindings"
+
+func opTok(ident string) string { return groupTok(adminID, ident, operatorGroupID) }
+
+// newBindingEnv is newOperatorEnv with no binding for runtimeID: only the manifest admits it.
+func newBindingEnv(t *testing.T) *jobEnv {
+	t.Helper()
+	e := newOperatorEnv(t)
+	e.exec(`DELETE FROM runtime_bindings WHERE client_id = $1`, runtimeID)
+	return e
+}
+
+func (e *jobEnv) propose(ident, name, client, teams string) (int, runtimeBinding) {
+	e.t.Helper()
+	rec := do(e.t, e.h, http.MethodPost, bindingsPath, opTok(ident), `{"metadata":{"name":"`+name+`"},"spec":{"clientID":"`+client+`","teams":`+teams+`}}`)
+	var b runtimeBinding
+	_ = json.Unmarshal(rec.Body.Bytes(), &b)
+	return rec.Code, b
+}
+
+func (e *jobEnv) decide(ident, name, verb, body string) int {
+	e.t.Helper()
+	return do(e.t, e.h, http.MethodPost, bindingsPath+"/"+name+"/"+verb, opTok(ident), body).Code
+}
+
+// The issue's done criterion: a worker in the manifest without a binding gets 403.
+func TestRealPostgresClaimWithoutBindingIs403(t *testing.T) {
+	e := newBindingEnv(t)
+	e.createJob(`{"kind":"review"}`)
+	if code, _ := e.claim(tok(1)); code != http.StatusForbidden {
+		t.Fatalf("claim without binding: %d, want 403", code)
+	}
+	// The route check and Claim's own check are separate guards: Claim refuses on its own.
+	_, err := e.db.Claim(context.Background(), runtimeID, tok(2), time.Minute)
+	if ae, ok := errors.AsType[*apiError](err); !ok || ae.code != http.StatusForbidden {
+		t.Fatalf("db.Claim without binding: %v, want 403", err)
+	}
+}
+
+func TestRealPostgresBindingFourEyes(t *testing.T) {
+	e := newBindingEnv(t)
+	id := e.createJob(`{"kind":"review"}`)
+	if code, _ := e.propose("C111111", "rt", otherRuntimeID, `["team-a"]`); code != http.StatusUnprocessableEntity {
+		t.Fatalf("client outside the manifest: %d, want 422", code)
+	}
+	code, b := e.propose("C111111", "rt", runtimeID, `["team-a","team-a"]`)
+	if code != http.StatusCreated || b.Status.Phase != "proposed" || len(b.Spec.Teams) != 1 {
+		t.Fatalf("propose: %d %+v", code, b)
+	}
+	if c, _ := e.claim(tok(1)); c != http.StatusForbidden {
+		t.Fatalf("claim on a proposal: %d, want 403", c)
+	}
+	if c := e.decide("C111111", "rt", "approval", `{"generation":1}`); c != http.StatusForbidden {
+		t.Fatalf("self-approval: %d, want 403", c)
+	}
+	if c := e.decide("C111111", "rt", "revocation", `{}`); c != http.StatusForbidden {
+		t.Fatalf("self-revocation: %d, want 403", c)
+	}
+	if c := e.decide("D222222", "rt", "approval", `{"generation":2}`); c != http.StatusConflict {
+		t.Fatalf("approval of another generation: %d, want 409", c)
+	}
+	if c, _ := e.propose("D222222", "rt", runtimeID, `["team-a"]`); c != http.StatusConflict {
+		t.Fatalf("propose over a live binding: %d, want 409", c)
+	}
+	if c := e.decide("D222222", "rt", "approval", `{"generation":1}`); c != http.StatusOK {
+		t.Fatalf("approval: %d", c)
+	}
+	code, l := e.claim(tok(1))
+	if code != http.StatusOK || l.JobID != id {
+		t.Fatalf("claim after approval: %d", code)
+	}
+	if c := e.decide("D222222", "rt", "revocation", `{}`); c != http.StatusOK {
+		t.Fatalf("revocation: %d", c)
+	}
+	// The route refuses every runtime call once the binding is gone, not only claims.
+	if code, _ := e.heartbeat(l.LeaseID); code != http.StatusForbidden {
+		t.Fatalf("heartbeat after revocation: %d, want 403", code)
+	}
+	if code, _ := e.claim(tok(2)); code != http.StatusForbidden {
+		t.Fatalf("claim after revocation: %d, want 403", code)
+	}
+	if n := e.count(`SELECT count(*) FROM audit_events WHERE action LIKE 'runtime_binding_%' AND actor_oid IS NOT NULL`); n != 3 {
+		t.Fatalf("audit rows: %d, want 3", n)
+	}
+	// A revoked binding may be proposed again; the generation moves on.
+	if code, b := e.propose("C111111", "rt", runtimeID, `["team-a"]`); code != http.StatusCreated || b.Metadata.Generation != 2 {
+		t.Fatalf("propose again: %d %+v", code, b)
+	}
+}
+
+// Seeding fills only clients with no row at all: a revocation stays revoked across restarts.
+func TestRealPostgresSeedKeepsRevocation(t *testing.T) {
+	e := newOperatorEnv(t)
+	ctx := context.Background()
+	if c := e.decide("C111111", runtimeID, "revocation", `{}`); c != http.StatusOK {
+		t.Fatalf("revoke seeded binding: %d", c)
+	}
+	if err := e.db.SeedRuntimeBindings(ctx, map[string][]string{runtimeID: {"team-a"}}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := e.db.RuntimeBound(ctx, runtimeID); err != nil || ok {
+		t.Fatalf("seed undid a revocation: %v %v", ok, err)
+	}
+	if n := e.count(`SELECT count(*) FROM audit_events WHERE action = 'runtime_binding_seeded'`); n != 2 {
+		t.Fatalf("seed audit rows: %d, want 2 (one per env client)", n)
+	}
+}
+
+// The security_incident criterion reads bindings: a team outside the binding signals,
+// and a row written before a revocation does not.
+func TestRealPostgresNodstoppReadsBindings(t *testing.T) {
+	e := newOperatorEnv(t)
+	e.exec(`INSERT INTO audit_events (actor, actor_kind, action, namespace, name, at) VALUES ($1, 'Application', 'job_claimed', 'team-a', '1', now() - interval '1 minute')`, runtimeID)
+	e.exec(`UPDATE runtime_bindings SET state = 'revoked', decided_at = now() WHERE client_id = $1`, runtimeID)
+	e.exec(`INSERT INTO audit_events (actor, actor_kind, action, namespace, name, at) VALUES ($1, 'Application', 'job_claimed', 'team-c', '2', now())`, secondRuntimeID)
+	hits, err := runtimeOutsideTeams{db: e.db}.Check(context.Background(), time.Now().Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 1 || hits[0].Team != "team-c" {
+		t.Fatalf("hits %+v, want only team-c", hits)
+	}
+}

@@ -115,6 +115,11 @@ func (a *API) Connect(ctx context.Context) {
 	}
 	if a.ra != nil {
 		db.maxRuntime = a.ra.maxRuntime
+		// Bindings from the env list, and the binding requirement, ship in the same rollout (#3603).
+		// On failure the workers get 403 until the next start: fail closed, but loud.
+		if err := db.SeedRuntimeBindings(ctx, a.ra.allow); err != nil {
+			slog.Error("seeding runtime bindings from FLEET_RUNTIME_CLIENT_IDS failed; workers without a binding get 403", "error", err)
+		}
 	}
 	a.srv.store.Store(&storeBox{db})
 	go legacyProfileLoop(ctx, db, a.srv.cluster, 5*time.Minute)

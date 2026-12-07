@@ -256,7 +256,8 @@ func nodstoppFromEnv() (bool, error) {
 }
 
 // nodstoppDetector builds the detector with the criteria that have signals
-// today. Grace and overlap cover two missed sweeps plus slack.
+// today. Grace and overlap cover two missed sweeps plus slack. allow (the env
+// list) only bounds the team labels; the criterion reads RuntimeBinding.
 func nodstoppDetector(db *DB, allow map[string][]string, sweep time.Duration) *detector {
 	for _, c := range []string{"timeout", "permission", "other"} {
 		nodstoppReadErrors.WithLabelValues(c) // start at 0, so the first failure shows in increase()
@@ -270,7 +271,7 @@ func nodstoppDetector(db *DB, allow map[string][]string, sweep time.Duration) *d
 	}
 	return &detector{db: db, teams: teams, overlap: slack, criteria: []Criterion{
 		leaseNotExpiring{db: db, grace: slack},
-		runtimeOutsideTeams{db: db, allow: allow},
+		runtimeOutsideTeams{db: db},
 	}}
 }
 
@@ -306,14 +307,13 @@ func (c leaseNotExpiring) Check(ctx context.Context, since time.Time) ([]Hit, er
 var runtimeActions = []string{"job_claimed", "job_succeeded", "job_failed", "job_killed", "job_cancelled", "kill_delivered", "cancel_delivered"}
 
 // runtimeOutsideTeams is the security-incident criterion: audit rows since
-// the checkpoint in which a runtime acted on a job of a team it does not
-// serve. Claim enforces the team list, so such a row means the guard failed
-// or was bypassed. Known limit: the team list is this replica's current
-// FLEET_RUNTIME_CLIENT_IDS, not the one in force when the row was written, so
-// a rollout that changes it can signal.
+// the checkpoint in which a runtime acted on a job of a team its RuntimeBinding
+// does not name (#3603). Claim enforces the binding, so such a row means the
+// guard failed or was bypassed. A row written before its binding was revoked
+// still counts as served; a binding proposed again after a revocation is read
+// as it is now, so a narrowed team list can signal on older rows.
 type runtimeOutsideTeams struct {
-	db    *DB
-	allow map[string][]string
+	db *DB
 }
 
 func (runtimeOutsideTeams) Name() string { return "security_incident" }
@@ -322,22 +322,18 @@ func (c runtimeOutsideTeams) Check(ctx context.Context, since time.Time) ([]Hit,
 	// shortcut: at is the writing transaction's start, so a row committed more
 	// than the overlap after it starts is missed; runtime transactions are short.
 	// Move to a commit-ordered cursor if they grow long.
-	rows, err := c.db.pool.Query(ctx, `SELECT id, actor, COALESCE(namespace, '') FROM audit_events
-		WHERE actor_kind = 'Application' AND action = ANY($1) AND at > $2`, runtimeActions, since)
+	rows, err := c.db.pool.Query(ctx, `SELECT e.id, COALESCE(e.namespace, '') FROM audit_events e
+		WHERE e.actor_kind = 'Application' AND e.action = ANY($1) AND e.at > $2
+		  AND NOT EXISTS (SELECT 1 FROM runtime_bindings b WHERE b.client_id = e.actor AND e.namespace = ANY(b.teams)
+		                  AND (b.state = 'approved' OR (b.state = 'revoked' AND e.at <= b.decided_at)))`, runtimeActions, since)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var hits []Hit
-	for rows.Next() {
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Hit, error) {
 		var id int64
-		var actor, team string
-		if err := rows.Scan(&id, &actor, &team); err != nil {
-			return nil, err
-		}
-		if !slices.Contains(c.allow[actor], team) {
-			hits = append(hits, Hit{Team: team, Ref: strconv.FormatInt(id, 10)})
-		}
-	}
-	return hits, rows.Err()
+		var h Hit
+		err := r.Scan(&id, &h.Team)
+		h.Ref = strconv.FormatInt(id, 10)
+		return h, err
+	})
 }

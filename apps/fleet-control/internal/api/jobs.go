@@ -158,7 +158,7 @@ var (
 type jobStore interface {
 	SetJobCommand(ctx context.Context, by caller, team string, id int64, cmd, reason string) error
 	SetKillSwitch(ctx context.Context, by caller, scope string, on bool, reason string, byOperator bool) error
-	Claim(ctx context.Context, runtime string, teams []string, token string, ttl time.Duration) (*Lease, error)
+	Claim(ctx context.Context, runtime, token string, ttl time.Duration) (*Lease, error)
 	ActiveLease(ctx context.Context, clientID string, jobID int64) (*ActiveLease, error)
 	Heartbeat(ctx context.Context, runtime, leaseID string, ttl time.Duration) (HeartbeatResponse, error)
 	Finish(ctx context.Context, runtime, leaseID string, ok bool, code, message string) error
@@ -455,10 +455,11 @@ func jobLive(ctx context.Context, tx pgx.Tx, id int64) (bool, error) {
 // errNoJob means nothing was claimable.
 var errNoJob = errors.New("no job")
 
-// Claim leases the oldest claimable job of teams to runtime. A repeated token returns
+// Claim leases the oldest claimable job of the teams runtime's approved
+// RuntimeBinding names (#3603); without one it is 403. A repeated token returns
 // the lease it got first; concurrent claims never share a job (SKIP LOCKED).
 // The job's deadline is set at its first claim (now + max runtime) and kept across retries; no lease outlives it.
-func (d *DB) Claim(ctx context.Context, runtime string, teams []string, token string, ttl time.Duration) (*Lease, error) {
+func (d *DB) Claim(ctx context.Context, runtime, token string, ttl time.Duration) (*Lease, error) {
 	if l, err := d.leaseByToken(ctx, runtime, token); err == nil || !errors.Is(err, pgx.ErrNoRows) {
 		return l, err
 	}
@@ -491,7 +492,17 @@ func (d *DB) Claim(ctx context.Context, runtime string, teams []string, token st
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(`+killSwitchLock+`)`); err != nil {
 			return err
 		}
-		err := tx.QueryRow(ctx, `SELECT id, team, attempts + 1 FROM runtime_jobs j
+		// Read in this transaction and share-locked, so an approval or revocation
+		// (FOR UPDATE) is either seen whole or waits for the claim to commit.
+		var teams []string
+		err := tx.QueryRow(ctx, `SELECT teams FROM runtime_bindings WHERE client_id = $1 AND state = 'approved' FOR SHARE`, runtime).Scan(&teams)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return refuse(http.StatusForbidden, ReasonNoRuntimeBinding, "no approved RuntimeBinding for this client")
+		}
+		if err != nil {
+			return err
+		}
+		err = tx.QueryRow(ctx, `SELECT id, team, attempts + 1 FROM runtime_jobs j
 			WHERE state = 'queued' AND team = ANY($1)
 			  AND NOT EXISTS (SELECT 1 FROM runtime_kill_switches k WHERE k.scope IN ('global', 'team:' || j.team))
 			  AND COALESCE(`+d.deadline("j")+` > clock_timestamp(), true)
@@ -712,7 +723,7 @@ func (d *DB) Finish(ctx context.Context, runtime, leaseID string, ok bool, code,
 // and an azp on the exact allowlist.
 type runtimeAuth struct {
 	a     *auth.Authz
-	allow map[string][]string // client id to the teams whose jobs it may claim
+	allow map[string][]string // the manifest: client id to the teams that seed its RuntimeBinding
 	ttl   time.Duration
 	// maxRuntime is each job's deadline, counted from its first claim.
 	maxRuntime time.Duration
@@ -787,6 +798,20 @@ func (s *server) runtimeRoute(h runtimeHandler) http.HandlerFunc {
 			http.Error(w, "database unavailable", http.StatusServiceUnavailable)
 			return
 		}
+		// The manifest admitted the client; it also needs an approved binding (#3603). Claim rechecks in its transaction.
+		if db, ok := js.(*DB); ok {
+			ctx, cancel := dbCtx(r)
+			bound, err := db.RuntimeBound(ctx, c.azp)
+			cancel()
+			if err != nil {
+				writeAPIError(w, "runtime", err)
+				return
+			}
+			if !bound {
+				http.Error(w, "no approved RuntimeBinding for this client", http.StatusForbidden)
+				return
+			}
+		}
 		writeAPIError(w, "runtime", h(w, r, js, c.azp))
 	}
 }
@@ -849,7 +874,7 @@ func (ra *runtimeAuth) claim(w http.ResponseWriter, r *http.Request, js jobStore
 	deadline := time.Now().Add(ra.wait)
 	for {
 		ctx, cancel := dbCtx(r)
-		l, err := js.Claim(ctx, runtime, ra.allow[runtime], req.ClaimToken, ra.ttl)
+		l, err := js.Claim(ctx, runtime, req.ClaimToken, ra.ttl)
 		cancel()
 		if err == nil {
 			writeJSON(w, l)

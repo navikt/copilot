@@ -146,7 +146,11 @@ func newJobEnv(t *testing.T) *jobEnv {
 	srv.operatorTeam = "team-b"
 	srv.store.Store(&storeBox{db})
 	liveProfile(t, db, "team-a", "studio", appClientID, "Read")
-	return &jobEnv{t: t, db: db, h: srv.routes(testAuthz(t), adminID, testTeams, testRuntimeAuth(t))}
+	ra := testRuntimeAuth(t)
+	if err := db.SeedRuntimeBindings(context.Background(), ra.allow); err != nil {
+		t.Fatal(err)
+	}
+	return &jobEnv{t: t, db: db, h: srv.routes(testAuthz(t), adminID, testTeams, ra)}
 }
 
 // createJob queues a job for team-a as A111111, the way a row reaches the
