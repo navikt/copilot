@@ -12,7 +12,15 @@ vi.mock("next/navigation", () => ({
 
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
-import { FleetControlError, fleetApi, fleetDevWhoami, fleetLoad, fleetProblem, fleetTarget } from "./fleet-control";
+import {
+  FleetControlError,
+  fleetApi,
+  fleetDevWhoami,
+  fleetLoad,
+  fleetProblem,
+  fleetTarget,
+  killSwitchList,
+} from "./fleet-control";
 import { fakeFleetControl } from "@/test/fake-fleet-control";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -425,5 +433,25 @@ describe("fleetDevWhoami", () => {
     mockExchangeAndProbe(async () => new Response("not-json", { status: 200 }));
 
     await expect(fleetDevWhoami()).resolves.toEqual({ state: "unavailable" });
+  });
+});
+
+describe("killSwitchList", () => {
+  it("passes a well-formed list", () => {
+    const items = [{ scope: "global", reason: "r", setBy: "A123456", setAt: "x", setByOperator: true }];
+    expect(killSwitchList({ kind: "KillSwitchList", items }).items).toEqual(items);
+  });
+  it.each([
+    ["another kind", { kind: "MCPServerList", items: [] }],
+    ["no items", { kind: "KillSwitchList" }],
+    ["an unknown scope", { kind: "KillSwitchList", items: [{ scope: "ci" }] }],
+    ["a short scope", { kind: "KillSwitchList", items: [{ scope: "team:" }] }],
+    ["null", null],
+    [
+      "a malformed field",
+      { kind: "KillSwitchList", items: [{ scope: "global", reason: {}, setBy: "A", setAt: "x", setByOperator: true }] },
+    ],
+  ])("treats %s as unavailable, never as off", (_, data) => {
+    expect(() => killSwitchList(data)).toThrow(FleetControlError);
   });
 });

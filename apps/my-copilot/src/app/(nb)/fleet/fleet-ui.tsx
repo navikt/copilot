@@ -541,7 +541,7 @@ export const AgentStatusTag = ({ profile }: { profile: AgentProfile }) => <Statu
 type FleetError = { message: string; detail?: string; fields?: Record<string, string> };
 
 /** Posts a form to /api/fleet and opens the page it answers with (stay: reloads this one); the error stays on the form. */
-export function useFleetPost(action: string, stay = false) {
+export function useFleetPost(action: string, stay = false, refreshOnError = false) {
   const router = useRouter();
   const [error, setError] = useState<FleetError>();
   const [busy, setBusy] = useState(false);
@@ -574,8 +574,10 @@ export function useFleetPost(action: string, stay = false) {
         return;
       }
       setError({ message: out.error ?? "Noe gikk galt. Prøv igjen om litt.", detail: out.detail, fields: out.fields });
+      if (refreshOnError) router.refresh();
     } catch {
       setError({ message: "Vi får ikke kontakt med Fleet akkurat nå. Prøv igjen om litt." });
+      if (refreshOnError) router.refresh();
     } finally {
       setBusy(false);
     }
