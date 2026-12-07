@@ -141,13 +141,16 @@ func (d *detector) run(ctx context.Context) {
 // another replica's progress never skips evidence, then records the hits and
 // moves the checkpoint to the database time the read started, in one transaction.
 func (d *detector) check(ctx context.Context, c Criterion) error {
-	// Without a checkpoint, read back nodstoppFirstLookback, so nothing before
-	// the first successful check is skipped however long it takes. The
-	// checkpoint is written only with a successful check.
+	// The first attempt stores where reading starts (nodstoppFirstLookback
+	// back) and retries reuse it, so nothing before the first successful check
+	// is skipped. checked_at is written only with a successful check.
+	if _, err := d.db.pool.Exec(ctx, `INSERT INTO nodstopp_checkpoints (criterion, first_from) VALUES ($1, now() - $2 * interval '1 millisecond') ON CONFLICT DO NOTHING`,
+		c.Name(), nodstoppFirstLookback.Milliseconds()); err != nil {
+		return err
+	}
 	var since, started time.Time
-	if err := d.db.pool.QueryRow(ctx, `SELECT COALESCE((SELECT checked_at FROM nodstopp_checkpoints WHERE criterion = $1) - $2 * interval '1 millisecond',
-		now() - $3 * interval '1 millisecond'), now()`,
-		c.Name(), d.overlap.Milliseconds(), nodstoppFirstLookback.Milliseconds()).Scan(&since, &started); err != nil {
+	if err := d.db.pool.QueryRow(ctx, `SELECT COALESCE(checked_at - $2 * interval '1 millisecond', first_from), now() FROM nodstopp_checkpoints WHERE criterion = $1`,
+		c.Name(), d.overlap.Milliseconds()).Scan(&since, &started); err != nil {
 		return err
 	}
 	hits, err := c.Check(ctx, since)
@@ -174,8 +177,8 @@ func (d *detector) check(ctx context.Context, c Criterion) error {
 		if xerr != nil {
 			return xerr
 		}
-		_, xerr = tx.Exec(ctx, `INSERT INTO nodstopp_checkpoints (criterion, checked_at) VALUES ($1, $2)
-			ON CONFLICT (criterion) DO UPDATE SET checked_at = GREATEST(nodstopp_checkpoints.checked_at, EXCLUDED.checked_at)`, c.Name(), started)
+		// GREATEST ignores the NULL before the first success.
+		_, xerr = tx.Exec(ctx, `UPDATE nodstopp_checkpoints SET checked_at = GREATEST(checked_at, $2) WHERE criterion = $1`, c.Name(), started)
 		return xerr
 	})
 	if err != nil {

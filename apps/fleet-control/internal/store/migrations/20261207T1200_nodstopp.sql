@@ -3,7 +3,10 @@
 CREATE TABLE nodstopp_checkpoints (
     criterion TEXT PRIMARY KEY,
     -- Database time the last successful read started; the next read starts here minus an overlap.
-    checked_at TIMESTAMPTZ NOT NULL
+    -- NULL until the first success.
+    checked_at TIMESTAMPTZ,
+    -- Where reading starts before the first success: set once, on the first attempt.
+    first_from TIMESTAMPTZ NOT NULL
 );
 
 -- One row per piece of evidence. It stays active until an operator sets acked_at.
