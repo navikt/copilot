@@ -304,7 +304,7 @@ func TestPatchApplySizeCapped(t *testing.T) {
 	for i := range 6 {
 		name := "copy" + string(rune('a'+i))
 		must(t, os.WriteFile(filepath.Join(work, name), []byte(big), 0o644))
-		diff.WriteString("diff --git a/" + name + " b/" + name + "\n--- a/" + name + "\n+++ b/" + name + "\n@@ -1,2 +1,2 @@\n-first\n+changed "+name+"\n 0123456789abcdef\n") // distinct results
+		diff.WriteString("diff --git a/" + name + " b/" + name + "\n--- a/" + name + "\n+++ b/" + name + "\n@@ -1,2 +1,2 @@\n-first\n+changed " + name + "\n 0123456789abcdef\n") // distinct results
 	}
 	run(t, work, "add", "-A")
 	run(t, work, "commit", "-q", "-m", "base")
