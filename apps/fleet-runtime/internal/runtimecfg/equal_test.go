@@ -2,19 +2,23 @@ package runtimecfg
 
 import (
 	"bytes"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/printer"
 	"go/token"
+	"go/types"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 )
 
 const controlCopy = "../../../fleet-control/internal/runtimecfg/config.go"
 
-// decls maps each top-level declaration to its printed source, comments
-// dropped: the key is the declared name (first name of a const/var group).
+// decls maps each top-level declaration to its printed source, comments and
+// layout dropped. The key is the declared name (first name of a const/var group),
+// with the receiver for methods and imports keyed by path and alias.
 func decls(t *testing.T, src []byte) map[string]string {
 	t.Helper()
 	fset := token.NewFileSet()
@@ -23,26 +27,47 @@ func decls(t *testing.T, src []byte) map[string]string {
 		t.Fatal(err)
 	}
 	out := map[string]string{}
-	for _, d := range f.Decls {
-		var name string
-		switch d := d.(type) {
-		case *ast.FuncDecl:
-			name = d.Name.Name
-		case *ast.GenDecl:
-			switch s := d.Specs[0].(type) {
-			case *ast.TypeSpec:
-				name = s.Name.Name
-			case *ast.ValueSpec:
-				name = s.Names[0].Name
-			default:
-				continue // imports
-			}
-		}
+	add := func(name string, d ast.Decl) {
 		var b bytes.Buffer
 		if err := printer.Fprint(&b, fset, d); err != nil {
 			t.Fatal(err)
 		}
-		out[name] = b.String()
+		for n := 2; ; n++ { // same name twice (init, methods on one name): keep both
+			if _, dup := out[name]; !dup {
+				break
+			}
+			name = fmt.Sprintf("%s#%d", name, n)
+		}
+		out[name] = strings.Join(strings.Fields(b.String()), " ")
+	}
+	for _, d := range f.Decls {
+		switch d := d.(type) {
+		case *ast.FuncDecl:
+			name := d.Name.Name
+			if d.Recv != nil && len(d.Recv.List) > 0 {
+				name = types.ExprString(d.Recv.List[0].Type) + "." + name
+			}
+			add(name, d)
+		case *ast.GenDecl:
+			if len(d.Specs) == 0 {
+				continue
+			}
+			switch s := d.Specs[0].(type) {
+			case *ast.TypeSpec:
+				add(s.Name.Name, d)
+			case *ast.ValueSpec:
+				add(s.Names[0].Name, d)
+			case *ast.ImportSpec:
+				for _, s := range d.Specs {
+					is := s.(*ast.ImportSpec)
+					alias := ""
+					if is.Name != nil {
+						alias = is.Name.Name
+					}
+					out["import "+alias+" "+is.Path.Value] = "import"
+				}
+			}
+		}
 	}
 	return out
 }
@@ -87,5 +112,18 @@ func TestDivergenceIsCaught(t *testing.T) {
 	}
 	if bad := diverged(t, a, []byte("package p\nconst X = 1\n")); !slices.Equal(bad, []string{"F"}) {
 		t.Errorf("missing decl not caught: %v", bad)
+	}
+	// Blank line is layout; an import behind the same alias, a method behind
+	// the same bare name, and an empty group are not holes.
+	if bad := diverged(t, []byte("package p\nfunc F() int {\na := 1\nreturn a\n}\nconst ()\n"), []byte("package p\nfunc F() int {\na := 1\n\nreturn a\n}\n")); len(bad) != 0 {
+		t.Errorf("layout counted as drift: %v", bad)
+	}
+	if bad := diverged(t, []byte("package p\nimport f \"path\"\n"), []byte("package p\nimport f \"path/filepath\"\n")); len(bad) != 1 {
+		t.Errorf("import change not caught: %v", bad)
+	}
+	m1 := "package p\ntype A int\ntype B int\nfunc (A) F() int { return 1 }\nfunc (B) F() int { return 2 }\n"
+	m2 := "package p\ntype A int\ntype B int\nfunc (A) F() int { return 3 }\nfunc (B) F() int { return 2 }\n"
+	if bad := diverged(t, []byte(m1), []byte(m2)); len(bad) != 1 {
+		t.Errorf("method change not caught: %v", bad)
 	}
 }
