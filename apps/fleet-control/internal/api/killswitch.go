@@ -63,8 +63,9 @@ func (s *server) operator(a *auth.Authz, adminClientID string, h func(http.Respo
 	}
 }
 
-// setKillSwitch engages or releases one switch. The body is {"reason": "..."}.
-// The operator mark is set, so only the operator group can release it.
+// setKillSwitch engages or releases one switch and answers with the list.
+// The body is {"reason": "..."}. The operator mark is set, so only the
+// operator group can release it.
 func setKillSwitch(scope string, on bool) func(http.ResponseWriter, *http.Request, caller, *DB) error {
 	return func(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
 		var body struct {
@@ -76,14 +77,14 @@ func setKillSwitch(scope string, on bool) func(http.ResponseWriter, *http.Reques
 		if body.Reason = strings.TrimSpace(body.Reason); body.Reason == "" || len(body.Reason) > 500 {
 			return refuse(http.StatusBadRequest, ReasonReasonRequired, "reason must be 1 to 500 characters")
 		}
-		if scope == "team" {
-			scope = "team:" + r.PathValue("namespace")
+		target := scope
+		if target == "team" {
+			target = "team:" + r.PathValue("namespace")
 		}
-		if err := db.SetKillSwitch(r.Context(), c, scope, on, body.Reason, true); err != nil {
+		if err := db.SetKillSwitch(r.Context(), c, target, on, body.Reason, true); err != nil {
 			return err
 		}
-		w.WriteHeader(http.StatusNoContent)
-		return nil
+		return listKillSwitches(w, r, c, db)
 	}
 }
 

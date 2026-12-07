@@ -8,7 +8,10 @@ import (
 	"testing"
 )
 
-const operatorGroupID = "77777777-7777-4777-8777-777777777777"
+const (
+	operatorGroupID    = "77777777-7777-4777-8777-777777777777"
+	extraOperatorAdmin = "66666666-6666-4666-8666-666666666666"
+)
 
 // newOperatorEnv is newJobEnv with the operator group configured.
 func newOperatorEnv(t *testing.T) *jobEnv {
@@ -19,15 +22,34 @@ func newOperatorEnv(t *testing.T) *jobEnv {
 	srv.operatorTeam = "team-b"
 	srv.operatorGroup = operatorGroupID
 	srv.store.Store(&storeBox{e.db})
-	e.h = srv.routes(testAuthz(t), adminID, testTeams, testRuntimeAuth(t))
+	a := testAuthz(t)
+	if err := a.WithAdmins(extraOperatorAdmin, adminID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.db.EnsureBreakGlass(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	e.h = srv.routes(a, adminID, testTeams, testRuntimeAuth(t))
 	return e
 }
 
 // groupTok is a person's OBO token from my-copilot with the given groups claim.
 func groupTok(azp, ident string, groups ...string) string {
+	return claimsTok(map[string]any{}, azp, ident, groups...)
+}
+
+// claimsTok is groupTok with extra claims set or (nil) removed.
+func claimsTok(extra map[string]any, azp, ident string, groups ...string) string {
 	claims := map[string]any{"azp": azp, "NAVident": ident, "preferred_username": ident, "tid": testTenant, "oid": testOid(ident)}
 	if groups != nil {
 		claims["groups"] = groups
+	}
+	for k, v := range extra {
+		if v == nil {
+			delete(claims, k)
+		} else {
+			claims[k] = v
+		}
 	}
 	raw, _ := json.Marshal(claims)
 	return "claims:" + string(raw)
@@ -46,17 +68,32 @@ func TestRealPostgresOperatorKillSwitch(t *testing.T) {
 	for name, tc := range map[string]struct {
 		tok  string
 		want int
-	}{"wrong group": {wrong, 403}, "no groups claim": {none, 403}, "other app": {otherApp, 401}, "no token": {"", 401}} {
+	}{
+		"wrong group":        {wrong, 403},
+		"no groups claim":    {none, 403},
+		"other app":          {otherApp, 401},
+		"no token":           {"", 401},
+		"extra admin client": {groupTok(extraOperatorAdmin, "C111111", operatorGroupID), 401},
+		"app token":          {claimsTok(map[string]any{"idtyp": "app"}, adminID, "C111111", operatorGroupID), 401},
+		"guest":              {claimsTok(map[string]any{"acct": 1}, adminID, "C111111", operatorGroupID), 401},
+		"no oid":             {claimsTok(map[string]any{"oid": nil}, adminID, "C111111", operatorGroupID), 401},
+		"groups not a list":  {claimsTok(map[string]any{"groups": operatorGroupID}, adminID, "C111111"), 503},
+	} {
 		if c := do(t, e.h, http.MethodPost, engage, tc.tok, reason).Code; c != tc.want {
 			t.Errorf("engage, %s: %d, want %d", name, c, tc.want)
 		}
+	}
+	var n int
+	_ = e.db.pool.QueryRow(context.Background(), `SELECT count(*) FROM runtime_kill_switches`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("a refused engage set %d switches", n)
 	}
 	if c := do(t, e.h, http.MethodPost, engage, op, `{}`).Code; c != 400 {
 		t.Errorf("engage without reason: %d", c)
 	}
 	queued := e.createJob(`{"kind":"review"}`)
 	for range 2 { // engage is idempotent: a second operator never gets 409
-		if rec := do(t, e.h, http.MethodPost, engage, op, reason); rec.Code != 204 {
+		if rec := do(t, e.h, http.MethodPost, engage, op, reason); rec.Code != 200 {
 			t.Fatalf("engage: %d %s", rec.Code, rec.Body)
 		}
 	}
@@ -79,24 +116,40 @@ func TestRealPostgresOperatorKillSwitch(t *testing.T) {
 	}
 
 	// A team switch the operator group set, a team member cannot clear.
-	if c := do(t, e.h, http.MethodPost, apisPrefix+"/namespaces/team-a/killswitches/team/engage", op, reason).Code; c != 204 {
+	if c := do(t, e.h, http.MethodPost, apisPrefix+"/namespaces/team-a/killswitches/team/engage", op, reason).Code; c != 200 {
 		t.Fatalf("team engage: %d", c)
 	}
 	if c := do(t, e.h, http.MethodPut, "/admin/v1/jobs/team-a/kill-switch", userTok("A111111"), `{"scope":"team","on":false}`).Code; c != 403 {
 		t.Errorf("team member clears operator switch: %d", c)
 	}
+	// Each request uses its own namespace: a second team must not hit the first team's switch.
+	if c := do(t, e.h, http.MethodPost, apisPrefix+"/namespaces/team-c/killswitches/team/engage", op, reason).Code; c != 200 {
+		t.Fatalf("second team engage: %d", c)
+	}
+	if body := do(t, e.h, http.MethodGet, apisPrefix+"/killswitches", op, "").Body.String(); !strings.Contains(body, `"scope":"team:team-c"`) || !strings.Contains(body, `"scope":"team:team-a"`) {
+		t.Errorf("second team switch missing: %s", body)
+	}
+	if c := do(t, e.h, http.MethodPost, apisPrefix+"/namespaces/team-c/killswitches/team/release", op, reason).Code; c != 200 {
+		t.Fatalf("second team release: %d", c)
+	}
+	// With the group configured, Console membership of the operator team is no operator right on the PUT route.
+	for _, body := range []string{`{"scope":"global","on":false}`, `{"scope":"global","on":true,"reason":"x"}`} {
+		if c := do(t, e.h, http.MethodPut, "/admin/v1/jobs/team-b/kill-switch", userTok("B111111"), body).Code; c != 403 {
+			t.Errorf("Console operator-team member without the group, %s: %d", body, c)
+		}
+	}
 	for _, p := range []string{release, apisPrefix + "/namespaces/team-a/killswitches/team/release"} {
-		if c := do(t, e.h, http.MethodPost, p, op, `{"reason":"done"}`).Code; c != 204 {
+		if c := do(t, e.h, http.MethodPost, p, op, `{"reason":"done"}`).Code; c != 200 {
 			t.Fatalf("release %s: %d", p, c)
 		}
 	}
 	if rec := do(t, e.h, http.MethodGet, apisPrefix+"/killswitches", op, ""); !strings.Contains(rec.Body.String(), `"items":[]`) {
 		t.Errorf("list after release: %s", rec.Body)
 	}
-	var oid string
-	_ = e.db.pool.QueryRow(context.Background(), `SELECT actor_oid::text FROM audit_events WHERE action = 'kill_switch' ORDER BY id LIMIT 1`).Scan(&oid)
-	if oid != testOid("C111111") {
-		t.Errorf("audit oid %q", oid)
+	var oid, kind, client string
+	_ = e.db.pool.QueryRow(context.Background(), `SELECT actor_oid::text, actor_kind, actor_client_id FROM audit_events WHERE action = 'kill_switch' ORDER BY id LIMIT 1`).Scan(&oid, &kind, &client)
+	if oid != testOid("C111111") || kind != "User" || client != adminID {
+		t.Errorf("audit oid %q kind %q client %q", oid, kind, client)
 	}
 }
 
@@ -168,6 +221,16 @@ func TestRealPostgresBreakGlassOnlyEngages(t *testing.T) {
 			t.Errorf("break-glass accepted %v", bad)
 		}
 	}
+	// A temp table the caller makes must not stand in for the real one under SECURITY DEFINER.
+	if err := asBreakGlass(`CREATE TEMP TABLE runtime_kill_switches (scope TEXT PRIMARY KEY, reason TEXT, set_by TEXT, set_by_operator BOOLEAN) ON COMMIT DROP; SELECT fleet_break_glass_engage('team:shadow', 'C111111', 'x')`); err != nil {
+		t.Fatalf("break-glass with a temp table: %v", err)
+	}
+	var shadow int
+	_ = e.db.pool.QueryRow(ctx, `SELECT count(*) FROM public.runtime_kill_switches WHERE scope = 'team:shadow'`).Scan(&shadow)
+	if shadow != 1 {
+		t.Errorf("break-glass wrote to the caller's temp table")
+	}
+	e.exec(`DELETE FROM runtime_kill_switches`)
 	if err := asBreakGlass(`SELECT fleet_break_glass_engage('global', 'C111111', 'my-copilot down')`); err != nil {
 		t.Fatalf("break-glass engage: %v", err)
 	}
@@ -197,7 +260,23 @@ func TestRealPostgresBreakGlassOnlyEngages(t *testing.T) {
 	if c := do(t, e.h, http.MethodPut, "/admin/v1/jobs/team-a/kill-switch", userTok("A111111"), `{"scope":"global","on":false}`).Code; c != 403 {
 		t.Errorf("non-operator release: %d", c)
 	}
-	if c := do(t, e.h, http.MethodPost, apisPrefix+"/killswitches/global/release", groupTok(adminID, "C111111", operatorGroupID), `{"reason":"over"}`).Code; c != 204 {
+	if c := do(t, e.h, http.MethodPost, apisPrefix+"/killswitches/global/release", groupTok(adminID, "C111111", operatorGroupID), `{"reason":"over"}`).Code; c != 200 {
 		t.Errorf("operator release: %d", c)
+	}
+}
+
+// EnsureBreakGlass takes EXECUTE from anyone else, as default privileges
+// may grant it to the runtime role.
+func TestRealPostgresEnsureBreakGlassRevokesOthers(t *testing.T) {
+	e := newOperatorEnv(t)
+	e.exec(`DO $$ BEGIN CREATE ROLE fleet_exec_test; EXCEPTION WHEN duplicate_object THEN NULL; END $$`)
+	e.exec(`GRANT EXECUTE ON FUNCTION fleet_break_glass_engage(text, text, text) TO fleet_exec_test`)
+	if err := e.db.EnsureBreakGlass(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var may bool
+	_ = e.db.pool.QueryRow(context.Background(), `SELECT has_function_privilege('fleet_exec_test', 'fleet_break_glass_engage(text, text, text)', 'EXECUTE')`).Scan(&may)
+	if may {
+		t.Error("another role kept EXECUTE on the break-glass function")
 	}
 }

@@ -4,9 +4,12 @@
 -- off here. It writes the switch, the audit row and the cancelled queued
 -- jobs in one transaction, like SetKillSwitch. The switch is marked as set by
 -- the operator team, so only the operator group can release it in /fleet.
--- SECURITY DEFINER runs it as the owner; the role itself has no table rights.
-CREATE FUNCTION fleet_break_glass_engage(p_scope TEXT, p_ident TEXT, p_reason TEXT) RETURNS INT
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+-- SECURITY DEFINER runs it as the owner, so every table is schema-qualified
+-- and pg_temp comes last: a caller's temp table must never shadow one.
+-- The role and its grant are made at every start (EnsureBreakGlass), not
+-- here: the owner may lack CREATEROLE, and startup must not fail on that.
+CREATE FUNCTION public.fleet_break_glass_engage(p_scope TEXT, p_ident TEXT, p_reason TEXT) RETURNS INT
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
     v_team TEXT;
     v_reason TEXT := btrim(p_reason);
@@ -25,18 +28,18 @@ BEGIN
         v_team := substr(p_scope, 6);
     END IF;
     -- The same lock SetKillSwitch takes: job insert, claim and expiry see it.
-    PERFORM pg_advisory_xact_lock(hashtextextended('fleet-control/kill-switch', 0));
-    INSERT INTO runtime_kill_switches (scope, reason, set_by, set_by_operator) VALUES (p_scope, v_reason, p_ident, true)
+    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('fleet-control/kill-switch', 0));
+    INSERT INTO public.runtime_kill_switches (scope, reason, set_by, set_by_operator) VALUES (p_scope, v_reason, p_ident, true)
         ON CONFLICT (scope) DO UPDATE SET reason = v_reason, set_by = p_ident, set_at = now(), set_by_operator = true;
-    INSERT INTO audit_events (actor, actor_kind, action, namespace, name, detail)
+    INSERT INTO public.audit_events (actor, actor_kind, action, namespace, name, detail)
         VALUES (p_ident, 'User', 'kill_switch', v_team, p_scope,
                 jsonb_build_object('scope', p_scope, 'on', true, 'reason', v_reason, 'via', 'break-glass', 'db_user', session_user::text));
     WITH c AS (
-        UPDATE runtime_jobs SET state = 'cancelled', command = 'cancel', updated_at = now()
-        WHERE state = 'queued' AND (p_scope = 'global' OR 'team:' || team = p_scope)
+        UPDATE public.runtime_jobs SET state = 'cancelled', command = 'cancel', updated_at = now()
+        WHERE id IN (SELECT id FROM public.runtime_jobs WHERE state = 'queued' AND (p_scope = 'global' OR 'team:' || team = p_scope) ORDER BY id FOR UPDATE)
         RETURNING id, team
     ), a AS (
-        INSERT INTO audit_events (actor, actor_kind, action, namespace, name, detail)
+        INSERT INTO public.audit_events (actor, actor_kind, action, namespace, name, detail)
         SELECT p_ident, 'User', 'job_cancel', c.team, 'job/' || c.id,
                jsonb_build_object('before', 'queued', 'after', 'cancelled', 'kill_switch', p_scope, 'reason', v_reason, 'via', 'break-glass')
         FROM c
@@ -46,15 +49,4 @@ BEGIN
     RETURN v_cancelled;
 END $$;
 
-REVOKE ALL ON FUNCTION fleet_break_glass_engage(TEXT, TEXT, TEXT) FROM PUBLIC;
-
--- Cluster-wide and NOLOGIN: membership is granted to a login role in the
--- drill runbook, never here. Another database on the cluster may have made it.
-DO $$
-BEGIN
-    CREATE ROLE fleet_break_glass NOLOGIN;
-EXCEPTION WHEN duplicate_object OR unique_violation THEN
-    NULL;
-END $$;
-GRANT USAGE ON SCHEMA public TO fleet_break_glass;
-GRANT EXECUTE ON FUNCTION fleet_break_glass_engage(TEXT, TEXT, TEXT) TO fleet_break_glass;
+REVOKE ALL ON FUNCTION public.fleet_break_glass_engage(TEXT, TEXT, TEXT) FROM PUBLIC;

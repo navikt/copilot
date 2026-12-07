@@ -167,3 +167,36 @@ func (d *Store) BackfillIdentity(ctx context.Context, issuer string) (int64, err
 	})
 	return n, err
 }
+
+// ensureBreakGlassSQL makes the NOLOGIN role fleet_break_glass if missing,
+// refuses one that can log in, grants it only EXECUTE on the break-glass
+// function, and revokes EXECUTE from every other grantee (default
+// privileges may have granted it to the runtime role).
+const ensureBreakGlassSQL = `DO $$
+DECLARE r record;
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'fleet_break_glass') THEN
+        CREATE ROLE fleet_break_glass NOLOGIN;
+    END IF;
+    IF (SELECT rolcanlogin OR rolsuper FROM pg_roles WHERE rolname = 'fleet_break_glass') THEN
+        RAISE EXCEPTION 'fleet_break_glass must be a NOLOGIN, non-superuser role';
+    END IF;
+    FOR r IN SELECT DISTINCT a.grantee::regrole AS grantee
+             FROM pg_proc p, aclexplode(p.proacl) a
+             WHERE p.oid = 'public.fleet_break_glass_engage(text, text, text)'::regprocedure
+               AND a.grantee <> 0 AND a.grantee <> p.proowner
+               AND a.grantee <> 'fleet_break_glass'::regrole
+    LOOP
+        EXECUTE format('REVOKE EXECUTE ON FUNCTION public.fleet_break_glass_engage(text, text, text) FROM %s', r.grantee);
+    END LOOP;
+    GRANT USAGE ON SCHEMA public TO fleet_break_glass;
+    GRANT EXECUTE ON FUNCTION public.fleet_break_glass_engage(text, text, text) TO fleet_break_glass;
+END $$`
+
+// EnsureBreakGlass runs at every start with the owner pool. Needs CREATEROLE
+// only the first time; the caller logs a failure and starts anyway, so a
+// missing role costs break-glass, never the app.
+func (d *Store) EnsureBreakGlass(ctx context.Context) error {
+	_, err := d.pool.Exec(ctx, ensureBreakGlassSQL)
+	return err
+}

@@ -41,7 +41,7 @@ func (s *server) routes(a *auth.Authz, adminClientID string, teams auth.TeamDire
 	}
 	if adminClientID != "" {
 		// The only /admin/v1 route left (#2895): everything else is under /apis.
-		mux.HandleFunc("PUT /admin/v1/jobs/{namespace}/kill-switch", s.admin(a, adminClientID, teams, putKillSwitch(s.operatorTeam)))
+		mux.HandleFunc("PUT /admin/v1/jobs/{namespace}/kill-switch", s.admin(a, adminClientID, teams, putKillSwitch(s.legacyOperatorTeam())))
 	}
 	s.apisRoutes(mux, a, adminClientID, teams)
 	if adminClientID != "" && s.operatorGroup != "" {
@@ -55,6 +55,16 @@ func (s *server) routes(a *auth.Authz, adminClientID string, teams auth.TeamDire
 		mux.HandleFunc("POST /runtime/v1/fail", s.runtimeRoute(ra, finish(false)))
 	}
 	return metrics.Instrument(mux)
+}
+
+// legacyOperatorTeam is the team the PUT kill switch route treats as operator.
+// Once the operator group is configured, Console membership no longer grants
+// operator rights there: only the group may set global or release an operator stop.
+func (s *server) legacyOperatorTeam() string {
+	if s.operatorGroup != "" {
+		return ""
+	}
+	return s.operatorTeam
 }
 
 // ready accepts an empty registry so Fleet can publish its first entry.

@@ -189,6 +189,9 @@ func setupDB(ctx context.Context, cluster string) (*DB, error) {
 	if err := owner.RevokeAuditChange(ctx); err != nil {
 		slog.Warn("revoke audit_events rights", "error", err)
 	}
+	if err := owner.EnsureBreakGlass(ctx); err != nil {
+		slog.Warn("break-glass role not ready: the kill switch works from /fleet only", "error", err)
+	}
 	if os.Getenv("READWRITE_PGHOST") == "" {
 		if err := ownerFallbackAllowed(os.Getenv("NAIS_CLUSTER_NAME")); err != nil {
 			return nil, err

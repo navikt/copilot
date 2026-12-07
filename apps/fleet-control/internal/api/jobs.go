@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -211,6 +212,9 @@ func (d *DB) SetKillSwitch(ctx context.Context, by caller, scope string, on bool
 	if scope != "global" && (!isTeam || team == "") {
 		return refuse(http.StatusBadRequest, ReasonBadRequest, "scope must be global or team:<name>")
 	}
+	// Audit rows name the actor kind and the client that carried the token.
+	by.Kind = by.actor().Kind
+	by.ClientID = cmp.Or(by.ClientID, by.Azp)
 	return pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(`+killSwitchLock+`)`); err != nil {
 			return err
