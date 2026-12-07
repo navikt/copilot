@@ -167,13 +167,13 @@ func TestCpltArgvSkillsDir(t *testing.T) {
 func TestCopilotLaunchArgsSkillsDir(t *testing.T) {
 	resolved := domain.ResolvedConfig{AskUser: true}
 
-	want := []string{"--agent", "copilot", "--pass-env", SkillsDirEnv, "--", "--agent", "nav-pilot", "--model", "gpt-6.1-sol"}
+	want := []string{"--agent", "copilot", "--pass-env", SkillsDirEnv, "--", "--agent", "nav-pilot", "--model", "gpt-6.2-sol"}
 	got := copilotLaunchArgs("cplt", resolved, "/home/u/.copilot/skills")
 	if !slices.Equal(got, want) {
 		t.Errorf("cplt with a skills dir\n got: %q\nwant: %q", got, want)
 	}
 
-	plain := []string{"--agent", "nav-pilot", "--model", "gpt-6.1-sol"}
+	plain := []string{"--agent", "nav-pilot", "--model", "gpt-6.2-sol"}
 	if got := copilotLaunchArgs("copilot", resolved, "/home/u/.copilot/skills"); !slices.Equal(got, plain) {
 		t.Errorf("the plain copilot CLI must not be given cplt's --pass-env\n got: %q\nwant: %q", got, plain)
 	}
