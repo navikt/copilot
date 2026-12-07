@@ -76,7 +76,7 @@ function Engage({ team }: { team: boolean }) {
                 name="namespace"
                 form={formId}
                 required
-                pattern="[a-z0-9]([a-z0-9\\-]{0,61}[a-z0-9])?"
+                pattern="[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?"
               />
             )}
             {reasonField(formId)}
