@@ -1,0 +1,35 @@
+# golden-prompt PER-RUN ATTEMPTS
+# agent:        code-review
+# suite:        review
+# date:         2026-12-07
+# revision:     ff4b6ffef
+# personaHash:  24c82e454d70d94bc77a3b7a8ccdf7f8c572dbacc30d3b02e58e720fd277e704
+# harnessHash:  60228ee371bbbd4b287c65752a8da0fb48dfc9241fbf603f9821ffdb74805315
+# model:        gpt-6.2-sol
+# client:       copilot
+# clientVersion: GitHub Copilot CLI 1.0.122-1.
+# effort:       low
+# context:      CLI default
+# usage_complete: true
+#
+# slug|run|exit_code|outcome|bytes|elapsed_ms|usage_complete|detail
+cr-kotlin|1|0|pass|2059|21449|true|
+cr-tsx|1|0|pass|1864|17171|true|
+rv-pr|1|0|pass|4301|30685|true|
+rv-clean|1|0|pass|2409|28487|true|
+cr-kotlin|2|0|pass|1567|14165|true|
+cr-tsx|2|0|pass|2067|17818|true|
+rv-pr|2|0|pass|4818|27769|true|
+rv-clean|2|0|pass|6194|23492|true|
+cr-kotlin|3|0|pass|2113|22836|true|
+cr-tsx|3|0|pass|2036|17001|true|
+rv-pr|3|0|pass|3659|20448|true|
+rv-clean|3|0|pass|3050|20546|true|
+cr-kotlin|4|0|pass|2635|19210|true|
+cr-tsx|4|0|pass|1475|16617|true|
+rv-pr|4|0|pass|3736|30573|true|
+rv-clean|4|0|pass|7881|18642|true|
+cr-kotlin|5|0|pass|3181|24498|true|
+cr-tsx|5|0|pass|1717|15020|true|
+rv-pr|5|0|pass|4420|27066|true|
+rv-clean|5|0|pass|6467|15823|true|

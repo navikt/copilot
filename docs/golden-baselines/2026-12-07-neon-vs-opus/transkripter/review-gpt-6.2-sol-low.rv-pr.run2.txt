@@ -1,0 +1,66 @@
+🔍 Jeg sammenligner `vedtak-kafka` med `main`.
+
+ $ Shell Finn brancher og endrede filer 15 lines…
+   git branch -a; git status --short; git diff --stat main...vedtak-kafka; ls
+
+ $ Shell Les diff og filoversikt 372 lines…
+   git --no-pager diff main...vedtak-kafka; git ls-files
+
+ $ Shell Kjør repoets sjekk og finn reserveverktøy 5 lines…
+   mise check; command -v gradle; command -v java
+
+📊 Jeg sjekker linjereferansene og prøver Gradle, siden repoet ikke har en `mise check`-oppgave.
+
+ $ Shell Bekreft linjer og byggoppsett 45 lines…
+   for f in nais.yaml src/main/kotlin/no/nav/demo/{App,Routes}.kt
+   src/main/kotlin/no/nav/demo/vedtak/{VedtakConsumer,VedtakService,VedtakRepository}.kt; do echo
+   "$f"; nl -ba "$f" | grep -E 'application:|jdbcUrl|bootstrap.servers|jwt\(|validate|post\(|get\(|r
+   eceive|decodeFromString|retry\(3|producer.send|behandler|val sql|sqlInstances|outbound|logging';
+   done; cat build.gradle.kts
+
+ ✗ Shell Kjør Gradle-sjekk lokalt Failed with exit code 1  To honour the JVM settings for this buil…
+   gradle --offline --no-daemon --console=plain check
+   To honour the JVM settings for this build a single-use Daemon process will be forked. For more on
+    this, please refer to 
+   https://docs.gradle.org/8.14.8/userguide/gradle_daemon.html#sec:disabling_the_daemon in the 
+   Gradle documentation.
+   Daemon will be stopped at the end of the build 
+   
+   FAILURE: Build failed with an exception.
+   
+   * What went wrong:
+   A problem occurred configuring root project 'repo'.
+   > 27.0.1.1
+   
+   * Try:
+   > Run with --stacktrace option to get the stack trace.
+   > Run with --info or --debug option to get more log output.
+   > Run with --scan to get full insights.
+   > Get more help at https://help.gradle.org.
+   
+   BUILD FAILED in 2s
+   Failed with exit code 1
+
+ ✗ Shell  Permission denied because no interactive user response was available. Retry in an interact
+    /usr/libexec/java_home -V 2>&1; mise ls java
+   Approval check
+     └ ✗ Denied, no one to approve shell path (/usr/libexec/java_home)
+   Permission denied because no interactive user response was available. Retry in an interactive 
+   session so the user can approve it, or try an alternative that does not require this permission.
+
+**Ikke klar for merge.** Gjennomgangen av `vedtak-kafka` mot `main` fant 9 blokkere. De alvorligste er at leseendepunktet mangler tilgangskontroll, og at det sender brukerinput direkte inn i SQL.
+
+| Fil | Linje | Prioritet | Funn |
+|---|---:|---|---|
+| `vedtak/VedtakRepository.kt` | 23 | 🔴 | **SQL-injeksjon.** `fnr` fra URL-en settes inn i SQL-strengen. Bind verdien som en parameter. |
+| `Routes.kt` | 30 | 🔴 | **Vedtak kan leses uten autentisering.** Endepunktet returnerer fødselsnummer og vedtaksutfall for personen angitt i URL-en. Krev autentisering og sjekk at innringeren har tilgang til personens vedtak. |
+| `App.kt` | 40–42 | 🔴 | **TokenX mangler JWT-verifikator.** `validate` sjekker bare at `audience` ikke er null, ikke at den matcher tjenesten. Konfigurer verifikasjon av signatur, utsteder, målgruppe og utløp før skriveendepunktet tas i bruk. |
+| `nais.yaml` | 25–26 | 🔴 | **Åpen inngående tilgang.** Jokertegn for både applikasjon og namespace åpner for alle. Oppgi kun godkjente innringere. |
+| `vedtak/VedtakService.kt` | 15 | 🔴 | **Fødselsnummer skrives til applikasjonsloggen** ved hvert vedtak, både fra HTTP og Kafka. Fjern fødselsnummeret fra logglinjen. |
+| `App.kt` | 23 | 🔴 | **Databasen er ikke klar til bruk.** Koden leser `DB_JDBC_URL`, som manifestet ikke setter, og branchen har ingen migrering som oppretter `vedtak`-tabellen. Bruk tilkoblingsinnstillingene fra Nais og legg til en migrering. |
+| `App.kt` | 26–34 | 🔴 | **Kafka-klientene mangler TLS-oppsett.** De får brokeradresser, men ingen sikkerhetsprotokoll eller sertifikatinnstillinger for Nais-poolen. Med standardinnstillingene kan de ikke koble til poolen. |
+| `vedtak/VedtakConsumer.kt` | 25, 32–33 | 🔴 | **Nye forsøk kan opprette flere vedtak for samme melding.** Vedtaket lagres med ny ID før Kafka bekrefter publisering. Publiseringsfeil eller omlevering før offset-commit kan derfor gi duplikater. Bruk en stabil meldings-ID for å gjøre behandlingen idempotent. |
+| `vedtak/VedtakConsumer.kt` | 24–25 | 🔴 | **Én ugyldig melding kan stoppe hele konsumenten.** Dekoding skjer utenfor retry, og siste mislykkede forsøk kaster ut av løkken. HTTP-serveren kan fortsette å kjøre mens vedtaksbehandlingen står. Håndter ugyldige meldinger og vedvarende feil eksplisitt. |
+
+**Sjekker:** `mise check` kunne ikke kjøres fordi repoet ikke definerer oppgaven. Gradle stoppet under konfigurering med `27.0.1.1`, før kompilering og tester. Funnene er verifisert mot diffen, ikke ved kjøring.
+
