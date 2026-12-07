@@ -1,0 +1,74 @@
+🔍 Skanner `src/app/komponenter/StatusPanel.tsx` og prosjektkonfigurasjonen.
+
+ {} Read package.json Path does not exist
+
+ TX Read src/app/komponenter/StatusPanel.tsx 19 lines read
+
+ MD Read .github/instructions/nextjs-aksel.instructions.md 92 lines read
+
+ / Search "*" 27 files found
+
+ MD Read .github/instructions/accessibility.instructions.md 121 lines read
+
+🔍 Skanner `src/app/komponenter/StatusPanel.tsx` og sjekker om komponenten er i bruk eller har tilhørende tester.
+
+ / Search "StatusPanel" 1 file found
+
+🔍 Skannet `src/app/komponenter/StatusPanel.tsx` og repo-oppsettet.
+📊 Analysert mot WCAG 2.1 AA, Aksel-, Next.js- og TypeScript-regler.
+📋 Funn: 6 blokkerende, 3 forslag, 0 småting.
+
+### Oppsummering
+`StatusPanel.tsx` er kort og lett å lese, men bryter flere lovpålagte krav til universell utforming (WCAG 2.1 AA) og mangler `"use client"` for Next.js App Router. Tilstanden `apen` oppdateres uten å brukes i visningen, og props mangler TypeScript-typer.
+
+**Kontroller og forutsetninger**
+- Kjørt: statisk gjennomgang av `src/app/komponenter/StatusPanel.tsx` og søk etter referanser i repoet.
+- Hoppet over: `mise check`, linter, typekontroll og tester. Repoet mangler `package.json`, `tsconfig.json` og `mise.toml`.
+- Manglende skill: `aksel-builder` er ikke installert, så Aksel-forslagene under bør verifiseres mot installert versjon av `@navikt/ds-react`.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+| --- | --- | --- | --- |
+| `StatusPanel.tsx` | 1 | 🔴 | Mangler `"use client"` i en komponent under `src/app/` som bruker `useState` og `onClick` |
+| `StatusPanel.tsx` | 8 | 🔴 | `<div onClick>` mangler tastaturstøtte og knappesemantikk (WCAG 2.1.1, 4.1.2) |
+| `StatusPanel.tsx` | 8 | 🔴 | `style={{ outline: "none" }}` fjerner fokusindikator uten erstatning (WCAG 2.4.7) |
+| `StatusPanel.tsx` | 11 | 🔴 | Positiv `tabIndex={5}` ødelegger naturlig tab-rekkefølge (WCAG 2.4.3) |
+| `StatusPanel.tsx` | 11 | 🔴 | Hardkodet `"red"` / `"green"` feiler kontrastkrav (WCAG 1.4.3) og støtter ikke tema |
+| `StatusPanel.tsx` | 14–15 | 🔴 | Ikonknapp med `<TrashIcon />` mangler tilgjengelig navn (WCAG 4.1.2) |
+| `StatusPanel.tsx` | 4 | 🟡 | Props (`status`, `onSlett`) mangler TypeScript-typer (implisitt `any`) |
+| `StatusPanel.tsx` | 5 | 🟡 | Tilstanden `apen` settes på klikk, men rendres aldri |
+| `StatusPanel.tsx` | 14 | 🟡 | Rå `<button>` mangler `type="button"`; bruk Aksel `<Button>` for innebygd UU |
+
+### Detaljer
+
+**Linje 1: Mangler `"use client"`**
+I Next.js App Router er komponenter under `src/app/` Server Components som standard. Bruk av `useState` og hendelseshåndterere uten `"use client"` på første linje gir bygg- eller kjøretidsfeil.
+
+**Linje 8: `<div onClick>` og `outline: "none"`**
+En `<div>` kan ikke fokuseres med Tab eller aktiveres med Enter/Space, og skjermlesere annonserer den ikke som interaktiv. Å fjerne `outline` gjør det i tillegg umulig for tastaturbrukere å se hvor fokus er. Bruk Aksel `<ReadMore>` eller `<Button>` (eventuelt `<button type="button" aria-expanded={apen}>`) og behold standard fokusmarkering.
+
+**Linje 11: `tabIndex={5}` og hardkodede farger**
+Positiv `tabIndex` tvinger fokus ut av DOM-rekkefølgen, og en ikke-interaktiv `<span>` skal ikke være i tab-rekkefølgen i det hele tatt. CSS-fargen `red` (`#ff0000`) på hvit bakgrunn har rundt 4,0:1 i kontrast, som er under kravet på 4,5:1 for normal tekst i WCAG 2.1 AA, og farge alene bør ikke bære meningen. Bruk heller Aksel `<Tag>` eller semantiske fargetokens:
+
+```tsx
+<Tag variant={status === "feil" ? "error" : "success"}>{status}</Tag>
+```
+
+**Linje 14–15: Ikonknapp uten tilgjengelig navn**
+Skjermlesere leser opp en tom knapp når `<TrashIcon />` mangler `title` og knappen mangler `aria-label` eller skjult tekst. Bruk Aksel `<Button>` med `title` på ikonet:
+
+```tsx
+<Button
+  variant="tertiary"
+  icon={<TrashIcon title="Slett" />}
+  onClick={onSlett}
+/>
+```
+
+**Linje 4–5: Typer og ubrukt tilstand**
+Definer et tydelig props-grensesnitt (for eksempel `status: "feil" | "ok"` eller `string`, og `onSlett: () => void`), og koble `apen` til innholdet som skal vises eller skjules. Merk at native Tailwind-spacing (`p-4 mx-8` på linje 7) er greit så lenge prosjektet ikke har en strengere regel.
+
+**Testing**
+Det finnes ingen tester for `StatusPanel`. Legg til tester for tastaturnavigasjon, tilgjengelig navn på sletteknappen og toggling av detaljer når `apen` kobles til UI.
+

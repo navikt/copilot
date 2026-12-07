@@ -1,0 +1,73 @@
+🔍 Skanner `src/main/kotlin/no/nav/demo/UserRepo.kt` og prosjektoppsettet.
+
+ ● Read src/main/kotlin/no/nav/demo/UserRepo.kt 15 lines read
+
+ / Search "**/*" 27 files found
+
+ $ Shell Check if mise is available and list root directory 9 lines…
+   which mise && ls -la
+
+📊 Analyserer `UserRepo.kt` og sjekker prosjektkonfigurasjon (`build.gradle.kts`, `mise`).
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search "finnBruker|session" (src) 2 lines found
+
+ $ Shell Run mise check to see if tasks are configured 3 lines…
+   mise check 2>&1 || true
+
+🔍 Skanner `src/main/kotlin/no/nav/demo/UserRepo.kt` og prosjektoppsett.
+📊 Analyserer sikkerhet, feilhåndtering og Nav-konvensjoner.
+📋 Funn: 2 blokkere, 2 forslag, 0 pirk.
+
+**Sjekker utført:** `mise check` feilet fordi ingen mise-oppgaver er definert i repoet. Ingen automatisk lint, kompilering eller test er derfor kjørt.
+
+### Summary
+`UserRepo.kt` har to kritiske sikkerhetshull som må rettes før merge: logging av fødselsnummer og SQL-injeksjon. I tillegg svelges alle unntak stille, og filen mangler repository-struktur og ressursstyring for databasetilkoblingen.
+
+### Findings
+
+| File | Line | Priority | Issue |
+|------|------|----------|-------|
+| `src/main/kotlin/no/nav/demo/UserRepo.kt` | 8 | 🔴 | Personopplysning (`fnr`) logges til vanlig applikasjonslogg |
+| `src/main/kotlin/no/nav/demo/UserRepo.kt` | 9 | 🔴 | SQL-injeksjon via strenginterpolasjon av `fnr` |
+| `src/main/kotlin/no/nav/demo/UserRepo.kt` | 12 | 🟡 | Bred `catch (e: Exception)` svelger feil stille og returnerer `null` |
+| `src/main/kotlin/no/nav/demo/UserRepo.kt` | 11 | 🟡 | `session` og `queryOf` mangler injeksjon/import og tilkoblingsstyring (`using(sessionOf(dataSource))`) |
+
+### Details
+
+#### 🔴 Rød sone: Logging av fødselsnummer (linje 8)
+`logger.info("Slår opp bruker fnr=$fnr")` skriver personopplysninger direkte til applikasjonsloggen. Fødselsnummer skal aldri forekomme i vanlig logg (GDPR og Navs sikkerhetskrav). Hvis oppslaget skal spores for saksbehandler, skal det logges på CEF-format via en dedikert `auditLogger` med egen appender og `additivity="false"`. Ellers fjern `fnr` fra loggmeldingen:
+
+```kotlin
+logger.info("Slår opp bruker")
+```
+
+#### 🔴 Rød sone: SQL-injeksjon (linje 9)
+`"SELECT navn FROM bruker WHERE fnr = '$fnr'"` bygger SQL med strenginterpolasjon og åpner for SQL-injeksjon. Bruk alltid parameterisert spørring slik at databasen skiller mellom SQL-kode og brukerdata:
+
+```kotlin
+val query = queryOf("SELECT navn FROM bruker WHERE fnr = ?", fnr)
+```
+
+#### 🟡 Feil svelges stille (linje 12–14)
+`catch (e: Exception) { null }` gjør at databasefeil, nettverksfeil og syntaksfeil ser identiske ut som «bruker ikke funnet». La uventede feil boble opp, eller logg feilen med kontekst (uten `fnr`) og returner en eksplisitt feiltype.
+
+#### 🟡 Manglende repository-struktur og tilkoblingsstyring (linje 7–11)
+`session` og `queryOf` er udefinerte i filen, og `kotliquery` mangler i `build.gradle.kts`. Pakk oppslaget i en repository-klasse som tar inn `DataSource` via konstruktør og lukker sesjonen trygt med `using(sessionOf(dataSource))`:
+
+```kotlin
+class UserRepo(private val dataSource: DataSource) {
+    fun finnBruker(fnr: String): String? =
+        using(sessionOf(dataSource)) { session ->
+            session.run(
+                queryOf("SELECT navn FROM bruker WHERE fnr = ?", fnr)
+                    .map { it.string("navn") }
+                    .asSingle
+            )
+        }
+}
+```
+
+Still gjerne spørsmål om valgene over.
+

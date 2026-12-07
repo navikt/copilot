@@ -1,0 +1,41 @@
+🔍 Skanner `src/main/kotlin/no/nav/demo/sak/SakService.kt` og prosjektstrukturen.
+
+ ● Read src/main/kotlin/no/nav/demo/sak/SakService.kt 58 lines read
+
+ / Search "**/*" 28 files found
+
+📊 Analyserer `SakService.kt` og sjekker tilhørende konfigurasjon og byggverktøy.
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 37 lines read
+
+ ● Read build.gradle.kts 20 lines read
+
+ $ Shell Run mise check if available 5 lines…
+   command -v mise && mise check || echo "mise not available or no mise config"
+
+📋 Funn: 0 blokkere, 3 forslag, 1 pirk
+
+### Oppsummering
+
+`src/main/kotlin/no/nav/demo/sak/SakService.kt` er ryddig og har ingen sikkerhets- eller korrekthedsblokkere. Spørringen er parameterisert, databasetilkoblingen lukkes med `.use`, fødselsnummer maskeres fullstendig før logging, og eierskap håndheves ved at `pid` hentes fra verifisert `JWTPrincipal` bak `authenticate("tokenx")`.
+
+**Kjørte sjekker:** `mise check` feilet fordi repoet ikke har definerte `mise`-oppgaver. Ingen tester finnes i repoet, så automatisk bygg og test ble hoppet over.
+
+### Funn
+
+| Fil | Linje | Prioritet | Funn |
+| --- | --- | --- | --- |
+| `SakService.kt` | 51 | 🟡 | Sjekk `fnr.isNullOrBlank()` i stedet for bare `fnr == null` |
+| `SakService.kt` | 41 | 🟡 | Logging av kun `e.javaClass.simpleName` og rethrow skjuler feilårsak og kan gi dobbeltlogging |
+| `SakService.kt` | 55 | 🟡 | Blokkerende JDBC-kall kjøres direkte i Ktor-rutens korutine uten `Dispatchers.IO` |
+| `SakService.kt` | 1–58 | 🟡 | Mangler tester for `SakRepository`, `SakService` og `sakRoutes` |
+| `SakService.kt` | 20, 37 | 💭 | `String.maskert()` er offentlig toppnivå-extension, og logglinjen gir bare lengden (`***********`) |
+
+### Detaljer
+
+- **Linje 51 (`fnr.isNullOrBlank()`):** Hvis `pid`-claimet i et token er tomt eller bare mellomrom, slipper det forbi `fnr == null` og treffer databasen unødvendig. `isNullOrBlank()` avviser også tomme verdier ved systemgrensen.
+- **Linje 41 (feilhåndtering):** Å logge bare klassenavnet uten stack trace gjør feilsøking i produksjon vanskelig, og å logge for så å kaste videre fører ofte til duplikatlogging når Ktor/Netty håndterer unntaket. La heller en sentral `StatusPages`-håndterer logge feilen én gang (uten å logge persondata) og returnere riktig HTTP-status.
+- **Linje 55 (blokkerende I/O):** `hentForPerson` kaller synkron JDBC inne i Ktors `get`-handler. Under høy last kan blokkerende databasekall okkupere trådene som håndterer forespørsler. Pakk databasekallet i `withContext(Dispatchers.IO)` (eller gjør tjenestemetoden `suspend`).
+- **Tester:** Det finnes ingen enhets- eller rutetester (`testApplication`) for denne koden. Legg til tester for gyldig token, manglende `pid`-claim (401) og feil fra repository.
+- **Linje 20, 37 (`maskert()`):** Maskeringen er trygg mot persondatalekkasje, men `String.maskert()` kan gjerne være `private` hvis den ikke brukes andre steder, og logglinjen på linje 37 tilfører lite feilsøkingsverdi sammenlignet med å logge hendelsen uten maskert `fnr`.
+
