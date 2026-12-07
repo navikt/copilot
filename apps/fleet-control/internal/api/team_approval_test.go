@@ -27,9 +27,10 @@ func TestRealPostgresProfileTeamApproval(t *testing.T) {
 	// Only the profile's team: the route owner and the platform team get 404.
 	e.want(404, "POST", base+"/approval", person("B555555"), teamBody(1, whole))
 	e.want(404, "POST", base+"/approval", person("P999999"), teamBody(1, whole))
-	// Never the submitter, by NAVident or by oid under another NAVident.
+	// Never the submitter: by oid under another NAVident, or by NAVident with another oid.
 	e.wantReason(403, ReasonSelfApproval, "POST", base+"/approval", person("A111111"), teamBody(1, whole))
 	e.wantReason(403, ReasonSelfApproval, "POST", base+"/approval", person("A555555")+":A555555:"+testOid("A111111"), teamBody(1, whole))
+	e.wantReason(403, ReasonSelfApproval, "POST", base+"/approval", person("A111111")+":A111111:"+testOid("A555555"), teamBody(1, whole))
 	// The whole generation's hash, not a grant's; the pending generation only.
 	e.wantReason(409, ReasonContentHashMismatch, "POST", base+"/approval", person("A555555"), teamBody(1, grant))
 	e.wantReason(409, ReasonGenerationNotPending, "POST", base+"/approval", person("A555555"), teamBody(2, whole))
