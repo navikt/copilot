@@ -296,7 +296,7 @@ func scan(ctx context.Context, bin string, env []string, repo, empty, dir string
 	if err := os.WriteFile(cfg, gitleaksConfig, 0o600); err != nil {
 		return err
 	}
-	defer os.Remove(report) // redacted, but holds file names and rule hits
+	defer func() { _ = os.Remove(report) }() // redacted, but holds file names and rule hits
 	// We run git log ourselves and feed gitleaks on stdin: gitleaks git exits
 	// 0 with an empty report when its own git log fails or is killed.
 	// -m and --text: secrets added in merges or in files git calls binary.
