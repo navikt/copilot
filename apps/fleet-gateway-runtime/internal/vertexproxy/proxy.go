@@ -287,6 +287,7 @@ func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, 
 	ctx, cancel := context.WithTimeout(parent, d)
 	defer cancel()
 	lost := make(chan struct{})
+	rearm := make(chan struct{}, 1) // the pre-send revalidation may confirm a shorter lease
 	go func() { // cancel the open call when the lease, grant or job state changes, or the lease runs out
 		t := time.NewTicker(h.cfg.RevalidateEvery)
 		defer t.Stop()
@@ -328,6 +329,11 @@ func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, 
 					busy = true
 					go func() { res <- h.d.Authz.Revalidate(ctx, g) }()
 				}
+			case <-rearm:
+				if !arm() {
+					stop()
+					return
+				}
 			case err := <-res:
 				busy = false
 				if err != nil || !arm() {
@@ -346,6 +352,7 @@ func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, 
 	if h.d.Authz.Revalidate(ctx, g) != nil {
 		return http.StatusServiceUnavailable, nil, usage{}, "", "lease_lost_before_send"
 	}
+	rearm <- struct{}{}
 	base := "https://" + Host
 	if h.d.Upstream != "" {
 		base = h.d.Upstream

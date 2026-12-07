@@ -196,6 +196,7 @@ var rawKeys = []string{"args", "response", "parameters", "toolConfig", "cachedCo
 // hold more than maxElements values, so a rejected body cannot allocate a parse tree first.
 func countOK(body []byte) bool {
 	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber() // a float64 conversion would refuse valid numbers such as 1e400 inside raw subtrees
 	var stack []json.Delim
 	raw, n := 0, 0 // raw: depth of the raw subtree being skipped, 0 outside one
 	key, pending := false, false

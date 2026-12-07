@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -302,30 +303,45 @@ func TestNewRequiresLeaseExpirer(t *testing.T) {
 	}
 }
 
-type hangingAuthz struct{ *expiringAuthz }
+// hangingAuthz answers revalidations until the upstream call is open, then hangs them.
+type hangingAuthz struct {
+	*expiringAuthz
+	open atomic.Bool
+}
 
 func (a *hangingAuthz) Revalidate(ctx context.Context, _ Grant) error {
+	if !a.open.Load() {
+		return nil
+	}
 	<-ctx.Done()
 	return ctx.Err()
 }
 
-// A revalidation that confirms an earlier lease end moves the timer forward.
-func TestLeaseEndShortenedByRevalidation(t *testing.T) {
+// shorteningAuthz confirms a shorter lease on the first revalidation, which is the one just before send.
+type shorteningAuthz struct {
+	*expiringAuthz
+	once sync.Once
+}
+
+func (a *shorteningAuthz) Revalidate(context.Context, Grant) error {
+	a.once.Do(func() { a.until.Store(time.Now().Add(200 * time.Millisecond)) })
+	return nil
+}
+
+// A shorter lease confirmed by the pre-send revalidation moves the watcher's timer.
+func TestPreSendRevalidationShortensLease(t *testing.T) {
 	e := newEnv(t)
-	e.cfg.RevalidateEvery = 50 * time.Millisecond
+	e.cfg.RevalidateEvery = 10 * time.Second // only the pre-send revalidation runs
 	ea := &expiringAuthz{fakeAuthz: e.authz}
 	ea.until.Store(time.Now().Add(time.Minute))
-	h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: ea, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL})
+	h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: &shorteningAuthz{expiringAuthz: ea}, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
 	e.h = h
-	e.reply = func(w http.ResponseWriter, r *http.Request) {
-		ea.until.Store(time.Now().Add(200 * time.Millisecond)) // the next revalidation confirms a shorter lease
-		<-r.Context().Done()
-	}
+	e.reply = func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() }
 	start := time.Now()
-	if w := e.do(goodPath, goodBody, nil); w.Code != 503 || !strings.Contains(w.Body.String(), "lease_lost") || time.Since(start) > 3*time.Second {
+	if w := e.do(goodPath, goodBody, nil); w.Code != 503 || w.Body.String() != `{"error":"lease_lost"}` || time.Since(start) > 3*time.Second {
 		t.Fatalf("%d %s after %v", w.Code, w.Body, time.Since(start))
 	}
 }
@@ -336,15 +352,19 @@ func TestLeaseEndWhileLookupHangs(t *testing.T) {
 	e.cfg.RevalidateEvery = 20 * time.Millisecond
 	ea := &expiringAuthz{fakeAuthz: e.authz}
 	ea.until.Store(time.Now().Add(300 * time.Millisecond))
-	h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: &hangingAuthz{ea}, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL})
+	ha := &hangingAuthz{expiringAuthz: ea}
+	h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: ha, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
 	e.h = h
-	e.reply = func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() }
+	e.reply = func(w http.ResponseWriter, r *http.Request) { ha.open.Store(true); <-r.Context().Done() }
 	start := time.Now()
-	if w := e.do(goodPath, goodBody, nil); w.Code != 503 || !strings.Contains(w.Body.String(), "lease_lost") || time.Since(start) > 3*time.Second {
+	if w := e.do(goodPath, goodBody, nil); w.Code != 503 || w.Body.String() != `{"error":"lease_lost"}` || time.Since(start) > 3*time.Second {
 		t.Fatalf("%d %s after %v", w.Code, w.Body, time.Since(start))
+	}
+	if e.hits.Load() == 0 {
+		t.Fatal("the call never reached the upstream")
 	}
 }
 
@@ -382,12 +402,14 @@ func TestCountOK(t *testing.T) {
 		body string
 		want bool
 	}{
-		"parts flood":     {`{"contents":[{"parts":[` + strings.TrimSuffix(strings.Repeat("{},", maxElements), ",") + `]}]}`, false},
-		"stop flood":      {`{"generationConfig":{"stopSequences":[` + many + `]}}`, false},
-		"args array":      {`{"contents":[{"parts":[{"functionCall":{"name":"f","args":{"a":[` + many + `]}}}]}]}`, true},
-		"ARGS any casing": {`{"contents":[{"parts":[{"functionCall":{"name":"f","ARGS":[` + many + `]}}]}]}`, true},
-		"after raw":       {`{"contents":[{"parts":[{"functionCall":{"name":"f","args":[1]}}]}],"generationConfig":{"stopSequences":[` + many + `]}}`, false},
-		"bad json":        {`{"contents":[`, false},
+		"parts flood":       {`{"contents":[{"parts":[` + strings.TrimSuffix(strings.Repeat("{},", maxElements), ",") + `]}]}`, false},
+		"stop flood":        {`{"generationConfig":{"stopSequences":[` + many + `]}}`, false},
+		"args array":        {`{"contents":[{"parts":[{"functionCall":{"name":"f","args":{"a":[` + many + `]}}}]}]}`, true},
+		"ARGS any casing":   {`{"contents":[{"parts":[{"functionCall":{"name":"f","ARGS":[` + many + `]}}]}]}`, true},
+		"after raw":         {`{"contents":[{"parts":[{"functionCall":{"name":"f","args":[1]}}]}],"generationConfig":{"stopSequences":[` + many + `]}}`, false},
+		"bad json":          {`{"contents":[`, false},
+		"1e400 in args":     {`{"contents":[{"parts":[{"functionCall":{"name":"f","args":{"n":1e400}}}]}]}`, true},
+		"1e400 in response": {`{"contents":[{"parts":[{"functionResponse":{"name":"f","response":{"n":[1e400]}}}]}]}`, true},
 	} {
 		if got := countOK([]byte(tc.body)); got != tc.want {
 			t.Errorf("%s: %v, want %v", name, got, tc.want)
