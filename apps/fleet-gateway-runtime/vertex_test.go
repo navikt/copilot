@@ -537,13 +537,14 @@ func TestLookupOutageKeepsGeneration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	end, changed, _ := g.Lease.State()
 	f.bare.Store(true)
 	f.leaseStatus.Store(404)
 	if _, err := a.Authorize(context.Background(), profileID, "42", "lease-1", "gemini-4-neon"); err == nil {
 		t.Fatal("bare 404 accepted")
 	}
-	if _, _, live := g.Lease.State(); !live {
-		t.Error("an outage ended the generation")
+	if e2, c2, live := g.Lease.State(); !live || !e2.Equal(end) || c2 != changed {
+		t.Error("an outage changed the generation")
 	}
 }
 

@@ -477,6 +477,29 @@ func TestResultAfterLeaseEndRefused(t *testing.T) {
 	}
 }
 
+// lateRevokeAuthz passes the pre-send check, then another lookup ends the lease before anything is sent.
+type lateRevokeAuthz struct{ *fakeAuthz }
+
+func (a lateRevokeAuthz) Revalidate(ctx context.Context, g Grant) error {
+	err := a.fakeAuthz.Revalidate(ctx, g)
+	a.leases.Revoke(g.Profile + "\x00" + g.JobID)
+	return err
+}
+
+// A lease ended between the pre-send check and the send: nothing leaves and the hold is released.
+func TestLeaseEndedJustBeforeSend(t *testing.T) {
+	e := newEnv(t)
+	e.cfg.RevalidateEvery = 10 * time.Second
+	e.build(t)
+	e.h.d.Authz = lateRevokeAuthz{e.authz}
+	if w := e.do(goodPath, goodBody, nil); w.Code != 503 || w.Body.String() != `{"error":"lease_lost_before_send"}` {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if e.hits.Load() != 0 || e.used() != 0 {
+		t.Fatalf("hits %d, used %d: nothing may be sent or held", e.hits.Load(), e.used())
+	}
+}
+
 // A lookup that hangs does not hold back the cancel at the lease end.
 func TestLeaseEndWhileLookupHangs(t *testing.T) {
 	e := newEnv(t)

@@ -347,6 +347,10 @@ func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, 
 	if h.d.Authz.Revalidate(ctx, g) != nil {
 		return http.StatusServiceUnavailable, nil, usage{}, "", "lease_lost_before_send"
 	}
+	// Another lookup may end the lease after Revalidate unlocks, before the watcher runs; nothing is sent yet.
+	if _, _, live := g.Lease.State(); !live || ctx.Err() != nil {
+		return http.StatusServiceUnavailable, nil, usage{}, "", "lease_lost_before_send"
+	}
 	base := "https://" + Host
 	if h.d.Upstream != "" {
 		base = h.d.Upstream
@@ -435,8 +439,11 @@ func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, 
 	}
 	// Checked here, not only by the watcher, so a watcher that has not run yet cannot let a result through after
 	// the lease ended or the call was cancelled. The hold stays: Google has done the work.
-	if _, _, live := g.Lease.State(); !live || ctx.Err() != nil {
+	if _, _, live := g.Lease.State(); !live {
 		return http.StatusServiceUnavailable, nil, usage{}, gid, "lease_lost"
+	}
+	if ctx.Err() != nil {
+		return http.StatusBadGateway, nil, usage{}, gid, "cancelled"
 	}
 	return http.StatusOK, buf, usage{*um.Prompt, out}, gid, "ok"
 }
