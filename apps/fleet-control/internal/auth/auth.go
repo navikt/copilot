@@ -24,6 +24,8 @@ import (
 const (
 	CallerGateway  = "fleet-gateway"
 	CallerRegistry = "mcp-registry"
+	// CallerRuntimeGateway is the Vertex proxy in fleet-gateway-runtime. Dev only, and only on the lease lookup (#3369).
+	CallerRuntimeGateway = "fleet-gateway-runtime"
 )
 
 // Authz is the M2M guard: a Texas-validated Entra app token whose azp maps
@@ -117,6 +119,25 @@ func (a *Authz) KnownClient(azp string) bool {
 	_, ok := a.callers[azp]
 	_, admin := a.admins[azp]
 	return ok || admin
+}
+
+// WithRuntimeGateway adds the runtime gateway as an M2M caller. An empty id adds nothing.
+// Outside a dev cluster any id is an error, so startup is refused rather than the caller silently admitted.
+func (a *Authz) WithRuntimeGateway(id, cluster string) error {
+	if id == "" {
+		return nil
+	}
+	if !DevCluster(cluster) {
+		return errors.New("fleet-gateway-runtime is a caller in dev clusters only")
+	}
+	if !uuidRe.MatchString(id) {
+		return errors.New("fleet-gateway-runtime client id must be a lowercase UUID")
+	}
+	if a.KnownClient(id) {
+		return errors.New("fleet-gateway-runtime client id must differ from the other callers and admin clients")
+	}
+	a.callers[id] = CallerRuntimeGateway
+	return nil
 }
 
 // WithAdmins sets the admin clients before the guard starts serving requests.

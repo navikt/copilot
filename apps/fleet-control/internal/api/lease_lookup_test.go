@@ -349,3 +349,26 @@ func TestRealPostgresLeaseLookupHeartbeatRace(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+// The runtime gateway (dev, #3369) may read the lease lookup and nothing else.
+func TestRuntimeGatewayOnlyOnLeaseLookup(t *testing.T) {
+	const rtID = "55555555-5555-4555-8555-555555555555"
+	a := testAuthz(t)
+	if err := a.WithRuntimeGateway(rtID, "dev-gcp"); err != nil {
+		t.Fatal(err)
+	}
+	s := newServer()
+	s.leaseLookup = true
+	h := s.routes(a, "", nil, nil)
+	if got := lookupLease(t, h, 1, appClientID, rtID).Code; got == http.StatusUnauthorized || got == http.StatusForbidden {
+		t.Errorf("runtime gateway on lease lookup = %d, want past the guard", got)
+	}
+	for _, p := range []string{"/internal/v1/snapshots/routes", "/internal/v1/snapshots/registry"} {
+		if got := do(t, h, http.MethodGet, p, rtID, "").Code; got != http.StatusForbidden {
+			t.Errorf("runtime gateway on %s = %d, want 403", p, got)
+		}
+	}
+	if got := do(t, h, http.MethodPost, leaseLookupPath+"?job_id=1&client_id="+appClientID, rtID, "").Code; got != http.StatusMethodNotAllowed {
+		t.Errorf("POST lease lookup = %d, want 405", got)
+	}
+}
