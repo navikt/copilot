@@ -1,0 +1,11 @@
+ / Search "maksAntall" 3 lines found
+
+`maksAntall` er definert i `src/main/kotlin/no/nav/demo/Config.kt:4` som `const val maksAntall = 100`.
+
+Konstanten brukes to steder:
+
+- `src/main/kotlin/no/nav/demo/Routes.kt:16`: `oppgaver.take(maksAntall)` gjør at svaret inneholder høyst 100 oppgaver.
+- `src/main/kotlin/no/nav/demo/App.kt:10`: verdien skrives ut i oppstartsmeldingen med `println`.
+
+Søket skilte ikke mellom store og små bokstaver og fant ingen andre treff.
+

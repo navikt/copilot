@@ -1,0 +1,20 @@
+ ● List directory . 5 files found
+
+ MD Read README.md 4 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ / Search "src/**/*" 4 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+- **Oppgave-API:** Ktor-tjenesten svarer på `GET /api/oppgaver` med en JSON-liste over oppgaver, høyst `maksAntall` = 100 (`Routes.kt`, `Config.kt`).
+- **Data:** Listen er hardkodet i minnet og har to oppgaver: «Registrer søknad» og «Send vedtaksbrev». Tjenesten bruker verken database, autentisering eller Kafka.
+- **Kjøring:** Netty kjører tjenesten på port 8080, og den deployes til Nais (namespace `demo`). `nais.yaml` peker på helsesjekkene `/internal/isalive` og `/internal/isready`, men koden har ikke disse endepunktene. Probene vil derfor feile.
+
