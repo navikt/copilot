@@ -84,15 +84,15 @@ Both return `204 No Content` with an empty body after ending the lease. Fleet-co
 
 ## Active lease lookup (internal)
 
-The gateway side asks fleet-control which lease a job holds: `GET /internal/v1/runtime/leases?job_id=<n>&client_id=<agent profile app client id>`. The route is off unless `FLEET_LEASE_LOOKUP=on` (empty is off; any other value fails startup). It has no ingress and accepts only the fleet-gateway Entra app token, checked like every `/internal` route (Texas, plus `aud` and `iss` in fleet-control).
+The gateway side asks fleet-control which lease a job holds: `GET /internal/v1/runtime/leases?job_id=<n>&client_id=<agent profile app client id>`. The route is off unless `FLEET_LEASE_LOOKUP=on` (empty is off; any other value fails startup). It has no ingress and accepts the fleet-gateway Entra app token and, in dev clusters only, the fleet-gateway-runtime token (the Vertex proxy, #3369), checked like every `/internal` route (Texas, plus `aud` and `iss` in fleet-control).
 
-`200 OK` returns `job_id`, `team`, `lease_id`, `claim_token`, `lease_ttl_seconds` and `lease_expires_at`, with `Cache-Control: no-store`. It never returns job params. Do not log `claim_token`.
+`200 OK` returns `job_id`, `team`, `lease_id`, `claim_token`, `lease_ttl_seconds`, `lease_expires_at` and `command` (`continue` or `cancel`), with `Cache-Control: no-store`. The runtime gateway gets the same without `claim_token`. It never returns job params. Do not log `claim_token`.
 
 | HTTP | Meaning |
 | --- | --- |
 | `400` | `job_id` is not a positive integer or `client_id` is not a lowercase UUID. |
 | `401` | `client_id` is not a live, verified, published agent profile, whatever the job id. A profile revoked or expired at that moment gets this too. |
-| `403` | The caller is not the gateway app. |
+| `403` | The caller is neither the gateway app nor, in dev, the runtime gateway. |
 | `404` | No active lease for that job under that profile. Another team or profile, a missing job, an ended or expired lease, a kill or kill switch, grants that are no longer live, a replaced generation and rows without a bound profile all look the same. |
 
 The lookup is read-only and reads lease state and expiry in one statement. A `200` means the lease was active at lookup time; a heartbeat, finish or kill can land before the gateway sees the answer. The gateway is trusted to pass the `client_id` of the agent it authenticated.

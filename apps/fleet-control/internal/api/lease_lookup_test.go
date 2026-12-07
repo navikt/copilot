@@ -15,7 +15,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const leaseLookupPath = "/internal/v1/runtime/leases"
+const (
+	leaseLookupPath  = "/internal/v1/runtime/leases"
+	runtimeGatewayID = "55555555-5555-4555-8555-555555555555"
+)
 
 func lookupLease(t *testing.T, h http.Handler, id int64, clientID, token string) *httptest.ResponseRecorder {
 	t.Helper()
@@ -106,7 +109,11 @@ func claimedLeaseForLookup(t *testing.T) (*jobEnv, Lease, string) {
 	s := newServer()
 	s.leaseLookup = true
 	s.store.Store(&storeBox{e.db})
-	e.h = s.routes(testAuthz(t), adminID, testTeams, testRuntimeAuth(t))
+	a := testAuthz(t)
+	if err := a.WithRuntimeGateway(runtimeGatewayID, "dev-gcp"); err != nil {
+		t.Fatal(err)
+	}
+	e.h = s.routes(a, adminID, testTeams, testRuntimeAuth(t))
 	id := e.createJob(`{"kind":"review","params":{"repo":"navikt/lease-test"}}`)
 	token := tok(1)
 	code, l := e.claim(token)
@@ -352,7 +359,7 @@ func TestRealPostgresLeaseLookupHeartbeatRace(t *testing.T) {
 
 // The runtime gateway (dev, #3369) may read the lease lookup and nothing else.
 func TestRuntimeGatewayOnlyOnLeaseLookup(t *testing.T) {
-	const rtID = "55555555-5555-4555-8555-555555555555"
+	const rtID = runtimeGatewayID
 	a := testAuthz(t)
 	if err := a.WithRuntimeGateway(rtID, "dev-gcp"); err != nil {
 		t.Fatal(err)
@@ -381,5 +388,21 @@ func TestRealPostgresLeaseLookupShowsCancel(t *testing.T) {
 	var got ActiveLease
 	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &got) != nil || got.Command != "cancel" {
 		t.Errorf("lookup = %d %s, want 200 with command cancel", r.Code, r.Body)
+	}
+}
+
+// The runtime gateway gets the lease without the worker's claim token; the gateway's answer is unchanged.
+func TestRealPostgresLeaseLookupRuntimeHasNoClaimToken(t *testing.T) {
+	e, l, _ := claimedLeaseForLookup(t)
+	r := lookupLease(t, e.h, l.JobID, appClientID, runtimeGatewayID)
+	var fields map[string]json.RawMessage
+	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &fields) != nil {
+		t.Fatalf("lookup = %d %s", r.Code, r.Body)
+	}
+	if _, ok := fields["claim_token"]; ok || len(fields) != 6 || string(fields["lease_id"]) != `"`+l.LeaseID+`"` {
+		t.Errorf("runtime lease fields = %v, want the six without claim_token", fields)
+	}
+	if g := lookupLease(t, e.h, l.JobID, appClientID, gatewayID); !strings.Contains(g.Body.String(), `"claim_token"`) {
+		t.Error("gateway answer lost claim_token")
 	}
 }

@@ -87,6 +87,16 @@ type ActiveLease struct {
 	Command string `json:"command"`
 }
 
+// runtimeLease is ActiveLease without claim_token, for the runtime gateway (#3369).
+type runtimeLease struct {
+	JobID           int64     `json:"job_id"`
+	Team            string    `json:"team"`
+	LeaseID         string    `json:"lease_id"`
+	LeaseTTLSeconds int       `json:"lease_ttl_seconds"`
+	LeaseExpiresAt  time.Time `json:"lease_expires_at"`
+	Command         string    `json:"command"`
+}
+
 // HeartbeatRequest is POST /runtime/v1/heartbeat.
 type HeartbeatRequest struct {
 	LeaseID string `json:"lease_id"`
@@ -723,6 +733,11 @@ func (s *server) activeLease(w http.ResponseWriter, r *http.Request) {
 	l, err := js.ActiveLease(ctx, clientID, jobID)
 	if err != nil {
 		writeAPIError(w, "active lease lookup", err)
+		return
+	}
+	if auth.CallerFrom(r.Context()) == auth.CallerRuntimeGateway {
+		// The Vertex proxy never needs the worker's claim token.
+		writeJSON(w, runtimeLease{l.JobID, l.Team, l.LeaseID, l.LeaseTTLSeconds, l.LeaseExpiresAt, l.Command})
 		return
 	}
 	writeJSON(w, l)

@@ -105,12 +105,20 @@ func (a *Authz) Require(h http.HandlerFunc, allowed ...string) http.HandlerFunc 
 		}
 		for _, c := range allowed {
 			if c == caller {
-				h(w, r)
+				h(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, caller)))
 				return
 			}
 		}
 		http.Error(w, "forbidden", http.StatusForbidden)
 	}
+}
+
+type callerKey struct{}
+
+// CallerFrom returns the caller that Require admitted, or "" outside Require.
+func CallerFrom(ctx context.Context) string {
+	c, _ := ctx.Value(callerKey{}).(string)
+	return c
 }
 
 // KnownClient reports whether azp is already an M2M caller or an admin client,
