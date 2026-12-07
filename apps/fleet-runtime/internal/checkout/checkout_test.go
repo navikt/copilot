@@ -593,3 +593,20 @@ func TestFetchTreeEntrySizeCapped(t *testing.T) {
 		t.Fatalf("err = %v, want ErrTooLarge", err)
 	}
 }
+
+// If the shim around git log dies before it records anything, the remaining
+// successful calls (ls-remote) must not count as a complete scan.
+func TestFetchRequiresSuccessfulGitLog(t *testing.T) {
+	needTools(t)
+	base := makeRepo(t, nil)
+	real, err := exec.LookPath("git")
+	must(t, err)
+	killer := filepath.Join(t.TempDir(), "git")
+	must(t, os.WriteFile(killer, []byte("#!/bin/sh\nfor a in \"$@\"; do [ \"$a\" = log ] && "+
+		"{ rm -f \"$FLEET_GIT_STATUS/start.$PPID\"; kill -9 $PPID $$; }; done\nexec "+real+" \"$@\"\n"), 0o755))
+	o := opts(t, base)
+	o.realGit = killer
+	if _, err := Fetch(context.Background(), o, &fakeTokens{}); !errors.Is(err, ErrScanIncomplete) {
+		t.Fatalf("err = %v, want ErrScanIncomplete", err)
+	}
+}

@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -352,7 +353,7 @@ func scan(ctx context.Context, bin, realGit string, env []string, repo, empty, d
 			return err
 		}
 	}
-	script := "#!/bin/sh\n: > \"$FLEET_GIT_STATUS/start.$$\"\n\"$FLEET_REAL_GIT\" \"$@\"\ns=$?\n" +
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$FLEET_GIT_STATUS/start.$$\"\n\"$FLEET_REAL_GIT\" \"$@\"\ns=$?\n" +
 		"printf '%s\\n' \"$s\" > \"$FLEET_GIT_STATUS/exit.$$\"\nexit $s\n"
 	if err := os.WriteFile(filepath.Join(shim, "git"), []byte(script), 0o700); err != nil {
 		return err
@@ -390,19 +391,26 @@ func scan(ctx context.Context, bin, realGit string, env []string, repo, empty, d
 	return nil
 }
 
-// gitCallsOK checks the shim's records: at least one git call, and every
-// call that started wrote exit status 0. A shell killed by signal N leaves
-// 128+N, and a killed shim leaves no exit file at all.
+// gitCallsOK checks the shim's records: every call that started wrote exit
+// status 0, and at least one of them was the git log that produced the
+// history. A shell killed by signal N leaves 128+N, and a killed shim leaves
+// no exit file; other calls (ls-remote) cannot stand in for the log.
 func gitCallsOK(dir string) error {
 	starts, _ := filepath.Glob(filepath.Join(dir, "start.*"))
-	if len(starts) == 0 {
-		return ErrScanIncomplete
-	}
+	logOK := false
 	for _, st := range starts {
 		b, err := os.ReadFile(filepath.Join(dir, "exit."+strings.TrimPrefix(filepath.Base(st), "start.")))
 		if err != nil || strings.TrimSpace(string(b)) != "0" {
 			return ErrScanIncomplete
 		}
+		args, err := os.ReadFile(st)
+		if err != nil {
+			return ErrScanIncomplete
+		}
+		logOK = logOK || slices.Contains(strings.Split(string(args), "\n"), "log")
+	}
+	if !logOK {
+		return ErrScanIncomplete
 	}
 	return nil
 }
