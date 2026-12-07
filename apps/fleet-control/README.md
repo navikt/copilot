@@ -77,6 +77,17 @@ Agent profiles are written through `/apis/fleet.nav.no/v1alpha1/namespaces/{name
 - **Retries are safe.** The spec is compared after defaults are filled in (`onExpiry: Requeue`, `maxAttempts: 3`, or 1 when the profile has a grant above `Read`). Same spec gives 200 and the existing job, another spec 409. The name check runs before the kill switch, so a retry gets 200 while the switch is on and a new job 503. `maxAttempts` above 1 on a profile that may write is 422.
 - Migration `007` adds the orderer columns with default `''`, so an image from before it keeps inserting jobs.
 
+### RepositoryBinding (#3596)
+
+A binding locks a GitHub repository, by numeric id, to a team's namespace, for the CI apply path (#3597). `namespaces/{ns}/repositorybindings` has list, `GET`, `POST` (proposal), `POST {name}/approval` (`{"generation": N}`) and `POST {name}/revocation` (`{"reason": "..."}`).
+
+- **Who.** Members of `{ns}` only, with a person's token from my-copilot; others get 404. An app token (`idtyp: app`) gets 403 on every binding route (on the other `/apis` routes it stays 401). Delegated tokens from other apps do not reach these routes.
+- **Spec.** `repositoryID`, `repositoryOwnerID`, `workflowPath` (`.github/workflows/<file>.yml`) and `namespace` (equal to `metadata.namespace`). `repositoryOwnerID` must equal `FLEET_GITHUB_ORG_ID`; anything else is 400, and with the variable unset every proposal is 503. There is no update: the ids are fixed, and a change is a revocation plus a new proposal.
+- **Approval.** Another person in the team, compared by Entra `oid`, approves the current `metadata.generation`; the proposer gets 403 `SelfApproval`, an old generation 409. The database also refuses an approver with the proposer's `oid`. `status.conditions` `Approved` is then `True`. fleet-control makes no GitHub calls: `status.declarationVerifiedAt` is always `null` here, and the apply path (#3597, #3599) refuses a binding without it.
+- **One live binding per repository**, across all namespaces (partial unique index). A second proposal for the same `repositoryID` anywhere is 409 `RepositoryAlreadyBound` until the first is revoked.
+- **Revocation** by a team member is final and shows at once (`Approved=False`, reason `Revoked`). Revocation by the operator group follows once the kill-switch group check (#3589) is merged.
+- Proposal, approval and revocation each write an audit row in the same transaction. A new approval sends a Slack notice (`FLEET_SLACK_WEBHOOK_URL`).
+
 On every start fleet-control fills `spec` and `spec_hash` on published server versions that lack them.
 
 ## Audit identities and retention (#2763, #2762)
@@ -141,6 +152,7 @@ Not built yet: the public ingress fleet-runtime will reach this through (#2686),
 | `FLEET_GATEWAY_RUNTIME_CLIENT_ID` | fleet-gateway-runtime's Entra client id (the Vertex proxy, #3369), local fallback for `AZURE_APP_PRE_AUTHORIZED_APPS`. Lease lookup only. Outside a dev cluster any id stops startup; it must differ from the other callers and admin clients |
 | `FLEET_RUNTIME_SWEEP_INTERVAL`            | Lease sweep interval, 1s to 5m. Default 15s                                                                                                                                                                                                                                                                                                                                                 |
 | `FLEET_CONTROL_OPERATOR_TEAM`             | Platform team: the only approver of MCPServer versions, revocation in every namespace, vendor registry names, global job kill switch. Dev and prod: `copilot`. Unset: nobody                                                                                                                                                                                                                                                                                                                     |
+| `FLEET_GITHUB_ORG_ID` | The navikt GitHub organisation's numeric id; a binding's `repositoryOwnerID` must equal it. Unset: no binding can be proposed (503). Not a number: startup fails |
 | `NAIS_CLUSTER_NAME`                       | Set by Nais. Route targets must be in this cluster |
 
 Client ids come from `AZURE_APP_PRE_AUTHORIZED_APPS` (set by Nais from `accessPolicy.inbound`), matched on `<NAIS_CLUSTER_NAME>:copilot:<app>`. Local callers fall back to their explicit variables. Every token must also carry `aud` equal to `AZURE_APP_CLIENT_ID` (string or array) and `iss` equal to `AZURE_OPENID_CONFIG_ISSUER`, checked by fleet-control itself on top of Texas; a missing or other value is 401 on every route that reads a token (an `iss` of the wrong JSON type is 503, as any Texas decode error; a wrong-typed `aud` is 401). Startup fails if either variable is empty, or if the gateway or registry id is missing, those ids match, the Texas endpoint is missing or invalid, or the pre-authorized list is invalid JSON.

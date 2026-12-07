@@ -354,3 +354,16 @@ func TestProdCallerSwitchIsDevOnlyAndOnePerson(t *testing.T) {
 		t.Errorf("prod_caller_subs must be exactly one lowercase sha256 hex, got %q", s)
 	}
 }
+
+func TestGitHubOrgIDFailsClosed(t *testing.T) {
+	for v, want := range map[string]int64{"": 0, "42": 42} {
+		if got, err := githubOrgID(v); err != nil || got != want {
+			t.Errorf("%q: got %d, %v", v, got, err)
+		}
+	}
+	for _, v := range []string{"abc", "0", "-1"} {
+		if _, err := githubOrgID(v); err == nil {
+			t.Errorf("%q accepted", v)
+		}
+	}
+}

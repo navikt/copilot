@@ -24,6 +24,7 @@ type RepositoryBindingSpec struct {
 	Namespace         string `json:"namespace"`
 }
 
+// RepositoryBinding is the v1alpha1 object; oids are never in it.
 type RepositoryBinding struct {
 	APIVersion string                `json:"apiVersion"`
 	Kind       string                `json:"kind"`
@@ -245,12 +246,12 @@ func (d *DB) approveBinding(ctx context.Context, c caller, ns, name string, gen 
 		case b.approverOid != nil:
 			return conflict("", ReasonAlreadyGranted, "the binding is already approved")
 		}
-		if _, err := tx.Exec(ctx, `UPDATE repository_bindings SET approved_by = $3, approved_by_oid = $4::uuid, approved_generation = generation,
+		if _, err = tx.Exec(ctx, `UPDATE repository_bindings SET approved_by = $3, approved_by_oid = $4::uuid, approved_generation = generation,
 			approved_at = clock_timestamp(), resource_version = resource_version + 1 WHERE namespace = $1 AND name = $2`, ns, name, c.Ident, c.Oid); err != nil {
 			return err
 		}
 		g := int(gen)
-		if err := auditV1(ctx, tx, c, "repository_binding_approved", bindingKind, ns, name, &g,
+		if err = auditV1(ctx, tx, c, "repository_binding_approved", bindingKind, ns, name, &g,
 			map[string]any{"repositoryID": b.Spec.RepositoryID, "workflowPath": b.Spec.WorkflowPath}); err != nil {
 			return err
 		}
