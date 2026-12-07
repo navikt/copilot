@@ -48,7 +48,7 @@ func TestFleetControlKeyTreeMatchesEntry(t *testing.T) {
 	}
 	want = append(want, '\n')
 	if *updateKeys {
-		if err := os.WriteFile(fleetKeysPath, want, 0o644); err != nil {
+		if err = os.WriteFile(fleetKeysPath, want, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
