@@ -21,6 +21,10 @@ const (
 	// NeonVertexID is the pinned Vertex model ID, matched by equality. Unverified: confirm on the Vertex model page before the first dev call.
 	NeonVertexID = "gemini-4-neon"
 
+	// MaxCallDeadline allows HIGH thinking, which can take minutes before the first token (no streaming here).
+	// A shared ledger's sweep age must stay above it, or a live call's hold could be swept.
+	MaxCallDeadline = 15 * time.Minute
+
 	DefaultCapMicroUSD      int64 = 50_000_000  // 50 USD per team and month
 	PlatformCeilingMicroUSD int64 = 150_000_000 // above this needs platform approval; refused here
 )
@@ -50,7 +54,7 @@ type Config struct {
 	MaxBodyBytes     int64
 	MaxResponseBytes int64
 	MaxOutputTokens  int64
-	CallDeadline     time.Duration // below the ledger sweep age
+	CallDeadline     time.Duration // at most MaxCallDeadline, and below the ledger sweep age; dispatch also stops at token expiry
 	RevalidateEvery  time.Duration
 	Now              func() time.Time // test seam
 }
@@ -74,8 +78,8 @@ func (c Config) validate() error {
 		return errors.New("MaxResponseBytes out of range")
 	case c.MaxOutputTokens <= 0 || c.MaxOutputTokens > 65_536:
 		return errors.New("MaxOutputTokens out of range")
-	case c.CallDeadline <= 0 || c.CallDeadline > 150*time.Second:
-		return errors.New("CallDeadline must be in (0, 150s]")
+	case c.CallDeadline <= 0 || c.CallDeadline > MaxCallDeadline:
+		return errors.New("CallDeadline must be in (0, 15m]")
 	case c.RevalidateEvery <= 0 || c.RevalidateEvery > 10*time.Second:
 		return errors.New("RevalidateEvery must be in (0, 10s]")
 	}

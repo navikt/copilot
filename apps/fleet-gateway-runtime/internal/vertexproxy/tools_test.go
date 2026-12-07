@@ -1,0 +1,208 @@
+package vertexproxy
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+)
+
+const (
+	sig1 = "CiQB0e2Kb+/x9q3Zr7LTd1Uv/AbC+dEf==" // base64 with + / =, which a careless re-encode would change
+	sig2 = "Eh8KHQoKcmVhZF9maWxlEg8KDXBhdGgvc3ludGhldGljLw-_"
+)
+
+const toolsDecl = `"tools":[{"functionDeclarations":[{"name":"read_file","description":"read a synthetic file","parameters":{"type":"OBJECT","properties":{"path":{"type":"STRING"}}}}]}]`
+
+func callReply(name, sig string) string {
+	return `{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"` + name + `","args":{"path":"fixture/a.txt"}},"thoughtSignature":"` + sig + `"}]},"finishReason":"STOP"}],` +
+		`"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":5,"thoughtsTokenCount":5,"totalTokenCount":20}}`
+}
+
+// sentSignatures returns every thoughtSignature in the body that reached the fake Vertex, in order.
+func sentSignatures(t *testing.T, body string) []string {
+	t.Helper()
+	var b struct {
+		Contents []struct {
+			Parts []struct {
+				ThoughtSignature string `json:"thoughtSignature"`
+			} `json:"parts"`
+		} `json:"contents"`
+	}
+	if err := json.Unmarshal([]byte(body), &b); err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, c := range b.Contents {
+		for _, p := range c.Parts {
+			if p.ThoughtSignature != "" {
+				out = append(out, p.ThoughtSignature)
+			}
+		}
+	}
+	return out
+}
+
+// Three rounds of tool calls: the response reaches the agent byte for byte, and each signature the agent echoes
+// back reaches Vertex unchanged, also as raw bytes in the body.
+func TestMultiRoundToolCallsKeepThoughtSignature(t *testing.T) {
+	e := newEnv(t)
+	user := `{"role":"user","parts":[{"text":"list the synthetic fixture"}]}`
+	call := func(sig string) string {
+		return `{"role":"model","parts":[{"functionCall":{"name":"read_file","args":{"path":"fixture/a.txt"}},"thoughtSignature":"` + sig + `"}]}`
+	}
+	result := `{"role":"user","parts":[{"functionResponse":{"name":"read_file","response":{"content":"synthetic"}}}]}`
+
+	rounds := []struct {
+		history string
+		reply   string
+		want    []string
+	}{
+		{user, callReply("read_file", sig1), nil},
+		{user + "," + call(sig1) + "," + result, callReply("read_file", sig2), []string{sig1}},
+		{user + "," + call(sig1) + "," + result + "," + call(sig2) + "," + result, okReply, []string{sig1, sig2}},
+	}
+	for i, r := range rounds {
+		e.reply = func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, r.reply) }
+		w := e.do(goodPath, `{"contents":[`+r.history+`],`+toolsDecl+`}`, nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("round %d: status %d %s", i+1, w.Code, w.Body)
+		}
+		if w.Body.String() != r.reply {
+			t.Errorf("round %d: response changed on the way to the agent", i+1)
+		}
+		sent := e.body.Load().(string)
+		got := sentSignatures(t, sent)
+		if fmt.Sprint(got) != fmt.Sprint(r.want) {
+			t.Errorf("round %d: signatures sent = %v, want %v", i+1, got, r.want)
+		}
+		for _, s := range r.want {
+			if !strings.Contains(sent, `"thoughtSignature":"`+s+`"`) {
+				t.Errorf("round %d: raw bytes of %q not in the outbound body", i+1, s)
+			}
+		}
+		if !strings.Contains(sent, `"functionDeclarations":[{"name":"read_file"`) {
+			t.Errorf("round %d: declarations not forwarded", i+1)
+		}
+	}
+}
+
+func TestToolFieldsRefused(t *testing.T) {
+	u := `{"role":"user","parts":[{"text":"x"}]}`
+	decl := func(d string) string { return `"tools":[{"functionDeclarations":[` + d + `]}]` }
+	many := strings.TrimSuffix(strings.Repeat(`{"name":"f"},`, maxDeclarations+1), ",")
+	for name, body := range map[string]string{
+		"call from user":           `[{"role":"user","parts":[{"functionCall":{"name":"f","args":{}}}]}]`,
+		"response from model":      `[` + u + `,{"role":"model","parts":[{"functionResponse":{"name":"f","response":{}}}]}]`,
+		"signature on user part":   `[{"role":"user","parts":[{"text":"x","thoughtSignature":"` + sig1 + `"}]}]`,
+		"signature with html char": `[` + u + `,{"role":"model","parts":[{"text":"x","thoughtSignature":"ab<cd"}]}]`,
+		"thought on user part":     `[{"role":"user","parts":[{"text":"x","thought":true}]}]`,
+		"thought without text":     `[` + u + `,{"role":"model","parts":[{"functionCall":{"name":"f"},"thought":true}]}]`,
+		"text and call in one":     `[` + u + `,{"role":"model","parts":[{"text":"x","functionCall":{"name":"f"}}]}]`,
+		"empty part":               `[{"role":"user","parts":[{}]}]`,
+		"bad call name":            `[` + u + `,{"role":"model","parts":[{"functionCall":{"name":"f g"}}]}]`,
+		"args not object":          `[` + u + `,{"role":"model","parts":[{"functionCall":{"name":"f","args":[1]}}]}]`,
+		"response missing":         `[` + u + `,{"role":"user","parts":[{"functionResponse":{"name":"f"}}]}]`,
+		"inline data":              `[{"role":"user","parts":[{"inlineData":{"mimeType":"text/plain","data":"eA=="}}]}]`,
+		"file data":                `[{"role":"user","parts":[{"fileData":{"fileUri":"gs://b/o"}}]}]`,
+		"executable code":          `[` + u + `,{"role":"model","parts":[{"executableCode":{"code":"x"}}]}]`,
+		"signature in system":      `[` + u + `],"systemInstruction":{"parts":[{"text":"x","thoughtSignature":"` + sig1 + `"}]}`,
+	} {
+		e := newEnv(t)
+		if w := e.do(goodPath, `{"contents":`+body+`,`+toolsDecl+`}`, nil); w.Code != 400 || e.hits.Load() != 0 {
+			t.Errorf("%s: %d hits=%d", name, w.Code, e.hits.Load())
+		}
+	}
+	for name, tools := range map[string]string{
+		"search beside functions": `"tools":[{"functionDeclarations":[{"name":"f"}],"googleSearch":{}}]`,
+		"codeExecution":           `"tools":[{"codeExecution":{}}]`,
+		"urlContext":              `"tools":[{"urlContext":{}}]`,
+		"enterpriseWebSearch":     `"tools":[{"enterpriseWebSearch":{}}]`,
+		"empty declarations":      decl(``),
+		"bad declaration name":    decl(`{"name":"1f"}`),
+		"parameters not object":   decl(`{"name":"f","parameters":"x"}`),
+		"unknown declaration key": decl(`{"name":"f","behavior":"NON_BLOCKING"}`),
+		"too many declarations":   decl(many),
+		"toolConfig":              decl(`{"name":"f"}`) + `,"toolConfig":{"functionCallingConfig":{"mode":"ANY"}}`,
+	} {
+		e := newEnv(t)
+		if w := e.do(goodPath, `{"contents":[`+u+`],`+tools+`}`, nil); w.Code != 400 || e.hits.Load() != 0 {
+			t.Errorf("%s: %d hits=%d", name, w.Code, e.hits.Load())
+		}
+	}
+	e := newEnv(t)
+	if w := e.do(goodPath, `{"contents":[`+u+`],`+decl(strings.TrimSuffix(strings.Repeat(`{"name":"f"},`, maxDeclarations), ","))+`}`, nil); w.Code != 200 {
+		t.Errorf("exactly %d declarations: %d", maxDeclarations, w.Code)
+	}
+}
+
+// Vertex refuses thinking_budget next to thinking_level; we refuse every budget form before any hold or call.
+func TestThinkingBudgetAndSnakeCaseRefused(t *testing.T) {
+	u := `{"role":"user","parts":[{"text":"x"}]}`
+	for name, tc := range map[string]string{
+		"thinking_level":       `{"thinking_level":"HIGH"}`,
+		"thinking_budget":      `{"thinking_budget":1024}`,
+		"thinkingBudget":       `{"thinkingBudget":1024}`,
+		"level and budget":     `{"thinkingLevel":"HIGH","thinkingBudget":1024}`,
+		"snake level + budget": `{"thinking_level":"HIGH","thinking_budget":1024}`,
+		"xhigh":                `{"thinkingLevel":"XHIGH"}`,
+	} {
+		e := newEnv(t)
+		w := e.do(goodPath, `{"contents":[`+u+`],"generationConfig":{"thinkingConfig":`+tc+`}}`, nil)
+		if w.Code != 400 || e.hits.Load() != 0 || e.used() != 0 {
+			t.Errorf("%s: %d hits=%d used=%d", name, w.Code, e.hits.Load(), e.used())
+		}
+		if strings.Contains(w.Body.String(), "budget") || strings.Contains(w.Body.String(), "thinking") {
+			t.Errorf("%s: body leaks the reason: %s", name, w.Body)
+		}
+	}
+	e := newEnv(t)
+	if w := e.do(goodPath, `{"contents":[`+u+`],"generationConfig":{"thinkingConfig":{"thinkingLevel":"HIGH"}}}`, nil); w.Code != 200 {
+		t.Errorf("thinkingLevel HIGH alone: %d", w.Code)
+	}
+}
+
+type deadlineTransport struct{ left time.Duration }
+
+func (d *deadlineTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if dl, ok := r.Context().Deadline(); ok {
+		d.left = time.Until(dl)
+	}
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+// HIGH thinking can take minutes before the first token: the call may run up to MaxCallDeadline,
+// but never past the caller's token.
+func TestLongThinkingDeadline(t *testing.T) {
+	for name, tc := range map[string]struct {
+		tokenLeft time.Duration
+		min, max  time.Duration
+	}{
+		"full deadline":    {time.Hour, MaxCallDeadline - time.Minute, MaxCallDeadline},
+		"token ends first": {5 * time.Minute, 4 * time.Minute, 5 * time.Minute},
+	} {
+		e := newEnv(t)
+		e.cfg.CallDeadline = MaxCallDeadline
+		e.ver.cl.Expires = t0.Add(tc.tokenLeft)
+		tr := &deadlineTransport{}
+		h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL, Transport: tr})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		e.h = h
+		if w := e.do(goodPath, goodBody, nil); w.Code != 200 {
+			t.Fatalf("%s: %d", name, w.Code)
+		}
+		if tr.left < tc.min || tr.left > tc.max {
+			t.Errorf("%s: call deadline %v, want in [%v, %v]", name, tr.left, tc.min, tc.max)
+		}
+	}
+	c := newEnv(t).cfg
+	c.CallDeadline = MaxCallDeadline + time.Second
+	if c.validate() == nil {
+		t.Error("CallDeadline above MaxCallDeadline must fail")
+	}
+}

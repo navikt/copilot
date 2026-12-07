@@ -5,14 +5,41 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"regexp"
 )
 
 // The agent's body is parsed into closed structs and re-marshalled. Nothing from the raw body is forwarded,
 // so unknown fields, duplicate keys and trailing data cannot reach Vertex.
-// shortcut: text parts only (no function calling, files or tools), when the agent needs tool calls add reviewed fields here.
+// Function calling is allowed in dev (owner, 7 Dec, #3369): declarations, calls, responses and thought signatures.
+// Files, inline data, executable code and every non-function tool stay out.
+
+type functionCall struct {
+	Name string          `json:"name"`
+	Args json.RawMessage `json:"args,omitempty"`
+}
+
+type functionResponse struct {
+	Name     string          `json:"name"`
+	Response json.RawMessage `json:"response"`
+}
 
 type part struct {
-	Text *string `json:"text"`
+	Text             *string           `json:"text,omitempty"`
+	Thought          bool              `json:"thought,omitempty"`
+	FunctionCall     *functionCall     `json:"functionCall,omitempty"`
+	FunctionResponse *functionResponse `json:"functionResponse,omitempty"`
+	// ThoughtSignature is opaque to us and must reach Vertex byte for byte, or the next turn fails.
+	ThoughtSignature string `json:"thoughtSignature,omitempty"`
+}
+
+type functionDeclaration struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description,omitempty"`
+	Parameters  json.RawMessage `json:"parameters,omitempty"`
+}
+
+type tool struct {
+	FunctionDeclarations []functionDeclaration `json:"functionDeclarations"`
 }
 
 type content struct {
@@ -49,6 +76,7 @@ type inbound struct {
 
 type outbound struct {
 	Contents          []content         `json:"contents"`
+	Tools             []tool            `json:"tools,omitempty"`
 	SystemInstruction *content          `json:"systemInstruction,omitempty"`
 	GenerationConfig  generationConfig  `json:"generationConfig"`
 	Labels            map[string]string `json:"labels"`
@@ -67,8 +95,15 @@ func buildOutbound(body []byte, team string, maxOut int64) ([]byte, error) {
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) { // single root value
 		return nil, errBadRequest
 	}
-	if in.Tools != nil || in.ToolConfig != nil || in.CachedContent != nil {
+	if in.ToolConfig != nil || in.CachedContent != nil {
 		return nil, errBadRequest
+	}
+	var tools []tool
+	if in.Tools != nil {
+		var err error
+		if tools, err = parseTools(in.Tools); err != nil {
+			return nil, err
+		}
 	}
 	if len(in.Contents) == 0 || !partsOK(in.Contents) || (in.SystemInstruction != nil && !partsOK([]content{*in.SystemInstruction})) {
 		return nil, errBadRequest
@@ -91,7 +126,47 @@ func buildOutbound(body []byte, team string, maxOut int64) ([]byte, error) {
 			gc.ThinkingConfig = t
 		}
 	}
-	return json.Marshal(outbound{in.Contents, in.SystemInstruction, gc, map[string]string{"team": team}})
+	return json.Marshal(outbound{in.Contents, tools, in.SystemInstruction, gc, map[string]string{"team": team}})
+}
+
+var (
+	fnNameRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,63}$`)
+	// Base64 alphabets only: json.Marshal rewrites <, > and &, so anything else could change on the way out.
+	signatureRe = regexp.MustCompile(`^[A-Za-z0-9+/=_-]+$`) // length is bounded by MaxBodyBytes
+)
+
+const maxDeclarations = 128
+
+// parseTools accepts only a non-empty list of function declarations. Every other tool kind (googleSearch,
+// retrieval, codeExecution, urlContext, ...) is an unknown field and refused.
+func parseTools(raw json.RawMessage) ([]tool, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	var ts []tool
+	if err := dec.Decode(&ts); err != nil || len(ts) == 0 {
+		return nil, errBadRequest
+	}
+	n := 0
+	for _, t := range ts {
+		if len(t.FunctionDeclarations) == 0 {
+			return nil, errBadRequest
+		}
+		for _, d := range t.FunctionDeclarations {
+			n++
+			if !fnNameRe.MatchString(d.Name) || len(d.Description) > 4096 || (d.Parameters != nil && !isObject(d.Parameters)) {
+				return nil, errBadRequest
+			}
+		}
+	}
+	if n > maxDeclarations {
+		return nil, errBadRequest
+	}
+	return ts, nil
+}
+
+func isObject(raw json.RawMessage) bool {
+	var m map[string]json.RawMessage
+	return json.Unmarshal(raw, &m) == nil && m != nil
 }
 
 func partsOK(cs []content) bool {
@@ -103,10 +178,36 @@ func partsOK(cs []content) bool {
 			return false
 		}
 		for _, p := range c.Parts {
-			if p.Text == nil {
+			if !partOK(c.Role, p) {
 				return false
 			}
 		}
+	}
+	return true
+}
+
+// partOK: exactly one payload per part. Calls come from the model, responses from the user side,
+// and signatures and thoughts only on model parts, as Vertex returned them.
+func partOK(role string, p part) bool {
+	kinds := 0
+	for _, set := range []bool{p.Text != nil, p.FunctionCall != nil, p.FunctionResponse != nil} {
+		if set {
+			kinds++
+		}
+	}
+	switch {
+	case kinds != 1:
+		return false
+	case (p.ThoughtSignature != "" || p.Thought) && role != "model":
+		return false
+	case p.ThoughtSignature != "" && !signatureRe.MatchString(p.ThoughtSignature):
+		return false
+	case p.Thought && p.Text == nil:
+		return false
+	case p.FunctionCall != nil:
+		return role == "model" && fnNameRe.MatchString(p.FunctionCall.Name) && (p.FunctionCall.Args == nil || isObject(p.FunctionCall.Args))
+	case p.FunctionResponse != nil:
+		return role == "user" && fnNameRe.MatchString(p.FunctionResponse.Name) && isObject(p.FunctionResponse.Response)
 	}
 	return true
 }
