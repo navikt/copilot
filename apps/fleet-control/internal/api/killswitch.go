@@ -29,16 +29,20 @@ func (s *server) operatorRoutes(g gate) {
 // operator runs an operator route that routeTable admitted (token and group checked in gate.authorize).
 // Anything else is 403; a bad namespace 400, the database down 503.
 func (s *server) operator(h func(http.ResponseWriter, *http.Request, caller, *DB) error) http.HandlerFunc {
+	return s.operatorKind("killswitches", h)
+}
+
+func (s *server) operatorKind(kind string, h func(http.ResponseWriter, *http.Request, caller, *DB) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		c := callerOf(r.Context())
 		if c == nil || c.typ != callerOperatorGroup {
-			writeStatus(w, r, "killswitches", stErr(http.StatusForbidden, ReasonNotOperatorTeam, "the kill switch is for the operator group"))
+			writeStatus(w, r, kind, stErr(http.StatusForbidden, ReasonNotOperatorTeam, "this route is for the operator group"))
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
 		if ns := r.PathValue("namespace"); ns != "" && !dnsLabelRegex.MatchString(ns) {
-			writeStatus(w, r, "killswitches", stErr(http.StatusBadRequest, ReasonBadRequest, "namespace must be a lowercase DNS label"))
+			writeStatus(w, r, kind, stErr(http.StatusBadRequest, ReasonBadRequest, "namespace must be a lowercase DNS label"))
 			return
 		}
 		var db *DB
@@ -46,10 +50,10 @@ func (s *server) operator(h func(http.ResponseWriter, *http.Request, caller, *DB
 			db, _ = box.snapshotStore.(*DB)
 		}
 		if db == nil {
-			writeStatus(w, r, "killswitches", errDBUnavailable)
+			writeStatus(w, r, kind, errDBUnavailable)
 			return
 		}
-		writeStatus(w, r, "killswitches", h(w, r.WithContext(ctx), caller{Ident: c.ident, Oid: c.oid, Azp: c.azp}, db))
+		writeStatus(w, r, kind, h(w, r.WithContext(ctx), caller{Ident: c.ident, Oid: c.oid, Azp: c.azp}, db))
 	}
 }
 

@@ -154,7 +154,7 @@ func TestRealPostgresNodstoppFirstCheckReadsLookback(t *testing.T) {
 	e.exec(`UPDATE nodstopp_checkpoints SET first_from = first_from - interval '30 hours'`)
 	d.run(context.Background())
 	e.exec(`INSERT INTO audit_events (actor, actor_kind, action, namespace, name, at) VALUES ('unknown-app', 'Application', 'job_claimed', 'team-x', '1', now() - interval '28 hours')`)
-	d.criteria = []Criterion{runtimeOutsideTeams{db: e.db, allow: map[string][]string{runtimeID: {"team-a"}}}}
+	d.criteria = []Criterion{runtimeOutsideTeams{db: e.db}}
 	d.run(context.Background())
 	if signal("security_incident", "unknown") != 1 {
 		t.Fatal("evidence from before the first successful check was skipped")
@@ -199,7 +199,7 @@ func TestRealPostgresNodstoppSecurityIncident(t *testing.T) {
 	if c, _ := e.claim(tok(1)); c != 200 {
 		t.Fatalf("claim %d", c)
 	}
-	crit := runtimeOutsideTeams{db: e.db, allow: map[string][]string{runtimeID: {"team-a"}}}
+	crit := runtimeOutsideTeams{db: e.db}
 	check := func(since time.Time) []Hit {
 		t.Helper()
 		h, err := crit.Check(context.Background(), since)
