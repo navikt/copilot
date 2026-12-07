@@ -134,6 +134,9 @@ export type AuditEvent = {
   detail?: { from?: number; reason?: string };
 };
 
+/** An active job kill switch. scope is "global" or "team:<name>"; no row means off. */
+export type KillSwitch = { scope: string; reason: string; setBy: string; setAt: string; setByOperator: boolean };
+
 /** What a page shows instead of data: no access, or fleet-control is unavailable. */
 export type FleetProblem = "forbidden" | "conflict" | "unavailable";
 
@@ -395,4 +398,15 @@ export const fleetApi = {
       serverRef: { ...serverRef, namespace: seg(serverRef.namespace), name: seg(serverRef.name) },
       contentHash,
     }),
+  /** The operator group only (groups claim in the token, no Console lookup). */
+  killSwitches: () => fleetGet<List<KillSwitch>>(`${API}/killswitches`),
+  /** engage never takes a resourceVersion: a stop must not fail on a stale page. */
+  setKillSwitch: (team: string | null, verb: "engage" | "release", reason: string) =>
+    fleetGet<List<KillSwitch>>(
+      `${team === null ? API : ns(team)}/killswitches/${team === null ? "global" : "team"}/${verb}`,
+      "POST",
+      {
+        reason,
+      }
+    ),
 };

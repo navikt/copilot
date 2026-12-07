@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getUser, getUserToken } from "@/lib/auth";
-import { fleetApi, requireFleet, type MCPServerSpec, type RegistryEntry } from "@/lib/fleet-control";
+import { FleetControlError, fleetApi, requireFleet, type MCPServerSpec, type RegistryEntry } from "@/lib/fleet-control";
 import {
   MAX_TOOLS,
   REGISTRY_REQUIRED,
@@ -170,6 +170,22 @@ const reasonOf = (b: Body) => {
   return reason && reason.length <= 500 ? reason : null;
 };
 
+/** The kill switch. namespace "" is the global switch. fleet-control checks the operator group again. */
+async function killSwitch(b: Body, verb: "engage" | "release") {
+  const team = str(b, "namespace");
+  if (team && !isName(team)) return fail(BAD_FORM, 400);
+  const reason = reasonOf(b);
+  if (!reason) return fail("Skriv en begrunnelse på høyst 500 tegn.", 400);
+  try {
+    await fleetApi.setKillSwitch(team || null, verb, reason);
+  } catch (err) {
+    if (err instanceof FleetControlError && err.status === 403)
+      return fail("Bare operatørgruppen kan bruke nødstoppen.", 403);
+    return failure(err, team, "", NaN);
+  }
+  return NextResponse.json({ href: "/fleet/nodstopp" });
+}
+
 export async function POST(request: Request) {
   requireFleet();
   // Same check as the other protected API routes: an introspected user, not only a token.
@@ -179,6 +195,7 @@ export async function POST(request: Request) {
     return fail("Vi kunne ikke bekrefte at skjemaet kom fra denne siden. Last inn siden på nytt.", 403);
   const b = (await request.json().catch(() => null)) as Body | null;
   if (!b || typeof b !== "object") return fail("Noe er galt med skjemaet. Last inn siden på nytt.", 400);
+  if (b.action === "engage" || b.action === "release") return killSwitch(b, b.action);
   const [ns, name] = [str(b, "namespace"), str(b, "name")];
   if (!isName(ns) || !isName(name))
     return fail("Team og navn må være små bokstaver, tall og bindestrek, høyst 63 tegn.", 400);

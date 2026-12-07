@@ -59,6 +59,33 @@ describe("POST /api/fleet", () => {
     await expect(post({})).rejects.toThrow("NEXT_NOT_FOUND");
   });
 
+  it("engages the global kill switch with the reason, never a resourceVersion", async () => {
+    const res = await post({ action: "engage", namespace: "", reason: "incident" });
+    await expect(res.json()).resolves.toEqual({ href: "/fleet/nodstopp" });
+    const [url, init] = fetch.mock.calls[0];
+    expect(url).toBe("http://fc/apis/fleet.nav.no/v1alpha1/killswitches/global/engage");
+    expect(JSON.parse(init.body)).toEqual({ reason: "incident" });
+  });
+
+  it("releases a team switch, and refuses a bad team or no reason before any call", async () => {
+    expect((await post({ action: "release", namespace: "Team A", reason: "x" })).status).toBe(400);
+    expect((await post({ action: "release", namespace: "team-a", reason: " " })).status).toBe(400);
+    expect(fetch).not.toHaveBeenCalled();
+    await post({ action: "release", namespace: "team-a", reason: "over" });
+    expect(fetch.mock.calls[0][0]).toBe(
+      "http://fc/apis/fleet.nav.no/v1alpha1/namespaces/team-a/killswitches/team/release"
+    );
+  });
+
+  it("says only the operator group may use the kill switch on 403", async () => {
+    fetch.mockResolvedValueOnce(
+      new Response(JSON.stringify({ kind: "Status", reason: "NotOperatorTeam" }), { status: 403 })
+    );
+    const res = await post({ action: "engage", namespace: "", reason: "x" });
+    expect(res.status).toBe(403);
+    await expect(res.json()).resolves.toMatchObject({ error: "Bare operatørgruppen kan bruke nødstoppen." });
+  });
+
   it("approves with the generation and content hash, and answers with the page", async () => {
     const res = await post({
       action: "approve",
