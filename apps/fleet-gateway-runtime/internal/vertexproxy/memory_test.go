@@ -39,6 +39,7 @@ func TestPeakMemoryFourMaxCalls(t *testing.T) {
 		{"rejected_contents", fill(`{"contents":[`, `{"parts":[]}`, `]}`), 400},
 		{"rejected_declarations", fill(`{"contents":[{"parts":[{"text":"x"}]}],"tools":[{"functionDeclarations":[`, `{"name":"a"}`, `]}]}`), 400},
 		{"accepted_parameters", params(maxIn), 200},
+		{"accepted_html", `{"contents":[{"role":"user","parts":[` + strings.TrimSuffix(strings.Repeat(strings.ReplaceAll(part, "xx", "<<")+",", maxParts), ",") + `]}]}`, 200},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newEnv(t)

@@ -178,7 +178,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusBadRequest, "bad_request")
 		return
 	}
-	out, err := buildOutbound(body, g.Team, h.cfg.MaxOutputTokens)
+	out, err := buildOutbound(body, g.Team, h.cfg.MaxOutputTokens, h.cfg.MaxBodyBytes)
 	if err != nil {
 		reply(w, http.StatusBadRequest, "bad_request")
 		return

@@ -838,3 +838,15 @@ func TestReadDeadlineUsesRealClock(t *testing.T) {
 		t.Fatal(resp.StatusCode)
 	}
 }
+
+func TestOutboundStaysWithinBodyLimit(t *testing.T) {
+	body := []byte(`{"contents":[{"role":"user","parts":[{"text":"` + strings.Repeat("<>&", 1000) + `"}]}]}`)
+	limit := int64(len(body))
+	out, err := buildOutbound(body, "team-a", 100, limit)
+	if err != nil || int64(len(out)) > limit+outboundSlack {
+		t.Fatalf("outbound %d bytes over limit %d: %v", len(out), limit, err)
+	}
+	if _, err := buildOutbound(body, "team-a", 100, int64(len(out))-outboundSlack-1); err != errBadRequest {
+		t.Fatalf("outbound over limit accepted: %v", err)
+	}
+}

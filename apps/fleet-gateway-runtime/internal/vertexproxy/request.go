@@ -90,7 +90,10 @@ type outbound struct {
 var errBadRequest = errors.New("bad request")
 
 // buildOutbound validates the body and returns the bytes to send. maxOut is both the clamp and the reservation bound.
-func buildOutbound(body []byte, team string, maxOut int64) ([]byte, error) {
+// outboundSlack covers what the proxy adds to a body (generationConfig, labels); re-encoding never grows the rest.
+const outboundSlack = 1 << 10
+
+func buildOutbound(body []byte, team string, maxOut, maxBytes int64) ([]byte, error) {
 	if !countOK(body) {
 		return nil, errBadRequest
 	}
@@ -134,13 +137,24 @@ func buildOutbound(body []byte, team string, maxOut int64) ([]byte, error) {
 			gc.ThinkingConfig = t
 		}
 	}
-	return json.Marshal(outbound{in.Contents, tools, in.SystemInstruction, gc, map[string]string{"team": team}})
+	// No HTML escaping: json.Marshal turns each <, > and & into six bytes, so a body within the limit could grow sixfold.
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(outbound{in.Contents, tools, in.SystemInstruction, gc, map[string]string{"team": team}}); err != nil {
+		return nil, err
+	}
+	out := bytes.TrimSuffix(b.Bytes(), []byte("\n"))
+	if int64(len(out)) > maxBytes+outboundSlack {
+		return nil, errBadRequest
+	}
+	return out, nil
 }
 
 var (
 	fnNameRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,63}$`)
 	callIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{0,128}$`)
-	// Base64 alphabets only: json.Marshal rewrites <, > and &, so anything else could change on the way out.
+	// Base64 alphabets only, so the value cannot change on the way out.
 	signatureRe = regexp.MustCompile(`^[A-Za-z0-9+/=_-]+$`) // length is bounded by MaxBodyBytes
 )
 
