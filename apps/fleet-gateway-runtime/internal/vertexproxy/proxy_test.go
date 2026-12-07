@@ -850,3 +850,21 @@ func TestOutboundStaysWithinBodyLimit(t *testing.T) {
 		t.Fatalf("outbound over limit accepted: %v", err)
 	}
 }
+
+func TestOutboundRefusesGrowingBodies(t *testing.T) {
+	wrap := func(text string) []byte { return []byte(`{"contents":[{"role":"user","parts":[{"text":"` + text + `"}]}]}`) }
+	if _, err := buildOutbound(wrap("ok\xff"), "team-a", 100, 1<<20); err != errBadRequest {
+		t.Fatalf("invalid UTF-8 accepted: %v", err)
+	}
+	seps := wrap(strings.Repeat("  ", 500))
+	if _, err := buildOutbound(seps, "team-a", 100, int64(len(seps))+3000); err != nil {
+		t.Fatalf("separators within the limit refused: %v", err)
+	}
+	if _, err := buildOutbound(seps, "team-a", 100, int64(len(seps))); err != errBadRequest {
+		t.Fatalf("separators that grow past the limit accepted: %v", err)
+	}
+	// Refused before decoding: no allocation, so the growth never reaches memory.
+	if n := testing.AllocsPerRun(10, func() { _, _ = buildOutbound(seps, "team-a", 100, int64(len(seps))) }); n > 0 {
+		t.Fatalf("separators decoded before refusal: %v allocations", n)
+	}
+}

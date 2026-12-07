@@ -39,6 +39,8 @@ func TestPeakMemoryFourMaxCalls(t *testing.T) {
 		{"rejected_contents", fill(`{"contents":[`, `{"parts":[]}`, `]}`), 400},
 		{"rejected_declarations", fill(`{"contents":[{"parts":[{"text":"x"}]}],"tools":[{"functionDeclarations":[`, `{"name":"a"}`, `]}]}`), 400},
 		{"accepted_parameters", params(maxIn), 200},
+		{"rejected_separators", `{"contents":[{"role":"user","parts":[` + strings.TrimSuffix(strings.Repeat(strings.ReplaceAll(part, "xxx", "\u2028")+",", maxParts), ",") + `]}]}`, 400},
+		{"rejected_invalid_utf8", `{"contents":[{"role":"user","parts":[` + strings.TrimSuffix(strings.Repeat(strings.ReplaceAll(part, "x", "\xff")+",", maxParts), ",") + `]}]}`, 400},
 		{"accepted_html", `{"contents":[{"role":"user","parts":[` + strings.TrimSuffix(strings.Repeat(strings.ReplaceAll(part, "xx", "<<")+",", maxParts), ",") + `]}]}`, 200},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

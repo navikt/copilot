@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // The agent's body is parsed into closed structs and re-marshalled. Nothing from the raw body is forwarded,
@@ -90,10 +91,17 @@ type outbound struct {
 var errBadRequest = errors.New("bad request")
 
 // buildOutbound validates the body and returns the bytes to send. maxOut is both the clamp and the reservation bound.
-// outboundSlack covers what the proxy adds to a body (generationConfig, labels); re-encoding never grows the rest.
+// outboundSlack covers what the proxy adds to a body (generationConfig, labels).
+// Re-encoding grows the rest only through invalid UTF-8 (refused) and U+2028/U+2029 (3 to 6 bytes), bounded before decoding.
 const outboundSlack = 1 << 10
 
 func buildOutbound(body []byte, team string, maxOut, maxBytes int64) ([]byte, error) {
+	if !utf8.Valid(body) {
+		return nil, errBadRequest
+	}
+	if int64(len(body))+3*int64(bytes.Count(body, []byte("\u2028"))+bytes.Count(body, []byte("\u2029"))) > maxBytes+outboundSlack {
+		return nil, errBadRequest
+	}
 	if !countOK(body) {
 		return nil, errBadRequest
 	}
