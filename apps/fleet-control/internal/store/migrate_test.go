@@ -511,3 +511,36 @@ func TestMigrationPrefixesUnique(t *testing.T) {
 		}
 	})
 }
+
+// A *.notx.sql migration runs outside a transaction, and a retry rebuilds an
+// index an earlier failed attempt left INVALID.
+func TestRealPostgresNoTxMigrationRebuildsInvalidIndex(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	valid := func() bool {
+		t.Helper()
+		var ok bool
+		if err := db.pool.QueryRow(ctx, `SELECT indisvalid FROM pg_index WHERE indexrelid = 'audit_events_at'::regclass`).Scan(&ok); err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !valid() {
+		t.Fatal("index not valid after migrate")
+	}
+	if _, err := db.pool.Exec(ctx, `UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'audit_events_at'::regclass;
+		DELETE FROM schema_migrations WHERE version = '20261207T1201_audit_events_at.notx.sql'`); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := db.Migrate(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !valid() {
+		t.Fatal("INVALID index not rebuilt")
+	}
+}

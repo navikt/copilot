@@ -6,42 +6,61 @@ import (
 	"log/slog"
 	"os"
 	"slices"
+	"strconv"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 )
 
 // Nødstopp (#2686): stop criteria that alert. A person pauses the pilot with
-// the global kill switch; the detector never writes it (owner decision
-// 2026-12-07). Sandbox and budget criteria plug in as further Criterion values.
+// the kill switch; the detector never writes it (owner decision F109,
+// 2026-12-07). It writes only nodstopp_checkpoints and nodstopp_signals.
+// Sandbox and budget criteria plug in as further Criterion values.
 
 // Criterion is one stop criterion.
 type Criterion interface {
 	Name() string
-	// Check returns evidence counts by team; empty when the criterion is not met.
-	Check(ctx context.Context) (map[string]int, error)
+	// Check returns the evidence seen since the given time; empty when the
+	// criterion is not met. A criterion without history may ignore since.
+	Check(ctx context.Context, since time.Time) ([]Hit, error)
+}
+
+// Hit is one piece of evidence. Ref identifies it within its criterion, so
+// overlapping windows and several replicas record it once.
+type Hit struct {
+	Team string
+	Ref  string
 }
 
 var (
 	nodstoppSignal = promauto.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "fleet_nodstopp_signal",
-		Help: "Evidence count of a met nødstopp criterion by team, from the last successful check (#2686).",
+		Help: "Unacknowledged evidence of a met nødstopp criterion by team, read from nodstopp_signals (#2686).",
 	}, []string{"criterion", "team"})
 	nodstoppReadErrors = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "fleet_nodstopp_read_errors_total",
-		Help: "Nødstopp criterion checks that failed to read their signals, by category: timeout, permission or other (#2686).",
+		Help: "Nødstopp checks that failed to read or record their signals, by category: timeout, permission or other (#2686).",
 	}, []string{"category"})
+	nodstoppLastSuccess = promauto.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "fleet_nodstopp_last_success_timestamp",
+		Help: "Unix time of the last successful check per nødstopp criterion on this replica (#2686).",
+	}, []string{"criterion"})
 )
 
 // nodstoppTimeout bounds each check on its own.
 var nodstoppTimeout = 10 * time.Second
 
+type signalKey struct{ criterion, team string }
+
 type detector struct {
+	db       *DB
 	criteria []Criterion
 	teams    map[string]bool // known teams; any other value is labelled unknown
-	emitted  map[string]map[string]int
+	overlap  time.Duration   // re-read before the checkpoint, for rows committed late
+	emitted  map[signalKey]bool
 }
 
 // teamLabel bounds label values and keeps free text from the database out of
@@ -73,44 +92,107 @@ func sqlState(err error) string {
 	return ""
 }
 
-// run checks every criterion once. A failed read is counted and logged; the
-// gauge keeps its last value, so an alert does not clear because reads fail.
+func readFailed(criterion string, err error) {
+	cat := errCategory(err)
+	nodstoppReadErrors.WithLabelValues(cat).Inc()
+	slog.Error("nødstopp: read failed", "criterion", criterion, "category", cat, "sqlstate", sqlState(err))
+}
+
+// run checks every criterion once, records new evidence and sets the gauge
+// from the unacknowledged signals. A failed read is counted and logged, and
+// the gauge keeps its last value, so an alert does not clear because reads fail.
 func (d *detector) run(ctx context.Context) {
 	for _, c := range d.criteria {
 		cctx, cancel := context.WithTimeout(ctx, nodstoppTimeout)
-		hits, err := c.Check(cctx)
+		err := d.check(cctx, c)
 		cancel()
 		if err != nil {
-			cat := errCategory(err)
-			nodstoppReadErrors.WithLabelValues(cat).Inc()
-			slog.Error("nødstopp: read failed", "criterion", c.Name(), "category", cat, "sqlstate", sqlState(err))
+			readFailed(c.Name(), err)
 			continue
 		}
-		byLabel := map[string]int{}
-		for team, n := range hits {
-			byLabel[d.teamLabel(team)] += n
-		}
-		// Update continuing series in place, so a scrape never sees one missing.
-		for team := range d.emitted[c.Name()] {
-			if _, ok := byLabel[team]; !ok {
-				nodstoppSignal.DeleteLabelValues(c.Name(), team)
-			}
-		}
-		for team, n := range byLabel {
-			nodstoppSignal.WithLabelValues(c.Name(), team).Set(float64(n))
-			slog.Warn("nødstopp: stop criterion met; an operator decides whether to pause", "criterion", c.Name(), "team", team, "evidence", n)
-		}
-		if d.emitted == nil {
-			d.emitted = map[string]map[string]int{}
-		}
-		d.emitted[c.Name()] = byLabel
+		nodstoppLastSuccess.WithLabelValues(c.Name()).SetToCurrentTime()
+	}
+	cctx, cancel := context.WithTimeout(ctx, nodstoppTimeout)
+	defer cancel()
+	if err := d.refresh(cctx); err != nil {
+		readFailed("signals", err)
 	}
 }
 
-func (d *detector) loop(ctx context.Context, interval time.Duration) {
-	for _, c := range []string{"timeout", "permission", "other"} {
-		nodstoppReadErrors.WithLabelValues(c) // start at 0, so the first failure shows in increase()
+// check reads from the shared checkpoint minus the overlap, so a restart or
+// another replica's progress never skips evidence, then records the hits and
+// moves the checkpoint to the database time the read started, in one transaction.
+func (d *detector) check(ctx context.Context, c Criterion) error {
+	var since, started time.Time
+	if err := d.db.pool.QueryRow(ctx, `SELECT COALESCE((SELECT checked_at FROM nodstopp_checkpoints WHERE criterion = $1), now()) - $2 * interval '1 millisecond', now()`,
+		c.Name(), d.overlap.Milliseconds()).Scan(&since, &started); err != nil {
+		return err
 	}
+	hits, err := c.Check(ctx, since)
+	if err != nil {
+		return err
+	}
+	var met []string
+	err = pgx.BeginFunc(ctx, d.db.pool, func(tx pgx.Tx) error {
+		met = met[:0]
+		for _, h := range hits {
+			team := d.teamLabel(h.Team)
+			tag, err := tx.Exec(ctx, `INSERT INTO nodstopp_signals (criterion, ref, team) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`, c.Name(), h.Ref, team)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 1 {
+				met = append(met, team)
+			}
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO nodstopp_checkpoints (criterion, checked_at) VALUES ($1, $2)
+			ON CONFLICT (criterion) DO UPDATE SET checked_at = GREATEST(nodstopp_checkpoints.checked_at, EXCLUDED.checked_at)`, c.Name(), started)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	for _, team := range met {
+		slog.Warn("nødstopp: stop criterion met; an operator decides whether to pause", "criterion", c.Name(), "team", team)
+	}
+	return nil
+}
+
+// refresh sets fleet_nodstopp_signal from the unacknowledged signals. Every
+// replica reads the same rows, so a restart does not clear an alert.
+func (d *detector) refresh(ctx context.Context) error {
+	rows, err := d.db.pool.Query(ctx, `SELECT criterion, team, count(*) FROM nodstopp_signals WHERE acked_at IS NULL GROUP BY 1, 2`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	now := map[signalKey]int{}
+	for rows.Next() {
+		var k signalKey
+		var n int
+		if err := rows.Scan(&k.criterion, &k.team, &n); err != nil {
+			return err
+		}
+		now[k] = n
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	// Update continuing series in place, so a scrape never sees one missing.
+	for k := range d.emitted {
+		if _, ok := now[k]; !ok {
+			nodstoppSignal.DeleteLabelValues(k.criterion, k.team)
+		}
+	}
+	d.emitted = map[signalKey]bool{}
+	for k, n := range now {
+		nodstoppSignal.WithLabelValues(k.criterion, k.team).Set(float64(n))
+		d.emitted[k] = true
+	}
+	return nil
+}
+
+func (d *detector) loop(ctx context.Context, interval time.Duration) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	for {
@@ -123,21 +205,24 @@ func (d *detector) loop(ctx context.Context, interval time.Duration) {
 	}
 }
 
-// nodstoppFromEnv reads FLEET_NODSTOPP: "on" runs the detector, unset or
-// "off" does not. Anything else is a startup error, so a typo is not silently off.
+// nodstoppFromEnv reads FLEET_NODSTOPP: "on" runs the detector, unset does
+// not. Anything else is a startup error, so a typo is not silently off.
 func nodstoppFromEnv() (bool, error) {
 	switch os.Getenv("FLEET_NODSTOPP") {
-	case "", "off":
+	case "":
 		return false, nil
 	case "on":
 		return true, nil
 	}
-	return false, errors.New("FLEET_NODSTOPP must be on or off")
+	return false, errors.New("FLEET_NODSTOPP must be on or unset")
 }
 
 // nodstoppDetector builds the detector with the criteria that have signals
-// today. The grace and window cover two missed sweeps plus slack.
+// today. Grace and overlap cover two missed sweeps plus slack.
 func nodstoppDetector(db *DB, allow map[string][]string, sweep time.Duration) *detector {
+	for _, c := range []string{"timeout", "permission", "other"} {
+		nodstoppReadErrors.WithLabelValues(c) // start at 0, so the first failure shows in increase()
+	}
 	slack := 2*sweep + 30*time.Second
 	teams := map[string]bool{}
 	for _, ts := range allow {
@@ -145,9 +230,9 @@ func nodstoppDetector(db *DB, allow map[string][]string, sweep time.Duration) *d
 			teams[t] = true
 		}
 	}
-	return &detector{teams: teams, criteria: []Criterion{
+	return &detector{db: db, teams: teams, overlap: slack, criteria: []Criterion{
 		leaseNotExpiring{db: db, grace: slack},
-		runtimeOutsideTeams{db: db, allow: allow, window: slack},
+		runtimeOutsideTeams{db: db, allow: allow},
 	}}
 }
 
@@ -161,58 +246,52 @@ type leaseNotExpiring struct {
 
 func (leaseNotExpiring) Name() string { return "lease_not_expiring" }
 
-func (c leaseNotExpiring) Check(ctx context.Context) (map[string]int, error) {
-	rows, err := c.db.pool.Query(ctx, `SELECT j.team, count(*) FROM runtime_leases l JOIN runtime_jobs j ON j.id = l.job_id
-		WHERE l.ended_at IS NULL AND (l.expires_at < now() - $1 * interval '1 millisecond' OR NOT isfinite(l.expires_at))
-		GROUP BY j.team`, c.grace.Milliseconds())
+func (c leaseNotExpiring) Check(ctx context.Context, _ time.Time) ([]Hit, error) {
+	rows, err := c.db.pool.Query(ctx, `SELECT j.team, l.id::text FROM runtime_leases l JOIN runtime_jobs j ON j.id = l.job_id
+		WHERE l.ended_at IS NULL AND (l.expires_at < now() - $1 * interval '1 millisecond' OR NOT isfinite(l.expires_at))`, c.grace.Milliseconds())
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	hits := map[string]int{}
-	for rows.Next() {
-		var team string
-		var n int
-		if err := rows.Scan(&team, &n); err != nil {
-			return nil, err
-		}
-		hits[team] = n
-	}
-	return hits, rows.Err()
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Hit, error) {
+		var h Hit
+		return h, r.Scan(&h.Team, &h.Ref)
+	})
 }
 
-// runtimeOutsideTeams is the security-incident criterion: audit rows in the
-// last window in which a runtime acted on a job of a team it does not serve.
-// Claim enforces the team list, so such a row means the guard failed or was
-// bypassed. Known limit: replicas compare against their own
-// FLEET_RUNTIME_CLIENT_IDS, so a rollout that changes it can signal.
+// runtimeActions are the audit actions a runtime's own request writes.
+// lease_expired is written by the sweeper with the runtime as actor, so it is
+// not a runtime action. Heartbeats are not audited (known gap).
+var runtimeActions = []string{"job_claimed", "job_completed", "job_failed", "kill_delivered", "cancel_delivered"}
+
+// runtimeOutsideTeams is the security-incident criterion: audit rows since
+// the checkpoint in which a runtime acted on a job of a team it does not
+// serve. Claim enforces the team list, so such a row means the guard failed
+// or was bypassed. Known limit: the team list is this replica's current
+// FLEET_RUNTIME_CLIENT_IDS, not the one in force when the row was written, so
+// a rollout that changes it can signal.
 type runtimeOutsideTeams struct {
-	db     *DB
-	allow  map[string][]string
-	window time.Duration
+	db    *DB
+	allow map[string][]string
 }
 
 func (runtimeOutsideTeams) Name() string { return "security_incident" }
 
-func (c runtimeOutsideTeams) Check(ctx context.Context) (map[string]int, error) {
-	rows, err := c.db.pool.Query(ctx, `SELECT actor, COALESCE(namespace, ''), count(*) FROM audit_events
-		WHERE actor_kind = 'Application'
-		  AND (action LIKE 'job\_%' OR action IN ('kill_delivered', 'cancel_delivered', 'lease_expired'))
-		  AND at > now() - $1 * interval '1 millisecond'
-		GROUP BY 1, 2`, c.window.Milliseconds())
+func (c runtimeOutsideTeams) Check(ctx context.Context, since time.Time) ([]Hit, error) {
+	rows, err := c.db.pool.Query(ctx, `SELECT id, actor, COALESCE(namespace, '') FROM audit_events
+		WHERE actor_kind = 'Application' AND action = ANY($1) AND at > $2`, runtimeActions, since)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	hits := map[string]int{}
+	var hits []Hit
 	for rows.Next() {
+		var id int64
 		var actor, team string
-		var n int
-		if err := rows.Scan(&actor, &team, &n); err != nil {
+		if err := rows.Scan(&id, &actor, &team); err != nil {
 			return nil, err
 		}
 		if !slices.Contains(c.allow[actor], team) {
-			hits[team] += n
+			hits = append(hits, Hit{Team: team, Ref: strconv.FormatInt(id, 10)})
 		}
 	}
 	return hits, rows.Err()
