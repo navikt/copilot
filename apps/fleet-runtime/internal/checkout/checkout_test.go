@@ -350,3 +350,60 @@ func TestFetchRefusesBlobGitleaksWouldSkip(t *testing.T) {
 		t.Fatalf("err = %v, want ErrTooLarge", err)
 	}
 }
+
+// A git wrapper logs every invocation: the token may appear only in the
+// clone's GIT_CONFIG_VALUE_* header entry, never in argv or another command.
+func TestFetchTokenOnlyInCloneHeaderEnv(t *testing.T) {
+	needTools(t)
+	base := makeRepo(t, nil)
+	real, err := exec.LookPath("git")
+	must(t, err)
+	bin, logDir := t.TempDir(), t.TempDir()
+	script := "#!/bin/sh\nf=$(mktemp " + logDir + "/call.XXXXXX)\n" +
+		"for a in \"$@\"; do printf 'ARG %s\\n' \"$a\"; done > \"$f\"\nenv | sed 's/^/ENV /' >> \"$f\"\nexec " + real + " \"$@\"\n"
+	must(t, os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	o := opts(t, base)
+	if _, err := Fetch(context.Background(), o, &fakeTokens{}); err != nil {
+		t.Fatal(err)
+	}
+	enc := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + sentinel))
+	calls, _ := filepath.Glob(filepath.Join(logDir, "call.*"))
+	withToken := 0
+	for _, c := range calls {
+		b, _ := os.ReadFile(c)
+		has := false
+		for line := range strings.Lines(string(b)) {
+			if !strings.Contains(line, sentinel) && !strings.Contains(line, enc) {
+				continue
+			}
+			if !strings.HasPrefix(line, "ENV GIT_CONFIG_VALUE_") || !strings.Contains(line, "=Authorization: Basic "+enc) {
+				t.Errorf("token outside the header env: %.60q", line)
+			}
+			has = true
+		}
+		if has {
+			withToken++
+			if !strings.Contains(string(b), "ARG clone\n") {
+				t.Error("token reached a command other than clone")
+			}
+		}
+	}
+	if len(calls) < 3 || withToken != 1 {
+		t.Errorf("%d git calls, %d with token; want the clone only", len(calls), withToken)
+	}
+}
+
+// A scanner that writes a huge report is cut off while it writes.
+func TestFetchReportSizeCap(t *testing.T) {
+	needTools(t)
+	base := makeRepo(t, nil)
+	fake := filepath.Join(t.TempDir(), "gitleaks")
+	// Writes 40 MiB to the --report-path argument, then exits 0.
+	must(t, os.WriteFile(fake, []byte("#!/bin/sh\nwhile [ \"$1\" != --report-path ]; do shift; done\nhead -c 41943040 /dev/zero > \"$2\"\n"), 0o755))
+	o := opts(t, base)
+	o.gitleaks = fake
+	if _, err := Fetch(context.Background(), o, &fakeTokens{}); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("err = %v, want ErrTooLarge", err)
+	}
+}
