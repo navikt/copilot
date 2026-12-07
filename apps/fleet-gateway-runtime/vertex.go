@@ -286,7 +286,9 @@ func (a *leaseAuthz) Authorize(ctx context.Context, azp, jobID, leaseID, _ strin
 }
 
 // LeaseValidUntil gives dispatch the last confirmed lease end, so it can cancel the call there.
-func (a *leaseAuthz) LeaseValidUntil(g vertexproxy.Grant) (time.Time, bool) { return a.known(g.LeaseID) }
+func (a *leaseAuthz) LeaseValidUntil(g vertexproxy.Grant) (time.Time, bool) {
+	return a.known(g.LeaseID)
+}
 
 // Revalidate fails once the last confirmed lease expiry has passed, and the lookup itself may not run past it,
 // so a slow or unreachable fleet-control cannot keep a call alive on an ended lease.
