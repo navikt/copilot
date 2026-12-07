@@ -66,7 +66,6 @@ func TestRealPostgresDelegatedOrderResolvesIdentity(t *testing.T) {
 
 	// Two profiles for the same app are ambiguous.
 	liveProfile(t, e.db, "team-a", "twin", "77777777-7777-4777-8777-777777777777", "Read")
-	e.exec(`UPDATE agent_profile_resources SET published_client_id = NULL`)
 	e.wantReason(409, ReasonClientIDInUse, "POST", orders, "user:"+rotated+":B444444", jobJSON("team-a", "twin", ""))
 }
 

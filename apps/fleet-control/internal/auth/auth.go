@@ -396,20 +396,33 @@ var ErrNotPreAuthorized = errors.New("the app is not in AZURE_APP_PRE_AUTHORIZED
 // JSON, two ids or an id that is not a lowercase UUID is an error, and no
 // entry is ErrNotPreAuthorized.
 func ResolveAppClientID(cluster, namespace, app string) (string, error) {
-	if strings.TrimSpace(os.Getenv("AZURE_APP_PRE_AUTHORIZED_APPS")) == "" {
+	raw := strings.TrimSpace(os.Getenv("AZURE_APP_PRE_AUTHORIZED_APPS"))
+	if raw == "" {
 		return "", errors.New("AZURE_APP_PRE_AUTHORIZED_APPS is not set")
 	}
-	name := cluster + ":" + namespace + ":" + app
-	id, err := preAuthorizedClientID(name)
-	switch {
-	case err != nil:
-		return "", err
-	case id == "" && strings.Contains(os.Getenv("AZURE_APP_PRE_AUTHORIZED_APPS"), `"`+name+`"`):
-		return "", errors.New("AZURE_APP_PRE_AUTHORIZED_APPS: " + name + " has no client id")
-	case id == "":
-		return "", ErrNotPreAuthorized
-	case !uuidRe.MatchString(id):
-		return "", errors.New("AZURE_APP_PRE_AUTHORIZED_APPS: " + name + " has a client id that is not a lowercase UUID")
+	var apps []struct {
+		Name     string `json:"name"`
+		ClientID string `json:"clientId"`
 	}
-	return id, nil
+	if err := json.Unmarshal([]byte(raw), &apps); err != nil {
+		return "", fmt.Errorf("AZURE_APP_PRE_AUTHORIZED_APPS: %w", err)
+	}
+	name := cluster + ":" + namespace + ":" + app
+	found := ""
+	for _, a := range apps {
+		if a.Name != name {
+			continue
+		}
+		switch {
+		case !uuidRe.MatchString(a.ClientID):
+			return "", errors.New("AZURE_APP_PRE_AUTHORIZED_APPS: " + name + " has a client id that is not a lowercase UUID")
+		case found != "" && found != a.ClientID:
+			return "", errors.New("AZURE_APP_PRE_AUTHORIZED_APPS: " + name + " has more than one client id")
+		}
+		found = a.ClientID
+	}
+	if found == "" {
+		return "", ErrNotPreAuthorized
+	}
+	return found, nil
 }

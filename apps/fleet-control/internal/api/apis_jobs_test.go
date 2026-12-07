@@ -227,6 +227,8 @@ func TestRuntimeContractOrderer(t *testing.T) {
 			e := newApisEnv(t)
 			liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
 			liveProfile(t, e.db, "team-a", "other", otherApp, "Read")
+			e.exec(`UPDATE agent_profile_generations SET spec = jsonb_set(spec, '{identity,app}', '"other-api"') WHERE name = 'other'`)
+			e.apps.set("dev-gcp:team-a:other-api", otherApp, nil)
 			base := nsBase + "team-a/agentjobs"
 			owner := delegated("B444444")
 			e.want(201, "POST", base, owner, jobJSON("team-a", "first", ""))

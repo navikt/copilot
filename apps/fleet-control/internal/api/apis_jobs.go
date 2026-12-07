@@ -425,7 +425,9 @@ func canonJobSpec(spec AgentJobSpec, p *boundProfile) (AgentJobSpec, error) {
 func (s *server) createJobV1(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
 	ctx, ns := r.Context(), r.PathValue("namespace")
 	app, err := jobScope(ctx, db, c, ns)
-	if c.ClientID != "" && hasReason(err, ReasonUnknownClient) {
+	// An app's order always resolves every profile in ns, so a second
+	// profile for the same app is refused even when one holds the id.
+	if c.ClientID != "" && (err == nil || hasReason(err, ReasonUnknownClient)) {
 		app, err = s.appProfileByLookup(ctx, db, c.ClientID, ns)
 	}
 	if err != nil {
