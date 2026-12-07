@@ -25,6 +25,20 @@ vi.mock("@/lib/fleet-control", async (importOriginal) => {
   return { ...actual, fleetDevWhoami: vi.fn(actual.fleetDevWhoami) };
 });
 
+const planes = vi.hoisted(() => ({ local: "dev-gcp", visible: ["dev-gcp"] as string[], devCalls: 0 }));
+vi.mock("@/lib/fleet-v1/env", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/fleet-v1/env")>()),
+  localEnvironment: () => planes.local,
+}));
+vi.mock("@/lib/fleet-v1/page", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/fleet-v1/page")>()),
+  environmentsForCaller: async () => planes.visible,
+  loadDevServers: async () => {
+    planes.devCalls++;
+    return [{ metadata: { namespace: "team-a", name: "only-dev" }, spec: {}, status: { publishedGeneration: 1 } }];
+  },
+}));
+
 // The stacked environments are async server components; environments.test.tsx covers them.
 vi.mock("./environments", () => ({ ServerEnvironments: () => null }));
 
@@ -149,6 +163,22 @@ describe("/fleet", () => {
     vi.stubEnv("FLEET_CONTROL_URL", "http://fc");
     cookieJar.clear();
     stub();
+  });
+
+  it.each([
+    ["prod without dev", "prod-gcp", ["prod-gcp"], false],
+    ["local dev", "dev-gcp", ["dev-gcp"], false],
+    ["prod with dev", "prod-gcp", ["dev-gcp", "prod-gcp"], true],
+  ])("%s: environments on the team lists only with both planes", async (_, local, visible, shown) => {
+    Object.assign(planes, { local, visible, devCalls: 0 });
+    try {
+      const { container } = render(await FleetPage(sp()));
+      expect(planes.devCalls).toBe(shown ? 1 : 0);
+      expect(screen.queryAllByText("only-dev").length > 0).toBe(shown);
+      expect(container.querySelector('[aria-label="Miljø"]') !== null).toBe(shown);
+    } finally {
+      Object.assign(planes, { local: "dev-gcp", visible: ["dev-gcp"] });
+    }
   });
 
   it("is 404 on every page without FLEET_CONTROL_URL", async () => {

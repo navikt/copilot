@@ -324,18 +324,19 @@ export function TeamSections({
                   Vi får ikke kontakt med Dev akkurat nå. Listene viser bare Prod. Last siden på nytt om litt.
                 </Alert>
               )}
-              {t.servers.length === 0 && !devServers?.length && <EmptyTeam team={t.team} />}
+              {t.servers.length === 0 && devServers !== null && !devServers?.length && <EmptyTeam team={t.team} />}
               {Object.values(SERVER_GROUPS).map(({ registryOnly, label, description }) => {
                 const tableLabel = `${label}: ${t.team}`;
-                const inDev = new Set((devServers ?? []).map((s) => s.metadata.name));
-                const inProd = new Set(t.servers.map((s) => s.metadata.name));
+                // A server shares a row only when both environments classify it the same way.
+                const same = (a: MCPServer, b: MCPServer) =>
+                  a.metadata.name === b.metadata.name && isRegistryOnly(a.spec) === isRegistryOnly(b.spec);
                 const listed = [
                   ...t.servers.map((s) => ({
                     s,
-                    envs: inDev.has(s.metadata.name) ? ["prod-gcp", "dev-gcp"] : ["prod-gcp"],
+                    envs: (devServers ?? []).some((d) => same(d, s)) ? ["prod-gcp", "dev-gcp"] : ["prod-gcp"],
                   })),
                   ...(devServers ?? [])
-                    .filter((s) => !inProd.has(s.metadata.name))
+                    .filter((d) => !t.servers.some((s) => same(d, s)))
                     .map((s) => ({ s, envs: ["dev-gcp"] })),
                 ];
                 const items = listed

@@ -558,3 +558,36 @@ describe("loadDevServers", () => {
     expect(await loadDevServers("team-a")).toBeNull();
   });
 });
+
+describe("loadDevServers paging and shape", () => {
+  const filler = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      kind: "MCPServer",
+      metadata: { namespace: "team-b", name: `f${String(i).padStart(4, "0")}` },
+      spec: {},
+      status: { publishedGeneration: 1 },
+    }));
+
+  it("follows the cursor to a team whose servers sort after the first page", async () => {
+    setup("prod-gcp", "true");
+    const { loadDevServers } = await import("@/lib/fleet-v1/page");
+    const own = fake.remote.servers.map((s) => ({ ...s, metadata: { ...s.metadata, namespace: "team-z" } }));
+    fake.remote.servers = [...filler(205), ...own] as typeof fake.remote.servers;
+    const found = await loadDevServers("team-z");
+    expect(found?.map((s) => s.metadata.name).sort()).toEqual(["svc", "zzz"]);
+  });
+
+  it("is null when the list does not end within the page cap", async () => {
+    setup("prod-gcp", "true");
+    const { loadDevServers } = await import("@/lib/fleet-v1/page");
+    fake.remote.servers = filler(20 * 200 + 1) as typeof fake.remote.servers;
+    expect(await loadDevServers("team-a")).toBeNull();
+  });
+
+  it("is null when a dev spec is not readable", async () => {
+    setup("prod-gcp", "true");
+    const { loadDevServers } = await import("@/lib/fleet-v1/page");
+    fake.remote.servers[0].spec = { dataCategory: { x: 1 } } as never;
+    expect(await loadDevServers("team-a")).toBeNull();
+  });
+});
