@@ -73,6 +73,9 @@ func (p Patch) strictParse(base BaseTree) error {
 	}
 	files, oldLeft, newLeft := 0, 0, 0
 	stage := 0 // per file: 0 header, 1 after ---, 2 after +++ (hunks allowed)
+	// /dev/null only with its file mode line: without it git apply reads
+	// "--- /dev/null" as a rename from a repository path named dev/null.
+	created, deleted := false, false
 	var a, b string
 	sc := bufio.NewScanner(bytes.NewReader(p.Diff))
 	sc.Buffer(make([]byte, 64<<10), MaxPatchBytes)
@@ -106,7 +109,7 @@ func (p Patch) strictParse(base BaseTree) error {
 		switch {
 		case strings.HasPrefix(line, "diff --git "):
 			files++
-			stage = 0
+			stage, created, deleted = 0, false, false
 			if a, b, ok = splitGitHeader(strings.TrimPrefix(line, "diff --git ")); !ok {
 				return reject("unparsable header")
 			}
@@ -122,12 +125,12 @@ func (p Patch) strictParse(base BaseTree) error {
 		case files == 0:
 			return reject("line before first header")
 		case strings.HasPrefix(line, "--- "):
-			if stage != 0 || line != "--- /dev/null" && line != "--- a/"+a {
+			if stage != 0 || line != "--- a/"+a && (line != "--- /dev/null" || !created) {
 				return reject("--- out of order or does not match header")
 			}
 			stage = 1
 		case strings.HasPrefix(line, "+++ "):
-			if stage != 1 || line != "+++ /dev/null" && line != "+++ b/"+b {
+			if stage != 1 || line != "+++ b/"+b && (line != "+++ /dev/null" || !deleted) {
 				return reject("+++ out of order or does not match header")
 			}
 			stage = 2
@@ -143,6 +146,8 @@ func (p Patch) strictParse(base BaseTree) error {
 			if len(f) != want || !okMode(f[want-1]) {
 				return reject("mode line")
 			}
+			created = created || f[0] == "new" && f[1] == "file"
+			deleted = deleted || f[0] == "deleted"
 		case strings.HasPrefix(line, "index "):
 			f := strings.Split(line, " ")
 			if !indexRe.MatchString(line) || len(f) == 3 && !okMode(f[2]) {
@@ -200,8 +205,14 @@ func (p Patch) gitCheck(ctx context.Context, gitDir, commit string, base BaseTre
 		return err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
+	// Own index and object dir: applying writes blobs, never into gitDir.
+	objects := filepath.Join(tmp, "objects")
+	if err := os.Mkdir(objects, 0o700); err != nil {
+		return err
+	}
 	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + tmp, "LC_ALL=C", "GIT_CONFIG_NOSYSTEM=1",
-		"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_INDEX_FILE=" + filepath.Join(tmp, "index")}
+		"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_INDEX_FILE=" + filepath.Join(tmp, "index"),
+		"GIT_OBJECT_DIRECTORY=" + objects, "GIT_ALTERNATE_OBJECT_DIRECTORIES=" + filepath.Join(gitDir, "objects")}
 	git := func(stdin []byte, args ...string) ([]byte, error) {
 		c := command(ctx, "git", append([]string{"--git-dir=" + gitDir}, args...)...)
 		c.Env, c.Dir = env, tmp
@@ -256,8 +267,42 @@ func (p Patch) gitCheck(ctx context.Context, gitDir, commit string, base BaseTre
 			return reject("git summary line not allowed")
 		}
 	}
-	if _, err := git(p.Diff, "apply", "--cached", "--check", "-"); err != nil {
+	// The end state decides: apply to the index, then check every changed
+	// entry git reports against the base commit.
+	if _, err := git(p.Diff, "apply", "--cached", "-"); err != nil {
 		return reject("does not apply to the base tree")
+	}
+	raw, err := git(nil, "diff-index", "--cached", "--raw", "-z", "--no-renames", commit)
+	if err != nil {
+		return reject("cannot read the result")
+	}
+	return checkEndState(raw, base)
+}
+
+// checkEndState reads diff-index -z records (":old new oldsha newsha S\0path\0").
+func checkEndState(raw []byte, base BaseTree) error {
+	f := strings.Split(strings.TrimSuffix(string(raw), "\x00"), "\x00")
+	if len(f) < 2 || len(f)%2 != 0 {
+		return reject("git sees no change")
+	}
+	for i := 0; i < len(f); i += 2 {
+		meta := strings.Fields(strings.TrimPrefix(f[i], ":"))
+		if len(meta) != 5 {
+			return reject("unreadable result")
+		}
+		oldMode, newMode, status, name := meta[0], meta[1], meta[4], f[i+1]
+		if status != "M" && status != "A" && status != "D" {
+			return reject("result has change type %s", status)
+		}
+		if oldMode != "000000" && !okMode(oldMode) || newMode != "000000" && !okMode(newMode) {
+			return reject("result has mode %s -> %s", oldMode, newMode)
+		}
+		if err := checkPath(name); err != nil {
+			return err
+		}
+		if err := base.check(name); err != nil {
+			return err
+		}
 	}
 	return nil
 }

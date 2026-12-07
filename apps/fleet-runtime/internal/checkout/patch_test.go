@@ -230,3 +230,38 @@ func TestPatchBaseMustBeFetchedCommit(t *testing.T) {
 		t.Fatalf("err = %v, want ErrPatch for a base other than the fetched commit", err)
 	}
 }
+
+// "--- /dev/null" without "new file mode" is a rename from dev/null to git
+// apply. With dev/null a symlink or gitlink in the base, numstat and summary
+// see nothing; the end state after applying must catch it.
+func TestPatchDevNullRename(t *testing.T) {
+	payload := "diff --git a/innocent.txt b/innocent.txt\n--- /dev/null\n+++ b/innocent.txt\n@@ -1 +1 @@\n-placeholder\n\\ No newline at end of file\n+/etc/passwd\n\\ No newline at end of file\n"
+	for _, kind := range []string{"symlink", "gitlink"} {
+		work := t.TempDir()
+		run(t, work, "init", "-q", "-b", "main")
+		must(t, os.WriteFile(filepath.Join(work, "a.txt"), []byte("a\n"), 0o644))
+		if kind == "symlink" {
+			must(t, os.MkdirAll(filepath.Join(work, "dev"), 0o755))
+			must(t, os.Symlink("placeholder", filepath.Join(work, "dev", "null")))
+		}
+		run(t, work, "add", "-A")
+		if kind == "gitlink" {
+			run(t, work, "update-index", "--add", "--cacheinfo", "160000,1111111111111111111111111111111111111111,dev/null")
+		}
+		run(t, work, "commit", "-q", "-m", "base")
+		out, err := exec.Command("git", "-C", work, "rev-parse", "HEAD").Output()
+		must(t, err)
+		commit, gitDir := strings.TrimSpace(string(out)), filepath.Join(work, ".git")
+		p := Patch{Base: commit, Diff: []byte(payload)}
+		// The base list is left empty on purpose: the end state must catch it alone.
+		if err := p.gitCheck(context.Background(), gitDir, commit, nil); !errors.Is(err, ErrPatch) {
+			t.Errorf("%s: gitCheck err = %v, want ErrPatch", kind, err)
+		}
+		if err := p.Validate(context.Background(), gitDir, commit, nil); !errors.Is(err, ErrPatch) {
+			t.Errorf("%s: Validate err = %v, want ErrPatch", kind, err)
+		}
+	}
+	if err := (Patch{Diff: []byte(payload)}).strictParse(nil); !errors.Is(err, ErrPatch) {
+		t.Errorf("strictParse err = %v, want ErrPatch", err)
+	}
+}
