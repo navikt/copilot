@@ -621,3 +621,21 @@ func TestFetchObjectCountCapped(t *testing.T) {
 		t.Fatalf("err = %v, want ErrTooLarge", err)
 	}
 }
+
+func TestCountObjectsCapped(t *testing.T) {
+	needTools(t)
+	base := makeRepo(t, nil)
+	repo := filepath.Join(base, "org", "repo.git")
+	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull}
+	must(t, countObjects(context.Background(), env, repo, t.TempDir(), 1<<30))
+	old := maxObjects
+	maxObjects = 3
+	t.Cleanup(func() { maxObjects = old })
+	if err := countObjects(context.Background(), env, repo, t.TempDir(), 1<<30); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("err = %v, want ErrTooLarge", err)
+	}
+	maxObjects = old
+	if err := countObjects(context.Background(), env, repo, t.TempDir(), 1); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("size: err = %v, want ErrTooLarge", err)
+	}
+}

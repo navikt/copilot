@@ -45,11 +45,17 @@ func reject(format string, a ...any) error {
 // the paths, modes, renames and binary changes, and must apply the patch to
 // a temporary index of p.Base in gitDir. The line parser below is an extra
 // strict check, so a gap between it and git apply cannot let a patch through.
-func (p Patch) Validate(ctx context.Context, gitDir string, base BaseTree) error {
+//
+// commit and base come from the trusted Result (Result.Commit, Result.Base),
+// never from the patch: p.Base must equal commit, and git reads only commit.
+func (p Patch) Validate(ctx context.Context, gitDir, commit string, base BaseTree) error {
+	if p.Base != commit || !shaRe.MatchString(commit) {
+		return reject("base is not the fetched commit")
+	}
 	if err := p.strictParse(base); err != nil {
 		return err
 	}
-	return p.gitCheck(ctx, gitDir, base)
+	return p.gitCheck(ctx, gitDir, commit, base)
 }
 
 func (p Patch) strictParse(base BaseTree) error {
@@ -188,10 +194,7 @@ func parseHunk(line string) (int, int, bool) {
 var shaRe = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 
 // gitCheck asks git what the patch does and checks that answer.
-func (p Patch) gitCheck(ctx context.Context, gitDir string, base BaseTree) error {
-	if !shaRe.MatchString(p.Base) {
-		return reject("base is not a commit id")
-	}
+func (p Patch) gitCheck(ctx context.Context, gitDir, commit string, base BaseTree) error {
 	tmp, err := os.MkdirTemp("", "patch-")
 	if err != nil {
 		return err
@@ -207,7 +210,7 @@ func (p Patch) gitCheck(ctx context.Context, gitDir string, base BaseTree) error
 		}
 		return c.Output()
 	}
-	if _, err := git(nil, "read-tree", p.Base); err != nil {
+	if _, err := git(nil, "read-tree", commit); err != nil {
 		return reject("base tree not readable")
 	}
 	numstat, err := git(p.Diff, "apply", "--numstat", "-z", "-")

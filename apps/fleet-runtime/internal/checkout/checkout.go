@@ -213,6 +213,9 @@ func Fetch(ctx context.Context, opts Options, ts TokenSource) (_ *Result, err er
 	}
 	commit := strings.TrimSpace(string(out))
 
+	if err := countObjects(ctx, safeEnv, repo, empty, opts.MaxBytes); err != nil {
+		return nil, err
+	}
 	if err := checkExpanded(ctx, safeEnv, repo, empty, opts.MaxBytes); err != nil {
 		return nil, err
 	}
@@ -305,6 +308,37 @@ func specialEntries(ctx context.Context, env []string, repo, dir, commit string)
 const maxBlob = 10 << 20
 
 var maxObjects int64 = 2_000_000 // var so tests can lower it
+
+// countObjects checks git's own object count and pack size before anything
+// lists objects: cat-file --batch-all-objects sorts every id in memory first.
+func countObjects(ctx context.Context, env []string, repo, dir string, maxBytes int64) error {
+	c := command(ctx, "git", "--git-dir="+repo, "count-objects", "-v")
+	c.Env, c.Dir = env, dir
+	out, err := c.Output()
+	if err != nil {
+		return fmt.Errorf("count-objects: %w", err)
+	}
+	var objects, sizeKiB int64
+	for line := range strings.Lines(string(out)) {
+		k, v, _ := strings.Cut(strings.TrimSpace(line), ": ")
+		n, err := strconv.ParseInt(v, 10, 64)
+		switch k {
+		case "count", "in-pack":
+			objects += n
+		case "size", "size-pack":
+			sizeKiB += n
+		default:
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("count-objects: %w", err)
+		}
+	}
+	if objects > maxObjects || sizeKiB*1024 > maxBytes {
+		return ErrTooLarge
+	}
+	return nil
+}
 
 // checkExpanded bounds what the scan inflates: a small pack can hold a
 // huge blob. Total uncompressed blobs may be at most 4 x maxBytes. The
@@ -472,6 +506,10 @@ func runCapped(ctx context.Context, env []string, dir string, max int64, stdin i
 	return nil
 }
 
+// shortcut: git children run without their own memory limit (no prlimit or
+// cgroup in the distroless image); the R6d sandbox pod's memory limit is the
+// upgrade. Until then the object, tree and size caps above bound the work.
+//
 // command runs in its own process group, and cancel kills the whole group:
 // git-remote-https and index-pack outlive a killed git otherwise.
 func command(ctx context.Context, name string, args ...string) *exec.Cmd {

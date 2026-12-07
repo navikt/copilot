@@ -31,7 +31,7 @@ func baseRepo(t *testing.T) func(diff string) error {
 	base := BaseTree{"docs/link": "120000", "sub": "160000"}
 	gitDir := filepath.Join(work, ".git")
 	return func(diff string) error {
-		return Patch{Base: commit, Diff: []byte(diff)}.Validate(context.Background(), gitDir, base)
+		return Patch{Base: commit, Diff: []byte(diff)}.Validate(context.Background(), gitDir, commit, base)
 	}
 }
 
@@ -138,7 +138,8 @@ func TestPatchGitDecides(t *testing.T) {
 	run(t, work, "commit", "-q", "-m", "base")
 	out, err := exec.Command("git", "-C", work, "rev-parse", "HEAD").Output()
 	must(t, err)
-	p := func(d string) Patch { return Patch{Base: strings.TrimSpace(string(out)), Diff: []byte(d)} }
+	commit := strings.TrimSpace(string(out))
+	p := func(d string) Patch { return Patch{Base: commit, Diff: []byte(d)} }
 	base := BaseTree{"link": "120000"}
 	gitDir := filepath.Join(work, ".git")
 	smuggle := func(hdr, target, minus, plus string) string {
@@ -153,17 +154,17 @@ func TestPatchGitDecides(t *testing.T) {
 		"missing ---":  "diff --git a/a.txt b/a.txt\n@@ -1 +1 @@\n-a\n+b\n",
 	}
 	for name, d := range payloads {
-		if err := p(d).Validate(context.Background(), gitDir, base); !errors.Is(err, ErrPatch) {
+		if err := p(d).Validate(context.Background(), gitDir, commit, base); !errors.Is(err, ErrPatch) {
 			t.Errorf("%s: Validate err = %v, want ErrPatch", name, err)
 		}
 		if name == "missing ---" {
 			continue // a valid patch to git; only the strict parser's order check refuses it
 		}
-		if err := p(d).gitCheck(context.Background(), gitDir, base); !errors.Is(err, ErrPatch) {
+		if err := p(d).gitCheck(context.Background(), gitDir, commit, base); !errors.Is(err, ErrPatch) {
 			t.Errorf("%s: gitCheck err = %v, want ErrPatch", name, err)
 		}
 	}
-	if err := p("diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+b\n").Validate(context.Background(), gitDir, base); err != nil {
+	if err := p("diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+b\n").Validate(context.Background(), gitDir, commit, base); err != nil {
 		t.Fatalf("plain patch rejected: %v", err)
 	}
 }
@@ -199,12 +200,33 @@ func TestPatchGitOnly(t *testing.T) {
 	run(t, work, "commit", "-q", "-m", "base")
 	out, err := exec.Command("git", "-C", work, "rev-parse", "HEAD").Output()
 	must(t, err)
-	p := Patch{Base: strings.TrimSpace(string(out)), Diff: []byte("diff --git a/x b/x\nold mode 100644\nnew mode 120000\n")}
-	if err := p.gitCheck(context.Background(), filepath.Join(work, ".git"), nil); !errors.Is(err, ErrPatch) {
+	c2 := strings.TrimSpace(string(out))
+	p := Patch{Base: c2, Diff: []byte("diff --git a/x b/x\nold mode 100644\nnew mode 120000\n")}
+	if err := p.gitCheck(context.Background(), filepath.Join(work, ".git"), c2, nil); !errors.Is(err, ErrPatch) {
 		t.Errorf("mode change to symlink: err = %v, want ErrPatch", err)
 	}
 	p.Diff = []byte("diff --git a/l b/l\nnew file mode 120000\n--- /dev/null\n+++ b/l\n@@ -0,0 +1 @@\n+/etc/shadow\n\\ No newline at end of file\n")
-	if err := p.gitCheck(context.Background(), filepath.Join(work, ".git"), nil); !errors.Is(err, ErrPatch) {
+	if err := p.gitCheck(context.Background(), filepath.Join(work, ".git"), c2, nil); !errors.Is(err, ErrPatch) {
 		t.Errorf("new symlink: err = %v, want ErrPatch", err)
+	}
+}
+
+// The patch names its own base; only the fetched commit may be used.
+func TestPatchBaseMustBeFetchedCommit(t *testing.T) {
+	work := t.TempDir()
+	run(t, work, "init", "-q", "-b", "main")
+	must(t, os.WriteFile(filepath.Join(work, "x"), []byte("a\n"), 0o644))
+	run(t, work, "add", "-A")
+	run(t, work, "commit", "-q", "-m", "one")
+	first, err := exec.Command("git", "-C", work, "rev-parse", "HEAD").Output()
+	must(t, err)
+	must(t, os.WriteFile(filepath.Join(work, "x"), []byte("b\n"), 0o644))
+	run(t, work, "commit", "-qam", "two")
+	second, err := exec.Command("git", "-C", work, "rev-parse", "HEAD").Output()
+	must(t, err)
+	d := []byte("diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+c\n") // applies to "one" only
+	p := Patch{Base: strings.TrimSpace(string(first)), Diff: d}
+	if err := p.Validate(context.Background(), filepath.Join(work, ".git"), strings.TrimSpace(string(second)), nil); !errors.Is(err, ErrPatch) {
+		t.Fatalf("err = %v, want ErrPatch for a base other than the fetched commit", err)
 	}
 }
