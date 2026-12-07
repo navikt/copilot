@@ -6,6 +6,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/printer"
+	"go/scanner"
 	"go/token"
 	"go/types"
 	"os"
@@ -38,7 +39,7 @@ func decls(t *testing.T, src []byte) map[string]string {
 			}
 			name = fmt.Sprintf("%s#%d", name, n)
 		}
-		out[name] = strings.Join(strings.Fields(b.String()), " ")
+		out[name] = tokens(b.Bytes())
 	}
 	for _, d := range f.Decls {
 		switch d := d.(type) {
@@ -70,6 +71,21 @@ func decls(t *testing.T, src []byte) map[string]string {
 		}
 	}
 	return out
+}
+
+// tokens is the declaration as Go tokens: layout is dropped, literal text is kept.
+func tokens(src []byte) string {
+	var sc scanner.Scanner
+	fs := token.NewFileSet()
+	sc.Init(fs.AddFile("", fs.Base(), len(src)), src, nil, 0)
+	var b strings.Builder
+	for {
+		_, tok, lit := sc.Scan()
+		if tok == token.EOF {
+			return b.String()
+		}
+		fmt.Fprintf(&b, "%s\x00%s\x00", tok, lit)
+	}
 }
 
 // diverged lists declarations of the worker copy that are missing from or differ in fleet-control's.
@@ -120,6 +136,9 @@ func TestDivergenceIsCaught(t *testing.T) {
 	}
 	if bad := diverged(t, []byte("package p\nimport f \"path\"\n"), []byte("package p\nimport f \"path/filepath\"\n")); len(bad) != 1 {
 		t.Errorf("import change not caught: %v", bad)
+	}
+	if bad := diverged(t, []byte("package p\nconst X = \"a  b\"\n"), []byte("package p\nconst X = \"a b\"\n")); len(bad) != 1 {
+		t.Errorf("literal change not caught: %v", bad)
 	}
 	m1 := "package p\ntype A int\ntype B int\nfunc (A) F() int { return 1 }\nfunc (B) F() int { return 2 }\n"
 	m2 := "package p\ntype A int\ntype B int\nfunc (A) F() int { return 3 }\nfunc (B) F() int { return 2 }\n"
