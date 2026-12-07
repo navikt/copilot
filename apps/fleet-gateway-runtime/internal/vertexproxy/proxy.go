@@ -287,7 +287,8 @@ func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, 
 	ctx, cancel := context.WithTimeout(parent, d)
 	defer cancel()
 	lost := make(chan struct{})
-	rearm := make(chan struct{}, 1) // the pre-send revalidation may confirm a shorter lease
+	// The pre-send revalidation may confirm a shorter lease; rearm hands it to the watcher.
+	rearm := make(chan struct{}, 1)
 	go func() { // cancel the open call when the lease, grant or job state changes, or the lease runs out
 		t := time.NewTicker(h.cfg.RevalidateEvery)
 		defer t.Stop()

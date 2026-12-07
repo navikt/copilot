@@ -318,13 +318,24 @@ func (a *hangingAuthz) Revalidate(ctx context.Context, _ Grant) error {
 }
 
 // shorteningAuthz confirms a shorter lease on the first revalidation, which is the one just before send.
+// It waits until the watcher has armed its timer, so the shorter end can only reach it through a re-arm.
 type shorteningAuthz struct {
 	*expiringAuthz
-	once sync.Once
+	armed, once sync.Once
+	ready       chan struct{}
+}
+
+func (a *shorteningAuthz) LeaseValidUntil(g Grant) (time.Time, bool) {
+	t, ok := a.expiringAuthz.LeaseValidUntil(g)
+	a.armed.Do(func() { close(a.ready) })
+	return t, ok
 }
 
 func (a *shorteningAuthz) Revalidate(context.Context, Grant) error {
-	a.once.Do(func() { a.until.Store(time.Now().Add(200 * time.Millisecond)) })
+	a.once.Do(func() {
+		<-a.ready
+		a.until.Store(time.Now().Add(200 * time.Millisecond))
+	})
 	return nil
 }
 
@@ -334,7 +345,7 @@ func TestPreSendRevalidationShortensLease(t *testing.T) {
 	e.cfg.RevalidateEvery = 10 * time.Second // only the pre-send revalidation runs
 	ea := &expiringAuthz{fakeAuthz: e.authz}
 	ea.until.Store(time.Now().Add(time.Minute))
-	h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: &shorteningAuthz{expiringAuthz: ea}, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL})
+	h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: &shorteningAuthz{expiringAuthz: ea, ready: make(chan struct{})}, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
