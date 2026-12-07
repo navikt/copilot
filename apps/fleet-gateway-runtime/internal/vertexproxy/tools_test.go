@@ -373,3 +373,24 @@ func TestPartLimits(t *testing.T) {
 		}
 	}
 }
+
+// The pre-decode count refuses a flood of struct-backed elements, skips arrays kept as raw bytes, and matches
+// raw keys in any casing as encoding/json does.
+func TestCountOK(t *testing.T) {
+	many := strings.TrimSuffix(strings.Repeat("1,", maxElements+1), ",")
+	for name, tc := range map[string]struct {
+		body string
+		want bool
+	}{
+		"parts flood":     {`{"contents":[{"parts":[` + strings.TrimSuffix(strings.Repeat("{},", maxElements), ",") + `]}]}`, false},
+		"stop flood":      {`{"generationConfig":{"stopSequences":[` + many + `]}}`, false},
+		"args array":      {`{"contents":[{"parts":[{"functionCall":{"name":"f","args":{"a":[` + many + `]}}}]}]}`, true},
+		"ARGS any casing": {`{"contents":[{"parts":[{"functionCall":{"name":"f","ARGS":[` + many + `]}}]}]}`, true},
+		"after raw":       {`{"contents":[{"parts":[{"functionCall":{"name":"f","args":[1]}}]}],"generationConfig":{"stopSequences":[` + many + `]}}`, false},
+		"bad json":        {`{"contents":[`, false},
+	} {
+		if got := countOK([]byte(tc.body)); got != tc.want {
+			t.Errorf("%s: %v, want %v", name, got, tc.want)
+		}
+	}
+}

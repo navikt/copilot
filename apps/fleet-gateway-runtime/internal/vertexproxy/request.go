@@ -7,6 +7,8 @@ import (
 	"errors"
 	"io"
 	"regexp"
+	"slices"
+	"strings"
 )
 
 // The agent's body is parsed into closed structs and re-marshalled. Nothing from the raw body is forwarded,
@@ -89,6 +91,9 @@ var errBadRequest = errors.New("bad request")
 
 // buildOutbound validates the body and returns the bytes to send. maxOut is both the clamp and the reservation bound.
 func buildOutbound(body []byte, team string, maxOut int64) ([]byte, error) {
+	if !countOK(body) {
+		return nil, errBadRequest
+	}
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
 	var in inbound
@@ -173,9 +178,68 @@ func parseTools(raw json.RawMessage) ([]tool, error) {
 	return ts, nil
 }
 
+// isObject: raw is valid JSON already (it was decoded), so the first byte decides; no map is built.
 func isObject(raw json.RawMessage) bool {
-	var m map[string]json.RawMessage
-	return json.Unmarshal(raw, &m) == nil && m != nil
+	b := bytes.TrimLeft(raw, " \t\r\n")
+	return len(b) > 0 && b[0] == '{'
+}
+
+// maxElements bounds the array elements that decode into structs: contents, parts, system parts, tools,
+// declarations and stop sequences. The per-field limits are checked after decoding.
+const maxElements = 2*maxParts + maxSystemParts + 2*maxDeclarations + 16
+
+// rawKeys hold JSON kept as bytes (json.RawMessage), so their elements build no structs and are not counted.
+// encoding/json matches keys case-insensitively, so this does too.
+var rawKeys = []string{"args", "response", "parameters", "toolConfig", "cachedContent"}
+
+// countOK walks the body as a token stream before it is decoded and refuses it when the struct-backed arrays
+// hold more than maxElements values, so a rejected body cannot allocate a parse tree first.
+func countOK(body []byte) bool {
+	dec := json.NewDecoder(bytes.NewReader(body))
+	var stack []json.Delim
+	raw, n := 0, 0 // raw: depth of the raw subtree being skipped, 0 outside one
+	key, pending := false, false
+	for {
+		tok, err := dec.Token()
+		if errors.Is(err, io.EOF) {
+			return len(stack) == 0
+		}
+		if err != nil || len(stack) > 10_000 {
+			return false
+		}
+		d, isDelim := tok.(json.Delim)
+		if isDelim && (d == '}' || d == ']') {
+			stack = stack[:len(stack)-1]
+			if len(stack) < raw {
+				raw = 0
+			}
+			key = len(stack) > 0 && stack[len(stack)-1] == '{'
+			continue
+		}
+		inObject := len(stack) > 0 && stack[len(stack)-1] == '{'
+		if inObject && key {
+			key = false
+			if raw == 0 && slices.ContainsFunc(rawKeys, func(k string) bool { return strings.EqualFold(k, tok.(string)) }) {
+				pending = true
+			}
+			continue
+		}
+		if raw == 0 && len(stack) > 0 && stack[len(stack)-1] == '[' {
+			if n++; n > maxElements {
+				return false
+			}
+		}
+		if isDelim {
+			stack = append(stack, d)
+			if pending {
+				raw = len(stack)
+			}
+			key = d == '{'
+		} else {
+			key = inObject
+		}
+		pending = false
+	}
 }
 
 // systemOK: no role and plain text only. Tool fields, thoughts and signatures belong in the turns.
