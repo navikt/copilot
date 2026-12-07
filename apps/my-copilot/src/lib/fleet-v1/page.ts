@@ -22,6 +22,42 @@ export async function environmentsForCaller() {
   }
 }
 
+/**
+ * The team's servers in dev, for the overview when the caller can see both planes.
+ * null means dev did not answer; the list is read through the same service as the server page.
+ * shortcut: at most 20 pages of 200, then null; the list is not filtered per team upstream.
+ */
+export async function loadDevServers(team: string): Promise<MCPServer[] | null> {
+  const found: MCPServer[] = [];
+  let cursor: string | undefined;
+  try {
+    for (let page = 0; page < 20; page++) {
+      const query = new URLSearchParams({ environment: "dev-gcp", limit: "200", ...(cursor && { cursor }) });
+      const response = await fleetV1(new Request(`http://fleet.internal/api/fleet/v1/mcpservers?${query}`));
+      const body = (await response.json()) as {
+        results?: { environment?: string; state?: string; nextCursor?: string }[];
+        items?: { data?: { environment?: string; team?: string; name?: string; spec?: object; status?: object } }[];
+      };
+      const result = body.results?.find((r) => r.environment === "dev-gcp");
+      if (body.results?.length !== 1 || result?.state !== "ok") return null;
+      for (const { data } of body.items ?? []) {
+        if (data?.team !== team) continue;
+        if (!data.name || !data.status || !readableSpec(data.spec as Record<string, unknown> | undefined)) return null;
+        found.push({
+          metadata: { namespace: team, name: data.name },
+          spec: data.spec,
+          status: data.status,
+        } as MCPServer);
+      }
+      cursor = result.nextCursor;
+      if (!cursor) return found;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export function loadEnvironmentApps(env: Environment, team: string) {
   return readTeamApps(env, team).catch(() => null);
 }
