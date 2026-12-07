@@ -57,11 +57,20 @@ func (w *Worker) Run(ctx context.Context, getenv func(string) string) (err error
 		w.Logger = slog.New(slog.DiscardHandler)
 	}
 	w.idle, w.backoffBase, w.backoffMax = or(w.idle, time.Second), or(w.backoffBase, time.Second), or(w.backoffMax, 30*time.Second)
-	grace := or(w.grace, 5*time.Second) // a local, never written to the struct: late callbacks from an earlier Run read it
+	// shut ends one grace after ctx ends, on the monotonic clock, so a claim
+	// in flight, the work and the report share that grace. It and grace are
+	// locals: a late callback from an earlier Run touches nothing of this one.
+	grace := or(w.grace, 5*time.Second)
+	shut, endShut := context.WithCancel(context.WithoutCancel(ctx))
+	defer endShut()
+	defer context.AfterFunc(ctx, func() { sleep(shut, grace); endShut() })()
 
 	fails := 0
 	for ctx.Err() == nil {
 		l, sent, ok, cerr := w.claim(ctx)
+		if cerr != nil && ctx.Err() != nil {
+			return nil // shutdown, not a failed claim
+		}
 		if cerr != nil {
 			fails++
 			w.Logger.Warn("claim failed", "kind", errKind(cerr), "consecutive", fails)
@@ -73,7 +82,7 @@ func (w *Worker) Run(ctx context.Context, getenv func(string) string) (err error
 			sleep(ctx, w.idle) // the server long-polls; this only guards against a fast empty answer
 			continue
 		}
-		if w.runJob(ctx, grace, l, sent) {
+		if w.runJob(ctx, shut, grace, l, sent) {
 			return ErrWorkStuck
 		}
 	}
@@ -137,13 +146,7 @@ func unknownOutcome(err error) bool {
 const maxHeartbeatGap = time.Duration(jobchannel.MaxTTLSeconds) * time.Second / 3
 
 // runJob reports whether the work got stuck.
-func (w *Worker) runJob(ctx context.Context, grace time.Duration, l jobchannel.Lease, sent time.Time) bool {
-	// shut ends one grace after ctx ends, on the monotonic clock, so work and
-	// report share that grace. It is per job: nothing a late callback touches
-	// is shared with the next job or Run.
-	shut, endShut := context.WithCancel(context.WithoutCancel(ctx))
-	defer endShut()
-	defer context.AfterFunc(ctx, func() { sleep(shut, grace); endShut() })()
+func (w *Worker) runJob(ctx, shut context.Context, grace time.Duration, l jobchannel.Lease, sent time.Time) bool {
 	ttl := time.Duration(l.LeaseTTLSeconds) * time.Second
 	out := supervise(ctx, w.Channel, l.LeaseID, sent, ttl, maxHeartbeatGap, grace, func(c context.Context) error { return w.Work(c, l) })
 	w.Logger.Info("job ended", "job_id", l.JobID, "reason", out.Reason, "stuck", out.Stuck)

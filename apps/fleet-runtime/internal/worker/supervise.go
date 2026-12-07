@@ -188,6 +188,9 @@ func supervise(parent context.Context, ch jobchannel.Channel, leaseID string, se
 	if !time.Now().Before(sent.Add(ttl)) {
 		return Outcome{Reason: Expired} // the answer came too late to start anything
 	}
+	if parent.Err() != nil {
+		return Outcome{Reason: Aborted, ReportBy: sent.Add(ttl)} // shutdown began while the claim was in flight
+	}
 	job, cancel := context.WithCancel(parent)
 	defer cancel()
 	l := &lease{deadline: sent.Add(ttl), cancel: cancel, now: time.Now}
@@ -208,9 +211,6 @@ func supervise(parent context.Context, ch jobchannel.Channel, leaseID string, se
 		select {
 		case err = <-res:
 		case <-time.After(grace):
-			if parent.Err() != nil {
-				l.abort() // as below: the AfterFunc may not have run yet
-			}
 			l.mu.Lock()
 			defer l.mu.Unlock()
 			return Outcome{Reason: l.reason, Stuck: true}
@@ -223,6 +223,9 @@ func supervise(parent context.Context, ch jobchannel.Channel, leaseID string, se
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if !l.now().Before(l.reportBy) {
+		l.reportBy = time.Time{} // the lease ran out during cleanup after a stop
+	}
 	return Outcome{Reason: l.reason, Err: err, ReportBy: l.reportBy}
 }
 

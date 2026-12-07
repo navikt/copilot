@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -475,6 +476,25 @@ func TestShutdownDuringReportGetsTheGrace(t *testing.T) {
 		_ = stop()
 		if d := time.Since(t0); d != 5*time.Second {
 			t.Fatalf("shutdown took %v during the report, want the 5 s grace", d)
+		}
+	})
+}
+
+func TestClaimAnsweredAfterShutdownIsNotRun(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := &fake{claim: func(ctx context.Context, n int, _ string) (jobchannel.Lease, bool, error) {
+			<-ctx.Done()
+			time.Sleep(6 * time.Second) // the answer arrives after the grace
+			return mkLease(600), true, nil
+		}}
+		var ran atomic.Bool
+		w := &Worker{Channel: f, Work: func(context.Context, jobchannel.Lease) error { ran.Store(true); return nil }}
+		stop := start(t, w, enabled)
+		time.Sleep(time.Second)
+		t0 := time.Now()
+		_ = stop()
+		if d := time.Since(t0); ran.Load() || d != 6*time.Second {
+			t.Fatalf("work ran: %v, shutdown took %v; want no work and no grace beyond the claim", ran.Load(), d)
 		}
 	})
 }

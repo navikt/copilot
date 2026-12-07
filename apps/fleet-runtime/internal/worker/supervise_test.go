@@ -450,6 +450,22 @@ func TestLeaseRenewToAlreadySpentLeaseExpires(t *testing.T) {
 	}
 }
 
+func TestSuperviseLeaseEndingDuringCleanupHasNoReportWindow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		time.AfterFunc(sec, cancel)
+		// heartbeats never answer, so the lease is not renewed
+		hb := func(c context.Context, _ int) (jobchannel.HeartbeatResponse, error) {
+			<-c.Done()
+			return jobchannel.HeartbeatResponse{}, c.Err()
+		}
+		out := sup(ctx, &fake{hb: hb}, time.Now(), 3*sec, time.Hour, func(c context.Context) error { <-c.Done(); time.Sleep(4 * sec); return nil })
+		if out.Stuck || !out.ReportBy.IsZero() {
+			t.Fatalf("outcome %+v: the lease ended during cleanup", out)
+		}
+	})
+}
+
 func TestSuperviseStuckHasNoReportWindow(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		release := make(chan struct{})
