@@ -147,12 +147,12 @@ export const BINDING_REASON_TEXT: Record<string, string> = {
   SelfApproval: "Du foreslo denne tilgangen selv. En annen i operatørgruppen må godkjenne den.",
   GenerationNotPending:
     "Forslaget er endret eller avgjort siden du lastet siden. Last inn siden på nytt og se over det.",
-  GenerationRevoked: "Tilgangen er allerede stoppet.",
+  GenerationRevoked: "Tilgangen er allerede opphevet.",
   UnknownClient:
     "Klient-ID-en står ikke i FLEET_RUNTIME_CLIENT_IDS for fleet-control. Legg den til der med en PR først.",
   AlreadyExists:
-    "Det finnes allerede en tilgang for denne klient-ID-en. Stopp den gamle tilgangen før du foreslår en endring.",
-  ClientIDInUse: "Klient-ID-en har allerede en tilgang. Stopp den gamle tilgangen før du foreslår en ny.",
+    "Det finnes allerede en tilgang for denne klient-ID-en. Opphev den gamle tilgangen før du foreslår en endring.",
+  ClientIDInUse: "Klient-ID-en har allerede en tilgang. Opphev den gamle tilgangen før du foreslår en ny.",
   NotFound: "Fant ikke tilgangen. Last inn siden på nytt.",
 };
 

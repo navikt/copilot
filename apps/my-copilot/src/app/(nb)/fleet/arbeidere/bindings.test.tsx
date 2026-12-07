@@ -50,7 +50,7 @@ describe("runtime bindings", () => {
   it("asks before revoking, and has no revoke for a revoked binding", () => {
     const revoked = { ...proposed(), status: { ...proposed().status, phase: "revoked" } };
     render(<RuntimeBindings items={[revoked]} me="B222222" />);
-    expect(screen.queryByRole("button", { name: "Trekk tilbake…" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Opphev…" })).toBeNull();
   });
 
   it("explains a bad client id and team in Norwegian", async () => {

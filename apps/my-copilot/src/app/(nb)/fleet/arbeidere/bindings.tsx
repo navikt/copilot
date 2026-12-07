@@ -9,7 +9,7 @@ import { date, type TagVariant } from "../fleet-status";
 const PHASE: Record<string, { label: string; variant: TagVariant }> = {
   proposed: { label: "Venter på godkjenning", variant: "warning" },
   approved: { label: "Aktiv", variant: "success" },
-  revoked: { label: "Trukket tilbake", variant: "neutral" },
+  revoked: { label: "Opphevet", variant: "neutral" },
 };
 
 const phase = (p: string) => PHASE[p] ?? { label: p, variant: "neutral" as TagVariant };
@@ -50,10 +50,10 @@ function Revoke({ b }: { b: RuntimeBinding }) {
   return (
     <ConfirmForm
       onSubmit={post.onSubmit}
-      heading="Trekke tilbake tilgangen?"
+      heading="Oppheve tilgangen?"
       question="Arbeideren får ikke nye jobber fra disse teamene. Vil du gi tilgang igjen, må du foreslå den på nytt."
-      confirm="Trekk tilbake…"
-      confirmModal="Trekk tilbake"
+      confirm="Opphev…"
+      confirmModal="Opphev"
       busy={post.busy}
     >
       <input type="hidden" name="clientID" value={b.metadata.name} />
@@ -67,7 +67,7 @@ function Binding({ b, me }: { b: RuntimeBinding; me?: string }) {
   const own = !!me && s.proposedBy.name === me;
   return (
     <Box as="li" padding="space-16" borderWidth="1" borderColor="neutral-subtle" borderRadius="12">
-      <VStack gap="space-8" align="start">
+      <VStack gap="space-8">
         <HStack gap="space-8" align="center" wrap>
           <Heading level="3" size="xsmall" className="[overflow-wrap:anywhere]">
             {b.spec.clientID}
@@ -81,7 +81,7 @@ function Binding({ b, me }: { b: RuntimeBinding; me?: string }) {
         </BodyShort>
         {s.decidedBy && (
           <BodyShort size="small">
-            {s.phase === "revoked" ? "Trukket tilbake" : "Godkjent"} av {actorName(s.decidedBy)}
+            {s.phase === "revoked" ? "Opphevet" : "Godkjent"} av {actorName(s.decidedBy)}
             {s.decidedAt && ` ${date(s.decidedAt)}`}
           </BodyShort>
         )}

@@ -88,7 +88,7 @@ describe("POST /api/fleet", () => {
     [403, "NotOperatorTeam", /Bare operatørgruppen/],
     [403, "ApproverNoOid", /objekt-ID/],
     [409, "GenerationNotPending", /Last inn siden på nytt og se over/],
-    [409, "GenerationRevoked", /allerede stoppet/],
+    [409, "GenerationRevoked", /allerede opphevet/],
     [409, "AlreadyExists", /før du foreslår en endring/],
     [409, "ClientIDInUse", /har allerede en tilgang/],
     [422, "UnknownClient", /FLEET_RUNTIME_CLIENT_IDS/],
