@@ -130,11 +130,11 @@ Tallene kommer fra egne Vertex-kjøringer 3.–7. desember (ledger med 102 rader
 
 I tillegg feilet 18 Neon-forsøk uten tokener (utløpt innlogging mot Vertex). De er holdt utenfor oppgavetallet.
 
-**Peker det samme vei?** Det kan ikke avgjøres. Opus har ingen data per oppgave å sammenligne med, og de fleste Neon-utfallene er ukjente. Alle de 5 Neon-oppgavene med kjent utfall trengte omarbeid. Utfallet av de øvrige 7 av 12 er ukjent. I to av dem hadde Neon oversett utrulling eller driftstilstand. Det er en annen type oppgave enn golden-suitene måler, som er avgrensede oppgaver med fasit.
+**Peker det samme vei?** Det kan ikke avgjøres. Opus har ingen data per oppgave å sammenligne med, og de fleste Neon-utfallene er ukjente. Alle de 5 Neon-oppgavene med kjent utfall trengte omarbeid. Utfallet av de øvrige 7 av 12 er ukjent. I to av de fem oppgavene som krevde omarbeid, hadde Neon oversett utrulling eller driftstilstand. Det er en annen type oppgave enn golden-suitene måler, som er avgrensede oppgaver med fasit.
 
 ## Forbehold
 
-- `n = 5` per oppgave gir brede intervaller. Fire av seks suiter er i taket for alle armer og skiller ikke modellene.
+- `n = 5` per oppgave gir brede intervaller. `research`, `tools` og `norsk` er i taket for alle armer, og `coding` for Neon og Opus. De skiller ikke modellene.
 - Opus 5.5 kjørte bare på `low`. Dommen sier ikke noe om Opus på høyere effort.
 - Sol 6.1-grunnlinjene kjørte på eldre klienter (`1.0.93-2` til `1.0.114-0`) og dekker færre sjekker.
 - To transkripter (`review-gpt-6.2-sol-low.rv-clean.run3` og `run5`) hadde en lokal hjemmemappe som er erstattet med `$HOME`. Ingen `.psv`-filer er endret etter innsamling.
