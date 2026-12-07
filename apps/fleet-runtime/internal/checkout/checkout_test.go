@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 const sentinel = "tok-SENTINEL-4f2a"
@@ -351,59 +352,112 @@ func TestFetchRefusesBlobGitleaksWouldSkip(t *testing.T) {
 	}
 }
 
-// A git wrapper logs every invocation: the token may appear only in the
-// clone's GIT_CONFIG_VALUE_* header entry, never in argv or another command.
+// gitServer serves base over smart HTTP and only with the right token header.
+func gitServer(t *testing.T, base string) string {
+	t.Helper()
+	execPath, err := exec.Command("git", "--exec-path").Output()
+	must(t, err)
+	want := "Basic " + base64.StdEncoding.EncodeToString([]byte("x-access-token:"+sentinel))
+	backend := &cgi.Handler{
+		Path: filepath.Join(strings.TrimSpace(string(execPath)), "git-http-backend"),
+		Env:  []string{"GIT_PROJECT_ROOT=" + base, "GIT_HTTP_EXPORT_ALL=1"},
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != want {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		backend.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL + "/"
+}
+
+// recorder writes a wrapper for real that logs argv and env, then execs it.
+func recorder(t *testing.T, path, real, logDir, tag string, extra string) {
+	t.Helper()
+	script := "#!/bin/sh\nf=$(mktemp " + logDir + "/" + tag + ".XXXXXX)\n" +
+		"for a in \"$@\"; do printf 'ARG %s\\n' \"$a\"; done > \"$f\"\nenv | sed 's/^/ENV /' >> \"$f\"\nexec " + real + extra + " \"$@\"\n"
+	must(t, os.WriteFile(path, []byte(script), 0o755))
+}
+
+// Over HTTP, the token may appear only as the clone's header config, which
+// git and its HTTP helper carry in env; never in argv, in gitleaks or on disk.
 func TestFetchTokenOnlyInCloneHeaderEnv(t *testing.T) {
 	needTools(t)
 	base := makeRepo(t, nil)
-	real, err := exec.LookPath("git")
+	realGit, err := exec.LookPath("git")
 	must(t, err)
-	bin, logDir := t.TempDir(), t.TempDir()
-	script := "#!/bin/sh\nf=$(mktemp " + logDir + "/call.XXXXXX)\n" +
-		"for a in \"$@\"; do printf 'ARG %s\\n' \"$a\"; done > \"$f\"\nenv | sed 's/^/ENV /' >> \"$f\"\nexec " + real + " \"$@\"\n"
-	must(t, os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755))
+	realLeaks, err := exec.LookPath("gitleaks")
+	must(t, err)
+	out, err := exec.Command("git", "--exec-path").Output()
+	must(t, err)
+	realExec := strings.TrimSpace(string(out))
+	bin, logDir, execDir := t.TempDir(), t.TempDir(), t.TempDir()
+	// A copy of git's exec path with git-remote-http swapped for a recorder.
+	ents, err := os.ReadDir(realExec)
+	must(t, err)
+	for _, e := range ents {
+		if e.Name() != "git-remote-http" {
+			must(t, os.Symlink(filepath.Join(realExec, e.Name()), filepath.Join(execDir, e.Name())))
+		}
+	}
+	recorder(t, filepath.Join(execDir, "git-remote-http"), filepath.Join(realExec, "git-remote-http"), logDir, "helper", "")
+	recorder(t, filepath.Join(bin, "git"), realGit, logDir, "git", " --exec-path="+execDir)
+	recorder(t, filepath.Join(bin, "gitleaks"), realLeaks, logDir, "leaks", "")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	o := opts(t, base)
+	o.baseURL, o.protocols, o.gitleaks = gitServer(t, base), "http", filepath.Join(bin, "gitleaks")
 	if _, err := Fetch(context.Background(), o, &fakeTokens{}); err != nil {
 		t.Fatal(err)
 	}
 	enc := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + sentinel))
-	calls, _ := filepath.Glob(filepath.Join(logDir, "call.*"))
-	withToken := 0
+	leaks := func(b []byte) bool { return bytes.Contains(b, []byte(sentinel)) || bytes.Contains(b, []byte(enc)) }
+	seen := map[string]int{}
+	calls, _ := filepath.Glob(filepath.Join(logDir, "*"))
 	for _, c := range calls {
+		tag := strings.SplitN(filepath.Base(c), ".", 2)[0]
+		seen[tag]++
 		b, _ := os.ReadFile(c)
-		has := false
+		isClone := tag == "helper" || strings.Contains(string(b), "ARG clone\n")
 		for line := range strings.Lines(string(b)) {
-			if !strings.Contains(line, sentinel) && !strings.Contains(line, enc) {
+			if !leaks([]byte(line)) {
 				continue
 			}
-			if !strings.HasPrefix(line, "ENV GIT_CONFIG_VALUE_") || !strings.Contains(line, "=Authorization: Basic "+enc) {
-				t.Errorf("token outside the header env: %.60q", line)
-			}
-			has = true
-		}
-		if has {
-			withToken++
-			if !strings.Contains(string(b), "ARG clone\n") {
-				t.Error("token reached a command other than clone")
+			if tag == "leaks" || !isClone || !strings.HasPrefix(line, "ENV GIT_CONFIG_VALUE_") ||
+				!strings.Contains(line, "=Authorization: Basic "+enc) {
+				t.Errorf("%s: token outside the clone header env: %.50q", tag, line)
 			}
 		}
 	}
-	if len(calls) < 3 || withToken != 1 {
-		t.Errorf("%d git calls, %d with token; want the clone only", len(calls), withToken)
+	if seen["git"] < 3 || seen["helper"] < 1 || seen["leaks"] != 1 {
+		t.Errorf("calls seen %v, want git, helper and gitleaks", seen)
 	}
+	must(t, filepath.WalkDir(o.Dir, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			if b, _ := os.ReadFile(p); leaks(b) {
+				t.Errorf("token on disk in %s", p)
+			}
+		}
+		return err
+	}))
 }
 
-// A scanner that writes a huge report is cut off while it writes.
+// A scanner that keeps writing is killed by the live watchdog, long before it
+// would exit on its own.
 func TestFetchReportSizeCap(t *testing.T) {
 	needTools(t)
 	base := makeRepo(t, nil)
 	fake := filepath.Join(t.TempDir(), "gitleaks")
-	// Writes 40 MiB to the --report-path argument, then exits 0.
-	must(t, os.WriteFile(fake, []byte("#!/bin/sh\nwhile [ \"$1\" != --report-path ]; do shift; done\nhead -c 41943040 /dev/zero > \"$2\"\n"), 0o755))
+	must(t, os.WriteFile(fake, []byte("#!/bin/sh\nwhile [ \"$1\" != --report-path ]; do shift; done\nhead -c 41943040 /dev/zero > \"$2\"\nexec sleep 60\n"), 0o755))
 	o := opts(t, base)
 	o.gitleaks = fake
-	if _, err := Fetch(context.Background(), o, &fakeTokens{}); !errors.Is(err, ErrTooLarge) {
+	start := time.Now()
+	_, err := Fetch(context.Background(), o, &fakeTokens{})
+	if !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("err = %v, want ErrTooLarge", err)
+	}
+	if d := time.Since(start); d > 20*time.Second {
+		t.Fatalf("took %v: the watchdog did not stop the scanner", d)
 	}
 }
