@@ -200,3 +200,14 @@ func TestRealPostgresHeartbeatCapsAtFirstLeaseDeadline(t *testing.T) {
 		t.Errorf("heartbeat past the first-lease deadline: %d %+v", c, hb)
 	}
 }
+
+func TestRealPostgresNeverClaimedJobGetsFullDeadline(t *testing.T) {
+	e := newJobEnv(t)
+	job := e.createJob(`{"kind":"review"}`)
+	if c, _ := e.claim(tok(1)); c != 200 {
+		t.Fatalf("never-claimed job not claimable: %d", c)
+	}
+	if left := time.Until(e.deadline(job)); left < 59*time.Minute || left > 61*time.Minute {
+		t.Errorf("first claim deadline: %v left", left)
+	}
+}

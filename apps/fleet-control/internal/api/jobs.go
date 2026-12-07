@@ -284,7 +284,8 @@ func (d *DB) SetKillSwitch(ctx context.Context, by caller, scope string, on bool
 // runtime. Every deadline check uses this, so a missing value never means
 // "no limit" or a fresh budget. A job never leased has none.
 func (d *DB) deadline(j string) string {
-	return fmt.Sprintf(`COALESCE(%[1]s.deadline_at, (SELECT min(fl.created_at) FROM runtime_leases fl WHERE fl.job_id = %[1]s.id) + interval '%[2]d milliseconds')`, j, d.maxRuntimeOrDefault().Milliseconds())
+	// A job never claimed has no leases: skip the lease scan (claim sweeps every queued job).
+	return fmt.Sprintf(`CASE WHEN %[1]s.attempts = 0 THEN %[1]s.deadline_at ELSE COALESCE(%[1]s.deadline_at, (SELECT min(fl.created_at) FROM runtime_leases fl WHERE fl.job_id = %[1]s.id) + interval '%[2]d milliseconds') END`, j, d.maxRuntimeOrDefault().Milliseconds())
 }
 
 // expireLeases ends leases past expiry. Their jobs go back to the queue or
