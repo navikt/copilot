@@ -208,8 +208,14 @@ func (a *leaseAuthz) m2mToken(ctx context.Context) (string, error) {
 	var t struct {
 		AccessToken string `json:"access_token"`
 	}
-	if resp.StatusCode != http.StatusOK || decodeLimited(resp.Body, &t) != nil || t.AccessToken == "" {
+	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("texas token: status %d", resp.StatusCode)
+	}
+	if err := decodeLimited(resp.Body, &t); err != nil {
+		return "", fmt.Errorf("texas token: %w", err)
+	}
+	if t.AccessToken == "" {
+		return "", errors.New("texas token: empty")
 	}
 	return t.AccessToken, nil
 }
@@ -252,7 +258,10 @@ func (a *leaseAuthz) lookup(ctx context.Context, azp, jobID string) (activeLease
 		return activeLease{}, fmt.Errorf("lease lookup: status %d", resp.StatusCode)
 	}
 	var l activeLease
-	if err := decodeLimited(resp.Body, &l); err != nil || l.JobID != id || l.Team == "" || l.LeaseID == "" || l.TTLSeconds <= 0 || l.TTLSeconds > 3600 {
+	if err := decodeLimited(resp.Body, &l); err != nil {
+		return activeLease{}, fmt.Errorf("lease lookup: %w", err)
+	}
+	if l.JobID != id || l.Team == "" || l.LeaseID == "" || l.TTLSeconds <= 0 || l.TTLSeconds > 3600 {
 		return activeLease{}, errors.New("lease lookup: malformed answer")
 	}
 	l.validUntil = sent.Add(time.Duration(l.TTLSeconds) * time.Second)

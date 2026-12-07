@@ -26,6 +26,7 @@ type fakeNais struct {
 	srv                         *httptest.Server
 	leaseStatus                 atomic.Int32
 	leaseID                     atomic.Value // string
+	team                        atomic.Value // string
 	command                     atomic.Value // string
 	bare                        atomic.Bool  // answer like the guard or the mux, not the handler
 	leaseJob                    atomic.Int64
@@ -43,6 +44,7 @@ func newFakeNais(t *testing.T) *fakeNais {
 	f := &fakeNais{}
 	f.leaseStatus.Store(200)
 	f.leaseID.Store("lease-1")
+	f.team.Store("copilot")
 	f.command.Store("continue")
 	f.leaseJob.Store(42)
 	f.leaseTTL.Store(60)
@@ -91,7 +93,7 @@ func newFakeNais(t *testing.T) *fakeNais {
 				w.WriteHeader(st)
 				return
 			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"job_id": f.leaseJob.Load(), "team": "copilot", "lease_id": f.leaseID.Load(), "lease_ttl_seconds": f.leaseTTL.Load(), "command": f.command.Load()})
+			_ = json.NewEncoder(w).Encode(map[string]any{"job_id": f.leaseJob.Load(), "team": f.team.Load(), "lease_id": f.leaseID.Load(), "lease_ttl_seconds": f.leaseTTL.Load(), "command": f.command.Load()})
 		case "/meta":
 			f.metaHits.Add(1)
 			if r.Header.Get("Metadata-Flavor") != "Google" {
@@ -504,10 +506,11 @@ func TestLeaseAuthzReportsLeaseEnd(t *testing.T) {
 // Every authoritative verdict from fleet-control ends the generation that open calls hold.
 func TestLeaseVerdictsEndGeneration(t *testing.T) {
 	for name, set := range map[string]func(f *fakeNais){
-		"no lease (404)": func(f *fakeNais) { f.leaseStatus.Store(404) },
-		"command cancel": func(f *fakeNais) { f.command.Store("cancel") },
-		"other lease ID": func(f *fakeNais) { f.leaseID.Store("lease-2") },
-		"late answer":    func(f *fakeNais) { f.leaseDelay.Store(int64(1200 * time.Millisecond)); f.leaseTTL.Store(1) },
+		"no lease (404)":  func(f *fakeNais) { f.leaseStatus.Store(404) },
+		"command cancel":  func(f *fakeNais) { f.command.Store("cancel") },
+		"other lease ID":  func(f *fakeNais) { f.leaseID.Store("lease-2") },
+		"other team only": func(f *fakeNais) { f.team.Store("other") },
+		"late answer":     func(f *fakeNais) { f.leaseDelay.Store(int64(1200 * time.Millisecond)); f.leaseTTL.Store(1) },
 	} {
 		f := newFakeNais(t)
 		a := newLeaseAuthz(f)
@@ -525,6 +528,9 @@ func TestLeaseVerdictsEndGeneration(t *testing.T) {
 		}
 		if _, _, live := g.Lease.State(); live {
 			t.Errorf("%s: old generation still live", name)
+		}
+		if err := a.Revalidate(context.Background(), g); err == nil {
+			t.Errorf("%s: old grant revalidated", name)
 		}
 	}
 }
