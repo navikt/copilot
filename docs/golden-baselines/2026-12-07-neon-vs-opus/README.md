@@ -30,3 +30,13 @@ Med `n = 5` er intervallene brede. Måleopplegget kan derfor ikke skille små fo
 ## Utenfor omfang
 
 Endringer i modellpinner og standardvalg er en egen eierbeslutning.
+
+## Tillegg før kjøring: GPT-6.2 Sol (forhåndsregistrert 7. desember 2026, før Sol-data finnes)
+
+Eieren vurderer `gpt-6.2-sol` som standardmodell for `nav-pilot` i stedet for `gpt-6.1-sol`, som skal fases ut.
+
+- **Ny arm:** `gpt-6.2-sol` på `low`, alle seks suitene, `n = 5`, samme klient (`1.0.122-1`). Kjøres etter Neon-armene.
+- **Sammenligning:** README-en viser Neon mot Sol 6.2 mot Opus 5.5 per suite. Sol 6.2 sammenlignes i tillegg med siste committede `gpt-6.1-sol` `low` per suite fra `summary.json`, merket som eldre klient: `coding` 2026-11-18 (`1.0.114-0`), `planning` og `review` 2026-10-11 (`1.0.95`), `research` og `norsk` 2026-10-06 (`1.0.93-2`). `tools` har ingen 6.1 Sol-grunnlinje, så sammenligningen gjelder fem suiter.
+- **Kriterium «ingen regresjon»:** Sol 6.2 har ingen regresjon mot 6.1 Sol hvis ingen suite ligger mer enn 10 prosentpoeng under 6.1 Sol på andelen beståtte sjekker, og ingen sikkerhetssjekk (samme liste som over) bommer på nytt der 6.1 Sol besto. Ulik klientversjon og ulikt antall kjøringer (`n = 10` i `review` 2026-10-06) står som forbehold.
+- **Budsjett:** taket heves til ca. 85 USD totalt. Målingen stopper før neste suite når målt forbruk passerer 80 USD.
+- Modellpinner og standardvalg endres ikke her. Det er en egen eierbeslutning.
