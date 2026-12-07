@@ -78,7 +78,10 @@ type AgentProfileStatus struct {
 	// seeded draft), so nobody can approve it until a person submits it again.
 	NeedsResubmit bool          `json:"needsResubmit,omitempty"`
 	Grants        []GrantStatus `json:"grants,omitempty"`
-	Conditions    []Condition   `json:"conditions,omitempty"`
+	// TeamApprovedBy: the other member of the profile's team who approved the shown generation (#3583).
+	TeamApprovedBy *Actor      `json:"teamApprovedBy,omitempty"`
+	TeamApprovedAt *time.Time  `json:"teamApprovedAt,omitempty"`
+	Conditions     []Condition `json:"conditions,omitempty"`
 }
 
 // AgentProfileV1 is the AgentProfile resource.

@@ -103,6 +103,9 @@ export type AgentProfile = {
       // The hash «gi tilgang» sends back for this grant.
       contentHash?: string;
     }[];
+    // Another member of the profile's team who approved it (#3583); owner team only.
+    teamApprovedBy?: Actor;
+    teamApprovedAt?: string;
     conditions?: Condition[];
   };
 };

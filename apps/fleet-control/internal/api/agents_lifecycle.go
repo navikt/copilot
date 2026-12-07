@@ -170,7 +170,8 @@ func grantVisible(ctx context.Context, tx pgx.Tx, c caller, row profileRow, ref 
 }
 
 // grantProfile gives one grant on the pending generation. The profile is
-// published once every grant in that generation is given.
+// published once every grant in that generation is given and the team has
+// approved it (publishIfComplete).
 func (d *DB) grantProfile(ctx context.Context, c caller, ns, name string, gen int, ref TypedRef, hash string) error {
 	expired := false
 	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
@@ -219,16 +220,7 @@ func (d *DB) grantProfile(ctx context.Context, c caller, ns, name string, gen in
 		case *g.SubOid == c.Oid || g.SubName == c.Ident:
 			return stErr(http.StatusForbidden, ReasonSelfApproval, "the submitter cannot grant access to their own profile")
 		}
-		content := g.Spec
-		content.Identity.EntraClientID = ""
-		hashes, err := canon.Hashes(content)
-		if err != nil {
-			return err
-		}
-		if !slices.Contains(hashes, g.Hash) {
-			hashes = append(hashes, g.Hash)
-		}
-		if err = blockedProfileContent(ctx, tx, ns, name, hashes); err != nil {
+		if err = profileGenNotBlocked(ctx, tx, ns, name, g); err != nil {
 			return err
 		}
 		// FOR SHARE waits for, and blocks, a concurrent server write.
@@ -249,59 +241,146 @@ func (d *DB) grantProfile(ctx context.Context, c caller, ns, name string, gen in
 		if err := auditV1(ctx, tx, c, "agent_profile_access_granted", "AgentProfile", ns, name, &gen, map[string]any{"server": ref.key(), "contentHash": hash}); err != nil {
 			return err
 		}
-		var granted int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM agent_profile_grants WHERE namespace = $1 AND name = $2 AND generation = $3`, ns, name, gen).Scan(&granted); err != nil {
-			return err
-		}
-		if granted < len(g.Spec.Grants) {
-			// Touch the resource so resourceVersion and the ETag move.
-			_, err := tx.Exec(ctx, `UPDATE agent_profile_resources SET revoked = revoked WHERE namespace = $1 AND name = $2`, ns, name)
-			return err
-		}
-		// Every server may have changed since its grant: lock them all in key
-		// order and check each grant is still valid before publishing.
-		for _, gr := range g.Spec.Grants { // sorted by serverRef at validation
-			if _, err := tx.Exec(ctx, `SELECT 1 FROM servers WHERE namespace = $1 AND name = $2 FOR SHARE`, gr.ServerRef.Namespace, gr.ServerRef.Name); err != nil {
-				return err
-			}
-		}
-		if err := checkGrantServers(ctx, tx, g.Spec.Grants); err != nil {
-			return err
-		}
-		var stale bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agent_profile_grants a JOIN server_versions v
-			ON v.namespace = split_part(a.server, '/', 1) AND v.name = split_part(a.server, '/', 2)
-			WHERE a.namespace = $1 AND a.name = $2 AND a.generation = $3 AND (a.revoked_at IS NOT NULL OR v.revoked_at > a.granted_at))`, ns, name, gen).Scan(&stale); err != nil {
-			return err
-		}
-		if stale {
-			return conflict("serverRef", ReasonGrantRevokedSinceApproval, "a grant was revoked, or its server revoked, after it was given; submit the profile again")
-		}
-		verified := g.VerifiedAt != nil && g.ClientID != ""
-		if verified {
-			if err := releaseExpiredClientIDs(ctx, tx, g.ClientID); err != nil {
-				return err
-			}
-		}
-		if _, err := tx.Exec(ctx, `UPDATE agent_profile_resources SET published_generation = $3, pending_generation = NULL, revoked = false,
-			published_client_id = CASE WHEN $5 THEN NULLIF($4, '')::uuid END WHERE namespace = $1 AND name = $2`, ns, name, gen, g.ClientID, verified); err != nil {
-			if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" {
-				return conflict("spec.identity.app", ReasonClientIDInUse, "the app's client id is in another live profile")
-			}
-			return err
-		}
-		// The six months run from the oldest grant, not the last one (#2731).
-		if _, err := tx.Exec(ctx, `UPDATE agent_profile_generations SET approved_at = now(), expires_at = (SELECT min(granted_at) FROM agent_profile_grants
-			WHERE namespace = $1 AND name = $2 AND generation = $3) + $4::interval
-			WHERE namespace = $1 AND name = $2 AND generation = $3`, ns, name, gen, approvalValidity); err != nil {
-			return err
-		}
-		return auditV1(ctx, tx, c, "agent_profile_published", "AgentProfile", ns, name, &gen, map[string]any{"contentHash": g.Hash})
+		return publishIfComplete(ctx, tx, c, ns, name, gen, g)
 	})
 	if err == nil && expired {
 		return errPendingExpired(gen)
 	}
 	return err
+}
+
+// profileGenNotBlocked is blockedProfileContent over every hash of g.
+func profileGenNotBlocked(ctx context.Context, tx pgx.Tx, ns, name string, g profileGen) error {
+	content := g.Spec
+	content.Identity.EntraClientID = ""
+	hashes, err := canon.Hashes(content)
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(hashes, g.Hash) {
+		hashes = append(hashes, g.Hash)
+	}
+	return blockedProfileContent(ctx, tx, ns, name, hashes)
+}
+
+// teamApproveProfile is the approval by another member of the profile's own
+// team on the whole pending generation (#3583, design part 9 B3). The handler
+// checks that the caller is in ns; auth refuses a person token without oid.
+func (d *DB) teamApproveProfile(ctx context.Context, c caller, ns, name string, gen int, hash string) error {
+	expired := false
+	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
+		row, err := scanProfileRow(tx.QueryRow(ctx, `SELECT `+profileRowCols+` FROM agent_profile_resources r WHERE r.namespace = $1 AND r.name = $2 FOR UPDATE`, ns, name))
+		if err != nil {
+			return err
+		}
+		if row.Pending == nil || *row.Pending != gen {
+			return conflict("generation", ReasonGenerationNotPending, "generation %d is not the one awaiting approval", gen)
+		}
+		g, err := loadProfileGen(ctx, tx, ns, name, gen)
+		if err != nil {
+			return err
+		}
+		if g.SubKind != "User" || g.SubOid == nil {
+			return stErr(http.StatusForbidden, ReasonSubmitterNotPerson, "the pending generation has no person as submitter; a person must submit it again")
+		}
+		if err = approvableProfileAfterRevoke(ctx, tx, row, g.CreatedAt); err != nil {
+			return err
+		}
+		now, err := txNow(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if !now.Before(g.pendingExpiresAt()) {
+			expired = true
+			if auditErr := auditLapsedGrants(ctx, tx, c, ns, name, gen); auditErr != nil {
+				return auditErr
+			}
+			return auditV1(ctx, tx, c, "approval_expired", "AgentProfile", ns, name, &gen, map[string]any{"outcome": "expired", "team": ns, "contentHash": g.Hash, "expiresAt": g.pendingExpiresAt()})
+		}
+		switch {
+		case hash != g.Hash || !strings.HasPrefix(hash, canon.Prefix):
+			return conflict("contentHash", ReasonContentHashMismatch, "contentHash does not match the pending generation")
+		case *g.SubOid == c.Oid || g.SubName == c.Ident:
+			return stErr(http.StatusForbidden, ReasonSelfApproval, "the submitter cannot approve their own profile")
+		}
+		if err = profileGenNotBlocked(ctx, tx, ns, name, g); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `INSERT INTO agent_profile_team_approvals (namespace, name, generation, content_hash, approved_by, approved_by_oid)
+			VALUES ($1, $2, $3, $4, $5, $6::uuid) ON CONFLICT DO NOTHING`, ns, name, gen, hash, c.Ident, c.Oid)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return conflict("generation", ReasonAlreadyGranted, "the team has already approved generation %d", gen)
+		}
+		if err := auditV1(ctx, tx, c, "agent_profile_team_approved", "AgentProfile", ns, name, &gen, map[string]any{"contentHash": hash}); err != nil {
+			return err
+		}
+		return publishIfComplete(ctx, tx, c, ns, name, gen, g)
+	})
+	if err == nil && expired {
+		return errPendingExpired(gen)
+	}
+	return err
+}
+
+// publishIfComplete publishes generation gen once every grant in it is given
+// and another member of the profile's team has approved it (#3583).
+func publishIfComplete(ctx context.Context, tx pgx.Tx, c caller, ns, name string, gen int, g profileGen) error {
+	var granted int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM agent_profile_grants WHERE namespace = $1 AND name = $2 AND generation = $3`, ns, name, gen).Scan(&granted); err != nil {
+		return err
+	}
+	var teamApproved bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agent_profile_team_approvals WHERE namespace = $1 AND name = $2 AND generation = $3 AND content_hash = $4)`, ns, name, gen, g.Hash).Scan(&teamApproved); err != nil {
+		return err
+	}
+	// #3583: every grant and another member of the profile's team, in either order.
+	if granted < len(g.Spec.Grants) || !teamApproved {
+		// Touch the resource so resourceVersion and the ETag move.
+		_, err := tx.Exec(ctx, `UPDATE agent_profile_resources SET revoked = revoked WHERE namespace = $1 AND name = $2`, ns, name)
+		return err
+	}
+	// Every server may have changed since its grant: lock them all in key
+	// order and check each grant is still valid before publishing.
+	for _, gr := range g.Spec.Grants { // sorted by serverRef at validation
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM servers WHERE namespace = $1 AND name = $2 FOR SHARE`, gr.ServerRef.Namespace, gr.ServerRef.Name); err != nil {
+			return err
+		}
+	}
+	if err := checkGrantServers(ctx, tx, g.Spec.Grants); err != nil {
+		return err
+	}
+	var stale bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agent_profile_grants a JOIN server_versions v
+		ON v.namespace = split_part(a.server, '/', 1) AND v.name = split_part(a.server, '/', 2)
+		WHERE a.namespace = $1 AND a.name = $2 AND a.generation = $3 AND (a.revoked_at IS NOT NULL OR v.revoked_at > a.granted_at))`, ns, name, gen).Scan(&stale); err != nil {
+		return err
+	}
+	if stale {
+		return conflict("serverRef", ReasonGrantRevokedSinceApproval, "a grant was revoked, or its server revoked, after it was given; submit the profile again")
+	}
+	verified := g.VerifiedAt != nil && g.ClientID != ""
+	if verified {
+		if err := releaseExpiredClientIDs(ctx, tx, g.ClientID); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(ctx, `UPDATE agent_profile_resources SET published_generation = $3, pending_generation = NULL, revoked = false,
+		published_client_id = CASE WHEN $5 THEN NULLIF($4, '')::uuid END WHERE namespace = $1 AND name = $2`, ns, name, gen, g.ClientID, verified); err != nil {
+		if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" {
+			return conflict("spec.identity.app", ReasonClientIDInUse, "the app's client id is in another live profile")
+		}
+		return err
+	}
+	// The six months run from the oldest grant, not the last one (#2731).
+	if _, err := tx.Exec(ctx, `UPDATE agent_profile_generations SET approved_at = now(), expires_at = (SELECT min(granted_at) FROM agent_profile_grants
+		WHERE namespace = $1 AND name = $2 AND generation = $3) + $4::interval
+		WHERE namespace = $1 AND name = $2 AND generation = $3`, ns, name, gen, approvalValidity); err != nil {
+		return err
+	}
+	return auditV1(ctx, tx, c, "agent_profile_published", "AgentProfile", ns, name, &gen, map[string]any{"contentHash": g.Hash})
 }
 
 // blockedProfileContent is 422 when any of hashes matches a blocked or revoked
