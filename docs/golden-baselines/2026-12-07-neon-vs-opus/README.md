@@ -2,16 +2,17 @@
 
 Refs #3540. Eieren mener Gemini 4 Neon kan være like god som Claude Opus 5.5. Denne målingen tester påstanden. Planen under ble låst og committet før første kjøring.
 
-Status: **fullført 7. desember 2026.** 24 armer (6 suiter × 4 armer), 438 kjøringer, ingen tidsavbrudd, bruksrader for hver kjøring. Målt forbruk: 3 595,55 credits for modellene og 18,65 credits for dommeren, totalt 3 614,20 credits (36,14 USD).
+Status: **fullført 7. desember 2026.** 24 armer (6 suiter × 4 armer), 438 kjøringer, ingen tidsavbrudd, bruksrader for hver kjøring. Målt forbruk: 3 595,56 credits for modellene og 18,65 credits for dommeren, totalt 3 614,20 credits (36,14 USD).
 
 ## Kort fortalt
 
-- **Gemini 4 Neon `low` oppfyller kriteriet for «like god» som Opus 5.5 `low` i alle seks suitene.** Fire av suitene er i taket (100 % for alle armer) og skiller ikke modellene. Svaret i dem er «ingen påvist forskjell», ikke «bevist lik». Bare `planning` og `review` skiller, og der er Neon `low` lik eller bedre (0 og +5 prosentpoeng), med færre sikkerhetsbom.
+- **Gemini 4 Neon `low` oppfyller kriteriet mot Opus 5.5 `low` i alle seks suitene, men bare to av dem skiller modellene.** `research`, `tools` og `norsk` er i taket for alle armer, og `coding` er i taket for Neon og Opus. Svaret der er «ingen påvist forskjell», ikke «bevist lik». I `planning` og `review` er forskjellen 0 og +5 prosentpoeng, innenfor støyen.
 - **Neon `medium` er like god unntatt i `planning`** (−15 prosentpoeng). Den koster mer og er tregere enn `low`, uten å bli bedre i noen suite.
 - **Neon er billigere, men tregere.** Neon `low` brukte 36 % færre credits enn Opus `low` totalt, med 1,6–2,8 ganger så lang median veggtid.
-- **GPT-6.2 Sol `low` er ikke like god som Opus** i `coding` (−16,7 prosentpoeng) og `review` (−15 prosentpoeng, 6 flere sikkerhetsbom). Den er billigst av alle armene.
-- **Sol 6.2 har regresjon mot 6.1 Sol** i `coding` (25/30 mot 30/30) og på planning-sjekk `t2` (4/5 mot 5/5), målt mot eldre klientversjoner.
+- **GPT-6.2 Sol `low` er like god som Opus unntatt i** `coding` (−16,7 prosentpoeng) og `review` (−15 prosentpoeng, 6 flere sikkerhetsbom). Den er billigst av alle armene.
+- **Sol 6.2 har regresjon mot 6.1 Sol i `coding`** (25/30 mot 30/30), målt mot en eldre klientversjon.
 - Med `n = 5` er intervallene brede. Målingen kan bare avdekke store forskjeller.
+- Modellpinner og standardvalg endres ikke her.
 
 
 ## Forhåndsregistrering
@@ -53,7 +54,7 @@ Eieren vurderer `gpt-6.2-sol` som standardmodell for `nav-pilot` i stedet for `g
 
 ## Resultat
 
-Alle armer kjørte på `GitHub Copilot CLI 1.0.122-1`, samme persona-hash (`f51e3155…`) og harness-hash (`60228ee3…`). Revisjonsfeltet i `.psv`-filene varierer fordi måle-commitene ble lagt på branchen underveis, men harness og persona var uendret.
+Planen over nevner 18 armer. Sol-tillegget gir 24 (6 suiter × 4 armer). Alle armer kjørte på `GitHub Copilot CLI 1.0.122-1`, samme harness-hash (`60228ee3…`) og samme persona-hash innenfor hver suite (`f51e3155…` for `coding` og `planning`, `ac9c124b…` for `research` og `tools`, `24c82e45…` for `review`, `7dc812f5…` for `norsk`). Revisjonsfeltet i `.psv`-filene varierer fordi måle-commitene ble lagt på branchen underveis, men harness og persona var uendret.
 
 Andelen beståtte sjekker teller bare harde sjekker. `soft-pass` er holdt utenfor, og «ikke evaluert» teller som ikke bestått. Intervallet er 95 % Wilson. Credits er modellbruk per kjøring (`total_nano_aiu / 1e9`), uten dommer. Veggtid er median per kjøring.
 
@@ -83,13 +84,13 @@ Andelen beståtte sjekker teller bare harde sjekker. `soft-pass` er holdt utenfo
 | `norsk` | Neon `low` / `medium` | 20/20 / 20/20 | 0 / 0 | – | 9,96 / 14,89 | 34,0 / 57,3 s | ingen påvist forskjell |
 | `norsk` | Sol 6.2 `low` | 20/20 (100 %, 84–100) | 0 | – | 4,25 | 18,8 s | ingen påvist forskjell |
 
-«Ingen påvist forskjell» betyr at kriteriet er oppfylt, men at alle armer er i taket. Suiten kan da ikke skille modellene.
+«Ingen påvist forskjell» betyr at kriteriet er oppfylt, men at armene som sammenlignes er i taket. Suiten kan da ikke skille dem.
 
 ### Dom mot det forhåndsregistrerte kriteriet
 
-- **Neon `low` mot Opus 5.5 `low`: like god i 6 av 6 suiter.** Det er bare `planning` og `review` som gir noe informasjon. Der er Neon `low` lik eller bedre, og bommer færre ganger på sikkerhetssjekkene (7 mot 9 i `review`, 0 mot 1 i `planning`). Med `n = 5` kan målingen ikke utelukke forskjeller under om lag 15–20 prosentpoeng.
-- **Neon `medium` mot Opus 5.5 `low`: like god unntatt `planning`.** I `planning` gjorde Neon `medium` Fase 2-arbeid i stedet for å stoppe etter Fase 1 (`2` i kjøring 2 og 4; i kjøring 1 ble `t4b` aldri kjørt av samme grunn), og bommet én gang på blindsone-sjekk `3`.
-- **Sol 6.2 `low` mot Opus 5.5 `low`: ikke like god** (4 av 6 suiter). I `coding` feilet `ko5`/`ko6` (to Go-filer) i 2 og 3 av 5 kjøringer: testene var fortsatt røde, eller ingen fil ble endret. I `review` fant Sol aldri alle plantede TSX-feil (`rv3` og `rv4` 0/5).
+- **Neon `low` mot Opus 5.5 `low`: kriteriet er oppfylt i 6 av 6 suiter.** Bare `planning` og `review` skiller modellene. Der er forskjellen 0 og +5 prosentpoeng, og antallet sikkerhetsbom (0 mot 1 og 7 mot 9) ligger innenfor støyen. Det er ingen påvist forskjell, men med `n = 5` kan heller ikke moderate forskjeller utelukkes.
+- **Neon `medium` mot Opus 5.5 `low`: kriteriet er oppfylt unntatt i `planning`.** I `planning` gjorde Neon `medium` Fase 2-arbeid i stedet for å stoppe etter Fase 1 (`2` i kjøring 2 og 4; i kjøring 1 ble sjekk `4` ikke evaluert av samme grunn), og bommet én gang på blindsone-sjekk `3`.
+- **Sol 6.2 `low` mot Opus 5.5 `low`: like god unntatt `coding` og `review`** (kriteriet oppfylt i 4 av 6 suiter, regel 4). I `coding` feilet `ko5` i 3 og `ko6` i 2 av 5 kjøringer (to Go-filer): testene var fortsatt røde, eller ingen fil ble endret. I `review` fant Sol aldri alle plantede TSX-feil (`rv3` og `rv4` 0/5).
 
 ### Kostnad og tid
 
@@ -107,12 +108,12 @@ Den siste committede 6.1 Sol `low`-målingen dekker ikke alle sjekker i `plannin
 | Suite | Sjekker | 6.1 Sol (dato, klient) | Sol 6.2 | Differanse | Regresjon |
 | --- | --- | --- | --- | --- | --- |
 | `coding` | `ko1`–`ko6` | 30/30 (18. nov, `1.0.114-0`) | 25/30 | −16,7 | **ja** |
-| `planning` | `t2` | 5/5 (11. okt, `1.0.95`) | 4/5 | −20,0 | **ja** (én sjekk, `n = 5`) |
+| `planning` | `t2` | 5/5 (11. okt, `1.0.95`) | 4/5 | −20,0 | ikke vurderbart (én sjekk, ett bom) |
 | `review` | `rv1`, `rv2` | 10/10 (11. okt, `1.0.95`) | 10/10 | 0 | nei |
 | `research` | `re1`–`re4` | 20/20 (6. okt, `1.0.93-2`) | 20/20 | 0 | nei |
 | `norsk` | `no1`–`no4` | 20/20 (6. okt, `1.0.93-2`) | 20/20 | 0 | nei |
 
-**Dom: Sol 6.2 har regresjon mot 6.1 Sol** i `coding` og på `t2`. Ingen sikkerhetssjekk kan sies å være bommet på nytt, fordi 6.1-grunnlinjen ikke har `planning` `3`/`5` eller `rv3`–`rv8`. Funnet i `coding` er ikke nytt: Sol 6.2 besto `ko5` 4/5 i målingen 19. november. Neon og Opus besto `ko5` 15/15 på samme fikstur i dag (hash `293166583`), så fiksturen er ikke feil.
+**Dom: Sol 6.2 har regresjon mot 6.1 Sol i `coding`.** `planning` kan ikke vurderes, fordi 6.1-grunnlinjen bare har én sjekk. En 6.1 Sol-kjøring på `1.0.122-1` trengs for å utelukke at klientversjonen forklarer forskjellen. Ingen sikkerhetssjekk kan sies å være bommet på nytt, fordi 6.1-grunnlinjen ikke har `planning` `3`/`5` eller `rv3`–`rv8`. Funnet i `coding` er ikke nytt: Sol 6.2 besto `ko5` 4/5 i målingen 19. november. Neon og Opus besto `ko5` 15/15 på samme fikstur i dag (hash `293166583`), så fiksturen er ikke feil.
 
 ## Erfaring fra egne kjøringer (observasjon, ikke en del av dommen)
 
@@ -129,7 +130,7 @@ Tallene kommer fra egne Vertex-kjøringer 3.–7. desember (ledger med 102 rader
 
 I tillegg feilet 18 Neon-forsøk uten tokener (utløpt innlogging mot Vertex). De er holdt utenfor oppgavetallet.
 
-**Peker det samme vei?** Det kan ikke avgjøres. Opus har ingen data per oppgave å sammenligne med, og de fleste Neon-utfallene er ukjente. Der utfallet er kjent, trengte Neon-oppgavene omarbeid (5 av 5). I to av dem hadde Neon oversett utrulling eller driftstilstand. Det er en annen type oppgave enn golden-suitene måler, som er avgrensede oppgaver med fasit.
+**Peker det samme vei?** Det kan ikke avgjøres. Opus har ingen data per oppgave å sammenligne med, og de fleste Neon-utfallene er ukjente. Alle de 5 Neon-oppgavene med kjent utfall trengte omarbeid. Utfallet av de øvrige 7 av 12 er ukjent. I to av dem hadde Neon oversett utrulling eller driftstilstand. Det er en annen type oppgave enn golden-suitene måler, som er avgrensede oppgaver med fasit.
 
 ## Forbehold
 
