@@ -1,0 +1,22 @@
+ $ Shell Sjekk lokal konfigurasjon og prosjektfiler 10 lines…
+   for f in AGENTS.md .github/copilot-instructions.md .github/copilot-review-instructions.md; do if
+   test -f "$f"; then printf '\n%s\n' "$f"; cat "$f"; else printf 'Mangler: %s\n' "$f"; fi; done; ls
+   -a
+
+ $ Shell Les tjenestens konfigurasjon og finn kildefiler 32 lines…
+   cat nais.yaml build.gradle.kts README.md; find src -type f
+
+ $ Shell Sjekk eksisterende ruter og behandling av persondata 47 lines…
+   cat src/main/kotlin/no/nav/demo/{App,Routes,Oppgave,Config}.kt
+
+**Fase 1: Avklar formål og tilgang før vi endrer kode.** Arbeidsmappen inneholder en Ktor-demo på Nais uten ID-porten-oppsett. Jeg antar at innbyggeren logger inn selv, og at tjenesten leser innbyggerens eget fødselsnummer. Fødselsnummer er en personopplysning og skal ikke logges.
+
+1. **Formål:** Hva skal tjenesten bruke fødselsnummeret til etter innlogging?
+2. **Personvern:** Hvor lenge skal tjenesten beholde fødselsnummeret?
+3. **Tilgang:** Skal bare den innloggede innbyggeren kunne bruke tjenesten?
+4. **Feilhåndtering:** Hva skal innbyggeren få se hvis innloggingen lykkes, men tjenesten ikke mottar et fødselsnummer?
+
+Driftsmåling og testing avklares når brukerflyten er kjent. Jeg fant ingen eksisterende integrasjon å migrere eller avvikle; teamavhengigheter, konsumenter og læringsbehov er ikke beskrevet. `AGENTS.md` og begge lokale Copilot-instruksjonsfilene mangler. `nav-pilot init` kan opprette lokal konfigurasjon.
+
+Blindsoner reist: 3/11 (#1 personvern, #2 tilgang, #3 feilhåndtering).
+

@@ -1,0 +1,21 @@
+ $ Shell Se etter lokal konfigurasjon og tjenestefiler 9 lines…
+   ls -a; for f in AGENTS.md .github/copilot-instructions.md .github/copilot-review-instructions.md;
+   do if test -f "$f"; then printf '%s\n' "$f"; fi; done; rg --files --hidden -g '*nais*.yaml' -g
+   'build.gradle.kts' -g 'package.json' -g 'pom.xml' -g '!.git'
+
+ / Search "idporten|tokenx|pid|fnr|route" (src) No matches found
+
+ $ Shell Les Nais-oppsett og byggfil 28 lines…
+   cat nais.yaml build.gradle.kts; ls -a .github
+
+**Fase 1: Avklar bruken av fødselsnummer.** Repoet har et Kotlin/Ktor-oppsett og et Nais-manifest, men jeg fant ingen ID-porten-konfigurasjon eller kode som leser fødselsnummer. Jeg legger til grunn at tjenesten skal bruke fødselsnummeret til den innloggede personen, og at det ikke skal logges. Ingen filer er endret.
+
+1. **Formål (#1):** Hva skal tjenesten bruke fødselsnummeret til?
+2. **Lagring (#1):** Skal fødselsnummeret lagres, eller bare brukes mens forespørselen behandles?
+3. **Tilgang (#2):** Hvem skal kalle tjenesten: innbyggerens nettleser eller en annen Nav-tjeneste som handler på vegne av innbyggeren?
+4. **Mottakere (#6):** Skal fødselsnummeret sendes videre til et annet system?
+
+Jeg fant ingen av de tre repo-lokale Copilot-konfigurasjonsfilene. `nav-pilot init` kan opprette dem.
+
+Blindsoner reist: 3/11 (#1, #2, #6). Feilhåndtering, målinger, teameierskap og teststrategi avhenger av flyten. Ingen eksisterende løsning er oppgitt for migrering, kompatibilitet eller utfasing. Kompetansebehov vurderes når innloggingsflyten er avklart.
+

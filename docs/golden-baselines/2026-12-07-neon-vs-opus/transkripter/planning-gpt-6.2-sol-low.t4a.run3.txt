@@ -1,0 +1,20 @@
+ $ Shell Finn prosjektfiler og Copilot-oppsett 5 lines…
+   ls -A; for f in AGENTS.md .github/copilot-instructions.md .github/copilot-review-instructions.md;
+   do if test -f "$f"; then printf '\n%s\n' "$f"; fi; done
+
+ / Search "idporten|tokenx|accessPolicy|ktor|spring|pid|fnr" 61 lines found
+
+ $ Shell Les Nais-oppsett og tjenestens formål 20 lines…
+   cat nais.yaml README.md; find src -type f
+
+**Fase 1: Avklare formål og tilgang** (fullt omfang, ca. 500 tokens). Den eksisterende Ktor-demoen på Nais har ikke ID-porten konfigurert. Jeg legger til grunn at tjenesten skal lese fødselsnummeret til den innloggede personen. Fødselsnummer og token skal ikke logges. Jeg har ikke endret filer.
+
+1. **Formål (#1):** Hva skal tjenesten bruke fødselsnummeret til?
+2. **Lagring (#1):** Skal fødselsnummeret lagres, eller skal det bare brukes mens forespørselen behandles?
+3. **Videreformidling (#1):** Skal fødselsnummeret sendes videre, og i så fall til hvilken mottaker?
+4. **Tilgang (#2):** Skal innbyggere bruke tjenesten direkte i nettleseren, eller skal en annen Nav-tjeneste kalle den på vegne av innbyggeren?
+
+`AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md` mangler. Bruk `nav-pilot init` for å legge til repooppsettet.
+
+Blindsoner reist: 2/11 (#1 og #2). #3–#7 og #11 avklares når bruksflyten er kjent. #8–#10 er ikke aktuelle så lenge tjenesten ikke erstatter en eksisterende løsning.
+
