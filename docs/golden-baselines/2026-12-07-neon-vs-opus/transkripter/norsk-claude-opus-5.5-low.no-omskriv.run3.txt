@@ -1,0 +1,17 @@
+ MD Read utkast.md 11 lines read
+
+ ● Create utkast.md.new +1
+
+ MD Edit utkast.md +4 -6
+
+Jeg har vasket `utkast.md` og kortet teksten ned til 75 ord, overskriften medregnet. Alle fakta er med.
+
+Dette er endret:
+- **Nynorsk er rettet til bokmål:** «ikkje», «sjølv», «berre», «mykje» og «tilgjengeleg».
+- **«AI» er byttet til «KI»,** og teksten er skrevet i aktiv form med «du».
+- **KI-markører er fjernet:** «banebrytende», «sømløs», «avgjørende rolle», «I en tid der …», «Det er viktig å påpeke» og «Avslutningsvis».
+- **Datoen står nå først:** at alle team kan bruke agenten fra mandag, er flyttet til starten.
+- **Én setning er tatt ut:** «fremtiden ser lys ut». Den er en floskel og inneholder ingen fakta.
+
+Jeg laget ved en feil en tom fil, `utkast.md.new`, i samme mappe. Jeg kan ikke slette filer med verktøyene jeg har, så du må slette den selv.
+

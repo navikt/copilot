@@ -1,0 +1,12 @@
+ MD Read fakta.md 6 lines read
+
+ MD Create notis.md +7
+
+Notisen ligger i `notis.md`. Brødteksten er på omtrent 50 ord, og overskriften kommer i tillegg.
+
+Alle opplysningene kommer fra `fakta.md`. Jeg har ikke lagt til noe nytt.
+
+Dato å se på: Kilden er et utkast som sier at agenten er «Available from Monday 5 October». I dag er det 7. desember, så den datoen har allerede vært. Notisen sier «Fra mandag 5. oktober» og nevner ikke året. Hvis agenten allerede er tatt i bruk, passer «har vært tilgjengelig siden 5. oktober» bedre. Hvis datoen gjelder neste år, bør året stå med.
+
+I notisen skrev jeg «KI» i stedet for «AI», og «moteord» for «buzzwords».
+
