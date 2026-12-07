@@ -33,7 +33,7 @@ function Approve({ b }: { b: RuntimeBinding }) {
     <ConfirmForm
       onSubmit={post.onSubmit}
       heading="Godkjenne tilgangen?"
-      question={`Arbeideren ${b.spec.clientID} kan da hente agentjobbene til ${b.spec.teams.join(", ")}.`}
+      question={`Runtime-appen ${b.spec.clientID} kan da hente agentjobbene til ${b.spec.teams.join(", ")}.`}
       confirm="Godkjenn"
       variant="secondary"
       busy={post.busy}
@@ -51,7 +51,7 @@ function Revoke({ b }: { b: RuntimeBinding }) {
     <ConfirmForm
       onSubmit={post.onSubmit}
       heading="Fjerne tilgangen?"
-      question="Arbeideren får ikke nye agentjobber fra disse teamene. Vil du gi tilgang igjen, må du foreslå den på nytt."
+      question="Runtime-appen får ikke nye agentjobber fra disse teamene. Vil du gi tilgang igjen, må du foreslå den på nytt."
       confirm="Fjern tilgang…"
       confirmModal="Fjern tilgang"
       busy={post.busy}
@@ -123,7 +123,7 @@ function Propose() {
           <>
             <TextField
               label="Klient-ID"
-              description="Entra-klient-ID-en til runtime-arbeideren. Den må stå i FLEET_RUNTIME_CLIENT_IDS."
+              description="Entra-klient-ID-en til runtime-appen. Den må stå i FLEET_RUNTIME_CLIENT_IDS."
               name="clientID"
               form={formId}
               autoComplete="off"
@@ -131,7 +131,7 @@ function Propose() {
             />
             <TextField
               label="Team"
-              description="Nais-teamene arbeideren kan hente agentjobber fra, skilt med komma."
+              description="Nais-teamene runtime-appen kan hente agentjobber fra, skilt med komma."
               name="teams"
               form={formId}
               autoComplete="off"
@@ -154,7 +154,7 @@ export function RuntimeBindings({ items, me }: { items: RuntimeBinding[]; me?: s
           Tilganger
         </Heading>
         {items.length === 0 ? (
-          <BodyShort>Ingen arbeidere har tilgang ennå.</BodyShort>
+          <BodyShort>Ingen runtime-apper har tilgang ennå.</BodyShort>
         ) : (
           <VStack as="ul" gap="space-12">
             {items.map((b) => (

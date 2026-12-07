@@ -141,7 +141,7 @@ export function teamApprovalFailure(err: unknown, team: string, name: string, ge
 
 /** RuntimeBinding refusals by reason (fleet-control runtimebinding.go); each says what to do next. */
 export const BINDING_REASON_TEXT: Record<string, string> = {
-  NotOperatorTeam: "Bare operatørgruppen kan endre tilgangen for runtime-arbeidere.",
+  NotOperatorTeam: "Bare operatørgruppen kan endre tilgangen for runtime-apper.",
   ApproverNoOid:
     "Innloggingen din mangler objekt-ID, som trengs for å sjekke at to personer er med. Logg ut og inn igjen.",
   SelfApproval: "Du foreslo denne tilgangen selv. En annen i operatørgruppen må godkjenne den.",

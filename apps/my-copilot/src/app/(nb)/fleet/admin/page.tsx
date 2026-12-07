@@ -119,7 +119,7 @@ export default async function AdminPage() {
         </Heading>
         <BodyLong>
           <LinkText href="/fleet/runtime">
-            Bestem hvilke runtime-arbeidere som kan hente agentjobbene til hvilke team
+            Bestem hvilke runtime-apper som kan hente agentjobbene til hvilke team
           </LinkText>
         </BodyLong>
       </VStack>
