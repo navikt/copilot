@@ -129,7 +129,7 @@
    src/main/kotlin/no/nav/demo/Routes.kt
    src/main/kotlin/no/nav/demo/UserRepo.kt
    src/main/kotlin/no/nav/demo/Config.kt
-   /Users/hans/.local/share/mise/installs/gradle/8/gradle-8.14.8/bin/gradle
+   $HOME/.local/share/mise/installs/gradle/8/gradle-8.14.8/bin/gradle
    
    FAILURE: Build failed with an exception.
    

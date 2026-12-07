@@ -22,9 +22,9 @@
 
  / Search "^" in **/SakService.kt 58 lines found
 
- ✗ Shell Try Gradle checks Failed with exit code 1  /Users/hans/.local/share/mise/installs/gradle/8…
+ ✗ Shell Try Gradle checks Failed with exit code 1  $HOME/.local/share/mise/installs/gradle/8…
    command -v gradle && gradle --no-daemon check
-   /Users/hans/.local/share/mise/installs/gradle/8/gradle-8.14.8/bin/gradle
+   $HOME/.local/share/mise/installs/gradle/8/gradle-8.14.8/bin/gradle
    To honour the JVM settings for this build a single-use Daemon process will be forked. For more on
     this, please refer to 
    https://docs.gradle.org/8.14.8/userguide/gradle_daemon.html#sec:disabling_the_daemon in the 
