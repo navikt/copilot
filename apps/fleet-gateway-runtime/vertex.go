@@ -8,9 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"strconv"
 	"sync"
@@ -27,8 +27,9 @@ const (
 	fleetControlAPI = "api://dev-gcp.copilot.fleet-control/.default"
 	metadataToken   = "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token"
 	iamCredentials  = "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/" + vertexSA + ":generateAccessToken"
-	// proxyWriteSlack covers what the handler does after the call deadline: settle, audit and reply.
-	proxyWriteSlack = 30 * time.Second
+	// proxyWriteSlack covers the rest of a call: token checks and lookups (10 s client timeouts), the body read
+	// (10 s), reservation and audit before the call; settle, audit and the reply after it.
+	proxyWriteSlack = 2 * time.Minute
 )
 
 var uuidRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
@@ -69,7 +70,7 @@ func newVertexProxy(getenv func(string) string, s seams) (*vertexproxy.Handler, 
 		Verifier: &texasVerifier{url: introspect, client: s.client},
 		Authz:    &leaseAuthz{base: s.fleetControl, texas: tokenURL, client: s.client},
 		Ledger:   vertexproxy.NewMemLedger(), // shortcut: one replica, memory only; the shared Postgres ledger comes before more replicas
-		Audit:    slogAudit{},
+		Audit:    &stdoutAudit{w: os.Stdout},
 		Tokens:   &saTokens{metadata: s.metadata, iam: s.iamCredential, client: s.client},
 	})
 }
@@ -90,7 +91,9 @@ func postJSON(ctx context.Context, c *http.Client, u string, body any, header ht
 	return c.Do(req)
 }
 
-func decodeLimited(r io.Reader, v any) error { return json.NewDecoder(io.LimitReader(r, 1<<20)).Decode(v) }
+func decodeLimited(r io.Reader, v any) error {
+	return json.NewDecoder(io.LimitReader(r, 1<<20)).Decode(v)
+}
 
 // texasVerifier asks Texas to validate the caller's Entra token. Texas checks the signature; the proxy checks the claims.
 type texasVerifier struct {
@@ -151,6 +154,7 @@ type activeLease struct {
 	JobID   int64  `json:"job_id"`
 	Team    string `json:"team"`
 	LeaseID string `json:"lease_id"`
+	Command string `json:"command"`
 }
 
 func (a *leaseAuthz) m2mToken(ctx context.Context) (string, error) {
@@ -191,11 +195,14 @@ func (a *leaseAuthz) lookup(ctx context.Context, azp, jobID string) (activeLease
 		return activeLease{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	switch resp.StatusCode {
-	case http.StatusOK:
-	case http.StatusUnauthorized: // fleet-control: not a published agent profile
+	// Only answers from the lookup handler itself (it always sets no-store) are identity verdicts. A 401 from the
+	// guard (WWW-Authenticate: our own token failed) or a bare 404 (route not mounted) is an outage.
+	fromHandler := resp.Header.Get("Cache-Control") == "no-store" && resp.Header.Get("WWW-Authenticate") == ""
+	switch {
+	case resp.StatusCode == http.StatusOK && fromHandler:
+	case resp.StatusCode == http.StatusUnauthorized && fromHandler: // not a published agent profile
 		return activeLease{}, vertexproxy.ErrUnknownProfile
-	case http.StatusNotFound: // no live lease in the profile's scope
+	case resp.StatusCode == http.StatusNotFound && fromHandler: // no live lease in the profile's scope
 		return activeLease{}, vertexproxy.ErrNoAccess
 	default:
 		return activeLease{}, fmt.Errorf("lease lookup: status %d", resp.StatusCode)
@@ -203,6 +210,10 @@ func (a *leaseAuthz) lookup(ctx context.Context, azp, jobID string) (activeLease
 	var l activeLease
 	if err := decodeLimited(resp.Body, &l); err != nil || l.JobID != id || l.Team == "" || l.LeaseID == "" {
 		return activeLease{}, errors.New("lease lookup: malformed answer")
+	}
+	// A cancelled job keeps its lease for one TTL so the worker can stop; it starts no new model call.
+	if l.Command != "continue" {
+		return activeLease{}, vertexproxy.ErrNoAccess
 	}
 	return l, nil
 }
@@ -281,10 +292,23 @@ func (s *saTokens) Token(ctx context.Context) (string, error) {
 	return s.tok, nil
 }
 
-// slogAudit writes the metadata-only record as one JSON log line. shortcut: log only, until the audit table exists (3.7).
-type slogAudit struct{}
+// stdoutAudit writes the metadata-only record as one JSON line and returns the write error, so a failed
+// admitted record stops the call. shortcut: log only, until the audit table exists (3.7).
+type stdoutAudit struct {
+	mu sync.Mutex
+	w  io.Writer
+}
 
-func (slogAudit) Record(_ context.Context, r vertexproxy.AuditRecord) error {
-	slog.Info("vertex call", "audit", r)
-	return nil
+func (a *stdoutAudit) Record(_ context.Context, r vertexproxy.AuditRecord) error {
+	b, err := json.Marshal(struct {
+		Msg   string                  `json:"msg"`
+		Audit vertexproxy.AuditRecord `json:"audit"`
+	}{"vertex call", r})
+	if err != nil {
+		return err
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	_, err = a.w.Write(append(b, '\n'))
+	return err
 }

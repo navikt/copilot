@@ -103,6 +103,9 @@ func TestToolFieldsRefused(t *testing.T) {
 		"thought without text":     `[` + u + `,{"role":"model","parts":[{"functionCall":{"name":"f"},"thought":true}]}]`,
 		"text and call in one":     `[` + u + `,{"role":"model","parts":[{"text":"x","functionCall":{"name":"f"}}]}]`,
 		"empty part":               `[{"role":"user","parts":[{}]}]`,
+		"empty model part":         `[` + u + `,{"role":"model","parts":[{}]}]`,
+		"bad call id":              `[` + u + `,{"role":"model","parts":[{"functionCall":{"id":"a b","name":"f"}}]}]`,
+		"bad response id":          `[` + u + `,{"role":"user","parts":[{"functionResponse":{"id":"a/b","name":"f","response":{}}}]}]`,
 		"bad call name":            `[` + u + `,{"role":"model","parts":[{"functionCall":{"name":"f g"}}]}]`,
 		"args not object":          `[` + u + `,{"role":"model","parts":[{"functionCall":{"name":"f","args":[1]}}]}]`,
 		"response missing":         `[` + u + `,{"role":"user","parts":[{"functionResponse":{"name":"f"}}]}]`,
@@ -204,5 +207,23 @@ func TestLongThinkingDeadline(t *testing.T) {
 	c.CallDeadline = MaxCallDeadline + time.Second
 	if c.validate() == nil {
 		t.Error("CallDeadline above MaxCallDeadline must fail")
+	}
+}
+
+// Vertex may return a model part with only a signature (an empty thought text is dropped by proto3 JSON),
+// and calls with ids for parallel calling. Echoing them back must work.
+func TestSignatureOnlyPartAndCallIDs(t *testing.T) {
+	e := newEnv(t)
+	body := `{"contents":[{"role":"user","parts":[{"text":"x"}]},` +
+		`{"role":"model","parts":[{"thought":true,"thoughtSignature":"` + sig1 + `"},{"functionCall":{"id":"call_1","name":"read_file","args":{}}}]},` +
+		`{"role":"user","parts":[{"functionResponse":{"id":"call_1","name":"read_file","response":{"ok":true}}}]}],` + toolsDecl + `}`
+	if w := e.do(goodPath, body, nil); w.Code != 200 {
+		t.Fatalf("status %d", w.Code)
+	}
+	sent := e.body.Load().(string)
+	for _, want := range []string{`"thoughtSignature":"` + sig1 + `"`, `"id":"call_1"`} {
+		if !strings.Contains(sent, want) {
+			t.Errorf("outbound lacks %s", want)
+		}
 	}
 }

@@ -25,6 +25,8 @@ type fakeNais struct {
 	srv                         *httptest.Server
 	leaseStatus                 atomic.Int32
 	leaseID                     atomic.Value // string
+	command                     atomic.Value // string
+	bare                        atomic.Bool  // answer like the guard or the mux, not the handler
 	leaseJob                    atomic.Int64
 	introspect                  atomic.Value // string: JSON answer
 	lookups, metaHits, iamHits  atomic.Int32
@@ -37,6 +39,7 @@ func newFakeNais(t *testing.T) *fakeNais {
 	f := &fakeNais{}
 	f.leaseStatus.Store(200)
 	f.leaseID.Store("lease-1")
+	f.command.Store("continue")
 	f.leaseJob.Store(42)
 	f.introspect.Store(`{"active":true,"iss":"iss","aud":"aud","azp":"` + profileID + `","idtyp":"app","roles":["vertex.invoke"],"exp":4102444800}`)
 	f.iamExpiry.Store(time.Now().Add(15 * time.Minute))
@@ -52,11 +55,18 @@ func newFakeNais(t *testing.T) *fakeNais {
 		case "/internal/v1/runtime/leases":
 			f.lookups.Add(1)
 			f.lastLeaseBearer.Store(r.Header.Get("Authorization"))
+			if f.bare.Load() {
+				if f.leaseStatus.Load() == 401 {
+					w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+				}
+			} else {
+				w.Header().Set("Cache-Control", "no-store")
+			}
 			if st := int(f.leaseStatus.Load()); st != 200 {
 				w.WriteHeader(st)
 				return
 			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"job_id": f.leaseJob.Load(), "team": "copilot", "lease_id": f.leaseID.Load(), "claim_token": "never-used"})
+			_ = json.NewEncoder(w).Encode(map[string]any{"job_id": f.leaseJob.Load(), "team": "copilot", "lease_id": f.leaseID.Load(), "claim_token": "never-used", "command": f.command.Load()})
 		case "/meta":
 			f.metaHits.Add(1)
 			if r.Header.Get("Metadata-Flavor") != "Google" {
@@ -198,7 +208,20 @@ func TestLeaseAuthz(t *testing.T) {
 			t.Errorf("%s: lookup called = %v", name, called)
 		}
 	}
+	f.bare.Store(true)
+	for _, st := range []int32{401, 404, 200} { // our own token refused, route not mounted, answer without no-store
+		f.leaseStatus.Store(st)
+		if _, err := a.Authorize(ctx, profileID, "42", "lease-1", "gemini-4-neon"); err == nil || errors.Is(err, vertexproxy.ErrNoAccess) || errors.Is(err, vertexproxy.ErrUnknownProfile) {
+			t.Errorf("bare %d: err = %v, want an outage", st, err)
+		}
+	}
+	f.bare.Store(false)
 	f.leaseStatus.Store(200)
+	f.command.Store("cancel")
+	if _, err := a.Authorize(ctx, profileID, "42", "lease-1", "gemini-4-neon"); !errors.Is(err, vertexproxy.ErrNoAccess) {
+		t.Errorf("cancelled job: err = %v, want ErrNoAccess", err)
+	}
+	f.command.Store("continue")
 	f.leaseJob.Store(43)
 	if _, err := a.Authorize(ctx, profileID, "42", "lease-1", "gemini-4-neon"); err == nil {
 		t.Error("answer for another job accepted")
@@ -264,5 +287,27 @@ func TestSATokens(t *testing.T) {
 	bad := &saTokens{metadata: f.srv.URL + "/iam", iam: f.srv.URL + "/iam", client: f.srv.Client()}
 	if _, err := bad.Token(context.Background()); err == nil {
 		t.Error("token without a pod token accepted")
+	}
+}
+
+type failWriter struct{}
+
+func (failWriter) Write([]byte) (int, error) { return 0, errors.New("disk full") }
+
+func TestStdoutAudit(t *testing.T) {
+	var b strings.Builder
+	a := &stdoutAudit{w: &b}
+	if err := a.Record(context.Background(), vertexproxy.AuditRecord{CallID: "c1", Decision: "admitted"}); err != nil {
+		t.Fatal(err)
+	}
+	var line struct {
+		Msg   string
+		Audit vertexproxy.AuditRecord
+	}
+	if json.Unmarshal([]byte(b.String()), &line) != nil || line.Audit.CallID != "c1" || !strings.HasSuffix(b.String(), "\n") {
+		t.Errorf("audit line = %q", b.String())
+	}
+	if err := (&stdoutAudit{w: failWriter{}}).Record(context.Background(), vertexproxy.AuditRecord{}); err == nil {
+		t.Error("a failed write must fail the record, so the call stops")
 	}
 }

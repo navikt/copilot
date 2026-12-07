@@ -39,6 +39,7 @@ spec:
   azure:
     application:
       enabled: true
+      tenant: nav.no
   accessPolicy:
     # Default deny inbound. Outbound only to fleet-control; fleet-control must add this
     # app to its own inbound rules before the worker can call it.

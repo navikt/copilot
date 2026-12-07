@@ -14,11 +14,13 @@ import (
 // Files, inline data, executable code and every non-function tool stay out.
 
 type functionCall struct {
+	ID   string          `json:"id,omitempty"`
 	Name string          `json:"name"`
 	Args json.RawMessage `json:"args,omitempty"`
 }
 
 type functionResponse struct {
+	ID       string          `json:"id,omitempty"`
 	Name     string          `json:"name"`
 	Response json.RawMessage `json:"response"`
 }
@@ -131,6 +133,7 @@ func buildOutbound(body []byte, team string, maxOut int64) ([]byte, error) {
 
 var (
 	fnNameRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,63}$`)
+	callIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{0,128}$`)
 	// Base64 alphabets only: json.Marshal rewrites <, > and &, so anything else could change on the way out.
 	signatureRe = regexp.MustCompile(`^[A-Za-z0-9+/=_-]+$`) // length is bounded by MaxBodyBytes
 )
@@ -186,8 +189,9 @@ func partsOK(cs []content) bool {
 	return true
 }
 
-// partOK: exactly one payload per part. Calls come from the model, responses from the user side,
-// and signatures and thoughts only on model parts, as Vertex returned them.
+// partOK: at most one payload per part. Calls come from the model, responses from the user side,
+// and signatures and thoughts only on model parts, as Vertex returned them. A model part may carry only a
+// signature, since proto3 JSON drops an empty thought text.
 func partOK(role string, p part) bool {
 	kinds := 0
 	for _, set := range []bool{p.Text != nil, p.FunctionCall != nil, p.FunctionResponse != nil} {
@@ -196,18 +200,18 @@ func partOK(role string, p part) bool {
 		}
 	}
 	switch {
-	case kinds != 1:
+	case kinds > 1, kinds == 0 && (role != "model" || p.ThoughtSignature == ""):
 		return false
 	case (p.ThoughtSignature != "" || p.Thought) && role != "model":
 		return false
 	case p.ThoughtSignature != "" && !signatureRe.MatchString(p.ThoughtSignature):
 		return false
-	case p.Thought && p.Text == nil:
+	case p.Thought && p.FunctionCall != nil, p.Thought && p.FunctionResponse != nil:
 		return false
 	case p.FunctionCall != nil:
-		return role == "model" && fnNameRe.MatchString(p.FunctionCall.Name) && (p.FunctionCall.Args == nil || isObject(p.FunctionCall.Args))
+		return role == "model" && fnNameRe.MatchString(p.FunctionCall.Name) && callIDRe.MatchString(p.FunctionCall.ID) && (p.FunctionCall.Args == nil || isObject(p.FunctionCall.Args))
 	case p.FunctionResponse != nil:
-		return role == "user" && fnNameRe.MatchString(p.FunctionResponse.Name) && isObject(p.FunctionResponse.Response)
+		return role == "user" && fnNameRe.MatchString(p.FunctionResponse.Name) && callIDRe.MatchString(p.FunctionResponse.ID) && isObject(p.FunctionResponse.Response)
 	}
 	return true
 }

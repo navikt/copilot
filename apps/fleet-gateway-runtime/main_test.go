@@ -71,7 +71,7 @@ func TestManifestStaysOff(t *testing.T) {
 	if strings.Count(m, "- host:") != 2 || !strings.Contains(m, "- host: iamcredentials.googleapis.com\n") || !strings.Contains(m, "- host: aiplatform.eu.rep.googleapis.com\n") {
 		t.Error("external hosts must be exactly IAM Credentials and the Vertex EU endpoint")
 	}
-	if !strings.Contains(m, "azure:\n    application:\n      enabled: true\n") {
+	if !strings.Contains(m, "azure:\n    application:\n      enabled: true\n      tenant: nav.no\n") {
 		t.Error("azure.application must be enabled for Texas")
 	}
 	if _, err := os.Stat(".nais/prod-gcp.yaml"); err == nil {
