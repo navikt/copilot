@@ -15,3 +15,5 @@ slack_webhook_secret: slack-webhook
 # Owner decision 2026-11-26 (#2634, #2752): any team submits, the platform
 # team approves and may revoke anywhere.
 operator_team: copilot
+# Nødstopp detector and its FleetNodstoppCheckStale alert (#2686). Needs the runtime pilot.
+nodstopp: false
