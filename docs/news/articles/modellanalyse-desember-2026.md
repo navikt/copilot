@@ -13,10 +13,10 @@ tags:
 ## Kort fortalt
 
 - **Velg modell etter oppgaven.** GPT-6.2 Sol holder til daglig koding. Til planlegging, sikkerhet og kodegjennomgang bør du bruke en sterkere modell, som Claude Opus 5.5 eller Gemini 4 Neon.
-- **Gemini 4 Neon viste ingen målbar forskjell fra Claude Opus 5.5** på våre seks testsett, brukte 36 % færre credits, men brukte 1,6 til 2,8 ganger så lang tid.
+- **På våre seks testsett fant vi ingen målbar forskjell i resultatene til Gemini 4 Neon og Claude Opus 5.5.** Neon brukte 36 % færre credits enn Opus, men tok 1,6 til 2,8 ganger så lang tid.
 - **GPT-6.2 Sol er ny standard i nav-pilot** fordi GPT-6.1 Sol fases ut. Den er billigst, men besto færre sjekker i koding og kodegjennomgang enn Opus.
 - **Leverandørenes egne tall ligger ofte over de uavhengige.** Google oppgir 65,2 % for Neon på Terminal-Bench 4.1. Den uavhengige listen viser 61,2 %.
-- **Toppmodellene ligger tett**, og verktøyet rundt modellen betyr nesten like mye som modellen. Derfor måler vi selv, i de verktøyene Nav bruker.
+- **Toppmodellene ligger tett på Terminal-Bench.** Samme modell kan få ulike resultater med ulike agentverktøy. Derfor tester vi modellene med verktøyene vi bruker i Nav.
 
 ## Hvilken modell til hvilken oppgave
 
@@ -25,11 +25,11 @@ tags:
 | Daglig koding, små endringer | GPT-6.2 Sol (standard i `@nav-pilot`) | Rask og billig. Sjekk at testene faktisk er grønne før du går videre |
 | Planlegging og arkitektur | `@nav-pilot-opus` (Claude Opus 5.5) | Besto 19 av 20 planleggingssjekker 7. desember, som Neon på lav innsats |
 | Kodegjennomgang | `@code-review` (Claude Opus 5.5) | Opus og Neon besto 78–82 % av sjekkene i kodegjennomgang 7. desember, GPT-6.2 Sol 62 % |
-| Sikkerhet | `@security-champion` (Claude Opus 5.5) | Flyttet hit i oktober etter at GPT-6 Sol bommet på en sikkerhetssjekk i 7 av 10 kjøringer |
-| Når pris betyr mer enn tid | Gemini 4 Neon, lav innsats | Ingen målbar forskjell fra Opus i vår måling, til lavere kostnad, men tregere |
+| Sikkerhet | `@security-champion` (Claude Opus 5.5) | Agenten byttet til Opus i oktober etter at GPT-6 Sol bommet på en sikkerhetssjekk i 7 av 10 kjøringer |
+| Når pris betyr mer enn tid | Gemini 4 Neon, lav innsats | Ingen målbar forskjell i resultatene. Neon kostet mindre enn Opus, men tok lengre tid |
 | Norsk tekst, designsystem og universell utforming | `@forfatter`, `@aksel`, `@accessibility` (Claude Sonnet 5.5) | Valgt for klarspråk, Aksel og WCAG. Ingen annen modell er godkjent som reserve |
 
-Du velger modell med `/model` i Copilot CLI eller i modellvelgeren i VS Code. Agentene har modellen sin valgt på forhånd. Se [Modellvalg](/modeller).
+Du velger modell med `/model` i Copilot CLI eller i modellvelgeren i VS Code. Hver agent har en forhåndsvalgt modell. Se [Modellvalg](/modeller).
 
 ## Les mer
 

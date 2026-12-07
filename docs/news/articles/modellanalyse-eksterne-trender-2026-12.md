@@ -3,7 +3,7 @@ title: "KI-modeller for koding: hva de offentlige målingene sier, og hva de ikk
 date: 2026-12-07
 author: starefossen
 category: nav
-excerpt: "Offentlige rangeringer, listepriser og leverandørenes egne tall for Claude, GPT og Gemini i desember 2026. Leverandørenes tall ligger ofte over de uavhengige, og verktøyet rundt modellen betyr nesten like mye som modellen."
+excerpt: "Offentlige rangeringer, listepriser og leverandørenes egne tall for Claude, GPT og Gemini i desember 2026. Leverandørene oppgir ofte høyere tall enn de uavhengige målingene viser. Samme modell kan få ulike resultater med ulike agentverktøy."
 tags:
   - modellanalyse
   - modeller
@@ -34,9 +34,9 @@ Dette er del 2 av [modellanalysen for desember 2026](/nyheter/modellanalyse-dese
 | Gemini 4 Hydrogen | high | Leverandørens eget | 56,4 % ± 3,0 |
 | Gemini 4 Argon | high | Leverandørens eget | 55,5 % ± 2,8 |
 
-Usikkerheten er rundt ±3 prosentpoeng. Opus, Carbon, Astra, Sol og Neon overlapper derfor nesten helt.
+Usikkerheten er rundt ±3 prosentpoeng. Usikkerhetsintervallene for Opus, Carbon, Astra, Sol og Neon overlapper.
 
-SWE-bench Verified, som lenge var standarden, står fortsatt på [swebench.com](https://www.swebench.com/). Ingen av leverandørene oppgir den for desember-modellene. Vi har ikke funnet en uavhengig, oppdatert rangering der.
+SWE-bench Verified, som lenge var standarden, står fortsatt på [swebench.com](https://www.swebench.com/). Ingen av leverandørene oppgir resultater fra denne testen for desembermodellene. Vi har ikke funnet en uavhengig, oppdatert rangering der.
 
 ## Når leverandørens tall ikke stemmer med listen
 
@@ -45,10 +45,8 @@ SWE-bench Verified, som lenge var standarden, står fortsatt på [swebench.com](
 | Gemini 4 Neon | 65,2 % på Terminal-Bench 4.1 ([Google](https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-neon/)) | 61,2 % på xhigh ([Terminal-Bench](https://www.tbench.ai/leaderboard)) | Nei. Google oppgir ikke innsatsnivå |
 | Claude Opus 5.5 | 66,4 % på Terminal-Bench 4.0 ([Anthropic](https://www.anthropic.com/news/claude-opus-5-5)) | 61,62 % på 4.0, eller 53,54 % hvis oppgaver løst av en reservemodell teller som feil ([Vals.ai](https://www.vals.ai/models/anthropic_claude-opus-5-5)) | Delvis. Anthropic beskriver eget oppsett |
 
-To ting er verdt å merke seg:
-
 - **Google bruker listens tall for konkurrentene, men sitt eget for Neon.** I Neons modellkort står Opus 5.5 med 65,8 % og GPT-6.2 Sol med 61,5 %, akkurat som på listen. Neon står med 65,2 %, som ikke finnes på listen. Der ligger Neon på 8. plass, bak Sol. Google kaller målet «Cheating adjusted accuracy» uten å forklare forskjellen ([modellkort](https://deepmind.google/models/model-cards/gemini-4-neon/)).
-- **Anthropic publiserer en kontroll.** For forrige versjon, Opus 5, oppga Anthropic både listens tall (51,8 %) og sitt eget oppsett (52,3 %). Det gjør det lettere å vurdere avstanden.
+- **Anthropic oppga begge resultatene for Opus 5.** Den uavhengige listen viste 51,8 %. I sitt eget oppsett målte Anthropic 52,3 %.
 
 Leverandørenes egne tall er ikke feil, men de er målt i leverandørens eget oppsett. Bruk uavhengige lister når du sammenligner modeller fra ulike leverandører.
 
@@ -63,7 +61,7 @@ For oss betyr det at våre egne målinger i GitHub Copilot CLI sier mer om hvord
 
 ## Pris per token over tid
 
-Listepriser i USD per million tokens inn og ut, hentet fra leverandørenes prissider.
+Tabellen viser leverandørenes listepriser i USD per million tokens. Før skråstreken står prisen for input-tokens, etter skråstreken prisen for output-tokens.
 
 | Familie | Før | Nå |
 | --- | --- | --- |
@@ -76,13 +74,13 @@ Kilder: [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing), [
 
 - **Opus og Sol har blitt mye billigere per token.** Opus koster under en tredjedel av det Opus 4 kostet.
 - **Gemini 4 har gått motsatt vei.** Argon og Carbon ble lansert til introduksjonspris og koster nå det dobbelte.
-- **Prisen per token sier ikke alt.** Anthropic skriver at den nye tokenizeren gir omtrent 30 % flere tokens for samme tekst. Neon er 25 % billigere enn Opus per token, men brukte 36 % færre credits i vår måling. Antall tokens per oppgave avgjør.
+- **Prisen per token sier ikke alt.** Anthropic skriver at den nye tokenizeren gir omtrent 30 % flere tokens for samme tekst. Neon er 25 % billigere enn Opus per token. I vår måling brukte Neon 36 % færre credits enn Opus. Kostnaden per oppgave avhenger også av hvor mange tokens modellen bruker.
 
 I GitHub Copilot måles bruken i credits, ikke i tokens. Se [GitHub: modeller og priser](https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing).
 
 ## Agenter som jobber lenger
 
-[METR](https://metr.org/blog/2026-11-20-q4-2026-capability-update/) måler hvor lange oppgaver, målt i tid for en erfaren utvikler, en modell løser i halvparten av forsøkene:
+[METR](https://metr.org/blog/2026-11-20-q4-2026-capability-update/) undersøker hvilke oppgaver en modell løser i halvparten av forsøkene. Tiden viser hvor lang tid en erfaren utvikler trenger på oppgavene:
 
 - GPT-6 Astra lå på omtrent 40 timer og Claude Opus 5.5 på 39 timer i november 2026. Gemini 4 er ikke målt.
 - Lengden har doblet seg omtrent hver 3,6 måned.
@@ -92,7 +90,7 @@ Samtidig har leverandørene begynt å oppgi kostnad per oppgave, ikke bare treff
 
 ## Det vi ikke har klart å bekrefte
 
-- SWE-bench-tall for desember-modellene. De finnes bare hos tredjeparter.
+- SWE-bench-tall for desembermodellene. De finnes bare hos tredjeparter.
 - Absolutte Terminal-Bench-Science-tall for GPT-6.2. OpenAI viser dem bare i grafer.
 - Når introduksjonsprisen for Gemini 4 Carbon sluttet.
-- Hvorfor Googles Neon-tall er 4 prosentpoeng høyere enn listen. Googles metodeside er ikke lest.
+- Hvorfor Google oppgir 4 prosentpoeng mer for Neon enn den uavhengige listen viser. Vi har ikke lest Googles metodeside.
