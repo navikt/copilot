@@ -1,0 +1,20 @@
+Jeg leser `fakta.md` og språkretningslinjene for markdown før jeg skriver nyhetsnotisen i `notis.md`.
+
+ MD Read fakta.md 6 lines read
+
+ MD Read .github/instructions/norwegian-text.instructions.md 56 lines read
+
+ ● List directory . 7 files found
+
+Jeg har lest `fakta.md` og språkreglene. Sjekker om `klarsprak`-skillen finnes i `.github` før jeg skriver `notis.md`.
+
+ ● List directory .github 2 files found
+
+Jeg har lest `fakta.md` og språkreglene, og lagrer nå nyhetsnotisen i `notis.md`.
+
+ MD Create notis.md +7
+
+ MD Read notis.md 7 lines read
+
+Lagret nyhetsnotisen i `notis.md` (44 ord inkludert overskrift). Alle fakta fra `fakta.md` er med, skrevet på bokmål med `KI`, sammensatte ord og engelske fagtermer (`pull requests`) beholdt.
+
