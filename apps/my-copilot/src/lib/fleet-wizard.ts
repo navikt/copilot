@@ -298,9 +298,15 @@ export function mergeHeld(held: RegistryEntry | undefined, entry: RegistryEntry,
     ...entry,
     version: entry.version ?? held?.version,
     remotes:
-      registryOnly && entry.remotes === undefined && !remotes.length && !held?.remotes?.length ? held?.remotes : remotes,
+      registryOnly && entry.remotes === undefined && !remotes.length && !held?.remotes?.length
+        ? held?.remotes
+        : remotes,
     // Fleet treats an empty tag list and an omitted one as different values during approval.
-    ...(registryOnly && held && "tags" in held && !held.tags?.length && !entry.tags && { tags: held.tags }),
+    ...(registryOnly &&
+      held &&
+      "tags" in held &&
+      !held.tags?.length &&
+      entry.tags === undefined && { tags: held.tags }),
     ...(entry.repository && {
       repository: heldRepo?.url === entry.repository.url ? heldRepo : entry.repository,
     }),
@@ -448,7 +454,8 @@ export function specChanges(published: MCPServerSpec | undefined, next: MCPServe
     // Mirrors fleet-control: without upstream on both sides the category needs no approval.
     out.push({
       text: `Datakategori: ${dataLabel(published.dataCategory)} til ${dataLabel(next.dataCategory)}`,
-      approval: !!(published.upstream || next.upstream),
+      approval:
+        !!(published.upstream || next.upstream) && !(!published.dataCategory && next.dataCategory === "Fortrolig"),
     });
   if ((published.rosRef ?? "") !== (next.rosRef ?? ""))
     // Adding a ROS gives no access; changing or removing one does.

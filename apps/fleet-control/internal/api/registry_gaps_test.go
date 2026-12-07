@@ -98,3 +98,24 @@ func TestRealPostgresRevokeGeneration(t *testing.T) {
 	e.wantReason(409, ReasonFromGenerationMismatch, "POST", base, person("A111111"), `{"reason":"x","generation":0}`)
 	e.want(200, "POST", base, person("A111111"), `{"reason":"x","generation":1}`)
 }
+
+// A published version the platform team never approved (approved_via NULL) still applies the ROS rule.
+func TestRealPostgresRegistryOnlyUnapprovedPublishedNeedsRos(t *testing.T) {
+	e := newApisEnv(t)
+	base := nsBase + "team-a/mcpservers"
+	m := decodeServer(t, e.want(201, "POST", base, person("A111111"), roJSON("svc", "no.nav.team-a/svc", ros, "https://a.example/mcp")))
+	m = decodeServer(t, e.want(200, "POST", base+"/svc/approval", person("P999999"), approval(1, m.Status.Pending.ContentHash)))
+	if _, err := e.db.pool.Exec(context.Background(), `UPDATE server_versions SET approved_via = NULL WHERE namespace = 'team-a' AND name = 'svc'`); err != nil {
+		t.Fatal(err)
+	}
+	e.wantReason(422, ReasonRosRequired, "PUT", base+"/svc", person("A111111"), withRV(roJSON("svc", "no.nav.team-a/svc", "", "https://b.example/mcp"), m.Metadata.ResourceVersion))
+}
+
+// Rule 6: dropping the route turns a server into a registry-only registration: ROS required.
+func TestRealPostgresDropUpstreamNeedsRos(t *testing.T) {
+	e := newApisEnv(t)
+	e.publish("team-a", "svc", "A111111", "t1")
+	e.srv.devPublish = true
+	cur := decodeServer(t, e.want(200, "GET", nsBase+"team-a/mcpservers/svc", person("A111111"), ""))
+	e.wantReason(422, ReasonRosRequired, "PUT", nsBase+"team-a/mcpservers/svc", person("A111111"), withRV(roJSON("svc", "no.nav.team-a/svc", ""), cur.Metadata.ResourceVersion))
+}

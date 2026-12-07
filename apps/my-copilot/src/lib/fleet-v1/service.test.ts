@@ -709,6 +709,19 @@ describe.each(["prod-gcp", "dev-gcp"] as const)("with %s local", (cluster) => {
     expect(JSON.parse(String(fake.calls.at(-1)?.init?.body)).spec).not.toHaveProperty("registry");
   });
 
+  it("never forwards a null registry field on POST", async () => {
+    const res = await create(
+      mutation("POST", {
+        environment: cluster,
+        team: "team-a",
+        name: "fresh",
+        spec: { ...spec, registry: { name: "no.nav.team-a/fresh", description: "d", title: null } },
+      })
+    );
+    expect(res.status).toBe(201);
+    expect(JSON.parse(String(fake.calls.at(-1)?.init?.body)).spec.registry).not.toHaveProperty("title");
+  });
+
   it("lets a submitted registry version win over the held one on PUT", async () => {
     const precondition = await handle();
     fake.calls.length = 0;

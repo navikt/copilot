@@ -251,6 +251,7 @@ const specRows = (s?: MCPServerSpec): [string, string][] => [
   ["Tagger", s?.registry?.tags?.join(", ") || "–"],
   ["Risikonivå", (s && [...levels(s)].map(([tool, risk]) => `${tool} (${riskLabel(risk)})`).join(", ")) || "–"],
   ["Registeroppføring", s?.registry ? s.registry.name || "Ja" : "–"],
+  ["Lenke til ROS", s?.rosRef || "–"],
   ["Versjon i registeret", s?.registry?.version ?? "–"],
   [
     "Adresser i registeret",

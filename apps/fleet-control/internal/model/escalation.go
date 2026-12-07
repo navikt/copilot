@@ -48,6 +48,7 @@ func Classify(prev, next json.RawMessage) (c Change) {
 	}
 	if json.Unmarshal(prev, &p) != nil || json.Unmarshal(next, &n) != nil {
 		esc("spec cannot be compared")
+		c.Identity = true
 		return c
 	}
 	keys := map[string]bool{}
@@ -78,7 +79,7 @@ func Classify(prev, next json.RawMessage) (c Change) {
 			// which counts as the highest, so only Fortrolig narrows nothing.
 			var b string
 			_ = json.Unmarshal(n[k], &b)
-			if _, had := p[k]; (!had && b == "Fortrolig") || (len(p["upstream"]) == 0 && len(n["upstream"]) == 0) {
+			if _, had := p[k]; (!had && b == "Fortrolig") || (absent(p["upstream"]) && absent(n["upstream"])) {
 				continue
 			}
 			// Any other change escalates: a lower category may later widen who sees the server.
@@ -88,7 +89,7 @@ func Classify(prev, next json.RawMessage) (c Change) {
 		case "upstream":
 			esc("upstream changed")
 			// Dropping the route makes a registry-only server: treated as a new registration.
-			c.Identity = c.Identity || len(n[k]) == 0
+			c.Identity = c.Identity || absent(n[k])
 		case "allowedTools", "toolRisk", "defaultRisk":
 			if !toolsChecked {
 				toolsChecked = true
@@ -148,6 +149,9 @@ func toolRisks(spec map[string]json.RawMessage) (map[string]string, error) {
 	}
 	return out, nil
 }
+
+// absent: a field left out or set to JSON null.
+func absent(raw json.RawMessage) bool { return len(raw) == 0 || string(raw) == "null" }
 
 // registryIdentityChanged: name or remotes differ, in any letter case, since
 // mcp-registry decodes keys case-insensitively. Unparsable counts as changed.

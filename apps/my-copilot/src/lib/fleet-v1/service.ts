@@ -393,6 +393,10 @@ async function write(request: Request, ctx: Context, resource?: { team: string; 
             : submitted
               ? (clearable(submitted) as RegistryEntry)
               : held;
+    } else if (spec.registry !== undefined) {
+      // POST: nothing is held, so null means no entry and a null field means no field.
+      spec.registry =
+        spec.registry === null ? undefined : (clearable(spec.registry as Record<string, unknown>) as RegistryEntry);
     }
     if (!(Array.isArray(spec.tools) && spec.tools.length) && newLoopback(spec.registry, held)) {
       throw new FleetV1Error(422, "invalid_spec", [{ field: "spec.registry.remotes", code: "invalid_spec" }]);
