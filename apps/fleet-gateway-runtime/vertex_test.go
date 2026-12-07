@@ -29,6 +29,7 @@ type fakeNais struct {
 	leaseID                     atomic.Value // string
 	team                        atomic.Value // string
 	rawLease                    atomic.Value // string: lease answer body as is, when set
+	leaseGate                   atomic.Value // chan struct{}: when set, the next lookup reads its status, then waits here
 	command                     atomic.Value // string
 	bare                        atomic.Bool  // answer like the guard or the mux, not the handler
 	leaseJob                    atomic.Int64
@@ -37,6 +38,7 @@ type fakeNais struct {
 	providers                   atomic.Value // string: last bad identity_provider, if any
 	introspect                  atomic.Value // string: JSON answer
 	lookups, metaHits, iamHits  atomic.Int32
+	gateHeld                    chan struct{}
 	lastTarget, lastLeaseBearer atomic.Value
 	iamExpiry                   atomic.Value // time.Time
 }
@@ -45,6 +47,7 @@ func newFakeNais(t *testing.T) *fakeNais {
 	t.Helper()
 	f := &fakeNais{}
 	f.leaseStatus.Store(200)
+	f.gateHeld = make(chan struct{})
 	f.leaseID.Store("lease-1")
 	f.team.Store("copilot")
 	f.command.Store("continue")
@@ -77,6 +80,14 @@ func newFakeNais(t *testing.T) *fakeNais {
 		case "/internal/v1/runtime/leases":
 			f.lookups.Add(1)
 			f.lastLeaseBearer.Store(r.Header.Get("Authorization"))
+			if gate, _ := f.leaseGate.Swap((chan struct{})(nil)).(chan struct{}); gate != nil {
+				st := f.leaseStatus.Load()
+				close(f.gateHeld)
+				<-gate
+				w.Header().Set("Cache-Control", "no-store")
+				w.WriteHeader(int(st))
+				return
+			}
 			if d := time.Duration(f.leaseDelay.Load()); d > 0 {
 				select {
 				case <-time.After(d):
@@ -587,14 +598,14 @@ func TestLeaseAnswerEffects(t *testing.T) {
 
 // Lookups for one job publish in order: a queued lookup waits for the one in flight, and a revoke followed by a
 // new admission yields a new generation the old grant cannot use.
-func TestLookupsSerializedPerJob(t *testing.T) {
+func TestLookupsSerializedPerProfile(t *testing.T) {
 	f := newFakeNais(t)
 	a := newLeaseAuthz(f)
 	g, err := a.Authorize(context.Background(), profileID, "42", "lease-1", "gemini-4-neon")
 	if err != nil {
 		t.Fatal(err)
 	}
-	unlock, err := a.leases.Lock(context.Background(), jobKey(profileID, "42"))
+	unlock, err := a.leases.Lock(context.Background(), profileID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -620,7 +631,7 @@ func TestLookupsSerializedPerJob(t *testing.T) {
 		t.Errorf("old grant revalidated: %v", err)
 	}
 	// A cancelled waiter leaves no lock behind.
-	unlock, _ = a.leases.Lock(context.Background(), jobKey(profileID, "42"))
+	unlock, _ = a.leases.Lock(context.Background(), profileID)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if _, err := a.Authorize(ctx, profileID, "42", "lease-1", "gemini-4-neon"); err == nil {
@@ -662,5 +673,41 @@ func TestProfileRevokeEndsEveryJob(t *testing.T) {
 	}
 	if _, _, live := gOther.Lease.State(); !live {
 		t.Error("another profile's lease ended")
+	}
+}
+
+// A 401 for job A that answers late cannot end job B's lease admitted after the profile came back: lookups for
+// one profile run in order, so B's lookup starts only after A's verdict is published.
+func TestLate401CannotEndNewerLease(t *testing.T) {
+	f := newFakeNais(t)
+	a := newLeaseAuthz(f)
+	gate := make(chan struct{})
+	f.leaseStatus.Store(401)
+	f.leaseGate.Store(gate)
+	doneA := make(chan struct{})
+	go func() {
+		_, _ = a.Authorize(context.Background(), profileID, "42", "lease-1", "gemini-4-neon")
+		close(doneA)
+	}()
+	<-f.gateHeld // A's 401 is decided and held
+	f.leaseStatus.Store(200)
+	f.leaseJob.Store(43)
+	gB := make(chan vertexproxy.Grant, 1)
+	go func() {
+		g, err := a.Authorize(context.Background(), profileID, "43", "lease-1", "gemini-4-neon")
+		if err != nil {
+			t.Error(err)
+		}
+		gB <- g
+	}()
+	time.Sleep(50 * time.Millisecond) // let B race ahead if lookups were not ordered per profile
+	close(gate)
+	<-doneA
+	g := <-gB
+	if g.Lease == nil {
+		t.Fatal("B not admitted")
+	}
+	if _, _, live := g.Lease.State(); !live {
+		t.Error("A's older 401 ended B's newer lease")
 	}
 }

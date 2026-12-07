@@ -182,7 +182,8 @@ const (
 	endNow                  // the lease has ended for every call on it
 )
 
-// check runs one lookup and applies its effect for the job; the caller holds the job's lookup lock.
+// check runs one lookup and applies its effect; the caller holds the profile's lookup lock, so no older answer
+// for any job of the profile can land after a newer one.
 func (a *leaseAuthz) check(ctx context.Context, azp, jobID string) (*vertexproxy.Lease, activeLease, error) {
 	l, eff, err := a.lookup(ctx, azp, jobID)
 	switch eff {
@@ -287,7 +288,7 @@ func (a *leaseAuthz) lookup(ctx context.Context, azp, jobID string) (activeLease
 func sameLease(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
 
 func (a *leaseAuthz) Authorize(ctx context.Context, azp, jobID, leaseID, _ string) (vertexproxy.Grant, error) {
-	unlock, err := a.leases.Lock(ctx, jobKey(azp, jobID))
+	unlock, err := a.leases.Lock(ctx, azp) // per profile: a 401 for one job ends them all, so order across jobs
 	if err != nil {
 		return vertexproxy.Grant{}, err
 	}
@@ -308,7 +309,7 @@ func (a *leaseAuthz) Revalidate(ctx context.Context, g vertexproxy.Grant) error 
 	if g.Lease == nil {
 		return vertexproxy.ErrNoAccess
 	}
-	unlock, err := a.leases.Lock(ctx, jobKey(g.Profile, g.JobID))
+	unlock, err := a.leases.Lock(ctx, g.Profile)
 	if err != nil {
 		return err
 	}

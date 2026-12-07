@@ -47,8 +47,8 @@ func (l *Lease) State() (end time.Time, changed <-chan struct{}, live bool) {
 //
 // Only answers from the lookup handler itself carry no-store, so only they are verdicts.
 //
-// Leases is the only place a lease end is written. Every lookup for a job runs under Lock and publishes its
-// answer before Unlock, so publications for a job are ordered and each reflects the newest answer.
+// Leases is the only place a lease end is written. Every lookup for a profile runs under Lock and publishes its
+// answer before Unlock, so publications for a profile and its jobs are ordered and each reflects the newest answer.
 type Leases struct {
 	mu    sync.Mutex
 	gens  map[string]*Lease
@@ -60,7 +60,7 @@ type jobLock struct {
 	users int
 }
 
-// Lock serializes lookups for one job key. It never waits while holding mu, and returns ctx's error without
+// Lock serializes lookups for one profile (any key). It never waits while holding mu, and returns ctx's error without
 // holding the lock if ctx ends first, so no I/O starts on a cancelled call.
 func (s *Leases) Lock(ctx context.Context, key string) (unlock func(), err error) {
 	s.mu.Lock()
@@ -95,7 +95,7 @@ func (s *Leases) Lock(ctx context.Context, key string) (unlock func(), err error
 	return unlock, nil
 }
 
-// Publish records a confirmed answer for the job. The caller holds Lock(key). The same lease ID and team keep
+// Publish records a confirmed answer for the job. The caller holds the profile's Lock. The same lease ID and team keep
 // the generation and move its end, earlier or later; anything else starts a new generation and kills the old.
 // An end that has already passed is stored as is, which ends the generation.
 func (s *Leases) Publish(key, leaseID, team string, end time.Time) *Lease {
@@ -141,7 +141,7 @@ func (s *Leases) RevokePrefix(prefix string) {
 	}
 }
 
-// Revoke records an authoritative "no live lease" for the job. The caller holds Lock(key).
+// Revoke records an authoritative "no live lease" for the job. The caller holds the profile's Lock.
 func (s *Leases) Revoke(key string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
