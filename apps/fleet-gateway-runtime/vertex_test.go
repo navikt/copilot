@@ -486,3 +486,21 @@ func TestMuxCapsVertexCalls(t *testing.T) {
 		t.Errorf("call %d: %d, want 503", maxVertexInFlight+1, rec.Code)
 	}
 }
+
+// The proxy cancels an open call at the lease end only if the wired Authz tells it when that is.
+func TestLeaseAuthzReportsLeaseEnd(t *testing.T) {
+	f := newFakeNais(t)
+	var authz vertexproxy.Authz = newLeaseAuthz(f)
+	exp, ok := authz.(vertexproxy.LeaseExpirer)
+	if !ok {
+		t.Fatal("leaseAuthz does not implement LeaseExpirer")
+	}
+	g, err := authz.Authorize(context.Background(), profileID, "42", "lease-1", "gemini-4-neon")
+	if err != nil {
+		t.Fatal(err)
+	}
+	until, ok := exp.LeaseValidUntil(g)
+	if left := time.Until(until); !ok || left < 50*time.Second || left > 60*time.Second {
+		t.Errorf("lease end %v from now, want about the 60 s TTL", left)
+	}
+}
