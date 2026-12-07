@@ -42,6 +42,7 @@ type API struct {
 	handler    http.Handler
 	ra         *runtimeAuth
 	sweepEvery time.Duration
+	nodstopp   bool
 }
 
 // New builds the handler. Until Connect succeeds, snapshot and write routes answer 503.
@@ -77,7 +78,14 @@ func New(cfg Config) (*API, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &API{srv: srv, handler: srv.routes(cfg.Authz, cfg.AdminClientID, cfg.Teams, ra), ra: ra, sweepEvery: sweepEvery}, nil
+	nodstopp, err := nodstoppFromEnv()
+	if err != nil {
+		return nil, err
+	}
+	if nodstopp && ra == nil {
+		return nil, errors.New("FLEET_NODSTOPP=on needs FLEET_RUNTIME_CLIENT_IDS")
+	}
+	return &API{srv: srv, handler: srv.routes(cfg.Authz, cfg.AdminClientID, cfg.Teams, ra), ra: ra, sweepEvery: sweepEvery, nodstopp: nodstopp}, nil
 }
 
 // Handler is the root handler for the HTTP server.
@@ -98,6 +106,9 @@ func (a *API) Connect(ctx context.Context) {
 	go legacyProfileLoop(ctx, db, a.srv.cluster, 5*time.Minute)
 	if a.ra != nil {
 		go sweepLoop(ctx, db, a.sweepEvery)
+	}
+	if a.nodstopp {
+		go nodstoppDetector(db, a.ra.allow, a.sweepEvery).loop(ctx, a.sweepEvery)
 	}
 }
 
