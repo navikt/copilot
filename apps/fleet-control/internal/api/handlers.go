@@ -48,8 +48,8 @@ func (s *server) routes(a *auth.Authz, adminClientID string, teams auth.TeamDire
 	if ra != nil {
 		mux.HandleFunc("POST /runtime/v1/claim", s.runtimeRoute(ra, ra.claim))
 		mux.HandleFunc("POST /runtime/v1/heartbeat", s.runtimeRoute(ra, ra.heartbeat))
-		mux.HandleFunc("POST /runtime/v1/complete", s.runtimeRoute(ra, finish(true)))
-		mux.HandleFunc("POST /runtime/v1/fail", s.runtimeRoute(ra, finish(false)))
+		mux.HandleFunc("POST /runtime/v1/complete", s.runtimeRoute(ra, finish(ra, true)))
+		mux.HandleFunc("POST /runtime/v1/fail", s.runtimeRoute(ra, finish(ra, false)))
 	}
 	return metrics.Instrument(mux)
 }

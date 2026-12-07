@@ -222,7 +222,7 @@ func TestRealPostgresLeaseLookupMissing(t *testing.T) {
 
 func TestRealPostgresLeaseLookupFinished(t *testing.T) {
 	e, l, _ := claimedLeaseForLookup(t)
-	if err := e.db.Finish(t.Context(), runtimeID, l.LeaseID, true, "ok", ""); err != nil {
+	if err := e.db.Finish(t.Context(), runtimeID, l.LeaseID, true, "ok", "", time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	// Restore the job state to exercise the lease's ended_at guard on its own.

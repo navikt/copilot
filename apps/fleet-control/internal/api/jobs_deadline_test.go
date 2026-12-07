@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"testing"
@@ -102,17 +103,53 @@ func TestRealPostgresLeaseReadsAfterDeadlineRefused(t *testing.T) {
 	}
 }
 
-func TestRealPostgresHeartbeatSetsMissingDeadline(t *testing.T) {
+func TestRealPostgresMissingDeadlineCountsFromFirstLease(t *testing.T) {
 	e := newJobEnv(t)
 	job := e.createJob(`{"kind":"review"}`)
 	_, l := e.claim(tok(1))
-	// As if an older replica claimed it during rollout.
+	// As if an older replica claimed it 30 minutes ago during rollout.
 	e.exec(`UPDATE runtime_jobs SET deadline_at = NULL WHERE id = $1`, job)
+	e.exec(`UPDATE runtime_leases SET created_at = now() - interval '30 minutes' WHERE job_id = $1`, job)
 	if c, _ := e.heartbeat(l.LeaseID); c != 200 {
 		t.Fatalf("heartbeat: %d", c)
 	}
-	if d := e.deadline(job); time.Until(d) < 59*time.Minute {
-		t.Errorf("deadline after heartbeat: %v", d)
+	if left := time.Until(e.deadline(job)); left < 29*time.Minute || left > 31*time.Minute {
+		t.Errorf("deadline not from the first lease: %v left", left)
+	}
+	// Two hours ago: already past, so finish is refused.
+	e.exec(`UPDATE runtime_jobs SET deadline_at = NULL WHERE id = $1`, job)
+	e.exec(`UPDATE runtime_leases SET created_at = now() - interval '2 hours' WHERE job_id = $1`, job)
+	if rec := do(t, e.h, http.MethodPost, "/runtime/v1/complete", runtimeID, `{"lease_id":"`+l.LeaseID+`","code":"ok"}`); rec.Code != http.StatusGone {
+		t.Errorf("complete with a passed first-lease deadline: %d", rec.Code)
+	}
+}
+
+func TestRealPostgresSweepEndsLeaseAtDeadline(t *testing.T) {
+	e := newJobEnv(t)
+	job := e.createJob(`{"kind":"review"}`)
+	e.claim(tok(1))
+	// The lease row outlives the deadline, as an older replica's heartbeat could leave it.
+	e.exec(`UPDATE runtime_leases SET expires_at = now() + interval '10 minutes' WHERE job_id = $1`, job)
+	e.exec(`UPDATE runtime_jobs SET deadline_at = now() - interval '1 second' WHERE id = $1`, job)
+	if n, err := e.db.SweepLeases(context.Background()); err != nil || n != 1 {
+		t.Fatalf("sweep: %d %v", n, err)
+	}
+	if st, _ := e.state(job); st != "failed" {
+		t.Errorf("after sweep: %s", st)
+	}
+}
+
+func TestRealPostgresLeaseReadsCappedAtDeadline(t *testing.T) {
+	e, l, token := claimedLeaseForLookup(t)
+	e.exec(`UPDATE runtime_leases SET expires_at = now() + interval '10 minutes' WHERE job_id = $1`, l.JobID)
+	e.exec(`UPDATE runtime_jobs SET deadline_at = now() + interval '5 seconds' WHERE id = $1`, l.JobID)
+	r := lookupLease(t, e.h, l.JobID, appClientID, gatewayID)
+	var got ActiveLease
+	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &got) != nil || got.LeaseTTLSeconds > 5 || time.Until(got.LeaseExpiresAt) > 6*time.Second {
+		t.Errorf("gateway lookup not capped: %d %+v", r.Code, got)
+	}
+	if c, again := e.claim(token); c != 200 || again.LeaseTTLSeconds > 5 || time.Until(again.LeaseExpiresAt) > 6*time.Second {
+		t.Errorf("same-token claim not capped: %d %+v", c, again)
 	}
 }
 
