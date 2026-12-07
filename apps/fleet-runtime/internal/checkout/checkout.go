@@ -75,7 +75,7 @@ var (
 // Fetch clones opts.Repo at opts.Ref as a bare repository, scans it with
 // gitleaks and writes a bundle. The token only ever lives in the clone
 // command's own environment.
-func Fetch(ctx context.Context, opts Options, ts TokenSource) (*Result, error) {
+func Fetch(ctx context.Context, opts Options, ts TokenSource) (_ *Result, err error) {
 	if !repoRe.MatchString(opts.Repo) || strings.Contains(opts.Repo, "..") ||
 		!refRe.MatchString(opts.Ref) || strings.Contains(opts.Ref, "..") || strings.HasSuffix(opts.Ref, ".lock") {
 		return nil, ErrInput
@@ -173,7 +173,12 @@ func Fetch(ctx context.Context, opts Options, ts TokenSource) (*Result, error) {
 			rcancel()
 		}
 	})
-	defer revokeNow()
+	defer func() {
+		revokeNow()
+		if err != nil {
+			err = errors.Join(err, revokeErr)
+		}
+	}()
 	if tok == "" || strings.ContainsAny(tok, "\r\n\x00") {
 		return nil, fmt.Errorf("token: %w", ErrInput)
 	}
@@ -185,7 +190,7 @@ func Fetch(ctx context.Context, opts Options, ts TokenSource) (*Result, error) {
 		"--branch", opts.Ref, "--", opts.baseURL+opts.Repo+".git", repo)
 	revokeNow()
 	if err != nil {
-		return nil, errors.Join(fmt.Errorf("clone: %w", err), revokeErr)
+		return nil, fmt.Errorf("clone: %w", err)
 	}
 
 	git := func(a ...string) ([]byte, error) {
@@ -226,6 +231,8 @@ func Fetch(ctx context.Context, opts Options, ts TokenSource) (*Result, error) {
 // silently, so they are refused here instead of passing unscanned.
 const maxBlob = 10 << 20
 
+const maxObjects = 2_000_000
+
 // checkExpanded bounds what the scan inflates: a small pack can hold a
 // huge blob. Total uncompressed blobs may be at most 4 x maxBytes.
 func checkExpanded(git func(...string) ([]byte, error), maxBytes int64) error {
@@ -233,8 +240,13 @@ func checkExpanded(git func(...string) ([]byte, error), maxBytes int64) error {
 	if err != nil {
 		return fmt.Errorf("cat-file: %w", err)
 	}
-	var total int64
+	// shortcut: counts distinct blobs, so one blob at many paths is scanned
+	// many times; the clone timeout bounds that, per-path accounting if it bites.
+	var total, objects int64
 	for line := range strings.Lines(string(out)) {
+		if objects++; objects > maxObjects {
+			return ErrTooLarge
+		}
 		typ, size, _ := strings.Cut(strings.TrimSpace(line), " ")
 		n, err := strconv.ParseInt(size, 10, 64)
 		if err != nil {
@@ -258,12 +270,11 @@ func scan(ctx context.Context, bin string, env []string, repo, empty, dir string
 		return err
 	}
 	// -m and --text: secrets added in merges or in files git calls binary.
-	c := command(ctx, bin, "git", "--no-banner", "--redact", "--log-level", "error",
+	err := runCapped(ctx, append(env[:len(env):len(env)], "GITLEAKS_CONFIG="+cfg), dir, dirSize(dir)+16<<20, bin, "git", "--no-banner", "--redact", "--log-level", "error",
 		"--config", cfg, "--gitleaks-ignore-path", empty, "--ignore-gitleaks-allow",
 		"--log-opts", "--all --full-history -m --text",
 		"--exit-code", "0", "--report-format", "json", "--report-path", report, repo)
-	c.Env, c.Dir = append(env[:len(env):len(env)], "GITLEAKS_CONFIG="+cfg), empty
-	if err := c.Run(); err != nil {
+	if err != nil {
 		return fmt.Errorf("gitleaks: %w", err) // fail closed: no scan, no bundle
 	}
 	if fi, err := os.Stat(report); err != nil || fi.Size() > 16<<20 {

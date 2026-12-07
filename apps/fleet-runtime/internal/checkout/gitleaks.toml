@@ -1,7 +1,8 @@
 # gitleaks v8.30.1 default config (config/gitleaks.toml at the v8.30.1 tag,
 # sha256 e163e53b9e7e8a8511e77271e2b323ed057759542a6d988258afe3a1fa329caf)
-# with the global path allowlist removed: repository content picks its own
-# file names, so a path exclusion is a bypass. Rule allowlists and value
+# with the global path allowlist and the two path-only rule allowlists
+# (@octokit/auth-token/README.md) removed: repository content picks its own
+# file names, so a path exclusion is a bypass. Other rule allowlists and value
 # filters are kept. Refresh with the gitleaks version in .mise.toml.
 
 # This file has been auto-generated. Do not edit manually.
@@ -2115,10 +2116,6 @@ keywords = [
     "ghu_",
     "ghs_",
 ]
-[[rules.allowlists]]
-paths = [
-    '''(?:^|/)@octokit/auth-token/README\.md$''',
-]
 
 [[rules]]
 id = "github-fine-grained-pat"
@@ -2140,10 +2137,6 @@ description = "Uncovered a GitHub Personal Access Token, potentially leading to 
 regex = '''ghp_[0-9a-zA-Z]{36}'''
 entropy = 3
 keywords = ["ghp_"]
-[[rules.allowlists]]
-paths = [
-    '''(?:^|/)@octokit/auth-token/README\.md$''',
-]
 
 [[rules]]
 id = "github-refresh-token"

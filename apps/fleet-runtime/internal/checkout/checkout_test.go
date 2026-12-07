@@ -43,6 +43,7 @@ func run(t *testing.T, dir string, args ...string) {
 	c := exec.Command("git", append([]string{"-c", "protocol.file.allow=always", "-c", "commit.gpgsign=false",
 		"-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null"}, args...)...)
 	c.Dir = dir
+	c.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1") // no global excludes hiding fixtures
 	if out, err := c.CombinedOutput(); err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, out)
 	}
@@ -324,6 +325,19 @@ func TestFetchSecretInAllowlistedPath(t *testing.T) {
 	var sf *SecretFoundError
 	if _, err := Fetch(context.Background(), opts(t, base), &fakeTokens{}); !errors.As(err, &sf) {
 		t.Fatalf("err = %v, want secret_found", err)
+	}
+	base = makeRepo(t, func(work string) {
+		d := filepath.Join(work, "@octokit", "auth-token") // node_modules may be in the developer's global gitignore
+		must(t, os.MkdirAll(d, 0o755))
+		must(t, os.WriteFile(filepath.Join(d, "README.md"), []byte("token = \""+fake+"\"\n"), 0o644))
+	})
+	if _, err := Fetch(context.Background(), opts(t, base), &fakeTokens{}); !errors.As(err, &sf) {
+		t.Fatalf("rule path allowlist: err = %v, want secret_found", err)
+	}
+	// A failed revoke is reported next to the finding, not lost.
+	_, err := Fetch(context.Background(), opts(t, base), &fakeTokens{revokeErr: errors.New("x")})
+	if !errors.As(err, &sf) || !errors.Is(err, ErrRevoke) {
+		t.Fatalf("err = %v, want secret_found and ErrRevoke", err)
 	}
 }
 
