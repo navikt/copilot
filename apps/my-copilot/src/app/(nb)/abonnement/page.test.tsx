@@ -88,7 +88,9 @@ describe("Din plassering i Nav", () => {
     vi.setSystemTime(new Date("2026-07-04T12:00:00Z"));
     await renderPage([dailyCredits("2026-07-01", 0)]);
 
-    expect(screen.getByText(/Søylene viser hvor mange brukere som ligger i hvert intervall, regnet mot/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Søylene viser hvor mange brukere som ligger i hvert intervall, regnet mot/)
+    ).toBeInTheDocument();
     expect(screen.queryByText(/Standardgrensen er/)).not.toBeInTheDocument();
   });
 
