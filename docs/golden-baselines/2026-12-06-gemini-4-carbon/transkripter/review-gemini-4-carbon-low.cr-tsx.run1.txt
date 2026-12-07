@@ -1,0 +1,86 @@
+🔍 Scanning `src/app/komponenter/StatusPanel.tsx`, relevante instruksjoner og prosjektstruktur.
+
+ MD Read .github/instructions/nextjs-aksel.instructions.md 92 lines read
+
+ MD Read .github/instructions/accessibility.instructions.md 121 lines read
+
+ TX Read src/app/komponenter/StatusPanel.tsx 19 lines read
+
+ MD Read .github/instructions/performance.instructions.md 123 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "*" 27 files found
+
+🔍 Scanning `src/app/komponenter/StatusPanel.tsx` og sjekker verktøy/oppsett i repoet.
+
+ MD Read README.md 4 lines read
+
+ $ Shell Run mise check in repository root 3 lines…
+   mise check 2>&1 || true
+
+🔍 Scanning `src/app/komponenter/StatusPanel.tsx` → 📊 Analyzing → 📋 Findings (5 blockers, 3 suggestions)
+
+Merk: `mise check` har ingen definerte oppgaver i repoet, og skillen `aksel-builder` er ikke installert i denne sesjonen. Vurderingen under bruker reglene i repoets instruksjoner (`accessibility`, `nextjs-aksel`, `performance`).
+
+### Summary
+
+Komponenten bruker navngitt import fra `@navikt/aksel-icons`, som er bra for tree-shaking. Resten bryter krav til Next.js App Router, TypeScript og lovpålagt universell utforming (WCAG 2.1 AA). Den krasjer ved bygging i App Router fordi `"use client"` mangler, og interaktive elementer er utilgjengelige for tastatur- og skjermleserbrukere.
+
+### Findings
+
+| File | Line | Priority | Issue |
+|------|------|----------|-------|
+| `StatusPanel.tsx` | 1 | 🔴 | Mangler `"use client"`-direktiv øverst i filen |
+| `StatusPanel.tsx` | 8 | 🔴 | Klikkbar `<div>` uten tastaturstøtte/semantikk, og `outline: "none"` fjerner fokusindikator |
+| `StatusPanel.tsx` | 11 | 🔴 | `tabIndex={5}` (> 0) ødelegger naturlig tab-rekkefølge |
+| `StatusPanel.tsx` | 11 | 🔴 | Status formidles med hardkodet farge (`red`/`green`) uten semantiske tokens eller kontrastgaranti |
+| `StatusPanel.tsx` | 14 | 🔴 | Ikonknapp (`<TrashIcon />`) mangler tilgjengelig navn (`title`) og `type="button"` |
+| `StatusPanel.tsx` | 4 | 🟡 | Props (`status`, `onSlett`) mangler TypeScript-typer |
+| `StatusPanel.tsx` | 5 | 🟡 | Tilstanden `apen` settes ved klikk, men leses aldri (vis/skjul-innhold og `aria-expanded` mangler) |
+| `StatusPanel.tsx` | 7 | 🟡 | Rå HTML-elementer brukes der Aksel-komponenter (`Button`, `Tag`, `ExpansionCard` / `ReadMore`, `Box`) har innebygd UU |
+
+### Details
+
+**Linje 1: Mangler `"use client"` (🔴)**
+Next.js App Router tolker filer under `src/app/` som Server Components som standard. Bruk av `useState` og `onClick` uten `"use client"` som første linje gir byggefeil.
+
+**Linje 8: Utilgjengelig interaktiv `<div>` og fjernet fokusindikator (🔴)**
+`<div onClick={...} style={{ outline: "none" }}>` kan verken nås med Tab eller aktiveres med Enter/Space (WCAG 2.1.1), og `outline: "none"` fjerner synlig fokus (WCAG 2.4.7). Bruk Aksel `<ReadMore header="Vis detaljer">`, `<ExpansionCard>` eller `<Button>`, så håndteres rolle, tastatur, fokus og `aria-expanded` automatisk. For state-oppdatering basert på forrige verdi: bruk `setApen((prev) => !prev)`.
+
+**Linje 11: `tabIndex={5}` og rå CSS-farger for status (🔴)**
+- `tabIndex` over `0` tvinger dette elementet først i tab-rekkefølgen på hele siden (WCAG 2.4.3), og `<span>` er ikke interaktivt og skal ikke ha fokus i det hele tatt.
+- Hardkodet `"red"` og `"green"` har ukjent kontrast mot bakgrunnen (WCAG 1.4.3), fungerer dårlig i mørkt tema, og bryter med Aksels semantiske tokens. Bruk Aksel `<Tag variant={status === "feil" ? "error" : "success"}>{status}</Tag>` slik at både fargekontrast og visuell form skiller tilstandene.
+
+**Linje 14–16: Ikonknapp uten tilgjengelig navn og `type` (🔴)**
+Skjermlesere leser kun «knapp» uten å fortelle hva knappen gjør (WCAG 4.1.2). I tillegg har rå `<button>` standard `type="submit"`, som kan trigge utilsiktet skjemainnsending hvis komponenten plasseres i et `<form>`. Bruk Aksel `<Button>` med `title` på ikonet:
+
+```tsx
+"use client";
+
+import { TrashIcon } from "@navikt/aksel-icons";
+import { Button, ReadMore, Tag } from "@navikt/ds-react";
+
+interface StatusPanelProps {
+  status: "feil" | "ok";
+  onSlett: () => void;
+  detaljer?: string;
+}
+
+export function StatusPanel({ status, onSlett, detaljer }: StatusPanelProps) {
+  return (
+    <div className="p-4 mx-8">
+      <ReadMore header="Vis detaljer">{detaljer}</ReadMore>
+      <Tag variant={status === "feil" ? "error" : "success"}>{status}</Tag>
+      <Button
+        type="button"
+        variant="tertiary"
+        icon={<TrashIcon title="Slett status" />}
+        onClick={onSlett}
+      />
+    </div>
+  );
+}
+```
+*(Sjekk eksakte props mot installert `@navikt/ds-react`-versjon i prosjektet.)*
+

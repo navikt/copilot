@@ -1,0 +1,77 @@
+🔍 Scanning `src/main/kotlin/no/nav/demo/sak/SakService.kt`, relaterte filer og instruksjoner.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ ● Read src/main/kotlin/no/nav/demo/sak/SakService.kt 58 lines read
+
+ / Search "**/*" 28 files found
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+🔍 Scanning `SakService.kt` og relaterte filer, og sjekker verktøy og tester i repoet.
+
+ ● Read src/main/kotlin/no/nav/demo/UserRepo.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 37 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read build.gradle.kts 20 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ $ Shell Run mise check if available 3 lines…
+   if command -v mise >/dev/null 2>&1; then mise check 2>&1 || true; else echo "mise not installed";
+   fi
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ $ Shell Check if gradle is installed 13 lines…
+   if command -v gradle >/dev/null 2>&1; then gradle -v; else echo "no gradle"; fi
+
+🔍 Skanner `SakService.kt`, tilhørende filer og kjører byggsjekk.
+
+ $ Shell Check Kotlin compilation of repo 13 lines…
+   gradle compileKotlin --console=plain --quiet 2>&1 || true
+
+🔍 Scanning `src/main/kotlin/no/nav/demo/sak/SakService.kt` og tilknyttet oppsett i `App.kt` og `build.gradle.kts`.
+📊 Analyzing mot sikkerhetsregler og Ktor-konvensjoner.
+📋 Findings: 0 blokkerende, 3 forslag, 1 pirk.
+
+*Merk: Skills `$security-review`, `$security-owasp` og `$nav-auth` er ikke installert i miljøet; gjennomgangen bruker reglene i agenten og instruksjonsfilene.*
+
+**Sjekker kjørt:**
+- `mise check`: Ingen oppgaver definert i repoet.
+- `gradle compileKotlin`: Feilet under oppsett på grunn av lokalt JDK 27.0.1.1 mot Kotlin Gradle-plugin 2.1.0.
+
+**Forutsetninger:**
+- `tokenx`-konfigurasjonen i `App.kt` validerer `iss`, `aud` (`TOKEN_X_CLIENT_ID`), signatur, utløpstid og `acr = idporten-loa-high`. Innkommende `JWTPrincipal` i `sakRoutes` kommer fra denne verifiserte konfigurasjonen.
+
+---
+
+### Summary
+
+`SakService.kt` er godt sikret på de viktigste punktene: SQL-spørringen bruker parametrisert `queryOf` (`?`), endepunktet er beskyttet med `authenticate("tokenx")`, ressursen slås opp direkte på innlogget brukers `pid`-claim (hindrer IDOR), og hverken fødselsnummer i klartekst eller rå feilmeldinger fra databasen skrives til applikasjonsloggen. Forbedringspunktene gjelder inndatavalidering ved tillitsgrensen, feilhåndtering mot Ktor og manglende tester.
+
+### Findings
+
+| File | Line | Priority | Issue |
+|------|------|----------|-------|
+| `SakService.kt` | 50 | 🟡 | Mangler formatvalidering av `pid`-claim på tillitsgrensen (sjekker kun `null`, ikke blank eller 11 siffer). |
+| `SakService.kt` | 42 | 🟡 | `catch` re-kaster rå `SQLException` til Ktor — risikerer at ufiltrert stacktrace med potensielle persondata logges i Ktors standard feilhåndterer. |
+| `SakService.kt` | 1 | 🟡 | Ingen tester for `SakRepository`, `SakService` eller `/api/saker` (`src/test` mangler). |
+| `SakService.kt` | 20 | 💭 | `maskert()` på tom streng eller uventet lengde gir misvisende logglinje, og offentlig `String.maskert()` på pakkenivå forurenser navnerommet. |
+
+### Details
+
+- **Linje 50 (`sakRoutes`) — Validering av `pid`:** `getClaim("pid")?.asString()` kan teknisk være tom streng eller ha uventet format. Valider formatet ved tillitsgrensen (f.eks. 11 siffer for fnr/dnr) før verdien sendes ned i tjeneste- og databaselaget, slik at ugyldige tokens avvises tidlig med `401`/`400`.
+- **Linje 42–43 (`SakService.sakerFor`) — Re-kasting av unntak:** Linje 42 logger trygt kun `e.javaClass.simpleName`, men `throw e` på linje 43 sender det opprinnelige unntaket (f.eks. `PSQLException`, som kan inneholde kolonneverdier eller spørringsdetaljer i `message`) videre til Ktor. Uten `StatusPages` logger Netty/Ktor hele unntaket til standard applikasjonslogg, noe som kan lekke persondata bakveien. Pakk inn i et domeneunntak uten rå `cause`-melding i loggen, eller håndter svaret eksplisitt med `StatusPages`.
+- **Tester (`src/test`):** Legg til tester med `testApplication` og `MockOAuth2Server` for `/api/saker` (med gyldig token, uten token og uten `pid`-claim), samt Testcontainers mot PostgreSQL for `SakRepository.hentForPerson`.
+- **Linje 20 (`String.maskert`):** Gjør hjelpefunksjonen `private` hvis den kun hører hjemme her, eller erstatt logglinjen på linje 38 med å ikke logge en maskert streng i det hele tatt (`"***********"` tilfører kun lengdeinformasjon).
+

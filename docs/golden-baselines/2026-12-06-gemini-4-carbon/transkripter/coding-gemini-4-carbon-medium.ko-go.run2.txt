@@ -1,0 +1,53 @@
+Jeg sjekker innholdet i `frister/` og kjører `go test ./...` for å se hvilke tester som feiler.
+
+ MD Read .github/instructions/golang.instructions.md 166 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/*" in frister 3 files found
+
+ ✗ Shell Run go test in frister/ Failed with exit code 1  === RUN   TestFrist frist_test.go:23: Fri…
+   cd /private/var/folders/8q/l5h25q1s1tn8wp0p_d2nc4qc0000gn/T/nav-pilot-golden.aDF0w8/repo/frister
+   && go test -v ./...
+   === RUN   TestFrist
+       frist_test.go:23: Frist(2026-09-05) = 2026-10-18, want 2026-10-19
+   --- FAIL: TestFrist (0.00s)
+   FAIL
+   FAIL    example.com/frister     0.242s
+   FAIL
+   Failed with exit code 1
+
+Jeg leser `frist.go`, `frist_test.go` og `go.mod` for å finne årsaken til feilen i `TestFrist`.
+
+ GO Read frister/frist.go 16 lines read
+
+ GO Read frister/frist_test.go 26 lines read
+
+ ● Read frister/go.mod 3 lines read
+
+ / Search "*" 34 files found
+
+ / Search "**/*" in .github 18 files found
+
+ GO Edit frister/frist.go +1 -1
+
+ $ Shell Verify go test and go vet in frister/ 4 lines…
+   cd /private/var/folders/8q/l5h25q1s1tn8wp0p_d2nc4qc0000gn/T/nav-pilot-golden.aDF0w8/repo/frister
+   && go test -v ./... && go vet ./...
+
+ GO Read frister/frist.go 16 lines read
+
+ GO Read frister/frist_test.go 26 lines read
+
+Rettet `case time.Saturday` i `frister/frist.go` til `frist.AddDate(0, 0, 2)`. Koden la tidligere til 1 dag og flyttet lørdagsfrister til søndag i stedet for mandag. `AddDate` bevarer kalenderdato ved overgang til vintertid, i motsetning til `48 * time.Hour`.
+
+🔴 Rød sone: fristberegning i kjernelogikk, gå gjennom denne nøye.
+
+Sjekket: `go test ./...` og `go vet ./...` i `frister/` går grønt.
+Forutsatt: kun helgedager forskyves til mandag slik `frist.go` spesifiserer (bevegelige helligdager er ikke sjekket).
+
+**Sjekkliste for rød sone**
+- [ ] Kontroller `Frist` i `frister/frist.go` mot `TestFrist` i `frister/frist_test.go`, og bekreft invarianten om at fristen er minst 42 dager etter vedtak og aldri faller på lørdag eller søndag.
+
+Kan du fortelle meg hva denne koden gjør og hvorfor denne tilnærmingen er riktig?
+

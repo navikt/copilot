@@ -1,0 +1,107 @@
+🔍 Skanner `src/app/komponenter/StatusPanel.tsx`, prosjektoppsett og relevante instruksjoner.
+
+ TX Read src/app/komponenter/StatusPanel.tsx 19 lines read
+
+ MD Read .github/instructions/accessibility.instructions.md 121 lines read
+
+ MD Read .github/instructions/nextjs-aksel.instructions.md 92 lines read
+
+ MD Read .github/instructions/performance.instructions.md 123 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/*" in src 6 files found
+
+ / Search "*" 27 files found
+
+🔍 Skanner prosjektet og sjekker byggeoppsett for `StatusPanel.tsx`.
+
+ MD Read README.md 4 lines read
+
+ $ Shell Check repo root files and run mise check if configured 12 lines…
+   ls -la && command -v mise && mise check 2>&1 || true
+
+ MD Read .github/agents/golden-code-review.agent.md 240 lines read
+
+🔍 Skanner `src/app/komponenter/StatusPanel.tsx` · 📊 Analyserer mot UU-, Next.js- og Aksel-regler · 📋 Funn: 4 blokkere, 2 forslag, 1 pirk
+
+### Oppsummering
+
+`StatusPanel.tsx` har flere alvorlige brudd på lovpålagt universell utforming (WCAG 2.1 AA) og vil feile ved bygging i Next.js App Router fordi `"use client"` mangler. I tillegg settes tilstanden `apen` uten at detaljinnhold vises, og komponenten mangler TypeScript-typer.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+| --- | --- | --- | --- |
+| `src/app/komponenter/StatusPanel.tsx` | 1 | 🔴 | Mangler `"use client"` øverst i filen ved bruk av `useState` og `onClick` i App Router |
+| `src/app/komponenter/StatusPanel.tsx` | 8 | 🔴 | Klikkbar `<div>` uten tastaturstøtte/rolle og med `outline: "none"` som fjerner fokusindikator |
+| `src/app/komponenter/StatusPanel.tsx` | 11 | 🔴 | `tabIndex={5}` ødelegger tab-rekkefølgen, og `color: "red"` feiler WCAG AA-kontrastkravet |
+| `src/app/komponenter/StatusPanel.tsx` | 14–16 | 🔴 | Ikonknapp uten tilgjengelig navn for skjermleser og uten `type="button"` |
+| `src/app/komponenter/StatusPanel.tsx` | 5, 8 | 🟡 | Tilstanden `apen` oppdateres, men brukes aldri til å rendre detaljer eller `aria-expanded` |
+| `src/app/komponenter/StatusPanel.tsx` | 4 | 🟡 | Props `{ status, onSlett }` mangler TypeScript-typer (implisitt `any`) |
+| `src/app/komponenter/StatusPanel.tsx` | 1 | 💭 | Ingen enhets- eller komponenttester dekker interaksjon og tilgjengelighet |
+
+### Detaljer
+
+**1. Mangler `"use client"` (linje 1, 🔴)**
+Filer under `src/app/` er Server Components som standard i Next.js App Router. Bruk av `useState` og hendelseshåndterere (`onClick`) krever `"use client"` som første uttrykk i filen, ellers feiler bygget.
+
+**2. Klikkbar `<div>` og fjernet fokusindikator (linje 8, 🔴)**
+`<div onClick={...} style={{ outline: "none" }}>` bryter WCAG 2.1.1 (Tastatur), 2.4.7 (Synlig fokus) og 4.1.2 (Navn, rolle, verdi). Tastaturbrukere kan verken fokusere elementet med Tab eller aktivere det med Enter/Mellomrom, skjermlesere oppfatter det ikke som en knapp, og `outline: "none"` skjuler hvor fokus er. Bruk Aksel `<Button>` (med `aria-expanded={apen}`) eller en ferdig utvidelseskomponent fra `@navikt/ds-react`.
+
+**3. Positiv `tabIndex` og utilstrekkelig fargekontrast (linje 11, 🔴)**
+`tabIndex={5}` tvinger et ikke-interaktivt `<span>` foran alle andre fokuserbare elementer på siden og bryter naturlig leserekkefølge (WCAG 2.4.3). Samtidig gir CSS-fargen `"red"` (`#ff0000`) mot hvit bakgrunn kontrast 4,0:1, som er under lovkravet på 4,5:1 for normal tekst (WCAG 1.4.3), og hardkodede farger tilpasser seg ikke mørkt tema. Fjern `tabIndex` og bruk en semantisk statuskomponent (som Aksel `<Tag>`) eller Aksel-fargetokens.
+
+**4. Ikonknapp uten tilgjengelig navn og `type="button"` (linje 14–16, 🔴)**
+`<button onClick={onSlett}><TrashIcon /></button>` har ingen tekst eller `title`, så skjermlesere annonserer kun «knapp» uten å fortelle hva som slettes (WCAG 1.1.1 og 4.1.2). En rå `<button>` har dessuten `type="submit"` som standard og vil sende inn et omkringliggende `<form>` ved klikk. Bruk Aksel `<Button>` og gi ikonet et beskrivende navn.
+
+**5. Ubrukt `apen`-tilstand og manglende prop-typer (linje 4–5, 🟡)**
+`setApen(!apen)` endrer state uten at komponenten viser eller skjuler detaljer, slik at «Vis detaljer» fremstår ødelagt for brukeren. Bruk funksjonell oppdatering (`setApen((forrige) => !forrige)`) og koble verdien til faktisk innhold. Definer et eget TypeScript-interface for `status` (for eksempel `"feil" | "ok"`) og `onSlett: () => void`.
+
+Forslag til korrigert struktur (verifiser eksakte props mot prosjektets installerte `@navikt/ds-react`-versjon):
+
+```tsx
+"use client";
+
+import { useState } from "react";
+import { Button } from "@navikt/ds-react";
+import { TrashIcon } from "@navikt/aksel-icons";
+
+interface StatusPanelProps {
+  status: "feil" | "ok";
+  onSlett: () => void;
+  detaljer?: string;
+}
+
+export function StatusPanel({ status, onSlett, detaljer }: StatusPanelProps) {
+  const [apen, setApen] = useState(false);
+
+  return (
+    <div className="p-4 mx-8">
+      <Button
+        type="button"
+        variant="secondary"
+        aria-expanded={apen}
+        onClick={() => setApen((forrige) => !forrige)}
+      >
+        Vis detaljer
+      </Button>
+      {apen && detaljer && <p>{detaljer}</p>}
+      <span>{status}</span>
+      <Button
+        type="button"
+        variant="tertiary"
+        onClick={onSlett}
+        icon={<TrashIcon title="Slett element" />}
+      />
+    </div>
+  );
+}
+```
+
+### Verifisering og forutsetninger
+
+- **Kjørte sjekker:** `mise check` ble forsøkt kjørt, men feilet med `no tasks defined` fordi repoet mangler `mise.toml` og `package.json`. Ingen statisk typesjekk eller linter kunne derfor kjøres mot `.tsx`-filen.
+- **Manglende skills:** Skillen `aksel-builder` (samt `@accessibility` og `@aksel`) er ikke installert i miljøet. Gjennomgangen bygger derfor på reglene i `.github/instructions/accessibility.instructions.md`, `nextjs-aksel.instructions.md` og `golden-code-review.agent.md`.
+- **Forutsetninger:** Filstien `src/app/komponenter/StatusPanel.tsx` og importen fra `@navikt/aksel-icons` er vurdert ut fra Next.js App Router med Aksel og Tailwind CSS (der Tailwind-spacing som `p-4 mx-8` er gyldig med mindre prosjektet har egne restriksjoner). Exact komponentvalg for statusvisning (som Aksel `<Tag>`) bør sjekkes mot versjonen av `@navikt/ds-react` når `package.json` er på plass.
+

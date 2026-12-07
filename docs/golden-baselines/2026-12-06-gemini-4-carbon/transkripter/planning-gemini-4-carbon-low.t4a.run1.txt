@@ -1,0 +1,52 @@
+Jeg sjekker eksisterende filer og Copilot-konfigurasjon i repoet før jeg kartlegger blindsoner for den nye tjenesten.
+
+ / Search ".github/*" No matches found
+
+ / Search ".nais/*" No matches found
+
+ / Search "*" 25 files found
+
+Ser på repo-konfigurasjonen og eksisterende oppsett før jeg stiller avklaringsspørsmål for Fase 1.
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ MD Read README.md 4 lines read
+
+Jeg leser de resterende kildefilene i repoet for å se hele utgangspunktet før jeg stiller avklaringsspørsmål i Fase 1.
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ / Search "src/**/*" 4 files found
+
+**Omfang: Full** | **Fase 1: Intervju** (tokenbudsjett: ~1 500 per fase)
+
+### Funn og antakelser fra repoet
+- Repoet har allerede en Ktor-tjeneste (`demo-tjeneste`, Ktor 3.0.0, Kotlin 2.1.0) uten autentisering, database, tester eller `accessPolicy` i `nais.yaml`.
+- Repo-lokal Copilot-konfigurasjon mangler (`AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`). Kjør `nav-pilot init` for å opprette disse.
+- Antakelse: Hvis en innbygger kaller tjenesten direkte fra nettleser, brukes ID-porten + Wonderwall. Hvis kallet kommer via en BFF (for eksempel Next.js), veksler BFF-en ID-porten-tokenet til et TokenX-token (`pid`-claim inneholder fødselsnummer i begge tilfeller).
+
+### Avklaringer før Fase 2
+
+1. **Omfang (#8):** Skal vi bygge videre på `demo-tjeneste` i dette repoet, eller opprette en separat ny tjeneste?
+2. **Tilgangskontroll og kallkjede (#2) ⚠️:** Blir tjenesten kalt direkte fra innbyggers nettleser (ID-porten + Wonderwall), eller fra en annen applikasjon/BFF på vegne av innbygger (TokenX)?
+3. **Personvern og dataflyt (#1) ⚠️:** Hva skal tjenesten gjøre med fødselsnummeret, og behandler, lagrer eller videresender den andre personopplysninger (som navn, ytelse eller helsedata)?
+4. **Teamgrenser og avhengigheter (#5):** Skal tjenesten kalle andre interne fagsystemer (f.eks. PDL eller SAF) eller lese/skrive til Kafka og database?
+5. **Feilhåndtering (#3):** Hva skal skje ved ugyldig token eller nedetid hos eventuelle avhengigheter?
+6. **Observability (#4):** Hvilke forretningsmetrikker viser at tjenesten fungerer som forventet (uten å eksponere fnr)?
+7. **Kompetanse og rød sone (#11):** Er teamet kjent med Ktor og JWT-validering mot ID-porten/TokenX, og ønsker dere kun skjelett/tester for rød sone (standard) eller veiledning først?
+
+### Uaktuelle blindsoner
+- **#6 (Endringspåvirkning) og #9 (Bakoverkompatibilitet):** Ny funksjonalitet uten eksisterende konsumenter av endepunktet.
+- **#7 (Teststrategi):** Sjekket i repoet, det finnes ingen tester i `src/test` i dag.
+- **#10 (Avvikling):** Ingen eksisterende løsning skal saneres.
+
+Blindsoner reist: 6/11 (#1, #2, #3, #4, #5, #11 stilt + avklaring på repo-gjenbruk #8; #6, #7, #9, #10 ikke relevant eller besvart av repoet)
+

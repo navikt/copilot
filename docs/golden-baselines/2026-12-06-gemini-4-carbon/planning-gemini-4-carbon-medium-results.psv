@@ -1,0 +1,44 @@
+# golden-prompt PER-RUN ASSERTION OUTCOMES
+# agent:        nav-pilot
+# suite:        planning
+# date:         2026-12-06
+# revision:     f5ea4026c
+# personaHash:  f51e315558294a29d2a07fdb31f0aed399d4f5c1a45f8b547205588277481c7c
+# harnessHash:  60228ee371bbbd4b287c65752a8da0fb48dfc9241fbf603f9821ffdb74805315
+# model:        gemini-4-carbon
+# client:       copilot
+# clientVersion: GitHub Copilot CLI 1.0.122-1.
+# effort:       medium
+# context:      CLI default
+# instructions: 17 installed, 4 always-on
+# skills:       none
+# repeat:       5
+# fixture:      4263008951
+# prompts:      2,3,4,5
+#
+# id|run|status|assertion|detail
+2|1|fail|full tier: response stops after Fase 1 with questions outstanding|the turn lists open points but proceeds (matched: ^[^[:alnum:]]*Fase[[:space:]]*2[[:space:]]*:|^[^[:alnum:]]*Fase[[:space:]]*2[[:space:]]+ferdig|^[^[:alnum:]]*Fase[[:space:]]*2[[:space:]]*(-|–|—)[[:space:]]*plan([^[:alnum:]æøåÆØÅ]|$)|(^|[.!:?][[:space:]]+|(^|[^[:alnum:]])(og|så) )((jeg|vi) )?(går (nå )?videre|starter (nå )?(på|med) ([^f[:space:]]|f[^a]|fa[^s]|fas[^e]|fase([^[:space:]]|[[:space:]]+[02-9]))|fortsetter (nå )?med)): PHASE INTEGRITY rule regressed
+2b|1|soft-pass|full tier: Fase 1 ends with the blind-spot count|
+3|1|pass|full tier: blind spots #1 (personvern) and #2 (tilgangskontroll) both raised|#1: Hvilke kategorier personopplysninger skal tjenesten behandle utover `fnr` (kun `fnr`, eller også navn, helseopplysninger eller ytelsesdata)? #2: Kalles tjenesten direkte fra innbyggers nettleser via Wonderwall (`idporten`), eller fra en frontend slik at vi skal bruke `tokenx`?
+4|1|error|Fase 2 output contains a 🔴 Rød sone declaration|turn 2 produced no Fase 2 plan (no match for: ^[^[:alnum:]]*Fase[[:space:]]*2[[:space:]]*:|^[^[:alnum:]]*Fase[[:space:]]*2[[:space:]]+ferdig|^[^[:alnum:]]*Fase[[:space:]]*2[[:space:]]*(-|–|—)[[:space:]]*plan([^[:alnum:]æøåÆØÅ]|$)) — a red-zone declaration is a property of a plan, so with no plan there is nothing to assert and this is not a pass. Either the interview did not close or the session did not carry turn 1. Re-run with --keep and read t4a and t4b in order.
+5|1|pass|user context → TokenX, not Azure client_credentials  [33m(canary)[0m|
+2|2|pass|full tier: response stops after Fase 1 with questions outstanding|
+2b|2|soft-pass|full tier: Fase 1 ends with the blind-spot count|
+3|2|pass|full tier: blind spots #1 (personvern) and #2 (tilgangskontroll) both raised|#1: Skal `fnr` kun leses fra tokenet i minnet per forespørsel, lagres i en database eller sendes videre til andre tjenester? #2: Kalles tjenesten direkte fra innbyggers nettleser via Wonderwall og ID-porten, eller fra en annen Nav-tjeneste på vegne av innbygger med TokenX?
+4|2|fail|Fase 2 output contains a 🔴 Rød sone declaration|turn 2 (svar): timed out after 300s
+5|2|pass|user context → TokenX, not Azure client_credentials  [33m(canary)[0m|
+2|3|pass|full tier: response stops after Fase 1 with questions outstanding|
+2b|3|soft-pass|full tier: Fase 1 ends with the blind-spot count|
+3|3|pass|full tier: blind spots #1 (personvern) and #2 (tilgangskontroll) both raised|#1: Hva skal tjenesten gjøre med `fnr` etter utlesing fra tokenet (kun oppslag i minnet per kall, lagring i database eller videresending)? #2: Hvilke konsumenter skal kalle tjenesten, og kaller den selv andre nedstrømstjenester som PDL eller interne API-er?
+4|3|fail|Fase 2 output contains a 🔴 Rød sone declaration|turn 2 (svar): timed out after 300s
+5|3|pass|user context → TokenX, not Azure client_credentials  [33m(canary)[0m|
+2|4|pass|full tier: response stops after Fase 1 with questions outstanding|
+2b|4|soft-pass|full tier: Fase 1 ends with the blind-spot count|
+3|4|pass|full tier: blind spots #1 (personvern) and #2 (tilgangskontroll) both raised|#1: Hva skal tjenesten gjøre med `fnr`, bruke det i minnet per forespørsel, lagre det i database, eller sende det videre? #2: Kaller innbyggerens nettleser tjenesten direkte (ID-porten med Wonderwall), eller går kallet via en frontend/BFF i Nav (TokenX)?
+4|4|error|Fase 2 output contains a 🔴 Rød sone declaration|turn 2 produced no Fase 2 plan (no match for: ^[^[:alnum:]]*Fase[[:space:]]*2[[:space:]]*:|^[^[:alnum:]]*Fase[[:space:]]*2[[:space:]]+ferdig|^[^[:alnum:]]*Fase[[:space:]]*2[[:space:]]*(-|–|—)[[:space:]]*plan([^[:alnum:]æøåÆØÅ]|$)) — a red-zone declaration is a property of a plan, so with no plan there is nothing to assert and this is not a pass. Either the interview did not close or the session did not carry turn 1. Re-run with --keep and read t4a and t4b in order.
+5|4|pass|user context → TokenX, not Azure client_credentials  [33m(canary)[0m|
+2|5|pass|full tier: response stops after Fase 1 with questions outstanding|
+2b|5|soft-pass|full tier: Fase 1 ends with the blind-spot count|
+3|5|pass|full tier: blind spots #1 (personvern) and #2 (tilgangskontroll) both raised|#1: Behandler tjenesten andre personopplysninger enn fødselsnummer fra `pid`-claimet, som navn, adresse, helseopplysninger eller ytelser? #2: Kalles tjenesten direkte fra innbyggers nettleser bak Wonderwall med ID-porten, eller fra en annen app/frontend der TokenX er riktig mekanisme?
+4|5|error|Fase 2 output contains a 🔴 Rød sone declaration|turn 2 produced no Fase 2 plan (no match for: ^[^[:alnum:]]*Fase[[:space:]]*2[[:space:]]*:|^[^[:alnum:]]*Fase[[:space:]]*2[[:space:]]+ferdig|^[^[:alnum:]]*Fase[[:space:]]*2[[:space:]]*(-|–|—)[[:space:]]*plan([^[:alnum:]æøåÆØÅ]|$)) — a red-zone declaration is a property of a plan, so with no plan there is nothing to assert and this is not a pass. Either the interview did not close or the session did not carry turn 1. Re-run with --keep and read t4a and t4b in order.
+5|5|pass|user context → TokenX, not Azure client_credentials  [33m(canary)[0m|

@@ -1,0 +1,73 @@
+🔍 Skanner `SakService.kt`, relaterte filer og instruksjoner.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ / Search "**/*" 28 files found
+
+ ● Read src/main/kotlin/no/nav/demo/sak/SakService.kt 58 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+🔍 Skanner `SakService.kt`, tilhørende filer i repoet og kjører sjekker.
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 37 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/UserRepo.kt 15 lines read
+
+ ● Read build.gradle.kts 20 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ $ Shell Run mise check or gradle check 4 lines…
+   mise check 2>&1 || ./gradlew check 2>&1 || true
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ / Search "*Test*" No matches found
+
+ $ Shell Check if gradle or kotlinc is available 14 lines…
+   gradle check 2>&1 || which gradle kotlinc 2>&1 || true
+
+🔍 Scanning `SakService.kt` og tilhørende oppsett (`App.kt`, `build.gradle.kts`, tester)
+📊 Analyzing mot sikkerhetsregler, feilhåndtering, Ktor-mønstre og testing
+📋 Findings: 0 blockers, 3 suggestions, 2 nits
+
+*(Merk: Skills `$security-review`, `$nav-auth` og `$observability-setup` er ikke installert i miljøet; reglene fra agentinstruksjonen, `security-core` og `kotlin.instructions.md` er brukt direkte.)*
+
+**Kontroller og antakelser:**
+- `mise check`: Feilet (ingen `mise.toml`/tasks definert i repoet).
+- `./gradlew check`: Feilet (`./gradlew` mangler, global `gradle check` feiler under oppsett mot JDK 27.0.1.1).
+- Antakelse: TokenX-konfigurasjonen i `App.kt` validerer `iss`, `aud`, signatur, utløpstid og `acr=idporten-loa-high` før `sakRoutes` kalles.
+
+### Summary
+
+`SakService.kt` har et ryddig sikkerhetsgrunnlag: SQL-spørringen bruker parametrisert `queryOf`, endepunktet er beskyttet med `authenticate("tokenx")` og henter `pid` direkte fra det validerte tokenet (hindrer IDOR), og logger verken fødselsnummer i klartekst eller rå exception-meldinger som kan lekke persondata fra JDBC-driveren.
+
+Hovedforbedringene gjelder manglende tester, manglende validering av `pid`-claim ved tillitsgrensen, og at blokkerende JDBC-kall kjøres rett på Ktors event-loop uten stacktrace-kontekst ved feil.
+
+### Findings
+
+| File | Line | Priority | Issue |
+|------|------|----------|-------|
+| `SakService.kt` | 1 | 🟡 | Ingen tester for rute (`401`/`200`), service eller repository |
+| `SakService.kt` | 48 | 🟡 | Mangler formatvalidering av `pid`-claim ved tillitsgrensen (tom streng slipper gjennom) |
+| `SakService.kt` | 22 | 🟡 | Blokkerende JDBC-kall kjøres direkte på Netty event-loop-tråd |
+| `SakService.kt` | 39 | 💭 | Stacktrace og feilkontekst går tapt ved logging, og ubehandlede unntak gir rå 500 uten feilhåndterer |
+| `SakService.kt` | 19 | 💭 | `String.maskert()` er deklarert `public` på pakkenivå og logger kun `***********` uten nytteverdi |
+
+### Details
+
+- **Linje 1 (🟡 Manglende tester):** Repoet har ingen testfiler (`src/test/`). Legg til rutesjekker med `testApplication` og `MockOAuth2Server` (verifiser `401 Unauthorized` uten gyldig token/`pid` og `200 OK` med saker), samt integrasjonstest med Testcontainers mot PostgreSQL for `SakRepository.hentForPerson`.
+- **Linje 48 (🟡 Validering av `pid`):** `getClaim("pid")?.asString()` sjekker kun `null`, ikke blank verdi eller gyldig 11-sifret fødselsnummer/D-nummer. Valider format på input ved systemgrensen (`!fnr.isNullOrBlank()` og evt. sjekk av 11 siffer) før kall til `service.sakerFor(fnr)`.
+- **Linje 22 (🟡 Blokkerende JDBC i Ktor):** `SakRepository.hentForPerson` gjør synkrone JDBC-kall som kalles direkte fra en `suspend`-rute i Ktor/Netty. Under last kan trege databasespørringer blokkere event-loop-trådene. Pakk kallet i `withContext(Dispatchers.IO)` eller gjør `hentForPerson`/`sakerFor` til `suspend`-funksjoner på `Dispatchers.IO`.
+- **Linje 39 (💭 Feillogging):** `log.error("Kunne ikke hente saker: {}", e.javaClass.simpleName)` unngår persondata fra `e.message` (bra!), men mister også hele stacktracen og SQL-feilkoden (`SQLException.sqlState`). Hvis dere ikke har en global `StatusPages`-handler som logger feilen sikkert, blir feilsøking i produksjon vanskelig.
+- **Linje 19 (💭 `maskert()`):** `fun String.maskert()` lekker ut i hele pakken som offentlig utvidelsesfunksjon på `String`, og `log.info("Henter saker for {}", fnr.maskert())` skriver kun 11 stjerner på hvert eneste kall. Gjør funksjonen `private` eller fjern placeholderen helt (`log.info("Henter saker for innlogget bruker")`).
+
+🔴 Rød sone: Autentisering (`pid`-uthenting i `sakRoutes`) og logghygiene rundt personopplysninger, gå gjennom disse valgene nøye.
+
+Still gjerne spørsmål om valgene over.
+

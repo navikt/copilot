@@ -138,6 +138,7 @@ def summarise_run(txt):
         and all(r[12] != "unknown" for r in usage)
         and all(r[6] == "true" for r in attempts)
         and all(str(i) in per_run for i in range(1, n + 1))
+        and {(r[0], r[1]) for r in attempts} <= {(r[0], r[1]) for r in usage}
     )
     credits = None
     if complete:
@@ -228,6 +229,8 @@ def selftest():
     # A credit the estimate could not price is not a zero.
     assert run_with(ok_usage.replace("|4000000000|", "|unknown|"))[0]["credits"] is None
     assert not run_with(ok_usage.replace("|4000000000|", "|unknown|"))[0]["usage_complete"]
+    # Another task's usage in the same run must not cover an attempt with none of its own.
+    assert not run_with(ok_usage.replace("cr-tsx|2|", "other|2|"))[0]["usage_complete"]
     only_run1 = ok_usage.splitlines(keepends=True)[0]
     assert run_with(only_run1)[0]["credits"] is None
     # A subagent on another model is listed, and its credits still count.

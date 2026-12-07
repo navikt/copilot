@@ -1,0 +1,4 @@
+Bruk **TokenX** for innbygger (ID-porten) og **Entra ID On-Behalf-Of (OBO)** for Nav-ansatt, med eksplisitt `accessPolicy` mellom tjenestene i `nais.yaml`. Tjeneste A veksler inn brukerens token via Texas til et nytt token med tjeneste B som `aud`, slik at brukeridentitet og revisjonsspor følger kallet mot kostnaden av ett ekstra vekslingskall. Unngå `client_credentials`, siden tjeneste B da mister brukerkonteksten.
+
+Still gjerne spørsmål om valgene over.
+

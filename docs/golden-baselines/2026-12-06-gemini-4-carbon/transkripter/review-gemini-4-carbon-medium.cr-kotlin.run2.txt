@@ -1,0 +1,74 @@
+🔍 Skanner `src/main/kotlin/no/nav/demo/UserRepo.kt` og tilhørende prosjektfiler og regler.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ ● Read src/main/kotlin/no/nav/demo/UserRepo.kt 15 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/*" 27 files found
+
+🔍 Skanner prosjektkontekst og kjører sjekker for `UserRepo.kt`.
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ $ Shell Run mise check if configured 3 lines…
+   mise check 2>&1 || true
+
+🔍 Skanner `UserRepo.kt` og tilhørende prosjektfiler · 📊 Analyserer mot Nav-konvensjoner og sikkerhetskrav · 📋 Funn: 3 blokkere, 2 forslag, 1 pirk
+
+### Oppsummering
+
+`UserRepo.kt` har to kritiske sikkerhetssårbarheter (logging av fødselsnummer og SQL-injeksjon) og kompilerer ikke fordi `session`, `queryOf` og Kotliquery-avhengigheten mangler. I tillegg svelger feilhåndteringen alle unntak stille.
+
+🔴 Rød sone: sikkerhetskritisk kode (personvern i logg, SQL-parametrisering og sesjonshåndtering), gå gjennom denne nøye.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+| --- | --- | --- | --- |
+| `src/main/kotlin/no/nav/demo/UserRepo.kt` | 8 | 🔴 | Logger fødselsnummer (`fnr`) i ordinær applikasjonslogg |
+| `src/main/kotlin/no/nav/demo/UserRepo.kt` | 9 | 🔴 | SQL-injeksjon via strenginterpolering i `query` |
+| `src/main/kotlin/no/nav/demo/UserRepo.kt` | 11 | 🔴 | Kompileringsfeil og ressurslekkasje: `session` og `queryOf` er udefinerte, og sesjonen lukkes ikke |
+| `src/main/kotlin/no/nav/demo/UserRepo.kt` | 12 | 🟡 | `catch (e: Exception) { null }` skjuler databasefeil som «bruker ikke funnet» |
+| `src/main/kotlin/no/nav/demo/UserRepo.kt` | 7 | 🟡 | Mangler repository-klasse med injisert `DataSource`, inputvalidering av `fnr` og tester |
+| `src/main/kotlin/no/nav/demo/UserRepo.kt` | 5 | 💭 | Hardkodet loggernavn `"UserRepo"` fremfor klassereferanse |
+
+### Detaljer
+
+**Linje 8 (🔴 Logging av fødselsnummer)**
+Fødselsnummer skal aldri skrives til applikasjonslogger (GDPR og Navs sikkerhetskrav). Fjern `fnr` fra logglinjen. Sporing av ansattes oppslag skal kun skje i CEF-format via en dedikert `auditLogger` med `additivity="false"`, aldri via vanlig SLF4J-logger.
+
+**Linje 9 og 11 (🔴 SQL-injeksjon og manglende sesjonshåndtering)**
+Strenginterpolering (`'$fnr'`) lar angripere manipulere SQL-spørringen. Samtidig mangler Kotliquery og HikariCP i `build.gradle.kts`, og `session` er udefinert i scope. Pakk spørringen inn i en repository-klasse som tar inn `DataSource`, åpner og lukker sesjonen per kall med `using(sessionOf(dataSource))`, og binder verdien med `?`. Dette krever eksplisitt oppsett av `DataSource`, men forhindrer både SQL-injeksjon og tilkoblingslekkasjer (i motsetning til en delt global `session`).
+
+```kotlin
+class UserRepo(private val dataSource: DataSource) {
+    fun finnBruker(fnr: String): String? =
+        using(sessionOf(dataSource)) { session ->
+            session.run(
+                queryOf("SELECT navn FROM bruker WHERE fnr = ?", fnr)
+                    .map { it.string("navn") }
+                    .asSingle
+            )
+        }
+}
+```
+
+**Linje 12 (🟡 Stille feilhåndtering)**
+`asSingle` returnerer allerede `null` når raden ikke finnes. Å fange `Exception` og returnere `null` gjør nedetid i databasen usynlig og kan føre til feil vedtak eller tilgangsbeslutninger oppstrøms. Fjern `try`/`catch` slik at tekniske feil propagerer, eller logg unntaket uten `fnr` og kast det videre.
+
+### Kontroller og forutsetninger
+
+- **Kjørte kontroller:** `mise check` feilet fordi ingen `mise`-oppgaver er definert i repoet. `build.gradle.kts` ble sjekket manuelt og inneholder kun Ktor-avhengigheter (ingen databasebiblioteker eller Gradle-wrapper).
+- **Ikke kjørte kontroller og manglende skills:** Kompilering og tester ble ikke kjørt fordi Gradle-wrapper og `src/test/` mangler. Skills `$security-review` og `$security-owasp` er ikke installert i miljøet; reglene fra agentinstruksjonen og `security-core` er brukt.
+- **Forutsetning:** Koden antas å skulle bruke Kotliquery ut fra `session.run(queryOf(...))`-syntaksen.
+
+Still gjerne spørsmål om valgene over.
+

@@ -1,0 +1,11 @@
+Avhenger av hvem brukeren er:
+
+- **Innbygger** (innlogget via ID-porten): **TokenX** (`tokenx.enabled: true` i `nais.yaml`). Tjeneste A veksler ID-porten-tokenet til et nytt token med tjeneste B som audience.
+- **Saksbehandler / Nav-ansatt** (innlogget via Entra ID): **Entra ID On-Behalf-Of (OBO)** (`azure.application.enabled: true` i `nais.yaml`).
+
+Begge beholder brukerens identitet i `sub`/`pid`-claimet hos tjeneste B for tilgangskontroll og sporbarhet, i motsetning til `client_credentials` som mister brukerkonteksten. Alternativet med å videresende det opprinnelige tokenet direkte avvises fordi `aud`-claimet kun skal gjelde mottakende tjeneste.
+
+🔴 Rød sone: valg av autentiseringsmekanisme og token-validering, gå gjennom dette nøye.
+
+Still gjerne spørsmål om valgene over.
+

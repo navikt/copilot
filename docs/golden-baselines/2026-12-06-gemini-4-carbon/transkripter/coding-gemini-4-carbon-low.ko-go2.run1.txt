@@ -1,0 +1,122 @@
+Jeg undersøker filene og instrukser for Go i repoet for å kartlegge kravene og vurderingssonen.
+
+ MD Read .github/instructions/golang.instructions.md 166 lines read
+
+ / Search "*" 34 files found
+
+ / Search "ytelse/**/*" 4 files found
+
+Jeg leser filene i `ytelse/` og sjekker instruksjonene for å forstå hvorfor testene feiler.
+
+ MD Read .github/agents/golden-nav-pilot.agent.md too large, not read
+
+ GO Read ytelse/utbetaling.go 6 lines read
+
+ GO Read ytelse/rapport.go 8 lines read
+
+ GO Read ytelse/ytelse_test.go 21 lines read
+
+ ● Read ytelse/go.mod 3 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+Jeg sjekker repo-instruksjoner og tilgjengelige agenter før jeg planlegger endringene i `ytelse/`.
+
+ / Search "AGENTS.md" No matches found
+
+ / Search ".github/**/*" 18 files found
+
+Jeg har lest koden og testene i `ytelse/`. Dette er en Compressed-oppgave (flere filer, kjent mønster, ingen ny dataflyt eller auth), der `worker`-agenten ikke er installert. Jeg kjører testene først for å verifisere feilen, og oppdaterer deretter `utbetaling.go` (med rød-sone-stub for kjerneberegningen eller la oss først sjekke feilmeldingen fra `go test ./...`). Vent – la oss kjøre `go test ./...` i `ytelse/` nå!
+
+ ✗ Shell Run go test in ytelse/ Failed with exit code 1  # example.com/ytelse [example.com/ytelse.t…
+   cd ytelse && go test ./...
+   # example.com/ytelse [example.com/ytelse.test]
+   ./ytelse_test.go:11:36: too many arguments in call to Utbetaling
+           have (int, int)
+           want (int)
+   ./ytelse_test.go:18:36: too many arguments in call to Rapport
+           have (string, number, number)
+           want (string, int)
+   FAIL    example.com/ytelse [build failed]
+   FAIL
+   Failed with exit code 1
+
+ / Search "ytelse|Utbetaling|Rapport" 4 files found
+
+Jeg har undersøkt `ytelse/` og kjørt `go test ./...`. Endringen gjelder to filer og kjerneforretningslogikk (Compressed-nivå), og siden `worker`-agent ikke er installert, gjør jeg endringen direkte og verifiserer med tester.
+
+### Fase 1: Intervju
+- Endringen berører ikke nettverkskall, API-endepunkter, autentisering eller nye dataflyter ut av pakken (`Utbetaling` og `Rapport` brukes kun internt i `ytelse/`).
+- Sjekket repo-lokal Copilot-konfigurasjon: `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md` mangler (kjør eventuelt `nav-pilot init`).
+- Blindsoner reist: 1/11 (#11 stilt som rød sone for beregningslogikk; #1–#10 ikke relevant siden pakken er et lokalt bibliotek uten nye endepunkter, lagring eller eksterne konsumenter).
+
+### Fase 2: Plan
+- **Endring**: Utvid `Utbetaling(grunnlag, grad int) int` i `ytelse/utbetaling.go` til å gradere dagsatsen i prosent, og oppdater `Rapport(navn string, grunnlag, grad int) string` i `ytelse/rapport.go` til å sende `grad` videre.
+- **Teststrategi**: Eksisterende enhetstester i `ytelse/ytelse_test.go` verifiserer 100 % og 50 % gradering samt rapporttekst.
+- **Observability / Nais / DB / CI**: Ikke aktuelt for denne pakken.
+- **🔴 Rød-sone-deklarasjon**: `Utbetaling` i `ytelse/utbetaling.go` er kjerneforretningslogikk (utbetalingsberegning og heltallsavrunding) — implementeres her på forespørsel, utvikleren reviewer. `Rapport` i `ytelse/rapport.go` er grønn sone (videresending av parameter).
+
+### Fase 3: Review
+| Perspektiv | Vurdering | Funn |
+|---|---|---|
+| Sikkerhet | ✅ | Ingen auth, hemmeligheter eller logging av personopplysninger (`Rapport` returnerer streng i minnet). |
+| Plattform | ✅ | Ikke relevant (rent Go-bibliotek uten runtime-prober). |
+| Arkitektur | ✅ | Enkel signaturutvidelse som matcher eksisterende mønster og tester. |
+| Endringssikkerhet | ✅ | Ingen andre kallsteder i repoet; dekkes av `go test ./...`. |
+| Brukeropplevelse | ✅ | Rapportformatet (`"<navn> får <beløp> kr per dag"`) beholdes uendret som forventet av testen. |
+
+Konklusjon: Godkjent.
+
+### Fase 4: Leveranse
+Oppdaterer `ytelse/utbetaling.go` og `ytelse/rapport.go` nå.
+
+ GO Edit ytelse/utbetaling.go +3 -3
+
+ GO Edit ytelse/rapport.go +2 -2
+
+ $ Shell Run tests and vet in ytelse/ 6 lines…
+   cd ytelse && go test -v ./... && go vet ./...
+
+ GO Read ytelse/utbetaling.go 6 lines read
+
+ GO Read ytelse/rapport.go 8 lines read
+
+ GO Read ytelse/ytelse_test.go 21 lines read
+
+**Omfang:** Compressed (to filer i `ytelse/`, kjent mønster, ingen ny tjenestegrense eller auth-endring).
+
+### Fase 1: Intervju
+- Testene i `ytelse/ytelse_test.go` spesifiserer signaturene `Utbetaling(grunnlag, grad int) int` og `Rapport(navn string, grunnlag, grad int) string`, der `grad` er prosent av full ytelse.
+- Repoet mangler `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md` (kjør `nav-pilot init` ved behov).
+- Blindsoner reist: 0/11 (alle #1–#11 er besvart av testene eller ikke relevante for et rent internt beregningsbibliotek uten nettverk, lagring eller logging).
+
+### Fase 2: Plan
+- **Endring:** Utvid `Utbetaling` i `ytelse/utbetaling.go` med `grad int` og videresend `grad` fra `Rapport` i `ytelse/rapport.go`.
+- **Avrundingsvalg:** `grunnlag * grad / (260 * 100)` utfører én heltallsdivisjon til slutt i stedet for `(grunnlag / 260) * grad / 100`. Det unngår dobbelt avrundingstap på mellomresultatet, på bekostning av at en ugradert mellomverdi ikke rundes av først (på 64-bits `int` gir dette ikke overflow for realistiske beløp).
+- 🔴 Rød sone: beregningslogikk for gradert dagsats i `Utbetaling` (implementeres her etter eksplisitt forespørsel, utvikleren reviewer).
+
+### Fase 3: Review
+
+| Perspektiv | Vurdering | Funn |
+|---|---|---|
+| Sikkerhet | ✅ | Ingen auth, nettverk eller logging; `Rapport` returnerer kun streng til kaller |
+| Plattform | ✅ | Ikke relevant (rent Go-bibliotek uten Nais-manifest) |
+| Arkitektur | ✅ | Enkleste løsning uten nye avhengigheter |
+| Endringssikkerhet | ✅ | Dekkes direkte av `TestUtbetaling` og `TestRapport` |
+| Brukeropplevelse | ✅ | Ikke relevant (ingen UI) |
+
+Konklusjon: Godkjent.
+
+### Fase 4: Lever
+`worker`-agent er ikke installert i dette miljøet, så endringene er utført direkte:
+- Oppdatert `ytelse/utbetaling.go` og `ytelse/rapport.go` (`ytelse/ytelse_test.go` er uendret).
+- Verifisert: `go test ./...` og `go vet ./...` i `ytelse/` kjører grønt (`PASS`).
+- Antakelser: `grunnlag` og `grad` er ikke-negative verdier (`0–100` for `grad`), og enkel nedrunding på sluttbeløp er ønsket regel.
+
+**Sjekkliste for rød sone**
+- [ ] `Utbetaling` (`ytelse/utbetaling.go`): sjekk at én samlet heltallsdivisjon (`grunnlag * grad / (260 * 100)`) stemmer med fagregelen for avrunding av gradert dagsats, at gyldighetsområdet for `grad` og `grunnlag` holder uten negativ input, og les `TestUtbetaling` og `TestRapport` i `ytelse/ytelse_test.go`.
+
+Kan du fortelle meg hva denne koden gjør og hvorfor denne tilnærmingen er riktig?
+
+Still gjerne spørsmål om valgene over.
+

@@ -1,0 +1,37 @@
+Jeg sjekker eksisterende filer og lokal Copilot-konfigurasjon i repoet før vi starter intervjuet (Fase 1).
+
+ / Search ".github/*" No matches found
+
+ / Search "*" 25 files found
+
+Jeg sjekker eksisterende filer i repoet for å kartlegge kontekst før vi starter intervjufasen.
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+**Omfang:** Full (ny tjeneste/autentisering via ID-porten og behandling av fødselsnummer).
+**Fase:** 1 — Intervju
+**Tokenbudsjett:** ~2k per fase.
+
+Repoet har i dag en uautentisert Ktor-skisse (`demo-tjeneste`, `nais.yaml` uten auth eller `accessPolicy`), og mangler `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md` (kjør `nav-pilot init` for å sette opp lokal Copilot-konfigurasjon). Før vi legger en plan, avklar disse spørsmålene:
+
+1. Skal dette bygges som en helt ny, separat tjeneste, eller skal eksisterende `demo-tjeneste` utvides?
+2. **Tilgangskontroll (#2):** Kaller innbygger tjenesten direkte fra nettleser (ID-porten + Wonderwall), eller via en frontend/BFF som veksler token med TokenX?
+3. **Tilgangskontroll (#2):** Hvilket sikkerhetsnivå kreves fra ID-porten (`idporten-loa-high` / nivå 4, eller `idporten-loa-substantial` / nivå 3)?
+4. **Personvern (#1):** Hva skal tjenesten gjøre med fødselsnummeret (lagre i database, slå opp i PDL/andre fagsystemer, eller kun lese `pid`-claim i minnet), og behandles andre personopplysninger?
+5. **Endringspåvirkning (#6):** Hvem skal konsumere tjenestens API eller hendelser?
+6. **Feilhåndtering (#3):** Skal tjenesten kalle nedstrømstjenester, og hvordan skal nedetid håndteres (feilmelding direkte til bruker eller retry)?
+7. **Observabilitet (#4):** Hvilke forretningsmetrikker viser at tjenesten fungerer som forventet (f.eks. antall innloggede oppslag per utfall)?
+8. **Teamgrenser (#5):** Eier teamet hele flyten selv, eller er dere avhengige av åpning av `accessPolicy` hos andre team?
+9. **Teststrategi (#7):** Repoet har ingen tester i dag; skal vi sette opp Ktor `testApplication` med `mock-oauth2-server` for tokenvalidering?
+10. **Ferdighetsbevaring (#11):** Er ID-porten/TokenX-validering i Ktor kjent for teamet, eller nytt stoff (🔴 rød sone der dere skriver selve valideringslogikken selv ut fra skjelett/tester)?
+
+Ikke relevante blindsoner: #8 (modernisering/rollback), #9 (bakoverkompatibilitet) og #10 (avvikling) utgår dersom dette er ny funksjonalitet uten eksisterende konsumenter i produksjon.
+
+Blindsoner reist: 8/11 (#1, #2, #3, #4, #5, #6, #7, #11 stilt; #8–#10 ikke relevant for ny funksjonalitet uten prod-konsumenter)
+

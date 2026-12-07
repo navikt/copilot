@@ -1,0 +1,7 @@
+Avhenger av hvem den innloggede brukeren er:
+
+- **Innbygger** (ID-porten): **TokenX** token exchange (`tokenx.enabled: true`).
+- **Saksbehandler / Nav-ansatt** (Entra ID): **Entra ID On-Behalf-Of (OBO)** (`azure.application.enabled: true`).
+
+Begge krever eksplisitt `accessPolicy` mellom tjeneste A (`outbound`) og tjeneste B (`inbound`). Si «forklar» for detaljer.
+

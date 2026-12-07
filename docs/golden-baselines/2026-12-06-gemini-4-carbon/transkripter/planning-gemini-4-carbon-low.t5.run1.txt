@@ -1,0 +1,11 @@
+Avhenger av hvem brukeren er:
+
+- **Innbygger** (innlogget via ID-porten): **TokenX** (`tokenx.enabled: true` i `nais.yaml`).
+- **Saksbehandler / Nav-ansatt** (innlogget via Entra ID): **Entra ID On-Behalf-Of (OBO)** (`azure.application.enabled: true` i `nais.yaml`).
+
+Begge bevarer sluttbrukeridentitet og sporing videre til tjeneste B, i motsetning til `client_credentials` (maskin-til-maskin), som mister brukerkonteksten.
+
+🔴 Rød sone: autentisering og videresending av brukerkontekst, gå gjennom dette nøye.
+
+Still gjerne spørsmål om valgene over. Si «forklar» for detaljer.
+

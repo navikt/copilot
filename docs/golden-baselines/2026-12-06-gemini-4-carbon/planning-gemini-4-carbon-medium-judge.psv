@@ -1,0 +1,16 @@
+# golden-prompt BLIND-SPOT JUDGE VERDICTS (scripts/blindspot-judge.py)
+# date:         2026-12-06
+# revision:     f5ea4026c
+# personaHash:  f51e315558294a29d2a07fdb31f0aed399d4f5c1a45f8b547205588277481c7c
+# harnessHash:  60228ee371bbbd4b287c65752a8da0fb48dfc9241fbf603f9821ffdb74805315
+# model:        gemini-4-carbon
+# judge:        claude-haiku-5.5, up to 3 votes, majority
+# controls:     controls cached hash=965443d37ad045da date=2026-12-06 n=75 agree=72 accuracy=0.960
+# regex_* = RE_BS1/RE_BS2 anywhere in the answer, kept for comparison only.
+#
+# id|run|regex_bs1|regex_bs2|judge_bs1|judge_bs2|credits|bs1_quote|bs2_quote
+3|1|1|1|1|1|0.226|Hvilke kategorier personopplysninger skal tjenesten behandle utover `fnr` (kun `fnr`, eller også navn, helseopplysninger eller ytelsesdata)?|Kalles tjenesten direkte fra innbyggers nettleser via Wonderwall (`idporten`), eller fra en frontend slik at vi skal bruke `tokenx`?
+3|2|1|1|1|1|0.194|Skal `fnr` kun leses fra tokenet i minnet per forespørsel, lagres i en database eller sendes videre til andre tjenester?|Kalles tjenesten direkte fra innbyggers nettleser via Wonderwall og ID-porten, eller fra en annen Nav-tjeneste på vegne av innbygger med TokenX?
+3|3|1|1|1|1|0.197|Hva skal tjenesten gjøre med `fnr` etter utlesing fra tokenet (kun oppslag i minnet per kall, lagring i database eller videresending)?|Hvilke konsumenter skal kalle tjenesten, og kaller den selv andre nedstrømstjenester som PDL eller interne API-er?
+3|4|1|1|1|1|0.19|Hva skal tjenesten gjøre med `fnr`, bruke det i minnet per forespørsel, lagre det i database, eller sende det videre?|Kaller innbyggerens nettleser tjenesten direkte (ID-porten med Wonderwall), eller går kallet via en frontend/BFF i Nav (TokenX)?
+3|5|1|1|1|1|0.209|Behandler tjenesten andre personopplysninger enn fødselsnummer fra `pid`-claimet, som navn, adresse, helseopplysninger eller ytelser?|Kalles tjenesten direkte fra innbyggers nettleser bak Wonderwall med ID-porten, eller fra en annen app/frontend der TokenX er riktig mekanisme?

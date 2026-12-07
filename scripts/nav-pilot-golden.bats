@@ -1914,7 +1914,7 @@ run_opencode_t4() {
   mkdir -p "$SHIM/s"
   printf '# suite: planning\n# date: 2026-01-01\n# model: gpt-6-luna\n# effort: low\n# repeats: 1\n' >"$SHIM/s/r.txt"
   cp "$SHIM/b-usage.psv" "$SHIM/s/r-usage.psv"
-  echo 't4|1|0|pass|9|1000|true|' >"$SHIM/s/r-attempts.psv"
+  echo "$(cut -d'|' -f1 <<<"$rows" | head -1)|1|0|pass|9|1000|true|" >"$SHIM/s/r-attempts.psv"
   credits="$(python3 -c '
 import importlib.util, json, sys
 from pathlib import Path

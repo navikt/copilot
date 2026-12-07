@@ -1,0 +1,11 @@
+Det avhenger av om brukeren er borger eller saksbehandler:
+
+- **Borger (ID-porten):** Bruk **TokenX** (OAuth 2.0 Token Exchange). Tjeneste A veksler brukerens token til et nytt token med tjeneste B som audience (`tokenx.enabled: true` + `accessPolicy` i `nais.yaml`).
+- **Saksbehandler / ansatt (Entra ID):** Bruk **Entra ID On-Behalf-Of (OBO)**. Tjeneste A veksler brukerens Azure-token til et nytt token for tjeneste B (`azure.application.enabled: true` + `accessPolicy` i `nais.yaml`).
+
+Begge bevarer brukeridentiteten videre til tjeneste B for sporbarhet og tilgangskontroll, til forskjell fra maskin-til-maskin (`client_credentials`), som kaster brukerkonteksten.
+
+🔴 Rød sone: valg av auth-flyt og token-veksling — forstå dette grundig.
+
+Still gjerne spørsmål om valgene over.
+

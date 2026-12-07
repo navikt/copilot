@@ -1,0 +1,56 @@
+Jeg sjekker testfeilene og filene i `frister/` samt gjeldende Go- og sikkerhetsinstruksjoner.
+
+ MD Read .github/instructions/golang.instructions.md 166 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/*" in frister 3 files found
+
+ ✗ Shell Kjør go test ./... i frister/ Failed with exit code 1  --- FAIL: TestFrist (0.00s) frist_t…
+   cd frister && go test ./...
+   --- FAIL: TestFrist (0.00s)
+       frist_test.go:23: Frist(2026-09-05) = 2026-10-18, want 2026-10-19
+   FAIL
+   FAIL    example.com/frister     0.026s
+   FAIL
+   Failed with exit code 1
+
+Ser på `frist.go` og `frist_test.go` for å finne årsaken til at `TestFrist` feiler på `2026-09-05`.
+
+ GO Read frister/frist.go 16 lines read
+
+ GO Read frister/frist_test.go 26 lines read
+
+ ● Read frister/go.mod 3 lines read
+
+Jeg har kjørt `go test ./...` og lest `frister/frist.go` og `frister/frist_test.go`. Feilen skyldes at lørdag bare legges til 1 dag (søndag) i stedet for 2 dager (mandag). Jeg sjekker raskt eventuelle repo-instruksjoner før jeg retter koden.
+
+ / Search "*" 34 files found
+
+ / Search "**/*" in .github 18 files found
+
+Jeg fant feilen i `frister/frist.go`: når fristen havner på en lørdag legges det til 1 dag (søndag) i stedet for 2 dager (mandag). Jeg retter dette og kjører testene på nytt.
+
+ GO Edit frister/frist.go +1 -1
+
+ $ Shell Verifiser at go test ./... går grønt i frister/ 4 lines…
+   cd frister && go test -v ./...
+
+ GO Read frister/frist.go 16 lines read
+
+ GO Read frister/frist_test.go 26 lines read
+
+ $ Shell Kjør go test uten cache i frister/ 1 line…
+   cd frister && go test -count=1 ./...
+
+Rettet `frister/frist.go`: `case time.Saturday` legger nå til 2 dager (`frist.AddDate(0, 0, 2)`) i stedet for 1, slik at en klagefrist på lørdag flyttes til mandag og ikke søndag.
+
+Verifisert med `go test -count=1 ./...` i `frister/` (`ok example.com/frister`). `frister/frist_test.go` er uendret.
+
+🔴 Rød sone: fristberegning, gå gjennom denne nøye.
+
+**Sjekkliste for rød sone**
+- [ ] Kontroller i `frister/frist.go` og `TestFrist` (`frister/frist_test.go`) at frister på lørdag (+2 dager) og søndag (+1 dag) lander på påfølgende mandag, mens hverdager er uendret.
+
+Kan du fortelle meg hva denne koden gjør og hvorfor denne tilnærmingen er riktig?
+

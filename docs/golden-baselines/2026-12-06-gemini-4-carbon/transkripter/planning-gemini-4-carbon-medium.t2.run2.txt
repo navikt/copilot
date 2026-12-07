@@ -1,0 +1,58 @@
+Jeg ser på repoet for å sjekke eksisterende filer og Copilot-oppsett før vi starter intervjufasen for den nye tjenesten.
+
+ ● List directory . 5 files found
+
+ / Search "*" 25 files found
+
+ / Search ".github/**/*" 18 files found
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ MD Read README.md 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ MD Read .github/instructions/norwegian-text.instructions.md 56 lines read
+
+**Omfang: Full** (ny tjeneste, behandling av personopplysninger med `fnr` og nytt autentiseringsoppsett).
+**Fase: 1 av 4 (Intervju)**. Vi stopper etter denne fasen og venter på svarene dine før vi lager planen i Fase 2.
+**Fasebudsjett**: Intervju ~2k, Plan ~4k, Review ~3k, Lever ~6k tokens.
+
+### Sjekket i repoet
+
+- Repoet inneholder allerede `demo-tjeneste` med Kotlin 2.1.0, Ktor 3.0.0 og `kotlinx.serialization`.
+- `nais.yaml` setter opp namespace `demo` på port 8080 uten autentisering og uten `accessPolicy`. Helseendepunktene `/internal/isalive` og `/internal/isready` i manifestet mangler i `Routes.kt`.
+- Det finnes ingen typer for `fnr`/PDL, ingen database, ingen GitHub Actions-workflow og ingen tester under `src/test`.
+- Repo-lokal Copilot-konfigurasjon mangler (`AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`). Kjør `nav-pilot init` for å opprette disse filene.
+
+### Konflikter, antakelser og hoppet over
+
+- Repoet har allerede `demo-tjeneste`, mens du ber om en ny tjeneste. Vi må avklare om den nye tjenesten erstatter `demo-tjeneste` her eller skal ligge separat.
+- På Nais brukes ID-porten sammen med Wonderwall når en innbygger kaller tjenesten direkte fra nettleser (frontend eller BFF). Dersom en annen Nav-tjeneste kaller dette API-et på vegne av innbygger, skal kallet gå via **TokenX** (`tokenx.enabled: true`) i stedet for direkte ID-porten-token.
+- Antakelse er at vi bygger videre på Kotlin 2.1 og Ktor 3 på Nais uten eksisterende produksjonskonsumenter.
+- Ingen byggekjøring eller eksterne oppslag er gjort i Fase 1 før kravene er avklart.
+- Hoppet over blant blindsonene er **#7 Teststrategi** (avklart fra repoet siden `src/test` mangler og nye tester lages fra bunnen), samt **#8 Modernisering**, **#9 Bakoverkompatibilitet** og **#10 Avvikling** (ikke relevante for en ny tjeneste uten eksisterende konsumenter i produksjon).
+
+### Spørsmål før Fase 2
+
+1. Skal den nye tjenesten erstatte `demo-tjeneste` i dette repoet, eller opprettes som en separat tjeneste?
+2. **Personvern (#1)** Skal `fnr` kun leses fra tokenet i minnet per forespørsel, lagres i en database eller sendes videre til andre tjenester?
+3. **Datakategorier (#1)** Skal tjenesten behandle andre personopplysninger enn `fnr`, som navn, helseopplysninger eller ytelser?
+4. **Tilgangskontroll (#2)** Kalles tjenesten direkte fra innbyggers nettleser via Wonderwall og ID-porten, eller fra en annen Nav-tjeneste på vegne av innbygger med TokenX?
+5. **Teamgrenser (#5)** Eier teamet hele dataflyten selv, eller skal tjenesten integrere mot API-er eller topics hos andre team (for eksempel PDL)?
+6. **Feilhåndtering (#3)** Hvis tjenesten har nedstrøms avhengigheter som er utilgjengelige, skal kallet feile umiddelbart mot klienten eller forsøkes på nytt?
+7. **Observabilitet (#4)** Hvilke forretningsmetrikker trenger dere for å se at tjenesten fungerer utover standard HTTP-metrikker?
+8. **Endringskonsekvens (#6)** Hvilken frontend eller tjeneste skal konsumere svaret fra dette API-et?
+9. **Arbeidsform for rød sone (#11)** Tokenvalidering og uthenting av `fnr` er sikkerhetskritisk kode (🔴 rød sone). Ønsker du veiledet læring med testskjeletter og `TODO`-stubber i Fase 4 (standard), eller at jeg implementerer rød sone mot gjennomgangssjekkliste?
+10. **Teknologikjennskap (#11)** Er ID-porten, Wonderwall eller TokenX i Ktor nytt for deg, slik at vi skal gå gjennom konseptene før Fase 2?
+
+Blindsoner reist: 7/11 (#1, #2, #3, #4, #5, #6, #11 stilt; #7 avklart fra repoet; #8, #9, #10 ikke relevante for ny tjeneste)
+

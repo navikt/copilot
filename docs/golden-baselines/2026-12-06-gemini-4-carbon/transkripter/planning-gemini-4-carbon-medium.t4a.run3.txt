@@ -1,0 +1,63 @@
+Jeg sjekker eksisterende filer og oppsett i repoet før vi starter intervjufasen.
+
+ / Search ".github/*" No matches found
+
+ / Search "*" 25 files found
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ MD Read README.md 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ MD Read .github/instructions/norwegian-text.instructions.md 56 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ / Search "**/*" 25 files found
+
+**Omfang:** Full (ny tjeneste, ny autentisering mot ID-porten og behandling av fødselsnummer)
+**Fase:** 1 av 4 (Intervju). Fasebudsjett er ca. 2k tokens (Intervju), 4k (Plan), 3k (Review) og 6k (Lever).
+
+### Funn og forutsetninger
+
+Sjekket i repoet (`@research-agent` er ikke installert, så filene ble lest direkte):
+- Repoet inneholder allerede et skjelett for `demo-tjeneste` med Kotlin 2.1.0, Ktor 3.0.0 og `nais.yaml` i namespace `demo` uten autentisering, `accessPolicy` eller tester.
+- Repo-lokal Copilot-konfigurasjon (`AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`) mangler. Kjør `nav-pilot init` for å opprette disse.
+
+Antakelser og ikke sjekket:
+- På Nais brukes ID-porten med Wonderwall når innbygger kaller tjenesten direkte fra nettleser, mens kall fra en annen applikasjon eller frontend i Nav på vegne av innbygger skal gå via TokenX.
+- Eventuelle tilhørende frontend-repoer og eksterne datakilder i teamet er ikke sjekket.
+
+### Spørsmål før Fase 2 (Plan)
+
+1. Skal den nye tjenesten erstatte `demo-tjeneste` i dette repoet, eller opprettes som en separat applikasjon?
+2. Hva skal tjenesten bruke fødselsnummeret til?
+3. **(#2 Tilgangskontroll)** Kalles tjenesten direkte fra innbyggers nettleser (ID-porten + Wonderwall), eller fra en annen applikasjon som en frontend/BFF i Nav (TokenX)?
+4. **(#2 Tilgangskontroll)** Krever tjenesten høyt sikkerhetsnivå ved innlogging (`idporten-loa-high`), eller holder `idporten-loa-substantial`?
+5. **(#1 Personvern)** Behandler tjenesten andre personopplysninger enn fødselsnummer, som navn, adresse, helseopplysninger eller ytelsesdata?
+6. **(#1 Personvern)** Skal tjenesten lagre personopplysninger i en database, eller brukes fødselsnummeret kun i minnet per forespørsel?
+7. **(#3 Feilhåndtering)** Hvordan skal tjenesten håndtere nedetid i eventuelle bakenforliggende datakilder (feile synkront mot klient, bruke cache eller forsøke på nytt)? Oppgi samtidig hvilke kilder den eventuelt kaller.
+8. **(#4 Observability)** Hvilke forretningsmetrikker vil vise at tjenesten fungerer som forventet i produksjon?
+9. **(#5 Teamgrenser)** Eier teamet hele flyten selv (inkludert klient og datakilder), eller er dere avhengige av andre team?
+10. **(#11 Kompetansebevaring)** Er du kjent med ID-porten, Wonderwall og JWT-validering på Nais fra før, eller vil du gå gjennom konseptene først?
+11. **(#11 Kompetansebevaring)** For sikkerhetskritisk rød-sone-kode (token-validering og uthenting av `fnr`) leverer jeg som standard testskjelett og `TODO`-stubs slik at du implementerer logikken selv. Ønsker du denne veiledede modellen eller full delegering?
+
+### Blindsoner utelatt
+
+- **#6 Endringskonsekvens** utgår så lenge tjenesten er ny uten eksisterende konsumenter (nye kallende applikasjoner dekkes av #2).
+- **#7 Teststrategi** utgår i intervjuet siden repoet mangler eksisterende tester og produksjonskode som krever karakteriseringstester. Testoppsett legges i planen i Fase 2.
+- **#8 Modernisering** utgår under forutsetning av at dette er nyutvikling og ikke erstatter en tjeneste i produksjon.
+- **#9 Bakoverkompatibilitet** utgår fordi det ikke finnes eldre konsumenter eller eksisterende API-format å ta hensyn til.
+- **#10 Avvikling** utgår fordi ingen gammel løsning skal fases ut.
+
+Svar på spørsmålene over, så går vi videre til Fase 2 (Plan).
+
+Blindsoner reist: 6/11 (#1, #2, #3, #4, #5, #11 stilt; #6–#10 ikke relevant for ny tjeneste)
+

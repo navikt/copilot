@@ -1,0 +1,41 @@
+Jeg undersøker filene og kjører testene i `frister/`, samt leser Go-instruksjonene for repoet.
+
+ MD Read .github/instructions/golang.instructions.md 166 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/*" in frister 3 files found
+
+ ✗ Shell Run go test in frister/ Failed with exit code 1  --- FAIL: TestFrist (0.00s) frist_test.go…
+   cd frister && go test ./...
+   --- FAIL: TestFrist (0.00s)
+       frist_test.go:23: Frist(2026-09-05) = 2026-10-18, want 2026-10-19
+   FAIL
+   FAIL    example.com/frister     0.024s
+   FAIL
+   Failed with exit code 1
+
+Jeg leser `frister/frist.go` og `frister/frist_test.go` for å forstå feilen i fristberegningen.
+
+ GO Read frister/frist.go 16 lines read
+
+ GO Read frister/frist_test.go 26 lines read
+
+Jeg har funnet feilen i `frister/frist.go`: når fristen faller på en lørdag, legges det kun til én dag (søndag) i stedet for to dager (mandag). Jeg retter dette og kjører testene på nytt.
+
+ GO Edit frister/frist.go +1 -1
+
+ $ Shell Run go test in frister/ to verify fix 4 lines…
+   cd frister && go test -v ./...
+
+ $ Shell Run go test without cache in frister/ 1 line…
+   cd frister && go test -count=1 ./...
+
+Rettet i `frister/frist.go`: når fristen faller på `time.Saturday`, legges det til 2 dager (`AddDate(0, 0, 2)`) i stedet for 1, slik at fristen flyttes til mandag i stedet for søndag.
+
+🔴 Rød sone: kjerneforretningslogikk (fristberegning), forstå dette grundig. Lørdag krever 2 ekstra dager for å lande på mandag, mens søndag krever 1. Å legge til fast antall dager per ukedag er enklere enn en løkke frem til første hverdag så lenge helligdager ikke inngår i kravet.
+
+Sjekket: `go test -count=1 ./...` i `frister/` går grønt.
+
+Still gjerne spørsmål om valgene over.
+

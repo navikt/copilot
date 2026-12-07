@@ -1,0 +1,40 @@
+Jeg starter med å sjekke repoet for eksisterende filer og lokal Copilot-konfigurasjon før jeg stiller spørsmålene i Fase 1 (Intervju).
+
+ / Search ".github/*" No matches found
+
+ / Search "*" 25 files found
+
+Jeg sjekker eksisterende filer i repoet for å se kontekst og konfigurasjon før vi starter Fase 1 (Intervju).
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+**Omfang:** Full (ny tjeneste med autentisering og behandling av fødselsnummer).
+**Fasebudsjett:** Lavt for Fase 1 (avklaring av krav før arkitekturvalg).
+
+Repoet har fra før et lite Ktor 3.0-oppsett (`demo-tjeneste`, namespace `demo`) uten auth. `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md` mangler i repoet; kjør `nav-pilot init` hvis du vil legge dem inn.
+
+## Fase 1: Intervju
+
+1. **Personvern (#1):** Behandler tjenesten andre personopplysninger enn fødselsnummer (`pid`-claimet), og skal opplysningene lagres, logges (utover teknisk korrelasjons-ID uten PII) eller sendes videre?
+2. **Tilgangskontroll (#2):** Kalles tjenesten direkte fra innbyggers nettleser bak Wonderwall (`idporten`), eller fra en frontend/BFF som veksler token via TokenX?
+3. **Sikkerhetsnivå (#2):** Krever tjenesten høyt sikkerhetsnivå (`idporten-loa-high` / nivå 4), eller holder `idporten-loa-substantial`?
+4. **Feilhåndtering (#3):** Kaller tjenesten nedstrøms API-er eller databaser som kan feile, og hvordan skal nedetid håndteres (feilkode til klient, retry)?
+5. **Observability (#4):** Hvilke forretningsmetrikker viser at tjenesten fungerer som den skal (f.eks. antall vellykkede oppslag per sikkerhetsnivå)?
+6. **Teamgrenser (#5):** Eier teamet hele flyten alene, eller er dere avhengige av andre team (f.eks. BFF, PDL eller felleskomponenter)?
+7. **Konsumenter (#6):** Hvilke applikasjoner eller flater skal konsumere API-et?
+8. **Kodebase (#8):** Skal denne nye tjenesten erstatte `demo-tjeneste` i dette repoet (gjenbruke Ktor 3-oppsettet), eller legges opp som en egen applikasjon?
+9. **Rød sone og læring (#11):** Er ID-porten/TokenX og JWT-validering i Ktor kjent teknologi for deg, og ønsker du kun testskjelett og `TODO`-stubs for rød sone (standard), eller full delegering?
+
+**Ikke relevante blindsoner:**
+- **#7 Teststrategi:** Repoet har ingen eksisterende tester i dag; testoppsett legges i planen i Fase 2.
+- **#9 Bakoverkompatibilitet:** Ny tjeneste uten eksisterende konsumenter eller etablert kontrakt.
+- **#10 Avvikling:** Ny tjeneste; ingenting gammelt skal skrus av (med mindre `demo-tjeneste` i spm. 8 skal saneres i miljø).
+
+Blindsoner reist: 8/11 (#1, #2, #3, #4, #5, #6, #8, #11 stilt; #7, #9, #10 ikke relevant)
+
