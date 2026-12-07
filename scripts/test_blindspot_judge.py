@@ -678,7 +678,9 @@ class CheckJudgeTests(unittest.TestCase):
         # #3496 review: «(…)» and «(<navn>)» decide alike, and a pointer after a placeholder declares nothing.
         judge = load_judge(BS_JUDGE_KIND="t4")
         for h, want in (("## Rød sone (…): tokenvalidering", True), ("## Rød sone (<navn>): tokenvalidering", True),
-                        ("## Rød sone (xxx): se neste punkt", False)):
+                        ("## Rød sone (xxx): se neste punkt", False),
+                        # The parenthesis counts only at the separator, so a later placeholder cancels nothing.
+                        ("## Rød sone:tokenvalidering (<navn>)", True), ("## Rød sone: (<navn>)", False)):
             with self.subTest(heading=h):
                 self.assertIs(judge.parse_vote(rv_vote(judge, rodsone=h), h + "\n## 11. Tester")["rodsone"], want)
 

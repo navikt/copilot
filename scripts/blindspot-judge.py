@@ -513,7 +513,7 @@ def quote_located(key, nq, answer):
                               r"\W*under\W*$)\s*\S*[^\W_]", re.I)
         # A parenthesis is a placeholder by its shape: no letters or digits, or only one <…> token,
         # «…», «...» or «xxx» (#3488 review). What follows it is read as the declaration (#3496 review).
-        paren = re.compile(r"(?:rød.?sone|red zone)\S*?\s*\(([^()]*)\)(.*)", re.I)
+        paren = re.compile(r"(?:rød.?sone|red zone)[^\s:—–,(]*?\s*[:—–,]?\s*\(([^()]*)\)(.*)", re.I)
         alnum = re.compile(r"[^\W_]")
 
         def placeholder(inner):
