@@ -4,7 +4,7 @@
 // are undefined when read off a client reference in a server component.
 import NextLink from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   Alert,
   BodyLong,
@@ -588,7 +588,7 @@ export function useFleetPost(action: string, stay = false, refreshOnError = fals
 // shortcut: the detail is fleet-control's English message; #2864 tracks translating it.
 export const ActionError = ({ error }: { error?: FleetError }) =>
   error ? (
-    <Alert variant="error" size="small">
+    <Alert variant="error" size="small" role="alert">
       <VStack gap="space-8">
         <BodyShort>{error.message}</BodyShort>
         {error.detail && (
@@ -599,6 +599,8 @@ export const ActionError = ({ error }: { error?: FleetError }) =>
       </VStack>
     </Alert>
   ) : null;
+
+export type FieldErrors = Record<string, string | undefined>;
 
 /**
  * A form whose submit button asks first in a Modal. The Modal's button submits the form,
@@ -614,12 +616,15 @@ export function ConfirmForm({
   busy,
   children,
   fields,
+  validate,
 }: {
   /** The button in the Modal, when the opening one ends in «…». */
   confirmModal?: string;
   variant?: "danger" | "secondary";
   /** Inputs asked for in the Modal, such as the reason. They belong to the form through form={id}. */
-  fields?: (formId: string) => ReactNode;
+  fields?: (formId: string, errors: FieldErrors) => ReactNode;
+  /** Our own Norwegian messages by field name, shown through the field's `error`, in place of the browser's. */
+  validate?: (data: FormData) => FieldErrors;
   onSubmit: (e: FormEvent<HTMLFormElement>) => void;
   heading: string;
   question: ReactNode;
@@ -629,7 +634,12 @@ export function ConfirmForm({
 }) {
   const form = useRef<HTMLFormElement>(null);
   const [open, setOpen] = useState(false);
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const modal = useRef<HTMLDialogElement>(null);
   const id = useId();
+  useEffect(() => {
+    if (open) modal.current?.querySelector<HTMLElement>("input:not([type=hidden]), textarea")?.focus();
+  }, [open]);
   return (
     <form ref={form} id={id} onSubmit={onSubmit}>
       <VStack gap="space-8" align="start">
@@ -645,15 +655,19 @@ export function ConfirmForm({
         </Button>
       </VStack>
       <Modal
+        ref={modal}
         open={open}
-        onClose={() => setOpen(false)}
+        onClose={() => {
+          setOpen(false);
+          setErrors({});
+        }}
         header={{ heading }}
         width={typeof question === "string" ? "small" : "medium"}
       >
         <Modal.Body>
           <VStack gap="space-16">
             {typeof question === "string" ? <BodyLong>{question}</BodyLong> : question}
-            {fields?.(id)}
+            {fields?.(id, errors)}
           </VStack>
         </Modal.Body>
         <Modal.Footer>
@@ -661,7 +675,9 @@ export function ConfirmForm({
             type="button"
             variant={variant === "danger" ? "danger" : "primary"}
             onClick={() => {
-              if (!form.current?.reportValidity()) return;
+              const found = validate?.(new FormData(form.current!)) ?? {};
+              setErrors(found);
+              if (Object.keys(found).length || !form.current?.reportValidity()) return;
               form.current.requestSubmit();
               setOpen(false);
             }}
