@@ -168,11 +168,14 @@ curl -fsS -w '%{http_code}\n' -X PUT http://localhost:8080/admin/v1/jobs/copilot
   -d '{"scope":"global","on":false}'
 ```
 
-Acknowledge the signals once you have handled them, so the alert clears. Use the database (`nais postgres proxy`), and name yourself:
+Before you resume after a pause, confirm the stop: after 2 × lease TTL, no lease is active (`GET /internal/v1/runtime/leases` or SQL), **and** the runtime pods are stopped or Substrate has no actors in `RUNNING`. An empty lease table alone does not prove a runtime stopped. If either check fails, stop the runtime app (`kubectl scale --replicas=0`).
+
+Acknowledge the signals once you have handled them, so the alert clears. Use the database (`nais postgres proxy`). List the open rows, then acknowledge only the refs you reviewed, so evidence that arrived later stays open:
 
 ```sql
+SELECT criterion, ref, team, seen_at FROM nodstopp_signals WHERE acked_at IS NULL ORDER BY seen_at;
 UPDATE nodstopp_signals SET acked_at = now(), acked_by = '<your NAV ident>'
-WHERE acked_at IS NULL AND criterion = 'security_incident' AND team = 'team-x';
+WHERE acked_at IS NULL AND criterion = 'security_incident' AND ref IN ('<ref>', '<ref>');
 ```
 
 Both answer 204; `-f` makes curl fail on 403 or 503. 204 confirms the switch is in the requested state. A request that changes it writes a `kill_switch` row to `audit_events`; turning off a switch that is already off writes none. To stop one team only, use `{"scope":"team:<name>",...}`.
@@ -283,7 +286,7 @@ Severity warning. No successful snapshot build of one kind for 10 minutes (`flee
 
 ### FleetNodstoppSignal
 
-Severity critical. A nødstopp criterion is met (`fleet_nodstopp_signal > 0`); the `criterion` and `team` labels say which. The alert stays until the rows in `nodstopp_signals` are acknowledged (see [Pause and resume](#pause-and-resume-runbook)). `security_incident`: a runtime acted on a team it does not serve, so treat it as an incident and pause first (see [Pause and resume](#pause-and-resume-runbook)), then read the runtime's rows in `audit_events`. `lease_not_expiring`: the sweep has stalled and does not end expired leases; check `fleet_control_db_errors_total` and the logs for the sweep, and pause if jobs keep running without a lease. `team="unknown"` means a team name outside `FLEET_RUNTIME_CLIENT_IDS`: check the team mapping; the `criterion` label decides the response.
+Severity critical. A nødstopp criterion is met (`fleet_nodstopp_signal > 0`); the `criterion` and `team` labels say which. The alert stays until the rows in `nodstopp_signals` are acknowledged (see [Pause and resume](#pause-and-resume-runbook)). `security_incident`: a runtime acted on a team it does not serve. Pause first, then investigate: per team, or globally when `team="unknown"` (see [Pause and resume](#pause-and-resume-runbook)). Then read the runtime's rows in `audit_events` (`ref` is the audit row id). `lease_not_expiring`: the sweep has stalled or did not end expired leases in time (`ref` is the lease id). Stop the runtime app directly (`kubectl scale --replicas=0`), then check `fleet_control_db_errors_total` and the logs for the sweep. Confirm the stop as the runbook describes before you resume.
 
 ### FleetNodstoppReadErrors
 
@@ -291,7 +294,7 @@ Severity warning. Nødstopp reads failed in 10 minutes, held for 5 minutes (`fle
 
 ### FleetNodstoppCheckStale
 
-Severity critical. A criterion has had no successful check on any replica for 3 sweeps (105 s with the default 15 s interval, including scrape slack), or no replica reports it at all. The detector is blind or not running, so a met criterion would not alert. Check that fleet-control runs with `FLEET_NODSTOPP=on`, then search the logs for `nødstopp: read failed`. Pause by hand if the pilot runs while it is blind.
+Severity critical. A criterion has had no successful check on any replica for 3 sweeps (105 s with the default 15 s interval, including scrape slack; raise the threshold with the interval), or no replica reports it at all. The detector is blind or not running, so a met criterion would not alert. Check that fleet-control runs with `FLEET_NODSTOPP=on`, then search the logs for `nødstopp: read failed`. Pause by hand if the pilot runs while it is blind.
 
 ### Legacy agent profiles (no alert)
 

@@ -69,7 +69,7 @@ func TestNodstoppNeedsRuntimes(t *testing.T) {
 	t.Setenv("FLEET_NODSTOPP", "on")
 	t.Setenv("FLEET_RUNTIME_SWEEP_INTERVAL", "")
 	t.Setenv("FLEET_RUNTIME_CLIENT_IDS", "")
-	if _, err := New(Config{Authz: testAuthz(t), Teams: apisTeams, OperatorTeam: "team-b", AdminClientID: adminID}); err == nil {
+	if _, err := New(Config{Authz: testAuthz(t), Teams: apisTeams, OperatorTeam: "team-b", AdminClientID: adminID}); err == nil || !strings.Contains(err.Error(), "FLEET_RUNTIME_CLIENT_IDS") {
 		t.Fatal("FLEET_NODSTOPP=on without runtimes accepted")
 	}
 }
@@ -126,6 +126,56 @@ func TestRealPostgresNodstoppLeaseNotExpiring(t *testing.T) {
 	if h := check(); len(h) != 1 {
 		t.Fatalf("infinite lease: %v", h)
 	}
+	// Ended late by a sweeper that had stalled: reported while after the checkpoint.
+	e.exec(`UPDATE runtime_leases SET expires_at = now() - interval '5 minutes', ended_at = now() WHERE id = $1::uuid`, l.LeaseID)
+	if h := check(); len(h) != 1 {
+		t.Fatalf("lease ended late: %v", h)
+	}
+	if h, err := crit.Check(context.Background(), time.Now().Add(time.Minute)); err != nil || len(h) != 0 {
+		t.Fatalf("lease ended before checkpoint: %v %v", h, err)
+	}
+	e.exec(`UPDATE runtime_leases SET expires_at = now() + interval '1 minute' WHERE id = $1::uuid`, l.LeaseID)
+	if h := check(); len(h) != 0 {
+		t.Fatalf("lease ended on time: %v", h)
+	}
+}
+
+// A first run that fails still stores where reading starts, so a long
+// initial outage does not move the window past the evidence.
+func TestRealPostgresNodstoppFirstCheckpointSurvivesFailure(t *testing.T) {
+	e := newJobEnv(t)
+	d := fakeDetector(e, fakeCriterion{name: "c1", err: errors.New("down")})
+	d.run(context.Background())
+	e.exec(`UPDATE nodstopp_checkpoints SET checked_at = checked_at - interval '1 hour'`)
+	var got time.Time
+	d.criteria = []Criterion{recordSince{name: "c1", since: &got}}
+	d.run(context.Background())
+	if age := time.Since(got); age < time.Hour {
+		t.Fatalf("retry read from %v ago, want the stored first start (over 1h)", age)
+	}
+}
+
+func TestRealPostgresNodstoppShutdownIsNotReadError(t *testing.T) {
+	e := newJobEnv(t)
+	d := fakeDetector(e, fakeCriterion{name: "c1", hits: []Hit{{"team-a", "r1"}}})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	before := readErrs("other") + readErrs("timeout")
+	d.run(ctx)
+	if got := readErrs("other") + readErrs("timeout") - before; got != 0 {
+		t.Fatalf("shutdown counted %v read errors", got)
+	}
+}
+
+// A row written outside the detector cannot add label values.
+func TestRealPostgresNodstoppRefreshBoundsLabels(t *testing.T) {
+	e := newJobEnv(t)
+	d := fakeDetector(e, fakeCriterion{name: "c1"})
+	e.exec(`INSERT INTO nodstopp_signals (criterion, ref, team) VALUES ('evil', 'x', 'A123456'), ('c1', 'y', 'team-a')`)
+	d.run(context.Background())
+	if signal("unknown", "unknown") != 1 || signal("c1", "team-a") != 1 || testutil.CollectAndCount(nodstoppSignal) != 2 {
+		t.Fatal("refresh published unbounded labels")
+	}
 }
 
 func TestRealPostgresNodstoppSecurityIncident(t *testing.T) {
@@ -156,10 +206,10 @@ func TestRealPostgresNodstoppSecurityIncident(t *testing.T) {
 	if h := check(hourAgo); len(h) != 0 {
 		t.Fatalf("lease_expired met: %v", h)
 	}
-	e.exec(`INSERT INTO audit_events (actor, actor_kind, action, namespace, name) VALUES ($1, 'Application', 'job_claimed', 'team-x', '1'), ('unknown-app', 'Application', 'kill_delivered', 'team-x', '1')`, runtimeID)
+	e.exec(`INSERT INTO audit_events (actor, actor_kind, action, namespace, name) VALUES ($1, 'Application', 'job_claimed', 'team-x', '1'), ('unknown-app', 'Application', 'kill_delivered', 'team-x', '1'), ($1, 'Application', 'job_succeeded', 'team-x', '1')`, runtimeID)
 	h := check(hourAgo)
-	if len(h) != 2 || h[0].Team != "team-x" || h[0].Ref == h[1].Ref {
-		t.Fatalf("rows outside allowlist: %v, want two team-x hits", h)
+	if len(h) != 3 || h[0].Team != "team-x" || h[0].Ref == h[1].Ref {
+		t.Fatalf("rows outside allowlist: %v, want three team-x hits", h)
 	}
 }
 
@@ -188,8 +238,8 @@ func TestRealPostgresNodstoppWritesOnlyItsTables(t *testing.T) {
 	if after := e.count(state); after != before {
 		t.Fatalf("detector changed pilot state: %d, want %d", after, before)
 	}
-	if n := e.count(`SELECT count(*) FROM nodstopp_checkpoints`); n != 2 {
-		t.Fatalf("%d checkpoints, want 2 (not the broken one)", n)
+	if n := e.count(`SELECT count(*) FROM nodstopp_checkpoints`); n != 3 {
+		t.Fatalf("%d checkpoints, want 3 (the broken one keeps its first start)", n)
 	}
 }
 

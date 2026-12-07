@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -101,21 +102,34 @@ func readFailed(criterion string, err error) {
 // run checks every criterion once, records new evidence and sets the gauge
 // from the unacknowledged signals. A failed read is counted and logged, and
 // the gauge keeps its last value, so an alert does not clear because reads fail.
+// Last success moves only when both the check and the gauge refresh
+// succeeded, so a blind gauge raises FleetNodstoppCheckStale. A shutdown is
+// not counted as a read error.
 func (d *detector) run(ctx context.Context) {
+	var ok []string
 	for _, c := range d.criteria {
 		cctx, cancel := context.WithTimeout(ctx, nodstoppTimeout)
 		err := d.check(cctx, c)
 		cancel()
+		if ctx.Err() != nil {
+			return
+		}
 		if err != nil {
 			readFailed(c.Name(), err)
 			continue
 		}
-		nodstoppLastSuccess.WithLabelValues(c.Name()).SetToCurrentTime()
+		ok = append(ok, c.Name())
 	}
 	cctx, cancel := context.WithTimeout(ctx, nodstoppTimeout)
 	defer cancel()
 	if err := d.refresh(cctx); err != nil {
-		readFailed("signals", err)
+		if ctx.Err() == nil {
+			readFailed("signals", err)
+		}
+		return
+	}
+	for _, c := range ok {
+		nodstoppLastSuccess.WithLabelValues(c).SetToCurrentTime()
 	}
 }
 
@@ -123,8 +137,13 @@ func (d *detector) run(ctx context.Context) {
 // another replica's progress never skips evidence, then records the hits and
 // moves the checkpoint to the database time the read started, in one transaction.
 func (d *detector) check(ctx context.Context, c Criterion) error {
+	// The first run stores its start, so failed retries keep reading from it
+	// instead of from a later now().
+	if _, err := d.db.pool.Exec(ctx, `INSERT INTO nodstopp_checkpoints (criterion, checked_at) VALUES ($1, now()) ON CONFLICT DO NOTHING`, c.Name()); err != nil {
+		return err
+	}
 	var since, started time.Time
-	if err := d.db.pool.QueryRow(ctx, `SELECT COALESCE((SELECT checked_at FROM nodstopp_checkpoints WHERE criterion = $1), now()) - $2 * interval '1 millisecond', now()`,
+	if err := d.db.pool.QueryRow(ctx, `SELECT checked_at - $2 * interval '1 millisecond', now() FROM nodstopp_checkpoints WHERE criterion = $1`,
 		c.Name(), d.overlap.Milliseconds()).Scan(&since, &started); err != nil {
 		return err
 	}
@@ -132,20 +151,27 @@ func (d *detector) check(ctx context.Context, c Criterion) error {
 	if err != nil {
 		return err
 	}
+	// One statement in ref order, so replicas inserting overlapping hits
+	// cannot deadlock.
+	slices.SortFunc(hits, func(a, b Hit) int { return strings.Compare(a.Ref, b.Ref) })
+	refs := make([]string, len(hits))
+	teams := make([]string, len(hits))
+	for i, h := range hits {
+		refs[i], teams[i] = h.Ref, d.teamLabel(h.Team)
+	}
 	var met []string
 	err = pgx.BeginFunc(ctx, d.db.pool, func(tx pgx.Tx) error {
-		met = met[:0]
-		for _, h := range hits {
-			team := d.teamLabel(h.Team)
-			tag, xerr := tx.Exec(ctx, `INSERT INTO nodstopp_signals (criterion, ref, team) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`, c.Name(), h.Ref, team)
-			if xerr != nil {
-				return xerr
-			}
-			if tag.RowsAffected() == 1 {
-				met = append(met, team)
-			}
+		rows, xerr := tx.Query(ctx, `INSERT INTO nodstopp_signals (criterion, ref, team)
+			SELECT $1, r, t FROM unnest($2::text[], $3::text[]) WITH ORDINALITY AS u(r, t, o) ORDER BY o
+			ON CONFLICT DO NOTHING RETURNING team`, c.Name(), refs, teams)
+		if xerr != nil {
+			return xerr
 		}
-		_, xerr := tx.Exec(ctx, `INSERT INTO nodstopp_checkpoints (criterion, checked_at) VALUES ($1, $2)
+		met, xerr = pgx.CollectRows(rows, pgx.RowTo[string])
+		if xerr != nil {
+			return xerr
+		}
+		_, xerr = tx.Exec(ctx, `INSERT INTO nodstopp_checkpoints (criterion, checked_at) VALUES ($1, $2)
 			ON CONFLICT (criterion) DO UPDATE SET checked_at = GREATEST(nodstopp_checkpoints.checked_at, EXCLUDED.checked_at)`, c.Name(), started)
 		return xerr
 	})
@@ -173,7 +199,13 @@ func (d *detector) refresh(ctx context.Context) error {
 		if err := rows.Scan(&k.criterion, &k.team, &n); err != nil {
 			return err
 		}
-		now[k] = n
+		// Rows are bounded on insert; bound them again, since anyone with
+		// database access can write the table.
+		if !slices.ContainsFunc(d.criteria, func(c Criterion) bool { return c.Name() == k.criterion }) {
+			k.criterion = "unknown"
+		}
+		k.team = d.teamLabel(k.team)
+		now[k] += n
 	}
 	if err := rows.Err(); err != nil {
 		return err
@@ -246,9 +278,12 @@ type leaseNotExpiring struct {
 
 func (leaseNotExpiring) Name() string { return "lease_not_expiring" }
 
-func (c leaseNotExpiring) Check(ctx context.Context, _ time.Time) ([]Hit, error) {
+// A lease the sweeper ended late since the checkpoint also counts, so a stall
+// that recovered while the detector was down is still reported.
+func (c leaseNotExpiring) Check(ctx context.Context, since time.Time) ([]Hit, error) {
 	rows, err := c.db.pool.Query(ctx, `SELECT j.team, l.id::text FROM runtime_leases l JOIN runtime_jobs j ON j.id = l.job_id
-		WHERE l.ended_at IS NULL AND (l.expires_at < now() - $1 * interval '1 millisecond' OR NOT isfinite(l.expires_at))`, c.grace.Milliseconds())
+		WHERE (l.ended_at IS NULL AND (l.expires_at < now() - $1 * interval '1 millisecond' OR NOT isfinite(l.expires_at)))
+		   OR (l.ended_at > $2 AND l.ended_at > l.expires_at + $1 * interval '1 millisecond')`, c.grace.Milliseconds(), since)
 	if err != nil {
 		return nil, err
 	}
@@ -261,7 +296,8 @@ func (c leaseNotExpiring) Check(ctx context.Context, _ time.Time) ([]Hit, error)
 // runtimeActions are the audit actions a runtime's own request writes.
 // lease_expired is written by the sweeper with the runtime as actor, so it is
 // not a runtime action. Heartbeats are not audited (known gap).
-var runtimeActions = []string{"job_claimed", "job_completed", "job_failed", "kill_delivered", "cancel_delivered"}
+// Finish writes "job_" + the final state.
+var runtimeActions = []string{"job_claimed", "job_succeeded", "job_failed", "job_killed", "job_cancelled", "kill_delivered", "cancel_delivered"}
 
 // runtimeOutsideTeams is the security-incident criterion: audit rows since
 // the checkpoint in which a runtime acted on a job of a team it does not
@@ -277,6 +313,9 @@ type runtimeOutsideTeams struct {
 func (runtimeOutsideTeams) Name() string { return "security_incident" }
 
 func (c runtimeOutsideTeams) Check(ctx context.Context, since time.Time) ([]Hit, error) {
+	// shortcut: at is the writing transaction's start, so a row committed more
+	// than the overlap after it starts is missed; runtime transactions are short.
+	// Move to a commit-ordered cursor if they grow long.
 	rows, err := c.db.pool.Query(ctx, `SELECT id, actor, COALESCE(namespace, '') FROM audit_events
 		WHERE actor_kind = 'Application' AND action = ANY($1) AND at > $2`, runtimeActions, since)
 	if err != nil {
