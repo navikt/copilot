@@ -58,6 +58,11 @@ spec:
       value: "{{gomemlimit}}"
     - name: PORT
       value: "8080"
+{{#if nodstopp}}
+    # Nødstopp detector (#2686): alerts only. Needs FLEET_RUNTIME_CLIENT_IDS.
+    - name: FLEET_NODSTOPP
+      value: "on"
+{{/if}}
     - name: SEED_ROUTES_FILE
       value: /app/seed/pilot-routes.{{env}}.yaml
     # Agent profile drafts, dev only (#2582). Empty: no seed.
@@ -196,3 +201,47 @@ spec:
             consequence: Gateways or the registry get the last good snapshot, so changes and revocations do not reach them.
             action: "Search the logs for `snapshot rebuild failed`. See the runbook."
             runbook_url: https://github.com/navikt/copilot/blob/main/apps/fleet-control/README.md#fleetcontrolsnapshotstale
+{{#if nodstopp}}
+        - alert: FleetNodstoppSignal
+          expr: max by (criterion, team) (fleet_nodstopp_signal{namespace="copilot"}) > 0
+          labels:
+            namespace: copilot
+            severity: critical
+            alert_type: custom
+            app: fleet-control
+          annotations:
+            summary: A nødstopp criterion is met (see the criterion and team labels). It stays until an operator acknowledges it
+            consequence: The runtime pilot keeps running until a person pauses it.
+            action: "Decide whether to pause with the global kill switch. See the runbook."
+            runbook_url: https://github.com/navikt/copilot/blob/main/apps/fleet-control/README.md#fleetnodstoppsignal
+        - alert: FleetNodstoppReadErrors
+          expr: sum by (category) (increase(fleet_nodstopp_read_errors_total{namespace="copilot"}[10m])) > 0
+          for: 5m
+          labels:
+            namespace: copilot
+            severity: warning
+            alert_type: custom
+            app: fleet-control
+          annotations:
+            summary: The nødstopp detector cannot read its signals
+            consequence: A met stop criterion may not raise FleetNodstoppSignal.
+            action: "Search the logs for `nødstopp: read failed`. See the runbook."
+            runbook_url: https://github.com/navikt/copilot/blob/main/apps/fleet-control/README.md#fleetnodstoppreaderrors
+        # 3 sweeps of the default 15 s, plus a minute for scrape and evaluation.
+        # Raise it if FLEET_RUNTIME_SWEEP_INTERVAL is raised.
+        - alert: FleetNodstoppCheckStale
+          expr: |
+            time() - max by (criterion) (fleet_nodstopp_last_success_timestamp{namespace="copilot"}) > 105
+            or absent(fleet_nodstopp_last_success_timestamp{namespace="copilot", criterion="lease_not_expiring"})
+            or absent(fleet_nodstopp_last_success_timestamp{namespace="copilot", criterion="security_incident"})
+          labels:
+            namespace: copilot
+            severity: critical
+            alert_type: custom
+            app: fleet-control
+          annotations:
+            summary: A nødstopp criterion has not been checked successfully for 3 sweeps
+            consequence: A met stop criterion would not raise FleetNodstoppSignal.
+            action: "Search the logs for `nødstopp: read failed` and check that fleet-control runs. See the runbook."
+            runbook_url: https://github.com/navikt/copilot/blob/main/apps/fleet-control/README.md#fleetnodstoppcheckstale
+{{/if}}

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io/fs"
 	"sort"
+	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -35,6 +37,12 @@ func (d *Store) migrateTo(ctx context.Context, last string) error {
 		if last != "" && name > last {
 			break
 		}
+		if strings.HasSuffix(name, ".notx.sql") {
+			if err := d.migrateNoTx(ctx, name); err != nil {
+				return fmt.Errorf("migration %s: %w", name, err)
+			}
+			continue
+		}
 		err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
 			if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", LockKey); err != nil {
 				return err
@@ -58,6 +66,66 @@ func (d *Store) migrateTo(ctx context.Context, last string) error {
 		}
 	}
 	return nil
+}
+
+// notxLockKey serialises *.notx.sql migrations across replicas.
+const notxLockKey = LockKey + 3
+
+// migrateNoTx runs a *.notx.sql migration statement by statement outside a
+// transaction, for CREATE INDEX CONCURRENTLY. It polls pg_try_advisory_lock:
+// a replica blocked in pg_advisory_lock would hold a snapshot the concurrent
+// build waits for. The file must be safe to run again from the start, since
+// it is recorded only after it succeeds. Statements are split on ";", so a
+// notx file must not have one inside a literal or comment.
+func (d *Store) migrateNoTx(ctx context.Context, name string) error {
+	conn, err := d.pool.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Release()
+	for {
+		var got bool
+		if lerr := conn.QueryRow(ctx, "SELECT pg_try_advisory_lock($1)", notxLockKey).Scan(&got); lerr != nil {
+			return lerr
+		}
+		if got {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+	defer conn.Exec(context.WithoutCancel(ctx), "SELECT pg_advisory_unlock($1)", notxLockKey) //nolint:errcheck // the lock also ends with the session
+	var done bool
+	if qerr := conn.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = $1)", name).Scan(&done); qerr != nil || done {
+		return qerr
+	}
+	sql, err := migrationFS.ReadFile("migrations/" + name)
+	if err != nil {
+		return err
+	}
+	for _, stmt := range strings.Split(string(sql), ";") {
+		if !hasSQL(stmt) {
+			continue
+		}
+		if _, xerr := conn.Exec(ctx, stmt); xerr != nil {
+			return xerr
+		}
+	}
+	_, err = conn.Exec(ctx, "INSERT INTO schema_migrations (version) VALUES ($1)", name)
+	return err
+}
+
+// hasSQL reports whether s holds more than blanks and -- comments.
+func hasSQL(s string) bool {
+	for _, line := range strings.Split(s, "\n") {
+		if l := strings.TrimSpace(line); l != "" && !strings.HasPrefix(l, "--") {
+			return true
+		}
+	}
+	return false
 }
 
 // RevokeAuditChange re-runs 006 so a later re-grant to the runtime role is
