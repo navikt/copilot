@@ -173,11 +173,9 @@ func Fetch(ctx context.Context, opts Options, ts TokenSource) (*Result, error) {
 	// Header scoped to the base URL, so a redirect elsewhere never gets it.
 	cloneEnv := withCfg([2]string{"http." + opts.baseURL + ".extraHeader",
 		"Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte("x-access-token:"+tok))})
-	tok = ""
 	err = runCapped(ctx, cloneEnv, work, opts.MaxBytes, "git", "clone", "--bare", "--quiet", "--template="+empty,
 		"--no-tags", "--single-branch", "--no-recurse-submodules", "--depth", strconv.Itoa(opts.Depth),
 		"--branch", opts.Ref, "--", opts.baseURL+opts.Repo+".git", repo)
-	cloneEnv = nil
 	revokeNow()
 	if err != nil {
 		return nil, fmt.Errorf("clone: %w", err)
