@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Read exact Copilot model usage from session-store.db, or estimate OpenCode usage."""
+"""Read exact Copilot model usage from session-store.db, or estimate OpenCode usage.
+
+OpenCode cost estimates use the prices for the day the script runs in
+Europe/Oslo, regardless of when each message was sent.
+"""
 
 from __future__ import annotations  # macOS /usr/bin/python3 is 3.9
 
@@ -79,6 +83,10 @@ def load_prices(path: Path, as_of: str | None = None) -> dict[str, list[tuple[in
     limit 272000; its "Long context" entry is the price above that. A model
     without cacheWrite pays the input price for cache writes. Expired promotions
     use regularPrice from the day after promotionEndsOn when present.
+
+    Prices follow the day the script runs (or as_of), not the day a message was
+    sent: a promotion that ended inside the reported period prices the whole
+    period at the regular price.
     """
     today = as_of or datetime.now(ZoneInfo("Europe/Oslo")).date().isoformat()
     base: dict[str, tuple[int, tuple[float, ...]]] = {}

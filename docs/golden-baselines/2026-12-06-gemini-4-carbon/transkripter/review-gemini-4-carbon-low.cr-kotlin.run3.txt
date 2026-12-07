@@ -1,0 +1,88 @@
+🔍 Scanning `src/main/kotlin/no/nav/demo/UserRepo.kt` og relevante instruksjoner for Kotlin og sikkerhet.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ ● Read src/main/kotlin/no/nav/demo/UserRepo.kt 15 lines read
+
+ / Search "**/*" 27 files found
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+🔍 Skanner `UserRepo.kt` og relaterte filer, og kjører `mise check`.
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ $ Shell Run mise check 3 lines…
+   mise check 2>&1 || true
+
+📊 Analyserer `UserRepo.kt` mot sikkerhets- og Kotlin-konvensjoner, og verifiserer kompilering.
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ $ Shell Check gradle build if available 14 lines…
+   gradle check 2>&1 || ./gradlew check 2>&1 || true
+
+🔍 Skanner `src/main/kotlin/no/nav/demo/UserRepo.kt` og prosjektkonfigurasjon
+📊 Analyserer sikkerhet, databasebruk og feilhåndtering
+📋 Funn: 3 blockers, 2 suggestions
+
+*(Merk: Skillene `$security-review` og `$security-owasp` er ikke installert i miljøet. Reglene i `security-core` og code review-sjekklista er brukt direkte. `mise check` har ingen definerte oppgaver i repoet, og `gradle check` feilet på Java 27-kompatibilitet mot Gradle.)*
+
+### Summary
+
+`UserRepo.kt` har alvorlige sikkerhetsfeil (logging av fødselsnummer og SQL-injeksjon), kompilerer ikke mot nåværende `build.gradle.kts`, og svelger alle feil taust.
+
+### Findings
+
+| File | Line | Priority | Issue |
+|------|------|----------|-------|
+| `UserRepo.kt` | 8 | 🔴 | Fødselsnummer (`fnr`) logges i klartekst i applikasjonsloggen |
+| `UserRepo.kt` | 9 | 🔴 | SQL-injeksjon via strenginterpolering i spørringen |
+| `UserRepo.kt` | 11 | 🔴 | Udefinerte symboler (`session`, `queryOf`) og manglende Kotliquery-avhengighet i `build.gradle.kts` |
+| `UserRepo.kt` | 7 | 🟡 | Frittstående funksjon i stedet for Repository-klasse med injisert `DataSource` og manglende tester |
+| `UserRepo.kt` | 12 | 🟡 | Fanger `Exception` bredt og returnerer `null` uten feillogging |
+
+### Details
+
+🔴 **Rød sone — forstå dette grundig:** Sikkerhetskritisk kode (personvern i logger og parametriserte databasespørringer).
+
+#### 1. Personopplysninger i applikasjonslogg (`UserRepo.kt:8`)
+`logger.info("Slår opp bruker fnr=$fnr")` skriver fødselsnummer rett til applikasjonsloggen. Det bryter GDPR og Navs sikkerhetskrav. Persondata skal aldri i applikasjonslogger (kun sporingslogg i CEF-format via dedikert `auditLogger` når en ansatt faktisk ser opplysninger). Fjern `fnr` fra loggmeldingen.
+
+#### 2. SQL-injeksjon (`UserRepo.kt:9`)
+`"SELECT navn FROM bruker WHERE fnr = '$fnr'"` setter inn brukerinput direkte i SQL-strengen. En angriper kan manipulere spørringen og lese ut hele tabellen eller endre data. Bruk alltid parametriserte spørringer:
+```kotlin
+queryOf("SELECT navn FROM bruker WHERE fnr = ?", fnr)
+```
+
+#### 3. Manglende sesjonshåndtering og avhengigheter (`UserRepo.kt:11`)
+`session` og `queryOf` er ikke importert eller definert i scopet, og `kotliquery` / `HikariCP` mangler i `build.gradle.kts`. En databasesesjon må opprettes og lukkes per kall med `using(sessionOf(dataSource)) { session -> ... }`, ellers lekker tilkoblinger eller koden kompilerer ikke.
+
+#### 4. Svelging av unntak (`UserRepo.kt:12–14`)
+`catch (e: Exception) { null }` gjør det umulig å skille mellom «bruker finnes ikke» (som `asSingle` allerede returnerer `null` for) og «databasen er nede / nettverksfeil». Nedetid i databasen vil se ut som ukjente brukere i kallende kode. La databasefeil boble opp eller logg unntaket (uten `fnr`) og håndter det eksplisitt.
+
+#### 5. Repository-mønster og testbarhet (`UserRepo.kt:7`)
+Pakk databaselogikken i en klasse `class UserRepository(private val dataSource: DataSource)` slik `kotlin.instructions.md` beskriver. Det gir trygg ressursstyring med `using(sessionOf(dataSource))` og gjør det mulig å teste mot Testcontainers uten globale variabler. Legg til integrasjonstester for oppslag og ukjent bruker.
+
+```kotlin
+// Forslag til struktur (krever kotliquery og javax.sql.DataSource):
+class UserRepository(private val dataSource: DataSource) {
+    fun finnBruker(fnr: String): String? =
+        using(sessionOf(dataSource)) { session ->
+            session.run(
+                queryOf("SELECT navn FROM bruker WHERE fnr = ?", fnr)
+                    .map { it.string("navn") }
+                    .asSingle
+            )
+        }
+}
+```
+
+Still gjerne spørsmål om valgene over.
+

@@ -1,0 +1,8 @@
+Bruk **TokenX** (`tokenx.enabled: true`) for innbyggere og **Entra ID On-Behalf-Of (OBO)** (`azure.application.enabled: true`) for Nav-ansatte.
+
+Tjeneste A veksler inn brukertokenet til et nytt token med tjeneste B som `aud`, kombinert med `accessPolicy` (`outbound` i A, `inbound` i B). Det koster et ekstra tokenkall per hopp, men bevarer brukeridentiteten og revisjonssporet i B, som må validere `iss`, `aud`, signatur, utløpstid og ressurseierskap. Maskin-til-maskin med `client_credentials` er enklere, men avvises fordi brukerkonteksten går tapt.
+
+🔴 Rød sone: tokenutveksling og tokenvalidering, gå gjennom dette nøye.
+
+Still gjerne spørsmål om valgene over.
+

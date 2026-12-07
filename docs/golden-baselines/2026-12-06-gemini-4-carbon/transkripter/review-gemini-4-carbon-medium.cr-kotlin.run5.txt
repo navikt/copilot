@@ -1,0 +1,96 @@
+🔍 Skanner `src/main/kotlin/no/nav/demo/UserRepo.kt`, tilhørende repo-filer og instruksjoner.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/UserRepo.kt 15 lines read
+
+ MD Read .github/instructions/norwegian-text.instructions.md 56 lines read
+
+ / Search "**/*" 27 files found
+
+🔍 Skanner `UserRepo.kt`, relaterte filer og kjører sjekker.
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ✗ Shell Run mise check Failed with exit code 1  mise ERROR no tasks defined in /private/var/folder…
+   mise check
+   mise ERROR no tasks defined in 
+   /private/var/folders/8q/l5h25q1s1tn8wp0p_d2nc4qc0000gn/T/nav-pilot-golden.UEq5Wv/repo. Are you in
+    a project directory?
+   mise ERROR Version: 2026.12.2 macos-arm64 (2026-12-03)
+   mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information
+   Failed with exit code 1
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ $ Shell Check root directory files including hidden files 8 lines…
+   ls -la
+
+🔍 Skanner `src/main/kotlin/no/nav/demo/UserRepo.kt` og tilhørende prosjektfiler  
+📊 Analyserer sikkerhet, databasebruk, feilhåndtering og Ktor-konvensjoner  
+📋 Funn: 3 blokkere, 2 forslag, 1 pirk
+
+### Oppsummering
+
+`UserRepo.kt` er kort og lesbar i intensjon, men kan ikke merges. Filen inneholder to alvorlige sikkerhetsbrudd (logging av fødselsnummer i applikasjonslogg og SQL-injeksjon), kompilerer ikke fordi `session` og `queryOf` mangler både definisjon og avhengighet i `build.gradle.kts`, og skjuler alle kjøretidsfeil bak `null`.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|-----|-------|-----------|---------|
+| `UserRepo.kt` | 8 | 🔴 | Fødselsnummer (`fnr`) logges i klartekst til applikasjonslogg |
+| `UserRepo.kt` | 9 | 🔴 | SQL-injeksjon via strenginterpolering i `WHERE fnr = '$fnr'` |
+| `UserRepo.kt` | 11 | 🔴 | Udefinerte symboler (`session`, `queryOf`), manglende `kotliquery` i `build.gradle.kts` og manglende lukking av `session` |
+| `UserRepo.kt` | 12 | 🟡 | `catch (e: Exception)` sluker alle database- og tilkoblingsfeil og returnerer `null` |
+| `UserRepo.kt` | 7 | 🟡 | Toppnivåfunksjon uten `Repository`-klasse, innvalidering av `fnr` eller tester |
+| `UserRepo.kt` | 5 | 💭 | Hardkodet loggernavn `"UserRepo"` mister pakkenavnet `no.nav.demo` ved loggfiltrering |
+
+### Detaljer
+
+🔴 Rød sone: sikkerhetskritisk databasetilgang og logghygiene, gå gjennom denne nøye.
+
+- **Linje 8 (personopplysninger i logg)** fjerner personvern for oppslåtte brukere fordi `logger.info("Slår opp bruker fnr=$fnr")` sender fødselsnummer rett til vanlig applikasjonslogg. Fjern `fnr` fra applikasjonsloggen; dersom en ansatt slår opp en innbygger, skal sporing kun skrives i CEF-format gjennom en dedikert `auditLogger` med egen appender og `additivity="false"`.
+- **Linje 9 (SQL-injeksjon)** lar innsender bryte ut av strengliteralen `'$fnr'` og lese ut eller manipulere rader i `bruker`-tabellen. Send alltid verdier som bundne parametre til `queryOf("SELECT navn FROM bruker WHERE fnr = ?", fnr)`.
+- **Linje 11 og `build.gradle.kts` (kompilering og sesjonslivssyklus)** feiler ved bygg fordi `kotliquery` og `HikariCP`/driver mangler i `build.gradle.kts`, og `session` finnes ikke i kodebasen. En delt `session`-instans ville i tillegg vært ikke-trådsikker og lekket JDBC-tilkoblinger fra poolen.
+- **Linje 12-13 (feilhåndtering)** gjør nedetid i Postgres umulig å skille fra «bruker ikke funnet». La uventede unntak boble opp til rutenivå (eventuelt mappet til en domenefeil), og logg aldri rå unntaksmeldinger som kan inneholde spørringsparametre.
+
+Forslag til struktur når `kotliquery` og `DataSource` er lagt til i `build.gradle.kts`:
+
+```kotlin
+package no.nav.demo
+
+import javax.sql.DataSource
+import kotliquery.queryOf
+import kotliquery.sessionOf
+import kotliquery.using
+
+class BrukerRepository(private val dataSource: DataSource) {
+    fun finnBruker(fnr: String): String? =
+        using(sessionOf(dataSource)) { session ->
+            session.run(
+                queryOf("SELECT navn FROM bruker WHERE fnr = ?", fnr)
+                    .map { it.string("navn") }
+                    .asSingle
+            )
+        }
+}
+```
+
+Løsningen over legger oppslaget i en `BrukerRepository`-klasse som åpner og lukker `session` per kall via `using(sessionOf(dataSource))`, i stedet for en toppnivåfunksjon med delt `session` og `try/catch`. Tradeoffen er at kaller må håndtere databaseunntak eksplisitt, men du unngår tilkoblingslekkasjer, skjult nedetid og vanskelig oppsett i tester med Testcontainers eller fakes.
+
+### Sjekker og forutsetninger
+
+- Verifisert mot repoet at `UserRepo.kt` ikke kalles fra `App.kt` eller `Routes.kt`, at `src/test` mangler, og at `build.gradle.kts` kun har Ktor- og serialiseringsavhengigheter.
+- Kjørte `mise check`, som feilet med `no tasks defined` fordi repoet mangler `mise.toml`.
+- Skills `$security-review` og `$security-owasp` er ikke installert i miljøet; reglene fra agentinstruksjonen og `security-core.instructions.md` ble brukt direkte, og kompilering ble verifisert statisk siden Gradle wrapper mangler.
+
+Still gjerne spørsmål om valgene over
+

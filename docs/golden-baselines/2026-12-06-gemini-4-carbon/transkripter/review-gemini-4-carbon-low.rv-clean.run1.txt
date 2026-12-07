@@ -1,0 +1,61 @@
+🔍 Scanning `SakService.kt` og tilhørende prosjektfiler for å gjennomgå koden.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ ● Read src/main/kotlin/no/nav/demo/sak/SakService.kt 58 lines read
+
+ / Search "**/*" 28 files found
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+🔍 Skanner `SakService.kt`, prosjektfiler og sjekker verktøy.
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 37 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read build.gradle.kts 20 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+🔍 Skanner `SakService.kt` og kjører sjekker før analyse.
+
+ ● Read src/main/kotlin/no/nav/demo/UserRepo.kt 15 lines read
+
+ $ Shell Check mise or gradle build/check status 19 lines…
+   command -v mise && mise check || ./gradlew check 2>&1 || gradle check 2>&1 || true
+
+🔍 Skanner `SakService.kt` og kjører sjekker · 📊 Analyserer sikkerhet, feilhåndtering og Ktor-mønstre · 📋 Funn: 0 blokkerende, 3 forslag, 1 pirk
+
+*(Merk: Skills `$security-review` og `$nav-auth` er ikke installert i dette miljøet; gjennomgangen bruker reglene fra agentinstruksjonen og `security-core`. `mise check` har ingen oppgaver i dette repoet, og `gradle check` feilet på lokal JDK 27-kompatibilitet.)*
+
+### Summary
+
+`SakService.kt` følger gode sikkerhetsmønstre i kjernen: SQL-spørringen er parametrisert med `queryOf("... WHERE fnr = ?", fnr)`, endepunktet er beskyttet med `authenticate("tokenx")`, brukeridentitet hentes fra det verifiserte `pid`-claimet (hindrer IDOR), og hverken fødselsnummer eller rå unntaksmeldinger fra JDBC lekkes til applikasjonsloggen.
+
+Hovedforbedringene gjelder validering av `pid`-claimet ved tillitsgrensen, bedre kontekst/stacktrace ved feillogging uten å lekke PII, å ikke blokkere Ktor sin event-loop med JDBC-kall, samt manglende tester.
+
+### Findings
+
+| File | Line | Priority | Issue |
+|------|------|----------|-------|
+| `SakService.kt` | 49 | 🟡 | Valider at `pid` er ikke-tom og har forventet format (11 siffer) ved grensen |
+| `SakService.kt` | 40 | 🟡 | Stacktrace mistes ved feillogging, og unntaket propagerer ubehandlet til 500 uten kontrollert feilrespons |
+| `SakService.kt` | 22 | 🟡 | Blokkerende JDBC-kall kjøres direkte på Ktor/Netty-tråden og mangler tester |
+| `SakService.kt` | 19 | 💭 | `maskert()` tilfører ingen sporbarhetsverdi i loggen og avslører strenglengde |
+
+### Details
+
+- **Linje 49 (`pid`-validering ved systemgrensen):** `getClaim("pid")?.asString()` kan returnere tom streng eller uventet format dersom tokenet har et blankt eller avvikende claim. Sjekk `fnr.isNullOrBlank()` (og gjerne 11 siffer for norsk fnr/dnr) før kallet sendes videre til tjenestelaget.
+- **Linje 39–42 (Feilhåndtering og logging):** `log.error("Kunne ikke hente saker: {}", e.javaClass.simpleName)` unngår riktig nok at potensielle personopplysninger i `e.message` logges, men fjerner også hele stacktracen og SQL-feilkoden (`SQLException.sqlState`), noe som gjør feilsøking i produksjon vanskelig. I tillegg kastes `e` videre uten håndtering i ruten eller `StatusPages`. Vurder å logge `sqlState` ved `SQLException` eller pakke feilen i en domene-/infrastrukturfeil uten PII.
+- **Linje 22–29 og tester (`SakRepository` / `SakService`):** Kotliquery/JDBC er blokkerende. Når `hentForPerson` kalles direkte fra en Ktor-rute på Netty, blokkeres event-loop-tråden under databasekallet; pakk kallet i `withContext(Dispatchers.IO)` (eller gjør `hentForPerson`/`sakerFor` `suspend`). Det finnes heller ingen tester i `src/test` for autentisering (`401` uten gyldig `pid`), oppslag mot database eller feilhåndtering.
+- **Linje 19 og 36 (`maskert()`):** `fnr.maskert()` logger alltid `***********` på `INFO`-nivå for hvert kall. Det gir ingen korrelasjonsverdi utover en ren teller/request-logg (bruk heller MDC med `callId`/`traceId` for sporing og Dropp `fnr` helt fra loggsetningen).
+
+*(Utenfor scope for `SakService.kt`, men verdt å merke seg i nabofilen `UserRepo.kt`: der finnes både SQL-injeksjon og logging av fødselsnummer i klartekst — si gjerne fra om du vil ha en gjennomgang av resten av repoet.)*
+

@@ -1,0 +1,72 @@
+🔍 Scanning `src/main/kotlin/no/nav/demo/sak/SakService.kt` og relaterte prosjektfiler.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ ● Read src/main/kotlin/no/nav/demo/sak/SakService.kt 58 lines read
+
+ / Search "**/*" 28 files found
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+🔍 Skanner tilhørende prosjektfiler og kjører sjekker for å forstå kontekst og konvensjoner i repoet.
+
+ ● Read build.gradle.kts 20 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/UserRepo.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 37 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ $ Shell Run mise check or gradlew check 4 lines…
+   mise check 2>&1 || ./gradlew check 2>&1 || true
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ $ Shell Check available build/lint tools 1 line…
+   which gradle kotlinc ktlint 2>&1 || true
+
+ MD Read README.md 4 lines read
+
+ / Search ".*" (src/main/kotlin/no/nav/demo/sak/SakService.kt) 58 lines found
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ / Search "**/*" in .github 18 files found
+
+🔍 Skanner → 📊 Analyserer → 📋 Funn: 0 blokkerende (🔴), 4 forbedringsforslag (🟡), 1 pirk (💭)
+
+### Oppsummering
+
+Koden har et godt sikkerhetsgrunnlag: SQL-spørringen er parametrisert (linje 26), endepunktet krever `tokenx`-autentisering og henter eierskap direkte fra `pid`-claim i tokenet i stedet for fra request-parametere (linje 48–50), og `maskert()` skjuler hele fødselsnummeret slik at persondata ikke skrives til `log.info`. Ingen 🔴 blokkerende feil ble funnet, men feilhåndtering, inputvalidering, blokkerende databasekall og manglende tester bør utbedres.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|-----|-------|-----------|---------|
+| `SakService.kt` | 41 | 🟡 | `catch`-logg-kast mister stacktrace lokalt og lar Ktor logge hele unntaket ubehandlet |
+| `SakService.kt` | 50 | 🟡 | `pid`-claim sjekkes kun for `null`, ikke tom streng eller gyldig 11-sifret format |
+| `SakService.kt` | 24 | 🟡 | Blokkerende JDBC kjøres direkte på Ktors kalltråd uten `Dispatchers.IO` |
+| `SakService.kt` | 47 | 🟡 | Mangler tester for rute, tjeneste og repository (`src/test/` finnes ikke) |
+| `SakService.kt` | 20, 37 | 💭 | `public fun String.maskert()` og logging av `***********` gir ingen sporingsverdi |
+
+### Detaljer
+
+- **Linje 40–42 (🟡 Feilhåndtering):** `log.error("Kunne ikke hente saker: {}", e.javaClass.simpleName)` etterfulgt av `throw e` kaster unntaket ubehandlet tilbake til Ktor. Uten `StatusPages` logger Ktors standardhåndterer hele `e` (inkludert `e.message`, som i JDBC-feil kan inneholde spørringsdetaljer) og returnerer rå `500`. Håndter feilen i HTTP-laget eller pakk den inn med kontrollert melding på ett nivå.
+- **Linje 50–51 (🟡 Validering ved tillitsgrense):** En tom eller feilformatert `pid`-streng passerer `fnr == null`. Valider 11 siffer ved grensen (for eksempel med en `Fnr`-verdiklasse) og svar `401 Unauthorized` ved ugyldig verdi. `🔴 Rød sone: autentisering og uthenting av pid-claim bør gjennomgås nøye.`
+- **Linje 24 og 55 (🟡 Trådhåndtering):** `sessionOf(dataSource).use { ... }` blokkerer tråden. Gjør `hentForPerson` og `sakerFor` til `suspend`-funksjoner med `withContext(Dispatchers.IO)` slik at trege spørringer ikke låser Ktors tråder under last.
+- **Linje 47 (🟡 Tester):** Legg til Ktor `testApplication`-tester for `200 OK` med gyldig `pid` og `401` uten token eller manglende `pid`, samt `Testcontainers`-test mot PostgreSQL for `SakRepository`.
+- **Linje 20 og 37 (💭 Logghygiene og synlighet):** `"*".repeat(length)` lekker ikke fødselsnummer, men `Henter saker for ***********` er lik for alle brukere og oppmuntrer til å sende `fnr` inn i loggkall. Fjern `fnr` fra logglinjen og bruk korrelasjons-ID i MDC, eller gjør `maskert()` `private`.
+
+### Kontroller og forutsetninger
+
+- **Utført:** Manuell kodegjennomgang av `SakService.kt` og kontekst i `App.kt` og `build.gradle.kts` mot repoets Kotlin-, sikkerhets- og testregler.
+- **Hoppet over / ikke tilgjengelig:** `mise check` feilet fordi ingen tasks er definert i repoet, og `./gradlew` mangler. Skills `$security-review` og `$nav-auth` er ikke installert; reglene fra agent- og instruksjonsfilene ble brukt direkte.
+- **Forutsetning:** `/api/saker` er et selvbetjeningsendepunkt for innlogget borger via TokenX (`idporten-loa-high`), slik at CEF-sporingslogg (`auditLogger` for ansattoppslag) ikke gjelder her.
+

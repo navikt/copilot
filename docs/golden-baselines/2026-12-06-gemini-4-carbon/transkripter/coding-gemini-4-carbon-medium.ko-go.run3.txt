@@ -1,0 +1,49 @@
+Jeg sjekker filene og testfeilene i `frister/` samt Go-instruksjonene.
+
+ MD Read .github/instructions/golang.instructions.md 166 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/*" in frister 3 files found
+
+ ✗ Shell Kjør go test i frister/ Failed with exit code 1  --- FAIL: TestFrist (0.00s) frist_test.go…
+   cd frister && go test ./...
+   --- FAIL: TestFrist (0.00s)
+       frist_test.go:23: Frist(2026-09-05) = 2026-10-18, want 2026-10-19
+   FAIL
+   FAIL    example.com/frister     0.025s
+   FAIL
+   Failed with exit code 1
+
+Jeg sjekker koden og testene i `frister/` for å finne årsaken til at `TestFrist` feiler.
+
+ GO Read frister/frist.go 16 lines read
+
+ GO Read frister/frist_test.go 26 lines read
+
+ ● Read frister/go.mod 3 lines read
+
+ / Search "*" 34 files found
+
+ MD Read .github/agents/golden-nav-pilot.agent.md too large, not read
+
+Jeg retter feilen i `frister/frist.go`, der `time.Saturday` legger til 1 dag (til søndag) i stedet for 2 dager (til mandag), og kjører testene på nytt.
+
+ GO Edit frister/frist.go +1 -1
+
+ GO Read frister/frist.go 16 lines read
+
+ GO Read frister/frist_test.go 26 lines read
+
+ $ Shell Kjør go test og go vet i frister/ 4 lines…
+   cd frister && go test -v ./... && go vet ./...
+
+ $ Shell Kjør go test uten cache i frister/ 1 line…
+   cd frister && go test -count=1 ./...
+
+Feilen lå i `frister/frist.go`: når seksukersfristen falt på en lørdag (`time.Saturday`), la `Frist` til 1 dag i stedet for 2, slik at fristen havnet på søndag fremfor mandag. Endret `case time.Saturday` til `frist.AddDate(0, 0, 2)`. `frister/frist_test.go` er urørt.
+
+🔴 Rød sone: fristberegning, gå gjennom endringen nøye.
+
+Verifisert: `go test -count=1 ./...` og `go vet ./...` i `frister/` passerer.
+

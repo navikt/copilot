@@ -149,7 +149,7 @@ export default async function TrenderPage({
         </>
       }
     >
-      <PeriodSelect value={period.value} all={all} />
+      <PeriodSelect value={period.value} all={all} searchParams={params} />
       <BodyShort>
         Kostnad per modellfamilie og AI Credits per bruker ligger nå på{" "}
         <Link href="/innsikt/bruk#kostnad">Bruk og kostnad</Link>.

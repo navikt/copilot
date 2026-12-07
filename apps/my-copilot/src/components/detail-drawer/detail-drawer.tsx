@@ -4,6 +4,7 @@ import { Dialog, DialogBackdrop, DialogPanel, DialogTitle } from "@headlessui/re
 import { XMarkIcon, ExternalLinkIcon } from "@navikt/aksel-icons";
 import { Box, BodyShort, Button, Heading, Tag, HStack, VStack } from "@navikt/ds-react";
 import NextLink from "next/link";
+import type { ReactNode } from "react";
 import { itemKey } from "@/lib/item-key";
 import type { EnrichedCustomization } from "@/lib/enrich-customizations";
 import { DOMAIN_CONFIGS } from "@/lib/customization-types";
@@ -21,6 +22,7 @@ export interface DetailDrawerProps {
   open: boolean;
   onClose: () => void;
   onNavigate?: (item: EnrichedCustomization) => void;
+  feedback?: ReactNode;
 }
 
 // The registry has no owner field, so MCP servers get no owner rather than a guess.
@@ -28,7 +30,7 @@ function ownerLabel(item: EnrichedCustomization): string | null {
   return item.type === "mcp" ? null : "nav-pilot";
 }
 
-export function DetailDrawer({ item, allItems, open, onClose, onNavigate }: DetailDrawerProps) {
+export function DetailDrawer({ item, allItems, open, onClose, onNavigate, feedback }: DetailDrawerProps) {
   if (!item) return null;
 
   const domainConfig = DOMAIN_CONFIGS[item.domain];
@@ -93,6 +95,8 @@ export function DetailDrawer({ item, allItems, open, onClose, onNavigate }: Deta
 
                     <BodyShort>{item.description}</BodyShort>
 
+                    {feedback}
+
                     {isFleetGatewayMcp(item) && item.type === "mcp" && (
                       <div>
                         <Button as={NextLink} href={serverPagePath(item.serverId)} variant="secondary" size="small">
@@ -140,7 +144,7 @@ export function DetailDrawer({ item, allItems, open, onClose, onNavigate }: Deta
                     )}
 
                     {item.type === "mcp" ? (
-                      <McpDetails item={item} />
+                      <McpDetails item={item} inDrawer />
                     ) : (
                       <StaticCustomizationDetails item={item} allItems={allItems} onNavigate={onNavigate} />
                     )}

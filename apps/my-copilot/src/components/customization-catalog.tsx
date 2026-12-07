@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect, useRef, useSyncExternalStore } from "react";
+import { useState, useMemo, useEffect, useEffectEvent, useRef, useSyncExternalStore } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import NextLink from "next/link";
 import {
@@ -11,7 +11,9 @@ import {
   Heading,
   HGrid,
   HStack,
+  Modal,
   Search,
+  Select,
   Tag,
   ToggleGroup,
   VStack,
@@ -20,7 +22,10 @@ import type { CustomizationType, Domain } from "@/lib/customization-types";
 import { DOMAIN_CONFIGS, TYPE_LABELS } from "@/lib/customization-types";
 import { findByItemKey, itemKey } from "@/lib/item-key";
 import type { EnrichedCustomization } from "@/lib/enrich-customizations";
+import { countActiveFilters, removeFilterValue } from "@/lib/admin-helpers";
+import { isToolFeedback, TOOL_FEEDBACK_PAGE, type ToolTotals } from "@/lib/feedback-details";
 import { DetailDrawer } from "./detail-drawer";
+import { Tilbakemelding } from "./tilbakemelding";
 import { TYPE_ORDER, TypeBadge, TypeIcon, TypeIconBadge, typeClassName } from "./verktoy-type-meta";
 
 type SortOption = "most-used" | "alpha";
@@ -75,7 +80,9 @@ const INTENTS: IntentOption[] = [
 
 function parseTypes(value: string | null): CustomizationType[] {
   if (!value) return [];
-  return value.split(",").filter((v): v is CustomizationType => TYPE_ORDER.includes(v as CustomizationType));
+  return [...new Set(value.split(","))].filter((v): v is CustomizationType =>
+    TYPE_ORDER.includes(v as CustomizationType)
+  );
 }
 
 function isValidDomain(value: string | null, domains: Domain[]): value is Domain {
@@ -99,6 +106,8 @@ interface CustomizationCatalogProps {
 }
 
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
+// Match the breakpoint that swaps the filter controls in globals.css.
+const MOBILE_FILTERS = "(width < 768px)";
 
 function subscribeReducedMotion(onChange: () => void) {
   if (typeof window.matchMedia !== "function") return () => {};
@@ -188,6 +197,7 @@ export function CustomizationCatalog({ items }: CustomizationCatalogProps) {
   const initialItem = searchParams.get("item");
 
   const [search, setSearch] = useState(initialSearch);
+  const query = search.trim();
   const [selectedTypes, setSelectedTypes] = useState<CustomizationType[]>(parseTypes(searchParams.get("type")));
   const [selectedDomain, setSelectedDomain] = useState<Domain | null>(
     isValidDomain(initialDomain, allDomains) ? initialDomain : null
@@ -199,6 +209,46 @@ export function CustomizationCatalog({ items }: CustomizationCatalogProps) {
     return null;
   });
   const [sortBy, setSortBy] = useState<SortOption>("most-used");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filterButtonRef = useRef<HTMLButtonElement>(null);
+  const filterModalRef = useRef<HTMLDialogElement>(null);
+  const inlineFiltersRef = useRef<HTMLDivElement>(null);
+  const [feedbackTotals, setFeedbackTotals] = useState<ToolTotals | null>();
+  const requestedFeedback = useRef(false);
+  const feedbackItem = selectedItem ? itemKey(selectedItem) : "";
+
+  useEffect(() => {
+    if (requestedFeedback.current) return;
+    requestedFeedback.current = true;
+    const params = new URLSearchParams({ page: TOOL_FEEDBACK_PAGE });
+    fetch(`/api/feedback?${params}`, { credentials: "omit", signal: AbortSignal.timeout(5000) })
+      .then(async (response) => (response.ok ? ((await response.json()) as ToolTotals) : null))
+      .catch(() => null)
+      .then(setFeedbackTotals);
+  }, []);
+
+  function countVote(useful: boolean) {
+    setFeedbackTotals((totals) => {
+      const votes = totals?.[feedbackItem];
+      const direction = useful ? "useful" : "notUseful";
+      if (typeof votes?.[direction] !== "number") return totals;
+      return { ...totals, [feedbackItem]: { ...votes, [direction]: votes[direction] + 1 } };
+    });
+  }
+
+  useEffect(() => {
+    if (!filtersOpen) return;
+    const mobile = window.matchMedia(MOBILE_FILTERS);
+    const closeOnDesktop = () => {
+      if (mobile.matches) return;
+      filterModalRef.current?.close();
+      setFiltersOpen(false);
+      inlineFiltersRef.current?.querySelector("button")?.focus({ preventScroll: true });
+    };
+    mobile.addEventListener("change", closeOnDesktop);
+    closeOnDesktop();
+    return () => mobile.removeEventListener("change", closeOnDesktop);
+  }, [filtersOpen]);
 
   // "Se alle" unmounts its own button; move focus to the results heading instead of losing it.
   const resultsHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -214,19 +264,26 @@ export function CustomizationCatalog({ items }: CustomizationCatalogProps) {
 
   // Sync filter state to URL params (?domain=&type=&q=&item=).
   const isInitialRender = useRef(true);
+  const readSearchParams = useEffectEvent(() => new URLSearchParams(searchParams.toString()));
   useEffect(() => {
     if (isInitialRender.current) {
       isInitialRender.current = false;
       return;
     }
-    const params = new URLSearchParams();
-    if (selectedTypes.length > 0) params.set("type", selectedTypes.join(","));
-    if (selectedDomain) params.set("domain", selectedDomain);
-    if (search) params.set("q", search);
-    if (selectedItem) params.set("item", itemKey(selectedItem));
+    const params = readSearchParams();
+    const catalogParams = {
+      type: selectedTypes.join(","),
+      domain: selectedDomain,
+      q: query,
+      item: selectedItem ? itemKey(selectedItem) : null,
+    };
+    for (const [key, value] of Object.entries(catalogParams)) {
+      if (value) params.set(key, value);
+      else params.delete(key);
+    }
     const qs = params.toString();
     router.replace(qs ? `?${qs}` : "/verktoy", { scroll: false });
-  }, [selectedTypes, selectedDomain, search, selectedItem, router]);
+  }, [selectedTypes, selectedDomain, query, selectedItem, router]);
 
   const typeCounts = useMemo(() => {
     const counts: Record<CustomizationType, number> = {
@@ -260,16 +317,16 @@ export function CustomizationCatalog({ items }: CustomizationCatalogProps) {
     const result = activeItems.filter((item) => {
       if (selectedTypes.length > 0 && !selectedTypes.includes(item.type)) return false;
       if (selectedDomain && item.domain !== selectedDomain) return false;
-      if (search) return matchesSearch(item, search);
+      if (query) return matchesSearch(item, query);
       return true;
     });
     return sortItems(result, sortBy);
-  }, [activeItems, search, selectedTypes, selectedDomain, sortBy]);
+  }, [activeItems, query, selectedTypes, selectedDomain, sortBy]);
 
-  const hasActiveFilters = selectedTypes.length > 0 || selectedDomain !== null || search.length > 0;
+  const filterCount = countActiveFilters(selectedTypes, selectedDomain, query);
 
   function toggleType(type: CustomizationType) {
-    setSelectedTypes((prev) => (prev.includes(type) ? prev.filter((t) => t !== type) : [...prev, type]));
+    setSelectedTypes((prev) => (prev.includes(type) ? removeFilterValue(prev, type) : [...prev, type]));
   }
 
   function handleIntentClick(intent: IntentOption) {
@@ -278,13 +335,13 @@ export function CustomizationCatalog({ items }: CustomizationCatalogProps) {
       return;
     }
     if (intent.query) {
-      setSearch((prev) => (prev.toLowerCase() === intent.query ? "" : intent.query!));
+      setSearch((prev) => (prev.trim().toLowerCase() === intent.query ? "" : intent.query!));
     }
   }
 
   function isIntentActive(intent: IntentOption): boolean {
     if (intent.type) return selectedTypes.includes(intent.type);
-    if (intent.query) return search.toLowerCase() === intent.query;
+    if (intent.query) return query.toLowerCase() === intent.query;
     return false;
   }
 
@@ -293,6 +350,47 @@ export function CustomizationCatalog({ items }: CustomizationCatalogProps) {
     setSelectedDomain(null);
     setSearch("");
   }
+
+  const filterOptions = (
+    <>
+      <Chips size="small" className="justify-center">
+        {INTENTS.map((intent) => (
+          <Chips.Toggle
+            key={intent.label}
+            checkmark={false}
+            selected={isIntentActive(intent)}
+            onClick={() => handleIntentClick(intent)}
+            className="verktoy-intent-item"
+          >
+            {intent.label}
+          </Chips.Toggle>
+        ))}
+      </Chips>
+
+      <div role="group" aria-label="Filtrer på type" className="max-w-full">
+        <Chips size="small" className="justify-center">
+          {TYPE_ORDER.map((type) => {
+            const selected = selectedTypes.includes(type);
+            return (
+              <button
+                key={type}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => toggleType(type)}
+                className={`aksel-chips__chip aksel-chips__toggle verktoy-type-chip ${typeClassName(type)}`}
+              >
+                <HStack as="span" gap="space-6" align="center">
+                  <TypeIcon type={type} size="1rem" />
+                  <span>{TYPE_LABELS[type]}</span>
+                  <span className="verktoy-chip-count">{typeCounts[type]}</span>
+                </HStack>
+              </button>
+            );
+          })}
+        </Chips>
+      </div>
+    </>
+  );
 
   return (
     <VStack gap="space-24">
@@ -310,53 +408,92 @@ export function CustomizationCatalog({ items }: CustomizationCatalogProps) {
           <TypingSearch value={search} onChange={setSearch} />
         </div>
 
-        <Chips size="small" className="justify-center verktoy-chip-row">
-          {INTENTS.map((intent) => (
-            <Chips.Toggle
-              key={intent.label}
-              checkmark={false}
-              selected={isIntentActive(intent)}
-              onClick={() => handleIntentClick(intent)}
-              className="verktoy-intent-item"
-            >
-              {intent.label}
-            </Chips.Toggle>
-          ))}
-        </Chips>
+        <VStack ref={inlineFiltersRef} gap="space-16" align="center" className="verktoy-filters-inline">
+          {filterOptions}
+        </VStack>
 
-        <div role="group" aria-label="Filtrer på type" className="max-w-full">
-          <Chips size="small" className="justify-center verktoy-chip-row">
-            {TYPE_ORDER.map((type) => {
-              const selected = selectedTypes.includes(type);
-              return (
-                <button
-                  key={type}
-                  type="button"
-                  aria-pressed={selected}
-                  onClick={() => toggleType(type)}
-                  className={`aksel-chips__chip aksel-chips__toggle verktoy-type-chip ${typeClassName(type)}`}
+        <VStack gap="space-8" className="verktoy-filters-mobile">
+          <Button ref={filterButtonRef} variant="secondary" aria-haspopup="dialog" onClick={() => setFiltersOpen(true)}>
+            Filter ({filterCount})
+          </Button>
+          {filterCount > 0 && (
+            <Chips aria-label="Aktive filtre">
+              {query && (
+                <Chips.Removable
+                  onClick={() => {
+                    setSearch("");
+                    filterButtonRef.current?.focus();
+                  }}
                 >
-                  <HStack as="span" gap="space-6" align="center">
-                    <TypeIcon type={type} size="1rem" />
-                    <span>{TYPE_LABELS[type]}</span>
-                    <span className="verktoy-chip-count">{typeCounts[type]}</span>
-                  </HStack>
-                </button>
-              );
-            })}
-          </Chips>
-        </div>
+                  {`Søk: ${query}`}
+                </Chips.Removable>
+              )}
+              {selectedDomain && (
+                <Chips.Removable
+                  onClick={() => {
+                    setSelectedDomain(null);
+                    filterButtonRef.current?.focus();
+                  }}
+                >
+                  {DOMAIN_CONFIGS[selectedDomain].label}
+                </Chips.Removable>
+              )}
+              {selectedTypes.map((type) => (
+                <Chips.Removable
+                  key={type}
+                  onClick={() => {
+                    toggleType(type);
+                    filterButtonRef.current?.focus();
+                  }}
+                >
+                  {TYPE_LABELS[type]}
+                </Chips.Removable>
+              ))}
+            </Chips>
+          )}
+        </VStack>
       </VStack>
 
-      {hasActiveFilters ? (
+      <Modal
+        ref={filterModalRef}
+        open={filtersOpen}
+        onClose={() => setFiltersOpen(false)}
+        header={{ heading: "Filtrer verktøy" }}
+        className="verktoy-filter-sheet"
+      >
+        <Modal.Body>
+          {filtersOpen && (
+            <VStack gap="space-16">
+              <Select
+                label="Fagområde"
+                value={selectedDomain ?? ""}
+                onChange={({ target: { value } }) => setSelectedDomain(isValidDomain(value, allDomains) ? value : null)}
+              >
+                <option value="">Alle fagområder</option>
+                {allDomains.map((domain) => (
+                  <option key={domain} value={domain}>
+                    {DOMAIN_CONFIGS[domain].label}
+                  </option>
+                ))}
+              </Select>
+              {filterOptions}
+            </VStack>
+          )}
+        </Modal.Body>
+        <Modal.Footer>
+          <Button onClick={() => filterModalRef.current?.close()}>Vis {filtered.length} treff</Button>
+        </Modal.Footer>
+      </Modal>
+
+      {filterCount > 0 ? (
         <VStack gap="space-16">
           <HStack gap="space-12" align="center" justify="space-between" wrap>
             <HStack gap="space-12" align="center" wrap>
-              <BodyShort size="small" className="verktoy-subtle">
+              <BodyShort size="small" className="verktoy-subtle" role="status">
                 {filtered.length} av {activeItems.length} verktøy
               </BodyShort>
               {selectedDomain && (
-                <Chips size="small">
+                <Chips size="small" className="verktoy-filters-inline">
                   <Chips.Removable onClick={() => setSelectedDomain(null)}>
                     {DOMAIN_CONFIGS[selectedDomain].label}
                   </Chips.Removable>
@@ -429,7 +566,7 @@ export function CustomizationCatalog({ items }: CustomizationCatalogProps) {
             </Box>
           )}
         </VStack>
-      ) : (
+      ) : groupedByDomain.length > 0 ? (
         <VStack gap="space-24">
           {groupedByDomain.map(({ domain, total, preview }) => (
             <section key={domain} aria-labelledby={`domain-${domain}`}>
@@ -484,11 +621,13 @@ export function CustomizationCatalog({ items }: CustomizationCatalogProps) {
             </section>
           ))}
         </VStack>
+      ) : (
+        <BodyShort className="verktoy-subtle text-center">Ingen verktøy å vise.</BodyShort>
       )}
 
       <BodyShort size="small" className="verktoy-subtle text-center">
         Eier teamet en MCP-server?{" "}
-        <NextLink href="/mcp/fleet-gateway" className="verktoy-subtle underline">
+        <NextLink href="/mcp/fleet-gateway" className="verktoy-subtle verktoy-touch-link underline">
           Tilby den gjennom fleet-gateway
         </NextLink>
       </BodyShort>
@@ -499,6 +638,19 @@ export function CustomizationCatalog({ items }: CustomizationCatalogProps) {
         open={selectedItem !== null}
         onClose={() => setSelectedItem(null)}
         onNavigate={setSelectedItem}
+        feedback={
+          isToolFeedback({ page: TOOL_FEEDBACK_PAGE, item: feedbackItem }) && (
+            <Tilbakemelding
+              page={TOOL_FEEDBACK_PAGE}
+              item={feedbackItem}
+              variant="tool"
+              votes={feedbackTotals?.[feedbackItem]}
+              // Take the snapshot before voting so it can't already include the local increment.
+              loadingVotes={feedbackTotals === undefined}
+              onSubmitted={countVote}
+            />
+          )
+        }
       />
     </VStack>
   );

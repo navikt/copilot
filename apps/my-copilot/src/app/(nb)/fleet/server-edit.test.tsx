@@ -51,6 +51,21 @@ describe("EditServer and the shared fields", () => {
     expect(screen.getByRole("button", { name: "Publiser endringen" })).toBeDisabled();
   });
 
+  it("preserves explicit table roles in the tool cards", () => {
+    render(<EditServer {...props} />);
+    const table = screen.getByRole("table", { name: /Verktøy konsumentene får bruke/ });
+    expect(table).toHaveAttribute("role", "table");
+    const [head, body] = within(table).getAllByRole("rowgroup");
+    for (const group of [head, body]) {
+      expect(group).toHaveAttribute("role", "rowgroup");
+      for (const row of within(group).getAllByRole("row")) {
+        expect(row).toHaveAttribute("role", "row");
+        const role = group === head ? "columnheader" : "cell";
+        for (const cell of within(row).getAllByRole(role)) expect(cell).toHaveAttribute("role", role);
+      }
+    }
+  });
+
   it("edits a registry-only entry without app, internal address or tools", async () => {
     const registry = {
       name: "no.nav.team-a/docs",

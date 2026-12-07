@@ -46,6 +46,7 @@ jobs:
       copilot-survey: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.copilot-survey || 'false' }}
       copilot-metrics: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.copilot-metrics || 'false' }}
       fleet-gateway: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.fleet-gateway || 'false' }}
+      fleet-gateway-runtime: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.fleet-gateway-runtime || 'false' }}
       mcp-dolly: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.mcp-dolly || 'false' }}
       mcp-kodeverk: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.mcp-kodeverk || 'false' }}
       mcp-onboarding: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.mcp-onboarding || 'false' }}
@@ -154,6 +155,9 @@ jobs:
               - 'apps/fleet-control/internal/model/testdata/validator_contract.json'
               - '.github/workflows/fleet-gateway.yaml'
               - '.github/workflows/mise-build-deploy-nais.yaml'
+              - '.github/workflows/ci.yaml'
+            fleet-gateway-runtime:
+              - 'apps/fleet-gateway-runtime/**'
               - '.github/workflows/ci.yaml'
             mcp-dolly:
               - 'apps/mcp-dolly/**'
@@ -299,7 +303,7 @@ jobs:
           key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
           restore-keys: |
             ${{ runner.os }}-go-
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # ratchet:jdx/mise-action@v5.3.0
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # ratchet:jdx/mise-action@v5.4.0
         with:
           experimental: true
       - run: mise run install
@@ -341,7 +345,7 @@ jobs:
           key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
           restore-keys: |
             ${{ runner.os }}-go-
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # ratchet:jdx/mise-action@v5.3.0
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # ratchet:jdx/mise-action@v5.4.0
         with:
           experimental: true
       - run: mise run install
@@ -367,7 +371,7 @@ jobs:
           key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
           restore-keys: |
             ${{ runner.os }}-go-
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # ratchet:jdx/mise-action@v5.3.0
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # ratchet:jdx/mise-action@v5.4.0
         with:
           experimental: true
       - run: mise run install
@@ -400,7 +404,7 @@ jobs:
           key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
           restore-keys: |
             ${{ runner.os }}-go-
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # ratchet:jdx/mise-action@v5.3.0
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # ratchet:jdx/mise-action@v5.4.0
         with:
           experimental: true
       - run: mise run install
@@ -426,7 +430,7 @@ jobs:
           key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
           restore-keys: |
             ${{ runner.os }}-go-
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # ratchet:jdx/mise-action@v5.3.0
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # ratchet:jdx/mise-action@v5.4.0
         with:
           experimental: true
       - run: mise run install
@@ -466,7 +470,7 @@ jobs:
           key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
           restore-keys: |
             ${{ runner.os }}-go-
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # ratchet:jdx/mise-action@v5.3.0
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # ratchet:jdx/mise-action@v5.4.0
         with:
           experimental: true
       - run: mise run install
@@ -498,12 +502,39 @@ jobs:
           key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
           restore-keys: |
             ${{ runner.os }}-go-
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # ratchet:jdx/mise-action@v5.3.0
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # ratchet:jdx/mise-action@v5.4.0
         with:
           experimental: true
       - run: mise run install
       - run: mise run lint
       - run: mise run check
+
+  fleet-gateway-runtime:
+    name: fleet-gateway-runtime
+    needs: changes
+    if: needs.changes.outputs.fleet-gateway-runtime == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/fleet-gateway-runtime
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # ratchet:actions/cache@v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # ratchet:jdx/mise-action@v5.4.0
+        with:
+          experimental: true
+      - run: mise run install
+      - run: mise run lint
+      - run: mise run check
+      - run: mise run test
 
   mcp-kodeverk:
     name: mcp-kodeverk
@@ -524,7 +555,7 @@ jobs:
           key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
           restore-keys: |
             ${{ runner.os }}-go-
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # ratchet:jdx/mise-action@v5.3.0
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # ratchet:jdx/mise-action@v5.4.0
         with:
           experimental: true
       - run: mise run install
@@ -568,7 +599,7 @@ jobs:
           key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
           restore-keys: |
             ${{ runner.os }}-go-
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # ratchet:jdx/mise-action@v5.3.0
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # ratchet:jdx/mise-action@v5.4.0
         with:
           experimental: true
       - run: mise run install
@@ -610,7 +641,7 @@ jobs:
           key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
           restore-keys: |
             ${{ runner.os }}-go-
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # ratchet:jdx/mise-action@v5.3.0
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # ratchet:jdx/mise-action@v5.4.0
         with:
           experimental: true
       - run: mise run install
@@ -636,7 +667,7 @@ jobs:
           key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
           restore-keys: |
             ${{ runner.os }}-go-
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # ratchet:jdx/mise-action@v5.3.0
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # ratchet:jdx/mise-action@v5.4.0
         with:
           experimental: true
       - run: mise run install
@@ -662,7 +693,7 @@ jobs:
           key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
           restore-keys: |
             ${{ runner.os }}-go-
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # ratchet:jdx/mise-action@v5.3.0
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # ratchet:jdx/mise-action@v5.4.0
         with:
           experimental: true
       - run: mise run install
@@ -688,7 +719,7 @@ jobs:
           key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
           restore-keys: |
             ${{ runner.os }}-go-
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # ratchet:jdx/mise-action@v5.3.0
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # ratchet:jdx/mise-action@v5.4.0
         with:
           experimental: true
       - run: mise run install
@@ -714,7 +745,7 @@ jobs:
           key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
           restore-keys: |
             ${{ runner.os }}-go-
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # ratchet:jdx/mise-action@v5.3.0
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # ratchet:jdx/mise-action@v5.4.0
         with:
           experimental: true
       - run: mise run install
@@ -743,7 +774,7 @@ jobs:
           key: ${{ runner.os }}-pnpm-${{ hashFiles('**/pnpm-lock.yaml') }}
           restore-keys: |
             ${{ runner.os }}-pnpm-
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # ratchet:jdx/mise-action@v5.3.0
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # ratchet:jdx/mise-action@v5.4.0
         with:
           experimental: true
       - name: Configure GitHub Packages auth
@@ -781,7 +812,7 @@ jobs:
           key: ${{ runner.os }}-pnpm-${{ hashFiles('**/pnpm-lock.yaml') }}
           restore-keys: |
             ${{ runner.os }}-pnpm-
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # ratchet:jdx/mise-action@v5.3.0
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # ratchet:jdx/mise-action@v5.4.0
         with:
           experimental: true
       - name: Configure GitHub Packages auth
@@ -860,7 +891,7 @@ jobs:
         run: python3 scripts/build-local-dashboard.py --check
       - name: ShellCheck
         run: shellcheck scripts/install.sh scripts/publish-release.sh skills/*/*.sh
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # ratchet:jdx/mise-action@v5.3.0
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # ratchet:jdx/mise-action@v5.4.0
         with:
           experimental: true
       # ubuntu-latest moved to 26.04, whose default JDK is too new for the
@@ -1008,6 +1039,7 @@ jobs:
       - copilot-metrics
       - fleet-control
       - fleet-gateway
+      - fleet-gateway-runtime
       - mcp-dolly
       - mcp-kodeverk
       - mcp-onboarding

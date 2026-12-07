@@ -1,0 +1,6 @@
+Bruk **TokenX** (`tokenx.enabled: true`) når brukeren er innbygger (ID-porten), og **Entra ID On-Behalf-Of (OBO)** (`azure.application.enabled: true`) når brukeren er ansatt. Tjeneste A veksler inn brukerens token til et nytt token med tjeneste B som `aud` (med eksplisitt `accessPolicy` mellom A og B i `nais.yaml`), og tjeneste B validerer `iss`, `aud`, signatur og utløpstid. Vekslingen koster ett ekstra kall mot tokenutstederen, men bevarer brukeridentitet og sporbarhet til forskjell fra `client_credentials`, som fjerner brukerkonteksten.
+
+🔴 Rød sone: tokenveksling, tilgangsstyring og tokenvalidering, gå gjennom dette nøye.
+
+Still gjerne spørsmål om valgene over.
+

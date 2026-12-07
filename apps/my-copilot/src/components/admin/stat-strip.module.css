@@ -1,0 +1,73 @@
+@media screen and (width < 768px) {
+  .counters {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .counters > * {
+    grid-column: span 3;
+  }
+
+  /* End an odd-sized group with three cards so no row has a lone counter. */
+  .counters:has(> :first-child:nth-last-child(odd):not(:only-child)) > :nth-last-child(-n + 3) {
+    grid-column: span 2;
+  }
+
+  .counters > :only-child {
+    grid-column: 1 / -1;
+  }
+
+  .counters:has(> :first-child:nth-last-child(3), > :first-child:nth-last-child(4)) {
+    display: flex;
+  }
+
+  .counters:has(> :first-child:nth-last-child(3), > :first-child:nth-last-child(4)) > * {
+    flex: 1 1 auto;
+    padding-inline: var(--ax-space-4);
+  }
+
+  .counters:has(> :first-child:nth-last-child(4)) > * {
+    flex-basis: 0;
+  }
+
+  .counters:has(> :first-child:nth-last-child(4)) .label {
+    hyphens: auto;
+  }
+
+  .rich {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .card {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .label {
+    font-size: var(--ax-font-size-small);
+    font-weight: var(--ax-font-weight-regular);
+    line-height: var(--ax-font-line-height-medium);
+  }
+
+  .value,
+  .card > :global(.aksel-body-short--large) {
+    font-size: var(--ax-font-size-large);
+    font-weight: var(--ax-font-weight-bold);
+    line-height: var(--ax-font-line-height-large);
+  }
+}
+
+.value {
+  overflow-wrap: anywhere;
+}
+
+/* Preserve a single copy of the explanation and its original layout on desktop and in print. */
+@media print, (width >= 768px) {
+  .details,
+  .details[data-state] > :global(.aksel-read-more__content) {
+    display: contents;
+  }
+
+  .details > button {
+    display: none;
+  }
+}

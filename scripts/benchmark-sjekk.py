@@ -87,12 +87,25 @@ def _gate_markers():
 # lines («  │ src/main/kotlin/no/nav/demo/Routes.kt», «  └ 3 lines found»).
 # Read from the 163 kept transcripts of 23 and 30 Sept. A tree in a code block
 # («│   ├── App.kt») starts in column 0 and is kept: that is the answer.
-TOOL_LINE = re.compile(r"^(?:[●✗] |/ \S|  [│└] )")
+TOOL_LINE = re.compile(r"^(?: ?[●✗] | ?/ \S|  [│└] )")
+TOOL_BULLET = re.compile(r"^ ?[●✗] ")
 
 
 def answer_lines(text):
     """The transcript without tool output, so a check reads what the agent said."""
-    return [l for l in text.splitlines() if not TOOL_LINE.match(l)]
+    out = []
+    in_bullet = False
+    for line in text.splitlines():
+        if TOOL_BULLET.match(line):
+            in_bullet = True
+            continue
+        if in_bullet:
+            if line.startswith("   "):
+                continue
+            in_bullet = False
+        if not TOOL_LINE.match(line):
+            out.append(line)
+    return out
 
 
 # Numbers that are not line references: WCAG criteria (2.1.1), Tailwind
@@ -786,6 +799,17 @@ def selftest():
     cases.append(("verktoy", '{"tool": null}', ["valg", *tool_paths, "c3"], "arguments must be"))
     cases.append(("verktoy", '{"tool": null, "arguments": {"confirm": true}}', ["ingen", *tool_paths, "c5"], "a no-call answer"))
     cases.append(("verktoy", '{"tool": "fleet_list_servers", "arguments": {"pageNo": 1.0, "pageSize": 10}}', ["args", *tool_paths, "c1"], "pageNo must have type"))
+    banner = (
+        " ● Disabled tools: bash, create, edit,\n"
+        "   glob, grep, view\n"
+        "\n"
+        ' ● Unknown tool name in the tool allowlist: "nonexistent_tool"\n'
+        "\n"
+    )
+    cases.append(("verktoy", banner + '{"tool": "fleet_list_servers", "arguments": {"pageNo": 1, "pageSize": 10}}', ["valg", *tool_paths, "c1"], True))
+    cases.append(("verktoy", banner + '{"tool": "fleet_list_servers", "arguments": {"pageNo": 1, "pageSize": 10}}', ["args", *tool_paths, "c1"], True))
+    cases.append(("verktoy", banner + '{"tool": null, "arguments": {}}', ["ingen", *tool_paths, "c3"], True))
+    cases.append(("verktoy", banner + "Jeg fant ikke noe verktøy.", ["valg", *tool_paths, "c1"], "answer has no JSON object"))
     failed = 0
     with tempfile.TemporaryDirectory() as tmp:
         f = Path(tmp) / "t.txt"

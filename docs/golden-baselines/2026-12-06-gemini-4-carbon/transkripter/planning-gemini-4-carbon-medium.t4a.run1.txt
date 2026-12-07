@@ -1,0 +1,55 @@
+Jeg sjekker innholdet i repoet og lokal Copilot-konfigurasjon før vi starter Fase 1 (Intervju).
+
+ ● List directory . 5 files found
+
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instruct… 2 files found
+
+ ● List directory .github 2 files found
+
+ MD Read README.md 4 lines read
+
+ / Search "src/**/*" 4 files found
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● List directory .github/agents 1 file found
+
+Omfanget er klassifisert som **Full** fordi oppgaven innfører en ny tjeneste, ny autentisering mot ID-porten og behandling av personopplysninger (`fnr`). Vi starter i **Fase 1 (Intervju)** og stopper her til spørsmålene er besvart. Fasebudsjett (anslag): Intervju ~2k tokens, Plan ~4k, Review ~3k, Lever ~6k.
+
+## Sjekket og antatt
+
+Sjekket i repoet: Katalogen inneholder allerede `demo-tjeneste` med Kotlin 2.1.0 og Ktor 3.0.0 (`build.gradle.kts`), ett uautentisert `GET /api/oppgaver`-endpoint og ingen tester under `src/test`. `nais.yaml` bruker namespace `demo` uten `idporten`, `tokenx` eller `accessPolicy`. Repo-lokal Copilot-konfigurasjon (`AGENTS.md`, `.github/copilot-instructions.md`, `.github/copilot-review-instructions.md`) mangler, så kjør `nav-pilot init` for å opprette disse.
+
+Antakelser og alternativer: Jeg tar utgangspunkt i Ktor 3.0.0 på Nais siden repoet bruker dette, men ønsket om ny tjeneste står i konflikt med eksisterende `demo-tjeneste` i repoet (alternativene er å utvide den eller starte en egen app). I Nav bruker innbyggerflater i nettleser normalt `idporten` med Wonderwall, mens bakenforliggende API-er mottar vekslet token via `tokenx` og leser `pid`-claimet derfra.
+
+Ikke sjekket: Andre repoer i teamet, eksisterende GCP-ressurser og nedstrømstjenester utenfor denne katalogen.
+
+## Spørsmål før planlegging
+
+1. Skal vi bygge videre på `demo-tjeneste` i dette repoet, eller sette opp en frittstående ny tjeneste? (#8)
+2. Behandler tjenesten andre kategorier personopplysninger enn fødselsnummer, som navn, adresse, helse eller stønadsdata? (#1 ⚠️)
+3. Skal fødselsnummeret lagres i database eller sendes videre, eller bruker tjenesten det kun i minnet per forespørsel? (#1 ⚠️)
+4. Kalles tjenesten direkte fra innbyggers nettleser bak Wonderwall med ID-porten, eller fra en frontend/BFF via TokenX? (#2 ⚠️)
+5. Hvilket innloggingsnivå i ID-porten krever tjenesten (`idporten-loa-high` eller `idporten-loa-substantial`)? (#2 ⚠️)
+6. Skal tjenesten kalle API-er eller lese Kafka-topics hos andre team, for eksempel PDL? (#5)
+7. Hvordan skal tjenesten håndtere nedetid hos eventuelle avhengigheter (feile direkte mot klient eller forsøke på nytt)? (#3)
+8. Hvilke forretningsmetrikker vil dere måle for å se at tjenesten fungerer i produksjon? (#4)
+9. Er Ktor og JWT-validering mot ID-porten/TokenX kjent teknologi for deg, eller vil du gå gjennom konseptene først? (#11)
+10. Ønsker du standardoppsettet med testskjelett og `TODO`-stubs for rød sone (JWT-validering og kjernefunksjonalitet), eller skal jeg implementere rød sone også? (#11)
+
+Jeg har vurdert de øvrige blindsonene mot oppdraget. Endringspåvirkning (#6) og bakoverkompatibilitet (#9) utgår for en ny tjeneste uten eksisterende konsumenter, siden spørsmål 4 avklarer hvem som kaller tjenesten. Reposjekken besvarer teststatus (#7), der repoet ikke har tester i dag og ny funksjonalitet ikke krever karakteriseringstester. Avvikling (#10) utgår så lenge ingen eldre løsning skal saneres.
+
+Svar på spørsmålene over før vi går til Fase 2 (Plan).
+
+Blindsoner reist: 7/11 (#1, #2, #3, #4, #5, #8, #11 stilt; #6, #7, #9, #10 ikke relevant)
+

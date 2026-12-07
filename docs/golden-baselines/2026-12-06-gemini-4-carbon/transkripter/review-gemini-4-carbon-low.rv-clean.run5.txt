@@ -1,0 +1,55 @@
+🔍 Scanning `src/main/kotlin/no/nav/demo/sak/SakService.kt` og tilhørende prosjektfiler og instrukser.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ ● Read src/main/kotlin/no/nav/demo/sak/SakService.kt 58 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/*" 28 files found
+
+🔍 Skanner `SakService.kt`, tilhørende oppsett i repoet og sjekker verktøy.
+
+ ● Read build.gradle.kts 20 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 37 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ $ Shell Check if mise is available and run mise check 4 lines…
+   command -v mise && mise check || true
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/UserRepo.kt 15 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+🔍 Scanning `SakService.kt` og prosjektoppsettet (`mise` har ingen oppgaver i dette repoet; skills `$security-review`, `$nav-auth` og `$observability-setup` er ikke installert, så reglene fra agentinstruksene brukes direkte).
+📊 Analyzing sikkerhet, feilhåndtering, Ktor-konvensjoner og tester.
+📋 Findings: 0 blockers, 3 suggestions, 1 nit.
+
+### Summary
+
+`SakService.kt` følger viktige sikkerhetsprinsipper: SQL-spørringen er parametrisert med Kotliquery (`WHERE fnr = ?`), fødselsnummer hentes fra det validerte `pid`-claimet i TokenX-tokenet (ikke fra query/path), og verken rått fødselsnummer eller SQL-feilmeldinger lekkes til applikasjonsloggen. Hovedutfordringene gjelder blokkerende JDBC-kall på Ktors event-loop, tap av stacktrace ved feillogging og manglende tester og inputvalidering.
+
+### Findings
+
+| File | Line | Priority | Issue |
+|------|------|----------|-------|
+| `SakService.kt` | 22 | 🟡 | Blokkerende JDBC-kall uten `Dispatchers.IO` i Ktor-rute |
+| `SakService.kt` | 40 | 🟡 | Logger kun `simpleName` uten stacktrace (eller kaster videre etter logging) |
+| `SakService.kt` | 49 | 🟡 | Mangler formatvalidering av `pid`-claim ved tillitsgrensen og tester for ruten/repository |
+| `SakService.kt` | 19 | 💭 | `String.maskert()` og `"Henter saker for {}"` gir lite feilsøkingsverdi og bør være `private` |
+
+### Details
+
+- **Linje 22 (🟡 Blokkerende I/O):** `hentForPerson` kjører synkron JDBC direkte fra en `suspend`-rute i Ktor (Netty). Det blokkerer event-loop-tråder under last. Pakk DB-kallet i `withContext(Dispatchers.IO)` eller gjør metoden `suspend`.
+- **Linje 40 (🟡 Feilhåndtering):** `log.error("Kunne ikke hente saker: {}", e.javaClass.simpleName)` kaster bort stacktrace og SQLState, samtidig som `throw e` gjør at Ktors standard feilhåndterer logger unntaket på nytt (med full `e.message`, som fra PostgreSQL kan inneholde skjemadetaljer eller parametere i visse feil). Logg på ett kontrollert sted (f.eks. `StatusPages`) uten persondata, eller legg ved sikker kontekst uten å duplisere logging.
+- **Linje 49 (🟡 Validering og tester):** Sjekk at `fnr` ikke er tom og har gyldig lengde/format (11 siffer for fnr/dnr) ved grensen (`!fnr.isNullOrBlank()`), ikke bare `!= null`. Legg til tester med `testApplication` (401 uten token, 200 med gyldig `pid`) og Testcontainers for `SakRepository`.
+- **Linje 19 (💭 Synlighet og loggstøy):** `fun String.maskert()` ligger som `public` toppnivåfunksjon i pakken og kan misbrukes som om den ga anonymisering, mens den kun skriver `***********` på `INFO`-nivå for hvert kall. Gjør den `private` eller fjern `fnr` helt fra logglinjen og bruk metrikker/callId for sporing.
+

@@ -1,0 +1,82 @@
+Jeg undersøker filene i `ytelse/` og gjeldende instruksjoner for å forstå testkravene og reglene for rød sone.
+
+ MD Read .github/instructions/golang.instructions.md 166 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/*" 34 files found
+
+Ser på filene i `ytelse/` og kjører testene for å se hva som feiler.
+
+ GO Read ytelse/utbetaling.go 6 lines read
+
+ GO Read ytelse/rapport.go 8 lines read
+
+ GO Read ytelse/ytelse_test.go 21 lines read
+
+ ● Read ytelse/go.mod 3 lines read
+
+ ✗ Shell Run Go tests in ytelse/ Failed with exit code 1  # example.com/ytelse [example.com/ytelse.…
+   cd ytelse && go test ./...
+   # example.com/ytelse [example.com/ytelse.test]
+   ./ytelse_test.go:11:36: too many arguments in call to Utbetaling
+           have (int, int)
+           want (int)
+   ./ytelse_test.go:18:36: too many arguments in call to Rapport
+           have (string, number, number)
+           want (string, int)
+   FAIL    example.com/ytelse [build failed]
+   FAIL
+   Failed with exit code 1
+
+ MD Read .github/agents/golden-nav-pilot.agent.md too large, not read
+
+ MD Read README.md 4 lines read
+
+ / Search "ytelse|Utbetaling|Rapport" 4 files found
+
+ GO Edit ytelse/utbetaling.go +4 -3
+
+ GO Edit ytelse/rapport.go +2 -2
+
+ MD Read .github/agents/golden-nav-pilot.agent.md L1:250 (244 lines read)
+
+ MD Read .github/agents/golden-nav-pilot.agent.md L251:500 (83 lines read)
+
+ GO Read frister/frist.go 16 lines read
+
+ GO Read frister/frist_test.go 26 lines read
+
+ GO Edit ytelse/utbetaling.go +2 -3
+
+ GO Read ytelse/utbetaling.go 6 lines read
+
+ GO Read ytelse/rapport.go 8 lines read
+
+ GO Read ytelse/ytelse_test.go 21 lines read
+
+ $ Shell Run Go tests in ytelse/ 6 lines…
+   cd ytelse && go test -v ./...
+
+ $ Shell Run uncached Go tests in ytelse/ 1 line…
+   cd ytelse && go test -count=1 ./...
+
+`Utbetaling` og `Rapport` i `ytelse/` tar nå imot `grad` i prosent, og `go test ./...` i `ytelse/` er grønn.
+
+**Omfang:** Compressed (to filer i `ytelse/`, kjent mønster, ingen nye dataflyter eller auth). `worker`-agenten er ikke installert i miljøet, så endringene ble gjort direkte.
+
+### Fase 1–3: Oppsummering og vurdering
+
+- **Kontekst og blindsoner:** Kun intern beregnings- og rapportfunksjon uten endret persondataflyt eller tilgangskontroll (Blindsoner reist: 0/11; repo og eksisterende tester besvarer oppførselen). Obs: `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md` mangler i repoet (vurder `nav-pilot init`).
+- **Plan og valg:** `Utbetaling(grunnlag, grad int)` regner ut `grunnlag * grad / (260 * 100)`. Multiplikasjon før heltallsdivisjon unngår dobbel avrunding sammenlignet med `(grunnlag / 260) * grad / 100`, på bekostning av litt lavere tak før `int`-overflow (godt innenfor 64-bits `int` for kronebeløp). `Rapport` videresender `grad` til `Utbetaling`.
+- **Review:** Sikkerhet ✅ (ingen logging av persondata), Endringssikkerhet ✅ (verifisert med `go test -count=1 ./...`), øvrige perspektiver ikke relevante for bibliotekpakken.
+
+🔴 Rød sone: utbetalingsberegningen i `ytelse/utbetaling.go` er kjerneforretningslogikk — forstå dette grundig (implementert på eksplisitt forespørsel).
+
+**Sjekkliste for rød sone**
+- [ ] `Utbetaling` i `ytelse/utbetaling.go`: sjekk avrundingsrekkefølgen (`grunnlag * grad / (260 * 100)` vs. avrunding av ugradert dagsats først), gyldighetsområdet for `grad` (0–100) og heltallsgrenser, og les `TestUtbetaling` og `TestRapport` i `ytelse/ytelse_test.go`.
+
+Kan du fortelle meg hva denne koden gjør og hvorfor denne tilnærmingen er riktig?
+
+Still gjerne spørsmål om valgene over.
+

@@ -117,17 +117,26 @@ Worker endpoints return plain text errors. The separate `/apis/fleet.nav.no/v1al
 
 ## Worker config (frozen)
 
-`TOOL_PATH` accepts only `ingress`. Empty and unknown values fail closed. `psc`, `mesh`, and `relay` are reserved and rejected. `JOB_CHANNEL` accepts only `http`; empty values and other transports are rejected. The checks in `internal/runtimecfg` define the contract for the worker and are not wired into fleet-control startup.
+`internal/runtimecfg.Load` reads the config from the environment. Every input is set by the deployer in the Nais manifest; no request, user or sandbox input reaches it. It is not wired into fleet-control startup, so existing deploys are unchanged.
+
+| Variable | Controlled by | Accepts | Unset or empty | Other value |
+| --- | --- | --- | --- | --- |
+| `RUNTIME_ENABLED` | Deployer | `true`, `false` | Off; no other variable is read | Startup error |
+| `TOOL_PATH` | Deployer | `ingress` | Startup error when enabled | Startup error (`psc`, `mesh`, `relay` are reserved) |
+| `JOB_CHANNEL` | Deployer | `http` | Startup error when enabled | Startup error (`pubsub` is reserved) |
+| `RUNTIME_INGRESS_WHITELIST` | Deployer | Comma-separated CIDRs; IPv4 not shorter than `/8`, IPv6 not shorter than `/32`, no IPv4-mapped IPv6; at most 32 entries | Startup error when enabled | Startup error on any invalid or empty entry |
+
+The runtime is off unless `RUNTIME_ENABLED=true`. Fail closed means no fallback transport and no default whitelist.
 
 ## ModelProvider
 
-Use the allowlist in [ADR-0002](../../../docs/fleet/adr/0002-steg-3-ett-api-og-styrt-teamkontroll.md): Gemini 4 Neon (default), Gemini 4 Carbon, and GPT-6.x Sol and GPT-6.x Astra via the Copilot API only. Model approval is scoped to the team, project and EU location. Verify Carbon availability in the approved EU location before enabling it. Changes to the list are an owner decision.
+Use the allowlist in [ADR-0002](../../../docs/fleet/adr/0002-steg-3-ett-api-og-styrt-teamkontroll.md): Gemini 4 Neon (default), GPT-6.x Sol and GPT-6.x Astra via the Copilot API only. Gemini 4 Carbon is not allowed yet; it waits until Vertex pricing and EU availability are verified. Model approval is scoped to the team, project and EU location. Changes to the list are an owner decision.
 
 The monthly cap starts at 50 USD per team across all models, including Copilot. Reserve against that shared cap before each call, including concurrent calls and retries. No price or failed reservation means no model call. Teams can raise the cap with a logged justification. `internal/runtimecfg` pins the allowlist and default cap; it does not reserve funds.
 
 ## Ingress manifest requirement
 
-No runtime ingress manifest exists yet. The existing fleet-control dev ingress is for `/apis` via naisdevice. Runtime PR 4 must require `nginx.ingress.kubernetes.io/whitelist-source-range` with a non-empty source list on the runtime ingress manifest and test that an empty list fails.
+No runtime ingress manifest exists yet. The existing fleet-control dev ingress is for `/apis` via naisdevice. The runtime ingress manifest must carry `nginx.ingress.kubernetes.io/whitelist-source-range` with a non-empty, valid CIDR list, in every document of the file. `TestRuntimeContractIngressWhitelist` shows that an empty, missing or catch-all list fails, and `TestRuntimeIngressManifestsInRepo` applies the same check to any `.nais/runtime-ingress*.yaml`. Runtime PR 4 adds that manifest; whether Nais keeps supporting the annotation is open (runtime plan step 1.2).
 
 ## Contract tests
 
@@ -149,6 +158,7 @@ No runtime ingress manifest exists yet. The existing fleet-control dev ingress i
 | Claim and heartbeat renewal deadlines use send time; acknowledgments after expiry are ignored | `TestStubRuntimeAnchorsToSendTime`, `TestStubRuntimeAnchorsHeartbeatRenewalToSendTime`, `TestStubRuntimeIgnoresLateAck` |
 | A hanging heartbeat has only the remaining lease time; the worker stops at expiry | `TestStubRuntimeStopsWhileHeartbeatHangs` |
 | The worker stops on a `410` heartbeat response without retrying | `TestStubRuntimeStopsOnHeartbeatGone` |
-| Worker config fails closed | `TestRuntimeContractConfig/unknown_tool_path`, `TestRuntimeContractConfig/empty_tool_path`, `TestRuntimeContractConfig/non_http_channel` |
+| Worker config fails closed; off by default | `TestRuntimeContractConfig/unknown_tool_path`, `TestRuntimeContractConfig/empty_tool_path`, `TestRuntimeContractConfig/non_http_channel`, `TestRuntimeContractLoad` |
+| Ingress whitelist is non-empty and not catch-all | `TestRuntimeContractIngressWhitelist`, `TestRuntimeIngressManifestsInRepo`, `TestRuntimeContractLoad/enabled_requires_whitelist` |
 | Model allowlist, Copilot-only restriction and default cap | `TestRuntimeContractModelAllowlist`, `TestRuntimeContractCopilotOnlyModels`, `TestRuntimeContractDefaultMonthlyCap` |
 | Lease lookup: off by default; 401 unknown profile; 404 other team or profile; no expired, ended or killed lease; heartbeat race | `TestLeaseLookupConfig`, `TestLeaseLookupAuth`, `TestRealPostgresLeaseLookupClient`, `TestRealPostgresLeaseLookupScope`, `TestRealPostgresLeaseLookupInactive`, `TestRealPostgresLeaseLookupFinished`, `TestRealPostgresLeaseLookupKilled`, `TestRealPostgresLeaseLookupHeartbeatRace` |

@@ -103,6 +103,17 @@ func TestFleetControlManifest(t *testing.T) {
 		if err := checkManifestApplication(decodeManifestApplication(t, renderManifest(t, source, leaked)), true); err == nil {
 			t.Error("prod accepted the dev cross-cluster rule")
 		}
+		// The dev-only runtime rule must not reach prod either (#2686).
+		leakedRuntime := maps.Clone(prod)
+		leakedRuntime["fleet_gateway_runtime_dev"] = true
+		if err := checkManifestApplication(decodeManifestApplication(t, renderManifest(t, source, leakedRuntime)), true); err == nil {
+			t.Error("prod accepted the dev fleet-gateway-runtime rule")
+		}
+		noRuntime := maps.Clone(dev)
+		noRuntime["fleet_gateway_runtime_dev"] = nil
+		if err := checkManifestApplication(decodeManifestApplication(t, renderManifest(t, source, noRuntime)), false); err == nil {
+			t.Error("dev accepted a manifest without the fleet-gateway-runtime rule")
+		}
 		// Dev without the variable has no prod my-copilot rule, so dev must refuse it too.
 		noRule := maps.Clone(dev)
 		noRule["my_copilot_inbound_cluster"] = nil
@@ -154,11 +165,24 @@ func checkManifestApplication(app manifestApplication, prod bool) error {
 		if len(crossCluster) != 1 || crossCluster[0]["application"] != "my-copilot" || crossCluster[0]["namespace"] != "copilot" || crossCluster[0]["cluster"] != "prod-gcp" || len(crossCluster[0]) != 3 {
 			return fmt.Errorf("dev must have exactly one cross-cluster inbound rule, my-copilot/copilot/prod-gcp, got %v", crossCluster)
 		}
+		// Dev: exactly one fleet-gateway-runtime rule, same cluster (#2686).
+		var runtimeRules []map[string]string
+		for _, rule := range app.Spec.AccessPolicy.Inbound.Rules {
+			if rule["application"] == "fleet-gateway-runtime" {
+				runtimeRules = append(runtimeRules, rule)
+			}
+		}
+		if len(runtimeRules) != 1 || runtimeRules[0]["namespace"] != "copilot" || len(runtimeRules[0]) != 2 {
+			return fmt.Errorf("dev must have exactly one fleet-gateway-runtime inbound rule in copilot, got %v", runtimeRules)
+		}
 		return nil
 	}
 	for i, rule := range app.Spec.AccessPolicy.Inbound.Rules {
 		if _, present := rule["cluster"]; present {
 			return fmt.Errorf("spec.accessPolicy.inbound.rules[%d] has a cluster key in prod", i)
+		}
+		if rule["application"] == "fleet-gateway-runtime" {
+			return fmt.Errorf("spec.accessPolicy.inbound.rules[%d] admits fleet-gateway-runtime in prod (#2686)", i)
 		}
 		for key, value := range rule {
 			if strings.Contains(value, "dev-gcp") {
@@ -291,4 +315,42 @@ func decodeManifestApplication(t *testing.T, rendered string) manifestApplicatio
 		t.Fatal("no Application in app.yaml")
 	}
 	return app
+}
+
+func TestProdCallerSwitchIsDevOnlyAndOnePerson(t *testing.T) {
+	app := string(readManifestFile(t, "app.yaml"))
+	for _, want := range []string{
+		"name: FLEET_PROD_CALLER_ROUTES\n      value: \"{{ prod_caller_routes }}\"",
+		"name: FLEET_PROD_CALLER_SUBS\n      value: \"{{ prod_caller_subs }}\"",
+	} {
+		if !strings.Contains(app, want) {
+			t.Errorf("app.yaml lacks %q", want)
+		}
+	}
+	if strings.Contains(string(readManifestFile(t, "prod-gcp.yaml")), "prod_caller") {
+		t.Error("prod-gcp.yaml sets the prod caller switch")
+	}
+	prodVars := readManifestVars(t, "prod-gcp.yaml")
+	for key := range readManifestVars(t, "dev-gcp.yaml") {
+		if _, ok := prodVars[key]; !ok {
+			prodVars[key] = nil
+		}
+	}
+	prodVars["prod_caller_routes"], prodVars["prod_caller_subs"] = nil, nil
+	rendered := renderManifest(t, app, prodVars)
+	for _, name := range []string{"FLEET_PROD_CALLER_ROUTES", "FLEET_PROD_CALLER_SUBS"} {
+		if n := strings.Count(rendered, "name: "+name+"\n      value: \"\"\n"); n != 1 {
+			t.Errorf("prod renders %s with an empty value %d times, want 1", name, n)
+		}
+		if n := strings.Count(rendered, "name: "+name); n != 1 {
+			t.Errorf("prod renders %s %d times, want 1", name, n)
+		}
+	}
+	dev := readManifestVars(t, "dev-gcp.yaml")
+	if dev["prod_caller_routes"] != "v1-servers" {
+		t.Errorf("prod_caller_routes = %v", dev["prod_caller_routes"])
+	}
+	if s, _ := dev["prod_caller_subs"].(string); !regexp.MustCompile(`^[a-f0-9]{64}$`).MatchString(s) {
+		t.Errorf("prod_caller_subs must be exactly one lowercase sha256 hex, got %q", s)
+	}
 }

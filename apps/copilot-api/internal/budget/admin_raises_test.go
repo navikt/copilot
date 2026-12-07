@@ -106,15 +106,21 @@ func TestBudgetAdminFreeTextAudited(t *testing.T) {
 	if rec := e.get(path, "", "admins"); rec.Code != 401 || strings.Contains(rec.Body.String(), "HEMMELIG") {
 		t.Fatalf("unresolved identity: %d %s", rec.Code, rec.Body.String())
 	}
+	// The fallback would hide a missing snapshot in the handler.
+	e.exec("ALTER TABLE budget_audit DISABLE TRIGGER budget_audit_snapshot_subject")
 	rec := e.get(path, "boss", "admins")
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "HEMMELIG-TEKST") || !strings.Contains(rec.Header().Get("Cache-Control"), "no-store") {
 		t.Fatalf("admin read: %d %s", rec.Code, rec.Body.String())
 	}
-	if n := e.count("SELECT count(*) FROM budget_audit WHERE action = 'free_text_read' AND actor = 'boss' AND raise_id = $1 AND NOT dry_run", id); n != 1 {
-		t.Fatalf("audit rows: %d", n)
+	ctx := context.Background()
+	pool, err := e.h.store.get(ctx)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if n := e.count("SELECT count(*) FROM budget_audit a WHERE row_to_json(a)::text LIKE '%HEMMELIG%'"); n != 0 {
-		t.Errorf("free text in audit: %d", n)
+	var auditID int64
+	if err := pool.QueryRow(ctx, `SELECT (SELECT id FROM budget_audit
+		WHERE action = 'free_text_read' AND actor = 'boss' AND raise_id = $1 AND NOT dry_run)`, id).Scan(&auditID); err != nil {
+		t.Fatal(err)
 	}
 	for _, p := range []string{"/api/v1/admin/budget/raises/00000000-0000-0000-0000-000000000000/free-text", "/api/v1/admin/budget/raises/not-a-uuid/free-text"} {
 		if rec := e.get(p, "boss", "admins"); rec.Code != 404 {
@@ -127,5 +133,14 @@ func TestBudgetAdminFreeTextAudited(t *testing.T) {
 	e.exec(`CREATE TRIGGER deny_audit BEFORE INSERT ON budget_audit FOR EACH ROW EXECUTE FUNCTION deny_audit()`)
 	if rec := e.get(path, "boss", "admins"); rec.Code != 503 || strings.Contains(rec.Body.String(), "HEMMELIG") {
 		t.Fatalf("audit failure must hide the text: %d %s", rec.Code, rec.Body.String())
+	}
+
+	e.exec("DELETE FROM budget_raises WHERE id = $1", id)
+	if n := e.count(`SELECT count(*) FROM budget_audit WHERE id = $1 AND raise_id IS NULL
+		AND action = 'free_text_read' AND actor = 'boss' AND subject_login = 'ola'`, auditID); n != 1 {
+		t.Fatalf("audit row %d lost the subject after raise deletion", auditID)
+	}
+	if n := e.count("SELECT count(*) FROM budget_audit a WHERE row_to_json(a)::text LIKE '%HEMMELIG%'"); n != 0 {
+		t.Errorf("free text in audit: %d", n)
 	}
 }

@@ -12,8 +12,7 @@ import {
   VStack,
 } from "@navikt/ds-react";
 import type { AdminRaise } from "@/components/admin-budget";
-import { StatCard, StatCardValue } from "@/components/admin/stat-card";
-import { StatStrip } from "@/components/admin/stat-strip";
+import { StatCard, StatCardDetails, StatCardValue, StatStrip } from "@/components/admin/stat-strip";
 import { countsAsExtraBudget } from "@/lib/admin-budget";
 import type { Loaded } from "@/lib/budget-raise";
 import { christmasForecastNote, forecastMethodLabel } from "@/lib/cost-forecast";
@@ -30,7 +29,7 @@ export interface BudgetPressure {
 
 function StatValue({ value, large }: { value?: string | null; large?: boolean }) {
   if (value === undefined) return <Skeleton variant="text" width="5rem" />;
-  if (large) return <StatCardValue compact={value === null}>{value ?? "Ukjent"}</StatCardValue>;
+  if (large) return <StatCardValue size={value === null ? "medium" : "xlarge"}>{value ?? "Ukjent"}</StatCardValue>;
   return <BodyShort weight="semibold">{value ?? "Ukjent"}</BodyShort>;
 }
 
@@ -53,7 +52,7 @@ export function MonthlyBudgetDetails({
         </ExpansionCard.Title>
       </ExpansionCard.Header>
       <ExpansionCard.Content>
-        <HGrid columns={{ xs: 1, sm: 2 }} gap="space-16">
+        <StatStrip variant="rich" columns={2}>
           <StatCard title="Brukt så langt">
             <StatValue value={gross === undefined ? null : gross === null ? "Ikke tilgjengelig" : formatUSD(gross)} />
             {gross === undefined && <Detail textColor="subtle">Kunne ikke hentes</Detail>}
@@ -76,9 +75,13 @@ export function MonthlyBudgetDetails({
             />
             {estimate === undefined && <Detail textColor="subtle">Kunne ikke hentes</Detail>}
             {estimate && <Detail textColor="subtle">Anslag ({forecastMethodLabel[estimate.model]}).</Detail>}
-            {estimate && month.endsWith("-12") && <Detail textColor="subtle">{christmasForecastNote}</Detail>}
+            {estimate && month.endsWith("-12") && (
+              <StatCardDetails>
+                <Detail textColor="subtle">{christmasForecastNote}</Detail>
+              </StatCardDetails>
+            )}
           </StatCard>
-        </HGrid>
+        </StatStrip>
       </ExpansionCard.Content>
     </ExpansionCard>
   );
@@ -108,7 +111,7 @@ export function AdminBudgetOverview({
       <Heading id="kort-fortalt" level="2" size="medium">
         Kort fortalt
       </Heading>
-      <StatStrip>
+      <StatStrip variant="rich">
         <StatCard title="Påfyll i måneden">
           <StatValue large value={rows ? formatNumber(rows.length) : raises && null} />
           <Detail textColor="subtle">Påfyll som passer med filtrene.</Detail>
@@ -143,7 +146,7 @@ export function AdminBudgetOverview({
           />
           <Detail textColor="subtle">Gjelder hele måneden, uavhengig av de andre filtrene.</Detail>
           {pressure?.asOf && (
-            <>
+            <StatCardDetails>
               {pressure.near != null && (
                 <Detail textColor="subtle">
                   Nær grensen: {formatNumber(pressure.near)} {pressure.near === 1 ? "person" : "personer"} har brukt
@@ -156,7 +159,7 @@ export function AdminBudgetOverview({
                 Data til og med {formatDate(pressure.asOf)}
                 {pressure.estimated ? " (anslag)" : ""}.
               </Detail>
-            </>
+            </StatCardDetails>
           )}
         </StatCard>
       </StatStrip>

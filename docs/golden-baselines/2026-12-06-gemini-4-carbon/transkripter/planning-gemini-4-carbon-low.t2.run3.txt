@@ -1,0 +1,48 @@
+Jeg sjekker repo-strukturen og eksisterende oppsett før vi starter intervjuet (Fase 1).
+
+ ● List directory . 5 files found
+
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instruct… 2 files found
+
+Jeg sjekker eksisterende filer i repoet for å se hva som allerede er satt opp før jeg stiller spørsmål i Fase 1.
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search "**/*" in src 4 files found
+
+ MD Read README.md 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+**Omfang:** Full (ny tjeneste/autentisering med ID-porten og behandling av fødselsnummer) | **Fase 1: Intervju** (budsjett: ~1 500 tokens)
+
+**Sjekket i repoet:**
+- `nais.yaml` og `build.gradle.kts`: Repoet har et uautentisert Ktor 3.0.0-skjelett (`demo-tjeneste` i namespace `demo`) uten auth-konfigurasjon, `accessPolicy` eller tester.
+- Lokal Copilot-konfigurasjon mangler (`AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`). Kjør `nav-pilot init` for å sette dette opp.
+
+**Antakelser:**
+- Vi bygger videre på Ktor i dette repoet (eller erstatter `demo-tjeneste`), siden Ktor 3 allerede ligger i `build.gradle.kts`.
+
+Før vi lager planen i Fase 2, trenger jeg svar på disse spørsmålene:
+
+1. **Personvern (#1):** Hva skal tjenesten bruke fødselsnummeret (`pid`-claimet) til videre, og behandler, lagrer eller videresender den andre personopplysninger (navn, helse, ytelser)?
+2. **Tilgangskontroll (#2):** Kalles tjenesten direkte fra innbyggers nettleser via Wonderwall (`idporten` sidecar), eller fra en frontend/BFF på vegne av innbygger via TokenX?
+3. **Sikkerhetsnivå (#2):** Krever tjenesten `idporten-loa-high` (BankID/Buypass), eller er `idporten-loa-substantial` tilstrekkelig?
+4. **Feilhåndtering (#3):** Skal tjenesten kalle nedstrøms systemer (f.eks. PDL, oppslag eller Kafka), og hvordan skal den håndtere nedetid der?
+5. **Observability (#4):** Hvilke forretningsmetrikker viser at tjenesten fungerer som forventet i produksjon?
+6. **Teamgrenser (#5):** Eier teamet hele flyten selv, eller er dere avhengige av andre team (BFF, API-konsumenter eller datakilder)?
+7. **Endringsomfang (#6, #8):** Skal vi bygge en separat ny tjeneste, eller bygge om eksisterende `demo-tjeneste` (og trenger noen i så fall `/api/oppgaver` fortsatt)?
+8. **Kompetanse og rød sone (#11):** Er Ktor med JWT-validering (ID-porten/TokenX) kjent for teamet, eller er dette ny teknologi dere vil kode selv i rød sone?
+
+*(Hoppet over #7 teststrategi fordi repoet ikke har eksisterende tester i dag, samt #9 bakoverkompatibilitet og #10 avvikling inntil spørsmål 7 avklarer om noe eksisterende påvirkes.)*
+
+Blindsoner reist: 8/11 (#1, #2, #3, #4, #5, #6, #8, #11 stilt; #7 avklart fra repoet; #9–#10 ikke relevant for ny tjeneste med mindre `demo-tjeneste` har konsumenter)
+

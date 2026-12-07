@@ -5,6 +5,7 @@ import { fleetApi } from "@/lib/fleet-control";
 import { PLATFORM_TEAM } from "@/lib/fleet-approval";
 import { BodyLong, Box, Heading, HStack, Stack, VStack } from "@navikt/ds-react";
 import { Breadcrumbs, FleetNav, type FleetNavProps } from "./nav";
+import styles from "@/components/admin/admin-responsive.module.css";
 
 export const fleetRobots = { index: false, follow: false };
 
@@ -83,8 +84,8 @@ export function FleetFrame({
 }) {
   const trail: Crumb[] = [{ label: "Fleet", href: "/fleet" }, ...(crumbs || [])];
   return (
-    <main id="hovedinnhold" tabIndex={-1}>
-      <div className="max-w-7xl mx-auto">
+    <main id="hovedinnhold" tabIndex={-1} className={styles.layout}>
+      <div className={`max-w-7xl ${styles.centered}`}>
         <Box
           paddingBlock={{ xs: "space-16", sm: "space-20", md: "space-32" }}
           paddingInline={{ xs: "space-16", sm: "space-20", md: "space-32", lg: "space-40" }}
@@ -100,7 +101,10 @@ export function FleetFrame({
                 <FleetNav {...nav} />
               </Box>
             )}
-            <VStack gap="space-32" className={`min-w-0 flex-1 break-words ${bare ? "max-w-2xl mx-auto" : ""}`}>
+            <VStack
+              gap="space-32"
+              className={`min-w-0 flex-1 break-words ${bare ? `max-w-2xl ${styles.centered}` : ""}`}
+            >
               <VStack gap="space-12">
                 {crumbs !== false && title !== "Fleet" && <Breadcrumbs trail={trail} current={title} />}
                 {/* The action sits on the H1 row and wraps below it on a narrow screen. */}

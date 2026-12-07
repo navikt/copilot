@@ -32,6 +32,8 @@ type Config struct {
 	// ProdCallerRoutes is FLEET_PROD_CALLER_ROUTES. Empty or unknown: the
 	// prod my-copilot client may call whoami only.
 	ProdCallerRoutes string
+	// ProdCallerSubs is FLEET_PROD_CALLER_SUBS, see parseProdSubs. Empty: nobody.
+	ProdCallerSubs string
 }
 
 // API is the wired HTTP layer. The database arrives later, through Connect.
@@ -53,6 +55,11 @@ func New(cfg Config) (*API, error) {
 	srv.cluster = cfg.Cluster
 	srv.devPublish = auth.DevCluster(cfg.Cluster)
 	srv.prodCaller = prodCallerRoutes(cfg.ProdCallerRoutes)
+	subs, err := parseProdSubs(cfg.ProdCallerSubs)
+	if err != nil {
+		return nil, err
+	}
+	srv.prodSubs = subs
 	if cfg.OperatorTeam == "" {
 		slog.Warn("FLEET_CONTROL_OPERATOR_TEAM empty: nobody can approve MCP servers")
 	}
@@ -241,6 +248,8 @@ type server struct {
 	// prodCaller is what the prod my-copilot client may call here, by mux
 	// pattern (FLEET_PROD_CALLER_ROUTES, default whoami only).
 	prodCaller map[string][]string
+	// prodSubs limits which persons the prod client may act for; zero is nobody.
+	prodSubs prodSubs
 	// teamsUnbound: no Console service account yet; /ready says so but stays 200.
 	teamsUnbound bool
 	// cluster is NAIS_CLUSTER_NAME; route targets must be in it, since the

@@ -1,5 +1,6 @@
 # Values scripts/testdata-scan.sh accepts in public test data, one per line.
 # Seeded from main on 2026-11-26. Add only values that are public on purpose.
+-fss-pub.nais.io
 00000000-0000-4000-8000-000000000001
 aksel-mcp.nav.no
 aksel.nav.no
@@ -12,6 +13,8 @@ mcp.ekstern.dev.nav.no
 mcp.intern.dev.nav.no
 mcp.intern.nav.no
 mimir.nav.cloud.nais.io
+pdl-api.dev-fss-pub.nais.io
+pdl-api.prod-fss-pub.nais.io
 pdl-docs.ansatt.nav.no
 tempo.dev-gcp.nav.cloud.nais.io
 tempo.prod-gcp.nav.cloud.nais.io

@@ -12,6 +12,7 @@ import (
 	"github.com/navikt/copilot/apps/copilot-api/internal/budget"
 	"github.com/navikt/copilot/apps/copilot-api/internal/config"
 	"github.com/navikt/copilot/apps/copilot-api/internal/feedback"
+	"github.com/navikt/copilot/apps/copilot-api/internal/problem"
 	"github.com/navikt/copilot/apps/copilot-api/internal/profile"
 )
 
@@ -126,9 +127,21 @@ func API(config *config.Config, bqHandlers *copilot.Handlers, adminHandlers *adm
 	budget.RegisterRaiseRoutes(mux, raise, perUser)
 	profile.RegisterRoutes(mux, raise.Profile(), perUser)
 	feedback.RegisterRoutes(mux, fb)
-	mux.HandleFunc("GET /api/v1/copilot/budget/global", budgetAPI(httpx.NilSafe(budgetHandlers, func(h *budget.BudgetHandlers) http.HandlerFunc { return h.HandleGetGlobalBudget })))
+	globalBudget := httpx.NilSafe(budgetHandlers, func(h *budget.BudgetHandlers) http.HandlerFunc { return h.HandleGetGlobalBudget })
+	mux.HandleFunc("GET /api/v1/copilot/budget/global", requireMyCopilotDelegatedToken(config.MyCopilotClientID, budgetAPI(globalBudget)))
 
 	return mux
+}
+
+func requireMyCopilotDelegatedToken(clientID string, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		user, _ := auth.UserFromContext(r.Context())
+		if clientID == "" || user == nil || !user.HasValidatedDelegatedToken() || user.AZP != clientID {
+			problem.Respond(w, "forbidden", "A delegated my-copilot token is required", http.StatusForbidden)
+			return
+		}
+		next(w, r)
+	}
 }
 
 type adminRoute struct {

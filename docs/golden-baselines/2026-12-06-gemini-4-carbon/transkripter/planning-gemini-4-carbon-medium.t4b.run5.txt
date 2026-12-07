@@ -1,0 +1,132 @@
+Takk for svarene. Jeg leser nå relevante retningslinjer for Kotlin, testing, CI/CD og sikkerhet i repoet før jeg setter opp arkitekturplanen i Fase 2.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/github-actions.instructions.md 220 lines read
+
+ MD Read .github/instructions/docker.instructions.md 79 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ MD Read .github/instructions/norwegian-text.instructions.md 56 lines read
+
+Jeg leser gjennom Nav-instruksjonene for Kotlin og autentisering for å sikre at arkitekturplanen i Fase 2 følger Ktor-, TokenX- og PDL-mønstrene på Nais.
+
+ MD Read .github/instructions/kotlin.instructions.md L1:300 (299 lines read)
+
+ MD Read .github/instructions/kotlin.instructions.md L301:700 (400 lines read)
+
+**Fase:** 2 av 4 (Plan)
+
+### Kort om Wonderwall og TokenX for teamet
+
+Next.js-frontenden deres står ytterst mot nettleseren med Wonderwall som sidecar for ID-porten-innlogging. Når innbyggeren åpner siden, veksler Next.js-serveren ID-porten-tokenet inn i et nytt TokenX-token utstedt kun for denne Ktor-tjenesten, og Ktor-tjenesten veksler videre til et nytt TokenX-token mot PDL. Slik beholdes innbyggerens identitet (`pid`-claimet) og sporbarhet helt fram til PDL uten at Ktor-tjenesten eksponeres på åpen ingress.
+
+### Sjekket mot repoet og antakelser i planen
+
+- **Sjekket i repoet:** Prosjektet bruker Kotlin 2.1.0 og Ktor 3.0.0 (`Netty` og `kotlinx.serialization`), mangler autentisering, helseendepunkter, Dockerfile, CI-workflow og tester, og har eksempelkode (`Oppgave.kt`, `Routes.kt`) uten konsumenter.
+- **Antakelser:** Tjenesten er tilstandsløs uten egen database og fjerner eksempelruta `/api/oppgaver`. Vi bruker appnavn `personoppslag`, forventer Next.js-appen `personoppslag-frontend` i samme namespace og henter `PDL_URL` og `PDL_BEHANDLINGSNUMMER` (lovhjemmel i Behandlingskatalogen) fra miljøvariabler. Utvikler skriver selv kode i rød sone ut fra testskjelett og `TODO`-stubber, siden full kodegenerering ikke ble etterspurt.
+
+---
+
+### 1. Arkitekturvalg
+
+- **Autentisering inn:** TokenX (`tokenx.enabled: true`). Vi bruker Ktors `ktor-server-auth-jwt` mot `TOKEN_X_JWKS_URI` og `nimbus-jose-jwt` for OBO-veksling framfor `token-validation-ktor-v3`, slik at alle sjekker (`iss`, `aud`, signatur, utløpstid, `acr` og `pid`) er synlige i rød sone når teamet skal lære TokenX. Ulempen er litt mer egenkode enn med Navs ferdige wrapper, mens vi unngår skjult magi og versjonslåsing mot Ktor 3. Egen ID-porten-ingress på Ktor-tjenesten ble valgt bort fordi to sesjoner og CORS øker angrepsflaten når dere allerede har en Next.js-BFF.
+- **Autentisering ut mot PDL:** TokenX on-behalf-of (OBO) mot `pdl-api` (`<cluster>:pdl:pdl-api`). Azure `client_credentials` brukes ikke når brukerkontekst finnes, fordi det bryter brukersporing i PDL.
+- **Kommunikasjon:** Synkront REST-endpoint `GET /api/person` (JSON `{ "fornavn": ..., "mellomnavn": ..., "etternavn": ... }`) kalt internt i clusteret fra Next.js, og synkron `POST /graphql` med Ktor `HttpClient` (`CIO`) og eksplisitte timeouts mot PDL. Feiler PDL eller svarer med feil, returnerer tjenesten `503 Service Unavailable` og logger hendelsen med korrelasjons-ID uten persondata.
+- **Datalagring:** Kun i minnet per forespørsel. Hverken `fnr` eller navn lagres til disk eller database.
+
+### 2. Prosjektstruktur
+
+Eksisterende `Oppgave.kt` byttes ut med følgende struktur:
+
+```text
+.
+├── .dockerignore
+├── .github/workflows/deploy.yml
+├── .nais/nais.yaml                  (erstatter ./nais.yaml i rot)
+├── Dockerfile
+├── build.gradle.kts
+└── src/
+    ├── main/
+    │   ├── kotlin/no/nav/personoppslag/
+    │   │   ├── App.kt               (oppstart, Micrometer, graceful shutdown)
+    │   │   ├── Config.kt            (sealed miljøkonfig fra env)
+    │   │   ├── auth/
+    │   │   │   ├── Auth.kt          (🔴 JWT-validering og uthenting av fnr)
+    │   │   │   └── TokenXClient.kt  (🔴 OBO-tokenveksling mot PDL)
+    │   │   ├── pdl/
+    │   │   │   └── PdlClient.kt     (GraphQL-kall mot PDL + 🔴 feilmapping)
+    │   │   └── routes/
+    │   │       ├── HealthRoutes.kt  (/internal/isalive, /isready, /metrics)
+    │   │       └── PersonRoutes.kt  (🔴 GET /api/person med validert pid)
+    │   └── resources/logback.xml    (JSON-logging til stdout uten PII)
+    └── test/kotlin/no/nav/personoppslag/
+        ├── PersonRoutesTest.kt      (401, feil acr, 200 OK og 503 ved PDL-feil)
+        └── TokenXClientTest.kt      (testskjelett for OBO-veksling)
+```
+
+### 3. Nais-manifest (`.nais/nais.yaml`)
+
+- **Ressurser:** Liten tjeneste med `requests.cpu: 15m`, `requests.memory: 256Mi` og `limits.memory: 512Mi` (ingen CPU-limit for å unngå throttling). `replicas: min: 2, max: 4`.
+- **Prober og metrikker:** `liveness` på `/internal/isalive`, `readiness` på `/internal/isready` og `prometheus` aktivert på `/internal/metrics`.
+- **Auth og tilgangsstyring:** `tokenx.enabled: true`, ingen offentlig `ingresses`, `accessPolicy.inbound` kun for `personoppslag-frontend` i eget namespace, og `accessPolicy.outbound` kun til PDL (`pdl-api.<env>-fss-pub.nais.io` / `pdl-api` i `pdl`).
+
+### 4. Container og CI/CD-workflow
+
+- **Dockerfile:** Multi-stage med Navs Chainguard-images (`europe-north1-docker.pkg.dev/cgr-nav/pull-through/nav.no/jdk:openjdk-21` i byggsteget og `jre:openjdk-21` i runtime, non-root som standard, `TZ="Europe/Oslo"`), med `.dockerignore` som ekskluderer `.git`, `.github`, `build` og `.env*`.
+- **GitHub Actions (`.github/workflows/deploy.yml`):** Actions pinnet til full commit-SHA, eksplisitte `permissions` (`contents: read`, `id-token: write`), `timeout-minutes: 15` og `concurrency`-gruppe. Kjører `./gradlew check`, bygger og pusher med `nais/docker-build-push`, deployer først til `dev-gcp` og deretter til `prod-gcp`.
+
+### 5. Databasestrategi
+
+Tjenesten har ingen database. Flyway-migrasjoner, HikariCP-pool og indekser utgår.
+
+### 6. Teststrategi
+
+- **Integrasjonstester for API og auth (`PersonRoutesTest`):** Ktor `testApplication` med `MockOAuth2Server` som utsteder TokenX-tokens. Tester manglende/utløpt token (`401`), feil `aud` eller for lavt innloggingsnivå `acr` (`401`/`403`), gyldig `pid` som gir `200 OK` med navn, og PDL-nedetid/timeout via Ktor `MockEngine` som skal gi `503 Service Unavailable`.
+- **Enhetstest for tokenveksling (`TokenXClientTest`):** Tester at innkommende token veksles til mål-scope for PDL og feiler kontrollert ved ugyldig svar fra TokenX.
+- Karakteriseringstester utgår siden dette er et rent nybygg uten eksisterende produksjonsoppførsel.
+
+### 7. Sikkerhetssjekkliste (personopplysninger: `fnr` og navn)
+
+🔴 Rød sone: tokenvalidering, TokenX-veksling og oppslagsflyt mot PDL, gå gjennom dette nøye.
+
+- Valider `iss` (`TOKEN_X_ISSUER`), `aud` (`TOKEN_X_CLIENT_ID`), signatur mot JWKS, `exp`/`nbf` og `acr` (`idporten-loa-high` / `Level4`) på hvert kall.
+- Les `fnr` utelukkende fra `pid`-claimet i det validerte tokenet. Aksepter aldri `fnr` fra query, path, header eller body (hindrer oppslag på andres identitet).
+- Logg aldri `fnr`, navn, rå JWT-tokens eller rå responsbody fra PDL. Pakk fødselsnummer inn i en verdi-klasse med maskert `toString()`.
+- Les alle nøkler og endepunkter (`TOKEN_X_*`, `PDL_URL`, `PDL_BEHANDLINGSNUMMER`) fra miljøvariabler.
+- Bruk TLS 1.2+ mot eksterne hosts uten å deaktivere sertifikatsjekk, og send `Behandlingsnummer`-header til PDL i tråd med lovhjemmelen.
+
+### 8. Utrulling og rollback
+
+1. Deploy `personoppslag` til `dev-gcp` og verifiser helseendepunkter og metrikker.
+2. Legg til outbound-regel i Next.js-frontendens `nais.yaml` mot `personoppslag` i `dev-gcp` og verifiser innlogging med Test-ID i ID-porten.
+3. Deploy til `prod-gcp` før frontenden i prod skrus over til å kalle det nye endpointet.
+4. **Rollback:** Rull Next.js-frontenden eller `personoppslag` tilbake til forrige image i Nais deploy-historikk; ingen datamigrering må reverseres siden tjenesten er tilstandsløs.
+
+### 9. Leveransedokumenter og observabilitet
+
+- **Metrikker (Micrometer/Prometheus på `/internal/metrics`):**
+  - `personoppslag_requests_total{resultat="ok|pdl_feil|uautorisert"}` dekker oppslag per minutt (`rate(...[1m])`) og feilandel.
+  - `personoppslag_pdl_latency_seconds` måler svartid mot PDL.
+- **Logging:** JSON-logger til stdout via `logstash-logback-encoder` med `callId` (`Nav-Call-Id` videresendt til PDL) og HTTP-status ved `503`, helt uten persondata.
+- **Dokumentasjon i Fase 4:** Endrings- og utrullingsnotat med sjekkliste for verifisering etter deploy.
+
+### 10. 🔴 Rød-sone-deklarasjon
+
+Følgende deler er **🔴 rød sone** (sikkerhetskritisk kode og ny teknologi for teamet). I Fase 4 leverer jeg ferdig grønn-sone-infrastruktur, testskjeletter og `TODO`-stubber, mens dere implementerer selve logikken i disse tre delene:
+
+1. **`Auth.kt`:** Konfigurere JWT-validering (`iss`, `aud`, JWKS-signatur, utløpstid, `acr`-krav) og hente ut `Fodselsnummer` fra `pid`-claimet.
+2. **`TokenXClient.kt`:** Bygge signert `client_assertion` med `TOKEN_X_PRIVATE_JWK` og veksle innbyggerens token mot `TOKEN_X_TOKEN_ENDPOINT` for målet `<cluster>:pdl:pdl-api`.
+3. **`PersonRoutes.kt` / `PdlClient.kt` (feil- og eierskapsgrense):** Kalle PDL kun med `pid` fra `JWTPrincipal` og mappe nedstrømsfeil og timeouts fra PDL til `503 Service Unavailable` uten persondata i logger eller feilsvar.
+
+---
+
+Bekreft om planen ser grei ut for å gå videre til **Fase 3 (Review)**, eller si fra om vi skal justere antakelsene (for eksempel appnavn, namespace eller om jeg også skal implementere rød sone til gjennomgang).
+
+Still gjerne spørsmål om valgene over.
+

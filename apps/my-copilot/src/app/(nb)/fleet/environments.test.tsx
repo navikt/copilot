@@ -112,11 +112,11 @@ describe("the stacked server page", () => {
     setup("prod-gcp", "true");
     expect(await renderStack()).toEqual(["dev-gcp", "prod-gcp"]);
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Dev", "Prod"]);
-    expect(screen.getByRole("button", { name: "Endre i Dev" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "Endre svc i Dev" })).toHaveAttribute(
       "href",
       "/fleet/mcp-servere/team-a/svc/endre?miljo=dev-gcp"
     );
-    expect(screen.getByRole("button", { name: "Endre i Prod" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "Endre svc i Prod" })).toHaveAttribute(
       "href",
       "/fleet/mcp-servere/team-a/svc/endre?miljo=prod-gcp"
     );
@@ -131,8 +131,8 @@ describe("the stacked server page", () => {
     fake.remote.mode = "down";
     await renderStack();
     expect(screen.getByRole("region", { name: "Dev" })).toHaveTextContent("Vi får ikke kontakt med Dev");
-    expect(screen.queryByRole("button", { name: "Endre i Dev" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Endre i Prod" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Endre svc i Dev" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Endre svc i Prod" })).toBeInTheDocument();
   });
 
   it("gives up on a slow dev after the 2 second budget while prod answers at once", async () => {
@@ -142,7 +142,7 @@ describe("the stacked server page", () => {
     const dev = EnvironmentSection({ env: "dev-gcp", team: "team-a", name: "svc" });
     const prod = await EnvironmentSection({ env: "prod-gcp", team: "team-a", name: "svc" });
     render(prod);
-    expect(screen.getByRole("button", { name: "Endre i Prod" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Endre svc i Prod" })).toBeInTheDocument();
     await vi.advanceTimersByTimeAsync(2000);
     render(await dev);
     expect(screen.getByRole("region", { name: "Dev" })).toHaveTextContent("Vi får ikke kontakt med Dev");
@@ -193,7 +193,7 @@ describe("the stacked server page", () => {
     fake.remote.teams = [];
     await renderStack();
     expect(screen.getByRole("region", { name: "Dev" })).toHaveTextContent("Publisert versjon");
-    expect(screen.queryByRole("button", { name: "Endre i Dev" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Endre svc i Dev" })).toBeNull();
     await expect(
       EditServerPage({
         params: Promise.resolve({ namespace: "team-a", name: "svc" }),

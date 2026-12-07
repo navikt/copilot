@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { Box, VStack, Heading, BodyShort, Link } from "@navikt/ds-react";
 import { PRICING_SOURCE_URL, PRICING_LAST_UPDATED } from "@/lib/model-pricing";
 import { InsightPage } from "@/components/insight-page";
-import { ModelPricingTables } from "./model-pricing-tables";
+import { CurrentModelPricingTables } from "./current-model-pricing-tables";
+import styles from "@/components/admin/admin-responsive.module.css";
 
 export const metadata: Metadata = {
   title: "Modellpriser — Token-priser for GitHub Copilot",
@@ -24,6 +25,7 @@ export const metadata: Metadata = {
 export default function PriserPage() {
   return (
     <InsightPage
+      className={styles.layout}
       title="Modellpriser"
       description="Pris per million tokens for modellene Nav har aktivert i GitHub Copilot. 1 AI Credit = $0.01."
       source={
@@ -37,7 +39,7 @@ export default function PriserPage() {
       }
     >
       <VStack gap={{ xs: "space-24", md: "space-32" }}>
-        <ModelPricingTables />
+        <CurrentModelPricingTables />
 
         {/* Context section */}
         <Box

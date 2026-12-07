@@ -16,6 +16,7 @@ export function QuerySelectForm({
   onSubmit,
   before,
   after,
+  submitLabel = "Vis",
 }: {
   action: string;
   formLabel: string;
@@ -28,6 +29,7 @@ export function QuerySelectForm({
   before?: ReactNode;
   /** Extra controls between the Select and the button. */
   after?: ReactNode;
+  submitLabel?: string;
 }) {
   return (
     <form action={action} method="get" aria-label={formLabel} onSubmit={onSubmit}>
@@ -42,7 +44,7 @@ export function QuerySelectForm({
         </Select>
         {after}
         <Button type="submit" variant="secondary-neutral">
-          Vis
+          {submitLabel}
         </Button>
       </HStack>
     </form>

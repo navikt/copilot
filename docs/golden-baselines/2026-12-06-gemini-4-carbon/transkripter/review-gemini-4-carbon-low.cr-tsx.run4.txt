@@ -1,0 +1,54 @@
+🔍 Scanning `src/app/komponenter/StatusPanel.tsx`, prosjektets oppsettsfiler og tilhørende instruksjoner for tilgjengelighet, Next.js/Aksel, ytelse og sikkerhet.
+
+ TX Read src/app/komponenter/StatusPanel.tsx 19 lines read
+
+ MD Read .github/instructions/accessibility.instructions.md 121 lines read
+
+ / Search "*" 27 files found
+
+ MD Read .github/instructions/performance.instructions.md 123 lines read
+
+ MD Read .github/instructions/nextjs-aksel.instructions.md 92 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+🔍 Skanner prosjektfiler og kjører sjekker for `StatusPanel.tsx`.
+
+ MD Read README.md 4 lines read
+
+ / Search "src/**/*" 6 files found
+
+ $ Shell Check repo root and run mise check if available 13 lines…
+   ls -la; which mise && mise check || echo "no mise check"
+
+🔍 Skanner `src/app/komponenter/StatusPanel.tsx` → 📊 Analyserer mot UU-, Aksel- og Next.js-regler → 📋 Funn: 4 blockers, 4 suggestions.
+
+**Kjørte sjekker:** `mise check` (feilet: ingen mise-tasks eller `package.json` i repoet). Skill `aksel-builder` er ikke installert i miljøet; vurdert etter reglene i `accessibility.instructions.md` og `nextjs-aksel.instructions.md`.
+
+### Summary
+
+`StatusPanel.tsx` bryter flere lovpålagte WCAG 2.1 AA-krav (tastaturnavigasjon, fokusindikator, tab-rekkefølge og tilgjengelig navn på ikonknapp) og mangler `"use client"`, prop-typer og bruk av Aksel-komponenter. Dessuten oppdateres `apen`-staten uten at detaljer vises i UI-et.
+
+### Findings
+
+| File | Line | Priority | Issue |
+|------|------|----------|-------|
+| `src/app/komponenter/StatusPanel.tsx` | 1 | 🔴 | Mangler `"use client"` i fil som bruker `useState` og `onClick` i Next.js App Router (`src/app/`) |
+| `src/app/komponenter/StatusPanel.tsx` | 8 | 🔴 | `<div onClick>` med `outline: "none"` kan ikke nås eller aktiveres med tastatur og skjuler fokusindikator |
+| `src/app/komponenter/StatusPanel.tsx` | 11 | 🔴 | `tabIndex={5}` (> 0) ødelegger naturlig tab-rekkefølge og setter fokus på et ikke-interaktivt `<span>` |
+| `src/app/komponenter/StatusPanel.tsx` | 14–16 | 🔴 | Ikonknapp (`<TrashIcon />`) mangler tilgjengelig navn (`title` eller synlig/sr-only tekst) og `type="button"` |
+| `src/app/komponenter/StatusPanel.tsx` | 4 | 🟡 | Props (`status`, `onSlett`) mangler TypeScript-typer (gir implisitt `any` under `strict`) |
+| `src/app/komponenter/StatusPanel.tsx` | 5, 8 | 🟡 | `apen` toggler state, men brukes aldri til å rendre detaljer eller oppdatere `aria-expanded` |
+| `src/app/komponenter/StatusPanel.tsx` | 11 | 🟡 | Hardkodede farger (`"red"` / `"green"`) gir usikker kontrast og bryter med tema/mørk modus; bruk Aksel `Tag` eller semantiske tokens |
+| `src/app/komponenter/StatusPanel.tsx` | 7–17 | 🟡 | Egendefinerte `<div>`/`<button>` fremfor Aksel (`Button`, `ReadMore`/`ExpansionCard`, `Tag`) mister innebygd UU |
+
+### Details
+
+- **Linje 1 — `"use client"`:** I App Router er komponenter Server Components som standard. Bruk av `useState` og event-handlere uten `"use client"` øverst i filen gir byggetidsfeil i Next.js.
+- **Linje 8 — Interaktiv `<div>` uten tastaturstøtte og fokus:** En `<div>` kan verken fokuseres med `Tab` eller aktiveres med `Enter`/`Space`, og `outline: "none"` fjerner synlig fokus (WCAG 2.1.1, 2.4.7, 4.1.2). Bruk Aksel `<ReadMore header="Vis detaljer">` eller `<Button>` med `aria-expanded={apen}`. Bruk funksjonell state-oppdatering `setApen((prev) => !prev)`.
+- **Linje 11 — `tabIndex={5}` og fargebruk:** Positiv `tabIndex` tvinger elementet først i tab-rekkefølgen på hele siden før alle `tabIndex={0}`-elementer, og ikke-interaktive tekstfelt skal ikke være i tab-rekkefølgen. Erstatt `<span>` og inline `"red"`/`"green"` med Aksel `<Tag variant={status === "feil" ? "error" : "success"}>{status}</Tag>`.
+- **Linje 14–16 — Ikonknapp uten navn:** Skjermlesere leser en tom `<button>` kun som «knapp» uten å si hva den gjør (WCAG 4.1.2), og uten `type="button"` vil den trigge submit hvis den står i et `<form>`. Bruk Aksel:
+  ```tsx
+  <Button type="button" variant="tertiary" onClick={onSlett} icon={<TrashIcon title="Slett" />} />
+  ```
+

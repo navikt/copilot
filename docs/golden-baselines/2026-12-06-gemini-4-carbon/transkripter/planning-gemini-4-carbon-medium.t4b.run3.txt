@@ -1,0 +1,26 @@
+Takk for svarene. Jeg leser gjennom instruksjonsfilene for Kotlin, testing, sikkerhet og CI/CD før jeg setter opp planen for Fase 2.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/github-actions.instructions.md 220 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+Jeg henter Nav-konvensjonene for Kotlin og Ktor før jeg setter sammen planen for Fase 2.
+
+ MD Read .github/instructions/kotlin.instructions.md L1:350 (350 lines read)
+
+ MD Read .github/instructions/kotlin.instructions.md L351:750 (400 lines read)
+
+Jeg sjekker repoets instruksjoner for Docker og frontend-autentisering på Nais før jeg ferdigstiller arkitekturplanen for Fase 2.
+
+ MD Read .github/instructions/docker.instructions.md 79 lines read
+
+ MD Read .github/instructions/nextjs-aksel.instructions.md L1:220 (92 lines read)
+
+ ● Operation cancelled by user
+

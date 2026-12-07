@@ -7,8 +7,16 @@ import { TEAM_COOKIE } from "@/lib/fleet-names";
 import { BodyShort, Box, Button, Detail, Hide, HStack, Link, Select, Show, Tag, VStack } from "@navikt/ds-react";
 
 /** A Button that is a link, for server components (they cannot pass NextLink themselves). */
-export const LinkButton = ({ href, children }: { href: string; children: ReactNode }) => (
-  <Button as={NextLink} href={href} className="w-full sm:w-auto">
+export const LinkButton = ({
+  href,
+  children,
+  "aria-label": ariaLabel,
+}: {
+  href: string;
+  children: ReactNode;
+  "aria-label"?: string;
+}) => (
+  <Button as={NextLink} href={href} aria-label={ariaLabel} className="w-full sm:w-auto">
     {children}
   </Button>
 );

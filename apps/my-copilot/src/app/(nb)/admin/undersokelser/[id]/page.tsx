@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { Alert, BodyShort, Button, Heading, HStack, Link, Tag } from "@navikt/ds-react";
-import { StatCard } from "@/components/admin/stat-card";
-import { StatStrip } from "@/components/admin/stat-strip";
+import { Alert, BodyShort, Button, HStack, Link, Tag } from "@navikt/ds-react";
+import { StatCard, StatCardValue, StatStrip } from "@/components/admin/stat-strip";
 import { InsightPage, InsightSection } from "@/components/insight-page";
 import ErrorState from "@/components/error-state";
 import { getUserToken, requireAdmin } from "@/lib/auth";
@@ -59,11 +58,9 @@ export default async function SurveyResultsPage({ params }: { params: Promise<{ 
               {s.status}
             </Tag>
           </BodyShort>
-          <StatStrip>
+          <StatStrip variant="counters">
             <StatCard title="Svar">
-              <Heading as="p" size="xlarge">
-                {responses}
-              </Heading>
+              <StatCardValue>{responses}</StatCardValue>
             </StatCard>
           </StatStrip>
           <HStack gap="space-16">

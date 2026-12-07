@@ -1,0 +1,2 @@
+**TokenX** for innbyggere (`tokenx.enabled: true`) og **Entra ID On-Behalf-Of (OBO)** for Nav-ansatte (`azure.application.enabled: true`), med eksplisitt `accessPolicy` mellom A og B i `nais.yaml`. Tokenveksling gir ett ekstra kall mot tokenendepunktet, men bevarer brukeridentitet, sporingslogg og `aud`-avgrensning som går tapt med `client_credentials` eller videresending av rått token. Si 'forklar' for detaljer.
+

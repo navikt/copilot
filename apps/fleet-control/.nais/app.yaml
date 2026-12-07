@@ -71,6 +71,11 @@ spec:
     # Client id for my-copilot's OBO tokens on the /apis and /admin write routes.
     - name: MY_COPILOT_CLIENT_ID
       value: "{{my_copilot_client_id}}"
+    # Prod my-copilot as caller (ADR 0002). Empty: whoami only, nobody.
+    - name: FLEET_PROD_CALLER_ROUTES
+      value: "{{ prod_caller_routes }}"
+    - name: FLEET_PROD_CALLER_SUBS
+      value: "{{ prod_caller_subs }}"
     # Platform team: the only approver of MCPServer versions, in every
     # namespace; MCPServer revocation everywhere, vendor registry names and the
     # global job kill switch (#2634, #2752). Empty: nobody can approve.
@@ -96,6 +101,11 @@ spec:
           namespace: copilot
         - application: my-copilot
           namespace: copilot
+{{#if fleet_gateway_runtime_dev}}
+        # Dev only (#2686). fleet-gateway-runtime's outbound rule names fleet-control.
+        - application: fleet-gateway-runtime
+          namespace: copilot
+{{/if}}
 {{#if my_copilot_inbound_cluster}}
         # Prod my-copilot's step-2 diagnostic (#3321). The receiver accepts
         # this client for GET whoami only. Never set in prod.

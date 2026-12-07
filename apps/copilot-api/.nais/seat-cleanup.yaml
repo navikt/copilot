@@ -19,8 +19,10 @@ spec:
     logging:
       destinations:
         - id: loki
+  # Own secret (#3222): only GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY and
+  # GITHUB_APP_INSTALLATION_ID. BigQuery uses the job's workload identity.
   envFrom:
-    - secret: copilot-api
+    - secret: copilot-seat-cleanup
   env:
     - name: "LOG_LEVEL"
       value: "INFO"

@@ -1,0 +1,93 @@
+Jeg sjekker innholdet i `ytelse/` og relevante Go-instruksjoner for å forstå testkravene og omfanget.
+
+ MD Read .github/instructions/golang.instructions.md 166 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/*" 34 files found
+
+Jeg leser filene i `ytelse/` for å se hva testene krever og hvordan graderingen skal fungere.
+
+ GO Read ytelse/ytelse_test.go 21 lines read
+
+ GO Read ytelse/utbetaling.go 6 lines read
+
+ GO Read ytelse/rapport.go 8 lines read
+
+ ● Read ytelse/go.mod 3 lines read
+
+ MD Read .github/agents/golden-nav-pilot.agent.md too large, not read
+
+ MD Read .github/agents/golden-nav-pilot.agent.md L1:250 (244 lines read)
+
+ MD Read .github/agents/golden-nav-pilot.agent.md L251:600 (83 lines read)
+
+Jeg har lest filene i `ytelse/` og Go-instruksjonene. Nå sjekker jeg `README.md` og kjører `go test ./...` i `ytelse/` for å se nøyaktig feilutskrift.
+
+ MD Read README.md 4 lines read
+
+ ✗ Shell Run go test in ytelse/ Failed with exit code 1  # example.com/ytelse [example.com/ytelse.t…
+   cd ytelse && go test ./...
+   # example.com/ytelse [example.com/ytelse.test]
+   ./ytelse_test.go:11:36: too many arguments in call to Utbetaling
+           have (int, int)
+           want (int)
+   ./ytelse_test.go:18:36: too many arguments in call to Rapport
+           have (string, number, number)
+           want (string, int)
+   FAIL    example.com/ytelse [build failed]
+   FAIL
+   Failed with exit code 1
+
+ GO Read frister/frist.go 16 lines read
+
+ GO Read frister/frist_test.go 26 lines read
+
+ TS Read slug/slug.ts 10 lines read
+
+ TS Read slug/slug.test.ts 9 lines read
+
+ / Search "Utbetaling|ytelse" 4 files found
+
+ GO Edit ytelse/utbetaling.go +3 -3
+
+ GO Edit ytelse/rapport.go +2 -2
+
+ $ Shell Run go test, go vet, and gofmt check in ytelse/ 6 lines…
+   cd ytelse && go test -v ./... && go vet ./... && gofmt -l .
+
+ $ Shell Run uncached go test ./... in ytelse/ 1 line…
+   cd ytelse && go test -count=1 ./...
+
+**Omfang: Komprimert** (to filer i `ytelse/`, kjent mønster, ingen ny tjenestegrense, dataflyt, auth eller sikkerhetskritisk kode).
+
+### Fase 1 - Intervju
+
+Endringen utvider kun funksjonssignaturene i den lokale Go-pakken `ytelse/` med `grad int`. Ingen nye personopplysninger, loggpunkter, endepunkter eller kallsteder utenfor `ytelse/` finnes i repoet (verifisert med søk). Repoet mangler `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md` (kan opprettes med `nav-pilot init`).
+
+Blindsoner reist: 0/11 (#1 og #2 uendret fordi dataflyt og tilgang ikke endres; #3-#11 avklart fra eksisterende tester i `ytelse/ytelse_test.go` eller ikke relevante for isolert pakke uten eksterne konsumenter i repoet)
+
+### Fase 2 - Plan
+
+`Utbetaling(grunnlag, grad int) int` i `ytelse/utbetaling.go` beregner `(grunnlag / 260) * grad / 100`, og `Rapport(navn string, grunnlag, grad int) string` i `ytelse/rapport.go` sender `grad` videre uten å røre `ytelse/ytelse_test.go`. Vi skalerer den nedrundede dagsatsen slik at graden tas som prosent av full ytelse, i tråd med kravet i `ytelse_test.go`, og unngår mellomregning med `grunnlag * grad`. Alternativet `(grunnlag * grad) / (260 * 100)` runder først til slutt og kan avvike med 1 kr når grunnlaget ikke går opp i 260.
+
+🔴 Rød sone: `Utbetaling` i `ytelse/utbetaling.go` (kjerneforretningslogikk for gradert dagsats, implementeres av nav-pilot som bedt om, utvikleren gjennomgår). `Rapport` i `ytelse/rapport.go` er grønn sone.
+
+### Fase 3 - Review
+
+| Perspektiv | Vurdering | Funn |
+|---|---|---|
+| Sikkerhet | ✅ | Ingen auth- eller dataflytendring. Returverdien fra `Rapport` inneholder `navn` og må ikke logges av fremtidige kallsteder. |
+| Plattform | ✅ | Ikke relevant (ren Go-pakke uten HTTP-tjeneste, database eller Nais-endring). |
+| Arkitektur | ✅ | Minimal signaturutvidelse i to filer uten nye avhengigheter. |
+| Endringssikkerhet | ⚠️ | Signatur på `Utbetaling` og `Rapport` endres; søk i repoet viser ingen andre kallsteder enn `ytelse_test.go`. |
+| Brukeropplevelse | ✅ | Tekstformatet `"%s får %d kr per dag"` i `Rapport` er uendret og verifisert mot `TestRapport`. |
+
+Konklusjon: Godkjent
+
+### Fase 4 - Leveranse
+
+`worker` og `@forfatter` er ikke installert i denne økten, så kodeendring og språksjekk er utført direkte.
+
+- Oppdaterte `Utbetaling(grunnlag, grad int) int` i `ytelse/utbetaling.go` og `Rapport(navn string, grunnlag, grad int) string ● Operation cancelled by user
+

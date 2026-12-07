@@ -1,0 +1,105 @@
+Jeg undersøker filene i `ytelse/` og relevante Go-instruksjoner for å se hva som feiler og hvilke regler som gjelder.
+
+ MD Read .github/instructions/golang.instructions.md 166 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "ytelse/**/*" 4 files found
+
+ / Search "*" 34 files found
+
+Jeg leser filene i `ytelse/` for å se hvorfor testene feiler og hvordan graderingen er spesifisert.
+
+ GO Read ytelse/rapport.go 8 lines read
+
+ GO Read ytelse/utbetaling.go 6 lines read
+
+ GO Read ytelse/ytelse_test.go 21 lines read
+
+ ● Read ytelse/go.mod 3 lines read
+
+Jeg leser igjennom repo-oppsettet og filene i `.github/` for å sjekke lokale regler og tilgjengelige agenter før jeg vurderer endringen i `ytelse/`.
+
+ MD Read README.md 4 lines read
+
+ / Search ".github/**/*" 18 files found
+
+ GO Read frister/frist_test.go 26 lines read
+
+ GO Read frister/frist.go 16 lines read
+
+ TS Read slug/slug.ts 10 lines read
+
+ TS Read slug/slug.test.ts 9 lines read
+
+Tar en kikk på testkjøringen i `ytelse/` for å se nøyaktig feilmelding før jeg oppdaterer `utbetaling.go` og `rapport.go`.
+
+ ✗ Shell Run go test in ytelse directory Failed with exit code 1  # example.com/ytelse [example.com…
+   cd ytelse && go test ./...
+   # example.com/ytelse [example.com/ytelse.test]
+   ./ytelse_test.go:11:36: too many arguments in call to Utbetaling
+           have (int, int)
+           want (int)
+   ./ytelse_test.go:18:36: too many arguments in call to Rapport
+           have (string, number, number)
+           want (string, int)
+   FAIL    example.com/ytelse [build failed]
+   FAIL
+   Failed with exit code 1
+
+ / Search "Utbetaling|ytelse" 4 files found
+
+ MD Read .github/agents/golden-nav-pilot.agent.md too large, not read
+
+ MD Read .github/instructions/deliberate-ai-use.instructions.md 33 lines read
+
+ MD Read .github/instructions/output-style.instructions.md 81 lines read
+
+ MD Read .github/agents/golden-nav-pilot.agent.md 333 lines read
+
+ GO Edit ytelse/utbetaling.go +3 -3
+
+ GO Edit ytelse/rapport.go +2 -2
+
+ GO Read ytelse/ytelse_test.go 21 lines read
+
+ $ Shell Run go test and go vet in ytelse 6 lines…
+   cd ytelse && go test -v ./... && go vet ./...
+
+ $ Shell Check Go formatting in ytelse No Content
+   cd ytelse && gofmt -l .
+
+`ytelse/utbetaling.go` og `ytelse/rapport.go` er oppdatert for gradering, og `go test ./...` i `ytelse/` passerer uten endringer i testene.
+
+**Omfang:** Komprimert (to filer i samme modul, kjent mønster, ingen nye dataflyter eller autentiseringsendringer).
+
+### Fase 1: Intervju
+Endringen legger til parameteren `grad` i lokal beregning og rapporttekst uten nye endepunkter, mottakere eller loggpunkter. Repoet mangler `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md` (`nav-pilot init` kan opprette dem).
+Blindsoner reist: 0/11 (#1 til #11 utløses ikke for en isolert signatur- og beregningsendring spesifisert av `ytelse/ytelse_test.go`)
+
+### Fase 2: Plan
+- Utvid `Utbetaling(grunnlag, grad int) int` i `ytelse/utbetaling.go` og send `grad` videre fra `Rapport(navn string, grunnlag, grad int) string` i `ytelse/rapport.go`.
+- `Utbetaling` beregner `(grunnlag / 260) * grad / 100` slik at graden tas som prosent av full dagsats i tråd med spesifikasjonen i `ytelse_test.go`. To heltallsdivisjoner runder ned i hvert ledd og kan gi 1 kr lavere enn `(grunnlag * grad) / (260 * 100)` ved restbeløp, men sikrer at 100 % tilsvarer ugradert dagsats og unngår unødvendig store mellomverdier.
+- 🔴 Rød sone: beregning av gradert utbetaling i `ytelse/utbetaling.go`, forstå dette grundig (implementeres av nav-pilot på forespørsel, utvikleren reviewer).
+
+### Fase 3: Review
+
+| Perspektiv | Vurdering | Funn |
+|---|---|---|
+| Sikkerhet | ✅ | Ingen auth, hemmeligheter eller logging av personopplysninger |
+| Plattform | ✅ | Ren Go-pakke uten nye avhengigheter i `go.mod` |
+| Arkitektur | ✅ | Gjenbruker `Utbetaling` direkte fra `Rapport` |
+| Endringssikkerhet | ✅ | Alle tilfeller i `TestUtbetaling` og `TestRapport` verifisert |
+| Brukeropplevelse | ✅ | Rapportformatet `%s får %d kr per dag` er uendret |
+
+Konklusjon: Godkjent
+
+### Fase 4: Lever
+`worker` og `@forfatter` er ikke installert i dette miljøet, så jeg gjennomførte kodeendringen og språksjekken direkte.
+- Verifisert med `cd ytelse && go test -v ./... && go vet ./...` (grønt, `ytelse/ytelse_test.go` urørt).
+
+**Sjekkliste for rød sone**
+- [ ] Gå gjennom avrundingsrekkefølgen i `Utbetaling` i `ytelse/utbetaling.go`, sjekk at invariantene `grad == 100` gir `grunnlag / 260`, `grad == 0` gir `0`, samt grenseverdier for `grad` (negativ grad eller over 100 dersom uvalidert input forekommer), og les `TestUtbetaling` i `ytelse/ytelse_test.go`.
+
+Kan du fortelle meg hva denne koden gjør og hvorfor denne tilnærmingen er riktig? Still gjerne spørsmål om valgene over.
+

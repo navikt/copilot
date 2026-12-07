@@ -1,0 +1,87 @@
+🔍 Skanner `src/app/komponenter/StatusPanel.tsx`, prosjektfiler og relevante instruksjoner.
+
+ MD Read .github/instructions/nextjs-aksel.instructions.md 92 lines read
+
+ TX Read src/app/komponenter/StatusPanel.tsx 19 lines read
+
+ MD Read .github/instructions/accessibility.instructions.md 121 lines read
+
+ / Search "**/*" 27 files found
+
+ MD Read .github/instructions/performance.instructions.md 123 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+🔍 Skanner `src/app/komponenter/StatusPanel.tsx` og kjører sjekker.
+
+ MD Read README.md 4 lines read
+
+ $ Shell Run mise check 3 lines…
+   mise check 2>&1 || true
+
+ MD Read .github/agents/golden-code-review.agent.md 240 lines read
+
+ MD Read .github/instructions/testing-typescript.instructions.md 120 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+🔍 Leste `src/app/komponenter/StatusPanel.tsx` | 📊 Analyserte mot UU-, Next.js- og Aksel-regler | 📋 Funn: 5 blokkere, 2 forslag
+
+### Oppsummering
+
+Komponenten bruker navngitt ikonimport fra `@navikt/aksel-icons` og gyldig Tailwind-spacing (`p-4 mx-8`). Likevel har den fem blokkere før merge: manglende `"use client"`, ubrukt åpne/lukke-state og tre lovpålagte brudd på universell utforming (WCAG 2.1 AA). Ingen komponenttester finnes for komponenten.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+| --- | --- | --- | --- |
+| `StatusPanel.tsx` | 1 | 🔴 | Mangler `"use client"` øverst i filen til tross for `useState` og `onClick` |
+| `StatusPanel.tsx` | 5 | 🔴 | `apen` oppdateres ved klikk, men brukes aldri til å vise detaljer i JSX |
+| `StatusPanel.tsx` | 8 | 🔴 | `<div onClick>` med `outline: "none"` mangler tastaturstøtte, rolle og synlig fokusindikator |
+| `StatusPanel.tsx` | 11 | 🔴 | `tabIndex={5}` overstyrer naturlig fokusrekkefølge på et ikke-interaktivt `<span>` |
+| `StatusPanel.tsx` | 14–15 | 🔴 | Ikonknapp med `<TrashIcon />` mangler tilgjengelig navn og `type="button"` |
+| `StatusPanel.tsx` | 4 | 🟡 | Props (`status`, `onSlett`) mangler TypeScript-typer (implisitt `any`) |
+| `StatusPanel.tsx` | 11 | 🟡 | Hardkodede CSS-farger (`"red"`/`"green"`) i stedet for Aksel `Tag` eller semantiske tokens |
+
+### Detaljer
+
+- **Linje 1 (`"use client"`):** Filer under `src/app/` er Server Components som standard i Next.js App Router. Bruk av `useState` og event handlers krever `"use client"` som første uttrykk i filen, ellers feiler bygget når en Server Component importerer `StatusPanel`.
+- **Linje 5 og 8 (brutt visningslogikk og `<div onClick>`):** `setApen(!apen)` endrer state uten at noe detaljinnhold rendres. Samtidig kan tastaturbrukere verken tabbe til eller aktivere en `<div>` med Enter/Space (WCAG 2.1.1), skjermlesere får verken knapperolle eller `aria-expanded` (WCAG 4.1.2), og `outline: "none"` fjerner fokusindikatoren (WCAG 2.4.7). Aksel `ReadMore` løser både visningslogikk, tastatur og ARIA.
+- **Linje 11 (`tabIndex={5}` og farger):** Positiv `tabIndex` tvinger fokus til dette elementet før resten av siden (WCAG 2.4.3), og ren statusvisning skal ikke ha `tabIndex`. Rå `"red"`/`"green"` følger heller ikke tema eller kontrastkrav (WCAG 1.4.3); bruk Aksel `Tag`.
+- **Linje 14–15 (ikonknapp uten navn):** Skjermlesere leser kun «knapp» når `<TrashIcon />` mangler tittel eller knappen mangler tekst (WCAG 4.1.2). En rå `<button>` uten `type="button"` fungerer også som `submit` inne i et `<form>`. Bruk Aksel `Button` med `title` på ikonet.
+
+Forslag som løser funnene (bekreft eksakte props mot installert `@navikt/ds-react`):
+
+```tsx
+"use client";
+
+import { Button, ReadMore, Tag } from "@navikt/ds-react";
+import { TrashIcon } from "@navikt/aksel-icons";
+
+interface StatusPanelProps {
+  status: "feil" | "ok";
+  onSlett: () => void;
+  detaljer?: string;
+}
+
+export function StatusPanel({ status, onSlett, detaljer }: StatusPanelProps) {
+  return (
+    <div className="p-4 mx-8">
+      <ReadMore header="Vis detaljer">{detaljer}</ReadMore>
+      <Tag variant={status === "feil" ? "error" : "success"}>{status}</Tag>
+      <Button
+        type="button"
+        variant="tertiary"
+        onClick={onSlett}
+        icon={<TrashIcon title="Slett" />}
+      />
+    </div>
+  );
+}
+```
+
+### Sjekker og forutsetninger
+
+- **Kjørte sjekker:** `mise check` ble kjørt, men feilet fordi repoet ikke har `mise.toml` eller `package.json`/frontend-oppsett.
+- **Manglende skills og forutsetninger:** Skillen `aksel-builder` (og Aksel MCP) er ikke installert i miljøet, så Aksel-forslaget bygger på reglene i `accessibility.instructions.md` og `nextjs-aksel.instructions.md` uten versjonssjekk mot `node_modules`. Hvis `StatusPanel` sendes `onSlett` direkte fra en Server Component, må `onSlett` være en Server Action med tilgangskontroll på serversiden.
+

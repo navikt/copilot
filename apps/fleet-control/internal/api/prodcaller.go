@@ -1,6 +1,9 @@
 package api
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -45,12 +48,56 @@ func prodCallerRoutes(mode string) map[string][]string {
 	return rules
 }
 
+// prodSubs is FLEET_PROD_CALLER_SUBS: the persons the prod client may act for.
+// The zero value is nobody.
+type prodSubs struct {
+	all    bool
+	hashes map[string]bool
+}
+
+// parseProdSubs reads a comma list of lowercase sha256 hex of the Entra oid, or
+// exactly "all". Empty is nobody. Any other entry is an error, so a typo fails
+// startup instead of silently opening or closing access. Same format as
+// FLEET_DEV_API_SUBS in my-copilot.
+func parseProdSubs(v string) (prodSubs, error) {
+	if v == "all" {
+		return prodSubs{all: true}, nil
+	}
+	p := prodSubs{hashes: map[string]bool{}}
+	if v == "" {
+		return p, nil
+	}
+	for _, e := range strings.Split(v, ",") {
+		e = strings.Trim(e, " \t\r\n") // ASCII only: JS trim() in my-copilot strips more, never less
+		if b, err := hex.DecodeString(e); err != nil || len(b) != sha256.Size || e != hex.EncodeToString(b) {
+			return prodSubs{}, errors.New(`FLEET_PROD_CALLER_SUBS: every entry must be a lowercase sha256 hex, or the whole value "all"`)
+		}
+		p.hashes[e] = true
+	}
+	return p, nil
+}
+
+func (p prodSubs) allows(oid string) bool {
+	if oid == "" {
+		return false
+	}
+	if p.all {
+		return true
+	}
+	sum := sha256.Sum256([]byte(oid))
+	return p.hashes[hex.EncodeToString(sum[:])]
+}
+
 // checkProdCaller refuses a request from the prod client unless its route is
-// listed (403) and its query holds only the keys that route accepts (400).
-func (s *server) checkProdCaller(r *http.Request) error {
+// listed (403), the person behind the token is allowed (403) and its query
+// holds only the keys that route accepts (400). whoami is open to every person.
+func (s *server) checkProdCaller(r *http.Request, oid string) error {
 	keys, ok := s.prodCaller[r.Pattern]
 	if method, _, _ := strings.Cut(r.Pattern, " "); !ok || r.Method != method {
 		return stErr(http.StatusForbidden, ReasonUnknownClient, "this client may not call this route")
+	}
+	if r.Pattern != "GET "+apisPrefix+"/whoami" && !s.prodSubs.allows(oid) {
+		return stErr(http.StatusForbidden, ReasonUnknownClient, "this person may not use the prod client here")
 	}
 	if r.URL.RawQuery == "" {
 		return nil

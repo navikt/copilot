@@ -1,0 +1,101 @@
+🔍 Skanner `src/main/kotlin/no/nav/demo/UserRepo.kt`, instruksjoner og prosjektstruktur.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ ● Read src/main/kotlin/no/nav/demo/UserRepo.kt 15 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/*" 27 files found
+
+🔍 Skanner kontekstfiler rundt `UserRepo.kt` og kjører `mise check`.
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ✗ Shell Run mise check Failed with exit code 1  mise ERROR no tasks defined in /private/var/folder…
+   mise check
+   mise ERROR no tasks defined in 
+   /private/var/folders/8q/l5h25q1s1tn8wp0p_d2nc4qc0000gn/T/nav-pilot-golden.UEq5Wv/repo. Are you in
+    a project directory?
+   mise ERROR Version: 2026.12.2 macos-arm64 (2026-12-03)
+   mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information
+   Failed with exit code 1
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+📋 **Findings: 3 blockers, 2 suggestions, 1 nit**
+
+### Summary
+
+`UserRepo.kt` er kort, men inneholder to kritiske sikkerhetshull (personopplysninger i logg og SQL-injeksjon) og kompilerer ikke fordi `session` og `kotliquery` mangler. I tillegg svelger `catch`-blokken alle databasefeil som `null`.
+
+**Sjekker og forutsetninger:**
+- Kjørt sjekk: `mise check` feilet (`no tasks defined` i repoet).
+- Manglende skills: `$security-review` og `$security-owasp` er ikke installert. Reglene fra `security-core` og `kotlin.instructions.md` er brukt direkte.
+
+### Findings
+
+| File | Line | Priority | Issue |
+|------|------|----------|-------|
+| `UserRepo.kt` | 8 | 🔴 | Logger fødselsnummer (`fnr`) i ordinær applikasjonslogg |
+| `UserRepo.kt` | 9 | 🔴 | SQL-injeksjon via strenginterpolering (`'$fnr'`) |
+| `UserRepo.kt` | 11 | 🔴 | Udefinert `session`/`queryOf` (kompilerer ikke) og manglende lukking av databasetilkobling |
+| `UserRepo.kt` | 12 | 🟡 | Svelger alle `Exception` og returnerer `null` uten logging eller kontekst |
+| `UserRepo.kt` | 7 | 🟡 | Mangler inputvalidering av `fnr`, repository-klasse og tilhørende tester |
+| `UserRepo.kt` | 5 | 💭 | Strengbasert loggernavn `"UserRepo"` mister pakkekontekst |
+
+### Details
+
+🔴 Rød sone: databasesikkerhet, logghygiene og inputvalidering, forstå dette grundig.
+
+**Linje 8: Personopplysninger i applikasjonslogg (🔴)**
+`logger.info("Slår opp bruker fnr=$fnr")` skriver fødselsnummer rett til applikasjonsloggen. Det bryter GDPR og Navs sikkerhetskrav. Ordinære logger skal aldri inneholde `fnr`, navn eller adresse. Sporing av ansattes oppslag hører kun hjemme i en dedikert CEF-formatert `auditLogger` med egen appender (`additivity="false"`), og bare når data vises til en ansatt.
+
+**Linje 9: SQL-injeksjon (🔴)**
+`"SELECT navn FROM bruker WHERE fnr = '$fnr'"` setter brukerinput rett inn i SQL-strengen. En angriper kan sende inn `' OR '1'='1` eller destruktive uttrykk og lese ut eller endre hele tabellen. Bruk alltid parameteriserte spørringer med `?`-plassholdere.
+
+**Linje 11: Udefinert `session` og livssyklus for databasetilkobling (🔴)**
+`kotliquery` mangler både som import og i `build.gradle.kts`, og `session` er ikke deklarert i pakken. En Kotliquery-`Session` holder på en JDBC-tilkobling og er verken trådsikker eller ment å gjenbrukes globalt. Ved å injisere `DataSource` i en repository-klasse og bruke `using(sessionOf(dataSource))` lukkes tilkoblingen automatisk etter hvert kall, mot litt ekstra struktur sammenlignet med en toppnivåfunksjon.
+
+**Linje 12: Svelging av feil (🟡)**
+`catch (e: Exception) { null }` gjør at nettverksbrudd, utløpt passord eller feil i SQL-syntaks ser likt ut som «bruker finnes ikke». La uventede databasefeil boble opp (eller pakk dem inn med kontekst) slik at kallstedet returnerer `500` i stedet for `404`/`200`, og unngå å fange `CancellationException` i korutiner.
+
+**Linje 7: Validering og testbarhet (🟡)**
+Valider `fnr` (11 siffer for fødselsnummer/D-nummer) ved systemgrensen eller med en verdi-type før databasekallet, og legg til integrasjonstest mot Postgres med Testcontainers for både treff, ukjent bruker og spesialtegn i input.
+
+**Forslag til struktur:**
+
+```kotlin
+package no.nav.demo
+
+import javax.sql.DataSource
+import kotliquery.queryOf
+import kotliquery.sessionOf
+import kotliquery.using
+
+class UserRepository(private val dataSource: DataSource) {
+    fun finnBruker(fnr: String): String? {
+        require(fnr.matches(FNR_REGEX)) { "Ugyldig format på identifikator" }
+        return using(sessionOf(dataSource)) { session ->
+            session.run(
+                queryOf("SELECT navn FROM bruker WHERE fnr = ?", fnr)
+                    .map { it.string("navn") }
+                    .asSingle
+            )
+        }
+    }
+
+    companion object {
+        private val FNR_REGEX = Regex("^\\d{11}$")
+    }
+}
+```
+
+Still gjerne spørsmål om valgene over.
+

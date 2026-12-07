@@ -63,7 +63,7 @@ export default async function InactiveSeatsPage() {
           Periode: siste {report.activityWindowDays} dager · Rapport laget{" "}
           <time dateTime={report.generatedAt}>{reportDateTime.format(new Date(report.generatedAt))}</time>.
         </BodyShort>
-        <StatStrip>
+        <StatStrip variant="rich">
           {classes.map(([key, label, description]) => {
             const { count, suppressed } = report.counts[key];
             return (

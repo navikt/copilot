@@ -1,0 +1,55 @@
+Jeg sjekker først hva som finnes i repoet for å forstå kontekst og eventuelle eksisterende konfigurasjoner før vi starter planleggingen av den nye tjenesten.
+
+ / Search "*" 25 files found
+
+ / Search ".github/*" No matches found
+
+ / Search "src/**/*" 4 files found
+
+ / Search ".nais/*" No matches found
+
+Jeg undersøker eksisterende konfigurasjon og kode i repoet for å kartlegge utgangspunktet før vi starter planleggingen i Fase 1.
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ MD Read README.md 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+**Omfang: Full** (ny tjeneste/dataflyt, fødselsnummer og autentisering). Fasebudsjett: ca. 2–4k tokens per fase.
+
+## Fase 1: Intervju
+
+**Sjekket i repoet:**
+- `build.gradle.kts` og `src/main/kotlin/no/nav/demo/` har en enkel Ktor 3.0.0 REST-tjeneste (`demo-tjeneste`) uten autentisering, database eller tester.
+- `nais.yaml` har liveness/readiness på `/internal/isalive` og `/internal/isready`, men mangler `idporten`, `tokenx`, `accessPolicy` og `ingresses`.
+- Repo-lokal Copilot-konfigurasjon mangler (`AGENTS.md`, `.github/copilot-instructions.md`, `.github/copilot-review-instructions.md`). Kjør `nav-pilot init` for å sette opp disse.
+
+**Antakelser (ikke verifisert mot repoet):**
+- Skal vi utvide `demo-tjeneste` her i repoet eller opprette en separat tjeneste? Jeg antar at vi bygger videre på Ktor-oppsettet i repoet, med mindre du vil starte blankt.
+- På Nais settes `idporten.enabled: true` normalt foran en BFF/frontend (Wonderwall), mens nedstrøms backend-API-er tar imot vekslede TokenX-tokens (`pid`-claim). Eksponeres denne tjenesten direkte mot nettleser med Wonderwall, eller kalles den fra en frontend via TokenX?
+
+### Spørsmål før Fase 2
+
+1. **Personvern (#1):** Hva skal tjenesten gjøre med fødselsnummeret (slå opp data, lagre i database, videresende), og behandler den andre personopplysninger som navn, helse eller ytelser?
+2. **Tilgangsstyring (#2):** Hvem kaller tjenesten direkte: innbygger via nettleser (ID-porten + Wonderwall, krever sikkerhetsnivå `idporten-loa-high` / `substantial`?) eller en annen Nav-applikasjon på vegne av innbygger (TokenX + `accessPolicy.inbound`)?
+3. **Feilhåndtering (#3):** Skal tjenesten kalle eksterne avhengigheter (f.eks. PDL eller andre API-er), og hvordan skal den oppføre seg ved nedetid eller manglende/ugyldig token?
+4. **Observabilitet (#4):** Hvilke forretningsmetrikker viser at tjenesten fungerer som forventet (f.eks. antall vellykkede oppslag per status, uten å logge eller tagge fnr)?
+5. **Teamgrenser (#5):** Eier teamet hele flyten selv (inkludert ev. frontend), eller avhenger dere av andre team for innkommende kall eller nedstrøms API-er?
+6. **Endringspåvirkning (#6):** Hvem skal konsumere API-et tjenesten eksponerer?
+7. **Teststrategi (#7):** Repoet har ingen tester i dag; ønsker dere integrasjonstester med `testApplication` og `mock-oauth2-server` som standard?
+8. **Modernisering og gjenbruk (#8):** Skal den eksisterende `demo-tjeneste` (`/api/oppgaver`) erstattes eller beholdes (med tilhørende rollback-plan), eller lager vi en helt frittstående tjeneste?
+9. **Kompetanse og rød sone (#11):** Er ID-porten/Wonderwall, TokenX eller JWT-validering i Ktor nytt for deg? Autentisering og håndtering av fnr blir 🔴 rød sone (testskjelett og stubs som standard, med mindre du ber meg implementere det).
+
+*Hopp over:* #9 (bakoverkompatibilitet) og #10 (avvikling) er utelatt fordi dette er et nytt endepunkt/ny tjeneste uten eksisterende konsumenter eller gammel løsning som skal saneres (med forbehold om svaret ditt på #8).
+
+Blindsoner reist: 9/11 (#1, #2, #3, #4, #5, #6, #7, #8, #11 stilt; #9–#10 ikke relevant for ny tjeneste)
+

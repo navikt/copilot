@@ -24,7 +24,9 @@ import {
 import { ExternalLinkIcon } from "@navikt/aksel-icons";
 import type { CatalogEntry } from "@/lib/fleet-control";
 import { isName, refKey } from "@/lib/fleet-names";
-import { CardList, FleetTable } from "./fleet-ui";
+import { registryRunLabel } from "@/lib/fleet-wizard";
+import { CardList, FleetTable, SERVER_GROUPS } from "./fleet-ui";
+import { AdminFilters, searchFilterChip } from "@/components/admin/admin-filters";
 
 const NAIS_CONSOLE = "https://console.nav.cloud.nais.io/";
 
@@ -63,84 +65,109 @@ export function Catalog({ entries }: { entries: CatalogEntry[] }) {
           <BodyShort>Ingen MCP-servere er publisert ennå.</BodyShort>
         ) : (
           <>
-            <HGrid columns={{ xs: 1, md: "1fr 14rem" }} gap="space-16" align="end">
-              <TextField
-                label="Søk"
-                placeholder="Navn, verktøy eller team"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-              <Select label="Datakategori" value={category} onChange={(e) => setCategory(e.target.value)}>
-                <option value="">Alle</option>
-                {Object.entries(CATEGORY).map(([value, c]) => (
-                  <option key={value} value={value}>
-                    {c.label}
-                  </option>
-                ))}
-              </Select>
-            </HGrid>
+            <AdminFilters
+              chips={[
+                ...searchFilterChip(query, () => setQuery("")),
+                ...(category
+                  ? [{ id: "category", label: CATEGORY[category].label, onRemove: () => setCategory("") }]
+                  : []),
+              ]}
+            >
+              <HGrid columns={{ xs: 1, md: "1fr 14rem" }} gap="space-16" align="end">
+                <TextField
+                  label="Søk"
+                  placeholder="Navn, verktøy eller team"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                <Select label="Datakategori" value={category} onChange={(e) => setCategory(e.target.value)}>
+                  <option value="">Alle</option>
+                  {Object.entries(CATEGORY).map(([value, c]) => (
+                    <option key={value} value={value}>
+                      {c.label}
+                    </option>
+                  ))}
+                </Select>
+              </HGrid>
+            </AdminFilters>
             <BodyShort size="small" aria-live="polite">
               Viser {shown.length} av {entries.length}
             </BodyShort>
-            {shown.length > 0 && (
-              <>
-                <Show below="md">
-                  <CardList
-                    label="Publiserte MCP-servere"
-                    items={shown.map((e) => ({
-                      key: refKey(e.metadata),
-                      title: (
-                        <Link as={NextLink} href={`/fleet/mcp-servere/${refKey(e.metadata)}`}>
-                          <strong>{e.metadata.name}</strong>
-                        </Link>
-                      ),
-                      aside: <CategoryTag category={e.spec.dataCategory} />,
-                      lines: [
-                        ...(e.status.route
-                          ? [
-                              <Detail key="r" as="code">
-                                {e.status.route.path}
-                              </Detail>,
-                            ]
-                          : []),
-                        <Detail key="o">Eierteam: {e.metadata.namespace}</Detail>,
-                      ],
-                    }))}
-                  />
-                </Show>
-                <Hide below="md">
-                  <FleetTable aria-label="Publiserte MCP-servere">
-                    <Table.Header>
-                      <Table.Row>
-                        <Table.HeaderCell scope="col">MCP-server</Table.HeaderCell>
-                        <Table.HeaderCell scope="col">Eierteam</Table.HeaderCell>
-                        <Table.HeaderCell scope="col">Datakategori</Table.HeaderCell>
-                      </Table.Row>
-                    </Table.Header>
-                    <Table.Body>
-                      {shown.map((e) => (
-                        <Table.Row key={refKey(e.metadata)}>
-                          <Table.DataCell>
-                            <VStack>
-                              <Link as={NextLink} href={`/fleet/mcp-servere/${refKey(e.metadata)}`}>
-                                {e.metadata.name}
-                              </Link>
-                              {e.status.route && <Detail as="code">{e.status.route.path}</Detail>}
-                            </VStack>
-                          </Table.DataCell>
-                          <Table.DataCell>{e.metadata.namespace}</Table.DataCell>
-                          <Table.DataCell>
-                            <CategoryTag category={e.spec.dataCategory} />
-                          </Table.DataCell>
-                        </Table.Row>
-                      ))}
-                    </Table.Body>
-                  </FleetTable>
-                </Hide>
-              </>
-            )}
+            {shown.length === 0 && <BodyShort>Ingen MCP-servere passer filtrene.</BodyShort>}
           </>
         )}
+        {Object.values(SERVER_GROUPS).map(({ registryOnly, label, description }) => {
+          const group = shown.filter((entry) => !entry.status.route === registryOnly);
+          return (
+            <VStack key={label} gap="space-8">
+              <Heading level="2" size="medium">
+                {label}
+              </Heading>
+              <BodyShort>{description}</BodyShort>
+              {group.length > 0 && (
+                <>
+                  <Show below="md">
+                    <CardList
+                      label={label}
+                      items={group.map((e) => ({
+                        key: refKey(e.metadata),
+                        title: (
+                          <Link as={NextLink} href={`/fleet/mcp-servere/${refKey(e.metadata)}`}>
+                            <strong>{e.metadata.name}</strong>
+                          </Link>
+                        ),
+                        aside: <CategoryTag category={e.spec.dataCategory} />,
+                        lines: [
+                          e.status.route ? (
+                            <Detail key="r" as="code">
+                              {e.status.route.path}
+                            </Detail>
+                          ) : (
+                            <Detail key="r">{registryRunLabel(e.spec.registry)}</Detail>
+                          ),
+                          <Detail key="o">Eierteam: {e.metadata.namespace}</Detail>,
+                        ],
+                      }))}
+                    />
+                  </Show>
+                  <Hide below="md">
+                    <FleetTable aria-label={label}>
+                      <Table.Header>
+                        <Table.Row>
+                          <Table.HeaderCell scope="col">MCP-server</Table.HeaderCell>
+                          <Table.HeaderCell scope="col">Eierteam</Table.HeaderCell>
+                          <Table.HeaderCell scope="col">Datakategori</Table.HeaderCell>
+                        </Table.Row>
+                      </Table.Header>
+                      <Table.Body>
+                        {group.map((e) => (
+                          <Table.Row key={refKey(e.metadata)}>
+                            <Table.DataCell>
+                              <VStack>
+                                <Link as={NextLink} href={`/fleet/mcp-servere/${refKey(e.metadata)}`}>
+                                  {e.metadata.name}
+                                </Link>
+                                {e.status.route ? (
+                                  <Detail as="code">{e.status.route.path}</Detail>
+                                ) : (
+                                  <Detail>{registryRunLabel(e.spec.registry)}</Detail>
+                                )}
+                              </VStack>
+                            </Table.DataCell>
+                            <Table.DataCell>{e.metadata.namespace}</Table.DataCell>
+                            <Table.DataCell>
+                              <CategoryTag category={e.spec.dataCategory} />
+                            </Table.DataCell>
+                          </Table.Row>
+                        ))}
+                      </Table.Body>
+                    </FleetTable>
+                  </Hide>
+                </>
+              )}
+            </VStack>
+          );
+        })}
       </VStack>
     </section>
   );
@@ -270,7 +297,7 @@ export function NoTeam() {
 
 /** Status, route and facts under the H1 of another team's MCP server. */
 export function EntryHeader({ entry }: { entry: CatalogEntry }) {
-  const tools = entry.spec.allowedTools ?? [];
+  const tools = entry.spec.allowedTools?.length ?? 0;
   const owner = entry.metadata.namespace;
   return (
     <VStack gap="space-8">
@@ -280,8 +307,11 @@ export function EntryHeader({ entry }: { entry: CatalogEntry }) {
         </Detail>
       )}
       <HStack gap="space-16" wrap align="center">
+        <BodyShort size="small">{(entry.status.route ? SERVER_GROUPS.fleet : SERVER_GROUPS.registry).label}</BodyShort>
         <BodyShort size="small">Eierteam: {owner}</BodyShort>
-        <BodyShort size="small">{tools.length === 1 ? "1 verktøy" : `${tools.length} verktøy`}</BodyShort>
+        <BodyShort size="small">
+          {entry.status.route ? `${tools} verktøy` : registryRunLabel(entry.spec.registry)}
+        </BodyShort>
         {entry.spec.dataCategory && (
           <BodyShort size="small">{CATEGORY[entry.spec.dataCategory]?.label ?? entry.spec.dataCategory}</BodyShort>
         )}
@@ -300,6 +330,7 @@ export function ServerReadOnly({
   myTeams?: string[];
   grafanaUrl?: string;
 }) {
+  if (!entry.status.route) return <BodyShort>{SERVER_GROUPS.registry.description}</BodyShort>;
   const owner = entry.metadata.namespace;
   const docs = new Map((entry.spec.tools ?? []).map((t) => [t.name, t.description]));
   const tools = entry.spec.allowedTools ?? [];

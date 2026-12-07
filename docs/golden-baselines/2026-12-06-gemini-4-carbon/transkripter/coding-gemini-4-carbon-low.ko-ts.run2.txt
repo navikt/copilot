@@ -1,0 +1,60 @@
+Jeg ser på filene i `slug/` og kjører testen for å finne årsaken til feilen.
+
+ / Search "**/*" in slug 2 files found
+
+ ✗ Shell Run slug.test.ts with node --test Failed with exit code 1  ✖ slug (0.539833ms) ℹ tests 1 ℹ…
+   cd slug && node --test slug.test.ts
+   ✖ slug (0.539833ms)
+   ℹ tests 1
+   ℹ suites 0
+   ℹ pass 0
+   ℹ fail 1
+   ℹ cancelled 0
+   ℹ skipped 0
+   ℹ todo 0
+   ℹ duration_ms 67.5395
+   
+   ✖ failing tests:
+   
+   test at slug.test.ts:5:1
+   ✖ slug (0.539833ms)
+     AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+     + actual - expected
+     
+     + '-hei-pa-deg-'
+     - 'hei-pa-deg'
+     
+         at TestContext.<anonymous> (file:///private/var/folders/8q/l5h25q1s1tn8wp0p_d2nc4qc0000gn/T
+   /nav-pilot-golden.EDxxl2/repo/slug/slug.test.ts:7:10)
+         at Test.runInAsyncScope (node:async_hooks:227:14)
+         at Test.run (node:internal/test_runner/test:1402:25)
+         at Test.start (node:internal/test_runner/test:1262:17)
+         at startSubtestAfterBootstrap (node:internal/test_runner/harness:387:17) {
+       generatedMessage: true,
+       code: 'ERR_ASSERTION',
+       actual: '-hei-pa-deg-',
+       expected: 'hei-pa-deg',
+       operator: 'strictEqual',
+       diff: 'simple'
+     }
+   Failed with exit code 1
+
+Jeg sjekker testutskriften og leser `slug/slug.ts` og `slug/slug.test.ts` for å finne årsaken til ledende/avsluttende bindestreker.
+
+ TS Read slug/slug.ts 10 lines read
+
+ TS Read slug/slug.test.ts 9 lines read
+
+Jeg fant feilen i `slug/slug.ts`: ledende og avsluttende bindestreker fjernes ikke. Retter dette nå og kjører testen på nytt.
+
+ ● List directory .github/instructions 17 files found
+
+ TS Edit slug/slug.ts +2 -1
+
+ $ Shell Verify slug.test.ts passes 9 lines…
+   cd slug && node --test slug.test.ts
+
+Feilen er rettet i `slug/slug.ts`.
+
+`slug`-funksjonen manglet fjerning av innledende og avsluttende bindestreker, slik kommentaren i filen beskriver. La til `.replace(/^-+|-+$/g, "")` etter utskifting av spesialtegn, og verifiserte at `node --test slug.test.ts` passerer.
+

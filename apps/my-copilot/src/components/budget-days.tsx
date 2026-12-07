@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { BodyShort, HStack, Select, VStack } from "@navikt/ds-react";
 import { Table, TableBody, TableDataCell, TableHeader, TableHeaderCell, TableRow } from "@/components/aksel-table";
+import { AdminFilters } from "@/components/admin/admin-filters";
 import { ChartFigure, NumbersFold } from "@/components/charts/chart-figure";
 import { EventChart } from "@/components/charts/EventChart";
 import { budgetComparison } from "@/lib/budget-days";
@@ -21,7 +22,9 @@ const source = (d: BudgetDay) => (d.snapshots ? `GitHub (${formatNumber(d.snapsh
  */
 export function BudgetDaysView({ days, events = [] }: { days: BudgetDay[]; events?: CostEvent[] }) {
   const months = [...new Set(days.filter((d) => d.bands).map((d) => d.day.slice(0, 7)))];
-  const [month, setMonth] = useState(months.at(-1) ?? "");
+  const latest = months.at(-1) ?? "";
+  const [selectedMonth, setMonth] = useState("");
+  const month = months.includes(selectedMonth) ? selectedMonth : latest;
   if (!months.length) return <BodyShort>Ingen dager med nok brukere ennå.</BodyShort>;
   const shown = days.filter((d) => d.day.startsWith(month) && d.bands);
   const keys = shown.map((d) => d.day);
@@ -40,20 +43,17 @@ export function BudgetDaysView({ days, events = [] }: { days: BudgetDay[]; event
   return (
     <VStack gap="space-16">
       <HStack gap="space-16" align="center">
-        <Select
-          label="Måned"
-          hideLabel
-          size="small"
-          value={month}
-          onChange={(e) => setMonth(e.target.value)}
-          className="w-fit"
+        <AdminFilters
+          chips={month === latest ? [] : [{ id: month, label: monthLabel(month), onRemove: () => setMonth("") }]}
         >
-          {months.map((m) => (
-            <option key={m} value={m}>
-              {monthLabel(m)}
-            </option>
-          ))}
-        </Select>
+          <Select label="Måned" size="small" value={month} onChange={(e) => setMonth(e.target.value)} className="w-fit">
+            {months.map((m) => (
+              <option key={m} value={m}>
+                {monthLabel(m)}
+              </option>
+            ))}
+          </Select>
+        </AdminFilters>
         {line && <BodyShort>{line}.</BodyShort>}
       </HStack>
       <ChartFigure

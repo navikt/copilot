@@ -43,6 +43,8 @@ spec:
       value: "{{log_level}}"
     - name: "LOGGED_ENDPOINTS"
       value: "{{logged_endpoints}}"
+    - name: "MY_COPILOT_CLIENT_ID"
+      value: "{{my_copilot_client_id}}"
     - name: "GITHUB_ORG"
       value: "navikt"
     - name: "COPILOT_METRICS_DATASET"

@@ -71,6 +71,23 @@ const clip = (s: string) => {
     : new TextDecoder().decode(b.slice(0, MAX_DESCRIPTION_BYTES - 3)).replace(/�$/, "") + "…";
 };
 
+const READ_PREFIX = /^(list|search|get|read|find|describe|query)_/;
+const PROPOSE_PREFIX = /^(draft|suggest|plan)_/;
+
+/**
+ * A suggested level, never a decision: name and annotations both come from the
+ * MCP server. Annotations that say write always win over a read-looking name;
+ * the name only decides when the annotations are silent. Unknown means write.
+ */
+export function classify(name: string, ann: Record<string, unknown>): Risk {
+  if (ann.destructiveHint === true || ann.readOnlyHint === false) return "write";
+  if (ann.readOnlyHint === true) return "read";
+  const n = name.toLowerCase();
+  if (READ_PREFIX.test(n)) return "read";
+  if (PROPOSE_PREFIX.test(n)) return "propose";
+  return "write";
+}
+
 /**
  * Turns a tools/list result into form rows. A name outside TOOL_NAME, a
  * duplicate or more than MAX_TOOLS fails the whole answer: a partial list
@@ -86,13 +103,12 @@ export function parseTools(result: unknown): DiscoveredTool[] {
     seen.add(name);
     const desc = (t as { description?: unknown }).description;
     const ann = (t as { annotations?: Record<string, unknown> }).annotations ?? {};
-    // Hints only: a server can claim anything. Read-only pre-fills read; everything else write.
-    const readOnly = ann.readOnlyHint === true;
+    const suggestedRisk = classify(name, ann);
     return {
       name,
       ...(typeof desc === "string" && desc.trim() && { description: clip(desc.trim()) }),
-      suggestedRisk: readOnly ? "read" : "write",
-      destructive: !readOnly && ann.destructiveHint !== false,
+      suggestedRisk,
+      destructive: suggestedRisk === "write" && ann.destructiveHint !== false,
     };
   });
 }

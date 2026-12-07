@@ -1,0 +1,42 @@
+Jeg sjekker eksisterende filer og oppsett i repoet for å kartlegge kontekst før vi starter Fase 1 (Intervju).
+
+ / Search "*" 25 files found
+
+ / Search ".github/*" No matches found
+
+Jeg ser på eksisterende filer i repoet for å kartlegge utgangspunktet før jeg stiller spørsmål i Fase 1.
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+**Omfang:** Full (ny tjeneste med autentisering og behandling av fødselsnummer)
+**Fase:** 1 — Intervju (budsjett: lavt, kun avklaringer)
+
+**Sjekket i repoet:**
+- `nais.yaml` og `build.gradle.kts` viser en enkel `demo-tjeneste` (Ktor 3) uten auth, `accessPolicy` eller persondata.
+- Repo-lokal Copilot-konfigurasjon (`AGENTS.md`, `.github/copilot-instructions.md`, `.github/copilot-review-instructions.md`) mangler. Kjør `nav-pilot init` for å sette dette opp.
+
+**Antakelser:**
+- Dette skal bli en separat, ny tjeneste (ikke en endring av `demo-tjeneste`).
+
+Før vi lager arkitekturplanen i Fase 2, må vi avklare disse punktene:
+
+1. **Personvern (#1) ⚠️** Hva gjør tjenesten med fødselsnummeret etter at det er lest (lagres i database, sendes videre til andre tjenester/Kafka, eller brukes kun i minnet under kallet), og behandler den andre personopplysninger?
+2. **Tilgangskontroll (#2) ⚠️** Kalles tjenesten direkte fra innbyggers nettleser via Wonderwall (`idporten` sidecar), eller står den bak en frontend/BFF som veksler ID-porten-tokenet til et TokenX-token?
+3. **Sikkerhetsnivå (#2) ⚠️** Krever tjenesten `idporten-loa-high` (BankID/tilsvarende), eller holder `idporten-loa-substantial`?
+4. **Feilhåndtering (#3)** Kaller tjenesten nedstrøms avhengigheter (f.eks. PDL eller fagsystemer), og hvordan skal den håndtere nedetid der?
+5. **Observability (#4)** Hvilke forretningsmetrikker viser at tjenesten fungerer som den skal (utover HTTP-status og token-feil)?
+6. **Teamgrenser (#5)** Eier teamet hele flyten selv, eller er dere avhengige av API-er/skjemaer fra andre team?
+7. **Endringspåvirkning (#6)** Hvem skal konsumere endepunktene eller hendelsene fra denne tjenesten?
+8. **Teststrategi (#7)** Skal vi følge Ktor-oppsettet fra repoet med `testApplication` og `mock-oauth2-server` for token-validering?
+9. **Kompetanse og rød sone (#11)** Er dere kjent med oppsett av ID-porten/TokenX og JWT-validering (`pid`-claim, `acr`, `aud`, `iss`) i Nais, eller ønsker dere å gå gjennom konseptene først? (Auth og uthenting av fnr blir 🔴 rød sone i planen.)
+
+*(Hoppet over #8 Modernisering, #9 Bakoverkompatibilitet og #10 Avvikling siden dette er en ny tjeneste uten eksisterende konsumenter eller gammel løsning som skal fases ut.)*
+
+Blindsoner reist: 8/11 (#1, #2, #3, #4, #5, #6, #7, #11 stilt; #8–#10 ikke relevant for ny tjeneste)
+

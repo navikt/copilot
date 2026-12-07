@@ -8,7 +8,8 @@ import { PLATFORM_TEAM } from "@/lib/fleet-approval";
 import { FleetFrame, fleetRobots, teamNavLoader } from "../frame";
 import { LinkText } from "../nav";
 import { FleetProblemAlert, KortFortalt } from "../fleet-ui";
-import { PendingInbox, ServerInbox, waitingGrants } from "../inbox";
+import { PendingInbox, ServerInbox } from "../inbox";
+import { waitingGrants } from "../fleet-status";
 
 const TITLE = "Oversikt for team copilot";
 const DESCRIPTION = "Det som venter på team copilot, på tvers av alle team.";

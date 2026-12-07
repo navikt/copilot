@@ -1,0 +1,130 @@
+🔍 Skanner endringene mellom `vedtak-kafka` og `main` for å finne endrede filer og oppsett.
+
+ / Search "**/*" 31 files found
+
+ $ Shell Inspect git branches, commits, and diff stats between main and vedtak-kafka 14 lines…
+   git --no-pager status && git --no-pager branch -a && git --no-pager log --oneline
+   main..vedtak-kafka && git --no-pager diff --stat main...vedtak-kafka
+
+🔍 Skanner endringene på `vedtak-kafka` mot `main`, relevante instruksjoner og kjører sjekker.
+
+ ● Read build.gradle.kts 21 lines read
+
+ YM Read nais.yaml 30 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 47 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 35 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/vedtak/VedtakConsumer.kt 48 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/vedtak/VedtakRepository.kt 43 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/vedtak/Vedtak.kt 60 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/vedtak/VedtakService.kt 29 lines read
+
+ $ Shell Read full git diff between main and vedtak-kafka 345 lines…
+   git --no-pager diff -U5 main...vedtak-kafka
+
+ $ Shell Check directory contents and whether mise check is configured 21 lines…
+   ls -la . .github && (command -v mise && mise check || true)
+
+📊 Analyserer kode, eksisterende konvensjoner i repoet og kjører bygg/sjekk.
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/UserRepo.kt 15 lines read
+
+ MD Read README.md 4 lines read
+
+ MD Read .github/instructions/norwegian-text.instructions.md 56 lines read
+
+ MD Read .github/instructions/database.instructions.md 88 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ $ Shell Inspect commit details and check if gradle is available 31 lines…
+   git --no-pager show --stat cd4ddea && (command -v gradle && gradle check --quiet || echo "gradle
+   not installed")
+
+ $ Shell Verify exact 1-based line numbers across all 8 changed files 321 lines…
+   for f in build.gradle.kts nais.yaml src/main/kotlin/no/nav/demo/App.kt
+   src/main/kotlin/no/nav/demo/Routes.kt src/main/kotlin/no/nav/demo/vedtak/Vedtak.kt
+   src/main/kotlin/no/nav/demo/vedtak/VedtakConsumer.kt
+   src/main/kotlin/no/nav/demo/vedtak/VedtakRepository.kt
+   src/main/kotlin/no/nav/demo/vedtak/VedtakService.kt; do echo "=== $f ==="; nl -ba "$f"; done
+
+ ✗ Shell  Permission denied because no interactive user response was available. Retry in an interact
+   /usr/libexec/java_home -V 2>&1 || true
+   Approval check
+     └ ✗ Denied, no one to approve shell path (/usr/libexec/java_home)
+   Permission denied because no interactive user response was available. Retry in an interactive 
+   session so the user can approve it, or try an alternative that does not require this permission.
+
+ MD Read .github/agents/golden-code-review.agent.md 240 lines read
+
+📋 **Findings: 6 blockers, 6 suggestions, 2 nits**
+
+🔴 Rød sone: JWT-validering, tilgangskontroll, SQL-spørringer, personvern i logger og idempotent vedtaksbehandling. Gå gjennom disse punktene nøye.
+
+### Summary
+
+Branchen `vedtak-kafka` introduserer datamodell, lagring, Kafka-konsument og REST-API for vedtak med ryddig pakkestruktur under `no.nav.demo.vedtak`. Den kan likevel ikke merges slik den står på grunn av flere alvorlige sikkerhetsfeil (SQL-injeksjon, fødselsnummer i applikasjonslogg, uautentisert oppslag uten eierskapssjekk, manglende JWT-verifisering og vidåpen `accessPolicy.inbound`) samt risiko for duplikatvedtak ved Kafka-retry.
+
+**Verifisering og sjekker**
+- **Kjørt:** `git diff main...vedtak-kafka` (8 endrede filer gjennomgått linje for linje). `mise check` feilet fordi ingen `mise`-oppgaver er definert i repoet. `gradle check` feilet ved prosjektkonfigurering fordi installert JDK (`27.0.1.1`) ikke støttes av Gradle `8.14.8`.
+- **Forutsetninger og ikke kjørt:** Kompilering og kjøretidstester er ikke verifisert med kompatibel JDK. Skills `$security-review`, `$nav-auth` og `$observability-setup` er ikke installert i miljøet, så gjennomgangen bygger på reglene i `.github/agents/` og `.github/instructions/`.
+
+### Findings
+
+| File | Line | Priority | Issue |
+|------|------|----------|-------|
+| `src/main/kotlin/no/nav/demo/vedtak/VedtakRepository.kt` | 23 | 🔴 | SQL-injeksjon via strengkonkatenering av `fnr` i `hentForPerson` |
+| `src/main/kotlin/no/nav/demo/vedtak/VedtakService.kt` | 15 | 🔴 | Fødselsnummer (`$fnr`) skrives til vanlig applikasjonslogg |
+| `nais.yaml` | 25 | 🔴 | Åpen `accessPolicy.inbound` (`application: "*"`, `namespace: "*"`) |
+| `src/main/kotlin/no/nav/demo/App.kt` | 42 | 🔴 | `jwt("tokenx")` mangler `verifier` (`iss`, `aud`, signatur, `exp`) og returnerer ikke `JWTPrincipal` |
+| `src/main/kotlin/no/nav/demo/Routes.kt` | 30 | 🔴 | `GET /api/vedtak/{fnr}` er uautentisert, mangler eierskapskontroll og eksponerer `fnr` i URL |
+| `src/main/kotlin/no/nav/demo/vedtak/VedtakConsumer.kt` | 25 | 🔴 | Ikke-idempotent `retry` gir duplikatvedtak i DB, og ufanget feil dreper konsumenttråden stille |
+| `nais.yaml` | 21 | 🟡 | Databasen `vedtak` opprettes uten versjonerte SQL-migrasjoner (`db/migration`) |
+| `src/main/kotlin/no/nav/demo/Routes.kt` | 31 | 🟡 | Bruk av `!!`, direkte kall til `repository` fra rute og manglende inputvalidering (`500` ved blank `sakId`) |
+| `src/main/kotlin/no/nav/demo/App.kt` | 23 | 🟡 | Standard Hikari-pool (10), rå `System.getenv`, manglende Kafka-SSL og ingen graceful shutdown |
+| `nais.yaml` | 9 | 🟡 | `/internal/isalive` og `/internal/isready` mangler i Ktor, `resources` er utelatt og `kafka.pool` er hardkodet til `nav-dev` |
+| `src/main/kotlin/no/nav/demo/vedtak/VedtakService.kt` | 21 | 🟡 | Ingen tester lagt til for ny logikk, og `LocalDate.now()` bruker ikke injiserbar `Clock` |
+| `(branch)` | - | 🟡 | Branchnavnet `vedtak-kafka` mangler prefiks (`feature/vedtak-kafka`) |
+| `build.gradle.kts` | 13 | 💭 | Duplikat `dependencies`-blokk i stedet for å samle avhengighetene i blokken på linje 8 |
+| `src/main/kotlin/no/nav/demo/vedtak/VedtakService.kt` | 5 | 💭 | Ubrukt import `java.util.Locale` |
+
+### Details
+
+#### 1. SQL-injeksjon (`VedtakRepository.kt:23`)
+`val sql = "SELECT * FROM vedtak WHERE fnr = '" + fnr + "' ORDER BY vedtaksdato DESC"` setter brukerinput rett inn i SQL-strengen. En angriper kan lese ut alle vedtak i tabellen eller manipulere databasen. Bruk parametrisert spørring som i `lagre` og `hentForSak`:
+```kotlin
+queryOf("SELECT * FROM vedtak WHERE fnr = ? ORDER BY vedtaksdato DESC", fnr)
+    .map(::tilVedtak)
+    .asList
+```
+
+#### 2. Personopplysninger i applikasjonslogg (`VedtakService.kt:15`)
+`log.info("behandler $fnr")` logger fødselsnummer til ordinær applikasjonslogg ved hvert vedtak fra både HTTP og Kafka. Det bryter med GDPR og Nav-krav om logghygiene (kun dedikert `auditLogger` i CEF-format ved ansattes oppslag er tillatt). Fjern `fnr` fra logglinjen og logg bare `sakId` eller `vedtakId`.
+
+#### 3. Vidåpen `accessPolicy.inbound` (`nais.yaml:25-26`)
+Wildcard på `application: "*"` og `namespace: "*"` gjør at enhver pod i klusteret kan be TokenX om token mot `demo-tjeneste` og nå tjenesten på nettverket. Spesifiser kun konkrete konsumenter med navn og namespace.
+
+#### 4. Manglende og ugyldig JWT-validering (`App.kt:40-43`)
+`jwt("tokenx")` har ingen `verifier(jwkProvider, issuer)` og sjekker verken signatur, `iss` (`TOKEN_X_ISSUER`), forventet `aud` (`TOKEN_X_CLIENT_ID`) eller utløpstid (`exp`). I tillegg sjekker `validate` kun at `audience` ikke er `null`, og returnerer `JWTCredential` i stedet for `JWTPrincipal(credential.payload)` (Ktor krever en `Principal`-instans for å godkjenne kallet). Konfigurer `JwkProviderBuilder` mot `TOKEN_X_JWKS_URI`, lås `issuer` og `withAudience(clientId)`, og returner `JWTPrincipal(credential.payload)`.
+
+#### 5. Manglende autentisering, autorisasjon og `fnr` i URL (`Routes.kt:25-33`)
+- `get("/api/vedtak/{fnr}")` ligger utenfor `authenticate("tokenx")`, så alle med nettverkstilgang kan hente vedtak uten token.
+- Verken `GET` eller `POST /api/vedtak` kontrollerer ressurs-eierskap (at `pid`-claimet i TokenX-tokenet matcher `fnr` eller saken det gjelder).
+- `{fnr}` i URL-stien havner i proxy- og access-logger. Hent identitet direkte fra `JWTPrincipal` (`pid`-claim) eller send i request-body ved oppslag.
+
+#### 6. Duplikatvedtak og stille tråd-død i Kafka-konsument (`VedtakConsumer.kt:24-35`)
+`behandle` kaller først `service.fattVedtak(...)` (som oppretter ny `UUID` og skriver til Postgres) og deretter `producer.send(...).get()`. Hvis Kafka-publiseringen feiler på første forsøk, kjører `retry(3)` hele `behandle` på nytt og lagrer enda et vedtak på samme `sakId` (som igjen får `hentForSak` med `.asSingle` til å krasje ved flere rader). Ugyldig JSON på linje 24 eller feil etter tre forsøk kaster dessuten ut av `while (true)`-løkken og avslutter `vedtak-consumer`-tråden (`App.kt:36`) mens HTTP-serveren fortsetter å svare som levende.
+
+For å unngå duplikater mellom database og Kafka bør lagring gjøres idempotent med unik skranke på `sak_id` eller `soknad_id` (eller en transaksjonell outbox-tabell i Postgres). En idempotent oppslag-eller-opprett-løsning krever mindre infrastruktur enn full outbox, men forutsetter at konsumenten tåler minst-én-gang-levering ved å gjenbruke eksisterende vedtak før `producer.send`. Å beholde dagens `retry` rundt både DB-skriving og Kafka-sending er avvist fordi nettverksglipp mot Kafka gir korrupte saksdata.
+
+Still gjerne spørsmål om valgene over.
+

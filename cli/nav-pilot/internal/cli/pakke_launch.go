@@ -14,6 +14,7 @@ import (
 
 	"github.com/navikt/copilot/cli/nav-pilot/internal/agentpakke"
 	"github.com/navikt/copilot/cli/nav-pilot/internal/artifacts"
+	"github.com/navikt/copilot/cli/nav-pilot/internal/domain"
 	providerpkg "github.com/navikt/copilot/cli/nav-pilot/internal/provider"
 	"github.com/navikt/copilot/cli/nav-pilot/internal/source"
 )
@@ -851,6 +852,20 @@ func printModelNotice(resolved ResolvedConfig) {
 	if !isInteractive() {
 		return
 	}
+	const retirementKey = "retired-copilot-model"
+	if model := domain.ReplaceRetiredCopilotModel(resolved.Model); model != resolved.Model {
+		id := strings.TrimPrefix(model, domain.OpenCodeProviderPrefix)
+		command := "nav-pilot config set model " + id
+		if resolved.ModelFromFlag {
+			command = "nav-pilot --model " + id
+		}
+		notice := fmt.Sprintf("nav-pilot bruker %s i stedet for %s. Oppdater modellvalget: %s", id, strings.TrimPrefix(resolved.Model, domain.OpenCodeProviderPrefix), command)
+		if providerpkg.SeenChanged(retirementKey, notice) {
+			fmt.Fprintln(os.Stderr, dim(notice))
+		}
+		return
+	}
+	providerpkg.SeenChanged(retirementKey, "")
 	// Once per model and origin, or with --verbose: the model is said when
 	// it changes, not before every session.
 	if notice := providerpkg.ResolvedModelNotice(resolved.Client, resolved); notice != "" &&

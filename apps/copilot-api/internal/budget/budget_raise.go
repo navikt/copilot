@@ -185,6 +185,7 @@ type BudgetRaiseHandlers struct {
 	midReserve   func()         // test hook: runs inside reserve, after budget_github is read
 	midReconcile func()         // test hook: runs inside reconcileUser's tx, after the version check
 
+	writeTimeout      time.Duration
 	verifyRetryDelays []time.Duration
 }
 
@@ -199,6 +200,7 @@ func newBudgetRaiseHandlers(cfg *config.Config, policy raisePolicy, writer *budg
 		policy: policy,
 		open:   cfg.BudgetRaisesOpen, testUsers: cfg.BudgetTestUsers, now: time.Now,
 		limiter:           &loginLimiter{per: budgetRatePerMin, window: time.Minute, seen: map[string]*loginWindow{}},
+		writeTimeout:      budgetWriteTimeout,
 		verifyRetryDelays: []time.Duration{time.Second, 2 * time.Second, 4 * time.Second},
 	}
 	h.profiles = profile.NewHandlers(h.store.get, nil, func(login string) bool { return h.limiter.allow(login, h.now()) })
@@ -574,9 +576,6 @@ type raiseResult struct {
 // next request for the same user reconciles it (process died mid-write).
 const budgetPendingStale = 2 * time.Minute
 
-// budgetWriteTimeout bounds the GitHub write and the bookkeeping after it.
-// They run detached from the request, so a client that hangs up cannot leave
-// a budget in GitHub that we did not record.
 const budgetWriteTimeout = 45 * time.Second
 
 func (h *BudgetRaiseHandlers) budgetMonth() time.Time {
@@ -740,7 +739,7 @@ func (h *BudgetRaiseHandlers) raise(w http.ResponseWriter, r *http.Request, acto
 		return
 	}
 
-	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), budgetWriteTimeout)
+	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), h.writeTimeout)
 	defer cancel()
 	ownID, ghStatus, unknown, err := h.write(wctx, pool, target, plan, month, expires)
 	final := "applied"
@@ -755,17 +754,20 @@ func (h *BudgetRaiseHandlers) raise(w http.ResponseWriter, r *http.Request, acto
 		slog.Error("Budget write failed", "github_status", ghStatus, "error", err)
 	}
 	var settled string // set when a reconciliation settled the raise first
+	// Read-back retries can exhaust wctx after GitHub has accepted the write.
+	resultCtx, cancelResult := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancelResult()
 	// Result audit and status in one transaction under the user's lock. If it
 	// fails, the raise stays pending and the next raise reconciles it.
-	if dbErr := lockedTx(wctx, pool, target, writes(func(tx pgx.Tx) error {
-		if _, err := tx.Exec(wctx, "UPDATE budget_audit SET github_status = NULLIF($2, 0), github_budget_id = NULLIF($3, '') WHERE id = $1", plan.auditID, ghStatus, ownID); err != nil {
+	if dbErr := lockedTx(resultCtx, pool, target, writes(func(tx pgx.Tx) error {
+		if _, err := tx.Exec(resultCtx, "UPDATE budget_audit SET github_status = NULLIF($2, 0), github_budget_id = NULLIF($3, '') WHERE id = $1", plan.auditID, ghStatus, ownID); err != nil {
 			return err
 		}
 		// Only from pending: a reconciliation that already settled this raise
 		// (another replica, after budgetPendingStale) wins.
-		tag, err := tx.Exec(wctx, "UPDATE budget_raises SET status = $2 WHERE id = $1 AND status = 'pending'", plan.raise.ID, final)
+		tag, err := tx.Exec(resultCtx, "UPDATE budget_raises SET status = $2 WHERE id = $1 AND status = 'pending'", plan.raise.ID, final)
 		if err == nil && tag.RowsAffected() == 0 {
-			err = tx.QueryRow(wctx, "SELECT status FROM budget_raises WHERE id = $1", plan.raise.ID).Scan(&settled)
+			err = tx.QueryRow(resultCtx, "SELECT status FROM budget_raises WHERE id = $1", plan.raise.ID).Scan(&settled)
 		}
 		return err
 	})); dbErr != nil {
@@ -817,6 +819,7 @@ type raisePlan struct {
 	amount  int
 	before  *int
 	ownID   string   // our budget to PATCH; empty means POST
+	prev    ghBudget // ownID as listed before the write
 	gone    []string // our recorded IDs GitHub no longer lists
 	auditID int64    // audit intent row written with the reservation
 }
@@ -948,6 +951,11 @@ func (h *BudgetRaiseHandlers) reserve(ctx context.Context, pool *pgxpool.Pool, r
 		}
 		plan.before = new(current)
 		plan.amount = current + rv.in.AmountUSD
+		for _, b := range own.owned {
+			if b.ID == plan.ownID {
+				plan.prev = b
+			}
+		}
 
 		status := "pending"
 		if rv.dry {
@@ -1091,7 +1099,7 @@ func (h *BudgetRaiseHandlers) write(ctx context.Context, pool *pgxpool.Pool, tar
 		// unknown, so reconciliation verifies it instead of a false failed.
 		return ownID, status, true, err
 	}
-	err = h.verify(ctx, target, ownID, plan.amount, expires)
+	err = h.verify(ctx, target, ownID, plan.prev, plan.amount, expires)
 	// Read-back detects out-of-band edits that leave different values in GitHub.
 	// An unavailable read-back leaves the outcome unknown for reconciliation.
 	return ownID, status, errors.Is(err, errReadBackUnavailable), err
@@ -1110,11 +1118,20 @@ func matchesBudget(b ghBudget, budgetType string, expires time.Time) bool {
 
 var errReadBackUnavailable = errors.New("budget read-back unavailable")
 
+// sameBudget: b is listed exactly as prev was. Consumption is left out, it
+// moves on its own.
+func sameBudget(b, prev ghBudget) bool {
+	return prev.ID != "" && b.ID == prev.ID && b.BudgetScope == prev.BudgetScope && b.BudgetType == prev.BudgetType &&
+		b.SKU == prev.SKU && b.Amount == prev.Amount && b.ExpiresAt == prev.ExpiresAt
+}
+
 // verify reads the budget back (chapter 7 step 5). The list is the only place
 // with expires_at, and a raise without our expiry would never end (R1).
-// GitHub's list can lag a successful write. Retry a missing ID within ctx,
-// then leave the outcome unknown for reconciliation if it still isn't listed.
-func (h *BudgetRaiseHandlers) verify(ctx context.Context, login, id string, amount int, expires time.Time) error {
+// GitHub's list can lag a successful write: the ID is missing, or still shows
+// prev, the budget as it was before our PATCH. Retry both within ctx, then
+// leave the outcome unknown for reconciliation. Any other value is a real
+// mismatch and fails at once.
+func (h *BudgetRaiseHandlers) verify(ctx context.Context, login, id string, prev ghBudget, amount int, expires time.Time) error {
 	for attempt := 0; ; attempt++ {
 		if err := ctx.Err(); err != nil {
 			return errors.Join(errReadBackUnavailable, err)
@@ -1123,15 +1140,25 @@ func (h *BudgetRaiseHandlers) verify(ctx context.Context, login, id string, amou
 		if err != nil {
 			return errors.Join(errReadBackUnavailable, err)
 		}
+		var lagging error
 		for _, b := range list.Budgets {
-			if b.ID == id {
-				if matchesWrite(b, h.writer.budgetType, amount, expires) {
-					return nil
-				}
-				return fmt.Errorf("budget %s read back as amount %v, expires %q, type %q, sku %q", id, b.Amount, b.ExpiresAt, b.BudgetType, b.SKU)
+			if b.ID != id {
+				continue
 			}
+			if matchesWrite(b, h.writer.budgetType, amount, expires) {
+				return nil
+			}
+			mismatch := fmt.Errorf("budget %s read back as amount %v, expires %q, type %q, sku %q", id, b.Amount, b.ExpiresAt, b.BudgetType, b.SKU)
+			if !sameBudget(b, prev) {
+				return mismatch
+			}
+			lagging = mismatch
+			break
 		}
 		if attempt == len(h.verifyRetryDelays) {
+			if lagging != nil {
+				return fmt.Errorf("%w, unchanged since before the write: %w", lagging, errReadBackUnavailable)
+			}
 			return fmt.Errorf("budget %s not listed after write: %w", id, errReadBackUnavailable)
 		}
 		select {

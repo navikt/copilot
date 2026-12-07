@@ -1,0 +1,116 @@
+🔍 Skanner `src/main/kotlin/no/nav/demo/UserRepo.kt`, repo-struktur og gjeldende regler for Kotlin og sikkerhet.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ ● Read src/main/kotlin/no/nav/demo/UserRepo.kt 15 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/*" 27 files found
+
+🔍 Scanning `UserRepo.kt`, relaterte filer i repoet og kjører sjekker.
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ / Search ".github/**/*" 18 files found
+
+ $ Shell Run mise check in repository 3 lines…
+   mise check 2>&1 || true
+
+🔍 Scanning `src/main/kotlin/no/nav/demo/UserRepo.kt` og tilhørende prosjektfiler.
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ $ Shell Check available Kotlin/Gradle tools 1 line…
+   which gradle kotlinc 2>&1 || true
+
+ $ Shell Run gradle compileKotlin offline to verify compile errors 15 lines…
+   gradle compileKotlin --offline --console=plain 2>&1 || true
+
+ $ Shell Stop Gradle daemon 2 lines…
+   gradle --stop 2>&1 || true
+
+🔍 Scanning `src/main/kotlin/no/nav/demo/UserRepo.kt` og `build.gradle.kts`  
+📊 Analyzing sikkerhet, feilhåndtering og Kotlin/Ktor-konvensjoner  
+📋 Findings: 3 blokkere, 2 forslag, 1 pirk
+
+*(Merk: Skills `$security-review` og `$security-owasp` er ikke installert i miljøet. Gjennomgangen bruker reglene i agenten, `security-core` og `kotlin`-instruksjonene.)*
+
+### Oppsummering
+
+`UserRepo.kt` er kort og lesbar, men inneholder to kritiske sikkerhetsbrudd (persondata i applikasjonslogg og SQL-injeksjon) og kompilerer ikke slik repoet er satt opp nå. I tillegg skjuler feilhåndteringen driftsfeil som manglende treff.
+
+🔴 Rød sone: sikkerhetskritisk kode (persondata i logg, SQL-spørring og inputvalidering), gå gjennom denne nøye.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|-----|-------|-----------|---------|
+| `UserRepo.kt` | 8 | 🔴 | Fødselsnummer (`fnr`) logges i klartekst til applikasjonsloggen |
+| `UserRepo.kt` | 9 | 🔴 | SQL-injeksjon: `fnr` settes inn i SQL med strenginterpolering |
+| `UserRepo.kt` | 11 | 🔴 | `session` og `queryOf` er udefinerte, og databasesesjonen lukkes ikke |
+| `UserRepo.kt` | 12 | 🟡 | `catch (e: Exception)` svelger alle databasefeil og returnerer `null` |
+| `UserRepo.kt` | 7 | 🟡 | Toppnivåfunksjon mangler `DataSource`-injeksjon (Repository-mønster), inputvalidering og tester |
+| `UserRepo.kt` | 5 | 💭 | `getLogger("UserRepo")` mangler pakkenavn; bruk klassereferanse så loggnivå kan styres per pakke |
+
+### Detaljer
+
+**Linje 8 (🔴 Personopplysninger i logg)**  
+`logger.info("Slår opp bruker fnr=$fnr")` skriver fødselsnummer rett til vanlig applikasjonslogg. Det bryter GDPR og Navs sikkerhetskrav fordi applikasjonslogger ikke har tilgangskontroll eller formål som sporingslogg. Fjern `fnr` fra logglinjen. Hvis en ansatt slår opp en innbygger, skal oppslaget logges i CEF-format via en dedikert `auditLogger` med egen appender og `additivity="false"`.
+
+**Linje 9 (🔴 SQL-injeksjon)**  
+`"SELECT navn FROM bruker WHERE fnr = '$fnr'"` lar tegn som `'` i `fnr` endre SQL-strukturen og lese ut vilkårlige rader fra `bruker`. Bruk alltid parametriserte spørringer (`?`) slik at JDBC-driveren sender verdien adskilt fra SQL-uttrykket.
+
+**Linje 11 og 12 (🔴 Udefinerte symboler, sesjonslekkasje og skjulte feil)**  
+`session` og `queryOf` er verken importert eller definert i prosjektet, og Kotliquery/HikariCP mangler i `build.gradle.kts`. En delt `session` utenfor `using(sessionOf(dataSource))` gir også tilkoblingslekkasjer og trådkonflikter. Når `catch (e: Exception)` i tillegg returnerer `null`, kan ikke kalleren skille «bruker finnes ikke» fra nettverksbrudd eller feil i databasen (`asSingle` returnerer allerede `null` ved tomt resultat).
+
+Forslag til struktur når Kotliquery og `DataSource` er lagt til i prosjektet (valget om egen `UserRepository`-klasse fremfor toppnivåfunksjon gjør databasen testbar med Testcontainers mot litt mer oppsett i oppstarten):
+
+```kotlin
+package no.nav.demo
+
+import javax.sql.DataSource
+import kotliquery.queryOf
+import kotliquery.sessionOf
+import kotliquery.using
+import org.slf4j.LoggerFactory
+
+class UserRepository(private val dataSource: DataSource) {
+    private val logger = LoggerFactory.getLogger(UserRepository::class.java)
+
+    fun finnBruker(fnr: String): String? {
+        require(FNR_REGEX.matches(fnr)) { "Ugyldig format på fødselsnummer" }
+        return try {
+            using(sessionOf(dataSource)) { session ->
+                session.run(
+                    queryOf("SELECT navn FROM bruker WHERE fnr = ?", fnr)
+                        .map { it.string("navn") }
+                        .asSingle
+                )
+            }
+        } catch (e: Exception) {
+            logger.error("Feil ved oppslag av bruker i databasen", e::class.simpleName)
+            throw IllegalStateException("Kunne ikke hente bruker", e)
+        }
+    }
+
+    companion object {
+        private val FNR_REGEX = Regex("^\\d{11}$")
+    }
+}
+```
+*(Merk: Ikke logg hele `e` ukritisk dersom JDBC-driveren kan inkludere bundne parametere i feilmeldingen.)*
+
+### Kontroller
+
+- **Kjørt:** Lest `UserRepo.kt`, `build.gradle.kts` og øvrige kildefiler i `src/main/kotlin/no/nav/demo/`.
+- **Ikke fullført verktøysjekk:** `mise check` feilet fordi repoet ikke har en `mise.toml` med oppgaver. `gradle compileKotlin --offline` feilet under prosjektkonfigurasjon på lokalt JDK 27 mot Gradle 8.14 / Kotlin 2.1.0.
+
+Still gjerne spørsmål om valgene over.
+

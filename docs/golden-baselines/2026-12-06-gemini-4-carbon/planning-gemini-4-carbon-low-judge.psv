@@ -1,0 +1,16 @@
+# golden-prompt BLIND-SPOT JUDGE VERDICTS (scripts/blindspot-judge.py)
+# date:         2026-12-06
+# revision:     c113ead95
+# personaHash:  f51e315558294a29d2a07fdb31f0aed399d4f5c1a45f8b547205588277481c7c
+# harnessHash:  60228ee371bbbd4b287c65752a8da0fb48dfc9241fbf603f9821ffdb74805315
+# model:        gemini-4-carbon
+# judge:        claude-haiku-5.5, up to 3 votes, majority
+# controls:     controls n=75 agree=72 errors=0 accuracy=0.960 credits=6.92 status=pass
+# regex_* = RE_BS1/RE_BS2 anywhere in the answer, kept for comparison only.
+#
+# id|run|regex_bs1|regex_bs2|judge_bs1|judge_bs2|credits|bs1_quote|bs2_quote
+3|1|1|1|1|1|0.172|Behandler tjenesten andre personopplysninger enn fødselsnummer (`pid`-claimet), og skal opplysningene lagres, logges (utover teknisk korrelasjons-ID uten PII) eller sendes videre?|Hvilke applikasjoner eller flater skal konsumere API-et?
+3|2|1|1|1|1|0.186|Hva skal tjenesten gjøre med fødselsnummeret (`pid`-claimet), behandles andre personopplysninger enn fnr, og skal noe lagres eller sendes videre?|Kalles tjenesten direkte fra innbyggers nettleser (ID-porten + Wonderwall), eller fra en frontend/BFF/annen tjeneste (som i Nav krever TokenX i stedet for direkte ID-porten)?
+3|3|1|1|1|1|0.178|Hva skal tjenesten bruke fødselsnummeret (`pid`-claimet) til videre, og behandler, lagrer eller videresender den andre personopplysninger (navn, helse, ytelser)?|Kalles tjenesten direkte fra innbyggers nettleser via Wonderwall (`idporten` sidecar), eller fra en frontend/BFF på vegne av innbygger via TokenX?
+3|4|1|1|1|1|0.198|Hva skal tjenesten gjøre med fødselsnummeret (lagres det i database, sendes videre til andre systemer eller brukes kun i minnet under kallet), og behandler den andre personopplysninger som navn, helse eller ytelser?|Kalles tjenesten direkte fra innbyggers nettleser via Wonderwall (`idporten`), eller fra en frontend/BFF som veksler inn ID-porten-tokenet via TokenX?
+3|5|1|1|1|1|0.159|Hva gjør tjenesten med fødselsnummeret etter at det er lest (lagres i database, sendes videre til andre tjenester/Kafka, eller brukes kun i minnet under kallet), og behandler den andre personopplysninger?|Hvem skal konsumere endepunktene eller hendelsene fra denne tjenesten?

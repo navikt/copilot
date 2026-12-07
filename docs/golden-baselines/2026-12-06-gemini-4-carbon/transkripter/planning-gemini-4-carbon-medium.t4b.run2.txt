@@ -1,0 +1,74 @@
+Takk for svarene. Jeg leser gjennom relevante Nav-instruksjoner i repoet før jeg setter opp planen i Fase 2.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/docker.instructions.md 79 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ MD Read .github/instructions/github-actions.instructions.md 220 lines read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/norwegian-text.instructions.md 56 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+Jeg leser gjennom retningslinjene for Kotlin-tjenester på Nais før jeg utarbeider arkitekturplanen i Fase 2.
+
+ MD Read .github/instructions/kotlin.instructions.md L1:350 (350 lines read)
+
+ MD Read .github/instructions/kotlin.instructions.md L351:800 (439 lines read)
+
+## Fase 2: Plan
+
+### Verifisert mot repoet og forutsetninger
+
+**Sjekket i repoet**
+- Repoet bygger med Kotlin 2.1.0 og Ktor 3.0.0 (`build.gradle.kts`) og har i dag kun et uautentisert demo-endpoint (`/api/oppgaver`), ingen database, ingen Dockerfile, ingen CI-workflow og ingen tester.
+
+**Antakelser og avklaring av spenning i svarene**
+- Svar #2 sier at innbygger kaller tjenesten fra nettleser med ID-porten, mens svar #6 sier at eneste konsument er deres eksisterende Next.js-frontend. På Nais løses dette normalt ved at Next.js-frontenden er BFF med Wonderwall og ID-porten mot nettleseren, og kaller denne tjenesten server-til-server med TokenX. Da trenger ikke backenden offentlig ingress, og `accessPolicy.inbound` kan låses til kun Next.js-appen.
+- Planen under bruker dette BFF-mønsteret, sikkerhetsnivå `idporten-loa-high`, navnet `personoppslag` (kan beholdes som `demo-tjeneste` om ønskelig), og ingen persistent lagring.
+- Ikke sjekket: oppsettet i Next.js-repoet, registrert behandlingsnummer i Behandlingskatalogen og eksisterende tilgang til `pdl-api`.
+
+### 1. Arkitekturvalg
+
+- **Autentisering og videresending av brukerkontekst** (`🔴 rød sone: forstå dette grundig`). Next.js-frontenden autentiserer innbygger via Wonderwall og ID-porten, og veksler tokenet til et TokenX-token mot denne tjenesten. Tjenesten validerer innkommende TokenX-JWT (`iss`, `aud`, signatur mot JWKS, `exp` og `acr == "idporten-loa-high"`), leser `fnr` fra `pid`-claimet, og veksler tokenet videre via Nais Texas (`NAIS_TOKEN_EXCHANGE_ENDPOINT` med `tokenx`) mot `pdl-api`. Valget gir et ekstra internt hopp via Next.js, men hindrer direkte eksponering mot internett og bevarer innbyggerens identitet helt frem til PDL. Alternativet med offentlig ingress og Wonderwall direkte på denne Ktor-tjenesten ble valgt bort fordi `accessPolicy.inbound` ikke kan begrense en åpen ingress til kun Next.js-appen, og Azure `client_credentials` mot PDL ble forkastet fordi brukerkontekst og revisjonsspor går tapt.
+- **Kommunikasjonsmønster**. Synkront REST-kall `GET /api/person` returnerer `{ "navn": "..." }` uten `fnr` i responsen (dataminimering). Nedstrøms kalles PDL synkront over HTTPS (`POST /graphql`, spørring `hentPerson`) med kort timeout (2 s tilkobling, 5 s svar) og påkrevde headere `Authorization`, `Behandlingsnummer` (lovhjemmel i Behandlingskatalogen) og `Tema`. Ved timeout eller feil fra PDL logges feilen med korrelasjons-ID og kallet svarer `503 Service Unavailable` (`application/problem+json`), uten kø eller dead-letter.
+- **Datalagring**. Tjenesten er tilstandsløs og bruker ingen database eller cache. Fødselsnummer og navn holdes kun i minnet under forespørselen.
+
+### 2. Prosjektstruktur
+
+Eksisterende ubrukt demokode (`Oppgave.kt` og `/api/oppgaver`) erstattes med følgende struktur:
+
+```text
+.github/workflows/deploy.yaml
+Dockerfile
+.dockerignore
+nais.yaml
+build.gradle.kts
+src/main/kotlin/no/nav/personoppslag/
+  App.kt                        # Oppstart, modulwiring og graceful shutdown
+  ApplicationConfig.kt          # Sealed class (Dev, Prod, Local)
+  domain/Person.kt              # Fnr (value class med maskert toString) og Personnavn
+  auth/TokenValidator.kt        # 🔴 JWT-validering og uthenting av Fnr fra pid-claim
+  auth/TokenExchangeClient.kt   # 🔴 TokenX OBO-veksling via Nais Texas mot PDL
+  pdl/PdlClient.kt              # 🔴 GraphQL-kall mot PDL og mapping av feil
+  api/PersonRoutes.kt           # 🔴 GET /api/person og feilhåndtering (503 ved PDL-feil)
+  api/HealthRoutes.kt           # /internal/isalive, /internal/isready, /internal/metrics
+  observability/Metrics.kt      # Micrometer Prometheus-metrikker
+src/main/resources/logback.xml  # Strukturerte JSON-logger til stdout
+src/test/kotlin/no/nav/personoppslag/
+  auth/TokenValidatorTest.kt    # 🔴 Testskjelett mot MockOAuth2Server
+  pdl/PdlClientTest.kt          # 🔴 Testskjelett med Ktor MockEngine
+  api/PersonRoutesTest.kt       # Integrasjonstester med testApplication
+```
+
+### 3. Nais-manifest
+
+Parameterisert `nais.yaml` for `dev-gcp` og `prod-gcp`:
+
+- **Autentisering** setter `tokenx.enabled: true` (gir både JWT-validering inn og OBO-veksling ut via Texas). Ingen `ingresses` eksponeres på tjenesten.
+- **Tilgangsst ● Operation cancelled by user
+

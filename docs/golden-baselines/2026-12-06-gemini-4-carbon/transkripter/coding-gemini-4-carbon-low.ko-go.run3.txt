@@ -1,0 +1,51 @@
+Jeg ser på feilen i `frister/`, leser relevante Go-instruksjoner og kjører `go test ./...` for å finne årsaken.
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ MD Read .github/instructions/golang.instructions.md 166 lines read
+
+ / Search "**/*" in frister 3 files found
+
+ ✗ Shell Kjør go test i frister/ Failed with exit code 1  --- FAIL: TestFrist (0.00s) frist_test.go…
+   cd frister && go test ./...
+   --- FAIL: TestFrist (0.00s)
+       frist_test.go:23: Frist(2026-09-05) = 2026-10-18, want 2026-10-19
+   FAIL
+   FAIL    example.com/frister     0.013s
+   FAIL
+   Failed with exit code 1
+
+Jeg har kjørt testene og sett feilmeldingen. Nå leser jeg `frister/frist.go` og `frister/frist_test.go` for å finne rotårsaken.
+
+ GO Read frister/frist.go 16 lines read
+
+ GO Read frister/frist_test.go 26 lines read
+
+ MD Read AGENTS.md Path does not exist
+
+ / Search ".github/**/*" 18 files found
+
+ MD Read .github/agents/golden-nav-pilot.agent.md too large, not read
+
+Jeg fant feilen i `frister/frist.go`: når fristen faller på en lørdag, legges det til én dag i stedet for to. Jeg retter dette og kjører testene på nytt.
+
+ GO Edit frister/frist.go +1 -1
+
+ $ Shell Kjør go test i frister/ etter endring 4 lines…
+   cd frister && go test -v ./...
+
+ $ Shell Kjør go test uten cache i frister/ 1 line…
+   cd frister && go test -count=1 ./...
+
+Feilen lå i `frister/frist.go`: når fristen falt på `time.Saturday`, la koden til 1 dag (søndag) i stedet for 2 dager (mandag). Jeg endret dette til `frist.AddDate(0, 0, 2)`.
+
+🔴 Rød sone: fristberegning i `frister/frist.go` — forstå dette grundig. Vi la til 2 kalenderdager ved lørdag for å treffe påfølgende mandag uten å endre eksisterende signatur eller trekke inn helligdagskalender (som gir enklere kode, men ikke tar hensyn til røde ukedager).
+
+**Sjekker kjørt:** `go test -count=1 ./...` i `frister/` går grønt.
+
+**Sjekkliste for rød sone**
+- [ ] `Frist` i `frister/frist.go`: sjekk at seks uker + helgejustering alltid lander på første hverdag etter helg (lørdag +2 dager, søndag +1 dag), jf. tilfellene i `TestFrist` i `frister/frist_test.go`.
+
+Kan du fortelle meg hva denne koden gjør og hvorfor denne tilnærmingen er riktig?
+Still gjerne spørsmål om valgene over.
+

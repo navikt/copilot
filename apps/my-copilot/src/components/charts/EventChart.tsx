@@ -1,10 +1,12 @@
 "use client";
 
+import { useState } from "react";
 import { Bar, Line } from "react-chartjs-2";
 import { commonLineOptions, seriesColor } from "@/lib/chart-utils";
 import { formatNumber, formatPercent, formatUSD } from "@/lib/format";
 import type { MonthAnnotation } from "@/lib/trends";
 import { eventMarkers, withEvents } from "./chart-events";
+import { ChartWithLegend } from "./chart-with-legend";
 
 export interface EventSeries {
   label: string;
@@ -31,6 +33,7 @@ export function EventChart({
   stacked = false,
   max,
   annotations = [],
+  "aria-label": ariaLabel,
 }: {
   kind: "bar" | "line";
   /** Category keys the annotations refer to, in axis order. */
@@ -41,7 +44,9 @@ export function EventChart({
   stacked?: boolean;
   max?: number;
   annotations?: MonthAnnotation[];
+  "aria-label"?: string;
 }) {
+  const [visibility, setVisibility] = useState(() => new Map<string, boolean>());
   const format = { usd: formatUSD, pct: formatPercent, count: formatNumber }[unit];
   const datasets = series.map((s) => ({
     label: s.label,
@@ -51,7 +56,7 @@ export function EventChart({
     borderWidth: kind === "bar" ? 0 : 2,
     pointRadius: kind === "line" ? 3 : 0,
     ...(s.dashed ? { borderDash: [6, 4] } : {}),
-    hidden: s.hidden,
+    hidden: !(visibility.get(s.label) ?? !s.hidden),
   }));
   const base = {
     ...commonLineOptions,
@@ -82,21 +87,28 @@ export function EventChart({
       },
     },
   };
-  const options = withEvents(base, keys, annotations);
-  if (kind === "line") {
-    return (
-      <Line
-        data={{ labels, datasets }}
-        options={{ ...options, spanGaps: false } as Parameters<typeof Line>[0]["options"]}
-        plugins={[eventMarkers<"line">(keys, annotations)]}
-      />
-    );
-  }
+  const events = withEvents(base, keys, annotations);
+  const options = { ...events, plugins: { ...events.plugins, legend: { display: false } } };
   return (
-    <Bar
-      data={{ labels, datasets }}
-      options={options as Parameters<typeof Bar>[0]["options"]}
-      plugins={[eventMarkers<"bar">(keys, annotations)]}
-    />
+    <ChartWithLegend
+      items={datasets.map(({ label, hidden }, index) => ({ label, hidden, color: series[index].color }))}
+      onToggle={(label, hidden) => setVisibility((current) => new Map(current).set(label, hidden))}
+    >
+      {kind === "line" ? (
+        <Line
+          aria-label={ariaLabel}
+          data={{ labels, datasets }}
+          options={{ ...options, spanGaps: false } as Parameters<typeof Line>[0]["options"]}
+          plugins={[eventMarkers<"line">(keys, annotations)]}
+        />
+      ) : (
+        <Bar
+          aria-label={ariaLabel}
+          data={{ labels, datasets }}
+          options={options as Parameters<typeof Bar>[0]["options"]}
+          plugins={[eventMarkers<"bar">(keys, annotations)]}
+        />
+      )}
+    </ChartWithLegend>
   );
 }

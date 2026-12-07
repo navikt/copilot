@@ -1,0 +1,100 @@
+🔍 Scanning `src/main/kotlin/no/nav/demo/UserRepo.kt`, tilhørende prosjektfiler og relevante instruksjoner.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ ● Read src/main/kotlin/no/nav/demo/UserRepo.kt 15 lines read
+
+ / Search "**/*" 27 files found
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+🔍 Skanner `UserRepo.kt` og tilhørende prosjektfiler, og kjører `mise check`.
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ $ Shell Run mise check if available 3 lines…
+   mise check 2>&1 || true
+
+📊 Analyserer `UserRepo.kt` og kjører sjekker for kompilering og tester.
+
+ MD Read .github/agents/golden-code-review.agent.md 240 lines read
+
+ $ Shell Check compilation with gradle 14 lines…
+   gradle check 2>&1 || ./gradlew check 2>&1 || true
+
+🔍 Scanning `src/main/kotlin/no/nav/demo/UserRepo.kt` og kjører sjekker (`mise check` har ingen oppgaver konfigurert i repoet, og `$security-review`-skillen er ikke installert, så reglene fra agentinstruksene brukes direkte).
+📊 Analyzing sikkerhet, feilhåndtering og Kotlin/Kotliquery-konvensjoner.
+📋 Findings: 3 blockers, 2 suggestions.
+
+### Summary
+
+`UserRepo.kt` er kort, men inneholder to kritiske sikkerhetshull (logging av fødselsnummer og SQL-injeksjon), mangler definisjon/livssyklushåndtering av databasesesjonen, og svelger alle unntak stille. Ingen tester dekker oppslaget.
+
+### Findings
+
+| File | Line | Priority | Issue |
+|------|------|----------|-------|
+| `UserRepo.kt` | 8 | 🔴 | Fødselsnummer (`fnr`) logges i klartekst til applikasjonsloggen |
+| `UserRepo.kt` | 9 | 🔴 | SQL-injeksjon via strenginterpolering (`'$fnr'`) i stedet for parametrisert spørring |
+| `UserRepo.kt` | 11 | 🔴 | Udefinert `session` og manglende `queryOf`-import: sesjonen må opprettes og lukkes per kall via `DataSource` |
+| `UserRepo.kt` | 12–14 | 🟡 | Bred `catch (e: Exception)` svelger databasefeil og returnerer `null` |
+| `UserRepo.kt` | 7 | 🟡 | Toppnivåfunksjon uten repository-klasse og uten tilhørende tester |
+
+### Details
+
+#### 🔴 Linje 8 — Personopplysninger i applikasjonslogg
+`logger.info("Slår opp bruker fnr=$fnr")` skriver fødselsnummer til vanlig applikasjonslogg. Dette bryter personvernreglene (GDPR) og Navs sikkerhetskrav. Applikasjonslogger skal aldri inneholde `fnr`, navn eller andre persondata (kun dedikert CEF-formatert `auditLogger` ved innsyn fra ansatt er tillatt).
+
+```kotlin
+// Fjern fnr fra logglinjen:
+logger.info("Slår opp bruker")
+```
+
+#### 🔴 Linje 9 — SQL-injeksjon
+`"SELECT navn FROM bruker WHERE fnr = '$fnr'"` bygger SQL med strenginterpolering. En angriper kan manipulere `fnr`-verdien for å lese ut hele tabellen eller endre spørringen. Bruk alltid parametriserte spørringer med `?`:
+
+```kotlin
+queryOf("SELECT navn FROM bruker WHERE fnr = ?", fnr)
+    .map { it.string("navn") }
+    .asSingle
+```
+
+#### 🔴 Linje 11 — Udefinert `session` / manglende ressursstyring
+`session` og `queryOf` er verken importert eller definert i filen (Kotliquery og database-driver mangler også i `build.gradle.kts`). En JDBC-sesjon skal ikke deles globalt uten lukking, fordi det lekker tilkoblinger i tilkoblingspoolen. Bruk `using(sessionOf(dataSource))` slik at tilkoblingen lukkes trygt etter bruk:
+
+```kotlin
+class UserRepo(private val dataSource: DataSource) {
+    fun finnBruker(fnr: String): String? =
+        using(sessionOf(dataSource)) { session ->
+            session.run(
+                queryOf("SELECT navn FROM bruker WHERE fnr = ?", fnr)
+                    .map { it.string("navn") }
+                    .asSingle
+            )
+        }
+}
+```
+
+#### 🟡 Linje 12–14 — Svelging av unntak
+`catch (e: Exception) { null }` gjør det umulig å skille mellom «bruker finnes ikke» (`asSingle` returnerer allerede `null` ved ingen treff) og «databasen er nede / nettverksfeil». Fjern `try/catch` her eller pakk inn og kast videre / logg feiltypen uten persondata, slik at kallende lag kan returnere `500` fremfor en feilaktig `404`.
+
+#### 🟡 Linje 7 — Struktur og testing
+Pakk funksjonen inn i en klasse som tar `DataSource` i konstruktøren (gjør den testbar med Testcontainers) og legg til integrasjonstester for treff og ukjent bruker.
+
+🔴 Rød sone: SQL-parametrisering og håndtering av personopplysninger i logg, gå gjennom dette nøye.
+
+**Kontroller utført:**
+- Lest `UserRepo.kt`, `build.gradle.kts` og øvrige filer i `src/main/kotlin/no/nav/demo/`.
+- Kjørt `mise check`: ingen tasks definert i repoet. `gradle check` feilet i miljøet (`27.0.1.1` Java-versjon mot Gradle).
+
+**Antakelser og utelatte sjekker:**
+- Antatt Kotliquery ut fra `session.run(queryOf(...).map { ... }.asSingle)`-syntaksen, selv om avhengigheten ennå ikke ligger i `build.gradle.kts` (avklar med teamet før nye avhengigheter legges til).
+
+Still gjerne spørsmål om valgene over.
+

@@ -45,7 +45,7 @@ func runSeatCleanup(cfg *config.Config) int {
 
 	gh, err := github.New(cfg.GitHubOrg, cfg.GitHubAppID, cfg.GitHubAppPrivateKey, cfg.GitHubInstallationID)
 	if err != nil {
-		slog.Error("Seat cleanup aborted: GitHub client", "error", err)
+		slog.Error("Seat cleanup aborted: GitHub client", "error", err, "secret", "copilot-seat-cleanup")
 		return 1
 	}
 	if cfg.GCPProjectID == "" {

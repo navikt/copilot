@@ -1,0 +1,6 @@
+Bruk **TokenX** (`tokenx.enabled: true`) når brukeren er innbygger (ID-porten), og **Entra ID On-Behalf-Of (OBO)** (`azure.application.enabled: true`) når brukeren er ansatt i Nav. Sett også `accessPolicy.outbound` i tjeneste A og `accessPolicy.inbound` i tjeneste B.
+
+Tokenveksling gir tjeneste B eget `aud`-krav og tar med brukeridentiteten (`pid` eller `NAVident`) videre til tilgangskontroll og sporingslogg. Det gir et ekstra vekslingskall før utgående kall, men Nais-sidecaren Texas håndterer veksling og caching for deg. Vi velger bort `client_credentials` fordi tjeneste B da mister sluttbrukeridentiteten.
+
+Still gjerne spørsmål om valgene over.
+

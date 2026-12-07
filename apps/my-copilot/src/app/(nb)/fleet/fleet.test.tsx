@@ -36,7 +36,7 @@ import AgentPage from "./agenter/[namespace]/[name]/page";
 import OldRoutePage from "./ruter/[namespace]/[name]/page";
 import CatalogPage from "./katalog/page";
 import { ServerInbox } from "./inbox";
-import { Historikk } from "./fleet-ui";
+import { Historikk, SubmittedAlert } from "./fleet-ui";
 import { fleetDevWhoami, type MCPServer } from "@/lib/fleet-control";
 
 const API = "/apis/fleet.nav.no/v1alpha1";
@@ -55,7 +55,7 @@ const server = (revoked = false) => ({
   apiVersion: "fleet.nav.no/v1alpha1",
   kind: "MCPServer",
   metadata: { namespace: "team-a", name: "docs", generation: 3, resourceVersion: "9" },
-  spec: {},
+  spec: { upstream: { app: "docs-app", url: "http://docs-app" }, allowedTools: ["search"] },
   status: {
     publishedGeneration: 2,
     route: { path: "/mcp/team-a/docs" },
@@ -126,6 +126,20 @@ function stub(overrides: Record<string, unknown> = {}, status: Record<string, nu
 const sp = (team?: string) => ({ searchParams: Promise.resolve(team === undefined ? {} : { team }) });
 const params = (namespace: string, name: string) => ({ params: Promise.resolve({ namespace, name }) });
 
+describe("SubmittedAlert", () => {
+  it("promises no gateway address for a registry-only server", () => {
+    const server = {
+      metadata: { namespace: "demo-team", name: "demo-ext" },
+      spec: {},
+      status: { publishedGeneration: 2 },
+    } as unknown as MCPServer;
+    render(<SubmittedAlert server={server} environment="dev-gcp" />);
+    expect(screen.getByText(/gjelder nå i registeret/)).toBeTruthy();
+    expect(document.querySelector("code")).toBeNull();
+    cleanup();
+  });
+});
+
 describe("/fleet", () => {
   beforeEach(() => {
     nav.path = "/fleet";
@@ -172,7 +186,7 @@ describe("/fleet", () => {
     expect(screen.getByText("Kort fortalt: hva er Fleet?")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Til godkjenning" })).toBeInTheDocument();
     // Main: the stat strip and the team's own versions waiting for approval.
-    expect(screen.getByText("Publisert")).toBeInTheDocument();
+    expect(screen.getByText("Kjører gjennom Fleet", { selector: "p" })).toBeInTheDocument();
     // The agent profiles waiting for «gi tilgang» moved to /fleet/agenter; the overview links there.
     expect(screen.getByRole("link", { name: "Se agentprofilene" })).toHaveAttribute(
       "href",
@@ -222,13 +236,13 @@ describe("/fleet", () => {
       "https://console.nav.cloud.nais.io/"
     );
     expect(
-      within(screen.getByRole("table", { name: "Publiserte MCP-servere" })).getByRole("link", { name: "saker" })
+      within(screen.getByRole("table", { name: "Kjører gjennom Fleet" })).getByRole("link", { name: "saker" })
     ).toHaveAttribute("href", "/fleet/mcp-servere/team-b/saker");
   });
 
   it("lists published MCP servers from every team, with search and a data category filter", async () => {
     render(await CatalogPage());
-    const table = () => screen.getByRole("table", { name: "Publiserte MCP-servere" });
+    const table = () => screen.getByRole("table", { name: "Kjører gjennom Fleet" });
     expect(table()).toHaveTextContent("team-b");
     expect(table()).toHaveTextContent("Fortrolige data");
     fireEvent.change(screen.getByRole("textbox", { name: /Søk/ }), { target: { value: "SAKER" } });
@@ -242,6 +256,46 @@ describe("/fleet", () => {
     expect(within(table()).getByRole("link", { name: "docs" })).toBeInTheDocument();
     expect(within(table()).queryByRole("link", { name: "saker" })).not.toBeInTheDocument();
     expect(screen.getByText("Viser 1 av 2")).toBeInTheDocument();
+  });
+
+  it("splits the catalogue by route and describes a registry-only entry without tools or a Fleet access action", async () => {
+    const routed = entry("demo-team", "demo-fleet");
+    const external = {
+      metadata: { namespace: "demo-team", name: "demo-ext" },
+      spec: { registry: { remotes: [{ type: "sse" }] } },
+      status: { publishedGeneration: 1 },
+    };
+    const externalServer = `${API}/namespaces/demo-team/mcpservers/demo-ext`;
+    stub(
+      {
+        [`${API}/mcpservercatalogentries`]: { items: [routed, external] },
+        [`${API}/namespaces/demo-team/mcpservercatalogentries/demo-ext`]: external,
+      },
+      { [externalServer]: 404 }
+    );
+    const { unmount } = render(await CatalogPage());
+    for (const [label, name] of [
+      ["Kjører gjennom Fleet", "demo-fleet"],
+      ["Bare i registeret", "demo-ext"],
+    ]) {
+      expect(screen.getByRole("heading", { name: label, level: 2 })).toBeInTheDocument();
+      for (const role of ["table", "list"]) {
+        const group = within(screen.getByRole(role, { name: label }));
+        expect(group.getAllByRole("link")).toHaveLength(1);
+        expect(group.getByRole("link", { name })).toBeInTheDocument();
+        if (name === "demo-ext") expect(group.getByText("Ekstern: sse")).toBeInTheDocument();
+      }
+    }
+    fireEvent.change(screen.getByRole("textbox", { name: /Søk/ }), { target: { value: "demo-ext" } });
+    expect(screen.queryByRole("table", { name: "Kjører gjennom Fleet" })).not.toBeInTheDocument();
+    expect(screen.queryByText("0 verktøy")).not.toBeInTheDocument();
+    unmount();
+
+    render(await ServerPage(params("demo-team", "demo-ext")));
+    expect(screen.getByText("Bare i registeret")).toBeInTheDocument();
+    expect(screen.getByText("Ekstern: sse")).toBeInTheDocument();
+    expect(screen.queryByText("0 verktøy")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Be eierteamet om tilgang" })).not.toBeInTheDocument();
   });
 
   const threeTeams = {
@@ -356,13 +410,65 @@ describe("/fleet", () => {
     published.status = { ...published.status, pending: undefined, conditions: [cond("Published", true)] } as never;
     stub({ [`${API}/namespaces/team-a/mcpservers`]: { items: [server(), published] } });
     render(await FleetPage(sp()));
-    const table = screen.getByRole("table", { name: "MCP-serverne til team-a" });
+    const table = screen.getByRole("table", { name: "Kjører gjennom Fleet: team-a" });
     expect(within(table).queryByRole("columnheader", { name: "Neste steg" })).toBeNull();
     expect(within(table).queryByRole("columnheader", { name: "Publisert versjon" })).toBeNull();
     const [, pendingRow, publishedRow] = within(table).getAllByRole("row");
     expect(within(pendingRow).getByText("Venter på team copilot")).toBeInTheDocument();
     expect(publishedRow.querySelectorAll("td")[1].textContent).toBe("Publisert");
     expect(within(table).queryByText("Ingen")).toBeNull();
+  });
+
+  it("groups team servers by spec and counts only published servers that are not revoked", async () => {
+    const published = { publishedGeneration: 1, conditions: [cond("Published", true)] };
+    const fleet: MCPServer = {
+      metadata: { namespace: "demo-team", name: "demo-fleet" },
+      spec: { upstream: { app: "demo-app", url: "http://demo-app" }, allowedTools: ["demo_tool"] },
+      status: { ...published, route: { path: "/mcp/demo-team/demo-fleet" } },
+    };
+    const external: MCPServer = {
+      metadata: { namespace: "demo-team", name: "demo-ext" },
+      spec: { registry: { remotes: [{ url: "https://demo.example.org/mcp" }] } },
+      status: published,
+    };
+    stub({
+      [`${API}/whoami`]: { name: "A123456", teams: ["demo-team"] },
+      [`${API}/namespaces/demo-team/agentprofiles`]: { items: [] },
+      [`${API}/namespaces/demo-team/mcpservers`]: {
+        items: [
+          fleet,
+          external,
+          { ...external, metadata: { ...external.metadata, name: "demo-local" }, spec: {} },
+          { ...fleet, metadata: { ...fleet.metadata, name: "demo-draft" }, status: { conditions: [] } },
+          {
+            ...external,
+            metadata: { ...external.metadata, name: "demo-revoked" },
+            status: { ...published, conditions: [...published.conditions, cond("Revoked", true)] },
+          },
+        ],
+      },
+    });
+    render(await FleetPage(sp()));
+    const routed = "Kjører gjennom Fleet";
+    const registry = "Bare i registeret";
+    for (const [label, count] of [
+      [routed, "1"],
+      [registry, "2"],
+    ]) {
+      expect(screen.getByRole("heading", { name: label, level: 3 })).toBeInTheDocument();
+      expect(within(screen.getByText(label, { selector: "p" }).parentElement!).getByText(count)).toBeInTheDocument();
+    }
+    for (const role of ["table", "list"]) {
+      const fleetGroup = within(screen.getByRole(role, { name: `${routed}: demo-team` }));
+      expect(fleetGroup.getByRole("link", { name: "demo-fleet" })).toBeInTheDocument();
+      expect(fleetGroup.getByRole("link", { name: "demo-draft" })).toBeInTheDocument();
+      expect(fleetGroup.queryByRole("link", { name: "demo-ext" })).not.toBeInTheDocument();
+      const registryGroup = within(screen.getByRole(role, { name: `${registry}: demo-team` }));
+      expect(registryGroup.getByRole("link", { name: "demo-ext" })).toBeInTheDocument();
+      expect(registryGroup.getAllByText("Ekstern: demo.example.org")).toHaveLength(2);
+      expect(registryGroup.getByText("Lokal")).toBeInTheDocument();
+      expect(registryGroup.queryByText(/\d+ verktøy/)).not.toBeInTheDocument();
+    }
   });
 
   it("the overview names «Godkjenn» as the next step only for the platform team", async () => {
@@ -640,8 +746,15 @@ describe("/fleet", () => {
         conditions: [cond("Published", true), cond("PendingApproval", true)],
       },
     };
-    const { ServerDetail } = await import("./server-detail");
-    render(<ServerDetail server={live} events={[]} owner />);
+    const { ServerDetail, ServerHeader } = await import("./server-detail");
+    render(
+      <>
+        <ServerHeader server={live} />
+        <ServerDetail server={live} events={[]} owner />
+      </>
+    );
+    expect(screen.getByText("Kjører gjennom Fleet")).toBeInTheDocument();
+    expect(screen.getByText("1 verktøy")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Slipp inn fleet-gateway" })).toBeInTheDocument();
   });
 
@@ -672,7 +785,8 @@ describe("/fleet", () => {
         <ServerDetail server={published} events={[]} owner />
       </>
     );
-    expect(screen.getByText("Ingen rute i fleet-gateway")).toBeInTheDocument();
+    expect(screen.getByText("Bare i registeret")).toBeInTheDocument();
+    expect(screen.getByText("Ekstern: mcp.figma.com")).toBeInTheDocument();
     expect(screen.queryByText("0 verktøy")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Slipp inn fleet-gateway" })).not.toBeInTheDocument();
     expect(screen.getByText("Oppføringen fjernes fra MCP-registeret.")).toBeInTheDocument();
