@@ -140,18 +140,27 @@ func TestRealPostgresNodstoppLeaseNotExpiring(t *testing.T) {
 	}
 }
 
-// A first run that fails still stores where reading starts, so a long
-// initial outage does not move the window past the evidence.
-func TestRealPostgresNodstoppFirstCheckpointSurvivesFailure(t *testing.T) {
+// Without a checkpoint a criterion reads back the fixed lookback, and a failed
+// first check writes none, so the next sweep still sees older evidence.
+func TestRealPostgresNodstoppFirstCheckReadsLookback(t *testing.T) {
 	e := newJobEnv(t)
-	d := fakeDetector(e, fakeCriterion{name: "c1", err: errors.New("down")})
+	e.createJob(`{"kind":"review"}`)
+	d := fakeDetector(e, fakeCriterion{name: "security_incident", err: errors.New("down")})
 	d.run(context.Background())
-	e.exec(`UPDATE nodstopp_checkpoints SET checked_at = checked_at - interval '1 hour'`)
+	if n := e.count(`SELECT count(*) FROM nodstopp_checkpoints`); n != 0 {
+		t.Fatalf("failed first check wrote %d checkpoints", n)
+	}
+	e.exec(`INSERT INTO audit_events (actor, actor_kind, action, namespace, name, at) VALUES ('unknown-app', 'Application', 'job_claimed', 'team-x', '1', now() - interval '3 hours')`)
+	d.criteria = []Criterion{runtimeOutsideTeams{db: e.db, allow: map[string][]string{runtimeID: {"team-a"}}}}
+	d.run(context.Background())
+	if signal("security_incident", "unknown") != 1 {
+		t.Fatal("evidence from before the first successful check was skipped")
+	}
 	var got time.Time
-	d.criteria = []Criterion{recordSince{name: "c1", since: &got}}
-	d.run(context.Background())
-	if age := time.Since(got); got.IsZero() || age < time.Hour {
-		t.Fatalf("retry read from %v ago, want the stored first start (over 1h)", age)
+	d2 := fakeDetector(e, recordSince{name: "fresh", since: &got})
+	d2.run(context.Background())
+	if age := time.Since(got); got.IsZero() || age < nodstoppFirstLookback-time.Minute || age > nodstoppFirstLookback+time.Minute {
+		t.Fatalf("first read from %v ago, want %v", age, nodstoppFirstLookback)
 	}
 }
 
@@ -238,8 +247,8 @@ func TestRealPostgresNodstoppWritesOnlyItsTables(t *testing.T) {
 	if after := e.count(state); after != before {
 		t.Fatalf("detector changed pilot state: %d, want %d", after, before)
 	}
-	if n := e.count(`SELECT count(*) FROM nodstopp_checkpoints`); n != 3 {
-		t.Fatalf("%d checkpoints, want 3 (the broken one keeps its first start)", n)
+	if n := e.count(`SELECT count(*) FROM nodstopp_checkpoints`); n != 2 {
+		t.Fatalf("%d checkpoints, want 2 (none for the broken one)", n)
 	}
 }
 

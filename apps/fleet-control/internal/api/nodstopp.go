@@ -51,6 +51,10 @@ var (
 	}, []string{"criterion"})
 )
 
+// nodstoppFirstLookback is how far back a criterion reads before its first
+// successful check.
+const nodstoppFirstLookback = 24 * time.Hour
+
 // nodstoppTimeout bounds each check on its own.
 var nodstoppTimeout = 10 * time.Second
 
@@ -137,14 +141,13 @@ func (d *detector) run(ctx context.Context) {
 // another replica's progress never skips evidence, then records the hits and
 // moves the checkpoint to the database time the read started, in one transaction.
 func (d *detector) check(ctx context.Context, c Criterion) error {
-	// The first run stores its start, so failed retries keep reading from it
-	// instead of from a later now().
-	if _, err := d.db.pool.Exec(ctx, `INSERT INTO nodstopp_checkpoints (criterion, checked_at) VALUES ($1, now()) ON CONFLICT DO NOTHING`, c.Name()); err != nil {
-		return err
-	}
+	// Without a checkpoint, read back nodstoppFirstLookback, so nothing before
+	// the first successful check is skipped however long it takes. The
+	// checkpoint is written only with a successful check.
 	var since, started time.Time
-	if err := d.db.pool.QueryRow(ctx, `SELECT checked_at - $2 * interval '1 millisecond', now() FROM nodstopp_checkpoints WHERE criterion = $1`,
-		c.Name(), d.overlap.Milliseconds()).Scan(&since, &started); err != nil {
+	if err := d.db.pool.QueryRow(ctx, `SELECT COALESCE((SELECT checked_at FROM nodstopp_checkpoints WHERE criterion = $1) - $2 * interval '1 millisecond',
+		now() - $3 * interval '1 millisecond'), now()`,
+		c.Name(), d.overlap.Milliseconds(), nodstoppFirstLookback.Milliseconds()).Scan(&since, &started); err != nil {
 		return err
 	}
 	hits, err := c.Check(ctx, since)
