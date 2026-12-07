@@ -420,7 +420,7 @@ export const riskLabel = (r: string) => (isRisk(r) ? RISK_LABEL[r] : r);
 const dataLabel = (c?: string) => (c && DATA_LABEL[c]?.[0]) || c || "ingen";
 
 // Match Go's JSON comparison: object key order is irrelevant, array order is meaningful.
-const jsonValue = (value: unknown) =>
+export const jsonValue = (value: unknown) =>
   JSON.stringify(value, (_, v) =>
     v && typeof v === "object" && !Array.isArray(v)
       ? Object.fromEntries(

@@ -421,6 +421,14 @@ describe("EditServer in an environment (/api/fleet/v1)", () => {
     expect(JSON.parse(fetch.mock.calls[0][1].body).spec.registry).not.toHaveProperty("remotes");
   });
 
+  it("waits for approval in dev when the draft has empty remotes and the published entry has none", () => {
+    const published = { dataCategory: "Intern", registry: { name: "no.nav.team-a/docs", description: "Gammel." } };
+    const held = { ...published, registry: { ...published.registry, remotes: [] } };
+    render(<EditServer {...v1} server={{ ...server, spec: held }} published={published} />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Kort beskrivelse" }), { target: { value: "Ny tekst." } });
+    expect(screen.getByRole("button", { name: "Send til godkjenning" })).toBeInTheDocument();
+  });
+
   it("does not clear an empty held tag list on a text edit", async () => {
     const held = { dataCategory: "Intern", registry: { name: "no.nav.team-a/docs", description: "Gammel.", tags: [] } };
     render(<EditServer {...v1} server={{ ...server, spec: held }} published={held} />);

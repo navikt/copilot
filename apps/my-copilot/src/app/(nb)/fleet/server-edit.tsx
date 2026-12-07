@@ -10,6 +10,7 @@ import {
   fromSpec,
   isRegistryOnly,
   formEntry,
+  jsonValue,
   mergeHeld,
   specChanges,
   toRegistryOnlySpec,
@@ -115,7 +116,7 @@ export function EditServer({
     registryOnly &&
     (!published ||
       published.registry?.name !== merged?.name ||
-      JSON.stringify(published.registry?.remotes ?? []) !== JSON.stringify(merged?.remotes ?? []) ||
+      jsonValue(published.registry?.remotes) !== jsonValue(merged?.remotes) ||
       (!!published.rosRef && published.rosRef !== spec.rosRef));
   const immediate = environment === "dev-gcp" && !hasCondition(server, "Revoked") && !identity;
   const approval = !immediate && changes.some((c) => c.approval);
