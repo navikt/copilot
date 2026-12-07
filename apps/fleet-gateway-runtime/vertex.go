@@ -196,8 +196,8 @@ func (a *leaseAuthz) lookup(ctx context.Context, azp, jobID string) (activeLease
 	}
 	defer func() { _ = resp.Body.Close() }()
 	// Only answers from the lookup handler itself (it always sets no-store) are identity verdicts. A 401 from the
-	// guard (WWW-Authenticate: our own token failed) or a bare 404 (route not mounted) is an outage.
-	fromHandler := resp.Header.Get("Cache-Control") == "no-store" && resp.Header.Get("WWW-Authenticate") == ""
+	// auth guard (our own token failed) or a bare 404 (route not mounted) has no no-store and is an outage.
+	fromHandler := resp.Header.Get("Cache-Control") == "no-store"
 	switch {
 	case resp.StatusCode == http.StatusOK && fromHandler:
 	case resp.StatusCode == http.StatusUnauthorized && fromHandler: // not a published agent profile
