@@ -63,7 +63,9 @@ func mcpSyncBrokerSpecs(out io.Writer) {
 			byFile[p] = e
 		}
 	}
+	mcpSyncLockHook("before")
 	unlock, err := mcpBrokerLock(false)
+	mcpSyncLockHook("after")
 	if err != nil {
 		warn("Kept the cplt broker specs as they are: %s", safe(err.Error(), 300))
 		return
@@ -82,6 +84,9 @@ func mcpSyncBrokerSpecs(out io.Writer) {
 		}
 	}
 }
+
+// mcpSyncLockHook lets a test see sync reach and pass the lock.
+var mcpSyncLockHook = func(string) {}
 
 type mcpSpecOnDisk struct {
 	Name string `json:"name"`
@@ -161,6 +166,9 @@ func mcpSyncBrokerSpec(e providerpkg.MCPServerEntry) (string, error) {
 	if len(escalated) > 0 {
 		// A read the user allowed is now a write or external: that needs their yes.
 		return "", fmt.Errorf("the registry no longer classes %s as read. Fix: nav-pilot mcp enable %s (reads only), or --tools <the tools you want>", strings.Join(escalated, ", "), e.Name)
+	}
+	if write && !was.WriteConsent {
+		return "", fmt.Errorf("it allows a tool the registry classes as write, without your consent. Fix: nav-pilot mcp enable %s (reads only), or --tools <the tools you want>", e.Name)
 	}
 	data, err := mcpBrokerSpec(e, m, allow, write)
 	if err != nil {

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -237,12 +238,25 @@ func TestSyncBrokerDisabledMeanwhileStaysGone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	reached := make(chan struct{})
+	var released atomic.Bool
+	prev := mcpSyncLockHook
+	t.Cleanup(func() { mcpSyncLockHook = prev })
+	mcpSyncLockHook = func(at string) {
+		switch {
+		case at == "before":
+			close(reached)
+		case !released.Load():
+			t.Error("sync went past the lock while it was held")
+		}
+	}
 	done := make(chan string)
 	go func() { o, e := syncBroker(t); done <- o + e }()
-	time.Sleep(200 * time.Millisecond) // let sync list the file and block on the lock
+	<-reached
 	if err := os.Remove(f.spec); err != nil {
 		t.Fatal(err)
 	}
+	released.Store(true)
 	unlock()
 	if out := <-done; out != "" {
 		t.Errorf("output %q", out)
@@ -287,5 +301,23 @@ func TestSyncBrokerNoticeIsSanitised(t *testing.T) {
 	out, _ := syncBroker(t)
 	if strings.ContainsAny(out, "\x1b\r") || out == "" {
 		t.Errorf("notice %q", out)
+	}
+}
+
+// An old spec that allows a write without consent is never given consent.
+func TestSyncBrokerWriteWithoutConsentKeepsSpec(t *testing.T) {
+	f := brokerEnv(t, brokerStatusOK)
+	captureStdout(func() {
+		if err := cmdMCP([]string{"enable", "nais-mcp", "--tools", "mutate_thing"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	data, _ := os.ReadFile(f.spec)
+	data = bytes.Replace(data, []byte(`"writeConsent": true`), []byte(`"writeConsent": false`), 1)
+	writeTestFile(t, f.spec, string(data))
+	mcpRegistryServers = regWith(changedNais())
+	out, errOut := syncBroker(t)
+	if got, _ := os.ReadFile(f.spec); !bytes.Equal(got, data) || out != "" || !strings.Contains(errOut, "without your consent") {
+		t.Errorf("out %q err %q", out, errOut)
 	}
 }
