@@ -32,6 +32,7 @@ type fakeAuthz struct {
 	loose      bool // skips the lease comparison, to test the proxy's own check
 	leases     Leases
 	until      atomic.Value // time.Time: the lease end the next answer confirms; unset is an hour ahead
+	onGrant    func(*Lease)
 }
 
 // publish confirms the lease end the way leaseAuthz does: every answer goes through Leases.
@@ -55,6 +56,9 @@ func (f *fakeAuthz) Authorize(_ context.Context, azp, job, lease, alias string) 
 	}
 	g := f.grant
 	g.Lease = f.publish(g)
+	if f.onGrant != nil {
+		f.onGrant(g.Lease)
+	}
 	return g, nil
 }
 func (f *fakeAuthz) Revalidate(_ context.Context, g Grant) error {

@@ -545,6 +545,25 @@ func postBuffer(t *testing.T, e *env, at func(), mod func(*http.Request)) *httpt
 	return w
 }
 
+// endSilently moves a lease end into the past without waking anyone, so only a synchronous check can see it.
+func endSilently(l *Lease) {
+	l.owner.mu.Lock()
+	l.end = time.Now().Add(-time.Second)
+	l.owner.mu.Unlock()
+}
+
+// The lease ends after the body is buffered and the watcher is not woken: the check before ok refuses the result.
+func TestFinalCheckRefusesEndedLease(t *testing.T) {
+	e := newEnv(t)
+	e.cfg.RevalidateEvery = 10 * time.Second
+	var g *Lease
+	e.authz.onGrant = func(l *Lease) { g = l }
+	w := postBuffer(t, e, func() { endSilently(g) }, nil)
+	if w.Code != 503 || w.Body.String() != `{"error":"lease_lost"}` {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+}
+
 // The watcher stops the call after the body is buffered (its revalidation failed; the lease itself is live):
 // reported as lease_lost, full hold kept.
 func TestWatcherStopAfterBufferIsLeaseLost(t *testing.T) {

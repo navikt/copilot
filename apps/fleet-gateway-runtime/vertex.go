@@ -187,7 +187,11 @@ func (a *leaseAuthz) check(ctx context.Context, azp, jobID string) (*vertexproxy
 	l, eff, err := a.lookup(ctx, azp, jobID)
 	switch eff {
 	case endNow:
-		a.leases.Revoke(jobKey(azp, jobID))
+		if errors.Is(err, vertexproxy.ErrUnknownProfile) {
+			a.leases.RevokePrefix(azp + "\x00")
+		} else {
+			a.leases.Revoke(jobKey(azp, jobID))
+		}
 	case setEnd:
 		gen := a.leases.Publish(jobKey(azp, jobID), l.LeaseID, l.Team, l.validUntil)
 		if !a.clock().Before(l.validUntil) { // published anyway, so every call on this lease stops too

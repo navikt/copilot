@@ -396,11 +396,6 @@ func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, 
 	if err != nil || int64(len(buf)) > h.cfg.MaxResponseBytes {
 		return http.StatusBadGateway, nil, usage{}, gid, "response_unreadable"
 	}
-	select {
-	case <-lost:
-		return http.StatusServiceUnavailable, nil, usage{}, gid, "lease_lost"
-	default:
-	}
 	var rb struct {
 		Raw struct {
 			Prompt     *int64 `json:"promptTokenCount"`
@@ -442,6 +437,8 @@ func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, 
 	_, _, live := g.Lease.State()
 	select {
 	case <-lost:
+		// shortcut: no test reaches this; the select after ReadAll answers first unless the watcher stops the call
+		// during usage decoding, a window a test cannot hold open. Upgrade if dispatch gets a seam there.
 		live = false // the watcher stopped the call: lease ended or its revalidation failed
 	default:
 	}

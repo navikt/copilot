@@ -628,3 +628,39 @@ func TestLookupsSerializedPerJob(t *testing.T) {
 	}
 	unlock()
 }
+
+// A 401 from the lookup handler means the profile is gone: every job under it ends, other profiles do not.
+func TestProfileRevokeEndsEveryJob(t *testing.T) {
+	f := newFakeNais(t)
+	a := newLeaseAuthz(f)
+	const other = "66666666-6666-4666-8666-666666666666"
+	auth := func(azp, job string) vertexproxy.Grant {
+		t.Helper()
+		id, _ := strconv.ParseInt(job, 10, 64)
+		f.leaseJob.Store(id)
+		g, err := a.Authorize(context.Background(), azp, job, "lease-1", "gemini-4-neon")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return g
+	}
+	g42, g43, gOther := auth(profileID, "42"), auth(profileID, "43"), auth(other, "44")
+	_, woke43, _ := g43.Lease.State()
+	f.leaseStatus.Store(401)
+	if _, err := a.Authorize(context.Background(), profileID, "42", "lease-1", "gemini-4-neon"); !errors.Is(err, vertexproxy.ErrUnknownProfile) {
+		t.Fatalf("err = %v", err)
+	}
+	for name, g := range map[string]vertexproxy.Grant{"job 42": g42, "job 43": g43} {
+		if _, _, live := g.Lease.State(); live {
+			t.Errorf("%s still live under a revoked profile", name)
+		}
+	}
+	select {
+	case <-woke43:
+	default:
+		t.Error("open calls on job 43 were not woken")
+	}
+	if _, _, live := gOther.Lease.State(); !live {
+		t.Error("another profile's lease ended")
+	}
+}

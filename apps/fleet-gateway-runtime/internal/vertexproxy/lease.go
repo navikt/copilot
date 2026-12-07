@@ -2,6 +2,7 @@ package vertexproxy
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
 )
@@ -36,7 +37,7 @@ func (l *Lease) State() (end time.Time, changed <-chan struct{}, live bool) {
 //	  arrived after send time + ttl: end stored as is, so the lease ends  (error: late)
 //	200 no-store, valid, ttl = 0                        endNow     ErrNoAccess
 //	200 no-store, valid, command=cancel                 endNow     ErrNoAccess
-//	401 no-store (profile unknown, revoked or blocked)  endNow     ErrUnknownProfile
+//	401 no-store (profile unknown, revoked or blocked)  endNow     ErrUnknownProfile  (every job of the profile)
 //	404 no-store (no live lease in the profile's scope) endNow     ErrNoAccess
 //	401 or 404 without no-store (auth guard, mux)       noPublish  outage
 //	403, 5xx, any other status                          noPublish  outage
@@ -124,6 +125,20 @@ func (s *Leases) Publish(key, leaseID, team string, end time.Time) *Lease {
 	g = &Lease{owner: s, key: key, id: leaseID, team: team, end: end, changed: make(chan struct{})}
 	s.gens[key] = g
 	return g
+}
+
+// RevokePrefix ends every generation whose key starts with prefix: fleet-control's 401 says the profile itself
+// is gone, so every job under it ends, not just the one looked up. A lookup for another job of that profile
+// still in flight may publish after this; its answer can only start a new generation, never revive these.
+func (s *Leases) RevokePrefix(prefix string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k, g := range s.gens {
+		if strings.HasPrefix(k, prefix) {
+			close(g.changed)
+			delete(s.gens, k)
+		}
+	}
 }
 
 // Revoke records an authoritative "no live lease" for the job. The caller holds Lock(key).
