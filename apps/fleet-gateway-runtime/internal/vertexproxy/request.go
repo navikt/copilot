@@ -141,6 +141,11 @@ var (
 
 const maxDeclarations = 128
 
+// maxParts bounds the parsed size of a body: 4 MiB of tiny parts parses into about 80 MiB of structs.
+const maxParts = 2048
+
+const maxSystemParts = 64
+
 // parseTools accepts only a non-empty list of function declarations. Every other tool kind (googleSearch,
 // retrieval, codeExecution, urlContext, ...) is an unknown field and refused.
 func parseTools(raw json.RawMessage) ([]tool, error) {
@@ -175,7 +180,7 @@ func isObject(raw json.RawMessage) bool {
 
 // systemOK: no role and plain text only. Tool fields, thoughts and signatures belong in the turns.
 func systemOK(c content) bool {
-	if c.Role != "" || len(c.Parts) == 0 {
+	if c.Role != "" || len(c.Parts) == 0 || len(c.Parts) > maxSystemParts {
 		return false
 	}
 	for _, p := range c.Parts {
@@ -200,7 +205,11 @@ func signatureOK(s string) bool {
 }
 
 func partsOK(cs []content) bool {
+	n := 0
 	for _, c := range cs {
+		if n += len(c.Parts); n > maxParts {
+			return false
+		}
 		if c.Role != "" && c.Role != "user" && c.Role != "model" {
 			return false
 		}

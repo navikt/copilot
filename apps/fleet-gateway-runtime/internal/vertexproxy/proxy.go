@@ -282,13 +282,37 @@ func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, 
 	ctx, cancel := context.WithTimeout(parent, d)
 	defer cancel()
 	lost := make(chan struct{})
-	go func() { // cancel the open call when the lease, grant or job state changes
+	exp, _ := h.d.Authz.(LeaseExpirer)
+	go func() { // cancel the open call when the lease, grant or job state changes, or the lease runs out
 		t := time.NewTicker(h.cfg.RevalidateEvery)
 		defer t.Stop()
+		var end <-chan time.Time
+		arm := func() bool { // false: the lease has already ended locally
+			if exp == nil {
+				return true
+			}
+			until, ok := exp.LeaseValidUntil(g)
+			left := time.Until(until)
+			if !ok || left <= 0 {
+				return false
+			}
+			end = time.After(left)
+			return true
+		}
+		stop := func() { close(lost); cancel() }
+		if !arm() {
+			stop()
+			return
+		}
 		for {
 			select {
 			case <-ctx.Done():
 				return
+			case <-end:
+				if !arm() && ctx.Err() == nil {
+					stop()
+					return
+				}
 			case <-t.C:
 				if h.d.Authz.Revalidate(ctx, g) != nil && ctx.Err() == nil {
 					close(lost)

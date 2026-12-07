@@ -285,6 +285,9 @@ func (a *leaseAuthz) Authorize(ctx context.Context, azp, jobID, leaseID, _ strin
 	return vertexproxy.Grant{Team: l.Team, JobID: jobID, LeaseID: l.LeaseID, Profile: azp}, nil
 }
 
+// LeaseValidUntil gives dispatch the last confirmed lease end, so it can cancel the call there.
+func (a *leaseAuthz) LeaseValidUntil(g vertexproxy.Grant) (time.Time, bool) { return a.known(g.LeaseID) }
+
 // Revalidate fails once the last confirmed lease expiry has passed, and the lookup itself may not run past it,
 // so a slow or unreachable fleet-control cannot keep a call alive on an ended lease.
 func (a *leaseAuthz) Revalidate(ctx context.Context, g vertexproxy.Grant) error {
@@ -380,8 +383,8 @@ func (a *stdoutAudit) Record(_ context.Context, r vertexproxy.AuditRecord) error
 	return err
 }
 
-// maxVertexInFlight bounds memory: each call may hold about 2 x 4 MiB in and 2 x 8 MiB out for up to 15 minutes,
-// so 4 calls stay near 100 MiB of the 256 MiB limit. An OOM would also wipe the in-memory ledger.
+// maxVertexInFlight bounds memory. Measured (TestPeakHeapFourMaxCalls): 4 calls at the body, response and part
+// limits grow the heap by about 95-120 MiB, inside GOMEMLIMIT 230 MiB. An OOM would also wipe the in-memory ledger.
 const maxVertexInFlight = 4
 
 // limitInFlight refuses a call at once with 503 when all slots are taken, before the body is read.

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -229,6 +230,91 @@ func TestSignatureOnlyPartAndCallIDs(t *testing.T) {
 	for _, want := range []string{`"thoughtSignature":"` + sig1 + `"`, `"id":"call_1"`} {
 		if !strings.Contains(sent, want) {
 			t.Errorf("outbound lacks %s", want)
+		}
+	}
+}
+
+type expiringAuthz struct {
+	*fakeAuthz
+	until atomic.Value // time.Time
+}
+
+func (a *expiringAuthz) LeaseValidUntil(Grant) (time.Time, bool) {
+	t, ok := a.until.Load().(time.Time)
+	return t, ok
+}
+
+// A lease shorter than the revalidation interval still ends the open call at its local expiry, and the hold stays.
+func TestOpenCallStopsAtLeaseEnd(t *testing.T) {
+	e := newEnv(t)
+	e.cfg.RevalidateEvery = 10 * time.Second // the ticker never fires during this test
+	ea := &expiringAuthz{fakeAuthz: e.authz}
+	ea.until.Store(time.Now().Add(150 * time.Millisecond))
+	h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: ea, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.h = h
+	e.reply = func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() }
+	start := time.Now()
+	w := e.do(goodPath, goodBody, nil)
+	if w.Code != 503 || !strings.Contains(w.Body.String(), "lease_lost") || time.Since(start) > 3*time.Second {
+		t.Fatalf("%d %s after %v", w.Code, w.Body, time.Since(start))
+	}
+	if e.used() == 0 {
+		t.Fatal("hold must stay: Google may have accepted the call")
+	}
+	// Already ended before the call: nothing is sent.
+	ea.until.Store(time.Now().Add(-time.Second))
+	hits := e.hits.Load()
+	if w := e.do(goodPath, goodBody, nil); w.Code == 200 || e.hits.Load() != hits {
+		t.Errorf("ended lease: %d, hits %d -> %d", w.Code, hits, e.hits.Load())
+	}
+}
+
+// A revalidation that moves the lease end keeps the call alive past the first expiry.
+func TestLeaseEndMovesWithRevalidation(t *testing.T) {
+	e := newEnv(t)
+	e.cfg.RevalidateEvery = 10 * time.Second
+	ea := &expiringAuthz{fakeAuthz: e.authz}
+	ea.until.Store(time.Now().Add(100 * time.Millisecond))
+	h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: ea, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.h = h
+	e.reply = func(w http.ResponseWriter, r *http.Request) {
+		ea.until.Store(time.Now().Add(time.Minute)) // as if a revalidation confirmed a fresh lease
+		time.Sleep(300 * time.Millisecond)
+		_, _ = io.WriteString(w, okReply)
+	}
+	if w := e.do(goodPath, goodBody, nil); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+}
+
+func TestPartLimits(t *testing.T) {
+	p := `{"text":"x"},`
+	turn := func(n int) string {
+		return `{"role":"user","parts":[` + strings.TrimSuffix(strings.Repeat(p, n), ",") + `]}`
+	}
+	sys := func(n int) string {
+		return `,"systemInstruction":{"parts":[` + strings.TrimSuffix(strings.Repeat(p, n), ",") + `]}`
+	}
+	for name, tc := range map[string]struct {
+		body string
+		want int
+	}{
+		"max parts":        {`{"contents":[` + turn(maxParts-1) + `,` + turn(1) + `]}`, 200},
+		"one part over":    {`{"contents":[` + turn(maxParts) + `,` + turn(1) + `]}`, 400},
+		"max system parts": {`{"contents":[` + turn(1) + `]` + sys(maxSystemParts) + `}`, 200},
+		"system part over": {`{"contents":[` + turn(1) + `]` + sys(maxSystemParts+1) + `}`, 400},
+	} {
+		e := newEnv(t)
+		e.cfg.MaxBodyBytes = 1 << 20
+		e.build(t)
+		if w := e.do(goodPath, tc.body, nil); w.Code != tc.want {
+			t.Errorf("%s: %d, want %d", name, w.Code, tc.want)
 		}
 	}
 }
