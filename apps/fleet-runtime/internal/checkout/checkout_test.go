@@ -329,7 +329,7 @@ func TestFetchSecretInAllowlistedPath(t *testing.T) {
 	base = makeRepo(t, func(work string) {
 		d := filepath.Join(work, "@octokit", "auth-token") // node_modules may be in the developer's global gitignore
 		must(t, os.MkdirAll(d, 0o755))
-		must(t, os.WriteFile(filepath.Join(d, "README.md"), []byte("token = \""+fake+"\"\n"), 0o644))
+		must(t, os.WriteFile(filepath.Join(d, "README.md"), []byte(fake+"\n"), 0o644)) // only github-pat matches
 	})
 	if _, err := Fetch(context.Background(), opts(t, base), &fakeTokens{}); !errors.As(err, &sf) {
 		t.Fatalf("rule path allowlist: err = %v, want secret_found", err)
