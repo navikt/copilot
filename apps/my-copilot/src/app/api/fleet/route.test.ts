@@ -61,7 +61,7 @@ describe("POST /api/fleet", () => {
 
   it("engages the global kill switch with the reason, never a resourceVersion", async () => {
     const res = await post({ action: "engage", namespace: "", reason: "incident" });
-    await expect(res.json()).resolves.toEqual({ href: "/fleet/nodstopp" });
+    await expect(res.json()).resolves.toEqual({ href: "/fleet/pause" });
     const [url, init] = fetch.mock.calls[0];
     expect(url).toBe("http://fc/apis/fleet.nav.no/v1alpha1/killswitches/global/engage");
     expect(JSON.parse(init.body)).toEqual({ reason: "incident" });
@@ -88,7 +88,7 @@ describe("POST /api/fleet", () => {
     );
     const res = await post({ action: "engage", namespace: "", reason: "x" });
     expect(res.status).toBe(403);
-    await expect(res.json()).resolves.toMatchObject({ error: "Bare operatørgruppen kan bruke nødstoppen." });
+    await expect(res.json()).resolves.toMatchObject({ error: "Bare operatørgruppen kan bruke pausen." });
   });
 
   it("approves with the generation and content hash, and answers with the page", async () => {

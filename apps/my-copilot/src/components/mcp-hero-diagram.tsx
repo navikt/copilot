@@ -171,7 +171,7 @@ const GATES = [
   { label: "Tilgang", why: "" },
   { label: "Godkjente verktøy", why: "ikke godkjent" },
   { label: "Ratelimit", why: "ratelimit" },
-  { label: "Nødstopp", why: "" },
+  { label: "Pause", why: "" },
 ];
 const OUTSIDE = "<verktøy utenfor listen>";
 type Call = { c: number; s: number; t?: number; rej?: number };
@@ -511,7 +511,7 @@ function frame(L: Layout, T: number) {
 
 const SUMMARY =
   "Illustrasjon: kall fra mange klienter, som GitHub Copilot, OpenCode, nav-pilot og agentprofiler, samles i én smal strøm gjennom fleet-gateway. " +
-  "Der passerer de fire sjekker: tilgang, godkjente verktøy, ratelimit og nødstopp. " +
+  "Der passerer de fire sjekker: tilgang, godkjente verktøy, ratelimit og pause. " +
   "Deretter fordeles de til MCP-serverne Aksel designsystem, Felles kodeverk, Teamkatalogen og Dolly. " +
   "Kall som stoppes, blir røde ved sjekken som stopper dem.";
 const PER_MIN = EVT.length + Math.round(PER / FP);
@@ -943,8 +943,7 @@ export function McpHeroDiagram() {
           </li>
           <li>Godkjente verktøy: bare verktøy eierteamet har godkjent, slipper gjennom.</li>
           <li>
-            Ratelimit og nødstopp: kommer det for mange kall samtidig, stoppes de. En server kan også stenges med en
-            gang.
+            Ratelimit og pause: kommer det for mange kall samtidig, stoppes de. En server kan også stenges med en gang.
           </li>
           <li>Serveren kjører verktøyet, og kallet havner i revisjonsloggen.</li>
         </ol>

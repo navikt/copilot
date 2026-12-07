@@ -16,7 +16,7 @@ var allowedPages = map[string]struct{}{
 	"/fleet/agenter/[namespace]/[name]":     {},
 	"/fleet/godkjenning":                    {},
 	"/fleet/katalog":                        {},
-	"/fleet/nodstopp":                       {},
+	"/fleet/pause":                          {},
 	"/fleet/mcp-servere/[namespace]/[name]": {},
 	"/fleet/mcp-servere/[namespace]/[name]/endre": {},
 	"/fleet/registrer":                            {},
