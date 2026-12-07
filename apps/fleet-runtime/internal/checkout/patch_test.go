@@ -52,6 +52,9 @@ func TestPatchValidate(t *testing.T) {
 		"short hunk":  "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n-a\n+b\n",
 		"dash first":  "--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n",
 		"combined":    "diff --cc x\n",
+		"long hunk":   "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -0,0 +1,2 @@\n a\n+b\n",
+		"hidden hdr":  "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n-a\n+b\ndiff --git a/.github/w b/.github/w\n",
+		"index first": "index 1111111..2222222 100644\n" + okDiff,
 		"unclean dot": strings.ReplaceAll(okDiff, "src/main.go", "src/./main.go"),
 	}
 	for name, d := range bad {
