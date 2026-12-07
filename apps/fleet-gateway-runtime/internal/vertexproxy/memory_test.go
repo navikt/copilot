@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -53,6 +54,9 @@ func TestPeakMemoryFourMaxCalls(t *testing.T) {
 			if len(tc.body) > maxIn {
 				t.Fatalf("body %d bytes over %d", len(tc.body), maxIn)
 			}
+			// Near-live heap: with default GOGC the sampled HeapInuse included uncollected garbage and swung 132-176 MiB run to run;
+			// under GOMEMLIMIT the GC reclaims that garbage first, so live data is what has to fit.
+			defer debug.SetGCPercent(debug.SetGCPercent(1))
 			runtime.GC()
 			before := maxRSS()
 			var base runtime.MemStats

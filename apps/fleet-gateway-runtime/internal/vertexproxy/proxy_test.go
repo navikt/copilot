@@ -852,7 +852,9 @@ func TestOutboundStaysWithinBodyLimit(t *testing.T) {
 }
 
 func TestOutboundRefusesGrowingBodies(t *testing.T) {
-	wrap := func(text string) []byte { return []byte(`{"contents":[{"role":"user","parts":[{"text":"` + text + `"}]}]}`) }
+	wrap := func(text string) []byte {
+		return []byte(`{"contents":[{"role":"user","parts":[{"text":"` + text + `"}]}]}`)
+	}
 	if _, err := buildOutbound(wrap("ok\xff"), "team-a", 100, 1<<20); err != errBadRequest {
 		t.Fatalf("invalid UTF-8 accepted: %v", err)
 	}
