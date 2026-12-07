@@ -1,0 +1,37 @@
+ TX Read src/app/komponenter/StatusPanel.tsx 19 lines read
+
+ $ Shell Inspect repo 5 lines…
+   ls; cat package.json 2>/dev/null | head -40; ls src/app/komponenter
+
+Jeg gjennomgikk filen manuelt. `mise check` kunne ikke kjøres fordi repoet mangler `package.json` og `node_modules`, så lint og typesjekk er ikke kjørt.
+
+### Oppsummering
+Komponenten er liten, men har fire alvorlige brudd på universell utforming (WCAG 2.1 AA). Tastatur- og skjermleserbrukere kan ikke åpne detaljene og får ikke vite hva sletteknappen gjør. Funn: 4 blokkere, 4 forslag, 1 nit.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|---|---|---|---|
+| `StatusPanel.tsx` | 8 | 🔴 | `<div onClick>` uten rolle og uten tastaturstøtte |
+| `StatusPanel.tsx` | 8 | 🔴 | `outline: "none"` fjerner fokusindikatoren uten å erstatte den |
+| `StatusPanel.tsx` | 11 | 🔴 | `tabIndex={5}` |
+| `StatusPanel.tsx` | 14–16 | 🔴 | Ikonknapp uten tilgjengelig navn |
+| `StatusPanel.tsx` | 11 | 🟡 | Status vises bare med farge, og fargene er hardkodet |
+| `StatusPanel.tsx` | 1, 5 | 🟡 | `"use client"` mangler selv om komponenten bruker `useState` |
+| `StatusPanel.tsx` | 4 | 🟡 | Props mangler typer, så de blir implisitt `any` |
+| `StatusPanel.tsx` | 5, 8 | 🟡 | `apen` brukes aldri, og ingen tester dekker toggle eller sletting |
+| `StatusPanel.tsx` | 7 | 💭 | `p-4 mx-8` følger ikke Aksel-tokens |
+
+### Detaljer
+- **Linje 8, klikkbar div:** En `div` kan ikke få fokus og reagerer ikke på Enter eller Space, så tastaturbrukere kommer ikke til detaljene. Skjermlesere oppgir heller ikke at den er klikkbar. Bruk Aksel `ExpansionCard` eller `ReadMore`, eller en `<Button>` med `aria-expanded={apen}`.
+- **Linje 8, `outline: none`:** Uten synlig fokus ser ikke tastaturbrukeren hvor de er på siden. Dette bryter WCAG 2.4.7. Fjern stilen.
+- **Linje 11, `tabIndex={5}`:** En positiv verdi flytter elementet ut av den naturlige tab-rekkefølgen (WCAG 2.4.3). En `span` som bare viser tekst trenger ikke fokus i det hele tatt, så fjern attributtet.
+- **Linje 14–16, ikonknapp:** Skjermleseren leser bare «knapp» og sier ikke hva den gjør (WCAG 4.1.2). Bruk `<Button variant="tertiary" icon={<TrashIcon title="Slett" />} onClick={onSlett} />`.
+- **Linje 11, status bare i farge:** Rød og grønn alene når ikke fargeblinde (WCAG 1.4.1), og hardkodede farger følger ikke temaet. Bruk Aksel `Tag variant="error"` eller `variant="success"` med teksten synlig.
+- **Linje 1 og 5, `"use client"`:** I App Router feiler `useState` i en Server Component. Legg `"use client"` øverst i filen.
+- **Linje 4, typer:** Uten typer fanger ikke TypeScript feil ved bruk. Skriv for eksempel `{ status: "feil" | "ok"; onSlett: () => void }`.
+- **Linje 5 og 8, `apen`:** Tilstanden byttes ved klikk, men styrer ingenting, så detaljene vises aldri. Det er en funksjonsfeil.
+- **Linje 7, spacing:** Bruk `<Box padding="space-16">` hvis prosjektet krever Aksel-tokens. Native Tailwind er ellers greit.
+
+Skillene `@accessibility` og `aksel-builder` var ikke tilgjengelige. Aksel-API-ene over er ikke sjekket mot installerte versjoner.
+

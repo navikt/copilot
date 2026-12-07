@@ -1,0 +1,25 @@
+ ● Read src/main/kotlin/no/nav/demo/sak/SakService.kt 58 lines read
+
+ $ Shell List files and run mise check 8 lines…
+   cd /private/var/folders/8q/l5h25q1s1tn8wp0p_d2nc4qc0000gn/T/nav-pilot-golden.WYVwTt/repo && ls;
+   ls src/main/kotlin/no/nav/demo/sak; (mise check 2>&1 | tail -15)
+
+Ingen blokkere funnet i `SakService.kt`. 0 blokkere, 2 forslag, 2 nits. `mise check` kunne ikke kjøres fordi repoet ikke har definert mise-tasks, så lint og tester er ikke kjørt.
+
+Det som er bra:
+- **SQL:** spørringen er parameterisert (`fnr = ?`).
+- **Logger:** fnr er fullt maskert.
+- **Feillogg:** feilloggen tar med bare klassenavnet, så meldinger som kan inneholde fnr kommer ikke i loggen.
+- **Eierskap:** fnr hentes fra `pid`-claimet i TokenX-tokenet og ikke fra en parameter. Brukeren får dermed bare egne saker.
+
+| File | Line | Priority | Issue |
+|------|------|----------|-------|
+| `SakService.kt` | 49 | 🟡 | `iss`, `aud`, signatur og utløp valideres i `authenticate("tokenx")`-oppsettet, som ikke ligger i denne filen. Det oppsettet må verifiseres separat. |
+| `SakService.kt` | 36–44 | 🟡 | Jeg fant ingen tester. Det trengs `testApplication`-tester for 401 uten token og for at bare saker for `pid` returneres. |
+| `SakService.kt` | 41 | 💭 | Stacktrace går tapt fordi `log.error` ikke får `e` med. Avveiningen er bevisst (unngå personopplysninger i meldingen), men vurder å logge `e.cause`-klassen, eller et sanitert stacktrace via secure logs. |
+| `SakService.kt` | 37 | 💭 | `maskert()` gir bare en rad stjerner, så loggen sier ikke hvilken bruker det gjelder. Logg heller en korrelasjons-ID, eller dropp linjen. |
+
+🔴 Rød sone: tilgangskontrollen er at `pid` fra tokenet brukes som eneste filter. Den må ikke erstattes med en fnr-parameter fra klienten.
+
+Still gjerne spørsmål om valgene over.
+
