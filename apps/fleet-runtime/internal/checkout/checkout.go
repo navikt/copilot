@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -157,16 +158,15 @@ func Fetch(ctx context.Context, opts Options, ts TokenSource) (*Result, error) {
 	if err != nil {
 		return nil, fmt.Errorf("token: %w", err)
 	}
-	if revoke != nil {
-		// Fresh context: a timed-out clone must still revoke.
-		defer func() {
-			if revoke != nil {
-				rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-				_ = revoke(rctx)
-				rcancel()
-			}
-		}()
-	}
+	// Once, right after the clone, with a fresh context: a timed-out clone must still revoke.
+	revokeNow := sync.OnceFunc(func() {
+		if revoke != nil {
+			rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			_ = revoke(rctx)
+			rcancel()
+		}
+	})
+	defer revokeNow()
 	if tok == "" || strings.ContainsAny(tok, "\r\n\x00") {
 		return nil, fmt.Errorf("token: %w", ErrInput)
 	}
@@ -178,12 +178,7 @@ func Fetch(ctx context.Context, opts Options, ts TokenSource) (*Result, error) {
 		"--no-tags", "--single-branch", "--no-recurse-submodules", "--depth", strconv.Itoa(opts.Depth),
 		"--branch", opts.Ref, "--", opts.baseURL+opts.Repo+".git", repo)
 	cloneEnv = nil
-	if revoke != nil {
-		rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-		_ = revoke(rctx)
-		rcancel()
-		revoke = nil
-	}
+	revokeNow()
 	if err != nil {
 		return nil, fmt.Errorf("clone: %w", err)
 	}
