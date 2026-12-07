@@ -85,8 +85,8 @@ func (d *Store) migrateNoTx(ctx context.Context, name string) error {
 	defer conn.Release()
 	for {
 		var got bool
-		if err := conn.QueryRow(ctx, "SELECT pg_try_advisory_lock($1)", notxLockKey).Scan(&got); err != nil {
-			return err
+		if lerr := conn.QueryRow(ctx, "SELECT pg_try_advisory_lock($1)", notxLockKey).Scan(&got); lerr != nil {
+			return lerr
 		}
 		if got {
 			break
@@ -99,8 +99,8 @@ func (d *Store) migrateNoTx(ctx context.Context, name string) error {
 	}
 	defer conn.Exec(context.WithoutCancel(ctx), "SELECT pg_advisory_unlock($1)", notxLockKey) //nolint:errcheck // the lock also ends with the session
 	var done bool
-	if err := conn.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = $1)", name).Scan(&done); err != nil || done {
-		return err
+	if qerr := conn.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = $1)", name).Scan(&done); qerr != nil || done {
+		return qerr
 	}
 	sql, err := migrationFS.ReadFile("migrations/" + name)
 	if err != nil {
@@ -110,8 +110,8 @@ func (d *Store) migrateNoTx(ctx context.Context, name string) error {
 		if !hasSQL(stmt) {
 			continue
 		}
-		if _, err := conn.Exec(ctx, stmt); err != nil {
-			return err
+		if _, xerr := conn.Exec(ctx, stmt); xerr != nil {
+			return xerr
 		}
 	}
 	_, err = conn.Exec(ctx, "INSERT INTO schema_migrations (version) VALUES ($1)", name)

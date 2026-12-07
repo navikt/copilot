@@ -137,17 +137,17 @@ func (d *detector) check(ctx context.Context, c Criterion) error {
 		met = met[:0]
 		for _, h := range hits {
 			team := d.teamLabel(h.Team)
-			tag, err := tx.Exec(ctx, `INSERT INTO nodstopp_signals (criterion, ref, team) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`, c.Name(), h.Ref, team)
-			if err != nil {
-				return err
+			tag, xerr := tx.Exec(ctx, `INSERT INTO nodstopp_signals (criterion, ref, team) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`, c.Name(), h.Ref, team)
+			if xerr != nil {
+				return xerr
 			}
 			if tag.RowsAffected() == 1 {
 				met = append(met, team)
 			}
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO nodstopp_checkpoints (criterion, checked_at) VALUES ($1, $2)
+		_, xerr := tx.Exec(ctx, `INSERT INTO nodstopp_checkpoints (criterion, checked_at) VALUES ($1, $2)
 			ON CONFLICT (criterion) DO UPDATE SET checked_at = GREATEST(nodstopp_checkpoints.checked_at, EXCLUDED.checked_at)`, c.Name(), started)
-		return err
+		return xerr
 	})
 	if err != nil {
 		return err

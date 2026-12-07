@@ -123,14 +123,16 @@ Claims lock the job row with `FOR UPDATE SKIP LOCKED`, and a unique index allows
 
 ### Nødstopp (#2686)
 
-With `FLEET_NODSTOPP=on`, a detector checks stop criteria every sweep interval and raises an alert when one is met. It never pauses anything itself: a person reads the alert and decides whether to pause the pilot with the global kill switch (owner decision 2026-12-07; no automatic pause before the pilot). It needs `FLEET_RUNTIME_CLIENT_IDS`.
+With `FLEET_NODSTOPP=on`, a detector checks stop criteria every sweep interval and raises an alert when one is met. It never pauses anything itself: a person reads the alert and decides whether to pause the pilot with the kill switch (owner decision F109, 2026-12-07; no automatic pause before the pilot). It needs `FLEET_RUNTIME_CLIENT_IDS`. In the Nais manifest, the template variable `nodstopp: true` sets the variable and adds the `FleetNodstoppCheckStale` alert; neither environment sets it yet.
 
 Criteria:
 
-- `lease_not_expiring`: an active lease is more than 2 × sweep interval + 30 s past expiry, or has no finite expiry. The sweep should have ended it, so this signals a stalled sweeper. Evidence is the number of such leases per team.
-- `security_incident`: in the last 2 × sweep interval + 30 s, a runtime's audit row (claim, delivery, result or expiry) is on a team outside its `FLEET_RUNTIME_CLIENT_IDS` entry. Evidence is the number of such rows per team. Changing `FLEET_RUNTIME_CLIENT_IDS` during a rollout can trigger it.
+- `lease_not_expiring`: an active lease is more than 2 × sweep interval + 30 s past expiry, or has no finite expiry. The sweep should have ended it, so this signals a stalled sweeper. Each such lease is one piece of evidence.
+- `security_incident`: a runtime's own audit row (`job_claimed`, `job_completed`, `job_failed`, `kill_delivered` or `cancel_delivered`) is on a team outside its `FLEET_RUNTIME_CLIENT_IDS` entry. Each such row is one piece of evidence. `lease_expired` is written by the sweeper and is not counted; heartbeats are not audited, so they are not covered. The check uses this replica's current `FLEET_RUNTIME_CLIENT_IDS`, not the one in force when the row was written, so changing it during a rollout can trigger it.
 
-The detector only runs `SELECT`s. A met criterion sets `fleet_nodstopp_signal{criterion,team}` to the evidence count and logs `nødstopp: stop criterion met` at warn level with `criterion`, `team` and `evidence`. `team` is a team from `FLEET_RUNTIME_CLIENT_IDS`; any other value from the database becomes `unknown`. The next successful check with no hit for a team removes that series. A failed read adds to `fleet_nodstopp_read_errors_total{category}` (`timeout`, `permission` or `other`) and logs `nødstopp: read failed` with the category and SQLSTATE, never the error text. The signal keeps its last value, so an alert does not clear because reads fail.
+The detector reads the pilot's tables and writes only `nodstopp_checkpoints` and `nodstopp_signals`. Each criterion reads from its checkpoint, the database time the last successful read started, minus 2 × sweep interval + 30 s, so a restart or a late commit does not skip evidence. New evidence becomes a row in `nodstopp_signals`, recorded once whichever replica sees it, and the checkpoint moves forward in the same transaction. Every replica sets `fleet_nodstopp_signal{criterion,team}` to the number of unacknowledged rows, so an alert survives restarts and does not clear when the cause goes away. New evidence also logs `nødstopp: stop criterion met` at warn level with `criterion` and `team`. `team` is a team from `FLEET_RUNTIME_CLIENT_IDS`; any other value becomes `unknown`.
+
+A failed read or write adds to `fleet_nodstopp_read_errors_total{category}` (`timeout`, `permission` or `other`) and logs `nødstopp: read failed` with the category and SQLSTATE, never the error text. The signal keeps its last value. `fleet_nodstopp_last_success_timestamp{criterion}` is the time of the last successful check on that replica.
 
 The kill switch stays the only pause, and it fails closed: claim, heartbeat and finish read it in their own transaction and refuse when it cannot be read. Sandbox and budget criteria follow with the egress guard and the durable cost ledger.
 
@@ -166,6 +168,13 @@ curl -fsS -w '%{http_code}\n' -X PUT http://localhost:8080/admin/v1/jobs/copilot
   -d '{"scope":"global","on":false}'
 ```
 
+Acknowledge the signals once you have handled them, so the alert clears. Use the database (`nais postgres proxy`), and name yourself:
+
+```sql
+UPDATE nodstopp_signals SET acked_at = now(), acked_by = '<your NAV ident>'
+WHERE acked_at IS NULL AND criterion = 'security_incident' AND team = 'team-x';
+```
+
 Both answer 204; `-f` makes curl fail on 403 or 503. 204 confirms the switch is in the requested state. A request that changes it writes a `kill_switch` row to `audit_events`; turning off a switch that is already off writes none. To stop one team only, use `{"scope":"team:<name>",...}`.
 
 Not built yet: the public ingress fleet-runtime will reach this through (#2686), LISTEN/NOTIFY instead of polling every second, a four-eyes step for jobs, and a read API for job status.
@@ -187,7 +196,7 @@ Not built yet: the public ingress fleet-runtime will reach this through (#2686),
 | `FLEET_LEASE_LOOKUP` | `on` mounts `GET /internal/v1/runtime/leases` (active lease: job, team, lease, expiry, `command`). The gateway also gets the claim token; the runtime gateway (dev) does not. Empty: off. Any other value stops startup. See `docs/fleet-runtime-job-contract.md` |
 | `FLEET_GATEWAY_RUNTIME_CLIENT_ID` | fleet-gateway-runtime's Entra client id (the Vertex proxy, #3369), local fallback for `AZURE_APP_PRE_AUTHORIZED_APPS`. Lease lookup only. Outside a dev cluster any id stops startup; it must differ from the other callers and admin clients |
 | `FLEET_RUNTIME_SWEEP_INTERVAL`            | Lease sweep interval, 1s to 5m. Default 15s                                                                                                                                                                                                                                                                                                                                                 |
-| `FLEET_NODSTOPP`                          | `on` runs the nødstopp detector, which only alerts; it needs `FLEET_RUNTIME_CLIENT_IDS`. Unset or `off`: no detector. Anything else stops startup |
+| `FLEET_NODSTOPP`                          | `on` runs the nødstopp detector, which only alerts; it needs `FLEET_RUNTIME_CLIENT_IDS`. Unset: no detector. Anything else, `off` included, stops startup |
 | `FLEET_CONTROL_OPERATOR_TEAM`             | Platform team: the only approver of MCPServer versions, revocation in every namespace, vendor registry names, global job kill switch. Dev and prod: `copilot`. Unset: nobody                                                                                                                                                                                                                                                                                                                     |
 | `NAIS_CLUSTER_NAME`                       | Set by Nais. Route targets must be in this cluster |
 
@@ -274,11 +283,15 @@ Severity warning. No successful snapshot build of one kind for 10 minutes (`flee
 
 ### FleetNodstoppSignal
 
-Severity critical. A nødstopp criterion is met (`fleet_nodstopp_signal > 0`); the `criterion` and `team` labels say which. `security_incident`: a runtime acted on a team it does not serve, so treat it as an incident and pause first (see [Pause and resume](#pause-and-resume-runbook)), then read the runtime's rows in `audit_events`. `lease_not_expiring`: the sweep has stalled and does not end expired leases; check `fleet_control_db_errors_total` and the logs for the sweep, and pause if jobs keep running without a lease. `team="unknown"` means a team name outside `FLEET_RUNTIME_CLIENT_IDS`: check the team mapping; the `criterion` label decides the response.
+Severity critical. A nødstopp criterion is met (`fleet_nodstopp_signal > 0`); the `criterion` and `team` labels say which. The alert stays until the rows in `nodstopp_signals` are acknowledged (see [Pause and resume](#pause-and-resume-runbook)). `security_incident`: a runtime acted on a team it does not serve, so treat it as an incident and pause first (see [Pause and resume](#pause-and-resume-runbook)), then read the runtime's rows in `audit_events`. `lease_not_expiring`: the sweep has stalled and does not end expired leases; check `fleet_control_db_errors_total` and the logs for the sweep, and pause if jobs keep running without a lease. `team="unknown"` means a team name outside `FLEET_RUNTIME_CLIENT_IDS`: check the team mapping; the `criterion` label decides the response.
 
 ### FleetNodstoppReadErrors
 
 Severity warning. Nødstopp reads failed in 10 minutes, held for 5 minutes (`fleet_nodstopp_read_errors_total`, by `category`). The detector cannot see, so a met criterion may not show. Search the logs for `nødstopp: read failed`; it is usually the database (see FleetControlDBErrors). Pause by hand if the pilot runs while it is blind.
+
+### FleetNodstoppCheckStale
+
+Severity critical. A criterion has had no successful check on any replica for 3 sweeps (105 s with the default 15 s interval, including scrape slack), or no replica reports it at all. The detector is blind or not running, so a met criterion would not alert. Check that fleet-control runs with `FLEET_NODSTOPP=on`, then search the logs for `nødstopp: read failed`. Pause by hand if the pilot runs while it is blind.
 
 ### Legacy agent profiles (no alert)
 
