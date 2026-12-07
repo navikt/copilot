@@ -1,0 +1,317 @@
+// Package checkout fetches one repository outside the sandbox, scans it for
+// secrets and packs it as a git bundle the sandbox can read. Repository
+// content is untrusted: nothing here checks out a work tree, runs a hook,
+// a filter or a submodule, or reads config from the repository.
+package checkout
+
+import (
+	"context"
+	_ "embed"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+// TokenSource hands out a short-lived read token for exactly one repository.
+// revoke is called once the clone is done, whatever the outcome.
+type TokenSource interface {
+	Token(ctx context.Context, repo string) (token string, revoke func(context.Context) error, err error)
+}
+
+// Options for Fetch. Zero values get the defaults below.
+type Options struct {
+	Repo     string // owner/name
+	Ref      string // branch name
+	Dir      string // empty scratch directory owned by the caller
+	Depth    int
+	MaxBytes int64
+	Timeout  time.Duration
+
+	baseURL   string // tests point this at a local file:// repo
+	protocols string // GIT_ALLOW_PROTOCOL
+	gitleaks  string
+}
+
+// Result points at the bundle for the sandbox and the commit it holds.
+type Result struct {
+	Bundle string
+	Commit string
+}
+
+// SecretFoundError stops the job. It carries a count only, never a finding.
+type SecretFoundError struct{ Count int }
+
+func (e *SecretFoundError) Error() string { return fmt.Sprintf("secret_found: %d finding(s)", e.Count) }
+
+// Reason is the fail code the worker reports.
+func (e *SecretFoundError) Reason() string { return "secret_found" }
+
+var (
+	ErrTooLarge = errors.New("repository exceeds size cap")
+	ErrInput    = errors.New("invalid repo or ref")
+
+	repoRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$`)
+	refRe  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$`)
+
+	//go:embed gitleaks.toml
+	gitleaksConfig []byte
+)
+
+// Fetch clones opts.Repo at opts.Ref as a bare repository, scans it with
+// gitleaks and writes a bundle. The token only ever lives in the clone
+// command's own environment.
+func Fetch(ctx context.Context, opts Options, ts TokenSource) (*Result, error) {
+	if !repoRe.MatchString(opts.Repo) || strings.Contains(opts.Repo, "..") ||
+		!refRe.MatchString(opts.Ref) || strings.Contains(opts.Ref, "..") || strings.HasSuffix(opts.Ref, ".lock") {
+		return nil, ErrInput
+	}
+	if opts.Depth <= 0 {
+		opts.Depth = 50
+	}
+	if opts.MaxBytes <= 0 {
+		opts.MaxBytes = 500 << 20
+	}
+	if opts.Timeout <= 0 {
+		opts.Timeout = 5 * time.Minute
+	}
+	opts.baseURL = cmp(opts.baseURL, "https://github.com/")
+	opts.protocols = cmp(opts.protocols, "https")
+	opts.gitleaks = cmp(opts.gitleaks, "gitleaks")
+	ctx, cancel := context.WithTimeout(ctx, opts.Timeout)
+	defer cancel()
+
+	if strings.ContainsAny(opts.baseURL, "\r\n\x00 ") {
+		return nil, ErrInput
+	}
+	work, err := os.MkdirTemp(opts.Dir, "checkout-") // our own 0700 dir: nothing pre-planted
+	if err != nil {
+		return nil, err
+	}
+	home, repo, empty, tmp := filepath.Join(work, "home"), filepath.Join(work, "repo.git"), filepath.Join(work, "empty"), filepath.Join(work, "tmp")
+	for _, d := range []string{home, empty, tmp} {
+		if err := os.Mkdir(d, 0o700); err != nil {
+			return nil, err
+		}
+	}
+	// Built from scratch, never os.Environ: GIT_TRACE_CURL, GIT_CONFIG_PARAMETERS,
+	// GIT_SSH_COMMAND and friends from the parent must not reach git.
+	env := []string{
+		"PATH=" + os.Getenv("PATH"),
+		"HOME=" + home,
+		"XDG_CONFIG_HOME=" + home,
+		"TMPDIR=" + tmp,
+		"LC_ALL=C",
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_GLOBAL=" + os.DevNull,
+		"GIT_TERMINAL_PROMPT=0",
+		"GIT_LFS_SKIP_SMUDGE=1",
+		"GIT_ALLOW_PROTOCOL=" + opts.protocols,
+		"GIT_NO_REPLACE_OBJECTS=1",
+		"GIT_AUTHOR_NAME=fleet", "GIT_AUTHOR_EMAIL=fleet@invalid", "GIT_AUTHOR_DATE=@0 +0000",
+		"GIT_COMMITTER_NAME=fleet", "GIT_COMMITTER_EMAIL=fleet@invalid", "GIT_COMMITTER_DATE=@0 +0000",
+	}
+	// Passed as GIT_CONFIG_* so the git that gitleaks spawns gets it too.
+	cfg := [][2]string{
+		{"core.hooksPath", os.DevNull},
+		{"core.fsmonitor", "false"},
+		{"core.symlinks", "false"},
+		{"core.pager", "cat"},
+		{"core.attributesFile", os.DevNull},
+		{"diff.external", ""},
+		{"protocol.allow", "never"},
+		{"protocol." + opts.protocols + ".allow", "always"},
+		{"submodule.recurse", "false"},
+		{"fetch.recurseSubmodules", "false"},
+		{"credential.helper", ""},
+		{"http.followRedirects", "false"},
+		{"http.sslVerify", "true"},
+		{"http.cookieFile", ""},
+		{"transfer.fsckObjects", "true"},
+		{"fetch.fsckObjects", "true"},
+		{"fetch.unpackLimit", "1"},
+		{"gc.auto", "0"},
+		{"commit.gpgSign", "false"},
+		{"safe.directory", repo},
+	}
+	withCfg := func(extra ...[2]string) []string {
+		all := append(append([][2]string{}, cfg...), extra...)
+		e := append(env[:len(env):len(env)], "GIT_CONFIG_COUNT="+strconv.Itoa(len(all)))
+		for i, kv := range all {
+			e = append(e, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", i, kv[0]), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", i, kv[1]))
+		}
+		return e
+	}
+	safeEnv := withCfg()
+
+	tok, revoke, err := ts.Token(ctx, opts.Repo)
+	if err != nil {
+		return nil, fmt.Errorf("token: %w", err)
+	}
+	if revoke != nil {
+		// Fresh context: a timed-out clone must still revoke.
+		defer func() {
+			if revoke != nil {
+				rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+				_ = revoke(rctx)
+				rcancel()
+			}
+		}()
+	}
+	if tok == "" || strings.ContainsAny(tok, "\r\n\x00") {
+		return nil, fmt.Errorf("token: %w", ErrInput)
+	}
+	// Header scoped to the base URL, so a redirect elsewhere never gets it.
+	cloneEnv := withCfg([2]string{"http." + opts.baseURL + ".extraHeader",
+		"Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte("x-access-token:"+tok))})
+	tok = ""
+	err = runCapped(ctx, cloneEnv, work, opts.MaxBytes, "git", "clone", "--bare", "--quiet", "--template="+empty,
+		"--no-tags", "--single-branch", "--no-recurse-submodules", "--depth", strconv.Itoa(opts.Depth),
+		"--branch", opts.Ref, "--", opts.baseURL+opts.Repo+".git", repo)
+	cloneEnv = nil
+	if revoke != nil {
+		rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		_ = revoke(rctx)
+		rcancel()
+		revoke = nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("clone: %w", err)
+	}
+
+	git := func(a ...string) ([]byte, error) {
+		c := command(ctx, "git", append([]string{"--git-dir=" + repo}, a...)...)
+		c.Env, c.Dir = safeEnv, empty
+		return c.Output()
+	}
+	out, err := git("rev-parse", "--verify", "--end-of-options", "refs/heads/"+opts.Ref+"^{commit}")
+	if err != nil {
+		return nil, fmt.Errorf("rev-parse: %w", err)
+	}
+	commit := strings.TrimSpace(string(out))
+
+	if err := scan(ctx, opts.gitleaks, safeEnv, repo, empty, work); err != nil {
+		return nil, err
+	}
+
+	// A shallow clone bundles with a dangling parent, so the sandbox gets one
+	// parentless commit with the scanned tree. Patches apply to that tree.
+	out, err = git("commit-tree", "-m", "fleet checkout "+commit, commit+"^{tree}")
+	if err != nil {
+		return nil, fmt.Errorf("commit-tree: %w", err)
+	}
+	if _, err := git("update-ref", "refs/heads/"+opts.Ref, strings.TrimSpace(string(out))); err != nil {
+		return nil, fmt.Errorf("update-ref: %w", err)
+	}
+	bundle := filepath.Join(work, "repo.bundle")
+	if _, err := git("bundle", "create", bundle, "refs/heads/"+opts.Ref); err != nil {
+		return nil, fmt.Errorf("bundle: %w", err)
+	}
+	return &Result{Bundle: bundle, Commit: commit}, nil
+}
+
+// scan runs gitleaks over every commit in the clone with the platform's own
+// config; the repository's .gitleaks.toml and .gitleaksignore are never read.
+func scan(ctx context.Context, bin string, env []string, repo, empty, dir string) error {
+	cfg, report := filepath.Join(dir, "gitleaks.toml"), filepath.Join(dir, "gitleaks.json")
+	if err := os.WriteFile(cfg, gitleaksConfig, 0o600); err != nil {
+		return err
+	}
+	// -m and --text: secrets added in merges or in files git calls binary.
+	c := command(ctx, bin, "git", "--no-banner", "--redact", "--log-level", "error",
+		"--config", cfg, "--gitleaks-ignore-path", empty, "--ignore-gitleaks-allow",
+		"--log-opts", "--all --full-history -m --text", "--max-target-megabytes", "10",
+		"--exit-code", "0", "--report-format", "json", "--report-path", report, repo)
+	c.Env, c.Dir = append(env[:len(env):len(env)], "GITLEAKS_CONFIG="+cfg), empty
+	if err := c.Run(); err != nil {
+		return fmt.Errorf("gitleaks: %w", err) // fail closed: no scan, no bundle
+	}
+	b, err := os.ReadFile(report)
+	if err != nil {
+		return fmt.Errorf("gitleaks report: %w", err)
+	}
+	var findings []json.RawMessage
+	if err := json.Unmarshal(b, &findings); err != nil {
+		return fmt.Errorf("gitleaks report: %w", err)
+	}
+	_ = os.Remove(report) // redacted, but holds file names and rule hits
+	if len(findings) > 0 {
+		return &SecretFoundError{Count: len(findings)}
+	}
+	return nil
+}
+
+// runCapped runs a command and kills it if dir grows past max bytes.
+func runCapped(ctx context.Context, env []string, dir string, max int64, name string, args ...string) error {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	c := command(ctx, name, args...)
+	c.Env = env
+	if err := c.Start(); err != nil {
+		return err
+	}
+	done := make(chan struct{})
+	go func() {
+		t := time.NewTicker(100 * time.Millisecond)
+		defer t.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-t.C:
+				if dirSize(dir) > max {
+					cancel(ErrTooLarge)
+					return
+				}
+			}
+		}
+	}()
+	err := c.Wait()
+	close(done)
+	if dirSize(dir) > max || errors.Is(context.Cause(ctx), ErrTooLarge) {
+		return ErrTooLarge
+	}
+	if err != nil {
+		return fmt.Errorf("%s exited: %w", name, err)
+	}
+	return nil
+}
+
+// command runs in its own process group, and cancel kills the whole group:
+// git-remote-https and index-pack outlive a killed git otherwise.
+func command(ctx context.Context, name string, args ...string) *exec.Cmd {
+	c := exec.CommandContext(ctx, name, args...)
+	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
+	c.WaitDelay = 5 * time.Second
+	return c
+}
+
+func dirSize(dir string) int64 {
+	var n int64
+	_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			if i, e := d.Info(); e == nil {
+				n += i.Size()
+			}
+		}
+		return nil
+	})
+	return n
+}
+
+func cmp(v, def string) string {
+	if v == "" {
+		return def
+	}
+	return v
+}

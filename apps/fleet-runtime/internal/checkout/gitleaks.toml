@@ -1,0 +1,5 @@
+# Platform config: the repository's own .gitleaks.toml is never used.
+title = "fleet-runtime checkout"
+
+[extend]
+useDefault = true

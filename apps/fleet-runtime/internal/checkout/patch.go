@@ -1,0 +1,184 @@
+package checkout
+
+import (
+	"bufio"
+	"bytes"
+	"errors"
+	"fmt"
+	"path"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
+
+// MaxPatchBytes caps a patch from the sandbox.
+const MaxPatchBytes = 1 << 20
+
+// Patch is what the sandbox hands back: a unified git diff against Base.
+// It is untrusted until Validate passes.
+type Patch struct {
+	Base string // commit the diff applies to
+	Diff []byte
+}
+
+var ErrPatch = errors.New("patch rejected")
+
+func reject(format string, a ...any) error {
+	return fmt.Errorf("%w: %s", ErrPatch, fmt.Sprintf(format, a...))
+}
+
+// Validate accepts only strict git-format text diffs: no binary changes,
+// symlinks or submodules, no oversized diff, and no path that is absolute,
+// quoted, unclean, climbs out of the repository or touches .git, .github,
+// .gitmodules, .gitattributes or .gitleaks*. Writes through a symlink already
+// in the base tree are the applier's job (R6b).
+func (p Patch) Validate() error {
+	if len(p.Diff) == 0 {
+		return reject("empty")
+	}
+	if len(p.Diff) > MaxPatchBytes || !utf8.Valid(p.Diff) {
+		return reject("larger than %d bytes", MaxPatchBytes)
+	}
+	if bytes.IndexByte(p.Diff, 0) >= 0 {
+		return reject("NUL byte")
+	}
+	files, oldLeft, newLeft := 0, 0, 0
+	var a, b string
+	sc := bufio.NewScanner(bytes.NewReader(p.Diff))
+	sc.Buffer(make([]byte, 64<<10), MaxPatchBytes)
+	for sc.Scan() {
+		line := sc.Text()
+		// Inside a hunk, count lines exactly as git apply does, so a short
+		// hunk cannot hide a second header from this parser.
+		if oldLeft > 0 || newLeft > 0 {
+			switch {
+			case strings.HasPrefix(line, " ") || line == "":
+				oldLeft--
+				newLeft--
+			case strings.HasPrefix(line, "-"):
+				oldLeft--
+			case strings.HasPrefix(line, "+"):
+				newLeft--
+			case strings.HasPrefix(line, "\\"):
+				continue
+			default:
+				return reject("hunk too short")
+			}
+			if oldLeft < 0 || newLeft < 0 {
+				return reject("hunk too long")
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "\\ No newline") {
+			continue
+		}
+		var ok bool
+		switch {
+		case strings.HasPrefix(line, "diff --git "):
+			files++
+			if a, b, ok = splitGitHeader(strings.TrimPrefix(line, "diff --git ")); !ok {
+				return reject("unparsable header")
+			}
+			if err := checkPath(a); err != nil {
+				return err
+			}
+			if err := checkPath(b); err != nil {
+				return err
+			}
+		case files == 0:
+			return reject("line before first header")
+		case line == "--- /dev/null", line == "+++ /dev/null":
+		case strings.HasPrefix(line, "--- "):
+			if line != "--- a/"+a {
+				return reject("--- does not match header")
+			}
+		case strings.HasPrefix(line, "+++ "):
+			if line != "+++ b/"+b {
+				return reject("+++ does not match header")
+			}
+		case strings.HasPrefix(line, "rename from "), strings.HasPrefix(line, "copy from "):
+			if strings.SplitN(line, " ", 3)[2] != a {
+				return reject("rename source does not match header")
+			}
+		case strings.HasPrefix(line, "rename to "), strings.HasPrefix(line, "copy to "):
+			if strings.SplitN(line, " ", 3)[2] != b {
+				return reject("rename target does not match header")
+			}
+		case strings.HasPrefix(line, "old mode "), strings.HasPrefix(line, "new mode "),
+			strings.HasPrefix(line, "new file mode "), strings.HasPrefix(line, "deleted file mode "):
+			mode := line[strings.LastIndex(line, " ")+1:]
+			if mode != "100644" && mode != "100755" {
+				return reject("mode %s", mode)
+			}
+		case strings.HasPrefix(line, "index "), strings.HasPrefix(line, "similarity index "),
+			strings.HasPrefix(line, "dissimilarity index "):
+		case strings.HasPrefix(line, "@@ -"):
+			var o1, o2, n1, n2 int
+			if !parseHunk(line, &o1, &o2, &n1, &n2) || o2+n2 == 0 {
+				return reject("bad hunk header")
+			}
+			oldLeft, newLeft = o2, n2
+		default:
+			// Includes "GIT binary patch" and "Binary files ... differ".
+			return reject("unexpected line")
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return reject("%v", err)
+	}
+	if files == 0 || oldLeft > 0 || newLeft > 0 {
+		return reject("no files or truncated hunk")
+	}
+	return nil
+}
+
+// parseHunk reads "@@ -o1[,o2] +n1[,n2] @@..."; a missing count is 1.
+func parseHunk(line string, o1, o2, n1, n2 *int) bool {
+	f := strings.Fields(line)
+	if len(f) < 4 || f[0] != "@@" || f[3] != "@@" || f[1][0] != '-' || f[2][0] != '+' {
+		return false
+	}
+	return rng(f[1][1:], o1, o2) && rng(f[2][1:], n1, n2)
+}
+
+func rng(s string, start, count *int) bool {
+	a, c, has := strings.Cut(s, ",")
+	var err error
+	if *start, err = strconv.Atoi(a); err != nil || *start < 0 {
+		return false
+	}
+	*count = 1
+	if has {
+		if *count, err = strconv.Atoi(c); err != nil || *count < 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// splitGitHeader splits "a/X b/Y". Quoted (escaped) names are refused.
+func splitGitHeader(s string) (string, string, bool) {
+	if strings.ContainsRune(s, '"') || !strings.HasPrefix(s, "a/") {
+		return "", "", false
+	}
+	i := strings.Index(s, " b/")
+	if i < 0 || strings.Count(s, " b/") != 1 {
+		return "", "", false
+	}
+	return s[2:i], s[i+3:], true
+}
+
+func checkPath(f string) error {
+	if f == "" || strings.ContainsAny(f, "\\\"\t\r") || strings.HasPrefix(f, "/") ||
+		path.Clean(f) != f {
+		return reject("path not clean")
+	}
+	for _, part := range strings.Split(f, "/") {
+		low := strings.ToLower(part)
+		if part == ".." || low == ".git" || low == ".github" || low == ".gitmodules" ||
+			low == ".gitattributes" || strings.HasPrefix(low, ".gitleaks") {
+			return reject("forbidden path")
+		}
+	}
+	return nil
+}

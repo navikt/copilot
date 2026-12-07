@@ -1,6 +1,8 @@
 [tools]
 go = "1.26"
 golangci-lint = "2.10.1"
+# Checkout tests run the real scanner; aqua verifies the release checksum. Keep in step with ci.yaml.
+"aqua:gitleaks/gitleaks" = "8.30.1"
 
 [tasks.version]
 description = "Generate version string (YYYYMMDD-gitsha)"
