@@ -114,6 +114,7 @@ func claimedLeaseForLookup(t *testing.T) (*jobEnv, Lease, string) {
 		t.Fatal(err)
 	}
 	e.h = s.routes(a, adminID, testTeams, testRuntimeAuth(t))
+	e.srv = s
 	id := e.createJob(`{"kind":"review","params":{"repo":"navikt/lease-test"}}`)
 	token := tok(1)
 	code, l := e.claim(token)
@@ -405,4 +406,35 @@ func TestRealPostgresLeaseLookupRuntimeHasNoClaimToken(t *testing.T) {
 	if g := lookupLease(t, e.h, l.JobID, appClientID, gatewayID); !strings.Contains(g.Body.String(), `"claim_token"`) {
 		t.Error("gateway answer lost claim_token")
 	}
+}
+
+// claim_token is allowlisted to the gateway: the runtime gateway and a handler reached without a caller never get it,
+// and the runtime gateway's answer still carries command, also when the job is cancelled.
+func TestRealPostgresLeaseLookupClaimTokenAllowlist(t *testing.T) {
+	e, l, _ := claimedLeaseForLookup(t)
+	noToken := func(name string, body []byte, wantCommand string) {
+		t.Helper()
+		var f map[string]json.RawMessage
+		if json.Unmarshal(body, &f) != nil {
+			t.Fatalf("%s: invalid JSON %s", name, body)
+		}
+		if _, ok := f["claim_token"]; ok {
+			t.Errorf("%s: answer has claim_token", name)
+		}
+		if string(f["command"]) != `"`+wantCommand+`"` {
+			t.Errorf("%s: command = %s, want %q", name, f["command"], wantCommand)
+		}
+	}
+	r := httptest.NewRecorder()
+	e.srv.activeLease(r, httptest.NewRequest(http.MethodGet, fmt.Sprintf("%s?job_id=%d&client_id=%s", leaseLookupPath, l.JobID, appClientID), nil))
+	if r.Code != http.StatusOK {
+		t.Fatalf("no caller: %d %s", r.Code, r.Body)
+	}
+	noToken("no caller", r.Body.Bytes(), "continue")
+	e.exec(`UPDATE runtime_jobs SET command = 'cancel'`)
+	rt := lookupLease(t, e.h, l.JobID, appClientID, runtimeGatewayID)
+	if rt.Code != http.StatusOK {
+		t.Fatalf("runtime gateway, cancelled: %d", rt.Code)
+	}
+	noToken("runtime gateway, cancelled", rt.Body.Bytes(), "cancel")
 }
