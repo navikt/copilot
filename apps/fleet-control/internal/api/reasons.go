@@ -33,7 +33,6 @@ const (
 	ReasonMethodNotAllowed          = "MethodNotAllowed"
 	ReasonNameMismatch              = "NameMismatch"
 	ReasonNamespaceMismatch         = "NamespaceMismatch"
-	ReasonNoRuntimeBinding          = "NoRuntimeBinding"
 	ReasonNoActiveGrant             = "NoActiveGrant"
 	ReasonNotFound                  = "NotFound"
 	ReasonNotOperatorTeam           = "NotOperatorTeam"

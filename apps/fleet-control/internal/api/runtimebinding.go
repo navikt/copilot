@@ -116,7 +116,7 @@ func (d *DB) SeedRuntimeBindings(ctx context.Context, allow map[string][]string)
 // bindingServes is true when the lease's runtime (l) has an approved binding naming the job's (j) team.
 const bindingServes = `EXISTS (SELECT 1 FROM runtime_bindings b WHERE b.client_id = l.runtime AND b.state = 'approved' AND j.team = ANY(b.teams))`
 
-var errNoBinding = refuse(http.StatusForbidden, ReasonNoRuntimeBinding, "no approved RuntimeBinding serves this team")
+var errNoBinding = refuse(http.StatusForbidden, ReasonUnknownClient, "no approved RuntimeBinding serves this team")
 
 // lockBinding share-locks runtime's approved binding if it names team; approval and revocation take FOR UPDATE.
 func lockBinding(ctx context.Context, tx pgx.Tx, runtime, team string) error {
