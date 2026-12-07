@@ -127,25 +127,27 @@ With `FLEET_NODSTOPP=on`, a detector checks stop criteria every sweep interval a
 
 Criteria:
 
-- `lease_not_expiring`: after a successful sweep, an active lease is still more than 2 × sweep interval + 30 s past expiry, or has no finite expiry. Evidence is the number of such leases per team.
+- `lease_not_expiring`: an active lease is more than 2 × sweep interval + 30 s past expiry, or has no finite expiry. The sweep should have ended it, so this signals a stalled sweeper. Evidence is the number of such leases per team.
 - `security_incident`: in the last 2 × sweep interval + 30 s, a runtime's audit row (claim, delivery, result or expiry) is on a team outside its `FLEET_RUNTIME_CLIENT_IDS` entry. Evidence is the number of such rows per team. Changing `FLEET_RUNTIME_CLIENT_IDS` during a rollout can trigger it.
 
-A met criterion sets `fleet_nodstopp_signal{criterion,team}` to the evidence count and logs `nødstopp: stop criterion met` at warn level with `criterion`, `team` and `evidence`. The log line and labels hold no tokens, runtime ids or personal data. The next successful check with no hit removes the series. A failed read adds to `fleet_nodstopp_read_errors_total` and logs `nødstopp: read failed`; the signal keeps its last value, so an alert does not clear because reads fail.
+The detector only runs `SELECT`s. A met criterion sets `fleet_nodstopp_signal{criterion,team}` to the evidence count and logs `nødstopp: stop criterion met` at warn level with `criterion`, `team` and `evidence`. `team` is a team from `FLEET_RUNTIME_CLIENT_IDS`; any other value from the database becomes `unknown`. The next successful check with no hit for a team removes that series. A failed read adds to `fleet_nodstopp_read_errors_total{category}` (`timeout`, `permission` or `other`) and logs `nødstopp: read failed` with the category and SQLSTATE, never the error text. The signal keeps its last value, so an alert does not clear because reads fail.
 
 The kill switch stays the only pause, and it fails closed: claim, heartbeat and finish read it in their own transaction and refuse when it cannot be read. Sandbox and budget criteria follow with the egress guard and the durable cost ledger.
 
 #### Pause and resume (runbook)
 
-Only the operator team (`FLEET_CONTROL_OPERATOR_TEAM`, `copilot`) can set the global switch. The endpoint takes a person's OBO token issued through my-copilot (see [Write API](#write-api)). `/admin/v1` has no ingress, so reach the service from the cluster, for example:
+Only the operator team (`FLEET_CONTROL_OPERATOR_TEAM`, `copilot`) can set the global switch. The endpoint takes a person's OBO token issued through my-copilot (see [Write API](#write-api)). `/admin/v1` has no ingress, so reach the service from the cluster. Take the cluster from the alert, and check it before you send anything: in prod the pause stops the real pilot and cancels its queued jobs.
 
 ```sh
-kubectl --context prod-gcp -n copilot port-forward svc/fleet-control 8080:80
+CONTEXT=dev-gcp     # dev alert
+CONTEXT=prod-gcp    # PROD alert: stops the production pilot
+kubectl --context "$CONTEXT" -n copilot port-forward svc/fleet-control 8080:80
 ```
 
 Pause: new claims get 204, the next heartbeat answers `kill`, and queued jobs are cancelled. Give the alert and criterion as the reason (1 to 500 characters).
 
 ```sh
-curl -sS -X PUT http://localhost:8080/admin/v1/jobs/copilot/kill-switch \
+curl -fsS -w '%{http_code}\n' -X PUT http://localhost:8080/admin/v1/jobs/copilot/kill-switch \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"scope":"global","on":true,"reason":"FleetNodstoppSignal security_incident team-x"}'
 ```
@@ -153,12 +155,12 @@ curl -sS -X PUT http://localhost:8080/admin/v1/jobs/copilot/kill-switch \
 Resume once the cause is fixed. Cancelled jobs do not come back; the team queues them again.
 
 ```sh
-curl -sS -X PUT http://localhost:8080/admin/v1/jobs/copilot/kill-switch \
+curl -fsS -w '%{http_code}\n' -X PUT http://localhost:8080/admin/v1/jobs/copilot/kill-switch \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"scope":"global","on":false}'
 ```
 
-Both answer 204 and write a `kill_switch` row to `audit_events`. To stop one team only, use `{"scope":"team:<name>",...}`.
+Both answer 204; `-f` makes curl fail on 403 or 503. 204 confirms the switch is in the requested state. A request that changes it writes a `kill_switch` row to `audit_events`; turning off a switch that is already off writes none. To stop one team only, use `{"scope":"team:<name>",...}`.
 
 Not built yet: the public ingress fleet-runtime will reach this through (#2686), LISTEN/NOTIFY instead of polling every second, a four-eyes step for jobs, and a read API for job status.
 
@@ -266,11 +268,11 @@ Severity warning. No successful snapshot build of one kind for 10 minutes (`flee
 
 ### FleetNodstoppSignal
 
-Severity critical. A nødstopp criterion is met (`fleet_nodstopp_signal > 0`); the `criterion` and `team` labels say which. `security_incident`: a runtime acted on a team it does not serve, so treat it as an incident and pause first (see [Pause and resume](#pause-and-resume-runbook)), then read the runtime's rows in `audit_events`. `lease_not_expiring`: the sweep does not end expired leases; check `fleet_control_db_errors_total` and the logs for the sweep, and pause if jobs keep running without a lease.
+Severity critical. A nødstopp criterion is met (`fleet_nodstopp_signal > 0`); the `criterion` and `team` labels say which. `security_incident`: a runtime acted on a team it does not serve, so treat it as an incident and pause first (see [Pause and resume](#pause-and-resume-runbook)), then read the runtime's rows in `audit_events`. `lease_not_expiring`: the sweep has stalled and does not end expired leases; check `fleet_control_db_errors_total` and the logs for the sweep, and pause if jobs keep running without a lease. `team="unknown"` means a team name outside `FLEET_RUNTIME_CLIENT_IDS`: treat it as `security_incident`.
 
 ### FleetNodstoppReadErrors
 
-Severity warning. Three or more nødstopp reads failed in 10 minutes (`fleet_nodstopp_read_errors_total`). The detector cannot see, so a met criterion may not show. Search the logs for `nødstopp: read failed`; it is usually the database (see FleetControlDBErrors). Pause by hand if the pilot runs while it is blind.
+Severity warning. Nødstopp reads failed in 10 minutes, held for 5 minutes (`fleet_nodstopp_read_errors_total`, by `category`). The detector cannot see, so a met criterion may not show. Search the logs for `nødstopp: read failed`; it is usually the database (see FleetControlDBErrors). Pause by hand if the pilot runs while it is blind.
 
 ### Legacy agent profiles (no alert)
 

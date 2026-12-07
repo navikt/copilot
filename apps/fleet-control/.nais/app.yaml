@@ -206,7 +206,7 @@ spec:
             action: "Decide whether to pause with the global kill switch. See the runbook."
             runbook_url: https://github.com/navikt/copilot/blob/main/apps/fleet-control/README.md#fleetnodstoppsignal
         - alert: FleetNodstoppReadErrors
-          expr: sum(increase(fleet_nodstopp_read_errors_total{namespace="copilot"}[10m])) >= 3
+          expr: sum(increase(fleet_nodstopp_read_errors_total{namespace="copilot"}[10m])) > 0
           for: 5m
           labels:
             namespace: copilot
