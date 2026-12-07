@@ -1,9 +1,12 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"time"
@@ -52,11 +55,22 @@ func (s *server) createBinding(w http.ResponseWriter, r *http.Request, c caller,
 	if err := bindingGuard(c, ns); err != nil {
 		return err
 	}
-	in, err := decodeResource[RepositoryBindingSpec](w, r, bindingKind, ns, "")
-	if err != nil {
+	var in resourceIn[RepositoryBindingSpec]
+	if err := decodeBindingBody(w, r, &in); err != nil {
 		return err
 	}
-	if s.githubOrgID == 0 {
+	switch {
+	case in.APIVersion != apiGroupVersion || in.Kind != bindingKind:
+		return invalid("kind", "apiVersion must be %s and kind %s", apiGroupVersion, bindingKind)
+	case in.Metadata.Namespace != ns:
+		return invalid("metadata.namespace", "must be %s, as in the path", ns)
+	case !dnsLabelRegex.MatchString(in.Metadata.Name):
+		return invalid("metadata.name", "must be a lowercase DNS label")
+	}
+	if err := validateMeta(in.Metadata); err != nil {
+		return err
+	}
+	if s.githubOrgID <= 0 {
 		return stErr(http.StatusServiceUnavailable, ReasonServiceUnavailable, "the GitHub organisation id is not configured")
 	}
 	sp := in.Spec
@@ -105,12 +119,18 @@ func (s *server) approveBinding(w http.ResponseWriter, r *http.Request, c caller
 		return err
 	}
 	var body struct {
-		Generation int64 `json:"generation"`
+		Generation *int64 `json:"generation"`
 	}
-	if err := decodeBody(w, r, &body); err != nil {
+	if err := decodeBindingBody(w, r, &body); err != nil {
 		return err
 	}
-	b, err := db.approveBinding(r.Context(), c, ns, name, body.Generation)
+	if body.Generation == nil || *body.Generation <= 0 {
+		return invalid("generation", "must be a positive generation")
+	}
+	if s.githubOrgID <= 0 {
+		return stErr(http.StatusServiceUnavailable, ReasonServiceUnavailable, "the GitHub organisation id is not configured")
+	}
+	b, err := db.approveBinding(r.Context(), c, ns, name, *body.Generation, s.githubOrgID)
 	if err != nil {
 		return err
 	}
@@ -130,12 +150,12 @@ func revokeBinding(w http.ResponseWriter, r *http.Request, c caller, db *DB) err
 	var body struct {
 		Reason string `json:"reason"`
 	}
-	if err := decodeBody(w, r, &body); err != nil {
+	if err := decodeBindingBody(w, r, &body); err != nil {
 		return err
 	}
 	reason, err := reasonText(body.Reason)
 	if err != nil {
-		return err
+		return invalid("reason", "must be 1 to 500 characters")
 	}
 	if err := db.revokeBinding(r.Context(), c, ns, name, reason); err != nil {
 		return err
@@ -201,8 +221,8 @@ func (d *DB) proposeBinding(ctx context.Context, c caller, m ObjectMeta, sp Repo
 		_, err := tx.Exec(ctx, `INSERT INTO repository_bindings (namespace, name, repository_id, repository_owner_id, proposed_by, proposed_by_oid)
 			VALUES ($1, $2, $3, $4, $5, $6::uuid)`, m.Namespace, m.Name, sp.RepositoryID, sp.RepositoryOwnerID, c.Ident, c.Oid)
 		if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" {
-			if pgErr.ConstraintName == "repository_bindings_one_active" {
-				return conflict("spec.repositoryID", ReasonRepositoryAlreadyBound, "repository %d already has a binding that is not revoked", sp.RepositoryID)
+			if pgErr.ConstraintName == "repository_bindings_one_active_per_ns" || pgErr.ConstraintName == "repository_bindings_one_verified" {
+				return conflict("spec.repositoryID", ReasonRepositoryAlreadyBound, "repository %d already has a binding in this namespace that is not revoked", sp.RepositoryID)
 			}
 			return stErr(http.StatusConflict, ReasonAlreadyExists, "repositorybindings %q already exists", m.Name)
 		}
@@ -217,7 +237,7 @@ func (d *DB) proposeBinding(ctx context.Context, c caller, m ObjectMeta, sp Repo
 
 // approveBinding locks the row, so a concurrent change or revocation either
 // lands first (and the generation or state check refuses) or waits.
-func (d *DB) approveBinding(ctx context.Context, c caller, ns, name string, gen int64) (RepositoryBinding, error) {
+func (d *DB) approveBinding(ctx context.Context, c caller, ns, name string, gen, orgID int64) (RepositoryBinding, error) {
 	var out RepositoryBinding
 	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
 		b, err := scanBindingRow(tx.QueryRow(ctx, `SELECT `+bindingCols+` FROM repository_bindings WHERE namespace = $1 AND name = $2 FOR UPDATE`, ns, name))
@@ -227,6 +247,8 @@ func (d *DB) approveBinding(ctx context.Context, c caller, ns, name string, gen 
 		switch {
 		case b.Status.RevokedAt != nil:
 			return conflict("", ReasonGenerationRevoked, "the binding is revoked")
+		case b.Spec.RepositoryOwnerID != orgID:
+			return invalid("spec.repositoryOwnerID", "is not the navikt organisation id %d", orgID)
 		case gen != b.Metadata.Generation:
 			return conflict("generation", ReasonGenerationNotPending, "generation %d is not the current generation %d", gen, b.Metadata.Generation)
 		case b.proposerOid == c.Oid:
@@ -266,4 +288,22 @@ func (d *DB) revokeBinding(ctx context.Context, c caller, ns, name, reason strin
 		return auditV1(ctx, tx, c, "repository_binding_revoked", bindingKind, ns, name, &g,
 			map[string]any{"reason": reason, "repositoryID": b.Spec.RepositoryID, "by": "owner"})
 	})
+}
+
+// decodeBindingBody is decodeBody, except that valid JSON the binding cannot
+// take (unknown field, wrong type) is 422 Invalid; 400 is malformed JSON only.
+func decodeBindingBody(w http.ResponseWriter, r *http.Request, v any) error {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
+		return stErr(http.StatusRequestEntityTooLarge, ReasonRequestTooLarge, "request body exceeds 1 MiB")
+	}
+	if err != nil || !json.Valid(body) {
+		return stErr(http.StatusBadRequest, ReasonBadRequest, "the body is not valid JSON")
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return invalid("", "%v", err)
+	}
+	return nil
 }

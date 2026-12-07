@@ -25,5 +25,11 @@ CREATE TABLE repository_bindings (
     CONSTRAINT repository_bindings_four_eyes CHECK (approved_by_oid IS NULL OR approved_by_oid <> proposed_by_oid)
 );
 
--- One live binding per repository across all namespaces.
-CREATE UNIQUE INDEX repository_bindings_one_active ON repository_bindings (repository_id) WHERE revoked_at IS NULL;
+-- One live binding per repository and team. Teams may each hold an
+-- unverified binding for the same repository, so a proposal cannot squat it
+-- or reveal another team's binding.
+CREATE UNIQUE INDEX repository_bindings_one_active_per_ns ON repository_bindings (namespace, repository_id) WHERE revoked_at IS NULL;
+-- One verified binding per repository across all namespaces: #3597 sets
+-- declaration_verified_at in the transaction that verifies, and the loser
+-- gets 409 RepositoryAlreadyBound then.
+CREATE UNIQUE INDEX repository_bindings_one_verified ON repository_bindings (repository_id) WHERE declaration_verified_at IS NOT NULL AND revoked_at IS NULL;
