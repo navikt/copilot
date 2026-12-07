@@ -36,8 +36,7 @@ type Worker struct {
 	idle, backoffBase, backoffMax, grace time.Duration
 
 	running      atomic.Bool
-	cancelledAt  atomic.Int64 // unix nanos when Run's ctx ended; the shutdown grace counts from here
-	pendingToken string       // claim token whose outcome is unknown
+	pendingToken string // claim token whose outcome is unknown
 }
 
 // Run loads the runtime config and, only when enabled, claims and runs jobs
@@ -49,8 +48,6 @@ func (w *Worker) Run(ctx context.Context, getenv func(string) string) (err error
 	if !w.running.CompareAndSwap(false, true) {
 		return ErrRunning
 	}
-	w.cancelledAt.Store(0)
-	defer context.AfterFunc(ctx, func() { w.cancelledAt.Store(time.Now().UnixNano()) })()
 	defer func() {
 		if !errors.Is(err, ErrWorkStuck) { // stuck work may still run: this worker never claims again
 			w.running.Store(false)
@@ -59,7 +56,8 @@ func (w *Worker) Run(ctx context.Context, getenv func(string) string) (err error
 	if w.Logger == nil {
 		w.Logger = slog.New(slog.DiscardHandler)
 	}
-	w.idle, w.backoffBase, w.backoffMax, w.grace = or(w.idle, time.Second), or(w.backoffBase, time.Second), or(w.backoffMax, 30*time.Second), or(w.grace, 5*time.Second)
+	w.idle, w.backoffBase, w.backoffMax = or(w.idle, time.Second), or(w.backoffBase, time.Second), or(w.backoffMax, 30*time.Second)
+	grace := or(w.grace, 5*time.Second) // a local, never written to the struct: late callbacks from an earlier Run read it
 
 	fails := 0
 	for ctx.Err() == nil {
@@ -75,7 +73,7 @@ func (w *Worker) Run(ctx context.Context, getenv func(string) string) (err error
 			sleep(ctx, w.idle) // the server long-polls; this only guards against a fast empty answer
 			continue
 		}
-		if w.runJob(ctx, l, sent) {
+		if w.runJob(ctx, grace, l, sent) {
 			return ErrWorkStuck
 		}
 	}
@@ -139,9 +137,15 @@ func unknownOutcome(err error) bool {
 const maxHeartbeatGap = time.Duration(jobchannel.MaxTTLSeconds) * time.Second / 3
 
 // runJob reports whether the work got stuck.
-func (w *Worker) runJob(ctx context.Context, l jobchannel.Lease, sent time.Time) bool {
+func (w *Worker) runJob(ctx context.Context, grace time.Duration, l jobchannel.Lease, sent time.Time) bool {
+	// shut ends one grace after ctx ends, on the monotonic clock, so work and
+	// report share that grace. It is per job: nothing a late callback touches
+	// is shared with the next job or Run.
+	shut, endShut := context.WithCancel(context.WithoutCancel(ctx))
+	defer endShut()
+	defer context.AfterFunc(ctx, func() { sleep(shut, grace); endShut() })()
 	ttl := time.Duration(l.LeaseTTLSeconds) * time.Second
-	out := supervise(ctx, w.Channel, l.LeaseID, sent, ttl, maxHeartbeatGap, w.grace, func(c context.Context) error { return w.Work(c, l) })
+	out := supervise(ctx, w.Channel, l.LeaseID, sent, ttl, maxHeartbeatGap, grace, func(c context.Context) error { return w.Work(c, l) })
 	w.Logger.Info("job ended", "job_id", l.JobID, "reason", out.Reason, "stuck", out.Stuck)
 	if out.ReportBy.IsZero() || out.Stuck {
 		return out.Stuck
@@ -155,7 +159,7 @@ func (w *Worker) runJob(ctx context.Context, l jobchannel.Lease, sent time.Time)
 	case out.Err != nil:
 		code, fail = "work_failed", true
 	}
-	w.report(ctx, l.LeaseID, code, fail, out.ReportBy)
+	w.report(shut, l.LeaseID, code, fail, out.ReportBy)
 	return false
 }
 
@@ -165,19 +169,11 @@ const reportAttempt = 10 * time.Second
 
 // report sends the result while the lease is held. Network errors and 5xx are
 // retried with backoff, never past reportBy and never after 410 or another
-// final 4xx. After shutdown (run ends) it gets what is left of the grace.
-func (w *Worker) report(run context.Context, leaseID, code string, fail bool, reportBy time.Time) {
-	ctx, cancel := context.WithDeadline(context.Background(), reportBy)
+// final 4xx. shut ends one grace after shutdown began, so the report gets
+// only what the work left of it.
+func (w *Worker) report(shut context.Context, leaseID, code string, fail bool, reportBy time.Time) {
+	ctx, cancel := context.WithDeadline(shut, reportBy)
 	defer cancel()
-	stop := context.AfterFunc(run, func() {
-		// One grace for the whole shutdown: what the work already used is not given again.
-		left := w.grace
-		if at := w.cancelledAt.Load(); at != 0 {
-			left -= time.Since(time.Unix(0, at))
-		}
-		time.AfterFunc(max(0, left), cancel)
-	})
-	defer stop()
 	for n := 1; ctx.Err() == nil; n++ {
 		actx, acancel := context.WithTimeout(ctx, reportAttempt)
 		var err error

@@ -208,6 +208,9 @@ func supervise(parent context.Context, ch jobchannel.Channel, leaseID string, se
 		select {
 		case err = <-res:
 		case <-time.After(grace):
+			if parent.Err() != nil {
+				l.abort() // as below: the AfterFunc may not have run yet
+			}
 			l.mu.Lock()
 			defer l.mu.Unlock()
 			return Outcome{Reason: l.reason, Stuck: true}

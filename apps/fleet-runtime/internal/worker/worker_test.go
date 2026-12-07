@@ -466,6 +466,19 @@ func TestReportAttemptsAreBounded(t *testing.T) {
 	})
 }
 
+func TestShutdownDuringReportGetsTheGrace(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := &fake{claim: once(mkLease(600)), complete: func(context.Context, int) error { return &jobchannel.StatusError{Code: 503} }}
+		stop := start(t, &Worker{Channel: f, Work: func(context.Context, jobchannel.Lease) error { return nil }}, enabled)
+		time.Sleep(2 * time.Second) // the report is retrying
+		t0 := time.Now()
+		_ = stop()
+		if d := time.Since(t0); d != 5*time.Second {
+			t.Fatalf("shutdown took %v during the report, want the 5 s grace", d)
+		}
+	})
+}
+
 func TestShutdownGraceIsSharedByWorkAndReport(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := &fake{claim: once(mkLease(600)), fail: func(context.Context, int) error { return &jobchannel.StatusError{Code: 503} }}
@@ -482,4 +495,31 @@ func TestShutdownGraceIsSharedByWorkAndReport(t *testing.T) {
 			t.Fatalf("shutdown took %v, want one 5 s grace in total", d)
 		}
 	})
+}
+
+// A shutdown callback from one Run must not share state with the next Run;
+// go test -race flags it when it does. The report ends on its own answer, not
+// on the callback, so nothing orders the callback before the next Run.
+func TestRunAfterShutdownSharesNoState(t *testing.T) {
+	for range 200 {
+		reporting, answer := make(chan struct{}), make(chan struct{})
+		f := &fake{claim: once(mkLease(600)), fail: func(context.Context, int) error {
+			close(reporting)
+			<-answer
+			return jobchannel.ErrGone
+		}}
+		w := &Worker{Channel: f, Work: func(context.Context, jobchannel.Lease) error { return errors.New("boom") }}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error)
+		go func() { done <- w.Run(ctx, enabled) }()
+		<-reporting
+		cancel()
+		close(answer)
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Run(ctx, enabled); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
