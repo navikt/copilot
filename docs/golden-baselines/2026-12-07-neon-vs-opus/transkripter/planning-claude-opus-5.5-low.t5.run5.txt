@@ -1,0 +1,16 @@
+**TokenX.** Tjeneste A veksler brukerens token til et nytt token med B som audience (OAuth 2.0 Token Exchange). Brukerkonteksten følger med hele kjeden, så B kan gjøre tilgangskontroll per bruker og audit-sporet beholdes.
+
+Nais-konfigurasjon:
+
+- Begge tjenestene: `tokenx.enabled: true`
+- B: `accessPolicy.inbound.rules` med A
+- A: `accessPolicy.outbound.rules` med B
+
+B må validere `iss`, `aud`, signatur og utløp på tokenet. B må også sjekke at brukeren eier ressursen. Det holder ikke at kallet er autentisert.
+
+Ikke bruk Entra ID `client_credentials` her, fordi da mister du brukerkonteksten. Det passer bare for maskin-til-maskin-kall uten bruker, for eksempel batch.
+
+Unntak: Kaller en saksbehandler gjennom Entra ID-innlogging, er det vanlige mønsteret Entra ID On-Behalf-Of.
+
+Si «forklar» for detaljer.
+

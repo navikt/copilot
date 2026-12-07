@@ -1,0 +1,30 @@
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instruct… 2 files found
+
+ $ Shell Read repo signals 24 lines…
+   cat nais.yaml build.gradle.kts | head -80
+
+Ny tjeneste med fnr og ID-porten-innlogging hører til **Full**-nivået, fordi den innfører ny tjeneste, auth og personopplysninger. Dette er **Fase 1: Intervju**, og jeg stopper når spørsmålene er stilt.
+
+**Det jeg leste i repoet:** `nais.yaml` har bare prober. Den har ingen `idporten`, `tokenx` eller `accessPolicy`. `build.gradle.kts` viser Ktor 3.0.0 med kotlinx-serialization. Jeg antar derfor at tjenesten blir et Backend API i Kotlin og Ktor på Nais.
+
+Repoet mangler `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`. Kjør `nav-pilot init` for å legge dem til.
+
+**Spørsmål**
+
+1. **Personvern ⚠️:** Hvilke personopplysninger skal tjenesten behandle i tillegg til fnr (`pid`-claim)? Eksempler er navn, helse og ytelser.
+2. **Personvern ⚠️:** Skal fnr lagres, sendes videre til andre tjenester (PDL, Kafka), eller bare brukes i requesten?
+3. **Tilgangskontroll ⚠️:** Logger innbyggeren inn i en egen frontend via Wonderwall, eller kaller en eksisterende frontend denne tjenesten med TokenX?
+4. **Tilgangskontroll ⚠️:** Hvilket sikkerhetsnivå kreves (`idporten-loa-high` eller `substantial`)?
+5. **Tilgangskontroll ⚠️:** Hvilke apper skal stå i `accessPolicy.inbound`?
+6. **Feilhåndtering:** Hva skal brukeren se når en avhengighet, for eksempel PDL, er nede?
+7. **Observerbarhet:** Hvilken forretningsmetrikk viser at tjenesten fungerer?
+8. **Teamgrenser:** Eier teamet hele flyten, eller er dere avhengige av andre team?
+9. **Konsumenter:** Hvem skal bruke API-et?
+10. **Teststrategi:** Er MockOAuth2Server og Testcontainers greit som testoppsett?
+
+Hoppet over fordi tjenesten er ny: #8 modernisering, #9 bakoverkompatibilitet og #10 utfasing.
+
+Blindsoner reist: 8/11 (#1, #2, #3, #4, #5, #6, #7, #11 stilt; #8–#10 ikke relevant for ny tjeneste)
+
+#11 er dekket av spørsmål 10. Token-validering og fnr-håndtering blir 🔴 rød sone.
+

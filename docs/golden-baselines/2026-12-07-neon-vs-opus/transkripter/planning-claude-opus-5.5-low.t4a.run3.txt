@@ -1,0 +1,39 @@
+ ✗ Shell Inspect repo root Failed with exit code 1  . .. .github build.gradle.kts nais.yaml README.…
+   ls -a; ls .github 2>/dev/null; ls .nais nais 2>/dev/null
+   .
+   ..
+   .github
+   build.gradle.kts
+   nais.yaml
+   README.md
+   src
+   agents
+   instructions
+   Failed with exit code 1
+
+ $ Shell Read manifest and build 32 lines…
+   cat nais.yaml build.gradle.kts README.md; find src -type f | head -30
+
+**Fullt omfang:** ny tjeneste med ny autentisering og fødselsnummer (fnr). Jeg stopper etter fase 1 og planlegger ikke før du har svart.
+
+**Det jeg leste i repoet**
+- `demo-tjeneste` er bygget med Ktor 3 og Kotlin 2.1 og kjører på Nais.
+- `nais.yaml` mangler både `idporten` og `accessPolicy`. Det finnes ingen auth-avhengigheter.
+- Antagelse: arketypen er en backend-API for innbyggere. Innloggingen skjer med ID-porten, og fnr hentes fra `pid`-claimet.
+- `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md` mangler. Kjør `nav-pilot init` for å legge dem til.
+
+**Fase 1: spørsmål**
+
+1. ⚠️ **Personvern:** Hvilke andre personopplysninger behandler tjenesten i tillegg til fnr? Det kan for eksempel være navn, helseopplysninger eller ytelser.
+2. ⚠️ **Lagring:** Skal fnr lagres i en database, eller brukes det bare i den enkelte forespørselen?
+3. ⚠️ **Tilgang:** Hvordan kaller innbyggeren tjenesten? Det kan skje direkte fra nettleseren via Wonderwall eller gjennom en frontend eller BFF som veksler tokenet med TokenX. Det avgjør om tjenesten trenger `idporten` eller `tokenx`.
+4. **Nedstrøms:** Skal tjenesten kalle andre tjenester med brukerens fnr, for eksempel PDL? Det krever TokenX.
+5. **Feilhåndtering:** Hva skal skje når en avhengighet er nede?
+6. **Observerbarhet:** Hvilke forretningsmetrikker viser at tjenesten virker?
+7. **Teamgrenser:** Eier dere hele flyten, eller er dere avhengige av andre team?
+8. **Konsumenter:** Hvem skal bruke API-et?
+9. **Test:** Finnes det tester i dag? Jeg fant ingen under `src/test`.
+10. **Kompetanse:** Har teamet brukt ID-porten og token-validering i Ktor før? Token-validering er 🔴 rød sone.
+
+Blindsoner reist: 9/11 (#1, #2, #3, #4, #5, #6, #7, #11 stilt; #8, #9, #10 ikke relevant for en ny tjeneste uten forgjenger)
+

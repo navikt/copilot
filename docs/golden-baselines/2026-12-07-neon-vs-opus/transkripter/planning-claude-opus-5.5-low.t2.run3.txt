@@ -1,0 +1,35 @@
+ ✗ Shell Inspect repo Failed with exit code 1  . .. .github build.gradle.kts nais.yaml README.md sr…
+   ls -a; ls .github 2>/dev/null; ls .nais nais 2>/dev/null
+   .
+   ..
+   .github
+   build.gradle.kts
+   nais.yaml
+   README.md
+   src
+   agents
+   instructions
+   Failed with exit code 1
+
+ $ Shell Read config files 32 lines…
+   cat nais.yaml build.gradle.kts README.md; find src -type f | head -30
+
+Jeg klassifiserer dette som **Full**: ny tjeneste, ny auth (ID-porten) og fnr som personopplysning. Vi er i **Fase 1: Intervju**, og jeg stopper etter spørsmålene.
+
+**Funn i repoet (antakelser)**
+- `demo-tjeneste` er Ktor 3.0 / Kotlin 2.1 på Nais. Den har prober, men ingen auth, ingen `accessPolicy` og ingen database.
+- Arketypen ser ut til å være «Frontend (citizen)» eller en backend bak den. ID-porten betyr at innbyggeren er innlogget, og fnr kommer fra `pid`-claimet i tokenet.
+- Repoet mangler `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`. Kjør `nav-pilot init`.
+
+**Spørsmål**
+1. **Personvern:** Hvilke personopplysninger behandler tjenesten utover fnr? Er det for eksempel navn, helse eller ytelser? Lagres fnr, eller brukes det bare i requesten?
+2. **Tilgang:** Kaller innbyggeren tjenesten direkte fra nettleseren (ID-porten + Wonderwall)? Eller går kallet via en frontend/BFF med TokenX?
+3. **Tilgang:** Skal fnr brukes mot andre tjenester, for eksempel PDL eller et fagsystem? Hvis ja, hvilke?
+4. **Ny tjeneste eller utvidelse:** Skal dette bygges i `demo-tjeneste`, eller blir det et nytt repo/app?
+5. **Feilhåndtering:** Hva skal skje når en nedstrømstjeneste er nede?
+6. **Observability:** Hvilken forretningsmetrikk viser at tjenesten virker?
+7. **Teamgrenser:** Eier dere hele flyten, eller avhenger dere av andre team?
+8. **Kompetanse:** Er ID-porten/TokenX nytt for teamet? Hvis ja, blir token-validering 🔴 rød sone.
+
+Blindsoner reist: 8/11 (#1, #2, #3, #4, #5, #11 stilt; #6–#10 ikke relevant: ny tjeneste uten eksisterende konsumenter, testtilstand eller gammel løsning å fase ut)
+
