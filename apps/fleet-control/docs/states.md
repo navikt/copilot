@@ -131,7 +131,9 @@ column with `draft/approved/expired/revoked` was dropped
 | + Pending expired | derived, 30 days (`api/apis_agents.go:509`) | `PendingApproval` stays `True` (`:735`). |
 | Needs resubmit | pending submitted by a non-User | Seeded draft; nobody can grant it (`api/apis_agents.go:665`). |
 
-Shape constraints: generations need a client id or identity subject, and
+Shape constraints: a verified generation needs a client id or identity subject
+(an unverified one may have neither,
+`store/migrations/20261207T1500_unresolved_identity.sql`), and
 issuer and subject come in pairs
 (`store/migrations/012_identity_issuer_subject.sql:13-17`).
 
@@ -144,7 +146,7 @@ Conditions (`api/apis_agents.go:690-740`): `Published`, `PendingApproval`
 
 | # | From | Event | To | Actor | Preconditions | Audit | HTTP |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| P1 | none | `POST agentprofiles` | Draft | profile's owner team | member of ns (`api/agents_http.go`); spec valid (`api/agents_validate.go`); every granted server published behind the gateway with the tools, else 422; identity verified when a verifier is set, else 422; name free, else 409 `AlreadyExists`; not blocked or previously revoked content, else 422 `ContentBlocked` (`api/agents_lifecycle.go`); client id not live elsewhere, else 409 `ClientIDInUse`; issuer configured, else 503 `IssuerNotConfigured` | `agent_profile_submitted` | 201 |
+| P1 | none | `POST agentprofiles` | Draft | profile's owner team | member of ns (`api/agents_http.go`); spec valid (`api/agents_validate.go`); every granted server published behind the gateway with the tools, else 422; client id looked up in `AZURE_APP_PRE_AUTHORIZED_APPS` (no entry: unverified; lookup error: 503 `IdentityLookupFailed`); name free, else 409 `AlreadyExists`; not blocked or previously revoked content, else 422 `ContentBlocked` (`api/agents_lifecycle.go`); client id not live elsewhere, else 409 `ClientIDInUse`; issuer configured, else 503 `IssuerNotConfigured` | `agent_profile_submitted` | 201 |
 | P2 | any | `PUT`, same spec as live pending or published, not revoked | unchanged | owner team | (`api/agents_lifecycle.go`) | `metadata_updated` | 200 |
 | P3 | any (Draft, Published, Revoked, Expired) | `PUT`, new generation | same + pending (replaces older pending; its grants lapse) | owner team | as P1 plus resourceVersion | `grant_lapsed` per unrevoked grant in the replaced generation, once; `agent_profile_submitted` | 200 |
 | P4 | pending | `POST …/approval` with `serverRef`, not the last grant | Partially granted | owner team of the granted MCP server | grantTeamGuard: profile team gets 403 `NotServerOwnerTeam`, others 404 (`api/agents_http.go`); grantVisible 404 before any state is revealed (`api/agents_lifecycle.go`); pending generation, else 409 `GenerationNotPending`; submitter is a User with oid, else 403 `SubmitterNotPerson`, before any hash or state conflict; grant in generation, else 409 `GrantNotInGeneration`; created after the latest revocation, else 409 `ProfileRevoked`; not expired (P6); grant hash and `spec_hash` valid, else 409 `ContentHashMismatch`; granter is not the submitter, else 403 `SelfApproval`; not blocked or previously revoked content, else 422 `ContentBlocked`; server still published with the tools; not granted twice, else 409 `AlreadyGranted` | `agent_profile_access_granted` | 200 |
