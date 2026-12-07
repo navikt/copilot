@@ -224,7 +224,7 @@ func TestPatchBaseMustBeFetchedCommit(t *testing.T) {
 	run(t, work, "commit", "-qam", "two")
 	second, err := exec.Command("git", "-C", work, "rev-parse", "HEAD").Output()
 	must(t, err)
-	d := []byte("diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+c\n") // applies to "one" only
+	d := []byte("diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-b\n+c\n") // applies to the fetched commit
 	p := Patch{Base: strings.TrimSpace(string(first)), Diff: d}
 	if err := p.Validate(context.Background(), filepath.Join(work, ".git"), strings.TrimSpace(string(second)), nil); !errors.Is(err, ErrPatch) {
 		t.Fatalf("err = %v, want ErrPatch for a base other than the fetched commit", err)
