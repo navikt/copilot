@@ -2,7 +2,7 @@
 
 Refs #3501. GitHub Copilot fjerner Gemini 4 Argon 14. desember 2026, og `nav-pilot` flytter Argon-brukere til `gemini-4-carbon`. Denne målingen dokumenterer atferd, kostnad og veggtid for Gemini 4 Carbon før overgangen.
 
-Status: **fullført 6. desember 2026** (forhåndsregistrert på revisjon `5aa7a5110`, alle 8 armer og 170 enkeltkjøringer fullført). Målt forbruk: 2 979,98 credits (29,80 USD) for modellkjøringene og 29,90 credits (0,30 USD) for dommerkontrollene, totalt 3 009,88 credits (30,10 USD).
+Status: **fullført 6. desember 2026** (forhåndsregistrert på revisjon `5aa7a5110`, alle 8 armer kjørt: 170 forsøk, 160 fullført, 10 tidsavbrudd). Målt forbruk: 2 979,98 credits (29,80 USD) for modellkjøringene og 29,90 credits (0,30 USD) for dommerarbeidet, totalt 3 009,88 credits (30,10 USD). Dommerarbeidet kostet 19,13 credits for kontroller og 10,774 for dommerverdikter.
 
 ## Forhåndsregistrering
 
@@ -29,11 +29,11 @@ Status: **fullført 6. desember 2026** (forhåndsregistrert på revisjon `5aa7a5
 
 Alle åtte armer er kjørt med `n = 5` (170 enkeltkjøringer totalt). `coding` (`low`) og `tools` (`low`) kjørte på `GitHub Copilot CLI 1.0.121-2`; de seks øvrige armene kjørte på `GitHub Copilot CLI 1.0.122-1`.
 
-Hovedfunnet er skillet mellom `low` og `medium`. På `low` fullførte alle 85 enkeltkjøringer uten tidsavbrudd, og `coding` besto 15/15 oppgaver (30/30 sjekker). På `medium` økte resonneringstokenene fra 0,0k–0,1k til 0,4k–8,1k per kjøring, veggtiden ble to til fem ganger lengre, kostnaden doblet eller tredoblet seg, og 10 av 85 enkeltkjøringer traff tidsgrensen på 300 s (minst ett tidsavbrudd i hver eneste suite).
+På `low` fullførte alle 85 enkeltkjøringer uten tidsavbrudd, og `coding` besto 15/15 oppgaveforsøk (30/30 sjekker). På `medium` økte resonneringstokenene fra 0,0k–0,1k til 0,4k–8,1k per kjøring. Sammenlignet med `low` var median veggtid 1,44–5,60 ganger så høy og målt forbruk per forsøk 1,42–2,75 ganger så høyt. Forholdstallene var lavest for `tools` og høyest for `planning`. På `medium` traff 10 av 85 forsøk tidsgrensen på 300 s, med minst ett tidsavbrudd i hver suite.
 
 ### Oversikt per suite og effort
 
-Credits og tokener er gjennomsnitt per enkeltkjøring (`n` kjøringer i armen). Veggtid er median over alle kjøringer i armen; for `medium` står median for fullførte kjøringer i parentes der tidsavbrudd forekom.
+Hver arm har `n = 5` repetisjoner per oppgave: 15 forsøk i `coding`, 20 i `planning`, 20 i `review` og 30 i `tools`. Tabellen viser målte credits totalt og per forsøk, og gjennomsnittlig antall tokener per forsøk. Veggtid er median for alle forsøk i armen. For `medium` står medianen for fullførte forsøk i parentes.
 
 | Suite | Effort | Fullført (tidsavbrudd) | Sjekker bestått | Tokener inn (hurtigbuffer) / ut (herav resonnering) | Credits totalt (per kjøring) | Veggtid median |
 | --- | --- | --- | --- | --- | --- | --- |

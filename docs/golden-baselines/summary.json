@@ -5737,11 +5737,8 @@
           "passed": 2
         }
       ],
-      "credits": {
-        "median": 12.193,
-        "mean": 13.814
-      },
-      "usage_complete": true,
+      "credits": null,
+      "usage_complete": false,
       "wall_seconds": {
         "median": 353.5
       },
