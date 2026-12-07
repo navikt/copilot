@@ -18,7 +18,7 @@ import {
   type WizardState,
 } from "@/lib/fleet-wizard";
 import { isName, isSameOrigin } from "@/lib/fleet-names";
-import { fail, failure } from "@/lib/fleet-errors";
+import { fail, failure, teamApprovalFailure } from "@/lib/fleet-errors";
 
 /**
  * Writes for /fleet: register, edit, approve, roll back and unpublish an MCP server, and «gi tilgang» to an agent profile. A route
@@ -278,6 +278,18 @@ export async function POST(request: Request) {
           );
         } catch (err) {
           return failure(err, sns, sname, generation, "agentprofilen");
+        }
+        return NextResponse.json({ href: `/fleet/agenter/${ns}/${name}` });
+      }
+      case "teamApprove": {
+        // The generation and hash the approver saw, never refetched: a stale view must get 409.
+        const generation = Number(b.generation);
+        const hash = str(b, "contentHash");
+        if (!Number.isInteger(generation) || !hash) return fail(BAD_FORM, 400);
+        try {
+          await fleetApi.approveProfile(ns, name, generation, hash);
+        } catch (err) {
+          return teamApprovalFailure(err, ns, name, generation);
         }
         return NextResponse.json({ href: `/fleet/agenter/${ns}/${name}` });
       }

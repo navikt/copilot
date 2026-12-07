@@ -93,7 +93,8 @@ export type AgentProfile = {
     // The pending draft has no person as submitter, so nobody can approve it.
     needsResubmit?: boolean;
     // spec here is for the owner team only; status.grants describe this generation.
-    pending?: { generation: number; spec?: AgentProfileSpec };
+    // contentHash is the whole generation's hash that team approval sends back (#3583).
+    pending?: { generation: number; spec?: AgentProfileSpec; contentHash?: string; submittedBy?: Actor };
     grants?: {
       serverRef: ServerRef;
       granted: boolean;
@@ -422,6 +423,9 @@ export const fleetApi = {
       serverRef: { ...serverRef, namespace: seg(serverRef.namespace), name: seg(serverRef.name) },
       contentHash,
     }),
+  /** Team approval (#3583): no serverRef, the generation and hash the approver saw. */
+  approveProfile: (namespace: string, name: string, generation: number, contentHash: string) =>
+    fleetGet<AgentProfile>(`${ns(namespace)}/agentprofiles/${seg(name)}/approval`, "POST", { generation, contentHash }),
   /** The operator group only (groups claim in the token, no Console lookup). */
   killSwitches: () => fleetGet<unknown>(`${API}/killswitches`).then(killSwitchList),
   /** engage never takes a resourceVersion: a stop must not fail on a stale page. */

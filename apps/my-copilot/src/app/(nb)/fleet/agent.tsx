@@ -21,8 +21,19 @@ import {
   VStack,
 } from "@navikt/ds-react";
 import { actorName, refKey } from "@/lib/fleet-names";
-import type { AgentProfile, AuditEvent, ServerRef } from "@/lib/fleet-control";
-import { CardList, Detaljer, FleetTable, Historikk, StatusTag, type TeamData, linkClass } from "./fleet-ui";
+import type { AgentProfile, AgentProfileSpec, AuditEvent, ServerRef } from "@/lib/fleet-control";
+import {
+  ActionError,
+  CardList,
+  ConfirmForm,
+  Detaljer,
+  FleetTable,
+  Historikk,
+  StatusTag,
+  type TeamData,
+  linkClass,
+  useFleetPost,
+} from "./fleet-ui";
 import { agentNextStep, agentStatus, date, n } from "./fleet-status";
 
 /** App, profile and MCP server, with the owner team's approval on the last step. Stacks vertically on narrow screens. */
@@ -198,7 +209,81 @@ function GrantTag({ given }: { given: string }) {
   );
 }
 
-export function AgentDetailView({ profile: p, events }: { profile: AgentProfile; events: AuditEvent[] | null }) {
+/** The pending spec in a few lines, so the approver sees what they approve. */
+function SpecSummary({ spec, namespace }: { spec: AgentProfileSpec; namespace: string }) {
+  const rows: [string, string][] = [
+    ["App", `${spec.identity.cluster}/${namespace}/${spec.identity.app}`],
+    [
+      "MCP-servere",
+      (spec.grants ?? []).map((g) => `${refKey(g.serverRef)}: ${g.allowedTools.join(", ")}`).join("; ") || "Ingen",
+    ],
+    ["Kvote", `${n(spec.quota.requestsPerMinute)} kall i minuttet, ${n(spec.quota.dailyCalls)} kall i døgnet`],
+    ...(spec.dpia ? [["DPIA", spec.dpia.reference] as [string, string]] : []),
+  ];
+  return (
+    <FleetTable aria-label="Dette godkjenner du">
+      <Table.Body>
+        {rows.map(([k, v]) => (
+          <Table.Row key={k}>
+            <Table.HeaderCell scope="row" className="whitespace-nowrap">
+              {k}
+            </Table.HeaderCell>
+            <Table.DataCell className="[overflow-wrap:anywhere]">{v}</Table.DataCell>
+          </Table.Row>
+        ))}
+      </Table.Body>
+    </FleetTable>
+  );
+}
+
+/** Another member of the profile's team approves the pending generation (#3583). The submitter never sees the button. */
+function TeamApproval({ profile: p, me }: { profile: AgentProfile; me?: string }) {
+  const approve = useFleetPost("teamApprove");
+  const pending = p.status.pending;
+  const waiting = p.status.conditions?.some((c) => c.reason === "AwaitingTeamApproval");
+  if (!waiting || !pending?.spec || !pending.contentHash) return null;
+  const own = !!me && pending.submittedBy?.name === me;
+  return (
+    <VStack gap="space-8">
+      <Heading level="2" size="medium">
+        Godkjenning fra teamet
+      </Heading>
+      <BodyLong>Alle eierteamene har gitt tilgang. Se over versjon {pending.generation} før du godkjenner.</BodyLong>
+      <SpecSummary spec={pending.spec} namespace={p.metadata.namespace} />
+      {own ? (
+        <Alert variant="info" size="small">
+          Du sendte inn denne versjonen. En annen på {p.metadata.namespace} må godkjenne den.
+        </Alert>
+      ) : (
+        <ConfirmForm
+          onSubmit={approve.onSubmit}
+          heading={`Godkjenne ${p.metadata.name}?`}
+          question={`Versjon ${pending.generation} tas i bruk med en gang. Agenten får tilgangene og kvoten som står over.`}
+          confirm="Godkjenn"
+          variant="secondary"
+          busy={approve.busy}
+        >
+          <input type="hidden" name="namespace" value={p.metadata.namespace} />
+          <input type="hidden" name="name" value={p.metadata.name} />
+          <input type="hidden" name="generation" value={pending.generation} />
+          <input type="hidden" name="contentHash" value={pending.contentHash} />
+          <ActionError error={approve.error} />
+        </ConfirmForm>
+      )}
+    </VStack>
+  );
+}
+
+export function AgentDetailView({
+  profile: p,
+  events,
+  me,
+}: {
+  profile: AgentProfile;
+  events: AuditEvent[] | null;
+  /** The signed-in NAVident, to hide team approval from the submitter. */
+  me?: string;
+}) {
   const grants = p.status.grants ?? [];
   // Show what waits for approval, since status.grants describe that generation.
   const spec = p.status.pending?.spec ?? p.spec;
@@ -210,6 +295,14 @@ export function AgentDetailView({ profile: p, events }: { profile: AgentProfile;
           til hver MCP-server gir tilgang.
         </BodyLong>
         <BodyLong>Neste steg: {agentNextStep(p)}</BodyLong>
+        {p.status.teamApprovedBy && (
+          <BodyShort>
+            Godkjent av teamet:{" "}
+            {[actorName(p.status.teamApprovedBy), p.status.teamApprovedAt && date(p.status.teamApprovedAt)]
+              .filter(Boolean)
+              .join(", ")}
+          </BodyShort>
+        )}
       </VStack>
       {p.status.needsResubmit && (
         <Alert variant="warning" size="small">
@@ -217,6 +310,7 @@ export function AgentDetailView({ profile: p, events }: { profile: AgentProfile;
           nytt.
         </Alert>
       )}
+      <TeamApproval profile={p} me={me} />
       <VStack gap="space-8">
         <Heading level="2" size="medium">
           Tilganger per MCP-server

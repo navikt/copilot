@@ -25,7 +25,7 @@ export default async function AgentPage({ params }: Props) {
         throw err;
       }
     );
-    return { profile, events, teams: me.teams };
+    return { profile, events, teams: me.teams, me: me.name };
   });
 
   return (
@@ -42,7 +42,7 @@ export default async function AgentPage({ params }: Props) {
       {"problem" in result ? (
         <FleetProblemAlert problem={result.problem} />
       ) : (
-        <AgentDetailView profile={result.data.profile} events={result.data.events} />
+        <AgentDetailView profile={result.data.profile} events={result.data.events} me={result.data.me} />
       )}
     </FleetFrame>
   );
