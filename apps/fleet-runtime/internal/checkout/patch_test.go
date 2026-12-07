@@ -84,6 +84,8 @@ func TestPatchValidateBaseAndRenames(t *testing.T) {
 		"index junk":       strings.Replace(mod("x"), "index 1111111..2222222 100644", "index foo", 1),
 		"index tab mode":   strings.Replace(mod("x"), "index 1111111..2222222 100644", "index 1111111..2222222\t120000", 1),
 		"dot path":         mod("."),
+		"too deep":         mod(strings.Repeat("d/", 65) + "x"),
+		"too long":         mod(strings.Repeat("a", 4097)),
 	}
 	for name, d := range bad {
 		if err := (Patch{Diff: []byte(d)}).Validate(base); !errors.Is(err, ErrPatch) {

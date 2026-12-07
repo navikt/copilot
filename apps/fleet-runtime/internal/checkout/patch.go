@@ -170,6 +170,9 @@ func rng(s string, start, count *int) bool {
 // base tree, so both are refused: the sandbox sends delete plus add instead.
 func okMode(m string) bool { return m == "100644" || m == "100755" }
 
+// maxPath is git's PATH_MAX; longer paths cannot be applied anyway.
+const maxPath, maxDepth = 4096, 64
+
 var indexRe = regexp.MustCompile(`^index [0-9a-f]{7,64}\.\.[0-9a-f]{7,64}( [0-7]{6})?$`)
 
 // BaseTree maps the symlinks and gitlinks of the base commit to their mode.
@@ -177,8 +180,14 @@ type BaseTree map[string]string
 
 // check refuses f if it, or any directory above it, is a symlink or gitlink.
 func (t BaseTree) check(f string) error {
-	for p := f; p != "." && p != "/"; p = path.Dir(p) {
-		if _, ok := t[p]; ok {
+	if _, ok := t[f]; ok {
+		return reject("touches a symlink or submodule in the base tree")
+	}
+	for i := range len(f) { // checkPath caps length and depth, so at most maxDepth lookups
+		if f[i] != '/' {
+			continue
+		}
+		if _, ok := t[f[:i]]; ok {
 			return reject("touches a symlink or submodule in the base tree")
 		}
 	}
@@ -198,7 +207,7 @@ func splitGitHeader(s string) (string, string, bool) {
 }
 
 func checkPath(f string) error {
-	if f == "" || f == "." || strings.ContainsAny(f, "\\\"\t\r") || strings.HasPrefix(f, "/") ||
+	if f == "" || f == "." || len(f) > maxPath || strings.Count(f, "/") > maxDepth || strings.ContainsAny(f, "\\\"\t\r") || strings.HasPrefix(f, "/") ||
 		path.Clean(f) != f {
 		return reject("path not clean")
 	}

@@ -5,6 +5,7 @@
 package checkout
 
 import (
+	"bufio"
 	"context"
 	_ "embed"
 	"encoding/base64"
@@ -227,7 +228,7 @@ func Fetch(ctx context.Context, opts Options, ts TokenSource) (_ *Result, err er
 	if _, err := git("update-ref", "refs/heads/"+opts.Ref, strings.TrimSpace(string(out))); err != nil {
 		return nil, fmt.Errorf("update-ref: %w", err)
 	}
-	baseTree, err := specialEntries(git, commit)
+	baseTree, err := specialEntries(ctx, safeEnv, repo, empty, commit)
 	if err != nil {
 		return nil, err
 	}
@@ -238,18 +239,44 @@ func Fetch(ctx context.Context, opts Options, ts TokenSource) (_ *Result, err er
 	return &Result{Bundle: bundle, Commit: commit, Base: baseTree, RevokeErr: revokeErr}, nil
 }
 
-// specialEntries lists the symlinks and gitlinks in commit's tree.
-func specialEntries(git func(...string) ([]byte, error), commit string) (BaseTree, error) {
-	out, err := git("ls-tree", "-r", "-z", "--full-tree", commit)
+// Limits on the recursive tree listing: reused subtrees can expand to far
+// more paths than the object count suggests.
+var maxTreeEntries, maxTreeBytes = 1_000_000, 256 << 20 // vars so tests can lower them
+
+// specialEntries streams the recursive tree of commit and keeps only the
+// symlinks and gitlinks.
+func specialEntries(ctx context.Context, env []string, repo, dir, commit string) (BaseTree, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel() // kills ls-tree's process group if we stop early
+	c := command(ctx, "git", "--git-dir="+repo, "ls-tree", "-r", "-z", "--full-tree", commit)
+	c.Env, c.Dir = env, dir
+	out, err := c.StdoutPipe()
 	if err != nil {
+		return nil, err
+	}
+	if err := c.Start(); err != nil {
 		return nil, fmt.Errorf("ls-tree: %w", err)
 	}
-	t := BaseTree{}
-	for _, e := range strings.Split(string(out), "\x00") {
-		meta, name, ok := strings.Cut(e, "\t")
+	t, n, size := BaseTree{}, 0, 0
+	r := bufio.NewReaderSize(out, 64<<10)
+	for {
+		e, rerr := r.ReadString(0)
+		n, size = n+1, size+len(e)
+		if n > maxTreeEntries || size > maxTreeBytes {
+			cancel()
+			_ = c.Wait()
+			return nil, ErrTooLarge
+		}
+		meta, name, ok := strings.Cut(strings.TrimSuffix(e, "\x00"), "\t")
 		if mode, _, _ := strings.Cut(meta, " "); ok && (mode == "120000" || mode == "160000") {
 			t[name] = mode
 		}
+		if rerr != nil {
+			break
+		}
+	}
+	if err := c.Wait(); err != nil {
+		return nil, fmt.Errorf("ls-tree: %w", err)
 	}
 	return t, nil
 }
@@ -297,27 +324,22 @@ func scan(ctx context.Context, bin string, env []string, repo, empty, dir string
 		return err
 	}
 	defer func() { _ = os.Remove(report) }() // redacted, but holds file names and rule hits
-	// We run git log ourselves and feed gitleaks on stdin: gitleaks git exits
-	// 0 with an empty report when its own git log fails or is killed.
+	// gitleaks git exits 0 with an empty report when its own git log fails or
+	// is killed, so the same log runs here first and must succeed. The clone
+	// is ours and nothing writes to it between the two runs.
 	// -m and --text: secrets added in merges or in files git calls binary.
-	log := command(ctx, "git", "--git-dir="+repo, "log", "-p", "-U0", "--all", "--full-history", "-m", "--text",
-		"--no-color", "--no-ext-diff", "--no-textconv", "--no-renames")
-	log.Env, log.Dir = env, empty
-	pipe, err := log.StdoutPipe()
-	if err != nil {
-		return err
+	logOpts := []string{"--all", "--full-history", "-m", "--text"}
+	pre := command(ctx, "git", append([]string{"--git-dir=" + repo, "log", "-p", "-U0", "--no-color",
+		"--no-ext-diff", "--no-textconv", "--format=%H"}, logOpts...)...)
+	pre.Env, pre.Dir, pre.Stdout = env, empty, io.Discard
+	if err := pre.Run(); err != nil {
+		return fmt.Errorf("git log: %w", err) // fail closed: history not readable
 	}
-	if err := log.Start(); err != nil {
-		return fmt.Errorf("git log: %w", err)
-	}
-	err = runCapped(ctx, append(env[:len(env):len(env)], "GITLEAKS_CONFIG="+cfg), dir, dirSize(dir)+16<<20, pipe,
-		bin, "stdin", "--no-banner", "--redact", "--log-level", "error",
+	err := runCapped(ctx, append(env[:len(env):len(env)], "GITLEAKS_CONFIG="+cfg), dir, dirSize(dir)+16<<20, nil,
+		bin, "git", "--no-banner", "--redact", "--log-level", "error",
 		"--config", cfg, "--gitleaks-ignore-path", empty, "--ignore-gitleaks-allow",
-		"--exit-code", "0", "--report-format", "json", "--report-path", report)
-	_, _ = io.Copy(io.Discard, pipe) // let git finish if gitleaks stopped reading
-	if lerr := log.Wait(); lerr != nil {
-		return fmt.Errorf("git log: %w", lerr) // fail closed: history not fully scanned
-	}
+		"--log-opts", strings.Join(logOpts, " "),
+		"--exit-code", "0", "--report-format", "json", "--report-path", report, repo)
 	if err != nil {
 		return fmt.Errorf("gitleaks: %w", err) // fail closed: no scan, no bundle
 	}

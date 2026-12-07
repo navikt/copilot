@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -527,5 +528,20 @@ func TestFetchSecretOnAllowlistedLine(t *testing.T) {
 	var sf *SecretFoundError
 	if _, err := Fetch(context.Background(), opts(t, base), &fakeTokens{}); !errors.As(err, &sf) {
 		t.Fatalf("err = %v, want secret_found", err)
+	}
+}
+
+func TestFetchTreeListingCapped(t *testing.T) {
+	needTools(t)
+	base := makeRepo(t, func(work string) {
+		for i := range 20 {
+			must(t, os.WriteFile(filepath.Join(work, "f"+strconv.Itoa(i)), []byte{byte(i)}, 0o644))
+		}
+	})
+	old := maxTreeEntries
+	maxTreeEntries = 10
+	t.Cleanup(func() { maxTreeEntries = old })
+	if _, err := Fetch(context.Background(), opts(t, base), &fakeTokens{}); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("err = %v, want ErrTooLarge", err)
 	}
 }
