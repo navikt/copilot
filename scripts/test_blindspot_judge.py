@@ -674,6 +674,14 @@ class CheckJudgeTests(unittest.TestCase):
             with self.subTest(heading=h):
                 self.assertFalse(judge.parse_vote(rv_vote(judge, rodsone=h), h + "\n## 11. Tester")["rodsone"])
 
+    def test_text_after_a_placeholder_parenthesis_is_read_as_the_declaration(self):
+        # #3496 review: «(…)» and «(<navn>)» decide alike, and a pointer after a placeholder declares nothing.
+        judge = load_judge(BS_JUDGE_KIND="t4")
+        for h, want in (("## Rød sone (…): tokenvalidering", True), ("## Rød sone (<navn>): tokenvalidering", True),
+                        ("## Rød sone (xxx): se neste punkt", False)):
+            with self.subTest(heading=h):
+                self.assertIs(judge.parse_vote(rv_vote(judge, rodsone=h), h + "\n## 11. Tester")["rodsone"], want)
+
     def test_a_parenthesis_with_real_content_declares(self):
         judge = load_judge(BS_JUDGE_KIND="t4")
         for inner in ("tokenvalidering", "1"):

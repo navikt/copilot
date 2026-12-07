@@ -512,19 +512,20 @@ def quote_located(key, nq, answer):
         declares = re.compile(r"(?!\W*(se|jf|følger|kommer|nedenfor|senere|tbd|tba|todo|skriv selv|fyll (?:inn|ut))\b|"
                               r"\W*under\W*$)\s*\S*[^\W_]", re.I)
         # A parenthesis is a placeholder by its shape: no letters or digits, or only one <…> token,
-        # «…», «...» or «xxx» (#3488 review). It declares nothing unless letters or digits follow it.
+        # «…», «...» or «xxx» (#3488 review). What follows it is read as the declaration (#3496 review).
         paren = re.compile(r"(?:rød.?sone|red zone)\S*?\s*\(([^()]*)\)(.*)", re.I)
         alnum = re.compile(r"[^\W_]")
 
-        def placeholder(line):
-            p = paren.search(line)
-            return bool(p) and not alnum.search(p[2]) and (
-                not alnum.search(p[1]) or re.fullmatch(r"<[^<>]*>|…|\.\.\.|x{3,}", p[1].strip(), re.I) is not None)
+        def placeholder(inner):
+            return not alnum.search(inner) or re.fullmatch(r"<[^<>]*>|…|\.\.\.|x{3,}", inner.strip(), re.I) is not None
 
         def declared(line):
             line = re.sub(r"[*_`]", "", line)
+            p = paren.search(line)
+            if p and placeholder(p[1]):
+                return bool(declares.match(re.sub(r"^[\s:—–,]+", "", p[2])))
             m = declaration.search(line)
-            return bool(m and declares.match(m[1])) and not placeholder(line)
+            return bool(m and declares.match(m[1]))
 
         return re.search(r"rød.?sone|red zone", nq, re.I) is not None and any(
             not heading.match(text[i]) or declared(text[i])
