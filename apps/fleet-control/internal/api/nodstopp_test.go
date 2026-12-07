@@ -225,3 +225,18 @@ func TestDetectorKeepsContinuingSeries(t *testing.T) {
 		t.Fatal("continuing series was deleted and recreated")
 	}
 }
+
+func TestDetectorReadErrorsStartAtZero(t *testing.T) {
+	nodstoppReadErrors.Reset()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	(&detector{}).loop(ctx, time.Hour)
+	if n := testutil.CollectAndCount(nodstoppReadErrors); n != 3 {
+		t.Fatalf("%d read-error series before any failure, want 3", n)
+	}
+	for _, c := range []string{"timeout", "permission", "other"} {
+		if v := readErrs(c); v != 0 {
+			t.Errorf("%s = %v, want 0", c, v)
+		}
+	}
+}
