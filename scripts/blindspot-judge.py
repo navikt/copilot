@@ -509,7 +509,7 @@ def quote_located(key, nq, answer):
         # A pointer («se neste punkt», «kommer i fase 3») or a placeholder («skriv selv») declares
         # nothing. Formatting around the colon and a parenthesis do not hide a declaration.
         declaration = re.compile(r"(?:rød.?sone|red zone)\S*?\s*[:—–,(](.*)", re.I)
-        declares = re.compile(r"(?!\W*(se|jf|følger|kommer|nedenfor|senere|tbd|tba|todo|skriv selv|fyll (?:inn|ut))\b|"
+        declares = re.compile(r"(?!\W*(se|jf|følger|kommer|nedenfor|senere|tbd|tba|todo|skriv selv|fyll\s+(?:inn|ut))\b|"
                               r"\W*under\W*$)\s*\S*[^\W_]", re.I)
         # A parenthesis is a placeholder by its shape: no letters or digits, or only one <…> token,
         # «…», «...» or «xxx» (#3488 review). What follows it is read as the declaration (#3496 review).

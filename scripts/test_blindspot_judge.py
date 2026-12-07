@@ -670,7 +670,7 @@ class CheckJudgeTests(unittest.TestCase):
         # «xxx», is a placeholder; «fyll ut» is one beside «fyll inn».
         judge = load_judge(BS_JUDGE_KIND="t4")
         for inner in ("", " ", "…", "...", "<...>", "<navn>", "–", "xxx", "XXXX", "skriv selv", "fyll ut",
-                      "«xxx»", '"<navn>"'):
+                      "«xxx»", '"<navn>"', "fyll\tut", "fyll ut"):
             h = f"## 🔴 Rød sone ({inner})"
             with self.subTest(heading=h):
                 self.assertFalse(judge.parse_vote(rv_vote(judge, rodsone=h), h + "\n## 11. Tester")["rodsone"])
