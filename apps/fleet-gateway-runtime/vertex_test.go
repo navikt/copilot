@@ -472,7 +472,10 @@ func TestMuxCapsVertexCalls(t *testing.T) {
 	entered.Add(maxVertexInFlight)
 	for range maxVertexInFlight {
 		done.Add(1)
-		go func() { defer done.Done(); mux.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, path, nil)) }()
+		go func() {
+			defer done.Done()
+			mux.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, path, nil))
+		}()
 	}
 	entered.Wait()
 	rec := httptest.NewRecorder()
