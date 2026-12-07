@@ -280,3 +280,35 @@ func TestRealPostgresRepositoryBindingConcurrent(t *testing.T) {
 		t.Fatalf("approve/revoke audit rows: %d, want %d", n, want)
 	}
 }
+
+func TestRealPostgresRepositoryBindingPutDeleteGuarded(t *testing.T) {
+	e := newBindingEnv(t)
+	path := nsBase + "team-a/repositorybindings/app"
+	for _, m := range []string{"PUT", "DELETE"} {
+		e.wantReason(http.StatusNotFound, ReasonNotFound, m, path, person("B444444"), "{}")
+		e.wantReason(http.StatusMethodNotAllowed, ReasonMethodNotAllowed, m, path, person("A111111"), "{}")
+	}
+}
+
+// #3597 sets declaration_verified_at; the index already allows one verified
+// binding per repository across namespaces.
+func TestRealPostgresRepositoryBindingOneVerified(t *testing.T) {
+	e := newBindingEnv(t)
+	ctx := context.Background()
+	e.want(http.StatusCreated, "POST", nsBase+"team-a/repositorybindings", person("A111111"), bindingJSON("team-a", "app", 101, testOrgID))
+	e.want(http.StatusCreated, "POST", nsBase+"team-b/repositorybindings", person("B444444"), bindingJSON("team-b", "app", 101, testOrgID))
+	verify := func(ns string) error {
+		_, err := e.db.pool.Exec(ctx, `UPDATE repository_bindings SET declaration_verified_at = now() WHERE namespace = $1 AND name = 'app'`, ns)
+		return err
+	}
+	if err := verify("team-a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := verify("team-b"); err == nil || !strings.Contains(err.Error(), "repository_bindings_one_verified") {
+		t.Fatalf("second verified binding for the same repository: %v", err)
+	}
+	e.want(http.StatusOK, "POST", nsBase+"team-a/repositorybindings/app/revocation", person("A111111"), `{"reason":"moved"}`)
+	if err := verify("team-b"); err != nil {
+		t.Fatalf("verify after the first is revoked: %v", err)
+	}
+}

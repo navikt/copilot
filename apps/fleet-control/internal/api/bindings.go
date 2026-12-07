@@ -88,6 +88,14 @@ func (s *server) createBinding(w http.ResponseWriter, r *http.Request, c caller,
 	return writeBinding(r.Context(), w, db, ns, in.Metadata.Name, http.StatusCreated)
 }
 
+// bindingNotAllowed answers PUT and DELETE, after the same guard as reads.
+func bindingNotAllowed(_ http.ResponseWriter, r *http.Request, c caller, _ *DB) error {
+	if err := bindingGuard(c, r.PathValue("namespace")); err != nil {
+		return err
+	}
+	return stErr(http.StatusMethodNotAllowed, ReasonMethodNotAllowed, "a binding is not changed or deleted; revoke it and propose a new one")
+}
+
 func listBindings(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
 	ns := r.PathValue("namespace")
 	if err := bindingGuard(c, ns); err != nil {
@@ -221,7 +229,7 @@ func (d *DB) proposeBinding(ctx context.Context, c caller, m ObjectMeta, sp Repo
 		_, err := tx.Exec(ctx, `INSERT INTO repository_bindings (namespace, name, repository_id, repository_owner_id, proposed_by, proposed_by_oid)
 			VALUES ($1, $2, $3, $4, $5, $6::uuid)`, m.Namespace, m.Name, sp.RepositoryID, sp.RepositoryOwnerID, c.Ident, c.Oid)
 		if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" {
-			if pgErr.ConstraintName == "repository_bindings_one_active_per_ns" || pgErr.ConstraintName == "repository_bindings_one_verified" {
+			if pgErr.ConstraintName == "repository_bindings_one_active_per_ns" {
 				return conflict("spec.repositoryID", ReasonRepositoryAlreadyBound, "repository %d already has a binding in this namespace that is not revoked", sp.RepositoryID)
 			}
 			return stErr(http.StatusConflict, ReasonAlreadyExists, "repositorybindings %q already exists", m.Name)

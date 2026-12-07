@@ -310,8 +310,8 @@ func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID str
 		{"GET " + ns + "repositorybindings", "repositorybindings", listBindings},
 		{"POST " + ns + "repositorybindings", "repositorybindings", s.createBinding},
 		{"GET " + ns + "repositorybindings/{name}", "repositorybindings", getBinding},
-		{"PUT " + ns + "repositorybindings/{name}", "repositorybindings", methodNotAllowed},
-		{"DELETE " + ns + "repositorybindings/{name}", "repositorybindings", methodNotAllowed},
+		{"PUT " + ns + "repositorybindings/{name}", "repositorybindings", bindingNotAllowed},
+		{"DELETE " + ns + "repositorybindings/{name}", "repositorybindings", bindingNotAllowed},
 		{"POST " + ns + "repositorybindings/{name}/approval", "repositorybindings", s.approveBinding},
 		{"POST " + ns + "repositorybindings/{name}/revocation", "repositorybindings", revokeBinding},
 	}
