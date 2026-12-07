@@ -275,8 +275,21 @@ func TestRealPostgresEnsureBreakGlassRevokesOthers(t *testing.T) {
 		t.Fatal(err)
 	}
 	var may bool
-	_ = e.db.pool.QueryRow(context.Background(), `SELECT has_function_privilege('fleet_exec_test', 'fleet_break_glass_engage(text, text, text)', 'EXECUTE')`).Scan(&may)
+	if err := e.db.pool.QueryRow(context.Background(), `SELECT has_function_privilege('fleet_exec_test', 'fleet_break_glass_engage(text, text, text)', 'EXECUTE')`).Scan(&may); err != nil {
+		t.Fatal(err)
+	}
 	if may {
 		t.Error("another role kept EXECUTE on the break-glass function")
+	}
+	// A role that can log in is refused, and still loses no revoke: others stay revoked.
+	e.exec(`GRANT EXECUTE ON FUNCTION fleet_break_glass_engage(text, text, text) TO fleet_exec_test`)
+	e.exec(`ALTER ROLE fleet_break_glass LOGIN`)
+	t.Cleanup(func() { e.exec(`ALTER ROLE fleet_break_glass NOLOGIN`) })
+	if err := e.db.EnsureBreakGlass(context.Background()); err == nil {
+		t.Error("a login fleet_break_glass was accepted")
+	}
+	_ = e.db.pool.QueryRow(context.Background(), `SELECT has_function_privilege('fleet_exec_test', 'fleet_break_glass_engage(text, text, text)', 'EXECUTE')`).Scan(&may)
+	if may {
+		t.Error("a failed ensure left another role's EXECUTE in place")
 	}
 }

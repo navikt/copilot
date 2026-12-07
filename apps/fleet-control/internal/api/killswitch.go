@@ -84,7 +84,11 @@ func setKillSwitch(scope string, on bool) func(http.ResponseWriter, *http.Reques
 		if err := db.SetKillSwitch(r.Context(), c, target, on, body.Reason, true); err != nil {
 			return err
 		}
-		return listKillSwitches(w, r, c, db)
+		// The change is committed: a failed read afterwards must not look like a failed stop.
+		if err := listKillSwitches(w, r, c, db); err != nil {
+			writeObject(w, http.StatusOK, map[string]any{"apiVersion": "v1", "kind": "Status", "status": "Success"})
+		}
+		return nil
 	}
 }
 

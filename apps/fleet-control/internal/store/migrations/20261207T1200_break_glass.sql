@@ -50,3 +50,18 @@ BEGIN
 END $$;
 
 REVOKE ALL ON FUNCTION public.fleet_break_glass_engage(TEXT, TEXT, TEXT) FROM PUBLIC;
+
+-- Default privileges may have granted EXECUTE to named roles; take it back now,
+-- whether or not the role below can be made at start.
+DO $$
+DECLARE r record;
+BEGIN
+    FOR r IN SELECT DISTINCT a.grantee
+             FROM pg_proc p, aclexplode(p.proacl) a
+             WHERE p.oid = 'public.fleet_break_glass_engage(text, text, text)'::regprocedure
+               AND a.grantee <> 0 AND a.grantee <> p.proowner
+               AND pg_get_userbyid(a.grantee) <> 'fleet_break_glass'
+    LOOP
+        EXECUTE format('REVOKE EXECUTE ON FUNCTION public.fleet_break_glass_engage(text, text, text) FROM %I', pg_get_userbyid(r.grantee));
+    END LOOP;
+END $$;
