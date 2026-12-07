@@ -203,4 +203,8 @@ func TestPatchGitOnly(t *testing.T) {
 	if err := p.gitCheck(context.Background(), filepath.Join(work, ".git"), nil); !errors.Is(err, ErrPatch) {
 		t.Errorf("mode change to symlink: err = %v, want ErrPatch", err)
 	}
+	p.Diff = []byte("diff --git a/l b/l\nnew file mode 120000\n--- /dev/null\n+++ b/l\n@@ -0,0 +1 @@\n+/etc/shadow\n\\ No newline at end of file\n")
+	if err := p.gitCheck(context.Background(), filepath.Join(work, ".git"), nil); !errors.Is(err, ErrPatch) {
+		t.Errorf("new symlink: err = %v, want ErrPatch", err)
+	}
 }
