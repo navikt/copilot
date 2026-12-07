@@ -385,8 +385,8 @@ func (a *stdoutAudit) Record(_ context.Context, r vertexproxy.AuditRecord) error
 	return err
 }
 
-// maxVertexInFlight bounds memory. Measured (TestPeakHeapFourMaxCalls): 4 calls at the body, response and part
-// limits grow the heap by about 95-120 MiB, inside GOMEMLIMIT 230 MiB. An OOM would also wipe the in-memory ledger.
+// maxVertexInFlight bounds memory. Measured (TestPeakMemoryFourMaxCalls): 4 calls at the body, response and part
+// limits peaked at 187-213 MiB RSS accepted and 82-87 MiB refused, test harness included, under the 256 MiB limit. An OOM would also wipe the in-memory ledger.
 const maxVertexInFlight = 4
 
 // limitInFlight refuses a call at once with 503 when all slots are taken, before the body is read.
