@@ -2,14 +2,11 @@ package api
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
-
-	"github.com/navikt/copilot/fleet-control/internal/auth"
 )
 
 // operatorRoutes mounts the kill switch for the operator group (00-helhet
@@ -17,7 +14,7 @@ import (
 // the operator group. No Console lookup, so a Console outage cannot block a
 // stop. engage never takes a resourceVersion: two operators or a stale tab
 // must never get 409 on a stop.
-func (s *server) operatorRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID string) {
+func (s *server) operatorRoutes(g gate) {
 	for pattern, h := range map[string]func(http.ResponseWriter, *http.Request, caller, *DB) error{
 		"GET " + apisPrefix + "/killswitches":                                      listKillSwitches,
 		"POST " + apisPrefix + "/killswitches/global/engage":                       setKillSwitch("global", true),
@@ -25,28 +22,21 @@ func (s *server) operatorRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID
 		"POST " + apisPrefix + "/namespaces/{namespace}/killswitches/team/engage":  setKillSwitch("team", true),
 		"POST " + apisPrefix + "/namespaces/{namespace}/killswitches/team/release": setKillSwitch("team", false),
 	} {
-		mux.HandleFunc(pattern, s.operator(a, adminClientID, h))
+		g.handle(pattern, s.operator(h))
 	}
 }
 
-// operator guards an operator route. Every step fails closed: no valid person
-// token is 401, a token without the group 403, Texas or the database down 503.
-func (s *server) operator(a *auth.Authz, adminClientID string, h func(http.ResponseWriter, *http.Request, caller, *DB) error) http.HandlerFunc {
+// operator runs an operator route that routeTable admitted (token and group checked in gate.authorize).
+// Anything else is 403; a bad namespace 400, the database down 503.
+func (s *server) operator(h func(http.ResponseWriter, *http.Request, caller, *DB) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-		defer cancel()
-		ident, oid, err := a.Operator(ctx, r.Header.Get("Authorization"), adminClientID, s.operatorGroup)
-		switch {
-		case errors.Is(err, auth.ErrUnauthorized):
-			writeStatus(w, r, "killswitches", stErr(http.StatusUnauthorized, ReasonPersonTokenRequired, "a person's token from my-copilot is required"))
-			return
-		case errors.Is(err, auth.ErrForbidden):
+		c := callerOf(r.Context())
+		if c == nil || c.typ != callerOperatorGroup {
 			writeStatus(w, r, "killswitches", stErr(http.StatusForbidden, ReasonNotOperatorTeam, "the kill switch is for the operator group"))
 			return
-		case err != nil:
-			writeStatus(w, r, "killswitches", err)
-			return
 		}
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
 		if ns := r.PathValue("namespace"); ns != "" && !dnsLabelRegex.MatchString(ns) {
 			writeStatus(w, r, "killswitches", stErr(http.StatusBadRequest, ReasonBadRequest, "namespace must be a lowercase DNS label"))
 			return
@@ -59,7 +49,7 @@ func (s *server) operator(a *auth.Authz, adminClientID string, h func(http.Respo
 			writeStatus(w, r, "killswitches", errDBUnavailable)
 			return
 		}
-		writeStatus(w, r, "killswitches", h(w, r.WithContext(ctx), caller{Ident: ident, Oid: oid, Azp: adminClientID}, db))
+		writeStatus(w, r, "killswitches", h(w, r.WithContext(ctx), caller{Ident: c.ident, Oid: c.oid, Azp: c.azp}, db))
 	}
 }
 

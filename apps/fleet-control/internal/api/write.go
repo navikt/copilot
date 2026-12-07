@@ -171,20 +171,22 @@ var routesFitPause func()
 // adminHandler gets the acting person, the team it acts on and the store.
 type adminHandler func(w http.ResponseWriter, r *http.Request, js jobStore, actor, ns string) error
 
-// admin guards a write route: valid names (400), a user token from my-copilot
-// (401, 503 when Texas fails), membership of the owning team (403, 503 when
+// admin guards a write route: a person admitted by routeTable, valid names (400),
+// membership of the owning team (403, 503 when
 // the lookup fails) and a database (503). Every check fails closed.
-func (s *server) admin(a *auth.Authz, adminClientID string, teams auth.TeamDirectory, h adminHandler) http.HandlerFunc {
+func (s *server) admin(teams auth.TeamDirectory, h adminHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ns := r.PathValue("namespace")
 		if !dnsLabelRegex.MatchString(ns) {
 			http.Error(w, "namespace must be a lowercase DNS label", http.StatusBadRequest)
 			return
 		}
-		actor, email, err := a.User(r.Context(), r.Header.Get("Authorization"), adminClientID)
-		if !writeAuthError(w, err) {
+		c := callerOf(r.Context())
+		if c == nil || c.typ != callerOperator {
+			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
+		actor, email := c.ident, c.email
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
 		member, err := teams.IsMember(ctx, ns, email)
