@@ -1,0 +1,9 @@
+=== ./notis.md
+# Automatisk språksjekk av norsk tekst i pull requests
+
+Fra mandag 5. oktober sjekker KI-reviewagenten norsk tekst for nynorskformer og KI-markører. Sjekken kjører automatisk på pull requests som endrer filer under `docs/`.
+
+Team som vil slå av sjekken, legger til `review.norsk = false` i `.nav-pilot/config.toml`.
+
+Har du tilbakemeldinger, del dem i Slack-kanalen `#ki-utvikling`.
+

@@ -1,0 +1,8 @@
+ / Search "slettOppgave" No matches found
+
+ ● List directory . 5 files found
+
+ / Search "slett|delete" 3 lines found
+
+Ingen treff på `slettOppgave` i den lokale kodebasen, verken som definisjon eller kall. Det er derfor ingen filer eller linjer å oppgi.
+

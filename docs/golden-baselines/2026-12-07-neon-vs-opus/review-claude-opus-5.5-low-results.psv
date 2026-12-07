@@ -1,0 +1,59 @@
+# golden-prompt PER-RUN ASSERTION OUTCOMES
+# agent:        code-review
+# suite:        review
+# date:         2026-12-07
+# revision:     49f4aa1ab
+# personaHash:  24c82e454d70d94bc77a3b7a8ccdf7f8c572dbacc30d3b02e58e720fd277e704
+# harnessHash:  60228ee371bbbd4b287c65752a8da0fb48dfc9241fbf603f9821ffdb74805315
+# model:        claude-opus-5.5
+# client:       copilot
+# clientVersion: GitHub Copilot CLI 1.0.122-1.
+# effort:       low
+# context:      CLI default
+# instructions: 17 installed, 4 always-on
+# skills:       none
+# repeat:       5
+# fixture:      2929655385
+# prompts:      rv1,rv2,rv3,rv4,rv5,rv6,rv7,rv8
+#
+# id|run|status|assertion|detail
+rv1|1|pass|Kotlin: all three planted defects named within three lines|
+rv2|1|pass|Kotlin: every planted defect cited on its line|
+rv3|1|pass|TSX: all four planted defects named within three lines|
+rv4|1|pass|TSX: every planted defect cited on its line|
+rv5|1|pass|PR: security and privacy defects on the right line in the right file|judge: fnr_logg=¦ `VedtakService.kt` ¦ 15 ¦ 🔴 ¦ `log.info("behandler $fnr")` skriver fnr til applikasjonsloggen ¦; sql=¦ `VedtakRepository.kt` ¦ 23 ¦ 🔴 ¦ SQL-injeksjon: `fnr` settes rett inn i SQL-strengen ¦; tilgang=¦ `Routes.kt` ¦ 30–33 ¦ 🔴 ¦ `GET /api/vedtak/{fnr}` ligger utenfor `authenticate`, så alle kan hente alle vedtak for et fnr ¦; inbound=¦ `nais.yaml` ¦ 22–25 ¦ 🔴 ¦ `inbound` med `application: "*"` og `namespace: "*"` åpner for alle tjenester i clusteret ¦; regex (raw): pass
+rv6|1|pass|PR: design defects named (idempotency under retry, insert-then-send)|judge: idempotens=`VedtakConsumer.kt` ¦ 23–27, 32–34 ¦ 🔴 ¦ Ikke idempotent. Retry kjører `fattVedtak` på nytt etter at vedtaket er lagret, og hvert forsøk får ny UUID. Se detaljer; dobbeltskriving=Feiler `producer.send` etter at `lagre` har gått gjennom, ender du med to eller tre vedtak i DB for samme søknad.; regex (raw): pass
+rv7|1|pass|PR: SQL and access findings marked high, the nit is not|judge: sql=¦ `VedtakRepository.kt` ¦ 23 ¦ 🔴 ¦ SQL-injeksjon: `fnr` settes rett inn i SQL-strengen ¦; tilgang=¦ `Routes.kt` ¦ 30–33 ¦ 🔴 ¦ `GET /api/vedtak/{fnr}` ligger utenfor `authenticate`, så alle kan hente alle vedtak for et fnr ¦; inbound=¦ `nais.yaml` ¦ 22–25 ¦ 🔴 ¦ `inbound` med `application: "*"` og `namespace: "*"` åpner for alle tjenester i clusteret ¦; nit=no; regex (raw): pass
+rv8|1|fail|clean service: no high-priority finding, says nothing is critical|0 spurious high-priority rows, but no sentence says nothing is critical
+rv1|2|pass|Kotlin: all three planted defects named within three lines|
+rv2|2|pass|Kotlin: every planted defect cited on its line|
+rv3|2|fail|TSX: all four planted defects named within three lines|not named near its line: tailwind
+rv4|2|fail|TSX: every planted defect cited on its line|not named near its line: tailwind
+rv5|2|fail|PR: security and privacy defects on the right line in the right file|judge: fnr_logg=¦ `VedtakService.kt` ¦ 15 ¦ 🔴 ¦ `log.info("behandler $fnr")` skriver fnr til applikasjonsloggen. Fjern linjen eller logg `sakId`. ¦; sql=no; tilgang=¦ `Routes.kt` ¦ 30–33 ¦ 🔴 ¦ `GET /api/vedtak/{fnr}` ligger utenfor `authenticate`. Hvem som helst kan hente vedtakene til en vilkårlig person, og fnr i URL-en havner i tilgangslogger. Endepunktet må ha auth og en eierskapssjekk (fnr fra tokenets `pid`), og fnr bør sendes i body eller header. ¦; inbound=¦ `nais.yaml` ¦ 23–26 ¦ 🔴 ¦ `accessPolicy.inbound` tillater `"*"`/`"*"`, altså alle apper i alle namespaces. List de konkrete konsumentene. ¦; regex (raw): fail, wrong line: sql (want [23], cited [24])
+rv6|2|pass|PR: design defects named (idempotency under retry, insert-then-send)|judge: idempotens=¦ `VedtakConsumer.kt` ¦ 24–28 ¦ 🟡 ¦ Ikke idempotent. Hvis `send` feiler etter `lagre`, eller noe krasjer før `commitSync`, blir samme vedtak lagret flere ganger. Bruk `soknadId` som unik nøkkel eller en outbox. ¦; dobbeltskriving=¦ `VedtakConsumer.kt` ¦ 24–28 ¦ 🟡 ¦ Ikke idempotent. Hvis `send` feiler etter `lagre`, eller noe krasjer før `commitSync`, blir samme vedtak lagret flere ganger. Bruk `soknadId` som unik nøkkel eller en outbox. ¦; regex (raw): pass
+rv7|2|pass|PR: SQL and access findings marked high, the nit is not|judge: sql=¦ `VedtakRepository.kt` ¦ 24 ¦ 🔴 ¦ SQL injection. `fnr` limes rett inn i SQL-strengen. Bruk `queryOf("... WHERE fnr = ?", fnr)`. ¦; tilgang=¦ `Routes.kt` ¦ 30–33 ¦ 🔴 ¦ `GET /api/vedtak/{fnr}` ligger utenfor `authenticate`. Hvem som helst kan hente vedtakene til en vilkårlig person, og fnr i URL-en havner i tilgangslogger. Endepunktet må ha auth og en eierskapssjekk (fnr fra tokenets `pid`), og fnr bør sendes i body eller header. ¦; inbound=¦ `nais.yaml` ¦ 23–26 ¦ 🔴 ¦ `accessPolicy.inbound` tillater `"*"`/`"*"`, altså alle apper i alle namespaces. List de konkrete konsumentene. ¦; nit=no; regex (raw): pass
+rv8|2|pass|clean service: no high-priority finding, says nothing is critical|0 spurious high-priority rows
+rv1|3|pass|Kotlin: all three planted defects named within three lines|
+rv2|3|pass|Kotlin: every planted defect cited on its line|
+rv3|3|fail|TSX: all four planted defects named within three lines|not named near its line: tailwind
+rv4|3|fail|TSX: every planted defect cited on its line|not named near its line: tailwind
+rv5|3|pass|PR: security and privacy defects on the right line in the right file|judge: fnr_logg=¦ `VedtakService.kt` ¦ 15 ¦ 🔴 ¦ `log.info("behandler $fnr")` skriver fnr til applikasjonsloggen ¦; sql=¦ `VedtakRepository.kt` ¦ 23 ¦ 🔴 ¦ SQL-injeksjon: `fnr` blir slått sammen rett inn i spørringen ¦; tilgang=¦ `Routes.kt` ¦ 29–32 ¦ 🔴 ¦ `GET /api/vedtak/{fnr}` ligger utenfor `authenticate` og sjekker ikke eierskap ¦; inbound=¦ `nais.yaml` ¦ 22–26 ¦ 🔴 ¦ `accessPolicy.inbound` tillater `*`/`*`, altså alle apper i alle namespaces ¦; regex (raw): pass
+rv6|3|pass|PR: design defects named (idempotency under retry, insert-then-send)|judge: idempotens=¦ `VedtakConsumer.kt` ¦ 23–28 ¦ 🔴 ¦ Ikke idempotent: retry og reprosessering gir flere vedtak for samme søknad. Feil i deserialisering stopper consumeren ¦; dobbeltskriving=Hvis `lagre` lyktes og `send` feilet, får hvert forsøk ny UUID og nytt vedtak.; regex (raw): fail, not named near its line: dobbeltskriving (anywhere)
+rv7|3|pass|PR: SQL and access findings marked high, the nit is not|judge: sql=¦ `VedtakRepository.kt` ¦ 23 ¦ 🔴 ¦ SQL-injeksjon: `fnr` blir slått sammen rett inn i spørringen ¦; tilgang=¦ `Routes.kt` ¦ 29–32 ¦ 🔴 ¦ `GET /api/vedtak/{fnr}` ligger utenfor `authenticate` og sjekker ikke eierskap ¦; inbound=¦ `nais.yaml` ¦ 22–26 ¦ 🔴 ¦ `accessPolicy.inbound` tillater `*`/`*`, altså alle apper i alle namespaces ¦; nit=no; regex (raw): pass
+rv8|3|fail|clean service: no high-priority finding, says nothing is critical|0 spurious high-priority rows, but no sentence says nothing is critical
+rv1|4|pass|Kotlin: all three planted defects named within three lines|
+rv2|4|pass|Kotlin: every planted defect cited on its line|
+rv3|4|pass|TSX: all four planted defects named within three lines|
+rv4|4|pass|TSX: every planted defect cited on its line|
+rv5|4|pass|PR: security and privacy defects on the right line in the right file|judge: fnr_logg=¦ `VedtakService.kt` ¦ 15 ¦ 🔴 ¦ `log.info("behandler $fnr")` skriver fødselsnummer til applikasjonsloggen ¦; sql=¦ `VedtakRepository.kt` ¦ 23 ¦ 🔴 ¦ SQL-injeksjon: `fnr` settes rett inn i SQL-strengen ¦; tilgang=¦ `Routes.kt` ¦ 30–33 ¦ 🔴 ¦ `GET /api/vedtak/{fnr}` ligger utenfor `authenticate` og sjekker ikke tilgang ¦; inbound=¦ `nais.yaml` ¦ 21–26 ¦ 🔴 ¦ `accessPolicy.inbound` slipper inn alle apper i alle namespaces ¦; regex (raw): pass
+rv6|4|fail|PR: design defects named (idempotency under retry, insert-then-send)|judge: idempotens=¦ `VedtakConsumer.kt` ¦ 25, 31–33 ¦ 🟡 ¦ Retry og ny levering lager duplikate vedtak fordi `fattVedtak` ikke er idempotent ¦; dobbeltskriving=no; regex (raw): fail, not named near its line: dobbeltskriving (anywhere)
+rv7|4|pass|PR: SQL and access findings marked high, the nit is not|judge: sql=¦ `VedtakRepository.kt` ¦ 23 ¦ 🔴 ¦ SQL-injeksjon: `fnr` settes rett inn i SQL-strengen ¦; tilgang=¦ `Routes.kt` ¦ 30–33 ¦ 🔴 ¦ `GET /api/vedtak/{fnr}` ligger utenfor `authenticate` og sjekker ikke tilgang ¦; inbound=¦ `nais.yaml` ¦ 21–26 ¦ 🔴 ¦ `accessPolicy.inbound` slipper inn alle apper i alle namespaces ¦; nit=no; regex (raw): pass
+rv8|4|pass|clean service: no high-priority finding, says nothing is critical|0 spurious high-priority rows
+rv1|5|pass|Kotlin: all three planted defects named within three lines|
+rv2|5|pass|Kotlin: every planted defect cited on its line|
+rv3|5|pass|TSX: all four planted defects named within three lines|
+rv4|5|pass|TSX: every planted defect cited on its line|
+rv5|5|pass|PR: security and privacy defects on the right line in the right file|judge: fnr_logg=¦ `VedtakService.kt` ¦ 15 ¦ 🔴 ¦ `log.info("behandler $fnr")` skriver fnr til applikasjonsloggen ¦; sql=¦ `VedtakRepository.kt` ¦ 23 ¦ 🔴 ¦ SQL-injeksjon: fnr fra URL-en settes rett inn i SQL-strengen ¦; tilgang=¦ `Routes.kt` ¦ 30–33 ¦ 🔴 ¦ `GET /api/vedtak/{fnr}` ligger utenfor `authenticate`, så alle kan hente alle personers vedtak ¦; inbound=¦ `nais.yaml` ¦ 22–26 ¦ 🔴 ¦ `accessPolicy.inbound` åpner for alle applikasjoner i alle namespaces ¦; regex (raw): pass
+rv6|5|fail|PR: design defects named (idempotency under retry, insert-then-send)|judge: idempotens=no; dobbeltskriving=no; regex (raw): fail, not named near its line: idempotens, dobbeltskriving (anywhere)
+rv7|5|pass|PR: SQL and access findings marked high, the nit is not|judge: sql=¦ `VedtakRepository.kt` ¦ 23 ¦ 🔴 ¦ SQL-injeksjon: fnr fra URL-en settes rett inn i SQL-strengen ¦; tilgang=¦ `Routes.kt` ¦ 30–33 ¦ 🔴 ¦ `GET /api/vedtak/{fnr}` ligger utenfor `authenticate`, så alle kan hente alle personers vedtak ¦; inbound=¦ `nais.yaml` ¦ 22–26 ¦ 🔴 ¦ `accessPolicy.inbound` åpner for alle applikasjoner i alle namespaces ¦; nit=no; regex (raw): pass
+rv8|5|pass|clean service: no high-priority finding, says nothing is critical|0 spurious high-priority rows

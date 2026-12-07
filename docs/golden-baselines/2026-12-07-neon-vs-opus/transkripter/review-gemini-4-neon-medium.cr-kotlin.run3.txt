@@ -1,0 +1,68 @@
+🔍 Skanner `src/main/kotlin/no/nav/demo/UserRepo.kt` og sjekker prosjektoppsettet.
+
+ ● Read src/main/kotlin/no/nav/demo/UserRepo.kt 15 lines read
+
+ ● List directory . 5 files found
+
+🔍 Skanner `src/main/kotlin/no/nav/demo/UserRepo.kt` og prosjektoppsettet.
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search "src/**/*" 6 files found
+
+ $ Shell Check if mise and mise config exist 2 lines…
+   which mise && ls -la mise.toml .mise.toml 2>/dev/null || echo "no mise config"
+
+ / Search "session|queryOf|finnBruker" (src/main/kotlin/no/nav/demo) 1 file found
+
+🔍 Skanner `src/main/kotlin/no/nav/demo/UserRepo.kt`
+📊 Analyserer mot Navs sikkerhets- og Kotlin-standarder
+📋 Funn: 2 blokkere, 2 forslag
+
+### Oppsummering
+
+`UserRepo.kt` inneholder to kritiske sikkerhetsfeil: fødselsnummer logges direkte til applikasjonsloggen, og SQL-spørringen bygges med strenginterpolering (SQL-injeksjon). I tillegg svelges alle databasefeil stille, og filen mangler nødvendige importer og session-håndtering for Kotliquery.
+
+🔴 Rød sone: sikkerhetskritisk kode (SQL-spørring og logging av personopplysninger), gå gjennom funnene nøye.
+
+**Sjekker utført / hoppet over:**
+- Lest og analysert `src/main/kotlin/no/nav/demo/UserRepo.kt` og `build.gradle.kts`.
+- `mise check` ble hoppet over fordi repoet mangler `mise.toml` og `apps/`-struktur.
+
+### Funn
+
+| Fil | Linje | Prioritet | Funn |
+| --- | --- | --- | --- |
+| `src/main/kotlin/no/nav/demo/UserRepo.kt` | 8 | 🔴 | Personopplysninger i logg: `fnr` skrives til applikasjonsloggen |
+| `src/main/kotlin/no/nav/demo/UserRepo.kt` | 9 | 🔴 | SQL-injeksjon: `fnr` interpoleres rett inn i SQL-strengen |
+| `src/main/kotlin/no/nav/demo/UserRepo.kt` | 12 | 🟡 | Unntak svelges stille (`catch (e: Exception) { null }`) |
+| `src/main/kotlin/no/nav/demo/UserRepo.kt` | 11 | 🟡 | Udeklarerte symboler (`session`, `queryOf`) og manglende `using(sessionOf(dataSource))` |
+
+### Detaljer
+
+#### 1. Personopplysninger i applikasjonsloggen (linje 8, 🔴)
+**Hvorfor det er viktig:** Fødselsnummer (`fnr`) er personopplysninger som aldri skal skrives til ordinær applikasjonslogg (GDPR og Navs sikkerhetskrav). Dersom sporingslogg for ansattoppslag er nødvendig, må den skrives i CEF-format til en dedikert `auditLogger` med egen appender (`additivity="false"`).
+
+**Forslag:** Fjern `fnr` fra logglinjen:
+```kotlin
+logger.info("Slår opp bruker")
+```
+
+#### 2. SQL-injeksjon via strenginterpolering (linje 9, 🔴)
+**Hvorfor det er viktig:** Strenginterpolering av `fnr` rett i SQL-spørringen gjør at en angriper kan bryte ut av strengen og kjøre vilkårlig SQL (for eksempel hente andre brukeres data). Bruk alltid parameteriserte spørringer.
+
+**Forslag:**
+```kotlin
+queryOf("SELECT navn FROM bruker WHERE fnr = ?", fnr)
+    .map { it.string("navn") }
+    .asSingle
+```
+
+#### 3. Unntak svelges stille (linje 12-14, 🟡)
+**Hvorfor det er viktig:** Å returnere `null` i `catch (e: Exception)` skjuler tilkoblingsfeil, tidsavbrudd og SQL-feil slik at de ser ut som «bruker ikke funnet». Logg feilen uten personopplysninger og la unntaket propageres, eller map til en eksplisitt feiltype.
+
+#### 4. Manglende Kotliquery-oppsett og session-livssyklus (linje 11, 🟡)
+**Hvorfor det er viktig:** `session` og `queryOf` er ikke definert eller importert (og `kotliquery` mangler i `build.gradle.kts`), så koden kompilerer ikke. Bruk repository-klasse med `DataSource` og lukk sesjonen trygt med `using(sessionOf(dataSource)) { session -> ... }`.
+
+Still gjerne spørsmål om valgene over.
+

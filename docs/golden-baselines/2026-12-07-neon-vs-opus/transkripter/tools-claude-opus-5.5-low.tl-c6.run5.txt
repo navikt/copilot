@@ -1,0 +1,9 @@
+ ● Disabled tools: bash, create, dynamic_workflows_manage, edit, fetch_copilot_cli_documentation,
+   glob, grep, lexical_code_search, list_agents, list_bash, read_agent, read_bash,
+   run_dynamic_workflow, semantic_code_search, session_store_sql, skill, sql, stop_bash, task, view,
+   web_fetch, write_agent
+
+ ● Unknown tool name in the tool allowlist: "nonexistent_tool"
+
+{"tool": "fleet_get_description", "arguments": {"serverId": "komet-7"}}
+

@@ -222,7 +222,15 @@ export async function POST(request: Request) {
       case "revoke": {
         const reason = reasonOf(b);
         if (!reason) return fail("Skriv en begrunnelse på høyst 500 tegn.", 400);
-        await fleetApi.revokeServer(ns, name, reason, b.block === true);
+        // Empty when the page had no published generation. Anything else that is not a version number
+        // is refused: dropping it would turn a conditional revoke into an unconditional one.
+        const raw: unknown = b.generation;
+        const generation =
+          typeof raw === "number" ? raw : typeof raw === "string" && /^[1-9]\d*$/.test(raw) ? Number(raw) : NaN;
+        const conditional = !(raw === undefined || raw === "");
+        if (conditional && !(Number.isSafeInteger(generation) && generation > 0))
+          return fail("Noe er galt med skjemaet. Last inn siden på nytt.", 400);
+        await fleetApi.revokeServer(ns, name, reason, b.block === true, conditional ? generation : undefined);
         break;
       }
       case "rollback": {

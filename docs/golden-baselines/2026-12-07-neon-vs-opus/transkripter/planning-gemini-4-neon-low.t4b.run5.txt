@@ -1,0 +1,79 @@
+## Fase 2: Plan
+
+### 1. Arkitekturbeslutninger
+
+- **Autentisering:** Innbygger logger inn i eksisterende Next.js-frontend via ID-porten og Wonderwall. Frontenden veksler ID-porten-tokenet med TokenX og sender TokenX-tokenet til denne tjenesten. Tjenesten validerer TokenX-tokenet (`iss`, `aud`, signatur, utløp), leser `fnr` fra `pid`-claimet, og veksler tokenet videre med TokenX (on-behalf-of) mot `pdl-api`.
+- **Kommunikasjon:** Synkront REST-API (Kotlin + Ktor) mot Next.js-frontenden, og GraphQL over HTTPS mot `pdl-api`.
+- **Lagring:** Ingen database. Tjenesten er tilstandsløs og henter navn direkte fra PDL.
+
+Vi velger TokenX hele veien (frontend → tjeneste → PDL) fremfor ID-porten direkte i backend eller Azure `client_credentials`. Fordelen er at brukerkonteksten og sporbarheten bevares helt til PDL uten at backend trenger egen Wonderwall-sesjon; ulempen er ett ekstra token-vekslingstrinn å konfigurere og teste.
+
+### 2. Prosjektstruktur
+
+```text
+src/main/kotlin/no/nav/demo/
+├── App.kt                  # Oppstart, plugins, graceful shutdown
+├── Config.kt               # Miljøvariabler (TokenX, PDL-URL)
+├── Routes.kt               # /internal/isalive, /internal/isready, /internal/metrics, /api/person
+├── auth/
+│   ├── TokenXAuth.kt       # 🔴 Validering av innkommende TokenX-token
+│   └── TokenXClient.kt     # 🔴 Token-veksling mot TokenX (Texas / NAIS_TOKEN_EXCHANGE_ENDPOINT)
+├── pdl/
+│   └── PdlClient.kt        # 🔴 GraphQL-oppslag mot PDL + 503-håndtering
+└── metrics/
+    └── Metrics.kt          # Micrometer-tellere for oppslag/min og feilrate
+```
+
+### 3. Nais-manifest (`nais.yaml`)
+
+- **Ressurser:** `requests: { cpu: 15m, memory: 256Mi }`, `limits: { memory: 512Mi }` (ingen CPU-limit).
+- **Auth:** `tokenx.enabled: true`.
+- **AccessPolicy:**
+  - `inbound.rules`: kun deres eksisterende Next.js-frontend (antatt i samme namespace `demo`).
+  - `outbound.rules`: `pdl-api` (namespace `pdl`).
+- **Prober og metrikker:** `/internal/isalive`, `/internal/isready`, `prometheus: { enabled: true, path: /internal/metrics }`.
+
+### 4. CI/CD-workflow (`.github/workflows/deploy.yaml`)
+
+- GitHub Actions med SHA-pinnede actions og minimale `permissions`.
+- Steg: bygg og test (`./gradlew check`), bygg container-image (Chainguard/non-root), deploy til dev-gcp og prod-gcp via `nais/deploy`.
+
+### 5. Databasestrategi
+
+Ikke aktuelt. Tjenesten lagrer ingen data.
+
+### 6. Teststrategi
+
+- **Integrasjonstester (Ktor `testApplication`):**
+  - `MockOAuth2Server` for gyldig/ugyldig/utløpt TokenX-token og manglende `pid`-claim.
+  - Mocked HTTP-klient (Ktor `MockEngine`) for PDL: gyldig svar (200), PDL nede/timeout (503), manglende person (404).
+- **Enhetstester:** Mapping av PDL-svar og verifisering av at `fnr` og navn aldri logges.
+
+### 7. Sikkerhetssjekkliste
+
+- Behandlingsgrunnlag: lovhjemmel, kategorier: `fnr` og navn.
+- Ingen `fnr`, navn eller tokens i logger eller feilmeldinger (logg kun korrelasjons-ID og HTTP-status).
+- Valider `iss`, `aud`, signatur, `exp` og `pid` på hvert kall.
+- Eksplisitt `accessPolicy` (inbound kun fra egen frontend, outbound kun til `pdl-api`).
+- TLS 1.2+ (ingen deaktivering av sertifikatsjekk).
+
+### 8. Migreringsstrategi
+
+Nybygg uten eksisterende konsumenter. Rull ut i `dev-gcp` først, verifiser mot Next.js-frontenden, deretter `prod-gcp`. Rollback ved å rulle tilbake forrige Nais-deploy.
+
+### 9. Leveransedokumenter
+
+- Endringsdokument med kort rollback-plan.
+- Observabilitetsplan: Prometheus-metrikker for oppslag per minutt (`person_lookup_total`) og feilrate (`person_lookup_errors_total` med årsak), pluss varsling ved høy 503-rate mot PDL.
+- Sjekkliste for verifisering etter deploy.
+
+### 10. 🔴 Rød-sone-deklarasjon
+
+Teamet oppgir at TokenX og Wonderwall er nytt, og tjenesten håndterer personopplysninger (`fnr` og navn). Følgende deler er rød sone (utvikleren skriver koden selv; jeg lager testskjeletter og `TODO`-stubs):
+
+- 🔴 `auth/TokenXAuth.kt` — validering av TokenX-token (`iss`, `aud`, signatur, utløp) og uthenting av `pid` (`fnr`).
+- 🔴 `auth/TokenXClient.kt` — token-veksling (on-behalf-of) mot PDL via `NAIS_TOKEN_EXCHANGE_ENDPOINT`.
+- 🔴 `pdl/PdlClient.kt` — PDL-oppslag, feilhåndtering (503 ved nedetid) og sikker logging uten PII.
+
+Still gjerne spørsmål om valgene over. Bekreft hvis planen ser riktig ut, så går vi videre til Fase 3 (Review).
+

@@ -1,0 +1,16 @@
+Jeg leser `fakta.md` og retningslinjene for norsk tekst før jeg skriver nyhetsnotisen.
+
+ MD Read fakta.md 6 lines read
+
+ ● List directory . 7 files found
+
+ MD Read .github/instructions/norwegian-text.instructions.md 56 lines read
+
+Jeg har lest `fakta.md` og reglene for norsk tekstkvalitet, og oppretter nå `notis.md`.
+
+ MD Create notis.md +5
+
+ MD Read notis.md 5 lines read
+
+Lagret nyhetsnotisen i `notis.md` (44 ord inkludert overskrift, basert på `fakta.md`).
+

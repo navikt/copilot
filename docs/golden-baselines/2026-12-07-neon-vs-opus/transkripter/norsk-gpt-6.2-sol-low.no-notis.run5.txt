@@ -1,0 +1,11 @@
+ ✗ skill(klarsprak)
+   Skill not found: klarsprak
+
+ MD Read fakta.md 6 lines read
+
+ / Search "**/{SKILL.md,notis.md,ORDBOK.md,norwegian-text.instructions.md}" 1 file found
+
+ ● Edit  Create notis.md (+5)
+
+Nyhetsnotisen er lagret i [notis.md](notis.md).
+

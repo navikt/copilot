@@ -27,8 +27,8 @@ import (
 //
 // The /runtime routes exist only when ra is set (FLEET_RUNTIME_CLIENT_IDS),
 // and need an Entra app token from an allowlisted fleet-runtime client.
-// The internal lease lookup needs the gateway's Entra app token and is only
-// mounted with FLEET_LEASE_LOOKUP=on.
+// The internal lease lookup needs the Entra app token of the gateway or, in dev,
+// the runtime gateway (#3369), and is only mounted with FLEET_LEASE_LOOKUP=on.
 func (s *server) routes(a *auth.Authz, adminClientID string, teams auth.TeamDirectory, ra *runtimeAuth) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
@@ -37,7 +37,7 @@ func (s *server) routes(a *auth.Authz, adminClientID string, teams auth.TeamDire
 	mux.HandleFunc("GET /internal/v1/snapshots/routes", a.Require(s.snapshotOf("routes"), auth.CallerGateway))
 	mux.HandleFunc("GET /internal/v1/snapshots/registry", a.Require(s.snapshotOf("registry"), auth.CallerRegistry))
 	if s.leaseLookup {
-		mux.HandleFunc("GET /internal/v1/runtime/leases", a.Require(s.activeLease, auth.CallerGateway))
+		mux.HandleFunc("GET /internal/v1/runtime/leases", a.Require(s.activeLease, auth.CallerGateway, auth.CallerRuntimeGateway))
 	}
 	if adminClientID != "" {
 		// The only /admin/v1 route left (#2895): everything else is under /apis.

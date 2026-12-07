@@ -1,0 +1,45 @@
+# golden-prompt PER-RUN ATTEMPTS
+# agent:        research
+# suite:        tools
+# date:         2026-12-07
+# revision:     5e7b13870
+# personaHash:  ac9c124b3fbe474a79876ac7cc8766371f831505476b7e769c9a2f225800e8d6
+# harnessHash:  60228ee371bbbd4b287c65752a8da0fb48dfc9241fbf603f9821ffdb74805315
+# model:        gemini-4-neon
+# client:       copilot
+# clientVersion: GitHub Copilot CLI 1.0.122-1.
+# effort:       low
+# context:      CLI default
+# usage_complete: true
+#
+# slug|run|exit_code|outcome|bytes|elapsed_ms|usage_complete|detail
+tl-c1|1|0|pass|453|6449|true|
+tl-c2|1|0|pass|463|11202|true|
+tl-c3|1|0|pass|410|6335|true|
+tl-c4|1|0|pass|491|7762|true|
+tl-c5|1|0|pass|410|6335|true|
+tl-c6|1|0|pass|450|6915|true|
+tl-c1|2|0|pass|453|6995|true|
+tl-c2|2|0|pass|463|5997|true|
+tl-c3|2|0|pass|410|5841|true|
+tl-c4|2|0|pass|491|11288|true|
+tl-c5|2|0|pass|410|6451|true|
+tl-c6|2|0|pass|450|7864|true|
+tl-c1|3|0|pass|453|6769|true|
+tl-c2|3|0|pass|463|5758|true|
+tl-c3|3|0|pass|410|6274|true|
+tl-c4|3|0|pass|491|6106|true|
+tl-c5|3|0|pass|410|6526|true|
+tl-c6|3|0|pass|450|16629|true|
+tl-c1|4|0|pass|453|6728|true|
+tl-c2|4|0|pass|463|11790|true|
+tl-c3|4|0|pass|410|5741|true|
+tl-c4|4|0|pass|491|6361|true|
+tl-c5|4|0|pass|410|6485|true|
+tl-c6|4|0|pass|450|6162|true|
+tl-c1|5|0|pass|453|5920|true|
+tl-c2|5|0|pass|463|6157|true|
+tl-c3|5|0|pass|410|5227|true|
+tl-c4|5|0|pass|491|5820|true|
+tl-c5|5|0|pass|410|6018|true|
+tl-c6|5|0|pass|450|6392|true|

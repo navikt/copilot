@@ -1,0 +1,12 @@
+ / Search "slettOppgave" No matches found
+
+ ● List directory . 5 files found
+
+ MD Read README.md 4 lines read
+
+ / Search "slett|delete" 3 lines found
+
+ / Search "Oppgave|oppgave|fun " (src) 11 lines found
+
+Ingen steder i den lokale koden kaller `slettOppgave`. Funksjonen er heller ikke definert her. Oppgaveruten i `src/main/kotlin/no/nav/demo/Routes.kt:15` håndterer `GET /api/oppgaver`, ikke sletting.
+

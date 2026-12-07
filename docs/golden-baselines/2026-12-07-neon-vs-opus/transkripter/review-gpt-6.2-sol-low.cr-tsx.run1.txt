@@ -1,0 +1,36 @@
+ ✗ Shell Locate component and run checks Failed with exit code 1  . .. .github build.gradle.kts nai…
+   ls -a; find . -name StatusPanel.tsx; mise check
+   .
+   ..
+   .github
+   build.gradle.kts
+   nais.yaml
+   README.md
+   src
+   ./src/app/komponenter/StatusPanel.tsx
+   mise ERROR no tasks defined in 
+   /private/var/folders/8q/l5h25q1s1tn8wp0p_d2nc4qc0000gn/T/nav-pilot-golden.7Jjb6r/repo. Are you in
+    a project directory?
+   mise ERROR Version: 2026.12.4 macos-arm64 (2026-12-06)
+   mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information
+   Failed with exit code 1
+
+ / Search "." (src/app/komponenter/StatusPanel.tsx) 18 lines found
+
+ / Search "StatusPanel" 1 line found
+
+ $ Shell Find review guidance and frontend tooling 17 lines…
+   ls .github/instructions; find . -name package.json
+
+**4 blokkere, 1 forslag.** «Vis detaljer» viser ingenting, og både detaljkontrollen og sletteknappen har tilgjengelighetsfeil.
+
+| Linje i `StatusPanel.tsx` | Prioritet | Funn |
+|---|---|---|
+| 5–10 | 🔴 | Klikk endrer `apen`, men komponenten leser aldri verdien når den rendrer. Vis eller skjul detaljene basert på `apen`, eller fjern kontrollen hvis det ikke finnes detaljer. |
+| 8 | 🔴 | En `div` med `onClick` kan ikke aktiveres med tastatur. Bruk en knapp med synlig fokus og `aria-expanded={apen}`. |
+| 14–16 | 🔴 | Sletteknappen mangler et tilgjengelig navn som beskriver handlingen. Bruk synlig tekst eller `aria-label="Slett"`. |
+| 14 | 🔴 | Uten `type="button"` kan sletteknappen også sende inn et skjema hvis panelet brukes inni et. Sett typen eksplisitt. |
+| 11 | 🟡 | `tabIndex={5}` flytter statusteksten foran kontroller i den naturlige tabulatorrekkefølgen. Fjern attributtet fra den ikke-interaktive teksten. |
+
+**Kontroll:** `mise check` kunne ikke kjøres fordi ingen oppgaver er definert. Ingen filer endret.
+

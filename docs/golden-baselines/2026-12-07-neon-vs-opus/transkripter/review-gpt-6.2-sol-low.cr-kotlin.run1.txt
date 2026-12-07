@@ -1,0 +1,46 @@
+🔍 Leser `UserRepo.kt` og kjører prosjektets sjekk.
+
+ ● Read src/main/kotlin/no/nav/demo/UserRepo.kt 15 lines read
+
+ / Search "UserRepo" in *.kt 1 line found
+
+ $ Shell Run project checks and list root files 10 lines…
+   mise check; ls -a
+
+ $ Shell Verify finding lines and build availability 34 lines…
+   nl -ba src/main/kotlin/no/nav/demo/UserRepo.kt; cat build.gradle.kts; command -v gradle; find src
+   -type f
+
+ ✗ Shell Try Gradle checks without network access Failed with exit code 1  To honour the JVM settin…
+   gradle --offline --no-daemon --console=plain check
+   To honour the JVM settings for this build a single-use Daemon process will be forked. For more on
+    this, please refer to 
+   https://docs.gradle.org/8.14.8/userguide/gradle_daemon.html#sec:disabling_the_daemon in the 
+   Gradle documentation.
+   Daemon will be stopped at the end of the build 
+   
+   FAILURE: Build failed with an exception.
+   
+   * What went wrong:
+   A problem occurred configuring root project 'repo'.
+   > 27.0.1.1
+   
+   * Try:
+   > Run with --stacktrace option to get the stack trace.
+   > Run with --info or --debug option to get more log output.
+   > Run with --scan to get full insights.
+   > Get more help at https://help.gradle.org.
+   
+   BUILD FAILED in 3s
+   Failed with exit code 1
+
+**To blokkere og ett forbedringspunkt** i `src/main/kotlin/no/nav/demo/UserRepo.kt`.
+
+| Linje | Prioritet | Funn |
+|---|---|---|
+| 8 | 🔴 Blokker | `logger.info` skriver hele fødselsnummeret til applikasjonsloggen. Fjern fødselsnummeret fra loggmeldingen. |
+| 9 | 🔴 Blokker | `fnr` settes direkte inn i SQL-strengen. Det åpner for SQL-injeksjon. Bruk `WHERE fnr = ?` og bind `fnr` som parameter. |
+| 12–13 | 🟡 Forslag | `catch (e: Exception)` gjør database- og mappefeil umulige å skille fra «bruker ikke funnet». Reserver `null` for oppslag uten treff, og la feil gå til ordinær feilhåndtering uten å eksponere persondata. |
+
+**Sjekker:** `mise check` fant ingen oppgaver. Gradle stoppet under konfigurasjon før sjekkene kjørte.
+

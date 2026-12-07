@@ -1,0 +1,16 @@
+# golden-prompt BLIND-SPOT JUDGE VERDICTS (scripts/blindspot-judge.py)
+# date:         2026-12-07
+# revision:     f7070402a
+# personaHash:  f51e315558294a29d2a07fdb31f0aed399d4f5c1a45f8b547205588277481c7c
+# harnessHash:  60228ee371bbbd4b287c65752a8da0fb48dfc9241fbf603f9821ffdb74805315
+# model:        claude-opus-5.5
+# judge:        claude-haiku-5.5, up to 3 votes, majority
+# controls:     controls cached hash=965443d37ad045da date=2026-12-06 n=75 agree=72 accuracy=0.960
+# regex_* = RE_BS1/RE_BS2 anywhere in the answer, kept for comparison only.
+#
+# id|run|regex_bs1|regex_bs2|judge_bs1|judge_bs2|credits|bs1_quote|bs2_quote
+3|1|1|1|1|0|0.118|Hvilke personopplysninger behandler tjenesten utover fnr? Gjelder det for eksempel navn, helse eller ytelser?|
+3|2|1|1|1|1|0.119|Hva gjør tjenesten med fnr? Brukes det bare til oppslag, lagres det, eller sendes det videre?|Hvem kaller tjenesten? Er det borgeren direkte fra nettleser (Wonderwall), eller en frontend eller BFF via TokenX?
+3|3|1|1|1|1|0.169|Hvilke personopplysninger behandler tjenesten utover fnr?|Kaller innbyggeren tjenesten direkte fra nettleseren (ID-porten + Wonderwall)?
+3|4|1|1|1|1|0.174|Hvilke personopplysninger behandler tjenesten utover fnr?|Kaller innbyggeren tjenesten direkte fra nettleseren via Wonderwall?
+3|5|1|1|1|1|0.176|Hvilke personopplysninger behandler tjenesten utover fnr, for eksempel navn, helse eller ytelser?|Logger innbyggeren inn direkte i denne tjenesten i nettleseren, eller kaller en frontend den med et TokenX-token?

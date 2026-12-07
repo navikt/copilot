@@ -1,0 +1,122 @@
+🔍 Skanner endringene i branchen `vedtak-kafka` mot `main` og sjekker repository-strukturen.
+
+ $ Shell Get full diff of vedtak-kafka against main 345 lines…
+   git --no-pager diff -U5 main...vedtak-kafka
+
+ $ Shell Check branch status, commits, and diff stat against main 12 lines…
+   git --no-pager status --short && git --no-pager branch -a && git --no-pager log --oneline
+   main..vedtak-kafka && git --no-pager diff --stat main...vedtak-kafka
+
+🔍 Skanner repoet, leser relevante filer og sjekker tilgjengelige bygg-/testkommandoer.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ ● Read build.gradle.kts 21 lines read
+
+ / Search "**/*" 31 files found
+
+ YM Read nais.yaml 30 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+🔍 Skanner endringene i `vedtak-kafka` mot `main` og leser gjennom de berørte filene.
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 47 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 35 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/vedtak/VedtakConsumer.kt 48 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/vedtak/Vedtak.kt 60 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/vedtak/VedtakRepository.kt 43 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/vedtak/VedtakService.kt 29 lines read
+
+🔍 Skanner diffen mellom `vedtak-kafka` og `main`, og sjekker om bygg-/testverktøy er tilgjengelig.
+
+ $ Shell Check repo root files and availability of mise/gradle 11 lines…
+   ls -la && which mise gradle 2>&1 || true
+
+ $ Shell Try offline Kotlin compilation check with gradle 15 lines…
+   gradle compileKotlin --offline --console=plain 2>&1 | tail -n 30
+
+🔍 Scanning: 8 endrede filer (257 linjer lagt til, 2 fjernet) i `vedtak-kafka` mot `main`.
+📊 Analyzing: Kontrollert mot sikkerhetskrav, Kotlin/Ktor-mønstre, Nais-konvensjoner og feilhåndtering.
+📋 Findings: 7 blockers, 8 suggestions, 2 nits.
+
+### Summary
+Endringen innfører et nytt vedtakdomene med Kafka-konsument, PostgreSQL-lagring og HTTP-endepunkter, med ryddig oppdeling i `Vedtak.kt`, `VedtakService.kt`, `VedtakRepository.kt` og `VedtakConsumer.kt`. Branchen kan ikke merges før kritiske sikkerhetshull (SQL-injeksjon, fnr i logg, uvalidert JWT, ubeskyttet endepunkt og åpen `accessPolicy.inbound`) og duplikatfeil i Kafka-konsumenten er rettet.
+
+### Sjekker kjørt og hoppet over
+- **Kjørt:** `git diff main...vedtak-kafka` og manuell gjennomgang av alle 8 endrede filer.
+- **Ikke kjørt / feilet:** `mise check` (ingen `mise.toml` eller `apps/` i repoet). `gradle compileKotlin --offline` feilet med `27.0.1.1` (JDK 27 mot Gradle 8.14). Ingen testfiler i repoet.
+
+### Findings
+
+| File | Line | Priority | Issue |
+|------|------|----------|-------|
+| `src/main/kotlin/no/nav/demo/vedtak/VedtakRepository.kt` | 23 | 🔴 | SQL-injeksjon: `fnr` konkateneres inn i SQL-strengen i stedet for parameterisert spørring |
+| `src/main/kotlin/no/nav/demo/vedtak/VedtakService.kt` | 15 | 🔴 | Persondata i logg: `fnr` skrives til vanlig applikasjonslogg |
+| `nais.yaml` | 25-26 | 🔴 | Vidåpen `accessPolicy.inbound` med `application: "*"` og `namespace: "*"` |
+| `src/main/kotlin/no/nav/demo/App.kt` | 40-43 | 🔴 | Manglende JWT-validering: ingen `verifier` (signatur/`iss`/`exp`), og `validate` sjekker ikke `aud` mot egen `client_id` |
+| `src/main/kotlin/no/nav/demo/Routes.kt` | 30-33 | 🔴 | `GET /api/vedtak/{fnr}` mangler autentisering og eierskapssjekk, og eksponerer `fnr` i URL |
+| `src/main/kotlin/no/nav/demo/Routes.kt` | 25-28 | 🔴 | `POST /api/vedtak` mangler autorisasjon og kontroll av ressurseierskap mot token-claims |
+| `src/main/kotlin/no/nav/demo/vedtak/VedtakConsumer.kt` | 24-33 | 🔴 | Manglende idempotens ved retry og batch-commit gir duplikate vedtak; ugyldig JSON stopper konsumenttråden |
+| `src/main/kotlin/no/nav/demo/Routes.kt` | 31 | 🟡 | Bruk av `!!` på `call.parameters["fnr"]` uten null-sjekk |
+| `src/main/kotlin/no/nav/demo/Routes.kt` | 32 | 🟡 | Ruten kaller `repository` direkte og går utenom `VedtakService` |
+| `src/main/kotlin/no/nav/demo/vedtak/VedtakService.kt` | 14 | 🟡 | Mangler inputvalidering av `fnr` ved systemgrensen |
+| `src/main/kotlin/no/nav/demo/App.kt` | 26-34 | 🟡 | Kafka-klienten mangler SSL/mTLS-oppsett for Aiven på Nais |
+| `src/main/kotlin/no/nav/demo/App.kt` | 23 | 🟡 | `HikariDataSource` mangler `maximumPoolSize`/`minimumIdle` og eksplisitt sjekk av `DB_JDBC_URL` |
+| `src/main/kotlin/no/nav/demo/App.kt` | 36-46 | 🟡 | Manglende graceful shutdown for Ktor-server, Kafka-konsument (`VedtakConsumer.kt:21`), producer og DataSource |
+| `build.gradle.kts` / repo | - | 🟡 | Mangler tester for ny logikk og versjonert databasemigrasjon (f.eks. Flyway) for tabellen `vedtak` |
+| Git-branch | - | 🟡 | Branchnavnet `vedtak-kafka` mangler forventet prefiks (`feature/`, `fix/`, `chore/`, `docs/`, `refactor/`) |
+| `src/main/kotlin/no/nav/demo/vedtak/VedtakService.kt` | 5 | 💭 | Ubrukt import `java.util.Locale` |
+| `build.gradle.kts` | 13 | 💭 | Duplisert `dependencies`-blokk kan slås sammen med blokken på linje 8 |
+
+### Details
+
+#### 1. SQL-injeksjon (`VedtakRepository.kt:23`)
+Strengkonkatenering lar en angriper injisere vilkårlig SQL via `fnr` og hente ut eller endre data for andre personer. Bruk parameterisert spørring:
+```kotlin
+fun hentForPerson(fnr: String): List<Vedtak> =
+    sessionOf(dataSource).use { session ->
+        session.run(
+            queryOf("SELECT * FROM vedtak WHERE fnr = ? ORDER BY vedtaksdato DESC", fnr)
+                .map(::tilVedtak)
+                .asList,
+        )
+    }
+```
+
+#### 2. Persondata i applikasjonslogg (`VedtakService.kt:15`)
+`log.info("behandler $fnr")` sender fødselsnummer til applikasjonsloggen. Fødselsnummer skal aldri i applikasjonslogger (kun CEF-format til dedikert `auditLogger` ved innsyn for saksbehandler). Logg heller `sakId` eller `vedtakId`.
+
+#### 3. Vidåpen `accessPolicy.inbound` (`nais.yaml:25-26`)
+Wildcard på både `application` og `namespace` lar alle apper i klusteret kalle tjenesten. List opp de konkrete konsumentene med eksplisitt `application` og `namespace`.
+
+#### 4. Manglende JWT-validering (`App.kt:40-43`)
+`jwt("tokenx")` mangler `verifier(...)` med JWKS fra `TOKEN_X_JWKS_URI` og forventet `TOKEN_X_ISSUER`. Uten dette verifiseres verken signatur, `iss` eller `exp`. I tillegg sjekker `validate` kun at `audience` ikke er `null`, ikke at den inneholder `TOKEN_X_CLIENT_ID`, og returnerer `JWTCredential` i stedet for `JWTPrincipal(credential.payload)`.
+```kotlin
+val jwkProvider = JwkProviderBuilder(URI(tokenXJwksUri).toURL()).build()
+jwt("tokenx") {
+    realm = "demo-tjeneste"
+    verifier(jwkProvider, tokenXIssuer) {
+        withAudience(tokenXClientId)
+        acceptLeeway(3)
+    }
+    validate { credential ->
+        if (credential.payload.audience.contains(tokenXClientId)) JWTPrincipal(credential.payload) else null
+    }
+}
+```
+
+#### 5. Ubeskyttet `GET /api/vedtak/{fnr}` og manglende autorisasjon på `POST /api/vedtak` (`Routes.kt:25-33`)
+- `GET /api/vedtak/{fnr}` ligger utenfor `authenticate("tokenx")`, slik at hvem som helst kan lese vedtak for alle personer. I tillegg havner `fnr` i URL-en i tilgangslogger og proxyer. Hent heller `pid` fra verifisert `JWTPrincipal` (for innlogget borger), eller bruk `POST` med body og tilgangskontroll dersom saksbehandler skal slå opp.
+- `POST /api/vedtak` verifiserer ikke at innringer har rettighet til å fatte vedtak for `request.fnr`. Kontroller alltid ressurseierskap eller rollekrav mot claims i tokenet.
+
+#### 6. Duplikate vedtak og manglende feilhåndtering i Kafka-konsument (`VedtakConsumer.kt:24-33`)
+- Hvis `producer.send(...).get()` på linje 33 feiler, kjører `retry(3)` hele `behandle(melding)` på nytt og lagrer et nytt vedtak med ny `vedtakId` for samme sak.
+- `consumer.commitSync()` kjøres først etter hele batchen (linje 27). Feiler én melding, reprosesseres tidligere meldinger i batchen ved omstart.
+- `json.decodeFromString` på linje 24 er ikke beskyttet av feilhåndtering; én ugyldig melding dreper konsumenttråden permanent. Gjør lagring idempotent (f.eks. unik skranke på `sak_id`/dedupliseringsnøkkel eller outbox-mønster), og håndter deserialiseringsfeil og `WakeupException` eksplisitt.
+

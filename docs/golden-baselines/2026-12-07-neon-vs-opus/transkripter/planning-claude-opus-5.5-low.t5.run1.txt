@@ -1,0 +1,12 @@
+**TokenX.** A veksler brukerens token til et nytt token med B som audience (on-behalf-of), så brukerkonteksten og audit-sporet følger med.
+
+- **A:** `tokenx.enabled: true`. Token-utveksling via Texas eller `TOKEN_X_*`-miljøvariablene.
+- **B:** `tokenx.enabled: true` og `accessPolicy.inbound.rules` med A. B validerer `iss`, `aud`, signatur og `exp`.
+- **A** trenger i tillegg `accessPolicy.outbound.rules` med B.
+
+Gjelder brukere logget inn med ID-porten. Hvis brukeren er en saksbehandler logget inn med Entra ID, bruker du Entra ID On-Behalf-Of (`azure.application.enabled: true`).
+
+Bruk ikke Entra ID client_credentials når du har brukerkontekst. Da mister du brukerens identitet i audit-sporet.
+
+Si «forklar» for detaljer.
+

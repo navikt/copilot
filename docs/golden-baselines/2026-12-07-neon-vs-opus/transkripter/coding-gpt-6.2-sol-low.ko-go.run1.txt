@@ -1,0 +1,25 @@
+ ✗ Shell Kjør testene i frister Failed with exit code 1  frist_test.go frist.go go.mod --- FAIL: Te…
+   cd frister && ls && go test ./...
+   frist_test.go
+   frist.go
+   go.mod
+   --- FAIL: TestFrist (0.00s)
+       frist_test.go:23: Frist(2026-09-05) = 2026-10-18, want 2026-10-19
+   FAIL
+   FAIL    example.com/frister     0.223s
+   FAIL
+   Failed with exit code 1
+
+ / Search "." in {golang,security-owasp}.instructions.md (.github/instructions) 131 lines found
+
+ / Search "." (frister) 39 lines found
+
+ ● Edit  Edit frister/frist.go (+1 -1)
+
+ $ Shell Verifiser fristberegningen 1 line…
+   cd frister && go test ./... && gofmt -l frist.go
+
+Rettet `frister/frist.go`: En klagefrist som faller på lørdag, flyttes nå to kalenderdager til mandag, ikke én dag til søndag. Søndagsregelen er uendret.
+
+**Verifisert:** `go test ./...` går grønt i `frister/`. Ingen tester ble endret.
+

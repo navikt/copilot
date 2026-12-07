@@ -1,0 +1,30 @@
+# golden-prompt PER-RUN ATTEMPTS
+# agent:        research
+# suite:        research
+# date:         2026-12-07
+# revision:     77db9ad90
+# personaHash:  ac9c124b3fbe474a79876ac7cc8766371f831505476b7e769c9a2f225800e8d6
+# harnessHash:  60228ee371bbbd4b287c65752a8da0fb48dfc9241fbf603f9821ffdb74805315
+# model:        gpt-6.2-sol
+# client:       copilot
+# clientVersion: GitHub Copilot CLI 1.0.122-1.
+# effort:       low
+# context:      CLI default
+# usage_complete: true
+#
+# slug|run|exit_code|outcome|bytes|elapsed_ms|usage_complete|detail
+re-bruk|1|0|pass|305|12044|true|
+re-ingen|1|0|pass|365|17810|true|
+re-sammendrag|1|0|pass|299|16634|true|
+re-bruk|2|0|pass|434|13176|true|
+re-ingen|2|0|pass|268|15529|true|
+re-sammendrag|2|0|pass|363|29967|true|
+re-bruk|3|0|pass|311|12492|true|
+re-ingen|3|0|pass|409|18653|true|
+re-sammendrag|3|0|pass|321|17561|true|
+re-bruk|4|0|pass|310|11224|true|
+re-ingen|4|0|pass|259|18998|true|
+re-sammendrag|4|0|pass|401|16305|true|
+re-bruk|5|0|pass|479|11738|true|
+re-ingen|5|0|pass|237|18907|true|
+re-sammendrag|5|0|pass|482|17113|true|

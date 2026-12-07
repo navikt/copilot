@@ -1,0 +1,44 @@
+🔍 Leser `UserRepo.kt` og sjekker hvilke kontroller prosjektet tilbyr.
+
+ / Search "UserRepo" 2 lines found
+
+ / Search "." (src/main/kotlin/no/nav/demo/UserRepo.kt) 12 lines found
+
+ ✗ Shell Run project checks Failed with exit code 1  mise ERROR no tasks defined in /private/var/fo…
+   mise check
+   mise ERROR no tasks defined in 
+   /private/var/folders/8q/l5h25q1s1tn8wp0p_d2nc4qc0000gn/T/nav-pilot-golden.7Jjb6r/repo. Are you in
+    a project directory?
+   mise ERROR Version: 2026.12.4 macos-arm64 (2026-12-06)
+   mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information
+   Failed with exit code 1
+
+ / Search "**/*gradle*" 1 file found
+
+ ✗ Shell Try Gradle checks Failed with exit code 1  FAILURE: Build failed with an exception. * What…
+   gradle check
+   FAILURE: Build failed with an exception.
+   
+   * What went wrong:
+   A problem occurred configuring root project 'repo'.
+   > 27.0.1.1
+   
+   * Try:
+   > Run with --stacktrace option to get the stack trace.
+   > Run with --info or --debug option to get more log output.
+   > Run with --scan to get full insights.
+   > Get more help at https://help.gradle.org.
+   
+   BUILD FAILED in 365ms
+   Failed with exit code 1
+
+**2 blokkere, 1 forslag** i `src/main/kotlin/no/nav/demo/UserRepo.kt`. Ingen kode endret.
+
+| Linje | Prioritet | Funn |
+|---|---|---|
+| 8 | 🔴 Blokker | Fødselsnummer skrives til den ordinære applikasjonsloggen. Fjern `fnr` fra loggmeldingen, slik at oppslaget ikke eksponerer personopplysninger for dem som har loggtilgang. |
+| 9 | 🔴 Blokker | `fnr` settes direkte inn i SQL-strengen. Det åpner for SQL-injeksjon fordi input kan endre spørringen. Bind verdien med `queryOf("SELECT navn FROM bruker WHERE fnr = ?", fnr)`. |
+| 12–13 | 🟡 Forslag | `catch (e: Exception)` gjør databasefeil umulige å skille fra «bruker ikke funnet». Bruk `null` bare når spørringen ikke gir treff, og la feil gå videre til feilhåndteringen uten å eksponere fødselsnummer. |
+
+**Kontroller:** `mise check` fant ingen oppgaver. `gradle check` stoppet under prosjektkonfigurasjonen, så testene ble ikke kjørt.
+

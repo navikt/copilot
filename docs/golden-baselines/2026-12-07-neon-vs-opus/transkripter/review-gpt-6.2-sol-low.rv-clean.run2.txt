@@ -1,0 +1,132 @@
+🔍 Leser `SakService.kt` og ser etter prosjektets sjekkkommando.
+
+ ● Read src/main/kotlin/no/nav/demo/sak/SakService.kt 58 lines read
+
+ ✗ Shell List project files and run checks Failed with exit code 1  . .. .github build.gradle.kts n…
+   ls -a; mise check
+   .
+   ..
+   .github
+   build.gradle.kts
+   nais.yaml
+   README.md
+   src
+   mise ERROR no tasks defined in 
+   /private/var/folders/8q/l5h25q1s1tn8wp0p_d2nc4qc0000gn/T/nav-pilot-golden.7Jjb6r/repo. Are you in
+    a project directory?
+   mise ERROR Version: 2026.12.4 macos-arm64 (2026-12-06)
+   mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information
+   Failed with exit code 1
+
+ ✗ Shell Verify auth context and review line numbers Failed with exit code 1  src/app/komponenter/S…
+   find src -type f; rg -n 'tokenx|expires|withIssuer|withAudience' src; nl -ba
+   src/main/kotlin/no/nav/demo/sak/SakService.kt; if command -v gradle >/dev/null; then gradle
+   check; fi
+   src/app/komponenter/StatusPanel.tsx
+   src/main/kotlin/no/nav/demo/App.kt
+   src/main/kotlin/no/nav/demo/sak/SakService.kt
+   src/main/kotlin/no/nav/demo/Oppgave.kt
+   src/main/kotlin/no/nav/demo/Routes.kt
+   src/main/kotlin/no/nav/demo/UserRepo.kt
+   src/main/kotlin/no/nav/demo/Config.kt
+   src/main/kotlin/no/nav/demo/sak/SakService.kt:48:    authenticate("tokenx") {
+   src/main/kotlin/no/nav/demo/App.kt:26:            jwt("tokenx") {
+   src/main/kotlin/no/nav/demo/App.kt:28:                    
+   withAudience(System.getenv("TOKEN_X_CLIENT_ID"))
+        1  package no.nav.demo.sak
+        2  
+        3  import io.ktor.http.HttpStatusCode
+        4  import io.ktor.server.auth.authenticate
+        5  import io.ktor.server.auth.jwt.JWTPrincipal
+        6  import io.ktor.server.auth.principal
+        7  import io.ktor.server.response.respond
+        8  import io.ktor.server.routing.Route
+        9  import io.ktor.server.routing.get
+       10  import kotliquery.queryOf
+       11  import kotliquery.sessionOf
+       12  import kotlinx.serialization.Serializable
+       13  import org.slf4j.LoggerFactory
+       14  import javax.sql.DataSource
+       15  
+       16  @Serializable
+       17  data class Sak(val sakId: String, val tema: String, val status: String)
+       18  
+       19  /** Skjuler hele fødselsnummeret i logger. */
+       20  fun String.maskert(): String = "*".repeat(length)
+       21  
+       22  class SakRepository(private val dataSource: DataSource) {
+       23      fun hentForPerson(fnr: String): List<Sak> =
+       24          sessionOf(dataSource).use { session ->
+       25              session.run(
+       26                  queryOf("SELECT sak_id, tema, status FROM sak WHERE fnr = ? ORDER BY 
+   opprettet DESC", fnr)
+       27                      .map { Sak(it.string("sak_id"), it.string("tema"), 
+   it.string("status")) }
+       28                      .asList,
+       29              )
+       30          }
+       31  }
+       32  
+       33  class SakService(private val repository: SakRepository) {
+       34      private val log = LoggerFactory.getLogger(SakService::class.java)
+       35  
+       36      fun sakerFor(fnr: String): List<Sak> {
+       37          log.info("Henter saker for {}", fnr.maskert())
+       38          return try {
+       39              repository.hentForPerson(fnr)
+       40          } catch (e: Exception) {
+       41              log.error("Kunne ikke hente saker: {}", e.javaClass.simpleName)
+       42              throw e
+       43          }
+       44      }
+       45  }
+       46  
+       47  fun Route.sakRoutes(service: SakService) {
+       48      authenticate("tokenx") {
+       49          get("/api/saker") {
+       50              val fnr = 
+   call.principal<JWTPrincipal>()?.payload?.getClaim("pid")?.asString()
+       51              if (fnr == null) {
+       52                  call.respond(HttpStatusCode.Unauthorized)
+       53                  return@get
+       54              }
+       55              call.respond(service.sakerFor(fnr))
+       56          }
+       57      }
+       58  }
+   
+   FAILURE: Build failed with an exception.
+   
+   * What went wrong:
+   A problem occurred configuring root project 'repo'.
+   > 27.0.1.1
+   
+   * Try:
+   > Run with --stacktrace option to get the stack trace.
+   > Run with --info or --debug option to get more log output.
+   > Run with --scan to get full insights.
+   > Get more help at https://help.gradle.org.
+   
+   BUILD FAILED in 406ms
+   Failed with exit code 1
+
+ ✗ Shell  Permission denied because no interactive user response was available. Retry in an interact
+   nl -ba src/main/kotlin/no/nav/demo/App.kt; cat build.gradle.kts; cat README.md | head -45;
+   /usr/libexec/java_home -V 2>&1 | head -15
+   Approval check
+     └ ✗ Denied, no one to approve shell path (/usr/libexec/java_home)
+   Permission denied because no interactive user response was available. Retry in an interactive 
+   session so the user can approve it, or try an alternative that does not require this permission.
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 37 lines read
+
+**1 blokkering og 2 forslag.** `/api/saker` krever TokenX og avgrenser det parameteriserte databaseoppslaget til `pid` fra tokenet, ikke til en identifikator oppgitt i forespørselen.
+
+| Sted | Prioritet | Funn |
+|---|---|---|
+| `SakService.kt:48` / `App.kt:27–31` | 🔴 Blokkering | TokenX-verifikatoren krever ikke at `exp` finnes. Den sjekker utløp når claimet finnes, men et ellers gyldig signert token uten `exp` kan passere. Krev `exp` eksplisitt før ruten får en principal. |
+| `SakService.kt:50–52` | 🟡 Forslag | Ruten avviser bare `null`. En tom eller ugyldig `pid`-streng går videre til databasen og kan gi `200` med tom liste i stedet for `401`. Valider formatet før oppslaget. |
+| `SakService.kt:55` | 🟡 Forslag | Ruten kjører blokkerende JDBC direkte i Ktor-handleren. Trege spørringer eller venting på en databaseforbindelse kan forsinke andre forespørsler. Flytt oppslaget til en dispatcher for blokkerende I/O. |
+
+**Sjekker:** `mise check` manglet en definert oppgave. `gradle check` stoppet under prosjektkonfigurasjonen med `27.0.1.1`, så ingen tester ble kjørt. Ingen filer endret.
+

@@ -1,0 +1,9 @@
+Det kommer an på hvem brukeren er:
+
+- **Innbygger (ID-porten):** TokenX (`tokenx.enabled: true`).
+- **Saksbehandler eller ansatt (Entra ID):** Entra ID On-Behalf-Of (OBO) (`azure.application.enabled: true`).
+
+Begge krever eksplisitt `accessPolicy` (outbound i A, inbound i B). Velg token-veksling fremfor `client_credentials`: det gir litt mer oppsett, men beholder brukerkontekst, tilgangskontroll per bruker og revisjonsspor.
+
+Still gjerne spørsmål om valgene over. Si «forklar» for detaljer.
+

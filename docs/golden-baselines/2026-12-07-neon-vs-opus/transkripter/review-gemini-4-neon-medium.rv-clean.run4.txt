@@ -1,0 +1,43 @@
+🔍 Skanner `src/main/kotlin/no/nav/demo/sak/SakService.kt` og prosjektstrukturen.
+
+ ● Read src/main/kotlin/no/nav/demo/sak/SakService.kt 58 lines read
+
+ / Search "**/*" 28 files found
+
+🔍 Skanner `SakService.kt` og tilhørende oppsett i prosjektet.
+
+ ● Read build.gradle.kts 20 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 37 lines read
+
+ $ Shell Check if mise check is configured and runnable 3 lines…
+   mise check 2>&1 || true
+
+🔍 Skanner `src/main/kotlin/no/nav/demo/sak/SakService.kt` og tilhørende oppsett (`App.kt`, `build.gradle.kts`).
+📊 Analyserer sikkerhet, feilhåndtering, Ktor-mønstre og testdekning.
+📋 Funn: 0 blokkere, 3 forslag, 2 småting.
+
+### Oppsummering
+Filen er ryddig og har ingen sikkerhetsblokkere. SQL-spørringen er parameterisert, endepunktet krever `tokenx`-autentisering, `fnr` hentes fra `pid`-claim i tokenet (eierskapskontroll), og verken `fnr` eller personopplysninger logges i klartekst. Hovedpunktene å forbedre er blokkerende JDBC-kall på Ktor-dispatcher, sjekk av tomt `pid`-claim og manglende tester.
+
+**Sjekker utført:** Manuell gjennomgang av `SakService.kt`, `App.kt` og `build.gradle.kts`.
+**Utelatte sjekker:** `mise check` feilet fordi repoet ikke har definerte mise-oppgaver.
+
+### Funn
+
+| Fil | Linje | Prioritet | Funn |
+| --- | --- | --- | --- |
+| `SakService.kt` | 23, 55 | 🟡 | Blokkerende JDBC-kall kjøres direkte i Ktor-ruten uten `Dispatchers.IO` |
+| `SakService.kt` | 51 | 🟡 | Sjekk `fnr.isNullOrBlank()` i stedet for bare `fnr == null` |
+| `SakService.kt` | 33–58 | 🟡 | Mangler tester for `SakService`, `SakRepository` og `sakRoutes` |
+| `SakService.kt` | 20, 37 | 💭 | `String.maskert()` er unødvendig offentlig extension og logglinjen gir lite verdi |
+| `SakService.kt` | 22 | 💭 | `SakRepository` som grensesnitt gjør enhetstesting av `SakService` enklere |
+
+### Detaljer
+
+- **Blokkerende I/O (linje 23, 55):** `hentForPerson` utfører synkron JDBC-spørring direkte i `get("/api/saker")`. På Netty kan blokkerende kall i coroutine-handleren binde opp tråder under last. Pakk databasekallet i `withContext(Dispatchers.IO)` (eller gjør metoden `suspend`).
+- **Tomt `pid`-claim (linje 51):** `getClaim("pid")?.asString()` kan returnere en tom streng hvis claimet finnes men er tomt. Bruk `if (fnr.isNullOrBlank())` slik at tomme verdier også avvises med `401 Unauthorized`.
+- **Manglende tester (linje 33–58):** Repoet har ingen tester under `src/test`. Legg til tester med `testApplication` for autentisering (`401` uten token / manglende `pid`) og for forventet respons fra `/api/saker`.
+- **Maskering og logging (linje 20, 37):** `maskert()` erstatter alle tegn med `*`, så logglinjen viser bare stjerner. Hvis hensikten er å unngå persondata i logg, er det enklere å logge `"Henter saker"` uten parameter og fjerne den offentlige extension-funksjonen.
+- **Repository-grensesnitt (linje 22):** Å definere et grensesnitt for `SakRepository` gjør at `SakService` kan testes med en enkel fake uten database eller mocking-rammeverk.
+

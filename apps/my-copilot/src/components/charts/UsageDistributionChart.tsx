@@ -14,7 +14,8 @@ interface UsageDistributionChartProps {
   distribution: UsageDistribution | null;
   /** Current logged-in user's total credits consumed this month, if known. */
   currentUserCredits?: number | null;
-  currentUserBudgetCredits?: number | null;
+  /** The user's own monthly limit in USD including påfyll; set only when it is above the standard limit. */
+  ownLimitUsd?: number | null;
 }
 
 // Same bucket order used server-side (copilot-api bigquery_stats.go getCreditsHistogram).
@@ -102,7 +103,7 @@ const barLabels: Plugin<"bar", BarLabelOptions> = {
 const UsageDistributionChart: React.FC<UsageDistributionChartProps> = ({
   distribution,
   currentUserCredits,
-  currentUserBudgetCredits,
+  ownLimitUsd,
 }) => {
   if (!distribution || distribution.num_users === 0) {
     return <BodyShort className="text-gray-500">Ingen fordelingsdata tilgjengelig ennå.</BodyShort>;
@@ -127,9 +128,7 @@ const UsageDistributionChart: React.FC<UsageDistributionChartProps> = ({
   const budgetUsd = distribution.budget_credits * 0.01;
 
   const currentUserBucket =
-    currentUserCredits != null
-      ? bucketForCredits(currentUserCredits, currentUserBudgetCredits ?? distribution.budget_credits)
-      : null;
+    currentUserCredits != null ? bucketForCredits(currentUserCredits, distribution.budget_credits) : null;
   const currentUserBucketIndex = currentUserBucket ? buckets.indexOf(currentUserBucket) : -1;
 
   const chartData = {
@@ -218,16 +217,21 @@ const UsageDistributionChart: React.FC<UsageDistributionChartProps> = ({
       </Heading>
       <BodyShort size="small" className="text-gray-600" style={{ marginBottom: "var(--ax-space-32)" }}>
         {populationText(distribution)}{" "}
-        {`Søylene viser hvor mange brukere som ligger i hvert intervall, regnet mot ${formatNumber(distribution.budget_credits)} AI Credits (${formatNumber(budgetUsd)} dollar) i måneden.`}{" "}
+        {`Søylene viser hvor mange brukere som ligger i hvert intervall. 100 % er standardgrensen på ${formatNumber(distribution.budget_credits)} AI Credits (${formatNumber(budgetUsd)} dollar) i måneden. Over 100 % betyr at brukeren har fått påfyll eller høyere grense.`}{" "}
         Intervaller med færre enn fem brukere er merket &lt;{MIN_USERS}. Bare du ser hvor du selv ligger.
         {currentUserBucket && (
           <>
             {" "}
-            Du er i intervallet <strong>{BUCKET_LABELS[currentUserBucket] ?? currentUserBucket}</strong>, målt mot{" "}
-            {currentUserBudgetCredits == null ? "samme beløp som søylene" : "din egen grense"}.
+            Du er i intervallet <strong>{BUCKET_LABELS[currentUserBucket] ?? currentUserBucket}</strong>, målt mot
+            standardgrensen.
           </>
         )}
       </BodyShort>
+      {ownLimitUsd != null && (
+        <BodyShort size="small" className="text-gray-600" style={{ marginBottom: "var(--ax-space-16)" }}>
+          Din grense denne måneden: {formatNumber(ownLimitUsd)} USD (inkludert påfyll)
+        </BodyShort>
+      )}
       <div className="h-64">
         <Bar
           data={chartData as Parameters<typeof Bar>[0]["data"]}

@@ -1,0 +1,32 @@
+🔍 Scanning `src/main/kotlin/no/nav/demo/sak/SakService.kt` og prosjektstruktur.
+
+ ● List directory . 5 files found
+
+ ● Read src/main/kotlin/no/nav/demo/sak/SakService.kt 58 lines read
+
+🔍 Skanner `SakService.kt` og sjekker om tester/byggesjekker kan kjøres.
+
+ / Search "src/**/*" 7 files found
+
+ $ Shell Check if mise or gradle is available 1 line…
+   which mise gradlew ./gradlew 2>&1 || true
+
+🔍 Skanner `src/main/kotlin/no/nav/demo/sak/SakService.kt`
+📊 Analyserer mot Nav-konvensjoner og sikkerhetsregler (merknad: `mise check` ble ikke kjørt fordi repoet mangler `mise.toml` og Gradle-wrapper)
+📋 Funn: 0 blokkere, 2 forslag, 1 flisespikkeri
+
+### Summary
+Koden er ryddig og har god sikkerhetshygiene: SQL-spørringen er parameterisert, fødselsnummer maskeres før logging, autentisering med `tokenx` henter `pid` fra tokenet (som sikrer at bruker kun ser egne saker), og databasesesjonen lukkes med `.use`. Ingen blokkere funnet.
+
+### Findings
+
+| File | Line | Priority | Issue |
+|------|------|----------|-------|
+| `SakService.kt` | 51 | 🟡 | Sjekk `fnr.isNullOrBlank()` i stedet for `fnr == null` for å avvise tomme `pid`-claims ved systemgrensen. |
+| `SakService.kt` | — | 🟡 | Mangler tester for `SakRepository`, `SakService` og `sakRoutes` (ingen `src/test/` i repoet). |
+| `SakService.kt` | 20 | 💭 | `String.maskert()` er `public` på toppnivå; vurder `private` hvis den kun brukes i denne filen. |
+
+### Details
+- **Linje 51 (`isNullOrBlank`)**: `getClaim("pid")?.asString()` kan returnere en tom streng dersom claimet finnes men er blankt. `isNullOrBlank()` sikrer at ugyldige verdier avvises med `401 Unauthorized` før de når tjenestelaget.
+- **Tester**: Ny forretnings- og rutelogikk bør ha tilhørende enhets- og rutetester (f.eks. med `testApplication` for å verifisere `401` uten token/pid og `200` med gyldig token).
+

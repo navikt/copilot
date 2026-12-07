@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -136,6 +137,11 @@ func cmdSync(scope *InstallScope, ref, sourceRepo string, apply, jsonOutput bool
 	}
 	if apply && scope.IsUser() && !syncCancelled && (err == nil || errors.Is(err, errUpdatesAvailable)) {
 		mcpBackfillOpenCodeProtocol(providerpkg.CachedMCPRegistryEntries())
+		out := io.Writer(os.Stdout)
+		if jsonOutput {
+			out = os.Stderr
+		}
+		mcpSyncBrokerSpecs(out)
 	}
 	return syncFailed(scope, err, jsonOutput)
 }

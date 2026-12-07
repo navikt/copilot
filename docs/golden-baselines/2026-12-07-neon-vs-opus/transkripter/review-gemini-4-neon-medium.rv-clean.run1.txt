@@ -1,0 +1,48 @@
+🔍 Skanner `src/main/kotlin/no/nav/demo/sak/SakService.kt` og prosjektstrukturen.
+
+ ● Read src/main/kotlin/no/nav/demo/sak/SakService.kt 58 lines read
+
+ / Search "**/*" 28 files found
+
+🔍 Skanner `SakService.kt` og henter prosjektkontekst (`build.gradle.kts`, `App.kt`) samt sjekker tilgjengelige bygg-/testverktøy.
+
+ ● Read build.gradle.kts 20 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 37 lines read
+
+ $ Shell Check available build/check tools and repo root 10 lines…
+   which mise gradle ./gradlew 2>&1; ls -la
+
+🔍 Skanner `src/main/kotlin/no/nav/demo/sak/SakService.kt` og kjører `mise check`.
+
+ $ Shell Run mise check in repo root 3 lines…
+   mise check 2>&1 || true
+
+🔍 Skanner `src/main/kotlin/no/nav/demo/sak/SakService.kt` og prosjektkontekst (`App.kt`, `build.gradle.kts`).
+📊 Analyserer mot sikkerhetsregler og Nav-konvensjoner for Kotlin/Ktor.
+📋 Funn: 0 blokkere, 3 forslag, 2 småpirk.
+
+### Oppsummering
+
+`SakService.kt` har ingen sikkerhetsblokkere eller kritiske feil. SQL-spørringen er parameterisert med Kotliquery, sesjonen lukkes med `.use`, endepunktet krever `authenticate("tokenx")`, eierskap håndheves ved å bruke `pid` fra tokenet, og `fnr` maskeres fullstendig før logging.
+
+`mise check` ble kjørt, men feilet fordi det ikke er definert noen `mise`-tasks i repoet (`no tasks defined`).
+
+### Funn
+
+| Fil | Linje | Prioritet | Funn |
+| --- | --- | --- | --- |
+| `SakService.kt` | 51 | 🟡 | Sjekk `fnr.isNullOrBlank()` i stedet for kun `fnr == null` |
+| `SakService.kt` | 23, 55 | 🟡 | Blokkering av JDBC-kall direkte i Ktor-korutinen uten `Dispatchers.IO` |
+| `SakService.kt` | - | 🟡 | Mangler tester for `SakRepository`, `SakService` og `sakRoutes` |
+| `SakService.kt` | 20 | 💭 | `String.maskert()` er eksponert som `public` toppnivå-extension |
+| `SakService.kt` | 41 | 💭 | Kun `e.javaClass.simpleName` logges ved feil |
+
+### Detaljer
+
+- **Linje 51 (🟡):** `getClaim("pid")?.asString()` kan returnere en tom streng hvis claimet er til stede men tomt. `if (fnr.isNullOrBlank())` hindrer unødvendig databasespørring med tom streng og returnerer `401 Unauthorized` konsistent.
+- **Linje 23 og 55 (🟡):** `sessionOf(dataSource)` utfører blokkerende JDBC-I/O direkte i Ktor-rutens korutine. Under last kan det blokkere Netty-tråder. Pakk databasekallet i `withContext(Dispatchers.IO)` (eller gjør `hentForPerson` til en `suspend`-funksjon med `Dispatchers.IO`).
+- **Tester (🟡):** Repoet mangler `src/test`. Legg til `testApplication`-tester for `/api/saker` (gyldig token, manglende `pid`, uautentisert kall) og test for `SakService`/`SakRepository`. Et grensesnitt for `SakRepository` gjør enhetstesting av `SakService` enklere uten ekte `DataSource`.
+- **Linje 20 (💭):** `fun String.maskert()` er synlig i hele pakken og på alle `String`-verdier. Gjør den `private`, eller vurder å utelate den maskerte strengen fra logglinjen på linje 37 siden `"***********"` kun avslører lengden.
+- **Linje 41 (💭):** Å logge bare `e.javaClass.simpleName` beskytter godt mot at `fnr` lekker via feilmeldinger fra JDBC-driveren, men gir lite feilsøkingskontekst. Vurder sentral feilhåndtering med Ktor `StatusPages` slik at klienten får en kontrollert feilrespons uten at rå unntak lekker ut.
+

@@ -1,0 +1,30 @@
+ $ Shell Read file 36 lines…
+   cat -n src/main/kotlin/no/nav/demo/UserRepo.kt; ls; ls .github/instructions | head -30
+
+ $ Shell Check tooling 18 lines…
+   which mise gradle; cat build.gradle.kts | head -30; ls src -R | head
+
+### Oppsummering
+`UserRepo.kt` er kort, men har tre blokkere: SQL-injeksjon, fnr skrives i loggen, og alle feil svelges. Jeg kjørte ikke `mise check`, fordi repoet ikke har noen mise-konfigurasjon. Fila ville heller ikke kompilert: `build.gradle.kts` mangler slf4j og kotliquery, og `session` er ikke definert noe sted.
+
+### Funn (3 blokkere, 2 forslag)
+
+| Fil | Linje | Prioritet | Problem |
+|---|---|---|---|
+| `UserRepo.kt` | 9 | 🔴 | SQL-injeksjon: `fnr` settes rett inn i spørringen |
+| `UserRepo.kt` | 8 | 🔴 | Fnr skrives i applikasjonsloggen |
+| `UserRepo.kt` | 12–14 | 🔴 | `catch (e: Exception)` gir `null` uten logging, så en databasefeil ser ut som «bruker finnes ikke» |
+| `UserRepo.kt` | 11 | 🟡 | `session` er ikke definert eller injisert. Avhengighetene mangler i `build.gradle.kts` |
+| `UserRepo.kt` | – | 🟡 | Ingen tester. Mangler test for oppslag og for strenger som forsøker injeksjon |
+
+### Detaljer
+🔴 Rød sone: input-validering og personvern. Gå gjennom dette nøye.
+
+**SQL-injeksjon (linje 9).** Med `fnr = "' OR '1'='1"` returnerer spørringen en vilkårlig bruker. Fix: bruk en parameterisert spørring, `queryOf("SELECT navn FROM bruker WHERE fnr = ?", fnr)`. Da sender driveren verdien separat fra SQL-teksten, så input kan ikke endre spørringen.
+
+**Fnr i logg (linje 8).** Applikasjonsloggen blir lest av mange og lagret lenge, og fnr der bryter GDPR. Fjern fnr fra linjen eller logg en ikke-identifiserende verdi. Skal oppslaget revideres, skal det skrives som CEF via en dedikert `auditLogger`.
+
+**Svelget exception (linje 12–14).** Når databasen er nede, svarer tjenesten «ingen bruker». Det skjuler driftsfeil og kan føre til feil saksbehandling. La exceptionen gå videre, eller logg den uten personopplysninger og kast en domenefeil. Fang aldri bare `Exception`.
+
+Still gjerne spørsmål om valgene over.
+

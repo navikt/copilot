@@ -365,8 +365,9 @@ export const fleetApi = {
     }),
   approveServer: (namespace: string, name: string, generation: number, contentHash: string) =>
     fleetGet<MCPServer>(`${ns(namespace)}/mcpservers/${seg(name)}/approval`, "POST", { generation, contentHash }),
-  revokeServer: (namespace: string, name: string, reason: string, block: boolean) =>
-    fleetGet<MCPServer>(`${ns(namespace)}/mcpservers/${seg(name)}/revocation`, "POST", { reason, block }),
+  // generation: the published one the user saw; fleet-control answers 409 if it has changed since.
+  revokeServer: (namespace: string, name: string, reason: string, block: boolean, generation?: number) =>
+    fleetGet<MCPServer>(`${ns(namespace)}/mcpservers/${seg(name)}/revocation`, "POST", { reason, block, generation }),
   // Owner team only; fleet-control decides whether toGeneration may be used again (#3071).
   rollbackServer: (namespace: string, name: string, fromGeneration: number, toGeneration: number, reason: string) =>
     fleetGet<MCPServer>(`${ns(namespace)}/mcpservers/${seg(name)}/rollback`, "POST", {

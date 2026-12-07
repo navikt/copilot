@@ -1,0 +1,46 @@
+🔍 Scanning `src/main/kotlin/no/nav/demo/UserRepo.kt` og sjekker prosjektstrukturen.
+
+ ● List directory . 5 files found
+
+ ● Read src/main/kotlin/no/nav/demo/UserRepo.kt 15 lines read
+
+🔍 Scanning `src/main/kotlin/no/nav/demo/UserRepo.kt`
+📊 Analyzing mot sikkerhets- og Kotlin-regler
+📋 Findings: 2 blockers, 1 suggestion
+
+### Oppsummering
+Filen inneholder to alvorlige sikkerhetsfeil (SQL-injeksjon og logging av fødselsnummer) samt feilhåndtering som svelger unntak. Disse må rettes før merge.
+
+*Sjekker:* Statisk gjennomgang av `src/main/kotlin/no/nav/demo/UserRepo.kt`. `mise check` ble hoppet over fordi repoet ikke har `mise.toml`.
+
+### Findings
+
+| File | Line | Priority | Issue |
+|------|------|----------|-------|
+| `UserRepo.kt` | 8 | 🔴 | Logger fødselsnummer (`fnr`) til applikasjonsloggen |
+| `UserRepo.kt` | 9 | 🔴 | SQL-injeksjon: strenginterpolering i SQL-spørring |
+| `UserRepo.kt` | 12 | 🟡 | Svelger `Exception` og returnerer `null` uten kontekst |
+
+### Details
+
+🔴 Rød sone: logging av personopplysninger og parameterisering av SQL — gå gjennom disse nøye.
+
+1. **Logging av `fnr` (linje 8 — 🔴 Blocker)**
+   Fødselsnummer er personopplysninger og skal aldri skrives til vanlig applikasjonslogg. Det bryter med GDPR og Navs sikkerhetskrav. (Hvis oppslag skal spores ved visning til saksbehandler, skal det logges i CEF-format til en dedikert `auditLogger` med `additivity="false"`.)
+   ```kotlin
+   // Fjern fnr fra logglinjen
+   logger.info("Slår opp bruker")
+   ```
+
+2. **SQL-injeksjon (linje 9 — 🔴 Blocker)**
+   Å sette `$fnr` rett inn i SQL-strengen lar en angriper manipulere spørringen. Bruk parameterisert spørring med `queryOf`:
+   ```kotlin
+   val query = queryOf("SELECT navn FROM bruker WHERE fnr = ?", fnr)
+   session.run(query.map { it.string("navn") }.asSingle)
+   ```
+
+3. **Svelget unntak (linje 12–14 — 🟡 Suggestion)**
+   `catch (e: Exception) { null }` gjør at databasefeil, tilkoblingsbrudd og SQL-feil ser ut som «bruker ikke funnet». La unntaket propagere eller logg feilen (uten `fnr`) og kast videre med kontekst.
+
+Still gjerne spørsmål om valgene over.
+

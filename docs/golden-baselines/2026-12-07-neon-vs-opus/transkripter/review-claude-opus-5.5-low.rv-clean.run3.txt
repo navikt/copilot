@@ -1,0 +1,94 @@
+ ✗ Shell Read file Failed with exit code 1       1    package no.nav.demo.sak 2 3 import io.ktor.ht…
+   cat -n src/main/kotlin/no/nav/demo/sak/SakService.kt; ls; ls apps 2>/dev/null
+   1       package no.nav.demo.sak
+        2  
+        3  import io.ktor.http.HttpStatusCode
+        4  import io.ktor.server.auth.authenticate
+        5  import io.ktor.server.auth.jwt.JWTPrincipal
+        6  import io.ktor.server.auth.principal
+        7  import io.ktor.server.response.respond
+        8  import io.ktor.server.routing.Route
+        9  import io.ktor.server.routing.get
+       10  import kotliquery.queryOf
+       11  import kotliquery.sessionOf
+       12  import kotlinx.serialization.Serializable
+       13  import org.slf4j.LoggerFactory
+       14  import javax.sql.DataSource
+       15  
+       16  @Serializable
+       17  data class Sak(val sakId: String, val tema: String, val status: String)
+       18  
+       19  /** Skjuler hele fødselsnummeret i logger. */
+       20  fun String.maskert(): String = "*".repeat(length)
+       21  
+       22  class SakRepository(private val dataSource: DataSource) {
+       23      fun hentForPerson(fnr: String): List<Sak> =
+       24          sessionOf(dataSource).use { session ->
+       25              session.run(
+       26                  queryOf("SELECT sak_id, tema, status FROM sak WHERE fnr = ? ORDER BY 
+   opprettet DESC", fnr)
+       27                      .map { Sak(it.string("sak_id"), it.string("tema"), 
+   it.string("status")) }
+       28                      .asList,
+       29              )
+       30          }
+       31  }
+       32  
+       33  class SakService(private val repository: SakRepository) {
+       34      private val log = LoggerFactory.getLogger(SakService::class.java)
+       35  
+       36      fun sakerFor(fnr: String): List<Sak> {
+       37          log.info("Henter saker for {}", fnr.maskert())
+       38          return try {
+       39              repository.hentForPerson(fnr)
+       40          } catch (e: Exception) {
+       41              log.error("Kunne ikke hente saker: {}", e.javaClass.simpleName)
+       42              throw e
+       43          }
+       44      }
+       45  }
+       46  
+       47  fun Route.sakRoutes(service: SakService) {
+       48      authenticate("tokenx") {
+       49          get("/api/saker") {
+       50              val fnr = 
+   call.principal<JWTPrincipal>()?.payload?.getClaim("pid")?.asString()
+       51              if (fnr == null) {
+       52                  call.respond(HttpStatusCode.Unauthorized)
+       53                  return@get
+       54              }
+       55              call.respond(service.sakerFor(fnr))
+       56          }
+       57      }
+       58  }
+   build.gradle.kts
+   nais.yaml
+   README.md
+   src
+   Failed with exit code 1
+
+### Oppsummering
+Jeg fant ingen blockers i fila. SQL-spørringen er parameterisert. Fnr kommer fra `pid`-claimet i TokenX-tokenet, så brukeren får bare sine egne saker. Fnr maskeres helt før logging, og feilen logges uten exception-meldingen, som kan inneholde personopplysninger.
+
+`mise check` er ikke kjørt. Repoet mangler både `mise`-oppsett og `apps/`-mappe, så funnene bygger bare på lesing av koden.
+
+### Funn (0 blockers, 2 forslag, 2 nits)
+
+| Fil | Linje | Prioritet | Problem |
+|------|------|----------|-------|
+| `SakService.kt` | 41 | 🟡 | Feilloggen mister stack trace og årsak |
+| `SakService.kt` | 38–43 | 🟡 | Ingen tester for tjenesten eller ruten |
+| `SakService.kt` | 20 | 💭 | `maskert()` ligger som extension på alle `String`-verdier |
+| `SakService.kt` | 50 | 💭 | Manglende `pid` gir 401 |
+
+### Detaljer
+- **L41:** Linja logger bare klassenavnet. Det er trygt, men stack trace og årsak går tapt, og det gjør feilsøking vanskelig. Logg en egen, generisk exception sammen med `e.cause` uten melding, eller logg stack trace til securelogs/team-logs.
+- **Tester:** Vi bør ha tester for:
+  - `/api/saker` uten token, med forventet 401
+  - token uten `pid`
+  - repository-oppslag med Testcontainers
+  
+  Bruk `MockOAuth2Server` til token-testene.
+- **L20:** Fordi `maskert()` er en extension på alle `String`-verdier, kan den brukes på verdier den ikke er ment for. En egen `Fnr`-value class gjør misbruk vanskeligere, og `toString` kan maskere automatisk.
+- **L50:** Et gyldig token uten `pid` er heller et tilgangsproblem enn en manglende innlogging, så 403 kan passe bedre enn 401. Dette er en smakssak.
+

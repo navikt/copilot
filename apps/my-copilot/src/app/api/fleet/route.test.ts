@@ -159,6 +159,43 @@ describe("POST /api/fleet", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it("sends the published generation the user saw with a revoke", async () => {
+    fetch.mockResolvedValueOnce(new Response("{}", { status: 200 }));
+    await post({ action: "revoke", namespace: "team-a", name: "docs", reason: "x", generation: "3" });
+    fetch.mockResolvedValueOnce(new Response("{}", { status: 200 }));
+    await post({ action: "revoke", namespace: "team-a", name: "docs", reason: "x", generation: 3 });
+    expect(
+      fetch.mock.calls
+        .filter(([url]) => String(url).endsWith("/revocation"))
+        .map(([, init]) => JSON.parse(init.body).generation)
+    ).toEqual([3, 3]);
+    const sent = fetch.mock.calls.find(([url]) => String(url).endsWith("/revocation"));
+    expect(JSON.parse(sent![1].body)).toEqual({ reason: "x", block: false, generation: 3 });
+    fetch.mockClear();
+    fetch.mockResolvedValueOnce(new Response("{}", { status: 200 }));
+    await post({ action: "revoke", namespace: "team-a", name: "docs", reason: "x", generation: "" });
+    const none = fetch.mock.calls.find(([url]) => String(url).endsWith("/revocation"));
+    expect(JSON.parse(none![1].body)).not.toHaveProperty("generation");
+  });
+
+  it.each([
+    ["null", null],
+    ["array", [3]],
+    ["object", {}],
+    ["boolean", true],
+    ["garbage", "3x"],
+    ["negative", "-3"],
+    ["negative number", -3],
+    ["fraction", 1.5],
+    ["overflow", "9".repeat(400)],
+    ["unsafe", "9007199254740993"],
+  ] as [string, unknown][])("refuses a %s generation instead of revoking unconditionally", async (_, generation) => {
+    fetch.mockClear();
+    const res = await post({ action: "revoke", namespace: "team-a", name: "docs", reason: "x", generation });
+    expect(res.status).toBe(400);
+    expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/revocation"))).toBe(false);
+  });
+
   it("treats only 409 as a conflict and shows fleet-control's message on 422", async () => {
     const body = { action: "revoke", namespace: "team-a", name: "docs", reason: "lekker data" };
     fetch.mockResolvedValueOnce(new Response("{}", { status: 409 }));

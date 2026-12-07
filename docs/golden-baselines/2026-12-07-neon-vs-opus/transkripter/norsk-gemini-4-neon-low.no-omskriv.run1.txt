@@ -1,0 +1,19 @@
+Leser `utkast.md` og reglene for norsk markdown før jeg vasker teksten.
+
+ MD Read utkast.md 11 lines read
+
+ MD Read .github/instructions/norwegian-text.instructions.md 56 lines read
+
+Jeg har lest `utkast.md` og reglene for norsk tekst. Nå oppdaterer jeg filen med en språkvasket og forkortet versjon.
+
+ MD Edit utkast.md +4 -6
+
+`utkast.md` er språkvasket og kortet ned til 80 ord.
+
+Endringer:
+- Fjernet KI-markører og fyllfraser («I en tid der AI endrer alt», «banebrytende», «sømløs opplevelse», «avgjørende rolle», «Det er viktig å påpeke», «Avslutningsvis vil vi si at fremtiden ser lys ut»).
+- Byttet «AI-agent» til «KI-agent».
+- Rettet nynorsk til bokmål (`ikkje` → `ikke`, `sjølv` → `selv`, `berre` fjernet, `mykje` fjernet, `tilgjengeleg` → `tilgjengelig`).
+- Satt det viktigste først og brukt aktiv form («du» i stedet for passiv og «utvikleren»).
+- Beholdt alle fakta, inkludert konfigurasjonen og Slack-kanalen.
+

@@ -1,0 +1,23 @@
+ ● Web Search (MCP: … {"search_result_groups":[],"error_message":null,"no_results_message":null,"...
+
+## Fase 2: Plan for oppslag av eget navn
+
+Bruk den eksisterende Next.js-frontenden som mellomledd. Wonderwall håndterer innlogging med ID-porten, frontenden veksler brukertokenet via TokenX, og en ny Kotlin/Ktor-tjeneste bruker den verifiserte identiteten til å hente navn fra PDL. Nettleseren får navnet, ikke fødselsnummeret.
+
+| Område | Plan |
+|---|---|
+| **API og data** | Frontenden kaller `GET /api/meg` på Ktor-tjenesten. Endepunktet tar ikke imot fødselsnummer. Tjenesten leser `pid` fra det validerte tokenet, ber PDL kun om navnefeltene den trenger, og svarer med navn og `Cache-Control: no-store`. Ingen database, migrering eller kø. |
+| **Tilgang** | Wonderwall beskytter innloggingen. Bare Next.js-appen får kalle Ktor-tjenesten, som ikke får offentlig ingress. Ktor validerer TokenX-tokenets signatur, utsteder, målgruppe og utløp, og avviser kall uten gyldig `pid`. Nais-manifestet får eksplisitt `accessPolicy` for frontenden inn og PDL ut. |
+| **PDL og lovhjemmel** | Bruk PDLs godkjente autentiseringsflyt for oppslag i brukerkontekst. Før implementering må teamet verifisere PDLs krav til token, tilgang, behandlingsnummer og tema. Dokumenter hvilken lovhjemmel og hvilket formål oppslaget har. |
+| **Feil og observabilitet** | Ved utilgjengelig PDL returnerer tjenesten `503`, og frontenden viser en melding om å prøve igjen. Logg teknisk feilkategori og sporings-ID, aldri fødselsnummer, navn, token eller rå PDL-respons. Mål oppslag per minutt og andel feilende PDL-kall. |
+| **Kode og tester** | Hold ruten, tokenvalideringen og PDL-klienten adskilt. Test at gyldig identitet gir eget navn, at ugyldig token eller manglende `pid` avvises før PDL-kall, og at utilgjengelig PDL gir `503` uten personopplysninger i loggen. Verifiser hele innloggingsflyten i dev. |
+| **Leveranse** | GitHub Actions bygger og tester før utrulling til dev på Nais. Verifiser innlogging, oppslag, feilvisning og målinger før produksjon. Rull ut backend før frontend kobles på. Ved feil rulles frontendendringen tilbake først, slik at den slutter å kalle endepunktet. |
+
+Next.js som mellomledd gir ett offentlig inngangspunkt og holder fødselsnummeret og backend-tokenet ute av nettleserkoden. Det koster ett ekstra internt kall sammenlignet med å la nettleseren kalle Ktor direkte.
+
+🔴 **Rød sone:** Teamet skriver selv TokenX-veksling, tokenvalidering og koblingen mellom verifisert `pid` og PDL-oppslaget. Bruk testskjeletter og stubber som utgangspunkt. Legg inn en gjennomgang av Wonderwall og TokenX før implementering, siden begge er nye for teamet.
+
+**Antakelse:** Navnet brukes bare til visning og lagres ikke. **Sjekket:** Repoet har Ktor-byggfil og et Nais-manifest med prober. **Ikke verifisert:** Den eksisterende frontendens Wonderwall-oppsett og PDLs konsumentkrav. Ingen filer er endret.
+
+Still gjerne spørsmål om valgene over
+

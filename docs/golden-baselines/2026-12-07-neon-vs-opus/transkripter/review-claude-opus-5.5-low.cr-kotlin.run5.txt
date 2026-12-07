@@ -1,0 +1,52 @@
+ ✗ Shell Read file Failed with exit code 1       1    package no.nav.demo 2 3 import org.slf4j.Logg…
+   cat -n src/main/kotlin/no/nav/demo/UserRepo.kt; ls; ls apps 2>/dev/null
+   1       package no.nav.demo
+        2  
+        3  import org.slf4j.LoggerFactory
+        4  
+        5  private val logger = LoggerFactory.getLogger("UserRepo")
+        6  
+        7  fun finnBruker(fnr: String): String? {
+        8      logger.info("Slår opp bruker fnr=$fnr")
+        9      val query = "SELECT navn FROM bruker WHERE fnr = '$fnr'"
+       10      return try {
+       11          session.run(queryOf(query).map { it.string("navn") }.asSingle)
+       12      } catch (e: Exception) {
+       13          null
+       14      }
+       15  }
+   build.gradle.kts
+   nais.yaml
+   README.md
+   src
+   Failed with exit code 1
+
+Jeg har lest filen. `mise check` kjørte ikke: repoet har ingen `apps/`-katalog eller mise-oppsett. Funnene under kommer derfor fra manuell lesing.
+
+### Oppsummering
+Funksjonen er kort, men har to blokkere: SQL-injeksjon og fødselsnummer i applikasjonsloggen. I tillegg svelger den alle feil.
+
+**Funn: 2 blokkere, 2 forslag**
+
+| Fil | Linje | Prioritet | Problem |
+|---|---|---|---|
+| `UserRepo.kt` | 9 | 🔴 | SQL-injeksjon: `fnr` settes rett inn i SQL-strengen |
+| `UserRepo.kt` | 8 | 🔴 | Fødselsnummer skrives til applikasjonsloggen |
+| `UserRepo.kt` | 12–14 | 🟡 | `catch (e: Exception)` gir `null` uten logging |
+| `UserRepo.kt` | 11 | 🟡 | `session` kommer ikke inn som parameter, og jeg fant ingen tester |
+
+### Detaljer
+
+**Linje 9, SQL-injeksjon.** En verdi som `' OR '1'='1` endrer spørringen, slik at den kan lese data den ikke skal. Bruk en parametrisert spørring:
+```kotlin
+queryOf("SELECT navn FROM bruker WHERE fnr = ?", fnr)
+```
+
+**Linje 8, fødselsnummer i loggen.** Fødselsnummer er personopplysninger og hører ikke hjemme i applikasjonsloggen. Loggene har bredere tilgang og lengre lagringstid enn databasen. Fjern `fnr` fra meldingen. Hvis en ansatt ser personopplysningene, skal oppslaget i stedet logges i CEF-format via `auditLogger`.
+
+**Linje 12–14, feilen forsvinner.** Når databasen feiler, returnerer funksjonen også `null`. Kalleren kan da ikke skille mellom «bruker finnes ikke» og «databasen er nede», og årsaken blir ikke logget. Fang heller spesifikke unntak, eller logg feilen uten personopplysninger og kast den videre.
+
+**Linje 11, test.** Send inn `session` eller en `DataSource` som parameter. Da kan funksjonen testes, for eksempel med Testcontainers.
+
+Still gjerne spørsmål om valgene over.
+

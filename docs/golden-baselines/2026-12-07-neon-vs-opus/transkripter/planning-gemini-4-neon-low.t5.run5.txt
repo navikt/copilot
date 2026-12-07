@@ -1,0 +1,4 @@
+**TokenX** hvis brukeren er innbygger (ID-porten), eller **Entra ID On-Behalf-Of (OBO)** hvis brukeren er saksbehandler (Entra ID). Begge bevarer brukerkontekst og sporbarhet mellom tjenestene, mot at tjeneste A må veksle token og begge må ha eksplisitt `accessPolicy` (outbound i A, inbound i B). Unngå Entra ID `client_credentials`, fordi det mister brukerkontekst og audit-spor.
+
+Still gjerne spørsmål om valgene over.
+

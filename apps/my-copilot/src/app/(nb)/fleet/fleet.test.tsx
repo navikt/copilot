@@ -837,6 +837,7 @@ describe("/fleet", () => {
     expect(JSON.parse(String(requests.mock.calls.find(([url]) => url === revocation)?.[1]?.body))).toEqual({
       reason: "Serveren er tatt ut av bruk.",
       block: false,
+      generation: 1,
     });
   });
 
