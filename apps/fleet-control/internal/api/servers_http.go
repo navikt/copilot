@@ -297,6 +297,8 @@ func (s *server) revokeServer(w http.ResponseWriter, r *http.Request, c caller, 
 	var body struct {
 		Reason string `json:"reason"`
 		Block  bool   `json:"block"`
+		// Generation is the published generation the caller saw; optional for older callers.
+		Generation *int `json:"generation"`
 	}
 	if err = decodeBody(w, r, &body); err != nil {
 		return err
@@ -305,7 +307,7 @@ func (s *server) revokeServer(w http.ResponseWriter, r *http.Request, c caller, 
 	if err != nil {
 		return err
 	}
-	if err := db.revokeServer(r.Context(), c, by, ns, name, reason, body.Block); err != nil {
+	if err := db.revokeServer(r.Context(), c, by, ns, name, reason, body.Block, body.Generation); err != nil {
 		return err
 	}
 	s.notifyServer(r.Context(), db, "revoke", ns, name, by)

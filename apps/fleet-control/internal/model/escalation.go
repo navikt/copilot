@@ -28,6 +28,9 @@ type Change struct {
 	Reasons []string
 	// Changed lists the top-level spec fields that differ.
 	Changed []string
+	// Identity: first version, or the registry name or remotes changed. On a
+	// server without upstream it needs platform approval and a ROS, also in dev.
+	Identity bool
 }
 
 // Classify compares two MCPServer specs as JSON objects. prev nil means no
@@ -39,6 +42,7 @@ func Classify(prev, next json.RawMessage) (c Change) {
 	var p, n map[string]json.RawMessage
 	if len(prev) == 0 {
 		esc("first version")
+		c.Identity = true
 		return c
 	}
 	if json.Unmarshal(prev, &p) != nil || json.Unmarshal(next, &n) != nil {
@@ -66,15 +70,24 @@ func Classify(prev, next json.RawMessage) (c Change) {
 			// Prod requires a ROS for write tools: removing or changing it escalates, adding one does not.
 			if len(p[k]) > 0 {
 				esc("rosRef changed")
+				c.Identity = true // without upstream, removing the ROS is refused
 			}
 		case "dataCategory":
-			// Any change escalates: a lower category may later widen who sees the server.
-			var a, b string
-			_ = json.Unmarshal(p[k], &a)
+			// A server without upstream serves no data through Fleet. A legacy spec has no class,
+			// which counts as the highest, so only Fortrolig narrows nothing.
+			var b string
 			_ = json.Unmarshal(n[k], &b)
+			if _, had := p[k]; (!had && b == "Fortrolig") || (len(p["upstream"]) == 0 && len(n["upstream"]) == 0) {
+				continue
+			}
+			// Any other change escalates: a lower category may later widen who sees the server.
+			var a string
+			_ = json.Unmarshal(p[k], &a)
 			esc("data category changed from %q to %q", a, b)
 		case "upstream":
 			esc("upstream changed")
+			// Dropping the route makes a registry-only server: treated as a new registration.
+			c.Identity = c.Identity || len(n[k]) == 0
 		case "allowedTools", "toolRisk", "defaultRisk":
 			if !toolsChecked {
 				toolsChecked = true
@@ -98,6 +111,7 @@ func Classify(prev, next json.RawMessage) (c Change) {
 		case "registry":
 			for _, r := range registryEscalations(p[k], n[k]) {
 				esc("%s", r)
+				c.Identity = c.Identity || r == "registry name changed" || r == "registry remotes changed" || r == "registry cannot be compared"
 			}
 		default:
 			if !safeSpecFields[k] {

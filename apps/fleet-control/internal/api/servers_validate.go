@@ -19,6 +19,8 @@ func validateServerSpec(cluster, platform, ns, name string, spec MCPServerSpec) 
 	switch {
 	case spec.DataCategory == "StrengtFortrolig":
 		return spec, model.Server{}, invalid("spec.dataCategory", "StrengtFortrolig needs its own risk assessment and approval first")
+	case spec.DataCategory == "" && spec.Upstream == nil:
+		// A server without upstream needs no class; adding a route without one is refused below.
 	case !slices.Contains(dataCategories, spec.DataCategory):
 		return spec, model.Server{}, invalid("spec.dataCategory", "spec.dataCategory must be one of %s", strings.Join(dataCategories, ", "))
 	}
