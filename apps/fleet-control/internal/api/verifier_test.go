@@ -2,9 +2,12 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/navikt/copilot/fleet-control/internal/canon"
 )
 
 // Every order looks the app up in AZURE_APP_PRE_AUTHORIZED_APPS (00 del 9 S6):
@@ -87,4 +90,36 @@ func TestRealPostgresProfileClientIDFromLookup(t *testing.T) {
 
 	e.apps.set("dev-gcp:aksel-studio:studio-api", seedClientID, errors.New("AZURE_APP_PRE_AUTHORIZED_APPS: bad json"))
 	e.wantReason(503, ReasonIdentityLookupFailed, "POST", base, person("A111111"), body("broken"))
+}
+
+// A generation blocked before the change hashed the client id the team typed;
+// the same content submitted without it stays blocked.
+func TestRealPostgresBlockedContentWithTypedClientID(t *testing.T) {
+	e := newApisEnv(t)
+	e.publish("copilot", "dolly", "C222222", "hent")
+	body := profileJSON("aksel-studio", "old", "", "copilot/dolly=hent")
+	var in struct{ Spec AgentProfileSpec }
+	if err := json.Unmarshal([]byte(body), &in); err != nil {
+		t.Fatal(err)
+	}
+	spec, err := validateProfileSpec(in.Spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hashes, err := canon.Hashes(spec) // still carries seedClientID, as before
+	if err != nil {
+		t.Fatal(err)
+	}
+	specJSON, _ := json.Marshal(spec)
+	ctx := context.Background()
+	if _, err := e.db.pool.Exec(ctx, `INSERT INTO agent_profile_resources (namespace, name, revoked) VALUES ('aksel-studio', 'old', true)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.pool.Exec(ctx, `INSERT INTO agent_profile_generations (namespace, name, generation, spec, spec_hash, entra_client_id, submitted_by, submitted_by_kind, blocked, grant_hashes)
+		VALUES ('aksel-studio', 'old', 1, $1::jsonb, $2, $3::uuid, 'A111111', 'User', true, '{}')`, string(specJSON), hashes[0], seedClientID); err != nil {
+		t.Fatal(err)
+	}
+	cur := decodeProfile(t, e.want(200, "GET", nsBase+"aksel-studio/agentprofiles/old", person("A111111"), ""))
+	e.wantReason(422, ReasonContentBlocked, "PUT", nsBase+"aksel-studio/agentprofiles/old", person("A111111"),
+		profileJSON("aksel-studio", "old", cur.Metadata.ResourceVersion, "copilot/dolly=hent"))
 }
