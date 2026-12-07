@@ -9,6 +9,8 @@ import { FleetFrame, fleetRobots } from "./frame";
 import { LinkText } from "./nav";
 import { FleetProblemAlert, KortFortalt, RegisterButton, TeamSections, TeamStats } from "./fleet-ui";
 import { ServerInbox } from "./inbox";
+import { environmentsForCaller, loadDevServers } from "@/lib/fleet-v1/page";
+import { localEnvironment } from "@/lib/fleet-v1/env";
 import { TeamChooser, UnknownTeam } from "./catalog";
 import { approvalRule, PLATFORM_TEAM } from "@/lib/fleet-approval";
 
@@ -58,6 +60,11 @@ export default async function FleetPage({ searchParams }: Props) {
     ? teams.find((t) => t.team === wanted)
     : (remembered ?? (team === undefined && teams.length === 1 ? teams[0] : undefined));
   const unknown = team && !picked ? team : undefined;
+  // Only a caller who sees both planes gets environments on the lists; everyone else gets the page as before.
+  const devServers =
+    picked && (await environmentsForCaller()).includes("dev-gcp") && localEnvironment() === "prod-gcp"
+      ? await loadDevServers(picked.team)
+      : undefined;
 
   return (
     <FleetFrame
@@ -104,7 +111,7 @@ export default async function FleetPage({ searchParams }: Props) {
               )}
             </VStack>
           )}
-          <TeamSections teams={[picked]} approver={approver} />
+          <TeamSections teams={[picked]} approver={approver} devServers={devServers} />
           <KortFortalt collapsed>
             <BodyLong>
               Teamet registrerer en <strong>MCP-server</strong>. Team copilot godkjenner. Kjører den gjennom Fleet, får

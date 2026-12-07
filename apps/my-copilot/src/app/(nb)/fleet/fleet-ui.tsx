@@ -29,7 +29,15 @@ import { actorName, hasCondition, refKey } from "@/lib/fleet-names";
 import styles from "@/components/admin/admin-responsive.module.css";
 import type { AgentProfile, AuditEvent, FleetProblem, MCPServer } from "@/lib/fleet-control";
 import { isRegistryOnly, registryRunLabel } from "@/lib/fleet-wizard";
-import { type TagVariant, agentStatus, categoryLabel, date, serverShortNext, serverStatus } from "./fleet-status";
+import {
+  ENV_LABEL,
+  type TagVariant,
+  agentStatus,
+  categoryLabel,
+  date,
+  serverShortNext,
+  serverStatus,
+} from "./fleet-status";
 
 export const linkClass = `${styles.touchLink} text-blue-600 hover:underline`;
 
@@ -214,9 +222,17 @@ export function Stat({
   help?: string;
 }) {
   return (
-    <Box background="default" borderWidth="1" borderColor="neutral-subtle" borderRadius="12" padding="space-16">
-      <VStack gap="space-4">
-        <BodyShort size="small">
+    <Box
+      background="default"
+      borderWidth="1"
+      borderColor="neutral-subtle"
+      borderRadius="12"
+      padding="space-16"
+      height="100%"
+    >
+      <VStack gap="space-4" height="100%">
+        {/* Two lines of room, so the numbers sit at the same height whether the label wraps or not. */}
+        <BodyShort size="small" className="min-h-[2lh]">
           {short ? (
             <>
               <Hide below="xl" asChild>
@@ -280,7 +296,20 @@ export const SERVER_GROUPS = {
   },
 } as const;
 
-export function TeamSections({ teams, approver }: { teams: TeamData[]; approver?: boolean }) {
+/**
+ * devServers is set only when the caller sees the dev plane: the lists then name each server's
+ * environment and include servers that exist only in dev. null means dev did not answer.
+ */
+export function TeamSections({
+  teams,
+  approver,
+  devServers,
+}: {
+  teams: TeamData[];
+  approver?: boolean;
+  devServers?: MCPServer[] | null;
+}) {
+  const withEnvs = devServers !== undefined;
   return (
     <VStack gap="space-32">
       {teams.map((t) => (
@@ -290,12 +319,28 @@ export function TeamSections({ teams, approver }: { teams: TeamData[]; approver?
               <Heading id="mcp-servere" level="2" size="medium">
                 MCP-servere
               </Heading>
-              {t.servers.length === 0 && <EmptyTeam team={t.team} />}
+              {devServers === null && (
+                <Alert variant="warning" size="small">
+                  Vi får ikke kontakt med Dev akkurat nå. Listene viser bare Prod. Last siden på nytt om litt.
+                </Alert>
+              )}
+              {t.servers.length === 0 && !devServers?.length && <EmptyTeam team={t.team} />}
               {Object.values(SERVER_GROUPS).map(({ registryOnly, label, description }) => {
                 const tableLabel = `${label}: ${t.team}`;
-                const items = t.servers
-                  .filter((s) => isRegistryOnly(s.spec) === registryOnly)
-                  .map((s) => {
+                const inDev = new Set((devServers ?? []).map((s) => s.metadata.name));
+                const inProd = new Set(t.servers.map((s) => s.metadata.name));
+                const listed = [
+                  ...t.servers.map((s) => ({
+                    s,
+                    envs: inDev.has(s.metadata.name) ? ["prod-gcp", "dev-gcp"] : ["prod-gcp"],
+                  })),
+                  ...(devServers ?? [])
+                    .filter((s) => !inProd.has(s.metadata.name))
+                    .map((s) => ({ s, envs: ["dev-gcp"] })),
+                ];
+                const items = listed
+                  .filter(({ s }) => isRegistryOnly(s.spec) === registryOnly)
+                  .map(({ s, envs }) => {
                     const next = serverShortNext(s, approver);
                     return {
                       key: s.metadata.name,
@@ -306,6 +351,17 @@ export function TeamSections({ teams, approver }: { teams: TeamData[]; approver?
                       ),
                       status: <StatusTag s={serverStatus(s)} />,
                       lines: [
+                        ...(withEnvs
+                          ? [
+                              <HStack key="envs" gap="space-4" aria-label="Miljø">
+                                {envs.map((e) => (
+                                  <Tag key={e} size="xsmall" variant={e === "dev-gcp" ? "info" : "neutral"}>
+                                    {ENV_LABEL[e]}
+                                  </Tag>
+                                ))}
+                              </HStack>,
+                            ]
+                          : []),
                         ...(s.status.route
                           ? [
                               <Detail key="route" as="code">

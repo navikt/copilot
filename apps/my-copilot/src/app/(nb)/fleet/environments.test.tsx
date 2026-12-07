@@ -541,3 +541,20 @@ describe("the server page", () => {
     expect(fake.exchanges).not.toContain(audience("dev-gcp"));
   });
 });
+
+describe("loadDevServers", () => {
+  it("lists the team's servers in dev when the dev plane is on", async () => {
+    setup("prod-gcp", "true");
+    const { loadDevServers } = await import("@/lib/fleet-v1/page");
+    const found = await loadDevServers("team-a");
+    expect(found?.map((s) => s.metadata.name).sort()).toEqual(["svc", "zzz"]);
+    expect(await loadDevServers("team-b")).toEqual([]);
+  });
+
+  it("is null when dev does not answer", async () => {
+    setup("prod-gcp", "true");
+    fake.remote.mode = "down";
+    const { loadDevServers } = await import("@/lib/fleet-v1/page");
+    expect(await loadDevServers("team-a")).toBeNull();
+  });
+});
