@@ -47,6 +47,7 @@ jobs:
       copilot-metrics: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.copilot-metrics || 'false' }}
       fleet-gateway: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.fleet-gateway || 'false' }}
       fleet-gateway-runtime: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.fleet-gateway-runtime || 'false' }}
+      fleet-runtime: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.fleet-runtime || 'false' }}
       mcp-dolly: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.mcp-dolly || 'false' }}
       mcp-kodeverk: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.mcp-kodeverk || 'false' }}
       mcp-onboarding: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.mcp-onboarding || 'false' }}
@@ -158,6 +159,9 @@ jobs:
               - '.github/workflows/ci.yaml'
             fleet-gateway-runtime:
               - 'apps/fleet-gateway-runtime/**'
+              - '.github/workflows/ci.yaml'
+            fleet-runtime:
+              - 'apps/fleet-runtime/**'
               - '.github/workflows/ci.yaml'
             mcp-dolly:
               - 'apps/mcp-dolly/**'
@@ -529,6 +533,33 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-go-
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # ratchet:jdx/mise-action@v5.4.0
+        with:
+          experimental: true
+      - run: mise run install
+      - run: mise run lint
+      - run: mise run check
+      - run: mise run test
+
+  fleet-runtime:
+    name: fleet-runtime
+    needs: changes
+    if: needs.changes.outputs.fleet-runtime == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/fleet-runtime
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # ratchet:actions/cache@v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # ratchet:jdx/mise-action@v5.3.0
         with:
           experimental: true
       - run: mise run install
@@ -1040,6 +1071,7 @@ jobs:
       - fleet-control
       - fleet-gateway
       - fleet-gateway-runtime
+      - fleet-runtime
       - mcp-dolly
       - mcp-kodeverk
       - mcp-onboarding
