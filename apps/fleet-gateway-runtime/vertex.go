@@ -173,28 +173,36 @@ var errNoLease = fmt.Errorf("%w: no usable lease", vertexproxy.ErrNoAccess)
 
 func jobKey(azp, jobID string) string { return azp + "\x00" + jobID }
 
-// check runs one lookup and publishes its verdict for the job; the caller holds the job's lookup lock.
-// Transport errors and malformed answers publish nothing: only the call that saw them fails.
+// effect is what one lookup answer does to the job's lease in Leases. See the table on lookup.
+type effect int
+
+const (
+	noPublish effect = iota // outage: only the call that saw it fails
+	setEnd                  // keep or shorten (or renew) the lease to the confirmed end
+	endNow                  // the lease has ended for every call on it
+)
+
+// check runs one lookup and applies its effect for the job; the caller holds the job's lookup lock.
 func (a *leaseAuthz) check(ctx context.Context, azp, jobID string) (*vertexproxy.Lease, activeLease, error) {
-	l, err := a.lookup(ctx, azp, jobID)
-	if errors.Is(err, errNoLease) {
+	l, eff, err := a.lookup(ctx, azp, jobID)
+	switch eff {
+	case endNow:
 		a.leases.Revoke(jobKey(azp, jobID))
+	case setEnd:
+		gen := a.leases.Publish(jobKey(azp, jobID), l.LeaseID, l.Team, l.validUntil)
+		if !a.clock().Before(l.validUntil) { // published anyway, so every call on this lease stops too
+			return nil, activeLease{}, errors.New("lease lookup: answer arrived after the lease ended")
+		}
+		return gen, l, nil
 	}
-	if err != nil {
-		return nil, activeLease{}, err
-	}
-	gen := a.leases.Publish(jobKey(azp, jobID), l.LeaseID, l.Team, l.validUntil)
-	if !a.clock().Before(l.validUntil) { // published anyway, so every call on this lease stops too
-		return nil, activeLease{}, errors.New("lease lookup: answer arrived after the lease ended")
-	}
-	return gen, l, nil
+	return nil, activeLease{}, err
 }
 
 type activeLease struct {
 	JobID      int64  `json:"job_id"`
 	Team       string `json:"team"`
 	LeaseID    string `json:"lease_id"`
-	TTLSeconds int    `json:"lease_ttl_seconds"`
+	TTLSeconds *int   `json:"lease_ttl_seconds"` // nil: missing, an outage; 0: the lease has ended
 	Command    string `json:"command"`
 	validUntil time.Time
 }
@@ -220,59 +228,56 @@ func (a *leaseAuthz) m2mToken(ctx context.Context) (string, error) {
 	return t.AccessToken, nil
 }
 
-func (a *leaseAuthz) lookup(ctx context.Context, azp, jobID string) (activeLease, error) {
+// lookup asks fleet-control for the job's lease and returns the answer's effect, per the answer table on
+// vertexproxy.Leases (internal/vertexproxy/lease.go).
+func (a *leaseAuthz) lookup(ctx context.Context, azp, jobID string) (activeLease, effect, error) {
 	if !uuidRe.MatchString(azp) {
-		return activeLease{}, vertexproxy.ErrUnknownProfile
+		return activeLease{}, noPublish, vertexproxy.ErrUnknownProfile
 	}
 	id, err := strconv.ParseInt(jobID, 10, 64)
 	if err != nil || id <= 0 || strconv.FormatInt(id, 10) != jobID {
-		return activeLease{}, vertexproxy.ErrNoAccess
+		return activeLease{}, noPublish, vertexproxy.ErrNoAccess
 	}
 	// TTL counts from before the request leaves, so a slow answer cannot stretch the lease.
 	sent := a.clock()
 	tok, err := a.m2mToken(ctx)
 	if err != nil {
-		return activeLease{}, err
+		return activeLease{}, noPublish, err
 	}
 	q := url.Values{"job_id": {jobID}, "client_id": {azp}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.base+"/internal/v1/runtime/leases?"+q.Encode(), nil)
 	if err != nil {
-		return activeLease{}, err
+		return activeLease{}, noPublish, err
 	}
 	req.Header.Set("Authorization", "Bearer "+tok)
 	resp, err := a.client.Do(req)
 	if err != nil {
-		return activeLease{}, err
+		return activeLease{}, noPublish, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	// Only answers from the lookup handler itself (it always sets no-store) are identity verdicts. A 401 from the
-	// auth guard (our own token failed) or a bare 404 (route not mounted) has no no-store and is an outage.
 	fromHandler := resp.Header.Get("Cache-Control") == "no-store"
 	switch {
 	case resp.StatusCode == http.StatusOK && fromHandler:
-	case resp.StatusCode == http.StatusUnauthorized && fromHandler: // not a published agent profile
-		return activeLease{}, vertexproxy.ErrUnknownProfile
-	case resp.StatusCode == http.StatusNotFound && fromHandler: // no live lease in the profile's scope
-		return activeLease{}, errNoLease
+	case resp.StatusCode == http.StatusUnauthorized && fromHandler:
+		return activeLease{}, endNow, vertexproxy.ErrUnknownProfile
+	case resp.StatusCode == http.StatusNotFound && fromHandler:
+		return activeLease{}, endNow, errNoLease
 	default:
-		return activeLease{}, fmt.Errorf("lease lookup: status %d", resp.StatusCode)
+		return activeLease{}, noPublish, fmt.Errorf("lease lookup: status %d", resp.StatusCode)
 	}
 	var l activeLease
 	if err := decodeLimited(resp.Body, &l); err != nil {
-		return activeLease{}, fmt.Errorf("lease lookup: %w", err)
+		return activeLease{}, noPublish, fmt.Errorf("lease lookup: %w", err)
 	}
-	if l.JobID != id || l.Team == "" || l.LeaseID == "" || l.TTLSeconds <= 0 || l.TTLSeconds > 3600 {
-		return activeLease{}, errors.New("lease lookup: malformed answer")
+	if l.JobID != id || l.Team == "" || l.LeaseID == "" || l.TTLSeconds == nil || *l.TTLSeconds < 0 || *l.TTLSeconds > 3600 ||
+		(l.Command != "continue" && l.Command != "cancel") {
+		return activeLease{}, noPublish, errors.New("lease lookup: malformed answer")
 	}
-	l.validUntil = sent.Add(time.Duration(l.TTLSeconds) * time.Second)
-	switch l.Command {
-	case "continue":
-	case "cancel": // the job keeps its lease for one TTL so the worker can stop; it starts no new model call
-		return activeLease{}, errNoLease
-	default:
-		return activeLease{}, errors.New("lease lookup: unknown command")
+	if *l.TTLSeconds == 0 || l.Command == "cancel" { // cancel: the worker keeps its lease to stop, but starts no model call
+		return activeLease{}, endNow, errNoLease
 	}
-	return l, nil
+	l.validUntil = sent.Add(time.Duration(*l.TTLSeconds) * time.Second)
+	return l, setEnd, nil
 }
 
 func sameLease(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }

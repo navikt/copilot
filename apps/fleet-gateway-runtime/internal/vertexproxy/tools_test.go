@@ -3,9 +3,11 @@ package vertexproxy
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -497,6 +499,75 @@ func TestLeaseEndedJustBeforeSend(t *testing.T) {
 	}
 	if e.hits.Load() != 0 || e.used() != 0 {
 		t.Fatalf("hits %d, used %d: nothing may be sent or held", e.hits.Load(), e.used())
+	}
+}
+
+// eofHook runs at the end of the upstream body, after every byte is buffered and before dispatch decides.
+type eofHook struct {
+	io.ReadCloser
+	at func()
+}
+
+func (b *eofHook) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err == io.EOF && b.at != nil {
+		b.at()
+		b.at = nil
+	}
+	return n, err
+}
+
+type hookTransport struct{ at func() }
+
+func (h hookTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := http.DefaultTransport.RoundTrip(r)
+	if err == nil {
+		resp.Body = &eofHook{ReadCloser: resp.Body, at: h.at}
+	}
+	return resp, err
+}
+
+// postBuffer runs at on the buffered body and returns the reply and the kept hold check.
+func postBuffer(t *testing.T, e *env, at func(), mod func(*http.Request)) *httptest.ResponseRecorder {
+	t.Helper()
+	h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL, Transport: hookTransport{at}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.h = h
+	w := e.do(goodPath, goodBody, mod)
+	e.audit.mu.Lock()
+	last := e.audit.recs[len(e.audit.recs)-1]
+	e.audit.mu.Unlock()
+	if last.Decision != "kept" || e.used() != last.ReservedMicro {
+		t.Errorf("decision %s, used %d, want kept with the full hold %d", last.Decision, e.used(), last.ReservedMicro)
+	}
+	return w
+}
+
+// The watcher stops the call after the body is buffered (its revalidation failed; the lease itself is live):
+// reported as lease_lost, full hold kept.
+func TestWatcherStopAfterBufferIsLeaseLost(t *testing.T) {
+	e := newEnv(t)
+	e.cfg.RevalidateEvery = 10 * time.Millisecond
+	w := postBuffer(t, e, func() {
+		e.authz.revalidate.Store(errors.New("fleet-control down"))
+		time.Sleep(300 * time.Millisecond) // several ticks: the watcher stops the call
+	}, nil)
+	if w.Code != 503 || w.Body.String() != `{"error":"lease_lost"}` {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+}
+
+// The caller goes away after the body is buffered, lease live and watcher quiet: cancelled, full hold kept.
+func TestCallerCancelAfterBuffer(t *testing.T) {
+	e := newEnv(t)
+	e.cfg.RevalidateEvery = 10 * time.Second
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	w := postBuffer(t, e, cancel, func(r *http.Request) { *r = *r.WithContext(ctx) })
+	if w.Code != 502 || w.Body.String() != `{"error":"cancelled"}` {
+		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 }
 

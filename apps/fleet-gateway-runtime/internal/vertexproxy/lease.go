@@ -26,6 +26,26 @@ func (l *Lease) State() (end time.Time, changed <-chan struct{}, live bool) {
 	return l.end, l.changed, l.owner.gens[l.key] == l && time.Now().Before(l.end)
 }
 
+// Answer table: what one fleet-control lease lookup does to the job's lease here (leaseAuthz.lookup, vertex.go).
+// setEnd publishes the confirmed end (renew or shorten), endNow revokes, noPublish leaves every other call alone.
+//
+//	answer                                              effect     error
+//	200 no-store, valid, ttl > 0, command=continue      setEnd     nil
+//	  same lease ID and team: keep, renew or shorten the end
+//	  other lease ID or team: new generation; calls on the old one end
+//	  arrived after send time + ttl: end stored as is, so the lease ends  (error: late)
+//	200 no-store, valid, ttl = 0                        endNow     ErrNoAccess
+//	200 no-store, valid, command=cancel                 endNow     ErrNoAccess
+//	401 no-store (profile unknown, revoked or blocked)  endNow     ErrUnknownProfile
+//	404 no-store (no live lease in the profile's scope) endNow     ErrNoAccess
+//	401 or 404 without no-store (auth guard, mux)       noPublish  outage
+//	403, 5xx, any other status                          noPublish  outage
+//	timeout, transport or Texas error                   noPublish  outage
+//	malformed body: bad JSON, other job, no team or     noPublish  outage
+//	  lease ID, ttl missing, < 0 or > 3600, unknown command
+//
+// Only answers from the lookup handler itself carry no-store, so only they are verdicts.
+//
 // Leases is the only place a lease end is written. Every lookup for a job runs under Lock and publishes its
 // answer before Unlock, so publications for a job are ordered and each reflects the newest answer.
 type Leases struct {

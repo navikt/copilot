@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -27,6 +28,7 @@ type fakeNais struct {
 	leaseStatus                 atomic.Int32
 	leaseID                     atomic.Value // string
 	team                        atomic.Value // string
+	rawLease                    atomic.Value // string: lease answer body as is, when set
 	command                     atomic.Value // string
 	bare                        atomic.Bool  // answer like the guard or the mux, not the handler
 	leaseJob                    atomic.Int64
@@ -91,6 +93,10 @@ func newFakeNais(t *testing.T) *fakeNais {
 			}
 			if st := int(f.leaseStatus.Load()); st != 200 {
 				w.WriteHeader(st)
+				return
+			}
+			if raw, _ := f.rawLease.Load().(string); raw != "" {
+				_, _ = io.WriteString(w, raw)
 				return
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"job_id": f.leaseJob.Load(), "team": f.team.Load(), "lease_id": f.leaseID.Load(), "lease_ttl_seconds": f.leaseTTL.Load(), "command": f.command.Load()})
@@ -359,7 +365,6 @@ func TestLeaseAnswerStrict(t *testing.T) {
 	f := newFakeNais(t)
 	a := newLeaseAuthz(f)
 	for name, mut := range map[string]func(){
-		"ttl zero":        func() { f.leaseTTL.Store(0) },
 		"ttl huge":        func() { f.leaseTTL.Store(7200) },
 		"unknown command": func() { f.command.Store("pause") },
 		"empty command":   func() { f.command.Store("") },
@@ -503,14 +508,40 @@ func TestLeaseAuthzReportsLeaseEnd(t *testing.T) {
 	}
 }
 
-// Every authoritative verdict from fleet-control ends the generation that open calls hold.
-func TestLeaseVerdictsEndGeneration(t *testing.T) {
-	for name, set := range map[string]func(f *fakeNais){
-		"no lease (404)":  func(f *fakeNais) { f.leaseStatus.Store(404) },
-		"command cancel":  func(f *fakeNais) { f.command.Store("cancel") },
-		"other lease ID":  func(f *fakeNais) { f.leaseID.Store("lease-2") },
-		"other team only": func(f *fakeNais) { f.team.Store("other") },
-		"late answer":     func(f *fakeNais) { f.leaseDelay.Store(int64(1200 * time.Millisecond)); f.leaseTTL.Store(1) },
+// Every row of the answer table on lookup (lease.go): what one answer on the job does to an open call's lease.
+func TestLeaseAnswerEffects(t *testing.T) {
+	const (
+		renew   = "renew"   // end confirmed from the later send time, still live
+		shorten = "shorten" // earlier end, woken, still live
+		end     = "end"     // woken, dead, cannot revalidate
+		none    = "none"    // outage: nothing changes
+	)
+	for name, tc := range map[string]struct {
+		set  func(f *fakeNais)
+		want string
+	}{
+		"200 ttl>0 renew":     {func(f *fakeNais) {}, renew},
+		"200 ttl>0 shorter":   {func(f *fakeNais) { f.leaseTTL.Store(10) }, shorten},
+		"200 ttl=0":           {func(f *fakeNais) { f.leaseTTL.Store(0) }, end},
+		"200 cancel":          {func(f *fakeNais) { f.command.Store("cancel") }, end},
+		"200 other lease ID":  {func(f *fakeNais) { f.leaseID.Store("lease-2") }, end},
+		"200 other team only": {func(f *fakeNais) { f.team.Store("other") }, end},
+		"200 late answer":     {func(f *fakeNais) { f.leaseDelay.Store(int64(1200 * time.Millisecond)); f.leaseTTL.Store(1) }, end},
+		"401 no-store":        {func(f *fakeNais) { f.leaseStatus.Store(401) }, end},
+		"404 no-store":        {func(f *fakeNais) { f.leaseStatus.Store(404) }, end},
+		"401 bare":            {func(f *fakeNais) { f.leaseStatus.Store(401); f.bare.Store(true) }, none},
+		"404 bare":            {func(f *fakeNais) { f.leaseStatus.Store(404); f.bare.Store(true) }, none},
+		"403":                 {func(f *fakeNais) { f.leaseStatus.Store(403) }, none},
+		"500":                 {func(f *fakeNais) { f.leaseStatus.Store(500) }, none},
+		"timeout":             {func(f *fakeNais) { f.leaseDelay.Store(int64(5 * time.Second)) }, none},
+		"malformed json":      {func(f *fakeNais) { f.rawLease.Store(`{"job_id":`) }, none},
+		"ttl missing": {func(f *fakeNais) {
+			f.rawLease.Store(`{"job_id":42,"team":"copilot","lease_id":"lease-1","command":"continue"}`)
+		}, none},
+		"ttl negative":    {func(f *fakeNais) { f.leaseTTL.Store(-1) }, none},
+		"ttl huge":        {func(f *fakeNais) { f.leaseTTL.Store(7200) }, none},
+		"unknown command": {func(f *fakeNais) { f.command.Store("pause") }, none},
+		"other job":       {func(f *fakeNais) { f.leaseJob.Store(43) }, none},
 	} {
 		f := newFakeNais(t)
 		a := newLeaseAuthz(f)
@@ -518,39 +549,39 @@ func TestLeaseVerdictsEndGeneration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, changed, _ := g.Lease.State()
-		set(f)
-		_, _ = a.Authorize(context.Background(), profileID, "42", "lease-1", "gemini-4-neon") // another request on the job
+		end0, changed, _ := g.Lease.State()
+		tc.set(f)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_, _ = a.Authorize(ctx, profileID, "42", "lease-1", "gemini-4-neon") // another request on the job
+		cancel()
+		end1, _, live := g.Lease.State()
+		woken := false
 		select {
 		case <-changed:
+			woken = true
 		default:
-			t.Errorf("%s: open calls were not woken", name)
 		}
-		if _, _, live := g.Lease.State(); live {
-			t.Errorf("%s: old generation still live", name)
+		var got string
+		switch {
+		case !live && woken:
+			got = end
+		case live && woken && end1.Before(end0):
+			got = shorten
+		case live && end1.After(end0):
+			got = renew
+		case live && !woken && end1.Equal(end0):
+			got = none
+		default:
+			got = "changed: live=" + strconv.FormatBool(live) + " woken=" + strconv.FormatBool(woken) + " moved=" + end1.Sub(end0).String()
 		}
-		if err := a.Revalidate(context.Background(), g); err == nil {
-			t.Errorf("%s: old grant revalidated", name)
+		if got != tc.want {
+			t.Errorf("%s: %s, want %s", name, got, tc.want)
 		}
-	}
-}
-
-// Outages publish nothing: one failed lookup must not end other calls.
-func TestLookupOutageKeepsGeneration(t *testing.T) {
-	f := newFakeNais(t)
-	a := newLeaseAuthz(f)
-	g, err := a.Authorize(context.Background(), profileID, "42", "lease-1", "gemini-4-neon")
-	if err != nil {
-		t.Fatal(err)
-	}
-	end, changed, _ := g.Lease.State()
-	f.bare.Store(true)
-	f.leaseStatus.Store(404)
-	if _, err := a.Authorize(context.Background(), profileID, "42", "lease-1", "gemini-4-neon"); err == nil {
-		t.Fatal("bare 404 accepted")
-	}
-	if e2, c2, live := g.Lease.State(); !live || !e2.Equal(end) || c2 != changed {
-		t.Error("an outage changed the generation")
+		if tc.want == end {
+			if err := a.Revalidate(context.Background(), g); err == nil {
+				t.Errorf("%s: old grant revalidated", name)
+			}
+		}
 	}
 }
 
