@@ -1,0 +1,13 @@
+ ✗ skill(klarsprak)
+   Skill not found: klarsprak
+
+ MD Read utkast.md 11 lines read
+
+ MD Read .github/instructions/norwegian-text.instructions.md 56 lines read
+
+ ● Edit  Edit utkast.md (+4 -6)
+
+ MD Read utkast.md 9 lines read
+
+`utkast.md` er språkvasket til klart bokmål og kortet ned til under 90 ord. Alle fakta er beholdt.
+
