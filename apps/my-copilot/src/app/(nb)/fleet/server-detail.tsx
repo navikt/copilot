@@ -770,6 +770,7 @@ function Unpublish({ server, owner }: { server: MCPServer; owner: boolean }) {
               maxLength={500}
               required
             />
+            <input type="hidden" name="generation" value={server.status?.publishedGeneration ?? ""} form={formId} />
             <Checkbox name="block" form={formId}>
               Sperr denne versjonen for alltid. Den kan aldri sendes inn eller publiseres igjen.
             </Checkbox>
