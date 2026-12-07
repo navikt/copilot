@@ -698,7 +698,7 @@ func TestLate401CannotEndNewerLease(t *testing.T) {
 	_, err := a.Authorize(ctx, profileID, "43", "lease-1", "gemini-4-neon")
 	cancel()
 	if err == nil || f.lookups.Load() != before {
-		t.Fatalf("B ran beside A's pending 401: err %v, lookups %d -> %d", err, before, f.lookups.Load())
+		t.Errorf("B ran beside A's pending 401: err %v, lookups %d -> %d", err, before, f.lookups.Load())
 	}
 	close(gate)
 	<-doneA
