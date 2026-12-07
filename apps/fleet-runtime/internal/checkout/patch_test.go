@@ -148,7 +148,7 @@ func TestPatchGitDecides(t *testing.T) {
 		"double space": smuggle("@@ -1,1  +1,1 @@", ".github/workflows/ci.yml", "name: ci", "name: pwned"),
 		"tab":          smuggle("@@ -1,1\t+1,1 @@", ".github/workflows/ci.yml", "name: ci", "name: pwned"),
 		"plus sign":    smuggle("@@ -1,+1 +1,1 @@", ".github/workflows/ci.yml", "name: ci", "name: pwned"),
-		"symlink":      smuggle("@@ -1,1  +1,1 @@", "link", "target", "/etc/shadow"),
+		"symlink":      smuggle("@@ -1,1  +1,1 @@", "link", "target\n\\ No newline at end of file", "/etc/shadow\n\\ No newline at end of file"),
 		"traditional":  "--- a/.github/workflows/ci.yml\n+++ b/.github/workflows/ci.yml\n@@ -1 +1 @@\n-name: ci\n+name: pwned\n",
 		"missing ---":  "diff --git a/a.txt b/a.txt\n@@ -1 +1 @@\n-a\n+b\n",
 	}
@@ -165,5 +165,42 @@ func TestPatchGitDecides(t *testing.T) {
 	}
 	if err := p("diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+b\n").Validate(context.Background(), gitDir, base); err != nil {
 		t.Fatalf("plain patch rejected: %v", err)
+	}
+}
+
+// Each strict-parser rule on its own, since git's check also refuses most of
+// these and would hide a reverted rule.
+func TestPatchStrictParse(t *testing.T) {
+	bad := map[string]string{
+		"double space": "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1  +1 @@\n-a\n+b\n",
+		"tab":          "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1\t+1 @@\n-a\n+b\n",
+		"plus sign":    "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,+1 +1 @@\n-a\n+b\n",
+		"hunk first":   "diff --git a/x b/x\n@@ -1 +1 @@\n-a\n+b\n--- a/x\n+++ b/x\n",
+		"index late":   "diff --git a/x b/x\n--- a/x\nindex 1111111..2222222\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n",
+	}
+	for name, d := range bad {
+		if err := (Patch{Diff: []byte(d)}).strictParse(nil); !errors.Is(err, ErrPatch) {
+			t.Errorf("%s: err = %v, want ErrPatch", name, err)
+		}
+	}
+}
+
+// Cases only git's reading catches: a stale preimage and a mode change to a
+// symlink that the line parser would never see as such.
+func TestPatchGitOnly(t *testing.T) {
+	validate := baseRepo(t)
+	if err := validate(strings.Replace(okDiff, "-// old", "-// stale", 1)); !errors.Is(err, ErrPatch) {
+		t.Errorf("stale preimage: err = %v, want ErrPatch", err)
+	}
+	work := t.TempDir()
+	run(t, work, "init", "-q", "-b", "main")
+	must(t, os.WriteFile(filepath.Join(work, "x"), []byte("a"), 0o644))
+	run(t, work, "add", "-A")
+	run(t, work, "commit", "-q", "-m", "base")
+	out, err := exec.Command("git", "-C", work, "rev-parse", "HEAD").Output()
+	must(t, err)
+	p := Patch{Base: strings.TrimSpace(string(out)), Diff: []byte("diff --git a/x b/x\nold mode 100644\nnew mode 120000\n")}
+	if err := p.gitCheck(context.Background(), filepath.Join(work, ".git"), nil); !errors.Is(err, ErrPatch) {
+		t.Errorf("mode change to symlink: err = %v, want ErrPatch", err)
 	}
 }
