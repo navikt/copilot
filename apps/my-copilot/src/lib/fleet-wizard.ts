@@ -259,9 +259,13 @@ export function toRegistryOnlySpec(s: WizardState): MCPServerSpec {
   return {
     dataCategory: s.dataCategory,
     ...(s.readme.trim() && { readme: s.readme }),
+    ...(s.rosRef && { rosRef: s.rosRef }),
     registry: toRegistry(s, true),
   };
 }
+
+/** Registry fields a v1 PUT may clear with null; an omitted field keeps the held value. */
+export const CLEARABLE_REGISTRY_FIELDS = ["title", "websiteUrl", "repository", "tags"] as const;
 
 const EDITED_REGISTRY_FIELDS = ["name", "title", "description", "websiteUrl", "repository", "tags", "remotes"];
 
@@ -443,9 +447,10 @@ export function specChanges(published: MCPServerSpec | undefined, next: MCPServe
   }
   for (const t of pl.keys()) if (!nl.has(t)) out.push({ text: `Fjernet verktøy: ${t}`, approval: false });
   if ((published.dataCategory ?? "") !== (next.dataCategory ?? ""))
+    // Mirrors fleet-control: without upstream on both sides the category needs no approval.
     out.push({
       text: `Datakategori: ${dataLabel(published.dataCategory)} til ${dataLabel(next.dataCategory)}`,
-      approval: true,
+      approval: !!(published.upstream || next.upstream),
     });
   if ((published.rosRef ?? "") !== (next.rosRef ?? ""))
     // Adding a ROS gives no access; changing or removing one does.

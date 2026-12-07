@@ -404,6 +404,7 @@ describe("POST /api/fleet", () => {
     expect(JSON.parse(init.body).spec).toEqual({
       ...external,
       readme: "Ny veiledning.",
+      rosRef: "client-ros",
       registry: { ...external.registry, title: "Figma" },
     });
   });

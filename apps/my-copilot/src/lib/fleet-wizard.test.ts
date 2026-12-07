@@ -66,6 +66,7 @@ describe("registry-only servers", () => {
     expect(next).toEqual({
       dataCategory: "Intern",
       readme: "Veiledning.",
+      ...(state.rosRef && { rosRef: state.rosRef }),
       registry: { ...registry, remotes: [{ ...address, type: "streamable-http" }, extra] },
     });
   });
