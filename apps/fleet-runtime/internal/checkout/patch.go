@@ -15,8 +15,11 @@ import (
 	"unicode/utf8"
 )
 
-// MaxPatchBytes caps a patch from the sandbox.
-const MaxPatchBytes = 1 << 20
+// MaxPatchBytes caps a patch from the sandbox, maxPatchFiles the files it
+// touches. maxApplyBytes caps what applying it may write; a var for tests.
+const MaxPatchBytes, maxPatchFiles = 1 << 20, 500
+
+var maxApplyBytes int64 = 64 << 20
 
 // Patch is what the sandbox hands back: a unified git diff against Base.
 // It is untrusted until Validate passes.
@@ -108,7 +111,9 @@ func (p Patch) strictParse(base BaseTree) error {
 		var ok bool
 		switch {
 		case strings.HasPrefix(line, "diff --git "):
-			files++
+			if files++; files > maxPatchFiles {
+				return reject("more than %d files", maxPatchFiles)
+			}
 			stage, created, deleted = 0, false, false
 			if a, b, ok = splitGitHeader(strings.TrimPrefix(line, "diff --git ")); !ok {
 				return reject("unparsable header")
@@ -269,7 +274,12 @@ func (p Patch) gitCheck(ctx context.Context, gitDir, commit string, base BaseTre
 	}
 	// The end state decides: apply to the index, then check every changed
 	// entry git reports against the base commit.
-	if _, err := git(p.Diff, "apply", "--cached", "-"); err != nil {
+	// Applying writes whole result blobs: small edits to many copies of one
+	// big file can be far larger than the patch, so the temp dir is capped.
+	switch err := runCapped(ctx, env, tmp, maxApplyBytes, bytes.NewReader(p.Diff), "git", "--git-dir="+gitDir, "apply", "--cached", "-"); {
+	case errors.Is(err, ErrTooLarge):
+		return reject("result larger than %d bytes", maxApplyBytes)
+	case err != nil:
 		return reject("does not apply to the base tree")
 	}
 	raw, err := git(nil, "diff-index", "--cached", "--raw", "-z", "--no-renames", commit)

@@ -2,10 +2,13 @@ package checkout
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -286,5 +289,47 @@ func TestCheckEndState(t *testing.T) {
 		if err := checkEndState(raw, BaseTree{"docs/link": "120000"}); !errors.Is(err, ErrPatch) {
 			t.Errorf("%s: err = %v, want ErrPatch", name, err)
 		}
+	}
+}
+
+// Small edits to many copies of one big file make applying write far more
+// than the patch size; the temp dir cap must stop it.
+func TestPatchApplySizeCapped(t *testing.T) {
+	work := t.TempDir()
+	run(t, work, "init", "-q", "-b", "main")
+	noise := make([]byte, 512<<10)
+	_, _ = rand.Read(noise)
+	big := "first\n0123456789abcdef\n" + hex.EncodeToString(noise) + "\n" // ~1 MiB, incompressible, one blob
+	var diff strings.Builder
+	for i := range 6 {
+		name := "copy" + string(rune('a'+i))
+		must(t, os.WriteFile(filepath.Join(work, name), []byte(big), 0o644))
+		diff.WriteString("diff --git a/" + name + " b/" + name + "\n--- a/" + name + "\n+++ b/" + name + "\n@@ -1,2 +1,2 @@\n-first\n+changed "+name+"\n 0123456789abcdef\n") // distinct results
+	}
+	run(t, work, "add", "-A")
+	run(t, work, "commit", "-q", "-m", "base")
+	out, err := exec.Command("git", "-C", work, "rev-parse", "HEAD").Output()
+	must(t, err)
+	commit, gitDir := strings.TrimSpace(string(out)), filepath.Join(work, ".git")
+	p := Patch{Base: commit, Diff: []byte(diff.String())}
+	if err := p.Validate(context.Background(), gitDir, commit, nil); err != nil {
+		t.Fatalf("under the default cap: %v", err)
+	}
+	old := maxApplyBytes
+	maxApplyBytes = 2 << 20
+	t.Cleanup(func() { maxApplyBytes = old })
+	if err := p.Validate(context.Background(), gitDir, commit, nil); !errors.Is(err, ErrPatch) {
+		t.Fatalf("err = %v, want ErrPatch for a result over the cap", err)
+	}
+}
+
+func TestPatchFileCountCapped(t *testing.T) {
+	var d strings.Builder
+	for i := range maxPatchFiles + 1 {
+		n := "f" + strconv.Itoa(i)
+		d.WriteString("diff --git a/" + n + " b/" + n + "\n--- a/" + n + "\n+++ b/" + n + "\n@@ -1 +1 @@\n-a\n+b\n")
+	}
+	if err := (Patch{Diff: []byte(d.String())}).strictParse(nil); !errors.Is(err, ErrPatch) {
+		t.Fatalf("err = %v, want ErrPatch", err)
 	}
 }
