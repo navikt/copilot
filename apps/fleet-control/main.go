@@ -73,6 +73,7 @@ func run() error {
 		// FLEET_CONTROL_OPERATOR_TEAM is the platform team: it approves MCP servers,
 		// may revoke them anywhere and sets the global job kill switch. Unset: nobody can.
 		OperatorTeam:     strings.TrimSpace(os.Getenv("FLEET_CONTROL_OPERATOR_TEAM")),
+		OperatorGroupID:  strings.TrimSpace(os.Getenv("FLEET_CONTROL_OPERATOR_GROUP_ID")),
 		ProdCallerRoutes: os.Getenv("FLEET_PROD_CALLER_ROUTES"),
 		ProdCallerSubs:   os.Getenv("FLEET_PROD_CALLER_SUBS"),
 		SlackWebhookURL:  cmp.Or(os.Getenv("FLEET_SLACK_WEBHOOK_URL"), os.Getenv("apiUrl")),

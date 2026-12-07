@@ -27,7 +27,11 @@ type Config struct {
 	// OperatorTeam is the platform team: it alone approves MCP servers, may
 	// revoke them in every namespace and sets the global job kill switch.
 	// Empty: none of these.
-	OperatorTeam    string
+	OperatorTeam string
+	// OperatorGroupID is FLEET_CONTROL_OPERATOR_GROUP_ID, the Entra group
+	// whose direct members may engage and release the kill switch. Empty:
+	// the /apis kill switch routes are not mounted.
+	OperatorGroupID string
 	SlackWebhookURL string
 	// ProdCallerRoutes is FLEET_PROD_CALLER_ROUTES. Empty or unknown: the
 	// prod my-copilot client may call whoami only.
@@ -69,6 +73,14 @@ func New(cfg Config) (*API, error) {
 		slog.Warn("no Console service account bound: team lookups answer 503")
 	}
 	srv.operatorTeam = cfg.OperatorTeam
+	if cfg.OperatorGroupID != "" && !uuidRegex.MatchString(cfg.OperatorGroupID) {
+		return nil, errors.New("FLEET_CONTROL_OPERATOR_GROUP_ID must be a lowercase UUID")
+	}
+	if cfg.OperatorGroupID == "" || cfg.OperatorTeam == "" {
+		slog.Warn("FLEET_CONTROL_OPERATOR_GROUP_ID or FLEET_CONTROL_OPERATOR_TEAM empty: no kill switch for the operator group")
+	} else {
+		srv.operatorGroup = cfg.OperatorGroupID
+	}
 	ra, err := runtimeAuthFromEnv(cfg.Authz)
 	if err != nil {
 		return nil, err
@@ -260,8 +272,10 @@ type server struct {
 	devPublish bool
 	// operatorTeam is the platform team; see Config.OperatorTeam.
 	operatorTeam string
-	leaseLookup  bool
-	store        atomic.Pointer[storeBox]
+	// operatorGroup is Config.OperatorGroupID, set only with operatorTeam.
+	operatorGroup string
+	leaseLookup   bool
+	store         atomic.Pointer[storeBox]
 	// lastGood holds the last served snapshot per kind, so a database outage
 	// keeps serving it; after a restart there is none and the answer is 503.
 	lastGood map[string]*atomic.Pointer[model.Snapshot]

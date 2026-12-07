@@ -44,6 +44,9 @@ func (s *server) routes(a *auth.Authz, adminClientID string, teams auth.TeamDire
 		mux.HandleFunc("PUT /admin/v1/jobs/{namespace}/kill-switch", s.admin(a, adminClientID, teams, putKillSwitch(s.operatorTeam)))
 	}
 	s.apisRoutes(mux, a, adminClientID, teams)
+	if adminClientID != "" && s.operatorGroup != "" {
+		s.operatorRoutes(mux, a, adminClientID)
+	}
 
 	if ra != nil {
 		mux.HandleFunc("POST /runtime/v1/claim", s.runtimeRoute(ra, ra.claim))

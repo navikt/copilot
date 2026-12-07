@@ -85,7 +85,9 @@ func newAuthz(endpoint, gatewayID, registryID, audience, issuer string) (*Authz,
 var (
 	// ErrUnauthorized means the token is missing, invalid or not accepted here.
 	ErrUnauthorized = errors.New("invalid token")
-	errTexas        = errors.New("token validation unavailable")
+	// ErrForbidden is a valid person token without the right group.
+	ErrForbidden = errors.New("not in the operator group")
+	errTexas     = errors.New("token validation unavailable")
 )
 
 // Require wraps h so only the listed callers reach it: 401 for a missing or
@@ -212,6 +214,10 @@ type TokenClaims struct {
 	// acct is an optional Entra claim: 0 member, 1 guest. Nais does not
 	// document it, so it may be absent.
 	Acct *json.Number `json:"acct"`
+	// Groups holds the Entra group object ids Nais assigns to the app
+	// (azure.application.claims.groups), direct members only. Only the
+	// kill switch reads it.
+	Groups []string `json:"groups"`
 }
 
 // guest reports whether claims may belong to a guest account; anything
@@ -274,6 +280,27 @@ func (a *Authz) Orderer(ctx context.Context, header, adminClientID string, deleg
 	}
 	ident, email, err = a.checkUser(claims, client, true)
 	return ident, email, claims.Oid, claims.Azp, strings.TrimSpace(claims.Name), err
+}
+
+// Operator returns the NAVident and oid of a person token that the primary
+// admin client obtained by OBO and whose groups claim holds groupID. No
+// Nais Console lookup: the kill switch must work while Console is down.
+// A missing claim, an empty groupID or a group not listed is ErrForbidden.
+func (a *Authz) Operator(ctx context.Context, header, adminClientID, groupID string) (ident, oid string, err error) {
+	claims, err := a.Introspect(ctx, header)
+	if err != nil {
+		return "", "", err
+	}
+	if !uuidRe.MatchString(claims.Oid) {
+		return "", "", ErrUnauthorized
+	}
+	if ident, _, err = a.checkUser(claims, adminClientID, false); err != nil {
+		return "", "", err
+	}
+	if groupID == "" || !slices.Contains(claims.Groups, groupID) {
+		return "", "", ErrForbidden
+	}
+	return ident, claims.Oid, nil
 }
 
 // Introspect validates the bearer token with Texas and returns its claims
