@@ -11,6 +11,8 @@ import (
 	"os"
 	"strings"
 	"sync/atomic"
+
+	"github.com/navikt/copilot/fleet-control/internal/metrics"
 	"time"
 
 	"github.com/navikt/copilot/fleet-control/internal/auth"
@@ -189,9 +191,7 @@ func setupDB(ctx context.Context, cluster string) (*DB, error) {
 	if err := owner.RevokeAuditChange(ctx); err != nil {
 		slog.Warn("revoke audit_events rights", "error", err)
 	}
-	if err := owner.EnsureBreakGlass(ctx); err != nil {
-		slog.Warn("break-glass role not ready: the kill switch works from /fleet only", "error", err)
-	}
+	markBreakGlass(owner.EnsureBreakGlass(ctx))
 	if os.Getenv("READWRITE_PGHOST") == "" {
 		if err := ownerFallbackAllowed(os.Getenv("NAIS_CLUSTER_NAME")); err != nil {
 			return nil, err
@@ -292,4 +292,20 @@ type server struct {
 
 func newServer() *server {
 	return &server{lastGood: map[string]*atomic.Pointer[model.Snapshot]{"routes": {}, "registry": {}}, prodCaller: prodCallerRoutes("")}
+}
+
+// breakGlassFailed is set when the break-glass role could not be set up; /ready says so.
+var breakGlassFailed atomic.Bool
+
+// markBreakGlass records the outcome of EnsureBreakGlass. A failure keeps the
+// app up (the button still works) but is never silent: an ERROR log line, the
+// gauge at 0 and a line in /ready.
+func markBreakGlass(err error) {
+	breakGlassFailed.Store(err != nil)
+	if err != nil {
+		metrics.BreakGlassReady.Set(0)
+		slog.Error("break-glass role not ready: the kill switch works from /fleet only", "error", err)
+		return
+	}
+	metrics.BreakGlassReady.Set(1)
 }

@@ -83,6 +83,9 @@ func (s *server) ready(w http.ResponseWriter, r *http.Request) {
 	if s.teamsUnbound {
 		_, _ = w.Write([]byte("team lookups unavailable: no Console service account bound\n"))
 	}
+	if breakGlassFailed.Load() {
+		_, _ = w.Write([]byte("break-glass role not ready: see fleet_control_break_glass_ready\n"))
+	}
 }
 
 // snapshot serves the current generation of a kind. It never serves an empty

@@ -1,8 +1,13 @@
 package api
 
 import (
+	"errors"
+	"net/http/httptest"
+
 	"context"
 	"encoding/json"
+	"github.com/navikt/copilot/fleet-control/internal/metrics"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"net/http"
 	"strings"
 	"testing"
@@ -291,5 +296,25 @@ func TestRealPostgresEnsureBreakGlassRevokesOthers(t *testing.T) {
 	_ = e.db.pool.QueryRow(context.Background(), `SELECT has_function_privilege('fleet_exec_test', 'fleet_break_glass_engage(text, text, text)', 'EXECUTE')`).Scan(&may)
 	if may {
 		t.Error("a failed ensure left another role's EXECUTE in place")
+	}
+}
+
+// A failed break-glass setup is never silent: gauge 0 and a line in /ready.
+func TestBreakGlassFailureIsVisible(t *testing.T) {
+	t.Cleanup(func() { markBreakGlass(nil) })
+	markBreakGlass(errors.New("permission denied to create role"))
+	if v := testutil.ToFloat64(metrics.BreakGlassReady); v != 0 {
+		t.Errorf("gauge %v after failure", v)
+	}
+	srv := newServer()
+	srv.lastGood = nil
+	rec := httptest.NewRecorder()
+	srv.ready(rec, httptest.NewRequest(http.MethodGet, "/ready", nil))
+	if !strings.Contains(rec.Body.String(), "break-glass role not ready") {
+		t.Errorf("/ready: %q", rec.Body.String())
+	}
+	markBreakGlass(nil)
+	if v := testutil.ToFloat64(metrics.BreakGlassReady); v != 1 {
+		t.Errorf("gauge %v after success", v)
 	}
 }
