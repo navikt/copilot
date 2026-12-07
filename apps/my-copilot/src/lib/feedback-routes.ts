@@ -8,6 +8,7 @@ const STATIC_ROUTES = new Set([
   "/fleet",
   "/fleet/admin",
   "/fleet/agenter",
+  "/fleet/arbeidere",
   "/fleet/godkjenning",
   "/fleet/katalog",
   "/fleet/nodstopp",

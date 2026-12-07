@@ -308,6 +308,14 @@
       "be-om-tilgang": ["apps/my-copilot/src/app/(nb)/fleet/mcp-servere/[namespace]/[name]/page.tsx"]
     }
   },
+  "/fleet/arbeidere": {
+    "sources": [
+      "apps/my-copilot/src/app/(nb)/fleet/admin/page.tsx",
+      "apps/my-copilot/src/app/(nb)/fleet/arbeidere/page.tsx",
+      "apps/my-copilot/src/app/api/fleet/route.ts"
+    ],
+    "anchors": {}
+  },
   "/fleet/nodstopp": {
     "sources": [
       "apps/my-copilot/src/app/(nb)/fleet/admin/page.tsx",

@@ -113,6 +113,16 @@ export default async function AdminPage() {
           <LinkText href="/fleet/nodstopp">Stopp Fleet-jobber for alle team eller ett team</LinkText>
         </BodyLong>
       </VStack>
+      <VStack gap="space-8">
+        <Heading level="2" size="medium">
+          Runtime-arbeidere
+        </Heading>
+        <BodyLong>
+          <LinkText href="/fleet/arbeidere">
+            Bestem hvilke runtime-arbeidere som kan hente jobbene til hvilke team
+          </LinkText>
+        </BodyLong>
+      </VStack>
       {devProbe && (
         <VStack gap="space-8">
           <Heading level="2" size="medium">

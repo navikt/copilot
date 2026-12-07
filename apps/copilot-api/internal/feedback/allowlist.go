@@ -13,6 +13,7 @@ var allowedPages = map[string]struct{}{
 	"/fleet":                                {},
 	"/fleet/admin":                          {},
 	"/fleet/agenter":                        {},
+	"/fleet/arbeidere":                      {},
 	"/fleet/agenter/[namespace]/[name]":     {},
 	"/fleet/godkjenning":                    {},
 	"/fleet/katalog":                        {},
