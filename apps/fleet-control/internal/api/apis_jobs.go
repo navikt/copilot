@@ -197,7 +197,8 @@ func (s *server) appClientID(cluster, ns, app string) (string, error) {
 	case errors.Is(err, auth.ErrNotPreAuthorized):
 		return "", stErr(http.StatusForbidden, ReasonAppNotPreAuthorized, "%s:%s:%s is not pre-authorized: add it to fleet-control's accessPolicy.inbound", cluster, ns, app)
 	case err != nil:
-		slog.Warn("agent identity lookup failed", "cluster", cluster, "namespace", ns, "app", app, "err", err)
+		// The names come from the profile; strip line breaks before logging.
+		slog.Warn("agent identity lookup failed", "err", strings.ReplaceAll(strings.ReplaceAll(err.Error(), "\n", ""), "\r", ""))
 		return "", stErr(http.StatusServiceUnavailable, ReasonIdentityLookupFailed, "the app's client id cannot be looked up")
 	}
 	return id, nil
