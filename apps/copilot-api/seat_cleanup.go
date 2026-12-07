@@ -46,6 +46,17 @@ func removalEnabled(flag, cluster string, now time.Time) (ok bool, why string) {
 	return true, "SEAT_CLEANUP_REMOVE is \"true\" in prod-gcp on the last day of the month"
 }
 
+// untilMonthEnds refuses each removal once the last day of the month has
+// passed, so a run that crosses Oslo midnight stops removing.
+func untilMonthEnds(now func() time.Time, unassign func(context.Context, string) error) func(context.Context, string) error {
+	return func(ctx context.Context, login string) error {
+		if !lastDayOfMonth(now()) {
+			return fmt.Errorf("no longer the last day of the month (Europe/Oslo)")
+		}
+		return unassign(ctx, login)
+	}
+}
+
 // unassignResult accepts a removal only when GitHub cancelled exactly one seat.
 func unassignResult(res *github.UnassignResult, err error) error {
 	if err != nil {
@@ -92,9 +103,9 @@ func runSeatCleanup(cfg *config.Config) int {
 		return 1
 	}
 	return seatCleanup(ctx, now, seats, *act, remove,
-		func(ctx context.Context, login string) error {
+		untilMonthEnds(time.Now, func(ctx context.Context, login string) error {
 			return unassignResult(gh.UnassignUserFromCopilot(ctx, login))
-		})
+		}))
 }
 
 func seatCleanup(ctx context.Context, now time.Time, seats []github.SeatListing, act bqstore.SeatActivity, remove bool,

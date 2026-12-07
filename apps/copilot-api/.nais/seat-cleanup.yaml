@@ -8,9 +8,9 @@ metadata:
   namespace: copilot
 spec:
   image: {{image}}
-  # 06:00 UTC on Mondays (dry run) and on days 28-31, so it runs on every
-  # month's last day. Cron cannot say "last day"; the code checks it. With both
-  # day fields set, cron matches either one.
+  # 06:00 UTC on Mondays and on days 28-31, so it runs on every month's last
+  # day. Cron cannot say "last day"; the code checks it and dry-runs on other
+  # days. With both day fields set, cron matches either one.
   schedule: "0 6 28-31 * 1"
   concurrencyPolicy: Forbid
   activeDeadlineSeconds: 1800

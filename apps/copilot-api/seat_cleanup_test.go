@@ -90,6 +90,25 @@ func TestLastDayOfMonth(t *testing.T) {
 	}
 }
 
+func TestUntilMonthEnds(t *testing.T) {
+	clock := time.Date(2026, 12, 31, 22, 59, 0, 0, time.UTC) // 23:59 in Oslo
+	var removed []string
+	unassign := untilMonthEnds(func() time.Time { return clock }, func(_ context.Context, login string) error {
+		removed = append(removed, login)
+		return nil
+	})
+	if err := unassign(context.Background(), "a"); err != nil {
+		t.Fatalf("before midnight: %v", err)
+	}
+	clock = clock.Add(2 * time.Minute)
+	if err := unassign(context.Background(), "b"); err == nil {
+		t.Fatal("after Oslo midnight: removal allowed")
+	}
+	if len(removed) != 1 || removed[0] != "a" {
+		t.Errorf("removed %v, want [a]", removed)
+	}
+}
+
 func TestUnassignResult(t *testing.T) {
 	if err := unassignResult(&github.UnassignResult{SeatsCancelled: 1}, nil); err != nil {
 		t.Fatal(err)
