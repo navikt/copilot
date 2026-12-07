@@ -5,12 +5,14 @@ on:
     branches: [main]
     paths:
       - 'apps/fleet-runtime/**'
+      - 'apps/fleet-control/internal/runtimecfg/**'
       - '.github/workflows/fleet-runtime.yaml'
       - '.github/workflows/mise-build-deploy-nais.yaml'
   pull_request:
     branches: [main]
     paths:
       - 'apps/fleet-runtime/**'
+      - 'apps/fleet-control/internal/runtimecfg/**'
       - '.github/workflows/fleet-runtime.yaml'
       - '.github/workflows/mise-build-deploy-nais.yaml'
   workflow_dispatch:

@@ -162,6 +162,7 @@ jobs:
               - '.github/workflows/ci.yaml'
             fleet-runtime:
               - 'apps/fleet-runtime/**'
+              - 'apps/fleet-control/internal/runtimecfg/**'
               - '.github/workflows/ci.yaml'
             mcp-dolly:
               - 'apps/mcp-dolly/**'
