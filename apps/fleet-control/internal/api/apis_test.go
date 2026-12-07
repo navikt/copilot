@@ -735,6 +735,17 @@ func grantBody(gen int, ref, hash string) string {
 	return fmt.Sprintf(`{"generation":%d,"serverRef":{"group":"fleet.nav.no","kind":"MCPServer","namespace":%q,"name":%q},"contentHash":%q}`, gen, ns, name, hash)
 }
 
+// teamBody is the profile team's own approval of the whole generation (#3583).
+func teamBody(gen int, hash string) string {
+	return fmt.Sprintf(`{"generation":%d,"contentHash":%q}`, gen, hash)
+}
+
+// teamApprove approves as A555555, a member of aksel-studio who never submits.
+func (e *apisEnv) teamApprove(profile string, gen int, hash string) {
+	e.t.Helper()
+	e.want(200, "POST", profile+"/approval", person("A555555"), teamBody(gen, hash))
+}
+
 func TestRealPostgresAgentProfileV1(t *testing.T) {
 	e := newApisEnv(t)
 	e.publish("copilot", "dolly", "C222222", "hent", "opprett")
@@ -803,6 +814,7 @@ func TestRealPostgresAgentProfileV1(t *testing.T) {
 	if ex2 := e.want(200, "GET", base+"/assistant", person("B555555"), ""); strings.Contains(ex2, "grantedBy") || strings.Contains(ex2, "B444444") {
 		t.Fatalf("excerpt shows who granted: %s", ex2)
 	}
+	e.teamApprove(base+"/assistant", 1, p.Status.Pending.ContentHash)
 	ex = e.want(200, "POST", base+"/assistant/approval", person("C222222"), grantBody(1, "copilot/dolly", hashFor["copilot/dolly"]))
 	if strings.Contains(ex, "kodeverk") {
 		t.Fatalf("the granting team's answer must be an excerpt: %s", ex)
@@ -861,6 +873,7 @@ func publishProfileWithPending(e *apisEnv) (base string, gen1, gen2 AgentProfile
 	e.publish("team-b", "kodeverk", "B444444", "lookup")
 	base = nsBase + "aksel-studio/agentprofiles/assistant"
 	p := decodeProfile(e.t, e.want(201, "POST", nsBase+"aksel-studio/agentprofiles", person("A111111"), profileJSON("aksel-studio", "assistant", "", "copilot/dolly=hent")))
+	e.teamApprove(base, 1, p.Status.Pending.ContentHash)
 	e.want(200, "POST", base+"/approval", person("C222222"), grantBody(1, "copilot/dolly", p.Status.Grants[0].ContentHash))
 	gen1 = decodeProfile(e.t, e.want(200, "GET", base, person("A555555"), ""))
 	gen2 = decodeProfile(e.t, e.want(200, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", gen1.Metadata.ResourceVersion, "copilot/dolly=hent", "team-b/kodeverk=lookup")))
@@ -916,6 +929,7 @@ func TestRealPostgresRevokeProfileBlocksAndClearsPending(t *testing.T) {
 
 	// Restarting with different content succeeds and lifts Revoked.
 	gen3 := decodeProfile(t, e.want(200, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", cur.Metadata.ResourceVersion, "team-b/kodeverk=lookup")))
+	e.teamApprove(base, int(gen3.Metadata.Generation), gen3.Status.Pending.ContentHash)
 	e.want(200, "POST", base+"/approval", person("B444444"), grantBody(int(gen3.Metadata.Generation), "team-b/kodeverk", gen3.Status.Grants[0].ContentHash))
 	pub := decodeProfile(t, e.want(200, "GET", base, person("A555555"), ""))
 	if pub.Status.PublishedGeneration != int(gen3.Metadata.Generation) || condOf(pub.Status.Conditions, "Revoked").Status != "False" {
@@ -1181,6 +1195,7 @@ func TestRealPostgresPublishRechecksEveryGrant(t *testing.T) {
 	srv := decodeServer(t, e.want(200, "GET", nsBase+"team-b/mcpservers/kodeverk", person("B444444"), ""))
 	srv = decodeServer(t, e.want(200, "PUT", nsBase+"team-b/mcpservers/kodeverk", person("B444444"), serverJSON("team-b", "kodeverk", srv.Metadata.ResourceVersion, "lookup")))
 	e.want(200, "POST", nsBase+"team-b/mcpservers/kodeverk/approval", person("P999999"), approval(int(srv.Metadata.Generation), srv.Status.Pending.ContentHash))
+	e.teamApprove(base+"/assistant", 1, p.Status.Pending.ContentHash)
 	if code, out := e.do("POST", base+"/assistant/approval", person("C222222"), grantBody(1, "copilot/dolly", h["copilot/dolly"])); code == 200 {
 		t.Fatalf("published with a grant on a revoked server: %s", out)
 	}

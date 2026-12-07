@@ -129,6 +129,7 @@ func TestRealPostgresProfilePartialGrantExpires(t *testing.T) {
 	if _, err := e.db.pool.Exec(context.Background(), `UPDATE agent_profile_grants SET granted_at = granted_at - interval '10 days' WHERE name = 'old' AND generation = 2`); err != nil {
 		t.Fatal(err)
 	}
+	e.teamApprove(base+"/old", 2, re.Status.Pending.ContentHash)
 	e.want(200, "POST", base+"/old/approval", person(owner["copilot/dolly"]), grantBody(2, "copilot/dolly", h["copilot/dolly"]))
 	pub := decodeProfile(t, e.want(200, "GET", base+"/old", person("A111111"), ""))
 	// Durations, not calendar months: six months from the oldest grant (10 days ago) is at most

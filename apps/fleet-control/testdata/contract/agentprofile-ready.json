@@ -112,6 +112,11 @@
     "submittedBy": {
       "kind": "User",
       "name": "A111111"
+    },
+    "teamApprovedAt": "2026-01-01T00:00:00Z",
+    "teamApprovedBy": {
+      "kind": "User",
+      "name": "A555555"
     }
   }
 }

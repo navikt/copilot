@@ -209,17 +209,27 @@ func grantTeamGuard(c caller, ns string, ref TypedRef) error {
 func approveProfile(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
 	var body struct {
-		Generation  int      `json:"generation"`
-		ServerRef   TypedRef `json:"serverRef"`
-		ContentHash string   `json:"contentHash"`
+		Generation  int       `json:"generation"`
+		ServerRef   *TypedRef `json:"serverRef"`
+		ContentHash string    `json:"contentHash"`
 	}
 	if err := decodeBody(w, r, &body); err != nil {
 		return err
 	}
-	if err := grantTeamGuard(c, ns, body.ServerRef); err != nil {
+	// Without serverRef it is the profile team's own approval of the whole generation (#3583).
+	if body.ServerRef == nil {
+		if !c.in(ns) {
+			return errV1NotFound
+		}
+		if err := db.teamApproveProfile(r.Context(), c, ns, name, body.Generation, body.ContentHash); err != nil {
+			return err
+		}
+		return writeProfileFor(r.Context(), w, db, c, ns, name)
+	}
+	if err := grantTeamGuard(c, ns, *body.ServerRef); err != nil {
 		return err
 	}
-	if err := db.grantProfile(r.Context(), c, ns, name, body.Generation, body.ServerRef, body.ContentHash); err != nil {
+	if err := db.grantProfile(r.Context(), c, ns, name, body.Generation, *body.ServerRef, body.ContentHash); err != nil {
 		return err
 	}
 	return writeProfileFor(r.Context(), w, db, c, ns, name)
