@@ -59,6 +59,62 @@ describe("POST /api/fleet", () => {
     await expect(post({})).rejects.toThrow("NEXT_NOT_FOUND");
   });
 
+  it("approves a runtime binding with the generation from the form, without refetching", async () => {
+    const res = await post({ action: "bindingApprove", clientID: "abc-1", generation: "3" });
+    await expect(res.json()).resolves.toEqual({ href: "/fleet/runtime" });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [url, init] = fetch.mock.calls[0];
+    expect(url).toBe("http://fc/apis/fleet.nav.no/v1alpha1/runtimebindings/abc-1/approval");
+    expect(JSON.parse(init.body)).toEqual({ generation: 3 });
+    expect((await post({ action: "bindingApprove", clientID: "abc-1", generation: "" })).status).toBe(400);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["../x", "ABC-1", ""])("refuses runtime binding client id %j before any call", async (clientID) => {
+    for (const action of ["bindingPropose", "bindingApprove", "bindingRevoke"])
+      expect((await post({ action, clientID, teams: "team-a", generation: "1" })).status).toBe(400);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("refuses a generation beyond a safe integer before any call", async () => {
+    expect((await post({ action: "bindingApprove", clientID: "abc-1", generation: "9007199254740993" })).status).toBe(
+      400
+    );
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("proposes a runtime binding with the client id as name and revokes with an empty body", async () => {
+    await post({ action: "bindingPropose", clientID: "abc-1", teams: "team-a, team-b" });
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({
+      metadata: { name: "abc-1" },
+      spec: { clientID: "abc-1", teams: ["team-a", "team-b"] },
+    });
+    await post({ action: "bindingRevoke", clientID: "abc-1" });
+    expect(fetch.mock.calls[1][0]).toBe("http://fc/apis/fleet.nav.no/v1alpha1/runtimebindings/abc-1/revocation");
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({});
+    expect((await post({ action: "bindingPropose", clientID: "abc-1", teams: "Team A" })).status).toBe(400);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    [403, "SelfApproval", /En annen i operatørgruppen må godkjenne/],
+    [403, "NotOperatorTeam", /Bare operatørgruppen/],
+    [403, "ApproverNoOid", /objekt-ID/],
+    [409, "GenerationNotPending", /Last inn siden på nytt og se over/],
+    [409, "GenerationRevoked", /allerede fjernet/],
+    [409, "AlreadyExists", /før du foreslår en endring/],
+    [409, "ClientIDInUse", /har allerede en tilgang/],
+    [422, "UnknownClient", /FLEET_RUNTIME_CLIENT_IDS/],
+    [404, "NotFound", /Fant ikke tilgangen/],
+  ])("maps a runtime binding %i %s to Norwegian", async (code, reason, text) => {
+    fetch.mockResolvedValueOnce(
+      new Response(JSON.stringify({ kind: "Status", code, reason, message: "english" }), { status: code })
+    );
+    const res = await post({ action: "bindingApprove", clientID: "abc-1", generation: "2" });
+    expect(res.status).toBe(code);
+    expect((await res.json()).error).toMatch(text);
+  });
+
   it("engages the global kill switch with the reason, never a resourceVersion", async () => {
     const res = await post({ action: "engage", namespace: "", reason: "incident" });
     await expect(res.json()).resolves.toEqual({ href: "/fleet/nodstopp" });

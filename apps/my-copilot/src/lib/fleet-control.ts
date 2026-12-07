@@ -162,6 +162,13 @@ export function killSwitchList(data: unknown): List<KillSwitch> {
   return { items: d.items as KillSwitch[] };
 }
 
+/** Which teams' jobs a fleet-runtime client may claim (fleet-control runtimebinding.go, #3603). phase: proposed, approved or revoked. */
+export type RuntimeBinding = {
+  metadata: { name: string; generation: number; creationTimestamp?: string };
+  spec: { clientID: string; teams: string[] };
+  status: { phase: string; proposedBy: Actor; decidedBy?: Actor; decidedAt?: string };
+};
+
 /** What a page shows instead of data: no access, or fleet-control is unavailable. */
 export type FleetProblem = "forbidden" | "conflict" | "unavailable";
 
@@ -428,6 +435,20 @@ export const fleetApi = {
     fleetGet<AgentProfile>(`${ns(namespace)}/agentprofiles/${seg(name)}/approval`, "POST", { generation, contentHash }),
   /** The operator group only (groups claim in the token, no Console lookup). */
   killSwitches: () => fleetGet<unknown>(`${API}/killswitches`).then(killSwitchList),
+  runtimeBindings: () => fleetGet<List<RuntimeBinding>>(`${API}/runtimebindings`),
+  /** The client id is the name, as for the bindings fleet-control seeds from the manifest. */
+  proposeRuntimeBinding: (clientID: string, teams: string[]) =>
+    fleetGet<RuntimeBinding>(`${API}/runtimebindings`, "POST", {
+      apiVersion: "fleet.nav.no/v1alpha1",
+      kind: "RuntimeBinding",
+      metadata: { name: seg(clientID) },
+      spec: { clientID, teams },
+    }),
+  /** generation: the one the approver saw; fleet-control answers 409 GenerationNotPending if it has changed. */
+  approveRuntimeBinding: (name: string, generation: number) =>
+    fleetGet<RuntimeBinding>(`${API}/runtimebindings/${seg(name)}/approval`, "POST", { generation }),
+  revokeRuntimeBinding: (name: string) =>
+    fleetGet<RuntimeBinding>(`${API}/runtimebindings/${seg(name)}/revocation`, "POST", {}),
   /** engage never takes a resourceVersion: a stop must not fail on a stale page. */
   setKillSwitch: (team: string | null, verb: "engage" | "release", reason: string) =>
     fleetGet<List<KillSwitch>>(
