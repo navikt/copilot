@@ -31,7 +31,7 @@ Every request needs a person's Entra token that my-copilot obtained on their beh
 | 409    | Not the pending version, wrong hash, wrong state, or registry name taken |
 | 503    | Texas, team lookup or Postgres unavailable                               |
 
-Not built yet: GitHub OIDC from the team's CI, team-level policy, the route owner's approval of another team's agent profile, rate limiting, and `force` for the shrink guard.
+Not built yet: GitHub OIDC from the team's CI, team-level policy, rate limiting, and `force` for the shrink guard.
 
 ## Agent profiles (#2582)
 

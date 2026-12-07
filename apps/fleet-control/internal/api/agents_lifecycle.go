@@ -170,7 +170,8 @@ func grantVisible(ctx context.Context, tx pgx.Tx, c caller, row profileRow, ref 
 }
 
 // grantProfile gives one grant on the pending generation. The profile is
-// published once every grant in that generation is given.
+// published once every grant in that generation is given and the team has
+// approved it (publishIfComplete).
 func (d *DB) grantProfile(ctx context.Context, c caller, ns, name string, gen int, ref TypedRef, hash string) error {
 	expired := false
 	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
@@ -332,7 +333,7 @@ func publishIfComplete(ctx context.Context, tx pgx.Tx, c caller, ns, name string
 		return err
 	}
 	var teamApproved bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agent_profile_team_approvals WHERE namespace = $1 AND name = $2 AND generation = $3)`, ns, name, gen).Scan(&teamApproved); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agent_profile_team_approvals WHERE namespace = $1 AND name = $2 AND generation = $3 AND content_hash = $4)`, ns, name, gen, g.Hash).Scan(&teamApproved); err != nil {
 		return err
 	}
 	// #3583: every grant and another member of the profile's team, in either order.

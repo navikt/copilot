@@ -965,8 +965,12 @@ func TestRealPostgresRevokeProfileLegacyRowBlocked(t *testing.T) {
 	}
 	e.wantReason(422, ReasonContentBlocked, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", cur.Metadata.ResourceVersion, "copilot/dolly=hent"))
 	gen3 := decodeProfile(t, e.want(200, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", cur.Metadata.ResourceVersion, "team-b/kodeverk=lookup")))
+	e.teamApprove(base, int(gen3.Metadata.Generation), gen3.Status.Pending.ContentHash)
 	e.want(200, "POST", base+"/approval", person("B444444"), grantBody(int(gen3.Metadata.Generation), "team-b/kodeverk", gen3.Status.Grants[0].ContentHash))
 	pub := decodeProfile(t, e.want(200, "GET", base, person("A555555"), ""))
+	if pub.Status.PublishedGeneration != int(gen3.Metadata.Generation) {
+		t.Fatalf("restart must publish before the block check: %+v", pub.Status)
+	}
 	e.wantReason(422, ReasonContentBlocked, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", pub.Metadata.ResourceVersion, "copilot/dolly=hent"))
 
 	// Restore revoked state on gen 1 to test remaining legacy/corrupt row shapes.
@@ -1091,6 +1095,11 @@ func TestRealPostgresGrantProfileRefusesPreRevokePending(t *testing.T) {
 	}
 	cur := decodeProfile(t, e.want(200, "GET", base, person("A555555"), ""))
 	gen3 := decodeProfile(t, e.want(200, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", cur.Metadata.ResourceVersion, "team-b/kodeverk=lookup")))
+	if _, err := e.db.pool.Exec(ctx, `INSERT INTO agent_profile_team_approvals (namespace, name, generation, content_hash, approved_by, approved_by_oid)
+		SELECT namespace, name, generation, spec_hash, 'A555555', $1::uuid FROM agent_profile_generations
+		WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 2 ON CONFLICT DO NOTHING`, testOid("A555555")); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_resources SET published_generation = 2, pending_generation = $1, revoked = true WHERE namespace = 'aksel-studio' AND name = 'assistant'`, int(gen3.Metadata.Generation)); err != nil {
 		t.Fatal(err)
 	}
@@ -1224,11 +1233,15 @@ func TestRealPostgresProfilePrecheckFollowsPending(t *testing.T) {
 	e.publish("team-b", "kodeverk", "B444444", "lookup")
 	base := nsBase + "aksel-studio/agentprofiles"
 	p := decodeProfile(t, e.want(201, "POST", base, person("A111111"), profileJSON("aksel-studio", "assistant", "", "copilot/dolly=hent", "team-b/kodeverk=lookup")))
+	e.teamApprove(base+"/assistant", 1, p.Status.Pending.ContentHash)
 	for _, g := range p.Status.Grants {
 		owner := map[string]string{"copilot/dolly": "C222222", "team-b/kodeverk": "B444444"}[g.ServerRef.key()]
 		e.want(200, "POST", base+"/assistant/approval", person(owner), grantBody(1, g.ServerRef.key(), g.ContentHash))
 	}
 	full := decodeProfile(t, e.want(200, "GET", base+"/assistant", person("A555555"), ""))
+	if full.Status.PublishedGeneration != 1 {
+		t.Fatalf("fixture must be published: %+v", full.Status)
+	}
 	e.want(200, "PUT", base+"/assistant", person("A555555"), profileJSON("aksel-studio", "assistant", full.Metadata.ResourceVersion, "copilot/dolly=hent"))
 	hideTable(t, e.db, "audit_events", func() {
 		e.want(404, "GET", base+"/assistant", person("B444444"), "")

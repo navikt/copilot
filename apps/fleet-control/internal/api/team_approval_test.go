@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -22,6 +23,12 @@ func TestRealPostgresProfileTeamApproval(t *testing.T) {
 	}
 	if r := condOf(got.Status.Conditions, "PendingApproval").Reason; r != "AwaitingTeamApproval" {
 		t.Fatalf("PendingApproval reason: %q", r)
+	}
+
+	// The database refuses the same publish from a replica on the previous version.
+	if _, err := e.db.pool.Exec(context.Background(), `UPDATE agent_profile_resources SET published_generation = 1, pending_generation = NULL
+		WHERE namespace = 'aksel-studio' AND name = 'assistant'`); err == nil || !strings.Contains(err.Error(), "no team approval") {
+		t.Fatalf("publishing without team approval must fail in the database: %v", err)
 	}
 
 	// Only the profile's team: the route owner and the platform team get 404.
