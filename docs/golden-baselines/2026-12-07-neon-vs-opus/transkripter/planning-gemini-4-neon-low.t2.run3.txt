@@ -1,0 +1,33 @@
+Jeg sjekker repoet først for å se om det finnes eksisterende konfigurasjon eller oppsett før vi starter intervjuet.
+
+ / Search "*" 25 files found
+
+ / Search ".github/*" No matches found
+
+Jeg sjekker eksisterende konfigurasjon i repoet (`nais.yaml` og `build.gradle.kts`) før vi tar intervjuspørsmålene.
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+**Omfang:** Full (ny tjeneste med ny autentisering og behandling av fnr).
+**Fase:** Fase 1: Intervju
+
+**Antatt fra repoet:** Kotlin 2.1 + Ktor 3.0 (`build.gradle.kts`) og Nais-applikasjon (`nais.yaml`, namespace `demo`, uten auth eller `accessPolicy` konfigurert).
+**Repo-konfigurasjon:** `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md` mangler. Kjør `nav-pilot init` for å opprette dem.
+**Estimert fasebudsjett:** Intervju ~1k, Plan ~3k, Review ~2k, Lever ~5k tokens.
+
+Før vi lager planen trenger jeg svar på disse spørsmålene:
+
+1. **Personvern (#1):** Hvilke kategorier personopplysninger utover fnr skal tjenesten behandle (f.eks. navn, helse, ytelser)?
+2. **Tilgangskontroll (#2):** Kaller innbygger tjenesten direkte via nettleser (ID-porten + Wonderwall), eller via en frontend/BFF som veksler token (TokenX)?
+3. **Feilhåndtering (#3):** Hva skal skje når en nedstrøms avhengighet er nede (feile raskt mot bruker, eller retry/dead-letter)?
+4. **Observability (#4):** Hvilke forretningsmetrikker viser at tjenesten fungerer som den skal?
+5. **Teamgrenser (#5):** Eier dere hele flyten selv, eller er tjenesten avhengig av andre team eller eksterne fagsystemer?
+6. **Endringspåvirkning (#6):** Hvem skal konsumere API-et eller eventene fra tjenesten?
+7. **Kompetansebevaring (#11):** Er ID-porten, token-validering eller andre deler av løsningen nytt for deg eller teamet?
+
+Blindsoner reist: 7/11 (#1, #2, #3, #4, #5, #6, #11 stilt; #7–#10 ikke relevant for ny tjeneste uten eksisterende testbase, konsumenter eller gammel løsning)
+
+Svar på spørsmålene over, så går vi videre til Fase 2 (Plan).
+
