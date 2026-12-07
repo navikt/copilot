@@ -54,52 +54,74 @@ func TestPeakMemoryFourMaxCalls(t *testing.T) {
 			if len(tc.body) > maxIn {
 				t.Fatalf("body %d bytes over %d", len(tc.body), maxIn)
 			}
-			// Near-live heap: with default GOGC the sampled HeapInuse included uncollected garbage and swung 132-176 MiB run to run;
-			// under GOMEMLIMIT the GC reclaims that garbage first, so live data is what has to fit.
-			defer debug.SetGCPercent(debug.SetGCPercent(1))
-			runtime.GC()
-			before := maxRSS()
-			var base runtime.MemStats
-			runtime.ReadMemStats(&base)
-			var peak atomic.Uint64
-			stop := make(chan struct{})
-			go func() {
-				var m runtime.MemStats
-				for {
-					select {
-					case <-stop:
-						return
-					case <-time.After(2 * time.Millisecond):
-						runtime.ReadMemStats(&m)
-						if m.HeapInuse > peak.Load() {
-							peak.Store(m.HeapInuse)
+			// Two bounds. Live data (GOGC=1, so the sampled heap holds little garbage) must leave the GC room under
+			// GOMEMLIMIT 230 MiB. Prod settings (default GOGC, the same soft limit) must keep bursts under the limit.
+			// One pass with default GOGC and no limit swung 132-176 MiB run to run on garbage not yet collected.
+			for _, m := range []struct {
+				name          string
+				gcPercent     int
+				limit, maxMiB int64
+			}{{"live", 1, -1, 115}, {"prod", 100, 230 << 20, 200}} {
+				grew, rss, before := measurePeak(t, m.gcPercent, m.limit, func() {
+					var wg sync.WaitGroup
+					codes := make([]int, inFlight)
+					for i := range inFlight {
+						wg.Add(1)
+						go func() { defer wg.Done(); codes[i] = e.do(goodPath, tc.body, nil).Code }()
+					}
+					wg.Wait()
+					for i, c := range codes {
+						if c != tc.want {
+							t.Fatalf("call %d: %d, want %d", i, c, tc.want)
 						}
 					}
+				})
+				t.Logf("%s/%s: peak heap growth %d MiB, process peak RSS %d MiB (%d MiB before the calls)", tc.name, m.name, grew, rss>>20, before>>20)
+				if int64(grew) > m.maxMiB {
+					t.Errorf("%s peak heap growth %d MiB over %d MiB: too little room under GOMEMLIMIT 230 MiB", m.name, grew, m.maxMiB)
 				}
-			}()
-			var wg sync.WaitGroup
-			codes := make([]int, inFlight)
-			for i := range inFlight {
-				wg.Add(1)
-				go func() { defer wg.Done(); codes[i] = e.do(goodPath, tc.body, nil).Code }()
-			}
-			wg.Wait()
-			close(stop)
-			for i, c := range codes {
-				if c != tc.want {
-					t.Fatalf("call %d: %d, want %d", i, c, tc.want)
-				}
-			}
-			grew := uint64(0)
-			if p := peak.Load(); p > base.HeapInuse {
-				grew = (p - base.HeapInuse) >> 20
-			}
-			t.Logf("%s: peak heap growth %d MiB, process peak RSS %d MiB (%d MiB before the calls)", tc.name, grew, maxRSS()>>20, before>>20)
-			if grew > 160 {
-				t.Errorf("peak heap growth %d MiB leaves too little room under GOMEMLIMIT 230 MiB", grew)
 			}
 		})
 	}
+}
+
+// measurePeak runs work with the given GC percent and soft memory limit (none when limit <= 0). It returns the peak
+// HeapInuse growth in MiB, sampled every 2 ms, and the process peak RSS after and before.
+func measurePeak(t *testing.T, gcPercent int, limit int64, work func()) (uint64, int64, int64) {
+	t.Helper()
+	defer debug.SetGCPercent(debug.SetGCPercent(gcPercent))
+	if limit > 0 {
+		defer debug.SetMemoryLimit(debug.SetMemoryLimit(limit))
+	}
+	runtime.GC()
+	before := maxRSS()
+	var base runtime.MemStats
+	runtime.ReadMemStats(&base)
+	var peak atomic.Uint64
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		var m runtime.MemStats
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(2 * time.Millisecond):
+				runtime.ReadMemStats(&m)
+				if m.HeapInuse > peak.Load() {
+					peak.Store(m.HeapInuse)
+				}
+			}
+		}
+	}()
+	work()
+	close(stop)
+	<-done
+	grew := uint64(0)
+	if p := peak.Load(); p > base.HeapInuse {
+		grew = (p - base.HeapInuse) >> 20
+	}
+	return grew, maxRSS(), before
 }
 
 // params fills a body with one declaration whose parameters object has as many distinct keys as fit.
