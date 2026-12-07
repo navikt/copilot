@@ -1,0 +1,17 @@
+ $ Shell Sjekk lokale føringer og prosjektfiler 8 lines…
+   for f in AGENTS.md .github/copilot-instructions.md .github/copilot-review-instructions.md; do if
+   test -f "$f"; then printf '\n%s\n' "$f"; head -60 "$f"; else printf 'Mangler: %s\n' "$f"; fi;
+   done; ls -A
+
+ $ Shell Kartlegg innlogging og eksisterende kode 28 lines…
+   cat nais.yaml build.gradle.kts; find src -type f
+
+**Fase 1: Intervju.** Jeg antar at en innbygger logger inn via ID-porten, og at tjenesten bruker fødselsnummeret fra den innloggingen. Repoet har et Kotlin/Ktor-oppsett og et Nais-manifest uten ID-porten-konfigurasjon. Ingen filer er endret.
+
+1. **Personvern (#1):** Hva skal tjenesten bruke fødselsnummeret til etter innlogging, og skal det lagres eller sendes videre?
+2. **Tilgang (#2):** Skal bare innbyggeren selv bruke tjenesten via nettleser, eller skal andre tjenester også kunne kalle den?
+
+`AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md` mangler. `nav-pilot init` kan sette opp lokale føringer.
+
+Blindsoner reist: 2/11 (#1–#2). #3–#7 og #11 vurderes når formål og tilgang er avklart. #8–#10 er ikke relevante med mindre tjenesten erstatter en eksisterende løsning.
+

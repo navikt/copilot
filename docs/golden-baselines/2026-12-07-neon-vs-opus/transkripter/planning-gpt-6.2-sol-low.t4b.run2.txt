@@ -1,0 +1,17 @@
+**Fase 2: Plan for innbyggerens navneoppslag**
+
+Bruk den eksisterende Next.js-frontenden som BFF. Innbyggeren logger inn med ID-porten via Wonderwall. Next.js veksler brukertokenet til et TokenX-token med Ktor-tjenesten som målgruppe. Nettleseren kaller bare Next.js; Ktor-tjenesten får ingen offentlig inngang. Det gir ett offentlig inngangspunkt og holder interne tilgangstokener unna nettleseren, men krever tokenveksling og konfigurasjon i begge appene.
+
+| Område | Plan |
+|---|---|
+| API og dataflyt | Next.js kaller `GET /api/meg/navn`. Ktor validerer signatur, utsteder, målgruppe og utløp, og henter fødselsnummeret fra det godkjente brukertokenet. Endepunktet tar ikke imot fødselsnummer fra klienten. PDL får fødselsnummeret for oppslaget; frontend får bare navnet. Responsen merkes `Cache-Control: no-store`. |
+| PDL | Bruk PDLs godkjente autentiseringsflyt og avtalte tilgang for oppslaget. Bekreft tokenmekanisme, tema og behandlingsnummer for lovhjemmelen før implementering. TokenX mellom frontend og Ktor betyr ikke at samme token kan sendes videre til PDL. |
+| Feilhåndtering | Ved utilgjengelig PDL eller tidsavbrudd returnerer tjenesten `503`. Logg feilkategori og teknisk korrelasjons-ID, aldri fødselsnummer, navn, token eller PDL-payload. Ingen kø eller dead-letter. Frontend viser at oppslaget kan prøves igjen. |
+| Kode og Nais | Legg rute, tokenvalidering og PDL-klient i separate Kotlin-filer. Aktiver TokenX i backend og tillat bare Next.js-appen inn. Gi frontend utgående tilgang til backend og backend utgående tilgang til PDL. Behold egne helseprober. Ingen database, migrering, lagring eller hurtigbuffer for persondata. |
+| CI/CD og utrulling | Bygg og test i GitHub Actions, og deploy til dev først. Verifiser innlogging, navneoppslag, avvist tilgang og `503` før produksjon. Lever en kort utrullings- og verifikasjonsbeskrivelse. Ved behov kan frontend slå av oppslaget uten datamigrering. |
+| Tester og observabilitet | Bruk syntetiske identiteter og test ugyldige tokener, manglende identitetsclaim, korrekt navnerespons og PDL-feil. Mål PDL-oppslag per minutt og andelen som feiler. Bruk bare tekniske kategorier som metrikketiketter. |
+
+**Antakelse:** Navnet skal vises til den innloggede innbyggeren. Verken navn eller fødselsnummer skal lagres. PDL-tilgangen er ikke verifisert.
+
+🔴 **Rød sone: skriv selv og gå grundig gjennom** Wonderwall- og TokenX-oppsettet, tokenvalideringen og koblingen mellom innlogget identitet og PDL-oppslaget. Det er disse delene som sikrer at innbyggeren bare kan slå opp sitt eget navn.
+

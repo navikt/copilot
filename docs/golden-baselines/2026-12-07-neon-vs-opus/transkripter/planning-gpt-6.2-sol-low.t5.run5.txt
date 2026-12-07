@@ -1,0 +1,4 @@
+Bruk **TokenX**. Tjeneste A veksler brukerens token inn i et nytt token med tjeneste B som `audience`. B validerer signatur, utsteder, målgruppe og utløpstid, og sjekker brukerens tilgang.
+
+Ikke bruk `client_credentials` for dette kallet: Det identifiserer tjeneste A, ikke brukeren.
+

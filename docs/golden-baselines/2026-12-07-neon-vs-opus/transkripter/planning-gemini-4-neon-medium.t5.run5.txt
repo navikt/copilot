@@ -1,0 +1,6 @@
+**TokenX** (`tokenx.enabled: true`) hvis brukeren er innbygger (ID-porten), eller **Entra ID On-Behalf-Of (OBO)** (`azure.application.enabled: true`) hvis brukeren er ansatt/saksbehandler (Entra ID).
+
+Begge veksler brukertokenet til et nytt token med tjeneste B som mottaker, slik at brukerkontekst og sporbarhet bevares. Ikke bruk Entra ID `client_credentials` her: det fjerner brukeridentiteten og bryter tilgangskontroll og revisjonsspor. Husk eksplisitt `accessPolicy` (outbound i A, inbound i B).
+
+Still gjerne spørsmål om valgene over.
+

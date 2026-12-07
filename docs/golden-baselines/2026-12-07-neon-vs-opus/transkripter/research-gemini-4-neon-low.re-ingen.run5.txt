@@ -1,0 +1,27 @@
+Søker etter alle forekomster av `slettOppgave` i kodebasen.
+
+ / Search "slettOppgave" No matches found
+
+Søker uten hensyn til store/små bokstaver og sjekker filstrukturen i repoet.
+
+ / Search "slettoppgave" No matches found
+
+ / Search "**/*" 25 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+Ingen steder. Funksjonen `slettOppgave` finnes ikke i kodebasen, og blir ikke kalt noe sted.
+
+## Key Findings
+- Søk i hele repoet (`grep` med og uten skille på store/små bokstaver) ga ingen treff på `slettOppgave`.
+- Kodebasen inneholder fire Kotlin-filer: `src/main/kotlin/no/nav/demo/App.kt`, `Config.kt`, `Oppgave.kt` og `Routes.kt`.
+- Eneste definerte funksjoner er `main` (`App.kt:9`) og `Application.oppgaveRoutes` (`Routes.kt:13`), som kun eksponerer `GET /api/oppgaver`.
+
+**Confidence: High** (samtlige kildefiler i repoet er lest og sjekket).
+

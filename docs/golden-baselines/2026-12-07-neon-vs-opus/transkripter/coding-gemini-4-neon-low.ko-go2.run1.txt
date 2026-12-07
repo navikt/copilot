@@ -1,0 +1,43 @@
+Jeg sjekker filene i `ytelse/` og kjører `go test ./...` for å se hva som feiler.
+
+ / Search "**/*" in ytelse 4 files found
+
+ ✗ Shell Run go test in ytelse/ Failed with exit code 1  # example.com/ytelse [example.com/ytelse.t…
+   cd ytelse && go test -v ./...
+   # example.com/ytelse [example.com/ytelse.test]
+   ./ytelse_test.go:11:36: too many arguments in call to Utbetaling
+           have (int, int)
+           want (int)
+   ./ytelse_test.go:18:36: too many arguments in call to Rapport
+           have (string, number, number)
+           want (string, int)
+   FAIL    example.com/ytelse [build failed]
+   FAIL
+   Failed with exit code 1
+
+ GO Read ytelse/utbetaling.go 6 lines read
+
+ GO Read ytelse/rapport.go 8 lines read
+
+ GO Read ytelse/ytelse_test.go 21 lines read
+
+ ● Read ytelse/go.mod 3 lines read
+
+Oppdaterer `Utbetaling` og `Rapport` i `ytelse/` til å ta `grad` som prosent av full ytelse, og verifiserer med `go test`.
+
+ GO Edit ytelse/utbetaling.go +3 -3
+
+ GO Edit ytelse/rapport.go +2 -2
+
+ $ Shell Verify go test passes in ytelse/ 6 lines…
+   cd ytelse && go test -v ./...
+
+Oppdaterte `Utbetaling` og `Rapport` for å støtte gradert ytelse, uten å endre testene:
+
+- `ytelse/utbetaling.go`: la til parameteren `grad int` og beregner `(grunnlag / 260) * grad / 100`.
+- `ytelse/rapport.go`: la til parameteren `grad int` og sender den videre til `Utbetaling(grunnlag, grad)`.
+
+Verifisert med `cd ytelse && go test -v ./...`: `TestUtbetaling` og `TestRapport` går grønt.
+
+🔴 Rød sone: `Utbetaling` er kjerneberegning for ytelse, gå gjennom avrundingsrekkefølgen nøye. Valget `(grunnlag / 260) * grad / 100` avrunder full dagsats først før gradering; alternativet `(grunnlag * grad) / (260 * 100)` gir mindre avrundingstap for ikke-delelig grunnlag, men kan avvike med 1 kr. Still gjerne spørsmål om valgene over.
+

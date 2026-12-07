@@ -1,0 +1,2 @@
+Bruk **TokenX** mellom Nav-tjenester når tjeneste A kaller tjeneste B på vegne av en bruker. A veksler brukerens token inn i et token med B som mottaker (`aud`). B validerer tokenet og sjekker at brukeren har tilgang til ressursen. Entra ID `client_credentials` identifiserer bare A og viderefører ikke brukerkonteksten.
+

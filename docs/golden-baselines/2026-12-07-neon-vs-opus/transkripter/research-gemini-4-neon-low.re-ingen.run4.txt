@@ -1,0 +1,18 @@
+Søker etter alle forekomster av `slettOppgave` i kodebasen.
+
+ / Search "slettOppgave" No matches found
+
+Fant ingen treff på `slettOppgave`. Sjekker case-insensitivt og lister filer i repoet.
+
+ / Search "slettoppgave|slett_oppgave|deleteoppgave|oppgave" 10 lines found
+
+ / Search "**/*" 25 files found
+
+`slettOppgave` finnes ikke i kodebasen, og blir ikke kalt noen steder.
+
+## Key Findings
+- Søk etter `slettOppgave` (og varianter som `slett_oppgave` / `deleteOppgave`) ga 0 treff i hele repoet.
+- Repoet inneholder kun fire Kotlin-filer (`src/main/kotlin/no/nav/demo/App.kt`, `Config.kt`, `Oppgave.kt`, `Routes.kt`), der kun `GET /api/oppgaver` er implementert (`src/main/kotlin/no/nav/demo/Routes.kt:15`).
+
+**Confidence: High** — hele repoet er søkt gjennom og inspisert.
+

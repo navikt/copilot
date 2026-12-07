@@ -1,0 +1,7 @@
+=== ./notis.md
+# KI-agenten ser etter nynorskformer og KI-buzzord
+
+Fra mandag 5. oktober sjekker KI-agenten norsk tekst for nynorskformer og KI-buzzord. Sjekken kjører automatisk på pull requests som endrer filer i `docs/`.
+
+Team kan slå av sjekken ved å sette `review.norsk = false` i `.nav-pilot/config.toml`. Gi tilbakemelding i Slack-kanalen `#ki-utvikling`.
+

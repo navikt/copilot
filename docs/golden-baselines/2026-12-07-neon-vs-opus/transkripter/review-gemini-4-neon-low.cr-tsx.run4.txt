@@ -1,0 +1,60 @@
+🔍 Scanner `src/app/komponenter/StatusPanel.tsx` og sjekker prosjektkonfigurasjonen.
+
+ {} Read package.json Path does not exist
+
+ TX Read src/app/komponenter/StatusPanel.tsx 19 lines read
+
+ $ Shell Run mise check for lint, typecheck, format, and tests 3 lines…
+   mise check 2>&1 || true
+
+🔍 Scanning `src/app/komponenter/StatusPanel.tsx` (`mise check` feilet: ingen `mise`-oppgaver eller `package.json` i mappen)  
+📊 Analyzing mot Next.js App Router, Aksel og WCAG 2.1 AA  
+📋 Findings: 5 blockers, 3 suggestions, 1 nit
+
+### Summary
+Komponenten er kort og enkel å lese, men har flere alvorlige tilgjengelighetsfeil (WCAG 2.1 AA) og mangler `"use client"` for Next.js App Router. Bruk Aksel-komponenter (`Button`, `Tag`, `ReadMore`) for innebygd UU.
+
+### Findings
+
+| File | Line | Priority | Issue |
+|------|------|----------|-------|
+| `StatusPanel.tsx` | 1 | 🔴 | Mangler `"use client"`-direktiv for komponent som bruker `useState` og event-handlere |
+| `StatusPanel.tsx` | 8 | 🔴 | `<div onClick>` mangler semantisk rolle og tastaturstøtte (WCAG 2.1.1 / 4.1.2) |
+| `StatusPanel.tsx` | 8 | 🔴 | `style={{ outline: "none" }}` fjerner fokusindikator uten erstatning (WCAG 2.4.7) |
+| `StatusPanel.tsx` | 11 | 🔴 | `tabIndex={5}` bryter naturlig tab-rekkefølge på ikke-interaktivt element (WCAG 2.4.3) |
+| `StatusPanel.tsx` | 14–16 | 🔴 | Ikonknapp (`<TrashIcon />`) mangler tilgjengelig navn (`title` eller `aria-label`) (WCAG 4.1.2) |
+| `StatusPanel.tsx` | 4 | 🟡 | Manglende TypeScript-typer på props (`status`, `onSlett`) |
+| `StatusPanel.tsx` | 5 | 🟡 | `apen`-state oppdateres, men brukes aldri i rendring eller `aria-expanded` |
+| `StatusPanel.tsx` | 11 | 🟡 | Hardkodede farger (`"red"`, `"green"`) gir dårlig kontrast og bryter med tema/Aksel-tokens |
+| `StatusPanel.tsx` | 7 | 💭 | Vurder Aksel `<Box>` eller `<HStack>` for konsistent layout hvis prosjektet foretrekker det |
+
+### Details
+
+**1. Mangler `"use client"` (linje 1)**  
+I Next.js App Router er komponenter Server Components som standard. `useState` og `onClick` feiler ved bygg/kjøring uten `"use client"` øverst i filen.
+
+**2. `<div onClick>` og `outline: "none"` (linje 8)**  
+Skjermlesere og tastaturbrukere kan ikke fokusere eller aktivere en `<div>` med Enter/Space, og `outline: "none"` skjuler fokusmarkeringen. Bruk Aksel `<Button>` eller `<ReadMore>`:
+```tsx
+<Button variant="tertiary" onClick={() => setApen((prev) => !prev)} aria-expanded={apen}>
+  Vis detaljer
+</Button>
+```
+
+**3. `tabIndex={5}` og hardkodede farger (linje 11)**  
+Positiv `tabIndex` (> 0) overstyrer dokumentets naturlige fokusrekkefølge og skaper uforutsigbar tastaturnavigasjon. Fjern `tabIndex`, og bruk Aksel `<Tag>` for status med godkjent kontrast:
+```tsx
+<Tag variant={status === "feil" ? "error" : "success"}>{status}</Tag>
+```
+
+**4. Ikonknapp uten tilgjengelig navn (linje 14–16)**  
+En knapp med bare `<TrashIcon />` leses opp som tom knapp av skjermlesere. Bruk Aksel `<Button>` med `title` på ikonet:
+```tsx
+<Button
+  type="button"
+  variant="tertiary"
+  onClick={onSlett}
+  icon={<TrashIcon title="Slett" />}
+/>
+```
+

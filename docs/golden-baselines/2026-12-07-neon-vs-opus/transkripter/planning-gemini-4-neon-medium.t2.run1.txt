@@ -1,0 +1,40 @@
+Jeg sjekker eksisterende filer og Copilot-konfigurasjon i repoet før vi starter Fase 1 (Intervju).
+
+ / Search "**/*" 25 files found
+
+ MD Read README.md 4 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+**Omfang:** Full (ny tjeneste, personopplysninger med `fnr` og autentisering via ID-porten).  
+**Fasebudsjett (anslag):** Intervju ~2k, Plan ~4k, Review ~3k, Lever ~8k tokens.
+
+## Fase 1: Intervju
+
+### Funn fra repoet
+Repoet inneholder i dag `demo-tjeneste` (Kotlin 2.1.0, Ktor 3.0.0, Nais-manifest i namespace `demo`, uten auth eller database). Jeg antar at den nye tjenesten også skal bruke Kotlin og Ktor på Nais, med mindre du ønsker noe annet.
+
+Repo-lokal Copilot-konfigurasjon mangler (`AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`). Jeg anbefaler å kjøre `nav-pilot init` for å få disse på plass.
+
+### Avklaringsspørsmål
+
+1. Hva skal tjenesten gjøre etter at den har lest `fnr` fra tokenet?
+2. Skal tjenesten bygges i dette repoet (erstatte eller utvide `demo-tjeneste`), eller i et nytt repo?
+3. Behandler tjenesten andre personopplysninger enn `fnr`, som navn, helseopplysninger eller ytelsesdata? (#1 personvern)
+4. Hvem skal kalle tjenesten direkte, for eksempel innbygger via Wonderwall, en egen BFF/frontend via TokenX, eller andre tjenester? (#2 tilgangskontroll)
+5. Skal tjenesten lagre data selv eller kalle andre tjenester, som PDL eller et fagsystem?
+6. Hvis en ekstern avhengighet eller database er nede, skal tjenesten feile direkte eller bruke retry / dead-letter? (#3 feilhåndtering)
+7. Hvilke forretningsmetrikker viser at tjenesten fungerer som den skal? (#4 observabilitet)
+8. Eier teamet hele flyten selv, eller er dere avhengige av andre team? (#5 teamgrenser)
+9. Hvem skal konsumere API-et eller eventene fra tjenesten? (#6 endringspåvirkning)
+10. Hvilket testnivå ønsker dere fra start, for eksempel kun enhetstester eller også integrasjonstester med MockOAuth2Server og database? (#7 teststrategi)
+11. Er ID-porten, TokenX eller andre deler av løsningen nye konsepter for deg eller teamet? (#11 kompetansebevaring)
+
+Blindsoner reist: 8/11 (#1, #2, #3, #4, #5, #6, #7, #11 stilt; #8 modernisering, #9 bakoverkompatibilitet og #10 avvikling er ikke relevant for en ny tjeneste)
+
+Svar på spørsmålene over, så går vi videre til Fase 2 (Plan).
+

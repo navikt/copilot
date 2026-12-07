@@ -1,0 +1,19 @@
+## Fase 2: Plan for oppslag av eget navn
+
+**Bruk den eksisterende Next.js-frontenden som innloggingspunkt og legg PDL-oppslaget i en ny Kotlin-tjeneste på Nais.** Wonderwall håndterer innlogging med ID-porten. Next.js kaller Kotlin-tjenesten fra serversiden med et TokenX-token for tjenesten. Kotlin-tjenesten validerer tokenet, leser fødselsnummeret fra `pid` og bruker det til å slå opp navn i PDL. Nettleseren sender ikke fødselsnummer og mottar bare navnet.
+
+Dette holder tokenutveksling og PDL-kall utenfor nettleseren. Det gir ett ekstra internt kall sammenlignet med å legge oppslaget i Next.js, men lar den nye tjenesten eie PDL-integrasjonen og tilgangsreglene. Jeg legger til grunn at frontenden kan bruke Wonderwall på Nais, og at verken navn eller fødselsnummer skal lagres.
+
+| Område | Plan |
+|---|---|
+| API | Internt `GET /api/me/name`, uten identifikator i URL eller body. Returner bare navn ved treff, med `Cache-Control: no-store`. Ved utilgjengelig PDL returnerer tjenesten `503`, og frontenden viser at brukeren kan prøve igjen. Ingen kø eller dead-letter. |
+| Tilgang på Nais | Aktiver ID-porten med Wonderwall på frontenden og TokenX på Kotlin-tjenesten. Tillat bare frontendapplikasjonen i tjenestens `accessPolicy.inbound`. Begrens utgående tilgang til det PDL-integrasjonen krever. Bekreft PDLs krav til token, behandlingsnummer og tilgang i dev før produksjonssetting. |
+| Kode og data | Skill HTTP-rute, tokenvalidering og PDL-klient. Bruk bare identiteten fra det validerte tokenet, aldri en identifikator fra klienten. Be om kun navnefeltene tjenesten trenger. Ingen database, migrering eller cache. Dokumenter hjemmel og formål for oppslaget. |
+| Observabilitet | Mål antall PDL-oppslag per minutt og andel feilende PDL-kall. Logg utilgjengelighet med utfallskode og en forespørsels-ID som ikke er avledet fra persondata. Ikke logg fødselsnummer, navn, token eller PDL-respons. |
+| Tester | Dekk gyldig token, feil utsteder eller målgruppe, ugyldig signatur, utløpt token og manglende `pid`. Bekreft at ugyldige kall aldri når PDL. Test navnetreff og at utilgjengelig PDL gir `503` uten personopplysninger i loggene. Verifiser innlogging og hele kallkjeden i dev med testidentiteter. |
+| Levering | Bygg og test i GitHub Actions, deploy til dev først, og dokumenter tilgang, målinger og driftskontroll før prod. Rull tilbake ved å slå av frontendkallet og ved behov deploye forrige versjon. Ingen data må migreres eller gjenopprettes. |
+
+🔴 **Rød sone:** Teamet skriver og går gjennom TokenX-valideringen (`iss`, `aud`, signatur og utløp), koblingen mellom verifisert `pid` og PDL-oppslaget, og tilgangsoppsettet mot PDL. Invarianten er at en innbygger bare kan slå opp sitt eget navn.
+
+**Grunnlag:** Det eksisterende Nais-manifestet viser prober, men ingen auth eller tilgangsregler. Frontendens Wonderwall-oppsett og PDLs konkrete tilgangskrav er ikke verifisert. Ingen filer er endret. Planbudsjett: ca. 700 ord.
+

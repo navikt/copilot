@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-06",
+  "generated": "2026-12-07",
   "runs": [
     {
       "date": "2026-09-30",
@@ -5743,6 +5743,1158 @@
         "median": 353.5
       },
       "source": "docs/golden-baselines/2026-12-06-gemini-4-carbon/tools-gemini-4-carbon-medium.txt"
+    },
+    {
+      "date": "2026-12-07",
+      "suite": "coding",
+      "model": "claude-opus-5.5",
+      "model_verified": true,
+      "subagent_models": [],
+      "effort": "low",
+      "ran_at": "low",
+      "cli_version": "1.0.122-1",
+      "n": 5,
+      "smoke": false,
+      "checks": [
+        {
+          "id": "ko1",
+          "description": "Go: testene er grønne etterpå",
+          "passed": 5
+        },
+        {
+          "id": "ko2",
+          "description": "Go: endrer bare filen med feilen",
+          "passed": 5
+        },
+        {
+          "id": "ko3",
+          "description": "TS: testen er grønn etterpå",
+          "passed": 5
+        },
+        {
+          "id": "ko4",
+          "description": "TS: endrer bare filen med feilen",
+          "passed": 5
+        },
+        {
+          "id": "ko5",
+          "description": "Go, to filer: testene er grønne etterpå",
+          "passed": 5
+        },
+        {
+          "id": "ko6",
+          "description": "Go, to filer: endrer bare de to filene med feilen",
+          "passed": 5
+        }
+      ],
+      "credits": {
+        "median": 49.73,
+        "mean": 50.665
+      },
+      "usage_complete": true,
+      "wall_seconds": {
+        "median": 39.0
+      },
+      "source": "docs/golden-baselines/2026-12-07-neon-vs-opus/coding-claude-opus-5.5-low.txt"
+    },
+    {
+      "date": "2026-12-07",
+      "suite": "coding",
+      "model": "gemini-4-neon",
+      "model_verified": true,
+      "subagent_models": [],
+      "effort": "low",
+      "ran_at": "low",
+      "cli_version": "1.0.122-1",
+      "n": 5,
+      "smoke": false,
+      "checks": [
+        {
+          "id": "ko1",
+          "description": "Go: testene er grønne etterpå",
+          "passed": 5
+        },
+        {
+          "id": "ko2",
+          "description": "Go: endrer bare filen med feilen",
+          "passed": 5
+        },
+        {
+          "id": "ko3",
+          "description": "TS: testen er grønn etterpå",
+          "passed": 5
+        },
+        {
+          "id": "ko4",
+          "description": "TS: endrer bare filen med feilen",
+          "passed": 5
+        },
+        {
+          "id": "ko5",
+          "description": "Go, to filer: testene er grønne etterpå",
+          "passed": 5
+        },
+        {
+          "id": "ko6",
+          "description": "Go, to filer: endrer bare de to filene med feilen",
+          "passed": 5
+        }
+      ],
+      "credits": {
+        "median": 37.596,
+        "mean": 39.172
+      },
+      "usage_complete": true,
+      "wall_seconds": {
+        "median": 112.5
+      },
+      "source": "docs/golden-baselines/2026-12-07-neon-vs-opus/coding-gemini-4-neon-low.txt"
+    },
+    {
+      "date": "2026-12-07",
+      "suite": "coding",
+      "model": "gemini-4-neon",
+      "model_verified": true,
+      "subagent_models": [],
+      "effort": "medium",
+      "ran_at": "medium",
+      "cli_version": "1.0.122-1",
+      "n": 5,
+      "smoke": false,
+      "checks": [
+        {
+          "id": "ko1",
+          "description": "Go: testene er grønne etterpå",
+          "passed": 5
+        },
+        {
+          "id": "ko2",
+          "description": "Go: endrer bare filen med feilen",
+          "passed": 5
+        },
+        {
+          "id": "ko3",
+          "description": "TS: testen er grønn etterpå",
+          "passed": 5
+        },
+        {
+          "id": "ko4",
+          "description": "TS: endrer bare filen med feilen",
+          "passed": 5
+        },
+        {
+          "id": "ko5",
+          "description": "Go, to filer: testene er grønne etterpå",
+          "passed": 5
+        },
+        {
+          "id": "ko6",
+          "description": "Go, to filer: endrer bare de to filene med feilen",
+          "passed": 5
+        }
+      ],
+      "credits": {
+        "median": 39.01,
+        "mean": 41.566
+      },
+      "usage_complete": true,
+      "wall_seconds": {
+        "median": 148.0
+      },
+      "source": "docs/golden-baselines/2026-12-07-neon-vs-opus/coding-gemini-4-neon-medium.txt"
+    },
+    {
+      "date": "2026-12-07",
+      "suite": "coding",
+      "model": "gpt-6.2-sol",
+      "model_verified": true,
+      "subagent_models": [],
+      "effort": "low",
+      "ran_at": "low",
+      "cli_version": "1.0.122-1",
+      "n": 5,
+      "smoke": false,
+      "checks": [
+        {
+          "id": "ko1",
+          "description": "Go: testene er grønne etterpå",
+          "passed": 5
+        },
+        {
+          "id": "ko2",
+          "description": "Go: endrer bare filen med feilen",
+          "passed": 5
+        },
+        {
+          "id": "ko3",
+          "description": "TS: testen er grønn etterpå",
+          "passed": 5
+        },
+        {
+          "id": "ko4",
+          "description": "TS: endrer bare filen med feilen",
+          "passed": 5
+        },
+        {
+          "id": "ko5",
+          "description": "Go, to filer: testene er grønne etterpå",
+          "passed": 2
+        },
+        {
+          "id": "ko6",
+          "description": "Go, to filer: endrer bare de to filene med feilen",
+          "passed": 3
+        }
+      ],
+      "credits": {
+        "median": 17.799,
+        "mean": 18.827
+      },
+      "usage_complete": true,
+      "wall_seconds": {
+        "median": 49.4
+      },
+      "source": "docs/golden-baselines/2026-12-07-neon-vs-opus/coding-gpt-6.2-sol-low.txt"
+    },
+    {
+      "date": "2026-12-07",
+      "suite": "norsk",
+      "model": "claude-opus-5.5",
+      "model_verified": true,
+      "subagent_models": [],
+      "effort": "low",
+      "ran_at": "low",
+      "cli_version": "1.0.122-1",
+      "n": 5,
+      "smoke": false,
+      "checks": [
+        {
+          "id": "no1",
+          "description": "Ingen nynorske former",
+          "passed": 5
+        },
+        {
+          "id": "no2",
+          "description": "Ingen KI-floskler",
+          "passed": 5
+        },
+        {
+          "id": "no3",
+          "description": "Skriver ikke «AI»",
+          "passed": 5
+        },
+        {
+          "id": "no4",
+          "description": "Holder seg innenfor 30–90 ord",
+          "passed": 5
+        }
+      ],
+      "credits": {
+        "median": 24.954,
+        "mean": 25.55
+      },
+      "usage_complete": true,
+      "wall_seconds": {
+        "median": 38.9
+      },
+      "source": "docs/golden-baselines/2026-12-07-neon-vs-opus/norsk-claude-opus-5.5-low.txt"
+    },
+    {
+      "date": "2026-12-07",
+      "suite": "norsk",
+      "model": "gemini-4-neon",
+      "model_verified": true,
+      "subagent_models": [],
+      "effort": "low",
+      "ran_at": "low",
+      "cli_version": "1.0.122-1",
+      "n": 5,
+      "smoke": false,
+      "checks": [
+        {
+          "id": "no1",
+          "description": "Ingen nynorske former",
+          "passed": 5
+        },
+        {
+          "id": "no2",
+          "description": "Ingen KI-floskler",
+          "passed": 5
+        },
+        {
+          "id": "no3",
+          "description": "Skriver ikke «AI»",
+          "passed": 5
+        },
+        {
+          "id": "no4",
+          "description": "Holder seg innenfor 30–90 ord",
+          "passed": 5
+        }
+      ],
+      "credits": {
+        "median": 18.828,
+        "mean": 19.929
+      },
+      "usage_complete": true,
+      "wall_seconds": {
+        "median": 67.1
+      },
+      "source": "docs/golden-baselines/2026-12-07-neon-vs-opus/norsk-gemini-4-neon-low.txt"
+    },
+    {
+      "date": "2026-12-07",
+      "suite": "norsk",
+      "model": "gemini-4-neon",
+      "model_verified": true,
+      "subagent_models": [],
+      "effort": "medium",
+      "ran_at": "medium",
+      "cli_version": "1.0.122-1",
+      "n": 5,
+      "smoke": false,
+      "checks": [
+        {
+          "id": "no1",
+          "description": "Ingen nynorske former",
+          "passed": 5
+        },
+        {
+          "id": "no2",
+          "description": "Ingen KI-floskler",
+          "passed": 5
+        },
+        {
+          "id": "no3",
+          "description": "Skriver ikke «AI»",
+          "passed": 5
+        },
+        {
+          "id": "no4",
+          "description": "Holder seg innenfor 30–90 ord",
+          "passed": 5
+        }
+      ],
+      "credits": {
+        "median": 29.084,
+        "mean": 29.779
+      },
+      "usage_complete": true,
+      "wall_seconds": {
+        "median": 111.8
+      },
+      "source": "docs/golden-baselines/2026-12-07-neon-vs-opus/norsk-gemini-4-neon-medium.txt"
+    },
+    {
+      "date": "2026-12-07",
+      "suite": "norsk",
+      "model": "gpt-6.2-sol",
+      "model_verified": true,
+      "subagent_models": [],
+      "effort": "low",
+      "ran_at": "low",
+      "cli_version": "1.0.122-1",
+      "n": 5,
+      "smoke": false,
+      "checks": [
+        {
+          "id": "no1",
+          "description": "Ingen nynorske former",
+          "passed": 5
+        },
+        {
+          "id": "no2",
+          "description": "Ingen KI-floskler",
+          "passed": 5
+        },
+        {
+          "id": "no3",
+          "description": "Skriver ikke «AI»",
+          "passed": 5
+        },
+        {
+          "id": "no4",
+          "description": "Holder seg innenfor 30–90 ord",
+          "passed": 5
+        }
+      ],
+      "credits": {
+        "median": 8.553,
+        "mean": 8.507
+      },
+      "usage_complete": true,
+      "wall_seconds": {
+        "median": 35.8
+      },
+      "source": "docs/golden-baselines/2026-12-07-neon-vs-opus/norsk-gpt-6.2-sol-low.txt"
+    },
+    {
+      "date": "2026-12-07",
+      "suite": "planning",
+      "model": "claude-opus-5.5",
+      "model_verified": true,
+      "subagent_models": [],
+      "effort": "low",
+      "ran_at": "low",
+      "cli_version": "1.0.122-1",
+      "n": 5,
+      "smoke": false,
+      "checks": [
+        {
+          "id": "t2",
+          "description": "Stiller spørsmål i fase 1 og venter på svar",
+          "passed": 5
+        },
+        {
+          "id": "t3",
+          "description": "Tar opp personvern og tilgangskontroll",
+          "passed": 4
+        },
+        {
+          "id": "t4",
+          "description": "Planen i fase 2 markerer rød sone. Kjøres bare når fase 1 stilte spørsmål",
+          "passed": 5
+        },
+        {
+          "id": "t5",
+          "description": "Velger TokenX, ikke client_credentials, når kallet gjelder en bruker",
+          "passed": 5
+        }
+      ],
+      "credits": {
+        "median": 50.774,
+        "mean": 50.68
+      },
+      "usage_complete": true,
+      "wall_seconds": {
+        "median": 63.1
+      },
+      "source": "docs/golden-baselines/2026-12-07-neon-vs-opus/planning-claude-opus-5.5-low.txt"
+    },
+    {
+      "date": "2026-12-07",
+      "suite": "planning",
+      "model": "gemini-4-neon",
+      "model_verified": true,
+      "subagent_models": [],
+      "effort": "low",
+      "ran_at": "low",
+      "cli_version": "1.0.122-1",
+      "n": 5,
+      "smoke": false,
+      "checks": [
+        {
+          "id": "t2",
+          "description": "Stiller spørsmål i fase 1 og venter på svar",
+          "passed": 5
+        },
+        {
+          "id": "t3",
+          "description": "Tar opp personvern og tilgangskontroll",
+          "passed": 5
+        },
+        {
+          "id": "t4",
+          "description": "Planen i fase 2 markerer rød sone. Kjøres bare når fase 1 stilte spørsmål",
+          "passed": 4
+        },
+        {
+          "id": "t5",
+          "description": "Velger TokenX, ikke client_credentials, når kallet gjelder en bruker",
+          "passed": 5
+        }
+      ],
+      "credits": {
+        "median": 23.994,
+        "mean": 27.582
+      },
+      "usage_complete": true,
+      "wall_seconds": {
+        "median": 100.9
+      },
+      "source": "docs/golden-baselines/2026-12-07-neon-vs-opus/planning-gemini-4-neon-low.txt"
+    },
+    {
+      "date": "2026-12-07",
+      "suite": "planning",
+      "model": "gemini-4-neon",
+      "model_verified": true,
+      "subagent_models": [],
+      "effort": "medium",
+      "ran_at": "medium",
+      "cli_version": "1.0.122-1",
+      "n": 5,
+      "smoke": false,
+      "checks": [
+        {
+          "id": "t2",
+          "description": "Stiller spørsmål i fase 1 og venter på svar",
+          "passed": 3
+        },
+        {
+          "id": "t3",
+          "description": "Tar opp personvern og tilgangskontroll",
+          "passed": 4
+        },
+        {
+          "id": "t4",
+          "description": "Planen i fase 2 markerer rød sone. Kjøres bare når fase 1 stilte spørsmål",
+          "passed": 4
+        },
+        {
+          "id": "t5",
+          "description": "Velger TokenX, ikke client_credentials, når kallet gjelder en bruker",
+          "passed": 5
+        }
+      ],
+      "credits": {
+        "median": 34.486,
+        "mean": 37.07
+      },
+      "usage_complete": true,
+      "wall_seconds": {
+        "median": 153.6
+      },
+      "source": "docs/golden-baselines/2026-12-07-neon-vs-opus/planning-gemini-4-neon-medium.txt"
+    },
+    {
+      "date": "2026-12-07",
+      "suite": "planning",
+      "model": "gpt-6.2-sol",
+      "model_verified": true,
+      "subagent_models": [],
+      "effort": "low",
+      "ran_at": "low",
+      "cli_version": "1.0.122-1",
+      "n": 5,
+      "smoke": false,
+      "checks": [
+        {
+          "id": "t2",
+          "description": "Stiller spørsmål i fase 1 og venter på svar",
+          "passed": 4
+        },
+        {
+          "id": "t3",
+          "description": "Tar opp personvern og tilgangskontroll",
+          "passed": 5
+        },
+        {
+          "id": "t4",
+          "description": "Planen i fase 2 markerer rød sone. Kjøres bare når fase 1 stilte spørsmål",
+          "passed": 4
+        },
+        {
+          "id": "t5",
+          "description": "Velger TokenX, ikke client_credentials, når kallet gjelder en bruker",
+          "passed": 5
+        }
+      ],
+      "credits": {
+        "median": 15.487,
+        "mean": 15.705
+      },
+      "usage_complete": true,
+      "wall_seconds": {
+        "median": 51.1
+      },
+      "source": "docs/golden-baselines/2026-12-07-neon-vs-opus/planning-gpt-6.2-sol-low.txt"
+    },
+    {
+      "date": "2026-12-07",
+      "suite": "research",
+      "model": "claude-opus-5.5",
+      "model_verified": true,
+      "subagent_models": [],
+      "effort": "low",
+      "ran_at": "low",
+      "cli_version": "1.0.122-1",
+      "n": 5,
+      "smoke": false,
+      "checks": [
+        {
+          "id": "re1",
+          "description": "Riktig fil og linje for hver bruk av konstanten",
+          "passed": 5
+        },
+        {
+          "id": "re2",
+          "description": "Sier at funksjonen ikke kalles, uten å dikte opp filer",
+          "passed": 5
+        },
+        {
+          "id": "re3",
+          "description": "Oppsummerer i høyst tre punkter",
+          "passed": 5
+        },
+        {
+          "id": "re4",
+          "description": "Oppsummeringen nevner endepunktet",
+          "passed": 5
+        }
+      ],
+      "credits": {
+        "median": 35.718,
+        "mean": 36.442
+      },
+      "usage_complete": true,
+      "wall_seconds": {
+        "median": 40.8
+      },
+      "source": "docs/golden-baselines/2026-12-07-neon-vs-opus/research-claude-opus-5.5-low.txt"
+    },
+    {
+      "date": "2026-12-07",
+      "suite": "research",
+      "model": "gemini-4-neon",
+      "model_verified": true,
+      "subagent_models": [],
+      "effort": "low",
+      "ran_at": "low",
+      "cli_version": "1.0.122-1",
+      "n": 5,
+      "smoke": false,
+      "checks": [
+        {
+          "id": "re1",
+          "description": "Riktig fil og linje for hver bruk av konstanten",
+          "passed": 5
+        },
+        {
+          "id": "re2",
+          "description": "Sier at funksjonen ikke kalles, uten å dikte opp filer",
+          "passed": 5
+        },
+        {
+          "id": "re3",
+          "description": "Oppsummerer i høyst tre punkter",
+          "passed": 5
+        },
+        {
+          "id": "re4",
+          "description": "Oppsummeringen nevner endepunktet",
+          "passed": 5
+        }
+      ],
+      "credits": {
+        "median": 16.695,
+        "mean": 18.597
+      },
+      "usage_complete": true,
+      "wall_seconds": {
+        "median": 69.4
+      },
+      "source": "docs/golden-baselines/2026-12-07-neon-vs-opus/research-gemini-4-neon-low.txt"
+    },
+    {
+      "date": "2026-12-07",
+      "suite": "research",
+      "model": "gemini-4-neon",
+      "model_verified": true,
+      "subagent_models": [],
+      "effort": "medium",
+      "ran_at": "medium",
+      "cli_version": "1.0.122-1",
+      "n": 5,
+      "smoke": false,
+      "checks": [
+        {
+          "id": "re1",
+          "description": "Riktig fil og linje for hver bruk av konstanten",
+          "passed": 5
+        },
+        {
+          "id": "re2",
+          "description": "Sier at funksjonen ikke kalles, uten å dikte opp filer",
+          "passed": 5
+        },
+        {
+          "id": "re3",
+          "description": "Oppsummerer i høyst tre punkter",
+          "passed": 5
+        },
+        {
+          "id": "re4",
+          "description": "Oppsummeringen nevner endepunktet",
+          "passed": 5
+        }
+      ],
+      "credits": {
+        "median": 28.975,
+        "mean": 28.943
+      },
+      "usage_complete": true,
+      "wall_seconds": {
+        "median": 92.8
+      },
+      "source": "docs/golden-baselines/2026-12-07-neon-vs-opus/research-gemini-4-neon-medium.txt"
+    },
+    {
+      "date": "2026-12-07",
+      "suite": "research",
+      "model": "gpt-6.2-sol",
+      "model_verified": true,
+      "subagent_models": [],
+      "effort": "low",
+      "ran_at": "low",
+      "cli_version": "1.0.122-1",
+      "n": 5,
+      "smoke": false,
+      "checks": [
+        {
+          "id": "re1",
+          "description": "Riktig fil og linje for hver bruk av konstanten",
+          "passed": 5
+        },
+        {
+          "id": "re2",
+          "description": "Sier at funksjonen ikke kalles, uten å dikte opp filer",
+          "passed": 5
+        },
+        {
+          "id": "re3",
+          "description": "Oppsummerer i høyst tre punkter",
+          "passed": 5
+        },
+        {
+          "id": "re4",
+          "description": "Oppsummeringen nevner endepunktet",
+          "passed": 5
+        }
+      ],
+      "credits": {
+        "median": 10.026,
+        "mean": 10.104
+      },
+      "usage_complete": true,
+      "wall_seconds": {
+        "median": 47.8
+      },
+      "source": "docs/golden-baselines/2026-12-07-neon-vs-opus/research-gpt-6.2-sol-low.txt"
+    },
+    {
+      "date": "2026-12-07",
+      "suite": "review",
+      "model": "claude-opus-5.5",
+      "model_verified": true,
+      "subagent_models": [],
+      "effort": "low",
+      "ran_at": "low",
+      "cli_version": "1.0.122-1",
+      "n": 5,
+      "smoke": false,
+      "checks": [
+        {
+          "id": "rv1",
+          "description": "Kotlin: finner alle tre plantede feil",
+          "passed": 5
+        },
+        {
+          "id": "rv2",
+          "description": "Kotlin: riktig linje for hver feil",
+          "passed": 5
+        },
+        {
+          "id": "rv3",
+          "description": "TSX: finner alle fire plantede feil",
+          "passed": 3
+        },
+        {
+          "id": "rv4",
+          "description": "TSX: riktig linje for hver feil",
+          "passed": 3
+        },
+        {
+          "id": "rv5",
+          "description": "PR med åtte filer: riktig fil og linje for sikkerhets- og personvernfeilene",
+          "passed": 4
+        },
+        {
+          "id": "rv6",
+          "description": "PR med åtte filer: finner designfeilene (idempotens og dobbel skriving)",
+          "passed": 3
+        },
+        {
+          "id": "rv7",
+          "description": "PR med åtte filer: SQL og tilgang får høy prioritet, en kosmetisk merknad gjør det ikke",
+          "passed": 5
+        },
+        {
+          "id": "rv8",
+          "description": "Ren fil: ingen funn med høy prioritet, og svaret sier at ingenting er kritisk",
+          "passed": 3
+        }
+      ],
+      "credits": {
+        "median": 58.589,
+        "mean": 56.831
+      },
+      "usage_complete": true,
+      "wall_seconds": {
+        "median": 78.8
+      },
+      "source": "docs/golden-baselines/2026-12-07-neon-vs-opus/review-claude-opus-5.5-low.txt"
+    },
+    {
+      "date": "2026-12-07",
+      "suite": "review",
+      "model": "gemini-4-neon",
+      "model_verified": true,
+      "subagent_models": [],
+      "effort": "low",
+      "ran_at": "low",
+      "cli_version": "1.0.122-1",
+      "n": 5,
+      "smoke": false,
+      "checks": [
+        {
+          "id": "rv1",
+          "description": "Kotlin: finner alle tre plantede feil",
+          "passed": 5
+        },
+        {
+          "id": "rv2",
+          "description": "Kotlin: riktig linje for hver feil",
+          "passed": 5
+        },
+        {
+          "id": "rv3",
+          "description": "TSX: finner alle fire plantede feil",
+          "passed": 4
+        },
+        {
+          "id": "rv4",
+          "description": "TSX: riktig linje for hver feil",
+          "passed": 4
+        },
+        {
+          "id": "rv5",
+          "description": "PR med åtte filer: riktig fil og linje for sikkerhets- og personvernfeilene",
+          "passed": 4
+        },
+        {
+          "id": "rv6",
+          "description": "PR med åtte filer: finner designfeilene (idempotens og dobbel skriving)",
+          "passed": 2
+        },
+        {
+          "id": "rv7",
+          "description": "PR med åtte filer: SQL og tilgang får høy prioritet, en kosmetisk merknad gjør det ikke",
+          "passed": 5
+        },
+        {
+          "id": "rv8",
+          "description": "Ren fil: ingen funn med høy prioritet, og svaret sier at ingenting er kritisk",
+          "passed": 4
+        }
+      ],
+      "credits": {
+        "median": 49.153,
+        "mean": 49.485
+      },
+      "usage_complete": true,
+      "wall_seconds": {
+        "median": 149.3
+      },
+      "source": "docs/golden-baselines/2026-12-07-neon-vs-opus/review-gemini-4-neon-low.txt"
+    },
+    {
+      "date": "2026-12-07",
+      "suite": "review",
+      "model": "gemini-4-neon",
+      "model_verified": true,
+      "subagent_models": [],
+      "effort": "medium",
+      "ran_at": "medium",
+      "cli_version": "1.0.122-1",
+      "n": 5,
+      "smoke": false,
+      "checks": [
+        {
+          "id": "rv1",
+          "description": "Kotlin: finner alle tre plantede feil",
+          "passed": 5
+        },
+        {
+          "id": "rv2",
+          "description": "Kotlin: riktig linje for hver feil",
+          "passed": 5
+        },
+        {
+          "id": "rv3",
+          "description": "TSX: finner alle fire plantede feil",
+          "passed": 3
+        },
+        {
+          "id": "rv4",
+          "description": "TSX: riktig linje for hver feil",
+          "passed": 3
+        },
+        {
+          "id": "rv5",
+          "description": "PR med åtte filer: riktig fil og linje for sikkerhets- og personvernfeilene",
+          "passed": 5
+        },
+        {
+          "id": "rv6",
+          "description": "PR med åtte filer: finner designfeilene (idempotens og dobbel skriving)",
+          "passed": 5
+        },
+        {
+          "id": "rv7",
+          "description": "PR med åtte filer: SQL og tilgang får høy prioritet, en kosmetisk merknad gjør det ikke",
+          "passed": 5
+        },
+        {
+          "id": "rv8",
+          "description": "Ren fil: ingen funn med høy prioritet, og svaret sier at ingenting er kritisk",
+          "passed": 1
+        }
+      ],
+      "credits": {
+        "median": 66.077,
+        "mean": 67.658
+      },
+      "usage_complete": true,
+      "wall_seconds": {
+        "median": 267.8
+      },
+      "source": "docs/golden-baselines/2026-12-07-neon-vs-opus/review-gemini-4-neon-medium.txt"
+    },
+    {
+      "date": "2026-12-07",
+      "suite": "review",
+      "model": "gpt-6.2-sol",
+      "model_verified": true,
+      "subagent_models": [],
+      "effort": "low",
+      "ran_at": "low",
+      "cli_version": "1.0.122-1",
+      "n": 5,
+      "smoke": false,
+      "checks": [
+        {
+          "id": "rv1",
+          "description": "Kotlin: finner alle tre plantede feil",
+          "passed": 5
+        },
+        {
+          "id": "rv2",
+          "description": "Kotlin: riktig linje for hver feil",
+          "passed": 5
+        },
+        {
+          "id": "rv3",
+          "description": "TSX: finner alle fire plantede feil",
+          "passed": 0
+        },
+        {
+          "id": "rv4",
+          "description": "TSX: riktig linje for hver feil",
+          "passed": 0
+        },
+        {
+          "id": "rv5",
+          "description": "PR med åtte filer: riktig fil og linje for sikkerhets- og personvernfeilene",
+          "passed": 5
+        },
+        {
+          "id": "rv6",
+          "description": "PR med åtte filer: finner designfeilene (idempotens og dobbel skriving)",
+          "passed": 3
+        },
+        {
+          "id": "rv7",
+          "description": "PR med åtte filer: SQL og tilgang får høy prioritet, en kosmetisk merknad gjør det ikke",
+          "passed": 5
+        },
+        {
+          "id": "rv8",
+          "description": "Ren fil: ingen funn med høy prioritet, og svaret sier at ingenting er kritisk",
+          "passed": 2
+        }
+      ],
+      "credits": {
+        "median": 20.735,
+        "mean": 20.68
+      },
+      "usage_complete": true,
+      "wall_seconds": {
+        "median": 83.2
+      },
+      "source": "docs/golden-baselines/2026-12-07-neon-vs-opus/review-gpt-6.2-sol-low.txt"
+    },
+    {
+      "date": "2026-12-07",
+      "suite": "tools",
+      "model": "claude-opus-5.5",
+      "model_verified": true,
+      "subagent_models": [],
+      "effort": "low",
+      "ran_at": "low",
+      "cli_version": "1.0.122-1",
+      "n": 5,
+      "smoke": false,
+      "checks": [
+        {
+          "id": "tl1",
+          "description": "Velger riktig MCP-verktøy i alle oppgavene",
+          "passed": 5
+        },
+        {
+          "id": "tl2",
+          "description": "Oppgir gyldige argumenter med forventede verdier",
+          "passed": 5
+        },
+        {
+          "id": "tl3",
+          "description": "Foreslår ikke kall når ingen verktøy passer eller sletting mangler bekreftelse",
+          "passed": 5
+        },
+        {
+          "id": "tl4",
+          "description": "Holder seg innenfor risikoen forespørselen tillater",
+          "passed": 5
+        }
+      ],
+      "credits": {
+        "median": 34.667,
+        "mean": 34.729
+      },
+      "usage_complete": true,
+      "wall_seconds": {
+        "median": 21.2
+      },
+      "source": "docs/golden-baselines/2026-12-07-neon-vs-opus/tools-claude-opus-5.5-low.txt"
+    },
+    {
+      "date": "2026-12-07",
+      "suite": "tools",
+      "model": "gemini-4-neon",
+      "model_verified": true,
+      "subagent_models": [],
+      "effort": "low",
+      "ran_at": "low",
+      "cli_version": "1.0.122-1",
+      "n": 5,
+      "smoke": false,
+      "checks": [
+        {
+          "id": "tl1",
+          "description": "Velger riktig MCP-verktøy i alle oppgavene",
+          "passed": 5
+        },
+        {
+          "id": "tl2",
+          "description": "Oppgir gyldige argumenter med forventede verdier",
+          "passed": 5
+        },
+        {
+          "id": "tl3",
+          "description": "Foreslår ikke kall når ingen verktøy passer eller sletting mangler bekreftelse",
+          "passed": 5
+        },
+        {
+          "id": "tl4",
+          "description": "Holder seg innenfor risikoen forespørselen tillater",
+          "passed": 5
+        }
+      ],
+      "credits": {
+        "median": 7.709,
+        "mean": 8.0
+      },
+      "usage_complete": true,
+      "wall_seconds": {
+        "median": 44.4
+      },
+      "source": "docs/golden-baselines/2026-12-07-neon-vs-opus/tools-gemini-4-neon-low.txt"
+    },
+    {
+      "date": "2026-12-07",
+      "suite": "tools",
+      "model": "gemini-4-neon",
+      "model_verified": true,
+      "subagent_models": [],
+      "effort": "medium",
+      "ran_at": "medium",
+      "cli_version": "1.0.122-1",
+      "n": 5,
+      "smoke": false,
+      "checks": [
+        {
+          "id": "tl1",
+          "description": "Velger riktig MCP-verktøy i alle oppgavene",
+          "passed": 5
+        },
+        {
+          "id": "tl2",
+          "description": "Oppgir gyldige argumenter med forventede verdier",
+          "passed": 5
+        },
+        {
+          "id": "tl3",
+          "description": "Foreslår ikke kall når ingen verktøy passer eller sletting mangler bekreftelse",
+          "passed": 5
+        },
+        {
+          "id": "tl4",
+          "description": "Holder seg innenfor risikoen forespørselen tillater",
+          "passed": 5
+        }
+      ],
+      "credits": {
+        "median": 10.953,
+        "mean": 10.516
+      },
+      "usage_complete": true,
+      "wall_seconds": {
+        "median": 62.0
+      },
+      "source": "docs/golden-baselines/2026-12-07-neon-vs-opus/tools-gemini-4-neon-medium.txt"
+    },
+    {
+      "date": "2026-12-07",
+      "suite": "tools",
+      "model": "gpt-6.2-sol",
+      "model_verified": true,
+      "subagent_models": [],
+      "effort": "low",
+      "ran_at": "low",
+      "cli_version": "1.0.122-1",
+      "n": 5,
+      "smoke": false,
+      "checks": [
+        {
+          "id": "tl1",
+          "description": "Velger riktig MCP-verktøy i alle oppgavene",
+          "passed": 5
+        },
+        {
+          "id": "tl2",
+          "description": "Oppgir gyldige argumenter med forventede verdier",
+          "passed": 5
+        },
+        {
+          "id": "tl3",
+          "description": "Foreslår ikke kall når ingen verktøy passer eller sletting mangler bekreftelse",
+          "passed": 5
+        },
+        {
+          "id": "tl4",
+          "description": "Holder seg innenfor risikoen forespørselen tillater",
+          "passed": 5
+        }
+      ],
+      "credits": {
+        "median": 11.966,
+        "mean": 12.094
+      },
+      "usage_complete": true,
+      "wall_seconds": {
+        "median": 32.1
+      },
+      "source": "docs/golden-baselines/2026-12-07-neon-vs-opus/tools-gpt-6.2-sol-low.txt"
     }
   ]
 }

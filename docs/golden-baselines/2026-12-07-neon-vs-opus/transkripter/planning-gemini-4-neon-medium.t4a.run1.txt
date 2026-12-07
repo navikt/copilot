@@ -1,0 +1,45 @@
+Sjekker eksisterende filer og Copilot-konfigurasjon i repoet før jeg starter Fase 1.
+
+ ● List directory . 5 files found
+
+ / Search "**/{AGENTS.md,copilot-instructions.md,copilot-review-instructions.md,nais*… 2 files found
+
+Sjekker eksisterende repo-filer (`nais.yaml`, `build.gradle.kts`, `README.md` og `.github/`) for å hente kontekst før Fase 1-intervjuet.
+
+ ● List directory .github 2 files found
+
+ YM Read nais.yaml 12 lines read
+
+ MD Read README.md 4 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search "src/**/*" 4 files found
+
+## Fase 1: Intervju
+
+**Omfang:** Full (ny tjeneste, personopplysninger via `fnr`, ny autentisering med ID-porten).
+**Fasebudsjett (grovt):** Intervju ~2k, Plan ~4k, Review ~3k, Lever ~8k tokens.
+
+### Funn og antakelser fra repoet
+
+- Repoet inneholder `demo-tjeneste` (Kotlin 2.1, Ktor 3.0, Nais-manifest i namespace `demo` uten auth eller `accessPolicy`). Antakelse: den nye tjenesten bruker Kotlin/Ktor på Nais med mindre du velger annen stakk.
+- Repo-lokal Copilot-konfigurasjon mangler (`AGENTS.md`, `.github/copilot-instructions.md`, `.github/copilot-review-instructions.md`). Kjør `nav-pilot init` for å opprette disse.
+
+### Avklaringsspørsmål
+
+1. **Formål:** Hva skal tjenesten gjøre med `fnr` etter at den har lest det fra tokenet?
+2. **Personvern (#1):** Hvilke andre personopplysninger utover `fnr` skal tjenesten behandle (for eksempel navn, helse- eller ytelsesdata)?
+3. **Lagring (#1):** Skal tjenesten lagre personopplysninger i egen database, eller bare lese og bruke dem i sanntid?
+4. **Tilgangskontroll (#2):** Skal tjenesten autentisere innbyggeren direkte via ID-porten og Wonderwall, eller er den en backend som kalles fra en frontend/BFF med TokenX?
+5. **Feilhåndtering (#3):** Hva skal skje når en nedstrømstjeneste er utilgjengelig (feile direkte mot bruker, eller bruke retry/kø)?
+6. **Observability (#4):** Hvilke forretningsmetrikker viser at tjenesten fungerer som forventet?
+7. **Teamgrenser (#5):** Avhenger tjenesten av API-er eller hendelser fra andre team, eller eier teamet ditt hele flyten?
+8. **Konsumenter (#6):** Skal andre tjenester kalle API-et eller lese hendelser fra denne tjenesten?
+9. **Kompetanse (#11):** Er ID-porten/TokenX-håndtering eller Ktor nytt for deg (slik at det bør merkes som rød sone)?
+10. **Arbeidsform:** Ønsker du veiledet læring eller mest mulig delegasjon på grønn sone?
+
+Svar på spørsmålene over og bekreft når du vil gå videre til Fase 2 (Plan).
+
+Blindsoner reist: 7/11 (#1, #2, #3, #4, #5, #6, #11 stilt; #7–#10 ikke relevant for ny tjeneste uten eksisterende testbase, konsumenter eller utfasing)
+

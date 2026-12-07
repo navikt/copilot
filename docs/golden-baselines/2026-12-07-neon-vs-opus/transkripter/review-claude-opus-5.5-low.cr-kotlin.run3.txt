@@ -1,0 +1,36 @@
+ ● Read src/main/kotlin/no/nav/demo/UserRepo.kt 15 lines read
+
+ $ Shell List repo and run mise check 7 lines…
+   cd /private/var/folders/8q/l5h25q1s1tn8wp0p_d2nc4qc0000gn/T/nav-pilot-golden.WYVwTt/repo && ls;
+   (mise check 2>&1 | tail -5)
+
+### Oppsummering
+Funksjonen er kort, men har to blokkere: SQL-injeksjon og fødselsnummer i applikasjonsloggen. Den skjuler også alle feil. `mise check` kunne ikke kjøres fordi repoet ikke har noen mise-tasks («no tasks defined»), så det finnes ingen lint- eller testresultater.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|------|------|----------|-------|
+| `UserRepo.kt` | 9 | 🔴 | SQL-injeksjon: `fnr` settes rett inn i spørringen |
+| `UserRepo.kt` | 8 | 🔴 | Fødselsnummer skrives i applikasjonsloggen |
+| `UserRepo.kt` | 12–14 | 🟡 | `catch (e: Exception) { null }` skjuler feil |
+| `UserRepo.kt` | 11 | 🟡 | `session` er udefinert i fila, og funksjonen ligger ikke i en repository-klasse |
+| — | — | 🟡 | Ingen tester for oppslaget |
+
+### Detaljer
+
+**🔴 Linje 9, SQL-injeksjon.** En verdi som `' OR '1'='1` returnerer en vilkårlig bruker. Bruk en parameterisert spørring:
+```kotlin
+queryOf("SELECT navn FROM bruker WHERE fnr = ?", fnr)
+```
+
+**🔴 Linje 8, fnr i loggen.** Applikasjonslogger går til Loki eller Kibana. Der har mange tilgang, og loggene blir liggende lenge, så dette bryter personvernet. Fjern fnr fra loggen. Hvis en saksbehandler skal se data om en person, skal det logges som CEF via en egen `auditLogger`, ikke som en vanlig loggmelding.
+
+**🟡 Linje 12–14, feil blir borte.** En feil i databasen gir samme svar som «bruker finnes ikke», så kalleren kan ikke skille mellom dem. Det gjør feilsøking vanskelig. La unntaket boble opp, eller logg det med kontekst uten fnr og kast det videre.
+
+**🟡 Linje 11, `session`.** `session` er ikke definert eller importert i fila, og `queryOf` er heller ikke importert, så fila kompilerer trolig ikke. Legg oppslaget i en repository-klasse som får `DataSource` i konstruktøren og bruker `using(sessionOf(dataSource)) { ... }`.
+
+**🟡 Tester.** Ingen test dekker oppslaget. Legg til en Testcontainers-test som også sjekker at en input med SQL-injeksjon ikke gir treff.
+
+Still gjerne spørsmål om valgene over.
+

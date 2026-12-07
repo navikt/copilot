@@ -1,0 +1,11 @@
+Bruk **TokenX**. Tjeneste A veksler brukerens token mot et nytt token med B som audience (token exchange). Da følger brukerkonteksten med, og B kan revidere og sjekke tilgang per bruker.
+
+- **A:** `tokenx.enabled: true`. A veksler token mot audience `<cluster>:<namespace>:B`.
+- **B:** `tokenx.enabled: true` og `accessPolicy.inbound.rules` med A. B validerer `iss`, `aud`, signatur og utløpstid.
+
+Ikke bruk Azure `client_credentials` her. Da mister du brukerkonteksten og revisjonssporet. Den passer bare for batch og maskin-til-maskin.
+
+For en saksbehandlerflyt med Entra ID-token bruker A Entra ID OBO (on-behalf-of) i stedet for TokenX.
+
+Si «forklar» for detaljer.
+

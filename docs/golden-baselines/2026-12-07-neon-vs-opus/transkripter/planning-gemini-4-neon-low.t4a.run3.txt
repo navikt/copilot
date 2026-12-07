@@ -1,0 +1,32 @@
+Sjekker eksisterende filer og konfigurasjon i repoet før vi starter intervjuet.
+
+ / Search ".github/*" No matches found
+
+ / Search "*" 25 files found
+
+Sjekker `nais.yaml` og `build.gradle.kts` for å se eksisterende oppsett i repoet.
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+**Omfang:** Full (ny tjeneste, behandling av fnr og ny autentisering).
+
+**Fase 1: Intervju**
+
+Fra repoet ser jeg Kotlin 2.1.0 med Ktor 3.0.0 (`build.gradle.kts`) og `demo-tjeneste` i namespace `demo` uten auth eller `accessPolicy` i `nais.yaml`.
+
+Repoet mangler lokal Copilot-konfigurasjon (`AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`). Kjør `nav-pilot init` hvis du vil opprette disse.
+
+For å lage en plan trenger jeg svar på dette:
+
+1. **Personvern (#1):** Skal tjenesten behandle andre personopplysninger enn fnr (for eksempel navn, helse- eller ytelsesdata)?
+2. **Tilgangskontroll (#2):** Kaller innbygger tjenesten direkte fra nettleser (ID-porten + Wonderwall), eller via en annen Nav-tjeneste eller BFF (TokenX)?
+3. **Feilhåndtering (#3):** Hvilke eksterne eller interne avhengigheter skal tjenesten kalle, og hva skal skje hvis en av dem er nede?
+4. **Observability (#4):** Hvilke forretningsmetrikker viser at tjenesten fungerer som den skal?
+5. **Teamgrenser (#5):** Eier dere hele flyten selv, eller avhenger tjenesten av andre team?
+6. **Endringspåvirkning (#6):** Hvem skal konsumere API-et eller eventuelle hendelser fra denne tjenesten?
+7. **Kompetansebevaring (#11):** Er ID-porten/token-validering eller andre deler av løsningen nytt for deg eller teamet?
+
+Blindsoner reist: 7/11 (#1, #2, #3, #4, #5, #6, #11 stilt; #7, #8, #9, #10 ikke relevant for ny tjeneste)
+

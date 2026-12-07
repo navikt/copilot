@@ -1,0 +1,10 @@
+ MD Read fakta.md 6 lines read
+
+ MD Create notis.md +7
+
+Notisen ligger i `notis.md` og er på rundt 55 ord. All informasjon kommer fra `fakta.md`.
+
+Lanseringsdatoen, mandag 5. oktober, har allerede passert. Derfor skrev jeg at agenten «har vært tilgjengelig siden» da, i stedet for at den blir tilgjengelig.
+
+«AI» er endret til «KI». «AI buzzwords» er oversatt med «KI-moteord». Tekniske navn og fagtermer står uendret: `review.norsk = false`, `.nav-pilot/config.toml`, `docs/`, pull requests og #ki-utvikling.
+

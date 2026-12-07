@@ -1,0 +1,36 @@
+🔍 Jeg leser komponenten og ser etter relevante prosjektkontroller.
+
+ / Search "." (src/app/komponenter/StatusPanel.tsx) 18 lines found
+
+ ✗ Shell List project files and run configured checks Failed with exit code 1  . .. .github build.g…
+   ls -a; mise check
+   .
+   ..
+   .github
+   build.gradle.kts
+   nais.yaml
+   README.md
+   src
+   mise ERROR no tasks defined in 
+   /private/var/folders/8q/l5h25q1s1tn8wp0p_d2nc4qc0000gn/T/nav-pilot-golden.7Jjb6r/repo. Are you in
+    a project directory?
+   mise ERROR Version: 2026.12.4 macos-arm64 (2026-12-06)
+   mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information
+   Failed with exit code 1
+
+ / Search "StatusPanel" 1 line found
+
+**4 blokkere, 3 forslag.** «Vis detaljer» viser ingenting og kan ikke brukes med tastatur. Sletteknappen mangler et tilgjengelig navn.
+
+| Linje i `src/app/komponenter/StatusPanel.tsx` | Prioritet | Funn |
+|---|---|---|
+| 5–10 | 🔴 Blokker | `apen` endres ved klikk, men brukes ikke i renderingen. Koble tilstanden til visningen av detaljene og eksponer den med `aria-expanded`. |
+| 8 | 🔴 Blokker | En `div` med `onClick` kan ikke aktiveres med tastaturet. Bruk en knapp med synlig fokusmarkering. |
+| 14–16 | 🔴 Blokker | Sletteknappen har bare et ikon og mangler et navn som skjermlesere kan formidle. Bruk synlig tekst eller `aria-label="Slett"`. |
+| 1–5 | 🔴 Blokker | `useState` krever en klientgrense i Next.js App Router. Filen kan ikke importeres direkte fra en Server Component uten en slik grense. Ingen brukersteder i repoet bekrefter at grensen finnes. |
+| 4 | 🟡 Forslag | `status` og `onSlett` mangler prop-typer. Med `noImplicitAny` gir dette typefeil. |
+| 11 | 🟡 Forslag | `tabIndex={5}` flytter statisk tekst foran vanlige kontroller i tabrekkefølgen. Fjern `tabIndex`. |
+| 14 | 🟡 Forslag | Uten `type="button"` vil sletteknappen også sende inn skjemaet hvis panelet brukes i et skjema. |
+
+**Kontroll:** `mise check` kunne ikke kjøre fordi repoet ikke definerer noen mise-oppgaver. Funnene er basert på statisk gjennomgang.
+

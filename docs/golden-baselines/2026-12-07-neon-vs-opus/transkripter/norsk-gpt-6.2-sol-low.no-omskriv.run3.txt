@@ -1,0 +1,12 @@
+ MD Read .github/instructions/norwegian-text.instructions.md 56 lines read
+
+ / Search "**/{utkast.md,ORDBOK.md,SKILL.md}" 1 file found
+
+ MD Read utkast.md 11 lines read
+
+ ● Edit  Edit utkast.md (+4 -6)
+
+ / Search "\S+(?:[ \t]+\S+){0,89}" (utkast.md) 5 lines found
+
+Språkvasket `utkast.md` til klart bokmål og kortet teksten ned til 80 ord, inkludert overskriften. Alle fakta er beholdt.
+

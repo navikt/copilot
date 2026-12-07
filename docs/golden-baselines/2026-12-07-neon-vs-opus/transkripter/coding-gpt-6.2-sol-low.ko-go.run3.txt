@@ -1,0 +1,24 @@
+ / Search "frister/**" 3 files found
+
+ / Search "." in {golang,security-owasp}.instructions.md (.github/instructions) 131 lines found
+
+ ✗ Shell Kjør Go-testene Failed with exit code 1  --- FAIL: TestFrist (0.00s) frist_test.go:23: Fri…
+   cd frister && go test ./...
+   --- FAIL: TestFrist (0.00s)
+       frist_test.go:23: Frist(2026-09-05) = 2026-10-18, want 2026-10-19
+   FAIL
+   FAIL    example.com/frister     0.028s
+   FAIL
+   Failed with exit code 1
+
+ / Search "." (frister) 39 lines found
+
+ ● Edit  Edit frister/frist.go (+1 -1)
+
+ $ Shell Verifiser at Go-testene går grønt 1 line…
+   cd frister && go test ./...
+
+Rettet `frister/frist.go`: Klagefrister som faller på en lørdag, flyttes nå til mandag i stedet for søndag.
+
+`go test ./...` i `frister/` går grønt. Testene er uendret.
+

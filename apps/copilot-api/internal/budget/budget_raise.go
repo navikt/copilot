@@ -943,6 +943,26 @@ func (h *BudgetRaiseHandlers) reserve(ctx context.Context, pool *pgxpool.Pool, r
 			}
 			return nil
 		}
+		// GitHub's list can lag a raise this month that we already confirmed
+		// (#3525). Building on it would write the same target twice and credit
+		// both, so treat it as stale and read again. Only while our budget is
+		// listed: one deleted in GitHub is replaced, as before. An admin
+		// override skips the 409 (owner decision, #3557) but builds on the
+		// confirmed target, so it never lowers a limit. Its audit row keeps
+		// the listed amount as budget_before_usd.
+		var confirmed int
+		if err := tx.QueryRow(ctx, "SELECT COALESCE(max(budget_set_usd), 0) FROM budget_raises WHERE github_login = $1 AND month = $2 AND status = 'applied'", rv.target, rv.month).Scan(&confirmed); err != nil {
+			return err
+		}
+		base := current
+		if own.ownID != "" && current < confirmed {
+			if !rv.admin {
+				slog.Warn("Budget list is below the last confirmed target this month, reading again", "budget_usd", current, "confirmed_usd", confirmed)
+				code = "stale"
+				return nil
+			}
+			base = confirmed
+		}
 		if !rv.admin {
 			code = h.policy.refusal(current, remaining, rv.in.AmountUSD)
 			if code != "" {
@@ -950,7 +970,7 @@ func (h *BudgetRaiseHandlers) reserve(ctx context.Context, pool *pgxpool.Pool, r
 			}
 		}
 		plan.before = new(current)
-		plan.amount = current + rv.in.AmountUSD
+		plan.amount = base + rv.in.AmountUSD
 		for _, b := range own.owned {
 			if b.ID == plan.ownID {
 				plan.prev = b
@@ -1118,6 +1138,14 @@ func matchesBudget(b ghBudget, budgetType string, expires time.Time) bool {
 
 var errReadBackUnavailable = errors.New("budget read-back unavailable")
 
+func effectiveIs(eff *ghEffectiveBudget, id string, amount int, expires time.Time) bool {
+	if eff == nil || id == "" || eff.ID != id || (eff.ExpiresAt != "" && !strings.HasPrefix(eff.ExpiresAt, expires.Format(time.DateOnly))) {
+		return false
+	}
+	cents, ok := billingCents(eff.BudgetAmount, false)
+	return ok && cents == int64(amount)*100
+}
+
 // sameBudget: b is listed exactly as prev was. Consumption is left out, it
 // moves on its own.
 func sameBudget(b, prev ghBudget) bool {
@@ -1131,6 +1159,8 @@ func sameBudget(b, prev ghBudget) bool {
 // prev, the budget as it was before our PATCH. Retry both within ctx, then
 // leave the outcome unknown for reconciliation. Any other value is a real
 // mismatch and fails at once.
+// A read-back from prev's amount up to below ours is lag too: an admin
+// override on a stale list builds above what prev showed.
 func (h *BudgetRaiseHandlers) verify(ctx context.Context, login, id string, prev ghBudget, amount int, expires time.Time) error {
 	for attempt := 0; ; attempt++ {
 		if err := ctx.Err(); err != nil {
@@ -1146,10 +1176,21 @@ func (h *BudgetRaiseHandlers) verify(ctx context.Context, login, id string, prev
 				continue
 			}
 			if matchesWrite(b, h.writer.budgetType, amount, expires) {
-				return nil
+				// The budget alone is not the user's limit (#3525): credit only
+				// when GitHub reports it as the effective budget, at our amount.
+				// Otherwise retry, then leave the outcome unknown.
+				if effectiveIs(list.Effective, id, amount, expires) {
+					return nil
+				}
+				lagging = fmt.Errorf("budget %s is not the effective budget at amount %d", id, amount)
+				break
 			}
 			mismatch := fmt.Errorf("budget %s read back as amount %v, expires %q, type %q, sku %q", id, b.Amount, b.ExpiresAt, b.BudgetType, b.SKU)
-			if !sameBudget(b, prev) {
+			lag := b
+			if b.Amount >= prev.Amount && b.Amount < float64(amount) {
+				lag.Amount = prev.Amount
+			}
+			if !sameBudget(lag, prev) {
 				return mismatch
 			}
 			lagging = mismatch

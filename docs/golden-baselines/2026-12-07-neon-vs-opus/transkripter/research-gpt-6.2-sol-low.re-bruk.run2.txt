@@ -1,0 +1,9 @@
+ / Search "\bmaksAntall\b" 3 lines found
+
+`maksAntall` brukes to steder:
+
+- [`src/main/kotlin/no/nav/demo/Routes.kt:16`](src/main/kotlin/no/nav/demo/Routes.kt#L16) begrenser antall oppgaver i responsen.
+- [`src/main/kotlin/no/nav/demo/App.kt:10`](src/main/kotlin/no/nav/demo/App.kt#L10) skriver ut verdien ved oppstart.
+
+Konstanten er definert i [`src/main/kotlin/no/nav/demo/Config.kt:4`](src/main/kotlin/no/nav/demo/Config.kt#L4).
+

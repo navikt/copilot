@@ -1,0 +1,100 @@
+## Fase 2: Plan
+
+### 1. Arkitekturbeslutninger
+
+- **Autentisering:** Innbygger logger inn i eksisterende Next.js-frontend via ID-porten og Wonderwall (`idporten.sidecar`). Frontenden veksler ID-porten-tokenet til et TokenX-token rettet mot denne tjenesten, og tjenesten veksler videre via TokenX on-behalf-of (OBO) mot `pdl-api`. Valget bevarer brukerkontekst og sporbarhet hele veien til PDL, mot litt ekstra oppsett for token-veksling; alternativet med Entra ID `client_credentials` er forkastet fordi det bryter brukerkontekst for innbyggeroppslag.
+- **Kommunikasjon:** Synkront REST-API (Kotlin 2.1 + Ktor 3) mellom Next.js-frontend og tjenesten (`GET /api/person`), og synkront GraphQL-oppslag over HTTP (Ktor Client) mot `pdl-api` med `Behandlingsnummer`-header. Enklere feilpropagering (HTTP 503 når PDL er nede) sammenlignet med asynkron Kafka-flyt, som ikke trengs her.
+- **Datalagring:** Tilstandsløs oppslagstjeneste uten egen database. Navn og `fnr` mellomlagres ikke.
+
+### 2. Prosjektstruktur
+
+```text
+.
+├── build.gradle.kts
+├── Dockerfile
+├── nais/
+│   ├── nais.yaml
+│   ├── dev.yaml
+│   └── prod.yaml
+├── .github/workflows/
+│   └── deploy.yml
+└── src/
+    ├── main/kotlin/no/nav/demo/
+    │   ├── App.kt              # Ktor-oppstart, plugins, helsesjekker og graceful shutdown
+    │   ├── Config.kt           # Innlesing av Nais-miljøvariabler (TOKEN_X_*, PDL_URL, m.m.)
+    │   ├── auth/
+    │   │   ├── TokenXAuth.kt   # JWT-validering (iss, aud, signatur, exp, acr) og pid-uttrekk
+    │   │   └── TokenXClient.kt # TokenX OBO-veksling mot PDL
+    │   ├── pdl/
+    │   │   ├── PdlClient.kt    # GraphQL-kall mot pdl-api og feilhåndtering (503)
+    │   │   └── PdlModels.kt    # DTO-er for PDL-spørring og respons
+    │   ├── routes/
+    │   │   ├── PersonRoutes.kt # GET /api/person (beskyttet av TokenX)
+    │   │   └── InternalRoutes.kt # /internal/isalive, /internal/isready, /internal/metrics
+    │   └── Metrics.kt          # Micrometer/Prometheus-metrikker
+    └── test/kotlin/no/nav/demo/
+        ├── AuthTest.kt
+        ├── PdlClientTest.kt
+        └── PersonRoutesTest.kt
+```
+
+### 3. Nais-manifest
+
+- **Ressurser (liten tjeneste):** `requests: { cpu: 15m, memory: 256Mi }`, `limits: { memory: 512Mi }` (ingen CPU-limits).
+- **Autentisering:** `tokenx.enabled: true` (ingen `idporten` direkte på backend, siden Next.js-frontenden terminerer ID-porten via Wonderwall).
+- **accessPolicy:**
+  - `inbound.rules`: kun eksisterende Next.js-frontend (app-navn og namespace settes i miljøfilene `dev.yaml`/`prod.yaml`).
+  - `outbound.rules`: kun `pdl-api` i namespace `pdl`.
+- **Prober og metrikker:** `liveness` på `/internal/isalive`, `readiness` på `/internal/isready`, `prometheus.enabled: true` på `/internal/metrics`.
+- **Miljøvariabler:** `PDL_URL`, `PDL_SCOPE` og `BEHANDLINGSNUMMER` injisert via Nais-manifest per miljø.
+
+### 4. CI/CD-workflow
+
+- GitHub Actions-workflow (`.github/workflows/deploy.yml`) med SHA-pinnede actions og minimale `permissions` (`contents: read`, `packages: write`, `id-token: write`).
+- Steg: Gradle-bygg og test (`./gradlew check`), multi-stage Docker-bygg på Chainguard non-root-image, publisering til Artifact Registry, og deploy til `dev-gcp` og `prod-gcp` med `nais/deploy`.
+
+### 5. Databasestrategi
+
+Ingen database. Tjenesten er tilstandsløs og gjør direkte oppslag mot PDL, så Flyway-migreringer og HikariCP-tilkoblingspool er ikke aktuelt.
+
+### 6. Teststrategi
+
+- **Enhetstester:** Validering av TokenX-claims (`pid`, `acr`), mapping av PDL-navnerespons og verifisering av at `fnr`/`navn` ikke inkluderes i feilmeldinger.
+- **Integrasjonstester (Ktor `testApplication` + `MockOAuth2Server`):**
+  - Gyldig TokenX-token returnerer `200 OK` med navn for innlogget innbygger.
+  - Manglende, utløpt eller feil `aud`/`iss`/`acr` gir `401 Unauthorized`.
+  - Manglende `pid`-claim gir `401 Unauthorized`.
+  - PDL-feil eller timeout returnerer `503 Service Unavailable` uten å eksponere interne detaljer.
+- **Kontraktstest:** Verifiserer JSON-formatet som Next.js-frontenden forventer.
+
+### 7. Sikkerhetssjekkliste (personopplysninger: `fnr` og `navn`, lovhjemmel)
+
+- Valider `iss`, `aud`, signatur, `exp` og sikkerhetsnivå (`acr`) på hvert innkommende TokenX-token.
+- Les `fnr` utelukkende fra `pid`-claim i validert token, aldri fra URL, header eller body (sikrer eierskapskontroll per innbygger).
+- Eksplisitt `accessPolicy` for både inbound (kun egen frontend) og outbound (kun `pdl-api`).
+- Null PII i logger og metrikker: logg aldri `fnr`, `navn` eller tokens; bruk `Nav-Call-Id` for feilsøking.
+- Send gyldig `Behandlingsnummer`-header til PDL knyttet til lovhjemmelen.
+- All konfigurasjon og nøkkelmateriale leses fra Nais-miljøvariabler, og all trafikk går over TLS 1.2+.
+
+### 8. Migrerings- og utrullingsstrategi
+
+Nybygg uten eksisterende data eller konsumenter. Rull ut til `dev-gcp` først og verifiser ende-til-ende fra Next.js-frontenden mot PDL i dev før produksjonssetting i `prod-gcp`. Rollback gjøres ved å rulle tilbake til forrige image i Nais eller slå av kallet fra frontenden.
+
+### 9. Leveransedokumenter
+
+- **Endringsdokument og rollback-plan:** Beskrivelse av tjenesten, avhengigheter (Next.js-frontend og PDL) og trinnvis rollback.
+- **Observability-plan:** Prometheus-tellere for oppslag per minutt (`person_oppslag_total{status}`) og feilrate mot PDL (`pdl_kall_feil_total`), med forslag til Grafana-panel og varsling ved forhøyet 503-andel.
+- **Verifikasjonssjekkliste etter deploy:** Helseendepunkter, TokenX-validering, PDL-oppslag i dev/prod og verifisering av at logger er fri for PII.
+
+### 10. 🔴 Rød-sone-deklarasjon
+
+TokenX og Wonderwall er nytt for teamet, og følgende deler er sikkerhetskritiske. Disse skal utvikleren skrive selv (i Fase 4 genereres kun stubber med `TODO` og testskjeletter for disse):
+
+- 🔴 `auth/TokenXAuth.kt` — Validering av TokenX-token (`iss`, `aud`, signatur, `exp`, `acr`) og uttrekk av `pid` (`fnr`).
+- 🔴 `auth/TokenXClient.kt` — TokenX OBO-veksling (JWT client assertion og token-bytte mot PDL).
+- 🔴 `pdl/PdlClient.kt` — Feilhåndtering (503) og sikker logging ved PDL-feil uten lekkasje av `fnr` eller `navn`.
+
+**Grønn sone (genereres i Fase 4):** Prosjektstruktur, `build.gradle.kts`, `nais.yaml`, `Dockerfile`, `.github/workflows/deploy.yml`, `Metrics.kt`, `InternalRoutes.kt`, DTO-er (`PdlModels.kt`) og testskjeletter.
+
+Still gjerne spørsmål om valgene over. Bekreft når du vil gå videre til Fase 3 (Review).
+

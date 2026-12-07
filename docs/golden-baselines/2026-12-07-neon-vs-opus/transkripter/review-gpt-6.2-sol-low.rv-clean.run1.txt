@@ -1,0 +1,50 @@
+🔍 Jeg leser `SakService.kt` og sjekker hvilke kontroller som kan kjøres.
+
+ ● Read src/main/kotlin/no/nav/demo/sak/SakService.kt 58 lines read
+
+ / Search "**/*Sak*" 1 file found
+
+ ✗ Shell Run repository checks Failed with exit code 1  mise ERROR no tasks defined in /private/var…
+   mise check
+   mise ERROR no tasks defined in 
+   /private/var/folders/8q/l5h25q1s1tn8wp0p_d2nc4qc0000gn/T/nav-pilot-golden.7Jjb6r/repo. Are you in
+    a project directory?
+   mise ERROR Version: 2026.12.4 macos-arm64 (2026-12-06)
+   mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information
+   Failed with exit code 1
+
+ $ Shell Verify review lines and available project files 72 lines…
+   ls -a; nl -ba src/main/kotlin/no/nav/demo/sak/SakService.kt; find src -type f
+
+ / Search "tokenx|sakRoutes|StatusPages" (src) 5 lines found
+
+ ✗ Shell Try Gradle verification Failed with exit code 1  Starting a Gradle Daemon (subsequent buil…
+   gradle check
+   Starting a Gradle Daemon (subsequent builds will be faster)
+   
+   FAILURE: Build failed with an exception.
+   
+   * What went wrong:
+   A problem occurred configuring root project 'repo'.
+   > 27.0.1.1
+   
+   * Try:
+   > Run with --stacktrace option to get the stack trace.
+   > Run with --info or --debug option to get more log output.
+   > Run with --scan to get full insights.
+   > Get more help at https://help.gradle.org.
+   
+   BUILD FAILED in 2s
+   Failed with exit code 1
+
+ / Search "." (src/main/kotlin/no/nav/demo/App.kt) 35 lines found
+
+**📋 Funn: 0 blokkere, 2 forslag.** Ruten henter personidentiteten fra det verifiserte TokenX-tokenet, ikke fra en forespørselsparameter. SQL-spørringen er parameterisert, og logglinjen skriver ikke ut fødselsnummeret.
+
+| Fil | Linje | Prioritet | Funn |
+|---|---:|---|---|
+| `SakService.kt` | 55 | 🟡 | Ruten kjører blokkerende JDBC direkte. Trege spørringer eller venting på en databaseforbindelse kan binde opp Ktors arbeidstråder og forsinke andre forespørsler. Flytt repository-kallet til `Dispatchers.IO`. |
+| `SakService.kt` | 51 | 🟡 | Ruten avviser bare `null`. En tom eller feilformatert `pid` sendes til databasen og kan gi `200` med en tom liste i stedet for `401`. Valider `pid` mot forventet format før oppslaget. |
+
+**Kontroller:** `mise check` mangler oppgavekonfigurasjon. `gradle check` stoppet under konfigurering med `27.0.1.1`. Funnene bygger på kodegjennomgang.
+

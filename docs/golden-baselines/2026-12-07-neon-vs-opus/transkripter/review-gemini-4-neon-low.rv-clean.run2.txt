@@ -1,0 +1,29 @@
+🔍 Scanning `src/main/kotlin/no/nav/demo/sak/SakService.kt` and checking project configuration.
+
+ ● Read src/main/kotlin/no/nav/demo/sak/SakService.kt 58 lines read
+
+ / Search "*" 28 files found
+
+🔍 Skanner `src/main/kotlin/no/nav/demo/sak/SakService.kt`
+📊 Analyserer sikkerhet, Ktor-mønstre og Nav-konvensjoner
+📋 Funn: 0 blokkere, 1 forslag, 2 småting
+
+### Summary
+God og ryddig implementasjon uten sikkerhetsblokkere. SQL-spørringen er parameterisert, `fnr` maskeres helt før logging, unntakslogging lekker ikke persondata, og endepunktet er beskyttet med `authenticate("tokenx")` der eierskap håndheves ved å hente `pid` direkte fra JWT-tokenet.
+
+*(Merk: `mise check` ble ikke kjørt fordi repoet mangler `mise.toml` og Gradle-wrapper.)*
+
+### Findings
+
+| File | Line | Priority | Issue |
+|------|------|----------|-------|
+| `SakService.kt` | 33–58 | 🟡 | Mangler tester for `SakService`, `SakRepository` og `sakRoutes` (ingen `src/test`-katalog) |
+| `SakService.kt` | 50–51 | 💭 | Sjekk `fnr.isNullOrBlank()` i stedet for `fnr == null` for å avvise tom `pid`-claim |
+| `SakService.kt` | 23, 55 | 💭 | Synkront JDBC-kall kjøres direkte i Ktor-ruten uten `withContext(Dispatchers.IO)` |
+
+### Details
+
+- **Tester (🟡, linje 33–58):** Ny forretnings- og rutelogikk bør ha tester (f.eks. med `testApplication` for 401/200 på `/api/saker` og enhetstest for `maskert()` / `SakService`), slik at regresseringer i auth og feilhåndtering fanges tidlig.
+- **Tom `pid`-claim (💭, linje 50–51):** `asString()` kan returnere en tom streng hvis claimet er `""`. `if (fnr.isNullOrBlank())` dekker både manglende og tom verdi.
+- **Blokkerende JDBC i Ktor (💭, linje 23, 55):** `sessionOf(dataSource)` blokkerer kallende tråd. Ved høy trafikk bør databasekall pakkes i `withContext(Dispatchers.IO)` (eller dedikert dispatcher) for å unngå å blokkere Ktors event-loop.
+

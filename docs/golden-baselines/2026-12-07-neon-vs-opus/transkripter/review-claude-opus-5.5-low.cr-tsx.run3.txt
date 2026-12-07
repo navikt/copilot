@@ -1,0 +1,23 @@
+ TX Read src/app/komponenter/StatusPanel.tsx 19 lines read
+
+ ✗ Shell Inspect repo Failed with exit code 1  build.gradle.kts nais.yaml README.md src
+   ls; cat package.json 2>/dev/null | head -40; ls .mise.toml mise.toml 2>/dev/null
+
+Komponenten har flere tilgjengelighetsbrudd som må fikses før merge (WCAG 2.1 AA er lovpålagt). Jeg fikk ikke kjørt `mise check`: repoet har verken `package.json` eller mise-konfigurasjon, bare `build.gradle.kts`. Gjennomgangen bygger derfor på lesing av koden alene.
+
+📋 Funn: 4 blokkere, 4 forslag, 1 nit.
+
+| Linje | Prioritet | Problem |
+|---|---|---|
+| 8 | 🔴 | `<div onClick>` uten rolle og tastaturstøtte. «Vis detaljer» kan ikke åpnes med tastatur eller skjermleser. Bruk `<Button variant="tertiary">` med `aria-expanded={apen}`, eller Aksel `ReadMore`/`ExpansionCard`. |
+| 8 | 🔴 | `outline: "none"` fjerner fokusindikatoren uten å erstatte den (WCAG 2.4.7). |
+| 11 | 🔴 | `tabIndex={5}` lager en tab-rekkefølge som ikke følger rekkefølgen på siden. Teksten er heller ikke interaktiv, så fjern `tabIndex` helt. |
+| 14–16 | 🔴 | Ikonknappen har ikke noe tilgjengelig navn, så skjermleseren leser bare «knapp». Bruk `<Button variant="tertiary" icon={<TrashIcon title="Slett" />} onClick={onSlett} />`. |
+| 11 | 🟡 | Status vises bare med farge (rød/grønn), som bryter WCAG 1.4.1. Hardkodede farger kan også gi for svak kontrast. Bruk Aksel `Tag variant="error"/"success"` eller `Alert`. |
+| 4 | 🟡 | Props mangler typer, så `status` og `onSlett` blir implisitt `any`. Definer et `type Props` med `status` som union-type. |
+| 1 | 🟡 | `useState` og `onClick` krever `"use client"` øverst i filen i App Router. |
+| 5–9 | 🟡 | `apen` settes, men brukes aldri. Detaljene vises aldri, så knappen gjør ingenting. |
+| 14 | 💭 | Sletting uten bekreftelse er risikabelt. Vurder en bekreftelses-`Modal`. |
+
+Jeg har ikke gjort endringer i koden.
+
