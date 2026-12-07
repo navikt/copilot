@@ -2,10 +2,12 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/navikt/copilot/fleet-control/internal/auth"
 )
@@ -23,6 +25,8 @@ const (
 	callerRuntimeWorker callerType = "fleet-runtime"
 	// callerOperator is a person; the handler still checks the namespace (team membership).
 	callerOperator callerType = "person-obo"
+	// callerOperatorGroup is a person whose groups claim holds the operator group (00-helhet part 9 B1).
+	callerOperatorGroup callerType = "operator-group"
 )
 
 // routeTable is the core's one table of who may call the snapshot, lease, runtime and kill switch
@@ -36,13 +40,20 @@ var routeTable = map[string][]callerType{
 	"POST /runtime/v1/heartbeat":                 {callerRuntimeWorker},
 	"POST /runtime/v1/complete":                  {callerRuntimeWorker},
 	"POST /runtime/v1/fail":                      {callerRuntimeWorker},
+	// Mounted only when the operator group is configured.
+	"GET " + apisPrefix + "/killswitches":                                      {callerOperatorGroup},
+	"POST " + apisPrefix + "/killswitches/global/engage":                       {callerOperatorGroup},
+	"POST " + apisPrefix + "/killswitches/global/release":                      {callerOperatorGroup},
+	"POST " + apisPrefix + "/namespaces/{namespace}/killswitches/team/engage":  {callerOperatorGroup},
+	"POST " + apisPrefix + "/namespaces/{namespace}/killswitches/team/release": {callerOperatorGroup},
 }
 
 // tableCaller is the identity the table admitted.
 type tableCaller struct {
 	typ   callerType
 	azp   string
-	ident string // NAVident, callerOperator only
+	ident string // NAVident, person types only
+	oid   string // Entra oid, callerOperatorGroup only
 	email string // normalised preferred_username, callerOperator only
 }
 
@@ -59,6 +70,7 @@ type gate struct {
 	a             *auth.Authz
 	adminClientID string
 	ra            *runtimeAuth
+	operatorGroup string
 }
 
 func (g gate) handle(pattern string, h http.HandlerFunc) {
@@ -74,6 +86,9 @@ func (g gate) handle(pattern string, h http.HandlerFunc) {
 // 403 for an app the row does not list, 503 when Texas fails.
 func (g gate) authorize(pattern string, allowed []callerType, h http.HandlerFunc) http.HandlerFunc {
 	personRoute := allowed[0] == callerOperator
+	if allowed[0] == callerOperatorGroup {
+		return g.authorizeOperatorGroup(h)
+	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		// A bad namespace is 400 before the token is read, as before the table.
 		if ns := r.PathValue("namespace"); strings.Contains(pattern, "{namespace}") && !dnsLabelRegex.MatchString(ns) {
@@ -129,4 +144,28 @@ func (g gate) appType(azp string) callerType {
 		}
 	}
 	return ""
+}
+
+// authorizeOperatorGroup admits a person's OBO token from the primary admin client whose groups claim holds
+// the operator group, with no Console lookup. Errors are metav1.Status: 401 no valid person token,
+// 403 without the group, 503 when Texas fails.
+func (g gate) authorizeOperatorGroup(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		ident, oid, err := g.a.Operator(ctx, r.Header.Get("Authorization"), g.adminClientID, g.operatorGroup)
+		cancel()
+		switch {
+		case errors.Is(err, auth.ErrUnauthorized):
+			writeStatus(w, r, "killswitches", stErr(http.StatusUnauthorized, ReasonPersonTokenRequired, "a person's token from my-copilot is required"))
+			return
+		case errors.Is(err, auth.ErrForbidden):
+			writeStatus(w, r, "killswitches", stErr(http.StatusForbidden, ReasonNotOperatorTeam, "the kill switch is for the operator group"))
+			return
+		case err != nil:
+			writeStatus(w, r, "killswitches", err)
+			return
+		}
+		c := &tableCaller{typ: callerOperatorGroup, azp: g.adminClientID, ident: ident, oid: oid}
+		h(w, r.WithContext(context.WithValue(r.Context(), callerCtxKey{}, c)))
+	}
 }

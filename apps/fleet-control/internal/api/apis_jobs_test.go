@@ -227,6 +227,8 @@ func TestRuntimeContractOrderer(t *testing.T) {
 			e := newApisEnv(t)
 			liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
 			liveProfile(t, e.db, "team-a", "other", otherApp, "Read")
+			e.exec(`UPDATE agent_profile_generations SET spec = jsonb_set(spec, '{identity,app}', '"other-api"') WHERE name = 'other'`)
+			e.apps.set("dev-gcp:team-a:other-api", otherApp, nil)
 			base := nsBase + "team-a/agentjobs"
 			owner := delegated("B444444")
 			e.want(201, "POST", base, owner, jobJSON("team-a", "first", ""))
@@ -277,14 +279,14 @@ func TestRealPostgresAgentJobExpiredProfile(t *testing.T) {
 func TestRealPostgresAgentJobClientMismatch(t *testing.T) {
 	e := newApisEnv(t)
 	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
-	if _, err := e.db.pool.Exec(context.Background(), `UPDATE agent_profile_generations SET entra_client_id = '66666666-6666-4666-8666-666666666666'`); err != nil {
-		t.Fatal(err)
-	}
+	// The lookup decides, not the stored id (00 del 9 S6).
+	e.apps.set("dev-gcp:team-a:studio-api", "66666666-6666-4666-8666-666666666666", nil)
 	e.want(401, "POST", nsBase+"team-a/agentjobs", delegated("B444444"), jobJSON("team-a", "first", ""))
 }
 
-// A profile whose identity was never verified binds no app (S1, #3406): the
-// published, approved, unexpired generation is still 401 on agentjobs.
+// A profile whose identity is not verified binds no app (S1, #3406): the
+// published, approved, unexpired generation is still 401 on agentjobs while
+// its app is not pre-authorized.
 func TestRealPostgresAgentJobUnverifiedProfile(t *testing.T) {
 	e := newApisEnv(t)
 	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
@@ -293,6 +295,7 @@ func TestRealPostgresAgentJobUnverifiedProfile(t *testing.T) {
 	if _, err := e.db.pool.Exec(context.Background(), `UPDATE agent_profile_generations SET identity_verified_at = NULL`); err != nil {
 		t.Fatal(err)
 	}
+	e.apps.set("dev-gcp:team-a:studio-api", "", nil)
 	e.wantReason(401, ReasonUnknownClient, "POST", base, delegated("B444444"), jobJSON("team-a", "second", ""))
 	e.want(401, "GET", base, delegated("B444444"), "")
 	e.want(401, "GET", base+"/first", delegated("B444444"), "")

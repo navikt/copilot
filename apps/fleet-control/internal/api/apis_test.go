@@ -38,6 +38,8 @@ type apisEnv struct {
 	db  *DB
 	srv *server
 	url string
+	// apps stands in for AZURE_APP_PRE_AUTHORIZED_APPS.
+	apps *preAuthApps
 	// bodies collects every answer, so a test can check that no oid leaks.
 	bodies []string
 	mu     sync.Mutex
@@ -52,11 +54,12 @@ func newApisEnv(t *testing.T) *apisEnv {
 	s := newServer()
 	s.cluster = "dev-gcp"
 	s.operatorTeam = "platform"
-	s.verifier = fakeVerifier{}
+	apps := newPreAuthApps()
+	s.resolveClientID = apps.resolve
 	s.store.Store(&storeBox{db})
 	ts := httptest.NewServer(s.routes(testAuthz(t), adminID, apisTeams, nil))
 	t.Cleanup(ts.Close)
-	return &apisEnv{t: t, db: db, srv: s, url: ts.URL}
+	return &apisEnv{t: t, db: db, srv: s, url: ts.URL, apps: apps}
 }
 
 func (e *apisEnv) do(method, path, tok, body string) (int, string) {
@@ -746,7 +749,6 @@ func TestRealPostgresAgentProfileV1(t *testing.T) {
 		"agent principal":    strings.Replace(body, `"Delegated"`, `"Autonomous"`, 1),
 		"wildcard":           profileJSON("aksel-studio", "assistant", "", "copilot/dolly=*"),
 		"sts subject":        strings.Replace(body, `"cluster"`, `"stsSubject":"x","cluster"`, 1),
-		"foreign client id":  strings.Replace(body, seedClientID, "11111111-2222-4333-8444-555555555555", 1),
 	} {
 		if code, out := e.do("POST", base, person("A111111"), b); code != 422 {
 			t.Errorf("%s: want 422, got %d %s", name, code, out)

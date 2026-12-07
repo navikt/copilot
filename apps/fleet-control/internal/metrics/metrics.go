@@ -27,6 +27,11 @@ var (
 		Help:    "HTTP request duration by mux pattern.",
 		Buckets: prometheus.DefBuckets,
 	}, []string{"route"})
+	// BreakGlassReady is 1 when the break-glass role and grant were set up at start, 0 when that failed.
+	BreakGlassReady = promauto.NewGauge(prometheus.GaugeOpts{
+		Name: "fleet_control_break_glass_ready",
+		Help: "1 when the break-glass role fleet_break_glass is ready, 0 when setting it up failed at start.",
+	})
 	DBErrors = promauto.NewCounter(prometheus.CounterOpts{
 		Name: "fleet_control_db_errors_total",
 		Help: "Database statements that failed, not counting cancelled requests and constraint violations.",

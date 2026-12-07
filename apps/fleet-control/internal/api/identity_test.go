@@ -37,10 +37,10 @@ func TestRealPostgresIdentityIssuerSubject(t *testing.T) {
 		t.Fatalf("new profile identity: %q %q %v", iss, sub, err)
 	}
 
-	// The schema refuses a half identity and a row with none.
+	// The schema refuses a half identity and a verified row with none.
 	for _, q := range []string{
 		`UPDATE agent_profile_generations SET identity_issuer = NULL WHERE name = 'other'`,
-		`UPDATE agent_profile_generations SET entra_client_id = NULL, identity_issuer = NULL, identity_subject = NULL WHERE name = 'other'`,
+		`UPDATE agent_profile_generations SET entra_client_id = NULL, identity_issuer = NULL, identity_subject = NULL, identity_verified_at = now() WHERE name = 'other'`,
 		`UPDATE runtime_jobs SET orderer_sub = NULL WHERE name = 'first'`,
 		`UPDATE runtime_jobs SET orderer_issuer = 'x' WHERE name = 'mine'`,
 	} {

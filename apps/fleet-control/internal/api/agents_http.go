@@ -164,16 +164,18 @@ func (s *server) submitProfileHTTP(w http.ResponseWriter, r *http.Request, c cal
 	if err = checkGrantServers(r.Context(), db.pool, spec.Grants); err != nil {
 		return err
 	}
-	verified := false
-	if s.verifier != nil {
-		id := AgentIdentity{Cluster: spec.Identity.Cluster, Namespace: ns, App: spec.Identity.App, EntraClientID: spec.Identity.EntraClientID}
-		if verified, err = s.verifier.Verify(r.Context(), id); err != nil {
-			return err
-		}
-		if !verified {
-			return invalid("spec.identity.entraClientID", "the client id does not belong to %s:%s:%s", id.Cluster, ns, id.App)
-		}
+	// The team does not choose the client id: a value in the request is
+	// replaced by the lookup, and no entry leaves the profile unverified until
+	// a job order finds one (00 del 9 S6).
+	spec.Identity.EntraClientID, err = s.appClientID(spec.Identity.Cluster, ns, spec.Identity.App)
+	var denied *statusError
+	if errors.As(err, &denied) && denied.reason == ReasonAppNotPreAuthorized {
+		err = nil
 	}
+	if err != nil {
+		return err
+	}
+	verified := spec.Identity.EntraClientID != ""
 	if err = db.submitProfile(r.Context(), c, in.Metadata, spec, verified, create); err != nil {
 		return err
 	}

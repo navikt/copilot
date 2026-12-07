@@ -17,6 +17,7 @@ func tableRoutes(t *testing.T) http.Handler {
 	t.Helper()
 	s := newServer()
 	s.leaseLookup = true
+	s.operatorGroup = operatorGroupID
 	a := testAuthz(t)
 	if err := a.WithRuntimeGateway(runtimeGatewayID, "dev-gcp"); err != nil {
 		t.Fatal(err)
@@ -38,18 +39,24 @@ func TestRouteTableMatrix(t *testing.T) {
 		callerRuntimeGateway: runtimeGatewayID,
 		callerRuntimeWorker:  runtimeID,
 		callerOperator:       person("A111111"),
+		callerOperatorGroup:  groupTok(adminID, "A111111", operatorGroupID),
 		"unknown-app":        otherRuntimeID,
 	}
 	// Written out here, not read from routeTable, so a widened row turns this test red.
 	want := map[string][]callerType{
-		"GET /internal/v1/snapshots/routes":          {callerGateway},
-		"GET /internal/v1/snapshots/registry":        {callerRegistry},
-		"GET /internal/v1/runtime/leases":            {callerGateway, callerRuntimeGateway},
-		"PUT /admin/v1/jobs/{namespace}/kill-switch": {callerOperator},
-		"POST /runtime/v1/claim":                     {callerRuntimeWorker},
-		"POST /runtime/v1/heartbeat":                 {callerRuntimeWorker},
-		"POST /runtime/v1/complete":                  {callerRuntimeWorker},
-		"POST /runtime/v1/fail":                      {callerRuntimeWorker},
+		"GET /internal/v1/snapshots/routes":                                                 {callerGateway},
+		"GET /internal/v1/snapshots/registry":                                               {callerRegistry},
+		"GET /internal/v1/runtime/leases":                                                   {callerGateway, callerRuntimeGateway},
+		"PUT /admin/v1/jobs/{namespace}/kill-switch":                                        {callerOperator},
+		"POST /runtime/v1/claim":                                                            {callerRuntimeWorker},
+		"POST /runtime/v1/heartbeat":                                                        {callerRuntimeWorker},
+		"POST /runtime/v1/complete":                                                         {callerRuntimeWorker},
+		"POST /runtime/v1/fail":                                                             {callerRuntimeWorker},
+		"GET /apis/fleet.nav.no/v1alpha1/killswitches":                                      {callerOperatorGroup},
+		"POST /apis/fleet.nav.no/v1alpha1/killswitches/global/engage":                       {callerOperatorGroup},
+		"POST /apis/fleet.nav.no/v1alpha1/killswitches/global/release":                      {callerOperatorGroup},
+		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/killswitches/team/engage":  {callerOperatorGroup},
+		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/killswitches/team/release": {callerOperatorGroup},
 	}
 	if len(want) != len(routeTable) {
 		t.Errorf("routeTable has %d routes, want %d", len(routeTable), len(want))
@@ -62,15 +69,17 @@ func TestRouteTableMatrix(t *testing.T) {
 	}
 	for pattern, allowed := range want {
 		method, path := tablePath(pattern)
-		personRoute := allowed[0] == callerOperator
+		isPerson := func(c callerType) bool { return c == callerOperator || c == callerOperatorGroup }
+		personRoute := isPerson(allowed[0])
 		for typ, tok := range tokens {
 			got := do(t, h, method, path, tok, "{}").Code
 			switch {
-			case slices.Contains(allowed, typ):
+			// A person in the operator group is also a person on the team route.
+			case slices.Contains(allowed, typ), typ == callerOperatorGroup && allowed[0] == callerOperator:
 				if got == http.StatusUnauthorized || got == http.StatusForbidden || got == http.StatusNotFound {
 					t.Errorf("%s as %s: status %d, want admitted", pattern, typ, got)
 				}
-			case personRoute != (typ == callerOperator):
+			case personRoute != isPerson(typ):
 				if got != http.StatusUnauthorized {
 					t.Errorf("%s as %s: status %d, want 401", pattern, typ, got)
 				}
@@ -127,7 +136,7 @@ func TestRouteTableCoversHandlers(t *testing.T) {
 		}
 		for _, m := range direct.FindAllStringSubmatch(string(src), -1) {
 			arg := strings.TrimSpace(m[1])
-			if !open[arg] && !(f == "apis.go" && apisLoops[arg]) {
+			if allowed := open[arg] || (f == "apis.go" && apisLoops[arg]); !allowed {
 				t.Errorf("%s: %s is mounted outside routeTable", f, arg)
 			}
 		}
@@ -175,9 +184,10 @@ func TestRouteTableWrappersNeedTheirCaller(t *testing.T) {
 	reached := false
 	runtimeH := s.runtimeRoute(func(http.ResponseWriter, *http.Request, jobStore, string) error { reached = true; return nil })
 	adminH := s.admin(failingTeams{}, func(http.ResponseWriter, *http.Request, jobStore, string, string) error { reached = true; return nil })
-	for name, c := range map[string]*tableCaller{"none": nil, "gateway": {typ: callerGateway}, "operator": {typ: callerOperator}, "worker": {typ: callerRuntimeWorker}} {
-		for hname, h := range map[string]http.HandlerFunc{"runtime": runtimeH, "admin": adminH} {
-			if (hname == "runtime" && name == "worker") || (hname == "admin" && name == "operator") {
+	groupH := s.operator(func(http.ResponseWriter, *http.Request, caller, *DB) error { reached = true; return nil })
+	for name, c := range map[string]*tableCaller{"none": nil, "gateway": {typ: callerGateway}, "operator": {typ: callerOperator}, "worker": {typ: callerRuntimeWorker}, "group": {typ: callerOperatorGroup}} {
+		for hname, h := range map[string]http.HandlerFunc{"runtime": runtimeH, "admin": adminH, "group": groupH} {
+			if (hname == "runtime" && name == "worker") || (hname == "admin" && name == "operator") || (hname == "group" && name == "group") {
 				continue
 			}
 			req := httptest.NewRequest(http.MethodPut, "/admin/v1/jobs/team-a/kill-switch", nil)

@@ -35,7 +35,7 @@ func (s *server) routes(a *auth.Authz, adminClientID string, teams auth.TeamDire
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /ready", s.ready)
 	mux.Handle("GET /metrics", promhttp.Handler())
-	g := gate{mux: mux, a: a, adminClientID: adminClientID, ra: ra}
+	g := gate{mux: mux, a: a, adminClientID: adminClientID, ra: ra, operatorGroup: s.operatorGroup}
 	g.handle("GET /internal/v1/snapshots/routes", s.snapshotOf("routes"))
 	g.handle("GET /internal/v1/snapshots/registry", s.snapshotOf("registry"))
 	if s.leaseLookup {
@@ -43,9 +43,12 @@ func (s *server) routes(a *auth.Authz, adminClientID string, teams auth.TeamDire
 	}
 	if adminClientID != "" {
 		// The only /admin/v1 route left (#2895): everything else is under /apis.
-		g.handle("PUT /admin/v1/jobs/{namespace}/kill-switch", s.admin(teams, putKillSwitch(s.operatorTeam)))
+		g.handle("PUT /admin/v1/jobs/{namespace}/kill-switch", s.admin(teams, putKillSwitch(s.legacyOperatorTeam())))
 	}
 	s.apisRoutes(mux, a, adminClientID, teams)
+	if adminClientID != "" && s.operatorGroup != "" {
+		s.operatorRoutes(g)
+	}
 
 	if ra != nil {
 		g.handle("POST /runtime/v1/claim", s.runtimeRoute(ra.claim))
@@ -56,6 +59,16 @@ func (s *server) routes(a *auth.Authz, adminClientID string, teams auth.TeamDire
 	return metrics.Instrument(mux)
 }
 
+// legacyOperatorTeam is the team the PUT kill switch route treats as operator.
+// Once the operator group is configured, Console membership no longer grants
+// operator rights there: only the group may set global or release an operator stop.
+func (s *server) legacyOperatorTeam() string {
+	if s.operatorGroup != "" {
+		return ""
+	}
+	return s.operatorTeam
+}
+
 // ready accepts an empty registry so Fleet can publish its first entry.
 // A database outage does not pull pods that can serve both kinds from cache.
 func (s *server) ready(w http.ResponseWriter, r *http.Request) {
@@ -64,13 +77,20 @@ func (s *server) ready(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if _, err := s.resolve(r.Context(), kind); err != nil && (kind != "registry" || !errors.Is(err, errEmptySnapshot)) {
-			http.Error(w, kind+" snapshot unavailable", http.StatusServiceUnavailable)
+			msg := kind + " snapshot unavailable"
+			if breakGlassFailed.Load() {
+				msg += "; break-glass role not ready"
+			}
+			http.Error(w, msg, http.StatusServiceUnavailable)
 			return
 		}
 	}
 	w.WriteHeader(http.StatusOK)
 	if s.teamsUnbound {
 		_, _ = w.Write([]byte("team lookups unavailable: no Console service account bound\n"))
+	}
+	if breakGlassFailed.Load() {
+		_, _ = w.Write([]byte("break-glass role not ready: see fleet_control_break_glass_ready\n"))
 	}
 }
 

@@ -11,6 +11,8 @@ import (
 	"os"
 	"strings"
 	"sync/atomic"
+
+	"github.com/navikt/copilot/fleet-control/internal/metrics"
 	"time"
 
 	"github.com/navikt/copilot/fleet-control/internal/auth"
@@ -27,7 +29,11 @@ type Config struct {
 	// OperatorTeam is the platform team: it alone approves MCP servers, may
 	// revoke them in every namespace and sets the global job kill switch.
 	// Empty: none of these.
-	OperatorTeam    string
+	OperatorTeam string
+	// OperatorGroupID is FLEET_CONTROL_OPERATOR_GROUP_ID, the Entra group
+	// whose direct members may engage and release the kill switch. Empty:
+	// the /apis kill switch routes are not mounted.
+	OperatorGroupID string
 	SlackWebhookURL string
 	// ProdCallerRoutes is FLEET_PROD_CALLER_ROUTES. Empty or unknown: the
 	// prod my-copilot client may call whoami only.
@@ -70,6 +76,14 @@ func New(cfg Config) (*API, error) {
 		slog.Warn("no Console service account bound: team lookups answer 503")
 	}
 	srv.operatorTeam = cfg.OperatorTeam
+	if cfg.OperatorGroupID != "" && !uuidRegex.MatchString(cfg.OperatorGroupID) {
+		return nil, errors.New("FLEET_CONTROL_OPERATOR_GROUP_ID must be a lowercase UUID")
+	}
+	if cfg.OperatorGroupID == "" || cfg.OperatorTeam == "" {
+		slog.Warn("FLEET_CONTROL_OPERATOR_GROUP_ID or FLEET_CONTROL_OPERATOR_TEAM empty: no kill switch for the operator group")
+	} else {
+		srv.operatorGroup = cfg.OperatorGroupID
+	}
 	ra, err := runtimeAuthFromEnv(cfg.Authz)
 	if err != nil {
 		return nil, err
@@ -191,6 +205,7 @@ func setupDB(ctx context.Context, cluster string) (*DB, error) {
 	if err := owner.RevokeAuditChange(ctx); err != nil {
 		slog.Warn("revoke audit_events rights", "error", err)
 	}
+	markBreakGlass(owner.EnsureBreakGlass(ctx))
 	if os.Getenv("READWRITE_PGHOST") == "" {
 		if err := ownerFallbackAllowed(os.Getenv("NAIS_CLUSTER_NAME")); err != nil {
 			return nil, err
@@ -274,13 +289,16 @@ type server struct {
 	devPublish bool
 	// operatorTeam is the platform team; see Config.OperatorTeam.
 	operatorTeam string
-	leaseLookup  bool
-	store        atomic.Pointer[storeBox]
+	// operatorGroup is Config.OperatorGroupID, set only with operatorTeam.
+	operatorGroup string
+	leaseLookup   bool
+	store         atomic.Pointer[storeBox]
 	// lastGood holds the last served snapshot per kind, so a database outage
 	// keeps serving it; after a restart there is none and the answer is 503.
 	lastGood map[string]*atomic.Pointer[model.Snapshot]
-	// verifier binds an agent's client id to its app; nil leaves profiles unverified.
-	verifier identityVerifier
+	// resolveClientID finds an agent app's Entra client id from its cluster,
+	// namespace and app (auth.ResolveAppClientID); tests swap it.
+	resolveClientID func(cluster, namespace, app string) (string, error)
 	// notifier posts MCPServer changes to Slack; nil sends nothing.
 	notifier *slackNotifier
 	// publishTimeout overrides the default 5s snapshot Publish timeout in tests.
@@ -288,5 +306,21 @@ type server struct {
 }
 
 func newServer() *server {
-	return &server{lastGood: map[string]*atomic.Pointer[model.Snapshot]{"routes": {}, "registry": {}}, prodCaller: prodCallerRoutes("")}
+	return &server{lastGood: map[string]*atomic.Pointer[model.Snapshot]{"routes": {}, "registry": {}}, prodCaller: prodCallerRoutes(""), resolveClientID: auth.ResolveAppClientID}
+}
+
+// breakGlassFailed is set when the break-glass role could not be set up; /ready says so.
+var breakGlassFailed atomic.Bool
+
+// markBreakGlass records the outcome of EnsureBreakGlass. A failure keeps the
+// app up (the button still works) but is never silent: an ERROR log line, the
+// gauge at 0 and a line in /ready.
+func markBreakGlass(err error) {
+	breakGlassFailed.Store(err != nil)
+	if err != nil {
+		metrics.BreakGlassReady.Set(0)
+		slog.Error("break-glass role not ready: the kill switch works from /fleet only", "error", err)
+		return
+	}
+	metrics.BreakGlassReady.Set(1)
 }

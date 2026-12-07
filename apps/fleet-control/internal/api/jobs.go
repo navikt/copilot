@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -141,8 +142,9 @@ type CreateJobRequest struct {
 // KillSwitchRequest is PUT /admin/v1/jobs/{namespace}/kill-switch. Scope
 // global needs the operator team as namespace.
 type KillSwitchRequest struct {
-	Scope  string `json:"scope"`
-	On     bool   `json:"on"`
+	Scope string `json:"scope"`
+	// On is required: a missing on must never turn an active stop off.
+	On     *bool  `json:"on"`
 	Reason string `json:"reason"`
 }
 
@@ -216,6 +218,9 @@ func (d *DB) SetKillSwitch(ctx context.Context, by caller, scope string, on bool
 	if scope != "global" && (!isTeam || team == "") {
 		return refuse(http.StatusBadRequest, ReasonBadRequest, "scope must be global or team:<name>")
 	}
+	// Audit rows name the actor kind and the client that carried the token.
+	by.Kind = by.actor().Kind
+	by.ClientID = cmp.Or(by.ClientID, by.Azp)
 	return pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(`+killSwitchLock+`)`); err != nil {
 			return err
@@ -924,7 +929,10 @@ func putKillSwitch(operatorTeam string) adminHandler {
 		if err := decodeBody(w, r, &req); err != nil {
 			return err
 		}
-		if req.Reason = strings.TrimSpace(req.Reason); req.On && (req.Reason == "" || len(req.Reason) > 500) {
+		if req.On == nil {
+			return refuse(http.StatusBadRequest, ReasonBadRequest, "on must be true or false")
+		}
+		if req.Reason = strings.TrimSpace(req.Reason); *req.On && (req.Reason == "" || len(req.Reason) > 500) {
 			return refuse(http.StatusBadRequest, ReasonReasonRequired, "reason must be 1 to 500 characters")
 		}
 		byOperator := operatorTeam != "" && team == operatorTeam
@@ -945,7 +953,7 @@ func putKillSwitch(operatorTeam string) adminHandler {
 		default:
 			return refuse(http.StatusBadRequest, ReasonBadRequest, "scope must be team, team:<name> or global")
 		}
-		if err := js.SetKillSwitch(r.Context(), caller{Ident: actor}, scope, req.On, req.Reason, byOperator); err != nil {
+		if err := js.SetKillSwitch(r.Context(), caller{Ident: actor}, scope, *req.On, req.Reason, byOperator); err != nil {
 			return err
 		}
 		w.WriteHeader(http.StatusNoContent)
