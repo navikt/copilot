@@ -265,3 +265,26 @@ func TestPatchDevNullRename(t *testing.T) {
 		t.Errorf("strictParse err = %v, want ErrPatch", err)
 	}
 }
+
+// checkEndState on its own: earlier layers would hide a reverted rule.
+func TestCheckEndState(t *testing.T) {
+	rec := func(old, new, status, name string) []byte {
+		return []byte(":" + old + " " + new + " 1111111111111111111111111111111111111111 2222222222222222222222222222222222222222 " + status + "\x00" + name + "\x00")
+	}
+	if err := checkEndState(rec("100644", "100644", "M", "src/a.go"), nil); err != nil {
+		t.Fatalf("plain change rejected: %v", err)
+	}
+	bad := map[string][]byte{
+		"github path": rec("100644", "100644", "M", ".github/workflows/ci.yml"),
+		"type change": rec("100644", "100644", "T", "x"),
+		"to symlink":  rec("100644", "120000", "M", "x"),
+		"gitlink":     rec("160000", "000000", "D", "sub"),
+		"under link":  rec("000000", "100644", "A", "docs/link/x"),
+		"empty":       nil,
+	}
+	for name, raw := range bad {
+		if err := checkEndState(raw, BaseTree{"docs/link": "120000"}); !errors.Is(err, ErrPatch) {
+			t.Errorf("%s: err = %v, want ErrPatch", name, err)
+		}
+	}
+}
