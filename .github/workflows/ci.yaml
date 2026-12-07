@@ -162,6 +162,7 @@ jobs:
               - '.github/workflows/ci.yaml'
             fleet-runtime:
               - 'apps/fleet-runtime/**'
+              - 'apps/fleet-control/internal/runtimecfg/**'
               - '.github/workflows/ci.yaml'
             mcp-dolly:
               - 'apps/mcp-dolly/**'
@@ -566,6 +567,8 @@ jobs:
       - run: mise run lint
       - run: mise run check
       - run: mise run test
+      # Reads fleet-control's copy outside this module, which the test cache does not track.
+      - run: go test -count=1 ./internal/runtimecfg
 
   mcp-kodeverk:
     name: mcp-kodeverk
