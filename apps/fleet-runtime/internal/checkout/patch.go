@@ -29,7 +29,7 @@ func reject(format string, a ...any) error {
 
 // Validate accepts only strict git-format text diffs: no binary changes,
 // symlinks or submodules, no oversized diff, and no path that is absolute,
-// quoted, unclean, climbs out of the repository or touches .git, .github,
+// quoted, unclean, renamed or copied, climbs out of the repository or touches .git, .github,
 // .gitmodules, .gitattributes or .gitleaks*. Writes through a symlink already
 // in the base tree are the applier's job (R6b).
 func (p Patch) Validate() error {
@@ -96,22 +96,21 @@ func (p Patch) Validate() error {
 			if line != "+++ b/"+b {
 				return reject("+++ does not match header")
 			}
-		case strings.HasPrefix(line, "rename from "), strings.HasPrefix(line, "copy from "):
-			if strings.SplitN(line, " ", 3)[2] != a {
-				return reject("rename source does not match header")
-			}
-		case strings.HasPrefix(line, "rename to "), strings.HasPrefix(line, "copy to "):
-			if strings.SplitN(line, " ", 3)[2] != b {
-				return reject("rename target does not match header")
-			}
 		case strings.HasPrefix(line, "old mode "), strings.HasPrefix(line, "new mode "),
 			strings.HasPrefix(line, "new file mode "), strings.HasPrefix(line, "deleted file mode "):
-			mode := line[strings.LastIndex(line, " ")+1:]
-			if mode != "100644" && mode != "100755" {
-				return reject("mode %s", mode)
+			// Exactly one mode field: git apply reads the first, so trailing junk is refused.
+			f, want := strings.Split(line, " "), 3 // "old mode X", "new mode X"
+			if strings.Contains(line, " file mode ") {
+				want = 4
 			}
-		case strings.HasPrefix(line, "index "), strings.HasPrefix(line, "similarity index "),
-			strings.HasPrefix(line, "dissimilarity index "):
+			if len(f) != want || !okMode(f[want-1]) {
+				return reject("mode line")
+			}
+		case strings.HasPrefix(line, "index "):
+			f := strings.Split(line, " ")
+			if len(f) > 3 || len(f) == 3 && !okMode(f[2]) {
+				return reject("index line")
+			}
 		case strings.HasPrefix(line, "@@ -"):
 			var o1, o2, n1, n2 int
 			if !parseHunk(line, &o1, &o2, &n1, &n2) || o2+n2 == 0 {
@@ -155,6 +154,10 @@ func rng(s string, start, count *int) bool {
 	}
 	return true
 }
+
+// A rename or copy inherits the source's type, which may be a symlink in the
+// base tree, so both are refused: the sandbox sends delete plus add instead.
+func okMode(m string) bool { return m == "100644" || m == "100755" }
 
 // splitGitHeader splits "a/X b/Y". Quoted (escaped) names are refused.
 func splitGitHeader(s string) (string, string, bool) {

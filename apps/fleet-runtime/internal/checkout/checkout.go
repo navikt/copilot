@@ -43,10 +43,13 @@ type Options struct {
 	gitleaks  string
 }
 
-// Result points at the bundle for the sandbox and the commit it holds.
+// Result points at the bundle for the sandbox and the commit it was made
+// from. RevokeErr is set when the token could not be revoked early; it still
+// expires on its own, so the caller logs it rather than failing the job.
 type Result struct {
-	Bundle string
-	Commit string
+	Bundle    string
+	Commit    string
+	RevokeErr error
 }
 
 // SecretFoundError stops the job. It carries a count only, never a finding.
@@ -60,6 +63,7 @@ func (e *SecretFoundError) Reason() string { return "secret_found" }
 var (
 	ErrTooLarge = errors.New("repository exceeds size cap")
 	ErrInput    = errors.New("invalid repo or ref")
+	ErrRevoke   = errors.New("token revoke failed")
 
 	repoRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$`)
 	refRe  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$`)
@@ -159,10 +163,13 @@ func Fetch(ctx context.Context, opts Options, ts TokenSource) (*Result, error) {
 		return nil, fmt.Errorf("token: %w", err)
 	}
 	// Once, right after the clone, with a fresh context: a timed-out clone must still revoke.
+	var revokeErr error
 	revokeNow := sync.OnceFunc(func() {
 		if revoke != nil {
 			rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-			_ = revoke(rctx)
+			if revoke(rctx) != nil {
+				revokeErr = ErrRevoke // the cause may quote the token
+			}
 			rcancel()
 		}
 	})
@@ -178,7 +185,7 @@ func Fetch(ctx context.Context, opts Options, ts TokenSource) (*Result, error) {
 		"--branch", opts.Ref, "--", opts.baseURL+opts.Repo+".git", repo)
 	revokeNow()
 	if err != nil {
-		return nil, fmt.Errorf("clone: %w", err)
+		return nil, errors.Join(fmt.Errorf("clone: %w", err), revokeErr)
 	}
 
 	git := func(a ...string) ([]byte, error) {
@@ -192,6 +199,9 @@ func Fetch(ctx context.Context, opts Options, ts TokenSource) (*Result, error) {
 	}
 	commit := strings.TrimSpace(string(out))
 
+	if err := checkExpanded(git, opts.MaxBytes); err != nil {
+		return nil, err
+	}
 	if err := scan(ctx, opts.gitleaks, safeEnv, repo, empty, work); err != nil {
 		return nil, err
 	}
@@ -209,7 +219,35 @@ func Fetch(ctx context.Context, opts Options, ts TokenSource) (*Result, error) {
 	if _, err := git("bundle", "create", bundle, "refs/heads/"+opts.Ref); err != nil {
 		return nil, fmt.Errorf("bundle: %w", err)
 	}
-	return &Result{Bundle: bundle, Commit: commit}, nil
+	return &Result{Bundle: bundle, Commit: commit, RevokeErr: revokeErr}, nil
+}
+
+// maxBlob is the largest file gitleaks gets. gitleaks skips bigger ones
+// silently, so they are refused here instead of passing unscanned.
+const maxBlob = 10 << 20
+
+// checkExpanded bounds what the scan inflates: a small pack can hold a
+// huge blob. Total uncompressed blobs may be at most 4 x maxBytes.
+func checkExpanded(git func(...string) ([]byte, error), maxBytes int64) error {
+	out, err := git("cat-file", "--batch-all-objects", "--batch-check=%(objecttype) %(objectsize)")
+	if err != nil {
+		return fmt.Errorf("cat-file: %w", err)
+	}
+	var total int64
+	for line := range strings.Lines(string(out)) {
+		typ, size, _ := strings.Cut(strings.TrimSpace(line), " ")
+		n, err := strconv.ParseInt(size, 10, 64)
+		if err != nil {
+			return fmt.Errorf("cat-file: %w", err)
+		}
+		if typ != "blob" {
+			continue
+		}
+		if total += n; n > maxBlob || total > 4*maxBytes {
+			return ErrTooLarge
+		}
+	}
+	return nil
 }
 
 // scan runs gitleaks over every commit in the clone with the platform's own
@@ -222,11 +260,14 @@ func scan(ctx context.Context, bin string, env []string, repo, empty, dir string
 	// -m and --text: secrets added in merges or in files git calls binary.
 	c := command(ctx, bin, "git", "--no-banner", "--redact", "--log-level", "error",
 		"--config", cfg, "--gitleaks-ignore-path", empty, "--ignore-gitleaks-allow",
-		"--log-opts", "--all --full-history -m --text", "--max-target-megabytes", "10",
+		"--log-opts", "--all --full-history -m --text",
 		"--exit-code", "0", "--report-format", "json", "--report-path", report, repo)
 	c.Env, c.Dir = append(env[:len(env):len(env)], "GITLEAKS_CONFIG="+cfg), empty
 	if err := c.Run(); err != nil {
 		return fmt.Errorf("gitleaks: %w", err) // fail closed: no scan, no bundle
+	}
+	if fi, err := os.Stat(report); err != nil || fi.Size() > 16<<20 {
+		return fmt.Errorf("gitleaks report missing or too large")
 	}
 	b, err := os.ReadFile(report)
 	if err != nil {

@@ -55,6 +55,10 @@ func TestPatchValidate(t *testing.T) {
 		"long hunk":   "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -0,0 +1,2 @@\n a\n+b\n",
 		"hidden hdr":  "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n-a\n+b\ndiff --git a/.github/w b/.github/w\n",
 		"index first": "index 1111111..2222222 100644\n" + okDiff,
+		"mode junk":   "diff --git a/l b/l\nnew file mode 120000 100644\n--- /dev/null\n+++ b/l\n@@ -0,0 +1 @@\n+x\n",
+		"index mode":  "diff --git a/l b/l\nindex 1111111..2222222 120000\n--- a/l\n+++ b/l\n@@ -1 +1 @@\n-a\n+b\n",
+		"copy":        "diff --git a/x b/y\nsimilarity index 100%\ncopy from x\ncopy to y\n",
+		"rename":      "diff --git a/x b/y\nsimilarity index 100%\nrename from x\nrename to y\n",
 		"unclean dot": strings.ReplaceAll(okDiff, "src/main.go", "src/./main.go"),
 	}
 	for name, d := range bad {

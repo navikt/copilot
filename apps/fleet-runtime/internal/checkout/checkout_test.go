@@ -4,21 +4,29 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"io/fs"
+	"net/http"
+	"net/http/cgi"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
 const sentinel = "tok-SENTINEL-4f2a"
 
-type fakeTokens struct{ revoked int }
+type fakeTokens struct {
+	revoked   int
+	revokeErr error
+}
 
 func (f *fakeTokens) Token(context.Context, string) (string, func(context.Context) error, error) {
-	return sentinel, func(context.Context) error { f.revoked++; return nil }, nil
+	return sentinel, func(context.Context) error { f.revoked++; return f.revokeErr }, nil
 }
 
 func needTools(t *testing.T) {
@@ -254,5 +262,77 @@ func TestFetchRejectsInput(t *testing.T) {
 		if !errors.Is(err, ErrInput) {
 			t.Errorf("%q %q: err = %v", c.repo, c.ref, err)
 		}
+	}
+}
+
+// The token goes over HTTP as a header to the clone only, and a trace
+// variable inherited from the parent must not dump it.
+func TestFetchHTTPHeaderAndNoTrace(t *testing.T) {
+	needTools(t)
+	base := makeRepo(t, nil)
+	execPath, err := exec.Command("git", "--exec-path").Output()
+	must(t, err)
+	want := "Basic " + base64.StdEncoding.EncodeToString([]byte("x-access-token:"+sentinel))
+	var auth atomic.Int32
+	backend := &cgi.Handler{
+		Path: filepath.Join(strings.TrimSpace(string(execPath)), "git-http-backend"),
+		Env:  []string{"GIT_PROJECT_ROOT=" + base, "GIT_HTTP_EXPORT_ALL=1"},
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != want {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		auth.Add(1)
+		backend.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	trace := filepath.Join(t.TempDir(), "trace")
+	t.Setenv("GIT_TRACE_CURL", trace)
+	t.Setenv("GIT_TRACE_REDACT", "0")
+	o := opts(t, base)
+	o.baseURL, o.protocols = srv.URL+"/", "http"
+	if _, err := Fetch(context.Background(), o, &fakeTokens{}); err != nil {
+		t.Fatal(err)
+	}
+	if auth.Load() == 0 {
+		t.Error("server never saw the token header")
+	}
+	if b, err := os.ReadFile(trace); err == nil {
+		t.Errorf("inherited GIT_TRACE_CURL wrote %d bytes", len(b))
+	}
+}
+
+func TestFetchRevokeFailureSurfaced(t *testing.T) {
+	needTools(t)
+	base := makeRepo(t, nil)
+	res, err := Fetch(context.Background(), opts(t, base), &fakeTokens{revokeErr: errors.New("bad " + sentinel)})
+	must(t, err)
+	if !errors.Is(res.RevokeErr, ErrRevoke) || strings.Contains(res.RevokeErr.Error(), sentinel) {
+		t.Fatalf("RevokeErr = %v", res.RevokeErr)
+	}
+}
+
+// gitleaks skips big files and the default config skips paths like *.png;
+// neither may let a secret through.
+func TestFetchSecretInAllowlistedPath(t *testing.T) {
+	needTools(t)
+	fake := "ghp_" + "R7wq2LmX9kTzB4vN8cYp" + "3sHd6JfA1gUe5iOo"
+	base := makeRepo(t, func(work string) {
+		must(t, os.WriteFile(filepath.Join(work, "logo.png"), []byte("token = \""+fake+"\"\n"), 0o644))
+	})
+	var sf *SecretFoundError
+	if _, err := Fetch(context.Background(), opts(t, base), &fakeTokens{}); !errors.As(err, &sf) {
+		t.Fatalf("err = %v, want secret_found", err)
+	}
+}
+
+func TestFetchRefusesBlobGitleaksWouldSkip(t *testing.T) {
+	needTools(t)
+	base := makeRepo(t, func(work string) {
+		must(t, os.WriteFile(filepath.Join(work, "zeros"), make([]byte, maxBlob+1), 0o644)) // compresses to almost nothing
+	})
+	if _, err := Fetch(context.Background(), opts(t, base), &fakeTokens{}); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("err = %v, want ErrTooLarge", err)
 	}
 }
