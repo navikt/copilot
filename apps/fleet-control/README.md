@@ -138,10 +138,16 @@ The kill switch stays the only pause, and it fails closed: claim, heartbeat and 
 
 Only the operator team (`FLEET_CONTROL_OPERATOR_TEAM`, `copilot`) can set the global switch. The endpoint takes a person's OBO token issued through my-copilot (see [Write API](#write-api)). `/admin/v1` has no ingress, so reach the service from the cluster. Take the cluster from the alert, and check it before you send anything: in prod the pause stops the real pilot and cancels its queued jobs.
 
+Dev alert:
+
 ```sh
-CONTEXT=dev-gcp     # dev alert
-CONTEXT=prod-gcp    # PROD alert: stops the production pilot
-kubectl --context "$CONTEXT" -n copilot port-forward svc/fleet-control 8080:80
+kubectl --context dev-gcp -n copilot port-forward svc/fleet-control 8080:80
+```
+
+**Prod alert** (stops the production pilot):
+
+```sh
+kubectl --context prod-gcp -n copilot port-forward svc/fleet-control 8080:80
 ```
 
 Pause: new claims get 204, the next heartbeat answers `kill`, and queued jobs are cancelled. Give the alert and criterion as the reason (1 to 500 characters).
@@ -268,7 +274,7 @@ Severity warning. No successful snapshot build of one kind for 10 minutes (`flee
 
 ### FleetNodstoppSignal
 
-Severity critical. A nødstopp criterion is met (`fleet_nodstopp_signal > 0`); the `criterion` and `team` labels say which. `security_incident`: a runtime acted on a team it does not serve, so treat it as an incident and pause first (see [Pause and resume](#pause-and-resume-runbook)), then read the runtime's rows in `audit_events`. `lease_not_expiring`: the sweep has stalled and does not end expired leases; check `fleet_control_db_errors_total` and the logs for the sweep, and pause if jobs keep running without a lease. `team="unknown"` means a team name outside `FLEET_RUNTIME_CLIENT_IDS`: treat it as `security_incident`.
+Severity critical. A nødstopp criterion is met (`fleet_nodstopp_signal > 0`); the `criterion` and `team` labels say which. `security_incident`: a runtime acted on a team it does not serve, so treat it as an incident and pause first (see [Pause and resume](#pause-and-resume-runbook)), then read the runtime's rows in `audit_events`. `lease_not_expiring`: the sweep has stalled and does not end expired leases; check `fleet_control_db_errors_total` and the logs for the sweep, and pause if jobs keep running without a lease. `team="unknown"` means a team name outside `FLEET_RUNTIME_CLIENT_IDS`: check the team mapping; the `criterion` label decides the response.
 
 ### FleetNodstoppReadErrors
 

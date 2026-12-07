@@ -108,6 +108,9 @@ func (d *detector) run(ctx context.Context) {
 }
 
 func (d *detector) loop(ctx context.Context, interval time.Duration) {
+	for _, c := range []string{"timeout", "permission", "other"} {
+		nodstoppReadErrors.WithLabelValues(c) // start at 0, so the first failure shows in increase()
+	}
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	for {
