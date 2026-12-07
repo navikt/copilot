@@ -6,7 +6,6 @@ package checkout
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	_ "embed"
 	"encoding/base64"
@@ -235,20 +234,24 @@ func Fetch(ctx context.Context, opts Options, ts TokenSource) (_ *Result, err er
 		return nil, fmt.Errorf("commit-tree: %w", err)
 	}
 	synthetic := strings.TrimSpace(string(out))
-	var blobs []treeEntry
-	baseTree, err := specialEntries(ctx, safeEnv, repo, empty, synthetic, &blobs)
+	baseTree, err := specialEntries(ctx, safeEnv, repo, empty, synthetic)
 	if err != nil {
 		return nil, err
+	}
+	// The scan ref puts the parentless commit in --all: git log diffs it
+	// against the empty tree, so the scan reads every blob the sandbox gets
+	// whole, as text, with no .gitattributes in a bare repo.
+	if _, err := git("update-ref", scanRef, synthetic); err != nil {
+		return nil, fmt.Errorf("update-ref: %w", err)
 	}
 	if opts.beforeScan != nil {
 		opts.beforeScan(repo)
 	}
-	// Both scans must pass: the history, and the tree the sandbox gets.
 	if err := scan(ctx, opts.gitleaks, realGit, safeEnv, repo, empty, work); err != nil {
 		return nil, err
 	}
-	if err := scanTree(ctx, opts.gitleaks, safeEnv, repo, empty, work, blobs); err != nil {
-		return nil, err
+	if _, err := git("update-ref", "-d", scanRef); err != nil {
+		return nil, fmt.Errorf("update-ref: %w", err)
 	}
 	if _, err := git("update-ref", "refs/heads/"+opts.Ref, synthetic); err != nil {
 		return nil, fmt.Errorf("update-ref: %w", err)
@@ -267,7 +270,7 @@ var maxTreeEntries, maxTreeBytes, maxTreeEntryBytes = 1_000_000, 256 << 20, 64 <
 
 // specialEntries streams the recursive tree of commit and keeps only the
 // symlinks and gitlinks.
-func specialEntries(ctx context.Context, env []string, repo, dir, commit string, blobs *[]treeEntry) (BaseTree, error) {
+func specialEntries(ctx context.Context, env []string, repo, dir, commit string) (BaseTree, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel() // kills ls-tree's process group if we stop early
 	c := command(ctx, "git", "--git-dir="+repo, "ls-tree", "-r", "-z", "--full-tree", commit)
@@ -298,12 +301,8 @@ func specialEntries(ctx context.Context, env []string, repo, dir, commit string,
 			return nil, ErrTooLarge
 		}
 		meta, name, ok := strings.Cut(strings.TrimSuffix(e, "\x00"), "\t")
-		mode, rest, _ := strings.Cut(meta, " ")
-		if ok && (mode == "120000" || mode == "160000") {
+		if mode, _, _ := strings.Cut(meta, " "); ok && (mode == "120000" || mode == "160000") {
 			t[name] = mode
-		}
-		if _, sha, _ := strings.Cut(rest, " "); ok && mode != "160000" {
-			*blobs = append(*blobs, treeEntry{sha, name})
 		}
 		if rerr != nil {
 			break
@@ -441,31 +440,11 @@ func scan(ctx context.Context, bin, realGit string, env []string, repo, empty, d
 	return readReport(report)
 }
 
-// scanTree runs gitleaks dir over the exact tree the sandbox gets, written
-// out as plain files with their raw blob bytes. This is the main check: no git log, no diffs, so a secret
-// split across commits is whole here.
-func scanTree(ctx context.Context, bin string, env []string, repo, empty, dir string, blobs []treeEntry) error {
-	cfg, report, tree := filepath.Join(dir, "gitleaks.toml"), filepath.Join(dir, "tree.json"), filepath.Join(dir, "tree")
-	if err := os.WriteFile(cfg, gitleaksConfig, 0o600); err != nil {
-		return err
-	}
-	if err := os.Mkdir(tree, 0o700); err != nil {
-		return err
-	}
-	defer func() { _ = os.RemoveAll(tree) }()
-	if err := exportBlobs(ctx, env, repo, dir, tree, blobs); err != nil {
-		return err
-	}
-	if err := runLeaks(ctx, append(env[:len(env):len(env)], "GITLEAKS_CONFIG="+cfg), dir, report,
-		bin, "dir", "--config", cfg, "--gitleaks-ignore-path", empty, tree); err != nil {
-		return err
-	}
-	return readReport(report)
-}
-
 // runLeaks runs gitleaks with the flags both scans share. gitleaks reports
 // some source errors only on stderr and still exits 0 with an empty report,
 // so any stderr output fails the scan. Its text is never logged.
+const scanRef = "refs/fleet/scan"
+
 func runLeaks(ctx context.Context, env []string, dir, report, bin string, args ...string) error {
 	var stderr countWriter
 	args = append(args[:1:1], append([]string{"--no-banner", "--no-color", "--redact", "--log-level", "error",
@@ -570,74 +549,6 @@ func runCapped(ctx context.Context, env []string, dir string, max int64, stdin i
 //
 // command runs in its own process group, and cancel kills the whole group:
 // git-remote-https and index-pack outlive a killed git otherwise.
-type treeEntry struct{ sha, name string }
-
-// exportBlobs writes each blob's raw bytes to dir/<path> with cat-file
-// --batch. No checkout: .gitattributes filters, eol and encoding never
-// touch the bytes, so gitleaks reads what the bundle holds. A symlink
-// becomes a file holding its target.
-func exportBlobs(ctx context.Context, env []string, repo, work, dir string, blobs []treeEntry) error {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	var in bytes.Buffer
-	for _, b := range blobs {
-		in.WriteString(b.sha + "\n")
-	}
-	c := command(ctx, "git", "--git-dir="+repo, "cat-file", "--batch")
-	c.Env, c.Dir, c.Stdin = env, work, &in
-	out, err := c.StdoutPipe()
-	if err != nil {
-		return err
-	}
-	if err := c.Start(); err != nil {
-		return fmt.Errorf("cat-file: %w", err)
-	}
-	fail := func(err error) error { cancel(); _ = c.Wait(); return err }
-	r := bufio.NewReader(out)
-	for _, b := range blobs {
-		head, err := r.ReadString('\n')
-		if err != nil {
-			return fail(fmt.Errorf("cat-file: %w", err))
-		}
-		f := strings.Fields(head)
-		if len(f) != 3 || f[0] != b.sha || f[1] != "blob" {
-			return fail(ErrInput)
-		}
-		n, err := strconv.ParseInt(f[2], 10, 64)
-		if err != nil || n < 0 || n > maxBlob {
-			return fail(ErrInput)
-		}
-		// Names come from an untrusted tree: no escapes, and O_EXCL so a
-		// case-folding collision fails instead of hiding a file.
-		if b.name == "" || strings.HasPrefix(b.name, "/") || slices.Contains(strings.Split(b.name, "/"), "..") ||
-			slices.Contains(strings.Split(b.name, "/"), "") {
-			return fail(ErrInput)
-		}
-		p := filepath.Join(dir, filepath.FromSlash(b.name))
-		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-			return fail(fmt.Errorf("%w: export path", ErrInput))
-		}
-		w, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-		if err != nil {
-			return fail(fmt.Errorf("%w: export path", ErrInput))
-		}
-		_, err = io.CopyN(w, r, n)
-		if cerr := w.Close(); err == nil {
-			err = cerr
-		}
-		if err != nil {
-			return fail(fmt.Errorf("export: %w", err))
-		}
-		if _, err := r.Discard(1); err != nil { // trailing LF
-			return fail(fmt.Errorf("cat-file: %w", err))
-		}
-	}
-	if err := c.Wait(); err != nil {
-		return fmt.Errorf("cat-file: %w", err)
-	}
-	return nil
-}
-
 func command(ctx context.Context, name string, args ...string) *exec.Cmd {
 	c := exec.CommandContext(ctx, name, args...)
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

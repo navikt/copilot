@@ -437,7 +437,7 @@ func TestFetchTokenOnlyInCloneHeaderEnv(t *testing.T) {
 			}
 		}
 	}
-	if seen["git"] < 3 || seen["helper"] < 1 || seen["leaks"] != 2 {
+	if seen["git"] < 3 || seen["helper"] < 1 || seen["leaks"] != 1 {
 		t.Errorf("calls seen %v, want git, helper and gitleaks", seen)
 	}
 	must(t, filepath.WalkDir(o.Dir, func(p string, d fs.DirEntry, err error) error {
@@ -617,21 +617,17 @@ func TestFetchSecretSplitAcrossCommits(t *testing.T) {
 	}
 }
 
-// The tree scan reads raw blob bytes: a working-tree-encoding attribute
-// must not re-encode the file gitleaks sees while the bundle keeps UTF-8.
-func TestFetchTreeScanIgnoresAttributes(t *testing.T) {
+// gitleaks dir skips files with binary magic; the scan of the parentless
+// commit through git log --text does not.
+func TestFetchSecretSplitBehindBinaryMagic(t *testing.T) {
 	needTools(t)
-	key := "-----BEGIN " + "RSA PRIVATE KEY-----\n" + strings.Repeat("MIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gunVTLw7onLRnrq0\n", 4)
+	key := "%PDF-1.0\n-----BEGIN " + "RSA PRIVATE KEY-----\n" + strings.Repeat("MIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gunVTLw7onLRnrq0\n", 4)
 	end := "-----END " + "RSA PRIVATE KEY-----\n"
 	base := makeRepo(t, func(work string) {
 		must(t, os.WriteFile(filepath.Join(work, "id"), []byte(key), 0o644))
 		run(t, work, "add", "-A")
 		run(t, work, "commit", "-q", "-m", "half")
 		must(t, os.WriteFile(filepath.Join(work, "id"), []byte(key+end), 0o644))
-		run(t, work, "add", "-A")
-		run(t, work, "commit", "-q", "-m", "rest")
-		run(t, work, "update-index", "--assume-unchanged", "id") // keep add -A from re-encoding the blob
-		must(t, os.WriteFile(filepath.Join(work, ".gitattributes"), []byte("id working-tree-encoding=UTF-16LE\n"), 0o644))
 	})
 	var sf *SecretFoundError
 	if _, err := Fetch(context.Background(), opts(t, base), &fakeTokens{}); !errors.As(err, &sf) {
