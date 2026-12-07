@@ -54,6 +54,12 @@ func TestRouteTableMatrix(t *testing.T) {
 	if len(want) != len(routeTable) {
 		t.Errorf("routeTable has %d routes, want %d", len(routeTable), len(want))
 	}
+	// Compared row by row, not only through the handler: a wrapper's own 403 can hide a widened row.
+	for pattern, row := range routeTable {
+		if !slices.Equal(row, want[pattern]) {
+			t.Errorf("routeTable[%q] = %v, want %v", pattern, row, want[pattern])
+		}
+	}
 	for pattern, allowed := range want {
 		method, path := tablePath(pattern)
 		personRoute := allowed[0] == callerOperator
@@ -100,12 +106,16 @@ func TestRouteTableRefusesUnlistedPattern(t *testing.T) {
 	gate{mux: http.NewServeMux(), a: testAuthz(t)}.handle("GET /internal/v1/unlisted", func(http.ResponseWriter, *http.Request) {})
 }
 
-// Fails when a snapshot, lease, runtime or admin route is mounted on a mux directly instead of through gate.handle.
+// Fails when a route is mounted on a mux directly instead of through gate.handle. Every registration
+// must be classified: one of the three open literals, or one of the two /apis loops in apis.go, whose
+// patterns are all built from apisPrefix. Anything else, literal or not, with or without a method, fails.
 func TestRouteTableCoversHandlers(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
 	}
+	open := map[string]bool{`"GET /health"`: true, `"GET /ready"`: true, `"GET /metrics"`: true}
+	apisLoops := map[string]bool{"rt.pattern": true, "pattern": true}
 	direct := regexp.MustCompile(`\.Handle(?:Func)?\(\s*([^,]+),`)
 	for _, f := range files {
 		if strings.HasSuffix(f, "_test.go") || f == "authtable.go" {
@@ -116,13 +126,13 @@ func TestRouteTableCoversHandlers(t *testing.T) {
 			t.Fatal(rerr)
 		}
 		for _, m := range direct.FindAllStringSubmatch(string(src), -1) {
-			pattern := strings.Trim(m[1], `"`)
-			// Only literal patterns outside the table's prefixes may be mounted directly.
-			if !strings.HasPrefix(m[1], `"`) && f != "apis.go" || regexp.MustCompile(`^\w+ /(internal|runtime|admin)/`).MatchString(pattern) {
-				t.Errorf("%s: %s is mounted outside routeTable", f, m[1])
+			arg := strings.TrimSpace(m[1])
+			if !open[arg] && !(f == "apis.go" && apisLoops[arg]) {
+				t.Errorf("%s: %s is mounted outside routeTable", f, arg)
 			}
 		}
 	}
+	checkAPIsPatterns(t)
 	src, err := os.ReadFile("handlers.go")
 	if err != nil {
 		t.Fatal(err)
@@ -130,6 +140,31 @@ func TestRouteTableCoversHandlers(t *testing.T) {
 	for _, m := range regexp.MustCompile(`g\.handle\("([^"]+)"`).FindAllStringSubmatch(string(src), -1) {
 		if _, ok := routeTable[m[1]]; !ok {
 			t.Errorf("%s is not in routeTable", m[1])
+		}
+	}
+}
+
+// checkAPIsPatterns requires every route pattern in apis.go to be built from apisPrefix (directly or via ns),
+// so the loops there can never mount a /internal, /runtime or /admin path.
+func checkAPIsPatterns(t *testing.T) {
+	t.Helper()
+	src, err := os.ReadFile("apis.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(src), `ns := apisPrefix + "/namespaces/{namespace}/"`) {
+		t.Error("apis.go: ns is no longer built from apisPrefix")
+	}
+	// A literal that starts with a method or a slash and is not itself appended (+ "...") starts a pattern;
+	// it must be a method followed by + apisPrefix or + ns.
+	lit := regexp.MustCompile(`(\+\s*)?"((?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) [^"]*|/[^"]*)"(\s*\+\s*(\w+))?`)
+	for _, m := range lit.FindAllStringSubmatch(string(src), -1) {
+		// Not patterns: the apisPrefix definition, the ns suffix and the "/" separator in label checks.
+		if m[1] != "" || m[2] == "/" || m[2] == "/apis/" || strings.HasPrefix(m[2], "/namespaces/") {
+			continue
+		}
+		if !strings.HasSuffix(m[2], " ") || (m[4] != "apisPrefix" && m[4] != "ns") {
+			t.Errorf("apis.go: pattern %s is not built from apisPrefix", m[0])
 		}
 	}
 }
