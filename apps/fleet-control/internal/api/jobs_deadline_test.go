@@ -90,3 +90,45 @@ func TestRealPostgresHeartbeatAndFinishAfterDeadlineRefused(t *testing.T) {
 		t.Errorf("complete after deadline: %d", rec.Code)
 	}
 }
+
+func TestRealPostgresLeaseReadsAfterDeadlineRefused(t *testing.T) {
+	e, l, token := claimedLeaseForLookup(t)
+	e.exec(`UPDATE runtime_jobs SET deadline_at = now() - interval '1 second' WHERE id = $1`, l.JobID)
+	if r := lookupLease(t, e.h, l.JobID, appClientID, gatewayID); r.Code != http.StatusNotFound {
+		t.Errorf("gateway lease lookup after deadline: %d", r.Code)
+	}
+	if c, _ := e.claim(token); c != http.StatusGone {
+		t.Errorf("same-token claim after deadline: %d", c)
+	}
+}
+
+func TestRealPostgresHeartbeatSetsMissingDeadline(t *testing.T) {
+	e := newJobEnv(t)
+	job := e.createJob(`{"kind":"review"}`)
+	_, l := e.claim(tok(1))
+	// As if an older replica claimed it during rollout.
+	e.exec(`UPDATE runtime_jobs SET deadline_at = NULL WHERE id = $1`, job)
+	if c, _ := e.heartbeat(l.LeaseID); c != 200 {
+		t.Fatalf("heartbeat: %d", c)
+	}
+	if d := e.deadline(job); time.Until(d) < 59*time.Minute {
+		t.Errorf("deadline after heartbeat: %v", d)
+	}
+}
+
+func TestRealPostgresKillWinsOverDeadline(t *testing.T) {
+	e := newJobEnv(t)
+	job := e.createJob(`{"kind":"review"}`)
+	e.claim(tok(1))
+	e.exec(`UPDATE runtime_jobs SET command = 'kill', deadline_at = now() - interval '1 second' WHERE id = $1`, job)
+	e.exec(`UPDATE runtime_leases SET expires_at = now() - interval '1 second' WHERE job_id = $1`, job)
+	e.claim(tok(2))
+	var st string
+	var code *string
+	if err := e.db.pool.QueryRow(context.Background(), `SELECT state, result->>'code' FROM runtime_jobs WHERE id = $1`, job).Scan(&st, &code); err != nil {
+		t.Fatal(err)
+	}
+	if st != "killed" || code != nil {
+		t.Errorf("kill past deadline: %s %v", st, code)
+	}
+}
