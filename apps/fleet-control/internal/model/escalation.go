@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 )
 
 // Owner decision 2026-11-26 (#2634): only a change that adds access or
@@ -28,6 +29,9 @@ type Change struct {
 	Reasons []string
 	// Changed lists the top-level spec fields that differ.
 	Changed []string
+	// Identity: first version, or the registry name or remotes changed. On a
+	// server without upstream it needs platform approval and a ROS, also in dev.
+	Identity bool
 }
 
 // Classify compares two MCPServer specs as JSON objects. prev nil means no
@@ -39,10 +43,12 @@ func Classify(prev, next json.RawMessage) (c Change) {
 	var p, n map[string]json.RawMessage
 	if len(prev) == 0 {
 		esc("first version")
+		c.Identity = true
 		return c
 	}
 	if json.Unmarshal(prev, &p) != nil || json.Unmarshal(next, &n) != nil {
 		esc("spec cannot be compared")
+		c.Identity = true
 		return c
 	}
 	keys := map[string]bool{}
@@ -66,15 +72,24 @@ func Classify(prev, next json.RawMessage) (c Change) {
 			// Prod requires a ROS for write tools: removing or changing it escalates, adding one does not.
 			if len(p[k]) > 0 {
 				esc("rosRef changed")
+				c.Identity = true // without upstream, removing the ROS is refused
 			}
 		case "dataCategory":
-			// Any change escalates: a lower category may later widen who sees the server.
-			var a, b string
-			_ = json.Unmarshal(p[k], &a)
+			// A server without upstream serves no data through Fleet. A legacy spec has no class,
+			// which counts as the highest, so only Fortrolig narrows nothing.
+			var b string
 			_ = json.Unmarshal(n[k], &b)
+			if _, had := p[k]; (!had && b == "Fortrolig") || (absent(p["upstream"]) && absent(n["upstream"])) {
+				continue
+			}
+			// Any other change escalates: a lower category may later widen who sees the server.
+			var a string
+			_ = json.Unmarshal(p[k], &a)
 			esc("data category changed from %q to %q", a, b)
 		case "upstream":
 			esc("upstream changed")
+			// Dropping the route makes a registry-only server: treated as a new registration.
+			c.Identity = c.Identity || absent(n[k])
 		case "allowedTools", "toolRisk", "defaultRisk":
 			if !toolsChecked {
 				toolsChecked = true
@@ -99,6 +114,7 @@ func Classify(prev, next json.RawMessage) (c Change) {
 			for _, r := range registryEscalations(p[k], n[k]) {
 				esc("%s", r)
 			}
+			c.Identity = c.Identity || registryIdentityChanged(p[k], n[k])
 		default:
 			if !safeSpecFields[k] {
 				esc("field %s changed", k)
@@ -132,6 +148,40 @@ func toolRisks(spec map[string]json.RawMessage) (map[string]string, error) {
 		}
 	}
 	return out, nil
+}
+
+// absent: a field left out or set to JSON null.
+func absent(raw json.RawMessage) bool { return len(raw) == 0 || string(raw) == "null" }
+
+// registryIdentityChanged: name or remotes differ, in any letter case, since
+// mcp-registry decodes keys case-insensitively. Unparsable counts as changed.
+func registryIdentityChanged(prev, next json.RawMessage) bool {
+	pick := func(raw json.RawMessage) (map[string]json.RawMessage, bool) {
+		var m map[string]json.RawMessage
+		if len(raw) > 0 && json.Unmarshal(raw, &m) != nil {
+			return nil, false
+		}
+		out := map[string]json.RawMessage{}
+		for k, v := range m {
+			// EqualFold, as encoding/json matches keys: plain ToLower misses ſ and K.
+			l := ""
+			for _, want := range []string{"name", "remotes"} {
+				if strings.EqualFold(k, want) {
+					l = want
+				}
+			}
+			if l != "" {
+				if _, dup := out[l]; dup {
+					return nil, false
+				}
+				out[l] = v
+			}
+		}
+		return out, true
+	}
+	p, ok1 := pick(prev)
+	n, ok2 := pick(next)
+	return !ok1 || !ok2 || !sameJSON(p["name"], n["name"]) || !sameJSON(p["remotes"], n["remotes"])
 }
 
 func registryEscalations(prev, next json.RawMessage) []string {

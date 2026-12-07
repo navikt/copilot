@@ -54,7 +54,7 @@ function fieldMessage(field: string, detail: string, team: string): [string, str
     case "spec.rosRef":
       return [
         "rosRef",
-        "Verktøy som utfører krever en ROS i prod. Lim inn lenken, eller sett verktøyene til «Leser» eller «Foreslår».",
+        "Endringen krever en ROS. Lim inn lenken til ROS-en. Gjelder det verktøy som utfører, kan du i stedet sette dem til «Leser» eller «Foreslår».",
       ];
     case "spec.readme":
       return ["readme", "Beskrivelsen kan være høyst 64 KiB."];

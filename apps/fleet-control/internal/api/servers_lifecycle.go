@@ -136,10 +136,16 @@ func (d *DB) submitServer(ctx context.Context, c caller, m ObjectMeta, spec MCPS
 		if err != nil {
 			return err
 		}
+		// Owner decision 2026-12-06: a server without upstream that is new or
+		// changes registry name or remotes needs a ROS and the platform team, also in dev.
+		identity := change.Identity && spec.Upstream == nil
+		if identity && spec.RosRef == "" {
+			return errRosRequiredRegistry()
+		}
 		// Owner decision 2026-12-03: in dev-* an escalation publishes at once
 		// too, audited with its reasons. A revoked server still waits.
 		var devReasons []string
-		if change.Escalates && dev && row.Status != "revoked" {
+		if change.Escalates && dev && row.Status != "revoked" && !identity {
 			devReasons = change.Reasons
 		}
 		if !change.Escalates || devReasons != nil {
@@ -165,6 +171,10 @@ func (d *DB) submitServer(ctx context.Context, c caller, m ObjectMeta, spec MCPS
 	return auto, nil
 }
 
+func errRosRequiredRegistry() error {
+	return invalid("spec.rosRef", "a new MCP server without upstream, or a change to its registry name, remotes or ROS, needs a risk assessment (ROS): set spec.rosRef to its link").because(ReasonRosRequired)
+}
+
 // classifySubmit compares a new generation with the published one. No
 // published generation, a revoked server or a published generation the
 // platform team never approved (approved_via NULL) always escalates.
@@ -178,10 +188,12 @@ func classifySubmit(ctx context.Context, tx pgx.Tx, row serverRow, ns, name stri
 		WHERE v.namespace = $1 AND v.name = $2 AND v.version = $3`, ns, name, *row.Published).Scan(&prev, &via); err != nil {
 		return model.Change{}, err
 	}
+	c := model.Classify(json.RawMessage(prev), next)
 	if via == nil {
-		return model.Change{Escalates: true, Reasons: []string{"the published version was not approved by the platform team"}}, nil
+		// Keep Identity: the ROS rule for servers without upstream applies here too.
+		return model.Change{Escalates: true, Reasons: []string{"the published version was not approved by the platform team"}, Changed: c.Changed, Identity: c.Identity}, nil
 	}
-	return model.Classify(json.RawMessage(prev), next), nil
+	return c, nil
 }
 
 // autoPublish publishes an owner-team change that adds no access, in the
@@ -267,6 +279,21 @@ func (d *DB) approveServer(ctx context.Context, c caller, platform, ns, name str
 		if err = validateConfidentialToolRisk(v.Spec, model.ResolveToolRisk(v.Spec.AllowedTools, v.Spec.ToolRisk, v.Spec.DefaultRisk)); err != nil {
 			return err
 		}
+		// A generation an older pod accepted with case-variant keys is refused here.
+		if err = registryKeyCase(v.Spec.Registry); err != nil {
+			return err
+		}
+		// A generation an older pod accepted without ROS is refused here.
+		if v.Spec.Upstream == nil && v.Spec.RosRef == "" {
+			raw, _ := json.Marshal(v.Spec)
+			change, cerr := classifySubmit(ctx, tx, row, ns, name, raw)
+			if cerr != nil {
+				return cerr
+			}
+			if change.Identity {
+				return errRosRequiredRegistry()
+			}
+		}
 		// Routes are locked after the expiry and approver checks, so neither waits on the route lock.
 		before, err := lockRoutes(ctx, tx)
 		if err != nil {
@@ -321,7 +348,8 @@ func approvableAfterRevoke(ctx context.Context, tx pgx.Tx, status, ns, name stri
 
 // revokeServer stops the published generation. It is final for that
 // generation: rollback never undoes it.
-func (d *DB) revokeServer(ctx context.Context, c caller, by, ns, name, reason string, block bool) error {
+// generation, when set, must be the published one.
+func (d *DB) revokeServer(ctx context.Context, c caller, by, ns, name, reason string, block bool, generation *int) error {
 	return pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
 		row, err := lockServerRow(ctx, tx, ns, name)
 		if err != nil {
@@ -329,6 +357,9 @@ func (d *DB) revokeServer(ctx context.Context, c caller, by, ns, name, reason st
 		}
 		if row.Status != "published" {
 			return conflict("", ReasonNotPublished, "server is %s, not published", row.Status)
+		}
+		if generation != nil && *generation != *row.Published {
+			return conflict("generation", ReasonFromGenerationMismatch, "the published generation is %d", *row.Published)
 		}
 		if _, err := tx.Exec(ctx, `UPDATE servers SET status = 'revoked', pending_version = NULL, updated_at = now() WHERE namespace = $1 AND name = $2`, ns, name); err != nil {
 			return err

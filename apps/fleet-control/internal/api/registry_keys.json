@@ -1,0 +1,94 @@
+{
+  "$schema": null,
+  "_meta": {
+    "io.github.navikt/broker": {
+      "argChecks": "*",
+      "command": null,
+      "credential": null,
+      "egressHosts": null,
+      "login": {
+        "run": null,
+        "status": null
+      },
+      "tools": {
+        "classes": "*"
+      },
+      "v": null
+    }
+  },
+  "audience": {
+    "teams": null
+  },
+  "description": null,
+  "examples": {
+    "prompt": null,
+    "scenario": null
+  },
+  "name": null,
+  "owner": null,
+  "packages": {
+    "environmentVariables": {
+      "description": null,
+      "isRequired": null,
+      "isSecret": null,
+      "name": null
+    },
+    "identifier": null,
+    "packageArguments": {
+      "description": null,
+      "name": null,
+      "type": null,
+      "value": null,
+      "valueHint": null
+    },
+    "registryType": null,
+    "runtimeArguments": {
+      "description": null,
+      "name": null,
+      "type": null,
+      "value": null,
+      "valueHint": null
+    },
+    "runtimeHint": null,
+    "transport": {
+      "headers": {
+        "description": null,
+        "name": null,
+        "value": null
+      },
+      "type": null,
+      "url": null
+    },
+    "version": null
+  },
+  "protocolVersions": null,
+  "publishedAt": null,
+  "remotes": {
+    "headers": {
+      "description": null,
+      "name": null,
+      "value": null
+    },
+    "type": null,
+    "url": null
+  },
+  "repository": {
+    "id": null,
+    "source": null,
+    "subfolder": null,
+    "url": null
+  },
+  "sandboxHosts": null,
+  "setupInstructions": {
+    "commands": null,
+    "description": null,
+    "title": null
+  },
+  "status": null,
+  "tags": null,
+  "title": null,
+  "toolRisk": "*",
+  "tools": null,
+  "version": null,
+  "websiteUrl": null
+}

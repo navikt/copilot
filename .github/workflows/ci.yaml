@@ -190,6 +190,7 @@ jobs:
               - '.github/workflows/ci.yaml'
             mcp-registry:
               - 'apps/mcp-registry/**'
+              - 'apps/fleet-control/internal/api/registry_keys.json'
               - '.github/workflows/mcp-registry.yaml'
               - '.github/workflows/mise-build-deploy-nais.yaml'
               - '.github/workflows/ci.yaml'
