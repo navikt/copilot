@@ -6,8 +6,8 @@ import { FleetFrame, fleetRobots } from "../frame";
 import { FleetProblemAlert, KortFortalt } from "../fleet-ui";
 import { KillSwitches } from "./kill-switch";
 
-const TITLE = "Nødstopp";
-const DESCRIPTION = "Stopp Fleet-jobber for alle team eller ett team. Bare for operatørgruppen.";
+const TITLE = "Pause";
+const DESCRIPTION = "Pause Fleet-jobber for alle team eller ett team. Bare for operatørgruppen.";
 
 const BREAK_GLASS =
   "Virker ikke denne siden, bruk break-glass i databasen. Fremgangsmåten står i README for fleet-control.";
@@ -36,8 +36,8 @@ export default async function KillSwitchPage() {
       <KortFortalt>
         <BodyLong>
           {items.length === 0
-            ? "Ingen stopp er på. Jobbene går som vanlig."
-            : `${items.length === 1 ? "Én stopp er på" : `${items.length} stopp er på`}. Nye jobber som rammes, får nei, og jobber som kjører, stoppes innen ett minutt.`}
+            ? "Ingen pause er på. Jobbene går som vanlig."
+            : `${items.length === 1 ? "Én pause er på" : `${items.length} pauser er på`}. Nye jobber som rammes, får nei, og jobber som kjører, stoppes innen ett minutt.`}
         </BodyLong>
         <BodyLong>{BREAK_GLASS}</BodyLong>
       </KortFortalt>

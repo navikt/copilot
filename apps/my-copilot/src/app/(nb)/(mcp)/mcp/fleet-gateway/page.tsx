@@ -119,7 +119,7 @@ export default function FleetGatewayPage() {
             /fleet.
           </li>
           <li>
-            Eierteamet eller team copilot kan avpublisere en rute i /fleet. Ved nødstopp kan team copilot stenge én rute
+            Eierteamet eller team copilot kan avpublisere en rute i /fleet. Ved pause kan team copilot stenge én rute
             straks med <code className={code}>GATEWAY_DISABLED_ROUTES</code>.
           </li>
         </Bullets>

@@ -78,4 +78,8 @@ describe("fleet redirects", () => {
     });
     expect(resolve("ki-utvikling.nav.no", "/fleet/mcp-servere/team-a/svc")).toBeNull();
   });
+
+  it("/fleet/nodstopp answers 308 to /fleet/pause", () => {
+    expect(resolve("ki-utvikling.nav.no", "/fleet/nodstopp")).toEqual({ status: 308, location: "/fleet/pause" });
+  });
 });

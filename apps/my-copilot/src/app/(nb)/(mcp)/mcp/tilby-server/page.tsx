@@ -615,9 +615,8 @@ export default function FleetGatewayForTeamPage() {
                 eierteamet og team copilot kan avpublisere med «Avpubliser».
               </li>
               <li>
-                Nødstopp: team copilot kan stenge én rute straks med{" "}
-                <code className={code}>GATEWAY_DISABLED_ROUTES</code> i fleet-gateway, også når fleet-control er nede.
-                Ruten svarer da <code className={code}>503</code>.
+                Pause: team copilot kan stenge én rute straks med <code className={code}>GATEWAY_DISABLED_ROUTES</code>{" "}
+                i fleet-gateway, også når fleet-control er nede. Ruten svarer da <code className={code}>503</code>.
               </li>
               <li>Avslutte: avpubliser ruten i /fleet, og fjern deretter inbound-regelen hos dere.</li>
               <li>

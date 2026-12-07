@@ -107,10 +107,10 @@ export default async function AdminPage() {
       )}
       <VStack gap="space-8">
         <Heading level="2" size="medium">
-          Nødstopp
+          Pause
         </Heading>
         <BodyLong>
-          <LinkText href="/fleet/nodstopp">Stopp Fleet-jobber for alle team eller ett team</LinkText>
+          <LinkText href="/fleet/pause">Pause Fleet-jobber for alle team eller ett team</LinkText>
         </BodyLong>
       </VStack>
       <VStack gap="space-8">

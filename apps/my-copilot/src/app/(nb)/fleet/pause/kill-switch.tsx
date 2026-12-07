@@ -40,7 +40,7 @@ function Release({ s }: { s: KillSwitch }) {
     <Alert variant="warning">
       <VStack gap="space-12" align="start">
         <Heading level="2" size="small">
-          Stoppet for {label(s.scope)}
+          Pauset for {label(s.scope)}
         </Heading>
         <BodyShort>{s.reason}</BodyShort>
         <BodyShort size="small">
@@ -48,10 +48,10 @@ function Release({ s }: { s: KillSwitch }) {
         </BodyShort>
         <ConfirmForm
           onSubmit={release.onSubmit}
-          heading={`Slå av stoppen for ${label(s.scope)}?`}
-          question="Dette opphever bare denne stoppen. Andre stopp gjelder fortsatt. Jobber som ble stoppet, starter ikke av seg selv."
-          confirm="Slå av stoppen…"
-          confirmModal="Slå av stoppen"
+          heading={`Fortsette jobbene for ${label(s.scope)}?`}
+          question="Dette fortsetter bare denne pausen. Andre pauser gjelder fortsatt. Jobber som ble stoppet, starter ikke av seg selv."
+          confirm="Fortsett…"
+          confirmModal="Fortsett"
           variant="secondary"
           busy={release.busy}
           fields={reasonField}
@@ -70,19 +70,19 @@ function Engage({ team }: { team: boolean }) {
   return (
     <VStack gap="space-8">
       <Heading level="2" size="medium">
-        {team ? "Stopp ett team" : "Stopp alle jobber"}
+        {team ? "Pause ett team" : "Pause alle jobber"}
       </Heading>
       <BodyLong>
         {team
-          ? "Stopper jobbene til ett team. De andre teamene merker ingenting."
-          : "Stopper jobbene til alle team. Bruk dette når du er i tvil, og undersøk etterpå."}
+          ? "Pauser jobbene til ett team. De andre teamene merker ingenting."
+          : "Pauser jobbene til alle team. Bruk dette når du er i tvil, og undersøk etterpå."}
       </BodyLong>
       <ConfirmForm
         onSubmit={engage.onSubmit}
-        heading={team ? "Stoppe jobbene til teamet?" : "Stoppe alle jobber?"}
-        question="Nye jobber får nei, køen tømmes, og jobber som kjører, stoppes innen ett minutt. Bare operatørgruppen kan slå stoppen av."
-        confirm={team ? "Stopp teamet…" : "Stopp alle jobber…"}
-        confirmModal="Stopp"
+        heading={team ? "Pause for jobbene til teamet?" : "Pause alle jobber?"}
+        question="Nye jobber får nei, køen tømmes, og jobber som kjører, stoppes innen ett minutt. Bare operatørgruppen kan fortsette jobbene etter en pause."
+        confirm={team ? "Pause teamet…" : "Pause alle jobber…"}
+        confirmModal="Pause"
         busy={engage.busy}
         validate={team ? validateTeam : validateReason}
         fields={(formId, errors) => (

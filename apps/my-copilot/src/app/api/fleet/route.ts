@@ -183,10 +183,10 @@ async function killSwitch(b: Body, verb: "engage" | "release") {
     await fleetApi.setKillSwitch(team || null, verb, reason);
   } catch (err) {
     if (err instanceof FleetControlError && err.status === 403)
-      return fail("Bare operatørgruppen kan bruke nødstoppen.", 403);
-    return failure(err, team, "", NaN, "nødstoppen");
+      return fail("Bare operatørgruppen kan bruke pausen.", 403);
+    return failure(err, team, "", NaN, "pausen");
   }
-  return NextResponse.json({ href: "/fleet/nodstopp" });
+  return NextResponse.json({ href: "/fleet/pause" });
 }
 
 /** RuntimeBinding (#3603): propose, approve the generation the page showed, or revoke. fleet-control checks the operator group and four eyes again. */
