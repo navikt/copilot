@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"maps"
 	"net/http"
@@ -145,5 +146,24 @@ func TestToolRiskOfFailsClosed(t *testing.T) {
 	}
 	if riskRank["read"] >= riskRank["propose"] || riskRank["propose"] >= riskRank["write"] {
 		t.Error("ranking must be read < propose < write")
+	}
+}
+
+func TestRegistryKeyCaseVariantRejected(t *testing.T) {
+	for _, reg := range []string{`{"name":"no.nav.team-a/svc","description":"d","version":"1.0.0","Remotes":[]}`, `{"NAME":"no.nav.team-a/svc","description":"d","version":"1.0.0"}`} {
+		_, _, err := validateServerSpec("dev-gcp", "", "team-a", "svc", MCPServerSpec{Registry: json.RawMessage(reg)})
+		var se *statusError
+		if !errors.As(err, &se) || se.code != 422 {
+			t.Fatalf("%s: want 422, got %v", reg, err)
+		}
+		if !strings.Contains(se.msg, "lower case") {
+			t.Fatalf("%s: wrong rejection: %v", reg, se.msg)
+		}
+	}
+	if _, _, err := validateServerSpec("dev-gcp", "", "team-a", "svc", MCPServerSpec{Registry: json.RawMessage(`{"name":"no.nav.team-a/svc","description":"d","version":"1.0.0","remotes":[]}`)}); err != nil {
+		var se *statusError
+		if errors.As(err, &se) && strings.Contains(se.msg, "lower case") {
+			t.Fatalf("canonical keys rejected: %v", err)
+		}
 	}
 }

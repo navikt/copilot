@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 
@@ -72,6 +73,17 @@ func validateServerSpec(cluster, platform, ns, name string, spec MCPServerSpec) 
 	// Outside dev-* (an unset cluster included) write tools need a ROS.
 	if !auth.DevCluster(cluster) && spec.RosRef == "" && slices.ContainsFunc(spec.AllowedTools, func(t string) bool { return toolRiskOf(resolved, t) == "write" }) {
 		return spec, model.Server{}, invalid("spec.rosRef", "the MCP server has write tools, and prod requires a risk assessment (ROS): set spec.rosRef to its link, or set spec.defaultRisk or spec.toolRisk to read or propose for tools that do not write").because(ReasonRosRequired)
+	}
+	// mcp-registry matches keys in any letter case; the approval view reads only the exact key.
+	var regKeys map[string]json.RawMessage
+	if json.Unmarshal(spec.Registry, &regKeys) == nil {
+		for k := range regKeys {
+			for _, want := range []string{"name", "remotes"} {
+				if k != want && strings.EqualFold(k, want) {
+					return spec, model.Server{}, invalid("spec.registry", "spec.registry.%s: write the key as %q, in lower case", k, want)
+				}
+			}
+		}
 	}
 	var draft draftSpec
 	draft.Registry = spec.Registry
