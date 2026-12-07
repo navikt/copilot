@@ -162,6 +162,13 @@ describe("POST /api/fleet", () => {
   it("sends the published generation the user saw with a revoke", async () => {
     fetch.mockResolvedValueOnce(new Response("{}", { status: 200 }));
     await post({ action: "revoke", namespace: "team-a", name: "docs", reason: "x", generation: "3" });
+    fetch.mockResolvedValueOnce(new Response("{}", { status: 200 }));
+    await post({ action: "revoke", namespace: "team-a", name: "docs", reason: "x", generation: 3 });
+    expect(
+      fetch.mock.calls
+        .filter(([url]) => String(url).endsWith("/revocation"))
+        .map(([, init]) => JSON.parse(init.body).generation)
+    ).toEqual([3, 3]);
     const sent = fetch.mock.calls.find(([url]) => String(url).endsWith("/revocation"));
     expect(JSON.parse(sent![1].body)).toEqual({ reason: "x", block: false, generation: 3 });
     fetch.mockClear();
@@ -172,11 +179,17 @@ describe("POST /api/fleet", () => {
   });
 
   it.each([
+    ["null", null],
+    ["array", [3]],
+    ["object", {}],
+    ["boolean", true],
     ["garbage", "3x"],
     ["negative", "-3"],
+    ["negative number", -3],
+    ["fraction", 1.5],
     ["overflow", "9".repeat(400)],
     ["unsafe", "9007199254740993"],
-  ])("refuses a %s generation instead of revoking unconditionally", async (_, generation) => {
+  ] as [string, unknown][])("refuses a %s generation instead of revoking unconditionally", async (_, generation) => {
     fetch.mockClear();
     const res = await post({ action: "revoke", namespace: "team-a", name: "docs", reason: "x", generation });
     expect(res.status).toBe(400);
