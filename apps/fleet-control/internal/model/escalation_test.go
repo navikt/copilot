@@ -101,6 +101,7 @@ func TestClassifyIdentity(t *testing.T) {
 		{"remotes", ro, `{"rosRef":"r","registry":{"name":"n","description":"d","remotes":[{"url":"v"}]}}`, true},
 		{"remotes cleared", ro, `{"rosRef":"r","registry":{"name":"n","description":"d"}}`, true},
 		{"rosRef removed", ro, `{"registry":{"name":"n","description":"d","remotes":[{"url":"u"}]}}`, true},
+		{"remotes in other case", ro, `{"rosRef":"r","registry":{"name":"n","description":"d","remotes":[{"url":"u"}],"Remotes":[{"url":"v"}]}}`, true},
 		{"upstream dropped", `{"upstream":{"app":"a"},"rosRef":"r","registry":{"name":"n","description":"d","remotes":[{"url":"u"}]}}`, ro, true},
 	} {
 		var prev json.RawMessage

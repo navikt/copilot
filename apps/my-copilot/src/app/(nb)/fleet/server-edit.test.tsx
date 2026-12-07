@@ -411,6 +411,16 @@ describe("EditServer in an environment (/api/fleet/v1)", () => {
     expect(JSON.parse(fetch.mock.calls[1][1].body).spec.registry.websiteUrl).toBeNull();
   });
 
+  it("publishes a text edit at once in dev for an entry with neither remotes nor ROS", async () => {
+    const held = { dataCategory: "Intern", registry: { name: "no.nav.team-a/docs", description: "Gammel." } };
+    render(<EditServer {...v1} server={{ ...server, spec: held }} published={held} />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Kort beskrivelse" }), { target: { value: "Ny tekst." } });
+    fetch.mockResolvedValueOnce(written());
+    fireEvent.click(screen.getByRole("button", { name: "Publiser endringen" }));
+    await waitFor(() => expect(router.push).toHaveBeenCalled());
+    expect(JSON.parse(fetch.mock.calls[0][1].body).spec.registry).not.toHaveProperty("remotes");
+  });
+
   it("keeps the ROS reference the registry-only form cannot show", async () => {
     const held = { dataCategory: "Intern", rosRef: "held-ros", registry: { ...registry, remotes: [] } };
     render(<EditServer {...v1} server={{ ...server, spec: held }} published={held} />);

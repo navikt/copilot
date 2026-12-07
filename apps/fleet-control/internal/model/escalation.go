@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 )
 
 // Owner decision 2026-11-26 (#2634): only a change that adds access or
@@ -111,8 +112,8 @@ func Classify(prev, next json.RawMessage) (c Change) {
 		case "registry":
 			for _, r := range registryEscalations(p[k], n[k]) {
 				esc("%s", r)
-				c.Identity = c.Identity || r == "registry name changed" || r == "registry remotes changed" || r == "registry cannot be compared"
 			}
+			c.Identity = c.Identity || registryIdentityChanged(p[k], n[k])
 		default:
 			if !safeSpecFields[k] {
 				esc("field %s changed", k)
@@ -146,6 +147,30 @@ func toolRisks(spec map[string]json.RawMessage) (map[string]string, error) {
 		}
 	}
 	return out, nil
+}
+
+// registryIdentityChanged: name or remotes differ, in any letter case, since
+// mcp-registry decodes keys case-insensitively. Unparsable counts as changed.
+func registryIdentityChanged(prev, next json.RawMessage) bool {
+	pick := func(raw json.RawMessage) (map[string]json.RawMessage, bool) {
+		var m map[string]json.RawMessage
+		if len(raw) > 0 && json.Unmarshal(raw, &m) != nil {
+			return nil, false
+		}
+		out := map[string]json.RawMessage{}
+		for k, v := range m {
+			if l := strings.ToLower(k); l == "name" || l == "remotes" {
+				if _, dup := out[l]; dup {
+					return nil, false
+				}
+				out[l] = v
+			}
+		}
+		return out, true
+	}
+	p, ok1 := pick(prev)
+	n, ok2 := pick(next)
+	return !ok1 || !ok2 || !sameJSON(p["name"], n["name"]) || !sameJSON(p["remotes"], n["remotes"])
 }
 
 func registryEscalations(prev, next json.RawMessage) []string {

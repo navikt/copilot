@@ -60,6 +60,8 @@ const V1_FALLBACK = "Vi får ikke kontakt med Fleet akkurat nå. Prøv igjen om 
 const withClears = (held: MCPServerSpec["registry"], next: MCPServerSpec["registry"]) =>
   next && {
     ...next,
+    // An empty list where none is held would read as new remotes, and so need a ROS, in fleet-control.
+    remotes: next.remotes?.length || held?.remotes ? next.remotes : undefined,
     ...Object.fromEntries(
       CLEARABLE_REGISTRY_FIELDS.filter((k) => held?.[k] !== undefined && !next[k]).map((k) => [k, null])
     ),
@@ -102,19 +104,17 @@ export function EditServer({
   };
   const fields = { s, set, errors };
   const spec = registryOnly ? toRegistryOnlySpec(s) : toSpec(s);
-  const changes = specChanges(
-    published,
-    registryOnly
-      ? {
-          ...spec,
-          registry: spec.registry && mergeHeld(held?.registry, formEntry(spec.registry, held?.registry), true),
-        }
-      : spec
-  );
-  // Dev publishes every version at once, except for a revoked server and, without upstream, a change that needs
-  // approval (as in fleet-control); prod asks team copilot.
-  const immediate =
-    environment === "dev-gcp" && !hasCondition(server, "Revoked") && !(registryOnly && changes.some((c) => c.approval));
+  const merged = spec.registry && mergeHeld(held?.registry, formEntry(spec.registry, held?.registry), true);
+  const changes = specChanges(published, registryOnly ? { ...spec, registry: merged } : spec);
+  // Without upstream, a new server or a new name, new remotes or a removed ROS waits for team copilot in dev too
+  // (as in fleet-control). Otherwise dev publishes at once, except for a revoked server; prod asks team copilot.
+  const identity =
+    registryOnly &&
+    (!published ||
+      published.registry?.name !== merged?.name ||
+      JSON.stringify(published.registry?.remotes ?? []) !== JSON.stringify(merged?.remotes ?? []) ||
+      (!!published.rosRef && !spec.rosRef));
+  const immediate = environment === "dev-gcp" && !hasCondition(server, "Revoked") && !identity;
   const approval = !immediate && changes.some((c) => c.approval);
 
   async function send() {

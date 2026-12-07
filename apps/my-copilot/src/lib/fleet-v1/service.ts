@@ -390,7 +390,9 @@ async function write(request: Request, ctx: Context, resource?: { team: string; 
           ? undefined
           : submitted && held
             ? (clearable(mergeHeld(held, { ...held, ...submitted }, isRegistryOnly(heldSpec))) as RegistryEntry)
-            : (spec.registry ?? held);
+            : submitted
+              ? (clearable(submitted) as RegistryEntry)
+              : held;
     }
     if (!(Array.isArray(spec.tools) && spec.tools.length) && newLoopback(spec.registry, held)) {
       throw new FleetV1Error(422, "invalid_spec", [{ field: "spec.registry.remotes", code: "invalid_spec" }]);

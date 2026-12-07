@@ -298,9 +298,7 @@ export function mergeHeld(held: RegistryEntry | undefined, entry: RegistryEntry,
     ...entry,
     version: entry.version ?? held?.version,
     remotes:
-      registryOnly && entry.remotes === undefined && !remotes.length && !held?.remotes?.length
-        ? held?.remotes
-        : remotes,
+      registryOnly && entry.remotes === undefined && !remotes.length && !held?.remotes?.length ? held?.remotes : remotes,
     // Fleet treats an empty tag list and an omitted one as different values during approval.
     ...(registryOnly && held && "tags" in held && !held.tags?.length && !entry.tags && { tags: held.tags }),
     ...(entry.repository && {
