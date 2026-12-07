@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -159,29 +160,50 @@ func registryNameAllowed(platform, ns, regName string) bool {
 	return strings.HasPrefix(n, "no.nav."+ns+"/") || n == "io.github.navikt/"+ns
 }
 
-// registryKeyCase refuses keys that differ from a field the approval view
-// shows only in letter case: mcp-registry would honour them, the view would not.
+//go:embed registry_keys.json
+var registryKeysJSON []byte
+
+// registryKeys is mcp-registry's entry key tree (kept in sync by its TestFleetControlKeyTreeMatchesEntry).
+var registryKeys = func() any {
+	var t any
+	if err := json.Unmarshal(registryKeysJSON, &t); err != nil {
+		panic(err)
+	}
+	return t
+}()
+
+// registryKeyCase refuses a key that differs from an mcp-registry field only in letter case:
+// encoding/json there would decode it, while reviewers and the approval view read the exact key.
 func registryKeyCase(raw json.RawMessage) error {
-	var reg map[string]json.RawMessage
-	_ = json.Unmarshal(raw, &reg) // unparsable: validateDraft refuses it
-	if err := keyCase("spec.registry", reg, "name", "remotes"); err != nil {
-		return err
-	}
-	var remotes []map[string]json.RawMessage
-	_ = json.Unmarshal(reg["remotes"], &remotes)
-	for i, r := range remotes {
-		if err := keyCase(fmt.Sprintf("spec.registry.remotes[%d]", i), r, "type", "url", "headers"); err != nil {
-			return err
-		}
-	}
-	return nil
+	var v any
+	_ = json.Unmarshal(raw, &v) // unparsable: validateDraft refuses it
+	return keyCase("spec.registry", v, registryKeys)
 }
 
-func keyCase(field string, m map[string]json.RawMessage, want ...string) error {
-	for k := range m {
-		for _, w := range want {
-			if k != w && strings.EqualFold(k, w) {
-				return invalid(field, "%s.%s: write the key as %q, in lower case; submit the version again", field, k, w)
+func keyCase(field string, v, tree any) error {
+	fields, ok := tree.(map[string]any)
+	if !ok {
+		return nil // leaf, or a map whose keys are data
+	}
+	switch v := v.(type) {
+	case []any:
+		for i, e := range v {
+			if err := keyCase(fmt.Sprintf("%s[%d]", field, i), e, tree); err != nil {
+				return err
+			}
+		}
+	case map[string]any:
+		for k, sub := range v {
+			if next, ok := fields[k]; ok {
+				if err := keyCase(field+"."+k, sub, next); err != nil {
+					return err
+				}
+				continue
+			}
+			for want := range fields {
+				if strings.EqualFold(k, want) {
+					return invalid(field, "%s.%s: write the key as %q; submit the version again", field, k, want)
+				}
 			}
 		}
 	}
