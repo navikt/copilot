@@ -461,3 +461,37 @@ func TestFetchReportSizeCap(t *testing.T) {
 		t.Fatalf("took %v: the watchdog did not stop the scanner", d)
 	}
 }
+
+// The embedded config must not itself look like it holds secrets: GitHub
+// secret scanning flagged the upstream example-key allowlist.
+func TestGitleaksConfigHasNoSecrets(t *testing.T) {
+	needTools(t)
+	d := t.TempDir()
+	must(t, os.WriteFile(filepath.Join(d, "cfg.txt"), gitleaksConfig, 0o600))
+	// Scan with the rules only: an allowlist would hide its own literals.
+	var rules strings.Builder
+	skip := false
+	for line := range strings.Lines(string(gitleaksConfig)) {
+		switch {
+		case strings.HasPrefix(line, "[allowlist]"), strings.HasPrefix(line, "[[rules.allowlists]]"):
+			skip = true
+		case strings.HasPrefix(line, "[[rules]]"):
+			skip = false
+		}
+		if !skip {
+			rules.WriteString(line)
+		}
+	}
+	must(t, os.WriteFile(filepath.Join(d, "rules.toml"), []byte(rules.String()), 0o600))
+	report := filepath.Join(d, "r.json")
+	out, err := exec.Command("gitleaks", "dir", "--no-banner", "--redact", "--config", filepath.Join(d, "rules.toml"),
+		"--exit-code", "0", "--report-format", "json", "--report-path", report, filepath.Join(d, "cfg.txt")).CombinedOutput()
+	if err != nil {
+		t.Fatalf("gitleaks: %v\n%s", err, out)
+	}
+	b, err := os.ReadFile(report)
+	must(t, err)
+	if s := strings.TrimSpace(string(b)); s != "[]" {
+		t.Fatalf("embedded config has findings: %.300s", s)
+	}
+}
