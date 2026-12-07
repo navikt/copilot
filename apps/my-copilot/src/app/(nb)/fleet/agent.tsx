@@ -395,7 +395,6 @@ export function AgentDetailView({
         rows={[
           ["Team", p.metadata.namespace],
           ["App", `${spec.identity.cluster}/${p.metadata.namespace}/${spec.identity.app}`],
-          ["Entra-klient-ID", spec.identity.entraClientID],
           [
             "Kvote",
             `${n(spec.quota.requestsPerMinute)} kall i minuttet, ${n(spec.quota.dailyCalls)} kall i døgnet, ${n(spec.quota.dailyCallsPerUser)} per bruker i døgnet, ${n(spec.quota.maxInFlight)} samtidige kall. fleet-gateway avviser kall over kvoten.`,
