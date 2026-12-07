@@ -630,6 +630,7 @@ func TestFetchTreeScanIgnoresAttributes(t *testing.T) {
 		must(t, os.WriteFile(filepath.Join(work, "id"), []byte(key+end), 0o644))
 		run(t, work, "add", "-A")
 		run(t, work, "commit", "-q", "-m", "rest")
+		run(t, work, "update-index", "--assume-unchanged", "id") // keep add -A from re-encoding the blob
 		must(t, os.WriteFile(filepath.Join(work, ".gitattributes"), []byte("id working-tree-encoding=UTF-16LE\n"), 0o644))
 	})
 	var sf *SecretFoundError
