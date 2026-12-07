@@ -459,6 +459,24 @@ func TestPeriodicShorteningOutlivesItsCall(t *testing.T) {
 	expectLost(t, "call B", bodyB, start)
 }
 
+// A result that arrives after the lease ended is refused even if the watcher has not run yet.
+func TestResultAfterLeaseEndRefused(t *testing.T) {
+	e := newEnv(t)
+	e.cfg.RevalidateEvery = 10 * time.Second
+	e.build(t)
+	e.reply = func(w http.ResponseWriter, r *http.Request) {
+		e.authz.until.Store(time.Now().Add(-time.Second))
+		e.authz.publish(e.authz.grant) // another request learned the lease has ended
+		_, _ = io.WriteString(w, okReply)
+	}
+	if w := e.do(goodPath, goodBody, nil); w.Code != 503 || w.Body.String() != `{"error":"lease_lost"}` {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if e.used() == 0 {
+		t.Fatal("hold must stay: Google did the work")
+	}
+}
+
 // A lookup that hangs does not hold back the cancel at the lease end.
 func TestLeaseEndWhileLookupHangs(t *testing.T) {
 	e := newEnv(t)

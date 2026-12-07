@@ -338,19 +338,13 @@ func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, 
 			}
 		}
 	}()
-	// live is checked synchronously where bytes leave and where a result is accepted, so a watcher that has not
-	// run yet cannot let either happen after the lease ended.
-	live := func() bool {
-		_, _, ok := g.Lease.State()
-		return ok && ctx.Err() == nil
-	}
 
 	tok, err := h.d.Tokens.Token(ctx)
 	if err != nil || tok == "" {
 		return http.StatusBadGateway, nil, usage{}, "", "token_failed"
 	}
 	// Last check before bytes leave; nothing is sent yet, so a failure releases the hold.
-	if h.d.Authz.Revalidate(ctx, g) != nil || !live() {
+	if h.d.Authz.Revalidate(ctx, g) != nil {
 		return http.StatusServiceUnavailable, nil, usage{}, "", "lease_lost_before_send"
 	}
 	base := "https://" + Host
@@ -439,7 +433,9 @@ func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, 
 	if th < 0 || out < cand+th || *um.Prompt > sane {
 		return http.StatusBadGateway, nil, usage{}, gid, "usage_missing"
 	}
-	if !live() { // the result came back after the lease ended or the call was cancelled: refuse it, keep the hold
+	// Checked here, not only by the watcher, so a watcher that has not run yet cannot let a result through after
+	// the lease ended or the call was cancelled. The hold stays: Google has done the work.
+	if _, _, live := g.Lease.State(); !live || ctx.Err() != nil {
 		return http.StatusServiceUnavailable, nil, usage{}, gid, "lease_lost"
 	}
 	return http.StatusOK, buf, usage{*um.Prompt, out}, gid, "ok"
