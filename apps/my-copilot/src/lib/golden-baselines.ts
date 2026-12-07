@@ -3,7 +3,21 @@
 import { MODEL_PRICING } from "./model-pricing";
 import { normalizeModelName } from "./model-policy";
 
-export type Suite = "planning" | "review" | "norsk" | "coding" | "research" | "kafka" | "rust";
+export type Suite = "planning" | "review" | "norsk" | "coding" | "research" | "tools" | "kafka" | "rust";
+
+// The everyday tasks come first, the narrow agents last.
+export const SUITE_NAMES: Record<Suite, string> = {
+  coding: "Koding",
+  norsk: "Norsk tekst",
+  planning: "Planlegging",
+  research: "Research",
+  review: "Kodegjennomgang",
+  tools: "Verktøy",
+  kafka: "Kafka",
+  rust: "Rust",
+};
+export const SUITE_ORDER = Object.keys(SUITE_NAMES);
+export const suiteName = (suite: string) => SUITE_NAMES[suite as Suite] ?? suite;
 export type Effort = "low" | "medium" | "high" | "default";
 
 export interface GoldenRun {

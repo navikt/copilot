@@ -49,6 +49,7 @@
 /nyheter/mcp-i-nav-pilot
 /nyheter/mcp-registry-tools-page
 /nyheter/model-pinning-kostnadsoptimalisering
+/nyheter/modellanalyse-neon-sol-opus-2026-12
 /nyheter/nav-pilot-alpha-decide
 /nyheter/nav-pilot-hooks-redaction-loop-guard
 /nyheter/nav-pilot-lokal-linux-egen-server
