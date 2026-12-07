@@ -2,19 +2,34 @@
 
 import { Alert, BodyLong, BodyShort, Heading, TextField, Textarea, VStack } from "@navikt/ds-react";
 import type { KillSwitch } from "@/lib/fleet-control";
-import { ActionError, ConfirmForm, useFleetPost } from "../fleet-ui";
+import { ActionError, ConfirmForm, useFleetPost, type FieldErrors } from "../fleet-ui";
 import { date } from "../fleet-status";
 
-const reasonField = (formId: string) => (
+const reasonField = (formId: string, errors: FieldErrors = {}) => (
   <Textarea
     label="Begrunnelse"
     description="Vises i historikken."
     name="reason"
     form={formId}
     maxLength={500}
-    required
+    error={errors.reason}
   />
 );
+
+const TEAM = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+
+const validateReason = (data: FormData): FieldErrors =>
+  String(data.get("reason") ?? "").trim() ? {} : { reason: "Skriv en begrunnelse." };
+
+const validateTeam = (data: FormData): FieldErrors => {
+  const team = String(data.get("namespace") ?? "");
+  const problem = !team.trim()
+    ? "Skriv navnet på Nais-teamet, for eksempel aura."
+    : TEAM.test(team)
+      ? undefined
+      : "Teamnavnet kan bare ha små bokstaver, tall og bindestrek, og må starte og slutte med en bokstav eller et tall.";
+  return { ...validateReason(data), namespace: problem };
+};
 
 const label = (scope: string) => (scope === "global" ? "alle team" : `team ${scope.slice("team:".length)}`);
 
@@ -40,6 +55,7 @@ function Release({ s }: { s: KillSwitch }) {
           variant="secondary"
           busy={release.busy}
           fields={reasonField}
+          validate={validateReason}
         >
           <input type="hidden" name="namespace" value={team} />
           <ActionError error={release.error} />
@@ -68,18 +84,19 @@ function Engage({ team }: { team: boolean }) {
         confirm={team ? "Stopp teamet…" : "Stopp alle jobber…"}
         confirmModal="Stopp"
         busy={engage.busy}
-        fields={(formId) => (
+        validate={team ? validateTeam : validateReason}
+        fields={(formId, errors) => (
           <>
             {team && (
               <TextField
                 label="Team"
+                description="Navnet på Nais-teamet, for eksempel aura."
                 name="namespace"
                 form={formId}
-                required
-                pattern="[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?"
+                error={errors.namespace}
               />
             )}
-            {reasonField(formId)}
+            {reasonField(formId, errors)}
           </>
         )}
       >
