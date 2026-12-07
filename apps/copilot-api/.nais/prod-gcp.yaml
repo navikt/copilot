@@ -11,4 +11,4 @@ budget_writes: "on"
 budget_raises_open: "true"
 budget_test_users: ""
 # Seat cleanup NaisJob: "true" removes seats, anything else is a dry run.
-seat_cleanup_remove: "false"
+seat_cleanup_remove: "true"
