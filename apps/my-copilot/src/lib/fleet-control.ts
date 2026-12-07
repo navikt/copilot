@@ -145,7 +145,15 @@ export function killSwitchList(data: unknown): List<KillSwitch> {
   const ok =
     d?.kind === "KillSwitchList" &&
     Array.isArray(d.items) &&
-    d.items.every((i: Partial<KillSwitch> | null) => typeof i?.scope === "string" && SCOPE.test(i.scope));
+    d.items.every(
+      (i: Partial<KillSwitch> | null) =>
+        typeof i?.scope === "string" &&
+        SCOPE.test(i.scope) &&
+        typeof i.reason === "string" &&
+        typeof i.setBy === "string" &&
+        typeof i.setAt === "string" &&
+        typeof i.setByOperator === "boolean"
+    );
   if (!ok) throw new FleetControlError(502);
   return { items: d.items as KillSwitch[] };
 }

@@ -447,6 +447,10 @@ describe("killSwitchList", () => {
     ["an unknown scope", { kind: "KillSwitchList", items: [{ scope: "ci" }] }],
     ["a short scope", { kind: "KillSwitchList", items: [{ scope: "team:" }] }],
     ["null", null],
+    [
+      "a malformed field",
+      { kind: "KillSwitchList", items: [{ scope: "global", reason: {}, setBy: "A", setAt: "x", setByOperator: true }] },
+    ],
   ])("treats %s as unavailable, never as off", (_, data) => {
     expect(() => killSwitchList(data)).toThrow(FleetControlError);
   });
