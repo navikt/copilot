@@ -69,6 +69,7 @@ export const REASON_TEXT: Record<string, ((c: ReasonContext) => string) | null> 
   ProfileRevoked: null,
   ReasonRequired: null,
   RegistryNameNotYours: null,
+  RepositoryAlreadyBound: null,
   RegistryNameTaken: () => "Registernavnet er allerede i bruk av en annen MCP-server.",
   RollbackRevoked: () =>
     "MCP-serveren er avpublisert. Bruk «Publiser igjen» og send inn en ny versjon. Den må godkjennes av team copilot.",

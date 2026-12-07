@@ -25,7 +25,7 @@ map(
   "StaleResourceVersion GenerationNotPending FromGenerationMismatch ContentHashMismatch GrantRevokedSinceApproval"
 );
 map(410, "approval_expired", "Expired");
-map(409, "already_exists", "AlreadyExists AlreadyGranted");
+map(409, "already_exists", "AlreadyExists AlreadyGranted RepositoryAlreadyBound");
 map(409, "registry_name_taken", "RegistryNameTaken RegistryNameNotYours", "spec.registry.name");
 map(409, "registry_name_taken", "ClientIDInUse", "spec.identity.clientId");
 map(
