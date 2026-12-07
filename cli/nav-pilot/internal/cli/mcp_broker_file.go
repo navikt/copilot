@@ -7,6 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 // The broker spec file: where cplt reads it, and its write and remove.
@@ -45,6 +48,36 @@ func mcpBrokerSafePath(id string) (string, error) {
 		return "", fmt.Errorf("%w, so nav-pilot did not touch it. Fix: replace the link under %s with a directory", err, base)
 	}
 	return path, nil
+}
+
+// mcpBrokerLock holds an exclusive lock on the spec directory until unlock
+// is called. enable, disable and sync take it, so a sync never brings back a
+// spec that disable has just removed, or undoes an enable that narrowed it.
+// Without create, a missing directory returns os.ErrNotExist.
+func mcpBrokerLock(create bool) (unlock func(), err error) {
+	dir, err := mcpBrokerDir()
+	if err != nil {
+		return nil, err
+	}
+	base := filepath.Dir(filepath.Dir(dir))
+	if err := checkSymlink(dir, base); err != nil {
+		return nil, fmt.Errorf("%w, so nav-pilot did not touch it. Fix: replace the link under %s with a directory", err, base)
+	}
+	if create {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return nil, fmt.Errorf("could not create %s: %w", dir, err)
+		}
+	}
+	f, err := os.OpenFile(dir, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_DIRECTORY, 0)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		_ = f.Close()
+		return nil, fmt.Errorf("locking %s: %w", dir, err)
+	}
+	// Closing releases the lock.
+	return func() { _ = f.Close() }, nil
 }
 
 // mcpBrokerEnabled is whether a spec file for id is there.
@@ -104,6 +137,13 @@ func mcpDisableBroker(id string) (bool, error) {
 	if !mcpBrokerEnabled(id) {
 		return false, nil
 	}
+	unlock, err := mcpBrokerLock(false)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	defer unlock()
 	path, err := mcpBrokerSafePath(id)
 	if err != nil {
 		return false, err

@@ -8,7 +8,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	providerpkg "github.com/navikt/copilot/cli/nav-pilot/internal/provider"
 )
@@ -82,6 +84,7 @@ func TestSyncBrokerUnchangedIsSilent(t *testing.T) {
 }
 
 func TestSyncBrokerRegistryDownKeepsSpec(t *testing.T) {
+	msg := map[string]string{"down": "Could not read the MCP registry", "stale": "Could not read the MCP registry", "gone": "is not a brokered server", "invalid": "Kept the broker spec"}
 	for name, reg := range map[string]func() (string, []providerpkg.MCPServerEntry, error, error){
 		"down": func() (string, []providerpkg.MCPServerEntry, error, error) {
 			return "", nil, nil, errors.New("no network")
@@ -108,7 +111,7 @@ func TestSyncBrokerRegistryDownKeepsSpec(t *testing.T) {
 			if got, err := os.ReadFile(f.spec); err != nil || !bytes.Equal(got, want) {
 				t.Errorf("spec changed or gone: %v", err)
 			}
-			if out != "" || !strings.Contains(errOut, "⚠") {
+			if out != "" || !strings.Contains(errOut, msg[name]) {
 				t.Errorf("out %q err %q", out, errOut)
 			}
 		})
@@ -134,26 +137,155 @@ func TestSyncBrokerReadBecomesWriteKeepsSpec(t *testing.T) {
 	f := brokerSyncEnv(t, regWith(e))
 	want, _ := os.ReadFile(f.spec)
 	_, errOut := syncBroker(t)
-	if got, _ := os.ReadFile(f.spec); !bytes.Equal(got, want) || !strings.Contains(errOut, "as write") {
+	if got, _ := os.ReadFile(f.spec); !bytes.Equal(got, want) || !strings.Contains(errOut, "no longer classes execute_graphql (write) as read") {
 		t.Errorf("err %q", errOut)
 	}
 }
 
-func TestSyncBrokerRefusesSymlinkedSpec(t *testing.T) {
+// changedNais is the registry entry with one more egress host.
+func changedNais() providerpkg.MCPServerEntry {
 	e := naisTestEntry()
 	e.Meta.Broker.EgressHosts = append(e.Meta.Broker.EgressHosts, "new.example")
-	f := brokerSyncEnv(t, regWith(e))
-	target := filepath.Join(t.TempDir(), "elsewhere.json")
-	data, _ := os.ReadFile(f.spec)
-	writeTestFile(t, target, string(data))
+	return e
+}
+
+func TestSyncBrokerRefusesSymlinkedSpec(t *testing.T) {
+	for name, e := range map[string]providerpkg.MCPServerEntry{"changed": changedNais(), "unchanged": naisTestEntry()} {
+		t.Run(name, func(t *testing.T) {
+			f := brokerSyncEnv(t, regWith(e))
+			target := filepath.Join(t.TempDir(), "elsewhere.json")
+			data, _ := os.ReadFile(f.spec)
+			writeTestFile(t, target, string(data))
+			if err := os.Remove(f.spec); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(target, f.spec); err != nil {
+				t.Fatal(err)
+			}
+			out, errOut := syncBroker(t)
+			if st, err := os.Lstat(f.spec); err != nil || st.Mode()&os.ModeSymlink == 0 {
+				t.Error("the link was replaced")
+			}
+			if got, _ := os.ReadFile(target); !bytes.Equal(got, data) {
+				t.Error("wrote through a symlink")
+			}
+			if out != "" || !strings.Contains(errOut, "symlink") {
+				t.Errorf("out %q err %q", out, errOut)
+			}
+		})
+	}
+}
+
+func TestSyncBrokerRefusesSymlinkedDir(t *testing.T) {
+	for _, rel := range []string{"cplt", "cplt/mcp"} {
+		t.Run(rel, func(t *testing.T) {
+			asked := false
+			f := brokerSyncEnv(t, func() (string, []providerpkg.MCPServerEntry, error, error) {
+				asked = true
+				return regWith(changedNais())()
+			})
+			link := filepath.Join(os.Getenv("HOME"), "xdg", rel)
+			elsewhere := filepath.Join(t.TempDir(), "real")
+			if err := os.Rename(link, elsewhere); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(elsewhere, link); err != nil {
+				t.Fatal(err)
+			}
+			want, _ := os.ReadFile(f.spec)
+			out, errOut := syncBroker(t)
+			if got, _ := os.ReadFile(f.spec); !bytes.Equal(got, want) {
+				t.Error("wrote into the link's target")
+			}
+			if asked {
+				t.Error("read the registry through a symlinked directory")
+			}
+			if out != "" || !strings.Contains(errOut, "symlink") {
+				t.Errorf("out %q err %q", out, errOut)
+			}
+		})
+	}
+}
+
+// A tool already allowed with write consent for another: a read that turns
+// into external still needs a yes.
+func TestSyncBrokerEscalationWithConsentKeepsSpec(t *testing.T) {
+	f := brokerEnv(t, brokerStatusOK)
+	captureStdout(func() {
+		if err := cmdMCP([]string{"enable", "nais-mcp", "--tools", "execute_graphql,mutate_thing"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	e := naisTestEntry()
+	e.Meta.Broker.Tools.Classes["execute_graphql"] = "external"
+	mcpRegistryServers = regWith(e)
+	want, _ := os.ReadFile(f.spec)
+	if readBrokerSpec(t, f.spec)["writeConsent"] != true {
+		t.Fatal("setup: no write consent")
+	}
+	out, errOut := syncBroker(t)
+	if got, _ := os.ReadFile(f.spec); !bytes.Equal(got, want) || out != "" || !strings.Contains(errOut, "execute_graphql (external)") {
+		t.Errorf("out %q err %q", out, errOut)
+	}
+}
+
+// A disable that lands while sync waits on the lock: sync does not bring
+// the spec back.
+func TestSyncBrokerDisabledMeanwhileStaysGone(t *testing.T) {
+	f := brokerSyncEnv(t, regWith(changedNais()))
+	unlock, err := mcpBrokerLock(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan string)
+	go func() { o, e := syncBroker(t); done <- o + e }()
+	time.Sleep(200 * time.Millisecond) // let sync list the file and block on the lock
 	if err := os.Remove(f.spec); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(target, f.spec); err != nil {
+	unlock()
+	if out := <-done; out != "" {
+		t.Errorf("output %q", out)
+	}
+	if _, err := os.Lstat(f.spec); err == nil {
+		t.Error("sync recreated a disabled spec")
+	}
+}
+
+func TestMCPReadBrokerSpecRefusesLinkAndFIFO(t *testing.T) {
+	dir := t.TempDir()
+	real := filepath.Join(dir, "real.json")
+	writeTestFile(t, real, "{}")
+	link := filepath.Join(dir, "link.json")
+	if err := os.Symlink(real, link); err != nil {
 		t.Fatal(err)
 	}
-	syncBroker(t)
-	if got, _ := os.ReadFile(target); !bytes.Equal(got, data) {
-		t.Error("wrote through a symlink")
+	if _, err := mcpReadBrokerSpec(link); err == nil {
+		t.Error("followed a symlink")
+	}
+	fifo := filepath.Join(dir, "fifo.json")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { _, err := mcpReadBrokerSpec(fifo); done <- err }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("read a FIFO")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("blocked on a FIFO")
+	}
+}
+
+// A control sequence from the registry never reaches the terminal raw.
+func TestSyncBrokerNoticeIsSanitised(t *testing.T) {
+	e := naisTestEntry()
+	e.Meta.Broker.EgressHosts = append(e.Meta.Broker.EgressHosts, "x\x1b[2K\rforged.example")
+	brokerSyncEnv(t, regWith(e))
+	out, _ := syncBroker(t)
+	if strings.ContainsAny(out, "\x1b\r") || out == "" {
+		t.Errorf("notice %q", out)
 	}
 }

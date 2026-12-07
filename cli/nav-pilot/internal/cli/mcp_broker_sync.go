@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -10,6 +11,8 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+
+	"golang.org/x/sys/unix"
 
 	providerpkg "github.com/navikt/copilot/cli/nav-pilot/internal/provider"
 )
@@ -21,23 +24,37 @@ import (
 // the registry cannot be read or its entry does not check out. Notices go
 // to out, so --json keeps stdout for its JSON.
 func mcpSyncBrokerSpecs(out io.Writer) {
+	warn := func(format string, a ...any) {
+		fmt.Fprintf(os.Stderr, "%s "+format+"\n", append([]any{yellow("⚠")}, a...)...)
+	}
 	dir, err := mcpBrokerDir()
 	if err != nil {
 		return
 	}
-	files, _ := filepath.Glob(filepath.Join(dir, "*.json"))
-	if len(files) == 0 {
+	base := filepath.Dir(filepath.Dir(dir))
+	if err := checkSymlink(dir, base); err != nil {
+		warn("Kept the cplt broker specs as they are: %s", safe(err.Error(), 300))
 		return
 	}
-	warn := func(format string, a ...any) {
-		fmt.Fprintf(os.Stderr, "%s "+format+"\n", append([]any{yellow("⚠")}, a...)...)
+	des, err := os.ReadDir(dir)
+	if err != nil {
+		return // no directory: nothing enabled
+	}
+	var files []string
+	for _, d := range des {
+		if strings.HasSuffix(d.Name(), ".json") && (d.Type().IsRegular() || d.Type()&os.ModeSymlink != 0) {
+			files = append(files, filepath.Join(dir, d.Name()))
+		}
+	}
+	if len(files) == 0 {
+		return
 	}
 	_, entries, stale, err := mcpRegistryServers()
 	if err == nil && stale != nil {
 		err = stale
 	}
 	if err != nil {
-		warn("Could not read the MCP registry, so the cplt broker specs were not checked (%v). Fix: run nav-pilot sync --apply again later", err)
+		warn("Could not read the MCP registry, so the cplt broker specs were left as they are (%s). Fix: run nav-pilot sync --apply again later", safe(err.Error(), 300))
 		return
 	}
 	byFile := map[string]providerpkg.MCPServerEntry{}
@@ -46,22 +63,30 @@ func mcpSyncBrokerSpecs(out io.Writer) {
 			byFile[p] = e
 		}
 	}
+	unlock, err := mcpBrokerLock(false)
+	if err != nil {
+		warn("Kept the cplt broker specs as they are: %s", safe(err.Error(), 300))
+		return
+	}
+	defer unlock()
 	for _, path := range files {
 		e, ok := byFile[path]
 		if !ok {
-			warn("%s is not a brokered server in the MCP registry, so its spec was kept as it is (%s)", strings.TrimSuffix(filepath.Base(path), ".json"), path)
+			warn("%s is not a brokered server in the MCP registry, so its spec was kept as it is. Fix: nav-pilot mcp list", safe(path, 300))
 			continue
 		}
 		if note, err := mcpSyncBrokerSpec(e); err != nil {
-			warn("Kept the broker spec for %s: %v", e.Name, err)
+			warn("Kept the broker spec for %s: %s", safe(e.Name, 128), safe(err.Error(), 300))
 		} else if note != "" {
-			fmt.Fprintf(out, "%s Updated the broker spec for %s from the registry: %s\n", green("✓"), bold(e.Name), note)
+			fmt.Fprintf(out, "%s Updated the broker spec for %s from the registry: %s\n", green("✓"), bold(safe(e.Name, 128)), safe(note, 400))
 		}
 	}
 }
 
 type mcpSpecOnDisk struct {
+	Name string `json:"name"`
 	Meta map[string]struct {
+		V            int      `json:"v"`
 		EgressHosts  []string `json:"egressHosts"`
 		WriteConsent bool     `json:"writeConsent"`
 		Tools        struct {
@@ -72,15 +97,35 @@ type mcpSpecOnDisk struct {
 	} `json:"_meta"`
 }
 
+// mcpReadBrokerSpec reads the spec without following a link swapped in
+// after the path check, and without blocking on a FIFO.
+func mcpReadBrokerSpec(path string) ([]byte, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close() //nolint:errcheck
+	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", path)
+	}
+	return io.ReadAll(io.LimitReader(f, 1<<20))
+}
+
 // mcpSyncBrokerSpec writes e's spec when it differs from the one on disk in
-// content, not in layout, and returns what changed; "" when nothing did.
+// content, not in layout, and returns what changed; "" when nothing did, or
+// when the spec is gone (disabled meanwhile). The caller holds the lock.
 func mcpSyncBrokerSpec(e providerpkg.MCPServerEntry) (string, error) {
+	if !e.Usable() {
+		return "", fmt.Errorf("it is %s in the registry", e.Status)
+	}
 	path, err := mcpBrokerSafePath(e.Name)
 	if err != nil {
 		return "", err
 	}
-	old, err := os.ReadFile(path)
-	if err != nil {
+	old, err := mcpReadBrokerSpec(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	} else if err != nil {
 		return "", err
 	}
 	var cur mcpSpecOnDisk
@@ -89,12 +134,15 @@ func mcpSyncBrokerSpec(e providerpkg.MCPServerEntry) (string, error) {
 		return "", fmt.Errorf("%s is not valid JSON. Fix: nav-pilot mcp enable %s", path, e.Name)
 	}
 	was := cur.Meta[mcpBrokerKey]
+	if was.V != mcpBrokerVersion || cur.Name != e.Name {
+		return "", fmt.Errorf("%s is not a v%d spec for this server. Fix: nav-pilot mcp enable %s", path, mcpBrokerVersion, e.Name)
+	}
 	m, err := mcpBrokerCheck(e)
 	if err != nil {
 		return "", err
 	}
 	classes := e.Meta.Broker.Tools.Classes
-	var allow []string
+	var allow, escalated []string
 	write := false
 	for _, t := range was.Tools.Allow {
 		c, ok := classes[t]
@@ -103,13 +151,16 @@ func mcpSyncBrokerSpec(e providerpkg.MCPServerEntry) (string, error) {
 		}
 		allow = append(allow, t)
 		write = write || c != providerpkg.MCPRiskRead
+		if o := was.Tools.Classes[t]; c != providerpkg.MCPRiskRead && (o == "" || o == providerpkg.MCPRiskRead) {
+			escalated = append(escalated, t+" ("+c+")")
+		}
 	}
 	if len(allow) == 0 {
 		return "", fmt.Errorf("none of the tools it allows are in the registry any more. Fix: nav-pilot mcp enable %s", e.Name)
 	}
-	if write && !was.WriteConsent {
-		// A read the user allowed is now a write: that needs their yes.
-		return "", fmt.Errorf("the registry now classes a tool you allowed as write. Fix: nav-pilot mcp enable %s --all-tools, or --tools <the reads>", e.Name)
+	if len(escalated) > 0 {
+		// A read the user allowed is now a write or external: that needs their yes.
+		return "", fmt.Errorf("the registry no longer classes %s as read. Fix: nav-pilot mcp enable %s (reads only), or --tools <the tools you want>", strings.Join(escalated, ", "), e.Name)
 	}
 	data, err := mcpBrokerSpec(e, m, allow, write)
 	if err != nil {
@@ -134,7 +185,7 @@ func mcpSyncBrokerSpec(e providerpkg.MCPServerEntry) (string, error) {
 	for _, h := range del {
 		notes = append(notes, "egress -"+h)
 	}
-	add, del = mcpListDiff(was.Tools.Allow, allow)
+	_, del = mcpListDiff(was.Tools.Allow, allow)
 	for _, t := range del {
 		notes = append(notes, "tool -"+t)
 	}
