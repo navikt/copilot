@@ -282,9 +282,9 @@ func (d *DB) approveServer(ctx context.Context, c caller, platform, ns, name str
 		// A generation an older pod accepted without ROS is refused here.
 		if v.Spec.Upstream == nil && v.Spec.RosRef == "" {
 			raw, _ := json.Marshal(v.Spec)
-			change, err := classifySubmit(ctx, tx, row, ns, name, raw)
-			if err != nil {
-				return err
+			change, cerr := classifySubmit(ctx, tx, row, ns, name, raw)
+			if cerr != nil {
+				return cerr
 			}
 			if change.Identity {
 				return errRosRequiredRegistry()
