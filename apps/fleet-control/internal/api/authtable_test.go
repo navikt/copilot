@@ -1,8 +1,11 @@
 package api
 
 import (
+	"context"
 	"net/http"
+	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -37,7 +40,21 @@ func TestRouteTableMatrix(t *testing.T) {
 		callerOperator:       person("A111111"),
 		"unknown-app":        otherRuntimeID,
 	}
-	for pattern, allowed := range routeTable {
+	// Written out here, not read from routeTable, so a widened row turns this test red.
+	want := map[string][]callerType{
+		"GET /internal/v1/snapshots/routes":          {callerGateway},
+		"GET /internal/v1/snapshots/registry":        {callerRegistry},
+		"GET /internal/v1/runtime/leases":            {callerGateway, callerRuntimeGateway},
+		"PUT /admin/v1/jobs/{namespace}/kill-switch": {callerOperator},
+		"POST /runtime/v1/claim":                     {callerRuntimeWorker},
+		"POST /runtime/v1/heartbeat":                 {callerRuntimeWorker},
+		"POST /runtime/v1/complete":                  {callerRuntimeWorker},
+		"POST /runtime/v1/fail":                      {callerRuntimeWorker},
+	}
+	if len(want) != len(routeTable) {
+		t.Errorf("routeTable has %d routes, want %d", len(routeTable), len(want))
+	}
+	for pattern, allowed := range want {
 		method, path := tablePath(pattern)
 		personRoute := allowed[0] == callerOperator
 		for typ, tok := range tokens {
@@ -83,21 +100,77 @@ func TestRouteTableRefusesUnlistedPattern(t *testing.T) {
 	gate{mux: http.NewServeMux(), a: testAuthz(t)}.handle("GET /internal/v1/unlisted", func(http.ResponseWriter, *http.Request) {})
 }
 
-// Fails when a route in handlers.go is mounted on mux directly instead of through gate.handle.
+// Fails when a snapshot, lease, runtime or admin route is mounted on a mux directly instead of through gate.handle.
 func TestRouteTableCoversHandlers(t *testing.T) {
-	src, err := os.ReadFile("handlers.go")
+	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	open := map[string]bool{"GET /health": true, "GET /ready": true, "GET /metrics": true}
-	for _, m := range regexp.MustCompile(`mux\.Handle(?:Func)?\("([^"]+)"`).FindAllStringSubmatch(string(src), -1) {
-		if !open[m[1]] {
-			t.Errorf("%s is mounted outside routeTable", m[1])
+	direct := regexp.MustCompile(`\.Handle(?:Func)?\(\s*([^,]+),`)
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") || f == "authtable.go" {
+			continue
 		}
+		src, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range direct.FindAllStringSubmatch(string(src), -1) {
+			pattern := strings.Trim(m[1], `"`)
+			// Only literal patterns outside the table's prefixes may be mounted directly.
+			if !strings.HasPrefix(m[1], `"`) && f != "apis.go" || regexp.MustCompile(`^\w+ /(internal|runtime|admin)/`).MatchString(pattern) {
+				t.Errorf("%s: %s is mounted outside routeTable", f, m[1])
+			}
+		}
+	}
+	src, err := os.ReadFile("handlers.go")
+	if err != nil {
+		t.Fatal(err)
 	}
 	for _, m := range regexp.MustCompile(`g\.handle\("([^"]+)"`).FindAllStringSubmatch(string(src), -1) {
 		if _, ok := routeTable[m[1]]; !ok {
 			t.Errorf("%s is not in routeTable", m[1])
 		}
+	}
+}
+
+// The wrappers refuse a request the table did not admit as their caller type, before team or database access.
+func TestRouteTableWrappersNeedTheirCaller(t *testing.T) {
+	s := newServer()
+	reached := false
+	runtimeH := s.runtimeRoute(func(http.ResponseWriter, *http.Request, jobStore, string) error { reached = true; return nil })
+	adminH := s.admin(failingTeams{}, func(http.ResponseWriter, *http.Request, jobStore, string, string) error { reached = true; return nil })
+	for name, c := range map[string]*tableCaller{"none": nil, "gateway": {typ: callerGateway}, "operator": {typ: callerOperator}, "worker": {typ: callerRuntimeWorker}} {
+		for hname, h := range map[string]http.HandlerFunc{"runtime": runtimeH, "admin": adminH} {
+			if (hname == "runtime" && name == "worker") || (hname == "admin" && name == "operator") {
+				continue
+			}
+			req := httptest.NewRequest(http.MethodPut, "/admin/v1/jobs/team-a/kill-switch", nil)
+			req.SetPathValue("namespace", "team-a")
+			if c != nil {
+				req = req.WithContext(context.WithValue(req.Context(), callerCtxKey{}, c))
+			}
+			rec := httptest.NewRecorder()
+			h(rec, req)
+			if rec.Code != http.StatusForbidden || reached {
+				t.Errorf("%s as %s: status %d, reached %v; want 403", hname, name, rec.Code, reached)
+			}
+		}
+	}
+}
+
+// A bad namespace is 400 before the token is read, as it was before the table.
+func TestRouteTableNamespaceBeforeToken(t *testing.T) {
+	h := tableRoutes(t)
+	for _, tok := range []string{"", person("A111111")} {
+		if got := do(t, h, http.MethodPut, "/admin/v1/jobs/Bad_NS/kill-switch", tok, "{}").Code; got != http.StatusBadRequest {
+			t.Errorf("token %q: status %d, want 400", tok, got)
+		}
+	}
+}
+
+func TestRuntimeAuthRefusesEmptyClientID(t *testing.T) {
+	if ra, err := newRuntimeAuth(testAuthz(t), "=team-a", ""); err == nil || ra != nil {
+		t.Errorf("newRuntimeAuth accepted an entry without a client id")
 	}
 }

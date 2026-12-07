@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/navikt/copilot/fleet-control/internal/auth"
 )
@@ -74,6 +75,11 @@ func (g gate) handle(pattern string, h http.HandlerFunc) {
 func (g gate) authorize(pattern string, allowed []callerType, h http.HandlerFunc) http.HandlerFunc {
 	personRoute := allowed[0] == callerOperator
 	return func(w http.ResponseWriter, r *http.Request) {
+		// A bad namespace is 400 before the token is read, as before the table.
+		if ns := r.PathValue("namespace"); strings.Contains(pattern, "{namespace}") && !dnsLabelRegex.MatchString(ns) {
+			http.Error(w, "namespace must be a lowercase DNS label", http.StatusBadRequest)
+			return
+		}
 		claims, err := g.a.Introspect(r.Context(), r.Header.Get("Authorization"))
 		if !writeAuthError(w, err) {
 			return
@@ -111,6 +117,9 @@ func (g gate) authorize(pattern string, allowed []callerType, h http.HandlerFunc
 // appType maps an app token's azp to its type; "" for an unknown client. The ids are distinct
 // (KnownClient at startup), so at most one type matches.
 func (g gate) appType(azp string) callerType {
+	if azp == "" {
+		return ""
+	}
 	if name := g.a.AppCaller(azp); name != "" {
 		return callerType(name)
 	}

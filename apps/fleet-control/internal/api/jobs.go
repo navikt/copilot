@@ -738,6 +738,9 @@ func newRuntimeAuth(a *auth.Authz, ids, ttlRaw string) (*runtimeAuth, error) {
 		}
 		// A runtime claims only the jobs of the teams it serves (#2854).
 		id, teamList, _ := strings.Cut(entry, "=")
+		if id = strings.TrimSpace(id); id == "" {
+			return nil, errors.New("FLEET_RUNTIME_CLIENT_IDS: an entry has no client id")
+		}
 		var teams []string
 		for team := range strings.SplitSeq(teamList, "|") {
 			if !dnsLabelRegex.MatchString(team) {
