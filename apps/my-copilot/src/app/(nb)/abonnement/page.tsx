@@ -79,11 +79,13 @@ async function UserDistribution({ email }: { email?: string | null }) {
   if (!distribution) return null;
 
   // BigQuery returns date-only YYYY-MM-DD rows in a rolling UTC window.
-  const currentUserCredits = creditsError
-    ? null
-    : credits.filter(({ day }) => day.startsWith(`${month}-`)).reduce((sum, c) => sum + c.credits, 0);
+  const currentMonthRows = credits.filter(({ day }) => day.startsWith(`${month}-`));
+  const currentUserCredits =
+    creditsError || currentMonthRows.length === 0 ? null : currentMonthRows.reduce((sum, c) => sum + c.credits, 0);
   const currentUserBudgetCredits =
-    budget?.budgetKnown === false || budget?.budgetAmount == null ? null : budget.budgetAmount / 0.01;
+    budget?.budgetAmount != null && (budget.budgetKnown ?? budget.budgetAmount !== 0)
+      ? budget.budgetAmount / 0.01
+      : null;
 
   return (
     <VStack gap="space-8">

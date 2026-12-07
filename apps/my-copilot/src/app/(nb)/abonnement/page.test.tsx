@@ -21,7 +21,7 @@ function dailyCredits(day: string, credits: number): DailyCredits {
   return { day, credits, generations: 0, acceptances: 0, interactions: 0, cli_requests: 0 };
 }
 
-async function renderPage(credits: DailyCredits[], budget?: { budgetAmount: number; budgetKnown: boolean }) {
+async function renderPage(credits: DailyCredits[], budget?: { budgetAmount: number; budgetKnown?: boolean }) {
   vi.mocked(getUserDailyCredits).mockResolvedValue({ credits, error: null });
   vi.mocked(getUsageDistribution).mockResolvedValue({
     error: null,
@@ -54,13 +54,22 @@ async function renderPage(credits: DailyCredits[], budget?: { budgetAmount: numb
 describe("Din plassering i Nav", () => {
   afterEach(() => vi.useRealTimers());
 
-  it("excludes last month's credits as soon as the month starts in Oslo", async () => {
+  it("hides the marker when the month starts in Oslo before a row is reported", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-06-30T22:30:00Z"));
     await renderPage([dailyCredits("2026-06-30", 1300)]);
 
-    expect(screen.getByRole("img")).toHaveAccessibleName(/0\s*%: 5 brukere, her er du/);
+    expect(screen.getByRole("img")).not.toHaveAccessibleName(/her er du/);
+    expect(screen.queryByText(/Du er i intervallet/)).not.toBeInTheDocument();
     expect(getUsageDistribution).toHaveBeenLastCalledWith("test-token", "2026-07");
+  });
+
+  it("places a reported zero in the 0% interval", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-07-04T12:00:00Z"));
+    await renderPage([dailyCredits("2026-06-30", 1300), dailyCredits("2026-07-01", 0)]);
+
+    expect(screen.getByRole("img")).toHaveAccessibleName(/0\s*%: 5 brukere, her er du/);
   });
 
   it("places someone with a raised limit by their effective budget without moving the bars", async () => {
@@ -72,11 +81,19 @@ describe("Din plassering i Nav", () => {
     expect(getUserDailyCredits).toHaveBeenLastCalledWith("test-user", "test-token", 31);
   });
 
-  it("uses the standard budget when the effective limit is unknown", async () => {
+  it.each([false, undefined])("uses the standard budget for zero when budgetKnown is %s", async (budgetKnown) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-07-04T12:00:00Z"));
-    await renderPage([dailyCredits("2026-07-01", 650)], { budgetAmount: 0, budgetKnown: false });
+    await renderPage([dailyCredits("2026-07-01", 650)], { budgetAmount: 0, budgetKnown });
 
     expect(screen.getByRole("img")).toHaveAccessibleName(/50-74\s*%: 8 brukere, her er du/);
+  });
+
+  it("preserves an explicitly known zero budget", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-07-04T12:00:00Z"));
+    await renderPage([dailyCredits("2026-07-01", 650)], { budgetAmount: 0, budgetKnown: true });
+
+    expect(screen.getByRole("img")).toHaveAccessibleName(/100\s*%\+: 11 brukere, her er du/);
   });
 });

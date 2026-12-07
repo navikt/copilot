@@ -218,14 +218,13 @@ const UsageDistributionChart: React.FC<UsageDistributionChartProps> = ({
       </Heading>
       <BodyShort size="small" className="text-gray-600" style={{ marginBottom: "var(--ax-space-32)" }}>
         {populationText(distribution)}{" "}
-        {`Standardgrensen er ${formatNumber(distribution.budget_credits)} AI Credits (${formatNumber(budgetUsd)} dollar) i måneden.`}{" "}
-        Søylene viser hvor mange brukere som ligger i hvert intervall målt mot standardgrensen. Intervaller med færre
-        enn fem brukere er merket &lt;{MIN_USERS}. Bare du ser hvor du selv ligger.
+        {`Søylene viser hvor mange brukere som ligger i hvert intervall, regnet mot ${formatNumber(distribution.budget_credits)} AI Credits (${formatNumber(budgetUsd)} dollar) i måneden.`}{" "}
+        Intervaller med færre enn fem brukere er merket &lt;{MIN_USERS}. Bare du ser hvor du selv ligger.
         {currentUserBucket && (
           <>
             {" "}
             Du er i intervallet <strong>{BUCKET_LABELS[currentUserBucket] ?? currentUserBucket}</strong>, målt mot{" "}
-            {currentUserBudgetCredits == null ? "standardgrensen" : "din egen grense"}.
+            {currentUserBudgetCredits == null ? "samme beløp som søylene" : "din egen grense"}.
           </>
         )}
       </BodyShort>
