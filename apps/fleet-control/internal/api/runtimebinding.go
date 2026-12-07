@@ -238,8 +238,8 @@ func createBinding(manifest map[string][]string) func(http.ResponseWriter, *http
 	}
 }
 
-// decideBinding approves or revokes. Both need a person other than the
-// proposer (by oid). Approval names the generation it read, so a binding
+// decideBinding approves or revokes. Approval needs a person other than the
+// proposer (by oid); revocation only narrows access, so any operator may revoke. Approval names the generation it read, so a binding
 // proposed again in between is not approved unseen. Revocation takes no
 // generation: a stop must not fail on a stale tab.
 func decideBinding(manifest map[string][]string, approve bool) func(http.ResponseWriter, *http.Request, caller, *DB) error {
@@ -268,12 +268,12 @@ func decideBinding(manifest map[string][]string, approve bool) func(http.Respons
 			if err != nil {
 				return err
 			}
-			if proposerOid == c.Oid {
-				return stErr(http.StatusForbidden, ReasonSelfApproval, "another operator than the proposer must decide")
-			}
 			action, next := "runtime_binding_revoked", "revoked"
 			if approve {
 				action, next = "runtime_binding_approved", "approved"
+				if proposerOid == c.Oid {
+					return stErr(http.StatusForbidden, ReasonSelfApproval, "another operator than the proposer must approve")
+				}
 				if state != "proposed" || gen != body.Generation {
 					return conflict("generation", ReasonGenerationNotPending, "generation %d is not the pending proposal", body.Generation)
 				}

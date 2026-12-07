@@ -64,9 +64,6 @@ func TestRealPostgresBindingFourEyes(t *testing.T) {
 	if c := e.decide("C111111", "rt", "approval", `{"generation":1}`); c != http.StatusForbidden {
 		t.Fatalf("self-approval: %d, want 403", c)
 	}
-	if c := e.decide("C111111", "rt", "revocation", `{}`); c != http.StatusForbidden {
-		t.Fatalf("self-revocation: %d, want 403", c)
-	}
 	if c := e.decide("D222222", "rt", "approval", `{"generation":2}`); c != http.StatusConflict {
 		t.Fatalf("approval of another generation: %d, want 409", c)
 	}
@@ -97,6 +94,13 @@ func TestRealPostgresBindingFourEyes(t *testing.T) {
 	if code, b := e.propose("C111111", "rt", runtimeID, `["team-a"]`); code != http.StatusCreated || b.Metadata.Generation != 2 {
 		t.Fatalf("propose again: %d %+v", code, b)
 	}
+	// The proposer still cannot approve, but may revoke their own proposal.
+	if c := e.decide("C111111", "rt", "approval", `{"generation":2}`); c != http.StatusForbidden {
+		t.Fatalf("self-approval of generation 2: %d, want 403", c)
+	}
+	if c := e.decide("C111111", "rt", "revocation", `{}`); c != http.StatusOK {
+		t.Fatalf("proposer revocation: %d, want 200", c)
+	}
 }
 
 // Seeding fills only clients with no row at all: a revocation stays revoked across restarts.
@@ -112,7 +116,7 @@ func TestRealPostgresSeedKeepsRevocation(t *testing.T) {
 	if ok, err := e.db.RuntimeBound(ctx, runtimeID); err != nil || ok {
 		t.Fatalf("seed undid a revocation: %v %v", ok, err)
 	}
-	if n := e.count(`SELECT count(*) FROM audit_events WHERE action = 'runtime_binding_seeded'`); n != 2 {
+	if n := e.count(`SELECT count(*) FROM audit_events WHERE action = 'runtime_binding_seeded' AND actor = 'FLEET_RUNTIME_CLIENT_IDS' AND actor_kind = 'System' AND actor_oid IS NULL`); n != 2 {
 		t.Fatalf("seed audit rows: %d, want 2 (one per env client)", n)
 	}
 }
