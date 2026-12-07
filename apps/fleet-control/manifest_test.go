@@ -367,3 +367,9 @@ func TestGitHubOrgIDFailsClosed(t *testing.T) {
 		}
 	}
 }
+
+func TestGitHubOrgIDSetInEveryEnv(t *testing.T) {
+	if !strings.Contains(string(readManifestFile(t, "app.yaml")), "name: FLEET_GITHUB_ORG_ID\n      value: \"11848947\"\n") {
+		t.Error("app.yaml must set FLEET_GITHUB_ORG_ID to navikt's org id 11848947 for dev and prod")
+	}
+}

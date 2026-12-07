@@ -81,6 +81,9 @@ spec:
     # global job kill switch (#2634, #2752). Empty: nobody can approve.
     - name: FLEET_CONTROL_OPERATOR_TEAM
       value: "{{ operator_team }}"
+    # navikt's public GitHub org id: `gh api orgs/navikt -q .id`. Same in dev and prod.
+    - name: FLEET_GITHUB_ORG_ID
+      value: "11848947"
     # Owner decision 2026-11-24: Loki keeps the audit archive, the DB deletes
     # audit_events older than 90 days.
     - name: FLEET_AUDIT_RETENTION_DELETE
