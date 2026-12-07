@@ -219,3 +219,15 @@ func TestRuntimeAuthRefusesEmptyClientID(t *testing.T) {
 		t.Errorf("newRuntimeAuth accepted an entry without a client id")
 	}
 }
+
+func TestRouteTableRefusesMixedOperatorGroupRow(t *testing.T) {
+	const pattern = "GET /internal/v1/mixed"
+	routeTable[pattern] = []callerType{callerGateway, callerOperatorGroup}
+	defer delete(routeTable, pattern)
+	defer func() {
+		if recover() == nil {
+			t.Error("gate.handle mounted a row that mixes the operator group with another type")
+		}
+	}()
+	gate{mux: http.NewServeMux(), a: testAuthz(t)}.handle(pattern, func(http.ResponseWriter, *http.Request) {})
+}

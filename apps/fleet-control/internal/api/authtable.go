@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -77,6 +78,10 @@ func (g gate) handle(pattern string, h http.HandlerFunc) {
 	allowed, ok := routeTable[pattern]
 	if !ok {
 		panic(fmt.Sprintf("route %q is not in routeTable", pattern))
+	}
+	// authorize picks the check from allowed[0], so a group row mixed with other types would skip the group check.
+	if slices.Contains(allowed, callerOperatorGroup) && len(allowed) != 1 {
+		panic(fmt.Sprintf("route %q mixes the operator group with other caller types", pattern))
 	}
 	g.mux.HandleFunc(pattern, g.authorize(pattern, allowed, h))
 }
