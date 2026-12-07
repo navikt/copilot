@@ -943,6 +943,19 @@ func (h *BudgetRaiseHandlers) reserve(ctx context.Context, pool *pgxpool.Pool, r
 			}
 			return nil
 		}
+		// GitHub's list can lag a raise this month that we already confirmed
+		// (#3525). Building on it would write the same target twice and credit
+		// both, so treat it as stale and read again. Only while our budget is
+		// listed: one deleted in GitHub is replaced, as before.
+		var confirmed int
+		if err := tx.QueryRow(ctx, "SELECT COALESCE(max(budget_set_usd), 0) FROM budget_raises WHERE github_login = $1 AND month = $2 AND status = 'applied'", rv.target, rv.month).Scan(&confirmed); err != nil {
+			return err
+		}
+		if own.ownID != "" && current < confirmed {
+			slog.Warn("Budget list is below the last confirmed target this month, reading again", "budget_usd", current, "confirmed_usd", confirmed)
+			code = "stale"
+			return nil
+		}
 		if !rv.admin {
 			code = h.policy.refusal(current, remaining, rv.in.AmountUSD)
 			if code != "" {
@@ -1118,6 +1131,14 @@ func matchesBudget(b ghBudget, budgetType string, expires time.Time) bool {
 
 var errReadBackUnavailable = errors.New("budget read-back unavailable")
 
+func effectiveIs(eff *ghEffectiveBudget, id string, amount int) bool {
+	if eff == nil || eff.ID != id {
+		return false
+	}
+	cents, ok := billingCents(eff.BudgetAmount, false)
+	return ok && cents == int64(amount)*100
+}
+
 // sameBudget: b is listed exactly as prev was. Consumption is left out, it
 // moves on its own.
 func sameBudget(b, prev ghBudget) bool {
@@ -1146,7 +1167,14 @@ func (h *BudgetRaiseHandlers) verify(ctx context.Context, login, id string, prev
 				continue
 			}
 			if matchesWrite(b, h.writer.budgetType, amount, expires) {
-				return nil
+				// The budget alone is not the user's limit (#3525): credit only
+				// when GitHub reports it as the effective budget, at our amount.
+				// Otherwise retry, then leave the outcome unknown.
+				if effectiveIs(list.Effective, id, amount) {
+					return nil
+				}
+				lagging = fmt.Errorf("budget %s is not the effective budget at amount %d", id, amount)
+				break
 			}
 			mismatch := fmt.Errorf("budget %s read back as amount %v, expires %q, type %q, sku %q", id, b.Amount, b.ExpiresAt, b.BudgetType, b.SKU)
 			if !sameBudget(b, prev) {

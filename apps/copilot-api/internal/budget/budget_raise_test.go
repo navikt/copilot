@@ -2556,3 +2556,124 @@ func TestBudgetRaiseUserLockStriped(t *testing.T) {
 		t.Fatalf("logins spread over only %d of %d stripes", len(seen), len(h.userLocks))
 	}
 }
+
+// #3525: a list that still shows the budget before an applied raise this month
+// must not be built on, or two raises are credited for one increase.
+func TestBudgetRaiseStaleListAfterAppliedRaise(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		stale  int // lists that show the old budget
+		code   int
+		writes string
+	}{
+		{"stale once, then fresh", 1, http.StatusCreated, "POST,PATCH b1,PATCH b1"},
+		{"stale throughout", 99, http.StatusConflict, "POST,PATCH b1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newBudgetEnv(t, openBudgetTestDB(t))
+			e.profile("ola")
+			for _, k := range []string{"k1", "k2"} {
+				if code, out := e.raise("ola", k); code != http.StatusCreated {
+					t.Fatalf("raise %s: %d %v", k, code, out)
+				}
+			}
+			e.gh.mu.Lock()
+			stale := tc.stale
+			e.gh.editList = func(l *ghUserBudgets) {
+				if stale == 0 {
+					return
+				}
+				stale--
+				for i := range l.Budgets {
+					if l.Budgets[i].ID == "b1" {
+						l.Budgets[i].Amount = 300
+					}
+				}
+				l.Effective.BudgetAmount, l.Effective.ConsumedAmount = json.RawMessage("300"), json.RawMessage("300")
+			}
+			e.gh.mu.Unlock()
+
+			code, out := e.raise("ola", "k3")
+			if code != tc.code {
+				t.Fatalf("third raise: want %d, got %d %v", tc.code, code, out)
+			}
+			e.gh.mu.Lock()
+			writes, amount := strings.Join(e.gh.writes, ","), e.gh.budgets["ola"][0].Amount
+			e.gh.mu.Unlock()
+			if writes != tc.writes {
+				t.Errorf("writes = %s, want %s", writes, tc.writes)
+			}
+			want := 450.0
+			if tc.code == http.StatusCreated {
+				want = 600
+			}
+			if amount != want {
+				t.Errorf("GitHub amount = %v, want %v", amount, want)
+			}
+			if n := e.count("SELECT count(*) FROM budget_raises WHERE status = 'applied'"); n != int(want-150)/150 {
+				t.Errorf("applied raises = %d for a %v budget", n, want)
+			}
+		})
+	}
+}
+
+// #3525: the written budget must also be GitHub's effective budget at our
+// amount, or the user's limit may not have moved.
+func TestBudgetRaiseEffectiveBudgetMustMatch(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		edit func(*ghEffectiveBudget)
+	}{
+		{"other ID", func(e *ghEffectiveBudget) { e.ID = "shared" }},
+		{"other amount", func(e *ghEffectiveBudget) { e.BudgetAmount = json.RawMessage("300") }},
+		{"missing", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newBudgetEnv(t, openBudgetTestDB(t))
+			e.profile("ola")
+			e.h.verifyRetryDelays = []time.Duration{0, 0}
+			if code, out := e.raise("ola", "k1"); code != http.StatusCreated {
+				t.Fatalf("first raise: %d %v", code, out)
+			}
+			e.gh.mu.Lock()
+			skip := 1 // the list reserve reads stays correct
+			e.gh.editList = func(l *ghUserBudgets) {
+				if skip > 0 {
+					skip--
+					return
+				}
+				if tc.edit == nil {
+					l.Effective = nil
+					return
+				}
+				tc.edit(l.Effective)
+			}
+			e.gh.mu.Unlock()
+
+			code, out := e.raise("ola", "k2")
+			raise, _ := out["raise"].(map[string]any)
+			if code != http.StatusBadGateway || raise["status"] != "pending" {
+				t.Fatalf("want 502 pending, got %d %v", code, out)
+			}
+		})
+	}
+}
+
+func TestBudgetRaiseReadBackListError(t *testing.T) {
+	e := newBudgetEnv(t, openBudgetTestDB(t))
+	e.profile("ola")
+	e.gh.mu.Lock()
+	skip := 1
+	e.gh.editList = func(*ghUserBudgets) {
+		if skip > 0 {
+			skip--
+			e.gh.failList = 1 // the next list, the read-back, fails
+		}
+	}
+	e.gh.mu.Unlock()
+	code, out := e.raise("ola", "k1")
+	raise, _ := out["raise"].(map[string]any)
+	if code != http.StatusBadGateway || raise["status"] != "pending" {
+		t.Fatalf("want 502 pending, got %d %v", code, out)
+	}
+}
