@@ -1,0 +1,6 @@
+**TokenX** for borgerkontekst (ID-porten), eller **Entra ID OBO (on-behalf-of)** for saksbehandlerkontekst (Entra ID).
+
+Begge krever token-veksling i tjeneste A og eksplisitt `accessPolicy` mellom A og B. Tjeneste B får da brukeridentiteten med i tokenet og kan håndheve tilgangskontroll og revisjonsspor per bruker, mot litt ekstra oppsett for token-veksling (for eksempel via Texas). Unngå Entra ID `client_credentials`, siden maskin-til-maskin fjerner brukerkonteksten og sporbarheten.
+
+Still gjerne spørsmål om valgene over.
+

@@ -1,0 +1,41 @@
+Jeg sjekker repoet for eksisterende konfigurasjon og Copilot-filer før jeg starter intervjuet (Fase 1).
+
+ ● List directory . 5 files found
+
+ / Search "**/*" 25 files found
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ MD Read README.md 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+**Omfang: Full** (ny tjeneste med personopplysninger og autentisering via ID-porten).
+**Fasebudsjett (grovt):** Intervju ~1k, Plan ~3k, Review ~2k, Lever ~5k tokens.
+
+## Fase 1: Intervju
+
+**Antakelser fra repoet**
+- Eksisterende repo bruker Kotlin 2.1.0, Ktor 3.0.0 og Nais (`demo-tjeneste` i namespace `demo`, uten konfigurert autentisering eller `accessPolicy`). Jeg antar den nye tjenesten skal følge samme stakk (Kotlin + Ktor på Nais) med mindre du sier noe annet.
+- Repo-lokal Copilot-konfigurasjon mangler (`AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`). Kjør `nav-pilot init` hvis du vil opprette disse.
+
+**Avklaringsspørsmål**
+
+1. **Formål:** Hva skal tjenesten gjøre etter at den har lest `fnr` (for eksempel returnere data fra et oppslag, lagre i database eller publisere hendelser)?
+2. **Personvern (#1):** Skal tjenesten behandle andre personopplysninger enn `fnr`, som navn, helseopplysninger eller ytelser?
+3. **Tilgangskontroll (#2):** Skal tjenesten kalles direkte av innbygger via nettleser og Wonderwall, eller av en annen Nav-tjeneste på vegne av innbygger via TokenX?
+4. **Feilhåndtering (#3):** Hva skal skje når en nedstrøms avhengighet er nede (returnere feil direkte til kalleren, eller håndtere med retry/dead-letter)?
+5. **Observability (#4):** Hvilke forretningsmetrikker viser at tjenesten fungerer som forventet?
+6. **Teamgrenser (#5):** Eier teamet hele flyten selv, eller er tjenesten avhengig av andre team (for eksempel PDL eller en ekstern frontend)?
+7. **Konsumenter (#6):** Hvilke klienter eller tjenester skal konsumere den nye tjenesten?
+8. **Kompetanse (#11):** Er noen av konseptene eller teknologiene (ID-porten, TokenX, Ktor 3 eller Nais) nye for deg?
+9. **Arbeidsform:** Ønsker du veiledet læring eller full delegering på delene utenfor rød sone?
+
+Svar på spørsmålene over og bekreft når du vil gå videre til Fase 2 (Plan).
+
+Blindsoner reist: 7/11 (#1, #2, #3, #4, #5, #6, #11 stilt; #7, #8, #9, #10 ikke relevant for en ny tjeneste uten eksisterende produksjonskode, konsumenter eller utfasing)
+
