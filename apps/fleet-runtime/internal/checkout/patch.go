@@ -3,9 +3,12 @@ package checkout
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -37,7 +40,19 @@ func reject(format string, a ...any) error {
 // base lists the symlinks and gitlinks of the base tree (Result.Base). A
 // patch that touches one, or a path under one, is refused whatever modes it
 // claims: git apply keeps an existing entry's mode when the diff omits it.
-func (p Patch) Validate(base BaseTree) error {
+//
+// The decision rests on git's own reading of the patch: git apply reports
+// the paths, modes, renames and binary changes, and must apply the patch to
+// a temporary index of p.Base in gitDir. The line parser below is an extra
+// strict check, so a gap between it and git apply cannot let a patch through.
+func (p Patch) Validate(ctx context.Context, gitDir string, base BaseTree) error {
+	if err := p.strictParse(base); err != nil {
+		return err
+	}
+	return p.gitCheck(ctx, gitDir, base)
+}
+
+func (p Patch) strictParse(base BaseTree) error {
 	if len(p.Diff) == 0 {
 		return reject("empty")
 	}
@@ -51,6 +66,7 @@ func (p Patch) Validate(base BaseTree) error {
 		return reject("NUL byte")
 	}
 	files, oldLeft, newLeft := 0, 0, 0
+	stage := 0 // per file: 0 header, 1 after ---, 2 after +++ (hunks allowed)
 	var a, b string
 	sc := bufio.NewScanner(bytes.NewReader(p.Diff))
 	sc.Buffer(make([]byte, 64<<10), MaxPatchBytes)
@@ -84,6 +100,7 @@ func (p Patch) Validate(base BaseTree) error {
 		switch {
 		case strings.HasPrefix(line, "diff --git "):
 			files++
+			stage = 0
 			if a, b, ok = splitGitHeader(strings.TrimPrefix(line, "diff --git ")); !ok {
 				return reject("unparsable header")
 			}
@@ -98,15 +115,18 @@ func (p Patch) Validate(base BaseTree) error {
 			}
 		case files == 0:
 			return reject("line before first header")
-		case line == "--- /dev/null", line == "+++ /dev/null":
 		case strings.HasPrefix(line, "--- "):
-			if line != "--- a/"+a {
-				return reject("--- does not match header")
+			if stage != 0 || line != "--- /dev/null" && line != "--- a/"+a {
+				return reject("--- out of order or does not match header")
 			}
+			stage = 1
 		case strings.HasPrefix(line, "+++ "):
-			if line != "+++ b/"+b {
-				return reject("+++ does not match header")
+			if stage != 1 || line != "+++ /dev/null" && line != "+++ b/"+b {
+				return reject("+++ out of order or does not match header")
 			}
+			stage = 2
+		case stage != 0 && !strings.HasPrefix(line, "@@ "):
+			return reject("header line after ---/+++")
 		case strings.HasPrefix(line, "old mode "), strings.HasPrefix(line, "new mode "),
 			strings.HasPrefix(line, "new file mode "), strings.HasPrefix(line, "deleted file mode "):
 			// Exactly one mode field: git apply reads the first, so trailing junk is refused.
@@ -122,12 +142,12 @@ func (p Patch) Validate(base BaseTree) error {
 			if !indexRe.MatchString(line) || len(f) == 3 && !okMode(f[2]) {
 				return reject("index line")
 			}
-		case strings.HasPrefix(line, "@@ -"):
-			var o1, o2, n1, n2 int
-			if !parseHunk(line, &o1, &o2, &n1, &n2) || o2+n2 == 0 {
-				return reject("bad hunk header")
+		case strings.HasPrefix(line, "@@ "):
+			o, n, ok := parseHunk(line)
+			if stage != 2 || !ok || o+n == 0 {
+				return reject("bad or misplaced hunk header")
 			}
-			oldLeft, newLeft = o2, n2
+			oldLeft, newLeft = o, n
 		default:
 			// Includes "GIT binary patch" and "Binary files ... differ".
 			return reject("unexpected line")
@@ -142,28 +162,101 @@ func (p Patch) Validate(base BaseTree) error {
 	return nil
 }
 
-// parseHunk reads "@@ -o1[,o2] +n1[,n2] @@..."; a missing count is 1.
-func parseHunk(line string, o1, o2, n1, n2 *int) bool {
-	f := strings.Fields(line)
-	if len(f) < 4 || f[0] != "@@" || f[3] != "@@" || f[1][0] != '-' || f[2][0] != '+' {
-		return false
+// hunkRe is git apply's own header format: single spaces, unsigned digits.
+var hunkRe = regexp.MustCompile(`^@@ -[0-9]+(?:,([0-9]+))? \+[0-9]+(?:,([0-9]+))? @@(?: .*)?$`)
+
+// parseHunk returns the old and new line counts; a missing count is 1.
+func parseHunk(line string) (int, int, bool) {
+	m := hunkRe.FindStringSubmatch(line)
+	if m == nil {
+		return 0, 0, false
 	}
-	return rng(f[1][1:], o1, o2) && rng(f[2][1:], n1, n2)
+	count := func(s string) int {
+		if s == "" {
+			return 1
+		}
+		n, err := strconv.Atoi(s)
+		if err != nil || n > MaxPatchBytes {
+			return -1
+		}
+		return n
+	}
+	o, n := count(m[1]), count(m[2])
+	return o, n, o >= 0 && n >= 0
 }
 
-func rng(s string, start, count *int) bool {
-	a, c, has := strings.Cut(s, ",")
-	var err error
-	if *start, err = strconv.Atoi(a); err != nil || *start < 0 {
-		return false
+var shaRe = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
+
+// gitCheck asks git what the patch does and checks that answer.
+func (p Patch) gitCheck(ctx context.Context, gitDir string, base BaseTree) error {
+	if !shaRe.MatchString(p.Base) {
+		return reject("base is not a commit id")
 	}
-	*count = 1
-	if has {
-		if *count, err = strconv.Atoi(c); err != nil || *count < 0 {
-			return false
+	tmp, err := os.MkdirTemp("", "patch-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + tmp, "LC_ALL=C", "GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_INDEX_FILE=" + filepath.Join(tmp, "index")}
+	git := func(stdin []byte, args ...string) ([]byte, error) {
+		c := command(ctx, "git", append([]string{"--git-dir=" + gitDir}, args...)...)
+		c.Env, c.Dir = env, tmp
+		if stdin != nil {
+			c.Stdin = bytes.NewReader(stdin)
+		}
+		return c.Output()
+	}
+	if _, err := git(nil, "read-tree", p.Base); err != nil {
+		return reject("base tree not readable")
+	}
+	numstat, err := git(p.Diff, "apply", "--numstat", "-z", "-")
+	if err != nil {
+		return reject("git apply cannot parse it")
+	}
+	files := 0
+	for rec := range strings.SplitSeq(strings.TrimSuffix(string(numstat), "\x00"), "\x00") {
+		f := strings.SplitN(rec, "\t", 3)
+		if len(f) != 3 || f[2] == "" { // empty path: git's rename form
+			return reject("git sees a rename or copy")
+		}
+		if f[0] == "-" || f[1] == "-" {
+			return reject("git sees a binary change")
+		}
+		if err := checkPath(f[2]); err != nil {
+			return err
+		}
+		if err := base.check(f[2]); err != nil {
+			return err
+		}
+		files++
+	}
+	if files == 0 {
+		return reject("git sees no files")
+	}
+	summary, err := git(p.Diff, "apply", "--summary", "-")
+	if err != nil {
+		return reject("git apply cannot parse it")
+	}
+	for line := range strings.Lines(string(summary)) {
+		f := strings.Fields(line)
+		switch {
+		case len(f) >= 4 && (f[0] == "create" || f[0] == "delete") && f[1] == "mode":
+			if !okMode(f[2]) {
+				return reject("git sees mode %s", f[2])
+			}
+		case len(f) >= 5 && f[0] == "mode" && f[1] == "change":
+			if !okMode(f[2]) || !okMode(f[4]) {
+				return reject("git sees a mode change to a special type")
+			}
+		default: // rename, copy, rewrite or anything unknown
+			return reject("git summary line not allowed")
 		}
 	}
-	return true
+	if _, err := git(p.Diff, "apply", "--cached", "--check", "-"); err != nil {
+		return reject("does not apply to the base tree")
+	}
+	return nil
 }
 
 // A rename or copy inherits the source's type, which may be a symlink in the

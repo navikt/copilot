@@ -213,7 +213,7 @@ func Fetch(ctx context.Context, opts Options, ts TokenSource) (_ *Result, err er
 	}
 	commit := strings.TrimSpace(string(out))
 
-	if err := checkExpanded(git, opts.MaxBytes); err != nil {
+	if err := checkExpanded(ctx, safeEnv, repo, empty, opts.MaxBytes); err != nil {
 		return nil, err
 	}
 	if opts.beforeScan != nil {
@@ -304,33 +304,54 @@ func specialEntries(ctx context.Context, env []string, repo, dir, commit string)
 // silently, so they are refused here instead of passing unscanned.
 const maxBlob = 10 << 20
 
-const maxObjects = 2_000_000
+var maxObjects int64 = 2_000_000 // var so tests can lower it
 
 // checkExpanded bounds what the scan inflates: a small pack can hold a
-// huge blob. Total uncompressed blobs may be at most 4 x maxBytes.
-func checkExpanded(git func(...string) ([]byte, error), maxBytes int64) error {
-	out, err := git("cat-file", "--batch-all-objects", "--batch-check=%(objecttype) %(objectsize)")
+// huge blob. Total uncompressed blobs may be at most 4 x maxBytes. The
+// listing is streamed, so the object limit holds before memory grows.
+func checkExpanded(ctx context.Context, env []string, repo, dir string, maxBytes int64) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel() // kills cat-file's process group if we stop early
+	c := command(ctx, "git", "--git-dir="+repo, "cat-file", "--batch-all-objects", "--batch-check=%(objecttype) %(objectsize)")
+	c.Env, c.Dir = env, dir
+	out, err := c.StdoutPipe()
 	if err != nil {
+		return err
+	}
+	if err := c.Start(); err != nil {
 		return fmt.Errorf("cat-file: %w", err)
 	}
+	stop := func(err error) error { cancel(); _ = c.Wait(); return err }
 	// shortcut: counts distinct blobs, so one blob at many paths is scanned
 	// many times; the clone timeout bounds that, per-path accounting if it bites.
 	var total, objects int64
-	for line := range strings.Lines(string(out)) {
-		if objects++; objects > maxObjects {
-			return ErrTooLarge
+	r := bufio.NewReaderSize(out, 64) // "commit 123...": a line never fills this
+	for {
+		line, rerr := r.ReadSlice('\n')
+		if errors.Is(rerr, bufio.ErrBufferFull) {
+			return stop(fmt.Errorf("cat-file: line too long"))
 		}
-		typ, size, _ := strings.Cut(strings.TrimSpace(line), " ")
-		n, err := strconv.ParseInt(size, 10, 64)
-		if err != nil {
-			return fmt.Errorf("cat-file: %w", err)
+		if len(line) > 0 {
+			if objects++; objects > maxObjects {
+				return stop(ErrTooLarge)
+			}
+			typ, size, _ := strings.Cut(strings.TrimSpace(string(line)), " ")
+			n, err := strconv.ParseInt(size, 10, 64)
+			if err != nil {
+				return stop(fmt.Errorf("cat-file: %w", err))
+			}
+			if typ == "blob" {
+				if total += n; n > maxBlob || total > 4*maxBytes {
+					return stop(ErrTooLarge)
+				}
+			}
 		}
-		if typ != "blob" {
-			continue
+		if rerr != nil {
+			break
 		}
-		if total += n; n > maxBlob || total > 4*maxBytes {
-			return ErrTooLarge
-		}
+	}
+	if err := c.Wait(); err != nil {
+		return fmt.Errorf("cat-file: %w", err)
 	}
 	return nil
 }

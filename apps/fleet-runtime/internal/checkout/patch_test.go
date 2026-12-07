@@ -1,10 +1,39 @@
 package checkout
 
 import (
+	"context"
 	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
+
+// baseRepo builds a bare repo whose base commit has plain files, a symlink
+// docs/link and a gitlink sub, and returns a validator against it.
+func baseRepo(t *testing.T) func(diff string) error {
+	t.Helper()
+	work := t.TempDir()
+	run(t, work, "init", "-q", "-b", "main")
+	must(t, os.MkdirAll(filepath.Join(work, "src"), 0o755))
+	must(t, os.MkdirAll(filepath.Join(work, "docs"), 0o755))
+	must(t, os.WriteFile(filepath.Join(work, "src", "main.go"), []byte("package main\n// old\n"), 0o644))
+	must(t, os.WriteFile(filepath.Join(work, "docs", "other"), []byte("a\n"), 0o644))
+	must(t, os.WriteFile(filepath.Join(work, "x"), []byte("a\n"), 0o644))
+	must(t, os.Symlink("../.github", filepath.Join(work, "docs", "link")))
+	run(t, work, "add", "-A")
+	run(t, work, "update-index", "--add", "--cacheinfo", "160000,1111111111111111111111111111111111111111,sub")
+	run(t, work, "commit", "-q", "-m", "base")
+	out, err := exec.Command("git", "-C", work, "rev-parse", "HEAD").Output()
+	must(t, err)
+	commit := strings.TrimSpace(string(out))
+	base := BaseTree{"docs/link": "120000", "sub": "160000"}
+	gitDir := filepath.Join(work, ".git")
+	return func(diff string) error {
+		return Patch{Base: commit, Diff: []byte(diff)}.Validate(context.Background(), gitDir, base)
+	}
+}
 
 const okDiff = `diff --git a/src/main.go b/src/main.go
 index 1111111..2222222 100644
@@ -17,11 +46,12 @@ index 1111111..2222222 100644
 `
 
 func TestPatchValidate(t *testing.T) {
-	if err := (Patch{Diff: []byte(okDiff)}).Validate(nil); err != nil {
+	validate := baseRepo(t)
+	if err := validate(okDiff); err != nil {
 		t.Fatalf("valid patch rejected: %v", err)
 	}
-	newFile := "diff --git a/x b/x\nnew file mode 100644\nindex 0000000..1111111\n--- /dev/null\n+++ b/x\n@@ -0,0 +1 @@\n+hi\n"
-	if err := (Patch{Diff: []byte(newFile)}).Validate(nil); err != nil {
+	newFile := "diff --git a/newf b/newf\nnew file mode 100644\nindex 0000000..1111111\n--- /dev/null\n+++ b/newf\n@@ -0,0 +1 @@\n+hi\n"
+	if err := validate(newFile); err != nil {
 		t.Fatalf("new file rejected: %v", err)
 	}
 	bad := map[string]string{
@@ -62,18 +92,18 @@ func TestPatchValidate(t *testing.T) {
 		"unclean dot": strings.ReplaceAll(okDiff, "src/main.go", "src/./main.go"),
 	}
 	for name, d := range bad {
-		if err := (Patch{Diff: []byte(d)}).Validate(nil); !errors.Is(err, ErrPatch) {
+		if err := validate(d); !errors.Is(err, ErrPatch) {
 			t.Errorf("%s: err = %v, want ErrPatch", name, err)
 		}
 	}
 }
 
 func TestPatchValidateBaseAndRenames(t *testing.T) {
-	base := BaseTree{"docs/link": "120000", "sub": "160000"}
+	validate := baseRepo(t)
 	mod := func(p string) string {
 		return "diff --git a/" + p + " b/" + p + "\nindex 1111111..2222222 100644\n--- a/" + p + "\n+++ b/" + p + "\n@@ -1 +1 @@\n-a\n+b\n"
 	}
-	if err := (Patch{Diff: []byte(mod("docs/other"))}).Validate(base); err != nil {
+	if err := validate(mod("docs/other")); err != nil {
 		t.Fatalf("plain file rejected: %v", err)
 	}
 	bad := map[string]string{
@@ -88,8 +118,52 @@ func TestPatchValidateBaseAndRenames(t *testing.T) {
 		"too long":         mod(strings.Repeat("a", 4097)),
 	}
 	for name, d := range bad {
-		if err := (Patch{Diff: []byte(d)}).Validate(base); !errors.Is(err, ErrPatch) {
+		if err := validate(d); !errors.Is(err, ErrPatch) {
 			t.Errorf("%s: err = %v, want ErrPatch", name, err)
 		}
+	}
+}
+
+// Payloads a lax line parser lets through but git apply reads as a
+// traditional diff. git's own reading must refuse them even when the strict
+// parser is skipped, so each goes straight to gitCheck as well.
+func TestPatchGitDecides(t *testing.T) {
+	work := t.TempDir()
+	run(t, work, "init", "-q", "-b", "main")
+	must(t, os.MkdirAll(filepath.Join(work, ".github", "workflows"), 0o755))
+	must(t, os.WriteFile(filepath.Join(work, ".github", "workflows", "ci.yml"), []byte("name: ci\n"), 0o644))
+	must(t, os.WriteFile(filepath.Join(work, "a.txt"), []byte("a\n"), 0o644))
+	must(t, os.Symlink("target", filepath.Join(work, "link")))
+	run(t, work, "add", "-A")
+	run(t, work, "commit", "-q", "-m", "base")
+	out, err := exec.Command("git", "-C", work, "rev-parse", "HEAD").Output()
+	must(t, err)
+	p := func(d string) Patch { return Patch{Base: strings.TrimSpace(string(out)), Diff: []byte(d)} }
+	base := BaseTree{"link": "120000"}
+	gitDir := filepath.Join(work, ".git")
+	smuggle := func(hdr, target, minus, plus string) string {
+		return "diff --git a/a.txt b/a.txt\n" + hdr + "\n--- a/" + target + "\n+++ b/" + target + "\n@@ -1,1 +1,1 @@\n-" + minus + "\n+" + plus + "\n"
+	}
+	payloads := map[string]string{
+		"double space": smuggle("@@ -1,1  +1,1 @@", ".github/workflows/ci.yml", "name: ci", "name: pwned"),
+		"tab":          smuggle("@@ -1,1\t+1,1 @@", ".github/workflows/ci.yml", "name: ci", "name: pwned"),
+		"plus sign":    smuggle("@@ -1,+1 +1,1 @@", ".github/workflows/ci.yml", "name: ci", "name: pwned"),
+		"symlink":      smuggle("@@ -1,1  +1,1 @@", "link", "target", "/etc/shadow"),
+		"traditional":  "--- a/.github/workflows/ci.yml\n+++ b/.github/workflows/ci.yml\n@@ -1 +1 @@\n-name: ci\n+name: pwned\n",
+		"missing ---":  "diff --git a/a.txt b/a.txt\n@@ -1 +1 @@\n-a\n+b\n",
+	}
+	for name, d := range payloads {
+		if err := p(d).Validate(context.Background(), gitDir, base); !errors.Is(err, ErrPatch) {
+			t.Errorf("%s: Validate err = %v, want ErrPatch", name, err)
+		}
+		if name == "missing ---" {
+			continue // a valid patch to git; only the strict parser's order check refuses it
+		}
+		if err := p(d).gitCheck(context.Background(), gitDir, base); !errors.Is(err, ErrPatch) {
+			t.Errorf("%s: gitCheck err = %v, want ErrPatch", name, err)
+		}
+	}
+	if err := p("diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+b\n").Validate(context.Background(), gitDir, base); err != nil {
+		t.Fatalf("plain patch rejected: %v", err)
 	}
 }

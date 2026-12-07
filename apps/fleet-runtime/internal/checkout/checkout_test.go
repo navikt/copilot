@@ -610,3 +610,14 @@ func TestFetchRequiresSuccessfulGitLog(t *testing.T) {
 		t.Fatalf("err = %v, want ErrScanIncomplete", err)
 	}
 }
+
+func TestFetchObjectCountCapped(t *testing.T) {
+	needTools(t)
+	base := makeRepo(t, nil)
+	old := maxObjects
+	maxObjects = 3
+	t.Cleanup(func() { maxObjects = old })
+	if _, err := Fetch(context.Background(), opts(t, base), &fakeTokens{}); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("err = %v, want ErrTooLarge", err)
+	}
+}
