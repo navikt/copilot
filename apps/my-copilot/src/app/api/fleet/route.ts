@@ -283,9 +283,11 @@ export async function POST(request: Request) {
       }
       case "teamApprove": {
         // The generation and hash the approver saw, never refetched: a stale view must get 409.
-        const generation = Number(b.generation);
+        const raw: unknown = b.generation;
+        const generation =
+          typeof raw === "number" ? raw : typeof raw === "string" && /^[1-9]\d*$/.test(raw) ? Number(raw) : NaN;
         const hash = str(b, "contentHash");
-        if (!Number.isInteger(generation) || !hash) return fail(BAD_FORM, 400);
+        if (!(Number.isSafeInteger(generation) && generation > 0) || !hash) return fail(BAD_FORM, 400);
         try {
           await fleetApi.approveProfile(ns, name, generation, hash);
         } catch (err) {

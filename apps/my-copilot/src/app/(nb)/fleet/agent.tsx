@@ -237,11 +237,13 @@ function SpecSummary({ spec, namespace }: { spec: AgentProfileSpec; namespace: s
 }
 
 /** Another member of the profile's team approves the pending generation (#3583). The submitter never sees the button. */
-function TeamApproval({ profile: p, me }: { profile: AgentProfile; me?: string }) {
+function TeamApproval({ profile: p, me, teams }: { profile: AgentProfile; me?: string; teams: string[] }) {
   const approve = useFleetPost("teamApprove");
   const pending = p.status.pending;
   const waiting = p.status.conditions?.some((c) => c.reason === "AwaitingTeamApproval");
-  if (!waiting || !pending?.spec || !pending.contentHash) return null;
+  // Only another member of the profile's team can approve, and never a draft no person submitted.
+  if (!waiting || !pending?.spec || !pending.contentHash || p.status.needsResubmit) return null;
+  if (!teams.includes(p.metadata.namespace)) return null;
   const own = !!me && pending.submittedBy?.name === me;
   return (
     <VStack gap="space-8">
@@ -278,11 +280,14 @@ export function AgentDetailView({
   profile: p,
   events,
   me,
+  teams,
 }: {
   profile: AgentProfile;
   events: AuditEvent[] | null;
   /** The signed-in NAVident, to hide team approval from the submitter. */
   me?: string;
+  /** The viewer's teams; team approval shows only in the profile's own team. */
+  teams: string[];
 }) {
   const grants = p.status.grants ?? [];
   // Show what waits for approval, since status.grants describe that generation.
@@ -310,7 +315,7 @@ export function AgentDetailView({
           nytt.
         </Alert>
       )}
-      <TeamApproval profile={p} me={me} />
+      <TeamApproval profile={p} me={me} teams={teams} />
       <VStack gap="space-8">
         <Heading level="2" size="medium">
           Tilganger per MCP-server

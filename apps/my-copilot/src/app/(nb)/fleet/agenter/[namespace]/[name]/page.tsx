@@ -42,7 +42,7 @@ export default async function AgentPage({ params }: Props) {
       {"problem" in result ? (
         <FleetProblemAlert problem={result.problem} />
       ) : (
-        <AgentDetailView profile={result.data.profile} events={result.data.events} me={result.data.me} />
+        <AgentDetailView profile={result.data.profile} events={result.data.events} me={result.data.me} teams={result.data.teams} />
       )}
     </FleetFrame>
   );

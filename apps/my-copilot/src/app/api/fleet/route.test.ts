@@ -782,10 +782,14 @@ describe("POST /api/fleet", () => {
     expect(init.method).toBe("POST");
     expect(JSON.parse(init.body)).toEqual({ generation: 3, contentHash: "h3" });
     expect((await post({ ...teamApprove, contentHash: "" })).status).toBe(400);
+    for (const generation of ["", "0", "-1", "1.5", "abc", undefined])
+      expect((await post({ ...teamApprove, generation })).status).toBe(400);
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it.each([
     [404, "NotFound", "Bare medlemmer av team-a kan godkjenne agentprofilen. Be en på teamet godkjenne."],
+    [403, "SubmitterNotPerson", "Ingen person sendte inn versjon 3. Noen på team-a må sende den inn på nytt."],
     [403, "SelfApproval", "Du sendte inn denne versjonen selv. En annen på team-a må godkjenne den."],
     [409, "ContentHashMismatch", "Profilen er endret. Last inn siden på nytt og se over endringene."],
     [409, "GenerationNotPending", "Profilen er endret. Last inn siden på nytt og se over endringene."],
