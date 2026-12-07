@@ -13,7 +13,6 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -68,26 +67,7 @@ type Deps struct {
 type Handler struct {
 	cfg    Config
 	d      Deps
-	exp    LeaseExpirer
 	client *http.Client
-
-	// changed is closed and replaced after every successful revalidation. A confirmed lease end is shared by
-	// every call on that lease, so each open call re-reads its own end when this fires.
-	mu      sync.Mutex
-	changed chan struct{}
-}
-
-func (h *Handler) leaseChanged() <-chan struct{} {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.changed
-}
-
-func (h *Handler) notifyLeaseChange() {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	close(h.changed)
-	h.changed = make(chan struct{})
 }
 
 // New fails closed: off switch, wrong project, missing price or any missing dependency refuses to build.
@@ -97,10 +77,6 @@ func New(cfg Config, d Deps) (*Handler, error) {
 	}
 	if d.Verifier == nil || d.Authz == nil || d.Ledger == nil || d.Audit == nil || d.Tokens == nil {
 		return nil, errors.New("all dependencies are required")
-	}
-	exp, ok := d.Authz.(LeaseExpirer)
-	if !ok { // without it an open call outlives a short lease until the next revalidation tick
-		return nil, errors.New("authz must report the lease end (LeaseExpirer)")
 	}
 	if d.Upstream != "" && !loopbackURL(d.Upstream) {
 		return nil, errors.New("upstream override must be a loopback http(s) URL")
@@ -114,7 +90,7 @@ func New(cfg Config, d Deps) (*Handler, error) {
 	}
 	// No redirects, and no transparent retries: a retry is a new reservation made by the caller.
 	c := &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return &Handler{cfg: cfg, d: d, exp: exp, client: c, changed: make(chan struct{})}, nil
+	return &Handler{cfg: cfg, d: d, client: c}, nil
 }
 
 // loopbackURL keeps the test-only Upstream override from ever pointing at a real host.
@@ -184,7 +160,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, ErrNoAccess):
 		forbidden(w)
 		return
-	case err != nil || g.Team == "" || g.JobID == "" || g.LeaseID == "" || g.Profile != cl.AuthorizedParty:
+	case err != nil || g.Team == "" || g.JobID == "" || g.LeaseID == "" || g.Lease == nil || g.Profile != cl.AuthorizedParty:
 		reply(w, http.StatusServiceUnavailable, "unavailable")
 		return
 	}
@@ -306,19 +282,21 @@ func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, 
 	ctx, cancel := context.WithTimeout(parent, d)
 	defer cancel()
 	lost := make(chan struct{})
-	changed := h.leaseChanged() // taken before the first arm, so no confirmation in between is missed
-	go func() {                 // cancel the open call when the lease, grant or job state changes, or the lease runs out
+	go func() { // cancel the open call when the lease, grant or job state changes, or the lease runs out
 		t := time.NewTicker(h.cfg.RevalidateEvery)
 		defer t.Stop()
 		end := time.NewTimer(time.Hour)
 		defer end.Stop()
-		arm := func() bool { // false: the lease has already ended locally. Resets the timer, also to an earlier end.
-			until, ok := h.exp.LeaseValidUntil(g)
-			left := time.Until(until)
-			if !ok || left <= 0 {
+		var changed <-chan struct{}
+		// arm re-reads the generation's end, also an earlier one, and the channel for its next change.
+		// false: the generation is dead or past its end.
+		arm := func() bool {
+			until, ch, live := g.Lease.State()
+			if !live {
 				return false
 			}
-			end.Reset(left)
+			changed = ch
+			end.Reset(time.Until(until))
 			return true
 		}
 		stop := func() {
@@ -332,50 +310,49 @@ func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, 
 			return
 		}
 		// Revalidation runs beside this loop, so the lease timer can cancel the call while a lookup is still out.
+		// Its verdict reaches this loop and every other call through Leases, not through res.
 		res := make(chan error, 1)
 		busy := false
 		for {
 			select {
 			case <-ctx.Done():
 				return
-			case <-end.C:
-				if !arm() {
-					stop()
-					return
-				}
 			case <-t.C:
 				if !busy {
 					busy = true
 					go func() { res <- h.d.Authz.Revalidate(ctx, g) }()
 				}
-			case <-changed: // any call's revalidation may have moved this lease's end, earlier or later
-				changed = h.leaseChanged()
-				if !arm() {
-					stop()
-					return
-				}
+				continue
 			case err := <-res:
 				busy = false
-				if err == nil {
-					h.notifyLeaseChange()
-				}
-				if err != nil || !arm() {
+				if err != nil {
 					stop()
 					return
 				}
+			case <-end.C:
+			case <-changed:
+			}
+			if !arm() {
+				stop()
+				return
 			}
 		}
 	}()
+	// live is checked synchronously where bytes leave and where a result is accepted, so a watcher that has not
+	// run yet cannot let either happen after the lease ended.
+	live := func() bool {
+		_, _, ok := g.Lease.State()
+		return ok && ctx.Err() == nil
+	}
 
 	tok, err := h.d.Tokens.Token(ctx)
 	if err != nil || tok == "" {
 		return http.StatusBadGateway, nil, usage{}, "", "token_failed"
 	}
 	// Last check before bytes leave; nothing is sent yet, so a failure releases the hold.
-	if h.d.Authz.Revalidate(ctx, g) != nil {
+	if h.d.Authz.Revalidate(ctx, g) != nil || !live() {
 		return http.StatusServiceUnavailable, nil, usage{}, "", "lease_lost_before_send"
 	}
-	h.notifyLeaseChange()
 	base := "https://" + Host
 	if h.d.Upstream != "" {
 		base = h.d.Upstream
@@ -461,6 +438,9 @@ func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, 
 	out := *um.Total - *um.Prompt
 	if th < 0 || out < cand+th || *um.Prompt > sane {
 		return http.StatusBadGateway, nil, usage{}, gid, "usage_missing"
+	}
+	if !live() { // the result came back after the lease ended or the call was cancelled: refuse it, keep the hold
+		return http.StatusServiceUnavailable, nil, usage{}, gid, "lease_lost"
 	}
 	return http.StatusOK, buf, usage{*um.Prompt, out}, gid, "ok"
 }

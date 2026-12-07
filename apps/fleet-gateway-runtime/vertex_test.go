@@ -195,7 +195,7 @@ func TestLeaseAuthz(t *testing.T) {
 	f := newFakeNais(t)
 	a := newLeaseAuthz(f)
 	g, err := a.Authorize(ctx, profileID, "42", "lease-1", "gemini-4-neon")
-	if err != nil || g != (vertexproxy.Grant{Team: "copilot", JobID: "42", LeaseID: "lease-1", Profile: profileID}) {
+	if err != nil || g.Lease == nil || g != (vertexproxy.Grant{Team: "copilot", JobID: "42", LeaseID: "lease-1", Profile: profileID, Lease: g.Lease}) {
 		t.Fatalf("grant = %+v, %v", g, err)
 	}
 	if f.lastTarget.Load() != fleetControlAPI || f.lastLeaseBearer.Load() != "Bearer "+m2mToken {
@@ -402,7 +402,7 @@ func TestRevalidateStopsAtLocalExpiry(t *testing.T) {
 		t.Errorf("unknown lease: %v", err)
 	}
 	// Fleet-control hangs: the lookup may not outlive the last confirmed expiry.
-	a.remember(g.LeaseID, time.Now().Add(200*time.Millisecond))
+	a.leases.Publish(jobKey(profileID, "42"), g.LeaseID, g.Team, time.Now().Add(200*time.Millisecond))
 	f.leaseDelay.Store(int64(5 * time.Second))
 	start := time.Now()
 	if err := a.Revalidate(context.Background(), g); err == nil {
@@ -413,7 +413,7 @@ func TestRevalidateStopsAtLocalExpiry(t *testing.T) {
 	}
 	// Expired locally: refused without asking.
 	f.leaseDelay.Store(0)
-	a.remember(g.LeaseID, time.Now().Add(-time.Second))
+	a.leases.Publish(jobKey(profileID, "42"), g.LeaseID, g.Team, time.Now().Add(-time.Second))
 	before := f.lookups.Load()
 	if err := a.Revalidate(context.Background(), g); !errors.Is(err, vertexproxy.ErrNoAccess) || f.lookups.Load() != before {
 		t.Errorf("expired lease: err = %v, lookups %d -> %d", err, before, f.lookups.Load())
@@ -487,20 +487,106 @@ func TestMuxCapsVertexCalls(t *testing.T) {
 	}
 }
 
-// The proxy cancels an open call at the lease end only if the wired Authz tells it when that is.
+// Admission hands the call its lease generation with the confirmed end.
 func TestLeaseAuthzReportsLeaseEnd(t *testing.T) {
 	f := newFakeNais(t)
-	var authz vertexproxy.Authz = newLeaseAuthz(f)
-	exp, ok := authz.(vertexproxy.LeaseExpirer)
-	if !ok {
-		t.Fatal("leaseAuthz does not implement LeaseExpirer")
-	}
-	g, err := authz.Authorize(context.Background(), profileID, "42", "lease-1", "gemini-4-neon")
+	a := newLeaseAuthz(f)
+	g, err := a.Authorize(context.Background(), profileID, "42", "lease-1", "gemini-4-neon")
 	if err != nil {
 		t.Fatal(err)
 	}
-	until, ok := exp.LeaseValidUntil(g)
-	if left := time.Until(until); !ok || left < 50*time.Second || left > 60*time.Second {
+	until, _, live := g.Lease.State()
+	if left := time.Until(until); !live || left < 50*time.Second || left > 60*time.Second {
 		t.Errorf("lease end %v from now, want about the 60 s TTL", left)
 	}
+}
+
+// Every authoritative verdict from fleet-control ends the generation that open calls hold.
+func TestLeaseVerdictsEndGeneration(t *testing.T) {
+	for name, set := range map[string]func(f *fakeNais){
+		"no lease (404)": func(f *fakeNais) { f.leaseStatus.Store(404) },
+		"command cancel": func(f *fakeNais) { f.command.Store("cancel") },
+		"other lease ID": func(f *fakeNais) { f.leaseID.Store("lease-2") },
+		"late answer":    func(f *fakeNais) { f.leaseDelay.Store(int64(1200 * time.Millisecond)); f.leaseTTL.Store(1) },
+	} {
+		f := newFakeNais(t)
+		a := newLeaseAuthz(f)
+		g, err := a.Authorize(context.Background(), profileID, "42", "lease-1", "gemini-4-neon")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, changed, _ := g.Lease.State()
+		set(f)
+		_, _ = a.Authorize(context.Background(), profileID, "42", "lease-1", "gemini-4-neon") // another request on the job
+		select {
+		case <-changed:
+		default:
+			t.Errorf("%s: open calls were not woken", name)
+		}
+		if _, _, live := g.Lease.State(); live {
+			t.Errorf("%s: old generation still live", name)
+		}
+	}
+}
+
+// Outages publish nothing: one failed lookup must not end other calls.
+func TestLookupOutageKeepsGeneration(t *testing.T) {
+	f := newFakeNais(t)
+	a := newLeaseAuthz(f)
+	g, err := a.Authorize(context.Background(), profileID, "42", "lease-1", "gemini-4-neon")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.bare.Store(true)
+	f.leaseStatus.Store(404)
+	if _, err := a.Authorize(context.Background(), profileID, "42", "lease-1", "gemini-4-neon"); err == nil {
+		t.Fatal("bare 404 accepted")
+	}
+	if _, _, live := g.Lease.State(); !live {
+		t.Error("an outage ended the generation")
+	}
+}
+
+// Lookups for one job publish in order: a queued lookup waits for the one in flight, and a revoke followed by a
+// new admission yields a new generation the old grant cannot use.
+func TestLookupsSerializedPerJob(t *testing.T) {
+	f := newFakeNais(t)
+	a := newLeaseAuthz(f)
+	g, err := a.Authorize(context.Background(), profileID, "42", "lease-1", "gemini-4-neon")
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock, err := a.leases.Lock(context.Background(), jobKey(profileID, "42"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := a.Authorize(context.Background(), profileID, "42", "lease-1", "gemini-4-neon")
+		done <- err
+	}()
+	before := f.lookups.Load()
+	time.Sleep(50 * time.Millisecond)
+	if f.lookups.Load() != before {
+		t.Fatal("queued lookup ran while the job lock was held")
+	}
+	a.leases.Revoke(jobKey(profileID, "42"))
+	unlock()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if _, _, live := g.Lease.State(); live {
+		t.Error("revoked generation came back with the new admission")
+	}
+	if err := a.Revalidate(context.Background(), g); !errors.Is(err, vertexproxy.ErrNoAccess) {
+		t.Errorf("old grant revalidated: %v", err)
+	}
+	// A cancelled waiter leaves no lock behind.
+	unlock, _ = a.leases.Lock(context.Background(), jobKey(profileID, "42"))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := a.Authorize(ctx, profileID, "42", "lease-1", "gemini-4-neon"); err == nil {
+		t.Error("cancelled waiter ran")
+	}
+	unlock()
 }

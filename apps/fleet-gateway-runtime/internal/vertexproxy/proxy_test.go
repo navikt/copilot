@@ -30,6 +30,17 @@ type fakeAuthz struct {
 	grant      Grant
 	anyAlias   bool // grants every alias, to test the proxy's own allowlist
 	loose      bool // skips the lease comparison, to test the proxy's own check
+	leases     Leases
+	until      atomic.Value // time.Time: the lease end the next answer confirms; unset is an hour ahead
+}
+
+// publish confirms the lease end the way leaseAuthz does: every answer goes through Leases.
+func (f *fakeAuthz) publish(g Grant) *Lease {
+	end, ok := f.until.Load().(time.Time)
+	if !ok {
+		end = time.Now().Add(time.Hour)
+	}
+	return f.leases.Publish(g.Profile+"\x00"+g.JobID, g.LeaseID, g.Team, end)
 }
 
 func (f *fakeAuthz) Authorize(_ context.Context, azp, job, lease, alias string) (Grant, error) {
@@ -42,12 +53,17 @@ func (f *fakeAuthz) Authorize(_ context.Context, azp, job, lease, alias string) 
 	if (alias != NeonAlias && !f.anyAlias) || (lease != f.grant.LeaseID && !f.loose) {
 		return Grant{}, ErrNoAccess
 	}
-	return f.grant, nil
+	g := f.grant
+	g.Lease = f.publish(g)
+	return g, nil
 }
-func (f *fakeAuthz) LeaseValidUntil(Grant) (time.Time, bool) { return time.Now().Add(time.Hour), true }
-func (f *fakeAuthz) Revalidate(context.Context, Grant) error {
+func (f *fakeAuthz) Revalidate(_ context.Context, g Grant) error {
 	if e, _ := f.revalidate.Load().(error); e != nil {
 		return e
+	}
+	f.publish(g)
+	if _, _, live := g.Lease.State(); !live {
+		return ErrNoAccess
 	}
 	return nil
 }

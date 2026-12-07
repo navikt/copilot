@@ -157,9 +157,8 @@ func (v *texasVerifier) Verify(ctx context.Context, bearer string) (vertexproxy.
 type leaseAuthz struct {
 	base, texas string
 	client      *http.Client
-	now         func() time.Time // test seam; nil is time.Now
-	mu          sync.Mutex
-	validUntil  map[string]time.Time // lease ID -> request send time + TTL of the last good answer
+	now         func() time.Time // test seam for the TTL arithmetic; nil is time.Now
+	leases      vertexproxy.Leases
 }
 
 func (a *leaseAuthz) clock() time.Time {
@@ -169,27 +168,26 @@ func (a *leaseAuthz) clock() time.Time {
 	return a.now()
 }
 
-// remember keeps the local lease expiry. Expired entries are pruned on every write.
-func (a *leaseAuthz) remember(leaseID string, until time.Time) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.validUntil == nil {
-		a.validUntil = map[string]time.Time{}
-	}
-	now := a.clock()
-	for k, v := range a.validUntil {
-		if !now.Before(v) {
-			delete(a.validUntil, k)
-		}
-	}
-	a.validUntil[leaseID] = until
-}
+// errNoLease is fleet-control's own verdict that the job has no lease a model call may use.
+var errNoLease = fmt.Errorf("%w: no usable lease", vertexproxy.ErrNoAccess)
 
-func (a *leaseAuthz) known(leaseID string) (time.Time, bool) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	t, ok := a.validUntil[leaseID]
-	return t, ok
+func jobKey(azp, jobID string) string { return azp + "\x00" + jobID }
+
+// check runs one lookup and publishes its verdict for the job; the caller holds the job's lookup lock.
+// Transport errors and malformed answers publish nothing: only the call that saw them fails.
+func (a *leaseAuthz) check(ctx context.Context, azp, jobID string) (*vertexproxy.Lease, activeLease, error) {
+	l, err := a.lookup(ctx, azp, jobID)
+	if errors.Is(err, errNoLease) {
+		a.leases.Revoke(jobKey(azp, jobID))
+	}
+	if err != nil {
+		return nil, activeLease{}, err
+	}
+	gen := a.leases.Publish(jobKey(azp, jobID), l.LeaseID, l.Team, l.validUntil)
+	if !a.clock().Before(l.validUntil) { // published anyway, so every call on this lease stops too
+		return nil, activeLease{}, errors.New("lease lookup: answer arrived after the lease ended")
+	}
+	return gen, l, nil
 }
 
 type activeLease struct {
@@ -249,7 +247,7 @@ func (a *leaseAuthz) lookup(ctx context.Context, azp, jobID string) (activeLease
 	case resp.StatusCode == http.StatusUnauthorized && fromHandler: // not a published agent profile
 		return activeLease{}, vertexproxy.ErrUnknownProfile
 	case resp.StatusCode == http.StatusNotFound && fromHandler: // no live lease in the profile's scope
-		return activeLease{}, vertexproxy.ErrNoAccess
+		return activeLease{}, errNoLease
 	default:
 		return activeLease{}, fmt.Errorf("lease lookup: status %d", resp.StatusCode)
 	}
@@ -258,13 +256,10 @@ func (a *leaseAuthz) lookup(ctx context.Context, azp, jobID string) (activeLease
 		return activeLease{}, errors.New("lease lookup: malformed answer")
 	}
 	l.validUntil = sent.Add(time.Duration(l.TTLSeconds) * time.Second)
-	if !a.clock().Before(l.validUntil) {
-		return activeLease{}, errors.New("lease lookup: answer arrived after the lease ended")
-	}
 	switch l.Command {
 	case "continue":
 	case "cancel": // the job keeps its lease for one TTL so the worker can stop; it starts no new model call
-		return activeLease{}, vertexproxy.ErrNoAccess
+		return activeLease{}, errNoLease
 	default:
 		return activeLease{}, errors.New("lease lookup: unknown command")
 	}
@@ -274,39 +269,44 @@ func (a *leaseAuthz) lookup(ctx context.Context, azp, jobID string) (activeLease
 func sameLease(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
 
 func (a *leaseAuthz) Authorize(ctx context.Context, azp, jobID, leaseID, _ string) (vertexproxy.Grant, error) {
-	l, err := a.lookup(ctx, azp, jobID)
+	unlock, err := a.leases.Lock(ctx, jobKey(azp, jobID))
+	if err != nil {
+		return vertexproxy.Grant{}, err
+	}
+	defer unlock()
+	gen, l, err := a.check(ctx, azp, jobID)
 	if err != nil {
 		return vertexproxy.Grant{}, err
 	}
 	if leaseID == "" || !sameLease(l.LeaseID, leaseID) {
 		return vertexproxy.Grant{}, vertexproxy.ErrNoAccess
 	}
-	a.remember(l.LeaseID, l.validUntil)
-	return vertexproxy.Grant{Team: l.Team, JobID: jobID, LeaseID: l.LeaseID, Profile: azp}, nil
+	return vertexproxy.Grant{Team: l.Team, JobID: jobID, LeaseID: l.LeaseID, Profile: azp, Lease: gen}, nil
 }
 
-// LeaseValidUntil gives dispatch the last confirmed lease end, so it can cancel the call there.
-func (a *leaseAuthz) LeaseValidUntil(g vertexproxy.Grant) (time.Time, bool) {
-	return a.known(g.LeaseID)
-}
-
-// Revalidate fails once the last confirmed lease expiry has passed, and the lookup itself may not run past it,
+// Revalidate fails once the grant's lease generation has ended, and the lookup itself may not run past its end,
 // so a slow or unreachable fleet-control cannot keep a call alive on an ended lease.
 func (a *leaseAuthz) Revalidate(ctx context.Context, g vertexproxy.Grant) error {
-	until, ok := a.known(g.LeaseID)
-	if !ok || !a.clock().Before(until) {
+	if g.Lease == nil {
+		return vertexproxy.ErrNoAccess
+	}
+	unlock, err := a.leases.Lock(ctx, jobKey(g.Profile, g.JobID))
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	until, _, live := g.Lease.State()
+	if !live {
 		return vertexproxy.ErrNoAccess
 	}
 	ctx, cancel := context.WithDeadline(ctx, until)
 	defer cancel()
-	l, err := a.lookup(ctx, g.Profile, g.JobID)
-	if err != nil {
+	if _, _, err := a.check(ctx, g.Profile, g.JobID); err != nil {
 		return err
 	}
-	if !sameLease(l.LeaseID, g.LeaseID) || l.Team != g.Team {
+	if _, _, live := g.Lease.State(); !live { // another lease ID or team replaced this generation
 		return vertexproxy.ErrNoAccess
 	}
-	a.remember(l.LeaseID, l.validUntil)
 	return nil
 }
 

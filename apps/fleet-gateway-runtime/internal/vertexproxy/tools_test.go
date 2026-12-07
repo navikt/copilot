@@ -236,27 +236,12 @@ func TestSignatureOnlyPartAndCallIDs(t *testing.T) {
 	}
 }
 
-type expiringAuthz struct {
-	*fakeAuthz
-	until atomic.Value // time.Time
-}
-
-func (a *expiringAuthz) LeaseValidUntil(Grant) (time.Time, bool) {
-	t, ok := a.until.Load().(time.Time)
-	return t, ok
-}
-
 // A lease shorter than the revalidation interval still ends the open call at its local expiry, and the hold stays.
 func TestOpenCallStopsAtLeaseEnd(t *testing.T) {
 	e := newEnv(t)
 	e.cfg.RevalidateEvery = 10 * time.Second // the ticker never fires during this test
-	ea := &expiringAuthz{fakeAuthz: e.authz}
-	ea.until.Store(time.Now().Add(150 * time.Millisecond))
-	h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: ea, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL})
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.h = h
+	e.authz.until.Store(time.Now().Add(150 * time.Millisecond))
+	e.build(t)
 	e.reply = func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() }
 	start := time.Now()
 	w := e.do(goodPath, goodBody, nil)
@@ -267,7 +252,7 @@ func TestOpenCallStopsAtLeaseEnd(t *testing.T) {
 		t.Fatal("hold must stay: Google may have accepted the call")
 	}
 	// Already ended before the call: nothing is sent.
-	ea.until.Store(time.Now().Add(-time.Second))
+	e.authz.until.Store(time.Now().Add(-time.Second))
 	hits := e.hits.Load()
 	if w := e.do(goodPath, goodBody, nil); w.Code == 200 || e.hits.Load() != hits {
 		t.Errorf("ended lease: %d, hits %d -> %d", w.Code, hits, e.hits.Load())
@@ -277,16 +262,11 @@ func TestOpenCallStopsAtLeaseEnd(t *testing.T) {
 // A revalidation that moves the lease end keeps the call alive past the first expiry.
 func TestLeaseEndMovesWithRevalidation(t *testing.T) {
 	e := newEnv(t)
-	e.cfg.RevalidateEvery = 10 * time.Second
-	ea := &expiringAuthz{fakeAuthz: e.authz}
-	ea.until.Store(time.Now().Add(100 * time.Millisecond))
-	h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: ea, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL})
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.h = h
+	e.cfg.RevalidateEvery = 20 * time.Millisecond
+	e.authz.until.Store(time.Now().Add(100 * time.Millisecond))
+	e.build(t)
 	e.reply = func(w http.ResponseWriter, r *http.Request) {
-		ea.until.Store(time.Now().Add(time.Minute)) // as if a revalidation confirmed a fresh lease
+		e.authz.until.Store(time.Now().Add(time.Minute)) // the next revalidation confirms a fresh lease
 		time.Sleep(300 * time.Millisecond)
 		_, _ = io.WriteString(w, okReply)
 	}
@@ -295,81 +275,63 @@ func TestLeaseEndMovesWithRevalidation(t *testing.T) {
 	}
 }
 
-// An Authz that cannot report the lease end is refused, so wiring cannot drop the lease timer.
-func TestNewRequiresLeaseExpirer(t *testing.T) {
+type noLeaseAuthz struct{ *fakeAuthz }
+
+func (a noLeaseAuthz) Authorize(ctx context.Context, azp, job, lease, alias string) (Grant, error) {
+	g, err := a.fakeAuthz.Authorize(ctx, azp, job, lease, alias)
+	g.Lease = nil
+	return g, err
+}
+
+// A grant without a lease generation has no end to enforce, so it is refused before anything is sent.
+func TestGrantWithoutLeaseRefused(t *testing.T) {
 	e := newEnv(t)
-	if _, err := New(e.cfg, Deps{Verifier: e.ver, Authz: struct{ Authz }{e.authz}, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL}); err == nil {
-		t.Fatal("New accepted an Authz without LeaseValidUntil")
+	e.authz = &fakeAuthz{grant: e.authz.grant}
+	h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: noLeaseAuthz{e.authz}, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL})
+	if err != nil {
+		t.Fatal(err)
 	}
-}
-
-// hangingAuthz answers revalidations until the upstream call is open, then hangs them.
-type hangingAuthz struct {
-	*expiringAuthz
-	open atomic.Bool
-}
-
-func (a *hangingAuthz) Revalidate(ctx context.Context, _ Grant) error {
-	if !a.open.Load() {
-		return nil
+	e.h = h
+	if w := e.do(goodPath, goodBody, nil); w.Code != 503 || e.hits.Load() != 0 {
+		t.Fatalf("%d, hits %d", w.Code, e.hits.Load())
 	}
-	<-ctx.Done()
-	return ctx.Err()
-}
-
-// shorteningAuthz confirms a shorter lease on the first revalidation, which is the one just before send.
-// It waits until the watcher has armed its timer, so the shorter end can only reach it through a re-arm.
-type shorteningAuthz struct {
-	*expiringAuthz
-	armed, once sync.Once
-	ready       chan struct{}
-}
-
-func (a *shorteningAuthz) LeaseValidUntil(g Grant) (time.Time, bool) {
-	t, ok := a.expiringAuthz.LeaseValidUntil(g)
-	a.armed.Do(func() { close(a.ready) })
-	return t, ok
-}
-
-func (a *shorteningAuthz) Revalidate(context.Context, Grant) error {
-	a.once.Do(func() {
-		<-a.ready
-		a.until.Store(time.Now().Add(200 * time.Millisecond))
-	})
-	return nil
 }
 
 // A shorter lease confirmed by the pre-send revalidation moves the watcher's timer.
 func TestPreSendRevalidationShortensLease(t *testing.T) {
 	e := newEnv(t)
 	e.cfg.RevalidateEvery = 10 * time.Second // only the pre-send revalidation runs
-	ea := &expiringAuthz{fakeAuthz: e.authz}
-	ea.until.Store(time.Now().Add(time.Minute))
-	h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: &shorteningAuthz{expiringAuthz: ea, ready: make(chan struct{})}, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL})
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.h = h
+	e.build(t)
 	e.reply = func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() }
+	sa := &onceAuthz{fakeAuthz: e.authz}
+	sa.shorten.Store(true)
+	e.h.d.Authz = sa
 	start := time.Now()
 	if w := e.do(goodPath, goodBody, nil); w.Code != 503 || w.Body.String() != `{"error":"lease_lost"}` || time.Since(start) > 3*time.Second {
 		t.Fatalf("%d %s after %v", w.Code, w.Body, time.Since(start))
 	}
 }
 
+// onceAuthz confirms a lease ending in 200 ms on the next revalidation after shorten is set.
+type onceAuthz struct {
+	*fakeAuthz
+	shorten atomic.Bool
+}
+
+func (a *onceAuthz) Revalidate(ctx context.Context, g Grant) error {
+	if a.shorten.CompareAndSwap(true, false) {
+		a.until.Store(time.Now().Add(200 * time.Millisecond))
+	}
+	return a.fakeAuthz.Revalidate(ctx, g)
+}
+
 // A revalidation that confirms an earlier lease end moves the timer forward.
 func TestLeaseEndShortenedByRevalidation(t *testing.T) {
 	e := newEnv(t)
 	e.cfg.RevalidateEvery = 50 * time.Millisecond
-	ea := &expiringAuthz{fakeAuthz: e.authz}
-	ea.until.Store(time.Now().Add(time.Minute))
-	h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: ea, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL})
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.h = h
+	e.build(t)
 	e.reply = func(w http.ResponseWriter, r *http.Request) {
-		ea.until.Store(time.Now().Add(200 * time.Millisecond)) // the next revalidation confirms a shorter lease
+		e.authz.until.Store(time.Now().Add(200 * time.Millisecond)) // the next revalidation confirms a shorter lease
 		<-r.Context().Done()
 	}
 	start := time.Now()
@@ -378,18 +340,26 @@ func TestLeaseEndShortenedByRevalidation(t *testing.T) {
 	}
 }
 
-// A shorter end confirmed by one call reaches every open call on the same lease.
+// expectLost fails unless the call ended on lease_lost within 3 s of start.
+func expectLost(t *testing.T, name string, body <-chan string, start time.Time) {
+	t.Helper()
+	select {
+	case b := <-body:
+		if b != `{"error":"lease_lost"}` || time.Since(start) > 3*time.Second {
+			t.Fatalf("%s: %s after %v", name, b, time.Since(start))
+		}
+	case <-time.After(4 * time.Second):
+		t.Fatalf("%s outlived the shorter lease", name)
+	}
+}
+
+// A shorter end confirmed by one call's pre-send revalidation reaches every open call on the same lease.
 func TestShorterLeaseReachesOtherCalls(t *testing.T) {
 	e := newEnv(t)
 	e.cfg.RevalidateEvery = 10 * time.Second // only pre-send revalidations run
-	ea := &expiringAuthz{fakeAuthz: e.authz}
-	ea.until.Store(time.Now().Add(time.Minute))
-	sa := &sharedAuthz{expiringAuthz: ea}
-	h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: sa, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL})
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.h = h
+	e.build(t)
+	sa := &onceAuthz{fakeAuthz: e.authz}
+	e.h.d.Authz = sa
 	aOpen := make(chan struct{})
 	var once sync.Once
 	e.reply = func(w http.ResponseWriter, r *http.Request) { once.Do(func() { close(aOpen) }); <-r.Context().Done() }
@@ -399,40 +369,104 @@ func TestShorterLeaseReachesOtherCalls(t *testing.T) {
 	<-aOpen
 	sa.shorten.Store(true) // call B's pre-send revalidation confirms a lease ending in 200 ms
 	go func() { e.do(goodPath, goodBody, nil) }()
-	select {
-	case body := <-bodyA:
-		if body != `{"error":"lease_lost"}` || time.Since(start) > 3*time.Second {
-			t.Fatalf("call A: %s after %v", body, time.Since(start))
+	expectLost(t, "call A", bodyA, start)
+}
+
+// Admission of a request that is then refused on its body still confirms the lease end for open calls.
+func TestAdmissionShortensOpenCalls(t *testing.T) {
+	e := newEnv(t)
+	e.cfg.RevalidateEvery = 10 * time.Second
+	e.build(t)
+	aOpen := make(chan struct{})
+	e.reply = func(w http.ResponseWriter, r *http.Request) { close(aOpen); <-r.Context().Done() }
+	start := time.Now()
+	bodyA := make(chan string, 1)
+	go func() { bodyA <- e.do(goodPath, goodBody, nil).Body.String() }()
+	<-aOpen
+	e.authz.until.Store(time.Now().Add(200 * time.Millisecond))
+	if w := e.do(goodPath, `{"contents":[`, nil); w.Code != 400 {
+		t.Fatalf("call B: %d, want 400 on its body", w.Code)
+	}
+	expectLost(t, "call A", bodyA, start)
+}
+
+type callKey struct{}
+
+// handoffAuthz: call B revalidates once (pre-send) and then hangs, so only a wake from Leases can stop it.
+// Call A's first periodic revalidation after armed confirms a shorter end and lets A finish before returning,
+// so A's watcher has exited and never reads that result.
+type handoffAuthz struct {
+	*fakeAuthz
+	armed    atomic.Bool
+	bChecked atomic.Bool
+	finishA  chan struct{}
+	aDone    chan struct{}
+}
+
+func (a *handoffAuthz) Revalidate(ctx context.Context, g Grant) error {
+	if ctx.Value(callKey{}) == "B" {
+		if a.bChecked.Swap(true) {
+			<-ctx.Done()
+			return ctx.Err()
 		}
-	case <-time.After(4 * time.Second):
-		t.Fatal("call A outlived the shorter lease confirmed by call B")
+		return a.fakeAuthz.Revalidate(ctx, g)
 	}
-}
-
-type sharedAuthz struct {
-	*expiringAuthz
-	shorten atomic.Bool
-}
-
-func (a *sharedAuthz) Revalidate(context.Context, Grant) error {
-	if a.shorten.CompareAndSwap(true, false) {
+	if a.armed.CompareAndSwap(true, false) {
 		a.until.Store(time.Now().Add(200 * time.Millisecond))
+		err := a.fakeAuthz.Revalidate(ctx, g)
+		close(a.finishA)
+		<-a.aDone
+		return err
 	}
-	return nil
+	return a.fakeAuthz.Revalidate(ctx, g)
+}
+
+// A periodic revalidation that confirms a shorter end while its own call ends still reaches the other calls.
+func TestPeriodicShorteningOutlivesItsCall(t *testing.T) {
+	e := newEnv(t)
+	e.cfg.RevalidateEvery = 30 * time.Millisecond
+	e.build(t)
+	ha := &handoffAuthz{fakeAuthz: e.authz, finishA: make(chan struct{}), aDone: make(chan struct{})}
+	e.h.d.Authz = ha
+	open := make(chan struct{}, 2)
+	var n atomic.Int32
+	e.reply = func(w http.ResponseWriter, r *http.Request) {
+		first := n.Add(1) == 1 // call A is started and open before call B starts
+		open <- struct{}{}
+		if first {
+			<-ha.finishA
+			_, _ = io.WriteString(w, okReply)
+			return
+		}
+		<-r.Context().Done()
+	}
+	call := func(who string) func(*http.Request) {
+		return func(r *http.Request) {
+			*r = *r.WithContext(context.WithValue(r.Context(), callKey{}, who))
+		}
+	}
+	codeA := make(chan int, 1)
+	go func() { codeA <- e.do(goodPath, goodBody, call("A")).Code; close(ha.aDone) }()
+	<-open
+	bodyB := make(chan string, 1)
+	go func() { bodyB <- e.do(goodPath, goodBody, call("B")).Body.String() }()
+	<-open
+	start := time.Now()
+	ha.armed.Store(true)
+	if c := <-codeA; c != 200 {
+		t.Fatalf("call A: %d", c)
+	}
+	expectLost(t, "call B", bodyB, start)
 }
 
 // A lookup that hangs does not hold back the cancel at the lease end.
 func TestLeaseEndWhileLookupHangs(t *testing.T) {
 	e := newEnv(t)
 	e.cfg.RevalidateEvery = 20 * time.Millisecond
-	ea := &expiringAuthz{fakeAuthz: e.authz}
-	ea.until.Store(time.Now().Add(300 * time.Millisecond))
-	ha := &hangingAuthz{expiringAuthz: ea}
-	h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: ha, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL})
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.h = h
+	e.authz.until.Store(time.Now().Add(300 * time.Millisecond))
+	e.build(t)
+	ha := &hangingAuthz{fakeAuthz: e.authz}
+	e.h.d.Authz = ha
 	e.reply = func(w http.ResponseWriter, r *http.Request) { ha.open.Store(true); <-r.Context().Done() }
 	start := time.Now()
 	if w := e.do(goodPath, goodBody, nil); w.Code != 503 || w.Body.String() != `{"error":"lease_lost"}` || time.Since(start) > 3*time.Second {
@@ -441,6 +475,20 @@ func TestLeaseEndWhileLookupHangs(t *testing.T) {
 	if e.hits.Load() == 0 {
 		t.Fatal("the call never reached the upstream")
 	}
+}
+
+// hangingAuthz answers revalidations until the upstream call is open, then hangs them.
+type hangingAuthz struct {
+	*fakeAuthz
+	open atomic.Bool
+}
+
+func (a *hangingAuthz) Revalidate(ctx context.Context, g Grant) error {
+	if !a.open.Load() {
+		return a.fakeAuthz.Revalidate(ctx, g)
+	}
+	<-ctx.Done()
+	return ctx.Err()
 }
 
 func TestPartLimits(t *testing.T) {
