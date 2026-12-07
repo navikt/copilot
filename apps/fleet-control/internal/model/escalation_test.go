@@ -38,8 +38,14 @@ func TestClassify(t *testing.T) {
 			with(func(m map[string]any) { m["toolRisk"] = map[string]string{"t1": "read"}; m["defaultRisk"] = "propose" }), true},
 		{"unknown data category before", `{"dataCategory":"","upstream":{}}`, `{"dataCategory":"Aapen","upstream":{}}`, true},
 		// Rule 3: a legacy spec has no class; setting Fortrolig narrows nothing, anything lower escalates.
-		{"legacy class missing, Fortrolig", with(func(m map[string]any) { delete(m, "dataCategory"); m["toolRisk"] = map[string]string{"t1": "read", "t2": "read"} }),
-			with(func(m map[string]any) { m["dataCategory"] = "Fortrolig"; m["toolRisk"] = map[string]string{"t1": "read", "t2": "read"} }), false},
+		{"legacy class missing, Fortrolig", with(func(m map[string]any) {
+			delete(m, "dataCategory")
+			m["toolRisk"] = map[string]string{"t1": "read", "t2": "read"}
+		}),
+			with(func(m map[string]any) {
+				m["dataCategory"] = "Fortrolig"
+				m["toolRisk"] = map[string]string{"t1": "read", "t2": "read"}
+			}), false},
 		{"legacy class missing, Aapen", with(func(m map[string]any) { delete(m, "dataCategory") }), with(func(m map[string]any) { m["dataCategory"] = "Aapen" }), true},
 		// Rule 4: without upstream on both sides the class does not escalate; adding a route does.
 		{"route-less class change", `{"dataCategory":"Intern","registry":{"name":"n"}}`, `{"dataCategory":"Aapen","registry":{"name":"n"}}`, false},
