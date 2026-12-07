@@ -35,7 +35,7 @@ The AgentJob API allows one attempt for profiles that may write, including `Prop
 
 ## Lease and heartbeat
 
-Fleet-control's lease TTL defaults to 60 seconds (`FLEET_RUNTIME_LEASE_TTL`, allowed range 10 seconds to 10 minutes). `lease_ttl_seconds` is the remaining server TTL rounded down to whole seconds. `lease_expires_at` is in the server's clock and is for information only.
+Fleet-control's lease TTL defaults to 60 seconds (`FLEET_RUNTIME_LEASE_TTL`, allowed range 10 seconds to 10 minutes). `lease_ttl_seconds` is the remaining server TTL rounded down to whole seconds. `lease_expires_at` is in the server's clock and is for information only. A job has a fixed deadline from its first claim (`FLEET_RUNTIME_MAX_JOB_RUNTIME`, default 1 hour), kept across retries: `lease_ttl_seconds` never reaches past it, and after it heartbeat and finish return 410.
 
 Set the worker's local deadline to the monotonic **send time** of the acknowledged claim or heartbeat plus `lease_ttl_seconds`. Bound each heartbeat by the time left. A non-`200`, timeout, network error, or response that arrives after the local deadline does not extend it. A timer must stop the job locally even if the heartbeat hangs. A late reply cannot restart the job.
 

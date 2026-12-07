@@ -32,6 +32,11 @@ import (
 const (
 	// defaultLeaseTTL is FLEET_RUNTIME_LEASE_TTL when unset.
 	defaultLeaseTTL = 60 * time.Second
+	// defaultMaxRuntime is FLEET_RUNTIME_MAX_JOB_RUNTIME when unset. The
+	// design names no value; the migration backfills with the same hour.
+	defaultMaxRuntime = time.Hour
+	// reasonMaxRuntime is the result code of a job ended by its deadline.
+	reasonMaxRuntime = "max_runtime_exceeded"
 	// claimWait is the longest a claim waits for a job. It stays below common
 	// proxy idle timeouts; the server sets no WriteTimeout, so nothing cuts it.
 	claimWait = 25 * time.Second
@@ -102,7 +107,8 @@ type HeartbeatRequest struct {
 	LeaseID string `json:"lease_id"`
 }
 
-// HeartbeatResponse carries the command. continue extends the lease. cancel
+// HeartbeatResponse carries the command. continue extends the lease, but
+// never past the job's deadline (max runtime from the first claim). cancel
 // asks the runtime to stop and report; the lease then runs for at most one
 // TTL from the first delivery and is never extended past it. kill means stop
 // now: the lease has ended (TTL 0). 410 Gone means the lease is no longer
@@ -273,12 +279,22 @@ func (d *DB) SetKillSwitch(ctx context.Context, by caller, scope string, on bool
 	})
 }
 
+// deadline is job alias j's effective deadline: the stored one, or for a job
+// claimed by an older replica during rollout, its first lease plus the max
+// runtime. Every deadline check uses this, so a missing value never means
+// "no limit" or a fresh budget. A job never leased has none.
+func (d *DB) deadline(j string) string {
+	// A job never claimed has no leases: skip the lease scan (claim sweeps every queued job).
+	return fmt.Sprintf(`CASE WHEN %[1]s.attempts = 0 THEN %[1]s.deadline_at ELSE COALESCE(%[1]s.deadline_at, (SELECT min(fl.created_at) FROM runtime_leases fl WHERE fl.job_id = %[1]s.id) + interval '%[2]d milliseconds') END`, j, d.maxRuntimeOrDefault().Milliseconds())
+}
+
 // expireLeases ends leases past expiry. Their jobs go back to the queue or
 // fail per on_expiry; a job with a pending cancel or kill, an active kill
 // switch, or a dead profile does not return.
-func expireLeases(ctx context.Context, tx pgx.Tx) (int, error) {
+func (d *DB) expireLeases(ctx context.Context, tx pgx.Tx) (int, error) {
 	rows, err := tx.Query(ctx, `UPDATE runtime_leases SET ended_at = now()
-		WHERE id IN (SELECT id FROM runtime_leases WHERE ended_at IS NULL AND expires_at <= now() FOR UPDATE SKIP LOCKED)
+		WHERE id IN (SELECT l.id FROM runtime_leases l WHERE l.ended_at IS NULL AND (l.expires_at <= clock_timestamp()
+			OR EXISTS (SELECT 1 FROM runtime_jobs j WHERE j.id = l.job_id AND `+d.deadline("j")+` <= clock_timestamp())) FOR UPDATE OF l SKIP LOCKED)
 		RETURNING id::text, job_id, runtime`)
 	if err != nil {
 		return 0, err
@@ -310,16 +326,27 @@ func expireLeases(ctx context.Context, tx pgx.Tx) (int, error) {
 	}
 	for _, e := range all {
 		var team, state string
-		if err := tx.QueryRow(ctx, `UPDATE runtime_jobs j SET updated_at = now(), state = CASE
+		var overdue bool
+		// A passed deadline fails the job instead of requeueing it; kill and cancel still win.
+		if err := tx.QueryRow(ctx, `WITH o AS (SELECT COALESCE(`+d.deadline("oj")+` <= clock_timestamp(), false) AS overdue FROM runtime_jobs oj WHERE oj.id = $1)
+			UPDATE runtime_jobs j SET updated_at = now(), state = CASE
 				WHEN command = 'kill' OR EXISTS (SELECT 1 FROM runtime_kill_switches k WHERE k.scope IN ('global', 'team:' || j.team)) THEN 'killed'
 				WHEN command = 'cancel' THEN 'cancelled'
 				WHEN NOT EXISTS (`+jobProfileLive+`) THEN 'cancelled'
+				WHEN o.overdue THEN 'failed'
 				WHEN on_expiry = 'requeue' AND attempts < max_attempts THEN 'queued'
 				ELSE 'failed' END
-			WHERE id = $1 RETURNING team, state`, e.job).Scan(&team, &state); err != nil {
+			FROM o WHERE id = $1 RETURNING team, state, o.overdue AND command = 'continue' AND state = 'failed'`, e.job).Scan(&team, &state, &overdue); err != nil {
 			return 0, err
 		}
-		if err := jobAudit(ctx, tx, caller{Kind: "Application", Ident: e.runtime}, "lease_expired", team, e.job, map[string]any{"lease_id": e.lease, "after": state}); err != nil {
+		detail := map[string]any{"lease_id": e.lease, "after": state}
+		if overdue {
+			detail["reason"] = reasonMaxRuntime
+			if _, err := tx.Exec(ctx, `UPDATE runtime_jobs SET result = jsonb_build_object('code', $2::text) WHERE id = $1`, e.job, reasonMaxRuntime); err != nil {
+				return 0, err
+			}
+		}
+		if err := jobAudit(ctx, tx, caller{Kind: "Application", Ident: e.runtime}, "lease_expired", team, e.job, detail); err != nil {
 			return 0, err
 		}
 	}
@@ -332,10 +359,43 @@ func (d *DB) SweepLeases(ctx context.Context) (int, error) {
 	var n int
 	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
 		var err error
-		n, err = expireLeases(ctx, tx)
-		return err
+		if n, err = d.expireLeases(ctx, tx); err != nil {
+			return err
+		}
+		return d.failOverdueQueued(ctx, tx)
 	})
 	return n, err
+}
+
+// failOverdueQueued fails requeued jobs whose deadline has passed: a retry
+// never resets the deadline, so such a job can never be claimed again.
+func (d *DB) failOverdueQueued(ctx context.Context, tx pgx.Tx) error {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(`+killSwitchLock+`)`); err != nil {
+		return err
+	}
+	rows, err := tx.Query(ctx, `UPDATE runtime_jobs SET state = 'failed', result = jsonb_build_object('code', $1::text), updated_at = now()
+		WHERE id IN (SELECT q.id FROM runtime_jobs q WHERE q.state = 'queued' AND `+d.deadline("q")+` <= clock_timestamp() ORDER BY q.id FOR UPDATE SKIP LOCKED)
+		RETURNING id, team`, reasonMaxRuntime)
+	if err != nil {
+		return err
+	}
+	type overdueJob struct {
+		id   int64
+		team string
+	}
+	jobs, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (overdueJob, error) {
+		var j overdueJob
+		return j, row.Scan(&j.id, &j.team)
+	})
+	if err != nil {
+		return err
+	}
+	for _, j := range jobs {
+		if err := jobAudit(ctx, tx, caller{Kind: "Application", Ident: "fleet-control"}, "job_failed", j.team, j.id, map[string]any{"before": "queued", "after": "failed", "reason": reasonMaxRuntime}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // sweepLoop runs SweepLeases every interval until ctx ends, so leases expire
@@ -392,6 +452,7 @@ var errNoJob = errors.New("no job")
 
 // Claim leases the oldest claimable job of teams to runtime. A repeated token returns
 // the lease it got first; concurrent claims never share a job (SKIP LOCKED).
+// The job's deadline is set at its first claim (now + max runtime) and kept across retries; no lease outlives it.
 func (d *DB) Claim(ctx context.Context, runtime string, teams []string, token string, ttl time.Duration) (*Lease, error) {
 	if l, err := d.leaseByToken(ctx, runtime, token); err == nil || !errors.Is(err, pgx.ErrNoRows) {
 		return l, err
@@ -428,6 +489,7 @@ func (d *DB) Claim(ctx context.Context, runtime string, teams []string, token st
 		err := tx.QueryRow(ctx, `SELECT id, team, attempts + 1 FROM runtime_jobs j
 			WHERE state = 'queued' AND team = ANY($1)
 			  AND NOT EXISTS (SELECT 1 FROM runtime_kill_switches k WHERE k.scope IN ('global', 'team:' || j.team))
+			  AND COALESCE(`+d.deadline("j")+` > clock_timestamp(), true)
 			  AND EXISTS (`+jobProfileLive+`)
 			ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED`, teams).Scan(&id, &team, &attempt)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -436,11 +498,14 @@ func (d *DB) Claim(ctx context.Context, runtime string, teams []string, token st
 		if err != nil {
 			return err
 		}
-		if err := tx.QueryRow(ctx, `INSERT INTO runtime_leases (job_id, runtime, claim_token, expires_at) VALUES ($1, $2, $3, now() + $4 * interval '1 millisecond') RETURNING id::text`,
-			id, runtime, token, ttl.Milliseconds()).Scan(&leaseID); err != nil {
+		var deadline time.Time
+		if err := tx.QueryRow(ctx, `UPDATE runtime_jobs j SET state = 'leased', attempts = $2, updated_at = now(),
+				deadline_at = COALESCE(`+d.deadline("j")+`, clock_timestamp() + $3 * interval '1 millisecond') WHERE id = $1 RETURNING deadline_at`,
+			id, attempt, d.maxRuntimeOrDefault().Milliseconds()).Scan(&deadline); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE runtime_jobs SET state = 'leased', attempts = $2, updated_at = now() WHERE id = $1`, id, attempt); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO runtime_leases (job_id, runtime, claim_token, expires_at) VALUES ($1, $2, $3, LEAST(clock_timestamp() + $4 * interval '1 millisecond', $5)) RETURNING id::text`,
+			id, runtime, token, ttl.Milliseconds(), deadline).Scan(&leaseID); err != nil {
 			return err
 		}
 		return jobAudit(ctx, tx, caller{Kind: "Application", Ident: runtime}, "job_claimed", team, id, map[string]any{"lease_id": leaseID, "attempt": attempt})
@@ -467,9 +532,10 @@ func (d *DB) ActiveLease(ctx context.Context, clientID string, jobID int64) (*Ac
 
 	var l ActiveLease
 	// Read the expiry and check it in the same statement so a heartbeat cannot change it between reads.
-	err = d.pool.QueryRow(ctx, `SELECT l.claim_token, l.expires_at, `+strings.ReplaceAll(ttlSQL, "expires_at", "l.expires_at")+`, j.id, j.team, l.id::text, j.command
+	err = d.pool.QueryRow(ctx, `SELECT l.claim_token, LEAST(l.expires_at, `+d.deadline("j")+`), `+strings.ReplaceAll(ttlSQL, "expires_at", "LEAST(l.expires_at, "+d.deadline("j")+")")+`, j.id, j.team, l.id::text, j.command
 		FROM runtime_leases l JOIN runtime_jobs j ON j.id = l.job_id
 		WHERE j.id = $1 AND l.ended_at IS NULL AND l.expires_at > clock_timestamp()
+		  AND COALESCE(`+d.deadline("j")+` > clock_timestamp(), true)
 		  AND j.state = 'leased' AND j.command <> 'kill'
 		  AND NOT EXISTS (SELECT 1 FROM runtime_kill_switches k WHERE k.scope IN ('global', 'team:' || j.team))
 		  AND j.team = $2 AND j.submitted_spec->'agentProfile'->>'namespace' = $2
@@ -490,7 +556,7 @@ func (d *DB) leaseByToken(ctx context.Context, runtime, token string) (*Lease, e
 	var params string
 	var ended *time.Time
 	var expired, killed, live bool
-	err := d.pool.QueryRow(ctx, `SELECT l.id::text, `+strings.ReplaceAll(ttlSQL, "expires_at", "l.expires_at")+`, l.expires_at, l.ended_at, l.expires_at <= clock_timestamp(),
+	err := d.pool.QueryRow(ctx, `SELECT l.id::text, `+strings.ReplaceAll(ttlSQL, "expires_at", "LEAST(l.expires_at, "+d.deadline("j")+")")+`, LEAST(l.expires_at, `+d.deadline("j")+`), l.ended_at, l.expires_at <= clock_timestamp() OR COALESCE(`+d.deadline("j")+` <= clock_timestamp(), false),
 		j.command = 'kill' OR EXISTS (SELECT 1 FROM runtime_kill_switches k WHERE k.scope IN ('global', 'team:' || j.team)),
 		EXISTS (`+jobProfileLive+`), j.id, j.team, j.kind, j.params::text, j.attempts
 		FROM runtime_leases l JOIN runtime_jobs j ON j.id = l.job_id WHERE l.runtime = $1 AND l.claim_token = $2`, runtime, token).
@@ -507,7 +573,7 @@ func (d *DB) leaseByToken(ctx context.Context, runtime, token string) (*Lease, e
 }
 
 // lockLease locks runtime's active lease and its job for the rest of tx.
-func lockLease(ctx context.Context, tx pgx.Tx, runtime, leaseID string) (job int64, team, cmd string, err error) {
+func (d *DB) lockLease(ctx context.Context, tx pgx.Tx, runtime, leaseID string) (job int64, team, cmd string, err error) {
 	var ended *time.Time
 	var expired bool
 	err = tx.QueryRow(ctx, `SELECT l.job_id, l.ended_at, j.team, j.command
@@ -519,7 +585,9 @@ func lockLease(ctx context.Context, tx pgx.Tx, runtime, leaseID string) (job int
 	// Check expiry after the lock, on the wall clock: now() is fixed at
 	// transaction start and would pass a lease that expired while waiting.
 	if err == nil {
-		err = tx.QueryRow(ctx, `SELECT expires_at <= clock_timestamp() FROM runtime_leases WHERE id = $1::uuid`, leaseID).Scan(&expired)
+		// A passed job deadline ends the lease too, even before the lease row says so.
+		err = tx.QueryRow(ctx, `SELECT l.expires_at <= clock_timestamp() OR COALESCE(`+d.deadline("j")+` <= clock_timestamp(), false)
+			FROM runtime_leases l JOIN runtime_jobs j ON j.id = l.job_id WHERE l.id = $1::uuid`, leaseID).Scan(&expired)
 	}
 	if err == nil && (ended != nil || expired) {
 		err = refuse(http.StatusGone, ReasonLeaseEnded, "lease is no longer held; stop the job")
@@ -532,7 +600,7 @@ func lockLease(ctx context.Context, tx pgx.Tx, runtime, leaseID string) (job int
 func (d *DB) Heartbeat(ctx context.Context, runtime, leaseID string, ttl time.Duration) (HeartbeatResponse, error) {
 	var out HeartbeatResponse
 	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
-		job, team, cmd, err := lockLease(ctx, tx, runtime, leaseID)
+		job, team, cmd, err := d.lockLease(ctx, tx, runtime, leaseID)
 		if err != nil {
 			return err
 		}
@@ -576,7 +644,8 @@ func (d *DB) Heartbeat(ctx context.Context, runtime, leaseID string, ttl time.Du
 		var first bool
 		if err := tx.QueryRow(ctx, `UPDATE runtime_leases SET
 				cancel_delivered_at = CASE WHEN $3 THEN COALESCE(cancel_delivered_at, now()) END,
-				expires_at = CASE WHEN $3 THEN LEAST(clock_timestamp(), COALESCE(cancel_delivered_at, now())) ELSE clock_timestamp() END + $2 * interval '1 millisecond'
+				expires_at = LEAST(CASE WHEN $3 THEN LEAST(clock_timestamp(), COALESCE(cancel_delivered_at, now())) ELSE clock_timestamp() END + $2 * interval '1 millisecond',
+					(SELECT `+d.deadline("hj")+` FROM runtime_jobs hj WHERE hj.id = runtime_leases.job_id))
 			WHERE id = $1::uuid
 			RETURNING expires_at, `+ttlSQL+`, $3 AND cancel_delivered_at = now()`, leaseID, ttl.Milliseconds(), cmd == cmdCancel).
 			Scan(&out.LeaseExpiresAt, &out.LeaseTTLSeconds, &first); err != nil {
@@ -595,7 +664,7 @@ func (d *DB) Heartbeat(ctx context.Context, runtime, leaseID string, ttl time.Du
 // in result and the audit row.
 func (d *DB) Finish(ctx context.Context, runtime, leaseID string, ok bool, code, message string) error {
 	return pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
-		job, team, cmd, err := lockLease(ctx, tx, runtime, leaseID)
+		job, team, cmd, err := d.lockLease(ctx, tx, runtime, leaseID)
 		if err != nil {
 			return err
 		}
@@ -620,8 +689,14 @@ func (d *DB) Finish(ctx context.Context, runtime, leaseID string, ok bool, code,
 		if _, err := tx.Exec(ctx, `UPDATE runtime_leases SET ended_at = now() WHERE id = $1::uuid`, leaseID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE runtime_jobs SET state = $2, result = $3::jsonb, updated_at = now() WHERE id = $1`, job, state, string(result)); err != nil {
-			return err
+		// Rechecked here: the deadline may pass between lockLease and this write; 410 rolls the finish back.
+		tag, uerr := tx.Exec(ctx, `UPDATE runtime_jobs j SET state = $2, result = $3::jsonb, updated_at = now()
+			WHERE id = $1 AND NOT COALESCE(`+d.deadline("j")+` <= clock_timestamp(), false)`, job, state, string(result))
+		if uerr != nil {
+			return uerr
+		}
+		if tag.RowsAffected() == 0 {
+			return refuse(http.StatusGone, ReasonLeaseEnded, "lease is no longer held; stop the job")
 		}
 		return jobAudit(ctx, tx, caller{Kind: "Application", Ident: runtime}, "job_"+state, team, job, map[string]any{"lease_id": leaseID, "code": code, "reported_ok": ok})
 	})
@@ -633,14 +708,25 @@ type runtimeAuth struct {
 	a     *auth.Authz
 	allow map[string][]string // client id to the teams whose jobs it may claim
 	ttl   time.Duration
-	wait  time.Duration
+	// maxRuntime is each job's deadline, counted from its first claim.
+	maxRuntime time.Duration
+	wait       time.Duration
 }
 
 // runtimeAuthFromEnv reads FLEET_RUNTIME_CLIENT_IDS (comma-separated
 // <Entra client id>=<team>[|<team>...]) and FLEET_RUNTIME_LEASE_TTL. An unset allowlist returns nil:
 // the /runtime routes are not mounted.
 func runtimeAuthFromEnv(a *auth.Authz) (*runtimeAuth, error) {
-	return newRuntimeAuth(a, os.Getenv("FLEET_RUNTIME_CLIENT_IDS"), os.Getenv("FLEET_RUNTIME_LEASE_TTL"))
+	ra, err := newRuntimeAuth(a, os.Getenv("FLEET_RUNTIME_CLIENT_IDS"), os.Getenv("FLEET_RUNTIME_LEASE_TTL"))
+	if ra == nil || err != nil {
+		return ra, err
+	}
+	if raw := os.Getenv("FLEET_RUNTIME_MAX_JOB_RUNTIME"); raw != "" {
+		if ra.maxRuntime, err = time.ParseDuration(raw); err != nil || ra.maxRuntime < time.Minute || ra.maxRuntime > 24*time.Hour {
+			return nil, errors.New("FLEET_RUNTIME_MAX_JOB_RUNTIME must be a duration from 1m to 24h")
+		}
+	}
+	return ra, nil
 }
 
 func newRuntimeAuth(a *auth.Authz, ids, ttlRaw string) (*runtimeAuth, error) {
@@ -673,7 +759,7 @@ func newRuntimeAuth(a *auth.Authz, ids, ttlRaw string) (*runtimeAuth, error) {
 			return nil, errors.New("FLEET_RUNTIME_LEASE_TTL must be a duration from 10s to 10m")
 		}
 	}
-	return &runtimeAuth{a: a, allow: allow, ttl: ttl, wait: claimWait}, nil
+	return &runtimeAuth{a: a, allow: allow, ttl: ttl, maxRuntime: defaultMaxRuntime, wait: claimWait}, nil
 }
 
 type runtimeHandler func(w http.ResponseWriter, r *http.Request, js jobStore, runtime string) error
