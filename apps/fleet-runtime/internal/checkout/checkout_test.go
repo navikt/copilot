@@ -263,6 +263,9 @@ func TestFetchRejectsInput(t *testing.T) {
 		{"org/repo/extra", "main"},
 		{"org/repo", "a..b"},
 		{"org/repo", "-main"},
+		{"org/repo", "HEAD"},
+		{"org/repo", "FETCH_HEAD"},
+		{"org/repo", "refs/heads/main"},
 	} {
 		_, err := Fetch(context.Background(), Options{Repo: c.repo, Ref: c.ref, Dir: t.TempDir()}, &fakeTokens{})
 		if !errors.Is(err, ErrInput) {
@@ -434,7 +437,7 @@ func TestFetchTokenOnlyInCloneHeaderEnv(t *testing.T) {
 			}
 		}
 	}
-	if seen["git"] < 3 || seen["helper"] < 1 || seen["leaks"] != 1 {
+	if seen["git"] < 3 || seen["helper"] < 1 || seen["leaks"] != 2 {
 		t.Errorf("calls seen %v, want git, helper and gitleaks", seen)
 	}
 	must(t, filepath.WalkDir(o.Dir, func(p string, d fs.DirEntry, err error) error {
@@ -596,6 +599,37 @@ func TestFetchTreeEntrySizeCapped(t *testing.T) {
 
 // If the shim around git log dies before it records anything, the remaining
 // successful calls (ls-remote) must not count as a complete scan.
+// A key split over two commits has no single diff that holds it whole, so
+// only the tree scan sees it.
+func TestFetchSecretSplitAcrossCommits(t *testing.T) {
+	needTools(t)
+	key := "-----BEGIN " + "RSA PRIVATE KEY-----\n" + strings.Repeat("MIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gunVTLw7onLRnrq0\n", 4)
+	end := "-----END " + "RSA PRIVATE KEY-----\n"
+	base := makeRepo(t, func(work string) {
+		must(t, os.WriteFile(filepath.Join(work, "id"), []byte(key), 0o644))
+		run(t, work, "add", "-A")
+		run(t, work, "commit", "-q", "-m", "half")
+		must(t, os.WriteFile(filepath.Join(work, "id"), []byte(key+end), 0o644))
+	})
+	var sf *SecretFoundError
+	if _, err := Fetch(context.Background(), opts(t, base), &fakeTokens{}); !errors.As(err, &sf) {
+		t.Fatalf("err = %v, want secret_found", err)
+	}
+}
+
+// gitleaks drops a source error to stderr and still exits 0 with [].
+func TestFetchFailsOnGitleaksStderr(t *testing.T) {
+	needTools(t)
+	fake := filepath.Join(t.TempDir(), "gitleaks")
+	script := "#!/bin/sh\nfor a; do [ \"$p\" = --report-path ] && echo '[]' > \"$a\"; p=$a; done\nfor r; do :; done\ngit --git-dir=\"$r\" log --all >/dev/null\necho 'refname is ambiguous' >&2\n"
+	must(t, os.WriteFile(fake, []byte(script), 0o755))
+	o := opts(t, makeRepo(t, nil))
+	o.gitleaks = fake
+	if _, err := Fetch(context.Background(), o, &fakeTokens{}); !errors.Is(err, ErrScanIncomplete) {
+		t.Fatalf("err = %v, want ErrScanIncomplete", err)
+	}
+}
+
 func TestFetchRequiresSuccessfulGitLog(t *testing.T) {
 	needTools(t)
 	base := makeRepo(t, nil)

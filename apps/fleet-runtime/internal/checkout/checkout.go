@@ -86,7 +86,8 @@ var (
 // command's own environment.
 func Fetch(ctx context.Context, opts Options, ts TokenSource) (_ *Result, err error) {
 	if !repoRe.MatchString(opts.Repo) || strings.Contains(opts.Repo, "..") ||
-		!refRe.MatchString(opts.Ref) || strings.Contains(opts.Ref, "..") || strings.HasSuffix(opts.Ref, ".lock") {
+		!refRe.MatchString(opts.Ref) || strings.Contains(opts.Ref, "..") || strings.HasSuffix(opts.Ref, ".lock") ||
+		strings.HasSuffix(opts.Ref, "HEAD") || strings.HasPrefix(opts.Ref, "refs/") { // HEAD, FETCH_HEAD...: ambiguous to git log
 		return nil, ErrInput
 	}
 	if opts.Depth <= 0 {
@@ -194,7 +195,7 @@ func Fetch(ctx context.Context, opts Options, ts TokenSource) (_ *Result, err er
 	// Header scoped to the base URL, so a redirect elsewhere never gets it.
 	cloneEnv := withCfg([2]string{"http." + opts.baseURL + ".extraHeader",
 		"Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte("x-access-token:"+tok))})
-	err = runCapped(ctx, cloneEnv, work, opts.MaxBytes, nil, "git", "clone", "--bare", "--quiet", "--template="+empty,
+	err = runCapped(ctx, cloneEnv, work, opts.MaxBytes, nil, nil, "git", "clone", "--bare", "--quiet", "--template="+empty,
 		"--no-tags", "--single-branch", "--no-recurse-submodules", "--depth", strconv.Itoa(opts.Depth),
 		"--branch", opts.Ref, "--", opts.baseURL+opts.Repo+".git", repo)
 	revokeNow()
@@ -219,26 +220,31 @@ func Fetch(ctx context.Context, opts Options, ts TokenSource) (_ *Result, err er
 	if err := checkExpanded(ctx, safeEnv, repo, empty, opts.MaxBytes); err != nil {
 		return nil, err
 	}
-	if opts.beforeScan != nil {
-		opts.beforeScan(repo)
-	}
 	realGit := opts.realGit
 	if realGit == "" {
 		if realGit, err = exec.LookPath("git"); err != nil {
 			return nil, err
 		}
 	}
-	if err := scan(ctx, opts.gitleaks, realGit, safeEnv, repo, empty, work); err != nil {
-		return nil, err
-	}
-
 	// A shallow clone bundles with a dangling parent, so the sandbox gets one
-	// parentless commit with the scanned tree. Patches apply to that tree.
+	// parentless commit with the tree. It is made first, so the main scan
+	// reads exactly what goes into the bundle.
 	out, err = git("commit-tree", "-m", "fleet checkout "+commit, commit+"^{tree}")
 	if err != nil {
 		return nil, fmt.Errorf("commit-tree: %w", err)
 	}
-	if _, err := git("update-ref", "refs/heads/"+opts.Ref, strings.TrimSpace(string(out))); err != nil {
+	synthetic := strings.TrimSpace(string(out))
+	if opts.beforeScan != nil {
+		opts.beforeScan(repo)
+	}
+	// Both scans must pass: the history, and the tree the sandbox gets.
+	if err := scan(ctx, opts.gitleaks, realGit, safeEnv, repo, empty, work); err != nil {
+		return nil, err
+	}
+	if err := scanTree(ctx, opts.gitleaks, safeEnv, repo, empty, work, synthetic, opts.MaxBytes); err != nil {
+		return nil, err
+	}
+	if _, err := git("update-ref", "refs/heads/"+opts.Ref, synthetic); err != nil {
 		return nil, fmt.Errorf("update-ref: %w", err)
 	}
 	baseTree, err := specialEntries(ctx, safeEnv, repo, empty, commit)
@@ -397,7 +403,6 @@ func scan(ctx context.Context, bin, realGit string, env []string, repo, empty, d
 	if err := os.WriteFile(cfg, gitleaksConfig, 0o600); err != nil {
 		return err
 	}
-	defer func() { _ = os.Remove(report) }() // redacted, but holds file names and rule hits
 	// gitleaks git exits 0 with an empty report when its own git log fails or
 	// is killed (a big repo can get it OOM-killed). So gitleaks finds a git
 	// shim first on PATH that records every call's start and exit status; the
@@ -416,19 +421,69 @@ func scan(ctx context.Context, bin, realGit string, env []string, repo, empty, d
 	// -m and --text: secrets added in merges or in files git calls binary.
 	// --no-renames: a pure rename has no added lines, so rules keyed on the
 	// new file name would never see the content.
-	err := runCapped(ctx, append(env[:len(env):len(env)], "GITLEAKS_CONFIG="+cfg,
+	err := runLeaks(ctx, append(env[:len(env):len(env)], "GITLEAKS_CONFIG="+cfg,
 		"PATH="+shim+string(os.PathListSeparator)+os.Getenv("PATH"),
-		"FLEET_REAL_GIT="+realGit, "FLEET_GIT_STATUS="+status), dir, dirSize(dir)+16<<20, nil,
-		bin, "git", "--no-banner", "--redact", "--log-level", "error",
-		"--config", cfg, "--gitleaks-ignore-path", empty, "--ignore-gitleaks-allow",
-		"--log-opts", "--all --full-history -m --text --no-renames",
-		"--exit-code", "0", "--report-format", "json", "--report-path", report, repo)
+		"FLEET_REAL_GIT="+realGit, "FLEET_GIT_STATUS="+status), dir, report,
+		bin, "git", "--config", cfg, "--gitleaks-ignore-path", empty,
+		"--log-opts", "--all --full-history -m --text --no-renames", repo)
 	if err != nil {
-		return fmt.Errorf("gitleaks: %w", err) // fail closed: no scan, no bundle
+		return err
 	}
 	if err := gitCallsOK(status); err != nil {
 		return err
 	}
+	return readReport(report)
+}
+
+// scanTree runs gitleaks dir over the exact tree the sandbox gets, written
+// out as plain files (core.symlinks=false: a symlink becomes a file holding
+// its target). This is the main check: no git log, no diffs, so a secret
+// split across commits is whole here.
+func scanTree(ctx context.Context, bin string, env []string, repo, empty, dir, rev string, maxBytes int64) error {
+	cfg, report, tree := filepath.Join(dir, "gitleaks.toml"), filepath.Join(dir, "tree.json"), filepath.Join(dir, "tree")
+	if err := os.WriteFile(cfg, gitleaksConfig, 0o600); err != nil {
+		return err
+	}
+	if err := os.Mkdir(tree, 0o700); err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(tree) }()
+	treeEnv := append(env[:len(env):len(env)], "GIT_INDEX_FILE="+filepath.Join(dir, "tree.index"))
+	if err := runCapped(ctx, treeEnv, dir, dirSize(dir)+4*maxBytes, nil, nil,
+		"git", "--git-dir="+repo, "--work-tree="+tree, "checkout", "-f", rev, "--", "."); err != nil {
+		return fmt.Errorf("export tree: %w", err)
+	}
+	if err := runLeaks(ctx, append(env[:len(env):len(env)], "GITLEAKS_CONFIG="+cfg), dir, report,
+		bin, "dir", "--config", cfg, "--gitleaks-ignore-path", empty, tree); err != nil {
+		return err
+	}
+	return readReport(report)
+}
+
+// runLeaks runs gitleaks with the flags both scans share. gitleaks reports
+// some source errors only on stderr and still exits 0 with an empty report,
+// so any stderr output fails the scan. Its text is never logged.
+func runLeaks(ctx context.Context, env []string, dir, report, bin string, args ...string) error {
+	var stderr countWriter
+	args = append(args[:1:1], append([]string{"--no-banner", "--no-color", "--redact", "--log-level", "error",
+		"--ignore-gitleaks-allow", "--exit-code", "0", "--report-format", "json", "--report-path", report}, args[1:]...)...)
+	if err := runCapped(ctx, env, dir, dirSize(dir)+16<<20, nil, &stderr, bin, args...); err != nil {
+		return fmt.Errorf("gitleaks: %w", err) // fail closed: no scan, no bundle
+	}
+	if stderr > 0 {
+		return ErrScanIncomplete
+	}
+	return nil
+}
+
+// countWriter counts bytes and keeps none: stderr may quote repo content.
+type countWriter int
+
+func (c *countWriter) Write(p []byte) (int, error) { *c += countWriter(len(p)); return len(p), nil }
+
+// readReport counts the findings in a gitleaks JSON report, then removes it.
+func readReport(report string) error {
+	defer func() { _ = os.Remove(report) }() // redacted, but holds file names and rule hits
 	if fi, err := os.Stat(report); err != nil || fi.Size() > 16<<20 {
 		return fmt.Errorf("gitleaks report missing or too large")
 	}
@@ -471,11 +526,11 @@ func gitCallsOK(dir string) error {
 }
 
 // runCapped runs a command and kills it if dir grows past max bytes.
-func runCapped(ctx context.Context, env []string, dir string, max int64, stdin io.Reader, name string, args ...string) error {
+func runCapped(ctx context.Context, env []string, dir string, max int64, stdin io.Reader, stderr io.Writer, name string, args ...string) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	c := command(ctx, name, args...)
-	c.Env, c.Dir, c.Stdin = env, dir, stdin
+	c.Env, c.Dir, c.Stdin, c.Stderr = env, dir, stdin, stderr
 	if err := c.Start(); err != nil {
 		return err
 	}

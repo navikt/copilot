@@ -217,7 +217,13 @@ func (p Patch) gitCheck(ctx context.Context, gitDir, commit string, base BaseTre
 	}
 	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + tmp, "LC_ALL=C", "GIT_CONFIG_NOSYSTEM=1",
 		"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_INDEX_FILE=" + filepath.Join(tmp, "index"),
-		"GIT_OBJECT_DIRECTORY=" + objects, "GIT_ALTERNATE_OBJECT_DIRECTORIES=" + filepath.Join(gitDir, "objects")}
+		"GIT_OBJECT_DIRECTORY=" + objects, "GIT_ALTERNATE_OBJECT_DIRECTORIES=" + filepath.Join(gitDir, "objects"),
+		"TMPDIR=" + tmp, "GIT_NO_REPLACE_OBJECTS=1", "GIT_CONFIG_COUNT=5",
+		"GIT_CONFIG_KEY_0=core.hooksPath", "GIT_CONFIG_VALUE_0=" + os.DevNull,
+		"GIT_CONFIG_KEY_1=core.fsmonitor", "GIT_CONFIG_VALUE_1=false",
+		"GIT_CONFIG_KEY_2=core.attributesFile", "GIT_CONFIG_VALUE_2=" + os.DevNull,
+		"GIT_CONFIG_KEY_3=diff.external", "GIT_CONFIG_VALUE_3=",
+		"GIT_CONFIG_KEY_4=gc.auto", "GIT_CONFIG_VALUE_4=0"}
 	git := func(stdin []byte, args ...string) ([]byte, error) {
 		c := command(ctx, "git", append([]string{"--git-dir=" + gitDir}, args...)...)
 		c.Env, c.Dir = env, tmp
@@ -276,7 +282,7 @@ func (p Patch) gitCheck(ctx context.Context, gitDir, commit string, base BaseTre
 	// entry git reports against the base commit.
 	// Applying writes whole result blobs: small edits to many copies of one
 	// big file can be far larger than the patch, so the temp dir is capped.
-	switch err := runCapped(ctx, env, tmp, maxApplyBytes, bytes.NewReader(p.Diff), "git", "--git-dir="+gitDir, "apply", "--cached", "-"); {
+	switch err := runCapped(ctx, env, tmp, maxApplyBytes, bytes.NewReader(p.Diff), nil, "git", "--git-dir="+gitDir, "apply", "--cached", "-"); {
 	case errors.Is(err, ErrTooLarge):
 		return reject("result larger than %d bytes", maxApplyBytes)
 	case err != nil:

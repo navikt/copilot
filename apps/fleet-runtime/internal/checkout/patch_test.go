@@ -255,9 +255,15 @@ func TestPatchDevNullRename(t *testing.T) {
 		out, err := exec.Command("git", "-C", work, "rev-parse", "HEAD").Output()
 		must(t, err)
 		commit, gitDir := strings.TrimSpace(string(out)), filepath.Join(work, ".git")
-		p := Patch{Base: commit, Diff: []byte(payload)}
+		diff := payload
+		if kind == "gitlink" { // git apply reads a gitlink as "Subproject commit <sha>"
+			diff = "diff --git a/innocent.txt b/innocent.txt\n--- /dev/null\n+++ b/innocent.txt\n@@ -1 +1 @@\n" +
+				"-Subproject commit 1111111111111111111111111111111111111111\n+Subproject commit 2222222222222222222222222222222222222222\n"
+		}
+		p := Patch{Base: commit, Diff: []byte(diff)}
 		// The base list is left empty on purpose: the end state must catch it alone.
-		if err := p.gitCheck(context.Background(), gitDir, commit, nil); !errors.Is(err, ErrPatch) {
+		if err := p.gitCheck(context.Background(), gitDir, commit, nil); !errors.Is(err, ErrPatch) ||
+			!strings.Contains(err.Error(), "result has mode") {
 			t.Errorf("%s: gitCheck err = %v, want ErrPatch", kind, err)
 		}
 		if err := p.Validate(context.Background(), gitDir, commit, nil); !errors.Is(err, ErrPatch) {
