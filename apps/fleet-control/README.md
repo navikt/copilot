@@ -6,15 +6,15 @@ Single source of truth for the MCP registry and fleet-gateway routes (#2334). It
 
 Every `/internal/v1` request needs an Entra app token (client credentials) from an allowed caller. fleet-control validates it with Texas and maps `azp` to a caller by the full client id from config, never by name.
 
-| Endpoint                              | fleet-gateway | mcp-registry |
-| ------------------------------------- | ------------- | ------------ |
-| `GET /internal/v1/snapshots/routes`   | yes           | no           |
-| `GET /internal/v1/snapshots/registry` | no            | yes          |
-| `GET /internal/v1/runtime/leases` (only with `FLEET_LEASE_LOOKUP=on`) | yes | no |
+| Endpoint                              | fleet-gateway | mcp-registry | fleet-gateway-runtime (dev only) |
+| ------------------------------------- | ------------- | ------------ | -------------------------------- |
+| `GET /internal/v1/snapshots/routes`   | yes           | no           | no                               |
+| `GET /internal/v1/snapshots/registry` | no            | yes          | no                               |
+| `GET /internal/v1/runtime/leases` (only with `FLEET_LEASE_LOOKUP=on`) | yes | no | yes, without `claim_token` |
 
 Missing or invalid token, or a user token: 401. Valid app token from another caller: 403. Texas unreachable or failing: 503. None of them return data.
 
-`accessPolicy.inbound` admits the same two apps at the network layer.
+`accessPolicy.inbound` admits the same apps at the network layer; fleet-gateway-runtime only in dev.
 
 ## Write API
 
@@ -137,7 +137,8 @@ Not built yet: the public ingress fleet-runtime will reach this through (#2686),
 | `FLEET_CONTROL_STATIC_TEAMS`              | Local fallback without a service account token path: JSON mapping teams to member emails. The app trims emails and matches them case-insensitively against the token's `preferred_username`. Setting this variable when `NAIS_CLUSTER_NAME` is set, even empty, stops startup, even if the variable is empty or a service account token path is set. |
 | `FLEET_RUNTIME_CLIENT_IDS`                | fleet-runtime's Entra client ids and the teams each serves, comma-separated: `<client-id>=<team>[\|<team>...]`. An entry without teams stops startup. Unset: no `/runtime` routes                                                                                                                                                                                                           |
 | `FLEET_RUNTIME_LEASE_TTL`                 | Lease TTL, 10s to 10m. Default 60s                                                                                                                                                                                                                                                                                                                                                          |
-| `FLEET_LEASE_LOOKUP` | `on` mounts `GET /internal/v1/runtime/leases` for the gateway app (active lease: job, claim token, expiry). Empty: off. Any other value stops startup. See `docs/fleet-runtime-job-contract.md` |
+| `FLEET_LEASE_LOOKUP` | `on` mounts `GET /internal/v1/runtime/leases` (active lease: job, team, lease, expiry, `command`). The gateway also gets the claim token; the runtime gateway (dev) does not. Empty: off. Any other value stops startup. See `docs/fleet-runtime-job-contract.md` |
+| `FLEET_GATEWAY_RUNTIME_CLIENT_ID` | fleet-gateway-runtime's Entra client id (the Vertex proxy, #3369), local fallback for `AZURE_APP_PRE_AUTHORIZED_APPS`. Lease lookup only. Outside a dev cluster any id stops startup; it must differ from the other callers and admin clients |
 | `FLEET_RUNTIME_SWEEP_INTERVAL`            | Lease sweep interval, 1s to 5m. Default 15s                                                                                                                                                                                                                                                                                                                                                 |
 | `FLEET_CONTROL_OPERATOR_TEAM`             | Platform team: the only approver of MCPServer versions, revocation in every namespace, vendor registry names, global job kill switch. Dev and prod: `copilot`. Unset: nobody                                                                                                                                                                                                                                                                                                                     |
 | `NAIS_CLUSTER_NAME`                       | Set by Nais. Route targets must be in this cluster |

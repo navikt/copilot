@@ -8,7 +8,7 @@ import {
   type TeamApp,
 } from "@/lib/fleet-control";
 import { isName, isSameOrigin } from "@/lib/fleet-names";
-import { isRegistryOnly, mergeHeld, newLoopback } from "@/lib/fleet-wizard";
+import { CLEARABLE_REGISTRY_FIELDS, isRegistryOnly, mergeHeld, newLoopback } from "@/lib/fleet-wizard";
 import { BodyTooLarge, MAX_BODY_BYTES, readCapped } from "@/lib/read-capped";
 import { issueCursor, issueHandle, openCursor, readHandle, readKeys } from "./codec";
 import { readEnvelope, type Answer } from "./envelope";
@@ -23,8 +23,14 @@ const editScope = (env: Environment, team: string, name: string) => ({ env, kind
 const jsonObject = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
 const optionalString = (value: unknown) => value === undefined || typeof value === "string";
-const registryObject = (value: unknown) =>
-  jsonObject(value) &&
+const clearable = (value: Record<string, unknown>) =>
+  Object.fromEntries(
+    Object.entries(value).filter(
+      ([k, v]) => !(v === null && (CLEARABLE_REGISTRY_FIELDS as readonly string[]).includes(k))
+    )
+  );
+const registryObject = (raw: unknown) => jsonObject(raw) && registryFields(clearable(raw));
+const registryFields = (value: Record<string, unknown>) =>
   ["name", "title", "description", "version", "websiteUrl"].every((key) => optionalString(value[key])) &&
   (value.tags === undefined || (Array.isArray(value.tags) && value.tags.every((tag) => typeof tag === "string"))) &&
   (value.repository === undefined ||
@@ -329,7 +335,10 @@ async function write(request: Request, ctx: Context, resource?: { team: string; 
   if (!validName(team) || !validName(name)) throw invalidRequest();
   if (resource && (("team" in body && body.team !== team) || ("name" in body && body.name !== name)))
     throw invalidRequest();
-  if (!jsonObject(body.spec) || (body.spec.registry !== undefined && !registryObject(body.spec.registry))) {
+  if (
+    !jsonObject(body.spec) ||
+    (body.spec.registry !== undefined && body.spec.registry !== null && !registryObject(body.spec.registry))
+  ) {
     throw new FleetV1Error(422, "invalid_spec");
   }
   const spec = body.spec as NonNullable<MCPServer["spec"]>;
@@ -374,10 +383,20 @@ async function write(request: Request, ctx: Context, resource?: { team: string; 
       Object.assign(metadata, { resourceVersion: rev, labels, annotations });
       const heldSpec = editableSpec(current);
       held = heldSpec?.registry;
+      // null removes the entry; a null field clears it (#3535 queue A, gap 2).
+      const submitted = spec.registry as Record<string, unknown> | null | undefined;
       spec.registry =
-        spec.registry && held
-          ? mergeHeld(held, { ...held, ...spec.registry }, isRegistryOnly(heldSpec))
-          : (spec.registry ?? held);
+        submitted === null
+          ? undefined
+          : submitted && held
+            ? (clearable(mergeHeld(held, { ...held, ...submitted }, isRegistryOnly(heldSpec))) as RegistryEntry)
+            : submitted
+              ? (clearable(submitted) as RegistryEntry)
+              : held;
+    } else if (spec.registry !== undefined) {
+      // POST: nothing is held, so null means no entry and a null field means no field.
+      spec.registry =
+        spec.registry === null ? undefined : (clearable(spec.registry as Record<string, unknown>) as RegistryEntry);
     }
     if (!(Array.isArray(spec.tools) && spec.tools.length) && newLoopback(spec.registry, held)) {
       throw new FleetV1Error(422, "invalid_spec", [{ field: "spec.registry.remotes", code: "invalid_spec" }]);

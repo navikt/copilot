@@ -682,6 +682,46 @@ describe.each(["prod-gcp", "dev-gcp"] as const)("with %s local", (cluster) => {
     expect(JSON.parse(String(fake.calls.at(-1)?.init?.body)).spec.registry.remotes).toEqual([loopback]);
   });
 
+  // Gap 2 (queue A): null clears a held field, null as the entry removes it; an omitted field is kept.
+  it("clears a held registry field sent as null, and removes an entry sent as null, on PUT", async () => {
+    Object.assign(fake.local.servers[0].spec.registry, { title: "Held", websiteUrl: "https://x.example.com" });
+    let precondition = await handle();
+    expect(
+      (
+        await replace(
+          mutation("PUT", { environment: cluster, spec: { ...spec, registry: { websiteUrl: null } }, precondition }),
+          context()
+        )
+      ).status
+    ).toBe(200);
+    const sent = JSON.parse(String(fake.calls.at(-1)?.init?.body)).spec.registry;
+    expect(sent).not.toHaveProperty("websiteUrl");
+    expect(sent.title).toBe("Held");
+    precondition = await handle();
+    expect(
+      (
+        await replace(
+          mutation("PUT", { environment: cluster, spec: { ...spec, registry: null }, precondition }),
+          context()
+        )
+      ).status
+    ).toBe(200);
+    expect(JSON.parse(String(fake.calls.at(-1)?.init?.body)).spec).not.toHaveProperty("registry");
+  });
+
+  it("never forwards a null registry field on POST", async () => {
+    const res = await create(
+      mutation("POST", {
+        environment: cluster,
+        team: "team-a",
+        name: "fresh",
+        spec: { ...spec, registry: { name: "no.nav.team-a/fresh", description: "d", title: null } },
+      })
+    );
+    expect(res.status).toBe(201);
+    expect(JSON.parse(String(fake.calls.at(-1)?.init?.body)).spec.registry).not.toHaveProperty("title");
+  });
+
   it("lets a submitted registry version win over the held one on PUT", async () => {
     const precondition = await handle();
     fake.calls.length = 0;

@@ -203,7 +203,9 @@ export function validateData(s: Pick<WizardState, "dataCategory" | "readme">): R
 }
 
 export function validateRegistryOnly(s: WizardState, requireRemotes: boolean): Record<string, string> {
-  return { ...validateData(s), ...validateRegistry(s, true, requireRemotes) };
+  const e = { ...validateData(s), ...validateRegistry(s, true, requireRemotes) };
+  if (bytes(s.rosRef.trim()) > MAX_ROS_BYTES) e.rosRef = "Lenken til ROS-en kan være høyst 512 byte.";
+  return e;
 }
 
 export function validateRegistry(s: WizardState, registryOnly = false, requireRemotes = false): Record<string, string> {
@@ -259,9 +261,13 @@ export function toRegistryOnlySpec(s: WizardState): MCPServerSpec {
   return {
     dataCategory: s.dataCategory,
     ...(s.readme.trim() && { readme: s.readme }),
+    ...(s.rosRef.trim() && { rosRef: s.rosRef.trim() }),
     registry: toRegistry(s, true),
   };
 }
+
+/** Registry fields a v1 PUT may clear with null; an omitted field keeps the held value. */
+export const CLEARABLE_REGISTRY_FIELDS = ["title", "websiteUrl", "repository", "tags"] as const;
 
 const EDITED_REGISTRY_FIELDS = ["name", "title", "description", "websiteUrl", "repository", "tags", "remotes"];
 
@@ -298,7 +304,11 @@ export function mergeHeld(held: RegistryEntry | undefined, entry: RegistryEntry,
         ? held?.remotes
         : remotes,
     // Fleet treats an empty tag list and an omitted one as different values during approval.
-    ...(registryOnly && held && "tags" in held && !held.tags?.length && !entry.tags && { tags: held.tags }),
+    ...(registryOnly &&
+      held &&
+      "tags" in held &&
+      !held.tags?.length &&
+      entry.tags === undefined && { tags: held.tags }),
     ...(entry.repository && {
       repository: heldRepo?.url === entry.repository.url ? heldRepo : entry.repository,
     }),
@@ -412,7 +422,7 @@ export const riskLabel = (r: string) => (isRisk(r) ? RISK_LABEL[r] : r);
 const dataLabel = (c?: string) => (c && DATA_LABEL[c]?.[0]) || c || "ingen";
 
 // Match Go's JSON comparison: object key order is irrelevant, array order is meaningful.
-const jsonValue = (value: unknown) =>
+export const jsonValue = (value: unknown) =>
   JSON.stringify(value, (_, v) =>
     v && typeof v === "object" && !Array.isArray(v)
       ? Object.fromEntries(
@@ -443,9 +453,11 @@ export function specChanges(published: MCPServerSpec | undefined, next: MCPServe
   }
   for (const t of pl.keys()) if (!nl.has(t)) out.push({ text: `Fjernet verktøy: ${t}`, approval: false });
   if ((published.dataCategory ?? "") !== (next.dataCategory ?? ""))
+    // Mirrors fleet-control: without upstream on both sides the category needs no approval.
     out.push({
       text: `Datakategori: ${dataLabel(published.dataCategory)} til ${dataLabel(next.dataCategory)}`,
-      approval: true,
+      approval:
+        !!(published.upstream || next.upstream) && !(!published.dataCategory && next.dataCategory === "Fortrolig"),
     });
   if ((published.rosRef ?? "") !== (next.rosRef ?? ""))
     // Adding a ROS gives no access; changing or removing one does.

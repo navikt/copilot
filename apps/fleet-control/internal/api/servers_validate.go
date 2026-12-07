@@ -2,6 +2,9 @@ package api
 
 import (
 	"context"
+	_ "embed"
+	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -19,6 +22,8 @@ func validateServerSpec(cluster, platform, ns, name string, spec MCPServerSpec) 
 	switch {
 	case spec.DataCategory == "StrengtFortrolig":
 		return spec, model.Server{}, invalid("spec.dataCategory", "StrengtFortrolig needs its own risk assessment and approval first")
+	case spec.DataCategory == "" && spec.Upstream == nil:
+		// A server without upstream needs no class; adding a route without one is refused below.
 	case !slices.Contains(dataCategories, spec.DataCategory):
 		return spec, model.Server{}, invalid("spec.dataCategory", "spec.dataCategory must be one of %s", strings.Join(dataCategories, ", "))
 	}
@@ -70,6 +75,9 @@ func validateServerSpec(cluster, platform, ns, name string, spec MCPServerSpec) 
 	// Outside dev-* (an unset cluster included) write tools need a ROS.
 	if !auth.DevCluster(cluster) && spec.RosRef == "" && slices.ContainsFunc(spec.AllowedTools, func(t string) bool { return toolRiskOf(resolved, t) == "write" }) {
 		return spec, model.Server{}, invalid("spec.rosRef", "the MCP server has write tools, and prod requires a risk assessment (ROS): set spec.rosRef to its link, or set spec.defaultRisk or spec.toolRisk to read or propose for tools that do not write").because(ReasonRosRequired)
+	}
+	if err := registryKeyCase(spec.Registry); err != nil {
+		return spec, model.Server{}, err
 	}
 	var draft draftSpec
 	draft.Registry = spec.Registry
@@ -150,4 +158,59 @@ func registryNameAllowed(platform, ns, regName string) bool {
 	}
 	n := strings.ToLower(regName)
 	return strings.HasPrefix(n, "no.nav."+ns+"/") || n == "io.github.navikt/"+ns
+}
+
+//go:embed registry_keys.json
+var registryKeysJSON []byte
+
+// registryKeys is mcp-registry's entry key tree (kept in sync by its TestFleetControlKeyTreeMatchesEntry).
+var registryKeys = func() any {
+	var t any
+	if err := json.Unmarshal(registryKeysJSON, &t); err != nil {
+		panic(err)
+	}
+	return t
+}()
+
+// registryKeyCase refuses a key that differs from an mcp-registry field only in letter case:
+// encoding/json there would decode it, while reviewers and the approval view read the exact key.
+func registryKeyCase(raw json.RawMessage) error {
+	var v any
+	_ = json.Unmarshal(raw, &v) // unparsable: validateDraft refuses it
+	return keyCase("spec.registry", v, registryKeys)
+}
+
+func keyCase(field string, v, tree any) error {
+	fields, ok := tree.(map[string]any)
+	if !ok {
+		return nil // leaf, or a map whose keys are data
+	}
+	switch v := v.(type) {
+	case []any:
+		// One array level per schema node: an array in an array is not an entry shape, and walking it
+		// would let nesting, not the schema, set the depth. The walk is then bounded by the key tree.
+		for i, e := range v {
+			if _, ok := e.(map[string]any); !ok {
+				continue
+			}
+			if err := keyCase(fmt.Sprintf("%s[%d]", field, i), e, tree); err != nil {
+				return err
+			}
+		}
+	case map[string]any:
+		for k, sub := range v {
+			if next, ok := fields[k]; ok {
+				if err := keyCase(field+"."+k, sub, next); err != nil {
+					return err
+				}
+				continue
+			}
+			for want := range fields {
+				if strings.EqualFold(k, want) {
+					return invalid(field, "%s.%s: write the key as %q; submit the version again", field, k, want)
+				}
+			}
+		}
+	}
+	return nil
 }

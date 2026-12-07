@@ -83,6 +83,18 @@ type ActiveLease struct {
 	ClaimToken      string    `json:"claim_token"`
 	LeaseTTLSeconds int       `json:"lease_ttl_seconds"`
 	LeaseExpiresAt  time.Time `json:"lease_expires_at"`
+	// Command is continue or cancel (kill never matches). The Vertex proxy starts no call while it is cancel (#3369).
+	Command string `json:"command"`
+}
+
+// runtimeLease is ActiveLease without claim_token, for the runtime gateway (#3369).
+type runtimeLease struct {
+	JobID           int64     `json:"job_id"`
+	Team            string    `json:"team"`
+	LeaseID         string    `json:"lease_id"`
+	LeaseTTLSeconds int       `json:"lease_ttl_seconds"`
+	LeaseExpiresAt  time.Time `json:"lease_expires_at"`
+	Command         string    `json:"command"`
 }
 
 // HeartbeatRequest is POST /runtime/v1/heartbeat.
@@ -455,7 +467,7 @@ func (d *DB) ActiveLease(ctx context.Context, clientID string, jobID int64) (*Ac
 
 	var l ActiveLease
 	// Read the expiry and check it in the same statement so a heartbeat cannot change it between reads.
-	err = d.pool.QueryRow(ctx, `SELECT l.claim_token, l.expires_at, `+strings.ReplaceAll(ttlSQL, "expires_at", "l.expires_at")+`, j.id, j.team, l.id::text
+	err = d.pool.QueryRow(ctx, `SELECT l.claim_token, l.expires_at, `+strings.ReplaceAll(ttlSQL, "expires_at", "l.expires_at")+`, j.id, j.team, l.id::text, j.command
 		FROM runtime_leases l JOIN runtime_jobs j ON j.id = l.job_id
 		WHERE j.id = $1 AND l.ended_at IS NULL AND l.expires_at > clock_timestamp()
 		  AND j.state = 'leased' AND j.command <> 'kill'
@@ -463,7 +475,7 @@ func (d *DB) ActiveLease(ctx context.Context, clientID string, jobID int64) (*Ac
 		  AND j.team = $2 AND j.submitted_spec->'agentProfile'->>'namespace' = $2
 		  AND j.submitted_spec->'agentProfile'->>'name' = $3 AND j.agent_profile_generation = $4
 		  AND EXISTS (`+jobProfileLive+`)`, jobID, p.Namespace, p.Name, p.Generation).
-		Scan(&l.ClaimToken, &l.LeaseExpiresAt, &l.LeaseTTLSeconds, &l.JobID, &l.Team, &l.LeaseID)
+		Scan(&l.ClaimToken, &l.LeaseExpiresAt, &l.LeaseTTLSeconds, &l.JobID, &l.Team, &l.LeaseID, &l.Command)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errV1NotFound
 	}
@@ -721,6 +733,13 @@ func (s *server) activeLease(w http.ResponseWriter, r *http.Request) {
 	l, err := js.ActiveLease(ctx, clientID, jobID)
 	if err != nil {
 		writeAPIError(w, "active lease lookup", err)
+		return
+	}
+	// Allowlist: only the gateway gets the worker's claim token. Any other caller, or a handler reached
+	// outside Require (no caller in the context), gets the lease without it.
+	if auth.CallerFrom(r.Context()) != auth.CallerGateway {
+		writeJSON(w, runtimeLease{JobID: l.JobID, Team: l.Team, LeaseID: l.LeaseID, LeaseTTLSeconds: l.LeaseTTLSeconds,
+			LeaseExpiresAt: l.LeaseExpiresAt, Command: l.Command})
 		return
 	}
 	writeJSON(w, l)

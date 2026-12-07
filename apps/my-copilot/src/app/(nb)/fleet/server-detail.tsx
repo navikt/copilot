@@ -251,6 +251,7 @@ const specRows = (s?: MCPServerSpec): [string, string][] => [
   ["Tagger", s?.registry?.tags?.join(", ") || "–"],
   ["Risikonivå", (s && [...levels(s)].map(([tool, risk]) => `${tool} (${riskLabel(risk)})`).join(", ")) || "–"],
   ["Registeroppføring", s?.registry ? s.registry.name || "Ja" : "–"],
+  ["Lenke til ROS", s?.rosRef || "–"],
   ["Versjon i registeret", s?.registry?.version ?? "–"],
   [
     "Adresser i registeret",
@@ -398,13 +399,15 @@ function Versjoner({
   const before = table?.before;
   const now = specRows(before?.spec);
   const rows = specRows(next);
-  const unchanged = before ? rows.filter(([, v], i) => v === now[i][1]).map(([k]) => k.toLowerCase()) : [];
+  // The approver checks the ROS link even when it is unchanged, so it stays in the list.
+  const keep = (k: string) => k === "Lenke til ROS";
+  const unchanged = before ? rows.filter(([k, v], i) => v === now[i][1] && !keep(k)).map(([k]) => k.toLowerCase()) : [];
   const tools = <ToolDiff now={before?.spec?.allowedTools} next={next.allowedTools} />;
   const details = (
     <VStack as="dl" gap="space-12">
       {rows.map(([k, v], i) => {
         const previous = now[i][1];
-        if (before && v === previous) return null;
+        if (before && v === previous && !keep(k)) return null;
         return (
           <div key={k}>
             <BodyShort as="dt" size="small">
@@ -415,13 +418,13 @@ function Versjoner({
                 tools
               ) : (
                 <>
-                  {before && previous !== "–" && (
+                  {before && previous !== "–" && previous !== v && (
                     <>
                       <s>{previous}</s>
                       {" → "}
                     </>
                   )}
-                  <strong>{before && v === "–" ? "Fjernet" : v}</strong>
+                  <strong>{before && v === "–" ? (previous === "–" ? "Uendret" : "Fjernet") : v}</strong>
                 </>
               )}
             </BodyShort>

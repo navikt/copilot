@@ -433,3 +433,65 @@ func TestNewAuthzFromEnvNeedsAudAndIss(t *testing.T) {
 		t.Errorf("complete config: %v", err)
 	}
 }
+
+func TestWithRuntimeGateway(t *testing.T) {
+	const rtID = "55555555-5555-4555-8555-555555555555"
+	for _, tc := range []struct {
+		name, id, cluster string
+		admins            []string
+		ok                bool
+	}{
+		{"dev", rtID, "dev-gcp", nil, true},
+		{"empty adds nothing", "", "prod-gcp", nil, true},
+		{"prod refused", rtID, "prod-gcp", nil, false},
+		{"no cluster refused", rtID, "", nil, false},
+		{"not a uuid", "fleet-gateway-runtime", "dev-gcp", nil, false},
+		{"upper case", "55555555-5555-4555-8555-55555555555A", "dev-gcp", nil, false},
+		{"equals gateway", gatewayID, "dev-gcp", nil, false},
+		{"equals registry", registryID, "dev-gcp", nil, false},
+		{"equals admin", rtID, "dev-gcp", []string{rtID}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := testAuthz(t)
+			if err := a.WithAdmins(tc.admins...); err != nil {
+				t.Fatal(err)
+			}
+			err := a.WithRuntimeGateway(tc.id, tc.cluster)
+			if (err == nil) != tc.ok {
+				t.Fatalf("err = %v, want ok=%v", err, tc.ok)
+			}
+			got, _ := a.caller(context.Background(), "Bearer "+rtID)
+			if want := map[bool]string{true: CallerRuntimeGateway, false: ""}[tc.ok && tc.id != ""]; got != want {
+				t.Errorf("caller = %q, want %q", got, want)
+			}
+			// A refused id must leave the existing mapping alone.
+			for id, want := range map[string]string{gatewayID: CallerGateway, registryID: CallerRegistry} {
+				if got, _ := a.caller(context.Background(), "Bearer "+id); got != want {
+					t.Errorf("%s now maps to %q, want %q", id, got, want)
+				}
+			}
+		})
+	}
+}
+
+func TestRequirePutsCallerInContext(t *testing.T) {
+	const rtID = "55555555-5555-4555-8555-555555555555"
+	a := testAuthz(t)
+	if err := a.WithRuntimeGateway(rtID, "dev-gcp"); err != nil {
+		t.Fatal(err)
+	}
+	var seen string
+	h := a.Require(func(_ http.ResponseWriter, r *http.Request) { seen = CallerFrom(r.Context()) }, CallerGateway, CallerRuntimeGateway)
+	for token, want := range map[string]string{gatewayID: CallerGateway, rtID: CallerRuntimeGateway} {
+		seen = ""
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.Header.Set("Authorization", "Bearer "+token)
+		h(httptest.NewRecorder(), r)
+		if seen != want {
+			t.Errorf("token %s: CallerFrom = %q, want %q", token, seen, want)
+		}
+	}
+	if got := CallerFrom(context.Background()); got != "" {
+		t.Errorf("CallerFrom outside Require = %q, want empty", got)
+	}
+}

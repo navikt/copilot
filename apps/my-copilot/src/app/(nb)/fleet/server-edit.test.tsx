@@ -99,6 +99,7 @@ describe("EditServer and the shared fields", () => {
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/fleet/mcp-servere/team-a/docs?sendt=1"));
     expect(JSON.parse(fetch.mock.calls[0][1].body).spec).toEqual({
       dataCategory: "Intern",
+      rosRef: "held-ros",
       registry: {
         name: registry.name,
         description: "Ny tekst.",
@@ -309,7 +310,7 @@ describe("EditServer in an environment (/api/fleet/v1)", () => {
     expect(init.headers["Idempotency-Key"]).toMatch(/^[A-Za-z0-9._~-]{1,128}$/);
     const body = JSON.parse(init.body);
     expect(body).toMatchObject({ environment: "dev-gcp", precondition: "handle.1" });
-    expect(body.spec.registry).toBeUndefined();
+    expect(body.spec.registry).toBeNull();
   });
 
   it("promises approval only in prod: dev publishes every change at once", () => {
@@ -392,18 +393,61 @@ describe("EditServer in an environment (/api/fleet/v1)", () => {
     expect(router.push).not.toHaveBeenCalled();
   });
 
-  it("does not silently keep a registry entry the form removes, or a field the form clears", () => {
-    const held = { ...spec, registry };
+  // Gap 2 (queue A): the shared service keeps an omitted field, so a removed entry is null and a cleared field is null.
+  it("sends null for a registry entry the form removes, or a field the form clears", async () => {
+    const held = { ...spec, registry: { ...registry, websiteUrl: "https://x.example.com" } };
     const { unmount } = render(<EditServer {...v1} server={{ ...server, spec: held }} published={held} />);
     fireEvent.change(screen.getByRole("textbox", { name: "Navn i registeret" }), { target: { value: "" } });
+    fetch.mockResolvedValueOnce(written());
     publish();
-    expect(screen.getByText(/kan ikke tømmes her/)).toBeInTheDocument();
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(fetch.mock.calls[0][1].body).spec.registry).toBeNull();
     unmount();
     render(<EditServer {...v1} server={{ ...server, spec: held }} published={held} />);
     fireEvent.change(screen.getByRole("textbox", { name: /Nettside/ }), { target: { value: "" } });
+    fetch.mockResolvedValueOnce(written());
     publish();
-    expect(screen.getByText(/kan ikke tømmes her/)).toBeInTheDocument();
-    expect(fetch).not.toHaveBeenCalled();
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    expect(JSON.parse(fetch.mock.calls[1][1].body).spec.registry.websiteUrl).toBeNull();
+  });
+
+  it("publishes a text edit at once in dev for an entry with neither remotes nor ROS", async () => {
+    const held = { dataCategory: "Intern", registry: { name: "no.nav.team-a/docs", description: "Gammel." } };
+    render(<EditServer {...v1} server={{ ...server, spec: held }} published={held} />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Kort beskrivelse" }), { target: { value: "Ny tekst." } });
+    fetch.mockResolvedValueOnce(written());
+    fireEvent.click(screen.getByRole("button", { name: "Publiser endringen" }));
+    await waitFor(() => expect(router.push).toHaveBeenCalled());
+    expect(JSON.parse(fetch.mock.calls[0][1].body).spec.registry).not.toHaveProperty("remotes");
+  });
+
+  it("waits for approval in dev when the draft has empty remotes and the published entry has none", () => {
+    const published = { dataCategory: "Intern", registry: { name: "no.nav.team-a/docs", description: "Gammel." } };
+    const held = { ...published, registry: { ...published.registry, remotes: [] } };
+    render(<EditServer {...v1} server={{ ...server, spec: held }} published={published} />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Kort beskrivelse" }), { target: { value: "Ny tekst." } });
+    expect(screen.getByRole("button", { name: "Send til godkjenning" })).toBeInTheDocument();
+  });
+
+  it("does not clear an empty held tag list on a text edit", async () => {
+    const held = { dataCategory: "Intern", registry: { name: "no.nav.team-a/docs", description: "Gammel.", tags: [] } };
+    render(<EditServer {...v1} server={{ ...server, spec: held }} published={held} />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Kort beskrivelse" }), { target: { value: "Ny tekst." } });
+    fetch.mockResolvedValueOnce(written());
+    fireEvent.click(screen.getByRole("button", { name: "Publiser endringen" }));
+    await waitFor(() => expect(router.push).toHaveBeenCalled());
+    expect(JSON.parse(fetch.mock.calls[0][1].body).spec.registry.tags).not.toBeNull();
+  });
+
+  it("waits for approval in dev when the ROS link of an entry without route changes", () => {
+    const held = {
+      dataCategory: "Intern",
+      rosRef: "old-ros",
+      registry: { name: "no.nav.team-a/docs", description: "d" },
+    };
+    render(<EditServer {...v1} server={{ ...server, spec: held }} published={held} />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Lenke til ROS" }), { target: { value: "new-ros" } });
+    expect(screen.getByRole("button", { name: "Send til godkjenning" })).toBeInTheDocument();
   });
 
   it("keeps the ROS reference the registry-only form cannot show", async () => {

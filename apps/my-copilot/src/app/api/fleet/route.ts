@@ -92,7 +92,10 @@ function parseRegistryOnlySpec(v: unknown, ns: string, name: string, held: MCPSe
   const readme = strOf(s.readme);
   const error = Object.values(validateData({ dataCategory, readme }))[0];
   if (error) return error;
-  return { dataCategory, ...(readme && { readme }), rosRef: held.rosRef, registry };
+  if (s.rosRef !== undefined && typeof s.rosRef !== "string") return BAD_FORM;
+  // fleet-control requires a ROS for a new name or new remotes; an older form that sends none keeps the held one.
+  const rosRef = s.rosRef === undefined ? held.rosRef : strOf(s.rosRef) || undefined;
+  return { dataCategory, ...(readme && { readme }), rosRef, registry };
 }
 
 /** mcp-registry rejects a snapshot with a loopback (http) remote that has no tools, and the form cannot set tools. */
