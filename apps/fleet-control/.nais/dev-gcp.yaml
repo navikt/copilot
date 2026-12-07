@@ -29,3 +29,5 @@ seed_agents_file: /app/seed/agents.dev.json
 slack_webhook_secret: slack-webhook
 # Owner decision 2026-11-26 (#2634): the platform team approves, in dev too.
 operator_team: copilot
+# Nødstopp detector and its FleetNodstoppCheckStale alert (#2686). Needs the runtime pilot.
+nodstopp: false
