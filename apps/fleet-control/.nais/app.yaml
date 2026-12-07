@@ -193,3 +193,28 @@ spec:
             consequence: Gateways or the registry get the last good snapshot, so changes and revocations do not reach them.
             action: "Search the logs for `snapshot rebuild failed`. See the runbook."
             runbook_url: https://github.com/navikt/copilot/blob/main/apps/fleet-control/README.md#fleetcontrolsnapshotstale
+        - alert: FleetNodstoppSignal
+          expr: max by (criterion, team) (fleet_nodstopp_signal{namespace="copilot"}) > 0
+          labels:
+            namespace: copilot
+            severity: critical
+            alert_type: custom
+            app: fleet-control
+          annotations:
+            summary: A nødstopp criterion is met (see the criterion and team labels)
+            consequence: The runtime pilot keeps running until a person pauses it.
+            action: "Decide whether to pause with the global kill switch. See the runbook."
+            runbook_url: https://github.com/navikt/copilot/blob/main/apps/fleet-control/README.md#fleetnodstoppsignal
+        - alert: FleetNodstoppReadErrors
+          expr: sum(increase(fleet_nodstopp_read_errors_total{namespace="copilot"}[10m])) >= 3
+          for: 5m
+          labels:
+            namespace: copilot
+            severity: warning
+            alert_type: custom
+            app: fleet-control
+          annotations:
+            summary: The nødstopp detector cannot read its signals
+            consequence: A met stop criterion may not raise FleetNodstoppSignal.
+            action: "Search the logs for `nødstopp: read failed`. See the runbook."
+            runbook_url: https://github.com/navikt/copilot/blob/main/apps/fleet-control/README.md#fleetnodstoppreaderrors
