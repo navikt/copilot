@@ -134,7 +134,7 @@ func TestRealPostgresAuditActorKindAndClientID(t *testing.T) {
 	}
 	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
 	bindStudio(t, e.db, id)
-	if l, err := e.db.Claim(ctx, "rt-1", []string{"team-a"}, "tok-1", time.Minute); err != nil || l == nil {
+	if l, err := e.db.Claim(ctx, "rt-1", []string{"team-a"}, "tok-1", time.Minute, time.Hour); err != nil || l == nil {
 		t.Fatalf("claim: %v %v", l, err)
 	}
 	want := map[string][2]string{
