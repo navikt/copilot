@@ -279,6 +279,10 @@ func (d *DB) approveServer(ctx context.Context, c caller, platform, ns, name str
 		if err = validateConfidentialToolRisk(v.Spec, model.ResolveToolRisk(v.Spec.AllowedTools, v.Spec.ToolRisk, v.Spec.DefaultRisk)); err != nil {
 			return err
 		}
+		// A generation an older pod accepted with case-variant keys is refused here.
+		if err = registryKeyCase(v.Spec.Registry); err != nil {
+			return err
+		}
 		// A generation an older pod accepted without ROS is refused here.
 		if v.Spec.Upstream == nil && v.Spec.RosRef == "" {
 			raw, _ := json.Marshal(v.Spec)

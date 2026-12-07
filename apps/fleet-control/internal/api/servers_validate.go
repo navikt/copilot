@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -74,16 +75,8 @@ func validateServerSpec(cluster, platform, ns, name string, spec MCPServerSpec) 
 	if !auth.DevCluster(cluster) && spec.RosRef == "" && slices.ContainsFunc(spec.AllowedTools, func(t string) bool { return toolRiskOf(resolved, t) == "write" }) {
 		return spec, model.Server{}, invalid("spec.rosRef", "the MCP server has write tools, and prod requires a risk assessment (ROS): set spec.rosRef to its link, or set spec.defaultRisk or spec.toolRisk to read or propose for tools that do not write").because(ReasonRosRequired)
 	}
-	// mcp-registry matches keys in any letter case; the approval view reads only the exact key.
-	var regKeys map[string]json.RawMessage
-	if json.Unmarshal(spec.Registry, &regKeys) == nil {
-		for k := range regKeys {
-			for _, want := range []string{"name", "remotes"} {
-				if k != want && strings.EqualFold(k, want) {
-					return spec, model.Server{}, invalid("spec.registry", "spec.registry.%s: write the key as %q, in lower case", k, want)
-				}
-			}
-		}
+	if err := registryKeyCase(spec.Registry); err != nil {
+		return spec, model.Server{}, err
 	}
 	var draft draftSpec
 	draft.Registry = spec.Registry
@@ -164,4 +157,37 @@ func registryNameAllowed(platform, ns, regName string) bool {
 	}
 	n := strings.ToLower(regName)
 	return strings.HasPrefix(n, "no.nav."+ns+"/") || n == "io.github.navikt/"+ns
+}
+
+// registryKeyCase refuses keys that differ from a field the approval view
+// shows only in letter case: mcp-registry would honour them, the view would not.
+func registryKeyCase(raw json.RawMessage) error {
+	var reg map[string]json.RawMessage
+	if json.Unmarshal(raw, &reg) != nil {
+		return nil
+	}
+	if err := keyCase("spec.registry", reg, "name", "remotes"); err != nil {
+		return err
+	}
+	var remotes []map[string]json.RawMessage
+	if json.Unmarshal(reg["remotes"], &remotes) != nil {
+		return nil
+	}
+	for i, r := range remotes {
+		if err := keyCase(fmt.Sprintf("spec.registry.remotes[%d]", i), r, "type", "url", "headers"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func keyCase(field string, m map[string]json.RawMessage, want ...string) error {
+	for k := range m {
+		for _, w := range want {
+			if k != w && strings.EqualFold(k, w) {
+				return invalid(field, "%s.%s: write the key as %q, in lower case; submit the version again", field, k, w)
+			}
+		}
+	}
+	return nil
 }

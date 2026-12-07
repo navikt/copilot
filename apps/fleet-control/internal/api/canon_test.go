@@ -150,7 +150,7 @@ func TestToolRiskOfFailsClosed(t *testing.T) {
 }
 
 func TestRegistryKeyCaseVariantRejected(t *testing.T) {
-	for _, reg := range []string{`{"name":"no.nav.team-a/svc","description":"d","version":"1.0.0","Remotes":[]}`, `{"NAME":"no.nav.team-a/svc","description":"d","version":"1.0.0"}`} {
+	for _, reg := range []string{`{"name":"no.nav.team-a/svc","description":"d","version":"1.0.0","Remotes":[]}`, `{"NAME":"no.nav.team-a/svc","description":"d","version":"1.0.0"}`, `{"name":"no.nav.team-a/svc","description":"d","version":"1.0.0","remotes":[{"url":"https://a.example/mcp","Type":"sse"}]}`} {
 		_, _, err := validateServerSpec("dev-gcp", "", "team-a", "svc", MCPServerSpec{Registry: json.RawMessage(reg)})
 		var se *statusError
 		if !errors.As(err, &se) || se.code != 422 {
@@ -160,10 +160,8 @@ func TestRegistryKeyCaseVariantRejected(t *testing.T) {
 			t.Fatalf("%s: wrong rejection: %v", reg, se.msg)
 		}
 	}
-	if _, _, err := validateServerSpec("dev-gcp", "", "team-a", "svc", MCPServerSpec{Registry: json.RawMessage(`{"name":"no.nav.team-a/svc","description":"d","version":"1.0.0","remotes":[]}`)}); err != nil {
-		var se *statusError
-		if errors.As(err, &se) && strings.Contains(se.msg, "lower case") {
-			t.Fatalf("canonical keys rejected: %v", err)
-		}
+	ok := `{"name":"no.nav.team-a/svc","description":"d","version":"1.0.0","remotes":[{"type":"streamable-http","url":"https://a.example/mcp"}]}`
+	if _, _, err := validateServerSpec("dev-gcp", "", "team-a", "svc", MCPServerSpec{Registry: json.RawMessage(ok)}); err != nil {
+		t.Fatalf("canonical keys rejected: %v", err)
 	}
 }

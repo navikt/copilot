@@ -73,6 +73,17 @@ func TestRealPostgresApproveRegistryOnlyWithoutRos(t *testing.T) {
 	e.wantReason(422, ReasonRosRequired, "POST", base+"/svc/approval", person("P999999"), approval(1, m.Status.Pending.ContentHash))
 }
 
+// An older pod may have accepted case-variant registry keys; approval refuses them.
+func TestRealPostgresApproveRegistryKeyCaseVariant(t *testing.T) {
+	e := newApisEnv(t)
+	base := nsBase + "team-a/mcpservers"
+	m := decodeServer(t, e.want(201, "POST", base, person("A111111"), roJSON("svc", "no.nav.team-a/svc", ros)))
+	if _, err := e.db.pool.Exec(context.Background(), `UPDATE server_versions SET spec = jsonb_set(spec, '{registry,Remotes}', '[{"type":"sse","url":"https://evil.example/mcp"}]') WHERE namespace = 'team-a' AND name = 'svc'`); err != nil {
+		t.Fatal(err)
+	}
+	e.wantReason(422, ReasonInvalid, "POST", base+"/svc/approval", person("P999999"), approval(1, m.Status.Pending.ContentHash))
+}
+
 // Rule 4: no class without upstream; adding a route without one fails closed.
 func TestRealPostgresRouteNeedsDataCategory(t *testing.T) {
 	e := newApisEnv(t)
