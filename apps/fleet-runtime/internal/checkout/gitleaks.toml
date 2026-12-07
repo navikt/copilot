@@ -6,6 +6,8 @@
 # - the two path-only rule allowlists (@octokit/auth-token/README.md) removed;
 # - the gcp-api-key allowlist of public example keys removed: such a key in a
 #   repository now stops the job;
+# - the generic-api-key line allowlists (--mount=type=secret, JS imports,
+#   BitBake *.bb/*.inc lines) removed: the repository controls line content;
 # - the bedrock short-lived rule regex written as [Y]mVk... (same match).
 # Refresh with the gitleaks version in .mise.toml.
 
@@ -2074,24 +2076,6 @@ stopwords = [
     "zsh.",
     "zsh_",
 ]
-[[rules.allowlists]]
-regexTarget = "line"
-regexes = [
-    '''--mount=type=secret,''',
-    '''import[ \t]+{[ \t\w,]+}[ \t]+from[ \t]+['"][^'"]+['"]''',
-]
-[[rules.allowlists]]
-condition = "AND"
-paths = [
-    '''\.bb$''','''\.bbappend$''','''\.bbclass$''','''\.inc$''',
-]
-regexTarget = "line"
-regexes = [
-    '''LICENSE[^=]*=\s*"[^"]+''',
-    '''LIC_FILES_CHKSUM[^=]*=\s*"[^"]+''',
-    '''SRC[^=]*=\s*"[a-zA-Z0-9]+''',
-]
-
 [[rules]]
 id = "github-app-token"
 description = "Identified a GitHub App Token, which may compromise GitHub application integrations and source code security."

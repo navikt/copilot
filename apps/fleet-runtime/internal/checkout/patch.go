@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -32,12 +33,19 @@ func reject(format string, a ...any) error {
 // quoted, unclean, renamed or copied, climbs out of the repository or touches .git, .github,
 // .gitmodules, .gitattributes or .gitleaks*. Writes through a symlink already
 // in the base tree are the applier's job (R6b).
-func (p Patch) Validate() error {
+//
+// base lists the symlinks and gitlinks of the base tree (Result.Base). A
+// patch that touches one, or a path under one, is refused whatever modes it
+// claims: git apply keeps an existing entry's mode when the diff omits it.
+func (p Patch) Validate(base BaseTree) error {
 	if len(p.Diff) == 0 {
 		return reject("empty")
 	}
-	if len(p.Diff) > MaxPatchBytes || !utf8.Valid(p.Diff) {
+	if len(p.Diff) > MaxPatchBytes {
 		return reject("larger than %d bytes", MaxPatchBytes)
+	}
+	if !utf8.Valid(p.Diff) {
+		return reject("not UTF-8")
 	}
 	if bytes.IndexByte(p.Diff, 0) >= 0 {
 		return reject("NUL byte")
@@ -82,6 +90,9 @@ func (p Patch) Validate() error {
 			if err := checkPath(a); err != nil {
 				return err
 			}
+			if err := base.check(a); err != nil {
+				return err
+			}
 			if err := checkPath(b); err != nil {
 				return err
 			}
@@ -108,7 +119,7 @@ func (p Patch) Validate() error {
 			}
 		case strings.HasPrefix(line, "index "):
 			f := strings.Split(line, " ")
-			if len(f) > 3 || len(f) == 3 && !okMode(f[2]) {
+			if !indexRe.MatchString(line) || len(f) == 3 && !okMode(f[2]) {
 				return reject("index line")
 			}
 		case strings.HasPrefix(line, "@@ -"):
@@ -159,20 +170,35 @@ func rng(s string, start, count *int) bool {
 // base tree, so both are refused: the sandbox sends delete plus add instead.
 func okMode(m string) bool { return m == "100644" || m == "100755" }
 
+var indexRe = regexp.MustCompile(`^index [0-9a-f]{7,64}\.\.[0-9a-f]{7,64}( [0-7]{6})?$`)
+
+// BaseTree maps the symlinks and gitlinks of the base commit to their mode.
+type BaseTree map[string]string
+
+// check refuses f if it, or any directory above it, is a symlink or gitlink.
+func (t BaseTree) check(f string) error {
+	for p := f; p != "." && p != "/"; p = path.Dir(p) {
+		if _, ok := t[p]; ok {
+			return reject("touches a symlink or submodule in the base tree")
+		}
+	}
+	return nil
+}
+
 // splitGitHeader splits "a/X b/Y". Quoted (escaped) names are refused.
 func splitGitHeader(s string) (string, string, bool) {
 	if strings.ContainsRune(s, '"') || !strings.HasPrefix(s, "a/") {
 		return "", "", false
 	}
 	i := strings.Index(s, " b/")
-	if i < 0 || strings.Count(s, " b/") != 1 {
-		return "", "", false
+	if i < 0 || strings.Count(s, " b/") != 1 || s[2:i] != s[i+3:] {
+		return "", "", false // a != b is a rename, and renames are refused
 	}
 	return s[2:i], s[i+3:], true
 }
 
 func checkPath(f string) error {
-	if f == "" || strings.ContainsAny(f, "\\\"\t\r") || strings.HasPrefix(f, "/") ||
+	if f == "" || f == "." || strings.ContainsAny(f, "\\\"\t\r") || strings.HasPrefix(f, "/") ||
 		path.Clean(f) != f {
 		return reject("path not clean")
 	}

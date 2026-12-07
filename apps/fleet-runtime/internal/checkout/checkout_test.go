@@ -94,6 +94,9 @@ func TestFetchCleanRepo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if res.Base["escape"] != "120000" {
+		t.Errorf("Base = %v, want the escape symlink", res.Base)
+	}
 	if ft.revoked != 1 {
 		t.Errorf("revoke called %d times, want 1", ft.revoked)
 	}
@@ -493,5 +496,36 @@ func TestGitleaksConfigHasNoSecrets(t *testing.T) {
 	must(t, err)
 	if s := strings.TrimSpace(string(b)); s != "[]" {
 		t.Fatalf("embedded config has findings: %.300s", s)
+	}
+}
+
+// If git log fails mid-scan, gitleaks sees a short history and finds nothing;
+// that must stop the job, not pass it as clean.
+func TestFetchFailsWhenHistoryUnreadable(t *testing.T) {
+	needTools(t)
+	base := makeRepo(t, nil)
+	o := opts(t, base)
+	o.beforeScan = func(repo string) {
+		packs, _ := filepath.Glob(filepath.Join(repo, "objects", "pack", "*.pack"))
+		loose, _ := filepath.Glob(filepath.Join(repo, "objects", "??", "*"))
+		for _, f := range append(packs, loose...) {
+			must(t, os.Remove(f))
+		}
+	}
+	if _, err := Fetch(context.Background(), o, &fakeTokens{}); err == nil || !strings.Contains(err.Error(), "git log") {
+		t.Fatalf("err = %v, want git log failure", err)
+	}
+}
+
+// Line-content allowlists are bypasses too: the repository writes the line.
+func TestFetchSecretOnAllowlistedLine(t *testing.T) {
+	needTools(t)
+	key := "Zq8" + "vT3kLm9Xp2Rw7Yb4Nc6Hd1Jf5"
+	base := makeRepo(t, func(work string) {
+		must(t, os.WriteFile(filepath.Join(work, "recipe.inc"), []byte("SRC_api_key = \""+key+"\"\n"), 0o644))
+	})
+	var sf *SecretFoundError
+	if _, err := Fetch(context.Background(), opts(t, base), &fakeTokens{}); !errors.As(err, &sf) {
+		t.Fatalf("err = %v, want secret_found", err)
 	}
 }

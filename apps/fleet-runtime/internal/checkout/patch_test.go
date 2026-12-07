@@ -17,11 +17,11 @@ index 1111111..2222222 100644
 `
 
 func TestPatchValidate(t *testing.T) {
-	if err := (Patch{Diff: []byte(okDiff)}).Validate(); err != nil {
+	if err := (Patch{Diff: []byte(okDiff)}).Validate(nil); err != nil {
 		t.Fatalf("valid patch rejected: %v", err)
 	}
 	newFile := "diff --git a/x b/x\nnew file mode 100644\nindex 0000000..1111111\n--- /dev/null\n+++ b/x\n@@ -0,0 +1 @@\n+hi\n"
-	if err := (Patch{Diff: []byte(newFile)}).Validate(); err != nil {
+	if err := (Patch{Diff: []byte(newFile)}).Validate(nil); err != nil {
 		t.Fatalf("new file rejected: %v", err)
 	}
 	bad := map[string]string{
@@ -62,7 +62,31 @@ func TestPatchValidate(t *testing.T) {
 		"unclean dot": strings.ReplaceAll(okDiff, "src/main.go", "src/./main.go"),
 	}
 	for name, d := range bad {
-		if err := (Patch{Diff: []byte(d)}).Validate(); !errors.Is(err, ErrPatch) {
+		if err := (Patch{Diff: []byte(d)}).Validate(nil); !errors.Is(err, ErrPatch) {
+			t.Errorf("%s: err = %v, want ErrPatch", name, err)
+		}
+	}
+}
+
+func TestPatchValidateBaseAndRenames(t *testing.T) {
+	base := BaseTree{"docs/link": "120000", "sub": "160000"}
+	mod := func(p string) string {
+		return "diff --git a/" + p + " b/" + p + "\nindex 1111111..2222222 100644\n--- a/" + p + "\n+++ b/" + p + "\n@@ -1 +1 @@\n-a\n+b\n"
+	}
+	if err := (Patch{Diff: []byte(mod("docs/other"))}).Validate(base); err != nil {
+		t.Fatalf("plain file rejected: %v", err)
+	}
+	bad := map[string]string{
+		"retarget symlink": mod("docs/link"),
+		"write under link": mod("docs/link/x"),
+		"bump submodule":   "diff --git a/sub b/sub\n--- a/sub\n+++ b/sub\n@@ -1 +1 @@\n-Subproject commit 1111111\n+Subproject commit 2222222\n",
+		"implicit rename":  "diff --git a/x b/y\n--- a/x\n+++ b/y\n@@ -1 +1 @@\n-a\n+b\n",
+		"index junk":       strings.Replace(mod("x"), "index 1111111..2222222 100644", "index foo", 1),
+		"index tab mode":   strings.Replace(mod("x"), "index 1111111..2222222 100644", "index 1111111..2222222\t120000", 1),
+		"dot path":         mod("."),
+	}
+	for name, d := range bad {
+		if err := (Patch{Diff: []byte(d)}).Validate(base); !errors.Is(err, ErrPatch) {
 			t.Errorf("%s: err = %v, want ErrPatch", name, err)
 		}
 	}

@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -41,6 +42,8 @@ type Options struct {
 	baseURL   string // tests point this at a local file:// repo
 	protocols string // GIT_ALLOW_PROTOCOL
 	gitleaks  string
+	// beforeScan lets tests break the clone between checks and scan.
+	beforeScan func(repo string)
 }
 
 // Result points at the bundle for the sandbox and the commit it was made
@@ -49,6 +52,7 @@ type Options struct {
 type Result struct {
 	Bundle    string
 	Commit    string
+	Base      BaseTree // pass to Patch.Validate
 	RevokeErr error
 }
 
@@ -185,7 +189,7 @@ func Fetch(ctx context.Context, opts Options, ts TokenSource) (_ *Result, err er
 	// Header scoped to the base URL, so a redirect elsewhere never gets it.
 	cloneEnv := withCfg([2]string{"http." + opts.baseURL + ".extraHeader",
 		"Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte("x-access-token:"+tok))})
-	err = runCapped(ctx, cloneEnv, work, opts.MaxBytes, "git", "clone", "--bare", "--quiet", "--template="+empty,
+	err = runCapped(ctx, cloneEnv, work, opts.MaxBytes, nil, "git", "clone", "--bare", "--quiet", "--template="+empty,
 		"--no-tags", "--single-branch", "--no-recurse-submodules", "--depth", strconv.Itoa(opts.Depth),
 		"--branch", opts.Ref, "--", opts.baseURL+opts.Repo+".git", repo)
 	revokeNow()
@@ -207,6 +211,9 @@ func Fetch(ctx context.Context, opts Options, ts TokenSource) (_ *Result, err er
 	if err := checkExpanded(git, opts.MaxBytes); err != nil {
 		return nil, err
 	}
+	if opts.beforeScan != nil {
+		opts.beforeScan(repo)
+	}
 	if err := scan(ctx, opts.gitleaks, safeEnv, repo, empty, work); err != nil {
 		return nil, err
 	}
@@ -220,11 +227,31 @@ func Fetch(ctx context.Context, opts Options, ts TokenSource) (_ *Result, err er
 	if _, err := git("update-ref", "refs/heads/"+opts.Ref, strings.TrimSpace(string(out))); err != nil {
 		return nil, fmt.Errorf("update-ref: %w", err)
 	}
+	baseTree, err := specialEntries(git, commit)
+	if err != nil {
+		return nil, err
+	}
 	bundle := filepath.Join(work, "repo.bundle")
 	if _, err := git("bundle", "create", bundle, "refs/heads/"+opts.Ref); err != nil {
 		return nil, fmt.Errorf("bundle: %w", err)
 	}
-	return &Result{Bundle: bundle, Commit: commit, RevokeErr: revokeErr}, nil
+	return &Result{Bundle: bundle, Commit: commit, Base: baseTree, RevokeErr: revokeErr}, nil
+}
+
+// specialEntries lists the symlinks and gitlinks in commit's tree.
+func specialEntries(git func(...string) ([]byte, error), commit string) (BaseTree, error) {
+	out, err := git("ls-tree", "-r", "-z", "--full-tree", commit)
+	if err != nil {
+		return nil, fmt.Errorf("ls-tree: %w", err)
+	}
+	t := BaseTree{}
+	for _, e := range strings.Split(string(out), "\x00") {
+		meta, name, ok := strings.Cut(e, "\t")
+		if mode, _, _ := strings.Cut(meta, " "); ok && (mode == "120000" || mode == "160000") {
+			t[name] = mode
+		}
+	}
+	return t, nil
 }
 
 // maxBlob is the largest file gitleaks gets. gitleaks skips bigger ones
@@ -269,11 +296,28 @@ func scan(ctx context.Context, bin string, env []string, repo, empty, dir string
 	if err := os.WriteFile(cfg, gitleaksConfig, 0o600); err != nil {
 		return err
 	}
+	defer os.Remove(report) // redacted, but holds file names and rule hits
+	// We run git log ourselves and feed gitleaks on stdin: gitleaks git exits
+	// 0 with an empty report when its own git log fails or is killed.
 	// -m and --text: secrets added in merges or in files git calls binary.
-	err := runCapped(ctx, append(env[:len(env):len(env)], "GITLEAKS_CONFIG="+cfg), dir, dirSize(dir)+16<<20, bin, "git", "--no-banner", "--redact", "--log-level", "error",
+	log := command(ctx, "git", "--git-dir="+repo, "log", "-p", "-U0", "--all", "--full-history", "-m", "--text",
+		"--no-color", "--no-ext-diff", "--no-textconv", "--no-renames")
+	log.Env, log.Dir = env, empty
+	pipe, err := log.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := log.Start(); err != nil {
+		return fmt.Errorf("git log: %w", err)
+	}
+	err = runCapped(ctx, append(env[:len(env):len(env)], "GITLEAKS_CONFIG="+cfg), dir, dirSize(dir)+16<<20, pipe,
+		bin, "stdin", "--no-banner", "--redact", "--log-level", "error",
 		"--config", cfg, "--gitleaks-ignore-path", empty, "--ignore-gitleaks-allow",
-		"--log-opts", "--all --full-history -m --text",
-		"--exit-code", "0", "--report-format", "json", "--report-path", report, repo)
+		"--exit-code", "0", "--report-format", "json", "--report-path", report)
+	_, _ = io.Copy(io.Discard, pipe) // let git finish if gitleaks stopped reading
+	if lerr := log.Wait(); lerr != nil {
+		return fmt.Errorf("git log: %w", lerr) // fail closed: history not fully scanned
+	}
 	if err != nil {
 		return fmt.Errorf("gitleaks: %w", err) // fail closed: no scan, no bundle
 	}
@@ -288,7 +332,6 @@ func scan(ctx context.Context, bin string, env []string, repo, empty, dir string
 	if err := json.Unmarshal(b, &findings); err != nil {
 		return fmt.Errorf("gitleaks report: %w", err)
 	}
-	_ = os.Remove(report) // redacted, but holds file names and rule hits
 	if len(findings) > 0 {
 		return &SecretFoundError{Count: len(findings)}
 	}
@@ -296,11 +339,11 @@ func scan(ctx context.Context, bin string, env []string, repo, empty, dir string
 }
 
 // runCapped runs a command and kills it if dir grows past max bytes.
-func runCapped(ctx context.Context, env []string, dir string, max int64, name string, args ...string) error {
+func runCapped(ctx context.Context, env []string, dir string, max int64, stdin io.Reader, name string, args ...string) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	c := command(ctx, name, args...)
-	c.Env = env
+	c.Env, c.Dir, c.Stdin = env, dir, stdin
 	if err := c.Start(); err != nil {
 		return err
 	}
