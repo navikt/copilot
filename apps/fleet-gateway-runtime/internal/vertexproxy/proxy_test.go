@@ -44,6 +44,7 @@ func (f *fakeAuthz) Authorize(_ context.Context, azp, job, lease, alias string) 
 	}
 	return f.grant, nil
 }
+func (f *fakeAuthz) LeaseValidUntil(Grant) (time.Time, bool) { return time.Now().Add(time.Hour), true }
 func (f *fakeAuthz) Revalidate(context.Context, Grant) error {
 	if e, _ := f.revalidate.Load().(error); e != nil {
 		return e

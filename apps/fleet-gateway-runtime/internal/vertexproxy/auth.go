@@ -40,8 +40,8 @@ type Grant struct{ Team, JobID, LeaseID, Profile string }
 // leaseID is the caller's claim of the attempt; it must equal the active lease or the call is ErrNoAccess.
 // model is the alias the caller asked for; an unknown profile is ErrUnknownProfile before any model verdict.
 // Authorize must reject cancel, kill switch, revoked grants and expired leases; Revalidate repeats that for the same profile: Grant.Profile must be the verified azp.
-// LeaseExpirer is optional for an Authz that knows when the lease ends locally. Dispatch then cancels the
-// open call at that time unless a revalidation has moved it, since the revalidation ticker alone can miss it.
+// LeaseExpirer is required of every Authz; New refuses one without it. Dispatch cancels the open call at the
+// last confirmed lease end and resets that time, earlier or later, after each revalidation.
 type LeaseExpirer interface {
 	LeaseValidUntil(g Grant) (time.Time, bool)
 }

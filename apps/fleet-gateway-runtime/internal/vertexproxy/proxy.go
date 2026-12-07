@@ -67,6 +67,7 @@ type Deps struct {
 type Handler struct {
 	cfg    Config
 	d      Deps
+	exp    LeaseExpirer
 	client *http.Client
 }
 
@@ -77,6 +78,10 @@ func New(cfg Config, d Deps) (*Handler, error) {
 	}
 	if d.Verifier == nil || d.Authz == nil || d.Ledger == nil || d.Audit == nil || d.Tokens == nil {
 		return nil, errors.New("all dependencies are required")
+	}
+	exp, ok := d.Authz.(LeaseExpirer)
+	if !ok { // without it an open call outlives a short lease until the next revalidation tick
+		return nil, errors.New("authz must report the lease end (LeaseExpirer)")
 	}
 	if d.Upstream != "" && !loopbackURL(d.Upstream) {
 		return nil, errors.New("upstream override must be a loopback http(s) URL")
@@ -90,7 +95,7 @@ func New(cfg Config, d Deps) (*Handler, error) {
 	}
 	// No redirects, and no transparent retries: a retry is a new reservation made by the caller.
 	c := &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return &Handler{cfg: cfg, d: d, client: c}, nil
+	return &Handler{cfg: cfg, d: d, exp: exp, client: c}, nil
 }
 
 // loopbackURL keeps the test-only Upstream override from ever pointing at a real host.
@@ -282,41 +287,51 @@ func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, 
 	ctx, cancel := context.WithTimeout(parent, d)
 	defer cancel()
 	lost := make(chan struct{})
-	exp, _ := h.d.Authz.(LeaseExpirer)
 	go func() { // cancel the open call when the lease, grant or job state changes, or the lease runs out
 		t := time.NewTicker(h.cfg.RevalidateEvery)
 		defer t.Stop()
-		var end <-chan time.Time
-		arm := func() bool { // false: the lease has already ended locally
-			if exp == nil {
-				return true
-			}
-			until, ok := exp.LeaseValidUntil(g)
+		end := time.NewTimer(time.Hour)
+		defer end.Stop()
+		arm := func() bool { // false: the lease has already ended locally. Resets the timer, also to an earlier end.
+			until, ok := h.exp.LeaseValidUntil(g)
 			left := time.Until(until)
 			if !ok || left <= 0 {
 				return false
 			}
-			end = time.After(left)
+			end.Reset(left)
 			return true
 		}
-		stop := func() { close(lost); cancel() }
+		stop := func() {
+			if ctx.Err() == nil {
+				close(lost)
+				cancel()
+			}
+		}
 		if !arm() {
 			stop()
 			return
 		}
+		// Revalidation runs beside this loop, so the lease timer can cancel the call while a lookup is still out.
+		res := make(chan error, 1)
+		busy := false
 		for {
 			select {
 			case <-ctx.Done():
 				return
-			case <-end:
-				if !arm() && ctx.Err() == nil {
+			case <-end.C:
+				if !arm() {
 					stop()
 					return
 				}
 			case <-t.C:
-				if h.d.Authz.Revalidate(ctx, g) != nil && ctx.Err() == nil {
-					close(lost)
-					cancel()
+				if !busy {
+					busy = true
+					go func() { res <- h.d.Authz.Revalidate(ctx, g) }()
+				}
+			case err := <-res:
+				busy = false
+				if err != nil || !arm() {
+					stop()
 					return
 				}
 			}

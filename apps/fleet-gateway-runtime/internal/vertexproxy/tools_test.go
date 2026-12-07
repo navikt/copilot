@@ -1,6 +1,7 @@
 package vertexproxy
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -290,6 +291,60 @@ func TestLeaseEndMovesWithRevalidation(t *testing.T) {
 	}
 	if w := e.do(goodPath, goodBody, nil); w.Code != 200 {
 		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+}
+
+// An Authz that cannot report the lease end is refused, so wiring cannot drop the lease timer.
+func TestNewRequiresLeaseExpirer(t *testing.T) {
+	e := newEnv(t)
+	if _, err := New(e.cfg, Deps{Verifier: e.ver, Authz: struct{ Authz }{e.authz}, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL}); err == nil {
+		t.Fatal("New accepted an Authz without LeaseValidUntil")
+	}
+}
+
+type hangingAuthz struct{ *expiringAuthz }
+
+func (a *hangingAuthz) Revalidate(ctx context.Context, _ Grant) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// A revalidation that confirms an earlier lease end moves the timer forward.
+func TestLeaseEndShortenedByRevalidation(t *testing.T) {
+	e := newEnv(t)
+	e.cfg.RevalidateEvery = 50 * time.Millisecond
+	ea := &expiringAuthz{fakeAuthz: e.authz}
+	ea.until.Store(time.Now().Add(time.Minute))
+	h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: ea, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.h = h
+	e.reply = func(w http.ResponseWriter, r *http.Request) {
+		ea.until.Store(time.Now().Add(200 * time.Millisecond)) // the next revalidation confirms a shorter lease
+		<-r.Context().Done()
+	}
+	start := time.Now()
+	if w := e.do(goodPath, goodBody, nil); w.Code != 503 || !strings.Contains(w.Body.String(), "lease_lost") || time.Since(start) > 3*time.Second {
+		t.Fatalf("%d %s after %v", w.Code, w.Body, time.Since(start))
+	}
+}
+
+// A lookup that hangs does not hold back the cancel at the lease end.
+func TestLeaseEndWhileLookupHangs(t *testing.T) {
+	e := newEnv(t)
+	e.cfg.RevalidateEvery = 20 * time.Millisecond
+	ea := &expiringAuthz{fakeAuthz: e.authz}
+	ea.until.Store(time.Now().Add(300 * time.Millisecond))
+	h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: &hangingAuthz{ea}, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.h = h
+	e.reply = func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() }
+	start := time.Now()
+	if w := e.do(goodPath, goodBody, nil); w.Code != 503 || !strings.Contains(w.Body.String(), "lease_lost") || time.Since(start) > 3*time.Second {
+		t.Fatalf("%d %s after %v", w.Code, w.Body, time.Since(start))
 	}
 }
 
