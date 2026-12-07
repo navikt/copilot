@@ -163,16 +163,12 @@ func registryNameAllowed(platform, ns, regName string) bool {
 // shows only in letter case: mcp-registry would honour them, the view would not.
 func registryKeyCase(raw json.RawMessage) error {
 	var reg map[string]json.RawMessage
-	if json.Unmarshal(raw, &reg) != nil {
-		return nil
-	}
+	_ = json.Unmarshal(raw, &reg) // unparsable: validateDraft refuses it
 	if err := keyCase("spec.registry", reg, "name", "remotes"); err != nil {
 		return err
 	}
 	var remotes []map[string]json.RawMessage
-	if json.Unmarshal(reg["remotes"], &remotes) != nil {
-		return nil
-	}
+	_ = json.Unmarshal(reg["remotes"], &remotes)
 	for i, r := range remotes {
 		if err := keyCase(fmt.Sprintf("spec.registry.remotes[%d]", i), r, "type", "url", "headers"); err != nil {
 			return err
