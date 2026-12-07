@@ -49,11 +49,9 @@ func newVertexProxy(getenv func(string) string, s seams) (*vertexproxy.Handler, 
 	if c := getenv("NAIS_CLUSTER_NAME"); c != devCluster {
 		return nil, fmt.Errorf("%s=on is allowed in %s only", vertexproxy.EnvSwitch, devCluster)
 	}
-	in, err1 := strconv.ParseInt(getenv("FLEET_VERTEX_PRICE_INPUT_MICRO_USD"), 10, 64)
-	out, err2 := strconv.ParseInt(getenv("FLEET_VERTEX_PRICE_OUTPUT_MICRO_USD"), 10, 64)
-	if err1 != nil || err2 != nil {
-		return nil, errors.New("FLEET_VERTEX_PRICE_INPUT_MICRO_USD and FLEET_VERTEX_PRICE_OUTPUT_MICRO_USD must be set (micro-USD per million tokens)")
-	}
+	// Missing or unparsable is 0, which vertexproxy.New refuses as a missing price.
+	in, _ := strconv.ParseInt(getenv("FLEET_VERTEX_PRICE_INPUT_MICRO_USD"), 10, 64)
+	out, _ := strconv.ParseInt(getenv("FLEET_VERTEX_PRICE_OUTPUT_MICRO_USD"), 10, 64)
 	introspect, tokenURL := getenv("NAIS_TOKEN_INTROSPECTION_ENDPOINT"), getenv("NAIS_TOKEN_ENDPOINT")
 	for _, u := range []string{introspect, tokenURL} {
 		if p, err := url.Parse(u); err != nil || (p.Scheme != "http" && p.Scheme != "https") || p.Host == "" {
