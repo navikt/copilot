@@ -111,7 +111,7 @@ func TestRouteTableCoversHandlers(t *testing.T) {
 		if strings.HasSuffix(f, "_test.go") || f == "authtable.go" {
 			continue
 		}
-		src, err := os.ReadFile(f)
+		src, err := os.ReadFile(f) //nolint:gosec // f is a file in this package from filepath.Glob
 		if err != nil {
 			t.Fatal(err)
 		}
