@@ -16,7 +16,7 @@ export default async function RuntimeBindingPage() {
   requireFleet();
   const result = await fleetLoad(async () => {
     const list = await fleetApi.runtimeBindings();
-    // Only hides «Godkjenn» from the proposer; fleet-control checks by oid. Without Console the button shows.
+    // Only hides «Godkjenn» from the proposer; fleet-control checks by oid. Without whoami it stays hidden.
     const me = await fleetApi.whoami().then(
       (m) => m.name,
       () => undefined

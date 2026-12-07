@@ -70,6 +70,19 @@ describe("POST /api/fleet", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["../x", "ABC-1", ""])("refuses runtime binding client id %j before any call", async (clientID) => {
+    for (const action of ["bindingPropose", "bindingApprove", "bindingRevoke"])
+      expect((await post({ action, clientID, teams: "team-a", generation: "1" })).status).toBe(400);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("refuses a generation beyond a safe integer before any call", async () => {
+    expect((await post({ action: "bindingApprove", clientID: "abc-1", generation: "9007199254740993" })).status).toBe(
+      400
+    );
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("proposes a runtime binding with the client id as name and revokes with an empty body", async () => {
     await post({ action: "bindingPropose", clientID: "abc-1", teams: "team-a, team-b" });
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({

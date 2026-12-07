@@ -203,8 +203,9 @@ async function runtimeBinding(b: Body) {
     } else if (b.action === "bindingApprove") {
       // The generation the approver saw, never refetched: a stale view must get 409.
       const raw = str(b, "generation");
-      if (!/^[1-9]\d*$/.test(raw)) return fail(BAD_FORM, 400);
-      await fleetApi.approveRuntimeBinding(clientID, Number(raw));
+      const generation = /^[1-9]\d*$/.test(raw) ? Number(raw) : NaN;
+      if (!Number.isSafeInteger(generation)) return fail(BAD_FORM, 400);
+      await fleetApi.approveRuntimeBinding(clientID, generation);
     } else {
       await fleetApi.revokeRuntimeBinding(clientID);
     }

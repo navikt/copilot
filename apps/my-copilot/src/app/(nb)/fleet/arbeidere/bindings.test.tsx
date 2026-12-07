@@ -27,6 +27,20 @@ describe("runtime bindings", () => {
     expect(screen.getByText(/Du foreslo denne/)).toBeInTheDocument();
   });
 
+  it("hides «Godkjenn» when it cannot tell who you are", () => {
+    render(<RuntimeBindings items={[proposed()]} />);
+    expect(screen.queryByRole("button", { name: "Godkjenn" })).toBeNull();
+  });
+
+  it("revokes only after the confirmation", async () => {
+    render(<RuntimeBindings items={[proposed()]} me="B222222" />);
+    fireEvent.click(screen.getByRole("button", { name: "Opphev…" }));
+    expect(fetch).not.toHaveBeenCalled();
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Opphev" }));
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ action: "bindingRevoke", clientID: "abc-1" });
+  });
+
   it("sends the generation the page showed", async () => {
     render(<RuntimeBindings items={[proposed({ generation: 7 })]} me="B222222" />);
     fireEvent.click(screen.getByRole("button", { name: "Godkjenn" }));

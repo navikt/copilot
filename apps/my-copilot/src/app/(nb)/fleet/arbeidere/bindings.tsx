@@ -64,7 +64,8 @@ function Revoke({ b }: { b: RuntimeBinding }) {
 
 function Binding({ b, me }: { b: RuntimeBinding; me?: string }) {
   const s = b.status;
-  const own = !!me && s.proposedBy.name === me;
+  // Fail closed: without whoami we cannot tell the proposer apart, so no button.
+  const own = me === undefined || s.proposedBy.name === me;
   return (
     <Box as="li" padding="space-16" borderWidth="1" borderColor="neutral-subtle" borderRadius="12">
       <VStack gap="space-8">
@@ -87,7 +88,11 @@ function Binding({ b, me }: { b: RuntimeBinding; me?: string }) {
         )}
         {s.phase === "proposed" &&
           (own ? (
-            <BodyShort size="small">Du foreslo denne. En annen i operatørgruppen må godkjenne den.</BodyShort>
+            <BodyShort size="small">
+              {me === undefined
+                ? "Vi kunne ikke sjekke hvem du er. Last inn siden på nytt for å godkjenne."
+                : "Du foreslo denne. En annen i operatørgruppen må godkjenne den."}
+            </BodyShort>
           ) : (
             <Approve b={b} />
           ))}
