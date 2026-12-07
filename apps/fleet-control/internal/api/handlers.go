@@ -75,7 +75,11 @@ func (s *server) ready(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if _, err := s.resolve(r.Context(), kind); err != nil && (kind != "registry" || !errors.Is(err, errEmptySnapshot)) {
-			http.Error(w, kind+" snapshot unavailable", http.StatusServiceUnavailable)
+			msg := kind + " snapshot unavailable"
+			if breakGlassFailed.Load() {
+				msg += "; break-glass role not ready"
+			}
+			http.Error(w, msg, http.StatusServiceUnavailable)
 			return
 		}
 	}

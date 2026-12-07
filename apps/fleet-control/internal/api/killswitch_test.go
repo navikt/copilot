@@ -293,9 +293,13 @@ func TestRealPostgresEnsureBreakGlassRevokesOthers(t *testing.T) {
 	if err := e.db.EnsureBreakGlass(context.Background()); err == nil {
 		t.Error("a login fleet_break_glass was accepted")
 	}
-	_ = e.db.pool.QueryRow(context.Background(), `SELECT has_function_privilege('fleet_exec_test', 'fleet_break_glass_engage(text, text, text)', 'EXECUTE')`).Scan(&may)
-	if may {
-		t.Error("a failed ensure left another role's EXECUTE in place")
+	for _, role := range []string{"fleet_exec_test", "fleet_break_glass"} {
+		if err := e.db.pool.QueryRow(context.Background(), `SELECT has_function_privilege($1, 'fleet_break_glass_engage(text, text, text)', 'EXECUTE')`, role).Scan(&may); err != nil {
+			t.Fatal(err)
+		}
+		if may {
+			t.Errorf("a failed ensure left EXECUTE with %s", role)
+		}
 	}
 }
 
