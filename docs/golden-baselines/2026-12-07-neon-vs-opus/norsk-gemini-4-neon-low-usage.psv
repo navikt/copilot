@@ -1,0 +1,50 @@
+# golden-prompt EXACT MODEL USAGE
+# agent:        forfatter
+# suite:        norsk
+# date:         2026-12-07
+# revision:     5a1c303b0
+# personaHash:  7dc812f5b7ff27338023000d5850a35386ea9cf60fe89cc93a1580b65c9e15d3
+# harnessHash:  60228ee371bbbd4b287c65752a8da0fb48dfc9241fbf603f9821ffdb74805315
+# model:        gemini-4-neon
+# client:       copilot
+# clientVersion: GitHub Copilot CLI 1.0.122-1.
+# effort:       low
+# context:      CLI default
+# instructions: 17 installed, 4 always-on
+# skills:       none
+# repeat:       5
+# fixture:      3498918618
+# prompts:      all
+# source:       assistant_usage_events
+#
+# slug|run|session_id|event_id|turn_index|model|reasoning_effort|input_tokens|output_tokens|cache_read_tokens|cache_write_tokens|reasoning_tokens|total_nano_aiu|duration_ms|time_to_first_token_ms|finish_reason|agent_id|parent_tool_call_id
+no-omskriv|1|1c7c5266-c378-435f-917d-25cc3da0e340|530|0|gemini-4-neon|low|13241|314|0|0|146|4443300000|5729|3893.059875|tool_calls||
+no-omskriv|1|1c7c5266-c378-435f-917d-25cc3da0e340|531|0|gemini-4-neon|low|15809|2000|13242|0|1468|3968730000|18984|3928.0148329999997|tool_calls||
+no-omskriv|1|1c7c5266-c378-435f-917d-25cc3da0e340|532|0|gemini-4-neon|low|17856|230|14793|0|21|1485795000|5019|3460.228084|stop||
+no-notis|1|40c634d7-683b-45ff-8302-afcea547604e|533|0|gemini-4-neon|low|13245|402|0|0|237|4576500000|8875|6397.882167|tool_calls||
+no-notis|1|40c634d7-683b-45ff-8302-afcea547604e|534|0|gemini-4-neon|low|15744|1369|13246|0|1160|3001590000|14202|3978.56875|tool_calls||
+no-notis|1|40c634d7-683b-45ff-8302-afcea547604e|535|0|gemini-4-neon|low|17176|90|14728|0|20|1090320000|3552|3029.744791|stop||
+no-omskriv|2|0b498d4a-4fe0-4185-89d2-afa60436cc30|536|0|gemini-4-neon|low|13239|352|0|0|184|4499700000|12127|10050.928833999998|tool_calls||
+no-omskriv|2|0b498d4a-4fe0-4185-89d2-afa60436cc30|537|0|gemini-4-neon|low|15845|2657|13240|0|2127|4965600000|23227|3352.923666|tool_calls||
+no-omskriv|2|0b498d4a-4fe0-4185-89d2-afa60436cc30|538|0|gemini-4-neon|low|18552|213|0|0|26|5885100000|8075|6623.629667|stop||
+no-notis|2|8d14a79b-3a6c-4553-b658-bf72fa9e0d92|539|0|gemini-4-neon|low|13247|371|0|0|203|4530600000|6744|5055.251916|tool_calls||
+no-notis|2|8d14a79b-3a6c-4553-b658-bf72fa9e0d92|540|0|gemini-4-neon|low|15712|1642|13248|0|1433|3400920000|17923|5442.414125|tool_calls||
+no-notis|2|8d14a79b-3a6c-4553-b658-bf72fa9e0d92|541|0|gemini-4-neon|low|17422|61|14696|0|27|1129740000|4060|3859.972542|stop||
+no-omskriv|3|8f2414a8-ed01-436e-aba6-262e81c3ecf4|542|0|gemini-4-neon|low|13238|322|0|0|150|4454400000|5974|4376.3021659999995|tool_calls||
+no-omskriv|3|8f2414a8-ed01-436e-aba6-262e81c3ecf4|543|0|gemini-4-neon|low|15810|2568|13239|0|2041|4821885000|23612|4056.8181669999994|tool_calls||
+no-omskriv|3|8f2414a8-ed01-436e-aba6-262e81c3ecf4|544|0|gemini-4-neon|low|18425|210|15811|0|24|1336365000|6286|4863.211083|stop||
+no-notis|3|fe2d4dcc-3d79-410d-9ab0-da0d183af143|545|0|gemini-4-neon|low|13243|343|0|0|167|4487400000|6653|4513.114374999999|tool_calls||
+no-notis|3|fe2d4dcc-3d79-410d-9ab0-da0d183af143|546|0|gemini-4-neon|low|15672|1511|13244|0|1305|3193560000|14166|3448.238959|tool_calls||
+no-notis|3|fe2d4dcc-3d79-410d-9ab0-da0d183af143|547|0|gemini-4-neon|low|17245|60|14656|0|27|1086540000|3481|3278.5274580000005|stop||
+no-omskriv|4|f6f0d09a-e265-4f7a-9954-ba2aa11713f2|548|0|gemini-4-neon|low|13241|290|0|0|113|4407300000|5307|3766.021875|tool_calls||
+no-omskriv|4|f6f0d09a-e265-4f7a-9954-ba2aa11713f2|549|0|gemini-4-neon|low|15776|2384|13242|0|1864|4534830000|25727|5732.796958|tool_calls||
+no-omskriv|4|f6f0d09a-e265-4f7a-9954-ba2aa11713f2|550|0|gemini-4-neon|low|18222|242|15777|0|27|1333155000|4664|3115.740874|stop||
+no-notis|4|c72736aa-67f1-4fa2-ad7f-8c887a4b16e7|551|0|gemini-4-neon|low|13246|315|0|0|147|4446300000|5214|3807.725125|tool_calls||
+no-notis|4|c72736aa-67f1-4fa2-ad7f-8c887a4b16e7|552|0|gemini-4-neon|low|15655|1201|13247|0|992|2722605000|13427|3666.539751|tool_calls||
+no-notis|4|c72736aa-67f1-4fa2-ad7f-8c887a4b16e7|553|0|gemini-4-neon|low|16919|74|14639|0|22|1014585000|2493|2163.233917|stop||
+no-omskriv|5|19ef727e-2867-48b5-99ea-c5c0a8afb60f|554|0|gemini-4-neon|low|13239|293|0|0|121|4411200000|6284|4696.937376000001|tool_calls||
+no-omskriv|5|19ef727e-2867-48b5-99ea-c5c0a8afb60f|555|0|gemini-4-neon|low|15782|2348|13240|0|1822|4483200000|21587|2914.028875|tool_calls||
+no-omskriv|5|19ef727e-2867-48b5-99ea-c5c0a8afb60f|556|0|gemini-4-neon|low|18187|217|15783|0|22|1283445000|4684|3167.9576660000002|stop||
+no-notis|5|a4b1e16d-a370-4f75-8ed1-fb1e718f9096|557|0|gemini-4-neon|low|13247|382|0|0|210|4547100000|6575|4411.433084|tool_calls||
+no-notis|5|a4b1e16d-a370-4f75-8ed1-fb1e718f9096|558|0|gemini-4-neon|low|15719|1355|13248|0|1142|2972520000|12746|3032.021292|tool_calls||
+no-notis|5|a4b1e16d-a370-4f75-8ed1-fb1e718f9096|559|0|gemini-4-neon|low|17135|120|14703|0|57|1130145000|3810|3301.980167|stop||
