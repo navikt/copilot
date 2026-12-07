@@ -163,7 +163,14 @@ func registryIdentityChanged(prev, next json.RawMessage) bool {
 		}
 		out := map[string]json.RawMessage{}
 		for k, v := range m {
-			if l := strings.ToLower(k); l == "name" || l == "remotes" {
+			// EqualFold, as encoding/json matches keys: plain ToLower misses ſ and K.
+			l := ""
+			for _, want := range []string{"name", "remotes"} {
+				if strings.EqualFold(k, want) {
+					l = want
+				}
+			}
+			if l != "" {
 				if _, dup := out[l]; dup {
 					return nil, false
 				}

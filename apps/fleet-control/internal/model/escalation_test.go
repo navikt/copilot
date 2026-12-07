@@ -102,6 +102,7 @@ func TestClassifyIdentity(t *testing.T) {
 		{"remotes cleared", ro, `{"rosRef":"r","registry":{"name":"n","description":"d"}}`, true},
 		{"rosRef removed", ro, `{"registry":{"name":"n","description":"d","remotes":[{"url":"u"}]}}`, true},
 		{"remotes in other case", ro, `{"rosRef":"r","registry":{"name":"n","description":"d","remotes":[{"url":"u"}],"Remotes":[{"url":"v"}]}}`, true},
+		{"remotes with long s", ro, `{"rosRef":"r","registry":{"name":"n","description":"d","remotes":[{"url":"u"}],"remoteſ":[{"url":"v"}]}}`, true},
 		{"registry unparsable", ro, `{"rosRef":"r","registry":[1]}`, true},
 		{"spec unparsable", ro, `{`, true},
 		{"upstream set to null", `{"upstream":{"app":"a"},"rosRef":"r","registry":{"name":"n","description":"d","remotes":[{"url":"u"}]}}`, `{"upstream":null,"rosRef":"r","registry":{"name":"n","description":"d","remotes":[{"url":"u"}]}}`, true},

@@ -63,7 +63,10 @@ const withClears = (held: MCPServerSpec["registry"], next: MCPServerSpec["regist
     // An empty list where none is held would read as new remotes, and so need a ROS, in fleet-control.
     remotes: next.remotes?.length || held?.remotes ? next.remotes : undefined,
     ...Object.fromEntries(
-      CLEARABLE_REGISTRY_FIELDS.filter((k) => held?.[k] !== undefined && !next[k]).map((k) => [k, null])
+      CLEARABLE_REGISTRY_FIELDS.filter((k) => {
+        const had = held?.[k];
+        return (Array.isArray(had) ? had.length > 0 : !!had) && !next[k];
+      }).map((k) => [k, null])
     ),
   };
 
@@ -113,7 +116,7 @@ export function EditServer({
     (!published ||
       published.registry?.name !== merged?.name ||
       JSON.stringify(published.registry?.remotes ?? []) !== JSON.stringify(merged?.remotes ?? []) ||
-      (!!published.rosRef && !spec.rosRef));
+      (!!published.rosRef && published.rosRef !== spec.rosRef));
   const immediate = environment === "dev-gcp" && !hasCondition(server, "Revoked") && !identity;
   const approval = !immediate && changes.some((c) => c.approval);
 

@@ -421,6 +421,27 @@ describe("EditServer in an environment (/api/fleet/v1)", () => {
     expect(JSON.parse(fetch.mock.calls[0][1].body).spec.registry).not.toHaveProperty("remotes");
   });
 
+  it("does not clear an empty held tag list on a text edit", async () => {
+    const held = { dataCategory: "Intern", registry: { name: "no.nav.team-a/docs", description: "Gammel.", tags: [] } };
+    render(<EditServer {...v1} server={{ ...server, spec: held }} published={held} />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Kort beskrivelse" }), { target: { value: "Ny tekst." } });
+    fetch.mockResolvedValueOnce(written());
+    fireEvent.click(screen.getByRole("button", { name: "Publiser endringen" }));
+    await waitFor(() => expect(router.push).toHaveBeenCalled());
+    expect(JSON.parse(fetch.mock.calls[0][1].body).spec.registry.tags).not.toBeNull();
+  });
+
+  it("waits for approval in dev when the ROS link of an entry without route changes", () => {
+    const held = {
+      dataCategory: "Intern",
+      rosRef: "old-ros",
+      registry: { name: "no.nav.team-a/docs", description: "d" },
+    };
+    render(<EditServer {...v1} server={{ ...server, spec: held }} published={held} />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Lenke til ROS" }), { target: { value: "new-ros" } });
+    expect(screen.getByRole("button", { name: "Send til godkjenning" })).toBeInTheDocument();
+  });
+
   it("keeps the ROS reference the registry-only form cannot show", async () => {
     const held = { dataCategory: "Intern", rosRef: "held-ros", registry: { ...registry, remotes: [] } };
     render(<EditServer {...v1} server={{ ...server, spec: held }} published={held} />);
