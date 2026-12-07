@@ -1,3 +1,6 @@
+// The race detector multiplies memory use, so the measurement runs only without it.
+//go:build !race
+
 package vertexproxy
 
 import (
