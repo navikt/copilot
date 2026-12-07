@@ -735,9 +735,11 @@ func (s *server) activeLease(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, "active lease lookup", err)
 		return
 	}
-	if auth.CallerFrom(r.Context()) == auth.CallerRuntimeGateway {
-		// The Vertex proxy never needs the worker's claim token.
-		writeJSON(w, runtimeLease{l.JobID, l.Team, l.LeaseID, l.LeaseTTLSeconds, l.LeaseExpiresAt, l.Command})
+	// Allowlist: only the gateway gets the worker's claim token. Any other caller, or a handler reached
+	// outside Require (no caller in the context), gets the lease without it.
+	if auth.CallerFrom(r.Context()) != auth.CallerGateway {
+		writeJSON(w, runtimeLease{JobID: l.JobID, Team: l.Team, LeaseID: l.LeaseID, LeaseTTLSeconds: l.LeaseTTLSeconds,
+			LeaseExpiresAt: l.LeaseExpiresAt, Command: l.Command})
 		return
 	}
 	writeJSON(w, l)

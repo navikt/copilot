@@ -129,9 +129,10 @@ func TestLongPollOutlivesReadTimeout(t *testing.T) {
 }
 
 type jobEnv struct {
-	t  *testing.T
-	db *DB
-	h  http.Handler
+	t   *testing.T
+	db  *DB
+	h   http.Handler
+	srv *server // set by claimedLeaseForLookup, to call a handler outside Require
 }
 
 func newJobEnv(t *testing.T) *jobEnv {
@@ -145,7 +146,7 @@ func newJobEnv(t *testing.T) *jobEnv {
 	srv.operatorTeam = "team-b"
 	srv.store.Store(&storeBox{db})
 	liveProfile(t, db, "team-a", "studio", appClientID, "Read")
-	return &jobEnv{t, db, srv.routes(testAuthz(t), adminID, testTeams, testRuntimeAuth(t))}
+	return &jobEnv{t: t, db: db, h: srv.routes(testAuthz(t), adminID, testTeams, testRuntimeAuth(t))}
 }
 
 // createJob queues a job for team-a as A111111, the way a row reaches the
