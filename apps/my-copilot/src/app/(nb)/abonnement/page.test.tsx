@@ -81,6 +81,17 @@ describe("Din plassering i Nav", () => {
     expect(getUserDailyCredits).toHaveBeenLastCalledWith("test-user", "test-token", 31);
   });
 
+  // The backend falls back to a fixed amount when the global budget lookup fails,
+  // so the text may only call it the comparison basis, never a verified limit.
+  it("describes the budget as the bars' comparison basis, not as the standard limit", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-07-04T12:00:00Z"));
+    await renderPage([dailyCredits("2026-07-01", 0)]);
+
+    expect(screen.getByText(/Søylene viser hvor mange brukere som ligger i hvert intervall, regnet mot/)).toBeInTheDocument();
+    expect(screen.queryByText(/Standardgrensen er/)).not.toBeInTheDocument();
+  });
+
   it.each([false, undefined])("uses the standard budget for zero when budgetKnown is %s", async (budgetKnown) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-07-04T12:00:00Z"));
