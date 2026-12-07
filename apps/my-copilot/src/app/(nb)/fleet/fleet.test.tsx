@@ -83,7 +83,7 @@ const profile = (granted: Record<string, unknown> = { granted: false }) => ({
   kind: "AgentProfile",
   metadata: { namespace: "aksel", name: "studio" },
   spec: {
-    identity: { cluster: "dev-gcp", app: "studio-api", entraClientID: "00000000-0000-0000-0000-000000000000" },
+    identity: { cluster: "dev-gcp", app: "studio-api" },
     mode: "Delegated",
     grants: [{ serverRef: ref, allowedTools: ["search"], maxRisk: "Read" }],
     quota: { maxInFlight: 2, requestsPerMinute: 60, dailyCallsPerUser: 100, dailyCalls: 1000 },
