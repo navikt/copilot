@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
 	"time"
@@ -83,10 +84,24 @@ func (d *DB) SeedRuntimeBindings(ctx context.Context, allow map[string][]string)
 			if len(teams) == 0 {
 				continue
 			}
-			tag, err := tx.Exec(ctx, `INSERT INTO runtime_bindings (name, client_id, teams, state, proposed_by, decided_by, decided_at)
-				VALUES ($1, $1, $2, 'approved', $3, $3, now()) ON CONFLICT DO NOTHING`, id, teams, envBinder)
+			// The client id is the name; Entra client ids are lowercase UUIDs, which are DNS labels.
+			if !dnsLabelRegex.MatchString(id) {
+				slog.Error("runtime binding not seeded: client id is not a lowercase DNS label; the worker gets 403")
+				continue
+			}
+			tag, err := tx.Exec(ctx, `INSERT INTO runtime_bindings (name, client_id, teams, state, proposed_by, decided_by, decided_at, approved_at)
+				VALUES ($1, $1, $2, 'approved', $3, $3, now(), now()) ON CONFLICT DO NOTHING`, id, teams, envBinder)
 			if err != nil {
 				return err
+			}
+			if tag.RowsAffected() == 0 {
+				var bound bool
+				if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM runtime_bindings WHERE client_id = $1)`, id).Scan(&bound); err != nil {
+					return err
+				}
+				if !bound {
+					slog.Error("runtime binding not seeded: another binding already has this client id as its name; the worker gets 403", "name", id)
+				}
 			}
 			if tag.RowsAffected() == 1 {
 				if err := bindingAudit(ctx, tx, caller{Kind: "System", Ident: envBinder}, "runtime_binding_seeded", id, 1, map[string]any{"clientID": id, "teams": teams}); err != nil {
@@ -96,6 +111,21 @@ func (d *DB) SeedRuntimeBindings(ctx context.Context, allow map[string][]string)
 		}
 		return nil
 	})
+}
+
+// bindingServes is true when the lease's runtime (l) has an approved binding naming the job's (j) team.
+const bindingServes = `EXISTS (SELECT 1 FROM runtime_bindings b WHERE b.client_id = l.runtime AND b.state = 'approved' AND j.team = ANY(b.teams))`
+
+var errNoBinding = refuse(http.StatusForbidden, ReasonNoRuntimeBinding, "no approved RuntimeBinding serves this team")
+
+// lockBinding share-locks runtime's approved binding if it names team; approval and revocation take FOR UPDATE.
+func lockBinding(ctx context.Context, tx pgx.Tx, runtime, team string) error {
+	var one int
+	err := tx.QueryRow(ctx, `SELECT 1 FROM runtime_bindings WHERE client_id = $1 AND state = 'approved' AND $2 = ANY(teams) FOR SHARE`, runtime, team).Scan(&one)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return errNoBinding
+	}
+	return err
 }
 
 // RuntimeBound reports whether client has an approved binding.
@@ -113,8 +143,8 @@ func (s *server) bindingRoutes(g gate, manifest map[string][]string) {
 		"GET " + base:                         listBindings,
 		"POST " + base:                        createBinding(manifest),
 		"GET " + base + "/{name}":             getBinding,
-		"POST " + base + "/{name}/approval":   decideBinding(true),
-		"POST " + base + "/{name}/revocation": decideBinding(false),
+		"POST " + base + "/{name}/approval":   decideBinding(manifest, true),
+		"POST " + base + "/{name}/revocation": decideBinding(manifest, false),
 	} {
 		g.handle(pattern, s.operatorKind("runtimebindings", h))
 	}
@@ -182,7 +212,7 @@ func createBinding(manifest map[string][]string) func(http.ResponseWriter, *http
 			err := tx.QueryRow(r.Context(), `INSERT INTO runtime_bindings (name, client_id, teams, state, proposed_by, proposed_by_oid)
 				VALUES ($1, $2, $3, 'proposed', $4, $5)
 				ON CONFLICT (name) DO UPDATE SET teams = $3, state = 'proposed', generation = runtime_bindings.generation + 1,
-					proposed_by = $4, proposed_by_oid = $5, decided_by = NULL, decided_by_oid = NULL, decided_at = NULL, updated_at = now()
+					proposed_by = $4, proposed_by_oid = $5, decided_by = NULL, decided_by_oid = NULL, decided_at = NULL, approved_at = NULL, updated_at = now()
 					WHERE runtime_bindings.state = 'revoked' AND runtime_bindings.client_id = $2
 				RETURNING generation`, name, spec.ClientID, spec.Teams, c.Ident, c.Oid).Scan(&gen)
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -212,7 +242,7 @@ func createBinding(manifest map[string][]string) func(http.ResponseWriter, *http
 // proposer (by oid). Approval names the generation it read, so a binding
 // proposed again in between is not approved unseen. Revocation takes no
 // generation: a stop must not fail on a stale tab.
-func decideBinding(approve bool) func(http.ResponseWriter, *http.Request, caller, *DB) error {
+func decideBinding(manifest map[string][]string, approve bool) func(http.ResponseWriter, *http.Request, caller, *DB) error {
 	return func(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
 		var body struct {
 			Generation int64 `json:"generation"`
@@ -229,9 +259,9 @@ func decideBinding(approve bool) func(http.ResponseWriter, *http.Request, caller
 		name := r.PathValue("name")
 		var out runtimeBinding
 		err := pgx.BeginFunc(r.Context(), db.pool, func(tx pgx.Tx) error {
-			var state, proposerOid string
+			var state, proposerOid, client string
 			var gen int64
-			err := tx.QueryRow(r.Context(), `SELECT state, generation, proposed_by_oid FROM runtime_bindings WHERE name = $1 FOR UPDATE`, name).Scan(&state, &gen, &proposerOid)
+			err := tx.QueryRow(r.Context(), `SELECT state, generation, proposed_by_oid, client_id FROM runtime_bindings WHERE name = $1 FOR UPDATE`, name).Scan(&state, &gen, &proposerOid, &client)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return errV1NotFound
 			}
@@ -247,10 +277,15 @@ func decideBinding(approve bool) func(http.ResponseWriter, *http.Request, caller
 				if state != "proposed" || gen != body.Generation {
 					return conflict("generation", ReasonGenerationNotPending, "generation %d is not the pending proposal", body.Generation)
 				}
+				// The manifest may have dropped the client since the proposal; revocation stays open.
+				if _, ok := manifest[client]; !ok {
+					return invalid("spec.clientID", "client id is no longer a fleet-runtime client in the manifest").because(ReasonUnknownClient)
+				}
 			} else if state == "revoked" {
 				return conflict("status.phase", ReasonGenerationRevoked, "binding is already revoked")
 			}
-			if _, err = tx.Exec(r.Context(), `UPDATE runtime_bindings SET state = $2, decided_by = $3, decided_by_oid = $4, decided_at = now(), updated_at = now() WHERE name = $1`,
+			if _, err = tx.Exec(r.Context(), `UPDATE runtime_bindings SET state = $2, decided_by = $3, decided_by_oid = $4, decided_at = now(),
+				approved_at = CASE WHEN $2 = 'approved' THEN now() ELSE approved_at END, updated_at = now() WHERE name = $1`,
 				name, next, c.Ident, c.Oid); err != nil {
 				return err
 			}

@@ -97,7 +97,11 @@ func (g gate) handle(pattern string, h http.HandlerFunc) {
 func (g gate) authorize(pattern string, allowed []callerType, h http.HandlerFunc) http.HandlerFunc {
 	personRoute := allowed[0] == callerOperator
 	if allowed[0] == callerOperatorGroup {
-		return g.authorizeOperatorGroup(h)
+		kind := "killswitches"
+		if strings.Contains(pattern, "/runtimebindings") {
+			kind = "runtimebindings"
+		}
+		return g.authorizeOperatorGroup(kind, h)
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		// A bad namespace is 400 before the token is read, as before the table.
@@ -159,20 +163,20 @@ func (g gate) appType(azp string) callerType {
 // authorizeOperatorGroup admits a person's OBO token from the primary admin client whose groups claim holds
 // the operator group, with no Console lookup. Errors are metav1.Status: 401 no valid person token,
 // 403 without the group, 503 when Texas fails.
-func (g gate) authorizeOperatorGroup(h http.HandlerFunc) http.HandlerFunc {
+func (g gate) authorizeOperatorGroup(kind string, h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		ident, oid, err := g.a.Operator(ctx, r.Header.Get("Authorization"), g.adminClientID, g.operatorGroup)
 		cancel()
 		switch {
 		case errors.Is(err, auth.ErrUnauthorized):
-			writeStatus(w, r, "killswitches", stErr(http.StatusUnauthorized, ReasonPersonTokenRequired, "a person's token from my-copilot is required"))
+			writeStatus(w, r, kind, stErr(http.StatusUnauthorized, ReasonPersonTokenRequired, "a person's token from my-copilot is required"))
 			return
 		case errors.Is(err, auth.ErrForbidden):
-			writeStatus(w, r, "killswitches", stErr(http.StatusForbidden, ReasonNotOperatorTeam, "the kill switch is for the operator group"))
+			writeStatus(w, r, kind, stErr(http.StatusForbidden, ReasonNotOperatorTeam, "this route is for the operator group"))
 			return
 		case err != nil:
-			writeStatus(w, r, "killswitches", err)
+			writeStatus(w, r, kind, err)
 			return
 		}
 		c := &tableCaller{typ: callerOperatorGroup, azp: g.adminClientID, ident: ident, oid: oid}

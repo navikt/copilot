@@ -106,7 +106,7 @@ Worker endpoints return plain text errors. The separate `/apis/fleet.nav.no/v1al
 | `400 Bad Request` | Worker | Invalid JSON, unknown field, trailing content, or invalid claim token, lease ID, code or message. |
 | `401 Unauthorized` | Worker | Missing or invalid token, including wrong audience or issuer, or a token that is not an app token. |
 | `401 Unauthorized` | AgentJob | An unknown or unverified orderer profile gives `UnknownClient` (`ReasonUnknownClient`). This is the current code's response where the PRD specifies `403` for an unknown orderer profile. |
-| `403 Forbidden` | Worker | An authenticated app's `azp` is not on the runtime allowlist. |
+| `403 Forbidden` | Worker | An authenticated app's `azp` is not on the runtime allowlist, or it has no approved `RuntimeBinding` naming the job's team. Plain text. |
 | `404 Not Found` | AgentJob | `NotFound` for the wrong orderer app or subject. A known, verified profile outside its namespace also gets `404`; this profile check has no `403` branch. |
 | `404 Not Found` | Worker | Lease ID is unknown or belongs to another runtime, or the runtime routes are unmounted. |
 | `405 Method Not Allowed` | Worker | The mounted routes accept `POST` only. |

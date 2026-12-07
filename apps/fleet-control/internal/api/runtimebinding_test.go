@@ -118,17 +118,71 @@ func TestRealPostgresSeedKeepsRevocation(t *testing.T) {
 }
 
 // The security_incident criterion reads bindings: a team outside the binding signals,
-// and a row written before a revocation does not.
+// a row written before a revocation does not, and a proposal revoked unapproved never covers a row.
 func TestRealPostgresNodstoppReadsBindings(t *testing.T) {
 	e := newOperatorEnv(t)
-	e.exec(`INSERT INTO audit_events (actor, actor_kind, action, namespace, name, at) VALUES ($1, 'Application', 'job_claimed', 'team-a', '1', now() - interval '1 minute')`, runtimeID)
+	row := func(actor, team string, ago string) {
+		e.exec(`INSERT INTO audit_events (actor, actor_kind, action, namespace, name, at) VALUES ($1, 'Application', 'job_claimed', $2, 'x', now() - $3::interval)`, actor, team, ago)
+	}
+	row(runtimeID, "team-a", "1 minute")
 	e.exec(`UPDATE runtime_bindings SET state = 'revoked', decided_at = now() WHERE client_id = $1`, runtimeID)
-	e.exec(`INSERT INTO audit_events (actor, actor_kind, action, namespace, name, at) VALUES ($1, 'Application', 'job_claimed', 'team-c', '2', now())`, secondRuntimeID)
-	hits, err := runtimeOutsideTeams{db: e.db}.Check(context.Background(), time.Now().Add(-time.Hour))
+	row(secondRuntimeID, "team-c", "0")
+	// A user binding: proposed, never approved, then revoked.
+	e.exec(`INSERT INTO runtime_bindings (name, client_id, teams, state, proposed_by, decided_at) VALUES ('p', 'rt-p', '{team-d}', 'revoked', 'C111111', now())`)
+	row("rt-p", "team-d", "1 minute")
+	// A user binding approved 10 minutes ago: a row from an hour ago is outside its interval.
+	e.exec(`INSERT INTO runtime_bindings (name, client_id, teams, state, proposed_by, approved_at) VALUES ('q', 'rt-q', '{team-e}', 'approved', 'C111111', now() - interval '10 minutes')`)
+	row("rt-q", "team-e", "50 minutes")
+	row("rt-q", "team-e", "5 minutes")
+	hits, err := runtimeOutsideTeams{db: e.db}.Check(context.Background(), time.Now().Add(-2*time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(hits) != 1 || hits[0].Team != "team-c" {
-		t.Fatalf("hits %+v, want only team-c", hits)
+	got := map[string]int{}
+	for _, h := range hits {
+		got[h.Team]++
+	}
+	if len(hits) != 3 || got["team-c"] != 1 || got["team-d"] != 1 || got["team-e"] != 1 {
+		t.Fatalf("hits %+v, want one each for team-c, team-d, team-e", hits)
+	}
+}
+
+// Heartbeat, a claim retry and the lease lookup each recheck the binding against the job's team:
+// a narrower binding stops them even though the client still has an approved binding.
+func TestRealPostgresNarrowedBindingStopsLease(t *testing.T) {
+	e, l, token := claimedLeaseForLookup(t)
+	e.exec(`UPDATE runtime_bindings SET teams = '{team-b}' WHERE client_id = $1`, runtimeID)
+	if code, _ := e.heartbeat(l.LeaseID); code != http.StatusForbidden {
+		t.Fatalf("heartbeat for a team outside the binding: %d, want 403", code)
+	}
+	if code, _ := e.claim(token); code != http.StatusForbidden {
+		t.Fatalf("claim retry for a team outside the binding: %d, want 403", code)
+	}
+	if r := lookupLease(t, e.h, l.JobID, appClientID, gatewayID); r.Code != http.StatusNotFound {
+		t.Fatalf("lease lookup for a team outside the binding: %d, want 404", r.Code)
+	}
+}
+
+// Approval rechecks the manifest: a client dropped from it since the proposal is 422.
+func TestRealPostgresApprovalRechecksManifest(t *testing.T) {
+	e := newBindingEnv(t)
+	e.exec(`INSERT INTO runtime_bindings (name, client_id, teams, state, proposed_by, proposed_by_oid) VALUES ('gone', $1, '{team-a}', 'proposed', 'C111111', $2)`, otherRuntimeID, testOid("C111111"))
+	if c := e.decide("D222222", "gone", "approval", `{"generation":1}`); c != http.StatusUnprocessableEntity {
+		t.Fatalf("approval of a client outside the manifest: %d, want 422", c)
+	}
+	if c := e.decide("D222222", "gone", "revocation", `{}`); c != http.StatusOK {
+		t.Fatalf("revocation stays open: %d", c)
+	}
+}
+
+// A client id that cannot be a name is skipped with an error log, not a failed seed for everyone.
+func TestRealPostgresSeedSkipsBadClientID(t *testing.T) {
+	e := newBindingEnv(t)
+	ctx := context.Background()
+	if err := e.db.SeedRuntimeBindings(ctx, map[string][]string{"Not-A-Label": {"team-a"}, runtimeID: {"team-a"}}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := e.db.RuntimeBound(ctx, runtimeID); !ok {
+		t.Fatal("a bad entry stopped the good one from being seeded")
 	}
 }

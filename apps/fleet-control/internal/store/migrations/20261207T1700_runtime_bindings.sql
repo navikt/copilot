@@ -14,6 +14,9 @@ CREATE TABLE runtime_bindings (
     decided_by      TEXT,
     decided_by_oid  TEXT,
     decided_at      TIMESTAMPTZ,
+    -- When the current generation was approved; NULL while proposed or when
+    -- revoked before approval. The nødstopp detector reads approval intervals.
+    approved_at     TIMESTAMPTZ,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );

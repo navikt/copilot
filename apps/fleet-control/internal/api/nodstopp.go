@@ -309,9 +309,10 @@ var runtimeActions = []string{"job_claimed", "job_succeeded", "job_failed", "job
 // runtimeOutsideTeams is the security-incident criterion: audit rows since
 // the checkpoint in which a runtime acted on a job of a team its RuntimeBinding
 // does not name (#3603). Claim enforces the binding, so such a row means the
-// guard failed or was bypassed. A row written before its binding was revoked
-// still counts as served; a binding proposed again after a revocation is read
-// as it is now, so a narrowed team list can signal on older rows.
+// guard failed or was bypassed. A row counts as served only inside the current
+// generation's approval interval: from approved_at (or always, for a binding
+// seeded from the env, which carries the env era) to the revocation. A binding
+// proposed again has no interval yet, so older rows on it signal.
 type runtimeOutsideTeams struct {
 	db *DB
 }
@@ -322,10 +323,13 @@ func (c runtimeOutsideTeams) Check(ctx context.Context, since time.Time) ([]Hit,
 	// shortcut: at is the writing transaction's start, so a row committed more
 	// than the overlap after it starts is missed; runtime transactions are short.
 	// Move to a commit-ordered cursor if they grow long.
+	// shortcut: the minute before approved_at covers a claim transaction that
+	// started before the approval committed; tighten if claims get slower.
 	rows, err := c.db.pool.Query(ctx, `SELECT e.id, COALESCE(e.namespace, '') FROM audit_events e
 		WHERE e.actor_kind = 'Application' AND e.action = ANY($1) AND e.at > $2
 		  AND NOT EXISTS (SELECT 1 FROM runtime_bindings b WHERE b.client_id = e.actor AND e.namespace = ANY(b.teams)
-		                  AND (b.state = 'approved' OR (b.state = 'revoked' AND e.at <= b.decided_at)))`, runtimeActions, since)
+		                  AND (b.proposed_by = $3 OR e.at >= b.approved_at - interval '1 minute') -- NULL approved_at never covers
+		                  AND (b.state = 'approved' OR (b.state = 'revoked' AND e.at <= b.decided_at)))`, runtimeActions, since, envBinder)
 	if err != nil {
 		return nil, err
 	}

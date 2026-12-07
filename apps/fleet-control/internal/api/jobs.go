@@ -497,7 +497,7 @@ func (d *DB) Claim(ctx context.Context, runtime, token string, ttl time.Duration
 		var teams []string
 		err := tx.QueryRow(ctx, `SELECT teams FROM runtime_bindings WHERE client_id = $1 AND state = 'approved' FOR SHARE`, runtime).Scan(&teams)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return refuse(http.StatusForbidden, ReasonNoRuntimeBinding, "no approved RuntimeBinding for this client")
+			return errNoBinding
 		}
 		if err != nil {
 			return err
@@ -555,6 +555,7 @@ func (d *DB) ActiveLease(ctx context.Context, clientID string, jobID int64) (*Ac
 		  AND COALESCE(`+d.deadline("j")+` > clock_timestamp(), true)
 		  AND j.state = 'leased' AND j.command <> 'kill'
 		  AND NOT EXISTS (SELECT 1 FROM runtime_kill_switches k WHERE k.scope IN ('global', 'team:' || j.team))
+		  AND `+bindingServes+`
 		  AND j.team = $2 AND j.submitted_spec->'agentProfile'->>'namespace' = $2
 		  AND j.submitted_spec->'agentProfile'->>'name' = $3 AND j.agent_profile_generation = $4
 		  AND EXISTS (`+jobProfileLive+` AND r.published_client_id = $5::uuid AND g.entra_client_id = $5::uuid)`, jobID, p.Namespace, p.Name, p.Generation, clientID).
@@ -572,14 +573,18 @@ func (d *DB) leaseByToken(ctx context.Context, runtime, token string) (*Lease, e
 	var l Lease
 	var params string
 	var ended *time.Time
-	var expired, killed, live bool
-	err := d.pool.QueryRow(ctx, `SELECT l.id::text, `+strings.ReplaceAll(ttlSQL, "expires_at", "LEAST(l.expires_at, "+d.deadline("j")+")")+`, LEAST(l.expires_at, `+d.deadline("j")+`), l.ended_at, l.expires_at <= clock_timestamp() OR COALESCE(`+d.deadline("j")+` <= clock_timestamp(), false),
+	var expired, killed, live, served bool
+	err := d.pool.QueryRow(ctx, `SELECT `+bindingServes+`, l.id::text, `+strings.ReplaceAll(ttlSQL, "expires_at", "LEAST(l.expires_at, "+d.deadline("j")+")")+`, LEAST(l.expires_at, `+d.deadline("j")+`), l.ended_at, l.expires_at <= clock_timestamp() OR COALESCE(`+d.deadline("j")+` <= clock_timestamp(), false),
 		j.command = 'kill' OR EXISTS (SELECT 1 FROM runtime_kill_switches k WHERE k.scope IN ('global', 'team:' || j.team)),
 		EXISTS (`+jobProfileLive+`), j.id, j.team, j.kind, j.params::text, j.attempts
 		FROM runtime_leases l JOIN runtime_jobs j ON j.id = l.job_id WHERE l.runtime = $1 AND l.claim_token = $2`, runtime, token).
-		Scan(&l.LeaseID, &l.LeaseTTLSeconds, &l.LeaseExpiresAt, &ended, &expired, &killed, &live, &l.JobID, &l.Team, &l.Kind, &params, &l.Attempt)
+		Scan(&served, &l.LeaseID, &l.LeaseTTLSeconds, &l.LeaseExpiresAt, &ended, &expired, &killed, &live, &l.JobID, &l.Team, &l.Kind, &params, &l.Attempt)
 	if err != nil {
 		return nil, err
+	}
+	// A retried token gets nothing once the binding no longer serves the job's team.
+	if !served {
+		return nil, errNoBinding
 	}
 	// Expired, killed, under an active kill switch, or with a dead profile/grants counts as ended, as in heartbeat and finish.
 	if ended != nil || expired || killed || !live {
@@ -598,6 +603,10 @@ func (d *DB) lockLease(ctx context.Context, tx pgx.Tx, runtime, leaseID string) 
 		WHERE l.id = $1::uuid AND l.runtime = $2 FOR UPDATE OF l, j`, leaseID, runtime).Scan(&job, &ended, &team, &cmd)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, "", "", refuse(http.StatusNotFound, ReasonNotFound, "lease not found")
+	}
+	// Under the binding lock, so a revocation or a narrower binding is either seen or waits for this commit.
+	if err == nil {
+		err = lockBinding(ctx, tx, runtime, team)
 	}
 	// Check expiry after the lock, on the wall clock: now() is fixed at
 	// transaction start and would pass a lease that expired while waiting.
