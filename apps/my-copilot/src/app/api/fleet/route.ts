@@ -222,7 +222,9 @@ export async function POST(request: Request) {
       case "revoke": {
         const reason = reasonOf(b);
         if (!reason) return fail("Skriv en begrunnelse på høyst 500 tegn.", 400);
-        await fleetApi.revokeServer(ns, name, reason, b.block === true);
+        // Empty when the page had no published generation: send none rather than 0.
+        const generation = /^[1-9]\d*$/.test(String(b.generation ?? "")) ? Number(b.generation) : undefined;
+        await fleetApi.revokeServer(ns, name, reason, b.block === true, generation);
         break;
       }
       case "rollback": {

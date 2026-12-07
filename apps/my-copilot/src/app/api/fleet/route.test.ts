@@ -159,6 +159,18 @@ describe("POST /api/fleet", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it("sends the published generation the user saw with a revoke", async () => {
+    fetch.mockResolvedValueOnce(new Response("{}", { status: 200 }));
+    await post({ action: "revoke", namespace: "team-a", name: "docs", reason: "x", generation: "3" });
+    const sent = fetch.mock.calls.find(([url]) => String(url).endsWith("/revocation"));
+    expect(JSON.parse(sent![1].body)).toEqual({ reason: "x", block: false, generation: 3 });
+    fetch.mockClear();
+    fetch.mockResolvedValueOnce(new Response("{}", { status: 200 }));
+    await post({ action: "revoke", namespace: "team-a", name: "docs", reason: "x", generation: "" });
+    const none = fetch.mock.calls.find(([url]) => String(url).endsWith("/revocation"));
+    expect(JSON.parse(none![1].body)).not.toHaveProperty("generation");
+  });
+
   it("treats only 409 as a conflict and shows fleet-control's message on 422", async () => {
     const body = { action: "revoke", namespace: "team-a", name: "docs", reason: "lekker data" };
     fetch.mockResolvedValueOnce(new Response("{}", { status: 409 }));
