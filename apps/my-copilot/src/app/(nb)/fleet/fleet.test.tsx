@@ -920,6 +920,16 @@ describe("/fleet", () => {
     expect(term?.nextElementSibling).toHaveTextContent("https://ros.example/1");
   });
 
+  it("does not call a ROS link neither version has removed", async () => {
+    const s = server();
+    Object.assign(s.spec, { rosRef: undefined, allowedTools: ["search"] });
+    s.status.pending.spec = { ...s.status.pending.spec, ...s.spec, allowedTools: ["search", "new"] };
+    stub({ [`${API}/namespaces/team-a/mcpservers/docs`]: s });
+    render(await ServerPage(params("team-a", "docs")));
+    const term = screen.getAllByText("Lenke til ROS").find((el) => el.tagName === "DT");
+    expect(term?.nextElementSibling).toHaveTextContent("Uendret");
+  });
+
   it.each([
     {
       field: "Navn i registeret",

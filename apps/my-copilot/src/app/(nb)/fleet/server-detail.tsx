@@ -424,7 +424,7 @@ function Versjoner({
                       {" → "}
                     </>
                   )}
-                  <strong>{before && v === "–" ? "Fjernet" : v}</strong>
+                  <strong>{before && v === "–" ? (previous === "–" ? "Uendret" : "Fjernet") : v}</strong>
                 </>
               )}
             </BodyShort>
