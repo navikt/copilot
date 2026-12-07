@@ -33,12 +33,14 @@ var reasonMap = map[string]rule{
 	"NotFound": {404, "not_found", ""}, "NotPublished": {404, "not_found", ""}, "NoActiveGrant": {404, "not_found", ""}, "GrantNotInGeneration": {404, "not_found", ""},
 	"OverTeamBudget":     {429, "rate_limited", ""},
 	"ConsoleUnavailable": {503, "dependency_unavailable", ""}, "ServiceUnavailable": {503, "dependency_unavailable", ""}, "IssuerNotConfigured": {503, "dependency_unavailable", ""},
-	"UnknownClient": {503, "dependency_unavailable", ""},
+	"IdentityLookupFailed": {503, "dependency_unavailable", ""},
+	"UnknownClient":        {503, "dependency_unavailable", ""},
 }
 
 // notReachable reasons belong to deployment-local APIs (kill switch, jobs, snapshots).
 var notReachable = map[string]bool{
 	"KillSwitchOn": true, "AlreadyKilling": true, "JobNotActive": true, "LeaseEnded": true, "OrdererUnknown": true, "OverSnapshotBudget": true,
+	"AppNotPreAuthorized": true,
 }
 
 // MapReason fails closed: an unknown or not-reachable reason is a logged 503.

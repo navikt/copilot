@@ -72,7 +72,7 @@ func (g profileGen) pendingExpiresAt() time.Time { return g.CreatedAt.Add(pendin
 func loadProfileGen(ctx context.Context, q store.Querier, ns, name string, gen int) (profileGen, error) {
 	var g profileGen
 	var spec, hashes string
-	err := q.QueryRow(ctx, `SELECT generation, spec::text, spec_hash, entra_client_id::text, submitted_by, submitted_by_kind, submitted_by_oid::text,
+	err := q.QueryRow(ctx, `SELECT generation, spec::text, spec_hash, COALESCE(entra_client_id::text, ''), submitted_by, submitted_by_kind, submitted_by_oid::text,
 		approved_at, expires_at, identity_verified_at, revoked_at, blocked, grant_hashes::text, created_at,
 		(SELECT n.name FROM person_names n WHERE n.ident = submitted_by)
 		FROM agent_profile_generations WHERE namespace = $1 AND name = $2 AND generation = $3`, ns, name, gen).
@@ -85,6 +85,11 @@ func loadProfileGen(ctx context.Context, q store.Querier, ns, name string, gen i
 	}
 	if err = json.Unmarshal([]byte(spec), &g.Spec); err != nil {
 		return g, err
+	}
+	// Older generations store the id the team typed; only a resolved one is shown.
+	g.Spec.Identity.EntraClientID = ""
+	if g.VerifiedAt != nil {
+		g.Spec.Identity.EntraClientID = g.ClientID
 	}
 	if err = json.Unmarshal([]byte(hashes), &g.GrantHashes); err != nil {
 		return g, err

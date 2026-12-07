@@ -309,7 +309,7 @@ func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID str
 	}
 	for pattern, h := range map[string]apisHandler{
 		"GET " + ns + "agentjobs":                     listJobsV1,
-		"POST " + ns + "agentjobs":                    createJobV1,
+		"POST " + ns + "agentjobs":                    s.createJobV1,
 		"GET " + ns + "agentjobs/{name}":              getJobV1,
 		"POST " + ns + "agentjobs/{name}/termination": terminateJobV1,
 	} {

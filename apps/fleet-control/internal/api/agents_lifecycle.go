@@ -31,7 +31,12 @@ func (d *DB) submitProfile(ctx context.Context, c caller, m ObjectMeta, spec Age
 	return d.insertProfileGeneration(ctx, c, m, spec, verified, create)
 }
 
+// insertProfileGeneration stores spec.Identity.EntraClientID in its own
+// column, empty as NULL, and keeps it out of the stored spec and its hashes:
+// the id is fleet-control's lookup, not team content.
 func (d *DB) insertProfileGeneration(ctx context.Context, c caller, m ObjectMeta, spec AgentProfileSpec, verified, create bool) error {
+	clientID := spec.Identity.EntraClientID
+	spec.Identity.EntraClientID = ""
 	hashes, err := canon.Hashes(spec)
 	if err != nil {
 		return err
@@ -80,16 +85,18 @@ func (d *DB) insertProfileGeneration(ctx context.Context, c caller, m ObjectMeta
 		if err := blockedProfileContent(ctx, tx, ns, name, hashes); err != nil {
 			return err
 		}
-		if err := releaseExpiredClientIDs(ctx, tx, spec.Identity.EntraClientID); err != nil {
-			return err
-		}
-		var taken bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agent_profile_resources WHERE published_client_id = $1::uuid AND NOT (namespace = $2 AND name = $3))`,
-			spec.Identity.EntraClientID, ns, name).Scan(&taken); err != nil {
-			return err
-		}
-		if taken {
-			return conflict("spec.identity.entraClientID", ReasonClientIDInUse, "the client id is in another live profile")
+		if clientID != "" {
+			if err := releaseExpiredClientIDs(ctx, tx, clientID); err != nil {
+				return err
+			}
+			var taken bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agent_profile_resources WHERE published_client_id = $1::uuid AND NOT (namespace = $2 AND name = $3))`,
+				clientID, ns, name).Scan(&taken); err != nil {
+				return err
+			}
+			if taken {
+				return conflict("spec.identity.app", ReasonClientIDInUse, "the app's client id is in another live profile")
+			}
 		}
 		gen := row.Latest + 1
 		specJSON, _ := json.Marshal(spec)
@@ -104,8 +111,8 @@ func (d *DB) insertProfileGeneration(ctx context.Context, c caller, m ObjectMeta
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO agent_profile_generations (namespace, name, generation, spec, spec_hash, entra_client_id, submitted_by, submitted_by_kind,
 			submitted_by_oid, identity_verified_at, grant_hashes, identity_issuer, identity_subject)
-			VALUES ($1, $2, $3, $4::jsonb, $5, $6::uuid, $7, $8, $9::uuid, CASE WHEN $10 THEN now() END, $11::jsonb, $12, $13)`,
-			ns, name, gen, string(specJSON), hash, spec.Identity.EntraClientID, c.Ident, c.actor().Kind, oid, verified, string(hashJSON), entraIssuer, spec.Identity.EntraClientID); err != nil {
+			VALUES ($1, $2, $3, $4::jsonb, $5, NULLIF($6, '')::uuid, $7, $8, $9::uuid, CASE WHEN $10 THEN now() END, $11::jsonb, CASE WHEN $6 <> '' THEN $12 END, NULLIF($6, ''))`,
+			ns, name, gen, string(specJSON), hash, clientID, c.Ident, c.actor().Kind, oid, verified, string(hashJSON), entraIssuer); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE agent_profile_resources SET pending_generation = $3 WHERE namespace = $1 AND name = $2`, ns, name, gen); err != nil {
@@ -268,13 +275,16 @@ func (d *DB) grantProfile(ctx context.Context, c caller, ns, name string, gen in
 		if stale {
 			return conflict("serverRef", ReasonGrantRevokedSinceApproval, "a grant was revoked, or its server revoked, after it was given; submit the profile again")
 		}
-		if err := releaseExpiredClientIDs(ctx, tx, g.ClientID); err != nil {
-			return err
+		verified := g.VerifiedAt != nil && g.ClientID != ""
+		if verified {
+			if err := releaseExpiredClientIDs(ctx, tx, g.ClientID); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE agent_profile_resources SET published_generation = $3, pending_generation = NULL, revoked = false,
-			published_client_id = CASE WHEN $5 THEN $4::uuid END WHERE namespace = $1 AND name = $2`, ns, name, gen, g.ClientID, g.VerifiedAt != nil); err != nil {
+			published_client_id = CASE WHEN $5 THEN NULLIF($4, '')::uuid END WHERE namespace = $1 AND name = $2`, ns, name, gen, g.ClientID, verified); err != nil {
 			if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" {
-				return conflict("spec.identity.entraClientID", ReasonClientIDInUse, "the client id is in another live profile")
+				return conflict("spec.identity.app", ReasonClientIDInUse, "the app's client id is in another live profile")
 			}
 			return err
 		}
@@ -320,11 +330,14 @@ func blockedProfileContent(ctx context.Context, tx pgx.Tx, ns, name string, hash
 		if b.Hash == "" || slices.Contains(hashes, b.Hash) {
 			return errBlocked
 		}
-		if !strings.HasPrefix(b.Hash, canon.Prefix) {
-			var spec AgentProfileSpec
-			if err = json.Unmarshal([]byte(b.Spec), &spec); err != nil {
-				return errBlocked
-			}
+		var spec AgentProfileSpec
+		if err = json.Unmarshal([]byte(b.Spec), &spec); err != nil {
+			return errBlocked
+		}
+		// Generations from before 00 del 9 S6 hashed the client id the team
+		// typed; new content is hashed without it, so compare that form too.
+		if !strings.HasPrefix(b.Hash, canon.Prefix) || spec.Identity.EntraClientID != "" {
+			spec.Identity.EntraClientID = ""
 			spec, err = validateProfileSpec(spec)
 			if err != nil {
 				return errBlocked

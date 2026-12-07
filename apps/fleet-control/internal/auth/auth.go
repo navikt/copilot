@@ -386,3 +386,28 @@ func preAuthorizedClientID(name string) (string, error) {
 	}
 	return "", nil
 }
+
+// ErrNotPreAuthorized means the app has no entry in AZURE_APP_PRE_AUTHORIZED_APPS.
+var ErrNotPreAuthorized = errors.New("the app is not in AZURE_APP_PRE_AUTHORIZED_APPS")
+
+// ResolveAppClientID looks up "<cluster>:<namespace>:<app>" in
+// AZURE_APP_PRE_AUTHORIZED_APPS, which Nais fills from accessPolicy.inbound.
+// It reads the variable on every call and has no fallback: unset, invalid
+// JSON, two ids or an id that is not a lowercase UUID is an error, and no
+// entry is ErrNotPreAuthorized.
+func ResolveAppClientID(cluster, namespace, app string) (string, error) {
+	if strings.TrimSpace(os.Getenv("AZURE_APP_PRE_AUTHORIZED_APPS")) == "" {
+		return "", errors.New("AZURE_APP_PRE_AUTHORIZED_APPS is not set")
+	}
+	name := cluster + ":" + namespace + ":" + app
+	id, err := preAuthorizedClientID(name)
+	switch {
+	case err != nil:
+		return "", err
+	case id == "":
+		return "", ErrNotPreAuthorized
+	case !uuidRe.MatchString(id):
+		return "", errors.New("AZURE_APP_PRE_AUTHORIZED_APPS: " + name + " has a client id that is not a lowercase UUID")
+	}
+	return id, nil
+}

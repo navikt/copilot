@@ -74,13 +74,6 @@ type Person struct {
 	Teams []string
 }
 
-// identityVerifier checks that an Entra client id belongs to the declared
-// cluster/namespace/app, for example from the Nais AzureApp resource. Without
-// one every profile stays unverified and out of the gateway snapshot.
-type identityVerifier interface {
-	Verify(ctx context.Context, id AgentIdentity) (bool, error)
-}
-
 var (
 	errBadRequest = errors.New("bad request")
 )

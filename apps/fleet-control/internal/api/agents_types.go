@@ -14,9 +14,11 @@ func (r TypedRef) key() string { return r.Namespace + "/" + r.Name }
 
 // AgentIdentityV1 is the v1 wire form of AgentIdentity.
 type AgentIdentityV1 struct {
-	App           string `json:"app"`
-	Cluster       string `json:"cluster"`
-	EntraClientID string `json:"entraClientID"`
+	App     string `json:"app"`
+	Cluster string `json:"cluster"`
+	// EntraClientID is resolved by fleet-control from AZURE_APP_PRE_AUTHORIZED_APPS
+	// and shown once verified. A value in a request is ignored (00 del 9 S6).
+	EntraClientID string `json:"entraClientID,omitempty"`
 	StsSubject    string `json:"stsSubject,omitempty"`
 }
 

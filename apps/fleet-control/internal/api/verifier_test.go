@@ -1,0 +1,90 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+)
+
+// Every order looks the app up in AZURE_APP_PRE_AUTHORIZED_APPS (00 del 9 S6):
+// no entry refuses, an entry verifies and publishes the id in the order's
+// transaction, and removing it refuses the next order.
+func (e *apisEnv) exec(sql string) {
+	e.t.Helper()
+	if _, err := e.db.pool.Exec(context.Background(), sql); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func TestRealPostgresOrderResolvesIdentity(t *testing.T) {
+	e := newApisEnv(t)
+	ctx := context.Background()
+	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
+	e.exec(`UPDATE agent_profile_resources SET published_client_id = NULL`)
+	e.exec(`UPDATE agent_profile_generations SET identity_verified_at = NULL, entra_client_id = NULL, identity_issuer = NULL, identity_subject = NULL`)
+	const app = "dev-gcp:team-a:studio-api"
+	orders := nsBase + "team-a/agentjobs"
+
+	e.apps.set(app, "", nil)
+	e.wantReason(403, ReasonAppNotPreAuthorized, "POST", orders, person("A111111"), jobJSON("team-a", "before", studioRef))
+
+	e.apps.set(app, appClientID, nil)
+	e.want(201, "POST", orders, person("A111111"), jobJSON("team-a", "after", studioRef))
+	var verified bool
+	var published string
+	if err := e.db.pool.QueryRow(ctx, `SELECT g.identity_verified_at IS NOT NULL AND g.entra_client_id::text = $1 AND g.identity_subject = $1, COALESCE(r.published_client_id::text, '')
+		FROM agent_profile_generations g JOIN agent_profile_resources r USING (namespace, name)`, appClientID).Scan(&verified, &published); err != nil || !verified || published != appClientID {
+		t.Fatalf("order did not verify the profile: verified %v published %q %v", verified, published, err)
+	}
+
+	e.apps.set(app, "", nil)
+	e.wantReason(403, ReasonAppNotPreAuthorized, "POST", orders, person("A111111"), jobJSON("team-a", "removed", studioRef))
+
+	e.apps.set(app, appClientID, errors.New("AZURE_APP_PRE_AUTHORIZED_APPS is not set"))
+	e.wantReason(503, ReasonIdentityLookupFailed, "POST", orders, person("A111111"), jobJSON("team-a", "unset", studioRef))
+}
+
+// A delegated app can place the first order on a profile no order has
+// verified, and a token whose client is not the app's resolved id is refused.
+func TestRealPostgresDelegatedOrderResolvesIdentity(t *testing.T) {
+	e := newApisEnv(t)
+	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
+	e.exec(`UPDATE agent_profile_resources SET published_client_id = NULL`)
+	e.exec(`UPDATE agent_profile_generations SET identity_verified_at = NULL`)
+	orders := nsBase + "team-a/agentjobs"
+	e.want(201, "POST", orders, delegated("B444444"), jobJSON("team-a", "first", ""))
+
+	e.apps.set("dev-gcp:team-a:studio-api", "66666666-6666-4666-8666-666666666666", nil)
+	e.wantReason(401, ReasonUnknownClient, "POST", orders, delegated("B444444"), jobJSON("team-a", "moved", ""))
+}
+
+// The team does not choose the client id: a typed one is replaced by the
+// lookup, and no entry stores the profile unverified without an id.
+func TestRealPostgresProfileClientIDFromLookup(t *testing.T) {
+	e := newApisEnv(t)
+	e.publish("copilot", "dolly", "C222222", "hent")
+	base := nsBase + "aksel-studio/agentprofiles"
+	foreign := "11111111-2222-4333-8444-555555555555"
+	body := func(name string) string {
+		return strings.Replace(profileJSON("aksel-studio", name, "", "copilot/dolly=hent"), seedClientID, foreign, 1)
+	}
+	p := decodeProfile(t, e.want(201, "POST", base, person("A111111"), body("typed")))
+	if p.Status.Pending.Spec.Identity.EntraClientID != seedClientID || condOf(p.Status.Conditions, "IdentityVerified").Status != "True" {
+		t.Fatalf("typed id was used: %+v", p.Status.Pending.Spec.Identity)
+	}
+
+	e.apps.set("dev-gcp:aksel-studio:studio-api", "", nil)
+	e.exec(`UPDATE agent_profile_resources SET revoked = true WHERE name = 'typed'`)
+	p = decodeProfile(t, e.want(201, "POST", base, person("A111111"), body("unresolved")))
+	if p.Status.Pending.Spec.Identity.EntraClientID != "" || condOf(p.Status.Conditions, "IdentityVerified").Status == "True" {
+		t.Fatalf("unresolved profile: %+v", p.Status)
+	}
+	var stored *string
+	if err := e.db.pool.QueryRow(context.Background(), `SELECT entra_client_id::text FROM agent_profile_generations WHERE name = 'unresolved'`).Scan(&stored); err != nil || stored != nil {
+		t.Fatalf("unresolved profile stored id %v %v", stored, err)
+	}
+
+	e.apps.set("dev-gcp:aksel-studio:studio-api", seedClientID, errors.New("AZURE_APP_PRE_AUTHORIZED_APPS: bad json"))
+	e.wantReason(503, ReasonIdentityLookupFailed, "POST", base, person("A111111"), body("broken"))
+}
