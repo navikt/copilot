@@ -31,12 +31,12 @@ export function ArticleChart({ spec, lang }: { spec: ArticleChartSpec; lang: New
   }, []);
 
   const withUnit = (value: number) => (unit ? `${value} ${unit}` : String(value));
-  const datasets = series.map(({ label, data }, index) => ({
+  const datasets = series.map(({ label, data, color }, index) => ({
     id: index,
     label,
     data,
-    backgroundColor: seriesColor(index, type === "bar" ? 0.8 : 1),
-    borderColor: seriesColor(index),
+    backgroundColor: color ?? seriesColor(index, type === "bar" ? 0.8 : 1),
+    borderColor: color ?? seriesColor(index),
     hidden: hidden.includes(index),
   }));
   const options: ChartOptions<"bar" | "line"> = {
@@ -118,7 +118,7 @@ export function ArticleChart({ spec, lang }: { spec: ArticleChartSpec; lang: New
         </div>
         {series.length > 1 && (
           <div className="flex flex-wrap justify-center" style={{ gap: "var(--ax-space-8) var(--ax-space-16)" }}>
-            {datasets.map(({ id, label, hidden: isHidden }) => (
+            {datasets.map(({ id, label, hidden: isHidden, borderColor }) => (
               <label key={id} className="inline-flex items-center text-sm" style={{ gap: "var(--ax-space-4)" }}>
                 <input
                   type="checkbox"
@@ -130,7 +130,10 @@ export function ArticleChart({ spec, lang }: { spec: ArticleChartSpec; lang: New
                 <span
                   aria-hidden="true"
                   className="size-2 rounded-full"
-                  style={{ backgroundColor: `var(--ax-${axSeries[id % axSeries.length]})` }}
+                  style={{
+                    backgroundColor:
+                      typeof borderColor === "string" ? borderColor : `var(--ax-${axSeries[id % axSeries.length]})`,
+                  }}
                 />
                 {label}
               </label>

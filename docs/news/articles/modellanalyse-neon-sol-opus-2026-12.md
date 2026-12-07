@@ -15,7 +15,7 @@ tags:
 - **Gemini 4 Neon på lav innsats viste ingen målbar forskjell fra Claude Opus 5.5** på våre seks testsett. Det betyr ikke at modellene er like gode: bare to av testsettene skiller modellene, og målingen fanger bare store forskjeller.
 - **Neon brukte 36 % færre credits enn Opus**, men brukte 1,6 til 2,8 ganger så lang tid per oppgave.
 - **GPT-6.2 Sol er billigst**, rundt en tredjedel av Opus, men besto færre sjekker i koding (−17 prosentpoeng) og kodegjennomgang (−15 prosentpoeng).
-- **nav-pilot bytter likevel standardmodell til GPT-6.2 Sol**, fordi GPT-6.1 Sol fases ut. Velg en annen modell selv når oppgaven gjelder sikkerhet eller kodegjennomgang.
+- **nav-pilot har likevel byttet standardmodell til GPT-6.2 Sol**, fordi GPT-6.1 Sol fases ut. Velg en annen modell selv når oppgaven gjelder sikkerhet eller kodegjennomgang.
 
 Forbehold først: hver oppgave kjørte fem ganger (`n = 5`), alt på én klientversjon (GitHub Copilot CLI 1.0.122-1), og Opus bare på lav innsats.
 
@@ -56,7 +56,7 @@ Hele målingen kostet 36,14 USD i credits. Per modell over alle seks testsettene
 | Gemini 4 Neon, lav | 8,18 USD |
 | GPT-6.2 Sol, lav | 4,34 USD |
 
-Forskjellen følger listeprisene i GitHub Copilot. Per million tokens inn og ut koster Opus 5.5 4 og 20 USD, Neon 3 og 15 USD og GPT-6.2 Sol 2 og 10 USD ([GitHub: modeller og priser](https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing)). Målt kostnad skiller seg likevel mer enn listeprisene, fordi modellene bruker ulikt mange tokens på samme oppgave.
+Forskjellen følger listeprisene i GitHub Copilot. Per million tokens inn og ut koster Opus 5.5 4 og 20 USD, Neon 3 og 15 USD og GPT-6.2 Sol 2 og 10 USD (opptil 272 000 tokens inn) ([GitHub: modeller og priser](https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing)). Målt kostnad skiller seg likevel mer enn listeprisene, fordi modellene bruker ulikt mange tokens på samme oppgave.
 
 ## Hva betyr dette for deg?
 
@@ -72,7 +72,7 @@ Du velger modell per oppgave med `/model` i Copilot CLI eller i modellvelgeren i
 
 Neon på lav innsats oppfylte kriteriet i alle seks testsettene. I planlegging og kodegjennomgang, de to som skiller, var forskjellen mot Opus 0 og +5 prosentpoeng. Det er innenfor støyen. Neon på middels innsats var ikke bedre noe sted. I planlegging bommet den med 15 prosentpoeng fordi den gikk videre til neste fase i stedet for å stoppe.
 
-Google lanserte Neon 18. november 2026 og oppgir at den er best på Artificial Analysis Coding Agent Index ([Google](https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-neon/)). Det er leverandørens egen påstand. På den uavhengige Terminal-Bench-listen ligger Opus 5.5 foran ([Terminal-Bench](https://www.tbench.ai/)). Vår måling sier noe om våre oppgaver, ikke om modellene generelt.
+Google lanserte Neon 18. november 2026 og oppgir at den er best på Artificial Analysis Coding Agent Index ([Google](https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-neon/)). Det er leverandørens egen påstand. På den uavhengige Terminal-Bench 4.1-listen ligger Opus 5.5 foran ([Terminal-Bench](https://www.tbench.ai/leaderboard)). Vår måling sier noe om våre oppgaver, ikke om modellene generelt.
 
 ### GPT-6.2 Sol
 

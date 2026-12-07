@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { Scatter } from "react-chartjs-2";
 import type { Chart, ChartDataset, Plugin, TooltipItem } from "chart.js";
 import { ChartWithLegend } from "@/components/charts/chart-with-legend";
+import { formatNumber } from "@/lib/format";
+import { MODEL_SERIES as SERIES } from "@/lib/golden-baselines";
 import styles from "@/components/admin/admin-responsive.module.css";
 // Registers the Chart.js scales and elements the site uses.
 import "@/lib/chart-utils";
@@ -21,11 +23,6 @@ export interface ChartPoint {
   partial?: boolean;
 }
 
-// Categorical slots from the dataviz reference palette, in fixed order. The
-// first four pass every check for all pairs on a scatter; slots five and six
-// are below 3:1 contrast, and the seventh (brown) is told apart from the rest by
-// hue, not contrast, so the table under the chart carries the same data.
-const SERIES = ["#2a78d6", "#eb6834", "#1baf7a", "#4a3aa7", "#eda100", "#e87ba4", "#8a5a2b"];
 // Shape carries effort, so identity is never colour alone.
 const EFFORT_SHAPE: Record<string, "circle" | "rect" | "triangle" | "rectRot"> = {
   low: "circle",
@@ -101,7 +98,8 @@ const overlay: Plugin<"scatter"> = {
     });
     const ys = spreadLabels(
       labels.map((l) => l.y),
-      13
+      // Line height plus a gap, so stacked labels never touch.
+      18
     );
     ctx.save();
     ctx.font = "12px sans-serif";
@@ -267,7 +265,7 @@ export function PassRateChart({
                   callbacks: {
                     label: (ctx: TooltipItem<"scatter">) => {
                       const raw = ctx.raw as Raw;
-                      return `${ctx.dataset.label} (${raw.effort}): ${Math.round(raw.y)} % bestått (95 %-intervall ${Math.round(raw.low)}–${Math.round(raw.high)} %), ${raw.x.toLocaleString("nb-NO")} credits, n=${raw.n}`;
+                      return `${ctx.dataset.label} (${raw.effort}): ${Math.round(raw.y)} % bestått (95 %-intervall ${Math.round(raw.low)}–${Math.round(raw.high)} %), ${formatNumber(raw.x, 1)} credits, n=${raw.n}`;
                     },
                   },
                 },

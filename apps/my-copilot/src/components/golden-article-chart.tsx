@@ -1,7 +1,9 @@
 import { ArticleChart } from "@/components/charts/ArticleChart";
 import { PassRateChart } from "@/app/(nb)/modeller/pass-rate-chart";
+import { formatNumber } from "@/lib/format";
 import {
   knownCredits,
+  MODEL_SERIES,
   modelName,
   passInterval,
   passRate,
@@ -54,6 +56,9 @@ export function GoldenArticleChart({
   // Missing data (the measurement is not merged yet) renders nothing rather than an empty chart.
   if (!runs.length) return null;
   const arms = [...new Set(runs.map(label))];
+  // One colour per model in every chart of the article; sorted so it never depends on run order.
+  const models = [...new Set(runs.map((run) => modelName(run.model)))].sort();
+  const colorOf = (model: string) => MODEL_SERIES[models.indexOf(model) % MODEL_SERIES.length];
   const source = `Kilde: docs/golden-baselines/${spec.source}`;
 
   if (spec.kind === "pass") {
@@ -66,13 +71,22 @@ export function GoldenArticleChart({
           title: spec.title,
           unit: "%",
           labels: suites.map(suiteName),
-          series: arms.map((arm) => ({
-            label: arm,
-            data: suites.map((suite) => {
-              const run = runs.find((r) => r.suite === suite && label(r) === arm);
-              return run ? pct(passRate(run)) : 0;
-            }),
-          })),
+          series: arms.map((arm) => {
+            const run = runs.find((r) => label(r) === arm)!;
+            const model = modelName(run.model);
+            // A second effort of the same model keeps its hue, lighter.
+            const repeat = arms
+              .filter((a) => runs.some((r) => label(r) === a && modelName(r.model) === model))
+              .indexOf(arm);
+            return {
+              label: arm,
+              color: colorOf(model) + (repeat > 0 ? "80" : ""),
+              data: suites.map((suite) => {
+                const run = runs.find((r) => r.suite === suite && label(r) === arm);
+                return run ? pct(passRate(run)) : 0;
+              }),
+            };
+          }),
           source,
         }}
       />
@@ -99,8 +113,7 @@ export function GoldenArticleChart({
       </p>
       <PassRateChart
         title={spec.title}
-        // Same colour per model in every suite chart.
-        models={[...new Set(runs.map((run) => modelName(run.model)))]}
+        models={models}
         points={points}
         ci
         xRange={[Math.min(...credits) / 1.5, Math.max(...credits) * 1.5]}
@@ -123,7 +136,7 @@ export function GoldenArticleChart({
               <td>
                 {pct(passInterval(run)[0])}–{pct(passInterval(run)[1])} %
               </td>
-              <td>{points[i].credits.toLocaleString("nb-NO")}</td>
+              <td>{formatNumber(points[i].credits, 1)}</td>
             </tr>
           ))}
         </tbody>
