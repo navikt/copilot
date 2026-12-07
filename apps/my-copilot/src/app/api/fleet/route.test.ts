@@ -69,6 +69,11 @@ describe("POST /api/fleet", () => {
 
   it("releases a team switch, and refuses a bad team or no reason before any call", async () => {
     expect((await post({ action: "release", namespace: "Team A", reason: "x" })).status).toBe(400);
+    // A missing or blank team must never become the global switch.
+    expect((await post({ action: "engage", reason: "x" })).status).toBe(400);
+    expect((await post({ action: "engage", namespace: " ", reason: "x" })).status).toBe(400);
+    expect((await post({ action: "engage", namespace: 1, reason: "x" })).status).toBe(400);
+    expect((await post({ action: "engage", namespace: "", reason: "ø".repeat(300) })).status).toBe(400);
     expect((await post({ action: "release", namespace: "team-a", reason: " " })).status).toBe(400);
     expect(fetch).not.toHaveBeenCalled();
     await post({ action: "release", namespace: "team-a", reason: "over" });

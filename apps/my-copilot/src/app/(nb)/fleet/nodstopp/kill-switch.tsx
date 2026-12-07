@@ -19,7 +19,7 @@ const reasonField = (formId: string) => (
 const label = (scope: string) => (scope === "global" ? "alle team" : `team ${scope.slice("team:".length)}`);
 
 function Release({ s }: { s: KillSwitch }) {
-  const release = useFleetPost("release", true);
+  const release = useFleetPost("release", true, true);
   const team = s.scope === "global" ? "" : s.scope.slice("team:".length);
   return (
     <Alert variant="warning">
@@ -34,7 +34,7 @@ function Release({ s }: { s: KillSwitch }) {
         <ConfirmForm
           onSubmit={release.onSubmit}
           heading={`Slå av stoppen for ${label(s.scope)}?`}
-          question="Køen åpner igjen, og nye jobber kan starte. Jobber som ble stoppet, starter ikke av seg selv."
+          question="Dette opphever bare denne stoppen. Andre stopp gjelder fortsatt. Jobber som ble stoppet, starter ikke av seg selv."
           confirm="Slå av stoppen…"
           confirmModal="Slå av stoppen"
           variant="secondary"
@@ -50,7 +50,7 @@ function Release({ s }: { s: KillSwitch }) {
 }
 
 function Engage({ team }: { team: boolean }) {
-  const engage = useFleetPost("engage", true);
+  const engage = useFleetPost("engage", true, true);
   return (
     <VStack gap="space-8">
       <Heading level="2" size="medium">
@@ -76,7 +76,7 @@ function Engage({ team }: { team: boolean }) {
                 name="namespace"
                 form={formId}
                 required
-                pattern="[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
+                pattern="[a-z0-9]([a-z0-9\\-]{0,61}[a-z0-9])?"
               />
             )}
             {reasonField(formId)}

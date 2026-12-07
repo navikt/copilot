@@ -172,16 +172,19 @@ const reasonOf = (b: Body) => {
 
 /** The kill switch. namespace "" is the global switch. fleet-control checks the operator group again. */
 async function killSwitch(b: Body, verb: "engage" | "release") {
-  const team = str(b, "namespace");
-  if (team && !isName(team)) return fail(BAD_FORM, 400);
+  // Only the literal "" is global: a missing or garbled team must never widen a stop to every team.
+  const team = b.namespace;
+  if (typeof team !== "string" || (team !== "" && !isName(team))) return fail(BAD_FORM, 400);
   const reason = reasonOf(b);
-  if (!reason) return fail("Skriv en begrunnelse på høyst 500 tegn.", 400);
+  // fleet-control counts bytes: æ, ø and å count twice.
+  if (!reason || new TextEncoder().encode(reason).length > 500)
+    return fail("Skriv en begrunnelse på høyst 500 tegn. Æ, ø og å teller som to.", 400);
   try {
     await fleetApi.setKillSwitch(team || null, verb, reason);
   } catch (err) {
     if (err instanceof FleetControlError && err.status === 403)
       return fail("Bare operatørgruppen kan bruke nødstoppen.", 403);
-    return failure(err, team, "", NaN);
+    return failure(err, team, "", NaN, "nødstoppen");
   }
   return NextResponse.json({ href: "/fleet/nodstopp" });
 }

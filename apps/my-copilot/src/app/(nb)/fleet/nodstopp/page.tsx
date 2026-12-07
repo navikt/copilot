@@ -9,6 +9,9 @@ import { KillSwitches } from "./kill-switch";
 const TITLE = "Nødstopp";
 const DESCRIPTION = "Stopp Fleet-jobber for alle team eller ett team. Bare for operatørgruppen.";
 
+const BREAK_GLASS =
+  "Virker ikke denne siden, bruk break-glass i databasen. Fremgangsmåten står i README for fleet-control.";
+
 export const metadata: Metadata = { title: `${TITLE} – Fleet`, robots: fleetRobots };
 
 /**
@@ -24,6 +27,7 @@ export default async function KillSwitchPage() {
       <FleetFrame title={TITLE} description={DESCRIPTION}>
         {/* Unreadable is never shown as «off». */}
         <FleetProblemAlert problem={result.problem} />
+        <BodyLong>{BREAK_GLASS}</BodyLong>
       </FleetFrame>
     );
   const items = result.data.items;
@@ -33,11 +37,9 @@ export default async function KillSwitchPage() {
         <BodyLong>
           {items.length === 0
             ? "Ingen stopp er på. Jobbene går som vanlig."
-            : `${items.length === 1 ? "Én stopp er på" : `${items.length} stopp er på`}. Nye jobber i stoppet får nei, og jobber som kjører, stoppes innen ett minutt.`}
+            : `${items.length === 1 ? "Én stopp er på" : `${items.length} stopp er på`}. Nye jobber som rammes, får nei, og jobber som kjører, stoppes innen ett minutt.`}
         </BodyLong>
-        <BodyLong>
-          Er my-copilot nede, bruk break-glass i databasen. Fremgangsmåten står i README for fleet-control.
-        </BodyLong>
+        <BodyLong>{BREAK_GLASS}</BodyLong>
       </KortFortalt>
       <KillSwitches items={items} />
     </FleetFrame>

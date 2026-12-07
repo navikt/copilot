@@ -137,6 +137,19 @@ export type AuditEvent = {
 /** An active job kill switch. scope is "global" or "team:<name>"; no row means off. */
 export type KillSwitch = { scope: string; reason: string; setBy: string; setAt: string; setByOperator: boolean };
 
+const SCOPE = /^(global|team:[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)$/;
+
+/** Checks the list's shape: anything else is unavailable, never an empty list that reads as «off». */
+export function killSwitchList(data: unknown): List<KillSwitch> {
+  const d = data as { kind?: unknown; items?: unknown } | null;
+  const ok =
+    d?.kind === "KillSwitchList" &&
+    Array.isArray(d.items) &&
+    d.items.every((i: Partial<KillSwitch> | null) => typeof i?.scope === "string" && SCOPE.test(i.scope));
+  if (!ok) throw new FleetControlError(502);
+  return { items: d.items as KillSwitch[] };
+}
+
 /** What a page shows instead of data: no access, or fleet-control is unavailable. */
 export type FleetProblem = "forbidden" | "conflict" | "unavailable";
 
@@ -399,7 +412,7 @@ export const fleetApi = {
       contentHash,
     }),
   /** The operator group only (groups claim in the token, no Console lookup). */
-  killSwitches: () => fleetGet<List<KillSwitch>>(`${API}/killswitches`),
+  killSwitches: () => fleetGet<unknown>(`${API}/killswitches`).then(killSwitchList),
   /** engage never takes a resourceVersion: a stop must not fail on a stale page. */
   setKillSwitch: (team: string | null, verb: "engage" | "release", reason: string) =>
     fleetGet<List<KillSwitch>>(
