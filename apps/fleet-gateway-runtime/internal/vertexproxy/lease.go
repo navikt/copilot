@@ -128,8 +128,8 @@ func (s *Leases) Publish(key, leaseID, team string, end time.Time) *Lease {
 }
 
 // RevokePrefix ends every generation whose key starts with prefix: fleet-control's 401 says the profile itself
-// is gone, so every job under it ends, not just the one looked up. A lookup for another job of that profile
-// still in flight may publish after this; its answer can only start a new generation, never revive these.
+// is gone, so every job under it ends, not just the one looked up. The caller holds the profile's Lock through
+// the revoke, so no lookup for any job of the profile is in flight.
 func (s *Leases) RevokePrefix(prefix string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

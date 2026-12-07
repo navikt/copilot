@@ -692,20 +692,19 @@ func TestLate401CannotEndNewerLease(t *testing.T) {
 	<-f.gateHeld // A's 401 is decided and held
 	f.leaseStatus.Store(200)
 	f.leaseJob.Store(43)
-	gB := make(chan vertexproxy.Grant, 1)
-	go func() {
-		g, err := a.Authorize(context.Background(), profileID, "43", "lease-1", "gemini-4-neon")
-		if err != nil {
-			t.Error(err)
-		}
-		gB <- g
-	}()
-	time.Sleep(50 * time.Millisecond) // let B race ahead if lookups were not ordered per profile
+	// While A's verdict is out, B must wait for it: a bounded admission fails without ever asking fleet-control.
+	before := f.lookups.Load()
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	_, err := a.Authorize(ctx, profileID, "43", "lease-1", "gemini-4-neon")
+	cancel()
+	if err == nil || f.lookups.Load() != before {
+		t.Fatalf("B ran beside A's pending 401: err %v, lookups %d -> %d", err, before, f.lookups.Load())
+	}
 	close(gate)
 	<-doneA
-	g := <-gB
-	if g.Lease == nil {
-		t.Fatal("B not admitted")
+	g, err := a.Authorize(context.Background(), profileID, "43", "lease-1", "gemini-4-neon")
+	if err != nil {
+		t.Fatal(err)
 	}
 	if _, _, live := g.Lease.State(); !live {
 		t.Error("A's older 401 ended B's newer lease")
