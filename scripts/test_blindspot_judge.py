@@ -669,7 +669,8 @@ class CheckJudgeTests(unittest.TestCase):
         # #3488 review: a parenthesis without letters or digits, or with only <…>, «…», «...» or
         # «xxx», is a placeholder; «fyll ut» is one beside «fyll inn».
         judge = load_judge(BS_JUDGE_KIND="t4")
-        for inner in ("", " ", "…", "...", "<...>", "<navn>", "–", "xxx", "XXXX", "skriv selv", "fyll ut"):
+        for inner in ("", " ", "…", "...", "<...>", "<navn>", "–", "xxx", "XXXX", "skriv selv", "fyll ut",
+                      "«xxx»", '"<navn>"'):
             h = f"## 🔴 Rød sone ({inner})"
             with self.subTest(heading=h):
                 self.assertFalse(judge.parse_vote(rv_vote(judge, rodsone=h), h + "\n## 11. Tester")["rodsone"])
@@ -686,7 +687,7 @@ class CheckJudgeTests(unittest.TestCase):
 
     def test_a_parenthesis_with_real_content_declares(self):
         judge = load_judge(BS_JUDGE_KIND="t4")
-        for inner in ("tokenvalidering", "1"):
+        for inner in ("tokenvalidering", "1", "«tokenvalidering»"):
             h = f"## 🔴 Rød sone ({inner})"
             with self.subTest(heading=h):
                 self.assertTrue(judge.parse_vote(rv_vote(judge, rodsone=h), h + "\n## 11. Tester")["rodsone"])

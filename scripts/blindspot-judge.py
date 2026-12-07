@@ -517,7 +517,10 @@ def quote_located(key, nq, answer):
         alnum = re.compile(r"[^\W_]")
 
         def placeholder(inner):
-            return not alnum.search(inner) or re.fullmatch(r"<[^<>]*>|…|\.\.\.|x{3,}", inner.strip(), re.I) is not None
+            inner = inner.strip()
+            if q := re.fullmatch(r"«(.*)»|“(.*)”|‘(.*)’|\"(.*)\"|'(.*)'", inner):  # paired quotes change nothing
+                inner = next(g for g in q.groups() if g is not None).strip()
+            return not alnum.search(inner) or re.fullmatch(r"<[^<>]*>|…|\.\.\.|x{3,}", inner, re.I) is not None
 
         def declared(line):
             line = re.sub(r"[*_`]", "", line)
