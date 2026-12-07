@@ -462,3 +462,24 @@ func TestLimitInFlight(t *testing.T) {
 		t.Errorf("after release: %d, want the slot back", rec.Code)
 	}
 }
+
+// newMux puts the cap in front of the proxy: the call after maxVertexInFlight gets 503.
+func TestMuxCapsVertexCalls(t *testing.T) {
+	release := make(chan struct{})
+	var entered, done sync.WaitGroup
+	mux := newMux(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { entered.Done(); <-release }))
+	path := "/v1/models/gemini-4-neon:generateContent"
+	entered.Add(maxVertexInFlight)
+	for range maxVertexInFlight {
+		done.Add(1)
+		go func() { defer done.Done(); mux.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, path, nil)) }()
+	}
+	entered.Wait()
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, path, nil))
+	close(release)
+	done.Wait()
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("call %d: %d, want 503", maxVertexInFlight+1, rec.Code)
+	}
+}
