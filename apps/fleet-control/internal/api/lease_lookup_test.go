@@ -127,7 +127,7 @@ func TestRealPostgresLeaseLookupHappyPath(t *testing.T) {
 	if json.Unmarshal(r.Body.Bytes(), &l) != nil || json.Unmarshal(r.Body.Bytes(), &fields) != nil {
 		t.Fatal("invalid lease JSON")
 	}
-	if len(fields) != 6 || fields["params"] != nil {
+	if len(fields) != 7 || fields["params"] != nil || l.Command != "continue" {
 		t.Fatal("lookup returned fields outside the lease contract")
 	}
 	if l.ClaimToken != token {
@@ -370,5 +370,16 @@ func TestRuntimeGatewayOnlyOnLeaseLookup(t *testing.T) {
 	}
 	if got := do(t, h, http.MethodPost, leaseLookupPath+"?job_id=1&client_id="+appClientID, rtID, "").Code; got != http.StatusMethodNotAllowed {
 		t.Errorf("POST lease lookup = %d, want 405", got)
+	}
+}
+
+// A cancelled job keeps its lease for one TTL; the lookup says so, so the Vertex proxy can refuse new calls.
+func TestRealPostgresLeaseLookupShowsCancel(t *testing.T) {
+	e, l, _ := claimedLeaseForLookup(t)
+	e.exec(`UPDATE runtime_jobs SET command = 'cancel'`)
+	r := lookupLease(t, e.h, l.JobID, appClientID, gatewayID)
+	var got ActiveLease
+	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &got) != nil || got.Command != "cancel" {
+		t.Errorf("lookup = %d %s, want 200 with command cancel", r.Code, r.Body)
 	}
 }
