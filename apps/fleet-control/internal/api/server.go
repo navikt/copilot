@@ -34,6 +34,9 @@ type Config struct {
 	ProdCallerRoutes string
 	// ProdCallerSubs is FLEET_PROD_CALLER_SUBS, see parseProdSubs. Empty: nobody.
 	ProdCallerSubs string
+	// GitHubOrgID is FLEET_GITHUB_ORG_ID, the navikt organisation's numeric
+	// id. Zero: no repository binding can be created.
+	GitHubOrgID int64
 }
 
 // API is the wired HTTP layer. The database arrives later, through Connect.
@@ -69,6 +72,9 @@ func New(cfg Config) (*API, error) {
 		slog.Warn("no Console service account bound: team lookups answer 503")
 	}
 	srv.operatorTeam = cfg.OperatorTeam
+	if srv.githubOrgID = cfg.GitHubOrgID; srv.githubOrgID == 0 {
+		slog.Warn("FLEET_GITHUB_ORG_ID empty: repository bindings cannot be created")
+	}
 	ra, err := runtimeAuthFromEnv(cfg.Authz)
 	if err != nil {
 		return nil, err
@@ -260,8 +266,10 @@ type server struct {
 	devPublish bool
 	// operatorTeam is the platform team; see Config.OperatorTeam.
 	operatorTeam string
-	leaseLookup  bool
-	store        atomic.Pointer[storeBox]
+	// githubOrgID is Config.GitHubOrgID.
+	githubOrgID int64
+	leaseLookup bool
+	store       atomic.Pointer[storeBox]
 	// lastGood holds the last served snapshot per kind, so a database outage
 	// keeps serving it; after a restart there is none and the answer is 503.
 	lastGood map[string]*atomic.Pointer[model.Snapshot]

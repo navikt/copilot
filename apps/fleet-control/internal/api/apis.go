@@ -223,6 +223,10 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
 		ident, email, oid, azp, displayName, err := a.Orderer(ctx, r.Header.Get("Authorization"), adminClientID, delegated)
+		if errors.Is(err, auth.ErrAppToken) && kind == "repositorybindings" {
+			writeStatus(w, r, kind, stErr(http.StatusForbidden, ReasonPersonTokenRequired, "repository bindings take a person's token, not an app token"))
+			return
+		}
 		if errors.Is(err, auth.ErrUnauthorized) {
 			writeStatus(w, r, kind, stErr(http.StatusUnauthorized, ReasonPersonTokenRequired, "a person's token with NAVident and oid is required"))
 			return
@@ -303,6 +307,11 @@ func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID str
 		{"POST " + ns + "agentprofiles/{name}/approval", "agentprofiles", approveProfile},
 		{"POST " + ns + "agentprofiles/{name}/revocation", "agentprofiles", s.revokeProfile},
 		{"GET " + ns + "agentprofiles/{name}/history", "agentprofiles", historyOf("AgentProfile", agentActionsV1, s.teamReader)},
+		{"GET " + ns + "repositorybindings", "repositorybindings", listBindings},
+		{"POST " + ns + "repositorybindings", "repositorybindings", s.createBinding},
+		{"GET " + ns + "repositorybindings/{name}", "repositorybindings", getBinding},
+		{"POST " + ns + "repositorybindings/{name}/approval", "repositorybindings", s.approveBinding},
+		{"POST " + ns + "repositorybindings/{name}/revocation", "repositorybindings", revokeBinding},
 	}
 	for _, rt := range routes {
 		mux.HandleFunc(rt.pattern, s.apis(a, adminClientID, teams, rt.kind, rt.h))
@@ -332,6 +341,7 @@ func discovery(w http.ResponseWriter, _ *http.Request, _ caller, _ *DB) error {
 			res("mcpservercatalogentries", "MCPServerCatalogEntry", "get", "list"),
 			res("agentprofiles", "AgentProfile", "get", "list", "create", "update"),
 			res("agentjobs", "AgentJob", "get", "list", "create"),
+			res("repositorybindings", "RepositoryBinding", "get", "list", "create"),
 		},
 	})
 	return nil

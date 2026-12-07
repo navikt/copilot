@@ -85,7 +85,10 @@ func newAuthz(endpoint, gatewayID, registryID, audience, issuer string) (*Authz,
 var (
 	// ErrUnauthorized means the token is missing, invalid or not accepted here.
 	ErrUnauthorized = errors.New("invalid token")
-	errTexas        = errors.New("token validation unavailable")
+	// ErrAppToken is a valid app (M2M) token where a person's is needed. It
+	// is ErrUnauthorized too, so callers that do not ask keep answering 401.
+	ErrAppToken = fmt.Errorf("%w: app token", ErrUnauthorized)
+	errTexas    = errors.New("token validation unavailable")
 )
 
 // Require wraps h so only the listed callers reach it: 401 for a missing or
@@ -264,6 +267,9 @@ func (a *Authz) Orderer(ctx context.Context, header, adminClientID string, deleg
 	claims, err := a.Introspect(ctx, header)
 	if err != nil {
 		return "", "", "", "", "", err
+	}
+	if claims.Idtyp == "app" {
+		return "", "", "", "", "", ErrAppToken
 	}
 	if !uuidRe.MatchString(claims.Oid) {
 		return "", "", "", "", "", ErrUnauthorized

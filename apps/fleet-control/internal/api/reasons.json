@@ -40,6 +40,7 @@
   "ReasonRequired",
   "RegistryNameNotYours",
   "RegistryNameTaken",
+  "RepositoryAlreadyBound",
   "RequestTooLarge",
   "RollbackRevoked",
   "RollbackTargetNotApproved",
