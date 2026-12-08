@@ -279,61 +279,11 @@ function TeamApproval({ profile: p, me, teams }: { profile: AgentProfile; me?: s
   );
 }
 
-/**
- * The operator group approves a new app's first profile (#3674). `app` is fleet-control's appapproval view, which only the
- * operator group gets; the submitter never sees the button. fleet-control checks both again, by oid or NAVident.
- */
-function AppApproval({ app, me }: { app: AgentProfile; me?: string }) {
-  const approve = useFleetPost("appApprove");
-  const pending = app.status.pending;
-  const waiting = app.status.conditions?.some((c) => c.reason === "AwaitingAppApproval");
-  if (!waiting || !pending?.spec || !pending.contentHash || !me) return null;
-  const team = app.metadata.namespace;
-  const own = pending.submittedBy?.name === me;
-  return (
-    <VStack gap="space-8">
-      <Heading level="2" size="medium">
-        Godkjenning av appen som bestiller
-      </Heading>
-      <BodyLong>
-        {team} har godkjent profilen. Appen som bestiller, har ingen publisert profil fra før, så team copilot må
-        godkjenne den. Se over versjon {pending.generation} før du godkjenner.
-      </BodyLong>
-      <BodyShort>
-        Team: {team}
-        {pending.submittedBy?.displayName && `. Sendt inn av ${pending.submittedBy.displayName}`}
-      </BodyShort>
-      <SpecSummary spec={pending.spec} />
-      {own ? (
-        <Alert variant="info" size="small">
-          Du sendte inn denne versjonen. En annen på team copilot må godkjenne appen som bestiller.
-        </Alert>
-      ) : (
-        <ConfirmForm
-          onSubmit={approve.onSubmit}
-          heading={`Godkjenne appen til agentprofilen ${app.metadata.name}?`}
-          question={`Versjon ${pending.generation} tas i bruk med en gang. Agenten får tilgangene og kvoten som står over.`}
-          confirm="Godkjenn appen som bestiller"
-          variant="secondary"
-          busy={approve.busy}
-        >
-          <input type="hidden" name="namespace" value={team} />
-          <input type="hidden" name="name" value={app.metadata.name} />
-          <input type="hidden" name="generation" value={pending.generation} />
-          <input type="hidden" name="contentHash" value={pending.contentHash} />
-          <ActionError error={approve.error} />
-        </ConfirmForm>
-      )}
-    </VStack>
-  );
-}
-
 export function AgentDetailView({
   profile: p,
   events,
   me,
   teams,
-  app,
 }: {
   profile: AgentProfile;
   events: AuditEvent[] | null;
@@ -341,8 +291,6 @@ export function AgentDetailView({
   me?: string;
   /** The viewer's teams; team approval shows only in the profile's own team. */
   teams: string[];
-  /** The appapproval view, present only for the operator group while a new app waits. */
-  app?: AgentProfile | null;
 }) {
   const grants = p.status.grants ?? [];
   // Show what waits for approval, since status.grants describe that generation.
@@ -371,7 +319,6 @@ export function AgentDetailView({
         </Alert>
       )}
       <TeamApproval profile={p} me={me} teams={teams} />
-      {app && <AppApproval app={app} me={me} />}
       <VStack gap="space-8">
         <Heading level="2" size="medium">
           Tilganger per MCP-server

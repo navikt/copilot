@@ -283,6 +283,13 @@
     "sources": ["apps/my-copilot/src/app/(nb)/fleet/agenter/page.tsx"],
     "anchors": {}
   },
+  "/fleet/app-tilgang": {
+    "sources": [
+      "apps/my-copilot/src/app/(nb)/fleet/app-tilgang/page.tsx",
+      "apps/my-copilot/src/app/(nb)/fleet/nav.tsx"
+    ],
+    "anchors": {}
+  },
   "/fleet/godkjenning": {
     "sources": ["apps/my-copilot/src/app/(nb)/fleet/godkjenning/page.tsx"],
     "anchors": {}
@@ -308,14 +315,6 @@
       "be-om-tilgang": ["apps/my-copilot/src/app/(nb)/fleet/mcp-servere/[namespace]/[name]/page.tsx"]
     }
   },
-  "/fleet/runtime": {
-    "sources": [
-      "apps/my-copilot/src/app/(nb)/fleet/admin/page.tsx",
-      "apps/my-copilot/src/app/(nb)/fleet/runtime/page.tsx",
-      "apps/my-copilot/src/app/api/fleet/route.ts"
-    ],
-    "anchors": {}
-  },
   "/fleet/nodstopp": {
     "sources": ["apps/my-copilot/next.config.ts"],
     "anchors": {}
@@ -335,6 +334,14 @@
       "apps/my-copilot/src/app/(nb)/fleet/nav.tsx",
       "apps/my-copilot/src/app/(nb)/fleet/page.tsx",
       "apps/my-copilot/src/app/(nb)/fleet/registrer/page.tsx"
+    ],
+    "anchors": {}
+  },
+  "/fleet/runtime": {
+    "sources": [
+      "apps/my-copilot/src/app/(nb)/fleet/admin/page.tsx",
+      "apps/my-copilot/src/app/(nb)/fleet/runtime/page.tsx",
+      "apps/my-copilot/src/app/api/fleet/route.ts"
     ],
     "anchors": {}
   },

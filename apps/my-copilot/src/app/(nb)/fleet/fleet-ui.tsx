@@ -54,6 +54,13 @@ export const ACTIONS: Record<string, string> = {
   agent_profile_access_revoked: "Tilgang fjernet",
   grant_lapsed: "Tilgang falt bort",
   metadata_updated: "Etiketter endret",
+  workload_binding_submitted: "Sendt inn",
+  workload_binding_withdrawn: "Erstattet av en ny innsending",
+  workload_binding_team_approved: "Godkjent av teamet",
+  workload_binding_operator_approved: "Godkjent av team copilot",
+  workload_binding_published: "Tatt i bruk",
+  workload_binding_revoked: "Tilgang fjernet",
+  approval_expired: "Versjonen utløp",
 };
 
 export const StatusTag = ({ s }: { s: { label: string; variant: TagVariant } }) => (
@@ -466,7 +473,14 @@ export function CardList({
   );
 }
 
-export function Historikk({ events }: { events: AuditEvent[] }) {
+export function Historikk({
+  events,
+  name = actorName,
+}: {
+  events: AuditEvent[];
+  /** How a person is named; App-tilgang never shows a NAV ident. */
+  name?: (a: AuditEvent["actor"]) => string;
+}) {
   return (
     <ExpansionCard aria-label="Historikk">
       <ExpansionCard.Header>
@@ -492,7 +506,7 @@ export function Historikk({ events }: { events: AuditEvent[] }) {
                 <Table.Row key={i}>
                   <Table.DataCell>{date(e.at)}</Table.DataCell>
                   <Table.DataCell>{ACTIONS[e.action] ?? e.action}</Table.DataCell>
-                  <Table.DataCell>{actorName(e.actor)}</Table.DataCell>
+                  <Table.DataCell>{name(e.actor)}</Table.DataCell>
                   <Table.DataCell>{e.generation ?? "–"}</Table.DataCell>
                 </Table.Row>
               ))}
@@ -551,7 +565,9 @@ export function useFleetPost(action: string, stay = false, refreshOnError = fals
     setBusy(true);
     setError(undefined);
     const body: Record<string, unknown> = { action };
-    new FormData(e.currentTarget).forEach((v, k) => (body[k] = v));
+    const data = new FormData(e.currentTarget);
+    // A repeated name (a checkbox group) is sent as a list.
+    data.forEach((v, k) => (body[k] = data.getAll(k).length > 1 ? data.getAll(k) : v));
     if ("block" in body) body.block = true;
     try {
       const res = await fetch("/api/fleet", {

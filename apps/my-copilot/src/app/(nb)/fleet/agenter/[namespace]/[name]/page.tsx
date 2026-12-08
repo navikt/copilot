@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { FleetControlError, fleetApi, fleetLoad, requireFleet } from "@/lib/fleet-control";
 import { FleetFrame, fleetRobots, teamNavLoader } from "../../../frame";
 import { AgentDetailView } from "../../../agent";
+import { BindingList } from "../../../app-tilgang";
 import { AgentStatusTag, FleetProblemAlert } from "../../../fleet-ui";
 
 export const metadata: Metadata = { title: "Agentprofil", robots: fleetRobots };
@@ -16,7 +17,6 @@ export default async function AgentPage({ params }: Props) {
   if (!isName(namespace) || !isName(name)) notFound();
   const navFor = teamNavLoader(namespace);
   const result = await fleetLoad(async () => {
-    const hidden = (err: unknown) => err instanceof FleetControlError && (err.status === 404 || err.status === 403);
     const [read, me] = await Promise.all([
       fleetApi.agent(namespace, name).then(
         (p) => ({ p }),
@@ -24,21 +24,24 @@ export default async function AgentPage({ params }: Props) {
       ),
       fleetApi.whoami(),
     ]);
-    // The operator group is in no team: for a new app that waits, the appapproval view is the profile it may read.
-    const awaiting =
-      "err" in read ? hidden(read.err) : read.p.status.conditions?.some((c) => c.reason === "AwaitingAppApproval");
-    const app = awaiting ? await fleetApi.appApproval(namespace, name).catch(() => null) : null;
-    if ("err" in read && !app) throw read.err;
-    const profile = "p" in read ? read.p : app!;
+    if ("err" in read) throw read.err;
+    const profile = read.p;
     // The history is for the owner team and the platform team: an MCP server's owner team sees the profile without it.
     const events = await fleetApi.history("agentprofiles", namespace, name).then(
       (h) => h.items,
       (err) => {
-        if (err instanceof FleetControlError && (err.status === 404 || (app && err.status === 403))) return null;
+        if (err instanceof FleetControlError && err.status === 404) return null;
         throw err;
       }
     );
-    return { profile, events, teams: me.teams, me: me.name, app };
+    // App-tilgang for this profile, for its own team only.
+    const bindings = me.teams.includes(namespace)
+      ? await fleetApi.bindings(namespace).then(
+          (l) => l.items,
+          () => null
+        )
+      : null;
+    return { profile, events, teams: me.teams, me: me.name, bindings };
   });
 
   return (
@@ -60,8 +63,10 @@ export default async function AgentPage({ params }: Props) {
           events={result.data.events}
           me={result.data.me}
           teams={result.data.teams}
-          app={result.data.app}
         />
+      )}
+      {"data" in result && result.data.bindings && (
+        <BindingList bindings={result.data.bindings} team={namespace} profile={name} />
       )}
     </FleetFrame>
   );

@@ -19,7 +19,7 @@ import {
 } from "@/lib/fleet-wizard";
 import { isName, isSameOrigin } from "@/lib/fleet-names";
 import { jsonObject } from "@/lib/fleet/decode";
-import { appApprovalFailure, bindingFailure, fail, failure, teamApprovalFailure } from "@/lib/fleet/errors";
+import { bindingFailure, fail, failure, teamApprovalFailure, workloadFailure } from "@/lib/fleet/errors";
 
 /**
  * Writes for /fleet: register, edit, approve, roll back and unpublish an MCP server, and «gi tilgang» to an agent profile. A route
@@ -215,6 +215,72 @@ async function runtimeBinding(b: Body) {
   return NextResponse.json({ href: "/fleet/runtime" });
 }
 
+const MAX_WORKLOADS = 20;
+const generationOf = (raw: unknown) =>
+  typeof raw === "number" ? raw : typeof raw === "string" && /^[1-9]\d*$/.test(raw) ? Number(raw) : NaN;
+
+/**
+ * App-tilgang (WorkloadBinding, #3762). The form sends apps as "cluster/app"; the namespace is always the team's.
+ * Approval sends the generation and hash the page showed, never refetched: a stale view must get 409.
+ */
+async function workloadBinding(b: Body, ns: string, name: string) {
+  const href = `/fleet/app-tilgang/${ns}/${name}`;
+  const generation = generationOf(b.generation);
+  const operator = b.action === "wbOperatorApprove";
+  try {
+    switch (b.action) {
+      case "wbSubmit": {
+        const profile = str(b, "profile");
+        if (!isName(profile))
+          return fail(`Velg en agentprofil i ${ns}.`, 400, undefined, { profile: `Velg en agentprofil i ${ns}.` });
+        const raw = Array.isArray(b.workloads) ? b.workloads : typeof b.workloads === "string" ? [b.workloads] : [];
+        const pairs = raw.map((w) => (typeof w === "string" ? w.split("/") : []));
+        const unique = new Set(raw);
+        if (
+          pairs.length === 0 ||
+          pairs.length > MAX_WORKLOADS ||
+          unique.size !== raw.length ||
+          !pairs.every((p) => p.length === 2 && p.every(isName))
+        )
+          return fail(`Velg 1 til 20 apper i ${ns}.`, 400, undefined, { workloads: `Velg 1 til 20 apper i ${ns}.` });
+        const spec = {
+          profileRef: { name: profile },
+          workloads: pairs.map(([cluster, app]) => ({ cluster, namespace: ns, app })),
+        };
+        const rv = str(b, "resourceVersion");
+        const edit = b.edit === "true" || b.edit === true;
+        // /fleet/app-tilgang/{team}/ny is the create page, so a binding named "ny" would have no page.
+        if (!edit && name === "ny")
+          return fail("Velg et annet navn enn «ny».", 400, undefined, { name: "Velg et annet navn enn «ny»." });
+        if (edit) {
+          if (!rv) return fail(BAD_FORM, 400);
+          await fleetApi.updateBinding(ns, name, rv, spec);
+        } else {
+          await fleetApi.createBinding(ns, name, spec);
+        }
+        return NextResponse.json({ href });
+      }
+      case "wbApprove":
+      case "wbOperatorApprove": {
+        const hash = str(b, "contentHash");
+        if (!(Number.isSafeInteger(generation) && generation > 0) || !hash) return fail(BAD_FORM, 400);
+        await (operator ? fleetApi.approveBindingAsOperator : fleetApi.approveBinding)(ns, name, generation, hash);
+        // Once approved, team copilot's view of the binding is gone: back to the queue.
+        return NextResponse.json({ href: operator ? "/fleet/app-tilgang" : href });
+      }
+      default: {
+        const reason = reasonOf(b);
+        if (!reason || new TextEncoder().encode(reason).length > 500)
+          return fail("Skriv en begrunnelse på høyst 500 tegn. Æ, ø og å teller som to.", 400);
+        await fleetApi.revokeBinding(ns, name, reason);
+        return NextResponse.json({ href });
+      }
+    }
+  } catch (err) {
+    return workloadFailure(err, ns, name, generation, operator);
+  }
+}
+
 export async function POST(request: Request) {
   requireFleet();
   // Same check as the other protected API routes: an introspected user, not only a token.
@@ -230,6 +296,8 @@ export async function POST(request: Request) {
   const [ns, name] = [str(b, "namespace"), str(b, "name")];
   if (!isName(ns) || !isName(name))
     return fail("Team og navn må være små bokstaver, tall og bindestrek, høyst 63 tegn.", 400);
+  if (["wbSubmit", "wbApprove", "wbOperatorApprove", "wbRevoke"].includes(b.action as string))
+    return workloadBinding(b, ns, name);
   const href = `/fleet/mcp-servere/${ns}/${name}`;
   try {
     switch (b.action) {
@@ -309,22 +377,19 @@ export async function POST(request: Request) {
         }
         return NextResponse.json({ href: `/fleet/agenter/${ns}/${name}` });
       }
-      case "teamApprove":
-      case "appApprove": {
+      case "teamApprove": {
         // The generation and hash the approver saw, never refetched: a stale view must get 409.
         const raw: unknown = b.generation;
         const generation =
           typeof raw === "number" ? raw : typeof raw === "string" && /^[1-9]\d*$/.test(raw) ? Number(raw) : NaN;
         const hash = str(b, "contentHash");
         if (!(Number.isSafeInteger(generation) && generation > 0) || !hash) return fail(BAD_FORM, 400);
-        const app = b.action === "appApprove";
         try {
-          await (app ? fleetApi.approveApp : fleetApi.approveProfile)(ns, name, generation, hash);
+          await fleetApi.approveProfile(ns, name, generation, hash);
         } catch (err) {
-          return (app ? appApprovalFailure : teamApprovalFailure)(err, ns, name, generation);
+          return teamApprovalFailure(err, ns, name, generation);
         }
-        // The operator group is in no team: once approved, the profile page is closed to it.
-        return NextResponse.json({ href: app ? "/fleet" : `/fleet/agenter/${ns}/${name}` });
+        return NextResponse.json({ href: `/fleet/agenter/${ns}/${name}` });
       }
       default:
         return fail("Noe er galt med skjemaet. Last inn siden på nytt.", 400);

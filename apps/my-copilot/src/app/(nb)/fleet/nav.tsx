@@ -124,6 +124,12 @@ export function FleetNav({ team, teams = [], pending = 0, inCatalog = false, app
           team: true,
         },
         {
+          label: "App-tilgang",
+          href: `${base}#app-tilgang`,
+          current: path.startsWith("/fleet/app-tilgang/"),
+          team: true,
+        },
+        {
           label: "Til godkjenning",
           href: `/fleet/godkjenning?team=${team}`,
           current: path.startsWith("/fleet/godkjenning"),
@@ -139,11 +145,20 @@ export function FleetNav({ team, teams = [], pending = 0, inCatalog = false, app
         { label: "Vanlige spørsmål", href: "/mcp/tilby-server/vanlige-sporsmal" },
       ];
   if (approver)
-    links.splice(links.length - 1, 0, {
-      label: "Oversikt for team copilot",
-      href: "/fleet/admin",
-      current: path === "/fleet/admin",
-    });
+    links.splice(
+      links.length - 1,
+      0,
+      {
+        label: "Oversikt for team copilot",
+        href: "/fleet/admin",
+        current: path === "/fleet/admin",
+      },
+      {
+        label: "App-tilgang til godkjenning",
+        href: "/fleet/app-tilgang",
+        current: path === "/fleet/app-tilgang",
+      }
+    );
   const current = links.find((l) => l.current);
   return (
     <nav aria-label="Fleet">
