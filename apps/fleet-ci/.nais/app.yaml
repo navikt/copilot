@@ -1,0 +1,64 @@
+# fleet-ci: the public adapter between GitHub Actions and fleet-control's
+# applysets route (#3600). Dev only; prod waits for «Klar for fleet-ci i prod».
+# Port 8080 serves only POST applysets; probes and /metrics are on 8081.
+apiVersion: nais.io/v1alpha1
+kind: Application
+metadata:
+  name: fleet-ci
+  namespace: copilot
+  labels:
+    team: copilot
+spec:
+  image: {{image}}
+  port: 8080
+  ingresses:
+  {{#each ingresses as |url|}}
+    - {{url}}
+  {{/each}}
+  replicas:
+    min: {{replicas_min}}
+    max: {{replicas_max}}
+  resources:
+    limits:
+      memory: {{memory_limit}}
+    requests:
+      cpu: {{cpu_request}}
+      memory: {{memory_request}}
+  liveness:
+    path: /health
+    port: 8081
+    initialDelay: 5
+  readiness:
+    path: /ready
+    port: 8081
+    initialDelay: 5
+  prometheus:
+    enabled: true
+    path: /metrics
+    port: "8081"
+  # Entra app for the client-credentials token to fleet-control, through Texas.
+  azure:
+    application:
+      enabled: true
+      tenant: nav.no
+  env:
+    - name: LOG_LEVEL
+      value: "{{log_level}}"
+    - name: GOMEMLIMIT
+      value: "{{gomemlimit}}"
+    # GitHub OIDC aud this environment accepts (contract §2 check 4).
+    - name: FLEET_CI_AUDIENCE
+      value: "{{audience}}"
+    # GitHub org ids allowed as repository_owner_id. Empty refuses every request.
+    - name: FLEET_CI_OWNER_IDS
+      value: "{{owner_ids}}"
+    - name: FLEET_CONTROL_URL
+      value: "http://fleet-control"
+    - name: FLEET_CONTROL_AUDIENCE
+      value: "api://{{cluster}}.copilot.fleet-control/.default"
+  accessPolicy:
+    outbound:
+      external:
+        - host: token.actions.githubusercontent.com
+      rules:
+        - application: fleet-control

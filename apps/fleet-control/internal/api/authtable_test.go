@@ -61,6 +61,8 @@ func TestRouteTableMatrix(t *testing.T) {
 		"POST /runtime/v1/fail":                                                                            {callerRuntimeWorker},
 		"POST /apis/fleet.nav.no/v1alpha1/applysets":                                                       {callerFleetCI},
 		"GET /apis/fleet.nav.no/v1alpha1/killswitches":                                                     {callerOperatorGroup},
+		"GET /apis/fleet.nav.no/v1alpha1/killswitches/global":                                              {callerOperatorGroup},
+		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/killswitches/team":                         {callerOperatorGroup},
 		"POST /apis/fleet.nav.no/v1alpha1/killswitches/global/engage":                                      {callerOperatorGroup},
 		"POST /apis/fleet.nav.no/v1alpha1/killswitches/global/release":                                     {callerOperatorGroup},
 		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/killswitches/team/engage":                 {callerOperatorGroup},

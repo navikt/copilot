@@ -394,6 +394,36 @@ func TestRealPostgresMCPServerLifecycle(t *testing.T) {
 	}
 	e.want(404, "GET", base+"/svc/history", person("B444444"), "")
 	e.want(404, "GET", base+"/nope/history", person("A111111"), "")
+	// History pages newest first with limit and continue; the cursor is the event id, so pages never overlap.
+	var events []string
+	for path, seen := base+"/svc/history?limit=1", map[string]bool{}; len(events) < 50; {
+		var page struct {
+			Metadata struct{ Continue string }
+			Items    []AuditEvent
+		}
+		if err := json.Unmarshal([]byte(e.want(200, "GET", path, person("A111111"), "")), &page); err != nil || len(page.Items) != 1 {
+			t.Fatalf("history page: %v %+v", err, page)
+		}
+		events = append(events, page.Items[0].Action)
+		if page.Metadata.Continue == "" {
+			break
+		}
+		if seen[page.Metadata.Continue] {
+			t.Fatalf("history repeats cursor %s", page.Metadata.Continue)
+		}
+		seen[page.Metadata.Continue] = true
+		path = base + "/svc/history?limit=1&continue=" + page.Metadata.Continue
+	}
+	var whole struct{ Items []AuditEvent }
+	_ = json.Unmarshal([]byte(e.want(200, "GET", base+"/svc/history", person("A111111"), "")), &whole)
+	var all []string
+	for _, ev := range whole.Items {
+		all = append(all, ev.Action)
+	}
+	if len(events) < 2 || !slices.Equal(events, all) {
+		t.Fatalf("paged history %v, whole %v", events, all)
+	}
+	e.wantReason(400, ReasonBadRequest, "GET", base+"/svc/history?limit=500", person("A111111"), "")
 	// The platform team approves, so it reads the history the server page shows.
 	e.want(200, "GET", base+"/svc/history", person("P999999"), "")
 	g := decodeServer(t, e.want(200, "GET", base+"/svc/generations/1", person("A111111"), ""))

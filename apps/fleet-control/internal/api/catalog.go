@@ -49,8 +49,9 @@ func listCatalog(w http.ResponseWriter, r *http.Request, _ caller, db *DB) error
 	if err != nil {
 		return err
 	}
-	writeObject(w, http.StatusOK, map[string]any{"apiVersion": apiGroupVersion, "kind": "MCPServerCatalogEntryList", "items": items})
-	return nil
+	return writePage(w, r, "MCPServerCatalogEntryList", items, func(e CatalogEntry) serverCursor {
+		return serverCursor{Namespace: e.Metadata.Namespace, Name: e.Metadata.Name}
+	})
 }
 
 func getCatalogEntry(w http.ResponseWriter, r *http.Request, _ caller, db *DB) error {

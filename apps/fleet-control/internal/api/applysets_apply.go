@@ -210,9 +210,21 @@ type applySetOut struct {
 	Kind       string `json:"kind"`
 	Status     struct {
 		Results  []applyResultOut `json:"results"`
-		Drift    []any            `json:"drift"`
+		Drift    []driftOut       `json:"drift"`
 		Replayed bool             `json:"replayed"`
 	} `json:"status"`
+}
+
+// driftOut is one status.drift[] entry (contract §4): Missing is in the repo but not live in fleet, Changed is
+// live in fleet with other content than the repo, Extra is in fleet but no longer in the repo.
+type driftOut struct {
+	APIVersion      string  `json:"apiVersion"`
+	Kind            string  `json:"kind"`
+	Namespace       string  `json:"namespace"`
+	Name            string  `json:"name"`
+	Type            string  `json:"type"`
+	LiveGeneration  *int    `json:"liveGeneration,omitempty"`
+	LiveContentHash *string `json:"liveContentHash,omitempty"`
 }
 
 type publishedNotice struct {
@@ -287,18 +299,38 @@ func (d *DB) applyObjects(ctx context.Context, c caller, gh *auth.GitHubClaims, 
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
+		cands, err := extraCandidates(ctx, tx, uid, objs)
+		if err != nil {
+			return err
+		}
 		rows := make([]serverRow, len(objs))
 		created := make([]bool, len(objs))
-		for i, o := range objs {
-			tag, ierr := tx.Exec(ctx, `INSERT INTO servers (namespace, name, status, labels, annotations) VALUES ($1, $2, 'draft', '{}', '{}') ON CONFLICT DO NOTHING`,
-				o.sv.Namespace, o.sv.Name)
-			if ierr != nil {
-				return busy(ierr)
+		// Every row this apply reads under lock, the objects and the deletion candidates, locked in one pass
+		// sorted by name (one namespace), before submitServerTx can take the route lock.
+		for i, j := 0, 0; i < len(objs) || j < len(cands); {
+			if j == len(cands) || i < len(objs) && objs[i].sv.Name < cands[j].name {
+				o := objs[i]
+				tag, ierr := tx.Exec(ctx, `INSERT INTO servers (namespace, name, status, labels, annotations) VALUES ($1, $2, 'draft', '{}', '{}') ON CONFLICT DO NOTHING`,
+					o.sv.Namespace, o.sv.Name)
+				if ierr != nil {
+					return busy(ierr)
+				}
+				created[i] = tag.RowsAffected() == 1
+				if rows[i], err = lockServerRow(ctx, tx, o.sv.Namespace, o.sv.Name); err != nil {
+					return busy(err)
+				}
+				i++
+				continue
 			}
-			created[i] = tag.RowsAffected() == 1
-			if rows[i], err = lockServerRow(ctx, tx, o.sv.Namespace, o.sv.Name); err != nil {
-				return busy(err)
+			row, lerr := lockServerRow(ctx, tx, cands[j].ns, cands[j].name)
+			switch {
+			case errors.Is(lerr, errV1NotFound):
+			case lerr != nil:
+				return busy(lerr)
+			default:
+				cands[j].row = &row
 			}
+			j++
 		}
 		var causes []Cause
 		for i, o := range objs {
@@ -318,7 +350,7 @@ func (d *DB) applyObjects(ctx context.Context, c caller, gh *auth.GitHubClaims, 
 		}
 		var res applySetOut
 		res.APIVersion, res.Kind = apiGroupVersion, "ApplySet"
-		res.Status.Results, res.Status.Drift = []applyResultOut{}, []any{}
+		res.Status.Results, res.Status.Drift = []applyResultOut{}, []driftOut{}
 		code := http.StatusOK
 		var counts = map[string]int{}
 		for i, o := range objs {
@@ -335,6 +367,21 @@ func (d *DB) applyObjects(ctx context.Context, c caller, gh *auth.GitHubClaims, 
 			if serr = recordObject(ctx, tx, uid, o.sv.Namespace, o.sv.Name, created[i]); serr != nil {
 				return serr
 			}
+			if serr = invalidateProposals(ctx, tx, c, rows[i]); serr != nil {
+				return serr
+			}
+			if r.Outcome == outcomeAwaitingApproval {
+				d := driftOut{APIVersion: apiGroupVersion, Kind: "MCPServer", Namespace: o.sv.Namespace, Name: o.sv.Name, Type: "Missing"}
+				if serr = tx.QueryRow(ctx, `SELECT s.published_version, v.spec_hash FROM servers s LEFT JOIN server_versions v
+					ON v.namespace = s.namespace AND v.name = s.name AND v.version = s.published_version WHERE s.namespace = $1 AND s.name = $2`,
+					o.sv.Namespace, o.sv.Name).Scan(&d.LiveGeneration, &d.LiveContentHash); serr != nil {
+					return serr
+				}
+				if d.LiveGeneration != nil {
+					d.Type = "Changed"
+				}
+				res.Status.Drift = append(res.Status.Drift, d)
+			}
 			if r.Outcome != outcomeUnchanged {
 				code = http.StatusCreated
 			}
@@ -345,6 +392,11 @@ func (d *DB) applyObjects(ctx context.Context, c caller, gh *auth.GitHubClaims, 
 			res.Status.Results = append(res.Status.Results, applyResultOut{Kind: "MCPServer", Namespace: o.sv.Namespace, Name: o.sv.Name,
 				Result: resultOf(r.Outcome), Generation: r.Generation, ContentHash: r.ContentHash})
 		}
+		extra, err := proposeDeletions(ctx, tx, c, uid, gh.SHA, cands)
+		if err != nil {
+			return err
+		}
+		res.Status.Drift = append(res.Status.Drift, extra...)
 		if _, err = tx.Exec(ctx, `INSERT INTO binding_apply_state (binding_uid, last_sha, last_iat) VALUES ($1::uuid, $2, $3)
 			ON CONFLICT (binding_uid) DO UPDATE SET last_sha = $2, last_iat = $3, updated_at = now()`, uid, gh.SHA, gh.IssuedAt); err != nil {
 			return err
@@ -372,6 +424,112 @@ func (d *DB) applyObjects(ctx context.Context, c caller, gh *auth.GitHubClaims, 
 	return out, err
 }
 
+// The pull_request answer is this allowlist and nothing else (owner decision): no generation, drift, live hash
+// or server prose. contentHash is the repo's.
+type previewResultOut struct {
+	Kind        string `json:"kind"`
+	Namespace   string `json:"namespace"`
+	Name        string `json:"name"`
+	Result      string `json:"result"`
+	ContentHash string `json:"contentHash"`
+}
+
+type previewCause struct {
+	Field  string `json:"field"`
+	Reason string `json:"reason"`
+}
+
+type previewStatus struct {
+	// nil only before verification: the answer is then validation only.
+	Results *[]previewResultOut `json:"results,omitempty"`
+	Causes  []previewCause      `json:"causes"`
+}
+
+type previewOut struct {
+	APIVersion string        `json:"apiVersion"`
+	Kind       string        `json:"kind"`
+	Status     previewStatus `json:"status"`
+}
+
+// previewTxHook runs first in the preview transaction; tests use it to look inside.
+var previewTxHook func(context.Context, pgx.Tx) error
+
+// previewApply is the dry run against a verified binding, in one READ ONLY, REPEATABLE READ transaction so it
+// can neither write nor lock and sees one snapshot: the binding re-checked (same uid, the token's repository
+// and owner, approved, verified, not revoked), then per object the expected-state guard and decideSubmit. An
+// object the apply would refuse is a cause with its reason only, never a live value.
+func (d *DB) previewApply(ctx context.Context, c caller, gh *auth.GitHubClaims, uid string, objs []applyObject) (previewOut, error) {
+	out := previewOut{APIVersion: apiGroupVersion, Kind: "ApplySet", Status: previewStatus{Causes: []previewCause{}}}
+	results := []previewResultOut{}
+	out.Status.Results = &results
+	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
+		// dbConn only offers Begin; set the mode as the transaction's first statement.
+		if _, err := tx.Exec(ctx, "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"); err != nil {
+			return err
+		}
+		results, out.Status.Causes = results[:0], out.Status.Causes[:0]
+		if previewTxHook != nil {
+			if err := previewTxHook(ctx, tx); err != nil {
+				return err
+			}
+		}
+		b, err := scanBindingRow(tx.QueryRow(ctx, `SELECT `+repoBindingCols+` FROM repository_bindings WHERE uid = $1::uuid`, uid))
+		if errors.Is(err, errV1NotFound) || err == nil && (b.Spec.RepositoryID != gh.RepositoryID ||
+			b.Spec.RepositoryOwnerID != gh.RepositoryOwnerID || !bindingLive(b) || b.Status.DeclarationVerifiedAt == nil) {
+			return stErr(http.StatusForbidden, ReasonForbidden, "the repository binding is no longer approved")
+		}
+		if err != nil {
+			return err
+		}
+		for _, o := range objs {
+			row, err := scanServerRow(tx.QueryRow(ctx, `SELECT `+serverRowCols+` FROM servers s WHERE s.namespace = $1 AND s.name = $2`,
+				o.sv.Namespace, o.sv.Name))
+			created := errors.Is(err, errV1NotFound)
+			if created {
+				row, err = serverRow{NS: o.sv.Namespace, Name: o.sv.Name}, nil
+			}
+			if err != nil {
+				return err
+			}
+			if !created {
+				reason, gerr := expectedState(ctx, tx, uid, row, o.hash)
+				if gerr != nil {
+					return gerr
+				}
+				if reason != "" {
+					out.Status.Causes = append(out.Status.Causes, previewCause{Field: o.field(), Reason: reason})
+					continue
+				}
+			}
+			dec, err := decideSubmit(ctx, tx, c, row, o.Spec, created)
+			if err != nil {
+				code, reason := 0, ""
+				if se, ok := errors.AsType[*statusError](ciSafe(err)); ok {
+					code, reason = se.code, se.reason
+				} else if ae, ok := errors.AsType[*apiError](err); ok {
+					code, reason = ae.code, ae.reason
+				}
+				if code < 400 || code >= 500 {
+					return err
+				}
+				out.Status.Causes = append(out.Status.Causes, previewCause{Field: o.field(), Reason: reason})
+				continue
+			}
+			result := outcomeAwaitingApproval
+			switch {
+			case dec.Match != 0 && !dec.MatchPending:
+				result = outcomeUnchanged
+			case dec.Match == 0 && dec.Publish:
+				result = outcomePublished
+			}
+			results = append(results, previewResultOut{Kind: "MCPServer", Namespace: o.sv.Namespace, Name: o.sv.Name,
+				Result: result, ContentHash: dec.Hash})
+		}
+		return nil
+	})
+	return out, err
+}
+
 // busy turns a lock timeout into 503: the caller retries with a fresh token.
 func busy(err error) error {
 	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "55P03" {
@@ -386,10 +544,10 @@ var outsideGitText = map[string]string{
 	ReasonChangedOutsideGit:  "Gjør repoet likt /fleet, eller angre endringen i /fleet.",
 }
 
-// expectedState is the interim expected-state guard on a locked row this transaction did not create;
-// binding_objects gets content and metadata hashes in #3599 part 3. A live pending draft from a person with
+// expectedState is the expected-state guard on a locked row this transaction did not create. A live pending draft from a person with
 // other content: PersonDraftPending. No row for this binding: ExistsOutsideGit (never adopted). Revoked, or
-// uid, published or pending pointer unlike what the last apply left (a /fleet edit, rollback or recreate):
+// uid, published or pending pointer or live content hash unlike what the last apply left (a /fleet edit,
+// rollback or recreate; a NULL hash from before the hash existed is not compared):
 // ChangedOutsideGit, unless the content equals what is published (recovery; the state is then recorded).
 // Approval of this binding's pending generation since then is expected.
 func expectedState(ctx context.Context, tx pgx.Tx, uid string, row serverRow, hash string) (string, error) {
@@ -412,10 +570,13 @@ func expectedState(ctx context.Context, tx pgx.Tx, uid string, row serverRow, ha
 	if row.Status == "revoked" {
 		return ReasonChangedOutsideGit, nil
 	}
-	var objUID string
+	var objUID, liveContent string
+	var content *string
 	var pub, pend *int
-	err = tx.QueryRow(ctx, `SELECT object_uid::text, published_generation, pending_generation FROM binding_objects
-		WHERE binding_uid = $1::uuid AND kind = 'MCPServer' AND namespace = $2 AND name = $3`, uid, row.NS, row.Name).Scan(&objUID, &pub, &pend)
+	err = tx.QueryRow(ctx, `SELECT bo.object_uid::text, bo.published_generation, bo.pending_generation, bo.content_hash,
+		`+liveContentSQL+` FROM binding_objects bo JOIN servers s ON s.namespace = bo.namespace AND s.name = bo.name
+		WHERE bo.binding_uid = $1::uuid AND bo.kind = 'MCPServer' AND bo.namespace = $2 AND bo.name = $3`, uid, row.NS, row.Name).
+		Scan(&objUID, &pub, &pend, &content, &liveContent)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ReasonExistsOutsideGit, nil
 	}
@@ -424,7 +585,7 @@ func expectedState(ctx context.Context, tx pgx.Tx, uid string, row serverRow, ha
 	}
 	same := func(a, b *int) bool { return a == nil && b == nil || a != nil && b != nil && *a == *b }
 	approved := pend != nil && same(row.Published, pend) && row.Pending == nil
-	if objUID == row.UID && (same(row.Published, pub) && same(row.Pending, pend) || approved) {
+	if objUID == row.UID && (same(row.Published, pub) && same(row.Pending, pend) || approved) && (content == nil || *content == liveContent) {
 		return "", nil
 	}
 	var published *string
@@ -441,14 +602,110 @@ func expectedState(ctx context.Context, tx pgx.Tx, uid string, row serverRow, ha
 	return ReasonChangedOutsideGit, nil
 }
 
+// liveContentSQL is the spec hash of servers row s's live generation (pending, else published), the same in
+// recordObject and expectedState. Unknown is the empty string, never equal to a stored hash.
+const liveContentSQL = `COALESCE((SELECT v.spec_hash FROM server_versions v WHERE v.namespace = s.namespace AND v.name = s.name
+	AND v.version = COALESCE(s.pending_version, s.published_version)), '')`
+
 // recordObject stores the row as this apply left it: the expected state of the next apply.
 func recordObject(ctx context.Context, tx pgx.Tx, uid, ns, name string, created bool) error {
-	_, err := tx.Exec(ctx, `INSERT INTO binding_objects (binding_uid, kind, namespace, name, object_uid, published_generation, pending_generation, created_by_binding)
-		SELECT $1::uuid, 'MCPServer', s.namespace, s.name, s.uid, s.published_version, s.pending_version, $4 FROM servers s WHERE s.namespace = $2 AND s.name = $3
+	_, err := tx.Exec(ctx, `INSERT INTO binding_objects (binding_uid, kind, namespace, name, object_uid, published_generation, pending_generation,
+		content_hash, created_by_binding)
+		SELECT $1::uuid, 'MCPServer', s.namespace, s.name, s.uid, s.published_version, s.pending_version, `+liveContentSQL+`, $4
+		FROM servers s WHERE s.namespace = $2 AND s.name = $3
 		ON CONFLICT (binding_uid, kind, namespace, name) DO UPDATE SET object_uid = EXCLUDED.object_uid,
-			published_generation = EXCLUDED.published_generation, pending_generation = EXCLUDED.pending_generation, updated_at = now()`,
+			published_generation = EXCLUDED.published_generation, pending_generation = EXCLUDED.pending_generation,
+			content_hash = EXCLUDED.content_hash, updated_at = now()`,
 		uid, ns, name, created)
 	return err
+}
+
+// invalidateProposals voids the open deletion proposal for an object an apply has again (decision 4).
+func invalidateProposals(ctx context.Context, tx pgx.Tx, c caller, row serverRow) error {
+	var gen int
+	err := tx.QueryRow(ctx, `UPDATE deletion_proposals SET invalidated_at = now() WHERE object_uid = $1::uuid AND invalidated_at IS NULL
+		RETURNING observed_generation`, row.UID).Scan(&gen)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return auditV1(ctx, tx, c, "deletion_proposal_invalidated", "MCPServer", row.NS, row.Name, &gen, map[string]any{"origin": originCI})
+}
+
+type extraCandidate struct {
+	ns, name, objUID string
+	row              *serverRow // locked; nil when the server is gone
+}
+
+// extraCandidates reads, before any lock, the objects this binding created that the apply no longer has,
+// sorted by name in byte order (COLLATE "C"), the order Go compares in. proposeDeletions decides on them only after they are locked.
+func extraCandidates(ctx context.Context, tx pgx.Tx, uid string, objs []applyObject) ([]extraCandidate, error) {
+	present := make([]string, len(objs))
+	for i, o := range objs {
+		present[i] = o.sv.Namespace + "/" + o.sv.Name
+	}
+	rows, err := tx.Query(ctx, `SELECT namespace, name, object_uid::text FROM binding_objects
+		WHERE binding_uid = $1::uuid AND kind = 'MCPServer' AND created_by_binding AND NOT (namespace || '/' || name = ANY($2))
+		ORDER BY name COLLATE "C"`, uid, present)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (extraCandidate, error) {
+		var e extraCandidate
+		return e, r.Scan(&e.ns, &e.name, &e.objUID)
+	})
+}
+
+// proposeDeletions is decision 4 on the locked candidates: still the same object (uid), not revoked, with a
+// live generation (pending, else published), and its latest generation from this binding through CI. Each
+// gets one open deletion proposal on its uid and live generation. A server made or last changed in /fleet is
+// never proposed; one recreated under the same name has another uid.
+func proposeDeletions(ctx context.Context, tx pgx.Tx, c caller, uid, sha string, cands []extraCandidate) ([]driftOut, error) {
+	out := []driftOut{}
+	for _, e := range cands {
+		r := e.row
+		if r == nil || r.UID != e.objUID || r.Status == "revoked" {
+			continue
+		}
+		live := r.Pending
+		if live == nil {
+			live = r.Published
+		}
+		if live == nil {
+			continue
+		}
+		var origin string
+		var by *string
+		// Its own statement after the lock: the locking statement's snapshot predates the wait, so a generation
+		// committed meanwhile would be missed.
+		err := tx.QueryRow(ctx, `SELECT origin, binding_uid::text FROM server_versions WHERE namespace = $1 AND name = $2
+			ORDER BY version DESC LIMIT 1`, r.NS, r.Name).Scan(&origin, &by)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if origin != originCI || by == nil || *by != uid {
+			continue
+		}
+		tag, err := tx.Exec(ctx, `INSERT INTO deletion_proposals (object_uid, observed_generation, binding_uid, kind, namespace, name, sha)
+			VALUES ($1::uuid, $2, $3::uuid, 'MCPServer', $4, $5, $6) ON CONFLICT (object_uid) WHERE invalidated_at IS NULL DO NOTHING`,
+			r.UID, *live, uid, r.NS, r.Name, sha)
+		if err != nil {
+			return nil, err
+		}
+		if tag.RowsAffected() == 1 {
+			if err = auditV1(ctx, tx, c, "deletion_proposed", "MCPServer", r.NS, r.Name, live, map[string]any{"origin": originCI}); err != nil {
+				return nil, err
+			}
+		}
+		// liveGeneration is what serves in fleet: omitted when nothing is published.
+		out = append(out, driftOut{APIVersion: apiGroupVersion, Kind: "MCPServer", Namespace: r.NS, Name: r.Name, Type: "Extra", LiveGeneration: r.Published})
+	}
+	return out, nil
 }
 
 // ciSafe gives fleet-wide refusals from the shared submit path a fixed text: their message can name another

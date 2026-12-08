@@ -333,7 +333,7 @@ func TestNoServerProseRendered(t *testing.T) {
 	for _, s := range []string{"SECRET-4", "SECRET-5", "SECRET-6"} {
 		mustNotContain(t, out.summary+out.log, s)
 	}
-	mustContain(t, out.summary, "Endret utenfor Git")
+	mustContain(t, out.summary, "Fleet kjører en annen versjon enn Git")
 }
 
 func TestTokenMaskedNeverPrinted(t *testing.T) {
@@ -675,6 +675,34 @@ func TestDryRunResultsWithoutGeneration(t *testing.T) {
 	if out = newFake(t, reply(201, body)).run(t, ws, nil); out.code == 0 {
 		t.Fatal("an apply result without a generation was accepted")
 	}
+}
+
+// The core's preview against a verified binding, from the fixture fleet-control's TestRealPostgresApplySetPreview
+// also asserts. A refused object fails the check.
+func TestDryRunPreview(t *testing.T) {
+	body, err := os.ReadFile("../../../fleet-control/internal/api/testdata/applyset-preview.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "svc")})
+	pr := map[string]string{"GITHUB_EVENT_NAME": "pull_request"}
+	out := newFake(t, reply(200, string(body))).run(t, ws, pr)
+	if out.code != 0 {
+		t.Fatal(out.summary)
+	}
+	mustContain(t, out.summary, "Må godkjennes av en annen")
+	mustNotContain(t, out.summary, "sha256")
+	refused := `{"status":{"results":[],"causes":[{"field":"spec.objects[0]","reason":"ContentBlocked"}]}}`
+	if out = newFake(t, reply(200, refused)).run(t, ws, pr); out.code == 0 {
+		t.Fatal("a refused object passed the dry run")
+	}
+	mustContain(t, out.summary, "Innholdet er blokkert")
+	mustNotContain(t, out.summary, "| Kind |")
+	sentinel := `{"status":{"replayed":true,"results":[],"causes":[{"field":"spec.objects[0]","reason":"SENTINEL-7"}]}}`
+	out = newFake(t, reply(200, sentinel)).run(t, ws, pr)
+	mustContain(t, out.summary, "Blir avvist")
+	mustNotContain(t, out.summary, "SENTINEL")
+	mustNotContain(t, out.summary, "Lagret resultat")
 }
 
 func TestBuiltFromMustBeSHA(t *testing.T) {

@@ -173,7 +173,7 @@ describe("fleet-control client", () => {
   it("follows metadata.continue so a paged server list is read whole", async () => {
     vi.stubEnv("FLEET_CONTROL_URL", "http://fc");
     const fetch = vi.fn<(url: string) => Promise<Response>>(async (url) =>
-      url.includes("cursor=c%2F1")
+      url.includes("continue=c%2F1")
         ? json({ items: [srv("b")] })
         : json({ items: [srv("a")], metadata: { continue: "c/1" } })
     );
@@ -181,8 +181,42 @@ describe("fleet-control client", () => {
     await expect(fleetApi.allServers()).resolves.toEqual({ items: [srv("a"), srv("b")] });
     expect(fetch.mock.calls.map((c) => c[0])).toEqual([
       "http://fc/apis/fleet.nav.no/v1alpha1/mcpservers?all=true",
-      "http://fc/apis/fleet.nav.no/v1alpha1/mcpservers?all=true&cursor=c%2F1",
+      "http://fc/apis/fleet.nav.no/v1alpha1/mcpservers?all=true&continue=c%2F1",
     ]);
+  });
+
+  it.each([
+    ["history", () => fleetApi.history("mcpservers", "team-a", "svc"), { at: "x", action: "a" }],
+    ["runtime bindings", () => fleetApi.runtimeBindings(), srv("rt")],
+    ["apps", () => fleetApi.apps("team-a"), { name: "app", environment: "dev-gcp" }],
+    [
+      "kill switches",
+      () => fleetApi.killSwitches(),
+      {
+        metadata: { name: "team", namespace: "team-a" },
+        status: { engaged: true, reason: "r", setAt: "x", setByOperator: true },
+      },
+    ],
+  ] as const)("reads every page of %s", async (_, call, item) => {
+    vi.stubEnv("FLEET_CONTROL_URL", "http://fc");
+    const fetch = vi.fn<(url: string) => Promise<Response>>(async (url) =>
+      url.includes("continue=c1")
+        ? json({ kind: "KillSwitchList", items: [item] })
+        : json({ kind: "KillSwitchList", items: [item], metadata: { continue: "c1" } })
+    );
+    vi.stubGlobal("fetch", fetch);
+    expect((await call()).items).toHaveLength(2);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("refuses a page whose continue is not a string, so a partial list never reads as whole", async () => {
+    vi.stubEnv("FLEET_CONTROL_URL", "http://fc");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => json({ kind: "KillSwitchList", items: [], metadata: { continue: 1 } }))
+    );
+    await expect(fleetApi.killSwitches()).rejects.toBeInstanceOf(FleetControlError);
+    await expect(fleetApi.agents("team-a")).rejects.toBeInstanceOf(FleetControlError);
   });
 
   it("reads past 100 pages and stops on a repeated cursor", async () => {
@@ -210,9 +244,9 @@ describe("fleet-control client", () => {
   it("reads team copilot's App-tilgang queue page by page, and stops on a repeated cursor", async () => {
     vi.stubEnv("FLEET_CONTROL_URL", "http://fc");
     const fetch = vi.fn<(url: string) => Promise<Response>>(async (url) =>
-      url.includes("cursor=c2")
+      url.includes("continue=c2")
         ? json({ items: [wb("c")] })
-        : url.includes("cursor=c1")
+        : url.includes("continue=c1")
           ? json({ items: [wb("b")], metadata: { continue: "c2" } })
           : json({ items: [wb("a")], metadata: { continue: "c1" } })
     );
@@ -221,8 +255,8 @@ describe("fleet-control client", () => {
     expect(list.items.map((b) => b.metadata.name)).toEqual(["a", "b", "c"]);
     expect(fetch.mock.calls.map((c) => c[0])).toEqual([
       "http://fc/apis/fleet.nav.no/v1alpha1/workloadbindings",
-      "http://fc/apis/fleet.nav.no/v1alpha1/workloadbindings?cursor=c1",
-      "http://fc/apis/fleet.nav.no/v1alpha1/workloadbindings?cursor=c2",
+      "http://fc/apis/fleet.nav.no/v1alpha1/workloadbindings?continue=c1",
+      "http://fc/apis/fleet.nav.no/v1alpha1/workloadbindings?continue=c2",
     ]);
     vi.stubGlobal(
       "fetch",
@@ -270,25 +304,26 @@ describe("fleet-control client", () => {
 });
 
 describe("killSwitchList", () => {
+  const active = {
+    metadata: { name: "global" },
+    status: { engaged: true, reason: "r", setBy: { kind: "User", team: "copilot" }, setAt: "x", setByOperator: true },
+  };
+  const list = (...items: unknown[]) => ({ kind: "KillSwitchList", items });
   it("passes a well-formed list", () => {
-    const items = [
-      { scope: "global", reason: "r", setBy: { kind: "User", team: "copilot" }, setAt: "x", setByOperator: true },
-    ];
-    expect(killSwitchList({ kind: "KillSwitchList", items }).items).toEqual(items);
+    const team = { ...active, metadata: { name: "team", namespace: "global" } };
+    expect(killSwitchList(list(active, team)).items).toEqual([active, team]);
   });
   it.each([
     ["another kind", { kind: "MCPServerList", items: [] }],
     ["no items", { kind: "KillSwitchList" }],
-    ["an unknown scope", { kind: "KillSwitchList", items: [{ scope: "ci" }] }],
-    ["a short scope", { kind: "KillSwitchList", items: [{ scope: "team:" }] }],
+    ["an unknown name", list({ ...active, metadata: { name: "ci" } })],
+    ["a team without namespace", list({ ...active, metadata: { name: "team" } })],
+    ["a global switch with a namespace", list({ ...active, metadata: { name: "global", namespace: "team-a" } })],
+    ["a switch that is off", list({ ...active, status: { ...active.status, engaged: false } })],
+    ["metadata that is not an object", { ...list(active), metadata: "invalid" }],
+    ["no setByOperator", list({ ...active, status: { ...active.status, setByOperator: undefined } })],
     ["null", null],
-    [
-      "a malformed field",
-      {
-        kind: "KillSwitchList",
-        items: [{ scope: "global", reason: {}, setBy: { kind: "User" }, setAt: "x", setByOperator: true }],
-      },
-    ],
+    ["a malformed field", list({ ...active, status: { ...active.status, reason: {} } })],
   ])("treats %s as unavailable, never as off", (_, data) => {
     expect(() => killSwitchList(data)).toThrow(FleetControlError);
   });

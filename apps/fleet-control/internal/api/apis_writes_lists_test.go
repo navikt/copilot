@@ -131,9 +131,9 @@ func TestRealPostgresServerPagination(t *testing.T) {
 			keys = append(keys, item.Metadata.Namespace+"/"+item.Metadata.Name)
 		}
 		if list.Metadata == nil {
-			return keys, "", false
+			t.Fatal("list without metadata")
 		}
-		return keys, list.Metadata.Continue, true
+		return keys, list.Metadata.Continue, list.Metadata.Continue != ""
 	}
 	ns, mine := nsBase+"team-a/mcpservers", apisPrefix+"/mcpservers"
 	for _, path := range []string{ns, mine} {
@@ -142,11 +142,14 @@ func TestRealPostgresServerPagination(t *testing.T) {
 			if len(first) != 50 || cursor == "" {
 				t.Fatalf("default page: %d items, cursor %q", len(first), cursor)
 			}
-			for _, query := range []string{"limit=", "limit=0", "limit=-1", "limit=no", "limit=201", "cursor=", "cursor=!!", "limit=%zz",
-				"cursor=" + cursor + "!", "cursor=" + cursor + "%0A",
-				"cursor=" + base64.RawURLEncoding.EncodeToString([]byte(`{"ns":"team-a","name":"server-01"} {}`)),
-				"cursor=" + base64.RawURLEncoding.EncodeToString([]byte(`{"name":"server-01"}`)),
-				"cursor=" + base64.RawURLEncoding.EncodeToString([]byte(`{"ns":"team-a","name":""}`)),
+			for _, query := range []string{"limit=", "limit=0", "limit=-1", "limit=no", "limit=201", "continue=", "continue=!!", "cursor=x", "limit=%zz",
+				"continue=" + cursor + "!", "continue=" + cursor + "%0A",
+				"continue=" + base64.RawURLEncoding.EncodeToString([]byte(`{"ns":"team-a","name":"server-01"} {}`)),
+				"continue=" + base64.RawURLEncoding.EncodeToString([]byte(`{"ns":"Team-A","name":"server-01"}`)),
+				"continue=" + base64.RawURLEncoding.EncodeToString([]byte(`{"ns":"team-a","name":""}`)),
+				"continue=" + base64.RawURLEncoding.EncodeToString([]byte(`{"ns":"team-a","name":"x","id":3}`)),
+				"continue=" + base64.RawURLEncoding.EncodeToString([]byte(`{"id":3}`)),
+				"continue=" + base64.RawURLEncoding.EncodeToString([]byte(`{"name":"server-01"}`)),
 			} {
 				t.Run(query, func(t *testing.T) {
 					e := &apisEnv{t: t, url: env.url}
@@ -165,7 +168,7 @@ func TestRealPostgresServerPagination(t *testing.T) {
 	}
 	t.Run("namespace continuation", func(t *testing.T) {
 		_, cursor, _ := get(t, ns)
-		last, _, hasMetadata := get(t, ns+"?cursor="+cursor)
+		last, _, hasMetadata := get(t, ns+"?continue="+cursor)
 		if len(last) != 10 || last[0] != "team-a/server-51" || last[9] != "team-a/server-60" || hasMetadata {
 			t.Fatalf("last page = %v, metadata present = %t", last, hasMetadata)
 		}
@@ -185,7 +188,7 @@ func TestRealPostgresServerPagination(t *testing.T) {
 			if len(items) != 15 || (i < 7 && cursor == "") || (i == 7 && hasMetadata) {
 				t.Fatalf("page %d: %d items, cursor %q, metadata present = %t", i+1, len(items), cursor, hasMetadata)
 			}
-			path = mine + "?limit=15&cursor=" + cursor
+			path = mine + "?limit=15&continue=" + cursor
 		}
 		if !slices.Equal(got, want) {
 			t.Fatalf("paginated keys = %v, want %v", got, want)
@@ -288,13 +291,13 @@ func TestRealPostgresServerPageByteBudget(t *testing.T) {
 		for _, item := range list.Items {
 			names = append(names, item.Metadata.Name)
 		}
-		if list.Metadata == nil {
+		if list.Metadata == nil || list.Metadata.Continue == "" {
 			if !slices.Equal(names, []string{"big-1", "big-2", "big-3", "big-4", "big-5"}) {
 				t.Fatalf("names = %v", names)
 			}
 			return
 		}
-		path = nsBase + "team-a/mcpservers?cursor=" + list.Metadata.Continue
+		path = nsBase + "team-a/mcpservers?continue=" + list.Metadata.Continue
 	}
 	t.Fatal("no last page")
 }
