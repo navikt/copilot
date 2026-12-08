@@ -177,12 +177,12 @@ The flat fields of earlier versions (`navident`, `route`, `method`, `tool`, `dec
 
 The agent path (#3768) is separate from the person path. `/mcp/...` takes no agent call: it drops every `Fleet-Actor-Token`, `Fleet-Actor-Binding` and `Fleet-Agent-Assertion` header and never reads them. `/agent/v1/mcp/...` takes no person token. Each step fails closed, and every answer is a `metav1.Status` with `Cache-Control: no-store`:
 
-1. The route exists and is not disabled (`GATEWAY_DISABLED`, `GATEWAY_DISABLED_ROUTES`, revoked), else 404 or 503.
-2. `Authorization` is the runtime's Entra app token, sent once. Texas introspects it; the gateway checks `active`, `iss` = `AZURE_OPENID_CONFIG_ISSUER`, `aud` = `AZURE_APP_CLIENT_ID`, `idtyp=app`, `azp` in `AGENT_INGRESS_CLIENT_IDS`, `exp` and `nbf`. Otherwise 401. Texas down: 503.
+1. `Authorization` is the runtime's Entra app token, sent once. Texas introspects it; the gateway checks `active`, `iss` = `AZURE_OPENID_CONFIG_ISSUER`, `aud` = `AZURE_APP_CLIENT_ID`, `idtyp=app`, `azp` in `AGENT_INGRESS_CLIENT_IDS`, `exp` and `nbf`. Otherwise 401. Texas down: 503.
+2. Only then the route: it exists (404; 503 while the route table is not loaded) and is not disabled (`GATEWAY_DISABLED`, `GATEWAY_DISABLED_ROUTES`, revoked; 503).
 3. `Fleet-Actor-Binding` is sent once, as `none` or `cnf-verified` (phase 1 always sends `none`). Otherwise 400.
 4. `Fleet-Actor-Token` is the job's Substrate actor JWT, sent once. Its signature is checked against `ACTOR_JWT_ISSUER`'s key set, then `iss`, `aud` exactly `ACTOR_JWT_AUDIENCE`, `exp`/`nbf` and `sub` (`actor/fleet-<team>/j-<job>-<attempt>`). A token for the Vertex proxy has another `aud` and gets 401. Key set outage: 503. Job, team and attempt come only from this token, never from a header or the query.
-5. fleet-control's lease lookup for that attempt, with the gateway's own app token (2 s timeout, no cache). A 404 with `no-store` is 403; any other failure, or an answer for another job, team or attempt, is 503.
-6. `command` `cancel` is 403. A profile with principal `Autonomous` is 403 `McpNotAllowed`. A route without a grant at `max_risk: read` in the profile generation the job was ordered under is 403.
+5. fleet-control's lease lookup for that attempt, with the gateway's own app token (2 s timeout, no cache). A 404 with `no-store` is 403; `lease_ttl_seconds: 0`, or an answer that arrives after its own TTL (counted from send), is 403. Any other failure, an answer for another job, team or attempt, trailing data, or a grant with `max_risk` other than `read`, is 503.
+6. `command` `cancel` or `kill` is 403. A profile with principal `Autonomous` is 403 `McpNotAllowed`. A route without a grant in the profile generation the job was ordered under is 403.
 7. Only attempt 1 gets MCP; a later attempt is 403 `McpUnavailable`.
 8. The gateway drops `Authorization` and the agent headers. Fetching the person's token, OBO and `Fleet-Agent-Assertion` come with #3745; until then the call is 403 `McpUnavailable` and nothing goes upstream.
 
