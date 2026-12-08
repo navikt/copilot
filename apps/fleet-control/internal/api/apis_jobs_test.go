@@ -32,8 +32,8 @@ func liveProfile(t *testing.T, db *DB, ns, name, clientID, risk string) {
 	if _, err := db.pool.Exec(ctx, `INSERT INTO agent_profile_resources (namespace, name) VALUES ($1, $2)`, ns, name); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.pool.Exec(ctx, `INSERT INTO agent_profile_generations (namespace, name, generation, spec, spec_hash, entra_client_id, submitted_by, submitted_by_kind,
-		approved_at, expires_at, identity_verified_at, grant_hashes) VALUES ($1, $2, 1, $3::jsonb, 'v1:x', $4::uuid, 'A111111', 'User', now(), now() + interval '1 day', now(), '{"copilot/dolly":"v1:grant-dolly"}')`,
+	if _, err := db.pool.Exec(ctx, `INSERT INTO agent_profile_generations (namespace, name, generation, spec, spec_hash, entra_client_id, submitted_by, submitted_by_kind, submitted_by_oid,
+		approved_at, expires_at, identity_verified_at, grant_hashes) VALUES ($1, $2, 1, $3::jsonb, 'v1:x', $4::uuid, 'A111111', 'User', '` + testOid("A111111") + `', now(), now() + interval '1 day', now(), '{"copilot/dolly":"v1:grant-dolly"}')`,
 		ns, name, spec, clientID); err != nil {
 		t.Fatal(err)
 	}
