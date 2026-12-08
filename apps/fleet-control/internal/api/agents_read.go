@@ -314,7 +314,7 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 	case row.Revoked:
 		readyReason = "Revoked"
 	case expired:
-		readyReason = "Expired"
+		readyReason = "ApprovalExpired"
 	case published:
 		ready, readyReason = true, "Serving"
 		if pend == nil && slices.ContainsFunc(st.Grants, func(g GrantStatus) bool { return len(g.MissingTools) > 0 }) {

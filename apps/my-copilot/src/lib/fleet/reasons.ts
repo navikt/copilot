@@ -102,10 +102,6 @@ export const REASONS = {
   },
   DeclarationMismatch: { v1: [403, "forbidden"] },
   DeclarationMissing: { v1: [403, "forbidden"] },
-  Expired: {
-    workload: (c) => `Versjon ${c.generation} er utløpt. Noen på ${c.team} må sende inn App-tilgangen på nytt.`,
-    v1: [410, "approval_expired"],
-  },
   Forbidden: { v1: [403, "forbidden"] },
   FromGenerationMismatch: {
     text: () => "Den publiserte versjonen er endret siden du åpnet siden. Last inn siden på nytt.",
@@ -165,11 +161,15 @@ export const REASONS = {
   NotServerOwnerTeam: { v1: [403, "forbidden"] },
   NotTeamMember: {},
   OperatorApprovalNotNeeded: {
-    text: (c) => `Endringen trenger ikke godkjenning fra team copilot. Team ${c.team} godkjenner den alene.`,
+    text: (c) => `Endringen trenger ikke godkjenning fra team copilot. ${c.team} godkjenner den alene.`,
   },
   OrdererUnknown: {},
   OverSnapshotBudget: {},
   OverTeamBudget: { v1: [429, "rate_limited"] },
+  PendingExpired: {
+    workload: (c) => `Versjon ${c.generation} er utløpt. Noen på ${c.team} må sende inn App-tilgangen på nytt.`,
+    v1: [410, "approval_expired"],
+  },
   PersonTokenRequired: {
     v1: [401, "invalid_credentials"],
   },
@@ -177,7 +177,10 @@ export const REASONS = {
     text: () => "Agentprofilen er «På vegne av team» og tar ikke imot bestillinger på vegne av en person.",
   },
   ProfilePrincipalChanged: {
-    text: (c) => `Agentprofilen har byttet type. Send inn bindingen på nytt, og be team ${c.team} godkjenne den.`,
+    text: (c) =>
+      `Agentprofilen har byttet type. Velg «Endre» og send inn App-tilgangen på nytt. En annen på ${c.team} må godkjenne den.`,
+    workload: (c) =>
+      `Agentprofilen har byttet type. Velg «Endre» og send inn App-tilgangen på nytt. En annen på ${c.team} må godkjenne den.`,
   },
   ProfileRevoked: {
     v1: [409, "blocked"],

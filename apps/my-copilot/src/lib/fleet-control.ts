@@ -371,6 +371,14 @@ export const fleetApi = {
   agents: (namespace: string) => fleetGet(`${ns(namespace)}/agentprofiles`, "GET", undefined, agentList),
   agent: (namespace: string, name: string) =>
     fleetGet(`${ns(namespace)}/agentprofiles/${seg(name)}`, "GET", undefined, decodeAgentProfile),
+  /** Team copilot's view; 403 outside the group, 404 unless the profile waits for team copilot. */
+  operatorProfile: (namespace: string, name: string) =>
+    fleetGet(`${ns(namespace)}/agentprofiles/${seg(name)}/operatorapproval`, "GET", undefined, decodeAgentProfile),
+  approveProfileAsOperator: (namespace: string, name: string, generation: number, contentHash: string) =>
+    fleetGet<AgentProfile>(`${ns(namespace)}/agentprofiles/${seg(name)}/operatorapproval`, "POST", {
+      generation,
+      contentHash,
+    }),
   pending: () => fleetGet(`${API}/agentprofiles?awaitingApprovalBy=me`, "GET", undefined, agentList),
   history: (kind: "mcpservers" | "agentprofiles", namespace: string, name: string) =>
     fleetGet<List<AuditEvent>>(`${ns(namespace)}/${kind}/${seg(name)}/history`),

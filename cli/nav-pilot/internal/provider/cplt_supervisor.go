@@ -58,10 +58,9 @@ func IsCpltSupervisorFlag(arg string) bool {
 }
 
 // PrepareCpltSupervision reserves the pipe before Main starts any probes.
-// Any open error counts as "no terminal": a minimal container without /dev/tty
-// (ENOENT) or with it unreadable (EACCES) must still launch.
+// cplt accepts the pipe only when ENXIO confirms there is no controlling terminal.
 func PrepareCpltSupervision() func() {
-	if openTTY() == nil {
+	if !errors.Is(openTTY(), unix.ENXIO) {
 		return nil
 	}
 	// os.Pipe sets CLOEXEC on both ends at creation (under ForkLock on macOS).

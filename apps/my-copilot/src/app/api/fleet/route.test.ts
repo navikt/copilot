@@ -841,12 +841,45 @@ describe("POST /api/fleet", () => {
     [409, "ContentHashMismatch", "Profilen er endret. Last inn siden på nytt og se over endringene."],
     [409, "GenerationNotPending", "Profilen er endret. Last inn siden på nytt og se over endringene."],
     [409, "AlreadyGranted", "Profilen er allerede godkjent av teamet."],
-    [410, "Expired", "Versjonen er utløpt. Noen på teamet må sende inn profilen på nytt."],
+    [410, "PendingExpired", "Versjonen er utløpt. Noen på teamet må sende inn profilen på nytt."],
     [422, "ContentBlocked", "Innholdet er sperret og kan ikke godkjennes. Send inn en endret profil."],
   ])("maps team approval %i %s", async (code, reason, error) => {
     fetch.mockResolvedValueOnce(status(code, reason, "x"));
     const res = await post(teamApprove);
     expect(res.status).toBe(code);
+    await expect(res.json()).resolves.toMatchObject({ error });
+  });
+
+  const opApprove = { ...teamApprove, action: "profileOperatorApprove" };
+
+  it("approves for team copilot with the generation and hash the page showed", async () => {
+    await expect((await post(opApprove)).json()).resolves.toEqual({ href: "/fleet/app-tilgang" });
+    const [url, init] = fetch.mock.calls[0];
+    expect(url).toBe("http://fc/apis/fleet.nav.no/v1alpha1/namespaces/team-a/agentprofiles/agent/operatorapproval");
+    expect(JSON.parse(init.body)).toEqual({ generation: 3, contentHash: "h3" });
+    expect((await post({ ...opApprove, contentHash: "" })).status).toBe(400);
+    expect((await post({ ...opApprove, generation: "0" })).status).toBe(400);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [
+      409,
+      "GenerationNotPending",
+      "Versjon 3 er endret, allerede godkjent, eller ikke godkjent av team-a ennå. Last inn siden på nytt.",
+    ],
+    [
+      409,
+      "OperatorApprovalNotNeeded",
+      "Endringen trenger ikke godkjenning fra team copilot. team-a godkjenner den alene.",
+    ],
+    [403, "SelfApproval", "Du sendte inn eller godkjente versjon 3. En annen på team copilot må godkjenne den."],
+    [403, "NotOperatorTeam", "Bare team copilot kan godkjenne dette."],
+    [404, "NotFound", "Agentprofilen venter ikke lenger på team copilot. Last inn siden på nytt."],
+    [418, "SomethingNew", "Vi får ikke kontakt med Fleet akkurat nå. Prøv igjen om litt."],
+  ])("maps team copilot approval %i %s", async (code, reason, error) => {
+    fetch.mockResolvedValueOnce(status(code, reason, "x"));
+    const res = await post(opApprove);
     await expect(res.json()).resolves.toMatchObject({ error });
   });
 

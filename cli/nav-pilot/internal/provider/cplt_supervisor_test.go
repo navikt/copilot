@@ -80,6 +80,7 @@ func TestCpltSupervisorWriterNotInherited(t *testing.T) {
 func TestCpltSupervisorProcess(t *testing.T) {
 	switch os.Getenv("NAV_PILOT_TEST_SUPERVISOR") {
 	case "check-writer":
+		openTTY = func() error { return unix.ENXIO }
 		closeSupervision := PrepareCpltSupervision()
 		if closeSupervision == nil || supervision.err != nil {
 			t.Fatalf("headless supervision unavailable: %+v", supervision)
@@ -329,16 +330,33 @@ func TestCpltSupervisionErrorStopsLaunch(t *testing.T) {
 	}
 }
 
-func TestCpltSupervisionAnyTTYErrorMeansHeadless(t *testing.T) {
-	for _, errno := range []error{unix.EACCES, unix.ENOENT, unix.ENXIO} {
-		prev := openTTY
-		openTTY = func() error { return errno }
-		closeSupervision := PrepareCpltSupervision()
-		openTTY = prev
-		if closeSupervision == nil || supervision == nil || supervision.err != nil || supervision.reader == nil {
-			t.Fatalf("%v: want a supervision pipe, got %+v", errno, supervision)
-		}
-		closeSupervision()
+func TestCpltSupervisionRequiresENXIO(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		errno    error
+		wantPipe bool
+	}{
+		{"ENXIO", unix.ENXIO, true},
+		{"EACCES", unix.EACCES, false},
+		{"ENOENT", unix.ENOENT, false},
+		{"ENODEV", unix.ENODEV, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prev := openTTY
+			openTTY = func() error { return &os.PathError{Op: "open", Path: "/dev/tty", Err: tc.errno} }
+			t.Cleanup(func() { openTTY = prev })
+			closeSupervision := PrepareCpltSupervision()
+			if closeSupervision != nil {
+				t.Cleanup(closeSupervision)
+			}
+			args, stderr := launchSupervised(t, "echo '"+supervisorVersion+"'", false)
+			if (closeSupervision != nil) != tc.wantPipe || strings.Contains(args, cpltSupervisorFlag) != tc.wantPipe {
+				t.Fatalf("want pipe %t, got cleanup=%t and args %q", tc.wantPipe, closeSupervision != nil, args)
+			}
+			if strings.Contains(stderr, cpltSupervisorWarning()) {
+				t.Fatalf("unexpected warning: %q", stderr)
+			}
+		})
 	}
 }
 

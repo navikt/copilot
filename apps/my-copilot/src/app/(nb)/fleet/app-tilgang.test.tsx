@@ -136,6 +136,14 @@ describe("bindingState", () => {
     expect(bindingState(binding()).next).toContain("En annen på team-a");
     expect(bindingState(binding("AwaitingOperatorApproval")).label).toBe("Venter på team copilot");
   });
+  it("says the profile changed type when Ready says ProfilePrincipalChanged", () => {
+    const b = binding("NothingPending", {
+      pending: undefined,
+      publishedGeneration: 2,
+      conditions: [{ type: "Ready", status: "False", reason: "ProfilePrincipalChanged" }],
+    });
+    expect(bindingState(b)).toMatchObject({ label: "Agentprofilen har byttet type", variant: "warning" });
+  });
 });
 
 describe("BindingForm", () => {

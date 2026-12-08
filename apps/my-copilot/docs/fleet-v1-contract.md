@@ -14,7 +14,7 @@ One opaque token type for edit preconditions and action handles: AEAD (AES-256-G
 
 Never leak private reasons or detail text. Map by table (private reason -> public):
 
-- `stale_precondition` 409: StaleResourceVersion, GenerationNotPending, FromGenerationMismatch, ContentHashMismatch, GrantRevokedSinceApproval, handle expiry (adapter-made). `approval_expired` 410: private `Expired` on an approval (R1-4).
+- `stale_precondition` 409: StaleResourceVersion, GenerationNotPending, FromGenerationMismatch, ContentHashMismatch, GrantRevokedSinceApproval, handle expiry (adapter-made). `approval_expired` 410: private `PendingExpired` on an approval (R1-4).
 - `already_exists` 409: AlreadyExists, AlreadyGranted (same resource exists in that env).
 - `registry_name_taken` 409: RegistryNameTaken, RegistryNameNotYours, ClientIDInUse (cause field `spec.registry.name` / `spec.identity.clientId`).
 - `blocked` 409 (one status, pinned in fixture): ContentBlocked, GenerationBlocked, ContentRefused, GenerationRevoked, ServerRevoked, ProfileRevoked.
