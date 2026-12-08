@@ -41,7 +41,8 @@ func validateProfileSpec(spec AgentProfileSpec) (AgentProfileSpec, error) {
 				return spec, invalid("spec.grants.allowedTools", "grant %s: %q is not a tool name, or is listed twice", ref.key(), t)
 			}
 		}
-		if r := riskRank[strings.ToLower(g.MaxRisk)]; r == 0 || r > riskRank[strings.ToLower(pol.MaxRisk)] {
+		// Exact spelling: the hash covers it, and a blocked spec must not come back in another case.
+		if r := riskRank[strings.ToLower(g.MaxRisk)]; r == 0 || g.MaxRisk != upperFirst(strings.ToLower(g.MaxRisk)) || r > riskRank[strings.ToLower(pol.MaxRisk)] {
 			return spec, invalid("spec.grants.maxRisk", "must be at most %s for principal %s", pol.MaxRisk, spec.Principal)
 		}
 		g.AllowedTools = slices.Sorted(slices.Values(g.AllowedTools))

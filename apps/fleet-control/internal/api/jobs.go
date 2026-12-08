@@ -443,7 +443,9 @@ const jobBindingLive = `(CASE WHEN j.workload_binding_uid IS NULL THEN j.orderer
 	ELSE EXISTS (SELECT 1 FROM workload_binding_resources br
 		JOIN workload_binding_generations bg ON bg.namespace = br.namespace AND bg.name = br.name AND bg.generation = br.published_generation
 		JOIN workload_binding_workloads bw ON bw.namespace = br.namespace AND bw.name = br.name AND bw.generation = br.published_generation
-		WHERE br.uid = j.workload_binding_uid AND NOT br.revoked AND bg.revoked_at IS NULL AND bg.principal = j.principal AND bw.live AND bw.client_id = j.workload_client_id
+		WHERE br.uid = j.workload_binding_uid AND NOT br.revoked AND bg.revoked_at IS NULL AND bg.principal = j.principal
+		  AND NOT EXISTS (SELECT 1 FROM agent_profile_resources spr WHERE spr.namespace = bg.namespace AND spr.name = bg.spec->'profileRef'->>'name'
+		    AND spr.principal_changed_at IS NOT NULL AND (bg.approved_at IS NULL OR bg.approved_at <= spr.principal_changed_at)) AND bw.live AND bw.client_id = j.workload_client_id
 		  AND br.namespace = j.submitted_spec->'agentProfile'->>'namespace' AND bg.spec->'profileRef'->>'name' = j.submitted_spec->'agentProfile'->>'name'
 		  AND NOT EXISTS (SELECT 1 FROM workload_binding_generations rg WHERE rg.namespace = br.namespace AND rg.name = br.name
 		    AND rg.revoked_at IS NOT NULL AND rg.generation >= j.workload_binding_generation)

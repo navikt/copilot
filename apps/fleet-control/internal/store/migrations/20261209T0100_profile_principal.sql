@@ -7,6 +7,10 @@
 UPDATE agent_profile_generations SET spec = (spec - 'mode') || '{"principal":"Delegated"}'::jsonb;
 UPDATE agent_profile_resources SET pending_generation = NULL WHERE pending_generation IS NOT NULL;
 
+-- When the published principal last changed. A binding approved before it no
+-- longer serves, even after the type changes back.
+ALTER TABLE agent_profile_resources ADD COLUMN principal_changed_at TIMESTAMPTZ;
+
 -- Team copilot (the operator group) approves the first Autonomous generation
 -- of a profile: create, type change, or re-create after revoke.
 CREATE TABLE agent_profile_operator_approvals (
@@ -41,6 +45,10 @@ BEGIN
         RETURN NEW;
     END IF;
     SELECT * INTO g FROM agent_profile_generations WHERE namespace = NEW.namespace AND name = NEW.name AND generation = NEW.published_generation;
+    IF (g.spec->>'principal') IS NULL OR g.spec->>'principal' NOT IN ('Delegated', 'Autonomous') THEN
+        RAISE EXCEPTION 'agent profile %/% generation % has no known principal', g.namespace, g.name, g.generation
+            USING ERRCODE = 'check_violation';
+    END IF;
     IF agent_profile_needs_operator(NEW.namespace, NEW.name, NEW.published_generation) AND NOT EXISTS (
             SELECT 1 FROM agent_profile_operator_approvals o
             WHERE o.namespace = g.namespace AND o.name = g.name AND o.generation = g.generation AND o.content_hash = g.spec_hash
@@ -72,23 +80,28 @@ CREATE UNIQUE INDEX workload_binding_workloads_live_client ON workload_binding_w
 CREATE OR REPLACE FUNCTION workload_binding_principal_current() RETURNS trigger AS $$
 DECLARE
     g workload_binding_generations%ROWTYPE;
+    prev workload_binding_generations%ROWTYPE;
     current TEXT;
+    changed TIMESTAMPTZ;
 BEGIN
     IF NEW.published_generation IS NULL OR NEW.published_generation IS NOT DISTINCT FROM OLD.published_generation THEN
         RETURN NEW;
     END IF;
     SELECT * INTO g FROM workload_binding_generations WHERE namespace = NEW.namespace AND name = NEW.name AND generation = NEW.published_generation;
-    SELECT pg.spec->>'principal' INTO current FROM agent_profile_resources pr JOIN agent_profile_generations pg
+    -- FOR SHARE: a profile publish waits for this publish, or this one sees it.
+    SELECT pg.spec->>'principal', pr.principal_changed_at INTO current, changed FROM agent_profile_resources pr JOIN agent_profile_generations pg
         ON pg.namespace = pr.namespace AND pg.name = pr.name AND pg.generation = pr.published_generation
-        WHERE pr.namespace = g.namespace AND pr.name = g.spec->'profileRef'->>'name';
+        WHERE pr.namespace = g.namespace AND pr.name = g.spec->'profileRef'->>'name' AND NOT pr.revoked AND pg.revoked_at IS NULL
+        FOR SHARE OF pr;
     IF current IS NOT NULL AND current IS DISTINCT FROM g.principal THEN
         RAISE EXCEPTION 'workload binding %/% generation % was submitted for principal %, its profile is now %', g.namespace, g.name, g.generation, g.principal, current
             USING ERRCODE = 'check_violation', CONSTRAINT = 'workload_binding_principal_current';
     END IF;
-    -- A new principal is a widening even when the workloads narrow.
-    IF g.principal IS DISTINCT FROM (SELECT principal FROM workload_binding_generations
-            WHERE namespace = NEW.namespace AND name = NEW.name AND generation = OLD.published_generation)
-       AND OLD.published_generation IS NOT NULL
+    -- A new principal, or a type change of the profile since the live generation was approved, is a widening
+    -- even when the workloads narrow.
+    SELECT * INTO prev FROM workload_binding_generations WHERE namespace = NEW.namespace AND name = NEW.name AND generation = OLD.published_generation;
+    IF OLD.published_generation IS NOT NULL
+       AND (g.principal IS DISTINCT FROM prev.principal OR (changed IS NOT NULL AND (prev.approved_at IS NULL OR prev.approved_at <= changed)))
        AND NOT EXISTS (SELECT 1 FROM workload_binding_approvals a
             WHERE a.namespace = g.namespace AND a.name = g.name AND a.generation = g.generation AND a.role = 'team'
               AND a.content_hash = g.spec_hash AND a.approved_by_oid IS DISTINCT FROM g.submitted_by_oid AND a.approved_by <> g.submitted_by) THEN

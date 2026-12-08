@@ -308,3 +308,80 @@ func TestProfile_OperatorNotSubmitterOrTeamApprover(t *testing.T) {
 	e.wantReason(403, ReasonSelfApproval, "POST", apBase+"/a/operatorapproval", groupTok(adminID, "A555555", operatorGroupID), body)
 	e.want(200, "POST", apBase+"/a/operatorapproval", appOpTok, body)
 }
+
+// Threat 8, round trip: a binding approved before the profile's last type change never serves again,
+// even when the type changes back; the same spec again needs the team.
+func TestWB_ApprovedBeforeTypeChange_Stale(t *testing.T) {
+	e := newWBEnv(t)
+	b := e.publishBinding("b", studioWL)
+	via := "user:" + b.Status.Workloads[0].ClientID + ":A111111"
+	e.want(201, "POST", nsBase+"aksel-studio/agentjobs", via, jobJSON("aksel-studio", "before", ""))
+	e.exec(`UPDATE agent_profile_resources SET principal_changed_at = clock_timestamp() WHERE name = 'assistant'`)
+	b = decodeWB(t, e.want(200, "GET", wbBase+"/b", person("A111111"), ""))
+	if c := condOfV1(b.Status.Conditions, "Ready"); c.Status != "False" || c.Reason != ReasonProfilePrincipalChanged {
+		t.Fatalf("stale binding Ready: %+v", c)
+	}
+	e.wantReason(401, ReasonUnknownClient, "POST", nsBase+"aksel-studio/agentjobs", via, jobJSON("aksel-studio", "x", ""))
+	b = e.submitBinding(200, "b", b.Metadata.ResourceVersion, "assistant", studioWL)
+	if b.Status.Pending == nil {
+		t.Fatalf("the same spec after a type change published at once: %+v", b.Status)
+	}
+}
+
+func TestLease_BindingApprovedBeforeTypeChange_404(t *testing.T) {
+	if _, code := appLease(t, `UPDATE agent_profile_resources SET principal_changed_at = clock_timestamp()`); code != 404 {
+		t.Fatalf("lease on a stale binding: %d", code)
+	}
+}
+
+// The hash covers maxRisk as written: only the exact spelling is valid.
+func TestProfile_MaxRiskExactSpelling_422(t *testing.T) {
+	e := newApisEnv(t)
+	body := strings.Replace(profileJSON("aksel-studio", "a", "", "copilot/dolly=hent"), `"Read"`, `"read"`, 1)
+	if code, out := e.do("POST", apBase, person("A111111"), body); code != 422 || !strings.Contains(out, "spec.grants.maxRisk") {
+		t.Fatalf("lowercase maxRisk: %d %s", code, out)
+	}
+}
+
+// A type change never turns a kill into a cancel.
+func TestPublish_PrincipalChange_KeepsKill(t *testing.T) {
+	e := newApisEnv(t)
+	liveProfile(t, e.db, "aksel-studio", "a", "", "Read")
+	e.want(201, "POST", nsBase+"aksel-studio/agentjobs", person("A111111"), jobJSON("aksel-studio", "x", `,"agentProfile":{"namespace":"aksel-studio","name":"a"}`))
+	e.exec(`UPDATE runtime_jobs SET state = 'leased', command = 'kill'`)
+	p := e.teamOK("a", e.putAutonomous("a"))
+	e.want(200, "POST", apBase+"/a/operatorapproval", appOpTok, teamBody(p.Status.Pending.Generation, p.Status.Pending.ContentHash))
+	if n := e.count(`SELECT count(*) FROM runtime_jobs WHERE command = 'kill'`); n != 1 {
+		t.Fatal("kill downgraded to cancel")
+	}
+}
+
+// Team copilot approves after the team, and never a generation from before a revoke.
+func TestProfile_OperatorOrderAndRevoke(t *testing.T) {
+	e := newApisEnv(t)
+	p := decodeProfile(t, e.want(201, "POST", apBase, person("A111111"), autonomousJSON("a", "")))
+	e.wantReason(409, ReasonGenerationNotPending, "POST", apBase+"/a/operatorapproval", appOpTok, teamBody(p.Status.Pending.Generation, p.Status.Pending.ContentHash))
+	e.teamOK("a", p)
+	e.exec(`UPDATE agent_profile_generations SET created_at = now() - interval '400 days'`)
+	e.want(404, "GET", apBase+"/a/operatorapproval", appOpTok, "")
+	e.exec(`UPDATE agent_profile_generations SET created_at = now()`)
+	e.want(200, "POST", apBase+"/a/operatorapproval", appOpTok, teamBody(p.Status.Pending.Generation, p.Status.Pending.ContentHash))
+	// A pending generation from before the revoke, left by an older replica, with the team's approval.
+	q := e.putAutonomous("a")
+	q = decodeProfile(t, e.want(200, "PUT", apBase+"/a", person("A111111"), strings.Replace(autonomousJSON("a", q.Metadata.ResourceVersion), `"PVK"`, `"PVK-3"`, 1)))
+	e.teamOK("a", q)
+	e.want(200, "POST", apBase+"/a/revocation", person("A555555"), `{"reason":"test"}`)
+	e.exec(`UPDATE agent_profile_resources SET pending_generation = (SELECT max(generation) FROM agent_profile_generations WHERE name = 'a')`)
+	e.wantReason(409, ReasonProfileRevoked, "POST", apBase+"/a/operatorapproval", appOpTok, teamBody(q.Status.Pending.Generation, q.Status.Pending.ContentHash))
+}
+
+// Threat 12 and 15: the database refuses to publish a generation without a known principal.
+func TestProfile_Trigger_UnknownPrincipal(t *testing.T) {
+	e := newApisEnv(t)
+	liveProfile(t, e.db, "aksel-studio", "a", "", "Read")
+	e.exec(`INSERT INTO agent_profile_generations (namespace, name, generation, spec, spec_hash, submitted_by, submitted_by_kind, grant_hashes) SELECT namespace, name, 2, spec - 'principal', 'v1:y', 'A111111', 'User', grant_hashes FROM agent_profile_generations WHERE name = 'a'`)
+	e.exec(`INSERT INTO agent_profile_team_approvals (namespace, name, generation, content_hash, approved_by, approved_by_oid) VALUES ('aksel-studio', 'a', 2, 'v1:y', 'A555555', '` + testOid("A555555") + `')`)
+	if _, err := e.db.pool.Exec(context.Background(), `UPDATE agent_profile_resources SET published_generation = 2 WHERE name = 'a'`); err == nil || !strings.Contains(err.Error(), "no known principal") {
+		t.Fatalf("published without a principal: %v", err)
+	}
+}

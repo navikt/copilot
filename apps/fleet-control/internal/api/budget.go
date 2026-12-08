@@ -89,6 +89,13 @@ func (d *DB) Reserve(ctx context.Context, jobID int64, leaseID, reservationID st
 		if err != nil {
 			return err
 		}
+		// Serialises the app's reservations across its jobs, whose row locks do not block each other; before the
+		// lease check, so a lease that expires while waiting is refused.
+		if principal != PrincipalDelegated && app != nil {
+			if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('fleet-app-budget:' || $1, 0))`, *app); err != nil {
+				return err
+			}
+		}
 		var live bool
 		err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM runtime_leases l JOIN runtime_jobs j ON j.id = l.job_id
 			WHERE l.id = $2::uuid AND l.job_id = $1 AND l.ended_at IS NULL AND l.expires_at > clock_timestamp()
@@ -128,10 +135,6 @@ func (d *DB) Reserve(ctx context.Context, jobID int64, leaseID, reservationID st
 			// Anything but Delegated is an app's job: no app on the row is over the cap at once.
 			appUsed := AutonomousAppDailyCapMicroUSD
 			if app != nil {
-				// Serialises the app's reservations across its jobs, whose row locks do not block each other.
-				if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('fleet-app-budget:' || $1, 0))`, *app); err != nil {
-					return err
-				}
 				if err = tx.QueryRow(ctx, `SELECT COALESCE(SUM(b.charged), 0) FROM runtime_budget_reservations b JOIN runtime_jobs j ON j.id = b.job_id
 					WHERE j.workload_client_id = $1::uuid AND j.principal <> 'Delegated' AND b.created_at > now() - interval '24 hours'`, *app).Scan(&appUsed); err != nil {
 					return err

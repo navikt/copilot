@@ -270,6 +270,14 @@ func (d *DB) teamApproveProfile(ctx context.Context, c caller, ns, name string, 
 		if err = profileGenNotBlocked(ctx, tx, ns, name, g); err != nil {
 			return err
 		}
+		var wasOperator bool
+		if err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agent_profile_operator_approvals WHERE namespace = $1 AND name = $2 AND generation = $3
+			AND (approved_by_oid = $4::uuid OR approved_by = $5))`, ns, name, gen, c.Oid, c.Ident).Scan(&wasOperator); err != nil {
+			return err
+		}
+		if wasOperator {
+			return stErr(http.StatusForbidden, ReasonSelfApproval, "you already approved generation %d for team copilot; the team needs another person", gen)
+		}
 		tag, err := tx.Exec(ctx, `INSERT INTO agent_profile_team_approvals (namespace, name, generation, content_hash, approved_by, approved_by_oid)
 			VALUES ($1, $2, $3, $4, $5, $6::uuid) ON CONFLICT DO NOTHING`, ns, name, gen, hash, c.Ident, c.Oid)
 		if err != nil {
@@ -342,13 +350,17 @@ func publishIfComplete(ctx context.Context, tx pgx.Tx, c caller, ns, name string
 		return err
 	}
 	if before != "" && before != g.Spec.Principal {
+		// Bindings approved before this moment no longer serve, even if the type later changes back.
+		if _, err := tx.Exec(ctx, `UPDATE agent_profile_resources SET principal_changed_at = clock_timestamp() WHERE namespace = $1 AND name = $2`, ns, name); err != nil {
+			return err
+		}
 		if err := cancelProfileJobs(ctx, tx, c, ns, name, ReasonProfilePrincipalChanged); err != nil {
 			return err
 		}
 	}
-	// The six months run from the oldest grant, not the last one (#2731).
-	if _, err := tx.Exec(ctx, `UPDATE agent_profile_generations SET approved_at = now(), expires_at = (SELECT min(granted_at) FROM agent_profile_grants
-		WHERE namespace = $1 AND name = $2 AND generation = $3) + $4::interval
+	// The six months run from the oldest grant, not the last one (#2731); a profile without grants from now.
+	if _, err := tx.Exec(ctx, `UPDATE agent_profile_generations SET approved_at = now(), expires_at = COALESCE((SELECT min(granted_at) FROM agent_profile_grants
+		WHERE namespace = $1 AND name = $2 AND generation = $3), now()) + $4::interval
 		WHERE namespace = $1 AND name = $2 AND generation = $3`, ns, name, gen, approvalValidity); err != nil {
 		return err
 	}
@@ -502,7 +514,7 @@ func (d *DB) seedProfileV1(ctx context.Context, p AgentProfile) error {
 func cancelProfileJobs(ctx context.Context, tx pgx.Tx, c caller, ns, name, reason string) error {
 	rows, err := tx.Query(ctx, `UPDATE runtime_jobs j SET command = 'cancel', state = CASE WHEN j.state = 'queued' THEN 'cancelled' ELSE j.state END, updated_at = now()
 		WHERE j.team = $1 AND j.submitted_spec->'agentProfile'->>'namespace' = $1 AND j.submitted_spec->'agentProfile'->>'name' = $2
-		  AND j.state IN ('queued', 'leased') RETURNING j.id`, ns, name)
+		  AND j.state IN ('queued', 'leased') AND j.command <> 'kill' RETURNING j.id`, ns, name)
 	if err != nil {
 		return err
 	}
@@ -544,13 +556,18 @@ func (d *DB) operatorApproveProfile(ctx context.Context, c caller, ns, name stri
 		if err != nil {
 			return err
 		}
+		if err = approvableProfileAfterRevoke(ctx, tx, row, g.CreatedAt); err != nil {
+			return err
+		}
 		if !now.Before(g.pendingExpiresAt()) {
 			expired = true
 			return auditV1(ctx, tx, c, "approval_expired", "AgentProfile", ns, name, &gen, map[string]any{"outcome": "expired", "role": "operator", "contentHash": g.Hash})
 		}
-		var needsOp, wasTeam bool
+		var needsOp, wasTeam, teamDone bool
 		if err = tx.QueryRow(ctx, `SELECT agent_profile_needs_operator($1, $2, $3), EXISTS (SELECT 1 FROM agent_profile_team_approvals
-			WHERE namespace = $1 AND name = $2 AND generation = $3 AND (approved_by_oid = $4::uuid OR approved_by = $5))`, ns, name, gen, c.Oid, c.Ident).Scan(&needsOp, &wasTeam); err != nil {
+			WHERE namespace = $1 AND name = $2 AND generation = $3 AND (approved_by_oid = $4::uuid OR approved_by = $5)),
+			EXISTS (SELECT 1 FROM agent_profile_team_approvals WHERE namespace = $1 AND name = $2 AND generation = $3 AND content_hash = $6)`,
+			ns, name, gen, c.Oid, c.Ident, g.Hash).Scan(&needsOp, &wasTeam, &teamDone); err != nil {
 			return err
 		}
 		switch {
@@ -562,6 +579,8 @@ func (d *DB) operatorApproveProfile(ctx context.Context, c caller, ns, name stri
 			return stErr(http.StatusForbidden, ReasonSelfApproval, "you already approved generation %d for the team; team copilot needs another person", gen)
 		case !needsOp:
 			return conflict("spec.principal", ReasonOperatorApprovalNotNeeded, "generation %d does not make the profile Autonomous for the first time; team %s approves it alone", gen, ns)
+		case !teamDone:
+			return conflict("generation", ReasonGenerationNotPending, "generation %d waits for team %s first", gen, ns)
 		}
 		if err = profileGenNotBlocked(ctx, tx, ns, name, g); err != nil {
 			return err

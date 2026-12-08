@@ -328,6 +328,15 @@ func (d *DB) submitBinding(ctx context.Context, c caller, m ObjectMeta, spec Wor
 				ns, name, row.Pending, row.Published, hash, pendingValidity).Scan(&same); err != nil {
 				return err
 			}
+			if same && row.Published != nil {
+				// Approved before the profile's type change: the same spec is submitted again for approval.
+				var stale bool
+				if err := tx.QueryRow(ctx, `SELECT `+bindingStaleSQL+` FROM workload_binding_generations g WHERE g.namespace = $1 AND g.name = $2 AND g.generation = $3`,
+					ns, name, *row.Published).Scan(&stale); err != nil {
+					return err
+				}
+				same = !stale
+			}
 			if same && !row.Revoked {
 				// Re-applying the published spec withdraws a different pending generation.
 				if row.Pending != nil {
@@ -365,6 +374,14 @@ func (d *DB) submitBinding(ctx context.Context, c caller, m ObjectMeta, spec Wor
 				return err
 			}
 			prev, prevResolved, prevPrincipal = &pg.Spec, pg.Workloads, pg.Principal
+			var stale bool
+			if err := tx.QueryRow(ctx, `SELECT `+bindingStaleSQL+` FROM workload_binding_generations g WHERE g.namespace = $1 AND g.name = $2 AND g.generation = $3`,
+				ns, name, pg.Gen).Scan(&stale); err != nil {
+				return err
+			}
+			if stale {
+				prevPrincipal = "" // approved before the profile's type change: anything now is a widening
+			}
 		}
 		widening := widens(prev, prevResolved, spec, resolved) || prevPrincipal != principal
 		gen := row.Latest + 1
@@ -416,6 +433,11 @@ func publishBinding(ctx context.Context, tx pgx.Tx, c caller, ns, name string, g
 		return err
 	}
 	if err := cancelBindingJobs(ctx, tx, c, ns, name, &gen, ReasonBindingNarrowed); err != nil {
+		return err
+	}
+	// Binding before profile, as in the order: a profile type change waits for this publish, or this one sees it.
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM agent_profile_resources r JOIN workload_binding_generations g ON r.namespace = g.namespace AND r.name = g.spec->'profileRef'->>'name'
+		WHERE g.namespace = $1 AND g.name = $2 AND g.generation = $3 FOR SHARE OF r`, ns, name, gen); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE workload_binding_resources SET published_generation = $3, pending_generation = NULL, revoked = false
@@ -702,12 +724,14 @@ func (d *DB) buildBinding(ctx context.Context, row wbRow) (WorkloadBindingV1, er
 		}
 		{
 			var current string
-			if err := d.pool.QueryRow(ctx, `SELECT g.spec->>'principal' FROM agent_profile_resources r JOIN agent_profile_generations g
-				ON g.namespace = r.namespace AND g.name = r.name AND g.generation = r.published_generation WHERE r.namespace = $1 AND r.name = $2`,
-				row.NS, pub.Spec.ProfileRef.Name).Scan(&current); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			var stale bool
+			if err := d.pool.QueryRow(ctx, `SELECT COALESCE((SELECT pg.spec->>'principal' FROM agent_profile_resources r JOIN agent_profile_generations pg
+				ON pg.namespace = r.namespace AND pg.name = r.name AND pg.generation = r.published_generation WHERE r.namespace = $1 AND r.name = $2), ''),
+				(SELECT `+bindingStaleSQL+` FROM workload_binding_generations g WHERE g.namespace = $1 AND g.name = $3 AND g.generation = $4)`,
+				row.NS, pub.Spec.ProfileRef.Name, row.Name, pub.Gen).Scan(&current, &stale); err != nil {
 				return obj, err
 			}
-			if current != "" && current != pub.Principal {
+			if stale || (current != "" && current != pub.Principal) {
 				ready, readyReason = false, ReasonProfilePrincipalChanged
 			}
 		}

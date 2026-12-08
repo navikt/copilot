@@ -182,7 +182,11 @@ const liveBindingSQL = `SELECT r.namespace, r.name, r.uid::text, r.published_gen
 	FROM workload_binding_workloads w
 	JOIN workload_binding_resources r ON r.namespace = w.namespace AND r.name = w.name AND r.published_generation = w.generation
 	JOIN workload_binding_generations g ON g.namespace = w.namespace AND g.name = w.name AND g.generation = w.generation
-	WHERE w.live AND NOT r.revoked AND g.revoked_at IS NULL AND w.client_id = $1::uuid AND w.principal = 'Delegated'`
+	WHERE w.live AND NOT r.revoked AND g.revoked_at IS NULL AND w.client_id = $1::uuid AND w.principal = 'Delegated' AND NOT ` + bindingStaleSQL
+
+// bindingStaleSQL: the binding generation g was approved before its profile last changed type (F154).
+const bindingStaleSQL = `EXISTS (SELECT 1 FROM agent_profile_resources spr WHERE spr.namespace = g.namespace
+	AND spr.name = g.spec->'profileRef'->>'name' AND spr.principal_changed_at IS NOT NULL AND (g.approved_at IS NULL OR g.approved_at <= spr.principal_changed_at))`
 
 // jobScope checks that c may use agent jobs in ns. A person must be a
 // member (404 otherwise). A delegated app must be a workload in a live

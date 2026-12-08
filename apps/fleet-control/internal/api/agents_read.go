@@ -245,7 +245,7 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 			return obj, err
 		}
 		// Team copilot comes after the team, as for a binding.
-		st.AwaitingOperatorApproval = st.AwaitingOperatorApproval && g.team != nil && !approved
+		st.AwaitingOperatorApproval = st.AwaitingOperatorApproval && g.team != nil && !approved && row.Now.Before(exp)
 		if pub == nil {
 			obj.Spec = g.Spec
 		}
@@ -292,8 +292,11 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 	if pend != nil {
 		pendReason = "AwaitingGrant"
 		if !slices.ContainsFunc(st.Grants, func(g GrantStatus) bool { return !g.Granted }) {
-			if pend.team == nil {
+			switch {
+			case pend.team == nil:
 				pendReason = "AwaitingTeamApproval"
+			case st.AwaitingOperatorApproval:
+				pendReason = "AwaitingOperatorApproval"
 			}
 		}
 	}
