@@ -324,7 +324,8 @@ export async function POST(request: Request) {
         } catch (err) {
           return (app ? appApprovalFailure : teamApprovalFailure)(err, ns, name, generation);
         }
-        return NextResponse.json({ href: `/fleet/agenter/${ns}/${name}` });
+        // The operator group is in no team: once approved, the profile page is closed to it.
+        return NextResponse.json({ href: app ? "/fleet" : `/fleet/agenter/${ns}/${name}` });
       }
       default:
         return fail("Noe er galt med skjemaet. Last inn siden på nytt.", 400);

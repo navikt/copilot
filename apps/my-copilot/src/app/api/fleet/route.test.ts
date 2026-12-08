@@ -850,7 +850,7 @@ describe("POST /api/fleet", () => {
   const appApprove = { ...teamApprove, action: "appApprove" };
 
   it("approves a new app with the generation and hash the page showed", async () => {
-    await expect((await post(appApprove)).json()).resolves.toEqual({ href: "/fleet/agenter/team-a/agent" });
+    await expect((await post(appApprove)).json()).resolves.toEqual({ href: "/fleet" });
     const [url, init] = fetch.mock.calls[0];
     expect(url).toBe("http://fc/apis/fleet.nav.no/v1alpha1/namespaces/team-a/agentprofiles/agent/appapproval");
     expect(JSON.parse(init.body)).toEqual({ generation: 3, contentHash: "h3" });

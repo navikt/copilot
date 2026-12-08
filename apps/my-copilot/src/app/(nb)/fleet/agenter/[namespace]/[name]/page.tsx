@@ -25,9 +25,10 @@ export default async function AgentPage({ params }: Props) {
       fleetApi.whoami(),
     ]);
     // The operator group is in no team: for a new app that waits, the appapproval view is the profile it may read.
-    const awaiting = "err" in read || read.p.status.conditions?.some((c) => c.reason === "AwaitingAppApproval");
+    const awaiting =
+      "err" in read ? hidden(read.err) : read.p.status.conditions?.some((c) => c.reason === "AwaitingAppApproval");
     const app = awaiting ? await fleetApi.appApproval(namespace, name).catch(() => null) : null;
-    if ("err" in read && (!app || !hidden(read.err))) throw read.err;
+    if ("err" in read && !app) throw read.err;
     const profile = "p" in read ? read.p : app!;
     // The history is for the owner team and the platform team: an MCP server's owner team sees the profile without it.
     const events = await fleetApi.history("agentprofiles", namespace, name).then(
