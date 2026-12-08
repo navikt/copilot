@@ -1807,8 +1807,10 @@ func TestRealPostgresSandboxRejectionEndsJob(t *testing.T) {
 		e := newJobEnv(t)
 		id := e.createJob(`{"kind":"review","on_expiry":"requeue","max_attempts":3}`)
 		_, l := e.claim(tok(1))
-		if rec := do(t, e.h, http.MethodPost, "/runtime/v1/fail", secondRuntimeID, rejected(l)); rec.Code < 400 {
-			t.Fatalf("fail by another runtime: %d", rec.Code)
+		// The other runtime serves team-a too, so only the lease-owner check refuses it.
+		e.exec(`UPDATE runtime_bindings SET teams = array_append(teams, 'team-a') WHERE client_id = $1`, secondRuntimeID)
+		if rec := do(t, e.h, http.MethodPost, "/runtime/v1/fail", secondRuntimeID, rejected(l)); rec.Code != 404 {
+			t.Fatalf("fail by another runtime: %d %s, want 404", rec.Code, rec.Body)
 		}
 		if st, _ := e.state(id); st != "leased" {
 			t.Fatalf("state after foreign fail %s, want leased", st)
@@ -1848,6 +1850,47 @@ func TestRealPostgresSandboxRejectionEndsJob(t *testing.T) {
 			t.Fatalf("state %s, want failed", st)
 		}
 	})
+	t.Run("revoked profile stays failed", func(t *testing.T) {
+		e := newJobEnv(t)
+		id := e.createJob(`{"kind":"review"}`)
+		_, l := e.claim(tok(1))
+		e.exec(`UPDATE agent_profile_resources SET revoked = true`)
+		if rec := do(t, e.h, http.MethodPost, "/runtime/v1/fail", runtimeID, rejected(l)); rec.Code != 204 {
+			t.Fatalf("fail: %d %s", rec.Code, rec.Body)
+		}
+		if st, _ := e.state(id); st != "failed" {
+			t.Fatalf("state %s, want failed", st)
+		}
+	})
+	for name, stop := range map[string]func(e *jobEnv, id int64){
+		"kill wins": func(e *jobEnv, id int64) {
+			if err := e.command("team-a", "A111111", id, cmdKill); err != nil {
+				t.Fatalf("kill: %v", err)
+			}
+		},
+		"kill switch wins": func(e *jobEnv, _ int64) {
+			if c := e.sw("A111111", "team:team-a", true, "x", false); c != 204 {
+				t.Fatalf("switch: %d", c)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newJobEnv(t)
+			id := e.createJob(`{"kind":"review"}`)
+			_, l := e.claim(tok(1))
+			stop(e, id)
+			if rec := do(t, e.h, http.MethodPost, "/runtime/v1/fail", runtimeID, rejected(l)); rec.Code != 204 {
+				t.Fatalf("fail: %d %s", rec.Code, rec.Body)
+			}
+			if st, _ := e.state(id); st != "killed" {
+				t.Fatalf("state %s, want killed", st)
+			}
+			var code string
+			if err := e.db.pool.QueryRow(context.Background(), `SELECT detail->>'code' FROM audit_events WHERE action = 'job_killed' AND name = $1`, fmt.Sprintf("job/%d", id)).Scan(&code); err != nil || code != codeSandboxRejected {
+				t.Fatalf("audit code %q %v", code, err)
+			}
+		})
+	}
 	t.Run("not on complete", func(t *testing.T) {
 		e := newJobEnv(t)
 		id := e.createJob(`{"kind":"review"}`)
