@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/navikt/copilot/fleet-control/internal/auth"
@@ -400,21 +401,22 @@ func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID str
 		{"DELETE " + ns + "repositorybindings/{name}", "repositorybindings", bindingNotAllowed},
 		{"POST " + ns + "repositorybindings/{name}/approval", "repositorybindings", s.approveBinding},
 		{"POST " + ns + "repositorybindings/{name}/revocation", "repositorybindings", revokeBinding},
+		{"GET " + ns + "agentjobs", "agentjobs", listJobsV1},
+		{"POST " + ns + "agentjobs", "agentjobs", s.createJobV1},
+		{"GET " + ns + "agentjobs/{name}", "agentjobs", getJobV1},
+		{"POST " + ns + "agentjobs/{name}/termination", "agentjobs", terminateJobV1},
 	}
 	for _, rt := range routes {
-		h := s.apisFor(a, adminClientID, teams, rt.kind, false, dryRunnable[rt.pattern], rt.h)
+		// routeTable decides who may call: a route without a person row is never mounted.
+		row := routeTable[rt.pattern]
+		if len(row) != 1 || (row[0] != callerPerson && row[0] != callerPersonDelegated) {
+			panic(fmt.Sprintf("route %q has no person row in routeTable", rt.pattern))
+		}
+		h := s.apisFor(a, adminClientID, teams, rt.kind, row[0] == callerPersonDelegated, dryRunnable[rt.pattern], rt.h)
 		if rt.pattern == "GET "+apisPrefix+"/agentprofiles" {
 			h = s.withProfileQueue(h)
 		}
 		mux.HandleFunc(rt.pattern, h)
-	}
-	for pattern, h := range map[string]apisHandler{
-		"GET " + ns + "agentjobs":                     listJobsV1,
-		"POST " + ns + "agentjobs":                    s.createJobV1,
-		"GET " + ns + "agentjobs/{name}":              getJobV1,
-		"POST " + ns + "agentjobs/{name}/termination": terminateJobV1,
-	} {
-		mux.HandleFunc(pattern, s.apisFor(a, adminClientID, teams, "agentjobs", true, false, h))
 	}
 }
 
@@ -435,22 +437,85 @@ func methodNotAllowed(_ http.ResponseWriter, _ *http.Request, _ caller, _ *DB) e
 }
 
 func discovery(w http.ResponseWriter, _ *http.Request, _ caller, _ *DB) error {
-	res := func(name, kind string, verbs ...string) map[string]any {
-		return map[string]any{"name": name, "namespaced": true, "kind": kind, "verbs": verbs}
-	}
 	writeObject(w, http.StatusOK, map[string]any{
 		"kind": "APIResourceList", "apiVersion": "v1", "groupVersion": apiGroupVersion,
-		"resources": []any{
-			res("mcpservers", "MCPServer", "get", "list", "create", "update"),
-			res("mcpservercatalogentries", "MCPServerCatalogEntry", "get", "list"),
-			res("agentprofiles", "AgentProfile", "get", "list", "create", "update"),
-			res("workloadbindings", "WorkloadBinding", "get", "list", "create", "update"),
-			res("agentjobs", "AgentJob", "get", "list", "create"),
-			res("repositorybindings", "RepositoryBinding", "get", "list", "create"),
-		},
+		"resources": discoveryResources(),
 	})
 	return nil
 }
+
+// resourceKinds names the kind behind each resource in routeTable. A resource missing here fails
+// TestDiscoveryFromRouteTable, so discovery cannot fall behind the routes.
+var resourceKinds = map[string]string{
+	"mcpservers": "MCPServer", "mcpservercatalogentries": "MCPServerCatalogEntry", "agentprofiles": "AgentProfile",
+	"workloadbindings": "WorkloadBinding", "agentjobs": "AgentJob", "repositorybindings": "RepositoryBinding",
+	"runtimebindings": "RuntimeBinding", "killswitches": "KillSwitch", "apps": "TeamApp", "applysets": "ApplySet",
+}
+
+// discoveryResource is one entry in discovery. A subresource is "resource/sub", as in Kubernetes.
+type discoveryResource struct {
+	Name       string   `json:"name"`
+	Namespaced bool     `json:"namespaced"`
+	Kind       string   `json:"kind"`
+	Verbs      []string `json:"verbs"`
+}
+
+// notOffered are routes that only refuse (405), so discovery does not offer them.
+var notOffered = map[string]bool{"PUT " + apisPrefix + "/namespaces/{namespace}/repositorybindings/{name}": true}
+
+// discoveryResources derives discovery from routeTable: a collection GET is list and POST create, an item
+// GET is get and PUT update, anything deeper a subresource. DELETE is never offered (resources are revoked).
+// A resource is namespaced when it has routes under namespaces/{namespace}, also if it has a cluster list.
+// It lists the whole surface: routes mounted only with the operator group or fleet-ci configured answer
+// 404 where they are not.
+var discoveryResources = sync.OnceValue(func() []discoveryResource {
+	byName := map[string]*discoveryResource{}
+	for pattern := range routeTable {
+		method, path, _ := strings.Cut(pattern, " ")
+		rest, ok := strings.CutPrefix(path, apisPrefix+"/")
+		if !ok || method == http.MethodDelete || notOffered[pattern] || rest == "{$}" || rest == "whoami" {
+			continue
+		}
+		rest, namespaced := strings.CutPrefix(rest, "namespaces/{namespace}/")
+		seg := strings.Split(rest, "/")
+		name, verb := seg[0], ""
+		switch {
+		case len(seg) == 1 && method == http.MethodGet:
+			verb = "list"
+		case len(seg) == 1 && method == http.MethodPost:
+			verb = "create"
+		case len(seg) == 2 && method == http.MethodGet:
+			verb = "get"
+		case len(seg) == 2 && method == http.MethodPut:
+			verb = "update"
+		case len(seg) == 2:
+			verb = "create"
+		default:
+			name, verb = seg[0]+"/"+seg[2], map[string]string{http.MethodGet: "get", http.MethodPost: "create"}[method]
+		}
+		r := byName[name]
+		if r == nil {
+			base, sub, _ := strings.Cut(name, "/")
+			r = &discoveryResource{Name: name, Kind: resourceKinds[base]}
+			if sub == "history" {
+				r.Kind = "AuditEvent"
+			}
+			byName[name] = r
+		}
+		r.Namespaced = r.Namespaced || namespaced
+		if !slices.Contains(r.Verbs, verb) {
+			r.Verbs = append(r.Verbs, verb)
+		}
+	}
+	order := []string{"get", "list", "create", "update"}
+	out := make([]discoveryResource, 0, len(byName))
+	for _, r := range byName {
+		slices.SortFunc(r.Verbs, func(a, b string) int { return slices.Index(order, a) - slices.Index(order, b) })
+		out = append(out, *r)
+	}
+	slices.SortFunc(out, func(a, b discoveryResource) int { return strings.Compare(a.Name, b.Name) })
+	return out
+})
 
 // whoami is the only answer that holds an oid: the caller's own.
 func whoami(w http.ResponseWriter, _ *http.Request, c caller, _ *DB) error {
@@ -495,6 +560,8 @@ func decodeResource[S any](w http.ResponseWriter, r *http.Request, kind, ns, nam
 	switch {
 	case in.APIVersion != apiGroupVersion || in.Kind != kind:
 		return in, stErr(http.StatusBadRequest, ReasonKindMismatch, "apiVersion must be %s and kind %s", apiGroupVersion, kind)
+	case in.Metadata.Namespace != ns && ns == "":
+		return in, stErr(http.StatusBadRequest, ReasonNamespaceMismatch, "%s is cluster-scoped; leave metadata.namespace out", kind)
 	case in.Metadata.Namespace != ns:
 		return in, stErr(http.StatusBadRequest, ReasonNamespaceMismatch, "metadata.namespace must be %s, as in the path", ns)
 	case name != "" && in.Metadata.Name != name:

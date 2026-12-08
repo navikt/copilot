@@ -91,7 +91,6 @@ export type AgentProfile = {
   status: {
     expiresAt?: string;
     // The pending draft has no person as submitter, so nobody can approve it.
-    needsResubmit?: boolean;
     // spec here is for the owner team only; status.grants describe this generation.
     // contentHash is the whole generation's hash that team approval sends back (#3583).
     pending?: { generation: number; spec?: AgentProfileSpec; contentHash?: string; submittedBy?: Actor };
@@ -177,11 +176,11 @@ export function killSwitchList(data: unknown): List<KillSwitch> {
   return { items: d.items as KillSwitch[], ...(typeof next === "string" && { metadata: { continue: next } }) };
 }
 
-/** Which teams' jobs a fleet-runtime client may claim (fleet-control runtimebinding.go, #3603). phase: proposed, approved or revoked. */
+/** Which teams' jobs a fleet-runtime client may claim (fleet-control runtimebinding.go, #3603). Conditions Approved, Revoked and Ready. */
 export type RuntimeBinding = {
   metadata: { name: string; generation: number; creationTimestamp?: string };
   spec: { clientID: string; teams: string[] };
-  status: { phase: string; proposedBy: Actor; decidedBy?: Actor; decidedAt?: string };
+  status: { proposedBy: Actor; decidedBy?: Actor; decidedAt?: string; conditions?: Condition[] };
 };
 
 /** One Nais workload; the client id is fleet-control's lookup, only in status. */

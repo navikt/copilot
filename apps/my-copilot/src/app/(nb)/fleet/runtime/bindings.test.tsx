@@ -11,7 +11,10 @@ afterEach(cleanup);
 const proposed = (over: Partial<RuntimeBinding["metadata"]> = {}, self = false): RuntimeBinding => ({
   metadata: { name: "abc-1", generation: 4, creationTimestamp: "2026-12-07T10:00:00Z", ...over },
   spec: { clientID: "abc-1", teams: ["team-a"] },
-  status: { phase: "proposed", proposedBy: { kind: "User", team: "copilot", self } },
+  status: {
+    proposedBy: { kind: "User", team: "copilot", self },
+    conditions: [{ type: "Approved", status: "False", reason: "AwaitingApproval" }],
+  },
 });
 
 describe("runtime bindings", () => {
@@ -61,8 +64,22 @@ describe("runtime bindings", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("En annen må godkjenne.");
   });
 
+  it("shows no decision and no approve button for a binding without conditions", () => {
+    const legacy = {
+      ...proposed(),
+      status: { proposedBy: proposed().status.proposedBy, decidedBy: { kind: "User", team: "copilot" } },
+    };
+    render(<RuntimeBindings items={[legacy as RuntimeBinding]} me="B222222" />);
+    expect(screen.getByText("Ukjent status")).toBeInTheDocument();
+    expect(screen.queryByText(/Godkjent av|Tilgang fjernet av/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Godkjenn Runtime-tilgang" })).toBeNull();
+  });
+
   it("asks before revoking, and has no revoke for a revoked binding", () => {
-    const revoked = { ...proposed(), status: { ...proposed().status, phase: "revoked" } };
+    const revoked = {
+      ...proposed(),
+      status: { ...proposed().status, conditions: [{ type: "Revoked", status: "True", reason: "Revoked" }] },
+    };
     render(<RuntimeBindings items={[revoked]} me="B222222" />);
     expect(screen.queryByRole("button", { name: "Fjern tilgang…" })).toBeNull();
   });
