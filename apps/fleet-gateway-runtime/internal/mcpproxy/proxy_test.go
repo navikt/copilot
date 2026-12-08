@@ -511,7 +511,6 @@ func TestUpstreamErrorAbortsResponse(t *testing.T) {
 // for the first event.
 func TestSSEHeadersFlushedFirst(t *testing.T) {
 	release := make(chan struct{})
-	t.Cleanup(func() { close(release) })
 	r := newRig(t, func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(200)
@@ -521,6 +520,7 @@ func TestSSEHeadersFlushedFirst(t *testing.T) {
 		case <-req.Context().Done():
 		}
 	}, 0, 0)
+	t.Cleanup(func() { close(release) }) // registered after newRig, so it runs before the servers close
 	got := make(chan int, 1)
 	go func() {
 		req, _ := http.NewRequest(http.MethodGet, r.proxy.URL+"/mcp/team/srv", nil)
@@ -566,6 +566,11 @@ func TestSSEEventCap(t *testing.T) {
 	if err != nil || strings.Count(body, "data: ") != 10 {
 		t.Errorf("valid events: %d, err %v", strings.Count(body, "data: "), err)
 	}
+	// 40 one-character lines: 40 visible bytes, 120 with their CRLFs, over the cap of 100.
+	r = newRig(t, pieces(strings.Repeat("a\r\n", 40), "\r\n", "data: after\n\n"), 0, 0)
+	if body, err := readsToEnd(t, r.do(http.MethodGet, "/mcp/team/srv", jwt, nil, "")); err == nil || strings.Contains(body, "after") {
+		t.Errorf("event over the cap by its line endings passed: err %v", err)
+	}
 	big := "data: " + strings.Repeat("z", 150)
 	r = newRig(t, pieces(big[:60], big[60:120], big[120:], "\n\n", "data: after\n\n"), 0, 0)
 	if body, err := readsToEnd(t, r.do(http.MethodGet, "/mcp/team/srv", jwt, nil, "")); err == nil || strings.Contains(body, "after") {
@@ -591,8 +596,11 @@ func TestOverloadRefused(t *testing.T) {
 			}
 		}()
 	}
-	for r.gwHits.Load() < MaxInFlight {
-		time.Sleep(5 * time.Millisecond)
+	for wait := time.Now().Add(5 * time.Second); r.gwHits.Load() < MaxInFlight; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(wait) {
+			close(release)
+			t.Fatalf("only %d calls reached the gateway", r.gwHits.Load())
+		}
 	}
 	resp := r.do(http.MethodPost, "/mcp/team/srv", jwt, nil, "{}")
 	b, _ := io.ReadAll(resp.Body)
@@ -605,5 +613,71 @@ func TestOverloadRefused(t *testing.T) {
 	defer r.verbose.Unlock()
 	if !strings.Contains(r.log.String(), `"status":503`) {
 		t.Errorf("refusal not audited: %s", r.log.String())
+	}
+}
+
+// scriptedAuthz answers Revalidate after delay(), with err.
+type scriptedAuthz struct {
+	fakeAuthz
+	delay func() time.Duration
+}
+
+func (a *scriptedAuthz) Revalidate(ctx context.Context, _ vertexproxy.Grant) error {
+	select {
+	case <-time.After(a.delay()):
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// runWatch starts watch on a live lease with scaled timings and returns when ctx was cancelled (zero: not within d).
+func runWatch(t *testing.T, delay func() time.Duration, d time.Duration) (start time.Time, cancelled time.Duration) {
+	t.Helper()
+	fastRevalidate(t)
+	a := &scriptedAuthz{delay: delay}
+	gr, _ := a.Authorize(context.Background(), vertexproxy.Actor{}, "")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var streaming atomic.Bool
+	start = time.Now()
+	stop := watch(ctx, cancel, a, gr, start, nil, &streaming)
+	defer stop()
+	select {
+	case <-ctx.Done():
+		return start, time.Since(start)
+	case <-time.After(d):
+		return start, 0
+	}
+}
+
+// Guard: healthy revalidations answering in 35-40 ms (lookups every 50 ms) never cancel. A schedule that counts from the
+// previous answer, not from a fixed start, drifts past the 100 ms window and fails this.
+func TestWatchJitteredHealthyKeepsStream(t *testing.T) {
+	n := 0
+	_, c := runWatch(t, func() time.Duration { n++; return time.Duration(35+5*(n%2)) * time.Millisecond }, 1500*time.Millisecond)
+	if c != 0 {
+		t.Errorf("cancelled after %s", c)
+	}
+}
+
+// Guard: the freshness deadline is enforced on time. A lookup that never answers cancels at 100 ms (one
+// interval), within a tight bound; polling or a missing timer misses it.
+func TestWatchDeadlineTight(t *testing.T) {
+	_, c := runWatch(t, func() time.Duration { return time.Hour }, 2*time.Second)
+	if c < 95*time.Millisecond || c > 150*time.Millisecond {
+		t.Errorf("cancelled after %s, want about 100 ms", c)
+	}
+}
+
+// Guard: a success that arrives after the deadline cancels; it does not refresh a stale call.
+func TestWatchLateSuccessCancels(t *testing.T) {
+	_, c := runWatch(t, func() time.Duration { return 30 * time.Millisecond }, time.Second)
+	if c != 0 {
+		t.Fatalf("on-time answers cancelled after %s", c)
+	}
+	_, c = runWatch(t, func() time.Duration { return 70 * time.Millisecond }, time.Second)
+	if c == 0 || c > 150*time.Millisecond {
+		t.Errorf("late answer: cancelled after %s", c)
 	}
 }

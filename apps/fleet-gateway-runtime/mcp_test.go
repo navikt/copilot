@@ -101,9 +101,9 @@ func signActor(t *testing.T, f *fakeNais, aud string) string {
 // gets that token in Authorization and the actor JWT byte for byte.
 func TestMCPTokenTarget(t *testing.T) {
 	f := newFakeNais(t)
-	var gotAuth, gotActor string
+	got := make(chan http.Header, 1)
 	gw := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotAuth, gotActor = r.Header.Get("Authorization"), r.Header.Get("Fleet-Actor-Token")
+		got <- r.Header.Clone()
 		_, _ = io.WriteString(w, "{}")
 	}))
 	t.Cleanup(gw.Close)
@@ -126,7 +126,8 @@ func TestMCPTokenTarget(t *testing.T) {
 	if _, ok := f.targets.Load("api://dev-gcp.copilot.fleet-gateway/.default"); !ok {
 		t.Error("texas never asked for fleet-gateway's target")
 	}
-	if gotAuth != "Bearer "+m2mToken || gotActor != tok {
-		t.Errorf("gateway got Authorization %q, actor token equal: %v", gotAuth, gotActor == tok)
+	h2 := <-got
+	if a := h2.Get("Authorization"); a != "Bearer token-for-api://dev-gcp.copilot.fleet-gateway/.default" || h2.Get("Fleet-Actor-Token") != tok {
+		t.Errorf("gateway got Authorization %q, actor token equal: %v", a, h2.Get("Fleet-Actor-Token") == tok)
 	}
 }

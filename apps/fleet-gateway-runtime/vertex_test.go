@@ -135,7 +135,11 @@ func newFakeNais(t *testing.T) *fakeNais {
 			}
 			f.lastTarget.Store(in["target"])
 			f.targets.Store(in["target"], true)
-			_, _ = io.WriteString(w, `{"access_token":"`+m2mToken+`","expires_in":3600}`)
+			tok := m2mToken
+			if in["target"] != fleetControlAPI { // a distinct token per other target, so a mix-up shows
+				tok = "token-for-" + in["target"]
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"access_token": tok, "expires_in": 3600})
 		case "/internal/v1/runtime/leases":
 			f.lookups.Add(1)
 			f.lastLeaseBearer.Store(r.Header.Get("Authorization"))

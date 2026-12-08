@@ -65,7 +65,7 @@ func gatewayOrigin(s string) (string, error) {
 		(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
 		return "", errors.New("FLEET_GATEWAY_URL must be http://fleet-gateway or an https origin, with no path, query, fragment or userinfo")
 	}
-	return u.Scheme + "://" + u.Host, nil
+	return (&url.URL{Scheme: u.Scheme, Host: u.Host}).String(), nil
 }
 
 // NewClient is the proxy's own client: no overall timeout (streams), 10 s to the response headers, no proxy from the
@@ -161,8 +161,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	aborted := false
 	select {
 	case h.slots <- struct{}{}:
+		defer func() { <-h.slots }() // also on the abort panic below, which comes after the audit line
 		code, g, route, aborted = h.serve(w, r)
-		<-h.slots
 	default:
 		status(w, http.StatusServiceUnavailable, "ServiceUnavailable") // all slots taken, before any work
 		code = http.StatusServiceUnavailable
@@ -281,10 +281,6 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) (code int, g ver
 	ctx, cancel := context.WithTimeout(r.Context(), deadline.Sub(h.d.Now()))
 	defer cancel()
 	_ = rc.SetWriteDeadline(time.Now().Add(deadline.Sub(h.d.Now()) + time.Second))
-	var streaming atomic.Bool
-	stop := watch(ctx, cancel, h.d.Authz, g, rc, &streaming)
-	defer stop()
-
 	tok, err := h.d.Token(ctx)
 	if err != nil || tok == "" {
 		return fail(http.StatusServiceUnavailable, "ServiceUnavailable")
@@ -311,13 +307,18 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) (code int, g ver
 			out.Header[k] = append([]string(nil), v...)
 		}
 	}
-	// Recheck right before bytes leave: the lease may have ended while the token was fetched.
+	// Recheck right before bytes leave: the lease may have ended while the token was fetched. Its start time seeds
+	// the watcher's freshness: lock wait and lookup count against the first interval.
+	checked := time.Now()
 	if err := h.d.Authz.Revalidate(ctx, g); err != nil {
 		if errors.Is(err, vertexproxy.ErrNoAccess) {
 			return fail(http.StatusForbidden, "Forbidden")
 		}
 		return fail(http.StatusServiceUnavailable, "ServiceUnavailable")
 	}
+	var streaming atomic.Bool
+	stop := watch(ctx, cancel, h.d.Authz, g, checked, rc, &streaming)
+	defer stop()
 	if _, _, live := g.Lease.State(); !live || ctx.Err() != nil {
 		return fail(http.StatusForbidden, "Forbidden")
 	}
@@ -381,36 +382,48 @@ type eventLimit struct {
 func (e *eventLimit) fits(p []byte) bool {
 	for _, b := range p {
 		switch {
-		case b == '\n' && e.prevCR:
+		case b == '\n' && e.prevCR: // the LF of a CRLF; part of the event unless the CR ended it
+			if e.n > 0 {
+				e.n++
+			}
 		case b == '\n' || b == '\r':
 			if e.line == 0 {
-				e.n = 0
+				e.n = 0 // empty line: the event ended
+			} else {
+				e.n++
 			}
 			e.line = 0
 		default:
 			e.line++
-			if e.n++; e.n > maxEventBytes {
-				return false
-			}
+			e.n++
+		}
+		if e.n > maxEventBytes {
+			return false
 		}
 		e.prevCR = b == '\r'
 	}
 	return true
 }
 
-// watch cancels the call when the lease generation ends, changes to another, or a revalidation every 5 s does not
-// confirm it (R2'). Once the call's context ends while the response streams, it sets a past write deadline, so a
-// write blocked on a stalled client returns (R4'); before that, the handler still writes its own error status.
-// stop waits for it, so it never touches the writer after the handler returns.
-func watch(ctx context.Context, cancel context.CancelFunc, authz vertexproxy.Authz, g vertexproxy.Grant, rc *http.ResponseController, streaming *atomic.Bool) (stop func()) {
+// watch cancels the call when the lease generation ends, changes to another, or no revalidation has confirmed it
+// within one interval, 5 s (R2'). Freshness is an absolute deadline from when the last successful lookup started,
+// so lock wait counts; confirmed seeds it from the check right before dispatch. Lookups start every half interval on
+// a fixed schedule (confirmed + k half-intervals), so each has half an interval to answer, never skipped and independent of when this goroutine wakes; a success that
+// arrives after the deadline it should have met cancels instead. Once the call's context ends while the response
+// streams, it sets a past write deadline, so a write blocked on a stalled client returns (R4'). stop waits for it,
+// so it never touches the writer after the handler returns.
+func watch(ctx context.Context, cancel context.CancelFunc, authz vertexproxy.Authz, g vertexproxy.Grant, confirmed time.Time,
+	rc *http.ResponseController, streaming *atomic.Bool) (stop func()) {
 	quit, done := make(chan struct{}), make(chan struct{})
+	window, step := revalidateEvery, revalidateEvery/2
 	go func() {
 		defer close(done)
-		// Ticks five times per interval: a revalidation starts once per interval, and the stream ends once the last
-		// confirmed answer is older than one interval plus one tick. The age counts from when that Revalidate
-		// started, so time spent waiting for the job's lookup lock counts too.
-		t := time.NewTicker(revalidateEvery / 5)
-		defer t.Stop()
+		deadline := confirmed.Add(window)
+		fresh := time.NewTimer(time.Until(deadline))
+		defer fresh.Stop()
+		next := confirmed.Add(step)
+		launch := time.NewTimer(time.Until(next))
+		defer launch.Stop()
 		end := time.NewTimer(time.Hour)
 		defer end.Stop()
 		var changed <-chan struct{}
@@ -430,9 +443,7 @@ func watch(ctx context.Context, cancel context.CancelFunc, authz vertexproxy.Aut
 			err     error
 			started time.Time
 		}
-		res := make(chan result, 1)
-		busy := false
-		confirmed, launched := time.Now(), time.Now()
+		res := make(chan result)
 		for {
 			select {
 			case <-quit:
@@ -442,23 +453,31 @@ func watch(ctx context.Context, cancel context.CancelFunc, authz vertexproxy.Aut
 					_ = rc.SetWriteDeadline(time.Unix(1, 0))
 				}
 				return
-			case <-t.C:
-				if time.Since(confirmed) > revalidateEvery+revalidateEvery/5 {
-					cancel()
-					continue
-				}
-				if !busy && time.Since(launched) >= revalidateEvery {
-					busy, launched = true, time.Now()
-					go func(started time.Time) { res <- result{authz.Revalidate(ctx, g), started} }(launched)
-				}
+			case <-fresh.C:
+				cancel()
+				continue
+			case <-launch.C:
+				started := time.Now()
+				go func() {
+					r := result{authz.Revalidate(ctx, g), started}
+					select {
+					case res <- r:
+					case <-ctx.Done():
+					case <-quit:
+					}
+				}()
+				next = next.Add(step)
+				launch.Reset(time.Until(next))
 				continue
 			case r := <-res:
-				busy = false
-				if r.err != nil {
+				switch {
+				case r.err != nil || !time.Now().Before(deadline):
 					cancel()
 					continue
+				case r.started.After(confirmed):
+					confirmed, deadline = r.started, r.started.Add(window)
+					fresh.Reset(time.Until(deadline))
 				}
-				confirmed = r.started
 			case <-end.C:
 			case <-changed:
 			}
