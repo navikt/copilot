@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -173,13 +174,12 @@ func TestRealPostgresAgentJobOwnerPerPerson(t *testing.T) {
 	if j := decodeJob(t, e.want(201, "POST", base, person("A111111"), forged)); j.Status.CreatedBy != (Actor{Kind: "User", Name: "A111111", ClientID: adminID}) {
 		t.Fatalf("createdBy from the body: %+v", j.Status.CreatedBy)
 	}
-	var team, azp string
-	var hasOid bool
-	if err := e.db.pool.QueryRow(ctx, `SELECT team, COALESCE(created_by_client_id, ''), created_by_oid IS NOT NULL FROM runtime_jobs WHERE name = 'own'`).Scan(&team, &azp, &hasOid); err != nil {
+	var team, azp, oid string
+	if err := e.db.pool.QueryRow(ctx, `SELECT team, COALESCE(created_by_client_id, ''), COALESCE(created_by_oid::text, '') FROM runtime_jobs WHERE name = 'own'`).Scan(&team, &azp, &oid); err != nil {
 		t.Fatal(err)
 	}
-	if team != "team-a" || azp != adminID || !hasOid {
-		t.Fatalf("owner (team, azp, oid) = (%q, %q, oid %v)", team, azp, hasOid)
+	if team != "team-a" || azp != adminID || oid != testOid("A111111") {
+		t.Fatalf("owner (team, azp, oid) = (%q, %q, %q)", team, azp, oid)
 	}
 	// A colleague sees and stops it; the audit names the colleague.
 	if got := decodeJob(t, e.want(200, "GET", base+"/own", person("A222222"), "")); got.Status.CreatedBy.Name != "A111111" {
@@ -188,10 +188,10 @@ func TestRealPostgresAgentJobOwnerPerPerson(t *testing.T) {
 	e.want(200, "POST", base+"/own/termination", person("A222222"), `{"mode":"Cancel","reason":"gått hjem"}`)
 	var stopper string
 	var created int
-	if err := e.db.pool.QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE action = 'job_created' AND actor = 'A111111' AND actor_client_id = $1`, adminID).Scan(&created); err != nil || created != 1 {
+	if err := e.db.pool.QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE action = 'job_created' AND actor = 'A111111' AND actor_oid::text = $2 AND actor_client_id = $1`, adminID, testOid("A111111")).Scan(&created); err != nil || created != 1 {
 		t.Fatalf("create audit with azp: %d, %v", created, err)
 	}
-	if err := e.db.pool.QueryRow(ctx, `SELECT actor FROM audit_events WHERE action = 'job_cancel' AND actor_oid IS NOT NULL AND actor_client_id = $1`, adminID).Scan(&stopper); err != nil || stopper != "A222222" {
+	if err := e.db.pool.QueryRow(ctx, `SELECT actor FROM audit_events WHERE action = 'job_cancel' AND actor_oid::text = $2 AND actor_client_id = $1`, adminID, testOid("A222222")).Scan(&stopper); err != nil || stopper != "A222222" {
 		t.Fatalf("stopper audit: %q, %v", stopper, err)
 	}
 	// An old job with no recorded person shows as unknown and the team stops it.
@@ -202,6 +202,13 @@ func TestRealPostgresAgentJobOwnerPerPerson(t *testing.T) {
 		t.Fatalf("old job createdBy: %+v", got.Status.CreatedBy)
 	}
 	e.want(200, "POST", base+"/old/termination", person("A222222"), `{"mode":"Kill"}`)
+	// A row backfilled with an oid but no actor kind (009) is still unknown.
+	if _, err := e.db.pool.Exec(ctx, `INSERT INTO runtime_jobs (team, kind, params, created_by, created_by_oid, name) VALUES ('team-a', 'kodeprototype', '{}', 'A333333', $1::uuid, 'backfilled')`, testOid("A333333")); err != nil {
+		t.Fatal(err)
+	}
+	if got := decodeJob(t, e.want(200, "GET", base+"/backfilled", person("A222222"), "")); got.Status.CreatedBy != (Actor{Kind: "Unknown"}) {
+		t.Fatalf("backfilled job createdBy: %+v", got.Status.CreatedBy)
+	}
 	e.noOidLeak()
 }
 
@@ -330,6 +337,27 @@ func TestRealPostgresAgentJobClientMismatch(t *testing.T) {
 	var jobs, audits int
 	if err := e.db.pool.QueryRow(context.Background(), `SELECT (SELECT count(*) FROM runtime_jobs), (SELECT count(*) FROM audit_events WHERE action = 'job_created')`).Scan(&jobs, &audits); err != nil || jobs+audits != 0 {
 		t.Fatalf("mismatched client wrote %d jobs, %d audit rows: %v", jobs, audits, err)
+	}
+}
+
+// createJobV1 refuses a caller without oid or azp even if the auth layer let
+// one through: the person is never recorded half.
+func TestRealPostgresAgentJobRequiresOidAndAzp(t *testing.T) {
+	e := newApisEnv(t)
+	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
+	for _, c := range []caller{
+		{Ident: "A111111", Oid: testOid("A111111"), Teams: []string{"team-a"}},
+		{Ident: "A111111", Azp: adminID, Teams: []string{"team-a"}},
+	} {
+		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(jobJSON("team-a", "half", studioRef)))
+		r.SetPathValue("namespace", "team-a")
+		if err := e.srv.createJobV1(httptest.NewRecorder(), r, c, e.db); !hasReason(err, ReasonOrdererUnknown) {
+			t.Fatalf("caller %+v: %v", c, err)
+		}
+	}
+	var jobs int
+	if err := e.db.pool.QueryRow(context.Background(), `SELECT count(*) FROM runtime_jobs`).Scan(&jobs); err != nil || jobs != 0 {
+		t.Fatalf("%d jobs without a whole person: %v", jobs, err)
 	}
 }
 
