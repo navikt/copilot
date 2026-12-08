@@ -18,6 +18,10 @@ ALTER TABLE agent_profile_generations
     DROP COLUMN identity_issuer,
     DROP COLUMN identity_subject;
 
+-- A grant the MCP server's team gave while the profile named one app covered
+-- that app only. Every live grant is revoked; the server's team grants again.
+UPDATE agent_profile_grants SET revoked_at = now() WHERE revoked_at IS NULL;
+
 CREATE TABLE workload_binding_resources (
     namespace TEXT NOT NULL CHECK (namespace ~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'),
     name TEXT NOT NULL CHECK (name ~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'),

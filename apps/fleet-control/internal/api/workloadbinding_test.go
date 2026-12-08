@@ -462,3 +462,41 @@ func TestWB_ParallelOverlappingKeys_NoDeadlock(t *testing.T) {
 		e.exec(`UPDATE workload_binding_resources SET revoked = true; UPDATE workload_binding_workloads SET live = false`)
 	}
 }
+
+// A revocation is final for jobs ordered under it, even when the binding is
+// later published again with the same workload and client id.
+func TestLease_RevokedThenRepublished_404(t *testing.T) {
+	// Generation 1 revoked, then generation 2 with the same workload published (trigger off: approvals are not the point).
+	sql := `SET session_replication_role = replica;
+		UPDATE workload_binding_generations SET revoked_at = now();
+		INSERT INTO workload_binding_generations (namespace, name, generation, spec, spec_hash, widening, submitted_by, submitted_by_kind)
+			SELECT namespace, name, generation + 1, spec, spec_hash, true, submitted_by, submitted_by_kind FROM workload_binding_generations;
+		UPDATE workload_binding_workloads SET live = false;
+		INSERT INTO workload_binding_workloads (namespace, name, generation, cluster, workload_namespace, app, client_id, verified_at, live)
+			SELECT namespace, name, generation + 1, cluster, workload_namespace, app, client_id, verified_at, true FROM workload_binding_workloads;
+		UPDATE workload_binding_resources SET published_generation = published_generation + 1, revoked = false;
+		SET session_replication_role = DEFAULT`
+	if _, code := appLease(t, sql); code != http.StatusNotFound {
+		t.Fatalf("lease of a job ordered under a revoked generation: %d", code)
+	}
+}
+
+func TestWB_OperatorGetOnlyWhileAwaiting(t *testing.T) {
+	e := newWBEnv(t)
+	e.publishBinding("a", studioWL)
+	e.want(404, "GET", wbBase+"/a/operatorapproval", appOpTok, "")
+	e.want(200, "GET", wbBase+"/a/history", person("A555555"), "")
+}
+
+func TestWB_ReapplyPublishedWithdrawsPending(t *testing.T) {
+	e := newWBEnv(t)
+	a := e.publishBinding("a", studioWL)
+	a = e.submitBinding(200, "a", a.Metadata.ResourceVersion, true, studioWL)
+	if a.Status.Pending == nil {
+		t.Fatal("tokens on did not pend")
+	}
+	a = e.submitBinding(200, "a", a.Metadata.ResourceVersion, false, studioWL)
+	if a.Status.Pending != nil {
+		t.Fatalf("re-applying the published spec left the widening pending: %+v", a.Status.Pending)
+	}
+}

@@ -508,7 +508,7 @@ func (s *server) createJobV1(w http.ResponseWriter, r *http.Request, c caller, d
 				return lockErr
 			}
 			var bound bool
-			if liveErr := tx.QueryRow(ctx, `SELECT EXISTS (`+liveBindingSQL+` AND r.uid = $2::uuid AND g.spec->'profileRef'->>'name' = $3)`, b.ClientID, b.UID, b.Profile).Scan(&bound); liveErr != nil {
+			if liveErr := tx.QueryRow(ctx, `SELECT EXISTS (`+liveBindingSQL+` AND r.uid = $2::uuid AND g.spec->'profileRef'->>'name' = $3 AND r.published_generation = $4)`, b.ClientID, b.UID, b.Profile, b.Gen).Scan(&bound); liveErr != nil {
 				return liveErr
 			}
 			if !bound {

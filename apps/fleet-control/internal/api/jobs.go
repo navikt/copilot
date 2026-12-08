@@ -427,13 +427,16 @@ const jobProfileLive = orderableProfileSQL + `r.namespace = j.submitted_spec->'a
 // jobBindingLive: a person's job from my-copilot has no binding. An app's
 // job needs its binding unrevoked, still naming the job's profile, and the
 // job's client id still a live workload in it. An app's job without a
-// binding (ordered before #3756) is never live.
+// binding (ordered before #3756) is never live, and neither is a job ordered
+// under a generation that was revoked later: a revocation is final for it.
 const jobBindingLive = `(CASE WHEN j.workload_binding_uid IS NULL THEN j.orderer_client_id = '' AND j.workload_client_id IS NULL
 	ELSE EXISTS (SELECT 1 FROM workload_binding_resources br
 		JOIN workload_binding_generations bg ON bg.namespace = br.namespace AND bg.name = br.name AND bg.generation = br.published_generation
 		JOIN workload_binding_workloads bw ON bw.namespace = br.namespace AND bw.name = br.name AND bw.generation = br.published_generation
 		WHERE br.uid = j.workload_binding_uid AND NOT br.revoked AND bg.revoked_at IS NULL AND bw.live AND bw.client_id = j.workload_client_id
-		  AND br.namespace = j.submitted_spec->'agentProfile'->>'namespace' AND bg.spec->'profileRef'->>'name' = j.submitted_spec->'agentProfile'->>'name') END)`
+		  AND br.namespace = j.submitted_spec->'agentProfile'->>'namespace' AND bg.spec->'profileRef'->>'name' = j.submitted_spec->'agentProfile'->>'name'
+		  AND NOT EXISTS (SELECT 1 FROM workload_binding_generations rg WHERE rg.namespace = br.namespace AND rg.name = br.name
+		    AND rg.revoked_at IS NOT NULL AND rg.generation >= j.workload_binding_generation)) END)`
 
 // jobLive reports whether job id's profile is live (jobProfileLive).
 func jobLive(ctx context.Context, tx pgx.Tx, id int64) (bool, error) {

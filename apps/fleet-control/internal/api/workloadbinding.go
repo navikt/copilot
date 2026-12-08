@@ -320,6 +320,12 @@ func (d *DB) submitBinding(ctx context.Context, c caller, m ObjectMeta, spec Wor
 				return err
 			}
 			if same && !row.Revoked {
+				// Re-applying the published spec withdraws a different pending generation.
+				if _, err := tx.Exec(ctx, `UPDATE workload_binding_resources r SET pending_generation = NULL WHERE namespace = $1 AND name = $2
+					AND pending_generation IS NOT NULL AND NOT EXISTS (SELECT 1 FROM workload_binding_generations g
+					WHERE g.namespace = r.namespace AND g.name = r.name AND g.generation = r.pending_generation AND g.spec_hash = $3)`, ns, name, hash); err != nil {
+					return err
+				}
 				return auditV1(ctx, tx, c, "metadata_updated", "WorkloadBinding", ns, name, nil, map[string]any{"labels": m.Labels, "annotations": m.Annotations})
 			}
 		}
@@ -386,11 +392,18 @@ func publishBinding(ctx context.Context, tx pgx.Tx, c caller, ns, name string, g
 		}
 		return err
 	}
+	if err := lockLiveWorkloads(ctx, tx, ns, name); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `UPDATE workload_binding_resources SET published_generation = $3, pending_generation = NULL, revoked = false
 		WHERE namespace = $1 AND name = $2`, ns, name, gen); err != nil {
 		return mapErr(err)
 	}
-	if _, err := tx.Exec(ctx, `UPDATE workload_binding_workloads SET live = (generation = $3) WHERE namespace = $1 AND name = $2 AND (live OR generation = $3)`, ns, name, gen); err != nil {
+	// Two statements: the old rows free their index entries before the new rows claim them.
+	if _, err := tx.Exec(ctx, `UPDATE workload_binding_workloads SET live = false WHERE namespace = $1 AND name = $2 AND live`, ns, name); err != nil {
+		return mapErr(err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE workload_binding_workloads SET live = true WHERE namespace = $1 AND name = $2 AND generation = $3`, ns, name, gen); err != nil {
 		return mapErr(err)
 	}
 	if _, err := tx.Exec(ctx, `UPDATE workload_binding_generations SET approved_at = clock_timestamp() WHERE namespace = $1 AND name = $2 AND generation = $3`, ns, name, gen); err != nil {
@@ -482,6 +495,16 @@ func (d *DB) approveBinding(ctx context.Context, c caller, role, ns, name string
 	return err
 }
 
+// lockLiveWorkloads takes the workload locks of the binding's live rows, in
+// the order workload_binding_known uses, before they stop being live: a
+// publish elsewhere that counts one of them as known waits for the change.
+func lockLiveWorkloads(ctx context.Context, tx pgx.Tx, ns, name string) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('fleet-workload:' || cluster || ':' || workload_namespace || ':' || app, 0))
+		FROM (SELECT cluster, workload_namespace, app FROM workload_binding_workloads WHERE namespace = $1 AND name = $2 AND live
+		ORDER BY cluster, workload_namespace, app) w`, ns, name)
+	return err
+}
+
 // revokeBinding stops the binding at once: its workloads are no longer live,
 // and binding the same workload again needs the operator group.
 func (d *DB) revokeBinding(ctx context.Context, c caller, by, ns, name, reason string) error {
@@ -492,6 +515,9 @@ func (d *DB) revokeBinding(ctx context.Context, c caller, by, ns, name, reason s
 		}
 		if row.Published == nil || row.Revoked {
 			return conflict("", ReasonNotPublished, "workload binding is not published")
+		}
+		if err := lockLiveWorkloads(ctx, tx, ns, name); err != nil {
+			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE workload_binding_resources SET revoked = true, pending_generation = NULL WHERE namespace = $1 AND name = $2`, ns, name); err != nil {
 			return err
@@ -792,8 +818,18 @@ func listAwaitingOperator(w http.ResponseWriter, r *http.Request, _ caller, db *
 }
 
 // getBindingForOperator shows the operator group the whole binding; it is in no team.
+// Only while it waits for the operator group: otherwise 404, as for a binding that does not exist.
 func getBindingForOperator(w http.ResponseWriter, r *http.Request, _ caller, db *DB) error {
-	return writeBinding(r.Context(), w, db, r.PathValue("namespace"), r.PathValue("name"), http.StatusOK)
+	obj, err := db.bindingObject(r.Context(), r.PathValue("namespace"), r.PathValue("name"))
+	if err != nil {
+		return err
+	}
+	if condOf(obj.Status.Conditions, "PendingApproval").Reason != "AwaitingOperatorApproval" {
+		return stErr(http.StatusNotFound, ReasonNotFound, "workload binding %s is not waiting for the operator group", obj.Metadata.Name)
+	}
+	w.Header().Set("ETag", `"`+obj.Metadata.ResourceVersion+`"`)
+	writeObject(w, http.StatusOK, obj)
+	return nil
 }
 
 // bindingOperatorRoutes mounts the operator group's routes for new workloads.
@@ -802,4 +838,14 @@ func (s *server) bindingOperatorRoutes(g gate) {
 	base := apisPrefix + "/namespaces/{namespace}/workloadbindings/{name}/operatorapproval"
 	g.handle("GET "+base, s.operatorKind("workloadbindings", getBindingForOperator))
 	g.handle("POST "+base, s.operatorKind("workloadbindings", s.approveBindingAs(roleOperator)))
+}
+
+// condOf returns the condition of type typ, or a zero one.
+func condOf(conds []Condition, typ string) Condition {
+	for _, c := range conds {
+		if c.Type == typ {
+			return c
+		}
+	}
+	return Condition{}
 }

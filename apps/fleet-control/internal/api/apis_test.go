@@ -142,15 +142,6 @@ func decodeServer(t *testing.T, body string) MCPServer {
 	return m
 }
 
-func condOf(conds []Condition, typ string) Condition {
-	for _, c := range conds {
-		if c.Type == typ {
-			return c
-		}
-	}
-	return Condition{}
-}
-
 func approval(gen int, hash string) string {
 	return fmt.Sprintf(`{"generation":%d,"contentHash":%q}`, gen, hash)
 }
