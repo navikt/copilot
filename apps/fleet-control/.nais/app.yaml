@@ -122,6 +122,10 @@ spec:
         - host: console.nav.cloud.nais.io
         # Slack webhook for notices (slack-webhook secret, ROS FG-14).
         - host: hooks.slack.com
+{{#if fleet_ci_workflow_ref}}
+        # GitHub's OIDC signing keys: fleet-control verifies the token itself (#3600).
+        - host: token.actions.githubusercontent.com
+{{/if}}
     inbound:
       rules:
         - application: fleet-gateway
