@@ -211,7 +211,8 @@ export const REASONS = {
   },
   RosRequired: { v1: [422, "invalid_spec", "spec.rosRef"] },
   HarnessNotSupported: {
-    text: () => "Fleet støtter foreløpig bare harnessene opencode og openai-agents. Fjern spec.harness eller bruk preset: opencode eller openai-agents.",
+    text: () =>
+      "Fleet støtter foreløpig bare harnessene opencode og openai-agents. Fjern spec.harness eller bruk preset: opencode eller openai-agents.",
     v1: [400, "invalid_request"],
   },
   SandboxNotSupported: {
