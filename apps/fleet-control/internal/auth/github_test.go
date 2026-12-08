@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"maps"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -155,14 +156,14 @@ func TestGitHubVerifyRefuses(t *testing.T) {
 		mut  func(map[string]any)
 		want error
 	}{
-		"alg none":        {map[string]any{"alg": "none", "kid": "k1"}, nil, ErrUnauthorized},
-		"alg HS256":       {map[string]any{"alg": "HS256", "kid": "k1"}, nil, ErrUnauthorized},
-		"alg RS512 label": {map[string]any{"alg": "RS512", "kid": "k1"}, nil, ErrUnauthorized},
-		"crit":            {map[string]any{"alg": "RS256", "kid": "k1", "crit": []string{"x"}}, nil, ErrUnauthorized},
-		"iss":             {rs, func(c map[string]any) { c["iss"] = GitHubIssuer + "/" }, ErrUnauthorized},
+		"alg none":           {map[string]any{"alg": "none", "kid": "k1"}, nil, ErrUnauthorized},
+		"alg HS256":          {map[string]any{"alg": "HS256", "kid": "k1"}, nil, ErrUnauthorized},
+		"alg RS512 label":    {map[string]any{"alg": "RS512", "kid": "k1"}, nil, ErrUnauthorized},
+		"crit":               {map[string]any{"alg": "RS256", "kid": "k1", "crit": []string{"x"}}, nil, ErrUnauthorized},
+		"iss":                {rs, func(c map[string]any) { c["iss"] = GitHubIssuer + "/" }, ErrUnauthorized},
 		"aud array":          {rs, func(c map[string]any) { c["aud"] = []string{testGHAud, "https://fleet-deploy.nav.no"} }, ErrUnauthorized},
 		"workflow other sha": {rs, func(c map[string]any) { c["job_workflow_sha"] = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }, ErrGitHubForbidden},
-		"aud other env":   {rs, func(c map[string]any) { c["aud"] = "https://fleet-deploy.nav.no" }, ErrUnauthorized},
+		"aud other env":      {rs, func(c map[string]any) { c["aud"] = "https://fleet-deploy.nav.no" }, ErrUnauthorized},
 		"expired past skew": {rs, func(c map[string]any) {
 			c["exp"] = now.Add(-61 * time.Second).Unix()
 			c["iat"] = now.Add(-5 * time.Minute).Unix()
@@ -310,18 +311,13 @@ func TestGitHubJWKSRefreshSurvivesCancel(t *testing.T) {
 
 // Weak, duplicate or non-signing keys are never used: with nothing else, the JWKS is unavailable.
 func TestGitHubJWKSParserHardening(t *testing.T) {
-	small, err := rsa.GenerateKey(rand.Reader, 1024)
+	small, err := rsa.GenerateKey(rand.Reader, 1024) //nolint:gosec // the weak key the parser must refuse
 	if err != nil {
 		t.Fatal(err)
 	}
-	with := func(k map[string]string, kv ...string) map[string]string {
-		m := map[string]string{}
-		for a, b := range k {
-			m[a] = b
-		}
-		for i := 0; i < len(kv); i += 2 {
-			m[kv[i]] = kv[i+1]
-		}
+	with := func(k map[string]string, key, val string) map[string]string {
+		m := maps.Clone(k)
+		m[key] = val
 		return m
 	}
 	good := ghJWK("k1", &testGHKey.PublicKey)
