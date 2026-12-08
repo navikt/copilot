@@ -39,6 +39,7 @@ func (s *server) routes(a *auth.Authz, adminClientID string, teams auth.TeamDire
 	g.handle("GET /internal/v1/snapshots/registry", s.snapshotOf("registry"))
 	if s.leaseLookup {
 		g.handle("GET /internal/v1/runtime/leases", s.activeLease)
+		g.handle("POST /internal/v1/runtime/leases/{jobId}/budget", s.budget)
 	}
 	s.apisRoutes(mux, a, adminClientID, teams)
 	if adminClientID != "" && s.operatorGroup != "" {

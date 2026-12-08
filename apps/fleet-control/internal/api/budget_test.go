@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"sync"
 	"testing"
 )
@@ -38,14 +39,32 @@ func (e *jobEnv) used(job int64) int64 {
 	return u
 }
 
+func (e *jobEnv) reserve(job int64, lease string, amount int64) string {
+	e.t.Helper()
+	id := resID()
+	if _, err := e.db.Reserve(context.Background(), job, lease, id, amount); err != nil {
+		e.t.Fatal(err)
+	}
+	return id
+}
+
+func (e *jobEnv) jobCommand(job int64) string {
+	e.t.Helper()
+	var cmd string
+	if err := e.db.pool.QueryRow(context.Background(), `SELECT command FROM runtime_jobs WHERE id = $1`, job).Scan(&cmd); err != nil {
+		e.t.Fatal(err)
+	}
+	return cmd
+}
+
+func isNotFound(err error) bool { return errors.Is(err, errV1NotFound) }
+
 func TestRealPostgresBudgetCapKillsJob(t *testing.T) {
 	e := newJobEnv(t)
 	ctx := context.Background()
 	job, lease := e.leased()
 	for range 5 {
-		if _, err := e.db.Reserve(ctx, job, lease, resID(), usd); err != nil {
-			t.Fatal(err)
-		}
+		e.reserve(job, lease, usd)
 	}
 	if _, err := e.db.Reserve(ctx, job, lease, resID(), 1); !errors.Is(err, ErrJobBudgetExceeded) {
 		t.Fatalf("over the cap: %v", err)
@@ -53,38 +72,30 @@ func TestRealPostgresBudgetCapKillsJob(t *testing.T) {
 	if got := e.used(job); got != 5*usd {
 		t.Errorf("used %d", got)
 	}
-	var cmd string
-	if err := e.db.pool.QueryRow(ctx, `SELECT command FROM runtime_jobs WHERE id = $1`, job).Scan(&cmd); err != nil || cmd != cmdKill {
-		t.Errorf("job not killed over the cap: %q %v", cmd, err)
-	}
-	// Killed: no further reservation, even a small one after a release.
-	if _, err := e.db.Reserve(ctx, job, lease, resID(), 1); err == nil {
-		t.Error("reservation on a killed job")
+	if e.jobCommand(job) != cmdKill || !slices.Contains(e.audit(job), "job_kill") {
+		t.Errorf("job not killed over the cap: %q %v", e.jobCommand(job), e.audit(job))
 	}
 }
 
-// Ten callers race for a 5 USD cap with 1 USD each: the job row lock lets exactly five through.
+// Two reserves at once that each fit alone but not together: the job row lock lets one through. Repeated
+// over 20 jobs, since an unlocked race does not show on every run.
 func TestRealPostgresBudgetConcurrentReservesHoldCap(t *testing.T) {
 	e := newJobEnv(t)
-	job, lease := e.leased()
-	var wg sync.WaitGroup
-	var mu sync.Mutex
-	ok := 0
-	start := make(chan struct{})
-	for range 10 {
-		wg.Go(func() {
-			<-start
-			if _, err := e.db.Reserve(context.Background(), job, lease, resID(), usd); err == nil {
-				mu.Lock()
-				ok++
-				mu.Unlock()
-			}
-		})
-	}
-	close(start)
-	wg.Wait()
-	if ok != 5 || e.used(job) != 5*usd {
-		t.Fatalf("admitted %d, used %d", ok, e.used(job))
+	for range 20 {
+		job, lease := e.leased()
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		for range 2 {
+			wg.Go(func() {
+				<-start
+				_, _ = e.db.Reserve(context.Background(), job, lease, resID(), 3*usd)
+			})
+		}
+		close(start)
+		wg.Wait()
+		if got := e.used(job); got != 3*usd {
+			t.Fatalf("job %d: two concurrent reserves passed the cap, used %d", job, got)
+		}
 	}
 }
 
@@ -110,38 +121,62 @@ func TestRealPostgresBudgetCloseOnce(t *testing.T) {
 	e := newJobEnv(t)
 	ctx := context.Background()
 	job, lease := e.leased()
-	a, b, c := resID(), resID(), resID()
-	for _, id := range []string{a, b, c} {
-		if _, err := e.db.Reserve(ctx, job, lease, id, usd); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// Overrun counts in full; a repeated settle does not count twice.
+	a, b := e.reserve(job, lease, usd), e.reserve(job, lease, usd)
 	for range 2 {
-		if err := e.db.CloseReservation(ctx, a, BudgetSettled, 2*usd); err != nil {
+		if _, err := e.db.CloseReservation(ctx, job, a, BudgetSettle, usd/2); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := e.db.CloseReservation(ctx, a, BudgetSettled, 1); !errors.Is(err, ErrReservationConflict) {
+	if _, err := e.db.CloseReservation(ctx, job, a, BudgetSettle, 1); !errors.Is(err, ErrReservationConflict) {
 		t.Errorf("second settle with another cost: %v", err)
 	}
-	if err := e.db.CloseReservation(ctx, a, BudgetReleased, 0); !errors.Is(err, ErrReservationConflict) {
+	if _, err := e.db.CloseReservation(ctx, job, a, BudgetRelease, 0); !errors.Is(err, ErrReservationConflict) {
 		t.Errorf("release after settle: %v", err)
 	}
-	if err := e.db.CloseReservation(ctx, b, BudgetReleased, 0); err != nil {
+	if _, err := e.db.CloseReservation(ctx, job, b, BudgetRelease, 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.db.CloseReservation(ctx, c, BudgetKept, 0); err != nil {
-		t.Fatal(err)
+	if got := e.used(job); got != usd/2 {
+		t.Errorf("used %d, want settled 0.5 + released 0 USD", got)
 	}
-	if err := e.db.CloseReservation(ctx, c, BudgetReleased, 0); !errors.Is(err, ErrReservationConflict) {
-		t.Errorf("release after keep refunded a kept hold: %v", err)
-	}
-	if got := e.used(job); got != 3*usd {
-		t.Errorf("used %d, want settled 2 + released 0 + kept 1 USD", got)
-	}
-	if err := e.db.CloseReservation(ctx, resID(), BudgetKept, 0); !errors.Is(err, ErrUnknownReservation) {
+	if _, err := e.db.CloseReservation(ctx, job, resID(), BudgetSettle, 0); !isNotFound(err) {
 		t.Errorf("unknown reservation: %v", err)
+	}
+	other, _ := e.leased()
+	if _, err := e.db.CloseReservation(ctx, other, b, BudgetRelease, 0); !isNotFound(err) {
+		t.Errorf("reservation closed through another job: %v", err)
+	}
+}
+
+// The spend has happened, so settle and release work after the lease ends; reserve does not.
+func TestRealPostgresBudgetCloseAfterLeaseEnd(t *testing.T) {
+	e := newJobEnv(t)
+	ctx := context.Background()
+	job, lease := e.leased()
+	a, b := e.reserve(job, lease, usd), e.reserve(job, lease, usd)
+	e.exec(`UPDATE runtime_leases SET ended_at = now() WHERE job_id = $1`, job)
+	if _, err := e.db.CloseReservation(ctx, job, a, BudgetSettle, usd/4); err != nil {
+		t.Errorf("settle after lease end: %v", err)
+	}
+	if _, err := e.db.CloseReservation(ctx, job, b, BudgetRelease, 0); err != nil {
+		t.Errorf("release after lease end: %v", err)
+	}
+	if _, err := e.db.Reserve(ctx, job, lease, resID(), 1); !isNotFound(err) {
+		t.Errorf("reserve on an ended lease: %v", err)
+	}
+}
+
+// An overrun is recorded in full; past the cap it kills the job, and the settle still succeeds.
+func TestRealPostgresBudgetOverrunPastCapKills(t *testing.T) {
+	e := newJobEnv(t)
+	job, lease := e.leased()
+	a := e.reserve(job, lease, usd)
+	used, err := e.db.CloseReservation(context.Background(), job, a, BudgetSettle, 6*usd)
+	if err != nil || used != 6*usd || e.used(job) != 6*usd {
+		t.Fatalf("overrun settle: used %d, %v", used, err)
+	}
+	if e.jobCommand(job) != cmdKill {
+		t.Error("overrun past the cap did not kill the job")
 	}
 }
 
@@ -150,12 +185,10 @@ func TestRealPostgresBudgetSharedAcrossAttemptsAndRestart(t *testing.T) {
 	e := newJobEnv(t)
 	ctx := context.Background()
 	job, lease := e.leased()
-	if _, err := e.db.Reserve(ctx, job, lease, resID(), 4*usd); err != nil {
-		t.Fatal(err)
-	}
+	e.reserve(job, lease, 4*usd)
 	e.exec(`UPDATE runtime_leases SET expires_at = now() - interval '1 second' WHERE job_id = $1`, job)
-	if _, err := e.db.Reserve(ctx, job, lease, resID(), usd); err == nil {
-		t.Fatal("reservation on an expired lease")
+	if _, err := e.db.Reserve(ctx, job, lease, resID(), usd); !isNotFound(err) {
+		t.Fatalf("reservation on an expired lease: %v", err)
 	}
 	c, l2 := e.claim(tok(1000 + int(job)))
 	if c != http.StatusOK || l2.JobID != job {
@@ -171,11 +204,93 @@ func TestRealPostgresBudgetSharedAcrossAttemptsAndRestart(t *testing.T) {
 	}
 }
 
-func TestRealPostgresBudgetForeignLeaseRefused(t *testing.T) {
+func TestRealPostgresBudgetForeignLeaseAndUnknownJobSameAnswer(t *testing.T) {
 	e := newJobEnv(t)
+	ctx := context.Background()
 	job, _ := e.leased()
 	_, other := e.leased()
-	if _, err := e.db.Reserve(context.Background(), job, other, resID(), 1); err == nil {
-		t.Error("reservation with another job's lease")
+	if _, err := e.db.Reserve(ctx, job, other, resID(), 1); !isNotFound(err) {
+		t.Errorf("another job's lease: %v", err)
+	}
+	if _, err := e.db.Reserve(ctx, 999999, other, resID(), 1); !isNotFound(err) {
+		t.Errorf("unknown job: %v", err)
+	}
+}
+
+// The sweeper settles reservations left open past the grace at the full hold, with an audit row, and
+// leaves those inside the grace to the proxy.
+func TestRealPostgresBudgetSweepSettlesAbandoned(t *testing.T) {
+	e := newJobEnv(t)
+	ctx := context.Background()
+	job, lease := e.leased()
+	a := e.reserve(job, lease, usd)
+	e.exec(`UPDATE runtime_leases SET ended_at = now() - interval '1 minute' WHERE job_id = $1`, job)
+	if _, err := e.db.SweepLeases(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.CloseReservation(ctx, job, a, BudgetRelease, 0); err != nil {
+		t.Fatalf("swept inside the grace: %v", err)
+	}
+	b := resID()
+	e.exec(`UPDATE runtime_leases SET ended_at = NULL WHERE job_id = $1`, job)
+	if _, err := e.db.Reserve(ctx, job, lease, b, 2*usd); err != nil {
+		t.Fatal(err)
+	}
+	e.exec(`UPDATE runtime_leases SET ended_at = now() - interval '6 minutes' WHERE job_id = $1`, job)
+	if _, err := e.db.SweepLeases(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.CloseReservation(ctx, job, b, BudgetRelease, 0); !errors.Is(err, ErrReservationConflict) {
+		t.Errorf("abandoned reservation still open: %v", err)
+	}
+	if e.used(job) != 2*usd || !slices.Contains(e.audit(job), "budget_settled_at_lease_end") {
+		t.Errorf("used %d, audit %v", e.used(job), e.audit(job))
+	}
+}
+
+func budgetHandler(t *testing.T, e *jobEnv) http.Handler {
+	t.Helper()
+	a := testAuthz(t)
+	if err := a.WithRuntimeGateway(runtimeGatewayID, "dev-gcp"); err != nil {
+		t.Fatal(err)
+	}
+	s := newServer()
+	s.leaseLookup = true
+	s.store.Store(&storeBox{e.db})
+	return s.routes(a, "", nil, nil)
+}
+
+func TestRealPostgresBudgetHTTP(t *testing.T) {
+	e := newJobEnv(t)
+	h := budgetHandler(t, e)
+	job, lease := e.leased()
+	path := fmt.Sprintf("/internal/v1/runtime/leases/%d/budget", job)
+	body := func(op, lease, id string, amount int64) string {
+		return fmt.Sprintf(`{"op":%q,"lease_id":%q,"reservation_id":%q,"amount_micro_usd":%d}`, op, lease, id, amount)
+	}
+	id := resID()
+	if w := do(t, h, http.MethodPost, path, gatewayID, body("reserve", lease, id, usd)); w.Code != http.StatusForbidden {
+		t.Errorf("gateway on the budget route: %d, want 403", w.Code)
+	}
+	if w := do(t, h, http.MethodPost, path, runtimeGatewayID, body("reserve", lease, id, usd)); w.Code != 200 || w.Body.String() != "{\"used_micro_usd\":1000000,\"cap_micro_usd\":5000000}\n" {
+		t.Fatalf("reserve: %d %s", w.Code, w.Body)
+	}
+	if w := do(t, h, http.MethodPost, path, runtimeGatewayID, body("settle", "", id, usd/2)); w.Code != 200 {
+		t.Fatalf("settle: %d %s", w.Code, w.Body)
+	}
+	if w := do(t, h, http.MethodPost, path, runtimeGatewayID, body("settle", "", id, usd)); w.Code != http.StatusConflict {
+		t.Errorf("settle again with another cost: %d", w.Code)
+	}
+	if w := do(t, h, http.MethodPost, path, runtimeGatewayID, body("keep", "", id, 0)); w.Code != http.StatusBadRequest {
+		t.Errorf("keep is not an operation: %d", w.Code)
+	}
+	_, other := e.leased()
+	foreign := do(t, h, http.MethodPost, path, runtimeGatewayID, body("reserve", other, resID(), 1))
+	unknown := do(t, h, http.MethodPost, "/internal/v1/runtime/leases/999999/budget", runtimeGatewayID, body("reserve", lease, resID(), 1))
+	if foreign.Code != 404 || unknown.Code != 404 || foreign.Body.String() != unknown.Body.String() {
+		t.Errorf("foreign lease %d %q, unknown job %d %q: want the same 404", foreign.Code, foreign.Body, unknown.Code, unknown.Body)
+	}
+	if w := do(t, h, http.MethodPost, path, runtimeGatewayID, body("reserve", lease, resID(), 5*usd)); w.Code != http.StatusForbidden || w.Body.String() != `{"code":"budget_exceeded"}` {
+		t.Errorf("over the cap: %d %s", w.Code, w.Body)
 	}
 }

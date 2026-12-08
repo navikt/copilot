@@ -359,6 +359,9 @@ func (d *DB) SweepLeases(ctx context.Context) (int, error) {
 		if n, err = d.expireLeases(ctx, tx); err != nil {
 			return err
 		}
+		if err = d.settleAbandoned(ctx, tx); err != nil {
+			return err
+		}
 		return d.failOverdueQueued(ctx, tx)
 	})
 	return n, err

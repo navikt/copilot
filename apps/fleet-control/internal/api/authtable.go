@@ -30,13 +30,14 @@ const (
 // routeTable is the core's one table of who may call the snapshot, lease, runtime and kill switch
 // routes (#3602). A route missing here cannot be mounted, and a caller missing from its row is refused.
 var routeTable = map[string][]callerType{
-	"GET /internal/v1/snapshots/routes":   {callerGateway},
-	"GET /internal/v1/snapshots/registry": {callerRegistry},
-	"GET /internal/v1/runtime/leases":     {callerGateway, callerRuntimeGateway},
-	"POST /runtime/v1/claim":              {callerRuntimeWorker},
-	"POST /runtime/v1/heartbeat":          {callerRuntimeWorker},
-	"POST /runtime/v1/complete":           {callerRuntimeWorker},
-	"POST /runtime/v1/fail":               {callerRuntimeWorker},
+	"GET /internal/v1/snapshots/routes":               {callerGateway},
+	"GET /internal/v1/snapshots/registry":             {callerRegistry},
+	"GET /internal/v1/runtime/leases":                 {callerGateway, callerRuntimeGateway},
+	"POST /internal/v1/runtime/leases/{jobId}/budget": {callerRuntimeGateway},
+	"POST /runtime/v1/claim":                          {callerRuntimeWorker},
+	"POST /runtime/v1/heartbeat":                      {callerRuntimeWorker},
+	"POST /runtime/v1/complete":                       {callerRuntimeWorker},
+	"POST /runtime/v1/fail":                           {callerRuntimeWorker},
 	// Mounted only when the operator group is configured.
 	"GET " + apisPrefix + "/killswitches":                                             {callerOperatorGroup},
 	"POST " + apisPrefix + "/killswitches/global/engage":                              {callerOperatorGroup},

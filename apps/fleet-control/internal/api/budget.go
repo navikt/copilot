@@ -3,31 +3,55 @@ package api
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
+	"strconv"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
 
 // JobBudgetCapMicroUSD is the spend cap per job across all attempts: a tenth of the default team cap of
 // 50 USD per month in vertexproxy, so one job cannot spend a team's month (night review B1, S2).
+// shortcut: same cap for every job, make it a profile field when a team needs a different cap
 const JobBudgetCapMicroUSD int64 = 5_000_000
+
+// budgetSweepGrace leaves the proxy time to settle a call itself after its lease ends: it cuts open calls at
+// the lease end, so a reservation still open this long after is from a proxy that died.
+const budgetSweepGrace = 5 * time.Minute
 
 // Ledger errors. Exceeded kills the job; conflict means a reservation ID came back with other values.
 var (
 	ErrJobBudgetExceeded   = errors.New("job budget exceeded")
 	ErrReservationConflict = errors.New("reservation ID reused with other values")
-	ErrUnknownReservation  = errors.New("unknown reservation")
 )
 
-// Budget outcomes for CloseReservation.
+// Budget operations.
 const (
-	BudgetSettled  = "settled"  // charged becomes the actual cost, overrun included
-	BudgetReleased = "released" // refused before any charge could exist: charged becomes 0
-	BudgetKept     = "kept"     // ambiguous outcome: the whole hold stays charged
+	BudgetReserve = "reserve"
+	BudgetSettle  = "settle"  // charged becomes the actual cost, overrun included
+	BudgetRelease = "release" // refused before any charge could exist: charged becomes 0
 )
+
+var budgetSystem = caller{Kind: "System", Ident: "fleet-control"}
+
+func jobSpend(ctx context.Context, tx pgx.Tx, jobID int64) (used int64, err error) {
+	err = tx.QueryRow(ctx, `SELECT COALESCE(SUM(charged), 0) FROM runtime_budget_reservations WHERE job_id = $1`, jobID).Scan(&used)
+	return used, err
+}
+
+// killOverBudget stops a leased job and writes the audit row. The caller holds the job row lock.
+func killOverBudget(ctx context.Context, tx pgx.Tx, jobID int64, team string, detail map[string]any) error {
+	if _, err := tx.Exec(ctx, `UPDATE runtime_jobs SET command = 'kill', updated_at = now() WHERE id = $1 AND state = 'leased'`, jobID); err != nil {
+		return err
+	}
+	detail["reason"] = "job budget exceeded"
+	return jobAudit(ctx, tx, budgetSystem, "job_kill", team, jobID, detail)
+}
 
 // Reserve holds amount against the job's cap for one model call. The job row is locked, so concurrent
 // reservations are serialised and cannot pass the cap together. A refusal over the cap kills the job.
+// An unknown job, an ended lease and another job's lease all get the same 404.
 // Retrying with the same reservation ID and values returns the job's spend without a second charge.
 func (d *DB) Reserve(ctx context.Context, jobID int64, leaseID, reservationID string, amount int64) (used int64, err error) {
 	if amount <= 0 || amount > JobBudgetCapMicroUSD || validLease(leaseID) != nil || validLease(reservationID) != nil {
@@ -39,21 +63,21 @@ func (d *DB) Reserve(ctx context.Context, jobID int64, leaseID, reservationID st
 		// Lock first, then check the lease on the wall clock: a lease that expired while waiting is refused.
 		err = tx.QueryRow(ctx, `SELECT j.team FROM runtime_jobs j WHERE j.id = $1 FOR UPDATE`, jobID).Scan(&team)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return refuse(http.StatusNotFound, ReasonNotFound, "job not found")
+			return errV1NotFound
 		}
 		if err != nil {
 			return err
 		}
-		var oldJob int64
+		var oldJob, oldAmount int64
 		var oldLease string
-		var oldAmount int64
 		err = tx.QueryRow(ctx, `SELECT job_id, lease_id::text, reserved FROM runtime_budget_reservations WHERE reservation_id = $1::uuid`, reservationID).
 			Scan(&oldJob, &oldLease, &oldAmount)
 		if err == nil {
 			if oldJob != jobID || oldLease != leaseID || oldAmount != amount {
 				return ErrReservationConflict
 			}
-			return tx.QueryRow(ctx, `SELECT COALESCE(SUM(charged), 0) FROM runtime_budget_reservations WHERE job_id = $1`, jobID).Scan(&used)
+			used, err = jobSpend(ctx, tx, jobID)
+			return err
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
@@ -68,18 +92,14 @@ func (d *DB) Reserve(ctx context.Context, jobID int64, leaseID, reservationID st
 			return err
 		}
 		if !live {
-			return refuse(http.StatusGone, ReasonLeaseEnded, "lease is no longer held; stop the job")
+			return errV1NotFound
 		}
-		if err = tx.QueryRow(ctx, `SELECT COALESCE(SUM(charged), 0) FROM runtime_budget_reservations WHERE job_id = $1`, jobID).Scan(&used); err != nil {
+		if used, err = jobSpend(ctx, tx, jobID); err != nil {
 			return err
 		}
 		if used > JobBudgetCapMicroUSD-amount {
 			over = true
-			if _, err = tx.Exec(ctx, `UPDATE runtime_jobs SET command = 'kill', updated_at = now() WHERE id = $1`, jobID); err != nil {
-				return err
-			}
-			return jobAudit(ctx, tx, caller{Kind: "System", Ident: "fleet-control"}, "job_kill", team, jobID,
-				map[string]any{"reason": "job budget exceeded", "used_micro_usd": used, "requested_micro_usd": amount})
+			return killOverBudget(ctx, tx, jobID, team, map[string]any{"used_micro_usd": used, "requested_micro_usd": amount})
 		}
 		if _, err = tx.Exec(ctx, `INSERT INTO runtime_budget_reservations (reservation_id, job_id, lease_id, reserved, charged)
 			VALUES ($1::uuid, $2, $3::uuid, $4, $4)`, reservationID, jobID, leaseID, amount); err != nil {
@@ -94,44 +114,161 @@ func (d *DB) Reserve(ctx context.Context, jobID int64, leaseID, reservationID st
 	return used, err
 }
 
-// CloseReservation closes one call once. Repeating the same close is a no-op; any other second close is
-// ErrReservationConflict, so a settle can never count twice or undo a kept hold.
-func (d *DB) CloseReservation(ctx context.Context, reservationID, outcome string, actual int64) error {
-	if validLease(reservationID) != nil || actual < 0 || actual > 1<<40 {
-		return refuse(http.StatusBadRequest, ReasonInvalid, "invalid close")
+// CloseReservation settles or releases one call of jobID once. It works after the lease has ended: the
+// spend has already happened. A settle above the hold is recorded in full, and if it puts the job past
+// the cap the job is killed, but the settle still succeeds. Repeating the same close is a no-op; any other
+// second close is ErrReservationConflict, so a settle never counts twice.
+func (d *DB) CloseReservation(ctx context.Context, jobID int64, reservationID, op string, actual int64) (used int64, err error) {
+	if validLease(reservationID) != nil || actual < 0 || actual > 1<<40 || (op != BudgetSettle && op != BudgetRelease) || (op == BudgetRelease && actual != 0) {
+		return 0, refuse(http.StatusBadRequest, ReasonInvalid, "invalid close")
 	}
-	if outcome != BudgetSettled && outcome != BudgetReleased && outcome != BudgetKept {
-		return refuse(http.StatusBadRequest, ReasonInvalid, "invalid outcome")
-	}
-	if outcome != BudgetSettled && actual != 0 {
-		return refuse(http.StatusBadRequest, ReasonInvalid, "only a settle carries a cost")
-	}
-	return pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
+	outcome := map[string]string{BudgetSettle: "settled", BudgetRelease: "released"}[op]
+	err = pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
+		var team string
+		// Same lock order as Reserve: the job row, then the reservation.
+		err = tx.QueryRow(ctx, `SELECT team FROM runtime_jobs WHERE id = $1 FOR UPDATE`, jobID).Scan(&team)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errV1NotFound
+		}
+		if err != nil {
+			return err
+		}
 		var prev *string
 		var charged int64
-		err := tx.QueryRow(ctx, `SELECT outcome, charged FROM runtime_budget_reservations WHERE reservation_id = $1::uuid FOR UPDATE`, reservationID).Scan(&prev, &charged)
+		err = tx.QueryRow(ctx, `SELECT outcome, charged FROM runtime_budget_reservations WHERE reservation_id = $1::uuid AND job_id = $2 FOR UPDATE`,
+			reservationID, jobID).Scan(&prev, &charged)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrUnknownReservation
+			return errV1NotFound
 		}
 		if err != nil {
 			return err
 		}
 		if prev != nil {
-			if *prev == outcome && (outcome != BudgetSettled || charged == actual) {
-				return nil
+			if *prev != outcome || (op == BudgetSettle && charged != actual) {
+				return ErrReservationConflict
 			}
-			return ErrReservationConflict
+			used, err = jobSpend(ctx, tx, jobID)
+			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE runtime_budget_reservations SET outcome = $3,
-			charged = CASE $3 WHEN 'settled' THEN $2::bigint WHEN 'released' THEN 0 ELSE reserved END, closed_at = now()
-			WHERE reservation_id = $1::uuid`, reservationID, actual, outcome)
-		return err
+		if _, err = tx.Exec(ctx, `UPDATE runtime_budget_reservations SET outcome = $3,
+			charged = CASE $3 WHEN 'settled' THEN $2::bigint ELSE 0 END, closed_at = now()
+			WHERE reservation_id = $1::uuid`, reservationID, actual, outcome); err != nil {
+			return err
+		}
+		if used, err = jobSpend(ctx, tx, jobID); err != nil {
+			return err
+		}
+		if used > JobBudgetCapMicroUSD {
+			return killOverBudget(ctx, tx, jobID, team, map[string]any{"used_micro_usd": used, "reservation_id": reservationID})
+		}
+		return nil
 	})
+	return used, err
 }
 
-// JobBudgetUsed is the job's spend over every attempt: open and kept holds plus settled costs.
+// settleAbandoned settles, at the full hold, reservations still open budgetSweepGrace after their lease
+// ended, with one audit row each: the proxy that held them is gone and Google may have billed.
+func (d *DB) settleAbandoned(ctx context.Context, tx pgx.Tx) error {
+	rows, err := tx.Query(ctx, `UPDATE runtime_budget_reservations r SET outcome = 'settled', charged = r.reserved, closed_at = now()
+		FROM runtime_leases l, runtime_jobs j
+		WHERE r.outcome IS NULL AND l.id = r.lease_id AND j.id = r.job_id
+		  AND COALESCE(l.ended_at, l.expires_at) < clock_timestamp() - make_interval(secs => $1)
+		RETURNING r.reservation_id::text, r.job_id, j.team, r.reserved`, budgetSweepGrace.Seconds())
+	if err != nil {
+		return err
+	}
+	type row struct {
+		id       string
+		job      int64
+		team     string
+		reserved int64
+	}
+	var done []row
+	for rows.Next() {
+		var r row
+		if err := rows.Scan(&r.id, &r.job, &r.team, &r.reserved); err != nil {
+			rows.Close()
+			return err
+		}
+		done = append(done, r)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, r := range done {
+		if err := jobAudit(ctx, tx, budgetSystem, "budget_settled_at_lease_end", r.team, r.job,
+			map[string]any{"reservation_id": r.id, "charged_micro_usd": r.reserved}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// JobBudgetUsed is the job's spend over every attempt: open holds plus settled costs.
 func (d *DB) JobBudgetUsed(ctx context.Context, jobID int64) (int64, error) {
 	var used int64
 	err := d.pool.QueryRow(ctx, `SELECT COALESCE(SUM(charged), 0) FROM runtime_budget_reservations WHERE job_id = $1`, jobID).Scan(&used)
 	return used, err
+}
+
+type budgetStore interface {
+	Reserve(ctx context.Context, jobID int64, leaseID, reservationID string, amount int64) (int64, error)
+	CloseReservation(ctx context.Context, jobID int64, reservationID, op string, actual int64) (int64, error)
+}
+
+// BudgetRequest is the body of POST /internal/v1/runtime/leases/{jobId}/budget. lease_id is needed on
+// reserve only; amount is the hold on reserve, the actual cost on settle and 0 on release.
+type BudgetRequest struct {
+	Op            string `json:"op"`
+	LeaseID       string `json:"lease_id"`
+	ReservationID string `json:"reservation_id"`
+	Amount        int64  `json:"amount_micro_usd"`
+}
+
+// BudgetResponse is the job's spend after the operation.
+type BudgetResponse struct {
+	Used int64 `json:"used_micro_usd"`
+	Cap  int64 `json:"cap_micro_usd"`
+}
+
+// budget serves the Vertex proxy (route table: fleet-gateway-runtime only). Over the cap is 403
+// budget_exceeded; an unknown job, an ended lease or another job's lease is the same 404.
+func (s *server) budget(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	jobID, err := strconv.ParseInt(r.PathValue("jobId"), 10, 64)
+	if err != nil || jobID <= 0 || strconv.FormatInt(jobID, 10) != r.PathValue("jobId") {
+		writeAPIError(w, "budget", errV1NotFound)
+		return
+	}
+	bs, _ := s.jobs().(budgetStore)
+	if bs == nil {
+		http.Error(w, "database unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	var req BudgetRequest
+	if err := decodeBody(w, r, &req); err != nil {
+		writeAPIError(w, "budget", err)
+		return
+	}
+	ctx, cancel := dbCtx(r)
+	defer cancel()
+	var used int64
+	if req.Op == BudgetReserve {
+		used, err = bs.Reserve(ctx, jobID, req.LeaseID, req.ReservationID, req.Amount)
+	} else {
+		used, err = bs.CloseReservation(ctx, jobID, req.ReservationID, req.Op, req.Amount)
+	}
+	switch {
+	case errors.Is(err, ErrJobBudgetExceeded):
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, `{"code":"budget_exceeded"}`)
+	case errors.Is(err, ErrReservationConflict):
+		http.Error(w, "reservation ID reused with other values", http.StatusConflict)
+	case err != nil:
+		writeAPIError(w, "budget", err)
+	default:
+		writeJSON(w, BudgetResponse{Used: used, Cap: JobBudgetCapMicroUSD})
+	}
 }
