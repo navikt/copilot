@@ -49,7 +49,7 @@ type AgentProfileSpec struct {
 // AgentSandbox is reserved (#3717 point 10): exactly one of preset, toolchain or image.
 // Only an empty object or preset standard is accepted yet; both mean no sandbox field.
 type AgentSandbox struct {
-	Preset    string          `json:"preset,omitempty"`
+	Preset    *string         `json:"preset,omitempty"`
 	Toolchain json.RawMessage `json:"toolchain,omitempty"`
 	Image     json.RawMessage `json:"image,omitempty"`
 }

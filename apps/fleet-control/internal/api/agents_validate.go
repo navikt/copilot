@@ -15,7 +15,7 @@ import (
 // grants sorted by serverRef, tools sorted.
 func validateProfileSpec(spec AgentProfileSpec) (AgentProfileSpec, error) {
 	if sb := spec.Sandbox; sb != nil {
-		if (sb.Preset != "" && sb.Preset != "standard") || sb.Toolchain != nil || sb.Image != nil {
+		if (sb.Preset != nil && *sb.Preset != "standard") || sb.Toolchain != nil || sb.Image != nil {
 			return spec, refuse(http.StatusBadRequest, ReasonSandboxNotSupported, "spec.sandbox: only preset standard is supported")
 		}
 		spec.Sandbox = nil
