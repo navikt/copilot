@@ -673,12 +673,14 @@ function Versions({
                     </ExpansionCard.Title>
                     {event && event !== reused && (
                       <ExpansionCard.Description>
-                        {ACTIONS[event.action]} {date(event.at)} av {actorName(event.actor)}
+                        {ACTIONS[event.action]} {date(event.at)}
+                        {event.actor && ` av ${actorName(event.actor)}`}
                       </ExpansionCard.Description>
                     )}
                     {reused && (
                       <ExpansionCard.Description>
-                        Tatt i bruk igjen {date(reused.at)} av {actorName(reused.actor)}
+                        Tatt i bruk igjen {date(reused.at)}
+                        {reused.actor && ` av ${actorName(reused.actor)}`}
                         {reused.detail?.reason ? `: ${reused.detail.reason}` : ""}
                       </ExpansionCard.Description>
                     )}

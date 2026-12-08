@@ -113,7 +113,7 @@ func TestRealPostgresOperatorKillSwitch(t *testing.T) {
 		t.Errorf("release without the group: %d", c)
 	}
 	rec := do(t, e.h, http.MethodGet, apisPrefix+"/killswitches", op, "")
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"scope":"global"`) || !strings.Contains(rec.Body.String(), `"setBy":"C111111"`) {
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"scope":"global"`) || !strings.Contains(rec.Body.String(), `"setBy":{"kind":"User","team":"team-b","self":true}`) {
 		t.Fatalf("list: %d %s", rec.Code, rec.Body)
 	}
 	if c := do(t, e.h, http.MethodGet, apisPrefix+"/killswitches", wrong, "").Code; c != 403 {

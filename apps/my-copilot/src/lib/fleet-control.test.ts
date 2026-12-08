@@ -271,7 +271,9 @@ describe("fleet-control client", () => {
 
 describe("killSwitchList", () => {
   it("passes a well-formed list", () => {
-    const items = [{ scope: "global", reason: "r", setBy: "A123456", setAt: "x", setByOperator: true }];
+    const items = [
+      { scope: "global", reason: "r", setBy: { kind: "User", team: "copilot" }, setAt: "x", setByOperator: true },
+    ];
     expect(killSwitchList({ kind: "KillSwitchList", items }).items).toEqual(items);
   });
   it.each([
@@ -282,7 +284,10 @@ describe("killSwitchList", () => {
     ["null", null],
     [
       "a malformed field",
-      { kind: "KillSwitchList", items: [{ scope: "global", reason: {}, setBy: "A", setAt: "x", setByOperator: true }] },
+      {
+        kind: "KillSwitchList",
+        items: [{ scope: "global", reason: {}, setBy: { kind: "User" }, setAt: "x", setByOperator: true }],
+      },
     ],
   ])("treats %s as unavailable, never as off", (_, data) => {
     expect(() => killSwitchList(data)).toThrow(FleetControlError);

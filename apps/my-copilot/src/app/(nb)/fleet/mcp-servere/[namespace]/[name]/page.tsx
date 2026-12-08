@@ -84,14 +84,15 @@ export default async function ServerPage({ params, searchParams }: Props) {
         Array.from(requested, async (generation) => {
           const snapshot = await fleetApi.serverGeneration(namespace, name, generation).catch(() => null);
           if (!snapshot) return [generation, null] as const;
-          const submitter = snapshot.status.submittedBy?.name;
+          const by = snapshot.status.submittedBy;
+          const imported = by?.kind === "System" && by.name === "seed";
           return [
             generation,
             {
               spec: snapshot.spec,
-              submitted: !!submitter && submitter !== "seed",
+              submitted: !!by && !imported,
               approved: !!snapshot.status.approvedAt,
-              imported: submitter === "seed",
+              imported,
             },
           ] as const;
         })

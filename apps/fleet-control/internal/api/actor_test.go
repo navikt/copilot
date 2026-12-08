@@ -76,7 +76,8 @@ func TestRealPostgresNoIdentInAnyAnswer(t *testing.T) {
 		VALUES ('rb', 'rb', '{team-a}', 'approved', 'P999999', 'C222222', now(), now())`)
 	e.awaitOperator("auto")
 	// A stored name that is itself an ident is free text that must not pass through.
-	e.exec(`INSERT INTO person_names (ident, name) VALUES ('A555555', 'A555555')`)
+	e.exec(`INSERT INTO runtime_kill_switches (scope, reason, set_by, set_by_operator) VALUES ('team:team-a', 'test', 'P999999', true)`)
+	e.exec(`INSERT INTO person_names (ident, name) VALUES ('A555555', 'Kari (A555555)')`)
 	b := e.submitBinding(201, "b2", "", "assistant", "dev-gcp:aksel-studio:twin-api")
 	e.want(200, "POST", wbBase+"/b2/approval", person("A555555"), teamBody(b.Status.Pending.Generation, b.Status.Pending.ContentHash))
 
@@ -88,7 +89,7 @@ func TestRealPostgresNoIdentInAnyAnswer(t *testing.T) {
 		apisPrefix + "/namespaces/{namespace}/repositorybindings/{name}": true,
 		apisPrefix + "/namespaces/{namespace}/agentjobs/{name}":          true,
 	}
-	query := map[string]string{apisPrefix + "/agentprofiles": "?awaitingOperatorApproval=true"}
+	query := map[string][]string{apisPrefix + "/agentprofiles": {"?awaitingOperatorApproval=true", "?awaitingApprovalBy=me"}}
 	values := map[string][]string{"{namespace}": {"team-a", "aksel-studio"}, "{name}": {"svc", "assistant", "auto", "b1", "b2", "rb"}, "{n}": {"1"}}
 	toks := []string{person("A111111"), person("A555555"), appOpTok}
 	for _, route := range getRoutes(t) {
@@ -111,10 +112,12 @@ func TestRealPostgresNoIdentInAnyAnswer(t *testing.T) {
 		}
 		ok := false
 		for _, p := range paths {
-			for _, tok := range toks {
-				code, body := e.do("GET", strings.TrimSuffix(p, "{$}")+query[route], tok, "")
-				ok = ok || code == 200
-				checkActors(t, fmt.Sprintf("GET %s", p), body)
+			for _, q := range append([]string{""}, query[route]...) {
+				for _, tok := range toks {
+					code, body := e.do("GET", strings.TrimSuffix(p, "{$}")+q, tok, "")
+					ok = ok || code == 200
+					checkActors(t, fmt.Sprintf("GET %s%s", p, q), body)
+				}
 			}
 		}
 		if !ok && !no200[route] {
@@ -135,5 +138,22 @@ func TestCheckActorsCatches(t *testing.T) {
 		if !ft.Failed() {
 			t.Errorf("%s passed", body)
 		}
+	}
+}
+
+// The team approver sees self and the team on their own Actor; another member does not see self.
+func TestRealPostgresActorSelfAndTeam(t *testing.T) {
+	e := newWBEnv(t)
+	b := e.submitBinding(201, "b2", "", "assistant", "dev-gcp:aksel-studio:twin-api")
+	e.want(200, "POST", wbBase+"/b2/approval", person("A555555"), teamBody(b.Status.Pending.Generation, b.Status.Pending.ContentHash))
+	for tok, self := range map[string]bool{person("A555555"): true, person("A111111"): false} {
+		b = decodeWB(t, e.want(200, "GET", wbBase+"/b2", tok, ""))
+		if tm := b.Status.TeamApprovedBy; tm == nil || tm.Self != self || tm.Team != "aksel-studio" {
+			t.Fatalf("team approver, self=%v: %+v", self, tm)
+		}
+	}
+	e.exec(`INSERT INTO runtime_kill_switches (scope, reason, set_by, set_by_operator) VALUES ('global', 'test', 'O777777', true)`)
+	if out := e.want(200, "GET", apisPrefix+"/killswitches", appOpTok, ""); !strings.Contains(out, `"setBy":{"kind":"User","team":"platform","self":true}`) {
+		t.Fatalf("kill switch setBy: %s", out)
 	}
 }

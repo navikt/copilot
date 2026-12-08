@@ -86,7 +86,9 @@ func (v versionRow) approver(ctx context.Context) *Actor {
 	if v.ApprovedBy == nil {
 		return nil
 	}
-	// Approval is by a person's token.
+	if *v.ApprovedBy == "auto" || *v.ApprovedBy == "seed" {
+		return newActor(ctx, "System", *v.ApprovedBy, "", "")
+	}
 	return newActor(ctx, "User", *v.ApprovedBy, deref(v.ApprovDisplay), operatorTeamOf(ctx))
 }
 

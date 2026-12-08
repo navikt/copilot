@@ -1077,9 +1077,9 @@ describe("/fleet", () => {
       },
       [`${serverPath}/generations/4`]: {
         spec: { allowedTools: ["importert_verktøy"] },
-        status: { submittedBy: { name: "seed" } },
+        status: { submittedBy: { kind: "System", name: "seed" } },
       },
-      [`${serverPath}/generations/3`]: { spec: {}, status: { submittedBy: { name: "A123456" } } },
+      [`${serverPath}/generations/3`]: { spec: {}, status: { submittedBy: { kind: "User", team: "team-a" } } },
       [`${serverPath}/generations/2`]: { spec: {}, status: { approvedAt: T } },
       [`${serverPath}/history`]: {
         items: [
@@ -1172,7 +1172,10 @@ describe("/fleet", () => {
   it("recognizes an approved snapshot as previously published with an empty history", async () => {
     stub({
       [`${serverPath}/history`]: { items: [] },
-      [`${serverPath}/generations/1`]: { spec: {}, status: { submittedBy: { name: "A1" }, approvedAt: T } },
+      [`${serverPath}/generations/1`]: {
+        spec: {},
+        status: { submittedBy: { kind: "User", team: "team-a" }, approvedAt: T },
+      },
     });
     render(await ServerPage(params("team-a", "docs")));
     const row = screen.getByRole("heading", { name: "Versjon 1 Publisert tidligere" }).closest("li")!;

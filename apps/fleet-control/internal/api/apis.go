@@ -50,8 +50,11 @@ type Actor struct {
 	Self bool `json:"self,omitempty"`
 }
 
-// navIdentRe matches a NAVident; a free-text name that looks like one is not shown.
+// navIdentRe matches a NAVident.
 var navIdentRe = regexp.MustCompile(`^[A-Za-z][0-9]{6}$`)
+
+// identInText finds a NAVident or a UUID inside free text; a stored name holding one is not shown.
+var identInText = regexp.MustCompile(`\b[A-Za-z][0-9]{6}\b|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-`)
 
 // actorCtx is what newActor needs from the request: the caller, to set Self, and the operator team,
 // the team an operator approval was made in.
@@ -69,13 +72,13 @@ func operatorTeamOf(ctx context.Context) string {
 func newActor(ctx context.Context, kind, name, display, team string) *Actor {
 	switch kind {
 	case "User":
-		if navIdentRe.MatchString(display) {
+		if identInText.MatchString(display) {
 			display = ""
 		}
 		a, _ := ctx.Value(actorCtxKey{}).(actorCtx)
 		return &Actor{Kind: kind, DisplayName: display, Team: team, Self: a.ident != "" && a.ident == name}
-	case "Application":
-		return &Actor{Kind: kind, Name: name, Team: team}
+	case "Application", "CI":
+		return &Actor{Kind: "Application", Name: name, Team: team}
 	case "System":
 		return &Actor{Kind: kind, Name: name}
 	}
@@ -320,7 +323,7 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 			return
 		}
 		if r.Method != http.MethodGet && displayName != "" {
-			// A missing name only costs the UI a fallback to the ident; never block the write.
+			// A missing name only costs the UI a fallback to the team; never block the write.
 			if err := db.rememberName(ctx, ident, displayName); err != nil {
 				slog.WarnContext(ctx, "store display name failed", "error", err)
 			}

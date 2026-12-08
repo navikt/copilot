@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -37,7 +38,11 @@ func (d *DB) history(ctx context.Context, kind, ns, name string, legacy []string
 		var e AuditEvent
 		var detail, by, display, kind, client string
 		scanErr := row.Scan(&e.At, &by, &display, &kind, &client, &e.Action, &e.Generation, &detail)
-		if e.Actor = newActor(ctx, kind, by, display, ns); e.Actor != nil && kind == "Application" {
+		team := ns
+		if operatorActions[e.Action] || strings.Contains(detail, `"by": "platform"`) {
+			team = operatorTeamOf(ctx)
+		}
+		if e.Actor = newActor(ctx, kind, by, display, team); e.Actor != nil && kind == "Application" {
 			e.Actor.ClientID = client
 		}
 		if detail != "null" {
@@ -65,3 +70,6 @@ func withoutIdents(detail json.RawMessage) json.RawMessage {
 	}
 	return out
 }
+
+// operatorActions are made in the operator team, whatever the resource's namespace.
+var operatorActions = map[string]bool{"approved_published": true, "agent_profile_operator_approved": true, "workload_binding_operator_approved": true}
