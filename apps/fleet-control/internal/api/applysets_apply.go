@@ -464,7 +464,7 @@ func ciSafe(err error) error {
 	if reason != ReasonInvalidSnapshot && reason != ReasonOverSnapshotBudget {
 		return err
 	}
-	slog.Warn("applyset refused by a fleet-wide check", "reason", reason, "detail", strings.ReplaceAll(strings.ReplaceAll(msg, "\n", " "), "\r", " "))
+	slog.Warn("applyset refused by a fleet-wide check", "reason", reason, "detail", strings.ReplaceAll(strings.ReplaceAll(msg, "\n", ""), "\r", ""))
 	return stErr(code, reason, "the change does not fit the fleet's route table or budget; ask the platform team")
 }
 
