@@ -539,6 +539,7 @@ func TestAgentClientIDsFromApps(t *testing.T) {
 		"json object":            {name, `{"name":"x"}`},
 		"absent":                 {"dev-gcp:copilot:other", pre},
 		"suffix match":           {"copilot:fleet-gateway-runtime", pre},
+		"longer name in list":    {name, `[{"name":"x` + name + `","clientId":"11111111-1111-4111-8111-111111111111"}]`},
 		"bare app name":          {"fleet-gateway-runtime", pre},
 		"case differs":           {"dev-gcp:copilot:Fleet-Gateway-Runtime", pre},
 		"empty part":             {"dev-gcp::fleet-gateway-runtime", pre},

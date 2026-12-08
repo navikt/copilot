@@ -693,9 +693,6 @@ func agentClientIDsFromApps(apps, preAuthorized string) (string, error) {
 		Name     string `json:"name"`
 		ClientID string `json:"clientId"`
 	}
-	if strings.TrimSpace(preAuthorized) == "" {
-		return "", errors.New("AGENT_INGRESS_APPS needs AZURE_APP_PRE_AUTHORIZED_APPS")
-	}
 	if err := json.Unmarshal([]byte(preAuthorized), &entries); err != nil {
 		return "", fmt.Errorf("parse AZURE_APP_PRE_AUTHORIZED_APPS: %w", err)
 	}
