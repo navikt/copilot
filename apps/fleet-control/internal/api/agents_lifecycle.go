@@ -372,7 +372,7 @@ func (d *DB) appApproveProfile(ctx context.Context, c caller, ns, name string, g
 			return err
 		}
 		if !g.appNew {
-			return conflict("spec.identity.app", ReasonAppAlreadyKnown, "app %s already has a published profile; the team's approval is enough", g.Spec.Identity.App)
+			return conflict("spec.identity.app", ReasonAppAlreadyKnown, "app %s already has a published profile; submit the profile again, the team's approval is enough", g.Spec.Identity.App)
 		}
 		tag, err := tx.Exec(ctx, `INSERT INTO agent_profile_app_approvals (namespace, name, generation, content_hash, approved_by, approved_by_oid)
 			VALUES ($1, $2, $3, $4, $5, $6::uuid) ON CONFLICT DO NOTHING`, ns, name, gen, hash, c.Ident, c.Oid)
