@@ -424,7 +424,9 @@ describe("/fleet", () => {
 
   it("tells the owner team to resubmit a draft no person sent in", async () => {
     const p = profile();
-    Object.assign(p.status, { needsResubmit: true });
+    Object.assign(p.status, {
+      conditions: [{ type: "ResubmitRequired", status: "True", reason: "SubmitterNotPerson" }],
+    });
     stub({ [`${API}/namespaces/aksel/agentprofiles/studio`]: p });
     render(await AgentPage(params("aksel", "studio")));
     expect(screen.getByText(/må sende det inn på nytt/)).toBeInTheDocument();
@@ -732,7 +734,9 @@ describe("/fleet", () => {
 
   it("offers no «gi tilgang» when a person must submit the version again", async () => {
     const seeded = waiting();
-    Object.assign(seeded.status, { needsResubmit: true });
+    Object.assign(seeded.status, {
+      conditions: [{ type: "ResubmitRequired", status: "True", reason: "SubmitterNotPerson" }],
+    });
     stub({ [`${API}/agentprofiles?awaitingApprovalBy=me`]: { items: [seeded] } });
     const { default: AgentsPage } = await import("./agenter/page");
     render(await AgentsPage(sp("team-a")));

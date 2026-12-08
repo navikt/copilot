@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 )
 
 // --- handlers ---
@@ -121,7 +122,10 @@ func excerpt(obj AgentProfileV1, c caller) (AgentProfileV1, bool) {
 	}
 	// An expired profile stays visible with its expiry, as the owner team sees it (#2696).
 	out.Status.ExpiresAt = obj.Status.ExpiresAt
-	out.Status.NeedsResubmit = obj.Status.NeedsResubmit
+	// Other teams see only whether a person must submit it again, not the review state.
+	if i := slices.IndexFunc(obj.Status.Conditions, func(c Condition) bool { return c.Type == "ResubmitRequired" }); i >= 0 {
+		out.Status.Conditions = []Condition{obj.Status.Conditions[i]}
+	}
 	return out, true
 }
 

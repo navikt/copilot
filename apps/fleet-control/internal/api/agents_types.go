@@ -76,9 +76,9 @@ type AgentProfileStatus struct {
 	ApprovedAt           *time.Time                 `json:"approvedAt,omitempty"`
 	ExpiresAt            *time.Time                 `json:"expiresAt,omitempty"`
 	Pending              *Pending[AgentProfileSpec] `json:"pending,omitempty"`
-	// NeedsResubmit: the pending generation has no person as submitter (a
-	// seeded draft), so nobody can approve it until a person submits it again.
-	NeedsResubmit bool          `json:"needsResubmit,omitempty"`
+	// needsResubmit: the pending generation has no person as submitter (a seeded draft), so nobody can
+	// approve it until a person submits it again. Shown as condition ResubmitRequired.
+	needsResubmit bool
 	Grants        []GrantStatus `json:"grants,omitempty"`
 	// AwaitingOperatorApproval: the pending generation makes the profile Autonomous for the first time, and team copilot has not approved it (F154).
 	AwaitingOperatorApproval bool        `json:"awaitingOperatorApproval,omitempty"`

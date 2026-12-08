@@ -227,7 +227,7 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 		spec := g.Spec
 		exp := g.pendingExpiresAt()
 		st.Pending = &Pending[AgentProfileSpec]{Generation: g.Gen, ContentHash: g.Hash, SubmittedBy: g.submitter(ctx), ExpiresAt: &exp, Spec: &spec}
-		st.NeedsResubmit = g.SubKind != "User" || g.SubOid == nil
+		st.needsResubmit = g.SubKind != "User" || g.SubOid == nil
 		var approved bool
 		if err := d.pool.QueryRow(ctx, `SELECT agent_profile_needs_operator($1, $2, $3), EXISTS (SELECT 1 FROM agent_profile_operator_approvals
 			WHERE namespace = $1 AND name = $2 AND generation = $3 AND content_hash = $4)`, row.NS, row.Name, g.Gen, g.Hash).Scan(&st.AwaitingOperatorApproval, &approved); err != nil {
@@ -305,7 +305,12 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 		expReason = "ApprovalExpired"
 	}
 	pubAt := at("agent_profile_published", "agent_profile_revoked")
+	resubmitReason := "SubmittedByPerson"
+	if st.needsResubmit {
+		resubmitReason = "SubmitterNotPerson"
+	}
 	st.Conditions = []Condition{
+		cond("ResubmitRequired", st.needsResubmit, resubmitReason, gen, at("agent_profile_submitted", "agent_profile_published")),
 		cond("Published", published, pubReason, gen, pubAt),
 		cond("PendingApproval", pend != nil, pendReason, gen, at("agent_profile_submitted", "agent_profile_published")),
 		cond("Revoked", row.Revoked, revReason, gen, at("agent_profile_revoked", "agent_profile_published")),
