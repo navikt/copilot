@@ -19,7 +19,7 @@ const reply = (status: number, body: unknown) => new Response(JSON.stringify(bod
 async function toStep3() {
   fireEvent.change(screen.getByLabelText("Navn på MCP-serveren"), { target: { value: "kodeverk" } });
   next();
-  fireEvent.change(screen.getByLabelText("Nais-appen som kjører MCP-serveren"), { target: { value: "kodeverk-mcp" } });
+  fireEvent.change(screen.getByLabelText("Appen bak MCP-serveren"), { target: { value: "kodeverk-mcp" } });
   next();
   heading("Intern URL");
 }
@@ -48,7 +48,7 @@ describe("RegisterWizard", () => {
     expect(screen.getByRole("option", { name: "kodeverk-mcp (dev-gcp, prod-gcp)" })).toBeInTheDocument();
     next();
     expect(screen.getByText("Velg appen som kjører MCP-serveren.")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Nais-appen som kjører MCP-serveren"), {
+    fireEvent.change(screen.getByLabelText("Appen bak MCP-serveren"), {
       target: { value: "kodeverk-mcp" },
     });
     next();
@@ -60,7 +60,7 @@ describe("RegisterWizard", () => {
     fireEvent.change(screen.getByLabelText("Navn på MCP-serveren"), { target: { value: "kodeverk" } });
     next();
     expect(screen.getByText(/fikk ikke hentet appene fra Nais/)).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "Nais-appen som kjører MCP-serveren" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Appen bak MCP-serveren" })).toBeInTheDocument();
   });
 
   it("step 3 refuses an address with a query", async () => {

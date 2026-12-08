@@ -87,7 +87,7 @@ Fastsatt av eier 23. november 2026, se [#2748](https://github.com/navikt/copilot
 
 | Begrep                 | Betydning                                                                                                                                                                  |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| MCP-server             | Det et team registrerer i fleet. API: `MCPServer`. Ikke «rute»                                                                                                             |
+| MCP-server             | Det et team registrerer i Fleet. API: `MCPServer`. Ikke «rute»                                                                                                             |
 | URL                    | Adressen til MCP-serveren på fleet-gateway, `/mcp/<team>/<navn>`. Ikke «rute», «adresse» eller «endpoint». «Rute» bare i teknisk dokumentasjon                             |
 | intern URL             | URL-en i clusteret der appen bak MCP-serveren svarer                                                                                                                       |
 | konsument              | Den som kaller en MCP-server. Ikke «forbrukerteam»                                                                                                                         |
@@ -97,7 +97,7 @@ Fastsatt av eier 23. november 2026, se [#2748](https://github.com/navikt/copilot
 | App-tilgang            | Hvilken Nais-app (workload) som kan bruke Fleet. API: `WorkloadBinding`                                                                                                    |
 | Runtime-tilgang        | Hvilke runtime-apper som kan hente og kjøre agentjobber. API: `RuntimeBinding`. Ikke «arbeidere»                                                                           |
 | Versjon N              | Én innsendt utgave av en MCP-server eller agentprofil. API: `generation`. Ikke «generasjon»                                                                                |
-| godkjenn               | Alle slag godkjenning heter «godkjenn». Teksten sier alltid hvem som godkjenner og hva («team copilot godkjenner versjon 3»)                                               |
+| godkjenn               | All godkjenning heter «godkjenn». Teksten sier alltid hvem som godkjenner og hva («team copilot godkjenner versjon 3»)                                                     |
 | teamets navn           | Skriv navnet på teamet («team-a godkjenner tilgangen»). Aldri «eier» eller «eierteam» i brukertekst                                                                        |
 | team copilot           | Plattformteamet, som godkjenner endringer som gir mer tilgang. Ikke «operatørgruppen» eller «plattformteamet»                                                              |
 | appen som bestiller    | Appen som bestiller agentjobber med en agentprofil                                                                                                                         |

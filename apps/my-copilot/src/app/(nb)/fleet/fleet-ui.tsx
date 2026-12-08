@@ -48,7 +48,7 @@ export const ACTIONS: Record<string, string> = {
   rolled_back: "Rullet tilbake",
   auto_published: "Publisert uten godkjenning",
   agent_profile_submitted: "Utkast sendt inn",
-  agent_profile_access_granted: "Tilgang gitt",
+  agent_profile_access_granted: "Tilgang godkjent",
   agent_profile_published: "Profilen godkjent",
   agent_profile_revoked: "Avpublisert",
   agent_profile_access_revoked: "Tilgang fjernet",
@@ -75,7 +75,7 @@ export function FleetProblemAlert({ problem, children }: { problem: FleetProblem
     );
   }
   if (problem === "conflict") {
-    return <Alert variant="warning">Noen andre har endret dette. Last inn siden på nytt.</Alert>;
+    return <Alert variant="warning">Noen andre har endret dette. Last inn siden på nytt. {children}</Alert>;
   }
   return (
     <Alert variant="error">

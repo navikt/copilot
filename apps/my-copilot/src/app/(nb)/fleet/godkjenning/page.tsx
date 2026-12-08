@@ -75,8 +75,8 @@ export default async function ApprovalPage({ searchParams }: Props) {
             )}
             {pending.length > 0 && (
               <BodyLong>
-                {pending.length === 1 ? "1 agentprofil venter" : `${pending.length} agentprofiler venter`} på at {team}{" "}
-                godkjenner tilgangen.{" "}
+                {pending.length === 1 ? "1 agentprofil venter" : `${pending.length} agentprofiler venter`} på at dere
+                godkjenner tilgang.{" "}
                 <LinkText href={`/fleet/agenter?team=${team}#venter-pa-tilgang`}>Se agentprofilene</LinkText>
               </BodyLong>
             )}

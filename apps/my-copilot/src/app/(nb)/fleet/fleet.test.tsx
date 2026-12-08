@@ -816,7 +816,7 @@ describe("/fleet", () => {
     expect(screen.queryByText("0 verktøy")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Slipp inn fleet-gateway" })).not.toBeInTheDocument();
     expect(screen.getByText("Oppføringen fjernes fra MCP-registeret.")).toBeInTheDocument();
-    expect(screen.queryByText(/Adressen slutter å svare/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/URL-en slutter å svare/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Avpubliser…" }));
     const dialog = within(screen.getByRole("dialog", { name: "Avpublisere figma-mcp?" }));
     expect(dialog.getByText(/^Oppføringen fjernes fra MCP-registeret\./)).toBeInTheDocument();
@@ -1199,6 +1199,18 @@ describe("/fleet", () => {
       "/fleet/mcp-servere/team-a/docs/endre"
     );
     expect(screen.queryByText(/Neste steg/)).toBeNull();
+    cleanup();
+    // Team copilot outside team-a cannot open /endre, so it gets no link.
+    stub({
+      [serverPath]: {
+        ...active,
+        status: { ...active.status, pending: { ...active.status.pending, expiresAt: "2000-01-01T00:00:00Z" } },
+      },
+      [`${API}/whoami`]: { name: "A123456", teams: ["copilot"] },
+    });
+    render(await ServerPage(params("team-a", "docs")));
+    expect(screen.getByRole("heading", { name: "Versjon 3 er utløpt" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Send inn på nytt" })).toBeNull();
   });
 
   it("shows effective risk changes in the rollback diff when allowed tools are unchanged", async () => {

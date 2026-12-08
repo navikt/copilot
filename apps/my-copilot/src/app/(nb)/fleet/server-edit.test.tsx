@@ -80,7 +80,7 @@ describe("EditServer and the shared fields", () => {
     render(<EditServer {...props} server={{ ...server, spec: published }} published={published} />);
 
     expect(screen.getByText(/^Denne MCP-serveren har ingen URL/)).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "App og adresse" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "App og URL" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Verktøy og risiko" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Hent verktøy" })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Hva endres" })).toBeInTheDocument();

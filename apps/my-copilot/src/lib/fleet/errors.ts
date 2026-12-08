@@ -69,7 +69,7 @@ function fieldMessage(field: string, detail: string, team: string): [string, str
       if (detail.startsWith("registry"))
         return [
           "",
-          "Fleet godtok ikke registerfeltene. Sjekk at navn, adresser og tagger følger reglene, og send inn på nytt.",
+          "Fleet godtok ikke registerfeltene. Sjekk at navn, URL-er og tagger følger reglene, og send inn på nytt.",
         ];
       return null;
     default:

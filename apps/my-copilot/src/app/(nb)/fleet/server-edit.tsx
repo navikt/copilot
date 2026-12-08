@@ -160,7 +160,7 @@ export function EditServer({
         {registryOnly && (
           <TextField
             label="Lenke til ROS"
-            description="Nytt navn eller nye adresser i registeret krever en ROS."
+            description="Nytt navn eller nye URL-er i registeret krever en ROS."
             value={s.rosRef}
             error={errors.rosRef}
             onChange={(e) => set({ rosRef: e.target.value })}

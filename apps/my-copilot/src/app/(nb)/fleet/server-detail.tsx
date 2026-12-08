@@ -93,7 +93,14 @@ export function ServerDetail({
           <BodyLong>Neste steg: {serverShortNext(server)}.</BodyLong>
         </KortFortalt>
       )}
-      <ServerActions server={server} me={me} myName={myName} approver={approver} expired={pendingExpired} />
+      <ServerActions
+        server={server}
+        me={me}
+        myName={myName}
+        approver={approver}
+        owner={owner}
+        expired={pendingExpired}
+      />
       {pending?.spec && (
         <VStack gap="space-8">
           <HStack justify="space-between" align="end" gap="space-8">
@@ -117,10 +124,10 @@ export function ServerDetail({
               before: live
                 ? {
                     spec: server.spec,
-                    heading: publishedGeneration ? `Publisert (v${publishedGeneration})` : "Publisert",
+                    heading: publishedGeneration ? `Publisert (versjon ${publishedGeneration})` : "Publisert",
                   }
                 : undefined,
-              after: `Venter (v${pending.generation})`,
+              after: `Venter (versjon ${pending.generation})`,
               label: "Versjonen som gjelder, og versjonen som venter",
             }}
           />
@@ -496,12 +503,15 @@ function ServerActions({
   me,
   myName,
   approver = false,
+  owner = false,
   expired = false,
 }: {
   server: MCPServer;
   me?: string;
   myName?: string;
   approver?: boolean;
+  /** In the server's team: only then «Send inn på nytt» shows, since /endre is the team's own. */
+  owner?: boolean;
   expired?: boolean;
 }) {
   const approve = useFleetPost("approve");
@@ -526,16 +536,18 @@ function ServerActions({
             Fristen for å godkjenne versjonen er ute, så team copilot kan ikke godkjenne den. {namespace} må sende inn
             versjonen på nytt.
           </BodyShort>
-          <Button
-            as={NextLink}
-            href={`/fleet/mcp-servere/${namespace}/${name}/endre`}
-            variant="secondary"
-            size="small"
-            className="self-start"
-            role="link"
-          >
-            Send inn på nytt
-          </Button>
+          {owner && (
+            <Button
+              as={NextLink}
+              href={`/fleet/mcp-servere/${namespace}/${name}/endre`}
+              variant="secondary"
+              size="small"
+              className="self-start"
+              role="link"
+            >
+              Send inn på nytt
+            </Button>
+          )}
         </VStack>
       </Box>
     );
@@ -711,8 +723,8 @@ function UseVersion({ server, generation, spec }: { server: MCPServer; generatio
             <Versjoner
               next={spec}
               table={{
-                before: { spec: server.spec, heading: `I bruk (v${server.status.publishedGeneration})` },
-                after: `Valgt versjon (v${generation})`,
+                before: { spec: server.spec, heading: `I bruk (versjon ${server.status.publishedGeneration})` },
+                after: `Valgt versjon (versjon ${generation})`,
                 label: "Forskjellen mellom versjonen i bruk og den valgte versjonen",
               }}
             />

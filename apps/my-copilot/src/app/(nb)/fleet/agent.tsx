@@ -83,17 +83,15 @@ function AgentFlow() {
 export function AgentEmptyState({ team }: { team: string }) {
   return (
     <VStack gap="space-24" className="max-w-prose">
-      <VStack gap="space-8" align="start">
-        <Heading level="2" size="medium">
-          {team} har ingen agentprofiler ennå
-        </Heading>
-        <KortFortalt>
-          <BodyLong>
-            En agentprofil sier hvilken app som får bruke hvilke verktøy på hvilke MCP-servere, på vegne av en innlogget
-            bruker. Teamet lager profilene i Git, ikke her. Den delen kommer snart.
-          </BodyLong>
-        </KortFortalt>
-      </VStack>
+      <KortFortalt>
+        <BodyLong>
+          En agentprofil sier hvilken app som får bruke hvilke verktøy på hvilke MCP-servere, på vegne av en innlogget
+          bruker. Teamet lager profilene i Git, ikke her. Den delen kommer snart.
+        </BodyLong>
+      </KortFortalt>
+      <Heading level="2" size="medium">
+        {team} har ingen agentprofiler ennå
+      </Heading>
       <AgentFlow />
       <VStack gap="space-8">
         <Heading level="3" size="small">

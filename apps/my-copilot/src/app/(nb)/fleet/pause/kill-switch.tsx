@@ -49,7 +49,7 @@ function Release({ s }: { s: KillSwitch }) {
         <ConfirmForm
           onSubmit={release.onSubmit}
           heading={`Fortsette jobbene for ${label(s.scope)}?`}
-          question="Dette fortsetter bare denne pausen. Andre pauser gjelder fortsatt. Jobber som ble stoppet, starter ikke av seg selv."
+          question="Dette avslutter bare denne pausen. Andre pauser gjelder fortsatt. Jobber som ble stoppet, starter ikke av seg selv."
           confirm="Fortsett…"
           confirmModal="Fortsett"
           variant="secondary"

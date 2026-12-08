@@ -65,7 +65,7 @@ export function AppField({ s, set, errors, apps }: FieldProps & { apps: TeamApp[
   if (options?.length && (!s.app || options.some(([n]) => n === s.app)))
     return (
       <Select
-        label="Nais-appen som kjører MCP-serveren"
+        label="Appen bak MCP-serveren"
         description={`Appene til ${s.team}, hentet fra Nais.`}
         value={s.app}
         error={errors.app}
@@ -89,7 +89,7 @@ export function AppField({ s, set, errors, apps }: FieldProps & { apps: TeamApp[
         </Alert>
       )}
       <TextField
-        label="Nais-appen som kjører MCP-serveren"
+        label="Appen bak MCP-serveren"
         description="Navnet på appen i Nais, for eksempel kodeverk-mcp."
         value={s.app}
         error={errors.app}
@@ -342,7 +342,7 @@ export function RegistryFields({
         Oppføring i MCP-registeret
       </Heading>
       <BodyShort>
-        Registeret er der GitHub Copilot finner MCP-serveren. Endringer i navn, tagger og adresser må godkjennes av team
+        Registeret er der GitHub Copilot finner MCP-serveren. Endringer i navn, tagger og URL-er må godkjennes av team
         copilot. Tittel, beskrivelse, nettside og repo publiseres med en gang, om du ikke endrer noe som krever
         godkjenning i samme innsending. Oppføringen blir offentlig i registeret.{" "}
         {registryOnly
