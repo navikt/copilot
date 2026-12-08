@@ -201,7 +201,7 @@ func (g *Gateway) agentDispatch(w http.ResponseWriter, r *http.Request) {
 		agentStatus(w, http.StatusForbidden, "Forbidden", "no access")
 		return
 	case err != nil:
-		slog.Error("agent ingress: lease lookup failed", "job", actor.JobID, "attempt", actor.Attempt, "error", err)
+		slog.Error("agent ingress: lease lookup failed", "error", err)
 		agentStatus(w, http.StatusServiceUnavailable, "ServiceUnavailable", "fleet-control unavailable")
 		return
 	}
