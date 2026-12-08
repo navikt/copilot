@@ -47,17 +47,24 @@ type runtimeBinding struct {
 }
 
 const bindingCols = `name, client_id, teams, state, generation, proposed_by, decided_by, decided_at, created_at, updated_at, proposed_by_oid, COALESCE(decided_by_oid, ''),
-	(SELECT p.name FROM person_names p WHERE p.ident = proposed_by) AS proposed_name, (SELECT p.name FROM person_names p WHERE p.ident = decided_by) AS decided_name`
+	(SELECT p.name FROM person_names p WHERE p.ident = proposed_by) AS proposed_name, (SELECT p.name FROM person_names p WHERE p.ident = decided_by) AS decided_name,
+	approved_at,
+	COALESCE((SELECT max(a.at) FROM audit_events a WHERE a.resource_kind = 'RuntimeBinding' AND a.name = runtime_bindings.name
+		AND a.action IN ('runtime_binding_proposed', 'runtime_binding_seeded')), created_at) AS proposed_at,
+	(SELECT max(a.at) FROM audit_events a WHERE a.resource_kind = 'RuntimeBinding' AND a.name = runtime_bindings.name
+		AND a.action = 'runtime_binding_revoked') AS revoked_at`
 
 func scanBinding(ctx context.Context, row pgx.Row) (runtimeBinding, error) {
 	var b runtimeBinding
 	var proposedBy, proposedOid, decidedOid string
 	var decidedBy, proposedName, decidedName *string
-	var created, updated time.Time
+	var created, updated, proposedAt time.Time
+	var approvedAt, revokedAt *time.Time
 	var state string
 	err := row.Scan(&b.Metadata.Name, &b.Spec.ClientID, &b.Spec.Teams, &state, &b.Metadata.Generation,
-		&proposedBy, &decidedBy, &b.Status.DecidedAt, &created, &updated, &proposedOid, &decidedOid, &proposedName, &decidedName)
-	b.Status.Conditions = bindingConditions(state, b.Metadata.Generation, updated)
+		&proposedBy, &decidedBy, &b.Status.DecidedAt, &created, &updated, &proposedOid, &decidedOid, &proposedName, &decidedName,
+		&approvedAt, &proposedAt, &revokedAt)
+	b.Status.Conditions = bindingConditions(state, b.Metadata.Generation, proposedAt, approvedAt, revokedAt)
 	b.APIVersion, b.Kind = apiGroupVersion, "RuntimeBinding"
 	b.Metadata.CreationTimestamp = &created
 	b.Status.ProposedBy = bindingActor(ctx, proposedBy, proposedOid, proposedName)
@@ -69,7 +76,9 @@ func scanBinding(ctx context.Context, row pgx.Row) (runtimeBinding, error) {
 
 // bindingConditions maps the stored state to conditions. at is the last change of the row: the
 // proposal, approval or revocation.
-func bindingConditions(state string, gen int64, at time.Time) []Condition {
+// bindingConditions gives each condition the time its status last changed: the current generation's proposal,
+// its approval (approved_at, cleared on a new proposal) or the revocation's audit row.
+func bindingConditions(state string, gen int64, proposedAt time.Time, approvedAt, revokedAt *time.Time) []Condition {
 	approved, revoked := state == "approved", state == "revoked"
 	approvedReason, readyReason := "AwaitingApproval", "AwaitingApproval"
 	switch {
@@ -82,10 +91,20 @@ func bindingConditions(state string, gen int64, at time.Time) []Condition {
 	if revoked {
 		revokedReason = "Revoked"
 	}
+	approvedSince, revokedSince := proposedAt, proposedAt
+	if revoked && revokedAt != nil {
+		revokedSince = *revokedAt
+	}
+	switch {
+	case approved && approvedAt != nil:
+		approvedSince = *approvedAt
+	case revoked && approvedAt != nil && !approvedAt.Before(proposedAt):
+		approvedSince = revokedSince // approved in this generation, so Approved went false at the revocation
+	}
 	return []Condition{
-		cond("Approved", approved, approvedReason, gen, at),
-		cond("Revoked", revoked, revokedReason, gen, at),
-		cond("Ready", approved, readyReason, gen, at),
+		cond("Approved", approved, approvedReason, gen, approvedSince),
+		cond("Revoked", revoked, revokedReason, gen, revokedSince),
+		cond("Ready", approved, readyReason, gen, approvedSince),
 	}
 }
 

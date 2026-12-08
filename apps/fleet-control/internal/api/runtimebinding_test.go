@@ -105,6 +105,11 @@ func TestRealPostgresBindingFourEyes(t *testing.T) {
 	if !hasCond(got.Status.Conditions, "Approved", "True", "Approved", 1) || !hasCond(got.Status.Conditions, "Revoked", "False", "NotRevoked", 1) || !hasCond(got.Status.Conditions, "Ready", "True", "Serving", 1) {
 		t.Fatalf("approved conditions: %+v", got.Status.Conditions)
 	}
+	// Each condition keeps the time its own status changed: approval moves Approved, not Revoked.
+	if r, a := condAt(got.Status.Conditions, "Revoked"), condAt(got.Status.Conditions, "Approved"); !r.Equal(condAt(b.Status.Conditions, "Revoked")) || !a.After(r) {
+		t.Fatalf("transition times after approval: revoked %v (was %v), approved %v", r, condAt(b.Status.Conditions, "Revoked"), a)
+	}
+	approvedAt := condAt(got.Status.Conditions, "Approved")
 	code, l := e.claim(tok(1))
 	if code != http.StatusOK || l.JobID != id {
 		t.Fatalf("claim after approval: %d", code)
@@ -115,6 +120,9 @@ func TestRealPostgresBindingFourEyes(t *testing.T) {
 	_ = json.Unmarshal(do(t, e.h, http.MethodGet, bindingsPath+"/rt", opTok("D222222"), "").Body.Bytes(), &got)
 	if !hasCond(got.Status.Conditions, "Approved", "False", "Revoked", 1) || !hasCond(got.Status.Conditions, "Revoked", "True", "Revoked", 1) || !hasCond(got.Status.Conditions, "Ready", "False", "Revoked", 1) {
 		t.Fatalf("revoked conditions: %+v", got.Status.Conditions)
+	}
+	if r := condAt(got.Status.Conditions, "Revoked"); !r.After(approvedAt) || !condAt(got.Status.Conditions, "Approved").Equal(r) {
+		t.Fatalf("transition times after revocation: %+v", got.Status.Conditions)
 	}
 	// The route refuses every runtime call once the binding is gone, not only claims.
 	if code, _ := e.heartbeat(l.LeaseID); code != http.StatusForbidden {
@@ -232,4 +240,13 @@ func hasCond(conds []Condition, typ, status, reason string, gen int64) bool {
 	return slices.ContainsFunc(conds, func(c Condition) bool {
 		return c.Type == typ && c.Status == status && c.Reason == reason && c.ObservedGeneration == gen && !c.LastTransitionTime.IsZero()
 	})
+}
+
+func condAt(conds []Condition, typ string) time.Time {
+	for _, c := range conds {
+		if c.Type == typ {
+			return c.LastTransitionTime
+		}
+	}
+	return time.Time{}
 }
