@@ -47,9 +47,8 @@ export const REASONS = {
   },
   AlreadyKilling: {},
   AppAlreadyKnown: {
-    app: () =>
-      "Appen har allerede en publisert profil, så teamets godkjenning er nok. Team copilot trenger ikke godkjenne den.",
-    text: () => "Appen har allerede en publisert profil. Send inn profilen på nytt; teamets godkjenning er nok.",
+    app: () => "Workloaden er allerede i bruk med samme klient-ID, så teamets godkjenning er nok.",
+    text: () => "Workloaden er allerede i bruk med samme klient-ID. Teamets godkjenning er nok.",
   },
   AppNotPreAuthorized: {
     text: () =>
@@ -62,9 +61,19 @@ export const REASONS = {
     v1: [403, "forbidden"],
   },
   BadRequest: { v1: [400, "invalid_request"] },
+  BindingNarrowed: {},
+  BindingNotReady: {
+    text: () =>
+      "Agentprofilen til workloaden er ikke publisert med aktive tilganger. Be teamet få agentprofilen godkjent før appen bestiller jobber.",
+  },
+  BindingRevoked: {},
+  ClientIDChanged: {
+    text: () =>
+      "Klient-ID-en til en workload er endret siden bindingen ble sendt inn. Send inn bindingen på nytt, og be teamet godkjenne den nye klient-ID-en.",
+  },
   ClientIDInUse: {
     binding: "Klient-ID-en har allerede en Runtime-tilgang. Fjern den gamle tilgangen før du foreslår en ny.",
-    v1: [409, "registry_name_taken", "spec.identity.clientId"],
+    v1: [409, "registry_name_taken", "spec.workloads"],
   },
   ConsoleUnavailable: { v1: [503, "dependency_unavailable"] },
   ContentBlocked: {
@@ -185,6 +194,10 @@ export const REASONS = {
     app: (c) => `Ingen person sendte inn versjon ${c.generation}. Noen på ${c.team} må sende den inn på nytt.`,
     text: (c) => `Ingen person sendte inn versjon ${c.generation}. Noen på ${c.team} må sende den inn på nytt.`,
     v1: [403, "forbidden"],
+  },
+  WorkloadInUse: {
+    text: () =>
+      "Workloaden er allerede knyttet til en agentprofil i en annen binding. Fjern den fra den andre bindingen først.",
   },
   Unauthorized: { v1: [401, "invalid_credentials"] },
   UnknownClient: {

@@ -129,35 +129,30 @@ column with `draft/approved/expired/revoked` was dropped
 | + Pending expired | derived, 30 days (`api/apis_agents.go:509`) | `PendingApproval` stays `True` (`:735`). |
 | Needs resubmit | pending submitted by a non-User | Seeded draft; nobody can grant it (`api/apis_agents.go:665`). |
 
-Shape constraints: a verified generation needs a client id or identity subject
-(an unverified one may have neither,
-`store/migrations/20261207T1500_unresolved_identity.sql`), and
-issuer and subject come in pairs
-(`store/migrations/012_identity_issuer_subject.sql:13-17`).
+Profiles carry no app identity since migration `20261208T2330_workload_bindings.sql` (#3756).
 
 Conditions (`api/apis_agents.go:690-740`): `Published`, `PendingApproval`
-(`AwaitingGrant`, `AwaitingTeamApproval` once every grant is given, `AwaitingAppApproval` once the team has approved a new app), `Revoked`, `Expired` (`ApprovalExpired`),
-`IdentityVerified` (`ClientIDMatchesApp`), `Ready`
-(`Serving`/`ToolsMissing`/`NotVerified`/`Expired`/`Revoked`/`PendingApproval`).
+(`AwaitingGrant`, `AwaitingTeamApproval` once every grant is given), `Revoked`, `Expired` (`ApprovalExpired`),
+`Ready`
+(`Serving`/`ToolsMissing`/`Expired`/`Revoked`/`PendingApproval`).
 
 ### Transitions
 
 | # | From | Event | To | Actor | Preconditions | Audit | HTTP |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| P1 | none | `POST agentprofiles` | Draft | profile's owner team | member of ns (`api/agents_http.go`); spec valid (`api/agents_validate.go`); every granted server published behind the gateway with the tools, else 422; client id looked up in `AZURE_APP_PRE_AUTHORIZED_APPS` (no entry: unverified; lookup error: 503 `IdentityLookupFailed`); name free, else 409 `AlreadyExists`; not blocked or previously revoked content, else 422 `ContentBlocked` (`api/agents_lifecycle.go`); client id not live elsewhere, else 409 `ClientIDInUse`; issuer configured, else 503 `IssuerNotConfigured` | `agent_profile_submitted` | 201 |
+| P1 | none | `POST agentprofiles` | Draft | profile's owner team | member of ns (`api/agents_http.go`); spec valid (`api/agents_validate.go`); every granted server published behind the gateway with the tools, else 422; name free, else 409 `AlreadyExists`; not blocked or previously revoked content, else 422 `ContentBlocked` (`api/agents_lifecycle.go`); issuer configured, else 503 `IssuerNotConfigured` | `agent_profile_submitted` | 201 |
 | P2 | any | `PUT`, same spec as live pending or published, not revoked | unchanged | owner team | (`api/agents_lifecycle.go`) | `metadata_updated` | 200 |
 | P3 | any (Draft, Published, Revoked, Expired) | `PUT`, new generation | same + pending (replaces older pending; its grants lapse) | owner team | as P1 plus resourceVersion | `grant_lapsed` per unrevoked grant in the replaced generation, once; `agent_profile_submitted` | 200 |
 | P4 | pending | `POST …/approval` with `serverRef`, not the last approval | Partially granted | owner team of the granted MCP server | grantTeamGuard: profile team gets 403 `NotServerOwnerTeam`, others 404 (`api/agents_http.go`); grantVisible 404 before any state is revealed (`api/agents_lifecycle.go`); pending generation, else 409 `GenerationNotPending`; submitter is a User with oid, else 403 `SubmitterNotPerson`, before any hash or state conflict; grant in generation, else 409 `GrantNotInGeneration`; created after the latest revocation, else 409 `ProfileRevoked`; not expired (P6); grant hash and `spec_hash` valid, else 409 `ContentHashMismatch`; granter is not the submitter, else 403 `SelfApproval`; not blocked or previously revoked content, else 422 `ContentBlocked`; server still published with the tools; not granted twice, else 409 `AlreadyGranted` | `agent_profile_access_granted` | 200 |
 | P4b | pending | `POST …/approval` without `serverRef` (team approval, #3583) | Team-approved | another member of the profile's team | member of ns, else 404 (`api/agents_http.go`); pending generation, else 409 `GenerationNotPending`; submitter is a User with oid, else 403 `SubmitterNotPerson`; created after the latest revocation, else 409 `ProfileRevoked`; not expired, else 410 `Expired`; `contentHash` is the generation's whole-spec hash, else 409 `ContentHashMismatch`; approver is not the submitter by oid or NAVident, else 403 `SelfApproval`; approver has not given the operator approval for this generation (oid or NAVident), else 403 `SelfApproval` (#3715); not blocked content, else 422 `ContentBlocked`; once per generation, else 409 `AlreadyGranted` (`api/agents_lifecycle.go`) | `agent_profile_team_approved` | 200 |
-| P4c | pending | `POST …/appapproval` (new app, #3674) | App-approved | operator group (routeTable), never the submitter | token without oid 401 `PersonTokenRequired` (gate); pending generation, else 409 `GenerationNotPending`; submitter is a User with oid, else 403 `SubmitterNotPerson`; created after the latest revocation, else 409 `ProfileRevoked`; not expired, else 410 `Expired`; whole-spec `contentHash`, else 409 `ContentHashMismatch`; approver is not the submitter by oid or NAVident, and has not given the team approval for this generation, else 403 `SelfApproval` (#3715; the publish trigger checks both); app is new: no other live (published, not revoked, not expired) generation for (namespace, cluster, app) has this generation's verified client id, else 409 `AppAlreadyKnown`; an unverified generation is always new (#3715); not blocked content, else 422 `ContentBlocked`; once per generation, else 409 `AlreadyGranted` (`api/agents_lifecycle.go`) | `agent_profile_app_approved` | 200 |
-| P5 | pending | grant, team or app approval, the last of them | Published, pending cleared, `revoked = false` | owner team of the server, or the profile's team (P4b) | as P4 or P4b; publishes only when every grant and the team approval exist, and for a new app the operator group's approval (a database trigger refuses it otherwise); all servers locked and rechecked; no grant revoked and no server revoked since its grant, else 409 `GrantRevokedSinceApproval`; client id free, else 409 `ClientIDInUse`; sets `expires_at` | `agent_profile_access_granted` or `agent_profile_team_approved`, then `agent_profile_published` | 200 |
+| P5 | pending | grant, team or app approval, the last of them | Published, pending cleared, `revoked = false` | owner team of the server, or the profile's team (P4b) | as P4 or P4b; publishes only when every grant and the team approval exist; all servers locked and rechecked; no grant revoked and no server revoked since its grant, else 409 `GrantRevokedSinceApproval`; sets `expires_at` | `agent_profile_access_granted` or `agent_profile_team_approved`, then `agent_profile_published` | 200 |
 | P6 | pending expired | grant or team approval | unchanged; earlier grants lapse | owner team of the server, or the profile's team | as P4 or P4b up to the expiry check | `grant_lapsed` per unrevoked grant in the expired generation, once; `approval_expired` | 410 `Expired` |
-| P7 | Published | `POST …/revocation` without `serverRef` | Revoked, pending cleared, generation blocked, client id released | profile's owner team or platform team | operatorOr (`api/agents_http.go`); reason; published and not revoked, else 409 `NotPublished` (`api/agents_lifecycle.go`) | `agent_profile_revoked` with `reason`, `blocked: true`, `by` | 200 |
+| P7 | Published | `POST …/revocation` without `serverRef` | Revoked, pending cleared, generation blocked | profile's owner team or platform team | operatorOr (`api/agents_http.go`); reason; published and not revoked, else 409 `NotPublished` (`api/agents_lifecycle.go`) | `agent_profile_revoked` with `reason`, `blocked: true`, `by` | 200 |
 | P8 | Published | `POST …/revocation` with `serverRef` | Published, grant revoked | owner team of the server | grantTeamGuard (`:424`); grantVisible (`:985`); published (`:989`); active grant, else 409 `NoActiveGrant` (`:993-1000`) | `agent_profile_access_revoked` (`:1005`) | 200 |
-| P9 | Published | time passes 6 months | Expired (derived) | system (no write) | client id released lazily on the next claim of the same id (`:744-754`); jobs refuse it (`api/apis_jobs.go:84-85`) | none | n/a |
+| P9 | Published | time passes 6 months | Expired (derived) | system (no write) | jobs refuse it (`api/apis_jobs.go:84-85`) | none | n/a |
 | P10 | none | dev seed | Draft by `System`, needs resubmit | system | dev clusters only (`api/agents.go:167`) | `agent_profile_submitted` (`api/apis_agents.go:1035`) | n/a |
 
-There is no rollback for profiles.
+There is no rollback for profiles. Which apps may order with a profile is a WorkloadBinding (#3756); see the fleet-control README.
 
 ```mermaid
 stateDiagram-v2
@@ -263,10 +258,8 @@ Questions for the walkthrough, most important first.
    grant, or revoked/unpublished server never runs or requeues. Queued jobs
    still sit in `queued` instead of moving to `cancelled`; should revoke or
    expiry cancel them eagerly?
-6. **Profile expiry is never written.** Expiry is computed at read time; the
-   client id is released only when someone claims the same id
-   (`api/apis_agents.go:744-754`, a marked shortcut). Is a sweeper needed
-   before prod, as the comment says?
+6. **Profile expiry is never written.** Expiry is computed at read time. Is a
+   sweeper needed before prod?
 7. **Policy in CHECK constraints.** `server_versions_auto_has_no_approver`
    (`store/migrations/014_platform_approval.sql:20-21`) encodes "auto has no
    approver"; `servers_published_status` (`002_write.sql:6`) ties `draft` to

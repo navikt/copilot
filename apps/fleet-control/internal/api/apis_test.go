@@ -63,6 +63,13 @@ func newApisEnv(t *testing.T) *apisEnv {
 	return &apisEnv{t: t, db: db, srv: s, url: ts.URL, apps: apps}
 }
 
+func (e *apisEnv) exec(sql string) {
+	e.t.Helper()
+	if _, err := e.db.pool.Exec(context.Background(), sql); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
 func (e *apisEnv) do(method, path, tok, body string) (int, string) {
 	e.t.Helper()
 	req, _ := http.NewRequest(method, e.url+path, strings.NewReader(body))
@@ -133,15 +140,6 @@ func decodeServer(t *testing.T, body string) MCPServer {
 		t.Fatalf("decode %s: %v", body, err)
 	}
 	return m
-}
-
-func condOf(conds []Condition, typ string) Condition {
-	for _, c := range conds {
-		if c.Type == typ {
-			return c
-		}
-	}
-	return Condition{}
 }
 
 func approval(gen int, hash string) string {
@@ -331,7 +329,7 @@ func TestRealPostgresMCPServerLifecycle(t *testing.T) {
 		}
 	}
 	m := decodeServer(t, e.want(201, "POST", base, person("A111111"), serverJSON("team-a", "svc", "", "search", "fetch")))
-	if m.Metadata.Generation != 1 || m.Status.Pending == nil || condOf(m.Status.Conditions, "PendingApproval").Status != "True" || condOf(m.Status.Conditions, "Ready").Reason != "PendingApproval" {
+	if m.Metadata.Generation != 1 || m.Status.Pending == nil || condOfV1(m.Status.Conditions, "PendingApproval").Status != "True" || condOfV1(m.Status.Conditions, "Ready").Reason != "PendingApproval" {
 		t.Fatalf("created: %+v", m)
 	}
 	if !slices.Equal(m.Spec.AllowedTools, []string{"fetch", "search"}) || !strings.HasPrefix(m.Status.Pending.ContentHash, "v1:sha256:") {
@@ -346,7 +344,7 @@ func TestRealPostgresMCPServerLifecycle(t *testing.T) {
 	e.wantReason(409, ReasonContentHashMismatch, "POST", base+"/svc/approval", person("P999999"), approval(1, "v1:sha256:00"))
 	e.wantReason(409, ReasonGenerationNotPending, "POST", base+"/svc/approval", person("P999999"), approval(2, hash))
 	m = decodeServer(t, e.want(200, "POST", base+"/svc/approval", person("P999999"), approval(1, hash)))
-	if m.Status.PublishedGeneration != 1 || m.Status.Pending != nil || condOf(m.Status.Conditions, "Ready").Status != "True" || m.Status.Route.Path != "/mcp/team-a/svc" {
+	if m.Status.PublishedGeneration != 1 || m.Status.Pending != nil || condOfV1(m.Status.Conditions, "Ready").Status != "True" || m.Status.Route.Path != "/mcp/team-a/svc" {
 		t.Fatalf("approved: %+v", m.Status)
 	}
 	if m.Status.ApprovedBy.Name != "P999999" || m.Status.SubmittedBy.Kind != "User" {
@@ -583,20 +581,20 @@ func TestRealPostgresMCPServerRevokeRollbackBlock(t *testing.T) {
 	}
 	// The platform team may stop it, and its answer holds no owner-only parts.
 	code, out := revoke("P999999", `{"reason":"incident","block":true}`)
-	if m := decodeServer(t, out); code != 200 || condOf(m.Status.Conditions, "Revoked").Reason != "Blocked" || m.Spec.Upstream != nil || m.Status.SubmittedBy != nil {
+	if m := decodeServer(t, out); code != 200 || condOfV1(m.Status.Conditions, "Revoked").Reason != "Blocked" || m.Spec.Upstream != nil || m.Status.SubmittedBy != nil {
 		t.Fatalf("platform revoke: %d %s", code, out)
 	}
 	// A revocation older than 90 days survives retention (#2762).
-	revokedAt := condOf(decodeServer(t, e.want(200, "GET", base, person("A111111"), "")).Status.Conditions, "Revoked").LastTransitionTime
+	revokedAt := condOfV1(decodeServer(t, e.want(200, "GET", base, person("A111111"), "")).Status.Conditions, "Revoked").LastTransitionTime
 	// A second server revoked by the platform without block shows by_role.
 	e.publish("team-a", "svc2", "A111111", "one")
 	e.want(200, "POST", nsBase+"team-a/mcpservers/svc2/revocation", person("P999999"), `{"reason":"incident"}`)
 	ageAudit(t, e.db)
-	if m := decodeServer(t, e.want(200, "GET", nsBase+"team-a/mcpservers/svc2", person("A111111"), "")); condOf(m.Status.Conditions, "Revoked").Reason != "RevokedByPlatform" {
+	if m := decodeServer(t, e.want(200, "GET", nsBase+"team-a/mcpservers/svc2", person("A111111"), "")); condOfV1(m.Status.Conditions, "Revoked").Reason != "RevokedByPlatform" {
 		t.Fatalf("svc2 after prune: %+v", m.Status.Conditions)
 	}
-	if m := decodeServer(t, e.want(200, "GET", base, person("A111111"), "")); condOf(m.Status.Conditions, "Revoked").Reason != "Blocked" || condOf(m.Status.Conditions, "Revoked").Status != "True" ||
-		!condOf(m.Status.Conditions, "Revoked").LastTransitionTime.Equal(revokedAt) {
+	if m := decodeServer(t, e.want(200, "GET", base, person("A111111"), "")); condOfV1(m.Status.Conditions, "Revoked").Reason != "Blocked" || condOfV1(m.Status.Conditions, "Revoked").Status != "True" ||
+		!condOfV1(m.Status.Conditions, "Revoked").LastTransitionTime.Equal(revokedAt) {
 		t.Fatalf("after prune: %+v", m.Status.Conditions)
 	}
 	if code, out := rollback(`{"fromGeneration":4,"reason":"x"}`); code != 409 || !strings.Contains(out, `"reason":"RollbackRevoked"`) {
@@ -613,7 +611,7 @@ func TestRealPostgresMCPServerRevokeRollbackBlock(t *testing.T) {
 		t.Fatalf("restart must give a new generation: %+v", m.Metadata)
 	}
 	m = decodeServer(t, e.want(200, "POST", base+"/approval", person("P999999"), approval(5, m.Status.Pending.ContentHash)))
-	if condOf(m.Status.Conditions, "Revoked").Status != "False" || m.Status.PublishedGeneration != 5 {
+	if condOfV1(m.Status.Conditions, "Revoked").Status != "False" || m.Status.PublishedGeneration != 5 {
 		t.Fatalf("a new approved generation lifts Revoked: %+v", m.Status)
 	}
 	// Generation 4 was revoked, generation 3 has its content: both refused, no skip to 2.
@@ -704,8 +702,7 @@ func profileJSON(ns, name, rv string, grants ...string) string {
 		meta["resourceVersion"] = rv
 	}
 	raw, _ := json.Marshal(map[string]any{"apiVersion": apiGroupVersion, "kind": "AgentProfile", "metadata": meta, "spec": map[string]any{
-		"identity": map[string]any{"app": "studio-api", "cluster": "dev-gcp", "entraClientID": seedClientID},
-		"mode":     "Delegated", "grants": gs,
+		"mode": "Delegated", "grants": gs,
 		"quota": map[string]any{"maxInFlight": 4, "requestsPerMinute": 30, "dailyCallsPerUser": 200, "dailyCalls": 2000},
 		"dpia":  map[string]any{"owner": ns, "reference": "PVK"},
 	}})
@@ -735,19 +732,10 @@ func teamBody(gen int, hash string) string {
 func (e *apisEnv) teamApprove(profile string, gen int, hash string) {
 	e.t.Helper()
 	e.want(200, "POST", profile+"/approval", person("A555555"), teamBody(gen, hash))
-	e.appApprove(profile, gen, hash)
 }
 
 // appOpTok is a person in the operator group, in no team.
 var appOpTok = groupTok(adminID, "O777777", operatorGroupID)
-
-// appApprove gives the operator group's approval when the profile's app is new (#3674).
-func (e *apisEnv) appApprove(profile string, gen int, hash string) {
-	e.t.Helper()
-	if code, out := e.do("POST", profile+"/appapproval", appOpTok, teamBody(gen, hash)); code != 200 && !strings.Contains(out, ReasonAppAlreadyKnown) {
-		e.t.Fatalf("app approval: %d %s", code, out)
-	}
-}
 
 func TestRealPostgresAgentProfileV1(t *testing.T) {
 	e := newApisEnv(t)
@@ -767,9 +755,10 @@ func TestRealPostgresAgentProfileV1(t *testing.T) {
 			t.Errorf("%s: want 422, got %d %s", name, code, out)
 		}
 	}
-	e.want(400, "POST", base, person("A111111"), strings.Replace(body, `"cluster"`, `"stsSubject":"x","cluster"`, 1))
+	// The identity moved to WorkloadBinding (#3756): a profile with one is refused.
+	e.want(400, "POST", base, person("A111111"), strings.Replace(body, `"mode"`, `"identity":{"app":"studio-api","cluster":"dev-gcp"},"mode"`, 1))
 	p := decodeProfile(t, e.want(201, "POST", base, person("A111111"), body))
-	if p.Status.Pending == nil || len(p.Status.Grants) != 2 || condOf(p.Status.Conditions, "PendingApproval").Reason != "AwaitingGrant" || condOf(p.Status.Conditions, "IdentityVerified").Status != "True" {
+	if p.Status.Pending == nil || len(p.Status.Grants) != 2 || condOfV1(p.Status.Conditions, "PendingApproval").Reason != "AwaitingGrant" || condOfV1(p.Status.Conditions, "IdentityVerified").Type != "" {
 		t.Fatalf("created: %+v", p.Status)
 	}
 	hashFor := map[string]string{}
@@ -823,7 +812,7 @@ func TestRealPostgresAgentProfileV1(t *testing.T) {
 		t.Fatalf("the granting team's answer must be an excerpt: %s", ex)
 	}
 	p = decodeProfile(t, e.want(200, "GET", base+"/assistant", person("A555555"), ""))
-	if p.Status.PublishedGeneration != 1 || condOf(p.Status.Conditions, "Ready").Status != "True" || p.Status.ExpiresAt == nil {
+	if p.Status.PublishedGeneration != 1 || condOfV1(p.Status.Conditions, "Ready").Status != "True" || p.Status.ExpiresAt == nil {
 		t.Fatalf("all grants given must publish: %+v", p.Status)
 	}
 	// Every signed-in person sees which agent profiles use a server, by name only (#2981).
@@ -840,8 +829,8 @@ func TestRealPostgresAgentProfileV1(t *testing.T) {
 		e.want(404, "GET", base+"/assistant", person("A222222"), "")
 		e.want(404, "GET", base+"/missing", person("A222222"), "")
 	})
-	// One live profile per client id.
-	e.wantReason(409, ReasonClientIDInUse, "POST", base, person("A111111"), profileJSON("aksel-studio", "copy", "", "copilot/dolly=hent"))
+	// Profiles carry no app since #3756: a second profile with the same content is fine.
+	e.want(201, "POST", base, person("A111111"), profileJSON("aksel-studio", "copy", "", "copilot/dolly=hent"))
 	// A label change keeps the generation.
 	full := decodeProfile(t, e.want(200, "GET", base+"/assistant", person("A555555"), ""))
 	same := strings.Replace(profileJSON("aksel-studio", "assistant", full.Metadata.ResourceVersion, "team-b/kodeverk=lookup", "copilot/dolly=hent"), `"name":"assistant"`, `"name":"assistant","labels":{"x":"y"}`, 1)
@@ -856,15 +845,13 @@ func TestRealPostgresAgentProfileV1(t *testing.T) {
 		t.Fatalf("a revoked grant is not a consumer: %s", c)
 	}
 	p = decodeProfile(t, e.want(200, "POST", base+"/assistant/revocation", person("P999999"), `{"reason":"incident"}`))
-	if condOf(p.Status.Conditions, "Revoked").Reason != "RevokedByPlatform" {
+	if condOfV1(p.Status.Conditions, "Revoked").Reason != "RevokedByPlatform" {
 		t.Fatalf("platform revoke: %+v", p.Status.Conditions)
 	}
 	ageAudit(t, e.db)
-	if p = decodeProfile(t, e.want(200, "GET", base+"/assistant", person("A555555"), "")); condOf(p.Status.Conditions, "Revoked").Reason != "RevokedByPlatform" {
+	if p = decodeProfile(t, e.want(200, "GET", base+"/assistant", person("A555555"), "")); condOfV1(p.Status.Conditions, "Revoked").Reason != "RevokedByPlatform" {
 		t.Fatalf("platform revoke after prune: %+v", p.Status.Conditions)
 	}
-	// Revocation freed the client id.
-	e.want(201, "POST", base, person("A111111"), profileJSON("aksel-studio", "copy", "", "copilot/dolly=hent"))
 	e.noOidLeak()
 }
 
@@ -935,7 +922,7 @@ func TestRealPostgresRevokeProfileBlocksAndClearsPending(t *testing.T) {
 	e.teamApprove(base, int(gen3.Metadata.Generation), gen3.Status.Pending.ContentHash)
 	e.want(200, "POST", base+"/approval", person("B444444"), grantBody(int(gen3.Metadata.Generation), "team-b/kodeverk", gen3.Status.Grants[0].ContentHash))
 	pub := decodeProfile(t, e.want(200, "GET", base, person("A555555"), ""))
-	if pub.Status.PublishedGeneration != int(gen3.Metadata.Generation) || condOf(pub.Status.Conditions, "Revoked").Status != "False" {
+	if pub.Status.PublishedGeneration != int(gen3.Metadata.Generation) || condOfV1(pub.Status.Conditions, "Revoked").Status != "False" {
 		t.Fatalf("restart with new content must publish: %+v", pub.Status)
 	}
 
@@ -1007,7 +994,7 @@ func TestRealPostgresRevokeProfileLegacyRowBlocked(t *testing.T) {
 	e.wantReason(422, ReasonContentBlocked, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", cur.Metadata.ResourceVersion, "team-b/kodeverk=lookup"))
 
 	// A spec that does not decode fails closed even for different content.
-	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_generations SET spec_hash = 'v1:sha256:`+strings.Repeat("0", 64)+`', spec = '{"identity":"bad"}'::jsonb WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 1`); err != nil {
+	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_generations SET spec_hash = 'v1:sha256:`+strings.Repeat("0", 64)+`', spec = '{"grants":"bad"}'::jsonb WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 1`); err != nil {
 		t.Fatal(err)
 	}
 	e.wantReason(422, ReasonContentBlocked, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", cur.Metadata.ResourceVersion, "team-b/kodeverk=lookup"))
@@ -1022,10 +1009,10 @@ func TestRealPostgresGrantProfileRefusesBlockedContent(t *testing.T) {
 	e.want(200, "POST", base+"/revocation", person("P999999"), `{"reason":"incident"}`)
 
 	// Insert a post-revoke pending generation (gen 3) copying gen 1's blocked content.
-	if _, err := e.db.pool.Exec(ctx, `INSERT INTO agent_profile_generations (namespace, name, generation, spec, spec_hash, entra_client_id,
-		submitted_by, submitted_by_kind, submitted_by_oid, identity_verified_at, grant_hashes, identity_issuer, identity_subject, created_at)
-		SELECT namespace, name, 3, spec, spec_hash, entra_client_id, submitted_by, submitted_by_kind, submitted_by_oid, identity_verified_at,
-		grant_hashes, identity_issuer, identity_subject, clock_timestamp() + interval '1 second'
+	if _, err := e.db.pool.Exec(ctx, `INSERT INTO agent_profile_generations (namespace, name, generation, spec, spec_hash,
+		submitted_by, submitted_by_kind, submitted_by_oid, grant_hashes, created_at)
+		SELECT namespace, name, 3, spec, spec_hash, submitted_by, submitted_by_kind, submitted_by_oid,
+		grant_hashes, clock_timestamp() + interval '1 second'
 		FROM agent_profile_generations WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 1`); err != nil {
 		t.Fatal(err)
 	}
@@ -1107,12 +1094,6 @@ func TestRealPostgresGrantProfileRefusesPreRevokePending(t *testing.T) {
 	if _, err := e.db.pool.Exec(ctx, `INSERT INTO agent_profile_team_approvals (namespace, name, generation, content_hash, approved_by, approved_by_oid)
 		SELECT namespace, name, generation, spec_hash, 'A555555', $1::uuid FROM agent_profile_generations
 		WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 2 ON CONFLICT DO NOTHING`, testOid("A555555")); err != nil {
-		t.Fatal(err)
-	}
-	// Generation 1 is revoked, so the app is new again (#3715): the operator group approved generation 2.
-	if _, err := e.db.pool.Exec(ctx, `INSERT INTO agent_profile_app_approvals (namespace, name, generation, content_hash, approved_by, approved_by_oid)
-		SELECT namespace, name, generation, spec_hash, 'O777777', $1::uuid FROM agent_profile_generations
-		WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 2`, testOid("O777777")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_resources SET published_generation = 2, pending_generation = $1, revoked = true WHERE namespace = 'aksel-studio' AND name = 'assistant'`, int(gen3.Metadata.Generation)); err != nil {

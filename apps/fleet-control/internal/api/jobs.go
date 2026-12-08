@@ -84,15 +84,16 @@ type Lease struct {
 }
 
 // ActiveLease is the live lease of one job attempt, for the Vertex proxy (#3575). It carries no claim token.
-// ProfileClientID comes from the job's published profile row, never from the caller.
+// WorkloadClientID is the client id the app's job was ordered with, from the job row, never from the
+// caller; null for a person's job from my-copilot (#3756).
 type ActiveLease struct {
-	JobID           int64     `json:"job_id"`
-	Team            string    `json:"team"`
-	Attempt         int       `json:"attempt"`
-	LeaseID         string    `json:"lease_id"`
-	ProfileClientID string    `json:"profile_client_id"`
-	LeaseTTLSeconds int       `json:"lease_ttl_seconds"`
-	LeaseExpiresAt  time.Time `json:"lease_expires_at"`
+	JobID            int64     `json:"job_id"`
+	Team             string    `json:"team"`
+	Attempt          int       `json:"attempt"`
+	LeaseID          string    `json:"lease_id"`
+	WorkloadClientID *string   `json:"workload_client_id"`
+	LeaseTTLSeconds  int       `json:"lease_ttl_seconds"`
+	LeaseExpiresAt   time.Time `json:"lease_expires_at"`
 	// Command is continue or cancel (kill never matches). The Vertex proxy starts no call while it is cancel (#3369).
 	Command string `json:"command"`
 }
@@ -426,9 +427,30 @@ func sweepIntervalFromEnv() (time.Duration, error) {
 // still published at the generation the job was bound to, approved,
 // unrevoked, unexpired, and all of its grants and granted MCP servers
 // remain live. A job without a profile or a bound generation (rows from
-// before v1alpha1) is never live.
-const jobProfileLive = liveProfileSQL + `r.namespace = j.submitted_spec->'agentProfile'->>'namespace' AND r.name = j.submitted_spec->'agentProfile'->>'name'
-	AND g.generation = j.agent_profile_generation AND ` + profileGrantsLiveSQL
+// before v1alpha1) is never live. An app's job also needs its workload
+// binding (jobBindingLive).
+const jobProfileLive = orderableProfileSQL + `r.namespace = j.submitted_spec->'agentProfile'->>'namespace' AND r.name = j.submitted_spec->'agentProfile'->>'name'
+	AND g.generation = j.agent_profile_generation AND ` + profileGrantsLiveSQL + ` AND ` + jobBindingLive
+
+// jobBindingLive: a person's job from my-copilot has no binding. An app's
+// job needs its binding unrevoked, still naming the job's profile, and the
+// job's client id still a live workload in it. An app's job without a
+// binding (ordered before #3756) is never live, and neither is a job ordered
+// under a generation that was revoked later: a revocation is final for it.
+// A job also dies once a published generation leaves its workload out, even
+// if a later one adds it back (BindingNarrowed).
+const jobBindingLive = `(CASE WHEN j.workload_binding_uid IS NULL THEN j.orderer_client_id = '' AND j.workload_client_id IS NULL
+	ELSE EXISTS (SELECT 1 FROM workload_binding_resources br
+		JOIN workload_binding_generations bg ON bg.namespace = br.namespace AND bg.name = br.name AND bg.generation = br.published_generation
+		JOIN workload_binding_workloads bw ON bw.namespace = br.namespace AND bw.name = br.name AND bw.generation = br.published_generation
+		WHERE br.uid = j.workload_binding_uid AND NOT br.revoked AND bg.revoked_at IS NULL AND bw.live AND bw.client_id = j.workload_client_id
+		  AND br.namespace = j.submitted_spec->'agentProfile'->>'namespace' AND bg.spec->'profileRef'->>'name' = j.submitted_spec->'agentProfile'->>'name'
+		  AND NOT EXISTS (SELECT 1 FROM workload_binding_generations rg WHERE rg.namespace = br.namespace AND rg.name = br.name
+		    AND rg.revoked_at IS NOT NULL AND rg.generation >= j.workload_binding_generation)
+		  AND NOT EXISTS (SELECT 1 FROM workload_binding_generations ng WHERE ng.namespace = br.namespace AND ng.name = br.name
+		    AND ng.approved_at IS NOT NULL AND ng.generation > j.workload_binding_generation AND ng.generation <= br.published_generation
+		    AND NOT EXISTS (SELECT 1 FROM workload_binding_workloads nw WHERE nw.namespace = ng.namespace AND nw.name = ng.name
+		      AND nw.generation = ng.generation AND nw.client_id = j.workload_client_id))) END)`
 
 // jobLive reports whether job id's profile is live (jobProfileLive).
 func jobLive(ctx context.Context, tx pgx.Tx, id int64) (bool, error) {
@@ -525,11 +547,11 @@ func (d *DB) Claim(ctx context.Context, runtime, token string, ttl time.Duration
 // errV1NotFound, so the caller cannot tell which jobs exist or how far a job has come.
 func (d *DB) ActiveLease(ctx context.Context, team string, jobID int64, attempt int) (*ActiveLease, error) {
 	var l ActiveLease
-	// One statement: the expiry, the attempt and the profile row are read together, so a heartbeat,
-	// a reclaim or a profile change cannot slip between reads.
-	err := d.pool.QueryRow(ctx, `SELECT LEAST(l.expires_at, `+d.deadline("j")+`), `+strings.ReplaceAll(ttlSQL, "expires_at", "LEAST(l.expires_at, "+d.deadline("j")+")")+`, j.id, j.team, j.attempts, l.id::text, j.command, p.client_id
+	// One statement: the expiry, the attempt, the profile and the binding are read together, so a heartbeat,
+	// a reclaim or a profile or binding change cannot slip between reads.
+	err := d.pool.QueryRow(ctx, `SELECT LEAST(l.expires_at, `+d.deadline("j")+`), `+strings.ReplaceAll(ttlSQL, "expires_at", "LEAST(l.expires_at, "+d.deadline("j")+")")+`, j.id, j.team, j.attempts, l.id::text, j.command, j.workload_client_id::text
 		`+d.activeLeaseFrom(), jobID, team, attempt).
-		Scan(&l.LeaseExpiresAt, &l.LeaseTTLSeconds, &l.JobID, &l.Team, &l.Attempt, &l.LeaseID, &l.Command, &l.ProfileClientID)
+		Scan(&l.LeaseExpiresAt, &l.LeaseTTLSeconds, &l.JobID, &l.Team, &l.Attempt, &l.LeaseID, &l.Command, &l.WorkloadClientID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errV1NotFound
 	}
@@ -543,11 +565,7 @@ func (d *DB) ActiveLease(ctx context.Context, team string, jobID int64, attempt 
 // lease lookup and the orderer token fetch so both refuse the same leases.
 func (d *DB) activeLeaseFrom() string {
 	return `FROM runtime_leases l JOIN runtime_jobs j ON j.id = l.job_id
-		CROSS JOIN LATERAL (SELECT r.published_client_id::text AS client_id FROM (` + jobProfileLive + `) live
-			JOIN agent_profile_resources r ON r.namespace = live.namespace AND r.name = live.name
-			JOIN agent_profile_generations g ON g.namespace = r.namespace AND g.name = r.name AND g.generation = live.generation
-			WHERE r.published_client_id IS NOT NULL AND g.entra_client_id = r.published_client_id) p
-		WHERE j.id = $1 AND j.team = $2 AND j.attempts = $3
+		WHERE EXISTS (` + jobProfileLive + `) AND j.id = $1 AND j.team = $2 AND j.attempts = $3
 		  AND l.ended_at IS NULL AND l.expires_at > clock_timestamp()
 		  AND COALESCE(` + d.deadline("j") + ` > clock_timestamp(), true)
 		  AND j.state = 'leased' AND j.command <> 'kill'

@@ -49,7 +49,7 @@ func TestRealPostgresRepositoryBindingLifecycle(t *testing.T) {
 	a1, a2, b4 := person("A111111"), person("A222222"), person("B444444")
 
 	b := decodeBinding(t, e.want(http.StatusCreated, "POST", base, a1, bindingJSON("team-a", "app", 101, testOrgID)))
-	if c := condOf(b.Status.Conditions, "Approved"); c.Status != "False" || c.Reason != "AwaitingApproval" || b.Metadata.Generation != 1 || b.Status.DeclarationVerifiedAt != nil {
+	if c := condOfV1(b.Status.Conditions, "Approved"); c.Status != "False" || c.Reason != "AwaitingApproval" || b.Metadata.Generation != 1 || b.Status.DeclarationVerifiedAt != nil {
 		t.Fatalf("new binding: %+v", b)
 	}
 
@@ -66,7 +66,7 @@ func TestRealPostgresRepositoryBindingLifecycle(t *testing.T) {
 	e.wantReason(http.StatusConflict, ReasonGenerationNotPending, "POST", base+"/app/approval", a2, `{"generation":2}`)
 
 	b = decodeBinding(t, e.want(http.StatusOK, "POST", base+"/app/approval", a2, `{"generation":1}`))
-	if c := condOf(b.Status.Conditions, "Approved"); c.Status != "True" || c.ObservedGeneration != 1 {
+	if c := condOfV1(b.Status.Conditions, "Approved"); c.Status != "True" || c.ObservedGeneration != 1 {
 		t.Fatalf("approved binding: %+v", b)
 	}
 	e.wantReason(http.StatusConflict, ReasonAlreadyGranted, "POST", base+"/app/approval", a2, `{"generation":1}`)
@@ -86,7 +86,7 @@ func TestRealPostgresRepositoryBindingLifecycle(t *testing.T) {
 	e.wantReason(http.StatusUnprocessableEntity, ReasonInvalid, "POST", base+"/app/revocation", a1, fmt.Sprintf(`{"reason":%q}`, strings.Repeat("x", 501)))
 	e.want(http.StatusOK, "POST", base+"/app/revocation", a1, `{"reason":"repo moved"}`)
 	b = decodeBinding(t, e.want(http.StatusOK, "GET", base+"/app", a2, ""))
-	if c := condOf(b.Status.Conditions, "Approved"); c.Status != "False" || c.Reason != "Revoked" || b.Status.RevokedAt == nil {
+	if c := condOfV1(b.Status.Conditions, "Approved"); c.Status != "False" || c.Reason != "Revoked" || b.Status.RevokedAt == nil {
 		t.Fatalf("revoked binding still reads as live: %+v", b)
 	}
 	e.wantReason(http.StatusConflict, ReasonGenerationRevoked, "POST", base+"/app/approval", a2, `{"generation":1}`)
@@ -224,7 +224,7 @@ func TestRealPostgresRepositoryBindingAuditFailureLeavesState(t *testing.T) {
 		t.Fatalf("revocation without audit: %d", code)
 	}
 	after := decodeBinding(t, e.want(http.StatusOK, "GET", base+"/app", person("A222222"), ""))
-	if after.Metadata.ResourceVersion != before.Metadata.ResourceVersion || condOf(after.Status.Conditions, "Approved").Reason != "AwaitingApproval" {
+	if after.Metadata.ResourceVersion != before.Metadata.ResourceVersion || condOfV1(after.Status.Conditions, "Approved").Reason != "AwaitingApproval" {
 		t.Fatalf("state changed without audit: before %+v after %+v", before, after)
 	}
 }
@@ -269,7 +269,7 @@ func TestRealPostgresRepositoryBindingConcurrent(t *testing.T) {
 		t.Fatalf("approve/revoke: %d %d", ap, rv)
 	}
 	b := decodeBinding(t, e.want(http.StatusOK, "GET", base+"/two", person("A111111"), ""))
-	if condOf(b.Status.Conditions, "Approved").Reason != "Revoked" {
+	if condOfV1(b.Status.Conditions, "Approved").Reason != "Revoked" {
 		t.Fatalf("approve/revoke final state: %+v", b)
 	}
 	want := 2

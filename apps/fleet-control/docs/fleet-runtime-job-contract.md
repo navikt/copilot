@@ -90,7 +90,7 @@ When the sandbox refuses or stops the actor, send `POST /runtime/v1/fail` with `
 
 The Vertex proxy in fleet-gateway-runtime asks fleet-control whether one job attempt holds a live lease: `GET /internal/v1/runtime/leases?job_id=<n>&team=<namespace>&attempt=<n>`. It takes `team` and `attempt` from the `sub` of a verified actor JWT (`actor/fleet-<team>/j-<job>-<attempt>`, #3575). The route is off unless `FLEET_LEASE_LOOKUP=on` (empty is off; any other value fails startup). It has no ingress and accepts only the fleet-gateway-runtime Entra app token (dev clusters only), checked like every `/internal` route (Texas, plus `aud` and `iss` in fleet-control). The fleet-gateway app gets `403`.
 
-`200 OK` returns `job_id`, `team`, `attempt`, `lease_id`, `profile_client_id`, `lease_ttl_seconds`, `lease_expires_at` and `command` (`continue` or `cancel`), with `Cache-Control: no-store`. `profile_client_id` is the published Entra client of the job's agent profile, read from fleet-control's own profile row. The proxy decides model and profile access from it, never from token claims. The answer never has `claim_token` or job params.
+`200 OK` returns `job_id`, `team`, `attempt`, `lease_id`, `workload_client_id`, `lease_ttl_seconds`, `lease_expires_at` and `command` (`continue` or `cancel`), with `Cache-Control: no-store`. `workload_client_id` is the Entra client id of the app that ordered the job, recorded on the job row from its WorkloadBinding at order time, and `null` for a person's job from my-copilot. The lease is live only while that binding is unrevoked, still binds the client id and names the job's profile. The proxy never takes it from token claims. The answer never has `claim_token` or job params.
 
 | HTTP | Meaning |
 | --- | --- |

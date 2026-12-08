@@ -72,7 +72,7 @@ func getCatalogEntry(w http.ResponseWriter, r *http.Request, _ caller, db *DB) e
 func (d *DB) consumers(ctx context.Context, server string) ([]ConsumerRef, error) {
 	rows, err := d.pool.Query(ctx, `SELECT r.namespace, r.name FROM agent_profile_resources r
 		JOIN agent_profile_grants g ON g.namespace = r.namespace AND g.name = r.name AND g.generation = r.published_generation
-		WHERE g.server = $1 AND g.revoked_at IS NULL AND NOT r.revoked AND r.published_client_id IS NOT NULL
+		WHERE g.server = $1 AND g.revoked_at IS NULL AND NOT r.revoked
 		ORDER BY r.namespace, r.name`, server)
 	if err != nil {
 		return nil, err

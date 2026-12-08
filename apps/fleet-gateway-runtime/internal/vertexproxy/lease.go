@@ -41,7 +41,7 @@ func (l *Lease) State() (end time.Time, changed <-chan struct{}, live bool) {
 //	403, 5xx, any other status                          noPublish  outage
 //	timeout, transport or Texas error                   noPublish  outage
 //	malformed body: bad JSON, other job, team or        noPublish  outage
-//	  attempt, no lease ID or profile, ttl missing, < 0 or > 3600, unknown command
+//	  attempt, no lease ID, a workload client ID that is not a UUID, ttl missing, < 0 or > 3600, unknown command
 //
 // Only answers from the lookup handler itself carry no-store, so only they are verdicts.
 //

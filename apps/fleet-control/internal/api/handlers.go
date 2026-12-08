@@ -53,7 +53,7 @@ func (s *server) routes(a *auth.Authz, adminClientID string, teams auth.TeamDire
 			manifest = ra.allow
 		}
 		s.bindingRoutes(g, manifest)
-		s.appApprovalRoutes(g)
+		s.bindingOperatorRoutes(g)
 	}
 
 	if ra != nil {

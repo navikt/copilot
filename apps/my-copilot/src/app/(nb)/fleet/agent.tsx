@@ -212,9 +212,8 @@ function GrantTag({ given, team }: { given: string; team: string }) {
 }
 
 /** The pending spec in a few lines, so the approver sees what they approve. */
-function SpecSummary({ spec, namespace }: { spec: AgentProfileSpec; namespace: string }) {
+function SpecSummary({ spec }: { spec: AgentProfileSpec }) {
   const rows: [string, string][] = [
-    ["Appen som bestiller", `${spec.identity.cluster}/${namespace}/${spec.identity.app}`],
     [
       "MCP-servere",
       (spec.grants ?? []).map((g) => `${refKey(g.serverRef)}: ${g.allowedTools.join(", ")}`).join("; ") || "Ingen",
@@ -255,7 +254,7 @@ function TeamApproval({ profile: p, me, teams }: { profile: AgentProfile; me?: s
       <BodyLong>
         Alle team bak MCP-serverne har godkjent tilgangen. Se over versjon {pending.generation} før du godkjenner.
       </BodyLong>
-      <SpecSummary spec={pending.spec} namespace={p.metadata.namespace} />
+      <SpecSummary spec={pending.spec} />
       {own ? (
         <Alert variant="info" size="small">
           Du sendte inn denne versjonen. En annen på {p.metadata.namespace} må godkjenne den.
@@ -304,7 +303,7 @@ function AppApproval({ app, me }: { app: AgentProfile; me?: string }) {
         Team: {team}
         {pending.submittedBy?.displayName && `. Sendt inn av ${pending.submittedBy.displayName}`}
       </BodyShort>
-      <SpecSummary spec={pending.spec} namespace={team} />
+      <SpecSummary spec={pending.spec} />
       {own ? (
         <Alert variant="info" size="small">
           Du sendte inn denne versjonen. En annen på team copilot må godkjenne appen som bestiller.
@@ -312,7 +311,7 @@ function AppApproval({ app, me }: { app: AgentProfile; me?: string }) {
       ) : (
         <ConfirmForm
           onSubmit={approve.onSubmit}
-          heading={`Godkjenne appen som bestiller, ${pending.spec.identity.app} fra ${team}?`}
+          heading={`Godkjenne appen til agentprofilen ${app.metadata.name}?`}
           question={`Versjon ${pending.generation} tas i bruk med en gang. Agenten får tilgangene og kvoten som står over.`}
           confirm="Godkjenn appen som bestiller"
           variant="secondary"
@@ -451,7 +450,6 @@ export function AgentDetailView({
       <Detaljer
         rows={[
           ["Team", p.metadata.namespace],
-          ["Appen som bestiller", `${spec.identity.cluster}/${p.metadata.namespace}/${spec.identity.app}`],
           [
             "Kvote",
             `${n(spec.quota.requestsPerMinute)} kall i minuttet, ${n(spec.quota.dailyCalls)} kall i døgnet, ${n(spec.quota.dailyCallsPerUser)} per bruker i døgnet, ${n(spec.quota.maxInFlight)} samtidige kall. fleet-gateway avviser kall over kvoten.`,
