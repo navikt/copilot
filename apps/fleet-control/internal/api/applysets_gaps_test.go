@@ -231,4 +231,11 @@ func TestRealPostgresApplySetPersonDraftPending(t *testing.T) {
 	m := decodeServer(t, e.want(http.StatusOK, "GET", nsBase+"team-a/mcpservers/svc", person("A111111"), ""))
 	e.want(http.StatusOK, "PUT", nsBase+"team-a/mcpservers/svc", person("A111111"), readServerJSON("team-a", "svc", m.Metadata.ResourceVersion, "fleet", "t1", "t2"))
 	e.applyAt(http.StatusConflict, ReasonPersonDraftPending, shaN(2), "git")
+	// The same set as a preview against the verified binding: 200 with the cause.
+	pr := func(c map[string]any) {
+		c["event_name"], c["ref"], c["sha"] = "pull_request", "refs/pull/1/merge", shaN(3)
+	}
+	if code, _, raw := e.postApplyRaw(applySetJSON(shaN(3), "team-a", "app", readServerJSON("team-a", "svc", "", "git", "t1")), pr); code != http.StatusOK || !strings.Contains(raw, ReasonPersonDraftPending) {
+		t.Fatalf("preview: %d %s", code, raw)
+	}
 }

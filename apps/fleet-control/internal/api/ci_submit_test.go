@@ -141,7 +141,8 @@ func TestRealPostgresCIConstraints(t *testing.T) {
 	}
 }
 
-// Old User rows without an oid stay revocable: the insert-only oid trigger and the CI constraint do not touch them.
+// Old User rows without an oid stay revocable and editable: the oid trigger refuses only a write that makes a
+// User row without an oid, and the CI constraint does not touch them.
 func TestRealPostgresRevokeLegacyUserWithoutOid(t *testing.T) {
 	e := newApisEnv(t)
 	e.srv.operatorTeam = "copilot"
