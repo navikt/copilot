@@ -2,12 +2,16 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"regexp"
+	"strconv"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -21,20 +25,17 @@ const applySetMaxBody = 256 << 10
 // declaration is spec.declaration: the repo's .nais/fleet/repositorybinding.yaml as the pinned workflow read it
 // at the token's sha. It only picks one of the bindings the token's repository already has (#3597).
 type declaration struct {
-	APIVersion string `json:"apiVersion"`
-	Kind       string `json:"kind"`
+	Source     *source `json:"source,omitempty"`
+	APIVersion string  `json:"apiVersion"`
+	Kind       string  `json:"kind"`
 	Metadata   struct {
 		Namespace string `json:"namespace"`
 		Name      string `json:"name"`
 	} `json:"metadata"`
 }
 
-// errApplyPending ends the apply transaction until #3599 adds the objects: everything rolls back, so the slot
-// is never kept by an apply that stored nothing.
-var errApplyPending = stErr(http.StatusNotFound, ReasonNotFound, "applysets is not available yet")
-
-// applySets runs the #3597 checks: binding from the token, declaration, default branch, first verification.
-// #3599 adds the objects; until then nothing commits and the answer is 404.
+// applySets is POST applysets: fleet-ci forwards the platform workflow's ApplySet with the team's GitHub token.
+// Identity, sha, ref and event come only from the token; the body is trusted as far as the pinned workflow is.
 func (s *server) applySets(w http.ResponseWriter, r *http.Request) {
 	claims := CIClaimsOf(r.Context())
 	tc := callerOf(r.Context())
@@ -47,6 +48,11 @@ func (s *server) applySets(w http.ResponseWriter, r *http.Request) {
 		writeCIStatus(w, r, errDBUnavailable)
 		return
 	}
+	// First: with the switch on, the jti reservation in ciRoute is the only write.
+	if err := db.ciKillSwitch(r.Context()); err != nil {
+		writeCIStatus(w, r, err)
+		return
+	}
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, applySetMaxBody))
 	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
 		writeCIStatus(w, r, stErr(http.StatusRequestEntityTooLarge, ReasonRequestTooLarge, "request body exceeds 256 KiB"))
@@ -56,14 +62,9 @@ func (s *server) applySets(w http.ResponseWriter, r *http.Request) {
 		writeCIStatus(w, r, stErr(http.StatusBadRequest, ReasonBadRequest, "the body is not valid JSON"))
 		return
 	}
-	// shortcut: only spec.declaration is read; #3599 decodes the whole ApplySet strictly.
-	var in struct {
-		Spec struct {
-			Declaration *declaration `json:"declaration"`
-		} `json:"spec"`
-	}
-	if json.Unmarshal(raw, &in) != nil {
-		writeCIStatus(w, r, invalid("spec.declaration", "is not a RepositoryBinding declaration"))
+	in, objs, err := parseApplySet(raw, claims)
+	if err != nil {
+		writeCIStatus(w, r, err)
 		return
 	}
 	b, err := db.resolveBinding(r.Context(), claims, in.Spec.Declaration)
@@ -71,14 +72,50 @@ func (s *server) applySets(w http.ResponseWriter, r *http.Request) {
 		writeCIStatus(w, r, err)
 		return
 	}
-	if claims.EventName == "pull_request" {
-		writeCIStatus(w, r, errApplyPending)
+	if left, rerr := db.ciRate(r.Context(), b.Metadata.UID); rerr != nil {
+		if left > 0 {
+			w.Header().Set("Retry-After", strconv.Itoa(int(left.Seconds())+1))
+		}
+		writeCIStatus(w, r, rerr)
 		return
 	}
-	c := caller{Kind: "Application", Ident: "fleet-ci", Azp: tc.azp, CI: true}
-	writeCIStatus(w, r, db.applyBinding(r.Context(), c, claims, b.Metadata.UID, requestID(r), func(context.Context, pgx.Tx, bindingRow) error {
-		return errApplyPending
-	}))
+	for i := range objs {
+		if verr := s.validateApplyObject(b, &objs[i]); verr != nil {
+			writeCIStatus(w, r, verr)
+			return
+		}
+	}
+	c := caller{Kind: "Application", Ident: "fleet-ci", Azp: tc.azp, CI: true, BindingUID: b.Metadata.UID, CIActorID: claims.ActorID}
+	c.CIAudit = map[string]any{"origin": originCI, "sha": claims.SHA, "run_id": claims.RunID, "run_attempt": claims.RunAttempt,
+		"ci_actor_id": claims.ActorID, "repository_id": claims.RepositoryID, "binding_uid": b.Metadata.UID, "request_id": requestID(r)}
+	if claims.EventName == "pull_request" {
+		// Before the first verified apply the binding may not be this repo's yet: validation only, nothing live.
+		if b.Status.DeclarationVerifiedAt == nil {
+			writeObject(w, http.StatusOK, previewOut{APIVersion: apiGroupVersion, Kind: "ApplySet", Status: previewStatus{Causes: []previewCause{}}})
+			return
+		}
+		out, perr := db.previewApply(r.Context(), c, claims, b.Metadata.UID, objs, s.devPublish)
+		if perr != nil {
+			writeCIStatus(w, r, perr)
+			return
+		}
+		writeObject(w, http.StatusOK, out)
+		return
+	}
+	sum := sha256.Sum256(raw)
+	out, err := db.applyObjects(r.Context(), c, claims, b.Metadata.UID, hex.EncodeToString(sum[:]), in.Spec.Declaration, objs, requestID(r),
+		s.devPublish, func() bool { return s.ci.WorkflowAllowed(claims.JobWorkflowSHA) })
+	if err != nil {
+		writeCIStatus(w, r, err)
+		return
+	}
+	writeObject(w, out.code, json.RawMessage(out.body))
+	// Only after commit, never on replay; a client that hangs up does not cancel them.
+	nctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+	defer cancel()
+	for _, p := range out.published {
+		s.notifyServer(nctx, db, "auto", p.ns, p.name, "owner", p.changed...)
+	}
 }
 
 // requestID is fleet-ci's X-Request-Id for the audit row, dropped unless short and plain.
@@ -143,26 +180,6 @@ func (d *DB) resolveBinding(ctx context.Context, gh *auth.GitHubClaims, decl *de
 func bindingLive(b bindingRow) bool {
 	// scanBindingRow sets Approved=True only when approved_generation = generation and not revoked.
 	return b.Status.RevokedAt == nil && len(b.Status.Conditions) == 1 && b.Status.Conditions[0].Status == "True"
-}
-
-// applyBinding is the PR1 transaction: lock and re-check the binding, then on first use take the repository's
-// global slot. effects runs in the same transaction; its error rolls everything back, the slot included. #3599
-// puts the advisory lock before lockBindingForApply and the replay check between the two.
-func (d *DB) applyBinding(ctx context.Context, c caller, gh *auth.GitHubClaims, uid, requestID string,
-	effects func(context.Context, pgx.Tx, bindingRow) error) error {
-	return pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
-		if err := startApplyTx(ctx, tx); err != nil {
-			return err
-		}
-		b, err := lockBindingForApply(ctx, tx, gh, uid)
-		if err != nil {
-			return err
-		}
-		if err := verifyDeclaration(ctx, tx, c, gh, b, requestID); err != nil {
-			return err
-		}
-		return effects(ctx, tx, b)
-	})
 }
 
 // startApplyTx is the first statement of an apply transaction: every lock after it (advisory, FOR UPDATE)

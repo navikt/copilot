@@ -24,7 +24,7 @@ const profile = (over: Partial<AgentProfile["status"]> = {}) =>
     metadata: { namespace: "team-a", name: "agent" },
     spec,
     status: {
-      pending: { generation: 3, spec, contentHash: "v1:sha256:shown", submittedBy: { kind: "User", name: "A111111" } },
+      pending: { generation: 3, spec, contentHash: "v1:sha256:shown", submittedBy: { kind: "User", team: "team-a" } },
       grants: [{ serverRef: spec.grants[0].serverRef, granted: true }],
       conditions: [
         { type: "Ready", status: "False", reason: "PendingApproval" },
@@ -42,7 +42,9 @@ describe("team approval on the agent profile", () => {
   });
 
   it("hides the button from the submitter", () => {
-    render(<AgentDetailView profile={profile()} events={null} teams={["team-a"]} me="A111111" />);
+    const own = profile();
+    own.status.pending!.submittedBy = { kind: "User", team: "team-a", self: true };
+    render(<AgentDetailView profile={own} events={null} teams={["team-a"]} me="A111111" />);
     expect(screen.queryByRole("button", { name: "Godkjenn agentprofilen" })).toBeNull();
     expect(screen.getByText(/Du sendte inn denne versjonen/)).toBeTruthy();
   });
@@ -90,7 +92,7 @@ describe("team approval on the agent profile", () => {
       <AgentDetailView
         profile={profile({
           conditions: [],
-          teamApprovedBy: { name: "B222222", displayName: "Kari Nordmann" },
+          teamApprovedBy: { kind: "User", displayName: "Kari Nordmann" },
           teamApprovedAt: "2026-12-01T10:00:00Z",
         })}
         events={null}
@@ -110,9 +112,9 @@ describe("team copilot approval on the agent profile", () => {
           generation: 4,
           spec: auto,
           contentHash: "v1:sha256:op",
-          submittedBy: { kind: "User", name: "A111111" },
+          submittedBy: { kind: "User", team: "team-a" },
         },
-        teamApprovedBy: { name: "B222222", displayName: "Kari Nordmann" },
+        teamApprovedBy: { kind: "User", displayName: "Kari Nordmann" },
         awaitingOperatorApproval: true,
         conditions: [{ type: "PendingApproval", status: "True", reason: "AwaitingOperatorApproval" }],
         ...over,
@@ -131,12 +133,19 @@ describe("team copilot approval on the agent profile", () => {
   });
 
   it("is hidden for the submitter and the team approver, with the reason", () => {
-    for (const me of ["A111111", "B222222", undefined]) {
-      const { unmount } = render(<AgentDetailView profile={waiting()} events={null} teams={[]} me={me} operatorView />);
+    const submitter = waiting();
+    submitter.status.pending!.submittedBy = { kind: "User", team: "team-a", self: true };
+    const approver = waiting({ teamApprovedBy: { kind: "User", displayName: "Kari Nordmann", self: true } });
+    for (const [p, me] of [
+      [submitter, "A111111"],
+      [approver, "B222222"],
+      [waiting(), undefined],
+    ] as const) {
+      const { unmount } = render(<AgentDetailView profile={p} events={null} teams={[]} me={me} operatorView />);
       expect(screen.queryByRole("button", { name: BTN })).toBeNull();
       unmount();
     }
-    render(<AgentDetailView profile={waiting()} events={null} teams={[]} me="A111111" operatorView />);
+    render(<AgentDetailView profile={submitter} events={null} teams={[]} me="A111111" operatorView />);
     expect(screen.getByText(/En annen på team copilot må godkjenne den/)).toBeTruthy();
   });
 

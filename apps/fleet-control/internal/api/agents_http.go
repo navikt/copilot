@@ -163,7 +163,7 @@ func (s *server) getProfileGeneration(w http.ResponseWriter, r *http.Request, c 
 	}
 	obj.Spec = g.Spec
 	obj.Metadata.Generation = int64(n)
-	obj.Status = AgentProfileStatus{ObservedGeneration: obj.Status.ObservedGeneration, ContentHash: g.Hash, SubmittedBy: g.submitter(), ApprovedAt: g.ApprovedAt,
+	obj.Status = AgentProfileStatus{ObservedGeneration: obj.Status.ObservedGeneration, ContentHash: g.Hash, SubmittedBy: g.submitter(r.Context()), ApprovedAt: g.ApprovedAt,
 		ExpiresAt: g.ExpiresAt, Grants: grantHashStatus(g)}
 	writeObject(w, http.StatusOK, obj)
 	return nil
@@ -202,6 +202,9 @@ func (s *server) submitProfileHTTP(w http.ResponseWriter, r *http.Request, c cal
 		return err
 	}
 	if err = db.submitProfile(r.Context(), c, in.Metadata, spec, create); err != nil {
+		return err
+	}
+	if err = setDecision(r.Context(), w, db, "agentprofiles", ns, in.Metadata.Name); err != nil {
 		return err
 	}
 	obj, err := db.profileObject(r.Context(), ns, in.Metadata.Name)

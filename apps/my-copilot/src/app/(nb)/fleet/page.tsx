@@ -99,7 +99,7 @@ export default async function FleetPage({ searchParams }: Props) {
     >
       {picked ? (
         <>
-          <TeamStats servers={picked.servers} me={me} />
+          <TeamStats servers={picked.servers} />
           {/* Outside the pending block: in dev nothing waits, yet the dev-only notice still applies. */}
           <BodyLong size="small">{approvalRule()}</BodyLong>
           {(pending.length > 0 || picked.servers.some((s) => s.status.pending)) && (

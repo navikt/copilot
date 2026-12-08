@@ -24,8 +24,8 @@ type Metadata = {
   annotations?: Record<string, string>;
 };
 export type Condition = { type: string; status: string; reason: string; message?: string; lastTransitionTime?: string };
-// name is the NAVident; displayName is the person's name, absent on older rows. team is the team they acted in.
-type Actor = { kind?: string; name: string; displayName?: string; team?: string; clientID?: string };
+// A person has displayName (when known), team and self, never a NAVident; name is set only for an app or Fleet itself.
+type Actor = { kind: string; name?: string; displayName?: string; team?: string; clientID?: string; self?: boolean };
 export type ServerRef = { group: string; kind: string; namespace: string; name: string };
 
 export type MCPServerSpec = {
@@ -133,17 +133,21 @@ export type CatalogEntry = {
 
 export type AuditEvent = {
   at: string;
-  actor: Actor;
+  /** Absent on rows from before fleet-control recorded who acted. */
+  actor?: Actor;
   action: string;
   generation?: number;
   /** Per action: rolled_back has from and reason, revoked has reason. */
   detail?: { from?: number; reason?: string };
 };
 
-/** An active job kill switch. scope is "global" or "team:<name>"; no row means off. */
-export type KillSwitch = { scope: string; reason: string; setBy: string; setAt: string; setByOperator: boolean };
+/** One job kill switch: metadata.name "global", or "team" in the team's namespace. The list holds only engaged switches. */
+export type KillSwitch = {
+  metadata: { name: "global" | "team"; namespace?: string };
+  status: { engaged: boolean; reason?: string; setBy?: Actor; setAt?: string; setByOperator?: boolean };
+};
 
-const SCOPE = /^(global|team:[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)$/;
+const TEAM_NS = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
 /** Checks the list's shape: anything else is unavailable, never an empty list that reads as «off». */
 export function killSwitchList(data: unknown): List<KillSwitch> {
@@ -151,15 +155,19 @@ export function killSwitchList(data: unknown): List<KillSwitch> {
   const ok =
     d?.kind === "KillSwitchList" &&
     Array.isArray(d.items) &&
-    d.items.every(
-      (i: Partial<KillSwitch> | null) =>
-        typeof i?.scope === "string" &&
-        SCOPE.test(i.scope) &&
-        typeof i.reason === "string" &&
-        typeof i.setBy === "string" &&
-        typeof i.setAt === "string" &&
-        typeof i.setByOperator === "boolean"
-    );
+    d.items.every((i: Partial<KillSwitch> | null) => {
+      const m = i?.metadata;
+      const st = i?.status;
+      return (
+        ((m?.name === "global" && m.namespace === undefined) ||
+          (m?.name === "team" && typeof m.namespace === "string" && TEAM_NS.test(m.namespace))) &&
+        st?.engaged === true &&
+        typeof st.reason === "string" &&
+        (st.setBy === undefined || (typeof st.setBy === "object" && typeof st.setBy?.kind === "string")) &&
+        typeof st.setAt === "string" &&
+        typeof st.setByOperator === "boolean"
+      );
+    });
   if (!ok) throw new FleetControlError(502);
   return { items: d.items as KillSwitch[] };
 }
@@ -463,7 +471,7 @@ export const fleetApi = {
     fleetGet<RuntimeBinding>(`${API}/runtimebindings/${seg(name)}/revocation`, "POST", {}),
   /** engage never takes a resourceVersion: a stop must not fail on a stale page. */
   setKillSwitch: (team: string | null, verb: "engage" | "release", reason: string) =>
-    fleetGet<List<KillSwitch>>(
+    fleetGet<KillSwitch>(
       `${team === null ? API : ns(team)}/killswitches/${team === null ? "global" : "team"}/${verb}`,
       "POST",
       {

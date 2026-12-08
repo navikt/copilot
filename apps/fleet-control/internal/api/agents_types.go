@@ -44,6 +44,7 @@ type AgentProfileSpec struct {
 	Quota     AgentQuotaV1   `json:"quota"`
 	DPIA      *AgentDPIAV1   `json:"dpia,omitempty"`
 	Sandbox   *AgentSandbox  `json:"sandbox,omitempty"`
+	Harness   *AgentHarness  `json:"harness,omitempty"`
 }
 
 // AgentSandbox is reserved (#3717 point 10): exactly one of preset, toolchain or image.
@@ -96,3 +97,12 @@ type AgentProfileV1 struct {
 	Spec       AgentProfileSpec   `json:"spec"`
 	Status     AgentProfileStatus `json:"status"`
 }
+
+// AgentHarness is reserved (F179): exactly one of preset or image. Only a preset from
+// harnessPresets (F178) is accepted yet; {} means no field, and Fleet chooses per run type.
+type AgentHarness struct {
+	Preset *string         `json:"preset,omitempty"`
+	Image  json.RawMessage `json:"image,omitempty"`
+}
+
+var harnessPresets = []string{"opencode", "openai-agents"}

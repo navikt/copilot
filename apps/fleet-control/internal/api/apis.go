@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jackc/pgx/v5"
 	"log/slog"
 	"net/http"
 	"regexp"
@@ -35,26 +36,62 @@ type apisRequest struct {
 	environment, correlationID string
 }
 
-// Actor is who did something. Name is the NAVident for a User. The Entra
-// oid is stored but never part of an Actor.
+// Actor is who did something. A User is shown by displayName and team, never
+// by NAVident or oid (#3717); Name is set only for an Application or System.
 type Actor struct {
-	// Kind is empty only for rows written before 005: the
-	// code never guesses it from the name.
-	Kind     string `json:"kind,omitempty"`
-	Name     string `json:"name"`
+	Kind     string `json:"kind"`
+	Name     string `json:"name,omitempty"`
 	ClientID string `json:"clientID,omitempty"`
 	// DisplayName is the person's name from person_names, empty when unknown.
 	DisplayName string `json:"displayName,omitempty"`
 	// Team is the team the actor acted in, so a person without a known name
 	// still has something to show (#3717).
 	Team string `json:"team,omitempty"`
+	// Self is true when the actor is the caller, so the UI can spot its own submissions without the NAVident.
+	Self bool `json:"self,omitempty"`
+}
+
+// identInDetail finds a NAVident anywhere in a string, also after _ - or . (Kari_A123456), but not inside a
+// longer run of letters and digits such as a content hash.
+var identInDetail = regexp.MustCompile(`(?:^|[^A-Za-z0-9])[A-Za-z][0-9]{6}(?:$|[^0-9])`)
+
+// identInText is identInDetail or a UUID; a stored name holding either is not shown.
+var identInText = regexp.MustCompile(identInDetail.String() + `|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-`)
+
+// actorCtx is what newActor needs from the request: the caller's oid, to set Self, and the operator team,
+// the team an operator approval was made in.
+type actorCtx struct{ oid, operatorTeam string }
+
+type actorCtxKey struct{}
+
+func operatorTeamOf(ctx context.Context) string {
+	a, _ := ctx.Value(actorCtxKey{}).(actorCtx)
+	return a.operatorTeam
+}
+
+// newActor is the public Actor for a stored actor: kind, ident or app name, the oid (only to set Self), the name from person_names and
+// the team it acted in. An unknown kind (rows before 005) gives nil, so the Actor is left out, never guessed.
+func newActor(ctx context.Context, kind, name, oid, display, team string) *Actor {
+	switch kind {
+	case "User":
+		if identInText.MatchString(display) {
+			display = ""
+		}
+		a, _ := ctx.Value(actorCtxKey{}).(actorCtx)
+		return &Actor{Kind: kind, DisplayName: display, Team: team, Self: a.oid != "" && a.oid == oid}
+	case "Application", "CI":
+		return &Actor{Kind: "Application", Name: name, Team: team}
+	case "System":
+		return &Actor{Kind: kind, Name: name}
+	}
+	return nil
 }
 
 // ObjectMeta is the metadata every resource carries. On POST and PUT the
 // server ignores uid, generation and creationTimestamp from the client.
 type ObjectMeta struct {
 	Name              string            `json:"name"`
-	Namespace         string            `json:"namespace"`
+	Namespace         string            `json:"namespace,omitempty"`
 	UID               string            `json:"uid,omitempty"`
 	ResourceVersion   string            `json:"resourceVersion,omitempty"`
 	Generation        int64             `json:"generation,omitempty"`
@@ -224,18 +261,13 @@ func (c caller) actor() Actor {
 
 type apisHandler func(w http.ResponseWriter, r *http.Request, c caller, db *DB) error
 
-// apis guards a person route. Every step fails closed: a token without a
+// apisFor guards a person route. Every step fails closed: a token without a
 // person, an oid or the right azp is 401; Texas, the team lookup or the
 // database unavailable is 503. Membership is checked by the handler, before
-// any lookup.
-func (s *server) apis(a *auth.Authz, adminClientID string, teams auth.TeamDirectory, kind string, h apisHandler) http.HandlerFunc {
-	return s.apisFor(a, adminClientID, teams, kind, false, h)
-}
-
-// apisFor is apis; delegated also lets a person's token from another app
-// through, with caller.ClientID set. Teams are looked up for both, so an
+// any lookup. delegated also lets a person's token from another app
+// through, with caller.ClientID set. dryOK allows ?dryRun=All. Teams are looked up for both, so an
 // order through the app can require membership of the profile's team (F148).
-func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDirectory, kind string, delegated bool, h apisHandler) http.HandlerFunc {
+func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDirectory, kind string, delegated, dryOK bool, h apisHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// Always server-made: a caller-supplied value could carry personal data into audit and logs.
 		var id [16]byte
@@ -287,8 +319,27 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 			writeStatus(w, r, kind, errDBUnavailable)
 			return
 		}
+		ctx = context.WithValue(ctx, actorCtxKey{}, actorCtx{oid, s.operatorTeam})
+		dry, err := parseDryRun(r, dryOK)
+		if err != nil {
+			writeStatus(w, r, kind, err)
+			return
+		}
+		if dry {
+			writeStatus(w, r, kind, dryRun(ctx, w, r, db, func(ctx context.Context, w http.ResponseWriter, r *http.Request, tx *DB) error {
+				if displayName != "" {
+					// The same display name a real write stores, so the answer shows it too; rolled back with the rest.
+					// In a savepoint: a failure is logged and the write goes on, as without dryRun.
+					if err := pgx.BeginFunc(ctx, tx.pool, func(sp pgx.Tx) error { return (&DB{pool: sp}).rememberName(ctx, ident, displayName) }); err != nil {
+						slog.WarnContext(ctx, "store display name failed", "error", err)
+					}
+				}
+				return h(w, r.WithContext(ctx), c, tx)
+			}))
+			return
+		}
 		if r.Method != http.MethodGet && displayName != "" {
-			// A missing name only costs the UI a fallback to the ident; never block the write.
+			// A missing name only costs the UI a fallback to the team; never block the write.
 			if err := db.rememberName(ctx, ident, displayName); err != nil {
 				slog.WarnContext(ctx, "store display name failed", "error", err)
 			}
@@ -351,7 +402,7 @@ func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID str
 		{"POST " + ns + "repositorybindings/{name}/revocation", "repositorybindings", revokeBinding},
 	}
 	for _, rt := range routes {
-		h := s.apis(a, adminClientID, teams, rt.kind, rt.h)
+		h := s.apisFor(a, adminClientID, teams, rt.kind, false, dryRunnable[rt.pattern], rt.h)
 		if rt.pattern == "GET "+apisPrefix+"/agentprofiles" {
 			h = s.withProfileQueue(h)
 		}
@@ -363,7 +414,7 @@ func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID str
 		"GET " + ns + "agentjobs/{name}":              getJobV1,
 		"POST " + ns + "agentjobs/{name}/termination": terminateJobV1,
 	} {
-		mux.HandleFunc(pattern, s.apisFor(a, adminClientID, teams, "agentjobs", true, h))
+		mux.HandleFunc(pattern, s.apisFor(a, adminClientID, teams, "agentjobs", true, false, h))
 	}
 }
 
@@ -526,7 +577,7 @@ func jsonText(v any) string {
 // AuditEvent is one history entry. The actor's oid is never shown.
 type AuditEvent struct {
 	At         time.Time       `json:"at"`
-	Actor      Actor           `json:"actor"`
+	Actor      *Actor          `json:"actor,omitempty"`
 	Action     string          `json:"action"`
 	Generation *int            `json:"generation,omitempty"`
 	Detail     json.RawMessage `json:"detail,omitempty"`

@@ -134,6 +134,12 @@ type applyStatus struct {
 		Results  []applyResult `json:"results"`
 		Drift    []drift       `json:"drift"`
 		Replayed bool          `json:"replayed"`
+		// Causes without results is a validation-only dry run: the core checked the set, nothing is live.
+		// With results, each cause is an object the apply would refuse.
+		Causes *[]struct {
+			Field  string `json:"field"`
+			Reason string `json:"reason"`
+		} `json:"causes"`
 	} `json:"status"`
 }
 
@@ -263,18 +269,31 @@ func renderSuccess(v view, resp *response, submitted []object) summary {
 	if json.Unmarshal(resp.body, &as) != nil || as.Status == nil {
 		return fail(v, txtUnexpected, txtUnexpected.text)
 	}
+	if v.dryRun && as.Status.Results == nil && as.Status.Causes != nil && len(*as.Status.Causes) == 0 {
+		s := summary{ok: true}
+		s.title(v)
+		s.b.WriteString("Sjekket, ingen endring publisert.\n")
+		ignoredList(&s, v)
+		s.footer(v)
+		return s
+	}
 	want := map[ident]bool{}
 	for _, o := range submitted {
 		want[o.id()] = true
 	}
 	got := map[ident]bool{}
+	refused := 0
+	if v.dryRun && as.Status.Causes != nil {
+		refused = len(*as.Status.Causes)
+	}
 	for _, r := range as.Status.Results {
-		if !validResult[r.Result] || r.Generation == nil || !want[r.ident] || got[r.ident] {
+		// A dry-run preview has no generation; an apply result must.
+		if !validResult[r.Result] || !v.dryRun && r.Generation == nil || !want[r.ident] || got[r.ident] {
 			return fail(v, txtUnexpected, txtUnexpected.text)
 		}
 		got[r.ident] = true
 	}
-	if len(got) != len(want) {
+	if len(got)+refused != len(want) {
 		return fail(v, txtUnexpected, txtUnexpected.text)
 	}
 	if !v.dryRun {
@@ -287,16 +306,26 @@ func renderSuccess(v view, resp *response, submitted []object) summary {
 
 	s := summary{ok: true}
 	s.title(v)
-	if as.Status.Replayed {
+	// A dry run is never stored, so a replay flag on it is not believed.
+	if as.Status.Replayed && !v.dryRun {
 		s.b.WriteString("> Lagret resultat fra en tidligere kjøring av samme commit. Det viser ikke dagens tilstand.\n\n")
 	}
-	s.b.WriteString("| Kind | Namespace | Navn | Resultat |\n|---|---|---|---|\n")
+	if len(as.Status.Results) > 0 {
+		s.b.WriteString("| Kind | Namespace | Navn | Resultat |\n|---|---|---|---|\n")
+	}
 	for _, r := range as.Status.Results {
 		s.b.WriteString("| " + code(r.Kind) + " | " + code(r.Namespace) + " | " + code(r.Name) + " | " + resultLine(v, r) + " |\n")
 	}
+	if refused > 0 {
+		s.ok = false
+		s.b.WriteString("\n### Blir avvist\n\n")
+		for _, c := range *as.Status.Causes {
+			s.b.WriteString("- " + fieldLabel(c.Field) + ": " + causeText(c.Reason) + "\n")
+		}
+	}
 	if !v.dryRun {
 		driftList(&s, as.Status.Drift, "Extra", "Sletteforslag opprettet")
-		driftList(&s, as.Status.Drift, "Changed", "Endret utenfor Git")
+		driftList(&s, as.Status.Drift, "Changed", "Fleet kjører en annen versjon enn Git")
 		driftList(&s, as.Status.Drift, "Missing", "Finnes i Git, ikke i fleet")
 	}
 	ignoredList(&s, v)
@@ -341,4 +370,20 @@ func driftList(s *summary, ds []drift, typ, heading string) {
 func hasDrift(body []byte) bool {
 	var as applyStatus
 	return json.Unmarshal(body, &as) == nil && as.Status != nil && len(as.Status.Drift) > 0
+}
+
+// Fixed text per cause reason in a dry run; the core's reason string itself is never shown.
+var causeTexts = map[string]string{
+	"ContentBlocked":     "Innholdet er blokkert i fleet.",
+	"RosRequired":        "Krever ROS (`spec.rosRef`).",
+	"ChangedOutsideGit":  "Endret i /fleet etter siste publisering. Gjør repoet likt /fleet, eller angre endringen i /fleet.",
+	"ExistsOutsideGit":   "Finnes allerede i /fleet. Slett den i /fleet eller gi den nytt navn i repoet.",
+	"PersonDraftPending": "En person har en endring som venter på godkjenning i /fleet.",
+}
+
+func causeText(reason string) string {
+	if t, ok := causeTexts[reason]; ok {
+		return t
+	}
+	return "Blir avvist."
 }

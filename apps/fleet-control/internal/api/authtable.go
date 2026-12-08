@@ -44,6 +44,8 @@ var routeTable = map[string][]callerType{
 	"POST " + apisPrefix + "/applysets": {callerFleetCI},
 	// Mounted only when the operator group is configured.
 	"GET " + apisPrefix + "/killswitches":                                                     {callerOperatorGroup},
+	"GET " + apisPrefix + "/killswitches/global":                                              {callerOperatorGroup},
+	"GET " + apisPrefix + "/namespaces/{namespace}/killswitches/team":                         {callerOperatorGroup},
 	"POST " + apisPrefix + "/killswitches/global/engage":                                      {callerOperatorGroup},
 	"POST " + apisPrefix + "/killswitches/global/release":                                     {callerOperatorGroup},
 	"POST " + apisPrefix + "/namespaces/{namespace}/killswitches/team/engage":                 {callerOperatorGroup},
@@ -66,6 +68,7 @@ type tableCaller struct {
 	azp   string
 	ident string // NAVident, person types only
 	oid   string // Entra oid, callerOperatorGroup only
+	name  string // display name from the token, callerOperatorGroup only
 }
 
 type callerCtxKey struct{}
@@ -163,7 +166,7 @@ func (g gate) appType(azp string) callerType {
 func (g gate) authorizeOperatorGroup(kind string, h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-		ident, oid, err := g.a.Operator(ctx, r.Header.Get("Authorization"), g.adminClientID, g.operatorGroup)
+		ident, oid, name, err := g.a.Operator(ctx, r.Header.Get("Authorization"), g.adminClientID, g.operatorGroup)
 		cancel()
 		switch {
 		case errors.Is(err, auth.ErrUnauthorized):
@@ -176,7 +179,7 @@ func (g gate) authorizeOperatorGroup(kind string, h http.HandlerFunc) http.Handl
 			writeStatus(w, r, kind, err)
 			return
 		}
-		c := &tableCaller{typ: callerOperatorGroup, azp: g.adminClientID, ident: ident, oid: oid}
+		c := &tableCaller{typ: callerOperatorGroup, azp: g.adminClientID, ident: ident, oid: oid, name: name}
 		h(w, r.WithContext(context.WithValue(r.Context(), callerCtxKey{}, c)))
 	}
 }

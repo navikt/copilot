@@ -98,7 +98,8 @@ func TestRealPostgresOperatorKillSwitch(t *testing.T) {
 	}
 	queued := e.createJob(`{"kind":"review"}`)
 	for range 2 { // engage is idempotent: a second operator never gets 409
-		if rec := do(t, e.h, http.MethodPost, engage, op, reason); rec.Code != 200 {
+		// engage answers the one switch that changed, not the list.
+		if rec := do(t, e.h, http.MethodPost, engage, op, reason); rec.Code != 200 || !strings.HasPrefix(rec.Body.String(), `{"apiVersion":"fleet.nav.no/v1alpha1","kind":"KillSwitch","metadata":{"name":"global"},"status":{"engaged":true,"reason":"drill"`) {
 			t.Fatalf("engage: %d %s", rec.Code, rec.Body)
 		}
 	}
@@ -113,7 +114,7 @@ func TestRealPostgresOperatorKillSwitch(t *testing.T) {
 		t.Errorf("release without the group: %d", c)
 	}
 	rec := do(t, e.h, http.MethodGet, apisPrefix+"/killswitches", op, "")
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"scope":"global"`) || !strings.Contains(rec.Body.String(), `"setBy":"C111111"`) {
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"metadata":{"name":"global"}`) || !strings.Contains(rec.Body.String(), `"kind":"KillSwitchList","metadata":{}`) || !strings.Contains(rec.Body.String(), `"setBy":{"kind":"User","team":"team-b"}`) {
 		t.Fatalf("list: %d %s", rec.Code, rec.Body)
 	}
 	if c := do(t, e.h, http.MethodGet, apisPrefix+"/killswitches", wrong, "").Code; c != 403 {
@@ -121,18 +122,55 @@ func TestRealPostgresOperatorKillSwitch(t *testing.T) {
 	}
 
 	// The operator group sets a team switch.
-	if c := do(t, e.h, http.MethodPost, apisPrefix+"/namespaces/team-a/killswitches/team/engage", op, reason).Code; c != 200 {
-		t.Fatalf("team engage: %d", c)
+	// The operator route stores the name from the token, so setBy shows a name, never the NAVident.
+	named := claimsTok(map[string]any{"name": "Kari-Nordmann"}, adminID, "C111111", operatorGroupID)
+	if rec := do(t, e.h, http.MethodPost, apisPrefix+"/namespaces/team-a/killswitches/team/engage", named, reason); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"setBy":{"kind":"User","displayName":"Kari-Nordmann","team":"team-b"`) || strings.Contains(rec.Body.String(), "C111111") {
+		t.Fatalf("team engage: %d %s", rec.Code, rec.Body)
 	}
+	// A locked name row costs at most the name, never the stop.
+	lock, err := e.db.pool.Begin(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = lock.Exec(context.Background(), `SELECT 1 FROM person_names WHERE ident = 'C111111' FOR UPDATE`); err != nil {
+		t.Fatal(err)
+	}
+	if rec := do(t, e.h, http.MethodPost, engage, named, reason); rec.Code != 200 {
+		t.Errorf("engage while the name row is locked: %d %s", rec.Code, rec.Body)
+	}
+	_ = lock.Rollback(context.Background())
 	// Each request uses its own namespace: a second team must not hit the first team's switch.
 	if c := do(t, e.h, http.MethodPost, apisPrefix+"/namespaces/team-c/killswitches/team/engage", op, reason).Code; c != 200 {
 		t.Fatalf("second team engage: %d", c)
 	}
-	if body := do(t, e.h, http.MethodGet, apisPrefix+"/killswitches", op, "").Body.String(); !strings.Contains(body, `"scope":"team:team-c"`) || !strings.Contains(body, `"scope":"team:team-a"`) {
+	if body := do(t, e.h, http.MethodGet, apisPrefix+"/killswitches", op, "").Body.String(); !strings.Contains(body, `"metadata":{"name":"team","namespace":"team-c"}`) || !strings.Contains(body, `"metadata":{"name":"team","namespace":"team-a"}`) {
 		t.Errorf("second team switch missing: %s", body)
 	}
-	if c := do(t, e.h, http.MethodPost, apisPrefix+"/namespaces/team-c/killswitches/team/release", op, reason).Code; c != 200 {
-		t.Fatalf("second team release: %d", c)
+	// Each GET answers its own switch, not another engaged one.
+	for path, want := range map[string]string{
+		"/namespaces/team-c/killswitches/team": `"metadata":{"name":"team","namespace":"team-c"},"status":{"engaged":true,"reason":"drill"`,
+		"/namespaces/team-a/killswitches/team": `"metadata":{"name":"team","namespace":"team-a"},"status":{"engaged":true,"reason":"drill"`,
+		"/killswitches/global":                 `"metadata":{"name":"global"},"status":{"engaged":true,"reason":"drill"`,
+	} {
+		if rec := do(t, e.h, http.MethodGet, apisPrefix+path, op, ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("get %s: %d %s", path, rec.Code, rec.Body)
+		}
+	}
+	// A row from before the operator mark (set_by_operator false) still says so, so the UI never drops it.
+	e.exec(`INSERT INTO runtime_kill_switches (scope, reason, set_by, set_by_operator) VALUES ('team:legacy', 'old', 'C111111', false)`)
+	if rec := do(t, e.h, http.MethodGet, apisPrefix+"/killswitches", op, ""); !strings.Contains(rec.Body.String(), `"setByOperator":false`) {
+		t.Errorf("legacy row: %s", rec.Body)
+	}
+	e.exec(`DELETE FROM runtime_kill_switches WHERE scope = 'team:legacy'`)
+	if rec := do(t, e.h, http.MethodGet, apisPrefix+"/namespaces/team-c/killswitches/team", wrong, ""); rec.Code != 403 {
+		t.Errorf("get team switch without the group: %d", rec.Code)
+	}
+	if rec := do(t, e.h, http.MethodPost, apisPrefix+"/namespaces/team-c/killswitches/team/release", op, reason); rec.Code != 200 || rec.Body.String() != `{"apiVersion":"fleet.nav.no/v1alpha1","kind":"KillSwitch","metadata":{"name":"team","namespace":"team-c"},"status":{"engaged":false}}`+"\n" {
+		t.Fatalf("second team release: %d %q", rec.Code, rec.Body)
+	}
+	// Off is a state: the other team's switch is untouched, and a switch never set reads as off.
+	if rec := do(t, e.h, http.MethodGet, apisPrefix+"/namespaces/team-x/killswitches/team", op, ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"status":{"engaged":false}`) {
+		t.Errorf("get unset team switch: %d %s", rec.Code, rec.Body)
 	}
 	for _, p := range []string{release, apisPrefix + "/namespaces/team-a/killswitches/team/release"} {
 		if c := do(t, e.h, http.MethodPost, p, op, `{"reason":"done"}`).Code; c != 200 {

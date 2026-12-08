@@ -333,7 +333,7 @@ func TestNoServerProseRendered(t *testing.T) {
 	for _, s := range []string{"SECRET-4", "SECRET-5", "SECRET-6"} {
 		mustNotContain(t, out.summary+out.log, s)
 	}
-	mustContain(t, out.summary, "Endret utenfor Git")
+	mustContain(t, out.summary, "Fleet kjører en annen versjon enn Git")
 }
 
 func TestTokenMaskedNeverPrinted(t *testing.T) {
@@ -642,6 +642,67 @@ func TestNonUTF8FileNameFails(t *testing.T) {
 		t.Fatalf("code %d tokens %d\n%s", out.code, len(f.tokens), out.summary)
 	}
 	mustContain(t, out.summary, "UTF-8")
+}
+
+// The core's validation-only dry-run answer, from the fixture fleet-control's handler test also asserts.
+func TestValidationOnlyDryRun(t *testing.T) {
+	body, err := os.ReadFile("../../../fleet-control/internal/api/testdata/applyset-validated.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")})
+	out := newFake(t, reply(200, string(body))).run(t, ws, map[string]string{"GITHUB_EVENT_NAME": "pull_request"})
+	if out.code != 0 {
+		t.Fatal(out.summary)
+	}
+	mustContain(t, out.summary, "Sjekket, ingen endring publisert")
+	// The same answer on a push is not a result.
+	out = newFake(t, reply(200, string(body))).run(t, ws, nil)
+	if out.code == 0 {
+		t.Fatal("a push run accepted a validation-only answer")
+	}
+}
+
+// A dry-run preview lists each object without a generation; an apply result without one is refused.
+func TestDryRunResultsWithoutGeneration(t *testing.T) {
+	body := `{"status":{"results":[{"kind":"MCPServer","namespace":"team-a","name":"x","result":"published","contentHash":"h"}]}}`
+	ws := workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")})
+	out := newFake(t, reply(200, body)).run(t, ws, map[string]string{"GITHUB_EVENT_NAME": "pull_request"})
+	if out.code != 0 {
+		t.Fatal(out.summary)
+	}
+	mustContain(t, out.summary, "Blir publisert")
+	if out = newFake(t, reply(201, body)).run(t, ws, nil); out.code == 0 {
+		t.Fatal("an apply result without a generation was accepted")
+	}
+}
+
+// The core's preview against a verified binding, from the fixture fleet-control's TestRealPostgresApplySetPreview
+// also asserts. A refused object fails the check.
+func TestDryRunPreview(t *testing.T) {
+	body, err := os.ReadFile("../../../fleet-control/internal/api/testdata/applyset-preview.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "svc")})
+	pr := map[string]string{"GITHUB_EVENT_NAME": "pull_request"}
+	out := newFake(t, reply(200, string(body))).run(t, ws, pr)
+	if out.code != 0 {
+		t.Fatal(out.summary)
+	}
+	mustContain(t, out.summary, "Må godkjennes av en annen")
+	mustNotContain(t, out.summary, "sha256")
+	refused := `{"status":{"results":[],"causes":[{"field":"spec.objects[0]","reason":"ContentBlocked"}]}}`
+	if out = newFake(t, reply(200, refused)).run(t, ws, pr); out.code == 0 {
+		t.Fatal("a refused object passed the dry run")
+	}
+	mustContain(t, out.summary, "Innholdet er blokkert")
+	mustNotContain(t, out.summary, "| Kind |")
+	sentinel := `{"status":{"replayed":true,"results":[],"causes":[{"field":"spec.objects[0]","reason":"SENTINEL-7"}]}}`
+	out = newFake(t, reply(200, sentinel)).run(t, ws, pr)
+	mustContain(t, out.summary, "Blir avvist")
+	mustNotContain(t, out.summary, "SENTINEL")
+	mustNotContain(t, out.summary, "Lagret resultat")
 }
 
 func TestBuiltFromMustBeSHA(t *testing.T) {
