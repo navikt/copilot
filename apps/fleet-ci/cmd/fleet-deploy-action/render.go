@@ -1,0 +1,340 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+	"unicode"
+)
+
+const docsURL = "https://github.com/navikt/copilot/blob/main/docs/fleet/team-workflow.md"
+
+// Fixed text per reason. Server prose (message, causes[].message) is never shown.
+type reasonText struct {
+	anchor string
+	text   string
+}
+
+var (
+	txtCluster     = reasonText{"feil-cluster", "Ukjent `cluster`. Bruk `dev-gcp`."}
+	txtProdClosed  = reasonText{"feil-prod", "Fleet-ci er ikke åpnet i prod ennå. Bruk `cluster: dev-gcp`."}
+	txtPermissions = reasonText{"feil-id-token", "Jobben har ikke lov til å hente et OIDC-token. Legg til dette på jobben som kaller fleet-deploy:\n\n```yaml\npermissions:\n  id-token: write\n  contents: read\n```"}
+	txtToken       = reasonText{"feil-id-token", "Fikk ikke token fra GitHub. Kjør jobben på nytt."}
+	txtInventory   = reasonText{"feil-filer", "En fil i `.nais/fleet/` kan ikke brukes. Ingenting er sendt."}
+	txtUnexpected  = reasonText{"feil-uventet", "Uventet svar fra fleet. Ingenting er bekreftet."}
+	txtLost        = reasonText{"feil-ukjent", "Utfallet er ukjent. Sjekk /fleet, og kjør jobben på nytt."}
+	txtUnavailable = reasonText{"feil-503", "Fleet er utilgjengelig eller satt på pause. Prøv igjen om %d sekunder."}
+	txtRateLimited = reasonText{"feil-429", "For mange forespørsler. Prøv igjen om %d sekunder."}
+	txtOther       = reasonText{"", "Fleet avviste forespørselen. Ingenting er bekreftet."}
+)
+
+var byCode = map[int]reasonText{
+	400: {"feil-400", "Plattform-workflowen sendte ugyldig JSON. Meld fra i #ki-produktutvikling-diskusjon."},
+	401: {"feil-401", "Tokenet ble ikke godtatt. Kjør jobben på nytt. Sjekk `permissions: id-token: write`."},
+	403: {"feil-403", "Hendelsen eller branchen er ikke tillatt. Fleet kjører på `pull_request`, og på `push` og `workflow_dispatch` på standardbranchen."},
+	404: {"feil-404", "Fant ingen repo-tilgang for dette repoet. Se /fleet."},
+	409: {"feil-409", "Commiten er eldre enn den som sist ble publisert, eller den ble sendt før med annet innhold. Kjør workflowen fra siste commit på main."},
+	413: {"feil-413", "Forespørselen (ApplySet) er over 256 KiB. Del opp eller fjern objekter i `.nais/fleet/`."},
+	415: {"feil-415", "Plattform-workflowen sendte feil innholdstype. Meld fra i #ki-produktutvikling-diskusjon."},
+	422: {"feil-422", "Ugyldig innhold."},
+}
+
+var txtWorkflowNotAllowed = reasonText{"feil-403-workflow", "Workflowen eller versjonen er ikke godkjent. Bruk `navikt/copilot/.github/workflows/fleet-deploy.yaml@v1`. Kjør hele workflowen på nytt (ikke bare feilede jobber)."}
+
+// reasonFor picks the fixed text. 403 Forbidden and WorkflowNotAllowed differ;
+// any other 403 reason (binding, namespace) is not mapped yet.
+func reasonFor(code int, reason string) reasonText {
+	if code == 403 {
+		switch reason {
+		case "WorkflowNotAllowed":
+			return txtWorkflowNotAllowed
+		case "Forbidden":
+			return byCode[403]
+		default:
+			return txtOther
+		}
+	}
+	if t, ok := byCode[code]; ok {
+		return t
+	}
+	return txtOther
+}
+
+// Escaped so names render as plain text: HTML, Markdown tables, links, code,
+// emphasis, autolinks (: @ .), strikethrough and math.
+var mdEscape = strings.NewReplacer(
+	"&", "&amp;", "<", "&lt;", ">", "&gt;",
+	`\`, `\\`, "|", `\|`, "[", `\[`, "]", `\]`, "(", `\(`, ")", `\)`,
+	"`", "\\`", "*", `\*`, "_", `\_`, "~", `\~`, "$", `\$`,
+	":", `\:`, "@", `\@`, ".", `\.`, "!", `\!`, "#", `\#`,
+)
+
+const maxShown = 200
+
+// sanitize is the one function every dynamic string passes through.
+func sanitize(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || r == ' ' || r == ' ' || unicode.Is(unicode.Cf, r) {
+			return -1
+		}
+		return r
+	}, s)
+	if r := []rune(s); len(r) > maxShown {
+		s = string(r[:maxShown-1]) + "…"
+	}
+	return mdEscape.Replace(s)
+}
+
+func code(s string) string { return "<code>" + sanitize(s) + "</code>" }
+
+var knownField = regexp.MustCompile(`^(apiVersion|kind|spec|spec\.(repositoryID|sha|objects)|spec\.objects\[[0-9]+\](\.(kind|metadata|metadata\.name|metadata\.namespace))?)$`)
+
+func fieldLabel(f string) string {
+	if knownField.MatchString(f) {
+		return code(f)
+	}
+	return "et felt"
+}
+
+type status struct {
+	Kind    string `json:"kind"`
+	Code    int    `json:"code"`
+	Reason  string `json:"reason"`
+	Details *struct {
+		Causes []struct {
+			Field  string `json:"field"`
+			Reason string `json:"reason"`
+		} `json:"causes"`
+	} `json:"details"`
+}
+
+type ident struct {
+	Kind      string `json:"kind"`
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
+}
+
+type applyResult struct {
+	ident
+	Result     string `json:"result"`
+	Generation *int64 `json:"generation"`
+}
+
+type drift struct {
+	ident
+	Type           string `json:"type"`
+	LiveGeneration *int64 `json:"liveGeneration"`
+}
+
+type applyStatus struct {
+	Status *struct {
+		Results  []applyResult `json:"results"`
+		Drift    []drift       `json:"drift"`
+		Replayed bool          `json:"replayed"`
+	} `json:"status"`
+}
+
+var validResult = map[string]bool{"published": true, "unchanged": true, "awaitingApproval": true}
+var validDrift = map[string]bool{"Missing": true, "Extra": true, "Changed": true}
+
+// view is everything the summary needs. Only allow-listed fields reach it.
+type view struct {
+	cluster   cluster
+	dryRun    bool
+	sha       string
+	requestID string
+	ignored   []string
+	decl      *object
+	now       time.Time
+}
+
+type summary struct {
+	b  strings.Builder
+	ok bool
+}
+
+func (s *summary) title(v view) {
+	if v.dryRun {
+		s.b.WriteString("## Fleet: prøvekjøring\n\n")
+	} else {
+		s.b.WriteString("## Fleet: publisering\n\n")
+	}
+}
+
+func (s *summary) footer(v view) {
+	s.b.WriteString("\n---\n")
+	if v.sha != "" {
+		s.b.WriteString("Commit: " + code(v.sha) + "  \n")
+	}
+	if v.requestID != "" {
+		s.b.WriteString("Forespørsel: " + code(v.requestID) + "  \n")
+	}
+	if v.cluster.fleetURL != "" {
+		s.b.WriteString("Se fleet: " + v.cluster.fleetURL + "\n")
+	}
+}
+
+func docsLink(anchor string) string {
+	if anchor == "" {
+		return docsURL
+	}
+	return docsURL + "#" + anchor
+}
+
+// fail renders a red summary with fixed text and optional extra lines.
+func fail(v view, t reasonText, text string, extra ...string) summary {
+	var s summary
+	s.title(v)
+	s.b.WriteString("**Feil:** " + text + "\n\n")
+	for _, e := range extra {
+		s.b.WriteString(e + "\n")
+	}
+	s.b.WriteString("\nLes mer: " + docsLink(t.anchor) + "\n")
+	ignoredList(&s, v)
+	s.footer(v)
+	return s
+}
+
+func ignoredList(s *summary, v view) {
+	if d := v.decl; d != nil {
+		s.b.WriteString("\nErklæring: " + code(d.Metadata.Namespace) + "/" + code(d.Metadata.Name) + "\n")
+	}
+	if len(v.ignored) == 0 {
+		return
+	}
+	s.b.WriteString("\n### Ignorerte filer i `.nais/fleet/`\n\nBare `.yaml`-filer leses.\n\n")
+	for _, f := range v.ignored {
+		s.b.WriteString("- " + code(f) + "\n")
+	}
+}
+
+// renderResult turns the outcome of apply into the summary.
+func renderResult(v view, r result, submitted []object) summary {
+	if r.tokenErr != nil {
+		return fail(v, txtToken, txtToken.text)
+	}
+	if r.lost {
+		return fail(v, txtLost, txtLost.text)
+	}
+	if r.unavailable {
+		return fail(v, txtUnavailable, fmt.Sprintf(txtUnavailable.text, r.waitSeconds))
+	}
+	resp := r.resp
+	if resp.code == 200 || resp.code == 201 {
+		return renderSuccess(v, resp, submitted)
+	}
+	if resp.code >= 200 && resp.code < 300 {
+		return fail(v, txtUnexpected, txtUnexpected.text)
+	}
+	if resp.code == 429 {
+		return fail(v, txtRateLimited, fmt.Sprintf(txtRateLimited.text, retryAfterSeconds(resp.retryAfter, v.now)))
+	}
+	if resp.code == 413 && resp.body == nil {
+		return fail(v, byCode[413], byCode[413].text)
+	}
+	var st status
+	if json.Unmarshal(resp.body, &st) != nil || st.Kind != "Status" {
+		return fail(v, txtUnexpected, txtUnexpected.text, fmt.Sprintf("HTTP %d.", resp.code))
+	}
+	t := reasonFor(resp.code, st.Reason)
+	extra := []string{fmt.Sprintf("HTTP %d, %s.", resp.code, code(st.Reason))}
+	if st.Details != nil {
+		for _, c := range st.Details.Causes {
+			extra = append(extra, "- "+fieldLabel(c.Field)+": "+code(c.Reason))
+		}
+	}
+	return fail(v, t, t.text, extra...)
+}
+
+var resultText = map[string][2]string{ // [apply, dry run]
+	"published":        {"Publisert, versjon %d", "Blir publisert"},
+	"unchanged":        {"Ingen endring", "Ingen endring"},
+	"awaitingApproval": {"Venter på godkjenning fra en annen på %s. Godkjenn på %s", "Må godkjennes av en annen på %s etter merge"},
+}
+
+func renderSuccess(v view, resp *response, submitted []object) summary {
+	var as applyStatus
+	if json.Unmarshal(resp.body, &as) != nil || as.Status == nil {
+		return fail(v, txtUnexpected, txtUnexpected.text)
+	}
+	want := map[ident]bool{}
+	for _, o := range submitted {
+		want[o.id()] = true
+	}
+	got := map[ident]bool{}
+	for _, r := range as.Status.Results {
+		if !validResult[r.Result] || r.Generation == nil || !want[r.ident] || got[r.ident] {
+			return fail(v, txtUnexpected, txtUnexpected.text)
+		}
+		got[r.ident] = true
+	}
+	if len(got) != len(want) {
+		return fail(v, txtUnexpected, txtUnexpected.text)
+	}
+	if !v.dryRun {
+		for _, d := range as.Status.Drift {
+			if !validDrift[d.Type] {
+				return fail(v, txtUnexpected, txtUnexpected.text)
+			}
+		}
+	}
+
+	s := summary{ok: true}
+	s.title(v)
+	if as.Status.Replayed {
+		s.b.WriteString("> Lagret resultat fra en tidligere kjøring av samme commit. Det viser ikke dagens tilstand.\n\n")
+	}
+	s.b.WriteString("| Kind | Namespace | Navn | Resultat |\n|---|---|---|---|\n")
+	for _, r := range as.Status.Results {
+		s.b.WriteString("| " + code(r.Kind) + " | " + code(r.Namespace) + " | " + code(r.Name) + " | " + resultLine(v, r) + " |\n")
+	}
+	if !v.dryRun {
+		driftList(&s, as.Status.Drift, "Extra", "Sletteforslag opprettet")
+		driftList(&s, as.Status.Drift, "Changed", "Endret utenfor Git")
+		driftList(&s, as.Status.Drift, "Missing", "Finnes i Git, ikke i fleet")
+	}
+	ignoredList(&s, v)
+	s.footer(v)
+	return s
+}
+
+func resultLine(v view, r applyResult) string {
+	t := resultText[r.Result]
+	switch {
+	case r.Result == "published" && !v.dryRun:
+		return fmt.Sprintf(t[0], *r.Generation)
+	case r.Result == "awaitingApproval" && !v.dryRun:
+		return fmt.Sprintf(t[0], code(r.Namespace), v.cluster.fleetURL)
+	case r.Result == "awaitingApproval":
+		return fmt.Sprintf(t[1], code(r.Namespace))
+	case v.dryRun:
+		return t[1]
+	default:
+		return t[0]
+	}
+}
+
+func driftList(s *summary, ds []drift, typ, heading string) {
+	var lines []string
+	for _, d := range ds {
+		if d.Type != typ {
+			continue
+		}
+		line := "- " + code(d.Kind) + " " + code(d.Namespace) + "/" + code(d.Name)
+		if d.LiveGeneration != nil {
+			line += fmt.Sprintf(", versjon %d i fleet", *d.LiveGeneration)
+		}
+		lines = append(lines, line)
+	}
+	if len(lines) == 0 {
+		return
+	}
+	s.b.WriteString("\n### " + heading + "\n\n" + strings.Join(lines, "\n") + "\n")
+}
+
+func hasDrift(body []byte) bool {
+	var as applyStatus
+	return json.Unmarshal(body, &as) == nil && as.Status != nil && len(as.Status.Drift) > 0
+}

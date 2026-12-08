@@ -83,6 +83,7 @@ func ghClaims(now time.Time) map[string]any {
 		"ref": "refs/heads/main", "ref_type": "branch", "sha": "0123456789abcdef0123456789abcdef01234567",
 		"event_name": "push", "job_workflow_ref": testGHWorkflow, "job_workflow_sha": testGHSHA,
 		"runner_environment": "github-hosted",
+		"ref_protected":      "true", "actor_id": "4242",
 	}
 }
 
@@ -141,9 +142,14 @@ func TestGitHubVerifyAccepts(t *testing.T) {
 		if err != nil {
 			t.Fatalf("claims %v: %v", c, err)
 		}
-		if got.RepositoryID != 123 || got.RepositoryOwnerID != testGHOrg || got.JTI != "jti-1" {
+		if got.RepositoryID != 123 || got.RepositoryOwnerID != testGHOrg || got.JTI != "jti-1" || got.ActorID != 4242 || !got.RefProtected {
 			t.Errorf("claims = %+v", got)
 		}
+	}
+	c := ghClaims(now)
+	c["ref_protected"] = "false"
+	if got, err := v.Verify(context.Background(), ghToken(c)); err != nil || got.RefProtected {
+		t.Errorf("ref_protected false: %+v, %v", got, err)
 	}
 }
 
@@ -178,6 +184,11 @@ func TestGitHubVerifyRefuses(t *testing.T) {
 		"no jti":             {rs, func(c map[string]any) { delete(c, "jti") }, ErrUnauthorized},
 		"bad sha":            {rs, func(c map[string]any) { c["sha"] = "main" }, ErrUnauthorized},
 		"bad repo id":        {rs, func(c map[string]any) { c["repository_id"] = "0" }, ErrUnauthorized},
+		"no iat":             {rs, func(c map[string]any) { delete(c, "iat") }, ErrUnauthorized},
+		"no ref_protected":   {rs, func(c map[string]any) { delete(c, "ref_protected") }, ErrUnauthorized},
+		"ref_protected bool": {rs, func(c map[string]any) { c["ref_protected"] = true }, ErrUnauthorized},
+		"no actor_id":        {rs, func(c map[string]any) { delete(c, "actor_id") }, ErrUnauthorized},
+		"actor_id zero":      {rs, func(c map[string]any) { c["actor_id"] = "0" }, ErrUnauthorized},
 		"pull_request_target": {rs, func(c map[string]any) {
 			c["event_name"], c["ref"] = "pull_request_target", "refs/pull/42/merge"
 		}, ErrGitHubForbidden},

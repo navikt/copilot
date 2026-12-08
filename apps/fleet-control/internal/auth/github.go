@@ -60,8 +60,12 @@ type GitHubClaims struct {
 	JobWorkflowSHA    string
 	RunID             string
 	RunAttempt        string
-	IssuedAt          time.Time
-	Expiry            time.Time
+	// RefProtected is GitHub's ref_protected: a protection rule exists on Ref, not that review is required.
+	RefProtected bool
+	// ActorID is GitHub's numeric actor_id; the name is never kept.
+	ActorID  int64
+	IssuedAt time.Time
+	Expiry   time.Time
 }
 
 // GitHubVerifier checks GitHub Actions OIDC tokens against a cached JWKS.
@@ -161,6 +165,8 @@ func (v *GitHubVerifier) Verify(ctx context.Context, raw string) (*GitHubClaims,
 		RunnerEnv      string `json:"runner_environment"`
 		RunID          string `json:"run_id"`
 		RunAttempt     string `json:"run_attempt"`
+		RefProtected   string `json:"ref_protected"`
+		ActorID        string `json:"actor_id"`
 	}
 	if !b64JSON(parts[1], &c) {
 		return nil, ErrUnauthorized
@@ -169,6 +175,7 @@ func (v *GitHubVerifier) Verify(ctx context.Context, raw string) (*GitHubClaims,
 	skew := int64(GitHubSkew / time.Second)
 	repoID, err1 := strconv.ParseInt(c.RepositoryID, 10, 64)
 	ownerID, err2 := strconv.ParseInt(c.OwnerID, 10, 64)
+	actorID, err3 := strconv.ParseInt(c.ActorID, 10, 64)
 	switch {
 	case c.Iss != GitHubIssuer, c.Aud != v.audience,
 		c.Exp <= 0 || c.Iat <= 0 || c.Nbf <= 0,
@@ -176,6 +183,8 @@ func (v *GitHubVerifier) Verify(ctx context.Context, raw string) (*GitHubClaims,
 		c.Exp <= c.Iat || c.Exp-c.Iat > int64(githubMaxLife/time.Second),
 		err2 != nil || ownerID != v.orgID,
 		err1 != nil || repoID <= 0,
+		err3 != nil || actorID <= 0,
+		c.RefProtected != "true" && c.RefProtected != "false",
 		c.JTI == "" || len(c.JTI) > 256,
 		!sha40.MatchString(c.SHA):
 		return nil, ErrUnauthorized
@@ -192,7 +201,7 @@ func (v *GitHubVerifier) Verify(ctx context.Context, raw string) (*GitHubClaims,
 	}
 	return &GitHubClaims{JTI: c.JTI, RepositoryID: repoID, RepositoryOwnerID: ownerID, Repository: c.Repository, Ref: c.Ref,
 		RefType: c.RefType, SHA: c.SHA, EventName: c.EventName, JobWorkflowRef: c.JobWorkflowRef, JobWorkflowSHA: c.JobWorkflowSHA,
-		RunID: c.RunID, RunAttempt: c.RunAttempt, IssuedAt: time.Unix(c.Iat, 0), Expiry: time.Unix(c.Exp, 0)}, nil
+		RunID: c.RunID, RunAttempt: c.RunAttempt, RefProtected: c.RefProtected == "true", ActorID: actorID, IssuedAt: time.Unix(c.Iat, 0), Expiry: time.Unix(c.Exp, 0)}, nil
 }
 
 func b64JSON(s string, v any) bool {
