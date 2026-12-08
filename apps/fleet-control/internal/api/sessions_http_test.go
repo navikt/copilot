@@ -1,0 +1,405 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+)
+
+const sessBase = apisPrefix + "/namespaces/team-a/agentsessions"
+
+// sessEnv is a runEnv with the token store on: team-a/studio is a live Delegated profile bound to appClientID.
+func sessEnv(t *testing.T) *runEnv {
+	t.Helper()
+	e := newRunEnv(t)
+	e.srv.orderer = testOrderer()
+	e.h = e.srv.routes(testAuthz(t), adminID, testTeams, testRuntimeAuth(t))
+	return e
+}
+
+func sessionJSON(name, profile, extra string) string {
+	return `{"apiVersion":"fleet.nav.no/v1alpha1","kind":"AgentSession","metadata":{"name":"` + name + `","namespace":"team-a"},
+		"spec":{"agentProfile":{"kind":"AgentProfile","name":"` + profile + `"},"title":"hemmelig tittel","message":{"text":"hemmelig melding"}}` + extra + `}`
+}
+
+func (e *runEnv) create(tok, name, profile string) {
+	e.t.Helper()
+	if rec := do(e.t, e.h, http.MethodPost, sessBase, tok, sessionJSON(name, profile, "")); rec.Code != http.StatusCreated {
+		e.t.Fatalf("create %s = %d %s", name, rec.Code, rec.Body)
+	}
+}
+
+// autonomousProfile publishes team-a/<name>, Autonomous with the given sessionVisibility and no grants.
+func autonomousProfile(t *testing.T, e *runEnv, name, visibility string) {
+	t.Helper()
+	spec := `{"principal":"Autonomous","quota":{}` + map[bool]string{true: `,"sessionVisibility":"` + visibility + `"`, false: ""}[visibility != ""] + `}`
+	for _, q := range []string{
+		`INSERT INTO agent_profile_resources (namespace, name) VALUES ('team-a', $1)`,
+		`INSERT INTO agent_profile_generations (namespace, name, generation, spec, spec_hash, submitted_by, submitted_by_kind, submitted_by_oid, approved_at, expires_at, grant_hashes)
+			VALUES ('team-a', $1, 1, $2::jsonb, 'v1:x', 'A111111', 'User', '` + testOid("A111111") + `', now(), now() + interval '1 day', '{}')`,
+		`INSERT INTO agent_profile_team_approvals (namespace, name, generation, content_hash, approved_by, approved_by_oid) VALUES ('team-a', $1, 1, 'v1:x', 'A555555', '` + testOid("A555555") + `')`,
+		`INSERT INTO agent_profile_operator_approvals (namespace, name, generation, content_hash, approved_by, approved_by_oid) VALUES ('team-a', $1, 1, 'v1:x', 'B111111', '` + testOid("B111111") + `')`,
+		`UPDATE agent_profile_resources SET published_generation = 1 WHERE namespace = 'team-a' AND name = $1`,
+	} {
+		args := []any{name}
+		if strings.Contains(q, "$2") {
+			args = append(args, spec)
+		}
+		if _, err := e.db.pool.Exec(context.Background(), q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func (e *runEnv) contentReads() string {
+	return e.scalar(`SELECT count(*)::text FROM audit_events WHERE action = 'session_content_read'`)
+}
+
+func (e *runEnv) sessionUID(name string) string {
+	return e.scalar(`SELECT uid::text FROM agent_sessions WHERE namespace = 'team-a' AND name = $1`, name)
+}
+
+// endLiveRun lets the agentøkt take its next kjøring, as the worker's complete would.
+func (e *runEnv) endLiveRun(name string) {
+	e.exec(`UPDATE agent_runs SET state = 'Succeeded', reason = 'AwaitingInput', finished_at = now() WHERE session_uid = $1 AND state IN ('Queued', 'Running')`, e.sessionUID(name))
+}
+
+const argsHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+// pendingRequest stores a pending input request on the agentøkt's last run, as the gateway's consume will.
+func (e *runEnv) pendingRequest(name, policy string) string {
+	e.t.Helper()
+	uid := e.sessionUID(name)
+	return e.scalar(`INSERT INTO agent_input_requests (session_uid, run_uid, profile_generation, arguments_hash, approver_policy, tool, arguments)
+		SELECT $1, (SELECT uid FROM agent_runs WHERE session_uid = $1 ORDER BY n DESC LIMIT 1), 1, $2, $3, 'opprett', '{"tittel":"x"}' RETURNING id::text`, uid, argsHash, policy)
+}
+
+func decide(e *runEnv, tok, name, id, hash string) *httptest.ResponseRecorder {
+	return do(e.t, e.h, http.MethodPost, sessBase+"/"+name+"/inputrequests/"+id+"/decision", tok, `{"decision":"Approve","argumentsHash":"`+hash+`"}`)
+}
+
+// Purpose is fleet-control's alone: Production at create, never from the client. Guard: the insert's
+// literal 'Production' with no purpose field on AgentSessionSpec (revert by adding one and reading it: red).
+func TestRealPostgresSessionPurposeNeverFromClient(t *testing.T) {
+	e := sessEnv(t)
+	if rec := do(t, e.h, http.MethodPost, sessBase, delegated("A111111"), sessionJSON("p1", "studio", `,"status":{"purpose":"Test"}`)); rec.Code != http.StatusCreated {
+		t.Fatalf("create = %d %s", rec.Code, rec.Body)
+	} else if !strings.Contains(rec.Body.String(), `"purpose":"Production"`) {
+		t.Errorf("answer has no purpose Production: %s", rec.Body)
+	}
+	if got := e.scalar(`SELECT purpose FROM agent_sessions WHERE name = 'p1'`); got != "Production" {
+		t.Errorf("purpose = %s, want Production", got)
+	}
+	body := strings.Replace(sessionJSON("p2", "studio", ""), `"title"`, `"purpose":"Test","title"`, 1)
+	if rec := do(t, e.h, http.MethodPost, sessBase, delegated("A111111"), body); rec.Code != http.StatusBadRequest {
+		t.Errorf("spec.purpose = %d, want 400", rec.Code)
+	}
+}
+
+// AgentProfileDraft never runs. Guard: the AgentProfileDraft case (reverted, the generic kind check answers
+// with another field).
+func TestRealPostgresSessionDraftProfile400(t *testing.T) {
+	e := sessEnv(t)
+	rec := do(t, e.h, http.MethodPost, sessBase, userTok("A111111"), strings.Replace(sessionJSON("d1", "studio", ""), `"kind":"AgentProfile"`, `"kind":"AgentProfileDraft"`, 1))
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "spec.agentProfile.kind") {
+		t.Errorf("draft = %d %s, want 400 on spec.agentProfile.kind", rec.Code, rec.Body)
+	}
+}
+
+// Create stores the person's fresh token on the first kjøring, sealed under AAD (run, person oid, exp).
+func TestRealPostgresSessionCreateStoresSealedToken(t *testing.T) {
+	e := sessEnv(t)
+	e.create(delegated("A111111"), "t1", "studio")
+	var run, oid string
+	var sealed []byte
+	var exp time.Time
+	if err := e.db.pool.QueryRow(t.Context(), `SELECT t.run_uid::text, t.oid, t.sealed, t.expires_at FROM run_tokens t JOIN agent_runs r ON r.uid = t.run_uid
+		JOIN agent_sessions s ON s.uid = r.session_uid WHERE s.name = 't1'`).Scan(&run, &oid, &sealed, &exp); err != nil {
+		t.Fatal(err)
+	}
+	if oid != testOid("A111111") {
+		t.Errorf("token oid = %s, want the creator's", oid)
+	}
+	if _, err := e.srv.orderer.sealer.Open(t.Context(), sealed, runTokenAAD(run, oid, exp)); err != nil {
+		t.Errorf("token does not open under (run, oid, exp): %v", err)
+	}
+	if _, err := e.srv.orderer.sealer.Open(t.Context(), sealed, runTokenAAD(run, testOid("A222222"), exp)); err == nil {
+		t.Error("token opens for another oid")
+	}
+}
+
+// runToken never seals for anyone but the agentøkt's person. Guard: the c.Oid != person check in runToken.
+func TestRunTokenOnlyForSessionPerson(t *testing.T) {
+	s := &server{orderer: testOrderer()}
+	person := testOid("A111111")
+	sess := sessionRow{PersonOid: &person}
+	r := httptest.NewRequest(http.MethodPost, "/", nil)
+	if s.runToken(t.Context(), r, sess, caller{Oid: testOid("A222222")}, newUUID(), time.Now().Add(time.Hour)) != nil {
+		t.Error("a token was prepared for another person")
+	}
+	if s.runToken(t.Context(), r, sess, caller{Oid: person}, newUUID(), time.Now().Add(time.Hour)) == nil {
+		t.Error("no token for the agentøkt's person")
+	}
+	if s.runToken(t.Context(), r, sessionRow{}, caller{Oid: person}, newUUID(), time.Now().Add(time.Hour)) != nil {
+		t.Error("a token was prepared for an Autonomous agentøkt")
+	}
+}
+
+// Delegated content is for the person through the app that started it; everyone else sees metadata or 404.
+// Guards: contentFor's oid check (A222222 reads events) and azp check (A111111 via /fleet reads events).
+func TestRealPostgresSessionDelegatedVisibility(t *testing.T) {
+	e := sessEnv(t)
+	e.create(delegated("A111111"), "v1", "studio")
+	reads := e.contentReads()
+	get := func(tok, sub string) *httptest.ResponseRecorder { return do(t, e.h, http.MethodGet, sessBase+"/v1"+sub, tok, "") }
+	if rec := get(delegated("A111111"), ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), "hemmelig melding") {
+		t.Fatalf("person via app = %d %s", rec.Code, rec.Body)
+	}
+	if e.contentReads() == reads {
+		t.Error("the content read was not audited")
+	}
+	reads = e.contentReads()
+	for _, tok := range []string{userTok("A222222"), userTok("A111111")} {
+		if rec := get(tok, ""); rec.Code != 200 || strings.Contains(rec.Body.String(), "hemmelig") {
+			t.Errorf("%s get = %d %s, want metadata only", tok, rec.Code, rec.Body)
+		}
+		if rec := get(tok, "/events"); rec.Code != http.StatusNotFound {
+			t.Errorf("%s events = %d, want 404", tok, rec.Code)
+		}
+	}
+	if e.contentReads() != reads {
+		t.Error("a metadata read was audited as content")
+	}
+	if rec := get(userTok("C333333"), ""); rec.Code != http.StatusNotFound {
+		t.Errorf("other team = %d, want 404", rec.Code)
+	}
+	if rec := get(delegated("A111111"), "/events"); rec.Code != 200 || !strings.Contains(rec.Body.String(), "hemmelig melding") {
+		t.Errorf("person via app events = %d %s", rec.Code, rec.Body)
+	}
+}
+
+// Autonomous: the team reads content by default; ApproverOnly gives the team metadata, and the pending
+// request with arguments only. Guard: the ApproverOnly check in contentFor.
+func TestRealPostgresSessionAutonomousVisibility(t *testing.T) {
+	e := sessEnv(t)
+	autonomousProfile(t, e, "lag", "")
+	autonomousProfile(t, e, "lukket", VisibilityApproverOnly)
+	e.create(userTok("A111111"), "team", "lag")
+	e.create(userTok("A111111"), "godkj", "lukket")
+	if rec := do(t, e.h, http.MethodGet, sessBase+"/team", userTok("A222222"), ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), "hemmelig melding") {
+		t.Errorf("Team: member = %d %s, want content", rec.Code, rec.Body)
+	}
+	if rec := do(t, e.h, http.MethodGet, sessBase+"/godkj", userTok("A222222"), ""); rec.Code != 200 || strings.Contains(rec.Body.String(), "hemmelig") {
+		t.Errorf("ApproverOnly: member = %d %s, want metadata", rec.Code, rec.Body)
+	}
+	if rec := do(t, e.h, http.MethodGet, sessBase+"/godkj/events", userTok("A222222"), ""); rec.Code != http.StatusNotFound {
+		t.Errorf("ApproverOnly: events = %d, want 404", rec.Code)
+	}
+	e.endLiveRun("godkj")
+	e.pendingRequest("godkj", "ProfileTeam")
+	if rec := do(t, e.h, http.MethodGet, sessBase+"/godkj/inputrequests", userTok("A222222"), ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"tittel"`) {
+		t.Errorf("ApproverOnly: approver's requests = %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(t, e.h, http.MethodGet, sessBase+"/godkj/inputrequests", userTok("C333333"), ""); rec.Code != http.StatusNotFound {
+		t.Errorf("other team requests = %d, want 404", rec.Code)
+	}
+}
+
+// Delegated decision: only the person, through the app, with the hash it was shown. Guards: the hash
+// comparison (wrong hash approves) and mayDecide (a team member approves).
+func TestRealPostgresDecisionDelegated(t *testing.T) {
+	e := sessEnv(t)
+	e.create(delegated("A111111"), "dec", "studio")
+	e.endLiveRun("dec")
+	id := e.pendingRequest("dec", "SessionPrincipal")
+	if rec := decide(e, delegated("A111111"), "dec", id, strings.Repeat("b", 64)); rec.Code != http.StatusConflict {
+		t.Errorf("other hash = %d, want 409", rec.Code)
+	}
+	if rec := decide(e, userTok("A222222"), "dec", id, argsHash); rec.Code != http.StatusNotFound {
+		t.Errorf("team member = %d, want 404", rec.Code)
+	}
+	if rec := decide(e, userTok("A111111"), "dec", id, argsHash); rec.Code != http.StatusForbidden {
+		t.Errorf("person via /fleet = %d, want 403", rec.Code)
+	}
+	if got := e.scalar(`SELECT state FROM agent_input_requests WHERE id = $1`, id); got != "Pending" {
+		t.Fatalf("state after refusals = %s", got)
+	}
+	rec := decide(e, delegated("A111111"), "dec", id, argsHash)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("person via app = %d %s", rec.Code, rec.Body)
+	}
+	if got := e.scalar(`SELECT i.state || '/' || r.trigger || '/' || (r.input_request = i.id)::text FROM agent_input_requests i JOIN agent_runs r ON r.uid = i.approved_for_run WHERE i.id = $1`, id); got != "Approved/Decision/true" {
+		t.Errorf("approval binding = %s", got)
+	}
+	if got := e.scalar(`SELECT t.oid FROM run_tokens t JOIN agent_input_requests i ON i.approved_for_run = t.run_uid WHERE i.id = $1`, id); got != testOid("A111111") {
+		t.Errorf("decision run token oid = %s", got)
+	}
+	if rec := decide(e, delegated("A111111"), "dec", id, argsHash); rec.Code != http.StatusConflict {
+		t.Errorf("second decision = %d, want 409", rec.Code)
+	}
+}
+
+// Autonomous decision: any member of the team now with their own token, never stored; an app token is 401.
+func TestRealPostgresDecisionAutonomous(t *testing.T) {
+	e := sessEnv(t)
+	autonomousProfile(t, e, "lag", "")
+	e.create(userTok("A111111"), "aut", "lag")
+	e.endLiveRun("aut")
+	id := e.pendingRequest("aut", "ProfileTeam")
+	if rec := decide(e, appClientID, "aut", id, argsHash); rec.Code != http.StatusUnauthorized {
+		t.Errorf("app token = %d, want 401", rec.Code)
+	}
+	if rec := decide(e, userTok("C333333"), "aut", id, argsHash); rec.Code != http.StatusNotFound {
+		t.Errorf("other team = %d, want 404", rec.Code)
+	}
+	if rec := decide(e, userTok("A222222"), "aut", id, argsHash); rec.Code != http.StatusOK {
+		t.Fatalf("member = %d %s", rec.Code, rec.Body)
+	}
+	if got := e.scalar(`SELECT count(*)::text FROM run_tokens t JOIN agent_runs r ON r.uid = t.run_uid JOIN agent_sessions s ON s.uid = r.session_uid WHERE s.name = 'aut'`); got != "0" {
+		t.Errorf("Autonomous runs hold %s tokens, want 0", got)
+	}
+}
+
+// A message comes only from someone who may continue the agentøkt. Guard: postMessage's check (reverted,
+// a team member starts a kjøring on another person's Delegated agentøkt).
+func TestRealPostgresMessageOnlyFromPerson(t *testing.T) {
+	e := sessEnv(t)
+	e.create(delegated("A111111"), "m1", "studio")
+	e.endLiveRun("m1")
+	if rec := do(t, e.h, http.MethodPost, sessBase+"/m1/messages", userTok("A222222"), `{"text":"hei"}`); rec.Code != http.StatusNotFound {
+		t.Errorf("team member message = %d, want 404", rec.Code)
+	}
+	if rec := do(t, e.h, http.MethodPost, sessBase+"/m1/messages", delegated("A111111"), `{"text":"hei igjen"}`); rec.Code != http.StatusAccepted {
+		t.Fatalf("person message = %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(t, e.h, http.MethodPost, sessBase+"/m1/messages", delegated("A111111"), `{"text":"en til"}`); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), ReasonRunInProgress) {
+		t.Errorf("message during a run = %d %s, want 409 RunInProgress", rec.Code, rec.Body)
+	}
+	if got := e.scalar(`SELECT count(*)::text FROM agent_runs r JOIN agent_sessions s ON s.uid = r.session_uid WHERE s.name = 'm1'`); got != "2" {
+		t.Errorf("runs = %s, want 2", got)
+	}
+}
+
+var sseID = regexp.MustCompile(`(?m)^id: (\d+)$`)
+
+func streamIDs(t *testing.T, e *runEnv, name, lastID string) []string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, sessBase+"/"+name+"/events", nil)
+	req.Header.Set("Authorization", "Bearer "+delegated("A111111"))
+	req.Header.Set("Accept", "text/event-stream")
+	if lastID != "" {
+		req.Header.Set("Last-Event-ID", lastID)
+	}
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("stream = %d %s", rec.Code, rec.Body)
+	}
+	var ids []string
+	for _, m := range sseID.FindAllStringSubmatch(rec.Body.String(), -1) {
+		ids = append(ids, m[1])
+	}
+	if strings.Contains(rec.Body.String(), "fremmed") {
+		t.Error("the stream carried another agentøkt's event")
+	}
+	return ids
+}
+
+// The stream reads one agentøkt's stored events after Last-Event-ID, each once, in order, and ends at
+// session.closed. Guards: session_uid in eventsAfter (another agentøkt's events leak) and id > after
+// (the last seen event repeats).
+func TestRealPostgresSessionEventStream(t *testing.T) {
+	e := sessEnv(t)
+	e.create(delegated("A111111"), "s1", "studio")
+	e.create(delegated("A111111"), "s2", "studio")
+	for _, n := range []string{"s2", "s1", "s2"} {
+		e.exec(`WITH n AS (UPDATE agent_sessions SET last_event_id = last_event_id + 1 WHERE name = $1 RETURNING uid, last_event_id)
+			INSERT INTO agent_session_events (session_uid, id, type, source, data) SELECT uid, last_event_id, 'message.completed', 'Harness', $2::jsonb FROM n`,
+			n, map[string]string{"s1": `{"text":"egen"}`, "s2": `{"text":"fremmed"}`}[n])
+	}
+	if rec := do(t, e.h, http.MethodPost, sessBase+"/s1/termination", delegated("A111111"), `{"mode":"Kill"}`); rec.Code != 200 {
+		t.Fatalf("terminate = %d %s", rec.Code, rec.Body)
+	}
+	if got := strings.Join(streamIDs(t, e, "s1", ""), ","); got != "1,2,3" {
+		t.Errorf("ids from start = %s, want 1,2,3", got)
+	}
+	if got := strings.Join(streamIDs(t, e, "s1", "2"), ","); got != "3" {
+		t.Errorf("ids after 2 = %s, want 3", got)
+	}
+	rec := do(t, e.h, http.MethodGet, sessBase+"/s1/events?after=1&limit=1", delegated("A111111"), "")
+	var page struct {
+		Metadata map[string]string
+		Items    []SessionEvent
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &page)
+	if rec.Code != 200 || len(page.Items) != 1 || page.Items[0].ID != "2" || page.Metadata["continue"] == "" {
+		t.Errorf("JSON page = %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(t, e.h, http.MethodGet, sessBase+"/s1/events?after=x", delegated("A111111"), ""); rec.Code != http.StatusBadRequest {
+		t.Errorf("after=x = %d, want 400", rec.Code)
+	}
+}
+
+// Termination closes the agentøkt and stops its kjøring; anyone who cannot see it gets 404.
+func TestRealPostgresSessionTermination(t *testing.T) {
+	e := sessEnv(t)
+	e.create(delegated("A111111"), "k1", "studio")
+	if rec := do(t, e.h, http.MethodPost, sessBase+"/k1/termination", userTok("C333333"), `{"mode":"Cancel"}`); rec.Code != http.StatusNotFound {
+		t.Errorf("other team = %d, want 404", rec.Code)
+	}
+	if rec := do(t, e.h, http.MethodPost, sessBase+"/k1/termination", userTok("A222222"), `{"mode":"Cancel","reason":"stopp"}`); rec.Code != 200 {
+		t.Fatalf("team member = %d %s", rec.Code, rec.Body)
+	}
+	if got := e.scalar(`SELECT s.closed_reason || '/' || r.state || '/' || r.reason || '/' || (r.stopped_by IS NOT NULL)::text FROM agent_sessions s JOIN agent_runs r ON r.session_uid = s.uid WHERE s.name = 'k1'`); got != "Cancelled/Failed/Interrupted/true" {
+		t.Errorf("after termination = %s", got)
+	}
+	if got := e.scalar(`SELECT count(*)::text FROM run_tokens t JOIN agent_runs r ON r.uid = t.run_uid JOIN agent_sessions s ON s.uid = r.session_uid WHERE s.name = 'k1'`); got != "0" {
+		t.Errorf("tokens left = %s", got)
+	}
+	if rec := do(t, e.h, http.MethodPost, sessBase+"/k1/messages", delegated("A111111"), `{"text":"hei"}`); rec.Code != http.StatusConflict {
+		t.Errorf("message to a closed agentøkt = %d, want 409", rec.Code)
+	}
+}
+
+// A revoked binding stops the kjøringer of the agentøkter its app started and closes them.
+// Guard: cancelBindingJobs (a no-op leaves the run queued).
+func TestRealPostgresBindingRevokeStopsSessions(t *testing.T) {
+	e := sessEnv(t)
+	e.create(delegated("A111111"), "b1", "studio")
+	e.create(userTok("A111111"), "b2", "studio")
+	binding := e.scalar(`SELECT binding_name FROM agent_sessions WHERE name = 'b1'`)
+	if err := e.db.revokeWB(t.Context(), caller{Ident: "A111111", Oid: testOid("A111111")}, "A111111", "team-a", binding, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.scalar(`SELECT r.state || '/' || r.reason || '/' || s.closed_reason FROM agent_runs r JOIN agent_sessions s ON s.uid = r.session_uid WHERE s.name = 'b1'`); got != "Killed/"+ReasonBindingRevoked+"/Killed" {
+		t.Errorf("app's agentøkt after revoke = %s", got)
+	}
+	if got := e.scalar(`SELECT r.state FROM agent_runs r JOIN agent_sessions s ON s.uid = r.session_uid WHERE s.name = 'b2'`); got != RunQueued {
+		t.Errorf("/fleet agentøkt after revoke = %s, want untouched", got)
+	}
+}
+
+// The list is metadata: no title or message, an app sees only its own, paged with limit and continue.
+func TestRealPostgresSessionList(t *testing.T) {
+	e := sessEnv(t)
+	e.create(delegated("A111111"), "l1", "studio")
+	e.create(userTok("A111111"), "l2", "studio")
+	rec := do(t, e.h, http.MethodGet, sessBase+"?limit=1", userTok("A222222"), "")
+	if rec.Code != 200 || strings.Contains(rec.Body.String(), "hemmelig") || !strings.Contains(rec.Body.String(), `"l1"`) || !strings.Contains(rec.Body.String(), `"continue"`) {
+		t.Errorf("team list = %d %s", rec.Code, rec.Body)
+	}
+	rec = do(t, e.h, http.MethodGet, sessBase, delegated("A222222"), "")
+	if rec.Code != 200 || strings.Contains(rec.Body.String(), `"l2"`) {
+		t.Errorf("app list = %d %s, want only the app's own", rec.Code, rec.Body)
+	}
+	if rec := do(t, e.h, http.MethodGet, sessBase, userTok("C333333"), ""); rec.Code != http.StatusNotFound {
+		t.Errorf("other team list = %d, want 404", rec.Code)
+	}
+}

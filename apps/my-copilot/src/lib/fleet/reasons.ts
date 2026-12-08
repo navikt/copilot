@@ -178,6 +178,7 @@ export const REASONS = {
   PrincipalMismatch: {
     text: () => "Agentprofilen er «På vegne av team» og tar ikke imot bestillinger på vegne av en person.",
   },
+  ProfileChanged: {},
   ProfilePrincipalChanged: {
     text: (c) =>
       `Agentprofilen har byttet type. Velg «Endre» og send inn App-tilgangen på nytt. En annen på ${c.team} må godkjenne den.`,
@@ -212,6 +213,7 @@ export const REASONS = {
     v1: [400, "invalid_request"],
   },
   RosRequired: { v1: [422, "invalid_spec", "spec.rosRef"] },
+  RunInProgress: {},
   HarnessNotSupported: {
     text: () =>
       "Fleet støtter foreløpig bare harnessene opencode og openai-agents. Fjern spec.harness eller bruk preset: opencode eller openai-agents.",

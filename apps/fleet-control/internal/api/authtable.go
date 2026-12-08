@@ -90,6 +90,16 @@ var routeTable = map[string][]callerType{
 	"DELETE " + apisPrefix + "/namespaces/{namespace}/repositorybindings/{name}":          {callerPerson},
 	"POST " + apisPrefix + "/namespaces/{namespace}/repositorybindings/{name}/approval":   {callerPerson},
 	"POST " + apisPrefix + "/namespaces/{namespace}/repositorybindings/{name}/revocation": {callerPerson},
+	// Agentøkter: a person via /fleet or through the team's app (F148); visibility is checked in each handler.
+	"GET " + apisPrefix + "/namespaces/{namespace}/agentsessions":                                     {callerPersonDelegated},
+	"POST " + apisPrefix + "/namespaces/{namespace}/agentsessions":                                    {callerPersonDelegated},
+	"GET " + apisPrefix + "/namespaces/{namespace}/agentsessions/{name}":                              {callerPersonDelegated},
+	"POST " + apisPrefix + "/namespaces/{namespace}/agentsessions/{name}/messages":                    {callerPersonDelegated},
+	"GET " + apisPrefix + "/namespaces/{namespace}/agentsessions/{name}/events":                       {callerPersonDelegated},
+	"GET " + apisPrefix + "/namespaces/{namespace}/agentsessions/{name}/inputrequests":                {callerPersonDelegated},
+	"POST " + apisPrefix + "/namespaces/{namespace}/agentsessions/{name}/inputrequests/{id}/decision": {callerPersonDelegated},
+	"POST " + apisPrefix + "/namespaces/{namespace}/agentsessions/{name}/interruption":                {callerPersonDelegated},
+	"POST " + apisPrefix + "/namespaces/{namespace}/agentsessions/{name}/termination":                 {callerPersonDelegated},
 	// Mounted only when the operator group is configured.
 	"GET " + apisPrefix + "/killswitches":                                                     {callerOperatorGroup},
 	"GET " + apisPrefix + "/killswitches/global":                                              {callerOperatorGroup},

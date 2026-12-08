@@ -1,4 +1,3 @@
-//lint:file-ignore U1000 shortcut: the agentøkt routes of PR2 (#3812) call these; drop the ignore there.
 package api
 
 import "time"
@@ -17,10 +16,10 @@ const (
 
 // AgentSessionSpec is locked after create: no PUT, no DELETE.
 type AgentSessionSpec struct {
-	AgentProfile ProfileRef     `json:"agentProfile"`
-	Execution    string         `json:"execution,omitempty"`
-	Title        string         `json:"title,omitempty"`
-	Message      SessionMessage `json:"message"`
+	AgentProfile SessionProfileRef `json:"agentProfile"`
+	Execution    string            `json:"execution,omitempty"`
+	Title        string            `json:"title,omitempty"`
+	Message      SessionMessage    `json:"message"`
 }
 
 // SessionMessage is the text a person sends; attachments name artifacts (lane 2).
@@ -54,6 +53,8 @@ type AgentSessionStatus struct {
 	ExpiresAt         time.Time     `json:"expiresAt"`
 	TraceID           string        `json:"traceID"`
 	StoppedBy         *Actor        `json:"stoppedBy,omitempty"`
+	// Purpose is set by fleet-control alone, Production at create; never read from the client.
+	Purpose string `json:"purpose"`
 }
 
 // AgentSession is an agentøkt (part 1).

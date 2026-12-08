@@ -1,0 +1,967 @@
+package api
+
+import (
+	"cmp"
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/navikt/copilot/fleet-control/internal/store"
+)
+
+// The agentøkt routes under /apis (#3812 PR2, okter-design part 1, 3, 4, 5 and 14). Who reads what:
+//   - metadata: the team (via /fleet), team copilot (the operator team) and the app that started it;
+//   - content (title, message, events, input requests with arguments): Delegated, only the person
+//     through the app that started it; Autonomous, the team unless the profile says ApproverOnly.
+//
+// Anyone else gets 404, the same answer as for a name that does not exist. Every content read is audited.
+
+const (
+	maxMessageText    = 64 << 10
+	eventPageSize     = 500
+	ssePoll           = time.Second
+	sseKeepAlive      = 15 * time.Second
+	sseAccessInterval = 5 * time.Minute
+)
+
+// liveBindingSQL finds the live workload for a client id ($1) and its published, unrevoked binding with
+// principal Delegated. The live index allows one row per client id.
+const liveBindingSQL = `SELECT r.namespace, r.name, r.uid::text, r.published_generation, g.spec->'profileRef'->>'name', w.client_id::text, w.cluster, w.app
+	FROM workload_binding_workloads w
+	JOIN workload_binding_resources r ON r.namespace = w.namespace AND r.name = w.name AND r.published_generation = w.generation
+	JOIN workload_binding_generations g ON g.namespace = w.namespace AND g.name = w.name AND g.generation = w.generation
+	WHERE w.live AND NOT r.revoked AND g.revoked_at IS NULL AND w.client_id = $1::uuid AND w.principal = 'Delegated' AND NOT ` + bindingStaleSQL
+
+// profileLiveForPrincipal: a Delegated generation g needs every grant live; an Autonomous one has no grants (F155).
+var (
+	errPrincipalMismatch = stErr(http.StatusForbidden, ReasonPrincipalMismatch, "Agentprofilen er «På vegne av team» og tar ikke imot agentøkter fra en app på vegne av en person.")
+	sha256Hex            = regexp.MustCompile(`^[0-9a-f]{64}$`)
+)
+
+const profileLiveForPrincipal = `(g.spec->>'principal' = 'Autonomous' OR ` + profileGrantsLiveSQL + `)`
+
+// boundBinding is the live WorkloadBinding an app's token resolves to.
+type boundBinding struct {
+	NS, Name, UID string
+	Gen           int
+	Profile       string
+	ClientID      string
+	Cluster, App  string
+}
+
+// sessionScope checks that c may act on agentøkter in ns. A person via /fleet must be a member (404).
+// A person through an app needs the app to be a workload in a live Delegated WorkloadBinding in ns
+// (401 for an unknown client, 404 for another team), and must be a member of ns now (403, F148).
+func sessionScope(ctx context.Context, db *DB, c caller, ns string) (*boundBinding, error) {
+	if c.ClientID == "" {
+		return nil, memberOf(c, ns)
+	}
+	if !uuidRegex.MatchString(c.ClientID) {
+		return nil, stErr(http.StatusUnauthorized, ReasonUnknownClient, "the token's client is not a workload in a workload binding")
+	}
+	var b boundBinding
+	err := db.pool.QueryRow(ctx, liveBindingSQL, c.ClientID).Scan(&b.NS, &b.Name, &b.UID, &b.Gen, &b.Profile, &b.ClientID, &b.Cluster, &b.App)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, stErr(http.StatusUnauthorized, ReasonUnknownClient, "the token's client is not a workload in a workload binding")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if b.NS != ns {
+		return nil, errV1NotFound
+	}
+	if !c.in(b.NS) {
+		return nil, stErr(http.StatusForbidden, ReasonNotTeamMember, "Du er ikke medlem av team %s. Bare medlemmer av teamet kan bruke agentøkter gjennom appen.", b.NS)
+	}
+	return &b, nil
+}
+
+// SessionProfileRef names the AgentProfile an agentøkt runs under, in the agentøkt's namespace.
+type SessionProfileRef struct {
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+}
+
+// sessionRow is one agent_sessions row with what its status is derived from.
+type sessionRow struct {
+	UID, NS, Name, ProfileNS, ProfileName string
+	ProfileGen                            int64
+	Execution                             string
+	Title, Message                        *string
+	CreatedBy, Orderer                    string
+	PersonOid                             *string
+	TraceID, Purpose                      string
+	LastEventID                           int64
+	Runs                                  int
+	IdleExpires, Expires, CreatedAt       time.Time
+	ClosedAt                              *time.Time
+	ClosedReason, StoppedBy               *string
+	Visibility, CreatedByAzp              string
+	CurrentRun                            *string
+	Pending                               bool
+	BudgetMicroUSD                        int64
+}
+
+const sessionCols = `s.uid::text, s.namespace, s.name, s.profile_namespace, s.profile_name, s.profile_generation, s.execution,
+	s.title, s.message::text, s.created_by::text, s.orderer::text, s.person_oid, s.trace_id, s.purpose, s.last_event_id, s.runs,
+	s.idle_expires_at, s.expires_at, s.created_at, s.closed_at, s.closed_reason, s.stopped_by::text, COALESCE(s.visibility, 'Team'), s.created_by_azp,
+	(SELECT r.uid::text FROM agent_runs r WHERE r.session_uid = s.uid AND r.state IN ('Queued', 'Running')),
+	EXISTS (SELECT 1 FROM agent_input_requests i WHERE i.session_uid = s.uid AND i.state = 'Pending'),
+	(SELECT COALESCE(SUM(r.budget_used_micro_usd), 0)::bigint FROM agent_runs r WHERE r.session_uid = s.uid)`
+
+func scanSession(row pgx.Row) (sessionRow, error) {
+	var s sessionRow
+	err := row.Scan(&s.UID, &s.NS, &s.Name, &s.ProfileNS, &s.ProfileName, &s.ProfileGen, &s.Execution,
+		&s.Title, &s.Message, &s.CreatedBy, &s.Orderer, &s.PersonOid, &s.TraceID, &s.Purpose, &s.LastEventID, &s.Runs,
+		&s.IdleExpires, &s.Expires, &s.CreatedAt, &s.ClosedAt, &s.ClosedReason, &s.StoppedBy, &s.Visibility, &s.CreatedByAzp,
+		&s.CurrentRun, &s.Pending, &s.BudgetMicroUSD)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return s, errV1NotFound
+	}
+	return s, err
+}
+
+func (d *DB) sessionByName(ctx context.Context, ns, name string, lock bool) (sessionRow, error) {
+	q := `SELECT ` + sessionCols + ` FROM agent_sessions s WHERE s.namespace = $1 AND s.name = $2`
+	if lock {
+		q += ` FOR UPDATE OF s`
+	}
+	return scanSession(d.pool.QueryRow(ctx, q, ns, name))
+}
+
+func (s sessionRow) delegated() bool { return s.PersonOid != nil }
+
+// contentFor is the visibility rule (F173/F177, part 14.11). Delegated: the person, through the app
+// that started the agentøkt, and nobody else. Autonomous: the team unless ApproverOnly.
+func (s sessionRow) contentFor(c caller) bool {
+	if s.delegated() {
+		return c.Oid != "" && c.Oid == *s.PersonOid && c.Azp == s.CreatedByAzp
+	}
+	return c.ClientID == "" && c.in(s.NS) && s.Visibility != VisibilityApproverOnly
+}
+
+// metadataFor: content readers, and via /fleet the team and team copilot. An app sees only what it started.
+func (s sessionRow) metadataFor(c caller, operatorTeam string) bool {
+	if s.contentFor(c) {
+		return true
+	}
+	if c.ClientID != "" {
+		return false
+	}
+	return c.in(s.NS) || (operatorTeam != "" && c.in(operatorTeam))
+}
+
+// state derives the agentøkt's condition from stored runs and input requests, never from the harness.
+func (s sessionRow) state() (string, string) {
+	switch {
+	case s.ClosedAt != nil:
+		return SessionClosed, *s.ClosedReason
+	case s.Pending:
+		return SessionInputRequired, SessionInputRequired
+	case s.CurrentRun != nil:
+		return SessionRunning, SessionRunning
+	}
+	return SessionIdle, SessionIdle
+}
+
+func (s sessionRow) object(ctx context.Context, content bool) AgentSession {
+	state, reason := s.state()
+	at := s.CreatedAt
+	if s.ClosedAt != nil {
+		at = *s.ClosedAt
+	}
+	created := s.CreatedAt
+	out := AgentSession{
+		APIVersion: apiGroupVersion, Kind: "AgentSession",
+		Metadata: ObjectMeta{Name: s.Name, Namespace: s.NS, UID: s.UID, CreationTimestamp: &created},
+		Spec:     AgentSessionSpec{AgentProfile: SessionProfileRef{Kind: "AgentProfile", Name: s.ProfileName}, Execution: s.Execution},
+		Status: AgentSessionStatus{
+			Conditions:        []Condition{{Type: state, Status: "True", Reason: reason, ObservedGeneration: 1, LastTransitionTime: at}},
+			ProfileGeneration: s.ProfileGen,
+			Runs:              s.Runs,
+			Budget:            SessionBudget{UsedUSD: float64(s.BudgetMicroUSD) / 1e6, LimitUSD: float64(purposeLimits[s.Purpose].Session) / 1e6},
+			IdleExpiresAt:     s.IdleExpires,
+			ExpiresAt:         s.Expires,
+			TraceID:           s.TraceID,
+			Purpose:           s.Purpose,
+		},
+	}
+	if s.LastEventID > 0 {
+		out.Status.LastEventID = strconv.FormatInt(s.LastEventID, 10)
+	}
+	if s.CurrentRun != nil {
+		out.Status.CurrentRun = *s.CurrentRun
+	}
+	out.Status.CreatedBy, out.Status.Orderer, out.Status.StoppedBy = storedActor(ctx, s.CreatedBy), storedActor(ctx, s.Orderer), nil
+	if s.StoppedBy != nil {
+		out.Status.StoppedBy = storedActor(ctx, *s.StoppedBy)
+	}
+	if content {
+		if s.Title != nil {
+			out.Spec.Title = *s.Title
+		}
+		if s.Message != nil {
+			_ = json.Unmarshal([]byte(*s.Message), &out.Spec.Message)
+		}
+	}
+	return out
+}
+
+func storedActor(ctx context.Context, raw string) *Actor {
+	var a struct {
+		Kind, Name, ClientID, Team, Oid string
+	}
+	if json.Unmarshal([]byte(raw), &a) != nil || a.Kind == "" {
+		return nil
+	}
+	if a.Kind == "User" {
+		return newActor(ctx, "User", "", a.Oid, "", a.Team)
+	}
+	return &Actor{Kind: a.Kind, Name: a.Name, ClientID: a.ClientID, Team: a.Team}
+}
+
+// sessionActor is how a caller is stored on an agentøkt: never a NAVident. The oid stays in the row so the
+// API can mark the caller's own, and is never sent.
+func sessionActor(c caller, ns string) map[string]string {
+	a := map[string]string{"kind": "User", "team": ns, "oid": c.Oid}
+	if c.ClientID != "" {
+		a["clientID"] = c.ClientID
+	}
+	return a
+}
+
+func sessionAudit(ctx context.Context, q pgx.Tx, c caller, action string, s sessionRow, runUID string, detail map[string]any) error {
+	return store.InsertAudit(ctx, q, store.AuditRow{Actor: c.Ident, ActorKind: c.actor().Kind, ActorOid: c.Oid, ActorClientID: cmp.Or(c.ClientID, c.Azp),
+		Action: action, ResourceKind: "AgentSession", Namespace: s.NS, Name: s.Name, SessionUID: s.UID, RunUID: runUID, TraceID: s.TraceID,
+		Detail: auditRequestDetail(ctx, detail)})
+}
+
+// auditContentRead records one read of an agentøkt's content (who, what, when).
+func (d *DB) auditContentRead(ctx context.Context, c caller, s sessionRow, what string) error {
+	return pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
+		return sessionAudit(ctx, tx, c, "session_content_read", s, "", map[string]any{"read": what})
+	})
+}
+
+// appendEvent stores one event; ids only grow per agentøkt (part 3).
+func appendEvent(ctx context.Context, tx pgx.Tx, sessionUID, runUID, typ string, data any) error {
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `WITH n AS (UPDATE agent_sessions SET last_event_id = last_event_id + 1 WHERE uid = $1 RETURNING last_event_id)
+		INSERT INTO agent_session_events (session_uid, id, run_uid, type, source, data) SELECT $1, n.last_event_id, NULLIF($2, '')::uuid, $3, 'Fleet', $4::jsonb FROM n`,
+		sessionUID, runUID, typ, string(raw))
+	return err
+}
+
+func newUUID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
+
+func newTraceID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	return fmt.Sprintf("%x", b)
+}
+
+// runToken exchanges and seals the person's fresh token for a new kjøring of a Delegated agentøkt, before
+// any lock. nil when no token is stored: Autonomous (no MCP, F155) or the store off.
+func (s *server) runToken(ctx context.Context, r *http.Request, sess sessionRow, c caller, runUID string, deadline time.Time) *sealedToken {
+	if !sess.delegated() || s.orderer == nil || c.Oid != *sess.PersonOid {
+		return nil
+	}
+	st := s.orderer.prepare(ctx, r.Header.Get("Authorization"), runUID, c.Oid, deadline)
+	return &st
+}
+
+// lockSwitchAndCheck takes the kill-switch lock shared (SetKillSwitch takes it exclusively) and refuses
+// while a switch covers ns.
+func lockSwitchAndCheck(ctx context.Context, tx pgx.Tx, ns string) error {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(`+killSwitchLock+`)`); err != nil {
+		return err
+	}
+	var on bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM runtime_kill_switches WHERE scope IN ('global', 'team:' || $1))`, ns).Scan(&on); err != nil {
+		return err
+	}
+	if on {
+		return stErr(http.StatusServiceUnavailable, ReasonKillSwitchOn, "the kill switch is on for %s", ns)
+	}
+	return nil
+}
+
+// checkProfileLive refuses a new kjøring when the agentøkt's profile generation is no longer the live one.
+func checkProfileLive(ctx context.Context, tx pgx.Tx, s sessionRow) error {
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM agent_profile_resources WHERE namespace = $1 AND name = $2 FOR UPDATE`, s.ProfileNS, s.ProfileName); err != nil {
+		return err
+	}
+	var live bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (`+orderableProfileSQL+profileLiveForPrincipal+` AND r.namespace = $1 AND r.name = $2 AND g.generation = $3)`,
+		s.ProfileNS, s.ProfileName, s.ProfileGen).Scan(&live); err != nil {
+		return err
+	}
+	if !live {
+		return conflict("", ReasonProfileChanged, "agent profile %s has changed or is no longer live; start a new agentøkt", s.ProfileName)
+	}
+	return nil
+}
+
+// startRun queues a kjøring of s in tx and stores the person's token on it, if any (part 6).
+func startRun(ctx context.Context, tx pgx.Tx, c caller, s sessionRow, runUID, trigger, inputRequest string, deadline time.Time, tok *sealedToken) error {
+	if _, err := tx.Exec(ctx, `INSERT INTO agent_runs (uid, session_uid, n, trigger, input_request, profile_generation, deadline)
+		VALUES ($1, $2, $3, $4, NULLIF($5, '')::uuid, $6, $7)`, runUID, s.UID, s.Runs+1, trigger, inputRequest, s.ProfileGen, deadline); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE agent_sessions SET runs = runs + 1, idle_expires_at = LEAST(now() + $2 * interval '1 second', expires_at) WHERE uid = $1`,
+		s.UID, int64(sessionIdleTTL/time.Second)); err != nil {
+		return err
+	}
+	if tok != nil {
+		// The oid is the agentøkt's person, never the caller's: runToken refuses a token for anyone else.
+		if err := tok.persist(ctx, tx, runUID, *s.PersonOid); err != nil {
+			return err
+		}
+	}
+	return runAudit(ctx, tx, c, "run_created", runUID, map[string]any{"trigger": trigger})
+}
+
+func (s *server) listSessions(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
+	ns := r.PathValue("namespace")
+	if c.ClientID != "" {
+		if _, err := sessionScope(r.Context(), db, c, ns); err != nil {
+			return err
+		}
+	} else if !c.in(ns) && !(s.operatorTeam != "" && c.in(s.operatorTeam)) {
+		return errV1NotFound
+	}
+	limit, after, err := parseNamespacedPage(r)
+	if err != nil {
+		return err
+	}
+	// An app lists only what it started; via /fleet the team and team copilot list all, as metadata.
+	rows, err := db.pool.Query(r.Context(), `SELECT `+sessionCols+` FROM agent_sessions s
+		WHERE s.namespace = $1 AND s.name > $2 AND ($3 = '' OR s.created_by_azp = $3) ORDER BY s.name LIMIT $4`, ns, after.Name, c.ClientID, limit+1)
+	if err != nil {
+		return err
+	}
+	sessions, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (sessionRow, error) { return scanSession(row) })
+	if err != nil {
+		return err
+	}
+	items := make([]AgentSession, 0, len(sessions))
+	for _, sess := range sessions {
+		if sess.metadataFor(c, s.operatorTeam) {
+			items = append(items, sess.object(r.Context(), false))
+		}
+	}
+	writeList(w, "AgentSessionList", items[:min(len(items), limit)], len(sessions) > limit, func(a AgentSession) serverCursor { return metaKey(a.Metadata) })
+	return nil
+}
+
+// readableSession finds ns/name for c: 404 unless c may see its metadata.
+func (s *server) readableSession(ctx context.Context, db *DB, c caller, ns, name string, lock bool) (sessionRow, error) {
+	if c.ClientID != "" {
+		if _, err := sessionScope(ctx, db, c, ns); err != nil {
+			return sessionRow{}, err
+		}
+	}
+	sess, err := db.sessionByName(ctx, ns, name, lock)
+	if err == nil && !sess.metadataFor(c, s.operatorTeam) {
+		return sessionRow{}, errV1NotFound
+	}
+	return sess, err
+}
+
+func (s *server) getSession(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
+	ctx := r.Context()
+	sess, err := s.readableSession(ctx, db, c, r.PathValue("namespace"), r.PathValue("name"), false)
+	if err != nil {
+		return err
+	}
+	content := sess.contentFor(c)
+	if content {
+		if err := db.auditContentRead(ctx, c, sess, "session"); err != nil {
+			return err
+		}
+	}
+	writeObject(w, http.StatusOK, sess.object(ctx, content))
+	return nil
+}
+
+func validMessage(m SessionMessage) error {
+	if strings.TrimSpace(m.Text) == "" || len(m.Text) > maxMessageText {
+		return invalid("spec.message.text", "must be 1 to %d bytes", maxMessageText)
+	}
+	if len(m.Attachments) > 0 {
+		return invalid("spec.message.attachments", "attachments are not supported yet")
+	}
+	return nil
+}
+
+func (s *server) createSession(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
+	ctx, ns := r.Context(), r.PathValue("namespace")
+	b, err := sessionScope(ctx, db, c, ns)
+	if err != nil {
+		return err
+	}
+	// Status, purpose included, is never read from the client: fleet-control sets it.
+	in, err := decodeResource[AgentSessionSpec](w, r, "AgentSession", ns, "")
+	if err != nil {
+		return err
+	}
+	spec := in.Spec
+	ref := spec.AgentProfile
+	switch {
+	case ref.Kind == "AgentProfileDraft":
+		return refuse(http.StatusBadRequest, ReasonBadRequest, "spec.agentProfile.kind: an AgentProfileDraft cannot run; publish it as an AgentProfile first")
+	case ref.Kind != "AgentProfile" || !dnsLabelRegex.MatchString(ref.Name):
+		return invalid("spec.agentProfile", "must be {kind: AgentProfile, name: <profile in %s>}", ns)
+	case b != nil && ref.Name != b.Profile:
+		return invalid("spec.agentProfile", "must be the agent profile of the app's workload binding, %s", b.Profile)
+	case spec.Execution != "" && spec.Execution != "Sandbox":
+		return invalid("spec.execution", "only Sandbox is supported")
+	case len(spec.Title) > 200:
+		return invalid("spec.title", "at most 200 bytes")
+	}
+	if err := validMessage(spec.Message); err != nil {
+		return err
+	}
+	var gen int64
+	var raw string
+	err = db.pool.QueryRow(ctx, orderableProfileSQL+profileLiveForPrincipal+` AND r.namespace = $1 AND r.name = $2`, ns, ref.Name).
+		Scan(new(string), new(string), &gen, &raw)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return invalid("spec.agentProfile", "%s is not a published agent profile with active grants", ref.Name)
+		}
+		return err
+	}
+	var prof AgentProfileSpec
+	if err := json.Unmarshal([]byte(raw), &prof); err != nil {
+		return err
+	}
+	sess := sessionRow{NS: ns, Name: in.Metadata.Name, ProfileNS: ns, ProfileName: ref.Name, ProfileGen: gen, UID: newUUID(), TraceID: newTraceID()}
+	var visibility *string
+	switch prof.Principal {
+	case PrincipalDelegated:
+		sess.PersonOid = &c.Oid
+	case PrincipalAutonomous:
+		if b != nil {
+			return errPrincipalMismatch
+		}
+		v := cmp.Or(prof.SessionVisibility, VisibilityTeam)
+		visibility = &v
+	default:
+		return errPrincipalMismatch
+	}
+	if c.Oid == "" || c.Azp == "" {
+		return stErr(http.StatusServiceUnavailable, ReasonServiceUnavailable, "the token's oid or azp is unknown")
+	}
+	runUID := newUUID()
+	deadline := time.Now().Add(db.maxRuntimeOrDefault())
+	tok := s.runToken(ctx, r, sess, c, runUID, deadline)
+	actor, _ := json.Marshal(sessionActor(c, ns))
+	orderer := actor
+	if b != nil {
+		orderer, _ = json.Marshal(map[string]string{"kind": "Application", "clientID": c.ClientID, "team": ns})
+	}
+	msg, _ := json.Marshal(spec.Message)
+	err = pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
+		if err := lockSwitchAndCheck(ctx, tx, ns); err != nil {
+			return err
+		}
+		if b != nil {
+			if _, err := tx.Exec(ctx, `SELECT 1 FROM workload_binding_resources WHERE namespace = $1 AND name = $2 FOR UPDATE`, b.NS, b.Name); err != nil {
+				return err
+			}
+			var bound bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (`+liveBindingSQL+` AND r.uid = $2::uuid AND r.published_generation = $3)`, b.ClientID, b.UID, b.Gen).Scan(&bound); err != nil {
+				return err
+			}
+			if !bound {
+				return stErr(http.StatusForbidden, ReasonBindingNotReady, "workload binding %s no longer binds this app", b.Name)
+			}
+		}
+		if err := checkProfileLive(ctx, tx, sess); err != nil {
+			return err
+		}
+		var bindingNS, bindingName *string
+		if b != nil {
+			bindingNS, bindingName = &b.NS, &b.Name
+		}
+		tag, err := tx.Exec(ctx, `INSERT INTO agent_sessions (uid, namespace, name, profile_namespace, profile_name, profile_generation, title, message,
+				created_by, orderer, person_oid, trace_id, purpose, idle_expires_at, expires_at, visibility, created_by_azp, binding_namespace, binding_name)
+			VALUES ($1, $2, $3, $2, $4, $5, NULLIF($6, ''), $7::jsonb, $8::jsonb, $9::jsonb, $10, $11, 'Production',
+				now() + $12 * interval '1 second', now() + $13 * interval '1 second', $14, $15, $16, $17)
+			ON CONFLICT (namespace, name) DO NOTHING`,
+			sess.UID, ns, sess.Name, ref.Name, gen, spec.Title, string(msg), string(actor), string(orderer), sess.PersonOid, sess.TraceID,
+			int64(sessionIdleTTL/time.Second), int64(sessionLifetime/time.Second), visibility, c.Azp, bindingNS, bindingName)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			// One answer whoever owns the name, so nobody learns more than that it is taken.
+			return &statusError{code: http.StatusConflict, reason: ReasonAlreadyExists, msg: "an agentøkt named " + sess.Name + " exists in " + ns}
+		}
+		if err := appendEvent(ctx, tx, sess.UID, "", "message.completed", map[string]any{"role": "user", "text": spec.Message.Text}); err != nil {
+			return err
+		}
+		if err := startRun(ctx, tx, c, sess, runUID, TriggerCreate, "", deadline, tok); err != nil {
+			return err
+		}
+		return sessionAudit(ctx, tx, c, "session_created", sess, runUID, map[string]any{"agentProfile": ns + "/" + ref.Name, "generation": gen})
+	})
+	if err != nil {
+		return err
+	}
+	created, err := db.sessionByName(ctx, ns, sess.Name, false)
+	if err == nil {
+		writeObject(w, http.StatusCreated, created.object(ctx, true))
+	}
+	return err
+}
+
+func runRef(s sessionRow, runUID string) map[string]any {
+	return map[string]any{"apiVersion": apiGroupVersion, "kind": "AgentRun", "metadata": map[string]string{"name": fmt.Sprintf("%s-%d", s.Name, s.Runs+1), "namespace": s.NS, "uid": runUID}}
+}
+
+// actableSession locks ns/name for a write by c that needs the agentøkt's content rights (messages).
+func (s *server) actableSession(ctx context.Context, tx pgx.Tx, c caller, ns, name string) (sessionRow, error) {
+	sess, err := scanSession(tx.QueryRow(ctx, `SELECT `+sessionCols+` FROM agent_sessions s WHERE s.namespace = $1 AND s.name = $2 FOR UPDATE OF s`, ns, name))
+	if err != nil {
+		return sess, err
+	}
+	if sess.ClosedAt != nil {
+		return sess, conflict("", ReasonConflict, "agentøkt %s is closed", name)
+	}
+	return sess, nil
+}
+
+func (s *server) postMessage(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
+	ctx, ns, name := r.Context(), r.PathValue("namespace"), r.PathValue("name")
+	if _, err := sessionScope(ctx, db, c, ns); err != nil {
+		return err
+	}
+	var m SessionMessage
+	if err := decodeBody(w, r, &m); err != nil {
+		return err
+	}
+	if err := validMessage(m); err != nil {
+		return err
+	}
+	peek, err := db.sessionByName(ctx, ns, name, false)
+	if err != nil {
+		return err
+	}
+	// Delegated: the person, through the app that started it. Autonomous: a member of the team.
+	if !peek.contentFor(c) && !(!peek.delegated() && c.ClientID == "" && c.in(ns)) {
+		return errV1NotFound
+	}
+	runUID := newUUID()
+	deadline := time.Now().Add(db.maxRuntimeOrDefault())
+	tok := s.runToken(ctx, r, peek, c, runUID, deadline)
+	var sess sessionRow
+	err = pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
+		if err := lockSwitchAndCheck(ctx, tx, ns); err != nil {
+			return err
+		}
+		if sess, err = s.actableSession(ctx, tx, c, ns, name); err != nil {
+			return err
+		}
+		switch {
+		case sess.UID != peek.UID:
+			return errV1NotFound
+		case sess.CurrentRun != nil:
+			return conflict("", ReasonRunInProgress, "a kjøring is in progress; interrupt it or wait")
+		case sess.Pending:
+			return conflict("", ReasonConflict, "an input request is waiting for a decision")
+		}
+		if err := checkProfileLive(ctx, tx, sess); err != nil {
+			return err
+		}
+		if err := startRun(ctx, tx, c, sess, runUID, TriggerMessage, "", deadline, tok); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE agent_sessions SET message = $2::jsonb WHERE uid = $1`, sess.UID, mustJSON(m)); err != nil {
+			return err
+		}
+		return appendEvent(ctx, tx, sess.UID, runUID, "message.completed", map[string]any{"role": "user", "text": m.Text})
+	})
+	if err == nil {
+		writeObject(w, http.StatusAccepted, runRef(sess, runUID))
+	}
+	return err
+}
+
+func mustJSON(v any) string {
+	raw, _ := json.Marshal(v)
+	return string(raw)
+}
+
+// DecisionRequest is POST .../inputrequests/{id}/decision.
+type DecisionRequest struct {
+	Decision      string `json:"decision"`
+	Reason        string `json:"reason,omitempty"`
+	ArgumentsHash string `json:"argumentsHash"`
+}
+
+// decideInput answers a pending input request (part 5, 14.12, 14.14). The approval is bound to the
+// arguments hash the app showed and to the new kjøring it starts. Delegated: the person behind the agentøkt
+// through the app that started it; the fresh token is stored on the new kjøring. Autonomous: a member of
+// the profile's team now, with their own person token; it authorizes only and is never stored.
+func (s *server) decideInput(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
+	ctx, ns, name, id := r.Context(), r.PathValue("namespace"), r.PathValue("name"), r.PathValue("id")
+	if !uuidRegex.MatchString(id) {
+		return errV1NotFound
+	}
+	if _, err := sessionScope(ctx, db, c, ns); err != nil {
+		return err
+	}
+	var req DecisionRequest
+	if err := decodeBody(w, r, &req); err != nil {
+		return err
+	}
+	if (req.Decision != "Approve" && req.Decision != "Reject") || len(req.Reason) > 500 || !sha256Hex.MatchString(req.ArgumentsHash) {
+		return stErr(http.StatusBadRequest, ReasonBadRequest, "decision must be Approve or Reject, reason at most 500 characters, argumentsHash 64 lowercase hex")
+	}
+	peek, err := db.sessionByName(ctx, ns, name, false)
+	if err != nil {
+		return err
+	}
+	var policy string
+	if err := db.pool.QueryRow(ctx, `SELECT approver_policy FROM agent_input_requests WHERE id = $1 AND session_uid = $2`, id, peek.UID).Scan(&policy); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errV1NotFound
+		}
+		return err
+	}
+	if err := mayDecide(peek, policy, c); err != nil {
+		return err
+	}
+	runUID := newUUID()
+	deadline := time.Now().Add(db.maxRuntimeOrDefault())
+	var tok *sealedToken
+	if policy == "SessionPrincipal" {
+		tok = s.runToken(ctx, r, peek, c, runUID, deadline)
+	}
+	var sess sessionRow
+	err = pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
+		if err := lockSwitchAndCheck(ctx, tx, ns); err != nil {
+			return err
+		}
+		if sess, err = s.actableSession(ctx, tx, c, ns, name); err != nil {
+			return err
+		}
+		var state, hash string
+		var gen int64
+		if err := tx.QueryRow(ctx, `SELECT state, arguments_hash, profile_generation FROM agent_input_requests WHERE id = $1 AND session_uid = $2 FOR UPDATE`, id, sess.UID).
+			Scan(&state, &hash, &gen); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return errV1NotFound
+			}
+			return err
+		}
+		switch {
+		case state != "Pending":
+			return conflict("", ReasonConflict, "the input request is %s, not Pending", state)
+		case hash != req.ArgumentsHash:
+			return conflict("argumentsHash", ReasonConflict, "argumentsHash is not the hash of the request's arguments; read the request again")
+		case gen != sess.ProfileGen:
+			return conflict("", ReasonProfileChanged, "the agent profile changed after the request; start again")
+		case sess.CurrentRun != nil:
+			return conflict("", ReasonRunInProgress, "a kjøring is in progress")
+		}
+		if err := checkProfileLive(ctx, tx, sess); err != nil {
+			return err
+		}
+		if err := startRun(ctx, tx, c, sess, runUID, TriggerDecision, id, deadline, tok); err != nil {
+			return err
+		}
+		decided, _ := json.Marshal(sessionActor(c, ns))
+		if _, err := tx.Exec(ctx, `UPDATE agent_input_requests SET state = $2, decision = $3, decision_reason = NULLIF($4, ''), decided_by = $5::jsonb,
+			decided_at = now(), approved_for_run = $6 WHERE id = $1`, id, map[string]string{"Approve": "Approved", "Reject": "Rejected"}[req.Decision], req.Decision, req.Reason, string(decided), runUID); err != nil {
+			return err
+		}
+		if err := appendEvent(ctx, tx, sess.UID, runUID, "input.resolved", map[string]any{"inputRequest": id, "decision": req.Decision}); err != nil {
+			return err
+		}
+		return sessionAudit(ctx, tx, c, "input_request_decided", sess, runUID, map[string]any{"inputRequest": id, "decision": req.Decision, "approverPolicy": policy})
+	})
+	if err == nil {
+		writeObject(w, http.StatusOK, map[string]any{"inputRequest": map[string]string{"id": id, "decision": req.Decision}, "run": runRef(sess, runUID)})
+	}
+	return err
+}
+
+// mayDecide is who may answer: the stored approverPolicy, not the profile's type now (part 5).
+func mayDecide(s sessionRow, policy string, c caller) error {
+	switch policy {
+	case "SessionPrincipal":
+		if s.delegated() && c.Oid == *s.PersonOid && c.Azp == s.CreatedByAzp {
+			return nil
+		}
+		if s.delegated() && c.Oid == *s.PersonOid {
+			// The person, through another app or /fleet: approval happens in the app that started it.
+			return stErr(http.StatusForbidden, ReasonForbidden, "answer this request in the app that started the agentøkt")
+		}
+	case "ProfileTeam":
+		// Membership now, from this request's team lookup; apisFor has already refused an app token.
+		if c.in(s.NS) {
+			return nil
+		}
+	}
+	return errV1NotFound
+}
+
+// TerminationRequest is POST .../termination.
+type TerminationRequest struct {
+	Mode   string `json:"mode"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// stopSession serves interruption (the running kjøring stops, the agentøkt goes on) and termination
+// (the agentøkt closes for good). Metadata readers may stop: the person, the app, the team, team copilot.
+func (s *server) stopSession(terminate bool) apisHandler {
+	return func(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
+		ctx, ns, name := r.Context(), r.PathValue("namespace"), r.PathValue("name")
+		var req TerminationRequest
+		if err := decodeBody(w, r, &req); err != nil {
+			return err
+		}
+		closed := map[string]string{"Cancel": "Cancelled", "Kill": "Killed"}[req.Mode]
+		if (terminate && closed == "") || (!terminate && req.Mode != "") || len(req.Reason) > 500 {
+			return stErr(http.StatusBadRequest, ReasonBadRequest, "termination takes mode Cancel or Kill, interruption no mode; reason at most 500 characters")
+		}
+		sess, err := s.readableSession(ctx, db, c, ns, name, false)
+		if err != nil {
+			return err
+		}
+		by := mustJSON(sessionActor(c, ns))
+		err = pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
+			// Lock order: the kill-switch lock, then agent_runs rows, then agent_sessions rows.
+			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(`+killSwitchLock+`)`); err != nil {
+				return err
+			}
+			var run string
+			err := tx.QueryRow(ctx, `SELECT uid::text FROM agent_runs WHERE session_uid = $1 AND state IN ('Queued', 'Running') FOR UPDATE`, sess.UID).Scan(&run)
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+			// shortcut: Cancel ends the kjøring at once like Kill; the adapter's 30 s to save state comes with the runtime's cancel delivery.
+			if run != "" {
+				if _, err := tx.Exec(ctx, `UPDATE agent_runs SET stopped_by = $2::jsonb WHERE uid = $1`, run, by); err != nil {
+					return err
+				}
+				if _, err := endRun(ctx, tx, c, run, RunFailed, ReasonRunInterrupted, req.Reason, nil); err != nil {
+					return err
+				}
+			}
+			if terminate {
+				tag, err := tx.Exec(ctx, `UPDATE agent_sessions SET closed_at = now(), closed_reason = $2, stopped_by = $3::jsonb WHERE uid = $1 AND closed_at IS NULL`, sess.UID, closed, by)
+				if err != nil {
+					return err
+				}
+				if tag.RowsAffected() == 1 {
+					if err := appendEvent(ctx, tx, sess.UID, "", "session.closed", map[string]any{"reason": closed}); err != nil {
+						return err
+					}
+				}
+			}
+			return sessionAudit(ctx, tx, c, map[bool]string{true: "session_terminated", false: "session_interrupted"}[terminate], sess, run, map[string]any{"mode": req.Mode, "reason": req.Reason})
+		})
+		if err != nil {
+			return err
+		}
+		sess, err = db.sessionByName(ctx, ns, name, false)
+		if err == nil {
+			writeObject(w, http.StatusOK, sess.object(ctx, sess.contentFor(c)))
+		}
+		return err
+	}
+}
+
+// SessionEvent is the envelope of part 3.
+type SessionEvent struct {
+	ID      string          `json:"id"`
+	Type    string          `json:"type"`
+	Time    time.Time       `json:"time"`
+	Session string          `json:"session"`
+	Run     string          `json:"run,omitempty"`
+	TraceID string          `json:"traceID"`
+	Source  string          `json:"source"`
+	Data    json.RawMessage `json:"data"`
+	id      int64
+}
+
+// eventsAfter reads at most limit events of one agentøkt after id; the session uid is in every query, so a
+// stream never sees another agentøkt's events.
+func (d *DB) eventsAfter(ctx context.Context, s sessionRow, after int64, limit int) ([]SessionEvent, error) {
+	rows, err := d.pool.Query(ctx, `SELECT id, type, created_at, COALESCE(run_uid::text, ''), source, data::text FROM agent_session_events
+		WHERE session_uid = $1 AND id > $2 ORDER BY id LIMIT $3`, s.UID, after, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (SessionEvent, error) {
+		e := SessionEvent{Session: s.UID, TraceID: s.TraceID}
+		var data string
+		err := row.Scan(&e.id, &e.Type, &e.Time, &e.Run, &e.Source, &data)
+		e.ID, e.Data = strconv.FormatInt(e.id, 10), json.RawMessage(data)
+		return e, err
+	})
+}
+
+// eventCursor reads where to start: Last-Event-ID wins over ?after; both are whole numbers.
+func eventCursor(r *http.Request) (int64, error) {
+	v := r.Header.Get("Last-Event-ID")
+	if v == "" {
+		v = r.URL.Query().Get("after")
+	}
+	if v == "" {
+		return 0, nil
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil || n < 0 {
+		return 0, stErr(http.StatusBadRequest, ReasonBadRequest, "Last-Event-ID and after must be a whole number")
+	}
+	return n, nil
+}
+
+// sessionEvents serves the event stream: SSE with Accept: text/event-stream, else a JSON page.
+// Events are content: only content readers, 404 for anyone else.
+func (s *server) sessionEvents(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
+	ctx, ns, name := r.Context(), r.PathValue("namespace"), r.PathValue("name")
+	sess, err := s.readableSession(ctx, db, c, ns, name, false)
+	if err != nil {
+		return err
+	}
+	if !sess.contentFor(c) {
+		return errV1NotFound
+	}
+	after, err := eventCursor(r)
+	if err != nil {
+		return err
+	}
+	if err := db.auditContentRead(ctx, c, sess, "events"); err != nil {
+		return err
+	}
+	if !strings.Contains(r.Header.Get("Accept"), "text/event-stream") {
+		limit, _, err := parsePage(r)
+		if err != nil {
+			return err
+		}
+		events, err := db.eventsAfter(ctx, sess, after, limit+1)
+		if err != nil {
+			return err
+		}
+		writeList(w, "AgentSessionEventList", events[:min(len(events), limit)], len(events) > limit, func(e SessionEvent) serverCursor { return serverCursor{ID: e.id} })
+		return nil
+	}
+	rc := http.NewResponseController(w)
+	if err := rc.Flush(); err != nil {
+		return stErr(http.StatusNotAcceptable, ReasonBadRequest, "streaming is not supported on this connection")
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_ = rc.Flush()
+	poll, keepAlive, access := time.NewTicker(ssePoll), time.NewTicker(sseKeepAlive), time.NewTicker(sseAccessInterval)
+	defer poll.Stop()
+	defer keepAlive.Stop()
+	defer access.Stop()
+	for {
+		events, err := db.eventsAfter(ctx, sess, after, eventPageSize)
+		if err != nil {
+			return nil // headers are sent; the client reconnects with Last-Event-ID
+		}
+		for _, e := range events {
+			raw, _ := json.Marshal(e)
+			if _, err := fmt.Fprintf(w, "id: %d\nevent: %s\ndata: %s\n\n", e.id, e.Type, raw); err != nil {
+				return nil
+			}
+			after = e.id
+			if e.Type == "session.closed" {
+				_ = rc.Flush()
+				return nil
+			}
+		}
+		_ = rc.Flush()
+		if len(events) == eventPageSize {
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-keepAlive.C:
+			if _, err := fmt.Fprint(w, ": keep-alive\n\n"); err != nil {
+				return nil
+			}
+		case <-access.C:
+			// shortcut: rechecks the agentøkt's rule, not the caller's team membership or token expiry; add
+			// those when the stream carries the person's token exp (part 3).
+			now, err := db.sessionByName(ctx, ns, name, false)
+			if err != nil || now.UID != sess.UID || !now.contentFor(c) {
+				return nil
+			}
+		case <-poll.C:
+		}
+	}
+}
+
+// InputRequest is one input request as a content reader or an approver sees it (part 14.1, 14.11).
+type InputRequest struct {
+	ID                string          `json:"id"`
+	State             string          `json:"state"`
+	Run               string          `json:"run"`
+	Tool              string          `json:"tool"`
+	Arguments         json.RawMessage `json:"arguments"`
+	ArgumentsHash     string          `json:"argumentsHash"`
+	ApproverPolicy    string          `json:"approverPolicy"`
+	ProfileGeneration int64           `json:"profileGeneration"`
+	CreatedAt         time.Time       `json:"createdAt"`
+}
+
+// listInputRequests: content readers see every request; under ApproverOnly a team member who may approve
+// sees the pending ones with arguments and nothing else of the agentøkt (part 14.11).
+func (s *server) listInputRequests(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
+	ctx := r.Context()
+	sess, err := s.readableSession(ctx, db, c, r.PathValue("namespace"), r.PathValue("name"), false)
+	if err != nil {
+		return err
+	}
+	approverOnly := !sess.delegated() && sess.Visibility == VisibilityApproverOnly && c.ClientID == "" && c.in(sess.NS)
+	if !sess.contentFor(c) && !approverOnly {
+		return errV1NotFound
+	}
+	if err := db.auditContentRead(ctx, c, sess, "inputrequests"); err != nil {
+		return err
+	}
+	rows, err := db.pool.Query(ctx, `SELECT id::text, state, run_uid::text, tool, arguments::text, arguments_hash, approver_policy, profile_generation, created_at
+		FROM agent_input_requests WHERE session_uid = $1 AND ($2 = false OR state = 'Pending') ORDER BY created_at, id`, sess.UID, approverOnly && !sess.contentFor(c))
+	if err != nil {
+		return err
+	}
+	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (InputRequest, error) {
+		var i InputRequest
+		var args string
+		err := row.Scan(&i.ID, &i.State, &i.Run, &i.Tool, &args, &i.ArgumentsHash, &i.ApproverPolicy, &i.ProfileGeneration, &i.CreatedAt)
+		i.Arguments = json.RawMessage(args)
+		return i, err
+	})
+	if err == nil {
+		writeObject(w, http.StatusOK, map[string]any{"apiVersion": apiGroupVersion, "kind": "InputRequestList", "items": emptyIfNil(items)})
+	}
+	return err
+}

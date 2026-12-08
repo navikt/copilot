@@ -125,7 +125,7 @@ const runSwitchOn = `EXISTS (SELECT 1 FROM runtime_kill_switches k WHERE k.scope
 // runProfileLive is true while the profile generation session alias s was created under is still
 // published, approved, unrevoked, unexpired and every grant live.
 const runProfileLive = `EXISTS (` + orderableProfileSQL + `r.namespace = s.profile_namespace AND r.name = s.profile_name
-	AND g.generation = s.profile_generation AND ` + profileGrantsLiveSQL + `)`
+	AND g.generation = s.profile_generation AND ` + profileLiveForPrincipal + `)`
 
 // runStore is implemented by *DB.
 type runStore interface {

@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"log/slog"
 	"net/http"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -345,6 +346,10 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 				slog.WarnContext(ctx, "store display name failed", "error", err)
 			}
 		}
+		if kind == "agentsessions" && path.Base(r.URL.Path) == "events" && strings.Contains(r.Header.Get("Accept"), "text/event-stream") {
+			// An event stream outlives the 5 s budget for auth and lookups; it ends when the client goes.
+			ctx = context.WithValue(r.Context(), actorCtxKey{}, actorCtx{oid, s.operatorTeam})
+		}
 		writeStatus(w, r, kind, h(w, r.WithContext(ctx), c, db))
 	}
 }
@@ -401,6 +406,15 @@ func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID str
 		{"DELETE " + ns + "repositorybindings/{name}", "repositorybindings", bindingNotAllowed},
 		{"POST " + ns + "repositorybindings/{name}/approval", "repositorybindings", s.approveBinding},
 		{"POST " + ns + "repositorybindings/{name}/revocation", "repositorybindings", revokeBinding},
+		{"GET " + ns + "agentsessions", "agentsessions", s.listSessions},
+		{"POST " + ns + "agentsessions", "agentsessions", s.createSession},
+		{"GET " + ns + "agentsessions/{name}", "agentsessions", s.getSession},
+		{"POST " + ns + "agentsessions/{name}/messages", "agentsessions", s.postMessage},
+		{"GET " + ns + "agentsessions/{name}/events", "agentsessions", s.sessionEvents},
+		{"GET " + ns + "agentsessions/{name}/inputrequests", "agentsessions", s.listInputRequests},
+		{"POST " + ns + "agentsessions/{name}/inputrequests/{id}/decision", "agentsessions", s.decideInput},
+		{"POST " + ns + "agentsessions/{name}/interruption", "agentsessions", s.stopSession(false)},
+		{"POST " + ns + "agentsessions/{name}/termination", "agentsessions", s.stopSession(true)},
 	}
 	for _, rt := range routes {
 		// routeTable decides who may call: a route without a person row is never mounted.
@@ -445,7 +459,7 @@ func discovery(w http.ResponseWriter, _ *http.Request, _ caller, _ *DB) error {
 var resourceKinds = map[string]string{
 	"mcpservers": "MCPServer", "mcpservercatalogentries": "MCPServerCatalogEntry", "agentprofiles": "AgentProfile",
 	"workloadbindings": "WorkloadBinding", "repositorybindings": "RepositoryBinding",
-	"runtimebindings": "RuntimeBinding", "killswitches": "KillSwitch", "apps": "TeamApp", "applysets": "ApplySet",
+	"runtimebindings": "RuntimeBinding", "agentsessions": "AgentSession", "killswitches": "KillSwitch", "apps": "TeamApp", "applysets": "ApplySet",
 }
 
 // discoveryResource is one entry in discovery. A subresource is "resource/sub", as in Kubernetes.
