@@ -537,9 +537,9 @@ func previewObject(ctx context.Context, tx pgx.Tx, c caller, uid string, o apply
 		return res, "", busy(err)
 	}
 	if !created {
-		reason, err := expectedState(ctx, tx, uid, row, o.hash)
-		if err != nil || reason != "" {
-			return res, reason, err
+		reason, gerr := expectedState(ctx, tx, uid, row, o.hash)
+		if gerr != nil || reason != "" {
+			return res, reason, gerr
 		}
 	}
 	m := o.Metadata

@@ -212,7 +212,7 @@ func TestRealPostgresApplySetPreviewRollsBack(t *testing.T) {
 	n, wg := f.start(t)
 	e.srv.notifier = n
 	var dry bool
-	previewTxHook = func(ctx context.Context, tx pgx.Tx) error {
+	previewTxHook = func(_ context.Context, tx pgx.Tx) error {
 		_, dry = tx.(rollbackOnly)
 		return nil
 	}
