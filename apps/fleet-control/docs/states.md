@@ -195,9 +195,9 @@ Kill switches in `runtime_kill_switches`, scope `global` or `team:<name>`
 | J4 | leased | heartbeat, command cancel | leased, lease capped at one TTL | runtime | as J3 | `cancel_delivered` on first delivery (`:523-534`) | 200 |
 | J5 | leased | heartbeat, command kill or kill switch on | killed, lease ended | runtime | as J3 (`:486-518`) | `kill_delivered` (`:517`) | 200 |
 | J6 | leased | `complete`/`fail`, kill pending or switch on | killed | runtime | as J3; kill wins over the reported result (`:549-565`) | `job_killed` (`:573`) | 200 |
-| J7 | leased | `complete`/`fail`, cancel pending or `jobProfileLive` false | cancelled | runtime | as J3 (`:553-562`) | `job_cancelled` | 200 |
+| J7 | leased | `complete`/`fail` (not `sandbox_rejected`), cancel pending or `jobProfileLive` false | cancelled | runtime | as J3 (`:553-562`) | `job_cancelled` | 200 |
 | J8 | leased | `complete` | succeeded | runtime | as J3, and `jobProfileLive` true | `job_succeeded` | 200 |
-| J9 | leased | `fail` | failed | runtime | as J3, and `jobProfileLive` true | `job_failed` | 200 |
+| J9 | leased | `fail` | failed | runtime | as J3, and `jobProfileLive` true, or code `sandbox_rejected` (never requeued, beats cancel, #3566) | `job_failed` | 200 |
 | J10 | leased | lease expires (sweeper or claim) | killed / cancelled / queued (requeue, attempts left) / failed | system | `SKIP LOCKED` sweep under shared kill-switch lock; active kill switch kills instead of requeueing, and `NOT EXISTS (jobProfileLive)` cancels instead of requeueing (`api/jobs.go:256-304`, `:291-293`) | `lease_expired` with `after` (`:299`) | n/a |
 | J11 | queued | `POST …/termination` Cancel | cancelled | orderer (same client and subject) | jobScope (`api/apis_jobs.go:464`, checks profile only, not individual grants/servers); mode and reason ≤ 500, else 400 (`:471-474`); own job by name, else 404 (`:477-480`) | `job_cancel` (`api/jobs.go:172`) | 200 |
 | J12 | queued | termination Kill | killed | orderer | as J11 | `job_kill` | 200 |
