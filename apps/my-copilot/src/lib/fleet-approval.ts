@@ -67,6 +67,7 @@ export const REASON_TEXT: Record<string, ((c: ReasonContext) => string) | null> 
   NotPlatformTeam: (c) => `Team copilot godkjenner MCP-servere. Versjon ${c.generation} venter på dem.`,
   NotPublished: null,
   NotServerOwnerTeam: null,
+  NotTeamMember: null,
   OrdererUnknown: null,
   OverSnapshotBudget: null,
   OverTeamBudget: null,
