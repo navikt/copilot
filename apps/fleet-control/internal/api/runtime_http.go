@@ -197,8 +197,16 @@ func (s *server) runs() runStore {
 
 func (s *server) activeLease(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	runUID, leaseID, ok := leasePair(w, r)
-	if !ok {
+	ok := true
+	var runUID, leaseID string
+	if q := r.URL.Query(); !q.Has("lease_id") && callerOf(r.Context()).isRuntimeGateway() {
+		// fleet-gateway-runtime knows only the run, from the actor JWT; a run has one lease (run_leases_one_per_run).
+		runUID = q.Get("run_uid")
+		if len(q["run_uid"]) != 1 || !uuidRegex.MatchString(runUID) {
+			http.Error(w, "run_uid must be a lowercase UUID", http.StatusBadRequest)
+			return
+		}
+	} else if runUID, leaseID, ok = leasePair(w, r); !ok {
 		return
 	}
 	js := s.runs()

@@ -70,6 +70,8 @@ type tableCaller struct {
 
 type callerCtxKey struct{}
 
+func (c *tableCaller) isRuntimeGateway() bool { return c != nil && c.typ == callerRuntimeGateway }
+
 func callerOf(ctx context.Context) *tableCaller {
 	c, _ := ctx.Value(callerCtxKey{}).(*tableCaller)
 	return c

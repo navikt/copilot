@@ -84,15 +84,16 @@ func TestLeaseLookupBadParams(t *testing.T) {
 		"uppercase":         "run_uid=" + strings.ToUpper(otherUUID) + "&lease_id=" + otherUUID,
 		"not a uuid":        "run_uid=1&lease_id=" + otherUUID,
 		"twice":             "run_uid=" + otherUUID + "&run_uid=" + otherUUID + "&lease_id=" + otherUUID,
+		"run-only twice":    "run_uid=" + otherUUID + "&run_uid=" + otherUUID,
+		"run-only upper":    "run_uid=" + strings.ToUpper(otherUUID),
 		"old job parameter": "job_id=1&team=team-a&attempt=1",
 	} {
-		for _, path := range []string{leaseLookupPath, ordererPath} {
-			caller := runtimeGatewayID
-			if path == ordererPath {
-				caller = gatewayID
+		for _, c := range [][2]string{{leaseLookupPath, runtimeGatewayID}, {leaseLookupPath, gatewayID}, {ordererPath, gatewayID}} {
+			if name == "missing lease" && c[1] == runtimeGatewayID {
+				continue // run-only lookup, TestRealPostgresLeaseLookupRunOnly
 			}
-			if got := do(t, h, http.MethodGet, path+"?"+q, caller, "").Code; got != http.StatusBadRequest {
-				t.Errorf("%s, %s = %d, want 400", path, name, got)
+			if got := do(t, h, http.MethodGet, c[0]+"?"+q, c[1], "").Code; got != http.StatusBadRequest {
+				t.Errorf("%s by %s, %s = %d, want 400", c[0], c[1], name, got)
 			}
 		}
 	}

@@ -492,7 +492,12 @@ func (d *DB) SweepLeases(ctx context.Context) (int, error) {
 
 // ActiveLease is the gateway's lease lookup for the pair (runUID, leaseID): 404 for any pair that is
 // not live (unknown, stale after 410, under a kill switch, profile or binding gone), one answer for all.
+// An empty leaseID takes the run's one lease.
 func (d *DB) ActiveLease(ctx context.Context, runUID, leaseID string) (*ActiveLease, error) {
+	from := liveLeaseFrom
+	if leaseID == "" {
+		from = strings.Replace(from, "l.lease_id = $2::uuid", "$2::text = ''", 1)
+	}
 	var l ActiveLease
 	var grants string
 	err := d.pool.QueryRow(ctx, `SELECT ru.uid::text, s.uid::text, s.namespace, l.lease_id::text, s.trace_id, l.expires_at, `+strings.ReplaceAll(ttlSQL, "expires_at", "l.expires_at")+`,
@@ -500,7 +505,7 @@ func (d *DB) ActiveLease(ctx context.Context, runUID, leaseID string) (*ActiveLe
 		(SELECT pr.uid::text FROM agent_profile_resources pr WHERE pr.namespace = s.profile_namespace AND pr.name = s.profile_name),
 		(SELECT COALESCE(pg.spec->'grants', '[]') FROM agent_profile_generations pg WHERE pg.namespace = s.profile_namespace
 		   AND pg.name = s.profile_name AND pg.generation = s.profile_generation)::text
-		`+liveLeaseFrom, runUID, leaseID).
+		`+from, runUID, leaseID).
 		Scan(&l.RunUID, &l.SessionUID, &l.Team, &l.LeaseID, &l.TraceID, &l.LeaseExpiresAt, &l.LeaseTTLSeconds,
 			&l.Principal, &l.Profile.Namespace, &l.Profile.Name, &l.Profile.Generation, &l.Profile.UID, &grants)
 	if errors.Is(err, pgx.ErrNoRows) {

@@ -189,6 +189,29 @@ func TestRealPostgresLeaseLookupPair(t *testing.T) {
 	}
 }
 
+// Guard: fleet-gateway-runtime looks a lease up by run_uid alone (the actor JWT names no lease) and gets
+// the run's one lease with the same liveness; fleet-gateway must send the pair.
+func TestRealPostgresLeaseLookupRunOnly(t *testing.T) {
+	e, run, lease := tokenEnv(t)
+	r := do(t, e.h, http.MethodGet, leaseLookupPath+"?run_uid="+run, runtimeGatewayID, "")
+	var l ActiveLease
+	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &l) != nil || l.RunUID != run || l.LeaseID != lease {
+		t.Fatalf("run-only lookup = %d %s", r.Code, r.Body)
+	}
+	if got := do(t, e.h, http.MethodGet, leaseLookupPath+"?run_uid="+run, gatewayID, "").Code; got != http.StatusBadRequest {
+		t.Errorf("run-only lookup by fleet-gateway = %d, want 400", got)
+	}
+	if got := do(t, e.h, http.MethodGet, leaseLookupPath+"?run_uid="+otherUUID, runtimeGatewayID, "").Code; got != http.StatusNotFound {
+		t.Errorf("run-only lookup, other run = %d, want 404", got)
+	}
+	if code := e.finish("complete", run, lease, ReasonRunCompleted); code != http.StatusNoContent {
+		t.Fatalf("complete = %d", code)
+	}
+	if got := do(t, e.h, http.MethodGet, leaseLookupPath+"?run_uid="+run, runtimeGatewayID, "").Code; got != http.StatusNotFound {
+		t.Errorf("run-only lookup after complete = %d, want 404", got)
+	}
+}
+
 // Guard: the sweep deletes expired tokens and never a live kjøring's unexpired one, so it cannot race
 // a claim of a queued run out of its token.
 func TestRealPostgresRunTokenSweep(t *testing.T) {

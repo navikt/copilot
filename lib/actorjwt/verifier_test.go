@@ -84,7 +84,7 @@ func newIssuer(t *testing.T) *issuer {
 }
 
 func (is *issuer) claims() map[string]any {
-	return map[string]any{"iss": is.srv.URL, "sub": "actor/fleet-copilot/j-7-1", "aud": []string{"aud"},
+	return map[string]any{"iss": is.srv.URL, "sub": "actor/fleet-copilot/r-0b0c0d0e-0000-4000-8000-0000000000a1", "aud": []string{"aud"},
 		"nbf": t0.Add(-5 * time.Minute).Unix(), "exp": t0.Add(15 * time.Minute).Unix()}
 }
 
@@ -135,7 +135,7 @@ func TestVerifierAcceptsBothAlgs(t *testing.T) {
 			t.Fatalf("%s: %v", alg, err)
 		}
 		a, ok := Parse(cl, is.srv.URL, "aud", now)
-		if !ok || a != (Actor{Team: "copilot", JobID: "7", Attempt: "1"}) {
+		if !ok || a != (Actor{Team: "copilot", RunUID: "0b0c0d0e-0000-4000-8000-0000000000a1"}) {
 			t.Errorf("%s: claims %+v gave %+v %v", alg, cl, a, ok)
 		}
 	}
@@ -151,7 +151,7 @@ func TestVerifierSignature(t *testing.T) {
 		tok := is.sign(alg, kid, is.claims())
 		parts := strings.Split(tok, ".")
 		c := is.claims()
-		c["sub"] = "actor/fleet-copilot/j-7-2"
+		c["sub"] = "actor/fleet-copilot/r-0b0c0d0e-0000-4000-8000-0000000000a2"
 		p, _ := json.Marshal(c)
 		swapped := parts[0] + "." + b64.EncodeToString(p) + "." + parts[2]
 		sig, _ := b64.DecodeString(parts[2])
@@ -459,14 +459,9 @@ func TestVerifierUnknownKidAfterTTLIsOutage(t *testing.T) {
 
 // Guard: Parse pins issuer and audience, honours ClockSkew on exp and nbf, and accepts only the actor sub shape.
 func TestParse(t *testing.T) {
-	ok := Claims{Issuer: "iss", Audience: []string{"aud"}, Subject: "actor/fleet-copilot/j-7-1", NotBefore: t0, Expires: t0.Add(time.Minute)}
-	if a, good := Parse(ok, "iss", "aud", t0); !good || a != (Actor{Team: "copilot", JobID: "7", Attempt: "1"}) {
+	ok := Claims{Issuer: "iss", Audience: []string{"aud"}, Subject: "actor/fleet-copilot/r-0b0c0d0e-0000-4000-8000-0000000000a1", NotBefore: t0, Expires: t0.Add(time.Minute)}
+	if a, good := Parse(ok, "iss", "aud", t0); !good || a != (Actor{Team: "copilot", RunUID: "0b0c0d0e-0000-4000-8000-0000000000a1"}) {
 		t.Fatalf("valid: %+v %v", a, good)
-	}
-	run := ok
-	run.Subject = "actor/fleet-copilot/r-0b0c0d0e-0000-4000-8000-0000000000a1"
-	if a, good := Parse(run, "iss", "aud", t0); !good || a != (Actor{Team: "copilot", RunUID: "0b0c0d0e-0000-4000-8000-0000000000a1"}) {
-		t.Fatalf("run sub: %+v %v", a, good)
 	}
 	// Just inside both skew windows: still accepted.
 	edge := ok
@@ -482,11 +477,17 @@ func TestParse(t *testing.T) {
 		"no exp":      func(c *Claims) { c.Expires = time.Time{} },
 		"future nbf":  func(c *Claims) { c.NotBefore = t0.Add(ClockSkew + time.Second) },
 		"no nbf":      func(c *Claims) { c.NotBefore = time.Time{} },
-		"worker sub":  func(c *Claims) { c.Subject = "worker-for-actor/fleet-copilot/j-7-1" },
-		"attempt 0":   func(c *Claims) { c.Subject = "actor/fleet-copilot/j-7-0" },
-		"leading 0":   func(c *Claims) { c.Subject = "actor/fleet-copilot/j-07-1" },
-		"no fleet-":   func(c *Claims) { c.Subject = "actor/copilot/j-7-1" },
-		"trailing /x": func(c *Claims) { c.Subject = "actor/fleet-copilot/j-7-1/x" },
+		"worker sub":  func(c *Claims) { c.Subject = "worker-for-actor/fleet-copilot/r-0b0c0d0e-0000-4000-8000-0000000000a1" },
+		"old job sub": func(c *Claims) { c.Subject = "actor/fleet-copilot/j-7-1" },
+		"no fleet-":   func(c *Claims) { c.Subject = "actor/copilot/r-0b0c0d0e-0000-4000-8000-0000000000a1" },
+		"trailing /x": func(c *Claims) { c.Subject = "actor/fleet-copilot/r-0b0c0d0e-0000-4000-8000-0000000000a1/x" },
+		"four segs":   func(c *Claims) { c.Subject = "actor/fleet-copilot/x/r-0b0c0d0e-0000-4000-8000-0000000000a1" },
+		"team upper":  func(c *Claims) { c.Subject = "actor/fleet-Copilot/r-0b0c0d0e-0000-4000-8000-0000000000a1" },
+		"team long": func(c *Claims) {
+			c.Subject = "actor/fleet-" + strings.Repeat("a", 58) + "/r-0b0c0d0e-0000-4000-8000-0000000000a1"
+		},
+		"run long":    func(c *Claims) { c.Subject = "actor/fleet-copilot/r-0b0c0d0e-0000-4000-8000-0000000000a10" },
+		"newline":     func(c *Claims) { c.Subject = "actor/fleet-copilot/r-0b0c0d0e-0000-4000-8000-0000000000a1\n" },
 		"run upper":   func(c *Claims) { c.Subject = "actor/fleet-copilot/r-0B0C0D0E-0000-4000-8000-0000000000A1" },
 		"run short":   func(c *Claims) { c.Subject = "actor/fleet-copilot/r-0b0c0d0e" },
 		"run and job": func(c *Claims) { c.Subject = "actor/fleet-copilot/r-0b0c0d0e-0000-4000-8000-0000000000a1/j-7-1" },

@@ -42,9 +42,14 @@ func (f fakeVerifier) Verify(_ context.Context, bearer string) (actorjwt.Claims,
 	return c, nil
 }
 
+const (
+	runUID  = "0b0c0d0e-0000-4000-8000-000000000042"
+	leaseID = "0b0c0d0e-0000-4000-8000-00000000000f"
+)
+
 func claims(aud []string, exp time.Duration) actorjwt.Claims {
 	now := time.Now()
-	return actorjwt.Claims{Issuer: issuer, Subject: "actor/fleet-team/j-42-1", Audience: aud, NotBefore: now.Add(-time.Minute), Expires: now.Add(exp)}
+	return actorjwt.Claims{Issuer: issuer, Subject: "actor/fleet-team/r-" + runUID, Audience: aud, NotBefore: now.Add(-time.Minute), Expires: now.Add(exp)}
 }
 
 // fakeAuthz publishes real lease generations through vertexproxy.Leases.
@@ -53,16 +58,21 @@ type fakeAuthz struct {
 	ended    atomic.Bool
 	revalErr atomic.Value // error
 	revals   atomic.Int32
-	hang     atomic.Bool  // Revalidate waits for its context, like a lookup stuck on the job lock
+	hang     atomic.Bool  // Revalidate waits for its context, like a lookup stuck on the run lock
 	slow     atomic.Int64 // Revalidate sleeps this long, ignoring its context, then succeeds
+	run      atomic.Value // string: the grant's run uid when set, to test the proxy's own comparison
 }
 
 func (a *fakeAuthz) Authorize(context.Context, vertexproxy.Actor, string) (vertexproxy.Grant, error) {
 	if a.ended.Load() {
 		return vertexproxy.Grant{}, vertexproxy.ErrNoAccess
 	}
-	g := a.leases.Publish("k", "lease-1", "team", time.Now().Add(time.Hour))
-	return vertexproxy.Grant{Team: "team", JobID: "42", Attempt: "1", LeaseID: "lease-1", Lease: g}, nil
+	g := a.leases.Publish("k", leaseID, "team", time.Now().Add(time.Hour))
+	run, _ := a.run.Load().(string)
+	if run == "" {
+		run = runUID
+	}
+	return vertexproxy.Grant{Team: "team", RunUID: run, SessionUID: "0b0c0d0e-0000-4000-8000-0000000000aa", LeaseID: leaseID, Lease: g}, nil
 }
 
 func (a *fakeAuthz) Revalidate(ctx context.Context, g vertexproxy.Grant) error {
@@ -179,7 +189,7 @@ func TestForwardsOnlyFreshHeaders(t *testing.T) {
 		"Cookie": {"s=1"}, "Fleet-Actor-Binding": {"cnf-verified"}, "Fleet-Agent-Assertion": {"forged"},
 		"Fleet-Actor-Token": {"forged"}, "X-Forwarded-For": {"1.2.3.4"}, "Forwarded": {"for=x"},
 		"Mcp-Session-Id": {"s1"}, "Mcp-Param-Foo": {"bar"}, "Accept": {"application/json, text/event-stream"},
-		"Content-Type": {"application/json"},
+		"Content-Type": {"application/json"}, "X-Fleet-Run-Id": {"forged-run"}, "X-Fleet-Lease-Id": {"forged-lease"},
 	}, `{"jsonrpc":"2.0"}`)
 	if resp.StatusCode != 200 {
 		t.Fatalf("status %d", resp.StatusCode)
@@ -187,6 +197,8 @@ func TestForwardsOnlyFreshHeaders(t *testing.T) {
 	want := map[string][]string{
 		"Authorization": {"Bearer m2m-token"}, "Fleet-Actor-Token": {jwt}, "Fleet-Actor-Binding": {"none"},
 		"Mcp-Session-Id": {"s1"}, "Mcp-Param-Foo": {"bar"}, "Content-Type": {"application/json"},
+		// Guard: run from the verified token, lease from the lookup, once each; the sandbox's copies never pass.
+		"X-Fleet-Run-Id": {runUID}, "X-Fleet-Lease-Id": {leaseID},
 	}
 	for k, v := range want {
 		if fmt.Sprint(got.Values(k)) != fmt.Sprint(v) {
@@ -246,6 +258,15 @@ func TestRejectsBadRequests(t *testing.T) {
 	}
 	if r.gwHits.Load() != 0 {
 		t.Errorf("gateway reached %d times", r.gwHits.Load())
+	}
+}
+
+// Guard: a grant for another kjøring than the token's is refused before anything leaves.
+func TestRejectsGrantForOtherRun(t *testing.T) {
+	r := newRig(t, ok, 0, 0)
+	r.authz.run.Store("0b0c0d0e-0000-4000-8000-000000000043")
+	if c := r.do(http.MethodPost, "/mcp/team/srv", jwt, nil, "{}").StatusCode; c != 503 || r.gwHits.Load() != 0 {
+		t.Errorf("other run: %d, gateway hits %d, want 503 and none", c, r.gwHits.Load())
 	}
 }
 
@@ -427,7 +448,7 @@ func TestLogsNoTokens(t *testing.T) {
 	if strings.Contains(logs, "MARKER") || strings.Contains(logs, jwt) {
 		t.Errorf("token in log: %s", logs)
 	}
-	if strings.Count(logs, `"msg":"mcp call"`) != 4 || !strings.Contains(logs, `"status":502`) || !strings.Contains(logs, `"lease":"lease-1"`) {
+	if strings.Count(logs, `"msg":"mcp call"`) != 4 || !strings.Contains(logs, `"status":502`) || !strings.Contains(logs, `"lease":"0b0c0d0e-0000-4000-8000-00000000000f"`) {
 		t.Errorf("audit lines: %s", logs)
 	}
 }
