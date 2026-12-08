@@ -532,3 +532,22 @@ func TestRealPostgresReserveRefusedAfterProfileOrBindingRevoked(t *testing.T) {
 		})
 	}
 }
+
+// W4 (#3760): Reserve uses ActiveLease's predicate, so a revoked WorkloadBinding or a principal change ends an app job's lease too.
+func TestRealPostgresReserveRefusedAfterWorkloadBindingOrPrincipal(t *testing.T) {
+	for name, change := range map[string]string{
+		"workload binding": `UPDATE workload_binding_resources SET revoked = true`,
+		"principal":        `UPDATE runtime_jobs SET principal = 'Delegated'`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newJobEnv(t)
+			e.autonomousStudio()
+			job, lease := e.leasedApp()
+			e.reserve(job, lease, usd)
+			e.exec(change)
+			if _, err := e.db.Reserve(context.Background(), job, lease, resID(), usd); !isNotFound(err) {
+				t.Errorf("reserve after %s: %v", name, err)
+			}
+		})
+	}
+}

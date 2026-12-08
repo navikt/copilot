@@ -33,3 +33,20 @@ BEGIN
     RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
+
+-- The same rule on grant writes: no grant from whoever already gave the
+-- generation's operator approval, whatever writes the row.
+CREATE FUNCTION agent_profile_grant_not_operator() RETURNS trigger AS $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM agent_profile_operator_approvals o
+            WHERE o.namespace = NEW.namespace AND o.name = NEW.name AND o.generation = NEW.generation
+              AND (o.approved_by_oid = NEW.granted_by_oid OR o.approved_by = NEW.granted_by)) THEN
+        RAISE EXCEPTION 'agent profile %/% generation %: the operator approver cannot also grant access', NEW.namespace, NEW.name, NEW.generation
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER agent_profile_grant_not_operator BEFORE INSERT OR UPDATE OF granted_by, granted_by_oid ON agent_profile_grants
+    FOR EACH ROW EXECUTE FUNCTION agent_profile_grant_not_operator();

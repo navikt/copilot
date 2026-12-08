@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"net/http"
 	"strings"
 	"testing"
 )
@@ -272,24 +273,54 @@ func TestAudit_DelegatedIsUser(t *testing.T) {
 	}
 }
 
+// autonomousStudio turns team-a/studio and its workload binding Autonomous, as published, so app jobs on it are live.
+func (e *jobEnv) autonomousStudio() {
+	e.t.Helper()
+	e.exec(`UPDATE agent_profile_generations SET spec = jsonb_set(spec, '{principal}', '"Autonomous"') WHERE namespace = 'team-a' AND name = 'studio'`)
+	e.exec(`UPDATE workload_binding_generations SET principal = 'Autonomous' WHERE namespace = 'team-a' AND name = 'studio'`)
+	e.exec(`UPDATE workload_binding_workloads SET principal = 'Autonomous' WHERE namespace = 'team-a' AND name = 'studio'`)
+}
+
+// appJob makes job id an Autonomous job ordered through team-a/studio's workload, live by ActiveLease's predicate.
+func (e *jobEnv) appJob(id int64) {
+	e.t.Helper()
+	e.exec(`UPDATE runtime_jobs j SET principal = 'Autonomous', workload_client_id = w.client_id, workload_binding_uid = r.uid, workload_binding_generation = 1
+		FROM workload_binding_resources r JOIN workload_binding_workloads w ON w.namespace = r.namespace AND w.name = r.name AND w.generation = 1
+		WHERE r.namespace = 'team-a' AND r.name = 'studio' AND j.id = $1`, id)
+}
+
+// leasedApp is leased for an app job on team-a/studio (appJob), made one before the claim.
+func (e *jobEnv) leasedApp() (int64, string) {
+	e.t.Helper()
+	job := e.createJob(`{"kind":"review","max_attempts":1}`)
+	e.appJob(job)
+	c, l := e.claim(tok(int(job)))
+	if c != http.StatusOK {
+		e.t.Fatalf("claim: %d", c)
+	}
+	return job, l.LeaseID
+}
+
 // F155: an Autonomous app spends at most 25 USD over 24 hours across its jobs; a person's job is not counted.
 func TestBudget_AutonomousAppDailyCap(t *testing.T) {
 	e := newJobEnv(t)
 	ctx := context.Background()
-	const app = "77777777-7777-4777-8777-777777777777"
+	person, personLease := e.leased() // Delegated on its own profile: not the app's daily cap
+	liveProfile(t, e.db, "team-a", "own", "", "Read")
+	e.exec(`UPDATE runtime_jobs SET submitted_spec = '{"agentProfile":{"namespace":"team-a","name":"own"}}' WHERE id = $1`, person)
+	e.autonomousStudio()
 	var jobs []int64
 	var leases []string
 	for range 6 {
-		j, l := e.leased()
+		j, l := e.leasedApp()
 		jobs, leases = append(jobs, j), append(leases, l)
 	}
-	e.exec(`UPDATE runtime_jobs SET workload_client_id = $1::uuid, principal = 'Autonomous' WHERE id <> $2`, app, jobs[5])
-	e.exec(`UPDATE runtime_jobs SET workload_client_id = $1::uuid WHERE id = $2`, app, jobs[5])
 	for i := range 5 {
 		e.reserve(jobs[i], leases[i], JobBudgetCapMicroUSD)
 	}
-	e.reserve(jobs[5], leases[5], usd) // Delegated: not the app's daily cap
-	e.exec(`UPDATE runtime_jobs SET principal = 'Autonomous' WHERE id = $1`, jobs[5])
+	if _, err := e.db.Reserve(ctx, person, personLease, resID(), usd); err != nil {
+		t.Fatalf("person job: %v", err)
+	}
 	if _, err := e.db.Reserve(ctx, jobs[5], leases[5], resID(), 1); !errors.Is(err, ErrJobBudgetExceeded) {
 		t.Fatalf("over the app's daily cap: %v", err)
 	}
@@ -444,6 +475,26 @@ func TestProfile_GrantorIsNotOperator(t *testing.T) {
 			_, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_resources SET published_generation = 1, pending_generation = NULL WHERE name = 'a'`)
 			if err == nil || !strings.Contains(err.Error(), "no operator approval") {
 				t.Fatalf("trigger let the grantor approve: %v", err)
+			}
+		})
+	}
+}
+
+// W2 (#3760): the grant table refuses a grant from the generation's operator approver, by oid or NAVident, whatever writes it.
+func TestProfile_GrantTrigger_OperatorCannotGrant(t *testing.T) {
+	for name, grant := range map[string]string{
+		"oid":      `INSERT INTO agent_profile_grants (namespace, name, generation, server, content_hash, granted_by, granted_by_oid) VALUES ('team-a', 'studio', 1, 'copilot/x', 'h', 'X000000', $1::uuid)`,
+		"NAVident": `INSERT INTO agent_profile_grants (namespace, name, generation, server, content_hash, granted_by) VALUES ('team-a', 'studio', 1, 'copilot/x', 'h', 'O777777') RETURNING $1::text`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newApisEnv(t)
+			liveProfile(t, e.db, "team-a", "studio", "", "Read")
+			ctx := context.Background()
+			if _, err := e.db.pool.Exec(ctx, `INSERT INTO agent_profile_operator_approvals (namespace, name, generation, content_hash, approved_by, approved_by_oid) VALUES ('team-a', 'studio', 1, 'v1:x', 'O777777', $1::uuid)`, testOid("O777777")); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := e.db.pool.Exec(ctx, grant, testOid("O777777")); err == nil || !strings.Contains(err.Error(), "cannot also grant") {
+				t.Fatalf("trigger let the operator approver grant: %v", err)
 			}
 		})
 	}

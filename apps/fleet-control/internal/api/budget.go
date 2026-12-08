@@ -68,7 +68,7 @@ func killOverBudget(ctx context.Context, tx pgx.Tx, jobID int64, team string, de
 // reservations are serialised and cannot pass the cap together. A refusal over the cap, a single hold above
 // the cap included, kills the job. An unknown job, an ended lease, another job's lease and another job's
 // reservation ID all get the same 404. Retrying an open reservation with the same values on the same live
-// lease returns the job's spend without a second charge. A revoked profile or RuntimeBinding is an ended lease.
+// lease returns the job's spend without a second charge. A lease ActiveLease would refuse (profile, RuntimeBinding, WorkloadBinding, principal) is an ended lease.
 func (d *DB) Reserve(ctx context.Context, jobID int64, leaseID, reservationID string, amount int64) (used int64, err error) {
 	if amount <= 0 || amount > 1<<40 || validLease(leaseID) != nil || validLease(reservationID) != nil {
 		return 0, refuse(http.StatusBadRequest, ReasonInvalid, "invalid reservation")
@@ -113,7 +113,7 @@ func (d *DB) Reserve(ctx context.Context, jobID int64, leaseID, reservationID st
 			  AND COALESCE(`+d.deadline("j")+` > clock_timestamp(), true)
 			  AND j.state = 'leased' AND j.command = 'continue'
 			  AND NOT EXISTS (SELECT 1 FROM runtime_kill_switches k WHERE k.scope IN ('global', 'team:' || j.team))
-			  AND EXISTS (`+strings.Replace(jobProfileOrderable, "g.expires_at > now()", "g.expires_at > clock_timestamp()", 1)+`))`, jobID, leaseID).Scan(&live)
+			  AND EXISTS (`+strings.Replace(jobProfileLive, "g.expires_at > now()", "g.expires_at > clock_timestamp()", 1)+`))`, jobID, leaseID).Scan(&live)
 		if err != nil {
 			return err
 		}

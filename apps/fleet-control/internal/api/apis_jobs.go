@@ -316,13 +316,13 @@ func jobID(ctx context.Context, db *DB, c caller, ns, name string) (int64, error
 	case len(hits) == 0:
 		return 0, errV1NotFound
 	case len(hits) == 2 && !hits[0].own:
-		return 0, conflict("metadata.name", ReasonJobNameAmbiguous, "several jobs ordered through apps in team %s are named %s; name one as job-<id>", ns, name)
+		return 0, conflict("metadata.name", ReasonJobNameAmbiguous, "several jobs ordered through apps in team %s are named %s; use the job's metadata.uid instead", ns, name)
 	}
 	return hits[0].id, nil
 }
 
-// byName matches a job by name, or an unnamed old job by job-<id>: $4.
-const byName = ` AND (j.name = $4 OR (j.name IS NULL AND 'job-' || j.id = $4))`
+// byName matches a job by name or by metadata.uid (job-<id>, which no new name may take): $4.
+const byName = ` AND (j.name = $4 OR 'job-' || j.id = $4)`
 
 func scanJob(row pgx.Row, ns string) (int64, AgentJob, error) {
 	var (
@@ -350,7 +350,7 @@ func scanJob(row pgx.Row, ns string) (int64, AgentJob, error) {
 		return 0, AgentJob{}, err
 	}
 	j := AgentJob{APIVersion: apiGroupVersion, Kind: "AgentJob"}
-	j.Metadata = ObjectMeta{Name: "job-" + strconv.FormatInt(id, 10), Namespace: ns, ResourceVersion: strconv.FormatInt(rv, 10), Generation: 1, CreationTimestamp: &created}
+	j.Metadata = ObjectMeta{Name: "job-" + strconv.FormatInt(id, 10), UID: "job-" + strconv.FormatInt(id, 10), Namespace: ns, ResourceVersion: strconv.FormatInt(rv, 10), Generation: 1, CreationTimestamp: &created}
 	if name != nil {
 		j.Metadata.Name = *name
 	}

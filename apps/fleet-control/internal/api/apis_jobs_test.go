@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -345,7 +344,7 @@ func TestRealPostgresMigration007OldImage(t *testing.T) {
 	if j.Spec.Type != "k" || j.Spec.OnExpiry != "Requeue" || j.Status.CreatedBy != (Actor{Kind: "Unknown"}) {
 		t.Fatalf("old row: %+v", j)
 	}
-	if list := e.want(200, "GET", nsBase+"team-a/agentjobs", person("A111111"), ""); strings.Count(list, `"job-`) != 3 {
+	if list := e.want(200, "GET", nsBase+"team-a/agentjobs", person("A111111"), ""); strings.Count(list, `"name":"job-`) != 3 {
 		t.Fatalf("list: %s", list)
 	}
 }
@@ -649,11 +648,20 @@ func TestRealPostgresTeamSeesAndStopsAppJobs(t *testing.T) {
 	// Two app jobs with one name and none of the person's own: 409, never a guess; job-<id> names one.
 	e.want(201, "POST", base, delegated("A111111"), jobJSON("team-a", "app", ""))
 	e.wantReason(409, ReasonJobNameAmbiguous, "POST", base+"/app/termination", person("A222222"), `{"mode":"Kill"}`)
-	var id int64
-	if err := e.db.pool.QueryRow(context.Background(), `SELECT max(id) FROM runtime_jobs`).Scan(&id); err != nil {
+	// metadata.uid from the list names each one, for the team and for the app's own orderer.
+	var list struct{ Items []AgentJob }
+	if err := json.Unmarshal([]byte(e.want(200, "GET", base, person("A222222"), "")), &list); err != nil {
 		t.Fatal(err)
 	}
-	e.want(200, "GET", base+"/job-"+strconv.FormatInt(id, 10), person("A222222"), "")
+	for _, j := range list.Items {
+		if j.Metadata.UID == "" {
+			t.Fatalf("job without metadata.uid: %+v", j.Metadata)
+		}
+		if j.Status.CreatedBy.Name == "A111111" {
+			e.want(200, "GET", base+"/"+j.Metadata.UID, delegated("A111111"), "")
+			e.want(200, "POST", base+"/"+j.Metadata.UID+"/termination", person("A222222"), `{"mode":"Kill"}`)
+		}
+	}
 	// The person's own job wins over the app's.
 	e.want(201, "POST", base, person("A222222"), jobJSON("team-a", "app", studioRef+`,"maxAttempts":2`))
 	if got := decodeJob(t, e.want(200, "GET", base+"/app", person("A222222"), "")); got.Status.Orderer != nil {
