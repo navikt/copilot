@@ -34,9 +34,12 @@ func getRoutes(t *testing.T) []string {
 
 // checkActors fails on anything in body that looks like a NAVident or a person's oid, and on a User
 // Actor with a name or with neither displayName nor team.
+var uidField = regexp.MustCompile(`"uid":"[0-9a-f-]{36}"`)
+
 func checkActors(t *testing.T, where, body string) {
 	t.Helper()
-	if identLike.MatchString(body) || identInDetail.MatchString(body) {
+	// A random uid can hold a letter and six digits (-c521280c-); uids are server-made, never an ident.
+	if scan := uidField.ReplaceAllString(body, `"uid":""`); identLike.MatchString(scan) || identInDetail.MatchString(scan) {
 		t.Errorf("%s: answer holds an ident or oid: %s", where, body)
 	}
 	var walk func(v any)

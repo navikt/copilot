@@ -270,83 +270,25 @@ describe("fleet-control client", () => {
 });
 
 describe("killSwitchList", () => {
+  const active = {
+    metadata: { name: "global" },
+    status: { engaged: true, reason: "r", setBy: { kind: "User", team: "copilot" }, setAt: "x", setByOperator: true },
+  };
+  const list = (...items: unknown[]) => ({ kind: "KillSwitchList", items });
   it("passes a well-formed list", () => {
-    const items = [
-      {
-        metadata: { name: "global" },
-        status: {
-          engaged: true,
-          reason: "r",
-          setBy: { kind: "User", team: "copilot" },
-          setAt: "x",
-          setByOperator: true,
-        },
-      },
-    ];
-    expect(killSwitchList({ kind: "KillSwitchList", items }).items).toEqual(items);
+    const team = { ...active, metadata: { name: "team", namespace: "global" } };
+    expect(killSwitchList(list(active, team)).items).toEqual([active, team]);
   });
   it.each([
     ["another kind", { kind: "MCPServerList", items: [] }],
     ["no items", { kind: "KillSwitchList" }],
-    [
-      "an unknown name",
-      {
-        kind: "KillSwitchList",
-        items: [
-          {
-            ...{
-              metadata: { name: "global" },
-              status: {
-                engaged: true,
-                reason: "r",
-                setBy: { kind: "User", team: "copilot" },
-                setAt: "x",
-                setByOperator: true,
-              },
-            },
-            metadata: { name: "ci" },
-          },
-        ],
-      },
-    ],
-    [
-      "a team without namespace",
-      {
-        kind: "KillSwitchList",
-        items: [
-          {
-            ...{
-              metadata: { name: "global" },
-              status: {
-                engaged: true,
-                reason: "r",
-                setBy: { kind: "User", team: "copilot" },
-                setAt: "x",
-                setByOperator: true,
-              },
-            },
-            metadata: { name: "team" },
-          },
-        ],
-      },
-    ],
-    [
-      "a switch that is off",
-      { kind: "KillSwitchList", items: [{ metadata: { name: "global" }, status: { engaged: false } }] },
-    ],
+    ["an unknown name", list({ ...active, metadata: { name: "ci" } })],
+    ["a team without namespace", list({ ...active, metadata: { name: "team" } })],
+    ["a global switch with a namespace", list({ ...active, metadata: { name: "global", namespace: "team-a" } })],
+    ["a switch that is off", list({ ...active, status: { ...active.status, engaged: false } })],
+    ["no setByOperator", list({ ...active, status: { ...active.status, setByOperator: undefined } })],
     ["null", null],
-    [
-      "a malformed field",
-      {
-        kind: "KillSwitchList",
-        items: [
-          {
-            metadata: { name: "global" },
-            status: { engaged: true, reason: {}, setBy: { kind: "User" }, setAt: "x", setByOperator: true },
-          },
-        ],
-      },
-    ],
+    ["a malformed field", list({ ...active, status: { ...active.status, reason: {} } })],
   ])("treats %s as unavailable, never as off", (_, data) => {
     expect(() => killSwitchList(data)).toThrow(FleetControlError);
   });
