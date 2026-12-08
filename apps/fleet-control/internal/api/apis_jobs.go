@@ -376,7 +376,7 @@ func scanJob(row pgx.Row, ns string) (int64, AgentJob, error) {
 		st.CreatedBy = jobStop{Kind: *byKind, By: by, Client: byAzp}.actor(ns, byName)
 	}
 	if client != "" {
-		st.Orderer = &Actor{Kind: "Application", Name: client, ClientID: client}
+		st.Orderer = &Actor{Kind: "Application", Name: client, ClientID: client, Team: ns}
 	}
 	if profileGen != nil && j.Spec.AgentProfile != nil {
 		st.AgentProfile = &BoundProfile{Namespace: j.Spec.AgentProfile.Namespace, Name: j.Spec.AgentProfile.Name, Generation: *profileGen}
