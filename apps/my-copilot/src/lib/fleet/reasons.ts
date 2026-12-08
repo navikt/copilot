@@ -84,6 +84,7 @@ export const REASONS = {
     app: (c) => `Versjonen er utløpt. Noen på ${c.team} må sende inn profilen på nytt.`,
     v1: [410, "approval_expired"],
   },
+  Forbidden: { v1: [403, "forbidden"] },
   FromGenerationMismatch: {
     text: () => "Den publiserte versjonen er endret siden du åpnet siden. Last inn siden på nytt.",
     v1: [409, "stale_precondition"],
@@ -185,11 +186,13 @@ export const REASONS = {
     text: (c) => `Ingen person sendte inn versjon ${c.generation}. Noen på ${c.team} må sende den inn på nytt.`,
     v1: [403, "forbidden"],
   },
+  Unauthorized: { v1: [401, "invalid_credentials"] },
   UnknownClient: {
     binding:
       "Fleet kjenner ikke denne klient-ID-en ennå. Be team copilot legge den til i konfigurasjonen til fleet-control.",
     v1: [503, "dependency_unavailable"],
   },
+  WorkflowNotAllowed: { v1: [403, "forbidden"] },
 } satisfies Record<string, Entry>;
 
 export type Reason = keyof typeof REASONS;

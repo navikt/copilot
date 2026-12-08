@@ -93,6 +93,12 @@ A binding locks a GitHub repository, by numeric id, to a team's namespace, for t
 
 On every start fleet-control fills `spec` and `spec_hash` on published server versions that lack them.
 
+### ApplySet token check (#3598)
+
+`POST /apis/fleet.nav.no/v1alpha1/applysets` admits only fleet-ci, and only with two tokens: fleet-ci's Entra app token in `Authorization` and the workflow's GitHub OIDC token in `X-Fleet-GitHub-Token`. fleet-control verifies the GitHub token itself: RS256 against GitHub's JWKS (cached an hour, fetched at most once a minute), exact `iss`, `aud` as one string (an array is refused), `exp`/`nbf`/`iat` with 60 s skew, a lifetime of at most 600 s, `repository_owner_id` equal to `FLEET_GITHUB_ORG_ID`, the event gate (`push` or `workflow_dispatch` on a branch, or `pull_request` on `refs/pull/<n>/merge`) and `job_workflow_ref` and `job_workflow_sha` equal to `FLEET_CI_WORKFLOW_REF` and one of `FLEET_CI_WORKFLOW_SHAS`. `runner_environment` must be `github-hosted`, because a same-organisation reusable workflow can run on the caller's self-hosted runners. Each `jti` is spent once in Postgres (`ci_token_jti`), shared by all replicas.
+
+Answers are `metav1.Status`. 401 (`Unauthorized`, empty message, no details): a token missing, invalid or doubled, or a reused `jti`. 403 (`Forbidden`): another caller, or the event or workflow is not allowed. 503: JWKS unreachable without a valid cache, a `kid` the cache lacks when no fresh fetch was possible (failed, or within the minute), Texas or Postgres down. On every other route, probes included, the header or a bearer token with fleet-ci's `azp` is 403 for every caller; probes without a token still answer. The route answers 404 after the checks until #3599 builds ApplySet.
+
 ## Audit identities and retention (#2763, #2762)
 
 Each audit row keeps the NAVident in `actor` and the Entra oid in `actor_oid`, with `actor_kind` and `actor_client_id` beside them. The oid is the stable key if the token format changes. Migration 009 fills `actor_oid` on older rows where another table pairs the NAVident with exactly one oid.
@@ -236,6 +242,10 @@ Not built yet: the public ingress fleet-runtime will reach this through (#2686),
 | `FLEET_CONTROL_OPERATOR_TEAM`             | Platform team: the only approver of MCPServer versions, revocation in every namespace, vendor registry names. Dev and prod: `copilot`. Unset: nobody                                                                                                                                                                                                                                                                                                                     |
 | `FLEET_CONTROL_OPERATOR_GROUP_ID`         | Entra group object id whose direct members engage and release the kill switch from `/fleet`, read from the token's `groups` claim. Needs `FLEET_CONTROL_OPERATOR_TEAM` too. Unset: those routes are not mounted. Not a UUID: startup fails |
 | `FLEET_GITHUB_ORG_ID` | The navikt GitHub organisation's numeric id; a binding's `repositoryOwnerID` must equal it. Unset: no binding can be proposed (503). Not a number: startup fails |
+| `FLEET_CI_CLIENT_ID` | fleet-ci's Entra client id, local fallback for `AZURE_APP_PRE_AUTHORIZED_APPS`. Unset: `POST applysets` is not mounted. Set: the three variables below are required, or startup fails |
+| `FLEET_CI_GITHUB_AUDIENCE` | Exact `aud` of the workflow's GitHub token, per environment: `https://fleet-deploy.ekstern.dev.nav.no` in dev, `https://fleet-deploy.nav.no` in prod |
+| `FLEET_CI_WORKFLOW_REF` | The one platform workflow at a pinned ref, compared exactly with `job_workflow_ref`: `owner/repo/.github/workflows/<file>.yml@refs/tags/<tag>` or `@<commit sha>` (F140) |
+| `FLEET_CI_WORKFLOW_SHAS` | Comma-separated 40-hex commits the release tag (`FLEET_CI_WORKFLOW_REF`) has pointed to, each optionally `@YYYY-MM-DD`: a superseded commit is accepted until the end of that day (UTC), whether or not another release follows. `job_workflow_sha` must be one of them. Taking a commit off the list rolls it back. Required with fleet-ci; a malformed entry stops startup |
 | `NAIS_CLUSTER_NAME`                       | Set by Nais. Route targets must be in this cluster |
 | `FLEET_ORDERER_TOKEN_KMS_KEY`, `FLEET_ORDERER_OBO_TARGET`, `NAIS_TOKEN_EXCHANGE_ENDPOINT` | The person's token for MCP in agent jobs (see below). All unset: off, and no job gets MCP. Only some set, a key that is not `projects/<p>/locations/<l>/keyRings/<r>/cryptoKeys/<k>`, a target that is not `api://<cluster>.<namespace>.<app>/.default`, or no `FLEET_RUNTIME_CLIENT_IDS`: startup fails |
 
