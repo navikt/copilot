@@ -65,6 +65,8 @@ describe("fleet-control contract", () => {
   it("gives every reason a text, or a v1 code, or marks it out of scope", () => {
     const outOfScope = [
       "AlreadyKilling",
+      "BindingNarrowed",
+      "BindingRevoked",
       "JobNotActive",
       "KillSwitchOn",
       "LeaseEnded",

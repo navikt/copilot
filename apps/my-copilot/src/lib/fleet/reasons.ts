@@ -61,10 +61,12 @@ export const REASONS = {
     v1: [403, "forbidden"],
   },
   BadRequest: { v1: [400, "invalid_request"] },
+  BindingNarrowed: {},
   BindingNotReady: {
     text: () =>
       "Agentprofilen til workloaden er ikke publisert med aktive tilganger. Be teamet få agentprofilen godkjent før appen bestiller jobber.",
   },
+  BindingRevoked: {},
   ClientIDChanged: {
     text: () =>
       "Klient-ID-en til en workload er endret siden bindingen ble sendt inn. Send inn bindingen på nytt, og be teamet godkjenne den nye klient-ID-en.",

@@ -75,9 +75,6 @@ type WorkloadBindingV1 struct {
 	Status     WorkloadBindingStatus `json:"status"`
 }
 
-var bindingActions = []string{"workload_binding_submitted", "workload_binding_team_approved", "workload_binding_operator_approved",
-	"workload_binding_published", "workload_binding_revoked", "workload_binding_withdrawn", "metadata_updated"}
-
 // validateBindingSpec checks spec on its own and returns it with workloads sorted.
 func validateBindingSpec(ns string, spec WorkloadBindingSpec) (WorkloadBindingSpec, error) {
 	switch {
@@ -465,7 +462,7 @@ func (d *DB) approveBinding(ctx context.Context, c caller, role, ns, name string
 		case *g.SubOid == c.Oid || g.SubName == c.Ident:
 			return stErr(http.StatusForbidden, ReasonSelfApproval, "the person who submitted the workload binding cannot approve it")
 		}
-		if err := lockWorkloads(ctx, tx, ns, name, gen); err != nil {
+		if err = lockWorkloads(ctx, tx, ns, name, gen); err != nil {
 			return err
 		}
 		op, err := needsOperator(ctx, tx, ns, name, gen)
