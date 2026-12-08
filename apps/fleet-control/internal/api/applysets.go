@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"time"
 
@@ -178,8 +179,8 @@ func (d *DB) resolveBinding(ctx context.Context, gh *auth.GitHubClaims, decl *de
 }
 
 func bindingLive(b bindingRow) bool {
-	// scanBindingRow sets Approved=True only when approved_generation = generation and not revoked.
-	return b.Status.RevokedAt == nil && len(b.Status.Conditions) == 1 && b.Status.Conditions[0].Status == "True"
+	// scanBindingRow sets Ready=True only when approved_generation = generation and not revoked.
+	return b.Status.RevokedAt == nil && slices.ContainsFunc(b.Status.Conditions, func(c Condition) bool { return c.Type == "Ready" && c.Status == "True" })
 }
 
 // startApplyTx is the first statement of an apply transaction: every lock after it (advisory, FOR UPDATE)

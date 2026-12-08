@@ -187,14 +187,15 @@ func scanBindingRow(row pgx.Row) (bindingRow, error) {
 	m.CreationTimestamp = &created
 	m.ResourceVersion = strconv.FormatInt(rv, 10)
 	b.Spec.Namespace = m.Namespace
+	// Approved, Revoked and Ready as on a RuntimeBinding (#3717 8b); the times are the columns the audited write set.
+	state := "proposed"
 	switch {
 	case b.Status.RevokedAt != nil:
-		b.Status.Conditions = []Condition{cond("Approved", false, "Revoked", m.Generation, *b.Status.RevokedAt)}
+		state = "revoked"
 	case approvedGen != nil && *approvedGen == m.Generation:
-		b.Status.Conditions = []Condition{cond("Approved", true, "Approved", m.Generation, *approvedAt)}
-	default:
-		b.Status.Conditions = []Condition{cond("Approved", false, "AwaitingApproval", m.Generation, created)}
+		state = "approved"
 	}
+	b.Status.Conditions = bindingConditions(state, m.Generation, created, approvedAt, b.Status.RevokedAt)
 	return b, nil
 }
 

@@ -50,6 +50,9 @@ func TestRealPostgresRepositoryBindingLifecycle(t *testing.T) {
 
 	// F180: the team decides alone; the binding is approved at create and the notice is queued with it.
 	b := decodeBinding(t, e.want(http.StatusCreated, "POST", base, a1, bindingJSON("team-a", "app", 101, testOrgID)))
+	if c := condOfV1(b.Status.Conditions, "Ready"); c.Status != "True" || c.Reason != "Serving" {
+		t.Fatalf("Ready on create: %+v", c)
+	}
 	if c := condOfV1(b.Status.Conditions, "Approved"); c.Status != "True" || c.ObservedGeneration != 1 || b.Metadata.Generation != 1 || b.Status.DeclarationVerifiedAt != nil {
 		t.Fatalf("new binding: %+v", b)
 	}
@@ -84,6 +87,9 @@ func TestRealPostgresRepositoryBindingLifecycle(t *testing.T) {
 	e.wantReason(http.StatusUnprocessableEntity, ReasonInvalid, "POST", base+"/app/revocation", a1, fmt.Sprintf(`{"reason":%q}`, strings.Repeat("x", 501)))
 	e.want(http.StatusOK, "POST", base+"/app/revocation", a1, `{"reason":"repo moved"}`)
 	b = decodeBinding(t, e.want(http.StatusOK, "GET", base+"/app", a2, ""))
+	if c := condOfV1(b.Status.Conditions, "Ready"); c.Status != "False" || c.Reason != "Revoked" || !c.LastTransitionTime.Equal(*b.Status.RevokedAt) {
+		t.Fatalf("Ready after revocation: %+v", c)
+	}
 	if c := condOfV1(b.Status.Conditions, "Approved"); c.Status != "False" || c.Reason != "Revoked" || b.Status.RevokedAt == nil {
 		t.Fatalf("revoked binding still reads as live: %+v", b)
 	}
