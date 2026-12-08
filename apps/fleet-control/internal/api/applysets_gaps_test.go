@@ -220,3 +220,15 @@ func TestRealPostgresApplySetRevertVersusApproval(t *testing.T) {
 		}
 	})
 }
+
+// A server this binding manages, with a live person draft of other content: PersonDraftPending.
+func TestRealPostgresApplySetPersonDraftPending(t *testing.T) {
+	e := newApplySetEnv(t)
+	e.boundBinding("team-a", "app", ciRepo)
+	e.applyAt(http.StatusCreated, "", shaN(1), "v1")
+	gen, hash := e.pending("svc")
+	e.want(http.StatusOK, "POST", nsBase+"team-a/mcpservers/svc/approval", person("P999999"), approval(gen, hash))
+	m := decodeServer(t, e.want(http.StatusOK, "GET", nsBase+"team-a/mcpservers/svc", person("A111111"), ""))
+	e.want(http.StatusOK, "PUT", nsBase+"team-a/mcpservers/svc", person("A111111"), readServerJSON("team-a", "svc", m.Metadata.ResourceVersion, "fleet", "t1", "t2"))
+	e.applyAt(http.StatusConflict, ReasonPersonDraftPending, shaN(2), "git")
+}

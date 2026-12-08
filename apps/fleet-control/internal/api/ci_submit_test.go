@@ -166,6 +166,22 @@ func TestRealPostgresRevokeLegacyUserWithoutOid(t *testing.T) {
 	if err := e.db.revokeServer(ctx, caller{Ident: "C222222", Oid: testOid("C222222")}, "platform", "team-b", "old", "x", true, nil); err != nil {
 		t.Fatalf("revoke a legacy User row without oid: %v", err)
 	}
+	if _, err := e.db.pool.Exec(ctx, `UPDATE server_versions SET submitted_by = 'B444444' WHERE name = 'old'`); err != nil {
+		t.Fatalf("update another field of a legacy row: %v", err)
+	}
+	if _, err := e.db.pool.Exec(ctx, `INSERT INTO server_versions (namespace, name, version, registry, enabled, submitted_by, submitted_by_kind, submitted_by_oid, origin, spec, spec_hash)
+		VALUES ('team-b', 'old', 2, '{}', true, 'B444444', 'User', $1::uuid, 'person', '{}', 'v1:sha256:01'),
+		       ('team-b', 'old', 3, '{}', true, 'x', 'System', NULL, 'person', '{}', 'v1:sha256:02')`, testOid("B444444")); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`UPDATE server_versions SET submitted_by_oid = NULL WHERE name = 'old' AND version = 2`,
+		`UPDATE server_versions SET submitted_by_kind = 'User' WHERE name = 'old' AND version = 3`,
+	} {
+		if _, err := e.db.pool.Exec(ctx, q); err == nil {
+			t.Errorf("made a User row without oid: %s", q)
+		}
+	}
 }
 
 // Review round 1: outcomes, supersede, identity at entry, non-platform approval, audit hook.

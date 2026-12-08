@@ -140,7 +140,7 @@ For `push` and `workflow_dispatch`, one transaction locks the binding (`lock_tim
 
 The declaration is not read from GitHub: it is only as trustworthy as the pinned workflow that sends it.
 
-Residual risk: until the `ci` scope of the kill switch is in place (#3601), only the global switch stops Git deploys. A missing `ci` row means the deploy goes ahead. Accepted for dev and the internal pilot. #3601 is a requirement before the external pilot. Until #3599 adds the objects, every apply rolls back and the route answers 404 after these checks.
+Residual risk: until the `ci` scope of the kill switch is in place (#3601), only the global switch stops Git deploys. A missing `ci` row means the deploy goes ahead. Accepted for dev and the internal pilot. #3601 is a requirement before the external pilot.
 
 ## Audit identities and retention (#2763, #2762)
 
