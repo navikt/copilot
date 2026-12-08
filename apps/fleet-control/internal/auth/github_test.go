@@ -260,6 +260,8 @@ func TestNewGitHubVerifierNeedsConfig(t *testing.T) {
 		{testGHAud, testGHWorkflow, "main", testGHOrg},
 		{testGHAud, testGHWorkflow, testGHSHA + ",main", testGHOrg},
 		{testGHAud, testGHWorkflow, testGHSHA + ",", testGHOrg},
+		{testGHAud, testGHWorkflow, testGHSHA + "@2027-13-01", testGHOrg},
+		{testGHAud, testGHWorkflow, testGHSHA + "," + testGHSHA, testGHOrg},
 		{testGHAud, "navikt/fleet-ci/.github/workflows/apply.yml@refs/heads/main", testGHSHA, testGHOrg},
 		{testGHAud, "navikt/fleet-ci/.github/workflows/apply.yml", testGHSHA, testGHOrg},
 	} {
@@ -367,6 +369,34 @@ func TestGitHubWorkflowSHAAllowList(t *testing.T) {
 		c["job_workflow_sha"] = sha
 		if _, err := v.Verify(context.Background(), ghToken(c)); !errors.Is(err, want) {
 			t.Errorf("sha %s: %v, want %v", sha[:4], err, want)
+		}
+	}
+}
+
+// A superseded commit stops being accepted after its expiry day (UTC), whether or not a new release follows.
+func TestGitHubWorkflowSHAExpiry(t *testing.T) {
+	j := newTestJWKS(t)
+	day := time.Date(2027, 1, 7, 0, 0, 0, 0, time.UTC)
+	old := "cccccccccccccccccccccccccccccccccccccccc"
+	v, err := NewGitHubVerifier(j.URL, testGHAud, testGHWorkflow, old+"@2027-01-07,"+testGHSHA, testGHOrg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		at   time.Time
+		sha  string
+		want error
+	}{
+		{day.Add(23 * time.Hour), old, nil},
+		{day.Add(24 * time.Hour), old, ErrWorkflowNotAllowed},
+		{day.AddDate(1, 0, 0), testGHSHA, nil},
+	} {
+		v.now = func() time.Time { return tc.at }
+		c := ghClaims(tc.at)
+		c["job_workflow_sha"] = tc.sha
+		c["jti"] = tc.at.String() + tc.sha
+		if _, err := v.Verify(context.Background(), ghToken(c)); !errors.Is(err, tc.want) {
+			t.Errorf("%s at %s: %v, want %v", tc.sha[:4], tc.at, err, tc.want)
 		}
 	}
 }

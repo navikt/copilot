@@ -14,7 +14,6 @@ import (
 	"math/big"
 	"net/http"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -70,8 +69,9 @@ type GitHubVerifier struct {
 	jwksURL     string
 	audience    string
 	workflowRef string
-	// workflowSHAs are every commit the release tag has pointed to (FLEET_CI_WORKFLOW_SHAS).
-	workflowSHAs []string
+	// workflowSHAs maps every commit the release tag has pointed to (FLEET_CI_WORKFLOW_SHAS) to the end of the
+	// day it stops being accepted; zero means no end. Superseded commits expire even if no release follows.
+	workflowSHAs map[string]time.Time
 	orgID        int64
 	client       *http.Client
 	now          func() time.Time
@@ -94,12 +94,21 @@ func NewGitHubVerifier(jwksURL, audience, workflow, workflowSHA string, orgID in
 	if !workflowRef.MatchString(workflow) {
 		return nil, errors.New("FLEET_CI_WORKFLOW_REF must be owner/repo/.github/workflows/<file>.yml@refs/tags/<tag> or @<commit sha>")
 	}
-	var shas []string
+	shas := map[string]time.Time{}
 	for s := range strings.SplitSeq(workflowSHA, ",") {
-		if s = strings.TrimSpace(s); !sha40.MatchString(s) {
-			return nil, errors.New("FLEET_CI_WORKFLOW_SHAS must be a comma-separated list of 40-hex commit shas")
+		sha, until, dated := strings.Cut(strings.TrimSpace(s), "@")
+		var end time.Time
+		if dated {
+			d, err := time.Parse(time.DateOnly, until)
+			if err != nil {
+				return nil, errors.New("FLEET_CI_WORKFLOW_SHAS: an expiry must be sha@YYYY-MM-DD")
+			}
+			end = d.AddDate(0, 0, 1)
 		}
-		shas = append(shas, s)
+		if _, dup := shas[sha]; dup || !sha40.MatchString(sha) {
+			return nil, errors.New("FLEET_CI_WORKFLOW_SHAS must be a comma-separated list of distinct 40-hex commit shas, each optionally @YYYY-MM-DD")
+		}
+		shas[sha] = end
 	}
 	return &GitHubVerifier{jwksURL: jwksURL, audience: audience, workflowRef: workflow, workflowSHAs: shas, orgID: orgID,
 		client: &http.Client{Timeout: githubTimeout}, now: time.Now}, nil
@@ -177,7 +186,7 @@ func (v *GitHubVerifier) Verify(ctx context.Context, raw string) (*GitHubClaims,
 	if !push && !pr || c.RunnerEnv != "github-hosted" {
 		return nil, ErrGitHubForbidden
 	}
-	if c.JobWorkflowRef != v.workflowRef || !slices.Contains(v.workflowSHAs, c.JobWorkflowSHA) {
+	if c.JobWorkflowRef != v.workflowRef || !v.workflowAllowed(c.JobWorkflowSHA) {
 		return nil, ErrWorkflowNotAllowed
 	}
 	return &GitHubClaims{JTI: c.JTI, RepositoryID: repoID, RepositoryOwnerID: ownerID, Repository: c.Repository, Ref: c.Ref,
@@ -274,4 +283,10 @@ func (v *GitHubVerifier) fetch(ctx context.Context) (map[string]*rsa.PublicKey, 
 		return nil, errors.New("no usable RS256 keys")
 	}
 	return keys, nil
+}
+
+// workflowAllowed reports whether sha is on the allow-list and, if it carries an expiry date, that day has not ended (UTC).
+func (v *GitHubVerifier) workflowAllowed(sha string) bool {
+	end, ok := v.workflowSHAs[sha]
+	return ok && (end.IsZero() || v.now().Before(end))
 }
