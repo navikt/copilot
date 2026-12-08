@@ -76,6 +76,8 @@ type GitHubVerifier struct {
 	keys    map[string]*rsa.PublicKey
 	fetched time.Time
 	lastTry time.Time
+	// lastOK is whether the fetch at lastTry succeeded.
+	lastOK bool
 }
 
 // NewGitHubVerifier needs the per-environment audience, the one platform workflow at a pinned ref
@@ -123,23 +125,23 @@ func (v *GitHubVerifier) Verify(ctx context.Context, raw string) (*GitHubClaims,
 		return nil, ErrUnauthorized
 	}
 	var c struct {
-		Iss            string          `json:"iss"`
-		Aud            string          `json:"aud"` // one string only: an array could name dev and prod
-		Exp            int64           `json:"exp"`
-		Nbf            int64           `json:"nbf"`
-		Iat            int64           `json:"iat"`
-		JTI            string          `json:"jti"`
-		RepositoryID   string          `json:"repository_id"`
-		OwnerID        string          `json:"repository_owner_id"`
-		Repository     string          `json:"repository"`
-		Ref            string          `json:"ref"`
-		RefType        string          `json:"ref_type"`
-		SHA            string          `json:"sha"`
-		EventName      string          `json:"event_name"`
-		JobWorkflowRef string          `json:"job_workflow_ref"`
-		JobWorkflowSHA string          `json:"job_workflow_sha"`
-		RunID          string          `json:"run_id"`
-		RunAttempt     string          `json:"run_attempt"`
+		Iss            string `json:"iss"`
+		Aud            string `json:"aud"` // one string only: an array could name dev and prod
+		Exp            int64  `json:"exp"`
+		Nbf            int64  `json:"nbf"`
+		Iat            int64  `json:"iat"`
+		JTI            string `json:"jti"`
+		RepositoryID   string `json:"repository_id"`
+		OwnerID        string `json:"repository_owner_id"`
+		Repository     string `json:"repository"`
+		Ref            string `json:"ref"`
+		RefType        string `json:"ref_type"`
+		SHA            string `json:"sha"`
+		EventName      string `json:"event_name"`
+		JobWorkflowRef string `json:"job_workflow_ref"`
+		JobWorkflowSHA string `json:"job_workflow_sha"`
+		RunID          string `json:"run_id"`
+		RunAttempt     string `json:"run_attempt"`
 	}
 	if !b64JSON(parts[1], &c) {
 		return nil, ErrUnauthorized
@@ -185,17 +187,17 @@ func (v *GitHubVerifier) key(ctx context.Context, kid string) (*rsa.PublicKey, e
 	if k, ok := v.keys[kid]; ok && valid {
 		return k, nil
 	}
-	fetchedNow := false
 	if v.lastTry.IsZero() || now.Sub(v.lastTry) >= jwksRefetchGap {
 		v.lastTry = now
 		// Detached from the request: a cancelled caller must not burn the once-a-minute fetch.
 		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), githubTimeout)
 		keys, err := v.fetch(fctx)
 		cancel()
+		v.lastOK = err == nil
 		if err != nil {
 			slog.Warn("github jwks fetch failed", "error", err)
 		} else {
-			v.keys, v.fetched, valid, fetchedNow = keys, now, true, true
+			v.keys, v.fetched, valid = keys, now, true
 		}
 	}
 	if !valid {
@@ -204,8 +206,8 @@ func (v *GitHubVerifier) key(ctx context.Context, kid string) (*rsa.PublicKey, e
 	if k, ok := v.keys[kid]; ok {
 		return k, nil
 	}
-	// Unknown only if a fresh JWKS lacks it; after a failed fetch or in the cooldown the key may be new: 503.
-	if !fetchedNow {
+	// Unknown only if the last fetch succeeded and lacks it; after a failed fetch the key may be new: 503.
+	if !v.lastOK {
 		return nil, ErrJWKSUnavailable
 	}
 	return nil, ErrUnauthorized

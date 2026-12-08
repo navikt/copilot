@@ -298,3 +298,16 @@ func TestRealPostgresReserveJTI(t *testing.T) {
 		t.Errorf("expired row left: %d %v", n, err)
 	}
 }
+
+// Only a Bearer credential counts: a raw JWT or another scheme with the same payload is not read.
+func TestUnverifiedAzpNeedsBearer(t *testing.T) {
+	payload := base64.RawURLEncoding.EncodeToString([]byte(`{"azp":"fleet-ci"}`))
+	jwt := "e30." + payload + ".sig"
+	for h, want := range map[string]int{"Bearer " + jwt: 1, jwt: 0, "Basic " + jwt: 0} {
+		r := httptest.NewRequest(http.MethodGet, "/health", nil)
+		r.Header.Set("Authorization", h)
+		if got := len(unverifiedAzp(r)); got != want {
+			t.Errorf("%q: %d azp, want %d", h[:6], got, want)
+		}
+	}
+}

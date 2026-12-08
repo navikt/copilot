@@ -274,14 +274,17 @@ func TestGitHubUnknownKidWithoutFreshJWKS(t *testing.T) {
 	if _, err := v.Verify(context.Background(), newKid()); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("unknown kid after a fresh fetch: %v, want 401", err)
 	}
-	if _, err := v.Verify(context.Background(), newKid()); !errors.Is(err, ErrJWKSUnavailable) {
-		t.Errorf("unknown kid in the cooldown: %v, want 503", err)
+	if _, err := v.Verify(context.Background(), newKid()); !errors.Is(err, ErrUnauthorized) {
+		t.Errorf("unknown kid in the cooldown after a good fetch: %v, want 401", err)
 	}
 	j.down.Store(true)
 	now = now.Add(2 * time.Minute)
 	v.now = func() time.Time { return now }
 	if _, err := v.Verify(context.Background(), newKid()); !errors.Is(err, ErrJWKSUnavailable) {
 		t.Errorf("unknown kid after a failed refresh: %v, want 503", err)
+	}
+	if _, err := v.Verify(context.Background(), newKid()); !errors.Is(err, ErrJWKSUnavailable) {
+		t.Errorf("unknown kid in the cooldown after a failed fetch: %v, want 503", err)
 	}
 	if _, err := v.Verify(context.Background(), ghToken(ghClaims(now))); err != nil {
 		t.Errorf("cached key after a failed refresh: %v", err)
@@ -297,8 +300,15 @@ func TestGitHubJWKSRefreshSurvivesCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { _, _ = v.Verify(ctx, ghToken(ghClaims(now))); close(done) }()
+	deadline := time.After(5 * time.Second)
 	for j.fetches.Load() == 0 {
-		time.Sleep(time.Millisecond)
+		select {
+		case <-done:
+			t.Fatal("verify returned before the JWKS fetch started")
+		case <-deadline:
+			t.Fatal("JWKS fetch never started")
+		case <-time.After(time.Millisecond):
+		}
 	}
 	cancel()
 	time.Sleep(20 * time.Millisecond)

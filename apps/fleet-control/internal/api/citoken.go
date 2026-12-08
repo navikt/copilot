@@ -4,9 +4,9 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"strings"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/navikt/copilot/fleet-control/internal/auth"
@@ -128,7 +128,10 @@ func (d *DB) ReserveJTI(ctx context.Context, jti string, until time.Time) (bool,
 func unverifiedAzp(r *http.Request) []string {
 	var azps []string
 	for _, h := range r.Header.Values("Authorization") {
-		tok, _ := strings.CutPrefix(h, "Bearer ")
+		tok, ok := strings.CutPrefix(h, "Bearer ")
+		if !ok {
+			continue
+		}
 		parts := strings.Split(tok, ".")
 		if len(parts) != 3 {
 			continue
