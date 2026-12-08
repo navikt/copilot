@@ -770,6 +770,9 @@ func TestRealPostgresAgentProfileV1(t *testing.T) {
 	if h := decodeProfile(t, e.want(201, "POST", base, person("A111111"), strings.Replace(harness(`{"preset":"standard"}`), `"assistant"`, `"std-harness"`, 1))); h.Spec.Harness != nil {
 		t.Fatalf("preset standard is the default and is not stored: %+v", h.Spec.Harness)
 	}
+	if h := decodeProfile(t, e.want(201, "POST", base, person("A111111"), strings.Replace(harness(`{}`), `"assistant"`, `"empty-harness"`, 1))); h.Spec.Harness != nil {
+		t.Fatalf("{} is the default and is not stored: %+v", h.Spec.Harness)
+	}
 	p := decodeProfile(t, e.want(201, "POST", base, person("A111111"), sandbox(`{"preset":"standard"}`)))
 	if empty := decodeProfile(t, e.want(201, "POST", base, person("A111111"), strings.Replace(sandbox(`{}`), `"assistant"`, `"empty-sandbox"`, 1))); p.Spec.Sandbox != nil || empty.Spec.Sandbox != nil {
 		t.Fatalf("preset standard and {} are the default and are not stored: %+v %+v", p.Spec.Sandbox, empty.Spec.Sandbox)
