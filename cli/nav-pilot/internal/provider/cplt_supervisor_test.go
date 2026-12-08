@@ -296,8 +296,8 @@ func TestCpltSupervisorNewCpltGetsPipe(t *testing.T) {
 	if !strings.HasPrefix(args, "--supervisor-fd=") {
 		t.Fatalf("pipe not passed: %q", args)
 	}
-	if strings.Contains(stderr, "foreldreløse prosesser") {
-		t.Fatalf("unexpected warning: %q", stderr)
+	if stderr != "" {
+		t.Fatalf("unexpected stderr: %q", stderr)
 	}
 }
 
@@ -330,7 +330,7 @@ func TestCpltSupervisorWarnsAndLaunchesWithoutPipe(t *testing.T) {
 
 func TestCpltSupervisorTTYLaunchUnchanged(t *testing.T) {
 	args, stderr := launchSupervised(t, "echo 'cplt 0.0.0'", false)
-	if strings.Contains(args, cpltSupervisorFlag) || strings.Contains(stderr, "foreldreløse prosesser") {
+	if strings.Contains(args, cpltSupervisorFlag) || stderr != "" {
 		t.Fatalf("TTY launch changed: args %q stderr %q", args, stderr)
 	}
 }
@@ -391,8 +391,8 @@ func TestCpltSupervisionRequiresENXIO(t *testing.T) {
 			if (closeSupervision != nil) != tc.wantPipe || strings.Contains(args, cpltSupervisorFlag) != tc.wantPipe {
 				t.Fatalf("want pipe %t, got cleanup=%t and args %q", tc.wantPipe, closeSupervision != nil, args)
 			}
-			if strings.Contains(stderr, "foreldreløse prosesser") {
-				t.Fatalf("unexpected warning: %q", stderr)
+			if stderr != "" {
+				t.Fatalf("unexpected stderr: %q", stderr)
 			}
 		})
 	}
