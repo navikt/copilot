@@ -117,6 +117,8 @@ func TestProfile_Trigger_AutonomousWithoutOperator(t *testing.T) {
 func TestProfile_Trigger_OperatorNotSubmitter(t *testing.T) {
 	e := newApisEnv(t)
 	p := decodeProfile(t, e.want(201, "POST", apBase, person("A111111"), autonomousJSON("a", "")))
+	// Such a row is refused on insert now; the publish trigger is the second line for one that got in before.
+	e.exec(`ALTER TABLE agent_profile_operator_approvals DISABLE TRIGGER agent_profile_operator_approvals_not_submitter`)
 	e.exec(`INSERT INTO agent_profile_operator_approvals (namespace, name, generation, content_hash, approved_by, approved_by_oid)
 		VALUES ('aksel-studio', 'a', 1, '` + p.Status.Pending.ContentHash + `', 'A111111', '` + testOid("A111111") + `')`)
 	_, err := e.db.pool.Exec(context.Background(), `UPDATE agent_profile_resources SET published_generation = 1, pending_generation = NULL WHERE name = 'a'`)

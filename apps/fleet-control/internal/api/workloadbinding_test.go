@@ -241,7 +241,9 @@ func TestWB_Trigger_BlocksOldReplicaPublish(t *testing.T) {
 	if _, err := e.db.pool.Exec(context.Background(), publish); err == nil || !strings.Contains(err.Error(), "needs operator approval") {
 		t.Fatalf("publish without the operator group: %v", err)
 	}
-	// An operator row by the submitter, or for other content, does not count.
+	// An operator row by the submitter, or for other content, does not count. The insert trigger is off
+	// here to test the publish trigger as the second line.
+	e.exec(`ALTER TABLE workload_binding_approvals DISABLE TRIGGER workload_binding_approvals_not_submitter`)
 	for _, ins := range []string{
 		`INSERT INTO workload_binding_approvals (namespace, name, generation, role, content_hash, approved_by, approved_by_oid) VALUES ('aksel-studio', 'b', 1, 'operator', '` + p.ContentHash + `', 'O777777', '` + testOid("A111111") + `')`,
 		`UPDATE workload_binding_approvals SET approved_by = 'A111111', approved_by_oid = '` + testOid("O777777") + `' WHERE role = 'operator'`,

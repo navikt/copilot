@@ -64,7 +64,6 @@ func liveBinding(t *testing.T, db *DB, ns, name, profile, app, clientID string) 
 			VALUES ($1, $2, 1, '` + spec + `'::jsonb, 'v1:b', true, 'A111111', 'User', '` + testOid("A111111") + `')`,
 		`INSERT INTO workload_binding_workloads (namespace, name, generation, cluster, workload_namespace, app, client_id, verified_at)
 			VALUES ($1, $2, 1, 'dev-gcp', $1, '` + app + `', '` + clientID + `', now())`,
-		`INSERT INTO workload_binding_approvals (namespace, name, generation, role, content_hash, approved_by, approved_by_oid) VALUES ($1, $2, 1, 'team', 'v1:b', 'A555555', '` + testOid("A555555") + `')`,
 		`INSERT INTO workload_binding_approvals (namespace, name, generation, role, content_hash, approved_by, approved_by_oid) VALUES ($1, $2, 1, 'operator', 'v1:b', 'O777777', '` + testOid("O777777") + `')`,
 		`UPDATE workload_binding_resources SET published_generation = 1 WHERE namespace = $1 AND name = $2`,
 		`UPDATE workload_binding_workloads SET live = true WHERE namespace = $1 AND name = $2`,
