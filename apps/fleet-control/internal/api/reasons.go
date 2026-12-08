@@ -9,6 +9,7 @@ const (
 	ReasonIdentityLookupFailed      = "IdentityLookupFailed"
 	ReasonAlreadyGranted            = "AlreadyGranted"
 	ReasonAlreadyKilling            = "AlreadyKilling"
+	ReasonAppApprovalNotRequired    = "AppApprovalNotRequired"
 	ReasonApproverNoOid             = "ApproverNoOid"
 	ReasonBadRequest                = "BadRequest"
 	ReasonClientIDInUse             = "ClientIDInUse"

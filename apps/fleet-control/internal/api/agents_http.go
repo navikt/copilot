@@ -264,6 +264,41 @@ func (s *server) revokeProfile(w http.ResponseWriter, r *http.Request, c caller,
 	return writeProfileFor(r.Context(), w, db, c, ns, name)
 }
 
+// appApprovalRoutes mounts the operator group's approval of a new app (#3674).
+func (s *server) appApprovalRoutes(g gate) {
+	const base = apisPrefix + "/namespaces/{namespace}/agentprofiles/{name}/appapproval"
+	g.handle("GET "+base, s.operatorKind("agentprofiles", getProfileForApp))
+	g.handle("POST "+base, s.operatorKind("agentprofiles", appApproveProfile))
+}
+
+// getProfileForApp shows the operator group the whole profile it approves as
+// a new app (#3674); it is in no team, so writeProfileFor would cut it down.
+func getProfileForApp(w http.ResponseWriter, r *http.Request, _ caller, db *DB) error {
+	obj, err := db.profileObject(r.Context(), r.PathValue("namespace"), r.PathValue("name"))
+	if err != nil {
+		return err
+	}
+	writeObject(w, http.StatusOK, obj)
+	return nil
+}
+
+// appApproveProfile is the operator group's approval of a new app's first
+// profile (#3674), with generation and the whole generation's contentHash.
+func appApproveProfile(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
+	ns, name := r.PathValue("namespace"), r.PathValue("name")
+	var body struct {
+		Generation  int    `json:"generation"`
+		ContentHash string `json:"contentHash"`
+	}
+	if err := decodeBody(w, r, &body); err != nil {
+		return err
+	}
+	if err := db.appApproveProfile(r.Context(), c, ns, name, body.Generation, body.ContentHash); err != nil {
+		return err
+	}
+	return getProfileForApp(w, r, c, db)
+}
+
 func writeProfileFor(ctx context.Context, w http.ResponseWriter, db *DB, c caller, ns, name string) error {
 	obj, err := db.profileObject(ctx, ns, name)
 	if err != nil {

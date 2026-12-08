@@ -468,7 +468,7 @@ type AuditEvent struct {
 	Detail     json.RawMessage `json:"detail,omitempty"`
 }
 
-var agentActionsV1 = []string{"agent_profile_submitted", "agent_profile_access_granted", "agent_profile_team_approved", "agent_profile_published", "agent_profile_revoked", "agent_profile_access_revoked", "metadata_updated", "approval_expired"}
+var agentActionsV1 = []string{"agent_profile_submitted", "agent_profile_access_granted", "agent_profile_team_approved", "agent_profile_app_approved", "agent_profile_published", "agent_profile_revoked", "agent_profile_access_revoked", "metadata_updated", "approval_expired"}
 
 // historyOf serves the audit trail to whoever may read the resource: for an
 // MCPServer also the platform team, which approves it.

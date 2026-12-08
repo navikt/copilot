@@ -54,6 +54,9 @@ type profileGen struct {
 	GrantHashes           map[string]string
 	grants                map[string]grantRow
 	team                  *grantRow
+	// appNew: no other generation for (namespace, cluster, app) was ever published (#3674).
+	appNew bool
+	app    *grantRow
 }
 
 type grantRow struct {
@@ -110,6 +113,20 @@ func loadProfileGen(ctx context.Context, q store.Querier, ns, name string, gen i
 	})
 	if err != nil {
 		return g, err
+	}
+	if err = q.QueryRow(ctx, `SELECT NOT agent_profile_app_known($1, $2, $3, $4, $5)`, ns, g.Spec.Identity.Cluster, g.Spec.Identity.App, name, gen).Scan(&g.appNew); err != nil {
+		return g, err
+	}
+	var app grantRow
+	err = q.QueryRow(ctx, `SELECT approved_by, (SELECT n.name FROM person_names n WHERE n.ident = approved_by), approved_at FROM agent_profile_app_approvals
+		WHERE namespace = $1 AND name = $2 AND generation = $3`, ns, name, gen).Scan(&app.By, &app.Display, &app.At)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+	case err != nil:
+		return g, err
+	default:
+		app.Kind = "User"
+		g.app = &app
 	}
 	var team grantRow
 	err = q.QueryRow(ctx, `SELECT approved_by, (SELECT n.name FROM person_names n WHERE n.ident = approved_by), approved_at FROM agent_profile_team_approvals
@@ -284,8 +301,13 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 	pendReason := "NothingPending"
 	if pend != nil {
 		pendReason = "AwaitingGrant"
-		if pend.team == nil && !slices.ContainsFunc(st.Grants, func(g GrantStatus) bool { return !g.Granted }) {
-			pendReason = "AwaitingTeamApproval"
+		if !slices.ContainsFunc(st.Grants, func(g GrantStatus) bool { return !g.Granted }) {
+			switch {
+			case pend.team == nil:
+				pendReason = "AwaitingTeamApproval"
+			case pend.appNew && pend.app == nil:
+				pendReason = "AwaitingAppApproval"
+			}
 		}
 	}
 	revReason := "NotRevoked"

@@ -54,6 +54,7 @@ func newApisEnv(t *testing.T) *apisEnv {
 	s := newServer()
 	s.cluster = "dev-gcp"
 	s.operatorTeam = "platform"
+	s.operatorGroup = operatorGroupID
 	apps := newPreAuthApps()
 	s.resolveClientID = apps.resolve
 	s.store.Store(&storeBox{db})
@@ -734,6 +735,19 @@ func teamBody(gen int, hash string) string {
 func (e *apisEnv) teamApprove(profile string, gen int, hash string) {
 	e.t.Helper()
 	e.want(200, "POST", profile+"/approval", person("A555555"), teamBody(gen, hash))
+	e.appApprove(profile, gen, hash)
+}
+
+// appOpTok is a person in the operator group, in no team.
+var appOpTok = groupTok(adminID, "O777777", operatorGroupID)
+
+// appApprove gives the operator group's approval when the profile's app is new (#3674).
+func (e *apisEnv) appApprove(profile string, gen int, hash string) {
+	e.t.Helper()
+	code, out := e.do("POST", profile+"/appapproval", appOpTok, teamBody(gen, hash))
+	if code != 200 && !strings.Contains(out, ReasonAppApprovalNotRequired) {
+		e.t.Fatalf("app approval: %d %s", code, out)
+	}
 }
 
 func TestRealPostgresAgentProfileV1(t *testing.T) {

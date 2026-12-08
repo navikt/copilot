@@ -325,6 +325,74 @@ func (d *DB) teamApproveProfile(ctx context.Context, c caller, ns, name string, 
 	return err
 }
 
+// appApproveProfile is the operator group's approval of the first profile
+// for an app (#3674, design part 9 B3). The route admits only the operator
+// group; the approver is never the submitter.
+func (d *DB) appApproveProfile(ctx context.Context, c caller, ns, name string, gen int, hash string) error {
+	if c.Oid == "" {
+		return stErr(http.StatusForbidden, ReasonApproverNoOid, "your token has no oid; the four-eyes check needs one")
+	}
+	expired := false
+	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
+		row, err := scanProfileRow(tx.QueryRow(ctx, `SELECT `+profileRowCols+` FROM agent_profile_resources r WHERE r.namespace = $1 AND r.name = $2 FOR UPDATE`, ns, name))
+		if err != nil {
+			return err
+		}
+		if row.Pending == nil || *row.Pending != gen {
+			return conflict("generation", ReasonGenerationNotPending, "generation %d is not the one awaiting approval", gen)
+		}
+		g, err := loadProfileGen(ctx, tx, ns, name, gen)
+		if err != nil {
+			return err
+		}
+		if g.SubKind != "User" || g.SubOid == nil {
+			return stErr(http.StatusForbidden, ReasonSubmitterNotPerson, "the pending generation has no person as submitter; a person must submit it again")
+		}
+		if err = approvableProfileAfterRevoke(ctx, tx, row, g.CreatedAt); err != nil {
+			return err
+		}
+		now, err := txNow(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if !now.Before(g.pendingExpiresAt()) {
+			expired = true
+			if auditErr := auditLapsedGrants(ctx, tx, c, ns, name, gen); auditErr != nil {
+				return auditErr
+			}
+			return auditV1(ctx, tx, c, "approval_expired", "AgentProfile", ns, name, &gen, map[string]any{"outcome": "expired", "app": true, "contentHash": g.Hash, "expiresAt": g.pendingExpiresAt()})
+		}
+		switch {
+		case hash != g.Hash || !strings.HasPrefix(hash, canon.Prefix):
+			return conflict("contentHash", ReasonContentHashMismatch, "contentHash does not match the pending generation")
+		case *g.SubOid == c.Oid || g.SubName == c.Ident:
+			return stErr(http.StatusForbidden, ReasonSelfApproval, "the submitter cannot approve their own profile")
+		case !g.appNew:
+			return conflict("spec.identity.app", ReasonAppApprovalNotRequired, "app %s already has a published profile; the team's approval is enough", g.Spec.Identity.App)
+		}
+		if err = profileGenNotBlocked(ctx, tx, ns, name, g); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `INSERT INTO agent_profile_app_approvals (namespace, name, generation, content_hash, approved_by, approved_by_oid)
+			VALUES ($1, $2, $3, $4, $5, $6::uuid) ON CONFLICT DO NOTHING`, ns, name, gen, hash, c.Ident, c.Oid)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return conflict("generation", ReasonAlreadyGranted, "the operator group has already approved generation %d", gen)
+		}
+		if err := auditV1(ctx, tx, c, "agent_profile_app_approved", "AgentProfile", ns, name, &gen, map[string]any{"contentHash": hash,
+			"cluster": g.Spec.Identity.Cluster, "app": g.Spec.Identity.App}); err != nil {
+			return err
+		}
+		return publishIfComplete(ctx, tx, c, ns, name, gen, g)
+	})
+	if err == nil && expired {
+		return errPendingExpired(gen)
+	}
+	return err
+}
+
 // publishIfComplete publishes generation gen once every grant in it is given
 // and another member of the profile's team has approved it (#3583).
 func publishIfComplete(ctx context.Context, tx pgx.Tx, c caller, ns, name string, gen int, g profileGen) error {
@@ -336,8 +404,14 @@ func publishIfComplete(ctx context.Context, tx pgx.Tx, c caller, ns, name string
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agent_profile_team_approvals WHERE namespace = $1 AND name = $2 AND generation = $3 AND content_hash = $4)`, ns, name, gen, g.Hash).Scan(&teamApproved); err != nil {
 		return err
 	}
+	// #3674: a new app also needs the operator group; agent_profile_app_known takes the app's lock.
+	var appOK bool
+	if err := tx.QueryRow(ctx, `SELECT agent_profile_app_known($1, $2, $3, $4, $5) OR EXISTS (SELECT 1 FROM agent_profile_app_approvals
+		WHERE namespace = $1 AND name = $4 AND generation = $5 AND content_hash = $6)`, ns, g.Spec.Identity.Cluster, g.Spec.Identity.App, name, gen, g.Hash).Scan(&appOK); err != nil {
+		return err
+	}
 	// #3583: every grant and another member of the profile's team, in either order.
-	if granted < len(g.Spec.Grants) || !teamApproved {
+	if granted < len(g.Spec.Grants) || !teamApproved || !appOK {
 		// Touch the resource so resourceVersion and the ETag move.
 		_, err := tx.Exec(ctx, `UPDATE agent_profile_resources SET revoked = revoked WHERE namespace = $1 AND name = $2`, ns, name)
 		return err

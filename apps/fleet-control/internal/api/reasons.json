@@ -2,6 +2,7 @@
   "AlreadyExists",
   "AlreadyGranted",
   "AlreadyKilling",
+  "AppApprovalNotRequired",
   "AppNotPreAuthorized",
   "ApproverNoOid",
   "BadRequest",
