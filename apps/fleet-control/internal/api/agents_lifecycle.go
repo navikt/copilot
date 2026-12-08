@@ -509,9 +509,9 @@ func (d *DB) seedProfileV1(ctx context.Context, p AgentProfile) error {
 // keep their live rows but stop serving: each recorded the old principal, so
 // the team submits it again (PendingApproval, ProfilePrincipalChanged).
 func cancelProfileJobs(ctx context.Context, tx pgx.Tx, c caller, ns, name, reason string) error {
-	rows, err := tx.Query(ctx, `UPDATE runtime_jobs j SET command = 'cancel', state = CASE WHEN j.state = 'queued' THEN 'cancelled' ELSE j.state END, updated_at = now()
+	rows, err := tx.Query(ctx, `UPDATE runtime_jobs j SET command = 'cancel', state = CASE WHEN j.state = 'queued' THEN 'cancelled' ELSE j.state END, updated_at = now(), `+stopSet("j", keepAny, "$3", "'System'", "'fleet-control'", "''", "''", false)+`
 		WHERE j.team = $1 AND j.submitted_spec->'agentProfile'->>'namespace' = $1 AND j.submitted_spec->'agentProfile'->>'name' = $2
-		  AND j.state IN ('queued', 'leased') AND j.command <> 'kill' RETURNING j.id`, ns, name)
+		  AND j.state IN ('queued', 'leased') AND j.command <> 'kill' RETURNING j.id`, ns, name, reason)
 	if err != nil {
 		return err
 	}

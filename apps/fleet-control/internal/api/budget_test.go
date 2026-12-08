@@ -76,6 +76,8 @@ func TestRealPostgresBudgetCapKillsJob(t *testing.T) {
 	if e.jobCommand(job) != cmdKill || !slices.Contains(e.audit(job), "job_kill") {
 		t.Errorf("job not killed over the cap: %q %v", e.jobCommand(job), e.audit(job))
 	}
+	e.heartbeat(lease)
+	wantStopped(t, e.db, job, "Killed", stopBudgetExceeded, "System", "")
 }
 
 // Two reserves at once that each fit alone but not together: the job row lock lets exactly one through,

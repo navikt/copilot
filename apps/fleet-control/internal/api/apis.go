@@ -45,6 +45,9 @@ type Actor struct {
 	ClientID string `json:"clientID,omitempty"`
 	// DisplayName is the person's name from person_names, empty when unknown.
 	DisplayName string `json:"displayName,omitempty"`
+	// Team is the team the actor acted in, so a person without a known name
+	// still has something to show (#3717).
+	Team string `json:"team,omitempty"`
 }
 
 // ObjectMeta is the metadata every resource carries. On POST and PUT the

@@ -557,6 +557,9 @@ func TestLease_NarrowedThenAddedBack_Cancelled(t *testing.T) {
 	if command != "cancel" {
 		t.Fatalf("narrowed binding left the job running: state %s command %s", state, command)
 	}
+	e.exec(`UPDATE runtime_jobs SET state = 'cancelled' WHERE id = $1`, l.JobID)
+	wantStopped(t, e.db, l.JobID, "Failed", ReasonBindingNarrowed, "System", "")
+	e.exec(`UPDATE runtime_jobs SET state = $2 WHERE id = $1`, l.JobID, state)
 	// Add it back, and undo the cancellation, so only the liveness check stands between.
 	e.exec(narrowedGen(false) + `UPDATE runtime_jobs SET command = 'continue'`)
 	e.exec(`INSERT INTO workload_binding_workloads (namespace, name, generation, cluster, workload_namespace, app, client_id, verified_at)
