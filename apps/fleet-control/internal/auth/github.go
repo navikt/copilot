@@ -14,8 +14,8 @@ import (
 	"math/big"
 	"net/http"
 	"regexp"
-	"strconv"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -70,9 +70,9 @@ type GitHubVerifier struct {
 	workflowRef string
 	// workflowSHAs are every commit the release tag has pointed to (FLEET_CI_WORKFLOW_SHAS).
 	workflowSHAs []string
-	orgID       int64
-	client      *http.Client
-	now         func() time.Time
+	orgID        int64
+	client       *http.Client
+	now          func() time.Time
 
 	mu      sync.Mutex
 	keys    map[string]*rsa.PublicKey
