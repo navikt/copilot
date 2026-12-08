@@ -21,7 +21,7 @@ async function toStep3() {
   next();
   fireEvent.change(screen.getByLabelText("Nais-appen som kjører MCP-serveren"), { target: { value: "kodeverk-mcp" } });
   next();
-  heading("MCP-endpointet");
+  heading("Intern URL");
 }
 
 describe("RegisterWizard", () => {
@@ -52,7 +52,7 @@ describe("RegisterWizard", () => {
       target: { value: "kodeverk-mcp" },
     });
     next();
-    expect(screen.getByLabelText("Intern adresse")).toHaveValue("http://kodeverk-mcp.team-a/mcp");
+    expect(screen.getByLabelText("Intern URL")).toHaveValue("http://kodeverk-mcp.team-a/mcp");
   });
 
   it("step 2 asks for the app name when Nais is unavailable", () => {
@@ -66,7 +66,7 @@ describe("RegisterWizard", () => {
   it("step 3 refuses an address with a query", async () => {
     render(<RegisterWizard {...props} />);
     await toStep3();
-    fireEvent.change(screen.getByLabelText("Intern adresse"), { target: { value: "http://x.team-a/mcp?a=1" } });
+    fireEvent.change(screen.getByLabelText("Intern URL"), { target: { value: "http://x.team-a/mcp?a=1" } });
     next();
     expect(screen.getByText(/uten \? eller #/)).toBeInTheDocument();
   });
@@ -193,7 +193,7 @@ describe("RegisterWizard", () => {
 
     fetch.mockResolvedValueOnce(reply(422, { error: "Rett feltene.", fields: { url: "Feil adresse." } }));
     fireEvent.click(screen.getByRole("button", { name: "Send til godkjenning" }));
-    await waitFor(() => heading("MCP-endpointet"));
+    await waitFor(() => heading("Intern URL"));
     expect(screen.getByText("Feil adresse.")).toBeInTheDocument();
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
       action: "register",

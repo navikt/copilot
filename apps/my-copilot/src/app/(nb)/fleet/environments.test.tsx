@@ -114,7 +114,7 @@ describe("the stacked server page", () => {
     expect(screen.queryAllByRole("button", { name: /^Endre svc i / })).toHaveLength(0);
     expect(screen.getByText("Dev er ikke i Copilot-registeret.")).toBeInTheDocument();
     expect(screen.getAllByText("Ingen utkast")).toHaveLength(2);
-    expect(screen.getAllByText("Ingen rute")).toHaveLength(2);
+    expect(screen.getAllByText("Ingen URL")).toHaveLength(2);
     expect(screen.getByRole("region", { name: "Dev" })).toBeInTheDocument();
   });
 

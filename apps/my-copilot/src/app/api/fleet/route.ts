@@ -85,7 +85,7 @@ function parseRegistryOnlySpec(v: unknown, ns: string, name: string, held: MCPSe
   if (!jsonObject(v)) return BAD_FORM;
   const s = v;
   if (["upstream", "allowedTools", "tools", "toolRisk", "defaultRisk"].some((key) => key in s))
-    return "En MCP-server uten rute kan ikke ha en app, intern adresse eller verktøy i Fleet.";
+    return "En MCP-server uten URL i fleet-gateway kan ikke ha en app, intern URL eller verktøy i Fleet.";
   const registry = parseRegistry(s.registry, ns, name, false, !!held.registry?.remotes?.length);
   if (typeof registry === "string") return registry;
   if (!registry) return REGISTRY_REQUIRED;
@@ -100,7 +100,7 @@ function parseRegistryOnlySpec(v: unknown, ns: string, name: string, held: MCPSe
 }
 
 /** mcp-registry rejects a snapshot with a loopback (http) remote that has no tools, and the form cannot set tools. */
-const LOOPBACK_NEW = "Adresser med http://localhost kan ikke legges til her. Bruk en https-adresse.";
+const LOOPBACK_NEW = "URL-er med http://localhost kan ikke legges til her. Bruk en https-URL.";
 
 const strOf = (v: unknown) => (typeof v === "string" ? v : "");
 
@@ -183,8 +183,7 @@ async function killSwitch(b: Body, verb: "engage" | "release") {
   try {
     await fleetApi.setKillSwitch(team || null, verb, reason);
   } catch (err) {
-    if (err instanceof FleetControlError && err.status === 403)
-      return fail("Bare operatørgruppen kan bruke pausen.", 403);
+    if (err instanceof FleetControlError && err.status === 403) return fail("Bare team copilot kan bruke pausen.", 403);
     return failure(err, team, "", NaN, "pausen");
   }
   return NextResponse.json({ href: "/fleet/pause" });

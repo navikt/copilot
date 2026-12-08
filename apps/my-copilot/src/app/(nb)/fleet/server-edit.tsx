@@ -113,12 +113,12 @@ export function EditServer({
       <Section title="Team og navn">
         {registryOnly ? (
           <BodyShort>
-            Denne MCP-serveren har ingen rute i fleet-gateway. Her kan du endre datakategori, beskrivelse og oppføringen
+            Denne MCP-serveren har ingen URL i fleet-gateway. Her kan du endre datakategori, beskrivelse og oppføringen
             i MCP-registeret.
           </BodyShort>
         ) : (
           <BodyShort>
-            Team og navn kan ikke endres, fordi de er en del av adressen{" "}
+            Team og navn kan ikke endres, fordi de er en del av URL-en{" "}
             <code>
               /mcp/{namespace}/{name}
             </code>
@@ -132,7 +132,7 @@ export function EditServer({
       </Section>
       {!registryOnly && (
         <>
-          <Section title="App og adresse">
+          <Section title="App og URL">
             <AppField {...fields} apps={apps} />
             <AddressField
               {...fields}

@@ -4,7 +4,20 @@ import { useEffect, useRef, type ReactNode } from "react";
 import NextLink from "next/link";
 import { usePathname } from "next/navigation";
 import { TEAM_COOKIE } from "@/lib/fleet-names";
-import { BodyShort, Box, Button, Detail, Hide, HStack, Link, Select, Show, Tag, VStack } from "@navikt/ds-react";
+import {
+  BodyShort,
+  Box,
+  Button,
+  Detail,
+  Hide,
+  HStack,
+  Link,
+  ReadMore,
+  Select,
+  Show,
+  Tag,
+  VStack,
+} from "@navikt/ds-react";
 
 /** A Button that is a link, for server components (they cannot pass NextLink themselves). */
 export const LinkButton = ({
@@ -131,6 +144,7 @@ export function FleetNav({ team, teams = [], pending = 0, inCatalog = false, app
       href: "/fleet/admin",
       current: path === "/fleet/admin",
     });
+  const current = links.find((l) => l.current);
   return (
     <nav aria-label="Fleet">
       <VStack gap="space-16">
@@ -155,23 +169,27 @@ export function FleetNav({ team, teams = [], pending = 0, inCatalog = false, app
                   Bytt
                 </Button>
               </noscript>
-              <Detail>Sist brukte team huskes</Detail>
+              <Hide below="lg">
+                <Detail>Sist brukte team huskes</Detail>
+              </Hide>
             </VStack>
           </form>
         )}
         {team && teams.length === 1 && <BodyShort weight="semibold">{team}</BodyShort>}
-        {/* Below lg (phone, tablet): a short link list under the team picker instead of the side menu. */}
+        {/* Below lg (phone, tablet): a folded link list under the team picker, so the content starts near the top. */}
         <Show below="lg">
-          <HStack as="ul" role="list" gap="space-8 space-16" wrap aria-label="Fleet-sider">
-            {links.map((l) => (
-              <li key={l.label}>
-                <Link as={NextLink} href={l.href} aria-current={l.current ? "page" : undefined}>
-                  {l.current ? <strong>{l.label}</strong> : l.label}
-                  {l.count ? ` (${l.count})` : ""}
-                </Link>
-              </li>
-            ))}
-          </HStack>
+          <ReadMore header={`Fleet-meny${current ? `: ${current.label}` : ""}`} size="small">
+            <HStack as="ul" role="list" gap="space-8 space-16" wrap aria-label="Fleet-sider">
+              {links.map((l) => (
+                <li key={l.label}>
+                  <Link as={NextLink} href={l.href} aria-current={l.current ? "page" : undefined}>
+                    {l.current ? <strong>{l.label}</strong> : l.label}
+                    {l.count ? ` (${l.count})` : ""}
+                  </Link>
+                </li>
+              ))}
+            </HStack>
+          </ReadMore>
         </Show>
         <Hide below="lg">
           <VStack gap="space-16">

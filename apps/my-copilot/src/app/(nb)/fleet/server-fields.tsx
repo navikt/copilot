@@ -111,8 +111,8 @@ export function AddressField({
   return (
     <VStack gap="space-16">
       <TextField
-        label="Intern adresse"
-        description="Adressen i clusteret der MCP-serveren svarer, for eksempel http://min-app.mitt-team/mcp."
+        label="Intern URL"
+        description="URL-en i clusteret der MCP-serveren svarer, for eksempel http://min-app.mitt-team/mcp."
         value={s.url}
         error={errors.url}
         onChange={(e) => set({ url: e.target.value })}
@@ -385,7 +385,7 @@ export function RegistryFields({
       />
       <TextField
         label="Nettside (valgfritt)"
-        description="Adressen må begynne med https://."
+        description="URL-en må begynne med https://."
         value={s.websiteUrl}
         error={errors.websiteUrl}
         onChange={(e) => set({ websiteUrl: e.target.value })}
@@ -393,7 +393,7 @@ export function RegistryFields({
       />
       <TextField
         label="Repo (valgfritt)"
-        description="Adressen må begynne med https://."
+        description="URL-en må begynne med https://."
         value={s.repoUrl}
         error={errors.repoUrl}
         onChange={(e) => set({ repoUrl: e.target.value })}
@@ -408,11 +408,11 @@ export function RegistryFields({
         autoComplete="off"
       />
       <Textarea
-        label={registryOnly ? "Adresser" : "Flere adresser (valgfritt)"}
+        label={registryOnly ? "URL-er" : "Flere URL-er (valgfritt)"}
         description={
           registryOnly
-            ? "Én https-adresse per linje."
-            : `Én https-adresse per linje. Adressen via fleet-gateway, ${gatewayRemote(s.team, s.name || "navn")}, legges til for deg.`
+            ? "Én https-URL per linje."
+            : `Én https-URL per linje. URL-en via fleet-gateway, ${gatewayRemote(s.team, s.name || "navn")}, legges til for deg.`
         }
         required={requireRemotes}
         value={s.extraRemotes}

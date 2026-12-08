@@ -5,7 +5,7 @@ import { fleetApi, fleetLoad, requireFleet } from "@/lib/fleet-control";
 import { TEAM_COOKIE, isName } from "@/lib/fleet-names";
 import { FleetFrame, fleetRobots, teamNavLoader } from "../frame";
 import { AgentTable } from "../agent";
-import { FleetProblemAlert } from "../fleet-ui";
+import { FleetProblemAlert, KortFortalt } from "../fleet-ui";
 import { PendingInbox } from "../inbox";
 
 export const metadata: Metadata = { title: "Agentprofiler – Fleet", robots: fleetRobots };
@@ -42,6 +42,14 @@ export default async function AgentsPage({ searchParams }: Props) {
     >
       {team ? (
         <>
+          {agents.length > 0 && (
+            <KortFortalt>
+              <BodyLong>
+                En agentprofil sier hvilken app som får bruke hvilke verktøy på hvilke MCP-servere. Teamet bak hver
+                MCP-server godkjenner tilgangen.
+              </BodyLong>
+            </KortFortalt>
+          )}
           {pending.length > 0 && <PendingInbox agents={pending} />}
           <AgentTable t={{ team, servers: [], agents }} />
         </>

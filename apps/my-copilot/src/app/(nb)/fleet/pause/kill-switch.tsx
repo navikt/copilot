@@ -80,7 +80,7 @@ function Engage({ team }: { team: boolean }) {
       <ConfirmForm
         onSubmit={engage.onSubmit}
         heading={team ? "Pause for jobbene til teamet?" : "Pause alle jobber?"}
-        question="Nye jobber får nei, køen tømmes, og jobber som kjører, stoppes innen ett minutt. Bare operatørgruppen kan fortsette jobbene etter en pause."
+        question="Nye jobber får nei, og køen tømmes. Jobber som kjører, stoppes og startes ikke på nytt. Bare team copilot kan fortsette jobbene etter en pause."
         confirm={team ? "Pause teamet…" : "Pause alle jobber…"}
         confirmModal="Pause"
         busy={engage.busy}
