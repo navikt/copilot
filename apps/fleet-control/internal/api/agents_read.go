@@ -338,13 +338,20 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 
 // operatorQueue returns up to limit profiles after the cursor whose newest generation waits for
 // team copilot, and whether more follow. buildProfile decides, so the queue and
-// the operatorapproval routes agree; the SQL only narrows the scan.
+// the operatorapproval routes agree; the SQL only narrows the scan to first
+// Autonomous generations the team approved and team copilot has not.
 func (d *DB) operatorQueue(ctx context.Context, after serverCursor, limit int) ([]AgentProfileV1, bool, error) {
 	const batch = 100
 	var out []AgentProfileV1
 	for {
 		rows, err := d.pool.Query(ctx, `SELECT `+profileRowCols+` FROM agent_profile_resources r
 			WHERE r.pending_generation IS NOT NULL AND (r.namespace, r.name) > ($1, $2)
+			  AND agent_profile_needs_operator(r.namespace, r.name, r.pending_generation)
+			  AND EXISTS (SELECT 1 FROM agent_profile_team_approvals t
+			      WHERE t.namespace = r.namespace AND t.name = r.name AND t.generation = r.pending_generation)
+			  AND NOT EXISTS (SELECT 1 FROM agent_profile_operator_approvals o JOIN agent_profile_generations g
+			      ON g.namespace = o.namespace AND g.name = o.name AND g.generation = o.generation AND g.spec_hash = o.content_hash
+			      WHERE o.namespace = r.namespace AND o.name = r.name AND o.generation = r.pending_generation)
 			ORDER BY r.namespace, r.name LIMIT $3`, after.Namespace, after.Name, batch)
 		if err != nil {
 			return nil, false, err

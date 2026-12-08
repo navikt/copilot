@@ -127,3 +127,11 @@ func TestProfileQueue_ParameterMustBeTrue(t *testing.T) {
 	e.want(400, "GET", apisPrefix+"/agentprofiles?awaitingOperatorApproval=false", appOpTok, "")
 	e.want(400, "GET", apQueue+"&awaitingApprovalBy=me", appOpTok, "")
 }
+
+// Repeated or conflicting selectors are refused on both sides of the shared route.
+func TestProfileQueue_ConflictingSelectors(t *testing.T) {
+	e := newApisEnv(t)
+	e.want(400, "GET", apQueue+"&awaitingOperatorApproval=false", appOpTok, "")
+	e.srv.profileQueue = nil // as without the operator group
+	e.want(400, "GET", apQueue+"&awaitingApprovalBy=me", person("A555555"), "")
+}

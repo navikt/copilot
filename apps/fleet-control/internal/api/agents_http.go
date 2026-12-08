@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 )
 
 // --- handlers ---
@@ -26,7 +27,7 @@ func (s *server) listProfilesNS(w http.ResponseWriter, r *http.Request, c caller
 // listAwaitingProfiles answers ?awaitingApprovalBy=me with excerpts of the
 // profiles whose pending generation waits for a grant from the caller's teams.
 func listAwaitingProfiles(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
-	if r.URL.Query().Get("awaitingApprovalBy") != "me" {
+	if q := r.URL.Query(); q.Get("awaitingApprovalBy") != "me" || q.Has("awaitingOperatorApproval") {
 		return stErr(http.StatusBadRequest, ReasonBadRequest, "only ?awaitingApprovalBy=me is supported")
 	}
 	items, err := db.awaitingProfiles(r.Context(), c)
@@ -40,8 +41,8 @@ func listAwaitingProfiles(w http.ResponseWriter, r *http.Request, c caller, db *
 // listOperatorQueue lists, for the operator group, the profiles whose newest generation waits for
 // team copilot (F154): the queue behind operatorapproval, paged with limit and continue.
 func listOperatorQueue(w http.ResponseWriter, r *http.Request, _ caller, db *DB) error {
-	q := r.URL.Query()
-	if q.Get("awaitingOperatorApproval") != "true" || q.Has("awaitingApprovalBy") {
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil || len(q["awaitingOperatorApproval"]) != 1 || q.Get("awaitingOperatorApproval") != "true" || q.Has("awaitingApprovalBy") {
 		return stErr(http.StatusBadRequest, ReasonBadRequest, "only ?awaitingOperatorApproval=true is supported")
 	}
 	limit, after, err := parsePage(r, "continue")
