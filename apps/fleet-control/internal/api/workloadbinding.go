@@ -592,9 +592,10 @@ func (d *DB) buildBinding(ctx context.Context, row bindingRow) (WorkloadBindingV
 			obj.Spec = g.Spec
 		}
 		// Read-only use of the advisory locks: a plain read transaction, released at once.
-		if err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
-			needsOp, err = needsOperator(ctx, tx, row.NS, row.Name, g.Gen)
-			return err
+		if err = pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
+			var opErr error
+			needsOp, opErr = needsOperator(ctx, tx, row.NS, row.Name, g.Gen)
+			return opErr
 		}); err != nil {
 			return obj, err
 		}
@@ -766,7 +767,7 @@ func (s *server) revokeBindingHTTP(w http.ResponseWriter, r *http.Request, c cal
 	var body struct {
 		Reason string `json:"reason"`
 	}
-	if err := decodeBody(w, r, &body); err != nil {
+	if err = decodeBody(w, r, &body); err != nil {
 		return err
 	}
 	reason, err := reasonText(body.Reason)

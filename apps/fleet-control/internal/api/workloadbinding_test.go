@@ -212,9 +212,9 @@ func TestWB_NewClientIDKnownKey_NeedsOperator(t *testing.T) {
 		t.Fatalf("a new client id published without the operator group: %+v", b.Status)
 	}
 	// Revoke and recreate: the operator group again, even for the same client id.
-	c := e.publishBinding("c", "dev-gcp:aksel-studio:twin-api")
+	e.publishBinding("c", "dev-gcp:aksel-studio:twin-api")
 	e.want(200, "POST", wbBase+"/c/revocation", person("A555555"), `{"reason":"test"}`)
-	c = decodeBinding(t, e.want(200, "GET", wbBase+"/c", person("A555555"), ""))
+	c := decodeBinding(t, e.want(200, "GET", wbBase+"/c", person("A555555"), ""))
 	c = e.submitBinding(200, "c", c.Metadata.ResourceVersion, false, "dev-gcp:aksel-studio:twin-api")
 	e.want(200, "POST", wbBase+"/c/approval", person("A555555"), teamBody(c.Status.Pending.Generation, c.Status.Pending.ContentHash))
 	if c = decodeBinding(t, e.want(200, "GET", wbBase+"/c", person("A555555"), "")); condOf(c.Status.Conditions, "PendingApproval").Reason != "AwaitingOperatorApproval" {

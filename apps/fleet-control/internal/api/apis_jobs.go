@@ -434,9 +434,9 @@ func (s *server) createJobV1(w http.ResponseWriter, r *http.Request, c caller, d
 	// Looked up on every order: an app taken out of accessPolicy.inbound, or
 	// recreated with another client id, stops getting jobs (00 del 9 S6).
 	if b != nil {
-		id, err := s.appClientID(b.Cluster, b.NS, b.App)
-		if err != nil {
-			return err
+		id, lookupErr := s.appClientID(b.Cluster, b.NS, b.App)
+		if lookupErr != nil {
+			return lookupErr
 		}
 		if id != b.ClientID {
 			return stErr(http.StatusForbidden, ReasonUnknownClient, "the client id of %s:%s:%s has changed since the workload binding was approved; team %s submits it again", b.Cluster, b.NS, b.App, b.NS)
