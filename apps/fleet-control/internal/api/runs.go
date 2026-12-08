@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
@@ -129,7 +130,7 @@ const runProfileLive = `EXISTS (` + orderableProfileSQL + `r.namespace = s.profi
 // runStore is implemented by *DB.
 type runStore interface {
 	Claim(ctx context.Context, runtime, token string, ttl time.Duration) (*Lease, error)
-	ActiveLease(ctx context.Context, team string, jobID int64, attempt int) (*ActiveLease, error)
+	ActiveLease(ctx context.Context, runUID, leaseID string) (*ActiveLease, error)
 	Heartbeat(ctx context.Context, runtime, runUID, leaseID string, ttl time.Duration) (HeartbeatResponse, error)
 	Finish(ctx context.Context, runtime, runUID, leaseID string, ok bool, reason, message string) error
 }
@@ -470,8 +471,32 @@ func (d *DB) SweepLeases(ctx context.Context) (int, error) {
 	return n, err
 }
 
-// ActiveLease is the gateway's lease lookup.
-// shortcut: refuses every lookup until lane (b) rekeys it on (runUID, leaseID); fails closed (404) meanwhile.
-func (d *DB) ActiveLease(context.Context, string, int64, int) (*ActiveLease, error) {
-	return nil, errV1NotFound
+// ActiveLease is the gateway's lease lookup for the pair (runUID, leaseID): 404 for any pair that is
+// not live (unknown, stale after 410, under a kill switch, profile or binding gone), one answer for all.
+func (d *DB) ActiveLease(ctx context.Context, runUID, leaseID string) (*ActiveLease, error) {
+	var l ActiveLease
+	var grants string
+	err := d.pool.QueryRow(ctx, `SELECT ru.uid::text, s.uid::text, s.namespace, l.lease_id::text, s.trace_id, l.expires_at, `+strings.ReplaceAll(ttlSQL, "expires_at", "l.expires_at")+`,
+		CASE WHEN s.person_oid IS NULL THEN 'Autonomous' ELSE 'Delegated' END, s.profile_namespace, s.profile_name, s.profile_generation,
+		(SELECT pr.uid::text FROM agent_profile_resources pr WHERE pr.namespace = s.profile_namespace AND pr.name = s.profile_name),
+		(SELECT COALESCE(pg.spec->'grants', '[]') FROM agent_profile_generations pg WHERE pg.namespace = s.profile_namespace
+		   AND pg.name = s.profile_name AND pg.generation = s.profile_generation)::text
+		`+liveLeaseFrom, runUID, leaseID).
+		Scan(&l.RunUID, &l.SessionUID, &l.Team, &l.LeaseID, &l.TraceID, &l.LeaseExpiresAt, &l.LeaseTTLSeconds,
+			&l.Principal, &l.Profile.Namespace, &l.Profile.Name, &l.Profile.Generation, &l.Profile.UID, &grants)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, errV1NotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	var spec []AgentGrantV1
+	if err := json.Unmarshal([]byte(grants), &spec); err != nil {
+		return nil, fmt.Errorf("profile grants of run %s: %w", runUID, err)
+	}
+	l.Grants = make([]LeaseGrant, 0, len(spec))
+	for _, g := range spec {
+		l.Grants = append(l.Grants, LeaseGrant{Route: g.ServerRef.key(), Tools: g.AllowedTools, MaxRisk: strings.ToLower(g.MaxRisk)})
+	}
+	return &l, nil
 }

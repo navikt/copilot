@@ -7,8 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -17,26 +15,24 @@ import (
 
 // Runtime routes for fleet-runtime workers; the run contract is in runs.go.
 
-// ActiveLease is the gateway's view of a live lease.
-// shortcut: still the AgentJob shape; lane (b) rekeys it on (runUID, leaseID).
+// ActiveLease is the gateway's view of a live pair (runUID, leaseID). Every field is read in one
+// statement with the liveness check, so fleet-gateway never pairs a live lease with other grants.
+// A kjøring that is stopping has no live lease, so there is no command field.
 type ActiveLease struct {
-	JobID            int64     `json:"job_id"`
-	Team             string    `json:"team"`
-	Attempt          int       `json:"attempt"`
-	LeaseID          string    `json:"lease_id"`
-	WorkloadClientID *string   `json:"workload_client_id"`
-	LeaseTTLSeconds  int       `json:"lease_ttl_seconds"`
-	LeaseExpiresAt   time.Time `json:"lease_expires_at"`
-	// Command is continue or cancel (kill never matches). The Vertex proxy starts no call while it is cancel (#3369).
-	Command string `json:"command"`
-	// Principal, Profile and Grants come from the job row and its pinned profile generation, read in the
-	// same statement as the lease, so fleet-gateway never pairs a live lease with other grants (#3768).
+	RunUID          string    `json:"run_uid"`
+	SessionUID      string    `json:"session_uid"`
+	Team            string    `json:"team"`
+	LeaseID         string    `json:"lease_id"`
+	TraceID         string    `json:"trace_id"`
+	LeaseTTLSeconds int       `json:"lease_ttl_seconds"`
+	LeaseExpiresAt  time.Time `json:"lease_expires_at"`
+	// Principal, Profile and Grants come from the agentøkt's pinned profile generation.
 	Principal string       `json:"principal"`
 	Profile   LeaseProfile `json:"profile"`
 	Grants    []LeaseGrant `json:"grants"`
 }
 
-// LeaseProfile is the AgentProfile generation a job was ordered under.
+// LeaseProfile is the AgentProfile generation the agentøkt was created under.
 type LeaseProfile struct {
 	Namespace  string `json:"namespace"`
 	Name       string `json:"name"`
@@ -72,10 +68,10 @@ func sweepLoop(ctx context.Context, d *DB, interval time.Duration) {
 		cancel()
 		// Its own budget, so a slow lease sweep cannot starve the token deletion.
 		tctx, tcancel := context.WithTimeout(ctx, 10*time.Second)
-		if n, err := d.SweepOrdererTokens(tctx); err != nil {
-			slog.Error("orderer token sweep failed", "error", err)
+		if n, err := d.SweepRunTokens(tctx); err != nil {
+			slog.Error("run token sweep failed", "error", err)
 		} else if n > 0 {
-			slog.Info("orderer token sweep", "deleted", n)
+			slog.Info("run token sweep", "deleted", n)
 		}
 		tcancel()
 	}
@@ -199,35 +195,9 @@ func (s *server) runs() runStore {
 	return nil
 }
 
-// teamRe is a Kubernetes namespace name (DNS-1123 label).
-var teamRe = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
-
-// leaseQuery reads team, job_id and attempt, answering 400 for a bad one.
-func leaseQuery(w http.ResponseWriter, r *http.Request) (team string, jobID int64, attempt int, ok bool) {
-	q := r.URL.Query()
-	jobID, err := strconv.ParseInt(q.Get("job_id"), 10, 64)
-	if err != nil || jobID <= 0 || strconv.FormatInt(jobID, 10) != q.Get("job_id") {
-		http.Error(w, "job_id must be a positive integer", http.StatusBadRequest)
-		return "", 0, 0, false
-	}
-	// 32 bits: runtime_jobs.attempts is a Postgres INT, so a larger value must be a 400, not a database error.
-	attempt64, err := strconv.ParseInt(q.Get("attempt"), 10, 32)
-	attempt = int(attempt64)
-	if err != nil || attempt <= 0 || strconv.Itoa(attempt) != q.Get("attempt") {
-		http.Error(w, "attempt must be a positive integer", http.StatusBadRequest)
-		return "", 0, 0, false
-	}
-	team = q.Get("team")
-	if !teamRe.MatchString(team) {
-		http.Error(w, "team must be a namespace name", http.StatusBadRequest)
-		return "", 0, 0, false
-	}
-	return team, jobID, attempt, true
-}
-
 func (s *server) activeLease(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	team, jobID, attempt, ok := leaseQuery(w, r)
+	runUID, leaseID, ok := leasePair(w, r)
 	if !ok {
 		return
 	}
@@ -238,7 +208,7 @@ func (s *server) activeLease(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := dbCtx(r)
 	defer cancel()
-	l, err := js.ActiveLease(ctx, team, jobID, attempt)
+	l, err := js.ActiveLease(ctx, runUID, leaseID)
 	if err != nil {
 		writeAPIError(w, "active lease lookup", err)
 		return

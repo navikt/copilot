@@ -382,8 +382,7 @@ func scanJob(row pgx.Row, ns string) (int64, AgentJob, error) {
 	if profileGen != nil && j.Spec.AgentProfile != nil {
 		st.AgentProfile = &BoundProfile{Namespace: j.Spec.AgentProfile.Namespace, Name: j.Spec.AgentProfile.Name, Generation: *profileGen}
 	}
-	st.Mcp = mcpStatus(mcpUntil, mcpReason, attempts, mcpStored, time.Now())
-	if result != nil {
+		if result != nil {
 		st.Result = json.RawMessage(*result)
 	}
 	reason := upperFirst(state)
@@ -644,7 +643,7 @@ func (s *server) createJobV1(w http.ResponseWriter, r *http.Request, c caller, d
 	// Before the insert, so the token never outlives created_at + max runtime.
 	orderedAt := time.Now()
 	// Only a person via my-copilot: app-ordered jobs get no MCP in the pilot (design part 8).
-	mcp := s.orderer != nil && client == "" && principalDefaults[p.Principal].AllowMCP
+	mcp := false // shortcut: AgentJob routes go in lane (d); kjøringer get the token in PR2
 	// The id is reserved and the token sealed before any lock: KMS latency never holds the kill switch
 	// or profile locks. The checks below run under the locks as before.
 	var reserved int64
@@ -653,7 +652,7 @@ func (s *server) createJobV1(w http.ResponseWriter, r *http.Request, c caller, d
 		if seqErr := db.pool.QueryRow(ctx, `SELECT nextval(pg_get_serial_sequence('runtime_jobs', 'id'))`).Scan(&reserved); seqErr != nil {
 			return seqErr
 		}
-		token = s.orderer.prepare(ctx, r.Header.Get("Authorization"), reserved, c.Oid, orderedAt.Add(db.maxRuntimeOrDefault()))
+		_ = orderedAt
 	}
 	err = pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
 		// In the insert's transaction, after the lock SetKillSwitch takes
@@ -709,7 +708,7 @@ func (s *server) createJobV1(w http.ResponseWriter, r *http.Request, c caller, d
 			return insErr
 		}
 		if mcp {
-			if mcpErr := token.persist(ctx, tx, id, ns); mcpErr != nil {
+			if mcpErr := token.persist(ctx, tx, "", ""); mcpErr != nil {
 				return mcpErr
 			}
 		}
