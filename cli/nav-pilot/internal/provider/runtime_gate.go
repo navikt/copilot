@@ -265,9 +265,14 @@ func stagedCpltPath() (string, error) {
 // is what keeps a broken probe vector from passing the suite on a machine with
 // no cplt installed.
 var runStagedProbe = func(timeout time.Duration, name string, args ...string) (string, error) {
+	return runStagedProbeAs(timeout, name, name, args...)
+}
+
+func runStagedProbeAs(timeout time.Duration, path, argv0 string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.Args[0] = argv0
 	// Not the repo: the probed client runs on the host, and the repo's
 	// contents are attacker-controlled (#2789).
 	// No temp dir, no probe: the version stays unknown, never the repo cwd.
@@ -284,7 +289,7 @@ var runStagedProbe = func(timeout time.Duration, name string, args ...string) (s
 	if err != nil && ctx.Err() == nil {
 		// cmd.Path, not name: it is the path exec actually tried, and the only
 		// thing that can tell an absent client from a broken one.
-		err = probeFailure(name, cmd.Path, err)
+		err = probeFailure(argv0, cmd.Path, err)
 	}
 	if ctx.Err() != nil {
 		// This gate is fatal, so the message has to carry both halves: what
@@ -293,7 +298,7 @@ var runStagedProbe = func(timeout time.Duration, name string, args ...string) (s
 		// slow path (#462 review, finding 4).
 		return "", fmt.Errorf(
 			"the %s version probe was still running after %s and was stopped — the first probe after a cplt upgrade unpacks the client runtime and can be slow, so run the same command again; if it times out twice, check %s",
-			name, timeout, domain.Bold("cplt doctor"))
+			argv0, timeout, domain.Bold("cplt doctor"))
 	}
 	return string(out), err
 }
@@ -422,6 +427,11 @@ func cpltUpgradeHint() string {
 // baseline, or on one whose version cannot be read at all. Mirrors the
 // reference's fatal check_cplt (grillmester.py lines 987-1005).
 func checkCpltFloor() error {
+	if supervision != nil {
+		path, _ := FindCopilotCLI()
+		_, err := checkCpltSupervision(path)
+		return err
+	}
 	out, err := probeCpltVersion()
 	if err != nil {
 		return fmt.Errorf(

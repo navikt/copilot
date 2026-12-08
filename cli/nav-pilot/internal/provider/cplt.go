@@ -420,6 +420,14 @@ func launchViaCplt(spec cpltLaunch) error {
 		telemetryRecorder.RecordLaunchError(spec.agent, "client_not_found", "na")
 		return ErrCpltMissing(spec.displayName)
 	}
+	var checked checkedCplt
+	if supervision != nil {
+		var err error
+		checked, err = checkCpltSupervision(cliPath)
+		if err != nil {
+			return err
+		}
+	}
 	// Every cplt launch on a terminal marks the autonomy notice as seen, so
 	// someone who starts on OpenCode or pi and later switches to Copilot is
 	// not told Copilot "now" runs on its own. Copilot prints it before this.
@@ -461,7 +469,15 @@ func launchViaCplt(spec cpltLaunch) error {
 	cmd.Stderr = os.Stderr
 	cmd.Env = spec.env
 
-	if err := cmd.Run(); err != nil {
+	if supervision != nil {
+		err = checked.start(cmd, supervision.reader)
+		if err == nil {
+			err = cmd.Wait()
+		}
+	} else {
+		err = cmd.Run()
+	}
+	if err != nil {
 		var exitErr *exec.ExitError
 		if !errors.As(err, &exitErr) {
 			fmt.Fprintf(os.Stderr, "%s Could not launch %s via cplt: %v\n", domain.Yellow("⚠"), spec.displayName, err)

@@ -188,7 +188,7 @@ func cmdFakeBin(ts *testscript.TestScript, neg bool, args []string) {
 	for _, name := range args {
 		version := "GitHub Copilot CLI 1.0.95."
 		if name == "cplt" {
-			version = "cplt 2026.10.22-172931-b37a8ab"
+			version = "cplt 2026.12.08-081233-8c7c175"
 		}
 		if name == "opencode" {
 			// opencode 2 at its tested release; cplt is the fake above,
