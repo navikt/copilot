@@ -44,7 +44,7 @@ describe("BindingDetail", () => {
   it("hides team approval from the submitter and when whoami failed", () => {
     const { unmount } = view(binding(), "A111111");
     expect(teamButton()).toBeNull();
-    expect(screen.getByText(/En annen person må godkjenne/)).toBeTruthy();
+    expect(screen.getByText(/En annen på team-a må godkjenne den/)).toBeTruthy();
     unmount();
     view(binding(), undefined);
     expect(teamButton()).toBeNull();

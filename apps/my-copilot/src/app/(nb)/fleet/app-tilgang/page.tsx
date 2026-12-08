@@ -6,6 +6,7 @@ import { fleetApi, fleetLoad, requireFleet } from "@/lib/fleet-control";
 import { FleetFrame, fleetRobots } from "../frame";
 import { FleetProblemAlert, KortFortalt, StatusTag, linkClass } from "../fleet-ui";
 import { bindingState, isExpired, person } from "../app-tilgang-state";
+import { ENV_LABEL } from "../fleet-status";
 
 const TITLE = "App-tilgang til godkjenning";
 const DESCRIPTION = "Apper som er nye i Fleet og venter på team copilot. Bare for team copilot.";
@@ -24,7 +25,7 @@ export default async function BindingQueuePage() {
       </FleetFrame>
     );
   // An expired version has no approval page left.
-  const items = result.data.items.filter((b) => !isExpired(b));
+  const items = result.data.items.filter((b) => b.status.pending && !isExpired(b));
   return (
     <FleetFrame title={TITLE} description={DESCRIPTION}>
       <KortFortalt>
@@ -67,7 +68,10 @@ export default async function BindingQueuePage() {
                     Versjon {p.generation}, sendt inn av {person(p.submittedBy)}. Agentprofil: {p.spec?.profileRef.name}
                   </BodyShort>
                   <BodyShort size="small">
-                    Apper: {(b.status.pendingWorkloads ?? []).map((w) => `${w.app} (${w.cluster})`).join(", ")}
+                    Apper:{" "}
+                    {(b.status.pendingWorkloads ?? [])
+                      .map((w) => `${w.app} (${ENV_LABEL[w.cluster] ?? w.cluster})`)
+                      .join(", ")}
                   </BodyShort>
                 </VStack>
               </Box>

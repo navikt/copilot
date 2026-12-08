@@ -248,7 +248,11 @@ async function workloadBinding(b: Body, ns: string, name: string) {
           workloads: pairs.map(([cluster, app]) => ({ cluster, namespace: ns, app })),
         };
         const rv = str(b, "resourceVersion");
-        if (b.edit === "true" || b.edit === true) {
+        const edit = b.edit === "true" || b.edit === true;
+        // /fleet/app-tilgang/{team}/ny is the create page, so a binding named "ny" would have no page.
+        if (!edit && name === "ny")
+          return fail("Velg et annet navn enn «ny».", 400, undefined, { name: "Velg et annet navn enn «ny»." });
+        if (edit) {
           if (!rv) return fail(BAD_FORM, 400);
           await fleetApi.updateBinding(ns, name, rv, spec);
         } else {

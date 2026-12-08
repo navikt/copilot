@@ -895,6 +895,7 @@ describe("POST /api/fleet", () => {
       { workloads: Array.from({ length: 21 }, (_, i) => `dev-gcp/a${i}`) },
       { profile: "" },
       { edit: "true", resourceVersion: "" },
+      { name: "ny" },
     ])
       expect((await post({ ...wbSubmit, ...bad })).status).toBe(400);
     expect(fetch).toHaveBeenCalledTimes(2);
@@ -916,7 +917,11 @@ describe("POST /api/fleet", () => {
     [409, "ClientIDChanged", "Klient-ID-en til en av appene er endret siden versjon 3 ble sendt inn."],
     [409, "WorkloadInUse", "En av appene har allerede App-tilgang med en annen agentprofil."],
     [409, "AppAlreadyKnown", "så godkjenningen fra team-a er nok."],
-    [403, "SelfApproval", "Du sendte inn eller har allerede godkjent versjon 3. En annen person må godkjenne."],
+    [
+      403,
+      "SelfApproval",
+      "Du sendte inn eller har allerede godkjent versjon 3. En annen på team-a eller team copilot må godkjenne den.",
+    ],
     [403, "SomethingNew", "Bare medlemmer av team-a kan gjøre dette."],
     [409, "SomethingNew", "Noen andre har endret App-tilgangen. Last inn siden på nytt."],
     [500, "SomethingNew", "Vi får ikke kontakt med Fleet akkurat nå."],

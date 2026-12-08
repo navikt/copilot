@@ -18,7 +18,7 @@ export function bindingState(
 ): { label: string; variant: TagVariant; next: string } {
   const team = b.metadata.namespace;
   const p = b.status.pending;
-  const profile = (p?.spec ?? b.spec).profileRef.name;
+  const profile = b.spec.profileRef.name;
   if (p && !isExpired(b, now)) {
     switch (cond(b, "PendingApproval")?.reason) {
       case "AwaitingTeamApproval":

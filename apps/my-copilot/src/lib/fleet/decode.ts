@@ -86,7 +86,11 @@ const workloads = (v: unknown) =>
   (Array.isArray(v) &&
     v.every((w) => jsonObject(w) && [w.cluster, w.namespace, w.app].every((x) => typeof x === "string")));
 const bindingSpec = (v: unknown) =>
-  jsonObject(v) && jsonObject(v.profileRef) && typeof v.profileRef.name === "string" && workloads(v.workloads);
+  jsonObject(v) &&
+  jsonObject(v.profileRef) &&
+  typeof v.profileRef.name === "string" &&
+  Array.isArray(v.workloads) &&
+  workloads(v.workloads);
 
 export function decodeWorkloadBinding(value: unknown): WorkloadBinding | null {
   if (!jsonObject(value) || !metadata(value.metadata) || !bindingSpec(value.spec) || !jsonObject(value.status))

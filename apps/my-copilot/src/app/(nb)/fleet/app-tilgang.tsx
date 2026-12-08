@@ -85,7 +85,7 @@ export function BindingList({
                     <StatusTag s={s} />
                   </HStack>
                   <BodyShort size="small">Agentprofil: {spec.profileRef.name}</BodyShort>
-                  <BodyShort size="small">Apper: {spec.workloads.map(workloadLabel).join(", ")}</BodyShort>
+                  <BodyShort size="small">Apper: {(spec.workloads ?? []).map(workloadLabel).join(", ")}</BodyShort>
                 </VStack>
               </Box>
             );
@@ -149,7 +149,7 @@ function Revoke({ b }: { b: WorkloadBinding }) {
     <ConfirmForm
       onSubmit={post.onSubmit}
       heading="Fjerne App-tilgangen?"
-      question="Appene kan ikke bestille nye agentjobber, og jobber som kjører, stoppes. Vil du gi tilgang igjen, må både teamet og team copilot godkjenne på nytt."
+      question={`Appene kan ikke bestille nye agentjobber, og jobber som kjører, stoppes. Vil du gi tilgang igjen, må både ${b.metadata.namespace} og team copilot godkjenne på nytt.`}
       confirm="Fjern tilgang…"
       confirmModal="Fjern tilgang"
       busy={post.busy}
@@ -236,7 +236,7 @@ export function BindingDetail({
             (hasRole ? (
               <Alert variant="info" size="small">
                 {me
-                  ? `Du har sendt inn eller godkjent versjon ${p.generation}. En annen person må godkjenne.`
+                  ? `Du har sendt inn eller godkjent versjon ${p.generation}. En annen på ${operatorCan ? "team copilot" : team} må godkjenne den.`
                   : "Vi kunne ikke sjekke hvem du er. Last inn siden på nytt for å godkjenne."}
               </Alert>
             ) : (
@@ -297,7 +297,10 @@ export function BindingForm({
   if (profiles.length === 0)
     return (
       <Alert variant="info">
-        {team} har ingen agentprofil ennå. <NextLink href={`/fleet/agenter?team=${team}`}>Lag en agentprofil</NextLink>{" "}
+        {team} har ingen agentprofil ennå.{" "}
+        <NextLink className={linkClass} href={`/fleet/agenter?team=${team}`}>
+          Lag en agentprofil
+        </NextLink>{" "}
         først.
       </Alert>
     );
@@ -360,8 +363,8 @@ export function BindingForm({
           })}
         </CheckboxGroup>
         <BodyShort size="small">
-          En annen på {team} må godkjenne. Er en app ny i Fleet, må team copilot også godkjenne. Fjerner du bare apper,
-          gjelder endringen med en gang.
+          En annen på {team} må godkjenne. Er en app ny i Fleet, må team copilot også godkjenne.
+          {binding && " Fjerner du bare apper, gjelder endringen med en gang."}
         </BodyShort>
         <ActionError error={post.error} />
         <Button type="submit" loading={post.busy}>

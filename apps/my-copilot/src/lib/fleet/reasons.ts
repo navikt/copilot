@@ -191,7 +191,8 @@ export const REASONS = {
   },
   RosRequired: { v1: [422, "invalid_spec", "spec.rosRef"] },
   SelfApproval: {
-    workload: (c) => `Du sendte inn eller har allerede godkjent versjon ${c.generation}. En annen person må godkjenne.`,
+    workload: (c) =>
+      `Du sendte inn eller har allerede godkjent versjon ${c.generation}. En annen på ${c.team} eller team copilot må godkjenne den.`,
     text: (c) => `Du sendte inn agentprofilen selv. En annen på ${c.team} må godkjenne tilgangen.`,
     team: (c) => `Du sendte inn denne versjonen selv. En annen på ${c.team} må godkjenne den.`,
     binding: "Du foreslo denne Runtime-tilgangen selv. En annen på team copilot må godkjenne den.",
