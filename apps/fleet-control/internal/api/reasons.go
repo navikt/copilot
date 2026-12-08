@@ -34,6 +34,7 @@ const (
 	ReasonKillSwitchOn              = "KillSwitchOn"
 	ReasonKindMismatch              = "KindMismatch"
 	ReasonLeaseEnded                = "LeaseEnded"
+	ReasonMcpUnavailable            = "McpUnavailable"
 	ReasonMethodNotAllowed          = "MethodNotAllowed"
 	ReasonNameMismatch              = "NameMismatch"
 	ReasonNamespaceMismatch         = "NamespaceMismatch"

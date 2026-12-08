@@ -18,6 +18,7 @@ func tableRoutes(t *testing.T) http.Handler {
 	s := newServer()
 	s.leaseLookup = true
 	s.operatorGroup = operatorGroupID
+	s.orderer = testOrderer()
 	a := testAuthz(t)
 	if err := a.WithRuntimeGateway(runtimeGatewayID, "dev-gcp"); err != nil {
 		t.Fatal(err)
@@ -53,6 +54,7 @@ func TestRouteTableMatrix(t *testing.T) {
 		"GET /internal/v1/snapshots/registry":                                                      {callerRegistry},
 		"GET /internal/v1/runtime/leases":                                                          {callerRuntimeGateway},
 		"POST /internal/v1/runtime/leases/{jobId}/budget":                                          {callerRuntimeGateway},
+		"GET /internal/v1/runtime/orderertokens":                                                   {callerGateway},
 		"POST /runtime/v1/claim":                                                                   {callerRuntimeWorker},
 		"POST /runtime/v1/heartbeat":                                                               {callerRuntimeWorker},
 		"POST /runtime/v1/complete":                                                                {callerRuntimeWorker},

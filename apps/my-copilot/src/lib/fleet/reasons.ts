@@ -115,6 +115,7 @@ export const REASONS = {
   KillSwitchOn: {},
   KindMismatch: { v1: [400, "invalid_request"] },
   LeaseEnded: {},
+  McpUnavailable: {},
   MethodNotAllowed: { v1: [400, "invalid_request"] },
   NameMismatch: { v1: [400, "invalid_request"] },
   NamespaceMismatch: { v1: [400, "invalid_request"] },

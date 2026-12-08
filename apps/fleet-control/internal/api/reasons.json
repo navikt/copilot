@@ -27,6 +27,7 @@
   "KillSwitchOn",
   "KindMismatch",
   "LeaseEnded",
+  "McpUnavailable",
   "MethodNotAllowed",
   "NameMismatch",
   "NamespaceMismatch",
