@@ -146,27 +146,25 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusServiceUnavailable, "unavailable")
 		return
 	}
-	if !h.cfg.claimsOK(cl, start) {
+	act, ok := h.cfg.actor(cl, start)
+	if !ok {
 		unauthorized(w)
 		return
 	}
 
-	// Profile and lease first, so only a verified profile can learn that a model is denied.
-	g, err := h.d.Authz.Authorize(r.Context(), cl.AuthorizedParty, r.Header.Get("X-Fleet-Job-Id"), r.Header.Get("X-Fleet-Lease-Id"), m[1])
+	// Attempt and lease first, so only a live attempt can learn that a model is denied.
+	g, err := h.d.Authz.Authorize(r.Context(), act, m[1])
 	switch {
-	case errors.Is(err, ErrUnknownProfile):
-		unauthorized(w)
-		return
 	case errors.Is(err, ErrNoAccess):
 		forbidden(w)
 		return
-	case err != nil || g.Team == "" || g.JobID == "" || g.LeaseID == "" || g.Lease == nil || g.Profile != cl.AuthorizedParty:
+	case err != nil || g.Team != act.Team || g.JobID != act.JobID || g.Attempt != act.Attempt || g.LeaseID == "" || g.Profile == "" || g.Lease == nil:
 		reply(w, http.StatusServiceUnavailable, "unavailable")
 		return
 	}
 
 	// Model: exact match on the alias; Carbon and everything else is a plain 403.
-	if m[1] != NeonAlias || g.LeaseID != r.Header.Get("X-Fleet-Lease-Id") || g.JobID != r.Header.Get("X-Fleet-Job-Id") {
+	if m[1] != NeonAlias {
 		forbidden(w)
 		return
 	}
@@ -191,7 +189,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	reserve := cost(int64(len(out)), h.cfg.Price.InputPerMTok) + cost(sent.GenerationConfig.MaxOutputTokens, h.cfg.Price.OutputPerMTok)
 
 	callID := newCallID()
-	rec := AuditRecord{CallID: callID, Team: g.Team, JobID: g.JobID, LeaseID: g.LeaseID, Profile: cl.AuthorizedParty,
+	rec := AuditRecord{CallID: callID, Team: g.Team, JobID: g.JobID, LeaseID: g.LeaseID, Profile: g.Profile,
 		Model: ModelNeon, Project: h.cfg.Project, Region: Location, RequestBytes: len(out), ReservedMicro: reserve}
 	// Admission is recorded in the same commit as the hold. No record, no hold, no call.
 	err = h.d.Ledger.Reserve(r.Context(), g.Team, callID, reserve, start, func() error {
@@ -443,6 +441,11 @@ func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, 
 	default:
 	}
 	if !live {
+		return http.StatusServiceUnavailable, nil, usage{}, gid, "lease_lost"
+	}
+	// Ask fleet-control once more before the result leaves: a revoke inside the 5 s poll window must still
+	// withhold it. Bytes already sent cannot be recalled, so this is the last point that can. The hold stays.
+	if h.d.Authz.Revalidate(ctx, g) != nil {
 		return http.StatusServiceUnavailable, nil, usage{}, gid, "lease_lost"
 	}
 	if ctx.Err() != nil {

@@ -64,7 +64,7 @@ func run(ctx context.Context, getenv func(string) string, s seams) error {
 	}
 	var vertex http.Handler
 	if vertexOn {
-		h, err := newVertexProxy(getenv, s)
+		h, err := newVertexProxy(ctx, getenv, s)
 		if err != nil {
 			return err
 		}

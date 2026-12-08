@@ -245,47 +245,49 @@ func TestRealPostgresAgentJobDelegated(t *testing.T) {
 	e := newApisEnv(t)
 	base := nsBase + "team-a/agentjobs"
 	// No published profile for the app: 401, also before it is published.
-	e.wantReason(401, ReasonUnknownClient, "POST", base, delegated("B444444"), jobJSON("team-a", "first", ""))
+	e.wantReason(401, ReasonUnknownClient, "POST", base, delegated("A333333"), jobJSON("team-a", "first", ""))
 	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
 	// Delegated tokens reach only agentjobs.
-	e.want(401, "GET", nsBase+"team-a/mcpservers", delegated("B444444"), "")
-	e.want(401, "GET", apisPrefix+"/whoami", delegated("B444444"), "")
+	e.want(401, "GET", nsBase+"team-a/mcpservers", delegated("A333333"), "")
+	e.want(401, "GET", apisPrefix+"/whoami", delegated("A333333"), "")
 	// The app's profile is in team-a, not team-b.
-	e.want(404, "GET", nsBase+"team-b/agentjobs", delegated("B444444"), "")
-	e.wantReason(422, ReasonInvalid, "POST", base, delegated("B444444"), jobJSON("team-a", "first", `,"agentProfile":{"namespace":"team-a","name":"other"}`))
+	e.want(404, "GET", nsBase+"team-b/agentjobs", delegated("A333333"), "")
+	e.wantReason(422, ReasonInvalid, "POST", base, delegated("A333333"), jobJSON("team-a", "first", `,"agentProfile":{"namespace":"team-a","name":"other"}`))
 
-	// A person outside the team orders through the app.
-	j := decodeJob(t, e.want(201, "POST", base, delegated("B444444"), jobJSON("team-a", "first", "")))
-	if j.Status.Orderer == nil || j.Status.Orderer.ClientID != appClientID || j.Status.Orderer.Kind != "Application" || j.Status.CreatedBy != (Actor{Kind: "User", Name: "B444444", ClientID: appClientID}) || j.Spec.AgentProfile == nil {
+	// A person outside the profile's team may not order through the app (F148).
+	e.wantReason(403, ReasonNotTeamMember, "POST", base, delegated("B444444"), jobJSON("team-a", "first", ""))
+	// A member of the team orders through the app.
+	j := decodeJob(t, e.want(201, "POST", base, delegated("A333333"), jobJSON("team-a", "first", "")))
+	if j.Status.Orderer == nil || j.Status.Orderer.ClientID != appClientID || j.Status.Orderer.Kind != "Application" || j.Status.CreatedBy != (Actor{Kind: "User", Name: "A333333", ClientID: appClientID}) || j.Spec.AgentProfile == nil {
 		t.Fatalf("delegated: %+v", j.Status)
 	}
-	e.want(200, "POST", base, delegated("B444444"), jobJSON("team-a", "first", studioRef))
+	e.want(200, "POST", base, delegated("A333333"), jobJSON("team-a", "first", studioRef))
 	// Same name from another orderer is another job, and neither sees the other's.
 	e.want(201, "POST", base, person("A111111"), jobJSON("team-a", "first", studioRef+`,"maxAttempts":2`))
 	e.want(201, "POST", base, delegated("A222222"), jobJSON("team-a", "first", ""))
 	if got := decodeJob(t, e.want(200, "GET", base+"/first", person("A111111"), "")); got.Status.Orderer != nil || got.Spec.MaxAttempts != 2 {
 		t.Fatalf("person sees a delegated job: %+v", got)
 	}
-	e.want(404, "GET", base+"/second", delegated("B444444"), "")
-	if list := e.want(200, "GET", base, delegated("B444444"), ""); strings.Count(list, `"first"`) != 1 || strings.Contains(list, "A222222") {
+	e.want(404, "GET", base+"/second", delegated("A333333"), "")
+	if list := e.want(200, "GET", base, delegated("A333333"), ""); strings.Count(list, `"first"`) != 1 || strings.Contains(list, "A222222") {
 		t.Fatalf("list: %s", list)
 	}
 	e.want(200, "POST", base+"/first/termination", delegated("A222222"), `{"mode":"Kill"}`)
-	if got := decodeJob(t, e.want(200, "GET", base+"/first", delegated("B444444"), "")); condOf(got.Status.Conditions, "Running").Reason != "Queued" {
+	if got := decodeJob(t, e.want(200, "GET", base+"/first", delegated("A333333"), "")); condOf(got.Status.Conditions, "Running").Reason != "Queued" {
 		t.Fatalf("another person's kill reached this job: %+v", got.Status)
 	}
 	// Revoking the profile shuts the app out.
 	if _, err := e.db.pool.Exec(context.Background(), `UPDATE agent_profile_resources SET revoked = true`); err != nil {
 		t.Fatal(err)
 	}
-	e.want(401, "GET", base, delegated("B444444"), "")
+	e.want(401, "GET", base, delegated("A333333"), "")
 	e.noOidLeak()
 }
 
 func TestRuntimeContractOrderer(t *testing.T) {
 	const otherApp = "66666666-6666-4666-8666-666666666666"
 	for name, other := range map[string]string{
-		"wrong_app":     "user:" + otherApp + ":B444444",
+		"wrong_app":     "user:" + otherApp + ":A333333",
 		"wrong_subject": delegated("A222222"),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -295,7 +297,7 @@ func TestRuntimeContractOrderer(t *testing.T) {
 			e.exec(`UPDATE agent_profile_generations SET spec = jsonb_set(spec, '{identity,app}', '"other-api"') WHERE name = 'other'`)
 			e.apps.set("dev-gcp:team-a:other-api", otherApp, nil)
 			base := nsBase + "team-a/agentjobs"
-			owner := delegated("B444444")
+			owner := delegated("A333333")
 			e.want(201, "POST", base, owner, jobJSON("team-a", "first", ""))
 			e.want(200, "GET", base+"/first", owner, "")
 			e.want(200, "GET", base, other, "")
@@ -335,7 +337,7 @@ func TestRealPostgresAgentJobExpiredProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := nsBase + "team-a/agentjobs"
-	e.want(401, "POST", base, delegated("B444444"), jobJSON("team-a", "first", ""))
+	e.want(401, "POST", base, delegated("A333333"), jobJSON("team-a", "first", ""))
 	e.wantReason(422, ReasonInvalid, "POST", base, person("A111111"), jobJSON("team-a", "first", studioRef))
 }
 
@@ -347,7 +349,7 @@ func TestRealPostgresAgentJobClientMismatch(t *testing.T) {
 	// The lookup decides, not the stored id (00 del 9 S6).
 	e.apps.set("dev-gcp:team-a:studio-api", "66666666-6666-4666-8666-666666666666", nil)
 	// The backstop refuses before any write: the token's azp must be the resolved client id.
-	e.wantReason(401, ReasonUnknownClient, "POST", nsBase+"team-a/agentjobs", delegated("B444444"), jobJSON("team-a", "first", ""))
+	e.wantReason(401, ReasonUnknownClient, "POST", nsBase+"team-a/agentjobs", delegated("A333333"), jobJSON("team-a", "first", ""))
 	var jobs, audits int
 	if err := e.db.pool.QueryRow(context.Background(), `SELECT (SELECT count(*) FROM runtime_jobs), (SELECT count(*) FROM audit_events WHERE action = 'job_created')`).Scan(&jobs, &audits); err != nil || jobs+audits != 0 {
 		t.Fatalf("mismatched client wrote %d jobs, %d audit rows: %v", jobs, audits, err)
@@ -389,7 +391,7 @@ func TestRealPostgresAgentJobDelegatedAzpBackstop(t *testing.T) {
 		}
 		return e.apps.resolve(cluster, ns, app)
 	}
-	e.wantReason(401, ReasonUnknownClient, "POST", nsBase+"team-a/agentjobs", delegated("B444444"), jobJSON("team-a", "first", ""))
+	e.wantReason(401, ReasonUnknownClient, "POST", nsBase+"team-a/agentjobs", delegated("A333333"), jobJSON("team-a", "first", ""))
 	var jobs int
 	if err := e.db.pool.QueryRow(context.Background(), `SELECT count(*) FROM runtime_jobs`).Scan(&jobs); err != nil || jobs != 0 {
 		t.Fatalf("backstop let %d jobs through: %v", jobs, err)
@@ -403,15 +405,15 @@ func TestRealPostgresAgentJobUnverifiedProfile(t *testing.T) {
 	e := newApisEnv(t)
 	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
 	base := nsBase + "team-a/agentjobs"
-	e.want(201, "POST", base, delegated("B444444"), jobJSON("team-a", "first", ""))
+	e.want(201, "POST", base, delegated("A333333"), jobJSON("team-a", "first", ""))
 	if _, err := e.db.pool.Exec(context.Background(), `UPDATE agent_profile_generations SET identity_verified_at = NULL`); err != nil {
 		t.Fatal(err)
 	}
 	e.apps.set("dev-gcp:team-a:studio-api", "", nil)
-	e.wantReason(401, ReasonUnknownClient, "POST", base, delegated("B444444"), jobJSON("team-a", "second", ""))
-	e.want(401, "GET", base, delegated("B444444"), "")
-	e.want(401, "GET", base+"/first", delegated("B444444"), "")
-	e.want(401, "POST", base+"/first/termination", delegated("B444444"), `{"mode":"Cancel"}`)
+	e.wantReason(401, ReasonUnknownClient, "POST", base, delegated("A333333"), jobJSON("team-a", "second", ""))
+	e.want(401, "GET", base, delegated("A333333"), "")
+	e.want(401, "GET", base+"/first", delegated("A333333"), "")
+	e.want(401, "POST", base+"/first/termination", delegated("A333333"), `{"mode":"Cancel"}`)
 }
 
 // The status reads expiry by DB time, as enforcement does (#3077).
@@ -526,22 +528,22 @@ func TestRealPostgresCreateJobBlockedByRevokedGrantOrServer(t *testing.T) {
 
 			// Create one job per orderer while live.
 			e.want(201, "POST", base, person("A111111"), jobJSON("team-a", "person-job", studioRef))
-			e.want(201, "POST", base, delegated("B444444"), jobJSON("team-a", "app-job", ""))
+			e.want(201, "POST", base, delegated("A333333"), jobJSON("team-a", "app-job", ""))
 
 			tc.breakFn(t, e.db)
 
 			// New job creation is blocked for both person and delegated app.
 			e.wantReason(422, ReasonInvalid, "POST", base, person("A111111"), jobJSON("team-a", "person-new", studioRef))
-			e.wantReason(422, ReasonInvalid, "POST", base, delegated("B444444"), jobJSON("team-a", "app-new", ""))
+			e.wantReason(422, ReasonInvalid, "POST", base, delegated("A333333"), jobJSON("team-a", "app-new", ""))
 
 			// Reading and terminating existing jobs still work for both.
 			e.want(200, "GET", base, person("A111111"), "")
 			e.want(200, "GET", base+"/person-job", person("A111111"), "")
 			e.want(200, "POST", base+"/person-job/termination", person("A111111"), `{"mode":"Cancel","reason":"stop"}`)
 
-			e.want(200, "GET", base, delegated("B444444"), "")
-			e.want(200, "GET", base+"/app-job", delegated("B444444"), "")
-			e.want(200, "POST", base+"/app-job/termination", delegated("B444444"), `{"mode":"Cancel","reason":"stop"}`)
+			e.want(200, "GET", base, delegated("A333333"), "")
+			e.want(200, "GET", base+"/app-job", delegated("A333333"), "")
+			e.want(200, "POST", base+"/app-job/termination", delegated("A333333"), `{"mode":"Cancel","reason":"stop"}`)
 		})
 	}
 }
@@ -564,7 +566,7 @@ func TestRealPostgresCreateJobAllowsPriorServerRevoke(t *testing.T) {
 	}
 	base := nsBase + "team-a/agentjobs"
 	e.want(201, "POST", base, person("A111111"), jobJSON("team-a", "ok-person", studioRef))
-	e.want(201, "POST", base, delegated("B444444"), jobJSON("team-a", "ok-app", ""))
+	e.want(201, "POST", base, delegated("A333333"), jobJSON("team-a", "ok-app", ""))
 }
 
 // Rows written by older versions (empty/malformed grant_hashes or spec.grants,
@@ -593,7 +595,7 @@ func TestRealPostgresCreateJobFailsClosedOnMalformedRows(t *testing.T) {
 			}
 			base := nsBase + "team-a/agentjobs"
 			e.wantReason(422, ReasonInvalid, "POST", base, person("A111111"), jobJSON("team-a", "p", studioRef))
-			e.wantReason(422, ReasonInvalid, "POST", base, delegated("B444444"), jobJSON("team-a", "a", ""))
+			e.wantReason(422, ReasonInvalid, "POST", base, delegated("A333333"), jobJSON("team-a", "a", ""))
 		})
 	}
 }
@@ -637,4 +639,14 @@ func TestRealPostgresAgentJobStopsAfterProfileRevocation(t *testing.T) {
 	e.want(200, "POST", nsBase+"team-a/agentprofiles/studio/revocation", person("A111111"), `{"reason":"test"}`)
 	e.wantReason(422, ReasonInvalid, "POST", base, person("A111111"), jobJSON("team-a", "second", studioRef))
 	e.want(405, "DELETE", nsBase+"team-a/agentprofiles/studio", person("A111111"), "")
+}
+
+// F148: a delegated order needs the person's teams; a failed lookup is 503, never an order.
+func TestRealPostgresAgentJobDelegatedTeamLookupFailsClosed(t *testing.T) {
+	e := newApisEnv(t)
+	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
+	h := e.srv.routes(testAuthz(t), adminID, failingTeams{}, nil)
+	if rec := do(t, h, "POST", nsBase+"team-a/agentjobs", delegated("A333333"), jobJSON("team-a", "first", "")); rec.Code != 503 {
+		t.Fatalf("team lookup down: want 503, got %d %s", rec.Code, rec.Body)
+	}
 }

@@ -155,7 +155,7 @@ func (d *DB) submitServer(ctx context.Context, c caller, m ObjectMeta, spec MCPS
 		if _, err := tx.Exec(ctx, `UPDATE servers SET pending_version = $3, updated_at = now() WHERE namespace = $1 AND name = $2`, sv.Namespace, sv.Name, version); err != nil {
 			return err
 		}
-		return auditV1(ctx, tx, c, "draft_submitted", "MCPServer", sv.Namespace, sv.Name, &version, map[string]any{"contentHash": hash, "replaced": row.Pending, "escalations": change.Reasons})
+		return auditV1(ctx, tx, c, "draft_submitted", "MCPServer", sv.Namespace, sv.Name, &version, map[string]any{"contentHash": hash, "replaced": row.Pending, "escalations": change.Reasons, "origin": c.origin()})
 	}
 	if idem != nil {
 		err := d.submitIdempotent(ctx, idem, sv.Namespace, sv.Name, write)
@@ -223,7 +223,7 @@ func autoPublish(ctx context.Context, tx pgx.Tx, c caller, sv model.Server, vers
 	if err := checkRoutesFit(ctx, tx, sv.Namespace, before); err != nil {
 		return err
 	}
-	detail := map[string]any{"contentHash": hash, "approvedBy": "auto", "changed": changed, "replaced": replaced}
+	detail := map[string]any{"contentHash": hash, "approvedBy": "auto", "changed": changed, "replaced": replaced, "origin": c.origin()}
 	if devReasons != nil {
 		detail["reason"], detail["escalations"] = "dev", devReasons
 	}

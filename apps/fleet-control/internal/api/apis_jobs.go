@@ -449,6 +449,10 @@ func (s *server) createJobV1(w http.ResponseWriter, r *http.Request, c caller, d
 	if err != nil {
 		return err
 	}
+	// F148: only members of the team that owns the app's profile order through it.
+	if app != nil && !c.in(app.Namespace) {
+		return stErr(http.StatusForbidden, ReasonNotTeamMember, "Du er ikke medlem av teamet som eier appen. Bare medlemmer av teamet kan bestille agentjobber gjennom den.")
+	}
 	in, err := decodeResource[AgentJobSpec](w, r, "AgentJob", ns, "")
 	if err != nil {
 		return err
