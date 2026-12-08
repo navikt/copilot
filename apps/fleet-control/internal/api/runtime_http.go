@@ -335,6 +335,6 @@ func writeAPIError(w http.ResponseWriter, what string, err error) {
 		http.Error(w, status.msg, status.code)
 		return
 	}
-	slog.Error(what+" failed", "error", err)
+	slog.Error(logSafe(what)+" failed", "error", logSafe(err.Error()))
 	http.Error(w, "database unavailable", http.StatusServiceUnavailable)
 }

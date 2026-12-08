@@ -350,3 +350,9 @@ func TestRealPostgresClaimRefusesPassedCutoff(t *testing.T) {
 		t.Errorf("state = %s", got)
 	}
 }
+
+func TestLogSafeStripsLineBreaks(t *testing.T) {
+	if got := logSafe("a\nb\rc"); got != "abc" {
+		t.Errorf("logSafe = %q", got)
+	}
+}

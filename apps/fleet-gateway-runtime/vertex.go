@@ -297,7 +297,7 @@ func (a *leaseAuthz) Authorize(ctx context.Context, act vertexproxy.Actor, _ str
 	if err != nil {
 		return vertexproxy.Grant{}, err
 	}
-	return vertexproxy.Grant{Team: l.Team, RunUID: act.RunUID, SessionUID: l.SessionUID, LeaseID: l.LeaseID, Lease: gen}, nil
+	return vertexproxy.Grant{Team: l.Team, RunUID: l.RunUID, SessionUID: l.SessionUID, LeaseID: l.LeaseID, Lease: gen}, nil
 }
 
 // Revalidate fails once the grant's lease generation has ended, and the lookup itself may not run past its end,

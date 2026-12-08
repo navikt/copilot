@@ -248,7 +248,7 @@ func (s *server) ordererToken(w http.ResponseWriter, r *http.Request) {
 			return tokenAudit(ctx, tx, runUID, map[string]any{"lease_id": leaseID, "outcome": outcome, "caller": callerOf(ctx).azp})
 		})
 		if err != nil {
-			slog.Error("run token audit failed", "run", runUID, "error", err)
+			slog.Error("run token audit failed", "run", logSafe(runUID), "error", logSafe(err.Error()))
 			http.Error(w, "audit unavailable", http.StatusServiceUnavailable)
 			return false
 		}
@@ -270,7 +270,7 @@ func (s *server) ordererToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		slog.Error("run token lookup failed", "run", runUID, "error", err)
+		slog.Error("run token lookup failed", "run", logSafe(runUID), "error", logSafe(err.Error()))
 		http.Error(w, "database unavailable", http.StatusServiceUnavailable)
 		return
 	}
@@ -278,7 +278,7 @@ func (s *server) ordererToken(w http.ResponseWriter, r *http.Request) {
 	plain, err := s.orderer.sealer.Open(octx, sealed, runTokenAAD(runUID, oid, expiresAt))
 	ocancel()
 	if err != nil {
-		slog.Error("run token could not be opened", "run", runUID, "error", err)
+		slog.Error("run token could not be opened", "run", logSafe(runUID), "error", logSafe(err.Error()))
 		if audit("kms_error") {
 			http.Error(w, "person token unavailable", http.StatusServiceUnavailable)
 		}
@@ -304,7 +304,7 @@ func (s *server) ordererToken(w http.ResponseWriter, r *http.Request) {
 	})
 	switch {
 	case err != nil:
-		slog.Error("run token audit failed", "run", runUID, "error", err)
+		slog.Error("run token audit failed", "run", logSafe(runUID), "error", logSafe(err.Error()))
 		http.Error(w, "audit unavailable", http.StatusServiceUnavailable)
 	case !live:
 		http.Error(w, "no person token for this lease", http.StatusNotFound)
@@ -500,4 +500,9 @@ func postJSON(ctx context.Context, client *http.Client, url, bearer string, payl
 		return errors.New("invalid response")
 	}
 	return nil
+}
+
+// logSafe strips line breaks so a request value can never start a forged log line.
+func logSafe(s string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(s, "\n", ""), "\r", "")
 }
