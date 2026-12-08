@@ -841,7 +841,7 @@ describe("POST /api/fleet", () => {
     [409, "ContentHashMismatch", "Profilen er endret. Last inn siden på nytt og se over endringene."],
     [409, "GenerationNotPending", "Profilen er endret. Last inn siden på nytt og se over endringene."],
     [409, "AlreadyGranted", "Profilen er allerede godkjent av teamet."],
-    [410, "Expired", "Versjonen er utløpt. Noen på teamet må sende inn profilen på nytt."],
+    [410, "PendingExpired", "Versjonen er utløpt. Noen på teamet må sende inn profilen på nytt."],
     [422, "ContentBlocked", "Innholdet er sperret og kan ikke godkjennes. Send inn en endret profil."],
   ])("maps team approval %i %s", async (code, reason, error) => {
     fetch.mockResolvedValueOnce(status(code, reason, "x"));
