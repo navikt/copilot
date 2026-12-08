@@ -86,12 +86,12 @@ const stagedProbeWaitDelay = 2 * time.Second
 var probeCpltVersion = func() (string, error) {
 	cpltVersionMu.Lock()
 	defer cpltVersionMu.Unlock()
-	if cpltVersionOut != "" {
-		return cpltVersionOut, nil
-	}
 	path, err := stagedCpltPath()
 	if err != nil {
 		return "", err
+	}
+	if cpltVersionOut != "" {
+		return cpltVersionOut, nil
 	}
 	// The on-disk version cache: only the first launch after a cplt install
 	// or upgrade spawns cplt --version.
@@ -428,12 +428,16 @@ func cpltUpgradeHint() string {
 // reference's fatal check_cplt (grillmester.py lines 987-1005).
 func checkCpltFloor() error {
 	if supervision != nil {
-		path, _ := FindCopilotCLI()
-		if _, err := checkCpltSupervision(path); err != nil {
-			return err
+		if path, err := stagedCpltPath(); err == nil {
+			if _, err := checkCpltSupervision(path); err != nil {
+				return err
+			}
 		}
 	}
 	out, err := probeCpltVersion()
+	if errors.Is(err, errCpltNotFound) {
+		return ErrCpltMissing("the staged agentpakke")
+	}
 	if err != nil {
 		return fmt.Errorf(
 			"could not read the cplt version, which a staged agentpakke launch requires to be %s or newer: %w\n\n  Upgrade it: %s",

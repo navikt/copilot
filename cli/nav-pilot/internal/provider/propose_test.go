@@ -288,7 +288,6 @@ func TestI5NoUnaccountedCpltLaunchPath(t *testing.T) {
 	accounted := map[string]string{
 		"launchViaCplt":           "cplt.go — argv from cpltArgv, which carries the entries",
 		"runStagedProbeAs":        "runtime_gate.go — a bounded --version probe, no session",
-		"IsCplt":                  "copilot_launch.go — a --version probe, no session",
 		"printCopilotDiagnostics": "copilot_launch.go — diagnostics, no session",
 		"askMCPPolicy":            "opencode_mcp.go — `gh api /copilot/mcp_registry`, a policy read, no session",
 		"OpenCodeLoggedIn":        "opencode_policy.go: `opencode auth list --format json` at first run, a read, no session",
