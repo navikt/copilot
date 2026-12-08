@@ -133,18 +133,27 @@ func (g *gcmSealer) Open(_ context.Context, sealed, aad []byte) ([]byte, error) 
 type fakeOBO struct {
 	exp  time.Time
 	fail bool
+	oid  string // overrides the oid in the exchanged token
 }
 
 func (f *fakeOBO) Exchange(_ context.Context, userToken string) (string, error) {
 	if f.fail || userToken == "" {
 		return "", errors.New("texas exchange: status 400")
 	}
-	return fakeJWT(f.exp), nil
+	// The token's oid is the person behind the test token (user:<azp>:<ident>), else runPersonOid.
+	oid := runPersonOid
+	if parts := strings.Split(strings.TrimPrefix(userToken, "Bearer "), ":"); len(parts) >= 3 && parts[0] == "user" {
+		oid = testOid(parts[2])
+	}
+	if f.oid != "" {
+		oid = f.oid
+	}
+	return fakeJWT(f.exp, oid), nil
 }
 
-func fakeJWT(exp time.Time) string {
+func fakeJWT(exp time.Time, oid string) string {
 	enc := base64.RawURLEncoding.EncodeToString
-	return enc([]byte(`{"alg":"none"}`)) + "." + enc(fmt.Appendf(nil, `{"exp":%d,"m":%q}`, exp.Unix(), "x")) + "." + tokenMarker
+	return enc([]byte(`{"alg":"none"}`)) + "." + enc(fmt.Appendf(nil, `{"exp":%d,"oid":%q,"m":%q}`, exp.Unix(), oid, "x")) + "." + tokenMarker
 }
 
 func testOrderer() *ordererTokens {

@@ -106,6 +106,7 @@ type sessionRow struct {
 	ClosedAt                              *time.Time
 	ClosedReason, StoppedBy               *string
 	Visibility, CreatedByAzp              string
+	BindingNS, BindingName                *string
 	CurrentRun                            *string
 	Pending                               bool
 	BudgetMicroUSD                        int64
@@ -114,6 +115,7 @@ type sessionRow struct {
 const sessionCols = `s.uid::text, s.namespace, s.name, s.profile_namespace, s.profile_name, s.profile_generation, s.execution,
 	s.title, s.message::text, s.created_by::text, s.orderer::text, s.person_oid, s.trace_id, s.purpose, s.last_event_id, s.runs,
 	s.idle_expires_at, s.expires_at, s.created_at, s.closed_at, s.closed_reason, s.stopped_by::text, COALESCE(s.visibility, 'Team'), s.created_by_azp,
+	s.binding_namespace, s.binding_name,
 	(SELECT r.uid::text FROM agent_runs r WHERE r.session_uid = s.uid AND r.state IN ('Queued', 'Running')),
 	EXISTS (SELECT 1 FROM agent_input_requests i WHERE i.session_uid = s.uid AND i.state = 'Pending'),
 	(SELECT COALESCE(SUM(r.budget_used_micro_usd), 0)::bigint FROM agent_runs r WHERE r.session_uid = s.uid)`
@@ -123,7 +125,7 @@ func scanSession(row pgx.Row) (sessionRow, error) {
 	err := row.Scan(&s.UID, &s.NS, &s.Name, &s.ProfileNS, &s.ProfileName, &s.ProfileGen, &s.Execution,
 		&s.Title, &s.Message, &s.CreatedBy, &s.Orderer, &s.PersonOid, &s.TraceID, &s.Purpose, &s.LastEventID, &s.Runs,
 		&s.IdleExpires, &s.Expires, &s.CreatedAt, &s.ClosedAt, &s.ClosedReason, &s.StoppedBy, &s.Visibility, &s.CreatedByAzp,
-		&s.CurrentRun, &s.Pending, &s.BudgetMicroUSD)
+		&s.BindingNS, &s.BindingName, &s.CurrentRun, &s.Pending, &s.BudgetMicroUSD)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s, errV1NotFound
 	}
@@ -567,6 +569,10 @@ func lockForRun(ctx context.Context, tx pgx.Tx, b *boundBinding, peek sessionRow
 		if err := lockLiveBinding(ctx, tx, b); err != nil {
 			return peek, err
 		}
+		// A follow-up runs under the binding stored on the agentøkt at create, not whatever binds the app now.
+		if peek.BindingNS == nil || peek.BindingName == nil || *peek.BindingNS != b.NS || *peek.BindingName != b.Name {
+			return peek, stErr(http.StatusForbidden, ReasonBindingNotReady, "the agentøkt was started under another workload binding than %s", b.Name)
+		}
 		if b.Profile != peek.ProfileName {
 			return peek, stErr(http.StatusForbidden, ReasonBindingNotReady, "workload binding %s now binds this app to another agent profile", b.Name)
 		}
@@ -773,9 +779,14 @@ func mayDecide(s sessionRow, policy string, c caller) error {
 			return errV1NotFound
 		}
 		// Membership now, from this request's team lookup; apisFor has already refused an app token.
-		if c.in(s.NS) {
-			return nil
+		if !c.in(s.NS) {
+			return errV1NotFound
 		}
+		// /fleet is for reading (part 5): approval happens in the team's app.
+		if c.ClientID == "" {
+			return stErr(http.StatusForbidden, ReasonForbidden, "answer this request in the team's app, not in /fleet")
+		}
+		return nil
 	}
 	return errV1NotFound
 }
@@ -896,6 +907,19 @@ func eventCursor(r *http.Request) (int64, error) {
 	return n, nil
 }
 
+// streamDeadline is when an event stream must end: the agentøkt's expiry, the bearer token's exp (verified
+// by the auth layer before this runs), and at most sseAccessInterval from now.
+func streamDeadline(r *http.Request, sessionExpires time.Time) time.Time {
+	d := time.Now().Add(sseAccessInterval)
+	if sessionExpires.Before(d) {
+		d = sessionExpires
+	}
+	if exp, _, err := tokenExp(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")); err == nil && exp.Before(d) {
+		d = exp
+	}
+	return d
+}
+
 // sessionEvents serves the event stream: SSE with Accept: text/event-stream, else a JSON page.
 // Events are content: only content readers, 404 for anyone else.
 func (s *server) sessionEvents(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
@@ -939,10 +963,13 @@ func (s *server) sessionEvents(w http.ResponseWriter, r *http.Request, c caller,
 	if err = rc.Flush(); err != nil {
 		return nil
 	}
-	poll, keepAlive, access := time.NewTicker(ssePoll), time.NewTicker(sseKeepAlive), time.NewTicker(sseAccessInterval)
+	// The stream ends at the first of the agentøkt's expiry, the caller's token expiry and the access interval.
+	// The client reconnects with Last-Event-ID, and that request rechecks token, binding, membership and visibility.
+	end := time.NewTimer(time.Until(streamDeadline(r, sess.Expires)))
+	poll, keepAlive := time.NewTicker(ssePoll), time.NewTicker(sseKeepAlive)
+	defer end.Stop()
 	defer poll.Stop()
 	defer keepAlive.Stop()
-	defer access.Stop()
 	for {
 		events, err := db.eventsAfter(ctx, sess, after, eventPageSize)
 		if err != nil {
@@ -978,13 +1005,8 @@ func (s *server) sessionEvents(w http.ResponseWriter, r *http.Request, c caller,
 			if _, err = fmt.Fprint(w, ": keep-alive\n\n"); err != nil {
 				return nil
 			}
-		case <-access.C:
-			// shortcut: rechecks the agentøkt's rule, not the caller's team membership or token expiry; add
-			// those when the stream carries the person's token exp (part 3).
-			now, err := db.sessionByName(ctx, ns, name, false)
-			if err != nil || now.UID != sess.UID || !now.contentFor(c) {
-				return nil
-			}
+		case <-end.C:
+			return nil
 		case <-poll.C:
 		}
 	}

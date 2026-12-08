@@ -84,28 +84,29 @@ func runTokenAAD(runUID, oid string, expiresAt time.Time) []byte {
 	return fmt.Appendf(nil, "fleet-run-token/v1|run=%s|oid=%s|exp=%d", runUID, oid, expiresAt.Unix())
 }
 
-// tokenExp reads exp from the token's payload. The token comes from Texas, so it is not verified here;
+// tokenExp reads exp and oid from the token's payload. The token comes from Texas, so it is not verified here;
 // exp, not now + expires_in, because Texas may hand out a cached, partly used token.
-func tokenExp(tok string) (time.Time, error) {
+func tokenExp(tok string) (time.Time, string, error) {
 	parts := strings.Split(tok, ".")
 	if len(parts) != 3 {
-		return time.Time{}, errors.New("not a JWT")
+		return time.Time{}, "", errors.New("not a JWT")
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil {
-		return time.Time{}, errors.New("bad JWT payload")
+		return time.Time{}, "", errors.New("bad JWT payload")
 	}
 	var c struct {
 		Exp json.Number `json:"exp"`
+		Oid string      `json:"oid"`
 	}
 	if json.Unmarshal(raw, &c) != nil {
-		return time.Time{}, errors.New("bad JWT payload")
+		return time.Time{}, "", errors.New("bad JWT payload")
 	}
 	exp, err := c.Exp.Int64()
 	if err != nil || exp <= 0 {
-		return time.Time{}, errors.New("JWT has no exp")
+		return time.Time{}, "", errors.New("JWT has no exp")
 	}
-	return time.Unix(exp, 0), nil
+	return time.Unix(exp, 0), c.Oid, nil
 }
 
 // ordererCallTimeout bounds each Texas and KMS call; ordererReserve is left of the request's deadline for
@@ -151,9 +152,13 @@ func (o *ordererTokens) prepare(ctx context.Context, authorization, runUID, oid 
 	if err != nil {
 		return sealedToken{cause: "obo_failed"}
 	}
-	exp, err := tokenExp(tok)
+	exp, tokOid, err := tokenExp(tok)
 	if err != nil {
 		return sealedToken{cause: "token_invalid"}
+	}
+	// The exchanged token must be the agentøkt's person's: never seal someone else's token under their oid.
+	if tokOid != oid {
+		return sealedToken{cause: "oid_mismatch"}
 	}
 	// Never longer than the kjøring may run; whole seconds, because expires_at is in the AAD.
 	expiresAt := deadline

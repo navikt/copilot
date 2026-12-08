@@ -263,11 +263,12 @@ func TestRealPostgresDecisionAutonomous(t *testing.T) {
 	if rec := decide(e, userTok("C333333"), "aut", id, argsHash); rec.Code != http.StatusNotFound {
 		t.Errorf("other team = %d, want 404", rec.Code)
 	}
-	if rec := decide(e, userTok("A222222"), "aut", id, argsHash); rec.Code != http.StatusOK {
-		t.Fatalf("member = %d %s", rec.Code, rec.Body)
+	// /fleet is for reading: a member there gets 403 and the request stays Pending (team-app approval is PR3).
+	if rec := decide(e, userTok("A222222"), "aut", id, argsHash); rec.Code != http.StatusForbidden {
+		t.Errorf("member via /fleet = %d %s, want 403", rec.Code, rec.Body)
 	}
-	if got := e.scalar(`SELECT count(*)::text FROM run_tokens t JOIN agent_runs r ON r.uid = t.run_uid JOIN agent_sessions s ON s.uid = r.session_uid WHERE s.name = 'aut'`); got != "0" {
-		t.Errorf("Autonomous runs hold %s tokens, want 0", got)
+	if got := e.scalar(`SELECT state FROM agent_input_requests WHERE id = $1`, id); got != "Pending" {
+		t.Errorf("request after /fleet decision = %s, want Pending", got)
 	}
 }
 
@@ -432,8 +433,12 @@ func TestMayDecideProfileTeamNeedsMember(t *testing.T) {
 	if err := mayDecide(sess, "ProfileTeam", caller{Oid: testOid("C333333")}); err == nil {
 		t.Error("a non-member may decide")
 	}
-	if err := mayDecide(sess, "ProfileTeam", caller{Oid: testOid("A222222"), Teams: []string{"team-a"}}); err != nil {
-		t.Errorf("a member may not decide: %v", err)
+	if err := mayDecide(sess, "ProfileTeam", caller{Oid: testOid("A222222"), Teams: []string{"team-a"}, ClientID: appClientID}); err != nil {
+		t.Errorf("a member through the team's app may not decide: %v", err)
+	}
+	// Guard: the ClientID check in mayDecide's ProfileTeam case (reverted, /fleet approves).
+	if err := mayDecide(sess, "ProfileTeam", caller{Oid: testOid("A222222"), Teams: []string{"team-a"}}); err == nil {
+		t.Error("a member may decide from /fleet")
 	}
 	if err := mayDecide(sess, "Other", caller{Teams: []string{"team-a"}}); err == nil {
 		t.Error("an unknown approverPolicy is allowed")
@@ -466,4 +471,65 @@ func (e *runEnv) pendingRequestOnNewRun(name, policy string) string {
 			SELECT $1, (SELECT max(n) + 100 FROM agent_runs WHERE session_uid = $1), 'Message', 1, now(), 'Succeeded' RETURNING uid)
 		INSERT INTO agent_input_requests (session_uid, run_uid, profile_generation, arguments_hash, approver_policy, tool, arguments)
 		SELECT $1, r.uid, 1, $2, $3, 'opprett', '{}' FROM r RETURNING id::text`, uid, argsHash, policy)
+}
+
+// prepare seals only a token whose oid is the agentøkt's person. Guard: the tokOid != oid check in prepare.
+func TestPrepareRefusesTokenForAnotherOid(t *testing.T) {
+	o := &ordererTokens{sealer: newGCMSealer(), obo: &fakeOBO{exp: time.Now().Add(30 * time.Minute), oid: testOid("A222222")}}
+	if st := o.prepare(t.Context(), "Bearer "+delegated("A111111"), newUUID(), testOid("A111111"), time.Now().Add(time.Hour)); st.cause != "oid_mismatch" {
+		t.Errorf("cause = %q, want oid_mismatch", st.cause)
+	}
+	o.obo = &fakeOBO{exp: time.Now().Add(30 * time.Minute), oid: testOid("A111111")}
+	if st := o.prepare(t.Context(), "Bearer "+delegated("A111111"), newUUID(), testOid("A111111"), time.Now().Add(time.Hour)); st.cause != "" {
+		t.Errorf("matching oid: cause = %q, want none", st.cause)
+	}
+}
+
+// A follow-up runs under the binding stored on the agentøkt, not the app's binding now. Guard: the
+// BindingNS/BindingName check in lockForRun (reverted, the message starts a kjøring).
+func TestRealPostgresFollowUpNeedsStoredBinding(t *testing.T) {
+	e := sessEnv(t)
+	e.create(delegated("A111111"), "f1", "studio")
+	e.endLiveRun("f1")
+	e.exec(`UPDATE agent_sessions SET binding_name = 'en-annen' WHERE name = 'f1'`)
+	if rec := do(t, e.h, http.MethodPost, sessBase+"/f1/messages", delegated("A111111"), `{"text":"hei"}`); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "started under another") {
+		t.Errorf("message under another binding = %d %s, want 403", rec.Code, rec.Body)
+	}
+}
+
+// The stream ends at the first of the agentøkt's expiry, the token's exp and the access interval. Guards:
+// each of the three bounds in streamDeadline.
+func TestStreamDeadline(t *testing.T) {
+	now := time.Now()
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	if d := streamDeadline(r, now.Add(time.Hour)); d.After(now.Add(sseAccessInterval + time.Second)) {
+		t.Errorf("deadline %s past the access interval", d)
+	}
+	if d := streamDeadline(r, now.Add(time.Minute)); !d.Equal(now.Add(time.Minute)) {
+		t.Errorf("deadline %s, want the agentøkt's expiry", d)
+	}
+	r.Header.Set("Authorization", "Bearer "+fakeJWT(now.Add(2*time.Minute), "x"))
+	if d := streamDeadline(r, now.Add(time.Hour)); d.Unix() != now.Add(2*time.Minute).Unix() {
+		t.Errorf("deadline %s, want the token's exp", d)
+	}
+}
+
+// A reconnect is a new request: it rechecks the app's binding before any event. Guard: sessionScope in
+// readableSession (reverted, the stream reopens after the binding is revoked).
+func TestRealPostgresStreamReconnectRechecksBinding(t *testing.T) {
+	e := sessEnv(t)
+	e.create(delegated("A111111"), "r1", "studio")
+	binding := e.scalar(`SELECT binding_name FROM agent_sessions WHERE name = 'r1'`)
+	if err := e.db.revokeWB(t.Context(), caller{Ident: "A111111", Oid: testOid("A111111")}, "A111111", "team-a", binding, "test"); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, sessBase+"/r1/events", nil)
+	req.Header.Set("Authorization", "Bearer "+delegated("A111111"))
+	req.Header.Set("Accept", "text/event-stream")
+	req.Header.Set("Last-Event-ID", "1")
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, req)
+	if rec.Code == http.StatusOK {
+		t.Errorf("reconnect after revoke = 200, want refused")
+	}
 }
