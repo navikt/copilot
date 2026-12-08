@@ -394,8 +394,11 @@ func TestRealPostgresBudgetSweepSettlesAbandoned(t *testing.T) {
 	if _, err := e.db.SweepLeases(ctx); err != nil {
 		t.Fatal(err)
 	}
+	if slices.Contains(e.audit(job), "budget_settled_at_lease_end") {
+		t.Fatal("swept inside the grace")
+	}
 	if _, err := e.db.CloseReservation(ctx, job, a, BudgetRelease, 0); err != nil {
-		t.Fatalf("swept inside the grace: %v", err)
+		t.Fatal(err)
 	}
 	b := resID()
 	e.exec(`UPDATE runtime_leases SET ended_at = NULL WHERE job_id = $1`, job)
