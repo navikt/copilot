@@ -211,7 +211,6 @@ func (d *Store) PruneAudit(ctx context.Context) (int64, error) {
 	return n, err
 }
 
-
 // revokeBreakGlassSQL takes EXECUTE on the break-glass function from every
 // role but the owner and a NOLOGIN, non-superuser fleet_break_glass. It runs first and on its own, so
 // a failure to make the role never leaves another grant in place.
