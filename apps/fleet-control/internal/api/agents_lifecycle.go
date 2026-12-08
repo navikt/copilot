@@ -306,6 +306,9 @@ func (d *DB) teamApproveProfile(ctx context.Context, c caller, ns, name string, 
 		if err = profileGenNotBlocked(ctx, tx, ns, name, g); err != nil {
 			return err
 		}
+		if err = notOtherApprover(ctx, tx, "agent_profile_app_approvals", c, ns, name, gen); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `INSERT INTO agent_profile_team_approvals (namespace, name, generation, content_hash, approved_by, approved_by_oid)
 			VALUES ($1, $2, $3, $4, $5, $6::uuid) ON CONFLICT DO NOTHING`, ns, name, gen, hash, c.Ident, c.Oid)
 		if err != nil {
@@ -371,6 +374,9 @@ func (d *DB) appApproveProfile(ctx context.Context, c caller, ns, name string, g
 		if err = profileGenNotBlocked(ctx, tx, ns, name, g); err != nil {
 			return err
 		}
+		if err = notOtherApprover(ctx, tx, "agent_profile_team_approvals", c, ns, name, gen); err != nil {
+			return err
+		}
 		if !g.appNew {
 			return conflict("spec.identity.app", ReasonAppAlreadyKnown, "app %s already has a published profile; submit the profile again, the team's approval is enough", g.Spec.Identity.App)
 		}
@@ -392,6 +398,21 @@ func (d *DB) appApproveProfile(ctx context.Context, c caller, ns, name string, g
 		return errPendingExpired(gen)
 	}
 	return err
+}
+
+// notOtherApprover refuses c when c already approved generation gen in the
+// other role (team or operator group), by oid or NAVident: one person fills one
+// role per generation (#3715, S2). The caller holds the profile row lock.
+func notOtherApprover(ctx context.Context, tx pgx.Tx, table string, c caller, ns, name string, gen int) error {
+	var dup bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+table+` WHERE namespace = $1 AND name = $2 AND generation = $3
+		AND (approved_by_oid = $4::uuid OR approved_by = $5))`, ns, name, gen, c.Oid, c.Ident).Scan(&dup); err != nil {
+		return err
+	}
+	if dup {
+		return stErr(http.StatusForbidden, ReasonSelfApproval, "you already approved generation %d in another role; the team and the operator group need two people", gen)
+	}
+	return nil
 }
 
 // publishIfComplete publishes generation gen once every grant in it is given

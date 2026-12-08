@@ -26,7 +26,7 @@ const nsBase = apisPrefix + "/namespaces/"
 var apisTeams = staticTeams{
 	"team-a":       {"A111111", "A222222"},
 	"copilot":      {"A111111", "C222222"},
-	"aksel-studio": {"A111111", "A555555"},
+	"aksel-studio": {"A111111", "A555555", "A666666"},
 	"team-b":       {"B444444", "B555555"},
 	"platform":     {"P999999"},
 }

@@ -70,34 +70,147 @@ func TestRealPostgresProfileAppApproval(t *testing.T) {
 		t.Fatalf("history lacks the app approval: %s", h)
 	}
 
-	// The app is known now: a later profile for it publishes on grants and the team alone.
-	e.want(200, "POST", base+"/revocation", person("P999999"), `{"reason":"x"}`)
-	sbase := nsBase + "aksel-studio/agentprofiles/second"
-	q := decodeProfile(t, e.want(201, "POST", nsBase+"aksel-studio/agentprofiles", person("A111111"), profileJSON("aksel-studio", "second", "", "team-b/kodeverk=lookup")))
-	e.want(404, "GET", sbase+"/appapproval", appOpTok, "")
+	// #3715 S1: the app is known by its verified client id while a generation for it is live:
+	// a new generation of the same profile publishes on grants and the team alone.
+	body := strings.Replace(profileJSON("aksel-studio", "assistant", got.Metadata.ResourceVersion, "team-b/kodeverk=lookup"), `"requestsPerMinute":30`, `"requestsPerMinute":20`, 1)
+	q := decodeProfile(t, e.want(200, "PUT", base, person("A111111"), body))
+	e.want(404, "GET", app, appOpTok, "")
 	// An operator approval on a known app is 409 with no profile in the body.
-	if out := e.want(409, "POST", sbase+"/appapproval", appOpTok, teamBody(1, q.Status.Pending.ContentHash)); !strings.Contains(out, ReasonAppAlreadyKnown) || strings.Contains(out, `"kind":"AgentProfile"`) {
+	if out := e.want(409, "POST", app, appOpTok, teamBody(2, q.Status.Pending.ContentHash)); !strings.Contains(out, ReasonAppAlreadyKnown) || strings.Contains(out, `"kind":"AgentProfile"`) {
 		t.Fatalf("known app: %s", out)
 	}
-	e.want(200, "POST", sbase+"/approval", person("B444444"), grantBody(1, "team-b/kodeverk", q.Status.Grants[0].ContentHash))
-	e.want(200, "POST", sbase+"/approval", person("A555555"), teamBody(1, q.Status.Pending.ContentHash))
-	if got = decodeProfile(t, e.want(200, "GET", sbase, person("A555555"), "")); got.Status.PublishedGeneration != 1 {
+	e.do("POST", base+"/approval", person("B444444"), grantBody(2, "team-b/kodeverk", q.Status.Grants[0].ContentHash))
+	e.want(200, "POST", base+"/approval", person("A555555"), teamBody(2, q.Status.Pending.ContentHash))
+	if got = decodeProfile(t, e.want(200, "GET", base, person("A555555"), "")); got.Status.PublishedGeneration != 2 {
 		t.Fatalf("a known app must publish without the operator group: %+v", got.Status)
 	}
 	var rows int
-	if err := e.db.pool.QueryRow(context.Background(), `SELECT count(*) FROM agent_profile_app_approvals WHERE name = 'second'`).Scan(&rows); err != nil || rows != 0 {
+	if err := e.db.pool.QueryRow(context.Background(), `SELECT count(*) FROM agent_profile_app_approvals WHERE generation = 2`).Scan(&rows); err != nil || rows != 0 {
 		t.Fatalf("a known app records no operator approval: %d %v", rows, err)
 	}
 
-	// Another app in the same namespace is new again.
+	// Known needs a live, verified generation with the same client id: not revoked, not expired, and this one verified.
+	got = decodeProfile(t, e.want(200, "GET", base, person("A555555"), ""))
+	body = strings.Replace(profileJSON("aksel-studio", "assistant", got.Metadata.ResourceVersion, "team-b/kodeverk=lookup"), `"requestsPerMinute":30`, `"requestsPerMinute":10`, 1)
+	e.want(200, "PUT", base, person("A111111"), body)
+	known := func() bool {
+		var k bool
+		if err := e.db.pool.QueryRow(context.Background(), `SELECT agent_profile_app_known('aksel-studio', 'dev-gcp', 'studio-api', 'assistant', 3)`).Scan(&k); err != nil {
+			t.Fatal(err)
+		}
+		return k
+	}
+	if !known() {
+		t.Fatal("a live generation with the same verified client id must make the app known")
+	}
+	for _, sql := range [][2]string{
+		{`UPDATE agent_profile_resources SET revoked = true WHERE name = 'assistant'`, `UPDATE agent_profile_resources SET revoked = false WHERE name = 'assistant'`},
+		{`UPDATE agent_profile_generations SET expires_at = now() - interval '1 minute' WHERE name = 'assistant' AND generation = 2`, `UPDATE agent_profile_generations SET expires_at = now() + interval '1 day' WHERE name = 'assistant' AND generation = 2`},
+		{`UPDATE agent_profile_generations SET identity_verified_at = NULL WHERE name = 'assistant' AND generation = 3`, `UPDATE agent_profile_generations SET identity_verified_at = now() WHERE name = 'assistant' AND generation = 3`},
+	} {
+		if _, err := e.db.pool.Exec(context.Background(), sql[0]); err != nil {
+			t.Fatal(err)
+		}
+		if known() {
+			t.Errorf("app known after %q", sql[0])
+		}
+		if _, err := e.db.pool.Exec(context.Background(), sql[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// The approved client id is fixed: a new one is a new app, so the database refuses rebinding it (S1 b).
+	if _, err := e.db.pool.Exec(context.Background(), `UPDATE agent_profile_generations SET entra_client_id = '`+otherClientID+`'
+		WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 2`); err == nil {
+		t.Fatal("the database let a published generation take another client id")
+	}
+	// A job order that resolves another client id is refused, not a 500.
+	tx, err := e.db.pool.Begin(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = bindIdentity(context.Background(), tx, &boundProfile{BoundProfile: BoundProfile{Namespace: "aksel-studio", Name: "assistant", Generation: 2}}, otherClientID)
+	_ = tx.Rollback(context.Background())
+	if !hasReason(err, ReasonUnknownClient) {
+		t.Fatalf("rebinding a client id at order: %v", err)
+	}
+
+	// A revoked app is not known: a later profile for it waits for the operator group again (S1 a).
+	e.want(200, "POST", base+"/revocation", person("P999999"), `{"reason":"x"}`)
+	sbase := nsBase + "aksel-studio/agentprofiles/second"
+	r := decodeProfile(t, e.want(201, "POST", nsBase+"aksel-studio/agentprofiles", person("A111111"), profileJSON("aksel-studio", "second", "", "team-b/kodeverk=lookup")))
+	e.want(200, "POST", sbase+"/approval", person("B444444"), grantBody(1, "team-b/kodeverk", r.Status.Grants[0].ContentHash))
+	e.want(200, "POST", sbase+"/approval", person("A555555"), teamBody(1, r.Status.Pending.ContentHash))
+	if got = decodeProfile(t, e.want(200, "GET", sbase, person("A555555"), "")); got.Status.PublishedGeneration != 0 {
+		t.Fatalf("a revoked app must wait for the operator group: %+v", got.Status)
+	}
+	if got = decodeProfile(t, e.want(200, "POST", sbase+"/appapproval", appOpTok, teamBody(1, r.Status.Pending.ContentHash))); got.Status.PublishedGeneration != 1 {
+		t.Fatalf("operator approval must publish: %+v", got.Status)
+	}
+
+	// An expired app is not known either (S1 c).
+	if _, err := e.db.pool.Exec(context.Background(), `UPDATE agent_profile_generations SET expires_at = now() - interval '1 minute' WHERE name = 'second'`); err != nil {
+		t.Fatal(err)
+	}
+	got = decodeProfile(t, e.want(200, "GET", sbase, person("A555555"), ""))
+	body = strings.Replace(profileJSON("aksel-studio", "second", got.Metadata.ResourceVersion, "team-b/kodeverk=lookup"), `"requestsPerMinute":30`, `"requestsPerMinute":20`, 1)
+	q = decodeProfile(t, e.want(200, "PUT", sbase, person("A111111"), body))
+	e.want(200, "GET", sbase+"/appapproval", appOpTok, "")
+	e.do("POST", sbase+"/approval", person("B444444"), grantBody(2, "team-b/kodeverk", q.Status.Grants[0].ContentHash))
+	e.want(200, "POST", sbase+"/approval", person("A555555"), teamBody(2, q.Status.Pending.ContentHash))
+	if got = decodeProfile(t, e.want(200, "GET", sbase, person("A555555"), "")); got.Status.PublishedGeneration != 1 {
+		t.Fatalf("an app with only expired history must wait for the operator group: %+v", got.Status)
+	}
+
+	// Another app in the same namespace is new.
 	third := strings.Replace(profileJSON("aksel-studio", "third", "", "team-b/kodeverk=lookup"), `"studio-api"`, `"other-api"`, 1)
-	e.want(200, "POST", sbase+"/revocation", person("P999999"), `{"reason":"x"}`)
-	r := decodeProfile(t, e.want(201, "POST", nsBase+"aksel-studio/agentprofiles", person("A111111"), third))
+	r = decodeProfile(t, e.want(201, "POST", nsBase+"aksel-studio/agentprofiles", person("A111111"), third))
 	tbase := nsBase + "aksel-studio/agentprofiles/third"
 	e.want(200, "POST", tbase+"/approval", person("B444444"), grantBody(1, "team-b/kodeverk", r.Status.Grants[0].ContentHash))
 	e.want(200, "POST", tbase+"/approval", person("A555555"), teamBody(1, r.Status.Pending.ContentHash))
 	if got = decodeProfile(t, e.want(200, "GET", tbase, person("A555555"), "")); got.Status.PublishedGeneration != 0 {
 		t.Fatalf("a new app in a known namespace must wait for the operator group: %+v", got.Status)
+	}
+}
+
+// #3715 S2: one person fills one approval role per generation: the team or
+// the operator group, by oid or NAVident, in either order and in the database.
+func TestRealPostgresProfileAppApprovalTwoRoles(t *testing.T) {
+	e := newApisEnv(t)
+	e.publish("team-b", "kodeverk", "B444444", "lookup")
+	// A555555 is in aksel-studio and here also in the operator group.
+	both := groupTok(adminID, "A555555", operatorGroupID)
+	base := nsBase + "aksel-studio/agentprofiles/assistant"
+	p := decodeProfile(t, e.want(201, "POST", nsBase+"aksel-studio/agentprofiles", person("A111111"), profileJSON("aksel-studio", "assistant", "", "team-b/kodeverk=lookup")))
+	whole := p.Status.Pending.ContentHash
+	e.want(200, "POST", base+"/approval", person("B444444"), grantBody(1, "team-b/kodeverk", p.Status.Grants[0].ContentHash))
+
+	// Team first, then the operator group: the same oid under another NAVident, and the same NAVident.
+	e.want(200, "POST", base+"/approval", both, teamBody(1, whole))
+	e.wantReason(403, ReasonSelfApproval, "POST", base+"/appapproval", claimsTok(map[string]any{"oid": testOid("A555555")}, adminID, "Q888888", operatorGroupID), teamBody(1, whole))
+	e.wantReason(403, ReasonSelfApproval, "POST", base+"/appapproval", claimsTok(map[string]any{"oid": testOid("Q888888")}, adminID, "A555555", operatorGroupID), teamBody(1, whole))
+	// The database refuses the same publish from an older replica.
+	ctx := context.Background()
+	if _, err := e.db.pool.Exec(ctx, `INSERT INTO agent_profile_app_approvals SELECT namespace, name, generation, content_hash, approved_by, approved_by_oid
+		FROM agent_profile_team_approvals WHERE name = 'assistant'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_resources SET published_generation = 1, pending_generation = NULL WHERE name = 'assistant'`); err == nil {
+		t.Fatal("the database published with one person as team and operator approver")
+	}
+	if _, err := e.db.pool.Exec(ctx, `DELETE FROM agent_profile_app_approvals`); err != nil {
+		t.Fatal(err)
+	}
+
+	// Operator group first, then the team, on a new generation.
+	got := decodeProfile(t, e.want(200, "GET", base, person("A666666"), ""))
+	body := strings.Replace(profileJSON("aksel-studio", "assistant", got.Metadata.ResourceVersion, "team-b/kodeverk=lookup"), `"requestsPerMinute":30`, `"requestsPerMinute":20`, 1)
+	q := decodeProfile(t, e.want(200, "PUT", base, person("A111111"), body))
+	e.do("POST", base+"/approval", person("B444444"), grantBody(2, "team-b/kodeverk", q.Status.Grants[0].ContentHash))
+	e.want(200, "POST", base+"/appapproval", both, teamBody(2, q.Status.Pending.ContentHash))
+	e.wantReason(403, ReasonSelfApproval, "POST", base+"/approval", both, teamBody(2, q.Status.Pending.ContentHash))
+	if got = decodeProfile(t, e.want(200, "POST", base+"/approval", person("A666666"), teamBody(2, q.Status.Pending.ContentHash))); got.Status.PublishedGeneration != 2 {
+		t.Fatalf("two people must publish: %+v", got.Status)
 	}
 }
 
@@ -150,5 +263,23 @@ func TestRealPostgresProfileAppApprovalConcurrent(t *testing.T) {
 	all("/appapproval", appOpTok)
 	if c := published(); c != 1 {
 		t.Fatalf("%d profiles published with the operator group, want 1", c)
+	}
+}
+
+// #3715 S7: only a person via my-copilot is person origin; an app client or the CI path is CI.
+func TestCallerOrigin(t *testing.T) {
+	for _, tc := range []struct {
+		c    caller
+		want string
+	}{
+		{caller{Ident: "A111111", Oid: testOid("A111111")}, originPerson},
+		{caller{Ident: "A111111", Oid: testOid("A111111"), CI: true}, originCI},
+		{caller{Ident: "A111111", Oid: testOid("A111111"), ClientID: otherClientID}, originCI},
+		{caller{Ident: "A111111"}, originCI},
+		{caller{Ident: "seed", Kind: "System"}, originCI},
+	} {
+		if got := tc.c.origin(); got != tc.want {
+			t.Errorf("%+v: origin %q, want %q", tc.c, got, tc.want)
+		}
 	}
 }
