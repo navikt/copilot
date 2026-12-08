@@ -182,3 +182,16 @@ describe("team copilot approval on the agent profile", () => {
     expect(screen.getByRole("heading", { name: label })).toBeTruthy();
   });
 });
+
+describe("next step for a published profile", () => {
+  it("names team copilot when the next version waits for it", async () => {
+    const { agentNextStep } = await import("./fleet-status");
+    const p = profile({
+      conditions: [
+        { type: "Published", status: "True", reason: "Published" },
+        { type: "PendingApproval", status: "True", reason: "AwaitingOperatorApproval" },
+      ],
+    } as Partial<AgentProfile["status"]>);
+    expect(agentNextStep(p)).toContain("Team copilot godkjenner versjon 3");
+  });
+});

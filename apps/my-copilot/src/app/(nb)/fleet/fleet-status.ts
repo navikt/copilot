@@ -52,12 +52,13 @@ export function agentNextStep(p: AgentProfile): string {
   if (hasCondition(p, "Revoked") || hasCondition(p, "Expired")) return "Ingen.";
   const left = awaiting(p);
   if (left.length) return `Teamet bak hver MCP-server må godkjenne tilgang. Venter på: ${left.join(", ")}.`;
+  // A published profile can wait for team copilot on its next version.
+  if (p.status.conditions?.some((c) => c.reason === "AwaitingOperatorApproval"))
+    return `${p.metadata.namespace} har godkjent. Team copilot godkjenner versjon ${p.status.pending?.generation}, fordi agentprofilen blir «På vegne av team» for første gang.`;
   if (hasCondition(p, "Published"))
     return p.status.expiresAt
       ? `Ingenting å gjøre. Godkjenningen gjelder til ${date(p.status.expiresAt)}.`
       : "Ingenting å gjøre. Profilen er godkjent.";
-  if (p.status.conditions?.some((c) => c.reason === "AwaitingOperatorApproval"))
-    return `${p.metadata.namespace} har godkjent. Team copilot godkjenner versjon ${p.status.pending?.generation}, fordi agentprofilen blir «På vegne av team» for første gang.`;
   if (p.status.conditions?.some((c) => c.reason === "AwaitingTeamApproval"))
     return `En annen på ${p.metadata.namespace} enn den som sendte inn, må godkjenne profilen.`;
   return "Ingenting å gjøre. Profilen blir godkjent når alle team har godkjent tilgangen.";

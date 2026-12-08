@@ -54,7 +54,7 @@ export default async function AgentPage({ params }: Props) {
           () => null
         )
       : null;
-    return { profile, events, teams: me.teams, me: me.name, bindings, operatorView: !!operator };
+    return { profile, events, teams: me.teams, me: me.name, bindings, operatorView: !!operator, member };
   });
 
   return (
@@ -62,10 +62,15 @@ export default async function AgentPage({ params }: Props) {
       nav={"data" in result ? await navFor(result.data.teams) : undefined}
       title={name}
       description={`Agentprofil i ${namespace}`}
-      crumbs={[
-        { label: namespace, href: `/fleet?team=${namespace}` },
-        { label: "Agentprofiler", href: `/fleet/agenter?team=${namespace}` },
-      ]}
+      crumbs={
+        // Team copilot outside the team cannot open the team's pages.
+        "data" in result && !result.data.member && result.data.operatorView
+          ? [{ label: "App-tilgang til godkjenning", href: "/fleet/app-tilgang" }]
+          : [
+              { label: namespace, href: `/fleet?team=${namespace}` },
+              { label: "Agentprofiler", href: `/fleet/agenter?team=${namespace}` },
+            ]
+      }
       titleTag={"data" in result ? <AgentStatusTag profile={result.data.profile} /> : undefined}
     >
       {"problem" in result ? (

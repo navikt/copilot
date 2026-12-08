@@ -391,7 +391,7 @@ export function AgentDetailView({
         {p.status.teamApprovedBy && (
           <BodyShort>
             Godkjent av teamet:{" "}
-            {[actorName(p.status.teamApprovedBy), p.status.teamApprovedAt && date(p.status.teamApprovedAt)]
+            {[person(p.status.teamApprovedBy), p.status.teamApprovedAt && date(p.status.teamApprovedAt)]
               .filter(Boolean)
               .join(", ")}
           </BodyShort>
@@ -501,7 +501,7 @@ export function AgentDetailView({
             : []),
         ]}
       />
-      {events && <Historikk events={events} />}
+      {events && <Historikk events={events} name={person} />}
     </VStack>
   );
 }
