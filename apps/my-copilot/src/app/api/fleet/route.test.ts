@@ -862,7 +862,7 @@ describe("POST /api/fleet", () => {
   });
 
   it.each([
-    [409, "AppAlreadyKnown", "Appen har allerede en publisert profil, så teamets godkjenning er nok."],
+    [409, "AppAlreadyKnown", "Workloaden er allerede i bruk med samme klient-ID, så teamets godkjenning er nok."],
     [409, "GenerationNotPending", "Versjonen er endret eller allerede avgjort, kanskje av en annen på team copilot."],
     [409, "ContentHashMismatch", "Profilen er endret siden du åpnet siden."],
     [409, "AlreadyGranted", "Appen er allerede godkjent."],

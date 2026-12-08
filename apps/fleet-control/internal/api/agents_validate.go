@@ -13,12 +13,7 @@ import (
 // validateProfileSpec checks spec on its own and returns it normalised:
 // grants sorted by serverRef, tools sorted.
 func validateProfileSpec(spec AgentProfileSpec) (AgentProfileSpec, error) {
-	id := spec.Identity
 	switch {
-	case !dnsLabelRegex.MatchString(id.App):
-		return spec, invalid("spec.identity.app", "must be a lowercase DNS label")
-	case !dnsLabelRegex.MatchString(id.Cluster):
-		return spec, invalid("spec.identity.cluster", "must be a lowercase DNS label")
 	case spec.Mode != "Delegated":
 		return spec, invalid("spec.mode", "must be Delegated in phase 1")
 	case len(spec.Grants) == 0 || len(spec.Grants) > 20:
@@ -65,15 +60,14 @@ func validateProfileSpec(spec AgentProfileSpec) (AgentProfileSpec, error) {
 	return spec, nil
 }
 
-// grantHash covers what the server's owner team sees: identity, mode,
-// quota and their one grant (owner decision 13).
+// grantHash covers what the server's owner team sees: mode, quota and
+// their one grant (owner decision 13).
 func grantHash(spec AgentProfileSpec, g AgentGrantV1) (string, error) {
 	return canon.Hash(struct {
-		Identity AgentIdentityV1 `json:"identity"`
-		Mode     string          `json:"mode"`
-		Quota    AgentQuotaV1    `json:"quota"`
-		Grant    AgentGrantV1    `json:"grant"`
-	}{spec.Identity, spec.Mode, spec.Quota, g})
+		Mode  string       `json:"mode"`
+		Quota AgentQuotaV1 `json:"quota"`
+		Grant AgentGrantV1 `json:"grant"`
+	}{spec.Mode, spec.Quota, g})
 }
 
 // checkGrantServers requires every grant to name a published, unrevoked

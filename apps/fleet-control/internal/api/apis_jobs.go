@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/navikt/copilot/fleet-control/internal/auth"
 )
@@ -85,23 +84,15 @@ var legacyJobName = regexp.MustCompile(`^job-[0-9]+$`)
 // boundProfile is a published, live agent profile.
 type boundProfile struct {
 	BoundProfile
-	write    bool // some grant allows more than Read
-	identity AgentIdentityV1
+	write bool // some grant allows more than Read
 }
 
-// orderableProfileSQL is liveProfileSQL without the identity check: a job
-// order resolves the identity itself and verifies the generation in the
-// insert's transaction (bindIdentity).
+// orderableProfileSQL selects a published, live profile generation.
 const orderableProfileSQL = `SELECT r.namespace, r.name, g.generation, g.spec::text
 	FROM agent_profile_resources r
 	JOIN agent_profile_generations g ON g.namespace = r.namespace AND g.name = r.name AND g.generation = r.published_generation
 	WHERE NOT r.revoked AND g.revoked_at IS NULL AND NOT g.blocked AND g.approved_at IS NOT NULL
 	  AND g.expires_at > now() AND `
-
-// liveProfileSQL checks the profile and its published generation. Used by
-// jobScope so a delegated app can still read and terminate existing jobs
-// after a single grant or MCP server is revoked.
-const liveProfileSQL = orderableProfileSQL + `g.identity_verified_at IS NOT NULL AND `
 
 // profileGrantsLiveSQL requires every grant on generation g (at least one) to
 // have an unrevoked agent_profile_grants row matching g.grant_hashes, a
@@ -166,7 +157,6 @@ func scanLiveProfile(row pgx.Row) (*boundProfile, error) {
 	if err := json.Unmarshal([]byte(raw), &spec); err != nil {
 		return nil, err
 	}
-	p.identity = spec.Identity
 	for _, g := range spec.Grants {
 		// Ranked read < propose < write; anything above read, unknown included, is write.
 		p.write = p.write || riskRank[strings.ToLower(g.MaxRisk)] != riskRank["read"]
@@ -174,25 +164,46 @@ func scanLiveProfile(row pgx.Row) (*boundProfile, error) {
 	return &p, nil
 }
 
+// boundBinding is the live WorkloadBinding an app's token resolves to.
+type boundBinding struct {
+	NS, Name, UID string
+	Gen           int
+	Profile       string
+	ClientID      string
+	Cluster, App  string
+}
+
+// liveBindingSQL finds the live workload for a client id ($1) and its
+// published, unrevoked binding. The live index allows one row per client id.
+const liveBindingSQL = `SELECT r.namespace, r.name, r.uid::text, r.published_generation, g.spec->'profileRef'->>'name', w.client_id::text, w.cluster, w.app
+	FROM workload_binding_workloads w
+	JOIN workload_binding_resources r ON r.namespace = w.namespace AND r.name = w.name AND r.published_generation = w.generation
+	JOIN workload_binding_generations g ON g.namespace = w.namespace AND g.name = w.name AND g.generation = w.generation
+	WHERE w.live AND NOT r.revoked AND g.revoked_at IS NULL AND w.client_id = $1::uuid`
+
 // jobScope checks that c may use agent jobs in ns. A person must be a
-// member (404 otherwise). A delegated app must be the identity of a live
-// published profile (401 otherwise), and that profile must be in ns (404).
-// The returned profile is the app's, nil for a person.
-func jobScope(ctx context.Context, db *DB, c caller, ns string) (*boundProfile, error) {
+// member (404 otherwise). A delegated app must be a workload in a live
+// WorkloadBinding (401 otherwise), and that binding must be in ns (404).
+// The returned binding is the app's, nil for a person.
+func jobScope(ctx context.Context, db *DB, c caller, ns string) (*boundBinding, error) {
 	if c.ClientID == "" {
 		return nil, memberOf(c, ns)
 	}
-	p, err := scanLiveProfile(db.pool.QueryRow(ctx, liveProfileSQL+`r.published_client_id = $1::uuid AND g.entra_client_id = $1::uuid`, c.ClientID))
+	if !uuidRegex.MatchString(c.ClientID) {
+		return nil, stErr(http.StatusUnauthorized, ReasonUnknownClient, "the token's client is not a workload in a workload binding")
+	}
+	var b boundBinding
+	err := db.pool.QueryRow(ctx, liveBindingSQL, c.ClientID).Scan(&b.NS, &b.Name, &b.UID, &b.Gen, &b.Profile, &b.ClientID, &b.Cluster, &b.App)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, stErr(http.StatusUnauthorized, ReasonUnknownClient, "the token's client is not a published agent profile")
+		return nil, stErr(http.StatusUnauthorized, ReasonUnknownClient, "the token's client is not a workload in a workload binding")
 	}
 	if err != nil {
 		return nil, err
 	}
-	if p.Namespace != ns {
+	if b.NS != ns {
 		return nil, errV1NotFound
 	}
-	return p, nil
+	return &b, nil
 }
 
 // appClientID resolves an agent app's client id on every call (00 del 9 S6).
@@ -203,7 +214,7 @@ func (s *server) appClientID(cluster, ns, app string) (string, error) {
 	case errors.Is(err, auth.ErrNotPreAuthorized):
 		return "", stErr(http.StatusForbidden, ReasonAppNotPreAuthorized, "%s:%s:%s is not pre-authorized: add it to fleet-control's accessPolicy.inbound", cluster, ns, app)
 	case err != nil:
-		// The names come from the profile; strip line breaks before logging.
+		// The names come from the request; strip line breaks before logging.
 		slog.Warn("agent identity lookup failed", "err", strings.ReplaceAll(strings.ReplaceAll(err.Error(), "\n", ""), "\r", ""))
 		return "", stErr(http.StatusServiceUnavailable, ReasonIdentityLookupFailed, "the app's client id cannot be looked up")
 	}
@@ -215,67 +226,8 @@ func hasReason(err error, reason string) bool {
 	return ok && st.reason == reason
 }
 
-// appProfileByLookup finds the one profile in ns whose app resolves to
-// clientID, for a delegated app whose id no order has published yet, or
-// whose id changed. Two matches are ambiguous and refused.
-func (s *server) appProfileByLookup(ctx context.Context, db *DB, clientID, ns string) (*boundProfile, error) {
-	rows, err := db.pool.Query(ctx, orderableProfileSQL+`r.namespace = $1 ORDER BY r.name`, ns)
-	if err != nil {
-		return nil, err
-	}
-	profiles, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*boundProfile, error) { return scanLiveProfile(row) })
-	if err != nil {
-		return nil, err
-	}
-	var match *boundProfile
-	for _, p := range profiles {
-		id, err := s.appClientID(p.identity.Cluster, p.Namespace, p.identity.App)
-		if hasReason(err, ReasonAppNotPreAuthorized) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		if id != clientID {
-			continue
-		}
-		if match != nil {
-			return nil, conflict("spec.identity.app", ReasonClientIDInUse, "the app is the identity of more than one profile in %s", ns)
-		}
-		match = p
-	}
-	if match != nil {
-		return match, nil
-	}
-	return nil, stErr(http.StatusUnauthorized, ReasonUnknownClient, "the token's client is not a published agent profile")
-}
-
-// bindIdentity verifies generation p with the resolved clientID in the job
-// insert's transaction and publishes the id to the gateway. An id that has
-// changed after approval is refused: the operator group approves a new one (#3715).
-func bindIdentity(ctx context.Context, tx pgx.Tx, p *boundProfile, clientID string) error {
-	if entraIssuer == "" {
-		return stErr(http.StatusServiceUnavailable, ReasonIssuerNotConfigured, "the identity issuer is not configured")
-	}
-	if err := releaseExpiredClientIDs(ctx, tx, clientID); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `UPDATE agent_profile_generations SET
-		identity_verified_at = CASE WHEN entra_client_id = $4::uuid AND identity_verified_at IS NOT NULL THEN identity_verified_at ELSE now() END,
-		entra_client_id = $4::uuid, identity_issuer = $5, identity_subject = $4
-		WHERE namespace = $1 AND name = $2 AND generation = $3`, p.Namespace, p.Name, p.Generation, clientID, entraIssuer); err != nil {
-		if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.ConstraintName == "agent_profile_client_fixed" {
-			return stErr(http.StatusForbidden, ReasonUnknownClient, "the app's client id changed after the profile was approved; submit the profile again for the operator group")
-		}
-		return err
-	}
-	_, err := tx.Exec(ctx, `UPDATE agent_profile_resources SET published_client_id = $4::uuid
-		WHERE namespace = $1 AND name = $2 AND published_generation = $3 AND NOT revoked AND published_client_id IS DISTINCT FROM $4::uuid`, p.Namespace, p.Name, p.Generation, clientID)
-	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" {
-		return conflict("spec.identity.app", ReasonClientIDInUse, "the app's client id is in another live profile")
-	}
-	return err
-}
+// orderHook runs between an order's checks and its transaction; tests only.
+var orderHook = func() {}
 
 // ordererKey is (orderer_client_id, orderer_subject) for c.
 func ordererKey(c caller) (string, string) {
@@ -375,9 +327,25 @@ func upperFirst(s string) string {
 	return strings.ToUpper(s[:1]) + s[1:]
 }
 
+// jobReadScope is jobScope for reading jobs: a delegated app reads nothing
+// once its binding's profile is revoked, blocked or expired. A revoked grant
+// alone keeps reads open, so the app can see why its jobs stopped.
+func jobReadScope(ctx context.Context, db *DB, c caller, ns string) error {
+	b, err := jobScope(ctx, db, c, ns)
+	if err != nil || b == nil {
+		return err
+	}
+	var ok bool
+	err = db.pool.QueryRow(ctx, `SELECT EXISTS (`+orderableProfileSQL+`r.namespace = $1 AND r.name = $2)`, b.NS, b.Profile).Scan(&ok)
+	if err == nil && !ok {
+		return errV1NotFound
+	}
+	return err
+}
+
 func listJobsV1(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
 	ns := r.PathValue("namespace")
-	if _, err := jobScope(r.Context(), db, c, ns); err != nil {
+	if err := jobReadScope(r.Context(), db, c, ns); err != nil {
 		return err
 	}
 	client, subject := ordererKey(c)
@@ -398,7 +366,7 @@ func listJobsV1(w http.ResponseWriter, r *http.Request, c caller, db *DB) error 
 
 func getJobV1(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
 	ns := r.PathValue("namespace")
-	if _, err := jobScope(r.Context(), db, c, ns); err != nil {
+	if err := jobReadScope(r.Context(), db, c, ns); err != nil {
 		return err
 	}
 	client, subject := ordererKey(c)
@@ -445,18 +413,13 @@ func canonJobSpec(spec AgentJobSpec, p *boundProfile) (AgentJobSpec, error) {
 
 func (s *server) createJobV1(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
 	ctx, ns := r.Context(), r.PathValue("namespace")
-	app, err := jobScope(ctx, db, c, ns)
-	// An app's order always resolves every profile in ns, so a second
-	// profile for the same app is refused even when one holds the id.
-	if c.ClientID != "" && (err == nil || hasReason(err, ReasonUnknownClient)) {
-		app, err = s.appProfileByLookup(ctx, db, c.ClientID, ns)
-	}
+	b, err := jobScope(ctx, db, c, ns)
 	if err != nil {
 		return err
 	}
-	// F148: only members of the team that owns the app's profile order through it.
-	if app != nil && !c.in(app.Namespace) {
-		return stErr(http.StatusForbidden, ReasonNotTeamMember, "Du er ikke medlem av teamet som eier appen. Bare medlemmer av teamet kan bestille agentjobber gjennom den.")
+	// F148: only members of the binding's team order through its workloads.
+	if b != nil && !c.in(b.NS) {
+		return stErr(http.StatusForbidden, ReasonNotTeamMember, "Du er ikke medlem av team %s. Bare medlemmer av teamet kan bestille agentjobber gjennom appen.", b.NS)
 	}
 	in, err := decodeResource[AgentJobSpec](w, r, "AgentJob", ns, "")
 	if err != nil {
@@ -469,41 +432,36 @@ func (s *server) createJobV1(w http.ResponseWriter, r *http.Request, c caller, d
 	if len(in.Metadata.Labels) > 0 || len(in.Metadata.Annotations) > 0 {
 		return invalid("metadata", "labels and annotations are not supported on AgentJob")
 	}
-	var p *boundProfile
 	ref := in.Spec.AgentProfile
 	switch {
-	case app != nil && ref != nil && (ref.Namespace != app.Namespace || ref.Name != app.Name):
-		return invalid("spec.agentProfile", "must be the profile of the ordering app, %s/%s", app.Namespace, app.Name)
-	case app == nil && ref == nil:
+	case b != nil && ref != nil && (ref.Namespace != b.NS || ref.Name != b.Profile):
+		return invalid("spec.agentProfile", "must be the agent profile of the ordering app's workload binding, %s/%s", b.NS, b.Profile)
+	case b != nil:
+		ref = &ProfileRef{Namespace: b.NS, Name: b.Profile}
+	case ref == nil:
 		return invalid("spec.agentProfile", "is required")
-	case app == nil:
-		if ref.Namespace != ns {
-			return invalid("spec.agentProfile", "must be a profile in %s", ns)
-		}
-		p, err = scanLiveProfile(db.pool.QueryRow(ctx, orderableProfileSQL+profileGrantsLiveSQL+` AND r.namespace = $1 AND r.name = $2`, ref.Namespace, ref.Name))
-		if errors.Is(err, pgx.ErrNoRows) {
-			return invalid("spec.agentProfile", "%s/%s is not a published agent profile with active grants", ref.Namespace, ref.Name)
-		}
-		if err != nil {
-			return err
-		}
-	default:
-		p, err = scanLiveProfile(db.pool.QueryRow(ctx, orderableProfileSQL+profileGrantsLiveSQL+` AND r.namespace = $1 AND r.name = $2`, app.Namespace, app.Name))
-		if errors.Is(err, pgx.ErrNoRows) {
-			return invalid("spec.agentProfile", "%s/%s is not a published agent profile with active grants", app.Namespace, app.Name)
-		}
-		if err != nil {
-			return err
-		}
+	case ref.Namespace != ns:
+		return invalid("spec.agentProfile", "must be a profile in %s", ns)
 	}
-	// Looked up on every order, not only the first: an app taken out of
-	// accessPolicy.inbound stops getting jobs (00 del 9 S6).
-	clientID, err := s.appClientID(p.identity.Cluster, p.Namespace, p.identity.App)
-	if err != nil {
+	p, err := scanLiveProfile(db.pool.QueryRow(ctx, orderableProfileSQL+profileGrantsLiveSQL+` AND r.namespace = $1 AND r.name = $2`, ref.Namespace, ref.Name))
+	switch {
+	case errors.Is(err, pgx.ErrNoRows) && b != nil:
+		return stErr(http.StatusForbidden, ReasonBindingNotReady, "the agent profile %s/%s of workload binding %s is not published with active grants", b.NS, b.Profile, b.Name)
+	case errors.Is(err, pgx.ErrNoRows):
+		return invalid("spec.agentProfile", "%s/%s is not a published agent profile with active grants", ref.Namespace, ref.Name)
+	case err != nil:
 		return err
 	}
-	if app != nil && clientID != c.ClientID {
-		return stErr(http.StatusUnauthorized, ReasonUnknownClient, "the token's client is not the profile's app")
+	// Looked up on every order: an app taken out of accessPolicy.inbound, or
+	// recreated with another client id, stops getting jobs (00 del 9 S6).
+	if b != nil {
+		id, lookupErr := s.appClientID(b.Cluster, b.NS, b.App)
+		if lookupErr != nil {
+			return lookupErr
+		}
+		if id != b.ClientID {
+			return stErr(http.StatusForbidden, ReasonUnknownClient, "the client id of %s:%s:%s has changed since the workload binding was approved; team %s submits it again", b.Cluster, b.NS, b.App, b.NS)
+		}
 	}
 	spec, err := canonJobSpec(in.Spec, p)
 	if err != nil {
@@ -544,6 +502,12 @@ func (s *server) createJobV1(w http.ResponseWriter, r *http.Request, c caller, d
 		return err
 	}
 	actor := c.actor()
+	var bindingUID, workloadClient *string
+	var bindingGen *int
+	if b != nil {
+		bindingUID, bindingGen, workloadClient = &b.UID, &b.Gen, &b.ClientID
+	}
+	orderHook()
 	var id int64
 	// Before the insert, so the token never outlives created_at + max runtime.
 	orderedAt := time.Now()
@@ -573,7 +537,19 @@ func (s *server) createJobV1(w http.ResponseWriter, r *http.Request, c caller, d
 			return stErr(http.StatusServiceUnavailable, ReasonKillSwitchOn, "the kill switch is on for %s", ns)
 		}
 		// Lifecycle writers lock the resource first; so does the order, so a
-		// revocation either commits before the check below or waits for the job.
+		// revocation either commits before the checks below or waits for the job.
+		if b != nil {
+			if _, lockErr := tx.Exec(ctx, `SELECT 1 FROM workload_binding_resources WHERE namespace = $1 AND name = $2 FOR UPDATE`, b.NS, b.Name); lockErr != nil {
+				return lockErr
+			}
+			var bound bool
+			if liveErr := tx.QueryRow(ctx, `SELECT EXISTS (`+liveBindingSQL+` AND r.uid = $2::uuid AND g.spec->'profileRef'->>'name' = $3 AND r.published_generation = $4)`, b.ClientID, b.UID, b.Profile, b.Gen).Scan(&bound); liveErr != nil {
+				return liveErr
+			}
+			if !bound {
+				return stErr(http.StatusForbidden, ReasonBindingNotReady, "workload binding %s no longer binds this app to agent profile %s", b.Name, b.Profile)
+			}
+		}
 		if _, lockErr := tx.Exec(ctx, `SELECT 1 FROM agent_profile_resources WHERE namespace = $1 AND name = $2 FOR UPDATE`, p.Namespace, p.Name); lockErr != nil {
 			return lockErr
 		}
@@ -584,16 +560,14 @@ func (s *server) createJobV1(w http.ResponseWriter, r *http.Request, c caller, d
 		if !live {
 			return invalid("spec.agentProfile", "%s/%s is not a published agent profile with active grants", p.Namespace, p.Name)
 		}
-		if bindErr := bindIdentity(ctx, tx, p, clientID); bindErr != nil {
-			return bindErr
-		}
 		insErr := tx.QueryRow(ctx, `INSERT INTO runtime_jobs (id, team, kind, params, on_expiry, max_attempts, created_by, created_by_kind, created_by_client_id, created_by_oid,
-				name, submitted_spec, orderer_client_id, orderer_subject, agent_profile_generation, orderer_issuer, orderer_client, orderer_sub)
+				name, submitted_spec, orderer_client_id, orderer_subject, agent_profile_generation, orderer_issuer, orderer_client, orderer_sub,
+				workload_binding_uid, workload_binding_generation, workload_client_id)
 			VALUES (COALESCE(NULLIF($16::bigint, 0), nextval(pg_get_serial_sequence('runtime_jobs', 'id'))), $1, $2, $3::jsonb, $4, $5, $6, $7, $15, $9::uuid, $10, $11::jsonb, $8, $12, $13,
-				CASE WHEN $8 <> '' THEN $14 END, NULLIF($8, ''), CASE WHEN $8 <> '' THEN $12 END)
+				CASE WHEN $8 <> '' THEN $14 END, NULLIF($8, ''), CASE WHEN $8 <> '' THEN $12 END, $17::uuid, $18, $19::uuid)
 			ON CONFLICT (team, orderer_client_id, orderer_subject, name) WHERE name IS NOT NULL DO NOTHING RETURNING id`,
 			ns, spec.Type, string(spec.Params), strings.ToLower(spec.OnExpiry), spec.MaxAttempts, actor.Name, actor.Kind, client, c.Oid,
-			name, string(specJSON), subject, p.Generation, entraIssuer, c.Azp, reserved).Scan(&id)
+			name, string(specJSON), subject, p.Generation, entraIssuer, c.Azp, reserved, bindingUID, bindingGen, workloadClient).Scan(&id)
 		if insErr != nil {
 			return insErr
 		}

@@ -59,6 +59,9 @@ type Config struct {
 	Now              func() time.Time // test seam
 }
 
+// JobBudgetCapMicroUSD mirrors fleet-control's api.JobBudgetCapMicroUSD (separate Go module); keep them equal.
+const JobBudgetCapMicroUSD int64 = 5_000_000
+
 // ErrDisabled is returned by New when the switch is off.
 var ErrDisabled = errors.New("vertex proxy is off")
 
@@ -82,6 +85,8 @@ func (c Config) validate() error {
 		return errors.New("CallDeadline must be in (0, 15m]")
 	case c.RevalidateEvery <= 0 || c.RevalidateEvery > 10*time.Second:
 		return errors.New("RevalidateEvery must be in (0, 10s]")
+	case cost(c.MaxBodyBytes+outboundSlack, c.Price.InputPerMTok)+cost(c.MaxOutputTokens, c.Price.OutputPerMTok) >= JobBudgetCapMicroUSD:
+		return errors.New("the largest hold must stay under the job budget cap")
 	}
 	return nil
 }

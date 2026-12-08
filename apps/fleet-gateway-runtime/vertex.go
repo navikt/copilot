@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/navikt/copilot/fleet-gateway-runtime/internal/vertexproxy"
+	"github.com/navikt/copilot/lib/actorjwt"
 )
 
 // Fixed for dev (#3369). Only the price and the app role come from the environment.
@@ -72,7 +73,7 @@ func newVertexProxy(ctx context.Context, getenv func(string) string, s seams) (*
 	if ic == nil {
 		ic = s.client
 	}
-	ver, err := vertexproxy.NewActorVerifier(ctx, cfg.Issuer, ic, nil)
+	ver, err := actorjwt.New(ctx, cfg.Issuer, ic, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -165,14 +166,36 @@ func (a *leaseAuthz) check(ctx context.Context, act vertexproxy.Actor) (*vertexp
 }
 
 type activeLease struct {
-	JobID      int64  `json:"job_id"`
-	Team       string `json:"team"`
-	Attempt    int64  `json:"attempt"`
-	LeaseID    string `json:"lease_id"`
-	Profile    string `json:"profile_client_id"`
-	TTLSeconds *int   `json:"lease_ttl_seconds"` // nil: missing, an outage; 0: the lease has ended
-	Command    string `json:"command"`
+	JobID      int64      `json:"job_id"`
+	Team       string     `json:"team"`
+	Attempt    int64      `json:"attempt"`
+	LeaseID    string     `json:"lease_id"`
+	Workload   nullableID `json:"workload_client_id"`
+	TTLSeconds *int       `json:"lease_ttl_seconds"` // nil: missing, an outage; 0: the lease has ended
+	Command    string     `json:"command"`
 	validUntil time.Time
+}
+
+// nullableID is a client id that must be present: null is a person's job from my-copilot, a missing key is
+// a malformed answer (an older fleet-control), never a person's job.
+type nullableID struct {
+	set bool
+	v   *string
+}
+
+func (n *nullableID) UnmarshalJSON(b []byte) error {
+	n.set = true
+	if string(b) == "null" {
+		return nil
+	}
+	return json.Unmarshal(b, &n.v)
+}
+
+func (n nullableID) String() string {
+	if n.v == nil {
+		return ""
+	}
+	return *n.v
 }
 
 func (a *leaseAuthz) m2mToken(ctx context.Context) (string, error) {
@@ -237,7 +260,7 @@ func (a *leaseAuthz) lookup(ctx context.Context, act vertexproxy.Actor) (activeL
 		return activeLease{}, noPublish, fmt.Errorf("lease lookup: %w", err)
 	}
 	// The attempt and team must be the token's own: fleet-control compares them too, this is the second check.
-	if l.JobID != id || l.Team != act.Team || l.Attempt != attempt || !uuidRe.MatchString(l.Profile) || l.LeaseID == "" || l.TTLSeconds == nil || *l.TTLSeconds < 0 || *l.TTLSeconds > 3600 ||
+	if l.JobID != id || l.Team != act.Team || l.Attempt != attempt || !l.Workload.set || (l.Workload.v != nil && !uuidRe.MatchString(*l.Workload.v)) || l.LeaseID == "" || l.TTLSeconds == nil || *l.TTLSeconds < 0 || *l.TTLSeconds > 3600 ||
 		(l.Command != "continue" && l.Command != "cancel") {
 		return activeLease{}, noPublish, errors.New("lease lookup: malformed answer")
 	}
@@ -258,7 +281,7 @@ func (a *leaseAuthz) Authorize(ctx context.Context, act vertexproxy.Actor, _ str
 	if err != nil {
 		return vertexproxy.Grant{}, err
 	}
-	return vertexproxy.Grant{Team: l.Team, JobID: act.JobID, Attempt: act.Attempt, LeaseID: l.LeaseID, Profile: l.Profile, Lease: gen}, nil
+	return vertexproxy.Grant{Team: l.Team, JobID: act.JobID, Attempt: act.Attempt, LeaseID: l.LeaseID, Workload: l.Workload.String(), Lease: gen}, nil
 }
 
 // Revalidate fails once the grant's lease generation has ended, and the lookup itself may not run past its end,

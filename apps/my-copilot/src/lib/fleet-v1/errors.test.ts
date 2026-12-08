@@ -9,6 +9,10 @@ const reasons: string[] = JSON.parse(
 const outOfScope = [
   "AlreadyKilling",
   "AppAlreadyKnown",
+  "BindingNarrowed",
+  "BindingNotReady",
+  "BindingRevoked",
+  "ClientIDChanged",
   "JobNotActive",
   "KillSwitchOn",
   "LeaseEnded",
@@ -16,6 +20,7 @@ const outOfScope = [
   "NotTeamMember",
   "OrdererUnknown",
   "OverSnapshotBudget",
+  "WorkloadInUse",
 ];
 
 it.each([

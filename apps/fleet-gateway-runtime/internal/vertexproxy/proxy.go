@@ -25,7 +25,7 @@ type AuditRecord struct {
 	Team            string    `json:"team"`
 	JobID           string    `json:"jobId"`
 	LeaseID         string    `json:"leaseId"`
-	Profile         string    `json:"profile"`
+	Workload        string    `json:"workloadClientId,omitempty"`
 	Model           string    `json:"model"`
 	Project         string    `json:"project"`
 	Region          string    `json:"region"`
@@ -71,7 +71,7 @@ type Handler struct {
 	d      Deps
 	client *http.Client
 	mu     sync.Mutex
-	busy   map[string]int // open calls per profile and job
+	busy   map[string]int // open calls per team and job
 }
 
 // MaxCallsPerJob keeps one job from taking every in-flight slot of the runtime (night review S1).
@@ -184,7 +184,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, ErrNoAccess):
 		forbidden(w)
 		return
-	case err != nil || g.Team != act.Team || g.JobID != act.JobID || g.Attempt != act.Attempt || g.LeaseID == "" || g.Profile == "" || g.Lease == nil:
+	case err != nil || g.Team != act.Team || g.JobID != act.JobID || g.Attempt != act.Attempt || g.LeaseID == "" || g.Lease == nil:
 		reply(w, http.StatusServiceUnavailable, "unavailable")
 		return
 	}
@@ -194,7 +194,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		forbidden(w)
 		return
 	}
-	jobKey := g.Profile + "\x00" + g.JobID
+	jobKey := g.Team + "\x00" + g.JobID
 	if !h.enter(jobKey) {
 		reply(w, http.StatusTooManyRequests, "too_many_calls")
 		return
@@ -221,19 +221,23 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	reserve := cost(int64(len(out)), h.cfg.Price.InputPerMTok) + cost(sent.GenerationConfig.MaxOutputTokens, h.cfg.Price.OutputPerMTok)
 
 	callID := newCallID()
-	rec := AuditRecord{CallID: callID, Team: g.Team, JobID: g.JobID, LeaseID: g.LeaseID, Profile: g.Profile,
+	rec := AuditRecord{CallID: callID, Team: g.Team, JobID: g.JobID, LeaseID: g.LeaseID, Workload: g.Workload,
 		Model: ModelNeon, Project: h.cfg.Project, Region: Location, RequestBytes: len(out), ReservedMicro: reserve}
 	// Admission is recorded in the same commit as the hold. No record, no hold, no call.
 	// The job's cap in fleet-control first; no 200 there, no call.
-	if err := h.d.Budget.Reserve(r.Context(), g.JobID, g.LeaseID, callID, reserve); err != nil {
+	detached := context.WithoutCancel(r.Context())
+	// Detached: a dropped client must not cut the wait and race the release ahead of the commit.
+	if err := h.d.Budget.Reserve(detached, g.JobID, g.LeaseID, callID, reserve); err != nil {
 		if errors.Is(err, ErrCapExceeded) {
-			forbidden(w)
+			forbidden(w) // a definite refusal: no reservation exists
 			return
 		}
+		// The answer may be lost after fleet-control committed; release so the sweeper does not charge the full hold.
+		// shortcut: a 404 only means nothing was visible yet; a reserve still in flight past the client timeout is left to the sweeper, upgrade if that shows up in the audit.
+		_ = h.d.Budget.Release(detached, g.JobID, callID)
 		reply(w, http.StatusServiceUnavailable, "unavailable")
 		return
 	}
-	detached := context.WithoutCancel(r.Context())
 	err = h.d.Ledger.Reserve(r.Context(), g.Team, callID, reserve, start, func() error {
 		if !h.audit(r.Context(), rec, "admitted", "ok", start) {
 			return errors.New("audit unavailable")

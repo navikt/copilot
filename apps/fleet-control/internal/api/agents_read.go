@@ -43,20 +43,16 @@ type profileGen struct {
 	Gen                   int
 	Spec                  AgentProfileSpec
 	Hash                  string
-	ClientID              string
 	SubName               string
 	SubKind               string
 	SubOid, SubDisplay    *string
 	ApprovedAt, ExpiresAt *time.Time
-	VerifiedAt, RevokedAt *time.Time
+	RevokedAt             *time.Time
 	CreatedAt             time.Time
 	Blocked               bool
 	GrantHashes           map[string]string
 	grants                map[string]grantRow
 	team                  *grantRow
-	// appNew: no other live generation for (namespace, cluster, app) has this generation's verified client id (#3674, #3715).
-	appNew bool
-	app    *grantRow
 }
 
 type grantRow struct {
@@ -76,11 +72,11 @@ func (g profileGen) pendingExpiresAt() time.Time { return g.CreatedAt.Add(pendin
 func loadProfileGen(ctx context.Context, q store.Querier, ns, name string, gen int) (profileGen, error) {
 	var g profileGen
 	var spec, hashes string
-	err := q.QueryRow(ctx, `SELECT generation, spec::text, spec_hash, COALESCE(entra_client_id::text, ''), submitted_by, submitted_by_kind, submitted_by_oid::text,
-		approved_at, expires_at, identity_verified_at, revoked_at, blocked, grant_hashes::text, created_at,
+	err := q.QueryRow(ctx, `SELECT generation, spec::text, spec_hash, submitted_by, submitted_by_kind, submitted_by_oid::text,
+		approved_at, expires_at, revoked_at, blocked, grant_hashes::text, created_at,
 		(SELECT n.name FROM person_names n WHERE n.ident = submitted_by)
 		FROM agent_profile_generations WHERE namespace = $1 AND name = $2 AND generation = $3`, ns, name, gen).
-		Scan(&g.Gen, &spec, &g.Hash, &g.ClientID, &g.SubName, &g.SubKind, &g.SubOid, &g.ApprovedAt, &g.ExpiresAt, &g.VerifiedAt, &g.RevokedAt, &g.Blocked, &hashes, &g.CreatedAt, &g.SubDisplay)
+		Scan(&g.Gen, &spec, &g.Hash, &g.SubName, &g.SubKind, &g.SubOid, &g.ApprovedAt, &g.ExpiresAt, &g.RevokedAt, &g.Blocked, &hashes, &g.CreatedAt, &g.SubDisplay)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return g, errV1NotFound
 	}
@@ -89,11 +85,6 @@ func loadProfileGen(ctx context.Context, q store.Querier, ns, name string, gen i
 	}
 	if err = json.Unmarshal([]byte(spec), &g.Spec); err != nil {
 		return g, err
-	}
-	// Older generations store the id the team typed; only a resolved one is shown.
-	g.Spec.Identity.EntraClientID = ""
-	if g.VerifiedAt != nil {
-		g.Spec.Identity.EntraClientID = g.ClientID
 	}
 	if err = json.Unmarshal([]byte(hashes), &g.GrantHashes); err != nil {
 		return g, err
@@ -113,20 +104,6 @@ func loadProfileGen(ctx context.Context, q store.Querier, ns, name string, gen i
 	})
 	if err != nil {
 		return g, err
-	}
-	if err = q.QueryRow(ctx, `SELECT NOT agent_profile_app_known($1, $2, $3, $4, $5)`, ns, g.Spec.Identity.Cluster, g.Spec.Identity.App, name, gen).Scan(&g.appNew); err != nil {
-		return g, err
-	}
-	var app grantRow
-	err = q.QueryRow(ctx, `SELECT approved_by, (SELECT n.name FROM person_names n WHERE n.ident = approved_by), approved_at FROM agent_profile_app_approvals
-		WHERE namespace = $1 AND name = $2 AND generation = $3`, ns, name, gen).Scan(&app.By, &app.Display, &app.At)
-	switch {
-	case errors.Is(err, pgx.ErrNoRows):
-	case err != nil:
-		return g, err
-	default:
-		app.Kind = "User"
-		g.app = &app
 	}
 	var team grantRow
 	err = q.QueryRow(ctx, `SELECT approved_by, (SELECT n.name FROM person_names n WHERE n.ident = approved_by), approved_at FROM agent_profile_team_approvals
@@ -250,7 +227,7 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 		pub = &g
 		obj.Spec = g.Spec
 		st.PublishedGeneration, st.PublishedContentHash = g.Gen, g.Hash
-		st.SubmittedBy, st.ApprovedAt, st.ExpiresAt, st.IdentityVerifiedAt = g.submitter(), g.ApprovedAt, g.ExpiresAt, g.VerifiedAt
+		st.SubmittedBy, st.ApprovedAt, st.ExpiresAt = g.submitter(), g.ApprovedAt, g.ExpiresAt
 	}
 	if row.Pending != nil {
 		g, err := loadProfileGen(ctx, d.pool, row.NS, row.Name, *row.Pending)
@@ -264,7 +241,6 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 		st.NeedsResubmit = g.SubKind != "User" || g.SubOid == nil
 		if pub == nil {
 			obj.Spec = g.Spec
-			st.IdentityVerifiedAt = g.VerifiedAt
 		}
 	}
 	shown := pend
@@ -290,7 +266,6 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 	published := pub != nil && !row.Revoked
 	// DB time from the row read, like enforcement (txNow), so status and refusals agree under pod clock drift.
 	expired := published && pub.ExpiresAt != nil && !pub.ExpiresAt.After(row.Now)
-	verified := st.IdentityVerifiedAt != nil
 	pubReason := "NeverApproved"
 	switch {
 	case row.Revoked:
@@ -302,11 +277,8 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 	if pend != nil {
 		pendReason = "AwaitingGrant"
 		if !slices.ContainsFunc(st.Grants, func(g GrantStatus) bool { return !g.Granted }) {
-			switch {
-			case pend.team == nil:
+			if pend.team == nil {
 				pendReason = "AwaitingTeamApproval"
-			case pend.appNew && pend.app == nil:
-				pendReason = "AwaitingAppApproval"
 			}
 		}
 	}
@@ -319,18 +291,12 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 			revReason = "RevokedByPlatform"
 		}
 	}
-	verReason := "NotVerified"
-	if verified {
-		verReason = "ClientIDMatchesApp"
-	}
 	ready, readyReason := false, "PendingApproval"
 	switch {
 	case row.Revoked:
 		readyReason = "Revoked"
 	case expired:
 		readyReason = "Expired"
-	case published && !verified:
-		readyReason = "NotVerified"
 	case published:
 		ready, readyReason = true, "Serving"
 		if pend == nil && slices.ContainsFunc(st.Grants, func(g GrantStatus) bool { return len(g.MissingTools) > 0 }) {
@@ -347,7 +313,6 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 		cond("PendingApproval", pend != nil, pendReason, gen, at("agent_profile_submitted", "agent_profile_published")),
 		cond("Revoked", row.Revoked, revReason, gen, at("agent_profile_revoked", "agent_profile_published")),
 		cond("Expired", expired, expReason, gen, pubAt),
-		cond("IdentityVerified", verified, verReason, gen, at("agent_profile_submitted")),
 		cond("Ready", ready, readyReason, gen, pubAt),
 	}
 	return obj, nil

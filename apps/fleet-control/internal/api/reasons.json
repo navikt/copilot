@@ -6,7 +6,11 @@
   "AppNotPreAuthorized",
   "ApproverNoOid",
   "BadRequest",
+  "BindingNarrowed",
+  "BindingNotReady",
+  "BindingRevoked",
   "BranchNotProtected",
+  "ClientIDChanged",
   "ClientIDInUse",
   "ConsoleUnavailable",
   "ContentBlocked",
@@ -62,5 +66,6 @@
   "SubmitterNotPerson",
   "Unauthorized",
   "UnknownClient",
-  "WorkflowNotAllowed"
+  "WorkflowNotAllowed",
+  "WorkloadInUse"
 ]

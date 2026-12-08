@@ -49,7 +49,7 @@ func (f *fakeAuthz) publish(g Grant) *Lease {
 	if !ok {
 		end = time.Now().Add(time.Hour)
 	}
-	return f.leases.Publish(g.Profile+"\x00"+g.JobID, g.LeaseID, g.Team, end)
+	return f.leases.Publish(g.Workload+"\x00"+g.JobID, g.LeaseID, g.Team, end)
 }
 
 func (f *fakeAuthz) Authorize(_ context.Context, a Actor, alias string) (Grant, error) {
@@ -138,7 +138,7 @@ func newEnv(t *testing.T) *env {
 		MaxOutputTokens: 1000, CallDeadline: 5 * time.Second, RevalidateEvery: 10 * time.Millisecond, Now: func() time.Time { return t0 }}
 	e.ver = &fakeVerifier{cl: Claims{Issuer: "iss", Audience: []string{"aud"}, Subject: "actor/fleet-copilot/j-7-1",
 		NotBefore: t0.Add(-5 * time.Minute), Expires: t0.Add(time.Hour)}}
-	e.authz = &fakeAuthz{grant: Grant{Team: "copilot", JobID: "7", Attempt: "1", LeaseID: "lease-1", Profile: "app-1"}}
+	e.authz = &fakeAuthz{grant: Grant{Team: "copilot", JobID: "7", Attempt: "1", LeaseID: "lease-1", Workload: "app-1"}}
 	e.build(t)
 	return e
 }
@@ -196,6 +196,13 @@ func TestNewFailsClosed(t *testing.T) {
 		"no price":      func(c *Config) { c.Price = Price{} },
 		"no aud":        func(c *Config) { c.Audience = "" },
 		"long deadline": func(c *Config) { c.CallDeadline = time.Hour },
+		"hold over cap": func(c *Config) { c.Price.InputPerMTok = 100_000_000 },
+		// 2^16 body bytes alone cost 4,980,736 at 76 USD/MTok, under the cap; the outbound slack pushes the hold over it.
+		"hold at cap with slack": func(c *Config) {
+			c.Price.InputPerMTok = 76_000_000
+			c.MaxOutputTokens = 1
+			c.Price.OutputPerMTok = 1_000_000
+		},
 	} {
 		c := e.cfg
 		mut(&c)
@@ -507,6 +514,17 @@ func TestCapDenialAtHandler(t *testing.T) {
 	}
 }
 
+func TestLostReserveAnswerReleases(t *testing.T) {
+	e := newEnv(t)
+	e.budget.lostAnswer = errors.New("job budget: status 502")
+	if w := e.do(goodPath, goodBody, nil); w.Code != 503 || e.hits.Load() != 0 {
+		t.Fatalf("status %d, %d upstream hits", w.Code, e.hits.Load())
+	}
+	if r := e.budget.only(t); r.op != "release" || r.paid != 0 {
+		t.Fatalf("committed reservation left open after a lost answer: %+v", r)
+	}
+}
+
 func TestConcurrentReservationsNeverPassCap(t *testing.T) {
 	l := NewMemLedger()
 	if err := l.SetCap("t", 10_000, "a", "b", t0); err != nil {
@@ -678,11 +696,12 @@ type tokenFunc func() (string, error)
 
 func (f tokenFunc) Token(context.Context) (string, error) { return f() }
 
-func TestGrantMustCarryProfile(t *testing.T) {
+// A person's job from my-copilot has no workload client id; its live lease is enough (#3756).
+func TestGrantWithoutWorkloadIsPersonJob(t *testing.T) {
 	e := newEnv(t)
-	e.authz.grant.Profile = ""
-	if w := e.do(goodPath, goodBody, nil); w.Code != 503 || e.hits.Load() != 0 {
-		t.Fatalf("%d", w.Code)
+	e.authz.grant.Workload = ""
+	if w := e.do(goodPath, goodBody, nil); w.Code != 200 || e.hits.Load() != 1 {
+		t.Fatalf("%d hits=%d", w.Code, e.hits.Load())
 	}
 }
 
@@ -964,6 +983,7 @@ type fakeBudget struct {
 	mu         sync.Mutex
 	rows       map[string]*budgetRow
 	reserveErr error
+	lostAnswer error // Reserve commits the row, then answers with this error
 }
 
 func (f *fakeBudget) Reserve(_ context.Context, job, lease, id string, amount int64) error {
@@ -973,7 +993,7 @@ func (f *fakeBudget) Reserve(_ context.Context, job, lease, id string, amount in
 		return f.reserveErr
 	}
 	f.rows[id] = &budgetRow{job: job, lease: lease, reserved: amount, paid: amount}
-	return nil
+	return f.lostAnswer
 }
 
 func (f *fakeBudget) close(job, id, op string, paid int64) error {

@@ -1,4 +1,4 @@
-package vertexproxy
+package actorjwt
 
 import (
 	"context"
@@ -37,6 +37,8 @@ type issuer struct {
 	docJWKS   string        // "" serves the server's own key set URL
 	gate      chan struct{} // when set, key set requests wait on it
 }
+
+var t0 = time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 
 func newIssuer(t *testing.T) *issuer {
 	t.Helper()
@@ -114,16 +116,16 @@ func (is *issuer) signAs(hdrAlg, signer, kid string, claims map[string]any) stri
 	return in + "." + b64.EncodeToString(sig)
 }
 
-func newTestVerifier(t *testing.T, is *issuer, now *time.Time) *ActorVerifier {
+func newTestVerifier(t *testing.T, is *issuer, now *time.Time) *Verifier {
 	t.Helper()
-	v, err := NewActorVerifier(t.Context(), is.srv.URL, is.srv.Client(), func() time.Time { return *now })
+	v, err := New(t.Context(), is.srv.URL, is.srv.Client(), func() time.Time { return *now })
 	if err != nil {
 		t.Fatal(err)
 	}
 	return v
 }
 
-func TestActorVerifierAcceptsBothAlgs(t *testing.T) {
+func TestVerifierAcceptsBothAlgs(t *testing.T) {
 	is := newIssuer(t)
 	now := t0
 	v := newTestVerifier(t, is, &now)
@@ -132,7 +134,7 @@ func TestActorVerifierAcceptsBothAlgs(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", alg, err)
 		}
-		a, ok := Config{Issuer: is.srv.URL, Audience: "aud"}.actor(cl, now)
+		a, ok := Parse(cl, is.srv.URL, "aud", now)
 		if !ok || a != (Actor{Team: "copilot", JobID: "7", Attempt: "1"}) {
 			t.Errorf("%s: claims %+v gave %+v %v", alg, cl, a, ok)
 		}
@@ -140,7 +142,7 @@ func TestActorVerifierAcceptsBothAlgs(t *testing.T) {
 }
 
 // Guard: the signature. A changed payload or signature byte is refused.
-func TestActorVerifierSignature(t *testing.T) {
+func TestVerifierSignature(t *testing.T) {
 	is := newIssuer(t)
 	now := t0
 	v := newTestVerifier(t, is, &now)
@@ -165,7 +167,7 @@ func TestActorVerifierSignature(t *testing.T) {
 
 // Guard: alg allowlist before key lookup. Each token is validly signed over the header it carries (RS256 or ES256
 // key), so only the alg check refuses it; a foreign alg with an unknown kid starts no key set fetch.
-func TestActorVerifierAlg(t *testing.T) {
+func TestVerifierAlg(t *testing.T) {
 	is := newIssuer(t)
 	now := t0
 	v := newTestVerifier(t, is, &now)
@@ -189,7 +191,7 @@ func TestActorVerifierAlg(t *testing.T) {
 }
 
 // Guard: the key type must match the alg (no RS256 under an EC key, no HS256 keyed with the RSA modulus).
-func TestActorVerifierKeyTypeMatchesAlg(t *testing.T) {
+func TestVerifierKeyTypeMatchesAlg(t *testing.T) {
 	is := newIssuer(t)
 	now := t0
 	v := newTestVerifier(t, is, &now)
@@ -207,17 +209,16 @@ func TestActorVerifierKeyTypeMatchesAlg(t *testing.T) {
 
 // Guard: JOSE member names are exact. A validly signed token whose required claim is only in another case is
 // refused, and an uppercase header alg does not count.
-func TestActorVerifierExactMemberNames(t *testing.T) {
+func TestVerifierExactMemberNames(t *testing.T) {
 	is := newIssuer(t)
 	now := t0
 	v := newTestVerifier(t, is, &now)
-	c := Config{Issuer: is.srv.URL, Audience: "aud"}
 	for _, name := range []string{"iss", "sub", "aud"} {
 		cl := is.claims()
 		cl[strings.ToUpper(name)] = cl[name]
 		delete(cl, name)
 		got, err := v.Verify(t.Context(), is.sign("ES256", "ec1", cl))
-		if _, ok := c.actor(got, now); err == nil && ok {
+		if _, ok := Parse(got, is.srv.URL, "aud", now); err == nil && ok {
 			t.Errorf("%s only as %s: accepted", name, strings.ToUpper(name))
 		}
 	}
@@ -236,7 +237,7 @@ func TestActorVerifierExactMemberNames(t *testing.T) {
 }
 
 // Guard: exp and nbf are required integers. null, a string or a float is refused, never read as the epoch.
-func TestActorVerifierTimeClaimsAreIntegers(t *testing.T) {
+func TestVerifierTimeClaimsAreIntegers(t *testing.T) {
 	is := newIssuer(t)
 	now := t0
 	v := newTestVerifier(t, is, &now)
@@ -252,7 +253,7 @@ func TestActorVerifierTimeClaimsAreIntegers(t *testing.T) {
 }
 
 // Guard: typ, when present, is the string "JWT".
-func TestActorVerifierTyp(t *testing.T) {
+func TestVerifierTyp(t *testing.T) {
 	is := newIssuer(t)
 	now := t0
 	v := newTestVerifier(t, is, &now)
@@ -277,7 +278,7 @@ func signRaw(k *ecdsa.PrivateKey, hdr, claims map[string]any) string {
 }
 
 // Guard: an unknown kid starts at most one key set fetch a minute; a key published later is then accepted.
-func TestActorVerifierUnknownKidRefetch(t *testing.T) {
+func TestVerifierUnknownKidRefetch(t *testing.T) {
 	is := newIssuer(t)
 	now := t0
 	v := newTestVerifier(t, is, &now)
@@ -304,7 +305,7 @@ func TestActorVerifierUnknownKidRefetch(t *testing.T) {
 }
 
 // The unknown-kid limit also holds after keyTTL, while the issuer is down.
-func TestActorVerifierUnknownKidLimitAfterTTL(t *testing.T) {
+func TestVerifierUnknownKidLimitAfterTTL(t *testing.T) {
 	is := newIssuer(t)
 	now := t0
 	v := newTestVerifier(t, is, &now)
@@ -322,7 +323,7 @@ func TestActorVerifierUnknownKidLimitAfterTTL(t *testing.T) {
 
 // Guard: no cache lock across I/O. A cached key verifies while a key set fetch for an unknown kid hangs, and a
 // caller that gives up does not abort the fetch: its keys still land.
-func TestActorVerifierCacheServesDuringFetch(t *testing.T) {
+func TestVerifierCacheServesDuringFetch(t *testing.T) {
 	is := newIssuer(t)
 	now := t0
 	v := newTestVerifier(t, is, &now)
@@ -377,7 +378,7 @@ func (is *issuer) signWith(k *ecdsa.PrivateKey, kid string, claims map[string]an
 
 // Keys are used until keyTTL after the last good fetch. Past that, with the issuer down, every token is an outage
 // (not ErrInvalidToken), so the proxy answers 503 and admits nothing.
-func TestActorVerifierKeysExpireClosed(t *testing.T) {
+func TestVerifierKeysExpireClosed(t *testing.T) {
 	is := newIssuer(t)
 	now := t0
 	v := newTestVerifier(t, is, &now)
@@ -401,7 +402,7 @@ func TestActorVerifierKeysExpireClosed(t *testing.T) {
 	}
 }
 
-func TestNewActorVerifierRefuses(t *testing.T) {
+func TestNewVerifierRefuses(t *testing.T) {
 	is := newIssuer(t)
 	for name, iss := range map[string]string{
 		"http":     strings.Replace(is.srv.URL, "https://", "http://", 1),
@@ -414,35 +415,35 @@ func TestNewActorVerifierRefuses(t *testing.T) {
 		"bare ?":   is.srv.URL + "?",
 	} {
 		// Refused by the shape check itself, before any request; a failed discovery would hide a missing check.
-		if _, err := NewActorVerifier(t.Context(), iss, is.srv.Client(), nil); err == nil || !strings.Contains(err.Error(), "must be https://<host>") {
+		if _, err := New(t.Context(), iss, is.srv.Client(), nil); err == nil || !strings.Contains(err.Error(), "must be https://<host>") {
 			t.Errorf("%s: issuer %q: %v", name, iss, err)
 		}
 	}
 	is.docIssuer = "https://other.example"
-	if _, err := NewActorVerifier(t.Context(), is.srv.URL, is.srv.Client(), nil); err == nil {
+	if _, err := New(t.Context(), is.srv.URL, is.srv.Client(), nil); err == nil {
 		t.Error("discovery document naming another issuer accepted")
 	}
 	is.docIssuer = ""
 	other := newIssuer(t) // serves a valid key set, so only the host check can refuse it
 	is.docJWKS = other.srv.URL + "/openid/v1/jwks"
-	if _, err := NewActorVerifier(t.Context(), is.srv.URL, is.srv.Client(), nil); err == nil {
+	if _, err := New(t.Context(), is.srv.URL, is.srv.Client(), nil); err == nil {
 		t.Error("jwks_uri on another host accepted")
 	}
 	is.docJWKS = ""
 	is.down.Store(true)
-	if _, err := NewActorVerifier(t.Context(), is.srv.URL, is.srv.Client(), nil); err == nil {
+	if _, err := New(t.Context(), is.srv.URL, is.srv.Client(), nil); err == nil {
 		t.Error("issuer down at startup accepted")
 	}
 	is.down.Store(false)
 	is.keys = []map[string]string{{"kty": "oct", "kid": "h", "alg": "HS256", "k": "c2VjcmV0"}}
-	if _, err := NewActorVerifier(t.Context(), is.srv.URL, is.srv.Client(), nil); err == nil {
+	if _, err := New(t.Context(), is.srv.URL, is.srv.Client(), nil); err == nil {
 		t.Error("key set with only an HS256 key accepted")
 	}
 }
 
 // Guard: past keyTTL, an unknown kid that the fetch limit holds back is an outage (503), not a bad token (401):
 // with stale keys the verifier cannot say the kid is unknown.
-func TestActorVerifierUnknownKidAfterTTLIsOutage(t *testing.T) {
+func TestVerifierUnknownKidAfterTTLIsOutage(t *testing.T) {
 	is := newIssuer(t)
 	now := t0
 	v := newTestVerifier(t, is, &now)
@@ -453,5 +454,63 @@ func TestActorVerifierUnknownKidAfterTTLIsOutage(t *testing.T) {
 	_, err := v.Verify(t.Context(), is.sign("ES256", "unknown-2", is.claims()))
 	if err == nil || errors.Is(err, ErrInvalidToken) || !errors.Is(err, errKeysExpired) {
 		t.Errorf("unknown kid past keyTTL, inside the limit: %v, want errKeysExpired", err)
+	}
+}
+
+// Guard: Parse pins issuer and audience, honours ClockSkew on exp and nbf, and accepts only the actor sub shape.
+func TestParse(t *testing.T) {
+	ok := Claims{Issuer: "iss", Audience: []string{"aud"}, Subject: "actor/fleet-copilot/j-7-1", NotBefore: t0, Expires: t0.Add(time.Minute)}
+	if a, good := Parse(ok, "iss", "aud", t0); !good || a != (Actor{Team: "copilot", JobID: "7", Attempt: "1"}) {
+		t.Fatalf("valid: %+v %v", a, good)
+	}
+	// Just inside both skew windows: still accepted.
+	edge := ok
+	edge.Expires, edge.NotBefore = t0.Add(-ClockSkew+time.Second), t0.Add(ClockSkew)
+	if _, good := Parse(edge, "iss", "aud", t0); !good {
+		t.Error("inside clock skew: refused")
+	}
+	for name, mut := range map[string]func(*Claims){
+		"issuer":      func(c *Claims) { c.Issuer = "other" },
+		"audience":    func(c *Claims) { c.Audience = []string{"other"} },
+		"two aud":     func(c *Claims) { c.Audience = []string{"aud", "aud"} },
+		"expired":     func(c *Claims) { c.Expires = t0.Add(-ClockSkew) },
+		"no exp":      func(c *Claims) { c.Expires = time.Time{} },
+		"future nbf":  func(c *Claims) { c.NotBefore = t0.Add(ClockSkew + time.Second) },
+		"no nbf":      func(c *Claims) { c.NotBefore = time.Time{} },
+		"worker sub":  func(c *Claims) { c.Subject = "worker-for-actor/fleet-copilot/j-7-1" },
+		"attempt 0":   func(c *Claims) { c.Subject = "actor/fleet-copilot/j-7-0" },
+		"leading 0":   func(c *Claims) { c.Subject = "actor/fleet-copilot/j-07-1" },
+		"no fleet-":   func(c *Claims) { c.Subject = "actor/copilot/j-7-1" },
+		"trailing /x": func(c *Claims) { c.Subject = "actor/fleet-copilot/j-7-1/x" },
+	} {
+		c := ok
+		mut(&c)
+		if _, good := Parse(c, "iss", "aud", t0); good {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+// Guard: an RSA key is used only when its JWK says alg RS256 and its modulus is at least 2048 bits. A token signed
+// by a key without alg, or by a 1024-bit key, is refused.
+func TestVerifierRSAKeyRequirements(t *testing.T) {
+	small, err := rsa.GenerateKey(rand.Reader, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, key := range map[string]*rsa.PrivateKey{"no alg": nil, "1024 bit": small} {
+		is := newIssuer(t)
+		jwk := is.keys[1]
+		if key == nil {
+			delete(jwk, "alg")
+		} else {
+			is.rs = key
+			jwk["n"] = b64.EncodeToString(key.N.Bytes())
+		}
+		now := t0
+		v := newTestVerifier(t, is, &now) // the EC key keeps the set usable
+		if _, err := v.Verify(t.Context(), is.sign("RS256", "rs1", is.claims())); !errors.Is(err, ErrInvalidToken) {
+			t.Errorf("%s: %v, want ErrInvalidToken", name, err)
+		}
 	}
 }

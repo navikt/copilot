@@ -137,6 +137,7 @@ func claimedLeaseForLookup(t *testing.T) (*jobEnv, Lease, string) {
 	e.h = s.routes(runtimeGatewayAuthz(t), adminID, testTeams, testRuntimeAuth(t))
 	e.srv = s
 	id := e.createJob(`{"kind":"review","params":{"repo":"navikt/lease-test"},"max_attempts":3}`)
+	bindApp(t, e.db, id)
 	token := tok(1)
 	code, l := e.claim(token)
 	if code != http.StatusOK || l.JobID != id || l.LeaseID == "" {
@@ -159,8 +160,8 @@ func TestRealPostgresLeaseLookupHappyPath(t *testing.T) {
 	if _, ok := fields["claim_token"]; ok || len(fields) != 8 || fields["params"] != nil || l.Command != "continue" {
 		t.Fatalf("lookup returned fields outside the lease contract: %s", r.Body)
 	}
-	if l.Attempt != 1 || l.ProfileClientID != appClientID {
-		t.Errorf("attempt %d, profile client %q; want 1 and the profile's published client", l.Attempt, l.ProfileClientID)
+	if l.Attempt != 1 || l.WorkloadClientID == nil || *l.WorkloadClientID != appClientID {
+		t.Errorf("attempt %d, workload client %v; want 1 and the job's client", l.Attempt, l.WorkloadClientID)
 	}
 	if l.JobID != claim.JobID || l.Team != claim.Team || l.LeaseID != claim.LeaseID ||
 		!l.LeaseExpiresAt.Equal(claim.LeaseExpiresAt) || l.LeaseTTLSeconds <= 0 || l.LeaseTTLSeconds > claim.LeaseTTLSeconds {
@@ -168,15 +169,13 @@ func TestRealPostgresLeaseLookupHappyPath(t *testing.T) {
 	}
 }
 
-// The profile client comes from the core's own profile row; a profile that is not live answers 404 like no lease.
+// A profile or binding that is not live answers 404 like no lease.
 func TestRealPostgresLeaseLookupProfile(t *testing.T) {
 	for _, tc := range []struct{ name, sql string }{
-		{"unverified", `ALTER TABLE agent_profile_generations DISABLE TRIGGER agent_profile_client_fixed; UPDATE agent_profile_generations SET identity_verified_at = NULL; ALTER TABLE agent_profile_generations ENABLE TRIGGER agent_profile_client_fixed`},
-		{"generation_client_mismatch", `ALTER TABLE agent_profile_generations DISABLE TRIGGER agent_profile_client_fixed;
-			UPDATE agent_profile_generations SET entra_client_id = '66666666-6666-4666-8666-666666666666';
-			ALTER TABLE agent_profile_generations ENABLE TRIGGER agent_profile_client_fixed`},
-		{"published_client_missing", `UPDATE agent_profile_resources SET published_client_id = NULL`},
 		{"already_revoked", `UPDATE agent_profile_resources SET revoked = true`},
+		{"binding_profile_changed", `UPDATE workload_binding_generations SET spec = jsonb_set(spec, '{profileRef,name}', '"other"')`},
+		{"job_client_not_live", `UPDATE runtime_jobs SET workload_client_id = '66666666-6666-4666-8666-666666666666'`},
+		{"app_job_without_binding", `UPDATE runtime_jobs SET workload_binding_uid = NULL, workload_client_id = NULL, orderer_client_id = '` + appClientID + `'`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e, l, _ := claimedLeaseForLookup(t)
@@ -306,13 +305,10 @@ func TestRealPostgresLeaseLookupProfileChangesBetweenReads(t *testing.T) {
 			e.exec(`UPDATE agent_profile_resources SET revoked = true`)
 		})
 	})
-	// The profile stays live under a new identity; the client check in the lease read rejects it.
-	// One column at a time, so each predicate has its own test.
+	// The profile stays live but the binding stops; the binding check in the lease read rejects it.
 	for name, sql := range map[string]string{
-		"published_client_changes": `UPDATE agent_profile_resources SET published_client_id = '66666666-6666-4666-8666-666666666666'`,
-		"generation_client_changes": `ALTER TABLE agent_profile_generations DISABLE TRIGGER agent_profile_client_fixed;
-			UPDATE agent_profile_generations SET entra_client_id = '66666666-6666-4666-8666-666666666666';
-			ALTER TABLE agent_profile_generations ENABLE TRIGGER agent_profile_client_fixed`,
+		"binding_revoked":  `UPDATE workload_binding_resources SET revoked = true`,
+		"workload_removed": `UPDATE workload_binding_workloads SET live = false`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			e, l, _ := claimedLeaseForLookup(t)
