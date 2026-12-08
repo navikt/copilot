@@ -48,8 +48,8 @@ type Config struct {
 	Enabled bool
 	Project string // must be DevProject
 	Price   Price
-	// Token checks: exact issuer, exact audience, app-role.
-	Issuer, Audience, Role string
+	// Actor JWT checks: exact issuer (pinned, also used for discovery) and the proxy's own audience as the only aud.
+	Issuer, Audience string
 
 	MaxBodyBytes     int64
 	MaxResponseBytes int64
@@ -70,8 +70,8 @@ func (c Config) validate() error {
 		return errors.New("project must be the dev project; prod is not configured")
 	case c.Price.InputPerMTok <= 0 || c.Price.OutputPerMTok <= 0 || c.Price.InputPerMTok > 1e9 || c.Price.OutputPerMTok > 1e9:
 		return errors.New("price missing or out of range")
-	case c.Issuer == "" || c.Audience == "" || c.Role == "":
-		return errors.New("issuer, audience and role are required")
+	case c.Issuer == "" || c.Audience == "":
+		return errors.New("issuer and audience are required")
 	case c.MaxBodyBytes <= 0 || c.MaxBodyBytes > 8<<20:
 		return errors.New("MaxBodyBytes out of range")
 	case c.MaxResponseBytes <= 0 || c.MaxResponseBytes > 16<<20:
