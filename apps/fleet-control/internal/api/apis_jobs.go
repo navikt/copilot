@@ -60,6 +60,8 @@ type AgentJobStatus struct {
 	// Orderer is the app for a delegated job; absent for a person via my-copilot.
 	Orderer      *Actor        `json:"orderer,omitempty"`
 	AgentProfile *BoundProfile `json:"agentProfile,omitempty"`
+	// Mcp is the person's MCP access for the job (#3744); absent when none was set up.
+	Mcp *McpStatus `json:"mcp,omitempty"`
 }
 
 // AgentJob is the AgentJob resource.
@@ -285,7 +287,7 @@ func ordererKey(c caller) (string, string) {
 
 const jobCols = `j.id, j.name, j.kind, j.params::text, j.state, j.on_expiry, j.attempts, j.max_attempts, j.result::text,
 	j.created_by, j.created_by_kind, COALESCE(j.created_by_client_id, ''), j.created_by_oid IS NOT NULL AND j.created_by_kind IS NOT NULL, j.orderer_client_id, j.submitted_spec::text, j.agent_profile_generation,
-	j.resource_version, j.created_at, j.updated_at, (SELECT min(l.created_at) FROM runtime_leases l WHERE l.job_id = j.id)`
+	j.resource_version, j.created_at, j.updated_at, (SELECT min(l.created_at) FROM runtime_leases l WHERE l.job_id = j.id), j.mcp_until, j.mcp_reason`
 
 // jobWhere selects the caller's own jobs in a team: $1 team, $2 client, $3 subject.
 const jobWhere = ` FROM runtime_jobs j WHERE j.team = $1 AND j.orderer_client_id = $2 AND j.orderer_subject = $3`
@@ -307,9 +309,10 @@ func scanJob(row pgx.Row, ns string) (int64, AgentJob, error) {
 		profileGen            *int
 		rv                    int64
 		created, updated      time.Time
-		started               *time.Time
+		started, mcpUntil     *time.Time
+		mcpReason             *string
 	)
-	err := row.Scan(&id, &name, &kind, &params, &state, &onExpiry, &attempts, &maxAttempts, &result, &by, &byKind, &byAzp, &byKnown, &client, &spec, &profileGen, &rv, &created, &updated, &started)
+	err := row.Scan(&id, &name, &kind, &params, &state, &onExpiry, &attempts, &maxAttempts, &result, &by, &byKind, &byAzp, &byKnown, &client, &spec, &profileGen, &rv, &created, &updated, &started, &mcpUntil, &mcpReason)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, AgentJob{}, errV1NotFound
 	}
@@ -344,6 +347,7 @@ func scanJob(row pgx.Row, ns string) (int64, AgentJob, error) {
 	if profileGen != nil && j.Spec.AgentProfile != nil {
 		st.AgentProfile = &BoundProfile{Namespace: j.Spec.AgentProfile.Namespace, Name: j.Spec.AgentProfile.Name, Generation: *profileGen}
 	}
+	st.Mcp = mcpStatus(mcpUntil, mcpReason, attempts, time.Now())
 	if result != nil {
 		st.Result = json.RawMessage(*result)
 	}
@@ -540,6 +544,8 @@ func (s *server) createJobV1(w http.ResponseWriter, r *http.Request, c caller, d
 	}
 	actor := c.actor()
 	var id int64
+	// Before the insert, so the token never outlives created_at + max runtime.
+	orderedAt := time.Now()
 	err = pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
 		// In the insert's transaction, after the lock SetKillSwitch takes
 		// exclusively: a switch set meanwhile is seen, not raced (#2854).
@@ -586,6 +592,10 @@ func (s *server) createJobV1(w http.ResponseWriter, r *http.Request, c caller, d
 	}
 	if err != nil {
 		return err
+	}
+	// Only a person via my-copilot: app-ordered jobs get no MCP in the pilot (design part 8).
+	if s.orderer != nil && client == "" {
+		s.orderer.attach(ctx, db, r.Header.Get("Authorization"), id, ns, c.Oid, orderedAt)
 	}
 	_, j, err := scanJob(db.pool.QueryRow(ctx, `SELECT `+jobCols+` FROM runtime_jobs j WHERE j.id = $1`, id), ns)
 	if err == nil {

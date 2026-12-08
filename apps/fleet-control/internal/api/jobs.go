@@ -397,6 +397,11 @@ func sweepLoop(ctx context.Context, d *DB, interval time.Duration) {
 		} else if n > 0 {
 			slog.Info("lease sweep", "expired", n)
 		}
+		if n, err := d.SweepOrdererTokens(sctx); err != nil {
+			slog.Error("orderer token sweep failed", "error", err)
+		} else if n > 0 {
+			slog.Info("orderer token sweep", "deleted", n)
+		}
 		cancel()
 	}
 }
@@ -520,18 +525,7 @@ func (d *DB) ActiveLease(ctx context.Context, team string, jobID int64, attempt 
 	// One statement: the expiry, the attempt and the profile row are read together, so a heartbeat,
 	// a reclaim or a profile change cannot slip between reads.
 	err := d.pool.QueryRow(ctx, `SELECT LEAST(l.expires_at, `+d.deadline("j")+`), `+strings.ReplaceAll(ttlSQL, "expires_at", "LEAST(l.expires_at, "+d.deadline("j")+")")+`, j.id, j.team, j.attempts, l.id::text, j.command, p.client_id
-		FROM runtime_leases l JOIN runtime_jobs j ON j.id = l.job_id
-		CROSS JOIN LATERAL (SELECT r.published_client_id::text AS client_id FROM (`+jobProfileLive+`) live
-			JOIN agent_profile_resources r ON r.namespace = live.namespace AND r.name = live.name
-			JOIN agent_profile_generations g ON g.namespace = r.namespace AND g.name = r.name AND g.generation = live.generation
-			WHERE r.published_client_id IS NOT NULL AND g.entra_client_id = r.published_client_id) p
-		WHERE j.id = $1 AND j.team = $2 AND j.attempts = $3
-		  AND l.ended_at IS NULL AND l.expires_at > clock_timestamp()
-		  AND COALESCE(`+d.deadline("j")+` > clock_timestamp(), true)
-		  AND j.state = 'leased' AND j.command <> 'kill'
-		  AND NOT EXISTS (SELECT 1 FROM runtime_kill_switches k WHERE k.scope IN ('global', 'team:' || j.team))
-		  AND `+bindingServes+`
-		  AND j.submitted_spec->'agentProfile'->>'namespace' = $2`, jobID, team, attempt).
+		`+d.activeLeaseFrom(), jobID, team, attempt).
 		Scan(&l.LeaseExpiresAt, &l.LeaseTTLSeconds, &l.JobID, &l.Team, &l.Attempt, &l.LeaseID, &l.Command, &l.ProfileClientID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errV1NotFound
@@ -540,6 +534,23 @@ func (d *DB) ActiveLease(ctx context.Context, team string, jobID int64, attempt 
 		return nil, err
 	}
 	return &l, nil
+}
+
+// activeLeaseFrom is the FROM and WHERE of a live lease for job $1 in team $2 at attempt $3, shared by the
+// lease lookup and the orderer token fetch so both refuse the same leases.
+func (d *DB) activeLeaseFrom() string {
+	return `FROM runtime_leases l JOIN runtime_jobs j ON j.id = l.job_id
+		CROSS JOIN LATERAL (SELECT r.published_client_id::text AS client_id FROM (` + jobProfileLive + `) live
+			JOIN agent_profile_resources r ON r.namespace = live.namespace AND r.name = live.name
+			JOIN agent_profile_generations g ON g.namespace = r.namespace AND g.name = r.name AND g.generation = live.generation
+			WHERE r.published_client_id IS NOT NULL AND g.entra_client_id = r.published_client_id) p
+		WHERE j.id = $1 AND j.team = $2 AND j.attempts = $3
+		  AND l.ended_at IS NULL AND l.expires_at > clock_timestamp()
+		  AND COALESCE(` + d.deadline("j") + ` > clock_timestamp(), true)
+		  AND j.state = 'leased' AND j.command <> 'kill'
+		  AND NOT EXISTS (SELECT 1 FROM runtime_kill_switches k WHERE k.scope IN ('global', 'team:' || j.team))
+		  AND ` + bindingServes + `
+		  AND j.submitted_spec->'agentProfile'->>'namespace' = $2`
 }
 
 func (d *DB) leaseByToken(ctx context.Context, runtime, token string) (*Lease, error) {
@@ -811,24 +822,33 @@ func (s *server) jobs() jobStore {
 // teamRe is a Kubernetes namespace name (DNS-1123 label).
 var teamRe = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
 
-func (s *server) activeLease(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
+// leaseQuery reads team, job_id and attempt, answering 400 for a bad one.
+func leaseQuery(w http.ResponseWriter, r *http.Request) (team string, jobID int64, attempt int, ok bool) {
 	q := r.URL.Query()
 	jobID, err := strconv.ParseInt(q.Get("job_id"), 10, 64)
 	if err != nil || jobID <= 0 || strconv.FormatInt(jobID, 10) != q.Get("job_id") {
 		http.Error(w, "job_id must be a positive integer", http.StatusBadRequest)
-		return
+		return "", 0, 0, false
 	}
 	// 32 bits: runtime_jobs.attempts is a Postgres INT, so a larger value must be a 400, not a database error.
 	attempt64, err := strconv.ParseInt(q.Get("attempt"), 10, 32)
-	attempt := int(attempt64)
+	attempt = int(attempt64)
 	if err != nil || attempt <= 0 || strconv.Itoa(attempt) != q.Get("attempt") {
 		http.Error(w, "attempt must be a positive integer", http.StatusBadRequest)
-		return
+		return "", 0, 0, false
 	}
-	team := q.Get("team")
+	team = q.Get("team")
 	if !teamRe.MatchString(team) {
 		http.Error(w, "team must be a namespace name", http.StatusBadRequest)
+		return "", 0, 0, false
+	}
+	return team, jobID, attempt, true
+}
+
+func (s *server) activeLease(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	team, jobID, attempt, ok := leaseQuery(w, r)
+	if !ok {
 		return
 	}
 	js := s.jobs()
