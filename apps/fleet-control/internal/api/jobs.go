@@ -139,15 +139,6 @@ type CreateJobRequest struct {
 	MaxAttempts int             `json:"max_attempts,omitempty"`
 }
 
-// KillSwitchRequest is PUT /admin/v1/jobs/{namespace}/kill-switch. Scope
-// global needs the operator team as namespace.
-type KillSwitchRequest struct {
-	Scope string `json:"scope"`
-	// On is required: a missing on must never turn an active stop off.
-	On     *bool  `json:"on"`
-	Reason string `json:"reason"`
-}
-
 var (
 	claimTokenRegex = regexp.MustCompile(`^[A-Za-z0-9._-]{16,128}$`)
 	codeRegex       = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)
@@ -944,50 +935,6 @@ func finish(ok bool) runtimeHandler {
 		ctx, cancel := dbCtx(r)
 		defer cancel()
 		if err := js.Finish(ctx, runtime, req.LeaseID, ok, req.Code, req.Message); err != nil {
-			return err
-		}
-		w.WriteHeader(http.StatusNoContent)
-		return nil
-	}
-}
-
-// Admin job handlers run behind s.admin, which has checked team membership
-// of {namespace}.
-
-// putKillSwitch sets the team switch, or the global one when the caller's
-// namespace is operatorTeam. An unset operatorTeam refuses global. The
-// operator team may also name another team ("team:<name>").
-func putKillSwitch(operatorTeam string) adminHandler {
-	return func(w http.ResponseWriter, r *http.Request, js jobStore, actor, team string) error {
-		var req KillSwitchRequest
-		if err := decodeBody(w, r, &req); err != nil {
-			return err
-		}
-		if req.On == nil {
-			return refuse(http.StatusBadRequest, ReasonBadRequest, "on must be true or false")
-		}
-		if req.Reason = strings.TrimSpace(req.Reason); *req.On && (req.Reason == "" || len(req.Reason) > 500) {
-			return refuse(http.StatusBadRequest, ReasonReasonRequired, "reason must be 1 to 500 characters")
-		}
-		byOperator := operatorTeam != "" && team == operatorTeam
-		scope := "team:" + team
-		other, named := strings.CutPrefix(req.Scope, "team:")
-		switch {
-		case req.Scope == "team":
-		case req.Scope == "global" || named:
-			if !byOperator {
-				return refuse(http.StatusForbidden, ReasonNotOperatorTeam, "the global kill switch and other teams' switches are for the operator team")
-			}
-			if scope = "global"; named {
-				if !dnsLabelRegex.MatchString(other) {
-					return refuse(http.StatusBadRequest, ReasonBadRequest, "team:<name> needs a valid team name")
-				}
-				scope = req.Scope
-			}
-		default:
-			return refuse(http.StatusBadRequest, ReasonBadRequest, "scope must be team, team:<name> or global")
-		}
-		if err := js.SetKillSwitch(r.Context(), caller{Ident: actor}, scope, *req.On, req.Reason, byOperator); err != nil {
 			return err
 		}
 		w.WriteHeader(http.StatusNoContent)

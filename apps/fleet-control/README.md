@@ -18,7 +18,7 @@ Missing or invalid token, or a user token: 401. Valid app token from another cal
 
 ## Write API
 
-Teams register and change servers through `/apis/fleet.nav.no/v1alpha1` (see below). Of `/admin/v1`, only the job kill switch is left (#2895); every other `/admin/v1` route answers 404 or 405.
+Teams register and change servers through `/apis/fleet.nav.no/v1alpha1` (see below). Every `/admin/v1` route is gone and answers 404 or 405 (#2895, #3640).
 
 Every request needs a person's Entra token that my-copilot obtained on their behalf (OBO), with `azp` equal to `MY_COPILOT_CLIENT_ID` (in dev, prod my-copilot is also accepted, for `GET .../whoami` only unless `FLEET_PROD_CALLER_ROUTES` opens more, see below), a `NAVident` and a `preferred_username` (used for team membership). App tokens and guest accounts are refused: `idtyp` must be absent or `user`, and `acct` must be 0 when present; without `acct` the token needs `tid` equal to `AZURE_APP_TENANT_ID` and no `#EXT#` in `preferred_username`. Input is validated like the seed: names, target, upstream URL, tools and the registry entry. A registry name belongs to the team (#2853): team `<ns>` may use `no.nav.<ns>/<name>` or `io.github.navikt/<ns>`. Other names, vendor names such as `com.microsoft/*` included, belong to the platform team (`FLEET_CONTROL_OPERATOR_TEAM`). Registry names are unique regardless of case. Names published before this rule stay; startup logs them as `published registry names outside their team's prefix`, and a rollback to one is refused. Every change writes a row to `audit_events` with the actor and the state before and after, in the same transaction as the change. Writes to one server lock its row, so concurrent approvals publish once.
 
@@ -105,11 +105,9 @@ Publish and rollback return 409 when the routes snapshot would pass 960 KiB, und
 
 fleet-runtime has no inbound surface. It fetches its work from fleet-control: it claims a job, holds a lease by heartbeat, and reads cancel and kill from the heartbeat answer (#2689). The Go types in `jobs.go` are the contract.
 
-Teams queue jobs through `/apis` `namespaces/{ns}/agentjobs`, which requires an agent profile. Cancel and kill go through `POST {name}/termination`: a queued job stops at once, a leased one gets the command on its next heartbeat. The kill switch keeps its own route, with the admin auth above (team member, dev only):
+Teams queue jobs through `/apis` `namespaces/{ns}/agentjobs`, which requires an agent profile. Cancel and kill go through `POST {name}/termination`: a queued job stops at once, a leased one gets the command on its next heartbeat. The kill switch is only on the operator group routes below (#3640).
 
-- `PUT /admin/v1/jobs/{namespace}/kill-switch` with `{"scope": "team" | "team:<name>" | "global", "on": true | false, "reason": "..."}`. `on` is required: a body without it is 400 and changes nothing. While a switch is on, no job in scope is claimed or created, and every leased one gets kill on its next heartbeat. Only `FLEET_CONTROL_OPERATOR_TEAM` may set `global` or another team's switch (`team:<name>`). A switch the operator team set, only the operator team can turn off. Once `FLEET_CONTROL_OPERATOR_GROUP_ID` is set, this route gives the operator team no such rights: global, other teams and operator-set switches go through the group routes below.
-
-The operator group has its own routes under `/apis/fleet.nav.no/v1alpha1`, for the button in `/fleet`. They need a person's OBO token from my-copilot whose `groups` claim holds `FLEET_CONTROL_OPERATOR_GROUP_ID`, and do no Nais Console lookup, so a Console outage cannot block a stop. A token without the group is 403, also when the claim is missing. The group must be listed under `azure.application.claims.groups` in the manifest; Nais then sends it for direct members only.
+The kill switch routes are under `/apis/fleet.nav.no/v1alpha1`, for the button in `/fleet`, and are mounted only when `FLEET_CONTROL_OPERATOR_GROUP_ID` is set (dev today; prod has no job runtime yet, #3609). While a switch is on, no job in scope is claimed or created, and every leased one gets kill on its next heartbeat. They need a person's OBO token from my-copilot whose `groups` claim holds `FLEET_CONTROL_OPERATOR_GROUP_ID`, and do no Nais Console lookup, so a Console outage cannot block a stop. A token without the group is 403, also when the claim is missing. The group must be listed under `azure.application.claims.groups` in the manifest; Nais then sends it for direct members only.
 
 - `POST killswitches/global/engage` and `POST namespaces/{ns}/killswitches/team/engage` with `{"reason": "..."}`: turn the switch on and answer with the active switches. Never takes a `resourceVersion` and never answers 409, so two operators or an old tab can always stop. The switch is marked as set by the operator team.
 - `POST .../release` with `{"reason": "..."}`: turn it off, same answer.
@@ -155,7 +153,7 @@ The kill switch stays the only pause, and it fails closed: claim, heartbeat and 
 
 #### Pause and resume (runbook)
 
-Only the operator team (`FLEET_CONTROL_OPERATOR_TEAM`, `copilot`) can set the global switch. The endpoint takes a person's OBO token issued through my-copilot (see [Write API](#write-api)). `/admin/v1` has no ingress, so reach the service from the cluster. Take the cluster from the alert, and check it before you send anything: in prod the pause stops the real pilot and cancels its queued jobs.
+Only a direct member of the operator group (`FLEET_CONTROL_OPERATOR_GROUP_ID`) can pause. Use the button in `/fleet`. Without it, send a person's OBO token issued through my-copilot whose `groups` claim holds the group, and reach the service from the cluster. Take the cluster from the alert, and check it before you send anything: in prod the pause stops the real pilot and cancels its queued jobs.
 
 Dev alert:
 
@@ -172,9 +170,9 @@ kubectl --context prod-gcp -n copilot port-forward svc/fleet-control 8080:80
 Pause: new claims get 204, the next heartbeat answers `kill`, and queued jobs are cancelled. Give the alert and criterion as the reason (1 to 500 characters).
 
 ```sh
-curl -fsS -w '%{http_code}\n' -X PUT http://localhost:8080/admin/v1/jobs/copilot/kill-switch \
+curl -fsS -w '%{http_code}\n' -X POST http://localhost:8080/apis/fleet.nav.no/v1alpha1/killswitches/global/engage \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  -d '{"scope":"global","on":true,"reason":"FleetNodstoppSignal security_incident team-x"}'
+  -d '{"reason":"FleetNodstoppSignal security_incident team-x"}'
 ```
 
 Confirm the stop after 2 × lease TTL, before you resume: no lease in the paused scope is active (SQL: `SELECT count(*) FROM runtime_leases l JOIN runtime_jobs j ON j.id = l.job_id WHERE l.ended_at IS NULL`, add `AND j.team = '<team>'` for a team pause), **and** the runtime pods are stopped or Substrate has no actors in `RUNNING`. The lease lookup endpoint cannot show this, and an empty lease table alone does not prove a runtime stopped. If either check fails, stop the runtime app (`kubectl scale --replicas=0`).
@@ -182,9 +180,9 @@ Confirm the stop after 2 × lease TTL, before you resume: no lease in the paused
 Resume once the cause is fixed. Cancelled jobs do not come back; the team queues them again.
 
 ```sh
-curl -fsS -w '%{http_code}\n' -X PUT http://localhost:8080/admin/v1/jobs/copilot/kill-switch \
+curl -fsS -w '%{http_code}\n' -X POST http://localhost:8080/apis/fleet.nav.no/v1alpha1/killswitches/global/release \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  -d '{"scope":"global","on":false}'
+  -d '{"reason":"cause fixed"}'
 ```
 
 Acknowledge the signals once you have handled them, so the alert clears. Use the database (`nais postgres proxy`). List the open rows, then acknowledge only the refs you reviewed, so evidence that arrived later stays open:
@@ -195,7 +193,7 @@ UPDATE nodstopp_signals SET acked_at = now(), acked_by = '<your NAV ident>'
 WHERE acked_at IS NULL AND criterion = 'security_incident' AND ref IN ('<ref>', '<ref>');
 ```
 
-Both answer 204; `-f` makes curl fail on 403 or 503. 204 confirms the switch is in the requested state. A request that changes it writes a `kill_switch` row to `audit_events`; turning off a switch that is already off writes none. To stop one team only, use `{"scope":"team:<name>",...}`.
+Both answer 200 with the active switches; `-f` makes curl fail on 401, 403 or 503. 200 confirms the switch is in the requested state. A request that changes it writes a `kill_switch` row to `audit_events`; turning off a switch that is already off writes none. To stop one team only, use `namespaces/<team>/killswitches/team/engage` and `.../release`.
 
 Not built yet: the public ingress fleet-runtime will reach this through (#2686), LISTEN/NOTIFY instead of polling every second, a four-eyes step for jobs, and a read API for job status.
 
@@ -218,7 +216,7 @@ Not built yet: the public ingress fleet-runtime will reach this through (#2686),
 | `FLEET_GATEWAY_RUNTIME_CLIENT_ID` | fleet-gateway-runtime's Entra client id (the Vertex proxy, #3369), local fallback for `AZURE_APP_PRE_AUTHORIZED_APPS`. Lease lookup only. Outside a dev cluster any id stops startup; it must differ from the other callers and admin clients |
 | `FLEET_RUNTIME_SWEEP_INTERVAL`            | Lease sweep interval, 1s to 5m. Default 15s                                                                                                                                                                                                                                                                                                                                                 |
 | `FLEET_NODSTOPP`                          | `on` runs the nødstopp detector, which only alerts; it needs `FLEET_RUNTIME_CLIENT_IDS`. Unset: no detector. Anything else, `off` included, stops startup |
-| `FLEET_CONTROL_OPERATOR_TEAM`             | Platform team: the only approver of MCPServer versions, revocation in every namespace, vendor registry names, global job kill switch. Dev and prod: `copilot`. Unset: nobody                                                                                                                                                                                                                                                                                                                     |
+| `FLEET_CONTROL_OPERATOR_TEAM`             | Platform team: the only approver of MCPServer versions, revocation in every namespace, vendor registry names. Dev and prod: `copilot`. Unset: nobody                                                                                                                                                                                                                                                                                                                     |
 | `FLEET_CONTROL_OPERATOR_GROUP_ID`         | Entra group object id whose direct members engage and release the kill switch from `/fleet`, read from the token's `groups` claim. Needs `FLEET_CONTROL_OPERATOR_TEAM` too. Unset: those routes are not mounted. Not a UUID: startup fails |
 | `NAIS_CLUSTER_NAME`                       | Set by Nais. Route targets must be in this cluster |
 

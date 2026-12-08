@@ -38,7 +38,6 @@ func TestRouteTableMatrix(t *testing.T) {
 		callerRegistry:       registryID,
 		callerRuntimeGateway: runtimeGatewayID,
 		callerRuntimeWorker:  runtimeID,
-		callerOperator:       person("A111111"),
 		callerOperatorGroup:  groupTok(adminID, "A111111", operatorGroupID),
 		"unknown-app":        otherRuntimeID,
 	}
@@ -47,7 +46,6 @@ func TestRouteTableMatrix(t *testing.T) {
 		"GET /internal/v1/snapshots/routes":                                                 {callerGateway},
 		"GET /internal/v1/snapshots/registry":                                               {callerRegistry},
 		"GET /internal/v1/runtime/leases":                                                   {callerGateway, callerRuntimeGateway},
-		"PUT /admin/v1/jobs/{namespace}/kill-switch":                                        {callerOperator},
 		"POST /runtime/v1/claim":                                                            {callerRuntimeWorker},
 		"POST /runtime/v1/heartbeat":                                                        {callerRuntimeWorker},
 		"POST /runtime/v1/complete":                                                         {callerRuntimeWorker},
@@ -74,13 +72,12 @@ func TestRouteTableMatrix(t *testing.T) {
 	}
 	for pattern, allowed := range want {
 		method, path := tablePath(pattern)
-		isPerson := func(c callerType) bool { return c == callerOperator || c == callerOperatorGroup }
+		isPerson := func(c callerType) bool { return c == callerOperatorGroup }
 		personRoute := isPerson(allowed[0])
 		for typ, tok := range tokens {
 			got := do(t, h, method, path, tok, "{}").Code
 			switch {
-			// A person in the operator group is also a person on the team route.
-			case slices.Contains(allowed, typ), typ == callerOperatorGroup && allowed[0] == callerOperator:
+			case slices.Contains(allowed, typ):
 				if got == http.StatusUnauthorized || got == http.StatusForbidden || got == http.StatusNotFound {
 					t.Errorf("%s as %s: status %d, want admitted", pattern, typ, got)
 				}
@@ -103,7 +100,7 @@ func TestRouteTableMatrix(t *testing.T) {
 // A person's token from another app, or an app token from the admin client, never passes the operator row.
 func TestRouteTableOperatorNeedsAdminOBO(t *testing.T) {
 	h := tableRoutes(t)
-	method, path := tablePath("PUT /admin/v1/jobs/{namespace}/kill-switch")
+	method, path := tablePath("POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/killswitches/team/engage")
 	for _, tok := range []string{delegated("A111111"), adminID} {
 		if got := do(t, h, method, path, tok, "{}").Code; got != http.StatusUnauthorized {
 			t.Errorf("token %s: status %d, want 401", tok, got)
@@ -188,14 +185,13 @@ func TestRouteTableWrappersNeedTheirCaller(t *testing.T) {
 	s := newServer()
 	reached := false
 	runtimeH := s.runtimeRoute(func(http.ResponseWriter, *http.Request, jobStore, string) error { reached = true; return nil })
-	adminH := s.admin(failingTeams{}, func(http.ResponseWriter, *http.Request, jobStore, string, string) error { reached = true; return nil })
 	groupH := s.operator(func(http.ResponseWriter, *http.Request, caller, *DB) error { reached = true; return nil })
-	for name, c := range map[string]*tableCaller{"none": nil, "gateway": {typ: callerGateway}, "operator": {typ: callerOperator}, "worker": {typ: callerRuntimeWorker}, "group": {typ: callerOperatorGroup}} {
-		for hname, h := range map[string]http.HandlerFunc{"runtime": runtimeH, "admin": adminH, "group": groupH} {
-			if (hname == "runtime" && name == "worker") || (hname == "admin" && name == "operator") || (hname == "group" && name == "group") {
+	for name, c := range map[string]*tableCaller{"none": nil, "gateway": {typ: callerGateway}, "worker": {typ: callerRuntimeWorker}, "group": {typ: callerOperatorGroup}} {
+		for hname, h := range map[string]http.HandlerFunc{"runtime": runtimeH, "group": groupH} {
+			if (hname == "runtime" && name == "worker") || (hname == "group" && name == "group") {
 				continue
 			}
-			req := httptest.NewRequest(http.MethodPut, "/admin/v1/jobs/team-a/kill-switch", nil)
+			req := httptest.NewRequest(http.MethodPost, "/runtime/v1/claim", nil)
 			req.SetPathValue("namespace", "team-a")
 			if c != nil {
 				req = req.WithContext(context.WithValue(req.Context(), callerCtxKey{}, c))
@@ -205,16 +201,6 @@ func TestRouteTableWrappersNeedTheirCaller(t *testing.T) {
 			if rec.Code != http.StatusForbidden || reached {
 				t.Errorf("%s as %s: status %d, reached %v; want 403", hname, name, rec.Code, reached)
 			}
-		}
-	}
-}
-
-// A bad namespace is 400 before the token is read, as it was before the table.
-func TestRouteTableNamespaceBeforeToken(t *testing.T) {
-	h := tableRoutes(t)
-	for _, tok := range []string{"", person("A111111")} {
-		if got := do(t, h, http.MethodPut, "/admin/v1/jobs/Bad_NS/kill-switch", tok, "{}").Code; got != http.StatusBadRequest {
-			t.Errorf("token %q: status %d, want 400", tok, got)
 		}
 	}
 }
