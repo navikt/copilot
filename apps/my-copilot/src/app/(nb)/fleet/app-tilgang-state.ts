@@ -64,3 +64,9 @@ export function bindingState(
     };
   return { label: "Ukjent status", variant: "neutral", next: "Last inn siden på nytt." };
 }
+
+/** Team copilot cannot open another team's page, so its crumb goes back to its own queue. */
+export const bindingCrumb = (namespace: string, operatorOnly: boolean) =>
+  operatorOnly
+    ? { label: "App-tilgang til godkjenning", href: "/fleet/app-tilgang" }
+    : { label: namespace, href: `/fleet?team=${namespace}#app-tilgang` };
