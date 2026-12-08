@@ -134,6 +134,8 @@ type applyStatus struct {
 		Results  []applyResult `json:"results"`
 		Drift    []drift       `json:"drift"`
 		Replayed bool          `json:"replayed"`
+		// Causes without results is a validation-only dry run: the core checked the set, nothing is live.
+		Causes *[]json.RawMessage `json:"causes"`
 	} `json:"status"`
 }
 
@@ -263,13 +265,22 @@ func renderSuccess(v view, resp *response, submitted []object) summary {
 	if json.Unmarshal(resp.body, &as) != nil || as.Status == nil {
 		return fail(v, txtUnexpected, txtUnexpected.text)
 	}
+	if v.dryRun && as.Status.Results == nil && as.Status.Causes != nil && len(*as.Status.Causes) == 0 {
+		s := summary{ok: true}
+		s.title(v)
+		s.b.WriteString("Sjekket, ingen endring publisert.\n")
+		ignoredList(&s, v)
+		s.footer(v)
+		return s
+	}
 	want := map[ident]bool{}
 	for _, o := range submitted {
 		want[o.id()] = true
 	}
 	got := map[ident]bool{}
 	for _, r := range as.Status.Results {
-		if !validResult[r.Result] || r.Generation == nil || !want[r.ident] || got[r.ident] {
+		// A dry-run preview has no generation; an apply result must.
+		if !validResult[r.Result] || !v.dryRun && r.Generation == nil || !want[r.ident] || got[r.ident] {
 			return fail(v, txtUnexpected, txtUnexpected.text)
 		}
 		got[r.ident] = true
