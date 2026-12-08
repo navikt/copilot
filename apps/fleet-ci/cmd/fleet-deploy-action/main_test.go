@@ -161,7 +161,7 @@ func TestBodySnapshotSortedNoHashNoMode(t *testing.T) {
 	}
 }
 
-func TestEmptyDirSendsEmptyArrayAndRends422(t *testing.T) {
+func TestEmptyDirSendsEmptyArrayAndRenders422(t *testing.T) {
 	f := newFake(t, reply(422, `{"kind":"Status","code":422,"reason":"Invalid","details":{"causes":[{"field":"spec.objects","reason":"Required","message":"x"}]}}`))
 	out := f.run(t, workspace(t, nil), nil)
 	if out.code != 1 || len(f.bodies) != 1 {
