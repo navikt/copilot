@@ -345,7 +345,11 @@ func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID str
 		{"POST " + ns + "repositorybindings/{name}/revocation", "repositorybindings", revokeBinding},
 	}
 	for _, rt := range routes {
-		mux.HandleFunc(rt.pattern, s.apis(a, adminClientID, teams, rt.kind, rt.h))
+		h := s.apis(a, adminClientID, teams, rt.kind, rt.h)
+		if rt.pattern == "GET "+apisPrefix+"/agentprofiles" {
+			h = s.withProfileQueue(h)
+		}
+		mux.HandleFunc(rt.pattern, h)
 	}
 	for pattern, h := range map[string]apisHandler{
 		"GET " + ns + "agentjobs":                     listJobsV1,
@@ -354,6 +358,18 @@ func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID str
 		"POST " + ns + "agentjobs/{name}/termination": terminateJobV1,
 	} {
 		mux.HandleFunc(pattern, s.apisFor(a, adminClientID, teams, "agentjobs", true, h))
+	}
+}
+
+// withProfileQueue sends ?awaitingOperatorApproval to the operator group's queue, behind its own
+// group check. Without the operator group configured the team list answers, which refuses it with 400.
+func (s *server) withProfileQueue(team http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if q := s.profileQueue; q != nil && r.URL.Query().Has("awaitingOperatorApproval") {
+			q(w, r)
+			return
+		}
+		team(w, r)
 	}
 }
 

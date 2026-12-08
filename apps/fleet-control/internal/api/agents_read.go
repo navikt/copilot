@@ -335,3 +335,43 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 	}
 	return obj, nil
 }
+
+// operatorQueue returns up to limit profiles after the cursor whose newest generation waits for
+// team copilot, and whether more follow. buildProfile decides, so the queue and
+// the operatorapproval routes agree; the SQL only narrows the scan.
+func (d *DB) operatorQueue(ctx context.Context, after serverCursor, limit int) ([]AgentProfileV1, bool, error) {
+	const batch = 100
+	var out []AgentProfileV1
+	for {
+		rows, err := d.pool.Query(ctx, `SELECT `+profileRowCols+` FROM agent_profile_resources r
+			WHERE r.pending_generation IS NOT NULL AND (r.namespace, r.name) > ($1, $2)
+			ORDER BY r.namespace, r.name LIMIT $3`, after.Namespace, after.Name, batch)
+		if err != nil {
+			return nil, false, err
+		}
+		list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (profileRow, error) { return scanProfileRow(row) })
+		if err != nil {
+			return nil, false, err
+		}
+		for _, row := range list {
+			after = serverCursor{Namespace: row.NS, Name: row.Name}
+			if *row.Pending != row.Latest {
+				continue
+			}
+			obj, err := d.buildProfile(ctx, row)
+			if err != nil {
+				return nil, false, err
+			}
+			if !obj.Status.AwaitingOperatorApproval {
+				continue
+			}
+			if len(out) == limit {
+				return out, true, nil
+			}
+			out = append(out, obj)
+		}
+		if len(list) < batch {
+			return out, false, nil
+		}
+	}
+}

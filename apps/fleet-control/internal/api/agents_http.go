@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"net/http"
 )
@@ -32,6 +34,40 @@ func listAwaitingProfiles(w http.ResponseWriter, r *http.Request, c caller, db *
 		return err
 	}
 	writeObject(w, http.StatusOK, map[string]any{"apiVersion": apiGroupVersion, "kind": "AgentProfileList", "items": emptyIfNil(items)})
+	return nil
+}
+
+// listOperatorQueue lists, for the operator group, the profiles whose newest generation waits for
+// team copilot (F154): the queue behind operatorapproval, paged with limit and continue.
+func listOperatorQueue(w http.ResponseWriter, r *http.Request, _ caller, db *DB) error {
+	q := r.URL.Query()
+	if q.Get("awaitingOperatorApproval") != "true" || q.Has("awaitingApprovalBy") {
+		return stErr(http.StatusBadRequest, ReasonBadRequest, "only ?awaitingOperatorApproval=true is supported")
+	}
+	limit, after, err := parsePage(r, "continue")
+	if err != nil {
+		return err
+	}
+	items, more, err := db.operatorQueue(r.Context(), after, limit)
+	if err != nil {
+		return err
+	}
+	list := map[string]any{"apiVersion": apiGroupVersion, "kind": "AgentProfileList"}
+	size := 0
+	for i, item := range items {
+		raw, _ := json.Marshal(item)
+		if size += len(raw) + 1; i > 0 && size > pageByteBudget {
+			items, more = items[:i], true
+			break
+		}
+	}
+	if more {
+		last := items[len(items)-1].Metadata
+		raw, _ := json.Marshal(serverCursor{Namespace: last.Namespace, Name: last.Name})
+		list["metadata"] = map[string]string{"continue": base64.RawURLEncoding.EncodeToString(raw)}
+	}
+	list["items"] = emptyIfNil(items)
+	writeObject(w, http.StatusOK, list)
 	return nil
 }
 
@@ -307,7 +343,10 @@ func operatorApproveProfileHTTP(w http.ResponseWriter, r *http.Request, c caller
 }
 
 // profileOperatorRoutes mounts team copilot's approval of a first Autonomous profile (F154).
+// The queue shares GET /agentprofiles with the team list, so apisRoutes hands it
+// ?awaitingOperatorApproval requests; this only builds its operator-group check.
 func (s *server) profileOperatorRoutes(g gate) {
+	s.profileQueue = g.authorizeOperatorGroup("agentprofiles", s.operatorKind("agentprofiles", listOperatorQueue))
 	base := apisPrefix + "/namespaces/{namespace}/agentprofiles/{name}/operatorapproval"
 	g.handle("GET "+base, s.operatorKind("agentprofiles", getProfileForOperator))
 	g.handle("POST "+base, s.operatorKind("agentprofiles", operatorApproveProfileHTTP))
