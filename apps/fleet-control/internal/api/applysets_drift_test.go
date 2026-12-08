@@ -390,26 +390,15 @@ func TestRealPostgresApplySetPreviewBusyBehindApply(t *testing.T) {
 	}
 }
 
-// previewAsync runs a preview in the background; waitLockWaiter returns once a backend waits on a lock or
-// the preview has answered.
-func (e *apisEnv) previewAsync(body string) chan [3]string {
-	done := make(chan [3]string, 1)
+// previewAsync runs a preview in the background; fin is closed once it has answered.
+func (e *apisEnv) previewAsync(body string) (chan [3]string, chan struct{}) {
+	done, fin := make(chan [3]string, 1), make(chan struct{})
 	go func() {
 		code, reason, raw, h := e.postApplyResp(body, prToken)
 		done <- [3]string{strconv.Itoa(code) + " " + reason, h.Get("Retry-After"), raw}
+		close(fin)
 	}()
-	return done
-}
-
-func (e *apisEnv) waitLockWaiter(done chan [3]string) {
-	e.t.Helper()
-	for range 200 {
-		if len(done) > 0 || e.count(`SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'`) > 0 {
-			return
-		}
-		time.Sleep(25 * time.Millisecond)
-	}
-	e.t.Fatal("the preview neither waited nor answered")
+	return done, fin
 }
 
 // #3818 review: the preview locks every server row before the first submit takes the routes lock. A writer
@@ -428,8 +417,10 @@ func TestRealPostgresApplySetPreviewLockOrder(t *testing.T) {
 	if _, err = w.Exec(ctx, `SELECT 1 FROM servers WHERE name = 'b' FOR UPDATE`); err != nil {
 		t.Fatal(err)
 	}
-	done := e.previewAsync(applySetJSON(ciSHA, "team-a", "app", readServerJSON("team-a", "a", "", "v2", "t1"), readServerJSON("team-a", "b", "", "v2", "t1")))
-	e.waitLockWaiter(done)
+	done, fin := e.previewAsync(applySetJSON(ciSHA, "team-a", "app", readServerJSON("team-a", "a", "", "v2", "t1"), readServerJSON("team-a", "b", "", "v2", "t1")))
+	if waitForBlockedBackend(t, e.db, w.Conn().PgConn().PID(), fin) == 0 {
+		t.Fatalf("the preview did not wait for the writer: %v", <-done)
+	}
 	if _, err = w.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, store.SnapshotLockKey("routes")); err != nil {
 		t.Fatalf("the writer: %v", err)
 	}
@@ -453,8 +444,9 @@ func TestRealPostgresApplySetPreviewSeesRevocation(t *testing.T) {
 	if _, err = r.Exec(ctx, `UPDATE repository_bindings SET revoked_at = now()`); err != nil {
 		t.Fatal(err)
 	}
-	done := e.previewAsync(applyBody("team-a", "app"))
-	e.waitLockWaiter(done)
+	done, fin := e.previewAsync(applyBody("team-a", "app"))
+	// Without FOR SHARE the preview never waits; the answer below then shows it.
+	waitForBlockedBackend(t, e.db, r.Conn().PgConn().PID(), fin)
 	if err = r.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -502,8 +494,9 @@ func TestRealPostgresLockServerRowLatestAfterWait(t *testing.T) {
 		FROM server_versions v WHERE v.name = 'svc' ORDER BY v.version DESC LIMIT 1`); err != nil {
 		t.Fatal(err)
 	}
-	got := make(chan int, 1)
+	got, fin := make(chan int, 1), make(chan struct{})
 	go func() {
+		defer close(fin)
 		_ = pgx.BeginFunc(ctx, e.db.pool, func(tx pgx.Tx) error {
 			row, lerr := lockServerRow(ctx, tx, "team-a", "svc")
 			if lerr != nil {
@@ -513,8 +506,8 @@ func TestRealPostgresLockServerRowLatestAfterWait(t *testing.T) {
 			return nil
 		})
 	}()
-	for e.count(`SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'`) == 0 {
-		time.Sleep(25 * time.Millisecond)
+	if waitForBlockedBackend(t, e.db, a.Conn().PgConn().PID(), fin) == 0 {
+		t.Fatal("lockServerRow did not wait for the lock")
 	}
 	if err = a.Commit(ctx); err != nil {
 		t.Fatal(err)
