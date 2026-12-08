@@ -328,8 +328,8 @@ func (d *DB) submitBinding(ctx context.Context, c caller, m ObjectMeta, spec Wor
 			if same && !row.Revoked {
 				var pendSame bool
 				if row.Pending != nil {
-					if err := tx.QueryRow(ctx, `SELECT spec_hash = $4 FROM workload_binding_generations WHERE namespace = $1 AND name = $2 AND generation = $3`,
-						ns, name, *row.Pending, hash).Scan(&pendSame); err != nil {
+					if err := tx.QueryRow(ctx, `SELECT spec_hash = $4 AND created_at > now() - $5::interval FROM workload_binding_generations WHERE namespace = $1 AND name = $2 AND generation = $3`,
+						ns, name, *row.Pending, hash, pendingValidity).Scan(&pendSame); err != nil {
 						return err
 					}
 				}

@@ -162,7 +162,7 @@ func deliverNotices(ctx context.Context, db *DB, n *slackNotifier) (int, error) 
 				if attempts == noticeAttemptsBeforeAlert {
 					slog.Error("team notice still not delivered", "kind", kind, "namespace", ns, "name", name, "attempts", attempts, "error", sendErr)
 				}
-				_, err = tx.Exec(ctx, `UPDATE notice_outbox SET attempts = $2, next_attempt_at = clock_timestamp() + least(interval '1 hour', interval '30 seconds' * power(2, $2 - 1))
+				_, err = tx.Exec(ctx, `UPDATE notice_outbox SET attempts = $2, next_attempt_at = clock_timestamp() + least(interval '1 hour', interval '30 seconds' * power(2, least($2 - 1, 7)))
 					WHERE id = $1`, id, attempts)
 				done = true // retry later, not in this pass
 				return err

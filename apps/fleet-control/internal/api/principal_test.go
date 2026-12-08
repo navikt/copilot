@@ -256,7 +256,12 @@ func TestProfile_PrincipalChangeCollides_409(t *testing.T) {
 	e := newWBEnv(t)
 	e.publishBinding("b", studioWL)
 	e.publishAutonomous("auto")
-	e.submitBinding(201, "a", "", "auto", studioWL)
+	// A workload known through a Delegated binding still needs team copilot under Autonomous.
+	a := e.submitBinding(201, "a", "", "auto", studioWL)
+	if a.Status.Pending == nil || a.Status.PublishedGeneration != 0 {
+		t.Fatalf("a new Autonomous binding of a known workload published without team copilot: %+v", a.Status)
+	}
+	e.want(200, "POST", wbBase+"/a/operatorapproval", appOpTok, teamBody(a.Status.Pending.Generation, a.Status.Pending.ContentHash))
 	if n := e.count(`SELECT count(*) FROM workload_binding_workloads WHERE live`); n != 2 {
 		t.Fatalf("live rows for one workload under two principals: %d", n)
 	}

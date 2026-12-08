@@ -224,3 +224,31 @@ func TestRealPostgresDryRunQueuesNoNotice(t *testing.T) {
 		t.Fatalf("a dry run kept %d profiles", n)
 	}
 }
+
+// F180 in Fleet-Approvals, dry and real alike: never Team; Grant only for another team's server;
+// Operator for Autonomous and a workload that is not live.
+func TestRealPostgresApprovalsHeaderF180(t *testing.T) {
+	e := newWBEnv(t)
+	e.publish("aksel-studio", "egen", "A555555", "les")
+	e.publish("team-b", "kodeverk", "B444444", "lookup")
+	e.apps.set("dev-gcp:aksel-studio:other-api", otherClientID, nil)
+	e.publishBinding("b", studioWL, "dev-gcp:aksel-studio:other-api")
+	b := decodeWB(t, e.want(200, "GET", wbBase+"/b", person("A111111"), ""))
+	for _, c := range []struct {
+		name, method, path, body, approval, approvals string
+	}{
+		{"team-internal profile", "POST", nsBase + "aksel-studio/agentprofiles", profileJSON("aksel-studio", "own", "", "aksel-studio/egen=les"), "false", ""},
+		{"cross-team profile", "POST", nsBase + "aksel-studio/agentprofiles", profileJSON("aksel-studio", "mixed", "", "aksel-studio/egen=les", "team-b/kodeverk=lookup"), "true", "Grant:team-b/kodeverk"},
+		{"autonomous profile", "POST", nsBase + "aksel-studio/agentprofiles", autonomousJSON("auto", ""), "true", "Operator"},
+		{"team-internal binding widening", "PUT", wbBase + "/b", wbJSON("b", b.Metadata.ResourceVersion, "other", studioWL, "dev-gcp:aksel-studio:other-api"), "false", ""},
+		{"binding of an unknown app", "POST", wbBase, wbJSON("n", "", "assistant", "dev-gcp:aksel-studio:twin-api"), "true", "Operator"},
+	} {
+		dry := e.dryDo(c.method, c.path+"?dryRun=All", person("A111111"), c.body)
+		real := e.dryDo(c.method, c.path, person("A111111"), c.body)
+		for what, a := range map[string]dryAnswer{"dry": dry, "real": real} {
+			if a.code/100 != 2 || a.approval != c.approval || a.approvals != c.approvals {
+				t.Errorf("%s (%s): %d %q %q, want %q %q: %s", c.name, what, a.code, a.approval, a.approvals, c.approval, c.approvals, a.raw)
+			}
+		}
+	}
+}

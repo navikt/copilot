@@ -29,10 +29,12 @@ BEGIN
             unknown := true;
         END IF;
     END LOOP;
+    -- Autonomous needs team copilot unless this binding's published generation already is: a workload known
+    -- through a Delegated binding does not carry over to a new Autonomous one.
     RETURN unknown OR EXISTS (SELECT 1 FROM workload_binding_generations g
         JOIN workload_binding_resources r ON r.namespace = g.namespace AND r.name = g.name
-        JOIN workload_binding_generations p ON p.namespace = r.namespace AND p.name = r.name AND p.generation = r.published_generation
-        WHERE g.namespace = ns AND g.name = bname AND g.generation = gen AND g.principal = 'Autonomous' AND p.principal <> 'Autonomous');
+        LEFT JOIN workload_binding_generations p ON p.namespace = r.namespace AND p.name = r.name AND p.generation = r.published_generation
+        WHERE g.namespace = ns AND g.name = bname AND g.generation = gen AND g.principal = 'Autonomous' AND p.principal IS DISTINCT FROM 'Autonomous');
 END;
 $$ LANGUAGE plpgsql;
 
@@ -187,11 +189,12 @@ BEGIN
                   FROM jsonb_array_elements(COALESCE(ap.spec->'grants', '[]'::jsonb)) x) s
             WHERE NOT EXISTS (SELECT 1 FROM agent_profile_grants a WHERE a.namespace = r.namespace AND a.name = r.name AND a.generation = r.gen AND a.server = s.k);
         needs_op := agent_profile_needs_operator(r.namespace, r.name, r.gen) AND NOT EXISTS (SELECT 1 FROM agent_profile_operator_approvals o
-            WHERE o.namespace = r.namespace AND o.name = r.name AND o.generation = r.gen AND o.content_hash = ap.spec_hash);
+            WHERE o.namespace = r.namespace AND o.name = r.name AND o.generation = r.gen AND o.content_hash = ap.spec_hash
+              AND o.approved_by_oid IS DISTINCT FROM ap.submitted_by_oid AND o.approved_by <> ap.submitted_by);
         IF (missing_cross OR needs_op) AND (NOT missing_own OR (ap.submitted_by_kind = 'User' AND ap.submitted_by_oid IS NOT NULL)) THEN
             -- Still waits for a grant or team copilot: its own team's grants are given at submit now.
             INSERT INTO agent_profile_grants (namespace, name, generation, server, content_hash, granted_by, granted_by_kind, granted_by_oid, granted_at)
-                SELECT r.namespace, r.name, r.gen, k, ap.grant_hashes->>k, ap.submitted_by, 'User', ap.submitted_by_oid, clock_timestamp()
+                SELECT r.namespace, r.name, r.gen, k, ap.grant_hashes->>k, ap.submitted_by, 'User', ap.submitted_by_oid, ap.created_at
                 FROM (SELECT (x->'serverRef'->>'namespace') || '/' || (x->'serverRef'->>'name') AS k
                       FROM jsonb_array_elements(COALESCE(ap.spec->'grants', '[]'::jsonb)) x WHERE x->'serverRef'->>'namespace' = r.namespace) s
                 ON CONFLICT DO NOTHING;

@@ -159,24 +159,22 @@ func DecideWrite(ctx context.Context, q dbConn, kind, ns, name string) (Decision
 		if gen == nil {
 			return d, nil
 		}
-		var team, op bool
+		var op bool
 		var grants []string
 		if err := q.QueryRow(ctx, `SELECT
-			NOT EXISTS (SELECT 1 FROM agent_profile_team_approvals a JOIN agent_profile_generations g USING (namespace, name, generation)
-				WHERE a.namespace = $1 AND a.name = $2 AND a.generation = $3 AND a.content_hash = g.spec_hash),
 			agent_profile_needs_operator($1, $2, $3) AND NOT EXISTS (SELECT 1 FROM agent_profile_operator_approvals a JOIN agent_profile_generations g USING (namespace, name, generation)
 				WHERE a.namespace = $1 AND a.name = $2 AND a.generation = $3 AND a.content_hash = g.spec_hash),
 			ARRAY(SELECT k FROM agent_profile_generations g, jsonb_object_keys(g.grant_hashes) k
 				WHERE g.namespace = $1 AND g.name = $2 AND g.generation = $3
 				AND NOT EXISTS (SELECT 1 FROM agent_profile_grants a WHERE a.namespace = $1 AND a.name = $2 AND a.generation = $3 AND a.server = k) ORDER BY k)`,
-			ns, name, *gen).Scan(&team, &op, &grants); err != nil {
+			ns, name, *gen).Scan(&op, &grants); err != nil {
 			return d, err
 		}
-		d.Approvals = approvals(team, op)
+		d.Approvals = approvals(op)
 		for _, g := range grants {
 			d.Approvals = append(d.Approvals, "Grant:"+g)
 		}
-		d.RequiresApproval = true
+		d.RequiresApproval = len(d.Approvals) > 0
 	case "workloadbindings":
 		var gen *int
 		if err := q.QueryRow(ctx, `SELECT pending_generation FROM workload_binding_resources WHERE namespace = $1 AND name = $2`, ns, name).Scan(&gen); err != nil {
@@ -191,10 +189,6 @@ func DecideWrite(ctx context.Context, q dbConn, kind, ns, name string) (Decision
 				WHERE a.namespace = $1 AND a.name = $2 AND a.generation = $3 AND a.role = $4 AND a.content_hash = g.spec_hash)`, ns, name, *gen, role).Scan(&ok)
 			return ok, err
 		}
-		teamOK, err := approved("team")
-		if err != nil {
-			return d, err
-		}
 		opOK, err := approved("operator")
 		if err != nil {
 			return d, err
@@ -208,23 +202,14 @@ func DecideWrite(ctx context.Context, q dbConn, kind, ns, name string) (Decision
 		}); err != nil {
 			return d, err
 		}
-		d.RequiresApproval, d.Approvals = true, approvals(!teamOK, op && !opOK)
-	case "repositorybindings":
-		if err := q.QueryRow(ctx, `SELECT revoked_at IS NULL AND approved_generation IS DISTINCT FROM generation FROM repository_bindings WHERE namespace = $1 AND name = $2`, ns, name).Scan(&d.RequiresApproval); err != nil {
-			return d, err
-		}
-		if d.RequiresApproval {
-			d.Approvals = []string{"Team"}
-		}
+		d.Approvals = approvals(op && !opOK)
+		d.RequiresApproval = len(d.Approvals) > 0
 	}
 	return d, nil
 }
 
-func approvals(team, op bool) []string {
+func approvals(op bool) []string {
 	var out []string
-	if team {
-		out = append(out, "Team")
-	}
 	if op {
 		out = append(out, "Operator")
 	}

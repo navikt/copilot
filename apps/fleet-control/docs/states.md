@@ -132,7 +132,7 @@ column with `draft/approved/expired/revoked` was dropped
 Profiles carry no app identity since migration `20261208T2330_workload_bindings.sql` (#3756).
 
 Conditions (`api/apis_agents.go:690-740`): `Published`, `PendingApproval`
-(`AwaitingGrant`, `AwaitingTeamApproval` once every grant is given), `Revoked`, `Expired` (`ApprovalExpired`),
+(`AwaitingGrant`, `AwaitingOperatorApproval` once every grant is given and team copilot must approve), `Revoked`, `Expired` (`ApprovalExpired`),
 `Ready`
 (`Serving`/`ToolsMissing`/`ApprovalExpired`/`Revoked`/`PendingApproval`).
 
