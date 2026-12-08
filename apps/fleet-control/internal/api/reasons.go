@@ -25,7 +25,7 @@ const (
 	ReasonDeclarationMismatch       = "DeclarationMismatch"
 	ReasonDeclarationMissing        = "DeclarationMissing"
 	ReasonWorkflowNotAllowed        = "WorkflowNotAllowed"
-	ReasonExpired                   = "Expired"
+	ReasonPendingExpired            = "PendingExpired"
 	ReasonFromGenerationMismatch    = "FromGenerationMismatch"
 	ReasonGenerationBlocked         = "GenerationBlocked"
 	ReasonGenerationNotPending      = "GenerationNotPending"

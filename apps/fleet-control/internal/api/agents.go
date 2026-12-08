@@ -75,7 +75,7 @@ const pendingValidity = 30 * 24 * time.Hour
 
 // errPendingExpired is 410 for an approval on a generation past pendingValidity.
 func errPendingExpired(gen int) error {
-	return stErr(http.StatusGone, ReasonExpired, "generation %d waited more than 30 days for approval and has expired; submit it again", gen)
+	return stErr(http.StatusGone, ReasonPendingExpired, "generation %d waited more than 30 days for approval and has expired; submit it again", gen)
 }
 
 func badf(format string, a ...any) error {
