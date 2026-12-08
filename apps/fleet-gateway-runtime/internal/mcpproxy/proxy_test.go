@@ -421,8 +421,23 @@ func TestLogsNoTokens(t *testing.T) {
 	}
 }
 
+// Guard: a rejected request logs no route, and nothing it sent breaks the JSON line.
+func TestRejectedRouteNotLogged(t *testing.T) {
+	r := newRig(t, ok, 0, 0)
+	for _, p := range []string{"/mcp/te%0Aam/srv", "/mcp/Team/srv%0D%0Ainjected", "/mcp/te%61m/srv"} {
+		_ = r.do(http.MethodPost, p, jwt, nil, "{}")
+	}
+	r.verbose.Lock()
+	defer r.verbose.Unlock()
+	logs := r.log.String()
+	if strings.Count(logs, "\n") != 3 || strings.Count(logs, `"route":""`) != 3 || strings.Contains(logs, "injected") || strings.Contains(logs, "srv") {
+		t.Errorf("logs: %s", logs)
+	}
+}
+
 func TestValidateGatewayURL(t *testing.T) {
-	for u, good := range map[string]bool{"https://gw.example": true, "https://gw.example/": true, "http://gw": false, "https://gw/x": false,
+	for u, good := range map[string]bool{"https://gw.example": true, "https://gw.example/": true, "http://gw": false, "http://fleet-gateway": true, "http://fleet-gateway/": true,
+		"http://fleet-gateway:8080": false, "http://fleet-gateway.evil": false, "http://fleet-gateway/x": false, "https://gw/x": false,
 		"https://gw?x": false, "https://gw#f": false, "https://u@gw": false, "": false, "https:gw": false} {
 		if (ValidateGatewayURL(u) == nil) != good {
 			t.Errorf("%q: good=%v", u, !good)

@@ -30,7 +30,7 @@ func TestNewMCPProxyFailsClosed(t *testing.T) {
 		"same as padded vertex": {"ACTOR_JWT_MCP_AUDIENCE": "aud2", "ACTOR_JWT_AUDIENCE": " aud2 "},
 		"no issuer":             {"ACTOR_JWT_ISSUER": ""},
 		"no gateway":            {"FLEET_GATEWAY_URL": ""},
-		"http gateway":          {"FLEET_GATEWAY_URL": "http://fleet-gateway"},
+		"http other host":       {"FLEET_GATEWAY_URL": "http://fleet-gateway.example"}, "http gateway with port": {"FLEET_GATEWAY_URL": "http://fleet-gateway:80"},
 		"gateway with path":     {"FLEET_GATEWAY_URL": "https://fleet-gateway.example/agent"},
 		"gateway with query":    {"FLEET_GATEWAY_URL": "https://fleet-gateway.example?x=1"},
 		"gateway with fragment": {"FLEET_GATEWAY_URL": "https://fleet-gateway.example#x"},

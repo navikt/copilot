@@ -42,7 +42,7 @@ Run the tests with `mise run test` in this directory.
 
 ## MCP proxy (#3747)
 
-`internal/mcpproxy` is the agent's MCP path. Off unless `FLEET_MCP_PROXY=on`; unset or empty is off, any other value fails startup. With it on, startup also fails outside `dev-gcp`, without `ACTOR_JWT_ISSUER`, with `ACTOR_JWT_MCP_AUDIENCE` empty, padded with spaces or equal to `ACTOR_JWT_AUDIENCE`, with a `FLEET_GATEWAY_URL` that is not a bare `https://` origin (no path, query, fragment or userinfo), or when the issuer cannot be read. The manifest does not turn it on.
+`internal/mcpproxy` is the agent's MCP path. Off unless `FLEET_MCP_PROXY=on`; unset or empty is off, any other value fails startup. With it on, startup also fails outside `dev-gcp`, without `ACTOR_JWT_ISSUER`, with `ACTOR_JWT_MCP_AUDIENCE` empty, padded with spaces or equal to `ACTOR_JWT_AUDIENCE`, with a `FLEET_GATEWAY_URL` that is neither exactly `http://fleet-gateway` (in-cluster, behind a Cilium policy) nor a bare `https://` origin (no path, query, fragment or userinfo), or when the issuer cannot be read. The manifest does not turn it on.
 
 - The sandbox calls `GET|POST|DELETE /mcp/<namespace>/<name>` with its actor JWT in `Authorization`. Each segment is a DNS label; encoded paths are 404, any query is 400, other methods 405.
 - The token must have `aud` exactly `[ACTOR_JWT_MCP_AUDIENCE]`, so a token for the Vertex proxy gets 401 here and the reverse. Otherwise the same checks as the Vertex proxy (`lib/actorjwt`).
@@ -50,7 +50,7 @@ Run the tests with `mise run test` in this directory.
 - The outbound request to `<FLEET_GATEWAY_URL>/agent/v1/mcp/<namespace>/<name>` has fresh headers only: `Authorization` with the runtime's own Entra token for `api://dev-gcp.copilot.fleet-gateway/.default`, `Fleet-Actor-Token` with the actor JWT byte for byte, `Fleet-Actor-Binding: none`, and from the sandbox only `Content-Type`, `Accept`, `Mcp-Session-Id`, `Mcp-Protocol-Version`, `Last-Event-Id`, `Mcp-Method`, `Mcp-Name` (a second copy of any of these, or of `Authorization`, is 400) and `Mcp-Param-*`. Never `Fleet-Agent-Assertion`, cookies or forwarding headers. The proxy never fetches a person's token.
 - Own client: no redirects followed, no proxy from the environment, 10 s to response headers, no overall timeout. The response keeps its status and body; only `Content-Type`, `Cache-Control`, `Mcp-Session-Id`, `Mcp-Protocol-Version`, `Last-Event-Id` and `Retry-After` pass. The gateway's `metav1.Status` answers reach the sandbox unchanged.
 - Calls end after 15 minutes or at the token's `exp`, whichever is first. A request body is at most 1 MiB, read within 10 s; GET and DELETE take none. At most 16 calls at a time.
-- One log line per call: team, job, attempt, lease, route, method and status. No token, header or body.
+- One JSON log line per call (slog's JSON handler): team, job, attempt, lease, route, method and status. Only validated values are logged; a rejected route is logged empty. No token, header or body.
 
 ## IAM (dev, by hand)
 

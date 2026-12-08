@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -50,12 +51,13 @@ func ParseSwitch(v string) (bool, error) {
 	return false, fmt.Errorf("%s must be unset or \"on\"", EnvSwitch)
 }
 
-// ValidateGatewayURL accepts an https origin only: no path, query, fragment or userinfo.
+// ValidateGatewayURL accepts an https origin, or exactly http://fleet-gateway (in-cluster, behind a Cilium policy;
+// R5 amended 2026-12-08). No path, query, fragment or userinfo.
 func ValidateGatewayURL(s string) error {
 	u, err := url.Parse(s)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.Opaque != "" || u.User != nil ||
+	if err != nil || (u.Scheme != "https" && (u.Scheme != "http" || u.Host != "fleet-gateway")) || u.Host == "" || u.Opaque != "" || u.User != nil ||
 		(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-		return errors.New("FLEET_GATEWAY_URL must be an https origin with no path, query, fragment or userinfo")
+		return errors.New("FLEET_GATEWAY_URL must be http://fleet-gateway or an https origin, with no path, query, fragment or userinfo")
 	}
 	return nil
 }
@@ -138,24 +140,53 @@ func status(w http.ResponseWriter, code int, reason string) {
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	code, a, g := h.serve(w, r)
-	// Metadata only: never a token, header value or body.
-	h.d.Log.Info("mcp call", "team", a.Team, "job", a.JobID, "attempt", a.Attempt, "lease", g.LeaseID,
-		"route", r.PathValue("namespace")+"/"+r.PathValue("name"), "method", r.Method, "status", code)
+	code, a, g, route := h.serve(w, r)
+	// Metadata only: never a token, header value or body. Only values that passed validation are logged:
+	// route after the segment check, job and attempt as numbers, team and lease ID as DNS-label-like text,
+	// method as one of three constants. The logger is slog's JSON handler, which escapes control characters too.
+	job, _ := strconv.ParseInt(a.JobID, 10, 64)
+	attempt, _ := strconv.ParseInt(a.Attempt, 10, 64)
+	h.d.Log.Info("mcp call", "team", logSafe(a.Team), "job", job, "attempt", attempt, "lease", logSafe(g.LeaseID),
+		"route", logSafe(route), "method", methodName(r.Method), "status", code)
 }
 
-func (h *Handler) serve(w http.ResponseWriter, r *http.Request) (int, vertexproxy.Actor, vertexproxy.Grant) {
+var logSafeRe = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,128}$`)
+
+// logSafe returns s only when it is short plain text; anything else is logged as empty.
+func logSafe(s string) string {
+	if !logSafeRe.MatchString(s) {
+		return ""
+	}
+	return strings.NewReplacer("\n", "", "\r", "").Replace(s)
+}
+
+func methodName(m string) string {
+	switch m {
+	case http.MethodGet:
+		return http.MethodGet
+	case http.MethodPost:
+		return http.MethodPost
+	case http.MethodDelete:
+		return http.MethodDelete
+	}
+	return "other"
+}
+
+// serve returns the route only once it has passed validation; empty when the request was rejected before that.
+func (h *Handler) serve(w http.ResponseWriter, r *http.Request) (int, vertexproxy.Actor, vertexproxy.Grant, string) {
 	var act vertexproxy.Actor
 	var g vertexproxy.Grant
-	fail := func(code int, reason string) (int, vertexproxy.Actor, vertexproxy.Grant) {
+	var route string
+	fail := func(code int, reason string) (int, vertexproxy.Actor, vertexproxy.Grant, string) {
 		status(w, code, reason)
-		return code, act, g
+		return code, act, g, route
 	}
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
 	// RawPath is set for encoded forms such as %2e or %2f; none are accepted, and nothing of the query goes upstream.
 	if !segRe.MatchString(ns) || !segRe.MatchString(name) || r.URL.RawPath != "" || r.URL.Fragment != "" {
 		return fail(http.StatusNotFound, "NotFound")
 	}
+	route = ns + "/" + name
 	if r.URL.RawQuery != "" || r.URL.ForceQuery {
 		return fail(http.StatusBadRequest, "BadRequest")
 	}
@@ -295,7 +326,7 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) (int, vertexprox
 			break
 		}
 	}
-	return resp.StatusCode, act, g
+	return resp.StatusCode, act, g, route
 }
 
 // watch cancels the call when the lease generation ends, changes to another, or a revalidation every 5 s does not
