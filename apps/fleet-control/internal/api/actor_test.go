@@ -96,10 +96,9 @@ func TestRealPostgresNoIdentInAnyAnswer(t *testing.T) {
 
 	// whoami is the caller's own identity by design.
 	skip := map[string]string{apisPrefix + "/whoami": "own identity"}
-	// Still scanned, but need not answer 200: their types hold no Actor, or jobs (out of scope for #3717 point 4).
+	// Still scanned, but need not answer 200: their types hold no Actor.
 	no200 := map[string]bool{
-		apisPrefix + "/namespaces/{namespace}/apps":             true,
-		apisPrefix + "/namespaces/{namespace}/agentjobs/{name}": true,
+		apisPrefix + "/namespaces/{namespace}/apps": true,
 	}
 	query := map[string][]string{apisPrefix + "/agentprofiles": {"?awaitingOperatorApproval=true", "?awaitingApprovalBy=me"}}
 	values := map[string][]string{"{namespace}": {"team-a", "aksel-studio"}, "{name}": {"svc", "assistant", "auto", "b1", "b2", "rb"}, "{n}": {"1"}}

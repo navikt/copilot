@@ -56,8 +56,8 @@ type assertionClaims struct {
 	Nbf        int64  `json:"nbf"`
 	Exp        int64  `json:"exp"`
 	Jti        string `json:"jti"`
-	Job        string `json:"job"`
-	Attempt    string `json:"attempt"`
+	Session    string `json:"session"`
+	Run        string `json:"run"`
 	Profile    string `json:"profile"`
 	ProfileUID string `json:"profile_uid"`
 	Principal  string `json:"principal"`

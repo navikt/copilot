@@ -31,7 +31,7 @@ spec:
       value: "{{gomemlimit}}"
     - name: PORT
       value: "8080"
-    # Off: the app runs no jobs. Any other value stops startup until the worker exists.
+    # Off: the app runs no kjøringer. Any other value stops startup until the worker exists.
     - name: RUNTIME_ENABLED
       value: "false"
     # FLEET_VERTEX_PROXY is deliberately not set: the Vertex proxy is off. Turning it on

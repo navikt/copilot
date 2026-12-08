@@ -211,25 +211,6 @@ func (d *Store) PruneAudit(ctx context.Context) (int64, error) {
 	return n, err
 }
 
-// BackfillIdentity fills the orderer's {issuer, subject} on jobs written
-// before 012 or by an older pod, which writes only the empty orderer
-// sentinels. It runs on every start and changes nothing without an issuer.
-func (d *Store) BackfillIdentity(ctx context.Context, issuer string) (int64, error) {
-	if issuer == "" {
-		return 0, nil
-	}
-	var n int64
-	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
-		// A delegated job has both orderer_client_id and orderer_subject; a
-		// person via my-copilot has neither and keeps NULL.
-		tag, err := tx.Exec(ctx, `UPDATE runtime_jobs SET orderer_issuer = $1, orderer_client = orderer_client_id, orderer_sub = orderer_subject
-			WHERE orderer_client IS NULL AND orderer_client_id <> '' AND orderer_subject <> ''`, issuer)
-		n = tag.RowsAffected()
-		return err
-	})
-	return n, err
-}
-
 // revokeBreakGlassSQL takes EXECUTE on the break-glass function from every
 // role but the owner and a NOLOGIN, non-superuser fleet_break_glass. It runs first and on its own, so
 // a failure to make the role never leaves another grant in place.

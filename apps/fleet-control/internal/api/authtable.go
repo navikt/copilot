@@ -36,15 +36,15 @@ const (
 // switch, applysets and the team routes under /apis. A route missing here cannot be mounted, and a caller
 // missing from its row is refused. Discovery is built from it.
 var routeTable = map[string][]callerType{
-	"GET /internal/v1/snapshots/routes":               {callerGateway},
-	"GET /internal/v1/snapshots/registry":             {callerRegistry},
-	"GET /internal/v1/runtime/leases":                 {callerRuntimeGateway, callerGateway},
-	"POST /internal/v1/runtime/leases/{jobId}/budget": {callerRuntimeGateway},
-	"GET /internal/v1/runtime/orderertokens":          {callerGateway},
-	"POST /runtime/v1/claim":                          {callerRuntimeWorker},
-	"POST /runtime/v1/heartbeat":                      {callerRuntimeWorker},
-	"POST /runtime/v1/complete":                       {callerRuntimeWorker},
-	"POST /runtime/v1/fail":                           {callerRuntimeWorker},
+	"GET /internal/v1/snapshots/routes":       {callerGateway},
+	"GET /internal/v1/snapshots/registry":     {callerRegistry},
+	"GET /internal/v1/runtime/leases":         {callerRuntimeGateway, callerGateway},
+	"POST /internal/v1/runtime/leases/budget": {callerRuntimeGateway},
+	"GET /internal/v1/runtime/orderertokens":  {callerGateway},
+	"POST /runtime/v1/claim":                  {callerRuntimeWorker},
+	"POST /runtime/v1/heartbeat":              {callerRuntimeWorker},
+	"POST /runtime/v1/complete":               {callerRuntimeWorker},
+	"POST /runtime/v1/fail":                   {callerRuntimeWorker},
 	// Mounted only when fleet-ci is configured; the GitHub token is checked in ciRoute.
 	"POST " + apisPrefix + "/applysets": {callerFleetCI},
 	// Team routes, mounted by apisRoutes; the team check is in each handler.
@@ -89,10 +89,6 @@ var routeTable = map[string][]callerType{
 	"DELETE " + apisPrefix + "/namespaces/{namespace}/repositorybindings/{name}":          {callerPerson},
 	"GET " + apisPrefix + "/namespaces/{namespace}/repositorybindings/{name}/history":     {callerPerson},
 	"POST " + apisPrefix + "/namespaces/{namespace}/repositorybindings/{name}/revocation": {callerPerson},
-	"GET " + apisPrefix + "/namespaces/{namespace}/agentjobs":                             {callerPersonDelegated},
-	"POST " + apisPrefix + "/namespaces/{namespace}/agentjobs":                            {callerPersonDelegated},
-	"GET " + apisPrefix + "/namespaces/{namespace}/agentjobs/{name}":                      {callerPersonDelegated},
-	"POST " + apisPrefix + "/namespaces/{namespace}/agentjobs/{name}/termination":         {callerPersonDelegated},
 	// Mounted only when the operator group is configured.
 	"GET " + apisPrefix + "/killswitches":                                                     {callerOperatorGroup},
 	"GET " + apisPrefix + "/killswitches/global":                                              {callerOperatorGroup},
@@ -123,6 +119,8 @@ type tableCaller struct {
 }
 
 type callerCtxKey struct{}
+
+func (c *tableCaller) isRuntimeGateway() bool { return c != nil && c.typ == callerRuntimeGateway }
 
 func callerOf(ctx context.Context) *tableCaller {
 	c, _ := ctx.Value(callerCtxKey{}).(*tableCaller)

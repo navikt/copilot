@@ -11,7 +11,7 @@ import (
 // testAgent is a complete agent caller capped at maxRisk. Until #3745 the
 // gateway has no agent identity source, so tests inject it as riskCaller.
 func testAgent(maxRisk policy.Risk) policy.Caller {
-	return policy.Caller{Agent: true, MaxRisk: maxRisk, Profile: "reviewer", Job: "job-1", Attempt: "1"}
+	return policy.Caller{Agent: true, MaxRisk: maxRisk, Profile: "reviewer", Session: "job-1", Run: "1"}
 }
 
 func agentSetup(c *policy.Caller, mode, dataClass string, tools map[string]bool, risks map[string]string) func(*Gateway) {
@@ -35,11 +35,11 @@ func TestAgent_IncompleteIdentityRefused(t *testing.T) {
 	full := testAgent(policy.RiskWrite)
 	noRisk, noJob, noAttempt, noProfile := full, full, full, full
 	noRisk.MaxRisk = 0
-	noJob.Job = ""
-	noAttempt.Attempt = ""
+	noJob.Session = ""
+	noAttempt.Run = ""
 	noProfile.Profile = ""
 	blankJob := full
-	blankJob.Job = "  "
+	blankJob.Session = "  "
 	for name, c := range map[string]policy.Caller{"max_risk": noRisk, "job": noJob, "attempt": noAttempt, "profile": noProfile, "blank_job": blankJob} {
 		t.Run(name, func(t *testing.T) {
 			_, got, code, _ := auditRisk(t, `{"jsonrpc":"2.0","id":1,"method":"initialize"}`, agentSetup(&c, "report", "Aapen", map[string]bool{"get": true}, nil), nil)
@@ -150,7 +150,7 @@ func TestAgent_MCPSessionKeyedOnRun(t *testing.T) {
 
 	run1 := testAgent(policy.RiskRead)
 	run2 := run1
-	run2.Attempt = "2"
+	run2.Run = "2"
 	current = &run1
 	if rec := mcpPost(te, token, ""); rec.Code != http.StatusOK {
 		t.Fatalf("agent initialize: got %d (%s)", rec.Code, rec.Body.String())
@@ -159,7 +159,7 @@ func TestAgent_MCPSessionKeyedOnRun(t *testing.T) {
 		t.Fatalf("agent session bound to %q found=%v, want an agent owner", owner, found)
 	}
 	issued = ""
-	for name, c := range map[string]*policy.Caller{"person": nil, "other attempt": &run2} {
+	for name, c := range map[string]*policy.Caller{"person": nil, "other run": &run2} {
 		current = c
 		if rec := mcpPost(te, token, "upstream-issued-agent"); rec.Code != http.StatusForbidden {
 			t.Errorf("%s on agent session: got %d, want 403", name, rec.Code)

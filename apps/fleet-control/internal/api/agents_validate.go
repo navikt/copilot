@@ -109,3 +109,10 @@ func checkGrantServers(ctx context.Context, q store.Querier, grants []AgentGrant
 	}
 	return nil
 }
+
+func upperFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}

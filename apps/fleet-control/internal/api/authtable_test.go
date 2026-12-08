@@ -91,14 +91,10 @@ func TestRouteTableMatrix(t *testing.T) {
 		"DELETE /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/repositorybindings/{name}":              {callerPerson},
 		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/repositorybindings/{name}/history":         {callerPerson},
 		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/repositorybindings/{name}/revocation":     {callerPerson},
-		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentjobs":                                 {callerPersonDelegated},
-		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentjobs":                                {callerPersonDelegated},
-		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentjobs/{name}":                          {callerPersonDelegated},
-		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentjobs/{name}/termination":             {callerPersonDelegated},
 		"GET /internal/v1/snapshots/routes":                                                                {callerGateway},
 		"GET /internal/v1/snapshots/registry":                                                              {callerRegistry},
 		"GET /internal/v1/runtime/leases":                                                                  {callerRuntimeGateway, callerGateway},
-		"POST /internal/v1/runtime/leases/{jobId}/budget":                                                  {callerRuntimeGateway},
+		"POST /internal/v1/runtime/leases/budget":                                                          {callerRuntimeGateway},
 		"GET /internal/v1/runtime/orderertokens":                                                           {callerGateway},
 		"POST /runtime/v1/claim":                                                                           {callerRuntimeWorker},
 		"POST /runtime/v1/heartbeat":                                                                       {callerRuntimeWorker},
@@ -263,7 +259,7 @@ func checkAPIsPatterns(t *testing.T) {
 func TestRouteTableWrappersNeedTheirCaller(t *testing.T) {
 	s := newServer()
 	reached := false
-	runtimeH := s.runtimeRoute(func(http.ResponseWriter, *http.Request, jobStore, string) error { reached = true; return nil })
+	runtimeH := s.runtimeRoute(func(http.ResponseWriter, *http.Request, runStore, string) error { reached = true; return nil })
 	groupH := s.operator(func(http.ResponseWriter, *http.Request, caller, *DB) error { reached = true; return nil })
 	for name, c := range map[string]*tableCaller{"none": nil, "gateway": {typ: callerGateway}, "worker": {typ: callerRuntimeWorker}, "group": {typ: callerOperatorGroup}} {
 		for hname, h := range map[string]http.HandlerFunc{"runtime": runtimeH, "group": groupH} {
@@ -341,7 +337,6 @@ func TestDiscoveryFromRouteTable(t *testing.T) {
 		"mcpservers":                 {Name: "mcpservers", Namespaced: true, Kind: "MCPServer", Verbs: []string{"get", "list", "create", "update"}},
 		"agentprofiles/generations":  {Name: "agentprofiles/generations", Namespaced: true, Kind: "AgentProfile", Verbs: []string{"get"}},
 		"killswitches":               {Name: "killswitches", Namespaced: true, Kind: "KillSwitch", Verbs: []string{"get", "list"}},
-		"agentjobs/termination":      {Name: "agentjobs/termination", Namespaced: true, Kind: "AgentJob", Verbs: []string{"create"}},
 		"apps":                       {Name: "apps", Namespaced: true, Kind: "TeamApp", Verbs: []string{"list"}},
 		"applysets":                  {Name: "applysets", Kind: "ApplySet", Verbs: []string{"create"}},
 		"repositorybindings":         {Name: "repositorybindings", Namespaced: true, Kind: "RepositoryBinding", Verbs: []string{"get", "list", "create"}},

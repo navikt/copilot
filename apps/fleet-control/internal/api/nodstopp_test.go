@@ -35,21 +35,6 @@ func readErrs(cat string) float64 {
 
 var known = map[string]bool{"team-a": true}
 
-func fakeDetector(e *jobEnv, cs ...Criterion) *detector {
-	nodstoppSignal.Reset()
-	nodstoppLastSuccess.Reset()
-	return &detector{db: e.db, teams: known, overlap: time.Minute, criteria: cs}
-}
-
-func (e *jobEnv) count(q string) int {
-	e.t.Helper()
-	var n int
-	if err := e.db.pool.QueryRow(context.Background(), q).Scan(&n); err != nil {
-		e.t.Fatal(err)
-	}
-	return n
-}
-
 func TestNodstoppFromEnv(t *testing.T) {
 	for v, want := range map[string]bool{"": false, "on": true} {
 		t.Setenv("FLEET_NODSTOPP", v)
@@ -95,79 +80,30 @@ func TestDetectorReadErrorsStartAtZero(t *testing.T) {
 	}
 }
 
-func TestRealPostgresNodstoppLeaseNotExpiring(t *testing.T) {
-	e := newJobEnv(t)
-	e.createJob(`{"kind":"review"}`)
-	c, l := e.claim(tok(1))
-	if c != 200 {
-		t.Fatalf("claim %d", c)
-	}
-	crit := leaseNotExpiring{db: e.db, grace: time.Minute}
-	check := func() []Hit {
-		t.Helper()
-		h, err := crit.Check(context.Background(), time.Time{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return h
-	}
-	if h := check(); len(h) != 0 {
-		t.Fatalf("fresh lease met: %v", h)
-	}
-	e.exec(`UPDATE runtime_leases SET expires_at = now() - interval '30 seconds' WHERE id = $1::uuid`, l.LeaseID)
-	if h := check(); len(h) != 0 {
-		t.Fatalf("lease inside grace met: %v", h)
-	}
-	e.exec(`UPDATE runtime_leases SET expires_at = now() - interval '2 minutes' WHERE id = $1::uuid`, l.LeaseID)
-	if h := check(); len(h) != 1 || h[0] != (Hit{Team: "team-a", Ref: l.LeaseID}) {
-		t.Fatalf("stuck lease: %v", h)
-	}
-	e.exec(`UPDATE runtime_leases SET expires_at = 'infinity' WHERE id = $1::uuid`, l.LeaseID)
-	if h := check(); len(h) != 1 {
-		t.Fatalf("infinite lease: %v", h)
-	}
-	// Ended late by a sweeper that had stalled: reported while after the checkpoint.
-	e.exec(`UPDATE runtime_leases SET expires_at = now() - interval '5 minutes', ended_at = now() WHERE id = $1::uuid`, l.LeaseID)
-	if h := check(); len(h) != 1 {
-		t.Fatalf("lease ended late: %v", h)
-	}
-	if h, err := crit.Check(context.Background(), time.Now().Add(time.Minute)); err != nil || len(h) != 0 {
-		t.Fatalf("lease ended before checkpoint: %v %v", h, err)
-	}
-	e.exec(`UPDATE runtime_leases SET expires_at = now() + interval '1 minute' WHERE id = $1::uuid`, l.LeaseID)
-	if h := check(); len(h) != 0 {
-		t.Fatalf("lease ended on time: %v", h)
-	}
+type recordSince struct {
+	name  string
+	since *time.Time
 }
 
-// Before the first success a criterion reads from the bound its first attempt
-// stored, however long the failures last, so older evidence is not skipped.
-func TestRealPostgresNodstoppFirstCheckReadsLookback(t *testing.T) {
-	e := newJobEnv(t)
-	e.createJob(`{"kind":"review"}`)
-	d := fakeDetector(e, fakeCriterion{name: "security_incident", err: errors.New("down")})
-	d.run(context.Background())
-	if n := e.count(`SELECT count(*) FROM nodstopp_checkpoints WHERE checked_at IS NOT NULL`); n != 0 {
-		t.Fatalf("failed first check set %d checkpoints", n)
+func (r recordSince) Name() string { return r.name }
+func (r recordSince) Check(_ context.Context, since time.Time) ([]Hit, error) {
+	*r.since = since
+	return nil, nil
+}
+
+func fakeDetector(e *jobEnv, cs ...Criterion) *detector {
+	nodstoppSignal.Reset()
+	nodstoppLastSuccess.Reset()
+	return &detector{db: e.db, teams: known, overlap: time.Minute, criteria: cs}
+}
+
+func (e *jobEnv) count(q string) int {
+	e.t.Helper()
+	var n int
+	if err := e.db.pool.QueryRow(context.Background(), q).Scan(&n); err != nil {
+		e.t.Fatal(err)
 	}
-	// The first attempt was 30 hours ago; failures went on since.
-	e.exec(`UPDATE nodstopp_checkpoints SET first_from = first_from - interval '30 hours'`)
-	d.run(context.Background())
-	e.exec(`INSERT INTO audit_events (actor, actor_kind, action, namespace, name, at) VALUES ('unknown-app', 'Application', 'job_claimed', 'team-x', '1', now() - interval '28 hours')`)
-	d.criteria = []Criterion{runtimeOutsideTeams{db: e.db}}
-	d.run(context.Background())
-	if signal("security_incident", "unknown") != 1 {
-		t.Fatal("evidence from before the first successful check was skipped")
-	}
-	if n := e.count(`SELECT count(*) FROM nodstopp_checkpoints WHERE checked_at > now() - interval '1 minute'`); n != 1 {
-		t.Fatal("success did not set the checkpoint")
-	}
-	var got time.Time
-	d2 := fakeDetector(e, recordSince{name: "fresh", since: &got})
-	d2.run(context.Background())
-	if age := time.Since(got); got.IsZero() || age < nodstoppFirstLookback-time.Minute || age > nodstoppFirstLookback+time.Minute {
-		t.Fatalf("first read from %v ago, want %v", age, nodstoppFirstLookback)
-	}
+	return n
 }
 
 func TestRealPostgresNodstoppShutdownIsNotReadError(t *testing.T) {
@@ -190,86 +126,6 @@ func TestRealPostgresNodstoppRefreshBoundsLabels(t *testing.T) {
 	d.run(context.Background())
 	if signal("unknown", "unknown") != 1 || signal("c1", "team-a") != 1 || testutil.CollectAndCount(nodstoppSignal) != 2 {
 		t.Fatal("refresh published unbounded labels")
-	}
-}
-
-func TestRealPostgresNodstoppSecurityIncident(t *testing.T) {
-	e := newJobEnv(t)
-	e.createJob(`{"kind":"review"}`)
-	if c, _ := e.claim(tok(1)); c != 200 {
-		t.Fatalf("claim %d", c)
-	}
-	crit := runtimeOutsideTeams{db: e.db}
-	check := func(since time.Time) []Hit {
-		t.Helper()
-		h, err := crit.Check(context.Background(), since)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return h
-	}
-	hourAgo := time.Now().Add(-time.Hour)
-	if h := check(hourAgo); len(h) != 0 {
-		t.Fatalf("allowed claim met: %v", h)
-	}
-	// The sweeper failing a requeued job past its deadline is not a runtime row (#3670).
-	e.exec(`UPDATE runtime_leases SET expires_at = now() - interval '1 second'`)
-	if _, err := e.db.SweepLeases(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	e.exec(`UPDATE runtime_jobs SET deadline_at = now() - interval '1 second' WHERE state = 'queued'`)
-	if _, err := e.db.SweepLeases(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if n := e.count(`SELECT count(*) FROM audit_events WHERE action = 'job_failed' AND actor = 'fleet-control'`); n != 1 {
-		t.Fatalf("sweeper job_failed rows: %d, want 1", n)
-	}
-	if h := check(hourAgo); len(h) != 0 {
-		t.Fatalf("sweeper job_failed met: %v", h)
-	}
-	e.exec(`INSERT INTO audit_events (actor, actor_kind, action, namespace, name, at) VALUES ($1, 'Application', 'job_claimed', 'team-y', '1', now() - interval '2 hours')`, runtimeID)
-	if h := check(hourAgo); len(h) != 0 {
-		t.Fatalf("row before since met: %v", h)
-	}
-	// lease_expired is the sweeper's row, not a runtime action.
-	e.exec(`INSERT INTO audit_events (actor, actor_kind, action, namespace, name) VALUES ($1, 'Application', 'lease_expired', 'team-x', '1')`, runtimeID)
-	if h := check(hourAgo); len(h) != 0 {
-		t.Fatalf("lease_expired met: %v", h)
-	}
-	e.exec(`INSERT INTO audit_events (actor, actor_kind, action, namespace, name) VALUES ($1, 'Application', 'job_claimed', 'team-x', '1'), ('unknown-app', 'Application', 'kill_delivered', 'team-x', '1'), ($1, 'Application', 'job_succeeded', 'team-x', '1'), ($1, 'Application', 'job_failed', 'team-x', '1')`, runtimeID)
-	h := check(hourAgo)
-	if len(h) != 4 || h[0].Team != "team-x" || h[0].Ref == h[1].Ref {
-		t.Fatalf("rows outside allowlist: %v, want four team-x hits", h)
-	}
-}
-
-// The detector only alerts: a met criterion and a failing read leave the
-// kill switch, jobs, leases and audit rows as they were.
-func TestRealPostgresNodstoppWritesOnlyItsTables(t *testing.T) {
-	e := newJobEnv(t)
-	e.createJob(`{"kind":"review"}`)
-	_, l := e.claim(tok(1))
-	e.exec(`UPDATE runtime_leases SET expires_at = 'infinity' WHERE id = $1::uuid`, l.LeaseID)
-	e.exec(`INSERT INTO audit_events (actor, actor_kind, action, namespace, name) VALUES ('unknown-app', 'Application', 'job_claimed', 'team-x', '1')`)
-	state := `SELECT (SELECT count(*) FROM runtime_kill_switches) * 1000000 + (SELECT count(*) FROM audit_events) * 1000
-		+ (SELECT count(*) FROM runtime_leases WHERE ended_at IS NULL) * 10 + (SELECT count(*) FROM runtime_jobs WHERE state = 'leased')`
-	before := e.count(state)
-	nodstoppSignal.Reset()
-	d := nodstoppDetector(e.db, map[string][]string{runtimeID: {"team-a"}}, time.Second)
-	d.criteria = append(d.criteria, fakeCriterion{name: "broken", err: errors.New("down")})
-	errsBefore := readErrs("other")
-	d.run(context.Background())
-	if got := readErrs("other") - errsBefore; got != 1 {
-		t.Fatalf("read errors +%v, want +1", got)
-	}
-	if signal("lease_not_expiring", "team-a") != 1 || signal("security_incident", "unknown") != 1 {
-		t.Fatal("criteria did not emit")
-	}
-	if after := e.count(state); after != before {
-		t.Fatalf("detector changed pilot state: %d, want %d", after, before)
-	}
-	if n := e.count(`SELECT count(*) FROM nodstopp_checkpoints WHERE checked_at IS NOT NULL`); n != 2 {
-		t.Fatalf("%d checkpoints, want 2 (none for the broken one)", n)
 	}
 }
 
@@ -357,13 +213,153 @@ func TestRealPostgresNodstoppReadsFromCheckpoint(t *testing.T) {
 	}
 }
 
-type recordSince struct {
-	name  string
-	since *time.Time
+func TestRealPostgresNodstoppLeaseNotExpiring(t *testing.T) {
+	e := newJobEnv(t)
+	e.queueRun("team-a", "s1", time.Hour)
+	c, l := e.claim(tok(1))
+	if c != 200 {
+		t.Fatalf("claim %d", c)
+	}
+	crit := leaseNotExpiring{db: e.db, grace: time.Minute}
+	check := func() []Hit {
+		t.Helper()
+		h, err := crit.Check(context.Background(), time.Time{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	if h := check(); len(h) != 0 {
+		t.Fatalf("fresh lease met: %v", h)
+	}
+	e.exec(`UPDATE run_leases SET expires_at = now() - interval '30 seconds' WHERE lease_id = $1::uuid`, l.LeaseID)
+	if h := check(); len(h) != 0 {
+		t.Fatalf("lease inside grace met: %v", h)
+	}
+	e.exec(`UPDATE run_leases SET expires_at = now() - interval '2 minutes' WHERE lease_id = $1::uuid`, l.LeaseID)
+	if h := check(); len(h) != 1 || h[0] != (Hit{Team: "team-a", Ref: l.LeaseID}) {
+		t.Fatalf("stuck lease: %v", h)
+	}
+	e.exec(`UPDATE run_leases SET expires_at = 'infinity' WHERE lease_id = $1::uuid`, l.LeaseID)
+	if h := check(); len(h) != 1 {
+		t.Fatalf("infinite lease: %v", h)
+	}
+	// Ended late by a sweeper that had stalled: reported while after the checkpoint.
+	e.exec(`UPDATE run_leases SET expires_at = now() - interval '5 minutes', ended_at = now() WHERE lease_id = $1::uuid`, l.LeaseID)
+	if h := check(); len(h) != 1 {
+		t.Fatalf("lease ended late: %v", h)
+	}
+	if h, err := crit.Check(context.Background(), time.Now().Add(time.Minute)); err != nil || len(h) != 0 {
+		t.Fatalf("lease ended before checkpoint: %v %v", h, err)
+	}
+	e.exec(`UPDATE run_leases SET expires_at = now() + interval '1 minute' WHERE lease_id = $1::uuid`, l.LeaseID)
+	if h := check(); len(h) != 0 {
+		t.Fatalf("lease ended on time: %v", h)
+	}
 }
 
-func (r recordSince) Name() string { return r.name }
-func (r recordSince) Check(_ context.Context, since time.Time) ([]Hit, error) {
-	*r.since = since
-	return nil, nil
+// Before the first success a criterion reads from the bound its first attempt
+// stored, however long the failures last, so older evidence is not skipped.
+func TestRealPostgresNodstoppFirstCheckReadsLookback(t *testing.T) {
+	e := newJobEnv(t)
+	e.queueRun("team-a", "s1", time.Hour)
+	d := fakeDetector(e, fakeCriterion{name: "security_incident", err: errors.New("down")})
+	d.run(context.Background())
+	if n := e.count(`SELECT count(*) FROM nodstopp_checkpoints WHERE checked_at IS NOT NULL`); n != 0 {
+		t.Fatalf("failed first check set %d checkpoints", n)
+	}
+	// The first attempt was 30 hours ago; failures went on since.
+	e.exec(`UPDATE nodstopp_checkpoints SET first_from = first_from - interval '30 hours'`)
+	d.run(context.Background())
+	e.exec(`INSERT INTO audit_events (actor, actor_kind, action, namespace, name, at) VALUES ('unknown-app', 'Application', 'run_claimed', 'team-x', '1', now() - interval '28 hours')`)
+	d.criteria = []Criterion{runtimeOutsideTeams{db: e.db}}
+	d.run(context.Background())
+	if signal("security_incident", "unknown") != 1 {
+		t.Fatal("evidence from before the first successful check was skipped")
+	}
+	if n := e.count(`SELECT count(*) FROM nodstopp_checkpoints WHERE checked_at > now() - interval '1 minute'`); n != 1 {
+		t.Fatal("success did not set the checkpoint")
+	}
+	var got time.Time
+	d2 := fakeDetector(e, recordSince{name: "fresh", since: &got})
+	d2.run(context.Background())
+	if age := time.Since(got); got.IsZero() || age < nodstoppFirstLookback-time.Minute || age > nodstoppFirstLookback+time.Minute {
+		t.Fatalf("first read from %v ago, want %v", age, nodstoppFirstLookback)
+	}
+}
+
+func TestRealPostgresNodstoppSecurityIncident(t *testing.T) {
+	e := newJobEnv(t)
+	e.queueRun("team-a", "s1", time.Hour)
+	if c, _ := e.claim(tok(1)); c != 200 {
+		t.Fatalf("claim %d", c)
+	}
+	crit := runtimeOutsideTeams{db: e.db}
+	check := func(since time.Time) []Hit {
+		t.Helper()
+		h, err := crit.Check(context.Background(), since)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	hourAgo := time.Now().Add(-time.Hour)
+	if h := check(hourAgo); len(h) != 0 {
+		t.Fatalf("allowed claim met: %v", h)
+	}
+	// The sweeper ending a run writes as fleet-control, never as the runtime (#3670).
+	e.exec(`UPDATE run_leases SET expires_at = now() - interval '1 second'`)
+	if _, err := e.db.SweepLeases(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.count(`SELECT count(*) FROM audit_events WHERE action = 'run_ended' AND actor = 'fleet-control' AND actor_kind = 'System'`); n != 1 {
+		t.Fatalf("sweeper run_ended rows: %d, want 1", n)
+	}
+	if h := check(hourAgo); len(h) != 0 {
+		t.Fatalf("sweeper run_ended met: %v", h)
+	}
+	e.exec(`INSERT INTO audit_events (actor, actor_kind, action, namespace, name, at) VALUES ($1, 'Application', 'run_claimed', 'team-y', '1', now() - interval '2 hours')`, runtimeID)
+	if h := check(hourAgo); len(h) != 0 {
+		t.Fatalf("row before since met: %v", h)
+	}
+	// lease_expired is the sweeper's row, not a runtime action.
+	e.exec(`INSERT INTO audit_events (actor, actor_kind, action, namespace, name) VALUES ($1, 'Application', 'lease_expired', 'team-x', '1')`, runtimeID)
+	if h := check(hourAgo); len(h) != 0 {
+		t.Fatalf("lease_expired met: %v", h)
+	}
+	e.exec(`INSERT INTO audit_events (actor, actor_kind, action, namespace, name) VALUES ($1, 'Application', 'run_claimed', 'team-x', '1'), ('unknown-app', 'Application', 'run_claimed', 'team-x', '1'), ($1, 'Application', 'run_ended', 'team-x', '1'), ($1, 'Application', 'run_ended', 'team-x', '2')`, runtimeID)
+	h := check(hourAgo)
+	if len(h) != 4 || h[0].Team != "team-x" || h[0].Ref == h[1].Ref {
+		t.Fatalf("rows outside allowlist: %v, want four team-x hits", h)
+	}
+}
+
+// The detector only alerts: a met criterion and a failing read leave the
+// kill switch, jobs, leases and audit rows as they were.
+func TestRealPostgresNodstoppWritesOnlyItsTables(t *testing.T) {
+	e := newJobEnv(t)
+	e.queueRun("team-a", "s1", time.Hour)
+	_, l := e.claim(tok(1))
+	e.exec(`UPDATE run_leases SET expires_at = 'infinity' WHERE lease_id = $1::uuid`, l.LeaseID)
+	e.exec(`INSERT INTO audit_events (actor, actor_kind, action, namespace, name) VALUES ('unknown-app', 'Application', 'run_claimed', 'team-x', '1')`)
+	state := `SELECT (SELECT count(*) FROM runtime_kill_switches) * 1000000 + (SELECT count(*) FROM audit_events) * 1000
+		+ (SELECT count(*) FROM run_leases WHERE ended_at IS NULL) * 10 + (SELECT count(*) FROM agent_runs WHERE state = 'Running')`
+	before := e.count(state)
+	nodstoppSignal.Reset()
+	d := nodstoppDetector(e.db, map[string][]string{runtimeID: {"team-a"}}, time.Second)
+	d.criteria = append(d.criteria, fakeCriterion{name: "broken", err: errors.New("down")})
+	errsBefore := readErrs("other")
+	d.run(context.Background())
+	if got := readErrs("other") - errsBefore; got != 1 {
+		t.Fatalf("read errors +%v, want +1", got)
+	}
+	if signal("lease_not_expiring", "team-a") != 1 || signal("security_incident", "unknown") != 1 {
+		t.Fatal("criteria did not emit")
+	}
+	if after := e.count(state); after != before {
+		t.Fatalf("detector changed pilot state: %d, want %d", after, before)
+	}
+	if n := e.count(`SELECT count(*) FROM nodstopp_checkpoints WHERE checked_at IS NOT NULL`); n != 2 {
+		t.Fatalf("%d checkpoints, want 2 (none for the broken one)", n)
+	}
 }

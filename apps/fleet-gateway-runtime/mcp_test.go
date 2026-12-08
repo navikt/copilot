@@ -87,7 +87,7 @@ func signActor(t *testing.T, f *fakeNais, aud string) string {
 	enc := base64.RawURLEncoding
 	now := time.Now().Unix()
 	h, _ := json.Marshal(map[string]string{"alg": "ES256", "kid": "k1", "typ": "JWT"})
-	c, _ := json.Marshal(map[string]any{"iss": f.iss.URL, "sub": "actor/fleet-copilot/j-42-1", "aud": aud, "nbf": now - 10, "iat": now, "exp": now + 600})
+	c, _ := json.Marshal(map[string]any{"iss": f.iss.URL, "sub": "actor/fleet-copilot/r-" + run42, "aud": aud, "nbf": now - 10, "iat": now, "exp": now + 600})
 	in := enc.EncodeToString(h) + "." + enc.EncodeToString(c)
 	d := sha256.Sum256([]byte(in))
 	r, s, err := ecdsa.Sign(rand.Reader, f.key, d[:])

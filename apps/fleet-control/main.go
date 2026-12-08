@@ -80,7 +80,7 @@ func run() error {
 		AdminClientID: myCopilotID,
 		Cluster:       cluster,
 		// FLEET_CONTROL_OPERATOR_TEAM is the platform team: it approves MCP servers,
-		// may revoke them anywhere and sets the global job kill switch. Unset: nobody can.
+		// may revoke them anywhere and sets the global kill switch. Unset: nobody can.
 		OperatorTeam:     strings.TrimSpace(os.Getenv("FLEET_CONTROL_OPERATOR_TEAM")),
 		OperatorGroupID:  strings.TrimSpace(os.Getenv("FLEET_CONTROL_OPERATOR_GROUP_ID")),
 		ProdCallerRoutes: os.Getenv("FLEET_PROD_CALLER_ROUTES"),

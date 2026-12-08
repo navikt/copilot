@@ -1,18 +1,17 @@
 package api
 
-// Principals of an AgentProfile (F154): who a job acts for.
+// Principals of an AgentProfile (F154): who an agentøkt acts for.
 const (
 	PrincipalDelegated  = "Delegated"  // «På vegne av person»: a person's OBO token, the person is the brake
-	PrincipalAutonomous = "Autonomous" // «På vegne av team»: an app token, the team answers for the job
+	PrincipalAutonomous = "Autonomous" // «På vegne av team»: an app token, the team answers for the agentøkt
 )
 
-// principalPolicy is the ceiling a profile type sets on its grants and jobs.
+// principalPolicy is the ceiling a profile type sets on its grants and agentøkter.
 type principalPolicy struct {
-	MaxMode     string // "read": jobs never write; "write": the grants decide
-	AllowPR     bool   // the PR component may open a pull request for the job
-	AllowMCP    bool   // the profile may grant MCP tools
-	MaxRisk     string // highest grant maxRisk
-	MaxAttempts int    // highest spec.maxAttempts; 0 leaves the job default
+	MaxMode  string // "read": runs never write; "write": the grants decide
+	AllowPR  bool   // the PR component may open a pull request for the run
+	AllowMCP bool   // the profile may grant MCP tools
+	MaxRisk  string // highest grant maxRisk
 }
 
 // principalDefaults is the one table of what each profile type may do (F155).
@@ -20,6 +19,6 @@ type principalPolicy struct {
 // Autonomous to write with approval later is a change to this row.
 var principalDefaults = map[string]principalPolicy{
 	PrincipalDelegated: {MaxMode: "write", AllowPR: true, AllowMCP: true, MaxRisk: "Read"},
-	// No MCP until agent identity is solved (Entra Agent ID or D-2b); no unattended retries.
-	PrincipalAutonomous: {MaxMode: "read", AllowPR: false, AllowMCP: false, MaxRisk: "Read", MaxAttempts: 1},
+	// No MCP until agent identity is solved (Entra Agent ID or D-2b).
+	PrincipalAutonomous: {MaxMode: "read", AllowPR: false, AllowMCP: false, MaxRisk: "Read"},
 }

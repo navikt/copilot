@@ -1,14 +1,9 @@
 package api
 
 import (
-	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"log/slog"
-	"net/http"
-	"net/http/httptest"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -203,63 +198,6 @@ func TestRealPostgresV1RequestBodyLimit(t *testing.T) {
 	body += strings.Repeat(" ", (1<<20)-len(body))
 	e.wantReason(413, ReasonRequestTooLarge, "POST", path, actor, body+" ")
 	e.want(201, "POST", path, actor, body)
-}
-
-func TestRealPostgresV1AuditRequest(t *testing.T) {
-	e := newApisEnv(t)
-	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
-	h := e.srv.routes(testAuthz(t), adminID, apisTeams, nil)
-	const actor = "A111111"
-	for _, tc := range []struct {
-		cluster, env, input, path, body, action string
-	}{
-		{"dev-gcp", "dev-gcp", "Fleet.2a_1-2", "mcpservers", serverJSON("team-a", "audit", "", "lookup"), "draft_submitted"},
-		{"prod-gcp", "prod-gcp", "not valid", "agentjobs", jobJSON("team-a", "first", studioRef), "job_created"},
-		{"other", "", "", "mcpservers", readServerJSON("team-a", "other", "", "", "lookup"), "draft_submitted"},
-	} {
-		t.Run(tc.cluster, func(t *testing.T) {
-			e.srv.cluster = tc.cluster
-			r := httptest.NewRequest(http.MethodPost, nsBase+"team-a/"+tc.path, strings.NewReader(tc.body))
-			r.Header.Set("Authorization", "Bearer "+person(actor))
-			r.Header.Set("X-Correlation-ID", tc.input)
-			w := httptest.NewRecorder()
-			h.ServeHTTP(w, r)
-			if w.Code != 201 {
-				t.Fatalf("POST = %d: %s", w.Code, w.Body)
-			}
-			id := w.Header().Get("X-Correlation-ID")
-			if !regexp.MustCompile(`^[0-9a-f]{32}$`).MatchString(id) || id == tc.input {
-				t.Fatalf("unexpected response correlation ID %q", id)
-			}
-			var detail, oid string
-			err := e.db.pool.QueryRow(t.Context(), `SELECT detail::text, actor_oid::text FROM audit_events WHERE action = $1 AND detail->>'correlationId' = $2`, tc.action, id).Scan(&detail, &oid)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var fields map[string]json.RawMessage
-			if err := json.Unmarshal([]byte(detail), &fields); err != nil {
-				t.Fatal(err)
-			}
-			if tc.env == "" && fields["environment"] != nil || tc.env != "" && string(fields["environment"]) != fmt.Sprintf("%q", tc.env) {
-				t.Fatalf("unexpected audit environment: %s", fields["environment"])
-			}
-			if oid != testOid(actor) || strings.Contains(detail, oid) {
-				t.Fatal("actor oid must appear only in its dedicated column")
-			}
-		})
-	}
-	var logs bytes.Buffer
-	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
-	t.Cleanup(func() { slog.SetDefault(previous) })
-	r := httptest.NewRequest(http.MethodPut, nsBase+"team-a/mcpservers/other", strings.NewReader(readServerJSON("team-a", "other", "", "", "lookup")))
-	r.Header.Set("Authorization", "Bearer "+person(actor))
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, r)
-	id := w.Header().Get("X-Correlation-ID")
-	if w.Code != 409 || id == "" || !strings.Contains(logs.String(), `"msg":"v1alpha1 write rejected"`) || !strings.Contains(logs.String(), `"correlationId":"`+id+`"`) {
-		t.Fatalf("rejected PUT = %d, correlation ID %q, logs %s", w.Code, id, &logs)
-	}
 }
 
 func TestRealPostgresServerPageByteBudget(t *testing.T) {

@@ -14,7 +14,7 @@ import (
 	"github.com/navikt/copilot/fleet-control/internal/store"
 )
 
-// RuntimeBinding (#3603, design part 5): which teams' jobs a fleet-runtime
+// RuntimeBinding (#3603, design part 5): which teams' kjøringer a fleet-runtime
 // client may claim. Two gates must both hold: the client id is in the
 // manifest (FLEET_RUNTIME_CLIENT_IDS, changed only by a reviewed PR), and an
 // approved binding names the team. Creating proposes; another operator
@@ -159,9 +159,6 @@ func (d *DB) SeedRuntimeBindings(ctx context.Context, allow map[string][]string)
 		return nil
 	})
 }
-
-// bindingServes is true when the lease's runtime (l) has an approved binding naming the job's (j) team.
-const bindingServes = `EXISTS (SELECT 1 FROM runtime_bindings b WHERE b.client_id = l.runtime AND b.state = 'approved' AND j.team = ANY(b.teams))`
 
 var errNoBinding = refuse(http.StatusForbidden, ReasonUnknownClient, "no approved RuntimeBinding serves this team")
 

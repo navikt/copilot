@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actorName, isSameOrigin, jobStop } from "./fleet-names";
+import { actorName, isSameOrigin } from "./fleet-names";
 
 const h = (headers: Record<string, string>) => new Headers(headers);
 
@@ -57,63 +57,6 @@ describe("isSameOrigin, malformed input", () => {
       expect(isSameOrigin(h({ origin: "https://app.test", "x-forwarded-host": host }))).toBe(false);
     }
     expect(isSameOrigin(h({ origin: "data:text/plain,x", host: "app.test", "x-forwarded-proto": "data" }))).toBe(false);
-  });
-});
-
-describe("jobStop", () => {
-  const job = (
-    type: string,
-    reason: string,
-    stoppedBy?: { kind: string; name: string; displayName?: string; team?: string },
-    message?: string
-  ) => ({
-    status: { conditions: [{ type, status: "True", reason, message }], stoppedBy },
-  });
-
-  it("shows a person by name, and by team when the name is missing", () => {
-    expect(
-      jobStop(
-        job(
-          "Failed",
-          "Cancelled",
-          { kind: "User", name: "", displayName: "Kari Nordmann", team: "team-x" },
-          "gått hjem"
-        )
-      )
-    ).toEqual({
-      label: "Avbrutt",
-      who: "Kari Nordmann",
-      why: undefined,
-      message: "gått hjem",
-    });
-    expect(jobStop(job("Killed", "Killed", { kind: "User", name: "", team: "team-x" }))?.who).toBe(
-      "en person på team-x"
-    );
-    expect(jobStop(job("Killed", "Killed", { kind: "Application", name: "id", team: "team-x" }))?.who).toBe(
-      "en app på team-x"
-    );
-  });
-
-  it("names Fleet and the cause when fleet-control stopped the job", () => {
-    expect(jobStop(job("Killed", "KillSwitch", { kind: "System", name: "fleet-control" }, "hendelse"))).toEqual({
-      label: "Avbrutt",
-      who: "Fleet",
-      why: "Fleet er satt på pause.",
-      message: "hendelse",
-    });
-    expect(jobStop(job("Failed", "DeadlineExceeded", { kind: "System", name: "fleet-control" }))?.label).toBe("Feilet");
-  });
-
-  it("never shows a NAVident and never invents who stopped an old job", () => {
-    expect(jobStop(job("Killed", "Killed", { kind: "User", name: "A123456" }))?.who).toBeUndefined();
-    expect(jobStop(job("Failed", "Cancelled"))).toEqual({
-      label: "Avbrutt",
-      who: undefined,
-      why: undefined,
-      message: undefined,
-    });
-    expect(jobStop(job("Failed", "Failed"))?.label).toBe("Feilet");
-    expect(jobStop(job("Succeeded", "Succeeded"))).toBeUndefined();
   });
 });
 

@@ -3,28 +3,26 @@ package api
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
 
 const oidA = "00000000-0000-4000-8000-00000000000a"
 
-// TestJobAuditWritesOid: a job action from /apis stores the oid next to the
-// NAVident (#2763).
-func TestJobAuditWritesOid(t *testing.T) {
-	db := openTestDB(t)
+// TestRunAuditWritesOid: a run action stores the oid next to the NAVident (#2763).
+func TestRunAuditWritesOid(t *testing.T) {
+	e := newRunEnv(t)
 	ctx := context.Background()
-	if err := db.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
-	err := pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
-		return jobAudit(ctx, tx, caller{Ident: "A111111", Kind: "User", Oid: oidA, ClientID: "app"}, "job_created", "team", 1, nil)
+	_, run := e.queueRun("team-a", "okt-oid", time.Hour)
+	err := pgx.BeginFunc(ctx, e.db.pool, func(tx pgx.Tx) error {
+		return runAudit(ctx, tx, caller{Ident: "A111111", Kind: "User", Oid: oidA, ClientID: "app"}, "run_test", run, nil)
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var a, o, k, c string
-	if err := db.pool.QueryRow(ctx, `SELECT actor, actor_oid::text, actor_kind, actor_client_id FROM audit_events`).Scan(&a, &o, &k, &c); err != nil {
+	if err := e.db.pool.QueryRow(ctx, `SELECT actor, actor_oid::text, actor_kind, actor_client_id FROM audit_events WHERE action = 'run_test'`).Scan(&a, &o, &k, &c); err != nil {
 		t.Fatal(err)
 	}
 	if a != "A111111" || o != oidA || k != "User" || c != "app" {

@@ -288,7 +288,7 @@ func (leaseNotExpiring) Name() string { return "lease_not_expiring" }
 // A lease the sweeper ended late since the checkpoint also counts, so a stall
 // that recovered while the detector was down is still reported.
 func (c leaseNotExpiring) Check(ctx context.Context, since time.Time) ([]Hit, error) {
-	rows, err := c.db.pool.Query(ctx, `SELECT j.team, l.id::text FROM runtime_leases l JOIN runtime_jobs j ON j.id = l.job_id
+	rows, err := c.db.pool.Query(ctx, `SELECT s.namespace, l.lease_id::text FROM run_leases l JOIN agent_runs r ON r.uid = l.run_uid JOIN agent_sessions s ON s.uid = r.session_uid
 		WHERE (l.ended_at IS NULL AND (l.expires_at < now() - $1 * interval '1 millisecond' OR NOT isfinite(l.expires_at)))
 		   OR (l.ended_at > $2 AND l.ended_at > l.expires_at + $1 * interval '1 millisecond')`, c.grace.Milliseconds(), since)
 	if err != nil {
@@ -300,14 +300,12 @@ func (c leaseNotExpiring) Check(ctx context.Context, since time.Time) ([]Hit, er
 	})
 }
 
-// runtimeActions are the audit actions a runtime's own request writes.
-// lease_expired is written by the sweeper with the runtime as actor, so it is
-// not a runtime action. Heartbeats are not audited (known gap).
-// Finish writes "job_" + the final state.
-var runtimeActions = []string{"job_claimed", "job_succeeded", "job_failed", "job_killed", "job_cancelled", "kill_delivered", "cancel_delivered"}
+// runtimeActions are the audit actions a runtime's own request writes: claim, and the end of a run
+// through heartbeat or finish. The sweeper writes run_ended as fleet-control, so it is not one.
+var runtimeActions = []string{"run_claimed", "run_ended"}
 
 // runtimeOutsideTeams is the security-incident criterion: audit rows since
-// the checkpoint in which a runtime acted on a job of a team its RuntimeBinding
+// the checkpoint in which a runtime acted on a kjøring of a team its RuntimeBinding
 // does not name (#3603). Claim enforces the binding, so such a row means the
 // guard failed or was bypassed. A row counts as served only inside the current
 // generation's approval interval: from approved_at (or always, for a binding
