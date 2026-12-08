@@ -6,7 +6,7 @@ export const fail = (error: string, status: number, detail?: string, fields?: Re
   NextResponse.json({ error, detail, fields }, { status });
 
 const NO_ACCESS = (team: string) =>
-  `Du har ikke tilgang. Bare medlemmer av ${team} kan gjøre dette. Er du på teamet, be en eier legge deg til i Nais Console.`;
+  `Du har ikke tilgang. Bare medlemmer av ${team} kan gjøre dette. Er du på teamet, be en administrator på teamet legge deg til i Nais Console.`;
 
 // The 403 reasons with their own message; any other 403 is NO_ACCESS.
 const FORBIDDEN_REASONS: string[] = [
@@ -57,19 +57,19 @@ function fieldMessage(field: string, detail: string, team: string): [string, str
     case "spec.registry.name":
       return [
         "",
-        `Navnet i MCP-registeret tilhører ikke ${team}. Bruk no.nav.${team}/<navn> eller io.github.navikt/${team}, eller be plattformteamet registrere navnet.`,
+        `Navnet i MCP-registeret tilhører ikke ${team}. Bruk no.nav.${team}/<navn> eller io.github.navikt/${team}, eller be team copilot registrere navnet.`,
       ];
     case "spec":
       // The upstream URL check reports the whole spec; its message names route.upstream_url.
       if (detail.startsWith("route.upstream_url"))
         return [
           "url",
-          `Den interne adressen må gå til appen i ${team}, for eksempel http://min-app.${team}/mcp, uten ? eller #.`,
+          `Den interne URL-en må gå til appen i ${team}, for eksempel http://min-app.${team}/mcp, uten ? eller #.`,
         ];
       if (detail.startsWith("registry"))
         return [
           "",
-          "Fleet godtok ikke registerfeltene. Sjekk at navn, adresser og tagger følger reglene, og send inn på nytt.",
+          "Fleet godtok ikke registerfeltene. Sjekk at navn, URL-er og tagger følger reglene, og send inn på nytt.",
         ];
       return null;
     default:

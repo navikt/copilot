@@ -13,7 +13,6 @@ import {
   Heading,
   Hide,
   HStack,
-  ReadMore,
   Show,
   Stack,
   Table,
@@ -26,6 +25,7 @@ import {
   ActionError,
   CardList,
   ConfirmForm,
+  KortFortalt,
   Detaljer,
   FleetTable,
   Historikk,
@@ -65,7 +65,7 @@ function AgentFlow() {
       gap="space-8"
       align={{ xs: "stretch", sm: "start" }}
       role="img"
-      aria-label="En app bruker en agentprofil for å kalle verktøy på en MCP-server. Eierteamet til MCP-serveren godkjenner."
+      aria-label="En app bruker en agentprofil for å kalle verktøy på en MCP-server. Teamet bak MCP-serveren godkjenner."
     >
       {box("App")}
       {arrow}
@@ -73,43 +73,49 @@ function AgentFlow() {
       {arrow}
       <VStack gap="space-4">
         {box("MCP-server")}
-        <Detail className="text-center">Eierteamet godkjenner</Detail>
+        <Detail className="text-center">Teamet bak godkjenner</Detail>
       </VStack>
     </Stack>
   );
 }
 
-/** No agent profiles yet: what they are, and that the agent runtime is not ready (#2686). */
+/** No agent profiles yet: what a team does today, and that the Git route is coming (#2686). */
 export function AgentEmptyState({ team }: { team: string }) {
   return (
     <VStack gap="space-24" className="max-w-prose">
-      <VStack gap="space-8" align="start">
-        <Tag size="small" variant="info">
-          Kommer
-        </Tag>
-        <Heading level="2" size="medium">
-          {team} har ingen agentprofiler ennå
-        </Heading>
+      <KortFortalt>
         <BodyLong>
-          <strong>Kort fortalt:</strong> En agentprofil sier hvilken app som får bruke hvilke verktøy på hvilke
-          MCP-servere, på vegne av en innlogget bruker. Fleet kan ikke kjøre agenter ennå.
+          En agentprofil sier hvilken app som får bruke hvilke verktøy på hvilke MCP-servere, på vegne av en innlogget
+          bruker. Teamet lager profilene i Git, ikke her. Den delen kommer snart.
         </BodyLong>
-      </VStack>
+      </KortFortalt>
+      <Heading level="2" size="medium">
+        {team} har ingen agentprofiler ennå
+      </Heading>
       <AgentFlow />
       <VStack gap="space-8">
         <Heading level="3" size="small">
-          Hvem som godkjenner tilgang
+          Gjør dette
         </Heading>
-        <BodyLong>
-          Eierteamet til hver MCP-server bestemmer om profilen får tilgang. Ingen agent får kalle serveren før
-          eierteamet har godkjent profilen.
-        </BodyLong>
-      </VStack>
-      <VStack gap="space-8">
-        <Heading level="3" size="small">
-          Gjør dette nå
-        </Heading>
-        <BodyLong>Registrer MCP-serverne teamet har, så agentene kan bruke dem når de kommer.</BodyLong>
+        <ol className="list-decimal" style={{ paddingInlineStart: "var(--ax-space-20)" }}>
+          <li>
+            <BodyLong>Registrer MCP-serverne teamet har.</BodyLong>
+          </li>
+          <li>
+            <BodyLong>
+              Legg agentprofilen i repoet som en fil under <code>.nais/fleet/*.yaml</code>.
+            </BodyLong>
+          </li>
+          <li>
+            <BodyLong>
+              Send filen til Fleet med arbeidsflyten <code>navikt/copilot/.github/workflows/fleet-deploy.yaml@v1</code>.
+              Den kommer snart.
+            </BodyLong>
+          </li>
+          <li>
+            <BodyLong>Teamet bak hver MCP-server godkjenner tilgangen før agenten kan kalle serveren.</BodyLong>
+          </li>
+        </ol>
         <HStack gap="space-8">
           <Button as={NextLink} href={`/fleet/registrer?team=${team}`} size="small" role="link">
             Registrer MCP-server
@@ -119,10 +125,6 @@ export function AgentEmptyState({ team }: { team: string }) {
           </Button>
         </HStack>
       </VStack>
-      <ReadMore header="Hva mangler før agentprofiler kan brukes?" size="small">
-        Profilene skal brukes av KI-agenter som kjører i Fleet. Den delen er ikke i produksjon ennå, så foreløpig er det
-        ingenting å sette opp her.
-      </ReadMore>
     </VStack>
   );
 }
@@ -193,18 +195,18 @@ function grantGiven(grants: NonNullable<AgentProfile["status"]["grants"]>, ref: 
   const st = grants.find((s) => refKey(s.serverRef) === refKey(ref));
   if (["AccessRevoked", "ServerRevoked"].includes(st?.reason ?? "")) return "tilgang fjernet";
   if (st?.granted)
-    return ["tilgang gitt", st.grantedBy && `av ${actorName(st.grantedBy)}`, st.grantedAt && date(st.grantedAt)]
+    return ["tilgang godkjent", st.grantedBy && `av ${actorName(st.grantedBy)}`, st.grantedAt && date(st.grantedAt)]
       .filter(Boolean)
       .join(" ");
-  return "ikke gitt tilgang";
+  return "tilgang ikke godkjent";
 }
 
-function GrantTag({ given }: { given: string }) {
-  const ok = given.startsWith("tilgang gitt");
-  const wait = given === "ikke gitt tilgang";
+function GrantTag({ given, team }: { given: string; team: string }) {
+  const ok = given.startsWith("tilgang godkjent");
+  const wait = given === "tilgang ikke godkjent";
   return (
     <Tag size="small" className="whitespace-nowrap" variant={ok ? "success" : wait ? "warning" : "neutral"}>
-      {ok ? "I bruk" : wait ? "Venter på eierteamet" : "Avpublisert"}
+      {ok ? "I bruk" : wait ? `Venter på ${team}` : "Avpublisert"}
     </Tag>
   );
 }
@@ -212,7 +214,7 @@ function GrantTag({ given }: { given: string }) {
 /** The pending spec in a few lines, so the approver sees what they approve. */
 function SpecSummary({ spec, namespace }: { spec: AgentProfileSpec; namespace: string }) {
   const rows: [string, string][] = [
-    ["App", `${spec.identity.cluster}/${namespace}/${spec.identity.app}`],
+    ["Appen som bestiller", `${spec.identity.cluster}/${namespace}/${spec.identity.app}`],
     [
       "MCP-servere",
       (spec.grants ?? []).map((g) => `${refKey(g.serverRef)}: ${g.allowedTools.join(", ")}`).join("; ") || "Ingen",
@@ -250,7 +252,9 @@ function TeamApproval({ profile: p, me, teams }: { profile: AgentProfile; me?: s
       <Heading level="2" size="medium">
         Godkjenning fra teamet
       </Heading>
-      <BodyLong>Alle eierteamene har gitt tilgang. Se over versjon {pending.generation} før du godkjenner.</BodyLong>
+      <BodyLong>
+        Alle team bak MCP-serverne har godkjent tilgangen. Se over versjon {pending.generation} før du godkjenner.
+      </BodyLong>
       <SpecSummary spec={pending.spec} namespace={p.metadata.namespace} />
       {own ? (
         <Alert variant="info" size="small">
@@ -259,9 +263,9 @@ function TeamApproval({ profile: p, me, teams }: { profile: AgentProfile; me?: s
       ) : (
         <ConfirmForm
           onSubmit={approve.onSubmit}
-          heading={`Godkjenne ${p.metadata.name}?`}
+          heading={`Godkjenne agentprofilen ${p.metadata.name} for ${p.metadata.namespace}?`}
           question={`Versjon ${pending.generation} tas i bruk med en gang. Agenten får tilgangene og kvoten som står over.`}
-          confirm="Godkjenn"
+          confirm="Godkjenn agentprofilen"
           variant="secondary"
           busy={approve.busy}
         >
@@ -290,11 +294,11 @@ function AppApproval({ app, me }: { app: AgentProfile; me?: string }) {
   return (
     <VStack gap="space-8">
       <Heading level="2" size="medium">
-        Godkjenning av ny app
+        Godkjenning av appen som bestiller
       </Heading>
       <BodyLong>
-        {team} har godkjent profilen. Appen har ingen publisert profil fra før, så operatørgruppen må godkjenne den. Se
-        over versjon {pending.generation} før du godkjenner.
+        {team} har godkjent profilen. Appen som bestiller, har ingen publisert profil fra før, så team copilot må
+        godkjenne den. Se over versjon {pending.generation} før du godkjenner.
       </BodyLong>
       <BodyShort>
         Team: {team}
@@ -303,14 +307,14 @@ function AppApproval({ app, me }: { app: AgentProfile; me?: string }) {
       <SpecSummary spec={pending.spec} namespace={team} />
       {own ? (
         <Alert variant="info" size="small">
-          Du sendte inn denne versjonen. En annen i operatørgruppen må godkjenne appen.
+          Du sendte inn denne versjonen. En annen på team copilot må godkjenne appen som bestiller.
         </Alert>
       ) : (
         <ConfirmForm
           onSubmit={approve.onSubmit}
-          heading={`Godkjenne appen ${pending.spec.identity.app}?`}
+          heading={`Godkjenne appen som bestiller, ${pending.spec.identity.app} fra ${team}?`}
           question={`Versjon ${pending.generation} tas i bruk med en gang. Agenten får tilgangene og kvoten som står over.`}
-          confirm="Godkjenn app"
+          confirm="Godkjenn appen som bestiller"
           variant="secondary"
           busy={approve.busy}
         >
@@ -348,8 +352,8 @@ export function AgentDetailView({
     <VStack gap="space-16">
       <VStack gap="space-8">
         <BodyLong>
-          En agentprofil sier hvilke MCP-servere en KI-agent i teamet får bruke. Teamet er konsumenten, og eierteamet
-          til hver MCP-server gir tilgang.
+          En agentprofil sier hvilke MCP-servere en KI-agent i teamet får bruke. Teamet bak hver MCP-server godkjenner
+          tilgangen.
         </BodyLong>
         <BodyLong>Neste steg: {agentNextStep(p)}</BodyLong>
         {p.status.teamApprovedBy && (
@@ -389,14 +393,14 @@ export function AgentDetailView({
                         <strong>{g.serverRef.name}</strong>
                       </NextLink>
                     ),
-                    aside: <GrantTag given={given} />,
+                    aside: <GrantTag given={given} team={g.serverRef.namespace} />,
                     lines: [
                       <Detail key="r" as="code">
                         /mcp/{g.serverRef.namespace}/{g.serverRef.name}
                       </Detail>,
                       <Detail key="t">{g.allowedTools.join(", ")}</Detail>,
                       <Detail key="g">
-                        Eierteam {g.serverRef.namespace}: {given}
+                        Team {g.serverRef.namespace}: {given}
                       </Detail>,
                     ],
                   };
@@ -408,7 +412,7 @@ export function AgentDetailView({
                 <Table.Header>
                   <Table.Row>
                     <Table.HeaderCell scope="col">MCP-server og verktøy</Table.HeaderCell>
-                    <Table.HeaderCell scope="col">Eierteam</Table.HeaderCell>
+                    <Table.HeaderCell scope="col">Team bak MCP-serveren</Table.HeaderCell>
                     <Table.HeaderCell scope="col">Status</Table.HeaderCell>
                   </Table.Row>
                 </Table.Header>
@@ -431,7 +435,7 @@ export function AgentDetailView({
                         <Table.DataCell>{g.serverRef.namespace}</Table.DataCell>
                         <Table.DataCell>
                           <VStack gap="space-4" align="start">
-                            <GrantTag given={given} />
+                            <GrantTag given={given} team={g.serverRef.namespace} />
                             <Detail>{given}</Detail>
                           </VStack>
                         </Table.DataCell>
@@ -447,7 +451,7 @@ export function AgentDetailView({
       <Detaljer
         rows={[
           ["Team", p.metadata.namespace],
-          ["App", `${spec.identity.cluster}/${p.metadata.namespace}/${spec.identity.app}`],
+          ["Appen som bestiller", `${spec.identity.cluster}/${p.metadata.namespace}/${spec.identity.app}`],
           [
             "Kvote",
             `${n(spec.quota.requestsPerMinute)} kall i minuttet, ${n(spec.quota.dailyCalls)} kall i døgnet, ${n(spec.quota.dailyCallsPerUser)} per bruker i døgnet, ${n(spec.quota.maxInFlight)} samtidige kall. fleet-gateway avviser kall over kvoten.`,
@@ -456,7 +460,7 @@ export function AgentDetailView({
             ? [
                 [
                   "DPIA",
-                  `${spec.dpia.reference} (eier: ${spec.dpia.owner}). Vurderingen av personvernkonsekvenser for agenten.`,
+                  `${spec.dpia.reference} (ansvarlig: ${spec.dpia.owner}). Vurderingen av personvernkonsekvenser for agenten.`,
                 ] as [string, ReactNode],
               ]
             : []),

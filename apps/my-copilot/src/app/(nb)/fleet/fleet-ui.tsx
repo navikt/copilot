@@ -48,7 +48,7 @@ export const ACTIONS: Record<string, string> = {
   rolled_back: "Rullet tilbake",
   auto_published: "Publisert uten godkjenning",
   agent_profile_submitted: "Utkast sendt inn",
-  agent_profile_access_granted: "Tilgang gitt",
+  agent_profile_access_granted: "Tilgang godkjent",
   agent_profile_published: "Profilen godkjent",
   agent_profile_revoked: "Avpublisert",
   agent_profile_access_revoked: "Tilgang fjernet",
@@ -63,19 +63,19 @@ export const StatusTag = ({ s }: { s: { label: string; variant: TagVariant } }) 
 );
 
 /** 403, 409 and 503 (and timeouts). 401 and 404 never get here: the page logs in again or shows «Fant ikke siden». */
-export function FleetProblemAlert({ problem }: { problem: FleetProblem }) {
+export function FleetProblemAlert({ problem, children }: { problem: FleetProblem; children?: ReactNode }) {
   const router = useRouter();
   if (problem === "forbidden") {
     return (
       <Alert variant="warning">
-        Du har ikke tilgang. Bare eierteamet til MCP-serveren eller agentprofilen kan se den. Er du på teamet, be en
-        eier legge deg til i <Link href="https://console.nav.cloud.nais.io/">Nais Console</Link> og last inn siden på
-        nytt.
+        Du har ikke tilgang. Bare teamet som har MCP-serveren eller agentprofilen, kan se den. Er du på teamet, be en
+        administrator på teamet legge deg til i <Link href="https://console.nav.cloud.nais.io/">Nais Console</Link> og
+        last inn siden på nytt.
       </Alert>
     );
   }
   if (problem === "conflict") {
-    return <Alert variant="warning">Noen andre har endret dette. Last inn siden på nytt.</Alert>;
+    return <Alert variant="warning">Noen andre har endret dette. Last inn siden på nytt. {children}</Alert>;
   }
   return (
     <Alert variant="error">
@@ -83,7 +83,9 @@ export function FleetProblemAlert({ problem }: { problem: FleetProblem }) {
         <Heading level="2" size="small">
           Vi får ikke kontakt med Fleet akkurat nå
         </Heading>
-        <BodyShort>MCP-serverne virker som før. Bare denne siden er nede. Prøv igjen om litt.</BodyShort>
+        <BodyShort>
+          {children ?? "MCP-serverne virker som før. Bare denne siden er nede. Prøv igjen om litt."}
+        </BodyShort>
         <Button variant="secondary" onClick={() => router.refresh()}>
           Prøv igjen
         </Button>
@@ -281,13 +283,13 @@ export const SERVER_GROUPS = {
   fleet: {
     registryOnly: false,
     label: "Kjører gjennom Fleet",
-    description: "Publiserte MCP-servere har rute, verktøyliste og datakategori, og plattformen godkjenner dem.",
+    description: "Publiserte MCP-servere har URL, verktøyliste og datakategori, og team copilot godkjenner dem.",
   },
   registry: {
     registryOnly: true,
     label: "Bare i registeret",
     description:
-      "Publiserte oppføringer du finner i registeret. De kjører eksternt eller lokalt, og Fleet verken ruter eller kontrollerer dem.",
+      "Publiserte oppføringer du finner i registeret. De kjører eksternt eller lokalt, og Fleet verken videresender eller kontrollerer dem.",
   },
 } as const;
 
