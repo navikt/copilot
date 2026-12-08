@@ -95,6 +95,9 @@ func TestStrictFiles(t *testing.T) {
 		"multi doc":  {obj("MCPServer", "team-a", "x") + "---\n" + obj("MCPServer", "team-a", "y"), "mer enn ett"},
 		"empty":      {"", "tom"},
 		"bad kind":   {obj("Secret", "team-a", "x"), "kind"},
+		"typo key":   {obj("MCPServer", "team-a", "x") + "sepc:\n  y: 2\n", "andre felt øverst"},
+		"status key": {obj("MCPServer", "team-a", "x") + "status: {}\n", "andre felt øverst"},
+		"source key": {obj("MCPServer", "team-a", "x") + "source: {path: x}\n", "andre felt øverst"},
 		"no name":    {"apiVersion: fleet.nav.no/v1alpha1\nkind: MCPServer\nmetadata:\n  namespace: a\n", "metadata.name"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -131,7 +134,7 @@ func TestYmlIgnoredAndShown(t *testing.T) {
 
 func TestBodySnapshotSortedNoHashNoMode(t *testing.T) {
 	f := newFake(t, reply(200, results(res("AgentProfile", "team-a", "p", "unchanged", 1), res("MCPServer", "team-a", "x", "unchanged", 1))))
-	ws := workspace(t, map[string]string{"z.yaml": obj("AgentProfile", "team-a", "p") + "status:\n  dropped: true\n", "a.yaml": obj("MCPServer", "team-a", "x")})
+	ws := workspace(t, map[string]string{"z.yaml": obj("AgentProfile", "team-a", "p"), "a.yaml": obj("MCPServer", "team-a", "x")})
 	if out := f.run(t, ws, nil); out.code != 0 {
 		t.Fatal(out.summary)
 	}
@@ -458,14 +461,14 @@ func TestLimitsBeforeToken(t *testing.T) {
 	big := obj("MCPServer", "team-a", "x") + "  blob: " + strings.Repeat("a", 64<<10) + "\n"
 	many := map[string]string{}
 	for i := 0; i < 51; i++ {
-		many[fmt.Sprintf("f%02d.yml", i)] = "x"
+		many[fmt.Sprintf("f%02d.yaml", i)] = "x"
 	}
 	for name, tc := range map[string]struct {
 		files map[string]string
 		want  string
 	}{
 		"file over 64 KiB": {map[string]string{"a.yaml": big}, "over 64 KiB"},
-		"over 50 files":    {many, "flere enn 50 filer"},
+		"over 50 files":    {many, "flere enn 50 objektfiler"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFake(t, noFleet(t))
@@ -753,6 +756,40 @@ func TestTokenWorkflowMustMatchBuild(t *testing.T) {
 				t.Fatalf("code %d tokens %d posts %d", out.code, len(f.tokens), len(f.posts))
 			}
 			mustContain(t, out.summary, txtClient.text)
+		})
+	}
+}
+
+// The core's 50 is on objects: the declaration and ignored files do not count against it.
+func TestFiftyObjectsPlusDeclarationAndIgnored(t *testing.T) {
+	files := map[string]string{declFile: obj("RepositoryBinding", "team-a", "repo"), "README": "x", "a.yml": "x"}
+	var rs []string
+	for i := 0; i < 50; i++ {
+		n := fmt.Sprintf("s%02d", i)
+		files[n+".yaml"] = obj("MCPServer", "team-a", n)
+		rs = append(rs, res("MCPServer", "team-a", n, "unchanged", 1))
+	}
+	f := newFake(t, reply(200, results(rs...)))
+	if out := f.run(t, workspace(t, files), nil); out.code != 0 || len(f.bodies) != 1 {
+		t.Fatal(out.summary)
+	}
+}
+
+// The declaration's spec is not sent (the core does not read it), but the summary says so.
+func TestDeclarationSpecDroppedIsShown(t *testing.T) {
+	for name, tc := range map[string]struct {
+		decl string
+		warn bool
+	}{
+		"with spec":    {obj("RepositoryBinding", "team-a", "repo"), true},
+		"without spec": {"apiVersion: fleet.nav.no/v1alpha1\nkind: RepositoryBinding\nmetadata:\n  namespace: team-a\n  name: repo\n", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFake(t, reply(200, results(res("MCPServer", "team-a", "x", "unchanged", 1))))
+			out := f.run(t, workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x"), declFile: tc.decl}), nil)
+			if out.code != 0 || strings.Contains(out.summary, "blir ikke sendt") != tc.warn {
+				t.Fatal(out.summary)
+			}
 		})
 	}
 }

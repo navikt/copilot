@@ -209,6 +209,9 @@ func fail(v view, t reasonText, text string, extra ...string) summary {
 func ignoredList(s *summary, v view) {
 	if d := v.decl; d != nil {
 		s.b.WriteString("\nErklæring: " + code(d.Metadata.Namespace) + "/" + code(d.Metadata.Name) + "\n")
+		if d.specDropped {
+			s.b.WriteString("\n> `spec` i `" + declFile + "` blir ikke sendt. Fleet leser bare `metadata.namespace` og `metadata.name` i erklæringen.\n")
+		}
 	}
 	if len(v.ignored) == 0 {
 		return

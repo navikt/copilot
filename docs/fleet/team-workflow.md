@@ -41,10 +41,11 @@ Repoet erklærer repo-tilgangen i `.nais/fleet/repositorybinding.yaml` (kind `Re
 - Hver fil har ett YAML-dokument. Et dokument nummer to (`---`) gir feil.
 - Samme nøkkel to ganger i en fil gir feil. Det gjør også YAML-ankere, alias (`&`, `*`) og `<<`.
 - Hver fil har `apiVersion: fleet.nav.no/v1alpha1`, en `kind`, `metadata.namespace` og `metadata.name`. Navn og namespace er tekst, og `metadata` har ingen andre felt.
+- Øverst i filen er bare `apiVersion`, `kind`, `metadata` og `spec` lov. Andre felt (for eksempel `status` eller en skrivefeil som `sepc`) gir feil.
 - En mappe som heter noe med `.yaml`, gir feil.
 - Workflowen leser filene slik de er i commiten, ikke slik de ligger i arbeidskatalogen. `.gitattributes` endrer ikke det som blir sendt.
 - To filer med samme kind, namespace og navn gir feil.
-- Grenser: høyst 50 filer, høyst 64 KiB per fil og høyst 256 KiB til sammen.
+- Grenser: høyst 50 objektfiler (`.yaml`, uten `repositorybinding.yaml`), høyst 64 KiB per fil og høyst 256 KiB til sammen.
 - Symbolske lenker er ikke lov, verken for `.nais`, `.nais/fleet` eller filene. De gir feil.
 
 Feil i en fil stopper hele kjøringen før noe blir sendt. Ingenting blir publisert halvveis.
@@ -65,7 +66,7 @@ Kinds som virker i dag: `MCPServer`. Agentprofiler og app-tilganger kommer sener
 
 ## Hva workflowen sender
 
-Workflowen sender én forespørsel (ApplySet) til fleet. Hvert objekt har feltene fra filen og `source`, som sier hvilken fil og hvilken Git-blob det kom fra. Erklæringen fra `repositorybinding.yaml` sendes for seg, uten `spec`.
+Workflowen sender én forespørsel (ApplySet) til fleet. Hvert objekt har feltene fra filen og `source`, som sier hvilken fil og hvilken Git-blob det kom fra. Erklæringen fra `repositorybinding.yaml` sendes for seg, uten `spec`. Har erklæringen `spec`, står det i oppsummeringen at den ikke blir sendt.
 
 ```json
 {
