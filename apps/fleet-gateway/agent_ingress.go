@@ -294,7 +294,6 @@ func (g *Gateway) agentDispatch(w http.ResponseWriter, r *http.Request) {
 	r = r.WithContext(proxy.WithAgent(r.Context(), a.upstreamAgent(call, actor, lease, pt)))
 	// The lease may have run out while the call was checked; the last check is right before the handoff.
 	if !a.now().Before(lease.validUntil) {
-		a.forgetPersonToken(actor)
 		agentStatus(w, http.StatusForbidden, "Forbidden", "no access")
 		return
 	}
