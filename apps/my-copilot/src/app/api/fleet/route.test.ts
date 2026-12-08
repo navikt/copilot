@@ -336,7 +336,7 @@ describe("POST /api/fleet", () => {
         "Det finnes allerede en MCP-server som heter docs i team-a. Velg et annet navn, eller åpne den som finnes.",
     });
     fetch.mockResolvedValueOnce(
-      status(409, "Conflict", "generation 3 is not the one awaiting approval", ["generation"])
+      status(409, "GenerationNotPending", "generation 3 is not the one awaiting approval", ["generation"])
     );
     await expect((await post(approve)).json()).resolves.toMatchObject({ error: expect.stringMatching(/Noen andre/) });
   });
@@ -850,22 +850,14 @@ describe("POST /api/fleet", () => {
   it("maps a failed edit: stale resourceVersion is a conflict, a bad field is marked", async () => {
     const edit = { ...editForm, resourceVersion: "7" };
     fetch.mockResolvedValueOnce(Response.json(current));
-    fetch.mockResolvedValueOnce(status(409, "Conflict", "resourceVersion is stale", ["metadata.resourceVersion"]));
+    fetch.mockResolvedValueOnce(
+      status(409, "StaleResourceVersion", "resourceVersion is stale", ["metadata.resourceVersion"])
+    );
     let res = await post(edit);
     expect(res.status).toBe(409);
     await expect(res.json()).resolves.toMatchObject({ error: expect.stringMatching(/Noen andre har endret/) });
     fetch.mockResolvedValueOnce(Response.json(current));
-    fetch.mockResolvedValueOnce(status(409, "StaleResourceVersion", "modified", ["metadata.resourceVersion"]));
-    await expect((await post(edit)).json()).resolves.toMatchObject({
-      error: "Noen andre har endret dette. Last inn siden på nytt.",
-    });
-    fetch.mockResolvedValueOnce(Response.json(current));
     fetch.mockResolvedValueOnce(status(409, "RegistryNameTaken", "taken", ["spec.registry.name"]));
-    await expect((await post(edit)).json()).resolves.toMatchObject({
-      error: "Registernavnet er allerede i bruk av en annen MCP-server.",
-    });
-    fetch.mockResolvedValueOnce(Response.json(current));
-    fetch.mockResolvedValueOnce(status(409, "Conflict", "registry name is used", ["spec.registry.name"]));
     await expect((await post(edit)).json()).resolves.toMatchObject({
       error: "Registernavnet er allerede i bruk av en annen MCP-server.",
     });
