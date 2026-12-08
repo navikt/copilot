@@ -142,7 +142,7 @@ func runAudit(ctx context.Context, tx pgx.Tx, by caller, action, runUID string, 
 		Scan(&r.Namespace, &r.Name, &r.SessionUID, &r.TraceID); err != nil {
 		return err
 	}
-	r.Actor, r.ActorKind, r.ActorOid, r.ActorClientID = by.Ident, by.Kind, by.Oid, by.ClientID
+	r.Actor, r.ActorKind, r.ActorOid, r.ActorClientID = by.Ident, by.actor().Kind, by.Oid, cmp.Or(by.ClientID, by.Azp)
 	r.Action, r.ResourceKind, r.RunUID = action, "AgentRun", runUID
 	r.Detail = auditRequestDetail(ctx, detail)
 	return store.InsertAudit(ctx, tx, r)
