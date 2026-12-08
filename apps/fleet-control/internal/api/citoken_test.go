@@ -65,7 +65,7 @@ func ciToken(jti string, mut func(map[string]any)) string {
 	c := map[string]any{"iss": auth.GitHubIssuer, "aud": testCIAud, "iat": now.Unix(), "nbf": now.Unix(), "exp": now.Add(5 * time.Minute).Unix(),
 		"jti": jti, "repository_id": "123", "repository_owner_id": "11848947", "ref": "refs/heads/main", "ref_type": "branch",
 		"sha": "0123456789abcdef0123456789abcdef01234567", "event_name": "push", "job_workflow_ref": testCIWorkflow, "job_workflow_sha": testCISHA,
-		"runner_environment": "github-hosted"}
+		"runner_environment": "github-hosted", "ref_protected": "true", "actor_id": "4242"}
 	if mut != nil {
 		mut(c)
 	}
@@ -129,8 +129,9 @@ func TestApplySetsCIToken(t *testing.T) {
 	h, js, _ := ciServer(t)
 	post := func(tok string, gh ...string) int { return doCI(t, h, http.MethodPost, applySetsPath, tok, gh...).Code }
 
-	if got := post(ciEntra, ciToken("ok-1", nil)); got != http.StatusNotFound {
-		t.Fatalf("fleet-ci with a valid token: %d, want 404 until #3599", got)
+	// The jti store here is no database, so the handler stops at 503; applysets_test.go runs it on Postgres.
+	if got := post(ciEntra, ciToken("ok-1", nil)); got != http.StatusServiceUnavailable {
+		t.Fatalf("fleet-ci with a valid token: %d, want 503 without a database", got)
 	}
 	cases := map[string]struct {
 		code int

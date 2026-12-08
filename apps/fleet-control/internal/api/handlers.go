@@ -63,7 +63,7 @@ func (s *server) routes(a *auth.Authz, adminClientID string, teams auth.TeamDire
 		g.handle("POST /runtime/v1/fail", s.runtimeRoute(finish(false)))
 	}
 	if s.ci != nil {
-		g.handle("POST /apis/fleet.nav.no/v1alpha1/applysets", s.ciRoute(applySetsPending))
+		g.handle("POST /apis/fleet.nav.no/v1alpha1/applysets", s.ciRoute(s.applySets))
 	}
 	return metrics.Instrument(ciGuard(a, s.ci != nil, mux))
 }

@@ -62,6 +62,7 @@ export const REASONS = {
     v1: [403, "forbidden"],
   },
   BadRequest: { v1: [400, "invalid_request"] },
+  BranchNotProtected: { v1: [403, "forbidden"] },
   ClientIDInUse: {
     binding: "Klient-ID-en har allerede en Runtime-tilgang. Fjern den gamle tilgangen før du foreslår en ny.",
     v1: [409, "registry_name_taken", "spec.identity.clientId"],
@@ -80,6 +81,8 @@ export const REASONS = {
       `Versjon ${c.generation} har samme innhold som en versjon som er avpublisert eller sperret. Velg en annen versjon.`,
     v1: [409, "blocked"],
   },
+  DeclarationMismatch: { v1: [403, "forbidden"] },
+  DeclarationMissing: { v1: [403, "forbidden"] },
   Expired: {
     app: (c) => `Versjonen er utløpt. Noen på ${c.team} må sende inn profilen på nytt.`,
     v1: [410, "approval_expired"],
