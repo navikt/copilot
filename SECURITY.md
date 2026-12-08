@@ -253,7 +253,7 @@ route.
 
 Inbound is public via ingress, and Wonderwall enforces auth on the protected routes. Outbound goes to copilot-api through Nais service discovery.
 
-Prod has one more outbound host, `fleet-control.intern.dev.nav.no` (#3321 pilot, `extra_external_hosts` in `prod-gcp.yaml`; dev has none). `fleetDevWhoami` in `src/lib/fleet-control.ts` sends a person's token, exchanged for the dev fleet-control audience, to `GET /apis/fleet.nav.no/v1alpha1/whoami` and nothing else. URL, audience and path are constants, so a prod-audience token never goes to the dev host. Redirects are errors, the call has a 2 s timeout that also covers the body, and the body is capped at 16 KiB. Any failure, 401 and 403 included, shows as «ikke svar» on `/fleet/admin` (team copilot only) and never logs the user out. `FLEET_DEV_PROBE` is the kill switch: empty turns the call off.
+Prod has one more outbound host, `fleet-control.intern.dev.nav.no` (`extra_external_hosts` in `prod-gcp.yaml`; dev has none). Only the dev reads in `/api/fleet/v1` call it (`fleet_dev_api`, limited to the accounts in `fleet_dev_api_subs`), with a person's token exchanged for the dev fleet-control audience.
 
 ## Input validation
 

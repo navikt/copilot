@@ -16,7 +16,6 @@ import { PILOT_SERVERS, enableCommand } from "./servers";
 // The MCP content that more than one page shows: /mcp, /mcp/bruke, /mcp/fleet-gateway and the
 // /verktoy drawer. Change it here, and every page follows.
 
-const PROD_ROUTES_URL = "https://github.com/navikt/copilot/blob/main/apps/fleet-gateway/pilot-routes.prod.yaml";
 const AKSEL_ID = "io.github.navikt/aksel-mcp";
 
 type Point = { title: string; text: string; icon: typeof LinkIcon };
@@ -199,10 +198,7 @@ export function PilotServerCards({ compact, tools = {} }: { compact?: boolean; t
                         </a>
                       </li>
                       <li>
-                        Ruten <code className={code}>{server.route}</code> i{" "}
-                        <a href={PROD_ROUTES_URL} className={linkClass}>
-                          apps/fleet-gateway/pilot-routes.prod.yaml
-                        </a>
+                        Ruten <code className={code}>{server.route}</code> i fleet-gateway
                       </li>
                       <li>
                         <a

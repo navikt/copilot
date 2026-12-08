@@ -336,7 +336,7 @@ describe("POST /api/fleet", () => {
         "Det finnes allerede en MCP-server som heter docs i team-a. Velg et annet navn, eller åpne den som finnes.",
     });
     fetch.mockResolvedValueOnce(
-      status(409, "Conflict", "generation 3 is not the one awaiting approval", ["generation"])
+      status(409, "GenerationNotPending", "generation 3 is not the one awaiting approval", ["generation"])
     );
     await expect((await post(approve)).json()).resolves.toMatchObject({ error: expect.stringMatching(/Noen andre/) });
   });
@@ -352,21 +352,13 @@ describe("POST /api/fleet", () => {
     await expect((await post(approve)).json()).resolves.toMatchObject({
       error: "Team copilot godkjenner MCP-servere. Versjon 3 venter på dem.",
     });
-    fetch.mockResolvedValueOnce(status(403, "Forbidden", "only the platform team approves MCP server versions"));
-    await expect((await post(approve)).json()).resolves.toMatchObject({
-      error: expect.stringMatching(/^Team copilot/),
-    });
     fetch.mockResolvedValueOnce(status(403, "Forbidden", "not a member"));
     await expect((await post(approve)).json()).resolves.toMatchObject({ error: expect.stringMatching(/Nais Console/) });
   });
 
-  it("falls back to the message from a fleet-control without reasons", async () => {
-    fetch.mockResolvedValueOnce(
-      status(403, "Forbidden", "the pending generation has no person as submitter; a person must submit it again")
-    );
-    await expect((await post(approve)).json()).resolves.toMatchObject({ error: expect.stringMatching(/Ingen person/) });
+  it("reads only the reason, never the message (#3086)", async () => {
     fetch.mockResolvedValueOnce(status(403, "Forbidden", "the approver has no object id"));
-    await expect((await post(approve)).json()).resolves.toMatchObject({ error: expect.stringMatching(/Logg ut/) });
+    await expect((await post(approve)).json()).resolves.toMatchObject({ error: expect.stringMatching(/Nais Console/) });
   });
 
   it("matches only reasons fleet-control defines", () => {
@@ -374,7 +366,7 @@ describe("POST /api/fleet", () => {
       readFileSync(join(__dirname, "../../../../../fleet-control/internal/api/reasons.json"), "utf8")
     );
     const used = [
-      ...readFileSync(join(__dirname, "../../../lib/fleet-errors.ts"), "utf8").matchAll(/reason === "(\w+)"/g),
+      ...readFileSync(join(__dirname, "../../../lib/fleet/errors.ts"), "utf8").matchAll(/reason === "(\w+)"/g),
     ].map((m) => m[1]);
     expect(used.length).toBeGreaterThan(0);
     for (const r of used) if (r !== "Forbidden") expect(pinned).toContain(r);
@@ -816,10 +808,6 @@ describe("POST /api/fleet", () => {
     await expect((await post(grant)).json()).resolves.toMatchObject({
       error: "Du sendte inn agentprofilen selv. En annen på team-a må gi tilgang.",
     });
-    fetch.mockResolvedValueOnce(status(403, "Forbidden", "the submitter cannot grant access to their own profile"));
-    await expect((await post(grant)).json()).resolves.toMatchObject({
-      error: expect.stringMatching(/agentprofilen selv/),
-    });
     fetch.mockResolvedValueOnce(status(403, "Forbidden", "only the owner team of MCP server team-a/docs can act"));
     await expect((await post(grant)).json()).resolves.toMatchObject({ error: expect.stringMatching(/team-a/) });
     fetch.mockResolvedValueOnce(status(404, "NotFound", "not found"));
@@ -862,22 +850,14 @@ describe("POST /api/fleet", () => {
   it("maps a failed edit: stale resourceVersion is a conflict, a bad field is marked", async () => {
     const edit = { ...editForm, resourceVersion: "7" };
     fetch.mockResolvedValueOnce(Response.json(current));
-    fetch.mockResolvedValueOnce(status(409, "Conflict", "resourceVersion is stale", ["metadata.resourceVersion"]));
+    fetch.mockResolvedValueOnce(
+      status(409, "StaleResourceVersion", "resourceVersion is stale", ["metadata.resourceVersion"])
+    );
     let res = await post(edit);
     expect(res.status).toBe(409);
     await expect(res.json()).resolves.toMatchObject({ error: expect.stringMatching(/Noen andre har endret/) });
     fetch.mockResolvedValueOnce(Response.json(current));
-    fetch.mockResolvedValueOnce(status(409, "StaleResourceVersion", "modified", ["metadata.resourceVersion"]));
-    await expect((await post(edit)).json()).resolves.toMatchObject({
-      error: "Noen andre har endret dette. Last inn siden på nytt.",
-    });
-    fetch.mockResolvedValueOnce(Response.json(current));
     fetch.mockResolvedValueOnce(status(409, "RegistryNameTaken", "taken", ["spec.registry.name"]));
-    await expect((await post(edit)).json()).resolves.toMatchObject({
-      error: "Registernavnet er allerede i bruk av en annen MCP-server.",
-    });
-    fetch.mockResolvedValueOnce(Response.json(current));
-    fetch.mockResolvedValueOnce(status(409, "Conflict", "registry name is used", ["spec.registry.name"]));
     await expect((await post(edit)).json()).resolves.toMatchObject({
       error: "Registernavnet er allerede i bruk av en annen MCP-server.",
     });

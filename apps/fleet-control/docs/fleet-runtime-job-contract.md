@@ -88,18 +88,17 @@ When the sandbox refuses or stops the actor, send `POST /runtime/v1/fail` with `
 
 ## Active lease lookup (internal)
 
-The gateway side asks fleet-control which lease a job holds: `GET /internal/v1/runtime/leases?job_id=<n>&client_id=<agent profile app client id>`. The route is off unless `FLEET_LEASE_LOOKUP=on` (empty is off; any other value fails startup). It has no ingress and accepts the fleet-gateway Entra app token and, in dev clusters only, the fleet-gateway-runtime token (the Vertex proxy, #3369), checked like every `/internal` route (Texas, plus `aud` and `iss` in fleet-control).
+The Vertex proxy in fleet-gateway-runtime asks fleet-control whether one job attempt holds a live lease: `GET /internal/v1/runtime/leases?job_id=<n>&team=<namespace>&attempt=<n>`. It takes `team` and `attempt` from the `sub` of a verified actor JWT (`actor/fleet-<team>/j-<job>-<attempt>`, #3575). The route is off unless `FLEET_LEASE_LOOKUP=on` (empty is off; any other value fails startup). It has no ingress and accepts only the fleet-gateway-runtime Entra app token (dev clusters only), checked like every `/internal` route (Texas, plus `aud` and `iss` in fleet-control). The fleet-gateway app gets `403`.
 
-`200 OK` returns `job_id`, `team`, `lease_id`, `claim_token`, `lease_ttl_seconds`, `lease_expires_at` and `command` (`continue` or `cancel`), with `Cache-Control: no-store`. The runtime gateway gets the same without `claim_token`. It never returns job params. Do not log `claim_token`.
+`200 OK` returns `job_id`, `team`, `attempt`, `lease_id`, `profile_client_id`, `lease_ttl_seconds`, `lease_expires_at` and `command` (`continue` or `cancel`), with `Cache-Control: no-store`. `profile_client_id` is the published Entra client of the job's agent profile, read from fleet-control's own profile row. The proxy decides model and profile access from it, never from token claims. The answer never has `claim_token` or job params.
 
 | HTTP | Meaning |
 | --- | --- |
-| `400` | `job_id` is not a positive integer or `client_id` is not a lowercase UUID. |
-| `401` | `client_id` is not a live, verified, published agent profile, whatever the job id. A profile revoked or expired at that moment gets this too. |
-| `403` | The caller is neither the gateway app nor, in dev, the runtime gateway. |
-| `404` | No active lease for that job under that profile. Another team or profile, a missing job, an ended or expired lease, a kill or kill switch, grants that are no longer live, a replaced generation and rows without a bound profile all look the same. |
+| `400` | `job_id` or `attempt` is not a positive integer in canonical form, or `team` is not a namespace name. |
+| `403` | The caller is not the runtime gateway. |
+| `404` | No live lease for that attempt. An unknown team, another team, a missing job, a stale or future attempt, an ended or expired lease, a kill or kill switch, a profile or grants that are no longer live, a replaced generation and rows without a bound profile all look the same. |
 
-The lookup is read-only and reads lease state and expiry in one statement. A `200` means the lease was active at lookup time; a heartbeat, finish or kill can land before the gateway sees the answer. The gateway is trusted to pass the `client_id` of the agent it authenticated.
+The lookup is read-only and reads the lease, the attempt, the expiry and the profile row in one statement. A `200` means the attempt held the lease at lookup time; a heartbeat, finish or kill can land before the proxy sees the answer.
 
 ## Errors
 

@@ -250,7 +250,7 @@ func (s *server) appProfileByLookup(ctx context.Context, db *DB, clientID, ns st
 
 // bindIdentity verifies generation p with the resolved clientID in the job
 // insert's transaction and publishes the id to the gateway. An id that has
-// changed replaces the stored one.
+// changed after approval is refused: the operator group approves a new one (#3715).
 func bindIdentity(ctx context.Context, tx pgx.Tx, p *boundProfile, clientID string) error {
 	if entraIssuer == "" {
 		return stErr(http.StatusServiceUnavailable, ReasonIssuerNotConfigured, "the identity issuer is not configured")
@@ -262,6 +262,9 @@ func bindIdentity(ctx context.Context, tx pgx.Tx, p *boundProfile, clientID stri
 		identity_verified_at = CASE WHEN entra_client_id = $4::uuid AND identity_verified_at IS NOT NULL THEN identity_verified_at ELSE now() END,
 		entra_client_id = $4::uuid, identity_issuer = $5, identity_subject = $4
 		WHERE namespace = $1 AND name = $2 AND generation = $3`, p.Namespace, p.Name, p.Generation, clientID, entraIssuer); err != nil {
+		if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.ConstraintName == "agent_profile_client_fixed" {
+			return stErr(http.StatusForbidden, ReasonUnknownClient, "the app's client id changed after the profile was approved; submit the profile again for the operator group")
+		}
 		return err
 	}
 	_, err := tx.Exec(ctx, `UPDATE agent_profile_resources SET published_client_id = $4::uuid
@@ -323,7 +326,7 @@ func scanJob(row pgx.Row, ns string) (int64, AgentJob, error) {
 			return 0, j, err
 		}
 	} else {
-		// Created through /admin/v1: the spec follows from the columns.
+		// Created before submitted_spec existed: the spec follows from the columns.
 		j.Spec = AgentJobSpec{Type: kind, Params: json.RawMessage(params), OnExpiry: upperFirst(onExpiry), MaxAttempts: maxAttempts}
 	}
 	st := &j.Status

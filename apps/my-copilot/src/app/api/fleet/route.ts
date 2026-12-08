@@ -18,7 +18,8 @@ import {
   type WizardState,
 } from "@/lib/fleet-wizard";
 import { isName, isSameOrigin } from "@/lib/fleet-names";
-import { bindingFailure, fail, failure, teamApprovalFailure } from "@/lib/fleet-errors";
+import { jsonObject } from "@/lib/fleet/decode";
+import { bindingFailure, fail, failure, teamApprovalFailure } from "@/lib/fleet/errors";
 
 /**
  * Writes for /fleet: register, edit, approve, roll back and unpublish an MCP server, and «gi tilgang» to an agent profile. A route
@@ -35,10 +36,10 @@ const BAD_FORM = "Noe er galt med skjemaet. Last inn siden på nytt.";
 
 function parseRegisterSpec(v: unknown, ns: string, name: string): Parsed | string {
   const bad = BAD_FORM;
-  if (!v || typeof v !== "object") return bad;
-  const s = v as Record<string, unknown>;
-  const up = s.upstream as Record<string, unknown> | undefined;
-  if (!up || typeof up.app !== "string" || !isName(up.app))
+  if (!jsonObject(v)) return bad;
+  const s = v;
+  const up = s.upstream;
+  if (!jsonObject(up) || typeof up.app !== "string" || !isName(up.app))
     return "App må være små bokstaver, tall og bindestrek, høyst 63 tegn.";
   if (typeof up.url !== "string" || typeof s.dataCategory !== "string" || !s.dataCategory) return bad;
   const tools = s.allowedTools;
@@ -81,8 +82,8 @@ function parseRegisterSpec(v: unknown, ns: string, name: string): Parsed | strin
 }
 
 function parseRegistryOnlySpec(v: unknown, ns: string, name: string, held: MCPServerSpec): Parsed | string {
-  if (!v || typeof v !== "object" || Array.isArray(v)) return BAD_FORM;
-  const s = v as Body;
+  if (!jsonObject(v)) return BAD_FORM;
+  const s = v;
   if (["upstream", "allowedTools", "tools", "toolRisk", "defaultRisk"].some((key) => key in s))
     return "En MCP-server uten rute kan ikke ha en app, intern adresse eller verktøy i Fleet.";
   const registry = parseRegistry(s.registry, ns, name, false, !!held.registry?.remotes?.length);
@@ -119,17 +120,17 @@ function parseRegistry(
   if (v === undefined) return undefined;
   if (v === null) return null;
   const bad = BAD_FORM;
-  if (typeof v !== "object" || Array.isArray(v)) return bad;
-  const r = v as Record<string, unknown>;
+  if (!jsonObject(v)) return bad;
+  const r = v;
   if (!gateway && (r.name == null || (typeof r.name === "string" && !r.name.trim()))) return REGISTRY_REQUIRED;
   if (typeof r.name !== "string") return bad;
-  const repo = r.repository as Record<string, unknown> | undefined;
-  if ((r.remotes !== undefined && !Array.isArray(r.remotes)) || (r.tags !== undefined && !Array.isArray(r.tags)))
-    return bad;
-  const remotes = (r.remotes ?? []) as Record<string, unknown>[];
-  const tags = (r.tags ?? []) as unknown[];
+  const repo = jsonObject(r.repository) ? r.repository : undefined;
+  const remotes = r.remotes === undefined ? [] : r.remotes;
+  const tags = r.tags === undefined ? [] : r.tags;
   if (
-    !remotes.every((x) => x && typeof x === "object" && typeof x.url === "string") ||
+    !Array.isArray(remotes) ||
+    !Array.isArray(tags) ||
+    !remotes.every((x) => jsonObject(x) && typeof x.url === "string") ||
     !tags.every((t) => typeof t === "string")
   )
     return bad;
@@ -146,7 +147,7 @@ function parseRegistry(
       .map((x) => strOf(x.url))
       .filter((u) => !gateway || !isGatewayRemote(u))
       .join("\n"),
-  } as WizardState;
+  } as WizardState; // only the registry fields validateRegistry reads
   const errors = Object.values(validateRegistry(form, !gateway, requireRemotes));
   if (errors.length) return errors[0];
   if (!form.regName.trim()) return null;
@@ -222,8 +223,8 @@ export async function POST(request: Request) {
     return fail("Du er logget ut. Last inn siden på nytt og logg inn.", 401);
   if (!isSameOrigin(request.headers))
     return fail("Vi kunne ikke bekrefte at skjemaet kom fra denne siden. Last inn siden på nytt.", 403);
-  const b = (await request.json().catch(() => null)) as Body | null;
-  if (!b || typeof b !== "object") return fail("Noe er galt med skjemaet. Last inn siden på nytt.", 400);
+  const b: unknown = await request.json().catch(() => null);
+  if (!jsonObject(b)) return fail("Noe er galt med skjemaet. Last inn siden på nytt.", 400);
   if (b.action === "engage" || b.action === "release") return killSwitch(b, b.action);
   if (b.action === "bindingPropose" || b.action === "bindingApprove" || b.action === "bindingRevoke")
     return runtimeBinding(b);

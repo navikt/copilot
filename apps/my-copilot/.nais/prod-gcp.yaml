@@ -15,8 +15,6 @@ memory_limit: 640Mi
 fleet_control_url: http://fleet-control
 # «Hent verktøy» through fleet-gateway's probe (#3078).
 fleet_gateway_url: http://fleet-gateway
-# Prod-to-dev fleet-control whoami diagnostic (#3321 pilot).
-fleet_dev_probe: "true"
 # Step 3 (#3322): on for one smoke account only, by SHA-256 of its oid.
 # Never "all". Revert this change to switch off.
 fleet_dev_api: "true"

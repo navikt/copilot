@@ -39,6 +39,7 @@ func (s *server) routes(a *auth.Authz, adminClientID string, teams auth.TeamDire
 	g.handle("GET /internal/v1/snapshots/registry", s.snapshotOf("registry"))
 	if s.leaseLookup {
 		g.handle("GET /internal/v1/runtime/leases", s.activeLease)
+		g.handle("POST /internal/v1/runtime/leases/{jobId}/budget", s.budget)
 	}
 	s.apisRoutes(mux, a, adminClientID, teams)
 	if adminClientID != "" && s.operatorGroup != "" {
@@ -60,14 +61,15 @@ func (s *server) routes(a *auth.Authz, adminClientID string, teams auth.TeamDire
 	return metrics.Instrument(mux)
 }
 
-// ready accepts an empty registry so Fleet can publish its first entry.
+// ready accepts empty snapshots so a fresh database can take its first route
+// and registry entry; the snapshot endpoints stay fail-closed.
 // A database outage does not pull pods that can serve both kinds from cache.
 func (s *server) ready(w http.ResponseWriter, r *http.Request) {
 	for kind := range s.lastGood {
 		if s.lastGood[kind].Load() != nil {
 			continue
 		}
-		if _, err := s.resolve(r.Context(), kind); err != nil && (kind != "registry" || !errors.Is(err, errEmptySnapshot)) {
+		if _, err := s.resolve(r.Context(), kind); err != nil && !errors.Is(err, errEmptySnapshot) {
 			msg := kind + " snapshot unavailable"
 			if breakGlassFailed.Load() {
 				msg += "; break-glass role not ready"
