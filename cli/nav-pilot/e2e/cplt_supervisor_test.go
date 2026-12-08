@@ -37,9 +37,19 @@ esac
 printf '%s\n' 'cplt started without a supervisor fd' >&2
 exit 1`,
 	} {
-		if err := testhome.WriteExec(filepath.Join(fakeDir, name), "#!/bin/sh\n"+script+"\n"); err != nil {
+		var err error
+		if name == "cplt" {
+			err = linkFakeCplt(fakeDir, "#!/bin/sh\n"+script+"\n")
+		} else {
+			err = testhome.WriteExec(filepath.Join(fakeDir, name), "#!/bin/sh\n"+script+"\n")
+		}
+		if err != nil {
 			t.Fatal(err)
 		}
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
 	}
 	if out, code := e.run(repo, "install", "plattform", "--source", src, "--repo", "--yes"); code != 0 {
 		t.Fatalf("install: %d\n%s", code, out)
@@ -47,10 +57,6 @@ exit 1`,
 	if out, code := e.run(repo, "--source", src, "--client", "copilot", "--no-auto-launch", "--", "-p", "hei"); code != 1 ||
 		!strings.Contains(out, "auto_launch = false") || strings.Contains(out, "supervisor-fd") {
 		t.Fatalf("no-launch replay: %d\n%s", code, out)
-	}
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
 	}
 	cmd := exec.Command(bin, "--source", src, "--client", "copilot", "--", "-p", "hei")
 	cmd.Dir = repo

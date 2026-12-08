@@ -3,6 +3,7 @@ package provider
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,6 +34,19 @@ type cpltSupervision struct {
 	reader *os.File
 	writer *os.File
 	err    error
+	// The first check's answer, keyed by the PATH entry it checked, so one
+	// launch probes cplt once.
+	checkedFor string
+	checked    *checkedCplt
+}
+
+// openTTY opens and closes the controlling terminal. A variable so tests can inject an error.
+var openTTY = func() error {
+	tty, err := os.OpenFile("/dev/tty", os.O_RDONLY|unix.O_NOCTTY|unix.O_NONBLOCK, 0)
+	if err == nil {
+		_ = tty.Close()
+	}
+	return err
 }
 
 // Only Main's synchronous launch path uses this pipe. It is never session config.
@@ -44,15 +58,11 @@ func IsCpltSupervisorFlag(arg string) bool {
 }
 
 // PrepareCpltSupervision reserves the pipe before Main starts any probes.
+// Any open error counts as "no terminal": a minimal container without /dev/tty
+// (ENOENT) or with it unreadable (EACCES) must still launch.
 func PrepareCpltSupervision() func() {
-	tty, err := os.OpenFile("/dev/tty", os.O_RDONLY|unix.O_NOCTTY|unix.O_NONBLOCK, 0)
-	if err == nil {
-		_ = tty.Close()
+	if openTTY() == nil {
 		return nil
-	}
-	if !errors.Is(err, unix.ENXIO) {
-		supervision = &cpltSupervision{err: fmt.Errorf("kunne ikke sjekke om økten har en kontrollerende terminal: %w", err)}
-		return func() { supervision = nil }
 	}
 	// os.Pipe sets CLOEXEC on both ends at creation (under ForkLock on macOS).
 	reader, writer, err := os.Pipe()
@@ -80,8 +90,17 @@ func checkCpltSupervision(path string) (checkedCplt, error) {
 	if supervision.err != nil {
 		return checkedCplt{}, supervision.err
 	}
+	if supervision.checked != nil && supervision.checkedFor == path {
+		return *supervision.checked, nil
+	}
+	checked := probeCpltSupervision(path)
+	supervision.checkedFor, supervision.checked = path, &checked
+	return checked, nil
+}
+
+func probeCpltSupervision(path string) checkedCplt {
 	if path == "" {
-		return checkedCplt{}, nil
+		return checkedCplt{}
 	}
 	argv0 := path
 	path, err := filepath.Abs(path)
@@ -89,22 +108,55 @@ func checkCpltSupervision(path string) (checkedCplt, error) {
 		path, err = filepath.EvalSymlinks(path)
 	}
 	if err != nil {
-		return checkedCplt{}, nil
+		return checkedCplt{}
 	}
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() {
-		return checkedCplt{}, nil
+		return checkedCplt{}
+	}
+	// A version-manager shim picks its cplt by working directory, and the probe
+	// cannot run in the untrusted project (#2789), so its answer may not hold for
+	// the launch. Only a file named like the PATH entry that is not a script is
+	// trusted to be cplt itself; anything else launches without the pipe.
+	// shortcut: a compiled shim named cplt passes this, revisit if one ships.
+	if cpltIsShim(path, argv0) {
+		return checkedCplt{}
 	}
 	// Cached versions can belong to a binary that was replaced since startup.
 	out, err := runStagedProbeAs(cpltProbeTimeout, path, argv0, "--version")
+	if err == nil {
+		// Share the answer with the staged floor check, so it does not probe again.
+		cpltVersionMu.Lock()
+		if cpltVersionOut == "" {
+			cpltVersionOut = out
+		}
+		cpltVersionMu.Unlock()
+	}
 	stamp := cpltStamp(out)
 	if err != nil || stamp < cpltSupervisorFloor {
-		return checkedCplt{}, nil
+		return checkedCplt{}
 	}
 	if _, err := time.Parse("2006.01.02-150405", stamp); err != nil {
-		return checkedCplt{}, nil
+		return checkedCplt{}
 	}
-	return checkedCplt{path: path, info: info}, nil
+	return checkedCplt{path: path, info: info}
+}
+
+// cpltIsShim reports whether the resolved cplt may be a version-manager shim. A
+// variable so tests can launch shell-script stand-ins.
+var cpltIsShim = func(resolved, argv0 string) bool {
+	return filepath.Base(resolved) != filepath.Base(argv0) || isScript(resolved)
+}
+
+func isScript(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return true
+	}
+	defer f.Close()
+	head := make([]byte, 2)
+	_, err = io.ReadFull(f, head)
+	return err != nil || string(head) == "#!"
 }
 
 func (c checkedCplt) start(cmd *exec.Cmd, reader *os.File) error {

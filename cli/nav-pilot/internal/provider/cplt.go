@@ -482,7 +482,8 @@ func launchViaCplt(spec cpltLaunch) error {
 	}
 	if err != nil {
 		var exitErr *exec.ExitError
-		if !errors.As(err, &exitErr) {
+		// ErrCpltChanged is complete on its own and the CLI prints it.
+		if !errors.As(err, &exitErr) && !errors.Is(err, ErrCpltChanged) {
 			fmt.Fprintf(os.Stderr, "%s Could not launch %s via cplt: %v\n", domain.Yellow("⚠"), spec.displayName, err)
 		}
 		if kind := classifyLaunchError(err); kind != "" {

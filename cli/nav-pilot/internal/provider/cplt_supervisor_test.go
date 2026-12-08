@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -25,6 +26,19 @@ func fakeSupervisorCplt(t *testing.T, body string) string {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)
+	// The stand-ins are shell scripts; TestCpltSupervisorShimNotTrusted covers the real check.
+	prevShim := cpltIsShim
+	cpltIsShim = func(string, string) bool { return false }
+	cpltVersionMu.Lock()
+	prevOut := cpltVersionOut
+	cpltVersionOut = ""
+	cpltVersionMu.Unlock()
+	t.Cleanup(func() {
+		cpltIsShim = prevShim
+		cpltVersionMu.Lock()
+		cpltVersionOut = prevOut
+		cpltVersionMu.Unlock()
+	})
 	return path
 }
 
@@ -94,6 +108,20 @@ func TestCpltSupervisorProcess(t *testing.T) {
 	}
 }
 
+// captureLaunchStderr runs launchViaCplt with os.Stderr redirected to w.
+func captureLaunchStderr(t *testing.T, w, r *os.File) ([]byte, error) {
+	t.Helper()
+	orig := os.Stderr
+	os.Stderr = w
+	err := func() error {
+		defer func() { os.Stderr = orig }()
+		return launchViaCplt(cpltLaunch{agent: "pi", displayName: "pi"})
+	}()
+	_ = w.Close()
+	out, _ := io.ReadAll(r)
+	return out, err
+}
+
 // launchSupervised runs launchViaCplt against a fake cplt and returns the
 // arguments it was launched with and what nav-pilot wrote to stderr.
 func launchSupervised(t *testing.T, version string, headless bool) (args, stderr string) {
@@ -117,12 +145,7 @@ case "$1" in --supervisor-fd=*) fd=${1#*=}; eval ": <&$fd" || exit 9;; esac`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	orig := os.Stderr
-	os.Stderr = w
-	err = launchViaCplt(cpltLaunch{agent: "pi", displayName: "pi"})
-	os.Stderr = orig
-	_ = w.Close()
-	out, _ := io.ReadAll(r)
+	out, err := captureLaunchStderr(t, w, r)
 	if err != nil {
 		t.Fatalf("launch failed: %v (stderr %s)", err, out)
 	}
@@ -167,4 +190,116 @@ func TestCpltSupervisorTTYLaunchUnchanged(t *testing.T) {
 	if strings.Contains(args, cpltSupervisorFlag) || strings.Contains(stderr, cpltSupervisorWarning()) {
 		t.Fatalf("TTY launch changed: args %q stderr %q", args, stderr)
 	}
+}
+
+func TestCpltSupervisorChangedBinaryStops(t *testing.T) {
+	path := fakeSupervisorCplt(t, "exit 0")
+	other := fakeSupervisorCplt(t, "exit 0")
+	info, err := os.Stat(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	cmd := exec.Command(path)
+	if err := (checkedCplt{path, info}).start(cmd, reader); !errors.Is(err, ErrCpltChanged) || cmd.Process != nil {
+		t.Fatalf("start = %v, process %v; want ErrCpltChanged and no process", err, cmd.Process)
+	}
+}
+
+func TestCpltSupervisionErrorStopsLaunch(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "launched")
+	t.Setenv("CPLT_LAUNCHED", marker)
+	fakeSupervisorCplt(t, `: > "$CPLT_LAUNCHED"`)
+	want := errors.New("pipe failed")
+	supervision = &cpltSupervision{err: want}
+	t.Cleanup(func() { supervision = nil })
+	if err := launchViaCplt(cpltLaunch{agent: "pi", displayName: "pi"}); !errors.Is(err, want) {
+		t.Fatalf("err = %v, want %v", err, want)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("cplt launched despite the supervision error (%v)", err)
+	}
+}
+
+func TestCpltSupervisionAnyTTYErrorMeansHeadless(t *testing.T) {
+	for _, errno := range []error{unix.EACCES, unix.ENOENT, unix.ENXIO} {
+		prev := openTTY
+		openTTY = func() error { return errno }
+		closeSupervision := PrepareCpltSupervision()
+		openTTY = prev
+		if closeSupervision == nil || supervision == nil || supervision.err != nil || supervision.reader == nil {
+			t.Fatalf("%v: want a supervision pipe, got %+v", errno, supervision)
+		}
+		closeSupervision()
+	}
+}
+
+func TestCpltSupervisorProbesOncePerLaunch(t *testing.T) {
+	count := filepath.Join(t.TempDir(), "probes")
+	t.Setenv("CPLT_PROBES", count)
+	for _, version := range []string{"cplt 2026.12.08-081232-8c7c175", supervisorVersion} {
+		_ = os.Remove(count)
+		fakeSupervisorCplt(t, `if [ "$1" = --version ]; then echo x >> "$CPLT_PROBES"; echo '`+version+`'; exit; fi`)
+		reader, writer, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = writer.Close()
+		supervision = &cpltSupervision{reader: reader, writer: writer}
+		if err := checkCpltFloor(); err != nil {
+			t.Fatal(err)
+		}
+		if err := launchViaCplt(cpltLaunch{agent: "pi", displayName: "pi"}); err != nil {
+			t.Fatal(err)
+		}
+		supervision = nil
+		_ = reader.Close()
+		data, _ := os.ReadFile(count)
+		if n := strings.Count(string(data), "x"); n != 1 {
+			t.Fatalf("%s: cplt --version ran %d times, want 1", version, n)
+		}
+	}
+}
+
+func TestCpltFloorRunsWithSupervisor(t *testing.T) {
+	fakeSupervisorCplt(t, `echo '`+supervisorVersion+`'`)
+	supervision = &cpltSupervision{}
+	t.Cleanup(func() { supervision = nil })
+	prev := probeCpltVersion
+	t.Cleanup(func() { probeCpltVersion = prev })
+	probeCpltVersion = func() (string, error) { return "cplt 2026.01.01-000000-8c7c175\n", nil }
+	if err := checkCpltFloor(); err == nil || !strings.Contains(err.Error(), "older than") {
+		t.Fatalf("floor check skipped: %v", err)
+	}
+}
+
+func TestCpltSupervisorShimNotTrusted(t *testing.T) {
+	// A directory-dependent shim: new cplt in the probe's temp dir, old in the project.
+	path := fakeSupervisorCplt(t, `if [ "$1" = --version ]; then echo '`+supervisorVersion+`'; fi`)
+	cpltIsShim = func(r, a string) bool { return filepath.Base(r) != filepath.Base(a) || isScript(r) }
+	got, err := checkCpltSupervisionFresh(path)
+	if err != nil || got.path != "" {
+		t.Fatalf("script shim trusted: %+v %v", got, err)
+	}
+	mise := filepath.Join(t.TempDir(), "mise")
+	if err := os.WriteFile(mise, []byte("\x7fELF"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "cplt")
+	if err := os.Symlink(mise, link); err != nil {
+		t.Fatal(err)
+	}
+	if !cpltIsShim(mise, link) {
+		t.Fatal("symlink to a binary of another name trusted as cplt")
+	}
+}
+
+func checkCpltSupervisionFresh(path string) (checkedCplt, error) {
+	supervision = &cpltSupervision{}
+	defer func() { supervision = nil }()
+	return checkCpltSupervision(path)
 }

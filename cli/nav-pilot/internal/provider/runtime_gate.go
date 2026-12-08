@@ -429,8 +429,7 @@ func cpltUpgradeHint() string {
 func checkCpltFloor() error {
 	if supervision != nil {
 		path, _ := FindCopilotCLI()
-		checked, err := checkCpltSupervision(path)
-		if err != nil || checked.path != "" {
+		if _, err := checkCpltSupervision(path); err != nil {
 			return err
 		}
 	}
