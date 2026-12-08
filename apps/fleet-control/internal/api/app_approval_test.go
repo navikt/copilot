@@ -26,6 +26,23 @@ func TestRealPostgresProfileAppApproval(t *testing.T) {
 		t.Fatalf("PendingApproval reason: %q", r)
 	}
 	// The database refuses the same publish from a replica on the previous version.
+	// An approval row by the submitter, or for other content, does not satisfy the database either.
+	for _, ins := range []string{
+		`INSERT INTO agent_profile_app_approvals SELECT namespace, name, generation, spec_hash, submitted_by, '` + testOid("O777777") + `' FROM agent_profile_generations WHERE name = 'assistant'`,
+		`UPDATE agent_profile_app_approvals SET approved_by = 'O777777', approved_by_oid = submitted_by_oid FROM agent_profile_generations g WHERE g.name = 'assistant' AND agent_profile_app_approvals.name = 'assistant'`,
+		`UPDATE agent_profile_app_approvals SET approved_by_oid = '` + testOid("O777777") + `', content_hash = 'v1:sha256:00' WHERE name = 'assistant'`,
+	} {
+		if _, err := e.db.pool.Exec(context.Background(), ins); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.db.pool.Exec(context.Background(), `UPDATE agent_profile_resources SET published_generation = 1, pending_generation = NULL
+			WHERE namespace = 'aksel-studio' AND name = 'assistant'`); err == nil {
+			t.Fatalf("a bad approval row let the database publish after %q", ins)
+		}
+	}
+	if _, err := e.db.pool.Exec(context.Background(), `DELETE FROM agent_profile_app_approvals`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := e.db.pool.Exec(context.Background(), `UPDATE agent_profile_resources SET published_generation = 1, pending_generation = NULL
 		WHERE namespace = 'aksel-studio' AND name = 'assistant'`); err == nil || !strings.Contains(err.Error(), "without operator approval") {
 		t.Fatalf("publishing a new app without operator approval must fail in the database: %v", err)
@@ -56,11 +73,19 @@ func TestRealPostgresProfileAppApproval(t *testing.T) {
 	e.want(200, "POST", base+"/revocation", person("P999999"), `{"reason":"x"}`)
 	sbase := nsBase + "aksel-studio/agentprofiles/second"
 	q := decodeProfile(t, e.want(201, "POST", nsBase+"aksel-studio/agentprofiles", person("A111111"), profileJSON("aksel-studio", "second", "", "team-b/kodeverk=lookup")))
-	e.wantReason(409, ReasonAppApprovalNotRequired, "POST", sbase+"/appapproval", appOpTok, teamBody(1, q.Status.Pending.ContentHash))
+	e.want(404, "GET", sbase+"/appapproval", appOpTok, "")
+	// An operator approval on a known app records nothing and does not publish early.
+	if g := decodeProfile(t, e.want(200, "POST", sbase+"/appapproval", appOpTok, teamBody(1, q.Status.Pending.ContentHash))); g.Status.PublishedGeneration != 0 {
+		t.Fatalf("approval on a known app published without grants: %+v", g.Status)
+	}
 	e.want(200, "POST", sbase+"/approval", person("B444444"), grantBody(1, "team-b/kodeverk", q.Status.Grants[0].ContentHash))
 	e.want(200, "POST", sbase+"/approval", person("A555555"), teamBody(1, q.Status.Pending.ContentHash))
 	if got = decodeProfile(t, e.want(200, "GET", sbase, person("A555555"), "")); got.Status.PublishedGeneration != 1 {
 		t.Fatalf("a known app must publish without the operator group: %+v", got.Status)
+	}
+	var rows int
+	if err := e.db.pool.QueryRow(context.Background(), `SELECT count(*) FROM agent_profile_app_approvals WHERE name = 'second'`).Scan(&rows); err != nil || rows != 0 {
+		t.Fatalf("a known app records no operator approval: %d %v", rows, err)
 	}
 
 	// Another app in the same namespace is new again.

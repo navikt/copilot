@@ -273,8 +273,28 @@ func (s *server) appApprovalRoutes(g gate) {
 
 // getProfileForApp shows the operator group the whole profile it approves as
 // a new app (#3674); it is in no team, so writeProfileFor would cut it down.
+// Anything but a pending generation for a new app is 404.
 func getProfileForApp(w http.ResponseWriter, r *http.Request, _ caller, db *DB) error {
-	obj, err := db.profileObject(r.Context(), r.PathValue("namespace"), r.PathValue("name"))
+	ns, name := r.PathValue("namespace"), r.PathValue("name")
+	row, err := scanProfileRow(db.pool.QueryRow(r.Context(), `SELECT `+profileRowCols+` FROM agent_profile_resources r WHERE r.namespace = $1 AND r.name = $2`, ns, name))
+	if err != nil {
+		return err
+	}
+	if row.Pending == nil {
+		return errV1NotFound
+	}
+	g, err := loadProfileGen(r.Context(), db.pool, ns, name, *row.Pending)
+	if err != nil {
+		return err
+	}
+	if !g.appNew {
+		return errV1NotFound
+	}
+	return writeProfileObject(r.Context(), w, db, ns, name)
+}
+
+func writeProfileObject(ctx context.Context, w http.ResponseWriter, db *DB, ns, name string) error {
+	obj, err := db.profileObject(ctx, ns, name)
 	if err != nil {
 		return err
 	}
@@ -296,7 +316,7 @@ func appApproveProfile(w http.ResponseWriter, r *http.Request, c caller, db *DB)
 	if err := db.appApproveProfile(r.Context(), c, ns, name, body.Generation, body.ContentHash); err != nil {
 		return err
 	}
-	return getProfileForApp(w, r, c, db)
+	return writeProfileObject(r.Context(), w, db, ns, name)
 }
 
 func writeProfileFor(ctx context.Context, w http.ResponseWriter, db *DB, c caller, ns, name string) error {

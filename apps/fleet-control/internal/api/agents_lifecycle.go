@@ -368,7 +368,8 @@ func (d *DB) appApproveProfile(ctx context.Context, c caller, ns, name string, g
 		case *g.SubOid == c.Oid || g.SubName == c.Ident:
 			return stErr(http.StatusForbidden, ReasonSelfApproval, "the submitter cannot approve their own profile")
 		case !g.appNew:
-			return conflict("spec.identity.app", ReasonAppApprovalNotRequired, "app %s already has a published profile; the team's approval is enough", g.Spec.Identity.App)
+			// Another profile made the app known since: nothing to record, but publish if the rest is in place.
+			return publishIfComplete(ctx, tx, c, ns, name, gen, g)
 		}
 		if err = profileGenNotBlocked(ctx, tx, ns, name, g); err != nil {
 			return err

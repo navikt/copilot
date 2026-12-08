@@ -30,14 +30,18 @@ $$ LANGUAGE plpgsql;
 CREATE FUNCTION agent_profile_publish_needs_app() RETURNS trigger AS $$
 DECLARE
     s JSONB;
+    h TEXT;
+    sub_oid UUID;
+    sub_name TEXT;
 BEGIN
     IF NEW.published_generation IS NOT NULL
-       AND NEW.published_generation IS DISTINCT FROM OLD.published_generation THEN
-        SELECT spec INTO s FROM agent_profile_generations
+       AND (TG_OP = 'INSERT' OR NEW.published_generation IS DISTINCT FROM OLD.published_generation) THEN
+        SELECT spec, spec_hash, submitted_by_oid, submitted_by INTO s, h, sub_oid, sub_name FROM agent_profile_generations
             WHERE namespace = NEW.namespace AND name = NEW.name AND generation = NEW.published_generation;
         IF NOT agent_profile_app_known(NEW.namespace, s->'identity'->>'cluster', s->'identity'->>'app', NEW.name, NEW.published_generation)
            AND NOT EXISTS (SELECT 1 FROM agent_profile_app_approvals a
-               WHERE a.namespace = NEW.namespace AND a.name = NEW.name AND a.generation = NEW.published_generation) THEN
+               WHERE a.namespace = NEW.namespace AND a.name = NEW.name AND a.generation = NEW.published_generation
+                 AND a.content_hash = h AND a.approved_by_oid IS DISTINCT FROM sub_oid AND a.approved_by <> sub_name) THEN
             RAISE EXCEPTION 'agent profile %/% generation % is a new app without operator approval', NEW.namespace, NEW.name, NEW.published_generation
                 USING ERRCODE = 'check_violation';
         END IF;
@@ -46,5 +50,5 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
-CREATE TRIGGER agent_profile_publish_needs_app BEFORE UPDATE OF published_generation ON agent_profile_resources
+CREATE TRIGGER agent_profile_publish_needs_app BEFORE INSERT OR UPDATE OF published_generation ON agent_profile_resources
     FOR EACH ROW EXECUTE FUNCTION agent_profile_publish_needs_app();

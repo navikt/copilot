@@ -38,10 +38,9 @@ var reasonMap = map[string]rule{
 	"UnknownClient":        {503, "dependency_unavailable", ""},
 }
 
-// notReachable reasons belong to deployment-local APIs (kill switch, jobs, snapshots, operator app approval).
+// notReachable reasons belong to deployment-local APIs (kill switch, jobs, snapshots.
 var notReachable = map[string]bool{
 	"KillSwitchOn": true, "AlreadyKilling": true, "JobNotActive": true, "LeaseEnded": true, "OrdererUnknown": true, "OverSnapshotBudget": true,
-	"AppApprovalNotRequired": true,
 }
 
 // MapReason fails closed: an unknown or not-reachable reason is a logged 503.

@@ -28,7 +28,8 @@ func liveProfile(t *testing.T, db *DB, ns, name, clientID, risk string) {
 		VALUES ('copilot', 'dolly', 1, '/mcp/copilot/dolly', 'http://dolly', 'http://dolly', true, ARRAY['hent'], 'seed', now(), 'seed') ON CONFLICT DO NOTHING`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.pool.Exec(ctx, `INSERT INTO agent_profile_resources (namespace, name, published_generation, published_client_id) VALUES ($1, $2, 1, $3::uuid)`, ns, name, clientID); err != nil {
+	// Published last, through the update the approval triggers check (#3583, #3674).
+	if _, err := db.pool.Exec(ctx, `INSERT INTO agent_profile_resources (namespace, name) VALUES ($1, $2)`, ns, name); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.pool.Exec(ctx, `INSERT INTO agent_profile_generations (namespace, name, generation, spec, spec_hash, entra_client_id, submitted_by, submitted_by_kind,
@@ -39,6 +40,19 @@ func liveProfile(t *testing.T, db *DB, ns, name, clientID, risk string) {
 	if _, err := db.pool.Exec(ctx, `INSERT INTO agent_profile_grants (namespace, name, generation, server, content_hash, granted_by, granted_at)
 		VALUES ($1, $2, 1, 'copilot/dolly', 'v1:grant-dolly', 'A222222', now())`, ns, name); err != nil {
 		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO agent_profile_team_approvals (namespace, name, generation, content_hash, approved_by, approved_by_oid) VALUES ($1, $2, 1, 'v1:x', 'A555555', '` + testOid("A555555") + `')`,
+		`INSERT INTO agent_profile_app_approvals (namespace, name, generation, content_hash, approved_by, approved_by_oid) VALUES ($1, $2, 1, 'v1:x', 'O777777', '` + testOid("O777777") + `')`,
+		`UPDATE agent_profile_resources SET published_generation = 1, published_client_id = $3::uuid WHERE namespace = $1 AND name = $2`,
+	} {
+		args := []any{ns, name}
+		if strings.HasPrefix(q, "UPDATE") {
+			args = append(args, clientID)
+		}
+		if _, err := db.pool.Exec(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
