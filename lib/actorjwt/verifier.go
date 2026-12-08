@@ -1,4 +1,4 @@
-package vertexproxy
+package actorjwt
 
 import (
 	"context"
@@ -31,9 +31,9 @@ const (
 	maxIssuerBytes = 1 << 20
 )
 
-// ActorVerifier checks an actor JWT's signature against the pinned issuer's keys. It returns claims; Config.claimsOK
+// Verifier checks an actor JWT's signature against the pinned issuer's keys. It returns claims; Parse
 // checks what they say.
-type ActorVerifier struct {
+type Verifier struct {
 	issuer  string
 	jwksURI string
 	client  *http.Client
@@ -49,9 +49,9 @@ type ActorVerifier struct {
 	unknown time.Time // last fetch started for an unknown kid
 }
 
-// NewActorVerifier reads the issuer's discovery document and key set once. Any failure stops startup.
+// New reads the issuer's discovery document and key set once. Any failure stops startup.
 // issuer must be https:// and a host only, as Substrate issues it.
-func NewActorVerifier(ctx context.Context, issuer string, client *http.Client, now func() time.Time) (*ActorVerifier, error) {
+func New(ctx context.Context, issuer string, client *http.Client, now func() time.Time) (*Verifier, error) {
 	u, err := url.Parse(issuer)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" ||
 		strings.ContainsAny(issuer, "#?") {
@@ -60,7 +60,7 @@ func NewActorVerifier(ctx context.Context, issuer string, client *http.Client, n
 	if now == nil {
 		now = time.Now
 	}
-	v := &ActorVerifier{issuer: issuer, client: client, now: now}
+	v := &Verifier{issuer: issuer, client: client, now: now}
 	var doc struct {
 		Issuer  string `json:"issuer"`
 		JWKSURI string `json:"jwks_uri"`
@@ -81,7 +81,7 @@ func NewActorVerifier(ctx context.Context, issuer string, client *http.Client, n
 	return v, nil
 }
 
-func (v *ActorVerifier) getJSON(ctx context.Context, u string, out any) error {
+func (v *Verifier) getJSON(ctx context.Context, u string, out any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return err
@@ -105,7 +105,7 @@ func (v *ActorVerifier) getJSON(ctx context.Context, u string, out any) error {
 }
 
 // fetchKeys reads and parses the key set. It touches no verifier state.
-func (v *ActorVerifier) fetchKeys(ctx context.Context) (map[string]crypto.PublicKey, error) {
+func (v *Verifier) fetchKeys(ctx context.Context) (map[string]crypto.PublicKey, error) {
 	var set struct {
 		Keys []struct {
 			Kty, Kid, Use, Alg, Crv, X, Y, N, E string
@@ -160,7 +160,7 @@ func b64int(s string) *big.Int {
 var errKeysExpired = errors.New("actor JWT keys expired")
 
 // lookup reads the cache.
-func (v *ActorVerifier) lookup(kid string) (k crypto.PublicKey, ok, fresh bool) {
+func (v *Verifier) lookup(kid string) (k crypto.PublicKey, ok, fresh bool) {
 	k, ok = v.keys[kid]
 	return k, ok, v.now().Sub(v.fetched) < keyTTL
 }
@@ -170,7 +170,7 @@ func (v *ActorVerifier) lookup(kid string) (k crypto.PublicKey, ok, fresh bool) 
 // Keys past keyTTL are refetched at most every retryExpired. An unknown kid starts at most one fetch a minute,
 // also after keyTTL. Past a limit, stale keys are an outage (errKeysExpired) and a fresh set without the kid is
 // ErrInvalidToken.
-func (v *ActorVerifier) key(ctx context.Context, kid string) (crypto.PublicKey, error) {
+func (v *Verifier) key(ctx context.Context, kid string) (crypto.PublicKey, error) {
 	v.mu.Lock()
 	k, ok, fresh := v.lookup(kid)
 	v.mu.Unlock()
@@ -214,7 +214,7 @@ func (v *ActorVerifier) key(ctx context.Context, kid string) (crypto.PublicKey, 
 }
 
 // Verify checks the compact JWS: a known kid and a valid ES256 or RS256 signature by that key.
-func (v *ActorVerifier) Verify(ctx context.Context, bearer string) (Claims, error) {
+func (v *Verifier) Verify(ctx context.Context, bearer string) (Claims, error) {
 	if len(bearer) > maxTokenBytes {
 		return Claims{}, ErrInvalidToken
 	}

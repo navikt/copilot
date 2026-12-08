@@ -5,12 +5,14 @@ on:
     branches: [main]
     paths:
       - 'apps/fleet-gateway-runtime/**'
+      - 'lib/actorjwt/**'
       - '.github/workflows/fleet-gateway-runtime.yaml'
       - '.github/workflows/mise-build-deploy-nais.yaml'
   pull_request:
     branches: [main]
     paths:
       - 'apps/fleet-gateway-runtime/**'
+      - 'lib/actorjwt/**'
       - '.github/workflows/fleet-gateway-runtime.yaml'
       - '.github/workflows/mise-build-deploy-nais.yaml'
   workflow_dispatch:
@@ -33,6 +35,8 @@ jobs:
     uses: ./.github/workflows/mise-build-deploy-nais.yaml
     with:
       working-directory: apps/fleet-gateway-runtime
+      # Repo root, so the image build can see lib/actorjwt.
+      docker-context: '../..'
       mise-setup-tasks: '["install"]'
       mise-tasks: '["lint", "check"]'
       deploys-to-nais: true
