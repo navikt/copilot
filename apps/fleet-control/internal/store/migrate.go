@@ -260,15 +260,15 @@ func (d *Store) EnsureBreakGlass(ctx context.Context) error {
 		return err
 	}
 	defer conn.Release()
-	if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock($1)", breakGlassLockKey); err != nil {
+	if _, err = conn.Exec(ctx, "SELECT pg_advisory_lock($1)", breakGlassLockKey); err != nil {
 		return err
 	}
 	defer conn.Exec(context.WithoutCancel(ctx), "SELECT pg_advisory_unlock($1)", breakGlassLockKey) //nolint:errcheck // the lock also ends with the session
-	if _, err := conn.Exec(ctx, revokeBreakGlassSQL); err != nil {
+	if _, err = conn.Exec(ctx, revokeBreakGlassSQL); err != nil {
 		return err
 	}
 	var exists bool
-	if err := conn.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'fleet_break_glass')`).Scan(&exists); err != nil {
+	if err = conn.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'fleet_break_glass')`).Scan(&exists); err != nil {
 		return err
 	}
 	if !exists {
