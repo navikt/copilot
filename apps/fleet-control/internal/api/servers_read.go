@@ -14,8 +14,8 @@ import (
 
 // --- storage ---
 
-// legacySpecSQL builds a v1alpha1 spec from the /admin/v1 columns, for
-// versions written before 005 or by /admin/v1. It has no dataCategory.
+// legacySpecSQL builds a v1alpha1 spec from the pre-005 columns, for
+// versions written before 005. It has no dataCategory.
 const legacySpecSQL = `(CASE WHEN v.route_path IS NULL THEN '{}'::jsonb ELSE jsonb_build_object(
 		'upstream', jsonb_build_object('app', split_part(v.target, ':', 3), 'url', v.upstream_url),
 		'allowedTools', (SELECT jsonb_agg(t ORDER BY t COLLATE "C") FROM unnest(v.tools) t)) END
@@ -81,7 +81,7 @@ func (v versionRow) approver() *Actor {
 	if v.ApprovedBy == nil {
 		return nil
 	}
-	// Approval is by a person: /admin/v1 and v1alpha1 both take a person's token.
+	// Approval is by a person's token.
 	return &Actor{Kind: "User", Name: *v.ApprovedBy, DisplayName: deref(v.ApprovDisplay)}
 }
 

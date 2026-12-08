@@ -326,7 +326,7 @@ func scanJob(row pgx.Row, ns string) (int64, AgentJob, error) {
 			return 0, j, err
 		}
 	} else {
-		// Created through /admin/v1: the spec follows from the columns.
+		// Created before submitted_spec existed: the spec follows from the columns.
 		j.Spec = AgentJobSpec{Type: kind, Params: json.RawMessage(params), OnExpiry: upperFirst(onExpiry), MaxAttempts: maxAttempts}
 	}
 	st := &j.Status
