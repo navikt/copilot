@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"maps"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -94,8 +96,10 @@ func dryRun(ctx context.Context, w http.ResponseWriter, r *http.Request, db *DB,
 		if err != nil {
 			return err
 		}
-		defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
-		return h(context.WithValue(ctx, dryRunKey{}, true), rec, r2, &DB{pool: tx, maxRuntime: db.maxRuntime})
+		rb := rollbackOnly{tx}
+		// Also on panic: the deferred rollback runs before net/http recovers.
+		defer func() { _ = rb.Rollback(context.WithoutCancel(ctx)) }()
+		return h(context.WithValue(ctx, dryRunKey{}, true), rec, r2, &DB{pool: rb, maxRuntime: db.maxRuntime})
 	}()
 	maps.Copy(w.Header(), rec.Header())
 	if rec.Body.Len() > 0 || rec.Code != http.StatusOK || err == nil {
@@ -103,6 +107,17 @@ func dryRun(ctx context.Context, w http.ResponseWriter, r *http.Request, db *DB,
 		_, _ = w.Write(rec.Body.Bytes())
 	}
 	return err
+}
+
+// rollbackOnly is the dry-run transaction: Commit is refused and counted, so
+// nothing on the dry path can commit it, and a test sees it if anything tries.
+type rollbackOnly struct{ pgx.Tx }
+
+var dryRunCommits atomic.Int64
+
+func (rollbackOnly) Commit(context.Context) error {
+	dryRunCommits.Add(1)
+	return errors.New("a dry run never commits")
 }
 
 type errReader struct{ err error }

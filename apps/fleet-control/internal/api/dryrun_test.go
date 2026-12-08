@@ -111,6 +111,12 @@ func TestRealPostgresDryRunMatchesRealWrite(t *testing.T) {
 		return m.Metadata.ResourceVersion
 	}
 	pub := e.publish("team-a", "pub", "A111111", "t1", "t2")
+	// Spy on the Slack seam from here: a notice from a dry run calls wg.Done with nothing
+	// added and panics; the one real notice (narrowing) is counted at the end.
+	f := &fakeSlack{code: 200}
+	n, wg := f.start(t)
+	e.srv.notifier = n
+	commits := dryRunCommits.Load()
 	cases := []tc{
 		{"server create", "POST", srvBase, a1, func() string { return serverJSON("team-a", "svc", "", "t1") }},
 		{"server update awaiting approval", "PUT", srvBase + "/svc", a1, func() string { return serverJSON("team-a", "svc", rvOf(srvBase+"/svc"), "t1", "t2") }},
@@ -142,6 +148,9 @@ func TestRealPostgresDryRunMatchesRealWrite(t *testing.T) {
 				t.Fatalf("%s: the dry run changed table %s", c.name, tb)
 			}
 		}
+		if c.name == "server narrowing publishes" {
+			wg.Add(1)
+		}
 		wrote := e.dryDo(c.method, c.path, c.tok, body)
 		// #3816: write answers, dry or real, hold no ident or oid either.
 		// The uid is random hex and can look like an ident (e537872e).
@@ -164,6 +173,15 @@ func TestRealPostgresDryRunMatchesRealWrite(t *testing.T) {
 			t.Fatalf("%s: no Fleet-Requires-Approval header", c.name)
 		}
 		t.Logf("%s: %d approval=%s %s", c.name, wrote.code, wrote.approval, wrote.approvals)
+	}
+	wg.Wait()
+	f.mu.Lock()
+	if len(f.texts) != 1 {
+		t.Errorf("want only the real narrowing notice, got %q", f.texts)
+	}
+	f.mu.Unlock()
+	if got := dryRunCommits.Load() - commits; got != 0 {
+		t.Errorf("the dry-run transaction was committed %d times", got)
 	}
 	for pattern := range dryRunnable {
 		if !covered[pattern] {
@@ -253,4 +271,25 @@ func TestRealPostgresDryRunIdempotencyKey(t *testing.T) {
 	if c := do(nsBase + "team-a/mcpservers"); c != 201 {
 		t.Fatalf("real: %d", c)
 	}
+}
+
+// A panic inside the handler under dryRun leaves every table as it was, and
+// frees the row locks: the real write right after it goes through.
+func TestRealPostgresDryRunPanicRollsBack(t *testing.T) {
+	e := newApisEnv(t)
+	pub := e.publish("team-a", "svc", "A111111", "t1", "t2")
+	body := serverJSON("team-a", "svc", pub.Metadata.ResourceVersion, "t1")
+	before := dbFingerprint(t, e)
+	routesFitPause = func() { panic("test panic in the dry-run handler") }
+	req, _ := http.NewRequest("PUT", e.url+nsBase+"team-a/mcpservers/svc?dryRun=All", strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+person("A111111"))
+	if resp, err := http.DefaultClient.Do(req); err == nil { //nolint:gosec // httptest server URL
+		_ = resp.Body.Close()
+		t.Fatalf("the panic did not reach the handler: %d", resp.StatusCode)
+	}
+	routesFitPause = nil
+	if after := dbFingerprint(t, e); !reflect.DeepEqual(before, after) {
+		t.Fatal("a panicking dry run changed the database")
+	}
+	e.want(200, "PUT", nsBase+"team-a/mcpservers/svc", person("A111111"), body)
 }
