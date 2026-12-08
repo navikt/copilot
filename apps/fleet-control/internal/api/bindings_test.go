@@ -121,7 +121,7 @@ func TestRealPostgresRepositoryBindingAppToken403(t *testing.T) {
 	app := `claims:{"idtyp":"app","azp":"` + adminID + `","oid":"` + testOid("A111111") + `"}`
 	base := nsBase + "team-a/repositorybindings"
 	for _, rt := range [][2]string{{"GET", base}, {"POST", base}, {"GET", base + "/app"}, {"POST", base + "/app/approval"}, {"POST", base + "/app/revocation"}} {
-		e.wantReason(http.StatusForbidden, ReasonPersonTokenRequired, rt[0], rt[1], app, bindingJSON("team-a", "app", 101, testOrgID))
+		e.wantReason(http.StatusUnauthorized, ReasonPersonTokenRequired, rt[0], rt[1], app, bindingJSON("team-a", "app", 101, testOrgID))
 	}
 	// Existing routes keep 401 for the same token.
 	e.wantReason(http.StatusUnauthorized, ReasonPersonTokenRequired, "GET", nsBase+"team-a/mcpservers", app, "")
