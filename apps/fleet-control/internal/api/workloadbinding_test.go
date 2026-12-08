@@ -160,21 +160,29 @@ func TestWB_Classify_WideningPends(t *testing.T) {
 		}
 	}
 
-	// End to end: another profile or an added workload pends; removing publishes.
+	// End to end (F180): the team publishes alone what needs no team copilot, and a widening queues a notice.
 	e := newWBEnv(t)
 	e.apps.set("dev-gcp:aksel-studio:other-api", otherClientID, nil)
 	b := e.publishBinding("b", studioWL, "dev-gcp:aksel-studio:other-api")
+	before := len(e.outbox())
 	b = e.submitBinding(200, "b", b.Metadata.ResourceVersion, "other", studioWL, "dev-gcp:aksel-studio:other-api")
-	if b.Status.Pending == nil || b.Status.PublishedGeneration != 1 {
-		t.Fatalf("another profile published without approval: %+v", b.Status)
+	if b.Status.Pending != nil || b.Status.PublishedGeneration != 2 {
+		t.Fatalf("another profile on known workloads must publish at once: %+v", b.Status)
 	}
-	b = e.submitBinding(200, "b", b.Metadata.ResourceVersion, "assistant", studioWL)
+	if got := e.outbox(); len(got) != before+1 || got[before] != "WorkloadBinding aksel-studio/b 2 widened team-self" {
+		t.Fatalf("outbox after the team's widening: %q", got)
+	}
+	b = e.submitBinding(200, "b", b.Metadata.ResourceVersion, "other", studioWL)
 	if b.Status.Pending != nil || b.Status.PublishedGeneration != 3 || len(b.Status.Workloads) != 1 {
 		t.Fatalf("narrowing must publish at once: %+v", b.Status)
 	}
-	b = e.submitBinding(200, "b", b.Metadata.ResourceVersion, "assistant", studioWL, "dev-gcp:aksel-studio:other-api")
+	if got := e.outbox(); len(got) != before+1 {
+		t.Fatalf("a narrowing queued a notice: %q", got)
+	}
+	// other-api is no longer live anywhere: adding it back waits for team copilot.
+	b = e.submitBinding(200, "b", b.Metadata.ResourceVersion, "other", studioWL, "dev-gcp:aksel-studio:other-api")
 	if b.Status.Pending == nil || b.Status.PublishedGeneration != 3 {
-		t.Fatalf("adding a workload published without approval: %+v", b.Status)
+		t.Fatalf("a workload no longer live published without team copilot: %+v", b.Status)
 	}
 }
 
@@ -183,9 +191,11 @@ func TestWB_NewKey_NeedsOperator(t *testing.T) {
 	e := newWBEnv(t)
 	b := e.submitBinding(201, "b", "", "assistant", studioWL)
 	p := b.Status.Pending
-	b = decodeWB(t, e.want(200, "POST", wbBase+"/b/approval", person("A555555"), teamBody(p.Generation, p.ContentHash)))
 	if b.Status.PublishedGeneration != 0 || condOfV1(b.Status.Conditions, "PendingApproval").Reason != "AwaitingOperatorApproval" {
-		t.Fatalf("a new workload published on the team's approval alone: %+v", b.Status)
+		t.Fatalf("a new workload published by the team alone: %+v", b.Status)
+	}
+	if got := e.outbox(); len(got) != 0 {
+		t.Fatalf("a pending binding queued a notice: %q", got)
 	}
 	if list := e.want(200, "GET", apisPrefix+"/workloadbindings", appOpTok, ""); !strings.Contains(list, `"name":"b"`) {
 		t.Fatalf("operator queue lacks the binding: %s", list)
@@ -193,6 +203,9 @@ func TestWB_NewKey_NeedsOperator(t *testing.T) {
 	b = decodeWB(t, e.want(200, "POST", wbBase+"/b/operatorapproval", appOpTok, teamBody(p.Generation, p.ContentHash)))
 	if b.Status.PublishedGeneration != 1 || b.Status.OperatorApprovedBy != nil {
 		t.Fatalf("operator approval must publish: %+v", b.Status)
+	}
+	if got := e.outbox(); len(got) != 1 || got[0] != "WorkloadBinding aksel-studio/b 1 widened operator" {
+		t.Fatalf("outbox after the operator's publish: %q", got)
 	}
 }
 
@@ -206,7 +219,6 @@ func TestWB_NewClientIDKnownKey_NeedsOperator(t *testing.T) {
 	if p == nil || b.Status.PendingWorkloads[0].ClientID != otherClientID {
 		t.Fatalf("new client id did not pend: %+v", b.Status)
 	}
-	b = decodeWB(t, e.want(200, "POST", wbBase+"/b/approval", person("A555555"), teamBody(p.Generation, p.ContentHash)))
 	if b.Status.PublishedGeneration != 1 || condOfV1(b.Status.Conditions, "PendingApproval").Reason != "AwaitingOperatorApproval" {
 		t.Fatalf("a new client id published without the operator group: %+v", b.Status)
 	}
@@ -214,7 +226,7 @@ func TestWB_NewClientIDKnownKey_NeedsOperator(t *testing.T) {
 	e.publishBinding("c", "dev-gcp:aksel-studio:twin-api")
 	e.want(200, "POST", wbBase+"/c/revocation", person("A555555"), `{"reason":"test"}`)
 	c := decodeWB(t, e.want(200, "GET", wbBase+"/c", person("A555555"), ""))
-	c = e.submitBinding(200, "c", c.Metadata.ResourceVersion, "assistant", "dev-gcp:aksel-studio:twin-api")
+	e.submitBinding(200, "c", c.Metadata.ResourceVersion, "assistant", "dev-gcp:aksel-studio:twin-api")
 	if c = decodeWB(t, e.want(200, "GET", wbBase+"/c", person("A555555"), "")); condOfV1(c.Status.Conditions, "PendingApproval").Reason != "AwaitingOperatorApproval" {
 		t.Fatalf("recreate after revoke skipped the operator group: %+v", c.Status)
 	}
@@ -226,7 +238,7 @@ func TestWB_Trigger_BlocksOldReplicaPublish(t *testing.T) {
 	b := e.submitBinding(201, "b", "", "assistant", studioWL)
 	p := b.Status.Pending
 	publish := `UPDATE workload_binding_resources SET published_generation = 1, pending_generation = NULL WHERE name = 'b'`
-	if _, err := e.db.pool.Exec(context.Background(), publish); err == nil || !strings.Contains(err.Error(), "without operator approval") {
+	if _, err := e.db.pool.Exec(context.Background(), publish); err == nil || !strings.Contains(err.Error(), "needs operator approval") {
 		t.Fatalf("publish without the operator group: %v", err)
 	}
 	// An operator row by the submitter, or for other content, does not count.
@@ -240,11 +252,11 @@ func TestWB_Trigger_BlocksOldReplicaPublish(t *testing.T) {
 			t.Fatalf("a bad operator row let the database publish after %q", ins)
 		}
 	}
-	// Without the team's approval the database refuses too.
+	// A valid operator row is all it needs (F180).
 	e.exec(`DELETE FROM workload_binding_approvals`)
 	e.exec(`INSERT INTO workload_binding_approvals (namespace, name, generation, role, content_hash, approved_by, approved_by_oid) VALUES ('aksel-studio', 'b', 1, 'operator', '` + p.ContentHash + `', 'O777777', '` + testOid("O777777") + `')`)
-	if _, err := e.db.pool.Exec(context.Background(), publish); err == nil || !strings.Contains(err.Error(), "no team approval") {
-		t.Fatalf("publish without the team: %v", err)
+	if _, err := e.db.pool.Exec(context.Background(), publish); err != nil {
+		t.Fatalf("publish with team copilot: %v", err)
 	}
 }
 
@@ -252,24 +264,16 @@ func TestWB_Trigger_BlocksOldReplicaPublish(t *testing.T) {
 func TestWB_SubmitterCannotApprove(t *testing.T) {
 	e := newWBEnv(t)
 	p := e.submitBinding(201, "b", "", "assistant", studioWL).Status.Pending
-	e.wantReason(403, ReasonSelfApproval, "POST", wbBase+"/b/approval", person("A111111"), teamBody(p.Generation, p.ContentHash))
-	e.wantReason(403, ReasonSelfApproval, "POST", wbBase+"/b/approval", person("A555555")+":A555555:"+testOid("A111111"), teamBody(p.Generation, p.ContentHash))
 	e.wantReason(403, ReasonSelfApproval, "POST", wbBase+"/b/operatorapproval", claimsTok(map[string]any{"oid": testOid("A111111")}, adminID, "O777777", operatorGroupID), teamBody(p.Generation, p.ContentHash))
 	e.wantReason(403, ReasonSelfApproval, "POST", wbBase+"/b/operatorapproval", groupTok(adminID, "A111111", operatorGroupID), teamBody(p.Generation, p.ContentHash))
-	// Only the binding's team approves as the team.
-	e.want(404, "POST", wbBase+"/b/approval", person("B444444"), teamBody(p.Generation, p.ContentHash))
-	e.wantReason(409, ReasonContentHashMismatch, "POST", wbBase+"/b/approval", person("A555555"), teamBody(p.Generation, "v1:sha256:00"))
+	e.wantReason(409, ReasonContentHashMismatch, "POST", wbBase+"/b/operatorapproval", appOpTok, teamBody(p.Generation, "v1:sha256:00"))
 }
 
-// Threat 6: one person fills one role.
-func TestWB_OnePersonOneRole(t *testing.T) {
+// F180: the team's own approval route is gone.
+func TestWB_NoTeamApprovalRoute(t *testing.T) {
 	e := newWBEnv(t)
 	p := e.submitBinding(201, "b", "", "assistant", studioWL).Status.Pending
-	e.wantReason(403, ReasonSelfApproval, "POST", wbBase+"/b/operatorapproval", groupTok(adminID, "A555555", operatorGroupID), teamBody(p.Generation, p.ContentHash))
-	e.wantReason(403, ReasonSelfApproval, "POST", wbBase+"/b/operatorapproval", claimsTok(map[string]any{"oid": testOid("A555555")}, adminID, "O777777", operatorGroupID), teamBody(p.Generation, p.ContentHash))
-	if b := decodeWB(t, e.want(200, "GET", wbBase+"/b", person("A555555"), "")); b.Status.PublishedGeneration != 0 {
-		t.Fatalf("one person published alone: %+v", b.Status)
-	}
+	e.want(404, "POST", wbBase+"/b/approval", person("A555555"), teamBody(p.Generation, p.ContentHash))
 }
 
 // Threat 7: the team never writes a client id.
@@ -397,7 +401,7 @@ func TestRouteTable_ApplicationDeniedOnBindings(t *testing.T) {
 	e := newWBEnv(t)
 	for _, rt := range []struct{ method, path string }{
 		{"GET", wbBase}, {"POST", wbBase}, {"GET", wbBase + "/b"}, {"PUT", wbBase + "/b"},
-		{"POST", wbBase + "/b/approval"}, {"POST", wbBase + "/b/revocation"}, {"GET", wbBase + "/b/history"},
+		{"POST", wbBase + "/b/revocation"}, {"GET", wbBase + "/b/history"},
 		{"GET", apisPrefix + "/workloadbindings"}, {"GET", wbBase + "/b/operatorapproval"}, {"POST", wbBase + "/b/operatorapproval"},
 	} {
 		for _, tok := range []string{appClientID, seedClientID, adminID} {
@@ -487,10 +491,13 @@ func TestWB_OperatorGetOnlyWhileAwaiting(t *testing.T) {
 func TestWB_ReapplyPublishedWithdrawsPending(t *testing.T) {
 	e := newWBEnv(t)
 	a := e.publishBinding("a", studioWL)
-	a = e.submitBinding(200, "a", a.Metadata.ResourceVersion, "other", studioWL)
+	orig := a.Status.Workloads[0].ClientID
+	e.apps.set(studioWL, otherClientID, nil) // a new client id waits for team copilot
+	a = e.submitBinding(200, "a", a.Metadata.ResourceVersion, "assistant", studioWL)
 	if a.Status.Pending == nil {
-		t.Fatal("another profile did not pend")
+		t.Fatal("a new client id did not pend")
 	}
+	e.apps.set(studioWL, orig, nil)
 	a = e.submitBinding(200, "a", a.Metadata.ResourceVersion, "assistant", studioWL)
 	if a.Status.Pending != nil {
 		t.Fatalf("re-applying the published spec left the widening pending: %+v", a.Status.Pending)
@@ -592,19 +599,6 @@ func TestWB_SwapWorkloads_NoDeadlock(t *testing.T) {
 			t.Fatalf("round %d: deadlock or error: %v", round, codes)
 		}
 		e.exec(`UPDATE workload_binding_resources SET revoked = true, pending_generation = NULL; UPDATE workload_binding_workloads SET live = false`)
-	}
-}
-
-// The trigger decides widening itself: a writer that marks another profile
-// as a narrowing cannot publish it without the team.
-func TestWB_Trigger_ComputesWidening(t *testing.T) {
-	e := newWBEnv(t)
-	a := e.publishBinding("a", studioWL)
-	a = e.submitBinding(200, "a", a.Metadata.ResourceVersion, "other", studioWL)
-	_, err := e.db.pool.Exec(context.Background(), `UPDATE workload_binding_generations SET widening = false WHERE generation = 2;
-		UPDATE workload_binding_resources SET published_generation = 2 WHERE name = 'a'`)
-	if err == nil || !strings.Contains(err.Error(), "no team approval") {
-		t.Fatalf("trigger published a widening marked as narrowing: %v", err)
 	}
 }
 

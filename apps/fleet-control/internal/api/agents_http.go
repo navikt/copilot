@@ -243,6 +243,9 @@ func approveProfile(w http.ResponseWriter, r *http.Request, c caller, db *DB) er
 	}
 	// The team's own approval of a whole generation is gone (F180): only a server's owner team grants.
 	if body.ServerRef == nil {
+		if !c.in(ns) {
+			return errV1NotFound
+		}
 		return invalid("serverRef", "is required: the owner team of the MCP server grants access")
 	}
 	if err := grantTeamGuard(c, ns, *body.ServerRef); err != nil {

@@ -48,28 +48,26 @@ func TestRealPostgresRepositoryBindingLifecycle(t *testing.T) {
 	base := nsBase + "team-a/repositorybindings"
 	a1, a2, b4 := person("A111111"), person("A222222"), person("B444444")
 
+	// F180: the team decides alone; the binding is approved at create and the notice is queued with it.
 	b := decodeBinding(t, e.want(http.StatusCreated, "POST", base, a1, bindingJSON("team-a", "app", 101, testOrgID)))
-	if c := condOfV1(b.Status.Conditions, "Approved"); c.Status != "False" || c.Reason != "AwaitingApproval" || b.Metadata.Generation != 1 || b.Status.DeclarationVerifiedAt != nil {
+	if c := condOfV1(b.Status.Conditions, "Approved"); c.Status != "True" || c.ObservedGeneration != 1 || b.Metadata.Generation != 1 || b.Status.DeclarationVerifiedAt != nil {
 		t.Fatalf("new binding: %+v", b)
 	}
+	if got := e.outbox(); len(got) != 1 || got[0] != "RepositoryBinding team-a/app 1 created team-self" {
+		t.Fatalf("outbox after create: %q", got)
+	}
+	if h := e.want(http.StatusOK, "GET", base+"/app/history", a2, ""); !strings.Contains(h, `"repository_binding_created"`) {
+		t.Fatalf("history lacks the create: %s", h)
+	}
+	// The approval route is gone.
+	e.want(http.StatusNotFound, "POST", base+"/app/approval", a2, `{"generation":1}`)
 
 	// Non-members get 404 on every route, before any lookup.
 	e.wantReason(http.StatusNotFound, ReasonNotFound, "POST", nsBase+"team-a/repositorybindings", b4, bindingJSON("team-a", "other", 102, testOrgID))
 	e.wantReason(http.StatusNotFound, ReasonNotFound, "GET", base, b4, "")
 	e.wantReason(http.StatusNotFound, ReasonNotFound, "GET", base+"/app", b4, "")
-	e.wantReason(http.StatusNotFound, ReasonNotFound, "POST", base+"/app/approval", b4, `{"generation":1}`)
+	e.wantReason(http.StatusNotFound, ReasonNotFound, "GET", base+"/app/history", b4, "")
 	e.wantReason(http.StatusNotFound, ReasonNotFound, "POST", base+"/app/revocation", b4, `{"reason":"x"}`)
-
-	// Four eyes by oid: the proposer's oid under another NAVident is still the proposer.
-	e.wantReason(http.StatusForbidden, ReasonSelfApproval, "POST", base+"/app/approval", a1, `{"generation":1}`)
-	e.wantReason(http.StatusForbidden, ReasonSelfApproval, "POST", base+"/app/approval", "user:"+adminID+":A222222:A222222:"+testOid("A111111"), `{"generation":1}`)
-	e.wantReason(http.StatusConflict, ReasonGenerationNotPending, "POST", base+"/app/approval", a2, `{"generation":2}`)
-
-	b = decodeBinding(t, e.want(http.StatusOK, "POST", base+"/app/approval", a2, `{"generation":1}`))
-	if c := condOfV1(b.Status.Conditions, "Approved"); c.Status != "True" || c.ObservedGeneration != 1 {
-		t.Fatalf("approved binding: %+v", b)
-	}
-	e.wantReason(http.StatusConflict, ReasonAlreadyGranted, "POST", base+"/app/approval", a2, `{"generation":1}`)
 
 	// One live binding per repository id and team. Another team may hold its
 	// own unverified one, and cannot learn of team-a's.
@@ -89,14 +87,16 @@ func TestRealPostgresRepositoryBindingLifecycle(t *testing.T) {
 	if c := condOfV1(b.Status.Conditions, "Approved"); c.Status != "False" || c.Reason != "Revoked" || b.Status.RevokedAt == nil {
 		t.Fatalf("revoked binding still reads as live: %+v", b)
 	}
-	e.wantReason(http.StatusConflict, ReasonGenerationRevoked, "POST", base+"/app/approval", a2, `{"generation":1}`)
 	e.wantReason(http.StatusConflict, ReasonGenerationRevoked, "POST", base+"/app/revocation", a2, `{"reason":"again"}`)
 
 	// Revoked frees the repository id for the team.
 	e.want(http.StatusCreated, "POST", base, a2, bindingJSON("team-a", "app2", 101, testOrgID))
 
-	if n := bindingAudits(t, e, "team-a", "app"); n != 3 {
-		t.Fatalf("want 3 audit rows (proposed, approved, revoked), got %d", n)
+	if n := bindingAudits(t, e, "team-a", "app"); n != 2 {
+		t.Fatalf("want 2 audit rows (created, revoked), got %d", n)
+	}
+	if got := e.outbox(); len(got) != 4 || got[2] != "RepositoryBinding team-a/app 1 revoked team-self" {
+		t.Fatalf("outbox after revoke: %q", got)
 	}
 	var list struct{ Items []RepositoryBinding }
 	_ = json.Unmarshal([]byte(e.want(http.StatusOK, "GET", base, a2, "")), &list)
@@ -120,7 +120,7 @@ func TestRealPostgresRepositoryBindingAppToken401(t *testing.T) {
 	e := newRepoBindingEnv(t)
 	app := `claims:{"idtyp":"app","azp":"` + adminID + `","oid":"` + testOid("A111111") + `"}`
 	base := nsBase + "team-a/repositorybindings"
-	for _, rt := range [][2]string{{"GET", base}, {"POST", base}, {"GET", base + "/app"}, {"POST", base + "/app/approval"}, {"POST", base + "/app/revocation"}, {"PUT", base + "/app"}, {"DELETE", base + "/app"}} {
+	for _, rt := range [][2]string{{"GET", base}, {"POST", base}, {"GET", base + "/app"}, {"GET", base + "/app/history"}, {"POST", base + "/app/revocation"}, {"PUT", base + "/app"}, {"DELETE", base + "/app"}} {
 		e.wantReason(http.StatusUnauthorized, ReasonPersonTokenRequired, rt[0], rt[1], app, bindingJSON("team-a", "app", 101, testOrgID))
 	}
 	// The other /apis routes answer the same.
@@ -164,12 +164,8 @@ func TestRealPostgresRepositoryBindingInputs(t *testing.T) {
 	// A status sent by the client is ignored.
 	withStatus := strings.TrimSuffix(bindingJSON("team-a", "app", 101, testOrgID), "}") + `,"status":{"declarationVerifiedAt":"2026-01-01T00:00:00Z"}}`
 	wantNullDecl(t, e.want(http.StatusCreated, "POST", base, a1, withStatus))
-	for _, g := range []string{`{}`, `{"generation":null}`, `{"generation":0}`, `{"generation":-1}`} {
-		e.wantReason(http.StatusUnprocessableEntity, ReasonInvalid, "POST", base+"/app/approval", a2, g)
-	}
 	e.wantReason(http.StatusMethodNotAllowed, ReasonMethodNotAllowed, "PUT", base+"/app", a1, withStatus)
-	wantNullDecl(t, e.want(http.StatusOK, "POST", base+"/app/approval", a2, `{"generation":1}`))
-	wantNullDecl(t, e.want(http.StatusOK, "POST", base+"/app/revocation", a1, `{"reason":"done"}`))
+	wantNullDecl(t, e.want(http.StatusOK, "POST", base+"/app/revocation", a2, `{"reason":"done"}`))
 	// A person's OBO token from another app is refused.
 	if code, _ := e.do("GET", base, "user:55555555-5555-5555-5555-555555555555:A111111", ""); code != http.StatusUnauthorized && code != http.StatusForbidden {
 		t.Fatalf("delegated token from another app: %d", code)
@@ -189,15 +185,11 @@ func wantNullDecl(t *testing.T, body string) {
 	}
 }
 
-func TestRealPostgresRepositoryBindingApprovalRechecksOrg(t *testing.T) {
+// Revocation needs no org id.
+func TestRealPostgresRepositoryBindingRevokeWithoutOrg(t *testing.T) {
 	e := newRepoBindingEnv(t)
 	base := nsBase + "team-a/repositorybindings"
 	e.want(http.StatusCreated, "POST", base, person("A111111"), bindingJSON("team-a", "app", 101, testOrgID))
-	e.srv.githubOrgID = 0
-	e.wantReason(http.StatusServiceUnavailable, ReasonServiceUnavailable, "POST", base+"/app/approval", person("A222222"), `{"generation":1}`)
-	e.srv.githubOrgID = testOrgID + 1
-	e.wantReason(http.StatusUnprocessableEntity, ReasonInvalid, "POST", base+"/app/approval", person("A222222"), `{"generation":1}`)
-	// Revocation needs no org id.
 	e.srv.githubOrgID = 0
 	e.want(http.StatusOK, "POST", base+"/app/revocation", person("A111111"), `{"reason":"moved"}`)
 }
@@ -215,17 +207,16 @@ func TestRealPostgresRepositoryBindingAuditFailureLeavesState(t *testing.T) {
 	e := newRepoBindingEnv(t)
 	base := nsBase + "team-a/repositorybindings"
 	before := decodeBinding(t, e.want(http.StatusCreated, "POST", base, person("A111111"), bindingJSON("team-a", "app", 101, testOrgID)))
-	failAudit(t, e, "repository_binding_approved")
 	failAudit(t, e, "repository_binding_revoked")
-	if code, _ := e.do("POST", base+"/app/approval", person("A222222"), `{"generation":1}`); code < 500 {
-		t.Fatalf("approval without audit: %d", code)
-	}
 	if code, _ := e.do("POST", base+"/app/revocation", person("A222222"), `{"reason":"x"}`); code < 500 {
 		t.Fatalf("revocation without audit: %d", code)
 	}
 	after := decodeBinding(t, e.want(http.StatusOK, "GET", base+"/app", person("A222222"), ""))
-	if after.Metadata.ResourceVersion != before.Metadata.ResourceVersion || condOfV1(after.Status.Conditions, "Approved").Reason != "AwaitingApproval" {
+	if after.Metadata.ResourceVersion != before.Metadata.ResourceVersion || condOfV1(after.Status.Conditions, "Approved").Reason != "Approved" {
 		t.Fatalf("state changed without audit: before %+v after %+v", before, after)
+	}
+	if got := e.outbox(); len(got) != 1 {
+		t.Fatalf("a notice outlived its rolled-back revocation: %q", got)
 	}
 }
 
@@ -241,12 +232,6 @@ func TestRealPostgresRepositoryBindingConcurrent(t *testing.T) {
 		wg.Wait()
 		return ca, cb
 	}
-	approve := func(name string) func() int {
-		return func() int {
-			c, _ := e.do("POST", base+"/"+name+"/approval", person("A222222"), `{"generation":1}`)
-			return c
-		}
-	}
 	revoke := func(name string) func() int {
 		return func() int {
 			c, _ := e.do("POST", base+"/"+name+"/revocation", person("A111111"), `{"reason":"x"}`)
@@ -255,29 +240,12 @@ func TestRealPostgresRepositoryBindingConcurrent(t *testing.T) {
 	}
 
 	e.want(http.StatusCreated, "POST", base, person("A111111"), bindingJSON("team-a", "one", 101, testOrgID))
-	x, y := race(approve("one"), approve("one"))
+	x, y := race(revoke("one"), revoke("one"))
 	if (x != 200 || y != 409) && (x != 409 || y != 200) {
-		t.Fatalf("approve/approve: %d %d", x, y)
+		t.Fatalf("revoke/revoke: %d %d", x, y)
 	}
 	if n := bindingAudits(t, e, "team-a", "one"); n != 2 {
-		t.Fatalf("approve/approve audit rows: %d", n)
-	}
-
-	e.want(http.StatusCreated, "POST", base, person("A111111"), bindingJSON("team-a", "two", 102, testOrgID))
-	ap, rv := race(approve("two"), revoke("two"))
-	if rv != 200 || (ap != 200 && ap != 409) {
-		t.Fatalf("approve/revoke: %d %d", ap, rv)
-	}
-	b := decodeBinding(t, e.want(http.StatusOK, "GET", base+"/two", person("A111111"), ""))
-	if condOfV1(b.Status.Conditions, "Approved").Reason != "Revoked" {
-		t.Fatalf("approve/revoke final state: %+v", b)
-	}
-	want := 2
-	if ap == 200 {
-		want = 3
-	}
-	if n := bindingAudits(t, e, "team-a", "two"); n != want {
-		t.Fatalf("approve/revoke audit rows: %d, want %d", n, want)
+		t.Fatalf("revoke/revoke audit rows: %d", n)
 	}
 }
 

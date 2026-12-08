@@ -113,6 +113,21 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+-- F181: no self-approval of an MCP server, by the platform team or in dev.
+-- Rows self-approved before this stay as they are.
+CREATE FUNCTION server_versions_no_self_approval() RETURNS trigger AS $$
+BEGIN
+    IF NEW.self_approved AND (TG_OP = 'INSERT' OR OLD.self_approved IS NOT TRUE) THEN
+        RAISE EXCEPTION 'server %/% version %: nobody approves their own submission', NEW.namespace, NEW.name, NEW.version
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER server_versions_no_self_approval BEFORE INSERT OR UPDATE OF self_approved ON server_versions
+    FOR EACH ROW EXECUTE FUNCTION server_versions_no_self_approval();
+
 -- One row per notice to the team. delivered_at is here because audit_events
 -- is append-only; delivery adds its own audit row (notice_delivered).
 -- generation and role are the committed publish, never read again later.

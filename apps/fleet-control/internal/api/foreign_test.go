@@ -32,9 +32,9 @@ func TestRealPostgresForeignEqualsMissing(t *testing.T) {
 		"agentprofiles": {"assistant", func(n string) string { return profileJSON(ns, n, "1", ns+"/x=search") }, func(n string) string { return profileJSON(ns, n, "", ns+"/x=search") },
 			[]route{{"GET", "", ""}, {"GET", "/generations/1", ""}, {"POST", "/approval", approve}, {"POST", "/revocation", reason}, {"GET", "/history", ""}}},
 		"workloadbindings": {"x", func(n string) string { return wbJSON(n, "1", "assistant", studioWL) }, func(n string) string { return wbJSON(n, "", "assistant", studioWL) },
-			[]route{{"GET", "", ""}, {"POST", "/approval", approve}, {"POST", "/revocation", reason}, {"GET", "/history", ""}}},
+			[]route{{"GET", "", ""}, {"POST", "/revocation", reason}, {"GET", "/history", ""}}},
 		"repositorybindings": {"x", func(n string) string { return bindingJSON(ns, n, 101, testOrgID) }, func(n string) string { return bindingJSON(ns, n, 102, testOrgID) },
-			[]route{{"GET", "", ""}, {"DELETE", "", ""}, {"POST", "/approval", `{"generation":1}`}, {"POST", "/revocation", reason}}},
+			[]route{{"GET", "", ""}, {"DELETE", "", ""}, {"POST", "/revocation", reason}, {"GET", "/history", ""}}},
 		"agentjobs": {"x", nil, func(n string) string { return jobJSON(ns, n, ref) },
 			[]route{{"GET", "", ""}, {"POST", "/termination", `{"mode":"Kill"}`}}},
 	}

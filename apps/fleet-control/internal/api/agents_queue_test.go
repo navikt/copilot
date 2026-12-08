@@ -40,7 +40,7 @@ func queueNames(t *testing.T, l profileList) []string {
 	return out
 }
 
-// awaitOperator creates name as Autonomous and approves it as the team, so it waits for team copilot.
+// awaitOperator creates name as Autonomous, so it waits for team copilot.
 func (e *apisEnv) awaitOperator(name string) AgentProfileV1 {
 	e.t.Helper()
 	return decodeProfile(e.t, e.want(201, "POST", apBase, person("A111111"), autonomousJSON(name, "")))
@@ -73,7 +73,6 @@ func TestProfileQueue_ItemIsOperatorView(t *testing.T) {
 
 func TestProfileQueue_OnlyAwaiting(t *testing.T) {
 	e := newApisEnv(t)
-	e.want(201, "POST", apBase, person("A111111"), autonomousJSON("noteam", "")) // the team has not approved
 	liveProfile(t, e.db, "aksel-studio", "delegated", "", "Read")
 	e.publishAutonomous("approved")
 	e.awaitOperator("expired")

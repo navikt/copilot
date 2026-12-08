@@ -91,14 +91,15 @@ func TestRealPostgresNoIdentInAnyAnswer(t *testing.T) {
 	e.exec(`INSERT INTO runtime_kill_switches (scope, reason, set_by, set_by_operator) VALUES ('team:team-a', 'test', 'P999999', true)`)
 	e.exec(`INSERT INTO person_names (ident, name) VALUES ('A555555', 'Kari_A555555')`)
 	e.submitBinding(201, "b2", "", "assistant", "dev-gcp:aksel-studio:twin-api")
+	e.srv.githubOrgID = testOrgID
+	e.want(201, "POST", nsBase+"team-a/repositorybindings", person("A111111"), bindingJSON("team-a", "svc", 101, testOrgID))
 
 	// whoami is the caller's own identity by design.
 	skip := map[string]string{apisPrefix + "/whoami": "own identity"}
 	// Still scanned, but need not answer 200: their types hold no Actor, or jobs (out of scope for #3717 point 4).
 	no200 := map[string]bool{
-		apisPrefix + "/namespaces/{namespace}/apps":                      true,
-		apisPrefix + "/namespaces/{namespace}/repositorybindings/{name}": true,
-		apisPrefix + "/namespaces/{namespace}/agentjobs/{name}":          true,
+		apisPrefix + "/namespaces/{namespace}/apps":             true,
+		apisPrefix + "/namespaces/{namespace}/agentjobs/{name}": true,
 	}
 	query := map[string][]string{apisPrefix + "/agentprofiles": {"?awaitingOperatorApproval=true", "?awaitingApprovalBy=me"}}
 	values := map[string][]string{"{namespace}": {"team-a", "aksel-studio"}, "{name}": {"svc", "assistant", "auto", "b1", "b2", "rb"}, "{n}": {"1"}}

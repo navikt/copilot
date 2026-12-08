@@ -125,12 +125,13 @@ func TestProfile_Classify_PrincipalChangeWidens(t *testing.T) {
 		t.Fatalf("to Autonomous without team copilot: %+v", p.Status)
 	}
 	e.want(200, "POST", apBase+"/a/operatorapproval", appOpTok, teamBody(p.Status.Pending.Generation, p.Status.Pending.ContentHash))
-	// Back to Delegated: the team alone, team copilot is not asked (F180).
+	// Back to Delegated: the server's owner team grants, team copilot is not asked (F180).
 	cur := decodeProfile(t, e.want(200, "GET", apBase+"/a", person("A111111"), ""))
-	p = decodeProfile(t, e.want(200, "PUT", apBase+"/a", person("A111111"), profileJSON("aksel-studio", "a", cur.Metadata.ResourceVersion)))
-	if p.Status.Pending != nil || p.Status.PublishedGeneration != 3 || p.Status.AwaitingOperatorApproval {
+	p = decodeProfile(t, e.want(200, "PUT", apBase+"/a", person("A111111"), profileJSON("aksel-studio", "a", cur.Metadata.ResourceVersion, "copilot/dolly=hent")))
+	if p.Status.Pending == nil || p.Status.PublishedGeneration != 2 || p.Status.AwaitingOperatorApproval {
 		t.Fatalf("to Delegated: %+v", p.Status)
 	}
+	e.wantReason(409, ReasonOperatorApprovalNotNeeded, "POST", apBase+"/a/operatorapproval", appOpTok, teamBody(p.Status.Pending.Generation, p.Status.Pending.ContentHash))
 }
 
 // Threat 7: revoke and re-create an Autonomous profile; team copilot again.
@@ -314,13 +315,13 @@ func TestBudget_AutonomousAppDailyCap(t *testing.T) {
 	}
 }
 
-// Threat 5: team copilot's approver is neither the submitter nor the team approver (one person, one role).
-func TestProfile_OperatorNotSubmitterOrTeamApprover(t *testing.T) {
+// Threat 5: team copilot's approver is not the submitter, by NAVident or by oid (G6, F181).
+func TestProfile_OperatorNotSubmitter(t *testing.T) {
 	e := newApisEnv(t)
 	p := decodeProfile(t, e.want(201, "POST", apBase, person("A111111"), autonomousJSON("a", "")))
 	body := teamBody(p.Status.Pending.Generation, p.Status.Pending.ContentHash)
 	e.wantReason(403, ReasonSelfApproval, "POST", apBase+"/a/operatorapproval", groupTok(adminID, "A111111", operatorGroupID), body)
-	e.wantReason(403, ReasonSelfApproval, "POST", apBase+"/a/operatorapproval", groupTok(adminID, "A555555", operatorGroupID), body)
+	e.wantReason(403, ReasonSelfApproval, "POST", apBase+"/a/operatorapproval", claimsTok(map[string]any{"oid": testOid("A111111")}, adminID, "O777777", operatorGroupID), body)
 	e.want(200, "POST", apBase+"/a/operatorapproval", appOpTok, body)
 }
 
@@ -337,9 +338,10 @@ func TestWB_ApprovedBeforeTypeChange_Stale(t *testing.T) {
 		t.Fatalf("stale binding Ready: %+v", c)
 	}
 	e.wantReason(401, ReasonUnknownClient, "POST", nsBase+"aksel-studio/agentjobs", via, jobJSON("aksel-studio", "x", ""))
+	// Still Delegated: the team publishes it again alone (F180).
 	b = e.submitBinding(200, "b", b.Metadata.ResourceVersion, "assistant", studioWL)
-	if b.Status.Pending == nil {
-		t.Fatalf("the same spec after a type change published at once: %+v", b.Status)
+	if b.Status.Pending != nil || b.Status.PublishedGeneration != 2 || condOfV1(b.Status.Conditions, "Ready").Status != "True" {
+		t.Fatalf("the same spec after a type change: %+v", b.Status)
 	}
 }
 
@@ -371,21 +373,20 @@ func TestPublish_PrincipalChange_KeepsKill(t *testing.T) {
 	}
 }
 
-// Team copilot approves after the team, and never a generation from before a revoke.
+// Team copilot never approves an expired generation or one from before a revoke.
 func TestProfile_OperatorOrderAndRevoke(t *testing.T) {
 	e := newApisEnv(t)
 	p := decodeProfile(t, e.want(201, "POST", apBase, person("A111111"), autonomousJSON("a", "")))
-	e.wantReason(409, ReasonGenerationNotPending, "POST", apBase+"/a/operatorapproval", appOpTok, teamBody(p.Status.Pending.Generation, p.Status.Pending.ContentHash))
 	e.exec(`UPDATE agent_profile_generations SET created_at = now() - interval '400 days'`)
 	e.want(404, "GET", apBase+"/a/operatorapproval", appOpTok, "")
 	e.exec(`UPDATE agent_profile_generations SET created_at = now()`)
 	e.want(200, "POST", apBase+"/a/operatorapproval", appOpTok, teamBody(p.Status.Pending.Generation, p.Status.Pending.ContentHash))
-	// A pending generation from before the revoke, left by an older replica, with the team's approval.
+	// A pending generation from before the revoke, left by an older replica.
 	q := e.putAutonomous("a")
 	q = decodeProfile(t, e.want(200, "PUT", apBase+"/a", person("A111111"), strings.Replace(autonomousJSON("a", q.Metadata.ResourceVersion), `"PVK"`, `"PVK-3"`, 1)))
 	e.want(200, "POST", apBase+"/a/revocation", person("A555555"), `{"reason":"test"}`)
 	e.exec(`UPDATE agent_profile_resources SET pending_generation = (SELECT max(generation) FROM agent_profile_generations WHERE name = 'a')`)
-	e.wantReason(409, ReasonProfileRevoked, "POST", apBase+"/a/operatorapproval", appOpTok, teamBody(q.Status.Pending.Generation, q.Status.Pending.ContentHash))
+	e.wantReason(409, ReasonProfileRevoked, "POST", apBase+"/a/operatorapproval", appOpTok, teamBody(int(q.Metadata.Generation), q.Status.PublishedContentHash))
 }
 
 // Threat 12 and 15: the database refuses to publish a generation without a known principal.
@@ -425,6 +426,7 @@ func TestWB_StalePublished_KeepsPendingMatch(t *testing.T) {
 	e := newWBEnv(t)
 	b := e.publishBinding("b", studioWL)
 	e.exec(`UPDATE agent_profile_resources SET principal_changed_at = clock_timestamp() WHERE name = 'assistant'`)
+	e.apps.set(studioWL, otherClientID, nil) // a new client id waits for team copilot
 	b = e.submitBinding(200, "b", b.Metadata.ResourceVersion, "assistant", studioWL)
 	gen := b.Status.Pending.Generation
 	b = e.submitBinding(200, "b", b.Metadata.ResourceVersion, "assistant", studioWL)

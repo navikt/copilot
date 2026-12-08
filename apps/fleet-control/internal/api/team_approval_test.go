@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -74,8 +75,12 @@ func TestRealPostgresProfilePublishesWithoutTeamApproval(t *testing.T) {
 func TestRealPostgresSeededProfileStaysPending(t *testing.T) {
 	e := newApisEnv(t)
 	e.publish("aksel-studio", "egen", "A555555", "les")
-	if err := e.db.seedProfileV1(context.Background(), AgentProfile{Namespace: "aksel-studio", Name: "seeded",
-		Grants: []AgentGrant{{Route: "aksel-studio/egen", Tools: []string{"les"}}}}); err != nil {
+	var p AgentProfile
+	if err := json.Unmarshal([]byte(fixture(t)), &p); err != nil {
+		t.Fatal(err)
+	}
+	p.Name, p.Grants = "seeded", []AgentGrant{{Route: "aksel-studio/egen", Tools: []string{"les"}}}
+	if err := e.db.seedProfileV1(context.Background(), p); err != nil {
 		t.Fatal(err)
 	}
 	var grants int
@@ -90,18 +95,31 @@ func TestRealPostgresSeededProfileStaysPending(t *testing.T) {
 }
 
 // The publish triggers ask for no team approval: a replica writing the
-// publish directly succeeds once every grant is there (mutation g).
+// publish directly succeeds when nothing needs team copilot (mutation g, one
+// test per trigger). liveProfile publishes through agent_profile_publish_needs_operator.
 func TestRealPostgresTriggersNeedNoTeam(t *testing.T) {
 	e := newWBEnv(t)
 	ctx := context.Background()
-	e.exec(`UPDATE agent_profile_resources SET published_generation = NULL WHERE name = 'assistant'`)
-	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_resources SET published_generation = 1 WHERE name = 'assistant'`); err != nil {
-		t.Fatalf("profile publish without team approval: %v", err)
+	// workload_binding_publish_guard: another profile, workloads all known.
+	e.publishBinding("a", studioWL)
+	if _, err := e.db.pool.Exec(ctx, `INSERT INTO workload_binding_generations (namespace, name, generation, spec, spec_hash, widening, submitted_by, submitted_by_kind, submitted_by_oid)
+		SELECT namespace, name, 2, jsonb_set(spec, '{profileRef,name}', '"other"'), 'v1:other', true, submitted_by, submitted_by_kind, submitted_by_oid FROM workload_binding_generations WHERE name = 'a';
+		INSERT INTO workload_binding_workloads (namespace, name, generation, cluster, workload_namespace, app, client_id, verified_at)
+		SELECT namespace, name, 2, cluster, workload_namespace, app, client_id, verified_at FROM workload_binding_workloads WHERE name = 'a'`); err != nil {
+		t.Fatal(err)
 	}
-	first := e.publishBinding("b", "dev-gcp:aksel-studio:studio-api")
-	// A narrower or equal generation of known workloads: a direct publish needs nobody.
-	e.exec(`UPDATE workload_binding_resources SET published_generation = NULL, revoked = false WHERE name = 'b'`)
-	if _, err := e.db.pool.Exec(ctx, `UPDATE workload_binding_resources SET published_generation = $1 WHERE name = 'b'`, first.Status.PublishedGeneration); err == nil {
-		t.Fatal("a workload that is not live anywhere must still need team copilot")
+	if _, err := e.db.pool.Exec(ctx, `UPDATE workload_binding_resources SET published_generation = 2 WHERE name = 'a'`); err != nil {
+		t.Fatalf("a widening of known workloads needs nobody: %v", err)
+	}
+	// workload_binding_principal_current: Autonomous back to Delegated is the team alone.
+	e.exec(`UPDATE workload_binding_generations SET principal = 'Autonomous' WHERE name = 'a' AND generation = 2`)
+	if _, err := e.db.pool.Exec(ctx, `INSERT INTO workload_binding_generations (namespace, name, generation, spec, spec_hash, widening, submitted_by, submitted_by_kind, submitted_by_oid)
+		SELECT namespace, name, 3, spec, 'v1:back', true, submitted_by, submitted_by_kind, submitted_by_oid FROM workload_binding_generations WHERE name = 'a' AND generation = 2;
+		INSERT INTO workload_binding_workloads (namespace, name, generation, cluster, workload_namespace, app, client_id, verified_at)
+		SELECT namespace, name, 3, cluster, workload_namespace, app, client_id, verified_at FROM workload_binding_workloads WHERE name = 'a' AND generation = 2`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.pool.Exec(ctx, `UPDATE workload_binding_resources SET published_generation = 3 WHERE name = 'a'`); err != nil {
+		t.Fatalf("a switch to Delegated needs nobody: %v", err)
 	}
 }
