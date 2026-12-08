@@ -35,7 +35,7 @@ func TestRealPostgresApplySetLimits(t *testing.T) {
 	for name, body := range map[string]string{
 		"empty":          applySetJSON(ciSHA, "team-a", "app"),
 		"51 objects":     applySetJSON(ciSHA, "team-a", "app", many...),
-		"65 KiB object":  applySetJSON(ciSHA, "team-a", "app", readServerJSON("team-a", "big", "", strings.Repeat("x", 65<<10-300), "t1")),
+		"65 KiB object":  applySetJSON(ciSHA, "team-a", "app", "{"+strings.Repeat(" ", 65<<10)+srv[1:]),
 		"binding object": applySetJSON(ciSHA, "team-a", "app", `{"apiVersion":"fleet.nav.no/v1alpha1","kind":"RepositoryBinding","metadata":{"namespace":"team-a","name":"app"}}`),
 		"other kind":     applySetJSON(ciSHA, "team-a", "app", `{"apiVersion":"fleet.nav.no/v1alpha1","kind":"AgentProfile","metadata":{"namespace":"team-a","name":"p"}}`),
 		"unknown field":  applySetJSON(ciSHA, "team-a", "app", strings.Replace(srv, `"spec":{`, `"spec":{"extra":1,`, 1)),
