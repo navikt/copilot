@@ -239,7 +239,7 @@ func (s *server) ordererToken(w http.ResponseWriter, r *http.Request) {
 			return ordererAudit(ctx, tx, "orderer_token_fetch", team, jobID, map[string]any{"attempt": attempt, "outcome": outcome, "caller": callerOf(ctx).azp})
 		})
 		if err != nil {
-			slog.Error("orderer token audit failed", "job", jobID, "team", team, "error", err)
+			slog.Error("orderer token audit failed", "job", jobID, "error", err)
 			http.Error(w, "audit unavailable", http.StatusServiceUnavailable)
 			return false
 		}
@@ -264,7 +264,7 @@ func (s *server) ordererToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		slog.Error("orderer token lookup failed", "job", jobID, "team", team, "error", err)
+		slog.Error("orderer token lookup failed", "job", jobID, "error", err)
 		http.Error(w, "database unavailable", http.StatusServiceUnavailable)
 		return
 	}
@@ -272,7 +272,7 @@ func (s *server) ordererToken(w http.ResponseWriter, r *http.Request) {
 	plain, err := s.orderer.sealer.Open(octx, sealed, ordererAAD(jobID, oid, attempt, expiresAt))
 	ocancel()
 	if err != nil {
-		slog.Error("orderer token could not be opened", "job", jobID, "team", team, "error", err)
+		slog.Error("orderer token could not be opened", "job", jobID, "error", err)
 		if audit("kms_error") {
 			http.Error(w, "orderer token unavailable", http.StatusServiceUnavailable)
 		}
@@ -298,7 +298,7 @@ func (s *server) ordererToken(w http.ResponseWriter, r *http.Request) {
 	})
 	switch {
 	case err != nil:
-		slog.Error("orderer token audit failed", "job", jobID, "team", team, "error", err)
+		slog.Error("orderer token audit failed", "job", jobID, "error", err)
 		http.Error(w, "audit unavailable", http.StatusServiceUnavailable)
 	case !live:
 		http.Error(w, "no orderer token for this lease", http.StatusNotFound)
