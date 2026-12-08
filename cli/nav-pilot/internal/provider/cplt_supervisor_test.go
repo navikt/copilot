@@ -28,7 +28,7 @@ func fakeSupervisorCplt(t *testing.T, body string) string {
 	t.Setenv("PATH", dir)
 	// The stand-ins are shell scripts; TestCpltSupervisorShimNotTrusted covers the real check.
 	prevShim := cpltIsShim
-	cpltIsShim = func(string, string) bool { return false }
+	cpltIsShim = func(string) bool { return false }
 	cpltVersionMu.Lock()
 	prevOut := cpltVersionOut
 	cpltVersionOut = ""
@@ -116,7 +116,7 @@ func captureLaunchStderr(t *testing.T, w, r *os.File) ([]byte, error) {
 	os.Stderr = w
 	err := func() error {
 		defer func() { os.Stderr = orig }()
-		return launchViaCplt(cpltLaunch{agent: "pi", displayName: "pi"})
+		return launchViaCplt(cpltLaunch{agent: "pi", displayName: "pi", projectDir: t.TempDir()})
 	}()
 	_ = w.Close()
 	out, _ := io.ReadAll(r)
@@ -132,6 +132,19 @@ func launchSupervised(t *testing.T, version string, headless bool) (args, stderr
 	fakeSupervisorCplt(t, `if [ "$1" = --version ]; then `+version+`; exit; fi
 echo "$@" > "$CPLT_ARGS"
 case "$1" in --supervisor-fd=*) fd=${1#*=}; eval ": <&$fd" || exit 9;; esac`)
+	out, err := runSupervisorLaunch(t, headless)
+	if err != nil {
+		t.Fatalf("launch failed: %v (stderr %s)", err, out)
+	}
+	got, err := os.ReadFile(marker)
+	if err != nil {
+		t.Fatalf("cplt was not launched: %v", err)
+	}
+	return string(got), string(out)
+}
+
+func runSupervisorLaunch(t *testing.T, headless bool) ([]byte, error) {
+	t.Helper()
 	if headless {
 		reader, writer, err := os.Pipe()
 		if err != nil {
@@ -146,15 +159,109 @@ case "$1" in --supervisor-fd=*) fd=${1#*=}; eval ": <&$fd" || exit 9;; esac`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := captureLaunchStderr(t, w, r)
-	if err != nil {
-		t.Fatalf("launch failed: %v (stderr %s)", err, out)
+	defer r.Close()
+	return captureLaunchStderr(t, w, r)
+}
+
+func TestCpltSupervisorWithoutCplt(t *testing.T) {
+	previous := cpltVersionOut
+	cpltVersionOut = ""
+	t.Cleanup(func() { cpltVersionOut = previous })
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	marker := filepath.Join(dir, "version-probed")
+	t.Setenv("CPLT_TEST_PROBE", marker)
+	if err := testhome.WriteExec(filepath.Join(dir, "copilot"), `#!/bin/sh
+if [ "$1" = --version ]; then
+    : > "$CPLT_TEST_PROBE"
+    echo 'GitHub Copilot CLI 1.0.81'
+fi`); err != nil {
+		t.Fatal(err)
 	}
-	got, readErr := os.ReadFile(marker)
-	if readErr != nil {
-		t.Fatalf("cplt was not launched: %v", readErr)
+	stderr, err := runSupervisorLaunch(t, true)
+	if err == nil || !strings.Contains(err.Error(), "cplt not found in PATH") || len(stderr) != 0 {
+		t.Errorf("want only the missing-cplt error, got %v (stderr %q)", err, stderr)
 	}
-	return string(got), string(out)
+	for _, cached := range []string{"", supervisorVersion} {
+		cpltVersionOut = cached
+		if err := checkCpltFloor(); err == nil || !strings.Contains(err.Error(), "cplt not found in PATH") || strings.Contains(err.Error(), minStagedCpltStamp) {
+			t.Errorf("want a missing-cplt error without the version floor, got %v (cache %q)", err, cached)
+		}
+		if supervision.checked != nil {
+			t.Fatal("floor check tried to check supervision without cplt")
+		}
+		if cpltVersionOut != cached {
+			t.Errorf("cplt version cache changed to %q without cplt", cpltVersionOut)
+		}
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("plain copilot was probed: %v", err)
+	}
+}
+
+func TestCpltSupervisorSymlinks(t *testing.T) {
+	for _, tc := range []struct {
+		entry, target string
+		wantFD        bool
+	}{
+		{entry: "copilot", target: "cplt", wantFD: true},
+		{entry: "cplt", target: "mise"},
+	} {
+		t.Run(tc.entry+"-to-"+tc.target, func(t *testing.T) {
+			previous := cpltVersionOut
+			cpltVersionOut = ""
+			t.Cleanup(func() { cpltVersionOut = previous })
+			bin, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			contents, err := os.ReadFile(bin)
+			if err != nil {
+				t.Fatal(err)
+			}
+			target := filepath.Join(t.TempDir(), tc.target)
+			if err := os.WriteFile(target, contents, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			dir := t.TempDir()
+			if err := os.Symlink(target, filepath.Join(dir, tc.entry)); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", dir)
+			t.Setenv("NAV_PILOT_TEST_SUPERVISOR_BINARY", "1")
+			stderr, err := runSupervisorLaunch(t, true)
+			if err != nil {
+				t.Fatalf("launch failed: %v (stderr %s)", err, stderr)
+			}
+			want := "supervisor fd open\n"
+			if !tc.wantFD {
+				want = cpltSupervisorWarning() + "\n"
+			}
+			if string(stderr) != want {
+				t.Fatalf("stderr = %q, want %q", stderr, want)
+			}
+		})
+	}
+}
+
+// runSupervisorTestBinary makes a copy of the test executable stand in for cplt.
+func runSupervisorTestBinary() int {
+	if len(os.Args) < 2 {
+		return 1
+	}
+	if os.Args[1] == "--version" {
+		fmt.Println(supervisorVersion)
+		return 0
+	}
+	if value, ok := strings.CutPrefix(os.Args[1], "--supervisor-fd="); ok {
+		fd, err := strconv.Atoi(value)
+		var stat unix.Stat_t
+		if err != nil || unix.Fstat(fd, &stat) != nil || stat.Mode&unix.S_IFMT != unix.S_IFIFO {
+			return 1
+		}
+		fmt.Fprintln(os.Stderr, "supervisor fd open")
+	}
+	return 0
 }
 
 func TestCpltSupervisorNewCpltGetsPipe(t *testing.T) {
@@ -303,17 +410,6 @@ func TestCpltSupervisorShimNotTrusted(t *testing.T) {
 	got, err := checkCpltSupervisionFresh(path)
 	if err != nil || got.path != "" {
 		t.Fatalf("script shim trusted: %+v %v", got, err)
-	}
-	mise := filepath.Join(t.TempDir(), "mise")
-	if err := os.WriteFile(mise, []byte("\x7fELF"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	link := filepath.Join(t.TempDir(), "cplt")
-	if err := os.Symlink(mise, link); err != nil {
-		t.Fatal(err)
-	}
-	if !cpltIsShim(mise, link) {
-		t.Fatal("symlink to a binary of another name trusted as cplt")
 	}
 }
 
