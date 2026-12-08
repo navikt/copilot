@@ -110,9 +110,9 @@ func (d *DB) insertProfileGeneration(ctx context.Context, c caller, m ObjectMeta
 				return err
 			}
 		}
-		g, err := loadProfileGen(ctx, tx, ns, name, gen)
-		if err != nil {
-			return err
+		g, gerr := loadProfileGen(ctx, tx, ns, name, gen)
+		if gerr != nil {
+			return gerr
 		}
 		return publishIfComplete(ctx, tx, c, ns, name, gen, g, "team-self")
 	})

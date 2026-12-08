@@ -67,13 +67,13 @@ func TestMigrationDropTeamApprovalSweep(t *testing.T) {
 	}
 	for q, want := range map[string]int{
 		`SELECT count(*) FROM repository_bindings WHERE name = 'pending' AND revoked_at IS NOT NULL AND revoked_reason = 'F162 drop-team-approval'`: 1,
-		`SELECT count(*) FROM repository_bindings WHERE name = 'live' AND revoked_at IS NULL`:                                                      1,
-		`SELECT count(*) FROM workload_binding_resources WHERE name = 'w1' AND pending_generation IS NULL`:                                           1,
+		`SELECT count(*) FROM repository_bindings WHERE name = 'live' AND revoked_at IS NULL`:                                                       1,
+		`SELECT count(*) FROM workload_binding_resources WHERE name = 'w1' AND pending_generation IS NULL`:                                          1,
 		`SELECT count(*) FROM workload_binding_resources WHERE name = 'w2' AND pending_generation = 1`:                                              1,
 		`SELECT count(*) FROM agent_profile_resources WHERE name = 'pteam' AND pending_generation IS NULL`:                                          1,
 		`SELECT count(*) FROM agent_profile_grants WHERE name = 'pteam' AND lapsed_at IS NOT NULL`:                                                  1,
 		`SELECT count(*) FROM agent_profile_resources WHERE name = 'pcross' AND pending_generation = 1`:                                             1,
-		`SELECT count(*) FROM agent_profile_grants WHERE name = 'pcross' AND server = 't/s1' AND granted_by = 'A111111' AND content_hash = 'h1'`:     1,
+		`SELECT count(*) FROM agent_profile_grants WHERE name = 'pcross' AND server = 't/s1' AND granted_by = 'A111111' AND content_hash = 'h1'`:    1,
 		`SELECT count(*) FROM agent_profile_grants WHERE name = 'pcross' AND server = 'o/s2'`:                                                       0,
 		`SELECT count(*) FROM agent_profile_resources WHERE name = 'pmixed' AND pending_generation IS NULL`:                                         1,
 		`SELECT count(*) FROM audit_events WHERE action = 'pending_closed' AND actor_kind = 'System'`:                                               3,

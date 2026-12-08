@@ -418,9 +418,9 @@ func (d *DB) submitBinding(ctx context.Context, c caller, m ObjectMeta, spec Wor
 		if err := lockWorkloads(ctx, tx, ns, name, gen); err != nil {
 			return err
 		}
-		op, err := needsOperator(ctx, tx, ns, name, gen)
-		if err != nil || op {
-			return err
+		op, oerr := needsOperator(ctx, tx, ns, name, gen)
+		if oerr != nil || op {
+			return oerr
 		}
 		return publishBinding(ctx, tx, c, ns, name, gen, "team-self")
 	})
