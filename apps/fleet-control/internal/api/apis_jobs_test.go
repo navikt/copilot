@@ -325,7 +325,33 @@ func TestRealPostgresAgentJobClientMismatch(t *testing.T) {
 	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
 	// The lookup decides, not the stored id (00 del 9 S6).
 	e.apps.set("dev-gcp:team-a:studio-api", "66666666-6666-4666-8666-666666666666", nil)
-	e.want(401, "POST", nsBase+"team-a/agentjobs", delegated("B444444"), jobJSON("team-a", "first", ""))
+	// The backstop refuses before any write: the token's azp must be the resolved client id.
+	e.wantReason(401, ReasonUnknownClient, "POST", nsBase+"team-a/agentjobs", delegated("B444444"), jobJSON("team-a", "first", ""))
+	var jobs, audits int
+	if err := e.db.pool.QueryRow(context.Background(), `SELECT (SELECT count(*) FROM runtime_jobs), (SELECT count(*) FROM audit_events WHERE action = 'job_created')`).Scan(&jobs, &audits); err != nil || jobs+audits != 0 {
+		t.Fatalf("mismatched client wrote %d jobs, %d audit rows: %v", jobs, audits, err)
+	}
+}
+
+// The backstop in createJobV1: the delegated token's azp must equal the client
+// id resolved for the bound profile. Here the lookup changes between the
+// profile match and the backstop, so only the backstop can refuse.
+func TestRealPostgresAgentJobDelegatedAzpBackstop(t *testing.T) {
+	e := newApisEnv(t)
+	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
+	var calls int
+	e.srv.resolveClientID = func(cluster, ns, app string) (string, error) {
+		calls++
+		if calls > 1 {
+			return "66666666-6666-4666-8666-666666666666", nil
+		}
+		return e.apps.resolve(cluster, ns, app)
+	}
+	e.wantReason(401, ReasonUnknownClient, "POST", nsBase+"team-a/agentjobs", delegated("B444444"), jobJSON("team-a", "first", ""))
+	var jobs int
+	if err := e.db.pool.QueryRow(context.Background(), `SELECT count(*) FROM runtime_jobs`).Scan(&jobs); err != nil || jobs != 0 {
+		t.Fatalf("backstop let %d jobs through: %v", jobs, err)
+	}
 }
 
 // A profile whose identity is not verified binds no app (S1, #3406): the
