@@ -29,10 +29,6 @@ const (
 	// base64-encodes to ~3.1 KiB (3148 B measured), so 4 KiB leaves headroom
 	// (~2x over a typical ~1 KiB Entra RT).
 	MaxRefreshTokenLen = 4 * 1024
-	// MaxLegacyRefreshTokenLen keeps the prior 16 KiB read-side cap so refresh
-	// tokens issued before groups were dropped (up to ~200 group GUIDs) are not
-	// rejected until they expire.
-	MaxLegacyRefreshTokenLen = 16 * 1024
 	// RefreshPendingTTL is how long an in-flight refresh blocks concurrent use of
 	// the same RT; after a transient upstream failure it is also the retry delay.
 	RefreshPendingTTL = 60 * time.Second
@@ -45,7 +41,7 @@ type RTPayload struct {
 	FID      string `json:"fid"` // token family, constant across rotations
 	IAT      int64  `json:"iat"`
 	EXP      int64  `json:"exp"`           // idle deadline, moves forward at every rotation
-	ABS      int64  `json:"abs,omitempty"` // hard cap for the family, fixed at login; 0 on legacy tokens
+	ABS      int64  `json:"abs,omitempty"` // hard cap for the family, fixed at login; required
 	ClientID string `json:"client_id"`
 	Resource string `json:"resource"`
 	NAVIdent string `json:"nav_ident"`
@@ -85,7 +81,7 @@ func (g *Server) OpenRefreshToken(token string) (*RTPayload, error) {
 	if err := json.Unmarshal(plaintext, &p); err != nil {
 		return nil, session.ErrSealMalformed
 	}
-	if p.V != 1 || p.JTI == "" || p.FID == "" || p.IAT <= 0 || p.EXP <= 0 || p.ClientID == "" || p.Resource == "" || p.NAVIdent == "" || p.EntraRT == "" {
+	if p.V != 1 || p.JTI == "" || p.FID == "" || p.IAT <= 0 || p.EXP <= 0 || p.ABS <= 0 || p.ClientID == "" || p.Resource == "" || p.NAVIdent == "" || p.EntraRT == "" {
 		return nil, session.ErrSealMalformed
 	}
 	return &p, nil
@@ -349,16 +345,10 @@ func (g *Server) rtExpiry(hardCap, now time.Time) time.Time {
 
 // retainUntil is how long a denylist entry for this token's family or jti must
 // live: past the hard cap of every token the family can hold, whatever the cap
-// is set to later. ABS is fixed at login and never below the token's own exp. A
-// legacy token (no ABS, exp = iat + 12 h) has none, so retain to the larger of
-// the current cap and the default 7 d, which only over-retains (shortcut: a cap
-// above 7 d lowered before a legacy token is replayed is not covered; legacy
-// tokens live 12 h after the rollout).
+// is set to later. ABS is fixed at login and never below the token's own exp;
+// OpenRefreshToken refuses tokens without it.
 func (g *Server) retainUntil(p *RTPayload) time.Time {
-	if p.ABS > 0 {
-		return time.Unix(p.ABS, 0).UTC()
-	}
-	return time.Unix(p.IAT, 0).UTC().Add(max(g.cfg.SessionAbsoluteMaxAge, DefaultSessionAbsoluteMaxAge))
+	return time.Unix(p.ABS, 0).UTC()
 }
 
 func minTime(a, b time.Time) time.Time {
@@ -379,7 +369,7 @@ func (g *Server) HandleRefreshTokenGrant(w http.ResponseWriter, r *http.Request,
 	}()
 
 	rawRT := r.PostFormValue("refresh_token")
-	if rawRT == "" || len(rawRT) > MaxLegacyRefreshTokenLen {
+	if rawRT == "" || len(rawRT) > MaxRefreshTokenLen {
 		outcome = "invalid_request"
 		bad(http.StatusBadRequest, "invalid_grant", "invalid refresh token")
 		return
@@ -432,20 +422,15 @@ func (g *Server) HandleRefreshTokenGrant(w http.ResponseWriter, r *http.Request,
 
 	issuedAt := time.Unix(payload.IAT, 0).UTC()
 	// payload.IAT is the original login and never changes across rotations, so
-	// refreshing cannot move the hard cap. A legacy RT carries the same IAT, so
-	// it is treated as login time. payload.EXP is the idle deadline: each
+	// refreshing cannot move the hard cap. payload.EXP is the idle deadline: each
 	// rotation moves it forward (rtExpiry), up to the hard cap.
 	rtExpiry := time.Unix(payload.EXP, 0).UTC()
 	// famDeadline is when the last token of this family can die, whatever the cap
 	// is set to later: ABS is fixed at login, so lowering then raising
 	// SESSION_ABSOLUTE_MAX_AGE cannot shorten denylist retention below any issued
-	// token. A legacy token has no ABS; its family gets one at this rotation.
-	famDeadline := issuedAt.Add(g.cfg.SessionAbsoluteMaxAge)
-	absExpiry := famDeadline // enforced cap: also follows a lowered setting
-	if payload.ABS > 0 {
-		famDeadline = time.Unix(payload.ABS, 0).UTC()
-		absExpiry = minTime(famDeadline, absExpiry)
-	}
+	// token.
+	famDeadline := time.Unix(payload.ABS, 0).UTC()
+	absExpiry := minTime(famDeadline, issuedAt.Add(g.cfg.SessionAbsoluteMaxAge)) // also follows a lowered setting
 	retain := g.retainUntil(payload)
 	if !g.now().Before(absExpiry) {
 		outcome = "session_max_age_expired"
@@ -726,7 +711,7 @@ func (g *Server) Revoke(w http.ResponseWriter, r *http.Request) {
 	}
 
 	token := r.PostFormValue("token")
-	if token != "" && len(token) <= MaxLegacyRefreshTokenLen {
+	if token != "" && len(token) <= MaxRefreshTokenLen {
 		tokenHash := oauth.HashToken(token)
 		sess, ok, err := g.GetSession(r.Context(), tokenHash)
 		if err != nil {

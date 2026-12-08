@@ -25,9 +25,6 @@ func TestProdRoutesFileFrozenAfterSwitch(t *testing.T) {
 	if err = yaml.Unmarshal(manifest, &cfg); err != nil {
 		t.Fatal(err)
 	}
-	if cfg["routes_source"] != "fleet-control" {
-		t.Skip("prod still reads routes from the Git file")
-	}
 	if cfg["pilot_routes_file"] != "/app/pilot-routes.prod.yaml" {
 		t.Fatalf("pilot_routes_file = %v, want /app/pilot-routes.prod.yaml: the freeze pins another file", cfg["pilot_routes_file"])
 	}
@@ -36,6 +33,6 @@ func TestProdRoutesFileFrozenAfterSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 	if sum := sha256.Sum256(raw); hex.EncodeToString(sum[:]) != frozenProdRoutesSHA256 {
-		t.Fatal("pilot-routes.prod.yaml changed after prod switched to fleet-control; register route changes in fleet-control instead (runbook: Switch prod routes to fleet-control). To roll back to the file, revert routes_source in .nais/prod-gcp.yaml in the same PR.")
+		t.Fatal("pilot-routes.prod.yaml changed after prod switched to fleet-control; register route changes in fleet-control instead.")
 	}
 }

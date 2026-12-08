@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -36,7 +35,7 @@ func TestSeal_RejectsOversizedPlaintext(t *testing.T) {
 	}
 }
 
-func TestRefreshToken_LegacyGroupsStillAcceptedAndNewTokenSmall(t *testing.T) {
+func TestRefreshToken_NewTokenSmallAndLegacySessionDecodes(t *testing.T) {
 	te := newClientEncryptedTestEnv(t, "k1:"+testKeyBase64(t, false))
 	groups := make([]string, 0, 100)
 	for i := 0; i < 100; i++ {
@@ -50,58 +49,7 @@ func TestRefreshToken_LegacyGroupsStillAcceptedAndNewTokenSmall(t *testing.T) {
 		t.Fatalf("new RT should stay under maxRefreshTokenLen (%d), got %d", server.MaxRefreshTokenLen, len(newRT))
 	}
 
-	// Build a legacy RT payload JSON by hand with a "groups" array exceeding server.MaxRefreshTokenLen.
 	now := te.gw.now()
-	legacyJSON, err := json.Marshal(map[string]any{
-		"v":         1,
-		"jti":       "legacy-jti-1",
-		"fid":       "legacy-fid-1",
-		"iat":       now.Unix(),
-		"exp":       now.Add(12 * time.Hour).Unix(),
-		"client_id": te.clientID,
-		"resource":  te.resource,
-		"nav_ident": te.navIdent,
-		"groups":    groups,
-		"entra_rt":  "entra-legacy-rt",
-	})
-	if err != nil {
-		t.Fatalf("marshal legacy RT payload: %v", err)
-	}
-	blob, err := te.gw.rtKeys.Seal([]byte(rtSealAAD), legacyJSON)
-	if err != nil {
-		t.Fatalf("seal legacy RT payload: %v", err)
-	}
-	legacyRT := base64.RawURLEncoding.EncodeToString(blob)
-	if len(legacyRT) <= server.MaxRefreshTokenLen {
-		t.Fatalf("test premise: legacy RT with 100 groups must exceed maxRefreshTokenLen (%d), got %d", server.MaxRefreshTokenLen, len(legacyRT))
-	}
-	if len(legacyRT) > server.MaxLegacyRefreshTokenLen {
-		t.Fatalf("test premise: legacy RT must stay within maxLegacyRefreshTokenLen (%d), got %d", server.MaxLegacyRefreshTokenLen, len(legacyRT))
-	}
-
-	status, body := te.refresh(legacyRT)
-	if status != http.StatusOK {
-		t.Fatalf("refresh with legacy many-groups RT: %d (%v)", status, body)
-	}
-	rotatedRT, _ := body["refresh_token"].(string)
-	if rotatedRT == "" || len(rotatedRT) > server.MaxRefreshTokenLen {
-		t.Fatalf("rotated RT must be non-empty and <= %d, got len=%d", server.MaxRefreshTokenLen, len(rotatedRT))
-	}
-	rotatedBlob, err := base64.RawURLEncoding.DecodeString(rotatedRT)
-	if err != nil {
-		t.Fatalf("decode rotated RT: %v", err)
-	}
-	rotatedPlain, err := te.gw.rtKeys.Open([]byte(rtSealAAD), rotatedBlob)
-	if err != nil {
-		t.Fatalf("open rotated RT: %v", err)
-	}
-	var rotatedMap map[string]any
-	if err = json.Unmarshal(rotatedPlain, &rotatedMap); err != nil {
-		t.Fatalf("unmarshal rotated RT: %v", err)
-	}
-	if _, hasGroups := rotatedMap["groups"]; hasGroups {
-		t.Fatalf("rotated RT must not contain groups key: %s", string(rotatedPlain))
-	}
 
 	// Legacy session JSON with a "groups" key must also decode from the session store.
 	legacySessJSON, err := json.Marshal(map[string]any{
