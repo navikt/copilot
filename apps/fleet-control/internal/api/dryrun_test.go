@@ -122,7 +122,9 @@ func TestRealPostgresDryRunMatchesRealWrite(t *testing.T) {
 		}},
 		{"profile other team", "POST", apBase, person("B444444"), func() string { return profileJSON("aksel-studio", "y", "", "team-a/pub=t1") }},
 		{"binding create", "POST", wbBase, a1, func() string { return wbJSON("dry", "", "assistant", studioWL) }},
-		{"binding update", "PUT", wbBase + "/dry", a1, func() string { return wbJSON("dry", rvOf(wbBase+"/dry"), "assistant", studioWL, "dev-gcp:aksel-studio:twin-api") }},
+		{"binding update", "PUT", wbBase + "/dry", a1, func() string {
+			return wbJSON("dry", rvOf(wbBase+"/dry"), "assistant", studioWL, "dev-gcp:aksel-studio:twin-api")
+		}},
 		{"binding unknown profile", "POST", wbBase, a1, func() string { return wbJSON("z", "", "nope", studioWL) }},
 		{"repository binding create", "POST", rbBase, a1, func() string { return bindingJSON("team-a", "app", 101, testOrgID) }},
 		{"repository binding already bound", "POST", rbBase, a1, func() string { return bindingJSON("team-a", "app2", 101, testOrgID) }},
