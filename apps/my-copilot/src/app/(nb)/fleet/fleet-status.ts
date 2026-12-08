@@ -23,8 +23,8 @@ export function agentStatus(p: AgentProfile): { label: string; variant: TagVaria
   if (hasCondition(p, "Expired")) return { label: "Utløpt", variant: "neutral" };
   if (hasCondition(p, "Published")) return { label: "I bruk", variant: "success" };
   if (p.status.conditions?.some((c) => c.reason === "AwaitingAppApproval"))
-    return { label: "Venter på operatørgruppen", variant: "warning" };
-  return { label: "Venter på eierteamene", variant: "warning" };
+    return { label: "Venter på team copilot", variant: "warning" };
+  return { label: "Venter på tilgang", variant: "warning" };
 }
 
 export const date = (iso: string) =>
@@ -53,16 +53,16 @@ export const categoryLabel = (c: string) => DATA_LABEL[c]?.[0] ?? c;
 export function agentNextStep(p: AgentProfile): string {
   if (hasCondition(p, "Revoked") || hasCondition(p, "Expired")) return "Ingen.";
   const left = awaiting(p);
-  if (left.length) return `Eierteamet til hver MCP-server må gi tilgang. Venter på: ${left.join(", ")}.`;
+  if (left.length) return `Teamet bak hver MCP-server må godkjenne tilgang. Venter på: ${left.join(", ")}.`;
   if (hasCondition(p, "Published"))
     return p.status.expiresAt
-      ? `Ingen. Profilen er godkjent til ${date(p.status.expiresAt)}.`
-      : "Ingen. Profilen er godkjent.";
+      ? `Ingenting å gjøre. Godkjenningen gjelder til ${date(p.status.expiresAt)}.`
+      : "Ingenting å gjøre. Profilen er godkjent.";
   if (p.status.conditions?.some((c) => c.reason === "AwaitingTeamApproval"))
     return `En annen på ${p.metadata.namespace} enn den som sendte inn, må godkjenne profilen.`;
   if (p.status.conditions?.some((c) => c.reason === "AwaitingAppApproval"))
-    return "Appen er ny, så operatørgruppen må godkjenne profilen.";
-  return "Ingen. Profilen blir godkjent når alle har gitt tilgang.";
+    return "Appen som bestiller, er ny. Team copilot må godkjenne profilen.";
+  return "Ingenting å gjøre. Profilen blir godkjent når alle team har godkjent tilgangen.";
 }
 
 /** The environment names a person reads; the API's own values are dev-gcp and prod-gcp. */

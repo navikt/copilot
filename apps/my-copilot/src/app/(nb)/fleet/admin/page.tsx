@@ -67,7 +67,7 @@ export default async function AdminPage() {
         ) : (
           <BodyLong>
             {count(waiting.length, "MCP-server venter", "MCP-servere venter")} på godkjenning.{" "}
-            {count(forUs.length, "agentprofil venter", "agentprofiler venter")} på at dere gir tilgang.
+            {count(forUs.length, "agentprofil venter", "agentprofiler venter")} på at dere godkjenner tilgang.
             {soon > 0 && ` ${count(soon, "godkjenning går", "godkjenninger går")} ut innen ${SOON_DAYS} dager.`}
           </BodyLong>
         )}
@@ -91,7 +91,9 @@ export default async function AdminPage() {
           <Heading level="2" size="medium">
             Venter på andre team
           </Heading>
-          <BodyLong>Eierteamet til MCP-serveren gir tilgang. Disse agentprofilene venter på et annet team:</BodyLong>
+          <BodyLong>
+            Teamet bak MCP-serveren godkjenner tilgangen. Disse agentprofilene venter på et annet team:
+          </BodyLong>
           <VStack as="ul" gap="space-4">
             {forOthers.map((a) => (
               <li key={refKey(a.metadata)}>

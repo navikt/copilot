@@ -21,13 +21,14 @@ const (
 	callerGateway        callerType = auth.CallerGateway
 	callerRegistry       callerType = auth.CallerRegistry
 	callerRuntimeGateway callerType = auth.CallerRuntimeGateway
+	callerFleetCI        callerType = auth.CallerFleetCI
 	// callerRuntimeWorker is a client in FLEET_RUNTIME_CLIENT_IDS; the runtime route also needs its RuntimeBinding.
 	callerRuntimeWorker callerType = "fleet-runtime"
 	// callerOperatorGroup is a person whose groups claim holds the operator group (00-helhet part 9 B1).
 	callerOperatorGroup callerType = "operator-group"
 )
 
-// routeTable is the core's one table of who may call the snapshot, lease, runtime and kill switch
+// routeTable is the core's one table of who may call the snapshot, lease, runtime, kill switch and applysets
 // routes (#3602). A route missing here cannot be mounted, and a caller missing from its row is refused.
 var routeTable = map[string][]callerType{
 	"GET /internal/v1/snapshots/routes":               {callerGateway},
@@ -39,6 +40,8 @@ var routeTable = map[string][]callerType{
 	"POST /runtime/v1/heartbeat":                      {callerRuntimeWorker},
 	"POST /runtime/v1/complete":                       {callerRuntimeWorker},
 	"POST /runtime/v1/fail":                           {callerRuntimeWorker},
+	// Mounted only when fleet-ci is configured; the GitHub token is checked in ciRoute.
+	"POST " + apisPrefix + "/applysets": {callerFleetCI},
 	// Mounted only when the operator group is configured.
 	"GET " + apisPrefix + "/killswitches":                                                     {callerOperatorGroup},
 	"POST " + apisPrefix + "/killswitches/global/engage":                                      {callerOperatorGroup},
@@ -85,7 +88,7 @@ func (g gate) handle(pattern string, h http.HandlerFunc) {
 		panic(fmt.Sprintf("route %q is not in routeTable", pattern))
 	}
 	// authorize picks the check from allowed[0], so a group row mixed with other types would skip the group check.
-	if slices.Contains(allowed, callerOperatorGroup) && len(allowed) != 1 {
+	if (slices.Contains(allowed, callerOperatorGroup) || slices.Contains(allowed, callerFleetCI)) && len(allowed) != 1 {
 		panic(fmt.Sprintf("route %q mixes the operator group with other caller types", pattern))
 	}
 	g.mux.HandleFunc(pattern, g.authorize(pattern, allowed, h))
@@ -104,6 +107,9 @@ func (g gate) authorize(pattern string, allowed []callerType, h http.HandlerFunc
 			kind = "workloadbindings"
 		}
 		return g.authorizeOperatorGroup(kind, h)
+	}
+	if allowed[0] == callerFleetCI {
+		return g.authorizeFleetCI(h)
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		claims, err := g.a.Introspect(r.Context(), r.Header.Get("Authorization"))
@@ -170,5 +176,29 @@ func (g gate) authorizeOperatorGroup(kind string, h http.HandlerFunc) http.Handl
 		}
 		c := &tableCaller{typ: callerOperatorGroup, azp: g.adminClientID, ident: ident, oid: oid}
 		h(w, r.WithContext(context.WithValue(r.Context(), callerCtxKey{}, c)))
+	}
+}
+
+// authorizeFleetCI admits only fleet-ci's Entra app token, answering in metav1.Status (contract §3, §4):
+// 401 invalid, without message or details; 403 any other valid token, person or app; 503 when Texas fails.
+func (g gate) authorizeFleetCI(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if len(r.Header.Values("Authorization")) != 1 {
+			writeCIStatus(w, r, auth.ErrUnauthorized)
+			return
+		}
+		claims, err := g.a.Introspect(r.Context(), r.Header.Get("Authorization"))
+		if err != nil {
+			writeCIStatus(w, r, err)
+			return
+		}
+		if claims.Idtyp != "app" || g.appType(claims.Azp) != callerFleetCI {
+			slog.Warn("applysets refused caller", "azp", claims.Azp)
+			writeCIStatus(w, r, auth.ErrGitHubForbidden)
+			return
+		}
+		c := &tableCaller{typ: callerFleetCI, azp: claims.Azp}
+		ctx := auth.WithCaller(context.WithValue(r.Context(), callerCtxKey{}, c), string(c.typ))
+		h(w, r.WithContext(ctx))
 	}
 }

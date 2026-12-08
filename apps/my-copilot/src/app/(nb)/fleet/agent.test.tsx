@@ -43,29 +43,29 @@ describe("team approval on the agent profile", () => {
 
   it("hides the button from the submitter", () => {
     render(<AgentDetailView profile={profile()} events={null} teams={["team-a"]} me="A111111" />);
-    expect(screen.queryByRole("button", { name: "Godkjenn" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Godkjenn agentprofilen" })).toBeNull();
     expect(screen.getByText(/Du sendte inn denne versjonen/)).toBeTruthy();
   });
 
   it("hides the button when the profile does not await team approval", () => {
     render(<AgentDetailView profile={profile({ conditions: [] })} events={null} teams={["team-a"]} me="B222222" />);
-    expect(screen.queryByRole("button", { name: "Godkjenn" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Godkjenn agentprofilen" })).toBeNull();
   });
 
   it("hides the button for a draft no person submitted, and outside the profile's team", () => {
     const { unmount } = render(
       <AgentDetailView profile={profile({ needsResubmit: true })} events={null} me="B222222" teams={["team-a"]} />
     );
-    expect(screen.queryByRole("button", { name: "Godkjenn" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Godkjenn agentprofilen" })).toBeNull();
     unmount();
     render(<AgentDetailView profile={profile()} events={null} me="B222222" teams={["team-b"]} />);
-    expect(screen.queryByRole("button", { name: "Godkjenn" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Godkjenn agentprofilen" })).toBeNull();
   });
 
   it("sends the generation and hash shown on the page", async () => {
     render(<AgentDetailView profile={profile()} events={null} teams={["team-a"]} me="B222222" />);
-    fireEvent.click(screen.getByRole("button", { name: "Godkjenn" }));
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Godkjenn" }));
+    fireEvent.click(screen.getByRole("button", { name: "Godkjenn agentprofilen" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Godkjenn agentprofilen" }));
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
       action: "teamApprove",
@@ -80,8 +80,8 @@ describe("team approval on the agent profile", () => {
     const error = "Profilen er endret. Last inn siden på nytt og se over endringene.";
     fetch.mockResolvedValueOnce(Response.json({ error }, { status: 409 }));
     render(<AgentDetailView profile={profile()} events={null} teams={["team-a"]} me="B222222" />);
-    fireEvent.click(screen.getByRole("button", { name: "Godkjenn" }));
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Godkjenn" }));
+    fireEvent.click(screen.getByRole("button", { name: "Godkjenn agentprofilen" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Godkjenn agentprofilen" }));
     expect((await screen.findByRole("alert")).textContent).toContain(error);
   });
 
@@ -121,7 +121,7 @@ describe("app approval by the operator group", () => {
     });
   const view = (me: string, a: AgentProfile | null = app()) =>
     render(<AgentDetailView profile={app()} app={a} events={null} teams={[]} me={me} />);
-  const button = () => screen.queryByRole("button", { name: "Godkjenn app" });
+  const button = () => screen.queryByRole("button", { name: "Godkjenn appen som bestiller" });
 
   it("shows team, submitter and grants without NAVident", () => {
     const { container } = view("C333333");
@@ -133,7 +133,7 @@ describe("app approval by the operator group", () => {
   it("hides the button from the submitter, compared by NAVident", () => {
     view("A111111");
     expect(button()).toBeNull();
-    expect(screen.getByText(/En annen i operatørgruppen må godkjenne appen/)).toBeTruthy();
+    expect(screen.getByText(/En annen på team copilot må godkjenne appen som bestiller/)).toBeTruthy();
   });
 
   it("hides the button outside the operator group, and when whoami failed", () => {
@@ -147,7 +147,7 @@ describe("app approval by the operator group", () => {
   it("sends the generation and hash shown, once on a double click", async () => {
     view("C333333");
     fireEvent.click(button()!);
-    const confirm = within(screen.getByRole("dialog")).getByRole("button", { name: "Godkjenn app" });
+    const confirm = within(screen.getByRole("dialog")).getByRole("button", { name: "Godkjenn appen som bestiller" });
     fireEvent.click(confirm);
     fireEvent.click(confirm);
     await waitFor(() => expect(fetch).toHaveBeenCalled());
@@ -163,11 +163,11 @@ describe("app approval by the operator group", () => {
 
   it("shows a stale generation as the server's 409 text, not success", async () => {
     const error =
-      "Versjonen er endret eller allerede avgjort, kanskje av en annen i operatørgruppen. Last inn siden på nytt.";
+      "Versjonen er endret eller allerede avgjort, kanskje av en annen på team copilot. Last inn siden på nytt.";
     fetch.mockResolvedValueOnce(Response.json({ error }, { status: 409 }));
     view("C333333");
     fireEvent.click(button()!);
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Godkjenn app" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Godkjenn appen som bestiller" }));
     expect((await screen.findByRole("alert")).textContent).toContain(error);
     expect(router.push).not.toHaveBeenCalledWith("/fleet/agenter/team-a/agent");
   });

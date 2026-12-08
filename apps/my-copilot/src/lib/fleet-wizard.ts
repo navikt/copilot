@@ -90,7 +90,7 @@ export function registryRunLabel(registry?: RegistryEntry) {
 }
 
 export const REGISTRY_REQUIRED =
-  "En MCP-server uten rute må ha en oppføring i registeret. Bruk «Avpubliser» for å fjerne den.";
+  "En MCP-server uten URL i fleet-gateway må ha en oppføring i registeret. Bruk «Avpubliser» for å fjerne den.";
 
 /** mcp-registry's rules for a name, description and tag (internal/registry/validation.go); fleet-control checks again. */
 export const REG_NAME = /^[a-zA-Z0-9][a-zA-Z0-9.-]*\/[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
@@ -132,7 +132,7 @@ const remoteUrl = (v: string) => {
   return httpsUrl(v);
 };
 
-export const STEPS = ["Navn", "Mål-app", "MCP-endpoint", "Verktøy og risiko", "Data og beskrivelse", "Se over"];
+export const STEPS = ["Navn", "Appen bak MCP-serveren", "URL", "Verktøy og risiko", "Data og beskrivelse", "Se over"];
 
 /** The level a tool ends up on: its own, else defaultRisk, else write. */
 export const effectiveRisk = (t: WizardTool, d: Risk | ""): Risk => t.risk || d || "write";
@@ -163,9 +163,9 @@ export function validateStep(step: number, s: WizardState, opts: { requireRos: b
       } catch {
         // handled below
       }
-      if (!s.url) e.url = "Skriv den interne adressen.";
+      if (!s.url) e.url = "Skriv den interne URL-en.";
       else if (!u || u.protocol !== "http:" || u.search || u.hash || s.url.includes("?") || s.url.includes("#"))
-        e.url = `Adressen må begynne med http:// og gå til appen i ${s.team || "teamet"}, uten ? eller #.`;
+        e.url = `URL-en må begynne med http:// og gå til appen i ${s.team || "teamet"}, uten ? eller #.`;
       break;
     }
     case 4: {
@@ -221,19 +221,19 @@ export function validateRegistry(s: WizardState, registryOnly = false, requireRe
   const d = s.regDescription.trim();
   if (!d || bytes(d) > MAX_REG_DESCRIPTION) e.regDescription = "Skriv en beskrivelse på 1 til 100 tegn.";
   if (bytes(s.regTitle.trim()) > 100) e.regTitle = "Tittelen kan være høyst 100 byte.";
-  if (s.websiteUrl.trim() && !httpsUrl(s.websiteUrl.trim())) e.websiteUrl = "Nettsiden må være en https-adresse.";
-  if (s.repoUrl.trim() && !httpsUrl(s.repoUrl.trim())) e.repoUrl = "Repoet må være en https-adresse.";
+  if (s.websiteUrl.trim() && !httpsUrl(s.websiteUrl.trim())) e.websiteUrl = "Nettsiden må være en https-URL.";
+  if (s.repoUrl.trim() && !httpsUrl(s.repoUrl.trim())) e.repoUrl = "Repoet må være en https-URL.";
   const tags = splitList(s.tags, /,/);
   if (tags.length > MAX_TAGS || !tags.every((t) => TAG.test(t)) || new Set(tags).size !== tags.length)
     e.tags = `Høyst ${MAX_TAGS} tagger med små bokstaver, tall og bindestrek, skilt med komma.`;
   const remotes = splitList(s.extraRemotes, /\n/);
-  if (registryOnly && requireRemotes && !remotes.length) e.extraRemotes = "Skriv minst én adresse.";
+  if (registryOnly && requireRemotes && !remotes.length) e.extraRemotes = "Skriv minst én URL.";
   else if (registryOnly && remotes.some((r) => isGatewayRemote(r) || isGatewayUrl(r)))
-    e.extraRemotes = "En adresse via fleet-gateway krever at MCP-serveren har en rute.";
+    e.extraRemotes = "En URL via fleet-gateway krever at MCP-serveren kjører gjennom Fleet.";
   else if (remotes.length > 10 || !remotes.every((r) => remoteUrl(r) && !isGatewayRemote(r)))
     e.extraRemotes =
-      "Én https-adresse per linje (eller http://localhost for en lokal server), høyst 10." +
-      (registryOnly ? "" : " Adressen via fleet-gateway legges til for deg.");
+      "Én https-URL per linje (eller http://localhost for en lokal server), høyst 10." +
+      (registryOnly ? "" : " URL-en via fleet-gateway legges til for deg.");
   return e;
 }
 
@@ -444,7 +444,7 @@ export function specChanges(published: MCPServerSpec | undefined, next: MCPServe
   const out: SpecChange[] = [];
   const [p, n] = [published.upstream, next.upstream];
   if (p?.app !== n?.app) out.push({ text: `App: ${p?.app ?? "ingen"} til ${n?.app}`, approval: true });
-  if (p?.url !== n?.url) out.push({ text: `Intern adresse: ${p?.url ?? "ingen"} til ${n?.url}`, approval: true });
+  if (p?.url !== n?.url) out.push({ text: `Intern URL: ${p?.url ?? "ingen"} til ${n?.url}`, approval: true });
   const [pl, nl] = [levels(published), levels(next)];
   for (const [t, r] of nl) {
     const old = pl.get(t);

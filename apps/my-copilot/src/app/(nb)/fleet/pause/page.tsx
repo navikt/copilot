@@ -7,10 +7,9 @@ import { FleetProblemAlert, KortFortalt } from "../fleet-ui";
 import { KillSwitches } from "./kill-switch";
 
 const TITLE = "Pause";
-const DESCRIPTION = "Pause Fleet-jobber for alle team eller ett team. Bare for operatørgruppen.";
+const DESCRIPTION = "Pause Fleet-jobber for alle team eller ett team. Bare for team copilot.";
 
-const BREAK_GLASS =
-  "Virker ikke denne siden, bruk break-glass i databasen. Fremgangsmåten står i README for fleet-control.";
+const BREAK_GLASS = "Bruk break-glass i databasen. Fremgangsmåten står i README for fleet-control.";
 
 export const metadata: Metadata = { title: `${TITLE} – Fleet`, robots: fleetRobots };
 
@@ -26,8 +25,7 @@ export default async function KillSwitchPage() {
     return (
       <FleetFrame title={TITLE} description={DESCRIPTION}>
         {/* Unreadable is never shown as «off». */}
-        <FleetProblemAlert problem={result.problem} />
-        <BodyLong>{BREAK_GLASS}</BodyLong>
+        <FleetProblemAlert problem={result.problem}>Pause virker ikke nå. {BREAK_GLASS}</FleetProblemAlert>
       </FleetFrame>
     );
   const items = result.data.items;
@@ -39,7 +37,7 @@ export default async function KillSwitchPage() {
             ? "Ingen pause er på. Jobbene går som vanlig."
             : `${items.length === 1 ? "Én pause er på" : `${items.length} pauser er på`}. Nye jobber som rammes, får nei, og jobber som kjører, stoppes innen ett minutt.`}
         </BodyLong>
-        <BodyLong>{BREAK_GLASS}</BodyLong>
+        <BodyLong>Virker ikke denne siden? {BREAK_GLASS}</BodyLong>
       </KortFortalt>
       <KillSwitches items={items} />
     </FleetFrame>

@@ -26,6 +26,8 @@ const (
 	CallerRegistry = "mcp-registry"
 	// CallerRuntimeGateway is the Vertex proxy in fleet-gateway-runtime. Dev only, and only on the lease lookup (#3369).
 	CallerRuntimeGateway = "fleet-gateway-runtime"
+	// CallerFleetCI is the deploy adapter (#3598). Only POST applysets admits it, and only with a GitHub token.
+	CallerFleetCI = "fleet-ci"
 )
 
 // Authz is the M2M guard: a Texas-validated Entra app token whose azp maps
@@ -151,6 +153,31 @@ func (a *Authz) WithRuntimeGateway(id, cluster string) error {
 	}
 	a.callers[id] = CallerRuntimeGateway
 	return nil
+}
+
+// WithFleetCI adds the deploy adapter as an M2M caller. An empty id adds nothing.
+func (a *Authz) WithFleetCI(id string) error {
+	if id == "" {
+		return nil
+	}
+	if !uuidRe.MatchString(id) {
+		return errors.New("fleet-ci client id must be a lowercase UUID")
+	}
+	if a.KnownClient(id) {
+		return errors.New("fleet-ci client id must differ from the other callers and admin clients")
+	}
+	a.callers[id] = CallerFleetCI
+	return nil
+}
+
+// IsFleetCI reports whether any of azps is fleet-ci's client id.
+func (a *Authz) IsFleetCI(azps []string) bool {
+	for _, azp := range azps {
+		if azp != "" && a.callers[azp] == CallerFleetCI {
+			return true
+		}
+	}
+	return false
 }
 
 // WithAdmins sets the admin clients before the guard starts serving requests.

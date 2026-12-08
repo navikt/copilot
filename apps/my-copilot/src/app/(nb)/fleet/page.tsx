@@ -71,7 +71,7 @@ export default async function FleetPage({ searchParams }: Props) {
       title={picked ? picked.team : "Velg team"}
       description={
         picked
-          ? "MCP-servere teamet eier, og det som venter på dere."
+          ? "MCP-serverne til teamet, og det som venter på dere."
           : "Du er med i flere team. Fleet viser alltid ett team om gangen. Vi husker valget ditt til neste gang."
       }
       crumbs={picked ? [] : false}
@@ -105,7 +105,7 @@ export default async function FleetPage({ searchParams }: Props) {
               {pending.length > 0 && (
                 <BodyLong>
                   {pending.length === 1 ? "1 agentprofil venter" : `${pending.length} agentprofiler venter`} på at dere
-                  gir tilgang.{" "}
+                  godkjenner tilgang.{" "}
                   <LinkText href={`/fleet/agenter?team=${picked.team}#venter-pa-tilgang`}>Se agentprofilene</LinkText>
                 </BodyLong>
               )}
@@ -115,12 +115,12 @@ export default async function FleetPage({ searchParams }: Props) {
           <KortFortalt collapsed>
             <BodyLong>
               Teamet registrerer en <strong>MCP-server</strong>. Team copilot godkjenner. Kjører den gjennom Fleet, får
-              den en <strong>rute</strong> i fleet-gateway, adressen <code>/mcp/team/navn</code>, og team dere gir
-              tilgang, kan bruke den. Bare-registeret-oppføringer får ingen rute.
+              den en <strong>URL</strong> i fleet-gateway, <code>/mcp/team/navn</code>, og team dere godkjenner tilgang
+              for, kan bruke den. Bare-registeret-oppføringer får ingen URL.
             </BodyLong>
             <BodyLong>
               En <strong>agentprofil</strong> bestemmer hvilken app som får bruke hvilke verktøy på hvilke MCP-servere,
-              på vegne av en innlogget bruker. Eierteamet til MCP-serveren gir tilgang.
+              på vegne av en innlogget bruker. Teamet bak MCP-serveren godkjenner tilgangen.
             </BodyLong>
           </KortFortalt>
         </>

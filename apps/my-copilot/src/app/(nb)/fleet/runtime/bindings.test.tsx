@@ -23,13 +23,13 @@ describe("runtime bindings", () => {
 
   it("hides «Godkjenn» from the proposer", () => {
     render(<RuntimeBindings items={[proposed()]} me="A111111" />);
-    expect(screen.queryByRole("button", { name: "Godkjenn" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Godkjenn Runtime-tilgang" })).toBeNull();
     expect(screen.getByText(/Du foreslo denne/)).toBeInTheDocument();
   });
 
   it("hides «Godkjenn» when it cannot tell who you are", () => {
     render(<RuntimeBindings items={[proposed()]} />);
-    expect(screen.queryByRole("button", { name: "Godkjenn" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Godkjenn Runtime-tilgang" })).toBeNull();
   });
 
   it("revokes only after the confirmation", async () => {
@@ -43,8 +43,8 @@ describe("runtime bindings", () => {
 
   it("sends the generation the page showed", async () => {
     render(<RuntimeBindings items={[proposed({ generation: 7 })]} me="B222222" />);
-    fireEvent.click(screen.getByRole("button", { name: "Godkjenn" }));
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Godkjenn" }));
+    fireEvent.click(screen.getByRole("button", { name: "Godkjenn Runtime-tilgang" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Godkjenn Runtime-tilgang" }));
     await waitFor(() => expect(fetch).toHaveBeenCalled());
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
       action: "bindingApprove",
@@ -56,8 +56,8 @@ describe("runtime bindings", () => {
   it("shows the server's refusal in role=alert", async () => {
     fetch.mockResolvedValueOnce(new Response(JSON.stringify({ error: "En annen må godkjenne." }), { status: 403 }));
     render(<RuntimeBindings items={[proposed()]} me="B222222" />);
-    fireEvent.click(screen.getByRole("button", { name: "Godkjenn" }));
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Godkjenn" }));
+    fireEvent.click(screen.getByRole("button", { name: "Godkjenn Runtime-tilgang" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Godkjenn Runtime-tilgang" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("En annen må godkjenne.");
   });
 
@@ -69,7 +69,7 @@ describe("runtime bindings", () => {
 
   it("explains a bad client id and team in Norwegian", async () => {
     render(<RuntimeBindings items={[]} />);
-    fireEvent.click(screen.getByRole("button", { name: "Foreslå tilgang…" }));
+    fireEvent.click(screen.getByRole("button", { name: "Foreslå Runtime-tilgang…" }));
     fireEvent.change(await screen.findByRole("textbox", { name: /Team/, hidden: true }), {
       target: { value: "Team A" },
     });

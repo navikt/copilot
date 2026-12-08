@@ -23,6 +23,10 @@ func tableRoutes(t *testing.T) http.Handler {
 	if err := a.WithRuntimeGateway(runtimeGatewayID, "dev-gcp"); err != nil {
 		t.Fatal(err)
 	}
+	if err := a.WithFleetCI(fleetCIID); err != nil {
+		t.Fatal(err)
+	}
+	s.ci, _ = testCIVerifier(t)
 	return s.routes(a, adminID, testTeams, testRuntimeAuth(t))
 }
 
@@ -39,6 +43,7 @@ func TestRouteTableMatrix(t *testing.T) {
 		callerRegistry:       registryID,
 		callerRuntimeGateway: runtimeGatewayID,
 		callerRuntimeWorker:  runtimeID,
+		callerFleetCI:        ciEntra,
 		callerOperatorGroup:  groupTok(adminID, "A111111", operatorGroupID),
 		"person-no-group":    groupTok(adminID, "A111111"),
 		"unknown-app":        otherRuntimeID,
@@ -54,6 +59,7 @@ func TestRouteTableMatrix(t *testing.T) {
 		"POST /runtime/v1/heartbeat":                                                                       {callerRuntimeWorker},
 		"POST /runtime/v1/complete":                                                                        {callerRuntimeWorker},
 		"POST /runtime/v1/fail":                                                                            {callerRuntimeWorker},
+		"POST /apis/fleet.nav.no/v1alpha1/applysets":                                                       {callerFleetCI},
 		"GET /apis/fleet.nav.no/v1alpha1/killswitches":                                                     {callerOperatorGroup},
 		"POST /apis/fleet.nav.no/v1alpha1/killswitches/global/engage":                                      {callerOperatorGroup},
 		"POST /apis/fleet.nav.no/v1alpha1/killswitches/global/release":                                     {callerOperatorGroup},
@@ -84,9 +90,23 @@ func TestRouteTableMatrix(t *testing.T) {
 		for typ, tok := range tokens {
 			got := do(t, h, method, path, tok, "{}").Code
 			switch {
+			// fleet-ci passes the gate, then lacks the GitHub token: 401. Every other caller there: 403.
+			case allowed[0] == callerFleetCI:
+				want := http.StatusForbidden
+				if typ == callerFleetCI {
+					want = http.StatusUnauthorized
+				}
+				if got != want {
+					t.Errorf("%s as %s: status %d, want %d", pattern, typ, got, want)
+				}
 			case slices.Contains(allowed, typ):
 				if got == http.StatusUnauthorized || got == http.StatusForbidden || got == http.StatusNotFound {
 					t.Errorf("%s as %s: status %d, want admitted", pattern, typ, got)
+				}
+			// ciGuard keeps fleet-ci off every other route, person routes included.
+			case typ == callerFleetCI:
+				if got != http.StatusForbidden {
+					t.Errorf("%s as %s: status %d, want 403", pattern, typ, got)
 				}
 			case personRoute != isPerson(typ):
 				if got != http.StatusUnauthorized {

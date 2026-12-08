@@ -97,14 +97,14 @@ describe("POST /api/fleet", () => {
   });
 
   it.each([
-    [403, "SelfApproval", /En annen i operatørgruppen må godkjenne/],
-    [403, "NotOperatorTeam", /Bare operatørgruppen/],
+    [403, "SelfApproval", /En annen på team copilot må godkjenne/],
+    [403, "NotOperatorTeam", /Bare team copilot/],
     [403, "ApproverNoOid", /objekt-ID/],
     [409, "GenerationNotPending", /Last inn siden på nytt og se over/],
     [409, "GenerationRevoked", /allerede fjernet/],
     [409, "AlreadyExists", /før du foreslår en endring/],
-    [409, "ClientIDInUse", /har allerede en tilgang/],
-    [422, "UnknownClient", /FLEET_RUNTIME_CLIENT_IDS/],
+    [409, "ClientIDInUse", /har allerede en Runtime-tilgang/],
+    [422, "UnknownClient", /kjenner ikke denne klient-ID-en/],
     [404, "NotFound", /Fant ikke tilgangen/],
   ])("maps a runtime binding %i %s to Norwegian", async (code, reason, text) => {
     fetch.mockResolvedValueOnce(
@@ -144,7 +144,7 @@ describe("POST /api/fleet", () => {
     );
     const res = await post({ action: "engage", namespace: "", reason: "x" });
     expect(res.status).toBe(403);
-    await expect(res.json()).resolves.toMatchObject({ error: "Bare operatørgruppen kan bruke pausen." });
+    await expect(res.json()).resolves.toMatchObject({ error: "Bare team copilot kan bruke pausen." });
   });
 
   it("approves with the generation and content hash, and answers with the page", async () => {
@@ -375,7 +375,7 @@ describe("POST /api/fleet", () => {
   it("marks the field from details.causes, and falls back to the detail for unknown fields", async () => {
     fetch.mockResolvedValueOnce(status(422, "Invalid", "route.upstream_url: host must be docs.team-a", ["spec"]));
     let out = await (await post(register)).json();
-    expect(out.fields.url).toMatch(/intern(e)? adresse/i);
+    expect(out.fields.url).toMatch(/intern(e)? URL/i);
     expect(out.detail).toBeUndefined();
     fetch.mockResolvedValueOnce(
       status(422, "Invalid", "StrengtFortrolig needs its own risk assessment and approval first", ["spec.dataCategory"])
@@ -495,7 +495,7 @@ describe("POST /api/fleet", () => {
   ])("rejects route and tool fields %j based on the held pending spec", async (fields) => {
     const res = await externalEdit({ ...external, ...fields }, true);
     expect(res.status).toBe(400);
-    expect(await res.json()).toMatchObject({ error: expect.stringMatching(/^En MCP-server uten rute/) });
+    expect(await res.json()).toMatchObject({ error: expect.stringMatching(/^En MCP-server uten URL/) });
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
@@ -603,7 +603,9 @@ describe("POST /api/fleet", () => {
   ])("rejects a gateway address %s for a registry-only server", async (url) => {
     const res = await externalEdit({ ...external, registry: { ...external.registry, remotes: [{ url }] } });
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: "En adresse via fleet-gateway krever at MCP-serveren har en rute." });
+    expect(await res.json()).toEqual({
+      error: "En URL via fleet-gateway krever at MCP-serveren kjører gjennom Fleet.",
+    });
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
@@ -613,7 +615,8 @@ describe("POST /api/fleet", () => {
       const res = await externalEdit({ ...external, registry });
       expect(res.status).toBe(400);
       expect(await res.json()).toEqual({
-        error: "En MCP-server uten rute må ha en oppføring i registeret. Bruk «Avpubliser» for å fjerne den.",
+        error:
+          "En MCP-server uten URL i fleet-gateway må ha en oppføring i registeret. Bruk «Avpubliser» for å fjerne den.",
       });
       expect(fetch).toHaveBeenCalledTimes(1);
     }
@@ -622,7 +625,7 @@ describe("POST /api/fleet", () => {
   it("requires at least one address for a registry-only server", async () => {
     const res = await externalEdit({ ...external, registry: { ...external.registry, remotes: [] } });
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: "Skriv minst én adresse." });
+    expect(await res.json()).toEqual({ error: "Skriv minst én URL." });
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
@@ -806,7 +809,7 @@ describe("POST /api/fleet", () => {
   it("maps grant errors to the MCP server's team", async () => {
     fetch.mockResolvedValueOnce(status(403, "SelfApproval", "reworded"));
     await expect((await post(grant)).json()).resolves.toMatchObject({
-      error: "Du sendte inn agentprofilen selv. En annen på team-a må gi tilgang.",
+      error: "Du sendte inn agentprofilen selv. En annen på team-a må godkjenne tilgangen.",
     });
     fetch.mockResolvedValueOnce(status(403, "Forbidden", "only the owner team of MCP server team-a/docs can act"));
     await expect((await post(grant)).json()).resolves.toMatchObject({ error: expect.stringMatching(/team-a/) });
@@ -860,7 +863,7 @@ describe("POST /api/fleet", () => {
 
   it.each([
     [409, "AppAlreadyKnown", "Workloaden er allerede i bruk med samme klient-ID, så teamets godkjenning er nok."],
-    [409, "GenerationNotPending", "Versjonen er endret eller allerede avgjort, kanskje av en annen i operatørgruppen."],
+    [409, "GenerationNotPending", "Versjonen er endret eller allerede avgjort, kanskje av en annen på team copilot."],
     [409, "ContentHashMismatch", "Profilen er endret siden du åpnet siden."],
     [409, "AlreadyGranted", "Appen er allerede godkjent."],
     [
@@ -868,9 +871,13 @@ describe("POST /api/fleet", () => {
       "ProfileRevoked",
       "Profilen er avpublisert og kan ikke godkjennes. Noen på team-a må sende inn en ny versjon.",
     ],
-    [403, "SelfApproval", "Du sendte inn denne versjonen selv. En annen i operatørgruppen må godkjenne appen."],
+    [
+      403,
+      "SelfApproval",
+      "Du sendte inn denne versjonen selv. En annen på team copilot må godkjenne appen som bestiller.",
+    ],
     [403, "SubmitterNotPerson", "Ingen person sendte inn versjon 3. Noen på team-a må sende den inn på nytt."],
-    [403, "NotOperatorTeam", "Bare operatørgruppen kan godkjenne nye apper."],
+    [403, "NotOperatorTeam", "Bare team copilot kan godkjenne appen som bestiller."],
     [410, "Expired", "Versjonen er utløpt. Noen på team-a må sende inn profilen på nytt."],
     [
       422,
@@ -879,7 +886,7 @@ describe("POST /api/fleet", () => {
     ],
     [401, "PersonTokenRequired", "Fleet kjenner ikke igjen innloggingen din. Logg ut, logg inn og prøv igjen."],
     [409, "SomethingNew", "Fleet avviste endringen (SomethingNew). Last inn siden på nytt og prøv igjen."],
-    [403, "SomethingNew", "Bare operatørgruppen kan godkjenne nye apper."],
+    [403, "SomethingNew", "Bare team copilot kan godkjenne appen som bestiller."],
   ])("maps app approval %i %s", async (code, reason, error) => {
     fetch.mockResolvedValueOnce(status(code, reason, "x"));
     const res = await post(appApprove);

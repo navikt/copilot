@@ -79,20 +79,20 @@ describe("EditServer and the shared fields", () => {
     const published = { dataCategory: "Intern", rosRef: "held-ros", registry };
     render(<EditServer {...props} server={{ ...server, spec: published }} published={published} />);
 
-    expect(screen.getByText(/^Denne MCP-serveren har ingen rute/)).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "App og adresse" })).not.toBeInTheDocument();
+    expect(screen.getByText(/^Denne MCP-serveren har ingen URL/)).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "App og URL" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Verktøy og risiko" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Hent verktøy" })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Hva endres" })).toBeInTheDocument();
-    const addresses = screen.getByRole("textbox", { name: "Adresser" });
+    const addresses = screen.getByRole("textbox", { name: "URL-er" });
     expect(addresses).toHaveValue("https://mcp.figma.com/mcp");
-    expect(addresses).toHaveAccessibleDescription("Én https-adresse per linje.");
+    expect(addresses).toHaveAccessibleDescription("Én https-URL per linje.");
     expect(screen.getByRole("textbox", { name: "Navn i registeret" })).toBeRequired();
     expect(screen.getByRole("button", { name: "Publiser endringen" })).toBeDisabled();
 
     fireEvent.change(addresses, { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: "Send til godkjenning" }));
-    expect(addresses).toHaveAccessibleDescription(/Skriv minst én adresse/);
+    expect(addresses).toHaveAccessibleDescription(/Skriv minst én URL/);
     expect(fetch).not.toHaveBeenCalled();
     fireEvent.change(addresses, { target: { value: "https://mcp.figma.com/mcp" } });
     fireEvent.change(screen.getByRole("textbox", { name: "Kort beskrivelse" }), { target: { value: "Ny tekst." } });
@@ -113,7 +113,7 @@ describe("EditServer and the shared fields", () => {
   it("submits text changes for a registry entry without addresses", async () => {
     const published = { dataCategory: "Intern", registry: { name: "no.nav.team-a/docs", description: "Gammel." } };
     render(<EditServer {...props} server={{ ...server, spec: published }} published={published} />);
-    expect(screen.getByRole("textbox", { name: "Adresser" })).not.toBeRequired();
+    expect(screen.getByRole("textbox", { name: "URL-er" })).not.toBeRequired();
     expect(screen.getByRole("button", { name: "Publiser endringen" })).toBeDisabled();
     fireEvent.change(screen.getByRole("textbox", { name: "Kort beskrivelse" }), { target: { value: "Ny tekst." } });
     fetch.mockResolvedValueOnce(reply({ href: "/fleet/mcp-servere/team-a/docs?sendt=1" }));
@@ -159,7 +159,7 @@ describe("EditServer and the shared fields", () => {
     });
     render(<EditServer {...props} server={held} published={published} />);
     expect(screen.getByRole("button", { name: "Publiser endringen" })).toBeDisabled();
-    fireEvent.change(screen.getByRole("textbox", { name: "Adresser" }), {
+    fireEvent.change(screen.getByRole("textbox", { name: "URL-er" }), {
       target: { value: `${secondary.url}\n${primary.url}` },
     });
     expect(changes()).toHaveTextContent(/Oppføringen i MCP-registeret.*Må godkjennes av team copilot/);

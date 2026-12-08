@@ -70,6 +70,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	fleetCI, err := fleetCIFromEnv(authz, orgID)
+	if err != nil {
+		return err
+	}
 	a, err := api.New(api.Config{
 		Authz:         authz,
 		Teams:         teams,
@@ -82,6 +86,7 @@ func run() error {
 		ProdCallerRoutes: os.Getenv("FLEET_PROD_CALLER_ROUTES"),
 		ProdCallerSubs:   os.Getenv("FLEET_PROD_CALLER_SUBS"),
 		GitHubOrgID:      orgID,
+		FleetCI:          fleetCI,
 		SlackWebhookURL:  cmp.Or(os.Getenv("FLEET_SLACK_WEBHOOK_URL"), os.Getenv("apiUrl")),
 	})
 	if err != nil {
@@ -105,6 +110,21 @@ func run() error {
 		return err
 	}
 	return nil
+}
+
+// fleetCIFromEnv admits fleet-ci when its client id is known. Then the GitHub audience, the platform workflow
+// and the org id are required, or startup fails. Without the client id, POST applysets is not mounted.
+func fleetCIFromEnv(authz *auth.Authz, orgID int64) (*auth.GitHubVerifier, error) {
+	id, err := auth.ClientIDFromEnv("FLEET_CI_CLIENT_ID", "fleet-ci")
+	if err != nil || id == "" {
+		return nil, err
+	}
+	v, err := auth.NewGitHubVerifier(auth.GitHubJWKSURL, strings.TrimSpace(os.Getenv("FLEET_CI_GITHUB_AUDIENCE")),
+		strings.TrimSpace(os.Getenv("FLEET_CI_WORKFLOW_REF")), strings.TrimSpace(os.Getenv("FLEET_CI_WORKFLOW_SHAS")), orgID)
+	if err != nil {
+		return nil, err
+	}
+	return v, authz.WithFleetCI(id)
 }
 
 // githubOrgID parses FLEET_GITHUB_ORG_ID; empty is 0 (bindings refused).

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/navikt/copilot/fleet-gateway-runtime/internal/vertexproxy"
+	"github.com/navikt/copilot/lib/actorjwt"
 )
 
 // Fixed for dev (#3369). Only the price and the app role come from the environment.
@@ -72,7 +73,7 @@ func newVertexProxy(ctx context.Context, getenv func(string) string, s seams) (*
 	if ic == nil {
 		ic = s.client
 	}
-	ver, err := vertexproxy.NewActorVerifier(ctx, cfg.Issuer, ic, nil)
+	ver, err := actorjwt.New(ctx, cfg.Issuer, ic, nil)
 	if err != nil {
 		return nil, err
 	}
