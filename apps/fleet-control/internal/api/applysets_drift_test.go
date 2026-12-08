@@ -192,11 +192,11 @@ func TestRealPostgresApplySetPreviewRevokedAfterResolution(t *testing.T) {
 	e := newApplySetEnv(t)
 	uid := verifiedBinding(t, e)
 	gh := ciClaims(func(c *auth.GitHubClaims) { c.EventName, c.Ref = "pull_request", "refs/pull/1/merge" })
-	if _, err := e.db.previewApply(context.Background(), ciCaller, gh, uid, nil, false); err != nil {
+	if _, err := e.db.previewApply(context.Background(), ciCaller, gh, uid, nil); err != nil {
 		t.Fatalf("live binding: %v", err)
 	}
 	e.exec(`UPDATE repository_bindings SET revoked_at = now()`)
-	_, err := e.db.previewApply(context.Background(), ciCaller, gh, uid, nil, false)
+	_, err := e.db.previewApply(context.Background(), ciCaller, gh, uid, nil)
 	if se, ok := err.(*statusError); !ok || se.code != http.StatusForbidden {
 		t.Fatalf("revoked binding previewed: %v", err)
 	}
@@ -207,9 +207,9 @@ func TestRealPostgresApplySetPreviewRevokedAfterResolution(t *testing.T) {
 func TestRealPostgresApplySetPreviewRollsBack(t *testing.T) {
 	e := newApplySetEnv(t)
 	verifiedBinding(t, e)
-	e.srv.devPublish = true
-	// The second object publishes on a real apply, the one path that sends a Slack notice.
+	// svc publishes on a real apply (a readme change after approval), the one path that sends a Slack notice.
 	e.applyAt(http.StatusCreated, "", shaN(1), "", readServerJSON("team-a", "svc", "", "", "t1"))
+	e.approveCI("svc")
 	f := &fakeSlack{code: 200}
 	n, wg := f.start(t)
 	e.srv.notifier = n
@@ -223,7 +223,7 @@ func TestRealPostgresApplySetPreviewRollsBack(t *testing.T) {
 	before := dbFingerprint(t, e)
 	code, _, raw := e.postApplyRaw(applySetJSON(ciSHA, "team-a", "app", readServerJSON("team-a", "svc", "", "v2", "t1"),
 		readServerJSON("team-a", "zz", "", "", "t1")), prToken)
-	if code != http.StatusOK || strings.Count(raw, `"result":"published"`) != 2 {
+	if code != http.StatusOK || strings.Count(raw, `"result":"published"`) != 1 {
 		t.Fatalf("preview: %d %s", code, raw)
 	}
 	after := dbFingerprint(t, e)
@@ -251,7 +251,7 @@ func TestRealPostgresApplySetPreviewRollsBack(t *testing.T) {
 func TestRealPostgresApplySetPreviewApprovalMatchesApply(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
-		dev       bool
+		published bool
 		requires  bool
 		approvals []string
 	}{
@@ -261,14 +261,17 @@ func TestRealPostgresApplySetPreviewApprovalMatchesApply(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newApplySetEnv(t)
 			verifiedBinding(t, e)
-			e.srv.devPublish = tc.dev
+			if tc.published {
+				e.applyAt(http.StatusCreated, "", shaN(1), "")
+				e.approveCI("svc")
+			}
 			code, _, raw := e.postApplyRaw(applyBody("team-a", "app"), prToken)
 			var o previewOut
 			if err := json.Unmarshal([]byte(raw), &o); err != nil || code != http.StatusOK || o.Status.Results == nil || len(*o.Status.Results) != 1 {
 				t.Fatalf("preview: %d %s", code, raw)
 			}
 			p := (*o.Status.Results)[0]
-			e.applyAt(http.StatusCreated, "", shaN(1), "")
+			e.applyAt(map[bool]int{false: http.StatusCreated, true: http.StatusOK}[tc.published], "", shaN(2), "")
 			d, err := DecideWrite(context.Background(), e.db.pool, "mcpservers", "team-a", "svc")
 			if err != nil {
 				t.Fatal(err)
@@ -406,8 +409,9 @@ func (e *apisEnv) previewAsync(body string) (chan [3]string, chan struct{}) {
 func TestRealPostgresApplySetPreviewLockOrder(t *testing.T) {
 	e := newApplySetEnv(t)
 	verifiedBinding(t, e)
-	e.srv.devPublish = true
 	e.applyAt(http.StatusCreated, "", shaN(1), "", readServerJSON("team-a", "a", "", "", "t1"), readServerJSON("team-a", "b", "", "", "t1"))
+	e.approveCI("a")
+	e.approveCI("b")
 	ctx := context.Background()
 	w, err := e.db.pool.Begin(ctx)
 	if err != nil {
@@ -459,8 +463,8 @@ func TestRealPostgresApplySetPreviewSeesRevocation(t *testing.T) {
 func TestRealPostgresApplySetPreviewRoutesBusy(t *testing.T) {
 	e := newApplySetEnv(t)
 	verifiedBinding(t, e)
-	e.srv.devPublish = true
 	e.applyAt(http.StatusCreated, "", shaN(1), "")
+	e.approveCI("svc")
 	ctx := context.Background()
 	w, err := e.db.pool.Begin(ctx)
 	if err != nil {
@@ -514,5 +518,38 @@ func TestRealPostgresLockServerRowLatestAfterWait(t *testing.T) {
 	}
 	if l := <-got; l != 2 {
 		t.Fatalf("Latest %d after a version committed during the wait, want 2", l)
+	}
+}
+
+// approveCI has team copilot approve the pending generation of team-a/name.
+func (e *apisEnv) approveCI(name string) {
+	e.t.Helper()
+	gen, hash := e.pending(name)
+	e.want(http.StatusOK, "POST", nsBase+"team-a/mcpservers/"+name+"/approval", person("P999999"), approval(gen, hash))
+}
+
+// waitForBlockedBackend returns the backend waiting on blocker's lock, or 0 once done is closed.
+func waitForBlockedBackend(t *testing.T, db *DB, blocker uint32, done <-chan struct{}) uint32 {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		var pid uint32
+		if err := db.pool.QueryRow(ctx, `SELECT COALESCE(min(pid), 0) FROM pg_stat_activity
+			WHERE wait_event_type = 'Lock' AND $1::bigint = ANY(pg_blocking_pids(pid))`, int64(blocker)).Scan(&pid); err != nil {
+			t.Fatal(err)
+		}
+		if pid != 0 {
+			return pid
+		}
+		select {
+		case <-done:
+			return 0
+		case <-ctx.Done():
+			t.Fatal("request never reached the expected PostgreSQL lock")
+		case <-ticker.C:
+		}
 	}
 }

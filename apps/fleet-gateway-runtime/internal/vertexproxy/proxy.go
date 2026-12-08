@@ -23,9 +23,9 @@ type AuditRecord struct {
 	Time            time.Time `json:"time"`
 	CallID          string    `json:"callId"`
 	Team            string    `json:"team"`
-	JobID           string    `json:"jobId"`
+	RunUID          string    `json:"runUid"`
+	SessionUID      string    `json:"sessionUid"`
 	LeaseID         string    `json:"leaseId"`
-	Workload        string    `json:"workloadClientId,omitempty"`
 	Model           string    `json:"model"`
 	Project         string    `json:"project"`
 	Region          string    `json:"region"`
@@ -56,7 +56,7 @@ type Deps struct {
 	Verifier Verifier
 	Authz    Authz
 	Ledger   Ledger
-	Budget   JobBudget
+	Budget   RunBudget
 	Audit    Auditor
 	Tokens   TokenSource
 	// Transport carries the outbound call. Nil means a plain http.Transport without proxy or redirects.
@@ -71,17 +71,17 @@ type Handler struct {
 	d      Deps
 	client *http.Client
 	mu     sync.Mutex
-	busy   map[string]int // open calls per team and job
+	busy   map[string]int // open calls per team and kjøring
 }
 
-// MaxCallsPerJob keeps one job from taking every in-flight slot of the runtime (night review S1).
-const MaxCallsPerJob = 2
+// MaxCallsPerRun keeps one kjøring from taking every in-flight slot of the runtime (night review S1).
+const MaxCallsPerRun = 2
 
-// enter takes one of the job's call slots; false when the job already has MaxCallsPerJob open.
+// enter takes one of the kjøring's call slots; false when it already has MaxCallsPerRun open.
 func (h *Handler) enter(key string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.busy[key] >= MaxCallsPerJob {
+	if h.busy[key] >= MaxCallsPerRun {
 		return false
 	}
 	h.busy[key]++
@@ -178,13 +178,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Attempt and lease first, so only a live attempt can learn that a model is denied.
+	// Kjøring and lease first, so only a live kjøring can learn that a model is denied.
 	g, err := h.d.Authz.Authorize(r.Context(), act, m[1])
 	switch {
 	case errors.Is(err, ErrNoAccess):
 		forbidden(w)
 		return
-	case err != nil || g.Team != act.Team || g.JobID != act.JobID || g.Attempt != act.Attempt || g.LeaseID == "" || g.Lease == nil:
+	case err != nil || g.Team != act.Team || g.RunUID != act.RunUID || g.LeaseID == "" || g.Lease == nil:
 		reply(w, http.StatusServiceUnavailable, "unavailable")
 		return
 	}
@@ -194,12 +194,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		forbidden(w)
 		return
 	}
-	jobKey := g.Team + "\x00" + g.JobID
-	if !h.enter(jobKey) {
+	runKey := g.Team + "\x00" + g.RunUID
+	if !h.enter(runKey) {
 		reply(w, http.StatusTooManyRequests, "too_many_calls")
 		return
 	}
-	defer h.leave(jobKey)
+	defer h.leave(runKey)
 
 	// Body is read only after authorization, with a size cap, so unauthenticated callers cannot hold the connection.
 	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(10 * time.Second))
@@ -221,20 +221,20 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	reserve := cost(int64(len(out)), h.cfg.Price.InputPerMTok) + cost(sent.GenerationConfig.MaxOutputTokens, h.cfg.Price.OutputPerMTok)
 
 	callID := newCallID()
-	rec := AuditRecord{CallID: callID, Team: g.Team, JobID: g.JobID, LeaseID: g.LeaseID, Workload: g.Workload,
+	rec := AuditRecord{CallID: callID, Team: g.Team, RunUID: g.RunUID, SessionUID: g.SessionUID, LeaseID: g.LeaseID,
 		Model: ModelNeon, Project: h.cfg.Project, Region: Location, RequestBytes: len(out), ReservedMicro: reserve}
 	// Admission is recorded in the same commit as the hold. No record, no hold, no call.
-	// The job's cap in fleet-control first; no 200 there, no call.
+	// The kjøring's cap in fleet-control first; no 200 there, no call.
 	detached := context.WithoutCancel(r.Context())
 	// Detached: a dropped client must not cut the wait and race the release ahead of the commit.
-	if err := h.d.Budget.Reserve(detached, g.JobID, g.LeaseID, callID, reserve); err != nil {
+	if err := h.d.Budget.Reserve(detached, g.RunUID, g.LeaseID, callID, reserve); err != nil {
 		if errors.Is(err, ErrCapExceeded) {
 			forbidden(w) // a definite refusal: no reservation exists
 			return
 		}
 		// The answer may be lost after fleet-control committed; release so the sweeper does not charge the full hold.
 		// shortcut: a 404 only means nothing was visible yet; a reserve still in flight past the client timeout is left to the sweeper, upgrade if that shows up in the audit.
-		_ = h.d.Budget.Release(detached, g.JobID, callID)
+		_ = h.d.Budget.Release(detached, g.RunUID, g.LeaseID, callID)
 		reply(w, http.StatusServiceUnavailable, "unavailable")
 		return
 	}
@@ -245,7 +245,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if err != nil {
-		_ = h.d.Budget.Release(detached, g.JobID, callID) // nothing was sent
+		_ = h.d.Budget.Release(detached, g.RunUID, g.LeaseID, callID) // nothing was sent
 		if errors.Is(err, ErrCapExceeded) {
 			forbidden(w)
 			return
@@ -259,7 +259,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer func() {
 		if open {
 			_ = h.d.Ledger.Keep(detached, callID)
-			_ = h.d.Budget.Settle(detached, g.JobID, callID, reserve)
+			_ = h.d.Budget.Settle(detached, g.RunUID, g.LeaseID, callID, reserve)
 		}
 	}()
 	status, resp, usage, gid, reason := h.dispatch(context.WithoutCancel(r.Context()), g, cl.Expires, out) // a dropped client does not cut the call: it runs to its deadline and settles the real cost (night review S2)
@@ -269,7 +269,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "ok":
 		actual := cost(usage.in, h.cfg.Price.InputPerMTok) + cost(usage.out, h.cfg.Price.OutputPerMTok)
 		_, err := h.d.Ledger.Settle(detached, callID, actual)
-		err = errors.Join(err, h.d.Budget.Settle(detached, g.JobID, callID, actual))
+		err = errors.Join(err, h.d.Budget.Settle(detached, g.RunUID, g.LeaseID, callID, actual))
 		open = false
 		rec.SettledMicro, rec.OverrunMicro = min(actual, reserve), max(actual-reserve, 0) // from usage, also when a settle fails
 		if err != nil {                                                                   // the audit row keeps the actual cost, so the ledger can be reconciled from it
@@ -286,7 +286,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(resp)
 	case "model_rejected", "model_auth", "model_quota", "token_failed", "lease_lost_before_send", "token_expired":
 		// Refused before any charge can exist: refund in full.
-		relErr := errors.Join(h.d.Ledger.Release(detached, callID), h.d.Budget.Release(detached, g.JobID, callID))
+		relErr := errors.Join(h.d.Ledger.Release(detached, callID), h.d.Budget.Release(detached, g.RunUID, g.LeaseID, callID))
 		open = false
 		if relErr != nil {
 			rec.SettledMicro = reserve
@@ -304,7 +304,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if usage.known { // lease lost or cancelled after the answer was decoded: withhold it, settle its real cost
 			actual := cost(usage.in, h.cfg.Price.InputPerMTok) + cost(usage.out, h.cfg.Price.OutputPerMTok)
 			_, err := h.d.Ledger.Settle(detached, callID, actual)
-			err = errors.Join(err, h.d.Budget.Settle(detached, g.JobID, callID, actual))
+			err = errors.Join(err, h.d.Budget.Settle(detached, g.RunUID, g.LeaseID, callID, actual))
 			open = false
 			rec.SettledMicro, rec.OverrunMicro = min(actual, reserve), max(actual-reserve, 0)
 			decision := "settled"
@@ -317,7 +317,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		// Transport error, 5xx, missing usage: Google may have charged. Keep the hold, which in
 		// fleet-control is a settle at the hold.
-		keepErr := errors.Join(h.d.Ledger.Keep(detached, callID), h.d.Budget.Settle(detached, g.JobID, callID, reserve))
+		keepErr := errors.Join(h.d.Ledger.Keep(detached, callID), h.d.Budget.Settle(detached, g.RunUID, g.LeaseID, callID, reserve))
 		open = false
 		if keepErr != nil {
 			reason = "ledger_failed"
@@ -347,7 +347,7 @@ func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, 
 	ctx, cancel := context.WithTimeout(parent, d)
 	defer cancel()
 	lost := make(chan struct{})
-	go func() { // cancel the open call when the lease, grant or job state changes, or the lease runs out
+	go func() { // cancel the open call when the lease, grant or kjøring state changes, or the lease runs out
 		t := time.NewTicker(h.cfg.RevalidateEvery)
 		defer t.Stop()
 		end := time.NewTimer(time.Hour)

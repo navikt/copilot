@@ -48,12 +48,11 @@ func newApplySetEnv(t *testing.T) *apisEnv {
 	return &apisEnv{t: t, db: db, srv: s, url: ts.URL}
 }
 
-// boundBinding proposes ns/name for repo and has a second team member approve it.
+// boundBinding creates ns/name for repo as a member of ns.
 func (e *apisEnv) boundBinding(ns, name string, repo int64) {
 	e.t.Helper()
-	pair := map[string][2]string{"team-a": {"A111111", "A222222"}, "team-b": {"B444444", "B555555"}}[ns]
-	e.want(http.StatusCreated, "POST", nsBase+ns+"/repositorybindings", person(pair[0]), bindingJSON(ns, name, repo, ciOrg))
-	e.want(http.StatusOK, "POST", nsBase+ns+"/repositorybindings/"+name+"/approval", person(pair[1]), `{"generation":1}`)
+	member := map[string]string{"team-a": "A111111", "team-b": "B444444"}[ns]
+	e.want(http.StatusCreated, "POST", nsBase+ns+"/repositorybindings", person(member), bindingJSON(ns, name, repo, ciOrg))
 }
 
 const ciSHA = "0123456789abcdef0123456789abcdef01234567"
@@ -233,8 +232,8 @@ func TestRealPostgresApplySetBranchFromLockedRow(t *testing.T) {
 	}
 }
 
-// A binding is never edited, so another default branch is a new proposal: unapproved, it selects nothing.
-func TestRealPostgresApplySetDefaultBranchNeedsApproval(t *testing.T) {
+// A binding is never edited, so another default branch is a new binding.
+func TestRealPostgresApplySetDefaultBranchNewBinding(t *testing.T) {
 	e := newApplySetEnv(t)
 	e.boundBinding("team-a", "app", ciRepo)
 	rel := func(c map[string]any) { c["ref"] = "refs/heads/release" }
@@ -242,8 +241,6 @@ func TestRealPostgresApplySetDefaultBranchNeedsApproval(t *testing.T) {
 	e.want(http.StatusOK, "POST", nsBase+"team-a/repositorybindings/app/revocation", person("A111111"), `{"reason":"branch"}`)
 	e.want(http.StatusCreated, "POST", nsBase+"team-a/repositorybindings", person("A111111"),
 		strings.Replace(bindingJSON("team-a", "rel", ciRepo, ciOrg), `"namespace":"team-a"}}`, `"namespace":"team-a","defaultBranch":"release"}}`, 1))
-	e.wantApply(http.StatusForbidden, ReasonDeclarationMismatch, applyBody("team-a", "rel"), rel)
-	e.want(http.StatusOK, "POST", nsBase+"team-a/repositorybindings/rel/approval", person("A222222"), `{"generation":1}`)
 	e.wantApply(http.StatusCreated, "", applyBody("team-a", "rel"), rel)
 	e.wantReason(http.StatusMethodNotAllowed, ReasonMethodNotAllowed, "PUT", nsBase+"team-a/repositorybindings/rel", person("A111111"), "{}")
 	b := decodeBinding(t, e.want(http.StatusOK, "GET", nsBase+"team-a/repositorybindings/app", person("A111111"), ""))

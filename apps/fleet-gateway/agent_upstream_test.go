@@ -201,7 +201,7 @@ func TestAgentUpstream_HappyPath(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("got %d %s", rec.Code, rec.Body)
 	}
-	if len(u.fetches) != 1 || u.fetches[0].Get("job_id") != "42" || u.fetches[0].Get("attempt") != "1" || u.fetches[0].Get("team") != "team-etterlevelse" {
+	if len(u.fetches) != 1 || u.fetches[0].Get("run_uid") != agentRunUID || u.fetches[0].Get("lease_id") != agentLeaseID {
 		t.Fatalf("fetches = %v", u.fetches)
 	}
 	ups := u.calls()
@@ -212,7 +212,7 @@ func TestAgentUpstream_HappyPath(t *testing.T) {
 		t.Errorf("OBO exchange = %v, want the person's token to the route's target", ex)
 	}
 	for k := range ups[0] {
-		if k != headerAgentAssertion && strings.HasPrefix(strings.ToLower(k), "fleet-") {
+		if l := strings.ToLower(k); k != headerAgentAssertion && (strings.HasPrefix(l, "fleet-") || strings.HasPrefix(l, "x-fleet-")) {
 			t.Errorf("header %s goes upstream", k)
 		}
 	}
@@ -220,7 +220,7 @@ func TestAgentUpstream_HappyPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("assertion: %v", err)
 	}
-	want := map[string]any{"job": "42", "attempt": "1", "profile": "team-etterlevelse/reviewer", "profile_uid": "66666666-6666-4666-8666-666666666666", "principal": "Delegated", "team": "team-etterlevelse", "tool": "get"}
+	want := map[string]any{"session": agentSessionUID, "run": agentRunUID, "profile": "team-etterlevelse/reviewer", "profile_uid": "66666666-6666-4666-8666-666666666666", "principal": "Delegated", "team": "team-etterlevelse", "tool": "get"}
 	for k, v := range want {
 		if c[k] != v {
 			t.Errorf("claim %s = %v, want %v", k, c[k], v)
@@ -368,6 +368,7 @@ func TestAgentUpstream_CacheBoundToLease(t *testing.T) {
 	u.mu.Lock()
 	u.lease["lease_id"] = newLease
 	u.person["lease_id"] = newLease
+	u.leaseHeader = newLease
 	u.mu.Unlock()
 	if rec := u.do(t, nil); rec.Code != http.StatusOK {
 		t.Fatalf("got %d %s", rec.Code, rec.Body)
@@ -377,13 +378,17 @@ func TestAgentUpstream_CacheBoundToLease(t *testing.T) {
 	}
 }
 
-// The lease is replaced between the lookup and the fetch: the token belongs to another lease.
+// fleet-control answers the token fetch for another pair: the token is not this run's or lease's.
 func TestAgentUpstream_LeaseReplacedDuringFetch(t *testing.T) {
-	u := newUpstreamEnv(t)
-	u.person["lease_id"] = "77777777-7777-4777-8777-777777777777"
-	wantStatus(t, u.do(t, nil), http.StatusForbidden, "McpUnavailable")
-	if len(u.calls()) != 0 {
-		t.Error("call went upstream")
+	for name, field := range map[string]string{"other lease": "lease_id", "other run": "run_uid"} {
+		t.Run(name, func(t *testing.T) {
+			u := newUpstreamEnv(t)
+			u.person[field] = "77777777-7777-4777-8777-777777777777"
+			wantStatus(t, u.do(t, nil), http.StatusForbidden, "McpUnavailable")
+			if len(u.calls()) != 0 {
+				t.Error("call went upstream")
+			}
+		})
 	}
 }
 
@@ -473,13 +478,15 @@ func TestAgentUpstream_CacheAtMostAMinute(t *testing.T) {
 func TestAgentUpstream_EvictedOnLeaseVerdict(t *testing.T) {
 	for name, stop := range map[string]func(e *upstreamEnv){
 		"lease 404": func(e *upstreamEnv) { e.leaseCode = http.StatusNotFound },
-		"cancel":    func(e *upstreamEnv) { e.lease["command"] = "cancel" },
+		"ttl zero":  func(e *upstreamEnv) { e.lease["lease_ttl_seconds"] = 0 },
 		"fetch 404": func(e *upstreamEnv) {
 			e.lease["lease_id"] = "99999999-9999-4999-8999-999999999999"
+			e.leaseHeader = "99999999-9999-4999-8999-999999999999"
 			e.personCode = http.StatusNotFound
 		},
 		"fetch 410": func(e *upstreamEnv) {
 			e.lease["lease_id"] = "99999999-9999-4999-8999-999999999999"
+			e.leaseHeader = "99999999-9999-4999-8999-999999999999"
 			e.personCode = http.StatusGone
 		},
 	} {
@@ -502,7 +509,7 @@ func TestAgentUpstream_EvictedOnLeaseVerdict(t *testing.T) {
 }
 
 func actorFor42() actorjwt.Actor {
-	return actorjwt.Actor{Team: "team-etterlevelse", JobID: "42", Attempt: "1"}
+	return actorjwt.Actor{Team: "team-etterlevelse", RunUID: agentRunUID}
 }
 
 // Only fleet-control's own no-store answers are verdicts; anything else is an outage.
@@ -603,6 +610,7 @@ func TestGateway_RedactsAssertion(t *testing.T) {
 	u.oboStatus = http.StatusInternalServerError
 	u.do(t, nil)
 	u.lease["lease_id"] = "99999999-9999-4999-8999-999999999999"
+	u.leaseHeader = "99999999-9999-4999-8999-999999999999"
 	u.personCode = http.StatusInternalServerError
 	u.do(t, nil)
 	personTok := u.person["token"].(string)

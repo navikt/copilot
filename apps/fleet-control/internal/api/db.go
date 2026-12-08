@@ -32,6 +32,7 @@ type dbConn interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
+//lint:ignore U1000 shortcut: the agentøkt create route of PR2 (#3812) sets the run deadline from it.
 func (d *DB) maxRuntimeOrDefault() time.Duration {
 	if d.maxRuntime <= 0 {
 		return defaultMaxRuntime

@@ -8,7 +8,6 @@ import (
 	"slices"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -17,31 +16,6 @@ import (
 )
 
 const testIssuer = "https://login.microsoftonline.com/test-tenant/v2.0"
-
-func waitForBlockedBackend(t *testing.T, db *DB, blocker uint32, done <-chan struct{}) uint32 {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	ticker := time.NewTicker(10 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		var pid uint32
-		if err := db.pool.QueryRow(ctx, `SELECT COALESCE(min(pid), 0) FROM pg_stat_activity
-			WHERE wait_event_type = 'Lock' AND $1::bigint = ANY(pg_blocking_pids(pid))`, int64(blocker)).Scan(&pid); err != nil {
-			t.Fatal(err)
-		}
-		if pid != 0 {
-			return pid
-		}
-		select {
-		case <-done:
-			return 0
-		case <-ctx.Done():
-			t.Fatal("request never reached the expected PostgreSQL lock")
-		case <-ticker.C:
-		}
-	}
-}
 
 // openTestDB connects to TEST_DATABASE_URL on a clean schema. Skips when unset.
 func openTestDB(t *testing.T) *DB {

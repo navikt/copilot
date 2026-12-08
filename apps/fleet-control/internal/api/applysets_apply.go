@@ -244,7 +244,7 @@ type applyOutcome struct {
 // submitServerTx can take the route lock.
 // workflowOK re-checks the token's workflow SHA against the allow-list before a stored result is returned.
 func (d *DB) applyObjects(ctx context.Context, c caller, gh *auth.GitHubClaims, uid, bodyHash string, decl *declaration, objs []applyObject,
-	requestID string, dev bool, workflowOK func() bool) (applyOutcome, error) {
+	requestID string, workflowOK func() bool) (applyOutcome, error) {
 	var out applyOutcome
 	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
 		out = applyOutcome{}
@@ -360,7 +360,7 @@ func (d *DB) applyObjects(ctx context.Context, c caller, gh *auth.GitHubClaims, 
 			if jerr := errors.Join(json.Unmarshal([]byte(rows[i].Labels), &m.Labels), json.Unmarshal([]byte(rows[i].Annots), &m.Annotations)); jerr != nil {
 				return jerr
 			}
-			r, serr := submitServerTx(ctx, tx, c, rows[i], m, o.Spec, o.sv, created[i], dev)
+			r, serr := submitServerTx(ctx, tx, c, rows[i], m, o.Spec, o.sv, created[i])
 			if serr != nil {
 				return ciSafe(serr)
 			}
@@ -470,7 +470,7 @@ var previewTxHook func(context.Context, pgx.Tx) error
 // uid, the token's repository and owner, approved, verified, not revoked), then per object, in a savepoint,
 // the expected-state guard and the submit. An object the apply would refuse is a cause with its reason only,
 // never a live value.
-func (d *DB) previewApply(ctx context.Context, c caller, gh *auth.GitHubClaims, uid string, objs []applyObject, dev bool) (previewOut, error) {
+func (d *DB) previewApply(ctx context.Context, c caller, gh *auth.GitHubClaims, uid string, objs []applyObject) (previewOut, error) {
 	out := previewOut{APIVersion: apiGroupVersion, Kind: "ApplySet", Status: previewStatus{Causes: []previewCause{}}}
 	results := []previewResultOut{}
 	ctx = context.WithValue(ctx, dryRunKey{}, true)
@@ -518,7 +518,7 @@ func (d *DB) previewApply(ctx context.Context, c caller, gh *auth.GitHubClaims, 
 			if err != nil {
 				return err
 			}
-			r, reason, err := previewObject(ctx, sp, c, uid, o, created[i], dev)
+			r, reason, err := previewObject(ctx, sp, c, uid, o, created[i])
 			if err != nil || reason != "" {
 				if rerr := sp.Rollback(ctx); rerr != nil {
 					return errors.Join(err, rerr)
@@ -547,7 +547,7 @@ func (d *DB) previewApply(ctx context.Context, c caller, gh *auth.GitHubClaims, 
 
 // previewObject is one object of the apply on tx, its row already locked: the expected-state guard,
 // submitServerTx, then DecideWrite on what it left. A refusal the apply would answer 4xx to is a reason.
-func previewObject(ctx context.Context, tx pgx.Tx, c caller, uid string, o applyObject, created, dev bool) (previewResultOut, string, error) {
+func previewObject(ctx context.Context, tx pgx.Tx, c caller, uid string, o applyObject, created bool) (previewResultOut, string, error) {
 	var res previewResultOut
 	row, err := lockServerRow(ctx, tx, o.sv.Namespace, o.sv.Name)
 	if err != nil {
@@ -564,7 +564,7 @@ func previewObject(ctx context.Context, tx pgx.Tx, c caller, uid string, o apply
 	if err = errors.Join(json.Unmarshal([]byte(row.Labels), &m.Labels), json.Unmarshal([]byte(row.Annots), &m.Annotations)); err != nil {
 		return res, "", err
 	}
-	r, err := submitServerTx(ctx, tx, c, row, m, o.Spec, o.sv, created, dev)
+	r, err := submitServerTx(ctx, tx, c, row, m, o.Spec, o.sv, created)
 	if err != nil {
 		code, reason := 0, ""
 		if se, ok := errors.AsType[*statusError](ciSafe(err)); ok {

@@ -75,7 +75,6 @@ func TestProdCallerGate(t *testing.T) {
 		{"POST", n + "mcpservers/svc/revocation"}, {"POST", n + "mcpservers/svc/rollback"},
 		{"GET", apisPrefix + "/agentprofiles"}, {"GET", n + "agentprofiles"}, {"POST", n + "agentprofiles"},
 		{"GET", n + "agentprofiles/p"}, {"PUT", n + "agentprofiles/p"}, {"POST", n + "agentprofiles/p/approval"},
-		{"GET", n + "agentjobs"}, {"POST", n + "agentjobs"}, {"GET", n + "agentjobs/j"}, {"POST", n + "agentjobs/j/termination"},
 		{"HEAD", apisPrefix + "/whoami"}, {"HEAD", n + "mcpservers"},
 	}
 	t.Run("switch on", func(t *testing.T) {
@@ -107,13 +106,13 @@ func TestProdCallerGate(t *testing.T) {
 	})
 	t.Run("401 before 403", func(t *testing.T) {
 		h := prodCallerHandler(t, prodRoutesServers)
-		if rec := do(t, h, "GET", n+"agentjobs", "", ""); rec.Code != http.StatusUnauthorized {
+		if rec := do(t, h, "GET", n+"agentprofiles", "", ""); rec.Code != http.StatusUnauthorized {
 			t.Errorf("no token: got %d, want 401", rec.Code)
 		}
 	})
 	t.Run("path tricks never reach a listed handler", func(t *testing.T) {
 		h := prodCallerHandler(t, prodRoutesServers)
-		for _, p := range []string{apisPrefix + "/whoami/", apisPrefix + "/whoami/x", n + "mcpservers/", n + "mcpservers/svc/", n + "mcpservers/svc/approval/", n + "mcpservers/../agentjobs", n + "mcpservers/%2e%2e/agentjobs", apisPrefix + "//namespaces/team-a/agentjobs", n + "mcpservers/svc/history/"} {
+		for _, p := range []string{apisPrefix + "/whoami/", apisPrefix + "/whoami/x", n + "mcpservers/", n + "mcpservers/svc/", n + "mcpservers/svc/approval/", n + "mcpservers/../agentprofiles", n + "mcpservers/%2e%2e/agentprofiles", apisPrefix + "//namespaces/team-a/agentprofiles", n + "mcpservers/svc/history/"} {
 			for _, m := range []string{"GET", "POST", "PUT"} {
 				if rec := do(t, h, m, p, tok, ""); rec.Code == through || rec.Code == http.StatusOK {
 					t.Errorf("%s %s: got %d (%s), reached a handler", m, p, rec.Code, rec.Body)
@@ -123,7 +122,7 @@ func TestProdCallerGate(t *testing.T) {
 	})
 	t.Run("denied route with an invalid name is still 403", func(t *testing.T) {
 		h := prodCallerHandler(t, prodRoutesServers)
-		if rec := do(t, h, "POST", nsBase+"Not_A_Label/agentjobs", tok, ""); rec.Code != http.StatusForbidden {
+		if rec := do(t, h, "POST", nsBase+"Not_A_Label/agentprofiles", tok, ""); rec.Code != http.StatusForbidden {
 			t.Errorf("got %d (%s), want 403 before name validation", rec.Code, rec.Body)
 		}
 		if rec := do(t, h, "GET", nsBase+"Not_A_Label/mcpservers", tok, ""); rec.Code != http.StatusBadRequest {
