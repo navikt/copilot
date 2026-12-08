@@ -229,13 +229,13 @@ type apisHandler func(w http.ResponseWriter, r *http.Request, c caller, db *DB) 
 // database unavailable is 503. Membership is checked by the handler, before
 // any lookup.
 func (s *server) apis(a *auth.Authz, adminClientID string, teams auth.TeamDirectory, kind string, h apisHandler) http.HandlerFunc {
-	return s.apisFor(a, adminClientID, teams, kind, false, h)
+	return s.apisFor(a, adminClientID, teams, kind, false, false, h)
 }
 
 // apisFor is apis; delegated also lets a person's token from another app
 // through, with caller.ClientID set. Teams are looked up for both, so an
 // order through the app can require membership of the profile's team (F148).
-func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDirectory, kind string, delegated bool, h apisHandler) http.HandlerFunc {
+func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDirectory, kind string, delegated, dryOK bool, h apisHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// Always server-made: a caller-supplied value could carry personal data into audit and logs.
 		var id [16]byte
@@ -287,6 +287,15 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 			writeStatus(w, r, kind, errDBUnavailable)
 			return
 		}
+		dry, err := parseDryRun(r, dryOK)
+		if err != nil {
+			writeStatus(w, r, kind, err)
+			return
+		}
+		if dry {
+			writeStatus(w, r, kind, dryRun(ctx, db, func(ctx context.Context, tx *DB) error { return h(w, r.WithContext(ctx), c, tx) }))
+			return
+		}
 		if r.Method != http.MethodGet && displayName != "" {
 			// A missing name only costs the UI a fallback to the ident; never block the write.
 			if err := db.rememberName(ctx, ident, displayName); err != nil {
@@ -303,6 +312,13 @@ func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID str
 		return
 	}
 	ns := apisPrefix + "/namespaces/{namespace}/"
+	// dryRunnable are the writes that take ?dryRun=All; every other route refuses it.
+	dryRunnable := map[string]bool{
+		"POST " + ns + "mcpservers": true, "PUT " + ns + "mcpservers/{name}": true,
+		"POST " + ns + "agentprofiles": true, "PUT " + ns + "agentprofiles/{name}": true,
+		"POST " + ns + "workloadbindings": true, "PUT " + ns + "workloadbindings/{name}": true,
+		"POST " + ns + "repositorybindings": true,
+	}
 	routes := []struct {
 		pattern, kind string
 		h             apisHandler
@@ -351,7 +367,7 @@ func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID str
 		{"POST " + ns + "repositorybindings/{name}/revocation", "repositorybindings", revokeBinding},
 	}
 	for _, rt := range routes {
-		h := s.apis(a, adminClientID, teams, rt.kind, rt.h)
+		h := s.apisFor(a, adminClientID, teams, rt.kind, false, dryRunnable[rt.pattern], rt.h)
 		if rt.pattern == "GET "+apisPrefix+"/agentprofiles" {
 			h = s.withProfileQueue(h)
 		}
@@ -363,7 +379,7 @@ func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID str
 		"GET " + ns + "agentjobs/{name}":              getJobV1,
 		"POST " + ns + "agentjobs/{name}/termination": terminateJobV1,
 	} {
-		mux.HandleFunc(pattern, s.apisFor(a, adminClientID, teams, "agentjobs", true, h))
+		mux.HandleFunc(pattern, s.apisFor(a, adminClientID, teams, "agentjobs", true, false, h))
 	}
 }
 

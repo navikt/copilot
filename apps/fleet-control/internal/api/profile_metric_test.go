@@ -85,7 +85,7 @@ func TestLegacyProfileClusters(t *testing.T) {
 	waitFor("periodic update", func() bool { return gaugeOf("prod-gcp") == 3 })
 
 	// A failed count keeps the last value: unknown is not 0.
-	db.pool.Close()
+	db.Close()
 	time.Sleep(150 * time.Millisecond)
 	if v := gaugeOf("prod-gcp"); v != 3 {
 		t.Errorf("after failed counts prod-gcp = %v, want 3 kept", v)

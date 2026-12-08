@@ -348,7 +348,7 @@ func TestRealPostgresLeaseLookupProfileChangesBetweenReads(t *testing.T) {
 
 func assertLeaseLookupAfterProfileRead(t *testing.T, e *jobEnv, l Lease, change func()) {
 	t.Helper()
-	cfg := e.db.pool.Config()
+	cfg := e.db.pool.(*pgxpool.Pool).Config()
 	changed := false
 	cfg.ConnConfig.Tracer = beforeLeaseRead(func() {
 		change()

@@ -826,6 +826,9 @@ func (s *server) submitBindingHTTP(w http.ResponseWriter, r *http.Request, c cal
 	if err = db.submitBinding(r.Context(), c, in.Metadata, spec, resolved, create); err != nil {
 		return err
 	}
+	if err = setDecision(r.Context(), w, db, "workloadbindings", ns, in.Metadata.Name); err != nil {
+		return err
+	}
 	code := http.StatusOK
 	if create {
 		code = http.StatusCreated
