@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -57,8 +58,7 @@ func TestRealPostgresForeignEqualsMissing(t *testing.T) {
 						body = g.put(name)
 					}
 					code, out := e.do(rt.method, nsBase+ns+"/"+kind+"/"+name+rt.path, stranger, body)
-					// details.name echoes the requested name.
-					return code, strings.Replace(out, `"name":"`+name+`"}`, `"name":"?"}`, 1)
+					return code, maskName(t, out, name)
 				}
 				fc, fb := call(g.existing)
 				mc, mb := call("does-not-exist")
@@ -70,10 +70,40 @@ func TestRealPostgresForeignEqualsMissing(t *testing.T) {
 			// Creating a taken name must not answer AlreadyExists to a stranger.
 			fc, fb = e.do("POST", nsBase+ns+"/"+kind, stranger, g.create(g.existing))
 			mc, mb = e.do("POST", nsBase+ns+"/"+kind, stranger, g.create("unused"))
-			fb = strings.Replace(fb, `"name":"`+g.existing+`"}`, `"name":"unused"}`, 1)
 			same(t, "create", fc, fb, mc, mb)
 		})
 	}
+}
+
+// An operator sees only objects waiting for the operator group; one that is not waiting answers like a missing one.
+func TestRealPostgresOperatorApprovalNotWaitingEqualsMissing(t *testing.T) {
+	e := newWBEnv(t)
+	e.publishBinding("x", studioWL)
+	for kind, existing := range map[string]string{"agentprofiles": "assistant", "workloadbindings": "x"} {
+		base := nsBase + "aksel-studio/" + kind + "/"
+		fc, fb := e.do("GET", base+existing+"/operatorapproval", appOpTok, "")
+		mc, mb := e.do("GET", base+"does-not-exist/operatorapproval", appOpTok, "")
+		fb, mb = maskName(t, fb, existing), maskName(t, mb, "does-not-exist")
+		if fc != 404 || !strings.Contains(fb, `"reason":"NotFound"`) || fc != mc || fb != mb {
+			t.Errorf("%s: not waiting %d %s, missing %d %s", kind, fc, fb, mc, mb)
+		}
+	}
+}
+
+// maskName checks that details.name echoes the requested name and blanks only that field.
+func maskName(t *testing.T, body, name string) string {
+	t.Helper()
+	var st map[string]any
+	if err := json.Unmarshal([]byte(body), &st); err != nil {
+		t.Fatalf("not JSON: %s", body)
+	}
+	d, _ := st["details"].(map[string]any)
+	if d == nil || d["name"] != name {
+		t.Fatalf("details.name is not %q: %s", name, body)
+	}
+	d["name"] = "?"
+	out, _ := json.Marshal(st)
+	return string(out)
 }
 
 func TestBindingGuardWantsPersonToken(t *testing.T) {
