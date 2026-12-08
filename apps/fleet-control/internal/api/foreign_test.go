@@ -9,6 +9,7 @@ import (
 // so nobody can probe names. NotTeamMember through a team's app (F148) is the one exception.
 func TestRealPostgresForeignEqualsMissing(t *testing.T) {
 	e := newWBEnv(t)
+	e.srv.githubOrgID = testOrgID
 	const ns = "aksel-studio"
 	e.publish(ns, "x", "A111111", "search")
 	e.publishBinding("x", studioWL)
