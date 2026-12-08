@@ -87,14 +87,14 @@ const FLEET: { name: string; status: string; variant: "success" | "info" | "neut
     name: "fleet-runtime",
     status: "Ikke bygget",
     variant: "neutral",
-    text: "Sandkasse per agentjobb, stengt for trafikk ut. Prøves ut først.",
+    text: "Sandkasse per agentøkt, stengt for trafikk ut. Prøves ut først.",
   },
 ];
 
 const VISION: { title: string; text: string }[] = [
   {
-    title: "Ola starter en jobb i appen",
-    text: "Appen starter en agentjobb gjennom jobb-API-et i fleet-control og får en jobb-ID. Jobben kjører i en egen sandkasse i fleet-runtime.",
+    title: "Ola starter en økt i appen",
+    text: "Appen starter en agentøkt gjennom økt-API-et i fleet-control og får en økt-ID. Hver kjøring går i en egen sandkasse i fleet-runtime.",
   },
   {
     title: "Agenten spør teamets egen modell",

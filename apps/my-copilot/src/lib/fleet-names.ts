@@ -10,47 +10,6 @@ export const hasCondition = (obj: { status: { conditions?: { type: string; statu
 /** The person's name, or the NAVident when fleet-control has no name for them (older rows). */
 export const actorName = (a: { name: string; displayName?: string }) => a.displayName || a.name;
 
-// Why fleet-control stopped a job (AgentJob condition reason, fleet-control docs/states.md).
-const STOP_CAUSE: Record<string, string> = {
-  KillSwitch: "Fleet er satt på pause.",
-  SandboxRejected: "Sandkassen stoppet jobben.",
-  BudgetExceeded: "Jobben brukte opp budsjettet sitt.",
-  DeadlineExceeded: "Jobben gikk over tidsfristen.",
-  BindingNarrowed: "Appen mistet tilgangen til agentprofilen.",
-  BindingRevoked: "App-tilgangen ble avpublisert.",
-  ProfilePrincipalChanged: "Agentprofilen ble endret, så jobben måtte stoppes.",
-  ProfileNotLive: "Agentprofilen er ikke lenger i bruk.",
-};
-const FAILED = new Set(["Failed", "SandboxRejected", "DeadlineExceeded"]);
-
-type StoppedJob = {
-  status: {
-    conditions?: { type: string; status: string; reason: string; message?: string }[];
-    stoppedBy?: { kind?: string; name: string; displayName?: string; team?: string };
-  };
-};
-
-/**
- * How a stopped job reads: «Avbrutt» for Killed and for Failed with a stop cause, «Feilet» otherwise.
- * who and why are left out when fleet-control does not know them (older jobs); nothing is guessed,
- * and a NAVident is never shown.
- */
-export function jobStop(job: StoppedJob): { label: string; who?: string; why?: string; message?: string } | undefined {
-  const c = job.status.conditions?.find((x) => x.status === "True" && (x.type === "Killed" || x.type === "Failed"));
-  if (!c) return undefined;
-  const by = job.status.stoppedBy;
-  let who: string | undefined;
-  if (by?.kind === "System") who = "Fleet";
-  else if (by?.displayName) who = by.displayName;
-  else if (by?.team) who = by.kind === "Application" ? `en app på ${by.team}` : `en person på ${by.team}`;
-  return {
-    label: c.type === "Killed" || !FAILED.has(c.reason) ? "Avbrutt" : "Feilet",
-    who,
-    why: STOP_CAUSE[c.reason],
-    message: c.message || undefined,
-  };
-}
-
 export const refKey = (r: { namespace: string; name: string }) => `${r.namespace}/${r.name}`;
 
 /**

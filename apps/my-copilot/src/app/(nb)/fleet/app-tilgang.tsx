@@ -129,7 +129,7 @@ function Approve({ b, operator }: { b: WorkloadBinding; operator?: boolean }) {
     <ConfirmForm
       onSubmit={post.onSubmit}
       heading={`Godkjenne versjon ${p.generation} av App-tilgangen ${b.metadata.name}?`}
-      question={`Du godkjenner for ${who} at appene over kan bestille agentjobber med agentprofilen ${p.spec?.profileRef.name}.`}
+      question={`Du godkjenner for ${who} at appene over kan bestille agentøkter med agentprofilen ${p.spec?.profileRef.name}.`}
       confirm={`Godkjenn for ${who}`}
       variant="secondary"
       busy={post.busy}
@@ -149,7 +149,7 @@ function Revoke({ b }: { b: WorkloadBinding }) {
     <ConfirmForm
       onSubmit={post.onSubmit}
       heading="Fjerne App-tilgangen?"
-      question={`Appene kan ikke bestille nye agentjobber, og jobber som kjører, stoppes. Vil du gi tilgang igjen, må både ${b.metadata.namespace} og team copilot godkjenne på nytt.`}
+      question={`Appene kan ikke bestille nye agentøkter, og kjøringer som går, stoppes. Vil du gi tilgang igjen, må både ${b.metadata.namespace} og team copilot godkjenne på nytt.`}
       confirm="Fjern tilgang…"
       confirmModal="Fjern tilgang"
       busy={post.busy}
@@ -199,8 +199,8 @@ export function BindingDetail({
     <VStack gap="space-24">
       <VStack gap="space-8">
         <BodyLong>
-          App-tilgang sier hvilke Nais-apper i {team} som kan bestille agentjobber med en agentprofil. Agentprofilen
-          sier hva agenten får gjøre.
+          App-tilgang sier hvilke Nais-apper i {team} som kan bestille agentøkter med en agentprofil. Agentprofilen sier
+          hva agenten får gjøre.
         </BodyLong>
         <BodyLong>Neste steg: {s.next}</BodyLong>
       </VStack>
@@ -349,7 +349,7 @@ export function BindingForm({
         )}
         <CheckboxGroup
           legend="Apper"
-          description="Appene som kan bestille agentjobber med agentprofilen. Fleet slår opp klient-ID-en selv."
+          description="Appene som kan bestille agentøkter med agentprofilen. Fleet slår opp klient-ID-en selv."
           defaultValue={current.map(key)}
           error={err("workloads")}
         >
