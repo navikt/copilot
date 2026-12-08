@@ -91,10 +91,14 @@ type Config struct {
 	// RoutesSource is git (default, PILOT_ROUTES_FILE only) or fleet-control (#2641).
 	RoutesSource string
 	// RoutesShadowSource fleet-control compares snapshots with the Git table without serving them (#2760).
-	RoutesShadowSource     string
-	FleetControlURL        string
-	FleetControlAudience   string
-	TexasTokenEndpoint     string // M2M token for fleet-control
+	RoutesShadowSource   string
+	FleetControlURL      string
+	FleetControlAudience string
+	TexasTokenEndpoint   string // M2M token for fleet-control
+	// Agent ingress (#3768): all three set mounts /agent/v1/mcp, all empty is off.
+	AgentClientIDs         string // AGENT_INGRESS_CLIENT_IDS: azp of fleet-gateway-runtime's app
+	ActorJWTIssuer         string
+	ActorJWTAudience       string
 	EntraScope             string
 	AzureClientID          string
 	AzureClientSecret      string
@@ -236,6 +240,9 @@ func loadConfigFromEnv() (*Config, error) {
 		FleetControlURL:         strings.TrimRight(strings.TrimSpace(os.Getenv("FLEET_CONTROL_URL")), "/"),
 		FleetControlAudience:    strings.TrimSpace(os.Getenv("FLEET_CONTROL_AUDIENCE")),
 		TexasTokenEndpoint:      strings.TrimSpace(os.Getenv("NAIS_TOKEN_ENDPOINT")),
+		AgentClientIDs:          strings.TrimSpace(os.Getenv("AGENT_INGRESS_CLIENT_IDS")),
+		ActorJWTIssuer:          strings.TrimSpace(os.Getenv("ACTOR_JWT_ISSUER")),
+		ActorJWTAudience:        strings.TrimSpace(os.Getenv("ACTOR_JWT_AUDIENCE")),
 		EntraScope:              entraScope,
 		AzureClientID:           strings.TrimSpace(os.Getenv("AZURE_APP_CLIENT_ID")),
 		AzureClientSecret:       strings.TrimSpace(os.Getenv("AZURE_APP_CLIENT_SECRET")),
@@ -406,6 +413,9 @@ func validateConfig(cfg *Config) error {
 	}
 	if err := config.ValidateHTTPURL(cfg.AzureIssuer, false); err != nil {
 		return fmt.Errorf("invalid AZURE_OPENID_CONFIG_ISSUER: %w", err)
+	}
+	if _, _, _, err := agentConfig(cfg); err != nil {
+		return err
 	}
 	if cfg.ProbeEnabled {
 		if err := config.ValidateHTTPURL(cfg.TexasIntrospectEndpoint, false); err != nil {
