@@ -42,7 +42,7 @@ func listOperatorQueue(w http.ResponseWriter, r *http.Request, _ caller, db *DB)
 	if err != nil || len(q["awaitingOperatorApproval"]) != 1 || q.Get("awaitingOperatorApproval") != "true" || q.Has("awaitingApprovalBy") {
 		return stErr(http.StatusBadRequest, ReasonBadRequest, "only ?awaitingOperatorApproval=true is supported")
 	}
-	limit, after, err := parsePage(r)
+	limit, after, err := parseNamespacedPage(r)
 	if err != nil {
 		return err
 	}

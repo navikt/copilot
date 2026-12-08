@@ -117,7 +117,7 @@ export function KillSwitches({ items }: { items: KillSwitch[] }) {
       {items.length > 0 && (
         <VStack gap="space-12">
           {items.map((s) => (
-            <Release key={s.metadata.namespace ?? "global"} s={s} />
+            <Release key={`${s.metadata.name}/${s.metadata.namespace ?? ""}`} s={s} />
           ))}
         </VStack>
       )}

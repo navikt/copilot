@@ -185,6 +185,30 @@ describe("fleet-control client", () => {
     ]);
   });
 
+  it.each([
+    ["history", () => fleetApi.history("mcpservers", "team-a", "svc"), { at: "x", action: "a" }],
+    ["runtime bindings", () => fleetApi.runtimeBindings(), srv("rt")],
+    ["apps", () => fleetApi.apps("team-a"), { name: "app", environment: "dev-gcp" }],
+    [
+      "kill switches",
+      () => fleetApi.killSwitches(),
+      {
+        metadata: { name: "team", namespace: "team-a" },
+        status: { engaged: true, reason: "r", setAt: "x", setByOperator: true },
+      },
+    ],
+  ] as const)("reads every page of %s", async (_, call, item) => {
+    vi.stubEnv("FLEET_CONTROL_URL", "http://fc");
+    const fetch = vi.fn<(url: string) => Promise<Response>>(async (url) =>
+      url.includes("continue=c1")
+        ? json({ kind: "KillSwitchList", items: [item] })
+        : json({ kind: "KillSwitchList", items: [item], metadata: { continue: "c1" } })
+    );
+    vi.stubGlobal("fetch", fetch);
+    expect((await call()).items).toHaveLength(2);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it("reads past 100 pages and stops on a repeated cursor", async () => {
     vi.stubEnv("FLEET_CONTROL_URL", "http://fc");
     let calls = 0;
@@ -270,83 +294,25 @@ describe("fleet-control client", () => {
 });
 
 describe("killSwitchList", () => {
+  const active = {
+    metadata: { name: "global" },
+    status: { engaged: true, reason: "r", setBy: { kind: "User", team: "copilot" }, setAt: "x", setByOperator: true },
+  };
+  const list = (...items: unknown[]) => ({ kind: "KillSwitchList", items });
   it("passes a well-formed list", () => {
-    const items = [
-      {
-        metadata: { name: "global" },
-        status: {
-          engaged: true,
-          reason: "r",
-          setBy: { kind: "User", team: "copilot" },
-          setAt: "x",
-          setByOperator: true,
-        },
-      },
-    ];
-    expect(killSwitchList({ kind: "KillSwitchList", items }).items).toEqual(items);
+    const team = { ...active, metadata: { name: "team", namespace: "global" } };
+    expect(killSwitchList(list(active, team)).items).toEqual([active, team]);
   });
   it.each([
     ["another kind", { kind: "MCPServerList", items: [] }],
     ["no items", { kind: "KillSwitchList" }],
-    [
-      "an unknown name",
-      {
-        kind: "KillSwitchList",
-        items: [
-          {
-            ...{
-              metadata: { name: "global" },
-              status: {
-                engaged: true,
-                reason: "r",
-                setBy: { kind: "User", team: "copilot" },
-                setAt: "x",
-                setByOperator: true,
-              },
-            },
-            metadata: { name: "ci" },
-          },
-        ],
-      },
-    ],
-    [
-      "a team without namespace",
-      {
-        kind: "KillSwitchList",
-        items: [
-          {
-            ...{
-              metadata: { name: "global" },
-              status: {
-                engaged: true,
-                reason: "r",
-                setBy: { kind: "User", team: "copilot" },
-                setAt: "x",
-                setByOperator: true,
-              },
-            },
-            metadata: { name: "team" },
-          },
-        ],
-      },
-    ],
-    [
-      "a switch that is off",
-      { kind: "KillSwitchList", items: [{ metadata: { name: "global" }, status: { engaged: false } }] },
-    ],
+    ["an unknown name", list({ ...active, metadata: { name: "ci" } })],
+    ["a team without namespace", list({ ...active, metadata: { name: "team" } })],
+    ["a global switch with a namespace", list({ ...active, metadata: { name: "global", namespace: "team-a" } })],
+    ["a switch that is off", list({ ...active, status: { ...active.status, engaged: false } })],
+    ["no setByOperator", list({ ...active, status: { ...active.status, setByOperator: undefined } })],
     ["null", null],
-    [
-      "a malformed field",
-      {
-        kind: "KillSwitchList",
-        items: [
-          {
-            metadata: { name: "global" },
-            status: { engaged: true, reason: {}, setBy: { kind: "User" }, setAt: "x", setByOperator: true },
-          },
-        ],
-      },
-    ],
+    ["a malformed field", list({ ...active, status: { ...active.status, reason: {} } })],
   ])("treats %s as unavailable, never as off", (_, data) => {
     expect(() => killSwitchList(data)).toThrow(FleetControlError);
   });

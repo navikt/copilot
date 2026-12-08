@@ -148,6 +148,8 @@ func TestRealPostgresServerPagination(t *testing.T) {
 				"continue=" + base64.RawURLEncoding.EncodeToString([]byte(`{"ns":"Team-A","name":"server-01"}`)),
 				"continue=" + base64.RawURLEncoding.EncodeToString([]byte(`{"ns":"team-a","name":""}`)),
 				"continue=" + base64.RawURLEncoding.EncodeToString([]byte(`{"ns":"team-a","name":"x","id":3}`)),
+				"continue=" + base64.RawURLEncoding.EncodeToString([]byte(`{"id":3}`)),
+				"continue=" + base64.RawURLEncoding.EncodeToString([]byte(`{"name":"server-01"}`)),
 			} {
 				t.Run(query, func(t *testing.T) {
 					e := &apisEnv{t: t, url: env.url}

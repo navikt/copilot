@@ -160,6 +160,8 @@ func TestProdCallerQuery(t *testing.T) {
 		{"semicolon", list + "?limit=1;all=true", http.StatusBadRequest},
 		{"limit on namespace list", n + "mcpservers?limit=1", http.StatusServiceUnavailable},
 		{"continue on whoami", apisPrefix + "/whoami?continue=abc", http.StatusBadRequest},
+		{"paging on history", n + "mcpservers/x/history?limit=1&continue=abc", http.StatusServiceUnavailable},
+		{"unknown key on history", n + "mcpservers/x/history?all=true", http.StatusBadRequest},
 		{"continue on a server", n + "mcpservers/x?continue=abc", http.StatusBadRequest},
 		{"limit on apps", n + "apps?limit=1", http.StatusServiceUnavailable},
 		{"query on whoami", apisPrefix + "/whoami?x=1", http.StatusBadRequest},
