@@ -62,7 +62,7 @@ Shape constraints: `status IN ('draft','published','revoked')` and
 (`store/migrations/002_write.sql:5-6`). Per generation: `approved_via IN
 ('platform','auto','seed')` (`store/migrations/014_platform_approval.sql:13`),
 `auto` has no approver (`014_platform_approval.sql:20-21`), and
-`self_approved` matches the people on the row (`014_platform_approval.sql:17-19`). A generation of CI origin is never `self_approved` (`20261208T1900_approval_hardening.sql`), and since `20261209T1200` no new row is (F181).
+`self_approved` matches the people on the row (`014_platform_approval.sql:17-19`). A generation of CI origin is never `self_approved` (`20261208T1900_approval_hardening.sql`), and since `20261209T1400` no new row is (F181).
 
 Conditions on read (`api/servers_read.go:208-245`): `Published`
 (`NeverApproved`/`Approved`/`RolledBack`/`Revoked`), `PendingApproval`
