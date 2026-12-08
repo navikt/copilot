@@ -32,6 +32,7 @@ import (
 	"github.com/navikt/copilot/fleet-gateway/internal/routing"
 	"github.com/navikt/copilot/fleet-gateway/internal/teamtoken"
 	"github.com/navikt/copilot/fleet-gateway/internal/ttlmap"
+	"github.com/navikt/copilot/lib/actorjwt"
 )
 
 // Gateway implements the fleet-gateway OAuth 2.1 authorization server and MCP proxy.
@@ -62,6 +63,10 @@ type Gateway struct {
 
 	TeamTokens proxy.TeamTokenSource
 	probe      *probe.Handler // nil unless PROBE_ENABLED
+
+	agent *agentIngress // nil unless the agent ingress is configured (#3768)
+	// agentUpstream sends a verified agent call on; nil refuses it with McpUnavailable until #3745.
+	agentUpstream func(http.ResponseWriter, *http.Request, routing.Route)
 }
 
 // Per-user and global probes per minute (#2985).
@@ -165,6 +170,19 @@ func newGateway(cfg *Config, now func() time.Time) (*Gateway, error) {
 				store.Close()
 			}
 			return nil, err
+		}
+	}
+	gw.riskCaller = agentCallerFromContext
+	if clients, iss, aud, err := agentConfig(cfg); err != nil {
+		if ownedStore {
+			store.Close()
+		}
+		return nil, err
+	} else if clients != nil {
+		gw.agent = &agentIngress{
+			introspectURL: cfg.TexasIntrospectEndpoint, issuer: cfg.AzureIssuer, audience: cfg.AzureClientID, clients: clients,
+			actorIssuer: iss, actorAudience: aud, fleetControl: &fleetControlRoutes{cfg: cfg, client: cfg.HTTPClient},
+			client: cfg.HTTPClient, now: now,
 		}
 	}
 	gw.routeTable.Store(table)
@@ -277,12 +295,17 @@ func (g *Gateway) routes() http.Handler {
 	// Two method-less, disjoint patterns, as before routing.Table: no /mcp/ subtree,
 	// so /mcp, /mcp/ and trailing slashes stay plain 404s and are never redirected.
 	mux.HandleFunc("/mcp/{ns}/{name}", g.routeDispatch)
+	if g.agent != nil {
+		mux.HandleFunc("/agent/v1/mcp/{ns}/{name}", g.agentDispatch)
+	}
 	mux.HandleFunc("/mcp/{name}", g.oldRoutePathHandler)
 	return g.loggingMiddleware(mux)
 }
 
 // routeDispatch serves /mcp/<namespace>/<name> from the current routing.Table.
 func (g *Gateway) routeDispatch(w http.ResponseWriter, r *http.Request) {
+	// The person path takes no agent call: agent headers from a client are dropped, never read (#3768).
+	stripAgentHeaders(r.Header)
 	table := g.table() // one load: a swap between lookup and check must not turn 503 into 404
 	route, ok := table.RoutesByPath["/mcp/"+r.PathValue("ns")+"/"+r.PathValue("name")]
 	if !ok && g.cfg.RoutesSource == routesSourceFleetControl && len(table.Routes) == 0 {
@@ -510,6 +533,15 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	if gw.agent != nil {
+		vctx, vcancel := context.WithTimeout(ctx, 30*time.Second)
+		gw.agent.actor, err = actorjwt.New(vctx, cfg.ActorJWTIssuer, cfg.HTTPClient, nil)
+		vcancel()
+		if err != nil {
+			slog.Error("Failed to load the actor JWT issuer for the agent ingress", "error", err)
+			os.Exit(1)
+		}
+	}
 	gw.startSweeper(ctx, defaultSweepInterval)
 	gw.initMetrics()
 	gw.startRouteSync(ctx, fleetControlSyncInterval)

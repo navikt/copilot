@@ -146,6 +146,7 @@ jobs:
               - '.github/workflows/ci.yaml'
             fleet-gateway:
               - 'apps/fleet-gateway/**'
+              - 'lib/actorjwt/**'
               # TestProdRouteToolsExist reads these servers' tool lists (#2447).
               - 'apps/mcp-onboarding/**'
               - 'apps/mcp-kodeverk/**'
