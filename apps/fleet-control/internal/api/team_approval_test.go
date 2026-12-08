@@ -211,3 +211,16 @@ func TestRealPostgresNoticeDelivery(t *testing.T) {
 		t.Fatal("delivery left no audit row")
 	}
 }
+
+// A dry run publishes nothing and queues no notice: the outbox row goes with the rollback.
+func TestRealPostgresDryRunQueuesNoNotice(t *testing.T) {
+	e := newApisEnv(t)
+	e.publish("aksel-studio", "egen", "A555555", "les")
+	e.want(201, "POST", nsBase+"aksel-studio/agentprofiles?dryRun=All", person("A111111"), profileJSON("aksel-studio", "own", "", "aksel-studio/egen=les"))
+	if got := e.outbox(); len(got) != 0 {
+		t.Fatalf("a dry run queued a notice: %q", got)
+	}
+	if n := e.count(`SELECT count(*) FROM agent_profile_resources`); n != 0 {
+		t.Fatalf("a dry run kept %d profiles", n)
+	}
+}

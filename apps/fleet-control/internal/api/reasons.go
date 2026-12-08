@@ -79,5 +79,12 @@ const (
 	ReasonServiceUnavailable        = "ServiceUnavailable"
 	ReasonStaleResourceVersion      = "StaleResourceVersion"
 	ReasonSubmitterNotPerson        = "SubmitterNotPerson"
+	ReasonRateLimited               = "RateLimited"
+	ReasonStaleRun                  = "StaleRun"
+	ReasonOperationConflict         = "OperationConflict"
+	ReasonConflict                  = "Conflict"
+	ReasonPersonDraftPending        = "PersonDraftPending"
+	ReasonExistsOutsideGit          = "ExistsOutsideGit"
+	ReasonChangedOutsideGit         = "ChangedOutsideGit"
 	ReasonUnknownClient             = "UnknownClient"
 )

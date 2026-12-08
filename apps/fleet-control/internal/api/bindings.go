@@ -100,6 +100,9 @@ func (s *server) createBinding(w http.ResponseWriter, r *http.Request, c caller,
 	if err := db.createRepoBinding(r.Context(), c, in.Metadata, sp); err != nil {
 		return err
 	}
+	if err := setDecision(r.Context(), w, db, "repositorybindings", ns, in.Metadata.Name); err != nil {
+		return err
+	}
 	return writeBinding(r.Context(), w, db, ns, in.Metadata.Name, http.StatusCreated)
 }
 

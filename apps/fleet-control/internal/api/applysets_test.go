@@ -35,6 +35,7 @@ func newApplySetEnv(t *testing.T) *apisEnv {
 		t.Fatal(err)
 	}
 	s := newServer()
+	s.cluster, s.operatorTeam = "dev-gcp", "platform"
 	s.githubOrgID = ciOrg
 	s.ci, _ = testCIVerifier(t)
 	s.store.Store(&storeBox{db})
@@ -54,10 +55,46 @@ func (e *apisEnv) boundBinding(ns, name string, repo int64) {
 	e.want(http.StatusCreated, "POST", nsBase+ns+"/repositorybindings", person(member), bindingJSON(ns, name, repo, ciOrg))
 }
 
+const ciSHA = "0123456789abcdef0123456789abcdef01234567"
+
+// applyBody declares ns/name and sends one MCPServer, svc, in ns.
 func applyBody(ns, name string) string {
-	return `{"apiVersion":"fleet.nav.no/v1alpha1","kind":"ApplySet","spec":{"repositoryID":123,"sha":"0123456789abcdef0123456789abcdef01234567",
+	return applySetJSON(ciSHA, ns, name, readServerJSON(ns, "svc", "", "", "t1"))
+}
+
+func applySetJSON(sha, ns, name string, objs ...string) string {
+	return `{"apiVersion":"fleet.nav.no/v1alpha1","kind":"ApplySet","spec":{"repositoryID":123,"sha":"` + sha + `",
 		"declaration":{"apiVersion":"fleet.nav.no/v1alpha1","kind":"RepositoryBinding","metadata":{"namespace":"` + ns + `","name":"` + name + `"},
-		"source":{"path":".nais/fleet/repositorybinding.yaml","blob":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}},"objects":[]}}`
+		"source":{"path":".nais/fleet/repositorybinding.yaml","blob":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}},"objects":[` + strings.Join(objs, ",") + `]}}`
+}
+
+// applyBinding is the #3597 part of the apply transaction (lock, re-authorise, first verification) with
+// effects in place of the objects, for tests that probe it alone.
+func (d *DB) applyBinding(ctx context.Context, c caller, gh *auth.GitHubClaims, uid, requestID string,
+	effects func(context.Context, pgx.Tx, bindingRow) error) error {
+	return pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
+		if err := startApplyTx(ctx, tx); err != nil {
+			return err
+		}
+		b, err := lockBindingForApply(ctx, tx, gh, uid)
+		if err != nil {
+			return err
+		}
+		if err := verifyDeclaration(ctx, tx, c, gh, b, requestID); err != nil {
+			return err
+		}
+		return effects(ctx, tx, b)
+	})
+}
+
+var iatSeq sync.Map // *apisEnv -> *atomic.Int64
+
+// nextIAT gives each token of one env a strictly larger iat, inside the verifier's window.
+func (e *apisEnv) nextIAT() int64 {
+	v, _ := iatSeq.LoadOrStore(e, new(atomic.Int64))
+	n := v.(*atomic.Int64)
+	n.CompareAndSwap(0, time.Now().Unix()-240)
+	return n.Add(1)
 }
 
 var jtiSeq atomic.Int64
@@ -70,10 +107,22 @@ func (e *apisEnv) postApply(body string, mut func(map[string]any)) (code int, re
 
 func (e *apisEnv) postApplyRaw(body string, mut func(map[string]any)) (int, string, string) {
 	e.t.Helper()
+	code, reason, raw, _ := e.postApplyResp(body, mut)
+	return code, reason, raw
+}
+
+func (e *apisEnv) postApplyResp(body string, mut func(map[string]any)) (int, string, string, http.Header) {
+	e.t.Helper()
 	jti := fmt.Sprintf("apply-%d", jtiSeq.Add(1))
 	req, _ := http.NewRequest(http.MethodPost, e.url+applySetsPath, strings.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+ciEntra)
-	req.Header.Set("X-Fleet-GitHub-Token", ciToken(jti, mut))
+	iat := e.nextIAT()
+	req.Header.Set("X-Fleet-GitHub-Token", ciToken(jti, func(c map[string]any) {
+		c["iat"] = iat
+		if mut != nil {
+			mut(c)
+		}
+	}))
 	resp, err := http.DefaultClient.Do(req) //nolint:gosec // httptest server URL
 	if err != nil {
 		e.t.Fatal(err)
@@ -82,7 +131,7 @@ func (e *apisEnv) postApplyRaw(body string, mut func(map[string]any)) (int, stri
 	raw, _ := io.ReadAll(resp.Body)
 	var st struct{ Reason string }
 	_ = json.Unmarshal(raw, &st)
-	return resp.StatusCode, st.Reason, string(raw)
+	return resp.StatusCode, st.Reason, string(raw), resp.Header
 }
 
 func (e *apisEnv) wantApply(code int, reason, body string, mut func(map[string]any)) {
@@ -133,13 +182,13 @@ func TestRealPostgresApplySetResolution(t *testing.T) {
 	e.wantApply(http.StatusForbidden, ReasonDeclarationMismatch, applyBody("team-b", "other"), nil)
 
 	// A4b and A4c.
-	e.wantApply(http.StatusForbidden, ReasonDeclarationMissing, `{"apiVersion":"fleet.nav.no/v1alpha1","kind":"ApplySet","spec":{"objects":[]}}`, nil)
+	e.wantApply(http.StatusForbidden, ReasonDeclarationMissing, declBody("null"), nil)
 	e.wantApply(http.StatusForbidden, ReasonDeclarationMismatch, applyBody("team-a", "nope"), nil)
 
-	// Every check passes: still 404 until #3599, and nothing is kept.
-	e.wantApply(http.StatusNotFound, ReasonNotFound, applyBody("team-a", "app"), nil)
-	if at := e.verifiedAt("team-a", "app"); at != nil {
-		t.Errorf("an apply that stored nothing kept the slot: %v", at)
+	// Every check passes: the object is stored and the binding verified.
+	e.wantApply(http.StatusCreated, "", applyBody("team-a", "app"), nil)
+	if e.verifiedAt("team-a", "app") == nil {
+		t.Error("a committed apply did not verify the binding")
 	}
 
 	// Revoked only: 403, not 404.
@@ -154,7 +203,7 @@ func TestRealPostgresApplySetBranch(t *testing.T) {
 	body := applyBody("team-a", "app")
 	e.wantApply(http.StatusForbidden, ReasonBranchNotProtected, body, func(c map[string]any) { c["ref_protected"] = "false" })
 	e.wantApply(http.StatusForbidden, ReasonBranchNotProtected, body, func(c map[string]any) { c["ref"] = "refs/heads/feature" })
-	e.wantApply(http.StatusNotFound, ReasonNotFound, body, nil)
+	e.wantApply(http.StatusCreated, "", body, nil)
 }
 
 // B2 reads the branch from the locked row: a change after resolution is refused.
@@ -186,7 +235,7 @@ func TestRealPostgresApplySetDefaultBranchNewBinding(t *testing.T) {
 	e.want(http.StatusOK, "POST", nsBase+"team-a/repositorybindings/app/revocation", person("A111111"), `{"reason":"branch"}`)
 	e.want(http.StatusCreated, "POST", nsBase+"team-a/repositorybindings", person("A111111"),
 		strings.Replace(bindingJSON("team-a", "rel", ciRepo, ciOrg), `"namespace":"team-a"}}`, `"namespace":"team-a","defaultBranch":"release"}}`, 1))
-	e.wantApply(http.StatusNotFound, ReasonNotFound, applyBody("team-a", "rel"), rel)
+	e.wantApply(http.StatusCreated, "", applyBody("team-a", "rel"), rel)
 	e.wantReason(http.StatusMethodNotAllowed, ReasonMethodNotAllowed, "PUT", nsBase+"team-a/repositorybindings/rel", person("A111111"), "{}")
 	b := decodeBinding(t, e.want(http.StatusOK, "GET", nsBase+"team-a/repositorybindings/app", person("A111111"), ""))
 	if b.Spec.DefaultBranch != "main" {
@@ -271,7 +320,7 @@ func TestRealPostgresApplySetSlotRace(t *testing.T) {
 }
 
 func declBody(d string) string {
-	return `{"apiVersion":"fleet.nav.no/v1alpha1","kind":"ApplySet","spec":{"declaration":` + d + `,"objects":[]}}`
+	return `{"apiVersion":"fleet.nav.no/v1alpha1","kind":"ApplySet","spec":{"repositoryID":123,"sha":"` + ciSHA + `","declaration":` + d + `,"objects":[` + readServerJSON("team-a", "svc", "", "", "t1") + `]}}`
 }
 
 // A null declaration is missing (403); one that is there but malformed is 422.
