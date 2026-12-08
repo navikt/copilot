@@ -7,16 +7,20 @@ import { FleetFrame, fleetRobots } from "../frame";
 import { FleetProblemAlert, KortFortalt, StatusTag, linkClass } from "../fleet-ui";
 import { bindingState, isExpired, person } from "../app-tilgang-state";
 import { ENV_LABEL } from "../fleet-status";
+import { ProfileQueue } from "../profile-queue";
 
 const TITLE = "App-tilgang til godkjenning";
-const DESCRIPTION = "Apper som er nye i Fleet og venter på team copilot. Bare for team copilot.";
+const DESCRIPTION = "Nye apper og agentprofiler som venter på team copilot. Bare for team copilot.";
 
 export const metadata: Metadata = { title: `${TITLE} – Fleet`, robots: fleetRobots };
 
 /** Team copilot's queue. fleet-control decides access from the groups claim, like /fleet/runtime; others get 404. */
 export default async function BindingQueuePage() {
   requireFleet();
-  const result = await fleetLoad(() => fleetApi.bindingQueue());
+  const [result, profiles] = await Promise.all([
+    fleetLoad(() => fleetApi.bindingQueue()),
+    fleetLoad(() => fleetApi.operatorQueue()),
+  ]);
   if ("problem" in result && result.problem === "forbidden") notFound();
   if ("problem" in result)
     return (
@@ -79,6 +83,7 @@ export default async function BindingQueuePage() {
           })}
         </VStack>
       )}
+      <ProfileQueue result={profiles} />
     </FleetFrame>
   );
 }
