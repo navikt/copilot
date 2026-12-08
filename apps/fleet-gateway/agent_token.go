@@ -21,6 +21,8 @@ const (
 	personTokenFloor    = 2 * time.Minute  // never used with less left
 	personTokenCacheTTL = 60 * time.Second // and never cached longer
 	personTokenCacheMax = 10000
+	// Longer than any fetch, so a counter outlives the fetch it guards.
+	personTokenEvictTTL = 5 * time.Minute
 )
 
 // errNoPersonToken: fleet-control has no token for this lease, or it is too close to expiry. 403 McpUnavailable.
@@ -39,35 +41,46 @@ func personTokenKey(a actorjwt.Actor) string {
 }
 
 // forgetPersonToken drops the cached token of this attempt, whatever lease it was fetched under.
+// It also bumps the attempt's eviction counter, so a fetch already in flight never caches its answer.
 func (a *agentIngress) forgetPersonToken(act actorjwt.Actor) {
-	a.tokens.Pop(personTokenKey(act))
+	key := personTokenKey(act)
+	a.evictMu.Lock()
+	defer a.evictMu.Unlock()
+	n, _ := a.evictions.Get(key)
+	a.evictions.Set(key, n+1, personTokenEvictTTL)
+	a.tokens.Pop(key)
 }
 
 // personToken returns the person's token for exactly this attempt and lease, from the cache or fleet-control.
 func (a *agentIngress) personToken(ctx context.Context, act actorjwt.Actor, l *agentLease) (personToken, error) {
 	key := personTokenKey(act)
 	if pt, ok := a.tokens.Get(key); ok {
-		// The entry expires at the 2-minute floor, so only the lease can differ.
+		// The 2-minute floor is checked right before the OBO, cached or not.
 		if pt.leaseID == l.LeaseID {
 			return pt, nil
 		}
 		// Another lease: never served again.
 		a.tokens.Pop(key)
 	}
+	a.evictMu.Lock()
+	gen, _ := a.evictions.Get(key)
+	a.evictMu.Unlock()
 	pt, err := a.fetchPersonToken(ctx, act, l.LeaseID)
 	if err != nil {
 		return personToken{}, err
 	}
 	now := a.now()
-	if pt.exp.Sub(now) < personTokenFloor {
-		return personToken{}, errNoPersonToken
-	}
 	// A fetch that ends after the lease is not cached, so it cannot undo an eviction for that lease.
 	if !now.Before(l.validUntil) {
 		return personToken{}, errNoAgentLease
 	}
 	// Valid until the floor, and at most a minute: a later lease lookup decides again either way.
-	a.tokens.Set(key, pt, min(pt.exp.Add(-personTokenFloor).Sub(now), personTokenCacheTTL))
+	// An eviction during the fetch wins: this call goes on under its own lease check, but nothing is cached.
+	a.evictMu.Lock()
+	defer a.evictMu.Unlock()
+	if cur, _ := a.evictions.Get(key); cur == gen {
+		a.tokens.Set(key, pt, min(pt.exp.Sub(a.now()), personTokenCacheTTL))
+	}
 	return pt, nil
 }
 

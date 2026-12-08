@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/navikt/copilot/fleet-gateway/internal/config"
@@ -62,7 +63,9 @@ type agentIngress struct {
 	now           func() time.Time
 	exchangeURL   string                   // Texas OBO for the upstream token
 	tokens        *ttlmap.Map[personToken] // person tokens by team, job and attempt (#3745)
-	signer        *assertionSigner         // nil: no call goes upstream
+	evictMu       sync.Mutex
+	evictions     *ttlmap.Map[uint64] // eviction counter per personTokenKey
+	signer        *assertionSigner    // nil: no call goes upstream
 }
 
 // agentConfig reads the agent ingress variables. All empty is off; anything partial stops startup.
@@ -105,6 +108,16 @@ type agentCall struct {
 	tools   map[string]bool // the grant's tools for this route; the proxy ANDs them with the route's
 }
 
+// assertionAudience is the route's upstream URL in one canonical form: scheme and host in lower case, no
+// trailing slash, query or fragment. Teams configure exactly this string as the expected aud.
+func assertionAudience(route routing.Route) string {
+	u := *route.ParsedURL
+	u.Scheme, u.Host = strings.ToLower(u.Scheme), strings.ToLower(u.Host)
+	u.RawQuery, u.Fragment, u.RawFragment, u.User = "", "", "", nil
+	u.Path, u.RawPath = strings.TrimRight(u.Path, "/"), ""
+	return u.String()
+}
+
 // upstreamAgent is what the agent handler in the proxy needs: who, which tools, until when, and how to get the
 // upstream token and sign Fleet-Agent-Assertion. Nothing in it comes from a request header.
 func (a *agentIngress) upstreamAgent(call *agentCall, act actorjwt.Actor, l *agentLease, pt personToken) *proxy.Agent {
@@ -113,13 +126,18 @@ func (a *agentIngress) upstreamAgent(call *agentCall, act actorjwt.Actor, l *age
 		Caller: identity.Caller{Issuer: identity.IssuerSession, Subject: pt.navIdent, Actor: actorID, ActorType: "agent_job", Chain: []string{actorID}, Assurance: "orderer_obo+lease"},
 		Owner:  pt.navIdent, Risk: call.caller, Tools: call.tools, Until: l.validUntil,
 		Token: func(ctx context.Context, route routing.Route) (string, error) {
+			// The proxy read the body since the first check: never OBO with less than the floor left.
+			if pt.exp.Sub(a.now()) < personTokenFloor {
+				a.forgetPersonToken(act)
+				return "", proxy.ErrAgentUnavailable
+			}
 			return teamtoken.ExchangeOBO(ctx, a.client, a.exchangeURL, route.Target, route.App, pt.token)
 		},
 		Assert: func(ctx context.Context, route routing.Route, tool, upstreamToken string) (string, error) {
 			now := a.now()
 			ath := sha256.Sum256([]byte(upstreamToken))
 			return a.signer.sign(ctx, assertionClaims{
-				Iss: a.signer.iss, Aud: route.ParsedURL.String(), Iat: now.Unix(), Nbf: now.Unix(), Exp: now.Add(assertionLifetime).Unix(),
+				Iss: a.signer.iss, Aud: assertionAudience(route), Iat: now.Unix(), Nbf: now.Unix(), Exp: now.Add(assertionLifetime).Unix(),
 				Jti: rand.Text(), Job: act.JobID, Attempt: act.Attempt, Profile: l.Profile.Namespace + "/" + l.Profile.Name,
 				ProfileUID: l.Profile.UID, Principal: l.Principal, Team: act.Team, Tool: tool,
 				Ath: base64.RawURLEncoding.EncodeToString(ath[:]),

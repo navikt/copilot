@@ -53,7 +53,8 @@ type agentEnv struct {
 	upstream    *http.Request
 	person      map[string]any // fleet-control orderer token answer
 	personCode  int
-	personPlain bool // answer without Cache-Control: no-store
+	personPlain bool   // answer without Cache-Control: no-store
+	onFetch     func() // runs while fleet-control answers a token fetch
 	fetches     []url.Values
 }
 
@@ -117,6 +118,9 @@ func newAgentEnvWith(t *testing.T, sub, aud string, te *testEnv) *agentEnv {
 		}
 		if r.URL.Path == "/internal/v1/runtime/orderertokens" {
 			e.fetches = append(e.fetches, r.URL.Query())
+			if e.onFetch != nil {
+				e.onFetch()
+			}
 			if !e.personPlain {
 				w.Header().Set("Cache-Control", "no-store")
 			}
@@ -148,7 +152,7 @@ func newAgentEnvWith(t *testing.T, sub, aud string, te *testEnv) *agentEnv {
 		introspectURL: texas.URL + "/introspect", issuer: agentEntraIss, audience: agentGatewayID, clients: map[string]bool{agentRuntimeID: true},
 		actor:       fakeActor{claims: actorjwt.Claims{Issuer: agentActorIss, Subject: sub, Audience: []string{aud}, NotBefore: now.Add(-time.Minute), Expires: now.Add(10 * time.Minute)}},
 		actorIssuer: agentActorIss, actorAudience: agentMCPAud, fleetControl: &fleetControlRoutes{cfg: fcCfg, client: http.DefaultClient},
-		client: http.DefaultClient, now: g.now, tokens: ttlmap.New[personToken](100, g.now),
+		client: http.DefaultClient, now: g.now, tokens: ttlmap.New[personToken](100, g.now), evictions: ttlmap.New[uint64](100, g.now),
 	}
 	g.agentUpstream = func(w http.ResponseWriter, r *http.Request, _ routing.Route) {
 		e.upstream = r

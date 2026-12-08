@@ -154,6 +154,9 @@ func WithAgent(ctx context.Context, a *Agent) context.Context {
 	return context.WithValue(ctx, agentKey{}, a)
 }
 
+// ErrAgentUnavailable from Agent.Token means the person's token can no longer be used: 403 McpUnavailable.
+var ErrAgentUnavailable = errors.New("agent MCP unavailable")
+
 // HeaderAgentAssertion is the signed agent header the gateway adds upstream (mcp-pilot-design part 12).
 const HeaderAgentAssertion = "Fleet-Agent-Assertion"
 
@@ -586,6 +589,15 @@ func (g *Handler) MCP(route routing.Route) http.HandlerFunc {
 			teamToken, err = ag.Token(r.Context(), route)
 		} else {
 			teamToken, err = g.TeamTokens.TeamToken(r.Context(), tokenHash, route)
+		}
+		if errors.Is(err, ErrAgentUnavailable) {
+			outcome = "agent_mcp_unavailable"
+			w.Header().Set("Cache-Control", "no-store")
+			httpx.WriteJSON(w, http.StatusForbidden, map[string]any{
+				"kind": "Status", "apiVersion": "v1", "status": "Failure",
+				"code": http.StatusForbidden, "reason": "McpUnavailable", "message": "MCP is not available for this job",
+			})
+			return
 		}
 		if err != nil {
 			var missingAccess *teamtoken.AccessMissingError

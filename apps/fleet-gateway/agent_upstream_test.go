@@ -17,6 +17,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -690,5 +691,66 @@ func TestKMSKey(t *testing.T) {
 	alg = "RSA_SIGN_PKCS1_2048_SHA256"
 	if _, err := key.publicKey(t.Context()); err == nil {
 		t.Error("non-ES256 key accepted")
+	}
+}
+
+// A cancel or kill seen by another call while a fetch is in flight wins: the fetched token is not cached.
+func TestAgentUpstream_EvictionDuringFetchWins(t *testing.T) {
+	u := newUpstreamEnv(t)
+	u.onFetch = func() { u.te.gw.agent.forgetPersonToken(actorFor42()) }
+	if rec := u.do(t, nil); rec.Code != http.StatusOK {
+		t.Fatalf("got %d %s", rec.Code, rec.Body)
+	}
+	if _, ok := u.te.gw.agent.tokens.Get(personTokenKey(actorFor42())); ok {
+		t.Error("token cached after an eviction during its fetch")
+	}
+	u.onFetch = nil
+	u.do(t, nil)
+	if _, ok := u.te.gw.agent.tokens.Get(personTokenKey(actorFor42())); !ok {
+		t.Error("a later fetch without eviction is not cached")
+	}
+}
+
+// clockBody moves the clock when the proxy reads the body, between the first floor check and the OBO.
+type clockBody struct {
+	*strings.Reader
+	tick func()
+}
+
+func (b *clockBody) Read(p []byte) (int, error) {
+	if b.tick != nil {
+		b.tick()
+		b.tick = nil
+	}
+	return b.Reader.Read(p)
+}
+
+func (*clockBody) Close() error { return nil }
+
+func TestAgentUpstream_FloorRecheckedBeforeOBO(t *testing.T) {
+	u := newUpstreamEnv(t)
+	now := u.te.gw.now()
+	exp := now.Add(150 * time.Second)
+	u.person["token"] = fakePersonToken(agentOrdererOid, "Z990001", exp)
+	u.person["expires_at"] = exp
+	rec := u.do(t, func(r *http.Request) {
+		r.Body = &clockBody{Reader: strings.NewReader(call("get")), tick: func() { u.setNow(now.Add(31 * time.Second)) }}
+	})
+	wantStatus(t, rec, http.StatusForbidden, "McpUnavailable")
+	if len(u.exchanges) != 0 || len(u.calls()) != 0 {
+		t.Errorf("OBO %d, upstream %d after the floor passed", len(u.exchanges), len(u.calls()))
+	}
+	if _, ok := u.te.gw.agent.tokens.Get(personTokenKey(actorFor42())); ok {
+		t.Error("token below the floor still cached")
+	}
+}
+
+// aud is one canonical string per server, whatever slash or case the route URL was written with.
+func TestAssertionAudienceCanonical(t *testing.T) {
+	for _, raw := range []string{"http://MCP.team-a/mcp/", "http://mcp.team-a/mcp", "HTTP://mcp.team-a/mcp//"} {
+		u, _ := url.Parse(raw)
+		if got := assertionAudience(routing.Route{ParsedURL: u}); got != "http://mcp.team-a/mcp" {
+			t.Errorf("%s -> %s", raw, got)
+		}
 	}
 }

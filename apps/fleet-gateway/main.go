@@ -193,6 +193,7 @@ func newGateway(cfg *Config, now func() time.Time) (*Gateway, error) {
 			actorIssuer: iss, actorAudience: aud, fleetControl: &fleetControlRoutes{cfg: cfg, client: cfg.HTTPClient},
 			client: cfg.HTTPClient, now: now,
 			exchangeURL: cfg.TexasExchangeEndpoint, tokens: ttlmap.New[personToken](personTokenCacheMax, now),
+			evictions: ttlmap.New[uint64](personTokenCacheMax, now),
 		}
 	}
 	gw.routeTable.Store(table)
@@ -269,6 +270,7 @@ func (g *Gateway) sweepAll() {
 	g.cimdCache.Sweep()
 	if g.agent != nil {
 		g.agent.tokens.Sweep() // expired person tokens leave memory
+		g.agent.evictions.Sweep()
 	}
 	for _, l := range g.limiters {
 		l.Sweep()
