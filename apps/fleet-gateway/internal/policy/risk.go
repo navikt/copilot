@@ -48,19 +48,19 @@ func ToolRisk(toolRisk map[string]string, tool string) Risk {
 }
 
 // Caller is who calls a tool. Only agent profiles are capped by MaxRisk.
-// Profile, Job and Attempt name the agent run its MCP sessions belong to.
+// Profile, Session and Run name the agentøkt and kjøring its MCP sessions belong to.
 type Caller struct {
 	Agent   bool
 	MaxRisk Risk
 	Profile string
-	Job     string
-	Attempt string
+	Session string
+	Run     string
 }
 
 // AgentComplete reports whether an agent caller names its run and max_risk.
 // The gateway refuses an agent caller that does not (#3734).
 func (c Caller) AgentComplete() bool {
-	return c.MaxRisk >= RiskRead && c.MaxRisk <= RiskWrite && strings.TrimSpace(c.Profile) != "" && strings.TrimSpace(c.Job) != "" && strings.TrimSpace(c.Attempt) != ""
+	return c.MaxRisk >= RiskRead && c.MaxRisk <= RiskWrite && strings.TrimSpace(c.Profile) != "" && strings.TrimSpace(c.Session) != "" && strings.TrimSpace(c.Run) != ""
 }
 
 // SessionOwner is the MCP session owner for navIdent calling as c. An agent
@@ -70,7 +70,7 @@ func (c Caller) SessionOwner(navIdent string) string {
 	if !c.Agent {
 		return navIdent
 	}
-	return fmt.Sprintf("%s\nagent %q %q %q", navIdent, c.Profile, c.Job, c.Attempt)
+	return fmt.Sprintf("%s\nagent %q %q %q", navIdent, c.Profile, c.Session, c.Run)
 }
 
 // Kind is the caller_kind metric label.

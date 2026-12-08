@@ -18,11 +18,14 @@ type Claims struct {
 	Expires   time.Time
 }
 
-// Actor is the job attempt named by a verified token's sub: actor/fleet-<team>/j-<job>-<attempt> (design ch. 1).
+// Actor is what a verified token's sub names: a kjøring, actor/fleet-<team>/r-<runUID> (#3812), or
+// the older job attempt, actor/fleet-<team>/j-<job>-<attempt> (design ch. 1). Exactly one of RunUID
+// and JobID/Attempt is set.
 type Actor struct {
 	Team    string
 	JobID   string
 	Attempt string
+	RunUID  string
 }
 
 // ErrInvalidToken from a Verifier means a bad token (401). Any other Verifier error is an outage (503).
@@ -35,6 +38,9 @@ const ClockSkew = 60 * time.Second
 // positive integers. worker-for-actor/ tokens and every other shape fail.
 var subRe = regexp.MustCompile(`^actor/(fleet-[a-z0-9](?:[-a-z0-9]{0,55}[a-z0-9])?)/j-([1-9][0-9]{0,17})-([1-9][0-9]{0,8})$`)
 
+// runSubRe: a kjøring's run uid is a lowercase UUID.
+var runSubRe = regexp.MustCompile(`^actor/(fleet-[a-z0-9](?:[-a-z0-9]{0,55}[a-z0-9])?)/r-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$`)
+
 // Parse checks the claims against the pinned issuer and audience and returns the attempt they name.
 // ok is false for any claim that does not fit.
 func Parse(cl Claims, issuer, audience string, now time.Time) (Actor, bool) {
@@ -42,6 +48,9 @@ func Parse(cl Claims, issuer, audience string, now time.Time) (Actor, bool) {
 		cl.Expires.IsZero() || !now.Before(cl.Expires.Add(ClockSkew)) ||
 		cl.NotBefore.IsZero() || now.Before(cl.NotBefore.Add(-ClockSkew)) {
 		return Actor{}, false
+	}
+	if m := runSubRe.FindStringSubmatch(cl.Subject); m != nil {
+		return Actor{Team: strings.TrimPrefix(m[1], "fleet-"), RunUID: m[2]}, true
 	}
 	m := subRe.FindStringSubmatch(cl.Subject)
 	if m == nil {

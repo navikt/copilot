@@ -463,6 +463,11 @@ func TestParse(t *testing.T) {
 	if a, good := Parse(ok, "iss", "aud", t0); !good || a != (Actor{Team: "copilot", JobID: "7", Attempt: "1"}) {
 		t.Fatalf("valid: %+v %v", a, good)
 	}
+	run := ok
+	run.Subject = "actor/fleet-copilot/r-0b0c0d0e-0000-4000-8000-0000000000a1"
+	if a, good := Parse(run, "iss", "aud", t0); !good || a != (Actor{Team: "copilot", RunUID: "0b0c0d0e-0000-4000-8000-0000000000a1"}) {
+		t.Fatalf("run sub: %+v %v", a, good)
+	}
 	// Just inside both skew windows: still accepted.
 	edge := ok
 	edge.Expires, edge.NotBefore = t0.Add(-ClockSkew+time.Second), t0.Add(ClockSkew)
@@ -482,6 +487,9 @@ func TestParse(t *testing.T) {
 		"leading 0":   func(c *Claims) { c.Subject = "actor/fleet-copilot/j-07-1" },
 		"no fleet-":   func(c *Claims) { c.Subject = "actor/copilot/j-7-1" },
 		"trailing /x": func(c *Claims) { c.Subject = "actor/fleet-copilot/j-7-1/x" },
+		"run upper":   func(c *Claims) { c.Subject = "actor/fleet-copilot/r-0B0C0D0E-0000-4000-8000-0000000000A1" },
+		"run short":   func(c *Claims) { c.Subject = "actor/fleet-copilot/r-0b0c0d0e" },
+		"run and job": func(c *Claims) { c.Subject = "actor/fleet-copilot/r-0b0c0d0e-0000-4000-8000-0000000000a1/j-7-1" },
 	} {
 		c := ok
 		mut(&c)

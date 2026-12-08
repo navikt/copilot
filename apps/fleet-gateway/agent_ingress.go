@@ -13,7 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"strconv"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -29,13 +29,17 @@ import (
 	"github.com/navikt/copilot/lib/actorjwt"
 )
 
-// Agent ingress (#3768): fleet-gateway-runtime's MCP proxy calls /agent/v1/mcp/<namespace>/<name> for an agent job.
-// The proxy's Entra app token is in Authorization, the job's Substrate actor JWT in Fleet-Actor-Token. Job, team and
-// attempt come only from that verified JWT; the grants come from fleet-control's lease lookup for that attempt.
+// Agent ingress (#3768, #3812): fleet-gateway-runtime's MCP proxy calls /agent/v1/mcp/<namespace>/<name> for a kjøring.
+// The proxy's Entra app token is in Authorization, the kjøring's Substrate actor JWT in Fleet-Actor-Token, and the
+// pair in X-Fleet-Run-Id and X-Fleet-Lease-Id, which the egress proxy sets from trusted context after stripping any
+// copy the harness sent (harness contract v1 §1). Team and run come only from the verified JWT, and X-Fleet-Run-Id
+// must name the same run. The grants come from fleet-control's lease lookup for exactly that pair.
 const (
 	headerActorToken     = "Fleet-Actor-Token" //nolint:gosec // a header name, not a credential
 	headerActorBinding   = "Fleet-Actor-Binding"
 	headerAgentAssertion = "Fleet-Agent-Assertion"
+	headerRunID          = "X-Fleet-Run-Id"
+	headerLeaseID        = "X-Fleet-Lease-Id"
 	agentRetryAfter      = "5"
 	agentLookupTimeout   = 2 * time.Second
 	agentMaxAnswerBytes  = 1 << 20
@@ -43,7 +47,10 @@ const (
 
 // agentHeaders are the agent-only request headers. The person path drops every copy, and the agent path drops
 // them (and Authorization) before anything goes upstream.
-var agentHeaders = []string{headerActorToken, headerActorBinding, headerAgentAssertion}
+var agentHeaders = []string{headerActorToken, headerActorBinding, headerAgentAssertion, headerRunID, headerLeaseID}
+
+// uuidRe is a lowercase UUID, the only form run and lease ids take.
+var uuidRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 type actorVerifier interface {
 	Verify(ctx context.Context, bearer string) (actorjwt.Claims, error)
@@ -62,7 +69,7 @@ type agentIngress struct {
 	client        *http.Client
 	now           func() time.Time
 	exchangeURL   string                   // Texas OBO for the upstream token
-	tokens        *ttlmap.Map[personToken] // person tokens by team, job and attempt (#3745)
+	tokens        *ttlmap.Map[personToken] // person tokens by team and run (#3745)
 	evictMu       sync.Mutex
 	evictions     *ttlmap.Map[uint64] // eviction counter per personTokenKey
 	signer        *assertionSigner    // nil: no call goes upstream
@@ -121,9 +128,9 @@ func assertionAudience(route routing.Route) string {
 // upstreamAgent is what the agent handler in the proxy needs: who, which tools, until when, and how to get the
 // upstream token and sign Fleet-Agent-Assertion. Nothing in it comes from a request header.
 func (a *agentIngress) upstreamAgent(call *agentCall, act actorjwt.Actor, l *agentLease, pt personToken) *proxy.Agent {
-	actorID := "actor/fleet-" + act.Team + "/j-" + act.JobID + "-" + act.Attempt
+	actorID := "actor/fleet-" + act.Team + "/r-" + act.RunUID
 	return &proxy.Agent{
-		Caller: identity.Caller{Issuer: identity.IssuerSession, Subject: pt.navIdent, Actor: actorID, ActorType: "agent_job", Chain: []string{actorID}, Assurance: "orderer_obo+lease"},
+		Caller: identity.Caller{Issuer: identity.IssuerSession, Subject: pt.navIdent, Actor: actorID, ActorType: "agent_run", Chain: []string{actorID}, Assurance: "orderer_obo+lease"},
 		Owner:  pt.navIdent, Risk: call.caller, Tools: call.tools, Until: l.validUntil,
 		Token: func(ctx context.Context, route routing.Route) (string, error) {
 			// The proxy read the body since the first check: never OBO with less than the floor left.
@@ -138,7 +145,7 @@ func (a *agentIngress) upstreamAgent(call *agentCall, act actorjwt.Actor, l *age
 			ath := sha256.Sum256([]byte(upstreamToken))
 			return a.signer.sign(ctx, assertionClaims{
 				Iss: a.signer.iss, Aud: assertionAudience(route), Iat: now.Unix(), Nbf: now.Unix(), Exp: now.Add(assertionLifetime).Unix(),
-				Jti: rand.Text(), Job: act.JobID, Attempt: act.Attempt, Profile: l.Profile.Namespace + "/" + l.Profile.Name,
+				Jti: rand.Text(), Session: l.SessionUID, Run: act.RunUID, Profile: l.Profile.Namespace + "/" + l.Profile.Name,
 				ProfileUID: l.Profile.UID, Principal: l.Principal, Team: act.Team, Tool: tool,
 				Ath: base64.RawURLEncoding.EncodeToString(ath[:]),
 			})
@@ -243,11 +250,21 @@ func (g *Gateway) agentDispatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	actor, ok := actorjwt.Parse(claims, a.actorIssuer, a.actorAudience, a.now())
-	if !ok {
+	// Only a kjøring's token: the older job-attempt sub names nothing fleet-control still knows.
+	if !ok || actor.RunUID == "" {
 		agentStatus(w, http.StatusUnauthorized, "Unauthorized", "the actor token is not valid here")
 		return
 	}
-	lease, err := a.lookupLease(ctx, actor)
+	runID, leaseID := r.Header.Values(headerRunID), r.Header.Values(headerLeaseID)
+	if len(runID) != 1 || len(leaseID) != 1 || !uuidRe.MatchString(runID[0]) || !uuidRe.MatchString(leaseID[0]) {
+		agentStatus(w, http.StatusBadRequest, "BadRequest", "X-Fleet-Run-Id and X-Fleet-Lease-Id must each be sent once, as lowercase UUIDs")
+		return
+	}
+	if runID[0] != actor.RunUID {
+		agentStatus(w, http.StatusUnauthorized, "Unauthorized", "the actor token is not valid here")
+		return
+	}
+	lease, err := a.lookupLease(ctx, actor, leaseID[0])
 	switch {
 	case errors.Is(err, errNoAgentLease):
 		a.forgetPersonToken(actor)
@@ -258,14 +275,14 @@ func (g *Gateway) agentDispatch(w http.ResponseWriter, r *http.Request) {
 		agentStatus(w, http.StatusServiceUnavailable, "ServiceUnavailable", "fleet-control unavailable")
 		return
 	}
-	// cancel or kill: the job is stopping, and a lease past its TTL counts from the send time is no verdict either and starts no new MCP call. Checked before the principal, so it says nothing more.
-	if lease.Command != "continue" || !a.now().Before(lease.validUntil) {
+	// A lease past its TTL, counted from the send time, starts no new MCP call. Checked before the principal, so it says nothing more.
+	if !a.now().Before(lease.validUntil) {
 		a.forgetPersonToken(actor)
 		agentStatus(w, http.StatusForbidden, "Forbidden", "no access")
 		return
 	}
 	if lease.Principal != "Delegated" {
-		agentStatus(w, http.StatusForbidden, "McpNotAllowed", "agent jobs of an Autonomous profile get no MCP access")
+		agentStatus(w, http.StatusForbidden, "McpNotAllowed", "kjøringer of an Autonomous profile get no MCP access")
 		return
 	}
 	grant, ok := lease.grant(r.PathValue("ns") + "/" + r.PathValue("name"))
@@ -274,13 +291,8 @@ func (g *Gateway) agentDispatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	call := &agentCall{
-		caller: policy.Caller{Agent: true, MaxRisk: grant.risk, Profile: lease.Profile.Namespace + "/" + lease.Profile.Name, Job: actor.JobID, Attempt: actor.Attempt},
+		caller: policy.Caller{Agent: true, MaxRisk: grant.risk, Profile: lease.Profile.Namespace + "/" + lease.Profile.Name, Session: lease.SessionUID, Run: actor.RunUID},
 		team:   actor.Team, leaseID: lease.LeaseID, tools: grant.tools,
-	}
-	// Only attempt 1 has the person's token (mcp-pilot-design §6).
-	if actor.Attempt != "1" {
-		agentStatus(w, http.StatusForbidden, "McpUnavailable", "MCP is not available for this job attempt")
-		return
 	}
 	r = r.WithContext(context.WithValue(r.Context(), agentCallKey{}, call))
 	r.Header = r.Header.Clone()
@@ -292,7 +304,7 @@ func (g *Gateway) agentDispatch(w http.ResponseWriter, r *http.Request) {
 	}
 	if g.agentUpstream == nil {
 		// AGENT_ASSERTION_KMS_KEYS is not set: no call goes upstream.
-		agentStatus(w, http.StatusForbidden, "McpUnavailable", "MCP is not available for this job yet")
+		agentStatus(w, http.StatusForbidden, "McpUnavailable", "MCP is not available for this kjøring yet")
 		return
 	}
 	pt, err := a.personToken(ctx, actor, lease)
@@ -302,7 +314,7 @@ func (g *Gateway) agentDispatch(w http.ResponseWriter, r *http.Request) {
 		agentStatus(w, http.StatusForbidden, "Forbidden", "no access")
 		return
 	case errors.Is(err, errNoPersonToken):
-		agentStatus(w, http.StatusForbidden, "McpUnavailable", "MCP is not available for this job")
+		agentStatus(w, http.StatusForbidden, "McpUnavailable", "MCP is not available for this kjøring")
 		return
 	case err != nil:
 		slog.Error("agent ingress: person token unavailable", "error", err)
@@ -365,12 +377,11 @@ func (a *agentIngress) checkCaller(ctx context.Context, header []string) error {
 
 // agentLease is fleet-control's lease lookup answer, as far as the agent path reads it.
 type agentLease struct {
-	JobID      int64  `json:"job_id"`
+	RunUID     string `json:"run_uid"`
+	SessionUID string `json:"session_uid"`
 	Team       string `json:"team"`
-	Attempt    int    `json:"attempt"`
 	LeaseID    string `json:"lease_id"`
 	TTL        *int   `json:"lease_ttl_seconds"`
-	Command    string `json:"command"`
 	validUntil time.Time
 	Principal  string `json:"principal"`
 	Profile    struct {
@@ -406,11 +417,11 @@ func (l *agentLease) grant(route string) (agentGrant, bool) {
 	return agentGrant{}, false
 }
 
-var errNoAgentLease = errors.New("no live lease for this attempt")
+var errNoAgentLease = errors.New("no live lease for this run")
 
-// lookupLease asks fleet-control, with fleet-gateway's own app token, for the live lease of exactly the actor's
-// attempt. Only a 404 from the handler (no-store) is a verdict; anything else is an outage.
-func (a *agentIngress) lookupLease(ctx context.Context, act actorjwt.Actor) (*agentLease, error) {
+// lookupLease asks fleet-control, with fleet-gateway's own app token, for exactly the pair (actor's run, leaseID).
+// Only a 404 from the handler (no-store) is a verdict; anything else is an outage.
+func (a *agentIngress) lookupLease(ctx context.Context, act actorjwt.Actor, leaseID string) (*agentLease, error) {
 	ctx, cancel := context.WithTimeout(ctx, agentLookupTimeout)
 	defer cancel()
 	// The TTL counts from before the request leaves, so a slow answer cannot stretch the lease.
@@ -419,7 +430,7 @@ func (a *agentIngress) lookupLease(ctx context.Context, act actorjwt.Actor) (*ag
 	if err != nil {
 		return nil, err
 	}
-	q := url.Values{"job_id": {act.JobID}, "team": {act.Team}, "attempt": {act.Attempt}}
+	q := url.Values{"run_uid": {act.RunUID}, "lease_id": {leaseID}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.fleetControl.cfg.FleetControlURL+"/internal/v1/runtime/leases?"+q.Encode(), nil)
 	if err != nil {
 		return nil, err
@@ -442,7 +453,7 @@ func (a *agentIngress) lookupLease(ctx context.Context, act actorjwt.Actor) (*ag
 	if err := decodeWhole(resp.Body, &l); err != nil {
 		return nil, fmt.Errorf("lease lookup: %w", err)
 	}
-	// fleet-control matched job, team and attempt; this is the second check, and the answer must be whole.
+	// fleet-control matched the pair; this is the second check, with the team, and the answer must be whole.
 	routes := map[string]bool{}
 	for _, g := range l.Grants {
 		// Phase 1 grants are read only; anything else is a malformed answer, never a different grant.
@@ -459,9 +470,8 @@ func (a *agentIngress) lookupLease(ctx context.Context, act actorjwt.Actor) (*ag
 		}
 		routes[g.Route] = true
 	}
-	if strconv.FormatInt(l.JobID, 10) != act.JobID || l.Team != act.Team || strconv.Itoa(l.Attempt) != act.Attempt ||
-		l.LeaseID == "" || l.TTL == nil || *l.TTL < 0 || l.Profile.Namespace == "" || l.Profile.Name == "" || l.Profile.Generation <= 0 || l.Profile.UID == "" ||
-		(l.Command != "continue" && l.Command != "cancel" && l.Command != "kill") || (l.Principal != "Delegated" && l.Principal != "Autonomous") {
+	if l.RunUID != act.RunUID || l.LeaseID != leaseID || l.Team != act.Team || !uuidRe.MatchString(l.SessionUID) || l.TTL == nil || *l.TTL < 0 || l.Profile.Namespace == "" || l.Profile.Name == "" || l.Profile.Generation <= 0 || l.Profile.UID == "" ||
+		(l.Principal != "Delegated" && l.Principal != "Autonomous") {
 		return nil, errors.New("lease lookup: malformed answer")
 	}
 	if *l.TTL == 0 {

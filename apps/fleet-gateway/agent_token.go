@@ -16,7 +16,7 @@ import (
 	"github.com/navikt/copilot/lib/actorjwt"
 )
 
-// The person's token for an agent job (#3745, mcp-pilot-design parts 2, 3 and 6).
+// The person's token for a kjøring (#3745, #3812; okter-design part 6).
 const (
 	personTokenFloor    = 2 * time.Minute  // never used with less left
 	personTokenCacheTTL = 60 * time.Second // and never cached longer
@@ -35,13 +35,13 @@ type personToken struct {
 	exp      time.Time
 }
 
-// personTokenKey is team, job and attempt from the verified actor JWT; the entry also holds the lease id.
+// personTokenKey is team and run from the verified actor JWT; the entry also holds the lease id.
 func personTokenKey(a actorjwt.Actor) string {
-	return strconv.Quote(a.Team) + " " + strconv.Quote(a.JobID) + " " + strconv.Quote(a.Attempt)
+	return strconv.Quote(a.Team) + " " + strconv.Quote(a.RunUID)
 }
 
-// forgetPersonToken drops the cached token of this attempt, whatever lease it was fetched under.
-// It also bumps the attempt's eviction counter, so a fetch already in flight never caches its answer.
+// forgetPersonToken drops the cached token of this run, whatever lease it was fetched under.
+// It also bumps the run's eviction counter, so a fetch already in flight never caches its answer.
 func (a *agentIngress) forgetPersonToken(act actorjwt.Actor) {
 	key := personTokenKey(act)
 	a.evictMu.Lock()
@@ -51,7 +51,7 @@ func (a *agentIngress) forgetPersonToken(act actorjwt.Actor) {
 	a.tokens.Pop(key)
 }
 
-// personToken returns the person's token for exactly this attempt and lease, from the cache or fleet-control.
+// personToken returns the person's token for exactly this run and lease, from the cache or fleet-control.
 func (a *agentIngress) personToken(ctx context.Context, act actorjwt.Actor, l *agentLease) (personToken, error) {
 	key := personTokenKey(act)
 	if pt, ok := a.tokens.Get(key); ok {
@@ -92,7 +92,7 @@ func (a *agentIngress) fetchPersonToken(ctx context.Context, act actorjwt.Actor,
 	if err != nil {
 		return personToken{}, err
 	}
-	q := url.Values{"job_id": {act.JobID}, "team": {act.Team}, "attempt": {act.Attempt}}
+	q := url.Values{"run_uid": {act.RunUID}, "lease_id": {leaseID}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.fleetControl.cfg.FleetControlURL+"/internal/v1/runtime/orderertokens?"+q.Encode(), nil)
 	if err != nil {
 		return personToken{}, err
@@ -115,13 +115,14 @@ func (a *agentIngress) fetchPersonToken(ctx context.Context, act actorjwt.Actor,
 		Token      string    `json:"token"`
 		ExpiresAt  time.Time `json:"expires_at"`
 		OrdererOid string    `json:"orderer_oid"`
+		RunUID     string    `json:"run_uid"`
 		LeaseID    string    `json:"lease_id"`
 	}
 	if err := decodeWhole(resp.Body, &out); err != nil {
 		return personToken{}, errors.New("person token fetch: invalid answer")
 	}
-	// The lease was replaced between the lookup and the fetch: this token belongs to another lease.
-	if out.LeaseID != leaseID {
+	// fleet-control answered for another pair: this token belongs to another run or lease.
+	if out.RunUID != act.RunUID || out.LeaseID != leaseID {
 		return personToken{}, errNoPersonToken
 	}
 	c, ok := tokenClaims(out.Token)
@@ -129,7 +130,7 @@ func (a *agentIngress) fetchPersonToken(ctx context.Context, act actorjwt.Actor,
 		return personToken{}, errors.New("person token fetch: incomplete answer")
 	}
 	if c.Oid != out.OrdererOid {
-		slog.Warn("agent ingress: person token oid does not match the job's orderer")
+		slog.Warn("agent ingress: person token oid does not match the agentøkt's person")
 		return personToken{}, errNoPersonToken
 	}
 	exp := time.Unix(c.Exp, 0)
