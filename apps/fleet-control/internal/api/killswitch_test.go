@@ -83,8 +83,9 @@ func TestBreakGlassMissingRoleWarnsOnce(t *testing.T) {
 	var buf bytes.Buffer
 	prev := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	markBreakGlass(nil)
 	breakGlassMissingWarned.Store(false)
-	t.Cleanup(func() { slog.SetDefault(prev); markBreakGlass(nil) })
+	t.Cleanup(func() { slog.SetDefault(prev); markBreakGlass(nil); breakGlassMissingWarned.Store(false) })
 	for range 3 {
 		markBreakGlass(fmt.Errorf("start: %w", store.ErrBreakGlassRoleMissing))
 	}
@@ -112,20 +113,33 @@ func TestRealPostgresEnsureBreakGlassMissingRole(t *testing.T) {
 	e := newOperatorEnv(t)
 	ctx := context.Background()
 	e.exec(`DO $$ BEGIN CREATE ROLE fleet_exec_test; EXCEPTION WHEN duplicate_object THEN NULL; END $$`)
-	e.exec(`GRANT EXECUTE ON FUNCTION fleet_break_glass_engage(text, text, text) TO fleet_exec_test`)
+	e.exec(`DO $$ BEGIN CREATE ROLE fleet_exec2_test; EXCEPTION WHEN duplicate_object THEN NULL; END $$`)
+	e.exec(`GRANT USAGE ON SCHEMA public TO fleet_exec_test`)
+	e.exec(`GRANT EXECUTE ON FUNCTION fleet_break_glass_engage(text, text, text) TO PUBLIC`)
+	e.exec(`GRANT EXECUTE ON FUNCTION fleet_break_glass_engage(text, text, text) TO fleet_exec_test WITH GRANT OPTION`)
+	e.exec(`BEGIN; SET LOCAL ROLE fleet_exec_test; GRANT EXECUTE ON FUNCTION fleet_break_glass_engage(text, text, text) TO fleet_exec2_test; COMMIT`)
 	e.exec(`DROP OWNED BY fleet_break_glass`)
 	e.exec(`DROP ROLE fleet_break_glass`)
 	t.Cleanup(func() {
 		e.exec(`DO $$ BEGIN CREATE ROLE fleet_break_glass NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$`)
 	})
-	if err := e.db.EnsureBreakGlass(ctx); !errors.Is(err, store.ErrBreakGlassRoleMissing) {
-		t.Fatalf("err %v, want ErrBreakGlassRoleMissing", err)
+	// Replicas start together: every one must see the missing role, none an ACL race.
+	errs := make(chan error, 4)
+	for range 4 {
+		go func() { errs <- e.db.EnsureBreakGlass(ctx) }()
+	}
+	for range 4 {
+		if err := <-errs; !errors.Is(err, store.ErrBreakGlassRoleMissing) {
+			t.Errorf("err %v, want ErrBreakGlassRoleMissing", err)
+		}
 	}
 	if n := e.scalar(`SELECT count(*)::text FROM pg_roles WHERE rolname = 'fleet_break_glass'`); n != "0" {
 		t.Error("EnsureBreakGlass created fleet_break_glass")
 	}
-	if may := e.scalar(`SELECT has_function_privilege('fleet_exec_test', 'fleet_break_glass_engage(text, text, text)', 'EXECUTE')::text`); may != "false" {
-		t.Error("another role kept EXECUTE while fleet_break_glass is missing")
+	for _, role := range []string{"fleet_exec_test", "fleet_exec2_test"} {
+		if may := e.scalar(`SELECT has_function_privilege($1, 'fleet_break_glass_engage(text, text, text)', 'EXECUTE')::text`, role); may != "false" {
+			t.Errorf("%s kept EXECUTE while fleet_break_glass is missing", role)
+		}
 	}
 }
 
@@ -158,6 +172,9 @@ func TestRealPostgresEnsureBreakGlassRevokesOthers(t *testing.T) {
 	e.exec(`GRANT EXECUTE ON FUNCTION fleet_break_glass_engage(text, text, text) TO fleet_exec_test`)
 	if err := e.db.EnsureBreakGlass(context.Background()); err != nil {
 		t.Fatal(err)
+	}
+	if may := e.scalar(`SELECT has_function_privilege('fleet_break_glass', 'fleet_break_glass_engage(text, text, text)', 'EXECUTE')::text`); may != "true" {
+		t.Error("fleet_break_glass lacks EXECUTE after setup")
 	}
 	var may bool
 	if err := e.db.pool.QueryRow(context.Background(), `SELECT has_function_privilege('fleet_exec_test', 'fleet_break_glass_engage(text, text, text)', 'EXECUTE')`).Scan(&may); err != nil {

@@ -401,7 +401,7 @@ Severity critical. A criterion has had no successful check on any replica for 3 
 
 ## Break-glass role
 
-A one-off step per database (dev and prod). The app's database owner has no `CREATEROLE` in Cloud SQL, so the app does not create the role. A person who has `CREATEROLE` runs this once (the platform team or the database owner):
+A one-off step per database (dev and prod). The app's database owner has no `CREATEROLE` in Cloud SQL, so the app does not create the role. Someone with a role that has `CREATEROLE`, such as the platform team with the Cloud SQL admin user, runs this once:
 
 ```sql
 CREATE ROLE fleet_break_glass NOLOGIN;

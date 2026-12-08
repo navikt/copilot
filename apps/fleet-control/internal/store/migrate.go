@@ -72,6 +72,8 @@ func (d *Store) migrateTo(ctx context.Context, last string) error {
 // notxLockKey serialises *.notx.sql migrations across replicas.
 const notxLockKey = LockKey + 3
 
+const breakGlassLockKey = LockKey + 4
+
 // migrateNoTx runs a *.notx.sql migration statement by statement outside a
 // transaction, for CREATE INDEX CONCURRENTLY. It polls pg_try_advisory_lock:
 // a replica blocked in pg_advisory_lock would hold a snapshot the concurrent
@@ -226,13 +228,13 @@ BEGIN
                AND NOT (pg_get_userbyid(a.grantee) = 'fleet_break_glass'
                         AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'fleet_break_glass' AND NOT rolcanlogin AND NOT rolsuper))
     LOOP
-        EXECUTE format('REVOKE EXECUTE ON FUNCTION public.fleet_break_glass_engage(text, text, text) FROM %I', pg_get_userbyid(r.grantee));
+        EXECUTE format('REVOKE EXECUTE ON FUNCTION public.fleet_break_glass_engage(text, text, text) FROM %I CASCADE', pg_get_userbyid(r.grantee));
     END LOOP;
 END $$`
 
 // ErrBreakGlassRoleMissing means fleet_break_glass does not exist. The app
 // never creates it: the owner lacks CREATEROLE in Cloud SQL, so a person with
-// CREATEROLE makes it once (README, Operations).
+// CREATEROLE makes it once (README, Break-glass role).
 var ErrBreakGlassRoleMissing = errors.New("role fleet_break_glass does not exist; create it once: CREATE ROLE fleet_break_glass NOLOGIN")
 
 // ensureBreakGlassSQL refuses a fleet_break_glass that can log in and grants
@@ -251,16 +253,27 @@ END $$`
 // from every other role first, so a missing role leaves the function callable
 // by the owner only, and returns ErrBreakGlassRoleMissing.
 func (d *Store) EnsureBreakGlass(ctx context.Context) error {
-	if _, err := d.pool.Exec(ctx, revokeBreakGlassSQL); err != nil {
+	// Replicas starting together would race on the function's ACL ("tuple
+	// concurrently updated"); one lock per start keeps them in line.
+	conn, err := d.pool.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Release()
+	if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock($1)", breakGlassLockKey); err != nil {
+		return err
+	}
+	defer conn.Exec(context.WithoutCancel(ctx), "SELECT pg_advisory_unlock($1)", breakGlassLockKey) //nolint:errcheck // the lock also ends with the session
+	if _, err := conn.Exec(ctx, revokeBreakGlassSQL); err != nil {
 		return err
 	}
 	var exists bool
-	if err := d.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'fleet_break_glass')`).Scan(&exists); err != nil {
+	if err := conn.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'fleet_break_glass')`).Scan(&exists); err != nil {
 		return err
 	}
 	if !exists {
 		return ErrBreakGlassRoleMissing
 	}
-	_, err := d.pool.Exec(ctx, ensureBreakGlassSQL)
+	_, err = conn.Exec(ctx, ensureBreakGlassSQL)
 	return err
 }
