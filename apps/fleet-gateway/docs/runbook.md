@@ -54,7 +54,7 @@ Both return `503` with `Retry-After: 300` for `/mcp/*`. The check runs before th
 
 ### Close one route
 
-**Fast path, any route source (file or fleet-control):** `GATEWAY_DISABLED_ROUTES` takes comma-separated route paths, `/mcp/<namespace>/<name>`. A listed route answers `503` (`temporarily_unavailable`, `Retry-After: 300`), logs `route disabled by GATEWAY_DISABLED_ROUTES` and counts as `fleet_gateway_http_requests_total{code="503",reason="route_disabled"}` and `outcome="route_disabled"` on `fleet_gateway_mcp_requests_total`. The check runs per request on the path, so it holds across fleet-control snapshot updates and does not need fleet-control to be up. Other routes are not affected.
+**Fast path:** `GATEWAY_DISABLED_ROUTES` takes comma-separated route paths, `/mcp/<namespace>/<name>`. A listed route answers `503` (`temporarily_unavailable`, `Retry-After: 300`), logs `route disabled by GATEWAY_DISABLED_ROUTES` and counts as `fleet_gateway_http_requests_total{code="503",reason="route_disabled"}` and `outcome="route_disabled"` on `fleet_gateway_mcp_requests_total`. The check runs per request on the path, so it holds across fleet-control snapshot updates and does not need fleet-control to be up. Other routes are not affected.
 
 Break-glass without a merge (rollout, about 30 to 60 s, overwritten by the next deploy like `GATEWAY_DISABLED`):
 
@@ -69,13 +69,7 @@ A malformed entry (not `/mcp/<namespace>/<name>`) is logged as a WARN at startup
 
 **Normal path, fleet-control (dev and prod):** the owner team or team copilot clicks «Avpubliser» on the server's page in `/fleet`. The route stays in the next routes snapshot with `enabled: false`, which pods poll every 30 s, and the gateway answers `503` on it; only the registry snapshot drops it. While fleet-control is down a revoked route keeps serving; use the fast path.
 
-**Slow path, file source only:** (no longer used in dev or prod; `pilot-routes.prod.yaml` is frozen)
-
-1. Set `enabled: false` on the route in `pilot-routes.<env>.yaml`. Manage its registry entry separately in Fleet.
-2. PR, required checks, merge queue, build, deploy.
-3. Confirm: `curl -s -o /dev/null -w '%{http_code}\n' -X POST $URL/mcp/<namespace>/<name>` prints `503`.
-
-Time from merge to 503: **7 min 4 s** (time to first 503 seen at the ingress) in the prod drill of 2026-11-24 (route kodeverk, #2844 and #2845); decision to 503 was 18 min 9 s, of which 11 min 5 s was PR to merge. Watch the fleet-gateway build-deploy job after the merge and re-run it if it fails: a failed deploy extends the outage (see the drill below). For an urgent single-route stop use the fast path above: in the dev rehearsal of 2026-11-26 it took 26 s from command to rollout complete, and 22 s to undo (see "Dev rehearsal" under the fleet-control switch).
+The fast path took 26 s from command to rollout complete in the dev rehearsal of 2026-11-26, and 22 s to undo.
 
 ### Close everything
 
@@ -102,6 +96,13 @@ Developer accounts have no `patch` on deployments in dev-gcp: `kubectl set env` 
 A normal deploy overwrites the switch silently (measured in dev 2026-11-18: the switch was gone after the deploy job reran). Say in the incident channel that it is on and re-check after every deploy.
 
 Time to 503 for the break-glass path, dev 2026-11-18: rollout complete in 28 s, every current pod returned `503` on `/mcp/*` at 34 s, with `/health`, `/ready` and PRM metadata still 200. It is a rollout, not an instant switch: the old pod serves until the new one is ready. Undo: rollout complete in 27 s, pod back to 401 at 30 s. The Nais CLI says the change is temporary and is overwritten on the next deploy; the rerun confirmed it.
+
+## Refresh token too large
+
+A gateway refresh token is at most 4 KiB (`MaxRefreshTokenLen`). An unusually large Entra refresh token can push it over. Two symptoms, both ending in a normal login:
+
+- Login succeeds but `/token` returns no `refresh_token`, and the log has `refresh token not issued: sealed size over limit`. The client logs in again when the access token expires.
+- `audit refresh` with outcome `rt_too_large`: the gateway ended the token family and answered `invalid_grant`. The user logs in again.
 
 ## Rotate `RT_KEYS`
 
@@ -201,7 +202,7 @@ The gateway runs with `RISK_ENFORCEMENT=report`: it forwards calls that would ot
 - What would be refused: `sum by (route, tool, risk, caller_kind) (increase(fleet_gateway_risk_decisions_total{decision="would_deny"}[1d]))`
 - Search the logs for `risk_decision=would_deny`.
 
-Before setting `RISK_ENFORCEMENT=enforce`, the would-deny count must be zero or every hit understood. Routes from the Git file carry no `tool_risk`, so all their tools count as write. Roll back by setting `report` and redeploying.
+Before setting `RISK_ENFORCEMENT=enforce`, the would-deny count must be zero or every hit understood. Tools without `tool_risk` in the snapshot count as write. Roll back by setting `report` and redeploying.
 
 ## When fleet-control is down
 

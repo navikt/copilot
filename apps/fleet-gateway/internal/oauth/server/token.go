@@ -29,6 +29,10 @@ const (
 	// base64-encodes to ~3.1 KiB (3148 B measured), so 4 KiB leaves headroom
 	// (~2x over a typical ~1 KiB Entra RT).
 	MaxRefreshTokenLen = 4 * 1024
+	// maxRevokeTokenLen is the 16 KiB cap older pods used. /revoke still opens
+	// tokens up to it, and tokens without abs, so a new pod revokes a family an
+	// old pod issued during a rolling deploy. Refresh never accepts them.
+	maxRevokeTokenLen = 16 * 1024
 	// RefreshPendingTTL is how long an in-flight refresh blocks concurrent use of
 	// the same RT; after a transient upstream failure it is also the retry delay.
 	RefreshPendingTTL = 60 * time.Second
@@ -61,6 +65,10 @@ func (g *Server) SealRefreshToken(p RTPayload) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// The sealed form is longer than raw, so this fails fast before Seal's own cap.
+	if len(raw) > MaxRefreshTokenLen {
+		return "", ErrRefreshTokenTooLarge
+	}
 	blob, err := g.rtKeys.Seal([]byte(rtSealAAD), raw)
 	if err != nil {
 		return "", err
@@ -74,6 +82,11 @@ func (g *Server) SealRefreshToken(p RTPayload) (string, error) {
 
 // OpenRefreshToken opens a client refresh token.
 func (g *Server) OpenRefreshToken(token string) (*RTPayload, error) {
+	return g.openRefreshToken(token, false)
+}
+
+// openRefreshToken with legacy also accepts tokens without abs; only /revoke uses it.
+func (g *Server) openRefreshToken(token string, legacy bool) (*RTPayload, error) {
 	if g.rtKeys == nil {
 		return nil, session.ErrSealDecrypt
 	}
@@ -89,7 +102,7 @@ func (g *Server) OpenRefreshToken(token string) (*RTPayload, error) {
 	if err := json.Unmarshal(plaintext, &p); err != nil {
 		return nil, session.ErrSealMalformed
 	}
-	if p.V != 1 || p.JTI == "" || p.FID == "" || p.IAT <= 0 || p.EXP <= 0 || p.ABS <= 0 || p.ClientID == "" || p.Resource == "" || p.NAVIdent == "" || p.EntraRT == "" {
+	if p.V != 1 || p.JTI == "" || p.FID == "" || p.IAT <= 0 || p.EXP <= 0 || (p.ABS <= 0 && !legacy) || p.ClientID == "" || p.Resource == "" || p.NAVIdent == "" || p.EntraRT == "" {
 		return nil, session.ErrSealMalformed
 	}
 	return &p, nil
@@ -121,6 +134,10 @@ func (g *Server) GraceResponse(ctx context.Context, jti, fid string) (map[string
 	var gr refreshGrace
 	if err = json.Unmarshal(raw, &gr); err != nil {
 		return nil, false, err
+	}
+	// An older pod may have stored a successor our own /token would refuse.
+	if len(gr.RefreshToken) > MaxRefreshTokenLen {
+		return nil, false, nil
 	}
 	for _, k := range []string{"fam:" + fid, gr.NewJTI} {
 		gone, rerr := g.store.IsRevoked(ctx, k)
@@ -364,7 +381,10 @@ func (g *Server) rtExpiry(hardCap, now time.Time) time.Time {
 // is set to later. ABS is fixed at login and never below the token's own exp;
 // OpenRefreshToken refuses tokens without it.
 func (g *Server) retainUntil(p *RTPayload) time.Time {
-	return time.Unix(p.ABS, 0).UTC()
+	if p.ABS > 0 {
+		return time.Unix(p.ABS, 0).UTC()
+	}
+	return time.Unix(p.IAT, 0).UTC().Add(max(g.cfg.SessionAbsoluteMaxAge, DefaultSessionAbsoluteMaxAge))
 }
 
 func minTime(a, b time.Time) time.Time {
@@ -655,6 +675,12 @@ func (g *Server) HandleRefreshTokenGrant(w http.ResponseWriter, r *http.Request,
 		EntraRT:  newEntraRT,
 	})
 	if errors.Is(err, ErrRefreshTokenTooLarge) {
+		// Entra already redeemed the RT: end the family so a retry after the
+		// pending marker expires is refused here instead of reaching Entra again.
+		if err = g.store.Revoke(ctx, famKey, retain); err != nil {
+			unavailable(err)
+			return
+		}
 		outcome = "rt_too_large"
 		bad(http.StatusBadRequest, "invalid_grant", "refresh token too large, log in again")
 		return
@@ -732,7 +758,7 @@ func (g *Server) Revoke(w http.ResponseWriter, r *http.Request) {
 	}
 
 	token := r.PostFormValue("token")
-	if token != "" && len(token) <= MaxRefreshTokenLen {
+	if token != "" && len(token) <= maxRevokeTokenLen {
 		tokenHash := oauth.HashToken(token)
 		sess, ok, err := g.GetSession(r.Context(), tokenHash)
 		if err != nil {
@@ -770,7 +796,7 @@ func (g *Server) Revoke(w http.ResponseWriter, r *http.Request) {
 			httpx.WriteJSON(w, http.StatusOK, map[string]any{})
 			return
 		}
-		payload, err := g.OpenRefreshToken(token)
+		payload, err := g.openRefreshToken(token, true)
 		if err != nil {
 			if errors.Is(err, session.ErrSealUnknownKID) && len(token) != 43 {
 				slog.Warn("revoke refresh token unknown key id", "error", err)

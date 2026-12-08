@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -84,6 +86,9 @@ func TestRefreshToken_RealisticSizeWithoutGroups(t *testing.T) {
 	te.mu.Unlock()
 
 	_, rt, _ := te.obtainTokensForResource(te.resource)
+	if rt == "" {
+		t.Fatal("a 2 KiB Entra RT must yield a refresh token")
+	}
 	t.Logf("sealed RT length with 2 KiB Entra RT = %d (maxRefreshTokenLen = %d)", len(rt), server.MaxRefreshTokenLen)
 	if len(rt) > server.MaxRefreshTokenLen {
 		t.Fatalf("sealed RT with 2 KiB Entra RT (%d bytes) exceeds maxRefreshTokenLen (%d)", len(rt), server.MaxRefreshTokenLen)
@@ -299,5 +304,177 @@ func TestRefreshToken_OversizedAtRotationIsInvalidGrant(t *testing.T) {
 	status, body := te.refresh(rt)
 	if status != http.StatusBadRequest || body["error"] != "invalid_grant" {
 		t.Fatalf("want 400 invalid_grant, got %d (%v)", status, body)
+	}
+	te.mu.Lock()
+	before := te.entraRefreshCount
+	te.mu.Unlock()
+	te.advance(server.RefreshPendingTTL + time.Second)
+	status, body = te.refresh(rt)
+	te.mu.Lock()
+	after := te.entraRefreshCount
+	te.mu.Unlock()
+	if status != http.StatusBadRequest || body["error"] != "invalid_grant" || after != before {
+		t.Fatalf("retry after pending TTL: want 400 without Entra, got %d (%v), entra calls %d->%d", status, body, before, after)
+	}
+}
+
+// If the family revocation cannot be stored, the oversized rotation answers 503
+// rather than a terminal 400 that leaves the RT replayable.
+func TestRefreshToken_OversizedAtRotationStoreFailureIs503(t *testing.T) {
+	te := newClientEncryptedTestEnv(t, "k1:"+testKeyBase64(t, false))
+	_, rt, _ := te.obtainTokensForResource(te.resource)
+	te.gw.store = &failingStore{SessionStore: te.gw.store, failRevoke: errors.New("db unavailable")}
+	te.handler = te.gw.routes()
+	te.mu.Lock()
+	te.entraRotatedRT = strings.Repeat("r", server.MaxRefreshTokenLen)
+	te.mu.Unlock()
+	if status, body := te.refresh(rt); status != http.StatusServiceUnavailable {
+		t.Fatalf("want 503, got %d (%v)", status, body)
+	}
+}
+
+// entraRTForSealedLen returns an Entra RT length whose sealed token decodes to
+// raw bytes, measured from a 2 KiB baseline ('r' needs no JSON escaping).
+func entraRTForSealedLen(t *testing.T, raw int) int {
+	t.Helper()
+	te := newClientEncryptedTestEnv(t, "k1:"+testKeyBase64(t, false))
+	te.mu.Lock()
+	te.entraRefreshToken = strings.Repeat("r", 2048)
+	te.mu.Unlock()
+	_, rt, _ := te.obtainTokensForResource(te.resource)
+	blob, err := base64.RawURLEncoding.DecodeString(rt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return 2048 + raw - len(blob)
+}
+
+// 3072 raw bytes encode to exactly 4096; 3073 to 4098, the next attainable length.
+func TestRefreshToken_SealedSizeBoundary(t *testing.T) {
+	n := entraRTForSealedLen(t, 3072)
+
+	te := newClientEncryptedTestEnv(t, "k1:"+testKeyBase64(t, false))
+	te.mu.Lock()
+	te.entraRefreshToken = strings.Repeat("r", n)
+	te.mu.Unlock()
+	_, rt, _ := te.obtainTokensForResource(te.resource)
+	if len(rt) != server.MaxRefreshTokenLen {
+		t.Fatalf("want RT of exactly %d, got %d", server.MaxRefreshTokenLen, len(rt))
+	}
+	if status, body := te.refresh(rt); status != http.StatusOK {
+		t.Fatalf("refresh at the limit: %d (%v)", status, body)
+	}
+	_, rt2, _ := te.obtainTokensForResource(te.resource)
+	if s, _ := postRevoke(te.handler, rt2, te.clientID); s != http.StatusOK {
+		t.Fatalf("revoke at the limit: %d", s)
+	}
+	if status, _ := te.refresh(rt2); status != http.StatusBadRequest {
+		t.Fatalf("revoked RT at the limit must be refused, got %d", status)
+	}
+
+	te.mu.Lock()
+	te.entraRefreshToken = strings.Repeat("r", n+1)
+	te.mu.Unlock()
+	if _, rt3, _ := te.obtainTokensForResource(te.resource); rt3 != "" {
+		t.Fatalf("RT of %d (over the limit) must not be issued", len(rt3))
+	}
+}
+
+// A ~1 MiB Entra RT is refused by the raw cap before Seal, so login answers 200
+// without a refresh token instead of Seal's "plaintext too large" 500.
+func TestSealRefreshToken_HugeEntraRTIsTooLarge(t *testing.T) {
+	te := newClientEncryptedTestEnv(t, "k1:"+testKeyBase64(t, false))
+	_, err := te.gw.oauth().SealRefreshToken(server.RTPayload{V: 1, JTI: "j", FID: "f", IAT: 1, EXP: 2, ABS: 3, ClientID: "c", Resource: "r", NAVIdent: "n", EntraRT: strings.Repeat("r", 1<<20)})
+	if !errors.Is(err, server.ErrRefreshTokenTooLarge) {
+		t.Fatalf("want ErrRefreshTokenTooLarge, got %v", err)
+	}
+}
+
+// sealLegacyRT seals p the way an older pod could: no abs, any size up to 16 KiB.
+func sealLegacyRT(t *testing.T, te *testEnv, p server.RTPayload) string {
+	t.Helper()
+	raw, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blob, err := te.gw.rtKeys.Seal([]byte("fgw-rt-v1"), raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return base64.RawURLEncoding.EncodeToString(blob)
+}
+
+// During a rolling deploy an old pod may still accept an RT the new pod would
+// refuse to refresh. /revoke on the new pod must still end that family.
+func TestRevoke_OldPodRefreshTokenEndsFamily(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		abs     bool
+		entraRT string
+	}{
+		{"over 4 KiB", true, strings.Repeat("r", 6000)},
+		{"without abs", false, "entra-rt"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			te := newClientEncryptedTestEnv(t, "k1:"+testKeyBase64(t, false))
+			_, rt, _ := te.obtainTokensForResource(te.resource)
+			p, err := te.gw.oauth().OpenRefreshToken(rt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			old := *p
+			old.JTI = "old-pod-jti"
+			old.EntraRT = tc.entraRT
+			if !tc.abs {
+				old.ABS = 0
+			}
+			legacy := sealLegacyRT(t, te, old)
+			if status, _ := te.refresh(legacy); status != http.StatusBadRequest {
+				t.Fatalf("refresh must still refuse the old token, got %d", status)
+			}
+			if s, _ := postRevoke(te.handler, legacy, te.clientID); s != http.StatusOK {
+				t.Fatalf("revoke: %d", s)
+			}
+			gone, err := te.gw.store.IsRevoked(context.Background(), "fam:"+old.FID)
+			if err != nil || !gone {
+				t.Fatalf("family must be revoked: gone=%v err=%v", gone, err)
+			}
+			if status, _ := te.refresh(rt); status != http.StatusBadRequest {
+				t.Fatalf("sibling RT in the revoked family must be refused, got %d", status)
+			}
+		})
+	}
+}
+
+// An older pod may have stored an oversized successor in the grace record; a new
+// pod must not hand it out.
+func TestRefreshToken_GraceRefusesOversizedStoredRT(t *testing.T) {
+	te := newClientEncryptedTestEnv(t, "k1:"+testKeyBase64(t, false))
+	_, rt, _ := te.obtainTokensForResource(te.resource)
+	payload, err := te.gw.oauth().OpenRefreshToken(rt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status, body := te.refresh(rt); status != http.StatusOK {
+		t.Fatalf("refresh: %d (%v)", status, body)
+	}
+	ctx := context.Background()
+	raw, ok, err := te.gw.store.Get(ctx, kindRefreshGrace, payload.JTI)
+	if err != nil || !ok {
+		t.Fatalf("grace pair missing: %v", err)
+	}
+	var gr map[string]any
+	if err = json.Unmarshal(raw, &gr); err != nil {
+		t.Fatal(err)
+	}
+	gr["refresh_token"] = strings.Repeat("A", server.MaxRefreshTokenLen+1)
+	if raw, err = json.Marshal(gr); err != nil {
+		t.Fatal(err)
+	}
+	if err = te.gw.store.Put(ctx, kindRefreshGrace, payload.JTI, raw, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err = te.gw.oauth().GraceResponse(ctx, payload.JTI, payload.FID); err != nil || ok {
+		t.Fatalf("oversized grace RT served: ok=%v err=%v", ok, err)
 	}
 }
