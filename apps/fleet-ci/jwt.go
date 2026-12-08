@@ -79,15 +79,13 @@ func (j *jwks) key(ctx context.Context, kid string) (*rsa.PublicKey, error) {
 	now := j.now()
 	k, ok := j.keys[kid]
 	fresh := !j.fetchedAt.IsZero() && now.Sub(j.fetchedAt) < jwksRefreshAge
-	due := now.Sub(j.triedAt) >= jwksRefetchGap
 	j.mu.Unlock()
 	if ok && fresh {
 		return k, nil
 	}
-	if due {
-		if err := j.refresh(ctx, now); err != nil {
-			return nil, err
-		}
+	// A miss waits for any fetch in flight, then reads the cache again.
+	if err := j.refresh(ctx, now); err != nil {
+		return nil, err
 	}
 	j.mu.Lock()
 	defer j.mu.Unlock()

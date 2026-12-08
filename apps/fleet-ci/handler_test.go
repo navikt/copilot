@@ -775,3 +775,33 @@ func TestRedirectsNotFollowed(t *testing.T) {
 		t.Fatalf("jwks redirect: %d, trap hits %d", w.Code, hits.Load())
 	}
 }
+
+func TestBadJSONFromForeignOwnerIs401(t *testing.T) {
+	f := newFixture(t)
+	c := f.claims()
+	c["repository_owner_id"] = "999"
+	if w := f.post(token(c), func(r *http.Request) { r.Body = io.NopCloser(strings.NewReader("{")) }); w.Code != http.StatusUnauthorized {
+		t.Fatalf("foreign owner, bad JSON: %d", w.Code)
+	}
+}
+
+func TestColdStartConcurrentMissesShareOneFetch(t *testing.T) {
+	f := newFixture(t)
+	f.jwksGate = make(chan struct{})
+	errs := make(chan error, 2)
+	go func() { _, err := verify(context.Background(), f.s.jwks, f.ok(), testAud, f.clock); errs <- err }()
+	for f.jwksHits.Load() < 1 {
+		time.Sleep(time.Millisecond)
+	}
+	go func() { _, err := verify(context.Background(), f.s.jwks, f.ok(), testAud, f.clock); errs <- err }()
+	time.Sleep(50 * time.Millisecond)
+	close(f.jwksGate)
+	for range 2 {
+		if err := <-errs; err != nil {
+			t.Fatalf("concurrent cold-start miss: %v", err)
+		}
+	}
+	if f.jwksHits.Load() != 1 {
+		t.Fatalf("jwks hits %d, want 1", f.jwksHits.Load())
+	}
+}

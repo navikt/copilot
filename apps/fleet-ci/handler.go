@@ -129,15 +129,15 @@ func (s *server) handle(w http.ResponseWriter, r *http.Request, reqID string) ou
 		return outcome{"rejected", "token_invalid", nil}
 	}
 
-	if !json.Valid(body) {
-		writeStatus(w, http.StatusBadRequest, "BadRequest", "body is not valid JSON", 0)
-		return outcome{"rejected", "bad_json", c}
-	}
-
 	// 5. Owner allowlist; empty refuses all. repository_id keys the limit below.
 	if c.RepositoryID == "" || c.RepositoryOwnerID == "" || !slices.Contains(s.ownerIDs, c.RepositoryOwnerID) {
 		writeUnauthorized(w)
 		return outcome{"rejected", "owner", c}
+	}
+
+	if !json.Valid(body) {
+		writeStatus(w, http.StatusBadRequest, "BadRequest", "body is not valid JSON", 0)
+		return outcome{"rejected", "bad_json", c}
 	}
 
 	// 6. Global, then per repository.
