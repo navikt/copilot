@@ -204,6 +204,9 @@ func (s *server) submitProfileHTTP(w http.ResponseWriter, r *http.Request, c cal
 	if err = db.submitProfile(r.Context(), c, in.Metadata, spec, create); err != nil {
 		return err
 	}
+	if err = setDecision(r.Context(), w, db, "agentprofiles", ns, in.Metadata.Name); err != nil {
+		return err
+	}
 	obj, err := db.profileObject(r.Context(), ns, in.Metadata.Name)
 	if err != nil {
 		return err
