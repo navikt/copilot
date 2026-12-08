@@ -321,6 +321,14 @@ func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID str
 		{"POST " + ns + "agentprofiles/{name}/approval", "agentprofiles", approveProfile},
 		{"POST " + ns + "agentprofiles/{name}/revocation", "agentprofiles", s.revokeProfile},
 		{"GET " + ns + "agentprofiles/{name}/history", "agentprofiles", historyOf("AgentProfile", agentActionsV1, s.teamReader)},
+		{"GET " + ns + "workloadbindings", "workloadbindings", s.listBindingsNS},
+		{"POST " + ns + "workloadbindings", "workloadbindings", s.createBinding},
+		{"GET " + ns + "workloadbindings/{name}", "workloadbindings", s.getBinding},
+		{"PUT " + ns + "workloadbindings/{name}", "workloadbindings", s.putBinding},
+		{"DELETE " + ns + "workloadbindings/{name}", "workloadbindings", methodNotAllowed},
+		{"POST " + ns + "workloadbindings/{name}/approval", "workloadbindings", s.approveBindingAs(roleTeam)},
+		{"POST " + ns + "workloadbindings/{name}/revocation", "workloadbindings", s.revokeBindingHTTP},
+		{"GET " + ns + "workloadbindings/{name}/history", "workloadbindings", historyOf("WorkloadBinding", bindingActions, s.teamReader)},
 	}
 	for _, rt := range routes {
 		mux.HandleFunc(rt.pattern, s.apis(a, adminClientID, teams, rt.kind, rt.h))
@@ -349,6 +357,7 @@ func discovery(w http.ResponseWriter, _ *http.Request, _ caller, _ *DB) error {
 			res("mcpservers", "MCPServer", "get", "list", "create", "update"),
 			res("mcpservercatalogentries", "MCPServerCatalogEntry", "get", "list"),
 			res("agentprofiles", "AgentProfile", "get", "list", "create", "update"),
+			res("workloadbindings", "WorkloadBinding", "get", "list", "create", "update"),
 			res("agentjobs", "AgentJob", "get", "list", "create"),
 		},
 	})
@@ -486,7 +495,7 @@ type AuditEvent struct {
 	Detail     json.RawMessage `json:"detail,omitempty"`
 }
 
-var agentActionsV1 = []string{"agent_profile_submitted", "agent_profile_access_granted", "agent_profile_team_approved", "agent_profile_app_approved", "agent_profile_published", "agent_profile_revoked", "agent_profile_access_revoked", "metadata_updated", "approval_expired"}
+var agentActionsV1 = []string{"agent_profile_submitted", "agent_profile_access_granted", "agent_profile_team_approved", "agent_profile_published", "agent_profile_revoked", "agent_profile_access_revoked", "metadata_updated", "approval_expired"}
 
 // historyOf serves the audit trail to whoever may read the resource: for an
 // MCPServer also the platform team, which approves it.

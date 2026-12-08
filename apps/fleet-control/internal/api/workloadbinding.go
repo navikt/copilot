@@ -1,0 +1,804 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/navikt/copilot/fleet-control/internal/canon"
+	"github.com/navikt/copilot/fleet-control/internal/store"
+)
+
+// WorkloadBinding (#3756): which Nais workloads may order agent jobs with an
+// AgentProfile in the same namespace. The profile says what, the binding
+// says who. The team names workloads; fleet-control resolves each client id
+// from accessPolicy.inbound and shows it only in status.
+
+// WorkloadRef is one Nais workload, as in accessPolicy.
+type WorkloadRef struct {
+	Cluster   string `json:"cluster"`
+	Namespace string `json:"namespace"`
+	App       string `json:"app"`
+}
+
+func (w WorkloadRef) key() string { return w.Cluster + ":" + w.Namespace + ":" + w.App }
+
+// LocalProfileRef names an AgentProfile. Namespace, if set, must be the binding's.
+type LocalProfileRef struct {
+	Name      string `json:"name"`
+	Namespace string `json:"namespace,omitempty"`
+}
+
+// WorkloadBindingSpec is what the team writes.
+type WorkloadBindingSpec struct {
+	ProfileRef LocalProfileRef `json:"profileRef"`
+	Workloads  []WorkloadRef   `json:"workloads"`
+	// AllowApplicationTokens is stored and approved here; app tokens (M2M) use it from #3707.
+	AllowApplicationTokens bool `json:"allowApplicationTokens,omitempty"`
+}
+
+// BoundWorkload is a workload with the client id fleet-control resolved for it.
+type BoundWorkload struct {
+	WorkloadRef
+	ClientID   string     `json:"clientID"`
+	VerifiedAt *time.Time `json:"verifiedAt,omitempty"`
+}
+
+// WorkloadBindingStatus is set by fleet-control only.
+type WorkloadBindingStatus struct {
+	ObservedGeneration   int64                         `json:"observedGeneration,omitempty"`
+	PublishedGeneration  int                           `json:"publishedGeneration,omitempty"`
+	PublishedContentHash string                        `json:"publishedContentHash,omitempty"`
+	SubmittedBy          *Actor                        `json:"submittedBy,omitempty"`
+	Pending              *Pending[WorkloadBindingSpec] `json:"pending,omitempty"`
+	// PendingWorkloads are the client ids the pending contentHash covers.
+	PendingWorkloads   []BoundWorkload `json:"pendingWorkloads,omitempty"`
+	TeamApprovedBy     *Actor          `json:"teamApprovedBy,omitempty"`
+	OperatorApprovedBy *Actor          `json:"operatorApprovedBy,omitempty"`
+	Workloads          []BoundWorkload `json:"workloads,omitempty"`
+	Conditions         []Condition     `json:"conditions,omitempty"`
+}
+
+// WorkloadBindingV1 is the WorkloadBinding resource.
+type WorkloadBindingV1 struct {
+	APIVersion string                `json:"apiVersion"`
+	Kind       string                `json:"kind"`
+	Metadata   ObjectMeta            `json:"metadata"`
+	Spec       WorkloadBindingSpec   `json:"spec"`
+	Status     WorkloadBindingStatus `json:"status"`
+}
+
+var bindingActions = []string{"workload_binding_submitted", "workload_binding_team_approved", "workload_binding_operator_approved",
+	"workload_binding_published", "workload_binding_revoked", "metadata_updated"}
+
+// validateBindingSpec checks spec on its own and returns it with workloads sorted.
+func validateBindingSpec(ns string, spec WorkloadBindingSpec) (WorkloadBindingSpec, error) {
+	switch {
+	case !dnsLabelRegex.MatchString(spec.ProfileRef.Name):
+		return spec, invalid("spec.profileRef.name", "must be a lowercase DNS label")
+	case spec.ProfileRef.Namespace != "" && spec.ProfileRef.Namespace != ns:
+		return spec, invalid("spec.profileRef.namespace", "the agent profile must be in %s, the binding's namespace", ns)
+	case len(spec.Workloads) == 0 || len(spec.Workloads) > 20:
+		return spec, invalid("spec.workloads", "must list 1 to 20 workloads")
+	}
+	spec.ProfileRef.Namespace = ""
+	seen := map[string]bool{}
+	for _, w := range spec.Workloads {
+		switch {
+		case !dnsLabelRegex.MatchString(w.Cluster) || !dnsLabelRegex.MatchString(w.App):
+			return spec, invalid("spec.workloads", "cluster and app must be lowercase DNS labels")
+		case w.Namespace != ns:
+			return spec, invalid("spec.workloads.namespace", "workload %s is not in %s; a team binds only its own workloads", w.key(), ns)
+		case seen[w.key()]:
+			return spec, invalid("spec.workloads", "workload %s is listed twice", w.key())
+		}
+		seen[w.key()] = true
+	}
+	spec.Workloads = slices.Clone(spec.Workloads)
+	slices.SortFunc(spec.Workloads, func(a, b WorkloadRef) int { return strings.Compare(a.key(), b.key()) })
+	return spec, nil
+}
+
+// bindingHash covers the spec and the resolved client ids, so an approval is
+// for the exact client ids.
+func bindingHash(spec WorkloadBindingSpec, resolved []BoundWorkload) (string, error) {
+	type pair struct {
+		Workload string `json:"workload"`
+		ClientID string `json:"clientID"`
+	}
+	pairs := make([]pair, 0, len(resolved))
+	for _, w := range resolved {
+		pairs = append(pairs, pair{w.key(), w.ClientID})
+	}
+	return canon.Hash(struct {
+		Spec     WorkloadBindingSpec `json:"spec"`
+		Resolved []pair              `json:"resolved"`
+	}{spec, pairs})
+}
+
+// widens is true unless next only narrows prev: every (workload, client id)
+// was already published, the profile is the same, and app tokens are not
+// turned on. No published generation is widening; so is anything unknown.
+func widens(prev *WorkloadBindingSpec, prevResolved []BoundWorkload, next WorkloadBindingSpec, nextResolved []BoundWorkload) bool {
+	if prev == nil || prev.ProfileRef.Name != next.ProfileRef.Name || (next.AllowApplicationTokens && !prev.AllowApplicationTokens) {
+		return true
+	}
+	for _, w := range nextResolved {
+		if !slices.ContainsFunc(prevResolved, func(p BoundWorkload) bool { return p.key() == w.key() && p.ClientID == w.ClientID }) {
+			return true
+		}
+	}
+	return false
+}
+
+// resolveWorkloads looks up every workload's client id. One failure fails all.
+func (s *server) resolveWorkloads(spec WorkloadBindingSpec) ([]BoundWorkload, error) {
+	out := make([]BoundWorkload, 0, len(spec.Workloads))
+	for _, w := range spec.Workloads {
+		id, err := s.appClientID(w.Cluster, w.Namespace, w.App)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, BoundWorkload{WorkloadRef: w, ClientID: id})
+	}
+	return out, nil
+}
+
+// --- storage ---
+
+type bindingRow struct {
+	NS, Name, UID      string
+	RV                 int64
+	Labels, Annots     string
+	Created            time.Time
+	Published, Pending *int
+	Revoked            bool
+	Latest             int
+	Now                time.Time
+}
+
+const bindingRowCols = `r.namespace, r.name, r.uid::text, r.resource_version, r.labels::text, r.annotations::text, r.created_at,
+	r.published_generation, r.pending_generation, r.revoked,
+	(SELECT COALESCE(max(generation), 0) FROM workload_binding_generations g WHERE g.namespace = r.namespace AND g.name = r.name), now()`
+
+func scanBindingRow(row pgx.Row) (bindingRow, error) {
+	var b bindingRow
+	err := row.Scan(&b.NS, &b.Name, &b.UID, &b.RV, &b.Labels, &b.Annots, &b.Created, &b.Published, &b.Pending, &b.Revoked, &b.Latest, &b.Now)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return b, errV1NotFound
+	}
+	return b, err
+}
+
+func lockWorkloadBinding(ctx context.Context, tx pgx.Tx, ns, name string) (bindingRow, error) {
+	return scanBindingRow(tx.QueryRow(ctx, `SELECT `+bindingRowCols+` FROM workload_binding_resources r WHERE r.namespace = $1 AND r.name = $2 FOR UPDATE`, ns, name))
+}
+
+type bindingGen struct {
+	Gen                int
+	Spec               WorkloadBindingSpec
+	Hash               string
+	Widening           bool
+	SubName, SubKind   string
+	SubOid, SubDisplay *string
+	CreatedAt          time.Time
+	ApprovedAt         *time.Time
+	Workloads          []BoundWorkload
+	team, operator     *Actor
+}
+
+func (g bindingGen) submitter() *Actor {
+	return &Actor{Kind: g.SubKind, Name: g.SubName, DisplayName: deref(g.SubDisplay)}
+}
+
+func (g bindingGen) pendingExpiresAt() time.Time { return g.CreatedAt.Add(pendingValidity) }
+
+func loadBindingGen(ctx context.Context, q store.Querier, ns, name string, gen int) (bindingGen, error) {
+	g := bindingGen{Gen: gen}
+	var spec string
+	err := q.QueryRow(ctx, `SELECT spec::text, spec_hash, widening, submitted_by, submitted_by_kind, submitted_by_oid::text, created_at, approved_at,
+		(SELECT n.name FROM person_names n WHERE n.ident = submitted_by)
+		FROM workload_binding_generations WHERE namespace = $1 AND name = $2 AND generation = $3`, ns, name, gen).
+		Scan(&spec, &g.Hash, &g.Widening, &g.SubName, &g.SubKind, &g.SubOid, &g.CreatedAt, &g.ApprovedAt, &g.SubDisplay)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return g, errV1NotFound
+	}
+	if err != nil {
+		return g, err
+	}
+	if err = json.Unmarshal([]byte(spec), &g.Spec); err != nil {
+		return g, err
+	}
+	rows, err := q.Query(ctx, `SELECT cluster, workload_namespace, app, client_id::text, verified_at FROM workload_binding_workloads
+		WHERE namespace = $1 AND name = $2 AND generation = $3 ORDER BY cluster, workload_namespace, app`, ns, name, gen)
+	if err != nil {
+		return g, err
+	}
+	g.Workloads, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (BoundWorkload, error) {
+		var w BoundWorkload
+		var at time.Time
+		scanErr := row.Scan(&w.Cluster, &w.Namespace, &w.App, &w.ClientID, &at)
+		at = at.UTC()
+		w.VerifiedAt = &at
+		return w, scanErr
+	})
+	if err != nil {
+		return g, err
+	}
+	rows, err = q.Query(ctx, `SELECT role, approved_by, (SELECT n.name FROM person_names n WHERE n.ident = approved_by) FROM workload_binding_approvals
+		WHERE namespace = $1 AND name = $2 AND generation = $3 AND content_hash = $4`, ns, name, gen, g.Hash)
+	if err != nil {
+		return g, err
+	}
+	_, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (struct{}, error) {
+		var role, by string
+		var display *string
+		scanErr := row.Scan(&role, &by, &display)
+		a := &Actor{Kind: "User", Name: by, DisplayName: deref(display)}
+		if role == "team" {
+			g.team = a
+		} else {
+			g.operator = a
+		}
+		return struct{}{}, scanErr
+	})
+	return g, err
+}
+
+// needsOperator is true when a workload of gen is not live with the same
+// client id in any binding. workload_binding_known locks each workload in
+// sorted order, so overlapping applies cannot deadlock.
+func needsOperator(ctx context.Context, q store.Querier, ns, name string, gen int) (bool, error) {
+	var needs bool
+	err := q.QueryRow(ctx, `SELECT COALESCE(bool_or(NOT k), false) FROM (SELECT workload_binding_known(cluster, workload_namespace, app, client_id) AS k
+		FROM workload_binding_workloads WHERE namespace = $1 AND name = $2 AND generation = $3 ORDER BY cluster, workload_namespace, app) w`, ns, name, gen).Scan(&needs)
+	return needs, err
+}
+
+// liveConflict is 409 when a workload or client id is live in another binding.
+func liveConflict(ctx context.Context, tx pgx.Tx, ns, name string, resolved []BoundWorkload) error {
+	for _, w := range resolved {
+		var keyTaken, idTaken bool
+		if err := tx.QueryRow(ctx, `SELECT
+			EXISTS (SELECT 1 FROM workload_binding_workloads WHERE live AND cluster = $1 AND workload_namespace = $2 AND app = $3 AND NOT (namespace = $5 AND name = $6)),
+			EXISTS (SELECT 1 FROM workload_binding_workloads WHERE live AND client_id = $4::uuid AND NOT (namespace = $5 AND name = $6))`,
+			w.Cluster, w.Namespace, w.App, w.ClientID, ns, name).Scan(&keyTaken, &idTaken); err != nil {
+			return err
+		}
+		switch {
+		case keyTaken:
+			return conflict("spec.workloads", ReasonWorkloadInUse, "workload %s is already in another workload binding", w.key())
+		case idTaken:
+			return conflict("spec.workloads", ReasonClientIDInUse, "the client id of %s is already bound to another workload", w.key())
+		}
+	}
+	return nil
+}
+
+// submitBinding stores a new generation. A generation that only narrows the
+// published one publishes at once; anything else waits for approval.
+func (d *DB) submitBinding(ctx context.Context, c caller, m ObjectMeta, spec WorkloadBindingSpec, resolved []BoundWorkload, create bool) error {
+	hash, err := bindingHash(spec, resolved)
+	if err != nil {
+		return err
+	}
+	ns, name := m.Namespace, m.Name
+	return pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
+		if create {
+			tag, err := tx.Exec(ctx, `INSERT INTO workload_binding_resources (namespace, name, labels, annotations) VALUES ($1, $2, $3::jsonb, $4::jsonb) ON CONFLICT DO NOTHING`,
+				ns, name, jsonText(m.Labels), jsonText(m.Annotations))
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 0 {
+				return stErr(http.StatusConflict, ReasonAlreadyExists, "workloadbindings %q already exists", name)
+			}
+		}
+		row, err := lockWorkloadBinding(ctx, tx, ns, name)
+		if err != nil {
+			return err
+		}
+		if !create {
+			if err := requireResourceVersion(m.ResourceVersion, row.RV); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE workload_binding_resources SET labels = $3::jsonb, annotations = $4::jsonb WHERE namespace = $1 AND name = $2`,
+				ns, name, jsonText(m.Labels), jsonText(m.Annotations)); err != nil {
+				return err
+			}
+			var same bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM workload_binding_generations WHERE namespace = $1 AND name = $2 AND spec_hash = $5
+				AND (generation = $4 OR (generation = $3 AND created_at > now() - $6::interval)))`,
+				ns, name, row.Pending, row.Published, hash, pendingValidity).Scan(&same); err != nil {
+				return err
+			}
+			if same && !row.Revoked {
+				return auditV1(ctx, tx, c, "metadata_updated", "WorkloadBinding", ns, name, nil, map[string]any{"labels": m.Labels, "annotations": m.Annotations})
+			}
+		}
+		var profileExists bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agent_profile_resources WHERE namespace = $1 AND name = $2)`, ns, spec.ProfileRef.Name).Scan(&profileExists); err != nil {
+			return err
+		}
+		if !profileExists {
+			return invalid("spec.profileRef.name", "there is no agent profile %s in %s", spec.ProfileRef.Name, ns)
+		}
+		if err := liveConflict(ctx, tx, ns, name, resolved); err != nil {
+			return err
+		}
+		var prev *WorkloadBindingSpec
+		var prevResolved []BoundWorkload
+		if row.Published != nil && !row.Revoked {
+			pg, err := loadBindingGen(ctx, tx, ns, name, *row.Published)
+			if err != nil {
+				return err
+			}
+			prev, prevResolved = &pg.Spec, pg.Workloads
+		}
+		widening := widens(prev, prevResolved, spec, resolved)
+		gen := row.Latest + 1
+		specJSON, _ := json.Marshal(spec)
+		var oid *string
+		if c.Oid != "" {
+			oid = &c.Oid
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO workload_binding_generations (namespace, name, generation, spec, spec_hash, widening, submitted_by, submitted_by_kind, submitted_by_oid)
+			VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9::uuid)`, ns, name, gen, string(specJSON), hash, widening, c.Ident, c.actor().Kind, oid); err != nil {
+			return err
+		}
+		for _, w := range resolved {
+			if _, err := tx.Exec(ctx, `INSERT INTO workload_binding_workloads (namespace, name, generation, cluster, workload_namespace, app, client_id, verified_at)
+				VALUES ($1, $2, $3, $4, $5, $6, $7::uuid, clock_timestamp())`, ns, name, gen, w.Cluster, w.Namespace, w.App, w.ClientID); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, `UPDATE workload_binding_resources SET pending_generation = $3 WHERE namespace = $1 AND name = $2`, ns, name, gen); err != nil {
+			return err
+		}
+		if err := auditV1(ctx, tx, c, "workload_binding_submitted", "WorkloadBinding", ns, name, &gen, map[string]any{"contentHash": hash, "widening": widening}); err != nil {
+			return err
+		}
+		if widening {
+			return nil
+		}
+		return publishBinding(ctx, tx, c, ns, name, gen)
+	})
+}
+
+// publishBinding makes gen the published generation. The publish trigger
+// refuses it without the approvals gen needs; the live indexes refuse a
+// workload or client id that another binding published meanwhile.
+func publishBinding(ctx context.Context, tx pgx.Tx, c caller, ns, name string, gen int) error {
+	mapErr := func(err error) error {
+		pgErr, ok := errors.AsType[*pgconn.PgError](err)
+		switch {
+		case ok && pgErr.ConstraintName == "workload_binding_workloads_live_key":
+			return conflict("spec.workloads", ReasonWorkloadInUse, "a workload is already in another workload binding")
+		case ok && pgErr.ConstraintName == "workload_binding_workloads_live_client":
+			return conflict("spec.workloads", ReasonClientIDInUse, "a client id is already bound to another workload")
+		}
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE workload_binding_resources SET published_generation = $3, pending_generation = NULL, revoked = false
+		WHERE namespace = $1 AND name = $2`, ns, name, gen); err != nil {
+		return mapErr(err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE workload_binding_workloads SET live = (generation = $3) WHERE namespace = $1 AND name = $2 AND (live OR generation = $3)`, ns, name, gen); err != nil {
+		return mapErr(err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE workload_binding_generations SET approved_at = clock_timestamp() WHERE namespace = $1 AND name = $2 AND generation = $3`, ns, name, gen); err != nil {
+		return err
+	}
+	return auditV1(ctx, tx, c, "workload_binding_published", "WorkloadBinding", ns, name, &gen, nil)
+}
+
+const (
+	roleTeam     = "team"
+	roleOperator = "operator"
+)
+
+// approveBinding records one approval of the pending generation and publishes
+// it once it has every approval it needs. current holds each workload's
+// client id as resolved now: a change since submit leaves it pending.
+func (d *DB) approveBinding(ctx context.Context, c caller, role, ns, name string, gen int, hash string, current []BoundWorkload) error {
+	if c.Oid == "" {
+		return stErr(http.StatusForbidden, ReasonApproverNoOid, "your token has no oid; the four-eyes check needs one")
+	}
+	expired := false
+	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
+		row, err := lockWorkloadBinding(ctx, tx, ns, name)
+		if err != nil {
+			return err
+		}
+		if row.Pending == nil || *row.Pending != gen {
+			return conflict("generation", ReasonGenerationNotPending, "generation %d is not the one awaiting approval", gen)
+		}
+		g, err := loadBindingGen(ctx, tx, ns, name, gen)
+		if err != nil {
+			return err
+		}
+		if g.SubKind != "User" || g.SubOid == nil {
+			return stErr(http.StatusForbidden, ReasonSubmitterNotPerson, "the pending generation has no person as submitter; a person must submit it again")
+		}
+		now, err := txNow(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if !now.Before(g.pendingExpiresAt()) {
+			expired = true
+			return auditV1(ctx, tx, c, "approval_expired", "WorkloadBinding", ns, name, &gen, map[string]any{"outcome": "expired", "role": role, "contentHash": g.Hash})
+		}
+		switch {
+		case hash != g.Hash || !strings.HasPrefix(hash, canon.Prefix):
+			return conflict("contentHash", ReasonContentHashMismatch, "contentHash does not match the pending generation")
+		case *g.SubOid == c.Oid || g.SubName == c.Ident:
+			return stErr(http.StatusForbidden, ReasonSelfApproval, "the person who submitted the workload binding cannot approve it")
+		}
+		op, err := needsOperator(ctx, tx, ns, name, gen)
+		if err != nil {
+			return err
+		}
+		if role == roleOperator && !op {
+			return conflict("spec.workloads", ReasonAppAlreadyKnown, "every workload is already bound with this client id; team %s approves this alone", ns)
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO workload_binding_approvals (namespace, name, generation, role, content_hash, approved_by, approved_by_oid)
+			VALUES ($1, $2, $3, $4, $5, $6, $7::uuid)`, ns, name, gen, role, hash, c.Ident, c.Oid)
+		if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" {
+			if strings.HasSuffix(pgErr.ConstraintName, "_pkey") {
+				return conflict("generation", ReasonAlreadyGranted, "generation %d already has this approval", gen)
+			}
+			return stErr(http.StatusForbidden, ReasonSelfApproval, "you already approved generation %d in another role; the team and the operator group need two people", gen)
+		}
+		if err != nil {
+			return err
+		}
+		if err := auditV1(ctx, tx, c, "workload_binding_"+role+"_approved", "WorkloadBinding", ns, name, &gen, map[string]any{"contentHash": hash}); err != nil {
+			return err
+		}
+		team := g.team != nil || role == roleTeam
+		operator := g.operator != nil || role == roleOperator
+		if !team || (op && !operator) {
+			_, err := tx.Exec(ctx, `UPDATE workload_binding_resources SET revoked = revoked WHERE namespace = $1 AND name = $2`, ns, name)
+			return err
+		}
+		// The approvals cover the client ids resolved at submit; publish only if they still hold.
+		for _, w := range g.Workloads {
+			if !slices.ContainsFunc(current, func(cw BoundWorkload) bool { return cw.key() == w.key() && cw.ClientID == w.ClientID }) {
+				return conflict("spec.workloads", ReasonClientIDChanged, "the client id of %s changed after the workload binding was submitted; submit it again", w.key())
+			}
+		}
+		return publishBinding(ctx, tx, c, ns, name, gen)
+	})
+	if err == nil && expired {
+		return errPendingExpired(gen)
+	}
+	return err
+}
+
+// revokeBinding stops the binding at once: its workloads are no longer live,
+// and binding the same workload again needs the operator group.
+func (d *DB) revokeBinding(ctx context.Context, c caller, by, ns, name, reason string) error {
+	return pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
+		row, err := lockWorkloadBinding(ctx, tx, ns, name)
+		if err != nil {
+			return err
+		}
+		if row.Published == nil || row.Revoked {
+			return conflict("", ReasonNotPublished, "workload binding is not published")
+		}
+		if _, err := tx.Exec(ctx, `UPDATE workload_binding_resources SET revoked = true, pending_generation = NULL WHERE namespace = $1 AND name = $2`, ns, name); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE workload_binding_workloads SET live = false WHERE namespace = $1 AND name = $2 AND live`, ns, name); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE workload_binding_generations SET revoked_at = clock_timestamp() WHERE namespace = $1 AND name = $2 AND generation = $3`, ns, name, *row.Published); err != nil {
+			return err
+		}
+		return auditV1(ctx, tx, c, "workload_binding_revoked", "WorkloadBinding", ns, name, row.Published, map[string]any{"reason": reason, "by": by})
+	})
+}
+
+func (d *DB) bindingObject(ctx context.Context, ns, name string) (WorkloadBindingV1, error) {
+	row, err := scanBindingRow(d.pool.QueryRow(ctx, `SELECT `+bindingRowCols+` FROM workload_binding_resources r WHERE r.namespace = $1 AND r.name = $2`, ns, name))
+	if err != nil {
+		return WorkloadBindingV1{}, err
+	}
+	return d.buildBinding(ctx, row)
+}
+
+// bindingObjects lists a namespace's bindings, or with ns "" those waiting for the operator group.
+func (d *DB) bindingObjects(ctx context.Context, ns string) ([]WorkloadBindingV1, error) {
+	where := `r.namespace = $1`
+	if ns == "" {
+		where = `r.pending_generation IS NOT NULL AND $1 = ''`
+	}
+	rows, err := d.pool.Query(ctx, `SELECT `+bindingRowCols+` FROM workload_binding_resources r WHERE `+where+` ORDER BY r.namespace, r.name`, ns)
+	if err != nil {
+		return nil, err
+	}
+	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (bindingRow, error) { return scanBindingRow(row) })
+	if err != nil {
+		return nil, err
+	}
+	out := make([]WorkloadBindingV1, 0, len(list))
+	for _, row := range list {
+		obj, err := d.buildBinding(ctx, row)
+		if err != nil {
+			return nil, err
+		}
+		if ns == "" && condOfV1(obj.Status.Conditions, "PendingApproval").Reason != "AwaitingOperatorApproval" {
+			continue
+		}
+		out = append(out, obj)
+	}
+	return out, nil
+}
+
+func condOfV1(conds []Condition, typ string) Condition {
+	for _, c := range conds {
+		if c.Type == typ {
+			return c
+		}
+	}
+	return Condition{}
+}
+
+// profileReady is the join Ready depends on: the profile is published, live
+// and every grant is active. It is computed on read, never stored.
+func profileReady(ctx context.Context, q store.Querier, ns, name string) (bool, error) {
+	var ok bool
+	err := q.QueryRow(ctx, `SELECT EXISTS (`+orderableProfileSQL+profileGrantsLiveSQL+` AND r.namespace = $1 AND r.name = $2)`, ns, name).Scan(&ok)
+	return ok, err
+}
+
+func (d *DB) buildBinding(ctx context.Context, row bindingRow) (WorkloadBindingV1, error) {
+	gen := int64(row.Latest)
+	obj := WorkloadBindingV1{APIVersion: apiGroupVersion, Kind: "WorkloadBinding", Metadata: meta(row.NS, row.Name, row.UID, row.RV, row.Latest, row.Created, row.Labels, row.Annots)}
+	st := &obj.Status
+	st.ObservedGeneration = gen
+	var pub, pend *bindingGen
+	if row.Published != nil {
+		g, err := loadBindingGen(ctx, d.pool, row.NS, row.Name, *row.Published)
+		if err != nil {
+			return obj, err
+		}
+		pub = &g
+		obj.Spec = g.Spec
+		st.PublishedGeneration, st.PublishedContentHash, st.SubmittedBy = g.Gen, g.Hash, g.submitter()
+		if !row.Revoked {
+			st.Workloads = g.Workloads
+		}
+	}
+	needsOp := false
+	if row.Pending != nil {
+		g, err := loadBindingGen(ctx, d.pool, row.NS, row.Name, *row.Pending)
+		if err != nil {
+			return obj, err
+		}
+		pend = &g
+		spec, exp := g.Spec, g.pendingExpiresAt()
+		st.Pending = &Pending[WorkloadBindingSpec]{Generation: g.Gen, ContentHash: g.Hash, SubmittedBy: g.submitter(), ExpiresAt: &exp, Spec: &spec}
+		st.PendingWorkloads = g.Workloads
+		st.TeamApprovedBy, st.OperatorApprovedBy = g.team, g.operator
+		if pub == nil {
+			obj.Spec = g.Spec
+		}
+		// Read-only use of the advisory locks: a plain read transaction, released at once.
+		if err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
+			needsOp, err = needsOperator(ctx, tx, row.NS, row.Name, g.Gen)
+			return err
+		}); err != nil {
+			return obj, err
+		}
+	}
+	published := pub != nil && !row.Revoked
+	ready := false
+	readyReason := "PendingApproval"
+	switch {
+	case row.Revoked:
+		readyReason = "Revoked"
+	case published:
+		ok, err := profileReady(ctx, d.pool, row.NS, pub.Spec.ProfileRef.Name)
+		if err != nil {
+			return obj, err
+		}
+		ready, readyReason = ok, "Serving"
+		if !ok {
+			readyReason = "AgentProfileNotReady"
+		}
+	}
+	pendReason := "NothingPending"
+	switch {
+	case pend != nil && pend.team == nil:
+		pendReason = "AwaitingTeamApproval"
+	case pend != nil && needsOp && pend.operator == nil:
+		pendReason = "AwaitingOperatorApproval"
+	case pend != nil:
+		pendReason = "AwaitingPublish"
+	}
+	ev, err := lastEvents(ctx, d.pool, "WorkloadBinding", row.NS, row.Name, nil)
+	if err != nil {
+		return obj, err
+	}
+	at := func(actions ...string) time.Time { return latest(ev, row.Created, actions...) }
+	pubAt := at("workload_binding_published", "workload_binding_revoked")
+	apprReason, revReason := "NeverApproved", "NotRevoked"
+	switch {
+	case row.Revoked:
+		apprReason, revReason = "Revoked", "RevokedByOwner"
+	case published:
+		apprReason = "Approved"
+	}
+	st.Conditions = []Condition{
+		cond("Approved", published, apprReason, gen, pubAt),
+		cond("PendingApproval", pend != nil, pendReason, gen, at("workload_binding_submitted", "workload_binding_published")),
+		cond("IdentityVerified", published, map[bool]string{true: "ClientIDsResolved", false: "NotPublished"}[published], gen, pubAt),
+		cond("Revoked", row.Revoked, revReason, gen, at("workload_binding_revoked", "workload_binding_published")),
+		cond("Ready", ready, readyReason, gen, pubAt),
+	}
+	return obj, nil
+}
+
+// --- HTTP ---
+
+func (s *server) listBindingsNS(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
+	ns := r.PathValue("namespace")
+	if err := s.teamReader(c, ns); err != nil {
+		return err
+	}
+	items, err := db.bindingObjects(r.Context(), ns)
+	if err != nil {
+		return err
+	}
+	writeObject(w, http.StatusOK, map[string]any{"apiVersion": apiGroupVersion, "kind": "WorkloadBindingList", "items": emptyIfNil(items)})
+	return nil
+}
+
+func (s *server) getBinding(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
+	ns, name := r.PathValue("namespace"), r.PathValue("name")
+	if err := s.teamReader(c, ns); err != nil {
+		return err
+	}
+	return writeBinding(r.Context(), w, db, ns, name, http.StatusOK)
+}
+
+func writeBinding(ctx context.Context, w http.ResponseWriter, db *DB, ns, name string, code int) error {
+	obj, err := db.bindingObject(ctx, ns, name)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("ETag", `"`+obj.Metadata.ResourceVersion+`"`)
+	writeObject(w, code, obj)
+	return nil
+}
+
+func (s *server) createBinding(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
+	return s.submitBindingHTTP(w, r, c, db, true)
+}
+
+func (s *server) putBinding(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
+	return s.submitBindingHTTP(w, r, c, db, false)
+}
+
+// submitBindingHTTP: the team names workloads; fleet-control resolves every
+// client id now, and a value for status in the body is refused.
+func (s *server) submitBindingHTTP(w http.ResponseWriter, r *http.Request, c caller, db *DB, create bool) error {
+	ns, name := r.PathValue("namespace"), r.PathValue("name")
+	if err := memberOf(c, ns); err != nil {
+		return err
+	}
+	in, err := decodeResource[WorkloadBindingSpec](w, r, "WorkloadBinding", ns, name)
+	if err != nil {
+		return err
+	}
+	if len(in.Status) > 0 && string(in.Status) != "null" && string(in.Status) != "{}" {
+		return stErr(http.StatusBadRequest, ReasonBadRequest, "status is set by fleet-control; send metadata and spec only")
+	}
+	spec, err := validateBindingSpec(ns, in.Spec)
+	if err != nil {
+		return err
+	}
+	resolved, err := s.resolveWorkloads(spec)
+	if err != nil {
+		return err
+	}
+	if err = db.submitBinding(r.Context(), c, in.Metadata, spec, resolved, create); err != nil {
+		return err
+	}
+	code := http.StatusOK
+	if create {
+		code = http.StatusCreated
+	}
+	return writeBinding(r.Context(), w, db, ns, in.Metadata.Name, code)
+}
+
+type bindingApproval struct {
+	Generation  int    `json:"generation"`
+	ContentHash string `json:"contentHash"`
+}
+
+// approveBindingAs resolves the pending workloads again before the
+// approval, so a client id that changed since submit is never published.
+func (s *server) approveBindingAs(role string) apisHandler {
+	return func(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
+		ns, name := r.PathValue("namespace"), r.PathValue("name")
+		if role == roleTeam {
+			if err := memberOf(c, ns); err != nil {
+				return err
+			}
+		}
+		var body bindingApproval
+		if err := decodeBody(w, r, &body); err != nil {
+			return err
+		}
+		g, err := loadBindingGen(r.Context(), db.pool, ns, name, body.Generation)
+		if errors.Is(err, errV1NotFound) {
+			return conflict("generation", ReasonGenerationNotPending, "generation %d is not the one awaiting approval", body.Generation)
+		}
+		if err != nil {
+			return err
+		}
+		current, err := s.resolveWorkloads(g.Spec)
+		if err != nil {
+			return err
+		}
+		if err := db.approveBinding(r.Context(), c, role, ns, name, body.Generation, body.ContentHash, current); err != nil {
+			return err
+		}
+		return writeBinding(r.Context(), w, db, ns, name, http.StatusOK)
+	}
+}
+
+func (s *server) revokeBindingHTTP(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
+	ns, name := r.PathValue("namespace"), r.PathValue("name")
+	by, err := s.operatorOr(c, ns)
+	if err != nil {
+		return err
+	}
+	var body struct {
+		Reason string `json:"reason"`
+	}
+	if err := decodeBody(w, r, &body); err != nil {
+		return err
+	}
+	reason, err := reasonText(body.Reason)
+	if err != nil {
+		return err
+	}
+	if err := db.revokeBinding(r.Context(), c, by, ns, name, reason); err != nil {
+		return err
+	}
+	return writeBinding(r.Context(), w, db, ns, name, http.StatusOK)
+}
+
+// listAwaitingOperator is the operator group's queue: bindings whose pending
+// generation has a workload or client id that is not live anywhere.
+func listAwaitingOperator(w http.ResponseWriter, r *http.Request, _ caller, db *DB) error {
+	items, err := db.bindingObjects(r.Context(), "")
+	if err != nil {
+		return err
+	}
+	writeObject(w, http.StatusOK, map[string]any{"apiVersion": apiGroupVersion, "kind": "WorkloadBindingList", "items": emptyIfNil(items)})
+	return nil
+}
+
+// getBindingForOperator shows the operator group the whole binding; it is in no team.
+func getBindingForOperator(w http.ResponseWriter, r *http.Request, _ caller, db *DB) error {
+	return writeBinding(r.Context(), w, db, r.PathValue("namespace"), r.PathValue("name"), http.StatusOK)
+}
+
+// bindingOperatorRoutes mounts the operator group's routes for new workloads.
+func (s *server) bindingOperatorRoutes(g gate) {
+	g.handle("GET "+apisPrefix+"/workloadbindings", s.operatorKind("workloadbindings", listAwaitingOperator))
+	base := apisPrefix + "/namespaces/{namespace}/workloadbindings/{name}/operatorapproval"
+	g.handle("GET "+base, s.operatorKind("workloadbindings", getBindingForOperator))
+	g.handle("POST "+base, s.operatorKind("workloadbindings", s.approveBindingAs(roleOperator)))
+}

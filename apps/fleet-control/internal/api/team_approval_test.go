@@ -25,8 +25,6 @@ func TestRealPostgresProfileTeamApproval(t *testing.T) {
 		t.Fatalf("PendingApproval reason: %q", r)
 	}
 
-	// The operator group's approval of the new app (#3674) leaves only the team's missing.
-	e.appApprove(base, 1, whole)
 	// The database refuses the same publish from a replica on the previous version.
 	if _, err := e.db.pool.Exec(context.Background(), `UPDATE agent_profile_resources SET published_generation = 1, pending_generation = NULL
 		WHERE namespace = 'aksel-studio' AND name = 'assistant'`); err == nil || !strings.Contains(err.Error(), "no team approval") {

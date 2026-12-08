@@ -418,12 +418,9 @@ func TestMigration012BackfillIdentity(t *testing.T) {
 	if n, err := db.BackfillIdentity(ctx, ""); err != nil || n != 0 {
 		t.Fatalf("backfill without issuer: %d %v", n, err)
 	}
-	if n, err := db.BackfillIdentity(ctx, testIssuer); err != nil || n != 2 {
+	// The profile identity is gone since #3756; only the delegated job is filled.
+	if n, err := db.BackfillIdentity(ctx, testIssuer); err != nil || n != 1 {
 		t.Fatalf("backfill: %d %v", n, err)
-	}
-	var iss, sub string
-	if err := db.pool.QueryRow(ctx, `SELECT identity_issuer, identity_subject FROM agent_profile_generations`).Scan(&iss, &sub); err != nil || iss != testIssuer || sub != appClientID {
-		t.Fatalf("profile identity: %q %q %v", iss, sub, err)
 	}
 	var withOrderer, persons int
 	if err := db.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE orderer_issuer = $1 AND orderer_client = $2 AND orderer_sub <> ''),

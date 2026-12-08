@@ -15,11 +15,12 @@ const appClientID = "55555555-5555-4555-8555-555555555555"
 // delegated is a person's OBO token obtained by the app appClientID.
 func delegated(ident string) string { return "user:" + appClientID + ":" + ident }
 
-// liveProfile stores a published, verified, unexpired profile for clientID
-// with an active grant on a published copilot/dolly server.
+// liveProfile stores a published, unexpired profile with an active grant
+// on a published copilot/dolly server and, for a non-empty clientID, a live
+// workload binding of the same name for dev-gcp:<ns>:studio-api.
 func liveProfile(t *testing.T, db *DB, ns, name, clientID, risk string) {
 	t.Helper()
-	spec := `{"identity":{"app":"studio-api","cluster":"dev-gcp","entraClientID":"` + clientID + `"},"mode":"Delegated","grants":[{"serverRef":{"group":"fleet.nav.no","kind":"MCPServer","namespace":"copilot","name":"dolly"},"allowedTools":["hent"],"maxRisk":"` + risk + `"}],"quota":{}}`
+	spec := `{"mode":"Delegated","grants":[{"serverRef":{"group":"fleet.nav.no","kind":"MCPServer","namespace":"copilot","name":"dolly"},"allowedTools":["hent"],"maxRisk":"` + risk + `"}],"quota":{}}`
 	ctx := context.Background()
 	if _, err := db.pool.Exec(ctx, `INSERT INTO servers (namespace, name, published_version, status) VALUES ('copilot', 'dolly', 1, 'published') ON CONFLICT DO NOTHING`); err != nil {
 		t.Fatal(err)
@@ -28,29 +29,47 @@ func liveProfile(t *testing.T, db *DB, ns, name, clientID, risk string) {
 		VALUES ('copilot', 'dolly', 1, '/mcp/copilot/dolly', 'http://dolly', 'http://dolly', true, ARRAY['hent'], 'seed', now(), 'seed') ON CONFLICT DO NOTHING`); err != nil {
 		t.Fatal(err)
 	}
-	// Published last, through the update the approval triggers check (#3583, #3674).
-	if _, err := db.pool.Exec(ctx, `INSERT INTO agent_profile_resources (namespace, name) VALUES ($1, $2)`, ns, name); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.pool.Exec(ctx, `INSERT INTO agent_profile_generations (namespace, name, generation, spec, spec_hash, entra_client_id, submitted_by, submitted_by_kind, submitted_by_oid,
-		approved_at, expires_at, identity_verified_at, grant_hashes) VALUES ($1, $2, 1, $3::jsonb, 'v1:x', $4::uuid, 'A111111', 'User', '`+testOid("A111111")+`', now(), now() + interval '1 day', now(), '{"copilot/dolly":"v1:grant-dolly"}')`,
-		ns, name, spec, clientID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.pool.Exec(ctx, `INSERT INTO agent_profile_grants (namespace, name, generation, server, content_hash, granted_by, granted_at)
-		VALUES ($1, $2, 1, 'copilot/dolly', 'v1:grant-dolly', 'A222222', now())`, ns, name); err != nil {
-		t.Fatal(err)
-	}
+	// Published last, through the update the approval trigger checks (#3583).
 	for _, q := range []string{
+		`INSERT INTO agent_profile_resources (namespace, name) VALUES ($1, $2)`,
+		`INSERT INTO agent_profile_generations (namespace, name, generation, spec, spec_hash, submitted_by, submitted_by_kind, submitted_by_oid,
+			approved_at, expires_at, grant_hashes) VALUES ($1, $2, 1, $3::jsonb, 'v1:x', 'A111111', 'User', '` + testOid("A111111") + `', now(), now() + interval '1 day', '{"copilot/dolly":"v1:grant-dolly"}')`,
+		`INSERT INTO agent_profile_grants (namespace, name, generation, server, content_hash, granted_by, granted_at) VALUES ($1, $2, 1, 'copilot/dolly', 'v1:grant-dolly', 'A222222', now())`,
 		`INSERT INTO agent_profile_team_approvals (namespace, name, generation, content_hash, approved_by, approved_by_oid) VALUES ($1, $2, 1, 'v1:x', 'A555555', '` + testOid("A555555") + `')`,
-		`INSERT INTO agent_profile_app_approvals (namespace, name, generation, content_hash, approved_by, approved_by_oid) VALUES ($1, $2, 1, 'v1:x', 'O777777', '` + testOid("O777777") + `')`,
-		`UPDATE agent_profile_resources SET published_generation = 1, published_client_id = $3::uuid WHERE namespace = $1 AND name = $2`,
+		`UPDATE agent_profile_resources SET published_generation = 1 WHERE namespace = $1 AND name = $2`,
 	} {
 		args := []any{ns, name}
-		if strings.HasPrefix(q, "UPDATE") {
-			args = append(args, clientID)
+		if strings.Contains(q, "$3") {
+			args = append(args, spec)
 		}
 		if _, err := db.pool.Exec(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if clientID != "" {
+		liveBinding(t, db, ns, name, name, "studio-api", clientID)
+	}
+}
+
+// liveBinding stores a published workload binding ns/name for
+// dev-gcp:<ns>:<app> with clientID, approved by the team and the operator
+// group through the publish trigger.
+func liveBinding(t *testing.T, db *DB, ns, name, profile, app, clientID string) {
+	t.Helper()
+	ctx := context.Background()
+	spec := `{"profileRef":{"name":"` + profile + `"},"workloads":[{"cluster":"dev-gcp","namespace":"` + ns + `","app":"` + app + `"}]}`
+	for _, q := range []string{
+		`INSERT INTO workload_binding_resources (namespace, name) VALUES ($1, $2)`,
+		`INSERT INTO workload_binding_generations (namespace, name, generation, spec, spec_hash, widening, submitted_by, submitted_by_kind, submitted_by_oid)
+			VALUES ($1, $2, 1, '` + spec + `'::jsonb, 'v1:b', true, 'A111111', 'User', '` + testOid("A111111") + `')`,
+		`INSERT INTO workload_binding_workloads (namespace, name, generation, cluster, workload_namespace, app, client_id, verified_at)
+			VALUES ($1, $2, 1, 'dev-gcp', $1, '` + app + `', '` + clientID + `', now())`,
+		`INSERT INTO workload_binding_approvals (namespace, name, generation, role, content_hash, approved_by, approved_by_oid) VALUES ($1, $2, 1, 'team', 'v1:b', 'A555555', '` + testOid("A555555") + `')`,
+		`INSERT INTO workload_binding_approvals (namespace, name, generation, role, content_hash, approved_by, approved_by_oid) VALUES ($1, $2, 1, 'operator', 'v1:b', 'O777777', '` + testOid("O777777") + `')`,
+		`UPDATE workload_binding_resources SET published_generation = 1 WHERE namespace = $1 AND name = $2`,
+		`UPDATE workload_binding_workloads SET live = true WHERE namespace = $1 AND name = $2`,
+	} {
+		if _, err := db.pool.Exec(ctx, q, ns, name); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -276,8 +295,8 @@ func TestRealPostgresAgentJobDelegated(t *testing.T) {
 	if got := decodeJob(t, e.want(200, "GET", base+"/first", delegated("A333333"), "")); condOf(got.Status.Conditions, "Running").Reason != "Queued" {
 		t.Fatalf("another person's kill reached this job: %+v", got.Status)
 	}
-	// Revoking the profile shuts the app out.
-	if _, err := e.db.pool.Exec(context.Background(), `UPDATE agent_profile_resources SET revoked = true`); err != nil {
+	// Revoking the workload binding shuts the app out.
+	if _, err := e.db.pool.Exec(context.Background(), `UPDATE workload_binding_resources SET revoked = true`); err != nil {
 		t.Fatal(err)
 	}
 	e.want(401, "GET", base, delegated("A333333"), "")
@@ -293,8 +312,8 @@ func TestRuntimeContractOrderer(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			e := newApisEnv(t)
 			liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
-			liveProfile(t, e.db, "team-a", "other", otherApp, "Read")
-			e.exec(`UPDATE agent_profile_generations SET spec = jsonb_set(spec, '{identity,app}', '"other-api"') WHERE name = 'other'`)
+			liveProfile(t, e.db, "team-a", "other", "", "Read")
+			liveBinding(t, e.db, "team-a", "other", "other", "other-api", otherApp)
 			e.apps.set("dev-gcp:team-a:other-api", otherApp, nil)
 			base := nsBase + "team-a/agentjobs"
 			owner := delegated("A333333")
@@ -329,7 +348,7 @@ func TestRealPostgresMigration007OldImage(t *testing.T) {
 	}
 }
 
-// An expired profile binds neither its app nor a person's job.
+// An expired profile takes neither its app's order nor a person's.
 func TestRealPostgresAgentJobExpiredProfile(t *testing.T) {
 	e := newApisEnv(t)
 	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
@@ -337,23 +356,25 @@ func TestRealPostgresAgentJobExpiredProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := nsBase + "team-a/agentjobs"
-	e.want(401, "POST", base, delegated("A333333"), jobJSON("team-a", "first", ""))
+	e.wantReason(403, ReasonBindingNotReady, "POST", base, delegated("A333333"), jobJSON("team-a", "first", ""))
 	e.wantReason(422, ReasonInvalid, "POST", base, person("A111111"), jobJSON("team-a", "first", studioRef))
 }
 
-// The app must be the published generation's identity, not only the
-// resource's published client.
-func TestRealPostgresAgentJobClientMismatch(t *testing.T) {
+// Threat 13: the Nais app is recreated with a new client id. The token
+// still carries the approved one, but the lookup on every order decides
+// (00 del 9 S6), and nothing is written.
+func TestOrder_ClientIDChanged_403UnknownClient(t *testing.T) {
 	e := newApisEnv(t)
 	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
-	// The lookup decides, not the stored id (00 del 9 S6).
 	e.apps.set("dev-gcp:team-a:studio-api", "66666666-6666-4666-8666-666666666666", nil)
-	// The backstop refuses before any write: the token's azp must be the resolved client id.
-	e.wantReason(401, ReasonUnknownClient, "POST", nsBase+"team-a/agentjobs", delegated("A333333"), jobJSON("team-a", "first", ""))
+	e.wantReason(403, ReasonUnknownClient, "POST", nsBase+"team-a/agentjobs", delegated("A333333"), jobJSON("team-a", "first", ""))
 	var jobs, audits int
 	if err := e.db.pool.QueryRow(context.Background(), `SELECT (SELECT count(*) FROM runtime_jobs), (SELECT count(*) FROM audit_events WHERE action = 'job_created')`).Scan(&jobs, &audits); err != nil || jobs+audits != 0 {
 		t.Fatalf("mismatched client wrote %d jobs, %d audit rows: %v", jobs, audits, err)
 	}
+	// Taken out of accessPolicy.inbound: 403 AppNotPreAuthorized on the next order.
+	e.apps.set("dev-gcp:team-a:studio-api", "", nil)
+	e.wantReason(403, ReasonAppNotPreAuthorized, "POST", nsBase+"team-a/agentjobs", delegated("A333333"), jobJSON("team-a", "first", ""))
 }
 
 // createJobV1 refuses a caller without oid or azp even if the auth layer let
@@ -375,45 +396,6 @@ func TestRealPostgresAgentJobRequiresOidAndAzp(t *testing.T) {
 	if err := e.db.pool.QueryRow(context.Background(), `SELECT count(*) FROM runtime_jobs`).Scan(&jobs); err != nil || jobs != 0 {
 		t.Fatalf("%d jobs without a whole person: %v", jobs, err)
 	}
-}
-
-// The backstop in createJobV1: the delegated token's azp must equal the client
-// id resolved for the bound profile. Here the lookup changes between the
-// profile match and the backstop, so only the backstop can refuse.
-func TestRealPostgresAgentJobDelegatedAzpBackstop(t *testing.T) {
-	e := newApisEnv(t)
-	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
-	var calls int
-	e.srv.resolveClientID = func(cluster, ns, app string) (string, error) {
-		calls++
-		if calls > 1 {
-			return "66666666-6666-4666-8666-666666666666", nil
-		}
-		return e.apps.resolve(cluster, ns, app)
-	}
-	e.wantReason(401, ReasonUnknownClient, "POST", nsBase+"team-a/agentjobs", delegated("A333333"), jobJSON("team-a", "first", ""))
-	var jobs int
-	if err := e.db.pool.QueryRow(context.Background(), `SELECT count(*) FROM runtime_jobs`).Scan(&jobs); err != nil || jobs != 0 {
-		t.Fatalf("backstop let %d jobs through: %v", jobs, err)
-	}
-}
-
-// A profile whose identity is not verified binds no app (S1, #3406): the
-// published, approved, unexpired generation is still 401 on agentjobs while
-// its app is not pre-authorized.
-func TestRealPostgresAgentJobUnverifiedProfile(t *testing.T) {
-	e := newApisEnv(t)
-	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
-	base := nsBase + "team-a/agentjobs"
-	e.want(201, "POST", base, delegated("A333333"), jobJSON("team-a", "first", ""))
-	if _, err := e.db.pool.Exec(context.Background(), `ALTER TABLE agent_profile_generations DISABLE TRIGGER agent_profile_client_fixed; UPDATE agent_profile_generations SET identity_verified_at = NULL; ALTER TABLE agent_profile_generations ENABLE TRIGGER agent_profile_client_fixed`); err != nil {
-		t.Fatal(err)
-	}
-	e.apps.set("dev-gcp:team-a:studio-api", "", nil)
-	e.wantReason(401, ReasonUnknownClient, "POST", base, delegated("A333333"), jobJSON("team-a", "second", ""))
-	e.want(401, "GET", base, delegated("A333333"), "")
-	e.want(401, "GET", base+"/first", delegated("A333333"), "")
-	e.want(401, "POST", base+"/first/termination", delegated("A333333"), `{"mode":"Cancel"}`)
 }
 
 // The status reads expiry by DB time, as enforcement does (#3077).
@@ -534,7 +516,7 @@ func TestRealPostgresCreateJobBlockedByRevokedGrantOrServer(t *testing.T) {
 
 			// New job creation is blocked for both person and delegated app.
 			e.wantReason(422, ReasonInvalid, "POST", base, person("A111111"), jobJSON("team-a", "person-new", studioRef))
-			e.wantReason(422, ReasonInvalid, "POST", base, delegated("A333333"), jobJSON("team-a", "app-new", ""))
+			e.wantReason(403, ReasonBindingNotReady, "POST", base, delegated("A333333"), jobJSON("team-a", "app-new", ""))
 
 			// Reading and terminating existing jobs still work for both.
 			e.want(200, "GET", base, person("A111111"), "")
@@ -595,7 +577,7 @@ func TestRealPostgresCreateJobFailsClosedOnMalformedRows(t *testing.T) {
 			}
 			base := nsBase + "team-a/agentjobs"
 			e.wantReason(422, ReasonInvalid, "POST", base, person("A111111"), jobJSON("team-a", "p", studioRef))
-			e.wantReason(422, ReasonInvalid, "POST", base, delegated("A333333"), jobJSON("team-a", "a", ""))
+			e.wantReason(403, ReasonBindingNotReady, "POST", base, delegated("A333333"), jobJSON("team-a", "a", ""))
 		})
 	}
 }

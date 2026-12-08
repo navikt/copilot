@@ -6,6 +6,8 @@
   "AppNotPreAuthorized",
   "ApproverNoOid",
   "BadRequest",
+  "BindingNotReady",
+  "ClientIDChanged",
   "ClientIDInUse",
   "ConsoleUnavailable",
   "ContentBlocked",
@@ -54,5 +56,6 @@
   "ServiceUnavailable",
   "StaleResourceVersion",
   "SubmitterNotPerson",
-  "UnknownClient"
+  "UnknownClient",
+  "WorkloadInUse"
 ]

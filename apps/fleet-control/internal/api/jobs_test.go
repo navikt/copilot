@@ -177,6 +177,15 @@ func bindStudio(t *testing.T, db *DB, id int64) {
 	}
 }
 
+// bindApp makes job id an app's job through the binding team-a/studio, with appClientID.
+func bindApp(t *testing.T, db *DB, id int64) {
+	t.Helper()
+	if _, err := db.pool.Exec(context.Background(), `UPDATE runtime_jobs SET workload_binding_uid = (SELECT uid FROM workload_binding_resources WHERE namespace = 'team-a' AND name = 'studio'),
+		workload_binding_generation = 1, workload_client_id = $2::uuid WHERE id = $1`, id, appClientID); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func (e *jobEnv) exec(sql string, args ...any) {
 	e.t.Helper()
 	if _, err := e.db.pool.Exec(context.Background(), sql, args...); err != nil {
@@ -208,9 +217,9 @@ func TestRealPostgresClaimAfterProfileExpired(t *testing.T) {
 
 // replaceGen1 revokes generation 1 of team-a/studio and publishes a live generation 2.
 func (e *jobEnv) replaceGen1() {
-	e.exec(`INSERT INTO agent_profile_generations (namespace, name, generation, spec, spec_hash, entra_client_id, submitted_by, submitted_by_kind,
-		approved_at, expires_at, identity_verified_at, grant_hashes)
-		SELECT namespace, name, 2, spec, 'v1:y', entra_client_id, submitted_by, submitted_by_kind, now(), now() + interval '1 day', now(), grant_hashes
+	e.exec(`INSERT INTO agent_profile_generations (namespace, name, generation, spec, spec_hash, submitted_by, submitted_by_kind,
+		approved_at, expires_at, grant_hashes)
+		SELECT namespace, name, 2, spec, 'v1:y', submitted_by, submitted_by_kind, now(), now() + interval '1 day', grant_hashes
 		FROM agent_profile_generations WHERE generation = 1`)
 	e.exec(`INSERT INTO agent_profile_grants (namespace, name, generation, server, content_hash, granted_by, granted_at)
 		SELECT namespace, name, 2, server, content_hash, granted_by, now()

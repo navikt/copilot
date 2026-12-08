@@ -12,15 +12,6 @@ type TypedRef struct {
 
 func (r TypedRef) key() string { return r.Namespace + "/" + r.Name }
 
-// AgentIdentityV1 is the v1 wire form of AgentIdentity.
-type AgentIdentityV1 struct {
-	App     string `json:"app"`
-	Cluster string `json:"cluster"`
-	// EntraClientID is resolved by fleet-control from AZURE_APP_PRE_AUTHORIZED_APPS
-	// and shown once verified. A value in a request is ignored (00 del 9 S6).
-	EntraClientID string `json:"entraClientID,omitempty"`
-}
-
 // AgentGrantV1 is the v1 wire form of AgentGrant.
 type AgentGrantV1 struct {
 	ServerRef    TypedRef `json:"serverRef"`
@@ -42,13 +33,13 @@ type AgentDPIAV1 struct {
 	Reference string `json:"reference"`
 }
 
-// AgentProfileSpec is the spec of an AgentProfile resource.
+// AgentProfileSpec is the spec of an AgentProfile resource: what an agent
+// may do. Which workloads may use it is a WorkloadBinding (#3756).
 type AgentProfileSpec struct {
-	Identity AgentIdentityV1 `json:"identity"`
-	Mode     string          `json:"mode"`
-	Grants   []AgentGrantV1  `json:"grants,omitempty"`
-	Quota    AgentQuotaV1    `json:"quota"`
-	DPIA     *AgentDPIAV1    `json:"dpia,omitempty"`
+	Mode   string         `json:"mode"`
+	Grants []AgentGrantV1 `json:"grants,omitempty"`
+	Quota  AgentQuotaV1   `json:"quota"`
+	DPIA   *AgentDPIAV1   `json:"dpia,omitempty"`
 }
 
 // GrantStatus is the approval state of one grant.
@@ -70,7 +61,6 @@ type AgentProfileStatus struct {
 	ContentHash          string                     `json:"contentHash,omitempty"` // generations/{n} only
 	SubmittedBy          *Actor                     `json:"submittedBy,omitempty"`
 	ApprovedAt           *time.Time                 `json:"approvedAt,omitempty"`
-	IdentityVerifiedAt   *time.Time                 `json:"identityVerifiedAt,omitempty"`
 	ExpiresAt            *time.Time                 `json:"expiresAt,omitempty"`
 	Pending              *Pending[AgentProfileSpec] `json:"pending,omitempty"`
 	// NeedsResubmit: the pending generation has no person as submitter (a
