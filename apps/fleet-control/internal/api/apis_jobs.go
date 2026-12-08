@@ -55,9 +55,9 @@ type AgentJobStatus struct {
 	StartTime      *time.Time      `json:"startTime,omitempty"`
 	CompletionTime *time.Time      `json:"completionTime,omitempty"`
 	Result         json.RawMessage `json:"result,omitempty"`
-	// CreatedBy is the person, with the token's azp as clientID. Kind is
-	// Unknown, with no name, for a job without a recorded person (#3646).
-	CreatedBy Actor `json:"createdBy"`
+	// CreatedBy is the person by display name and team, with the token's azp as clientID.
+	// Absent for a job without a recorded person (#3646, #3717). Never carries an ident or oid.
+	CreatedBy *Actor `json:"createdBy,omitempty"`
 	// Orderer is the app for a delegated job; absent for a person via my-copilot.
 	Orderer      *Actor        `json:"orderer,omitempty"`
 	AgentProfile *BoundProfile `json:"agentProfile,omitempty"`
@@ -275,7 +275,8 @@ func ordererKey(c caller) (string, string) {
 const jobCols = `j.id, j.name, j.kind, j.params::text, j.state, j.on_expiry, j.attempts, j.max_attempts, j.result::text,
 	j.created_by, j.created_by_kind, COALESCE(j.created_by_client_id, ''), j.created_by_oid IS NOT NULL AND j.created_by_kind IS NOT NULL, j.orderer_client_id, j.submitted_spec::text, j.agent_profile_generation,
 	j.resource_version, j.created_at, j.updated_at, (SELECT min(l.created_at) FROM runtime_leases l WHERE l.job_id = j.id), j.mcp_until, j.mcp_reason, EXISTS (SELECT 1 FROM runtime_orderer_tokens t WHERE t.job_id = j.id),
-	j.stop, (SELECT n.name FROM person_names n WHERE j.stop->>'kind' = 'User' AND n.ident = j.stop->>'by')`
+	j.stop, (SELECT n.name FROM person_names n WHERE j.stop->>'kind' = 'User' AND n.ident = j.stop->>'by'),
+	(SELECT n.name FROM person_names n WHERE n.ident = j.created_by)`
 
 // jobWhere selects the caller's own jobs in a team: $1 team, $2 client, $3 subject.
 const jobWhere = ` FROM runtime_jobs j WHERE j.team = $1 AND j.orderer_client_id = $2 AND j.orderer_subject = $3`
@@ -347,9 +348,9 @@ func scanJob(row pgx.Row, ns string) (int64, AgentJob, error) {
 		mcpReason             *string
 		mcpStored             bool
 		stop                  *jobStop
-		stopName              *string
+		stopName, byName      *string
 	)
-	err := row.Scan(&id, &name, &kind, &params, &state, &onExpiry, &attempts, &maxAttempts, &result, &by, &byKind, &byAzp, &byKnown, &client, &spec, &profileGen, &rv, &created, &updated, &started, &mcpUntil, &mcpReason, &mcpStored, &stop, &stopName)
+	err := row.Scan(&id, &name, &kind, &params, &state, &onExpiry, &attempts, &maxAttempts, &result, &by, &byKind, &byAzp, &byKnown, &client, &spec, &profileGen, &rv, &created, &updated, &started, &mcpUntil, &mcpReason, &mcpStored, &stop, &stopName, &byName)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, AgentJob{}, errV1NotFound
 	}
@@ -371,12 +372,8 @@ func scanJob(row pgx.Row, ns string) (int64, AgentJob, error) {
 	}
 	st := &j.Status
 	st.Attempts, st.StartTime = attempts, started
-	st.CreatedBy = Actor{Name: by, ClientID: byAzp}
-	if byKind != nil {
-		st.CreatedBy.Kind = *byKind
-	}
-	if !byKnown {
-		st.CreatedBy = Actor{Kind: "Unknown"}
+	if byKnown {
+		st.CreatedBy = jobStop{Kind: *byKind, By: by, Client: byAzp}.actor(ns, byName)
 	}
 	if client != "" {
 		st.Orderer = &Actor{Kind: "Application", Name: client, ClientID: client}
