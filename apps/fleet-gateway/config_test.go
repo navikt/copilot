@@ -530,6 +530,9 @@ func TestAgentClientIDsFromApps(t *testing.T) {
 	if ids, err := agentClientIDsFromApps(name, pre); err != nil || ids != "11111111-1111-4111-8111-111111111111" {
 		t.Fatalf("got %q, %v", ids, err)
 	}
+	if ids, err := agentClientIDsFromApps(name+", dev-gcp:copilot:my-copilot", pre); err != nil || ids != "11111111-1111-4111-8111-111111111111,33333333-3333-4333-8333-333333333333" {
+		t.Fatalf("two apps: got %q, %v", ids, err)
+	}
 	if ids, err := agentClientIDsFromApps("", ""); err != nil || ids != "" {
 		t.Fatalf("unset must be off: %q, %v", ids, err)
 	}
@@ -545,6 +548,10 @@ func TestAgentClientIDsFromApps(t *testing.T) {
 		"empty part":             {"dev-gcp::fleet-gateway-runtime", pre},
 		"empty list entry":       {name + ",", pre},
 		"duplicate":              {name, `[{"name":"` + name + `","clientId":"11111111-1111-4111-8111-111111111111"},{"name":"` + name + `","clientId":"44444444-4444-4444-8444-444444444444"}]`},
+		"listed twice":           {name + "," + name, pre},
+		"bad second app":         {name + ",dev-gcp:copilot:other", pre},
+		"shared client id":       {name, `[{"name":"` + name + `","clientId":"11111111-1111-4111-8111-111111111111"},{"name":"dev-gcp:other:app","clientId":"11111111-1111-4111-8111-111111111111"}]`},
+		"uppercase uuid":         {name, `[{"name":"` + name + `","clientId":"AAAAAAAA-1111-4111-8111-111111111111"}]`},
 		"empty client id":        {name, `[{"name":"` + name + `","clientId":""}]`},
 		"client id with comma":   {name, `[{"name":"` + name + `","clientId":"11111111-1111-4111-8111-111111111111,x"}]`},
 	} {
@@ -557,7 +564,7 @@ func TestAgentClientIDsFromApps(t *testing.T) {
 }
 
 func TestLoadConfigRefusesRemovedAgentClientIDs(t *testing.T) {
-	t.Setenv("AGENT_INGRESS_CLIENT_IDS", "11111111-1111-4111-8111-111111111111")
+	t.Setenv("AGENT_INGRESS_CLIENT_IDS", "")
 	if _, err := loadConfigFromEnv(); err == nil || !strings.Contains(err.Error(), "AGENT_INGRESS_APPS") {
 		t.Fatalf("got %v, want refusal naming AGENT_INGRESS_APPS", err)
 	}

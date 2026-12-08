@@ -162,7 +162,7 @@ type Config struct {
 }
 
 func loadConfigFromEnv() (*Config, error) {
-	if os.Getenv("AGENT_INGRESS_CLIENT_IDS") != "" {
+	if _, set := os.LookupEnv("AGENT_INGRESS_CLIENT_IDS"); set {
 		return nil, errors.New("AGENT_INGRESS_CLIENT_IDS is removed: set AGENT_INGRESS_APPS to cluster:namespace:app")
 	}
 	baseURL := strings.TrimRight(strings.TrimSpace(os.Getenv("BASE_URL")), "/")
@@ -696,12 +696,16 @@ func agentClientIDsFromApps(apps, preAuthorized string) (string, error) {
 	if err := json.Unmarshal([]byte(preAuthorized), &entries); err != nil {
 		return "", fmt.Errorf("parse AZURE_APP_PRE_AUTHORIZED_APPS: %w", err)
 	}
-	var ids []string
+	var ids, names []string
 	for name := range strings.SplitSeq(apps, ",") {
 		name = strings.TrimSpace(name)
 		if parts := strings.Split(name, ":"); len(parts) != 3 || slices.Contains(parts, "") {
 			return "", fmt.Errorf("AGENT_INGRESS_APPS: %q is not cluster:namespace:app", name)
 		}
+		if slices.Contains(names, name) {
+			return "", fmt.Errorf("AGENT_INGRESS_APPS: %s is listed twice", name)
+		}
+		names = append(names, name)
 		var found []string
 		for _, e := range entries {
 			if e.Name == name {
@@ -715,6 +719,12 @@ func agentClientIDsFromApps(apps, preAuthorized string) (string, error) {
 			return "", fmt.Errorf("AZURE_APP_PRE_AUTHORIZED_APPS: %s has more than one client id", name)
 		case !lowerUUID.MatchString(found[0]):
 			return "", fmt.Errorf("AZURE_APP_PRE_AUTHORIZED_APPS: %s has a client id that is not a lowercase UUID", name)
+		}
+		// azp is all the request check sees: an ID shared with another app would admit that app too.
+		for _, e := range entries {
+			if e.ClientID == found[0] && e.Name != name {
+				return "", fmt.Errorf("AZURE_APP_PRE_AUTHORIZED_APPS: %s shares its client id with %s", name, e.Name)
+			}
 		}
 		ids = append(ids, found[0])
 	}
