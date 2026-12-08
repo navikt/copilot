@@ -14,8 +14,12 @@ gomemlimit: 115MiB
 fleet_gateway_client_id: 3c9d6972-9c61-4a8c-9450-2274dd721345
 mcp_registry_client_id: 92693693-8566-4ce5-b778-a4d58e5b24f7
 my_copilot_client_id: 1c401702-0190-41fa-9c19-faeae7b8fa5c
-# Dev fleet-gateway-runtime may call fleet-control (#2686). Never set in prod.
+# Dev fleet-gateway-runtime may call fleet-control (#2686), and lease lookup
+# is on (#3807). Never set in prod.
 fleet_gateway_runtime_dev: true
+# Smoke worker for the MCP proxy (#3807): <worker-client-id>=<test-team>.
+# Owner fills it in once the worker's azureapp exists. Empty: no /runtime routes.
+runtime_client_ids: ""
 # Prod my-copilot may call whoami in dev (#3321). Never set in prod.
 my_copilot_inbound_cluster: prod-gcp
 # Step 3 (#3322): open the server routes to prod my-copilot for one smoke
