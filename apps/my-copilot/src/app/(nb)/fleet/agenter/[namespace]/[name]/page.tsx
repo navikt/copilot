@@ -24,8 +24,21 @@ export default async function AgentPage({ params }: Props) {
       ),
       fleetApi.whoami(),
     ]);
-    if ("err" in read) throw read.err;
-    const profile = read.p;
+    const hidden = (err: unknown) => err instanceof FleetControlError && (err.status === 403 || err.status === 404);
+    if ("err" in read && !hidden(read.err)) throw read.err;
+    const team = "p" in read ? read.p : null;
+    // Team copilot's view exists only while the profile waits for it; fleet-control decides who is in the group.
+    const member = me.teams.includes(namespace);
+    const waits = !member || !team || team.status.conditions?.some((c) => c.reason === "AwaitingOperatorApproval");
+    const operator = waits
+      ? await fleetApi.operatorProfile(namespace, name).catch((err) => {
+          if (hidden(err)) return null;
+          throw err;
+        })
+      : null;
+    // A non-member's team view is an excerpt: team copilot's full view wins when it has one.
+    const profile = (member ? team : null) ?? operator ?? team;
+    if (!profile) throw "err" in read ? read.err : new FleetControlError(404);
     // The history is for the owner team and the platform team: an MCP server's owner team sees the profile without it.
     const events = await fleetApi.history("agentprofiles", namespace, name).then(
       (h) => h.items,
@@ -41,7 +54,7 @@ export default async function AgentPage({ params }: Props) {
           () => null
         )
       : null;
-    return { profile, events, teams: me.teams, me: me.name, bindings };
+    return { profile, events, teams: me.teams, me: me.name, bindings, operatorView: !!operator };
   });
 
   return (
@@ -63,6 +76,7 @@ export default async function AgentPage({ params }: Props) {
           events={result.data.events}
           me={result.data.me}
           teams={result.data.teams}
+          operatorView={result.data.operatorView}
         />
       )}
       {"data" in result && result.data.bindings && (

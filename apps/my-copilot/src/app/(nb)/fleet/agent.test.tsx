@@ -100,3 +100,85 @@ describe("team approval on the agent profile", () => {
     expect(screen.getByText(/Godkjent av teamet: Kari Nordmann, 1\. des\. 2026/)).toBeTruthy();
   });
 });
+
+describe("team copilot approval on the agent profile", () => {
+  const auto = { ...spec, principal: "Autonomous", grants: [] };
+  const waiting = (over: Partial<AgentProfile["status"]> = {}) =>
+    ({
+      ...profile({
+        pending: {
+          generation: 4,
+          spec: auto,
+          contentHash: "v1:sha256:op",
+          submittedBy: { kind: "User", name: "A111111" },
+        },
+        teamApprovedBy: { name: "B222222", displayName: "Kari Nordmann" },
+        awaitingOperatorApproval: true,
+        conditions: [{ type: "PendingApproval", status: "True", reason: "AwaitingOperatorApproval" }],
+        ...over,
+      }),
+    }) as AgentProfile;
+  const BTN = "Godkjenn for team copilot";
+  let fetch: ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    fetch = vi.fn(async () => Response.json({ href: "/fleet/app-tilgang" }));
+    vi.stubGlobal("fetch", fetch);
+  });
+
+  it("is hidden without team copilot's view", () => {
+    render(<AgentDetailView profile={waiting()} events={null} teams={[]} me="C333333" />);
+    expect(screen.queryByRole("button", { name: BTN })).toBeNull();
+  });
+
+  it("is hidden for the submitter and the team approver, with the reason", () => {
+    for (const me of ["A111111", "B222222", undefined]) {
+      const { unmount } = render(<AgentDetailView profile={waiting()} events={null} teams={[]} me={me} operatorView />);
+      expect(screen.queryByRole("button", { name: BTN })).toBeNull();
+      unmount();
+    }
+    render(<AgentDetailView profile={waiting()} events={null} teams={[]} me="A111111" operatorView />);
+    expect(screen.getByText(/En annen på team copilot må godkjenne den/)).toBeTruthy();
+  });
+
+  it("is hidden before the team has approved", () => {
+    const before = waiting({
+      awaitingOperatorApproval: false,
+      conditions: [{ type: "PendingApproval", status: "True", reason: "AwaitingTeamApproval" }],
+    });
+    render(<AgentDetailView profile={before} events={null} teams={[]} me="C333333" operatorView />);
+    expect(screen.queryByRole("button", { name: BTN })).toBeNull();
+  });
+
+  it("sends the version and hash shown, once on a double click, and shows a 409", async () => {
+    let release: (r: Response) => void = () => {};
+    fetch.mockImplementationOnce(() => new Promise<Response>((r) => (release = r)));
+    render(<AgentDetailView profile={waiting()} events={null} teams={[]} me="C333333" operatorView />);
+    expect(screen.getByText(/har godkjent versjon 4/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: BTN }));
+    const confirm = within(screen.getByRole("dialog")).getByRole("button", { name: BTN });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
+      action: "profileOperatorApprove",
+      namespace: "team-a",
+      name: "agent",
+      generation: "4",
+      contentHash: "v1:sha256:op",
+    });
+    const error = "Versjon 4 er endret, allerede godkjent, eller ikke godkjent av team-a ennå. Last inn siden på nytt.";
+    release(Response.json({ error }, { status: 409 }));
+    expect((await screen.findByRole("alert")).textContent).toContain(error);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["Delegated", "Type: På vegne av person"],
+    ["Autonomous", "Type: På vegne av team"],
+    ["Robot", "Type: Ukjent type"],
+  ])("labels principal %s", (principal, label) => {
+    const p = { ...profile({ pending: undefined, conditions: [] }), spec: { ...spec, principal } } as AgentProfile;
+    render(<AgentDetailView profile={p} events={null} teams={["team-a"]} />);
+    expect(screen.getByRole("heading", { name: label })).toBeTruthy();
+  });
+});

@@ -35,6 +35,7 @@ import {
   useFleetPost,
 } from "./fleet-ui";
 import { agentNextStep, agentStatus, date, n } from "./fleet-status";
+import { person } from "./app-tilgang-state";
 
 /** App, profile and MCP server, with the owner team's approval on the last step. Stacks vertically on narrow screens. */
 function AgentFlow() {
@@ -279,14 +280,98 @@ function TeamApproval({ profile: p, me, teams }: { profile: AgentProfile; me?: s
   );
 }
 
+/** spec.principal as a person reads it, with what the platform allows each type. An unknown value is never guessed. */
+export function principalInfo(principal: string | undefined): { label: string; text: string } {
+  switch (principal) {
+    case "Delegated":
+      return {
+        label: "På vegne av person",
+        text: "Agenten handler for personen som bestiller jobben. Den kan foreslå endringer i en PR og bruke MCP-verktøy med risikonivå Leser.",
+      };
+    case "Autonomous":
+      return {
+        label: "På vegne av team",
+        text: "Agenten handler for teamet, uten en innlogget person. Den kan bare lese (risikonivå Leser), og kan ikke lage PR eller bruke MCP-verktøy.",
+      };
+    default:
+      return { label: "Ukjent type", text: "Fleet sendte en type siden ikke kjenner. Last inn siden på nytt." };
+  }
+}
+
+function PrincipalSection({ profile: p }: { profile: AgentProfile }) {
+  const now = principalInfo(p.status.pending?.spec?.principal ?? p.spec.principal);
+  const changing = !!p.status.pending?.spec && p.status.pending.spec.principal !== p.spec.principal;
+  return (
+    <VStack gap="space-4">
+      <Heading level="2" size="small">
+        Type: {now.label}
+      </Heading>
+      <BodyShort>{now.text}</BodyShort>
+      {changing && (
+        <BodyShort>
+          Versjon {p.status.pending!.generation} endrer typen fra «{principalInfo(p.spec.principal).label}».
+        </BodyShort>
+      )}
+    </VStack>
+  );
+}
+
+/**
+ * Team copilot approves a profile that becomes «På vegne av team» for the first time (F154), after the team. Shown only
+ * with team copilot's view (fleet-control gives it to the group alone), and never to the submitter or team approver.
+ */
+export function OperatorApproval({ profile: p, me }: { profile: AgentProfile; me?: string }) {
+  const approve = useFleetPost("profileOperatorApprove");
+  const pending = p.status.pending;
+  const waiting =
+    p.status.awaitingOperatorApproval && p.status.conditions?.some((c) => c.reason === "AwaitingOperatorApproval");
+  if (!waiting || !pending?.spec || !pending.contentHash) return null;
+  const own = !me || [pending.submittedBy, p.status.teamApprovedBy].some((a) => a?.name === me);
+  return (
+    <VStack gap="space-8">
+      <Heading level="2" size="medium">
+        Godkjenning fra team copilot
+      </Heading>
+      <BodyLong>
+        {p.metadata.namespace} har godkjent versjon {pending.generation}. Agentprofilen blir «På vegne av team» for
+        første gang, så team copilot må også godkjenne.
+      </BodyLong>
+      <SpecSummary spec={pending.spec} />
+      {own ? (
+        <Alert variant="info" size="small">
+          Du sendte inn eller godkjente versjon {pending.generation}. En annen på team copilot må godkjenne den.
+        </Alert>
+      ) : (
+        <ConfirmForm
+          onSubmit={approve.onSubmit}
+          heading={`Godkjenne versjon ${pending.generation} av agentprofilen ${p.metadata.name}?`}
+          question={`Du godkjenner for team copilot at agentprofilen handler «På vegne av team» for ${p.metadata.namespace}. Versjonen tas i bruk med en gang.`}
+          confirm="Godkjenn for team copilot"
+          variant="secondary"
+          busy={approve.busy}
+        >
+          <input type="hidden" name="namespace" value={p.metadata.namespace} />
+          <input type="hidden" name="name" value={p.metadata.name} />
+          <input type="hidden" name="generation" value={pending.generation} />
+          <input type="hidden" name="contentHash" value={pending.contentHash} />
+          <ActionError error={approve.error} />
+        </ConfirmForm>
+      )}
+    </VStack>
+  );
+}
+
 export function AgentDetailView({
   profile: p,
   events,
   me,
   teams,
+  operatorView = false,
 }: {
   profile: AgentProfile;
   events: AuditEvent[] | null;
+  /** Team copilot's view loaded: fleet-control gives it only to the group, while the profile waits for it. */
+  operatorView?: boolean;
   /** The signed-in NAVident, to hide team approval from the submitter. */
   me?: string;
   /** The viewer's teams; team approval shows only in the profile's own team. */
@@ -311,7 +396,11 @@ export function AgentDetailView({
               .join(", ")}
           </BodyShort>
         )}
+        {p.status.operatorApprovedBy && (
+          <BodyShort>Godkjent for team copilot av {person(p.status.operatorApprovedBy)}</BodyShort>
+        )}
       </VStack>
+      <PrincipalSection profile={p} />
       {p.status.needsResubmit && (
         <Alert variant="warning" size="small">
           Utkastet ble ikke sendt inn av en person, så ingen kan godkjenne det. En person på teamet må sende det inn på
@@ -319,6 +408,7 @@ export function AgentDetailView({
         </Alert>
       )}
       <TeamApproval profile={p} me={me} teams={teams} />
+      {operatorView && <OperatorApproval profile={p} me={me} />}
       <VStack gap="space-8">
         <Heading level="2" size="medium">
           Tilganger per MCP-server
