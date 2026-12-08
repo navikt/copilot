@@ -148,6 +148,9 @@ func wantStatus(t *testing.T, rec *httptest.ResponseRecorder, code int, reason s
 	if rec.Header().Get("Cache-Control") != "no-store" {
 		t.Error("agent answer may be cached")
 	}
+	if code == http.StatusUnauthorized && rec.Header().Get("WWW-Authenticate") == "" {
+		t.Error("401 without WWW-Authenticate")
+	}
 	if code == http.StatusServiceUnavailable && rec.Header().Get("Retry-After") == "" {
 		t.Error("503 without Retry-After")
 	}
@@ -344,7 +347,7 @@ func TestAgent_LeaseVerdicts(t *testing.T) {
 				tc.change(e.lease)
 			}
 			rec := e.do(t, nil)
-			wantStatus(t, rec, tc.want, "")
+			wantStatus(t, rec, tc.want, map[int]string{http.StatusForbidden: "Forbidden", http.StatusServiceUnavailable: "ServiceUnavailable"}[tc.want])
 			if e.upstream != nil {
 				t.Error("call handed upstream")
 			}
@@ -464,5 +467,97 @@ func TestAgentConfig(t *testing.T) {
 				t.Error("config accepted")
 			}
 		})
+	}
+}
+
+// Texas and fleet-control answers are read whole: trailing data or an answer over the cap is an outage.
+func TestAgent_AnswersReadWhole(t *testing.T) {
+	big := strings.Repeat(" ", agentMaxAnswerBytes)
+	for name, tc := range map[string]struct {
+		texas bool
+		tail  string
+	}{
+		"texas trailing": {true, ` {"x":1}`}, "texas oversized": {true, big},
+		"lease trailing": {false, ` {"x":1}`}, "lease oversized": {false, big},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newAgentEnv(t, actorSub, agentMCPAud)
+			body := e.lease
+			if tc.texas {
+				body = e.introspect
+			}
+			b, _ := json.Marshal(body)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/token" {
+					httpx.WriteJSON(w, http.StatusOK, map[string]any{"access_token": "gateway-app-token"})
+					return
+				}
+				w.Header().Set("Cache-Control", "no-store")
+				_, _ = w.Write(append(b, tc.tail...))
+			}))
+			t.Cleanup(srv.Close)
+			if tc.texas {
+				e.te.gw.agent.introspectURL = srv.URL + "/introspect"
+			} else {
+				e.te.gw.agent.fleetControl.cfg.FleetControlURL = srv.URL
+			}
+			wantStatus(t, e.do(t, nil), http.StatusServiceUnavailable, "ServiceUnavailable")
+		})
+	}
+}
+
+func TestAgent_MethodNotAllowed(t *testing.T) {
+	e := newAgentEnv(t, actorSub, agentMCPAud)
+	req := httptest.NewRequest(http.MethodPut, agentPath, nil)
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, req)
+	wantStatus(t, rec, http.StatusMethodNotAllowed, "MethodNotAllowed")
+	if rec.Header().Get("Allow") == "" || len(e.lookups) != 0 {
+		t.Error("405 without Allow, or a lookup ran")
+	}
+}
+
+func TestAgent_PerRouteDisabled503(t *testing.T) {
+	e := newAgentEnv(t, actorSub, agentMCPAud)
+	e.te.gw.cfg.DisabledRoutes = map[string]bool{e.te.gw.cfg.Routes[0].Route: true}
+	wantStatus(t, e.do(t, nil), http.StatusServiceUnavailable, "ServiceUnavailable")
+	if len(e.lookups) != 0 {
+		t.Error("lease looked up on a disabled route")
+	}
+}
+
+// No cache: a lease revoked after one call refuses the next.
+func TestAgent_RevokedBetweenCalls(t *testing.T) {
+	e := newAgentEnv(t, actorSub, agentMCPAud)
+	if rec := e.do(t, nil); rec.Code != http.StatusOK {
+		t.Fatalf("first call = %d", rec.Code)
+	}
+	e.upstream = nil
+	e.leaseCode = http.StatusNotFound
+	wantStatus(t, e.do(t, nil), http.StatusForbidden, "Forbidden")
+	if e.upstream != nil {
+		t.Error("revoked call handed upstream")
+	}
+}
+
+// A lease that runs out between the lookup and the handoff is refused at the handoff.
+func TestAgent_LeaseEndsBeforeHandoff(t *testing.T) {
+	e := newAgentEnv(t, actorSub, agentMCPAud)
+	base := e.te.gw.now()
+	n := 0
+	e.te.gw.agent.now = func() time.Time { n++; return base }
+	e.do(t, nil)
+	last := n
+	e.upstream, n = nil, 0
+	e.te.gw.agent.now = func() time.Time {
+		n++
+		if n == last {
+			return base.Add(time.Hour)
+		}
+		return base
+	}
+	wantStatus(t, e.do(t, nil), http.StatusForbidden, "Forbidden")
+	if e.upstream != nil {
+		t.Error("expired lease handed upstream")
 	}
 }

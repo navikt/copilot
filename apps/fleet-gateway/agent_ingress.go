@@ -241,6 +241,11 @@ func (g *Gateway) agentDispatch(w http.ResponseWriter, r *http.Request) {
 		agentStatus(w, http.StatusForbidden, "McpUnavailable", "MCP is not available for this job yet")
 		return
 	}
+	// The lease may have run out while the call was checked; the last check is right before the handoff.
+	if !a.now().Before(lease.validUntil) {
+		agentStatus(w, http.StatusForbidden, "Forbidden", "no access")
+		return
+	}
 	g.agentUpstream(w, r, route)
 }
 
