@@ -293,12 +293,12 @@ func TestRealPostgresHeartbeatAfterProfileRevoked(t *testing.T) {
 	}
 }
 
-// CreateJobRequest is the row createTestJob inserts.
+// CreateJobRequest is the row createTestJob inserts; jobEnv.createJob decodes it from JSON.
 type CreateJobRequest struct {
-	Kind        string
-	Params      json.RawMessage
-	OnExpiry    string
-	MaxAttempts int
+	Kind        string          `json:"kind"`
+	Params      json.RawMessage `json:"params,omitempty"`
+	OnExpiry    string          `json:"on_expiry,omitempty"`
+	MaxAttempts int             `json:"max_attempts,omitempty"`
 }
 
 func createTestJob(ctx context.Context, d *DB, actor, team string, req CreateJobRequest) (int64, error) {

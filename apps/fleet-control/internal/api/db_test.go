@@ -10,7 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/navikt/copilot/fleet-control/internal/model"
+	"github.com/navikt/copilot/fleet-control/internal/store"
 )
 
 const testIssuer = "https://login.microsoftonline.com/test-tenant/v2.0"
@@ -150,6 +153,12 @@ func TestRealPostgresSnapshot(t *testing.T) {
 		t.Errorf("want generation 12 after 10 publishes, got %+v", latest)
 	}
 
+	// Row triggers guard audit_events, so the table needs a row.
+	if err = pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
+		return store.InsertAudit(ctx, tx, store.AuditRow{Actor: "test", ActorKind: "System", Action: "test"})
+	}); err != nil {
+		t.Fatal(err)
+	}
 	for _, stmt := range []string{"UPDATE audit_events SET actor = 'x'", "DELETE FROM audit_events", "TRUNCATE audit_events"} {
 		if _, err = db.pool.Exec(ctx, stmt); err == nil {
 			t.Errorf("audit_events must be append-only: %s succeeded", stmt)
