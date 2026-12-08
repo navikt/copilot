@@ -180,9 +180,5 @@ func listKillSwitches(w http.ResponseWriter, r *http.Request, _ caller, db *DB) 
 	if err != nil {
 		return err
 	}
-	if items == nil {
-		items = []KillSwitch{}
-	}
-	writeObject(w, http.StatusOK, map[string]any{"apiVersion": apiGroupVersion, "kind": "KillSwitchList", "metadata": map[string]any{}, "items": items})
-	return nil
+	return writePage(w, r, "KillSwitchList", items, func(k KillSwitch) serverCursor { return metaKey(k.Metadata) })
 }
