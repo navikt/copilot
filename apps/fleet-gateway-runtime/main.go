@@ -1,5 +1,6 @@
 // Command fleet-gateway-runtime is the runtime app of the fleet runtime plan (#2686, step 1.6).
-// It runs no jobs yet: health endpoints, plus the dev-only Vertex proxy behind FLEET_VERTEX_PROXY=on (#3369).
+// It runs no jobs yet: health endpoints, plus the dev-only Vertex proxy behind FLEET_VERTEX_PROXY=on (#3369)
+// and the dev-only MCP proxy behind FLEET_MCP_PROXY=on (#3747).
 // Both switches are off by default, and any value that would turn on a part that does not exist stops startup.
 package main
 
@@ -15,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/navikt/copilot/fleet-gateway-runtime/internal/mcpproxy"
 	"github.com/navikt/copilot/fleet-gateway-runtime/internal/vertexproxy"
 )
 
@@ -23,25 +25,33 @@ const envRuntime = "RUNTIME_ENABLED"
 // checkSwitches fails closed. RUNTIME_ENABLED must be unset, empty or "false": the worker, the
 // lease-lookup client and the ingress do not exist yet, so "true" and any other value are errors.
 // FLEET_VERTEX_PROXY is parsed by the package; "on" builds the dev-only Vertex proxy (#3369).
-func checkSwitches(getenv func(string) string) (vertexOn bool, err error) {
+// FLEET_MCP_PROXY likewise; "on" builds the dev-only MCP proxy (#3747).
+func checkSwitches(getenv func(string) string) (vertexOn, mcpOn bool, err error) {
 	switch getenv(envRuntime) {
 	case "", "false":
 	case "true":
-		return false, fmt.Errorf("%s=true: the worker is not implemented", envRuntime)
+		return false, false, fmt.Errorf("%s=true: the worker is not implemented", envRuntime)
 	default:
-		return false, fmt.Errorf("%s must be unset or false", envRuntime)
+		return false, false, fmt.Errorf("%s must be unset or false", envRuntime)
 	}
-	return vertexproxy.ParseSwitch(getenv(vertexproxy.EnvSwitch))
+	if vertexOn, err = vertexproxy.ParseSwitch(getenv(vertexproxy.EnvSwitch)); err != nil {
+		return false, false, err
+	}
+	mcpOn, err = mcpproxy.ParseSwitch(getenv(mcpproxy.EnvSwitch))
+	return vertexOn, mcpOn, err
 }
 
-// newMux serves health only, plus the Vertex proxy when vertex is non-nil.
-func newMux(vertex http.Handler) *http.ServeMux {
+// newMux serves health only, plus each proxy that is non-nil.
+func newMux(vertex, mcp http.Handler) *http.ServeMux {
 	mux := http.NewServeMux()
 	ok := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }
 	mux.HandleFunc("GET /health", ok)
 	mux.HandleFunc("GET /ready", ok)
 	if vertex != nil {
 		mux.Handle("/v1/models/", limitInFlight(vertex, maxVertexInFlight))
+	}
+	if mcp != nil {
+		mux.Handle("/mcp/{namespace}/{name}", mcp) // the handler bounds itself (mcpproxy.MaxInFlight) and audits refusals
 	}
 	return mux
 }
@@ -58,7 +68,7 @@ func main() {
 }
 
 func run(ctx context.Context, getenv func(string) string, s seams) error {
-	vertexOn, err := checkSwitches(getenv)
+	vertexOn, mcpOn, err := checkSwitches(getenv)
 	if err != nil {
 		return err
 	}
@@ -70,6 +80,14 @@ func run(ctx context.Context, getenv func(string) string, s seams) error {
 		}
 		vertex = h
 	}
+	var mcp http.Handler
+	if mcpOn {
+		h, err := newMCPProxy(ctx, getenv, s)
+		if err != nil {
+			return err
+		}
+		mcp = h
+	}
 	port := getenv("PORT")
 	if port == "" {
 		port = "8080"
@@ -79,7 +97,7 @@ func run(ctx context.Context, getenv func(string) string, s seams) error {
 	}
 	srv := &http.Server{
 		Addr:              ":" + port,
-		Handler:           newMux(vertex),
+		Handler:           newMux(vertex, mcp),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      writeTimeout(vertexOn),
@@ -87,7 +105,7 @@ func run(ctx context.Context, getenv func(string) string, s seams) error {
 	}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
-	slog.Info("fleet-gateway-runtime started; no jobs run", "port", port, "vertexProxy", vertexOn)
+	slog.Info("fleet-gateway-runtime started; no jobs run", "port", port, "vertexProxy", vertexOn, "mcpProxy", mcpOn)
 	select {
 	case err := <-errc:
 		return err
