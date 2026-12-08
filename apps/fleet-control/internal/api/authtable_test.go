@@ -52,7 +52,7 @@ func TestRouteTableMatrix(t *testing.T) {
 	want := map[string][]callerType{
 		"GET /internal/v1/snapshots/routes":                                                                {callerGateway},
 		"GET /internal/v1/snapshots/registry":                                                              {callerRegistry},
-		"GET /internal/v1/runtime/leases":                                                                  {callerRuntimeGateway},
+		"GET /internal/v1/runtime/leases":                                                                  {callerRuntimeGateway, callerGateway},
 		"POST /internal/v1/runtime/leases/{jobId}/budget":                                                  {callerRuntimeGateway},
 		"GET /internal/v1/runtime/orderertokens":                                                           {callerGateway},
 		"POST /runtime/v1/claim":                                                                           {callerRuntimeWorker},

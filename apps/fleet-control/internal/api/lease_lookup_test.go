@@ -83,8 +83,8 @@ func TestLeaseLookupAuth(t *testing.T) {
 		want        int
 	}{
 		{"missing", "", http.StatusUnauthorized},
-		// Only the Vertex proxy may look up leases (#3575); the fleet-gateway row was removed.
-		{"gateway", gatewayID, http.StatusForbidden},
+		// The Vertex proxy (#3575) and fleet-gateway's agent ingress (#3768); no database here, so 503 past the guard.
+		{"gateway", gatewayID, http.StatusServiceUnavailable},
 		{"registry", registryID, http.StatusForbidden},
 		{"profile", appClientID, http.StatusForbidden},
 		{"audience", rtClaims + `"aud":"unexpected"}`, http.StatusUnauthorized},
@@ -157,7 +157,7 @@ func TestRealPostgresLeaseLookupHappyPath(t *testing.T) {
 	if json.Unmarshal(r.Body.Bytes(), &l) != nil || json.Unmarshal(r.Body.Bytes(), &fields) != nil {
 		t.Fatal("invalid lease JSON")
 	}
-	if _, ok := fields["claim_token"]; ok || len(fields) != 8 || fields["params"] != nil || l.Command != "continue" {
+	if _, ok := fields["claim_token"]; ok || len(fields) != 11 || fields["params"] != nil || l.Command != "continue" {
 		t.Fatalf("lookup returned fields outside the lease contract: %s", r.Body)
 	}
 	if l.Attempt != 1 || l.WorkloadClientID == nil || *l.WorkloadClientID != appClientID {
@@ -166,6 +166,34 @@ func TestRealPostgresLeaseLookupHappyPath(t *testing.T) {
 	if l.JobID != claim.JobID || l.Team != claim.Team || l.LeaseID != claim.LeaseID ||
 		!l.LeaseExpiresAt.Equal(claim.LeaseExpiresAt) || l.LeaseTTLSeconds <= 0 || l.LeaseTTLSeconds > claim.LeaseTTLSeconds {
 		t.Error("lookup does not match the claimed lease")
+	}
+}
+
+// fleet-gateway reads the job's principal and its pinned profile generation's grants from the same answer (#3768).
+func TestRealPostgresLeaseLookupGrants(t *testing.T) {
+	e, claim, _ := claimedLeaseForLookup(t)
+	var ns, name string
+	var gen int
+	var grants string
+	if err := e.db.pool.QueryRow(t.Context(), `SELECT j.submitted_spec->'agentProfile'->>'namespace', j.submitted_spec->'agentProfile'->>'name', j.agent_profile_generation, g.spec->'grants'
+		FROM runtime_jobs j JOIN agent_profile_generations g ON g.namespace = j.submitted_spec->'agentProfile'->>'namespace'
+		AND g.name = j.submitted_spec->'agentProfile'->>'name' AND g.generation = j.agent_profile_generation WHERE j.id = $1`, claim.JobID).Scan(&ns, &name, &gen, &grants); err != nil {
+		t.Fatal(err)
+	}
+	var spec []AgentGrantV1
+	if err := json.Unmarshal([]byte(grants), &spec); err != nil || len(spec) == 0 {
+		t.Fatalf("fixture has no grants: %s", grants)
+	}
+	r := lookupLease(t, e.h, claim.JobID, gatewayID)
+	var l ActiveLease
+	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &l) != nil {
+		t.Fatalf("gateway lookup = %d %s, want 200", r.Code, r.Body)
+	}
+	if l.Principal != PrincipalDelegated || l.Profile != (LeaseProfile{ns, name, gen}) || len(l.Grants) != len(spec) {
+		t.Fatalf("principal %q profile %+v grants %+v; want Delegated %s/%s gen %d and %d grants", l.Principal, l.Profile, l.Grants, ns, name, gen, len(spec))
+	}
+	if g := l.Grants[0]; g.Route != spec[0].ServerRef.key() || g.MaxRisk != strings.ToLower(spec[0].MaxRisk) || strings.Join(g.Tools, ",") != strings.Join(spec[0].AllowedTools, ",") {
+		t.Errorf("grant %+v does not match the generation's %+v", g, spec[0])
 	}
 }
 
