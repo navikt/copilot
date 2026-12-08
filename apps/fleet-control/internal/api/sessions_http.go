@@ -574,11 +574,21 @@ func lockForRun(ctx context.Context, tx pgx.Tx, b *boundBinding, peek sessionRow
 	if err := checkProfileLive(ctx, tx, peek); err != nil {
 		return peek, err
 	}
+	if err := lockSessionTurn(ctx, tx, peek.UID); err != nil {
+		return peek, err
+	}
 	sess, err := actableSession(ctx, tx, peek.NS, peek.Name)
 	if err == nil && sess.UID != peek.UID {
 		err = errV1NotFound
 	}
 	return sess, err
+}
+
+// lockSessionTurn serializes everything that starts or stops a kjøring of one agentøkt, before any of them
+// reads its runs: a start and a stop never interleave, and the row locks after it keep the documented order.
+func lockSessionTurn(ctx context.Context, tx pgx.Tx, sessionUID string) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('fleet-control/session:' || $1, 0))`, sessionUID)
+	return err
 }
 
 // lockLiveBinding locks the app's binding and refuses if it no longer binds the app at the same generation.
@@ -799,21 +809,13 @@ func (s *server) stopSession(terminate bool) apisHandler {
 			if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(`+killSwitchLock+`)`); err != nil {
 				return err
 			}
+			if err = lockSessionTurn(ctx, tx, sess.UID); err != nil {
+				return err
+			}
 			var run string
 			err = tx.QueryRow(ctx, `SELECT uid::text FROM agent_runs WHERE session_uid = $1 AND state IN ('Queued', 'Running') FOR UPDATE`, sess.UID).Scan(&run)
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return err
-			}
-			// A message or decision inserts its run under the agentøkt lock; once we hold it, read again so a run
-			// that started after the scan above is stopped too.
-			if _, err = tx.Exec(ctx, `SELECT 1 FROM agent_sessions WHERE uid = $1 FOR UPDATE`, sess.UID); err != nil {
-				return err
-			}
-			if run == "" {
-				err = tx.QueryRow(ctx, `SELECT uid::text FROM agent_runs WHERE session_uid = $1 AND state IN ('Queued', 'Running') FOR UPDATE`, sess.UID).Scan(&run)
-				if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-					return err
-				}
 			}
 			// shortcut: Cancel ends the kjøring at once like Kill; the adapter's 30 s to save state comes with the runtime's cancel delivery.
 			if run != "" {

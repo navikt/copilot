@@ -557,7 +557,9 @@ func cancelBindingJobs(ctx context.Context, tx pgx.Tx, c caller, ns, name string
 	rows, err := tx.Query(ctx, `SELECT r.uid::text FROM agent_runs r JOIN agent_sessions s ON s.uid = r.session_uid
 		WHERE s.binding_namespace = $1 AND s.binding_name = $2 AND r.state IN ('Queued', 'Running')
 		  AND ($3::int IS NULL OR NOT EXISTS (SELECT 1 FROM workload_binding_workloads w WHERE w.namespace = $1 AND w.name = $2
-		      AND w.generation = $3 AND w.client_id::text = s.created_by_azp))
+		      AND w.generation = $3 AND w.client_id::text = s.created_by_azp
+		      AND EXISTS (SELECT 1 FROM workload_binding_generations g WHERE g.namespace = $1 AND g.name = $2 AND g.generation = $3
+		          AND g.spec->'profileRef'->>'name' = s.profile_name)))
 		ORDER BY r.uid FOR UPDATE OF r`, ns, name, gen)
 	if err != nil {
 		return err
