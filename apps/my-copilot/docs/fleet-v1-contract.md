@@ -1,6 +1,6 @@
 # #3320 contract design: /api/fleet/v1 over two fleet-controls
 
-Scope: public schema, handles, errors, envelope, paging, policy. Reference implementation: Go package `apps/fleet-control/fleetv1` (types, codec, merge, policy, black-box suite). No traffic, no ingress, no UI. Fixtures in `apps/fleet-control/testdata/v1/` pin the wire shape for the later TS adapter (#3322).
+Scope: public schema, handles, errors, envelope, paging, policy. Implementation: `apps/my-copilot/src/lib/fleet-v1/` behind `/api/fleet/v1`. Fixtures in `apps/my-copilot/src/lib/fleet-v1/testdata/` pin the wire shape.
 
 ## 1. Environment is a field
 
@@ -72,6 +72,8 @@ dev: publish without routine platform approval (#3290); blocked content and revo
 | principal (team memberships)   | each controller                             | evaluated per env, never unioned; `/me` not a gate                                                                  |
 
 ## 9. Tests (both layouts)
+
+The Go black-box suite below was removed with `internal/fleetv1` (#3718). The adapter tests in `apps/my-copilot/src/lib/fleet-v1/` pin the `error-*.json` fixtures; the read and view fixtures are reference examples. The design record follows.
 
 Black-box suite runs the same names, revisions, hashes, handles through (a) two single-env backends and (b) one backend keyed by env, for create, edit, approve, revoke, rollback, profile create/edit/revoke, grant, ungrant. Results must be identical. Race cases, both layouts, each must fail `blocked` or `stale_precondition`: (a) handle issued, then revoke, then approve with the old handle; (b) grant handle used after its server is revoked; (c) rollback handle after a revoke. Mixed-state fixtures: 403 in one env plus ok/notFound/unavailable in the other. Each guard (AEAD, exp, each handle field, env tag, cursor binding, 503 rule, reason map, byte cap) has a test that fails when the guard is removed.
 

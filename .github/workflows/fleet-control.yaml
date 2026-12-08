@@ -5,15 +5,12 @@ on:
     branches: [main]
     paths:
       - 'apps/fleet-control/**'
-      # Seed files baked into the image.
-      - 'apps/fleet-gateway/pilot-routes.*.yaml'
       - '.github/workflows/fleet-control.yaml'
       - '.github/workflows/mise-build-deploy-nais.yaml'
   pull_request:
     branches: [main]
     paths:
       - 'apps/fleet-control/**'
-      - 'apps/fleet-gateway/pilot-routes.*.yaml'
       - '.github/workflows/fleet-control.yaml'
       - '.github/workflows/mise-build-deploy-nais.yaml'
   workflow_dispatch:
@@ -39,7 +36,7 @@ jobs:
     uses: ./.github/workflows/mise-build-deploy-nais.yaml
     with:
       working-directory: apps/fleet-control
-      # Build from the repo root to include the fleet-gateway route seed files.
+      # The Dockerfile copies paths relative to the repo root.
       docker-context: ../..
       mise-setup-tasks: '["install"]'
       mise-tasks: '["lint", "check"]'

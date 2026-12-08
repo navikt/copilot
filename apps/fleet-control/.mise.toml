@@ -82,7 +82,7 @@ run = ["go mod download", "go mod verify", "go mod tidy"]
 
 [tasks."docker:build"]
 description = "Build Docker image"
-# Build from the repo root to include the fleet-gateway route seed files.
+# The Dockerfile copies paths relative to the repo root.
 run = "docker build -f Dockerfile -t fleet-control:local ../.."
 
 [tasks."docker:run"]

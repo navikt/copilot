@@ -13,7 +13,7 @@ under `/apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/`
 
 | Kind | Stored states | Derived states | Transitions |
 | --- | --- | --- | --- |
-| MCPServer | 3: `draft`, `published`, `revoked` | pending (live or expired), blocked generation | 11 |
+| MCPServer | 3: `draft`, `published`, `revoked` | pending (live or expired), blocked generation | 10 |
 | AgentProfile | 3: draft (never published), published, revoked | pending (live or expired), blocked generation, expired approval, revoked grant | 10 |
 | AgentJob | 6: `queued`, `leased`, `succeeded`, `failed`, `cancelled`, `killed` | command `continue`/`cancel`/`kill`, kill switch | 15 |
 
@@ -90,7 +90,6 @@ Route seeds have no data category.
 | S8 | Published | `POST …/rollback` | Published (earlier generation) | owner team only | member of ns (`api/servers_http.go:226`); reason (`:239`); route lock first (`api/servers_lifecycle.go:293`); status published, else 409 `RollbackRevoked` (`:297-299`); `fromGeneration` is the published one, else 409 `FromGenerationMismatch` (`:300-302`); target earlier and once published, else 409 `RollbackTargetNotEligible` (`:309-315`); target `approved_via` not NULL, else 409 `RollbackTargetNotApproved` (`:321-327`); target not blocked/revoked/same content as either, else 409 `GenerationBlocked`/`GenerationRevoked`/`ContentRefused` (`:328-339`); registry name prefix allowed, else 422 `RegistryNameNotYours`; not `Fortrolig` with a write tool, else 422 `Invalid` (`validateConfidentialToolRisk`); registry name free, else 409 `RegistryNameTaken` (`:340-347`); routes budget (`:349`). No `Classify` | `rolled_back` (`:352`) | 200 |
 | S9 | Revoked | `PUT` (any change, even same content) | Revoked + pending | owner team | as S3; always escalates because status is not published (`:143-144`) | `draft_submitted` | 200 |
 | S10 | Revoked + pending | `POST …/approval` | Published | platform team | as S5; approve does not check status, and revoke leaves `pending_version` in place (`:274`) | `approved_published` | 200 |
-| S11 | none | route seed at start | Published, `approved_via = 'seed'` | system | `HasServers` false and `SEED_ROUTES_FILE` set (`api/server.go`, `store.Seed`) | `seed_published` | n/a |
 
 Revoke is final for that generation: rollback never returns to it
 (`api/servers_lifecycle.go:263-264`, `:335-336`).
@@ -98,7 +97,6 @@ Revoke is final for that generation: rollback never returns to it
 ```mermaid
 stateDiagram-v2
     [*] --> Draft: S1 create (always escalates)
-    [*] --> Published: S11 seed
     Draft --> Draft: S3 resubmit (pending replaced)
     Draft --> Published: S5 approve (platform)
     Published --> Published: S4 auto-publish / S8 rollback / S3 pending set / S5 approve

@@ -18,8 +18,7 @@ import (
 )
 
 // auditV1 writes an audit row with the actor's form and oid in their own
-// columns. detail never holds an oid. version mirrors generation, so the
-// /admin/v1 audit view keeps working.
+// columns. detail never holds an oid. version mirrors generation.
 func auditV1(ctx context.Context, tx pgx.Tx, c caller, action, kind, ns, name string, gen *int, detail map[string]any) error {
 	detail = auditRequestDetail(ctx, detail)
 	return store.InsertAudit(ctx, tx, store.AuditRow{Actor: c.Ident, ActorKind: c.actor().Kind, ActorOid: c.Oid, ActorClientID: c.Azp,

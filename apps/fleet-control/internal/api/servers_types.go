@@ -27,8 +27,6 @@ type MCPServerSpec struct {
 	// RosRef points to the risk assessment (ROS). Required in prod when any
 	// allowed tool is Write.
 	RosRef string `json:"rosRef,omitempty"`
-	// Authorization is reserved (owner decision 2) and refused with 422.
-	Authorization json.RawMessage `json:"authorization,omitempty"`
 }
 
 // ToolDoc documents one tool of an MCP server.
