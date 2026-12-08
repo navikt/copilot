@@ -181,7 +181,7 @@ type caller struct {
 	Oid   string
 	Teams []string
 	// ClientID is the ordering app's azp for a delegated AgentJob request,
-	// "" for a person via my-copilot. Teams is empty when it is set.
+	// "" for a person via my-copilot.
 	ClientID string
 	// Azp is the authenticated token's azp on every route, recorded in the
 	// audit row's actor_client_id.
@@ -208,7 +208,8 @@ func (s *server) apis(a *auth.Authz, adminClientID string, teams auth.TeamDirect
 }
 
 // apisFor is apis; delegated also lets a person's token from another app
-// through, with caller.ClientID set and no team lookup.
+// through, with caller.ClientID set. Teams are looked up for both, so an
+// order through the app can require membership of the profile's team (F148).
 func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDirectory, kind string, delegated bool, h apisHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// Always server-made: a caller-supplied value could carry personal data into audit and logs.
@@ -244,7 +245,8 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 		c := caller{Ident: ident, Oid: oid, Azp: azp}
 		if !a.IsAdmin(adminClientID, azp) {
 			c.ClientID = azp
-		} else if c.Teams, err = teams.Teams(ctx, email); err != nil {
+		}
+		if c.Teams, err = teams.Teams(ctx, email); err != nil {
 			writeStatus(w, r, kind, fmt.Errorf("team lookup: %w", err))
 			return
 		}

@@ -35,6 +35,7 @@
   "NotPlatformTeam",
   "NotPublished",
   "NotServerOwnerTeam",
+  "NotTeamMember",
   "OrdererUnknown",
   "OverSnapshotBudget",
   "OverTeamBudget",

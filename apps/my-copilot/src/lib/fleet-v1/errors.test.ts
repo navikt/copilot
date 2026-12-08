@@ -12,6 +12,7 @@ const outOfScope = [
   "JobNotActive",
   "KillSwitchOn",
   "LeaseEnded",
+  "NotTeamMember",
   "OrdererUnknown",
   "OverSnapshotBudget",
 ];

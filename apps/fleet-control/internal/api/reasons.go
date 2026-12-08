@@ -40,6 +40,7 @@ const (
 	ReasonNotPlatformTeam           = "NotPlatformTeam"
 	ReasonNotPublished              = "NotPublished"
 	ReasonNotServerOwnerTeam        = "NotServerOwnerTeam"
+	ReasonNotTeamMember             = "NotTeamMember"
 	ReasonOrdererUnknown            = "OrdererUnknown"
 	ReasonOverSnapshotBudget        = "OverSnapshotBudget"
 	ReasonOverTeamBudget            = "OverTeamBudget"
