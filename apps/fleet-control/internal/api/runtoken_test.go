@@ -327,3 +327,26 @@ func TestRealPostgresBreakGlassKillsRuns(t *testing.T) {
 		t.Errorf("%s break-glass run_ended rows with ids, want 2", n)
 	}
 }
+
+// A deadline inside the 2-minute margin gives no token, so mcp_until is never in the past at claim.
+func TestRealPostgresShortDeadlineNoToken(t *testing.T) {
+	e := newRunEnv(t)
+	e.srv.orderer = testOrderer()
+	_, run := e.queueRun("team-a", "okt-short", 90*time.Second)
+	if st := e.srv.orderer.prepare(t.Context(), "Bearer person", run, runPersonOid, time.Now().Add(90*time.Second)); st.cause != "token_invalid" {
+		t.Errorf("cause = %q", st.cause)
+	}
+}
+
+// A queued run whose MCP cutoff passed is ended TokenUnavailable, never leased.
+func TestRealPostgresClaimRefusesPassedCutoff(t *testing.T) {
+	e := newRunEnv(t)
+	_, run := e.queueRun("team-a", "okt-cut", time.Hour)
+	e.exec(`UPDATE agent_runs SET mcp_until = now() - interval '1 second' WHERE uid = $1`, run)
+	if code, _ := e.claim(tok(1)); code != http.StatusNoContent {
+		t.Errorf("claim = %d", code)
+	}
+	if got := e.runState(run); got != "Failed/TokenUnavailable" {
+		t.Errorf("state = %s", got)
+	}
+}

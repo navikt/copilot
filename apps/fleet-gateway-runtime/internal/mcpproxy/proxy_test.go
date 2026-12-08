@@ -607,6 +607,9 @@ func TestSSEEventCap(t *testing.T) {
 
 // Guard: the 17th concurrent call gets a metav1.Status 503 with Retry-After and is audited (SHOULD 4).
 func TestOverloadRefused(t *testing.T) {
+	if MaxInFlight != 16 || maxEventBytes != 10<<20 {
+		t.Fatalf("caps changed: %d in flight, %d event bytes; the contract says 16 and 10 MiB", MaxInFlight, maxEventBytes)
+	}
 	release := make(chan struct{})
 	r := newRig(t, func(w http.ResponseWriter, req *http.Request) {
 		select {

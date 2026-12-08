@@ -161,7 +161,7 @@ func (o *ordererTokens) prepare(ctx context.Context, authorization, runUID, oid 
 		expiresAt = exp
 	}
 	expiresAt = expiresAt.Truncate(time.Second)
-	if !expiresAt.After(time.Now()) {
+	if !expiresAt.Add(-tokenMargin).After(time.Now()) {
 		return sealedToken{cause: "token_invalid"}
 	}
 	cctx, cancel, ok = callCtx(ctx)

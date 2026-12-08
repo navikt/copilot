@@ -288,8 +288,18 @@ func (d *DB) Claim(ctx context.Context, runtime, token string, ttl time.Duration
 		if err != nil {
 			return err
 		}
-		// Budget before the lease: a run with nothing left is killed without consuming the claim token.
 		by := caller{Kind: "Application", Ident: runtime}
+		// A run whose MCP cutoff (token expiry minus 2 min) has passed while queued is never leased.
+		var cutoffPassed bool
+		if err = tx.QueryRow(ctx, `SELECT mcp_until IS NOT NULL AND mcp_until <= clock_timestamp() FROM agent_runs WHERE uid = $1`, uid).Scan(&cutoffPassed); err != nil {
+			return err
+		}
+		if cutoffPassed {
+			overBudget = true
+			_, err = endRun(ctx, tx, by, uid, RunFailed, ReasonRunTokenUnavailable, "", map[string]any{"cause": "mcp_cutoff_passed"})
+			return err
+		}
+		// Budget before the lease: a run with nothing left is killed without consuming the claim token.
 		var leaseID string
 		if err = tx.QueryRow(ctx, `SELECT gen_random_uuid()::text`).Scan(&leaseID); err != nil {
 			return err
@@ -312,7 +322,7 @@ func (d *DB) Claim(ctx context.Context, runtime, token string, ttl time.Duration
 		return err
 	})
 	if err == nil && overBudget {
-		return nil, errNoRun // killed BudgetExceeded and committed; the worker claims again
+		return nil, errNoRun // ended (budget or MCP cutoff) and committed; the worker claims again
 	}
 	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" {
 		return d.leaseByToken(ctx, runtime, token)
@@ -395,6 +405,9 @@ func (d *DB) lockRun(ctx context.Context, tx pgx.Tx, runtime, runUID, leaseID st
 	return nil, nil
 }
 
+// afterHeartbeatLock is a test seam: it runs between the lease check and the renewal.
+var afterHeartbeatLock = func(context.Context, pgx.Tx) {}
+
 // Heartbeat extends a held lease up to the run's deadline. A kill switch in scope or a dead profile
 // ends the run in the same transaction and answers 410.
 func (d *DB) Heartbeat(ctx context.Context, runtime, runUID, leaseID string, ttl time.Duration) (HeartbeatResponse, error) {
@@ -410,6 +423,7 @@ func (d *DB) Heartbeat(ctx context.Context, runtime, runUID, leaseID string, ttl
 			_, err = endRun(ctx, tx, caller{Kind: "Application", Ident: runtime}, runUID, end.state, end.reason, end.message, map[string]any{"lease_id": leaseID})
 			return err
 		}
+		afterHeartbeatLock(ctx, tx)
 		// shortcut: a plain extension is not audited (one row per heartbeat); claim and end are.
 		err = tx.QueryRow(ctx, `UPDATE run_leases l SET expires_at = LEAST(clock_timestamp() + $2 * interval '1 millisecond', r.deadline)
 			FROM agent_runs r WHERE l.lease_id = $1::uuid AND r.uid = l.run_uid AND l.ended_at IS NULL AND l.expires_at > clock_timestamp() RETURNING l.expires_at, `+strings.ReplaceAll(ttlSQL, "expires_at", "l.expires_at"),

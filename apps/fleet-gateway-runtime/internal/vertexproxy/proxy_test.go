@@ -380,6 +380,8 @@ func TestOutboundIsRebuilt(t *testing.T) {
 	w := e.do(goodPath, body, func(r *http.Request) {
 		r.Header.Set("X-Goog-User-Project", "evil")
 		r.Header.Set("Cookie", "c=1")
+		r.Header.Set("X-Fleet-Run-Id", "forged-run")
+		r.Header.Set("X-Fleet-Lease-Id", "forged-lease")
 	})
 	if w.Code != 200 {
 		t.Fatal(w.Code, w.Body)

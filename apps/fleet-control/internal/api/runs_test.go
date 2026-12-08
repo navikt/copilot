@@ -456,3 +456,19 @@ func TestRealPostgresMCPUntilMargin(t *testing.T) {
 		t.Errorf("margin = %s s", got)
 	}
 }
+
+// A lease that expires between the lease check and the renewal is not revived.
+func TestRealPostgresHeartbeatNoRevive(t *testing.T) {
+	e := newRunEnv(t)
+	_, run := e.queueRun("team-a", "s1", time.Hour)
+	l := e.claimed(tok(1))
+	afterHeartbeatLock = func(ctx context.Context, tx pgx.Tx) {
+		if _, err := tx.Exec(ctx, `UPDATE run_leases SET expires_at = clock_timestamp() - interval '1 second' WHERE lease_id = $1`, l.LeaseID); err != nil {
+			t.Error(err)
+		}
+	}
+	t.Cleanup(func() { afterHeartbeatLock = func(context.Context, pgx.Tx) {} })
+	if code, _ := e.heartbeat(run, l.LeaseID); code != http.StatusGone {
+		t.Errorf("heartbeat = %d", code)
+	}
+}
