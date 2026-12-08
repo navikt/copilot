@@ -70,7 +70,7 @@ func killOverBudget(ctx context.Context, tx pgx.Tx, jobID int64, team string, de
 // reservation ID all get the same 404. Retrying an open reservation with the same values on the same live
 // lease returns the job's spend without a second charge. A lease ActiveLease would refuse (profile, RuntimeBinding, WorkloadBinding, principal) is an ended lease.
 func (d *DB) Reserve(ctx context.Context, jobID int64, leaseID, reservationID string, amount int64) (used int64, err error) {
-	if amount <= 0 || amount > 1<<40 || validLease(leaseID) != nil || validLease(reservationID) != nil {
+	if amount <= 0 || amount > 1<<40 || validLegacyLease(leaseID) != nil || validLegacyLease(reservationID) != nil {
 		return 0, refuse(http.StatusBadRequest, ReasonInvalid, "invalid reservation")
 	}
 	over := false
@@ -180,7 +180,7 @@ func (d *DB) Reserve(ctx context.Context, jobID int64, leaseID, reservationID st
 // the cap the job is killed, but the settle still succeeds. Repeating the same close is a no-op; any other
 // second close is ErrReservationConflict, so a settle never counts twice.
 func (d *DB) CloseReservation(ctx context.Context, jobID int64, reservationID, op string, actual int64) (used int64, err error) {
-	if validLease(reservationID) != nil || actual < 0 || actual > 1<<40 || (op != BudgetSettle && op != BudgetRelease) || (op == BudgetRelease && actual != 0) {
+	if validLegacyLease(reservationID) != nil || actual < 0 || actual > 1<<40 || (op != BudgetSettle && op != BudgetRelease) || (op == BudgetRelease && actual != 0) {
 		return 0, refuse(http.StatusBadRequest, ReasonInvalid, "invalid close")
 	}
 	outcome := map[string]string{BudgetSettle: "settled", BudgetRelease: "released"}[op]
@@ -317,7 +317,7 @@ func (s *server) budget(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, "budget", errV1NotFound)
 		return
 	}
-	bs, _ := s.jobs().(budgetStore)
+	bs, _ := s.runs().(budgetStore)
 	if bs == nil {
 		http.Error(w, "database unavailable", http.StatusServiceUnavailable)
 		return

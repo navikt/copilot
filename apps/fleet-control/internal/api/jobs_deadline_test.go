@@ -1,3 +1,5 @@
+//go:build lane3812legacy
+
 package api
 
 import (

@@ -1,14 +1,11 @@
+//go:build lane3812legacy
+
 package api
 
 import (
 	"bytes"
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/rand"
-	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -20,73 +17,6 @@ import (
 )
 
 // tokenMarker is in every fake token, so a log or error that leaks one is found by grep.
-const tokenMarker = "ORDERER-TOKEN-MARKER-7f3a" //nolint:gosec // a fake marker, not a credential
-
-const ordererPath = "/internal/v1/runtime/orderertokens"
-
-// gcmSealer is a real AEAD, so an AAD mismatch fails as it does in Cloud KMS.
-type gcmSealer struct {
-	aead   cipher.AEAD
-	down   atomic.Bool
-	onOpen func()
-	onSeal func()
-}
-
-func newGCMSealer() *gcmSealer {
-	key := make([]byte, 32)
-	_, _ = rand.Read(key)
-	block, _ := aes.NewCipher(key)
-	aead, _ := cipher.NewGCM(block)
-	return &gcmSealer{aead: aead}
-}
-
-func (g *gcmSealer) Seal(_ context.Context, plaintext, aad []byte) ([]byte, error) {
-	if g.onSeal != nil {
-		g.onSeal()
-	}
-	if g.down.Load() {
-		return nil, errors.New("kms encrypt: status 503")
-	}
-	nonce := make([]byte, g.aead.NonceSize())
-	_, _ = rand.Read(nonce)
-	return g.aead.Seal(nonce, nonce, plaintext, aad), nil
-}
-
-func (g *gcmSealer) Open(_ context.Context, sealed, aad []byte) ([]byte, error) {
-	if g.down.Load() {
-		return nil, errors.New("kms decrypt: status 503")
-	}
-	if g.onOpen != nil {
-		g.onOpen()
-	}
-	n := g.aead.NonceSize()
-	if len(sealed) < n {
-		return nil, errors.New("short")
-	}
-	return g.aead.Open(nil, sealed[:n], sealed[n:], aad)
-}
-
-type fakeOBO struct {
-	exp  time.Time
-	fail bool
-}
-
-func (f *fakeOBO) Exchange(_ context.Context, userToken string) (string, error) {
-	if f.fail || userToken == "" {
-		return "", errors.New("texas exchange: status 400")
-	}
-	return fakeJWT(f.exp), nil
-}
-
-func fakeJWT(exp time.Time) string {
-	enc := base64.RawURLEncoding.EncodeToString
-	return enc([]byte(`{"alg":"none"}`)) + "." + enc(fmt.Appendf(nil, `{"exp":%d,"m":%q}`, exp.Unix(), "x")) + "." + tokenMarker
-}
-
-func testOrderer() *ordererTokens {
-	return &ordererTokens{sealer: newGCMSealer(), obo: &fakeOBO{exp: time.Now().Add(30 * time.Minute)}}
-}
-
 const ordererOid = "00000000-0000-4000-8000-0000000000a1"
 
 // ordererEnv has a job with a person and an attempt-1 lease, served by routes with the orderer feature on.

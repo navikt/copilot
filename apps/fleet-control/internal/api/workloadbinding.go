@@ -547,32 +547,11 @@ func lockWorkloads(ctx context.Context, tx pgx.Tx, ns, name string, gen int) err
 	return err
 }
 
-// cancelBindingJobs stops the binding's queued and leased jobs. With keep set,
-// only jobs whose client id is not a workload in generation keep.
-func cancelBindingJobs(ctx context.Context, tx pgx.Tx, c caller, ns, name string, keep *int, reason string) error {
-	rows, err := tx.Query(ctx, `UPDATE runtime_jobs j SET command = 'cancel', state = CASE WHEN j.state = 'queued' THEN 'cancelled' ELSE j.state END, updated_at = now(), `+stopSet("j", keepAny, "$4", "'System'", "'fleet-control'", "''", "''", false)+`
-		FROM workload_binding_resources br
-		WHERE br.namespace = $1 AND br.name = $2 AND j.workload_binding_uid = br.uid AND j.state IN ('queued', 'leased') AND j.command <> 'kill'
-		  AND ($3::int IS NULL OR NOT EXISTS (SELECT 1 FROM workload_binding_workloads bw
-			WHERE bw.namespace = $1 AND bw.name = $2 AND bw.generation = $3 AND bw.client_id = j.workload_client_id))
-		RETURNING j.id, j.team`, ns, name, keep, reason)
-	if err != nil {
-		return err
-	}
-	var audits []store.AuditRow
-	for rows.Next() {
-		var id int64
-		var team string
-		if err := rows.Scan(&id, &team); err != nil {
-			rows.Close()
-			return err
-		}
-		audits = append(audits, jobAuditRow(c, "job_cancel", team, id, map[string]any{"after": "cancelled", "reason": reason, "workloadBinding": ns + "/" + name}))
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	return store.InsertAudits(ctx, tx, audits)
+// cancelBindingJobs stops an app's runs when its binding narrows or is revoked.
+// shortcut: a no-op until PR2 lets an app create an agentøkt and records its binding on the session;
+// before that no run belongs to a binding.
+func cancelBindingJobs(context.Context, pgx.Tx, caller, string, string, *int, string) error {
+	return nil
 }
 
 // revokeWB stops the binding at once: its workloads are no longer live,

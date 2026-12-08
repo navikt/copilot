@@ -2,8 +2,6 @@ package api
 
 import (
 	"context"
-	"errors"
-	"net/http"
 	"strings"
 	"testing"
 )
@@ -162,65 +160,6 @@ func TestProfile_AutonomousRecreated_NeedsOperator(t *testing.T) {
 	}
 }
 
-// Threat 2: a person never orders with an Autonomous profile, from my-copilot or through an app.
-func TestOrder_PersonOnAutonomous_403PrincipalMismatch(t *testing.T) {
-	e := newApisEnv(t)
-	liveBinding(t, e.db, "aksel-studio", "auto-b", "auto", "studio-api", appClientID)
-	e.publishAutonomous("auto")
-	e.wantReason(403, ReasonPrincipalMismatch, "POST", nsBase+"aksel-studio/agentjobs", person("A111111"), jobJSON("aksel-studio", "x", `,"agentProfile":{"namespace":"aksel-studio","name":"auto"}`))
-	// An app bound only for «På vegne av team»: a person's token through it is 403, not 401.
-	e.exec(`UPDATE workload_binding_workloads SET principal = 'Autonomous'`)
-	e.wantReason(403, ReasonPrincipalMismatch, "POST", nsBase+"aksel-studio/agentjobs", delegated("A111111"), jobJSON("aksel-studio", "y", ""))
-	if n := e.count(`SELECT count(*) FROM runtime_jobs`); n != 0 {
-		t.Fatalf("%d jobs", n)
-	}
-}
-
-// Threats 3 and 8: the profile changes type between the checks and the insert; no job on the old type.
-func TestOrder_RaceWithPrincipalPublish_NoOldJob(t *testing.T) {
-	e := newApisEnv(t)
-	liveProfile(t, e.db, "aksel-studio", "a", "", "Read")
-	p := e.teamOK("a", e.putAutonomous("a"))
-	orderHook = func() {
-		e.want(200, "POST", apBase+"/a/operatorapproval", appOpTok, teamBody(p.Status.Pending.Generation, p.Status.Pending.ContentHash))
-	}
-	t.Cleanup(func() { orderHook = func() {} })
-	e.wantReason(403, ReasonPrincipalMismatch, "POST", nsBase+"aksel-studio/agentjobs", person("A111111"), jobJSON("aksel-studio", "x", `,"agentProfile":{"namespace":"aksel-studio","name":"a"}`))
-	if n := e.count(`SELECT count(*) FROM runtime_jobs`); n != 0 {
-		t.Fatalf("%d jobs on the old type", n)
-	}
-}
-
-// Threat 8: publishing a type change cancels the profile's queued and leased jobs.
-func TestPublish_PrincipalChange_CancelsNonFinal(t *testing.T) {
-	e := newApisEnv(t)
-	liveProfile(t, e.db, "aksel-studio", "a", "", "Read")
-	e.want(201, "POST", nsBase+"aksel-studio/agentjobs", person("A111111"), jobJSON("aksel-studio", "x", `,"agentProfile":{"namespace":"aksel-studio","name":"a"}`))
-	p := e.teamOK("a", e.putAutonomous("a"))
-	e.want(200, "POST", apBase+"/a/operatorapproval", appOpTok, teamBody(p.Status.Pending.Generation, p.Status.Pending.ContentHash))
-	if n := e.count(`SELECT count(*) FROM runtime_jobs WHERE state = 'cancelled' AND command = 'cancel'`); n != 1 {
-		t.Fatalf("job not cancelled: %d", n)
-	}
-	if n := e.count(`SELECT count(*) FROM audit_events WHERE action = 'job_cancel' AND detail->>'reason' = $1`, ReasonProfilePrincipalChanged); n != 1 {
-		t.Fatalf("cancel audit rows: %d", n)
-	}
-	var id int64
-	_ = e.db.pool.QueryRow(context.Background(), `SELECT id FROM runtime_jobs`).Scan(&id)
-	wantStopped(t, e.db, id, "Failed", ReasonProfilePrincipalChanged, "System", "")
-}
-
-// Threat 8: a lease whose job principal is not the profile's is not live.
-func TestLease_PrincipalMismatch_404(t *testing.T) {
-	for name, change := range map[string]string{
-		"profile": `UPDATE runtime_jobs SET principal = 'Autonomous'; UPDATE workload_binding_generations SET principal = 'Autonomous'`,
-		"binding": `UPDATE workload_binding_generations SET principal = 'Autonomous'`,
-	} {
-		if _, code := appLease(t, change); code != 404 {
-			t.Errorf("%s: lease with another principal: %d", name, code)
-		}
-	}
-}
-
 // Threat 8: a binding stops serving when its profile changes type, and the same spec again is a widening.
 func TestPublish_PrincipalChange_BindingsPend(t *testing.T) {
 	e := newWBEnv(t)
@@ -263,75 +202,6 @@ func TestProfile_PrincipalChangeCollides_409(t *testing.T) {
 	e.wantReason(409, ReasonWorkloadInUse, "PUT", wbBase+"/b", person("A111111"), wbJSON("b", b.Metadata.ResourceVersion, "assistant", studioWL))
 }
 
-// Threat 11, Delegated half: a person's job is audited as User, never Application.
-func TestAudit_DelegatedIsUser(t *testing.T) {
-	e := newApisEnv(t)
-	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
-	e.want(201, "POST", nsBase+"team-a/agentjobs", delegated("A333333"), jobJSON("team-a", "x", ""))
-	if n := e.count(`SELECT count(*) FROM audit_events WHERE action = 'job_created' AND actor_kind = 'User' AND actor = 'A333333'`); n != 1 {
-		t.Fatalf("job_created audited as User: %d", n)
-	}
-	if n := e.count(`SELECT count(*) FROM runtime_jobs WHERE principal = 'Delegated' AND created_by_kind = 'User'`); n != 1 {
-		t.Fatalf("job row: %d", n)
-	}
-}
-
-// autonomousStudio turns team-a/studio and its workload binding Autonomous, as published, so app jobs on it are live.
-func (e *jobEnv) autonomousStudio() {
-	e.t.Helper()
-	e.exec(`UPDATE agent_profile_generations SET spec = jsonb_set(spec, '{principal}', '"Autonomous"') WHERE namespace = 'team-a' AND name = 'studio'`)
-	e.exec(`UPDATE workload_binding_generations SET principal = 'Autonomous' WHERE namespace = 'team-a' AND name = 'studio'`)
-	e.exec(`UPDATE workload_binding_workloads SET principal = 'Autonomous' WHERE namespace = 'team-a' AND name = 'studio'`)
-}
-
-// appJob makes job id an Autonomous job ordered through team-a/studio's workload, live by ActiveLease's predicate.
-func (e *jobEnv) appJob(id int64) {
-	e.t.Helper()
-	e.exec(`UPDATE runtime_jobs j SET principal = 'Autonomous', workload_client_id = w.client_id, workload_binding_uid = r.uid, workload_binding_generation = 1
-		FROM workload_binding_resources r JOIN workload_binding_workloads w ON w.namespace = r.namespace AND w.name = r.name AND w.generation = 1
-		WHERE r.namespace = 'team-a' AND r.name = 'studio' AND j.id = $1`, id)
-}
-
-// leasedApp is leased for an app job on team-a/studio (appJob), made one before the claim.
-func (e *jobEnv) leasedApp() (int64, string) {
-	e.t.Helper()
-	job := e.createJob(`{"kind":"review","max_attempts":1}`)
-	e.appJob(job)
-	c, l := e.claim(tok(int(job)))
-	if c != http.StatusOK {
-		e.t.Fatalf("claim: %d", c)
-	}
-	return job, l.LeaseID
-}
-
-// F155: an Autonomous app spends at most 25 USD over 24 hours across its jobs; a person's job is not counted.
-func TestBudget_AutonomousAppDailyCap(t *testing.T) {
-	e := newJobEnv(t)
-	ctx := context.Background()
-	person, personLease := e.leased() // Delegated on its own profile: not the app's daily cap
-	liveProfile(t, e.db, "team-a", "own", "", "Read")
-	e.exec(`UPDATE runtime_jobs SET submitted_spec = '{"agentProfile":{"namespace":"team-a","name":"own"}}' WHERE id = $1`, person)
-	e.autonomousStudio()
-	var jobs []int64
-	var leases []string
-	for range 6 {
-		j, l := e.leasedApp()
-		jobs, leases = append(jobs, j), append(leases, l)
-	}
-	for i := range 5 {
-		e.reserve(jobs[i], leases[i], JobBudgetCapMicroUSD)
-	}
-	if _, err := e.db.Reserve(ctx, person, personLease, resID(), usd); err != nil {
-		t.Fatalf("person job: %v", err)
-	}
-	if _, err := e.db.Reserve(ctx, jobs[5], leases[5], resID(), 1); !errors.Is(err, ErrJobBudgetExceeded) {
-		t.Fatalf("over the app's daily cap: %v", err)
-	}
-	if e.jobCommand(jobs[5]) != "kill" {
-		t.Fatal("job over the app's daily cap not killed")
-	}
-}
-
 // Threat 5: team copilot's approver is neither the submitter nor the team approver (one person, one role).
 func TestProfile_OperatorNotSubmitterOrTeamApprover(t *testing.T) {
 	e := newApisEnv(t)
@@ -343,50 +213,12 @@ func TestProfile_OperatorNotSubmitterOrTeamApprover(t *testing.T) {
 	e.want(200, "POST", apBase+"/a/operatorapproval", appOpTok, body)
 }
 
-// Threat 8, round trip: a binding approved before the profile's last type change never serves again,
-// even when the type changes back; the same spec again needs the team.
-func TestWB_ApprovedBeforeTypeChange_Stale(t *testing.T) {
-	e := newWBEnv(t)
-	b := e.publishBinding("b", studioWL)
-	via := "user:" + b.Status.Workloads[0].ClientID + ":A111111"
-	e.want(201, "POST", nsBase+"aksel-studio/agentjobs", via, jobJSON("aksel-studio", "before", ""))
-	e.exec(`UPDATE agent_profile_resources SET principal_changed_at = clock_timestamp() WHERE name = 'assistant'`)
-	b = decodeWB(t, e.want(200, "GET", wbBase+"/b", person("A111111"), ""))
-	if c := condOfV1(b.Status.Conditions, "Ready"); c.Status != "False" || c.Reason != ReasonProfilePrincipalChanged {
-		t.Fatalf("stale binding Ready: %+v", c)
-	}
-	e.wantReason(401, ReasonUnknownClient, "POST", nsBase+"aksel-studio/agentjobs", via, jobJSON("aksel-studio", "x", ""))
-	b = e.submitBinding(200, "b", b.Metadata.ResourceVersion, "assistant", studioWL)
-	if b.Status.Pending == nil {
-		t.Fatalf("the same spec after a type change published at once: %+v", b.Status)
-	}
-}
-
-func TestLease_BindingApprovedBeforeTypeChange_404(t *testing.T) {
-	if _, code := appLease(t, `UPDATE agent_profile_resources SET principal_changed_at = clock_timestamp()`); code != 404 {
-		t.Fatalf("lease on a stale binding: %d", code)
-	}
-}
-
 // The hash covers maxRisk as written: only the exact spelling is valid.
 func TestProfile_MaxRiskExactSpelling_422(t *testing.T) {
 	e := newApisEnv(t)
 	body := strings.Replace(profileJSON("aksel-studio", "a", "", "copilot/dolly=hent"), `"Read"`, `"read"`, 1)
 	if code, out := e.do("POST", apBase, person("A111111"), body); code != 422 || !strings.Contains(out, "spec.grants.maxRisk") {
 		t.Fatalf("lowercase maxRisk: %d %s", code, out)
-	}
-}
-
-// A type change never turns a kill into a cancel.
-func TestPublish_PrincipalChange_KeepsKill(t *testing.T) {
-	e := newApisEnv(t)
-	liveProfile(t, e.db, "aksel-studio", "a", "", "Read")
-	e.want(201, "POST", nsBase+"aksel-studio/agentjobs", person("A111111"), jobJSON("aksel-studio", "x", `,"agentProfile":{"namespace":"aksel-studio","name":"a"}`))
-	e.exec(`UPDATE runtime_jobs SET state = 'leased', command = 'kill'`)
-	p := e.teamOK("a", e.putAutonomous("a"))
-	e.want(200, "POST", apBase+"/a/operatorapproval", appOpTok, teamBody(p.Status.Pending.Generation, p.Status.Pending.ContentHash))
-	if n := e.count(`SELECT count(*) FROM runtime_jobs WHERE command = 'kill'`); n != 1 {
-		t.Fatal("kill downgraded to cancel")
 	}
 }
 

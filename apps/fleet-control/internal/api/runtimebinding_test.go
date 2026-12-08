@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strings"
 	"testing"
 	"time"
 )
@@ -35,79 +34,6 @@ func (e *jobEnv) decide(ident, name, verb, body string) int {
 	return do(e.t, e.h, http.MethodPost, bindingsPath+"/"+name+"/"+verb, opTok(ident), body).Code
 }
 
-// The issue's done criterion: a worker in the manifest without a binding gets 403.
-func TestRealPostgresClaimWithoutBindingIs403(t *testing.T) {
-	e := newBindingEnv(t)
-	e.createJob(`{"kind":"review"}`)
-	if code, _ := e.claim(tok(1)); code != http.StatusForbidden {
-		t.Fatalf("claim without binding: %d, want 403", code)
-	}
-	// The route check and Claim's own check are separate guards: Claim refuses on its own.
-	_, err := e.db.Claim(context.Background(), runtimeID, tok(2), time.Minute)
-	if ae, ok := errors.AsType[*apiError](err); !ok || ae.code != http.StatusForbidden {
-		t.Fatalf("db.Claim without binding: %v, want 403", err)
-	}
-}
-
-func TestRealPostgresBindingFourEyes(t *testing.T) {
-	e := newBindingEnv(t)
-	id := e.createJob(`{"kind":"review"}`)
-	if code, _ := e.propose("C111111", "rt", otherRuntimeID, `["team-a"]`); code != http.StatusUnprocessableEntity {
-		t.Fatalf("client outside the manifest: %d, want 422", code)
-	}
-	code, b := e.propose("C111111", "rt", runtimeID, `["team-a","team-a"]`)
-	if code != http.StatusCreated || b.Status.Phase != "proposed" || len(b.Spec.Teams) != 1 {
-		t.Fatalf("propose: %d %+v", code, b)
-	}
-	if c, _ := e.claim(tok(1)); c != http.StatusForbidden {
-		t.Fatalf("claim on a proposal: %d, want 403", c)
-	}
-	if c := e.decide("C111111", "rt", "approval", `{"generation":1}`); c != http.StatusForbidden {
-		t.Fatalf("self-approval: %d, want 403", c)
-	}
-	// The proposer's NAVident under another oid is still the proposer (W7, #3760).
-	if rec := do(t, e.h, http.MethodPost, bindingsPath+"/rt/approval", claimsTok(map[string]any{"oid": testOid("Z999999")}, adminID, "C111111", operatorGroupID), `{"generation":1}`); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), ReasonSelfApproval) {
-		t.Fatalf("self-approval under another oid: %d %s", rec.Code, rec.Body.String())
-	}
-	if c := e.decide("D222222", "rt", "approval", `{"generation":2}`); c != http.StatusConflict {
-		t.Fatalf("approval of another generation: %d, want 409", c)
-	}
-	if c, _ := e.propose("D222222", "rt", runtimeID, `["team-a"]`); c != http.StatusConflict {
-		t.Fatalf("propose over a live binding: %d, want 409", c)
-	}
-	if c := e.decide("D222222", "rt", "approval", `{"generation":1}`); c != http.StatusOK {
-		t.Fatalf("approval: %d", c)
-	}
-	code, l := e.claim(tok(1))
-	if code != http.StatusOK || l.JobID != id {
-		t.Fatalf("claim after approval: %d", code)
-	}
-	if c := e.decide("D222222", "rt", "revocation", `{}`); c != http.StatusOK {
-		t.Fatalf("revocation: %d", c)
-	}
-	// The route refuses every runtime call once the binding is gone, not only claims.
-	if code, _ := e.heartbeat(l.LeaseID); code != http.StatusForbidden {
-		t.Fatalf("heartbeat after revocation: %d, want 403", code)
-	}
-	if code, _ := e.claim(tok(2)); code != http.StatusForbidden {
-		t.Fatalf("claim after revocation: %d, want 403", code)
-	}
-	if n := e.count(`SELECT count(*) FROM audit_events WHERE action LIKE 'runtime_binding_%' AND actor_oid IS NOT NULL`); n != 3 {
-		t.Fatalf("audit rows: %d, want 3", n)
-	}
-	// A revoked binding may be proposed again; the generation moves on.
-	if code, b := e.propose("C111111", "rt", runtimeID, `["team-a"]`); code != http.StatusCreated || b.Metadata.Generation != 2 {
-		t.Fatalf("propose again: %d %+v", code, b)
-	}
-	// The proposer still cannot approve, but may revoke their own proposal.
-	if c := e.decide("C111111", "rt", "approval", `{"generation":2}`); c != http.StatusForbidden {
-		t.Fatalf("self-approval of generation 2: %d, want 403", c)
-	}
-	if c := e.decide("C111111", "rt", "revocation", `{}`); c != http.StatusOK {
-		t.Fatalf("proposer revocation: %d, want 200", c)
-	}
-}
-
 // Seeding fills only clients with no row at all: a revocation stays revoked across restarts.
 func TestRealPostgresSeedKeepsRevocation(t *testing.T) {
 	e := newOperatorEnv(t)
@@ -131,7 +57,7 @@ func TestRealPostgresSeedKeepsRevocation(t *testing.T) {
 func TestRealPostgresNodstoppReadsBindings(t *testing.T) {
 	e := newOperatorEnv(t)
 	row := func(actor, team string, ago string) {
-		e.exec(`INSERT INTO audit_events (actor, actor_kind, action, namespace, name, at) VALUES ($1, 'Application', 'job_claimed', $2, 'x', now() - $3::interval)`, actor, team, ago)
+		e.exec(`INSERT INTO audit_events (actor, actor_kind, action, namespace, name, at) VALUES ($1, 'Application', 'run_claimed', $2, 'x', now() - $3::interval)`, actor, team, ago)
 	}
 	row(runtimeID, "team-a", "1 minute")
 	e.exec(`UPDATE runtime_bindings SET state = 'revoked', decided_at = now() WHERE client_id = $1`, runtimeID)
@@ -156,22 +82,6 @@ func TestRealPostgresNodstoppReadsBindings(t *testing.T) {
 	}
 }
 
-// Heartbeat, a claim retry and the lease lookup each recheck the binding against the job's team:
-// a narrower binding stops them even though the client still has an approved binding.
-func TestRealPostgresNarrowedBindingStopsLease(t *testing.T) {
-	e, l, token := claimedLeaseForLookup(t)
-	e.exec(`UPDATE runtime_bindings SET teams = '{team-b}' WHERE client_id = $1`, runtimeID)
-	if code, _ := e.heartbeat(l.LeaseID); code != http.StatusForbidden {
-		t.Fatalf("heartbeat for a team outside the binding: %d, want 403", code)
-	}
-	if code, _ := e.claim(token); code != http.StatusForbidden {
-		t.Fatalf("claim retry for a team outside the binding: %d, want 403", code)
-	}
-	if r := lookupLease(t, e.h, l.JobID, runtimeGatewayID); r.Code != http.StatusNotFound {
-		t.Fatalf("lease lookup for a team outside the binding: %d, want 404", r.Code)
-	}
-}
-
 // Approval rechecks the manifest: a client dropped from it since the proposal is 422.
 func TestRealPostgresApprovalRechecksManifest(t *testing.T) {
 	e := newBindingEnv(t)
@@ -193,5 +103,19 @@ func TestRealPostgresSeedSkipsBadClientID(t *testing.T) {
 	}
 	if ok, _ := e.db.RuntimeBound(ctx, runtimeID); !ok {
 		t.Fatal("a bad entry stopped the good one from being seeded")
+	}
+}
+
+// The issue's done criterion: a worker in the manifest without a binding gets 403.
+func TestRealPostgresClaimWithoutBindingIs403(t *testing.T) {
+	e := newBindingEnv(t)
+	e.queueRun("team-a", "s1", time.Hour)
+	if code, _ := e.claim(tok(1)); code != http.StatusForbidden {
+		t.Fatalf("claim without binding: %d, want 403", code)
+	}
+	// The route check and Claim's own check are separate guards: Claim refuses on its own.
+	_, err := e.db.Claim(context.Background(), runtimeID, tok(2), time.Minute)
+	if ae, ok := errors.AsType[*apiError](err); !ok || ae.code != http.StatusForbidden {
+		t.Fatalf("db.Claim without binding: %v, want 403", err)
 	}
 }

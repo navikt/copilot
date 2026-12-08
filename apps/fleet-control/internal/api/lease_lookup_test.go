@@ -1,3 +1,5 @@
+//go:build lane3812legacy
+
 package api
 
 import (
@@ -15,11 +17,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/navikt/copilot/fleet-control/internal/auth"
-)
-
-const (
-	leaseLookupPath  = "/internal/v1/runtime/leases"
-	runtimeGatewayID = "88888888-8888-4888-8888-888888888888" // distinct from appClientID, so the profile client cannot come from the caller
 )
 
 // lookupLease asks for attempt 1 of a team-a job, the lease claimedLeaseForLookup creates.

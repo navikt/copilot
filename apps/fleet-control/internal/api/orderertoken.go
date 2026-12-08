@@ -229,7 +229,7 @@ func (s *server) ordererToken(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	db, _ := s.jobs().(*DB)
+	db, _ := s.runs().(*DB)
 	if db == nil || s.orderer == nil {
 		http.Error(w, "database unavailable", http.StatusServiceUnavailable)
 		return

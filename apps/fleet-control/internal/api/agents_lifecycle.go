@@ -13,7 +13,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/navikt/copilot/fleet-control/internal/canon"
-	"github.com/navikt/copilot/fleet-control/internal/store"
 )
 
 func (d *DB) submitProfile(ctx context.Context, c caller, m ObjectMeta, spec AgentProfileSpec, create bool) error {
@@ -351,7 +350,7 @@ func publishIfComplete(ctx context.Context, tx pgx.Tx, c caller, ns, name string
 	}
 	if before != "" && before != g.Spec.Principal {
 		// The publish trigger stamps principal_changed_at: bindings approved before it no longer serve.
-		if err := cancelProfileJobs(ctx, tx, c, ns, name, ReasonProfilePrincipalChanged); err != nil {
+		if err := killProfileRuns(ctx, tx, c, ns, name, "ProfileChanged"); err != nil {
 			return err
 		}
 	}
@@ -503,27 +502,6 @@ func (d *DB) seedProfileV1(ctx context.Context, p AgentProfile) error {
 		return nil
 	}
 	return err
-}
-
-// cancelProfileJobs stops the profile's queued and leased jobs. Its bindings
-// keep their live rows but stop serving: each recorded the old principal, so
-// the team submits it again (PendingApproval, ProfilePrincipalChanged).
-func cancelProfileJobs(ctx context.Context, tx pgx.Tx, c caller, ns, name, reason string) error {
-	rows, err := tx.Query(ctx, `UPDATE runtime_jobs j SET command = 'cancel', state = CASE WHEN j.state = 'queued' THEN 'cancelled' ELSE j.state END, updated_at = now(), `+stopSet("j", keepAny, "$3", "'System'", "'fleet-control'", "''", "''", false)+`
-		WHERE j.team = $1 AND j.submitted_spec->'agentProfile'->>'namespace' = $1 AND j.submitted_spec->'agentProfile'->>'name' = $2
-		  AND j.state IN ('queued', 'leased') AND j.command <> 'kill' RETURNING j.id`, ns, name, reason)
-	if err != nil {
-		return err
-	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
-	if err != nil {
-		return err
-	}
-	audits := make([]store.AuditRow, 0, len(ids))
-	for _, id := range ids {
-		audits = append(audits, jobAuditRow(c, "job_cancel", ns, id, map[string]any{"after": "cancelled", "reason": reason, "agentProfile": ns + "/" + name}))
-	}
-	return store.InsertAudits(ctx, tx, audits)
 }
 
 // operatorApproveProfile is team copilot's approval of the first Autonomous

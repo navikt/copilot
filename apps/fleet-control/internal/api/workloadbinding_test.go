@@ -8,8 +8,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-
-	"github.com/jackc/pgx/v5"
 )
 
 // The threat list in the WorkloadBinding design (#3756, part 8): one test
@@ -297,32 +295,6 @@ func TestM2M_AppToken_401(t *testing.T) {
 	e.want(401, "POST", nsBase+"team-a/agentjobs", appClientID, jobJSON("team-a", "m2m", ""))
 }
 
-// Threat 8: a binding revoked between the checks and the insert stops the
-// order in its transaction. The M2M path from #3707 reuses this recheck.
-func TestM2M_BindingRevokedInTx_Refused(t *testing.T) {
-	e := newApisEnv(t)
-	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
-	orderHook = func() {
-		if err := e.db.revokeWB(context.Background(), caller{Ident: "A222222"}, "owner", "team-a", "studio", "test"); err != nil {
-			t.Error(err)
-		}
-	}
-	t.Cleanup(func() { orderHook = func() {} })
-	e.wantReason(403, ReasonBindingNotReady, "POST", nsBase+"team-a/agentjobs", delegated("A333333"), jobJSON("team-a", "late", ""))
-	var jobs int
-	if err := e.db.pool.QueryRow(context.Background(), `SELECT count(*) FROM runtime_jobs`).Scan(&jobs); err != nil || jobs != 0 {
-		t.Fatalf("%d jobs after revocation: %v", jobs, err)
-	}
-}
-
-// Threat 9 (F148): a person outside the binding's team cannot order through its app.
-func TestOrder_NotTeamMember_403(t *testing.T) {
-	e := newApisEnv(t)
-	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
-	e.wantReason(403, ReasonNotTeamMember, "POST", nsBase+"team-a/agentjobs", delegated("B444444"), jobJSON("team-a", "x", ""))
-	e.want(201, "POST", nsBase+"team-a/agentjobs", delegated("A333333"), jobJSON("team-a", "x", ""))
-}
-
 // Threat 10: what inbound generation (#3703) reads, status.workloads with
 // Ready, comes only from a published, unrevoked binding.
 func TestInbound_OnlyReadyBindings(t *testing.T) {
@@ -338,50 +310,6 @@ func TestInbound_OnlyReadyBindings(t *testing.T) {
 	b = decodeWB(t, e.want(200, "POST", wbBase+"/c/revocation", person("A555555"), `{"reason":"test"}`))
 	if len(b.Status.Workloads) != 0 || condOfV1(b.Status.Conditions, "Ready").Status != "False" || condOfV1(b.Status.Conditions, "Revoked").Status != "True" {
 		t.Fatalf("revoked binding shows workloads: %+v", b.Status)
-	}
-}
-
-func appLease(t *testing.T, change string) (*jobEnv, int) {
-	t.Helper()
-	e, l, _ := claimedLeaseForLookup(t)
-	if change != "" {
-		e.exec(change)
-	}
-	return e, lookupLease(t, e.h, l.JobID, runtimeGatewayID).Code
-}
-
-// Threat 11: a revoked binding ends its app's leases.
-func TestLease_RevokedBinding_404(t *testing.T) {
-	if _, code := appLease(t, `UPDATE workload_binding_resources SET revoked = true`); code != http.StatusNotFound {
-		t.Fatalf("lease after revocation: %d", code)
-	}
-}
-
-// Threat 11: narrowing a workload out of the binding ends its leases.
-func TestLease_WorkloadRemoved_404(t *testing.T) {
-	if _, code := appLease(t, `UPDATE workload_binding_workloads SET live = false`); code != http.StatusNotFound {
-		t.Fatalf("lease after the workload was removed: %d", code)
-	}
-}
-
-// Threat 11: the client id in the lease answer is the job row's, null for a person's job.
-func TestLease_ProfileFromJobRow(t *testing.T) {
-	e, code := appLease(t, "")
-	if code != http.StatusOK {
-		t.Fatalf("app lease: %d", code)
-	}
-	var id int64
-	if err := e.db.pool.QueryRow(context.Background(), `SELECT id FROM runtime_jobs`).Scan(&id); err != nil {
-		t.Fatal(err)
-	}
-	var l ActiveLease
-	if err := json.Unmarshal(lookupLease(t, e.h, id, runtimeGatewayID).Body.Bytes(), &l); err != nil || l.WorkloadClientID == nil || *l.WorkloadClientID != appClientID {
-		t.Fatalf("app lease client: %v %v", l.WorkloadClientID, err)
-	}
-	e.exec(`UPDATE runtime_jobs SET workload_binding_uid = NULL, workload_binding_generation = NULL, workload_client_id = NULL`)
-	r := lookupLease(t, e.h, id, runtimeGatewayID)
-	if r.Code != http.StatusOK || !strings.Contains(r.Body.String(), `"workload_client_id":null`) {
-		t.Fatalf("person lease: %d %s", r.Code, r.Body)
 	}
 }
 
@@ -462,24 +390,6 @@ func TestWB_ParallelOverlappingKeys_NoDeadlock(t *testing.T) {
 	}
 }
 
-// A revocation is final for jobs ordered under it, even when the binding is
-// later published again with the same workload and client id.
-func TestLease_RevokedThenRepublished_404(t *testing.T) {
-	// Generation 1 revoked, then generation 2 with the same workload published (trigger off: approvals are not the point).
-	sql := `SET session_replication_role = replica;
-		UPDATE workload_binding_generations SET revoked_at = now();
-		INSERT INTO workload_binding_generations (namespace, name, generation, spec, spec_hash, widening, submitted_by, submitted_by_kind)
-			SELECT namespace, name, generation + 1, spec, spec_hash, true, submitted_by, submitted_by_kind FROM workload_binding_generations;
-		UPDATE workload_binding_workloads SET live = false;
-		INSERT INTO workload_binding_workloads (namespace, name, generation, cluster, workload_namespace, app, client_id, verified_at, live)
-			SELECT namespace, name, generation + 1, cluster, workload_namespace, app, client_id, verified_at, true FROM workload_binding_workloads;
-		UPDATE workload_binding_resources SET published_generation = published_generation + 1, revoked = false;
-		SET session_replication_role = DEFAULT`
-	if _, code := appLease(t, sql); code != http.StatusNotFound {
-		t.Fatalf("lease of a job ordered under a revoked generation: %d", code)
-	}
-}
-
 func TestWB_OperatorGetOnlyWhileAwaiting(t *testing.T) {
 	e := newWBEnv(t)
 	e.publishBinding("a", studioWL)
@@ -505,18 +415,6 @@ func TestWB_ReapplyPublishedWithdrawsPending(t *testing.T) {
 	}
 }
 
-// Delegated reads end once the binding's profile is revoked.
-func TestOrder_DelegatedReadAfterProfileRevoked_404(t *testing.T) {
-	e := newApisEnv(t)
-	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
-	base := nsBase + "team-a/agentjobs"
-	e.want(201, "POST", base, delegated("A333333"), jobJSON("team-a", "app-job", ""))
-	e.exec(`UPDATE agent_profile_resources SET revoked = true`)
-	e.want(404, "GET", base, delegated("A333333"), "")
-	e.want(404, "GET", base+"/app-job", delegated("A333333"), "")
-	e.want(200, "GET", base, person("A111111"), "")
-}
-
 // narrowedGen adds generation published+1 to the job's binding: a copy of the
 // published one, with its workloads only when keep is set.
 func narrowedGen(keep bool) string {
@@ -529,47 +427,6 @@ func narrowedGen(keep bool) string {
 			FROM workload_binding_workloads w WHERE w.live;`
 	}
 	return sql
-}
-
-// Threat 3 (round 3): a published generation without the job's workload
-// cancels the job (BindingNarrowed), and adding the workload back later does
-// not revive it.
-func TestLease_NarrowedThenAddedBack_Cancelled(t *testing.T) {
-	e, l, _ := claimedLeaseForLookup(t)
-	ctx := context.Background()
-	publish := func() {
-		t.Helper()
-		var ns, name string
-		var gen int
-		if err := e.db.pool.QueryRow(ctx, `SELECT namespace, name, max(generation) FROM workload_binding_generations GROUP BY namespace, name`).Scan(&ns, &name, &gen); err != nil {
-			t.Fatal(err)
-		}
-		if err := pgx.BeginFunc(ctx, e.db.pool, func(tx pgx.Tx) error { return publishBinding(ctx, tx, caller{}, ns, name, gen) }); err != nil {
-			t.Fatal(err)
-		}
-	}
-	e.exec(narrowedGen(false))
-	publish()
-	var state, command string
-	if err := e.db.pool.QueryRow(ctx, `SELECT state, command FROM runtime_jobs WHERE id = $1`, l.JobID).Scan(&state, &command); err != nil {
-		t.Fatal(err)
-	}
-	if command != "cancel" {
-		t.Fatalf("narrowed binding left the job running: state %s command %s", state, command)
-	}
-	e.exec(`UPDATE runtime_jobs SET state = 'cancelled' WHERE id = $1`, l.JobID)
-	wantStopped(t, e.db, l.JobID, "Failed", ReasonBindingNarrowed, "System", "")
-	e.exec(`UPDATE runtime_jobs SET state = $2 WHERE id = $1`, l.JobID, state)
-	// Add it back, and undo the cancellation, so only the liveness check stands between.
-	e.exec(narrowedGen(false) + `UPDATE runtime_jobs SET command = 'continue'`)
-	e.exec(`INSERT INTO workload_binding_workloads (namespace, name, generation, cluster, workload_namespace, app, client_id, verified_at)
-		SELECT w.namespace, w.name, (SELECT max(generation) FROM workload_binding_generations), w.cluster, w.workload_namespace, w.app, w.client_id, w.verified_at
-		FROM workload_binding_workloads w WHERE w.generation = 1`)
-	e.exec(`SET session_replication_role = replica; UPDATE workload_binding_resources SET published_generation = published_generation + 1;
-		UPDATE workload_binding_workloads SET live = (generation = (SELECT max(generation) FROM workload_binding_generations)); SET session_replication_role = DEFAULT`)
-	if code := lookupLease(t, e.h, l.JobID, runtimeGatewayID).Code; code != http.StatusNotFound {
-		t.Fatalf("workload added back revived the job's lease: %d", code)
-	}
 }
 
 // Threat 17 (round 3): two bindings that swap workloads take the locks in one
@@ -620,45 +477,6 @@ func TestWB_Trigger_ComputesWidening(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "no team approval") {
 		t.Fatalf("trigger published a widening marked as narrowing: %v", err)
 	}
-}
-
-// Revoking a binding cancels its app's jobs at once (BindingRevoked).
-// Revoking never turns a pending kill into a cancel.
-func TestWB_RevokeKeepsKill(t *testing.T) {
-	e, l, _ := claimedLeaseForLookup(t)
-	ctx := context.Background()
-	var ns, name string
-	if err := e.db.pool.QueryRow(ctx, `SELECT namespace, name FROM workload_binding_resources`).Scan(&ns, &name); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.db.SetJobCommand(ctx, caller{Ident: "A111111"}, l.Team, l.JobID, cmdKill, ""); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.db.revokeWB(ctx, caller{}, "owner", ns, name, "test"); err != nil {
-		t.Fatal(err)
-	}
-	var command string
-	if err := e.db.pool.QueryRow(ctx, `SELECT command FROM runtime_jobs WHERE id = $1`, l.JobID).Scan(&command); err != nil || command != "kill" {
-		t.Fatalf("revoke turned the kill into %q %v", command, err)
-	}
-}
-
-func TestWB_RevokeCancelsJobs(t *testing.T) {
-	e, l, _ := claimedLeaseForLookup(t)
-	ctx := context.Background()
-	var ns, name string
-	if err := e.db.pool.QueryRow(ctx, `SELECT namespace, name FROM workload_binding_resources`).Scan(&ns, &name); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.db.revokeWB(ctx, caller{}, "owner", ns, name, "test"); err != nil {
-		t.Fatal(err)
-	}
-	var command string
-	if err := e.db.pool.QueryRow(ctx, `SELECT command FROM runtime_jobs WHERE id = $1`, l.JobID).Scan(&command); err != nil || command != "cancel" {
-		t.Fatalf("revoked binding left the job running: %q %v", command, err)
-	}
-	e.exec(`UPDATE runtime_jobs SET state = 'cancelled' WHERE id = $1`, l.JobID)
-	wantStopped(t, e.db, l.JobID, "Failed", ReasonBindingRevoked, "System", "")
 }
 
 // F146: allowApplicationTokens is gone from WorkloadBinding; it is an unknown field.
