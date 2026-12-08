@@ -30,7 +30,9 @@ const (
 	// Past this age the cache no longer counts as valid (contract §2 check 3a).
 	jwksMaxAge   = 24 * time.Hour
 	maxJWKSBytes = 1 << 20
-	maxTokenLen  = 16 << 10
+	// jwksFetchTimeout is part of the request budget in main.go.
+	jwksFetchTimeout = 5 * time.Second
+	maxTokenLen      = 16 << 10
 )
 
 var (
@@ -75,12 +77,18 @@ func (j *jwks) key(ctx context.Context, kid string) (*rsa.PublicKey, error) {
 	k, ok := j.keys[kid]
 	fresh := !j.fetchedAt.IsZero() && now.Sub(j.fetchedAt) < jwksRefreshAge
 	if (!ok || !fresh) && now.Sub(j.triedAt) >= jwksRefetchGap {
-		j.triedAt = now
 		// Holding the lock while fetching is deliberate: concurrent misses wait
-		// for this one fetch instead of each starting their own.
-		if keys, err := j.fetch(ctx); err == nil {
+		// for this one fetch instead of each starting their own. The fetch has
+		// its own deadline, so a caller that hangs up does not cancel it.
+		keys, err := j.fetch(context.WithoutCancel(ctx))
+		switch {
+		case err == nil:
+			j.triedAt = now
 			j.keys, j.fetchedAt = keys, now
 			k, ok = keys[kid]
+		case !errors.Is(err, context.Canceled):
+			// Only a real failure (incl. our own timeout) starts the cooldown.
+			j.triedAt = now
 		}
 	}
 	if j.fetchedAt.IsZero() || now.Sub(j.fetchedAt) >= jwksMaxAge {
@@ -93,7 +101,7 @@ func (j *jwks) key(ctx context.Context, kid string) (*rsa.PublicKey, error) {
 }
 
 func (j *jwks) fetch(ctx context.Context) (map[string]*rsa.PublicKey, error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, jwksFetchTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, j.url, http.NoBody)
 	if err != nil {

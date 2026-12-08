@@ -23,27 +23,26 @@ import (
 )
 
 func main() {
-	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	level := slog.LevelInfo
+	// LOG_LEVEL=debug logs the XFF chain (IPs only), to verify the ingress hop in dev.
+	if strings.EqualFold(os.Getenv("LOG_LEVEL"), "debug") {
+		level = slog.LevelDebug
+	}
+	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level}))
 	if err := run(log); err != nil {
 		log.Error("fleet-ci stopped", "error", err)
 		os.Exit(1)
 	}
 }
 
+const readTimeout = 20 * time.Second
+
 func run(log *slog.Logger) error {
 	s, err := newServer(os.Getenv, log, prometheus.DefaultRegisterer)
 	if err != nil {
 		return err
 	}
-	public := &http.Server{
-		Addr:              ":8080",
-		Handler:           s,
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       20 * time.Second,
-		// Longer than coreTimeout, so fleet-ci answers 503 before the write deadline.
-		WriteTimeout:   coreTimeout + 15*time.Second,
-		MaxHeaderBytes: 32 << 10,
-	}
+	public := newPublicServer(s)
 	mux := http.NewServeMux()
 	ok := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }
 	mux.HandleFunc("GET /health", ok)
@@ -67,6 +66,21 @@ func run(log *slog.Logger) error {
 	defer cancel()
 	_ = internal.Shutdown(ctx)
 	return public.Shutdown(ctx)
+}
+
+func newPublicServer(h http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              ":8080",
+		Handler:           h,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       readTimeout,
+		// Budget: body read + JWKS fetch + Texas and core (one coreTimeout) +
+		// margin, so fleet-ci always writes its 503 before the write deadline.
+		WriteTimeout:   readTimeout + jwksFetchTimeout + coreTimeout + 5*time.Second,
+		MaxHeaderBytes: 32 << 10,
+		// OPTIONS * would otherwise skip the limiter and the 404.
+		DisableGeneralOptionsHandler: true,
+	}
 }
 
 // newServer reads config and refuses to start on anything missing.
@@ -95,8 +109,15 @@ func newServer(getenv func(string) string, log *slog.Logger, reg prometheus.Regi
 		Name: "fleet_ci_requests_total",
 		Help: "Requests to fleet-ci by verdict and reason.",
 	}, []string{"verdict", "reason"})
-	if err := reg.Register(requests); err != nil {
-		return nil, err
+	xffHops := prometheus.NewHistogram(prometheus.HistogramOpts{
+		Name:    "fleet_ci_xff_hops",
+		Help:    "X-Forwarded-For entries per request from the ingress; verify before prod.",
+		Buckets: []float64{0, 1, 2, 3, 4, 6},
+	})
+	for _, c := range []prometheus.Collector{requests, xffHops} {
+		if err := reg.Register(c); err != nil {
+			return nil, err
+		}
 	}
 	now := time.Now
 	texasClient := &http.Client{Timeout: 5 * time.Second, CheckRedirect: noRedirect}
@@ -112,6 +133,7 @@ func newServer(getenv func(string) string, log *slog.Logger, reg prometheus.Regi
 		global:   newLimiter(600, 1, now),
 		perRepo:  newLimiter(30, 100_000, now),
 		requests: requests,
+		xffHops:  xffHops,
 		now:      now,
 		log:      log,
 	}, nil

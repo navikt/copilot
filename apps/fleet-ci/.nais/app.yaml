@@ -42,6 +42,8 @@ spec:
       enabled: true
       tenant: nav.no
   env:
+    - name: LOG_LEVEL
+      value: "{{log_level}}"
     - name: GOMEMLIMIT
       value: "{{gomemlimit}}"
     # GitHub OIDC aud this environment accepts (contract §2 check 4).

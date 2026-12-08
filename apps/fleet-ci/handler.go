@@ -25,8 +25,9 @@ const (
 	applySetsPath = "/apis/fleet.nav.no/v1alpha1/applysets"
 	maxBodyBytes  = 256 << 10
 	coreTimeout   = 30 * time.Second
-	// Enough to tell a metav1.Status from anything else on a core 5xx.
-	maxCoreErrorBytes = 64 << 10
+	// maxCoreBytes bounds a core response (agreed 1 MiB). An ApplySet answer
+	// lists results for at most 256 KiB of input, so this leaves ample room.
+	maxCoreBytes = 1 << 20
 )
 
 type tokenSource func(ctx context.Context) (string, error)
@@ -42,6 +43,7 @@ type server struct {
 	global   *limiter
 	perRepo  *limiter
 	requests *prometheus.CounterVec
+	xffHops  prometheus.Observer
 	now      func() time.Time
 	log      *slog.Logger
 }
@@ -66,8 +68,13 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // handle runs the checks of contract §2 in order. Each returns early and fails closed.
 func (s *server) handle(w http.ResponseWriter, r *http.Request, reqID string) outcome {
 	// 1. Per-IP limit before anything else.
-	if ok, retry := s.perIP.allow(clientIP(r)); !ok {
+	ip, hops := s.clientIP(r)
+	s.xffHops.Observe(float64(hops))
+	if ok, saturated, retry := s.perIP.allowSat(ip); !ok {
 		writeStatus(w, http.StatusTooManyRequests, "TooManyRequests", "rate limit", retry)
+		if saturated {
+			return outcome{"rejected", "ip_limit_saturated", nil}
+		}
 		return outcome{"rejected", "ip_limit", nil}
 	}
 
@@ -114,8 +121,8 @@ func (s *server) handle(w http.ResponseWriter, r *http.Request, reqID string) ou
 		return outcome{"rejected", "token_invalid", nil}
 	}
 
-	// 5. Owner allowlist; empty refuses all.
-	if c.RepositoryOwnerID == "" || !slices.Contains(s.ownerIDs, c.RepositoryOwnerID) {
+	// 5. Owner allowlist; empty refuses all. repository_id keys the limit below.
+	if c.RepositoryID == "" || c.RepositoryOwnerID == "" || !slices.Contains(s.ownerIDs, c.RepositoryOwnerID) {
 		writeUnauthorized(w)
 		return outcome{"rejected", "owner", c}
 	}
@@ -169,20 +176,24 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, reqID, ghToken 
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	if resp.StatusCode >= 500 {
-		b, err := io.ReadAll(io.LimitReader(resp.Body, maxCoreErrorBytes+1))
-		if err != nil || len(b) > maxCoreErrorBytes || !isStatus(b) {
-			writeStatus(w, http.StatusServiceUnavailable, "ServiceUnavailable", "upstream unavailable", 0)
-			return outcome{"error", "core_5xx", c}
-		}
-		copyCoreHeaders(w, resp)
-		w.WriteHeader(resp.StatusCode)
-		_, _ = w.Write(b)
-		return outcome{"error", "core_" + strconv.Itoa(resp.StatusCode), c}
+	// Read the whole answer before committing a status, so a core that fails
+	// mid-body never yields a truncated 201.
+	b, err := io.ReadAll(io.LimitReader(resp.Body, maxCoreBytes+1))
+	if err != nil || len(b) > maxCoreBytes {
+		s.log.Error("core response unreadable", "request_id", reqID, "status", resp.StatusCode, "too_large", len(b) > maxCoreBytes)
+		writeStatus(w, http.StatusServiceUnavailable, "ServiceUnavailable", "upstream unavailable", 0)
+		return outcome{"error", "core_body", c}
+	}
+	if resp.StatusCode >= 500 && !isStatus(b, resp.StatusCode) {
+		writeStatus(w, http.StatusServiceUnavailable, "ServiceUnavailable", "upstream unavailable", 0)
+		return outcome{"error", "core_5xx", c}
 	}
 	copyCoreHeaders(w, resp)
 	w.WriteHeader(resp.StatusCode)
-	_, _ = io.Copy(w, resp.Body)
+	_, _ = w.Write(b)
+	if resp.StatusCode >= 500 {
+		return outcome{"error", "core_" + strconv.Itoa(resp.StatusCode), c}
+	}
 	return outcome{"forwarded", "core_" + statusClass(resp.StatusCode), c}
 }
 
@@ -206,9 +217,13 @@ func statusClass(code int) string {
 	return fmt.Sprintf("%dxx", code/100)
 }
 
-func isStatus(b []byte) bool {
-	var st struct{ APIVersion, Kind string }
-	return json.Unmarshal(b, &st) == nil && st.APIVersion == "v1" && st.Kind == "Status"
+// isStatus reports whether b is a metav1.Status failure for HTTP status code.
+func isStatus(b []byte, code int) bool {
+	var st struct {
+		APIVersion, Kind, Status string
+		Code                     int
+	}
+	return json.Unmarshal(b, &st) == nil && st.APIVersion == "v1" && st.Kind == "Status" && st.Status == "Failure" && st.Code == code
 }
 
 func bearer(r *http.Request) (string, bool) {
@@ -224,19 +239,36 @@ func bearer(r *http.Request) (string, bool) {
 }
 
 // clientIP takes the rightmost X-Forwarded-For entry: the one the ingress
-// appended. Entries to its left come from the client and are ignored.
-func clientIP(r *http.Request) string {
-	if vals := r.Header.Values("X-Forwarded-For"); len(vals) > 0 {
-		parts := strings.Split(vals[len(vals)-1], ",")
-		if ip := net.ParseIP(strings.TrimSpace(parts[len(parts)-1])); ip != nil {
-			return ip.String()
+// appended. Entries to its left come from the client and are ignored. XFF is
+// trusted only from a private-range peer (the in-cluster ingress); a public
+// peer's own address is used. Other pods cannot be told apart from the ingress
+// by address; Nais network policy keeps them out (fleet-ci has no inbound rules).
+// It also returns the hop count, so the live chain can be checked in dev.
+func (s *server) clientIP(r *http.Request) (string, int) {
+	peer, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		peer = r.RemoteAddr
+	}
+	pip := net.ParseIP(peer)
+	vals := r.Header.Values("X-Forwarded-For")
+	if len(vals) == 0 || pip == nil || (!pip.IsPrivate() && !pip.IsLoopback()) {
+		return peer, 0
+	}
+	var chain []string
+	for _, v := range vals {
+		for p := range strings.SplitSeq(v, ",") {
+			if ip := net.ParseIP(strings.TrimSpace(p)); ip != nil {
+				chain = append(chain, ip.String())
+			} else {
+				chain = append(chain, "invalid")
+			}
 		}
 	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
+	s.log.Debug("xff chain", "peer", peer, "chain", chain)
+	if last := chain[len(chain)-1]; last != "invalid" {
+		return last, len(chain)
 	}
-	return host
+	return peer, len(chain)
 }
 
 type status struct {

@@ -7,12 +7,9 @@ on:
       - 'apps/fleet-ci/**'
       - '.github/workflows/fleet-ci.yaml'
       - '.github/workflows/mise-build-deploy-nais.yaml'
-  pull_request:
-    branches: [main]
-    paths:
-      - 'apps/fleet-ci/**'
-      - '.github/workflows/fleet-ci.yaml'
-      - '.github/workflows/mise-build-deploy-nais.yaml'
+  # No pull_request trigger: the reusable workflow needs id-token: write, which
+  # only main-branch publish and deploy should hold. ci.yaml's fleet-ci job
+  # runs lint and tests on PRs.
   workflow_dispatch:
 
 concurrency:
@@ -37,7 +34,6 @@ jobs:
       mise-tasks: '["lint", "check"]'
       deploys-to-nais: true
       deploy-pr-to-dev: false
-      check-on-pr: true
       nais-team: copilot
       # Dev only (contract §7). No public ingress in prod before «Klar for fleet-ci i prod» is green.
       nais-clusters: '["dev-gcp"]'

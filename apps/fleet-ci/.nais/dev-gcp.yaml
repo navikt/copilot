@@ -10,3 +10,5 @@ cpu_request: 10m
 memory_request: 32Mi
 memory_limit: 128Mi
 gomemlimit: 115MiB
+# Debug logs the XFF chain (IPs only) until it is verified before prod.
+log_level: debug

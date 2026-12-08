@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/rand"
@@ -45,6 +46,8 @@ type fixture struct {
 	clock     time.Time
 	jwksHits  atomic.Int32
 	jwksDown  atomic.Bool
+	jwksKid   atomic.Value
+	logs      bytes.Buffer
 	coreHits  atomic.Int32
 	coreReq   *http.Request
 	coreBody  []byte
@@ -54,6 +57,7 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := &fixture{t: t, clock: time.Date(2026, 12, 8, 12, 0, 30, 0, time.UTC)}
+	f.jwksKid.Store("k1")
 	f.coreReply = func(w http.ResponseWriter) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
@@ -67,7 +71,7 @@ func newFixture(t *testing.T) *fixture {
 		}
 		pub := testKey.PublicKey
 		_ = json.NewEncoder(w).Encode(map[string]any{"keys": []map[string]string{{
-			"kty": "RSA", "kid": "k1", "use": "sig", "alg": "RS256",
+			"kty": "RSA", "kid": f.jwksKid.Load().(string), "use": "sig", "alg": "RS256",
 			"n": base64.RawURLEncoding.EncodeToString(pub.N.Bytes()),
 			"e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(pub.E)).Bytes()),
 		}}})
@@ -92,8 +96,9 @@ func newFixture(t *testing.T) *fixture {
 		global:   newLimiter(600, 1, now),
 		perRepo:  newLimiter(30, 1000, now),
 		requests: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "fleet_ci_requests_total"}, []string{"verdict", "reason"}),
+		xffHops:  prometheus.NewHistogram(prometheus.HistogramOpts{Name: "fleet_ci_xff_hops"}),
 		now:      now,
-		log:      slog.New(slog.DiscardHandler),
+		log:      slog.New(slog.NewJSONHandler(&f.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	}
 	return f
 }
@@ -176,6 +181,7 @@ func TestPerIPLimit(t *testing.T) {
 	req := func() int {
 		spoof++
 		r := httptest.NewRequest(http.MethodGet, "/x", nil)
+		r.RemoteAddr = "10.0.0.1:1234"
 		// Rotating client-supplied entries must not create new buckets.
 		r.Header.Set("X-Forwarded-For", "10.0.0."+string(rune('0'+spoof%10))+", 203.0.113.9")
 		w := httptest.NewRecorder()
@@ -188,6 +194,7 @@ func TestPerIPLimit(t *testing.T) {
 		}
 	}
 	r := httptest.NewRequest(http.MethodGet, "/x", nil)
+	r.RemoteAddr = "10.0.0.1:1234"
 	r.Header.Set("X-Forwarded-For", "203.0.113.9")
 	w := httptest.NewRecorder()
 	f.s.ServeHTTP(w, r)
@@ -300,6 +307,8 @@ func TestTokenChecks(t *testing.T) {
 	cases["nbf future"] = mut("nbf", n+61)
 	cases["no nbf"] = mut("nbf", nil)
 	cases["long lived"] = func() string { c := f.claims(); c["iat"] = n - 400; c["exp"] = n + 201; return token(c) }()
+	cases["repo id missing"] = mut("repository_id", nil)
+	cases["repo id empty"] = mut("repository_id", "")
 	cases["owner"] = mut("repository_owner_id", "29488289")
 	cases["owner missing"] = mut("repository_owner_id", nil)
 	for name, tok := range cases {
@@ -443,6 +452,10 @@ func TestCoreResponses(t *testing.T) {
 		{503, "application/json", statusBody, 503, true},
 		{500, "text/html", "<h1>boom</h1>", 503, false},
 		{502, "application/json", `{"kind":"Status"}`, 503, false},
+		{503, "application/json", strings.Replace(statusBody, `"code":503`, `"code":500`, 1), 503, false},
+		{503, "application/json", strings.Replace(statusBody, `"Failure"`, `"Success"`, 1), 503, false},
+		{503, "application/json", strings.Replace(statusBody, `"apiVersion":"v1"`, `"apiVersion":"v2"`, 1), 503, false},
+		{503, "application/json", strings.Replace(statusBody, "kill switch", strings.Repeat("k", 900<<10), 1), 503, true},
 	}
 	for _, c := range cases {
 		reply(c.code, c.ct, c.body)
@@ -458,7 +471,7 @@ func TestCoreResponses(t *testing.T) {
 			if w.Body.String() != c.body || w.Header().Get("Content-Type") != c.ct || w.Header().Get("Retry-After") != "9" {
 				t.Errorf("core %d: not verbatim: %q %q", c.code, w.Body.String(), w.Header())
 			}
-		} else if !isStatus(w.Body.Bytes()) || strings.Contains(w.Body.String(), "boom") {
+		} else if !isStatus(w.Body.Bytes(), 503) || w.Body.String() == c.body || !strings.Contains(w.Body.String(), "upstream unavailable") {
 			t.Errorf("core %d: body %q", c.code, w.Body.String())
 		}
 	}
@@ -489,16 +502,126 @@ func TestAppTokenFailure(t *testing.T) {
 }
 
 func TestClientIPUsesRightmostHop(t *testing.T) {
+	f := newFixture(t)
 	r := httptest.NewRequest(http.MethodGet, "/", nil)
 	r.RemoteAddr = "10.1.1.1:1234"
 	r.Header.Add("X-Forwarded-For", "1.1.1.1")
 	r.Header.Add("X-Forwarded-For", "6.6.6.6, 203.0.113.9")
-	if got := clientIP(r); got != "203.0.113.9" {
-		t.Fatalf("got %s", got)
+	if got, hops := f.s.clientIP(r); got != "203.0.113.9" || hops != 3 {
+		t.Fatalf("got %s hops %d", got, hops)
+	}
+	if !strings.Contains(f.logs.String(), `"chain":["1.1.1.1","6.6.6.6","203.0.113.9"]`) {
+		t.Errorf("chain not logged: %s", f.logs.String())
 	}
 	r.Header.Del("X-Forwarded-For")
-	if got := clientIP(r); got != "10.1.1.1" {
+	if got, _ := f.s.clientIP(r); got != "10.1.1.1" {
 		t.Fatalf("no XFF: got %s", got)
+	}
+	// A public peer is not the ingress: its XFF is ignored.
+	r.RemoteAddr = "198.51.100.7:1234"
+	r.Header.Set("X-Forwarded-For", "203.0.113.9")
+	if got, _ := f.s.clientIP(r); got != "198.51.100.7" {
+		t.Fatalf("public peer: got %s", got)
+	}
+}
+
+func TestIPLimitSaturatedReason(t *testing.T) {
+	f := newFixture(t)
+	f.s.perIP = newLimiter(120, 1, func() time.Time { return f.clock })
+	for _, ip := range []string{"10.0.0.1", "10.0.0.2"} {
+		r := httptest.NewRequest(http.MethodGet, "/x", nil)
+		r.RemoteAddr = ip + ":1"
+		f.s.ServeHTTP(httptest.NewRecorder(), r)
+	}
+	if v := testutil.ToFloat64(f.s.requests.WithLabelValues("rejected", "ip_limit_saturated")); v != 1 {
+		t.Fatalf("saturated metric %v", v)
+	}
+	if v := testutil.ToFloat64(f.s.requests.WithLabelValues("rejected", "ip_limit")); v != 0 {
+		t.Fatalf("ip_limit metric %v", v)
+	}
+}
+
+func TestJWKSColdStartSurvivesCallerCancel(t *testing.T) {
+	f := newFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := verify(ctx, f.s.jwks, f.ok(), testAud, f.clock); err != nil {
+		t.Fatalf("cancelled caller: %v", err)
+	}
+	if w := f.post(f.ok()); w.Code != http.StatusCreated || f.jwksHits.Load() != 1 {
+		t.Fatalf("next caller: %d, jwks hits %d", w.Code, f.jwksHits.Load())
+	}
+}
+
+func TestRemovedKeyStopsVerifyingAfterRefresh(t *testing.T) {
+	f := newFixture(t)
+	if w := f.post(f.ok()); w.Code != http.StatusCreated {
+		t.Fatalf("first: %d", w.Code)
+	}
+	f.jwksKid.Store("k2") // GitHub rotated k1 out.
+	f.clock = f.clock.Add(jwksRefreshAge - time.Second)
+	if w := f.post(f.ok()); w.Code != http.StatusCreated {
+		t.Fatalf("before refresh: %d", w.Code)
+	}
+	f.clock = f.clock.Add(2 * time.Second)
+	if w := f.post(f.ok()); w.Code != http.StatusUnauthorized {
+		t.Fatalf("after refresh: %d", w.Code)
+	}
+}
+
+func TestCoreBodyFailsAfterHeaders(t *testing.T) {
+	f := newFixture(t)
+	f.coreReply = func(w http.ResponseWriter) {
+		w.Header().Set("Content-Length", "1000")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, `{"kind":`)
+	}
+	w := f.post(f.ok())
+	if w.Code != http.StatusServiceUnavailable || !isStatus(w.Body.Bytes(), 503) {
+		t.Fatalf("got %d %q", w.Code, w.Body.String())
+	}
+	if !strings.Contains(f.logs.String(), `"level":"ERROR"`) {
+		t.Error("not logged as error")
+	}
+}
+
+func TestOptionsStarIs404(t *testing.T) {
+	f := newFixture(t)
+	srv := httptest.NewUnstartedServer(nil)
+	srv.Config = newPublicServer(f.s)
+	srv.Start()
+	t.Cleanup(srv.Close)
+	req, _ := http.NewRequest(http.MethodOptions, srv.URL, nil)
+	req.URL.Opaque = "*"
+	resp, err := srv.Client().Do(req) //nolint:gosec // local test server
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("OPTIONS *: %d", resp.StatusCode)
+	}
+}
+
+func TestLogsHoldNoTokenOrBody(t *testing.T) {
+	f := newFixture(t)
+	tok := f.ok()
+	f.post(tok)
+	f.post(tok, func(r *http.Request) { r.Header.Set("Content-Type", "text/plain") })
+	f.post(token(map[string]any{"iss": "x"}))
+	f.coreReply = func(w http.ResponseWriter) {
+		w.Header().Set("Content-Length", "1000")
+		w.WriteHeader(http.StatusCreated)
+	}
+	f.post(tok)
+	logs := f.logs.String()
+	if !strings.Contains(logs, `"verdict":"forwarded"`) {
+		t.Fatalf("no request log: %s", logs)
+	}
+	for _, secret := range []string{tok, strings.Split(tok, ".")[2], "app-token", `"repositoryID"`, "ApplySet"} {
+		if strings.Contains(logs, secret) {
+			t.Errorf("log contains %q", secret)
+		}
 	}
 }
 
@@ -521,5 +644,12 @@ func TestConfigFailsClosed(t *testing.T) {
 	s, err := newServer(func(s string) string { return env[s] }, slog.New(slog.DiscardHandler), prometheus.NewRegistry())
 	if err != nil || len(s.ownerIDs) != 0 {
 		t.Fatalf("err %v owners %v", err, s.ownerIDs)
+	}
+}
+
+func TestWriteTimeoutCoversRequestBudget(t *testing.T) {
+	srv := newPublicServer(http.NotFoundHandler())
+	if srv.WriteTimeout <= srv.ReadTimeout+jwksFetchTimeout+coreTimeout {
+		t.Fatalf("WriteTimeout %v does not cover read %v + JWKS %v + core %v", srv.WriteTimeout, srv.ReadTimeout, jwksFetchTimeout, coreTimeout)
 	}
 }

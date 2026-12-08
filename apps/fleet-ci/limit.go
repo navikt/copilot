@@ -26,6 +26,12 @@ func newLimiter(perMin, maxKeys int, now func() time.Time) *limiter {
 // The map is cleared every window and capped at maxKeys; a new key past the cap
 // is refused (fail closed) so memory stays bounded.
 func (l *limiter) allow(key string) (bool, int) {
+	ok, _, retry := l.allowSat(key)
+	return ok, retry
+}
+
+// allowSat is allow that also reports whether the refusal came from the key cap.
+func (l *limiter) allowSat(key string) (ok, saturated bool, retry int) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
@@ -34,11 +40,14 @@ func (l *limiter) allow(key string) (bool, int) {
 		l.window = w
 		clear(l.counts)
 	}
-	retry := int(w.Add(time.Minute).Sub(now).Seconds()) + 1
+	retry = int(w.Add(time.Minute).Sub(now).Seconds()) + 1
 	n, seen := l.counts[key]
-	if (!seen && len(l.counts) >= l.maxKeys) || n >= l.perMin {
-		return false, retry
+	if !seen && len(l.counts) >= l.maxKeys {
+		return false, true, retry
+	}
+	if n >= l.perMin {
+		return false, false, retry
 	}
 	l.counts[key] = n + 1
-	return true, 0
+	return true, false, 0
 }
