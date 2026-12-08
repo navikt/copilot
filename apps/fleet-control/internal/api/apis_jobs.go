@@ -349,10 +349,13 @@ func scanJob(row pgx.Row, ns string) (int64, AgentJob, error) {
 	if done {
 		st.CompletionTime = &updated
 	}
+	// A cancelled job has no condition of its own: Failed with reason Cancelled.
 	st.Conditions = []Condition{
+		cond("Queued", state == "queued", reason, 1, updated),
 		cond("Running", state == "leased", reason, 1, updated),
-		cond("Complete", state == "succeeded", reason, 1, updated),
-		cond("Failed", done && state != "succeeded", reason, 1, updated),
+		cond("Succeeded", state == "succeeded", reason, 1, updated),
+		cond("Failed", state == "failed" || state == "cancelled", reason, 1, updated),
+		cond("Killed", state == "killed", reason, 1, updated),
 	}
 	return id, j, nil
 }

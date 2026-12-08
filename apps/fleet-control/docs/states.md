@@ -182,8 +182,8 @@ stateDiagram-v2
 and `command IN ('continue','cancel','kill')`
 (`store/migrations/004_runtime_jobs.sql:9-15`). Leases in `runtime_leases`.
 Kill switches in `runtime_kill_switches`, scope `global` or `team:<name>`
-(`004_runtime_jobs.sql:39-40`). Conditions: `Running`, `Complete`, `Failed`
-(`api/apis_jobs.go:192-201`).
+(`004_runtime_jobs.sql:39-40`). Conditions: `Queued`, `Running`, `Succeeded`, `Failed` (also for `cancelled`, reason `Cancelled`), `Killed`
+(`scanJob` in `api/apis_jobs.go`).
 
 ### Transitions
 
