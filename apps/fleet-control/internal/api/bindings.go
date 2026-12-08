@@ -52,7 +52,7 @@ type RepositoryBinding struct {
 // (apis, not apisFor), and this keeps it so if the mount changes.
 func bindingGuard(c caller, ns string) error {
 	if c.ClientID != "" || c.Kind != "" {
-		return stErr(http.StatusForbidden, ReasonPersonTokenRequired, "repository bindings take a person's token from my-copilot")
+		return stErr(http.StatusUnauthorized, ReasonPersonTokenRequired, "repository bindings take a person's token from my-copilot")
 	}
 	return memberOf(c, ns)
 }

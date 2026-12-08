@@ -279,7 +279,7 @@ func getProfileForOperator(w http.ResponseWriter, r *http.Request, _ caller, db 
 		return err
 	}
 	if !obj.Status.AwaitingOperatorApproval {
-		return stErr(http.StatusNotFound, ReasonNotFound, "agent profile %s is not waiting for team copilot", name)
+		return errV1NotFound // the same answer as a missing profile
 	}
 	w.Header().Set("ETag", `"`+obj.Metadata.ResourceVersion+`"`)
 	writeObject(w, http.StatusOK, obj)

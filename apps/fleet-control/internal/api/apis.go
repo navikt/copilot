@@ -241,7 +241,7 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 		defer cancel()
 		ident, email, oid, azp, displayName, err := a.Orderer(ctx, r.Header.Get("Authorization"), adminClientID, delegated)
 		if errors.Is(err, auth.ErrAppToken) && kind == "repositorybindings" {
-			writeStatus(w, r, kind, stErr(http.StatusForbidden, ReasonPersonTokenRequired, "repository bindings take a person's token, not an app token"))
+			writeStatus(w, r, kind, stErr(http.StatusUnauthorized, ReasonPersonTokenRequired, "repository bindings take a person's token, not an app token"))
 			return
 		}
 		if errors.Is(err, auth.ErrUnauthorized) {

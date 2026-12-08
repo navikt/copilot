@@ -912,7 +912,7 @@ func getBindingForOperator(w http.ResponseWriter, r *http.Request, _ caller, db 
 	}
 	p := obj.Status.Pending
 	if condOfV1(obj.Status.Conditions, "PendingApproval").Reason != "AwaitingOperatorApproval" || p == nil || p.ExpiresAt == nil || !time.Now().Before(*p.ExpiresAt) {
-		return stErr(http.StatusNotFound, ReasonNotFound, "workload binding %s is not waiting for the operator group", obj.Metadata.Name)
+		return errV1NotFound // the same answer as a missing binding
 	}
 	w.Header().Set("ETag", `"`+obj.Metadata.ResourceVersion+`"`)
 	writeObject(w, http.StatusOK, obj)
