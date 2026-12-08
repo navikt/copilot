@@ -105,10 +105,10 @@ Answers are `metav1.Status`. 401 (`Unauthorized`, empty message, no details): a 
 After the token, fleet-control picks the binding. The repository and owner ids come only from the token; `spec.declaration` (the repo's `.nais/fleet/repositorybinding.yaml`, sent by the pinned workflow from the token's `sha`) only chooses among that repository's bindings:
 
 - No binding for the repository: 404 `NotFound`. Only revoked ones: 403 `Forbidden`.
-- No `spec.declaration`: 403 `DeclarationMissing`. Not `fleet.nav.no/v1alpha1` `RepositoryBinding`: 422 `Invalid`.
+- No `spec.declaration` (absent or `null`): 403 `DeclarationMissing`. Not `fleet.nav.no/v1alpha1` `RepositoryBinding`, or without `metadata.namespace` and `metadata.name`: 422 `Invalid`.
 - No approved, live binding with the declared namespace and name: 403 `DeclarationMismatch`.
 
-For `push` and `workflow_dispatch`, one transaction locks the binding and checks it again (ids, approved at the current generation, not revoked). The token's `ref` must be `refs/heads/<defaultBranch>` of the locked row and `ref_protected` must be true, or 403 `BranchNotProtected`. The first apply sets `declarationVerifiedAt`; if another team's binding holds the repository, 409 `RepositoryAlreadyBound`. A failed apply rolls the verification back.
+For `push` and `workflow_dispatch`, one transaction locks the binding (`lock_timeout` 5 s, then 503 `ServiceUnavailable`) and checks it again (ids, approved at the current generation, not revoked). The token's `ref` must be `refs/heads/<defaultBranch>` of the locked row and `ref_protected` must be true, or 403 `BranchNotProtected`. The first apply sets `declarationVerifiedAt`; if another team's binding holds the repository, 409 `RepositoryAlreadyBound`. A failed apply rolls the verification back. The audit row `binding_declaration_verified` carries `sha`, `run_id`, `run_attempt`, `ci_actor_id`, `repository_id`, `binding_uid` and fleet-ci's `X-Request-Id`.
 
 The declaration is not read from GitHub: it is only as trustworthy as the pinned workflow that sends it. Until #3599 adds the objects, every apply rolls back and the route answers 404 after these checks.
 

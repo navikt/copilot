@@ -397,7 +397,7 @@ func TestRealPostgresApplySetLockTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err := tx.Exec(ctx, `SELECT 1 FROM repository_bindings WHERE uid = $1::uuid FOR UPDATE`, uid); err != nil {
+	if _, err = tx.Exec(ctx, `SELECT 1 FROM repository_bindings WHERE uid = $1::uuid FOR UPDATE`, uid); err != nil {
 		t.Fatal(err)
 	}
 	var se *statusError
