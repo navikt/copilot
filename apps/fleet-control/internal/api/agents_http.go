@@ -271,16 +271,29 @@ func (s *server) appApprovalRoutes(g gate) {
 	g.handle("POST "+base, s.operatorKind("agentprofiles", appApproveProfile))
 }
 
+// appViewHook runs between the two reads of getProfileForApp; tests only.
+var appViewHook = func() {}
+
 // getProfileForApp shows the operator group the whole profile it approves as
 // a new app (#3674); it is in no team, so writeProfileFor would cut it down.
-// Anything but a pending generation for a new app is 404.
+// Anything but a pending generation for a new app is 404. The profile is read
+// first and checked after: generations are immutable, so if the generation it
+// shows is still the pending one for a new app, what it shows was eligible.
 func getProfileForApp(w http.ResponseWriter, r *http.Request, _ caller, db *DB) error {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
+	obj, err := db.profileObject(r.Context(), ns, name)
+	if err != nil {
+		return err
+	}
+	if obj.Status.Pending == nil {
+		return errV1NotFound
+	}
+	appViewHook()
 	row, err := scanProfileRow(db.pool.QueryRow(r.Context(), `SELECT `+profileRowCols+` FROM agent_profile_resources r WHERE r.namespace = $1 AND r.name = $2`, ns, name))
 	if err != nil {
 		return err
 	}
-	if row.Pending == nil {
+	if row.Pending == nil || *row.Pending != obj.Status.Pending.Generation {
 		return errV1NotFound
 	}
 	g, err := loadProfileGen(r.Context(), db.pool, ns, name, *row.Pending)
@@ -290,7 +303,8 @@ func getProfileForApp(w http.ResponseWriter, r *http.Request, _ caller, db *DB) 
 	if !g.appNew {
 		return errV1NotFound
 	}
-	return writeProfileObject(r.Context(), w, db, ns, name)
+	writeObject(w, http.StatusOK, obj)
+	return nil
 }
 
 func writeProfileObject(ctx context.Context, w http.ResponseWriter, db *DB, ns, name string) error {

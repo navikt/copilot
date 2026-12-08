@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -74,9 +75,9 @@ func TestRealPostgresProfileAppApproval(t *testing.T) {
 	sbase := nsBase + "aksel-studio/agentprofiles/second"
 	q := decodeProfile(t, e.want(201, "POST", nsBase+"aksel-studio/agentprofiles", person("A111111"), profileJSON("aksel-studio", "second", "", "team-b/kodeverk=lookup")))
 	e.want(404, "GET", sbase+"/appapproval", appOpTok, "")
-	// An operator approval on a known app records nothing and does not publish early.
-	if g := decodeProfile(t, e.want(200, "POST", sbase+"/appapproval", appOpTok, teamBody(1, q.Status.Pending.ContentHash))); g.Status.PublishedGeneration != 0 {
-		t.Fatalf("approval on a known app published without grants: %+v", g.Status)
+	// An operator approval on a known app is 409 with no profile in the body.
+	if out := e.want(409, "POST", sbase+"/appapproval", appOpTok, teamBody(1, q.Status.Pending.ContentHash)); !strings.Contains(out, ReasonAppAlreadyKnown) || strings.Contains(out, `"kind":"AgentProfile"`) {
+		t.Fatalf("known app: %s", out)
 	}
 	e.want(200, "POST", sbase+"/approval", person("B444444"), grantBody(1, "team-b/kodeverk", q.Status.Grants[0].ContentHash))
 	e.want(200, "POST", sbase+"/approval", person("A555555"), teamBody(1, q.Status.Pending.ContentHash))
@@ -97,5 +98,57 @@ func TestRealPostgresProfileAppApproval(t *testing.T) {
 	e.want(200, "POST", tbase+"/approval", person("A555555"), teamBody(1, r.Status.Pending.ContentHash))
 	if got = decodeProfile(t, e.want(200, "GET", tbase, person("A555555"), "")); got.Status.PublishedGeneration != 0 {
 		t.Fatalf("a new app in a known namespace must wait for the operator group: %+v", got.Status)
+	}
+}
+
+// GET shows a profile only if the generation it read is still the pending one for a new app.
+func TestRealPostgresProfileAppApprovalViewRace(t *testing.T) {
+	e := newApisEnv(t)
+	e.publish("team-b", "kodeverk", "B444444", "lookup")
+	base := nsBase + "aksel-studio/agentprofiles/assistant"
+	p := decodeProfile(t, e.want(201, "POST", nsBase+"aksel-studio/agentprofiles", person("A111111"), profileJSON("aksel-studio", "assistant", "", "team-b/kodeverk=lookup")))
+	t.Cleanup(func() { appViewHook = func() {} })
+	appViewHook = func() {
+		appViewHook = func() {}
+		// A new generation replaces the one the first read saw.
+		body := strings.Replace(profileJSON("aksel-studio", "assistant", p.Metadata.ResourceVersion, "team-b/kodeverk=lookup"), `"requestsPerMinute":30`, `"requestsPerMinute":20`, 1)
+		e.want(200, "PUT", base, person("A111111"), body)
+	}
+	e.want(404, "GET", base+"/appapproval", appOpTok, "")
+}
+
+// Two first profiles for one app at once: without the operator group neither
+// publishes; with it, the app lock lets exactly one take the client id.
+func TestRealPostgresProfileAppApprovalConcurrent(t *testing.T) {
+	e := newApisEnv(t)
+	e.publish("team-b", "kodeverk", "B444444", "lookup")
+	names := []string{"c1", "c2"}
+	hashes := map[string]string{}
+	for _, n := range names {
+		p := decodeProfile(t, e.want(201, "POST", nsBase+"aksel-studio/agentprofiles", person("A111111"), profileJSON("aksel-studio", n, "", "team-b/kodeverk=lookup")))
+		hashes[n] = p.Status.Pending.ContentHash
+		e.want(200, "POST", nsBase+"aksel-studio/agentprofiles/"+n+"/approval", person("B444444"), grantBody(1, "team-b/kodeverk", p.Status.Grants[0].ContentHash))
+	}
+	all := func(path, tok string) {
+		var wg sync.WaitGroup
+		for _, n := range names {
+			wg.Go(func() { e.do("POST", nsBase+"aksel-studio/agentprofiles/"+n+path, tok, teamBody(1, hashes[n])) })
+		}
+		wg.Wait()
+	}
+	published := func() int {
+		var c int
+		if err := e.db.pool.QueryRow(context.Background(), `SELECT count(*) FROM agent_profile_resources WHERE namespace = 'aksel-studio' AND published_generation IS NOT NULL`).Scan(&c); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	all("/approval", person("A555555"))
+	if c := published(); c != 0 {
+		t.Fatalf("%d first profiles published without the operator group", c)
+	}
+	all("/appapproval", appOpTok)
+	if c := published(); c != 1 {
+		t.Fatalf("%d profiles published with the operator group, want 1", c)
 	}
 }

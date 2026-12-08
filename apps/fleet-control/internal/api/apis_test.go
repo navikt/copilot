@@ -744,7 +744,7 @@ var appOpTok = groupTok(adminID, "O777777", operatorGroupID)
 // appApprove gives the operator group's approval when the profile's app is new (#3674).
 func (e *apisEnv) appApprove(profile string, gen int, hash string) {
 	e.t.Helper()
-	if code, out := e.do("POST", profile+"/appapproval", appOpTok, teamBody(gen, hash)); code != 200 {
+	if code, out := e.do("POST", profile+"/appapproval", appOpTok, teamBody(gen, hash)); code != 200 && !strings.Contains(out, ReasonAppAlreadyKnown) {
 		e.t.Fatalf("app approval: %d %s", code, out)
 	}
 }
