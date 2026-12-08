@@ -6,7 +6,7 @@ CREATE TABLE runtime_orderer_tokens (
     job_id BIGINT PRIMARY KEY REFERENCES runtime_jobs (id),
     attempt INT NOT NULL CHECK (attempt = 1),
     sealed BYTEA NOT NULL,
-    expires_at TIMESTAMPTZ NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL CHECK (expires_at = date_trunc('second', expires_at)),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

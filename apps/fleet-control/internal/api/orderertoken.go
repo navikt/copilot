@@ -108,69 +108,97 @@ func tokenExp(tok string) (time.Time, error) {
 	return time.Unix(exp, 0), nil
 }
 
-// ordererCallTimeout bounds each Texas and KMS call, so the order stays inside the request's deadline.
-const ordererCallTimeout = 2 * time.Second
+// ordererCallTimeout bounds each Texas and KMS call; ordererReserve is left of the request's deadline for
+// writing the job, so a slow dependency gives a job without MCP, never a failed order.
+const (
+	ordererCallTimeout = 2 * time.Second
+	ordererReserve     = time.Second
+)
 
-// exchange gets the person's OBO token before the job is inserted. reason is set when there is none.
-func (o *ordererTokens) exchange(ctx context.Context, authorization string) (tok string, exp time.Time, reason string) {
-	ctx, cancel := context.WithTimeout(ctx, ordererCallTimeout)
-	defer cancel()
-	userToken, _ := strings.CutPrefix(authorization, "Bearer ")
-	tok, err := o.obo.Exchange(ctx, userToken)
-	if err != nil {
-		return "", time.Time{}, "obo_failed"
+// callCtx bounds one remote call by ordererCallTimeout and by what the request has left after the reserve.
+// ok is false when nothing is left: the call is not made.
+func callCtx(ctx context.Context) (context.Context, context.CancelFunc, bool) {
+	budget := ordererCallTimeout
+	if dl, has := ctx.Deadline(); has {
+		budget = min(budget, time.Until(dl)-ordererReserve)
 	}
-	if exp, err = tokenExp(tok); err != nil {
-		return "", time.Time{}, "token_invalid"
+	if budget <= 0 {
+		return ctx, func() {}, false
 	}
-	return tok, exp, ""
+	c, cancel := context.WithTimeout(ctx, budget)
+	return c, cancel, true
 }
 
-// store seals and stores the token in the order's transaction, so a job is never claimable before its
-// MCP state is final. It never refuses the order: on any failure the job runs without MCP, with the
-// reason on the job and in the audit trail. Plaintext is never stored.
-func (o *ordererTokens) store(ctx context.Context, tx pgx.Tx, job int64, team, oid, tok string, exp time.Time, reason string, deadline time.Time) error {
+// sealedToken is the outcome of preparing a token before the order's transaction: sealed and its
+// expiry, or the reason there is none.
+type sealedToken struct {
+	sealed    []byte
+	expiresAt time.Time
+	reason    string
+}
+
+// prepare exchanges and seals for job before any lock is taken, so Texas and KMS latency never holds
+// the kill switch or profile locks. It never fails the order; reason says why there is no token.
+func (o *ordererTokens) prepare(ctx context.Context, authorization string, job int64, oid string, deadline time.Time) sealedToken {
+	cctx, cancel, ok := callCtx(ctx)
+	if !ok {
+		cancel()
+		return sealedToken{reason: "obo_failed"}
+	}
+	userToken, _ := strings.CutPrefix(authorization, "Bearer ")
+	tok, err := o.obo.Exchange(cctx, userToken)
+	cancel()
+	if err != nil {
+		return sealedToken{reason: "obo_failed"}
+	}
+	exp, err := tokenExp(tok)
+	if err != nil {
+		return sealedToken{reason: "token_invalid"}
+	}
 	// Never longer than the job may run; whole seconds, because expires_at is in the AAD.
 	expiresAt := deadline
 	if exp.Before(expiresAt) {
 		expiresAt = exp
 	}
 	expiresAt = expiresAt.Truncate(time.Second)
-	var sealed []byte
-	if reason == "" && !expiresAt.After(time.Now()) {
-		reason = "token_invalid"
+	if !expiresAt.After(time.Now()) {
+		return sealedToken{reason: "token_invalid"}
 	}
-	if reason == "" {
-		sctx, cancel := context.WithTimeout(ctx, ordererCallTimeout)
-		var err error
-		sealed, err = o.sealer.Seal(sctx, []byte(tok), ordererAAD(job, oid, ordererAttempt, expiresAt))
-		cancel()
-		if err != nil {
-			reason = "kms_failed"
-		}
+	cctx, cancel, ok = callCtx(ctx)
+	defer cancel()
+	if !ok {
+		return sealedToken{reason: "kms_failed"}
 	}
-	if reason != "" {
-		slog.Warn("job ordered without MCP", "job", job, "team", team, "reason", reason)
-		if _, err := tx.Exec(ctx, `UPDATE runtime_jobs SET mcp_reason = $2 WHERE id = $1`, job, reason); err != nil {
-			return err
-		}
-		return ordererAudit(ctx, tx, "orderer_token_unavailable", team, job, map[string]any{"reason": reason})
+	sealed, err := o.sealer.Seal(cctx, []byte(tok), ordererAAD(job, oid, ordererAttempt, expiresAt))
+	if err != nil {
+		return sealedToken{reason: "kms_failed"}
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO runtime_orderer_tokens (job_id, attempt, sealed, expires_at) VALUES ($1, $2, $3, $4)`, job, ordererAttempt, sealed, expiresAt); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `UPDATE runtime_jobs SET mcp_until = $2 WHERE id = $1`, job, expiresAt); err != nil {
-		return err
-	}
-	return ordererAudit(ctx, tx, "orderer_token_stored", team, job, map[string]any{"attempt": ordererAttempt, "expires_at": expiresAt.UTC()})
+	return sealedToken{sealed: sealed, expiresAt: expiresAt}
 }
 
-// attach is exchange and store in a transaction of its own, for a job that already exists (tests).
+// persist writes the prepared token, or the reason there is none, in the order's transaction, so a job
+// is never claimable before its MCP state is final. Plaintext is never stored.
+func (st sealedToken) persist(ctx context.Context, tx pgx.Tx, job int64, team string) error {
+	if st.reason != "" {
+		slog.Warn("job ordered without MCP", "job", job, "team", team, "reason", st.reason)
+		if _, err := tx.Exec(ctx, `UPDATE runtime_jobs SET mcp_reason = $2 WHERE id = $1`, job, st.reason); err != nil {
+			return err
+		}
+		return ordererAudit(ctx, tx, "orderer_token_unavailable", team, job, map[string]any{"reason": st.reason})
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO runtime_orderer_tokens (job_id, attempt, sealed, expires_at) VALUES ($1, $2, $3, $4)`, job, ordererAttempt, st.sealed, st.expiresAt); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE runtime_jobs SET mcp_until = $2 WHERE id = $1`, job, st.expiresAt); err != nil {
+		return err
+	}
+	return ordererAudit(ctx, tx, "orderer_token_stored", team, job, map[string]any{"attempt": ordererAttempt, "expires_at": st.expiresAt.UTC()})
+}
+
+// attach is prepare and persist for a job that already exists (tests).
 func (o *ordererTokens) attach(ctx context.Context, db *DB, authorization string, job int64, team, oid string, orderedAt time.Time) {
-	tok, exp, reason := o.exchange(ctx, authorization)
-	if err := pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
-		return o.store(ctx, tx, job, team, oid, tok, exp, reason, orderedAt.Add(db.maxRuntimeOrDefault()))
-	}); err != nil {
+	st := o.prepare(ctx, authorization, job, oid, orderedAt.Add(db.maxRuntimeOrDefault()))
+	if err := pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error { return st.persist(ctx, tx, job, team) }); err != nil {
 		slog.Error("storing the orderer token failed", "job", job, "team", team, "error", err)
 	}
 }
@@ -240,7 +268,9 @@ func (s *server) ordererToken(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "database unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	plain, err := s.orderer.sealer.Open(ctx, sealed, ordererAAD(jobID, oid, attempt, expiresAt))
+	octx, ocancel := context.WithTimeout(ctx, ordererCallTimeout)
+	plain, err := s.orderer.sealer.Open(octx, sealed, ordererAAD(jobID, oid, attempt, expiresAt))
+	ocancel()
 	if err != nil {
 		slog.Error("orderer token could not be opened", "job", jobID, "team", team, "error", err)
 		if audit("kms_error") {
@@ -251,8 +281,9 @@ func (s *server) ordererToken(w http.ResponseWriter, r *http.Request) {
 	// KMS took time: the lease, the row and the expiry are checked again in the transaction that audits the answer.
 	live := false
 	err = pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
+		// The same row, person and expiry that KMS authenticated, still live.
 		var still []byte
-		switch qErr := tx.QueryRow(ctx, q+` FOR SHARE OF t`, jobID, team, attempt).Scan(&still, new(string), new(time.Time)); {
+		switch qErr := tx.QueryRow(ctx, q+` AND t.expires_at = $4 AND j.created_by_oid = $5::uuid FOR SHARE OF t`, jobID, team, attempt, expiresAt, oid).Scan(&still, new(string), new(time.Time)); {
 		case errors.Is(qErr, pgx.ErrNoRows):
 		case qErr != nil:
 			return qErr
@@ -287,6 +318,20 @@ func ordererTokenSQL(db *DB) string {
 // SweepOrdererTokens deletes tokens that have expired or whose attempt-1 lease is no longer live
 // (job ended, cancelled, killed, under a kill switch, lease ended or a later attempt), one audit row each.
 func (d *DB) SweepOrdererTokens(ctx context.Context) (int, error) {
+	total := 0
+	for {
+		n, err := d.sweepOrdererBatch(ctx)
+		total += n
+		if err != nil || n < ordererSweepBatch {
+			return total, err
+		}
+	}
+}
+
+// ordererSweepBatch bounds one sweep transaction, so a backlog commits in parts instead of timing out whole.
+var ordererSweepBatch = 100
+
+func (d *DB) sweepOrdererBatch(ctx context.Context) (int, error) {
 	n := 0
 	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
 		// A claimed attempt-1 token goes as soon as the fetch would refuse it, for whatever reason.
@@ -302,7 +347,7 @@ func (d *DB) SweepOrdererTokens(ctx context.Context) (int, error) {
 			WHERE t.expires_at <= clock_timestamp() OR jj.state NOT IN ('queued', 'leased') OR jj.command <> 'continue'
 			   OR EXISTS (SELECT 1 FROM runtime_kill_switches k WHERE k.scope IN ('global', 'team:' || jj.team))
 			   OR (jj.attempts >= t.attempt AND NOT EXISTS (SELECT 1 `+live+`))
-			FOR UPDATE OF t SKIP LOCKED)
+			LIMIT `+strconv.Itoa(ordererSweepBatch)+` FOR UPDATE OF t SKIP LOCKED)
 		DELETE FROM runtime_orderer_tokens t USING gone WHERE t.job_id = gone.job_id RETURNING gone.job_id, gone.team, gone.reason`)
 		if err != nil {
 			return err

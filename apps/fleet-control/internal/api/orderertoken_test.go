@@ -29,6 +29,7 @@ type gcmSealer struct {
 	aead   cipher.AEAD
 	down   atomic.Bool
 	onOpen func()
+	onSeal func()
 }
 
 func newGCMSealer() *gcmSealer {
@@ -40,6 +41,9 @@ func newGCMSealer() *gcmSealer {
 }
 
 func (g *gcmSealer) Seal(_ context.Context, plaintext, aad []byte) ([]byte, error) {
+	if g.onSeal != nil {
+		g.onSeal()
+	}
 	if g.down.Load() {
 		return nil, errors.New("kms encrypt: status 503")
 	}
@@ -213,7 +217,7 @@ func TestRealPostgresOrdererTokenNotServed(t *testing.T) {
 		change  string
 		attempt int
 	}{
-		"expired":     {`UPDATE runtime_orderer_tokens SET expires_at = now() - interval '61 seconds'`, 1},
+		"expired":     {`UPDATE runtime_orderer_tokens SET expires_at = date_trunc('second', now()) - interval '61 seconds'`, 1},
 		"kill_switch": {`INSERT INTO runtime_kill_switches (scope, reason, set_by) VALUES ('team:team-a', 'test', 'A111111')`, 1},
 		"killed":      {`UPDATE runtime_jobs SET command = 'kill'`, 1},
 		"cancelled":   {`UPDATE runtime_jobs SET command = 'cancel'`, 1},
@@ -268,7 +272,7 @@ func TestRealPostgresOrdererTokenSweep(t *testing.T) {
 	for name, tc := range map[string]struct {
 		change, reason string
 	}{
-		"expired":         {`UPDATE runtime_orderer_tokens SET expires_at = now() - interval '1 second'`, "expired"},
+		"expired":         {`UPDATE runtime_orderer_tokens SET expires_at = date_trunc('second', now()) - interval '1 second'`, "expired"},
 		"job_ended":       {`UPDATE runtime_jobs SET state = 'succeeded'`, "job_ended"},
 		"cancelled":       {`UPDATE runtime_jobs SET command = 'cancel'`, "job_stopping"},
 		"kill_switch":     {`INSERT INTO runtime_kill_switches (scope, reason, set_by) VALUES ('global', 'test', 'A111111')`, "kill_switch"},
@@ -315,11 +319,19 @@ func TestRealPostgresOrdererTokenAtOrder(t *testing.T) {
 			liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
 			sealer := newGCMSealer()
 			sealer.down.Store(tc.kmsDown)
+			// KMS must never run while the order holds the kill switch lock.
+			locked := -1
+			sealer.onSeal = func() {
+				_ = e.db.pool.QueryRow(context.Background(), `SELECT count(*) FROM pg_locks WHERE locktype = 'advisory'`).Scan(&locked)
+			}
 			obo := tc.obo
 			e.srv.orderer = &ordererTokens{sealer: sealer, obo: &obo}
 			code, body := e.do("POST", nsBase+"team-a/agentjobs", person("A111111"), jobJSON("team-a", "mcp", studioRef))
 			if code != http.StatusCreated {
 				t.Fatalf("order = %d %s, want 201", code, body)
+			}
+			if tc.reason == "" && locked != 0 {
+				t.Errorf("KMS sealed while %d advisory locks were held", locked)
 			}
 			mcp := decodeJob(t, body).Status.Mcp
 			var rows int
@@ -506,5 +518,60 @@ func TestOrdererClientsNoRedirect(t *testing.T) {
 	}
 	if _, err := o.obo.Exchange(t.Context(), "u"); err == nil || followed.Load() {
 		t.Errorf("redirect followed: err %v", err)
+	}
+}
+
+// The check after KMS needs the same person and expiry that KMS authenticated.
+func TestRealPostgresOrdererTokenChangedDuringFetch(t *testing.T) {
+	for name, change := range map[string]string{
+		"oid":    `UPDATE runtime_jobs SET created_by_oid = '00000000-0000-4000-8000-0000000000b2'`,
+		"expiry": `UPDATE runtime_orderer_tokens SET expires_at = expires_at + interval '1 hour'`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, o, id := ordererEnv(t)
+			o.sealer.(*gcmSealer).onOpen = func() { e.exec(change) }
+			if got := fetchToken(t, e.h, id, 1, gatewayID).Code; got != http.StatusNotFound {
+				t.Errorf("fetch = %d, want 404", got)
+			}
+		})
+	}
+}
+
+// A remote call gets only what the request has left after the reserve, and none when nothing is left.
+func TestCallCtxBudget(t *testing.T) {
+	short, cancel := context.WithTimeout(context.Background(), ordererReserve/2)
+	defer cancel()
+	if _, c, ok := callCtx(short); ok {
+		c()
+		t.Error("a call was allowed inside the reserve")
+	}
+	long, cancel2 := context.WithTimeout(context.Background(), ordererReserve+500*time.Millisecond)
+	defer cancel2()
+	c, cc, ok := callCtx(long)
+	defer cc()
+	if dl, _ := c.Deadline(); !ok || time.Until(dl) > 600*time.Millisecond {
+		t.Errorf("budget not cut to the request's deadline minus the reserve: ok %v, left %v", ok, time.Until(dl))
+	}
+}
+
+// A backlog is swept in batches: every batch commits, and one call takes all of it.
+func TestRealPostgresOrdererTokenSweepBatches(t *testing.T) {
+	e, o, a := ordererEnv(t)
+	b := e.createJob(`{"kind":"review","params":{},"max_attempts":3}`)
+	e.exec(`UPDATE runtime_jobs SET created_by_oid = $2 WHERE id = $1`, b, ordererOid)
+	o.attach(t.Context(), e.db, "Bearer person", b, "team-a", ordererOid, time.Now())
+	e.exec(`UPDATE runtime_orderer_tokens SET expires_at = date_trunc('second', now()) - interval '1 second'`)
+	old := ordererSweepBatch
+	ordererSweepBatch = 1
+	t.Cleanup(func() { ordererSweepBatch = old })
+	if n, err := e.db.SweepOrdererTokens(t.Context()); err != nil || n != 2 {
+		t.Errorf("sweep = %d, %v; want 2 (jobs %d, %d)", n, err, a, b)
+	}
+}
+
+func TestRealPostgresOrdererTokenWholeSeconds(t *testing.T) {
+	e, _, id := ordererEnv(t)
+	if _, err := e.db.pool.Exec(t.Context(), `UPDATE runtime_orderer_tokens SET expires_at = expires_at + interval '0.5 second' WHERE job_id = $1`, id); err == nil {
+		t.Error("a fractional expires_at was stored")
 	}
 }

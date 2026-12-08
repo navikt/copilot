@@ -549,12 +549,15 @@ func (s *server) createJobV1(w http.ResponseWriter, r *http.Request, c caller, d
 	orderedAt := time.Now()
 	// Only a person via my-copilot: app-ordered jobs get no MCP in the pilot (design part 8).
 	mcp := s.orderer != nil && client == ""
-	var (
-		oboTok, oboReason string
-		oboExp            time.Time
-	)
+	// The id is reserved and the token sealed before any lock: KMS latency never holds the kill switch
+	// or profile locks. The checks below run under the locks as before.
+	var reserved int64
+	var token sealedToken
 	if mcp {
-		oboTok, oboExp, oboReason = s.orderer.exchange(ctx, r.Header.Get("Authorization"))
+		if seqErr := db.pool.QueryRow(ctx, `SELECT nextval(pg_get_serial_sequence('runtime_jobs', 'id'))`).Scan(&reserved); seqErr != nil {
+			return seqErr
+		}
+		token = s.orderer.prepare(ctx, r.Header.Get("Authorization"), reserved, c.Oid, orderedAt.Add(db.maxRuntimeOrDefault()))
 	}
 	err = pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
 		// In the insert's transaction, after the lock SetKillSwitch takes
@@ -584,18 +587,18 @@ func (s *server) createJobV1(w http.ResponseWriter, r *http.Request, c caller, d
 		if bindErr := bindIdentity(ctx, tx, p, clientID); bindErr != nil {
 			return bindErr
 		}
-		insErr := tx.QueryRow(ctx, `INSERT INTO runtime_jobs (team, kind, params, on_expiry, max_attempts, created_by, created_by_kind, created_by_client_id, created_by_oid,
+		insErr := tx.QueryRow(ctx, `INSERT INTO runtime_jobs (id, team, kind, params, on_expiry, max_attempts, created_by, created_by_kind, created_by_client_id, created_by_oid,
 				name, submitted_spec, orderer_client_id, orderer_subject, agent_profile_generation, orderer_issuer, orderer_client, orderer_sub)
-			VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, $15, $9::uuid, $10, $11::jsonb, $8, $12, $13,
+			VALUES (COALESCE(NULLIF($16::bigint, 0), nextval(pg_get_serial_sequence('runtime_jobs', 'id'))), $1, $2, $3::jsonb, $4, $5, $6, $7, $15, $9::uuid, $10, $11::jsonb, $8, $12, $13,
 				CASE WHEN $8 <> '' THEN $14 END, NULLIF($8, ''), CASE WHEN $8 <> '' THEN $12 END)
 			ON CONFLICT (team, orderer_client_id, orderer_subject, name) WHERE name IS NOT NULL DO NOTHING RETURNING id`,
 			ns, spec.Type, string(spec.Params), strings.ToLower(spec.OnExpiry), spec.MaxAttempts, actor.Name, actor.Kind, client, c.Oid,
-			name, string(specJSON), subject, p.Generation, entraIssuer, c.Azp).Scan(&id)
+			name, string(specJSON), subject, p.Generation, entraIssuer, c.Azp, reserved).Scan(&id)
 		if insErr != nil {
 			return insErr
 		}
 		if mcp {
-			if mcpErr := s.orderer.store(ctx, tx, id, ns, c.Oid, oboTok, oboExp, oboReason, orderedAt.Add(db.maxRuntimeOrDefault())); mcpErr != nil {
+			if mcpErr := token.persist(ctx, tx, id, ns); mcpErr != nil {
 				return mcpErr
 			}
 		}
