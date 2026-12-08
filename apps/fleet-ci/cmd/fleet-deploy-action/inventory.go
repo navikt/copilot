@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -17,8 +18,9 @@ import (
 const (
 	apiVersion   = "fleet.nav.no/v1alpha1"
 	maxBodyBytes = 256 << 10
-	// A single object file far above this cannot fit in an ApplySet anyway.
-	maxFileBytes = maxBodyBytes
+	maxFileBytes = 64 << 10
+	maxFiles     = 50
+	declFile     = "repositorybinding.yaml"
 )
 
 var allowedKinds = map[string]bool{"MCPServer": true, "AgentProfile": true, "WorkloadBinding": true}
@@ -28,10 +30,15 @@ type metadata struct {
 	Name      string `json:"name"`
 }
 
+// object is one file's object. body holds apiVersion, kind, metadata and
+// spec as parsed from the file and is what goes on the wire.
 type object struct {
-	Kind     string   `json:"kind"`
-	Metadata metadata `json:"metadata"`
+	Kind     string
+	Metadata metadata
+	body     map[string]any
 }
+
+func (o object) MarshalJSON() ([]byte, error) { return json.Marshal(o.body) }
 
 func (o object) id() string { return o.Kind + "/" + o.Metadata.Namespace + "/" + o.Metadata.Name }
 
@@ -47,16 +54,10 @@ func (e *inventoryError) Error() string { return e.file + ": " + e.text }
 func invErr(file, text string) error { return &inventoryError{file: file, text: text} }
 
 // readInventory applies the inventory rule from docs/fleet/team-workflow.md.
-// It returns the objects sorted by kind/namespace/name and the names of
-// ignored entries.
-// A RepositoryBinding is the repo's declaration of its binding: shown, never
-// sent (the core refuses that kind in objects), returned as decl.
-func readInventory(root string) ([]object, []string, error) {
-	objects, ignored, _, err := readInventoryDecl(root)
-	return objects, ignored, err
-}
-
-func readInventoryDecl(root string) ([]object, []string, []object, error) {
+// It returns the objects sorted by kind/namespace/name, the names of ignored
+// entries and the RepositoryBinding declaration, which is shown and sent
+// separately but never as an object (the core refuses that kind there).
+func readInventory(root string) ([]object, []string, *object, error) {
 	for _, dir := range []string{".nais", ".nais/fleet"} {
 		fi, err := os.Lstat(filepath.Join(root, dir))
 		if errors.Is(err, fs.ErrNotExist) {
@@ -77,9 +78,12 @@ func readInventoryDecl(root string) ([]object, []string, []object, error) {
 	if err != nil {
 		return nil, nil, nil, invErr(".nais/fleet", "kunne ikke leses")
 	}
+	if len(entries) > maxFiles {
+		return nil, nil, nil, invErr(".nais/fleet", "har flere enn 50 filer")
+	}
 	objects := []object{}
 	var ignored []string
-	var decls []object
+	var decl *object
 	seen := map[string]string{}
 	for _, e := range entries {
 		name := e.Name()
@@ -99,8 +103,12 @@ func readInventoryDecl(root string) ([]object, []string, []object, error) {
 		if err != nil {
 			return nil, nil, nil, invErr(name, err.Error())
 		}
-		if obj.Kind == "RepositoryBinding" {
-			decls = append(decls, obj)
+		if (obj.Kind == "RepositoryBinding") != (name == declFile) {
+			return nil, nil, nil, invErr(name, "RepositoryBinding hører hjemme i "+declFile+", og bare der")
+		}
+		if name == declFile {
+			delete(obj.body, "spec")
+			decl = &obj
 			continue
 		}
 		if other, dup := seen[obj.id()]; dup {
@@ -110,7 +118,7 @@ func readInventoryDecl(root string) ([]object, []string, []object, error) {
 		objects = append(objects, obj)
 	}
 	sort.Slice(objects, func(i, j int) bool { return objects[i].id() < objects[j].id() })
-	return objects, ignored, decls, nil
+	return objects, ignored, decl, nil
 }
 
 func readObject(p string, want fs.FileInfo) (object, error) {
@@ -128,7 +136,7 @@ func readObject(p string, want fs.FileInfo) (object, error) {
 		return object{}, errors.New("kunne ikke leses")
 	}
 	if len(b) > maxFileBytes {
-		return object{}, errors.New("er over 256 KiB")
+		return object{}, errors.New("er over 64 KiB")
 	}
 	dec := yaml.NewDecoder(bytes.NewReader(b))
 	var doc yaml.Node
@@ -153,8 +161,21 @@ func readObject(p string, want fs.FileInfo) (object, error) {
 			Namespace string `yaml:"namespace"`
 		} `yaml:"metadata"`
 	}
+	var full map[string]any
 	if err := doc.Decode(&raw); err != nil {
 		return object{}, errors.New("har feil form")
+	}
+	if err := doc.Decode(&full); err != nil {
+		return object{}, errors.New("har feil form")
+	}
+	body := map[string]any{}
+	for _, k := range []string{"apiVersion", "kind", "metadata", "spec"} {
+		if v, ok := full[k]; ok {
+			body[k] = v
+		}
+	}
+	if _, err := json.Marshal(body); err != nil {
+		return object{}, errors.New("har verdier som ikke kan sendes som JSON")
 	}
 	switch {
 	case raw.APIVersion != apiVersion:
@@ -164,7 +185,7 @@ func readObject(p string, want fs.FileInfo) (object, error) {
 	case raw.Metadata.Name == "" || raw.Metadata.Namespace == "":
 		return object{}, errors.New("mangler metadata.name eller metadata.namespace")
 	}
-	return object{Kind: raw.Kind, Metadata: metadata{Namespace: raw.Metadata.Namespace, Name: raw.Metadata.Name}}, nil
+	return object{Kind: raw.Kind, Metadata: metadata{Namespace: raw.Metadata.Namespace, Name: raw.Metadata.Name}, body: body}, nil
 }
 
 // dupKey reports a mapping with the same key twice at any depth.

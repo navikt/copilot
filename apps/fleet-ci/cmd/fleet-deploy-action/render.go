@@ -148,7 +148,7 @@ type view struct {
 	sha       string
 	requestID string
 	ignored   []string
-	decls     []object
+	decl      *object
 	now       time.Time
 }
 
@@ -200,7 +200,7 @@ func fail(v view, t reasonText, text string, extra ...string) summary {
 }
 
 func ignoredList(s *summary, v view) {
-	for _, d := range v.decls {
+	if d := v.decl; d != nil {
 		s.b.WriteString("\nErklæring: " + code(d.Metadata.Namespace) + "/" + code(d.Metadata.Name) + "\n")
 	}
 	if len(v.ignored) == 0 {

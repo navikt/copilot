@@ -52,9 +52,9 @@ func decide(ctx context.Context, getenv func(string) string, d deps, log io.Writ
 	if root == "" || !filepath.IsAbs(root) {
 		return fail(*v, txtInventory, txtInventory.text)
 	}
-	objects, ignored, decls, err := readInventoryDecl(root)
+	objects, ignored, decl, err := readInventory(root)
 	v.ignored = ignored
-	v.decls = decls
+	v.decl = decl
 	if err != nil {
 		ie, _ := err.(*inventoryError)
 		line := ""
@@ -63,7 +63,7 @@ func decide(ctx context.Context, getenv func(string) string, d deps, log io.Writ
 		}
 		return fail(*v, txtInventory, txtInventory.text, line)
 	}
-	r, _ := apply(ctx, d, c, reqURL, reqToken, objects)
+	r, _ := apply(ctx, d, c, reqURL, reqToken, objects, decl)
 	if r.resp != nil {
 		v.requestID = r.resp.requestID
 		_, _ = fmt.Fprintf(log, "fleet: HTTP %d, X-Request-Id %q\n", r.resp.code, r.resp.requestID)
@@ -77,7 +77,7 @@ func decide(ctx context.Context, getenv func(string) string, d deps, log io.Writ
 func write(getenv func(string) string, log io.Writer, md string) {
 	p := getenv("GITHUB_STEP_SUMMARY")
 	if p == "" {
-		_, _ = io.WriteString(log, md)
+		_, _ = io.WriteString(log, md) // #nosec G705 -- Markdown for the job summary, every dynamic string is sanitised
 		return
 	}
 	f, err := os.OpenFile(p, os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0o600) // #nosec G304 -- path from the runner
@@ -86,5 +86,5 @@ func write(getenv func(string) string, log io.Writer, md string) {
 		return
 	}
 	defer func() { _ = f.Close() }()
-	_, _ = io.WriteString(f, md)
+	_, _ = io.WriteString(f, md) // #nosec G705 -- as above
 }

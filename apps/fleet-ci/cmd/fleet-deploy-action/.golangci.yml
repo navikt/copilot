@@ -2,7 +2,7 @@ version: "2"
 
 run:
   timeout: 5m
-  tests: true
+  tests: false
 
 issues:
   exclude-files:

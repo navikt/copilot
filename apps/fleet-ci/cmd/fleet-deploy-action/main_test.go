@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -142,25 +144,15 @@ func TestYmlIgnoredAndShown(t *testing.T) {
 	mustNotContain(t, string(f.bodies[0]), `"y"`)
 }
 
-func TestRepositoryBindingNeverSent(t *testing.T) {
-	f := newFake(t, reply(200, results(res("MCPServer", "team-a", "x", "unchanged", 1))))
-	ws := workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x"), "repositorybinding.yaml": obj("RepositoryBinding", "team-a", "repo")})
-	out := f.run(t, ws, nil)
-	if out.code != 0 {
-		t.Fatal(out.summary)
-	}
-	mustNotContain(t, string(f.bodies[0]), "RepositoryBinding")
-	mustContain(t, out.summary, "Erklæring: <code>team-a</code>/<code>repo</code>")
-	mustNotContain(t, out.summary, "Ignorerte")
-}
-
 func TestBodySnapshotSortedNoHashNoMode(t *testing.T) {
 	f := newFake(t, reply(200, results(res("AgentProfile", "team-a", "p", "unchanged", 1), res("MCPServer", "team-a", "x", "unchanged", 1))))
-	ws := workspace(t, map[string]string{"z.yaml": obj("AgentProfile", "team-a", "p"), "a.yaml": obj("MCPServer", "team-a", "x")})
+	ws := workspace(t, map[string]string{"z.yaml": obj("AgentProfile", "team-a", "p") + "status:\n  dropped: true\n", "a.yaml": obj("MCPServer", "team-a", "x")})
 	if out := f.run(t, ws, nil); out.code != 0 {
 		t.Fatal(out.summary)
 	}
-	want := `{"apiVersion":"fleet.nav.no/v1alpha1","kind":"ApplySet","spec":{"repositoryID":42,"sha":"` + testSHA + `","objects":[{"kind":"AgentProfile","metadata":{"namespace":"team-a","name":"p"}},{"kind":"MCPServer","metadata":{"namespace":"team-a","name":"x"}}]}}`
+	want := `{"apiVersion":"fleet.nav.no/v1alpha1","kind":"ApplySet","spec":{"repositoryID":42,"sha":"` + testSHA + `","objects":[` +
+		`{"apiVersion":"fleet.nav.no/v1alpha1","kind":"AgentProfile","metadata":{"name":"p","namespace":"team-a"},"spec":{"x":1}},` +
+		`{"apiVersion":"fleet.nav.no/v1alpha1","kind":"MCPServer","metadata":{"name":"x","namespace":"team-a"},"spec":{"x":1}}]}}`
 	if got := string(f.bodies[0]); got != want {
 		t.Errorf("body\n%s\nwant\n%s", got, want)
 	}
@@ -397,24 +389,6 @@ func TestErrorTexts(t *testing.T) {
 	}
 }
 
-func TestLocalOversizeIs413BeforePost(t *testing.T) {
-	files := map[string]string{}
-	for i := 0; i < 2600; i++ {
-		n := strings.Repeat("n", 60) + string(rune('a'+i%26)) + strings.Repeat("x", i/26%10) + "-" + itoa(i)
-		files[n+".yaml"] = obj("MCPServer", "team-a", n)
-	}
-	f := newFake(t, noFleet(t))
-	out := f.run(t, workspace(t, files), nil)
-	if out.code != 1 || len(f.posts) != 0 {
-		t.Fatalf("code %d posts %d", out.code, len(f.posts))
-	}
-	mustContain(t, out.summary, "over 256 KiB")
-}
-
-func itoa(i int) string {
-	return strings.TrimSpace(strings.Repeat(" ", 0) + string(rune('0'+i/1000%10)) + string(rune('0'+i/100%10)) + string(rune('0'+i/10%10)) + string(rune('0'+i%10)))
-}
-
 func TestPullRequestIgnoresDrift(t *testing.T) {
 	body := `{"status":{"results":[` + res("MCPServer", "team-a", "x", "awaitingApproval", 1) + `],"drift":[{"kind":"MCPServer","namespace":"team-a","name":"q","type":"Extra"}]}}`
 	f := newFake(t, reply(200, body))
@@ -458,4 +432,76 @@ func TestEveryErrorCodeIsRed(t *testing.T) {
 	f := newFake(t, reply(400, "not a status"))
 	out := f.run(t, workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")}), nil)
 	mustContain(t, out.summary, txtUnexpected.text)
+}
+
+func TestDeclarationSentSeparatelyNeverAsObject(t *testing.T) {
+	f := newFake(t, reply(200, results(res("MCPServer", "team-a", "x", "unchanged", 1))))
+	ws := workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x"), declFile: obj("RepositoryBinding", "team-a", "repo")})
+	out := f.run(t, ws, nil)
+	if out.code != 0 {
+		t.Fatal(out.summary)
+	}
+	var body struct {
+		Spec struct {
+			Objects     []map[string]any `json:"objects"`
+			Declaration map[string]any   `json:"declaration"`
+		} `json:"spec"`
+	}
+	must(t, json.Unmarshal(f.bodies[0], &body))
+	for _, o := range body.Spec.Objects {
+		if o["kind"] == "RepositoryBinding" {
+			t.Error("RepositoryBinding sent as an object")
+		}
+	}
+	if body.Spec.Declaration["kind"] != "RepositoryBinding" || body.Spec.Declaration["spec"] != nil {
+		t.Errorf("declaration %v", body.Spec.Declaration)
+	}
+	mustContain(t, out.summary, "Erklæring: <code>team-a</code>/<code>repo</code>")
+	mustNotContain(t, out.summary, "Ignorerte")
+}
+
+func TestRepositoryBindingOnlyInDeclarationFile(t *testing.T) {
+	f := newFake(t, noFleet(t))
+	out := f.run(t, workspace(t, map[string]string{"b.yaml": obj("RepositoryBinding", "team-a", "repo")}), nil)
+	if out.code != 1 || len(f.tokens) != 0 {
+		t.Fatal(out.summary)
+	}
+}
+
+func TestLimitsBeforeToken(t *testing.T) {
+	big := obj("MCPServer", "team-a", "x") + "  blob: " + strings.Repeat("a", 64<<10) + "\n"
+	many := map[string]string{}
+	for i := 0; i < 51; i++ {
+		many[fmt.Sprintf("f%02d.yml", i)] = "x"
+	}
+	for name, tc := range map[string]struct {
+		files map[string]string
+		want  string
+	}{
+		"file over 64 KiB": {map[string]string{"a.yaml": big}, "over 64 KiB"},
+		"over 50 files":    {many, "flere enn 50 filer"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFake(t, noFleet(t))
+			out := f.run(t, workspace(t, tc.files), nil)
+			if out.code != 1 || len(f.tokens) != 0 {
+				t.Fatalf("code %d tokens %d", out.code, len(f.tokens))
+			}
+			mustContain(t, out.summary, tc.want)
+		})
+	}
+}
+
+func TestBodyOver256KiBIsRedWithoutPost(t *testing.T) {
+	files := map[string]string{}
+	for i := 0; i < 5; i++ {
+		n := fmt.Sprintf("s%d", i)
+		files[n+".yaml"] = obj("MCPServer", "team-a", n) + "  blob: " + strings.Repeat("a", 60<<10) + "\n"
+	}
+	f := newFake(t, noFleet(t))
+	out := f.run(t, workspace(t, files), nil)
+	if out.code != 1 || len(f.posts) != 0 || len(f.tokens) != 0 {
+		t.Fatalf("code %d posts %d tokens %d", out.code, len(f.posts), len(f.tokens))
+	}
+	mustContain(t, out.summary, "Forespørselen (ApplySet) er over 256 KiB")
 }

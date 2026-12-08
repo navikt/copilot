@@ -1,0 +1,43 @@
+# Reusable workflow for teams: publishes .nais/fleet/*.yaml to fleet.
+# Team guide: docs/fleet/team-workflow.md. Release: docs/fleet/release.md.
+name: fleet-deploy
+
+on:
+  workflow_call:
+    inputs:
+      cluster:
+        description: 'Cluster to publish to: dev-gcp'
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  fork-notice:
+    if: github.event.pull_request.head.repo.fork == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Fork-PR
+        run: |
+          echo "PR fra fork: fleet-sjekken kjører ikke. Den kjører når endringen er på en branch i repoet." >> "$GITHUB_STEP_SUMMARY"
+
+  fleet:
+    # Fork PRs never reach a step that can mint a token. Agent branches (fleet/*) are skipped.
+    if: ${{ github.event.pull_request.head.repo.fork != true && !startsWith(github.head_ref, 'fleet/') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      # Read as data only: nothing from the checkout is executed.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      # The digest is set at release (docs/fleet/release.md), so the allow-listed workflow SHA also pins the binary.
+      - name: Fleet
+        uses: docker://europe-north1-docker.pkg.dev/nais-management-233d/copilot/copilot-fleet-deploy-action@sha256:0000000000000000000000000000000000000000000000000000000000000000
+        env:
+          FLEET_CLUSTER: ${{ inputs.cluster }}

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
@@ -51,7 +52,7 @@ func mintToken(ctx context.Context, d deps, reqURL, reqToken, aud string) (strin
 		return "", claims{}, err
 	}
 	req.Header.Set("Authorization", "bearer "+reqToken)
-	resp, err := d.http.Do(req)
+	resp, err := d.http.Do(req) // #nosec G704 -- GitHub token URL set by the runner
 	if err != nil {
 		return "", claims{}, errors.New("fikk ikke kontakt med GitHub for token")
 	}
@@ -62,7 +63,7 @@ func mintToken(ctx context.Context, d deps, reqURL, reqToken, aud string) (strin
 	var body struct {
 		Value string `json:"value"`
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&body); err != nil || body.Value == "" {
+	if derr := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&body); derr != nil || body.Value == "" {
 		return "", claims{}, errors.New("GitHub ga ikke noe token")
 	}
 	d.mask(body.Value)
@@ -88,7 +89,7 @@ func decodeClaims(jwt string) (claims, error) {
 		RepositoryID string `json:"repository_id"`
 		SHA          string `json:"sha"`
 	}
-	if err := json.Unmarshal(b, &raw); err != nil {
+	if jerr := json.Unmarshal(b, &raw); jerr != nil {
 		return claims{}, errors.New("tokenet har feil form")
 	}
 	id, err := strconv.ParseInt(raw.RepositoryID, 10, 64)
@@ -105,16 +106,18 @@ type applySet struct {
 		RepositoryID int64    `json:"repositoryID"`
 		SHA          string   `json:"sha"`
 		Objects      []object `json:"objects"`
+		Declaration  *object  `json:"declaration,omitempty"`
 	} `json:"spec"`
 }
 
-func buildBody(c claims, objects []object) ([]byte, error) {
+func buildBody(c claims, objects []object, decl *object) ([]byte, error) {
 	var a applySet
 	a.APIVersion = apiVersion
 	a.Kind = "ApplySet"
 	a.Spec.RepositoryID = c.repositoryID
 	a.Spec.SHA = c.sha
 	a.Spec.Objects = objects
+	a.Spec.Declaration = decl
 	if a.Spec.Objects == nil {
 		a.Spec.Objects = []object{}
 	}
@@ -150,7 +153,7 @@ func post(ctx context.Context, d deps, host, token string, body []byte) attempt 
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := d.http.Do(req)
+	resp, err := d.http.Do(req) // #nosec G704 -- host from the fixed cluster table
 	if err != nil {
 		return attempt{sent: sent.Load(), err: err}
 	}
@@ -200,14 +203,18 @@ type result struct {
 
 // apply mints a token, POSTs and retries at most once, on a 503 or a
 // connection error before anything was sent, with a fresh token.
-func apply(ctx context.Context, d deps, c cluster, reqURL, reqToken string, objects []object) (result, []byte) {
+func apply(ctx context.Context, d deps, c cluster, reqURL, reqToken string, objects []object, decl *object) (result, []byte) {
+	// Size check before any token: the widest repositoryID and sha the token can carry.
+	if b, err := buildBody(claims{repositoryID: math.MaxInt64, sha: strings.Repeat("0", 40)}, objects, decl); err != nil || len(b) > maxBodyBytes {
+		return result{resp: &response{code: http.StatusRequestEntityTooLarge}}, nil
+	}
 	var body []byte
 	for try := 0; ; try++ {
 		token, cl, err := mintToken(ctx, d, reqURL, reqToken, c.aud)
 		if err != nil {
 			return result{tokenErr: err}, nil
 		}
-		b, err := buildBody(cl, objects)
+		b, err := buildBody(cl, objects, decl)
 		if err != nil {
 			return result{tokenErr: err}, nil
 		}
