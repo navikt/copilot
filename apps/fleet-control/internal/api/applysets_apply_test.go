@@ -453,7 +453,7 @@ func TestRealPostgresApplySetAuditFailureRollsBack(t *testing.T) {
 	// F181: a first version waits for the platform team in dev too; its approval is the first notice.
 	e.wantApply(http.StatusCreated, "", applyBody("team-a", "app"), nil)
 	srv := decodeServer(t, e.want(http.StatusOK, "GET", nsBase+"team-a/mcpservers/svc", person("A111111"), ""))
-	e.want(http.StatusOK, "POST", nsBase+"team-a/mcpservers/svc/approval", person("P999999"), approval(int(srv.Status.Pending.Generation), srv.Status.Pending.ContentHash))
+	e.want(http.StatusOK, "POST", nsBase+"team-a/mcpservers/svc/approval", person("P999999"), approval(srv.Status.Pending.Generation, srv.Status.Pending.ContentHash))
 	wait("the approval")
 	readme := applySetJSON(ciSHA2, "team-a", "app", readServerJSON("team-a", "svc", "", "ny", "t1"))
 	e.exec(`CREATE FUNCTION fail_applyset_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected'; END $$`)
