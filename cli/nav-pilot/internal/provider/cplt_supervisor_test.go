@@ -279,8 +279,9 @@ func TestCpltFloorRunsWithSupervisor(t *testing.T) {
 
 func TestCpltSupervisorShimNotTrusted(t *testing.T) {
 	// A directory-dependent shim: new cplt in the probe's temp dir, old in the project.
+	shim := cpltIsShim
 	path := fakeSupervisorCplt(t, `if [ "$1" = --version ]; then echo '`+supervisorVersion+`'; fi`)
-	cpltIsShim = func(r, a string) bool { return filepath.Base(r) != filepath.Base(a) || isScript(r) }
+	cpltIsShim = shim
 	got, err := checkCpltSupervisionFresh(path)
 	if err != nil || got.path != "" {
 		t.Fatalf("script shim trusted: %+v %v", got, err)
