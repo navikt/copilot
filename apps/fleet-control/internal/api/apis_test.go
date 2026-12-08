@@ -47,6 +47,12 @@ type apisEnv struct {
 
 func newApisEnv(t *testing.T) *apisEnv {
 	t.Helper()
+	return newApisEnvWith(t, testAuthz(t))
+}
+
+// newApisEnvWith is newApisEnv with the guard a.
+func newApisEnvWith(t *testing.T, a *auth.Authz) *apisEnv {
+	t.Helper()
 	db := openTestDB(t)
 	if err := db.Migrate(context.Background()); err != nil {
 		t.Fatal(err)
@@ -58,7 +64,7 @@ func newApisEnv(t *testing.T) *apisEnv {
 	apps := newPreAuthApps()
 	s.resolveClientID = apps.resolve
 	s.store.Store(&storeBox{db})
-	ts := httptest.NewServer(s.routes(testAuthz(t), adminID, apisTeams, nil))
+	ts := httptest.NewServer(s.routes(a, adminID, apisTeams, nil))
 	t.Cleanup(ts.Close)
 	return &apisEnv{t: t, db: db, srv: s, url: ts.URL, apps: apps}
 }

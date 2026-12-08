@@ -41,6 +41,7 @@
   "OverTeamBudget",
   "PersonTokenRequired",
   "ProfileRevoked",
+  "RateLimited",
   "ReasonRequired",
   "RegistryNameNotYours",
   "RegistryNameTaken",

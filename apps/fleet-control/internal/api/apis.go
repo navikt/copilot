@@ -188,6 +188,9 @@ type caller struct {
 	Azp string
 }
 
+// kindApplication is an agent app ordering with its own app token (#3707).
+const kindApplication = "Application"
+
 func (c caller) in(team string) bool { return slices.Contains(c.Teams, team) }
 
 func (c caller) actor() Actor {
@@ -199,17 +202,13 @@ func (c caller) actor() Actor {
 
 type apisHandler func(w http.ResponseWriter, r *http.Request, c caller, db *DB) error
 
-// apis guards a person route. Every step fails closed: a token without a
+// apisFor guards a person route. Every step fails closed: a token without a
 // person, an oid or the right azp is 401; Texas, the team lookup or the
 // database unavailable is 503. Membership is checked by the handler, before
-// any lookup.
-func (s *server) apis(a *auth.Authz, adminClientID string, teams auth.TeamDirectory, kind string, h apisHandler) http.HandlerFunc {
-	return s.apisFor(a, adminClientID, teams, kind, false, h)
-}
-
-// apisFor is apis; delegated also lets a person's token from another app
-// through, with caller.ClientID set. Teams are looked up for both, so an
-// order through the app can require membership of the profile's team (F148).
+// any lookup. delegated also lets through a person's token from another app,
+// with caller.ClientID set, and an agent app's own app token (appOrderer).
+// Teams are looked up for both person tokens, so an order through the app can
+// require membership of the profile's team (F148).
 func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDirectory, kind string, delegated bool, h apisHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// Always server-made: a caller-supplied value could carry personal data into audit and logs.
@@ -223,7 +222,15 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 		r = r.WithContext(context.WithValue(r.Context(), apisRequestKey{}, request))
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
-		ident, email, oid, azp, displayName, err := a.Orderer(ctx, r.Header.Get("Authorization"), adminClientID, delegated)
+		claims, err := a.Introspect(ctx, r.Header.Get("Authorization"))
+		if err == nil && delegated && claims.Idtyp == "app" {
+			s.appOrderer(w, r.WithContext(ctx), a, adminClientID, claims, kind, h)
+			return
+		}
+		var ident, email, oid, azp, displayName string
+		if err == nil {
+			ident, email, oid, azp, displayName, err = a.OrdererClaims(claims, adminClientID, delegated)
+		}
 		if errors.Is(err, auth.ErrUnauthorized) {
 			writeStatus(w, r, kind, stErr(http.StatusUnauthorized, ReasonPersonTokenRequired, "a person's token with NAVident and oid is required"))
 			return
@@ -268,16 +275,50 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 	}
 }
 
+// appOrderer serves an agent app's own app token (client credentials, #3707) on the agentjobs routes:
+// no person, no team lookup. jobScope then requires azp to be a live DelegatedAndApplication profile.
+func (s *server) appOrderer(w http.ResponseWriter, r *http.Request, a *auth.Authz, adminClientID string, claims *auth.TokenClaims, kind string, h apisHandler) {
+	azp, oid, err := a.Application(claims, adminClientID)
+	if err != nil {
+		writeStatus(w, r, kind, stErr(http.StatusUnauthorized, ReasonUnknownClient, "the app token is not from an agent app"))
+		return
+	}
+	if ns, name := r.PathValue("namespace"), r.PathValue("name"); !dnsLabelRegex.MatchString(ns) || (name != "" && !dnsLabelRegex.MatchString(name)) {
+		writeStatus(w, r, kind, stErr(http.StatusBadRequest, ReasonBadRequest, "namespace and name must be lowercase DNS labels"))
+		return
+	}
+	var db *DB
+	if box := s.store.Load(); box != nil {
+		db, _ = box.snapshotStore.(*DB)
+	}
+	if db == nil {
+		writeStatus(w, r, kind, errDBUnavailable)
+		return
+	}
+	// Ident is the client id: it is the job's created_by and the audit actor.
+	c := caller{Kind: kindApplication, Ident: azp, Oid: oid, ClientID: azp, Azp: azp}
+	writeStatus(w, r, kind, h(w, r, c, db))
+}
+
 // apisRoutes mounts v1alpha1. Like /admin/v1 it needs the admin client.
 func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID string, teams auth.TeamDirectory) {
 	if adminClientID == "" {
 		return
 	}
+	for _, rt := range s.apisRouteList(teams) {
+		mux.HandleFunc(rt.pattern, s.apisFor(a, adminClientID, teams, rt.kind, rt.kind == "agentjobs", rt.h))
+	}
+}
+
+// apisRoute is one v1alpha1 route. Only agentjobs routes take a token from an app other than my-copilot.
+type apisRoute struct {
+	pattern, kind string
+	h             apisHandler
+}
+
+func (s *server) apisRouteList(teams auth.TeamDirectory) []apisRoute {
 	ns := apisPrefix + "/namespaces/{namespace}/"
-	routes := []struct {
-		pattern, kind string
-		h             apisHandler
-	}{
+	return []apisRoute{
 		{"GET " + apisPrefix + "/{$}", "", discovery},
 		{"GET " + apisPrefix + "/whoami", "", whoami},
 		{"GET " + ns + "apps", "", listTeamApps(teams)},
@@ -305,17 +346,10 @@ func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID str
 		{"POST " + ns + "agentprofiles/{name}/approval", "agentprofiles", approveProfile},
 		{"POST " + ns + "agentprofiles/{name}/revocation", "agentprofiles", s.revokeProfile},
 		{"GET " + ns + "agentprofiles/{name}/history", "agentprofiles", historyOf("AgentProfile", agentActionsV1, s.teamReader)},
-	}
-	for _, rt := range routes {
-		mux.HandleFunc(rt.pattern, s.apis(a, adminClientID, teams, rt.kind, rt.h))
-	}
-	for pattern, h := range map[string]apisHandler{
-		"GET " + ns + "agentjobs":                     listJobsV1,
-		"POST " + ns + "agentjobs":                    s.createJobV1,
-		"GET " + ns + "agentjobs/{name}":              getJobV1,
-		"POST " + ns + "agentjobs/{name}/termination": terminateJobV1,
-	} {
-		mux.HandleFunc(pattern, s.apisFor(a, adminClientID, teams, "agentjobs", true, h))
+		{"GET " + ns + "agentjobs", "agentjobs", listJobsV1},
+		{"POST " + ns + "agentjobs", "agentjobs", s.createJobV1},
+		{"GET " + ns + "agentjobs/{name}", "agentjobs", getJobV1},
+		{"POST " + ns + "agentjobs/{name}/termination", "agentjobs", terminateJobV1},
 	}
 }
 

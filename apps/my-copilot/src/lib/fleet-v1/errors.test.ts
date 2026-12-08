@@ -15,6 +15,7 @@ const outOfScope = [
   "NotTeamMember",
   "OrdererUnknown",
   "OverSnapshotBudget",
+  "RateLimited",
 ];
 
 it.each([

@@ -56,7 +56,7 @@ map(
 );
 
 const unreachable = new Set(
-  "AlreadyKilling AppAlreadyKnown JobNotActive KillSwitchOn LeaseEnded NotTeamMember OrdererUnknown OverSnapshotBudget".split(
+  "AlreadyKilling AppAlreadyKnown JobNotActive KillSwitchOn LeaseEnded NotTeamMember OrdererUnknown OverSnapshotBudget RateLimited".split(
     " "
   )
 );

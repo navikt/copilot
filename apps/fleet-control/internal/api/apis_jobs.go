@@ -180,7 +180,7 @@ func jobScope(ctx context.Context, db *DB, c caller, ns string) (*boundProfile, 
 	if c.ClientID == "" {
 		return nil, memberOf(c, ns)
 	}
-	p, err := scanLiveProfile(db.pool.QueryRow(ctx, liveProfileSQL+`r.published_client_id = $1::uuid AND g.entra_client_id = $1::uuid`, c.ClientID))
+	p, err := scanLiveProfile(db.pool.QueryRow(ctx, liveProfileSQL+modeSQL(c)+`r.published_client_id = $1::uuid AND g.entra_client_id = $1::uuid`, c.ClientID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, stErr(http.StatusUnauthorized, ReasonUnknownClient, "the token's client is not a published agent profile")
 	}
@@ -191,6 +191,44 @@ func jobScope(ctx context.Context, db *DB, c caller, ns string) (*boundProfile, 
 		return nil, errV1NotFound
 	}
 	return p, nil
+}
+
+// modeSQL narrows a profile query to DelegatedAndApplication for an app's own token (#3707).
+func modeSQL(c caller) string {
+	if c.Kind == kindApplication {
+		return `g.spec->>'mode' = 'DelegatedAndApplication' AND `
+	}
+	return ""
+}
+
+// shortcut: per-app limits are code constants, not per profile; move them to the profile spec when a team needs other numbers.
+const (
+	appOrdersPerMinute = 10
+	appMaxActiveJobs   = 5
+)
+
+// takeAppOrder counts one order for an app in the insert's transaction (#3707). The row per azp stays
+// locked until commit, so orders from one app on every replica are counted one after the other, and a
+// rolled-back order (refused, or a retry of an existing name) costs nothing.
+func takeAppOrder(ctx context.Context, tx pgx.Tx, azp string) error {
+	var orders, active int
+	if err := tx.QueryRow(ctx, `INSERT INTO app_order_limits AS l (azp, window_start, orders) VALUES ($1::uuid, now(), 1)
+		ON CONFLICT (azp) DO UPDATE SET
+			orders = CASE WHEN l.window_start <= now() - interval '1 minute' THEN 1 ELSE l.orders + 1 END,
+			window_start = CASE WHEN l.window_start <= now() - interval '1 minute' THEN now() ELSE l.window_start END
+		RETURNING orders`, azp).Scan(&orders); err != nil {
+		return err
+	}
+	if orders > appOrdersPerMinute {
+		return stErr(http.StatusTooManyRequests, ReasonRateLimited, "the app may order at most %d jobs per minute", appOrdersPerMinute)
+	}
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM runtime_jobs WHERE orderer_client_id = $1 AND created_by_kind = 'Application' AND state IN ('queued', 'leased')`, azp).Scan(&active); err != nil {
+		return err
+	}
+	if active >= appMaxActiveJobs {
+		return stErr(http.StatusTooManyRequests, ReasonRateLimited, "the app may have at most %d active jobs", appMaxActiveJobs)
+	}
+	return nil
 }
 
 // appClientID resolves an agent app's client id on every call (00 del 9 S6).
@@ -216,8 +254,9 @@ func hasReason(err error, reason string) bool {
 // appProfileByLookup finds the one profile in ns whose app resolves to
 // clientID, for a delegated app whose id no order has published yet, or
 // whose id changed. Two matches are ambiguous and refused.
-func (s *server) appProfileByLookup(ctx context.Context, db *DB, clientID, ns string) (*boundProfile, error) {
-	rows, err := db.pool.Query(ctx, orderableProfileSQL+`r.namespace = $1 ORDER BY r.name`, ns)
+func (s *server) appProfileByLookup(ctx context.Context, db *DB, c caller, ns string) (*boundProfile, error) {
+	clientID := c.ClientID
+	rows, err := db.pool.Query(ctx, orderableProfileSQL+modeSQL(c)+`r.namespace = $1 ORDER BY r.name`, ns)
 	if err != nil {
 		return nil, err
 	}
@@ -286,6 +325,24 @@ const jobCols = `j.id, j.name, j.kind, j.params::text, j.state, j.on_expiry, j.a
 
 // jobWhere selects the caller's own jobs in a team: $1 team, $2 client, $3 subject.
 const jobWhere = ` FROM runtime_jobs j WHERE j.team = $1 AND j.orderer_client_id = $2 AND j.orderer_subject = $3`
+
+// jobWhereApp selects one app's own jobs (Application) in a team, for a team member who names the app
+// with ?orderer=<client id> (#3707). $3 is unused (”), so byName stays $4.
+const jobWhereApp = ` FROM runtime_jobs j WHERE j.team = $1 AND j.orderer_client_id = $2 AND j.created_by_kind = 'Application' AND $3::text = ''`
+
+// jobFilter is the caller's own jobs, or with ?orderer the named app's jobs; only a team member
+// (person via my-copilot) may name an app.
+func jobFilter(r *http.Request, c caller) (where, client, subject string, err error) {
+	app := r.URL.Query().Get("orderer")
+	if app == "" {
+		client, subject = ordererKey(c)
+		return jobWhere, client, subject, nil
+	}
+	if c.ClientID != "" || !uuidRe.MatchString(app) {
+		return "", "", "", stErr(http.StatusBadRequest, ReasonBadRequest, "orderer must be an app's client id, and only for a team member")
+	}
+	return jobWhereApp, app, "", nil
+}
 
 // byName matches a job by name, or an unnamed old job by job-<id>: $4.
 const byName = ` AND (j.name = $4 OR (j.name IS NULL AND 'job-' || j.id = $4))`
@@ -372,8 +429,11 @@ func listJobsV1(w http.ResponseWriter, r *http.Request, c caller, db *DB) error 
 	if _, err := jobScope(r.Context(), db, c, ns); err != nil {
 		return err
 	}
-	client, subject := ordererKey(c)
-	rows, err := db.pool.Query(r.Context(), `SELECT `+jobCols+jobWhere+` ORDER BY j.id`, ns, client, subject)
+	where, client, subject, err := jobFilter(r, c)
+	if err != nil {
+		return err
+	}
+	rows, err := db.pool.Query(r.Context(), `SELECT `+jobCols+where+` ORDER BY j.id`, ns, client, subject)
 	if err != nil {
 		return err
 	}
@@ -393,8 +453,11 @@ func getJobV1(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
 	if _, err := jobScope(r.Context(), db, c, ns); err != nil {
 		return err
 	}
-	client, subject := ordererKey(c)
-	_, j, err := scanJob(db.pool.QueryRow(r.Context(), `SELECT `+jobCols+jobWhere+byName, ns, client, subject, r.PathValue("name")), ns)
+	where, client, subject, err := jobFilter(r, c)
+	if err != nil {
+		return err
+	}
+	_, j, err := scanJob(db.pool.QueryRow(r.Context(), `SELECT `+jobCols+where+byName, ns, client, subject, r.PathValue("name")), ns)
 	if err == nil {
 		writeObject(w, http.StatusOK, j)
 	}
@@ -441,13 +504,13 @@ func (s *server) createJobV1(w http.ResponseWriter, r *http.Request, c caller, d
 	// An app's order always resolves every profile in ns, so a second
 	// profile for the same app is refused even when one holds the id.
 	if c.ClientID != "" && (err == nil || hasReason(err, ReasonUnknownClient)) {
-		app, err = s.appProfileByLookup(ctx, db, c.ClientID, ns)
+		app, err = s.appProfileByLookup(ctx, db, c, ns)
 	}
 	if err != nil {
 		return err
 	}
-	// F148: only members of the team that owns the app's profile order through it.
-	if app != nil && !c.in(app.Namespace) {
+	// F148: only members of the team that owns the app's profile order through it. An app ordering as itself has no person (#3707).
+	if app != nil && c.Kind != kindApplication && !c.in(app.Namespace) {
 		return stErr(http.StatusForbidden, ReasonNotTeamMember, "Du er ikke medlem av teamet som eier appen. Bare medlemmer av teamet kan bestille agentjobber gjennom den.")
 	}
 	in, err := decodeResource[AgentJobSpec](w, r, "AgentJob", ns, "")
@@ -556,11 +619,16 @@ func (s *server) createJobV1(w http.ResponseWriter, r *http.Request, c caller, d
 			return lockErr
 		}
 		var live bool
-		if liveErr := tx.QueryRow(ctx, `SELECT EXISTS (`+orderableProfileSQL+profileGrantsLiveSQL+` AND r.namespace = $1 AND r.name = $2 AND g.generation = $3)`, p.Namespace, p.Name, p.Generation).Scan(&live); liveErr != nil {
+		if liveErr := tx.QueryRow(ctx, `SELECT EXISTS (`+orderableProfileSQL+modeSQL(c)+profileGrantsLiveSQL+` AND r.namespace = $1 AND r.name = $2 AND g.generation = $3)`, p.Namespace, p.Name, p.Generation).Scan(&live); liveErr != nil {
 			return liveErr
 		}
 		if !live {
 			return invalid("spec.agentProfile", "%s/%s is not a published agent profile with active grants", p.Namespace, p.Name)
+		}
+		if c.Kind == kindApplication {
+			if limitErr := takeAppOrder(ctx, tx, c.ClientID); limitErr != nil {
+				return limitErr
+			}
 		}
 		if bindErr := bindIdentity(ctx, tx, p, clientID); bindErr != nil {
 			return bindErr
@@ -580,6 +648,9 @@ func (s *server) createJobV1(w http.ResponseWriter, r *http.Request, c caller, d
 	if errors.Is(err, pgx.ErrNoRows) {
 		// A twin with the same name won the insert.
 		return existing()
+	}
+	if hasReason(err, ReasonRateLimited) {
+		w.Header().Set("Retry-After", "60")
 	}
 	if err != nil {
 		return err
@@ -604,9 +675,12 @@ func terminateJobV1(w http.ResponseWriter, r *http.Request, c caller, db *DB) er
 	if cmd == "" || len(req.Reason) > 500 {
 		return stErr(http.StatusBadRequest, ReasonBadRequest, "mode must be Cancel or Kill, and reason at most 500 characters")
 	}
-	client, subject := ordererKey(c)
+	where, client, subject, err := jobFilter(r, c)
+	if err != nil {
+		return err
+	}
 	var id int64
-	err := db.pool.QueryRow(ctx, `SELECT j.id`+jobWhere+byName, ns, client, subject, r.PathValue("name")).Scan(&id)
+	err = db.pool.QueryRow(ctx, `SELECT j.id`+where+byName, ns, client, subject, r.PathValue("name")).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return errV1NotFound
 	}

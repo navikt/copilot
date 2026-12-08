@@ -73,6 +73,7 @@ export const REASON_TEXT: Record<string, ((c: ReasonContext) => string) | null> 
   OverTeamBudget: null,
   PersonTokenRequired: null,
   ProfileRevoked: null,
+  RateLimited: null,
   ReasonRequired: null,
   RegistryNameNotYours: null,
   RegistryNameTaken: () => "Registernavnet er allerede i bruk av en annen MCP-server.",

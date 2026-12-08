@@ -40,7 +40,7 @@ var reasonMap = map[string]rule{
 
 // notReachable reasons belong to deployment-local APIs (kill switch, jobs, snapshots.
 var notReachable = map[string]bool{
-	"KillSwitchOn": true, "AlreadyKilling": true, "JobNotActive": true, "LeaseEnded": true, "NotTeamMember": true, "OrdererUnknown": true, "OverSnapshotBudget": true,
+	"KillSwitchOn": true, "AlreadyKilling": true, "JobNotActive": true, "LeaseEnded": true, "NotTeamMember": true, "OrdererUnknown": true, "RateLimited": true, "OverSnapshotBudget": true,
 	"AppAlreadyKnown": true,
 }
 

@@ -731,6 +731,10 @@ func runtimeAuthFromEnv(a *auth.Authz) (*runtimeAuth, error) {
 	if ra == nil || err != nil {
 		return ra, err
 	}
+	// So no runtime client can order agent jobs with its app token (#3707).
+	for id := range ra.allow {
+		a.AddRuntimeClient(id)
+	}
 	if raw := os.Getenv("FLEET_RUNTIME_MAX_JOB_RUNTIME"); raw != "" {
 		if ra.maxRuntime, err = time.ParseDuration(raw); err != nil || ra.maxRuntime < time.Minute || ra.maxRuntime > 24*time.Hour {
 			return nil, errors.New("FLEET_RUNTIME_MAX_JOB_RUNTIME must be a duration from 1m to 24h")

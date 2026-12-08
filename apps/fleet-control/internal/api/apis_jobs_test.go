@@ -19,7 +19,13 @@ func delegated(ident string) string { return "user:" + appClientID + ":" + ident
 // with an active grant on a published copilot/dolly server.
 func liveProfile(t *testing.T, db *DB, ns, name, clientID, risk string) {
 	t.Helper()
-	spec := `{"identity":{"app":"studio-api","cluster":"dev-gcp","entraClientID":"` + clientID + `"},"mode":"Delegated","grants":[{"serverRef":{"group":"fleet.nav.no","kind":"MCPServer","namespace":"copilot","name":"dolly"},"allowedTools":["hent"],"maxRisk":"` + risk + `"}],"quota":{}}`
+	liveProfileMode(t, db, ns, name, clientID, risk, "Delegated")
+}
+
+// liveProfileMode is liveProfile with spec.mode set.
+func liveProfileMode(t *testing.T, db *DB, ns, name, clientID, risk, mode string) {
+	t.Helper()
+	spec := `{"identity":{"app":"studio-api","cluster":"dev-gcp","entraClientID":"` + clientID + `"},"mode":"` + mode + `","grants":[{"serverRef":{"group":"fleet.nav.no","kind":"MCPServer","namespace":"copilot","name":"dolly"},"allowedTools":["hent"],"maxRisk":"` + risk + `"}],"quota":{}}`
 	ctx := context.Background()
 	if _, err := db.pool.Exec(ctx, `INSERT INTO servers (namespace, name, published_version, status) VALUES ('copilot', 'dolly', 1, 'published') ON CONFLICT DO NOTHING`); err != nil {
 		t.Fatal(err)

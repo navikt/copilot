@@ -21,8 +21,8 @@ func validateProfileSpec(spec AgentProfileSpec) (AgentProfileSpec, error) {
 		return spec, invalid("spec.identity.cluster", "must be a lowercase DNS label")
 	case id.StsSubject != "":
 		return spec, invalid("spec.identity.stsSubject", "is reserved until the Nais STS issuer is chosen")
-	case spec.Mode != "Delegated":
-		return spec, invalid("spec.mode", "must be Delegated in phase 1")
+	case spec.Mode != "Delegated" && spec.Mode != "DelegatedAndApplication":
+		return spec, invalid("spec.mode", "must be Delegated or DelegatedAndApplication")
 	case len(spec.Grants) == 0 || len(spec.Grants) > 20:
 		return spec, invalid("spec.grants", "must list 1 to 20 grants")
 	}

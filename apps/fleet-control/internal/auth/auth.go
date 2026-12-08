@@ -35,9 +35,10 @@ type Authz struct {
 	client        *http.Client
 	callers       map[string]string // azp -> caller
 	admins        map[string]struct{}
-	homeTenant    string // Entra tenant id; person tokens from any other tid are refused
-	audience      string // AZURE_APP_CLIENT_ID: fleet-control's own client id, the only accepted aud
-	issuer        string // AZURE_OPENID_CONFIG_ISSUER: the only accepted iss
+	runtimes      map[string]struct{} // FLEET_RUNTIME_CLIENT_IDS
+	homeTenant    string              // Entra tenant id; person tokens from any other tid are refused
+	audience      string              // AZURE_APP_CLIENT_ID: fleet-control's own client id, the only accepted aud
+	issuer        string              // AZURE_OPENID_CONFIG_ISSUER: the only accepted iss
 }
 
 // NewAuthzFromEnv builds the guard from the Nais environment; a missing or
@@ -123,12 +124,33 @@ func CallerFrom(ctx context.Context) string {
 	return c
 }
 
-// KnownClient reports whether azp is already an M2M caller or an admin client,
+// KnownClient reports whether azp is already an M2M caller, an admin client or a runtime client,
 // so no other role may claim it.
 func (a *Authz) KnownClient(azp string) bool {
 	_, ok := a.callers[azp]
 	_, admin := a.admins[azp]
-	return ok || admin
+	_, runtime := a.runtimes[azp]
+	return ok || admin || runtime
+}
+
+// AddRuntimeClient records a FLEET_RUNTIME_CLIENT_IDS client, so KnownClient and Application see it.
+func (a *Authz) AddRuntimeClient(id string) {
+	if a.runtimes == nil {
+		a.runtimes = map[string]struct{}{}
+	}
+	a.runtimes[id] = struct{}{}
+}
+
+// Application returns azp and oid of a client-credentials token: an app ordering as itself (#3707).
+// idtyp must be "app" exactly, tid our tenant, azp and oid lowercase UUIDs, and NAVident absent.
+// A system client (gateway, registry, admin, runtime, fleet-control itself) is refused. Whether azp
+// is an agent app that may order is the caller's check.
+func (a *Authz) Application(claims *TokenClaims, adminClientID string) (azp, oid string, err error) {
+	if claims.Idtyp != "app" || a.homeTenant == "" || claims.Tid != a.homeTenant || claims.NAVident != "" ||
+		!uuidRe.MatchString(claims.Azp) || !uuidRe.MatchString(claims.Oid) || a.KnownClient(claims.Azp) || a.IsAdmin(adminClientID, claims.Azp) || claims.Azp == a.audience {
+		return "", "", ErrUnauthorized
+	}
+	return claims.Azp, claims.Oid, nil
 }
 
 // WithRuntimeGateway adds the runtime gateway as an M2M caller. An empty id adds nothing.
@@ -271,6 +293,11 @@ func (a *Authz) Orderer(ctx context.Context, header, adminClientID string, deleg
 	if err != nil {
 		return "", "", "", "", "", err
 	}
+	return a.OrdererClaims(claims, adminClientID, delegated)
+}
+
+// OrdererClaims is Orderer on claims already introspected.
+func (a *Authz) OrdererClaims(claims *TokenClaims, adminClientID string, delegated bool) (ident, email, oid, azp, name string, err error) {
 	if !uuidRe.MatchString(claims.Oid) {
 		return "", "", "", "", "", ErrUnauthorized
 	}
