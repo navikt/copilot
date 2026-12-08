@@ -31,8 +31,12 @@ const CopilotInstallCommand = "curl -fsSL https://gh.io/copilot-install | bash"
 func FindCopilotCLI() (path, name string) {
 	if p, err := exec.LookPath("cplt"); err == nil {
 		// Keep version-manager shims usable, but don't treat plain Copilot as cplt.
-		if target, err := filepath.EvalSymlinks(p); err == nil && filepath.Base(target) != "copilot" {
-			return p, "cplt"
+		if target, err := filepath.EvalSymlinks(p); err == nil {
+			switch filepath.Base(target) {
+			case "copilot", "npm-loader.js": // Copilot's npm entry resolves to npm-loader.js.
+			default:
+				return p, "cplt"
+			}
 		}
 	}
 	if p, err := exec.LookPath("copilot"); err == nil {
@@ -88,6 +92,9 @@ var copilotSessionIDSince = semver3{1, 0, 51}
 // unreadable, a cplt installed as copilot among it, answers false, and the
 // launch goes without the flag.
 func CopilotTakesSessionID() bool {
+	if _, name := FindCopilotCLI(); name != "cplt" {
+		return false
+	}
 	out, err := cachedVersion("copilot", clientProbeTimeout)
 	return err == nil && copilotTakesSessionID(out)
 }

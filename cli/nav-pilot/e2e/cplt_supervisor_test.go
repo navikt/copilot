@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -109,10 +110,57 @@ exit 1`,
 	}
 }
 
+func TestCpltSupervisorReaderRejectsControllingTerminal(t *testing.T) {
+	master, err := os.OpenFile("/dev/ptmx", os.O_RDWR|unix.O_NOCTTY, 0)
+	if err != nil {
+		t.Skipf("cannot allocate a controlling terminal: %v", err)
+	}
+	defer master.Close()
+	name, err := ptsName(master)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tty, err := os.OpenFile(name, os.O_RDWR|unix.O_NOCTTY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tty.Close()
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	defer writer.Close()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, self, "-test.run=^TestCpltSupervisorReader$")
+	cmd.Stdin = tty
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
+	cmd.ExtraFiles = []*os.File{reader}
+	cmd.Env = append(os.Environ(), "NAV_PILOT_TEST_CPLT_FD=3")
+	out, err := cmd.CombinedOutput()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 || strings.Contains(string(out), "READY") ||
+		!strings.Contains(string(out), "cannot verify absence of a controlling terminal: <nil>") {
+		t.Fatalf("fake cplt must reject a controlling terminal before READY: %v\n%s", err, out)
+	}
+}
+
 func TestCpltSupervisorReader(t *testing.T) {
 	value := os.Getenv("NAV_PILOT_TEST_CPLT_FD")
 	if value == "" {
 		return
+	}
+	tty, ttyErr := os.OpenFile("/dev/tty", os.O_RDONLY|unix.O_NOCTTY|unix.O_NONBLOCK, 0)
+	if ttyErr == nil {
+		_ = tty.Close()
+	}
+	if !fakeCpltAcceptsSupervisor(ttyErr) {
+		t.Fatalf("cannot verify absence of a controlling terminal: %v", ttyErr)
 	}
 	fd, err := strconv.Atoi(value)
 	if err != nil {
@@ -133,4 +181,21 @@ func TestCpltSupervisorReader(t *testing.T) {
 		t.Fatalf("read after parent death = %d, %v; want EOF", n, err)
 	}
 	fmt.Println("EOF")
+}
+
+// cplt's src/supervisor.rs accepts only ENXIO as proof there is no controlling terminal.
+func fakeCpltAcceptsSupervisor(ttyErr error) bool {
+	return errors.Is(ttyErr, unix.ENXIO)
+}
+
+func TestFakeCpltSupervisorRequiresENXIO(t *testing.T) {
+	for _, errno := range []unix.Errno{unix.ENXIO, unix.ENOENT, unix.ENODEV, unix.EACCES} {
+		err := &os.PathError{Op: "open", Path: "/dev/tty", Err: errno}
+		if want := errno == unix.ENXIO; fakeCpltAcceptsSupervisor(err) != want {
+			t.Errorf("fake cplt accepts %v: want %t", errno, want)
+		}
+	}
+	if fakeCpltAcceptsSupervisor(nil) {
+		t.Fatal("fake cplt accepted a controlling terminal")
+	}
 }

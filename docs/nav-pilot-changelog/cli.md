@@ -9,6 +9,7 @@ Endringer i installasjon, synkronisering, oppstart, klienter, telemetri og integ
 - Når oppstart krever cplt, men nav-pilot bare finner vanlig `copilot` på `PATH`, får du installasjonsrådet for cplt uten at nav-pilot sjekker Copilot-versjonen. En symlenke fra `copilot` til cplt får samme beskyttelse mot foreldreløse prosesser som en direkte cplt-oppstart (#3785).
 - Nav-pilot starter igjen i containere der `/dev/tty` mangler eller ikke kan leses. Nav-pilot sender bare `--supervisor-fd` når åpning av `/dev/tty` gir `ENXIO`, som bekrefter at økten ikke har en kontrollerende terminal. Ved andre feil starter nav-pilot uten overvåkingsrøret og uten advarsel om cplt-versjonen.
 - `nav-pilot doctor` finner cplt via symlenken `copilot` → `cplt` og kjører ikke vanlig `copilot --version`. En symlenke fra `cplt` til en fil som heter `copilot` teller ikke som en cplt-installasjon.
+- Når nav-pilot ikke kan bekrefte cplt-versjonen i en økt uten kontrollerende terminal, advarer nav-pilot om at prosesser kan fortsette å kjøre etter at nav-pilot avsluttes. Bare en bekreftet eldre versjon får rådet om å oppdatere. En `cplt`-symlenke til Copilot installert med npm teller ikke som en cplt-installasjon.
 
 ## 2026-12-07
 
