@@ -72,6 +72,7 @@ const (
 	ReasonRollbackTargetNotApproved = "RollbackTargetNotApproved"
 	ReasonRollbackTargetNotEligible = "RollbackTargetNotEligible"
 	ReasonRosRequired               = "RosRequired"
+	ReasonSandboxNotSupported       = "SandboxNotSupported"
 	ReasonSelfApproval              = "SelfApproval"
 	ReasonServerRevoked             = "ServerRevoked"
 	ReasonServiceUnavailable        = "ServiceUnavailable"

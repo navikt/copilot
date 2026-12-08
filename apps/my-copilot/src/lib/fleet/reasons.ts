@@ -216,6 +216,10 @@ export const REASONS = {
     v1: [400, "invalid_request"],
   },
   RosRequired: { v1: [422, "invalid_spec", "spec.rosRef"] },
+  SandboxNotSupported: {
+    text: () => "Fleet støtter foreløpig bare standard sandkasse. Fjern spec.sandbox eller bruk preset: standard.",
+    v1: [400, "invalid_request"],
+  },
   SelfApproval: {
     workload: (c) =>
       `Du sendte inn eller har allerede godkjent versjon ${c.generation}. En annen på ${c.team} eller team copilot må godkjenne den.`,

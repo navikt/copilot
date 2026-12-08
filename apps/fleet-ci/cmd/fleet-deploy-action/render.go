@@ -27,6 +27,7 @@ var (
 	txtLost        = reasonText{"feil-ukjent", "Utfallet er ukjent. Sjekk /fleet, og kjør jobben på nytt."}
 	txtUnavailable = reasonText{"feil-503", "Fleet er utilgjengelig eller satt på pause. Prøv igjen om %d sekunder."}
 	txtRateLimited = reasonText{"feil-429", "For mange forespørsler. Prøv igjen om %d sekunder."}
+	txtClient      = reasonText{"feil-klient", "Fleet-klienten er ikke bygd fra workflowen som kjører. Ingenting er sendt. Meld fra i #ki-produktutvikling-diskusjon."}
 	txtOther       = reasonText{"", "Fleet avviste forespørselen. Ingenting er bekreftet."}
 )
 
@@ -214,6 +215,9 @@ func ignoredList(s *summary, v view) {
 
 // renderResult turns the outcome of apply into the summary.
 func renderResult(v view, r result, submitted []object) summary {
+	if r.clientErr {
+		return fail(v, txtClient, txtClient.text)
+	}
 	if r.tokenErr != nil {
 		return fail(v, txtToken, txtToken.text)
 	}

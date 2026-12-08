@@ -96,9 +96,12 @@ type Config struct {
 	FleetControlAudience string
 	TexasTokenEndpoint   string // M2M token for fleet-control
 	// Agent ingress (#3768): all three set mounts /agent/v1/mcp, all empty is off.
-	AgentClientIDs         string // AGENT_INGRESS_CLIENT_IDS: azp of fleet-gateway-runtime's app
-	ActorJWTIssuer         string
-	ActorJWTAudience       string
+	AgentClientIDs   string // AGENT_INGRESS_CLIENT_IDS: azp of fleet-gateway-runtime's app
+	ActorJWTIssuer   string
+	ActorJWTAudience string
+	// AGENT_ASSERTION_KMS_KEYS (#3745): Cloud KMS key versions for Fleet-Agent-Assertion, the first signs.
+	// Unset: verified agent calls get 403 McpUnavailable and nothing goes upstream.
+	AgentAssertionKMSKeys  string
 	EntraScope             string
 	AzureClientID          string
 	AzureClientSecret      string
@@ -243,6 +246,7 @@ func loadConfigFromEnv() (*Config, error) {
 		AgentClientIDs:          strings.TrimSpace(os.Getenv("AGENT_INGRESS_CLIENT_IDS")),
 		ActorJWTIssuer:          strings.TrimSpace(os.Getenv("ACTOR_JWT_ISSUER")),
 		ActorJWTAudience:        strings.TrimSpace(os.Getenv("ACTOR_JWT_AUDIENCE")),
+		AgentAssertionKMSKeys:   strings.TrimSpace(os.Getenv("AGENT_ASSERTION_KMS_KEYS")),
 		EntraScope:              entraScope,
 		AzureClientID:           strings.TrimSpace(os.Getenv("AZURE_APP_CLIENT_ID")),
 		AzureClientSecret:       strings.TrimSpace(os.Getenv("AZURE_APP_CLIENT_SECRET")),

@@ -25,7 +25,7 @@ func TestCheckSwitches(t *testing.T) {
 		"vertex_garbage":    {map[string]string{"FLEET_VERTEX_PROXY": "true"}, true},
 		"vertex_empty":      {map[string]string{"FLEET_VERTEX_PROXY": ""}, false},
 	} {
-		if _, err := checkSwitches(env(tc.env)); (err != nil) != tc.wantErr {
+		if _, _, err := checkSwitches(env(tc.env)); (err != nil) != tc.wantErr {
 			t.Errorf("%s: err = %v, wantErr %v", name, err, tc.wantErr)
 		}
 	}
@@ -34,14 +34,14 @@ func TestCheckSwitches(t *testing.T) {
 func TestMuxServesOnlyHealth(t *testing.T) {
 	for path, want := range map[string]int{"/health": 200, "/ready": 200, "/": 404, "/runtime/v1/claim": 404, "/v1/models/gemini-4-neon:generateContent": 404} {
 		rec := httptest.NewRecorder()
-		newMux(nil).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		newMux(nil, nil).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		if rec.Code != want {
 			t.Errorf("%s: %d, want %d", path, rec.Code, want)
 		}
 	}
 	for _, p := range []string{"/health", "/ready"} {
 		rec := httptest.NewRecorder()
-		newMux(nil).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, p, nil))
+		newMux(nil, nil).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, p, nil))
 		if rec.Code != http.StatusMethodNotAllowed {
 			t.Errorf("POST %s: %d", p, rec.Code)
 		}

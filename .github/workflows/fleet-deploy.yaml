@@ -34,12 +34,48 @@ jobs:
       id-token: write
       contents: read
     steps:
+      # The client is built from navikt/copilot at the commit fleet-control allow-lists,
+      # before the caller's code is on disk, so nothing the caller controls reaches the build.
+      - name: Hent klientkilde
+        env:
+          WSHA: ${{ job.workflow_sha }}
+        run: |
+          if ! [[ "$WSHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "job.workflow_sha mangler eller har feil form" >&2
+            exit 1
+          fi
+          git init -q "$RUNNER_TEMP/fleet-client"
+          git -C "$RUNNER_TEMP/fleet-client" fetch -q --depth=1 https://github.com/navikt/copilot.git "$WSHA"
+          git -C "$RUNNER_TEMP/fleet-client" checkout -q --detach FETCH_HEAD
+          echo "Klientkilde: $(git -C "$RUNNER_TEMP/fleet-client" rev-parse HEAD)"
+      # Exact version and no cache: a restored module cache is not re-verified against go.sum.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # ratchet:actions/setup-go@v7.1.0
+        with:
+          go-version: 1.26.9
+          cache: false
+      - name: Bygg klient
+        working-directory: ${{ runner.temp }}/fleet-client/apps/fleet-ci/cmd/fleet-deploy-action
+        env:
+          WSHA: ${{ job.workflow_sha }}
+          GOWORK: 'off'
+          GOTOOLCHAIN: local
+          CGO_ENABLED: '0'
+          GOFLAGS: -mod=readonly
+          GOPROXY: https://proxy.golang.org,direct
+          GOSUMDB: sum.golang.org
+          GONOSUMDB: ''
+          GOPRIVATE: ''
+          GONOSUMCHECK: ''
+          GOINSECURE: ''
+        run: |
+          start=$(date +%s)
+          go build -trimpath -buildvcs=false -ldflags "-X main.builtFrom=$WSHA" -o "$RUNNER_TEMP/fleet-deploy" .
+          echo "Klient bygd på $(( $(date +%s) - start )) s." >> "$GITHUB_STEP_SUMMARY"
       # Read as data only: nothing from the checkout is executed.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      # The digest is set at release (docs/fleet/release.md), so the allow-listed workflow SHA also pins the binary.
       - name: Fleet
-        uses: docker://europe-north1-docker.pkg.dev/nais-management-233d/copilot/copilot-fleet-deploy-action@sha256:0000000000000000000000000000000000000000000000000000000000000000
         env:
           FLEET_CLUSTER: ${{ inputs.cluster }}
+        run: '"$RUNNER_TEMP/fleet-deploy"'

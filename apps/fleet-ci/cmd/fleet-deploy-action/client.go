@@ -37,6 +37,8 @@ type deps struct {
 type claims struct {
 	repositoryID int64
 	sha          string
+	workflowSHA  string
+	workflowRef  string
 }
 
 func mintToken(ctx context.Context, d deps, reqURL, reqToken, aud string) (string, claims, error) {
@@ -88,6 +90,8 @@ func decodeClaims(jwt string) (claims, error) {
 	var raw struct {
 		RepositoryID string `json:"repository_id"`
 		SHA          string `json:"sha"`
+		WorkflowSHA  string `json:"job_workflow_sha"`
+		WorkflowRef  string `json:"job_workflow_ref"`
 	}
 	if jerr := json.Unmarshal(b, &raw); jerr != nil {
 		return claims{}, errors.New("tokenet har feil form")
@@ -96,7 +100,7 @@ func decodeClaims(jwt string) (claims, error) {
 	if err != nil || id <= 0 || len(raw.SHA) != 40 {
 		return claims{}, errors.New("tokenet mangler repository_id eller sha")
 	}
-	return claims{repositoryID: id, sha: raw.SHA}, nil
+	return claims{repositoryID: id, sha: raw.SHA, workflowSHA: raw.WorkflowSHA, workflowRef: raw.WorkflowRef}, nil
 }
 
 type applySet struct {
@@ -199,6 +203,8 @@ type result struct {
 	unavailable bool
 	waitSeconds int
 	tokenErr    error
+	// clientErr: the token names another workflow commit than the one this binary was built from.
+	clientErr bool
 }
 
 // apply mints a token, POSTs and retries at most once, on a 503 or a
@@ -213,6 +219,9 @@ func apply(ctx context.Context, d deps, c cluster, reqURL, reqToken, sha string,
 		token, cl, err := mintToken(ctx, d, reqURL, reqToken, c.aud)
 		if err != nil {
 			return result{tokenErr: err}, nil
+		}
+		if !shaRe.MatchString(builtFrom) || cl.workflowSHA != builtFrom || !strings.HasPrefix(cl.workflowRef, workflowRefPrefix) {
+			return result{clientErr: true}, nil
 		}
 		if cl.sha != sha {
 			return result{tokenErr: errors.New("tokenet gjelder en annen commit enn checkouten")}, nil

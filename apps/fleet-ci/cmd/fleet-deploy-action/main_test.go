@@ -676,3 +676,38 @@ func TestDryRunResultsWithoutGeneration(t *testing.T) {
 		t.Fatal("an apply result without a generation was accepted")
 	}
 }
+
+func TestBuiltFromMustBeSHA(t *testing.T) {
+	for name, v := range map[string]string{"empty": "", "not hex": strings.Repeat("g", 40), "short": "abc"} {
+		t.Run(name, func(t *testing.T) {
+			old := builtFrom
+			builtFrom = v
+			t.Cleanup(func() { builtFrom = old })
+			f := newFake(t, noFleet(t))
+			f.wfSHA = v
+			out := f.run(t, workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")}), nil)
+			if out.code != 1 || len(f.tokens) != 0 || len(f.posts) != 0 {
+				t.Fatalf("code %d tokens %d posts %d", out.code, len(f.tokens), len(f.posts))
+			}
+			mustContain(t, out.summary, txtClient.text)
+		})
+	}
+}
+
+func TestTokenWorkflowMustMatchBuild(t *testing.T) {
+	for name, tc := range map[string]struct{ sha, ref string }{
+		"sha":          {sha: strings.Repeat("d", 40)},
+		"ref":          {ref: "navikt/other/.github/workflows/fleet-deploy.yaml@refs/tags/v1"},
+		"ref workflow": {ref: "navikt/copilot/.github/workflows/evil.yaml@refs/tags/v1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFake(t, noFleet(t))
+			f.wfSHA, f.wfRef = tc.sha, tc.ref
+			out := f.run(t, workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")}), nil)
+			if out.code != 1 || len(f.tokens) != 1 || len(f.posts) != 0 {
+				t.Fatalf("code %d tokens %d posts %d", out.code, len(f.tokens), len(f.posts))
+			}
+			mustContain(t, out.summary, txtClient.text)
+		})
+	}
+}

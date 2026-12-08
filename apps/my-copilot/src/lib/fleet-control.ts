@@ -324,12 +324,12 @@ export const API = "/apis/fleet.nav.no/v1alpha1";
 const ns = (namespace: string) => `${API}/namespaces/${seg(namespace)}`;
 
 // fleet-control pages lists (50 by default); follow metadata.continue so no page is silently dropped.
-async function fleetPaged<T>(path: string, decode: (v: unknown) => List<T> | null): Promise<List<T>> {
+async function fleetPaged<T>(path: string, decode: (v: unknown) => List<T> | null, param = "cursor"): Promise<List<T>> {
   const items: T[] = [];
   const seen = new Set<string>();
   let cursor = "";
   for (;;) {
-    const query = cursor ? `${path.includes("?") ? "&" : "?"}cursor=${encodeURIComponent(cursor)}` : "";
+    const query = cursor ? `${path.includes("?") ? "&" : "?"}${param}=${encodeURIComponent(cursor)}` : "";
     const list = await fleetGet(`${path}${query}`, "GET", undefined, decode);
     items.push(...list.items);
     cursor = list.metadata?.continue ?? "";
@@ -380,6 +380,8 @@ export const fleetApi = {
       contentHash,
     }),
   pending: () => fleetGet(`${API}/agentprofiles?awaitingApprovalBy=me`, "GET", undefined, agentList),
+  // Team copilot only; agentprofiles pages with ?continue=, unlike servers and bindings.
+  operatorQueue: () => fleetPaged(`${API}/agentprofiles?awaitingOperatorApproval=true`, agentList, "continue"),
   history: (kind: "mcpservers" | "agentprofiles", namespace: string, name: string) =>
     fleetGet<List<AuditEvent>>(`${ns(namespace)}/${kind}/${seg(name)}/history`),
   createServer: (namespace: string, name: string, spec: MCPServerSpec) =>

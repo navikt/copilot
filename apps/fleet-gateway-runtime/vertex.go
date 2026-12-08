@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,6 +41,7 @@ var uuidRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4
 type seams struct {
 	client                                *http.Client
 	issuerClient                          *http.Client // reaches the actor JWT issuer; nil is client
+	gatewayTLS                            *tls.Config  // the MCP proxy's TLS to fleet-gateway; nil is the system pool
 	fleetControl, metadata, iamCredential string
 	cacheConfig                           string
 }
@@ -236,7 +238,13 @@ func (n nullableID) String() string {
 }
 
 func (a *leaseAuthz) m2mToken(ctx context.Context) (string, error) {
-	resp, err := postJSON(ctx, a.client, a.texas, map[string]string{"identity_provider": "entra_id", "target": fleetControlAPI}, nil)
+	return texasToken(ctx, a.client, a.texas, fleetControlAPI)
+}
+
+// texasToken gets the runtime's own Entra app token for one target. Each target has its own call, so a token
+// for one app is never sent to another.
+func texasToken(ctx context.Context, c *http.Client, texas, target string) (string, error) {
+	resp, err := postJSON(ctx, c, texas, map[string]string{"identity_provider": "entra_id", "target": target}, nil)
 	if err != nil {
 		return "", err
 	}
