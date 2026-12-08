@@ -636,7 +636,7 @@ type extraCandidate struct {
 }
 
 // extraCandidates reads, before any lock, the objects this binding created that the apply no longer has,
-// sorted by name. proposeDeletions decides on them only after they are locked.
+// sorted by name in byte order (COLLATE "C"), the order Go compares in. proposeDeletions decides on them only after they are locked.
 func extraCandidates(ctx context.Context, tx pgx.Tx, uid string, objs []applyObject) ([]extraCandidate, error) {
 	present := make([]string, len(objs))
 	for i, o := range objs {
@@ -644,7 +644,7 @@ func extraCandidates(ctx context.Context, tx pgx.Tx, uid string, objs []applyObj
 	}
 	rows, err := tx.Query(ctx, `SELECT namespace, name, object_uid::text FROM binding_objects
 		WHERE binding_uid = $1::uuid AND kind = 'MCPServer' AND created_by_binding AND NOT (namespace || '/' || name = ANY($2))
-		ORDER BY name`, uid, present)
+		ORDER BY name COLLATE "C"`, uid, present)
 	if err != nil {
 		return nil, err
 	}
@@ -662,7 +662,7 @@ func proposeDeletions(ctx context.Context, tx pgx.Tx, c caller, uid, sha string,
 	out := []driftOut{}
 	for _, e := range cands {
 		r := e.row
-		if r == nil || r.UID != e.objUID || r.Status == "revoked" || r.Latest == 0 {
+		if r == nil || r.UID != e.objUID || r.Status == "revoked" {
 			continue
 		}
 		live := r.Pending
@@ -674,8 +674,14 @@ func proposeDeletions(ctx context.Context, tx pgx.Tx, c caller, uid, sha string,
 		}
 		var origin string
 		var by *string
-		if err := tx.QueryRow(ctx, `SELECT origin, binding_uid::text FROM server_versions WHERE namespace = $1 AND name = $2 AND version = $3`,
-			r.NS, r.Name, r.Latest).Scan(&origin, &by); err != nil {
+		// Its own statement after the lock: the locking statement's snapshot predates the wait, so a generation
+		// committed meanwhile would be missed.
+		err := tx.QueryRow(ctx, `SELECT origin, binding_uid::text FROM server_versions WHERE namespace = $1 AND name = $2
+			ORDER BY version DESC LIMIT 1`, r.NS, r.Name).Scan(&origin, &by)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
 			return nil, err
 		}
 		if origin != originCI || by == nil || *by != uid {

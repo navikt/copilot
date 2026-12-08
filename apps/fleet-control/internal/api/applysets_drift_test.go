@@ -6,8 +6,10 @@ import (
 	"net/http"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -225,5 +227,76 @@ func TestRealPostgresApplySetPreviewExpectedState(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &o); err != nil || code != http.StatusOK || len(*o.Status.Results) != 0 ||
 		len(o.Status.Causes) != 1 || o.Status.Causes[0].Reason != ReasonExistsOutsideGit {
 		t.Fatalf("preview of a /fleet server: %d %s", code, raw)
+	}
+}
+
+// A person's generation committed while the apply waits on the server lock is seen: no deletion proposal.
+func TestRealPostgresApplySetExtraSeesGenerationAfterWait(t *testing.T) {
+	e := newApplySetEnv(t)
+	e.boundBinding("team-a", "app", ciRepo)
+	a, b := readServerJSON("team-a", "a", "", "", "t1"), readServerJSON("team-a", "b", "", "", "t1")
+	e.applyAt(http.StatusCreated, "", shaN(1), "", a, b)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	tx, err := e.db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	for _, q := range []string{
+		`SELECT 1 FROM servers WHERE name = 'b' FOR UPDATE`,
+		`CREATE TEMP TABLE pv ON COMMIT DROP AS SELECT * FROM server_versions WHERE name = 'b'`,
+		`UPDATE pv SET version = 2, origin = 'person', submitted_by = 'A111111', submitted_by_kind = 'User',
+			submitted_by_oid = '00000000-0000-4000-8000-000041111111', binding_uid = NULL, ci_actor_id = NULL`,
+		`INSERT INTO server_versions SELECT * FROM pv`,
+	} {
+		if _, err = tx.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	done := make(chan string, 1)
+	go func() {
+		_, _, raw := e.postApplyRaw(applySetJSON(shaN(2), "team-a", "app", a), withSHA(shaN(2)))
+		done <- raw
+	}()
+	e.waitForLockWait()
+	if err = tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case raw := <-done:
+		if e.openProposals() != 0 {
+			t.Fatalf("proposed a person's generation: %s", raw)
+		}
+	case <-ctx.Done():
+		t.Fatal("apply did not finish")
+	}
+}
+
+// Candidates come back in Go's byte order whatever the column's collation, so the one sorted lock pass holds.
+func TestRealPostgresExtraCandidatesByteOrder(t *testing.T) {
+	e := newApplySetEnv(t)
+	e.boundBinding("team-a", "app", ciRepo)
+	objs := []string{}
+	for _, n := range []string{"ab", "a-c", "a0", "aa-z"} {
+		objs = append(objs, readServerJSON("team-a", n, "", "", "t1"))
+	}
+	e.applyAt(http.StatusCreated, "", shaN(1), "", objs...)
+	// Punctuation ignorable: "ab" sorts before "a-c" here, after it in byte order.
+	e.exec(`CREATE COLLATION shifted (provider = icu, locale = 'und-u-ka-shifted')`)
+	e.exec(`ALTER TABLE binding_objects ALTER COLUMN name TYPE text COLLATE shifted`)
+	ctx := context.Background()
+	tx, err := e.db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var uid string
+	if err = tx.QueryRow(ctx, `SELECT uid::text FROM repository_bindings`).Scan(&uid); err != nil {
+		t.Fatal(err)
+	}
+	cands, err := extraCandidates(ctx, tx, uid, nil)
+	if err != nil || len(cands) != 4 || !slices.IsSortedFunc(cands, func(x, y extraCandidate) int { return strings.Compare(x.name, y.name) }) {
+		t.Fatalf("candidates not in byte order: %v %+v", err, cands)
 	}
 }
