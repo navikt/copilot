@@ -462,7 +462,11 @@ func (d *DB) previewApply(ctx context.Context, c caller, gh *auth.GitHubClaims, 
 	out := previewOut{APIVersion: apiGroupVersion, Kind: "ApplySet", Status: previewStatus{Causes: []previewCause{}}}
 	results := []previewResultOut{}
 	out.Status.Results = &results
-	err := pgx.BeginTxFunc(ctx, d.pool, pgx.TxOptions{AccessMode: pgx.ReadOnly, IsoLevel: pgx.RepeatableRead}, func(tx pgx.Tx) error {
+	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
+		// dbConn only offers Begin; set the mode as the transaction's first statement.
+		if _, err := tx.Exec(ctx, "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"); err != nil {
+			return err
+		}
 		results, out.Status.Causes = results[:0], out.Status.Causes[:0]
 		if previewTxHook != nil {
 			if err := previewTxHook(ctx, tx); err != nil {
