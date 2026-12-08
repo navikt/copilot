@@ -248,6 +248,9 @@ func (s *server) submitServerHTTP(w http.ResponseWriter, r *http.Request, c call
 	if err != nil {
 		return err
 	}
+	if err = setDecision(r.Context(), w, db, "mcpservers", ns, name); err != nil {
+		return err
+	}
 	if auto != nil {
 		s.notifyServer(r.Context(), db, "auto", ns, name, "owner", auto...)
 	}

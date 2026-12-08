@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jackc/pgx/v5"
 	"log/slog"
 	"net/http"
 	"regexp"
@@ -265,9 +266,9 @@ type apisHandler func(w http.ResponseWriter, r *http.Request, c caller, db *DB) 
 // person, an oid or the right azp is 401; Texas, the team lookup or the
 // database unavailable is 503. Membership is checked by the handler, before
 // any lookup. delegated also lets a person's token from another app
-// through, with caller.ClientID set. Teams are looked up for both, so an
+// through, with caller.ClientID set. dryOK allows ?dryRun=All. Teams are looked up for both, so an
 // order through the app can require membership of the profile's team (F148).
-func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDirectory, kind string, delegated bool, h apisHandler) http.HandlerFunc {
+func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDirectory, kind string, delegated, dryOK bool, h apisHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// Always server-made: a caller-supplied value could carry personal data into audit and logs.
 		var id [16]byte
@@ -319,13 +320,32 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 			writeStatus(w, r, kind, errDBUnavailable)
 			return
 		}
+		ctx = context.WithValue(ctx, actorCtxKey{}, actorCtx{oid, s.operatorTeam})
+		dry, err := parseDryRun(r, dryOK)
+		if err != nil {
+			writeStatus(w, r, kind, err)
+			return
+		}
+		if dry {
+			writeStatus(w, r, kind, dryRun(ctx, w, r, db, func(ctx context.Context, w http.ResponseWriter, r *http.Request, tx *DB) error {
+				if displayName != "" {
+					// The same display name a real write stores, so the answer shows it too; rolled back with the rest.
+					// In a savepoint: a failure is logged and the write goes on, as without dryRun.
+					if err := pgx.BeginFunc(ctx, tx.pool, func(sp pgx.Tx) error { return (&DB{pool: sp}).rememberName(ctx, ident, displayName) }); err != nil {
+						slog.WarnContext(ctx, "store display name failed", "error", err)
+					}
+				}
+				return h(w, r.WithContext(ctx), c, tx)
+			}))
+			return
+		}
 		if r.Method != http.MethodGet && displayName != "" {
 			// A missing name only costs the UI a fallback to the team; never block the write.
 			if err := db.rememberName(ctx, ident, displayName); err != nil {
 				slog.WarnContext(ctx, "store display name failed", "error", err)
 			}
 		}
-		writeStatus(w, r, kind, h(w, r.WithContext(context.WithValue(ctx, actorCtxKey{}, actorCtx{oid, s.operatorTeam})), c, db))
+		writeStatus(w, r, kind, h(w, r.WithContext(ctx), c, db))
 	}
 }
 
@@ -392,7 +412,7 @@ func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID str
 		if len(row) != 1 || (row[0] != callerPerson && row[0] != callerPersonDelegated) {
 			panic(fmt.Sprintf("route %q has no person row in routeTable", rt.pattern))
 		}
-		h := s.apisFor(a, adminClientID, teams, rt.kind, row[0] == callerPersonDelegated, rt.h)
+		h := s.apisFor(a, adminClientID, teams, rt.kind, row[0] == callerPersonDelegated, dryRunnable[rt.pattern], rt.h)
 		if rt.pattern == "GET "+apisPrefix+"/agentprofiles" {
 			h = s.withProfileQueue(h)
 		}
