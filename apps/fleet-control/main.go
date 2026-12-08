@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -65,6 +66,10 @@ func run() error {
 	if err = authz.WithRuntimeGateway(runtimeGW, cluster); err != nil {
 		return err
 	}
+	orgID, err := githubOrgID(os.Getenv("FLEET_GITHUB_ORG_ID"))
+	if err != nil {
+		return err
+	}
 	a, err := api.New(api.Config{
 		Authz:         authz,
 		Teams:         teams,
@@ -76,6 +81,7 @@ func run() error {
 		OperatorGroupID:  strings.TrimSpace(os.Getenv("FLEET_CONTROL_OPERATOR_GROUP_ID")),
 		ProdCallerRoutes: os.Getenv("FLEET_PROD_CALLER_ROUTES"),
 		ProdCallerSubs:   os.Getenv("FLEET_PROD_CALLER_SUBS"),
+		GitHubOrgID:      orgID,
 		SlackWebhookURL:  cmp.Or(os.Getenv("FLEET_SLACK_WEBHOOK_URL"), os.Getenv("apiUrl")),
 	})
 	if err != nil {
@@ -99,4 +105,16 @@ func run() error {
 		return err
 	}
 	return nil
+}
+
+// githubOrgID parses FLEET_GITHUB_ORG_ID; empty is 0 (bindings refused).
+func githubOrgID(v string) (int64, error) {
+	if v = strings.TrimSpace(v); v == "" {
+		return 0, nil
+	}
+	id, err := strconv.ParseInt(v, 10, 64)
+	if err != nil || id <= 0 {
+		return 0, errors.New("FLEET_GITHUB_ORG_ID must be a positive integer")
+	}
+	return id, nil
 }

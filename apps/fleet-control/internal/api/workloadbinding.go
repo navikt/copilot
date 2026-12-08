@@ -150,7 +150,7 @@ func (s *server) resolveWorkloads(spec WorkloadBindingSpec) ([]BoundWorkload, er
 
 // --- storage ---
 
-type bindingRow struct {
+type wbRow struct {
 	NS, Name, UID      string
 	RV                 int64
 	Labels, Annots     string
@@ -165,8 +165,8 @@ const bindingRowCols = `r.namespace, r.name, r.uid::text, r.resource_version, r.
 	r.published_generation, r.pending_generation, r.revoked,
 	(SELECT COALESCE(max(generation), 0) FROM workload_binding_generations g WHERE g.namespace = r.namespace AND g.name = r.name), now()`
 
-func scanBindingRow(row pgx.Row) (bindingRow, error) {
-	var b bindingRow
+func scanWBRow(row pgx.Row) (wbRow, error) {
+	var b wbRow
 	err := row.Scan(&b.NS, &b.Name, &b.UID, &b.RV, &b.Labels, &b.Annots, &b.Created, &b.Published, &b.Pending, &b.Revoked, &b.Latest, &b.Now)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return b, errV1NotFound
@@ -174,8 +174,8 @@ func scanBindingRow(row pgx.Row) (bindingRow, error) {
 	return b, err
 }
 
-func lockWorkloadBinding(ctx context.Context, tx pgx.Tx, ns, name string) (bindingRow, error) {
-	return scanBindingRow(tx.QueryRow(ctx, `SELECT `+bindingRowCols+` FROM workload_binding_resources r WHERE r.namespace = $1 AND r.name = $2 FOR UPDATE`, ns, name))
+func lockWorkloadBinding(ctx context.Context, tx pgx.Tx, ns, name string) (wbRow, error) {
+	return scanWBRow(tx.QueryRow(ctx, `SELECT `+bindingRowCols+` FROM workload_binding_resources r WHERE r.namespace = $1 AND r.name = $2 FOR UPDATE`, ns, name))
 }
 
 type bindingGen struct {
@@ -425,10 +425,10 @@ const (
 	roleOperator = "operator"
 )
 
-// approveBinding records one approval of the pending generation and publishes
+// approveWB records one approval of the pending generation and publishes
 // it once it has every approval it needs. current holds each workload's
 // client id as resolved now: a change since submit leaves it pending.
-func (d *DB) approveBinding(ctx context.Context, c caller, role, ns, name string, gen int, hash string, current []BoundWorkload) error {
+func (d *DB) approveWB(ctx context.Context, c caller, role, ns, name string, gen int, hash string, current []BoundWorkload) error {
 	if c.Oid == "" {
 		return stErr(http.StatusForbidden, ReasonApproverNoOid, "your token has no oid; the four-eyes check needs one")
 	}
@@ -546,9 +546,9 @@ func cancelBindingJobs(ctx context.Context, tx pgx.Tx, c caller, ns, name string
 	return store.InsertAudits(ctx, tx, audits)
 }
 
-// revokeBinding stops the binding at once: its workloads are no longer live,
+// revokeWB stops the binding at once: its workloads are no longer live,
 // and binding the same workload again needs the operator group.
-func (d *DB) revokeBinding(ctx context.Context, c caller, by, ns, name, reason string) error {
+func (d *DB) revokeWB(ctx context.Context, c caller, by, ns, name, reason string) error {
 	return pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
 		row, err := lockWorkloadBinding(ctx, tx, ns, name)
 		if err != nil {
@@ -577,7 +577,7 @@ func (d *DB) revokeBinding(ctx context.Context, c caller, by, ns, name, reason s
 }
 
 func (d *DB) bindingObject(ctx context.Context, ns, name string) (WorkloadBindingV1, error) {
-	row, err := scanBindingRow(d.pool.QueryRow(ctx, `SELECT `+bindingRowCols+` FROM workload_binding_resources r WHERE r.namespace = $1 AND r.name = $2`, ns, name))
+	row, err := scanWBRow(d.pool.QueryRow(ctx, `SELECT `+bindingRowCols+` FROM workload_binding_resources r WHERE r.namespace = $1 AND r.name = $2`, ns, name))
 	if err != nil {
 		return WorkloadBindingV1{}, err
 	}
@@ -594,7 +594,7 @@ func (d *DB) bindingObjects(ctx context.Context, ns string) ([]WorkloadBindingV1
 	if err != nil {
 		return nil, err
 	}
-	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (bindingRow, error) { return scanBindingRow(row) })
+	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (wbRow, error) { return scanWBRow(row) })
 	if err != nil {
 		return nil, err
 	}
@@ -629,7 +629,7 @@ func profileReady(ctx context.Context, q store.Querier, ns, name string) (bool, 
 	return ok, err
 }
 
-func (d *DB) buildBinding(ctx context.Context, row bindingRow) (WorkloadBindingV1, error) {
+func (d *DB) buildBinding(ctx context.Context, row wbRow) (WorkloadBindingV1, error) {
 	gen := int64(row.Latest)
 	obj := WorkloadBindingV1{APIVersion: apiGroupVersion, Kind: "WorkloadBinding", Metadata: meta(row.NS, row.Name, row.UID, row.RV, row.Latest, row.Created, row.Labels, row.Annots)}
 	st := &obj.Status
@@ -738,10 +738,10 @@ func (s *server) getBinding(w http.ResponseWriter, r *http.Request, c caller, db
 	if err := s.teamReader(c, ns); err != nil {
 		return err
 	}
-	return writeBinding(r.Context(), w, db, ns, name, http.StatusOK)
+	return writeWB(r.Context(), w, db, ns, name, http.StatusOK)
 }
 
-func writeBinding(ctx context.Context, w http.ResponseWriter, db *DB, ns, name string, code int) error {
+func writeWB(ctx context.Context, w http.ResponseWriter, db *DB, ns, name string, code int) error {
 	obj, err := db.bindingObject(ctx, ns, name)
 	if err != nil {
 		return err
@@ -751,7 +751,7 @@ func writeBinding(ctx context.Context, w http.ResponseWriter, db *DB, ns, name s
 	return nil
 }
 
-func (s *server) createBinding(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
+func (s *server) createWB(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
 	return s.submitBindingHTTP(w, r, c, db, true)
 }
 
@@ -788,7 +788,7 @@ func (s *server) submitBindingHTTP(w http.ResponseWriter, r *http.Request, c cal
 	if create {
 		code = http.StatusCreated
 	}
-	return writeBinding(r.Context(), w, db, ns, in.Metadata.Name, code)
+	return writeWB(r.Context(), w, db, ns, in.Metadata.Name, code)
 }
 
 type bindingApproval struct {
@@ -821,10 +821,10 @@ func (s *server) approveBindingAs(role string) apisHandler {
 		if err != nil {
 			return err
 		}
-		if err := db.approveBinding(r.Context(), c, role, ns, name, body.Generation, body.ContentHash, current); err != nil {
+		if err := db.approveWB(r.Context(), c, role, ns, name, body.Generation, body.ContentHash, current); err != nil {
 			return err
 		}
-		return writeBinding(r.Context(), w, db, ns, name, http.StatusOK)
+		return writeWB(r.Context(), w, db, ns, name, http.StatusOK)
 	}
 }
 
@@ -844,10 +844,10 @@ func (s *server) revokeBindingHTTP(w http.ResponseWriter, r *http.Request, c cal
 	if err != nil {
 		return err
 	}
-	if err := db.revokeBinding(r.Context(), c, by, ns, name, reason); err != nil {
+	if err := db.revokeWB(r.Context(), c, by, ns, name, reason); err != nil {
 		return err
 	}
-	return writeBinding(r.Context(), w, db, ns, name, http.StatusOK)
+	return writeWB(r.Context(), w, db, ns, name, http.StatusOK)
 }
 
 // listAwaitingOperator is the operator group's queue: bindings whose pending

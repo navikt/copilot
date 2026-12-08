@@ -34,6 +34,7 @@ var routeTable = map[string][]callerType{
 	"GET /internal/v1/snapshots/registry":             {callerRegistry},
 	"GET /internal/v1/runtime/leases":                 {callerRuntimeGateway},
 	"POST /internal/v1/runtime/leases/{jobId}/budget": {callerRuntimeGateway},
+	"GET /internal/v1/runtime/orderertokens":          {callerGateway},
 	"POST /runtime/v1/claim":                          {callerRuntimeWorker},
 	"POST /runtime/v1/heartbeat":                      {callerRuntimeWorker},
 	"POST /runtime/v1/complete":                       {callerRuntimeWorker},

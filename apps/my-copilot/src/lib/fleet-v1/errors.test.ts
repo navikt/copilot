@@ -16,6 +16,7 @@ const outOfScope = [
   "JobNotActive",
   "KillSwitchOn",
   "LeaseEnded",
+  "McpUnavailable",
   "NotTeamMember",
   "OrdererUnknown",
   "OverSnapshotBudget",

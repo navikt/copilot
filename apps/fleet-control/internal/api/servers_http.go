@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -282,7 +283,7 @@ func (s *server) operatorOr(c caller, ns string) (string, error) {
 }
 
 func reasonText(raw string) (string, error) {
-	if t := strings.TrimSpace(raw); t != "" && len(t) <= 500 {
+	if t := strings.TrimSpace(raw); t != "" && utf8.RuneCountInString(t) <= 500 {
 		return t, nil
 	}
 	return "", stErr(http.StatusBadRequest, ReasonReasonRequired, "reason must be 1 to 500 characters")

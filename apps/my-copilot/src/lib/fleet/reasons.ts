@@ -123,6 +123,7 @@ export const REASONS = {
   KillSwitchOn: {},
   KindMismatch: { v1: [400, "invalid_request"] },
   LeaseEnded: {},
+  McpUnavailable: {},
   MethodNotAllowed: { v1: [400, "invalid_request"] },
   NameMismatch: { v1: [400, "invalid_request"] },
   NamespaceMismatch: { v1: [400, "invalid_request"] },
@@ -157,6 +158,7 @@ export const REASONS = {
     text: () => "Registernavnet er allerede i bruk av en annen MCP-server.",
     v1: [409, "registry_name_taken", "spec.registry.name"],
   },
+  RepositoryAlreadyBound: { v1: [409, "already_exists", "spec.repositoryID"] },
   RequestTooLarge: { v1: [413, "request_too_large"] },
   RollbackRevoked: {
     text: () =>

@@ -59,6 +59,8 @@ type AgentJobStatus struct {
 	// Orderer is the app for a delegated job; absent for a person via my-copilot.
 	Orderer      *Actor        `json:"orderer,omitempty"`
 	AgentProfile *BoundProfile `json:"agentProfile,omitempty"`
+	// Mcp is the person's MCP access for the job (#3744); absent when none was set up.
+	Mcp *McpStatus `json:"mcp,omitempty"`
 }
 
 // AgentJob is the AgentJob resource.
@@ -237,7 +239,7 @@ func ordererKey(c caller) (string, string) {
 
 const jobCols = `j.id, j.name, j.kind, j.params::text, j.state, j.on_expiry, j.attempts, j.max_attempts, j.result::text,
 	j.created_by, j.created_by_kind, COALESCE(j.created_by_client_id, ''), j.created_by_oid IS NOT NULL AND j.created_by_kind IS NOT NULL, j.orderer_client_id, j.submitted_spec::text, j.agent_profile_generation,
-	j.resource_version, j.created_at, j.updated_at, (SELECT min(l.created_at) FROM runtime_leases l WHERE l.job_id = j.id)`
+	j.resource_version, j.created_at, j.updated_at, (SELECT min(l.created_at) FROM runtime_leases l WHERE l.job_id = j.id), j.mcp_until, j.mcp_reason, EXISTS (SELECT 1 FROM runtime_orderer_tokens t WHERE t.job_id = j.id)`
 
 // jobWhere selects the caller's own jobs in a team: $1 team, $2 client, $3 subject.
 const jobWhere = ` FROM runtime_jobs j WHERE j.team = $1 AND j.orderer_client_id = $2 AND j.orderer_subject = $3`
@@ -259,9 +261,11 @@ func scanJob(row pgx.Row, ns string) (int64, AgentJob, error) {
 		profileGen            *int
 		rv                    int64
 		created, updated      time.Time
-		started               *time.Time
+		started, mcpUntil     *time.Time
+		mcpReason             *string
+		mcpStored             bool
 	)
-	err := row.Scan(&id, &name, &kind, &params, &state, &onExpiry, &attempts, &maxAttempts, &result, &by, &byKind, &byAzp, &byKnown, &client, &spec, &profileGen, &rv, &created, &updated, &started)
+	err := row.Scan(&id, &name, &kind, &params, &state, &onExpiry, &attempts, &maxAttempts, &result, &by, &byKind, &byAzp, &byKnown, &client, &spec, &profileGen, &rv, &created, &updated, &started, &mcpUntil, &mcpReason, &mcpStored)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, AgentJob{}, errV1NotFound
 	}
@@ -296,6 +300,7 @@ func scanJob(row pgx.Row, ns string) (int64, AgentJob, error) {
 	if profileGen != nil && j.Spec.AgentProfile != nil {
 		st.AgentProfile = &BoundProfile{Namespace: j.Spec.AgentProfile.Namespace, Name: j.Spec.AgentProfile.Name, Generation: *profileGen}
 	}
+	st.Mcp = mcpStatus(mcpUntil, mcpReason, attempts, mcpStored, time.Now())
 	if result != nil {
 		st.Result = json.RawMessage(*result)
 	}
@@ -504,6 +509,20 @@ func (s *server) createJobV1(w http.ResponseWriter, r *http.Request, c caller, d
 	}
 	orderHook()
 	var id int64
+	// Before the insert, so the token never outlives created_at + max runtime.
+	orderedAt := time.Now()
+	// Only a person via my-copilot: app-ordered jobs get no MCP in the pilot (design part 8).
+	mcp := s.orderer != nil && client == ""
+	// The id is reserved and the token sealed before any lock: KMS latency never holds the kill switch
+	// or profile locks. The checks below run under the locks as before.
+	var reserved int64
+	var token sealedToken
+	if mcp {
+		if seqErr := db.pool.QueryRow(ctx, `SELECT nextval(pg_get_serial_sequence('runtime_jobs', 'id'))`).Scan(&reserved); seqErr != nil {
+			return seqErr
+		}
+		token = s.orderer.prepare(ctx, r.Header.Get("Authorization"), reserved, c.Oid, orderedAt.Add(db.maxRuntimeOrDefault()))
+	}
 	err = pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
 		// In the insert's transaction, after the lock SetKillSwitch takes
 		// exclusively: a switch set meanwhile is seen, not raced (#2854).
@@ -541,16 +560,21 @@ func (s *server) createJobV1(w http.ResponseWriter, r *http.Request, c caller, d
 		if !live {
 			return invalid("spec.agentProfile", "%s/%s is not a published agent profile with active grants", p.Namespace, p.Name)
 		}
-		insErr := tx.QueryRow(ctx, `INSERT INTO runtime_jobs (team, kind, params, on_expiry, max_attempts, created_by, created_by_kind, created_by_client_id, created_by_oid,
+		insErr := tx.QueryRow(ctx, `INSERT INTO runtime_jobs (id, team, kind, params, on_expiry, max_attempts, created_by, created_by_kind, created_by_client_id, created_by_oid,
 				name, submitted_spec, orderer_client_id, orderer_subject, agent_profile_generation, orderer_issuer, orderer_client, orderer_sub,
 				workload_binding_uid, workload_binding_generation, workload_client_id)
-			VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, $15, $9::uuid, $10, $11::jsonb, $8, $12, $13,
-				CASE WHEN $8 <> '' THEN $14 END, NULLIF($8, ''), CASE WHEN $8 <> '' THEN $12 END, $16::uuid, $17, $18::uuid)
+			VALUES (COALESCE(NULLIF($16::bigint, 0), nextval(pg_get_serial_sequence('runtime_jobs', 'id'))), $1, $2, $3::jsonb, $4, $5, $6, $7, $15, $9::uuid, $10, $11::jsonb, $8, $12, $13,
+				CASE WHEN $8 <> '' THEN $14 END, NULLIF($8, ''), CASE WHEN $8 <> '' THEN $12 END, $17::uuid, $18, $19::uuid)
 			ON CONFLICT (team, orderer_client_id, orderer_subject, name) WHERE name IS NOT NULL DO NOTHING RETURNING id`,
 			ns, spec.Type, string(spec.Params), strings.ToLower(spec.OnExpiry), spec.MaxAttempts, actor.Name, actor.Kind, client, c.Oid,
-			name, string(specJSON), subject, p.Generation, entraIssuer, c.Azp, bindingUID, bindingGen, workloadClient).Scan(&id)
+			name, string(specJSON), subject, p.Generation, entraIssuer, c.Azp, reserved, bindingUID, bindingGen, workloadClient).Scan(&id)
 		if insErr != nil {
 			return insErr
+		}
+		if mcp {
+			if mcpErr := token.persist(ctx, tx, id, ns); mcpErr != nil {
+				return mcpErr
+			}
 		}
 		return jobAudit(ctx, tx, caller{Ident: actor.Name, Kind: actor.Kind, Oid: c.Oid, ClientID: c.Azp}, "job_created", ns, id, map[string]any{"name": name, "type": spec.Type, "orderer": client, "agent_profile": p.Namespace + "/" + p.Name, "generation": p.Generation})
 	})
