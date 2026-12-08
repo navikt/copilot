@@ -50,15 +50,16 @@ type Actor struct {
 	Self bool `json:"self,omitempty"`
 }
 
-// navIdentRe matches a NAVident.
-var navIdentRe = regexp.MustCompile(`^[A-Za-z][0-9]{6}$`)
+// identInDetail finds a NAVident anywhere in a string, also after _ - or . (Kari_A123456), but not inside a
+// longer run of letters and digits such as a content hash.
+var identInDetail = regexp.MustCompile(`(?:^|[^A-Za-z0-9])[A-Za-z][0-9]{6}(?:$|[^0-9])`)
 
-// identInText finds a NAVident or a UUID inside free text; a stored name holding one is not shown.
-var identInText = regexp.MustCompile(`\b[A-Za-z][0-9]{6}\b|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-`)
+// identInText is identInDetail or a UUID; a stored name holding either is not shown.
+var identInText = regexp.MustCompile(identInDetail.String() + `|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-`)
 
-// actorCtx is what newActor needs from the request: the caller, to set Self, and the operator team,
+// actorCtx is what newActor needs from the request: the caller's oid, to set Self, and the operator team,
 // the team an operator approval was made in.
-type actorCtx struct{ ident, operatorTeam string }
+type actorCtx struct{ oid, operatorTeam string }
 
 type actorCtxKey struct{}
 
@@ -67,16 +68,16 @@ func operatorTeamOf(ctx context.Context) string {
 	return a.operatorTeam
 }
 
-// newActor is the public Actor for a stored actor: kind, ident or app name, the name from person_names and
+// newActor is the public Actor for a stored actor: kind, ident or app name, the oid (only to set Self), the name from person_names and
 // the team it acted in. An unknown kind (rows before 005) gives nil, so the Actor is left out, never guessed.
-func newActor(ctx context.Context, kind, name, display, team string) *Actor {
+func newActor(ctx context.Context, kind, name, oid, display, team string) *Actor {
 	switch kind {
 	case "User":
 		if identInText.MatchString(display) {
 			display = ""
 		}
 		a, _ := ctx.Value(actorCtxKey{}).(actorCtx)
-		return &Actor{Kind: kind, DisplayName: display, Team: team, Self: a.ident != "" && a.ident == name}
+		return &Actor{Kind: kind, DisplayName: display, Team: team, Self: a.oid != "" && a.oid == oid}
 	case "Application", "CI":
 		return &Actor{Kind: "Application", Name: name, Team: team}
 	case "System":
@@ -328,7 +329,7 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 				slog.WarnContext(ctx, "store display name failed", "error", err)
 			}
 		}
-		writeStatus(w, r, kind, h(w, r.WithContext(context.WithValue(ctx, actorCtxKey{}, actorCtx{ident, s.operatorTeam})), c, db))
+		writeStatus(w, r, kind, h(w, r.WithContext(context.WithValue(ctx, actorCtxKey{}, actorCtx{oid, s.operatorTeam})), c, db))
 	}
 }
 

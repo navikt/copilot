@@ -192,7 +192,7 @@ type bindingGen struct {
 }
 
 func (g bindingGen) submitter(ctx context.Context) *Actor {
-	return newActor(ctx, g.SubKind, g.SubName, deref(g.SubDisplay), g.NS)
+	return newActor(ctx, g.SubKind, g.SubName, deref(g.SubOid), deref(g.SubDisplay), g.NS)
 }
 
 func (g bindingGen) pendingExpiresAt() time.Time { return g.CreatedAt.Add(pendingValidity) }
@@ -229,19 +229,19 @@ func loadBindingGen(ctx context.Context, q store.Querier, ns, name string, gen i
 	if err != nil {
 		return g, err
 	}
-	rows, err = q.Query(ctx, `SELECT role, approved_by, (SELECT n.name FROM person_names n WHERE n.ident = approved_by) FROM workload_binding_approvals
+	rows, err = q.Query(ctx, `SELECT role, approved_by, approved_by_oid::text, (SELECT n.name FROM person_names n WHERE n.ident = approved_by) FROM workload_binding_approvals
 		WHERE namespace = $1 AND name = $2 AND generation = $3 AND content_hash = $4`, ns, name, gen, g.Hash)
 	if err != nil {
 		return g, err
 	}
 	_, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (struct{}, error) {
-		var role, by string
+		var role, by, oid string
 		var display *string
-		scanErr := row.Scan(&role, &by, &display)
+		scanErr := row.Scan(&role, &by, &oid, &display)
 		if role == "team" {
-			g.team = newActor(ctx, "User", by, deref(display), ns)
+			g.team = newActor(ctx, "User", by, oid, deref(display), ns)
 		} else {
-			g.operator = newActor(ctx, "User", by, deref(display), operatorTeamOf(ctx))
+			g.operator = newActor(ctx, "User", by, oid, deref(display), operatorTeamOf(ctx))
 		}
 		return struct{}{}, scanErr
 	})

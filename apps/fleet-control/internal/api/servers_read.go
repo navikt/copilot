@@ -69,7 +69,7 @@ func (v versionRow) submitter(ctx context.Context) *Actor {
 	if kind == "" && v.SubName == "seed" {
 		kind = "System" // rows before 005; migration 009 does the same for audit
 	}
-	return newActor(ctx, kind, v.SubName, deref(v.SubDisplay), v.NS)
+	return newActor(ctx, kind, v.SubName, deref(v.SubOid), deref(v.SubDisplay), v.NS)
 }
 
 func (v versionRow) expiresAt() time.Time { return v.CreatedAt.Add(pendingValidity) }
@@ -87,9 +87,9 @@ func (v versionRow) approver(ctx context.Context) *Actor {
 		return nil
 	}
 	if *v.ApprovedBy == "auto" || *v.ApprovedBy == "seed" {
-		return newActor(ctx, "System", *v.ApprovedBy, "", "")
+		return newActor(ctx, "System", *v.ApprovedBy, "", "", "")
 	}
-	return newActor(ctx, "User", *v.ApprovedBy, deref(v.ApprovDisplay), operatorTeamOf(ctx))
+	return newActor(ctx, "User", *v.ApprovedBy, deref(v.ApprovOid), deref(v.ApprovDisplay), operatorTeamOf(ctx))
 }
 
 func deref(s *string) string {

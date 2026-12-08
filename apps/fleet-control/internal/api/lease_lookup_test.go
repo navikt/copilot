@@ -56,7 +56,7 @@ func TestLeaseLookupConfig(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("FLEET_LEASE_LOOKUP", tc.env)
-			api, err := New(Config{Authz: a})
+			api, err := New(Config{Authz: a, OperatorTeam: "team-b"})
 			if tc.want == 0 {
 				if err == nil || api != nil {
 					t.Fatal("New accepted invalid FLEET_LEASE_LOOKUP")

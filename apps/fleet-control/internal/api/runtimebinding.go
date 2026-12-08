@@ -45,31 +45,31 @@ type runtimeBinding struct {
 	Status     runtimeBindingStatus `json:"status"`
 }
 
-const bindingCols = `name, client_id, teams, state, generation, proposed_by, decided_by, decided_at, created_at,
+const bindingCols = `name, client_id, teams, state, generation, proposed_by, decided_by, decided_at, created_at, proposed_by_oid, COALESCE(decided_by_oid, ''),
 	(SELECT p.name FROM person_names p WHERE p.ident = proposed_by) AS proposed_name, (SELECT p.name FROM person_names p WHERE p.ident = decided_by) AS decided_name`
 
 func scanBinding(ctx context.Context, row pgx.Row) (runtimeBinding, error) {
 	var b runtimeBinding
-	var proposedBy string
+	var proposedBy, proposedOid, decidedOid string
 	var decidedBy, proposedName, decidedName *string
 	var created time.Time
 	err := row.Scan(&b.Metadata.Name, &b.Spec.ClientID, &b.Spec.Teams, &b.Status.Phase, &b.Metadata.Generation,
-		&proposedBy, &decidedBy, &b.Status.DecidedAt, &created, &proposedName, &decidedName)
+		&proposedBy, &decidedBy, &b.Status.DecidedAt, &created, &proposedOid, &decidedOid, &proposedName, &decidedName)
 	b.APIVersion, b.Kind = apiGroupVersion, "RuntimeBinding"
 	b.Metadata.CreationTimestamp = &created
-	b.Status.ProposedBy = bindingActor(ctx, proposedBy, proposedName)
+	b.Status.ProposedBy = bindingActor(ctx, proposedBy, proposedOid, proposedName)
 	if decidedBy != nil {
-		b.Status.DecidedBy = bindingActor(ctx, *decidedBy, decidedName)
+		b.Status.DecidedBy = bindingActor(ctx, *decidedBy, decidedOid, decidedName)
 	}
 	return b, err
 }
 
 // bindingActor is the env seeding (System) or an operator, who acts in the operator team.
-func bindingActor(ctx context.Context, by string, display *string) *Actor {
+func bindingActor(ctx context.Context, by, oid string, display *string) *Actor {
 	if by == envBinder {
-		return newActor(ctx, "System", by, "", "")
+		return newActor(ctx, "System", by, "", "", "")
 	}
-	return newActor(ctx, "User", by, deref(display), operatorTeamOf(ctx))
+	return newActor(ctx, "User", by, oid, deref(display), operatorTeamOf(ctx))
 }
 
 func bindingAudit(ctx context.Context, tx pgx.Tx, by caller, action, name string, gen int64, detail map[string]any) error {

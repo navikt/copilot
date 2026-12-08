@@ -53,7 +53,7 @@ func (s *server) operatorKind(kind string, h func(http.ResponseWriter, *http.Req
 			writeStatus(w, r, kind, errDBUnavailable)
 			return
 		}
-		writeStatus(w, r, kind, h(w, r.WithContext(context.WithValue(ctx, actorCtxKey{}, actorCtx{c.ident, s.operatorTeam})), caller{Ident: c.ident, Oid: c.oid, Azp: c.azp}, db))
+		writeStatus(w, r, kind, h(w, r.WithContext(context.WithValue(ctx, actorCtxKey{}, actorCtx{c.oid, s.operatorTeam})), caller{Ident: c.ident, Oid: c.oid, Azp: c.azp}, db))
 	}
 }
 
@@ -109,7 +109,7 @@ func listKillSwitches(w http.ResponseWriter, r *http.Request, _ caller, db *DB) 
 		if i.SetByOperator || i.Scope == "global" {
 			team = operatorTeamOf(r.Context())
 		}
-		i.SetBy = newActor(r.Context(), "User", by, display, team)
+		i.SetBy = newActor(r.Context(), "User", by, "", display, team)
 		return i, scanErr
 	})
 	if err != nil {
