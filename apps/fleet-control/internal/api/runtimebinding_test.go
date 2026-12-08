@@ -57,14 +57,24 @@ func TestRealPostgresBindingFourEyes(t *testing.T) {
 		t.Fatalf("client outside the manifest: %d, want 422", code)
 	}
 	// The body is a resource: apiVersion and kind are checked, a namespace is refused on a cluster resource.
-	for body, reason := range map[string]string{
-		`{"metadata":{"name":"rt"},"spec":{"clientID":"` + runtimeID + `","teams":["team-a"]}}`:                                                              ReasonKindMismatch,
-		`{"apiVersion":"fleet.nav.no/v1alpha1","kind":"MCPServer","metadata":{"name":"rt"},"spec":{}}`:                                                       ReasonKindMismatch,
-		`{"apiVersion":"fleet.nav.no/v1alpha1","kind":"RuntimeBinding","metadata":{"name":"rt","namespace":"team-a"},"spec":{}}`:                             ReasonNamespaceMismatch,
-		`{"apiVersion":"fleet.nav.no/v1alpha1","kind":"RuntimeBinding","metadata":{"name":"rt","labels":{"a":"b"}},"spec":{"clientID":"` + runtimeID + `"}}`: ReasonInvalid,
+	// Each case is otherwise valid, so only the field under test can cause the refusal.
+	valid := func(meta, head string) string {
+		return `{` + head + `"metadata":{"name":"rt"` + meta + `},"spec":{"clientID":"` + runtimeID + `","teams":["team-a"]}}`
+	}
+	const rb = `"apiVersion":"fleet.nav.no/v1alpha1","kind":"RuntimeBinding",`
+	for _, tc := range []struct {
+		body, reason string
+		code         int
+	}{
+		{valid("", ""), ReasonKindMismatch, 400},
+		{valid("", `"apiVersion":"fleet.nav.no/v1alpha1","kind":"MCPServer",`), ReasonKindMismatch, 400},
+		{valid("", `"apiVersion":"v1","kind":"RuntimeBinding",`), ReasonKindMismatch, 400},
+		{valid(`,"namespace":"team-a"`, rb), ReasonNamespaceMismatch, 400},
+		{valid(`,"labels":{"a":"b"}`, rb), ReasonInvalid, 422},
+		{valid(`,"annotations":{"a":"b"}`, rb), ReasonInvalid, 422},
 	} {
-		if rec := do(t, e.h, http.MethodPost, bindingsPath, opTok("C111111"), body); rec.Code != http.StatusBadRequest && rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `"reason":"`+reason+`"`) {
-			t.Errorf("%s: %d %s, want %s", body, rec.Code, rec.Body, reason)
+		if rec := do(t, e.h, http.MethodPost, bindingsPath, opTok("C111111"), tc.body); rec.Code != tc.code || !strings.Contains(rec.Body.String(), `"reason":"`+tc.reason+`"`) {
+			t.Errorf("%s: %d %s, want %d %s", tc.body, rec.Code, rec.Body, tc.code, tc.reason)
 		}
 	}
 	code, b := e.propose("C111111", "rt", runtimeID, `["team-a","team-a"]`)
@@ -117,7 +127,8 @@ func TestRealPostgresBindingFourEyes(t *testing.T) {
 		t.Fatalf("audit rows: %d, want 3", n)
 	}
 	// A revoked binding may be proposed again; the generation moves on.
-	if code, b := e.propose("C111111", "rt", runtimeID, `["team-a"]`); code != http.StatusCreated || b.Metadata.Generation != 2 {
+	if code, b := e.propose("C111111", "rt", runtimeID, `["team-a"]`); code != http.StatusCreated || b.Metadata.Generation != 2 ||
+		!hasCond(b.Status.Conditions, "Approved", "False", "AwaitingApproval", 2) || !hasCond(b.Status.Conditions, "Revoked", "False", "NotRevoked", 2) {
 		t.Fatalf("propose again: %d %+v", code, b)
 	}
 	// The proposer still cannot approve, but may revoke their own proposal.

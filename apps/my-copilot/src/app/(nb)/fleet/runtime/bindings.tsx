@@ -1,7 +1,8 @@
 "use client";
 
 import { BodyShort, Box, Heading, HStack, TextField, VStack } from "@navikt/ds-react";
-import { runtimeBindingPhase, type RuntimeBinding } from "@/lib/fleet-control";
+import type { RuntimeBinding } from "@/lib/fleet-control";
+import { runtimeBindingPhase } from "@/lib/fleet/conditions";
 import { actorName, isName } from "@/lib/fleet-names";
 import { ActionError, ConfirmForm, StatusTag, useFleetPost, type FieldErrors } from "../fleet-ui";
 import { date, type TagVariant } from "../fleet-status";
@@ -81,7 +82,7 @@ function Binding({ b, me }: { b: RuntimeBinding; me?: string }) {
           Foreslått av {actorName(s.proposedBy)}
           {b.metadata.creationTimestamp && ` ${date(b.metadata.creationTimestamp)}`}
         </BodyShort>
-        {s.decidedBy && (
+        {s.decidedBy && (state === "approved" || state === "revoked") && (
           <BodyShort size="small">
             {state === "revoked" ? "Tilgang fjernet" : "Godkjent"} av {actorName(s.decidedBy)}
             {s.decidedAt && ` ${date(s.decidedAt)}`}

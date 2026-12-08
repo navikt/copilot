@@ -64,6 +64,17 @@ describe("runtime bindings", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("En annen må godkjenne.");
   });
 
+  it("shows no decision and no approve button for a binding without conditions", () => {
+    const legacy = {
+      ...proposed(),
+      status: { proposedBy: proposed().status.proposedBy, decidedBy: { kind: "User", team: "copilot" } },
+    };
+    render(<RuntimeBindings items={[legacy as RuntimeBinding]} me="B222222" />);
+    expect(screen.getByText("Ukjent status")).toBeInTheDocument();
+    expect(screen.queryByText(/Godkjent av|Tilgang fjernet av/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Godkjenn Runtime-tilgang" })).toBeNull();
+  });
+
   it("asks before revoking, and has no revoke for a revoked binding", () => {
     const revoked = {
       ...proposed(),

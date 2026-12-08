@@ -20,7 +20,8 @@ import {
 } from "@navikt/ds-react";
 import { PersonIcon } from "@navikt/aksel-icons";
 import { actorName, refKey } from "@/lib/fleet-names";
-import { resubmitRequired, type AgentProfile, type MCPServer, type ServerRef } from "@/lib/fleet-control";
+import type { AgentProfile, MCPServer, ServerRef } from "@/lib/fleet-control";
+import { resubmitRequired } from "@/lib/fleet/conditions";
 import { APPROVER } from "@/lib/fleet-approval";
 import { ActionError, CardList, FleetTable, linkClass, useFleetPost } from "./fleet-ui";
 import { awaiting, waitingGrants } from "./fleet-status";

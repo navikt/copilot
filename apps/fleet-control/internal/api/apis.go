@@ -418,7 +418,7 @@ func methodNotAllowed(_ http.ResponseWriter, _ *http.Request, _ caller, _ *DB) e
 
 func discovery(w http.ResponseWriter, _ *http.Request, _ caller, _ *DB) error {
 	writeObject(w, http.StatusOK, map[string]any{
-		"kind": "discoveryResourceList", "apiVersion": "v1", "groupVersion": apiGroupVersion,
+		"kind": "APIResourceList", "apiVersion": "v1", "groupVersion": apiGroupVersion,
 		"resources": discoveryResources(),
 	})
 	return nil
@@ -440,15 +440,20 @@ type discoveryResource struct {
 	Verbs      []string `json:"verbs"`
 }
 
+// notOffered are routes that only refuse (405), so discovery does not offer them.
+var notOffered = map[string]bool{"PUT " + apisPrefix + "/namespaces/{namespace}/repositorybindings/{name}": true}
+
 // discoveryResources derives discovery from routeTable: a collection GET is list and POST create, an item
 // GET is get and PUT update, anything deeper a subresource. DELETE is never offered (resources are revoked).
 // A resource is namespaced when it has routes under namespaces/{namespace}, also if it has a cluster list.
+// It lists the whole surface: routes mounted only with the operator group or fleet-ci configured answer
+// 404 where they are not.
 var discoveryResources = sync.OnceValue(func() []discoveryResource {
 	byName := map[string]*discoveryResource{}
 	for pattern := range routeTable {
 		method, path, _ := strings.Cut(pattern, " ")
 		rest, ok := strings.CutPrefix(path, apisPrefix+"/")
-		if !ok || method == http.MethodDelete || rest == "{$}" || rest == "whoami" {
+		if !ok || method == http.MethodDelete || notOffered[pattern] || rest == "{$}" || rest == "whoami" {
 			continue
 		}
 		rest, namespaced := strings.CutPrefix(rest, "namespaces/{namespace}/")
@@ -470,8 +475,11 @@ var discoveryResources = sync.OnceValue(func() []discoveryResource {
 		}
 		r := byName[name]
 		if r == nil {
-			base, _, _ := strings.Cut(name, "/")
+			base, sub, _ := strings.Cut(name, "/")
 			r = &discoveryResource{Name: name, Kind: resourceKinds[base]}
+			if sub == "history" {
+				r.Kind = "AuditEvent"
+			}
 			byName[name] = r
 		}
 		r.Namespaced = r.Namespaced || namespaced
@@ -532,6 +540,8 @@ func decodeResource[S any](w http.ResponseWriter, r *http.Request, kind, ns, nam
 	switch {
 	case in.APIVersion != apiGroupVersion || in.Kind != kind:
 		return in, stErr(http.StatusBadRequest, ReasonKindMismatch, "apiVersion must be %s and kind %s", apiGroupVersion, kind)
+	case in.Metadata.Namespace != ns && ns == "":
+		return in, stErr(http.StatusBadRequest, ReasonNamespaceMismatch, "%s is cluster-scoped; leave metadata.namespace out", kind)
 	case in.Metadata.Namespace != ns:
 		return in, stErr(http.StatusBadRequest, ReasonNamespaceMismatch, "metadata.namespace must be %s, as in the path", ns)
 	case name != "" && in.Metadata.Name != name:

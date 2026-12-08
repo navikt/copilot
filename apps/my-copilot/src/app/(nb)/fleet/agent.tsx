@@ -20,13 +20,8 @@ import {
   VStack,
 } from "@navikt/ds-react";
 import { actorName, refKey } from "@/lib/fleet-names";
-import {
-  resubmitRequired,
-  type AgentProfile,
-  type AgentProfileSpec,
-  type AuditEvent,
-  type ServerRef,
-} from "@/lib/fleet-control";
+import type { AgentProfile, AgentProfileSpec, AuditEvent, ServerRef } from "@/lib/fleet-control";
+import { resubmitRequired } from "@/lib/fleet/conditions";
 import {
   ActionError,
   CardList,

@@ -206,7 +206,7 @@ func TestRouteTableCoversHandlers(t *testing.T) {
 		t.Fatal(err)
 	}
 	open := map[string]bool{`"GET /health"`: true, `"GET /ready"`: true, `"GET /metrics"`: true}
-	apisLoops := map[string]bool{"rt.pattern": true, "pattern": true}
+	apisLoops := map[string]bool{"rt.pattern": true}
 	direct := regexp.MustCompile(`\.Handle(?:Func)?\(\s*([^,]+),`)
 	for _, f := range files {
 		if strings.HasSuffix(f, "_test.go") || f == "authtable.go" {
@@ -345,6 +345,8 @@ func TestDiscoveryFromRouteTable(t *testing.T) {
 		"agentjobs/termination":      {Name: "agentjobs/termination", Namespaced: true, Kind: "AgentJob", Verbs: []string{"create"}},
 		"apps":                       {Name: "apps", Namespaced: true, Kind: "TeamApp", Verbs: []string{"list"}},
 		"applysets":                  {Name: "applysets", Kind: "ApplySet", Verbs: []string{"create"}},
+		"repositorybindings":         {Name: "repositorybindings", Namespaced: true, Kind: "RepositoryBinding", Verbs: []string{"get", "list", "create"}},
+		"agentprofiles/history":      {Name: "agentprofiles/history", Namespaced: true, Kind: "AuditEvent", Verbs: []string{"get"}},
 	} {
 		if g := got[name]; g.Name != want.Name || g.Namespaced != want.Namespaced || g.Kind != want.Kind || !slices.Equal(g.Verbs, want.Verbs) {
 			t.Errorf("%s = %+v, want %+v", name, g, want)
@@ -352,5 +354,34 @@ func TestDiscoveryFromRouteTable(t *testing.T) {
 	}
 	if _, ok := got["whoami"]; ok {
 		t.Error("whoami is not a resource")
+	}
+}
+
+// The discovery answer keeps the Kubernetes kind, so a standard client can read it.
+func TestDiscoveryAnswer(t *testing.T) {
+	rec := httptest.NewRecorder()
+	if err := discovery(rec, httptest.NewRequest(http.MethodGet, "/", nil), caller{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(rec.Body.String(), `{"apiVersion":"v1","groupVersion":"fleet.nav.no/v1alpha1","kind":"APIResourceList","resources":[`) {
+		t.Fatalf("discovery: %s", rec.Body)
+	}
+}
+
+// apisRoutes refuses a team route whose row is not a person row: the table, not the route list, decides.
+func TestAPIsRoutesNeedPersonRow(t *testing.T) {
+	const p = "GET " + apisPrefix + "/whoami"
+	old := routeTable[p]
+	t.Cleanup(func() { routeTable[p] = old })
+	for _, row := range [][]callerType{nil, {callerGateway}, {callerPerson, callerGateway}} {
+		routeTable[p] = row
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("row %v: apisRoutes mounted whoami", row)
+				}
+			}()
+			newServer().apisRoutes(http.NewServeMux(), testAuthz(t), adminID, testTeams)
+		}()
 	}
 }

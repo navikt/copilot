@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { BodyLong } from "@navikt/ds-react";
-import { fleetApi, fleetLoad, requireFleet, runtimeBindingPhase } from "@/lib/fleet-control";
+import { fleetApi, fleetLoad, requireFleet } from "@/lib/fleet-control";
+import { runtimeBindingPhase } from "@/lib/fleet/conditions";
 import { FleetFrame, fleetRobots } from "../frame";
 import { FleetProblemAlert, KortFortalt } from "../fleet-ui";
 import { RuntimeBindings } from "./bindings";
