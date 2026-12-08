@@ -114,6 +114,13 @@ func TestCpltSupervisorReader(t *testing.T) {
 	if value == "" {
 		return
 	}
+	tty, ttyErr := os.OpenFile("/dev/tty", os.O_RDONLY|unix.O_NOCTTY|unix.O_NONBLOCK, 0)
+	if ttyErr == nil {
+		_ = tty.Close()
+	}
+	if !fakeCpltAcceptsSupervisor(ttyErr) {
+		t.Fatalf("cannot verify absence of a controlling terminal: %v", ttyErr)
+	}
 	fd, err := strconv.Atoi(value)
 	if err != nil {
 		t.Fatal(err)
@@ -133,4 +140,21 @@ func TestCpltSupervisorReader(t *testing.T) {
 		t.Fatalf("read after parent death = %d, %v; want EOF", n, err)
 	}
 	fmt.Println("EOF")
+}
+
+// cplt's src/supervisor.rs accepts only ENXIO as proof there is no controlling terminal.
+func fakeCpltAcceptsSupervisor(ttyErr error) bool {
+	return errors.Is(ttyErr, unix.ENXIO)
+}
+
+func TestFakeCpltSupervisorRequiresENXIO(t *testing.T) {
+	for _, errno := range []unix.Errno{unix.ENXIO, unix.ENOENT, unix.ENODEV, unix.EACCES} {
+		err := &os.PathError{Op: "open", Path: "/dev/tty", Err: errno}
+		if want := errno == unix.ENXIO; fakeCpltAcceptsSupervisor(err) != want {
+			t.Errorf("fake cplt accepts %v: want %t", errno, want)
+		}
+	}
+	if fakeCpltAcceptsSupervisor(nil) {
+		t.Fatal("fake cplt accepted a controlling terminal")
+	}
 }

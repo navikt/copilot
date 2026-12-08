@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"syscall"
@@ -17,6 +18,7 @@ import (
 )
 
 const supervisorVersion = "cplt 2026.12.08-081233-8c7c175"
+const wantUnverifiedSupervisorWarning = "kunne ikke bekrefte cplt-versjonen, så kjøring uten terminal er ikke beskyttet mot foreldreløse prosesser.\n"
 
 func fakeSupervisorCplt(t *testing.T, body string) string {
 	t.Helper()
@@ -56,7 +58,7 @@ func TestCpltSupervisorFDRemap(t *testing.T) {
 	}
 	cmd := exec.Command(path, "--", "-p")
 	cmd.ExtraFiles = []*os.File{os.Stdin}
-	if err := (checkedCplt{path, info}).start(cmd, reader); err != nil {
+	if err := (checkedCplt{path: path, info: info}).start(cmd, reader); err != nil {
 		t.Fatal(err)
 	}
 	if err := cmd.Wait(); err != nil {
@@ -163,6 +165,30 @@ func runSupervisorLaunch(t *testing.T, headless bool) ([]byte, error) {
 	return captureLaunchStderr(t, w, r)
 }
 
+func TestRunSupervisorLaunchClosesStderrPipe(t *testing.T) {
+	fakeSupervisorCplt(t, "exit 0")
+	// A GC cycle could close a leaked reader before /dev/fd is inspected.
+	previous := debug.SetGCPercent(-1)
+	defer debug.SetGCPercent(previous)
+	if _, err := runSupervisorLaunch(t, false); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadDir("/dev/fd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runSupervisorLaunch(t, false); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.ReadDir("/dev/fd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after) != len(before) {
+		t.Fatalf("open descriptors before launch: %d, after: %d", len(before), len(after))
+	}
+}
+
 func TestCpltSupervisorWithoutCplt(t *testing.T) {
 	previous := cpltVersionOut
 	cpltVersionOut = ""
@@ -235,7 +261,7 @@ func TestCpltSupervisorSymlinks(t *testing.T) {
 			}
 			want := "supervisor fd open\n"
 			if !tc.wantFD {
-				want = cpltSupervisorWarning() + "\n"
+				want = wantUnverifiedSupervisorWarning
 			}
 			if string(stderr) != want {
 				t.Fatalf("stderr = %q, want %q", stderr, want)
@@ -269,33 +295,41 @@ func TestCpltSupervisorNewCpltGetsPipe(t *testing.T) {
 	if !strings.HasPrefix(args, "--supervisor-fd=") {
 		t.Fatalf("pipe not passed: %q", args)
 	}
-	if strings.Contains(stderr, cpltSupervisorWarning()) {
+	if strings.Contains(stderr, "foreldreløse prosesser") {
 		t.Fatalf("unexpected warning: %q", stderr)
 	}
 }
 
-func TestCpltSupervisorOldCpltWarnsAndLaunches(t *testing.T) {
-	for name, answer := range map[string]string{
-		"old":        "echo 'cplt 2026.12.08-081232-8c7c175'",
-		"unstamped":  "echo 'cplt 0.0.0'",
-		"malformed":  "echo 'cplt 2027.13.08-081233-8c7c175'",
-		"unreadable": "echo '" + supervisorVersion + "'; exit 1",
+func TestCpltSupervisorWarnsAndLaunchesWithoutPipe(t *testing.T) {
+	for _, tc := range []struct{ name, answer, want string }{
+		{"old", "echo 'cplt 2026.12.08-081232-8c7c175'", "cplt er eldre enn 2026.12.08-081233, så kjøring uten terminal er ikke beskyttet mot foreldreløse prosesser. Oppdater med: "},
+		{"unstamped", "echo 'cplt 0.0.0'", wantUnverifiedSupervisorWarning},
+		{"invalid old date", "echo 'cplt 2026.11.31-081233-8c7c175'", wantUnverifiedSupervisorWarning},
+		{"failed", "echo '" + supervisorVersion + "'; exit 1", wantUnverifiedSupervisorWarning},
+		{"timed out", "exec /bin/sleep 30", wantUnverifiedSupervisorWarning},
 	} {
-		t.Run(name, func(t *testing.T) {
-			args, stderr := launchSupervised(t, answer, true)
-			if strings.Contains(args, cpltSupervisorFlag) {
-				t.Fatalf("old cplt got the supervisor flag: %q", args)
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.name == "timed out" {
+				t.Cleanup(StubCpltVersion(supervisorVersion))
 			}
-			if n := strings.Count(stderr, cpltSupervisorWarning()+"\n"); n != 1 {
-				t.Fatalf("want the warning once, got %d: %q", n, stderr)
+			args, stderr := launchSupervised(t, tc.answer, true)
+			if strings.Contains(args, cpltSupervisorFlag) {
+				t.Fatalf("cplt got the supervisor flag: %q", args)
+			}
+			want := tc.want
+			if tc.name == "old" {
+				want += cpltUpgradeHint() + "\n"
+			}
+			if stderr != want {
+				t.Fatalf("stderr = %q, want %q", stderr, want)
 			}
 		})
 	}
 }
 
 func TestCpltSupervisorTTYLaunchUnchanged(t *testing.T) {
-	args, stderr := launchSupervised(t, "echo 'cplt 2026.12.08-081232-8c7c175'", false)
-	if strings.Contains(args, cpltSupervisorFlag) || strings.Contains(stderr, cpltSupervisorWarning()) {
+	args, stderr := launchSupervised(t, "echo 'cplt 0.0.0'", false)
+	if strings.Contains(args, cpltSupervisorFlag) || strings.Contains(stderr, "foreldreløse prosesser") {
 		t.Fatalf("TTY launch changed: args %q stderr %q", args, stderr)
 	}
 }
@@ -313,7 +347,7 @@ func TestCpltSupervisorChangedBinaryStops(t *testing.T) {
 	}
 	defer writer.Close()
 	cmd := exec.Command(path)
-	if err := (checkedCplt{path, info}).start(cmd, reader); !errors.Is(err, ErrCpltChanged) || cmd.Process != nil {
+	if err := (checkedCplt{path: path, info: info}).start(cmd, reader); !errors.Is(err, ErrCpltChanged) || cmd.Process != nil {
 		t.Fatalf("start = %v, process %v; want ErrCpltChanged and no process", err, cmd.Process)
 	}
 }
@@ -356,7 +390,7 @@ func TestCpltSupervisionRequiresENXIO(t *testing.T) {
 			if (closeSupervision != nil) != tc.wantPipe || strings.Contains(args, cpltSupervisorFlag) != tc.wantPipe {
 				t.Fatalf("want pipe %t, got cleanup=%t and args %q", tc.wantPipe, closeSupervision != nil, args)
 			}
-			if strings.Contains(stderr, cpltSupervisorWarning()) {
+			if strings.Contains(stderr, "foreldreløse prosesser") {
 				t.Fatalf("unexpected warning: %q", stderr)
 			}
 		})
@@ -442,7 +476,7 @@ func TestCpltSupervisorOverwrittenInPlaceStops(t *testing.T) {
 	}
 	defer writer.Close()
 	cmd := exec.Command(path)
-	if err := (checkedCplt{path, info}).start(cmd, reader); !errors.Is(err, ErrCpltChanged) || cmd.Process != nil {
+	if err := (checkedCplt{path: path, info: info}).start(cmd, reader); !errors.Is(err, ErrCpltChanged) || cmd.Process != nil {
 		t.Fatalf("start = %v, process %v; want ErrCpltChanged and no process", err, cmd.Process)
 	}
 }

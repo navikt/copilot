@@ -24,9 +24,10 @@ const (
 //lint:ignore ST1005 This is the complete message printed by the CLI.
 var ErrCpltChanged = errors.New("cplt ble byttet ut under oppstart. Prøv igjen.")
 
-// cpltSupervisorWarning is printed when a launch without a terminal runs an older cplt unsupervised.
-// Call it only on that path: the upgrade hint looks up cplt on PATH.
-func cpltSupervisorWarning() string {
+func (c checkedCplt) warning() string {
+	if c.skipReason == cpltVersionUnverified {
+		return "kunne ikke bekrefte cplt-versjonen, så kjøring uten terminal er ikke beskyttet mot foreldreløse prosesser."
+	}
 	return "cplt er eldre enn " + cpltSupervisorFloor + ", så kjøring uten terminal er ikke beskyttet mot foreldreløse prosesser. Oppdater med: " + cpltUpgradeHint()
 }
 
@@ -78,11 +79,18 @@ func PrepareCpltSupervision() func() {
 	}
 }
 
-// checkedCplt is the zero value when cplt is too old for --supervisor-fd or its
-// version cannot be read: the launch then proceeds without the pipe.
+type cpltSupervisorSkipReason uint8
+
+const (
+	cpltVersionUnverified cpltSupervisorSkipReason = iota
+	cpltVersionTooOld
+)
+
+// checkedCplt carries a verified binary or, if path is empty, why it cannot be supervised.
 type checkedCplt struct {
-	path string
-	info os.FileInfo
+	path       string
+	info       os.FileInfo
+	skipReason cpltSupervisorSkipReason
 }
 
 func checkCpltSupervision(path string) (checkedCplt, error) {
@@ -123,20 +131,21 @@ func probeCpltSupervision(path string) checkedCplt {
 	}
 	// Cached versions can belong to a binary that was replaced since startup.
 	out, err := runStagedProbeAs(cpltProbeTimeout, path, argv0, "--version")
-	if err == nil {
-		// Share the answer with the staged floor check, so it does not probe again.
-		cpltVersionMu.Lock()
-		if cpltVersionOut == "" {
-			cpltVersionOut = out
-		}
-		cpltVersionMu.Unlock()
-	}
-	stamp := cpltStamp(out)
-	if err != nil || stamp < cpltSupervisorFloor {
+	if err != nil {
 		return checkedCplt{}
 	}
+	// Share the answer with the staged floor check, so it does not probe again.
+	cpltVersionMu.Lock()
+	if cpltVersionOut == "" {
+		cpltVersionOut = out
+	}
+	cpltVersionMu.Unlock()
+	stamp := cpltStamp(out)
 	if _, err := time.Parse("2006.01.02-150405", stamp); err != nil {
 		return checkedCplt{}
+	}
+	if stamp < cpltSupervisorFloor {
+		return checkedCplt{skipReason: cpltVersionTooOld}
 	}
 	return checkedCplt{path: path, info: info}
 }

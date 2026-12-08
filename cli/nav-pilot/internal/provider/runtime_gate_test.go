@@ -396,6 +396,38 @@ func TestCpltVersionRejectsAliasToCopilot(t *testing.T) {
 	}
 }
 
+func TestCpltVersionRejectsNpmCopilotAlias(t *testing.T) {
+	previous := cpltVersionOut
+	cpltVersionOut = ""
+	t.Cleanup(func() { cpltVersionOut = previous })
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	marker := filepath.Join(dir, "probed")
+	t.Setenv("PROBE_MARKER", marker)
+	loader := filepath.Join(dir, "node_modules", "@github", "copilot", "npm-loader.js")
+	if err := os.MkdirAll(filepath.Dir(loader), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := testhome.WriteExec(loader, "#!/bin/sh\n: > \"$PROBE_MARKER\"\necho 'GitHub Copilot CLI 1.0.81'\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(loader, filepath.Join(dir, "copilot")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("copilot", filepath.Join(dir, "cplt")); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := probeCpltVersion(); !errors.Is(err, errCpltNotFound) || out != "" {
+		t.Errorf("cplt version = %q, %v; want missing cplt", out, err)
+	}
+	if cpltVersionOut != "" {
+		t.Errorf("cplt cache contains %q", cpltVersionOut)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("Copilot's npm loader was probed: %v", err)
+	}
+}
+
 // fakeCpltOnPath puts an inert executable named cplt at the front of PATH, so
 // vector tests resolve a binary without any real cplt being installed.
 func fakeCpltOnPath(t *testing.T) {
