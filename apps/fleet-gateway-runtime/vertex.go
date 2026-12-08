@@ -63,13 +63,13 @@ func newVertexProxy(getenv func(string) string, s seams) (*vertexproxy.Handler, 
 		Enabled: true, Project: vertexproxy.DevProject,
 		Price:  vertexproxy.Price{InputPerMTok: in, OutputPerMTok: out},
 		Issuer: getenv("AZURE_OPENID_CONFIG_ISSUER"), Audience: getenv("AZURE_APP_CLIENT_ID"), Role: getenv("FLEET_VERTEX_ROLE"),
-		MaxBodyBytes: 4 << 20, MaxResponseBytes: 8 << 20, MaxOutputTokens: 32_768,
+		MaxBodyBytes: 1 << 20, MaxResponseBytes: 8 << 20, MaxOutputTokens: 32_768,
 		CallDeadline: vertexproxy.MaxCallDeadline, RevalidateEvery: 5 * time.Second,
 	}
 	return vertexproxy.New(cfg, vertexproxy.Deps{
 		Verifier: &texasVerifier{url: introspect, client: s.client},
 		Authz:    &leaseAuthz{base: s.fleetControl, texas: tokenURL, client: s.client},
-		Ledger:   vertexproxy.NewMemLedger(), // shortcut: one replica, memory only; the shared Postgres ledger comes before more replicas
+		Ledger:   vertexproxy.NewMemLedger(), // shortcut: one replica, memory only; replaced by the fleet-control ledger per job (#3573) before pilot traffic
 		Audit:    &stdoutAudit{w: os.Stdout},
 		Tokens:   &saTokens{metadata: s.metadata, iam: s.iamCredential, client: s.client},
 	})
@@ -404,7 +404,7 @@ func (a *stdoutAudit) Record(_ context.Context, r vertexproxy.AuditRecord) error
 	return err
 }
 
-// maxVertexInFlight bounds memory. Measured (TestPeakMemoryFourMaxCalls): 4 calls at the body, response and part
+// maxVertexInFlight bounds memory. Measured (TestPeakMemoryFourMaxCalls) with the earlier 4 MiB body cap: 4 calls at the body, response and part
 // limits peaked at 187-213 MiB RSS accepted and 82-87 MiB refused, test harness included, under the 256 MiB limit. An OOM would also wipe the in-memory ledger.
 const maxVertexInFlight = 4
 

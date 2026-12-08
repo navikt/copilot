@@ -30,6 +30,7 @@ type fakeAuthz struct {
 	grant      Grant
 	anyAlias   bool // grants every alias, to test the proxy's own allowlist
 	loose      bool // skips the lease comparison, to test the proxy's own check
+	perJob     bool // takes the job ID from the request, for calls of several jobs
 	leases     Leases
 	until      atomic.Value // time.Time: the lease end the next answer confirms; unset is an hour ahead
 	onGrant    func(*Lease)
@@ -55,6 +56,9 @@ func (f *fakeAuthz) Authorize(_ context.Context, azp, job, lease, alias string) 
 		return Grant{}, ErrNoAccess
 	}
 	g := f.grant
+	if f.perJob {
+		g.JobID = job
+	}
 	g.Lease = f.publish(g)
 	if f.onGrant != nil {
 		f.onGrant(g.Lease)
@@ -465,8 +469,8 @@ func TestTokenFailureRefunds(t *testing.T) {
 
 func TestCapDenialAtHandler(t *testing.T) {
 	e := newEnv(t)
-	// One call reserves about 4100 micro-USD, so a 5000 cap fits one.
-	if err := e.ledger.SetCap("copilot", 5000, "hans", "test", t0); err != nil {
+	// One call reserves about 4100 micro-USD, so a job cap of a tenth of 50000 fits one.
+	if err := e.ledger.SetCap("copilot", 50000, "hans", "test", t0); err != nil {
 		t.Fatal(err)
 	}
 	if w := e.do(goodPath, goodBody, nil); w.Code != 200 {
@@ -492,7 +496,7 @@ func TestConcurrentReservationsNeverPassCap(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if l.Reserve(context.Background(), "t", fmt.Sprint("c", i), 1000, t0, nil) == nil {
+			if l.Reserve(context.Background(), "t", fmt.Sprint("j", i), fmt.Sprint("c", i), 1000, t0, nil) == nil {
 				ok.Add(1)
 			}
 		}()
@@ -523,10 +527,10 @@ func TestLedgerReplayAndMonth(t *testing.T) {
 	l := NewMemLedger()
 	ctx := context.Background()
 	late := time.Date(2026, 12, 31, 23, 59, 58, 0, time.UTC)
-	if err := l.Reserve(ctx, "t", "c1", 1000, late, nil); err != nil {
+	if err := l.Reserve(ctx, "t", "j", "c1", 1000, late, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.Reserve(ctx, "t", "c1", 1000, late, nil); !errors.Is(err, ErrDuplicate) {
+	if err := l.Reserve(ctx, "t", "j", "c1", 1000, late, nil); !errors.Is(err, ErrDuplicate) {
 		t.Fatal("duplicate call id must be refused")
 	}
 	if _, err := l.Settle(ctx, "c1", 400); err != nil { // settled in January, refunded to December
@@ -541,17 +545,17 @@ func TestLedgerReplayAndMonth(t *testing.T) {
 	if l.used["t|2026-12"] != 400 || l.used["t|2027-01"] != 0 {
 		t.Fatalf("%v", l.used)
 	}
-	if err := l.Reserve(ctx, "t", "c2", 0, late, nil); err == nil {
+	if err := l.Reserve(ctx, "t", "j", "c2", 0, late, nil); err == nil {
 		t.Fatal("zero amount")
 	}
 }
 
 func TestSingleCallOverCapAndOverflow(t *testing.T) {
 	l := NewMemLedger()
-	if err := l.Reserve(context.Background(), "t", "c", DefaultCapMicroUSD+1, t0, nil); !errors.Is(err, ErrCapExceeded) {
+	if err := l.Reserve(context.Background(), "t", "j", "c", DefaultCapMicroUSD+1, t0, nil); !errors.Is(err, ErrCapExceeded) {
 		t.Fatal("single reservation above the cap")
 	}
-	if err := l.Reserve(context.Background(), "t", "d", 1<<62, t0, nil); !errors.Is(err, ErrCapExceeded) {
+	if err := l.Reserve(context.Background(), "t", "j", "d", 1<<62, t0, nil); !errors.Is(err, ErrCapExceeded) {
 		t.Fatal("huge reservation")
 	}
 }
@@ -597,7 +601,7 @@ func TestLeaseLostCancelsOpenCall(t *testing.T) {
 	}
 	go func() {
 		<-started
-		e.authz.revalidate.Store(errors.New("cancelled"))
+		e.authz.revalidate.Store(ErrNoAccess)
 	}()
 	w := e.do(goodPath, goodBody, nil)
 	if w.Code != 503 || !strings.Contains(w.Body.String(), "lease_lost") {
@@ -786,28 +790,28 @@ func TestReserveCommitRunsUnlocked(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = l.Reserve(context.Background(), "t", "c1", 10, t0, func() error { _ = l.Changes(); return nil }) // Changes takes the mutex
+		_ = l.Reserve(context.Background(), "t", "j", "c1", 10, t0, func() error { _ = l.Changes(); return nil }) // Changes takes the mutex
 	}()
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("commit ran with the ledger mutex held")
 	}
-	if err := l.Reserve(context.Background(), "t", "c2", 10, t0, func() error { return errors.New("no") }); err == nil || l.used["t|2026-12"] != 10 || len(l.open) != 1 {
+	if err := l.Reserve(context.Background(), "t", "j", "c2", 10, t0, func() error { return errors.New("no") }); err == nil || l.used["t|2026-12"] != 10 || len(l.open) != 1 {
 		t.Fatalf("failed commit must roll back: %v used=%d", err, l.used["t|2026-12"])
 	}
-	if err := l.Reserve(context.Background(), "t", "c2", 10, t0, nil); err != nil { // the rolled-back ID is usable again
+	if err := l.Reserve(context.Background(), "t", "j", "c2", 10, t0, nil); err != nil { // the rolled-back ID is usable again
 		t.Fatal(err)
 	}
 	// A hold cannot be closed while its commit is still running, so a failing commit cannot refund twice.
 	var relErr error
-	_ = l.Reserve(context.Background(), "t", "c3", 10, t0, func() error { relErr = l.Release(context.Background(), "c3"); return errors.New("no") })
+	_ = l.Reserve(context.Background(), "t", "j", "c3", 10, t0, func() error { relErr = l.Release(context.Background(), "c3"); return errors.New("no") })
 	if !errors.Is(relErr, ErrUnknownCall) || l.used["t|2026-12"] != 20 {
 		t.Fatalf("release during commit: %v used=%d", relErr, l.used["t|2026-12"])
 	}
 	func() { // a panicking commit rolls back too
 		defer func() { _ = recover() }()
-		_ = l.Reserve(context.Background(), "t", "c4", 10, t0, func() error { panic("boom") })
+		_ = l.Reserve(context.Background(), "t", "j", "c4", 10, t0, func() error { panic("boom") })
 	}()
 	if l.used["t|2026-12"] != 20 || l.seen["c4"] {
 		t.Fatalf("panic in commit leaked: used=%d", l.used["t|2026-12"])
@@ -868,5 +872,75 @@ func TestOutboundRefusesGrowingBodies(t *testing.T) {
 	// Refused before decoding: no allocation, so the growth never reaches memory.
 	if n := testing.AllocsPerRun(10, func() { _, _ = buildOutbound(seps, "team-a", 100, int64(len(seps))) }); n > 0 {
 		t.Fatalf("separators decoded before refusal: %v allocations", n)
+	}
+}
+
+// A lookup outage during an open call is not a verdict: the call runs on to the confirmed lease end (night review S3).
+func TestLookupOutageKeepsOpenCall(t *testing.T) {
+	e := newEnv(t)
+	e.reply = func(w http.ResponseWriter, r *http.Request) {
+		e.authz.revalidate.Store(errors.New("fleet-control 503"))
+		time.Sleep(100 * time.Millisecond) // several 10 ms revalidations fail meanwhile
+		_, _ = io.WriteString(w, okReply)
+	}
+	if w := e.do(goodPath, goodBody, nil); w.Code != 200 {
+		t.Fatalf("outage cut the call: %d %s", w.Code, w.Body)
+	}
+}
+
+// One job holds at most MaxCallsPerJob open calls (night review S1).
+func TestPerJobCallLimit(t *testing.T) {
+	e := newEnv(t)
+	release, started := make(chan struct{}), make(chan struct{}, MaxCallsPerJob)
+	e.reply = func(w http.ResponseWriter, r *http.Request) {
+		started <- struct{}{}
+		<-release
+		_, _ = io.WriteString(w, okReply)
+	}
+	var wg sync.WaitGroup
+	for range MaxCallsPerJob {
+		wg.Go(func() { e.do(goodPath, goodBody, nil) })
+	}
+	for range MaxCallsPerJob {
+		<-started
+	}
+	w := e.do(goodPath, goodBody, nil)
+	close(release)
+	wg.Wait()
+	if w.Code != http.StatusTooManyRequests || e.hits.Load() != MaxCallsPerJob {
+		t.Fatalf("third call of one job: %d, hits %d", w.Code, e.hits.Load())
+	}
+	if w := e.do(goodPath, goodBody, nil); w.Code != 200 {
+		t.Fatalf("slots not returned: %d", w.Code)
+	}
+}
+
+// A job's spend is capped at a tenth of the team cap, also across settle and release.
+func TestJobCapIsTenthOfTeamCap(t *testing.T) {
+	l := NewMemLedger()
+	ctx := context.Background()
+	if err := l.Reserve(ctx, "t", "j1", "a", DefaultCapMicroUSD/10, t0, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Reserve(ctx, "t", "j1", "b", 1, t0, nil); !errors.Is(err, ErrCapExceeded) {
+		t.Fatalf("job passed its cap: %v", err)
+	}
+	if err := l.Reserve(ctx, "t", "j2", "c", 1, t0, nil); err != nil {
+		t.Fatalf("another job of the team: %v", err)
+	}
+	if _, err := l.Settle(ctx, "a", 10); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Reserve(ctx, "t", "j1", "d", DefaultCapMicroUSD/10-10, t0, nil); err != nil {
+		t.Fatalf("settle did not refund the job: %v", err)
+	}
+}
+
+// The hold is one token per body byte, so the body cap bounds what one dropped call can hold (night review S2).
+func TestBodyCapAtMostOneMiB(t *testing.T) {
+	e := newEnv(t)
+	e.cfg.MaxBodyBytes = 1<<20 + 1
+	if _, err := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}}); err == nil {
+		t.Fatal("body cap above 1 MiB accepted")
 	}
 }

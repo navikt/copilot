@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -68,6 +69,30 @@ type Handler struct {
 	cfg    Config
 	d      Deps
 	client *http.Client
+	mu     sync.Mutex
+	busy   map[string]int // open calls per profile and job
+}
+
+// MaxCallsPerJob keeps one job from taking every in-flight slot of the runtime (night review S1).
+const MaxCallsPerJob = 2
+
+// enter takes one of the job's call slots; false when the job already has MaxCallsPerJob open.
+func (h *Handler) enter(key string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.busy[key] >= MaxCallsPerJob {
+		return false
+	}
+	h.busy[key]++
+	return true
+}
+
+func (h *Handler) leave(key string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.busy[key]--; h.busy[key] <= 0 {
+		delete(h.busy, key)
+	}
 }
 
 // New fails closed: off switch, wrong project, missing price or any missing dependency refuses to build.
@@ -90,7 +115,7 @@ func New(cfg Config, d Deps) (*Handler, error) {
 	}
 	// No redirects, and no transparent retries: a retry is a new reservation made by the caller.
 	c := &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return &Handler{cfg: cfg, d: d, client: c}, nil
+	return &Handler{cfg: cfg, d: d, client: c, busy: map[string]int{}}, nil
 }
 
 // loopbackURL keeps the test-only Upstream override from ever pointing at a real host.
@@ -170,6 +195,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		forbidden(w)
 		return
 	}
+	jobKey := g.Profile + "\x00" + g.JobID
+	if !h.enter(jobKey) {
+		reply(w, http.StatusTooManyRequests, "too_many_calls")
+		return
+	}
+	defer h.leave(jobKey)
 
 	// Body is read only after authorization, with a size cap, so unauthenticated callers cannot hold the connection.
 	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(10 * time.Second))
@@ -194,7 +225,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rec := AuditRecord{CallID: callID, Team: g.Team, JobID: g.JobID, LeaseID: g.LeaseID, Profile: cl.AuthorizedParty,
 		Model: ModelNeon, Project: h.cfg.Project, Region: Location, RequestBytes: len(out), ReservedMicro: reserve}
 	// Admission is recorded in the same commit as the hold. No record, no hold, no call.
-	err = h.d.Ledger.Reserve(r.Context(), g.Team, callID, reserve, start, func() error {
+	err = h.d.Ledger.Reserve(r.Context(), g.Team, g.JobID, callID, reserve, start, func() error {
 		if !h.audit(r.Context(), rec, "admitted", "ok", start) {
 			return errors.New("audit unavailable")
 		}
@@ -216,7 +247,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			_ = h.d.Ledger.Keep(context.WithoutCancel(r.Context()), callID)
 		}
 	}()
-	status, resp, usage, gid, reason := h.dispatch(r.Context(), g, cl.Expires, out)
+	status, resp, usage, gid, reason := h.dispatch(context.WithoutCancel(r.Context()), g, cl.Expires, out) // a dropped client does not cut the call: it runs to its deadline and settles the real cost (night review S2)
 	rec.GoogleRequestID = gid
 	rec.InputTokens, rec.OutputTokens = usage.in, usage.out
 	switch reason {
@@ -325,7 +356,8 @@ func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, 
 				continue
 			case err := <-res:
 				busy = false
-				if err != nil {
+				// Only a verdict stops the call. An outage keeps it until the lease end already confirmed (S3).
+				if errors.Is(err, ErrNoAccess) || errors.Is(err, ErrUnknownProfile) {
 					stop()
 					return
 				}

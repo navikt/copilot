@@ -152,6 +152,8 @@ A failed read or write adds to `fleet_nodstopp_read_errors_total{category}` (`ti
 
 The kill switch stays the only pause, and it fails closed: claim, heartbeat and finish read it in their own transaction and refuse when it cannot be read. Sandbox and budget criteria follow with the egress guard and the durable cost ledger.
 
+The budget ledger per job is `runtime_budget_reservations` (`internal/api/budget.go`). Each model call is one row keyed by a reservation ID the proxy picks. A job's spend is the sum of `charged` over all its attempts and is capped at 5 USD, a tenth of the default team cap. A reservation locks the job row, needs the job's live lease, and kills the job when it would pass the cap. A call closes once, as settled (actual cost, overrun included), released (0) or kept (the whole hold); repeating the same close changes nothing, and any other second close is refused. The HTTP endpoint for the proxy is not built yet.
+
 #### Pause and resume (runbook)
 
 The kill switch cannot pause prod yet: prod does not set `operator_group_id`, so the routes are not mounted there and answer 404 until #3609 turns them on. The commands below work in dev only for now.

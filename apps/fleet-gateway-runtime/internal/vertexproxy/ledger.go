@@ -9,7 +9,7 @@ import (
 )
 
 var (
-	ErrCapExceeded  = errors.New("monthly cap exceeded")
+	ErrCapExceeded  = errors.New("monthly or job cap exceeded")
 	ErrAboveCeiling = errors.New("cap above platform ceiling needs platform approval")
 	ErrDuplicate    = errors.New("call already reserved")
 	ErrUnknownCall  = errors.New("unknown or already closed call")
@@ -18,9 +18,10 @@ var (
 // Ledger reserves spend before a call and closes it after. Amounts are micro-USD in int64.
 // A Postgres ledger shared with the Copilot spend replaces MemLedger before more than one replica runs.
 type Ledger interface {
-	// Reserve holds amount against the team's cap for the UTC month of now. It must be atomic across callers.
+	// Reserve holds amount against the team's cap for the UTC month of now and against the job's cap, a tenth of
+	// the team's. It must be atomic across callers.
 	// commit writes the admission audit row; an error means no hold. A Postgres ledger writes the admission row itself inside its own transaction; the callback is the in-memory seam.
-	Reserve(ctx context.Context, team, callID string, amount int64, now time.Time, commit func() error) error
+	Reserve(ctx context.Context, team, jobID, callID string, amount int64, now time.Time, commit func() error) error
 	// Settle closes the call at the actual cost. The unspent part is refunded; an overrun refunds nothing and is returned.
 	Settle(ctx context.Context, callID string, actual int64) (overrun int64, err error)
 	// Release refunds the whole hold. Only for refusals where no charge can exist.
@@ -38,8 +39,8 @@ type CapChange struct {
 }
 
 type hold struct {
-	team, month string
-	amount      int64
+	team, month, job string
+	amount           int64
 }
 
 // MemLedger is a single-process Ledger. shortcut: memory only, lost on restart; use the shared Postgres ledger before prod.
@@ -47,13 +48,14 @@ type MemLedger struct {
 	mu      sync.Mutex
 	caps    map[string]int64
 	used    map[string]int64 // team|month
+	jobUsed map[string]int64 // team|job, across months: a job's cap does not reset
 	open    map[string]hold
 	seen    map[string]bool
 	changes []CapChange
 }
 
 func NewMemLedger() *MemLedger {
-	return &MemLedger{caps: map[string]int64{}, used: map[string]int64{}, open: map[string]hold{}, seen: map[string]bool{}}
+	return &MemLedger{caps: map[string]int64{}, used: map[string]int64{}, jobUsed: map[string]int64{}, open: map[string]hold{}, seen: map[string]bool{}}
 }
 
 func (l *MemLedger) capFor(team string) int64 {
@@ -78,8 +80,8 @@ func (l *MemLedger) SetCap(team string, newCap int64, who, reason string, now ti
 	return nil
 }
 
-func (l *MemLedger) Reserve(_ context.Context, team, callID string, amount int64, now time.Time, commit func() error) error {
-	if team == "" || callID == "" || amount <= 0 {
+func (l *MemLedger) Reserve(_ context.Context, team, jobID, callID string, amount int64, now time.Time, commit func() error) error {
+	if team == "" || jobID == "" || callID == "" || amount <= 0 {
 		return errors.New("invalid reservation")
 	}
 	month := now.UTC().Format("2006-01")
@@ -88,24 +90,26 @@ func (l *MemLedger) Reserve(_ context.Context, team, callID string, amount int64
 		l.mu.Unlock()
 		return ErrDuplicate
 	}
-	k := team + "|" + month
-	if l.used[k] > l.capFor(team)-amount { // no overflow: amount > 0 and cap <= ceiling
+	k, jk := team+"|"+month, team+"|"+jobID
+	if l.used[k] > l.capFor(team)-amount || l.jobUsed[jk] > l.capFor(team)/10-amount { // no overflow: amount > 0 and cap <= ceiling
 		l.mu.Unlock()
 		return ErrCapExceeded
 	}
 	l.seen[callID] = true // provisional: blocks replays and counts against the cap, but cannot be closed yet
 	l.used[k] += amount
+	l.jobUsed[jk] += amount
 	l.mu.Unlock()
 	ok := false
 	defer func() { // commit runs unlocked; an error or a panic rolls the provisional charge back
 		l.mu.Lock()
 		defer l.mu.Unlock()
 		if ok {
-			l.open[callID] = hold{team, month, amount}
+			l.open[callID] = hold{team, month, jobID, amount}
 			return
 		}
 		delete(l.seen, callID)
 		l.used[k] -= amount
+		l.jobUsed[jk] -= amount
 	}()
 	if commit != nil {
 		if err := commit(); err != nil {
@@ -137,9 +141,11 @@ func (l *MemLedger) Settle(_ context.Context, callID string, actual int64) (int6
 	}
 	if actual >= h.amount { // overrun: the real cost counts against the month, the refund is zero
 		l.used[h.team+"|"+h.month] += actual - h.amount
+		l.jobUsed[h.team+"|"+h.job] += actual - h.amount
 		return actual - h.amount, nil
 	}
 	l.used[h.team+"|"+h.month] -= h.amount - actual // refund against the stored month, not now
+	l.jobUsed[h.team+"|"+h.job] -= h.amount - actual
 	return 0, nil
 }
 
@@ -151,6 +157,7 @@ func (l *MemLedger) Release(_ context.Context, callID string) error {
 		return err
 	}
 	l.used[h.team+"|"+h.month] -= h.amount
+	l.jobUsed[h.team+"|"+h.job] -= h.amount
 	return nil
 }
 

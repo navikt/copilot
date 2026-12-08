@@ -3,7 +3,6 @@ package vertexproxy
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -570,7 +569,7 @@ func TestWatcherStopAfterBufferIsLeaseLost(t *testing.T) {
 	e := newEnv(t)
 	e.cfg.RevalidateEvery = 10 * time.Millisecond
 	w := postBuffer(t, e, func() {
-		e.authz.revalidate.Store(errors.New("fleet-control down"))
+		e.authz.revalidate.Store(ErrNoAccess)
 		time.Sleep(300 * time.Millisecond) // several ticks: the watcher stops the call
 	}, nil)
 	if w.Code != 503 || w.Body.String() != `{"error":"lease_lost"}` {
@@ -578,15 +577,24 @@ func TestWatcherStopAfterBufferIsLeaseLost(t *testing.T) {
 	}
 }
 
-// The caller goes away after the body is buffered, lease live and watcher quiet: cancelled, full hold kept.
-func TestCallerCancelAfterBuffer(t *testing.T) {
+// The caller goes away mid-call: the call still finishes and settles the real cost, so a dropped
+// connection does not keep the whole hold (night review S2).
+func TestCallerCancelSettlesRealCost(t *testing.T) {
 	e := newEnv(t)
 	e.cfg.RevalidateEvery = 10 * time.Second
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	w := postBuffer(t, e, cancel, func(r *http.Request) { *r = *r.WithContext(ctx) })
-	if w.Code != 502 || w.Body.String() != `{"error":"cancelled"}` {
-		t.Fatalf("%d %s", w.Code, w.Body)
+	h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL, Transport: hookTransport{cancel}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.h = h
+	e.do(goodPath, goodBody, func(r *http.Request) { *r = *r.WithContext(ctx) })
+	e.audit.mu.Lock()
+	last := e.audit.recs[len(e.audit.recs)-1]
+	e.audit.mu.Unlock()
+	if last.Decision != "settled" || e.used() >= last.ReservedMicro || e.used() == 0 {
+		t.Errorf("decision %s, used %d of hold %d, want settled at the real cost", last.Decision, e.used(), last.ReservedMicro)
 	}
 }
 
