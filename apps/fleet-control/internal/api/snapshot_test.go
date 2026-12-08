@@ -145,6 +145,19 @@ func TestReadyWithRoutesOnly(t *testing.T) {
 	}
 }
 
+// A fresh database has no servers: pods are ready so the write API can take the first one.
+func TestReadyOnFreshDatabase(t *testing.T) {
+	srv := newServer()
+	srv.store.Store(&storeBox{&fakeStore{snapshots: map[string]*model.Snapshot{}}})
+	h := srv.routes(testAuthz(t), "", nil, nil)
+	if rec := get(t, h, "/ready", ""); rec.Code != http.StatusOK {
+		t.Fatalf("ready on a fresh database: %d %s", rec.Code, rec.Body)
+	}
+	if rec := get(t, h, "/internal/v1/snapshots/routes", ""); rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("empty routes snapshot must not be served: %d", rec.Code)
+	}
+}
+
 func TestReadyUsesCachedSnapshots(t *testing.T) {
 	fs := &fakeStore{servers: testServers(3), snapshots: map[string]*model.Snapshot{}}
 	srv := newServer()

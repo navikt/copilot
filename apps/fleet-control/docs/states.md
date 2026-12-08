@@ -13,7 +13,7 @@ under `/apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/`
 
 | Kind | Stored states | Derived states | Transitions |
 | --- | --- | --- | --- |
-| MCPServer | 3: `draft`, `published`, `revoked` | pending (live or expired), blocked generation | 11 |
+| MCPServer | 3: `draft`, `published`, `revoked` | pending (live or expired), blocked generation | 10 |
 | AgentProfile | 3: draft (never published), published, revoked | pending (live or expired), blocked generation, expired approval, revoked grant | 10 |
 | AgentJob | 6: `queued`, `leased`, `succeeded`, `failed`, `cancelled`, `killed` | command `continue`/`cancel`/`kill`, kill switch | 15 |
 

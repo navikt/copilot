@@ -73,6 +73,8 @@ dev: publish without routine platform approval (#3290); blocked content and revo
 
 ## 9. Tests (both layouts)
 
+The Go black-box suite below was removed with `internal/fleetv1` (#3718). The adapter tests in `apps/my-copilot/src/lib/fleet-v1/` pin the `error-*.json` fixtures; the read and view fixtures are reference examples. The design record follows.
+
 Black-box suite runs the same names, revisions, hashes, handles through (a) two single-env backends and (b) one backend keyed by env, for create, edit, approve, revoke, rollback, profile create/edit/revoke, grant, ungrant. Results must be identical. Race cases, both layouts, each must fail `blocked` or `stale_precondition`: (a) handle issued, then revoke, then approve with the old handle; (b) grant handle used after its server is revoked; (c) rollback handle after a revoke. Mixed-state fixtures: 403 in one env plus ok/notFound/unavailable in the other. Each guard (AEAD, exp, each handle field, env tag, cursor binding, 503 rule, reason map, byte cap) has a test that fails when the guard is removed.
 
 ## Round 1 review

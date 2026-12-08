@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -462,6 +463,8 @@ func publishIfComplete(ctx context.Context, tx pgx.Tx, c caller, ns, name string
 // generation on this profile. Every revoke of a profile blocks its content;
 // older rows without blocked=true, with a hash outside the current canon
 // prefix, or with an empty/unparseable spec_hash fail closed.
+var canonHash = regexp.MustCompile(`^` + regexp.QuoteMeta(canon.Prefix) + `[0-9a-f]{64}$`)
+
 func blockedProfileContent(ctx context.Context, tx pgx.Tx, ns, name string, hashes []string) error {
 	errBlocked := invalid("spec", "this content is blocked and can never be published again").because(ReasonContentBlocked)
 	if len(hashes) == 0 || slices.Contains(hashes, "") {
@@ -483,7 +486,7 @@ func blockedProfileContent(ctx context.Context, tx pgx.Tx, ns, name string, hash
 		return err
 	}
 	for _, b := range list {
-		if !strings.HasPrefix(b.Hash, canon.Prefix) || slices.Contains(hashes, b.Hash) {
+		if !canonHash.MatchString(b.Hash) || slices.Contains(hashes, b.Hash) {
 			return errBlocked
 		}
 		var spec AgentProfileSpec
