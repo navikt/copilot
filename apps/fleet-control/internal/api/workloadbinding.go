@@ -563,7 +563,7 @@ func cancelBindingJobs(ctx context.Context, tx pgx.Tx, c caller, ns, name string
 		return err
 	}
 	for _, uid := range uids {
-		if _, err := endRun(ctx, tx, c, uid, RunKilled, reason, "", map[string]any{"workloadBinding": ns + "/" + name}); err != nil {
+		if _, err = endRun(ctx, tx, c, uid, RunKilled, reason, "", map[string]any{"workloadBinding": ns + "/" + name}); err != nil {
 			return err
 		}
 	}

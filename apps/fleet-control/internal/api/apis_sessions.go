@@ -8,8 +8,6 @@ const (
 	runBudgetCents     = 500  // 5 USD per run (F150)
 	sessionIdleTTL     = 7 * 24 * time.Hour
 	sessionLifetime    = 30 * 24 * time.Hour
-	// A token with less than this left gives no MCP on create/messages and 401 TokenTooShort on decision.
-	tokenMinRemaining = 10 * time.Minute
 	// mcp.until = token exp minus this.
 	tokenMargin = 2 * time.Minute
 )

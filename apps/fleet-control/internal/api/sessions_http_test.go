@@ -156,7 +156,9 @@ func TestRealPostgresSessionDelegatedVisibility(t *testing.T) {
 	e := sessEnv(t)
 	e.create(delegated("A111111"), "v1", "studio")
 	reads := e.contentReads()
-	get := func(tok, sub string) *httptest.ResponseRecorder { return do(t, e.h, http.MethodGet, sessBase+"/v1"+sub, tok, "") }
+	get := func(tok, sub string) *httptest.ResponseRecorder {
+		return do(t, e.h, http.MethodGet, sessBase+"/v1"+sub, tok, "")
+	}
 	if rec := get(delegated("A111111"), ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), "hemmelig melding") {
 		t.Fatalf("person via app = %d %s", rec.Code, rec.Body)
 	}

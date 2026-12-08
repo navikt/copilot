@@ -344,7 +344,7 @@ func (s *server) listSessions(w http.ResponseWriter, r *http.Request, c caller, 
 		if _, err := sessionScope(r.Context(), db, c, ns); err != nil {
 			return err
 		}
-	} else if !c.in(ns) && !(s.operatorTeam != "" && c.in(s.operatorTeam)) {
+	} else if !c.in(ns) && (s.operatorTeam == "" || !c.in(s.operatorTeam)) {
 		return errV1NotFound
 	}
 	limit, after, err := parseNamespacedPage(r)
@@ -393,7 +393,7 @@ func (s *server) getSession(w http.ResponseWriter, r *http.Request, c caller, db
 	}
 	content := sess.contentFor(c)
 	if content {
-		if err := db.auditContentRead(ctx, c, sess, "session"); err != nil {
+		if err = db.auditContentRead(ctx, c, sess, "session"); err != nil {
 			return err
 		}
 	}
@@ -436,7 +436,7 @@ func (s *server) createSession(w http.ResponseWriter, r *http.Request, c caller,
 	case len(spec.Title) > 200:
 		return invalid("spec.title", "at most 200 bytes")
 	}
-	if err := validMessage(spec.Message); err != nil {
+	if err = validMessage(spec.Message); err != nil {
 		return err
 	}
 	var gen int64
@@ -450,7 +450,7 @@ func (s *server) createSession(w http.ResponseWriter, r *http.Request, c caller,
 		return err
 	}
 	var prof AgentProfileSpec
-	if err := json.Unmarshal([]byte(raw), &prof); err != nil {
+	if err = json.Unmarshal([]byte(raw), &prof); err != nil {
 		return err
 	}
 	sess := sessionRow{NS: ns, Name: in.Metadata.Name, ProfileNS: ns, ProfileName: ref.Name, ProfileGen: gen, UID: newUUID(), TraceID: newTraceID()}
@@ -480,46 +480,46 @@ func (s *server) createSession(w http.ResponseWriter, r *http.Request, c caller,
 	}
 	msg, _ := json.Marshal(spec.Message)
 	err = pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
-		if err := lockSwitchAndCheck(ctx, tx, ns); err != nil {
+		if err = lockSwitchAndCheck(ctx, tx, ns); err != nil {
 			return err
 		}
 		if b != nil {
-			if _, err := tx.Exec(ctx, `SELECT 1 FROM workload_binding_resources WHERE namespace = $1 AND name = $2 FOR UPDATE`, b.NS, b.Name); err != nil {
+			if _, err = tx.Exec(ctx, `SELECT 1 FROM workload_binding_resources WHERE namespace = $1 AND name = $2 FOR UPDATE`, b.NS, b.Name); err != nil {
 				return err
 			}
 			var bound bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (`+liveBindingSQL+` AND r.uid = $2::uuid AND r.published_generation = $3)`, b.ClientID, b.UID, b.Gen).Scan(&bound); err != nil {
+			if err = tx.QueryRow(ctx, `SELECT EXISTS (`+liveBindingSQL+` AND r.uid = $2::uuid AND r.published_generation = $3)`, b.ClientID, b.UID, b.Gen).Scan(&bound); err != nil {
 				return err
 			}
 			if !bound {
 				return stErr(http.StatusForbidden, ReasonBindingNotReady, "workload binding %s no longer binds this app", b.Name)
 			}
 		}
-		if err := checkProfileLive(ctx, tx, sess); err != nil {
+		if err = checkProfileLive(ctx, tx, sess); err != nil {
 			return err
 		}
 		var bindingNS, bindingName *string
 		if b != nil {
 			bindingNS, bindingName = &b.NS, &b.Name
 		}
-		tag, err := tx.Exec(ctx, `INSERT INTO agent_sessions (uid, namespace, name, profile_namespace, profile_name, profile_generation, title, message,
+		tag, insErr := tx.Exec(ctx, `INSERT INTO agent_sessions (uid, namespace, name, profile_namespace, profile_name, profile_generation, title, message,
 				created_by, orderer, person_oid, trace_id, purpose, idle_expires_at, expires_at, visibility, created_by_azp, binding_namespace, binding_name)
 			VALUES ($1, $2, $3, $2, $4, $5, NULLIF($6, ''), $7::jsonb, $8::jsonb, $9::jsonb, $10, $11, 'Production',
 				now() + $12 * interval '1 second', now() + $13 * interval '1 second', $14, $15, $16, $17)
 			ON CONFLICT (namespace, name) DO NOTHING`,
 			sess.UID, ns, sess.Name, ref.Name, gen, spec.Title, string(msg), string(actor), string(orderer), sess.PersonOid, sess.TraceID,
 			int64(sessionIdleTTL/time.Second), int64(sessionLifetime/time.Second), visibility, c.Azp, bindingNS, bindingName)
-		if err != nil {
-			return err
+		if insErr != nil {
+			return insErr
 		}
 		if tag.RowsAffected() == 0 {
 			// One answer whoever owns the name, so nobody learns more than that it is taken.
 			return &statusError{code: http.StatusConflict, reason: ReasonAlreadyExists, msg: "an agentøkt named " + sess.Name + " exists in " + ns}
 		}
-		if err := appendEvent(ctx, tx, sess.UID, "", "message.completed", map[string]any{"role": "user", "text": spec.Message.Text}); err != nil {
+		if err = appendEvent(ctx, tx, sess.UID, "", "message.completed", map[string]any{"role": "user", "text": spec.Message.Text}); err != nil {
 			return err
 		}
-		if err := startRun(ctx, tx, c, sess, runUID, TriggerCreate, "", deadline, tok); err != nil {
+		if err = startRun(ctx, tx, c, sess, runUID, TriggerCreate, "", deadline, tok); err != nil {
 			return err
 		}
 		return sessionAudit(ctx, tx, c, "session_created", sess, runUID, map[string]any{"agentProfile": ns + "/" + ref.Name, "generation": gen})
@@ -538,8 +538,8 @@ func runRef(s sessionRow, runUID string) map[string]any {
 	return map[string]any{"apiVersion": apiGroupVersion, "kind": "AgentRun", "metadata": map[string]string{"name": fmt.Sprintf("%s-%d", s.Name, s.Runs+1), "namespace": s.NS, "uid": runUID}}
 }
 
-// actableSession locks ns/name for a write by c that needs the agentøkt's content rights (messages).
-func (s *server) actableSession(ctx context.Context, tx pgx.Tx, c caller, ns, name string) (sessionRow, error) {
+// actableSession locks ns/name for a write that starts a kjøring; a closed agentøkt is 409.
+func actableSession(ctx context.Context, tx pgx.Tx, ns, name string) (sessionRow, error) {
 	sess, err := scanSession(tx.QueryRow(ctx, `SELECT `+sessionCols+` FROM agent_sessions s WHERE s.namespace = $1 AND s.name = $2 FOR UPDATE OF s`, ns, name))
 	if err != nil {
 		return sess, err
@@ -567,7 +567,7 @@ func (s *server) postMessage(w http.ResponseWriter, r *http.Request, c caller, d
 		return err
 	}
 	// Delegated: the person, through the app that started it. Autonomous: a member of the team.
-	if !peek.contentFor(c) && !(!peek.delegated() && c.ClientID == "" && c.in(ns)) {
+	if !peek.contentFor(c) && (peek.delegated() || c.ClientID != "" || !c.in(ns)) {
 		return errV1NotFound
 	}
 	runUID := newUUID()
@@ -575,10 +575,10 @@ func (s *server) postMessage(w http.ResponseWriter, r *http.Request, c caller, d
 	tok := s.runToken(ctx, r, peek, c, runUID, deadline)
 	var sess sessionRow
 	err = pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
-		if err := lockSwitchAndCheck(ctx, tx, ns); err != nil {
+		if err = lockSwitchAndCheck(ctx, tx, ns); err != nil {
 			return err
 		}
-		if sess, err = s.actableSession(ctx, tx, c, ns, name); err != nil {
+		if sess, err = actableSession(ctx, tx, ns, name); err != nil {
 			return err
 		}
 		switch {
@@ -589,13 +589,13 @@ func (s *server) postMessage(w http.ResponseWriter, r *http.Request, c caller, d
 		case sess.Pending:
 			return conflict("", ReasonConflict, "an input request is waiting for a decision")
 		}
-		if err := checkProfileLive(ctx, tx, sess); err != nil {
+		if err = checkProfileLive(ctx, tx, sess); err != nil {
 			return err
 		}
-		if err := startRun(ctx, tx, c, sess, runUID, TriggerMessage, "", deadline, tok); err != nil {
+		if err = startRun(ctx, tx, c, sess, runUID, TriggerMessage, "", deadline, tok); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE agent_sessions SET message = $2::jsonb WHERE uid = $1`, sess.UID, mustJSON(m)); err != nil {
+		if _, err = tx.Exec(ctx, `UPDATE agent_sessions SET message = $2::jsonb WHERE uid = $1`, sess.UID, mustJSON(m)); err != nil {
 			return err
 		}
 		return appendEvent(ctx, tx, sess.UID, runUID, "message.completed", map[string]any{"role": "user", "text": m.Text})
@@ -642,13 +642,13 @@ func (s *server) decideInput(w http.ResponseWriter, r *http.Request, c caller, d
 		return err
 	}
 	var policy string
-	if err := db.pool.QueryRow(ctx, `SELECT approver_policy FROM agent_input_requests WHERE id = $1 AND session_uid = $2`, id, peek.UID).Scan(&policy); err != nil {
+	if err = db.pool.QueryRow(ctx, `SELECT approver_policy FROM agent_input_requests WHERE id = $1 AND session_uid = $2`, id, peek.UID).Scan(&policy); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errV1NotFound
 		}
 		return err
 	}
-	if err := mayDecide(peek, policy, c); err != nil {
+	if err = mayDecide(peek, policy, c); err != nil {
 		return err
 	}
 	runUID := newUUID()
@@ -659,15 +659,15 @@ func (s *server) decideInput(w http.ResponseWriter, r *http.Request, c caller, d
 	}
 	var sess sessionRow
 	err = pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
-		if err := lockSwitchAndCheck(ctx, tx, ns); err != nil {
+		if err = lockSwitchAndCheck(ctx, tx, ns); err != nil {
 			return err
 		}
-		if sess, err = s.actableSession(ctx, tx, c, ns, name); err != nil {
+		if sess, err = actableSession(ctx, tx, ns, name); err != nil {
 			return err
 		}
 		var state, hash string
 		var gen int64
-		if err := tx.QueryRow(ctx, `SELECT state, arguments_hash, profile_generation FROM agent_input_requests WHERE id = $1 AND session_uid = $2 FOR UPDATE`, id, sess.UID).
+		if err = tx.QueryRow(ctx, `SELECT state, arguments_hash, profile_generation FROM agent_input_requests WHERE id = $1 AND session_uid = $2 FOR UPDATE`, id, sess.UID).
 			Scan(&state, &hash, &gen); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return errV1NotFound
@@ -684,18 +684,18 @@ func (s *server) decideInput(w http.ResponseWriter, r *http.Request, c caller, d
 		case sess.CurrentRun != nil:
 			return conflict("", ReasonRunInProgress, "a kjøring is in progress")
 		}
-		if err := checkProfileLive(ctx, tx, sess); err != nil {
+		if err = checkProfileLive(ctx, tx, sess); err != nil {
 			return err
 		}
-		if err := startRun(ctx, tx, c, sess, runUID, TriggerDecision, id, deadline, tok); err != nil {
+		if err = startRun(ctx, tx, c, sess, runUID, TriggerDecision, id, deadline, tok); err != nil {
 			return err
 		}
 		decided, _ := json.Marshal(sessionActor(c, ns))
-		if _, err := tx.Exec(ctx, `UPDATE agent_input_requests SET state = $2, decision = $3, decision_reason = NULLIF($4, ''), decided_by = $5::jsonb,
+		if _, err = tx.Exec(ctx, `UPDATE agent_input_requests SET state = $2, decision = $3, decision_reason = NULLIF($4, ''), decided_by = $5::jsonb,
 			decided_at = now(), approved_for_run = $6 WHERE id = $1`, id, map[string]string{"Approve": "Approved", "Reject": "Rejected"}[req.Decision], req.Decision, req.Reason, string(decided), runUID); err != nil {
 			return err
 		}
-		if err := appendEvent(ctx, tx, sess.UID, runUID, "input.resolved", map[string]any{"inputRequest": id, "decision": req.Decision}); err != nil {
+		if err = appendEvent(ctx, tx, sess.UID, runUID, "input.resolved", map[string]any{"inputRequest": id, "decision": req.Decision}); err != nil {
 			return err
 		}
 		return sessionAudit(ctx, tx, c, "input_request_decided", sess, runUID, map[string]any{"inputRequest": id, "decision": req.Decision, "approverPolicy": policy})
@@ -752,30 +752,30 @@ func (s *server) stopSession(terminate bool) apisHandler {
 		by := mustJSON(sessionActor(c, ns))
 		err = pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
 			// Lock order: the kill-switch lock, then agent_runs rows, then agent_sessions rows.
-			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(`+killSwitchLock+`)`); err != nil {
+			if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(`+killSwitchLock+`)`); err != nil {
 				return err
 			}
 			var run string
-			err := tx.QueryRow(ctx, `SELECT uid::text FROM agent_runs WHERE session_uid = $1 AND state IN ('Queued', 'Running') FOR UPDATE`, sess.UID).Scan(&run)
+			err = tx.QueryRow(ctx, `SELECT uid::text FROM agent_runs WHERE session_uid = $1 AND state IN ('Queued', 'Running') FOR UPDATE`, sess.UID).Scan(&run)
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return err
 			}
 			// shortcut: Cancel ends the kjøring at once like Kill; the adapter's 30 s to save state comes with the runtime's cancel delivery.
 			if run != "" {
-				if _, err := tx.Exec(ctx, `UPDATE agent_runs SET stopped_by = $2::jsonb WHERE uid = $1`, run, by); err != nil {
+				if _, err = tx.Exec(ctx, `UPDATE agent_runs SET stopped_by = $2::jsonb WHERE uid = $1`, run, by); err != nil {
 					return err
 				}
-				if _, err := endRun(ctx, tx, c, run, RunFailed, ReasonRunInterrupted, req.Reason, nil); err != nil {
+				if _, err = endRun(ctx, tx, c, run, RunFailed, ReasonRunInterrupted, req.Reason, nil); err != nil {
 					return err
 				}
 			}
 			if terminate {
-				tag, err := tx.Exec(ctx, `UPDATE agent_sessions SET closed_at = now(), closed_reason = $2, stopped_by = $3::jsonb WHERE uid = $1 AND closed_at IS NULL`, sess.UID, closed, by)
-				if err != nil {
-					return err
+				tag, updErr := tx.Exec(ctx, `UPDATE agent_sessions SET closed_at = now(), closed_reason = $2, stopped_by = $3::jsonb WHERE uid = $1 AND closed_at IS NULL`, sess.UID, closed, by)
+				if updErr != nil {
+					return updErr
 				}
 				if tag.RowsAffected() == 1 {
-					if err := appendEvent(ctx, tx, sess.UID, "", "session.closed", map[string]any{"reason": closed}); err != nil {
+					if err = appendEvent(ctx, tx, sess.UID, "", "session.closed", map[string]any{"reason": closed}); err != nil {
 						return err
 					}
 				}
@@ -854,23 +854,23 @@ func (s *server) sessionEvents(w http.ResponseWriter, r *http.Request, c caller,
 	if err != nil {
 		return err
 	}
-	if err := db.auditContentRead(ctx, c, sess, "events"); err != nil {
+	if err = db.auditContentRead(ctx, c, sess, "events"); err != nil {
 		return err
 	}
 	if !strings.Contains(r.Header.Get("Accept"), "text/event-stream") {
-		limit, _, err := parsePage(r)
-		if err != nil {
-			return err
+		limit, _, pageErr := parsePage(r)
+		if pageErr != nil {
+			return pageErr
 		}
-		events, err := db.eventsAfter(ctx, sess, after, limit+1)
-		if err != nil {
-			return err
+		events, evErr := db.eventsAfter(ctx, sess, after, limit+1)
+		if evErr != nil {
+			return evErr
 		}
 		writeList(w, "AgentSessionEventList", events[:min(len(events), limit)], len(events) > limit, func(e SessionEvent) serverCursor { return serverCursor{ID: e.id} })
 		return nil
 	}
 	rc := http.NewResponseController(w)
-	if err := rc.Flush(); err != nil {
+	if err = rc.Flush(); err != nil {
 		return stErr(http.StatusNotAcceptable, ReasonBadRequest, "streaming is not supported on this connection")
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -888,7 +888,8 @@ func (s *server) sessionEvents(w http.ResponseWriter, r *http.Request, c caller,
 		}
 		for _, e := range events {
 			raw, _ := json.Marshal(e)
-			if _, err := fmt.Fprintf(w, "id: %d\nevent: %s\ndata: %s\n\n", e.id, e.Type, raw); err != nil {
+			// No event: line: the type is in the JSON envelope, so nothing stored is written outside JSON.
+			if _, err = fmt.Fprintf(w, "id: %d\ndata: %s\n\n", e.id, raw); err != nil { //nolint:gosec // text/event-stream of JSON, not HTML
 				return nil
 			}
 			after = e.id
@@ -905,7 +906,7 @@ func (s *server) sessionEvents(w http.ResponseWriter, r *http.Request, c caller,
 		case <-ctx.Done():
 			return nil
 		case <-keepAlive.C:
-			if _, err := fmt.Fprint(w, ": keep-alive\n\n"); err != nil {
+			if _, err = fmt.Fprint(w, ": keep-alive\n\n"); err != nil {
 				return nil
 			}
 		case <-access.C:
@@ -945,7 +946,7 @@ func (s *server) listInputRequests(w http.ResponseWriter, r *http.Request, c cal
 	if !sess.contentFor(c) && !approverOnly {
 		return errV1NotFound
 	}
-	if err := db.auditContentRead(ctx, c, sess, "inputrequests"); err != nil {
+	if err = db.auditContentRead(ctx, c, sess, "inputrequests"); err != nil {
 		return err
 	}
 	rows, err := db.pool.Query(ctx, `SELECT id::text, state, run_uid::text, tool, arguments::text, arguments_hash, approver_policy, profile_generation, created_at
@@ -956,9 +957,9 @@ func (s *server) listInputRequests(w http.ResponseWriter, r *http.Request, c cal
 	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (InputRequest, error) {
 		var i InputRequest
 		var args string
-		err := row.Scan(&i.ID, &i.State, &i.Run, &i.Tool, &args, &i.ArgumentsHash, &i.ApproverPolicy, &i.ProfileGeneration, &i.CreatedAt)
+		scanErr := row.Scan(&i.ID, &i.State, &i.Run, &i.Tool, &args, &i.ArgumentsHash, &i.ApproverPolicy, &i.ProfileGeneration, &i.CreatedAt)
 		i.Arguments = json.RawMessage(args)
-		return i, err
+		return i, scanErr
 	})
 	if err == nil {
 		writeObject(w, http.StatusOK, map[string]any{"apiVersion": apiGroupVersion, "kind": "InputRequestList", "items": emptyIfNil(items)})
