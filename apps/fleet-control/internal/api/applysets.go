@@ -85,15 +85,24 @@ func (s *server) applySets(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if claims.EventName == "pull_request" {
-		// shortcut: validation only; #3599 part 3 adds the live preview with its response allowlist.
-		writeObject(w, http.StatusOK, map[string]any{"apiVersion": apiGroupVersion, "kind": "ApplySet", "status": map[string]any{"causes": []Cause{}}})
-		return
-	}
-	sum := sha256.Sum256(raw)
 	c := caller{Kind: "Application", Ident: "fleet-ci", Azp: tc.azp, CI: true, BindingUID: b.Metadata.UID, CIActorID: claims.ActorID}
 	c.CIAudit = map[string]any{"origin": originCI, "sha": claims.SHA, "run_id": claims.RunID, "run_attempt": claims.RunAttempt,
 		"ci_actor_id": claims.ActorID, "repository_id": claims.RepositoryID, "binding_uid": b.Metadata.UID, "request_id": requestID(r)}
+	if claims.EventName == "pull_request" {
+		// Before the first verified apply the binding may not be this repo's yet: validation only, nothing live.
+		if b.Status.DeclarationVerifiedAt == nil {
+			writeObject(w, http.StatusOK, previewOut{APIVersion: apiGroupVersion, Kind: "ApplySet", Status: previewStatus{Causes: []previewCause{}}})
+			return
+		}
+		out, perr := db.previewApply(r.Context(), c, objs, s.devPublish)
+		if perr != nil {
+			writeCIStatus(w, r, perr)
+			return
+		}
+		writeObject(w, http.StatusOK, out)
+		return
+	}
+	sum := sha256.Sum256(raw)
 	out, err := db.applyObjects(r.Context(), c, claims, b.Metadata.UID, hex.EncodeToString(sum[:]), in.Spec.Declaration, objs, requestID(r),
 		s.devPublish, func() bool { return s.ci.WorkflowAllowed(claims.JobWorkflowSHA) })
 	if err != nil {

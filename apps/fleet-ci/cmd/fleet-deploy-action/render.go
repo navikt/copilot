@@ -134,7 +134,11 @@ type applyStatus struct {
 		Drift    []drift       `json:"drift"`
 		Replayed bool          `json:"replayed"`
 		// Causes without results is a validation-only dry run: the core checked the set, nothing is live.
-		Causes *[]json.RawMessage `json:"causes"`
+		// With results, each cause is an object the apply would refuse.
+		Causes *[]struct {
+			Field  string `json:"field"`
+			Reason string `json:"reason"`
+		} `json:"causes"`
 	} `json:"status"`
 }
 
@@ -274,6 +278,10 @@ func renderSuccess(v view, resp *response, submitted []object) summary {
 		want[o.id()] = true
 	}
 	got := map[ident]bool{}
+	refused := 0
+	if v.dryRun && as.Status.Causes != nil {
+		refused = len(*as.Status.Causes)
+	}
 	for _, r := range as.Status.Results {
 		// A dry-run preview has no generation; an apply result must.
 		if !validResult[r.Result] || !v.dryRun && r.Generation == nil || !want[r.ident] || got[r.ident] {
@@ -281,7 +289,7 @@ func renderSuccess(v view, resp *response, submitted []object) summary {
 		}
 		got[r.ident] = true
 	}
-	if len(got) != len(want) {
+	if len(got)+refused != len(want) {
 		return fail(v, txtUnexpected, txtUnexpected.text)
 	}
 	if !v.dryRun {
@@ -301,9 +309,16 @@ func renderSuccess(v view, resp *response, submitted []object) summary {
 	for _, r := range as.Status.Results {
 		s.b.WriteString("| " + code(r.Kind) + " | " + code(r.Namespace) + " | " + code(r.Name) + " | " + resultLine(v, r) + " |\n")
 	}
+	if refused > 0 {
+		s.ok = false
+		s.b.WriteString("\n### Blir avvist\n\n")
+		for _, c := range *as.Status.Causes {
+			s.b.WriteString("- " + fieldLabel(c.Field) + ": " + code(c.Reason) + "\n")
+		}
+	}
 	if !v.dryRun {
 		driftList(&s, as.Status.Drift, "Extra", "Sletteforslag opprettet")
-		driftList(&s, as.Status.Drift, "Changed", "Endret utenfor Git")
+		driftList(&s, as.Status.Drift, "Changed", "Fleet kjører en annen versjon enn Git")
 		driftList(&s, as.Status.Drift, "Missing", "Finnes i Git, ikke i fleet")
 	}
 	ignoredList(&s, v)

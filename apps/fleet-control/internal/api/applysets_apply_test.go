@@ -292,14 +292,19 @@ func TestRealPostgresApplySetRevokedOrRolledBack(t *testing.T) {
 	e.applyAt(http.StatusConflict, ReasonChangedOutsideGit, shaN(4), "v1")
 }
 
-// CI never writes labels or annotations: a /fleet label edit survives the next apply.
+// CI never writes labels or annotations. A /fleet label edit is a change outside Git (managed_meta_hash);
+// the repo made equal to /fleet recovers, and the person's labels survive every later apply.
 func TestRealPostgresApplySetKeepsLabels(t *testing.T) {
 	e := newApplySetEnv(t)
 	e.boundBinding("team-a", "app", ciRepo)
 	e.applyAt(http.StatusCreated, "", shaN(1), "v1")
+	gen, hash := e.pending("svc")
+	e.want(http.StatusOK, "POST", nsBase+"team-a/mcpservers/svc/approval", person("P999999"), approval(gen, hash))
 	e.exec(`UPDATE servers SET labels = '{"owner":"person"}'`)
 	srv := strings.Replace(readServerJSON("team-a", "svc", "", "v2", "t1"), `"namespace":"team-a"`, `"namespace":"team-a","labels":{"owner":"ci"}`, 1)
-	e.applyAt(http.StatusCreated, "", shaN(2), "", srv)
+	e.applyAt(http.StatusConflict, ReasonChangedOutsideGit, shaN(2), "", srv)
+	e.applyAt(http.StatusOK, "", shaN(3), "v1")
+	e.applyAt(http.StatusCreated, "", shaN(4), "", srv)
 	if e.count(`SELECT count(*) FROM servers WHERE labels = '{"owner":"person"}'`) != 1 {
 		t.Error("CI overwrote a person's labels")
 	}
