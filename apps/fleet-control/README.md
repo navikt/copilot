@@ -184,7 +184,7 @@ Each switch is a `KillSwitch` resource: `killswitches/global` (cluster-scoped) a
 
 Each proposal, approval and revocation writes an audit row. At start, each client in `FLEET_RUNTIME_CLIENT_IDS` that has no binding row at all gets an approved binding with the env's teams and an audit row `runtime_binding_seeded` with actor `FLEET_RUNTIME_CLIENT_IDS` of kind `System`, never a person. A revoked or proposed binding is never touched, so the env cannot undo a revocation. If seeding fails, or a client id is not a lowercase DNS label or is already another binding's name, the error is logged and that worker gets 403. During a rolling upgrade from a version without bindings, the old replicas still serve from the env until they are gone, so a revocation made during the rollout takes full effect when the rollout completes.
 
-Break-glass, when my-copilot is down: an operator connects to the database as a login role that is a member of `fleet_break_glass` and runs `SELECT fleet_break_glass_engage('global' | 'team:<name>', '<NAVident>', '<reason>');`, then posts in Slack. The function only turns a switch on, with the same lock, audit row (`via: break-glass`, `db_user`) and killed kjøringer as the button, in one transaction. The role has no table rights and cannot turn a switch off; only the operator group releases it. Each start makes the `NOLOGIN` role if it is missing (needs `CREATEROLE` the first time), refuses one that can log in, and takes `EXECUTE` from every other role; a failure is logged at ERROR as `break-glass role not ready`, sets `fleet_control_break_glass_ready` to 0 and adds a line to `/ready`, and the app starts anyway. Break-glass audit rows are written by the database, so they are not in the `audit fleet-control` log lines in Loki, only in `audit_events`. Anyone who can read the app's database password can bypass this, so the limit holds for honest operators, not attackers.
+Break-glass, when my-copilot is down: an operator connects to the database as a login role that is a member of `fleet_break_glass` and runs `SELECT fleet_break_glass_engage('global' | 'team:<name>', '<NAVident>', '<reason>');`, then posts in Slack. The function only turns a switch on, with the same lock, audit row (`via: break-glass`, `db_user`) and killed kjøringer as the button, in one transaction. The role has no table rights and cannot turn a switch off; only the operator group releases it. The app never creates the role: the database owner has no `CREATEROLE`, so the role is made once by hand (see [Break-glass role](#break-glass-role)). Each start takes `EXECUTE` from every other role, checks that the role exists, refuses one that can log in, and grants it `EXECUTE`. A missing role is logged once at WARN as `break-glass role missing`. Any other failure is logged at ERROR as `break-glass role not ready`. Both set `fleet_control_break_glass_ready` to 0 and add a line to `/ready`, and the app starts anyway. Until the role exists, only the owner can call the function. Break-glass audit rows are written by the database, so they are not in the `audit fleet-control` log lines in Loki, only in `audit_events`. Anyone who can read the app's database password can bypass this, so the limit holds for honest operators, not attackers.
 
 fleet-runtime calls, with an Entra app token (`idtyp=app`) whose `azp` is in `FLEET_RUNTIME_CLIENT_IDS` and that has an approved `RuntimeBinding`. Without one, every runtime route is 403 (plain text). A runtime claims only kjøringer of the teams its binding names. Claim, a claim retry, heartbeat and finish check the binding against the agentøkt's team in their own transaction, so a revocation or a narrower binding stops the next call. The lease lookup (`GET /internal/v1/runtime/leases`) answers 404 for a lease the binding no longer serves:
 
@@ -398,6 +398,16 @@ Severity critical. A criterion has had no successful check on any replica for 3 
 ### Legacy agent profiles (no alert)
 
 `fleet_control_legacy_agent_profiles{identity_cluster}` (#3320) counts agent profiles whose newest unrevoked generation has a `spec.identity.cluster` that differs from this cluster. Labels are `dev-gcp`, `prod-gcp`, `missing` and `other`; all four are present after the first successful count. It is set at startup and every 5 minutes, and keeps the last value when a count fails. No alert.
+
+## Break-glass role
+
+A one-off step per database (dev and prod). The app's database owner has no `CREATEROLE` in Cloud SQL, so the app does not create the role. A person who has `CREATEROLE` runs this once (the platform team or the database owner):
+
+```sql
+CREATE ROLE fleet_break_glass NOLOGIN;
+```
+
+On the next start fleet-control grants the role `EXECUTE` on `fleet_break_glass_engage`, and `fleet_control_break_glass_ready` goes to 1. Until then startup logs `break-glass role missing` once at WARN, and the kill switch works from `/fleet` only.
 
 ## Backup and restore
 

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"sort"
@@ -229,18 +230,15 @@ BEGIN
     END LOOP;
 END $$`
 
-// ensureBreakGlassSQL makes the NOLOGIN role fleet_break_glass if missing
-// (a replica starting at the same time may win the race), refuses one that
-// can log in, and grants it only EXECUTE on the function.
+// ErrBreakGlassRoleMissing means fleet_break_glass does not exist. The app
+// never creates it: the owner lacks CREATEROLE in Cloud SQL, so a person with
+// CREATEROLE makes it once (README, Operations).
+var ErrBreakGlassRoleMissing = errors.New("role fleet_break_glass does not exist; create it once: CREATE ROLE fleet_break_glass NOLOGIN")
+
+// ensureBreakGlassSQL refuses a fleet_break_glass that can log in and grants
+// it only EXECUTE on the function. It runs only when the role exists.
 const ensureBreakGlassSQL = `DO $$
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'fleet_break_glass') THEN
-        BEGIN
-            CREATE ROLE fleet_break_glass NOLOGIN;
-        EXCEPTION WHEN duplicate_object OR unique_violation THEN
-            NULL;
-        END;
-    END IF;
     -- revokeBreakGlassSQL has already taken EXECUTE from such a role.
     IF (SELECT rolcanlogin OR rolsuper FROM pg_roles WHERE rolname = 'fleet_break_glass') THEN
         RAISE EXCEPTION 'fleet_break_glass must be a NOLOGIN, non-superuser role';
@@ -249,12 +247,19 @@ BEGIN
     GRANT EXECUTE ON FUNCTION public.fleet_break_glass_engage(text, text, text) TO fleet_break_glass;
 END $$`
 
-// EnsureBreakGlass runs at every start with the owner pool. Needs CREATEROLE
-// only the first time; the caller logs a failure and starts anyway, so a
-// missing role costs break-glass, never the app.
+// EnsureBreakGlass runs at every start with the owner pool. It takes EXECUTE
+// from every other role first, so a missing role leaves the function callable
+// by the owner only, and returns ErrBreakGlassRoleMissing.
 func (d *Store) EnsureBreakGlass(ctx context.Context) error {
 	if _, err := d.pool.Exec(ctx, revokeBreakGlassSQL); err != nil {
 		return err
+	}
+	var exists bool
+	if err := d.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'fleet_break_glass')`).Scan(&exists); err != nil {
+		return err
+	}
+	if !exists {
+		return ErrBreakGlassRoleMissing
 	}
 	_, err := d.pool.Exec(ctx, ensureBreakGlassSQL)
 	return err
