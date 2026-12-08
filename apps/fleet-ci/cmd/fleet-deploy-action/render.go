@@ -121,6 +121,8 @@ type applyResult struct {
 	ident
 	Result     string `json:"result"`
 	Generation *int64 `json:"generation"`
+	// Dry run only (#3818). approvals is never read: the text is fixed, so no server value is echoed.
+	RequiresApproval bool `json:"requiresApproval"`
 }
 
 type drift struct {
@@ -258,6 +260,10 @@ func renderResult(v view, r result, submitted []object) summary {
 	return fail(v, t, t.text, extra...)
 }
 
+// txtTeamCopilot is the only approval left after the owner decision of 2026-12-08: new app or client ID and
+// Autonomous profiles. The run stays green.
+const txtTeamCopilot = "Venter på godkjenning fra team copilot"
+
 var resultText = map[string][2]string{ // [apply, dry run]
 	"published":        {"Publisert, versjon %d", "Blir publisert"},
 	"unchanged":        {"Ingen endring", "Ingen endring"},
@@ -338,6 +344,8 @@ func resultLine(v view, r applyResult) string {
 	switch {
 	case r.Result == "published" && !v.dryRun:
 		return fmt.Sprintf(t[0], *r.Generation)
+	case v.dryRun && r.RequiresApproval:
+		return txtTeamCopilot
 	case r.Result == "awaitingApproval" && !v.dryRun:
 		return fmt.Sprintf(t[0], code(r.Namespace), v.cluster.fleetURL)
 	case r.Result == "awaitingApproval":
