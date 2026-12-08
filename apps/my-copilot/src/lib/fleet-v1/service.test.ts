@@ -55,10 +55,7 @@ afterEach(() => {
 });
 
 it("distinguishes the reference envelope states from the adapter's read states", () => {
-  const contract = readFileSync(
-    new URL("../../../../fleet-control/docs/fleet-v1-contract.md", import.meta.url),
-    "utf8"
-  );
+  const contract = readFileSync(new URL("../../../docs/fleet-v1-contract.md", import.meta.url), "utf8");
   const views = contract.split("## 3b. Views")[1]?.split("\n## ")[0];
   const envelope = contract.split("## 4. 503 rule and envelope")[1]?.split("\n## ")[0];
   expect(views).not.toContain("returns the controller's 403/404 unchanged");
@@ -71,10 +68,7 @@ it("distinguishes the reference envelope states from the adapter's read states",
 });
 
 it("documents receiver idempotency as implemented", () => {
-  const contract = readFileSync(
-    new URL("../../../../fleet-control/docs/fleet-v1-contract.md", import.meta.url),
-    "utf8"
-  );
+  const contract = readFileSync(new URL("../../../docs/fleet-v1-contract.md", import.meta.url), "utf8");
   const idempotency = contract.split("**Idempotency-Key (ADR 0002, 4 December 2026).**")[1]?.split("\n")[0];
   expect(idempotency).toContain("The receiver stores it");
   expect(idempotency).not.toContain("Not built yet");
@@ -617,9 +611,9 @@ describe.each(["prod-gcp", "dev-gcp"] as const)("with %s local", (cluster) => {
 
   it("documents not_enabled and the manifest wiring of the switch", () => {
     expect(readFileSync(new URL("../../../README.md", import.meta.url), "utf8")).toContain("not_enabled");
-    expect(
-      readFileSync(new URL("../../../../fleet-control/docs/fleet-v1-contract.md", import.meta.url), "utf8")
-    ).toContain("not_enabled");
+    expect(readFileSync(new URL("../../../docs/fleet-v1-contract.md", import.meta.url), "utf8")).toContain(
+      "not_enabled"
+    );
   });
 
   it.each(["labels", "annotations", "registry"] as const)("preserves held %s on PUT", async (field) => {
@@ -914,6 +908,18 @@ describe.each(["prod-gcp", "dev-gcp"] as const)("with %s local", (cluster) => {
             method: "GET",
             authorization: `Bearer ${audience("dev-gcp")}`,
           }),
+        ]);
+      });
+
+      it("reads every page of the team's apps", async () => {
+        fake.remote.apps.next = [{ name: "second", environment: "dev-gcp" }];
+        expect(await load()).toStrictEqual([
+          { name: "dev-gcp-app", environment: "dev-gcp" },
+          { name: "second", environment: "dev-gcp" },
+        ]);
+        expect(fake.calls.map((c) => c.url)).toEqual([
+          `${devHost}/apis/fleet.nav.no/v1alpha1/namespaces/team-a/apps`,
+          `${devHost}/apis/fleet.nav.no/v1alpha1/namespaces/team-a/apps?continue=p2`,
         ]);
       });
 

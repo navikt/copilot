@@ -18,7 +18,15 @@ import {
   type WizardState,
 } from "@/lib/fleet-wizard";
 import { isName, isSameOrigin } from "@/lib/fleet-names";
-import { bindingFailure, fail, failure, teamApprovalFailure } from "@/lib/fleet-errors";
+import { jsonObject } from "@/lib/fleet/decode";
+import {
+  bindingFailure,
+  fail,
+  failure,
+  operatorApprovalFailure,
+  teamApprovalFailure,
+  workloadFailure,
+} from "@/lib/fleet/errors";
 
 /**
  * Writes for /fleet: register, edit, approve, roll back and unpublish an MCP server, and «gi tilgang» to an agent profile. A route
@@ -35,10 +43,10 @@ const BAD_FORM = "Noe er galt med skjemaet. Last inn siden på nytt.";
 
 function parseRegisterSpec(v: unknown, ns: string, name: string): Parsed | string {
   const bad = BAD_FORM;
-  if (!v || typeof v !== "object") return bad;
-  const s = v as Record<string, unknown>;
-  const up = s.upstream as Record<string, unknown> | undefined;
-  if (!up || typeof up.app !== "string" || !isName(up.app))
+  if (!jsonObject(v)) return bad;
+  const s = v;
+  const up = s.upstream;
+  if (!jsonObject(up) || typeof up.app !== "string" || !isName(up.app))
     return "App må være små bokstaver, tall og bindestrek, høyst 63 tegn.";
   if (typeof up.url !== "string" || typeof s.dataCategory !== "string" || !s.dataCategory) return bad;
   const tools = s.allowedTools;
@@ -81,10 +89,10 @@ function parseRegisterSpec(v: unknown, ns: string, name: string): Parsed | strin
 }
 
 function parseRegistryOnlySpec(v: unknown, ns: string, name: string, held: MCPServerSpec): Parsed | string {
-  if (!v || typeof v !== "object" || Array.isArray(v)) return BAD_FORM;
-  const s = v as Body;
+  if (!jsonObject(v)) return BAD_FORM;
+  const s = v;
   if (["upstream", "allowedTools", "tools", "toolRisk", "defaultRisk"].some((key) => key in s))
-    return "En MCP-server uten rute kan ikke ha en app, intern adresse eller verktøy i Fleet.";
+    return "En MCP-server uten URL i fleet-gateway kan ikke ha en app, intern URL eller verktøy i Fleet.";
   const registry = parseRegistry(s.registry, ns, name, false, !!held.registry?.remotes?.length);
   if (typeof registry === "string") return registry;
   if (!registry) return REGISTRY_REQUIRED;
@@ -99,7 +107,7 @@ function parseRegistryOnlySpec(v: unknown, ns: string, name: string, held: MCPSe
 }
 
 /** mcp-registry rejects a snapshot with a loopback (http) remote that has no tools, and the form cannot set tools. */
-const LOOPBACK_NEW = "Adresser med http://localhost kan ikke legges til her. Bruk en https-adresse.";
+const LOOPBACK_NEW = "URL-er med http://localhost kan ikke legges til her. Bruk en https-URL.";
 
 const strOf = (v: unknown) => (typeof v === "string" ? v : "");
 
@@ -119,17 +127,17 @@ function parseRegistry(
   if (v === undefined) return undefined;
   if (v === null) return null;
   const bad = BAD_FORM;
-  if (typeof v !== "object" || Array.isArray(v)) return bad;
-  const r = v as Record<string, unknown>;
+  if (!jsonObject(v)) return bad;
+  const r = v;
   if (!gateway && (r.name == null || (typeof r.name === "string" && !r.name.trim()))) return REGISTRY_REQUIRED;
   if (typeof r.name !== "string") return bad;
-  const repo = r.repository as Record<string, unknown> | undefined;
-  if ((r.remotes !== undefined && !Array.isArray(r.remotes)) || (r.tags !== undefined && !Array.isArray(r.tags)))
-    return bad;
-  const remotes = (r.remotes ?? []) as Record<string, unknown>[];
-  const tags = (r.tags ?? []) as unknown[];
+  const repo = jsonObject(r.repository) ? r.repository : undefined;
+  const remotes = r.remotes === undefined ? [] : r.remotes;
+  const tags = r.tags === undefined ? [] : r.tags;
   if (
-    !remotes.every((x) => x && typeof x === "object" && typeof x.url === "string") ||
+    !Array.isArray(remotes) ||
+    !Array.isArray(tags) ||
+    !remotes.every((x) => jsonObject(x) && typeof x.url === "string") ||
     !tags.every((t) => typeof t === "string")
   )
     return bad;
@@ -146,7 +154,7 @@ function parseRegistry(
       .map((x) => strOf(x.url))
       .filter((u) => !gateway || !isGatewayRemote(u))
       .join("\n"),
-  } as WizardState;
+  } as WizardState; // only the registry fields validateRegistry reads
   const errors = Object.values(validateRegistry(form, !gateway, requireRemotes));
   if (errors.length) return errors[0];
   if (!form.regName.trim()) return null;
@@ -182,8 +190,7 @@ async function killSwitch(b: Body, verb: "engage" | "release") {
   try {
     await fleetApi.setKillSwitch(team || null, verb, reason);
   } catch (err) {
-    if (err instanceof FleetControlError && err.status === 403)
-      return fail("Bare operatørgruppen kan bruke pausen.", 403);
+    if (err instanceof FleetControlError && err.status === 403) return fail("Bare team copilot kan bruke pausen.", 403);
     return failure(err, team, "", NaN, "pausen");
   }
   return NextResponse.json({ href: "/fleet/pause" });
@@ -215,6 +222,72 @@ async function runtimeBinding(b: Body) {
   return NextResponse.json({ href: "/fleet/runtime" });
 }
 
+const MAX_WORKLOADS = 20;
+const generationOf = (raw: unknown) =>
+  typeof raw === "number" ? raw : typeof raw === "string" && /^[1-9]\d*$/.test(raw) ? Number(raw) : NaN;
+
+/**
+ * App-tilgang (WorkloadBinding, #3762). The form sends apps as "cluster/app"; the namespace is always the team's.
+ * Approval sends the generation and hash the page showed, never refetched: a stale view must get 409.
+ */
+async function workloadBinding(b: Body, ns: string, name: string) {
+  const href = `/fleet/app-tilgang/${ns}/${name}`;
+  const generation = generationOf(b.generation);
+  const operator = b.action === "wbOperatorApprove";
+  try {
+    switch (b.action) {
+      case "wbSubmit": {
+        const profile = str(b, "profile");
+        if (!isName(profile))
+          return fail(`Velg en agentprofil i ${ns}.`, 400, undefined, { profile: `Velg en agentprofil i ${ns}.` });
+        const raw = Array.isArray(b.workloads) ? b.workloads : typeof b.workloads === "string" ? [b.workloads] : [];
+        const pairs = raw.map((w) => (typeof w === "string" ? w.split("/") : []));
+        const unique = new Set(raw);
+        if (
+          pairs.length === 0 ||
+          pairs.length > MAX_WORKLOADS ||
+          unique.size !== raw.length ||
+          !pairs.every((p) => p.length === 2 && p.every(isName))
+        )
+          return fail(`Velg 1 til 20 apper i ${ns}.`, 400, undefined, { workloads: `Velg 1 til 20 apper i ${ns}.` });
+        const spec = {
+          profileRef: { name: profile },
+          workloads: pairs.map(([cluster, app]) => ({ cluster, namespace: ns, app })),
+        };
+        const rv = str(b, "resourceVersion");
+        const edit = b.edit === "true" || b.edit === true;
+        // /fleet/app-tilgang/{team}/ny is the create page, so a binding named "ny" would have no page.
+        if (!edit && name === "ny")
+          return fail("Velg et annet navn enn «ny».", 400, undefined, { name: "Velg et annet navn enn «ny»." });
+        if (edit) {
+          if (!rv) return fail(BAD_FORM, 400);
+          await fleetApi.updateBinding(ns, name, rv, spec);
+        } else {
+          await fleetApi.createBinding(ns, name, spec);
+        }
+        return NextResponse.json({ href });
+      }
+      case "wbApprove":
+      case "wbOperatorApprove": {
+        const hash = str(b, "contentHash");
+        if (!(Number.isSafeInteger(generation) && generation > 0) || !hash) return fail(BAD_FORM, 400);
+        await (operator ? fleetApi.approveBindingAsOperator : fleetApi.approveBinding)(ns, name, generation, hash);
+        // Once approved, team copilot's view of the binding is gone: back to the queue.
+        return NextResponse.json({ href: operator ? "/fleet/app-tilgang" : href });
+      }
+      default: {
+        const reason = reasonOf(b);
+        if (!reason || new TextEncoder().encode(reason).length > 500)
+          return fail("Skriv en begrunnelse på høyst 500 tegn. Æ, ø og å teller som to.", 400);
+        await fleetApi.revokeBinding(ns, name, reason);
+        return NextResponse.json({ href });
+      }
+    }
+  } catch (err) {
+    return workloadFailure(err, ns, name, generation, operator);
+  }
+}
+
 export async function POST(request: Request) {
   requireFleet();
   // Same check as the other protected API routes: an introspected user, not only a token.
@@ -222,14 +295,16 @@ export async function POST(request: Request) {
     return fail("Du er logget ut. Last inn siden på nytt og logg inn.", 401);
   if (!isSameOrigin(request.headers))
     return fail("Vi kunne ikke bekrefte at skjemaet kom fra denne siden. Last inn siden på nytt.", 403);
-  const b = (await request.json().catch(() => null)) as Body | null;
-  if (!b || typeof b !== "object") return fail("Noe er galt med skjemaet. Last inn siden på nytt.", 400);
+  const b: unknown = await request.json().catch(() => null);
+  if (!jsonObject(b)) return fail("Noe er galt med skjemaet. Last inn siden på nytt.", 400);
   if (b.action === "engage" || b.action === "release") return killSwitch(b, b.action);
   if (b.action === "bindingPropose" || b.action === "bindingApprove" || b.action === "bindingRevoke")
     return runtimeBinding(b);
   const [ns, name] = [str(b, "namespace"), str(b, "name")];
   if (!isName(ns) || !isName(name))
     return fail("Team og navn må være små bokstaver, tall og bindestrek, høyst 63 tegn.", 400);
+  if (["wbSubmit", "wbApprove", "wbOperatorApprove", "wbRevoke"].includes(b.action as string))
+    return workloadBinding(b, ns, name);
   const href = `/fleet/mcp-servere/${ns}/${name}`;
   try {
     switch (b.action) {
@@ -322,6 +397,21 @@ export async function POST(request: Request) {
           return teamApprovalFailure(err, ns, name, generation);
         }
         return NextResponse.json({ href: `/fleet/agenter/${ns}/${name}` });
+      }
+      case "profileOperatorApprove": {
+        // Same as teamApprove: the version the approver saw, never refetched.
+        const raw: unknown = b.generation;
+        const generation =
+          typeof raw === "number" ? raw : typeof raw === "string" && /^[1-9]\d*$/.test(raw) ? Number(raw) : NaN;
+        const hash = str(b, "contentHash");
+        if (!(Number.isSafeInteger(generation) && generation > 0) || !hash) return fail(BAD_FORM, 400);
+        try {
+          await fleetApi.approveProfileAsOperator(ns, name, generation, hash);
+        } catch (err) {
+          return operatorApprovalFailure(err, ns, name, generation);
+        }
+        // Team copilot's view of the profile is gone once approved.
+        return NextResponse.json({ href: "/fleet/app-tilgang" });
       }
       default:
         return fail("Noe er galt med skjemaet. Last inn siden på nytt.", 400);

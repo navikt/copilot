@@ -7,7 +7,7 @@ import { TEAM_COOKIE, isName } from "@/lib/fleet-names";
 import { FleetFrame, fleetRobots, teamNavLoader } from "../frame";
 import { approvalRule, PLATFORM_TEAM } from "@/lib/fleet-approval";
 import { LinkText } from "../nav";
-import { FleetProblemAlert } from "../fleet-ui";
+import { FleetProblemAlert, KortFortalt } from "../fleet-ui";
 import { OwnerFilter, ServerInbox } from "../inbox";
 import { searchParamEntries, type SearchParams } from "@/components/admin/period-picker";
 
@@ -66,6 +66,26 @@ export default async function ApprovalPage({ searchParams }: Props) {
               entries={searchParamEntries({ ...params, team: params.team ?? team })}
             />
           )}
+          <KortFortalt>
+            {waiting && (
+              <BodyLong>
+                {shown.length === 1 ? "1 MCP-server venter" : `${shown.length} MCP-servere venter`} på at team copilot
+                godkjenner en ny versjon.
+              </BodyLong>
+            )}
+            {pending.length > 0 && (
+              <BodyLong>
+                {pending.length === 1 ? "1 agentprofil venter" : `${pending.length} agentprofiler venter`} på at dere
+                godkjenner tilgang.{" "}
+                <LinkText href={`/fleet/agenter?team=${team}#venter-pa-tilgang`}>Se agentprofilene</LinkText>
+              </BodyLong>
+            )}
+            {!waiting && pending.length === 0 && (
+              <BodyLong>
+                {approver ? "Ingenting venter på godkjenning nå." : `Ingenting venter på ${team} nå.`}
+              </BodyLong>
+            )}
+          </KortFortalt>
           <ServerInbox
             servers={shown}
             me={me}
@@ -73,15 +93,6 @@ export default async function ApprovalPage({ searchParams }: Props) {
             approver={approver}
             showTeam={approver}
           />
-          {pending.length > 0 && (
-            <BodyLong>
-              {pending.length === 1 ? "1 agentprofil venter" : `${pending.length} agentprofiler venter`} på at dere gir
-              tilgang. <LinkText href={`/fleet/agenter?team=${team}#venter-pa-tilgang`}>Se agentprofilene</LinkText>
-            </BodyLong>
-          )}
-          {!waiting && pending.length === 0 && (
-            <BodyLong>{approver ? "Ingenting venter på godkjenning nå." : `Ingenting venter på ${team} nå.`}</BodyLong>
-          )}
         </>
       )}
     </FleetFrame>

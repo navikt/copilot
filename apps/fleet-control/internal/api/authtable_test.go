@@ -18,16 +18,21 @@ func tableRoutes(t *testing.T) http.Handler {
 	s := newServer()
 	s.leaseLookup = true
 	s.operatorGroup = operatorGroupID
+	s.orderer = testOrderer()
 	a := testAuthz(t)
 	if err := a.WithRuntimeGateway(runtimeGatewayID, "dev-gcp"); err != nil {
 		t.Fatal(err)
 	}
+	if err := a.WithFleetCI(fleetCIID); err != nil {
+		t.Fatal(err)
+	}
+	s.ci, _ = testCIVerifier(t)
 	return s.routes(a, adminID, testTeams, testRuntimeAuth(t))
 }
 
 func tablePath(pattern string) (method, path string) {
 	method, path, _ = strings.Cut(pattern, " ")
-	return method, strings.NewReplacer("{namespace}", "team-a", "{name}", "x").Replace(path)
+	return method, strings.NewReplacer("{namespace}", "team-a", "{name}", "x", "{jobId}", "1").Replace(path)
 }
 
 // Each row admits exactly its callers: the others get 401 (wrong token kind) or 403 (an app the row does not list).
@@ -38,31 +43,86 @@ func TestRouteTableMatrix(t *testing.T) {
 		callerRegistry:       registryID,
 		callerRuntimeGateway: runtimeGatewayID,
 		callerRuntimeWorker:  runtimeID,
+		callerFleetCI:        ciEntra,
 		callerOperatorGroup:  groupTok(adminID, "A111111", operatorGroupID),
 		"person-no-group":    groupTok(adminID, "A111111"),
 		"unknown-app":        otherRuntimeID,
 	}
 	// Written out here, not read from routeTable, so a widened row turns this test red.
 	want := map[string][]callerType{
-		"GET /internal/v1/snapshots/routes":                                                        {callerGateway},
-		"GET /internal/v1/snapshots/registry":                                                      {callerRegistry},
-		"GET /internal/v1/runtime/leases":                                                          {callerGateway, callerRuntimeGateway},
-		"POST /runtime/v1/claim":                                                                   {callerRuntimeWorker},
-		"POST /runtime/v1/heartbeat":                                                               {callerRuntimeWorker},
-		"POST /runtime/v1/complete":                                                                {callerRuntimeWorker},
-		"POST /runtime/v1/fail":                                                                    {callerRuntimeWorker},
-		"GET /apis/fleet.nav.no/v1alpha1/killswitches":                                             {callerOperatorGroup},
-		"POST /apis/fleet.nav.no/v1alpha1/killswitches/global/engage":                              {callerOperatorGroup},
-		"POST /apis/fleet.nav.no/v1alpha1/killswitches/global/release":                             {callerOperatorGroup},
-		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/killswitches/team/engage":         {callerOperatorGroup},
-		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/killswitches/team/release":        {callerOperatorGroup},
-		"GET /apis/fleet.nav.no/v1alpha1/runtimebindings":                                          {callerOperatorGroup},
-		"POST /apis/fleet.nav.no/v1alpha1/runtimebindings":                                         {callerOperatorGroup},
-		"GET /apis/fleet.nav.no/v1alpha1/runtimebindings/{name}":                                   {callerOperatorGroup},
-		"POST /apis/fleet.nav.no/v1alpha1/runtimebindings/{name}/approval":                         {callerOperatorGroup},
-		"POST /apis/fleet.nav.no/v1alpha1/runtimebindings/{name}/revocation":                       {callerOperatorGroup},
-		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentprofiles/{name}/appapproval":  {callerOperatorGroup},
-		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentprofiles/{name}/appapproval": {callerOperatorGroup},
+		"GET /apis/fleet.nav.no/v1alpha1/{$}":                                                              {callerPerson},
+		"GET /apis/fleet.nav.no/v1alpha1/whoami":                                                           {callerPerson},
+		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/apps":                                      {callerPerson},
+		"GET /apis/fleet.nav.no/v1alpha1/mcpservers":                                                       {callerPerson},
+		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/mcpservers":                                {callerPerson},
+		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/mcpservers":                               {callerPerson},
+		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/mcpservers/{name}":                         {callerPerson},
+		"PUT /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/mcpservers/{name}":                         {callerPerson},
+		"DELETE /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/mcpservers/{name}":                      {callerPerson},
+		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/mcpservers/{name}/generations/{n}":         {callerPerson},
+		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/mcpservers/{name}/approval":               {callerPerson},
+		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/mcpservers/{name}/revocation":             {callerPerson},
+		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/mcpservers/{name}/rollback":               {callerPerson},
+		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/mcpservers/{name}/history":                 {callerPerson},
+		"GET /apis/fleet.nav.no/v1alpha1/mcpservercatalogentries":                                          {callerPerson},
+		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/mcpservercatalogentries":                   {callerPerson},
+		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/mcpservercatalogentries/{name}":            {callerPerson},
+		"GET /apis/fleet.nav.no/v1alpha1/agentprofiles":                                                    {callerPerson},
+		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentprofiles":                             {callerPerson},
+		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentprofiles":                            {callerPerson},
+		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentprofiles/{name}":                      {callerPerson},
+		"PUT /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentprofiles/{name}":                      {callerPerson},
+		"DELETE /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentprofiles/{name}":                   {callerPerson},
+		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentprofiles/{name}/generations/{n}":      {callerPerson},
+		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentprofiles/{name}/approval":            {callerPerson},
+		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentprofiles/{name}/revocation":          {callerPerson},
+		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentprofiles/{name}/history":              {callerPerson},
+		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/workloadbindings":                          {callerPerson},
+		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/workloadbindings":                         {callerPerson},
+		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/workloadbindings/{name}":                   {callerPerson},
+		"PUT /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/workloadbindings/{name}":                   {callerPerson},
+		"DELETE /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/workloadbindings/{name}":                {callerPerson},
+		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/workloadbindings/{name}/approval":         {callerPerson},
+		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/workloadbindings/{name}/revocation":       {callerPerson},
+		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/workloadbindings/{name}/history":           {callerPerson},
+		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/repositorybindings":                        {callerPerson},
+		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/repositorybindings":                       {callerPerson},
+		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/repositorybindings/{name}":                 {callerPerson},
+		"PUT /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/repositorybindings/{name}":                 {callerPerson},
+		"DELETE /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/repositorybindings/{name}":              {callerPerson},
+		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/repositorybindings/{name}/approval":       {callerPerson},
+		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/repositorybindings/{name}/revocation":     {callerPerson},
+		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentjobs":                                 {callerPersonDelegated},
+		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentjobs":                                {callerPersonDelegated},
+		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentjobs/{name}":                          {callerPersonDelegated},
+		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentjobs/{name}/termination":             {callerPersonDelegated},
+		"GET /internal/v1/snapshots/routes":                                                                {callerGateway},
+		"GET /internal/v1/snapshots/registry":                                                              {callerRegistry},
+		"GET /internal/v1/runtime/leases":                                                                  {callerRuntimeGateway, callerGateway},
+		"POST /internal/v1/runtime/leases/{jobId}/budget":                                                  {callerRuntimeGateway},
+		"GET /internal/v1/runtime/orderertokens":                                                           {callerGateway},
+		"POST /runtime/v1/claim":                                                                           {callerRuntimeWorker},
+		"POST /runtime/v1/heartbeat":                                                                       {callerRuntimeWorker},
+		"POST /runtime/v1/complete":                                                                        {callerRuntimeWorker},
+		"POST /runtime/v1/fail":                                                                            {callerRuntimeWorker},
+		"POST /apis/fleet.nav.no/v1alpha1/applysets":                                                       {callerFleetCI},
+		"GET /apis/fleet.nav.no/v1alpha1/killswitches":                                                     {callerOperatorGroup},
+		"GET /apis/fleet.nav.no/v1alpha1/killswitches/global":                                              {callerOperatorGroup},
+		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/killswitches/team":                         {callerOperatorGroup},
+		"POST /apis/fleet.nav.no/v1alpha1/killswitches/global/engage":                                      {callerOperatorGroup},
+		"POST /apis/fleet.nav.no/v1alpha1/killswitches/global/release":                                     {callerOperatorGroup},
+		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/killswitches/team/engage":                 {callerOperatorGroup},
+		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/killswitches/team/release":                {callerOperatorGroup},
+		"GET /apis/fleet.nav.no/v1alpha1/runtimebindings":                                                  {callerOperatorGroup},
+		"POST /apis/fleet.nav.no/v1alpha1/runtimebindings":                                                 {callerOperatorGroup},
+		"GET /apis/fleet.nav.no/v1alpha1/runtimebindings/{name}":                                           {callerOperatorGroup},
+		"POST /apis/fleet.nav.no/v1alpha1/runtimebindings/{name}/approval":                                 {callerOperatorGroup},
+		"POST /apis/fleet.nav.no/v1alpha1/runtimebindings/{name}/revocation":                               {callerOperatorGroup},
+		"GET /apis/fleet.nav.no/v1alpha1/workloadbindings":                                                 {callerOperatorGroup},
+		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/workloadbindings/{name}/operatorapproval":  {callerOperatorGroup},
+		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/workloadbindings/{name}/operatorapproval": {callerOperatorGroup},
+		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentprofiles/{name}/operatorapproval":     {callerOperatorGroup},
+		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentprofiles/{name}/operatorapproval":    {callerOperatorGroup},
 	}
 	if len(want) != len(routeTable) {
 		t.Errorf("routeTable has %d routes, want %d", len(routeTable), len(want))
@@ -74,15 +134,32 @@ func TestRouteTableMatrix(t *testing.T) {
 		}
 	}
 	for pattern, allowed := range want {
+		if allowed[0] == callerPerson || allowed[0] == callerPersonDelegated {
+			continue // apisFor and the handlers decide; TestEveryTableRouteMounted checks they are mounted
+		}
 		method, path := tablePath(pattern)
 		isPerson := func(c callerType) bool { return c == callerOperatorGroup || c == "person-no-group" }
 		personRoute := isPerson(allowed[0])
 		for typ, tok := range tokens {
 			got := do(t, h, method, path, tok, "{}").Code
 			switch {
+			// fleet-ci passes the gate, then lacks the GitHub token: 401. Every other caller there: 403.
+			case allowed[0] == callerFleetCI:
+				want := http.StatusForbidden
+				if typ == callerFleetCI {
+					want = http.StatusUnauthorized
+				}
+				if got != want {
+					t.Errorf("%s as %s: status %d, want %d", pattern, typ, got, want)
+				}
 			case slices.Contains(allowed, typ):
 				if got == http.StatusUnauthorized || got == http.StatusForbidden || got == http.StatusNotFound {
 					t.Errorf("%s as %s: status %d, want admitted", pattern, typ, got)
+				}
+			// ciGuard keeps fleet-ci off every other route, person routes included.
+			case typ == callerFleetCI:
+				if got != http.StatusForbidden {
+					t.Errorf("%s as %s: status %d, want 403", pattern, typ, got)
 				}
 			case personRoute != isPerson(typ):
 				if got != http.StatusUnauthorized {
@@ -129,7 +206,7 @@ func TestRouteTableCoversHandlers(t *testing.T) {
 		t.Fatal(err)
 	}
 	open := map[string]bool{`"GET /health"`: true, `"GET /ready"`: true, `"GET /metrics"`: true}
-	apisLoops := map[string]bool{"rt.pattern": true, "pattern": true}
+	apisLoops := map[string]bool{"rt.pattern": true}
 	direct := regexp.MustCompile(`\.Handle(?:Func)?\(\s*([^,]+),`)
 	for _, f := range files {
 		if strings.HasSuffix(f, "_test.go") || f == "authtable.go" {
@@ -224,4 +301,87 @@ func TestRouteTableRefusesMixedOperatorGroupRow(t *testing.T) {
 		}
 	}()
 	gate{mux: http.NewServeMux(), a: testAuthz(t)}.handle(pattern, func(http.ResponseWriter, *http.Request) {})
+}
+
+// Every row is mounted: no route in the table falls through to the mux's 404, and none answers without a token.
+func TestEveryTableRouteMounted(t *testing.T) {
+	h := tableRoutes(t)
+	for pattern := range routeTable {
+		method, path := tablePath(pattern)
+		path = strings.Replace(path, "{$}", "", 1)
+		rec := do(t, h, method, path, "", "{}")
+		if rec.Body.String() == "404 page not found\n" || (rec.Code == http.StatusMethodNotAllowed && !strings.Contains(rec.Body.String(), "Status")) {
+			t.Errorf("%s is in routeTable but not mounted: %d", pattern, rec.Code)
+		}
+		if rec.Code != http.StatusUnauthorized {
+			t.Errorf("%s without token: %d, want 401", pattern, rec.Code)
+		}
+	}
+}
+
+func TestGateRefusesPersonRow(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Error("gate.handle mounted a person route, which would take app tokens")
+		}
+	}()
+	gate{mux: http.NewServeMux(), a: testAuthz(t)}.handle("GET "+apisPrefix+"/whoami", func(http.ResponseWriter, *http.Request) {})
+}
+
+func TestDiscoveryFromRouteTable(t *testing.T) {
+	got := map[string]discoveryResource{}
+	for _, r := range discoveryResources() {
+		if r.Kind == "" {
+			t.Errorf("%s has no kind in resourceKinds", r.Name)
+		}
+		got[r.Name] = r
+	}
+	for name, want := range map[string]discoveryResource{
+		"runtimebindings":            {Name: "runtimebindings", Kind: "RuntimeBinding", Verbs: []string{"get", "list", "create"}},
+		"runtimebindings/revocation": {Name: "runtimebindings/revocation", Kind: "RuntimeBinding", Verbs: []string{"create"}},
+		"mcpservers":                 {Name: "mcpservers", Namespaced: true, Kind: "MCPServer", Verbs: []string{"get", "list", "create", "update"}},
+		"agentprofiles/generations":  {Name: "agentprofiles/generations", Namespaced: true, Kind: "AgentProfile", Verbs: []string{"get"}},
+		"killswitches":               {Name: "killswitches", Namespaced: true, Kind: "KillSwitch", Verbs: []string{"get", "list"}},
+		"agentjobs/termination":      {Name: "agentjobs/termination", Namespaced: true, Kind: "AgentJob", Verbs: []string{"create"}},
+		"apps":                       {Name: "apps", Namespaced: true, Kind: "TeamApp", Verbs: []string{"list"}},
+		"applysets":                  {Name: "applysets", Kind: "ApplySet", Verbs: []string{"create"}},
+		"repositorybindings":         {Name: "repositorybindings", Namespaced: true, Kind: "RepositoryBinding", Verbs: []string{"get", "list", "create"}},
+		"agentprofiles/history":      {Name: "agentprofiles/history", Namespaced: true, Kind: "AuditEvent", Verbs: []string{"get"}},
+	} {
+		if g := got[name]; g.Name != want.Name || g.Namespaced != want.Namespaced || g.Kind != want.Kind || !slices.Equal(g.Verbs, want.Verbs) {
+			t.Errorf("%s = %+v, want %+v", name, g, want)
+		}
+	}
+	if _, ok := got["whoami"]; ok {
+		t.Error("whoami is not a resource")
+	}
+}
+
+// The discovery answer keeps the Kubernetes kind, so a standard client can read it.
+func TestDiscoveryAnswer(t *testing.T) {
+	rec := httptest.NewRecorder()
+	if err := discovery(rec, httptest.NewRequest(http.MethodGet, "/", nil), caller{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(rec.Body.String(), `{"apiVersion":"v1","groupVersion":"fleet.nav.no/v1alpha1","kind":"APIResourceList","resources":[`) {
+		t.Fatalf("discovery: %s", rec.Body)
+	}
+}
+
+// apisRoutes refuses a team route whose row is not a person row: the table, not the route list, decides.
+func TestAPIsRoutesNeedPersonRow(t *testing.T) {
+	const p = "GET " + apisPrefix + "/whoami"
+	old := routeTable[p]
+	t.Cleanup(func() { routeTable[p] = old })
+	for _, row := range [][]callerType{nil, {callerGateway}, {callerPerson, callerGateway}} {
+		routeTable[p] = row
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("row %v: apisRoutes mounted whoami", row)
+				}
+			}()
+			newServer().apisRoutes(http.NewServeMux(), testAuthz(t), adminID, testTeams)
+		}()
+	}
 }

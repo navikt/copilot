@@ -2,12 +2,13 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { BodyLong } from "@navikt/ds-react";
 import { fleetApi, fleetLoad, requireFleet } from "@/lib/fleet-control";
+import { runtimeBindingPhase } from "@/lib/fleet/conditions";
 import { FleetFrame, fleetRobots } from "../frame";
 import { FleetProblemAlert, KortFortalt } from "../fleet-ui";
 import { RuntimeBindings } from "./bindings";
 
 const TITLE = "Runtime-tilgang";
-const DESCRIPTION = "Hvilke runtime-apper som kan hente agentjobbene til hvilke team. Bare for operatørgruppen.";
+const DESCRIPTION = "Hvilke runtime-apper som kan hente agentjobbene til hvilke team. Bare for team copilot.";
 
 export const metadata: Metadata = { title: `${TITLE} – Fleet`, robots: fleetRobots };
 
@@ -30,18 +31,18 @@ export default async function RuntimeBindingPage() {
         <FleetProblemAlert problem={result.problem} />
       </FleetFrame>
     );
-  const waiting = result.data.items.filter((b) => b.status.phase === "proposed").length;
+  const waiting = result.data.items.filter((b) => runtimeBindingPhase(b) === "proposed").length;
   return (
     <FleetFrame title={TITLE} description={DESCRIPTION}>
       <KortFortalt>
         <BodyLong>
-          En runtime-app får bare agentjobber fra team som en godkjent tilgang nevner. Klient-ID-en må også stå i
-          FLEET_RUNTIME_CLIENT_IDS.
+          En runtime-app får bare agentjobber fra team som en godkjent Runtime-tilgang nevner. Fleet må også kjenne
+          klient-ID-en fra før.
         </BodyLong>
         <BodyLong>
           {waiting === 0
-            ? "Ingen forslag venter på godkjenning."
-            : `${waiting === 1 ? "Ett forslag venter" : `${waiting} forslag venter`} på godkjenning fra en annen i operatørgruppen.`}
+            ? "Ingen forslag venter på deg. Et forslag du har laget selv, må en annen på team copilot godkjenne."
+            : `${waiting === 1 ? "Ett forslag venter" : `${waiting} forslag venter`} på godkjenning fra en annen på team copilot.`}
         </BodyLong>
       </KortFortalt>
       <RuntimeBindings items={result.data.items} me={result.data.me} />

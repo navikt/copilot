@@ -1,6 +1,9 @@
 package api
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // TypedRef points at another resource, as targetRefs in Gateway API.
 type TypedRef struct {
@@ -11,16 +14,6 @@ type TypedRef struct {
 }
 
 func (r TypedRef) key() string { return r.Namespace + "/" + r.Name }
-
-// AgentIdentityV1 is the v1 wire form of AgentIdentity.
-type AgentIdentityV1 struct {
-	App     string `json:"app"`
-	Cluster string `json:"cluster"`
-	// EntraClientID is resolved by fleet-control from AZURE_APP_PRE_AUTHORIZED_APPS
-	// and shown once verified. A value in a request is ignored (00 del 9 S6).
-	EntraClientID string `json:"entraClientID,omitempty"`
-	StsSubject    string `json:"stsSubject,omitempty"`
-}
 
 // AgentGrantV1 is the v1 wire form of AgentGrant.
 type AgentGrantV1 struct {
@@ -43,13 +36,23 @@ type AgentDPIAV1 struct {
 	Reference string `json:"reference"`
 }
 
-// AgentProfileSpec is the spec of an AgentProfile resource.
+// AgentProfileSpec is the spec of an AgentProfile resource: what an agent
+// may do. Which workloads may use it is a WorkloadBinding (#3756).
 type AgentProfileSpec struct {
-	Identity AgentIdentityV1 `json:"identity"`
-	Mode     string          `json:"mode"`
-	Grants   []AgentGrantV1  `json:"grants,omitempty"`
-	Quota    AgentQuotaV1    `json:"quota"`
-	DPIA     *AgentDPIAV1    `json:"dpia,omitempty"`
+	Principal string         `json:"principal"`
+	Grants    []AgentGrantV1 `json:"grants,omitempty"`
+	Quota     AgentQuotaV1   `json:"quota"`
+	DPIA      *AgentDPIAV1   `json:"dpia,omitempty"`
+	Sandbox   *AgentSandbox  `json:"sandbox,omitempty"`
+	Harness   *AgentHarness  `json:"harness,omitempty"`
+}
+
+// AgentSandbox is reserved (#3717 point 10): exactly one of preset, toolchain or image.
+// Only an empty object or preset standard is accepted yet; both mean no sandbox field.
+type AgentSandbox struct {
+	Preset    *string         `json:"preset,omitempty"`
+	Toolchain json.RawMessage `json:"toolchain,omitempty"`
+	Image     json.RawMessage `json:"image,omitempty"`
 }
 
 // GrantStatus is the approval state of one grant.
@@ -71,17 +74,19 @@ type AgentProfileStatus struct {
 	ContentHash          string                     `json:"contentHash,omitempty"` // generations/{n} only
 	SubmittedBy          *Actor                     `json:"submittedBy,omitempty"`
 	ApprovedAt           *time.Time                 `json:"approvedAt,omitempty"`
-	IdentityVerifiedAt   *time.Time                 `json:"identityVerifiedAt,omitempty"`
 	ExpiresAt            *time.Time                 `json:"expiresAt,omitempty"`
 	Pending              *Pending[AgentProfileSpec] `json:"pending,omitempty"`
-	// NeedsResubmit: the pending generation has no person as submitter (a
-	// seeded draft), so nobody can approve it until a person submits it again.
-	NeedsResubmit bool          `json:"needsResubmit,omitempty"`
+	// needsResubmit: the pending generation has no person as submitter (a seeded draft), so nobody can
+	// approve it until a person submits it again. Shown as condition ResubmitRequired.
+	needsResubmit bool
 	Grants        []GrantStatus `json:"grants,omitempty"`
 	// TeamApprovedBy: the other member of the profile's team who approved the shown generation (#3583).
-	TeamApprovedBy *Actor      `json:"teamApprovedBy,omitempty"`
-	TeamApprovedAt *time.Time  `json:"teamApprovedAt,omitempty"`
-	Conditions     []Condition `json:"conditions,omitempty"`
+	TeamApprovedBy *Actor     `json:"teamApprovedBy,omitempty"`
+	TeamApprovedAt *time.Time `json:"teamApprovedAt,omitempty"`
+	// AwaitingOperatorApproval: the pending generation makes the profile Autonomous for the first time, and team copilot has not approved it (F154).
+	AwaitingOperatorApproval bool        `json:"awaitingOperatorApproval,omitempty"`
+	OperatorApprovedBy       *Actor      `json:"operatorApprovedBy,omitempty"`
+	Conditions               []Condition `json:"conditions,omitempty"`
 }
 
 // AgentProfileV1 is the AgentProfile resource.
@@ -92,3 +97,12 @@ type AgentProfileV1 struct {
 	Spec       AgentProfileSpec   `json:"spec"`
 	Status     AgentProfileStatus `json:"status"`
 }
+
+// AgentHarness is reserved (F179): exactly one of preset or image. Only a preset from
+// harnessPresets (F178) is accepted yet; {} means no field, and Fleet chooses per run type.
+type AgentHarness struct {
+	Preset *string         `json:"preset,omitempty"`
+	Image  json.RawMessage `json:"image,omitempty"`
+}
+
+var harnessPresets = []string{"opencode", "openai-agents"}

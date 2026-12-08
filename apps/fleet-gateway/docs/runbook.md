@@ -22,7 +22,7 @@ OAuth 2.1 authorization server in front of Microsoft Entra ID, plus a reverse pr
 ## Health and logs
 
 - `GET /health`: liveness, always 200 while the process runs.
-- `GET /ready`: pings the store (Postgres in prod; the in-memory store in dev always answers) with a 2 s timeout and sets `fleet_gateway_store_up`, but does not fail on it (#2893). 503 `not_ready` while shutting down, or with `ROUTES_SOURCE=fleet-control` before the first valid route snapshot, live or stored (`reason: no_route_snapshot`).
+- `GET /ready`: pings the store (Postgres in prod; the in-memory store in dev always answers) with a 2 s timeout and sets `fleet_gateway_store_up`, but does not fail on it (#2893). 503 `not_ready` while shutting down, or before the first valid route snapshot, live or stored (`reason: no_route_snapshot`).
 
 ```sh
 kubectl config use-context prod-gcp

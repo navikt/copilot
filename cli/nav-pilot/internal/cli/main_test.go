@@ -13,6 +13,10 @@ import (
 
 // ─── CLI parsing tests ──────────────────────────────────────────────────────
 
+func run(args []string) error {
+	return runWithStartup(args, nil)
+}
+
 func TestRun_NoArgs(t *testing.T) {
 	// Prevent TUI from blocking when running in an interactive terminal
 	forceNonInteractive = true

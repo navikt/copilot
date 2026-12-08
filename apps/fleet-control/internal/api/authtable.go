@@ -21,35 +21,97 @@ const (
 	callerGateway        callerType = auth.CallerGateway
 	callerRegistry       callerType = auth.CallerRegistry
 	callerRuntimeGateway callerType = auth.CallerRuntimeGateway
+	callerFleetCI        callerType = auth.CallerFleetCI
 	// callerRuntimeWorker is a client in FLEET_RUNTIME_CLIENT_IDS; the runtime route also needs its RuntimeBinding.
 	callerRuntimeWorker callerType = "fleet-runtime"
 	// callerOperatorGroup is a person whose groups claim holds the operator group (00-helhet part 9 B1).
 	callerOperatorGroup callerType = "operator-group"
+	// callerPerson is a person's token from my-copilot (apisFor); the handler checks team membership.
+	callerPerson callerType = "person"
+	// callerPersonDelegated is callerPerson, or a person's token through the team's own app (F148).
+	callerPersonDelegated callerType = "person-delegated"
 )
 
-// routeTable is the core's one table of who may call the snapshot, lease, runtime and kill switch
-// routes (#3602). A route missing here cannot be mounted, and a caller missing from its row is refused.
+// routeTable is the core's one table of who may call every route (#3602): snapshot, lease, runtime, kill
+// switch, applysets and the team routes under /apis. A route missing here cannot be mounted, and a caller
+// missing from its row is refused. Discovery is built from it.
 var routeTable = map[string][]callerType{
-	"GET /internal/v1/snapshots/routes":   {callerGateway},
-	"GET /internal/v1/snapshots/registry": {callerRegistry},
-	"GET /internal/v1/runtime/leases":     {callerGateway, callerRuntimeGateway},
-	"POST /runtime/v1/claim":              {callerRuntimeWorker},
-	"POST /runtime/v1/heartbeat":          {callerRuntimeWorker},
-	"POST /runtime/v1/complete":           {callerRuntimeWorker},
-	"POST /runtime/v1/fail":               {callerRuntimeWorker},
+	"GET /internal/v1/snapshots/routes":               {callerGateway},
+	"GET /internal/v1/snapshots/registry":             {callerRegistry},
+	"GET /internal/v1/runtime/leases":                 {callerRuntimeGateway, callerGateway},
+	"POST /internal/v1/runtime/leases/{jobId}/budget": {callerRuntimeGateway},
+	"GET /internal/v1/runtime/orderertokens":          {callerGateway},
+	"POST /runtime/v1/claim":                          {callerRuntimeWorker},
+	"POST /runtime/v1/heartbeat":                      {callerRuntimeWorker},
+	"POST /runtime/v1/complete":                       {callerRuntimeWorker},
+	"POST /runtime/v1/fail":                           {callerRuntimeWorker},
+	// Mounted only when fleet-ci is configured; the GitHub token is checked in ciRoute.
+	"POST " + apisPrefix + "/applysets": {callerFleetCI},
+	// Team routes, mounted by apisRoutes; the team check is in each handler.
+	"GET " + apisPrefix + "/{$}":                                                          {callerPerson},
+	"GET " + apisPrefix + "/whoami":                                                       {callerPerson},
+	"GET " + apisPrefix + "/namespaces/{namespace}/apps":                                  {callerPerson},
+	"GET " + apisPrefix + "/mcpservers":                                                   {callerPerson},
+	"GET " + apisPrefix + "/namespaces/{namespace}/mcpservers":                            {callerPerson},
+	"POST " + apisPrefix + "/namespaces/{namespace}/mcpservers":                           {callerPerson},
+	"GET " + apisPrefix + "/namespaces/{namespace}/mcpservers/{name}":                     {callerPerson},
+	"PUT " + apisPrefix + "/namespaces/{namespace}/mcpservers/{name}":                     {callerPerson},
+	"DELETE " + apisPrefix + "/namespaces/{namespace}/mcpservers/{name}":                  {callerPerson},
+	"GET " + apisPrefix + "/namespaces/{namespace}/mcpservers/{name}/generations/{n}":     {callerPerson},
+	"POST " + apisPrefix + "/namespaces/{namespace}/mcpservers/{name}/approval":           {callerPerson},
+	"POST " + apisPrefix + "/namespaces/{namespace}/mcpservers/{name}/revocation":         {callerPerson},
+	"POST " + apisPrefix + "/namespaces/{namespace}/mcpservers/{name}/rollback":           {callerPerson},
+	"GET " + apisPrefix + "/namespaces/{namespace}/mcpservers/{name}/history":             {callerPerson},
+	"GET " + apisPrefix + "/mcpservercatalogentries":                                      {callerPerson},
+	"GET " + apisPrefix + "/namespaces/{namespace}/mcpservercatalogentries":               {callerPerson},
+	"GET " + apisPrefix + "/namespaces/{namespace}/mcpservercatalogentries/{name}":        {callerPerson},
+	"GET " + apisPrefix + "/agentprofiles":                                                {callerPerson},
+	"GET " + apisPrefix + "/namespaces/{namespace}/agentprofiles":                         {callerPerson},
+	"POST " + apisPrefix + "/namespaces/{namespace}/agentprofiles":                        {callerPerson},
+	"GET " + apisPrefix + "/namespaces/{namespace}/agentprofiles/{name}":                  {callerPerson},
+	"PUT " + apisPrefix + "/namespaces/{namespace}/agentprofiles/{name}":                  {callerPerson},
+	"DELETE " + apisPrefix + "/namespaces/{namespace}/agentprofiles/{name}":               {callerPerson},
+	"GET " + apisPrefix + "/namespaces/{namespace}/agentprofiles/{name}/generations/{n}":  {callerPerson},
+	"POST " + apisPrefix + "/namespaces/{namespace}/agentprofiles/{name}/approval":        {callerPerson},
+	"POST " + apisPrefix + "/namespaces/{namespace}/agentprofiles/{name}/revocation":      {callerPerson},
+	"GET " + apisPrefix + "/namespaces/{namespace}/agentprofiles/{name}/history":          {callerPerson},
+	"GET " + apisPrefix + "/namespaces/{namespace}/workloadbindings":                      {callerPerson},
+	"POST " + apisPrefix + "/namespaces/{namespace}/workloadbindings":                     {callerPerson},
+	"GET " + apisPrefix + "/namespaces/{namespace}/workloadbindings/{name}":               {callerPerson},
+	"PUT " + apisPrefix + "/namespaces/{namespace}/workloadbindings/{name}":               {callerPerson},
+	"DELETE " + apisPrefix + "/namespaces/{namespace}/workloadbindings/{name}":            {callerPerson},
+	"POST " + apisPrefix + "/namespaces/{namespace}/workloadbindings/{name}/approval":     {callerPerson},
+	"POST " + apisPrefix + "/namespaces/{namespace}/workloadbindings/{name}/revocation":   {callerPerson},
+	"GET " + apisPrefix + "/namespaces/{namespace}/workloadbindings/{name}/history":       {callerPerson},
+	"GET " + apisPrefix + "/namespaces/{namespace}/repositorybindings":                    {callerPerson},
+	"POST " + apisPrefix + "/namespaces/{namespace}/repositorybindings":                   {callerPerson},
+	"GET " + apisPrefix + "/namespaces/{namespace}/repositorybindings/{name}":             {callerPerson},
+	"PUT " + apisPrefix + "/namespaces/{namespace}/repositorybindings/{name}":             {callerPerson},
+	"DELETE " + apisPrefix + "/namespaces/{namespace}/repositorybindings/{name}":          {callerPerson},
+	"POST " + apisPrefix + "/namespaces/{namespace}/repositorybindings/{name}/approval":   {callerPerson},
+	"POST " + apisPrefix + "/namespaces/{namespace}/repositorybindings/{name}/revocation": {callerPerson},
+	"GET " + apisPrefix + "/namespaces/{namespace}/agentjobs":                             {callerPersonDelegated},
+	"POST " + apisPrefix + "/namespaces/{namespace}/agentjobs":                            {callerPersonDelegated},
+	"GET " + apisPrefix + "/namespaces/{namespace}/agentjobs/{name}":                      {callerPersonDelegated},
+	"POST " + apisPrefix + "/namespaces/{namespace}/agentjobs/{name}/termination":         {callerPersonDelegated},
 	// Mounted only when the operator group is configured.
-	"GET " + apisPrefix + "/killswitches":                                             {callerOperatorGroup},
-	"POST " + apisPrefix + "/killswitches/global/engage":                              {callerOperatorGroup},
-	"POST " + apisPrefix + "/killswitches/global/release":                             {callerOperatorGroup},
-	"POST " + apisPrefix + "/namespaces/{namespace}/killswitches/team/engage":         {callerOperatorGroup},
-	"POST " + apisPrefix + "/namespaces/{namespace}/killswitches/team/release":        {callerOperatorGroup},
-	"GET " + apisPrefix + "/runtimebindings":                                          {callerOperatorGroup},
-	"POST " + apisPrefix + "/runtimebindings":                                         {callerOperatorGroup},
-	"GET " + apisPrefix + "/runtimebindings/{name}":                                   {callerOperatorGroup},
-	"POST " + apisPrefix + "/runtimebindings/{name}/approval":                         {callerOperatorGroup},
-	"POST " + apisPrefix + "/runtimebindings/{name}/revocation":                       {callerOperatorGroup},
-	"GET " + apisPrefix + "/namespaces/{namespace}/agentprofiles/{name}/appapproval":  {callerOperatorGroup},
-	"POST " + apisPrefix + "/namespaces/{namespace}/agentprofiles/{name}/appapproval": {callerOperatorGroup},
+	"GET " + apisPrefix + "/killswitches":                                                     {callerOperatorGroup},
+	"GET " + apisPrefix + "/killswitches/global":                                              {callerOperatorGroup},
+	"GET " + apisPrefix + "/namespaces/{namespace}/killswitches/team":                         {callerOperatorGroup},
+	"POST " + apisPrefix + "/killswitches/global/engage":                                      {callerOperatorGroup},
+	"POST " + apisPrefix + "/killswitches/global/release":                                     {callerOperatorGroup},
+	"POST " + apisPrefix + "/namespaces/{namespace}/killswitches/team/engage":                 {callerOperatorGroup},
+	"POST " + apisPrefix + "/namespaces/{namespace}/killswitches/team/release":                {callerOperatorGroup},
+	"GET " + apisPrefix + "/runtimebindings":                                                  {callerOperatorGroup},
+	"POST " + apisPrefix + "/runtimebindings":                                                 {callerOperatorGroup},
+	"GET " + apisPrefix + "/runtimebindings/{name}":                                           {callerOperatorGroup},
+	"POST " + apisPrefix + "/runtimebindings/{name}/approval":                                 {callerOperatorGroup},
+	"POST " + apisPrefix + "/runtimebindings/{name}/revocation":                               {callerOperatorGroup},
+	"GET " + apisPrefix + "/workloadbindings":                                                 {callerOperatorGroup},
+	"GET " + apisPrefix + "/namespaces/{namespace}/workloadbindings/{name}/operatorapproval":  {callerOperatorGroup},
+	"POST " + apisPrefix + "/namespaces/{namespace}/workloadbindings/{name}/operatorapproval": {callerOperatorGroup},
+	"GET " + apisPrefix + "/namespaces/{namespace}/agentprofiles/{name}/operatorapproval":     {callerOperatorGroup},
+	"POST " + apisPrefix + "/namespaces/{namespace}/agentprofiles/{name}/operatorapproval":    {callerOperatorGroup},
 }
 
 // tableCaller is the identity the table admitted.
@@ -58,6 +120,7 @@ type tableCaller struct {
 	azp   string
 	ident string // NAVident, person types only
 	oid   string // Entra oid, callerOperatorGroup only
+	name  string // display name from the token, callerOperatorGroup only
 }
 
 type callerCtxKey struct{}
@@ -81,8 +144,11 @@ func (g gate) handle(pattern string, h http.HandlerFunc) {
 	if !ok {
 		panic(fmt.Sprintf("route %q is not in routeTable", pattern))
 	}
+	if slices.Contains(allowed, callerPerson) || slices.Contains(allowed, callerPersonDelegated) {
+		panic(fmt.Sprintf("route %q is a person route; apisRoutes mounts it", pattern))
+	}
 	// authorize picks the check from allowed[0], so a group row mixed with other types would skip the group check.
-	if slices.Contains(allowed, callerOperatorGroup) && len(allowed) != 1 {
+	if (slices.Contains(allowed, callerOperatorGroup) || slices.Contains(allowed, callerFleetCI)) && len(allowed) != 1 {
 		panic(fmt.Sprintf("route %q mixes the operator group with other caller types", pattern))
 	}
 	g.mux.HandleFunc(pattern, g.authorize(pattern, allowed, h))
@@ -97,10 +163,13 @@ func (g gate) authorize(pattern string, allowed []callerType, h http.HandlerFunc
 		switch {
 		case strings.Contains(pattern, "/runtimebindings"):
 			kind = "runtimebindings"
-		case strings.Contains(pattern, "/agentprofiles"):
-			kind = "agentprofiles"
+		case strings.Contains(pattern, "/workloadbindings"):
+			kind = "workloadbindings"
 		}
 		return g.authorizeOperatorGroup(kind, h)
+	}
+	if allowed[0] == callerFleetCI {
+		return g.authorizeFleetCI(h)
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		claims, err := g.a.Introspect(r.Context(), r.Header.Get("Authorization"))
@@ -152,7 +221,7 @@ func (g gate) appType(azp string) callerType {
 func (g gate) authorizeOperatorGroup(kind string, h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-		ident, oid, err := g.a.Operator(ctx, r.Header.Get("Authorization"), g.adminClientID, g.operatorGroup)
+		ident, oid, name, err := g.a.Operator(ctx, r.Header.Get("Authorization"), g.adminClientID, g.operatorGroup)
 		cancel()
 		switch {
 		case errors.Is(err, auth.ErrUnauthorized):
@@ -165,7 +234,31 @@ func (g gate) authorizeOperatorGroup(kind string, h http.HandlerFunc) http.Handl
 			writeStatus(w, r, kind, err)
 			return
 		}
-		c := &tableCaller{typ: callerOperatorGroup, azp: g.adminClientID, ident: ident, oid: oid}
+		c := &tableCaller{typ: callerOperatorGroup, azp: g.adminClientID, ident: ident, oid: oid, name: name}
 		h(w, r.WithContext(context.WithValue(r.Context(), callerCtxKey{}, c)))
+	}
+}
+
+// authorizeFleetCI admits only fleet-ci's Entra app token, answering in metav1.Status (contract §3, §4):
+// 401 invalid, without message or details; 403 any other valid token, person or app; 503 when Texas fails.
+func (g gate) authorizeFleetCI(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if len(r.Header.Values("Authorization")) != 1 {
+			writeCIStatus(w, r, auth.ErrUnauthorized)
+			return
+		}
+		claims, err := g.a.Introspect(r.Context(), r.Header.Get("Authorization"))
+		if err != nil {
+			writeCIStatus(w, r, err)
+			return
+		}
+		if claims.Idtyp != "app" || g.appType(claims.Azp) != callerFleetCI {
+			slog.Warn("applysets refused caller", "azp", claims.Azp)
+			writeCIStatus(w, r, auth.ErrGitHubForbidden)
+			return
+		}
+		c := &tableCaller{typ: callerFleetCI, azp: claims.Azp}
+		ctx := auth.WithCaller(context.WithValue(r.Context(), callerCtxKey{}, c), string(c.typ))
+		h(w, r.WithContext(ctx))
 	}
 }

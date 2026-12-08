@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import type { MCPServer } from "@/lib/fleet-control";
+import { decodeMCPServer } from "@/lib/fleet/decode";
 import { devApiEnabled, localEnvironment, visibleEnvironments, type Environment } from "./env";
 import { FleetV1Error } from "./errors";
 import { identity } from "./identity";
@@ -9,8 +10,6 @@ export type EnvironmentServer =
   { state: "ok"; server: MCPServer; precondition?: string } | { state: "notFound" } | { state: "unavailable" };
 
 const unavailable = { state: "unavailable" } as const;
-const strings = (v: unknown) => v === undefined || (Array.isArray(v) && v.every((x) => typeof x === "string"));
-const object = (v: unknown) => v === undefined || (!!v && typeof v === "object" && !Array.isArray(v));
 
 export async function environmentsForCaller() {
   if (localEnvironment() !== "prod-gcp" || !devApiEnabled()) return visibleEnvironments(undefined);
@@ -36,18 +35,19 @@ export async function loadDevServers(team: string): Promise<MCPServer[] | null> 
       const response = await fleetV1(new Request(`http://fleet.internal/api/fleet/v1/mcpservers?${query}`));
       const body = (await response.json()) as {
         results?: { environment?: string; state?: string; nextCursor?: string }[];
-        items?: { data?: { environment?: string; team?: string; name?: string; spec?: object; status?: object } }[];
+        items?: { data?: { environment?: string; team?: string; name?: string; spec?: unknown; status?: unknown } }[];
       };
       const result = body.results?.find((r) => r.environment === "dev-gcp");
       if (body.results?.length !== 1 || result?.state !== "ok") return null;
       for (const { data } of body.items ?? []) {
         if (data?.team !== team) continue;
-        if (!data.name || !data.status || !readableSpec(data.spec as Record<string, unknown> | undefined)) return null;
-        found.push({
+        const server = decodeMCPServer({
           metadata: { namespace: team, name: data.name },
           spec: data.spec,
           status: data.status,
-        } as MCPServer);
+        });
+        if (!server) return null;
+        found.push(server);
       }
       cursor = result.nextCursor;
       if (!cursor) return found;
@@ -60,25 +60,6 @@ export async function loadDevServers(team: string): Promise<MCPServer[] | null> 
 
 export function loadEnvironmentApps(env: Environment, team: string) {
   return readTeamApps(env, team).catch(() => null);
-}
-
-/** The spec fields the page and the edit form read; a mixed-version controller must not crash the render. */
-const text = (v: unknown) => v === undefined || typeof v === "string";
-function readableSpec(spec: Record<string, unknown> | undefined) {
-  if (!spec) return true;
-  const { allowedTools, tools, toolRisk, upstream, registry, readme, dataCategory, rosRef, defaultRisk } = spec;
-  return (
-    [readme, dataCategory, rosRef, defaultRisk].every(text) &&
-    (!object(upstream) ||
-      !upstream ||
-      (text((upstream as Record<string, unknown>).app) && text((upstream as Record<string, unknown>).url))) &&
-    strings(allowedTools) &&
-    (tools === undefined ||
-      (Array.isArray(tools) && tools.every((t) => object(t) && typeof t?.name === "string" && text(t?.description)))) &&
-    object(toolRisk) &&
-    object(upstream) &&
-    object(registry)
-  );
 }
 
 /**
@@ -108,7 +89,7 @@ export async function loadEnvironmentServer(env: Environment, team: string, name
     const body = (await response.json()) as {
       results?: { environment?: string; state?: string }[];
       items?: {
-        data?: { environment?: string; spec?: Record<string, unknown>; status?: object; precondition?: string };
+        data?: { environment?: string; spec?: unknown; status?: unknown; precondition?: string };
       }[];
     };
     const result = body.results?.find((r) => r.environment === env);
@@ -118,9 +99,8 @@ export async function loadEnvironmentServer(env: Environment, team: string, name
     if (result.state !== "ok" || body.items?.length !== 1 || !data || data.environment !== env || !data.status) {
       return unavailable;
     }
-    const pending = (data.status as { pending?: { spec?: Record<string, unknown> } }).pending?.spec;
-    if (!readableSpec(data.spec) || !readableSpec(pending)) return unavailable;
-    const server = { metadata: { namespace: team, name }, spec: data.spec, status: data.status } as MCPServer;
+    const server = decodeMCPServer({ metadata: { namespace: team, name }, spec: data.spec, status: data.status });
+    if (!server) return unavailable;
     return { state: "ok", server, ...(data.precondition && { precondition: data.precondition }) };
   } catch {
     return unavailable;

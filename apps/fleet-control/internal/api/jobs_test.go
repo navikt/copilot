@@ -177,6 +177,15 @@ func bindStudio(t *testing.T, db *DB, id int64) {
 	}
 }
 
+// bindApp makes job id an app's job through the binding team-a/studio, with appClientID.
+func bindApp(t *testing.T, db *DB, id int64) {
+	t.Helper()
+	if _, err := db.pool.Exec(context.Background(), `UPDATE runtime_jobs SET workload_binding_uid = (SELECT uid FROM workload_binding_resources WHERE namespace = 'team-a' AND name = 'studio'),
+		workload_binding_generation = 1, workload_client_id = $2::uuid WHERE id = $1`, id, appClientID); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func (e *jobEnv) exec(sql string, args ...any) {
 	e.t.Helper()
 	if _, err := e.db.pool.Exec(context.Background(), sql, args...); err != nil {
@@ -208,17 +217,18 @@ func TestRealPostgresClaimAfterProfileExpired(t *testing.T) {
 
 // replaceGen1 revokes generation 1 of team-a/studio and publishes a live generation 2.
 func (e *jobEnv) replaceGen1() {
-	e.exec(`INSERT INTO agent_profile_generations (namespace, name, generation, spec, spec_hash, entra_client_id, submitted_by, submitted_by_kind,
-		approved_at, expires_at, identity_verified_at, grant_hashes)
-		SELECT namespace, name, 2, spec, 'v1:y', entra_client_id, submitted_by, submitted_by_kind, now(), now() + interval '1 day', now(), grant_hashes
+	e.exec(`INSERT INTO agent_profile_generations (namespace, name, generation, spec, spec_hash, submitted_by, submitted_by_kind,
+		approved_at, expires_at, grant_hashes)
+		SELECT namespace, name, 2, spec, 'v1:y', submitted_by, submitted_by_kind, now(), now() + interval '1 day', grant_hashes
 		FROM agent_profile_generations WHERE generation = 1`)
 	e.exec(`INSERT INTO agent_profile_grants (namespace, name, generation, server, content_hash, granted_by, granted_at)
 		SELECT namespace, name, 2, server, content_hash, granted_by, now()
 		FROM agent_profile_grants WHERE generation = 1`)
-	e.exec(`UPDATE agent_profile_generations SET revoked_at = now() WHERE generation = 1`)
 	e.exec(`INSERT INTO agent_profile_team_approvals (namespace, name, generation, content_hash, approved_by, approved_by_oid)
 		SELECT namespace, name, 2, spec_hash, 'T000000', gen_random_uuid() FROM agent_profile_generations WHERE generation = 2`)
+	// Publish while generation 1 is live, so the app stays known (#3715), then revoke it.
 	e.exec(`UPDATE agent_profile_resources SET published_generation = 2`)
+	e.exec(`UPDATE agent_profile_generations SET revoked_at = now() WHERE generation = 1`)
 }
 
 // A job bound to a revoked generation stays dead after a newer one is approved.
@@ -239,6 +249,10 @@ func TestRealPostgresHeartbeatAfterGenerationReplaced(t *testing.T) {
 	if code, cmd := e.heartbeat(l.LeaseID); code != 200 || cmd != cmdCancel {
 		t.Fatalf("heartbeat on a replaced generation: %d %s", code, cmd)
 	}
+	if rec := do(t, e.h, http.MethodPost, "/runtime/v1/fail", runtimeID, `{"lease_id":"`+l.LeaseID+`","code":"cancelled"}`); rec.Code != 204 {
+		t.Fatalf("fail: %d %s", rec.Code, rec.Body)
+	}
+	wantStopped(t, e.db, l.JobID, "Failed", stopProfileNotLive, "System", "")
 }
 
 // An expired lease on a dead profile is cancelled, not requeued.
@@ -256,6 +270,7 @@ func TestRealPostgresExpiryAfterProfileRevoked(t *testing.T) {
 	if st, _ := e.state(id); st != "cancelled" {
 		t.Fatalf("job after expiry: %s", st)
 	}
+	wantStopped(t, e.db, id, "Failed", stopProfileNotLive, "System", "")
 }
 
 // A job that reports success after its profile was revoked is cancelled.
@@ -270,6 +285,7 @@ func TestRealPostgresFinishAfterProfileRevoked(t *testing.T) {
 	if st, _ := e.state(id); st != "cancelled" {
 		t.Fatalf("job after complete: %s", st)
 	}
+	wantStopped(t, e.db, id, "Failed", stopProfileNotLive, "System", "")
 }
 
 // A leased job whose profile is revoked gets cancel on its next heartbeat.
@@ -293,6 +309,14 @@ func TestRealPostgresHeartbeatAfterProfileRevoked(t *testing.T) {
 	}
 }
 
+// CreateJobRequest is the row createTestJob inserts; jobEnv.createJob decodes it from JSON.
+type CreateJobRequest struct {
+	Kind        string          `json:"kind"`
+	Params      json.RawMessage `json:"params,omitempty"`
+	OnExpiry    string          `json:"on_expiry,omitempty"`
+	MaxAttempts int             `json:"max_attempts,omitempty"`
+}
+
 func createTestJob(ctx context.Context, d *DB, actor, team string, req CreateJobRequest) (int64, error) {
 	var id int64
 	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
@@ -311,9 +335,9 @@ func (e *jobEnv) command(team, ident string, id int64, cmd string) error {
 }
 
 // sw sets a kill switch through SetKillSwitch, as the operator routes do, and returns 204 or the refusal's status.
-func (e *jobEnv) sw(ident, scope string, on bool, reason string, byOperator bool) int {
+func (e *jobEnv) sw(ident, scope string, on bool, reason string) int {
 	e.t.Helper()
-	err := e.db.SetKillSwitch(context.Background(), caller{Ident: ident}, scope, on, reason, byOperator)
+	err := e.db.SetKillSwitch(context.Background(), caller{Ident: ident}, scope, on, reason)
 	if err == nil {
 		return http.StatusNoContent
 	}
@@ -561,6 +585,7 @@ func TestRealPostgresHeartbeatAndKill(t *testing.T) {
 	if got := fmt.Sprint(e.audit(id)); got != "[job_created job_claimed job_kill kill_delivered]" {
 		t.Errorf("audit: %s", got)
 	}
+	wantStopped(t, e.db, id, "Killed", stopKilled, "User", "")
 }
 
 func TestRealPostgresCancel(t *testing.T) {
@@ -576,6 +601,7 @@ func TestRealPostgresCancel(t *testing.T) {
 	if st, _ := e.state(queued); st != "cancelled" {
 		t.Errorf("queued job cancelled at once: %s", st)
 	}
+	wantStopped(t, e.db, queued, "Failed", stopCancelled, "User", "")
 	if c, cmd := e.heartbeat(l.LeaseID); c != 200 || cmd != cmdCancel {
 		t.Fatalf("cancel delivery: %d %s", c, cmd)
 	}
@@ -592,7 +618,7 @@ func TestRealPostgresKillSwitches(t *testing.T) {
 	id := e.createJob(`{"kind":"review"}`)
 	queued := e.createJob(`{"kind":"review"}`)
 	_, l := e.claim(tok(1))
-	if c := e.sw("A111111", "team:team-a", true, "incident", false); c != 204 {
+	if c := e.sw("A111111", "team:team-a", true, "incident"); c != 204 {
 		t.Fatalf("team switch: %d", c)
 	}
 	if st, _ := e.state(queued); st != "cancelled" {
@@ -601,13 +627,14 @@ func TestRealPostgresKillSwitches(t *testing.T) {
 	if got := fmt.Sprint(e.audit(queued)); got != "[job_created job_cancel]" {
 		t.Errorf("queued job audit: %s", got)
 	}
+	wantStopped(t, e.db, queued, "Failed", stopKillSwitch, "System", "incident")
 	if c, cmd := e.heartbeat(l.LeaseID); c != 200 || cmd != cmdKill {
 		t.Errorf("team switch delivery: %d %s", c, cmd)
 	}
 	if c, _ := e.claim(tok(2)); c != 204 {
 		t.Errorf("claim while team switch on: %d", c)
 	}
-	if c := e.sw("A111111", "team:team-a", false, "", false); c != 204 {
+	if c := e.sw("A111111", "team:team-a", false, ""); c != 204 {
 		t.Fatalf("team switch off: %d", c)
 	}
 	if c, _ := e.claim(tok(3)); c != 204 {
@@ -618,7 +645,7 @@ func TestRealPostgresKillSwitches(t *testing.T) {
 	if c != 200 || l2.JobID != after {
 		t.Fatalf("claim fresh job after switch off: %d %+v", c, l2)
 	}
-	if c := e.sw("B111111", "global", true, "incident", true); c != 204 {
+	if c := e.sw("B111111", "global", true, "incident"); c != 204 {
 		t.Fatalf("global switch: %d", c)
 	}
 	if c, cmd := e.heartbeat(l2.LeaseID); c != 200 || cmd != cmdKill {
@@ -635,6 +662,7 @@ func TestRealPostgresKillSwitches(t *testing.T) {
 	if st, _ := e.state(after); st != "killed" {
 		t.Errorf("after state %s", st)
 	}
+	wantStopped(t, e.db, id, "Killed", stopKillSwitch, "System", "incident")
 }
 
 // stubRuntime is the runtime side of the contract, as fleet-runtime must
@@ -961,13 +989,14 @@ func TestRealPostgresKillWinsOverFinish(t *testing.T) {
 	e := newJobEnv(t)
 	id := e.createJob(`{"kind":"review"}`)
 	_, l := e.claim(tok(1))
-	if c := e.sw("A111111", "team:team-a", true, "x", false); c != 204 {
+	if c := e.sw("A111111", "team:team-a", true, "x"); c != 204 {
 		t.Fatalf("switch: %d", c)
 	}
 	_ = do(t, e.h, http.MethodPost, "/runtime/v1/complete", runtimeID, `{"lease_id":"`+l.LeaseID+`","code":"ok"}`)
 	if st, _ := e.state(id); st != "killed" {
 		t.Errorf("kill switch: state %s, want killed", st)
 	}
+	wantStopped(t, e.db, id, "Killed", stopKillSwitch, "System", "x")
 }
 
 // A lease that expires while a call waits for its row lock is gone: expiry is
@@ -1052,65 +1081,6 @@ func TestRuntimeContractAwaitingInputNotClaimable(t *testing.T) {
 	_, err = tx.Exec(ctx, `UPDATE runtime_jobs SET state = 'awaiting_input' WHERE id = $1`, ready)
 	if pgErr, ok := errors.AsType[*pgconn.PgError](err); !ok || pgErr.Code != "23514" || pgErr.ConstraintName != "runtime_jobs_state_check" {
 		t.Fatalf("update after cleanup: got %v, want runtime_jobs_state_check violation", err)
-	}
-}
-
-// The operator team may switch off another team; that team cannot turn the
-// switch back on by itself, nor downgrade it by setting it again (#2854).
-func TestRealPostgresKillSwitchOperatorSetStays(t *testing.T) {
-	e := newJobEnv(t) // operator team is team-b
-	if c := e.sw("B111111", "team:team-a", true, "incident", true); c != 204 {
-		t.Fatalf("operator sets team-a: %d", c)
-	}
-	readSwitch := func() (reason, setBy string, setAt time.Time, byOp bool) {
-		t.Helper()
-		if err := e.db.pool.QueryRow(context.Background(),
-			`SELECT reason, set_by, set_at, set_by_operator FROM runtime_kill_switches WHERE scope = 'team:team-a'`,
-		).Scan(&reason, &setBy, &setAt, &byOp); err != nil {
-			t.Fatalf("read switch: %v", err)
-		}
-		return
-	}
-	_, _, opSetAt, _ := readSwitch()
-	if c := e.sw("A111111", "team:team-a", true, "again", false); c != 204 {
-		t.Fatalf("team re-sets: %d", c)
-	}
-	if reason, setBy, setAt, byOp := readSwitch(); reason != "incident" || setBy != "B111111" || !setAt.Equal(opSetAt) || !byOp {
-		t.Errorf("team overwrote operator switch: reason=%q set_by=%q set_at=%v (want %v) by_op=%v", reason, setBy, setAt, opSetAt, byOp)
-	}
-	if c := e.sw("B111111", "team:team-a", true, "updated", true); c != 204 {
-		t.Fatalf("operator updates team-a: %d", c)
-	}
-	if reason, setBy, _, byOp := readSwitch(); reason != "updated" || setBy != "B111111" || !byOp {
-		t.Errorf("operator update did not stick: reason=%q set_by=%q by_op=%v", reason, setBy, byOp)
-	}
-	if c := e.sw("A111111", "team:team-a", false, "", false); c != 403 {
-		t.Errorf("team cleared the operator's switch: %d", c)
-	}
-	e.createJob(`{"kind":"review"}`)
-	if c, _ := e.claim(tok(1)); c != 204 {
-		t.Errorf("claim while operator switch on: %d", c)
-	}
-	if c := e.sw("B111111", "team:team-a", false, "", true); c != 204 {
-		t.Fatalf("operator clears: %d", c)
-	}
-	if c, _ := e.claim(tok(2)); c != 200 {
-		t.Errorf("claim after clear: %d", c)
-	}
-	if c := e.sw("A111111", "team:team-a", true, "self", false); c != 204 {
-		t.Fatalf("team sets own switch: %d", c)
-	}
-	if c := e.sw("A111111", "team:team-a", true, "self2", false); c != 204 {
-		t.Fatalf("team updates own switch: %d", c)
-	}
-	if reason, setBy, _, byOp := readSwitch(); reason != "self2" || setBy != "A111111" || byOp {
-		t.Errorf("team update of own switch: reason=%q set_by=%q by_op=%v", reason, setBy, byOp)
-	}
-	if c := e.sw("B111111", "team:team-a", true, "escalated", true); c != 204 {
-		t.Fatalf("operator upgrades team switch: %d", c)
-	}
-	if reason, setBy, _, byOp := readSwitch(); reason != "escalated" || setBy != "B111111" || !byOp {
-		t.Errorf("operator upgrade: reason=%q set_by=%q by_op=%v", reason, setBy, byOp)
 	}
 }
 
@@ -1223,7 +1193,7 @@ func TestRealPostgresKillSwitchCancelsQueuedJobs(t *testing.T) {
 	bLegacy := createLegacy("team-b")
 
 	// Team switch cancels only team-a's queued jobs (including legacy NULL rows).
-	if c := e.sw("A111111", "team:team-a", true, "team incident", false); c != 204 {
+	if c := e.sw("A111111", "team:team-a", true, "team incident"); c != 204 {
 		t.Fatalf("team-a switch on: %d", c)
 	}
 	for _, id := range []int64{aQueued1, aQueued2, aLegacy} {
@@ -1241,7 +1211,7 @@ func TestRealPostgresKillSwitchCancelsQueuedJobs(t *testing.T) {
 		}
 	}
 	// Turning team-a off leaves cancelled jobs dead.
-	if c := e.sw("A111111", "team:team-a", false, "", false); c != 204 {
+	if c := e.sw("A111111", "team:team-a", false, ""); c != 204 {
 		t.Fatalf("team-a switch off: %d", c)
 	}
 	if c, _ := e.claim(tok(3)); c != 204 {
@@ -1250,7 +1220,7 @@ func TestRealPostgresKillSwitchCancelsQueuedJobs(t *testing.T) {
 
 	// Global switch cancels queued jobs across every team (including legacy rows).
 	aFresh := e.createJob(`{"kind":"review"}`)
-	if c := e.sw("B111111", "global", true, "global stop", true); c != 204 {
+	if c := e.sw("B111111", "global", true, "global stop"); c != 204 {
 		t.Fatalf("global switch on: %d", c)
 	}
 	checkCancelled(aFresh, "B111111", "team-a", "global", "global stop")
@@ -1258,7 +1228,7 @@ func TestRealPostgresKillSwitchCancelsQueuedJobs(t *testing.T) {
 	checkCancelled(bLegacy, "B111111", "team-b", "global", "global stop")
 
 	// Re-setting an active switch does not duplicate cancel audit rows.
-	if c := e.sw("B111111", "global", true, "still down", true); c != 204 {
+	if c := e.sw("B111111", "global", true, "still down"); c != 204 {
 		t.Fatalf("global switch re-set: %d", c)
 	}
 	var cancelRows int
@@ -1267,7 +1237,7 @@ func TestRealPostgresKillSwitchCancelsQueuedJobs(t *testing.T) {
 	}
 
 	// Turning global off does not revive cancelled jobs in either team.
-	if c := e.sw("B111111", "global", false, "", true); c != 204 {
+	if c := e.sw("B111111", "global", false, ""); c != 204 {
 		t.Fatalf("global switch off: %d", c)
 	}
 	if c, _ := e.claim(tok(4)); c != 204 {
@@ -1279,7 +1249,7 @@ func TestRealPostgresKillSwitchCancelsQueuedJobs(t *testing.T) {
 
 	// Invalid scopes fail closed when SetKillSwitch is called directly.
 	for _, bad := range []string{"", "team:", "other"} {
-		if err, ok := errors.AsType[*apiError](e.db.SetKillSwitch(ctx, caller{Ident: "A111111"}, bad, true, "x", true)); !ok || err.code != http.StatusBadRequest {
+		if err, ok := errors.AsType[*apiError](e.db.SetKillSwitch(ctx, caller{Ident: "A111111"}, bad, true, "x")); !ok || err.code != http.StatusBadRequest {
 			t.Errorf("scope %q: got %v, want 400", bad, err)
 		}
 	}
@@ -1306,7 +1276,7 @@ func TestRealPostgresExpiryDuringKillSwitchKillsJob(t *testing.T) {
 			if tc.legacy {
 				e.exec(`UPDATE runtime_jobs SET submitted_spec = NULL, agent_profile_generation = NULL`)
 			}
-			if c := e.sw("B111111", tc.scope, true, "stop", true); c != 204 {
+			if c := e.sw("B111111", tc.scope, true, "stop"); c != 204 {
 				t.Fatalf("switch on: %d", c)
 			}
 			e.exec(`UPDATE runtime_leases SET expires_at = now() - interval '1 second'`)
@@ -1320,7 +1290,7 @@ func TestRealPostgresExpiryDuringKillSwitchKillsJob(t *testing.T) {
 			if err := e.db.pool.QueryRow(ctx, `SELECT detail->>'after' FROM audit_events WHERE action = 'lease_expired' AND name = $1`, fmt.Sprintf("job/%d", id)).Scan(&after); err != nil || after != "killed" {
 				t.Errorf("lease_expired audit after=%q err=%v", after, err)
 			}
-			if c := e.sw("B111111", tc.scope, false, "", true); c != 204 {
+			if c := e.sw("B111111", tc.scope, false, ""); c != 204 {
 				t.Fatalf("switch off: %d", c)
 			}
 			if c, _ := e.claim(tok(2)); c != 204 {
@@ -1335,7 +1305,7 @@ func TestRealPostgresExpiryDuringKillSwitchKillsJob(t *testing.T) {
 		if c, _ := e.claim(tok(1)); c != 200 {
 			t.Fatalf("claim: %d", c)
 		}
-		if c := e.sw("B111111", "team:team-b", true, "b only", true); c != 204 {
+		if c := e.sw("B111111", "team:team-b", true, "b only"); c != 204 {
 			t.Fatalf("team-b switch on: %d", c)
 		}
 		e.exec(`UPDATE runtime_leases SET expires_at = now() - interval '1 second'`)
@@ -1403,6 +1373,9 @@ func TestRealPostgresExpiryDuringKillSwitchKillsJob(t *testing.T) {
 		if st, _ := e.state(id); st != "killed" {
 			t.Fatalf("job state after in-flight switch: %s, want killed", st)
 		}
+		if c := condOfV1(mustJob(t, e.db, id).Status.Conditions, "Killed"); c.Reason != stopKillSwitch || c.Message != "x" {
+			t.Errorf("killed by the switch during expiry: %+v", c)
+		}
 	})
 }
 
@@ -1466,7 +1439,7 @@ func TestRealPostgresLeaseByTokenEndedOnKillOrSwitch(t *testing.T) {
 	}{
 		"team switch": {
 			act: func(t *testing.T, e *jobEnv, _ int64) {
-				if c := e.sw("A111111", "team:team-a", true, "stop", false); c != 204 {
+				if c := e.sw("A111111", "team:team-a", true, "stop"); c != 204 {
 					t.Fatalf("team switch: %d", c)
 				}
 			},
@@ -1474,7 +1447,7 @@ func TestRealPostgresLeaseByTokenEndedOnKillOrSwitch(t *testing.T) {
 		},
 		"global switch": {
 			act: func(t *testing.T, e *jobEnv, _ int64) {
-				if c := e.sw("B111111", "global", true, "stop", true); c != 204 {
+				if c := e.sw("B111111", "global", true, "stop"); c != 204 {
 					t.Fatalf("global switch: %d", c)
 				}
 			},
@@ -1490,7 +1463,7 @@ func TestRealPostgresLeaseByTokenEndedOnKillOrSwitch(t *testing.T) {
 		},
 		"unrelated team switch": {
 			act: func(t *testing.T, e *jobEnv, _ int64) {
-				if c := e.sw("B111111", "team:team-b", true, "b only", true); c != 204 {
+				if c := e.sw("B111111", "team:team-b", true, "b only"); c != 204 {
 					t.Fatalf("team-b switch: %d", c)
 				}
 			},
@@ -1576,7 +1549,7 @@ func TestRealPostgresKillSwitchCancelsManyQueuedJobs(t *testing.T) {
 	lines := captureAuditLines(t)
 	const reason = `backlog: "quoted" 'incident' \ stop`
 	by := caller{Ident: "A111111", Kind: "User", Oid: testOid("A111111"), ClientID: adminID}
-	if err := tracedDB.SetKillSwitch(ctx, by, "team:team-a", true, reason, false); err != nil {
+	if err := tracedDB.SetKillSwitch(ctx, by, "team:team-a", true, reason); err != nil {
 		t.Fatalf("SetKillSwitch: %v", err)
 	}
 	if got := counter.n.Load(); got != 2 {
@@ -1787,7 +1760,7 @@ func TestRealPostgresRuntimeFailsClosedOnOldRows(t *testing.T) {
 // approval; prod, an unknown cluster and an empty value fail closed.
 func TestNewSetsDevPublishFromCluster(t *testing.T) {
 	for cluster, want := range map[string]bool{"dev-gcp": true, "prod-gcp": false, "": false, "staging-gcp": false} {
-		a, err := New(Config{Cluster: cluster})
+		a, err := New(Config{Cluster: cluster, OperatorTeam: "team-b"})
 		if err != nil {
 			t.Fatalf("New(%q): %v", cluster, err)
 		}
@@ -1835,6 +1808,7 @@ func TestRealPostgresSandboxRejectionEndsJob(t *testing.T) {
 		if err := e.db.pool.QueryRow(context.Background(), `SELECT detail->>'code' FROM audit_events WHERE action = 'job_failed' AND name = $1`, fmt.Sprintf("job/%d", id)).Scan(&code); err != nil || code != codeSandboxRejected {
 			t.Fatalf("audit code %q %v", code, err)
 		}
+		wantStopped(t, e.db, id, "Failed", stopSandboxRejected, "System", "")
 	})
 	t.Run("beats cancel", func(t *testing.T) {
 		e := newJobEnv(t)
@@ -1849,6 +1823,7 @@ func TestRealPostgresSandboxRejectionEndsJob(t *testing.T) {
 		if st, _ := e.state(id); st != "failed" {
 			t.Fatalf("state %s, want failed", st)
 		}
+		wantStopped(t, e.db, id, "Failed", stopSandboxRejected, "System", "")
 	})
 	t.Run("revoked profile stays failed", func(t *testing.T) {
 		e := newJobEnv(t)
@@ -1869,7 +1844,7 @@ func TestRealPostgresSandboxRejectionEndsJob(t *testing.T) {
 			}
 		},
 		"kill switch wins": func(e *jobEnv, _ int64) {
-			if c := e.sw("A111111", "team:team-a", true, "x", false); c != 204 {
+			if c := e.sw("A111111", "team:team-a", true, "x"); c != 204 {
 				t.Fatalf("switch: %d", c)
 			}
 		},

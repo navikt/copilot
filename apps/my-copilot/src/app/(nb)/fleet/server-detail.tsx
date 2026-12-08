@@ -36,6 +36,7 @@ import {
   ActionError,
   ConfirmForm,
   FleetTable,
+  KortFortalt,
   SERVER_GROUPS,
   SubmittedAlert,
   linkClass,
@@ -87,8 +88,19 @@ export function ServerDetail({
     <VStack gap="space-24">
       {submitted && <SubmittedAlert server={server} environment={environment} />}
       {/* Only when something waits, as in the list (#3121); version numbers stay in the approval box. */}
-      {serverShortNext(server) && !pendingExpired && <BodyLong>Neste steg: {serverShortNext(server)}.</BodyLong>}
-      <ServerActions server={server} me={me} myName={myName} approver={approver} expired={pendingExpired} />
+      {serverShortNext(server) && !pendingExpired && (
+        <KortFortalt>
+          <BodyLong>Neste steg: {serverShortNext(server)}.</BodyLong>
+        </KortFortalt>
+      )}
+      <ServerActions
+        server={server}
+        me={me}
+        myName={myName}
+        approver={approver}
+        owner={owner}
+        expired={pendingExpired}
+      />
       {pending?.spec && (
         <VStack gap="space-8">
           <HStack justify="space-between" align="end" gap="space-8">
@@ -112,10 +124,10 @@ export function ServerDetail({
               before: live
                 ? {
                     spec: server.spec,
-                    heading: publishedGeneration ? `Publisert (v${publishedGeneration})` : "Publisert",
+                    heading: publishedGeneration ? `Publisert (versjon ${publishedGeneration})` : "Publisert",
                   }
                 : undefined,
-              after: `Venter (v${pending.generation})`,
+              after: `Venter (versjon ${pending.generation})`,
               label: "Versjonen som gjelder, og versjonen som venter",
             }}
           />
@@ -191,12 +203,12 @@ export function ServerHeader({ server }: { server: MCPServer }) {
           <Detail as="code" className="min-w-0 [overflow-wrap:anywhere]">
             {path}
           </Detail>
-          <CopyButton size="xsmall" copyText={path} title="Kopier adressen i fleet-gateway" />
+          <CopyButton size="xsmall" copyText={path} title="Kopier URL-en" aria-label="Kopier URL-en" />
         </HStack>
       )}
       <HStack gap="space-16" wrap>
         <BodyShort size="small">{(registryOnly ? SERVER_GROUPS.registry : SERVER_GROUPS.fleet).label}</BodyShort>
-        <BodyShort size="small">Eierteam: {server.metadata.namespace}</BodyShort>
+        <BodyShort size="small">Team: {server.metadata.namespace}</BodyShort>
         <BodyShort size="small">{registryOnly ? registryRunLabel(spec?.registry) : `${tools} verktøy`}</BodyShort>
         {spec?.dataCategory && <BodyShort size="small">{categoryLabel(spec.dataCategory)}</BodyShort>}
       </HStack>
@@ -214,7 +226,7 @@ function TestCurl({ path }: { path: string }) {
   return (
     <VStack gap="space-8">
       <Heading level="2" size="medium">
-        Test MCP-endpointet
+        Test URL-en
       </Heading>
       <Box borderWidth="1" borderColor="neutral-subtle" borderRadius="8" className="overflow-hidden">
         <HStack
@@ -244,8 +256,8 @@ function TestCurl({ path }: { path: string }) {
 
 const specRows = (s?: MCPServerSpec): [string, string][] => [
   ["Datakategori", s?.dataCategory ? categoryLabel(s.dataCategory) : "–"],
-  ["App", s?.upstream?.app ?? "–"],
-  ["Adresse til appen", s?.upstream?.url ?? "–"],
+  ["Appen bak MCP-serveren", s?.upstream?.app ?? "–"],
+  ["Intern URL til appen", s?.upstream?.url ?? "–"],
   ["Verktøy", s?.allowedTools?.join(", ") || "–"],
   ["Navn i registeret", s?.registry?.name ?? "–"],
   ["Tagger", s?.registry?.tags?.join(", ") || "–"],
@@ -254,7 +266,7 @@ const specRows = (s?: MCPServerSpec): [string, string][] => [
   ["Lenke til ROS", s?.rosRef || "–"],
   ["Versjon i registeret", s?.registry?.version ?? "–"],
   [
-    "Adresser i registeret",
+    "URL-er i registeret",
     s?.registry?.remotes?.map((r) => [r.type, r.url].filter(Boolean).join(" ")).join(", ") || "–",
   ],
 ];
@@ -491,18 +503,21 @@ function ServerActions({
   me,
   myName,
   approver = false,
+  owner = false,
   expired = false,
 }: {
   server: MCPServer;
   me?: string;
   myName?: string;
   approver?: boolean;
+  /** In the server's team: only then «Send inn på nytt» shows, since /endre is the team's own. */
+  owner?: boolean;
   expired?: boolean;
 }) {
   const approve = useFleetPost("approve");
   const { namespace, name } = server.metadata;
   const pending = server.status.pending;
-  const ownVersion = !!me && pending?.submittedBy?.name === me;
+  const ownVersion = !!me && !!pending?.submittedBy?.self;
   const ids = (
     <>
       <input type="hidden" name="namespace" value={namespace} />
@@ -517,7 +532,22 @@ function ServerActions({
           <Heading level="2" size="medium">
             Versjon {pending.generation} er utløpt
           </Heading>
-          <BodyShort>Fristen for å godkjenne versjonen er ute. Send inn en ny versjon.</BodyShort>
+          <BodyShort>
+            Fristen for å godkjenne versjonen er ute, så team copilot kan ikke godkjenne den. {namespace} må sende inn
+            versjonen på nytt.
+          </BodyShort>
+          {owner && (
+            <Button
+              as={NextLink}
+              href={`/fleet/mcp-servere/${namespace}/${name}/endre`}
+              variant="secondary"
+              size="small"
+              className="self-start"
+              role="link"
+            >
+              Send inn på nytt
+            </Button>
+          )}
         </VStack>
       </Box>
     );
@@ -643,12 +673,14 @@ function Versions({
                     </ExpansionCard.Title>
                     {event && event !== reused && (
                       <ExpansionCard.Description>
-                        {ACTIONS[event.action]} {date(event.at)} av {actorName(event.actor)}
+                        {ACTIONS[event.action]} {date(event.at)}
+                        {event.actor && ` av ${actorName(event.actor)}`}
                       </ExpansionCard.Description>
                     )}
                     {reused && (
                       <ExpansionCard.Description>
-                        Tatt i bruk igjen {date(reused.at)} av {actorName(reused.actor)}
+                        Tatt i bruk igjen {date(reused.at)}
+                        {reused.actor && ` av ${actorName(reused.actor)}`}
                         {reused.detail?.reason ? `: ${reused.detail.reason}` : ""}
                       </ExpansionCard.Description>
                     )}
@@ -693,8 +725,8 @@ function UseVersion({ server, generation, spec }: { server: MCPServer; generatio
             <Versjoner
               next={spec}
               table={{
-                before: { spec: server.spec, heading: `I bruk (v${server.status.publishedGeneration})` },
-                after: `Valgt versjon (v${generation})`,
+                before: { spec: server.spec, heading: `I bruk (versjon ${server.status.publishedGeneration})` },
+                after: `Valgt versjon (versjon ${generation})`,
                 label: "Forskjellen mellom versjonen i bruk og den valgte versjonen",
               }}
             />
@@ -778,9 +810,9 @@ function Unpublish({ server, owner }: { server: MCPServer; owner: boolean }) {
         )}
       >
         <BodyShort>
-          {registryOnly ? removal : "Adressen slutter å svare. Agentene som bruker MCP-serveren, får feil."}
+          {registryOnly ? removal : "URL-en slutter å svare. Agentene som bruker MCP-serveren, får feil."}
         </BodyShort>
-        <BodyShort size="small">Eierteamet og team copilot kan avpublisere. Det virker med en gang.</BodyShort>
+        <BodyShort size="small">{namespace} og team copilot kan avpublisere. Det virker med en gang.</BodyShort>
         <input type="hidden" name="namespace" value={namespace} />
         <input type="hidden" name="name" value={name} />
         <ActionError error={revoke.error} />

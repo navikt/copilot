@@ -21,7 +21,7 @@ export default async function CatalogPage() {
     <FleetFrame
       nav={"data" in result ? await navFor(result.data.teams) : undefined}
       title="Katalog"
-      description="Publiserte MCP-servere fra alle team. MCP-servere som kjører gjennom Fleet, har verktøyliste og tilgang via eierteamet."
+      description="Publiserte MCP-servere fra alle team. MCP-servere som kjører gjennom Fleet, har verktøyliste, og teamet bak godkjenner tilgang."
     >
       {"problem" in result ? (
         <FleetProblemAlert problem={result.problem} />

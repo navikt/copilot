@@ -17,6 +17,7 @@ The gateway is live in prod (2026-11-17) for a controlled pilot. It runs the aut
 - `POST /token` — Single-use, 60-second authorization code exchange with PKCE verification
 - `POST /token` also accepts `grant_type=refresh_token` when `RT_STORAGE=client-encrypted` (single-use rotation; sliding: each refresh moves the idle deadline, `SESSION_ABSOLUTE_MAX_AGE` from the original login is a hard cap)
 - `POST /revoke` — RFC 7009 revocation of an access token or refresh token
+- `GET|POST|DELETE /agent/v1/mcp/{namespace}/{name}` — agent jobs, from fleet-gateway-runtime's MCP proxy only (#3768). Mounted only when `AGENT_INGRESS_CLIENT_IDS`, `ACTOR_JWT_ISSUER` and `ACTOR_JWT_AUDIENCE` are all set; see [Agent ingress](#agent-ingress)
 - `GET /health` — Liveness probe
 - `GET /ready` — Readiness probe
 
@@ -71,6 +72,8 @@ Routes in `pilot-routes.<env>.yaml` (`PILOT_ROUTES_FILE`, required) support an o
 Routes come only from fleet-control (#2641). The gateway never serves routes from the file (#2797): the file only pins the primary resource. `ROUTES_SOURCE`, `ROUTES_SHADOW_SOURCE` and `IDENTITY_SOURCE` are removed; the gateway refuses to start if any of them is set (#3609). Login always takes NAVident from Texas introspection (`NAIS_TOKEN_INTROSPECTION_ENDPOINT`, required). Each accepted snapshot is stored in the gateway's own session store (kind `route_snapshot`), body as received (compacted JSON) plus generation, hash and `checked_at` (#2892). A pod that cannot reach fleet-control or Texas at startup loads the stored snapshot, validates it like a live one except for the 10-minute `checked_at` limit (age is alert-only, #2826), logs a warning and sets `fleet_gateway_routes_from_stored_snapshot` to 1 until the next live snapshot replaces it. With neither a live nor a valid stored snapshot, every `/mcp/<namespace>/<name>` answers 503 and `/ready` fails. It polls every 30 seconds with `If-None-Match`, using an M2M token from Texas (`NAIS_TOKEN_ENDPOINT`, audience `FLEET_CONTROL_AUDIENCE`). A snapshot is validated like the file. If it is empty, invalid, from an older generation, has the same generation as the current one with different routes, or has a `checked_at` older than 10 minutes or missing (#2849), or if fleet-control or Texas fails, a pod that already has a snapshot keeps it, and the gateway counts `fleet_gateway_route_sync_failures_total`. The same 10-minute rule applies to the `Fleet-Checked-At` header on a 304.
 
 `RISK_ENFORCEMENT` is `report` (default) or `enforce` (#2964). The gateway ranks `tools/call` by the snapshot's `tool_risk`: read < propose < write. Unknown or missing risk, including on Git-file routes, and batches containing a tool call count as write. Agent profiles are capped by `max_risk`. The gateway treats callers as human by default; humans have no caller-level cap.
+
+Agent callers fail closed (#3734): an agent without profile, job, attempt or `max_risk` is refused; its risk check refuses in `report` mode too; a route without a tool allowlist gives it no tools; it may send only `initialize`, `notifications/initialized`, `ping`, `tools/list` and `tools/call`; a write on a route with no data class counts as confidential; and its MCP sessions are owned by (NAVident, profile, job, attempt), apart from the person's. Callers on `/mcp/...` are always human; agent callers come only through the [agent ingress](#agent-ingress).
 
 The confidential-write rule covers routes with any class other than `Aapen` and `Intern`, and routes with an unreadable `data_class` (#3127). An empty classification, as on Git-file routes, adds no restriction. Read and propose still follow the caller's risk limit. `report` counts and logs `would_deny` and forwards the call. `enforce` refuses the write for every caller with JSON-RPC `-32602` and gives the risk and reason.
 
@@ -169,6 +172,31 @@ Owner decision 2026-11-24: the record also carries agentgateway's access-log nam
 The names come from agentgateway's access log (`crates/agentgateway/src/telemetry/log.rs`). The other fields have no agentgateway counterpart and stay as they are: `subject.properties.*`, `resource.properties.backend`, `context.outcome`, `context.duration_ms`, `context.scan_incomplete`, `context.header_mismatch`, `context.protocol_version`, `context.mcp_headers` and `decision`. The record has no HTTP status, so there is no `http.status`. Loki's `json` parser turns dots into underscores: query `jwt_sub`, `mcp_method_name`, `gen_ai_tool_name`. See the [runbook](docs/runbook.md) for queries.
 
 The flat fields of earlier versions (`navident`, `route`, `method`, `tool`, `decision_reason`, `outcome`) are gone; no dashboard or alert in this repository read them.
+
+## Agent ingress
+
+The agent path (#3768) is separate from the person path. `/mcp/...` takes no agent call: it drops every `Fleet-Actor-Token`, `Fleet-Actor-Binding` and `Fleet-Agent-Assertion` header and never reads them. `/agent/v1/mcp/...` takes no person token. Each step fails closed, and every answer is a `metav1.Status` with `Cache-Control: no-store`:
+
+1. `Authorization` is the runtime's Entra app token, sent once. Texas introspects it; the gateway checks `active`, `iss` = `AZURE_OPENID_CONFIG_ISSUER`, `aud` = `AZURE_APP_CLIENT_ID`, `idtyp=app`, `azp` in `AGENT_INGRESS_CLIENT_IDS`, `exp` and `nbf`. Otherwise 401. Texas down: 503.
+2. Only then the route: it exists (404; 503 while the route table is not loaded) and is not disabled (`GATEWAY_DISABLED`, `GATEWAY_DISABLED_ROUTES`, revoked; 503).
+3. `Fleet-Actor-Binding` is sent once, as `none` or `cnf-verified` (phase 1 always sends `none`). Otherwise 400.
+4. `Fleet-Actor-Token` is the job's Substrate actor JWT, sent once. Its signature is checked against `ACTOR_JWT_ISSUER`'s key set, then `iss`, `aud` exactly `ACTOR_JWT_AUDIENCE`, `exp`/`nbf` and `sub` (`actor/fleet-<team>/j-<job>-<attempt>`). A token for the Vertex proxy has another `aud` and gets 401. Key set outage: 503. Job, team and attempt come only from this token, never from a header or the query.
+5. fleet-control's lease lookup for that attempt, with the gateway's own app token (2 s timeout, no cache). A 404 with `no-store` is 403; `lease_ttl_seconds: 0`, or an answer that arrives after its own TTL (counted from send), is 403. Any other failure, an answer for another job, team or attempt, trailing data, or a grant with `max_risk` other than `read`, is 503.
+6. `command` `cancel` or `kill` is 403. A profile with principal `Autonomous` is 403 `McpNotAllowed`. A route without a grant in the profile generation the job was ordered under is 403.
+7. Only attempt 1 gets MCP; a later attempt is 403 `McpUnavailable`.
+8. The gateway drops `Authorization` and the agent headers. Without `AGENT_ASSERTION_KMS_KEYS` the call stops here with 403 `McpUnavailable`, and nothing goes upstream.
+9. The person's token (#3745): fetched from fleet-control (`/internal/v1/runtime/orderertokens`) with the gateway's own app token, for the team, job and attempt from step 4. It is cached in memory by team, job and attempt, and served only for the lease ID it was fetched under, for at most 60 s and never past its expiry. A lease 404, `cancel` or `kill`, an expired lease or another lease ID drops it, and a fetch still in flight then caches nothing. The answer must be `no-store`, carry this call's lease ID, and the token's `oid` must equal `orderer_oid`; otherwise, and when fleet-control answers 404 or 410, 403 `McpUnavailable`. Right before the OBO the gateway checks again that at least 2 minutes are left; otherwise 403 `McpUnavailable`. Other failures: 503.
+10. The proxy runs as for a person, with the agent checks from #3734 and the grant's tools ANDed with the route's allowlist. The upstream token is a Texas OBO of the person's token to the route's target. Just before the call leaves, the gateway signs `Fleet-Agent-Assertion` (below) and checks the lease's TTL once more. A signing error is 503 and nothing goes upstream.
+
+### Fleet-Agent-Assertion
+
+An ES256 JWT, per call (mcp-pilot-design part 12). Header: `alg` `ES256`, `kid` (RFC 7638 thumbprint), `typ` `fleet-agent+jwt`. Claims: `iss` (`BASE_URL`), `aud` (the route's upstream URL in canonical form: lower-case scheme and host, no trailing slash, query or fragment; for `upstream_url: http://mcp.team-a/mcp/` the MCP server expects exactly `http://mcp.team-a/mcp`), `iat`, `nbf`, `exp` (60 s after `iat`), `jti`, `job`, `attempt`, `profile` (`<namespace>/<name>`), `profile_uid`, `principal`, `team`, `tool` (only for `tools/call`) and `ath` (base64url SHA-256 of the OBO token sent with it). The public keys are at `GET /.well-known/jwks.json`.
+
+`AGENT_ASSERTION_KMS_KEYS` lists Cloud KMS key versions (`EC_SIGN_P256_SHA256`), comma separated. The first signs; all are published. Rotate by adding the new version last, moving it first an hour later, and removing the old one an hour after its last use. Remove a leaked key at once. Startup stops if the variable is set without the agent ingress or `NAIS_TOKEN_EXCHANGE_ENDPOINT`, or if a public key cannot be read. The pod's Workload Identity service account needs `roles/cloudkms.signerVerifier` on those key versions; KMS is called over REST with a token from the GKE metadata server.
+
+Every 503 carries `Retry-After`. The proxy passes these answers on unchanged. An MCP server's own `Retry-After` reaches the caller on both paths.
+
+`ACTOR_JWT_AUDIENCE` is the gateway's own audience per environment. Startup refuses it when it equals `FLEET_CONTROL_AUDIENCE` or `AZURE_APP_CLIENT_ID`, and refuses `AGENT_INGRESS_CLIENT_IDS` that lists the gateway itself. fleet-control must run with `FLEET_LEASE_LOOKUP=on`.
 
 ## Security
 

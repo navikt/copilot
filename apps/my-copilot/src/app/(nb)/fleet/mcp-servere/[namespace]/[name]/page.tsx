@@ -84,14 +84,15 @@ export default async function ServerPage({ params, searchParams }: Props) {
         Array.from(requested, async (generation) => {
           const snapshot = await fleetApi.serverGeneration(namespace, name, generation).catch(() => null);
           if (!snapshot) return [generation, null] as const;
-          const submitter = snapshot.status.submittedBy?.name;
+          const by = snapshot.status.submittedBy;
+          const imported = by?.kind === "System" && by.name === "seed";
           return [
             generation,
             {
               spec: snapshot.spec,
-              submitted: !!submitter && submitter !== "seed",
+              submitted: !!by && !imported,
               approved: !!snapshot.status.approvedAt,
-              imported: submitter === "seed",
+              imported,
             },
           ] as const;
         })
@@ -152,7 +153,7 @@ export default async function ServerPage({ params, searchParams }: Props) {
       }
       action={
         "data" in result && !result.data.owner ? (
-          result.data.entry.status.route && <LinkButton href="#be-om-tilgang">Be eierteamet om tilgang</LinkButton>
+          result.data.entry.status.route && <LinkButton href="#be-om-tilgang">Be {namespace} om tilgang</LinkButton>
         ) : "data" in result && result.data.inTeam && !several ? (
           // With several environments the edit links sit in each environment's section.
           <LinkButton href={`/fleet/mcp-servere/${namespace}/${name}/endre`}>Endre</LinkButton>

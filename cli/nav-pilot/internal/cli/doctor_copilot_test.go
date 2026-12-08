@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	providerpkg "github.com/navikt/copilot/cli/nav-pilot/internal/provider"
 	"github.com/navikt/copilot/cli/nav-pilot/internal/testhome"
@@ -16,16 +17,16 @@ func TestReportCopilotCLI(t *testing.T) {
 	for _, c := range []struct {
 		name, config string
 		script       string // the fake copilot on PATH; "" for none
+		alias        bool
 		ok           bool
 		want, reject string
 	}{
-		{"found", "", "#!/bin/sh\necho 'GitHub Copilot CLI 1.0.89'\n", true, "Binary found", "Solution"},
-		// cplt installed under the name copilot is not the Copilot CLI.
-		{"alias to cplt", "", "#!/bin/sh\necho 'cplt 2026.09.24-192459-38642b4'\n", false, providerpkg.CopilotInstallCommand, "Binary found"},
-		{"missing, default client", "", "", false, providerpkg.CopilotInstallCommand, "optional"},
-		{"missing, client copilot", "client = \"copilot\"\n", "", false, providerpkg.CopilotInstallCommand, "optional"},
-		{"missing, client opencode", "client = \"opencode\"\n", "", true, "(optional)", "Solution"},
-		{"missing, client pi", "client = \"pi\"\n", "", true, "(optional)", "Solution"},
+		{"found without probing", "", "#!/bin/sh\n: > \"$PROBE_MARKER\"\necho 'GitHub Copilot CLI 1.0.89'\n", false, true, "Binary found", "Solution"},
+		{"alias to cplt", "", "#!/bin/sh\n: > \"$PROBE_MARKER\"\necho 'cplt 2026.09.24-192459-38642b4'\n", true, false, providerpkg.CopilotInstallCommand, "Binary found"},
+		{"missing, default client", "", "", false, false, providerpkg.CopilotInstallCommand, "optional"},
+		{"missing, client copilot", "client = \"copilot\"\n", "", false, false, providerpkg.CopilotInstallCommand, "optional"},
+		{"missing, client opencode", "client = \"opencode\"\n", "", false, true, "(optional)", "Solution"},
+		{"missing, client pi", "client = \"pi\"\n", "", false, true, "(optional)", "Solution"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			cfg := isolatedConfig(t)
@@ -33,8 +34,17 @@ func TestReportCopilotCLI(t *testing.T) {
 				mustWrite(t, cfg, c.config)
 			}
 			bin := t.TempDir()
+			marker := filepath.Join(bin, "probed")
+			t.Setenv("PROBE_MARKER", marker)
 			if c.script != "" {
-				if err := testhome.WriteExec(filepath.Join(bin, "copilot"), c.script); err != nil {
+				path := filepath.Join(bin, "copilot")
+				if c.alias {
+					path = filepath.Join(t.TempDir(), "cplt")
+					if err := os.Symlink(path, filepath.Join(bin, "copilot")); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := testhome.WriteExec(path, c.script); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -44,7 +54,33 @@ func TestReportCopilotCLI(t *testing.T) {
 			if ok != c.ok || !strings.Contains(out, c.want) || strings.Contains(out, c.reject) {
 				t.Errorf("ok = %v (want %v)\n%s", ok, c.ok, out)
 			}
+			if _, err := os.Stat(marker); !os.IsNotExist(err) {
+				t.Fatalf("doctor ran the Copilot version probe: %v", err)
+			}
 		})
+	}
+}
+
+func TestDoctorFindsCpltAlias(t *testing.T) {
+	isolatedConfig(t)
+	t.Chdir(t.TempDir())
+	bin := t.TempDir()
+	alias := filepath.Join(bin, "copilot")
+	target := filepath.Join(t.TempDir(), "cplt")
+	const version = "2026.12.08-081233"
+	if err := testhome.WriteExec(target, "#!/bin/sh\n[ \"$1\" = --version ] && echo 'cplt "+version+"'\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, alias); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	previous := latestCpltVersion
+	latestCpltVersion = func(time.Duration) (string, error) { return version, nil }
+	t.Cleanup(func() { latestCpltVersion = previous })
+	out := captureStdoutFor(t, func() { doctorChecks() })
+	if !strings.Contains(out, "Binary found: "+alias+" (cplt "+version+")") {
+		t.Fatalf("doctor did not find cplt through its alias:\n%s", out)
 	}
 }
 

@@ -68,7 +68,7 @@ for a in "$@"; do last=$a; done
 [ "$last" = --version ] && { echo "$OC_VERSION"; exit 0; }
 -- fake/cplt.sh --
 for a in "$@"; do last=$a; done
-[ "$last" = --version ] && { echo 'cplt 2026.10.22-172931-b37a8ab'; exit 0; }
+[ "$last" = --version ] && { echo 'cplt 2026.12.08-081233-8c7c175'; exit 0; }
 env | grep '^OPENCODE_CONFIG_CONTENT=' > "$WORK/env.out"
 -- manual.json --
 {"share": "manual"}

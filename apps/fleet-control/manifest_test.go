@@ -355,6 +355,25 @@ func TestProdCallerSwitchIsDevOnlyAndOnePerson(t *testing.T) {
 	}
 }
 
+func TestGitHubOrgIDFailsClosed(t *testing.T) {
+	for v, want := range map[string]int64{"": 0, "42": 42} {
+		if got, err := githubOrgID(v); err != nil || got != want {
+			t.Errorf("%q: got %d, %v", v, got, err)
+		}
+	}
+	for _, v := range []string{"abc", "0", "-1"} {
+		if _, err := githubOrgID(v); err == nil {
+			t.Errorf("%q accepted", v)
+		}
+	}
+}
+
+func TestGitHubOrgIDSetInEveryEnv(t *testing.T) {
+	if !strings.Contains(string(readManifestFile(t, "app.yaml")), "name: FLEET_GITHUB_ORG_ID\n      value: \"11848947\"\n") {
+		t.Error("app.yaml must set FLEET_GITHUB_ORG_ID to navikt's org id 11848947 for dev and prod")
+	}
+}
+
 func TestOperatorGroupRendersInDevAndProd(t *testing.T) {
 	app := string(readManifestFile(t, "app.yaml"))
 	const group = "f59c8c77-7b73-4753-890a-2b483a07d18a"

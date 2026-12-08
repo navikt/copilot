@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -23,7 +25,7 @@ func newBindingEnv(t *testing.T) *jobEnv {
 
 func (e *jobEnv) propose(ident, name, client, teams string) (int, runtimeBinding) {
 	e.t.Helper()
-	rec := do(e.t, e.h, http.MethodPost, bindingsPath, opTok(ident), `{"metadata":{"name":"`+name+`"},"spec":{"clientID":"`+client+`","teams":`+teams+`}}`)
+	rec := do(e.t, e.h, http.MethodPost, bindingsPath, opTok(ident), `{"apiVersion":"fleet.nav.no/v1alpha1","kind":"RuntimeBinding","metadata":{"name":"`+name+`"},"spec":{"clientID":"`+client+`","teams":`+teams+`}}`)
 	var b runtimeBinding
 	_ = json.Unmarshal(rec.Body.Bytes(), &b)
 	return rec.Code, b
@@ -54,8 +56,29 @@ func TestRealPostgresBindingFourEyes(t *testing.T) {
 	if code, _ := e.propose("C111111", "rt", otherRuntimeID, `["team-a"]`); code != http.StatusUnprocessableEntity {
 		t.Fatalf("client outside the manifest: %d, want 422", code)
 	}
+	// The body is a resource: apiVersion and kind are checked, a namespace is refused on a cluster resource.
+	// Each case is otherwise valid, so only the field under test can cause the refusal.
+	valid := func(meta, head string) string {
+		return `{` + head + `"metadata":{"name":"rt"` + meta + `},"spec":{"clientID":"` + runtimeID + `","teams":["team-a"]}}`
+	}
+	const rb = `"apiVersion":"fleet.nav.no/v1alpha1","kind":"RuntimeBinding",`
+	for _, tc := range []struct {
+		body, reason string
+		code         int
+	}{
+		{valid("", ""), ReasonKindMismatch, 400},
+		{valid("", `"apiVersion":"fleet.nav.no/v1alpha1","kind":"MCPServer",`), ReasonKindMismatch, 400},
+		{valid("", `"apiVersion":"v1","kind":"RuntimeBinding",`), ReasonKindMismatch, 400},
+		{valid(`,"namespace":"team-a"`, rb), ReasonNamespaceMismatch, 400},
+		{valid(`,"labels":{"a":"b"}`, rb), ReasonInvalid, 422},
+		{valid(`,"annotations":{"a":"b"}`, rb), ReasonInvalid, 422},
+	} {
+		if rec := do(t, e.h, http.MethodPost, bindingsPath, opTok("C111111"), tc.body); rec.Code != tc.code || !strings.Contains(rec.Body.String(), `"reason":"`+tc.reason+`"`) {
+			t.Errorf("%s: %d %s, want %d %s", tc.body, rec.Code, rec.Body, tc.code, tc.reason)
+		}
+	}
 	code, b := e.propose("C111111", "rt", runtimeID, `["team-a","team-a"]`)
-	if code != http.StatusCreated || b.Status.Phase != "proposed" || len(b.Spec.Teams) != 1 {
+	if code != http.StatusCreated || !hasCond(b.Status.Conditions, "Approved", "False", "AwaitingApproval", 1) || !hasCond(b.Status.Conditions, "Ready", "False", "AwaitingApproval", 1) || len(b.Spec.Teams) != 1 {
 		t.Fatalf("propose: %d %+v", code, b)
 	}
 	if c, _ := e.claim(tok(1)); c != http.StatusForbidden {
@@ -63,6 +86,10 @@ func TestRealPostgresBindingFourEyes(t *testing.T) {
 	}
 	if c := e.decide("C111111", "rt", "approval", `{"generation":1}`); c != http.StatusForbidden {
 		t.Fatalf("self-approval: %d, want 403", c)
+	}
+	// The proposer's NAVident under another oid is still the proposer (W7, #3760).
+	if rec := do(t, e.h, http.MethodPost, bindingsPath+"/rt/approval", claimsTok(map[string]any{"oid": testOid("Z999999")}, adminID, "C111111", operatorGroupID), `{"generation":1}`); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), ReasonSelfApproval) {
+		t.Fatalf("self-approval under another oid: %d %s", rec.Code, rec.Body.String())
 	}
 	if c := e.decide("D222222", "rt", "approval", `{"generation":2}`); c != http.StatusConflict {
 		t.Fatalf("approval of another generation: %d, want 409", c)
@@ -73,12 +100,29 @@ func TestRealPostgresBindingFourEyes(t *testing.T) {
 	if c := e.decide("D222222", "rt", "approval", `{"generation":1}`); c != http.StatusOK {
 		t.Fatalf("approval: %d", c)
 	}
+	var got runtimeBinding
+	_ = json.Unmarshal(do(t, e.h, http.MethodGet, bindingsPath+"/rt", opTok("D222222"), "").Body.Bytes(), &got)
+	if !hasCond(got.Status.Conditions, "Approved", "True", "Approved", 1) || !hasCond(got.Status.Conditions, "Revoked", "False", "NotRevoked", 1) || !hasCond(got.Status.Conditions, "Ready", "True", "Serving", 1) {
+		t.Fatalf("approved conditions: %+v", got.Status.Conditions)
+	}
+	// Each condition keeps the time its own status changed: approval moves Approved, not Revoked.
+	if r, a := condAt(got.Status.Conditions, "Revoked"), condAt(got.Status.Conditions, "Approved"); !r.Equal(condAt(b.Status.Conditions, "Revoked")) || !a.After(r) {
+		t.Fatalf("transition times after approval: revoked %v (was %v), approved %v", r, condAt(b.Status.Conditions, "Revoked"), a)
+	}
+	approvedAt := condAt(got.Status.Conditions, "Approved")
 	code, l := e.claim(tok(1))
 	if code != http.StatusOK || l.JobID != id {
 		t.Fatalf("claim after approval: %d", code)
 	}
 	if c := e.decide("D222222", "rt", "revocation", `{}`); c != http.StatusOK {
 		t.Fatalf("revocation: %d", c)
+	}
+	_ = json.Unmarshal(do(t, e.h, http.MethodGet, bindingsPath+"/rt", opTok("D222222"), "").Body.Bytes(), &got)
+	if !hasCond(got.Status.Conditions, "Approved", "False", "Revoked", 1) || !hasCond(got.Status.Conditions, "Revoked", "True", "Revoked", 1) || !hasCond(got.Status.Conditions, "Ready", "False", "Revoked", 1) {
+		t.Fatalf("revoked conditions: %+v", got.Status.Conditions)
+	}
+	if r := condAt(got.Status.Conditions, "Revoked"); !r.After(approvedAt) || !condAt(got.Status.Conditions, "Approved").Equal(r) {
+		t.Fatalf("transition times after revocation: %+v", got.Status.Conditions)
 	}
 	// The route refuses every runtime call once the binding is gone, not only claims.
 	if code, _ := e.heartbeat(l.LeaseID); code != http.StatusForbidden {
@@ -91,7 +135,8 @@ func TestRealPostgresBindingFourEyes(t *testing.T) {
 		t.Fatalf("audit rows: %d, want 3", n)
 	}
 	// A revoked binding may be proposed again; the generation moves on.
-	if code, b := e.propose("C111111", "rt", runtimeID, `["team-a"]`); code != http.StatusCreated || b.Metadata.Generation != 2 {
+	if code, b := e.propose("C111111", "rt", runtimeID, `["team-a"]`); code != http.StatusCreated || b.Metadata.Generation != 2 ||
+		!hasCond(b.Status.Conditions, "Approved", "False", "AwaitingApproval", 2) || !hasCond(b.Status.Conditions, "Revoked", "False", "NotRevoked", 2) {
 		t.Fatalf("propose again: %d %+v", code, b)
 	}
 	// The proposer still cannot approve, but may revoke their own proposal.
@@ -162,7 +207,7 @@ func TestRealPostgresNarrowedBindingStopsLease(t *testing.T) {
 	if code, _ := e.claim(token); code != http.StatusForbidden {
 		t.Fatalf("claim retry for a team outside the binding: %d, want 403", code)
 	}
-	if r := lookupLease(t, e.h, l.JobID, appClientID, gatewayID); r.Code != http.StatusNotFound {
+	if r := lookupLease(t, e.h, l.JobID, runtimeGatewayID); r.Code != http.StatusNotFound {
 		t.Fatalf("lease lookup for a team outside the binding: %d, want 404", r.Code)
 	}
 }
@@ -189,4 +234,19 @@ func TestRealPostgresSeedSkipsBadClientID(t *testing.T) {
 	if ok, _ := e.db.RuntimeBound(ctx, runtimeID); !ok {
 		t.Fatal("a bad entry stopped the good one from being seeded")
 	}
+}
+
+func hasCond(conds []Condition, typ, status, reason string, gen int64) bool {
+	return slices.ContainsFunc(conds, func(c Condition) bool {
+		return c.Type == typ && c.Status == status && c.Reason == reason && c.ObservedGeneration == gen && !c.LastTransitionTime.IsZero()
+	})
+}
+
+func condAt(conds []Condition, typ string) time.Time {
+	for _, c := range conds {
+		if c.Type == typ {
+			return c.LastTransitionTime
+		}
+	}
+	return time.Time{}
 }

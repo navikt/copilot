@@ -21,12 +21,10 @@ func TestRealPostgresProfileTeamApproval(t *testing.T) {
 	if got.Status.PublishedGeneration != 0 || got.Status.Pending == nil {
 		t.Fatalf("a profile without the team's approval must not publish: %+v", got.Status)
 	}
-	if r := condOf(got.Status.Conditions, "PendingApproval").Reason; r != "AwaitingTeamApproval" {
+	if r := condOfV1(got.Status.Conditions, "PendingApproval").Reason; r != "AwaitingTeamApproval" {
 		t.Fatalf("PendingApproval reason: %q", r)
 	}
 
-	// The operator group's approval of the new app (#3674) leaves only the team's missing.
-	e.appApprove(base, 1, whole)
 	// The database refuses the same publish from a replica on the previous version.
 	if _, err := e.db.pool.Exec(context.Background(), `UPDATE agent_profile_resources SET published_generation = 1, pending_generation = NULL
 		WHERE namespace = 'aksel-studio' AND name = 'assistant'`); err == nil || !strings.Contains(err.Error(), "no team approval") {
@@ -47,7 +45,7 @@ func TestRealPostgresProfileTeamApproval(t *testing.T) {
 	// Team approval last publishes.
 	e.want(200, "POST", base+"/approval", person("A555555"), teamBody(1, whole))
 	got = decodeProfile(t, e.want(200, "GET", base, person("A555555"), ""))
-	if got.Status.PublishedGeneration != 1 || got.Status.TeamApprovedBy == nil || got.Status.TeamApprovedBy.Name != "A555555" {
+	if got.Status.PublishedGeneration != 1 || got.Status.TeamApprovedBy == nil || !got.Status.TeamApprovedBy.Self {
 		t.Fatalf("team approval after every grant must publish: %+v", got.Status)
 	}
 	if ex := e.want(200, "GET", base, person("B444444"), ""); strings.Contains(ex, "teamApproved") || strings.Contains(ex, "A555555") {

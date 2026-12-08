@@ -77,10 +77,9 @@ func TestRealPostgresAgentSeed(t *testing.T) {
 	}
 	var n int
 	var status, by string
-	var verified bool
-	_ = db.pool.QueryRow(ctx, `SELECT count(*), min(submitted_by_kind), min(submitted_by), bool_or(identity_verified_at IS NOT NULL) FROM agent_profile_generations`).Scan(&n, &status, &by, &verified)
-	if n != 1 || status != "System" || by != "seed" || verified {
-		t.Fatalf("seed: n=%d status=%s by=%s verified=%v", n, status, by, verified)
+	_ = db.pool.QueryRow(ctx, `SELECT count(*), min(submitted_by_kind), min(submitted_by) FROM agent_profile_generations`).Scan(&n, &status, &by)
+	if n != 1 || status != "System" || by != "seed" {
+		t.Fatalf("seed: n=%d status=%s by=%s", n, status, by)
 	}
 }
 

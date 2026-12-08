@@ -87,32 +87,39 @@ type Config struct {
 	FleetControlURL         string
 	FleetControlAudience    string
 	TexasTokenEndpoint      string // M2M token for fleet-control
-	EntraScope              string
-	AzureClientID           string
-	AzureClientSecret       string
-	AzureWellKnownURL       string
-	AzureTokenEndpoint      string
-	AzureIssuer             string // expected iss of the Entra id_token
-	AzureAuthorizeEndpoint  string
-	CookieSecret            []byte
-	CookieVerifyKeys        [][]byte // extra keys accepted on verify only (older RT_KEYS entries)
-	HTTPClient              *http.Client
-	ProxyHeaderTimeout      time.Duration
-	MCPMaxInFlight          int // concurrent buffered /mcp/* requests per pod
-	MCPMaxInFlightPerRoute  int // concurrent buffered requests per route, under MCPMaxInFlight
-	MCPMaxInFlightPerUser   int // concurrent buffered /mcp/* requests per user per pod
-	MCPMaxSSE               int // concurrent SSE response streams per pod
-	MCPMaxSSEPerUser        int // concurrent SSE response streams per user per pod
-	SSEMaxDuration          time.Duration
-	SSEIdleTimeout          time.Duration
-	SSEMaxBytes             int64
-	MaxResponseBodyBytes    int64
-	PendingCap              int
-	CodeCap                 int
-	SessionCap              int
-	MCPSessionUserCap       int
-	CIMDCap                 int
-	DCREnabled              bool
+	// Agent ingress (#3768): all three set mounts /agent/v1/mcp, all empty is off.
+	AgentClientIDs   string // AGENT_INGRESS_CLIENT_IDS: azp of fleet-gateway-runtime's app
+	ActorJWTIssuer   string
+	ActorJWTAudience string
+	// AGENT_ASSERTION_KMS_KEYS (#3745): Cloud KMS key versions for Fleet-Agent-Assertion, the first signs.
+	// Unset: verified agent calls get 403 McpUnavailable and nothing goes upstream.
+	AgentAssertionKMSKeys  string
+	EntraScope             string
+	AzureClientID          string
+	AzureClientSecret      string
+	AzureWellKnownURL      string
+	AzureTokenEndpoint     string
+	AzureIssuer            string // expected iss of the Entra id_token
+	AzureAuthorizeEndpoint string
+	CookieSecret           []byte
+	CookieVerifyKeys       [][]byte // extra keys accepted on verify only (older RT_KEYS entries)
+	HTTPClient             *http.Client
+	ProxyHeaderTimeout     time.Duration
+	MCPMaxInFlight         int // concurrent buffered /mcp/* requests per pod
+	MCPMaxInFlightPerRoute int // concurrent buffered requests per route, under MCPMaxInFlight
+	MCPMaxInFlightPerUser  int // concurrent buffered /mcp/* requests per user per pod
+	MCPMaxSSE              int // concurrent SSE response streams per pod
+	MCPMaxSSEPerUser       int // concurrent SSE response streams per user per pod
+	SSEMaxDuration         time.Duration
+	SSEIdleTimeout         time.Duration
+	SSEMaxBytes            int64
+	MaxResponseBodyBytes   int64
+	PendingCap             int
+	CodeCap                int
+	SessionCap             int
+	MCPSessionUserCap      int
+	CIMDCap                int
+	DCREnabled             bool
 	// Probe (#2985): POST /probe/v1/tools, off unless PROBE_ENABLED=true.
 	ProbeEnabled            bool
 	ProbeAllowedAzp         string // my-copilot's client id
@@ -234,6 +241,10 @@ func loadConfigFromEnv() (*Config, error) {
 		FleetControlURL:         strings.TrimRight(strings.TrimSpace(os.Getenv("FLEET_CONTROL_URL")), "/"),
 		FleetControlAudience:    strings.TrimSpace(os.Getenv("FLEET_CONTROL_AUDIENCE")),
 		TexasTokenEndpoint:      strings.TrimSpace(os.Getenv("NAIS_TOKEN_ENDPOINT")),
+		AgentClientIDs:          strings.TrimSpace(os.Getenv("AGENT_INGRESS_CLIENT_IDS")),
+		ActorJWTIssuer:          strings.TrimSpace(os.Getenv("ACTOR_JWT_ISSUER")),
+		ActorJWTAudience:        strings.TrimSpace(os.Getenv("ACTOR_JWT_AUDIENCE")),
+		AgentAssertionKMSKeys:   strings.TrimSpace(os.Getenv("AGENT_ASSERTION_KMS_KEYS")),
 		EntraScope:              entraScope,
 		AzureClientID:           strings.TrimSpace(os.Getenv("AZURE_APP_CLIENT_ID")),
 		AzureClientSecret:       strings.TrimSpace(os.Getenv("AZURE_APP_CLIENT_SECRET")),
@@ -379,6 +390,9 @@ func validateConfig(cfg *Config) error {
 	}
 	if err := config.ValidateHTTPURL(cfg.AzureIssuer, false); err != nil {
 		return fmt.Errorf("invalid AZURE_OPENID_CONFIG_ISSUER: %w", err)
+	}
+	if _, _, _, err := agentConfig(cfg); err != nil {
+		return err
 	}
 	if cfg.ProbeEnabled {
 		if err := config.ValidateHTTPURL(cfg.TexasIntrospectEndpoint, false); err != nil {

@@ -143,7 +143,8 @@ func TestProdCallerQuery(t *testing.T) {
 	}{
 		{"no query", list, http.StatusServiceUnavailable},
 		{"limit", list + "?limit=200", http.StatusServiceUnavailable},
-		{"limit and cursor", list + "?limit=1&cursor=abc", http.StatusServiceUnavailable},
+		{"limit and continue", list + "?limit=1&continue=abc", http.StatusServiceUnavailable},
+		{"old cursor", list + "?cursor=abc", http.StatusBadRequest},
 		{"all=true", list + "?all=true", http.StatusBadRequest},
 		{"limit over max", list + "?limit=201", http.StatusBadRequest},
 		{"limit zero", list + "?limit=0", http.StatusBadRequest},
@@ -151,17 +152,18 @@ func TestProdCallerQuery(t *testing.T) {
 		{"limit text", list + "?limit=x", http.StatusBadRequest},
 		{"limit empty", list + "?limit=", http.StatusBadRequest},
 		{"limit twice", list + "?limit=1&limit=2", http.StatusBadRequest},
-		{"cursor empty", list + "?cursor=", http.StatusBadRequest},
-		{"cursor too long", list + "?cursor=" + strings.Repeat("a", 2049), http.StatusBadRequest},
+		{"continue empty", list + "?continue=", http.StatusBadRequest},
+		{"continue too long", list + "?continue=" + strings.Repeat("a", 2049), http.StatusBadRequest},
 		{"unknown key", list + "?limit=1&x=1", http.StatusBadRequest},
 		{"key case", list + "?Limit=1", http.StatusBadRequest},
 		{"bad escape", list + "?limit=%zz", http.StatusBadRequest},
 		{"semicolon", list + "?limit=1;all=true", http.StatusBadRequest},
-		{"limit on namespace list", n + "mcpservers?limit=1", http.StatusBadRequest},
-		{"cursor on namespace list", n + "mcpservers?cursor=abc", http.StatusBadRequest},
-		{"cursor on whoami", apisPrefix + "/whoami?cursor=abc", http.StatusBadRequest},
-		{"cursor on apps", n + "apps?cursor=abc", http.StatusBadRequest},
-		{"limit on apps", n + "apps?limit=1", http.StatusBadRequest},
+		{"limit on namespace list", n + "mcpservers?limit=1", http.StatusServiceUnavailable},
+		{"continue on whoami", apisPrefix + "/whoami?continue=abc", http.StatusBadRequest},
+		{"paging on history", n + "mcpservers/x/history?limit=1&continue=abc", http.StatusServiceUnavailable},
+		{"unknown key on history", n + "mcpservers/x/history?all=true", http.StatusBadRequest},
+		{"continue on a server", n + "mcpservers/x?continue=abc", http.StatusBadRequest},
+		{"limit on apps", n + "apps?limit=1", http.StatusServiceUnavailable},
 		{"query on whoami", apisPrefix + "/whoami?x=1", http.StatusBadRequest},
 		{"query on apps", n + "apps?all=true", http.StatusBadRequest},
 		{"query on get one", n + "mcpservers/svc?all=true", http.StatusBadRequest},
@@ -220,7 +222,7 @@ func TestParseProdSubs(t *testing.T) {
 	if _, err := New(Config{Authz: testAuthz(t), Teams: apisTeams, ProdCallerSubs: "junk"}); err == nil || !strings.Contains(err.Error(), "FLEET_PROD_CALLER_SUBS") {
 		t.Errorf("New must fail on a malformed list, got %v", err)
 	}
-	a, err := New(Config{Authz: testAuthz(t), Teams: apisTeams, ProdCallerSubs: h})
+	a, err := New(Config{Authz: testAuthz(t), Teams: apisTeams, ProdCallerSubs: h, OperatorTeam: "team-b"})
 	if err != nil {
 		t.Fatal(err)
 	}

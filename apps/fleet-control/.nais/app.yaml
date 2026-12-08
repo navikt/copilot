@@ -70,8 +70,6 @@ spec:
     - name: FLEET_NODSTOPP
       value: "on"
 {{/if}}
-    - name: SEED_ROUTES_FILE
-      value: /app/seed/pilot-routes.{{env}}.yaml
     # Agent profile drafts, dev only (#2582). Empty: no seed.
     - name: SEED_AGENTS_FILE
       value: "{{ seed_agents_file }}"
@@ -90,14 +88,27 @@ spec:
       value: "{{ prod_caller_subs }}"
     # Platform team: the only approver of MCPServer versions, in every
     # namespace; MCPServer revocation everywhere, vendor registry names and the
-    # global job kill switch (#2634, #2752). Empty: nobody can approve.
+    # global job kill switch (#2634, #2752). Required: fleet-control refuses to start without it.
     - name: FLEET_CONTROL_OPERATOR_TEAM
       value: "{{ operator_team }}"
+    # navikt's public GitHub org id: `gh api orgs/navikt -q .id`. Same in dev and prod.
+    - name: FLEET_GITHUB_ORG_ID
+      value: "11848947"
 {{#if operator_group_id}}
     # Entra group whose direct members engage and release the kill switch from
     # /fleet (#3589). Unset: the routes are not mounted.
     - name: FLEET_CONTROL_OPERATOR_GROUP_ID
       value: "{{ operator_group_id }}"
+{{/if}}
+{{#if fleet_ci_workflow_ref}}
+    # POST applysets for fleet-ci (#3600). fleet-ci's client id comes from
+    # AZURE_APP_PRE_AUTHORIZED_APPS through the inbound rule below.
+    - name: FLEET_CI_GITHUB_AUDIENCE
+      value: "{{ fleet_ci_github_audience }}"
+    - name: FLEET_CI_WORKFLOW_REF
+      value: "{{ fleet_ci_workflow_ref }}"
+    - name: FLEET_CI_WORKFLOW_SHAS
+      value: "{{ fleet_ci_workflow_shas }}"
 {{/if}}
     # Owner decision 2026-11-24: Loki keeps the audit archive, the DB deletes
     # audit_events older than 90 days.
@@ -111,6 +122,10 @@ spec:
         - host: console.nav.cloud.nais.io
         # Slack webhook for notices (slack-webhook secret, ROS FG-14).
         - host: hooks.slack.com
+{{#if fleet_ci_workflow_ref}}
+        # GitHub's OIDC signing keys: fleet-control verifies the token itself (#3600).
+        - host: token.actions.githubusercontent.com
+{{/if}}
     inbound:
       rules:
         - application: fleet-gateway
@@ -122,6 +137,12 @@ spec:
 {{#if fleet_gateway_runtime_dev}}
         # Dev only (#2686). fleet-gateway-runtime's outbound rule names fleet-control.
         - application: fleet-gateway-runtime
+          namespace: copilot
+{{/if}}
+{{#if fleet_ci_workflow_ref}}
+        # fleet-ci (#3600). Also pre-authorizes it in Entra, which gives
+        # fleet-control its client id. Dev only until prod is ready.
+        - application: fleet-ci
           namespace: copilot
 {{/if}}
 {{#if my_copilot_inbound_cluster}}
