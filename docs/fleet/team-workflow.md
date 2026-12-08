@@ -63,6 +63,36 @@ spec:
 
 Kinds som virker i dag: `MCPServer`. Agentprofiler og app-tilganger kommer senere.
 
+## Hva workflowen sender
+
+Workflowen sender én forespørsel (ApplySet) til fleet. Hvert objekt har feltene fra filen og `source`, som sier hvilken fil og hvilken Git-blob det kom fra. Erklæringen fra `repositorybinding.yaml` sendes for seg, uten `spec`.
+
+```json
+{
+  "apiVersion": "fleet.nav.no/v1alpha1",
+  "kind": "ApplySet",
+  "spec": {
+    "repositoryID": 123456789,
+    "sha": "<commit>",
+    "objects": [
+      {
+        "apiVersion": "fleet.nav.no/v1alpha1",
+        "kind": "MCPServer",
+        "metadata": {"namespace": "team-a", "name": "min-server"},
+        "spec": {},
+        "source": {"path": ".nais/fleet/min-server.yaml", "blob": "<blob-sha>"}
+      }
+    ],
+    "declaration": {
+      "apiVersion": "fleet.nav.no/v1alpha1",
+      "kind": "RepositoryBinding",
+      "metadata": {"namespace": "team-a", "name": "mitt-repo"},
+      "source": {"path": ".nais/fleet/repositorybinding.yaml", "blob": "<blob-sha>"}
+    }
+  }
+}
+```
+
 ## PR gir prøvekjøring, `main` publiserer
 
 - `pull_request`: prøvekjøring. Ingenting blir lagret. Oppsummeringen heter «Fleet: prøvekjøring».

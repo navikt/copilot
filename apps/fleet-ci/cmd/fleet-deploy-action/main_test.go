@@ -136,8 +136,8 @@ func TestBodySnapshotSortedNoHashNoMode(t *testing.T) {
 		t.Fatal(out.summary)
 	}
 	want := `{"apiVersion":"fleet.nav.no/v1alpha1","kind":"ApplySet","spec":{"repositoryID":42,"sha":"` + f.sha + `","objects":[` +
-		`{"apiVersion":"fleet.nav.no/v1alpha1","kind":"AgentProfile","metadata":{"name":"p","namespace":"team-a"},"spec":{"x":1}},` +
-		`{"apiVersion":"fleet.nav.no/v1alpha1","kind":"MCPServer","metadata":{"name":"x","namespace":"team-a"},"spec":{"x":1}}]}}`
+		`{"apiVersion":"fleet.nav.no/v1alpha1","kind":"AgentProfile","metadata":{"name":"p","namespace":"team-a"},"source":{"blob":"` + blob(t, ws, "z.yaml") + `","path":".nais/fleet/z.yaml"},"spec":{"x":1}},` +
+		`{"apiVersion":"fleet.nav.no/v1alpha1","kind":"MCPServer","metadata":{"name":"x","namespace":"team-a"},"source":{"blob":"` + blob(t, ws, "a.yaml") + `","path":".nais/fleet/a.yaml"},"spec":{"x":1}}]}}`
 	if got := string(f.bodies[0]); got != want {
 		t.Errorf("body\n%s\nwant\n%s", got, want)
 	}
@@ -592,4 +592,23 @@ func TestIdentityKeysDoNotCollideOnSlash(t *testing.T) {
 	if out.code != 0 {
 		t.Fatal(out.summary)
 	}
+}
+
+// blob is the blob sha git ls-tree reports for a file at HEAD.
+func blob(t *testing.T, ws, name string) string {
+	t.Helper()
+	out, err := testGit(ws, "rev-parse", "HEAD:.nais/fleet/"+name)
+	if err != nil {
+		t.Fatal(out)
+	}
+	return strings.TrimSpace(out)
+}
+
+func TestDeclarationCarriesSource(t *testing.T) {
+	f := newFake(t, reply(200, results(res("MCPServer", "team-a", "x", "unchanged", 1))))
+	ws := workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x"), declFile: obj("RepositoryBinding", "team-a", "repo")})
+	if out := f.run(t, ws, nil); out.code != 0 {
+		t.Fatal(out.summary)
+	}
+	mustContain(t, string(f.bodies[0]), `"declaration":{"apiVersion":"fleet.nav.no/v1alpha1","kind":"RepositoryBinding","metadata":{"name":"repo","namespace":"team-a"},"source":{"blob":"`+blob(t, ws, declFile)+`","path":".nais/fleet/`+declFile+`"}}`)
 }

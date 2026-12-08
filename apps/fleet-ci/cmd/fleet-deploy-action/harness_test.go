@@ -100,7 +100,7 @@ func (f *fake) deps() deps {
 		DisableKeepAlives: true,
 	}
 	return deps{
-		http:    &http.Client{Transport: tr, CheckRedirect: noRedirect},
+		http:    newHTTPClient(tr),
 		timeout: 2 * time.Second,
 		sleep:   func(d time.Duration) { f.mu.Lock(); f.slept = append(f.slept, d); f.mu.Unlock() },
 		now:     func() time.Time { return time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC) },

@@ -16,7 +16,7 @@ import (
 
 func main() {
 	d := deps{
-		http:    &http.Client{Timeout: postTimeout + 5*time.Second, CheckRedirect: noRedirect},
+		http:    newHTTPClient(http.DefaultTransport),
 		timeout: postTimeout,
 		sleep:   time.Sleep,
 		now:     time.Now,
@@ -26,6 +26,11 @@ func main() {
 }
 
 var shaRe = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+// newHTTPClient is the client for both credentialed requests.
+func newHTTPClient(tr http.RoundTripper) *http.Client {
+	return &http.Client{Transport: tr, Timeout: postTimeout + 5*time.Second, CheckRedirect: noRedirect}
+}
 
 // noRedirect stops both credentialed requests from following a redirect.
 func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }

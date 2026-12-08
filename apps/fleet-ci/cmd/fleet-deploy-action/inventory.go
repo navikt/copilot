@@ -159,6 +159,8 @@ func readInventory(root, sha string) ([]object, []string, *object, error) {
 		if err != nil {
 			return nil, nil, nil, invErr(name, err.Error())
 		}
+		// Data only for now: the core will check it against GitHub (#3772).
+		obj.body["source"] = map[string]any{"path": ".nais/fleet/" + name, "blob": e.oid}
 		if (obj.Kind == "RepositoryBinding") != (name == declFile) {
 			return nil, nil, nil, invErr(name, "RepositoryBinding hører hjemme i "+declFile+", og bare der")
 		}
