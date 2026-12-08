@@ -171,8 +171,10 @@ func TestRealPostgresLeaseLookupHappyPath(t *testing.T) {
 // The profile client comes from the core's own profile row; a profile that is not live answers 404 like no lease.
 func TestRealPostgresLeaseLookupProfile(t *testing.T) {
 	for _, tc := range []struct{ name, sql string }{
-		{"unverified", `UPDATE agent_profile_generations SET identity_verified_at = NULL`},
-		{"generation_client_mismatch", `UPDATE agent_profile_generations SET entra_client_id = '66666666-6666-4666-8666-666666666666'`},
+		{"unverified", `ALTER TABLE agent_profile_generations DISABLE TRIGGER agent_profile_client_fixed; UPDATE agent_profile_generations SET identity_verified_at = NULL; ALTER TABLE agent_profile_generations ENABLE TRIGGER agent_profile_client_fixed`},
+		{"generation_client_mismatch", `ALTER TABLE agent_profile_generations DISABLE TRIGGER agent_profile_client_fixed;
+			UPDATE agent_profile_generations SET entra_client_id = '66666666-6666-4666-8666-666666666666';
+			ALTER TABLE agent_profile_generations ENABLE TRIGGER agent_profile_client_fixed`},
 		{"published_client_missing", `UPDATE agent_profile_resources SET published_client_id = NULL`},
 		{"already_revoked", `UPDATE agent_profile_resources SET revoked = true`},
 	} {
@@ -307,8 +309,10 @@ func TestRealPostgresLeaseLookupProfileChangesBetweenReads(t *testing.T) {
 	// The profile stays live under a new identity; the client check in the lease read rejects it.
 	// One column at a time, so each predicate has its own test.
 	for name, sql := range map[string]string{
-		"published_client_changes":  `UPDATE agent_profile_resources SET published_client_id = '66666666-6666-4666-8666-666666666666'`,
-		"generation_client_changes": `UPDATE agent_profile_generations SET entra_client_id = '66666666-6666-4666-8666-666666666666'`,
+		"published_client_changes": `UPDATE agent_profile_resources SET published_client_id = '66666666-6666-4666-8666-666666666666'`,
+		"generation_client_changes": `ALTER TABLE agent_profile_generations DISABLE TRIGGER agent_profile_client_fixed;
+			UPDATE agent_profile_generations SET entra_client_id = '66666666-6666-4666-8666-666666666666';
+			ALTER TABLE agent_profile_generations ENABLE TRIGGER agent_profile_client_fixed`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			e, l, _ := claimedLeaseForLookup(t)

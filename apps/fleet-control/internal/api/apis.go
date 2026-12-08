@@ -186,6 +186,22 @@ type caller struct {
 	// Azp is the authenticated token's azp on every route, recorded in the
 	// audit row's actor_client_id.
 	Azp string
+	// CI marks a CI submission (the fleet-deploy applyset path): its origin
+	// is CI even when a person's identity comes with it.
+	CI bool
+}
+
+// An MCPServer generation's origin: a person in /fleet, or CI. CI is never
+// self-approved (design part 9 B3).
+const originPerson, originCI = "person", "ci"
+
+// origin is person only for a person via my-copilot (kind User, no app
+// client, not marked CI); anything else is CI.
+func (c caller) origin() string {
+	if c.Kind == "" && c.ClientID == "" && c.Oid != "" && !c.CI {
+		return originPerson
+	}
+	return originCI
 }
 
 func (c caller) in(team string) bool { return slices.Contains(c.Teams, team) }
