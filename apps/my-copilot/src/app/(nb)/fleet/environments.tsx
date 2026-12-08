@@ -2,7 +2,6 @@ import { Suspense, type ReactNode } from "react";
 import { Alert, BodyShort, Box, Detail, Heading, HGrid, Skeleton, VStack } from "@navikt/ds-react";
 import type { Environment } from "@/lib/fleet-v1/env";
 import { loadEnvironmentServer } from "@/lib/fleet-v1/page";
-import { LinkButton } from "./nav";
 import { ServerStatusTag, SubmittedAlert } from "./fleet-ui";
 import { ENV_LABEL } from "./fleet-status";
 
@@ -71,7 +70,7 @@ export async function EnvironmentSection({
       </Shell>
     );
   }
-  const { server, precondition } = result;
+  const { server } = result;
   const { publishedGeneration, pending, route } = server.status;
   return (
     <Shell env={env} id={id} tag={<ServerStatusTag server={server} />}>
@@ -82,16 +81,6 @@ export async function EnvironmentSection({
         <Fact label="Rute">{route?.path ?? "Ingen rute"}</Fact>
       </HGrid>
       {env === "dev-gcp" && <BodyShort size="small">Dev er ikke i Copilot-registeret.</BodyShort>}
-      {precondition && (
-        <div>
-          <LinkButton
-            href={`/fleet/mcp-servere/${team}/${name}/endre?miljo=${env}`}
-            aria-label={`Endre ${name} i ${label}`}
-          >
-            Endre
-          </LinkButton>
-        </div>
-      )}
     </Shell>
   );
 }

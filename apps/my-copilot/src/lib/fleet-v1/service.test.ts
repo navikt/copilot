@@ -3,13 +3,17 @@ import { readFileSync } from "node:fs";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as list, POST as create } from "@/app/api/fleet/v1/mcpservers/route";
-import { GET as detail, PUT as replace } from "@/app/api/fleet/v1/mcpservers/[team]/[name]/route";
+import { GET as detail } from "@/app/api/fleet/v1/mcpservers/[team]/[name]/route";
 import { MAX_BODY_BYTES } from "@/lib/read-capped";
 import { audience, devHost, fakeFleetV1Backends, localHost, privateText, texas } from "@/test/fake-fleet-v1-backends";
 import { proxy } from "@/proxy";
 import { loadEnvironmentApps } from "./page";
 import { identity, sha256 } from "./identity";
-import { readTeamApps } from "./service";
+import { fleetV1, readTeamApps } from "./service";
+
+// shortcut: the service's PUT branch has no route since one save path (PRD 1) and is tested directly, delete with fleet-v1 (PRD 6).
+const replace = async (request: Request, { params }: { params: Promise<{ team: string; name: string }> }) =>
+  fleetV1(request, await params);
 
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ Authorization: "Bearer user-token" }) }));
 
