@@ -44,6 +44,33 @@ Run the tests with `mise run test` in this directory.
 
 Custom role `fleetGatewayRuntimePredict` (`aiplatform.endpoints.predict` only) on service account `fleet-gateway-runtime@copilot-dev-e17a`. The Nais app's own Google service account has `roles/iam.serviceAccountTokenCreator` on that one service account and nothing else. No prod grants.
 
+## Zero data retention: implicit caching off (owner step)
+
+With `FLEET_VERTEX_PROXY=on`, startup reads `cacheConfig` for `copilot-dev-e17a` with the service account token and refuses to start unless `disableCache` is `true`. A read error, a non-200 answer, malformed JSON, a missing field or `false` all refuse. Until both steps below are done, the dev deploy fails closed.
+
+1. Turn caching off (needs `roles/aiplatform.admin` on the project):
+
+   ```sh
+   curl -X PATCH \
+     -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+     -H "Content-Type: application/json" \
+     https://us-central1-aiplatform.googleapis.com/v1/projects/copilot-dev-e17a/cacheConfig \
+     -d '{"name":"projects/copilot-dev-e17a/cacheConfig","disableCache":true}'
+   ```
+
+   Check it:
+
+   ```sh
+   curl -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+     https://us-central1-aiplatform.googleapis.com/v1/projects/copilot-dev-e17a/cacheConfig
+   ```
+
+   The answer must contain `"disableCache": true`.
+
+2. Let `fleet-gateway-runtime@copilot-dev-e17a` read it: permission `aiplatform.cacheConfigs.get`. Add it to the custom role `fleetGatewayRuntimePredict`. The narrowest predefined role that holds it is `roles/aiplatform.viewer` (Agent Platform Viewer), which also grants read access to the rest of Vertex in the project.
+
+Sources: [data governance, turn off caching](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/data-governance), [access control](https://docs.cloud.google.com/vertex-ai/docs/general/access-control).
+
 ## Not built yet
 
 Shared Postgres ledger for the team cap (before prod: `MemLedger` resets on every restart and rolling deploy), audit table, evidence checks for cache and request-response logging (F-11), streaming, ingress. Each is a later step in #3369.
