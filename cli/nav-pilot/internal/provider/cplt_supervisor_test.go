@@ -187,6 +187,9 @@ fi`); err != nil {
 		if err := checkCpltFloor(); err == nil || !strings.Contains(err.Error(), "cplt not found in PATH") || strings.Contains(err.Error(), minStagedCpltStamp) {
 			t.Errorf("want a missing-cplt error without the version floor, got %v (cache %q)", err, cached)
 		}
+		if supervision.checked != nil {
+			t.Fatal("floor check tried to check supervision without cplt")
+		}
 		if cpltVersionOut != cached {
 			t.Errorf("cplt version cache changed to %q without cplt", cpltVersionOut)
 		}
