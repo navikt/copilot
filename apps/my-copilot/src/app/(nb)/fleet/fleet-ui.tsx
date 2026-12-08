@@ -261,12 +261,10 @@ export function Stat({
 }
 
 /** The team's overview numbers. Calls and users per team are not in Fleet's API; Grafana has them per MCP server. */
-export function TeamStats({ servers, me }: { servers: MCPServer[]; me?: string }) {
+export function TeamStats({ servers }: { servers: MCPServer[] }) {
   const published = servers.filter((s) => hasCondition(s, "Published") && !hasCondition(s, "Revoked"));
   const pending = servers.filter((s) => s.status.pending);
-  const forMe = pending.filter(
-    (s) => s.status.pending?.contentHash && s.status.pending.submittedBy?.name !== me
-  ).length;
+  const forMe = pending.filter((s) => s.status.pending?.contentHash && !s.status.pending.submittedBy?.self).length;
   return (
     <HGrid columns={{ xs: 2, md: 3, xl: 5 }} gap="space-16">
       {Object.values(SERVER_GROUPS).map(({ registryOnly, label }) => (

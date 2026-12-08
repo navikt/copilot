@@ -53,7 +53,7 @@ func (s *server) operatorKind(kind string, h func(http.ResponseWriter, *http.Req
 			writeStatus(w, r, kind, errDBUnavailable)
 			return
 		}
-		writeStatus(w, r, kind, h(w, r.WithContext(ctx), caller{Ident: c.ident, Oid: c.oid, Azp: c.azp}, db))
+		writeStatus(w, r, kind, h(w, r.WithContext(context.WithValue(ctx, actorCtxKey{}, actorCtx{c.ident, s.operatorTeam})), caller{Ident: c.ident, Oid: c.oid, Azp: c.azp}, db))
 	}
 }
 

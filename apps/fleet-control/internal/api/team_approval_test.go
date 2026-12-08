@@ -45,7 +45,7 @@ func TestRealPostgresProfileTeamApproval(t *testing.T) {
 	// Team approval last publishes.
 	e.want(200, "POST", base+"/approval", person("A555555"), teamBody(1, whole))
 	got = decodeProfile(t, e.want(200, "GET", base, person("A555555"), ""))
-	if got.Status.PublishedGeneration != 1 || got.Status.TeamApprovedBy == nil || got.Status.TeamApprovedBy.Name != "A555555" {
+	if got.Status.PublishedGeneration != 1 || got.Status.TeamApprovedBy == nil || !got.Status.TeamApprovedBy.Self {
 		t.Fatalf("team approval after every grant must publish: %+v", got.Status)
 	}
 	if ex := e.want(200, "GET", base, person("B444444"), ""); strings.Contains(ex, "teamApproved") || strings.Contains(ex, "A555555") {

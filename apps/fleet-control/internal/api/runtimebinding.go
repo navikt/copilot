@@ -32,7 +32,7 @@ type runtimeBindingSpec struct {
 
 type runtimeBindingStatus struct {
 	Phase      string     `json:"phase"`
-	ProposedBy Actor      `json:"proposedBy"`
+	ProposedBy *Actor     `json:"proposedBy"`
 	DecidedBy  *Actor     `json:"decidedBy,omitempty"`
 	DecidedAt  *time.Time `json:"decidedAt,omitempty"`
 }
@@ -45,28 +45,31 @@ type runtimeBinding struct {
 	Status     runtimeBindingStatus `json:"status"`
 }
 
-const bindingCols = `name, client_id, teams, state, generation, proposed_by, decided_by, decided_at, created_at`
+const bindingCols = `name, client_id, teams, state, generation, proposed_by, decided_by, decided_at, created_at,
+	(SELECT p.name FROM person_names p WHERE p.ident = proposed_by) AS proposed_name, (SELECT p.name FROM person_names p WHERE p.ident = decided_by) AS decided_name`
 
-func scanBinding(row pgx.Row) (runtimeBinding, error) {
+func scanBinding(ctx context.Context, row pgx.Row) (runtimeBinding, error) {
 	var b runtimeBinding
-	var decidedBy *string
+	var proposedBy string
+	var decidedBy, proposedName, decidedName *string
 	var created time.Time
 	err := row.Scan(&b.Metadata.Name, &b.Spec.ClientID, &b.Spec.Teams, &b.Status.Phase, &b.Metadata.Generation,
-		&b.Status.ProposedBy.Name, &decidedBy, &b.Status.DecidedAt, &created)
+		&proposedBy, &decidedBy, &b.Status.DecidedAt, &created, &proposedName, &decidedName)
 	b.APIVersion, b.Kind = apiGroupVersion, "RuntimeBinding"
 	b.Metadata.CreationTimestamp = &created
-	b.Status.ProposedBy.Kind = bindingActorKind(b.Status.ProposedBy.Name)
+	b.Status.ProposedBy = bindingActor(ctx, proposedBy, proposedName)
 	if decidedBy != nil {
-		b.Status.DecidedBy = &Actor{Kind: bindingActorKind(*decidedBy), Name: *decidedBy}
+		b.Status.DecidedBy = bindingActor(ctx, *decidedBy, decidedName)
 	}
 	return b, err
 }
 
-func bindingActorKind(name string) string {
-	if name == envBinder {
-		return "System"
+// bindingActor is the env seeding (System) or an operator, who acts in the operator team.
+func bindingActor(ctx context.Context, by string, display *string) *Actor {
+	if by == envBinder {
+		return newActor(ctx, "System", by, "", "")
 	}
-	return "User"
+	return newActor(ctx, "User", by, deref(display), operatorTeamOf(ctx))
 }
 
 func bindingAudit(ctx context.Context, tx pgx.Tx, by caller, action, name string, gen int64, detail map[string]any) error {
@@ -155,7 +158,7 @@ func listBindings(w http.ResponseWriter, r *http.Request, _ caller, db *DB) erro
 	if err != nil {
 		return err
 	}
-	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (runtimeBinding, error) { return scanBinding(row) })
+	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (runtimeBinding, error) { return scanBinding(r.Context(), row) })
 	if err != nil {
 		return err
 	}
@@ -164,7 +167,7 @@ func listBindings(w http.ResponseWriter, r *http.Request, _ caller, db *DB) erro
 }
 
 func getBinding(w http.ResponseWriter, r *http.Request, _ caller, db *DB) error {
-	b, err := scanBinding(db.pool.QueryRow(r.Context(), `SELECT `+bindingCols+` FROM runtime_bindings WHERE name = $1`, r.PathValue("name")))
+	b, err := scanBinding(r.Context(), db.pool.QueryRow(r.Context(), `SELECT `+bindingCols+` FROM runtime_bindings WHERE name = $1`, r.PathValue("name")))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return errV1NotFound
 	}
@@ -227,7 +230,7 @@ func createBinding(manifest map[string][]string) func(http.ResponseWriter, *http
 			if err = bindingAudit(r.Context(), tx, c, "runtime_binding_proposed", name, gen, map[string]any{"clientID": spec.ClientID, "teams": spec.Teams}); err != nil {
 				return err
 			}
-			out, err = scanBinding(tx.QueryRow(r.Context(), `SELECT `+bindingCols+` FROM runtime_bindings WHERE name = $1`, name))
+			out, err = scanBinding(r.Context(), tx.QueryRow(r.Context(), `SELECT `+bindingCols+` FROM runtime_bindings WHERE name = $1`, name))
 			return err
 		})
 		if err != nil {
@@ -292,7 +295,7 @@ func decideBinding(manifest map[string][]string, approve bool) func(http.Respons
 			if err = bindingAudit(r.Context(), tx, c, action, name, gen, map[string]any{"before": state, "after": next}); err != nil {
 				return err
 			}
-			out, err = scanBinding(tx.QueryRow(r.Context(), `SELECT `+bindingCols+` FROM runtime_bindings WHERE name = $1`, name))
+			out, err = scanBinding(r.Context(), tx.QueryRow(r.Context(), `SELECT `+bindingCols+` FROM runtime_bindings WHERE name = $1`, name))
 			return err
 		})
 		if err != nil {

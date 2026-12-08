@@ -35,12 +35,33 @@ func (d *DB) history(ctx context.Context, kind, ns, name string, legacy []string
 	}
 	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (AuditEvent, error) {
 		var e AuditEvent
-		var detail string
-		scanErr := row.Scan(&e.At, &e.Actor.Name, &e.Actor.DisplayName, &e.Actor.Kind, &e.Actor.ClientID, &e.Action, &e.Generation, &detail)
+		var detail, by, display, kind, client string
+		scanErr := row.Scan(&e.At, &by, &display, &kind, &client, &e.Action, &e.Generation, &detail)
+		if e.Actor = newActor(ctx, kind, by, display, ns); e.Actor != nil && kind == "Application" {
+			e.Actor.ClientID = client
+		}
 		if detail != "null" {
-			e.Detail = json.RawMessage(detail)
+			e.Detail = withoutIdents(json.RawMessage(detail))
 		}
 		return e, scanErr
 	})
 	return emptyIfNil(out), true, err
+}
+
+// withoutIdents drops top-level detail fields holding a NAVident, such as submittedBy on an approval.
+func withoutIdents(detail json.RawMessage) json.RawMessage {
+	var m map[string]any
+	if json.Unmarshal(detail, &m) != nil {
+		return detail
+	}
+	for k, v := range m {
+		if s, ok := v.(string); ok && navIdentRe.MatchString(s) {
+			delete(m, k)
+		}
+	}
+	out, err := json.Marshal(m)
+	if err != nil {
+		return detail
+	}
+	return out
 }

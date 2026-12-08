@@ -246,7 +246,7 @@ function TeamApproval({ profile: p, me, teams }: { profile: AgentProfile; me?: s
   // Only another member of the profile's team can approve, and never a draft no person submitted.
   if (!waiting || !pending?.spec || !pending.contentHash || p.status.needsResubmit) return null;
   if (!teams.includes(p.metadata.namespace)) return null;
-  const own = !!me && pending.submittedBy?.name === me;
+  const own = !!me && !!pending.submittedBy?.self;
   return (
     <VStack gap="space-8">
       <Heading level="2" size="medium">
@@ -326,7 +326,7 @@ export function OperatorApproval({ profile: p, me }: { profile: AgentProfile; me
   const waiting =
     p.status.awaitingOperatorApproval && p.status.conditions?.some((c) => c.reason === "AwaitingOperatorApproval");
   if (!waiting || !pending?.spec || !pending.contentHash) return null;
-  const own = !me || [pending.submittedBy, p.status.teamApprovedBy].some((a) => a?.name === me);
+  const own = !me || [pending.submittedBy, p.status.teamApprovedBy].some((a) => a?.self);
   return (
     <VStack gap="space-8">
       <Heading level="2" size="medium">

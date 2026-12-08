@@ -518,7 +518,7 @@ describe("/fleet", () => {
     cleanup();
     // In copilot and the submitter: self-approval is allowed.
     const own = server();
-    Object.assign(own.status.pending, { submittedBy: { kind: "User", name: "A123456" } });
+    Object.assign(own.status.pending, { submittedBy: { kind: "User", team: "team-a", self: true } });
     stub({
       [`${API}/namespaces/team-a/mcpservers/docs`]: own,
       [`${API}/whoami`]: { name: "A123456", teams: ["team-a", "copilot"] },
@@ -542,7 +542,7 @@ describe("/fleet", () => {
 
   it("hides approval from the person who submitted the pending version", async () => {
     const own = server();
-    Object.assign(own.status.pending, { submittedBy: { kind: "User", name: "A123456" } });
+    Object.assign(own.status.pending, { submittedBy: { kind: "User", team: "team-a", self: true } });
     stub({ [`${API}/namespaces/team-a/mcpservers/docs`]: own });
     render(await ServerPage(params("team-a", "docs")));
     expect(screen.queryByRole("button", { name: "Godkjenn versjon 3" })).toBeNull();
@@ -661,12 +661,12 @@ describe("/fleet", () => {
     stub({
       [`${API}/namespaces/aksel/agentprofiles/studio`]: profile({
         granted: true,
-        grantedBy: { name: "B1" },
+        grantedBy: { kind: "User", team: "team-b" },
         grantedAt: T,
       }),
     });
     render(await AgentPage(params("aksel", "studio")));
-    expect(screen.getByText(/^tilgang godkjent av B1 /)).toBeInTheDocument();
+    expect(screen.getByText(/^tilgang godkjent av en person på team-b /)).toBeInTheDocument();
     expect(screen.queryByText(/Venter på:/)).not.toBeInTheDocument();
     stub({ [`${API}/namespaces/aksel/agentprofiles/studio`]: profile({ granted: true, grantedAt: T }) });
     render(await AgentPage(params("aksel", "studio")));
@@ -1414,7 +1414,7 @@ describe("/fleet/godkjenning", () => {
     const other = (namespace: string, name: string, expiresAt?: string) => {
       const s = server();
       s.metadata = { ...s.metadata, namespace, name };
-      Object.assign(s.status.pending, { submittedBy: { kind: "User", name: "B654321" }, expiresAt });
+      Object.assign(s.status.pending, { submittedBy: { kind: "User", team: "team-a" }, expiresAt });
       return s;
     };
     const soon = new Date(Date.now() + 3.5 * 24 * 60 * 60 * 1000).toISOString();
@@ -1504,70 +1504,62 @@ describe("/fleet/godkjenning", () => {
 });
 
 describe("ServerInbox avatars", () => {
-  const by = (who: string) => {
+  const by = (self = false) => {
     const s = server() as unknown as MCPServer;
-    s.status.pending!.submittedBy = { name: who };
+    s.status.pending!.submittedBy = { kind: "User", team: "team-a", self };
     return s;
   };
   it("shows up to three initials from the signed-in person's name, never the NAVident letter", () => {
-    const { container } = render(
-      <ServerInbox servers={[by("Z990001")]} me="Z990001" myName="Hans Kristian Flaatten" />
-    );
+    const { container } = render(<ServerInbox servers={[by(true)]} me="Z990001" myName="Hans Kristian Flaatten" />);
     expect(screen.getByText(/^Sendt inn av Hans Kristian Flaatten \(deg\) for \d+ dager siden$/)).toBeInTheDocument();
     expect(container.textContent).toContain("HKF");
   });
   it("shows «Godkjenn» on an approver's own version, not on a non-approver's", () => {
-    render(<ServerInbox servers={[by("Z990001")]} me="Z990001" approver />);
+    render(<ServerInbox servers={[by(true)]} me="Z990001" approver />);
     expect(screen.getByRole("button", { name: /^Godkjenn versjon/ })).toBeInTheDocument();
     expect(screen.getByText("Hvem kan godkjenne:")).toBeInTheDocument();
     cleanup();
-    render(<ServerInbox servers={[by("Z990001")]} me="Z990001" />);
+    render(<ServerInbox servers={[by(true)]} me="Z990001" />);
     expect(screen.queryByRole("button", { name: /^Godkjenn versjon/ })).toBeNull();
     expect(screen.getByText("Venter på:")).toBeInTheDocument();
   });
   it("hides «Godkjenn» on an expired version, even for team copilot, and names who must resubmit", () => {
-    const s = by("Z990002");
+    const s = by();
     s.status.pending!.expiresAt = "2000-01-01T00:00:00Z";
     render(<ServerInbox servers={[s]} me="Z990001" approver />);
     expect(screen.queryByRole("button", { name: /^Godkjenn/ })).toBeNull();
     expect(screen.getByText("Utløpt")).toBeInTheDocument();
     expect(screen.getByText("Utløpt. team-a må sende inn versjonen på nytt.")).toBeInTheDocument();
   });
-  it("shows a person icon for someone else when fleet-control has no name, only the NAVident", () => {
-    const { container } = render(
-      <ServerInbox servers={[by("F123456")]} me="Z990001" myName="Hans Kristian Flaatten" />
-    );
-    expect(screen.getByText(/^Sendt inn av F123456 for \d+ dager siden$/)).toBeInTheDocument();
+  it("shows a person icon and the team for someone else when fleet-control has no name", () => {
+    const { container } = render(<ServerInbox servers={[by()]} me="Z990001" myName="Hans Kristian Flaatten" />);
+    expect(screen.getByText(/^Sendt inn av en person på team-a for \d+ dager siden$/)).toBeInTheDocument();
     const avatar = container.querySelector("[aria-hidden]")!;
     expect(avatar.querySelector("svg")).not.toBeNull();
     expect(avatar.textContent).toBe("");
   });
-  it("shows someone else's name and initials when fleet-control has it, the NAVident otherwise", () => {
-    const s = by("F123456");
-    s.status.pending!.submittedBy = { name: "F123456", displayName: "Ola Testmann" };
+  it("shows someone else's name and initials when fleet-control has it", () => {
+    const s = by();
+    s.status.pending!.submittedBy = { kind: "User", team: "team-a", displayName: "Ola Testmann" };
     const { container } = render(<ServerInbox servers={[s]} me="Z990001" />);
     expect(screen.getByText(/^Sendt inn av Ola Testmann for \d+ dager siden$/)).toBeInTheDocument();
-    expect(container.textContent).not.toContain("F123456");
     expect(container.querySelector("[aria-hidden]")!.textContent).toBe("OT");
   });
-  it("shows the history actor's name, falling back to the NAVident", () => {
+  it("shows the history actor's name, falling back to the team", () => {
     const at = new Date().toISOString();
     render(
       <Historikk
         events={[
-          { at, action: "draft_submitted", actor: { kind: "User", name: "F123456", displayName: "Ola Testmann" } },
-          { at, action: "approved_published", actor: { kind: "User", name: "G654321" } },
+          { at, action: "draft_submitted", actor: { kind: "User", team: "team-a", displayName: "Ola Testmann" } },
+          { at, action: "approved_published", actor: { kind: "User", team: "team-a" } },
         ]}
       />
     );
     expect(screen.getByText("Ola Testmann")).toBeInTheDocument();
-    expect(screen.queryByText("F123456")).toBeNull();
-    expect(screen.getByText("G654321")).toBeInTheDocument();
+    expect(screen.getByText("en person på team-a")).toBeInTheDocument();
   });
   const initials = (myName?: string) =>
-    render(<ServerInbox servers={[by("Z990001")]} me="Z990001" myName={myName} />).container.querySelector(
-      "[aria-hidden]"
-    )!;
+    render(<ServerInbox servers={[by(true)]} me="Z990001" myName={myName} />).container.querySelector("[aria-hidden]")!;
   it("shows one initial for a one-word name", () => {
     expect(initials("Madonna").textContent).toBe("M");
   });
@@ -1584,7 +1576,7 @@ describe("ServerInbox avatars", () => {
   });
   it("writes «deg» alone without a name, and «Navn (deg)» on the server page with one", async () => {
     const own = server();
-    Object.assign(own.status.pending, { submittedBy: { kind: "User", name: "A123456" } });
+    Object.assign(own.status.pending, { submittedBy: { kind: "User", team: "team-a", self: true } });
     const { ServerDetail } = await import("./server-detail");
     const detail = (myName?: string) =>
       render(<ServerDetail server={own as unknown as MCPServer} events={[]} me="A123456" myName={myName} owner />);

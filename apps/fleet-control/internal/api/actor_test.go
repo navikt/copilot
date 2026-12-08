@@ -1,0 +1,139 @@
+package api
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// getRoutes is every GET pattern under apisPrefix: the apis.go loops, read from source like
+// checkAPIsPatterns does, and the operator rows of routeTable.
+func getRoutes(t *testing.T) []string {
+	t.Helper()
+	src, err := os.ReadFile("apis.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, m := range regexp.MustCompile(`"GET " \+ (apisPrefix|ns) \+ "([^"]*)"`).FindAllStringSubmatch(string(src), -1) {
+		if m[1] == "ns" {
+			m[2] = "/namespaces/{namespace}/" + m[2]
+		}
+		out = append(out, apisPrefix+m[2])
+	}
+	for p := range routeTable {
+		if path, ok := strings.CutPrefix(p, "GET "); ok && strings.HasPrefix(path, apisPrefix) {
+			out = append(out, path)
+		}
+	}
+	return out
+}
+
+// checkActors fails on anything in body that looks like a NAVident or a person's oid, and on a User
+// Actor with a name or with neither displayName nor team.
+func checkActors(t *testing.T, where, body string) {
+	t.Helper()
+	if identLike.MatchString(body) {
+		t.Errorf("%s: answer holds an ident or oid: %s", where, body)
+	}
+	var walk func(v any)
+	walk = func(v any) {
+		switch x := v.(type) {
+		case map[string]any:
+			if x["kind"] == "User" {
+				if _, ok := x["name"]; ok {
+					t.Errorf("%s: User Actor has a name: %v", where, x)
+				}
+				if x["displayName"] == nil && x["team"] == nil {
+					t.Errorf("%s: User Actor has neither displayName nor team: %v", where, x)
+				}
+			}
+			for _, y := range x {
+				walk(y)
+			}
+		case []any:
+			for _, y := range x {
+				walk(y)
+			}
+		}
+	}
+	var v any
+	_ = json.Unmarshal([]byte(body), &v)
+	walk(v)
+}
+
+// #3717 point 4: no list or get answer carries a NAVident or oid. Every GET route must answer 200
+// at least once, so a new route is covered or the test fails.
+func TestRealPostgresNoIdentInAnyAnswer(t *testing.T) {
+	e := newWBEnv(t)
+	e.publishBinding("b1", studioWL)
+	m := decodeServer(t, e.want(201, "POST", nsBase+"team-a/mcpservers", person("A111111"), serverJSON("team-a", "svc", "", "t")))
+	e.want(200, "POST", nsBase+"team-a/mcpservers/svc/approval", person("P999999"), approval(1, m.Status.Pending.ContentHash))
+	e.exec(`INSERT INTO runtime_bindings (name, client_id, teams, state, proposed_by, decided_by, decided_at, approved_at)
+		VALUES ('rb', 'rb', '{team-a}', 'approved', 'P999999', 'C222222', now(), now())`)
+	e.awaitOperator("auto")
+	// A stored name that is itself an ident is free text that must not pass through.
+	e.exec(`INSERT INTO person_names (ident, name) VALUES ('A555555', 'A555555')`)
+	b := e.submitBinding(201, "b2", "", "assistant", "dev-gcp:aksel-studio:twin-api")
+	e.want(200, "POST", wbBase+"/b2/approval", person("A555555"), teamBody(b.Status.Pending.Generation, b.Status.Pending.ContentHash))
+
+	// whoami is the caller's own identity by design.
+	skip := map[string]string{apisPrefix + "/whoami": "own identity"}
+	// Still scanned, but need not answer 200: their types hold no Actor, or jobs (out of scope for #3717 point 4).
+	no200 := map[string]bool{
+		apisPrefix + "/namespaces/{namespace}/apps":                      true,
+		apisPrefix + "/namespaces/{namespace}/repositorybindings/{name}": true,
+		apisPrefix + "/namespaces/{namespace}/agentjobs/{name}":          true,
+	}
+	query := map[string]string{apisPrefix + "/agentprofiles": "?awaitingOperatorApproval=true"}
+	values := map[string][]string{"{namespace}": {"team-a", "aksel-studio"}, "{name}": {"svc", "assistant", "auto", "b1", "b2", "rb"}, "{n}": {"1"}}
+	toks := []string{person("A111111"), person("A555555"), appOpTok}
+	for _, route := range getRoutes(t) {
+		if skip[route] != "" {
+			continue
+		}
+		paths := []string{route}
+		for k, vs := range values {
+			var next []string
+			for _, p := range paths {
+				if !strings.Contains(p, k) {
+					next = append(next, p)
+					continue
+				}
+				for _, v := range vs {
+					next = append(next, strings.ReplaceAll(p, k, v))
+				}
+			}
+			paths = next
+		}
+		ok := false
+		for _, p := range paths {
+			for _, tok := range toks {
+				code, body := e.do("GET", strings.TrimSuffix(p, "{$}")+query[route], tok, "")
+				ok = ok || code == 200
+				checkActors(t, fmt.Sprintf("GET %s", p), body)
+			}
+		}
+		if !ok && !no200[route] {
+			t.Errorf("GET %s never answered 200: seed it here", route)
+		}
+	}
+}
+
+func TestCheckActorsCatches(t *testing.T) {
+	for _, body := range []string{
+		`{"actor":{"kind":"User","name":"A123456"}}`,
+		`{"actor":{"kind":"User","name":"kari"}}`,
+		`{"actor":{"kind":"User"}}`,
+		`{"detail":{"submittedBy":"A123456"}}`,
+	} {
+		ft := &testing.T{}
+		checkActors(ft, "x", body)
+		if !ft.Failed() {
+			t.Errorf("%s passed", body)
+		}
+	}
+}

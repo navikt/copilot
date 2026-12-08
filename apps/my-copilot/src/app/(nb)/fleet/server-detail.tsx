@@ -517,7 +517,7 @@ function ServerActions({
   const approve = useFleetPost("approve");
   const { namespace, name } = server.metadata;
   const pending = server.status.pending;
-  const ownVersion = !!me && pending?.submittedBy?.name === me;
+  const ownVersion = !!me && !!pending?.submittedBy?.self;
   const ids = (
     <>
       <input type="hidden" name="namespace" value={namespace} />

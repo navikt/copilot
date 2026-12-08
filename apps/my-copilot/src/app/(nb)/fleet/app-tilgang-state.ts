@@ -1,10 +1,9 @@
 import type { WorkloadBinding } from "@/lib/fleet-control";
+import { actorName } from "@/lib/fleet-names";
 import type { TagVariant } from "./fleet-status";
 
-type Person = { name: string; displayName?: string } | undefined;
-
-/** A person by name only: a NAV ident is never shown. */
-export const person = (a: Person) => a?.displayName || "en person";
+/** A person by name or team only: a NAV ident is never shown. */
+export const person = (a: Parameters<typeof actorName>[0] | undefined) => (a ? actorName(a) : "en person");
 
 export const cond = (b: WorkloadBinding, type: string) => b.status.conditions?.find((c) => c.type === type);
 

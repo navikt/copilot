@@ -48,6 +48,7 @@ func lockServerRow(ctx context.Context, tx pgx.Tx, ns, name string) (serverRow, 
 }
 
 type versionRow struct {
+	NS                         string
 	Version                    int
 	Origin                     string
 	Spec                       MCPServerSpec
@@ -63,8 +64,12 @@ type versionRow struct {
 	SubDisplay, ApprovDisplay  *string
 }
 
-func (v versionRow) submitter() *Actor {
-	return &Actor{Kind: deref(v.SubKind), Name: v.SubName, DisplayName: deref(v.SubDisplay)}
+func (v versionRow) submitter(ctx context.Context) *Actor {
+	kind := deref(v.SubKind)
+	if kind == "" && v.SubName == "seed" {
+		kind = "System" // rows before 005; migration 009 does the same for audit
+	}
+	return newActor(ctx, kind, v.SubName, deref(v.SubDisplay), v.NS)
 }
 
 func (v versionRow) expiresAt() time.Time { return v.CreatedAt.Add(pendingValidity) }
@@ -77,12 +82,12 @@ func txNow(ctx context.Context, tx pgx.Tx) (time.Time, error) {
 	return now, err
 }
 
-func (v versionRow) approver() *Actor {
+func (v versionRow) approver(ctx context.Context) *Actor {
 	if v.ApprovedBy == nil {
 		return nil
 	}
 	// Approval is by a person's token.
-	return &Actor{Kind: "User", Name: *v.ApprovedBy, DisplayName: deref(v.ApprovDisplay)}
+	return newActor(ctx, "User", *v.ApprovedBy, deref(v.ApprovDisplay), operatorTeamOf(ctx))
 }
 
 func deref(s *string) string {
@@ -93,7 +98,7 @@ func deref(s *string) string {
 }
 
 func loadVersion(ctx context.Context, q store.Querier, ns, name string, version int) (versionRow, error) {
-	var v versionRow
+	v := versionRow{NS: ns}
 	var spec string
 	err := q.QueryRow(ctx, `SELECT v.version, COALESCE(v.spec, `+legacySpecSQL+`)::text, v.spec_hash, v.submitted_by_kind, v.submitted_by,
 		v.approved_by, v.approved_at, v.published_at, v.revoked_at, v.blocked, v.submitted_by_oid::text, v.registry->>'name', v.approved_by_oid::text, v.created_at, v.origin,
@@ -192,7 +197,7 @@ func buildServer(ctx context.Context, q store.Querier, row serverRow) (MCPServer
 		pub = &v
 		obj.Spec = v.Spec
 		st.PublishedGeneration, st.PublishedContentHash = v.Version, deref(v.Hash)
-		st.SubmittedBy, st.ApprovedBy, st.ApprovedAt = v.submitter(), v.approver(), v.ApprovedAt
+		st.SubmittedBy, st.ApprovedBy, st.ApprovedAt = v.submitter(ctx), v.approver(ctx), v.ApprovedAt
 	}
 	if row.Pending != nil {
 		v, err := loadVersion(ctx, q, row.NS, row.Name, *row.Pending)
@@ -201,7 +206,7 @@ func buildServer(ctx context.Context, q store.Querier, row serverRow) (MCPServer
 		}
 		spec := v.Spec
 		exp := v.expiresAt()
-		st.Pending = &Pending[MCPServerSpec]{Generation: v.Version, ContentHash: deref(v.Hash), SubmittedBy: v.submitter(), ExpiresAt: &exp, Spec: &spec}
+		st.Pending = &Pending[MCPServerSpec]{Generation: v.Version, ContentHash: deref(v.Hash), SubmittedBy: v.submitter(ctx), ExpiresAt: &exp, Spec: &spec}
 		if pub == nil {
 			obj.Spec = v.Spec // never published: spec is the latest submitted
 		}

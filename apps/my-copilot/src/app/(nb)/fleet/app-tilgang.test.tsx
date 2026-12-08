@@ -20,7 +20,7 @@ const binding = (reason = "AwaitingTeamApproval", over: Partial<WorkloadBinding[
       contentHash: "v1:sha256:shown",
       expiresAt: future,
       spec,
-      submittedBy: { kind: "User", name: "A111111", displayName: "Ola Nordmann" },
+      submittedBy: { kind: "User", displayName: "Ola Nordmann", team: "team-a" },
     },
     pendingWorkloads: [{ ...spec.workloads[0], clientID: "00000000-0000-0000-0000-000000000001" }],
     conditions: [{ type: "PendingApproval", status: "True", reason }],
@@ -42,7 +42,9 @@ const view = (b: WorkloadBinding, me: string | undefined, member = true, operato
 
 describe("BindingDetail", () => {
   it("hides team approval from the submitter and when whoami failed", () => {
-    const { unmount } = view(binding(), "A111111");
+    const own = binding();
+    own.status.pending!.submittedBy!.self = true;
+    const { unmount } = view(own, "A111111");
     expect(teamButton()).toBeNull();
     expect(screen.getByText(/En annen på team-a må godkjenne den/)).toBeTruthy();
     unmount();
@@ -59,11 +61,14 @@ describe("BindingDetail", () => {
   });
 
   it("hides team copilot's approval without its view, and from the one who approved for the team", () => {
-    const op = binding("AwaitingOperatorApproval", { teamApprovedBy: { name: "B222222", displayName: "Kari" } });
+    const op = binding("AwaitingOperatorApproval", { teamApprovedBy: { kind: "User", displayName: "Kari" } });
     const { unmount } = view(op, "C333333", true, false);
     expect(opButton()).toBeNull();
     unmount();
-    const again = view(op, "B222222", false, true);
+    const mine = binding("AwaitingOperatorApproval", {
+      teamApprovedBy: { kind: "User", displayName: "Kari", self: true },
+    });
+    const again = view(mine, "B222222", false, true);
     expect(opButton()).toBeNull();
     again.unmount();
     view(op, "C333333", false, true);
@@ -79,7 +84,10 @@ describe("BindingDetail", () => {
   });
 
   it("never shows a NAV ident", () => {
-    const { container } = view(binding("AwaitingTeamApproval", { teamApprovedBy: { name: "B222222" } }), "C333333");
+    const { container } = view(
+      binding("AwaitingTeamApproval", { teamApprovedBy: { kind: "User", team: "team-a" } }),
+      "C333333"
+    );
     expect(container.textContent).not.toMatch(/A111111|B222222|C333333/);
     expect(screen.getByText(/Sendt inn av Ola Nordmann/)).toBeTruthy();
   });

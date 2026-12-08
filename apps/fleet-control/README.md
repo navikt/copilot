@@ -137,7 +137,7 @@ The declaration is not read from GitHub: it is only as trustworthy as the pinned
 
 ## Audit identities and retention (#2763, #2762)
 
-Each audit row keeps the NAVident in `actor` and the Entra oid in `actor_oid`, with `actor_kind` and `actor_client_id` beside them. The oid is the stable key if the token format changes. Migration 009 fills `actor_oid` on older rows where another table pairs the NAVident with exactly one oid.
+Each audit row keeps the NAVident in `actor` and the Entra oid in `actor_oid`, with `actor_kind` and `actor_client_id` beside them. API answers never show either (#3717): an Actor has `kind` (`User`, `Application` or `System`), and a `User` has only `displayName` (when known), `team` and `self` (true when it is the caller). `name` is set only for an app or for fleet-control itself. A history `detail` field that holds a NAVident is left out. An Actor whose kind is unknown (rows before 005) is left out. The oid is the stable key if the token format changes. Migration 009 fills `actor_oid` on older rows where another table pairs the NAVident with exactly one oid.
 
 Audit rows are kept for 90 days. Deletion is off by default: set `FLEET_AUDIT_RETENTION_DELETE=true` and each start deletes older rows with the owner role (`PG*`). The runtime role has no DELETE right. The append-only trigger lets a DELETE through only for rows older than 90 days, and only in a session that set `fleet.audit_retention = 'on'`. Export to a long-term store is not built yet, because the target is not decided.
 
