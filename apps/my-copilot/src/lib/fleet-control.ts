@@ -8,6 +8,7 @@ import { exchangeTokenForAudience, isLocalDev } from "@/lib/backend-api";
 import { getUserToken } from "@/lib/auth";
 import { isName } from "@/lib/fleet-names";
 import { FLEET_TARGETS, isEnvironment } from "@/lib/fleet-v1/env";
+import { decodeAgentProfile, decodeList, decodeMCPServer } from "@/lib/fleet/decode";
 import { BodyTooLarge, readCapped } from "@/lib/read-capped";
 
 export type Me = { name: string; teams: string[] };
@@ -267,7 +268,12 @@ export function requireFleet(): string {
   return url;
 }
 
-export async function fleetGet<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+export async function fleetGet<T>(
+  path: string,
+  method = "GET",
+  body?: unknown,
+  decode?: (value: unknown) => T | null
+): Promise<T> {
   let url = requireFleet();
   const headers: Record<string, string> = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -303,7 +309,10 @@ export async function fleetGet<T>(path: string, method = "GET", body?: unknown):
     clearTimeout(timeoutId);
   }
   if (!res.ok) throw fleetStatusError(res.status, data);
-  return data as T;
+  if (!decode) return data as T; // shortcut: resources without a decoder are trusted, add one in fleet/decode.ts when a page reads more
+  const decoded = decode(data);
+  if (decoded === null) throw new FleetControlError(502);
+  return decoded;
 }
 
 export function fleetStatusError(status: number, data: unknown): FleetControlError {
@@ -362,7 +371,7 @@ async function fleetServerList(path: string): Promise<List<MCPServer>> {
   let cursor = "";
   for (;;) {
     const query = cursor ? `${path.includes("?") ? "&" : "?"}cursor=${encodeURIComponent(cursor)}` : "";
-    const list = await fleetGet<List<MCPServer>>(`${path}${query}`);
+    const list = await fleetGet(`${path}${query}`, "GET", undefined, serverList);
     items.push(...list.items);
     cursor = list.metadata?.continue ?? "";
     if (!cursor) return { items };
@@ -370,6 +379,9 @@ async function fleetServerList(path: string): Promise<List<MCPServer>> {
     seen.add(cursor);
   }
 }
+
+const serverList = decodeList(decodeMCPServer);
+const agentList = decodeList(decodeAgentProfile);
 
 // Only /apis: the old /admin/v1 routes are never a fallback (#2748).
 export const fleetApi = {
@@ -380,15 +392,18 @@ export const fleetApi = {
   // Platform team only: every namespace's servers, not just its own (#3289).
   allServers: () => fleetServerList(`${API}/mcpservers?all=true`),
   servers: (namespace: string) => fleetServerList(`${ns(namespace)}/mcpservers`),
-  server: (namespace: string, name: string) => fleetGet<MCPServer>(`${ns(namespace)}/mcpservers/${seg(name)}`),
+  server: (namespace: string, name: string) =>
+    fleetGet(`${ns(namespace)}/mcpservers/${seg(name)}`, "GET", undefined, decodeMCPServer),
   serverGeneration: (namespace: string, name: string, n: number) =>
+    // No decoder: fleet-control has no golden for a generation snapshot yet.
     fleetGet<MCPServer>(`${ns(namespace)}/mcpservers/${seg(name)}/generations/${n}`),
   catalog: () => fleetGet<List<CatalogEntry>>(`${API}/mcpservercatalogentries`),
   catalogEntry: (namespace: string, name: string) =>
     fleetGet<CatalogEntry>(`${ns(namespace)}/mcpservercatalogentries/${seg(name)}`),
-  agents: (namespace: string) => fleetGet<List<AgentProfile>>(`${ns(namespace)}/agentprofiles`),
-  agent: (namespace: string, name: string) => fleetGet<AgentProfile>(`${ns(namespace)}/agentprofiles/${seg(name)}`),
-  pending: () => fleetGet<List<AgentProfile>>(`${API}/agentprofiles?awaitingApprovalBy=me`),
+  agents: (namespace: string) => fleetGet(`${ns(namespace)}/agentprofiles`, "GET", undefined, agentList),
+  agent: (namespace: string, name: string) =>
+    fleetGet(`${ns(namespace)}/agentprofiles/${seg(name)}`, "GET", undefined, decodeAgentProfile),
+  pending: () => fleetGet(`${API}/agentprofiles?awaitingApprovalBy=me`, "GET", undefined, agentList),
   history: (kind: "mcpservers" | "agentprofiles", namespace: string, name: string) =>
     fleetGet<List<AuditEvent>>(`${ns(namespace)}/${kind}/${seg(name)}/history`),
   createServer: (namespace: string, name: string, spec: MCPServerSpec) =>
