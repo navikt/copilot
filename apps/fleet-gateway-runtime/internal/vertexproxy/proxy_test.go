@@ -899,7 +899,9 @@ func TestOutboundRefusesGrowingBodies(t *testing.T) {
 	}
 }
 
-// A lookup outage during an open call is not a verdict: the call runs on to the confirmed lease end (night review S3).
+// A lookup outage during an open call does not cut it: the call runs on to the confirmed lease end (night
+// review S3), so Google's answer and its cost arrive. The last check before the answer leaves fails closed and
+// withholds it, and the real cost is settled in both ledgers.
 func TestLookupOutageKeepsOpenCall(t *testing.T) {
 	e := newEnv(t)
 	e.reply = func(w http.ResponseWriter, r *http.Request) {
@@ -907,8 +909,11 @@ func TestLookupOutageKeepsOpenCall(t *testing.T) {
 		time.Sleep(100 * time.Millisecond) // several 10 ms revalidations fail meanwhile
 		_, _ = io.WriteString(w, okReply)
 	}
-	if w := e.do(goodPath, goodBody, nil); w.Code != 200 {
-		t.Fatalf("outage cut the call: %d %s", w.Code, w.Body)
+	if w := e.do(goodPath, goodBody, nil); w.Code != 503 || strings.Contains(w.Body.String(), "hi") {
+		t.Fatalf("outage did not withhold the answer: %d %s", w.Code, w.Body)
+	}
+	if b := e.budget.only(t); e.used() != 50 || b.op != "settle" || b.paid != 50 {
+		t.Errorf("team used %d, job %+v: want the real cost 50 settled, not the hold", e.used(), b)
 	}
 }
 
@@ -1127,7 +1132,7 @@ func TestRevalidateBeforeResult(t *testing.T) {
 	e.cfg.RevalidateEvery = 10 * time.Second
 	e.build(t)
 	e.reply = func(w http.ResponseWriter, r *http.Request) {
-		e.authz.revalidate.Store(ErrNoAccess)
+		e.authz.revalidate.Store(errors.New("fleet-control 503")) // an outage withholds as a revoke does
 		_, _ = io.WriteString(w, okReply)
 	}
 	w := e.do(goodPath, goodBody, nil)

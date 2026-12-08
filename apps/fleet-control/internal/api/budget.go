@@ -13,7 +13,7 @@ import (
 
 // JobBudgetCapMicroUSD is the spend cap per job across all attempts: a tenth of the default team cap of
 // 50 USD per month in vertexproxy, so one job cannot spend a team's month (night review B1, S2).
-// shortcut: same cap for every job, make it a profile field when a team needs a different cap
+// shortcut: same cap for every job; teams cannot raise it, the operator group changes it here. Make it configurable only if the owner decides so.
 const JobBudgetCapMicroUSD int64 = 5_000_000
 
 // budgetSweepGrace leaves the proxy time to settle a call itself after its lease ends: it cuts open calls at

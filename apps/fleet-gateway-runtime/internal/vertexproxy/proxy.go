@@ -507,9 +507,9 @@ func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, 
 		return http.StatusServiceUnavailable, nil, got, gid, "lease_lost"
 	}
 	// Ask fleet-control once more before the result leaves: a revoke inside the 5 s poll window must still
-	// withhold it. Bytes already sent cannot be recalled, so this is the last point that can. Only a verdict
-	// withholds (S3); its known cost is settled.
-	if errors.Is(h.d.Authz.Revalidate(ctx, g), ErrNoAccess) {
+	// withhold it. Bytes already sent cannot be recalled, so this is the last point that can. An outage
+	// withholds too (fail closed); the known cost is settled either way.
+	if h.d.Authz.Revalidate(ctx, g) != nil {
 		return http.StatusServiceUnavailable, nil, got, gid, "lease_lost"
 	}
 	if ctx.Err() != nil {
