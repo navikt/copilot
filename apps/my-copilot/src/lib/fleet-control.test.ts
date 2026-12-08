@@ -185,6 +185,30 @@ describe("fleet-control client", () => {
     ]);
   });
 
+  it.each([
+    ["history", () => fleetApi.history("mcpservers", "team-a", "svc"), { at: "x", action: "a" }],
+    ["runtime bindings", () => fleetApi.runtimeBindings(), srv("rt")],
+    ["apps", () => fleetApi.apps("team-a"), { name: "app", environment: "dev-gcp" }],
+    [
+      "kill switches",
+      () => fleetApi.killSwitches(),
+      {
+        metadata: { name: "team", namespace: "team-a" },
+        status: { engaged: true, reason: "r", setAt: "x", setByOperator: true },
+      },
+    ],
+  ] as const)("reads every page of %s", async (_, call, item) => {
+    vi.stubEnv("FLEET_CONTROL_URL", "http://fc");
+    const fetch = vi.fn<(url: string) => Promise<Response>>(async (url) =>
+      url.includes("continue=c1")
+        ? json({ kind: "KillSwitchList", items: [item] })
+        : json({ kind: "KillSwitchList", items: [item], metadata: { continue: "c1" } })
+    );
+    vi.stubGlobal("fetch", fetch);
+    expect((await call()).items).toHaveLength(2);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it("reads past 100 pages and stops on a repeated cursor", async () => {
     vi.stubEnv("FLEET_CONTROL_URL", "http://fc");
     let calls = 0;

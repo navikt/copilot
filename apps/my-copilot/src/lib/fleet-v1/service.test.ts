@@ -911,6 +911,18 @@ describe.each(["prod-gcp", "dev-gcp"] as const)("with %s local", (cluster) => {
         ]);
       });
 
+      it("reads every page of the team's apps", async () => {
+        fake.remote.apps.next = [{ name: "second", environment: "dev-gcp" }];
+        expect(await load()).toStrictEqual([
+          { name: "dev-gcp-app", environment: "dev-gcp" },
+          { name: "second", environment: "dev-gcp" },
+        ]);
+        expect(fake.calls.map((c) => c.url)).toEqual([
+          `${devHost}/apis/fleet.nav.no/v1alpha1/namespaces/team-a/apps`,
+          `${devHost}/apis/fleet.nav.no/v1alpha1/namespaces/team-a/apps?continue=p2`,
+        ]);
+      });
+
       it("does not exchange or call dev with the switch off", async () => {
         vi.stubEnv("FLEET_DEV_API_ENABLED", "false");
         expect(await load()).toBeNull();

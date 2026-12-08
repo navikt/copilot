@@ -169,7 +169,8 @@ export function killSwitchList(data: unknown): List<KillSwitch> {
       );
     });
   if (!ok) throw new FleetControlError(502);
-  return { items: d.items as KillSwitch[] };
+  const next = (d as { metadata?: { continue?: unknown } }).metadata?.continue;
+  return { items: d.items as KillSwitch[], ...(typeof next === "string" && { metadata: { continue: next } }) };
 }
 
 /** Which teams' jobs a fleet-runtime client may claim (fleet-control runtimebinding.go, #3603). phase: proposed, approved or revoked. */
@@ -358,11 +359,13 @@ const wbBody = (namespace: string, name: string, spec: WorkloadBindingSpec, reso
   spec,
 });
 const agentList = decodeList(decodeAgentProfile);
+// Lists with no item decoder yet: the envelope is checked, the items are taken as they are.
+const anyList = <T>() => decodeList<T>((v) => (v === null ? null : (v as T)));
 
 // Only /apis: the old /admin/v1 routes are never a fallback (#2748).
 export const fleetApi = {
   whoami: () => fleetGet<Me>(`${API}/whoami`),
-  apps: (namespace: string) => fleetGet<List<TeamApp>>(`${ns(namespace)}/apps`),
+  apps: (namespace: string) => fleetPaged(`${ns(namespace)}/apps`, anyList<TeamApp>()),
   // The caller's teams' servers; for the platform team also every namespace with a pending version (#3071).
   myServers: () => fleetServerList(`${API}/mcpservers`),
   // Platform team only: every namespace's servers, not just its own (#3289).
@@ -373,10 +376,10 @@ export const fleetApi = {
   serverGeneration: (namespace: string, name: string, n: number) =>
     // No decoder: fleet-control has no golden for a generation snapshot yet.
     fleetGet<MCPServer>(`${ns(namespace)}/mcpservers/${seg(name)}/generations/${n}`),
-  catalog: () => fleetGet<List<CatalogEntry>>(`${API}/mcpservercatalogentries`),
+  catalog: () => fleetPaged(`${API}/mcpservercatalogentries`, anyList<CatalogEntry>()),
   catalogEntry: (namespace: string, name: string) =>
     fleetGet<CatalogEntry>(`${ns(namespace)}/mcpservercatalogentries/${seg(name)}`),
-  agents: (namespace: string) => fleetGet(`${ns(namespace)}/agentprofiles`, "GET", undefined, agentList),
+  agents: (namespace: string) => fleetPaged(`${ns(namespace)}/agentprofiles`, agentList),
   agent: (namespace: string, name: string) =>
     fleetGet(`${ns(namespace)}/agentprofiles/${seg(name)}`, "GET", undefined, decodeAgentProfile),
   /** Team copilot's view; 403 outside the group, 404 unless the profile waits for team copilot. */
@@ -387,11 +390,11 @@ export const fleetApi = {
       generation,
       contentHash,
     }),
-  pending: () => fleetGet(`${API}/agentprofiles?awaitingApprovalBy=me`, "GET", undefined, agentList),
-  // Team copilot only; agentprofiles pages with ?continue=, unlike servers and bindings.
+  pending: () => fleetPaged(`${API}/agentprofiles?awaitingApprovalBy=me`, agentList),
+  // Team copilot only.
   operatorQueue: () => fleetPaged(`${API}/agentprofiles?awaitingOperatorApproval=true`, agentList),
   history: (kind: "mcpservers" | "agentprofiles", namespace: string, name: string) =>
-    fleetGet<List<AuditEvent>>(`${ns(namespace)}/${kind}/${seg(name)}/history`),
+    fleetPaged(`${ns(namespace)}/${kind}/${seg(name)}/history`, anyList<AuditEvent>()),
   createServer: (namespace: string, name: string, spec: MCPServerSpec) =>
     fleetGet<MCPServer>(`${ns(namespace)}/mcpservers`, "POST", {
       apiVersion: "fleet.nav.no/v1alpha1",
@@ -434,9 +437,10 @@ export const fleetApi = {
   /** Team approval (#3583): no serverRef, the generation and hash the approver saw. */
   approveProfile: (namespace: string, name: string, generation: number, contentHash: string) =>
     fleetGet<AgentProfile>(`${ns(namespace)}/agentprofiles/${seg(name)}/approval`, "POST", { generation, contentHash }),
-  bindings: (namespace: string) => fleetGet(`${ns(namespace)}/workloadbindings`, "GET", undefined, bindingList),
+  bindings: (namespace: string) => fleetPaged(`${ns(namespace)}/workloadbindings`, bindingList),
   binding: (namespace: string, name: string) => fleetGet(wb(namespace, name), "GET", undefined, decodeWorkloadBinding),
-  bindingHistory: (namespace: string, name: string) => fleetGet<List<AuditEvent>>(`${wb(namespace, name)}/history`),
+  bindingHistory: (namespace: string, name: string) =>
+    fleetPaged(`${wb(namespace, name)}/history`, anyList<AuditEvent>()),
   createBinding: (namespace: string, name: string, spec: WorkloadBindingSpec) =>
     fleetGet<WorkloadBinding>(`${ns(namespace)}/workloadbindings`, "POST", wbBody(namespace, name, spec)),
   /** resourceVersion: the one the form loaded; fleet-control answers 409 if it has changed. */
@@ -454,8 +458,8 @@ export const fleetApi = {
   approveBindingAsOperator: (namespace: string, name: string, generation: number, contentHash: string) =>
     fleetGet<WorkloadBinding>(`${wb(namespace, name)}/operatorapproval`, "POST", { generation, contentHash }),
   /** The operator group only (groups claim in the token, no Console lookup). */
-  killSwitches: () => fleetGet<unknown>(`${API}/killswitches`).then(killSwitchList),
-  runtimeBindings: () => fleetGet<List<RuntimeBinding>>(`${API}/runtimebindings`),
+  killSwitches: () => fleetPaged(`${API}/killswitches`, killSwitchList),
+  runtimeBindings: () => fleetPaged(`${API}/runtimebindings`, anyList<RuntimeBinding>()),
   /** The client id is the name, as for the bindings fleet-control seeds from the manifest. */
   proposeRuntimeBinding: (clientID: string, teams: string[]) =>
     fleetGet<RuntimeBinding>(`${API}/runtimebindings`, "POST", {

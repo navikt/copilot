@@ -84,7 +84,7 @@ type serverCursor struct {
 }
 
 func writeServerList(w http.ResponseWriter, r *http.Request, db *DB, teams []string) error {
-	limit, after, err := parsePage(r)
+	limit, after, err := parseNamespacedPage(r)
 	if err != nil {
 		return err
 	}
@@ -139,6 +139,16 @@ func writePage[T any](w http.ResponseWriter, r *http.Request, kind string, items
 	more := len(items) > limit
 	writeList(w, kind, items[:min(len(items), limit)], more, key)
 	return nil
+}
+
+// parseNamespacedPage is parsePage for a list keyed in SQL by namespace and name: an id or a name without
+// a namespace would restart the list silently, so it is 400.
+func parseNamespacedPage(r *http.Request) (int, serverCursor, error) {
+	limit, after, err := parsePage(r)
+	if err == nil && after != (serverCursor{}) && (after.ID != 0 || after.Namespace == "") {
+		err = stErr(http.StatusBadRequest, ReasonBadRequest, "invalid continue")
+	}
+	return limit, after, err
 }
 
 func metaKey(m ObjectMeta) serverCursor { return serverCursor{Namespace: m.Namespace, Name: m.Name} }
@@ -386,6 +396,9 @@ func parsePage(r *http.Request) (int, serverCursor, error) {
 	if err != nil {
 		return 0, after, stErr(http.StatusBadRequest, ReasonBadRequest, "invalid query parameters")
 	}
+	if len(query["limit"]) > 1 || len(query["continue"]) > 1 {
+		return 0, after, stErr(http.StatusBadRequest, ReasonBadRequest, "limit and continue may be given once")
+	}
 	if query.Has("cursor") {
 		// The old name: ignoring it would serve the first page forever to a client that still pages with it.
 		return 0, after, stErr(http.StatusBadRequest, ReasonBadRequest, "cursor is replaced by continue")
@@ -401,7 +414,7 @@ func parsePage(r *http.Request) (int, serverCursor, error) {
 	if query.Has("continue") {
 		encoded := query.Get("continue")
 		raw, decodeErr := base64.RawURLEncoding.DecodeString(encoded)
-		if decodeErr == nil && base64.RawURLEncoding.EncodeToString(raw) == encoded && json.Unmarshal(raw, &after) == nil {
+		if decodeErr == nil && len(encoded) <= 2048 && base64.RawURLEncoding.EncodeToString(raw) == encoded && json.Unmarshal(raw, &after) == nil {
 			byID := after.ID > 0 && after.Namespace == "" && after.Name == ""
 			byName := after.ID == 0 && (after.Namespace == "" || dnsLabelRegex.MatchString(after.Namespace)) && dnsLabelRegex.MatchString(after.Name)
 			if byID || byName {
