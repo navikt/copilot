@@ -617,7 +617,7 @@ func Decide(httpMethod string, allowed map[string]bool, ext Extensions, h http.H
 	if httpMethod != http.MethodPost {
 		// Mcp-Method/Mcp-Name on a bodyless agent request would reach an
 		// upstream that dispatches on them without any method check.
-		if agent && (h.Get("Mcp-Method") != "" || h.Get("Mcp-Name") != "") {
+		if agent && (len(h.Values("Mcp-Method")) > 0 || len(h.Values("Mcp-Name")) > 0) {
 			return Decision{Reason: ReasonAgentMethod}
 		}
 		return d

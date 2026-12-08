@@ -179,9 +179,11 @@ func TestAgent_BodylessDispatchHeadersRefused(t *testing.T) {
 	c := testAgent(policy.RiskWrite)
 	setup := agentSetup(&c, "enforce", "Aapen", map[string]bool{"get": true}, nil)
 	for _, h := range []string{"Mcp-Method", "Mcp-Name"} {
-		_, got, code, _ := auditRequest(t, http.MethodDelete, "", http.Header{h: {"resources/read"}}, setup, nil)
-		if code != http.StatusForbidden || got != nil {
-			t.Errorf("agent DELETE with %s: code=%d, want 403", h, code)
+		for _, v := range []string{"resources/read", ""} {
+			_, got, code, _ := auditRequest(t, http.MethodDelete, "", http.Header{h: {v}}, setup, nil)
+			if code != http.StatusForbidden || got != nil {
+				t.Errorf("agent DELETE with %s=%q: code=%d, want 403", h, v, code)
+			}
 		}
 	}
 	if _, _, code, _ := auditRequest(t, http.MethodDelete, "", nil, setup, nil); code != http.StatusOK {
