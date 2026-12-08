@@ -210,6 +210,10 @@ export const REASONS = {
     v1: [400, "invalid_request"],
   },
   RosRequired: { v1: [422, "invalid_spec", "spec.rosRef"] },
+  HarnessNotSupported: {
+    text: () => "Fleet støtter foreløpig bare standard harness. Fjern spec.harness eller bruk preset: standard.",
+    v1: [400, "invalid_request"],
+  },
   SandboxNotSupported: {
     text: () => "Fleet støtter foreløpig bare standard sandkasse. Fjern spec.sandbox eller bruk preset: standard.",
     v1: [400, "invalid_request"],

@@ -44,6 +44,7 @@ type AgentProfileSpec struct {
 	Quota     AgentQuotaV1   `json:"quota"`
 	DPIA      *AgentDPIAV1   `json:"dpia,omitempty"`
 	Sandbox   *AgentSandbox  `json:"sandbox,omitempty"`
+	Harness   *AgentHarness  `json:"harness,omitempty"`
 }
 
 // AgentSandbox is reserved (#3717 point 10): exactly one of preset, toolchain or image.
@@ -95,4 +96,11 @@ type AgentProfileV1 struct {
 	Metadata   ObjectMeta         `json:"metadata"`
 	Spec       AgentProfileSpec   `json:"spec"`
 	Status     AgentProfileStatus `json:"status"`
+}
+
+// AgentHarness is reserved (F179): exactly one of preset or image. Only an empty object or
+// preset standard is accepted yet; both mean no harness field.
+type AgentHarness struct {
+	Preset *string         `json:"preset,omitempty"`
+	Image  json.RawMessage `json:"image,omitempty"`
 }

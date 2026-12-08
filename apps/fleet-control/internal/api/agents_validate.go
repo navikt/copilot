@@ -20,6 +20,12 @@ func validateProfileSpec(spec AgentProfileSpec) (AgentProfileSpec, error) {
 		}
 		spec.Sandbox = nil
 	}
+	if h := spec.Harness; h != nil {
+		if (h.Preset != nil && *h.Preset != "standard") || h.Image != nil {
+			return spec, refuse(http.StatusBadRequest, ReasonHarnessNotSupported, "spec.harness: only preset standard is supported")
+		}
+		spec.Harness = nil
+	}
 	pol, ok := principalDefaults[spec.Principal]
 	switch {
 	case !ok:

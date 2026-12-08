@@ -762,6 +762,14 @@ func TestRealPostgresAgentProfileV1(t *testing.T) {
 	for _, v := range []string{`{"preset":"custom"}`, `{"preset":""}`, `{"toolchain":{"go":"1.26"}}`, `{"image":"ghcr.io/x/y"}`, `{"preset":"standard","image":"ghcr.io/x/y"}`} {
 		e.wantReason(400, ReasonSandboxNotSupported, "POST", base, person("A111111"), sandbox(v))
 	}
+	// spec.harness is reserved (F179): only preset standard, which is the default.
+	harness := func(v string) string { return strings.Replace(body, `"principal"`, `"harness":`+v+`,"principal"`, 1) }
+	for _, v := range []string{`{"preset":"custom"}`, `{"preset":""}`, `{"image":"ghcr.io/x/y"}`, `{"preset":"standard","image":"ghcr.io/x/y"}`} {
+		e.wantReason(400, ReasonHarnessNotSupported, "POST", base, person("A111111"), harness(v))
+	}
+	if h := decodeProfile(t, e.want(201, "POST", base, person("A111111"), strings.Replace(harness(`{"preset":"standard"}`), `"assistant"`, `"std-harness"`, 1))); h.Spec.Harness != nil {
+		t.Fatalf("preset standard is the default and is not stored: %+v", h.Spec.Harness)
+	}
 	p := decodeProfile(t, e.want(201, "POST", base, person("A111111"), sandbox(`{"preset":"standard"}`)))
 	if empty := decodeProfile(t, e.want(201, "POST", base, person("A111111"), strings.Replace(sandbox(`{}`), `"assistant"`, `"empty-sandbox"`, 1))); p.Spec.Sandbox != nil || empty.Spec.Sandbox != nil {
 		t.Fatalf("preset standard and {} are the default and are not stored: %+v %+v", p.Spec.Sandbox, empty.Spec.Sandbox)
