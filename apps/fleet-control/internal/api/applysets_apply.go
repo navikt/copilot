@@ -461,10 +461,14 @@ func ciSafe(err error) error {
 		// routesFit (snapshot.go) refuses with apiError.
 		code, reason = ae.code, ae.reason
 	}
-	if reason != ReasonInvalidSnapshot && reason != ReasonOverSnapshotBudget {
+	switch reason {
+	case ReasonInvalidSnapshot:
+		slog.Warn("applyset refused by a fleet-wide check", "reason", ReasonInvalidSnapshot)
+	case ReasonOverSnapshotBudget:
+		slog.Warn("applyset refused by a fleet-wide check", "reason", ReasonOverSnapshotBudget)
+	default:
 		return err
 	}
-	slog.Warn("applyset refused by a fleet-wide check", "reason", reason)
 	return stErr(code, reason, "the change does not fit the fleet's route table or budget; ask the platform team")
 }
 
