@@ -200,7 +200,7 @@ func registryEscalations(prev, next json.RawMessage, ci bool) []string {
 		keys[k] = true
 	}
 	for _, k := range sortedKeys(keys) {
-		safe := safeRegistryFields[k] && !(ci && (k == "description" || k == "title"))
+		safe := safeRegistryFields[k] && (!ci || k != "description" && k != "title")
 		if !safe && !sameJSON(p[k], n[k]) {
 			out = append(out, "registry "+k+" changed")
 		}

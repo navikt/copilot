@@ -27,16 +27,17 @@ func ciSubmit(t *testing.T, e *apisEnv, ns, name, body string) (SubmitResult, er
 	}
 	var res SubmitResult
 	err = pgx.BeginFunc(context.Background(), e.db.pool, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(context.Background(), `INSERT INTO servers (namespace, name, status, labels, annotations) VALUES ($1, $2, 'draft', '{}', '{}') ON CONFLICT DO NOTHING`, ns, name)
-		if err != nil {
-			return err
+		tag, ierr := tx.Exec(context.Background(), `INSERT INTO servers (namespace, name, status, labels, annotations) VALUES ($1, $2, 'draft', '{}', '{}') ON CONFLICT DO NOTHING`, ns, name)
+		if ierr != nil {
+			return ierr
 		}
-		row, err := lockServerRow(context.Background(), tx, ns, name)
-		if err != nil {
-			return err
+		row, lerr := lockServerRow(context.Background(), tx, ns, name)
+		if lerr != nil {
+			return lerr
 		}
-		res, err = submitServerTx(context.Background(), tx, ciSubmitter(), row, in.Metadata, spec, sv, tag.RowsAffected() == 1, false)
-		return err
+		var serr error
+		res, serr = submitServerTx(context.Background(), tx, ciSubmitter(), row, in.Metadata, spec, sv, tag.RowsAffected() == 1, false)
+		return serr
 	})
 	return res, err
 }
@@ -56,7 +57,7 @@ func TestRealPostgresCISubmitAndApproval(t *testing.T) {
 	var kind, by, origin string
 	var oid, binding *string
 	var actor *int64
-	if err := e.db.pool.QueryRow(ctx, `SELECT submitted_by_kind, submitted_by, submitted_by_oid::text, binding_uid::text, ci_actor_id, origin
+	if err = e.db.pool.QueryRow(ctx, `SELECT submitted_by_kind, submitted_by, submitted_by_oid::text, binding_uid::text, ci_actor_id, origin
 		FROM server_versions WHERE namespace = 'team-b' AND name = 'svc'`).Scan(&kind, &by, &oid, &binding, &actor, &origin); err != nil {
 		t.Fatal(err)
 	}

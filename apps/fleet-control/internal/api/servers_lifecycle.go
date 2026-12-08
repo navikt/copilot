@@ -318,7 +318,7 @@ func (d *DB) approveServer(ctx context.Context, c caller, platform, ns, name str
 		case v.Hash == nil || *v.Hash != hash || !strings.HasPrefix(hash, canon.Prefix):
 			return conflict("contentHash", ReasonContentHashMismatch, "contentHash does not match the pending generation")
 		// A CI generation has no oid (decision Q1): any eligible approver may approve it.
-		case !(deref(v.SubKind) == "User" && v.SubOid != nil || deref(v.SubKind) == "CI" && v.SubOid == nil):
+		case (deref(v.SubKind) != "User" || v.SubOid == nil) && (deref(v.SubKind) != "CI" || v.SubOid != nil):
 			return stErr(http.StatusForbidden, ReasonSubmitterNotPerson, "the pending generation has no person as submitter; a person must submit it again")
 		case c.Oid == "":
 			// self_approved compares oids; an empty one would also fail the uuid cast below.
