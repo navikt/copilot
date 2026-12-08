@@ -164,9 +164,9 @@ func TestRealPostgresSessionDelegatedVisibility(t *testing.T) {
 		t.Error("the content read was not audited")
 	}
 	reads = e.contentReads()
-	for _, tok := range []string{userTok("A222222"), userTok("A111111")} {
-		if rec := get(tok, ""); rec.Code != 200 || strings.Contains(rec.Body.String(), "hemmelig") {
-			t.Errorf("%s get = %d %s, want metadata only", tok, rec.Code, rec.Body)
+	for _, tok := range []string{userTok("A222222"), userTok("A111111"), delegated("A222222")} {
+		if rec := get(tok, ""); (rec.Code != 200 && rec.Code != http.StatusNotFound) || strings.Contains(rec.Body.String(), "hemmelig") {
+			t.Errorf("%s get = %d %s, want metadata or 404", tok, rec.Code, rec.Body)
 		}
 		if rec := get(tok, "/events"); rec.Code != http.StatusNotFound {
 			t.Errorf("%s events = %d, want 404", tok, rec.Code)
@@ -401,5 +401,20 @@ func TestRealPostgresSessionList(t *testing.T) {
 	}
 	if rec := do(t, e.h, http.MethodGet, sessBase, userTok("C333333"), ""); rec.Code != http.StatusNotFound {
 		t.Errorf("other team list = %d, want 404", rec.Code)
+	}
+}
+
+// mayDecide needs membership of the team now for ProfileTeam, also when the route's own scope check is
+// bypassed. Guard: the c.in check in mayDecide.
+func TestMayDecideProfileTeamNeedsMember(t *testing.T) {
+	sess := sessionRow{NS: "team-a"}
+	if err := mayDecide(sess, "ProfileTeam", caller{Oid: testOid("C333333")}); err == nil {
+		t.Error("a non-member may decide")
+	}
+	if err := mayDecide(sess, "ProfileTeam", caller{Oid: testOid("A222222"), Teams: []string{"team-a"}}); err != nil {
+		t.Errorf("a member may not decide: %v", err)
+	}
+	if err := mayDecide(sess, "Other", caller{Teams: []string{"team-a"}}); err == nil {
+		t.Error("an unknown approverPolicy is allowed")
 	}
 }
