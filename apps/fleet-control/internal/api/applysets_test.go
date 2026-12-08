@@ -113,8 +113,14 @@ func (e *apisEnv) postApplyRaw(body string, mut func(map[string]any)) (int, stri
 
 func (e *apisEnv) postApplyResp(body string, mut func(map[string]any)) (int, string, string, http.Header) {
 	e.t.Helper()
+	return e.postApplyQuery("", body, mut)
+}
+
+// postApplyQuery is postApplyResp with a raw query string appended to the path.
+func (e *apisEnv) postApplyQuery(query, body string, mut func(map[string]any)) (int, string, string, http.Header) {
+	e.t.Helper()
 	jti := fmt.Sprintf("apply-%d", jtiSeq.Add(1))
-	req, _ := http.NewRequest(http.MethodPost, e.url+applySetsPath, strings.NewReader(body))
+	req, _ := http.NewRequest(http.MethodPost, e.url+applySetsPath+query, strings.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+ciEntra)
 	iat := e.nextIAT()
 	req.Header.Set("X-Fleet-GitHub-Token", ciToken(jti, func(c map[string]any) {

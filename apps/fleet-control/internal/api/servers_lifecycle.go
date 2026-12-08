@@ -118,6 +118,8 @@ type SubmitResult struct {
 	ContentHash string
 	// Changed lists the top-level spec fields that differ from the published generation.
 	Changed []string
+	// Stored is true when this submission wrote a new generation or superseded a CI draft.
+	Stored bool
 }
 
 // submitDecision is decideSubmit's read-only verdict on one submission.
@@ -223,6 +225,7 @@ func submitServerTx(ctx context.Context, tx pgx.Tx, c caller, row serverRow, m O
 			if superseded, err = supersedeCIDraft(ctx, tx, c, row); err != nil {
 				return res, err
 			}
+			res.Stored = superseded
 		}
 		switch {
 		case d.MatchPending:
@@ -251,6 +254,7 @@ func submitServerTx(ctx context.Context, tx pgx.Tx, c caller, row serverRow, m O
 	if err = insertServerVersion(ctx, tx, c, sv, version, registry, path, target, upstream, tools, d.specJSON, d.Hash); err != nil {
 		return res, err
 	}
+	res.Stored = true
 	if d.Publish {
 		res.Outcome = outcomePublished
 		return res, autoPublish(ctx, tx, c, sv, version, d.Hash, row.Pending, d.Change.Changed)

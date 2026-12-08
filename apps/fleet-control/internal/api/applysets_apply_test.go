@@ -84,7 +84,7 @@ func TestRealPostgresApplySetAllOrNothing(t *testing.T) {
 	e.want(http.StatusCreated, "POST", nsBase+"team-a/mcpservers", person("A111111"), readServerJSON("team-a", "zz", "", "", "t1"))
 	code, _, raw := e.postApplyRaw(applySetJSON(ciSHA, "team-a", "app",
 		readServerJSON("team-a", "a", "", "", "t1"), readServerJSON("team-a", "b", "", "", "t1"), readServerJSON("team-a", "zz", "", "changed", "t1")), nil)
-	if code != http.StatusConflict || !strings.Contains(raw, ReasonPersonDraftPending) {
+	if code != http.StatusConflict || !strings.Contains(raw, ReasonExistsOutsideGit) {
 		t.Fatalf("set with a /fleet draft: %d %s", code, raw)
 	}
 	if n := e.count(`SELECT count(*) FROM server_versions WHERE origin = 'ci'`); n != 0 || e.verifiedAt("team-a", "app") != nil ||
