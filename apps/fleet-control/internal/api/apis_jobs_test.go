@@ -414,7 +414,7 @@ func TestRealPostgresProfileStatusExpiredByDBTime(t *testing.T) {
 	if c := ready(); c.Reason != "ApprovalExpired" {
 		t.Errorf("expired profile shows %+v, want ApprovalExpired", c)
 	}
-	// A DB clock a day ahead of the pod: only the DB-time path calls an hour-away expiry Expired.
+	// A DB clock a day ahead of the pod: only the DB-time path calls an hour-away expiry ApprovalExpired.
 	ctx := context.Background()
 	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_generations SET expires_at = now() + interval '1 hour'`); err != nil {
 		t.Fatal(err)
