@@ -250,8 +250,7 @@ func (g *Gateway) agentDispatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	actor, ok := actorjwt.Parse(claims, a.actorIssuer, a.actorAudience, a.now())
-	// Only a kjøring's token: the older job-attempt sub names nothing fleet-control still knows.
-	if !ok || actor.RunUID == "" {
+	if !ok {
 		agentStatus(w, http.StatusUnauthorized, "Unauthorized", "the actor token is not valid here")
 		return
 	}
@@ -260,6 +259,7 @@ func (g *Gateway) agentDispatch(w http.ResponseWriter, r *http.Request) {
 		agentStatus(w, http.StatusBadRequest, "BadRequest", "X-Fleet-Run-Id and X-Fleet-Lease-Id must each be sent once, as lowercase UUIDs")
 		return
 	}
+	// Also refuses a job-attempt token, whose RunUID is empty: it names nothing fleet-control still knows.
 	if runID[0] != actor.RunUID {
 		agentStatus(w, http.StatusUnauthorized, "Unauthorized", "the actor token is not valid here")
 		return

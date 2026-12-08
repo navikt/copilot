@@ -93,6 +93,8 @@ func TestRealPostgresNoIdentInAnyAnswer(t *testing.T) {
 		apisPrefix + "/namespaces/{namespace}/apps":                      true,
 		apisPrefix + "/namespaces/{namespace}/repositorybindings/{name}": true,
 		apisPrefix + "/namespaces/{namespace}/agentjobs/{name}":          true,
+		// shortcut: AgentJob routes run on dropped tables until lane (d) of #3812 removes them.
+		apisPrefix + "/namespaces/{namespace}/agentjobs": true,
 	}
 	query := map[string][]string{apisPrefix + "/agentprofiles": {"?awaitingOperatorApproval=true", "?awaitingApprovalBy=me"}}
 	values := map[string][]string{"{namespace}": {"team-a", "aksel-studio"}, "{name}": {"svc", "assistant", "auto", "b1", "b2", "rb"}, "{n}": {"1"}}

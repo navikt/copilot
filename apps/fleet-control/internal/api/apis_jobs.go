@@ -382,7 +382,7 @@ func scanJob(row pgx.Row, ns string) (int64, AgentJob, error) {
 	if profileGen != nil && j.Spec.AgentProfile != nil {
 		st.AgentProfile = &BoundProfile{Namespace: j.Spec.AgentProfile.Namespace, Name: j.Spec.AgentProfile.Name, Generation: *profileGen}
 	}
-		if result != nil {
+	if result != nil {
 		st.Result = json.RawMessage(*result)
 	}
 	reason := upperFirst(state)
