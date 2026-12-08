@@ -38,16 +38,18 @@ var routeTable = map[string][]callerType{
 	"POST /runtime/v1/complete":           {callerRuntimeWorker},
 	"POST /runtime/v1/fail":               {callerRuntimeWorker},
 	// Mounted only when the operator group is configured.
-	"GET " + apisPrefix + "/killswitches":                                      {callerOperatorGroup},
-	"POST " + apisPrefix + "/killswitches/global/engage":                       {callerOperatorGroup},
-	"POST " + apisPrefix + "/killswitches/global/release":                      {callerOperatorGroup},
-	"POST " + apisPrefix + "/namespaces/{namespace}/killswitches/team/engage":  {callerOperatorGroup},
-	"POST " + apisPrefix + "/namespaces/{namespace}/killswitches/team/release": {callerOperatorGroup},
-	"GET " + apisPrefix + "/runtimebindings":                                   {callerOperatorGroup},
-	"POST " + apisPrefix + "/runtimebindings":                                  {callerOperatorGroup},
-	"GET " + apisPrefix + "/runtimebindings/{name}":                            {callerOperatorGroup},
-	"POST " + apisPrefix + "/runtimebindings/{name}/approval":                  {callerOperatorGroup},
-	"POST " + apisPrefix + "/runtimebindings/{name}/revocation":                {callerOperatorGroup},
+	"GET " + apisPrefix + "/killswitches":                                             {callerOperatorGroup},
+	"POST " + apisPrefix + "/killswitches/global/engage":                              {callerOperatorGroup},
+	"POST " + apisPrefix + "/killswitches/global/release":                             {callerOperatorGroup},
+	"POST " + apisPrefix + "/namespaces/{namespace}/killswitches/team/engage":         {callerOperatorGroup},
+	"POST " + apisPrefix + "/namespaces/{namespace}/killswitches/team/release":        {callerOperatorGroup},
+	"GET " + apisPrefix + "/runtimebindings":                                          {callerOperatorGroup},
+	"POST " + apisPrefix + "/runtimebindings":                                         {callerOperatorGroup},
+	"GET " + apisPrefix + "/runtimebindings/{name}":                                   {callerOperatorGroup},
+	"POST " + apisPrefix + "/runtimebindings/{name}/approval":                         {callerOperatorGroup},
+	"POST " + apisPrefix + "/runtimebindings/{name}/revocation":                       {callerOperatorGroup},
+	"GET " + apisPrefix + "/namespaces/{namespace}/agentprofiles/{name}/appapproval":  {callerOperatorGroup},
+	"POST " + apisPrefix + "/namespaces/{namespace}/agentprofiles/{name}/appapproval": {callerOperatorGroup},
 }
 
 // tableCaller is the identity the table admitted.
@@ -92,8 +94,11 @@ func (g gate) handle(pattern string, h http.HandlerFunc) {
 func (g gate) authorize(pattern string, allowed []callerType, h http.HandlerFunc) http.HandlerFunc {
 	if allowed[0] == callerOperatorGroup {
 		kind := "killswitches"
-		if strings.Contains(pattern, "/runtimebindings") {
+		switch {
+		case strings.Contains(pattern, "/runtimebindings"):
 			kind = "runtimebindings"
+		case strings.Contains(pattern, "/agentprofiles"):
+			kind = "agentprofiles"
 		}
 		return g.authorizeOperatorGroup(kind, h)
 	}
