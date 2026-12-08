@@ -371,8 +371,16 @@ func (a *agentIngress) lookupLease(ctx context.Context, act actorjwt.Actor) (*ag
 	routes := map[string]bool{}
 	for _, g := range l.Grants {
 		// Phase 1 grants are read only; anything else is a malformed answer, never a different grant.
-		if g.Route == "" || routes[g.Route] || g.MaxRisk != "read" {
+		ns, name, ok := strings.Cut(g.Route, "/")
+		if !ok || ns == "" || name == "" || strings.Contains(name, "/") || routes[g.Route] || g.MaxRisk != "read" || len(g.Tools) == 0 {
 			return nil, errors.New("lease lookup: malformed grant")
+		}
+		seen := map[string]bool{}
+		for _, t := range g.Tools {
+			if t == "" || seen[t] {
+				return nil, errors.New("lease lookup: malformed grant")
+			}
+			seen[t] = true
 		}
 		routes[g.Route] = true
 	}

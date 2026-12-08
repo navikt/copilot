@@ -242,10 +242,12 @@ func TestAgent_LateLeaseAnswerRefused(t *testing.T) {
 func TestAgent_TrailingDataInLease503(t *testing.T) {
 	e := newAgentEnv(t, actorSub, agentMCPAud)
 	b, _ := json.Marshal(e.lease)
-	e.te.gw.agent.fleetControl.cfg.FleetControlURL = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write(append(b, []byte(` {"x":1}`)...))
-	})).URL
+	}))
+	t.Cleanup(srv.Close)
+	e.te.gw.agent.fleetControl.cfg.FleetControlURL = srv.URL
 	wantStatus(t, e.do(t, nil), http.StatusServiceUnavailable, "ServiceUnavailable")
 }
 
@@ -329,7 +331,8 @@ func TestAgent_LeaseVerdicts(t *testing.T) {
 		"other grant malformed": {code: http.StatusOK, noStore: true, change: func(l map[string]any) {
 			l["grants"] = append(l["grants"].([]map[string]any), map[string]any{"route": "x/y", "max_risk": "admin"})
 		}, want: http.StatusServiceUnavailable},
-		"duplicate grant": {code: http.StatusOK, noStore: true, change: func(l map[string]any) { g := l["grants"].([]map[string]any); l["grants"] = append(g, g[0]) }, want: http.StatusServiceUnavailable},
+		"grant without tools": {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["grants"].([]map[string]any)[0]["tools"] = []string{} }, want: http.StatusServiceUnavailable},
+		"duplicate grant":     {code: http.StatusOK, noStore: true, change: func(l map[string]any) { g := l["grants"].([]map[string]any); l["grants"] = append(g, g[0]) }, want: http.StatusServiceUnavailable},
 		"profile without name": {code: http.StatusOK, noStore: true, change: func(l map[string]any) {
 			l["profile"] = map[string]any{"namespace": "team-etterlevelse", "generation": 3}
 		}, want: http.StatusServiceUnavailable},
