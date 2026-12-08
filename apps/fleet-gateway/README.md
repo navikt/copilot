@@ -17,6 +17,7 @@ The gateway is live in prod (2026-11-17) for a controlled pilot. It runs the aut
 - `POST /token` — Single-use, 60-second authorization code exchange with PKCE verification
 - `POST /token` also accepts `grant_type=refresh_token` when `RT_STORAGE=client-encrypted` (single-use rotation; sliding: each refresh moves the idle deadline, `SESSION_ABSOLUTE_MAX_AGE` from the original login is a hard cap)
 - `POST /revoke` — RFC 7009 revocation of an access token or refresh token
+- `GET|POST|DELETE /agent/v1/mcp/{namespace}/{name}` — agent jobs, from fleet-gateway-runtime's MCP proxy only (#3768). Mounted only when `AGENT_INGRESS_CLIENT_IDS`, `ACTOR_JWT_ISSUER` and `ACTOR_JWT_AUDIENCE` are all set; see [Agent ingress](#agent-ingress)
 - `GET /health` — Liveness probe
 - `GET /ready` — Readiness probe
 
@@ -171,6 +172,23 @@ Owner decision 2026-11-24: the record also carries agentgateway's access-log nam
 The names come from agentgateway's access log (`crates/agentgateway/src/telemetry/log.rs`). The other fields have no agentgateway counterpart and stay as they are: `subject.properties.*`, `resource.properties.backend`, `context.outcome`, `context.duration_ms`, `context.scan_incomplete`, `context.header_mismatch`, `context.protocol_version`, `context.mcp_headers` and `decision`. The record has no HTTP status, so there is no `http.status`. Loki's `json` parser turns dots into underscores: query `jwt_sub`, `mcp_method_name`, `gen_ai_tool_name`. See the [runbook](docs/runbook.md) for queries.
 
 The flat fields of earlier versions (`navident`, `route`, `method`, `tool`, `decision_reason`, `outcome`) are gone; no dashboard or alert in this repository read them.
+
+## Agent ingress
+
+The agent path (#3768) is separate from the person path. `/mcp/...` takes no agent call: it drops every `Fleet-Actor-Token`, `Fleet-Actor-Binding` and `Fleet-Agent-Assertion` header and never reads them. `/agent/v1/mcp/...` takes no person token. Each step fails closed, and every answer is a `metav1.Status` with `Cache-Control: no-store`:
+
+1. The route exists and is not disabled (`GATEWAY_DISABLED`, `GATEWAY_DISABLED_ROUTES`, revoked), else 404 or 503.
+2. `Authorization` is the runtime's Entra app token, sent once. Texas introspects it; the gateway checks `active`, `iss` = `AZURE_OPENID_CONFIG_ISSUER`, `aud` = `AZURE_APP_CLIENT_ID`, `idtyp=app`, `azp` in `AGENT_INGRESS_CLIENT_IDS`, `exp` and `nbf`. Otherwise 401. Texas down: 503.
+3. `Fleet-Actor-Binding` is sent once, as `none` or `cnf-verified` (phase 1 always sends `none`). Otherwise 400.
+4. `Fleet-Actor-Token` is the job's Substrate actor JWT, sent once. Its signature is checked against `ACTOR_JWT_ISSUER`'s key set, then `iss`, `aud` exactly `ACTOR_JWT_AUDIENCE`, `exp`/`nbf` and `sub` (`actor/fleet-<team>/j-<job>-<attempt>`). A token for the Vertex proxy has another `aud` and gets 401. Key set outage: 503. Job, team and attempt come only from this token, never from a header or the query.
+5. fleet-control's lease lookup for that attempt, with the gateway's own app token (2 s timeout, no cache). A 404 with `no-store` is 403; any other failure, or an answer for another job, team or attempt, is 503.
+6. `command` `cancel` is 403. A profile with principal `Autonomous` is 403 `McpNotAllowed`. A route without a grant at `max_risk: read` in the profile generation the job was ordered under is 403.
+7. Only attempt 1 gets MCP; a later attempt is 403 `McpUnavailable`.
+8. The gateway drops `Authorization` and the agent headers. Fetching the person's token, OBO and `Fleet-Agent-Assertion` come with #3745; until then the call is 403 `McpUnavailable` and nothing goes upstream.
+
+Every 503 carries `Retry-After`. The proxy passes these answers on unchanged. An MCP server's own `Retry-After` reaches the caller on both paths.
+
+`ACTOR_JWT_AUDIENCE` is the gateway's own audience per environment. Startup refuses it when it equals `FLEET_CONTROL_AUDIENCE` or `AZURE_APP_CLIENT_ID`, and refuses `AGENT_INGRESS_CLIENT_IDS` that lists the gateway itself. fleet-control must run with `FLEET_LEASE_LOOKUP=on`.
 
 ## Security
 
