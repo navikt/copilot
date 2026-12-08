@@ -304,3 +304,31 @@ func checkCpltSupervisionFresh(path string) (checkedCplt, error) {
 	defer func() { supervision = nil }()
 	return checkCpltSupervision(path)
 }
+
+func TestCpltSupervisorOverwrittenInPlaceStops(t *testing.T) {
+	path := fakeSupervisorCplt(t, "exit 0")
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Same inode, size and mtime: only the change time can tell.
+	if err := os.WriteFile(path, data, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	cmd := exec.Command(path)
+	if err := (checkedCplt{path, info}).start(cmd, reader); !errors.Is(err, ErrCpltChanged) || cmd.Process != nil {
+		t.Fatalf("start = %v, process %v; want ErrCpltChanged and no process", err, cmd.Process)
+	}
+}
