@@ -51,7 +51,9 @@ type fakeNais struct {
 	lookups, metaHits, iamHits  atomic.Int32
 	gateHeld                    chan struct{}
 	lastTarget, lastLeaseBearer atomic.Value
-	iamExpiry                   atomic.Value // time.Time
+	key                         *ecdsa.PrivateKey // signs actor JWTs for the issuer above
+	targets                     sync.Map          // every Texas target asked for
+	iamExpiry                   atomic.Value      // time.Time
 	budget                      fakeLedger
 	cacheStatus                 atomic.Int32
 	cacheBody                   atomic.Value // string: the cacheConfig answer
@@ -136,7 +138,12 @@ func newFakeNais(t *testing.T) *fakeNais {
 				return
 			}
 			f.lastTarget.Store(in["target"])
-			_, _ = io.WriteString(w, `{"access_token":"`+m2mToken+`","expires_in":3600}`)
+			f.targets.Store(in["target"], true)
+			tok := m2mToken
+			if in["target"] != fleetControlAPI { // a distinct token per other target, so a mix-up shows
+				tok = "token-for-" + in["target"]
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"access_token": tok, "expires_in": 3600})
 		case "/internal/v1/runtime/leases":
 			f.lookups.Add(1)
 			f.lastLeaseBearer.Store(r.Header.Get("Authorization"))
@@ -201,6 +208,7 @@ func newFakeNais(t *testing.T) *fakeNais {
 	}))
 	t.Cleanup(f.srv.Close)
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	f.key = key
 	f.iss = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case f.issDown.Load():
@@ -320,12 +328,12 @@ func TestMuxMountsProxyOnlyWhenOn(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/v1/models/gemini-4-neon:generateContent", strings.NewReader("{}"))
 	req.Header.Set("Content-Type", "application/json")
-	newMux(h).ServeHTTP(rec, req)
+	newMux(h, nil).ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnauthorized { // reached the proxy, which wants a token
 		t.Errorf("proxy on: %d, want 401", rec.Code)
 	}
 	rec = httptest.NewRecorder()
-	newMux(nil).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/models/gemini-4-neon:generateContent", strings.NewReader("{}")))
+	newMux(nil, nil).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/models/gemini-4-neon:generateContent", strings.NewReader("{}")))
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("proxy off: %d, want 404", rec.Code)
 	}
@@ -649,7 +657,7 @@ func TestLimitInFlight(t *testing.T) {
 func TestMuxCapsVertexCalls(t *testing.T) {
 	release := make(chan struct{})
 	var entered, done sync.WaitGroup
-	mux := newMux(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { entered.Done(); <-release }))
+	mux := newMux(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { entered.Done(); <-release }), nil)
 	path := "/v1/models/gemini-4-neon:generateContent"
 	entered.Add(maxVertexInFlight)
 	for range maxVertexInFlight {
