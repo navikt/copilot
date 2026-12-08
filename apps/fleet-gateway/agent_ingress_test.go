@@ -394,7 +394,8 @@ func TestPersonPath_RetryAfterFromUpstream(t *testing.T) {
 
 func TestAgentConfig(t *testing.T) {
 	base := func() *Config {
-		return &Config{AgentClientIDs: agentRuntimeID, ActorJWTIssuer: agentActorIss, ActorJWTAudience: agentMCPAud,
+		return &Config{ //nolint:gosec // test endpoints and ids, no credentials
+			AgentClientIDs: agentRuntimeID, ActorJWTIssuer: agentActorIss, ActorJWTAudience: agentMCPAud,
 			TexasIntrospectEndpoint: "http://texas/introspect", TexasTokenEndpoint: "http://texas/token", FleetControlURL: "http://fleet-control",
 			FleetControlAudience: "api://fc", AzureClientID: agentGatewayID, AzureIssuer: agentEntraIss}
 	}

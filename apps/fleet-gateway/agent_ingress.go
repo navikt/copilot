@@ -24,7 +24,7 @@ import (
 // The proxy's Entra app token is in Authorization, the job's Substrate actor JWT in Fleet-Actor-Token. Job, team and
 // attempt come only from that verified JWT; the grants come from fleet-control's lease lookup for that attempt.
 const (
-	headerActorToken     = "Fleet-Actor-Token"
+	headerActorToken     = "Fleet-Actor-Token" //nolint:gosec // a header name, not a credential
 	headerActorBinding   = "Fleet-Actor-Binding"
 	headerAgentAssertion = "Fleet-Agent-Assertion"
 	agentRetryAfter      = "5"

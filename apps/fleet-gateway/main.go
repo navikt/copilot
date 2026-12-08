@@ -528,20 +528,21 @@ func main() {
 		slog.Error("Failed to initialize gateway", "error", err)
 		os.Exit(1)
 	}
+	if gw.agent != nil {
+		vctx, vcancel := context.WithTimeout(context.Background(), 30*time.Second)
+		gw.agent.actor, err = actorjwt.New(vctx, cfg.ActorJWTIssuer, cfg.HTTPClient, nil)
+		vcancel()
+		if err != nil {
+			slog.Error("Failed to load the actor JWT issuer for the agent ingress", "error", err)
+			gw.store.Close()
+			os.Exit(1)
+		}
+	}
 	defer gw.store.Close()
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	if gw.agent != nil {
-		vctx, vcancel := context.WithTimeout(ctx, 30*time.Second)
-		gw.agent.actor, err = actorjwt.New(vctx, cfg.ActorJWTIssuer, cfg.HTTPClient, nil)
-		vcancel()
-		if err != nil {
-			slog.Error("Failed to load the actor JWT issuer for the agent ingress", "error", err)
-			os.Exit(1)
-		}
-	}
 	gw.startSweeper(ctx, defaultSweepInterval)
 	gw.initMetrics()
 	gw.startRouteSync(ctx, fleetControlSyncInterval)
