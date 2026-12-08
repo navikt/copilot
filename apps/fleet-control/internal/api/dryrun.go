@@ -73,7 +73,8 @@ func parseDryRun(r *http.Request, dryOK bool) (bool, error) {
 func dryRunGuard(next http.Handler, mux *http.ServeMux) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, pattern := mux.Handler(r)
-		if _, err := parseDryRun(r, dryRunnable[pattern]); err != nil {
+		// Contract §1/§3: applysets accepts dryRun=All and ignores it; the mode comes from the token's event.
+		if _, err := parseDryRun(r, dryRunnable[pattern] || pattern == "POST "+applySetsPath); err != nil {
 			writeStatus(w, r, "", err)
 			return
 		}

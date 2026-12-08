@@ -71,7 +71,7 @@ func TestRealPostgresApplySetExtraAndReAdd(t *testing.T) {
 	if len(d) != 2 || d[1].Type != "Extra" || d[1].Name != "b" || d[1].LiveGeneration != nil {
 		t.Fatalf("dropped object: %+v", d)
 	}
-	e.applyAt(http.StatusCreated, "", shaN(3), "", a)
+	e.applyAt(http.StatusOK, "", shaN(3), "", a)
 	if e.openProposals() != 1 || e.count(`SELECT count(*) FROM deletion_proposals p JOIN servers s ON s.uid = p.object_uid
 		WHERE s.name = 'b' AND p.observed_generation = 1 AND p.sha = '`+shaN(2)+`'`) != 1 {
 		t.Fatal("want one open proposal on b's uid, generation 1, from the first apply without it")
@@ -107,7 +107,7 @@ func TestRealPostgresApplySetExtraOnlyOwnCI(t *testing.T) {
 			a, b := readServerJSON("team-a", "a", "", "", "t1"), readServerJSON("team-a", "b", "", "", "t1")
 			e.applyAt(http.StatusCreated, "", shaN(1), "", a, b)
 			change(e)
-			if d := driftOf(t, e.applyAt(http.StatusCreated, "", shaN(2), "", a)); len(d) != 1 || e.openProposals() != 0 {
+			if d := driftOf(t, e.applyAt(http.StatusOK, "", shaN(2), "", a)); len(d) != 1 || e.openProposals() != 0 {
 				t.Fatalf("proposed: %+v", d)
 			}
 		})
