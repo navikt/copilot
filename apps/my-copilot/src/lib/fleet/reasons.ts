@@ -210,6 +210,11 @@ export const REASONS = {
     v1: [400, "invalid_request"],
   },
   RosRequired: { v1: [422, "invalid_spec", "spec.rosRef"] },
+  HarnessNotSupported: {
+    text: () =>
+      "Fleet støtter foreløpig bare harnessene opencode og openai-agents. Fjern spec.harness eller bruk preset: opencode eller openai-agents.",
+    v1: [400, "invalid_request"],
+  },
   SandboxNotSupported: {
     text: () => "Fleet støtter foreløpig bare standard sandkasse. Fjern spec.sandbox eller bruk preset: standard.",
     v1: [400, "invalid_request"],
