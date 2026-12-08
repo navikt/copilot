@@ -42,8 +42,6 @@ func (s *server) operatorKind(kind string, h func(http.ResponseWriter, *http.Req
 			writeStatus(w, r, kind, stErr(http.StatusForbidden, ReasonNotOperatorTeam, "this route is for the operator group"))
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-		defer cancel()
 		if ns := r.PathValue("namespace"); ns != "" && !dnsLabelRegex.MatchString(ns) {
 			writeStatus(w, r, kind, stErr(http.StatusBadRequest, ReasonBadRequest, "namespace must be a lowercase DNS label"))
 			return
@@ -57,11 +55,16 @@ func (s *server) operatorKind(kind string, h func(http.ResponseWriter, *http.Req
 			return
 		}
 		if r.Method != http.MethodGet && c.name != "" {
-			// A missing name only costs the UI a fallback to the team; never block the write.
-			if err := db.rememberName(ctx, c.ident, c.name); err != nil {
-				slog.WarnContext(ctx, "store display name failed", "error", err)
+			// A missing name only costs the UI a fallback to the team. Its own short deadline, before the
+			// stop's: a slow name write must never delay or block an engage.
+			nctx, ncancel := context.WithTimeout(r.Context(), time.Second)
+			if err := db.rememberName(nctx, c.ident, c.name); err != nil {
+				slog.WarnContext(nctx, "store display name failed", "error", err)
 			}
+			ncancel()
 		}
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
 		writeStatus(w, r, kind, h(w, r.WithContext(context.WithValue(ctx, actorCtxKey{}, actorCtx{c.oid, s.operatorTeam})), caller{Ident: c.ident, Oid: c.oid, Azp: c.azp}, db))
 	}
 }
@@ -127,7 +130,7 @@ type KillSwitchStatus struct {
 	Reason        string     `json:"reason,omitempty"`
 	SetBy         *Actor     `json:"setBy,omitempty"`
 	SetAt         *time.Time `json:"setAt,omitempty"`
-	SetByOperator bool       `json:"setByOperator,omitempty"`
+	SetByOperator *bool      `json:"setByOperator,omitempty"`
 }
 
 func newKillSwitch(scope string) KillSwitch {
@@ -149,10 +152,12 @@ func readKillSwitches(r *http.Request, db *DB, scope string) ([]KillSwitch, erro
 		var sc, by, display string
 		var st KillSwitchStatus
 		var at time.Time
-		scanErr := row.Scan(&sc, &st.Reason, &by, &display, &at, &st.SetByOperator)
+		var byOperator bool
+		scanErr := row.Scan(&sc, &st.Reason, &by, &display, &at, &byOperator)
+		st.SetByOperator = &byOperator
 		k := newKillSwitch(sc)
 		team := k.Metadata.Namespace
-		if st.SetByOperator || sc == "global" {
+		if byOperator || sc == "global" {
 			team = operatorTeamOf(r.Context())
 		}
 		st.Engaged, st.SetAt, st.SetBy = true, &at, newActor(r.Context(), "User", by, "", display, team)
