@@ -18,19 +18,26 @@ import (
 var t0 = time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 
 type fakeVerifier struct {
-	cl  Claims
-	err error
+	cl        Claims
+	err       error
+	perBearer bool // the bearer is the job ID, for calls of several jobs
 }
 
-func (f *fakeVerifier) Verify(context.Context, string) (Claims, error) { return f.cl, f.err }
+func (f *fakeVerifier) Verify(_ context.Context, bearer string) (Claims, error) {
+	cl := f.cl
+	if f.perBearer {
+		cl.Subject = "actor/fleet-copilot/j-" + bearer + "-1"
+	}
+	return cl, f.err
+}
 
 type fakeAuthz struct {
 	err        error
 	revalidate atomic.Value // error
 	grant      Grant
 	anyAlias   bool // grants every alias, to test the proxy's own allowlist
-	loose      bool // skips the lease comparison, to test the proxy's own check
-	perJob     bool // takes the job ID from the request, for calls of several jobs
+	loose      bool // skips the attempt comparison, to test the proxy's own check
+	perJob     bool // takes the job ID from the actor, for calls of several jobs
 	leases     Leases
 	until      atomic.Value // time.Time: the lease end the next answer confirms; unset is an hour ahead
 	onGrant    func(*Lease)
@@ -45,19 +52,19 @@ func (f *fakeAuthz) publish(g Grant) *Lease {
 	return f.leases.Publish(g.Profile+"\x00"+g.JobID, g.LeaseID, g.Team, end)
 }
 
-func (f *fakeAuthz) Authorize(_ context.Context, azp, job, lease, alias string) (Grant, error) {
+func (f *fakeAuthz) Authorize(_ context.Context, a Actor, alias string) (Grant, error) {
 	if f.err != nil {
 		return Grant{}, f.err
 	}
 	if f.grant == (Grant{}) {
 		return f.grant, nil
 	}
-	if (alias != NeonAlias && !f.anyAlias) || (lease != f.grant.LeaseID && !f.loose) {
+	if (alias != NeonAlias && !f.anyAlias) || ((a.Team != f.grant.Team || (a.JobID != f.grant.JobID && !f.perJob) || a.Attempt != "1") && !f.loose) {
 		return Grant{}, ErrNoAccess
 	}
 	g := f.grant
 	if f.perJob {
-		g.JobID = job
+		g.JobID = a.JobID
 	}
 	g.Lease = f.publish(g)
 	if f.onGrant != nil {
@@ -127,11 +134,11 @@ func newEnv(t *testing.T) *env {
 	}))
 	t.Cleanup(e.srv.Close)
 	e.cfg = Config{Enabled: true, Project: DevProject, Price: Price{1_000_000, 4_000_000},
-		Issuer: "iss", Audience: "aud", Role: "vertex.invoke", MaxBodyBytes: 1 << 16, MaxResponseBytes: 1 << 16,
+		Issuer: "iss", Audience: "aud", MaxBodyBytes: 1 << 16, MaxResponseBytes: 1 << 16,
 		MaxOutputTokens: 1000, CallDeadline: 5 * time.Second, RevalidateEvery: 10 * time.Millisecond, Now: func() time.Time { return t0 }}
-	e.ver = &fakeVerifier{cl: Claims{Issuer: "iss", Audience: []string{"aud"}, AuthorizedParty: "app-1", IDType: "app",
-		Roles: []string{"vertex.invoke"}, Expires: t0.Add(time.Hour)}}
-	e.authz = &fakeAuthz{grant: Grant{Team: "copilot", JobID: "job-1", LeaseID: "lease-1", Profile: "app-1"}}
+	e.ver = &fakeVerifier{cl: Claims{Issuer: "iss", Audience: []string{"aud"}, Subject: "actor/fleet-copilot/j-7-1",
+		NotBefore: t0.Add(-5 * time.Minute), Expires: t0.Add(time.Hour)}}
+	e.authz = &fakeAuthz{grant: Grant{Team: "copilot", JobID: "7", Attempt: "1", LeaseID: "lease-1", Profile: "app-1"}}
 	e.build(t)
 	return e
 }
@@ -151,8 +158,6 @@ func (e *env) do(path, body string, mod func(*http.Request)) *httptest.ResponseR
 	r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 	r.Header.Set("Authorization", "Bearer tok")
 	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("X-Fleet-Job-Id", "job-1")
-	r.Header.Set("X-Fleet-Lease-Id", "lease-1")
 	if mod != nil {
 		mod(r)
 	}
@@ -217,14 +222,23 @@ func TestAuthMatrix(t *testing.T) {
 		"wrong audience":  {func(e *env) { e.ver.cl.Audience = []string{"other"} }, 401},
 		"two audiences":   {func(e *env) { e.ver.cl.Audience = []string{"aud", "other"} }, 401},
 		"wrong issuer":    {func(e *env) { e.ver.cl.Issuer = "x" }, 401},
-		"user token":      {func(e *env) { e.ver.cl.IDType = "" }, 401},
-		"no role":         {func(e *env) { e.ver.cl.Roles = nil }, 401},
-		"no azp":          {func(e *env) { e.ver.cl.AuthorizedParty = "" }, 401},
-		"expired":         {func(e *env) { e.ver.cl.Expires = t0 }, 401},
-		"not yet valid":   {func(e *env) { e.ver.cl.NotBefore = t0.Add(time.Second) }, 401},
+		"no audience":     {func(e *env) { e.ver.cl.Audience = nil }, 401},
+		"expired":         {func(e *env) { e.ver.cl.Expires = t0.Add(-clockSkew) }, 401},
+		"no exp":          {func(e *env) { e.ver.cl.Expires = time.Time{} }, 401},
+		"not yet valid":   {func(e *env) { e.ver.cl.NotBefore = t0.Add(clockSkew + time.Second) }, 401},
+		"nbf in skew":     {func(e *env) { e.ver.cl.NotBefore = t0.Add(clockSkew) }, 200},
+		"no nbf":          {func(e *env) { e.ver.cl.NotBefore = time.Time{} }, 401},
 		"bad signature":   {func(e *env) { e.ver.err = ErrInvalidToken }, 401},
 		"verifier down":   {func(e *env) { e.ver.err = errors.New("jwks") }, 503},
-		"unknown profile": {func(e *env) { e.authz.err = ErrUnknownProfile }, 401},
+		"worker sub":      {func(e *env) { e.ver.cl.Subject = "worker-for-actor/fleet-copilot/j-7-1" }, 401},
+		"no fleet prefix": {func(e *env) { e.ver.cl.Subject = "actor/copilot/j-7-1" }, 401},
+		"bad namespace":   {func(e *env) { e.ver.cl.Subject = "actor/fleet-Copilot/j-7-1" }, 401},
+		"long namespace":  {func(e *env) { e.ver.cl.Subject = "actor/fleet-" + strings.Repeat("a", 58) + "/j-7-1" }, 401},
+		"leading zero":    {func(e *env) { e.ver.cl.Subject = "actor/fleet-copilot/j-07-1" }, 401},
+		"zero attempt":    {func(e *env) { e.ver.cl.Subject = "actor/fleet-copilot/j-7-0" }, 401},
+		"extra segment":   {func(e *env) { e.ver.cl.Subject = "actor/fleet-copilot/j-7-1/x" }, 401},
+		"other attempt":   {func(e *env) { e.ver.cl.Subject = "actor/fleet-copilot/j-7-2" }, 403},
+		"other team":      {func(e *env) { e.ver.cl.Subject = "actor/fleet-other/j-7-1" }, 403},
 		"no access":       {func(e *env) { e.authz.err = ErrNoAccess }, 403},
 		"authz outage":    {func(e *env) { e.authz.err = errors.New("db") }, 503},
 		"empty grant":     {func(e *env) { e.authz.grant = Grant{} }, 503},
@@ -249,13 +263,15 @@ func TestAuthMatrix(t *testing.T) {
 
 func TestIdenticalDenialBodies(t *testing.T) {
 	e := newEnv(t)
-	e.authz.err = ErrUnknownProfile
+	e.ver.cl.Issuer = "x"
 	a := e.do(goodPath, goodBody, nil).Body.String()
+	e.ver.cl.Issuer = "iss"
 	e.ver.err = ErrInvalidToken
 	b := e.do(goodPath, goodBody, nil).Body.String()
 	e.ver.err, e.authz.err = nil, ErrNoAccess
-	c := e.do(goodPath, goodBody, nil).Body.String()
-	d := e.do("/v1/models/gemini-4-carbon:generateContent", goodBody, nil).Body.String()
+	c := e.do(goodPath, goodBody, nil).Body.String() // lease denial
+	e.authz.err = nil
+	d := e.do("/v1/models/gemini-4-carbon:generateContent", goodBody, nil).Body.String() // model denial
 	if a != b || c != d || a == c {
 		t.Fatalf("401 bodies %q %q, 403 bodies %q %q", a, b, c, d)
 	}
@@ -618,14 +634,15 @@ func TestLeaseLostCancelsOpenCall(t *testing.T) {
 	}
 }
 
-func TestLeaseMismatchAndProfileFirst(t *testing.T) {
+func TestStaleAttemptAndAttemptFirst(t *testing.T) {
 	e := newEnv(t)
-	if w := e.do(goodPath, goodBody, func(r *http.Request) { r.Header.Set("X-Fleet-Lease-Id", "old-lease") }); w.Code != 403 || e.hits.Load() != 0 {
-		t.Fatalf("old lease: %d", w.Code)
+	e.ver.cl.Subject = "actor/fleet-copilot/j-7-2"
+	if w := e.do(goodPath, goodBody, nil); w.Code != 403 || e.hits.Load() != 0 {
+		t.Fatalf("other attempt: %d", w.Code)
 	}
-	e.authz.err = ErrUnknownProfile
+	e.ver.cl.Subject = "actor/fleet-copilot/j-7"
 	if w := e.do("/v1/models/gemini-4-carbon:generateContent", goodBody, nil); w.Code != 401 {
-		t.Fatalf("unverified profile must get 401, not a model verdict: %d", w.Code)
+		t.Fatalf("a malformed sub must get 401, not a model verdict: %d", w.Code)
 	}
 }
 
@@ -647,15 +664,6 @@ func TestCallBoundedByTokenExpiry(t *testing.T) {
 	}
 }
 
-func TestProxyComparesLeaseItself(t *testing.T) {
-	e := newEnv(t)
-	e.authz.loose = true
-	e.authz.grant.LeaseID = "lease-2"
-	if w := e.do(goodPath, goodBody, nil); w.Code != 403 || e.hits.Load() != 0 {
-		t.Fatalf("%d", w.Code)
-	}
-}
-
 func TestRevalidateAfterTokenFetch(t *testing.T) {
 	e := newEnv(t)
 	h, _ := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Budget: e.budget, Audit: e.audit, Upstream: e.srv.URL,
@@ -670,9 +678,9 @@ type tokenFunc func() (string, error)
 
 func (f tokenFunc) Token(context.Context) (string, error) { return f() }
 
-func TestGrantMustCarryVerifiedProfile(t *testing.T) {
+func TestGrantMustCarryProfile(t *testing.T) {
 	e := newEnv(t)
-	e.authz.grant.Profile = "someone-else"
+	e.authz.grant.Profile = ""
 	if w := e.do(goodPath, goodBody, nil); w.Code != 503 || e.hits.Load() != 0 {
 		t.Fatalf("%d", w.Code)
 	}
@@ -724,9 +732,21 @@ func TestMoreRequestGuards(t *testing.T) {
 	if w := e.do(goodPath, goodBody, func(r *http.Request) { r.Header["Content-Encoding"] = []string{"", "gzip"} }); w.Code != 400 {
 		t.Errorf("hidden gzip: %d", w.Code)
 	}
-	if w := e.do(goodPath, goodBody, func(r *http.Request) { r.Header.Set("X-Fleet-Job-Id", "job-2") }); w.Code != 403 {
-		t.Errorf("job mismatch with loose authz: %d", w.Code)
+	e.authz.loose = true
+	e.ver.cl.Subject = "actor/fleet-copilot/j-8-1"
+	if w := e.do(goodPath, goodBody, nil); w.Code != 503 || e.hits.Load() != 0 {
+		t.Errorf("grant for another job with loose authz: %d", w.Code)
 	}
+	e.ver.cl.Subject = "actor/fleet-other/j-7-1"
+	if w := e.do(goodPath, goodBody, nil); w.Code != 503 || e.hits.Load() != 0 {
+		t.Errorf("grant for another team with loose authz: %d", w.Code)
+	}
+	e.ver.cl.Subject = "actor/fleet-copilot/j-7-1"
+	e.authz.grant.Attempt = "2"
+	if w := e.do(goodPath, goodBody, nil); w.Code != 503 || e.hits.Load() != 0 {
+		t.Errorf("grant for another attempt with loose authz: %d", w.Code)
+	}
+	e.authz.grant.Attempt, e.authz.loose = "1", false
 	e.cfg.MaxBodyBytes = 10
 	e.build(t)
 	if w := e.do(goodPath, goodBody, nil); w.Code != 400 || e.hits.Load() != 0 || e.used() != 0 {
@@ -837,8 +857,6 @@ func TestReadDeadlineUsesRealClock(t *testing.T) {
 	req, _ := http.NewRequest(http.MethodPost, s.URL+goodPath, pr)
 	req.Header.Set("Authorization", "Bearer tok")
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Fleet-Job-Id", "job-1")
-	req.Header.Set("X-Fleet-Lease-Id", "lease-1")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -1027,7 +1045,7 @@ func TestJobReservationClosedOnEveryPath(t *testing.T) {
 			}
 			e.do(goodPath, goodBody, nil)
 			r := e.budget.only(t)
-			if r.op != tc.op || r.job != "job-1" || r.lease != "lease-1" || (tc.atHold != (r.paid == r.reserved)) {
+			if r.op != tc.op || r.job != "7" || r.lease != "lease-1" || (tc.atHold != (r.paid == r.reserved)) {
 				t.Errorf("%+v, want %s at hold=%v", r, tc.op, tc.atHold)
 			}
 		})
@@ -1082,4 +1100,38 @@ func TestAuditSplitsKnownCost(t *testing.T) {
 		}
 		check(t, e, "settled")
 	})
+}
+
+// exp and nbf get clockSkew at admission; dispatch still stops the call at exp itself.
+func TestActorClaimsSkew(t *testing.T) {
+	c := Config{Issuer: "iss", Audience: "aud"}
+	cl := Claims{Issuer: "iss", Audience: []string{"aud"}, Subject: "actor/fleet-copilot/j-7-1", NotBefore: t0, Expires: t0}
+	if _, ok := c.actor(cl, t0.Add(clockSkew-time.Second)); !ok {
+		t.Error("exp inside the skew refused")
+	}
+	if _, ok := c.actor(cl, t0.Add(clockSkew)); ok {
+		t.Error("exp past the skew accepted")
+	}
+	if a, ok := c.actor(cl, t0.Add(-clockSkew)); !ok || a != (Actor{Team: "copilot", JobID: "7", Attempt: "1"}) {
+		t.Errorf("nbf inside the skew: %+v %v", a, ok)
+	}
+	if _, ok := c.actor(cl, t0.Add(-clockSkew-time.Second)); ok {
+		t.Error("nbf past the skew accepted")
+	}
+}
+
+// Guard: fleet-control is asked again before a result leaves. A revoke that lands while Google answers, inside
+// the poll window, withholds the result; the hold stays because Google did the work.
+func TestRevalidateBeforeResult(t *testing.T) {
+	e := newEnv(t)
+	e.cfg.RevalidateEvery = 10 * time.Second
+	e.build(t)
+	e.reply = func(w http.ResponseWriter, r *http.Request) {
+		e.authz.revalidate.Store(ErrNoAccess)
+		_, _ = io.WriteString(w, okReply)
+	}
+	w := e.do(goodPath, goodBody, nil)
+	if w.Code != 503 || strings.Contains(w.Body.String(), "hi") || e.hits.Load() != 1 || e.used() == 0 {
+		t.Fatalf("%d %s used=%d", w.Code, w.Body, e.used())
+	}
 }

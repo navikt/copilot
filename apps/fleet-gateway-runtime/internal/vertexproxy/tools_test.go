@@ -278,8 +278,8 @@ func TestLeaseEndMovesWithRevalidation(t *testing.T) {
 
 type noLeaseAuthz struct{ *fakeAuthz }
 
-func (a noLeaseAuthz) Authorize(ctx context.Context, azp, job, lease, alias string) (Grant, error) {
-	g, err := a.fakeAuthz.Authorize(ctx, azp, job, lease, alias)
+func (a noLeaseAuthz) Authorize(ctx context.Context, act Actor, alias string) (Grant, error) {
+	g, err := a.fakeAuthz.Authorize(ctx, act, alias)
 	g.Lease = nil
 	return g, err
 }

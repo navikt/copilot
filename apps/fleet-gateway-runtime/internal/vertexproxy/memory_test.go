@@ -47,7 +47,7 @@ func TestPeakMemoryFourMaxCalls(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newEnv(t)
 			e.cfg.MaxBodyBytes, e.cfg.MaxResponseBytes = maxIn, maxOut
-			e.authz.perJob = true // one job per call, so MaxCallsPerJob does not refuse the four
+			e.authz.perJob, e.ver.perBearer = true, true // one job per call, so MaxCallsPerJob does not refuse the four
 			pad := strings.Repeat("a", maxOut-len(okReply)-64)
 			big := `{"candidates":[{"content":{"parts":[{"text":"` + pad + `"}]}}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":5,"totalTokenCount":15}}`
 			e.reply = func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, big) }
@@ -70,7 +70,7 @@ func TestPeakMemoryFourMaxCalls(t *testing.T) {
 						wg.Add(1)
 						go func() {
 							defer wg.Done()
-							codes[i] = e.do(goodPath, tc.body, func(r *http.Request) { r.Header.Set("X-Fleet-Job-Id", fmt.Sprint("job-", i)) }).Code
+							codes[i] = e.do(goodPath, tc.body, func(r *http.Request) { r.Header.Set("Authorization", fmt.Sprint("Bearer ", 70+i)) }).Code
 						}()
 					}
 					wg.Wait()
