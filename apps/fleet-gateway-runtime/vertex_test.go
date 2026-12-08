@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -84,11 +85,14 @@ func (l *fakeLedger) serve(w http.ResponseWriter, r *http.Request, job string) {
 		l.used[job] += amount
 	case "settle", "release":
 		row := l.rows[id]
+		if row != nil && row["closed"] != nil && row["closed"] == fmt.Sprint(in["op"], amount) {
+			break // the same close again is a no-op, as in fleet-control
+		}
 		if row == nil || row["closed"] != nil {
 			w.WriteHeader(http.StatusConflict)
 			return
 		}
-		row["closed"] = true
+		row["closed"] = fmt.Sprint(in["op"], amount)
 		l.used[job] += amount - int64(row["amount_micro_usd"].(float64))
 	}
 	_, _ = io.WriteString(w, `{}`)
@@ -806,8 +810,11 @@ func TestFleetBudgetSettleRetriesSameID(t *testing.T) {
 	if len(c) != 3 || c[1]["reservation_id"] != "r1" || c[2]["reservation_id"] != "r1" || c[2]["op"] != "settle" {
 		t.Fatalf("calls %v", c)
 	}
-	if err := b.Settle(ctx, "42", "r1", 600_000); err == nil || len(f.budget.calls) != 4 {
-		t.Errorf("409 retried or accepted: %v after %d calls", err, len(f.budget.calls))
+	if err := b.Settle(ctx, "42", "r1", 600_000); err != nil {
+		t.Errorf("identical settle retry: %v", err)
+	}
+	if err := b.Settle(ctx, "42", "r1", 700_000); err == nil || len(f.budget.calls) != 5 {
+		t.Errorf("409 on a changed amount retried or accepted: %v after %d calls", err, len(f.budget.calls))
 	}
 }
 

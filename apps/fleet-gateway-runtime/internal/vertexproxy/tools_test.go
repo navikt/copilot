@@ -526,7 +526,8 @@ func (h hookTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return resp, err
 }
 
-// postBuffer runs at on the buffered body and returns the reply and the kept hold check.
+// postBuffer runs at on the buffered body and returns the reply. The answer was decoded, so its real cost is
+// settled in both ledgers even though it is withheld.
 func postBuffer(t *testing.T, e *env, at func(), mod func(*http.Request)) *httptest.ResponseRecorder {
 	t.Helper()
 	h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Budget: e.budget, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL, Transport: hookTransport{at}})
@@ -538,8 +539,9 @@ func postBuffer(t *testing.T, e *env, at func(), mod func(*http.Request)) *httpt
 	e.audit.mu.Lock()
 	last := e.audit.recs[len(e.audit.recs)-1]
 	e.audit.mu.Unlock()
-	if last.Decision != "kept" || e.used() != last.ReservedMicro {
-		t.Errorf("decision %s, used %d, want kept with the full hold %d", last.Decision, e.used(), last.ReservedMicro)
+	b := e.budget.only(t)
+	if last.Decision != "settled" || e.used() != 50 || b.op != "settle" || b.paid != 50 {
+		t.Errorf("decision %s, team used %d, job %+v: want both settled at the real cost 50", last.Decision, e.used(), b)
 	}
 	return w
 }
@@ -593,8 +595,9 @@ func TestCallerCancelSettlesRealCost(t *testing.T) {
 	e.audit.mu.Lock()
 	last := e.audit.recs[len(e.audit.recs)-1]
 	e.audit.mu.Unlock()
-	if last.Decision != "settled" || e.used() >= last.ReservedMicro || e.used() == 0 {
-		t.Errorf("decision %s, used %d of hold %d, want settled at the real cost", last.Decision, e.used(), last.ReservedMicro)
+	b := e.budget.only(t)
+	if last.Decision != "settled" || e.used() >= last.ReservedMicro || e.used() == 0 || b.op != "settle" || b.paid != e.used() {
+		t.Errorf("decision %s, team used %d of hold %d, job %+v: want both settled at the real cost", last.Decision, e.used(), last.ReservedMicro, b)
 	}
 }
 

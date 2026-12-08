@@ -270,8 +270,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		err = errors.Join(err, h.d.Budget.Settle(detached, g.JobID, callID, actual))
 		open = false
 		rec.SettledMicro, rec.OverrunMicro = min(actual, reserve), over
-		if err != nil {
-			rec.SettledMicro = reserve
+		if err != nil { // the audit row keeps the actual cost, so the ledger can be reconciled from it
 			h.audit(r.Context(), rec, "kept", "settle_failed", start)
 			reply(w, http.StatusBadGateway, "settle_failed")
 			return
@@ -300,7 +299,21 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		reply(w, status, reason)
 	default:
-		// Transport error, 5xx, missing usage, lease lost: Google may have charged. Keep the hold, which in
+		if usage.known { // lease lost or cancelled after the answer was decoded: withhold it, settle its real cost
+			actual := cost(usage.in, h.cfg.Price.InputPerMTok) + cost(usage.out, h.cfg.Price.OutputPerMTok)
+			over, err := h.d.Ledger.Settle(detached, callID, actual)
+			err = errors.Join(err, h.d.Budget.Settle(detached, g.JobID, callID, actual))
+			open = false
+			rec.SettledMicro, rec.OverrunMicro = actual, over
+			decision := "settled"
+			if err != nil {
+				decision, reason = "kept", "settle_failed"
+			}
+			h.audit(r.Context(), rec, decision, reason, start)
+			reply(w, status, reason)
+			return
+		}
+		// Transport error, 5xx, missing usage: Google may have charged. Keep the hold, which in
 		// fleet-control is a settle at the hold.
 		keepErr := errors.Join(h.d.Ledger.Keep(detached, callID), h.d.Budget.Settle(detached, g.JobID, callID, reserve))
 		open = false
@@ -313,7 +326,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-type usage struct{ in, out int64 }
+// usage is the decoded token count; known is false when no trustworthy count arrived.
+type usage struct {
+	in, out int64
+	known   bool
+}
 
 // dispatch builds the one outbound POST. Project, location, host, model ID and path come from config only.
 func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, body []byte) (int, []byte, usage, string, string) {
@@ -435,12 +452,12 @@ func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, 
 		return http.StatusBadGateway, nil, usage{}, gid, "upstream_error"
 	}
 	buf, err := io.ReadAll(io.LimitReader(resp.Body, h.cfg.MaxResponseBytes+1))
-	select {
-	case <-lost:
-		return http.StatusServiceUnavailable, nil, usage{}, gid, "lease_lost"
-	default:
-	}
 	if err != nil || int64(len(buf)) > h.cfg.MaxResponseBytes {
+		select {
+		case <-lost:
+			return http.StatusServiceUnavailable, nil, usage{}, gid, "lease_lost"
+		default:
+		}
 		return http.StatusBadGateway, nil, usage{}, gid, "response_unreadable"
 	}
 	var rb struct {
@@ -480,22 +497,21 @@ func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, 
 		return http.StatusBadGateway, nil, usage{}, gid, "usage_missing"
 	}
 	// Checked here, not only by the watcher, so a watcher that has not run yet cannot let a result through after
-	// the lease ended or the call was cancelled. The hold stays: Google has done the work.
+	// the lease ended or the call was cancelled. The answer is withheld, but its known cost is settled.
+	got := usage{*um.Prompt, out, true}
 	_, _, live := g.Lease.State()
 	select {
 	case <-lost:
-		// shortcut: no test reaches this; the select after ReadAll answers first unless the watcher stops the call
-		// during usage decoding, a window a test cannot hold open. Upgrade if dispatch gets a seam there.
 		live = false // the watcher stopped the call: lease ended or its revalidation failed
 	default:
 	}
 	if !live {
-		return http.StatusServiceUnavailable, nil, usage{}, gid, "lease_lost"
+		return http.StatusServiceUnavailable, nil, got, gid, "lease_lost"
 	}
 	if ctx.Err() != nil {
-		return http.StatusBadGateway, nil, usage{}, gid, "cancelled"
+		return http.StatusBadGateway, nil, got, gid, "cancelled"
 	}
-	return http.StatusOK, buf, usage{*um.Prompt, out}, gid, "ok"
+	return http.StatusOK, buf, got, gid, "ok"
 }
 
 func (h *Handler) audit(ctx context.Context, r AuditRecord, decision, reason string, start time.Time) bool {
