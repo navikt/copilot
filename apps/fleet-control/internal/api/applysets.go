@@ -91,6 +91,8 @@ func (s *server) applySets(w http.ResponseWriter, r *http.Request) {
 	}
 	sum := sha256.Sum256(raw)
 	c := caller{Kind: "Application", Ident: "fleet-ci", Azp: tc.azp, CI: true, BindingUID: b.Metadata.UID, CIActorID: claims.ActorID}
+	c.CIAudit = map[string]any{"origin": originCI, "sha": claims.SHA, "run_id": claims.RunID, "run_attempt": claims.RunAttempt,
+		"ci_actor_id": claims.ActorID, "repository_id": claims.RepositoryID, "binding_uid": b.Metadata.UID, "request_id": requestID(r)}
 	out, err := db.applyObjects(r.Context(), c, claims, b.Metadata.UID, hex.EncodeToString(sum[:]), objs, requestID(r), s.devPublish)
 	if err != nil {
 		writeCIStatus(w, r, err)

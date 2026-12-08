@@ -299,7 +299,7 @@ func (d *DB) applyObjects(ctx context.Context, c caller, gh *auth.GitHubClaims, 
 			}
 			counts[r.Outcome]++
 			res.Status.Results = append(res.Status.Results, applyResultOut{Kind: "MCPServer", Namespace: o.sv.Namespace, Name: o.sv.Name,
-				Result: r.Outcome, Generation: r.Generation, ContentHash: r.ContentHash})
+				Result: resultOf(r.Outcome), Generation: r.Generation, ContentHash: r.ContentHash})
 		}
 		if _, err = tx.Exec(ctx, `INSERT INTO binding_apply_state (binding_uid, last_sha, last_iat) VALUES ($1::uuid, $2, $3)
 			ON CONFLICT (binding_uid) DO UPDATE SET last_sha = $2, last_iat = $3, updated_at = now()`, uid, gh.SHA, gh.IssuedAt); err != nil {
@@ -319,8 +319,7 @@ func (d *DB) applyObjects(ctx context.Context, c caller, gh *auth.GitHubClaims, 
 		}
 		g := int(b.Metadata.Generation)
 		return auditV1(ctx, tx, c, "applyset_applied", bindingKind, b.Metadata.Namespace, b.Metadata.Name, &g,
-			map[string]any{"origin": originCI, "sha": gh.SHA, "run_id": gh.RunID, "run_attempt": gh.RunAttempt, "ci_actor_id": gh.ActorID,
-				"repository_id": gh.RepositoryID, "binding_uid": uid, "request_id": requestID, "objects": len(objs), "outcomes": counts})
+			map[string]any{"objects": len(objs), "outcomes": counts})
 	})
 	if err != nil {
 		out.published = nil
@@ -384,4 +383,12 @@ func outsideGit(ctx context.Context, tx pgx.Tx, uid string, row serverRow, hash 
 		return ReasonChangedOutsideGit, nil
 	}
 	return "", nil
+}
+
+// resultOf maps an outcome to the contract's results: a labels-only change is unchanged content.
+func resultOf(outcome string) string {
+	if outcome == outcomeMetadataUpdated {
+		return outcomeUnchanged
+	}
+	return outcome
 }
