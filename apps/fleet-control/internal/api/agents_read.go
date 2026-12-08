@@ -53,7 +53,6 @@ type profileGen struct {
 	Blocked               bool
 	GrantHashes           map[string]string
 	grants                map[string]grantRow
-	team                  *grantRow
 }
 
 type grantRow struct {
@@ -106,17 +105,6 @@ func loadProfileGen(ctx context.Context, q store.Querier, ns, name string, gen i
 	if err != nil {
 		return g, err
 	}
-	var team grantRow
-	err = q.QueryRow(ctx, `SELECT approved_by, COALESCE(approved_by_oid::text, ''), (SELECT n.name FROM person_names n WHERE n.ident = approved_by), approved_at FROM agent_profile_team_approvals
-		WHERE namespace = $1 AND name = $2 AND generation = $3`, ns, name, gen).Scan(&team.By, &team.Oid, &team.Display, &team.At)
-	switch {
-	case errors.Is(err, pgx.ErrNoRows):
-		return g, nil
-	case err != nil:
-		return g, err
-	}
-	team.Kind = "User"
-	g.team = &team
 	return g, nil
 }
 
@@ -245,8 +233,7 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 			WHERE namespace = $1 AND name = $2 AND generation = $3 AND content_hash = $4)`, row.NS, row.Name, g.Gen, g.Hash).Scan(&st.AwaitingOperatorApproval, &approved); err != nil {
 			return obj, err
 		}
-		// Team copilot comes after the team, as for a binding.
-		st.AwaitingOperatorApproval = st.AwaitingOperatorApproval && g.team != nil && !approved && row.Now.Before(exp)
+		st.AwaitingOperatorApproval = st.AwaitingOperatorApproval && !approved && row.Now.Before(exp)
 		if pub == nil {
 			obj.Spec = g.Spec
 		}
@@ -261,10 +248,6 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 			return obj, err
 		}
 		st.Grants = grants
-		if t := shown.team; t != nil {
-			at := t.At.UTC()
-			st.TeamApprovedBy, st.TeamApprovedAt = newActor(ctx, t.Kind, t.By, t.Oid, deref(t.Display), row.NS), &at
-		}
 		var opBy, opOid, opName *string
 		if err := d.pool.QueryRow(ctx, `SELECT o.approved_by, o.approved_by_oid::text, (SELECT n.name FROM person_names n WHERE n.ident = o.approved_by) FROM agent_profile_operator_approvals o
 			WHERE o.namespace = $1 AND o.name = $2 AND o.generation = $3 AND o.content_hash = $4`, row.NS, row.Name, shown.Gen, shown.Hash).Scan(&opBy, &opOid, &opName); err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -292,13 +275,8 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 	pendReason := "NothingPending"
 	if pend != nil {
 		pendReason = "AwaitingGrant"
-		if !slices.ContainsFunc(st.Grants, func(g GrantStatus) bool { return !g.Granted }) {
-			switch {
-			case pend.team == nil:
-				pendReason = "AwaitingTeamApproval"
-			case st.AwaitingOperatorApproval:
-				pendReason = "AwaitingOperatorApproval"
-			}
+		if !slices.ContainsFunc(st.Grants, func(g GrantStatus) bool { return !g.Granted }) && st.AwaitingOperatorApproval {
+			pendReason = "AwaitingOperatorApproval"
 		}
 	}
 	revReason := "NotRevoked"
@@ -348,8 +326,6 @@ func (d *DB) operatorQueue(ctx context.Context, after serverCursor, limit int) (
 		rows, err := d.pool.Query(ctx, `SELECT `+profileRowCols+` FROM agent_profile_resources r
 			WHERE r.pending_generation IS NOT NULL AND (r.namespace, r.name) > ($1, $2)
 			  AND agent_profile_needs_operator(r.namespace, r.name, r.pending_generation)
-			  AND EXISTS (SELECT 1 FROM agent_profile_team_approvals t
-			      WHERE t.namespace = r.namespace AND t.name = r.name AND t.generation = r.pending_generation)
 			  AND NOT EXISTS (SELECT 1 FROM agent_profile_operator_approvals o JOIN agent_profile_generations g
 			      ON g.namespace = o.namespace AND g.name = o.name AND g.generation = o.generation AND g.spec_hash = o.content_hash
 			      WHERE o.namespace = r.namespace AND o.name = r.name AND o.generation = r.pending_generation)

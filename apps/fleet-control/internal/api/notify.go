@@ -14,13 +14,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 )
 
 var notifyFailures = promauto.NewCounter(prometheus.CounterOpts{
 	Name: "fleet_control_notify_failures_total",
-	Help: "Slack notices about MCPServer changes that could not be sent.",
+	Help: "Slack notices that could not be sent.",
 })
 
 // slackNotifier posts one line to team copilot's channel when an MCPServer is
@@ -114,4 +115,91 @@ func (s *server) notifyServer(ctx context.Context, db *DB, action, ns, name, by 
 		return
 	}
 	s.notifier.notify(serverNotice(action, ns, name, obj.Status.PublishedGeneration, by, changed...))
+}
+
+// queueNotice writes the team's notice in tx, so it commits with the change
+// or not at all (F180). The sender delivers it later; the change never waits.
+func queueNotice(ctx context.Context, tx pgx.Tx, kind, ns, name string, gen int, change, role string) error {
+	_, err := tx.Exec(ctx, `INSERT INTO notice_outbox (kind, namespace, name, generation, change, role) VALUES ($1, $2, $3, $4, $5, $6)`,
+		kind, ns, name, gen, change, role)
+	return err
+}
+
+// teamNotice is the Slack line for an outbox row: team, resource and kind of
+// change only, never a person (F181, privacy). The name is in /fleet.
+func teamNotice(kind, ns, name string, gen int, change, role string) string {
+	verb := map[string]string{"created": "opprettet", "published": "publisert", "widened": "utvidet", "revoked": "trukket tilbake"}[change]
+	who := map[string]string{"team-self": "av teamet", "operator": "av team copilot", "grant": "etter tilgang fra eierteamet til MCP-serveren"}[role]
+	return fmt.Sprintf("%s %s %s: %s/%s, generasjon %d, team %s",
+		kind, verb, who, slackEscaper.Replace(ns), slackEscaper.Replace(name), gen, slackEscaper.Replace(ns))
+}
+
+const noticeAttemptsBeforeAlert = 5
+
+// deliverNotices sends due outbox rows one at a time, each in its own
+// transaction so a slow Slack holds one row lock. It returns how many it sent.
+func deliverNotices(ctx context.Context, db *DB, n *slackNotifier) (int, error) {
+	sent := 0
+	for {
+		done := false
+		err := pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
+			var id int64
+			var kind, ns, name, change, role string
+			var gen, attempts int
+			err := tx.QueryRow(ctx, `SELECT id, kind, namespace, name, generation, change, role, attempts FROM notice_outbox
+				WHERE delivered_at IS NULL AND next_attempt_at <= clock_timestamp() ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED`).
+				Scan(&id, &kind, &ns, &name, &gen, &change, &role, &attempts)
+			if errors.Is(err, pgx.ErrNoRows) {
+				done = true
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if sendErr := n.send(teamNotice(kind, ns, name, gen, change, role)); sendErr != nil {
+				notifyFailures.Inc()
+				attempts++
+				if attempts == noticeAttemptsBeforeAlert {
+					slog.Error("team notice still not delivered", "kind", kind, "namespace", ns, "name", name, "attempts", attempts, "error", sendErr)
+				}
+				_, err = tx.Exec(ctx, `UPDATE notice_outbox SET attempts = $2, next_attempt_at = clock_timestamp() + least(interval '1 hour', interval '30 seconds' * power(2, $2 - 1))
+					WHERE id = $1`, id, attempts)
+				done = true // retry later, not in this pass
+				return err
+			}
+			if _, err = tx.Exec(ctx, `UPDATE notice_outbox SET delivered_at = clock_timestamp(), attempts = attempts + 1 WHERE id = $1`, id); err != nil {
+				return err
+			}
+			sent++
+			return auditV1(ctx, tx, caller{Ident: "fleet-control", Kind: "System"}, "notice_delivered", kind, ns, name, &gen, map[string]any{"change": change, "role": role})
+		})
+		if err != nil || done {
+			return sent, err
+		}
+	}
+}
+
+// noticeLoop delivers the outbox until ctx ends. Without a webhook it never
+// starts: the rows stay, and the history in /fleet is the team's only notice.
+func noticeLoop(ctx context.Context, db *DB, n *slackNotifier, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		if _, err := deliverNotices(ctx, db, n); err != nil && ctx.Err() == nil {
+			slog.Warn("team notices", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// revokeRole is the outbox role of a revocation by "owner" or "platform".
+func revokeRole(by string) string {
+	if by == "platform" {
+		return "operator"
+	}
+	return "team-self"
 }

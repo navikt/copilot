@@ -23,6 +23,8 @@ func (d *DB) history(ctx context.Context, kind, ns, name string, legacy []string
 		table = "agent_profile_resources"
 	case "WorkloadBinding":
 		table = "workload_binding_resources"
+	case bindingKind:
+		table = "repository_bindings"
 	}
 	var found bool
 	if err := d.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+table+` WHERE namespace = $1 AND name = $2)`, ns, name).Scan(&found); err != nil || !found {

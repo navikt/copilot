@@ -65,7 +65,6 @@ func New(cfg Config) (*API, error) {
 	}
 	srv.leaseLookup = lookup == "on"
 	srv.cluster = cfg.Cluster
-	srv.devPublish = auth.DevCluster(cfg.Cluster)
 	srv.prodCaller = prodCallerRoutes(cfg.ProdCallerRoutes)
 	subs, err := parseProdSubs(cfg.ProdCallerSubs)
 	if err != nil {
@@ -139,6 +138,9 @@ func (a *API) Connect(ctx context.Context) {
 	}
 	a.srv.store.Store(&storeBox{db})
 	go legacyProfileLoop(ctx, db, a.srv.cluster, 5*time.Minute)
+	if a.srv.notifier != nil {
+		go noticeLoop(ctx, db, a.srv.notifier, 30*time.Second)
+	}
 	if a.ra != nil {
 		go sweepLoop(ctx, db, a.sweepEvery)
 	}
@@ -275,9 +277,6 @@ type server struct {
 	// cluster is NAIS_CLUSTER_NAME; route targets must be in it, since the
 	// gateway resolves service DNS in its own cluster.
 	cluster string
-	// devPublish: escalating submissions publish at once (dev-* only). Zero
-	// value keeps the approval step, so tests opt in.
-	devPublish bool
 	// operatorTeam is the platform team; see Config.OperatorTeam.
 	operatorTeam string
 	// githubOrgID is Config.GitHubOrgID.

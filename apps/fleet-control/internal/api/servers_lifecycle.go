@@ -62,7 +62,7 @@ func blockedContent(ctx context.Context, tx pgx.Tx, table, ns, name string, hash
 
 // submitServer is POST (create) and PUT. It returns the changed fields
 // (non-nil) when the generation auto-published.
-func (d *DB) submitServer(ctx context.Context, c caller, m ObjectMeta, spec MCPServerSpec, sv model.Server, create, dev bool, idem *serverIdempotency) ([]string, error) {
+func (d *DB) submitServer(ctx context.Context, c caller, m ObjectMeta, spec MCPServerSpec, sv model.Server, create bool, idem *serverIdempotency) ([]string, error) {
 	var auto []string
 	write := func(tx pgx.Tx) error {
 		if create {
@@ -84,7 +84,7 @@ func (d *DB) submitServer(ctx context.Context, c caller, m ObjectMeta, spec MCPS
 				return err
 			}
 		}
-		res, err := submitServerTx(ctx, tx, c, row, m, spec, sv, create, dev)
+		res, err := submitServerTx(ctx, tx, c, row, m, spec, sv, create)
 		if res.Outcome == outcomePublished {
 			auto = append([]string{}, res.Changed...)
 		}
@@ -130,16 +130,15 @@ type submitDecision struct {
 	MatchPending bool
 	specJSON     []byte
 	Change       model.Change
-	// Publish: the new generation auto-publishes; devReasons are the escalations it publishes past in dev-*.
-	Publish    bool
-	devReasons []string
+	// Publish: the new generation auto-publishes.
+	Publish bool
 }
 
 // decideSubmit is the submit decision without writes, on a row locked or
 // read in tx: content match, blocked content, classification (C14, F129),
-// the ROS rule and the dev exception. submitServerTx and the applysets
+// and the ROS rule. submitServerTx and the applysets
 // preview share it.
-func decideSubmit(ctx context.Context, tx pgx.Tx, c caller, row serverRow, spec MCPServerSpec, created, dev bool) (submitDecision, error) {
+func decideSubmit(ctx context.Context, tx pgx.Tx, c caller, row serverRow, spec MCPServerSpec, created bool) (submitDecision, error) {
 	var d submitDecision
 	var err error
 	if d.hashes, err = canon.Hashes(spec); err != nil {
@@ -184,12 +183,8 @@ func decideSubmit(ctx context.Context, tx pgx.Tx, c caller, row serverRow, spec 
 	if identity && spec.RosRef == "" {
 		return d, errRosRequiredRegistry()
 	}
-	// Owner decision 2026-12-03: in dev-* an escalation publishes at once
-	// too, audited with its reasons. A revoked server still waits.
-	if d.Change.Escalates && dev && row.Status != "revoked" && !identity {
-		d.devReasons = d.Change.Reasons
-	}
-	d.Publish = !d.Change.Escalates || d.devReasons != nil
+	// F181: an escalation waits for the platform team in dev-* too.
+	d.Publish = !d.Change.Escalates
 	return d, nil
 }
 
@@ -199,11 +194,11 @@ func decideSubmit(ctx context.Context, tx pgx.Tx, c caller, row serverRow, spec 
 // revoked (restart). Otherwise only labels and annotations change. created
 // means this transaction inserted the row. The caller checks resourceVersion;
 // CI (applysets) checks its expected state instead.
-func submitServerTx(ctx context.Context, tx pgx.Tx, c caller, row serverRow, m ObjectMeta, spec MCPServerSpec, sv model.Server, created, dev bool) (SubmitResult, error) {
+func submitServerTx(ctx context.Context, tx pgx.Tx, c caller, row serverRow, m ObjectMeta, spec MCPServerSpec, sv model.Server, created bool) (SubmitResult, error) {
 	if c.CI && (!uuidRegex.MatchString(c.BindingUID) || c.CIActorID <= 0) {
 		return SubmitResult{}, errors.New("a CI submission needs a binding uid and an actor id")
 	}
-	d, err := decideSubmit(ctx, tx, c, row, spec, created, dev)
+	d, err := decideSubmit(ctx, tx, c, row, spec, created)
 	res := SubmitResult{ContentHash: d.Hash, Generation: d.Match}
 	if err != nil {
 		return res, err
@@ -258,7 +253,7 @@ func submitServerTx(ctx context.Context, tx pgx.Tx, c caller, row serverRow, m O
 	}
 	if d.Publish {
 		res.Outcome = outcomePublished
-		return res, autoPublish(ctx, tx, c, sv, version, d.Hash, row.Pending, d.Change.Changed, d.devReasons)
+		return res, autoPublish(ctx, tx, c, sv, version, d.Hash, row.Pending, d.Change.Changed)
 	}
 	res.Outcome = outcomeAwaitingApproval
 	if _, err := tx.Exec(ctx, `UPDATE servers SET pending_version = $3, updated_at = now() WHERE namespace = $1 AND name = $2`, sv.Namespace, sv.Name, version); err != nil {
@@ -325,8 +320,7 @@ func classifySubmit(ctx context.Context, tx pgx.Tx, row serverRow, ns, name stri
 // autoPublish publishes an owner-team change that adds no access, in the
 // submit transaction, with the same route-lock and snapshot-budget checks
 // as approveServer. A pending generation it replaces is dropped.
-// devReasons, set only in dev-*, are the escalations it published past.
-func autoPublish(ctx context.Context, tx pgx.Tx, c caller, sv model.Server, version int, hash string, replaced *int, changed, devReasons []string) error {
+func autoPublish(ctx context.Context, tx pgx.Tx, c caller, sv model.Server, version int, hash string, replaced *int, changed []string) error {
 	before, err := lockRoutes(ctx, tx)
 	if err != nil {
 		return err
@@ -350,15 +344,12 @@ func autoPublish(ctx context.Context, tx pgx.Tx, c caller, sv model.Server, vers
 		return err
 	}
 	detail := map[string]any{"contentHash": hash, "approvedBy": "auto", "changed": changed, "replaced": replaced, "origin": c.origin()}
-	if devReasons != nil {
-		detail["reason"], detail["escalations"] = "dev", devReasons
-	}
 	return auditV1(ctx, tx, c, "auto_published", "MCPServer", sv.Namespace, sv.Name, &version, detail)
 }
 
 // approveServer publishes the pending generation. The approver is a member
-// of the platform team and may be the submitter (self_approved). The
-// submitter is a User with an oid, or CI (applysets) with none.
+// of the platform team and never the submitter (F181). The submitter is a
+// User with an oid, or CI (applysets) with none.
 func (d *DB) approveServer(ctx context.Context, c caller, platform, ns, name string, gen int, hash string) error {
 	expired := false
 	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
@@ -426,12 +417,11 @@ func (d *DB) approveServer(ctx context.Context, c caller, platform, ns, name str
 		if err != nil {
 			return err
 		}
-		self := v.SubOid != nil && *v.SubOid == c.Oid || v.SubName == c.Ident
-		if self && v.Origin != originPerson {
-			return stErr(http.StatusForbidden, ReasonSelfApproval, "generation %d came from CI; another person in the platform team must approve it", gen)
+		if v.SubOid != nil && *v.SubOid == c.Oid || v.SubName == c.Ident {
+			return stErr(http.StatusForbidden, ReasonSelfApproval, "you submitted generation %d; another person in the platform team must approve it", gen)
 		}
-		if _, err := tx.Exec(ctx, `UPDATE server_versions SET approved_by = $4, approved_by_oid = $5::uuid, approved_at = now(), published_at = now(), self_approved = $6, approved_via = 'platform'
-			WHERE namespace = $1 AND name = $2 AND version = $3`, ns, name, gen, c.Ident, c.Oid, self); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE server_versions SET approved_by = $4, approved_by_oid = $5::uuid, approved_at = now(), published_at = now(), self_approved = false, approved_via = 'platform'
+			WHERE namespace = $1 AND name = $2 AND version = $3`, ns, name, gen, c.Ident, c.Oid); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE servers SET published_version = $3, pending_version = NULL, status = 'published', registry_name = $4, updated_at = now()
@@ -445,9 +435,6 @@ func (d *DB) approveServer(ctx context.Context, c caller, platform, ns, name str
 			return err
 		}
 		detail := map[string]any{"contentHash": hash, "submittedBy": v.SubName, "outcome": "approved"}
-		if self {
-			detail["outcome"] = "self_approved"
-		}
 		return auditV1(ctx, tx, c, "approved_published", "MCPServer", ns, name, &gen, detail)
 	})
 	if err == nil && expired {

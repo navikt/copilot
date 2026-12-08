@@ -193,7 +193,7 @@ func (s *server) submitServerHTTP(w http.ResponseWriter, r *http.Request, c call
 	if err != nil {
 		return err
 	}
-	auto, err := db.submitServer(r.Context(), c, in.Metadata, spec, sv, create, s.devPublish, idem)
+	auto, err := db.submitServer(r.Context(), c, in.Metadata, spec, sv, create, idem)
 	if idem != nil && (idem.replayed || err != nil) {
 		return writeIdempotent(w, idem, err)
 	}

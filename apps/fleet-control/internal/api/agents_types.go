@@ -80,9 +80,6 @@ type AgentProfileStatus struct {
 	// seeded draft), so nobody can approve it until a person submits it again.
 	NeedsResubmit bool          `json:"needsResubmit,omitempty"`
 	Grants        []GrantStatus `json:"grants,omitempty"`
-	// TeamApprovedBy: the other member of the profile's team who approved the shown generation (#3583).
-	TeamApprovedBy *Actor     `json:"teamApprovedBy,omitempty"`
-	TeamApprovedAt *time.Time `json:"teamApprovedAt,omitempty"`
 	// AwaitingOperatorApproval: the pending generation makes the profile Autonomous for the first time, and team copilot has not approved it (F154).
 	AwaitingOperatorApproval bool        `json:"awaitingOperatorApproval,omitempty"`
 	OperatorApprovedBy       *Actor      `json:"operatorApprovedBy,omitempty"`
