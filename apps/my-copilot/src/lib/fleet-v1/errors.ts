@@ -56,7 +56,9 @@ map(
 );
 
 const unreachable = new Set(
-  "AlreadyKilling AppAlreadyKnown JobNotActive KillSwitchOn LeaseEnded NotTeamMember OrdererUnknown OverSnapshotBudget".split(" ")
+  "AlreadyKilling AppAlreadyKnown JobNotActive KillSwitchOn LeaseEnded NotTeamMember OrdererUnknown OverSnapshotBudget".split(
+    " "
+  )
 );
 
 export function mapControllerError({ status, reason, fields }: { status: number; reason?: string; fields: string[] }) {
