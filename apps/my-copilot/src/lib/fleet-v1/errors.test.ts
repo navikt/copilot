@@ -7,21 +7,17 @@ const reasons: string[] = JSON.parse(
   readFileSync(new URL("../../../../fleet-control/internal/api/reasons.json", import.meta.url), "utf8")
 );
 const outOfScope = [
-  "AlreadyKilling",
   "AppAlreadyKnown",
   "AutonomousNoMCP",
   "BindingNarrowed",
   "BindingNotReady",
   "BindingRevoked",
   "ClientIDChanged",
-  "JobNameAmbiguous",
-  "JobNotActive",
   "KillSwitchOn",
   "LeaseEnded",
   "McpUnavailable",
   "NotTeamMember",
   "OperatorApprovalNotNeeded",
-  "OrdererUnknown",
   "OverSnapshotBudget",
   "PrincipalMismatch",
   "ProfilePrincipalChanged",
