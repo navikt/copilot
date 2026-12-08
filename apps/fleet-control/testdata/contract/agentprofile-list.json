@@ -109,12 +109,6 @@
         "submittedBy": {
           "kind": "User",
           "team": "team-c"
-        },
-        "teamApprovedAt": "2026-01-01T00:00:00Z",
-        "teamApprovedBy": {
-          "kind": "User",
-          "self": true,
-          "team": "team-c"
         }
       }
     }

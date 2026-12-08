@@ -80,7 +80,6 @@ var routeTable = map[string][]callerType{
 	"GET " + apisPrefix + "/namespaces/{namespace}/workloadbindings/{name}":               {callerPerson},
 	"PUT " + apisPrefix + "/namespaces/{namespace}/workloadbindings/{name}":               {callerPerson},
 	"DELETE " + apisPrefix + "/namespaces/{namespace}/workloadbindings/{name}":            {callerPerson},
-	"POST " + apisPrefix + "/namespaces/{namespace}/workloadbindings/{name}/approval":     {callerPerson},
 	"POST " + apisPrefix + "/namespaces/{namespace}/workloadbindings/{name}/revocation":   {callerPerson},
 	"GET " + apisPrefix + "/namespaces/{namespace}/workloadbindings/{name}/history":       {callerPerson},
 	"GET " + apisPrefix + "/namespaces/{namespace}/repositorybindings":                    {callerPerson},
@@ -88,7 +87,7 @@ var routeTable = map[string][]callerType{
 	"GET " + apisPrefix + "/namespaces/{namespace}/repositorybindings/{name}":             {callerPerson},
 	"PUT " + apisPrefix + "/namespaces/{namespace}/repositorybindings/{name}":             {callerPerson},
 	"DELETE " + apisPrefix + "/namespaces/{namespace}/repositorybindings/{name}":          {callerPerson},
-	"POST " + apisPrefix + "/namespaces/{namespace}/repositorybindings/{name}/approval":   {callerPerson},
+	"GET " + apisPrefix + "/namespaces/{namespace}/repositorybindings/{name}/history":     {callerPerson},
 	"POST " + apisPrefix + "/namespaces/{namespace}/repositorybindings/{name}/revocation": {callerPerson},
 	// Agentøkter: a person via /fleet or through the team's app (F148); visibility is checked in each handler.
 	"GET " + apisPrefix + "/namespaces/{namespace}/agentsessions":                                     {callerPersonDelegated},

@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"time"
 
@@ -94,7 +95,7 @@ func (s *server) applySets(w http.ResponseWriter, r *http.Request) {
 			writeObject(w, http.StatusOK, previewOut{APIVersion: apiGroupVersion, Kind: "ApplySet", Status: previewStatus{Causes: []previewCause{}}})
 			return
 		}
-		out, perr := db.previewApply(r.Context(), c, claims, b.Metadata.UID, objs, s.devPublish)
+		out, perr := db.previewApply(r.Context(), c, claims, b.Metadata.UID, objs)
 		if perr != nil {
 			writeCIStatus(w, r, perr)
 			return
@@ -104,7 +105,7 @@ func (s *server) applySets(w http.ResponseWriter, r *http.Request) {
 	}
 	sum := sha256.Sum256(raw)
 	out, err := db.applyObjects(r.Context(), c, claims, b.Metadata.UID, hex.EncodeToString(sum[:]), in.Spec.Declaration, objs, requestID(r),
-		s.devPublish, func() bool { return s.ci.WorkflowAllowed(claims.JobWorkflowSHA) })
+		func() bool { return s.ci.WorkflowAllowed(claims.JobWorkflowSHA) })
 	if err != nil {
 		writeCIStatus(w, r, err)
 		return
@@ -178,8 +179,8 @@ func (d *DB) resolveBinding(ctx context.Context, gh *auth.GitHubClaims, decl *de
 }
 
 func bindingLive(b bindingRow) bool {
-	// scanBindingRow sets Approved=True only when approved_generation = generation and not revoked.
-	return b.Status.RevokedAt == nil && len(b.Status.Conditions) == 1 && b.Status.Conditions[0].Status == "True"
+	// scanBindingRow sets Ready=True only when approved_generation = generation and not revoked.
+	return b.Status.RevokedAt == nil && slices.ContainsFunc(b.Status.Conditions, func(c Condition) bool { return c.Type == "Ready" && c.Status == "True" })
 }
 
 // startApplyTx is the first statement of an apply transaction: every lock after it (advisory, FOR UPDATE)

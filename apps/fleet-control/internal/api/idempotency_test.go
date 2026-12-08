@@ -181,7 +181,6 @@ func TestRealPostgresIdempotencyConcurrentAndSideEffects(t *testing.T) {
 		w.WriteHeader(200)
 	}))
 	t.Cleanup(slack.Close)
-	e.srv.devPublish = true
 	e.srv.notifier = newSlackNotifier(slack.URL)
 	h := idemHandler(t, e.srv, apisTeams)
 	entered, release := make(chan struct{}), make(chan struct{})
@@ -217,15 +216,11 @@ func TestRealPostgresIdempotencyConcurrentAndSideEffects(t *testing.T) {
 	idemCount(t, e.db, `SELECT count(*) FROM servers`, 1)
 	idemCount(t, e.db, `SELECT count(*) FROM server_versions`, 1)
 	idemCount(t, e.db, `SELECT count(*) FROM audit_events`, 1)
-	idemCount(t, e.db, `SELECT count(*) FROM audit_events WHERE action = 'auto_published' AND generation = 1`, 1)
+	// F181: a first version waits for the platform team, in dev too, so neither call sends a notice.
+	idemCount(t, e.db, `SELECT count(*) FROM audit_events WHERE action = 'draft_submitted' AND generation = 1`, 1)
 	select {
 	case <-notices:
-	case <-time.After(2 * time.Second):
-		t.Fatal("missing Slack notice for the first write")
-	}
-	select {
-	case <-notices:
-		t.Fatal("replay sent a Slack notice")
+		t.Fatal("a pending submission sent a Slack notice")
 	case <-time.After(100 * time.Millisecond):
 	}
 }

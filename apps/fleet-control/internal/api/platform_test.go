@@ -131,13 +131,19 @@ func TestRealPostgresApprovalModel(t *testing.T) {
 		t.Errorf("revoke audit: %q %q %v", reason, role, err)
 	}
 
-	// Self-approval: a platform member approves what they submitted, in any namespace.
+	// F181: nobody approves what they submitted, the platform team included, in any namespace.
 	for _, ns := range []string{"copilot", "team-a"} {
 		m := decodeServer(t, e.want(201, "POST", nsBase+ns+"/mcpservers", person("A111111"), readServerJSON(ns, "own", "", "", "t1")))
-		e.want(200, "POST", nsBase+ns+"/mcpservers/own/approval", person("A111111"), approval(1, m.Status.Pending.ContentHash))
-		if o, _ := outcome(ns, "own"); o != "self_approved" {
-			t.Errorf("%s: self-approval audit %q", ns, o)
+		e.wantReason(403, ReasonSelfApproval, "POST", nsBase+ns+"/mcpservers/own/approval", person("A111111"), approval(1, m.Status.Pending.ContentHash))
+		e.wantReason(403, ReasonSelfApproval, "POST", nsBase+ns+"/mcpservers/own/approval", person("C222222")+":C222222:"+testOid("A111111"), approval(1, m.Status.Pending.ContentHash))
+		e.want(200, "POST", nsBase+ns+"/mcpservers/own/approval", person("C222222"), approval(1, m.Status.Pending.ContentHash))
+		if o, _ := outcome(ns, "own"); o != "approved" {
+			t.Errorf("%s: approval audit %q", ns, o)
 		}
+	}
+	// The database refuses a new self-approval from an older replica.
+	if _, err := e.db.pool.Exec(ctx, `UPDATE server_versions SET self_approved = true, approved_by = submitted_by, approved_by_oid = submitted_by_oid WHERE namespace = 'copilot' AND name = 'own'`); err == nil {
+		t.Error("the database accepted a new self-approval")
 	}
 	// #3715 S7: a /fleet submission is person origin; a CI submission is never self-approved, by another person it is.
 	ciSrv := decodeServer(t, e.want(201, "POST", nsBase+"team-a/mcpservers", person("A111111"), readServerJSON("team-a", "ci", "", "", "t1")))
@@ -168,7 +174,7 @@ func TestRealPostgresApprovalModel(t *testing.T) {
 
 	// The database keeps the self_approved mark and auto rows consistent.
 	for _, q := range []string{
-		`UPDATE server_versions SET self_approved = false WHERE namespace = 'copilot' AND name = 'own'`,
+		`UPDATE server_versions SET self_approved = true WHERE namespace = 'copilot' AND name = 'own'`,
 		`UPDATE server_versions SET self_approved = true WHERE namespace = 'team-b' AND version = 1`,
 		`UPDATE server_versions SET approved_by_oid = submitted_by_oid WHERE namespace = 'team-b' AND version = 2`,
 	} {
@@ -285,36 +291,20 @@ func TestRealPostgresDBApproveRefusesNonPlatform(t *testing.T) {
 	}
 }
 
-// Owner decision 2026-12-03: in dev-* an escalating submission publishes at
-// once, audited with reason "dev"; prod keeps the approval step above.
-func TestRealPostgresDevAutoPublish(t *testing.T) {
+// F181: in dev-* an escalating submission waits for the platform team too.
+func TestRealPostgresDevWaitsForApprover(t *testing.T) {
 	e := newApisEnv(t)
 	e.srv.cluster = "dev-gcp"
-	e.srv.devPublish = true
 	e.srv.operatorTeam = "copilot"
-	ctx := context.Background()
 	base := nsBase + "team-b/mcpservers"
-
 	m := decodeServer(t, e.want(201, "POST", base, person("B444444"), readServerJSON("team-b", "svc", "", "", "t1")))
-	if m.Status.PublishedGeneration != 1 || m.Status.Pending != nil {
-		t.Fatalf("dev first version must publish at once: %+v", m.Status)
+	if m.Status.PublishedGeneration != 0 || m.Status.Pending == nil {
+		t.Fatalf("dev first version published without an approver: %+v", m.Status)
 	}
+	m = decodeServer(t, e.want(200, "POST", base+"/svc/approval", person("C222222"), approval(1, m.Status.Pending.ContentHash)))
 	m = decodeServer(t, e.want(200, "PUT", base+"/svc", person("B444444"), readServerJSON("team-b", "svc", m.Metadata.ResourceVersion, "", "t1", "t2")))
-	if m.Status.PublishedGeneration != 2 || m.Status.Pending != nil {
-		t.Fatalf("dev new tool must publish at once: %+v", m.Status)
-	}
-	var n int
-	if err := e.db.pool.QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE action = 'auto_published' AND namespace = 'team-b'
-		AND detail->>'reason' = 'dev' AND jsonb_array_length(detail->'escalations') > 0`).Scan(&n); err != nil || n != 2 {
-		t.Errorf("dev audit rows: %d %v", n, err)
-	}
-
-	// Revoked stays revoked until the platform team approves.
-	e.want(200, "POST", base+"/svc/revocation", person("C222222"), `{"reason":"x"}`)
-	cur := decodeServer(t, e.want(200, "GET", base+"/svc", person("B444444"), ""))
-	m = decodeServer(t, e.want(200, "PUT", base+"/svc", person("B444444"), readServerJSON("team-b", "svc", cur.Metadata.ResourceVersion, "again", "t1", "t2")))
-	if m.Status.Pending == nil {
-		t.Fatalf("revoked server must wait in dev: %+v", m.Status)
+	if m.Status.PublishedGeneration != 1 || m.Status.Pending == nil {
+		t.Fatalf("dev new tool published without an approver: %+v", m.Status)
 	}
 }
 
