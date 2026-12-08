@@ -85,7 +85,7 @@ func (c Config) validate() error {
 		return errors.New("CallDeadline must be in (0, 15m]")
 	case c.RevalidateEvery <= 0 || c.RevalidateEvery > 10*time.Second:
 		return errors.New("RevalidateEvery must be in (0, 10s]")
-	case cost(c.MaxBodyBytes, c.Price.InputPerMTok)+cost(c.MaxOutputTokens, c.Price.OutputPerMTok) >= JobBudgetCapMicroUSD:
+	case cost(c.MaxBodyBytes+outboundSlack, c.Price.InputPerMTok)+cost(c.MaxOutputTokens, c.Price.OutputPerMTok) >= JobBudgetCapMicroUSD:
 		return errors.New("the largest hold must stay under the job budget cap")
 	}
 	return nil

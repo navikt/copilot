@@ -226,13 +226,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Admission is recorded in the same commit as the hold. No record, no hold, no call.
 	// The job's cap in fleet-control first; no 200 there, no call.
 	detached := context.WithoutCancel(r.Context())
-	if err := h.d.Budget.Reserve(r.Context(), g.JobID, g.LeaseID, callID, reserve); err != nil {
+	// Detached: a dropped client must not cut the wait and race the release ahead of the commit.
+	if err := h.d.Budget.Reserve(detached, g.JobID, g.LeaseID, callID, reserve); err != nil {
 		if errors.Is(err, ErrCapExceeded) {
 			forbidden(w) // a definite refusal: no reservation exists
 			return
 		}
 		// The answer may be lost after fleet-control committed; release so the sweeper does not charge the full hold.
-		_ = h.d.Budget.Release(detached, g.JobID, callID) // a 404 means nothing was committed
+		// shortcut: a 404 only means nothing was visible yet; a reserve still in flight past the client timeout is left to the sweeper, upgrade if that shows up in the audit.
+		_ = h.d.Budget.Release(detached, g.JobID, callID)
 		reply(w, http.StatusServiceUnavailable, "unavailable")
 		return
 	}

@@ -197,6 +197,12 @@ func TestNewFailsClosed(t *testing.T) {
 		"no aud":        func(c *Config) { c.Audience = "" },
 		"long deadline": func(c *Config) { c.CallDeadline = time.Hour },
 		"hold over cap": func(c *Config) { c.Price.InputPerMTok = 100_000_000 },
+		// 2^16 body bytes alone cost 4,980,736 at 76 USD/MTok, under the cap; the outbound slack pushes the hold over it.
+		"hold at cap with slack": func(c *Config) {
+			c.Price.InputPerMTok = 76_000_000
+			c.MaxOutputTokens = 1
+			c.Price.OutputPerMTok = 1_000_000
+		},
 	} {
 		c := e.cfg
 		mut(&c)
