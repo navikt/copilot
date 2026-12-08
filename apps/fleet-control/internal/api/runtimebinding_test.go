@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 )
@@ -65,8 +66,8 @@ func TestRealPostgresBindingFourEyes(t *testing.T) {
 		t.Fatalf("self-approval: %d, want 403", c)
 	}
 	// The proposer's NAVident under another oid is still the proposer (W7, #3760).
-	if c := do(t, e.h, http.MethodPost, bindingsPath+"/rt/approval", claimsTok(map[string]any{"oid": testOid("Z999999")}, adminID, "C111111", operatorGroupID), `{"generation":1}`).Code; c != http.StatusForbidden {
-		t.Fatalf("self-approval under another oid: %d, want 403", c)
+	if rec := do(t, e.h, http.MethodPost, bindingsPath+"/rt/approval", claimsTok(map[string]any{"oid": testOid("Z999999")}, adminID, "C111111", operatorGroupID), `{"generation":1}`); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), ReasonSelfApproval) {
+		t.Fatalf("self-approval under another oid: %d %s", rec.Code, rec.Body.String())
 	}
 	if c := e.decide("D222222", "rt", "approval", `{"generation":2}`); c != http.StatusConflict {
 		t.Fatalf("approval of another generation: %d, want 409", c)

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -102,12 +103,22 @@ func (d *DB) Reserve(ctx context.Context, jobID int64, leaseID, reservationID st
 			  AND COALESCE(`+d.deadline("j")+` > clock_timestamp(), true)
 			  AND j.state = 'leased' AND j.command = 'continue'
 			  AND NOT EXISTS (SELECT 1 FROM runtime_kill_switches k WHERE k.scope IN ('global', 'team:' || j.team))
-			  AND EXISTS (`+jobProfileOrderable+`) AND `+bindingServes+`)`, jobID, leaseID).Scan(&live)
+			  AND EXISTS (`+strings.Replace(jobProfileOrderable, "g.expires_at > now()", "g.expires_at > clock_timestamp()", 1)+`))`, jobID, leaseID).Scan(&live)
 		if err != nil {
 			return err
 		}
 		if !live {
 			return errV1NotFound
+		}
+		// Share-locked like Claim, so a RuntimeBinding revocation (FOR UPDATE) waits for this reservation or is seen.
+		var served int
+		err = tx.QueryRow(ctx, `SELECT 1 FROM runtime_bindings b JOIN runtime_leases l ON b.client_id = l.runtime JOIN runtime_jobs j ON j.id = l.job_id
+			WHERE l.id = $2::uuid AND j.id = $1 AND b.state = 'approved' AND j.team = ANY(b.teams) FOR SHARE OF b`, jobID, leaseID).Scan(&served)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errV1NotFound
+		}
+		if err != nil {
+			return err
 		}
 		var oldJob, oldAmount int64
 		var oldLease string
