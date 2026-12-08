@@ -22,6 +22,7 @@ import {
 } from "@/lib/fleet-wizard";
 import { hasCondition } from "@/lib/fleet-names";
 import { APPROVER, approvalRule } from "@/lib/fleet-approval";
+import { V1_TEXT } from "@/lib/fleet/reasons";
 import { ENV_LABEL } from "./fleet-status";
 import { AddressField, AppField, DataFields, RegistryFields, ToolsFields } from "./server-fields";
 
@@ -38,23 +39,8 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-const V1_ERRORS: Record<string, string> = {
-  stale_precondition: "Noen andre har endret serveren. Last inn siden på nytt og gjør endringen igjen.",
-  approval_expired: "Versjonen som ventet, har utløpt. Last inn siden på nytt og send inn på nytt.",
-  already_exists: "Serveren finnes allerede.",
-  registry_name_taken: "Navnet i registeret er tatt. Velg et annet navn.",
-  blocked: "Endringen er stoppet av en regel i Fleet. Be team copilot om hjelp.",
-  forbidden: "Du har ikke lov til å endre denne serveren. Bare eierteamet kan det.",
-  invalid_credentials: "Innloggingen er utløpt. Last inn siden på nytt og logg inn.",
-  invalid_spec: "Fleet avviste innholdet. Sjekk feltene og prøv igjen.",
-  request_too_large: "Endringen er for stor. Korte ned teksten og prøv igjen.",
-  rate_limited: "Det er for mange endringer akkurat nå. Prøv igjen om litt.",
-  not_found: "Serveren finnes ikke i dette miljøet, eller du har ikke tilgang.",
-  write_outcome_unknown:
-    "Vi vet ikke om endringen ble lagret. Last inn siden på nytt og sjekk serveren før du prøver igjen.",
-};
 // The codes Fleet answers with when the write did not happen; any other 5xx may come from a proxy.
-const KNOWN = new Set([...Object.keys(V1_ERRORS), "dependency_unavailable"]);
+const KNOWN = new Set([...Object.keys(V1_TEXT), "dependency_unavailable"]);
 const V1_FALLBACK = "Vi får ikke kontakt med Fleet akkurat nå. Prøv igjen om litt.";
 
 /** The entry for the shared service, which keeps an omitted field: a field emptied in the form is sent as null. */
@@ -173,7 +159,7 @@ export function EditServer({
         item?.data?.name === name
       );
     };
-    const lost = () => setSubmit({ error: V1_ERRORS.write_outcome_unknown, unknown: true });
+    const lost = () => setSubmit({ error: V1_TEXT.write_outcome_unknown, unknown: true });
     let res: Response;
     try {
       res = await fetch(`/api/fleet/v1/mcpservers/${namespace}/${name}`, {
@@ -202,7 +188,7 @@ export function EditServer({
     const code = out?.error?.code ?? "";
     // No Fleet error code on a 5xx (a proxy timeout, say) leaves the outcome open.
     if (res.ok || code === "write_outcome_unknown" || (!KNOWN.has(code) && res.status >= 500)) return lost();
-    setSubmit({ error: V1_ERRORS[code] ?? V1_FALLBACK });
+    setSubmit({ error: V1_TEXT[code] ?? V1_FALLBACK });
   }
 
   return (

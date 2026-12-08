@@ -9,6 +9,8 @@ import serverPublished from "../../../fleet-control/testdata/contract/mcpserver-
 import reasons from "../../../fleet-control/internal/api/reasons.json";
 import type { AgentProfile, List, MCPServer } from "./fleet-control";
 import { golden } from "@/test/fake-fleet-control";
+import { decodeAgentProfile, decodeList, decodeMCPServer } from "./fleet/decode";
+import { REASONS, type Reason } from "./fleet/reasons";
 
 // tsc checks required fields and types; the expects below check the optional ones the pages read.
 const pending: MCPServer = serverPending;
@@ -53,5 +55,50 @@ describe("fleet-control contract", () => {
     const st = golden("status-already-exists.json") as { kind: string; reason: string; message: string };
     expect(st).toMatchObject({ kind: "Status", code: 409 });
     expect(reasons).toContain(st.reason);
+  });
+
+  it("has one table entry per reason, and only those", () => {
+    const pinned: Reason[] = reasons as Reason[];
+    expect(Object.keys(REASONS).sort()).toEqual([...pinned].sort());
+  });
+
+  it("gives every reason a text, or a v1 code, or marks it out of scope", () => {
+    const outOfScope = [
+      "AlreadyKilling",
+      "JobNotActive",
+      "KillSwitchOn",
+      "LeaseEnded",
+      "OrdererUnknown",
+      "OverSnapshotBudget",
+    ];
+    for (const r of reasons) {
+      const e = REASONS[r as Reason] as { text?: unknown; binding?: unknown; v1?: unknown } | undefined;
+      expect({ r, ok: !!e && (!!e.text || !!e.binding || !!e.v1 || outOfScope.includes(r)) }).toEqual({ r, ok: true });
+    }
+  });
+
+  it("decodes the golden resources", () => {
+    for (const s of [serverPending, serverPublished]) expect(decodeMCPServer(s)).not.toBeNull();
+    for (const a of [agentPending, agentReady]) expect(decodeAgentProfile(a)).not.toBeNull();
+    expect(decodeList(decodeMCPServer)(serverList)?.items).toHaveLength(1);
+    expect(decodeList(decodeAgentProfile)(agentList)?.items).toHaveLength(1);
+  });
+
+  it.each([
+    ["no status", { ...serverPublished, status: undefined }],
+    ["a bad name", { ...serverPublished, metadata: { ...serverPublished.metadata, name: "Not A Name" } }],
+    ["tools as a string", { ...serverPublished, spec: { ...serverPublished.spec, allowedTools: "fetch" } }],
+    ["a bad registry", { ...serverPublished, spec: { ...serverPublished.spec, registry: { remotes: [{}] } } }],
+    [
+      "a bad pending spec",
+      { ...serverPending, status: { ...serverPending.status, pending: { generation: 1, spec: [] } } },
+    ],
+  ])("rejects an MCPServer with %s", (_, value) => {
+    expect(decodeMCPServer(value)).toBeNull();
+  });
+
+  it("rejects an AgentProfile without spec and a list with a bad item", () => {
+    expect(decodeAgentProfile({ ...agentReady, spec: undefined })).toBeNull();
+    expect(decodeList(decodeMCPServer)({ items: [serverPublished, {}] })).toBeNull();
   });
 });
