@@ -95,7 +95,7 @@ func TestRealPostgresHeartbeatAndFinishAfterDeadlineRefused(t *testing.T) {
 func TestRealPostgresLeaseReadsAfterDeadlineRefused(t *testing.T) {
 	e, l, token := claimedLeaseForLookup(t)
 	e.exec(`UPDATE runtime_jobs SET deadline_at = now() - interval '1 second' WHERE id = $1`, l.JobID)
-	if r := lookupLease(t, e.h, l.JobID, appClientID, gatewayID); r.Code != http.StatusNotFound {
+	if r := lookupLease(t, e.h, l.JobID, runtimeGatewayID); r.Code != http.StatusNotFound {
 		t.Errorf("gateway lease lookup after deadline: %d", r.Code)
 	}
 	if c, _ := e.claim(token); c != http.StatusGone {
@@ -109,7 +109,7 @@ func TestRealPostgresMissingDeadlinePastLimit(t *testing.T) {
 	e, l, token := claimedLeaseForLookup(t)
 	e.exec(`UPDATE runtime_jobs SET deadline_at = NULL WHERE id = $1`, l.JobID)
 	e.exec(`UPDATE runtime_leases SET created_at = now() - interval '2 hours', expires_at = now() + interval '10 minutes' WHERE job_id = $1`, l.JobID)
-	if r := lookupLease(t, e.h, l.JobID, appClientID, gatewayID); r.Code != http.StatusNotFound {
+	if r := lookupLease(t, e.h, l.JobID, runtimeGatewayID); r.Code != http.StatusNotFound {
 		t.Errorf("gateway lookup: %d", r.Code)
 	}
 	if c, _ := e.claim(token); c != http.StatusGone {
@@ -163,7 +163,7 @@ func TestRealPostgresLeaseReadsCappedAtDeadline(t *testing.T) {
 	e, l, token := claimedLeaseForLookup(t)
 	e.exec(`UPDATE runtime_leases SET expires_at = now() + interval '10 minutes' WHERE job_id = $1`, l.JobID)
 	e.exec(`UPDATE runtime_jobs SET deadline_at = now() + interval '5 seconds' WHERE id = $1`, l.JobID)
-	r := lookupLease(t, e.h, l.JobID, appClientID, gatewayID)
+	r := lookupLease(t, e.h, l.JobID, runtimeGatewayID)
 	var got ActiveLease
 	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &got) != nil || got.LeaseTTLSeconds > 5 || time.Until(got.LeaseExpiresAt) > 6*time.Second {
 		t.Errorf("gateway lookup not capped: %d %+v", r.Code, got)
