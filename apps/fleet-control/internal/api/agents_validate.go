@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"net/http"
 	"slices"
 	"strings"
 
@@ -13,6 +14,12 @@ import (
 // validateProfileSpec checks spec on its own and returns it normalised:
 // grants sorted by serverRef, tools sorted.
 func validateProfileSpec(spec AgentProfileSpec) (AgentProfileSpec, error) {
+	if sb := spec.Sandbox; sb != nil {
+		if (sb.Preset != nil && *sb.Preset != "standard") || sb.Toolchain != nil || sb.Image != nil {
+			return spec, refuse(http.StatusBadRequest, ReasonSandboxNotSupported, "spec.sandbox: only preset standard is supported")
+		}
+		spec.Sandbox = nil
+	}
 	pol, ok := principalDefaults[spec.Principal]
 	switch {
 	case !ok:

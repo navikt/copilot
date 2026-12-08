@@ -1,6 +1,9 @@
 package api
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // TypedRef points at another resource, as targetRefs in Gateway API.
 type TypedRef struct {
@@ -40,6 +43,15 @@ type AgentProfileSpec struct {
 	Grants    []AgentGrantV1 `json:"grants,omitempty"`
 	Quota     AgentQuotaV1   `json:"quota"`
 	DPIA      *AgentDPIAV1   `json:"dpia,omitempty"`
+	Sandbox   *AgentSandbox  `json:"sandbox,omitempty"`
+}
+
+// AgentSandbox is reserved (#3717 point 10): exactly one of preset, toolchain or image.
+// Only an empty object or preset standard is accepted yet; both mean no sandbox field.
+type AgentSandbox struct {
+	Preset    *string         `json:"preset,omitempty"`
+	Toolchain json.RawMessage `json:"toolchain,omitempty"`
+	Image     json.RawMessage `json:"image,omitempty"`
 }
 
 // GrantStatus is the approval state of one grant.

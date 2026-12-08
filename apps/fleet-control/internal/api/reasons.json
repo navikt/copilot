@@ -64,6 +64,7 @@
   "RollbackTargetNotApproved",
   "RollbackTargetNotEligible",
   "RosRequired",
+  "SandboxNotSupported",
   "SelfApproval",
   "ServerRevoked",
   "ServiceUnavailable",
