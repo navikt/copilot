@@ -452,7 +452,7 @@ func (d *DB) revokeProfileV1(ctx context.Context, c caller, by, ns, name, reason
 			if role == "team-self" && ref.Namespace != ns {
 				role = "owner"
 			}
-			if err := queueNotice(ctx, tx, "AgentProfile", ns, name, *row.Published, "access-revoked", role); err != nil {
+			if err := queueNoticeTo(ctx, tx, ns, ref.key(), "AgentProfile", ns, name, *row.Published, "access-revoked", role); err != nil {
 				return err
 			}
 			if ref.Namespace == ns {
@@ -462,7 +462,7 @@ func (d *DB) revokeProfileV1(ctx context.Context, c caller, by, ns, name, reason
 			if err := auditV1(ctx, tx, c, "agent_profile_access_revoked", "MCPServer", ref.Namespace, ref.Name, nil, map[string]any{"agentProfile": ns + "/" + name, "generation": *row.Published}); err != nil {
 				return err
 			}
-			return queueNoticeTo(ctx, tx, ref.Namespace, "AgentProfile", ns, name, *row.Published, "access-revoked", role)
+			return queueNoticeTo(ctx, tx, ref.Namespace, ref.key(), "AgentProfile", ns, name, *row.Published, "access-revoked", role)
 		}
 		if _, err := tx.Exec(ctx, `UPDATE agent_profile_resources SET revoked = true, pending_generation = NULL WHERE namespace = $1 AND name = $2`, ns, name); err != nil {
 			return err

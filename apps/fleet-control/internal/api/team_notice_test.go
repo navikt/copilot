@@ -62,7 +62,7 @@ func TestRealPostgresGrantRevokedNotifiesBothTeams(t *testing.T) {
 	}
 	got := strings.Join(bodies(), "\n")
 	for _, team := range []string{"team aksel-studio", "team team-b"} {
-		if !strings.Contains(got, "aksel-studio/mixed, generasjon 1, "+team) {
+		if !strings.Contains(got, "aksel-studio/mixed, generasjon 1, "+team+", MCP-server team-b/kodeverk") {
 			t.Fatalf("no notice to %s: %s", team, got)
 		}
 	}
@@ -110,4 +110,30 @@ func TestRealPostgresPublishNotOnInsert(t *testing.T) {
 		}
 	}
 	e.exec(`INSERT INTO agent_profile_resources (namespace, name) VALUES ('aksel-studio', 'draft')`)
+}
+
+// A resource name that holds a NAVident or an oid is never sent to Slack (#3816).
+func TestTeamNoticeHidesIdentInName(t *testing.T) {
+	line := teamNotice("team-a", "team-b/a123456-mcp", "AgentProfile", "team-a", "kari-A123456", 2, "access-revoked", "owner")
+	if strings.Contains(strings.ToLower(line), "a123456") || !strings.Contains(line, "(navn skjult)") {
+		t.Fatalf("Slack line names a person: %s", line)
+	}
+	if line := teamNotice("team-a", "", "AgentProfile", "team-a", "p-"+testOid("A111111"), 1, "published", "team-self"); strings.Contains(line, testOid("A111111")) {
+		t.Fatalf("Slack line holds an oid: %s", line)
+	}
+}
+
+// After a full revoke the new generation is measured against the revoked one: a higher quota is widening.
+func TestRealPostgresQuotaRaiseAfterRevokeIsWidening(t *testing.T) {
+	e := newApisEnv(t)
+	e.publish("aksel-studio", "egen", "A555555", "les")
+	url := nsBase + "aksel-studio/agentprofiles"
+	e.want(201, "POST", url, person("A111111"), profileJSON("aksel-studio", "own", "", "aksel-studio/egen=les"))
+	p := decodeProfile(t, e.want(200, "POST", url+"/own/revocation", person("A111111"), `{"reason":"x"}`))
+	up := strings.Replace(profileJSON("aksel-studio", "own", p.Metadata.ResourceVersion, "aksel-studio/egen=les"), `"dailyCalls":2000`, `"dailyCalls":3000`, 1)
+	e.want(200, "PUT", url+"/own", person("A111111"), up)
+	got := e.outbox()
+	if len(got) != 3 || got[2] != "AgentProfile aksel-studio/own 2 widened team-self" {
+		t.Fatalf("outbox: %q", got)
+	}
 }

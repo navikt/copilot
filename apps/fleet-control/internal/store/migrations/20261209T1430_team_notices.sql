@@ -2,6 +2,8 @@
 -- team's MCP server is told to the profile's team and the server's team.
 -- NULL team means the resource's own namespace (rows from 20261209T1400).
 ALTER TABLE notice_outbox ADD COLUMN team TEXT;
+-- The MCP server whose grant was revoked: a resource name, never a person.
+ALTER TABLE notice_outbox ADD COLUMN server TEXT;
 ALTER TABLE notice_outbox DROP CONSTRAINT notice_outbox_change_check;
 ALTER TABLE notice_outbox ADD CONSTRAINT notice_outbox_change_check
     CHECK (change IN ('created', 'published', 'widened', 'revoked', 'access-revoked'));
