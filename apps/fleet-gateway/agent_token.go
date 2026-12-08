@@ -129,7 +129,7 @@ func (a *agentIngress) fetchPersonToken(ctx context.Context, act actorjwt.Actor,
 		return personToken{}, errors.New("person token fetch: incomplete answer")
 	}
 	if c.Oid != out.OrdererOid {
-		slog.Warn("agent ingress: person token oid does not match the job's orderer", "job", act.JobID, "attempt", act.Attempt)
+		slog.Warn("agent ingress: person token oid does not match the job's orderer")
 		return personToken{}, errNoPersonToken
 	}
 	exp := time.Unix(c.Exp, 0)
