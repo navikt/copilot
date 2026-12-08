@@ -662,3 +662,17 @@ func TestValidationOnlyDryRun(t *testing.T) {
 		t.Fatal("a push run accepted a validation-only answer")
 	}
 }
+
+// A dry-run preview lists each object without a generation; an apply result without one is refused.
+func TestDryRunResultsWithoutGeneration(t *testing.T) {
+	body := `{"status":{"results":[{"kind":"MCPServer","namespace":"team-a","name":"x","result":"published","contentHash":"h"}]}}`
+	ws := workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")})
+	out := newFake(t, reply(200, body)).run(t, ws, map[string]string{"GITHUB_EVENT_NAME": "pull_request"})
+	if out.code != 0 {
+		t.Fatal(out.summary)
+	}
+	mustContain(t, out.summary, "Blir publisert")
+	if out = newFake(t, reply(201, body)).run(t, ws, nil); out.code == 0 {
+		t.Fatal("an apply result without a generation was accepted")
+	}
+}

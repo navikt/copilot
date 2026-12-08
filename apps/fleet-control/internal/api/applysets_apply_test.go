@@ -376,7 +376,8 @@ func TestRealPostgresApplySetKillSwitchWhileWaiting(t *testing.T) {
 	if err = tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if r := <-got; r[0] != http.StatusServiceUnavailable || r[1] != ReasonKillSwitchOn || e.count(`SELECT count(*) FROM servers`) != 0 {
+	// The request waited in ciRate, so it is not counted either.
+	if r := <-got; r[0] != http.StatusServiceUnavailable || r[1] != ReasonKillSwitchOn || e.count(`SELECT (SELECT count(*) FROM servers) + (SELECT count(*) FROM ci_rate)`) != 0 {
 		t.Fatalf("apply after the switch: %v", r)
 	}
 }
@@ -489,7 +490,46 @@ func TestCISafeFleetWideErrors(t *testing.T) {
 	if !ok || se.reason != ReasonInvalidSnapshot || strings.Contains(se.msg, "team-b") {
 		t.Fatalf("fleet-wide error: %v", err)
 	}
+	// The real path: routesFit refuses with an apiError.
+	defer func(n int) { maxRoutesSnapshotBytes = n }(maxRoutesSnapshotBytes)
+	maxRoutesSnapshotBytes = 1
+	fit := routesFit(nil, testServers(1), "team-a")
+	se, ok = errors.AsType[*statusError](ciSafe(fit))
+	if fit == nil || !ok || se.reason != ReasonOverSnapshotBudget || se.msg == fit.Error() {
+		t.Fatalf("routesFit error towards CI: %v", ciSafe(fit))
+	}
 	if other := invalid("spec", "x"); ciSafe(other) != error(other) {
 		t.Error("a team's own validation error was rewritten")
+	}
+}
+
+// Recovery needs the same object: a server recreated in /fleet with equal content is not taken over.
+func TestRealPostgresApplySetRecreatedNotRecovered(t *testing.T) {
+	e := newApplySetEnv(t)
+	e.boundBinding("team-a", "app", ciRepo)
+	e.applyAt(http.StatusCreated, "", shaN(1), "v1")
+	gen, hash := e.pending("svc")
+	e.want(http.StatusOK, "POST", nsBase+"team-a/mcpservers/svc/approval", person("P999999"), approval(gen, hash))
+	e.exec(`UPDATE servers SET uid = gen_random_uuid()`)
+	e.applyAt(http.StatusConflict, ReasonChangedOutsideGit, shaN(2), "v1")
+}
+
+// Replay comes before the expected-state check: after a /fleet edit, an identical retry gets the stored
+// result and writes nothing.
+func TestRealPostgresApplySetReplayAfterFleetEdit(t *testing.T) {
+	e := newApplySetEnv(t)
+	e.boundBinding("team-a", "app", ciRepo)
+	body := applyBody("team-a", "app")
+	code, _, first := e.postApplyRaw(body, nil)
+	e.exec(`UPDATE servers SET pending_version = NULL`)
+	before := e.count(`SELECT (SELECT count(*) FROM server_versions) * 1000 + (SELECT count(*) FROM audit_events)`)
+	again, _, raw := e.postApplyRaw(body, nil)
+	if again != code || !strings.Contains(raw, `"replayed":true`) ||
+		strings.TrimSpace(strings.Replace(raw, `"replayed":true`, `"replayed":false`, 1)) != strings.TrimSpace(first) {
+		t.Fatalf("replay after a /fleet edit: %d %s", again, raw)
+	}
+	if after := e.count(`SELECT (SELECT count(*) FROM server_versions) * 1000 + (SELECT count(*) FROM audit_events)`); after != before ||
+		e.count(`SELECT count(*) FROM binding_objects WHERE pending_generation = 1`) != 1 {
+		t.Errorf("replay wrote: %d -> %d", before, after)
 	}
 }

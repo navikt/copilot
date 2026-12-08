@@ -166,15 +166,27 @@ func ciKillSwitchIn(ctx context.Context, q interface {
 	return nil
 }
 
-// ciRate counts one request for the binding in the current hour, outside any apply transaction, and prunes
-// old windows. Over the limit: 429 and the time left in the window.
+// ciRate counts one request for the binding in the current hour, in its own transaction so a refused apply
+// still counts, and prunes old windows. It counts only after the kill switch, read under the shared lock,
+// is off. Over the limit: 429 and the time left in the window.
 func (d *DB) ciRate(ctx context.Context, uid string) (time.Duration, error) {
 	var count int
 	var left time.Duration
-	err := d.pool.QueryRow(ctx, `WITH pruned AS (DELETE FROM ci_rate WHERE window_start < date_trunc('hour', now()) - interval '1 hour')
+	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
+		if err := startApplyTx(ctx, tx); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(`+killSwitchLock+`)`); err != nil {
+			return busy(err)
+		}
+		if err := ciKillSwitchIn(ctx, tx); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `WITH pruned AS (DELETE FROM ci_rate WHERE window_start < date_trunc('hour', now()) - interval '1 hour')
 		INSERT INTO ci_rate (binding_uid, window_start, count) VALUES ($1::uuid, date_trunc('hour', now()), 1)
 		ON CONFLICT (binding_uid, window_start) DO UPDATE SET count = ci_rate.count + 1
 		RETURNING count, date_trunc('hour', now()) + interval '1 hour' - now()`, uid).Scan(&count, &left)
+	})
 	if err != nil {
 		return 0, err
 	}
@@ -422,7 +434,8 @@ func expectedState(ctx context.Context, tx pgx.Tx, uid string, row serverRow, ha
 			return "", err
 		}
 	}
-	if published != nil && *published == hash {
+	// Recovery only on the same object: a server recreated in /fleet is never taken over, even with equal content.
+	if objUID == row.UID && published != nil && *published == hash {
 		return "", nil
 	}
 	return ReasonChangedOutsideGit, nil
@@ -441,12 +454,18 @@ func recordObject(ctx context.Context, tx pgx.Tx, uid, ns, name string, created 
 // ciSafe gives fleet-wide refusals from the shared submit path a fixed text: their message can name another
 // team's server. The detail goes to the log only.
 func ciSafe(err error) error {
-	se, ok := errors.AsType[*statusError](err)
-	if !ok || se.reason != ReasonInvalidSnapshot && se.reason != ReasonOverSnapshotBudget {
+	code, reason, msg := 0, "", ""
+	if se, ok := errors.AsType[*statusError](err); ok {
+		code, reason, msg = se.code, se.reason, se.msg
+	} else if ae, ok := errors.AsType[*apiError](err); ok {
+		// routesFit (snapshot.go) refuses with apiError.
+		code, reason, msg = ae.code, ae.reason, ae.msg
+	}
+	if reason != ReasonInvalidSnapshot && reason != ReasonOverSnapshotBudget {
 		return err
 	}
-	slog.Warn("applyset refused by a fleet-wide check", "reason", se.reason, "detail", strings.NewReplacer("\n", " ", "\r", " ").Replace(se.msg))
-	return stErr(se.code, se.reason, "the change does not fit the fleet's route table or budget; ask the platform team")
+	slog.Warn("applyset refused by a fleet-wide check", "reason", reason, "detail", strings.NewReplacer("\n", " ", "\r", " ").Replace(msg))
+	return stErr(code, reason, "the change does not fit the fleet's route table or budget; ask the platform team")
 }
 
 // resultOf maps an outcome to the contract's results: a labels-only change is unchanged content.

@@ -275,7 +275,8 @@ func renderSuccess(v view, resp *response, submitted []object) summary {
 	}
 	got := map[ident]bool{}
 	for _, r := range as.Status.Results {
-		if !validResult[r.Result] || r.Generation == nil || !want[r.ident] || got[r.ident] {
+		// A dry-run preview has no generation; an apply result must.
+		if !validResult[r.Result] || !v.dryRun && r.Generation == nil || !want[r.ident] || got[r.ident] {
 			return fail(v, txtUnexpected, txtUnexpected.text)
 		}
 		got[r.ident] = true
