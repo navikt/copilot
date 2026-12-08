@@ -154,6 +154,9 @@ func TestRealPostgresApprovalModel(t *testing.T) {
 	if _, err := e.db.pool.Exec(ctx, `UPDATE server_versions SET self_approved = true, approved_by = submitted_by, approved_by_oid = submitted_by_oid WHERE namespace = 'team-a' AND name = 'ci'`); err == nil {
 		t.Error("the database accepted a self-approved CI generation")
 	}
+	if _, err := e.db.pool.Exec(ctx, `UPDATE server_versions SET self_approved = false, approved_by = submitted_by, approved_by_oid = NULL WHERE namespace = 'team-a' AND name = 'ci'`); err == nil {
+		t.Error("the database accepted a CI generation approved by its submitter without an oid")
+	}
 	// An insert that does not name its origin, from an older replica, is CI.
 	var def string
 	if err := e.db.pool.QueryRow(ctx, `SELECT column_default FROM information_schema.columns WHERE table_name = 'server_versions' AND column_name = 'origin'`).Scan(&def); err != nil || !strings.HasPrefix(def, "'ci'") {

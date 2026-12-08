@@ -74,8 +74,9 @@ func (d *DB) insertProfileGeneration(ctx context.Context, c caller, m ObjectMeta
 			}
 			var same bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agent_profile_generations WHERE namespace = $1 AND name = $2
-				AND spec_hash = $5 AND (generation = $4 OR (generation = $3 AND created_at > now() - $6::interval)))`,
-				ns, name, row.Pending, row.Published, hash, pendingValidity).Scan(&same); err != nil {
+				AND spec_hash = $5 AND (generation = $4 OR (generation = $3 AND created_at > now() - $6::interval))
+				AND entra_client_id IS NOT DISTINCT FROM NULLIF($7, '')::uuid)`,
+				ns, name, row.Pending, row.Published, hash, pendingValidity, clientID).Scan(&same); err != nil {
 				return err
 			}
 			if same && !row.Revoked {

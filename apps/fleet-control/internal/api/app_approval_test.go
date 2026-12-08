@@ -107,6 +107,7 @@ func TestRealPostgresProfileAppApproval(t *testing.T) {
 		{`UPDATE agent_profile_resources SET revoked = true WHERE name = 'assistant'`, `UPDATE agent_profile_resources SET revoked = false WHERE name = 'assistant'`},
 		{`UPDATE agent_profile_generations SET expires_at = now() - interval '1 minute' WHERE name = 'assistant' AND generation = 2`, `UPDATE agent_profile_generations SET expires_at = now() + interval '1 day' WHERE name = 'assistant' AND generation = 2`},
 		{`UPDATE agent_profile_generations SET identity_verified_at = NULL WHERE name = 'assistant' AND generation = 3`, `UPDATE agent_profile_generations SET identity_verified_at = now() WHERE name = 'assistant' AND generation = 3`},
+		{`UPDATE agent_profile_generations SET entra_client_id = '` + otherClientID + `' WHERE name = 'assistant' AND generation = 3`, `UPDATE agent_profile_generations SET entra_client_id = '` + seedClientID + `' WHERE name = 'assistant' AND generation = 3`},
 	} {
 		if _, err := e.db.pool.Exec(context.Background(), sql[0]); err != nil {
 			t.Fatal(err)
@@ -133,6 +134,28 @@ func TestRealPostgresProfileAppApproval(t *testing.T) {
 	_ = tx.Rollback(context.Background())
 	if !hasReason(err, ReasonUnknownClient) {
 		t.Fatalf("rebinding a client id at order: %v", err)
+	}
+	// Submitting the same spec again under the new client id makes a new generation for the operator group.
+	e.apps.set("dev-gcp:aksel-studio:studio-api", otherClientID, nil)
+	got = decodeProfile(t, e.want(200, "GET", base, person("A555555"), ""))
+	body = strings.Replace(profileJSON("aksel-studio", "assistant", got.Metadata.ResourceVersion, "team-b/kodeverk=lookup"), `"requestsPerMinute":30`, `"requestsPerMinute":10`, 1)
+	if q = decodeProfile(t, e.want(200, "PUT", base, person("A111111"), body)); q.Status.Pending == nil || q.Status.Pending.Generation != 4 {
+		t.Fatalf("same spec under a new client id must be a new generation: %+v", q.Status)
+	}
+	e.want(200, "GET", app, appOpTok, "")
+	e.apps.set("dev-gcp:aksel-studio:studio-api", seedClientID, nil)
+
+	// An approved, unverified generation gets its first client id only with an operator approval (legacy rows).
+	if _, err := e.db.pool.Exec(context.Background(), `UPDATE agent_profile_generations SET identity_verified_at = NULL WHERE name = 'assistant' AND generation = 2`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.pool.Exec(context.Background(), `UPDATE agent_profile_generations SET identity_verified_at = now() WHERE name = 'assistant' AND generation = 2`); err == nil {
+		t.Fatal("the database verified an approved generation without an operator approval")
+	}
+	if _, err := e.db.pool.Exec(context.Background(), `ALTER TABLE agent_profile_generations DISABLE TRIGGER agent_profile_client_fixed;
+		UPDATE agent_profile_generations SET identity_verified_at = now() WHERE name = 'assistant' AND generation = 2;
+		ALTER TABLE agent_profile_generations ENABLE TRIGGER agent_profile_client_fixed`); err != nil {
+		t.Fatal(err)
 	}
 
 	// A revoked app is not known: a later profile for it waits for the operator group again (S1 a).
@@ -191,15 +214,18 @@ func TestRealPostgresProfileAppApprovalTwoRoles(t *testing.T) {
 	e.wantReason(403, ReasonSelfApproval, "POST", base+"/appapproval", claimsTok(map[string]any{"oid": testOid("Q888888")}, adminID, "A555555", operatorGroupID), teamBody(1, whole))
 	// The database refuses the same publish from an older replica.
 	ctx := context.Background()
-	if _, err := e.db.pool.Exec(ctx, `INSERT INTO agent_profile_app_approvals SELECT namespace, name, generation, content_hash, approved_by, approved_by_oid
-		FROM agent_profile_team_approvals WHERE name = 'assistant'`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_resources SET published_generation = 1, pending_generation = NULL WHERE name = 'assistant'`); err == nil {
-		t.Fatal("the database published with one person as team and operator approver")
-	}
-	if _, err := e.db.pool.Exec(ctx, `DELETE FROM agent_profile_app_approvals`); err != nil {
-		t.Fatal(err)
+	// The database refuses the same publish from an older replica: same oid, or same NAVident.
+	for _, sel := range []string{`'Q888888', approved_by_oid`, `approved_by, '` + testOid("Q888888") + `'::uuid`} {
+		if _, err := e.db.pool.Exec(ctx, `INSERT INTO agent_profile_app_approvals SELECT namespace, name, generation, content_hash, `+sel+`
+			FROM agent_profile_team_approvals WHERE name = 'assistant'`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_resources SET published_generation = 1, pending_generation = NULL WHERE name = 'assistant'`); err == nil {
+			t.Fatalf("the database published with one person as team and operator approver (%s)", sel)
+		}
+		if _, err := e.db.pool.Exec(ctx, `DELETE FROM agent_profile_app_approvals`); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	// Operator group first, then the team, on a new generation.
