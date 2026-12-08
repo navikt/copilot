@@ -10,6 +10,8 @@ CREATE TABLE runtime_budget_reservations (
     reserved BIGINT NOT NULL CHECK (reserved > 0),
     charged BIGINT NOT NULL CHECK (charged >= 0),
     outcome TEXT CHECK (outcome IN ('settled', 'released')),
+    -- The sweeper settled it at the hold; the proxy may still confirm the actual cost once.
+    swept BOOLEAN NOT NULL DEFAULT false,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     closed_at TIMESTAMPTZ,
     CHECK ((outcome IS NULL) = (closed_at IS NULL))

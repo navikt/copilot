@@ -40,21 +40,32 @@ func jobSpend(ctx context.Context, tx pgx.Tx, jobID int64) (used int64, err erro
 	return used, err
 }
 
-// killOverBudget stops a leased job and writes the audit row. The caller holds the job row lock.
+// killOverBudget stops the job as SetJobCommand does: a queued job (requeued after its lease expired) is
+// killed at once, a leased one gets kill on its next heartbeat. Audited only when a row changed. The
+// caller holds the job row lock.
 func killOverBudget(ctx context.Context, tx pgx.Tx, jobID int64, team string, detail map[string]any) error {
-	if _, err := tx.Exec(ctx, `UPDATE runtime_jobs SET command = 'kill', updated_at = now() WHERE id = $1 AND state = 'leased'`, jobID); err != nil {
+	var before, after string
+	err := tx.QueryRow(ctx, `UPDATE runtime_jobs j SET command = 'kill', updated_at = now(),
+			state = CASE j.state WHEN 'queued' THEN 'killed' ELSE j.state END
+		FROM runtime_jobs o WHERE o.id = j.id AND j.id = $1 AND j.state IN ('queued', 'leased') AND j.command <> 'kill'
+		RETURNING o.state, j.state`, jobID).Scan(&before, &after)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
 		return err
 	}
-	detail["reason"] = "job budget exceeded"
+	detail["reason"], detail["before"], detail["after"] = "job budget exceeded", before, after
 	return jobAudit(ctx, tx, budgetSystem, "job_kill", team, jobID, detail)
 }
 
 // Reserve holds amount against the job's cap for one model call. The job row is locked, so concurrent
-// reservations are serialised and cannot pass the cap together. A refusal over the cap kills the job.
-// An unknown job, an ended lease and another job's lease all get the same 404.
-// Retrying with the same reservation ID and values returns the job's spend without a second charge.
+// reservations are serialised and cannot pass the cap together. A refusal over the cap, a single hold above
+// the cap included, kills the job. An unknown job, an ended lease, another job's lease and another job's
+// reservation ID all get the same 404. Retrying an open reservation with the same values on the same live
+// lease returns the job's spend without a second charge.
 func (d *DB) Reserve(ctx context.Context, jobID int64, leaseID, reservationID string, amount int64) (used int64, err error) {
-	if amount <= 0 || amount > JobBudgetCapMicroUSD || validLease(leaseID) != nil || validLease(reservationID) != nil {
+	if amount <= 0 || amount > 1<<40 || validLease(leaseID) != nil || validLease(reservationID) != nil {
 		return 0, refuse(http.StatusBadRequest, ReasonInvalid, "invalid reservation")
 	}
 	over := false
@@ -66,20 +77,6 @@ func (d *DB) Reserve(ctx context.Context, jobID int64, leaseID, reservationID st
 			return errV1NotFound
 		}
 		if err != nil {
-			return err
-		}
-		var oldJob, oldAmount int64
-		var oldLease string
-		err = tx.QueryRow(ctx, `SELECT job_id, lease_id::text, reserved FROM runtime_budget_reservations WHERE reservation_id = $1::uuid`, reservationID).
-			Scan(&oldJob, &oldLease, &oldAmount)
-		if err == nil {
-			if oldJob != jobID || oldLease != leaseID || oldAmount != amount {
-				return ErrReservationConflict
-			}
-			used, err = jobSpend(ctx, tx, jobID)
-			return err
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
 		var live bool
@@ -94,16 +91,37 @@ func (d *DB) Reserve(ctx context.Context, jobID int64, leaseID, reservationID st
 		if !live {
 			return errV1NotFound
 		}
+		var oldJob, oldAmount int64
+		var oldLease string
+		var open bool
+		err = tx.QueryRow(ctx, `SELECT job_id, lease_id::text, reserved, outcome IS NULL FROM runtime_budget_reservations WHERE reservation_id = $1::uuid`, reservationID).
+			Scan(&oldJob, &oldLease, &oldAmount, &open)
+		switch {
+		case err == nil && (oldJob != jobID || !open):
+			return errV1NotFound
+		case err == nil && (oldLease != leaseID || oldAmount != amount):
+			return ErrReservationConflict
+		case err == nil:
+			used, err = jobSpend(ctx, tx, jobID)
+			return err
+		case !errors.Is(err, pgx.ErrNoRows):
+			return err
+		}
 		if used, err = jobSpend(ctx, tx, jobID); err != nil {
 			return err
 		}
-		if used > JobBudgetCapMicroUSD-amount {
+		if used > JobBudgetCapMicroUSD-amount { // no overflow: amount <= 1<<40
 			over = true
 			return killOverBudget(ctx, tx, jobID, team, map[string]any{"used_micro_usd": used, "requested_micro_usd": amount})
 		}
-		if _, err = tx.Exec(ctx, `INSERT INTO runtime_budget_reservations (reservation_id, job_id, lease_id, reserved, charged)
-			VALUES ($1::uuid, $2, $3::uuid, $4, $4)`, reservationID, jobID, leaseID, amount); err != nil {
+		// Another job may insert the same ID at once (its own row lock does not block this one).
+		tag, err := tx.Exec(ctx, `INSERT INTO runtime_budget_reservations (reservation_id, job_id, lease_id, reserved, charged)
+			VALUES ($1::uuid, $2, $3::uuid, $4, $4) ON CONFLICT (reservation_id) DO NOTHING`, reservationID, jobID, leaseID, amount)
+		if err != nil {
 			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return errV1NotFound
 		}
 		used += amount
 		return nil
@@ -135,15 +153,17 @@ func (d *DB) CloseReservation(ctx context.Context, jobID int64, reservationID, o
 		}
 		var prev *string
 		var charged int64
-		err = tx.QueryRow(ctx, `SELECT outcome, charged FROM runtime_budget_reservations WHERE reservation_id = $1::uuid AND job_id = $2 FOR UPDATE`,
-			reservationID, jobID).Scan(&prev, &charged)
+		var swept bool
+		err = tx.QueryRow(ctx, `SELECT outcome, charged, swept FROM runtime_budget_reservations WHERE reservation_id = $1::uuid AND job_id = $2 FOR UPDATE`,
+			reservationID, jobID).Scan(&prev, &charged, &swept)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errV1NotFound
 		}
 		if err != nil {
 			return err
 		}
-		if prev != nil {
+		// A swept row holds the sweeper's estimate; the proxy's own close replaces it once.
+		if prev != nil && !swept {
 			if *prev != outcome || (op == BudgetSettle && charged != actual) {
 				return ErrReservationConflict
 			}
@@ -151,7 +171,7 @@ func (d *DB) CloseReservation(ctx context.Context, jobID int64, reservationID, o
 			return err
 		}
 		if _, err = tx.Exec(ctx, `UPDATE runtime_budget_reservations SET outcome = $3,
-			charged = CASE $3 WHEN 'settled' THEN $2::bigint ELSE 0 END, closed_at = now()
+			charged = CASE $3 WHEN 'settled' THEN $2::bigint ELSE 0 END, swept = false, closed_at = now()
 			WHERE reservation_id = $1::uuid`, reservationID, actual, outcome); err != nil {
 			return err
 		}
@@ -169,10 +189,12 @@ func (d *DB) CloseReservation(ctx context.Context, jobID int64, reservationID, o
 // settleAbandoned settles, at the full hold, reservations still open budgetSweepGrace after their lease
 // ended, with one audit row each: the proxy that held them is gone and Google may have billed.
 func (d *DB) settleAbandoned(ctx context.Context, tx pgx.Tx) error {
-	rows, err := tx.Query(ctx, `UPDATE runtime_budget_reservations r SET outcome = 'settled', charged = r.reserved, closed_at = now()
-		FROM runtime_leases l, runtime_jobs j
-		WHERE r.outcome IS NULL AND l.id = r.lease_id AND j.id = r.job_id
-		  AND COALESCE(l.ended_at, l.expires_at) < clock_timestamp() - make_interval(secs => $1)
+	rows, err := tx.Query(ctx, `UPDATE runtime_budget_reservations r SET outcome = 'settled', charged = r.reserved, swept = true, closed_at = now()
+		FROM runtime_jobs j
+		WHERE j.id = r.job_id AND r.reservation_id IN (SELECT s.reservation_id FROM runtime_budget_reservations s
+			JOIN runtime_leases l ON l.id = s.lease_id
+			WHERE s.outcome IS NULL AND COALESCE(l.ended_at, l.expires_at) < clock_timestamp() - make_interval(secs => $1)
+			ORDER BY s.reservation_id FOR UPDATE OF s SKIP LOCKED)
 		RETURNING r.reservation_id::text, r.job_id, j.team, r.reserved`, budgetSweepGrace.Seconds())
 	if err != nil {
 		return err
