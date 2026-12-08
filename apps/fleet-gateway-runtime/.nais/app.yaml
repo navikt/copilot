@@ -48,7 +48,8 @@ spec:
       rules:
         - application: fleet-control
           namespace: copilot
-      # The Vertex proxy: service account token exchange and the EU endpoint only.
+      # The Vertex proxy: service account token exchange, the EU endpoint, and the startup cacheConfig read.
       external:
         - host: iamcredentials.googleapis.com
         - host: aiplatform.eu.rep.googleapis.com
+        - host: aiplatform.googleapis.com

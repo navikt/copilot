@@ -196,7 +196,7 @@ func doctorChecks() bool {
 	// The slow waits (cplt processes, GitHub) are independent of each other,
 	// so they start now and run while the earlier sections print. Output stays
 	// in the same order: each result is read where it used to be computed.
-	cpltPath, _ := exec.LookPath("cplt")
+	cpltPath, _ := findCplt()
 	var enforcement func() *cpltCheckReport
 	var latest func() latestCplt
 	var preset func() string

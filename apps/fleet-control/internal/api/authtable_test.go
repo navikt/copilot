@@ -52,7 +52,7 @@ func TestRouteTableMatrix(t *testing.T) {
 	want := map[string][]callerType{
 		"GET /internal/v1/snapshots/routes":                                                                {callerGateway},
 		"GET /internal/v1/snapshots/registry":                                                              {callerRegistry},
-		"GET /internal/v1/runtime/leases":                                                                  {callerRuntimeGateway},
+		"GET /internal/v1/runtime/leases":                                                                  {callerRuntimeGateway, callerGateway},
 		"POST /internal/v1/runtime/leases/{jobId}/budget":                                                  {callerRuntimeGateway},
 		"GET /internal/v1/runtime/orderertokens":                                                           {callerGateway},
 		"POST /runtime/v1/claim":                                                                           {callerRuntimeWorker},
@@ -73,6 +73,8 @@ func TestRouteTableMatrix(t *testing.T) {
 		"GET /apis/fleet.nav.no/v1alpha1/workloadbindings":                                                 {callerOperatorGroup},
 		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/workloadbindings/{name}/operatorapproval":  {callerOperatorGroup},
 		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/workloadbindings/{name}/operatorapproval": {callerOperatorGroup},
+		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentprofiles/{name}/operatorapproval":     {callerOperatorGroup},
+		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentprofiles/{name}/operatorapproval":    {callerOperatorGroup},
 	}
 	if len(want) != len(routeTable) {
 		t.Errorf("routeTable has %d routes, want %d", len(routeTable), len(want))

@@ -6,7 +6,7 @@ const router = { push: vi.fn(), refresh: vi.fn(), replace: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/fleet" }));
 
 import { BindingDetail, BindingForm } from "./app-tilgang";
-import { bindingState } from "./app-tilgang-state";
+import { bindingCrumb, bindingState } from "./app-tilgang-state";
 
 // Fake values only: the repo is public.
 const spec = { profileRef: { name: "agent" }, workloads: [{ cluster: "dev-gcp", namespace: "team-a", app: "web" }] };
@@ -136,6 +136,14 @@ describe("bindingState", () => {
     expect(bindingState(binding()).next).toContain("En annen på team-a");
     expect(bindingState(binding("AwaitingOperatorApproval")).label).toBe("Venter på team copilot");
   });
+  it("says the profile changed type when Ready says ProfilePrincipalChanged", () => {
+    const b = binding("NothingPending", {
+      pending: undefined,
+      publishedGeneration: 2,
+      conditions: [{ type: "Ready", status: "False", reason: "ProfilePrincipalChanged" }],
+    });
+    expect(bindingState(b)).toMatchObject({ label: "Agentprofilen har byttet type", variant: "warning" });
+  });
 });
 
 describe("BindingForm", () => {
@@ -166,5 +174,14 @@ describe("BindingForm", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send inn" }));
     expect(screen.getByText("Velg 1 til 20 apper.")).toBeTruthy();
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("bindingCrumb", () => {
+  it("sends team copilot back to its queue, not to a team page it cannot open", () => {
+    expect(bindingCrumb("team-a", true)).toEqual({ label: "App-tilgang til godkjenning", href: "/fleet/app-tilgang" });
+  });
+  it("sends team members to the team page", () => {
+    expect(bindingCrumb("team-a", false).href).toBe("/fleet?team=team-a#app-tilgang");
   });
 });

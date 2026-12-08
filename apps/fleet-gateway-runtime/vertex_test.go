@@ -53,6 +53,8 @@ type fakeNais struct {
 	lastTarget, lastLeaseBearer atomic.Value
 	iamExpiry                   atomic.Value // time.Time
 	budget                      fakeLedger
+	cacheStatus                 atomic.Int32
+	cacheBody                   atomic.Value // string: the cacheConfig answer
 }
 
 // fakeLedger plays fleet-control's budget endpoint: a cap per job, reservations counted once by ID.
@@ -121,6 +123,8 @@ func newFakeNais(t *testing.T) *fakeNais {
 	f.providers.Store("")
 	f.attempt.Store(1)
 	f.iamExpiry.Store(time.Now().Add(15 * time.Minute))
+	f.cacheStatus.Store(200)
+	f.cacheBody.Store(`{"name":"projects/copilot-dev-e17a/cacheConfig","disableCache":true}`)
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/token":
@@ -177,6 +181,13 @@ func newFakeNais(t *testing.T) *fakeNais {
 				return
 			}
 			_, _ = io.WriteString(w, `{"access_token":"pod-token","expires_in":3600}`)
+		case "/cache":
+			if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer sa-token" {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			w.WriteHeader(int(f.cacheStatus.Load()))
+			_, _ = io.WriteString(w, f.cacheBody.Load().(string))
 		case "/iam":
 			f.iamHits.Add(1)
 			if r.Header.Get("Authorization") != "Bearer pod-token" {
@@ -209,7 +220,7 @@ func newFakeNais(t *testing.T) *fakeNais {
 }
 
 func (f *fakeNais) seams() seams {
-	return seams{client: f.srv.Client(), issuerClient: f.iss.Client(), fleetControl: f.srv.URL, metadata: f.srv.URL + "/meta", iamCredential: f.srv.URL + "/iam"}
+	return seams{client: f.srv.Client(), issuerClient: f.iss.Client(), fleetControl: f.srv.URL, metadata: f.srv.URL + "/meta", iamCredential: f.srv.URL + "/iam", cacheConfig: f.srv.URL + "/cache"}
 }
 
 func (f *fakeNais) env(extra map[string]string) func(string) string {
@@ -260,6 +271,43 @@ func TestNewVertexProxyFailsClosed(t *testing.T) {
 	f.issDown.Store(true)
 	if _, err := newVertexProxy(t.Context(), f.env(nil), f.seams()); err == nil {
 		t.Error("issuer discovery down: proxy built")
+	}
+}
+
+func TestNewVertexProxyRequiresCacheDisabled(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status int32
+		body   string
+		ok     bool
+	}{
+		"disabled":      {200, `{"name":"projects/copilot-dev-e17a/cacheConfig","disableCache":true}`, true},
+		"enabled":       {200, `{"name":"projects/copilot-dev-e17a/cacheConfig","disableCache":false}`, false},
+		"missing field": {200, `{"name":"projects/copilot-dev-e17a/cacheConfig"}`, false},
+		"malformed":     {200, `{"disableCache":true`, false},
+		"forbidden":     {403, `{"disableCache":true}`, false},
+		"other case":    {200, `{"DisableCache":true}`, false},
+		"string true":   {200, `{"disableCache":"true"}`, false},
+		"null":          {200, `{"disableCache":null}`, false},
+	} {
+		f := newFakeNais(t)
+		f.cacheStatus.Store(tc.status)
+		f.cacheBody.Store(tc.body)
+		_, err := newVertexProxy(t.Context(), f.env(nil), f.seams())
+		if (err == nil) != tc.ok {
+			t.Errorf("%s: err = %v, want ok %v", name, err, tc.ok)
+		}
+	}
+	f := newFakeNais(t)
+	s := f.seams()
+	s.cacheConfig = "http://127.0.0.1:1/cache" // read error
+	if _, err := newVertexProxy(t.Context(), f.env(nil), s); err == nil {
+		t.Error("read error: proxy built")
+	}
+	f = newFakeNais(t)
+	s = f.seams()
+	s.metadata = f.srv.URL + "/nope" // token error
+	if _, err := newVertexProxy(t.Context(), f.env(nil), s); err == nil {
+		t.Error("token error: proxy built")
 	}
 }
 

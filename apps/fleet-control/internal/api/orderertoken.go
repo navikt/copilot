@@ -216,6 +216,8 @@ type OrdererTokenResponse struct {
 	Token      string    `json:"token"`
 	ExpiresAt  time.Time `json:"expires_at"`
 	OrdererOid string    `json:"orderer_oid"`
+	// LeaseID is the live lease the token was served under; fleet-gateway binds its cache to it (#3768).
+	LeaseID string `json:"lease_id"`
 }
 
 // ordererToken serves fleet-gateway: 200 with the token for a live attempt-1 lease, 404 for everything
@@ -254,11 +256,12 @@ func (s *server) ordererToken(w http.ResponseWriter, r *http.Request) {
 		sealed    []byte
 		oid       string
 		expiresAt time.Time
+		leaseID   string
 	)
 	// One statement with the lease lookup's conditions: a lease that ends, or a row the sweeper deletes,
 	// is either seen before or not at all.
 	q := ordererTokenSQL(db)
-	err := db.pool.QueryRow(ctx, q, jobID, team, attempt).Scan(&sealed, &oid, &expiresAt)
+	err := db.pool.QueryRow(ctx, q, jobID, team, attempt).Scan(&sealed, &oid, &expiresAt, &leaseID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		notFound("no_live_token")
 		return
@@ -283,7 +286,7 @@ func (s *server) ordererToken(w http.ResponseWriter, r *http.Request) {
 	err = pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
 		// The same row, person and expiry that KMS authenticated, still live.
 		var still []byte
-		switch qErr := tx.QueryRow(ctx, q+` AND t.expires_at = $4 AND j.created_by_oid = $5::uuid FOR SHARE OF t`, jobID, team, attempt, expiresAt, oid).Scan(&still, new(string), new(time.Time)); {
+		switch qErr := tx.QueryRow(ctx, q+` AND t.expires_at = $4 AND j.created_by_oid = $5::uuid AND l.id = $6::uuid FOR SHARE OF t`, jobID, team, attempt, expiresAt, oid, leaseID).Scan(&still, new(string), new(time.Time), new(string)); {
 		case errors.Is(qErr, pgx.ErrNoRows):
 		case qErr != nil:
 			return qErr
@@ -303,7 +306,7 @@ func (s *server) ordererToken(w http.ResponseWriter, r *http.Request) {
 	case !live:
 		http.Error(w, "no orderer token for this lease", http.StatusNotFound)
 	default:
-		writeJSON(w, OrdererTokenResponse{Token: string(plain), ExpiresAt: expiresAt.UTC(), OrdererOid: oid})
+		writeJSON(w, OrdererTokenResponse{Token: string(plain), ExpiresAt: expiresAt.UTC(), OrdererOid: oid, LeaseID: leaseID})
 	}
 }
 
@@ -311,7 +314,7 @@ func (s *server) ordererToken(w http.ResponseWriter, r *http.Request) {
 // answer for it, the job has no cancel or kill command, and the token has not expired.
 func ordererTokenSQL(db *DB) string {
 	from := strings.Replace(db.activeLeaseFrom(), "FROM runtime_leases l", "FROM runtime_orderer_tokens t JOIN runtime_leases l ON l.job_id = t.job_id", 1)
-	return `SELECT t.sealed, j.created_by_oid::text, t.expires_at ` + from + `
+	return `SELECT t.sealed, j.created_by_oid::text, t.expires_at, l.id::text ` + from + `
 		  AND j.command = 'continue' AND t.attempt = $3 AND t.expires_at > clock_timestamp() AND j.created_by_oid IS NOT NULL`
 }
 

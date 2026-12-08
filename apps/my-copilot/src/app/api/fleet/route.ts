@@ -19,7 +19,14 @@ import {
 } from "@/lib/fleet-wizard";
 import { isName, isSameOrigin } from "@/lib/fleet-names";
 import { jsonObject } from "@/lib/fleet/decode";
-import { bindingFailure, fail, failure, teamApprovalFailure, workloadFailure } from "@/lib/fleet/errors";
+import {
+  bindingFailure,
+  fail,
+  failure,
+  operatorApprovalFailure,
+  teamApprovalFailure,
+  workloadFailure,
+} from "@/lib/fleet/errors";
 
 /**
  * Writes for /fleet: register, edit, approve, roll back and unpublish an MCP server, and «gi tilgang» to an agent profile. A route
@@ -390,6 +397,21 @@ export async function POST(request: Request) {
           return teamApprovalFailure(err, ns, name, generation);
         }
         return NextResponse.json({ href: `/fleet/agenter/${ns}/${name}` });
+      }
+      case "profileOperatorApprove": {
+        // Same as teamApprove: the version the approver saw, never refetched.
+        const raw: unknown = b.generation;
+        const generation =
+          typeof raw === "number" ? raw : typeof raw === "string" && /^[1-9]\d*$/.test(raw) ? Number(raw) : NaN;
+        const hash = str(b, "contentHash");
+        if (!(Number.isSafeInteger(generation) && generation > 0) || !hash) return fail(BAD_FORM, 400);
+        try {
+          await fleetApi.approveProfileAsOperator(ns, name, generation, hash);
+        } catch (err) {
+          return operatorApprovalFailure(err, ns, name, generation);
+        }
+        // Team copilot's view of the profile is gone once approved.
+        return NextResponse.json({ href: "/fleet/app-tilgang" });
       }
       default:
         return fail("Noe er galt med skjemaet. Last inn siden på nytt.", 400);

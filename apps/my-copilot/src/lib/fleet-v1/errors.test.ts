@@ -9,17 +9,22 @@ const reasons: string[] = JSON.parse(
 const outOfScope = [
   "AlreadyKilling",
   "AppAlreadyKnown",
+  "AutonomousNoMCP",
   "BindingNarrowed",
   "BindingNotReady",
   "BindingRevoked",
   "ClientIDChanged",
+  "JobNameAmbiguous",
   "JobNotActive",
   "KillSwitchOn",
   "LeaseEnded",
   "McpUnavailable",
   "NotTeamMember",
+  "OperatorApprovalNotNeeded",
   "OrdererUnknown",
   "OverSnapshotBudget",
+  "PrincipalMismatch",
+  "ProfilePrincipalChanged",
   "WorkloadInUse",
 ];
 

@@ -225,6 +225,7 @@ func TestRealPostgresBreakGlassOnlyEngages(t *testing.T) {
 	if st, _ := e.state(queued); st != "cancelled" {
 		t.Errorf("queued job after break-glass: %s", st)
 	}
+	wantStopped(t, e.db, queued, "Failed", stopKillSwitch, "System", "my-copilot down")
 	e.createJob(`{"kind":"review"}`)
 	if c, _ := e.claim(tok(1)); c != 204 {
 		t.Errorf("claim after break-glass: %d", c)

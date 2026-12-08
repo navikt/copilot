@@ -116,14 +116,14 @@ func TestRealPostgresRepositoryBindingOwnerID(t *testing.T) {
 	e.wantReason(http.StatusServiceUnavailable, ReasonServiceUnavailable, "POST", base, person("A111111"), bindingJSON("team-a", "app", 101, testOrgID))
 }
 
-func TestRealPostgresRepositoryBindingAppToken403(t *testing.T) {
+func TestRealPostgresRepositoryBindingAppToken401(t *testing.T) {
 	e := newRepoBindingEnv(t)
 	app := `claims:{"idtyp":"app","azp":"` + adminID + `","oid":"` + testOid("A111111") + `"}`
 	base := nsBase + "team-a/repositorybindings"
-	for _, rt := range [][2]string{{"GET", base}, {"POST", base}, {"GET", base + "/app"}, {"POST", base + "/app/approval"}, {"POST", base + "/app/revocation"}} {
-		e.wantReason(http.StatusForbidden, ReasonPersonTokenRequired, rt[0], rt[1], app, bindingJSON("team-a", "app", 101, testOrgID))
+	for _, rt := range [][2]string{{"GET", base}, {"POST", base}, {"GET", base + "/app"}, {"POST", base + "/app/approval"}, {"POST", base + "/app/revocation"}, {"PUT", base + "/app"}, {"DELETE", base + "/app"}} {
+		e.wantReason(http.StatusUnauthorized, ReasonPersonTokenRequired, rt[0], rt[1], app, bindingJSON("team-a", "app", 101, testOrgID))
 	}
-	// Existing routes keep 401 for the same token.
+	// The other /apis routes answer the same.
 	e.wantReason(http.StatusUnauthorized, ReasonPersonTokenRequired, "GET", nsBase+"team-a/mcpservers", app, "")
 }
 

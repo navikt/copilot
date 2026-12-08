@@ -96,6 +96,25 @@ type ActiveLease struct {
 	LeaseExpiresAt   time.Time `json:"lease_expires_at"`
 	// Command is continue or cancel (kill never matches). The Vertex proxy starts no call while it is cancel (#3369).
 	Command string `json:"command"`
+	// Principal, Profile and Grants come from the job row and its pinned profile generation, read in the
+	// same statement as the lease, so fleet-gateway never pairs a live lease with other grants (#3768).
+	Principal string       `json:"principal"`
+	Profile   LeaseProfile `json:"profile"`
+	Grants    []LeaseGrant `json:"grants"`
+}
+
+// LeaseProfile is the AgentProfile generation a job was ordered under.
+type LeaseProfile struct {
+	Namespace  string `json:"namespace"`
+	Name       string `json:"name"`
+	Generation int    `json:"generation"`
+}
+
+// LeaseGrant is one MCP grant of that generation: route "<namespace>/<name>", its tools and max_risk (lower case).
+type LeaseGrant struct {
+	Route   string   `json:"route"`
+	Tools   []string `json:"tools"`
+	MaxRisk string   `json:"max_risk"`
 }
 
 // HeartbeatRequest is POST /runtime/v1/heartbeat.
@@ -151,6 +170,47 @@ func jobAudit(ctx context.Context, tx pgx.Tx, by caller, action, team string, id
 	return store.InsertAudit(ctx, tx, jobAuditRow(by, action, team, id, auditRequestDetail(ctx, detail)))
 }
 
+// Stop causes: the reason on a stopped job's true condition (#3757).
+const (
+	stopCancelled       = "Cancelled"
+	stopKilled          = "Killed"
+	stopKillSwitch      = "KillSwitch"
+	stopSandboxRejected = "SandboxRejected"
+	stopBudgetExceeded  = "BudgetExceeded"
+	stopDeadline        = "DeadlineExceeded"
+	stopProfileNotLive  = "ProfileNotLive"
+)
+
+// How a new stop stamp meets an existing one: keepAny keeps any earlier stamp, keepKill keeps
+// only an earlier kill (a kill outranks a cancel), stampAlways replaces it (the job's end state follows it).
+const (
+	keepAny     = "IS NOT NULL"
+	keepKill    = "->>'kill' = 'true'"
+	stampAlways = "IS NULL AND false"
+)
+
+// stopSet is the SET clause recording why job alias a stopped. Every other argument is an SQL
+// expression; kind, by and client name the actor (by is the ident or app, never sent).
+func stopSet(a, keep, cause, kind, by, client, message string, kill bool) string {
+	return fmt.Sprintf(`stop = CASE WHEN %[1]s.stop %[2]s THEN %[1]s.stop ELSE jsonb_strip_nulls(jsonb_build_object('cause', %[3]s::text, 'kind', %[4]s::text, 'by', %[5]s::text, 'client', NULLIF(%[6]s::text, ''), 'message', NULLIF(%[7]s::text, ''), 'kill', %[8]t)) END`, a, keep, cause, kind, by, client, message, kill)
+}
+
+// systemStop is stopSet for fleet-control itself.
+func systemStop(a, keep, cause, message string, kill bool) string {
+	return stopSet(a, keep, "'"+cause+"'", "'System'", "'fleet-control'", "''", message, kill)
+}
+
+// switchReason is the reason of the kill switch in scope for job alias a, the team's before the global one.
+func switchReason(a string) string {
+	return `(SELECT k.reason FROM runtime_kill_switches k WHERE k.scope IN ('global', 'team:' || ` + a + `.team) ORDER BY k.scope = 'global' LIMIT 1)`
+}
+
+// stampStop records a stop fleet-control decided after the job's state changed; message is plain text.
+func stampStop(ctx context.Context, tx pgx.Tx, id int64, keep, cause, message string, kill bool) error {
+	_, err := tx.Exec(ctx, `UPDATE runtime_jobs j SET `+systemStop("j", keep, cause, "$2", kill)+` WHERE j.id = $1`, id, message)
+	return err
+}
+
 // SetJobCommand cancels or kills one job. A queued job stops at once; a
 // leased one gets the command on its next heartbeat.
 func (d *DB) SetJobCommand(ctx context.Context, by caller, team string, id int64, cmd, reason string) error {
@@ -174,7 +234,12 @@ func (d *DB) SetJobCommand(ctx context.Context, by caller, team string, id int64
 		default:
 			return refuse(http.StatusConflict, ReasonJobNotActive, "job is %s", state)
 		}
-		if _, err := tx.Exec(ctx, `UPDATE runtime_jobs SET command = $2, state = $3, updated_at = now() WHERE id = $1`, id, cmd, next); err != nil {
+		keep, cause := keepAny, stopCancelled
+		if cmd == cmdKill {
+			keep, cause = keepKill, stopKilled
+		}
+		if _, err := tx.Exec(ctx, `UPDATE runtime_jobs j SET command = $2, state = $3, updated_at = now(), `+stopSet("j", keep, "$4", "$5", "$6", "$7", "$8", cmd == cmdKill)+` WHERE id = $1`,
+			id, cmd, next, cause, cmp.Or(by.Kind, "User"), by.Ident, by.ClientID, reason); err != nil {
 			return err
 		}
 		return jobAudit(ctx, tx, by, "job_"+cmd, team, id, map[string]any{"before": state, "after": next, "reason": reason})
@@ -228,9 +293,9 @@ func (d *DB) SetKillSwitch(ctx context.Context, by caller, scope string, on bool
 			id   int64
 			team string
 		}
-		rows, err := tx.Query(ctx, `UPDATE runtime_jobs SET state = 'cancelled', command = 'cancel', updated_at = now()
+		rows, err := tx.Query(ctx, `UPDATE runtime_jobs j SET state = 'cancelled', command = 'cancel', updated_at = now(), `+systemStop("j", keepAny, stopKillSwitch, "$2", false)+`
 			WHERE id IN (SELECT id FROM runtime_jobs WHERE state = 'queued' AND ($1 = 'global' OR 'team:' || team = $1) ORDER BY id FOR UPDATE)
-			RETURNING id, team`, scope)
+			RETURNING id, team`, scope, reason)
 		if err != nil {
 			return err
 		}
@@ -299,7 +364,7 @@ func (d *DB) expireLeases(ctx context.Context, tx pgx.Tx) (int, error) {
 		return 0, err
 	}
 	for _, e := range all {
-		var team, state string
+		var team, state, cmd string
 		var overdue bool
 		// A passed deadline fails the job instead of requeueing it; kill and cancel still win.
 		if err := tx.QueryRow(ctx, `WITH o AS (SELECT COALESCE(`+d.deadline("oj")+` <= clock_timestamp(), false) AS overdue FROM runtime_jobs oj WHERE oj.id = $1)
@@ -310,8 +375,24 @@ func (d *DB) expireLeases(ctx context.Context, tx pgx.Tx) (int, error) {
 				WHEN o.overdue THEN 'failed'
 				WHEN on_expiry = 'requeue' AND attempts < max_attempts THEN 'queued'
 				ELSE 'failed' END
-			FROM o WHERE id = $1 RETURNING team, state, o.overdue AND command = 'continue' AND state = 'failed'`, e.job).Scan(&team, &state, &overdue); err != nil {
+			FROM o WHERE id = $1 RETURNING team, state, o.overdue AND command = 'continue' AND state = 'failed', command`, e.job).Scan(&team, &state, &overdue, &cmd); err != nil {
 			return 0, err
+		}
+		var stamp error
+		switch {
+		case overdue:
+			stamp = stampStop(ctx, tx, e.job, stampAlways, stopDeadline, "", false)
+		case state == "killed" && cmd != cmdKill:
+			// The shared kill-switch lock is held, so the switch that killed the job is still there.
+			var reason *string
+			if stamp = tx.QueryRow(ctx, `SELECT `+switchReason("t")+` FROM (SELECT $1::text AS team) t`, team).Scan(&reason); stamp == nil {
+				stamp = stampStop(ctx, tx, e.job, keepKill, stopKillSwitch, deref(reason), true)
+			}
+		case state == "cancelled" && cmd != cmdCancel:
+			stamp = stampStop(ctx, tx, e.job, keepAny, stopProfileNotLive, "", false)
+		}
+		if stamp != nil {
+			return 0, stamp
 		}
 		detail := map[string]any{"lease_id": e.lease, "after": state}
 		if overdue {
@@ -354,7 +435,7 @@ func (d *DB) failOverdueQueued(ctx context.Context, tx pgx.Tx) error {
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(`+killSwitchLock+`)`); err != nil {
 		return err
 	}
-	rows, err := tx.Query(ctx, `UPDATE runtime_jobs SET state = 'failed', result = jsonb_build_object('code', $1::text), updated_at = now()
+	rows, err := tx.Query(ctx, `UPDATE runtime_jobs j SET state = 'failed', result = jsonb_build_object('code', $1::text), updated_at = now(), `+systemStop("j", stampAlways, stopDeadline, "''", false)+`
 		WHERE id IN (SELECT q.id FROM runtime_jobs q WHERE q.state = 'queued' AND `+d.deadline("q")+` <= clock_timestamp() ORDER BY q.id FOR UPDATE SKIP LOCKED)
 		RETURNING id, team`, reasonMaxRuntime)
 	if err != nil {
@@ -430,7 +511,7 @@ func sweepIntervalFromEnv() (time.Duration, error) {
 // before v1alpha1) is never live. An app's job also needs its workload
 // binding (jobBindingLive).
 const jobProfileLive = orderableProfileSQL + `r.namespace = j.submitted_spec->'agentProfile'->>'namespace' AND r.name = j.submitted_spec->'agentProfile'->>'name'
-	AND g.generation = j.agent_profile_generation AND ` + profileGrantsLiveSQL + ` AND ` + jobBindingLive
+	AND g.generation = j.agent_profile_generation AND g.spec->>'principal' = j.principal AND ` + profileGrantsLiveSQL + ` AND ` + jobBindingLive
 
 // jobBindingLive: a person's job from my-copilot has no binding. An app's
 // job needs its binding unrevoked, still naming the job's profile, and the
@@ -443,7 +524,9 @@ const jobBindingLive = `(CASE WHEN j.workload_binding_uid IS NULL THEN j.orderer
 	ELSE EXISTS (SELECT 1 FROM workload_binding_resources br
 		JOIN workload_binding_generations bg ON bg.namespace = br.namespace AND bg.name = br.name AND bg.generation = br.published_generation
 		JOIN workload_binding_workloads bw ON bw.namespace = br.namespace AND bw.name = br.name AND bw.generation = br.published_generation
-		WHERE br.uid = j.workload_binding_uid AND NOT br.revoked AND bg.revoked_at IS NULL AND bw.live AND bw.client_id = j.workload_client_id
+		WHERE br.uid = j.workload_binding_uid AND NOT br.revoked AND bg.revoked_at IS NULL AND bg.principal = j.principal
+		  AND NOT EXISTS (SELECT 1 FROM agent_profile_resources spr WHERE spr.namespace = bg.namespace AND spr.name = bg.spec->'profileRef'->>'name'
+		    AND spr.principal_changed_at IS NOT NULL AND (bg.approved_at IS NULL OR bg.approved_at <= spr.principal_changed_at)) AND bw.live AND bw.client_id = j.workload_client_id
 		  AND br.namespace = j.submitted_spec->'agentProfile'->>'namespace' AND bg.spec->'profileRef'->>'name' = j.submitted_spec->'agentProfile'->>'name'
 		  AND NOT EXISTS (SELECT 1 FROM workload_binding_generations rg WHERE rg.namespace = br.namespace AND rg.name = br.name
 		    AND rg.revoked_at IS NOT NULL AND rg.generation >= j.workload_binding_generation)
@@ -547,16 +630,29 @@ func (d *DB) Claim(ctx context.Context, runtime, token string, ttl time.Duration
 // errV1NotFound, so the caller cannot tell which jobs exist or how far a job has come.
 func (d *DB) ActiveLease(ctx context.Context, team string, jobID int64, attempt int) (*ActiveLease, error) {
 	var l ActiveLease
+	var grants string
 	// One statement: the expiry, the attempt, the profile and the binding are read together, so a heartbeat,
 	// a reclaim or a profile or binding change cannot slip between reads.
-	err := d.pool.QueryRow(ctx, `SELECT LEAST(l.expires_at, `+d.deadline("j")+`), `+strings.ReplaceAll(ttlSQL, "expires_at", "LEAST(l.expires_at, "+d.deadline("j")+")")+`, j.id, j.team, j.attempts, l.id::text, j.command, j.workload_client_id::text
+	err := d.pool.QueryRow(ctx, `SELECT LEAST(l.expires_at, `+d.deadline("j")+`), `+strings.ReplaceAll(ttlSQL, "expires_at", "LEAST(l.expires_at, "+d.deadline("j")+")")+`, j.id, j.team, j.attempts, l.id::text, j.command, j.workload_client_id::text,
+		j.principal, j.submitted_spec->'agentProfile'->>'namespace', j.submitted_spec->'agentProfile'->>'name', j.agent_profile_generation,
+		(SELECT COALESCE(pg.spec->'grants', '[]') FROM agent_profile_generations pg WHERE pg.namespace = j.submitted_spec->'agentProfile'->>'namespace'
+		   AND pg.name = j.submitted_spec->'agentProfile'->>'name' AND pg.generation = j.agent_profile_generation)::text
 		`+d.activeLeaseFrom(), jobID, team, attempt).
-		Scan(&l.LeaseExpiresAt, &l.LeaseTTLSeconds, &l.JobID, &l.Team, &l.Attempt, &l.LeaseID, &l.Command, &l.WorkloadClientID)
+		Scan(&l.LeaseExpiresAt, &l.LeaseTTLSeconds, &l.JobID, &l.Team, &l.Attempt, &l.LeaseID, &l.Command, &l.WorkloadClientID,
+			&l.Principal, &l.Profile.Namespace, &l.Profile.Name, &l.Profile.Generation, &grants)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errV1NotFound
 	}
 	if err != nil {
 		return nil, err
+	}
+	var spec []AgentGrantV1
+	if err := json.Unmarshal([]byte(grants), &spec); err != nil {
+		return nil, fmt.Errorf("profile grants of job %d: %w", jobID, err)
+	}
+	l.Grants = make([]LeaseGrant, 0, len(spec))
+	for _, g := range spec {
+		l.Grants = append(l.Grants, LeaseGrant{Route: g.ServerRef.key(), Tools: g.AllowedTools, MaxRisk: strings.ToLower(g.MaxRisk)})
 	}
 	return &l, nil
 }
@@ -635,10 +731,13 @@ func (d *DB) Heartbeat(ctx context.Context, runtime, leaseID string, ttl time.Du
 		if err != nil {
 			return err
 		}
-		var switched bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM runtime_kill_switches WHERE scope IN ('global', 'team:' || $1))`, team).Scan(&switched); err != nil {
+		// The reason is read with the check, so a switch released in between still names its reason.
+		var swReason *string
+		if err := tx.QueryRow(ctx, `SELECT `+switchReason("t")+` FROM (SELECT $1::text AS team) t`, team).Scan(&swReason); err != nil {
 			return err
 		}
+		switched, swMsg := swReason != nil, deref(swReason)
+		byCommand := cmd == cmdKill
 		if switched {
 			cmd = cmdKill
 		}
@@ -650,7 +749,7 @@ func (d *DB) Heartbeat(ctx context.Context, runtime, leaseID string, ttl time.Du
 			if !live {
 				// Same as a cancel through SetJobCommand: delivered below, the sweeper ends the job.
 				cmd = cmdCancel
-				if _, err := tx.Exec(ctx, `UPDATE runtime_jobs SET command = 'cancel', updated_at = now() WHERE id = $1`, job); err != nil {
+				if _, err := tx.Exec(ctx, `UPDATE runtime_jobs j SET command = 'cancel', updated_at = now(), `+systemStop("j", keepAny, stopProfileNotLive, "''", false)+` WHERE id = $1`, job); err != nil {
 					return err
 				}
 				if err := jobAudit(ctx, tx, caller{Kind: "Application", Ident: runtime}, "job_cancel", team, job, map[string]any{"before": "leased", "after": "leased", "reason": "agent profile is no longer live"}); err != nil {
@@ -665,6 +764,11 @@ func (d *DB) Heartbeat(ctx context.Context, runtime, leaseID string, ttl time.Du
 			}
 			if _, err := tx.Exec(ctx, `UPDATE runtime_jobs SET state = 'killed', command = 'kill', updated_at = now() WHERE id = $1`, job); err != nil {
 				return err
+			}
+			if switched && !byCommand {
+				if err := stampStop(ctx, tx, job, keepKill, stopKillSwitch, swMsg, true); err != nil {
+					return err
+				}
 			}
 			return jobAudit(ctx, tx, caller{Kind: "Application", Ident: runtime}, "kill_delivered", team, job, map[string]any{"lease_id": leaseID, "kill_switch": switched})
 		}
@@ -699,10 +803,12 @@ func (d *DB) Finish(ctx context.Context, runtime, leaseID string, ok bool, code,
 		if err != nil {
 			return err
 		}
-		var switched bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM runtime_kill_switches WHERE scope IN ('global', 'team:' || $1))`, team).Scan(&switched); err != nil {
+		// The reason is read with the check, so a switch released in between still names its reason.
+		var swReason *string
+		if err := tx.QueryRow(ctx, `SELECT `+switchReason("t")+` FROM (SELECT $1::text AS team) t`, team).Scan(&swReason); err != nil {
 			return err
 		}
+		switched, swMsg := swReason != nil, deref(swReason)
 		live, liveErr := jobLive(ctx, tx, job)
 		if liveErr != nil {
 			return liveErr
@@ -730,6 +836,18 @@ func (d *DB) Finish(ctx context.Context, runtime, leaseID string, ok bool, code,
 		}
 		if tag.RowsAffected() == 0 {
 			return refuse(http.StatusGone, ReasonLeaseEnded, "lease is no longer held; stop the job")
+		}
+		var stamp error
+		switch {
+		case state == "killed" && cmd != cmdKill:
+			stamp = stampStop(ctx, tx, job, keepKill, stopKillSwitch, swMsg, true)
+		case state == "failed" && code == codeSandboxRejected:
+			stamp = stampStop(ctx, tx, job, stampAlways, stopSandboxRejected, "", false)
+		case state == "cancelled" && cmd != cmdCancel:
+			stamp = stampStop(ctx, tx, job, keepAny, stopProfileNotLive, "", false)
+		}
+		if stamp != nil {
+			return stamp
 		}
 		return jobAudit(ctx, tx, caller{Kind: "Application", Ident: runtime}, "job_"+state, team, job, map[string]any{"lease_id": leaseID, "code": code, "reported_ok": ok})
 	})

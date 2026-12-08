@@ -58,6 +58,7 @@ export const ACTIONS: Record<string, string> = {
   workload_binding_withdrawn: "Erstattet av en ny innsending",
   workload_binding_team_approved: "Godkjent av teamet",
   workload_binding_operator_approved: "Godkjent av team copilot",
+  agent_profile_operator_approved: "Godkjent av team copilot",
   workload_binding_published: "Tatt i bruk",
   workload_binding_revoked: "Tilgang fjernet",
   approval_expired: "Versjonen utløp",

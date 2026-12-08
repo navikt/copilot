@@ -125,6 +125,27 @@ export function teamApprovalFailure(err: unknown, team: string, name: string, ge
   return failure(err, team, name, generation, "agentprofilen");
 }
 
+/** Team copilot's approval of an agent profile (F154): each refusal says what to do next. */
+export function operatorApprovalFailure(err: unknown, team: string, name: string, generation: number) {
+  const fce = err instanceof FleetControlError ? err : null;
+  const status = fce?.status ?? 0;
+  const reason = fce?.reason ?? "";
+  const ctx = { team, name, generation };
+  if (status === 403 && reason === "SelfApproval")
+    return fail(`Du sendte inn eller godkjente versjon ${generation}. En annen på team copilot må godkjenne den.`, 403);
+  if (status === 403) return fail("Bare team copilot kan godkjenne dette.", 403);
+  if (status === 404) return fail("Agentprofilen venter ikke lenger på team copilot. Last inn siden på nytt.", 404);
+  if (status === 409 && reason === "OperatorApprovalNotNeeded")
+    return fail(REASONS.OperatorApprovalNotNeeded.text(ctx), 409);
+  if (status === 409)
+    return fail(
+      `Versjon ${generation} er endret, allerede godkjent, eller ikke godkjent av ${team} ennå. Last inn siden på nytt.`,
+      409
+    );
+  if (status === 410) return fail(`Versjonen er utløpt. Noen på ${team} må sende inn agentprofilen på nytt.`, 410);
+  return failure(err, team, name, generation, "agentprofilen");
+}
+
 /**
  * App-tilgang (WorkloadBinding): the reason picks the message. An unknown reason never reaches the page: it gets a
  * safe default by status, since the reason is fleet-control's data.
@@ -139,7 +160,7 @@ export function workloadFailure(err: unknown, team: string, name: string, genera
     return fail(operator ? REASONS.NotOperatorTeam.workload() : `Bare medlemmer av ${team} kan gjøre dette.`, 403);
   if (status === 404) return fail(REASONS.NotFound.workload(), 404);
   if (status === 409) return fail(REASONS.StaleResourceVersion.workload(), 409);
-  if (status === 410) return fail(REASONS.Expired.workload({ team, name, generation }), 410);
+  if (status === 410) return fail(REASONS.PendingExpired.workload({ team, name, generation }), 410);
   if (status === 400 || status === 422) {
     const f = fce?.fields ?? [];
     if (f.some((x) => x.startsWith("spec.profileRef")))

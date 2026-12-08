@@ -67,6 +67,7 @@ describe("fleet-control contract", () => {
       "AlreadyKilling",
       "BindingNarrowed",
       "BindingRevoked",
+      "JobNameAmbiguous",
       "JobNotActive",
       "KillSwitchOn",
       "LeaseEnded",
