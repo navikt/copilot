@@ -247,7 +247,7 @@ func (s *server) budget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req BudgetRequest
-	if err := decodeBody(w, r, &req); err != nil {
+	if err = decodeBody(w, r, &req); err != nil {
 		writeAPIError(w, "budget", err)
 		return
 	}
