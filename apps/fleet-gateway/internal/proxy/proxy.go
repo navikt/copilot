@@ -352,6 +352,15 @@ func (g *Handler) MCP(route routing.Route) http.HandlerFunc {
 					return
 				}
 				ownsReqSession = true
+			} else if rc.Agent {
+				// An agent may only use sessions bound to its own run; an unbound
+				// id could be another caller's live upstream session.
+				outcome = "mcp_session_mismatch"
+				httpx.WriteJSON(w, http.StatusForbidden, map[string]string{
+					"error":   "forbidden",
+					"message": "Mcp-Session-Id is not bound to this agent run",
+				})
+				return
 			}
 		}
 

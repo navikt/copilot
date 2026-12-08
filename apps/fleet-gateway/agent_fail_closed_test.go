@@ -38,7 +38,9 @@ func TestAgent_IncompleteIdentityRefused(t *testing.T) {
 	noJob.Job = ""
 	noAttempt.Attempt = ""
 	noProfile.Profile = ""
-	for name, c := range map[string]policy.Caller{"max_risk": noRisk, "job": noJob, "attempt": noAttempt, "profile": noProfile} {
+	blankJob := full
+	blankJob.Job = "  "
+	for name, c := range map[string]policy.Caller{"max_risk": noRisk, "job": noJob, "attempt": noAttempt, "profile": noProfile, "blank_job": blankJob} {
 		t.Run(name, func(t *testing.T) {
 			_, got, code, _ := auditRisk(t, `{"jsonrpc":"2.0","id":1,"method":"initialize"}`, agentSetup(&c, "report", "Aapen", map[string]bool{"get": true}, nil), nil)
 			if code != http.StatusForbidden || got != nil {
@@ -94,6 +96,13 @@ func TestAgent_MethodAllowlist(t *testing.T) {
 		}
 		if _, got, code, _ := auditRisk(t, body, agentSetup(nil, "enforce", "Aapen", tools, risks), nil); code != http.StatusOK || got == nil {
 			t.Errorf("human %s: code=%d, want 200", body, code)
+		}
+	}
+	// Batches an agent may not send even though a person may.
+	for _, body := range []string{`[]`, `[null]`, `[[{"jsonrpc":"2.0","id":1,"method":"resources/read"}]]`} {
+		audit, got, code, _ := auditRisk(t, body, agentSetup(&c, "enforce", "Aapen", tools, risks), nil)
+		if code != http.StatusForbidden || got != nil || audit["decision_reason"] != policy.ReasonAgentMethod {
+			t.Errorf("agent %s: code=%d reason=%v, want 403 %s", body, code, audit["decision_reason"], policy.ReasonAgentMethod)
 		}
 	}
 	allowed := []string{
@@ -157,7 +166,25 @@ func TestAgent_MCPSessionKeyedOnRun(t *testing.T) {
 		}
 	}
 	current = &run1
+	if rec := mcpPost(te, token, "never-bound"); rec.Code != http.StatusForbidden {
+		t.Errorf("agent on an unbound session id: got %d, want 403", rec.Code)
+	}
 	if rec := mcpPost(te, token, "upstream-issued-agent"); rec.Code != http.StatusOK {
 		t.Fatalf("same run on own session: got %d", rec.Code)
+	}
+}
+
+// Guard 3: a bodyless agent request may not carry dispatch headers.
+func TestAgent_BodylessDispatchHeadersRefused(t *testing.T) {
+	c := testAgent(policy.RiskWrite)
+	setup := agentSetup(&c, "enforce", "Aapen", map[string]bool{"get": true}, nil)
+	for _, h := range []string{"Mcp-Method", "Mcp-Name"} {
+		_, got, code, _ := auditRequest(t, http.MethodDelete, "", http.Header{h: {"resources/read"}}, setup, nil)
+		if code != http.StatusForbidden || got != nil {
+			t.Errorf("agent DELETE with %s: code=%d, want 403", h, code)
+		}
+	}
+	if _, _, code, _ := auditRequest(t, http.MethodDelete, "", nil, setup, nil); code != http.StatusOK {
+		t.Errorf("agent DELETE without dispatch headers: code=%d, want 200", code)
 	}
 }

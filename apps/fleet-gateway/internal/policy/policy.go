@@ -449,12 +449,19 @@ func toolPolicyDecision(body []byte, allowed map[string]bool, agent bool) (allow
 			return false, reason
 		}
 	case json.Delim('['):
+		// An agent batch must be non-empty and hold only request objects.
+		if agent && !dec.More() {
+			return false, ReasonAgentMethod
+		}
 		for dec.More() {
 			tok, err := dec.Token()
 			if err != nil {
 				return false, ReasonAmbiguous
 			}
 			if tok != json.Delim('{') {
+				if agent {
+					return false, ReasonAgentMethod
+				}
 				if !auditSkip(dec, tok) {
 					return false, ReasonAmbiguous
 				}
@@ -608,6 +615,11 @@ func Decide(httpMethod string, allowed map[string]bool, ext Extensions, h http.H
 		return Decision{Reason: ReasonAmbiguous, NonPostBody: true}
 	}
 	if httpMethod != http.MethodPost {
+		// Mcp-Method/Mcp-Name on a bodyless agent request would reach an
+		// upstream that dispatches on them without any method check.
+		if agent && (h.Get("Mcp-Method") != "" || h.Get("Mcp-Name") != "") {
+			return Decision{Reason: ReasonAgentMethod}
+		}
 		return d
 	}
 	audit := scanJSONRPCAudit(body)

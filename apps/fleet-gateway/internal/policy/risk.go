@@ -60,7 +60,7 @@ type Caller struct {
 // AgentComplete reports whether an agent caller names its run and max_risk.
 // The gateway refuses an agent caller that does not (#3734).
 func (c Caller) AgentComplete() bool {
-	return c.MaxRisk >= RiskRead && c.MaxRisk <= RiskWrite && c.Profile != "" && c.Job != "" && c.Attempt != ""
+	return c.MaxRisk >= RiskRead && c.MaxRisk <= RiskWrite && strings.TrimSpace(c.Profile) != "" && strings.TrimSpace(c.Job) != "" && strings.TrimSpace(c.Attempt) != ""
 }
 
 // SessionOwner is the MCP session owner for navIdent calling as c. An agent
