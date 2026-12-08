@@ -106,6 +106,7 @@ export const REASONS = {
   },
   NotPublished: { v1: [404, "not_found"] },
   NotServerOwnerTeam: { v1: [403, "forbidden"] },
+  NotTeamMember: {},
   OrdererUnknown: {},
   OverSnapshotBudget: {},
   OverTeamBudget: { v1: [429, "rate_limited"] },

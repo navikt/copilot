@@ -17,9 +17,9 @@ func TestRealPostgresIdentityIssuerSubject(t *testing.T) {
 
 	// New writes: refused without an issuer, both forms with one.
 	entraIssuer = ""
-	e.want(503, "POST", nsBase+"team-a/agentjobs", delegated("B444444"), jobJSON("team-a", "refused", ""))
+	e.want(503, "POST", nsBase+"team-a/agentjobs", delegated("A333333"), jobJSON("team-a", "refused", ""))
 	entraIssuer = testIssuer
-	e.want(201, "POST", nsBase+"team-a/agentjobs", delegated("B444444"), jobJSON("team-a", "first", ""))
+	e.want(201, "POST", nsBase+"team-a/agentjobs", delegated("A333333"), jobJSON("team-a", "first", ""))
 	e.want(201, "POST", nsBase+"team-a/agentjobs", person("A111111"), jobJSON("team-a", "mine", studioRef))
 	if err := e.db.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE name = 'first' AND orderer_issuer = $1 AND orderer_client = orderer_client_id AND orderer_sub = orderer_subject),
 		count(*) FILTER (WHERE name = 'mine' AND orderer_issuer IS NULL AND orderer_client IS NULL AND orderer_sub IS NULL) FROM runtime_jobs`, testIssuer).Scan(&withOrderer, &persons); err != nil || withOrderer != 1 || persons != 1 {
