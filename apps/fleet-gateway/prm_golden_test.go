@@ -22,7 +22,6 @@ func TestPRMGolden(t *testing.T) {
 		t.Run(env.name, func(t *testing.T) {
 			setBaseValidEnv(t)
 			t.Setenv("BASE_URL", env.baseURL)
-			t.Setenv("PILOT_ROUTES_FILE", "pilot-routes."+env.name+".yaml")
 			t.Setenv("PRIMARY_RESOURCE", env.primary)
 			t.Setenv("ROUTES_SOURCE", "fleet-control")
 			t.Setenv("FLEET_CONTROL_URL", "http://fleet-control")
@@ -43,11 +42,11 @@ func TestPRMGolden(t *testing.T) {
 			got := append([]byte(rec.Result().Status+"\n"+rec.Header().Get("Content-Type")+"\n"), body...)
 			golden := "testdata/prm_" + env.name + ".golden"
 			if *updatePRMGolden {
-				if err := os.WriteFile(golden, got, 0o600); err != nil {
+				if err = os.WriteFile(golden, got, 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
-			want, err := os.ReadFile(golden)
+			want, err := os.ReadFile(golden) //nolint:gosec // fixed testdata path
 			if err != nil {
 				t.Fatal(err)
 			}

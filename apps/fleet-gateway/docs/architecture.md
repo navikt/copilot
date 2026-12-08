@@ -1,8 +1,7 @@
 # fleet-gateway architecture
 
 fleet-gateway is an OAuth 2.1 authorization server in front of Entra ID and an
-MCP reverse proxy for the routes it reads from fleet-control (dev and prod;
-`pilot-routes.*.yaml` with `ROUTES_SOURCE=git`). This page records the
+MCP reverse proxy for the routes it reads from fleet-control. This page records the
 current package layout, the target layout and the order of the moves (#2926).
 
 ## Current structure

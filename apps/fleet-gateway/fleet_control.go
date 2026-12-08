@@ -24,11 +24,10 @@ import (
 	"github.com/navikt/copilot/fleet-gateway/internal/routing"
 )
 
-// Routes come from the Git file (PILOT_ROUTES_FILE) unless ROUTES_SOURCE is
-// fleet-control (#2641). Then the gateway serves no routes from the file: MCP
-// routes answer 503 and /ready fails until the first valid snapshot (#2797),
-// live or stored (#2892).
-// The file only pins the primary resource.
+// Routes come from fleet-control (#2641). Until the first valid snapshot, live
+// or stored (#2892), MCP routes answer 503 and /ready fails (#2797). The git
+// source only serves routes set in code by tests. PRIMARY_RESOURCE pins the
+// resource every snapshot must keep.
 const (
 	routesSourceGit          = "git"
 	routesSourceFleetControl = "fleet-control"

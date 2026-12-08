@@ -1,18 +1,12 @@
 package main
 
 import (
-	"flag"
-	"fmt"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/navikt/copilot/fleet-gateway/internal/routing"
 )
-
-var updateCELGolden = flag.Bool("update-cel-golden", false, "rewrite testdata/agentgateway_cel_golden.txt")
 
 // agentgatewayToolRule renders a route's tool allowlist as the agentgateway
 // mcpAuthorization CEL rule that allows the same tools. It is test-only: the
@@ -56,37 +50,43 @@ func celAllowed(t *testing.T, rule, tool string) bool {
 }
 
 func TestAgentgatewayCELMatchesAllowlist(t *testing.T) {
-	var golden strings.Builder
-	for _, file := range []string{"pilot-routes.dev.yaml", "pilot-routes.prod.yaml"} {
-		routes, err := routing.Load(file)
-		if err != nil {
-			t.Fatalf("%s: %v", file, err)
-		}
-		fmt.Fprintf(&golden, "# %s\n", file)
-		for _, r := range routes {
-			rule := agentgatewayToolRule(r)
-			fmt.Fprintf(&golden, "%s: %s\n", r.Route, rule)
-			probes := append([]string{"", "delete_all", "not-a-tool", "\"]||true"}, r.Tools...)
-			for _, p := range probes {
-				want := r.AllowedTools == nil || r.AllowedTools[p]
-				if got := celAllowed(t, rule, p); got != want {
-					t.Errorf("%s %s: tool %q allowed=%v by CEL, %v by gateway", file, r.Route, p, got, want)
-				}
-			}
-		}
-	}
-
-	path := filepath.Join("testdata", "agentgateway_cel_golden.txt")
-	if *updateCELGolden {
-		if err := os.WriteFile(path, []byte(golden.String()), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	want, err := os.ReadFile(path) //nolint:gosec // fixed testdata path
+	routes, err := parseRoutes(t, []byte(`version: 2
+routes:
+  - route: /mcp/copilot/test
+    team: copilot
+    target: dev-gcp:copilot:fleet-echo
+    upstream_url: http://fleet-echo.copilot/
+    tools: [whoami]
+  - route: /mcp/copilot/dolly
+    team: copilot
+    target: dev-gcp:copilot:mcp-dolly
+    upstream_url: http://mcp-dolly.copilot/
+    tools: [dolly_current_user, dolly.search, create-order]
+  - route: /mcp/copilot/open
+    team: copilot
+    target: dev-gcp:copilot:open
+    upstream_url: http://open.copilot/
+    passAllTools: true
+`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if golden.String() != string(want) {
-		t.Errorf("CEL rules changed; rerun with -update-cel-golden and review:\n%s", golden.String())
+	wantRules := []string{
+		`mcp.tool.name in ["whoami"]`,
+		`mcp.tool.name in ["dolly_current_user", "dolly.search", "create-order"]`,
+		`true`,
+	}
+	for i, r := range routes {
+		rule := agentgatewayToolRule(r)
+		if rule != wantRules[i] {
+			t.Errorf("%s: rule %s, want %s", r.Route, rule, wantRules[i])
+		}
+		probes := append([]string{"", "delete_all", "not-a-tool", "\"]||true"}, r.Tools...)
+		for _, p := range probes {
+			want := r.AllowedTools == nil || r.AllowedTools[p]
+			if got := celAllowed(t, rule, p); got != want {
+				t.Errorf("%s: tool %q allowed=%v by CEL, %v by gateway", r.Route, p, got, want)
+			}
+		}
 	}
 }

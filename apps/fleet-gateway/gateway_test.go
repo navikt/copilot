@@ -279,6 +279,7 @@ func newTestEnvWithUpstream(t *testing.T, upstream http.Handler) *testEnv {
 		BaseURL:             baseURL,
 		AllowedClientIDs:    map[string]bool{te.clientID: true},
 		AllowedRedirectURIs: map[string]bool{te.redirectURI: true},
+		PrimaryResource:     te.resource,
 		Routes: []routing.Route{
 			{
 				Route:       "/mcp/team-etterlevelse/etterlevelse",

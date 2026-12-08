@@ -30,7 +30,11 @@ func loadSnapshotRoutes(t *testing.T, path string) []routing.Route {
 }
 
 func TestRouteDiffFixtures(t *testing.T) {
-	file, err := routing.Load("testdata/routediff/routes.yaml")
+	raw, err := os.ReadFile("testdata/routediff/routes.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := parseRoutes(t, raw)
 	if err != nil {
 		t.Fatal(err)
 	}

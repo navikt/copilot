@@ -1,8 +1,6 @@
 package main
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -24,13 +22,14 @@ func setBaseValidEnv(t *testing.T) {
 	t.Setenv("NAIS_TOKEN_INTROSPECTION_ENDPOINT", "http://127.0.0.1:3000/api/v1/introspect")
 	t.Setenv("IDENTITY_SOURCE", "")
 	t.Setenv("TEAM_TOKEN_STRATEGY", "")
-	t.Setenv("PILOT_ROUTES_FILE", "pilot-routes.dev.yaml")
+	t.Setenv("PRIMARY_RESOURCE", "https://fleet-gateway.intern.dev.nav.no/mcp/copilot/test")
 	t.Setenv("SESSION_STORE", "")
 	t.Setenv("RT_STORAGE", "")
-	t.Setenv("ROUTES_SOURCE", "")
-	t.Setenv("FLEET_CONTROL_URL", "")
-	t.Setenv("FLEET_CONTROL_AUDIENCE", "")
-	t.Setenv("NAIS_TOKEN_ENDPOINT", "")
+	t.Setenv("ROUTES_SOURCE", "fleet-control")
+	t.Setenv("ROUTES_SHADOW_SOURCE", "")
+	t.Setenv("FLEET_CONTROL_URL", "http://fleet-control")
+	t.Setenv("FLEET_CONTROL_AUDIENCE", "api://dev-gcp.copilot.fleet-control/.default")
+	t.Setenv("NAIS_TOKEN_ENDPOINT", "http://127.0.0.1:3000/api/v1/token")
 }
 
 func TestLoadConfig_FailClosed(t *testing.T) {
@@ -45,9 +44,24 @@ func TestLoadConfig_FailClosed(t *testing.T) {
 			wantError: "",
 		},
 		{
-			name:      "missing pilot routes file fails closed",
-			override:  map[string]string{"PILOT_ROUTES_FILE": ""},
-			wantError: "PILOT_ROUTES_FILE is required",
+			name:      "missing primary resource fails closed",
+			override:  map[string]string{"PRIMARY_RESOURCE": ""},
+			wantError: "PRIMARY_RESOURCE",
+		},
+		{
+			name:      "primary resource on another host fails closed",
+			override:  map[string]string{"PRIMARY_RESOURCE": "https://evil.example/mcp/copilot/test"},
+			wantError: "PRIMARY_RESOURCE",
+		},
+		{
+			name:      "primary resource outside /mcp/<namespace>/<name> fails closed",
+			override:  map[string]string{"PRIMARY_RESOURCE": "https://fleet-gateway.intern.dev.nav.no/mcp/copilot"},
+			wantError: "PRIMARY_RESOURCE",
+		},
+		{
+			name:      "git source without routes fails closed",
+			override:  map[string]string{"ROUTES_SOURCE": "git"},
+			wantError: "must not be empty",
 		},
 		{
 			name:      "unknown routes source fails closed",
@@ -56,17 +70,17 @@ func TestLoadConfig_FailClosed(t *testing.T) {
 		},
 		{
 			name:      "fleet-control source without URL fails closed",
-			override:  map[string]string{"ROUTES_SOURCE": "fleet-control", "NAIS_TOKEN_ENDPOINT": "http://127.0.0.1:3000/api/v1/token", "FLEET_CONTROL_AUDIENCE": "api://x/.default"}, //nolint:gosec // env names, not credentials
+			override:  map[string]string{"ROUTES_SOURCE": "fleet-control", "FLEET_CONTROL_URL": "", "NAIS_TOKEN_ENDPOINT": "http://127.0.0.1:3000/api/v1/token", "FLEET_CONTROL_AUDIENCE": "api://x/.default"}, //nolint:gosec // env names, not credentials
 			wantError: "invalid FLEET_CONTROL_URL",
 		},
 		{
 			name:      "fleet-control source without Texas fails closed",
-			override:  map[string]string{"ROUTES_SOURCE": "fleet-control", "FLEET_CONTROL_URL": "http://fleet-control", "FLEET_CONTROL_AUDIENCE": "api://x/.default"},
+			override:  map[string]string{"ROUTES_SOURCE": "fleet-control", "FLEET_CONTROL_URL": "http://fleet-control", "NAIS_TOKEN_ENDPOINT": "", "FLEET_CONTROL_AUDIENCE": "api://x/.default"},
 			wantError: "invalid NAIS_TOKEN_ENDPOINT",
 		},
 		{
 			name:      "fleet-control source without audience fails closed",
-			override:  map[string]string{"ROUTES_SOURCE": "fleet-control", "FLEET_CONTROL_URL": "http://fleet-control", "NAIS_TOKEN_ENDPOINT": "http://127.0.0.1:3000/api/v1/token"}, //nolint:gosec // env names, not credentials
+			override:  map[string]string{"ROUTES_SOURCE": "fleet-control", "FLEET_CONTROL_URL": "http://fleet-control", "NAIS_TOKEN_ENDPOINT": "http://127.0.0.1:3000/api/v1/token", "FLEET_CONTROL_AUDIENCE": ""}, //nolint:gosec // env names, not credentials
 			wantError: "FLEET_CONTROL_AUDIENCE is required",
 		},
 		{
@@ -86,7 +100,7 @@ func TestLoadConfig_FailClosed(t *testing.T) {
 		},
 		{
 			name:      "shadow source without audience fails closed",
-			override:  map[string]string{"ROUTES_SHADOW_SOURCE": "fleet-control", "FLEET_CONTROL_URL": "http://fleet-control", "NAIS_TOKEN_ENDPOINT": "http://127.0.0.1:3000/api/v1/token"}, //nolint:gosec // env names, not credentials
+			override:  map[string]string{"ROUTES_SOURCE": "", "ROUTES_SHADOW_SOURCE": "fleet-control", "FLEET_CONTROL_URL": "http://fleet-control", "NAIS_TOKEN_ENDPOINT": "http://127.0.0.1:3000/api/v1/token", "FLEET_CONTROL_AUDIENCE": ""}, //nolint:gosec // env names, not credentials
 			wantError: "FLEET_CONTROL_AUDIENCE is required",
 		},
 		{
@@ -224,7 +238,7 @@ func TestLoadConfig_FailClosed(t *testing.T) {
 	}
 }
 
-func TestPilotRoutesValidation(t *testing.T) {
+func TestRouteValidation(t *testing.T) {
 	tests := []struct {
 		name      string
 		content   string
@@ -262,11 +276,6 @@ routes:
 			name:      "empty routes fails closed",
 			content:   "version: 2\nroutes: []\n",
 			wantError: "must not be empty",
-		},
-		{
-			name:      "unsupported version fails closed",
-			content:   "version: 3\nroutes:\n  - route: /mcp/n/a\n    team: t\n    target: c:n:a\n    upstream_url: http://a.n\n    passAllTools: true\n",
-			wantError: "unsupported pilot routes version",
 		},
 		{
 			name: "duplicate routes fail closed",
@@ -414,14 +423,7 @@ routes:
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "routes.yaml")
-			if err := os.WriteFile(path, []byte(tt.content), 0o600); err != nil {
-				t.Fatalf("write temp routes file: %v", err)
-			}
-			setBaseValidEnv(t)
-			t.Setenv("PILOT_ROUTES_FILE", path)
-
-			_, err := loadConfigFromEnv()
+			_, err := parseRoutes(t, []byte(tt.content))
 			if tt.wantError == "" {
 				if err != nil {
 					t.Fatalf("expected no error, got %v", err)
@@ -435,44 +437,6 @@ routes:
 				t.Fatalf("expected error containing %q, got %v", tt.wantError, err)
 			}
 		})
-	}
-}
-
-func TestDevPilotRoutesFileValid(t *testing.T) {
-	assertPilotRoutesFileValid(t, "pilot-routes.dev.yaml", "dev-gcp")
-}
-
-// assertPilotRoutesFileValid checks every route in file structurally, so adding a route does not break the test.
-func assertPilotRoutesFileValid(t *testing.T, file, cluster string) {
-	t.Helper()
-	setBaseValidEnv(t)
-	t.Setenv("PILOT_ROUTES_FILE", file)
-
-	cfg, err := loadConfigFromEnv()
-	if err != nil {
-		t.Fatalf("expected %s to load without error, got %v", file, err)
-	}
-	if len(cfg.Routes) == 0 {
-		t.Fatalf("%s: expected at least one route", file)
-	}
-	seen := map[string]bool{}
-	for _, r := range cfg.Routes {
-		if !strings.HasPrefix(r.Route, "/mcp/") || seen[r.Route] {
-			t.Errorf("route %q must start with /mcp/ and be unique", r.Route)
-		}
-		seen[r.Route] = true
-		if r.Team == "" || r.Cluster != cluster || r.Namespace == "" || r.App == "" {
-			t.Errorf("route %q: incomplete team/target: %+v", r.Route, r)
-		}
-		if want := r.Cluster + ":" + r.Namespace + ":" + r.App; r.Target != want {
-			t.Errorf("route %q: target %q, want %q", r.Route, r.Target, want)
-		}
-		if r.ParsedURL == nil || (r.ParsedURL.Scheme != "http" && r.ParsedURL.Scheme != "https") || r.ParsedURL.Host == "" {
-			t.Errorf("route %q: bad upstream_url %q", r.Route, r.UpstreamURL)
-		}
-		if !cfg.AllowedResources[r.FullRouteID] {
-			t.Errorf("route %q: %q not in AllowedResources", r.Route, r.FullRouteID)
-		}
 	}
 }
 
@@ -492,10 +456,6 @@ func TestDefaultEntraScopeTargetsGateway(t *testing.T) {
 	if got := defaultEntraScope(strategyRefresh, rtStorageServer, "k1:secret", "gw-client"); got != "openid offline_access api://gw-client/.default" {
 		t.Fatalf("refresh scope %q", got)
 	}
-}
-
-func TestProdPilotRoutesFileValid(t *testing.T) {
-	assertPilotRoutesFileValid(t, "pilot-routes.prod.yaml", "prod-gcp")
 }
 
 func TestLoadConfig_RateLimitCapAtLeastGlobal(t *testing.T) {

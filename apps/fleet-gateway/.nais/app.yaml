@@ -110,10 +110,8 @@ spec:
     - name: PROBE_ALLOWED_AZP
       value: "{{probe_allowed_azp}}"
 {{/if}}
-{{#if pilot_routes_file}}
-    - name: PILOT_ROUTES_FILE
-      value: "{{pilot_routes_file}}"
-{{/if}}
+    - name: PRIMARY_RESOURCE
+      value: "{{primary_resource}}"
   accessPolicy:
 {{#if probe_allowed_azp}}
     inbound:

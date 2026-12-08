@@ -88,7 +88,7 @@ type Config struct {
 	TexasExchangeEndpoint   string
 	TexasIntrospectEndpoint string // validates the Entra access token at login for NAVident (#2594)
 	IdentitySource          string // legacy (default) or introspection; where login takes NAVident from (#2594)
-	// RoutesSource is git (default, PILOT_ROUTES_FILE only) or fleet-control (#2641).
+	// RoutesSource is git (default, routes set in code; tests only) or fleet-control (#2641).
 	RoutesSource string
 	// RoutesShadowSource fleet-control compares snapshots with the Git table without serving them (#2760).
 	RoutesShadowSource     string
@@ -157,24 +157,6 @@ func loadConfigFromEnv() (*Config, error) {
 	clientIDs := config.CSVSet(os.Getenv("ALLOWED_CLIENT_IDS"))
 	redirectURIs := config.CSVSet(os.Getenv("ALLOWED_REDIRECT_URIS"))
 
-	routes, err := routing.Load(os.Getenv("PILOT_ROUTES_FILE"))
-	if err != nil {
-		return nil, err
-	}
-
-	resources := make(map[string]bool, len(routes))
-	routesByPath := make(map[string]routing.Route, len(routes))
-	primaryResource := ""
-	for i := range routes {
-		fullURL := baseURL + routes[i].Route
-		routes[i].FullRouteID = fullURL
-		resources[fullURL] = true
-		routesByPath[routes[i].Route] = routes[i]
-		if primaryResource == "" {
-			primaryResource = fullURL
-		}
-	}
-
 	cookieKeys, err := loadCookieSecret(os.Getenv("COOKIE_SIGNING_SECRET"), os.Getenv("RT_KEYS"), os.Getenv("NAIS_CLUSTER_NAME") != "")
 	if err != nil {
 		return nil, err
@@ -219,10 +201,7 @@ func loadConfigFromEnv() (*Config, error) {
 		BaseURL:                 baseURL,
 		AllowedClientIDs:        clientIDs,
 		AllowedRedirectURIs:     redirectURIs,
-		AllowedResources:        resources,
-		PrimaryResource:         primaryResource,
-		Routes:                  routes,
-		RoutesByPath:            routesByPath,
+		PrimaryResource:         strings.TrimSpace(os.Getenv("PRIMARY_RESOURCE")),
 		GatewayDisabled:         gatewayDisabled,
 		DisabledRoutes:          disabledRoutes,
 		MalformedDisabledRoutes: malformedDisabledRoutes,
@@ -316,11 +295,6 @@ func validateConfig(cfg *Config) error {
 			return fmt.Errorf("invalid ALLOWED_REDIRECT_URIS entry %q: %w", redirectURI, err)
 		}
 	}
-	validatedRoutes, err := routing.Validate(cfg.Routes)
-	if err != nil {
-		return err
-	}
-	cfg.Routes = validatedRoutes
 	switch cfg.RiskEnforcement {
 	case "":
 		cfg.RiskEnforcement = "report"
@@ -355,16 +329,23 @@ func validateConfig(cfg *Config) error {
 			return errors.New("FLEET_CONTROL_AUDIENCE is required when ROUTES_SOURCE or ROUTES_SHADOW_SOURCE is fleet-control")
 		}
 	}
-	cfg.RoutesByPath = make(map[string]routing.Route, len(validatedRoutes))
-	cfg.AllowedResources = make(map[string]bool, len(validatedRoutes))
+	if cfg.RoutesSource == routesSourceGit {
+		validatedRoutes, err := routing.Validate(cfg.Routes)
+		if err != nil {
+			return err
+		}
+		cfg.Routes = validatedRoutes
+	}
+	cfg.RoutesByPath = make(map[string]routing.Route, len(cfg.Routes))
+	cfg.AllowedResources = make(map[string]bool, len(cfg.Routes))
 	for i := range cfg.Routes {
 		fullURL := cfg.BaseURL + cfg.Routes[i].Route
 		cfg.Routes[i].FullRouteID = fullURL
 		cfg.RoutesByPath[cfg.Routes[i].Route] = cfg.Routes[i]
 		cfg.AllowedResources[fullURL] = true
 	}
-	if cfg.PrimaryResource == "" || !cfg.AllowedResources[cfg.PrimaryResource] {
-		cfg.PrimaryResource = cfg.Routes[0].FullRouteID
+	if err := validatePrimaryResource(cfg); err != nil {
+		return err
 	}
 
 	switch strings.ToLower(strings.TrimSpace(cfg.TeamTokenStrategy)) {
@@ -655,4 +636,17 @@ func parseDisabledRoutes(raw string) (map[string]bool, []string) {
 	}
 	slices.Sort(malformed)
 	return out, malformed
+}
+
+// validatePrimaryResource checks PRIMARY_RESOURCE, the resource bare PRM
+// advertises and every fleet-control snapshot must keep.
+func validatePrimaryResource(cfg *Config) error {
+	path, ok := strings.CutPrefix(cfg.PrimaryResource, cfg.BaseURL)
+	if cfg.PrimaryResource == "" || !ok || routing.ValidateRoutePath(path) != nil {
+		return fmt.Errorf("PRIMARY_RESOURCE %q must be BASE_URL followed by /mcp/<namespace>/<name>", cfg.PrimaryResource)
+	}
+	if cfg.RoutesSource == routesSourceGit && !cfg.AllowedResources[cfg.PrimaryResource] {
+		return fmt.Errorf("PRIMARY_RESOURCE %q is not one of the configured routes", cfg.PrimaryResource)
+	}
+	return nil
 }
