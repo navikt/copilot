@@ -102,10 +102,6 @@ export const REASONS = {
   },
   DeclarationMismatch: { v1: [403, "forbidden"] },
   DeclarationMissing: { v1: [403, "forbidden"] },
-  Expired: {
-    workload: (c) => `Versjon ${c.generation} er utløpt. Noen på ${c.team} må sende inn App-tilgangen på nytt.`,
-    v1: [410, "approval_expired"],
-  },
   Forbidden: { v1: [403, "forbidden"] },
   FromGenerationMismatch: {
     text: () => "Den publiserte versjonen er endret siden du åpnet siden. Last inn siden på nytt.",
@@ -170,6 +166,10 @@ export const REASONS = {
   OrdererUnknown: {},
   OverSnapshotBudget: {},
   OverTeamBudget: { v1: [429, "rate_limited"] },
+  PendingExpired: {
+    workload: (c) => `Versjon ${c.generation} er utløpt. Noen på ${c.team} må sende inn App-tilgangen på nytt.`,
+    v1: [410, "approval_expired"],
+  },
   PersonTokenRequired: {
     v1: [401, "invalid_credentials"],
   },

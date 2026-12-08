@@ -139,7 +139,7 @@ export function workloadFailure(err: unknown, team: string, name: string, genera
     return fail(operator ? REASONS.NotOperatorTeam.workload() : `Bare medlemmer av ${team} kan gjøre dette.`, 403);
   if (status === 404) return fail(REASONS.NotFound.workload(), 404);
   if (status === 409) return fail(REASONS.StaleResourceVersion.workload(), 409);
-  if (status === 410) return fail(REASONS.Expired.workload({ team, name, generation }), 410);
+  if (status === 410) return fail(REASONS.PendingExpired.workload({ team, name, generation }), 410);
   if (status === 400 || status === 422) {
     const f = fce?.fields ?? [];
     if (f.some((x) => x.startsWith("spec.profileRef")))

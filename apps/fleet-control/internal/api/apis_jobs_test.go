@@ -405,14 +405,14 @@ func TestRealPostgresProfileStatusExpiredByDBTime(t *testing.T) {
 	ready := func() Condition {
 		return condOfV1(decodeProfile(t, e.want(200, "GET", nsBase+"team-a/agentprofiles/studio", person("A111111"), "")).Status.Conditions, "Ready")
 	}
-	if c := ready(); c.Reason == "Expired" {
+	if c := ready(); c.Reason == "ApprovalExpired" {
 		t.Fatalf("live profile shows %+v", c)
 	}
 	if _, err := e.db.pool.Exec(context.Background(), `UPDATE agent_profile_generations SET expires_at = now() - interval '1 second'`); err != nil {
 		t.Fatal(err)
 	}
-	if c := ready(); c.Reason != "Expired" {
-		t.Errorf("expired profile shows %+v, want Expired", c)
+	if c := ready(); c.Reason != "ApprovalExpired" {
+		t.Errorf("expired profile shows %+v, want ApprovalExpired", c)
 	}
 	// A DB clock a day ahead of the pod: only the DB-time path calls an hour-away expiry Expired.
 	ctx := context.Background()
@@ -428,8 +428,8 @@ func TestRealPostgresProfileStatusExpiredByDBTime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c := condOfV1(obj.Status.Conditions, "Ready"); c.Reason != "Expired" {
-		t.Errorf("status ignores the DB clock: %+v, want Expired", c)
+	if c := condOfV1(obj.Status.Conditions, "Ready"); c.Reason != "ApprovalExpired" {
+		t.Errorf("status ignores the DB clock: %+v, want ApprovalExpired", c)
 	}
 }
 
