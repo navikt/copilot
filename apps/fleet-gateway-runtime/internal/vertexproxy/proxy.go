@@ -158,7 +158,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, ErrNoAccess):
 		forbidden(w)
 		return
-	case err != nil || g.Team != act.Team || g.JobID != act.JobID || g.LeaseID == "" || g.Profile == "" || g.Lease == nil:
+	case err != nil || g.Team != act.Team || g.JobID != act.JobID || g.Attempt != act.Attempt || g.LeaseID == "" || g.Profile == "" || g.Lease == nil:
 		reply(w, http.StatusServiceUnavailable, "unavailable")
 		return
 	}
@@ -441,6 +441,11 @@ func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, 
 	default:
 	}
 	if !live {
+		return http.StatusServiceUnavailable, nil, usage{}, gid, "lease_lost"
+	}
+	// Ask fleet-control once more before the result leaves: a revoke inside the 5 s poll window must still
+	// withhold it. Bytes already sent cannot be recalled, so this is the last point that can. The hold stays.
+	if h.d.Authz.Revalidate(ctx, g) != nil {
 		return http.StatusServiceUnavailable, nil, usage{}, gid, "lease_lost"
 	}
 	if ctx.Err() != nil {

@@ -828,7 +828,9 @@ func (s *server) activeLease(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "job_id must be a positive integer", http.StatusBadRequest)
 		return
 	}
-	attempt, err := strconv.Atoi(q.Get("attempt"))
+	// 32 bits: runtime_jobs.attempts is a Postgres INT, so a larger value must be a 400, not a database error.
+	attempt64, err := strconv.ParseInt(q.Get("attempt"), 10, 32)
+	attempt := int(attempt64)
 	if err != nil || attempt <= 0 || strconv.Itoa(attempt) != q.Get("attempt") {
 		http.Error(w, "attempt must be a positive integer", http.StatusBadRequest)
 		return

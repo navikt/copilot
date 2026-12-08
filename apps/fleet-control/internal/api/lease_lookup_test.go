@@ -117,6 +117,7 @@ func TestLeaseLookupBadParams(t *testing.T) {
 		{"missing_attempt", "1", "team-a", ""},
 		{"zero_attempt", "1", "team-a", "0"},
 		{"leading_zero_attempt", "1", "team-a", "01"},
+		{"int32_overflow_attempt", "1", "team-a", "2147483648"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := leaseLookupPath + "?job_id=" + tc.jobID + "&team=" + tc.team + "&attempt=" + tc.attempt

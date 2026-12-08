@@ -1,6 +1,7 @@
 package vertexproxy
 
 import (
+	"context"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -14,6 +15,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -31,7 +33,9 @@ type issuer struct {
 	keys      []map[string]string
 	down      atomic.Bool
 	jwksHits  atomic.Int32
-	docIssuer string // "" serves the server's own URL
+	docIssuer string        // "" serves the server's own URL
+	docJWKS   string        // "" serves the server's own key set URL
+	gate      chan struct{} // when set, key set requests wait on it
 }
 
 func newIssuer(t *testing.T) *issuer {
@@ -44,6 +48,12 @@ func newIssuer(t *testing.T) *issuer {
 		{"kty": "RSA", "kid": "rs1", "use": "sig", "alg": "RS256", "n": b64.EncodeToString(is.rs.N.Bytes()), "e": b64.EncodeToString(big.NewInt(int64(is.rs.E)).Bytes())},
 	}
 	is.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/openid/v1/jwks" {
+			is.jwksHits.Add(1)
+			if is.gate != nil {
+				<-is.gate
+			}
+		}
 		if is.down.Load() {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
@@ -54,9 +64,12 @@ func newIssuer(t *testing.T) *issuer {
 			if iss == "" {
 				iss = is.srv.URL
 			}
-			_ = json.NewEncoder(w).Encode(map[string]string{"issuer": iss, "jwks_uri": is.srv.URL + "/openid/v1/jwks"})
+			jwks := is.docJWKS
+			if jwks == "" {
+				jwks = is.srv.URL + "/openid/v1/jwks"
+			}
+			_ = json.NewEncoder(w).Encode(map[string]string{"issuer": iss, "jwks_uri": jwks})
 		case "/openid/v1/jwks":
-			is.jwksHits.Add(1)
 			is.mu.Lock()
 			defer is.mu.Unlock()
 			_ = json.NewEncoder(w).Encode(map[string]any{"keys": is.keys})
@@ -76,12 +89,18 @@ func (is *issuer) claims() map[string]any {
 // sign builds a compact JWS. alg ES256/RS256 sign with the issuer's keys; HS256 uses the RSA modulus as the MAC key
 // (the classic alg confusion); none leaves the signature empty.
 func (is *issuer) sign(alg, kid string, claims map[string]any) string {
-	h, _ := json.Marshal(map[string]string{"alg": alg, "kid": kid, "typ": "JWT"})
+	return is.signAs(alg, alg, kid, claims)
+}
+
+// signAs puts hdrAlg in the header and signs the result with signer, so the signature is valid for the header
+// actually sent and only the alg check can refuse it.
+func (is *issuer) signAs(hdrAlg, signer, kid string, claims map[string]any) string {
+	h, _ := json.Marshal(map[string]string{"alg": hdrAlg, "kid": kid, "typ": "JWT"})
 	p, _ := json.Marshal(claims)
 	in := b64.EncodeToString(h) + "." + b64.EncodeToString(p)
 	d := sha256.Sum256([]byte(in))
 	var sig []byte
-	switch alg {
+	switch signer {
 	case "ES256":
 		r, s, _ := ecdsa.Sign(rand.Reader, is.ec, d[:])
 		sig = append(r.FillBytes(make([]byte, 32)), s.FillBytes(make([]byte, 32))...)
@@ -144,23 +163,41 @@ func TestActorVerifierSignature(t *testing.T) {
 	}
 }
 
-// Guard: alg. none, HS256 keyed with the public RSA modulus, and an alg that does not match the key are refused.
+// Guard: alg allowlist before key lookup. Each token is validly signed over the header it carries (RS256 or ES256
+// key), so only the alg check refuses it; a foreign alg with an unknown kid starts no key set fetch.
 func TestActorVerifierAlg(t *testing.T) {
 	is := newIssuer(t)
 	now := t0
 	v := newTestVerifier(t, is, &now)
+	start := is.jwksHits.Load()
 	for name, tok := range map[string]string{
-		"none":           is.sign("none", "rs1", is.claims()),
-		"HS256 on rsa":   is.sign("HS256", "rs1", is.claims()),
-		"RS256 on ec":    is.sign("RS256", "ec1", is.claims()),
-		"lowercase alg":  relabel(is.sign("RS256", "rs1", is.claims()), "rs256"),
-		"PS256 relabel":  relabel(is.sign("RS256", "rs1", is.claims()), "PS256"),
-		"HS256 relabel":  relabel(is.sign("RS256", "rs1", is.claims()), "HS256"),
-		"none relabel":   relabel(is.sign("RS256", "rs1", is.claims()), "none"),
-		"ES384 relabel":  relabel(is.sign("ES256", "ec1", is.claims()), "ES384"),
-		"two parts":      strings.Join(strings.Split(is.sign("RS256", "rs1", is.claims()), ".")[:2], "."),
-		"unknown kid":    is.sign("ES256", "nope", is.claims()),
-		"oversize token": strings.Repeat("a", maxTokenBytes+1),
+		"none":          is.signAs("none", "RS256", "rs1", is.claims()),
+		"lowercase alg": is.signAs("rs256", "RS256", "rs1", is.claims()),
+		"PS256":         is.signAs("PS256", "RS256", "rs1", is.claims()),
+		"HS256":         is.signAs("HS256", "RS256", "rs1", is.claims()),
+		"ES384":         is.signAs("ES384", "ES256", "ec1", is.claims()),
+		"none new kid":  is.signAs("none", "none", "new-kid", is.claims()),
+		"HS256 new kid": is.signAs("HS256", "HS256", "new-kid-2", is.claims()),
+	} {
+		if _, err := v.Verify(t.Context(), tok); !errors.Is(err, ErrInvalidToken) {
+			t.Errorf("%s: %v, want ErrInvalidToken", name, err)
+		}
+	}
+	if n := is.jwksHits.Load() - start; n != 0 {
+		t.Errorf("foreign alg started %d key set fetches", n)
+	}
+}
+
+// Guard: the key type must match the alg (no RS256 under an EC key, no HS256 keyed with the RSA modulus).
+func TestActorVerifierKeyTypeMatchesAlg(t *testing.T) {
+	is := newIssuer(t)
+	now := t0
+	v := newTestVerifier(t, is, &now)
+	for name, tok := range map[string]string{
+		"RS256 on ec": is.signAs("RS256", "RS256", "ec1", is.claims()),
+		"ES256 on rs": is.signAs("ES256", "ES256", "rs1", is.claims()),
+		"two parts":   strings.Join(strings.Split(is.sign("RS256", "rs1", is.claims()), ".")[:2], "."),
+		"oversize":    strings.Repeat("a", maxTokenBytes+1),
 	} {
 		if _, err := v.Verify(t.Context(), tok); !errors.Is(err, ErrInvalidToken) {
 			t.Errorf("%s: %v, want ErrInvalidToken", name, err)
@@ -168,40 +205,141 @@ func TestActorVerifierAlg(t *testing.T) {
 	}
 }
 
-// relabel changes only the header's alg and keeps the old signature.
-func relabel(tok, alg string) string {
-	parts := strings.Split(tok, ".")
-	h, _ := b64.DecodeString(parts[0])
-	var m map[string]string
-	_ = json.Unmarshal(h, &m)
-	m["alg"] = alg
-	nh, _ := json.Marshal(m)
-	return b64.EncodeToString(nh) + "." + parts[1] + "." + parts[2]
+// Guard: JOSE member names are exact. A validly signed token whose required claim is only in another case is
+// refused, and an uppercase header alg does not count.
+func TestActorVerifierExactMemberNames(t *testing.T) {
+	is := newIssuer(t)
+	now := t0
+	v := newTestVerifier(t, is, &now)
+	c := Config{Issuer: is.srv.URL, Audience: "aud"}
+	for _, name := range []string{"iss", "sub", "aud"} {
+		cl := is.claims()
+		cl[strings.ToUpper(name)] = cl[name]
+		delete(cl, name)
+		got, err := v.Verify(t.Context(), is.sign("ES256", "ec1", cl))
+		if _, ok := c.actor(got, now); err == nil && ok {
+			t.Errorf("%s only as %s: accepted", name, strings.ToUpper(name))
+		}
+	}
+	for _, name := range []string{"exp", "nbf"} {
+		cl := is.claims()
+		cl[strings.ToUpper(name)] = cl[name]
+		delete(cl, name)
+		if _, err := v.Verify(t.Context(), is.sign("ES256", "ec1", cl)); !errors.Is(err, ErrInvalidToken) {
+			t.Errorf("%s only as %s: %v, want ErrInvalidToken", name, strings.ToUpper(name), err)
+		}
+	}
+	h, _ := json.Marshal(map[string]string{"ALG": "ES256", "kid": "ec1"})
+	p, _ := json.Marshal(is.claims())
+	if _, err := v.Verify(t.Context(), b64.EncodeToString(h)+"."+b64.EncodeToString(p)+".AA"); !errors.Is(err, ErrInvalidToken) {
+		t.Errorf("header ALG: %v", err)
+	}
 }
 
-// An unknown kid refetches the key set at most once a minute; a key published later is then accepted.
+// Guard: an unknown kid starts at most one key set fetch a minute; a key published later is then accepted.
 func TestActorVerifierUnknownKidRefetch(t *testing.T) {
 	is := newIssuer(t)
 	now := t0
 	v := newTestVerifier(t, is, &now)
-	ec2, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	is.mu.Lock()
-	is.keys = append(is.keys, map[string]string{"kty": "EC", "kid": "ec2", "use": "sig", "alg": "ES256", "crv": "P-256",
-		"x": b64.EncodeToString(ec2.X.FillBytes(make([]byte, 32))), "y": b64.EncodeToString(ec2.Y.FillBytes(make([]byte, 32)))})
-	is.mu.Unlock()
-	is.ec = ec2
-	tok := is.sign("ES256", "ec2", is.claims())
+	ec2 := is.addEC("ec2")
 	start := is.jwksHits.Load()
-	if _, err := v.Verify(t.Context(), tok); !errors.Is(err, ErrInvalidToken) {
-		t.Fatalf("new kid within a minute of the last fetch: %v", err)
+	tok := is.signWith(ec2, "ec2", is.claims())
+	if _, err := v.Verify(t.Context(), tok); err != nil || is.jwksHits.Load() != start+1 {
+		t.Fatalf("new kid: %v, %d fetches", err, is.jwksHits.Load()-start)
 	}
-	if _, err := v.Verify(t.Context(), is.sign("ES256", "zzz", is.claims())); !errors.Is(err, ErrInvalidToken) || is.jwksHits.Load() != start {
-		t.Fatalf("unknown kids must not refetch within a minute: %v, %d fetches", err, is.jwksHits.Load()-start)
+	ec3 := is.addEC("ec3")
+	tok3 := is.signWith(ec3, "ec3", is.claims())
+	for range 3 {
+		if _, err := v.Verify(t.Context(), tok3); !errors.Is(err, ErrInvalidToken) {
+			t.Fatalf("second new kid within a minute: %v", err)
+		}
+	}
+	if n := is.jwksHits.Load() - start; n != 1 {
+		t.Fatalf("unknown kids within a minute: %d fetches, want 1", n)
 	}
 	now = now.Add(refetchEvery)
-	if _, err := v.Verify(t.Context(), tok); err != nil || is.jwksHits.Load() != start+1 {
+	if _, err := v.Verify(t.Context(), tok3); err != nil || is.jwksHits.Load() != start+2 {
 		t.Fatalf("after a minute: %v, %d fetches", err, is.jwksHits.Load()-start)
 	}
+}
+
+// The unknown-kid limit also holds after keyTTL, while the issuer is down.
+func TestActorVerifierUnknownKidLimitAfterTTL(t *testing.T) {
+	is := newIssuer(t)
+	now := t0
+	v := newTestVerifier(t, is, &now)
+	is.down.Store(true)
+	now = now.Add(keyTTL + time.Minute)
+	start := is.jwksHits.Load()
+	for i := range 5 {
+		now = now.Add(retryExpired)
+		_, _ = v.Verify(t.Context(), is.sign("ES256", "unknown-"+strconv.Itoa(i), is.claims()))
+	}
+	if n := is.jwksHits.Load() - start; n != 1 {
+		t.Errorf("unknown kids after keyTTL: %d fetches in %v, want 1", n, 5*retryExpired)
+	}
+}
+
+// Guard: no lock across I/O. A cached key verifies while a key set fetch for an unknown kid hangs, and a caller
+// that gives up does not abort the fetch: its keys still land.
+func TestActorVerifierCacheServesDuringFetch(t *testing.T) {
+	is := newIssuer(t)
+	now := t0
+	v := newTestVerifier(t, is, &now)
+	ec2 := is.addEC("ec2")
+	is.gate = make(chan struct{})
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		_, err := v.Verify(ctx, is.signWith(ec2, "ec2", is.claims()))
+		done <- err
+	}()
+	for is.jwksHits.Load() == 1 { // wait until the fetch is in flight
+		time.Sleep(time.Millisecond)
+	}
+	fast := make(chan error, 1)
+	go func() { _, err := v.Verify(t.Context(), is.sign("RS256", "rs1", is.claims())); fast <- err }()
+	select {
+	case err := <-fast:
+		if err != nil {
+			t.Fatalf("cached key during fetch: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("cached key waited on the key set fetch")
+	}
+	cancel()
+	if err := <-done; err == nil {
+		t.Fatal("cancelled caller got a verdict")
+	}
+	close(is.gate)
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		if _, err := v.Verify(t.Context(), is.signWith(ec2, "ec2", is.claims())); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the detached fetch did not install the new key")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func (is *issuer) addEC(kid string) *ecdsa.PrivateKey {
+	k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	is.mu.Lock()
+	defer is.mu.Unlock()
+	is.keys = append(is.keys, map[string]string{"kty": "EC", "kid": kid, "use": "sig", "alg": "ES256", "crv": "P-256",
+		"x": b64.EncodeToString(k.X.FillBytes(make([]byte, 32))), "y": b64.EncodeToString(k.Y.FillBytes(make([]byte, 32)))})
+	return k
+}
+
+func (is *issuer) signWith(k *ecdsa.PrivateKey, kid string, claims map[string]any) string {
+	h, _ := json.Marshal(map[string]string{"alg": "ES256", "kid": kid, "typ": "JWT"})
+	p, _ := json.Marshal(claims)
+	in := b64.EncodeToString(h) + "." + b64.EncodeToString(p)
+	d := sha256.Sum256([]byte(in))
+	r, sv, _ := ecdsa.Sign(rand.Reader, k, d[:])
+	return in + "." + b64.EncodeToString(append(r.FillBytes(make([]byte, 32)), sv.FillBytes(make([]byte, 32))...))
 }
 
 // Keys are used until keyTTL after the last good fetch. Past that, with the issuer down, every token is an outage
@@ -239,6 +377,8 @@ func TestNewActorVerifierRefuses(t *testing.T) {
 		"query":    is.srv.URL + "?a=b",
 		"empty":    "",
 		"userinfo": strings.Replace(is.srv.URL, "https://", "https://u@", 1),
+		"bare #":   is.srv.URL + "#",
+		"bare ?":   is.srv.URL + "?",
 	} {
 		if _, err := NewActorVerifier(t.Context(), iss, is.srv.Client(), nil); err == nil {
 			t.Errorf("%s: accepted issuer %q", name, iss)
@@ -249,6 +389,13 @@ func TestNewActorVerifierRefuses(t *testing.T) {
 		t.Error("discovery document naming another issuer accepted")
 	}
 	is.docIssuer = ""
+	other := httptest.NewTLSServer(http.NotFoundHandler())
+	defer other.Close()
+	is.docJWKS = other.URL + "/openid/v1/jwks"
+	if _, err := NewActorVerifier(t.Context(), is.srv.URL, is.srv.Client(), nil); err == nil {
+		t.Error("jwks_uri on another host accepted")
+	}
+	is.docJWKS = ""
 	is.down.Store(true)
 	if _, err := NewActorVerifier(t.Context(), is.srv.URL, is.srv.Client(), nil); err == nil {
 		t.Error("issuer down at startup accepted")

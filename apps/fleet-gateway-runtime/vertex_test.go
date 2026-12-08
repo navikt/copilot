@@ -172,6 +172,11 @@ func (f *fakeNais) env(extra map[string]string) func(string) string {
 
 func TestNewVertexProxyFailsClosed(t *testing.T) {
 	f := newFakeNais(t)
+	// https, trusted by the same test client, but its discovery document names f.iss: only the issuer check fails.
+	other := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]string{"issuer": f.iss.URL, "jwks_uri": f.iss.URL + "/openid/v1/jwks"})
+	}))
+	t.Cleanup(other.Close)
 	if _, err := newVertexProxy(t.Context(), f.env(nil), f.seams()); err != nil {
 		t.Fatalf("dev with all settings: %v", err)
 	}
@@ -186,7 +191,7 @@ func TestNewVertexProxyFailsClosed(t *testing.T) {
 		"no audience":      {"ACTOR_JWT_AUDIENCE": ""},
 		"http issuer":      {"ACTOR_JWT_ISSUER": strings.Replace(f.iss.URL, "https://", "http://", 1)},
 		"issuer with path": {"ACTOR_JWT_ISSUER": f.iss.URL + "/x"},
-		"other issuer":     {"ACTOR_JWT_ISSUER": f.srv.URL},
+		"other issuer":     {"ACTOR_JWT_ISSUER": other.URL},
 		"no token url":     {"NAIS_TOKEN_ENDPOINT": "not a url"},
 	} {
 		if _, err := newVertexProxy(t.Context(), f.env(extra), f.seams()); err == nil {

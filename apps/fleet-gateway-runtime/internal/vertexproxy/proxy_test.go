@@ -126,7 +126,7 @@ func newEnv(t *testing.T) *env {
 		MaxOutputTokens: 1000, CallDeadline: 5 * time.Second, RevalidateEvery: 10 * time.Millisecond, Now: func() time.Time { return t0 }}
 	e.ver = &fakeVerifier{cl: Claims{Issuer: "iss", Audience: []string{"aud"}, Subject: "actor/fleet-copilot/j-7-1",
 		NotBefore: t0.Add(-5 * time.Minute), Expires: t0.Add(time.Hour)}}
-	e.authz = &fakeAuthz{grant: Grant{Team: "copilot", JobID: "7", LeaseID: "lease-1", Profile: "app-1"}}
+	e.authz = &fakeAuthz{grant: Grant{Team: "copilot", JobID: "7", Attempt: "1", LeaseID: "lease-1", Profile: "app-1"}}
 	e.build(t)
 	return e
 }
@@ -252,8 +252,9 @@ func TestIdenticalDenialBodies(t *testing.T) {
 	e.ver.err = ErrInvalidToken
 	b := e.do(goodPath, goodBody, nil).Body.String()
 	e.ver.err, e.authz.err = nil, ErrNoAccess
-	c := e.do(goodPath, goodBody, nil).Body.String()
-	d := e.do("/v1/models/gemini-4-carbon:generateContent", goodBody, nil).Body.String()
+	c := e.do(goodPath, goodBody, nil).Body.String() // lease denial
+	e.authz.err = nil
+	d := e.do("/v1/models/gemini-4-carbon:generateContent", goodBody, nil).Body.String() // model denial
 	if a != b || c != d || a == c {
 		t.Fatalf("401 bodies %q %q, 403 bodies %q %q", a, b, c, d)
 	}
@@ -723,7 +724,12 @@ func TestMoreRequestGuards(t *testing.T) {
 	if w := e.do(goodPath, goodBody, nil); w.Code != 503 || e.hits.Load() != 0 {
 		t.Errorf("grant for another team with loose authz: %d", w.Code)
 	}
-	e.ver.cl.Subject, e.authz.loose = "actor/fleet-copilot/j-7-1", false
+	e.ver.cl.Subject = "actor/fleet-copilot/j-7-1"
+	e.authz.grant.Attempt = "2"
+	if w := e.do(goodPath, goodBody, nil); w.Code != 503 || e.hits.Load() != 0 {
+		t.Errorf("grant for another attempt with loose authz: %d", w.Code)
+	}
+	e.authz.grant.Attempt, e.authz.loose = "1", false
 	e.cfg.MaxBodyBytes = 10
 	e.build(t)
 	if w := e.do(goodPath, goodBody, nil); w.Code != 400 || e.hits.Load() != 0 || e.used() != 0 {
@@ -891,5 +897,21 @@ func TestActorClaimsSkew(t *testing.T) {
 	}
 	if _, ok := c.actor(cl, t0.Add(-clockSkew-time.Second)); ok {
 		t.Error("nbf past the skew accepted")
+	}
+}
+
+// Guard: fleet-control is asked again before a result leaves. A revoke that lands while Google answers, inside
+// the poll window, withholds the result; the hold stays because Google did the work.
+func TestRevalidateBeforeResult(t *testing.T) {
+	e := newEnv(t)
+	e.cfg.RevalidateEvery = 10 * time.Second
+	e.build(t)
+	e.reply = func(w http.ResponseWriter, r *http.Request) {
+		e.authz.revalidate.Store(errors.New("revoked"))
+		_, _ = io.WriteString(w, okReply)
+	}
+	w := e.do(goodPath, goodBody, nil)
+	if w.Code != 503 || strings.Contains(w.Body.String(), "hi") || e.hits.Load() != 1 || e.used() == 0 {
+		t.Fatalf("%d %s used=%d", w.Code, w.Body, e.used())
 	}
 }
