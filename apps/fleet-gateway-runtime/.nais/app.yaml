@@ -52,4 +52,4 @@ spec:
       external:
         - host: iamcredentials.googleapis.com
         - host: aiplatform.eu.rep.googleapis.com
-        - host: us-central1-aiplatform.googleapis.com
+        - host: aiplatform.googleapis.com

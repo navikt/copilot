@@ -46,24 +46,27 @@ Custom role `fleetGatewayRuntimePredict` (`aiplatform.endpoints.predict` only) o
 
 ## Zero data retention: implicit caching off (owner step)
 
-With `FLEET_VERTEX_PROXY=on`, startup reads `cacheConfig` for `copilot-dev-e17a` with the service account token and refuses to start unless `disableCache` is `true`. A read error, a non-200 answer, malformed JSON, a missing field or `false` all refuse. Until both steps below are done, the dev deploy fails closed. Egress to `us-central1-aiplatform.googleapis.com` is in `.nais/app.yaml`; model calls stay on the EU endpoint.
+With `FLEET_VERTEX_PROXY=on`, startup reads `cacheConfig` for `copilot-dev-e17a` with the service account token and refuses to start unless `disableCache` is `true`. A read error, a non-200 answer, malformed JSON, a missing field or `false` all refuse. Until both steps below are done, the dev deploy fails closed. Egress to the global `aiplatform.googleapis.com` (cacheConfig is a project-wide resource without a location) is in `.nais/app.yaml`; model calls stay on the EU endpoint.
 
 1. Turn caching off. This needs `aiplatform.cacheConfigs.update`; Google's page names `roles/aiplatform.admin`:
 
    ```sh
-   curl -X PATCH \
-     -H "Authorization: Bearer $(gcloud auth print-access-token)" \
-     -H "Content-Type: application/json" \
-     https://us-central1-aiplatform.googleapis.com/v1/projects/copilot-dev-e17a/cacheConfig \
-     -d '{"name":"projects/copilot-dev-e17a/cacheConfig","disableCache":true}'
+   gcloud auth print-access-token | sed 's/^/Authorization: Bearer /' |
+     curl -sS -X PATCH --header @- \
+       --header 'Content-Type: application/json' \
+       --data '{"name":"projects/copilot-dev-e17a/cacheConfig","disableCache":true}' \
+       https://aiplatform.googleapis.com/v1/projects/copilot-dev-e17a/cacheConfig
    ```
 
    Check it:
 
    ```sh
-   curl -H "Authorization: Bearer $(gcloud auth print-access-token)" \
-     https://us-central1-aiplatform.googleapis.com/v1/projects/copilot-dev-e17a/cacheConfig
+   gcloud auth print-access-token | sed 's/^/Authorization: Bearer /' |
+     curl -sS --header @- \
+       https://aiplatform.googleapis.com/v1/projects/copilot-dev-e17a/cacheConfig
    ```
+
+   The token goes through a pipe, never into argv. `--header @-` needs curl 7.55 or newer.
 
    The answer must contain `"disableCache": true`.
 

@@ -27,8 +27,8 @@ const (
 	fleetControlAPI = "api://dev-gcp.copilot.fleet-control/.default"
 	metadataToken   = "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token"
 	iamCredentials  = "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/" + vertexSA + ":generateAccessToken"
-	// Project-level setting; Google documents it on the us-central1 endpoint. Reading it moves no prompt data.
-	cacheConfigURL = "https://us-central1-aiplatform.googleapis.com/v1/projects/" + vertexproxy.DevProject + "/cacheConfig"
+	// Project-level setting; a project-wide resource on the global host, per the v1 discovery doc. Reading it moves no prompt data.
+	cacheConfigURL = "https://aiplatform.googleapis.com/v1/projects/" + vertexproxy.DevProject + "/cacheConfig"
 	// proxyWriteSlack covers the rest of a call: token checks and lookups (10 s client timeouts), the body read
 	// (10 s), reservation and audit before the call; settle, audit and the reply after it.
 	proxyWriteSlack = 2 * time.Minute

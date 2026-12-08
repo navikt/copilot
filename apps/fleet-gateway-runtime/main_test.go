@@ -69,7 +69,7 @@ func TestManifestStaysOff(t *testing.T) {
 		t.Error("accessPolicy must hold exactly one outbound rule, to copilot/fleet-control")
 	}
 	if strings.Count(m, "- host:") != 3 || !strings.Contains(m, "- host: iamcredentials.googleapis.com\n") || !strings.Contains(m, "- host: aiplatform.eu.rep.googleapis.com\n") ||
-		!strings.Contains(m, "- host: us-central1-aiplatform.googleapis.com\n") {
+		!strings.Contains(m, "- host: aiplatform.googleapis.com\n") {
 		t.Error("external hosts must be exactly IAM Credentials, the Vertex EU endpoint and the cacheConfig endpoint")
 	}
 	if !strings.Contains(m, "azure:\n    application:\n      enabled: true\n      tenant: nav.no\n") {
