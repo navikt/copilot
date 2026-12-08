@@ -40,8 +40,6 @@ type LocalProfileRef struct {
 type WorkloadBindingSpec struct {
 	ProfileRef LocalProfileRef `json:"profileRef"`
 	Workloads  []WorkloadRef   `json:"workloads"`
-	// AllowApplicationTokens is stored and approved here; app tokens (M2M) use it from #3707.
-	AllowApplicationTokens bool `json:"allowApplicationTokens,omitempty"`
 }
 
 // BoundWorkload is a workload with the client id fleet-control resolved for it.
@@ -121,10 +119,9 @@ func bindingHash(spec WorkloadBindingSpec, resolved []BoundWorkload) (string, er
 }
 
 // widens is true unless next only narrows prev: every (workload, client id)
-// was already published, the profile is the same, and app tokens are not
-// turned on. No published generation is widening; so is anything unknown.
+// was already published and the profile is the same. No published generation is widening; so is anything unknown.
 func widens(prev *WorkloadBindingSpec, prevResolved []BoundWorkload, next WorkloadBindingSpec, nextResolved []BoundWorkload) bool {
-	if prev == nil || prev.ProfileRef.Name != next.ProfileRef.Name || (next.AllowApplicationTokens && !prev.AllowApplicationTokens) {
+	if prev == nil || prev.ProfileRef.Name != next.ProfileRef.Name {
 		return true
 	}
 	for _, w := range nextResolved {

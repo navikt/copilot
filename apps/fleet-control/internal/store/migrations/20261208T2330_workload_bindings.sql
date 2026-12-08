@@ -125,13 +125,12 @@ BEGIN
     SELECT * INTO g FROM workload_binding_generations
         WHERE namespace = NEW.namespace AND name = NEW.name AND generation = NEW.published_generation;
     -- Widening is decided here too, never taken from the writer: anything but a
-    -- narrowing of the live generation (same profile, tokens not turned on,
+    -- narrowing of the live generation (same profile,
     -- every workload and client id already in it) needs the team.
     SELECT * INTO prev FROM workload_binding_generations
         WHERE namespace = NEW.namespace AND name = NEW.name AND generation = OLD.published_generation;
     widening := g.widening OR OLD.published_generation IS NULL OR OLD.revoked OR prev.revoked_at IS NOT NULL
         OR (g.spec->'profileRef') IS DISTINCT FROM (prev.spec->'profileRef')
-        OR (COALESCE((g.spec->>'allowApplicationTokens')::boolean, false) AND NOT COALESCE((prev.spec->>'allowApplicationTokens')::boolean, false))
         OR EXISTS (SELECT 1 FROM workload_binding_workloads n WHERE n.namespace = g.namespace AND n.name = g.name AND n.generation = g.generation
             AND NOT EXISTS (SELECT 1 FROM workload_binding_workloads o WHERE o.namespace = prev.namespace AND o.name = prev.name AND o.generation = prev.generation
                 AND o.cluster = n.cluster AND o.app = n.app AND o.client_id = n.client_id));
