@@ -5,7 +5,7 @@ import { FleetControlError, fleetApi, fleetLoad, requireFleet } from "@/lib/flee
 import { FleetFrame, fleetRobots, teamNavLoader } from "../../../frame";
 import { FleetProblemAlert, StatusTag } from "../../../fleet-ui";
 import { BindingDetail } from "../../../app-tilgang";
-import { bindingState } from "../../../app-tilgang-state";
+import { bindingCrumb, bindingState } from "../../../app-tilgang-state";
 
 export const metadata: Metadata = { title: "App-tilgang", robots: fleetRobots };
 
@@ -42,7 +42,7 @@ export default async function BindingPage({ params }: Props) {
       nav={"data" in result ? await navFor(result.data.teams) : undefined}
       title={name}
       description={`App-tilgang i ${namespace}`}
-      crumbs={[{ label: namespace, href: `/fleet?team=${namespace}#app-tilgang` }]}
+      crumbs={[bindingCrumb(namespace, "data" in result && !result.data.member && result.data.operatorView)]}
       titleTag={"data" in result ? <StatusTag s={bindingState(result.data.b)} /> : undefined}
     >
       {"problem" in result ? (
