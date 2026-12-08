@@ -116,8 +116,6 @@ type ident struct {
 	Name      string `json:"name"`
 }
 
-func (i ident) id() string { return i.Kind + "/" + i.Namespace + "/" + i.Name }
-
 type applyResult struct {
 	ident
 	Result     string `json:"result"`
@@ -261,16 +259,16 @@ func renderSuccess(v view, resp *response, submitted []object) summary {
 	if json.Unmarshal(resp.body, &as) != nil || as.Status == nil {
 		return fail(v, txtUnexpected, txtUnexpected.text)
 	}
-	want := map[string]bool{}
+	want := map[ident]bool{}
 	for _, o := range submitted {
 		want[o.id()] = true
 	}
-	got := map[string]bool{}
+	got := map[ident]bool{}
 	for _, r := range as.Status.Results {
-		if !validResult[r.Result] || r.Generation == nil || !want[r.id()] || got[r.id()] {
+		if !validResult[r.Result] || r.Generation == nil || !want[r.ident] || got[r.ident] {
 			return fail(v, txtUnexpected, txtUnexpected.text)
 		}
-		got[r.id()] = true
+		got[r.ident] = true
 	}
 	if len(got) != len(want) {
 		return fail(v, txtUnexpected, txtUnexpected.text)

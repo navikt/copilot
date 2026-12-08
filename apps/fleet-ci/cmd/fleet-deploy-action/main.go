@@ -10,12 +10,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"time"
 )
 
 func main() {
 	d := deps{
-		http:    &http.Client{Timeout: postTimeout + 5*time.Second},
+		http:    &http.Client{Timeout: postTimeout + 5*time.Second, CheckRedirect: noRedirect},
 		timeout: postTimeout,
 		sleep:   time.Sleep,
 		now:     time.Now,
@@ -23,6 +24,11 @@ func main() {
 	}
 	os.Exit(run(context.Background(), os.Getenv, d, os.Stdout))
 }
+
+var shaRe = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+// noRedirect stops both credentialed requests from following a redirect.
+func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 // run returns the exit code: 0 green, 1 red.
 func run(ctx context.Context, getenv func(string) string, d deps, log io.Writer) int {
@@ -52,18 +58,32 @@ func decide(ctx context.Context, getenv func(string) string, d deps, log io.Writ
 	if root == "" || !filepath.IsAbs(root) {
 		return fail(*v, txtInventory, txtInventory.text)
 	}
-	objects, ignored, decl, err := readInventory(root)
+	sha := getenv("GITHUB_SHA")
+	if !shaRe.MatchString(sha) {
+		return fail(*v, txtInventory, txtInventory.text)
+	}
+	err := checkHead(root, sha)
+	var objects []object
+	var ignored []string
+	var decl *object
+	if err == nil {
+		objects, ignored, decl, err = readInventory(root, sha)
+	}
 	v.ignored = ignored
 	v.decl = decl
 	if err != nil {
 		ie, _ := err.(*inventoryError)
 		line := ""
 		if ie != nil {
-			line = code(ie.file) + ": " + ie.text + "." // ie.text is fixed text
+			line = code(ie.file) + ": " + ie.text // ie.text is fixed text
+			if ie.other != "" {
+				line += " " + code(ie.other)
+			}
+			line += "."
 		}
 		return fail(*v, txtInventory, txtInventory.text, line)
 	}
-	r, _ := apply(ctx, d, c, reqURL, reqToken, objects, decl)
+	r, _ := apply(ctx, d, c, reqURL, reqToken, sha, objects, decl)
 	if r.resp != nil {
 		v.requestID = r.resp.requestID
 		_, _ = fmt.Fprintf(log, "fleet: HTTP %d, X-Request-Id %q\n", r.resp.code, r.resp.requestID)

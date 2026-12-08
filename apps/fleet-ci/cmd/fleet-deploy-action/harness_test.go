@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -18,8 +19,6 @@ import (
 	"testing"
 	"time"
 )
-
-const testSHA = "0123456789abcdef0123456789abcdef01234567"
 
 // fake serves both the GitHub token endpoint (host token.test) and fleet-ci
 // (any other host) over real TLS, so httptrace and timeouts behave as in a run.
@@ -36,6 +35,8 @@ type fake struct {
 	dialFail atomic.Int32 // fail this many dials to the fleet host
 	masked   []string
 	slept    []time.Duration
+	sha      string
+	tokRedir bool
 }
 
 func newFake(t *testing.T, fleet func(n int, w http.ResponseWriter, r *http.Request)) *fake {
@@ -47,6 +48,13 @@ func newFake(t *testing.T, fleet func(n int, w http.ResponseWriter, r *http.Requ
 
 func (f *fake) serve(w http.ResponseWriter, r *http.Request) {
 	if r.Host == "token.test" {
+		if f.tokRedir {
+			f.mu.Lock()
+			f.tokens = append(f.tokens, "redirect")
+			f.mu.Unlock()
+			http.Redirect(w, r, "https://token.test/elsewhere", http.StatusTemporaryRedirect)
+			return
+		}
 		f.mu.Lock()
 		n := len(f.tokens)
 		f.tokens = append(f.tokens, r.URL.Query().Get("audience"))
@@ -56,7 +64,7 @@ func (f *fake) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		jti := fmt.Sprintf("jti-%d", n)
-		tok := jwt(map[string]any{"repository_id": "42", "sha": testSHA, "jti": jti})
+		tok := jwt(map[string]any{"repository_id": "42", "sha": f.sha, "jti": jti})
 		f.mu.Lock()
 		f.issued[tok] = jti
 		f.mu.Unlock()
@@ -92,7 +100,7 @@ func (f *fake) deps() deps {
 		DisableKeepAlives: true,
 	}
 	return deps{
-		http:    &http.Client{Transport: tr},
+		http:    &http.Client{Transport: tr, CheckRedirect: noRedirect},
 		timeout: 2 * time.Second,
 		sleep:   func(d time.Duration) { f.mu.Lock(); f.slept = append(f.slept, d); f.mu.Unlock() },
 		now:     func() time.Time { return time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC) },
@@ -110,6 +118,9 @@ type runOut struct {
 func (f *fake) run(t *testing.T, ws string, env map[string]string) runOut {
 	t.Helper()
 	sum := filepath.Join(t.TempDir(), "summary.md")
+	if out, err := testGit(ws, "rev-parse", "HEAD"); err == nil {
+		f.sha = strings.TrimSpace(out)
+	}
 	base := map[string]string{
 		"FLEET_CLUSTER":                  "dev-gcp",
 		"ACTIONS_ID_TOKEN_REQUEST_URL":   "https://token.test/token?api-version=2.0",
@@ -117,10 +128,13 @@ func (f *fake) run(t *testing.T, ws string, env map[string]string) runOut {
 		"GITHUB_WORKSPACE":               ws,
 		"GITHUB_STEP_SUMMARY":            sum,
 		"GITHUB_EVENT_NAME":              "push",
-		"GITHUB_SHA":                     testSHA,
+		"GITHUB_SHA":                     f.sha,
 	}
 	for k, v := range env {
 		base[k] = v
+	}
+	if v, ok := env["TOKEN_SHA"]; ok {
+		f.sha = v
 	}
 	var log strings.Builder
 	code := run(context.Background(), func(k string) string { return base[k] }, f.deps(), &log)
@@ -128,12 +142,13 @@ func (f *fake) run(t *testing.T, ws string, env map[string]string) runOut {
 	return runOut{code: code, summary: string(b), log: log.String()}
 }
 
-// workspace writes files under .nais/fleet and returns the root.
-func workspace(t *testing.T, files map[string]string) string {
+// workspace writes files under .nais/fleet, runs setup, commits everything
+// and returns the root.
+func workspace(t *testing.T, files map[string]string, setup ...func(root string)) string {
 	t.Helper()
 	root := t.TempDir()
 	dir := filepath.Join(root, ".nais", "fleet")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
 		t.Fatal(err)
 	}
 	for name, body := range files {
@@ -141,7 +156,22 @@ func workspace(t *testing.T, files map[string]string) string {
 			t.Fatal(err)
 		}
 	}
+	for _, s := range setup {
+		s(root)
+	}
+	for _, args := range [][]string{{"init", "-q"}, {"add", "-A"}, {"commit", "-q", "--allow-empty", "-m", "x"}} {
+		if out, err := testGit(root, args...); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
 	return root
+}
+
+func testGit(root string, args ...string) (string, error) {
+	cmd := exec.Command("git", append([]string{"-C", root, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"}, args...)...)
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "HOME=" + root}
+	out, err := cmd.CombinedOutput()
+	return string(out), err
 }
 
 func obj(kind, ns, name string) string {

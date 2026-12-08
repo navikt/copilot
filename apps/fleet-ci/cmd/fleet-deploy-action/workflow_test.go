@@ -18,6 +18,7 @@ type wfStep struct {
 
 type wfJob struct {
 	If          string         `yaml:"if"`
+	RunsOn      string         `yaml:"runs-on"`
 	Permissions map[string]any `yaml:"permissions"`
 	Steps       []wfStep       `yaml:"steps"`
 	Uses        string         `yaml:"uses"`
@@ -65,11 +66,12 @@ func TestWorkflowShape(t *testing.T) {
 		t.Fatalf("jobs %v", jobs)
 	}
 
+	if p, ok := raw["permissions"].(map[string]any); !ok || len(p) != 0 {
+		t.Errorf("top-level permissions %v, want {}", raw["permissions"])
+	}
 	fleet := jobs["fleet"]
-	for _, want := range []string{"github.event.pull_request.head.repo.fork != true", "!startsWith(github.head_ref, 'fleet/')"} {
-		if !strings.Contains(fleet.If, want) {
-			t.Errorf("fleet job if %q lacks %q", fleet.If, want)
-		}
+	if fleet.If != fleetGate {
+		t.Errorf("fleet gate changed:\n%s\nwant\n%s", fleet.If, fleetGate)
 	}
 	if len(fleet.Permissions) != 2 || fleet.Permissions["id-token"] != "write" || fleet.Permissions["contents"] != "read" {
 		t.Errorf("fleet permissions %v", fleet.Permissions)
@@ -81,8 +83,8 @@ func TestWorkflowShape(t *testing.T) {
 	if !strings.HasPrefix(co.Uses, "actions/checkout@") || co.With["persist-credentials"] != false {
 		t.Errorf("checkout %+v", co)
 	}
-	if _, ok := co.With["ref"]; ok {
-		t.Error("checkout sets ref")
+	if len(co.With) != 1 {
+		t.Errorf("checkout inputs %v, want only persist-credentials", co.With)
 	}
 	bin := fleet.Steps[1]
 	if !strings.HasPrefix(bin.Uses, "docker://") || bin.Env["FLEET_CLUSTER"] != "${{ inputs.cluster }}" || len(bin.Env) != 1 || bin.With != nil {
@@ -90,7 +92,7 @@ func TestWorkflowShape(t *testing.T) {
 	}
 
 	fork := jobs["fork-notice"]
-	if fork.If != "github.event.pull_request.head.repo.fork == true" || len(fork.Permissions) != 0 {
+	if fork.If != forkGate || fork.Permissions == nil || len(fork.Permissions) != 0 {
 		t.Errorf("fork-notice %+v", fork)
 	}
 	for _, s := range fork.Steps {
@@ -100,6 +102,9 @@ func TestWorkflowShape(t *testing.T) {
 	}
 
 	for name, j := range jobs {
+		if j.RunsOn != "ubuntu-latest" {
+			t.Errorf("%s runs on %q", name, j.RunsOn)
+		}
 		if j.Uses != "" {
 			t.Errorf("%s calls %s", name, j.Uses)
 		}

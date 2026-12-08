@@ -6,10 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
-	"path/filepath"
+	"os/exec"
 	"sort"
+	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -26,8 +26,8 @@ const (
 var allowedKinds = map[string]bool{"MCPServer": true, "AgentProfile": true, "WorkloadBinding": true}
 
 type metadata struct {
-	Namespace string `json:"namespace"`
-	Name      string `json:"name"`
+	Namespace string
+	Name      string
 }
 
 // object is one file's object. body holds apiVersion, kind, metadata and
@@ -40,41 +40,99 @@ type object struct {
 
 func (o object) MarshalJSON() ([]byte, error) { return json.Marshal(o.body) }
 
-func (o object) id() string { return o.Kind + "/" + o.Metadata.Namespace + "/" + o.Metadata.Name }
+func (o object) id() ident {
+	return ident{Kind: o.Kind, Namespace: o.Metadata.Namespace, Name: o.Metadata.Name}
+}
 
-// inventoryError fails the whole run before any token is minted. file is the
-// file name inside .nais/fleet (empty for the directories), text is fixed.
+func less(a, b ident) bool {
+	if a.Kind != b.Kind {
+		return a.Kind < b.Kind
+	}
+	if a.Namespace != b.Namespace {
+		return a.Namespace < b.Namespace
+	}
+	return a.Name < b.Name
+}
+
+// inventoryError fails the whole run before any token is minted. file and
+// other are caller-controlled names and are rendered through code(); text is
+// fixed.
 type inventoryError struct {
-	file string
-	text string
+	file  string
+	text  string
+	other string
 }
 
 func (e *inventoryError) Error() string { return e.file + ": " + e.text }
 
 func invErr(file, text string) error { return &inventoryError{file: file, text: text} }
 
-// readInventory applies the inventory rule from docs/fleet/team-workflow.md.
-// It returns the objects sorted by kind/namespace/name, the names of ignored
-// entries and the RepositoryBinding declaration, which is shown and sent
-// separately but never as an object (the core refuses that kind there).
-func readInventory(root string) ([]object, []string, *object, error) {
-	for _, dir := range []string{".nais", ".nais/fleet"} {
-		fi, err := os.Lstat(filepath.Join(root, dir))
-		if errors.Is(err, fs.ErrNotExist) {
-			return []object{}, nil, nil, nil
+// git runs a plumbing command against the checkout. Only the object store is
+// read, so .gitattributes, filters and working-tree edits cannot change bytes.
+func git(root string, args ...string) ([]byte, error) {
+	cmd := exec.Command("git", append([]string{"-c", "safe.directory=*", "-c", "core.fsmonitor=false", "-C", root}, args...)...) // #nosec G204 -- fixed git plumbing commands
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "HOME=/nonexistent"}
+	return cmd.Output()
+}
+
+type treeEntry struct {
+	mode, typ, oid, name string
+}
+
+// lsTree lists path at sha. With a trailing slash it lists the tree's children.
+func lsTree(root, sha, path string) ([]treeEntry, error) {
+	out, err := git(root, "ls-tree", "-z", sha, "--", path)
+	if err != nil {
+		return nil, err
+	}
+	var es []treeEntry
+	for _, rec := range strings.Split(string(out), "\x00") {
+		if rec == "" {
+			continue
 		}
+		meta, name, ok := strings.Cut(rec, "\t")
+		f := strings.Fields(meta)
+		if !ok || len(f) != 3 {
+			return nil, errors.New("ls-tree")
+		}
+		if i := strings.LastIndex(name, "/"); i >= 0 {
+			name = name[i+1:]
+		}
+		es = append(es, treeEntry{mode: f[0], typ: f[1], oid: f[2], name: name})
+	}
+	return es, nil
+}
+
+// checkHead verifies that the checkout is exactly sha.
+func checkHead(root, sha string) error {
+	out, err := git(root, "rev-parse", "--verify", "HEAD^{commit}")
+	if err != nil || strings.TrimSpace(string(out)) != sha {
+		return invErr(".", "checkout er ikke commiten jobben gjelder")
+	}
+	return nil
+}
+
+// readInventory applies the inventory rule from docs/fleet/team-workflow.md
+// to the tree at sha. It returns the objects sorted by kind/namespace/name,
+// the names of ignored entries and the RepositoryBinding declaration, which
+// is sent separately and never as an object (the core refuses that kind there).
+func readInventory(root, sha string) ([]object, []string, *object, error) {
+	for _, dir := range []string{".nais", ".nais/fleet"} {
+		es, err := lsTree(root, sha, dir)
 		if err != nil {
 			return nil, nil, nil, invErr(dir, "kunne ikke leses")
 		}
-		if fi.Mode()&fs.ModeSymlink != 0 {
-			return nil, nil, nil, invErr(dir, "er en symbolsk lenke")
+		if len(es) == 0 {
+			return []object{}, nil, nil, nil
 		}
-		if !fi.IsDir() {
+		switch {
+		case es[0].mode == "120000":
+			return nil, nil, nil, invErr(dir, "er en symbolsk lenke")
+		case es[0].mode != "040000":
 			return nil, nil, nil, invErr(dir, "er ikke en mappe")
 		}
 	}
-	fleetDir := filepath.Join(root, ".nais", "fleet")
-	entries, err := os.ReadDir(fleetDir)
+	entries, err := lsTree(root, sha, ".nais/fleet/")
 	if err != nil {
 		return nil, nil, nil, invErr(".nais/fleet", "kunne ikke leses")
 	}
@@ -84,22 +142,20 @@ func readInventory(root string) ([]object, []string, *object, error) {
 	objects := []object{}
 	var ignored []string
 	var decl *object
-	seen := map[string]string{}
+	seen := map[ident]string{}
 	for _, e := range entries {
-		name := e.Name()
-		p := filepath.Join(fleetDir, name)
-		fi, err := os.Lstat(p)
-		if err != nil {
-			return nil, nil, nil, invErr(name, "kunne ikke leses")
-		}
-		if fi.Mode()&fs.ModeSymlink != 0 {
+		name := e.name
+		regular := e.mode == "100644" || e.mode == "100755"
+		switch {
+		case e.mode == "120000":
 			return nil, nil, nil, invErr(name, "er en symbolsk lenke")
-		}
-		if !strings.HasSuffix(name, ".yaml") || !fi.Mode().IsRegular() {
+		case !strings.HasSuffix(name, ".yaml"):
 			ignored = append(ignored, name)
 			continue
+		case !regular:
+			return nil, nil, nil, invErr(name, "er ikke en vanlig fil")
 		}
-		obj, err := readObject(p, fi)
+		obj, err := readObject(root, e.oid)
 		if err != nil {
 			return nil, nil, nil, invErr(name, err.Error())
 		}
@@ -112,31 +168,26 @@ func readInventory(root string) ([]object, []string, *object, error) {
 			continue
 		}
 		if other, dup := seen[obj.id()]; dup {
-			return nil, nil, nil, invErr(name, "har samme kind, namespace og navn som "+other)
+			return nil, nil, nil, &inventoryError{file: name, text: "har samme kind, namespace og navn som", other: other}
 		}
 		seen[obj.id()] = name
 		objects = append(objects, obj)
 	}
-	sort.Slice(objects, func(i, j int) bool { return objects[i].id() < objects[j].id() })
+	sort.Slice(objects, func(i, j int) bool { return less(objects[i].id(), objects[j].id()) })
 	return objects, ignored, decl, nil
 }
 
-func readObject(p string, want fs.FileInfo) (object, error) {
-	f, err := os.Open(p) // #nosec G304 -- path is an Lstat-checked entry of .nais/fleet
+func readObject(root, oid string) (object, error) {
+	sz, err := git(root, "cat-file", "-s", oid)
 	if err != nil {
 		return object{}, errors.New("kunne ikke leses")
 	}
-	defer func() { _ = f.Close() }()
-	got, err := f.Stat()
-	if err != nil || !os.SameFile(want, got) {
-		return object{}, errors.New("endret seg under lesing")
-	}
-	b, err := io.ReadAll(io.LimitReader(f, maxFileBytes+1))
-	if err != nil {
-		return object{}, errors.New("kunne ikke leses")
-	}
-	if len(b) > maxFileBytes {
+	if n, aerr := strconv.Atoi(strings.TrimSpace(string(sz))); aerr != nil || n > maxFileBytes {
 		return object{}, errors.New("er over 64 KiB")
+	}
+	b, err := git(root, "cat-file", "blob", oid)
+	if err != nil || len(b) > maxFileBytes {
+		return object{}, errors.New("kunne ikke leses")
 	}
 	dec := yaml.NewDecoder(bytes.NewReader(b))
 	var doc yaml.Node
@@ -150,42 +201,53 @@ func readObject(p string, want fs.FileInfo) (object, error) {
 	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
 		return object{}, errors.New("har mer enn ett YAML-dokument")
 	}
+	if hasAlias(&doc) {
+		return object{}, errors.New("bruker anker, alias eller <<, som ikke er lov")
+	}
 	if dupKey(&doc) {
 		return object{}, errors.New("har samme nøkkel to ganger")
 	}
-	var raw struct {
-		APIVersion string `yaml:"apiVersion"`
-		Kind       string `yaml:"kind"`
-		Metadata   struct {
-			Name      string `yaml:"name"`
-			Namespace string `yaml:"namespace"`
-		} `yaml:"metadata"`
-	}
 	var full map[string]any
-	if err := doc.Decode(&raw); err != nil {
-		return object{}, errors.New("har feil form")
-	}
 	if err := doc.Decode(&full); err != nil {
 		return object{}, errors.New("har feil form")
 	}
-	body := map[string]any{}
-	for _, k := range []string{"apiVersion", "kind", "metadata", "spec"} {
-		if v, ok := full[k]; ok {
-			body[k] = v
-		}
+	av, _ := full["apiVersion"].(string)
+	kind, _ := full["kind"].(string)
+	md, _ := full["metadata"].(map[string]any)
+	name, _ := md["name"].(string)
+	ns, _ := md["namespace"].(string)
+	switch {
+	case av != apiVersion:
+		return object{}, fmt.Errorf("må ha apiVersion %s", apiVersion)
+	case !allowedKinds[kind] && kind != "RepositoryBinding":
+		return object{}, errors.New("har en kind som ikke støttes")
+	case name == "" || ns == "":
+		return object{}, errors.New("mangler metadata.name eller metadata.namespace (tekst)")
+	case len(md) != 2:
+		return object{}, errors.New("har andre felt i metadata enn name og namespace")
+	}
+	body := map[string]any{"apiVersion": av, "kind": kind, "metadata": map[string]any{"name": name, "namespace": ns}}
+	if spec, ok := full["spec"]; ok {
+		body["spec"] = spec
 	}
 	if _, err := json.Marshal(body); err != nil {
 		return object{}, errors.New("har verdier som ikke kan sendes som JSON")
 	}
-	switch {
-	case raw.APIVersion != apiVersion:
-		return object{}, fmt.Errorf("må ha apiVersion %s", apiVersion)
-	case !allowedKinds[raw.Kind] && raw.Kind != "RepositoryBinding":
-		return object{}, errors.New("har en kind som ikke støttes")
-	case raw.Metadata.Name == "" || raw.Metadata.Namespace == "":
-		return object{}, errors.New("mangler metadata.name eller metadata.namespace")
+	return object{Kind: kind, Metadata: metadata{Namespace: ns, Name: name}, body: body}, nil
+}
+
+// hasAlias reports anchors, aliases and merge keys anywhere. They are refused
+// before decoding, so expansion can never outgrow the size limits.
+func hasAlias(n *yaml.Node) bool {
+	if n.Kind == yaml.AliasNode || n.Anchor != "" || n.Tag == "!!merge" || (n.Kind == yaml.ScalarNode && n.Value == "<<" && n.Style == 0) {
+		return true
 	}
-	return object{Kind: raw.Kind, Metadata: metadata{Namespace: raw.Metadata.Namespace, Name: raw.Metadata.Name}, body: body}, nil
+	for _, c := range n.Content {
+		if hasAlias(c) {
+			return true
+		}
+	}
+	return false
 }
 
 // dupKey reports a mapping with the same key twice at any depth.

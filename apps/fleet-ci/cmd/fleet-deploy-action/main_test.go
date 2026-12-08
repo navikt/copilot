@@ -71,8 +71,7 @@ func TestSymlinksAlongThePathFail(t *testing.T) {
 	for name, setup := range cases {
 		t.Run(name, func(t *testing.T) {
 			f := newFake(t, noFleet(t))
-			ws := workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")})
-			setup(ws)
+			ws := workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")}, setup)
 			out := f.run(t, ws, nil)
 			if out.code != 1 || len(f.tokens) != 0 {
 				t.Fatalf("code %d tokens %d", out.code, len(f.tokens))
@@ -109,20 +108,6 @@ func TestStrictFiles(t *testing.T) {
 	}
 }
 
-func TestUnreadableFileFails(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root reads anything")
-	}
-	ws := workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")})
-	must(t, os.Chmod(filepath.Join(ws, ".nais/fleet/a.yaml"), 0))
-	f := newFake(t, noFleet(t))
-	out := f.run(t, ws, nil)
-	if out.code != 1 || len(f.posts) != 0 {
-		t.Fatal(out)
-	}
-	mustContain(t, out.summary, "kunne ikke leses")
-}
-
 func TestDuplicateIdentityFails(t *testing.T) {
 	f := newFake(t, noFleet(t))
 	out := f.run(t, workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x"), "b.yaml": obj("MCPServer", "team-a", "x")}), nil)
@@ -150,7 +135,7 @@ func TestBodySnapshotSortedNoHashNoMode(t *testing.T) {
 	if out := f.run(t, ws, nil); out.code != 0 {
 		t.Fatal(out.summary)
 	}
-	want := `{"apiVersion":"fleet.nav.no/v1alpha1","kind":"ApplySet","spec":{"repositoryID":42,"sha":"` + testSHA + `","objects":[` +
+	want := `{"apiVersion":"fleet.nav.no/v1alpha1","kind":"ApplySet","spec":{"repositoryID":42,"sha":"` + f.sha + `","objects":[` +
 		`{"apiVersion":"fleet.nav.no/v1alpha1","kind":"AgentProfile","metadata":{"name":"p","namespace":"team-a"},"spec":{"x":1}},` +
 		`{"apiVersion":"fleet.nav.no/v1alpha1","kind":"MCPServer","metadata":{"name":"x","namespace":"team-a"},"spec":{"x":1}}]}}`
 	if got := string(f.bodies[0]); got != want {
@@ -504,4 +489,107 @@ func TestBodyOver256KiBIsRedWithoutPost(t *testing.T) {
 		t.Fatalf("code %d posts %d tokens %d", out.code, len(f.posts), len(f.tokens))
 	}
 	mustContain(t, out.summary, "Forespørselen (ApplySet) er over 256 KiB")
+}
+
+func TestReadsCommittedBlobsNotWorkingTree(t *testing.T) {
+	f := newFake(t, reply(200, results(res("MCPServer", "team-a", "x", "unchanged", 1))))
+	ws := workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")}, func(r string) {
+		must(t, os.WriteFile(filepath.Join(r, ".gitattributes"), []byte("*.yaml text eol=crlf filter=x\n"), 0o600))
+	})
+	// What a filter or attribute could leave in the working tree.
+	must(t, os.WriteFile(filepath.Join(ws, ".nais/fleet/a.yaml"), []byte(obj("MCPServer", "team-a", "y")), 0o600))
+	must(t, os.WriteFile(filepath.Join(ws, ".nais/fleet/b.yaml"), []byte(obj("MCPServer", "team-a", "z")), 0o600))
+	out := f.run(t, ws, nil)
+	if out.code != 0 {
+		t.Fatal(out.summary)
+	}
+	mustContain(t, string(f.bodies[0]), `"name":"x"`)
+	mustNotContain(t, string(f.bodies[0]), `"name":"y"`)
+	mustNotContain(t, string(f.bodies[0]), `"name":"z"`)
+}
+
+func TestCheckoutMustBeGitHubSHA(t *testing.T) {
+	f := newFake(t, noFleet(t))
+	out := f.run(t, workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")}), map[string]string{"GITHUB_SHA": strings.Repeat("a", 40)})
+	if out.code != 1 || len(f.tokens) != 0 {
+		t.Fatalf("code %d tokens %d", out.code, len(f.tokens))
+	}
+	mustContain(t, out.summary, "checkout er ikke commiten")
+}
+
+func TestTokenSHAMustMatchCheckout(t *testing.T) {
+	f := newFake(t, noFleet(t))
+	out := f.run(t, workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")}), map[string]string{"TOKEN_SHA": strings.Repeat("b", 40)})
+	if out.code != 1 || len(f.posts) != 0 {
+		t.Fatalf("code %d posts %d", out.code, len(f.posts))
+	}
+}
+
+func TestRedirectsNotFollowed(t *testing.T) {
+	f := newFake(t, func(_ int, w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://other.test/x", http.StatusTemporaryRedirect)
+	})
+	out := f.run(t, workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")}), nil)
+	if out.code != 1 || len(f.posts) != 1 {
+		t.Fatalf("code %d posts %d", out.code, len(f.posts))
+	}
+	g := newFake(t, noFleet(t))
+	g.tokRedir = true
+	out = g.run(t, workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")}), nil)
+	if out.code != 1 || len(g.tokens) != 1 {
+		t.Fatalf("token redirect: code %d token requests %d", out.code, len(g.tokens))
+	}
+}
+
+func TestAliasesAndMetadataRefused(t *testing.T) {
+	head := "apiVersion: fleet.nav.no/v1alpha1\nkind: MCPServer\n"
+	for name, tc := range map[string]struct{ body, want string }{
+		"anchor+alias": {head + "metadata:\n  namespace: a\n  name: x\nspec:\n  a: &a [1, 2]\n  b: *a\n", "anker"},
+		"merge key":    {head + "metadata:\n  namespace: a\n  name: x\nspec:\n  base: {k: 1}\n  <<: {k: 2}\n", "anker"},
+		"laughs":       {head + "metadata:\n  namespace: a\n  name: x\nspec:\n  a: &a [x,x,x,x,x,x,x,x,x]\n  b: &b [*a,*a,*a,*a,*a,*a,*a,*a,*a]\n  c: [*b,*b,*b,*b,*b,*b,*b,*b,*b]\n", "anker"},
+		"int name":     {head + "metadata:\n  namespace: a\n  name: 123\n", "tekst"},
+		"bool ns":      {head + "metadata:\n  namespace: true\n  name: x\n", "tekst"},
+		"extra meta":   {head + "metadata:\n  namespace: a\n  name: x\n  uid: abc\n", "andre felt i metadata"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFake(t, noFleet(t))
+			out := f.run(t, workspace(t, map[string]string{"a.yaml": tc.body}), nil)
+			if out.code != 1 || len(f.tokens) != 0 {
+				t.Fatalf("code %d tokens %d\n%s", out.code, len(f.tokens), out.summary)
+			}
+			mustContain(t, out.summary, tc.want)
+		})
+	}
+}
+
+func TestDirectoryNamedYamlFails(t *testing.T) {
+	f := newFake(t, noFleet(t))
+	ws := workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")}, func(r string) {
+		must(t, os.MkdirAll(filepath.Join(r, ".nais/fleet/b.yaml"), 0o750))
+		must(t, os.WriteFile(filepath.Join(r, ".nais/fleet/b.yaml/inner"), []byte("x"), 0o600))
+	})
+	out := f.run(t, ws, nil)
+	if out.code != 1 || len(f.tokens) != 0 {
+		t.Fatalf("code %d tokens %d", out.code, len(f.tokens))
+	}
+	mustContain(t, out.summary, "ikke en vanlig fil")
+}
+
+func TestDuplicateFilenamesRenderInert(t *testing.T) {
+	f := newFake(t, noFleet(t))
+	out := f.run(t, workspace(t, map[string]string{"a[x](http:evil).yaml": obj("MCPServer", "team-a", "x"), "b.yaml": obj("MCPServer", "team-a", "x")}), nil)
+	if out.code != 1 {
+		t.Fatal(out.summary)
+	}
+	mustContain(t, out.summary, "samme kind")
+	mustNotContain(t, out.summary, "](http")
+	mustNotContain(t, out.summary, "[x]")
+}
+
+func TestIdentityKeysDoNotCollideOnSlash(t *testing.T) {
+	f := newFake(t, reply(200, results(res("MCPServer", "a/b", "c", "unchanged", 1), res("MCPServer", "a", "b/c", "unchanged", 1))))
+	out := f.run(t, workspace(t, map[string]string{"p.yaml": obj("MCPServer", "a/b", "c"), "q.yaml": obj("MCPServer", "a", "b/c")}), nil)
+	if out.code != 0 {
+		t.Fatal(out.summary)
+	}
 }

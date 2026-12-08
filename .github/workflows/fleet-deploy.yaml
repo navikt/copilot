@@ -14,7 +14,7 @@ permissions: {}
 
 jobs:
   fork-notice:
-    if: github.event.pull_request.head.repo.fork == true
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.id != github.event.repository.id }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions: {}
@@ -24,8 +24,10 @@ jobs:
           echo "PR fra fork: fleet-sjekken kjører ikke. Den kjører når endringen er på en branch i repoet." >> "$GITHUB_STEP_SUMMARY"
 
   fleet:
-    # Fork PRs never reach a step that can mint a token. Agent branches (fleet/*) are skipped.
-    if: ${{ github.event.pull_request.head.repo.fork != true && !startsWith(github.head_ref, 'fleet/') }}
+    # Only supported events. A PR runs only when its head repo is this repo, so a
+    # fork PR or a PR with no head repo never reaches a step that can mint a token.
+    # Agent branches (fleet/*) are skipped.
+    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.repository.id)) && !startsWith(github.head_ref, 'fleet/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

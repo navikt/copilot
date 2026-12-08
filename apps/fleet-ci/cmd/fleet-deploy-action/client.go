@@ -203,7 +203,7 @@ type result struct {
 
 // apply mints a token, POSTs and retries at most once, on a 503 or a
 // connection error before anything was sent, with a fresh token.
-func apply(ctx context.Context, d deps, c cluster, reqURL, reqToken string, objects []object, decl *object) (result, []byte) {
+func apply(ctx context.Context, d deps, c cluster, reqURL, reqToken, sha string, objects []object, decl *object) (result, []byte) {
 	// Size check before any token: the widest repositoryID and sha the token can carry.
 	if b, err := buildBody(claims{repositoryID: math.MaxInt64, sha: strings.Repeat("0", 40)}, objects, decl); err != nil || len(b) > maxBodyBytes {
 		return result{resp: &response{code: http.StatusRequestEntityTooLarge}}, nil
@@ -213,6 +213,9 @@ func apply(ctx context.Context, d deps, c cluster, reqURL, reqToken string, obje
 		token, cl, err := mintToken(ctx, d, reqURL, reqToken, c.aud)
 		if err != nil {
 			return result{tokenErr: err}, nil
+		}
+		if cl.sha != sha {
+			return result{tokenErr: errors.New("tokenet gjelder en annen commit enn checkouten")}, nil
 		}
 		b, err := buildBody(cl, objects, decl)
 		if err != nil {

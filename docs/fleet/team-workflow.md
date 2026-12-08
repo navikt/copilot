@@ -39,8 +39,10 @@ Repoet erklærer repo-tilgangen i `.nais/fleet/repositorybinding.yaml` (kind `Re
 - Workflowen leser bare filer rett i `.nais/fleet/`, ikke i undermapper.
 - Bare filer som slutter på `.yaml`, leses. Andre filer (`.yml`, `.json`, `README`) blir ignorert og listet i oppsummeringen under «Ignorerte filer i `.nais/fleet/`».
 - Hver fil har ett YAML-dokument. Et dokument nummer to (`---`) gir feil.
-- Samme nøkkel to ganger i en fil gir feil.
-- Hver fil har `apiVersion: fleet.nav.no/v1alpha1`, en `kind`, `metadata.namespace` og `metadata.name`.
+- Samme nøkkel to ganger i en fil gir feil. Det gjør også YAML-ankere, alias (`&`, `*`) og `<<`.
+- Hver fil har `apiVersion: fleet.nav.no/v1alpha1`, en `kind`, `metadata.namespace` og `metadata.name`. Navn og namespace er tekst, og `metadata` har ingen andre felt.
+- En mappe som heter noe med `.yaml`, gir feil.
+- Workflowen leser filene slik de er i commiten, ikke slik de ligger i arbeidskatalogen. `.gitattributes` endrer ikke det som blir sendt.
 - To filer med samme kind, namespace og navn gir feil.
 - Grenser: høyst 50 filer, høyst 64 KiB per fil og høyst 256 KiB til sammen.
 - Symbolske lenker er ikke lov, verken for `.nais`, `.nais/fleet` eller filene. De gir feil.
@@ -95,7 +97,7 @@ Fjerner teamet `paths`-filteret, kjører hver push til `main` en publisering av 
 
 ## PR fra fork
 
-PR-er fra fork kjører ikke fleet-sjekken. Oppsummeringen sier: «PR fra fork: fleet-sjekken kjører ikke. Den kjører når endringen er på en branch i repoet.»
+PR-er fra fork, og PR-er der GitHub ikke oppgir hvilket repo endringen kommer fra, kjører ikke fleet-sjekken. Oppsummeringen sier: «PR fra fork: fleet-sjekken kjører ikke. Den kjører når endringen er på en branch i repoet.»
 
 ## Kjøre på nytt
 
