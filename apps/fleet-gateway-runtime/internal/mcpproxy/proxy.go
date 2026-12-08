@@ -30,12 +30,14 @@ const (
 	// MaxCallDeadline caps one call or stream; the actor JWT's exp and the lease end cut it earlier.
 	MaxCallDeadline = 15 * time.Minute
 
-	maxBodyBytes    = 1 << 20
-	bodyReadTimeout = 10 * time.Second
+	maxBodyBytes = 1 << 20
 )
 
 // revalidateEvery is a fresh lease lookup per open call (no cache), so a verdict reaches a stream within 5 s.
 var revalidateEvery = 5 * time.Second
+
+// bodyReadTimeout bounds the request body read; a var for tests.
+var bodyReadTimeout = 10 * time.Second
 
 // ParseSwitch reads FLEET_MCP_PROXY. Unset or empty is off, "on" is on, anything else fails startup.
 func ParseSwitch(v string) (bool, error) {

@@ -33,9 +33,7 @@ func newMCPProxy(ctx context.Context, getenv func(string) string, s seams) (*mcp
 		return nil, err
 	}
 	issuer, aud := getenv("ACTOR_JWT_ISSUER"), getenv("ACTOR_JWT_MCP_AUDIENCE")
-	if issuer == "" || strings.TrimSpace(aud) == "" || aud != strings.TrimSpace(aud) {
-		return nil, errors.New("ACTOR_JWT_ISSUER and ACTOR_JWT_MCP_AUDIENCE are required, without surrounding spaces")
-	}
+	// mcpproxy.New refuses an empty issuer and an empty or padded audience.
 	if aud == strings.TrimSpace(getenv("ACTOR_JWT_AUDIENCE")) {
 		return nil, errors.New("ACTOR_JWT_MCP_AUDIENCE must differ from ACTOR_JWT_AUDIENCE")
 	}

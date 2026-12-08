@@ -220,6 +220,7 @@ func TestRejectsBadRequests(t *testing.T) {
 		"empty query":    {"POST", "/mcp/team/srv?", nil, 400},
 		"encoded slash":  {"POST", "/mcp/te%2Fam/srv", nil, 404},
 		"encoded dot":    {"POST", "/mcp/%2e%2e/srv", nil, 404},
+		"encoded letter": {"POST", "/mcp/te%61m/srv", nil, 404},
 		"uppercase":      {"POST", "/mcp/Team/srv", nil, 404},
 		"dup session":    {"POST", "/mcp/team/srv", http.Header{"Mcp-Session-Id": {"a", "b"}}, 400},
 		"dup auth":       {"POST", "/mcp/team/srv", http.Header{"Authorization": {"Bearer " + jwt, "Bearer " + jwt}}, 400},
@@ -250,7 +251,10 @@ func TestRejectsEndedLease(t *testing.T) {
 		t.Errorf("revoked before dispatch: %d, want 403", c)
 	}
 	// fleet-control's verdict arrives only through Revalidate; the local generation is still live.
-	r.token = func(context.Context) (string, error) { r.authz.revalErr.Store(vertexproxy.ErrNoAccess); return "m2m-token", nil }
+	r.token = func(context.Context) (string, error) {
+		r.authz.revalErr.Store(vertexproxy.ErrNoAccess)
+		return "m2m-token", nil
+	}
 	if c := r.do(http.MethodPost, "/mcp/team/srv", jwt, nil, "{}").StatusCode; c != 403 {
 		t.Errorf("verdict before dispatch: %d, want 403", c)
 	}
@@ -316,6 +320,9 @@ func sse(tick time.Duration, size, max int) http.HandlerFunc {
 // server's ReadTimeout and WriteTimeout. Removing either SetReadDeadline(time.Time{}) or the per-call write
 // deadline cuts the stream.
 func TestStreamOutlivesServerTimeouts(t *testing.T) {
+	old := bodyReadTimeout
+	bodyReadTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { bodyReadTimeout = old })
 	r := newRig(t, sse(100*time.Millisecond, 10, 10), 300*time.Millisecond, 300*time.Millisecond)
 	for _, m := range []string{http.MethodGet, http.MethodPost} {
 		body := ""
@@ -361,7 +368,7 @@ func TestLeaseEndStopsStalledStream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	_, _ = fmt.Fprintf(conn, "GET /mcp/team/srv HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer %s\r\n\r\n", jwt)
 	time.Sleep(500 * time.Millisecond) // buffers fill; the handler blocks in Write
 	r.authz.revoke()
