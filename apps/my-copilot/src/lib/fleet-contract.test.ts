@@ -67,14 +67,20 @@ describe("fleet-control contract", () => {
       "AlreadyKilling",
       "BindingNarrowed",
       "BindingRevoked",
+      "ChangedOutsideGit",
+      "Conflict",
+      "ExistsOutsideGit",
       "JobNameAmbiguous",
       "JobNotActive",
       "KillSwitchOn",
       "LeaseEnded",
       "McpUnavailable",
       "NotTeamMember",
+      "OperationConflict",
       "OrdererUnknown",
       "OverSnapshotBudget",
+      "PersonDraftPending",
+      "StaleRun",
     ];
     for (const r of reasons) {
       const e = REASONS[r as Reason] as { text?: unknown; binding?: unknown; v1?: unknown } | undefined;

@@ -171,11 +171,11 @@ export const REASONS = {
   OrdererUnknown: {},
   OverSnapshotBudget: {},
   OverTeamBudget: { v1: [429, "rate_limited"] },
-  PersonDraftPending: {},
   PendingExpired: {
     workload: (c) => `Versjon ${c.generation} er utløpt. Noen på ${c.team} må sende inn App-tilgangen på nytt.`,
     v1: [410, "approval_expired"],
   },
+  PersonDraftPending: {},
   PersonTokenRequired: {
     v1: [401, "invalid_credentials"],
   },
