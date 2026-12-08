@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/navikt/copilot/cli/nav-pilot/internal/testhome"
 	"golang.org/x/sys/unix"
@@ -463,12 +464,26 @@ func TestCpltSupervisorOverwrittenInPlaceStops(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Same inode, size and mtime: only the change time can tell.
-	if err := os.WriteFile(path, data, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
-		t.Fatal(err)
+	// A rewrite in the same filesystem clock tick can leave ctime unchanged.
+	deadline := time.Now().Add(time.Second)
+	for {
+		if err := os.WriteFile(path, data, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
+			t.Fatal(err)
+		}
+		current, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fileChange(current) != fileChange(info) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("overwriting the fake cplt did not change ctime")
+		}
+		time.Sleep(time.Millisecond)
 	}
 	reader, writer, err := os.Pipe()
 	if err != nil {
@@ -477,6 +492,9 @@ func TestCpltSupervisorOverwrittenInPlaceStops(t *testing.T) {
 	defer writer.Close()
 	cmd := exec.Command(path)
 	if err := (checkedCplt{path: path, info: info}).start(cmd, reader); !errors.Is(err, ErrCpltChanged) || cmd.Process != nil {
+		if cmd.Process != nil {
+			_ = cmd.Wait()
+		}
 		t.Fatalf("start = %v, process %v; want ErrCpltChanged and no process", err, cmd.Process)
 	}
 }
