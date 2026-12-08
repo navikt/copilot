@@ -330,7 +330,7 @@ func (d *DB) leaseByToken(ctx context.Context, runtime, token string) (*Lease, e
 	var message *string
 	var live, served bool
 	err := d.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM runtime_bindings b WHERE b.client_id = l.runtime AND b.state = 'approved' AND s.namespace = ANY(b.teams)),
-		l.ended_at IS NULL AND l.expires_at > clock_timestamp() AND r.state = 'Running' AND NOT `+runSwitchOn+` AND `+runProfileLive+`,
+		l.ended_at IS NULL AND l.expires_at > clock_timestamp() AND r.state = 'Running' AND s.closed_at IS NULL AND NOT `+runSwitchOn+` AND `+runProfileLive+`,
 		l.lease_id::text, `+strings.ReplaceAll(ttlSQL, "expires_at", "l.expires_at")+`, l.expires_at, r.uid::text, s.uid::text, s.namespace, s.name, r.trigger, s.trace_id, r.deadline,
 		s.profile_namespace, s.profile_name, s.profile_generation, CASE WHEN r.trigger = 'Create' THEN s.message::text END
 		FROM run_leases l JOIN agent_runs r ON r.uid = l.run_uid JOIN agent_sessions s ON s.uid = r.session_uid
@@ -378,7 +378,7 @@ func (d *DB) lockRun(ctx context.Context, tx pgx.Tx, runtime, runUID, leaseID st
 	// After the lock and on the wall clock: now() is fixed at transaction start.
 	var expired, live bool
 	var switchReason *string
-	if err := tx.QueryRow(ctx, `SELECT l.expires_at <= clock_timestamp() OR r.deadline <= clock_timestamp(), `+runProfileLive+`,
+	if err := tx.QueryRow(ctx, `SELECT l.expires_at <= clock_timestamp() OR r.deadline <= clock_timestamp() OR s.closed_at IS NOT NULL, `+runProfileLive+`,
 		(SELECT k.reason FROM runtime_kill_switches k WHERE k.scope IN ('global', 'team:' || s.namespace) ORDER BY k.scope = 'global' LIMIT 1)
 		FROM agent_runs r JOIN run_leases l ON l.run_uid = r.uid JOIN agent_sessions s ON s.uid = r.session_uid WHERE r.uid = $1::uuid`, runUID).Scan(&expired, &live, &switchReason); err != nil {
 		return nil, err
@@ -407,13 +407,17 @@ func (d *DB) Heartbeat(ctx context.Context, runtime, runUID, leaseID string, ttl
 		}
 		if end != nil {
 			gone = true
-			_, err := endRun(ctx, tx, caller{Kind: "Application", Ident: runtime}, runUID, end.state, end.reason, end.message, map[string]any{"lease_id": leaseID})
+			_, err = endRun(ctx, tx, caller{Kind: "Application", Ident: runtime}, runUID, end.state, end.reason, end.message, map[string]any{"lease_id": leaseID})
 			return err
 		}
 		// shortcut: a plain extension is not audited (one row per heartbeat); claim and end are.
-		return tx.QueryRow(ctx, `UPDATE run_leases l SET expires_at = LEAST(clock_timestamp() + $2 * interval '1 millisecond', r.deadline)
-			FROM agent_runs r WHERE l.lease_id = $1::uuid AND r.uid = l.run_uid RETURNING l.expires_at, `+strings.ReplaceAll(ttlSQL, "expires_at", "l.expires_at"),
+		err = tx.QueryRow(ctx, `UPDATE run_leases l SET expires_at = LEAST(clock_timestamp() + $2 * interval '1 millisecond', r.deadline)
+			FROM agent_runs r WHERE l.lease_id = $1::uuid AND r.uid = l.run_uid AND l.ended_at IS NULL AND l.expires_at > clock_timestamp() RETURNING l.expires_at, `+strings.ReplaceAll(ttlSQL, "expires_at", "l.expires_at"),
 			leaseID, ttl.Milliseconds()).Scan(&out.LeaseExpiresAt, &out.LeaseTTLSeconds)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errLeaseGone
+		}
+		return err
 	})
 	if err == nil && gone {
 		err = errLeaseGone

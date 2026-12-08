@@ -476,6 +476,9 @@ func (d *DB) revokeProfileV1(ctx context.Context, c caller, by, ns, name, reason
 		if _, err := tx.Exec(ctx, `UPDATE agent_profile_generations SET revoked_at = clock_timestamp(), blocked = true WHERE namespace = $1 AND name = $2 AND generation = $3`, ns, name, *row.Published); err != nil {
 			return err
 		}
+		if err := killProfileRuns(ctx, tx, c, ns, name, ReasonRunProfileRevoked); err != nil {
+			return err
+		}
 		return auditV1(ctx, tx, c, "agent_profile_revoked", "AgentProfile", ns, name, row.Published, map[string]any{"reason": reason, "blocked": true, "by": by})
 	})
 }

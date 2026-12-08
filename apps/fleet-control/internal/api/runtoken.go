@@ -189,7 +189,7 @@ func (st sealedToken) persist(ctx context.Context, tx pgx.Tx, runUID, oid string
 	if _, err := tx.Exec(ctx, `INSERT INTO run_tokens (run_uid, oid, sealed, expires_at) VALUES ($1, $2, $3, $4)`, runUID, oid, st.sealed, st.expiresAt); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE agent_runs SET mcp_until = $2 WHERE uid = $1`, runUID, st.expiresAt); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE agent_runs SET mcp_until = $2 WHERE uid = $1`, runUID, st.expiresAt.Add(-tokenMargin)); err != nil {
 		return err
 	}
 	return runAudit(ctx, tx, runSystem, "run_token_stored", runUID, map[string]any{"expires_at": st.expiresAt.UTC()})

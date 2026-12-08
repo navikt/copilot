@@ -405,3 +405,54 @@ func TestRealPostgresRunClaimScope(t *testing.T) {
 }
 
 const runPersonOid = "00000000-0000-4000-8000-0000000000a1"
+
+// Revoking the whole profile ends its queued and running runs and closes its agentøkter (R9).
+func TestRealPostgresRevokeProfileKillsRuns(t *testing.T) {
+	e := newRunEnv(t)
+	_, run := e.queueRun("team-a", "s1", time.Hour)
+	e.claimed(tok(1))
+	session, queued := e.queueRun("team-a", "s2", time.Hour)
+	e.storeToken(queued)
+	if err := e.db.revokeProfileV1(t.Context(), runSystem, "test", "team-a", "studio", "test", nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []string{run, queued} {
+		if got := e.runState(r); got != "Killed/ProfileRevoked" {
+			t.Errorf("state = %s", got)
+		}
+	}
+	if got := e.scalar(`SELECT closed_reason FROM agent_sessions WHERE uid = $1`, session); got != "ProfileRevoked" {
+		t.Errorf("closed_reason = %s", got)
+	}
+	if got := e.tokens(queued); got != "0" {
+		t.Errorf("token left")
+	}
+}
+
+// A closed agentøkt ends its lease on heartbeat and on a repeated claim.
+func TestRealPostgresClosedSessionLeaseGone(t *testing.T) {
+	e := newRunEnv(t)
+	session, run := e.queueRun("team-a", "s1", time.Hour)
+	l := e.claimed(tok(1))
+	e.exec(`UPDATE agent_sessions SET closed_at = now(), closed_reason = 'Cancelled' WHERE uid = $1`, session)
+	if code, _ := e.claim(tok(1)); code != http.StatusGone {
+		t.Errorf("repeated claim on a closed agentøkt: %d", code)
+	}
+	if code, _ := e.heartbeat(run, l.LeaseID); code != http.StatusGone {
+		t.Errorf("heartbeat on a closed agentøkt: %d", code)
+	}
+}
+
+// mcp_until stops two minutes before the person token expires (part 14.15).
+func TestRealPostgresMCPUntilMargin(t *testing.T) {
+	e := newRunEnv(t)
+	_, run := e.queueRun("team-a", "s1", time.Hour)
+	exp := time.Now().Add(30 * time.Minute).Truncate(time.Second)
+	st := sealedToken{sealed: []byte{0}, expiresAt: exp}
+	if err := pgx.BeginFunc(t.Context(), e.db.pool, func(tx pgx.Tx) error { return st.persist(t.Context(), tx, run, runPersonOid) }); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.scalar(`SELECT extract(epoch FROM $2::timestamptz - mcp_until)::int::text FROM agent_runs WHERE uid = $1`, run, exp); got != "120" {
+		t.Errorf("margin = %s s", got)
+	}
+}
