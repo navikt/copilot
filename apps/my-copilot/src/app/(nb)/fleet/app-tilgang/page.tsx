@@ -5,7 +5,7 @@ import { BodyLong, BodyShort, Box, Heading, HStack, VStack } from "@navikt/ds-re
 import { fleetApi, fleetLoad, requireFleet } from "@/lib/fleet-control";
 import { FleetFrame, fleetRobots } from "../frame";
 import { FleetProblemAlert, KortFortalt, StatusTag, linkClass } from "../fleet-ui";
-import { bindingState, isExpired, person } from "../app-tilgang";
+import { bindingState, isExpired, person } from "../app-tilgang-state";
 
 const TITLE = "App-tilgang til godkjenning";
 const DESCRIPTION = "Apper som er nye i Fleet og venter på team copilot. Bare for team copilot.";

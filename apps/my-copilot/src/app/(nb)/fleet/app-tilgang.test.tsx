@@ -5,7 +5,8 @@ import type { WorkloadBinding } from "@/lib/fleet-control";
 const router = { push: vi.fn(), refresh: vi.fn(), replace: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/fleet" }));
 
-import { BindingDetail, BindingForm, bindingState } from "./app-tilgang";
+import { BindingDetail, BindingForm } from "./app-tilgang";
+import { bindingState } from "./app-tilgang-state";
 
 // Fake values only: the repo is public.
 const spec = { profileRef: { name: "agent" }, workloads: [{ cluster: "dev-gcp", namespace: "team-a", app: "web" }] };

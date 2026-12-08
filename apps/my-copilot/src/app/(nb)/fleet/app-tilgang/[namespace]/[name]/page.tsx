@@ -4,7 +4,8 @@ import { isName } from "@/lib/fleet-names";
 import { FleetControlError, fleetApi, fleetLoad, requireFleet } from "@/lib/fleet-control";
 import { FleetFrame, fleetRobots, teamNavLoader } from "../../../frame";
 import { FleetProblemAlert, StatusTag } from "../../../fleet-ui";
-import { BindingDetail, bindingState } from "../../../app-tilgang";
+import { BindingDetail } from "../../../app-tilgang";
+import { bindingState } from "../../../app-tilgang-state";
 
 export const metadata: Metadata = { title: "App-tilgang", robots: fleetRobots };
 
