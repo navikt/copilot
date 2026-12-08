@@ -487,6 +487,10 @@ func TestWB_OperatorGetOnlyWhileAwaiting(t *testing.T) {
 	e := newWBEnv(t)
 	e.publishBinding("a", studioWL)
 	e.want(404, "GET", wbBase+"/a/operatorapproval", appOpTok, "")
+	e.submitBinding(201, "c", "", false, "dev-gcp:aksel-studio:twin-api")
+	e.want(200, "GET", wbBase+"/c/operatorapproval", appOpTok, "")
+	e.exec(`UPDATE workload_binding_generations SET created_at = now() - interval '31 days' WHERE name = 'c'`)
+	e.want(404, "GET", wbBase+"/c/operatorapproval", appOpTok, "")
 	e.want(200, "GET", wbBase+"/a/history", person("A555555"), "")
 }
 
