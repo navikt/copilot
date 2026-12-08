@@ -3,34 +3,22 @@ package vertexproxy
 import (
 	"context"
 	"errors"
-	"regexp"
-	"strings"
 	"time"
+
+	"github.com/navikt/copilot/lib/actorjwt"
 )
 
-// Claims are the signature-verified claims of a Substrate actor JWT.
-// Signature and key handling belong to the Verifier; this package checks what the token is for.
-type Claims struct {
-	Issuer    string
-	Subject   string
-	Audience  []string
-	NotBefore time.Time
-	Expires   time.Time
-}
-
-// Actor is the job attempt named by a verified token's sub: actor/fleet-<team>/j-<job>-<attempt> (design ch. 1).
-type Actor struct {
-	Team    string
-	JobID   string
-	Attempt string
-}
-
-var (
-	// ErrInvalidToken from a Verifier means a bad token (401). Any other Verifier error is an outage (503).
-	ErrInvalidToken = errors.New("invalid token")
-	// ErrNoAccess: no live lease for this attempt, or no access to this model (403).
-	ErrNoAccess = errors.New("no access")
+// Claims, Actor and ErrInvalidToken come from the shared verifier module.
+type (
+	Claims = actorjwt.Claims
+	Actor  = actorjwt.Actor
 )
+
+// ErrInvalidToken from a Verifier means a bad token (401). Any other Verifier error is an outage (503).
+var ErrInvalidToken = actorjwt.ErrInvalidToken
+
+// ErrNoAccess: no live lease for this attempt, or no access to this model (403).
+var ErrNoAccess = errors.New("no access")
 
 // Verifier checks the bearer token's signature and returns its claims.
 type Verifier interface {
@@ -56,22 +44,9 @@ type Authz interface {
 }
 
 // clockSkew is the tolerance on exp and nbf.
-const clockSkew = 60 * time.Second
-
-// subRe: atespace fleet-<team> is a namespace name (DNS-1123 label, at most 63), job and attempt are canonical
-// positive integers. worker-for-actor/ tokens and every other shape fail.
-var subRe = regexp.MustCompile(`^actor/(fleet-[a-z0-9](?:[-a-z0-9]{0,55}[a-z0-9])?)/j-([1-9][0-9]{0,17})-([1-9][0-9]{0,8})$`)
+const clockSkew = actorjwt.ClockSkew
 
 // actor checks the claims and returns the attempt they name. ok is false for any claim that does not fit.
 func (c Config) actor(cl Claims, now time.Time) (Actor, bool) {
-	if cl.Issuer != c.Issuer || len(cl.Audience) != 1 || cl.Audience[0] != c.Audience ||
-		cl.Expires.IsZero() || !now.Before(cl.Expires.Add(clockSkew)) ||
-		cl.NotBefore.IsZero() || now.Before(cl.NotBefore.Add(-clockSkew)) {
-		return Actor{}, false
-	}
-	m := subRe.FindStringSubmatch(cl.Subject)
-	if m == nil {
-		return Actor{}, false
-	}
-	return Actor{Team: strings.TrimPrefix(m[1], "fleet-"), JobID: m[2], Attempt: m[3]}, true
+	return actorjwt.Parse(cl, c.Issuer, c.Audience, now)
 }
