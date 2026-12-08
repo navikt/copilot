@@ -8,8 +8,8 @@ import (
 )
 
 const (
-	fleetGate = "${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.repository.id)) && !startsWith(github.head_ref, 'fleet/') }}"
-	forkGate  = "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.id != github.event.repository.id }}"
+	fleetGate = "${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id && github.event.pull_request.head.repo.id == github.event.repository.id)) && !startsWith(github.head_ref, 'fleet/') }}"
+	forkGate  = "${{ github.event_name == 'pull_request' && (!github.event.pull_request.head.repo.id || github.event.pull_request.head.repo.id != github.event.repository.id) }}"
 )
 
 // evalGate evaluates the subset of GitHub expression syntax the gates use,
@@ -185,7 +185,7 @@ func equal(a, b any) bool {
 	return num(a) == num(b)
 }
 
-func gateCtx(event string, repoID float64, head map[string]any, headRef string) map[string]any {
+func gateCtx(event string, repoID any, head map[string]any, headRef string) map[string]any {
 	ev := map[string]any{"repository": map[string]any{"id": repoID}}
 	if head != nil || strings.HasPrefix(event, "pull_request") {
 		ev["pull_request"] = map[string]any{"head": head}
@@ -202,16 +202,18 @@ func TestGates(t *testing.T) {
 		ctx          map[string]any
 		fleet, short bool
 	}{
-		"push":                 {gateCtx("push", 7, nil, ""), true, false},
-		"dispatch":             {gateCtx("workflow_dispatch", 7, nil, ""), true, false},
-		"pr same repo":         {gateCtx("pull_request", 7, same, "feature"), true, false},
-		"pr agent branch":      {gateCtx("pull_request", 7, same, "fleet/x"), false, false},
-		"pr fork":              {gateCtx("pull_request", 7, fork, "main"), false, true},
-		"pr other repo id":     {gateCtx("pull_request", 7, forkFlagLies, "main"), false, true},
-		"pr missing head repo": {gateCtx("pull_request", 7, noRepo, "main"), false, true},
-		"pr missing head":      {gateCtx("pull_request", 7, nil, "main"), false, true},
-		"pull_request_target":  {gateCtx("pull_request_target", 7, same, "feature"), false, false},
-		"workflow_run":         {gateCtx("workflow_run", 7, nil, ""), false, false},
+		"push":                 {gateCtx("push", 7.0, nil, ""), true, false},
+		"dispatch":             {gateCtx("workflow_dispatch", 7.0, nil, ""), true, false},
+		"pr same repo":         {gateCtx("pull_request", 7.0, same, "feature"), true, false},
+		"pr agent branch":      {gateCtx("pull_request", 7.0, same, "fleet/x"), false, false},
+		"pr fork":              {gateCtx("pull_request", 7.0, fork, "main"), false, true},
+		"pr other repo id":     {gateCtx("pull_request", 7.0, forkFlagLies, "main"), false, true},
+		"pr missing head repo": {gateCtx("pull_request", 7.0, noRepo, "main"), false, true},
+		"pr missing head":      {gateCtx("pull_request", 7.0, nil, "main"), false, true},
+		"pr both ids missing":  {gateCtx("pull_request", nil, noRepo, "main"), false, true},
+		"pr head id zero":      {gateCtx("pull_request", 0.0, map[string]any{"repo": map[string]any{"id": 0.0}}, "main"), false, true},
+		"pull_request_target":  {gateCtx("pull_request_target", 7.0, same, "feature"), false, false},
+		"workflow_run":         {gateCtx("workflow_run", 7.0, nil, ""), false, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := evalGate(t, fleetGate, tc.ctx); got != tc.fleet {

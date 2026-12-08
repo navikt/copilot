@@ -612,3 +612,34 @@ func TestDeclarationCarriesSource(t *testing.T) {
 	}
 	mustContain(t, string(f.bodies[0]), `"declaration":{"apiVersion":"fleet.nav.no/v1alpha1","kind":"RepositoryBinding","metadata":{"name":"repo","namespace":"team-a"},"source":{"blob":"`+blob(t, ws, declFile)+`","path":".nais/fleet/`+declFile+`"}}`)
 }
+
+func TestMergeValueAllowed(t *testing.T) {
+	f := newFake(t, reply(200, results(res("MCPServer", "team-a", "x", "unchanged", 1))))
+	out := f.run(t, workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x") + "  operator: <<\n"}), nil)
+	if out.code != 0 {
+		t.Fatal(out.summary)
+	}
+	mustContain(t, string(f.bodies[0]), `"operator":"\u003c\u003c"`)
+}
+
+func TestNonUTF8FileNameFails(t *testing.T) {
+	ws := workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")})
+	oid, err := testGit(ws, "rev-parse", "HEAD:.nais/fleet/a.yaml")
+	if err != nil {
+		t.Fatal(oid)
+	}
+	for _, args := range [][]string{
+		{"update-index", "--add", "--cacheinfo", "100644," + strings.TrimSpace(oid) + ",.nais/fleet/b\xff.yaml"},
+		{"commit", "-q", "-m", "y"},
+	} {
+		if out, err := testGit(ws, args...); err != nil {
+			t.Fatalf("%v: %s", args, out)
+		}
+	}
+	f := newFake(t, noFleet(t))
+	out := f.run(t, ws, nil)
+	if out.code != 1 || len(f.tokens) != 0 {
+		t.Fatalf("code %d tokens %d\n%s", out.code, len(f.tokens), out.summary)
+	}
+	mustContain(t, out.summary, "UTF-8")
+}

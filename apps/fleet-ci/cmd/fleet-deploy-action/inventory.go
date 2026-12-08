@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -145,6 +146,9 @@ func readInventory(root, sha string) ([]object, []string, *object, error) {
 	seen := map[ident]string{}
 	for _, e := range entries {
 		name := e.name
+		if !utf8.ValidString(name) {
+			return nil, nil, nil, invErr("?", "har et filnavn som ikke er gyldig UTF-8")
+		}
 		regular := e.mode == "100644" || e.mode == "100755"
 		switch {
 		case e.mode == "120000":
@@ -238,11 +242,19 @@ func readObject(root, oid string) (object, error) {
 	return object{Kind: kind, Metadata: metadata{Namespace: ns, Name: name}, body: body}, nil
 }
 
-// hasAlias reports anchors, aliases and merge keys anywhere. They are refused
-// before decoding, so expansion can never outgrow the size limits.
+// hasAlias reports anchors and aliases anywhere, and merge keys (<< as a
+// mapping key). They are refused before decoding, so expansion can never
+// outgrow the size limits. << as a plain value is allowed.
 func hasAlias(n *yaml.Node) bool {
-	if n.Kind == yaml.AliasNode || n.Anchor != "" || n.Tag == "!!merge" || (n.Kind == yaml.ScalarNode && n.Value == "<<" && n.Style == 0) {
+	if n.Kind == yaml.AliasNode || n.Anchor != "" {
 		return true
+	}
+	if n.Kind == yaml.MappingNode {
+		for i := 0; i < len(n.Content); i += 2 {
+			if k := n.Content[i]; k.Tag == "!!merge" || (k.Value == "<<" && k.Style == 0) {
+				return true
+			}
+		}
 	}
 	for _, c := range n.Content {
 		if hasAlias(c) {
