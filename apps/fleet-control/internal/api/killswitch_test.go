@@ -176,6 +176,19 @@ func TestRealPostgresEnsureBreakGlassRevokesOthers(t *testing.T) {
 	if may := e.scalar(`SELECT has_function_privilege('fleet_break_glass', 'fleet_break_glass_engage(text, text, text)', 'EXECUTE')::text`); may != "true" {
 		t.Error("fleet_break_glass lacks EXECUTE after setup")
 	}
+	// Guard: a grant fleet_break_glass made onward with a grant option is gone after setup.
+	e.exec(`DO $$ BEGIN CREATE ROLE fleet_exec3_test; EXCEPTION WHEN duplicate_object THEN NULL; END $$`)
+	e.exec(`GRANT EXECUTE ON FUNCTION fleet_break_glass_engage(text, text, text) TO fleet_break_glass WITH GRANT OPTION`)
+	e.exec(`BEGIN; SET LOCAL ROLE fleet_break_glass; GRANT EXECUTE ON FUNCTION fleet_break_glass_engage(text, text, text) TO fleet_exec3_test; COMMIT`)
+	if err := e.db.EnsureBreakGlass(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if may := e.scalar(`SELECT has_function_privilege('fleet_exec3_test', 'fleet_break_glass_engage(text, text, text)', 'EXECUTE')::text`); may != "false" {
+		t.Error("a grant made onward by fleet_break_glass survived setup")
+	}
+	if may := e.scalar(`SELECT has_function_privilege('fleet_break_glass', 'fleet_break_glass_engage(text, text, text)', 'EXECUTE')::text`); may != "true" {
+		t.Error("fleet_break_glass lost EXECUTE")
+	}
 	var may bool
 	if err := e.db.pool.QueryRow(context.Background(), `SELECT has_function_privilege('fleet_exec_test', 'fleet_break_glass_engage(text, text, text)', 'EXECUTE')`).Scan(&may); err != nil {
 		t.Fatal(err)

@@ -74,6 +74,9 @@ const notxLockKey = LockKey + 3
 
 const breakGlassLockKey = LockKey + 4
 
+// breakGlassUnlockSQL is a var so a test can make the unlock fail.
+var breakGlassUnlockSQL = "SELECT pg_advisory_unlock($1)"
+
 // migrateNoTx runs a *.notx.sql migration statement by statement outside a
 // transaction, for CREATE INDEX CONCURRENTLY. It polls pg_try_advisory_lock:
 // a replica blocked in pg_advisory_lock would hold a snapshot the concurrent
@@ -221,6 +224,11 @@ const revokeBreakGlassSQL = `REVOKE ALL ON FUNCTION public.fleet_break_glass_eng
 DO $$
 DECLARE r record;
 BEGIN
+    -- fleet_break_glass is skipped below, so take any grant option from it
+    -- and, with CASCADE, every grant it made onward.
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'fleet_break_glass') THEN
+        REVOKE GRANT OPTION FOR EXECUTE ON FUNCTION public.fleet_break_glass_engage(text, text, text) FROM fleet_break_glass CASCADE;
+    END IF;
     FOR r IN SELECT DISTINCT a.grantee
              FROM pg_proc p, aclexplode(p.proacl) a
              WHERE p.oid = 'public.fleet_break_glass_engage(text, text, text)'::regprocedure
@@ -263,7 +271,12 @@ func (d *Store) EnsureBreakGlass(ctx context.Context) error {
 	if _, err = conn.Exec(ctx, "SELECT pg_advisory_lock($1)", breakGlassLockKey); err != nil {
 		return err
 	}
-	defer conn.Exec(context.WithoutCancel(ctx), "SELECT pg_advisory_unlock($1)", breakGlassLockKey) //nolint:errcheck // the lock also ends with the session
+	defer func() {
+		// A session that kept the lock must never go back to the pool: close it.
+		if _, uerr := conn.Exec(context.WithoutCancel(ctx), breakGlassUnlockSQL, breakGlassLockKey); uerr != nil {
+			_ = conn.Hijack().Close(context.WithoutCancel(ctx))
+		}
+	}()
 	if _, err = conn.Exec(ctx, revokeBreakGlassSQL); err != nil {
 		return err
 	}
