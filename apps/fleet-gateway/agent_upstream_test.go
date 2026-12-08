@@ -562,6 +562,8 @@ func TestAgentUpstream_ToolsAreRouteAndGrant(t *testing.T) {
 	}
 }
 
+// A batch with a tools/call counts as write, above an agent's max_risk read, so the assertion never needs to
+// name more than one tool.
 func TestAgentUpstream_BatchRefused(t *testing.T) {
 	u := newUpstreamEnv(t)
 	rec := u.do(t, func(r *http.Request) { r.Body = httptestBody(`[` + call("get") + `]`) })

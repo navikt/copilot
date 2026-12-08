@@ -522,11 +522,6 @@ func (g *Handler) MCP(route routing.Route) http.HandlerFunc {
 			outcome = "tool_denied"
 			writeToolDenied(w, pd.Reason)
 			return
-		case ag != nil && pd.Method == "batch":
-			// Fleet-Agent-Assertion binds one tool per call; a batch would carry calls the header does not name.
-			outcome, decision, decisionReason = "tool_denied", "deny", "agent_batch"
-			writeToolDenied(w, "agent_batch")
-			return
 		}
 
 		// Tool risk at tools/call (#2964). A batch with a call counts as write.

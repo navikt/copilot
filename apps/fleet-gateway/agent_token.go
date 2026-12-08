@@ -47,10 +47,11 @@ func (a *agentIngress) forgetPersonToken(act actorjwt.Actor) {
 func (a *agentIngress) personToken(ctx context.Context, act actorjwt.Actor, l *agentLease) (personToken, error) {
 	key := personTokenKey(act)
 	if pt, ok := a.tokens.Get(key); ok {
-		if pt.leaseID == l.LeaseID && pt.exp.Sub(a.now()) >= personTokenFloor {
+		// The entry expires at the 2-minute floor, so only the lease can differ.
+		if pt.leaseID == l.LeaseID {
 			return pt, nil
 		}
-		// Another lease or too close to expiry: never served again.
+		// Another lease: never served again.
 		a.tokens.Pop(key)
 	}
 	pt, err := a.fetchPersonToken(ctx, act, l.LeaseID)
