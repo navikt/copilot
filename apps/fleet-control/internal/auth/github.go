@@ -295,6 +295,9 @@ func (v *GitHubVerifier) fetch(ctx context.Context) (map[string]*rsa.PublicKey, 
 	return keys, nil
 }
 
+// WorkflowAllowed is workflowAllowed for a token verified earlier: applysets re-checks it before a replay.
+func (v *GitHubVerifier) WorkflowAllowed(sha string) bool { return v.workflowAllowed(sha) }
+
 // workflowAllowed reports whether sha is on the allow-list and, if it carries an expiry date, that day has not ended (UTC).
 func (v *GitHubVerifier) workflowAllowed(sha string) bool {
 	end, ok := v.workflowSHAs[sha]
