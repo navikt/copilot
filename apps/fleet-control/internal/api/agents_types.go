@@ -98,9 +98,11 @@ type AgentProfileV1 struct {
 	Status     AgentProfileStatus `json:"status"`
 }
 
-// AgentHarness is reserved (F179): exactly one of preset or image. Only an empty object or
-// preset standard is accepted yet; both mean no harness field.
+// AgentHarness is reserved (F179): exactly one of preset or image. Only a preset from
+// harnessPresets (F178) is accepted yet; {} means no field, and Fleet chooses per run type.
 type AgentHarness struct {
 	Preset *string         `json:"preset,omitempty"`
 	Image  json.RawMessage `json:"image,omitempty"`
 }
+
+var harnessPresets = []string{"opencode", "openai-agents"}
