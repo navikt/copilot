@@ -30,13 +30,17 @@ $$ LANGUAGE plpgsql;
 CREATE FUNCTION agent_profile_client_fixed() RETURNS trigger AS $$
 BEGIN
     IF OLD.approved_at IS NOT NULL AND OLD.identity_verified_at IS NOT NULL
-       AND NEW.entra_client_id IS DISTINCT FROM OLD.entra_client_id THEN
+       AND (NEW.entra_client_id IS DISTINCT FROM OLD.entra_client_id OR NEW.identity_verified_at IS NULL) THEN
         RAISE EXCEPTION 'agent profile %/% generation % was approved for another client id', OLD.namespace, OLD.name, OLD.generation
             USING ERRCODE = 'check_violation', CONSTRAINT = 'agent_profile_client_fixed';
     END IF;
     IF OLD.approved_at IS NOT NULL AND OLD.identity_verified_at IS NULL AND NEW.identity_verified_at IS NOT NULL
        AND NOT EXISTS (SELECT 1 FROM agent_profile_app_approvals a
-           WHERE a.namespace = OLD.namespace AND a.name = OLD.name AND a.generation = OLD.generation AND a.content_hash = OLD.spec_hash) THEN
+           WHERE a.namespace = OLD.namespace AND a.name = OLD.name AND a.generation = OLD.generation AND a.content_hash = OLD.spec_hash
+             AND a.approved_by_oid <> OLD.submitted_by_oid AND a.approved_by <> OLD.submitted_by
+             AND NOT EXISTS (SELECT 1 FROM agent_profile_team_approvals t
+                 WHERE t.namespace = a.namespace AND t.name = a.name AND t.generation = a.generation
+                   AND (t.approved_by_oid IS NOT DISTINCT FROM a.approved_by_oid OR t.approved_by IS NOT DISTINCT FROM a.approved_by))) THEN
         RAISE EXCEPTION 'agent profile %/% generation % has no operator approval for its first client id', OLD.namespace, OLD.name, OLD.generation
             USING ERRCODE = 'check_violation', CONSTRAINT = 'agent_profile_client_fixed';
     END IF;
@@ -80,10 +84,9 @@ $$ LANGUAGE plpgsql;
 -- person in /fleet, never for CI. Rows before this came from /fleet; new rows
 -- default to ci, so an insert that does not say fails closed.
 ALTER TABLE server_versions ADD COLUMN origin TEXT NOT NULL DEFAULT 'person' CHECK (origin IN ('person', 'ci'));
-UPDATE server_versions SET origin = 'ci' WHERE submitted_by_kind IS DISTINCT FROM 'User' AND self_approved IS NOT TRUE;
 ALTER TABLE server_versions ALTER COLUMN origin SET DEFAULT 'ci';
 -- A CI generation approved by a person needs an approver who is provably not
 -- the submitter: both oids present and different, and another NAVident.
-ALTER TABLE server_versions ADD CONSTRAINT server_versions_self_approval_person CHECK (origin = 'person' OR approved_by IS NULL OR approved_via IN ('auto', 'seed')
+ALTER TABLE server_versions ADD CONSTRAINT server_versions_self_approval_person CHECK (origin = 'person' OR approved_by IS NULL OR COALESCE(approved_via IN ('auto', 'seed'), false)
     OR (self_approved IS NOT TRUE AND approved_by_oid IS NOT NULL AND submitted_by_oid IS NOT NULL
         AND approved_by_oid <> submitted_by_oid AND approved_by <> submitted_by));

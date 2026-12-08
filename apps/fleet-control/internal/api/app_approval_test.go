@@ -143,10 +143,22 @@ func TestRealPostgresProfileAppApproval(t *testing.T) {
 		t.Fatalf("same spec under a new client id must be a new generation: %+v", q.Status)
 	}
 	e.want(200, "GET", app, appOpTok, "")
+	// The same client id unverified is not the same generation either.
+	if _, err := e.db.pool.Exec(context.Background(), `UPDATE agent_profile_generations SET identity_verified_at = NULL WHERE name = 'assistant' AND generation = 4`); err != nil {
+		t.Fatal(err)
+	}
+	got = decodeProfile(t, e.want(200, "GET", base, person("A555555"), ""))
+	body = strings.Replace(profileJSON("aksel-studio", "assistant", got.Metadata.ResourceVersion, "team-b/kodeverk=lookup"), `"requestsPerMinute":30`, `"requestsPerMinute":10`, 1)
+	if q = decodeProfile(t, e.want(200, "PUT", base, person("A111111"), body)); q.Status.Pending == nil || q.Status.Pending.Generation != 5 {
+		t.Fatalf("a verified submission must not dedup onto an unverified generation: %+v", q.Status)
+	}
 	e.apps.set("dev-gcp:aksel-studio:studio-api", seedClientID, nil)
 
 	// An approved, unverified generation gets its first client id only with an operator approval (legacy rows).
-	if _, err := e.db.pool.Exec(context.Background(), `UPDATE agent_profile_generations SET identity_verified_at = NULL WHERE name = 'assistant' AND generation = 2`); err != nil {
+	if _, err := e.db.pool.Exec(context.Background(), `UPDATE agent_profile_generations SET identity_verified_at = NULL WHERE name = 'assistant' AND generation = 2`); err == nil {
+		t.Fatal("the database cleared the verified client id of an approved generation")
+	}
+	if _, err := e.db.pool.Exec(context.Background(), `ALTER TABLE agent_profile_generations DISABLE TRIGGER agent_profile_client_fixed; UPDATE agent_profile_generations SET identity_verified_at = NULL WHERE name = 'assistant' AND generation = 2; ALTER TABLE agent_profile_generations ENABLE TRIGGER agent_profile_client_fixed`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.db.pool.Exec(context.Background(), `UPDATE agent_profile_generations SET identity_verified_at = now() WHERE name = 'assistant' AND generation = 2`); err == nil {
@@ -156,6 +168,17 @@ func TestRealPostgresProfileAppApproval(t *testing.T) {
 		UPDATE agent_profile_generations SET identity_verified_at = now() WHERE name = 'assistant' AND generation = 2;
 		ALTER TABLE agent_profile_generations ENABLE TRIGGER agent_profile_client_fixed`); err != nil {
 		t.Fatal(err)
+	}
+
+	// The operator approval behind a first client id comes from neither the team approver nor the submitter.
+	for _, upd := range []string{
+		`UPDATE agent_profile_app_approvals SET approved_by = 'A555555' WHERE name = 'assistant' AND generation = 1`,
+		`UPDATE agent_profile_app_approvals SET approved_by_oid = '` + testOid("A111111") + `' WHERE name = 'assistant' AND generation = 1`,
+	} {
+		// One simple query runs as one transaction, so a refusal rolls the whole fixture back.
+		if _, err := e.db.pool.Exec(context.Background(), upd+`; ALTER TABLE agent_profile_generations DISABLE TRIGGER agent_profile_client_fixed; UPDATE agent_profile_generations SET identity_verified_at = NULL WHERE name = 'assistant' AND generation = 1; ALTER TABLE agent_profile_generations ENABLE TRIGGER agent_profile_client_fixed; UPDATE agent_profile_generations SET identity_verified_at = now() WHERE name = 'assistant' AND generation = 1`); err == nil {
+			t.Errorf("first client id verified on an operator approval with a role clash: %s", upd)
+		}
 	}
 
 	// A revoked app is not known: a later profile for it waits for the operator group again (S1 a).
@@ -212,7 +235,6 @@ func TestRealPostgresProfileAppApprovalTwoRoles(t *testing.T) {
 	e.want(200, "POST", base+"/approval", both, teamBody(1, whole))
 	e.wantReason(403, ReasonSelfApproval, "POST", base+"/appapproval", claimsTok(map[string]any{"oid": testOid("A555555")}, adminID, "Q888888", operatorGroupID), teamBody(1, whole))
 	e.wantReason(403, ReasonSelfApproval, "POST", base+"/appapproval", claimsTok(map[string]any{"oid": testOid("Q888888")}, adminID, "A555555", operatorGroupID), teamBody(1, whole))
-	// The database refuses the same publish from an older replica.
 	ctx := context.Background()
 	// The database refuses the same publish from an older replica: same oid, or same NAVident.
 	for _, sel := range []string{`'Q888888', approved_by_oid`, `approved_by, '` + testOid("Q888888") + `'::uuid`} {

@@ -26,7 +26,7 @@ func TestRealPostgresOrderResolvesIdentity(t *testing.T) {
 	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
 	e.exec(`UPDATE agent_profile_resources SET published_client_id = NULL`)
 	// An unverified generation first; a verified one keeps its client id (#3715).
-	e.exec(`UPDATE agent_profile_generations SET identity_verified_at = NULL`)
+	e.exec(`ALTER TABLE agent_profile_generations DISABLE TRIGGER agent_profile_client_fixed; UPDATE agent_profile_generations SET identity_verified_at = NULL; ALTER TABLE agent_profile_generations ENABLE TRIGGER agent_profile_client_fixed`)
 	e.exec(`UPDATE agent_profile_generations SET entra_client_id = NULL, identity_issuer = NULL, identity_subject = NULL`)
 	const app = "dev-gcp:team-a:studio-api"
 	orders := nsBase + "team-a/agentjobs"
@@ -57,7 +57,7 @@ func TestRealPostgresDelegatedOrderResolvesIdentity(t *testing.T) {
 	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
 	e.exec(`UPDATE agent_profile_resources SET published_client_id = NULL`)
 	// An unverified generation first; a verified one keeps its client id (#3715).
-	e.exec(`UPDATE agent_profile_generations SET identity_verified_at = NULL`)
+	e.exec(`ALTER TABLE agent_profile_generations DISABLE TRIGGER agent_profile_client_fixed; UPDATE agent_profile_generations SET identity_verified_at = NULL; ALTER TABLE agent_profile_generations ENABLE TRIGGER agent_profile_client_fixed`)
 	e.exec(`UPDATE agent_profile_generations SET entra_client_id = NULL, identity_issuer = NULL, identity_subject = NULL`)
 	orders := nsBase + "team-a/agentjobs"
 	e.want(201, "POST", orders, delegated("A333333"), jobJSON("team-a", "first", ""))

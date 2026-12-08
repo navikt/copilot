@@ -171,7 +171,7 @@ func TestRealPostgresLeaseLookupHappyPath(t *testing.T) {
 // The profile client comes from the core's own profile row; a profile that is not live answers 404 like no lease.
 func TestRealPostgresLeaseLookupProfile(t *testing.T) {
 	for _, tc := range []struct{ name, sql string }{
-		{"unverified", `UPDATE agent_profile_generations SET identity_verified_at = NULL`},
+		{"unverified", `ALTER TABLE agent_profile_generations DISABLE TRIGGER agent_profile_client_fixed; UPDATE agent_profile_generations SET identity_verified_at = NULL; ALTER TABLE agent_profile_generations ENABLE TRIGGER agent_profile_client_fixed`},
 		{"generation_client_mismatch", `ALTER TABLE agent_profile_generations DISABLE TRIGGER agent_profile_client_fixed;
 			UPDATE agent_profile_generations SET entra_client_id = '66666666-6666-4666-8666-666666666666';
 			ALTER TABLE agent_profile_generations ENABLE TRIGGER agent_profile_client_fixed`},
