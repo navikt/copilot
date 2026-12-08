@@ -20,7 +20,7 @@ import {
 } from "@navikt/ds-react";
 import { PersonIcon } from "@navikt/aksel-icons";
 import { actorName, refKey } from "@/lib/fleet-names";
-import type { AgentProfile, MCPServer, ServerRef } from "@/lib/fleet-control";
+import { resubmitRequired, type AgentProfile, type MCPServer, type ServerRef } from "@/lib/fleet-control";
 import { APPROVER } from "@/lib/fleet-approval";
 import { ActionError, CardList, FleetTable, linkClass, useFleetPost } from "./fleet-ui";
 import { awaiting, waitingGrants } from "./fleet-status";
@@ -242,7 +242,7 @@ export function GrantAccess({
   const grant = useFleetPost("grant");
   const hash = profile.status.grants?.find((g) => refKey(g.serverRef) === refKey(serverRef))?.contentHash;
   // A seeded draft has no person as submitter; fleet-control refuses every grant until a person submits it again.
-  if (!profile.status.pending || !hash || profile.status.needsResubmit) return null;
+  if (!profile.status.pending || !hash || resubmitRequired(profile)) return null;
   return (
     <form onSubmit={grant.onSubmit}>
       <VStack gap="space-8" align="start">

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { BodyLong } from "@navikt/ds-react";
-import { fleetApi, fleetLoad, requireFleet } from "@/lib/fleet-control";
+import { fleetApi, fleetLoad, requireFleet, runtimeBindingPhase } from "@/lib/fleet-control";
 import { FleetFrame, fleetRobots } from "../frame";
 import { FleetProblemAlert, KortFortalt } from "../fleet-ui";
 import { RuntimeBindings } from "./bindings";
@@ -30,7 +30,7 @@ export default async function RuntimeBindingPage() {
         <FleetProblemAlert problem={result.problem} />
       </FleetFrame>
     );
-  const waiting = result.data.items.filter((b) => b.status.phase === "proposed").length;
+  const waiting = result.data.items.filter((b) => runtimeBindingPhase(b) === "proposed").length;
   return (
     <FleetFrame title={TITLE} description={DESCRIPTION}>
       <KortFortalt>

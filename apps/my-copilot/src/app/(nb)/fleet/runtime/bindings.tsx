@@ -1,7 +1,7 @@
 "use client";
 
 import { BodyShort, Box, Heading, HStack, TextField, VStack } from "@navikt/ds-react";
-import type { RuntimeBinding } from "@/lib/fleet-control";
+import { runtimeBindingPhase, type RuntimeBinding } from "@/lib/fleet-control";
 import { actorName, isName } from "@/lib/fleet-names";
 import { ActionError, ConfirmForm, StatusTag, useFleetPost, type FieldErrors } from "../fleet-ui";
 import { date, type TagVariant } from "../fleet-status";
@@ -64,6 +64,7 @@ function Revoke({ b }: { b: RuntimeBinding }) {
 
 function Binding({ b, me }: { b: RuntimeBinding; me?: string }) {
   const s = b.status;
+  const state = runtimeBindingPhase(b);
   // Fail closed: without whoami we cannot tell the proposer apart, so no button.
   const own = me === undefined || !!s.proposedBy.self;
   return (
@@ -73,7 +74,7 @@ function Binding({ b, me }: { b: RuntimeBinding; me?: string }) {
           <Heading level="3" size="xsmall" className="[overflow-wrap:anywhere]">
             {b.spec.clientID}
           </Heading>
-          <StatusTag s={phase(s.phase)} />
+          <StatusTag s={phase(state)} />
         </HStack>
         <BodyShort>Team: {b.spec.teams.join(", ")}</BodyShort>
         <BodyShort size="small">
@@ -82,11 +83,11 @@ function Binding({ b, me }: { b: RuntimeBinding; me?: string }) {
         </BodyShort>
         {s.decidedBy && (
           <BodyShort size="small">
-            {s.phase === "revoked" ? "Tilgang fjernet" : "Godkjent"} av {actorName(s.decidedBy)}
+            {state === "revoked" ? "Tilgang fjernet" : "Godkjent"} av {actorName(s.decidedBy)}
             {s.decidedAt && ` ${date(s.decidedAt)}`}
           </BodyShort>
         )}
-        {s.phase === "proposed" &&
+        {state === "proposed" &&
           (own ? (
             <BodyShort size="small">
               {me === undefined
@@ -96,7 +97,7 @@ function Binding({ b, me }: { b: RuntimeBinding; me?: string }) {
           ) : (
             <Approve b={b} />
           ))}
-        {s.phase !== "revoked" && <Revoke b={b} />}
+        {state !== "revoked" && <Revoke b={b} />}
       </VStack>
     </Box>
   );

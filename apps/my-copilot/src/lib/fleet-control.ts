@@ -91,7 +91,6 @@ export type AgentProfile = {
   status: {
     expiresAt?: string;
     // The pending draft has no person as submitter, so nobody can approve it.
-    needsResubmit?: boolean;
     // spec here is for the owner team only; status.grants describe this generation.
     // contentHash is the whole generation's hash that team approval sends back (#3583).
     pending?: { generation: number; spec?: AgentProfileSpec; contentHash?: string; submittedBy?: Actor };
@@ -172,12 +171,27 @@ export function killSwitchList(data: unknown): List<KillSwitch> {
   return { items: d.items as KillSwitch[] };
 }
 
-/** Which teams' jobs a fleet-runtime client may claim (fleet-control runtimebinding.go, #3603). phase: proposed, approved or revoked. */
+/** Which teams' jobs a fleet-runtime client may claim (fleet-control runtimebinding.go, #3603). Conditions Approved, Revoked and Ready. */
 export type RuntimeBinding = {
   metadata: { name: string; generation: number; creationTimestamp?: string };
   spec: { clientID: string; teams: string[] };
-  status: { phase: string; proposedBy: Actor; decidedBy?: Actor; decidedAt?: string };
+  status: { proposedBy: Actor; decidedBy?: Actor; decidedAt?: string; conditions?: Condition[] };
 };
+
+const isTrue = (conds: Condition[] | undefined, type: string) =>
+  conds?.some((c) => c.type === type && c.status === "True") ?? false;
+
+/** The binding's state from its conditions; "unknown" when they are missing, so nothing can be approved. */
+export function runtimeBindingPhase(b: RuntimeBinding): "proposed" | "approved" | "revoked" | "unknown" {
+  const c = b.status.conditions;
+  if (isTrue(c, "Revoked")) return "revoked";
+  if (isTrue(c, "Approved")) return "approved";
+  return c?.some((x) => x.type === "Approved" && x.reason === "AwaitingApproval") ? "proposed" : "unknown";
+}
+
+/** A person must submit the pending generation again: it has no person as submitter (a seeded draft). */
+export const resubmitRequired = (p: { status: { conditions?: Condition[] } }) =>
+  isTrue(p.status.conditions, "ResubmitRequired");
 
 /** One Nais workload; the client id is fleet-control's lookup, only in status. */
 export type WorkloadRef = { cluster: string; namespace: string; app: string };

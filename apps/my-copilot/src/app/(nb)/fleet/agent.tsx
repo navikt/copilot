@@ -20,7 +20,13 @@ import {
   VStack,
 } from "@navikt/ds-react";
 import { actorName, refKey } from "@/lib/fleet-names";
-import type { AgentProfile, AgentProfileSpec, AuditEvent, ServerRef } from "@/lib/fleet-control";
+import {
+  resubmitRequired,
+  type AgentProfile,
+  type AgentProfileSpec,
+  type AuditEvent,
+  type ServerRef,
+} from "@/lib/fleet-control";
 import {
   ActionError,
   CardList,
@@ -244,7 +250,7 @@ function TeamApproval({ profile: p, me, teams }: { profile: AgentProfile; me?: s
   const pending = p.status.pending;
   const waiting = p.status.conditions?.some((c) => c.reason === "AwaitingTeamApproval");
   // Only another member of the profile's team can approve, and never a draft no person submitted.
-  if (!waiting || !pending?.spec || !pending.contentHash || p.status.needsResubmit) return null;
+  if (!waiting || !pending?.spec || !pending.contentHash || resubmitRequired(p)) return null;
   if (!teams.includes(p.metadata.namespace)) return null;
   const own = !!me && !!pending.submittedBy?.self;
   return (
@@ -401,7 +407,7 @@ export function AgentDetailView({
         )}
       </VStack>
       <PrincipalSection profile={p} />
-      {p.status.needsResubmit && (
+      {resubmitRequired(p) && (
         <Alert variant="warning" size="small">
           Utkastet ble ikke sendt inn av en person, så ingen kan godkjenne det. En person på teamet må sende det inn på
           nytt.

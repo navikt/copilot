@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,7 +25,7 @@ func newBindingEnv(t *testing.T) *jobEnv {
 
 func (e *jobEnv) propose(ident, name, client, teams string) (int, runtimeBinding) {
 	e.t.Helper()
-	rec := do(e.t, e.h, http.MethodPost, bindingsPath, opTok(ident), `{"metadata":{"name":"`+name+`"},"spec":{"clientID":"`+client+`","teams":`+teams+`}}`)
+	rec := do(e.t, e.h, http.MethodPost, bindingsPath, opTok(ident), `{"apiVersion":"fleet.nav.no/v1alpha1","kind":"RuntimeBinding","metadata":{"name":"`+name+`"},"spec":{"clientID":"`+client+`","teams":`+teams+`}}`)
 	var b runtimeBinding
 	_ = json.Unmarshal(rec.Body.Bytes(), &b)
 	return rec.Code, b
@@ -55,8 +56,19 @@ func TestRealPostgresBindingFourEyes(t *testing.T) {
 	if code, _ := e.propose("C111111", "rt", otherRuntimeID, `["team-a"]`); code != http.StatusUnprocessableEntity {
 		t.Fatalf("client outside the manifest: %d, want 422", code)
 	}
+	// The body is a resource: apiVersion and kind are checked, a namespace is refused on a cluster resource.
+	for body, reason := range map[string]string{
+		`{"metadata":{"name":"rt"},"spec":{"clientID":"` + runtimeID + `","teams":["team-a"]}}`:                                                              ReasonKindMismatch,
+		`{"apiVersion":"fleet.nav.no/v1alpha1","kind":"MCPServer","metadata":{"name":"rt"},"spec":{}}`:                                                       ReasonKindMismatch,
+		`{"apiVersion":"fleet.nav.no/v1alpha1","kind":"RuntimeBinding","metadata":{"name":"rt","namespace":"team-a"},"spec":{}}`:                             ReasonNamespaceMismatch,
+		`{"apiVersion":"fleet.nav.no/v1alpha1","kind":"RuntimeBinding","metadata":{"name":"rt","labels":{"a":"b"}},"spec":{"clientID":"` + runtimeID + `"}}`: ReasonInvalid,
+	} {
+		if rec := do(t, e.h, http.MethodPost, bindingsPath, opTok("C111111"), body); rec.Code != http.StatusBadRequest && rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `"reason":"`+reason+`"`) {
+			t.Errorf("%s: %d %s, want %s", body, rec.Code, rec.Body, reason)
+		}
+	}
 	code, b := e.propose("C111111", "rt", runtimeID, `["team-a","team-a"]`)
-	if code != http.StatusCreated || b.Status.Phase != "proposed" || len(b.Spec.Teams) != 1 {
+	if code != http.StatusCreated || !hasCond(b.Status.Conditions, "Approved", "False", "AwaitingApproval", 1) || !hasCond(b.Status.Conditions, "Ready", "False", "AwaitingApproval", 1) || len(b.Spec.Teams) != 1 {
 		t.Fatalf("propose: %d %+v", code, b)
 	}
 	if c, _ := e.claim(tok(1)); c != http.StatusForbidden {
@@ -78,12 +90,21 @@ func TestRealPostgresBindingFourEyes(t *testing.T) {
 	if c := e.decide("D222222", "rt", "approval", `{"generation":1}`); c != http.StatusOK {
 		t.Fatalf("approval: %d", c)
 	}
+	var got runtimeBinding
+	_ = json.Unmarshal(do(t, e.h, http.MethodGet, bindingsPath+"/rt", opTok("D222222"), "").Body.Bytes(), &got)
+	if !hasCond(got.Status.Conditions, "Approved", "True", "Approved", 1) || !hasCond(got.Status.Conditions, "Revoked", "False", "NotRevoked", 1) || !hasCond(got.Status.Conditions, "Ready", "True", "Serving", 1) {
+		t.Fatalf("approved conditions: %+v", got.Status.Conditions)
+	}
 	code, l := e.claim(tok(1))
 	if code != http.StatusOK || l.JobID != id {
 		t.Fatalf("claim after approval: %d", code)
 	}
 	if c := e.decide("D222222", "rt", "revocation", `{}`); c != http.StatusOK {
 		t.Fatalf("revocation: %d", c)
+	}
+	_ = json.Unmarshal(do(t, e.h, http.MethodGet, bindingsPath+"/rt", opTok("D222222"), "").Body.Bytes(), &got)
+	if !hasCond(got.Status.Conditions, "Approved", "False", "Revoked", 1) || !hasCond(got.Status.Conditions, "Revoked", "True", "Revoked", 1) || !hasCond(got.Status.Conditions, "Ready", "False", "Revoked", 1) {
+		t.Fatalf("revoked conditions: %+v", got.Status.Conditions)
 	}
 	// The route refuses every runtime call once the binding is gone, not only claims.
 	if code, _ := e.heartbeat(l.LeaseID); code != http.StatusForbidden {
@@ -194,4 +215,10 @@ func TestRealPostgresSeedSkipsBadClientID(t *testing.T) {
 	if ok, _ := e.db.RuntimeBound(ctx, runtimeID); !ok {
 		t.Fatal("a bad entry stopped the good one from being seeded")
 	}
+}
+
+func hasCond(conds []Condition, typ, status, reason string, gen int64) bool {
+	return slices.ContainsFunc(conds, func(c Condition) bool {
+		return c.Type == typ && c.Status == status && c.Reason == reason && c.ObservedGeneration == gen && !c.LastTransitionTime.IsZero()
+	})
 }

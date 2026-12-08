@@ -30,11 +30,12 @@ type runtimeBindingSpec struct {
 	Teams    []string `json:"teams"`
 }
 
+// runtimeBindingStatus has conditions Approved, Revoked and Ready for the current generation.
 type runtimeBindingStatus struct {
-	Phase      string     `json:"phase"`
-	ProposedBy *Actor     `json:"proposedBy"`
-	DecidedBy  *Actor     `json:"decidedBy,omitempty"`
-	DecidedAt  *time.Time `json:"decidedAt,omitempty"`
+	ProposedBy *Actor      `json:"proposedBy"`
+	DecidedBy  *Actor      `json:"decidedBy,omitempty"`
+	DecidedAt  *time.Time  `json:"decidedAt,omitempty"`
+	Conditions []Condition `json:"conditions"`
 }
 
 type runtimeBinding struct {
@@ -45,16 +46,18 @@ type runtimeBinding struct {
 	Status     runtimeBindingStatus `json:"status"`
 }
 
-const bindingCols = `name, client_id, teams, state, generation, proposed_by, decided_by, decided_at, created_at, proposed_by_oid, COALESCE(decided_by_oid, ''),
+const bindingCols = `name, client_id, teams, state, generation, proposed_by, decided_by, decided_at, created_at, updated_at, proposed_by_oid, COALESCE(decided_by_oid, ''),
 	(SELECT p.name FROM person_names p WHERE p.ident = proposed_by) AS proposed_name, (SELECT p.name FROM person_names p WHERE p.ident = decided_by) AS decided_name`
 
 func scanBinding(ctx context.Context, row pgx.Row) (runtimeBinding, error) {
 	var b runtimeBinding
 	var proposedBy, proposedOid, decidedOid string
 	var decidedBy, proposedName, decidedName *string
-	var created time.Time
-	err := row.Scan(&b.Metadata.Name, &b.Spec.ClientID, &b.Spec.Teams, &b.Status.Phase, &b.Metadata.Generation,
-		&proposedBy, &decidedBy, &b.Status.DecidedAt, &created, &proposedOid, &decidedOid, &proposedName, &decidedName)
+	var created, updated time.Time
+	var state string
+	err := row.Scan(&b.Metadata.Name, &b.Spec.ClientID, &b.Spec.Teams, &state, &b.Metadata.Generation,
+		&proposedBy, &decidedBy, &b.Status.DecidedAt, &created, &updated, &proposedOid, &decidedOid, &proposedName, &decidedName)
+	b.Status.Conditions = bindingConditions(state, b.Metadata.Generation, updated)
 	b.APIVersion, b.Kind = apiGroupVersion, "RuntimeBinding"
 	b.Metadata.CreationTimestamp = &created
 	b.Status.ProposedBy = bindingActor(ctx, proposedBy, proposedOid, proposedName)
@@ -62,6 +65,28 @@ func scanBinding(ctx context.Context, row pgx.Row) (runtimeBinding, error) {
 		b.Status.DecidedBy = bindingActor(ctx, *decidedBy, decidedOid, decidedName)
 	}
 	return b, err
+}
+
+// bindingConditions maps the stored state to conditions. at is the last change of the row: the
+// proposal, approval or revocation.
+func bindingConditions(state string, gen int64, at time.Time) []Condition {
+	approved, revoked := state == "approved", state == "revoked"
+	approvedReason, readyReason := "AwaitingApproval", "AwaitingApproval"
+	switch {
+	case approved:
+		approvedReason, readyReason = "Approved", "Serving"
+	case revoked:
+		approvedReason, readyReason = "Revoked", "Revoked"
+	}
+	revokedReason := "NotRevoked"
+	if revoked {
+		revokedReason = "Revoked"
+	}
+	return []Condition{
+		cond("Approved", approved, approvedReason, gen, at),
+		cond("Revoked", revoked, revokedReason, gen, at),
+		cond("Ready", approved, readyReason, gen, at),
+	}
 }
 
 // bindingActor is the env seeding (System) or an operator, who acts in the operator team.
@@ -181,17 +206,14 @@ func getBinding(w http.ResponseWriter, r *http.Request, _ caller, db *DB) error 
 // client may be proposed again; its generation goes up.
 func createBinding(manifest map[string][]string) func(http.ResponseWriter, *http.Request, caller, *DB) error {
 	return func(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
-		var in struct {
-			Metadata ObjectMeta         `json:"metadata"`
-			Spec     runtimeBindingSpec `json:"spec"`
-		}
-		if err := decodeBody(w, r, &in); err != nil {
+		in, err := decodeResource[runtimeBindingSpec](w, r, "RuntimeBinding", "", "")
+		if err != nil {
 			return err
 		}
-		name, spec := in.Metadata.Name, in.Spec
-		if !dnsLabelRegex.MatchString(name) {
-			return invalid("metadata.name", "name must be a lowercase DNS label")
+		if len(in.Metadata.Labels) > 0 || len(in.Metadata.Annotations) > 0 {
+			return invalid("metadata", "labels and annotations are not supported on RuntimeBinding")
 		}
+		name, spec := in.Metadata.Name, in.Spec
 		if _, ok := manifest[spec.ClientID]; !ok {
 			return invalid("spec.clientID", "client id is not a fleet-runtime client in the manifest").because(ReasonUnknownClient)
 		}
@@ -209,9 +231,9 @@ func createBinding(manifest map[string][]string) func(http.ResponseWriter, *http
 			return stErr(http.StatusForbidden, ReasonApproverNoOid, "your token has no oid; a binding needs one for the four-eyes check")
 		}
 		var out runtimeBinding
-		err := pgx.BeginFunc(r.Context(), db.pool, func(tx pgx.Tx) error {
+		err = pgx.BeginFunc(r.Context(), db.pool, func(tx pgx.Tx) error {
 			var gen int64
-			err := tx.QueryRow(r.Context(), `INSERT INTO runtime_bindings (name, client_id, teams, state, proposed_by, proposed_by_oid)
+			err = tx.QueryRow(r.Context(), `INSERT INTO runtime_bindings (name, client_id, teams, state, proposed_by, proposed_by_oid)
 				VALUES ($1, $2, $3, 'proposed', $4, $5)
 				ON CONFLICT (name) DO UPDATE SET teams = $3, state = 'proposed', generation = runtime_bindings.generation + 1,
 					proposed_by = $4, proposed_by_oid = $5, decided_by = NULL, decided_by_oid = NULL, decided_at = NULL, approved_at = NULL, updated_at = now()
@@ -284,7 +306,7 @@ func decideBinding(manifest map[string][]string, approve bool) func(http.Respons
 					return invalid("spec.clientID", "client id is no longer a fleet-runtime client in the manifest").because(ReasonUnknownClient)
 				}
 			} else if state == "revoked" {
-				return conflict("status.phase", ReasonGenerationRevoked, "binding is already revoked")
+				return conflict("status.conditions", ReasonGenerationRevoked, "binding is already revoked")
 			}
 			if _, err = tx.Exec(r.Context(), `UPDATE runtime_bindings SET state = $2, decided_by = $3, decided_by_oid = $4, decided_at = now(),
 				approved_at = CASE WHEN $2 = 'approved' THEN now() ELSE approved_at END, updated_at = now() WHERE name = $1`,
