@@ -138,7 +138,7 @@ export default async function FleetPage({ searchParams }: Props) {
               på vegne av en innlogget bruker. Teamet bak MCP-serveren godkjenner tilgangen.
             </BodyLong>
             <BodyLong>
-              <strong>App-tilgang</strong> sier hvilke Nais-apper som kan bestille agentøkter med en agentprofil. En
+              <strong>App-tilgang</strong> sier hvilke Nais-apper som kan bestille agentjobber med en agentprofil. En
               annen på teamet godkjenner. Er appen ny i Fleet, godkjenner team copilot også.
             </BodyLong>
           </KortFortalt>

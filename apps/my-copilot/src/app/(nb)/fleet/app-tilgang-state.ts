@@ -54,7 +54,7 @@ export function bindingState(
     return {
       label: "I bruk",
       variant: "success",
-      next: `Appene kan bestille agentøkter med agentprofilen ${profile}.`,
+      next: `Appene kan bestille agentjobber med agentprofilen ${profile}.`,
     };
   if (published && cond(b, "Ready")?.reason === "ProfilePrincipalChanged")
     return {
@@ -66,7 +66,7 @@ export function bindingState(
     return {
       label: "Agentprofilen er ikke klar",
       variant: "warning",
-      next: `Få agentprofilen ${profile} godkjent før appene kan bestille agentøkter.`,
+      next: `Få agentprofilen ${profile} godkjent før appene kan bestille agentjobber.`,
     };
   return { label: "Ukjent status", variant: "neutral", next: "Last inn siden på nytt." };
 }
