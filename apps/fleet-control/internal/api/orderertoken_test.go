@@ -26,8 +26,9 @@ const ordererPath = "/internal/v1/runtime/orderertokens"
 
 // gcmSealer is a real AEAD, so an AAD mismatch fails as it does in Cloud KMS.
 type gcmSealer struct {
-	aead cipher.AEAD
-	down atomic.Bool
+	aead   cipher.AEAD
+	down   atomic.Bool
+	onOpen func()
 }
 
 func newGCMSealer() *gcmSealer {
@@ -50,6 +51,9 @@ func (g *gcmSealer) Seal(_ context.Context, plaintext, aad []byte) ([]byte, erro
 func (g *gcmSealer) Open(_ context.Context, sealed, aad []byte) ([]byte, error) {
 	if g.down.Load() {
 		return nil, errors.New("kms decrypt: status 503")
+	}
+	if g.onOpen != nil {
+		g.onOpen()
 	}
 	n := g.aead.NonceSize()
 	if len(sealed) < n {
@@ -466,5 +470,41 @@ func TestCloudKMSAndTexasClients(t *testing.T) {
 		if e == nil || strings.Contains(e.Error(), tokenMarker) {
 			t.Errorf("error %v: want an error without the body", e)
 		}
+	}
+}
+
+// A lease that ends while KMS decrypts is seen by the second check: no token, and the audit says so.
+func TestRealPostgresOrdererTokenEndsDuringFetch(t *testing.T) {
+	e, o, id := ordererEnv(t)
+	o.sealer.(*gcmSealer).onOpen = func() { e.exec(`UPDATE runtime_leases SET ended_at = now() WHERE job_id = $1`, id) }
+	if got := fetchToken(t, e.h, id, 1, gatewayID).Code; got != http.StatusNotFound {
+		t.Errorf("fetch = %d, want 404", got)
+	}
+	if auditCount(t, e, "orderer_token_fetch", "ended_during_fetch") != 1 {
+		t.Error("the ended fetch is not audited")
+	}
+}
+
+// A redirect is not followed: it would replay a body with the person's token elsewhere.
+func TestOrdererClientsNoRedirect(t *testing.T) {
+	var followed atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/elsewhere" {
+			followed.Store(true)
+			_, _ = w.Write([]byte(`{"access_token":"x"}`))
+			return
+		}
+		http.Redirect(w, r, "/elsewhere", http.StatusTemporaryRedirect)
+	}))
+	defer srv.Close()
+	t.Setenv("FLEET_ORDERER_TOKEN_KMS_KEY", "projects/nais-dev-1234/locations/europe-north1/keyRings/fleet-control/cryptoKeys/orderer-token")
+	t.Setenv("FLEET_ORDERER_OBO_TARGET", "api://dev-gcp.copilot.fleet-gateway/.default")
+	t.Setenv("NAIS_TOKEN_EXCHANGE_ENDPOINT", srv.URL+"/exchange")
+	o, err := ordererTokensFromEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := o.obo.Exchange(t.Context(), "u"); err == nil || followed.Load() {
+		t.Errorf("redirect followed: err %v", err)
 	}
 }
