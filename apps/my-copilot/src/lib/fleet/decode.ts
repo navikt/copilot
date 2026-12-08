@@ -1,6 +1,6 @@
 // One guard per KRM resource at the BFF boundary: a mixed-version or broken fleet-control answer
 // is rejected here instead of crashing a render. Checks the fields the pages and forms read.
-import type { AgentProfile, List, MCPServer } from "@/lib/fleet-control";
+import type { AgentProfile, List, MCPServer, WorkloadBinding } from "@/lib/fleet-control";
 import { isName } from "@/lib/fleet-names";
 import { CLEARABLE_REGISTRY_FIELDS } from "@/lib/fleet-wizard";
 
@@ -79,6 +79,35 @@ export function decodeAgentProfile(value: unknown): AgentProfile | null {
     (status.grants === undefined || (Array.isArray(status.grants) && status.grants.every(jsonObject))) &&
     conditions(status.conditions);
   return ok ? (value as AgentProfile) : null;
+}
+
+const workloads = (v: unknown) =>
+  v === undefined ||
+  (Array.isArray(v) &&
+    v.every((w) => jsonObject(w) && [w.cluster, w.namespace, w.app].every((x) => typeof x === "string")));
+const bindingSpec = (v: unknown) =>
+  jsonObject(v) &&
+  jsonObject(v.profileRef) &&
+  typeof v.profileRef.name === "string" &&
+  Array.isArray(v.workloads) &&
+  workloads(v.workloads);
+
+export function decodeWorkloadBinding(value: unknown): WorkloadBinding | null {
+  if (!jsonObject(value) || !metadata(value.metadata) || !bindingSpec(value.spec) || !jsonObject(value.status))
+    return null;
+  const { status } = value;
+  const p = status.pending;
+  const ok =
+    conditions(status.conditions) &&
+    workloads(status.workloads) &&
+    workloads(status.pendingWorkloads) &&
+    (p === undefined ||
+      (jsonObject(p) &&
+        Number.isSafeInteger(p.generation) &&
+        optionalString(p.contentHash) &&
+        optionalString(p.expiresAt) &&
+        (p.spec === undefined || bindingSpec(p.spec))));
+  return ok ? (value as WorkloadBinding) : null;
 }
 
 export const decodeList =

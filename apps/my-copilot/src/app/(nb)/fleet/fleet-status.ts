@@ -22,8 +22,6 @@ export function agentStatus(p: AgentProfile): { label: string; variant: TagVaria
   if (hasCondition(p, "Revoked")) return { label: "Avpublisert", variant: "neutral" };
   if (hasCondition(p, "Expired")) return { label: "Utløpt", variant: "neutral" };
   if (hasCondition(p, "Published")) return { label: "I bruk", variant: "success" };
-  if (p.status.conditions?.some((c) => c.reason === "AwaitingAppApproval"))
-    return { label: "Venter på team copilot", variant: "warning" };
   return { label: "Venter på tilgang", variant: "warning" };
 }
 
@@ -60,8 +58,6 @@ export function agentNextStep(p: AgentProfile): string {
       : "Ingenting å gjøre. Profilen er godkjent.";
   if (p.status.conditions?.some((c) => c.reason === "AwaitingTeamApproval"))
     return `En annen på ${p.metadata.namespace} enn den som sendte inn, må godkjenne profilen.`;
-  if (p.status.conditions?.some((c) => c.reason === "AwaitingAppApproval"))
-    return "Appen som bestiller, er ny. Team copilot må godkjenne profilen.";
   return "Ingenting å gjøre. Profilen blir godkjent når alle team har godkjent tilgangen.";
 }
 

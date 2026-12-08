@@ -24,8 +24,8 @@ type Entry = {
   text?: (c: ReasonContext) => string;
   /** Team approval of an agent profile, where it differs from text. */
   team?: (c: ReasonContext) => string;
-  /** Team copilot approval of a new app (#3674). */
-  app?: (c: ReasonContext) => string;
+  /** App-tilgang (WorkloadBinding, #3762): submit, approve and Fjern tilgang. */
+  workload?: (c: ReasonContext) => string;
   /** Runtime bindings (fleet-control runtimebinding.go). */
   binding?: string;
   /** fleet-v1 status, code and cause field; absent means out of v1's scope. */
@@ -36,27 +36,31 @@ export const REASONS = {
   AlreadyExists: {
     text: (c) =>
       `Det finnes allerede en MCP-server som heter ${c.name} i ${c.team}. Velg et annet navn, eller åpne den som finnes.`,
+    workload: (c) => `Det finnes allerede en App-tilgang som heter ${c.name} i ${c.team}. Velg et annet navn.`,
     binding:
       "Det finnes allerede en Runtime-tilgang for denne klient-ID-en. Fjern den gamle tilgangen før du foreslår en endring.",
     v1: [409, "already_exists"],
   },
   AlreadyGranted: {
-    app: () => "Appen er allerede godkjent.",
+    workload: (c) => `Versjon ${c.generation} er allerede godkjent.`,
     team: () => "Profilen er allerede godkjent av teamet.",
     v1: [409, "already_exists"],
   },
   AlreadyKilling: {},
   AppAlreadyKnown: {
-    app: () => "Workloaden er allerede i bruk med samme klient-ID, så teamets godkjenning er nok.",
+    workload: (c) => `Appene har App-tilgang med samme klient-ID fra før, så godkjenningen fra ${c.team} er nok.`,
     text: () => "Workloaden er allerede i bruk med samme klient-ID. Teamets godkjenning er nok.",
   },
   AppNotPreAuthorized: {
     text: () =>
       "Appen som bestiller, har ikke tilgang til fleet-control. Appen må stå i inbound-reglene i Nais-manifestet til fleet-control. Ta kontakt med team copilot.",
+    workload: () =>
+      "En av appene har ikke tilgang til fleet-control. Appen må stå i inbound-reglene i Nais-manifestet til fleet-control. Ta kontakt med team copilot.",
     v1: [403, "forbidden"],
   },
   ApproverNoOid: {
     text: () => "Fleet kjenner ikke igjen innloggingen din. Logg ut, logg inn og prøv igjen.",
+    workload: () => "Fleet kjenner ikke igjen innloggingen din. Logg ut, logg inn og prøv igjen.",
     binding: "Innloggingen din mangler objekt-ID, som trengs for å sjekke at to personer er med. Logg ut og inn igjen.",
     v1: [403, "forbidden"],
   },
@@ -71,18 +75,20 @@ export const REASONS = {
   ClientIDChanged: {
     text: () =>
       "Klient-ID-en til en workload er endret siden bindingen ble sendt inn. Send inn bindingen på nytt, og be teamet godkjenne den nye klient-ID-en.",
+    workload: (c) =>
+      `Klient-ID-en til en av appene er endret siden versjon ${c.generation} ble sendt inn. Velg «Endre» og send inn App-tilgangen på nytt.`,
   },
   ClientIDInUse: {
     binding: "Klient-ID-en har allerede en Runtime-tilgang. Fjern den gamle tilgangen før du foreslår en ny.",
+    workload: () => "Klient-ID-en til en av appene er allerede knyttet til en annen app. Ta kontakt med team copilot.",
     v1: [409, "registry_name_taken", "spec.workloads"],
   },
   ConsoleUnavailable: { v1: [503, "dependency_unavailable"] },
   ContentBlocked: {
-    app: (c) => `Innholdet er sperret og kan ikke godkjennes. Noen på ${c.team} må sende inn en endret profil.`,
     v1: [409, "blocked"],
   },
   ContentHashMismatch: {
-    app: () => "Profilen er endret siden du åpnet siden. Last inn siden på nytt og se over endringene.",
+    workload: () => "App-tilgangen er endret siden du åpnet siden. Last inn siden på nytt og se over endringene.",
     v1: [409, "stale_precondition"],
   },
   ContentRefused: {
@@ -93,7 +99,7 @@ export const REASONS = {
   DeclarationMismatch: { v1: [403, "forbidden"] },
   DeclarationMissing: { v1: [403, "forbidden"] },
   Expired: {
-    app: (c) => `Versjonen er utløpt. Noen på ${c.team} må sende inn profilen på nytt.`,
+    workload: (c) => `Versjon ${c.generation} er utløpt. Noen på ${c.team} må sende inn App-tilgangen på nytt.`,
     v1: [410, "approval_expired"],
   },
   Forbidden: { v1: [403, "forbidden"] },
@@ -106,8 +112,7 @@ export const REASONS = {
     v1: [409, "blocked"],
   },
   GenerationNotPending: {
-    app: () =>
-      "Versjonen er endret eller allerede avgjort, kanskje av en annen på team copilot. Last inn siden på nytt.",
+    workload: () => "Versjonen er endret eller allerede godkjent av en annen. Last inn siden på nytt.",
     text: () => "Noen andre har endret eller avgjort denne versjonen. Last inn siden på nytt.",
     binding: "Forslaget er endret eller avgjort siden du lastet siden. Last inn siden på nytt og se over det.",
     v1: [409, "stale_precondition"],
@@ -119,7 +124,10 @@ export const REASONS = {
   },
   GrantNotInGeneration: { v1: [404, "not_found"] },
   GrantRevokedSinceApproval: { v1: [409, "stale_precondition"] },
-  IdentityLookupFailed: { v1: [503, "dependency_unavailable"] },
+  IdentityLookupFailed: {
+    workload: () => "Fleet fikk ikke slått opp klient-ID-en til appene. Prøv igjen om litt.",
+    v1: [503, "dependency_unavailable"],
+  },
   Invalid: { v1: [400, "invalid_request"] },
   InvalidSnapshot: { v1: [422, "invalid_spec"] },
   IssuerNotConfigured: { v1: [503, "dependency_unavailable"] },
@@ -132,9 +140,13 @@ export const REASONS = {
   NameMismatch: { v1: [400, "invalid_request"] },
   NamespaceMismatch: { v1: [400, "invalid_request"] },
   NoActiveGrant: { v1: [404, "not_found"] },
-  NotFound: { binding: "Fant ikke tilgangen. Last inn siden på nytt.", v1: [404, "not_found"] },
+  NotFound: {
+    workload: () => "Fant ikke App-tilgangen, eller den venter ikke lenger på godkjenning. Last inn siden på nytt.",
+    binding: "Fant ikke tilgangen. Last inn siden på nytt.",
+    v1: [404, "not_found"],
+  },
   NotOperatorTeam: {
-    app: () => "Bare team copilot kan godkjenne appen som bestiller.",
+    workload: () => "Bare team copilot kan godkjenne dette.",
     binding: "Bare team copilot kan endre Runtime-tilgang.",
     v1: [403, "forbidden"],
   },
@@ -142,18 +154,19 @@ export const REASONS = {
     text: (c) => `Team copilot godkjenner MCP-servere. Versjon ${c.generation} venter på dem.`,
     v1: [403, "forbidden"],
   },
-  NotPublished: { v1: [404, "not_found"] },
+  NotPublished: {
+    workload: () => "App-tilgangen er ikke i bruk, så det er ingen tilgang å fjerne.",
+    v1: [404, "not_found"],
+  },
   NotServerOwnerTeam: { v1: [403, "forbidden"] },
   NotTeamMember: {},
   OrdererUnknown: {},
   OverSnapshotBudget: {},
   OverTeamBudget: { v1: [429, "rate_limited"] },
   PersonTokenRequired: {
-    app: () => "Fleet kjenner ikke igjen innloggingen din. Logg ut, logg inn og prøv igjen.",
     v1: [401, "invalid_credentials"],
   },
   ProfileRevoked: {
-    app: (c) => `Profilen er avpublisert og kan ikke godkjennes. Noen på ${c.team} må sende inn en ny versjon.`,
     v1: [409, "blocked"],
   },
   ReasonRequired: { v1: [400, "invalid_request"] },
@@ -181,7 +194,8 @@ export const REASONS = {
   },
   RosRequired: { v1: [422, "invalid_spec", "spec.rosRef"] },
   SelfApproval: {
-    app: () => "Du sendte inn denne versjonen selv. En annen på team copilot må godkjenne appen som bestiller.",
+    workload: (c) =>
+      `Du sendte inn eller har allerede godkjent versjon ${c.generation}. En annen på ${c.team} eller team copilot må godkjenne den.`,
     text: (c) => `Du sendte inn agentprofilen selv. En annen på ${c.team} må godkjenne tilgangen.`,
     team: (c) => `Du sendte inn denne versjonen selv. En annen på ${c.team} må godkjenne den.`,
     binding: "Du foreslo denne Runtime-tilgangen selv. En annen på team copilot må godkjenne den.",
@@ -191,16 +205,19 @@ export const REASONS = {
   ServiceUnavailable: { v1: [503, "dependency_unavailable"] },
   StaleResourceVersion: {
     text: () => "Noen andre har endret dette. Last inn siden på nytt.",
+    workload: () => "Noen andre har endret App-tilgangen. Last inn siden på nytt.",
     v1: [409, "stale_precondition"],
   },
   SubmitterNotPerson: {
-    app: (c) => `Ingen person sendte inn versjon ${c.generation}. Noen på ${c.team} må sende den inn på nytt.`,
+    workload: (c) => `Ingen person sendte inn versjon ${c.generation}. Noen på ${c.team} må sende den inn på nytt.`,
     text: (c) => `Ingen person sendte inn versjon ${c.generation}. Noen på ${c.team} må sende den inn på nytt.`,
     v1: [403, "forbidden"],
   },
   WorkloadInUse: {
     text: () =>
       "Workloaden er allerede knyttet til en agentprofil i en annen binding. Fjern den fra den andre bindingen først.",
+    workload: () =>
+      "En av appene har allerede App-tilgang med en annen agentprofil. Fjern den fra den andre App-tilgangen først.",
   },
   Unauthorized: { v1: [401, "invalid_credentials"] },
   UnknownClient: {
