@@ -5,8 +5,11 @@ package api
 // message. reasons.json pins the set; TestReasonsPinned fails on any change.
 const (
 	ReasonAlreadyExists             = "AlreadyExists"
+	ReasonAppNotPreAuthorized       = "AppNotPreAuthorized"
+	ReasonIdentityLookupFailed      = "IdentityLookupFailed"
 	ReasonAlreadyGranted            = "AlreadyGranted"
 	ReasonAlreadyKilling            = "AlreadyKilling"
+	ReasonAppAlreadyKnown           = "AppAlreadyKnown"
 	ReasonApproverNoOid             = "ApproverNoOid"
 	ReasonBadRequest                = "BadRequest"
 	ReasonClientIDInUse             = "ClientIDInUse"
@@ -37,6 +40,7 @@ const (
 	ReasonNotPlatformTeam           = "NotPlatformTeam"
 	ReasonNotPublished              = "NotPublished"
 	ReasonNotServerOwnerTeam        = "NotServerOwnerTeam"
+	ReasonNotTeamMember             = "NotTeamMember"
 	ReasonOrdererUnknown            = "OrdererUnknown"
 	ReasonOverSnapshotBudget        = "OverSnapshotBudget"
 	ReasonOverTeamBudget            = "OverTeamBudget"

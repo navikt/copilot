@@ -17,16 +17,16 @@ import (
 	"github.com/navikt/copilot/fleet-control/internal/model"
 )
 
-// routes registers the API. Prod has no ingress; dev exposes only the
+// routes registers the API. The snapshot, lease, runtime and kill switch routes are authorised
+// only through routeTable (authtable.go). Prod has no ingress; dev exposes only the
 // /apis/fleet.nav.no/v1alpha1 prefix (#3317). accessPolicy.inbound
 // admits only its callers, and each /internal route also needs that caller's
-// Entra app token (#2623). The /admin write routes exist only when
-// adminClientID is set, and need a person's token obtained by that primary
-// client; extra admin clients (Authz.WithAdmins) may only call
-// GET /apis/fleet.nav.no/v1alpha1/whoami.
+// Entra app token (#2623). The /apis routes exist only when adminClientID
+// is set; which callers each admits is in apis.go.
 //
 // The /runtime routes exist only when ra is set (FLEET_RUNTIME_CLIENT_IDS),
-// and need an Entra app token from an allowlisted fleet-runtime client.
+// and need an Entra app token from an allowlisted fleet-runtime client with an
+// approved RuntimeBinding.
 // The internal lease lookup needs the Entra app token of the gateway or, in dev,
 // the runtime gateway (#3369), and is only mounted with FLEET_LEASE_LOOKUP=on.
 func (s *server) routes(a *auth.Authz, adminClientID string, teams auth.TeamDirectory, ra *runtimeAuth) http.Handler {
@@ -34,22 +34,28 @@ func (s *server) routes(a *auth.Authz, adminClientID string, teams auth.TeamDire
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /ready", s.ready)
 	mux.Handle("GET /metrics", promhttp.Handler())
-	mux.HandleFunc("GET /internal/v1/snapshots/routes", a.Require(s.snapshotOf("routes"), auth.CallerGateway))
-	mux.HandleFunc("GET /internal/v1/snapshots/registry", a.Require(s.snapshotOf("registry"), auth.CallerRegistry))
+	g := gate{mux: mux, a: a, adminClientID: adminClientID, ra: ra, operatorGroup: s.operatorGroup}
+	g.handle("GET /internal/v1/snapshots/routes", s.snapshotOf("routes"))
+	g.handle("GET /internal/v1/snapshots/registry", s.snapshotOf("registry"))
 	if s.leaseLookup {
-		mux.HandleFunc("GET /internal/v1/runtime/leases", a.Require(s.activeLease, auth.CallerGateway, auth.CallerRuntimeGateway))
-	}
-	if adminClientID != "" {
-		// The only /admin/v1 route left (#2895): everything else is under /apis.
-		mux.HandleFunc("PUT /admin/v1/jobs/{namespace}/kill-switch", s.admin(a, adminClientID, teams, putKillSwitch(s.operatorTeam)))
+		g.handle("GET /internal/v1/runtime/leases", s.activeLease)
 	}
 	s.apisRoutes(mux, a, adminClientID, teams)
+	if adminClientID != "" && s.operatorGroup != "" {
+		s.operatorRoutes(g)
+		var manifest map[string][]string
+		if ra != nil {
+			manifest = ra.allow
+		}
+		s.bindingRoutes(g, manifest)
+		s.appApprovalRoutes(g)
+	}
 
 	if ra != nil {
-		mux.HandleFunc("POST /runtime/v1/claim", s.runtimeRoute(ra, ra.claim))
-		mux.HandleFunc("POST /runtime/v1/heartbeat", s.runtimeRoute(ra, ra.heartbeat))
-		mux.HandleFunc("POST /runtime/v1/complete", s.runtimeRoute(ra, finish(true)))
-		mux.HandleFunc("POST /runtime/v1/fail", s.runtimeRoute(ra, finish(false)))
+		g.handle("POST /runtime/v1/claim", s.runtimeRoute(ra.claim))
+		g.handle("POST /runtime/v1/heartbeat", s.runtimeRoute(ra.heartbeat))
+		g.handle("POST /runtime/v1/complete", s.runtimeRoute(finish(true)))
+		g.handle("POST /runtime/v1/fail", s.runtimeRoute(finish(false)))
 	}
 	return metrics.Instrument(mux)
 }
@@ -62,13 +68,20 @@ func (s *server) ready(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if _, err := s.resolve(r.Context(), kind); err != nil && (kind != "registry" || !errors.Is(err, errEmptySnapshot)) {
-			http.Error(w, kind+" snapshot unavailable", http.StatusServiceUnavailable)
+			msg := kind + " snapshot unavailable"
+			if breakGlassFailed.Load() {
+				msg += "; break-glass role not ready"
+			}
+			http.Error(w, msg, http.StatusServiceUnavailable)
 			return
 		}
 	}
 	w.WriteHeader(http.StatusOK)
 	if s.teamsUnbound {
 		_, _ = w.Write([]byte("team lookups unavailable: no Console service account bound\n"))
+	}
+	if breakGlassFailed.Load() {
+		_, _ = w.Write([]byte("break-glass role not ready: see fleet_control_break_glass_ready\n"))
 	}
 }
 

@@ -18,7 +18,7 @@ import {
   type WizardState,
 } from "@/lib/fleet-wizard";
 import { isName, isSameOrigin } from "@/lib/fleet-names";
-import { fail, failure } from "@/lib/fleet-errors";
+import { bindingFailure, fail, failure, teamApprovalFailure } from "@/lib/fleet-errors";
 
 /**
  * Writes for /fleet: register, edit, approve, roll back and unpublish an MCP server, and «gi tilgang» to an agent profile. A route
@@ -183,10 +183,36 @@ async function killSwitch(b: Body, verb: "engage" | "release") {
     await fleetApi.setKillSwitch(team || null, verb, reason);
   } catch (err) {
     if (err instanceof FleetControlError && err.status === 403)
-      return fail("Bare operatørgruppen kan bruke nødstoppen.", 403);
-    return failure(err, team, "", NaN, "nødstoppen");
+      return fail("Bare operatørgruppen kan bruke pausen.", 403);
+    return failure(err, team, "", NaN, "pausen");
   }
-  return NextResponse.json({ href: "/fleet/nodstopp" });
+  return NextResponse.json({ href: "/fleet/pause" });
+}
+
+/** RuntimeBinding (#3603): propose, approve the generation the page showed, or revoke. fleet-control checks the operator group and four eyes again. */
+async function runtimeBinding(b: Body) {
+  const clientID = str(b, "clientID");
+  if (!isName(clientID))
+    return fail("Klient-ID-en må være små bokstaver, tall og bindestrek, for eksempel en UUID.", 400);
+  try {
+    if (b.action === "bindingPropose") {
+      const teams = splitList(str(b, "teams"), /[\s,]+/);
+      if (teams.length === 0 || teams.length > 50 || !teams.every(isName))
+        return fail("Skriv 1 til 50 teamnavn med små bokstaver, tall og bindestrek.", 400);
+      await fleetApi.proposeRuntimeBinding(clientID, teams);
+    } else if (b.action === "bindingApprove") {
+      // The generation the approver saw, never refetched: a stale view must get 409.
+      const raw = str(b, "generation");
+      const generation = /^[1-9]\d*$/.test(raw) ? Number(raw) : NaN;
+      if (!Number.isSafeInteger(generation)) return fail(BAD_FORM, 400);
+      await fleetApi.approveRuntimeBinding(clientID, generation);
+    } else {
+      await fleetApi.revokeRuntimeBinding(clientID);
+    }
+  } catch (err) {
+    return bindingFailure(err);
+  }
+  return NextResponse.json({ href: "/fleet/runtime" });
 }
 
 export async function POST(request: Request) {
@@ -199,6 +225,8 @@ export async function POST(request: Request) {
   const b = (await request.json().catch(() => null)) as Body | null;
   if (!b || typeof b !== "object") return fail("Noe er galt med skjemaet. Last inn siden på nytt.", 400);
   if (b.action === "engage" || b.action === "release") return killSwitch(b, b.action);
+  if (b.action === "bindingPropose" || b.action === "bindingApprove" || b.action === "bindingRevoke")
+    return runtimeBinding(b);
   const [ns, name] = [str(b, "namespace"), str(b, "name")];
   if (!isName(ns) || !isName(name))
     return fail("Team og navn må være små bokstaver, tall og bindestrek, høyst 63 tegn.", 400);
@@ -278,6 +306,20 @@ export async function POST(request: Request) {
           );
         } catch (err) {
           return failure(err, sns, sname, generation, "agentprofilen");
+        }
+        return NextResponse.json({ href: `/fleet/agenter/${ns}/${name}` });
+      }
+      case "teamApprove": {
+        // The generation and hash the approver saw, never refetched: a stale view must get 409.
+        const raw: unknown = b.generation;
+        const generation =
+          typeof raw === "number" ? raw : typeof raw === "string" && /^[1-9]\d*$/.test(raw) ? Number(raw) : NaN;
+        const hash = str(b, "contentHash");
+        if (!(Number.isSafeInteger(generation) && generation > 0) || !hash) return fail(BAD_FORM, 400);
+        try {
+          await fleetApi.approveProfile(ns, name, generation, hash);
+        } catch (err) {
+          return teamApprovalFailure(err, ns, name, generation);
         }
         return NextResponse.json({ href: `/fleet/agenter/${ns}/${name}` });
       }

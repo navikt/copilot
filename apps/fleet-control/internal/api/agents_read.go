@@ -53,6 +53,10 @@ type profileGen struct {
 	Blocked               bool
 	GrantHashes           map[string]string
 	grants                map[string]grantRow
+	team                  *grantRow
+	// appNew: no other generation for (namespace, cluster, app) was ever published (#3674).
+	appNew bool
+	app    *grantRow
 }
 
 type grantRow struct {
@@ -72,7 +76,7 @@ func (g profileGen) pendingExpiresAt() time.Time { return g.CreatedAt.Add(pendin
 func loadProfileGen(ctx context.Context, q store.Querier, ns, name string, gen int) (profileGen, error) {
 	var g profileGen
 	var spec, hashes string
-	err := q.QueryRow(ctx, `SELECT generation, spec::text, spec_hash, entra_client_id::text, submitted_by, submitted_by_kind, submitted_by_oid::text,
+	err := q.QueryRow(ctx, `SELECT generation, spec::text, spec_hash, COALESCE(entra_client_id::text, ''), submitted_by, submitted_by_kind, submitted_by_oid::text,
 		approved_at, expires_at, identity_verified_at, revoked_at, blocked, grant_hashes::text, created_at,
 		(SELECT n.name FROM person_names n WHERE n.ident = submitted_by)
 		FROM agent_profile_generations WHERE namespace = $1 AND name = $2 AND generation = $3`, ns, name, gen).
@@ -85,6 +89,11 @@ func loadProfileGen(ctx context.Context, q store.Querier, ns, name string, gen i
 	}
 	if err = json.Unmarshal([]byte(spec), &g.Spec); err != nil {
 		return g, err
+	}
+	// Older generations store the id the team typed; only a resolved one is shown.
+	g.Spec.Identity.EntraClientID = ""
+	if g.VerifiedAt != nil {
+		g.Spec.Identity.EntraClientID = g.ClientID
 	}
 	if err = json.Unmarshal([]byte(hashes), &g.GrantHashes); err != nil {
 		return g, err
@@ -102,7 +111,35 @@ func loadProfileGen(ctx context.Context, q store.Querier, ns, name string, gen i
 		g.grants[key] = gr
 		return struct{}{}, scanErr
 	})
-	return g, err
+	if err != nil {
+		return g, err
+	}
+	if err = q.QueryRow(ctx, `SELECT NOT agent_profile_app_known($1, $2, $3, $4, $5)`, ns, g.Spec.Identity.Cluster, g.Spec.Identity.App, name, gen).Scan(&g.appNew); err != nil {
+		return g, err
+	}
+	var app grantRow
+	err = q.QueryRow(ctx, `SELECT approved_by, (SELECT n.name FROM person_names n WHERE n.ident = approved_by), approved_at FROM agent_profile_app_approvals
+		WHERE namespace = $1 AND name = $2 AND generation = $3`, ns, name, gen).Scan(&app.By, &app.Display, &app.At)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+	case err != nil:
+		return g, err
+	default:
+		app.Kind = "User"
+		g.app = &app
+	}
+	var team grantRow
+	err = q.QueryRow(ctx, `SELECT approved_by, (SELECT n.name FROM person_names n WHERE n.ident = approved_by), approved_at FROM agent_profile_team_approvals
+		WHERE namespace = $1 AND name = $2 AND generation = $3`, ns, name, gen).Scan(&team.By, &team.Display, &team.At)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return g, nil
+	case err != nil:
+		return g, err
+	}
+	team.Kind = "User"
+	g.team = &team
+	return g, nil
 }
 
 // grantStatus is the live state of each grant in g.
@@ -240,6 +277,10 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 			return obj, err
 		}
 		st.Grants = grants
+		if t := shown.team; t != nil {
+			at := t.At.UTC()
+			st.TeamApprovedBy, st.TeamApprovedAt = &Actor{Kind: t.Kind, Name: t.By, DisplayName: deref(t.Display)}, &at
+		}
 	}
 	ev, err := lastEvents(ctx, d.pool, "AgentProfile", row.NS, row.Name, nil)
 	if err != nil {
@@ -260,6 +301,14 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 	pendReason := "NothingPending"
 	if pend != nil {
 		pendReason = "AwaitingGrant"
+		if !slices.ContainsFunc(st.Grants, func(g GrantStatus) bool { return !g.Granted }) {
+			switch {
+			case pend.team == nil:
+				pendReason = "AwaitingTeamApproval"
+			case pend.appNew && pend.app == nil:
+				pendReason = "AwaitingAppApproval"
+			}
+		}
 	}
 	revReason := "NotRevoked"
 	if row.Revoked {

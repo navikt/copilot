@@ -28,7 +28,7 @@ func decodeBinding(t *testing.T, body string) RepositoryBinding {
 	return b
 }
 
-func newBindingEnv(t *testing.T) *apisEnv {
+func newRepoBindingEnv(t *testing.T) *apisEnv {
 	e := newApisEnv(t)
 	e.srv.githubOrgID = testOrgID
 	return e
@@ -44,7 +44,7 @@ func bindingAudits(t *testing.T, e *apisEnv, ns, name string) int {
 }
 
 func TestRealPostgresRepositoryBindingLifecycle(t *testing.T) {
-	e := newBindingEnv(t)
+	e := newRepoBindingEnv(t)
 	base := nsBase + "team-a/repositorybindings"
 	a1, a2, b4 := person("A111111"), person("A222222"), person("B444444")
 
@@ -107,7 +107,7 @@ func TestRealPostgresRepositoryBindingLifecycle(t *testing.T) {
 }
 
 func TestRealPostgresRepositoryBindingOwnerID(t *testing.T) {
-	e := newBindingEnv(t)
+	e := newRepoBindingEnv(t)
 	base := nsBase + "team-a/repositorybindings"
 	e.wantReason(http.StatusUnprocessableEntity, ReasonInvalid, "POST", base, person("A111111"), bindingJSON("team-a", "app", 101, 42))
 	e.wantReason(http.StatusUnprocessableEntity, ReasonInvalid, "POST", base, person("A111111"), `{"apiVersion":"`+apiGroupVersion+`","kind":"RepositoryBinding","metadata":{"name":"app","namespace":"team-a"},
@@ -117,7 +117,7 @@ func TestRealPostgresRepositoryBindingOwnerID(t *testing.T) {
 }
 
 func TestRealPostgresRepositoryBindingAppToken403(t *testing.T) {
-	e := newBindingEnv(t)
+	e := newRepoBindingEnv(t)
 	app := `claims:{"idtyp":"app","azp":"` + adminID + `","oid":"` + testOid("A111111") + `"}`
 	base := nsBase + "team-a/repositorybindings"
 	for _, rt := range [][2]string{{"GET", base}, {"POST", base}, {"GET", base + "/app"}, {"POST", base + "/app/approval"}, {"POST", base + "/app/revocation"}} {
@@ -130,7 +130,7 @@ func TestRealPostgresRepositoryBindingAppToken403(t *testing.T) {
 // The audit row is written in the binding's transaction: when it fails, the
 // binding is not there either.
 func TestRealPostgresRepositoryBindingAuditInTx(t *testing.T) {
-	e := newBindingEnv(t)
+	e := newRepoBindingEnv(t)
 	ctx := context.Background()
 	if _, err := e.db.pool.Exec(ctx, `CREATE FUNCTION fail_binding_audit() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN IF NEW.resource_kind = 'RepositoryBinding' THEN RAISE EXCEPTION 'audit refused'; END IF; RETURN NEW; END $$;
@@ -147,7 +147,7 @@ func TestRealPostgresRepositoryBindingAuditInTx(t *testing.T) {
 }
 
 func TestRealPostgresRepositoryBindingInputs(t *testing.T) {
-	e := newBindingEnv(t)
+	e := newRepoBindingEnv(t)
 	base := nsBase + "team-a/repositorybindings"
 	a1, a2 := person("A111111"), person("A222222")
 	e.wantReason(http.StatusBadRequest, ReasonBadRequest, "POST", base, a1, `{not json`)
@@ -190,7 +190,7 @@ func wantNullDecl(t *testing.T, body string) {
 }
 
 func TestRealPostgresRepositoryBindingApprovalRechecksOrg(t *testing.T) {
-	e := newBindingEnv(t)
+	e := newRepoBindingEnv(t)
 	base := nsBase + "team-a/repositorybindings"
 	e.want(http.StatusCreated, "POST", base, person("A111111"), bindingJSON("team-a", "app", 101, testOrgID))
 	e.srv.githubOrgID = 0
@@ -212,7 +212,7 @@ func failAudit(t *testing.T, e *apisEnv, action string) {
 }
 
 func TestRealPostgresRepositoryBindingAuditFailureLeavesState(t *testing.T) {
-	e := newBindingEnv(t)
+	e := newRepoBindingEnv(t)
 	base := nsBase + "team-a/repositorybindings"
 	before := decodeBinding(t, e.want(http.StatusCreated, "POST", base, person("A111111"), bindingJSON("team-a", "app", 101, testOrgID)))
 	failAudit(t, e, "repository_binding_approved")
@@ -230,7 +230,7 @@ func TestRealPostgresRepositoryBindingAuditFailureLeavesState(t *testing.T) {
 }
 
 func TestRealPostgresRepositoryBindingConcurrent(t *testing.T) {
-	e := newBindingEnv(t)
+	e := newRepoBindingEnv(t)
 	base := nsBase + "team-a/repositorybindings"
 	race := func(a, b func() int) (int, int) {
 		var wg sync.WaitGroup
@@ -282,7 +282,7 @@ func TestRealPostgresRepositoryBindingConcurrent(t *testing.T) {
 }
 
 func TestRealPostgresRepositoryBindingPutDeleteGuarded(t *testing.T) {
-	e := newBindingEnv(t)
+	e := newRepoBindingEnv(t)
 	path := nsBase + "team-a/repositorybindings/app"
 	for _, m := range []string{"PUT", "DELETE"} {
 		e.wantReason(http.StatusNotFound, ReasonNotFound, m, path, person("B444444"), "{}")
@@ -293,7 +293,7 @@ func TestRealPostgresRepositoryBindingPutDeleteGuarded(t *testing.T) {
 // #3597 sets declaration_verified_at; the index already allows one verified
 // binding per repository across namespaces.
 func TestRealPostgresRepositoryBindingOneVerified(t *testing.T) {
-	e := newBindingEnv(t)
+	e := newRepoBindingEnv(t)
 	ctx := context.Background()
 	e.want(http.StatusCreated, "POST", nsBase+"team-a/repositorybindings", person("A111111"), bindingJSON("team-a", "app", 101, testOrgID))
 	e.want(http.StatusCreated, "POST", nsBase+"team-b/repositorybindings", person("B444444"), bindingJSON("team-b", "app", 101, testOrgID))

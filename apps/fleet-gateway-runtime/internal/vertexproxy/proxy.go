@@ -160,7 +160,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, ErrNoAccess):
 		forbidden(w)
 		return
-	case err != nil || g.Team == "" || g.JobID == "" || g.LeaseID == "" || g.Profile != cl.AuthorizedParty:
+	case err != nil || g.Team == "" || g.JobID == "" || g.LeaseID == "" || g.Lease == nil || g.Profile != cl.AuthorizedParty:
 		reply(w, http.StatusServiceUnavailable, "unavailable")
 		return
 	}
@@ -178,7 +178,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusBadRequest, "bad_request")
 		return
 	}
-	out, err := buildOutbound(body, g.Team, h.cfg.MaxOutputTokens)
+	out, err := buildOutbound(body, g.Team, h.cfg.MaxOutputTokens, h.cfg.MaxBodyBytes)
 	if err != nil {
 		reply(w, http.StatusBadRequest, "bad_request")
 		return
@@ -282,19 +282,59 @@ func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, 
 	ctx, cancel := context.WithTimeout(parent, d)
 	defer cancel()
 	lost := make(chan struct{})
-	go func() { // cancel the open call when the lease, grant or job state changes
+	go func() { // cancel the open call when the lease, grant or job state changes, or the lease runs out
 		t := time.NewTicker(h.cfg.RevalidateEvery)
 		defer t.Stop()
+		end := time.NewTimer(time.Hour)
+		defer end.Stop()
+		var changed <-chan struct{}
+		// arm re-reads the generation's end, also an earlier one, and the channel for its next change.
+		// false: the generation is dead or past its end.
+		arm := func() bool {
+			until, ch, live := g.Lease.State()
+			if !live {
+				return false
+			}
+			changed = ch
+			end.Reset(time.Until(until))
+			return true
+		}
+		stop := func() {
+			if ctx.Err() == nil {
+				close(lost)
+				cancel()
+			}
+		}
+		if !arm() {
+			stop()
+			return
+		}
+		// Revalidation runs beside this loop, so the lease timer can cancel the call while a lookup is still out.
+		// Its verdict reaches this loop and every other call through Leases, not through res.
+		res := make(chan error, 1)
+		busy := false
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				if h.d.Authz.Revalidate(ctx, g) != nil && ctx.Err() == nil {
-					close(lost)
-					cancel()
+				if !busy {
+					busy = true
+					go func() { res <- h.d.Authz.Revalidate(ctx, g) }()
+				}
+				continue
+			case err := <-res:
+				busy = false
+				if err != nil {
+					stop()
 					return
 				}
+			case <-end.C:
+			case <-changed:
+			}
+			if !arm() {
+				stop()
+				return
 			}
 		}
 	}()
@@ -318,6 +358,10 @@ func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, 
 	}
 	req.Header.Set("Authorization", "Bearer "+tok)
 	req.Header.Set("Content-Type", "application/json")
+	// Another lookup may end the lease after Revalidate unlocks, before the watcher runs; nothing is sent yet.
+	if _, _, live := g.Lease.State(); !live || ctx.Err() != nil {
+		return http.StatusServiceUnavailable, nil, usage{}, "", "lease_lost_before_send"
+	}
 	resp, err := h.client.Do(req)
 	if err != nil {
 		select {
@@ -351,11 +395,6 @@ func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, 
 	}
 	if err != nil || int64(len(buf)) > h.cfg.MaxResponseBytes {
 		return http.StatusBadGateway, nil, usage{}, gid, "response_unreadable"
-	}
-	select {
-	case <-lost:
-		return http.StatusServiceUnavailable, nil, usage{}, gid, "lease_lost"
-	default:
 	}
 	var rb struct {
 		Raw struct {
@@ -392,6 +431,22 @@ func (h *Handler) dispatch(parent context.Context, g Grant, tokenExp time.Time, 
 	out := *um.Total - *um.Prompt
 	if th < 0 || out < cand+th || *um.Prompt > sane {
 		return http.StatusBadGateway, nil, usage{}, gid, "usage_missing"
+	}
+	// Checked here, not only by the watcher, so a watcher that has not run yet cannot let a result through after
+	// the lease ended or the call was cancelled. The hold stays: Google has done the work.
+	_, _, live := g.Lease.State()
+	select {
+	case <-lost:
+		// shortcut: no test reaches this; the select after ReadAll answers first unless the watcher stops the call
+		// during usage decoding, a window a test cannot hold open. Upgrade if dispatch gets a seam there.
+		live = false // the watcher stopped the call: lease ended or its revalidation failed
+	default:
+	}
+	if !live {
+		return http.StatusServiceUnavailable, nil, usage{}, gid, "lease_lost"
+	}
+	if ctx.Err() != nil {
+		return http.StatusBadGateway, nil, usage{}, gid, "cancelled"
 	}
 	return http.StatusOK, buf, usage{*um.Prompt, out}, gid, "ok"
 }

@@ -181,7 +181,7 @@ type caller struct {
 	Oid   string
 	Teams []string
 	// ClientID is the ordering app's azp for a delegated AgentJob request,
-	// "" for a person via my-copilot. Teams is empty when it is set.
+	// "" for a person via my-copilot.
 	ClientID string
 	// Azp is the authenticated token's azp on every route, recorded in the
 	// audit row's actor_client_id.
@@ -208,7 +208,8 @@ func (s *server) apis(a *auth.Authz, adminClientID string, teams auth.TeamDirect
 }
 
 // apisFor is apis; delegated also lets a person's token from another app
-// through, with caller.ClientID set and no team lookup.
+// through, with caller.ClientID set. Teams are looked up for both, so an
+// order through the app can require membership of the profile's team (F148).
 func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDirectory, kind string, delegated bool, h apisHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// Always server-made: a caller-supplied value could carry personal data into audit and logs.
@@ -248,7 +249,8 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 		c := caller{Ident: ident, Oid: oid, Azp: azp}
 		if !a.IsAdmin(adminClientID, azp) {
 			c.ClientID = azp
-		} else if c.Teams, err = teams.Teams(ctx, email); err != nil {
+		}
+		if c.Teams, err = teams.Teams(ctx, email); err != nil {
 			writeStatus(w, r, kind, fmt.Errorf("team lookup: %w", err))
 			return
 		}
@@ -307,9 +309,9 @@ func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID str
 		{"POST " + ns + "agentprofiles/{name}/approval", "agentprofiles", approveProfile},
 		{"POST " + ns + "agentprofiles/{name}/revocation", "agentprofiles", s.revokeProfile},
 		{"GET " + ns + "agentprofiles/{name}/history", "agentprofiles", historyOf("AgentProfile", agentActionsV1, s.teamReader)},
-		{"GET " + ns + "repositorybindings", "repositorybindings", listBindings},
+		{"GET " + ns + "repositorybindings", "repositorybindings", listRepoBindings},
 		{"POST " + ns + "repositorybindings", "repositorybindings", s.createBinding},
-		{"GET " + ns + "repositorybindings/{name}", "repositorybindings", getBinding},
+		{"GET " + ns + "repositorybindings/{name}", "repositorybindings", getRepoBinding},
 		{"PUT " + ns + "repositorybindings/{name}", "repositorybindings", bindingNotAllowed},
 		{"DELETE " + ns + "repositorybindings/{name}", "repositorybindings", bindingNotAllowed},
 		{"POST " + ns + "repositorybindings/{name}/approval", "repositorybindings", s.approveBinding},
@@ -320,7 +322,7 @@ func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID str
 	}
 	for pattern, h := range map[string]apisHandler{
 		"GET " + ns + "agentjobs":                     listJobsV1,
-		"POST " + ns + "agentjobs":                    createJobV1,
+		"POST " + ns + "agentjobs":                    s.createJobV1,
 		"GET " + ns + "agentjobs/{name}":              getJobV1,
 		"POST " + ns + "agentjobs/{name}/termination": terminateJobV1,
 	} {
@@ -480,7 +482,7 @@ type AuditEvent struct {
 	Detail     json.RawMessage `json:"detail,omitempty"`
 }
 
-var agentActionsV1 = []string{"agent_profile_submitted", "agent_profile_access_granted", "agent_profile_published", "agent_profile_revoked", "agent_profile_access_revoked", "metadata_updated", "approval_expired"}
+var agentActionsV1 = []string{"agent_profile_submitted", "agent_profile_access_granted", "agent_profile_team_approved", "agent_profile_app_approved", "agent_profile_published", "agent_profile_revoked", "agent_profile_access_revoked", "metadata_updated", "approval_expired"}
 
 // historyOf serves the audit trail to whoever may read the resource: for an
 // MCPServer also the platform team, which approves it.

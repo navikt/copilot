@@ -40,6 +40,13 @@ spec:
       # Any Nav employee may get an OBO token; fleet-control's team check
       # decides access.
       allowAllUsers: true
+{{#if operator_group_id}}
+      # Operator group for the /fleet kill switch (#3589): Nais puts it in the
+      # OBO token's groups claim for direct members. Does not change who may log in.
+      claims:
+        groups:
+          - id: {{ operator_group_id }}
+{{/if}}
   uses:
     postgres:
       - name: fleet-control
@@ -89,6 +96,12 @@ spec:
     # navikt's public GitHub org id: `gh api orgs/navikt -q .id`. Same in dev and prod.
     - name: FLEET_GITHUB_ORG_ID
       value: "11848947"
+{{#if operator_group_id}}
+    # Entra group whose direct members engage and release the kill switch from
+    # /fleet (#3589). Unset: the routes are not mounted.
+    - name: FLEET_CONTROL_OPERATOR_GROUP_ID
+      value: "{{ operator_group_id }}"
+{{/if}}
     # Owner decision 2026-11-24: Loki keeps the audit archive, the DB deletes
     # audit_events older than 90 days.
     - name: FLEET_AUDIT_RETENTION_DELETE

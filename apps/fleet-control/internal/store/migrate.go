@@ -235,3 +235,52 @@ func (d *Store) BackfillIdentity(ctx context.Context, issuer string) (int64, err
 	})
 	return n, err
 }
+
+// revokeBreakGlassSQL takes EXECUTE on the break-glass function from every
+// role but the owner and a NOLOGIN, non-superuser fleet_break_glass. It runs first and on its own, so
+// a failure to make the role never leaves another grant in place.
+const revokeBreakGlassSQL = `REVOKE ALL ON FUNCTION public.fleet_break_glass_engage(text, text, text) FROM PUBLIC;
+DO $$
+DECLARE r record;
+BEGIN
+    FOR r IN SELECT DISTINCT a.grantee
+             FROM pg_proc p, aclexplode(p.proacl) a
+             WHERE p.oid = 'public.fleet_break_glass_engage(text, text, text)'::regprocedure
+               AND a.grantee <> 0 AND a.grantee <> p.proowner
+               AND NOT (pg_get_userbyid(a.grantee) = 'fleet_break_glass'
+                        AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'fleet_break_glass' AND NOT rolcanlogin AND NOT rolsuper))
+    LOOP
+        EXECUTE format('REVOKE EXECUTE ON FUNCTION public.fleet_break_glass_engage(text, text, text) FROM %I', pg_get_userbyid(r.grantee));
+    END LOOP;
+END $$`
+
+// ensureBreakGlassSQL makes the NOLOGIN role fleet_break_glass if missing
+// (a replica starting at the same time may win the race), refuses one that
+// can log in, and grants it only EXECUTE on the function.
+const ensureBreakGlassSQL = `DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'fleet_break_glass') THEN
+        BEGIN
+            CREATE ROLE fleet_break_glass NOLOGIN;
+        EXCEPTION WHEN duplicate_object OR unique_violation THEN
+            NULL;
+        END;
+    END IF;
+    -- revokeBreakGlassSQL has already taken EXECUTE from such a role.
+    IF (SELECT rolcanlogin OR rolsuper FROM pg_roles WHERE rolname = 'fleet_break_glass') THEN
+        RAISE EXCEPTION 'fleet_break_glass must be a NOLOGIN, non-superuser role';
+    END IF;
+    GRANT USAGE ON SCHEMA public TO fleet_break_glass;
+    GRANT EXECUTE ON FUNCTION public.fleet_break_glass_engage(text, text, text) TO fleet_break_glass;
+END $$`
+
+// EnsureBreakGlass runs at every start with the owner pool. Needs CREATEROLE
+// only the first time; the caller logs a failure and starts anyway, so a
+// missing role costs break-glass, never the app.
+func (d *Store) EnsureBreakGlass(ctx context.Context) error {
+	if _, err := d.pool.Exec(ctx, revokeBreakGlassSQL); err != nil {
+		return err
+	}
+	_, err := d.pool.Exec(ctx, ensureBreakGlassSQL)
+	return err
+}

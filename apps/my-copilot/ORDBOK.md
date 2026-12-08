@@ -83,19 +83,23 @@ Begrepsavklaringer for agentisk KI. Disse termene beholder vi på engelsk der de
 
 ## Fleet-begreper
 
-Fastsatt av eier 23. november 2026, se [#2748](https://github.com/navikt/copilot/issues/2748).
+Fastsatt av eier 23. november 2026, se [#2748](https://github.com/navikt/copilot/issues/2748). Pause, Runtime-tilgang, Fjern tilgang og Agentjobb: fastsatt av eier 7. desember 2026 (Fastsatt av eier 7. desember 2026).
 
-| Begrep          | Betydning                                                                                                              |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| MCP-server      | Det et team registrerer i fleet. Ikke «rute»                                                                           |
-| rute            | Adressen til MCP-serveren på fleet-gateway, `/mcp/<team>/<navn>`. Brukes bare om adressen                              |
-| eierteam        | Teamet som eier en MCP-server eller agentprofil. Ikke «ruteeier» eller «serverteam»                                    |
-| konsument       | Den som kaller en MCP-server. Ikke «forbrukerteam»                                                                     |
-| agentprofil     | Bestemmer hvilken app som får bruke hvilke verktøy på hvilke MCP-servere, på vegne av en innlogget bruker              |
-| gi tilgang      | Eierteamet gir en konsument tilgang til MCP-serveren. «Tilgang gitt», ikke «rute godkjent»                             |
-| minimum         | Regel plattformen håndhever, som eierteam og agentprofiler bare kan gjøre strengere. Ikke «gulv» eller «plattformgulv» |
-| låst            | Bundet til én bestemt versjon, kontrollert med digest. «Låst versjon», ikke «festet»                                   |
-| siste godkjente | Alltid den nyeste versjonen som er godkjent, uten ny godkjenning av agentprofilen                                      |
+| Begrep          | Betydning                                                                                                                      |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| MCP-server      | Det et team registrerer i fleet. Ikke «rute»                                                                                   |
+| rute            | Adressen til MCP-serveren på fleet-gateway, `/mcp/<team>/<navn>`. Brukes bare om adressen                                      |
+| eierteam        | Teamet som eier en MCP-server eller agentprofil. Ikke «ruteeier» eller «serverteam»                                            |
+| konsument       | Den som kaller en MCP-server. Ikke «forbrukerteam»                                                                             |
+| agentprofil     | Bestemmer hvilken app som får bruke hvilke verktøy på hvilke MCP-servere, på vegne av en innlogget bruker                      |
+| gi tilgang      | Eierteamet gir en konsument tilgang til MCP-serveren. «Tilgang gitt», ikke «rute godkjent»                                     |
+| Pause           | Kill switch: pauser alle jobber eller ett teams jobber. Ikke «nødstopp» eller «stoppbryter»                                    |
+| Runtime-tilgang | Hvilke runtime-apper som kan hente og kjøre agentjobber. API: `RuntimeBinding`. Ikke «arbeidere»                               |
+| Fjern tilgang   | Fjerne en godkjent binding eller tilgang. «Tilgang fjernet». Ikke «opphev» eller «trekk tilbake» (reservert for avpublisering) |
+| Agentjobb       | Én kjøring av en agent. API: `AgentJob`                                                                                        |
+| minimum         | Regel plattformen håndhever, som eierteam og agentprofiler bare kan gjøre strengere. Ikke «gulv» eller «plattformgulv»         |
+| låst            | Bundet til én bestemt versjon, kontrollert med digest. «Låst versjon», ikke «festet»                                           |
+| siste godkjente | Alltid den nyeste versjonen som er godkjent, uten ny godkjenning av agentprofilen                                              |
 
 ## Verktøynivåer og datakategorier
 

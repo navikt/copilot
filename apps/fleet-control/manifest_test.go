@@ -373,3 +373,26 @@ func TestGitHubOrgIDSetInEveryEnv(t *testing.T) {
 		t.Error("app.yaml must set FLEET_GITHUB_ORG_ID to navikt's org id 11848947 for dev and prod")
 	}
 }
+
+func TestOperatorGroupRendersInDevAndProd(t *testing.T) {
+	app := string(readManifestFile(t, "app.yaml"))
+	const group = "f59c8c77-7b73-4753-890a-2b483a07d18a"
+	devVars := readManifestVars(t, "dev-gcp.yaml")
+	prodVars := readManifestVars(t, "prod-gcp.yaml")
+	for key := range devVars {
+		if _, ok := prodVars[key]; !ok {
+			prodVars[key] = nil
+		}
+	}
+	for env, vars := range map[string]map[string]any{"dev": devVars, "prod": prodVars} {
+		if got := vars["operator_group_id"]; got != group {
+			t.Errorf("%s operator_group_id = %v, want team copilot's group", env, got)
+		}
+		out := renderManifest(t, app, vars)
+		for _, want := range []string{"claims:", "- id: " + group, "name: FLEET_CONTROL_OPERATOR_GROUP_ID\n      value: \"" + group + "\""} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%s renders without %q", env, want)
+			}
+		}
+	}
+}

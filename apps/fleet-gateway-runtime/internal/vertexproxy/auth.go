@@ -34,12 +34,18 @@ type Verifier interface {
 }
 
 // Grant is what Authz returns for an allowed call. Team is the only value used for labels and the ledger.
-type Grant struct{ Team, JobID, LeaseID, Profile string }
+// Lease is the generation the call was admitted on; the call runs only while it is live. A grant without one
+// is refused.
+type Grant struct {
+	Team, JobID, LeaseID, Profile string
+	Lease                         *Lease
+}
 
 // Authz resolves the profile to a job grant and keeps checking it during a call.
 // leaseID is the caller's claim of the attempt; it must equal the active lease or the call is ErrNoAccess.
 // model is the alias the caller asked for; an unknown profile is ErrUnknownProfile before any model verdict.
 // Authorize must reject cancel, kill switch, revoked grants and expired leases; Revalidate repeats that for the same profile: Grant.Profile must be the verified azp.
+// Authorize and Revalidate publish every lease verdict through Leases, the only writer of a lease end.
 type Authz interface {
 	Authorize(ctx context.Context, azp, jobID, leaseID, model string) (Grant, error)
 	Revalidate(ctx context.Context, g Grant) error

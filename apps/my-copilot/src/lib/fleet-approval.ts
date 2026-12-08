@@ -30,6 +30,10 @@ export const REASON_TEXT: Record<string, ((c: ReasonContext) => string) | null> 
     `Det finnes allerede en MCP-server som heter ${c.name} i ${c.team}. Velg et annet navn, eller åpne den som finnes.`,
   AlreadyGranted: null,
   AlreadyKilling: null,
+  AppAlreadyKnown: () =>
+    "Appen har allerede en publisert profil. Send inn profilen på nytt; teamets godkjenning er nok.",
+  AppNotPreAuthorized: () =>
+    "Agentappen har ikke tilgang til fleet-control. Appen må stå i inbound-reglene i Nais-manifestet til fleet-control. Ta kontakt med team copilot.",
   ApproverNoOid: () => "Fleet kjenner ikke igjen innloggingen din. Logg ut, logg inn og prøv igjen.",
   BadRequest: null,
   RequestTooLarge: null,
@@ -48,6 +52,7 @@ export const REASON_TEXT: Record<string, ((c: ReasonContext) => string) | null> 
   GrantRevokedSinceApproval: null,
   Invalid: null,
   InvalidSnapshot: null,
+  IdentityLookupFailed: null,
   IssuerNotConfigured: null,
   JobNotActive: null,
   KillSwitchOn: null,
@@ -62,6 +67,7 @@ export const REASON_TEXT: Record<string, ((c: ReasonContext) => string) | null> 
   NotPlatformTeam: (c) => `Team copilot godkjenner MCP-servere. Versjon ${c.generation} venter på dem.`,
   NotPublished: null,
   NotServerOwnerTeam: null,
+  NotTeamMember: null,
   OrdererUnknown: null,
   OverSnapshotBudget: null,
   OverTeamBudget: null,

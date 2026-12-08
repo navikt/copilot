@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -27,17 +28,31 @@ func liveProfile(t *testing.T, db *DB, ns, name, clientID, risk string) {
 		VALUES ('copilot', 'dolly', 1, '/mcp/copilot/dolly', 'http://dolly', 'http://dolly', true, ARRAY['hent'], 'seed', now(), 'seed') ON CONFLICT DO NOTHING`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.pool.Exec(ctx, `INSERT INTO agent_profile_resources (namespace, name, published_generation, published_client_id) VALUES ($1, $2, 1, $3::uuid)`, ns, name, clientID); err != nil {
+	// Published last, through the update the approval triggers check (#3583, #3674).
+	if _, err := db.pool.Exec(ctx, `INSERT INTO agent_profile_resources (namespace, name) VALUES ($1, $2)`, ns, name); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.pool.Exec(ctx, `INSERT INTO agent_profile_generations (namespace, name, generation, spec, spec_hash, entra_client_id, submitted_by, submitted_by_kind,
-		approved_at, expires_at, identity_verified_at, grant_hashes) VALUES ($1, $2, 1, $3::jsonb, 'v1:x', $4::uuid, 'A111111', 'User', now(), now() + interval '1 day', now(), '{"copilot/dolly":"v1:grant-dolly"}')`,
+	if _, err := db.pool.Exec(ctx, `INSERT INTO agent_profile_generations (namespace, name, generation, spec, spec_hash, entra_client_id, submitted_by, submitted_by_kind, submitted_by_oid,
+		approved_at, expires_at, identity_verified_at, grant_hashes) VALUES ($1, $2, 1, $3::jsonb, 'v1:x', $4::uuid, 'A111111', 'User', '`+testOid("A111111")+`', now(), now() + interval '1 day', now(), '{"copilot/dolly":"v1:grant-dolly"}')`,
 		ns, name, spec, clientID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.pool.Exec(ctx, `INSERT INTO agent_profile_grants (namespace, name, generation, server, content_hash, granted_by, granted_at)
 		VALUES ($1, $2, 1, 'copilot/dolly', 'v1:grant-dolly', 'A222222', now())`, ns, name); err != nil {
 		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO agent_profile_team_approvals (namespace, name, generation, content_hash, approved_by, approved_by_oid) VALUES ($1, $2, 1, 'v1:x', 'A555555', '` + testOid("A555555") + `')`,
+		`INSERT INTO agent_profile_app_approvals (namespace, name, generation, content_hash, approved_by, approved_by_oid) VALUES ($1, $2, 1, 'v1:x', 'O777777', '` + testOid("O777777") + `')`,
+		`UPDATE agent_profile_resources SET published_generation = 1, published_client_id = $3::uuid WHERE namespace = $1 AND name = $2`,
+	} {
+		args := []any{ns, name}
+		if strings.HasPrefix(q, "UPDATE") {
+			args = append(args, clientID)
+		}
+		if _, err := db.pool.Exec(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -121,7 +136,7 @@ func TestRealPostgresAgentJobPerson(t *testing.T) {
 	e.wantReason(422, ReasonInvalid, "POST", base, person("A111111"), jobJSON("team-a", "first", studioRef+`,"maxAttempts":11`))
 
 	j := decodeJob(t, e.want(201, "POST", base, person("A111111"), body))
-	if j.Spec.MaxAttempts != 3 || j.Spec.OnExpiry != "Requeue" || j.Status.CreatedBy != (Actor{Kind: "User", Name: "A111111"}) || j.Status.Orderer != nil ||
+	if j.Spec.MaxAttempts != 3 || j.Spec.OnExpiry != "Requeue" || j.Status.CreatedBy != (Actor{Kind: "User", Name: "A111111", ClientID: adminID}) || j.Status.Orderer != nil ||
 		j.Status.AgentProfile == nil || j.Status.AgentProfile.Generation != 1 || condOf(j.Status.Conditions, "Running").Reason != "Queued" {
 		t.Fatalf("created: %+v", j)
 	}
@@ -161,6 +176,56 @@ func TestRealPostgresAgentJobPerson(t *testing.T) {
 	e.noOidLeak()
 }
 
+// The person behind a my-copilot job is recorded from the token, the team
+// still sees and stops it, and the stopper is audited (#3646).
+func TestRealPostgresAgentJobOwnerPerPerson(t *testing.T) {
+	e := newApisEnv(t)
+	ctx := context.Background()
+	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
+	base := nsBase + "team-a/agentjobs"
+	// A status.createdBy in the body is ignored: the person comes from the token.
+	forged := strings.Replace(jobJSON("team-a", "own", studioRef), `"spec"`, `"status":{"createdBy":{"name":"A222222","clientID":"forged"}},"spec"`, 1)
+	if j := decodeJob(t, e.want(201, "POST", base, person("A111111"), forged)); j.Status.CreatedBy != (Actor{Kind: "User", Name: "A111111", ClientID: adminID}) {
+		t.Fatalf("createdBy from the body: %+v", j.Status.CreatedBy)
+	}
+	var team, azp, oid string
+	if err := e.db.pool.QueryRow(ctx, `SELECT team, COALESCE(created_by_client_id, ''), COALESCE(created_by_oid::text, '') FROM runtime_jobs WHERE name = 'own'`).Scan(&team, &azp, &oid); err != nil {
+		t.Fatal(err)
+	}
+	if team != "team-a" || azp != adminID || oid != testOid("A111111") {
+		t.Fatalf("owner (team, azp, oid) = (%q, %q, %q)", team, azp, oid)
+	}
+	// A colleague sees and stops it; the audit names the colleague.
+	if got := decodeJob(t, e.want(200, "GET", base+"/own", person("A222222"), "")); got.Status.CreatedBy.Name != "A111111" {
+		t.Fatalf("colleague sees: %+v", got.Status.CreatedBy)
+	}
+	e.want(200, "POST", base+"/own/termination", person("A222222"), `{"mode":"Cancel","reason":"gått hjem"}`)
+	var stopper string
+	var created int
+	if err := e.db.pool.QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE action = 'job_created' AND actor = 'A111111' AND actor_oid::text = $2 AND actor_client_id = $1`, adminID, testOid("A111111")).Scan(&created); err != nil || created != 1 {
+		t.Fatalf("create audit with azp: %d, %v", created, err)
+	}
+	if err := e.db.pool.QueryRow(ctx, `SELECT actor FROM audit_events WHERE action = 'job_cancel' AND actor_oid::text = $2 AND actor_client_id = $1`, adminID, testOid("A222222")).Scan(&stopper); err != nil || stopper != "A222222" {
+		t.Fatalf("stopper audit: %q, %v", stopper, err)
+	}
+	// An old job with no recorded person shows as unknown and the team stops it.
+	if _, err := e.db.pool.Exec(ctx, `INSERT INTO runtime_jobs (team, kind, params, created_by, name) VALUES ('team-a', 'kodeprototype', '{}', 'A333333', 'old')`); err != nil {
+		t.Fatal(err)
+	}
+	if got := decodeJob(t, e.want(200, "GET", base+"/old", person("A222222"), "")); got.Status.CreatedBy != (Actor{Kind: "Unknown"}) {
+		t.Fatalf("old job createdBy: %+v", got.Status.CreatedBy)
+	}
+	e.want(200, "POST", base+"/old/termination", person("A222222"), `{"mode":"Kill"}`)
+	// A row backfilled with an oid but no actor kind (009) is still unknown.
+	if _, err := e.db.pool.Exec(ctx, `INSERT INTO runtime_jobs (team, kind, params, created_by, created_by_oid, name) VALUES ('team-a', 'kodeprototype', '{}', 'A333333', $1::uuid, 'backfilled')`, testOid("A333333")); err != nil {
+		t.Fatal(err)
+	}
+	if got := decodeJob(t, e.want(200, "GET", base+"/backfilled", person("A222222"), "")); got.Status.CreatedBy != (Actor{Kind: "Unknown"}) {
+		t.Fatalf("backfilled job createdBy: %+v", got.Status.CreatedBy)
+	}
+	e.noOidLeak()
+}
+
 func TestRealPostgresAgentJobWriteProfile(t *testing.T) {
 	for _, risk := range []string{"Write", "Propose"} {
 		t.Run(risk, func(t *testing.T) {
@@ -180,55 +245,59 @@ func TestRealPostgresAgentJobDelegated(t *testing.T) {
 	e := newApisEnv(t)
 	base := nsBase + "team-a/agentjobs"
 	// No published profile for the app: 401, also before it is published.
-	e.wantReason(401, ReasonUnknownClient, "POST", base, delegated("B444444"), jobJSON("team-a", "first", ""))
+	e.wantReason(401, ReasonUnknownClient, "POST", base, delegated("A333333"), jobJSON("team-a", "first", ""))
 	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
 	// Delegated tokens reach only agentjobs.
-	e.want(401, "GET", nsBase+"team-a/mcpservers", delegated("B444444"), "")
-	e.want(401, "GET", apisPrefix+"/whoami", delegated("B444444"), "")
+	e.want(401, "GET", nsBase+"team-a/mcpservers", delegated("A333333"), "")
+	e.want(401, "GET", apisPrefix+"/whoami", delegated("A333333"), "")
 	// The app's profile is in team-a, not team-b.
-	e.want(404, "GET", nsBase+"team-b/agentjobs", delegated("B444444"), "")
-	e.wantReason(422, ReasonInvalid, "POST", base, delegated("B444444"), jobJSON("team-a", "first", `,"agentProfile":{"namespace":"team-a","name":"other"}`))
+	e.want(404, "GET", nsBase+"team-b/agentjobs", delegated("A333333"), "")
+	e.wantReason(422, ReasonInvalid, "POST", base, delegated("A333333"), jobJSON("team-a", "first", `,"agentProfile":{"namespace":"team-a","name":"other"}`))
 
-	// A person outside the team orders through the app.
-	j := decodeJob(t, e.want(201, "POST", base, delegated("B444444"), jobJSON("team-a", "first", "")))
-	if j.Status.Orderer == nil || j.Status.Orderer.ClientID != appClientID || j.Status.Orderer.Kind != "Application" || j.Status.CreatedBy.Name != "B444444" || j.Spec.AgentProfile == nil {
+	// A person outside the profile's team may not order through the app (F148).
+	e.wantReason(403, ReasonNotTeamMember, "POST", base, delegated("B444444"), jobJSON("team-a", "first", ""))
+	// A member of the team orders through the app.
+	j := decodeJob(t, e.want(201, "POST", base, delegated("A333333"), jobJSON("team-a", "first", "")))
+	if j.Status.Orderer == nil || j.Status.Orderer.ClientID != appClientID || j.Status.Orderer.Kind != "Application" || j.Status.CreatedBy != (Actor{Kind: "User", Name: "A333333", ClientID: appClientID}) || j.Spec.AgentProfile == nil {
 		t.Fatalf("delegated: %+v", j.Status)
 	}
-	e.want(200, "POST", base, delegated("B444444"), jobJSON("team-a", "first", studioRef))
+	e.want(200, "POST", base, delegated("A333333"), jobJSON("team-a", "first", studioRef))
 	// Same name from another orderer is another job, and neither sees the other's.
 	e.want(201, "POST", base, person("A111111"), jobJSON("team-a", "first", studioRef+`,"maxAttempts":2`))
 	e.want(201, "POST", base, delegated("A222222"), jobJSON("team-a", "first", ""))
 	if got := decodeJob(t, e.want(200, "GET", base+"/first", person("A111111"), "")); got.Status.Orderer != nil || got.Spec.MaxAttempts != 2 {
 		t.Fatalf("person sees a delegated job: %+v", got)
 	}
-	e.want(404, "GET", base+"/second", delegated("B444444"), "")
-	if list := e.want(200, "GET", base, delegated("B444444"), ""); strings.Count(list, `"first"`) != 1 || strings.Contains(list, "A222222") {
+	e.want(404, "GET", base+"/second", delegated("A333333"), "")
+	if list := e.want(200, "GET", base, delegated("A333333"), ""); strings.Count(list, `"first"`) != 1 || strings.Contains(list, "A222222") {
 		t.Fatalf("list: %s", list)
 	}
 	e.want(200, "POST", base+"/first/termination", delegated("A222222"), `{"mode":"Kill"}`)
-	if got := decodeJob(t, e.want(200, "GET", base+"/first", delegated("B444444"), "")); condOf(got.Status.Conditions, "Running").Reason != "Queued" {
+	if got := decodeJob(t, e.want(200, "GET", base+"/first", delegated("A333333"), "")); condOf(got.Status.Conditions, "Running").Reason != "Queued" {
 		t.Fatalf("another person's kill reached this job: %+v", got.Status)
 	}
 	// Revoking the profile shuts the app out.
 	if _, err := e.db.pool.Exec(context.Background(), `UPDATE agent_profile_resources SET revoked = true`); err != nil {
 		t.Fatal(err)
 	}
-	e.want(401, "GET", base, delegated("B444444"), "")
+	e.want(401, "GET", base, delegated("A333333"), "")
 	e.noOidLeak()
 }
 
 func TestRuntimeContractOrderer(t *testing.T) {
 	const otherApp = "66666666-6666-4666-8666-666666666666"
 	for name, other := range map[string]string{
-		"wrong_app":     "user:" + otherApp + ":B444444",
+		"wrong_app":     "user:" + otherApp + ":A333333",
 		"wrong_subject": delegated("A222222"),
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newApisEnv(t)
 			liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
 			liveProfile(t, e.db, "team-a", "other", otherApp, "Read")
+			e.exec(`UPDATE agent_profile_generations SET spec = jsonb_set(spec, '{identity,app}', '"other-api"') WHERE name = 'other'`)
+			e.apps.set("dev-gcp:team-a:other-api", otherApp, nil)
 			base := nsBase + "team-a/agentjobs"
-			owner := delegated("B444444")
+			owner := delegated("A333333")
 			e.want(201, "POST", base, owner, jobJSON("team-a", "first", ""))
 			e.want(200, "GET", base+"/first", owner, "")
 			e.want(200, "GET", base, other, "")
@@ -252,7 +321,7 @@ func TestRealPostgresMigration007OldImage(t *testing.T) {
 		t.Fatal(err)
 	}
 	j := decodeJob(t, e.want(200, "GET", nsBase+"team-a/agentjobs/job-1", person("A111111"), ""))
-	if j.Spec.Type != "k" || j.Spec.OnExpiry != "Requeue" || j.Status.CreatedBy.Name != "A111111" {
+	if j.Spec.Type != "k" || j.Spec.OnExpiry != "Requeue" || j.Status.CreatedBy != (Actor{Kind: "Unknown"}) {
 		t.Fatalf("old row: %+v", j)
 	}
 	if list := e.want(200, "GET", nsBase+"team-a/agentjobs", person("A111111"), ""); strings.Count(list, `"job-`) != 3 {
@@ -268,7 +337,7 @@ func TestRealPostgresAgentJobExpiredProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := nsBase + "team-a/agentjobs"
-	e.want(401, "POST", base, delegated("B444444"), jobJSON("team-a", "first", ""))
+	e.want(401, "POST", base, delegated("A333333"), jobJSON("team-a", "first", ""))
 	e.wantReason(422, ReasonInvalid, "POST", base, person("A111111"), jobJSON("team-a", "first", studioRef))
 }
 
@@ -277,26 +346,74 @@ func TestRealPostgresAgentJobExpiredProfile(t *testing.T) {
 func TestRealPostgresAgentJobClientMismatch(t *testing.T) {
 	e := newApisEnv(t)
 	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
-	if _, err := e.db.pool.Exec(context.Background(), `UPDATE agent_profile_generations SET entra_client_id = '66666666-6666-4666-8666-666666666666'`); err != nil {
-		t.Fatal(err)
+	// The lookup decides, not the stored id (00 del 9 S6).
+	e.apps.set("dev-gcp:team-a:studio-api", "66666666-6666-4666-8666-666666666666", nil)
+	// The backstop refuses before any write: the token's azp must be the resolved client id.
+	e.wantReason(401, ReasonUnknownClient, "POST", nsBase+"team-a/agentjobs", delegated("A333333"), jobJSON("team-a", "first", ""))
+	var jobs, audits int
+	if err := e.db.pool.QueryRow(context.Background(), `SELECT (SELECT count(*) FROM runtime_jobs), (SELECT count(*) FROM audit_events WHERE action = 'job_created')`).Scan(&jobs, &audits); err != nil || jobs+audits != 0 {
+		t.Fatalf("mismatched client wrote %d jobs, %d audit rows: %v", jobs, audits, err)
 	}
-	e.want(401, "POST", nsBase+"team-a/agentjobs", delegated("B444444"), jobJSON("team-a", "first", ""))
 }
 
-// A profile whose identity was never verified binds no app (S1, #3406): the
-// published, approved, unexpired generation is still 401 on agentjobs.
+// createJobV1 refuses a caller without oid or azp even if the auth layer let
+// one through: the person is never recorded half.
+func TestRealPostgresAgentJobRequiresOidAndAzp(t *testing.T) {
+	e := newApisEnv(t)
+	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
+	for _, c := range []caller{
+		{Ident: "A111111", Oid: testOid("A111111"), Teams: []string{"team-a"}},
+		{Ident: "A111111", Azp: adminID, Teams: []string{"team-a"}},
+	} {
+		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(jobJSON("team-a", "half", studioRef)))
+		r.SetPathValue("namespace", "team-a")
+		if err := e.srv.createJobV1(httptest.NewRecorder(), r, c, e.db); !hasReason(err, ReasonOrdererUnknown) {
+			t.Fatalf("caller %+v: %v", c, err)
+		}
+	}
+	var jobs int
+	if err := e.db.pool.QueryRow(context.Background(), `SELECT count(*) FROM runtime_jobs`).Scan(&jobs); err != nil || jobs != 0 {
+		t.Fatalf("%d jobs without a whole person: %v", jobs, err)
+	}
+}
+
+// The backstop in createJobV1: the delegated token's azp must equal the client
+// id resolved for the bound profile. Here the lookup changes between the
+// profile match and the backstop, so only the backstop can refuse.
+func TestRealPostgresAgentJobDelegatedAzpBackstop(t *testing.T) {
+	e := newApisEnv(t)
+	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
+	var calls int
+	e.srv.resolveClientID = func(cluster, ns, app string) (string, error) {
+		calls++
+		if calls > 1 {
+			return "66666666-6666-4666-8666-666666666666", nil
+		}
+		return e.apps.resolve(cluster, ns, app)
+	}
+	e.wantReason(401, ReasonUnknownClient, "POST", nsBase+"team-a/agentjobs", delegated("A333333"), jobJSON("team-a", "first", ""))
+	var jobs int
+	if err := e.db.pool.QueryRow(context.Background(), `SELECT count(*) FROM runtime_jobs`).Scan(&jobs); err != nil || jobs != 0 {
+		t.Fatalf("backstop let %d jobs through: %v", jobs, err)
+	}
+}
+
+// A profile whose identity is not verified binds no app (S1, #3406): the
+// published, approved, unexpired generation is still 401 on agentjobs while
+// its app is not pre-authorized.
 func TestRealPostgresAgentJobUnverifiedProfile(t *testing.T) {
 	e := newApisEnv(t)
 	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
 	base := nsBase + "team-a/agentjobs"
-	e.want(201, "POST", base, delegated("B444444"), jobJSON("team-a", "first", ""))
+	e.want(201, "POST", base, delegated("A333333"), jobJSON("team-a", "first", ""))
 	if _, err := e.db.pool.Exec(context.Background(), `UPDATE agent_profile_generations SET identity_verified_at = NULL`); err != nil {
 		t.Fatal(err)
 	}
-	e.wantReason(401, ReasonUnknownClient, "POST", base, delegated("B444444"), jobJSON("team-a", "second", ""))
-	e.want(401, "GET", base, delegated("B444444"), "")
-	e.want(401, "GET", base+"/first", delegated("B444444"), "")
-	e.want(401, "POST", base+"/first/termination", delegated("B444444"), `{"mode":"Cancel"}`)
+	e.apps.set("dev-gcp:team-a:studio-api", "", nil)
+	e.wantReason(401, ReasonUnknownClient, "POST", base, delegated("A333333"), jobJSON("team-a", "second", ""))
+	e.want(401, "GET", base, delegated("A333333"), "")
+	e.want(401, "GET", base+"/first", delegated("A333333"), "")
+	e.want(401, "POST", base+"/first/termination", delegated("A333333"), `{"mode":"Cancel"}`)
 }
 
 // The status reads expiry by DB time, as enforcement does (#3077).
@@ -411,22 +528,22 @@ func TestRealPostgresCreateJobBlockedByRevokedGrantOrServer(t *testing.T) {
 
 			// Create one job per orderer while live.
 			e.want(201, "POST", base, person("A111111"), jobJSON("team-a", "person-job", studioRef))
-			e.want(201, "POST", base, delegated("B444444"), jobJSON("team-a", "app-job", ""))
+			e.want(201, "POST", base, delegated("A333333"), jobJSON("team-a", "app-job", ""))
 
 			tc.breakFn(t, e.db)
 
 			// New job creation is blocked for both person and delegated app.
 			e.wantReason(422, ReasonInvalid, "POST", base, person("A111111"), jobJSON("team-a", "person-new", studioRef))
-			e.wantReason(422, ReasonInvalid, "POST", base, delegated("B444444"), jobJSON("team-a", "app-new", ""))
+			e.wantReason(422, ReasonInvalid, "POST", base, delegated("A333333"), jobJSON("team-a", "app-new", ""))
 
 			// Reading and terminating existing jobs still work for both.
 			e.want(200, "GET", base, person("A111111"), "")
 			e.want(200, "GET", base+"/person-job", person("A111111"), "")
 			e.want(200, "POST", base+"/person-job/termination", person("A111111"), `{"mode":"Cancel","reason":"stop"}`)
 
-			e.want(200, "GET", base, delegated("B444444"), "")
-			e.want(200, "GET", base+"/app-job", delegated("B444444"), "")
-			e.want(200, "POST", base+"/app-job/termination", delegated("B444444"), `{"mode":"Cancel","reason":"stop"}`)
+			e.want(200, "GET", base, delegated("A333333"), "")
+			e.want(200, "GET", base+"/app-job", delegated("A333333"), "")
+			e.want(200, "POST", base+"/app-job/termination", delegated("A333333"), `{"mode":"Cancel","reason":"stop"}`)
 		})
 	}
 }
@@ -449,7 +566,7 @@ func TestRealPostgresCreateJobAllowsPriorServerRevoke(t *testing.T) {
 	}
 	base := nsBase + "team-a/agentjobs"
 	e.want(201, "POST", base, person("A111111"), jobJSON("team-a", "ok-person", studioRef))
-	e.want(201, "POST", base, delegated("B444444"), jobJSON("team-a", "ok-app", ""))
+	e.want(201, "POST", base, delegated("A333333"), jobJSON("team-a", "ok-app", ""))
 }
 
 // Rows written by older versions (empty/malformed grant_hashes or spec.grants,
@@ -478,7 +595,58 @@ func TestRealPostgresCreateJobFailsClosedOnMalformedRows(t *testing.T) {
 			}
 			base := nsBase + "team-a/agentjobs"
 			e.wantReason(422, ReasonInvalid, "POST", base, person("A111111"), jobJSON("team-a", "p", studioRef))
-			e.wantReason(422, ReasonInvalid, "POST", base, delegated("B444444"), jobJSON("team-a", "a", ""))
+			e.wantReason(422, ReasonInvalid, "POST", base, delegated("A333333"), jobJSON("team-a", "a", ""))
 		})
+	}
+}
+
+// Each stored state shows exactly one true condition from the design's set (#3581).
+func TestRealPostgresAgentJobConditions(t *testing.T) {
+	e := newApisEnv(t)
+	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
+	base := nsBase + "team-a/agentjobs"
+	e.want(201, "POST", base, person("A111111"), jobJSON("team-a", "first", studioRef))
+	for _, c := range []struct{ state, want, reason string }{
+		{"queued", "Queued", "Queued"},
+		{"leased", "Running", "Leased"},
+		{"succeeded", "Succeeded", "Succeeded"},
+		{"failed", "Failed", "Failed"},
+		{"cancelled", "Failed", "Cancelled"},
+		{"killed", "Killed", "Killed"},
+	} {
+		if _, err := e.db.pool.Exec(t.Context(), `UPDATE runtime_jobs SET state = $1`, c.state); err != nil {
+			t.Fatal(err)
+		}
+		j := decodeJob(t, e.want(200, "GET", base+"/first", person("A111111"), ""))
+		var trues []string
+		for _, cd := range j.Status.Conditions {
+			if cd.Status == "True" {
+				trues = append(trues, cd.Type)
+			}
+		}
+		if len(j.Status.Conditions) != 5 || len(trues) != 1 || trues[0] != c.want || condOf(j.Status.Conditions, c.want).Reason != c.reason {
+			t.Fatalf("%s: true %v, conditions %+v", c.state, trues, j.Status.Conditions)
+		}
+	}
+}
+
+// Revoking a profile stops new jobs at once; profiles cannot be deleted (#3581).
+func TestRealPostgresAgentJobStopsAfterProfileRevocation(t *testing.T) {
+	e := newApisEnv(t)
+	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
+	base := nsBase + "team-a/agentjobs"
+	e.want(201, "POST", base, person("A111111"), jobJSON("team-a", "first", studioRef))
+	e.want(200, "POST", nsBase+"team-a/agentprofiles/studio/revocation", person("A111111"), `{"reason":"test"}`)
+	e.wantReason(422, ReasonInvalid, "POST", base, person("A111111"), jobJSON("team-a", "second", studioRef))
+	e.want(405, "DELETE", nsBase+"team-a/agentprofiles/studio", person("A111111"), "")
+}
+
+// F148: a delegated order needs the person's teams; a failed lookup is 503, never an order.
+func TestRealPostgresAgentJobDelegatedTeamLookupFailsClosed(t *testing.T) {
+	e := newApisEnv(t)
+	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
+	h := e.srv.routes(testAuthz(t), adminID, failingTeams{}, nil)
+	if rec := do(t, h, "POST", nsBase+"team-a/agentjobs", delegated("A333333"), jobJSON("team-a", "first", "")); rec.Code != 503 {
+		t.Fatalf("team lookup down: want 503, got %d %s", rec.Code, rec.Body)
 	}
 }

@@ -164,16 +164,18 @@ func (s *server) submitProfileHTTP(w http.ResponseWriter, r *http.Request, c cal
 	if err = checkGrantServers(r.Context(), db.pool, spec.Grants); err != nil {
 		return err
 	}
-	verified := false
-	if s.verifier != nil {
-		id := AgentIdentity{Cluster: spec.Identity.Cluster, Namespace: ns, App: spec.Identity.App, EntraClientID: spec.Identity.EntraClientID}
-		if verified, err = s.verifier.Verify(r.Context(), id); err != nil {
-			return err
-		}
-		if !verified {
-			return invalid("spec.identity.entraClientID", "the client id does not belong to %s:%s:%s", id.Cluster, ns, id.App)
-		}
+	// The team does not choose the client id: a value in the request is
+	// replaced by the lookup, and no entry leaves the profile unverified until
+	// a job order finds one (00 del 9 S6).
+	spec.Identity.EntraClientID, err = s.appClientID(spec.Identity.Cluster, ns, spec.Identity.App)
+	var denied *statusError
+	if errors.As(err, &denied) && denied.reason == ReasonAppNotPreAuthorized {
+		err = nil
 	}
+	if err != nil {
+		return err
+	}
+	verified := spec.Identity.EntraClientID != ""
 	if err = db.submitProfile(r.Context(), c, in.Metadata, spec, verified, create); err != nil {
 		return err
 	}
@@ -207,17 +209,27 @@ func grantTeamGuard(c caller, ns string, ref TypedRef) error {
 func approveProfile(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
 	var body struct {
-		Generation  int      `json:"generation"`
-		ServerRef   TypedRef `json:"serverRef"`
-		ContentHash string   `json:"contentHash"`
+		Generation  int       `json:"generation"`
+		ServerRef   *TypedRef `json:"serverRef"`
+		ContentHash string    `json:"contentHash"`
 	}
 	if err := decodeBody(w, r, &body); err != nil {
 		return err
 	}
-	if err := grantTeamGuard(c, ns, body.ServerRef); err != nil {
+	// Without serverRef it is the profile team's own approval of the whole generation (#3583).
+	if body.ServerRef == nil {
+		if !c.in(ns) {
+			return errV1NotFound
+		}
+		if err := db.teamApproveProfile(r.Context(), c, ns, name, body.Generation, body.ContentHash); err != nil {
+			return err
+		}
+		return writeProfileFor(r.Context(), w, db, c, ns, name)
+	}
+	if err := grantTeamGuard(c, ns, *body.ServerRef); err != nil {
 		return err
 	}
-	if err := db.grantProfile(r.Context(), c, ns, name, body.Generation, body.ServerRef, body.ContentHash); err != nil {
+	if err := db.grantProfile(r.Context(), c, ns, name, body.Generation, *body.ServerRef, body.ContentHash); err != nil {
 		return err
 	}
 	return writeProfileFor(r.Context(), w, db, c, ns, name)
@@ -250,6 +262,75 @@ func (s *server) revokeProfile(w http.ResponseWriter, r *http.Request, c caller,
 		return err
 	}
 	return writeProfileFor(r.Context(), w, db, c, ns, name)
+}
+
+// appApprovalRoutes mounts the operator group's approval of a new app (#3674).
+func (s *server) appApprovalRoutes(g gate) {
+	const base = apisPrefix + "/namespaces/{namespace}/agentprofiles/{name}/appapproval"
+	g.handle("GET "+base, s.operatorKind("agentprofiles", getProfileForApp))
+	g.handle("POST "+base, s.operatorKind("agentprofiles", appApproveProfile))
+}
+
+// appViewHook runs between the two reads of getProfileForApp; tests only.
+var appViewHook = func() {}
+
+// getProfileForApp shows the operator group the whole profile it approves as
+// a new app (#3674); it is in no team, so writeProfileFor would cut it down.
+// Anything but a pending generation for a new app is 404. The profile is read
+// first and checked after: generations are immutable, so if the generation it
+// shows is still the pending one for a new app, what it shows was eligible.
+func getProfileForApp(w http.ResponseWriter, r *http.Request, _ caller, db *DB) error {
+	ns, name := r.PathValue("namespace"), r.PathValue("name")
+	obj, err := db.profileObject(r.Context(), ns, name)
+	if err != nil {
+		return err
+	}
+	if obj.Status.Pending == nil {
+		return errV1NotFound
+	}
+	appViewHook()
+	row, err := scanProfileRow(db.pool.QueryRow(r.Context(), `SELECT `+profileRowCols+` FROM agent_profile_resources r WHERE r.namespace = $1 AND r.name = $2`, ns, name))
+	if err != nil {
+		return err
+	}
+	if row.Pending == nil || *row.Pending != obj.Status.Pending.Generation {
+		return errV1NotFound
+	}
+	g, err := loadProfileGen(r.Context(), db.pool, ns, name, *row.Pending)
+	if err != nil {
+		return err
+	}
+	if !g.appNew {
+		return errV1NotFound
+	}
+	writeObject(w, http.StatusOK, obj)
+	return nil
+}
+
+func writeProfileObject(ctx context.Context, w http.ResponseWriter, db *DB, ns, name string) error {
+	obj, err := db.profileObject(ctx, ns, name)
+	if err != nil {
+		return err
+	}
+	writeObject(w, http.StatusOK, obj)
+	return nil
+}
+
+// appApproveProfile is the operator group's approval of a new app's first
+// profile (#3674), with generation and the whole generation's contentHash.
+func appApproveProfile(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
+	ns, name := r.PathValue("namespace"), r.PathValue("name")
+	var body struct {
+		Generation  int    `json:"generation"`
+		ContentHash string `json:"contentHash"`
+	}
+	if err := decodeBody(w, r, &body); err != nil {
+		return err
+	}
+	if err := db.appApproveProfile(r.Context(), c, ns, name, body.Generation, body.ContentHash); err != nil {
+		return err
+	}
+	return writeProfileObject(r.Context(), w, db, ns, name)
 }
 
 func writeProfileFor(ctx context.Context, w http.ResponseWriter, db *DB, c caller, ns, name string) error {

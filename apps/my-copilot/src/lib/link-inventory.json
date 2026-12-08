@@ -308,10 +308,22 @@
       "be-om-tilgang": ["apps/my-copilot/src/app/(nb)/fleet/mcp-servere/[namespace]/[name]/page.tsx"]
     }
   },
-  "/fleet/nodstopp": {
+  "/fleet/runtime": {
     "sources": [
       "apps/my-copilot/src/app/(nb)/fleet/admin/page.tsx",
-      "apps/my-copilot/src/app/(nb)/fleet/nodstopp/page.tsx",
+      "apps/my-copilot/src/app/(nb)/fleet/runtime/page.tsx",
+      "apps/my-copilot/src/app/api/fleet/route.ts"
+    ],
+    "anchors": {}
+  },
+  "/fleet/nodstopp": {
+    "sources": ["apps/my-copilot/next.config.ts"],
+    "anchors": {}
+  },
+  "/fleet/pause": {
+    "sources": [
+      "apps/my-copilot/src/app/(nb)/fleet/admin/page.tsx",
+      "apps/my-copilot/src/app/(nb)/fleet/pause/page.tsx",
       "apps/my-copilot/src/app/api/fleet/route.ts"
     ],
     "anchors": {}

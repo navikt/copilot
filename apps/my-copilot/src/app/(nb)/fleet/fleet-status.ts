@@ -56,6 +56,8 @@ export function agentNextStep(p: AgentProfile): string {
     return p.status.expiresAt
       ? `Ingen. Profilen er godkjent til ${date(p.status.expiresAt)}.`
       : "Ingen. Profilen er godkjent.";
+  if (p.status.conditions?.some((c) => c.reason === "AwaitingTeamApproval"))
+    return `En annen på ${p.metadata.namespace} enn den som sendte inn, må godkjenne profilen.`;
   return "Ingen. Profilen blir godkjent når alle har gitt tilgang.";
 }
 

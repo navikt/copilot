@@ -123,6 +123,9 @@ func TestRealPostgresAuditActorKindAndClientID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := e.db.SeedRuntimeBindings(ctx, map[string][]string{"rt-1": {"team-a"}}); err != nil {
+		t.Fatal(err)
+	}
 	lines := captureAuditLines(t)
 	if _, err := e.db.Seed(ctx, servers, "test"); err != nil {
 		t.Fatal(err)
@@ -134,7 +137,7 @@ func TestRealPostgresAuditActorKindAndClientID(t *testing.T) {
 	}
 	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
 	bindStudio(t, e.db, id)
-	if l, err := e.db.Claim(ctx, "rt-1", []string{"team-a"}, "tok-1", time.Minute); err != nil || l == nil {
+	if l, err := e.db.Claim(ctx, "rt-1", "tok-1", time.Minute); err != nil || l == nil {
 		t.Fatalf("claim: %v %v", l, err)
 	}
 	want := map[string][2]string{

@@ -7,15 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/navikt/copilot/fleet-control/internal/auth"
 	"github.com/navikt/copilot/fleet-control/internal/model"
 	"github.com/navikt/copilot/fleet-control/internal/store"
 )
@@ -167,44 +164,6 @@ func checkRoutesFit(ctx context.Context, tx pgx.Tx, ns string, before []model.Se
 
 // routesFitPause lets a test widen the window between read and commit.
 var routesFitPause func()
-
-// adminHandler gets the acting person, the team it acts on and the store.
-type adminHandler func(w http.ResponseWriter, r *http.Request, js jobStore, actor, ns string) error
-
-// admin guards a write route: valid names (400), a user token from my-copilot
-// (401, 503 when Texas fails), membership of the owning team (403, 503 when
-// the lookup fails) and a database (503). Every check fails closed.
-func (s *server) admin(a *auth.Authz, adminClientID string, teams auth.TeamDirectory, h adminHandler) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		ns := r.PathValue("namespace")
-		if !dnsLabelRegex.MatchString(ns) {
-			http.Error(w, "namespace must be a lowercase DNS label", http.StatusBadRequest)
-			return
-		}
-		actor, email, err := a.User(r.Context(), r.Header.Get("Authorization"), adminClientID)
-		if !writeAuthError(w, err) {
-			return
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-		defer cancel()
-		member, err := teams.IsMember(ctx, ns, email)
-		if err != nil {
-			slog.Error("team lookup failed", "team", ns, "error", err)
-			http.Error(w, "team lookup unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		if !member {
-			http.Error(w, "forbidden: not a member of team "+ns, http.StatusForbidden)
-			return
-		}
-		js := s.jobs()
-		if js == nil {
-			http.Error(w, "database unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		writeAPIError(w, "write "+ns, h(w, r.WithContext(ctx), js, actor, ns))
-	}
-}
 
 // decodeBody reads one JSON object of at most 1 MiB with no unknown fields.
 func decodeBody(w http.ResponseWriter, r *http.Request, v any) error {

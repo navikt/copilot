@@ -2,7 +2,7 @@
 
 Workers pull jobs over HTTP, renew their lease by heartbeat, and report a result while they still hold the lease. Fleet-control sends `cancel` and `kill` in heartbeat responses. If the connection breaks, the worker stops the running attempt when its local lease deadline passes and fleet-control expires the lease independently.
 
-The worker calls `POST /runtime/v1/{claim,heartbeat,complete,fail}` with an Entra app bearer token (`idtyp=app`). The token's `azp` must appear in `FLEET_RUNTIME_CLIENT_IDS`, which also lists the teams the worker serves. An unset allowlist leaves these routes unmounted. The worker has no inbound job endpoint.
+The worker calls `POST /runtime/v1/{claim,heartbeat,complete,fail}` with an Entra app bearer token (`idtyp=app`). The token's `azp` must appear in `FLEET_RUNTIME_CLIENT_IDS`, and the client needs an approved `RuntimeBinding` naming the teams it serves; without one every call is 403. An unset allowlist leaves these routes unmounted. The worker has no inbound job endpoint.
 
 ## Claim
 
@@ -35,7 +35,7 @@ The AgentJob API allows one attempt for profiles that may write, including `Prop
 
 ## Lease and heartbeat
 
-Fleet-control's lease TTL defaults to 60 seconds (`FLEET_RUNTIME_LEASE_TTL`, allowed range 10 seconds to 10 minutes). `lease_ttl_seconds` is the remaining server TTL rounded down to whole seconds. `lease_expires_at` is in the server's clock and is for information only.
+Fleet-control's lease TTL defaults to 60 seconds (`FLEET_RUNTIME_LEASE_TTL`, allowed range 10 seconds to 10 minutes). `lease_ttl_seconds` is the remaining server TTL rounded down to whole seconds. `lease_expires_at` is in the server's clock and is for information only. A job has a fixed deadline from its first claim (`FLEET_RUNTIME_MAX_JOB_RUNTIME`, default 1 hour), kept across retries: `lease_ttl_seconds` never reaches past it, and after it heartbeat and finish return 410.
 
 Set the worker's local deadline to the monotonic **send time** of the acknowledged claim or heartbeat plus `lease_ttl_seconds`. Bound each heartbeat by the time left. A non-`200`, timeout, network error, or response that arrives after the local deadline does not extend it. A timer must stop the job locally even if the heartbeat hangs. A late reply cannot restart the job.
 
@@ -82,6 +82,10 @@ Send `POST /runtime/v1/complete` for success or `POST /runtime/v1/fail` for fail
 
 Both return `204 No Content` with an empty body after ending the lease. Fleet-control keeps the reported result. A pending kill or active kill switch sets `killed`; a pending cancel or dead profile or grant otherwise sets `cancelled`. Without an override, complete sets `succeeded` and fail sets `failed`. A retry after finish returns `410`.
 
+### Sandbox rejection
+
+When the sandbox refuses or stops the actor, send `POST /runtime/v1/fail` with `"code":"sandbox_rejected"`. The job ends `failed` for good: it is never requeued, whatever `onExpiry` says, and a pending cancel or dead profile or grant does not turn it into `cancelled`. Only a pending kill or active kill switch wins and sets `killed`. The audit row `job_failed` keeps the code. `complete` refuses this code with `400`. Only the runtime that holds the lease can report it; a retry after the first report returns `410`, which the worker treats as done. Report the rejection before the lease expires: an expired lease follows the expiry rules above.
+
 ## Active lease lookup (internal)
 
 The gateway side asks fleet-control which lease a job holds: `GET /internal/v1/runtime/leases?job_id=<n>&client_id=<agent profile app client id>`. The route is off unless `FLEET_LEASE_LOOKUP=on` (empty is off; any other value fails startup). It has no ingress and accepts the fleet-gateway Entra app token and, in dev clusters only, the fleet-gateway-runtime token (the Vertex proxy, #3369), checked like every `/internal` route (Texas, plus `aud` and `iss` in fleet-control).
@@ -106,7 +110,7 @@ Worker endpoints return plain text errors. The separate `/apis/fleet.nav.no/v1al
 | `400 Bad Request` | Worker | Invalid JSON, unknown field, trailing content, or invalid claim token, lease ID, code or message. |
 | `401 Unauthorized` | Worker | Missing or invalid token, including wrong audience or issuer, or a token that is not an app token. |
 | `401 Unauthorized` | AgentJob | An unknown or unverified orderer profile gives `UnknownClient` (`ReasonUnknownClient`). This is the current code's response where the PRD specifies `403` for an unknown orderer profile. |
-| `403 Forbidden` | Worker | An authenticated app's `azp` is not on the runtime allowlist. |
+| `403 Forbidden` | Worker | An authenticated app's `azp` is not on the runtime allowlist, or it has no approved `RuntimeBinding` naming the job's team. Plain text. |
 | `404 Not Found` | AgentJob | `NotFound` for the wrong orderer app or subject. A known, verified profile outside its namespace also gets `404`; this profile check has no `403` branch. |
 | `404 Not Found` | Worker | Lease ID is unknown or belongs to another runtime, or the runtime routes are unmounted. |
 | `405 Method Not Allowed` | Worker | The mounted routes accept `POST` only. |
@@ -150,6 +154,7 @@ No runtime ingress manifest exists yet. The existing fleet-control dev ingress i
 | Unknown and unverified profiles give `401 UnknownClient`; wrong namespace gives `404` | `TestRealPostgresAgentJobDelegated`, `TestRealPostgresAgentJobUnverifiedProfile` |
 | Invalid job specs or profile references return `422 Invalid` | `TestRealPostgresAgentJobPerson`, `TestRealPostgresAgentJobDelegated` |
 | Expired profiles, revoked grants or servers, and malformed grant rows block job creation with `422 Invalid` when the caller can still reach create | `TestRealPostgresAgentJobExpiredProfile`, `TestRealPostgresCreateJobBlockedByRevokedGrantOrServer`, `TestRealPostgresCreateJobFailsClosedOnMalformedRows` |
+| A `sandbox_rejected` fail ends the job: no requeue or new claim, beats cancel, refused on complete | `TestRealPostgresSandboxRejectionEndsJob` |
 | Worker app outside the allowlist gets `403` | `TestRuntimeGuardsFailClosed` |
 | Write and Propose profiles default to one attempt and reject two with `422 Invalid` | `TestRealPostgresAgentJobWriteProfile/Write`, `TestRealPostgresAgentJobWriteProfile/Propose` |
 | Kill is delivered by heartbeat; the ended lease returns `410` | `TestRealPostgresHeartbeatAndKill`, `TestRealPostgresKillSwitches`, `TestStubRuntimeStopsOnKill` |

@@ -78,7 +78,7 @@ export type MCPServer = {
 export type Generation = { spec?: MCPServerSpec; submitted: boolean; approved: boolean; imported: boolean } | null;
 
 export type AgentProfileSpec = {
-  identity: { app: string; cluster: string; entraClientID: string };
+  identity: { app: string; cluster: string };
   mode: string;
   grants?: { serverRef: ServerRef; allowedTools: string[]; maxRisk: string }[];
   quota: { maxInFlight: number; requestsPerMinute: number; dailyCallsPerUser: number; dailyCalls: number };
@@ -93,7 +93,8 @@ export type AgentProfile = {
     // The pending draft has no person as submitter, so nobody can approve it.
     needsResubmit?: boolean;
     // spec here is for the owner team only; status.grants describe this generation.
-    pending?: { generation: number; spec?: AgentProfileSpec };
+    // contentHash is the whole generation's hash that team approval sends back (#3583).
+    pending?: { generation: number; spec?: AgentProfileSpec; contentHash?: string; submittedBy?: Actor };
     grants?: {
       serverRef: ServerRef;
       granted: boolean;
@@ -103,6 +104,9 @@ export type AgentProfile = {
       // The hash «gi tilgang» sends back for this grant.
       contentHash?: string;
     }[];
+    // Another member of the profile's team who approved it (#3583); owner team only.
+    teamApprovedBy?: Actor;
+    teamApprovedAt?: string;
     conditions?: Condition[];
   };
 };
@@ -157,6 +161,13 @@ export function killSwitchList(data: unknown): List<KillSwitch> {
   if (!ok) throw new FleetControlError(502);
   return { items: d.items as KillSwitch[] };
 }
+
+/** Which teams' jobs a fleet-runtime client may claim (fleet-control runtimebinding.go, #3603). phase: proposed, approved or revoked. */
+export type RuntimeBinding = {
+  metadata: { name: string; generation: number; creationTimestamp?: string };
+  spec: { clientID: string; teams: string[] };
+  status: { phase: string; proposedBy: Actor; decidedBy?: Actor; decidedAt?: string };
+};
 
 /** What a page shows instead of data: no access, or fleet-control is unavailable. */
 export type FleetProblem = "forbidden" | "conflict" | "unavailable";
@@ -419,8 +430,25 @@ export const fleetApi = {
       serverRef: { ...serverRef, namespace: seg(serverRef.namespace), name: seg(serverRef.name) },
       contentHash,
     }),
+  /** Team approval (#3583): no serverRef, the generation and hash the approver saw. */
+  approveProfile: (namespace: string, name: string, generation: number, contentHash: string) =>
+    fleetGet<AgentProfile>(`${ns(namespace)}/agentprofiles/${seg(name)}/approval`, "POST", { generation, contentHash }),
   /** The operator group only (groups claim in the token, no Console lookup). */
   killSwitches: () => fleetGet<unknown>(`${API}/killswitches`).then(killSwitchList),
+  runtimeBindings: () => fleetGet<List<RuntimeBinding>>(`${API}/runtimebindings`),
+  /** The client id is the name, as for the bindings fleet-control seeds from the manifest. */
+  proposeRuntimeBinding: (clientID: string, teams: string[]) =>
+    fleetGet<RuntimeBinding>(`${API}/runtimebindings`, "POST", {
+      apiVersion: "fleet.nav.no/v1alpha1",
+      kind: "RuntimeBinding",
+      metadata: { name: seg(clientID) },
+      spec: { clientID, teams },
+    }),
+  /** generation: the one the approver saw; fleet-control answers 409 GenerationNotPending if it has changed. */
+  approveRuntimeBinding: (name: string, generation: number) =>
+    fleetGet<RuntimeBinding>(`${API}/runtimebindings/${seg(name)}/approval`, "POST", { generation }),
+  revokeRuntimeBinding: (name: string) =>
+    fleetGet<RuntimeBinding>(`${API}/runtimebindings/${seg(name)}/revocation`, "POST", {}),
   /** engage never takes a resourceVersion: a stop must not fail on a stale page. */
   setKillSwitch: (team: string | null, verb: "engage" | "release", reason: string) =>
     fleetGet<List<KillSwitch>>(

@@ -2,19 +2,34 @@
 
 import { Alert, BodyLong, BodyShort, Heading, TextField, Textarea, VStack } from "@navikt/ds-react";
 import type { KillSwitch } from "@/lib/fleet-control";
-import { ActionError, ConfirmForm, useFleetPost } from "../fleet-ui";
+import { ActionError, ConfirmForm, useFleetPost, type FieldErrors } from "../fleet-ui";
 import { date } from "../fleet-status";
 
-const reasonField = (formId: string) => (
+const reasonField = (formId: string, errors: FieldErrors = {}) => (
   <Textarea
     label="Begrunnelse"
     description="Vises i historikken."
     name="reason"
     form={formId}
     maxLength={500}
-    required
+    error={errors.reason}
   />
 );
+
+const TEAM = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+
+const validateReason = (data: FormData): FieldErrors =>
+  String(data.get("reason") ?? "").trim() ? {} : { reason: "Skriv en begrunnelse." };
+
+const validateTeam = (data: FormData): FieldErrors => {
+  const team = String(data.get("namespace") ?? "");
+  const problem = !team.trim()
+    ? "Skriv navnet på Nais-teamet, for eksempel aura."
+    : TEAM.test(team)
+      ? undefined
+      : "Teamnavnet kan bare ha små bokstaver, tall og bindestrek, og må starte og slutte med en bokstav eller et tall.";
+  return { ...validateReason(data), namespace: problem };
+};
 
 const label = (scope: string) => (scope === "global" ? "alle team" : `team ${scope.slice("team:".length)}`);
 
@@ -25,7 +40,7 @@ function Release({ s }: { s: KillSwitch }) {
     <Alert variant="warning">
       <VStack gap="space-12" align="start">
         <Heading level="2" size="small">
-          Stoppet for {label(s.scope)}
+          Pauset for {label(s.scope)}
         </Heading>
         <BodyShort>{s.reason}</BodyShort>
         <BodyShort size="small">
@@ -33,13 +48,14 @@ function Release({ s }: { s: KillSwitch }) {
         </BodyShort>
         <ConfirmForm
           onSubmit={release.onSubmit}
-          heading={`Slå av stoppen for ${label(s.scope)}?`}
-          question="Dette opphever bare denne stoppen. Andre stopp gjelder fortsatt. Jobber som ble stoppet, starter ikke av seg selv."
-          confirm="Slå av stoppen…"
-          confirmModal="Slå av stoppen"
+          heading={`Fortsette jobbene for ${label(s.scope)}?`}
+          question="Dette fortsetter bare denne pausen. Andre pauser gjelder fortsatt. Jobber som ble stoppet, starter ikke av seg selv."
+          confirm="Fortsett…"
+          confirmModal="Fortsett"
           variant="secondary"
           busy={release.busy}
           fields={reasonField}
+          validate={validateReason}
         >
           <input type="hidden" name="namespace" value={team} />
           <ActionError error={release.error} />
@@ -54,32 +70,33 @@ function Engage({ team }: { team: boolean }) {
   return (
     <VStack gap="space-8">
       <Heading level="2" size="medium">
-        {team ? "Stopp ett team" : "Stopp alle jobber"}
+        {team ? "Pause ett team" : "Pause alle jobber"}
       </Heading>
       <BodyLong>
         {team
-          ? "Stopper jobbene til ett team. De andre teamene merker ingenting."
-          : "Stopper jobbene til alle team. Bruk dette når du er i tvil, og undersøk etterpå."}
+          ? "Pauser jobbene til ett team. De andre teamene merker ingenting."
+          : "Pauser jobbene til alle team. Bruk dette når du er i tvil, og undersøk etterpå."}
       </BodyLong>
       <ConfirmForm
         onSubmit={engage.onSubmit}
-        heading={team ? "Stoppe jobbene til teamet?" : "Stoppe alle jobber?"}
-        question="Nye jobber får nei, køen tømmes, og jobber som kjører, stoppes innen ett minutt. Bare operatørgruppen kan slå stoppen av."
-        confirm={team ? "Stopp teamet…" : "Stopp alle jobber…"}
-        confirmModal="Stopp"
+        heading={team ? "Pause for jobbene til teamet?" : "Pause alle jobber?"}
+        question="Nye jobber får nei, køen tømmes, og jobber som kjører, stoppes innen ett minutt. Bare operatørgruppen kan fortsette jobbene etter en pause."
+        confirm={team ? "Pause teamet…" : "Pause alle jobber…"}
+        confirmModal="Pause"
         busy={engage.busy}
-        fields={(formId) => (
+        validate={team ? validateTeam : validateReason}
+        fields={(formId, errors) => (
           <>
             {team && (
               <TextField
                 label="Team"
+                description="Navnet på Nais-teamet, for eksempel aura."
                 name="namespace"
                 form={formId}
-                required
-                pattern="[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?"
+                error={errors.namespace}
               />
             )}
-            {reasonField(formId)}
+            {reasonField(formId, errors)}
           </>
         )}
       >

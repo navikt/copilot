@@ -104,6 +104,8 @@ const nextConfig: NextConfig = {
       },
       { source: "/verktoy/fleet-gateway", destination: "/mcp/fleet-gateway", permanent: true },
       // /fleet/mcp-servere has no index page; the catalogue is the list.
+      // The kill switch page was renamed from Nødstopp to Pause (2026-12-07).
+      { source: "/fleet/nodstopp", destination: "/fleet/pause", permanent: true },
       { source: "/fleet/mcp-servere", destination: "/fleet/katalog", permanent: true },
       { source: "/nav-pilot/guider/nav-mcp-servere", destination: "/mcp/bruke", permanent: true },
       // The measurements became the open insight page. Old anchors are in src/lib/legacy-anchors.ts.

@@ -96,16 +96,16 @@ func bindingNotAllowed(_ http.ResponseWriter, r *http.Request, c caller, _ *DB) 
 	return stErr(http.StatusMethodNotAllowed, ReasonMethodNotAllowed, "a binding is not changed or deleted; revoke it and propose a new one")
 }
 
-func listBindings(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
+func listRepoBindings(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
 	ns := r.PathValue("namespace")
 	if err := bindingGuard(c, ns); err != nil {
 		return err
 	}
-	rows, err := db.pool.Query(r.Context(), `SELECT `+bindingCols+` FROM repository_bindings WHERE namespace = $1 ORDER BY name`, ns)
+	rows, err := db.pool.Query(r.Context(), `SELECT `+repoBindingCols+` FROM repository_bindings WHERE namespace = $1 ORDER BY name`, ns)
 	if err != nil {
 		return err
 	}
-	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (RepositoryBinding, error) { return scanBinding(row) })
+	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (RepositoryBinding, error) { return scanRepoBinding(row) })
 	if err != nil {
 		return err
 	}
@@ -113,7 +113,7 @@ func listBindings(w http.ResponseWriter, r *http.Request, c caller, db *DB) erro
 	return nil
 }
 
-func getBinding(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
+func getRepoBinding(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
 	if err := bindingGuard(c, ns); err != nil {
 		return err
@@ -171,7 +171,7 @@ func revokeBinding(w http.ResponseWriter, r *http.Request, c caller, db *DB) err
 	return writeBinding(r.Context(), w, db, ns, name, http.StatusOK)
 }
 
-const bindingCols = `namespace, name, uid::text, generation, resource_version, created_at, repository_id, repository_owner_id,
+const repoBindingCols = `namespace, name, uid::text, generation, resource_version, created_at, repository_id, repository_owner_id,
 	proposed_by_oid::text, approved_by_oid::text, approved_generation, approved_at, declaration_verified_at, revoked_at`
 
 // bindingRow is a binding plus what the API never returns (the oids).
@@ -210,13 +210,13 @@ func scanBindingRow(row pgx.Row) (bindingRow, error) {
 	return b, nil
 }
 
-func scanBinding(row pgx.Row) (RepositoryBinding, error) {
+func scanRepoBinding(row pgx.Row) (RepositoryBinding, error) {
 	b, err := scanBindingRow(row)
 	return b.RepositoryBinding, err
 }
 
 func writeBinding(ctx context.Context, w http.ResponseWriter, db *DB, ns, name string, code int) error {
-	b, err := scanBinding(db.pool.QueryRow(ctx, `SELECT `+bindingCols+` FROM repository_bindings WHERE namespace = $1 AND name = $2`, ns, name))
+	b, err := scanRepoBinding(db.pool.QueryRow(ctx, `SELECT `+repoBindingCols+` FROM repository_bindings WHERE namespace = $1 AND name = $2`, ns, name))
 	if err != nil {
 		return err
 	}
@@ -248,7 +248,7 @@ func (d *DB) proposeBinding(ctx context.Context, c caller, m ObjectMeta, sp Repo
 func (d *DB) approveBinding(ctx context.Context, c caller, ns, name string, gen, orgID int64) (RepositoryBinding, error) {
 	var out RepositoryBinding
 	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
-		b, err := scanBindingRow(tx.QueryRow(ctx, `SELECT `+bindingCols+` FROM repository_bindings WHERE namespace = $1 AND name = $2 FOR UPDATE`, ns, name))
+		b, err := scanBindingRow(tx.QueryRow(ctx, `SELECT `+repoBindingCols+` FROM repository_bindings WHERE namespace = $1 AND name = $2 FOR UPDATE`, ns, name))
 		if err != nil {
 			return err
 		}
@@ -273,7 +273,7 @@ func (d *DB) approveBinding(ctx context.Context, c caller, ns, name string, gen,
 			map[string]any{"repositoryID": b.Spec.RepositoryID}); err != nil {
 			return err
 		}
-		out, err = scanBinding(tx.QueryRow(ctx, `SELECT `+bindingCols+` FROM repository_bindings WHERE namespace = $1 AND name = $2`, ns, name))
+		out, err = scanRepoBinding(tx.QueryRow(ctx, `SELECT `+repoBindingCols+` FROM repository_bindings WHERE namespace = $1 AND name = $2`, ns, name))
 		return err
 	})
 	return out, err
@@ -281,7 +281,7 @@ func (d *DB) approveBinding(ctx context.Context, c caller, ns, name string, gen,
 
 func (d *DB) revokeBinding(ctx context.Context, c caller, ns, name, reason string) error {
 	return pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
-		b, err := scanBindingRow(tx.QueryRow(ctx, `SELECT `+bindingCols+` FROM repository_bindings WHERE namespace = $1 AND name = $2 FOR UPDATE`, ns, name))
+		b, err := scanBindingRow(tx.QueryRow(ctx, `SELECT `+repoBindingCols+` FROM repository_bindings WHERE namespace = $1 AND name = $2 FOR UPDATE`, ns, name))
 		if err != nil {
 			return err
 		}

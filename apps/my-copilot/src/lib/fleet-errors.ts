@@ -122,3 +122,55 @@ export function failure(err: unknown, team: string, name: string, generation: nu
   }
   return fail("Vi får ikke kontakt med Fleet akkurat nå. Prøv igjen om litt.", 502);
 }
+
+/** Team approval of an agent profile (#3583): each refusal says what to do next. */
+export function teamApprovalFailure(err: unknown, team: string, name: string, generation: number) {
+  const fce = err instanceof FleetControlError ? err : null;
+  const status = fce?.status ?? 0;
+  const reason = fce?.reason ?? "";
+  if (status === 404)
+    return fail(`Bare medlemmer av ${team} kan godkjenne agentprofilen. Be en på teamet godkjenne.`, 404);
+  if (status === 403 && reason === "SelfApproval")
+    return fail(`Du sendte inn denne versjonen selv. En annen på ${team} må godkjenne den.`, 403);
+  if (status === 409 && reason === "AlreadyGranted") return fail("Profilen er allerede godkjent av teamet.", 409);
+  if (status === 409) return fail("Profilen er endret. Last inn siden på nytt og se over endringene.", 409);
+  if (status === 410) return fail("Versjonen er utløpt. Noen på teamet må sende inn profilen på nytt.", 410);
+  if (status === 422) return fail("Innholdet er sperret og kan ikke godkjennes. Send inn en endret profil.", 422);
+  return failure(err, team, name, generation, "agentprofilen");
+}
+
+/** RuntimeBinding refusals by reason (fleet-control runtimebinding.go); each says what to do next. */
+export const BINDING_REASON_TEXT: Record<string, string> = {
+  NotOperatorTeam: "Bare operatørgruppen kan endre tilgangen for runtime-apper.",
+  ApproverNoOid:
+    "Innloggingen din mangler objekt-ID, som trengs for å sjekke at to personer er med. Logg ut og inn igjen.",
+  SelfApproval: "Du foreslo denne tilgangen selv. En annen i operatørgruppen må godkjenne den.",
+  GenerationNotPending:
+    "Forslaget er endret eller avgjort siden du lastet siden. Last inn siden på nytt og se over det.",
+  GenerationRevoked: "Tilgangen er allerede fjernet.",
+  UnknownClient:
+    "Klient-ID-en står ikke i FLEET_RUNTIME_CLIENT_IDS for fleet-control. Legg den til der med en PR først.",
+  AlreadyExists:
+    "Det finnes allerede en tilgang for denne klient-ID-en. Fjern den gamle tilgangen før du foreslår en endring.",
+  ClientIDInUse: "Klient-ID-en har allerede en tilgang. Fjern den gamle tilgangen før du foreslår en ny.",
+  NotFound: "Fant ikke tilgangen. Last inn siden på nytt.",
+};
+
+export function bindingFailure(err: unknown) {
+  const fce = err instanceof FleetControlError ? err : null;
+  const status = fce?.status ?? 0;
+  if (status === 401) return fail("Du er logget ut. Last inn siden på nytt og logg inn.", 401);
+  const text = fce?.reason && Object.hasOwn(BINDING_REASON_TEXT, fce.reason) ? BINDING_REASON_TEXT[fce.reason] : null;
+  if (text) return fail(text, status);
+  if (status === 403) return fail(BINDING_REASON_TEXT.NotOperatorTeam, 403);
+  if (status === 404) return fail(BINDING_REASON_TEXT.NotFound, 404);
+  if (status === 409) return fail("Noen andre har endret tilgangen. Last inn siden på nytt.", 409);
+  if (status === 400 || status === 422) {
+    if (fce?.fields.includes("spec.teams"))
+      return fail("Skriv 1 til 50 teamnavn med små bokstaver, tall og bindestrek.", 422, undefined, {
+        teams: "Skriv 1 til 50 teamnavn med små bokstaver, tall og bindestrek.",
+      });
+    return fail("Fleet godtok ikke skjemaet. Sjekk feltene og prøv igjen.", 422, fce?.detail);
+  }
+  return fail("Vi får ikke kontakt med Fleet akkurat nå. Prøv igjen om litt.", 502);
+}
