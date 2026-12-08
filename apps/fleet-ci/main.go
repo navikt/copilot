@@ -103,7 +103,6 @@ func newServer(getenv func(string) string, log *slog.Logger, reg prometheus.Regi
 	if len(owners) == 0 {
 		log.Warn("FLEET_CI_OWNER_IDS is empty: every request is refused")
 	}
-	noRedirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	requests := prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "fleet_ci_requests_total",
 		Help: "Requests to fleet-ci by verdict and reason.",
@@ -124,21 +123,25 @@ func newServer(getenv func(string) string, log *slog.Logger, reg prometheus.Regi
 		audience: aud,
 		ownerIDs: owners,
 		coreURL:  coreURL,
-		jwks:     &jwks{url: githubJWKSURL, client: &http.Client{Timeout: 5 * time.Second, CheckRedirect: noRedirect}, now: now},
+		jwks:     &jwks{url: githubJWKSURL, fetching: make(chan struct{}, 1), client: &http.Client{Timeout: 5 * time.Second, CheckRedirect: noRedirect}, now: now},
 		appToken: texasToken(texasClient, texas, coreAud),
 		// No retry anywhere: http.Client does not retry a POST with a body.
-		core:     &http.Client{Timeout: coreTimeout, CheckRedirect: noRedirect},
-		perIP:    newLimiter(120, 100_000, now),
-		global:   newLimiter(600, 1, now),
-		perRepo:  newLimiter(30, 100_000, now),
-		requests: requests,
-		xffHops:  xffHops,
-		now:      now,
-		log:      log,
+		core:      &http.Client{Timeout: coreTimeout, CheckRedirect: noRedirect},
+		bodySlots: make(chan struct{}, maxBodyReaders),
+		perIP:     newLimiter(120, 100_000, now),
+		global:    newLimiter(600, 1, now),
+		perRepo:   newLimiter(30, 100_000, now),
+		requests:  requests,
+		xffHops:   xffHops,
+		now:       now,
+		log:       log,
 	}, nil
 }
 
 // texasToken gets fleet-ci's Entra app token for fleet-control. Texas caches it.
+// noRedirect stops every outbound client from following a 3xx, so no token is sent to a redirect target.
+func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
 func texasToken(client *http.Client, endpoint, target string) tokenSource {
 	return func(ctx context.Context) (string, error) {
 		payload, err := json.Marshal(map[string]string{"identity_provider": "entra_id", "target": target})

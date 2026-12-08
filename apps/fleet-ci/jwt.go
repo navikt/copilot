@@ -33,6 +33,8 @@ const (
 	// jwksFetchTimeout is part of the request budget in main.go.
 	jwksFetchTimeout = 5 * time.Second
 	maxTokenLen      = 16 << 10
+	// maxClaimTime bounds exp, nbf and iat (year ~36800) so no sum or difference below overflows.
+	maxClaimTime = 1 << 40
 )
 
 var (
@@ -64,6 +66,8 @@ type jwks struct {
 	client *http.Client
 	now    func() time.Time
 
+	fetching chan struct{} // capacity 1: the fetch in progress
+
 	mu        sync.Mutex
 	keys      map[string]*rsa.PublicKey
 	fetchedAt time.Time // last successful fetch
@@ -72,21 +76,22 @@ type jwks struct {
 
 func (j *jwks) key(ctx context.Context, kid string) (*rsa.PublicKey, error) {
 	j.mu.Lock()
-	defer j.mu.Unlock()
 	now := j.now()
 	k, ok := j.keys[kid]
 	fresh := !j.fetchedAt.IsZero() && now.Sub(j.fetchedAt) < jwksRefreshAge
-	if (!ok || !fresh) && now.Sub(j.triedAt) >= jwksRefetchGap {
-		// Holding the lock while fetching is deliberate: concurrent misses wait
-		// for this one fetch instead of each starting their own. The fetch has
-		// its own deadline, so a caller that hangs up does not cancel it.
-		keys, err := j.fetch(context.WithoutCancel(ctx))
-		j.triedAt = now
-		if err == nil {
-			j.keys, j.fetchedAt = keys, now
-			k, ok = keys[kid]
+	due := now.Sub(j.triedAt) >= jwksRefetchGap
+	j.mu.Unlock()
+	if ok && fresh {
+		return k, nil
+	}
+	if due {
+		if err := j.refresh(ctx, now); err != nil {
+			return nil, err
 		}
 	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	k, ok = j.keys[kid]
 	if j.fetchedAt.IsZero() || now.Sub(j.fetchedAt) >= jwksMaxAge {
 		return nil, errJWKSUnavailable
 	}
@@ -94,6 +99,37 @@ func (j *jwks) key(ctx context.Context, kid string) (*rsa.PublicKey, error) {
 		return nil, errTokenInvalid
 	}
 	return k, nil
+}
+
+// refresh fetches the key set unless another caller fetched within
+// jwksRefetchGap. j.fetching serialises fetches without holding j.mu, so hits
+// on known keys go on during a fetch. Only the wait honours ctx; the fetch has
+// its own deadline, so a caller that hangs up does not cancel it for others.
+func (j *jwks) refresh(ctx context.Context, now time.Time) error {
+	select {
+	case j.fetching <- struct{}{}:
+	default:
+		select {
+		case j.fetching <- struct{}{}:
+		case <-ctx.Done():
+			return errJWKSUnavailable
+		}
+	}
+	defer func() { <-j.fetching }()
+	j.mu.Lock()
+	if now.Sub(j.triedAt) < jwksRefetchGap {
+		j.mu.Unlock()
+		return nil
+	}
+	j.triedAt = now
+	j.mu.Unlock()
+	keys, err := j.fetch(context.WithoutCancel(ctx))
+	if err == nil {
+		j.mu.Lock()
+		j.keys, j.fetchedAt = keys, now
+		j.mu.Unlock()
+	}
+	return nil
 }
 
 func (j *jwks) fetch(ctx context.Context) (map[string]*rsa.PublicKey, error) {
@@ -157,7 +193,7 @@ func verify(ctx context.Context, ks *jwks, token, audience string, now time.Time
 	if err := decodeSegment(parts[0], &hdr); err != nil || hdr.Alg != "RS256" || hdr.Kid == "" || hdr.Crit != nil {
 		return nil, errTokenInvalid
 	}
-	sig, err := base64.RawURLEncoding.DecodeString(parts[2])
+	sig, err := base64.RawURLEncoding.Strict().DecodeString(parts[2])
 	if err != nil {
 		return nil, errTokenInvalid
 	}
@@ -175,6 +211,11 @@ func verify(ctx context.Context, ks *jwks, token, audience string, now time.Time
 	}
 	if c.Iss != githubIssuer || !audMatches(c.Aud, audience) || c.Exp == nil || c.Nbf == nil || c.Iat == nil {
 		return nil, errTokenInvalid
+	}
+	for _, v := range []int64{*c.Exp, *c.Nbf, *c.Iat} {
+		if v <= 0 || v >= maxClaimTime {
+			return nil, errTokenInvalid
+		}
 	}
 	t := now.Unix()
 	skew := int64(clockSkew / time.Second)
@@ -195,7 +236,7 @@ func audMatches(raw json.RawMessage, want string) bool {
 }
 
 func decodeSegment(seg string, v any) error {
-	b, err := base64.RawURLEncoding.DecodeString(seg)
+	b, err := base64.RawURLEncoding.Strict().DecodeString(seg)
 	if err != nil {
 		return err
 	}

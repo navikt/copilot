@@ -40,3 +40,5 @@ yarn-error.log*
 
 # Backup files
 *.backup
+# Local build output
+fleet-ci

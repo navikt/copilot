@@ -28,24 +28,28 @@ const (
 	// maxCoreBytes bounds a core response (agreed 1 MiB). An ApplySet answer
 	// lists results for at most 256 KiB of input, so this leaves ample room.
 	maxCoreBytes = 1 << 20
+	// maxBodyReaders caps unauthenticated body reads in flight: 64 x 256 KiB
+	// is 16 MiB worst case, well under the pod's 128 MiB.
+	maxBodyReaders = 64
 )
 
 type tokenSource func(ctx context.Context) (string, error)
 
 type server struct {
-	audience string
-	ownerIDs []string
-	coreURL  string // fleet-control base URL, no trailing slash
-	jwks     *jwks
-	appToken tokenSource
-	core     *http.Client
-	perIP    *limiter
-	global   *limiter
-	perRepo  *limiter
-	requests *prometheus.CounterVec
-	xffHops  prometheus.Observer
-	now      func() time.Time
-	log      *slog.Logger
+	audience  string
+	ownerIDs  []string
+	coreURL   string // fleet-control base URL, no trailing slash
+	jwks      *jwks
+	appToken  tokenSource
+	core      *http.Client
+	bodySlots chan struct{} // capacity maxBodyReaders
+	perIP     *limiter
+	global    *limiter
+	perRepo   *limiter
+	requests  *prometheus.CounterVec
+	xffHops   prometheus.Observer
+	now       func() time.Time
+	log       *slog.Logger
 }
 
 type outcome struct {
@@ -91,18 +95,22 @@ func (s *server) handle(w http.ResponseWriter, r *http.Request, reqID string) ou
 		writeStatus(w, http.StatusRequestEntityTooLarge, "RequestEntityTooLarge", "body over 256 KiB", 0)
 		return outcome{"rejected", "too_large", nil}
 	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes+1))
-	if err != nil {
-		writeStatus(w, http.StatusBadRequest, "BadRequest", "could not read body", 0)
-		return outcome{"rejected", "body_read", nil}
+	// Contract §2 check 1 and §4 answer a limit hit with 429 + Retry-After.
+	select {
+	case s.bodySlots <- struct{}{}:
+	default:
+		writeStatus(w, http.StatusTooManyRequests, "TooManyRequests", "rate limit", 1)
+		return outcome{"rejected", "body_slots", nil}
 	}
-	if len(body) > maxBodyBytes {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	<-s.bodySlots
+	if mbe := (*http.MaxBytesError)(nil); errors.As(err, &mbe) {
 		writeStatus(w, http.StatusRequestEntityTooLarge, "RequestEntityTooLarge", "body over 256 KiB", 0)
 		return outcome{"rejected", "too_large", nil}
 	}
-	if !json.Valid(body) {
-		writeStatus(w, http.StatusBadRequest, "BadRequest", "body is not valid JSON", 0)
-		return outcome{"rejected", "bad_json", nil}
+	if err != nil {
+		writeStatus(w, http.StatusBadRequest, "BadRequest", "could not read body", 0)
+		return outcome{"rejected", "body_read", nil}
 	}
 
 	// 3-4. JWT signature and claims.
@@ -119,6 +127,11 @@ func (s *server) handle(w http.ResponseWriter, r *http.Request, reqID string) ou
 	if err != nil {
 		writeUnauthorized(w)
 		return outcome{"rejected", "token_invalid", nil}
+	}
+
+	if !json.Valid(body) {
+		writeStatus(w, http.StatusBadRequest, "BadRequest", "body is not valid JSON", 0)
+		return outcome{"rejected", "bad_json", c}
 	}
 
 	// 5. Owner allowlist; empty refuses all. repository_id keys the limit below.
@@ -156,15 +169,13 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, reqID, ghToken 
 		writeStatus(w, http.StatusServiceUnavailable, "ServiceUnavailable", "upstream unavailable", 0)
 		return outcome{"error", "app_token", c}
 	}
-	target := s.coreURL + applySetsPath
-	if r.URL.RawQuery != "" {
-		target += "?" + r.URL.RawQuery
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.coreURL+applySetsPath, bytes.NewReader(body))
 	if err != nil {
 		writeStatus(w, http.StatusServiceUnavailable, "ServiceUnavailable", "upstream unavailable", 0)
 		return outcome{"error", "core_request", c}
 	}
+	// Contract §3: same query string, set verbatim on the fixed URL, never reparsed.
+	req.URL.RawQuery = r.URL.RawQuery
 	req.Header.Set("Content-Type", r.Header.Get("Content-Type"))
 	req.Header.Set("Authorization", "Bearer "+appToken)
 	req.Header.Set("X-Fleet-GitHub-Token", ghToken)

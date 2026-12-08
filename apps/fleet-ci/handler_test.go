@@ -12,6 +12,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"math"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -47,6 +48,9 @@ type fixture struct {
 	jwksHits  atomic.Int32
 	jwksDown  atomic.Bool
 	jwksKid   atomic.Value
+	jwksGate  chan struct{} // when set, a JWKS fetch waits for it
+	jwksRedir string
+	coreQuery string
 	logs      bytes.Buffer
 	coreHits  atomic.Int32
 	coreReq   *http.Request
@@ -63,8 +67,15 @@ func newFixture(t *testing.T) *fixture {
 		w.WriteHeader(http.StatusCreated)
 		_, _ = io.WriteString(w, `{"kind":"ApplySet"}`)
 	}
-	jwksSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	jwksSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.jwksHits.Add(1)
+		if f.jwksGate != nil {
+			<-f.jwksGate
+		}
+		if f.jwksRedir != "" {
+			http.Redirect(w, r, f.jwksRedir, http.StatusFound)
+			return
+		}
 		if f.jwksDown.Load() {
 			w.WriteHeader(http.StatusBadGateway)
 			return
@@ -79,6 +90,7 @@ func newFixture(t *testing.T) *fixture {
 	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.coreHits.Add(1)
 		f.coreReq = r
+		f.coreQuery = r.URL.RawQuery
 		f.coreBody, _ = io.ReadAll(r.Body)
 		f.coreReply(w)
 	}))
@@ -86,19 +98,20 @@ func newFixture(t *testing.T) *fixture {
 	t.Cleanup(core.Close)
 	now := func() time.Time { return f.clock }
 	f.s = &server{
-		audience: testAud,
-		ownerIDs: []string{testOwner},
-		coreURL:  core.URL,
-		jwks:     &jwks{url: jwksSrv.URL, client: jwksSrv.Client(), now: now},
-		appToken: func(context.Context) (string, error) { return "app-token", nil },
-		core:     &http.Client{Timeout: coreTimeout},
-		perIP:    newLimiter(120, 1000, now),
-		global:   newLimiter(600, 1, now),
-		perRepo:  newLimiter(30, 1000, now),
-		requests: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "fleet_ci_requests_total"}, []string{"verdict", "reason"}),
-		xffHops:  prometheus.NewHistogram(prometheus.HistogramOpts{Name: "fleet_ci_xff_hops"}),
-		now:      now,
-		log:      slog.New(slog.NewJSONHandler(&f.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
+		audience:  testAud,
+		ownerIDs:  []string{testOwner},
+		coreURL:   core.URL,
+		jwks:      &jwks{url: jwksSrv.URL, client: &http.Client{CheckRedirect: noRedirect}, now: now, fetching: make(chan struct{}, 1)},
+		appToken:  func(context.Context) (string, error) { return "app-token", nil },
+		core:      &http.Client{Timeout: coreTimeout, CheckRedirect: noRedirect},
+		bodySlots: make(chan struct{}, maxBodyReaders),
+		perIP:     newLimiter(120, 1000, now),
+		global:    newLimiter(600, 1, now),
+		perRepo:   newLimiter(30, 1000, now),
+		requests:  prometheus.NewCounterVec(prometheus.CounterOpts{Name: "fleet_ci_requests_total"}, []string{"verdict", "reason"}),
+		xffHops:   prometheus.NewHistogram(prometheus.HistogramOpts{Name: "fleet_ci_xff_hops"}),
+		now:       now,
+		log:       slog.New(slog.NewJSONHandler(&f.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	}
 	return f
 }
@@ -651,5 +664,114 @@ func TestWriteTimeoutCoversRequestBudget(t *testing.T) {
 	srv := newPublicServer(http.NotFoundHandler())
 	if srv.WriteTimeout <= srv.ReadTimeout+jwksFetchTimeout+coreTimeout {
 		t.Fatalf("WriteTimeout %v does not cover read %v + JWKS %v + core %v", srv.WriteTimeout, srv.ReadTimeout, jwksFetchTimeout, coreTimeout)
+	}
+}
+
+func TestKnownKidNotBlockedByRefresh(t *testing.T) {
+	f := newFixture(t)
+	f.post(f.ok())
+	f.jwksGate = make(chan struct{})
+	defer close(f.jwksGate)
+	f.clock = f.clock.Add(jwksRefetchGap)
+	bad := sign(map[string]any{"alg": "RS256", "kid": "unknown"}, f.claims())
+	go func() { _, _ = verify(context.Background(), f.s.jwks, bad, testAud, f.clock) }()
+	for f.jwksHits.Load() < 2 {
+		time.Sleep(time.Millisecond)
+	}
+	done := make(chan error, 1)
+	go func() { _, err := verify(context.Background(), f.s.jwks, f.ok(), testAud, f.clock); done <- err }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("known kid during refresh: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("known kid blocked by refresh")
+	}
+	f.s.jwks.mu.Lock()
+	f.s.jwks.triedAt = time.Time{} // make a second fetch due while the first is in flight
+	f.s.jwks.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := verify(ctx, f.s.jwks, sign(map[string]any{"alg": "RS256", "kid": "other"}, f.claims()), testAud, f.clock); !errors.Is(err, errJWKSUnavailable) {
+		t.Fatalf("waiter ignored ctx: %v", err)
+	}
+}
+
+func TestBodyReadersBounded(t *testing.T) {
+	f := newFixture(t)
+	for range maxBodyReaders {
+		f.s.bodySlots <- struct{}{}
+	}
+	w := f.post(f.ok())
+	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" {
+		t.Fatalf("got %d", w.Code)
+	}
+	<-f.s.bodySlots
+	if w := f.post(f.ok()); w.Code != http.StatusCreated {
+		t.Fatalf("slot free: %d", w.Code)
+	}
+}
+
+func TestBadJSONAfterAuth(t *testing.T) {
+	f := newFixture(t)
+	bad := func(r *http.Request) { r.Body = io.NopCloser(strings.NewReader("{")) }
+	if w := f.post("x.y.z", bad); w.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated bad JSON: %d", w.Code)
+	}
+	if w := f.post(f.ok(), bad); w.Code != http.StatusBadRequest {
+		t.Fatalf("authenticated bad JSON: %d", w.Code)
+	}
+}
+
+func TestClaimTimeOverflowRejected(t *testing.T) {
+	f := newFixture(t)
+	c := f.claims()
+	c["iat"] = int64(math.MinInt64 + 1000)
+	if w := f.post(token(c)); w.Code != http.StatusUnauthorized {
+		t.Fatalf("overflowing iat: %d", w.Code)
+	}
+}
+
+func TestNonCanonicalSignatureRejected(t *testing.T) {
+	f := newFixture(t)
+	tok := f.ok()
+	last := tok[len(tok)-1]
+	// 2048-bit signature: the last char carries 4 unused bits; flip one.
+	alpha := "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+	tok = tok[:len(tok)-1] + string(alpha[strings.IndexByte(alpha, last)^1])
+	if w := f.post(tok); w.Code != http.StatusUnauthorized {
+		t.Fatalf("non-canonical signature: %d", w.Code)
+	}
+}
+
+func TestQueryForwardedVerbatim(t *testing.T) {
+	f := newFixture(t)
+	q := "dryRun=All#x"
+	if w := f.post(f.ok(), func(r *http.Request) { r.URL.RawQuery = q }); w.Code != http.StatusCreated {
+		t.Fatalf("got %d", w.Code)
+	}
+	if f.coreQuery != q {
+		t.Fatalf("core saw query %q, want %q", f.coreQuery, q)
+	}
+}
+
+func TestRedirectsNotFollowed(t *testing.T) {
+	var hits atomic.Int32
+	trap := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
+	t.Cleanup(trap.Close)
+	f := newFixture(t)
+	f.coreReply = func(w http.ResponseWriter) {
+		w.Header().Set("Location", trap.URL)
+		w.WriteHeader(http.StatusTemporaryRedirect)
+	}
+	f.post(f.ok())
+	if hits.Load() != 0 {
+		t.Fatal("core redirect followed: GitHub token sent to the redirect target")
+	}
+	g := newFixture(t)
+	g.jwksRedir = trap.URL
+	if w := g.post(g.ok()); w.Code != http.StatusServiceUnavailable || hits.Load() != 0 {
+		t.Fatalf("jwks redirect: %d, trap hits %d", w.Code, hits.Load())
 	}
 }
