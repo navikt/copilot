@@ -173,7 +173,7 @@ describe("fleet-control client", () => {
   it("follows metadata.continue so a paged server list is read whole", async () => {
     vi.stubEnv("FLEET_CONTROL_URL", "http://fc");
     const fetch = vi.fn<(url: string) => Promise<Response>>(async (url) =>
-      url.includes("cursor=c%2F1")
+      url.includes("continue=c%2F1")
         ? json({ items: [srv("b")] })
         : json({ items: [srv("a")], metadata: { continue: "c/1" } })
     );
@@ -181,7 +181,7 @@ describe("fleet-control client", () => {
     await expect(fleetApi.allServers()).resolves.toEqual({ items: [srv("a"), srv("b")] });
     expect(fetch.mock.calls.map((c) => c[0])).toEqual([
       "http://fc/apis/fleet.nav.no/v1alpha1/mcpservers?all=true",
-      "http://fc/apis/fleet.nav.no/v1alpha1/mcpservers?all=true&cursor=c%2F1",
+      "http://fc/apis/fleet.nav.no/v1alpha1/mcpservers?all=true&continue=c%2F1",
     ]);
   });
 
@@ -210,9 +210,9 @@ describe("fleet-control client", () => {
   it("reads team copilot's App-tilgang queue page by page, and stops on a repeated cursor", async () => {
     vi.stubEnv("FLEET_CONTROL_URL", "http://fc");
     const fetch = vi.fn<(url: string) => Promise<Response>>(async (url) =>
-      url.includes("cursor=c2")
+      url.includes("continue=c2")
         ? json({ items: [wb("c")] })
-        : url.includes("cursor=c1")
+        : url.includes("continue=c1")
           ? json({ items: [wb("b")], metadata: { continue: "c2" } })
           : json({ items: [wb("a")], metadata: { continue: "c1" } })
     );
@@ -221,8 +221,8 @@ describe("fleet-control client", () => {
     expect(list.items.map((b) => b.metadata.name)).toEqual(["a", "b", "c"]);
     expect(fetch.mock.calls.map((c) => c[0])).toEqual([
       "http://fc/apis/fleet.nav.no/v1alpha1/workloadbindings",
-      "http://fc/apis/fleet.nav.no/v1alpha1/workloadbindings?cursor=c1",
-      "http://fc/apis/fleet.nav.no/v1alpha1/workloadbindings?cursor=c2",
+      "http://fc/apis/fleet.nav.no/v1alpha1/workloadbindings?continue=c1",
+      "http://fc/apis/fleet.nav.no/v1alpha1/workloadbindings?continue=c2",
     ]);
     vi.stubGlobal(
       "fetch",

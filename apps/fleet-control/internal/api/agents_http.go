@@ -2,8 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -20,8 +18,7 @@ func (s *server) listProfilesNS(w http.ResponseWriter, r *http.Request, c caller
 	if err != nil {
 		return err
 	}
-	writeObject(w, http.StatusOK, map[string]any{"apiVersion": apiGroupVersion, "kind": "AgentProfileList", "items": emptyIfNil(items)})
-	return nil
+	return writePage(w, r, "AgentProfileList", items, func(p AgentProfileV1) serverCursor { return metaKey(p.Metadata) })
 }
 
 // listAwaitingProfiles answers ?awaitingApprovalBy=me with excerpts of the
@@ -34,8 +31,7 @@ func listAwaitingProfiles(w http.ResponseWriter, r *http.Request, c caller, db *
 	if err != nil {
 		return err
 	}
-	writeObject(w, http.StatusOK, map[string]any{"apiVersion": apiGroupVersion, "kind": "AgentProfileList", "items": emptyIfNil(items)})
-	return nil
+	return writePage(w, r, "AgentProfileList", items, func(p AgentProfileV1) serverCursor { return metaKey(p.Metadata) })
 }
 
 // listOperatorQueue lists, for the operator group, the profiles whose newest generation waits for
@@ -45,7 +41,7 @@ func listOperatorQueue(w http.ResponseWriter, r *http.Request, _ caller, db *DB)
 	if err != nil || len(q["awaitingOperatorApproval"]) != 1 || q.Get("awaitingOperatorApproval") != "true" || q.Has("awaitingApprovalBy") {
 		return stErr(http.StatusBadRequest, ReasonBadRequest, "only ?awaitingOperatorApproval=true is supported")
 	}
-	limit, after, err := parsePage(r, "continue")
+	limit, after, err := parsePage(r)
 	if err != nil {
 		return err
 	}
@@ -53,22 +49,7 @@ func listOperatorQueue(w http.ResponseWriter, r *http.Request, _ caller, db *DB)
 	if err != nil {
 		return err
 	}
-	list := map[string]any{"apiVersion": apiGroupVersion, "kind": "AgentProfileList"}
-	size := 0
-	for i, item := range items {
-		raw, _ := json.Marshal(item)
-		if size += len(raw) + 1; i > 0 && size > pageByteBudget {
-			items, more = items[:i], true
-			break
-		}
-	}
-	if more {
-		last := items[len(items)-1].Metadata
-		raw, _ := json.Marshal(serverCursor{Namespace: last.Namespace, Name: last.Name})
-		list["metadata"] = map[string]string{"continue": base64.RawURLEncoding.EncodeToString(raw)}
-	}
-	list["items"] = emptyIfNil(items)
-	writeObject(w, http.StatusOK, list)
+	writeList(w, "AgentProfileList", items, more, func(p AgentProfileV1) serverCursor { return metaKey(p.Metadata) })
 	return nil
 }
 

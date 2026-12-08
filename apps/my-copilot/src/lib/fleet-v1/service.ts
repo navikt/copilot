@@ -212,7 +212,7 @@ async function read(request: Request, ctx: Context, resource?: { team: string; n
             return answer;
           }
           const params = new URLSearchParams({ limit: String(limit) });
-          if (after) params.set("cursor", after);
+          if (after) params.set("continue", after);
           const page = await call(`${collection}?${params}`);
           if (
             !jsonObject(page) ||

@@ -16,7 +16,8 @@ func (d *DB) rememberName(ctx context.Context, ident, name string) error {
 }
 
 // history returns the newest events for one resource, and whether it exists.
-func (d *DB) history(ctx context.Context, kind, ns, name string, legacy []string, limit int) ([]AuditEvent, bool, error) {
+// history reads newest first, the events before id beforeID when it is set.
+func (d *DB) history(ctx context.Context, kind, ns, name string, legacy []string, beforeID int64, limit int) ([]AuditEvent, bool, error) {
 	table := "servers"
 	switch kind {
 	case "AgentProfile":
@@ -28,16 +29,16 @@ func (d *DB) history(ctx context.Context, kind, ns, name string, legacy []string
 	if err := d.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+table+` WHERE namespace = $1 AND name = $2)`, ns, name).Scan(&found); err != nil || !found {
 		return nil, found, err
 	}
-	rows, err := d.pool.Query(ctx, `SELECT at, actor, COALESCE((SELECT n.name FROM person_names n WHERE n.ident = actor), ''), COALESCE(actor_kind, ''), COALESCE(actor_client_id, ''), COALESCE(actor_oid::text, ''), action, COALESCE(generation, version), COALESCE(detail, 'null'::jsonb)::text
+	rows, err := d.pool.Query(ctx, `SELECT id, at, actor, COALESCE((SELECT n.name FROM person_names n WHERE n.ident = actor), ''), COALESCE(actor_kind, ''), COALESCE(actor_client_id, ''), COALESCE(actor_oid::text, ''), action, COALESCE(generation, version), COALESCE(detail, 'null'::jsonb)::text
 		FROM audit_events WHERE namespace = $1 AND name = $2 AND (resource_kind = $3 OR (resource_kind IS NULL AND action = ANY($4)))
-		ORDER BY id DESC LIMIT $5`, ns, name, kind, legacy, limit)
+		AND ($6 = 0 OR id < $6) ORDER BY id DESC LIMIT $5`, ns, name, kind, legacy, limit, beforeID)
 	if err != nil {
 		return nil, true, err
 	}
 	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (AuditEvent, error) {
 		var e AuditEvent
 		var detail, by, display, kind, client, oid string
-		scanErr := row.Scan(&e.At, &by, &display, &kind, &client, &oid, &e.Action, &e.Generation, &detail)
+		scanErr := row.Scan(&e.id, &e.At, &by, &display, &kind, &client, &oid, &e.Action, &e.Generation, &detail)
 		var d map[string]any
 		_ = json.Unmarshal([]byte(detail), &d)
 		team := ns

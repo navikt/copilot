@@ -194,7 +194,7 @@ export function fakeFleetV1Backends(cluster: Environment) {
         mode === "bad-env" ? { ...s, environment: env === "dev-gcp" ? "prod-gcp" : "dev-gcp" } : s;
       if (url.pathname.endsWith("/mcpservers")) {
         const limit = Number(url.searchParams.get("limit"));
-        const cursor = url.searchParams.get("cursor");
+        const cursor = url.searchParams.get("continue");
         const after = cursor ? JSON.parse(Buffer.from(cursor, "base64url").toString()).name : "";
         const remaining = servers.filter((s) => s.metadata.name > after);
         const items = remaining.slice(0, limit).map(item);

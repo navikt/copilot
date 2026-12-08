@@ -125,8 +125,7 @@ func listRepoBindings(w http.ResponseWriter, r *http.Request, c caller, db *DB) 
 	if err != nil {
 		return err
 	}
-	writeObject(w, http.StatusOK, map[string]any{"apiVersion": apiGroupVersion, "kind": "RepositoryBindingList", "items": emptyIfNil(items)})
-	return nil
+	return writePage(w, r, "RepositoryBindingList", items, func(b RepositoryBinding) serverCursor { return metaKey(b.Metadata) })
 }
 
 func getRepoBinding(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {

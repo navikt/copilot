@@ -771,8 +771,7 @@ func (s *server) listBindingsNS(w http.ResponseWriter, r *http.Request, c caller
 	if err != nil {
 		return err
 	}
-	writeObject(w, http.StatusOK, map[string]any{"apiVersion": apiGroupVersion, "kind": "WorkloadBindingList", "items": emptyIfNil(items)})
-	return nil
+	return writePage(w, r, "WorkloadBindingList", items, func(b WorkloadBindingV1) serverCursor { return metaKey(b.Metadata) })
 }
 
 func (s *server) getBinding(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
@@ -899,8 +898,7 @@ func listAwaitingOperator(w http.ResponseWriter, r *http.Request, _ caller, db *
 	if err != nil {
 		return err
 	}
-	writeObject(w, http.StatusOK, map[string]any{"apiVersion": apiGroupVersion, "kind": "WorkloadBindingList", "items": emptyIfNil(items)})
-	return nil
+	return writePage(w, r, "WorkloadBindingList", items, func(b WorkloadBindingV1) serverCursor { return metaKey(b.Metadata) })
 }
 
 // getBindingForOperator shows the operator group the whole binding; it is in no team.
