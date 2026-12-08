@@ -8,7 +8,7 @@ Public adapter between GitHub Actions and fleet-control's `applysets` route (#36
 
 ## Before prod
 
-- **Verify the X-Forwarded-For chain on `fleet-deploy.ekstern.dev.nav.no`.** fleet-ci limits per IP on the rightmost XFF entry, and trusts XFF only from a private-range peer. If a proxy in front of the ingress appends its own address, every caller shares one bucket. Check `fleet_ci_xff_hops` with a controlled runner call. Raw client addresses are never logged.
+- **Verify the X-Forwarded-For chain on `fleet-deploy.ekstern.dev.nav.no`.** fleet-ci limits per IP on the rightmost XFF entry, and trusts XFF only from a private-range peer. If a proxy in front of the ingress appends its own address, every caller shares one bucket. The per-IP key relies on the ingress appending the client IP as the rightmost X-Forwarded-For entry. Check `fleet_ci_xff_hops` in dev with a controlled runner call before prod. Raw client addresses are never logged.
 - fleet-control must list `fleet-ci` in `accessPolicy.inbound`, after the core's route-table test (#3598).
 
 ## Metrics
