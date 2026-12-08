@@ -320,6 +320,7 @@ describe("killSwitchList", () => {
     ["a team without namespace", list({ ...active, metadata: { name: "team" } })],
     ["a global switch with a namespace", list({ ...active, metadata: { name: "global", namespace: "team-a" } })],
     ["a switch that is off", list({ ...active, status: { ...active.status, engaged: false } })],
+    ["metadata that is not an object", { ...list(active), metadata: "invalid" }],
     ["no setByOperator", list({ ...active, status: { ...active.status, setByOperator: undefined } })],
     ["null", null],
     ["a malformed field", list({ ...active, status: { ...active.status, reason: {} } })],
