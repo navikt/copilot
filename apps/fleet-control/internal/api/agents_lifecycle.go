@@ -350,10 +350,7 @@ func publishIfComplete(ctx context.Context, tx pgx.Tx, c caller, ns, name string
 		return err
 	}
 	if before != "" && before != g.Spec.Principal {
-		// Bindings approved before this moment no longer serve, even if the type later changes back.
-		if _, err := tx.Exec(ctx, `UPDATE agent_profile_resources SET principal_changed_at = clock_timestamp() WHERE namespace = $1 AND name = $2`, ns, name); err != nil {
-			return err
-		}
+		// The publish trigger stamps principal_changed_at: bindings approved before it no longer serve.
 		if err := cancelProfileJobs(ctx, tx, c, ns, name, ReasonProfilePrincipalChanged); err != nil {
 			return err
 		}

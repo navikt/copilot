@@ -385,3 +385,38 @@ func TestProfile_Trigger_UnknownPrincipal(t *testing.T) {
 		t.Fatalf("published without a principal: %v", err)
 	}
 }
+
+// Every publish path stamps a type change, an older replica's included: the trigger sets principal_changed_at.
+func TestProfile_Trigger_StampsPrincipalChange(t *testing.T) {
+	e := newApisEnv(t)
+	liveProfile(t, e.db, "aksel-studio", "a", "", "Read")
+	p := e.teamOK("a", e.putAutonomous("a"))
+	e.exec(`INSERT INTO agent_profile_operator_approvals (namespace, name, generation, content_hash, approved_by, approved_by_oid)
+		VALUES ('aksel-studio', 'a', 2, '` + p.Status.Pending.ContentHash + `', 'O777777', '` + testOid("O777777") + `')`)
+	e.exec(`UPDATE agent_profile_resources SET published_generation = 2, pending_generation = NULL WHERE name = 'a'`)
+	if n := e.count(`SELECT count(*) FROM agent_profile_resources WHERE name = 'a' AND principal_changed_at IS NOT NULL`); n != 1 {
+		t.Fatal("a type change published outside Go left no stamp")
+	}
+}
+
+// A binding generation submitted before the profile's type change never publishes: its approvals were for the old type.
+func TestWB_PendingBeforeTypeChange_409(t *testing.T) {
+	e := newWBEnv(t)
+	b := e.submitBinding(201, "b", "", "assistant", studioWL)
+	e.want(200, "POST", wbBase+"/b/approval", person("A555555"), teamBody(b.Status.Pending.Generation, b.Status.Pending.ContentHash))
+	e.exec(`UPDATE agent_profile_resources SET principal_changed_at = clock_timestamp() WHERE name = 'assistant'`)
+	e.wantReason(409, ReasonProfilePrincipalChanged, "POST", wbBase+"/b/operatorapproval", appOpTok, teamBody(b.Status.Pending.Generation, b.Status.Pending.ContentHash))
+}
+
+// A stale published generation does not discard a matching pending one: applying it again keeps its approvals.
+func TestWB_StalePublished_KeepsPendingMatch(t *testing.T) {
+	e := newWBEnv(t)
+	b := e.publishBinding("b", studioWL)
+	e.exec(`UPDATE agent_profile_resources SET principal_changed_at = clock_timestamp() WHERE name = 'assistant'`)
+	b = e.submitBinding(200, "b", b.Metadata.ResourceVersion, "assistant", studioWL)
+	gen := b.Status.Pending.Generation
+	b = e.submitBinding(200, "b", b.Metadata.ResourceVersion, "assistant", studioWL)
+	if b.Status.Pending == nil || b.Status.Pending.Generation != gen {
+		t.Fatalf("re-applying the pending spec replaced it: %+v", b.Status.Pending)
+	}
+}

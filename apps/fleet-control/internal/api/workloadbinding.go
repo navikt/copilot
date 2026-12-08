@@ -323,19 +323,11 @@ func (d *DB) submitBinding(ctx context.Context, c caller, m ObjectMeta, spec Wor
 				return err
 			}
 			var same bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM workload_binding_generations WHERE namespace = $1 AND name = $2 AND spec_hash = $5
-				AND (generation = $4 OR (generation = $3 AND created_at > now() - $6::interval)))`,
+			// A published generation approved before the profile's type change does not count: the spec goes for approval again.
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM workload_binding_generations g WHERE g.namespace = $1 AND g.name = $2 AND g.spec_hash = $5
+				AND ((g.generation = $4 AND NOT `+bindingStaleSQL+`) OR (g.generation = $3 AND g.created_at > now() - $6::interval)))`,
 				ns, name, row.Pending, row.Published, hash, pendingValidity).Scan(&same); err != nil {
 				return err
-			}
-			if same && row.Published != nil {
-				// Approved before the profile's type change: the same spec is submitted again for approval.
-				var stale bool
-				if err := tx.QueryRow(ctx, `SELECT `+bindingStaleSQL+` FROM workload_binding_generations g WHERE g.namespace = $1 AND g.name = $2 AND g.generation = $3`,
-					ns, name, *row.Published).Scan(&stale); err != nil {
-					return err
-				}
-				same = !stale
 			}
 			if same && !row.Revoked {
 				// Re-applying the published spec withdraws a different pending generation.
@@ -429,15 +421,15 @@ func publishBinding(ctx context.Context, tx pgx.Tx, c caller, ns, name string, g
 		}
 		return err
 	}
+	// Profile before any job row, as a profile publish does: a type change waits for this publish, or this one sees it.
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM agent_profile_resources r JOIN workload_binding_generations g ON r.namespace = g.namespace AND r.name = g.spec->'profileRef'->>'name'
+		WHERE g.namespace = $1 AND g.name = $2 AND g.generation = $3 FOR SHARE OF r`, ns, name, gen); err != nil {
+		return err
+	}
 	if err := lockWorkloads(ctx, tx, ns, name, gen); err != nil {
 		return err
 	}
 	if err := cancelBindingJobs(ctx, tx, c, ns, name, &gen, ReasonBindingNarrowed); err != nil {
-		return err
-	}
-	// Binding before profile, as in the order: a profile type change waits for this publish, or this one sees it.
-	if _, err := tx.Exec(ctx, `SELECT 1 FROM agent_profile_resources r JOIN workload_binding_generations g ON r.namespace = g.namespace AND r.name = g.spec->'profileRef'->>'name'
-		WHERE g.namespace = $1 AND g.name = $2 AND g.generation = $3 FOR SHARE OF r`, ns, name, gen); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE workload_binding_resources SET published_generation = $3, pending_generation = NULL, revoked = false

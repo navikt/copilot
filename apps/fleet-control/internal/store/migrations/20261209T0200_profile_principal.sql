@@ -49,6 +49,11 @@ BEGIN
         RAISE EXCEPTION 'agent profile %/% generation % has no known principal', g.namespace, g.name, g.generation
             USING ERRCODE = 'check_violation';
     END IF;
+    -- Every publish path stamps a type change, so bindings approved before it stop serving.
+    IF OLD.published_generation IS NOT NULL AND g.spec->>'principal' IS DISTINCT FROM (SELECT spec->>'principal' FROM agent_profile_generations
+            WHERE namespace = NEW.namespace AND name = NEW.name AND generation = OLD.published_generation) THEN
+        NEW.principal_changed_at := clock_timestamp();
+    END IF;
     IF agent_profile_needs_operator(NEW.namespace, NEW.name, NEW.published_generation) AND NOT EXISTS (
             SELECT 1 FROM agent_profile_operator_approvals o
             WHERE o.namespace = g.namespace AND o.name = g.name AND o.generation = g.generation AND o.content_hash = g.spec_hash
@@ -89,11 +94,12 @@ BEGIN
     END IF;
     SELECT * INTO g FROM workload_binding_generations WHERE namespace = NEW.namespace AND name = NEW.name AND generation = NEW.published_generation;
     -- FOR SHARE: a profile publish waits for this publish, or this one sees it.
-    SELECT pg.spec->>'principal', pr.principal_changed_at INTO current, changed FROM agent_profile_resources pr JOIN agent_profile_generations pg
-        ON pg.namespace = pr.namespace AND pg.name = pr.name AND pg.generation = pr.published_generation
-        WHERE pr.namespace = g.namespace AND pr.name = g.spec->'profileRef'->>'name' AND NOT pr.revoked AND pg.revoked_at IS NULL
+    SELECT pg.spec->>'principal', pr.principal_changed_at INTO current, changed FROM agent_profile_resources pr LEFT JOIN agent_profile_generations pg
+        ON pg.namespace = pr.namespace AND pg.name = pr.name AND pg.generation = pr.published_generation AND NOT pr.revoked AND pg.revoked_at IS NULL
+        WHERE pr.namespace = g.namespace AND pr.name = g.spec->'profileRef'->>'name'
         FOR SHARE OF pr;
-    IF current IS NOT NULL AND current IS DISTINCT FROM g.principal THEN
+    -- Submitted before the profile last changed type: its approvals were for the old type.
+    IF (current IS NOT NULL AND current IS DISTINCT FROM g.principal) OR (changed IS NOT NULL AND g.created_at <= changed) THEN
         RAISE EXCEPTION 'workload binding %/% generation % was submitted for principal %, its profile is now %', g.namespace, g.name, g.generation, g.principal, current
             USING ERRCODE = 'check_violation', CONSTRAINT = 'workload_binding_principal_current';
     END IF;
