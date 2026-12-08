@@ -329,13 +329,20 @@ func TestRealPostgresBudgetCloseAfterLeaseEnd(t *testing.T) {
 func TestRealPostgresBudgetOverrunPastCapKills(t *testing.T) {
 	e := newJobEnv(t)
 	job, lease := e.leased()
-	a := e.reserve(job, lease, usd)
+	a, b := e.reserve(job, lease, usd), e.reserve(job, lease, usd)
 	used, err := e.db.CloseReservation(context.Background(), job, a, BudgetSettle, 6*usd)
-	if err != nil || used != 6*usd || e.used(job) != 6*usd {
+	if err != nil || used != 7*usd || e.used(job) != 7*usd {
 		t.Fatalf("overrun settle: used %d, %v", used, err)
 	}
 	if e.jobCommand(job) != cmdKill {
 		t.Error("overrun past the cap did not kill the job")
+	}
+	// Still past the cap after the next settle, but the job is already killed: no second audit row.
+	if _, err := e.db.CloseReservation(context.Background(), job, b, BudgetSettle, usd); err != nil {
+		t.Fatal(err)
+	}
+	if n := slices.Index(e.audit(job), "job_kill"); n < 0 || slices.Contains(e.audit(job)[n+1:], "job_kill") {
+		t.Errorf("want exactly one job_kill: %v", e.audit(job))
 	}
 }
 
