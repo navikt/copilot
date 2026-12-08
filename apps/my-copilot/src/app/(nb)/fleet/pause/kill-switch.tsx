@@ -2,6 +2,7 @@
 
 import { Alert, BodyLong, BodyShort, Heading, TextField, Textarea, VStack } from "@navikt/ds-react";
 import type { KillSwitch } from "@/lib/fleet-control";
+import { actorName } from "@/lib/fleet-names";
 import { ActionError, ConfirmForm, useFleetPost, type FieldErrors } from "../fleet-ui";
 import { date } from "../fleet-status";
 
@@ -44,7 +45,8 @@ function Release({ s }: { s: KillSwitch }) {
         </Heading>
         <BodyShort>{s.reason}</BodyShort>
         <BodyShort size="small">
-          Satt av {s.setBy} {date(s.setAt)}
+          Satt {s.setBy && `av ${actorName(s.setBy)} `}
+          {date(s.setAt)}
         </BodyShort>
         <ConfirmForm
           onSubmit={release.onSubmit}

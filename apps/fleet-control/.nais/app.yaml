@@ -88,7 +88,7 @@ spec:
       value: "{{ prod_caller_subs }}"
     # Platform team: the only approver of MCPServer versions, in every
     # namespace; MCPServer revocation everywhere, vendor registry names and the
-    # global job kill switch (#2634, #2752). Empty: nobody can approve.
+    # global job kill switch (#2634, #2752). Required: fleet-control refuses to start without it.
     - name: FLEET_CONTROL_OPERATOR_TEAM
       value: "{{ operator_team }}"
     # navikt's public GitHub org id: `gh api orgs/navikt -q .id`. Same in dev and prod.

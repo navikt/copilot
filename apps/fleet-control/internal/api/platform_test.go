@@ -70,7 +70,7 @@ func TestRealPostgresApprovalModel(t *testing.T) {
 	e.want(404, "POST", base+"/svc/approval", person("C222222"), gen1)
 	e.srv.operatorTeam = "copilot"
 	m = decodeServer(t, e.want(200, "POST", base+"/svc/approval", person("C222222"), gen1))
-	if m.Status.PublishedGeneration != 1 || m.Status.ApprovedBy.Name != "C222222" {
+	if m.Status.PublishedGeneration != 1 || m.Status.ApprovedBy.Team != "copilot" || !m.Status.ApprovedBy.Self {
 		t.Fatalf("platform approval: %+v", m.Status)
 	}
 	outcome := func(ns, name string) (o, sub string) {

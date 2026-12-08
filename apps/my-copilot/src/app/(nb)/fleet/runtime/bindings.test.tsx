@@ -8,10 +8,10 @@ import type { RuntimeBinding } from "@/lib/fleet-control";
 
 afterEach(cleanup);
 
-const proposed = (over: Partial<RuntimeBinding["metadata"]> = {}): RuntimeBinding => ({
+const proposed = (over: Partial<RuntimeBinding["metadata"]> = {}, self = false): RuntimeBinding => ({
   metadata: { name: "abc-1", generation: 4, creationTimestamp: "2026-12-07T10:00:00Z", ...over },
   spec: { clientID: "abc-1", teams: ["team-a"] },
-  status: { phase: "proposed", proposedBy: { kind: "User", name: "A111111" } },
+  status: { phase: "proposed", proposedBy: { kind: "User", team: "copilot", self } },
 });
 
 describe("runtime bindings", () => {
@@ -22,7 +22,7 @@ describe("runtime bindings", () => {
   });
 
   it("hides «Godkjenn» from the proposer", () => {
-    render(<RuntimeBindings items={[proposed()]} me="A111111" />);
+    render(<RuntimeBindings items={[proposed({}, true)]} me="A111111" />);
     expect(screen.queryByRole("button", { name: "Godkjenn Runtime-tilgang" })).toBeNull();
     expect(screen.getByText(/Du foreslo denne/)).toBeInTheDocument();
   });

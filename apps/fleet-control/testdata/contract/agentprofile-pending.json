@@ -120,7 +120,7 @@
       },
       "submittedBy": {
         "kind": "User",
-        "name": "A111111"
+        "team": "team-c"
       }
     }
   }

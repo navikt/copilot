@@ -261,12 +261,10 @@ export function Stat({
 }
 
 /** The team's overview numbers. Calls and users per team are not in Fleet's API; Grafana has them per MCP server. */
-export function TeamStats({ servers, me }: { servers: MCPServer[]; me?: string }) {
+export function TeamStats({ servers }: { servers: MCPServer[] }) {
   const published = servers.filter((s) => hasCondition(s, "Published") && !hasCondition(s, "Revoked"));
   const pending = servers.filter((s) => s.status.pending);
-  const forMe = pending.filter(
-    (s) => s.status.pending?.contentHash && s.status.pending.submittedBy?.name !== me
-  ).length;
+  const forMe = pending.filter((s) => s.status.pending?.contentHash && !s.status.pending.submittedBy?.self).length;
   return (
     <HGrid columns={{ xs: 2, md: 3, xl: 5 }} gap="space-16">
       {Object.values(SERVER_GROUPS).map(({ registryOnly, label }) => (
@@ -480,7 +478,7 @@ export function Historikk({
 }: {
   events: AuditEvent[];
   /** How a person is named; App-tilgang never shows a NAV ident. */
-  name?: (a: AuditEvent["actor"]) => string;
+  name?: (a: NonNullable<AuditEvent["actor"]>) => string;
 }) {
   return (
     <ExpansionCard aria-label="Historikk">
@@ -507,7 +505,7 @@ export function Historikk({
                 <Table.Row key={i}>
                   <Table.DataCell>{date(e.at)}</Table.DataCell>
                   <Table.DataCell>{ACTIONS[e.action] ?? e.action}</Table.DataCell>
-                  <Table.DataCell>{name(e.actor)}</Table.DataCell>
+                  <Table.DataCell>{e.actor ? name(e.actor) : "–"}</Table.DataCell>
                   <Table.DataCell>{e.generation ?? "–"}</Table.DataCell>
                 </Table.Row>
               ))}

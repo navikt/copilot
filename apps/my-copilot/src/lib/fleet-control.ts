@@ -24,8 +24,8 @@ type Metadata = {
   annotations?: Record<string, string>;
 };
 export type Condition = { type: string; status: string; reason: string; message?: string; lastTransitionTime?: string };
-// name is the NAVident; displayName is the person's name, absent on older rows. team is the team they acted in.
-type Actor = { kind?: string; name: string; displayName?: string; team?: string; clientID?: string };
+// A person has displayName (when known), team and self, never a NAVident; name is set only for an app or Fleet itself.
+type Actor = { kind: string; name?: string; displayName?: string; team?: string; clientID?: string; self?: boolean };
 export type ServerRef = { group: string; kind: string; namespace: string; name: string };
 
 export type MCPServerSpec = {
@@ -133,7 +133,8 @@ export type CatalogEntry = {
 
 export type AuditEvent = {
   at: string;
-  actor: Actor;
+  /** Absent on rows from before fleet-control recorded who acted. */
+  actor?: Actor;
   action: string;
   generation?: number;
   /** Per action: rolled_back has from and reason, revoked has reason. */
@@ -141,7 +142,7 @@ export type AuditEvent = {
 };
 
 /** An active job kill switch. scope is "global" or "team:<name>"; no row means off. */
-export type KillSwitch = { scope: string; reason: string; setBy: string; setAt: string; setByOperator: boolean };
+export type KillSwitch = { scope: string; reason: string; setBy?: Actor; setAt: string; setByOperator: boolean };
 
 const SCOPE = /^(global|team:[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)$/;
 
@@ -156,7 +157,7 @@ export function killSwitchList(data: unknown): List<KillSwitch> {
         typeof i?.scope === "string" &&
         SCOPE.test(i.scope) &&
         typeof i.reason === "string" &&
-        typeof i.setBy === "string" &&
+        (i.setBy === undefined || (typeof i.setBy === "object" && typeof i.setBy?.kind === "string")) &&
         typeof i.setAt === "string" &&
         typeof i.setByOperator === "boolean"
     );

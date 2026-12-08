@@ -40,6 +40,7 @@ func scanProfileRow(row pgx.Row) (profileRow, error) {
 }
 
 type profileGen struct {
+	NS                    string
 	Gen                   int
 	Spec                  AgentProfileSpec
 	Hash                  string
@@ -56,21 +57,21 @@ type profileGen struct {
 }
 
 type grantRow struct {
-	By        string
+	By, Oid   string
 	Display   *string
 	Kind      string
 	At        time.Time
 	RevokedAt *time.Time
 }
 
-func (g profileGen) submitter() *Actor {
-	return &Actor{Kind: g.SubKind, Name: g.SubName, DisplayName: deref(g.SubDisplay)}
+func (g profileGen) submitter(ctx context.Context) *Actor {
+	return newActor(ctx, g.SubKind, g.SubName, deref(g.SubOid), deref(g.SubDisplay), g.NS)
 }
 
 func (g profileGen) pendingExpiresAt() time.Time { return g.CreatedAt.Add(pendingValidity) }
 
 func loadProfileGen(ctx context.Context, q store.Querier, ns, name string, gen int) (profileGen, error) {
-	var g profileGen
+	g := profileGen{NS: ns}
 	var spec, hashes string
 	err := q.QueryRow(ctx, `SELECT generation, spec::text, spec_hash, submitted_by, submitted_by_kind, submitted_by_oid::text,
 		approved_at, expires_at, revoked_at, blocked, grant_hashes::text, created_at,
@@ -89,7 +90,7 @@ func loadProfileGen(ctx context.Context, q store.Querier, ns, name string, gen i
 	if err = json.Unmarshal([]byte(hashes), &g.GrantHashes); err != nil {
 		return g, err
 	}
-	rows, err := q.Query(ctx, `SELECT server, granted_by, (SELECT n.name FROM person_names n WHERE n.ident = granted_by), granted_by_kind, granted_at, revoked_at FROM agent_profile_grants
+	rows, err := q.Query(ctx, `SELECT server, granted_by, COALESCE(granted_by_oid::text, ''), (SELECT n.name FROM person_names n WHERE n.ident = granted_by), granted_by_kind, granted_at, revoked_at FROM agent_profile_grants
 		WHERE namespace = $1 AND name = $2 AND generation = $3`, ns, name, gen)
 	if err != nil {
 		return g, err
@@ -98,7 +99,7 @@ func loadProfileGen(ctx context.Context, q store.Querier, ns, name string, gen i
 	_, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (struct{}, error) {
 		var key string
 		var gr grantRow
-		scanErr := row.Scan(&key, &gr.By, &gr.Display, &gr.Kind, &gr.At, &gr.RevokedAt)
+		scanErr := row.Scan(&key, &gr.By, &gr.Oid, &gr.Display, &gr.Kind, &gr.At, &gr.RevokedAt)
 		g.grants[key] = gr
 		return struct{}{}, scanErr
 	})
@@ -106,8 +107,8 @@ func loadProfileGen(ctx context.Context, q store.Querier, ns, name string, gen i
 		return g, err
 	}
 	var team grantRow
-	err = q.QueryRow(ctx, `SELECT approved_by, (SELECT n.name FROM person_names n WHERE n.ident = approved_by), approved_at FROM agent_profile_team_approvals
-		WHERE namespace = $1 AND name = $2 AND generation = $3`, ns, name, gen).Scan(&team.By, &team.Display, &team.At)
+	err = q.QueryRow(ctx, `SELECT approved_by, COALESCE(approved_by_oid::text, ''), (SELECT n.name FROM person_names n WHERE n.ident = approved_by), approved_at FROM agent_profile_team_approvals
+		WHERE namespace = $1 AND name = $2 AND generation = $3`, ns, name, gen).Scan(&team.By, &team.Oid, &team.Display, &team.At)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return g, nil
@@ -132,7 +133,7 @@ func (d *DB) grantStatus(ctx context.Context, g profileGen) ([]GrantStatus, erro
 		row, granted := g.grants[key]
 		if granted {
 			at := row.At.UTC()
-			st.Granted, st.GrantedBy, st.GrantedAt = row.RevokedAt == nil, &Actor{Kind: row.Kind, Name: row.By, DisplayName: deref(row.Display)}, &at
+			st.Granted, st.GrantedBy, st.GrantedAt = row.RevokedAt == nil, newActor(ctx, row.Kind, row.By, row.Oid, deref(row.Display), gr.ServerRef.Namespace), &at
 			if row.RevokedAt != nil {
 				st.Reason = "AccessRevoked"
 			}
@@ -227,7 +228,7 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 		pub = &g
 		obj.Spec = g.Spec
 		st.PublishedGeneration, st.PublishedContentHash = g.Gen, g.Hash
-		st.SubmittedBy, st.ApprovedAt, st.ExpiresAt = g.submitter(), g.ApprovedAt, g.ExpiresAt
+		st.SubmittedBy, st.ApprovedAt, st.ExpiresAt = g.submitter(ctx), g.ApprovedAt, g.ExpiresAt
 	}
 	if row.Pending != nil {
 		g, err := loadProfileGen(ctx, d.pool, row.NS, row.Name, *row.Pending)
@@ -237,7 +238,7 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 		pend = &g
 		spec := g.Spec
 		exp := g.pendingExpiresAt()
-		st.Pending = &Pending[AgentProfileSpec]{Generation: g.Gen, ContentHash: g.Hash, SubmittedBy: g.submitter(), ExpiresAt: &exp, Spec: &spec}
+		st.Pending = &Pending[AgentProfileSpec]{Generation: g.Gen, ContentHash: g.Hash, SubmittedBy: g.submitter(ctx), ExpiresAt: &exp, Spec: &spec}
 		st.NeedsResubmit = g.SubKind != "User" || g.SubOid == nil
 		var approved bool
 		if err := d.pool.QueryRow(ctx, `SELECT agent_profile_needs_operator($1, $2, $3), EXISTS (SELECT 1 FROM agent_profile_operator_approvals
@@ -262,15 +263,15 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 		st.Grants = grants
 		if t := shown.team; t != nil {
 			at := t.At.UTC()
-			st.TeamApprovedBy, st.TeamApprovedAt = &Actor{Kind: t.Kind, Name: t.By, DisplayName: deref(t.Display)}, &at
+			st.TeamApprovedBy, st.TeamApprovedAt = newActor(ctx, t.Kind, t.By, t.Oid, deref(t.Display), row.NS), &at
 		}
-		var opBy, opName *string
-		if err := d.pool.QueryRow(ctx, `SELECT o.approved_by, (SELECT n.name FROM person_names n WHERE n.ident = o.approved_by) FROM agent_profile_operator_approvals o
-			WHERE o.namespace = $1 AND o.name = $2 AND o.generation = $3 AND o.content_hash = $4`, row.NS, row.Name, shown.Gen, shown.Hash).Scan(&opBy, &opName); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		var opBy, opOid, opName *string
+		if err := d.pool.QueryRow(ctx, `SELECT o.approved_by, o.approved_by_oid::text, (SELECT n.name FROM person_names n WHERE n.ident = o.approved_by) FROM agent_profile_operator_approvals o
+			WHERE o.namespace = $1 AND o.name = $2 AND o.generation = $3 AND o.content_hash = $4`, row.NS, row.Name, shown.Gen, shown.Hash).Scan(&opBy, &opOid, &opName); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return obj, err
 		}
 		if opBy != nil {
-			st.OperatorApprovedBy = &Actor{Kind: "User", Name: *opBy, DisplayName: deref(opName)}
+			st.OperatorApprovedBy = newActor(ctx, "User", *opBy, deref(opOid), deref(opName), operatorTeamOf(ctx))
 		}
 	}
 	ev, err := lastEvents(ctx, d.pool, "AgentProfile", row.NS, row.Name, nil)
