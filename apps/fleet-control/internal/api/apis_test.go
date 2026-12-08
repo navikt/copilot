@@ -757,7 +757,15 @@ func TestRealPostgresAgentProfileV1(t *testing.T) {
 	}
 	// The identity moved to WorkloadBinding (#3756): a profile with one is refused.
 	e.want(400, "POST", base, person("A111111"), strings.Replace(body, `"principal"`, `"identity":{"app":"studio-api","cluster":"dev-gcp"},"principal"`, 1))
-	p := decodeProfile(t, e.want(201, "POST", base, person("A111111"), body))
+	// spec.sandbox is reserved (#3717 point 10): only preset standard, which is the default.
+	sandbox := func(v string) string { return strings.Replace(body, `"principal"`, `"sandbox":`+v+`,"principal"`, 1) }
+	for _, v := range []string{`{"preset":"custom"}`, `{}`, `{"toolchain":{"go":"1.26"}}`, `{"image":"ghcr.io/x/y"}`, `{"preset":"standard","image":"ghcr.io/x/y"}`} {
+		e.wantReason(400, ReasonSandboxNotSupported, "POST", base, person("A111111"), sandbox(v))
+	}
+	p := decodeProfile(t, e.want(201, "POST", base, person("A111111"), sandbox(`{"preset":"standard"}`)))
+	if p.Spec.Sandbox != nil {
+		t.Fatalf("preset standard is the default and is not stored: %+v", p.Spec.Sandbox)
+	}
 	if p.Status.Pending == nil || len(p.Status.Grants) != 2 || condOfV1(p.Status.Conditions, "PendingApproval").Reason != "AwaitingGrant" || condOfV1(p.Status.Conditions, "IdentityVerified").Type != "" {
 		t.Fatalf("created: %+v", p.Status)
 	}
