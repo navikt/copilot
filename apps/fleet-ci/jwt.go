@@ -81,14 +81,10 @@ func (j *jwks) key(ctx context.Context, kid string) (*rsa.PublicKey, error) {
 		// for this one fetch instead of each starting their own. The fetch has
 		// its own deadline, so a caller that hangs up does not cancel it.
 		keys, err := j.fetch(context.WithoutCancel(ctx))
-		switch {
-		case err == nil:
-			j.triedAt = now
+		j.triedAt = now
+		if err == nil {
 			j.keys, j.fetchedAt = keys, now
 			k, ok = keys[kid]
-		case !errors.Is(err, context.Canceled):
-			// Only a real failure (incl. our own timeout) starts the cooldown.
-			j.triedAt = now
 		}
 	}
 	if j.fetchedAt.IsZero() || now.Sub(j.fetchedAt) >= jwksMaxAge {

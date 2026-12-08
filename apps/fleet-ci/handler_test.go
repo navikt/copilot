@@ -510,8 +510,8 @@ func TestClientIPUsesRightmostHop(t *testing.T) {
 	if got, hops := f.s.clientIP(r); got != "203.0.113.9" || hops != 3 {
 		t.Fatalf("got %s hops %d", got, hops)
 	}
-	if !strings.Contains(f.logs.String(), `"chain":["1.1.1.1","6.6.6.6","203.0.113.9"]`) {
-		t.Errorf("chain not logged: %s", f.logs.String())
+	if strings.Contains(f.logs.String(), "203.0.113.9") || strings.Contains(f.logs.String(), "6.6.6.6") {
+		t.Errorf("raw client address logged: %s", f.logs.String())
 	}
 	r.Header.Del("X-Forwarded-For")
 	if got, _ := f.s.clientIP(r); got != "10.1.1.1" {

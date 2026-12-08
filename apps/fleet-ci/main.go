@@ -24,7 +24,6 @@ import (
 
 func main() {
 	level := slog.LevelInfo
-	// LOG_LEVEL=debug logs the XFF chain (IPs only), to verify the ingress hop in dev.
 	if strings.EqualFold(os.Getenv("LOG_LEVEL"), "debug") {
 		level = slog.LevelDebug
 	}

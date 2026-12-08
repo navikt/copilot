@@ -264,7 +264,6 @@ func (s *server) clientIP(r *http.Request) (string, int) {
 			}
 		}
 	}
-	s.log.Debug("xff chain", "peer", peer, "chain", chain)
 	if last := chain[len(chain)-1]; last != "invalid" {
 		return last, len(chain)
 	}
