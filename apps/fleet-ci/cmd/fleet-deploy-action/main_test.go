@@ -192,7 +192,7 @@ func TestUnknown2xxIsRed(t *testing.T) {
 		"unknown result": {200, results(res("MCPServer", "team-a", "x", "deleted", 1))},
 		"no generation":  {200, results(`{"kind":"MCPServer","namespace":"team-a","name":"x","result":"published"}`)},
 		"202":            {202, results(x)},
-		"unknown drift":  {201, `{"status":{"results":[` + x + `],"drift":[{"kind":"MCPServer","namespace":"team-a","name":"q","type":"Gone"}]}}`},
+		"unknown drift":  {201, `{"apiVersion":"fleet.nav.no/v1alpha1","kind":"ApplySet","status":{"results":[` + x + `],"drift":[{"kind":"MCPServer","namespace":"team-a","name":"q","type":"Gone"}]}}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFake(t, reply(tc.code, tc.body))
@@ -328,7 +328,7 @@ func TestNoServerProseRendered(t *testing.T) {
 	mustContain(t, out.summary, "et felt: <code>X</code>")
 	mustContain(t, out.summary, "<code>spec\\.objects\\[0\\]\\.metadata\\.name</code>")
 
-	g := newFake(t, reply(201, `{"status":{"results":[{"kind":"MCPServer","namespace":"team-a","name":"x","result":"published","generation":1,"contentHash":"SECRET-4","extra":"SECRET-5"}],"drift":[{"kind":"MCPServer","namespace":"team-a","name":"q","type":"Changed","liveGeneration":4,"liveContentHash":"SECRET-6"}]}}`))
+	g := newFake(t, reply(201, `{"apiVersion":"fleet.nav.no/v1alpha1","kind":"ApplySet","status":{"results":[{"kind":"MCPServer","namespace":"team-a","name":"x","result":"published","generation":1,"contentHash":"SECRET-4","extra":"SECRET-5"}],"drift":[{"kind":"MCPServer","namespace":"team-a","name":"q","type":"Changed","liveGeneration":4,"liveContentHash":"SECRET-6"}]}}`))
 	out = g.run(t, workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")}), nil)
 	if out.code != 0 {
 		t.Fatal(out.summary)
@@ -354,12 +354,20 @@ func TestErrorTexts(t *testing.T) {
 		code         int
 		reason, want string
 	}{
-		"forbidden": {403, "Forbidden", "Hendelsen eller branchen er ikke tillatt"},
-		"workflow":  {403, "WorkflowNotAllowed", "Kjør hele workflowen på nytt (ikke bare feilede jobber)"},
-		"413":       {413, "RequestEntityTooLarge", "Forespørselen (ApplySet) er over 256 KiB"},
-		"404":       {404, "NotFound", "Fant ingen repo-tilgang"},
-		"409":       {409, "Conflict", "Commiten er eldre"},
-		"other 403": {403, "NamespaceMismatch", txtOther.text},
+		"forbidden":   {403, "Forbidden", "Hendelsen eller branchen er ikke tillatt"},
+		"workflow":    {403, "WorkflowNotAllowed", "Kjør hele workflowen på nytt (ikke bare feilede jobber)"},
+		"413":         {413, "RequestEntityTooLarge", "Forespørselen (ApplySet) er over 256 KiB"},
+		"404":         {404, "NotFound", "Fant ingen repo-tilgang"},
+		"stale":       {409, "StaleRun", "Kjør workflowen fra siste commit på `main`"},
+		"op conflict": {409, "OperationConflict", "Kjør workflowen fra siste commit på `main`"},
+		"conflict":    {409, "Conflict", "endret i /fleet utenfor Git"},
+		"bound":       {409, "RepositoryAlreadyBound", "allerede koblet til en annen repo-tilgang"},
+		"other 409":   {409, "X", txtOther.text},
+		"decl miss":   {403, "DeclarationMissing", "#feil-403-erklaering"},
+		"decl wrong":  {403, "DeclarationMismatch", "peker ikke på en godkjent repo-tilgang"},
+		"branch":      {403, "BranchNotProtected", "#feil-403-branch"},
+		"namespace":   {403, "NamespaceMismatch", "#feil-403-namespace"},
+		"other 403":   {403, "X", txtOther.text},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFake(t, reply(tc.code, statusBody(tc.code, tc.reason)))
@@ -369,6 +377,9 @@ func TestErrorTexts(t *testing.T) {
 			}
 			mustContain(t, out.summary, tc.want)
 			mustNotContain(t, out.summary, "server prose")
+			if tc.code == 409 && tc.reason != "StaleRun" && tc.reason != "OperationConflict" {
+				mustNotContain(t, out.summary, "siste commit")
+			}
 		})
 	}
 	f := newFake(t, reply(403, statusBody(403, "Forbidden")))
@@ -378,7 +389,7 @@ func TestErrorTexts(t *testing.T) {
 }
 
 func TestPullRequestIgnoresDrift(t *testing.T) {
-	body := `{"status":{"results":[` + res("MCPServer", "team-a", "x", "awaitingApproval", 1) + `],"drift":[{"kind":"MCPServer","namespace":"team-a","name":"q","type":"Extra"}]}}`
+	body := `{"apiVersion":"fleet.nav.no/v1alpha1","kind":"ApplySet","status":{"results":[` + preview("x", "awaitingApproval", "") + `],"drift":[{"kind":"MCPServer","namespace":"team-a","name":"q","type":"Extra"}]}}`
 	f := newFake(t, reply(200, body))
 	ws := workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x"), "old.yml": "x"})
 	out := f.run(t, ws, map[string]string{"GITHUB_EVENT_NAME": "pull_request"})
@@ -394,7 +405,7 @@ func TestPullRequestIgnoresDrift(t *testing.T) {
 }
 
 func TestApplyShowsDeletionProposalBesideIgnored(t *testing.T) {
-	body := `{"status":{"results":[` + res("MCPServer", "team-a", "x", "awaitingApproval", 1) + `],"drift":[{"kind":"MCPServer","namespace":"team-a","name":"old","type":"Extra"}]}}`
+	body := `{"apiVersion":"fleet.nav.no/v1alpha1","kind":"ApplySet","status":{"results":[` + res("MCPServer", "team-a", "x", "awaitingApproval", 1) + `],"drift":[{"kind":"MCPServer","namespace":"team-a","name":"old","type":"Extra"}]}}`
 	f := newFake(t, reply(201, body))
 	out := f.run(t, workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x"), "old.yml": "x"}), nil)
 	if out.code != 0 {
@@ -402,11 +413,12 @@ func TestApplyShowsDeletionProposalBesideIgnored(t *testing.T) {
 	}
 	mustContain(t, out.summary, "Sletteforslag opprettet")
 	mustContain(t, out.summary, "Ignorerte filer")
-	mustContain(t, out.summary, "Venter på godkjenning fra en annen på <code>team-a</code>")
+	mustContain(t, out.summary, "Venter på godkjenning. Se https://")
+	mustNotContain(t, out.summary, "en annen på")
 }
 
 func TestReplayedBanner(t *testing.T) {
-	f := newFake(t, reply(200, `{"status":{"replayed":true,"results":[`+res("MCPServer", "team-a", "x", "published", 2)+`]}}`))
+	f := newFake(t, reply(200, `{"apiVersion":"fleet.nav.no/v1alpha1","kind":"ApplySet","status":{"replayed":true,"results":[`+res("MCPServer", "team-a", "x", "published", 2)+`]}}`))
 	out := f.run(t, workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")}), nil)
 	mustContain(t, out.summary, "Lagret resultat fra en tidligere kjøring")
 }
@@ -669,7 +681,7 @@ func TestValidationOnlyDryRun(t *testing.T) {
 
 // A dry-run preview lists each object without a generation; an apply result without one is refused.
 func TestDryRunResultsWithoutGeneration(t *testing.T) {
-	body := `{"status":{"results":[{"kind":"MCPServer","namespace":"team-a","name":"x","result":"published","contentHash":"h"}]}}`
+	body := `{"apiVersion":"fleet.nav.no/v1alpha1","kind":"ApplySet","status":{"results":[{"kind":"MCPServer","namespace":"team-a","name":"x","result":"published","contentHash":"h"}]}}`
 	ws := workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")})
 	out := newFake(t, reply(200, body)).run(t, ws, map[string]string{"GITHUB_EVENT_NAME": "pull_request"})
 	if out.code != 0 {
@@ -701,7 +713,7 @@ func TestDryRunPreview(t *testing.T) {
 	if out = newFake(t, reply(200, odd)).run(t, ws, pr); out.code != 0 {
 		t.Fatal(out.summary)
 	}
-	mustContain(t, out.summary, "Venter på godkjenning fra team copilot")
+	mustContain(t, out.summary, "Etter merge: Venter på godkjenning |")
 	mustNotContain(t, out.summary, "SENTINEL")
 	same := strings.Replace(string(body), `"result":"awaitingApproval"`, `"result":"unchanged"`, 1)
 	out = newFake(t, reply(200, same)).run(t, ws, pr)
@@ -712,13 +724,13 @@ func TestDryRunPreview(t *testing.T) {
 	// requiresApproval is the only source of an approval text on pull_request.
 	mustContain(t, out.summary, "Blir ikke publisert ennå")
 	mustNotContain(t, out.summary, "godkjenning")
-	refused := `{"status":{"results":[],"causes":[{"field":"spec.objects[0]","reason":"ContentBlocked"}]}}`
+	refused := `{"apiVersion":"fleet.nav.no/v1alpha1","kind":"ApplySet","status":{"results":[],"causes":[{"field":"spec.objects[0]","reason":"ContentBlocked"}]}}`
 	if out = newFake(t, reply(200, refused)).run(t, ws, pr); out.code == 0 {
 		t.Fatal("a refused object passed the dry run")
 	}
 	mustContain(t, out.summary, "Innholdet er blokkert")
 	mustNotContain(t, out.summary, "| Kind |")
-	sentinel := `{"status":{"replayed":true,"results":[],"causes":[{"field":"spec.objects[0]","reason":"SENTINEL-7"}]}}`
+	sentinel := `{"apiVersion":"fleet.nav.no/v1alpha1","kind":"ApplySet","status":{"replayed":true,"results":[],"causes":[{"field":"spec.objects[0]","reason":"SENTINEL-7"}]}}`
 	out = newFake(t, reply(200, sentinel)).run(t, ws, pr)
 	mustContain(t, out.summary, "Blir avvist")
 	mustNotContain(t, out.summary, "SENTINEL")
@@ -790,6 +802,80 @@ func TestDeclarationSpecDroppedIsShown(t *testing.T) {
 			if out.code != 0 || strings.Contains(out.summary, "blir ikke sendt") != tc.warn {
 				t.Fatal(out.summary)
 			}
+		})
+	}
+}
+
+func preview(name, result, extra string) string {
+	return `{"kind":"MCPServer","namespace":"team-a","name":"` + name + `","result":"` + result + `","contentHash":"v1:sha256:aa"` + extra + `}`
+}
+
+// 409 Conflict causes get the same fixed recovery texts as the preview, never the English code.
+func Test409CausesUseCauseTexts(t *testing.T) {
+	body := `{"apiVersion":"v1","kind":"Status","code":409,"reason":"Conflict","details":{"causes":[{"field":"spec.objects[0]","reason":"ChangedOutsideGit"},{"field":"spec.objects[1]","reason":"ExistsOutsideGit"},{"field":"spec.objects[2]","reason":"PersonDraftPending"}]}}`
+	out := newFake(t, reply(409, body)).run(t, workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")}), nil)
+	if out.code != 1 {
+		t.Fatal(out.summary)
+	}
+	for _, r := range []string{"ChangedOutsideGit", "ExistsOutsideGit", "PersonDraftPending"} {
+		mustContain(t, out.summary, causeTexts[r])
+		mustNotContain(t, out.summary, r)
+	}
+}
+
+// Approval texts come from fixed codes; a server name only when it is one of the request's own objects.
+func TestApprovalTexts(t *testing.T) {
+	ws := workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")})
+	pr := map[string]string{"GITHUB_EVENT_NAME": "pull_request"}
+	for name, tc := range map[string]struct{ approvals, want, bad string }{
+		"operator":     {`["Operator"]`, "Venter på godkjenning fra team copilot", "Operator"},
+		"own server":   {`["Grant:team-a/x"]`, "Venter på godkjenning fra teamet som eier <code>team-a/x</code>", "Grant"},
+		"foreign":      {`["Grant:team-b/SECRET-8"]`, "Venter på godkjenning fra teamet som eier en server objektet bruker", "SECRET-8"},
+		"unknown":      {`["SECRET-9"]`, "Etter merge: Venter på godkjenning |", "SECRET-9"},
+		"no approvals": {`[]`, "Etter merge: Venter på godkjenning |", "en annen"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			body := results(preview("x", "unchanged", `,"requiresApproval":true,"approvals":`+tc.approvals))
+			body = strings.Replace(body, `"unchanged"`, `"awaitingApproval"`, 1)
+			out := newFake(t, reply(200, body)).run(t, ws, pr)
+			if out.code != 0 {
+				t.Fatal(out.summary)
+			}
+			mustContain(t, out.summary, tc.want)
+			mustNotContain(t, out.summary, tc.bad)
+		})
+	}
+	// requiresApproval on a published preview result also shows the text; on unchanged it does not.
+	body := results(preview("x", "published", `,"requiresApproval":true,"approvals":["Operator"]`))
+	mustContain(t, newFake(t, reply(200, body)).run(t, ws, pr).summary, "team copilot")
+	body = results(preview("x", "unchanged", `,"requiresApproval":true,"approvals":["Operator"]`))
+	mustNotContain(t, newFake(t, reply(200, body)).run(t, ws, pr).summary, "team copilot")
+}
+
+// A success must be the §4 shape for its mode, or the run is red.
+func TestStrictSuccessDecoding(t *testing.T) {
+	ws := workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")})
+	pr := map[string]string{"GITHUB_EVENT_NAME": "pull_request"}
+	x := res("MCPServer", "team-a", "x", "published", 1)
+	for name, tc := range map[string]struct {
+		code int
+		body string
+		env  map[string]string
+		want string
+	}{
+		"no kind":            {201, strings.Replace(results(x), `"kind":"ApplySet",`, "", 1), nil, txtUnexpected.text},
+		"wrong apiVersion":   {201, strings.Replace(results(x), `"apiVersion":"fleet.nav.no/v1alpha1"`, `"apiVersion":"v1"`, 1), nil, txtUnexpected.text},
+		"no contentHash":     {201, results(strings.Replace(x, `,"contentHash":"v1:sha256:aa"`, "", 1)), nil, txtUnexpected.text},
+		"pr no contentHash":  {200, results(strings.Replace(preview("x", "published", ""), `,"contentHash":"v1:sha256:aa"`, "", 1)), pr, txtUnexpected.text},
+		"pr with generation": {200, results(x), pr, txtProtocol.text},
+		"pr 201":             {201, results(preview("x", "published", "")), pr, txtProtocol.text},
+	} {
+		t.Run(name, func(t *testing.T) {
+			out := newFake(t, reply(tc.code, tc.body)).run(t, ws, tc.env)
+			if out.code != 1 {
+				t.Fatal(out.summary)
+			}
+			mustContain(t, out.summary, tc.want)
 		})
 	}
 }
