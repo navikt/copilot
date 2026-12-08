@@ -309,11 +309,16 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) (code int, g ver
 	}
 	// Recheck right before bytes leave: the lease may have ended while the token was fetched. Its start time seeds
 	// the watcher's freshness: lock wait and lookup count against the first interval.
+	// The check, lock wait included, must answer within one interval; a later success is an outage (503), like any
+	// other lookup failure that is not a verdict.
 	checked := time.Now()
-	if err := h.d.Authz.Revalidate(ctx, g); err != nil {
-		if errors.Is(err, vertexproxy.ErrNoAccess) {
-			return fail(http.StatusForbidden, "Forbidden")
-		}
+	pctx, pcancel := context.WithDeadline(ctx, checked.Add(revalidateEvery))
+	err = h.d.Authz.Revalidate(pctx, g)
+	pcancel()
+	if errors.Is(err, vertexproxy.ErrNoAccess) {
+		return fail(http.StatusForbidden, "Forbidden")
+	}
+	if err != nil || !time.Now().Before(checked.Add(revalidateEvery)) {
 		return fail(http.StatusServiceUnavailable, "ServiceUnavailable")
 	}
 	var streaming atomic.Bool

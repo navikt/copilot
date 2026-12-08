@@ -126,7 +126,12 @@ func TestMCPTokenTarget(t *testing.T) {
 	if _, ok := f.targets.Load("api://dev-gcp.copilot.fleet-gateway/.default"); !ok {
 		t.Error("texas never asked for fleet-gateway's target")
 	}
-	h2 := <-got
+	var h2 http.Header
+	select {
+	case h2 = <-got:
+	default:
+		t.Fatal("gateway was not called")
+	}
 	if a := h2.Get("Authorization"); a != "Bearer token-for-api://dev-gcp.copilot.fleet-gateway/.default" || h2.Get("Fleet-Actor-Token") != tok {
 		t.Errorf("gateway got Authorization %q, actor token equal: %v", a, h2.Get("Fleet-Actor-Token") == tok)
 	}

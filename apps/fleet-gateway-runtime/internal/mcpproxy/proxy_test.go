@@ -53,7 +53,8 @@ type fakeAuthz struct {
 	ended    atomic.Bool
 	revalErr atomic.Value // error
 	revals   atomic.Int32
-	hang     atomic.Bool // Revalidate waits for its context, like a lookup stuck on the job lock
+	hang     atomic.Bool  // Revalidate waits for its context, like a lookup stuck on the job lock
+	slow     atomic.Int64 // Revalidate sleeps this long, ignoring its context, then succeeds
 }
 
 func (a *fakeAuthz) Authorize(context.Context, vertexproxy.Actor, string) (vertexproxy.Grant, error) {
@@ -66,6 +67,10 @@ func (a *fakeAuthz) Authorize(context.Context, vertexproxy.Actor, string) (verte
 
 func (a *fakeAuthz) Revalidate(ctx context.Context, g vertexproxy.Grant) error {
 	a.revals.Add(1)
+	if d := time.Duration(a.slow.Load()); d > 0 {
+		time.Sleep(d)
+		return nil
+	}
 	if a.hang.Load() {
 		<-ctx.Done()
 		return ctx.Err()
@@ -602,9 +607,17 @@ func TestOverloadRefused(t *testing.T) {
 			t.Fatalf("only %d calls reached the gateway", r.gwHits.Load())
 		}
 	}
-	resp := r.do(http.MethodPost, "/mcp/team/srv", jwt, nil, "{}")
+	defer close(release)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, r.proxy.URL+"/mcp/team/srv", strings.NewReader("{}"))
+	req.Header.Set("Authorization", "Bearer "+jwt)
+	resp, err := http.DefaultTransport.RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
 	b, _ := io.ReadAll(resp.Body)
-	close(release)
 	if resp.StatusCode != 503 || resp.Header.Get("Retry-After") != "5" || !strings.Contains(string(b), `"kind":"Status"`) {
 		t.Errorf("17th: %d %q %s", resp.StatusCode, resp.Header.Get("Retry-After"), b)
 	}
@@ -613,6 +626,19 @@ func TestOverloadRefused(t *testing.T) {
 	defer r.verbose.Unlock()
 	if !strings.Contains(r.log.String(), `"status":503`) {
 		t.Errorf("refusal not audited: %s", r.log.String())
+	}
+}
+
+// Guard: the check before dispatch is bounded; a success after its deadline sends nothing upstream (503).
+func TestLatePreSendSuccessSendsNothing(t *testing.T) {
+	fastRevalidate(t)
+	r := newRig(t, ok, 0, 0)
+	r.authz.slow.Store(int64(150 * time.Millisecond))
+	if c := r.do(http.MethodPost, "/mcp/team/srv", jwt, nil, "{}").StatusCode; c != 503 {
+		t.Errorf("status %d, want 503", c)
+	}
+	if r.gwHits.Load() != 0 {
+		t.Error("gateway reached after a late check")
 	}
 }
 
@@ -654,8 +680,8 @@ func runWatch(t *testing.T, delay func() time.Duration, d time.Duration) (start 
 // Guard: healthy revalidations answering in 35-40 ms (lookups every 50 ms) never cancel. A schedule that counts from the
 // previous answer, not from a fixed start, drifts past the 100 ms window and fails this.
 func TestWatchJitteredHealthyKeepsStream(t *testing.T) {
-	n := 0
-	_, c := runWatch(t, func() time.Duration { n++; return time.Duration(35+5*(n%2)) * time.Millisecond }, 1500*time.Millisecond)
+	var n atomic.Int32
+	_, c := runWatch(t, func() time.Duration { return time.Duration(35+5*(n.Add(1)%2)) * time.Millisecond }, 1500*time.Millisecond)
 	if c != 0 {
 		t.Errorf("cancelled after %s", c)
 	}
