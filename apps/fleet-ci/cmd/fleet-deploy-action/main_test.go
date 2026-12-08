@@ -696,5 +696,11 @@ func TestDryRunPreview(t *testing.T) {
 	if out = newFake(t, reply(200, refused)).run(t, ws, pr); out.code == 0 {
 		t.Fatal("a refused object passed the dry run")
 	}
-	mustContain(t, out.summary, "ContentBlocked")
+	mustContain(t, out.summary, "Innholdet er blokkert")
+	mustNotContain(t, out.summary, "| Kind |")
+	sentinel := `{"status":{"replayed":true,"results":[],"causes":[{"field":"spec.objects[0]","reason":"SENTINEL-7"}]}}`
+	out = newFake(t, reply(200, sentinel)).run(t, ws, pr)
+	mustContain(t, out.summary, "Blir avvist")
+	mustNotContain(t, out.summary, "SENTINEL")
+	mustNotContain(t, out.summary, "Lagret resultat")
 }

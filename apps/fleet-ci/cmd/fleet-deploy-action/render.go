@@ -302,10 +302,13 @@ func renderSuccess(v view, resp *response, submitted []object) summary {
 
 	s := summary{ok: true}
 	s.title(v)
-	if as.Status.Replayed {
+	// A dry run is never stored, so a replay flag on it is not believed.
+	if as.Status.Replayed && !v.dryRun {
 		s.b.WriteString("> Lagret resultat fra en tidligere kjøring av samme commit. Det viser ikke dagens tilstand.\n\n")
 	}
-	s.b.WriteString("| Kind | Namespace | Navn | Resultat |\n|---|---|---|---|\n")
+	if len(as.Status.Results) > 0 {
+		s.b.WriteString("| Kind | Namespace | Navn | Resultat |\n|---|---|---|---|\n")
+	}
 	for _, r := range as.Status.Results {
 		s.b.WriteString("| " + code(r.Kind) + " | " + code(r.Namespace) + " | " + code(r.Name) + " | " + resultLine(v, r) + " |\n")
 	}
@@ -313,7 +316,7 @@ func renderSuccess(v view, resp *response, submitted []object) summary {
 		s.ok = false
 		s.b.WriteString("\n### Blir avvist\n\n")
 		for _, c := range *as.Status.Causes {
-			s.b.WriteString("- " + fieldLabel(c.Field) + ": " + code(c.Reason) + "\n")
+			s.b.WriteString("- " + fieldLabel(c.Field) + ": " + causeText(c.Reason) + "\n")
 		}
 	}
 	if !v.dryRun {
@@ -363,4 +366,20 @@ func driftList(s *summary, ds []drift, typ, heading string) {
 func hasDrift(body []byte) bool {
 	var as applyStatus
 	return json.Unmarshal(body, &as) == nil && as.Status != nil && len(as.Status.Drift) > 0
+}
+
+// Fixed text per cause reason in a dry run; the core's reason string itself is never shown.
+var causeTexts = map[string]string{
+	"ContentBlocked":     "Innholdet er blokkert i fleet.",
+	"RosRequired":        "Krever ROS (`spec.rosRef`).",
+	"ChangedOutsideGit":  "Endret i /fleet etter siste publisering. Gjør repoet likt /fleet, eller angre endringen i /fleet.",
+	"ExistsOutsideGit":   "Finnes allerede i /fleet. Slett den i /fleet eller gi den nytt navn i repoet.",
+	"PersonDraftPending": "En person har en endring som venter på godkjenning i /fleet.",
+}
+
+func causeText(reason string) string {
+	if t, ok := causeTexts[reason]; ok {
+		return t
+	}
+	return "Blir avvist."
 }

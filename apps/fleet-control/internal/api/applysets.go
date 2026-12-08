@@ -94,7 +94,7 @@ func (s *server) applySets(w http.ResponseWriter, r *http.Request) {
 			writeObject(w, http.StatusOK, previewOut{APIVersion: apiGroupVersion, Kind: "ApplySet", Status: previewStatus{Causes: []previewCause{}}})
 			return
 		}
-		out, perr := db.previewApply(r.Context(), c, objs, s.devPublish)
+		out, perr := db.previewApply(r.Context(), c, claims, b.Metadata.UID, objs, s.devPublish)
 		if perr != nil {
 			writeCIStatus(w, r, perr)
 			return

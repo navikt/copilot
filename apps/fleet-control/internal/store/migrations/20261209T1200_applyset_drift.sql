@@ -1,11 +1,8 @@
--- #3599 part 3: the expected state gains hashes. content_hash is the spec hash
--- of the generation the apply left live (pending, else published);
--- managed_meta_hash covers the labels and annotations the row had. CI never
--- writes either, so a /fleet edit of them shows as a change outside Git.
--- binding_objects is new in part 2 and empty everywhere, so NOT NULL is safe.
-ALTER TABLE binding_objects
-    ADD COLUMN content_hash      TEXT NOT NULL,
-    ADD COLUMN managed_meta_hash TEXT NOT NULL;
+-- #3599 part 3: the expected state gains the spec hash of the generation the
+-- apply left live (pending, else published). Labels and annotations are not
+-- part of it: CI never writes them, /fleet owns them. NULL is a row from
+-- before this migration; the next apply fills it.
+ALTER TABLE binding_objects ADD COLUMN content_hash TEXT;
 
 -- Decision 4: an object this binding created and last wrote, absent from a
 -- later apply, gets a deletion proposal. It names the object by uid and the

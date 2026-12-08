@@ -107,7 +107,11 @@ Noen endringer må godkjennes av en annen på teamet før de blir publisert. Da 
 
 ## Slette
 
-Fjerner du en fil, lager publiseringen et sletteforslag i stedet for å slette. Oppsummeringen viser «Sletteforslag opprettet». Slett på /fleet.
+Fjerner du en fil, sletter ikke publiseringen noe. Fleet lagrer et sletteforslag, og oppsummeringen viser «Sletteforslag opprettet». Bekreftelse av sletteforslag kommer senere. Legger du filen tilbake før det, faller forslaget bort.
+
+Bare objekter som er opprettet fra dette repoet, og som sist ble endret fra Git, får sletteforslag. Objekter som er laget eller endret i /fleet, får det aldri.
+
+Etiketter (`labels`) og annotasjoner (`annotations`) styres i /fleet. Publiseringen endrer dem ikke, og en endring av dem i /fleet stopper ikke neste publisering.
 
 Gir du en fil nytt navn fra `.yaml` til `.yml`, blir den ignorert. Da viser oppsummeringen et sletteforslag og den ignorerte filen ved siden av.
 

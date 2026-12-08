@@ -1,12 +1,17 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"os"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/navikt/copilot/fleet-control/internal/auth"
 )
 
 func prToken(c map[string]any) { c["event_name"], c["ref"] = "pull_request", "refs/pull/1/merge" }
@@ -61,7 +66,7 @@ func TestRealPostgresApplySetExtraAndReAdd(t *testing.T) {
 	a, b := readServerJSON("team-a", "a", "", "", "t1"), readServerJSON("team-a", "b", "", "", "t1")
 	e.applyAt(http.StatusCreated, "", shaN(1), "", a, b)
 	d := driftOf(t, e.applyAt(http.StatusCreated, "", shaN(2), "", a))
-	if len(d) != 2 || d[1].Type != "Extra" || d[1].Name != "b" || d[1].LiveGeneration == nil || *d[1].LiveGeneration != 1 {
+	if len(d) != 2 || d[1].Type != "Extra" || d[1].Name != "b" || d[1].LiveGeneration != nil {
 		t.Fatalf("dropped object: %+v", d)
 	}
 	e.applyAt(http.StatusCreated, "", shaN(3), "", a)
@@ -90,6 +95,7 @@ func TestRealPostgresApplySetExtraOnlyOwnCI(t *testing.T) {
 			e.want(http.StatusOK, "PUT", nsBase+"team-a/mcpservers/b", person("A111111"), readServerJSON("team-a", "b", m.Metadata.ResourceVersion, "fleet", "t1"))
 		},
 		"other binding": sql(`UPDATE server_versions SET binding_uid = gen_random_uuid() WHERE name = 'b'`),
+		"revoked":       sql(`UPDATE servers SET status = 'revoked', published_version = 1, pending_version = NULL WHERE name = 'b'`),
 		"recreated":     sql(`UPDATE servers SET uid = gen_random_uuid() WHERE name = 'b'`),
 		"not created":   sql(`UPDATE binding_objects SET created_by_binding = false WHERE name = 'b'`),
 	} {
@@ -162,5 +168,62 @@ func TestRealPostgresApplySetPreviewCause(t *testing.T) {
 	}
 	if strings.Contains(raw, "message") {
 		t.Error("server prose in a pull_request answer")
+	}
+}
+
+// A row from before content_hash existed (NULL) is not a conflict on its own; the next apply fills it.
+func TestRealPostgresApplySetNullContentHash(t *testing.T) {
+	e := newApplySetEnv(t)
+	e.boundBinding("team-a", "app", ciRepo)
+	e.applyAt(http.StatusCreated, "", shaN(1), "v1")
+	e.exec(`UPDATE binding_objects SET content_hash = NULL`)
+	e.applyAt(http.StatusCreated, "", shaN(2), "v2")
+	if e.count(`SELECT count(*) FROM binding_objects WHERE content_hash LIKE 'v1:sha256:%'`) != 1 {
+		t.Error("the apply did not fill content_hash")
+	}
+}
+
+// The preview re-checks the binding in its own snapshot: revoked after resolution, it answers 403.
+func TestRealPostgresApplySetPreviewRevokedAfterResolution(t *testing.T) {
+	e := newApplySetEnv(t)
+	uid := verifiedBinding(t, e)
+	gh := ciClaims(func(c *auth.GitHubClaims) { c.EventName, c.Ref = "pull_request", "refs/pull/1/merge" })
+	if _, err := e.db.previewApply(context.Background(), ciCaller, gh, uid, nil, false); err != nil {
+		t.Fatalf("live binding: %v", err)
+	}
+	e.exec(`UPDATE repository_bindings SET revoked_at = now()`)
+	_, err := e.db.previewApply(context.Background(), ciCaller, gh, uid, nil, false)
+	if se, ok := err.(*statusError); !ok || se.code != http.StatusForbidden {
+		t.Fatalf("revoked binding previewed: %v", err)
+	}
+}
+
+// The preview runs in a READ ONLY, REPEATABLE READ transaction, asserted inside it.
+func TestRealPostgresApplySetPreviewReadOnly(t *testing.T) {
+	e := newApplySetEnv(t)
+	verifiedBinding(t, e)
+	var ro, iso string
+	previewTxHook = func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT current_setting('transaction_read_only'), current_setting('transaction_isolation')`).Scan(&ro, &iso)
+	}
+	t.Cleanup(func() { previewTxHook = nil })
+	if code, _, raw := e.postApplyRaw(applyBody("team-a", "app"), prToken); code != http.StatusOK {
+		t.Fatalf("preview: %d %s", code, raw)
+	}
+	if ro != "on" || iso != "repeatable read" {
+		t.Fatalf("preview tx: read_only %q, isolation %q", ro, iso)
+	}
+}
+
+// The preview runs the expected-state guard: a server made in /fleet is ExistsOutsideGit, with no live value.
+func TestRealPostgresApplySetPreviewExpectedState(t *testing.T) {
+	e := newApplySetEnv(t)
+	verifiedBinding(t, e)
+	e.want(http.StatusCreated, "POST", nsBase+"team-a/mcpservers", person("A111111"), readServerJSON("team-a", "svc", "", "", "t1"))
+	code, _, raw := e.postApplyRaw(applyBody("team-a", "app"), prToken)
+	var o previewOut
+	if err := json.Unmarshal([]byte(raw), &o); err != nil || code != http.StatusOK || len(*o.Status.Results) != 0 ||
+		len(o.Status.Causes) != 1 || o.Status.Causes[0].Reason != ReasonExistsOutsideGit {
+		t.Fatalf("preview of a /fleet server: %d %s", code, raw)
 	}
 }

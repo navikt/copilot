@@ -299,18 +299,38 @@ func (d *DB) applyObjects(ctx context.Context, c caller, gh *auth.GitHubClaims, 
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
+		cands, err := extraCandidates(ctx, tx, uid, objs)
+		if err != nil {
+			return err
+		}
 		rows := make([]serverRow, len(objs))
 		created := make([]bool, len(objs))
-		for i, o := range objs {
-			tag, ierr := tx.Exec(ctx, `INSERT INTO servers (namespace, name, status, labels, annotations) VALUES ($1, $2, 'draft', '{}', '{}') ON CONFLICT DO NOTHING`,
-				o.sv.Namespace, o.sv.Name)
-			if ierr != nil {
-				return busy(ierr)
+		// Every row this apply reads under lock, the objects and the deletion candidates, locked in one pass
+		// sorted by name (one namespace), before submitServerTx can take the route lock.
+		for i, j := 0, 0; i < len(objs) || j < len(cands); {
+			if j == len(cands) || i < len(objs) && objs[i].sv.Name < cands[j].name {
+				o := objs[i]
+				tag, ierr := tx.Exec(ctx, `INSERT INTO servers (namespace, name, status, labels, annotations) VALUES ($1, $2, 'draft', '{}', '{}') ON CONFLICT DO NOTHING`,
+					o.sv.Namespace, o.sv.Name)
+				if ierr != nil {
+					return busy(ierr)
+				}
+				created[i] = tag.RowsAffected() == 1
+				if rows[i], err = lockServerRow(ctx, tx, o.sv.Namespace, o.sv.Name); err != nil {
+					return busy(err)
+				}
+				i++
+				continue
 			}
-			created[i] = tag.RowsAffected() == 1
-			if rows[i], err = lockServerRow(ctx, tx, o.sv.Namespace, o.sv.Name); err != nil {
-				return busy(err)
+			row, lerr := lockServerRow(ctx, tx, cands[j].ns, cands[j].name)
+			switch {
+			case errors.Is(lerr, errV1NotFound):
+			case lerr != nil:
+				return busy(lerr)
+			default:
+				cands[j].row = &row
 			}
+			j++
 		}
 		var causes []Cause
 		for i, o := range objs {
@@ -372,7 +392,7 @@ func (d *DB) applyObjects(ctx context.Context, c caller, gh *auth.GitHubClaims, 
 			res.Status.Results = append(res.Status.Results, applyResultOut{Kind: "MCPServer", Namespace: o.sv.Namespace, Name: o.sv.Name,
 				Result: resultOf(r.Outcome), Generation: r.Generation, ContentHash: r.ContentHash})
 		}
-		extra, err := proposeDeletions(ctx, tx, c, uid, gh.SHA, objs)
+		extra, err := proposeDeletions(ctx, tx, c, uid, gh.SHA, cands)
 		if err != nil {
 			return err
 		}
@@ -431,14 +451,32 @@ type previewOut struct {
 	Status     previewStatus `json:"status"`
 }
 
-// previewApply is the dry run against a verified binding: decideSubmit per object in a READ ONLY transaction,
-// so it can neither write nor lock. An object the submit would refuse is a cause with its reason only.
-func (d *DB) previewApply(ctx context.Context, c caller, objs []applyObject, dev bool) (previewOut, error) {
+// previewTxHook runs first in the preview transaction; tests use it to look inside.
+var previewTxHook func(context.Context, pgx.Tx) error
+
+// previewApply is the dry run against a verified binding, in one READ ONLY, REPEATABLE READ transaction so it
+// can neither write nor lock and sees one snapshot: the binding re-checked (same uid, the token's repository
+// and owner, approved, verified, not revoked), then per object the expected-state guard and decideSubmit. An
+// object the apply would refuse is a cause with its reason only, never a live value.
+func (d *DB) previewApply(ctx context.Context, c caller, gh *auth.GitHubClaims, uid string, objs []applyObject, dev bool) (previewOut, error) {
 	out := previewOut{APIVersion: apiGroupVersion, Kind: "ApplySet", Status: previewStatus{Causes: []previewCause{}}}
 	results := []previewResultOut{}
 	out.Status.Results = &results
-	err := pgx.BeginTxFunc(ctx, d.pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+	err := pgx.BeginTxFunc(ctx, d.pool, pgx.TxOptions{AccessMode: pgx.ReadOnly, IsoLevel: pgx.RepeatableRead}, func(tx pgx.Tx) error {
 		results, out.Status.Causes = results[:0], out.Status.Causes[:0]
+		if previewTxHook != nil {
+			if err := previewTxHook(ctx, tx); err != nil {
+				return err
+			}
+		}
+		b, err := scanBindingRow(tx.QueryRow(ctx, `SELECT `+repoBindingCols+` FROM repository_bindings WHERE uid = $1::uuid`, uid))
+		if errors.Is(err, errV1NotFound) || err == nil && (b.Spec.RepositoryID != gh.RepositoryID ||
+			b.Spec.RepositoryOwnerID != gh.RepositoryOwnerID || !bindingLive(b) || b.Status.DeclarationVerifiedAt == nil) {
+			return stErr(http.StatusForbidden, ReasonForbidden, "the repository binding is no longer approved")
+		}
+		if err != nil {
+			return err
+		}
 		for _, o := range objs {
 			row, err := scanServerRow(tx.QueryRow(ctx, `SELECT `+serverRowCols+` FROM servers s WHERE s.namespace = $1 AND s.name = $2`,
 				o.sv.Namespace, o.sv.Name))
@@ -448,6 +486,16 @@ func (d *DB) previewApply(ctx context.Context, c caller, objs []applyObject, dev
 			}
 			if err != nil {
 				return err
+			}
+			if !created {
+				reason, gerr := expectedState(ctx, tx, uid, row, o.hash)
+				if gerr != nil {
+					return gerr
+				}
+				if reason != "" {
+					out.Status.Causes = append(out.Status.Causes, previewCause{Field: o.field(), Reason: reason})
+					continue
+				}
 			}
 			dec, err := decideSubmit(ctx, tx, c, row, o.Spec, created, dev)
 			if err != nil {
@@ -494,8 +542,8 @@ var outsideGitText = map[string]string{
 
 // expectedState is the expected-state guard on a locked row this transaction did not create. A live pending draft from a person with
 // other content: PersonDraftPending. No row for this binding: ExistsOutsideGit (never adopted). Revoked, or
-// uid, published or pending pointer, live content hash or labels and annotations unlike what the last apply
-// left (a /fleet edit, label edit, rollback or recreate):
+// uid, published or pending pointer or live content hash unlike what the last apply left (a /fleet edit,
+// rollback or recreate; a NULL hash from before the hash existed is not compared):
 // ChangedOutsideGit, unless the content equals what is published (recovery; the state is then recorded).
 // Approval of this binding's pending generation since then is expected.
 func expectedState(ctx context.Context, tx pgx.Tx, uid string, row serverRow, hash string) (string, error) {
@@ -518,12 +566,13 @@ func expectedState(ctx context.Context, tx pgx.Tx, uid string, row serverRow, ha
 	if row.Status == "revoked" {
 		return ReasonChangedOutsideGit, nil
 	}
-	var objUID, content, meta, liveContent, liveMeta string
+	var objUID, liveContent string
+	var content *string
 	var pub, pend *int
-	err = tx.QueryRow(ctx, `SELECT bo.object_uid::text, bo.published_generation, bo.pending_generation, bo.content_hash, bo.managed_meta_hash,
-		`+liveContentSQL+`, `+liveMetaSQL+` FROM binding_objects bo JOIN servers s ON s.namespace = bo.namespace AND s.name = bo.name
+	err = tx.QueryRow(ctx, `SELECT bo.object_uid::text, bo.published_generation, bo.pending_generation, bo.content_hash,
+		`+liveContentSQL+` FROM binding_objects bo JOIN servers s ON s.namespace = bo.namespace AND s.name = bo.name
 		WHERE bo.binding_uid = $1::uuid AND bo.kind = 'MCPServer' AND bo.namespace = $2 AND bo.name = $3`, uid, row.NS, row.Name).
-		Scan(&objUID, &pub, &pend, &content, &meta, &liveContent, &liveMeta)
+		Scan(&objUID, &pub, &pend, &content, &liveContent)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ReasonExistsOutsideGit, nil
 	}
@@ -532,7 +581,7 @@ func expectedState(ctx context.Context, tx pgx.Tx, uid string, row serverRow, ha
 	}
 	same := func(a, b *int) bool { return a == nil && b == nil || a != nil && b != nil && *a == *b }
 	approved := pend != nil && same(row.Published, pend) && row.Pending == nil
-	if objUID == row.UID && (same(row.Published, pub) && same(row.Pending, pend) || approved) && liveContent == content && liveMeta == meta {
+	if objUID == row.UID && (same(row.Published, pub) && same(row.Pending, pend) || approved) && (content == nil || *content == liveContent) {
 		return "", nil
 	}
 	var published *string
@@ -549,23 +598,20 @@ func expectedState(ctx context.Context, tx pgx.Tx, uid string, row serverRow, ha
 	return ReasonChangedOutsideGit, nil
 }
 
-// The live content hash (pending generation, else published) and the labels and annotations hash of servers
-// row s, the same in recordObject and expectedState. Unknown is ”, never equal to a stored hash.
-const (
-	liveContentSQL = `COALESCE((SELECT v.spec_hash FROM server_versions v WHERE v.namespace = s.namespace AND v.name = s.name
-		AND v.version = COALESCE(s.pending_version, s.published_version)), '')`
-	liveMetaSQL = `encode(sha256(convert_to(s.labels::text || ' ' || s.annotations::text, 'UTF8')), 'hex')`
-)
+// liveContentSQL is the spec hash of servers row s's live generation (pending, else published), the same in
+// recordObject and expectedState. Unknown is the empty string, never equal to a stored hash.
+const liveContentSQL = `COALESCE((SELECT v.spec_hash FROM server_versions v WHERE v.namespace = s.namespace AND v.name = s.name
+	AND v.version = COALESCE(s.pending_version, s.published_version)), '')`
 
 // recordObject stores the row as this apply left it: the expected state of the next apply.
 func recordObject(ctx context.Context, tx pgx.Tx, uid, ns, name string, created bool) error {
 	_, err := tx.Exec(ctx, `INSERT INTO binding_objects (binding_uid, kind, namespace, name, object_uid, published_generation, pending_generation,
-		content_hash, managed_meta_hash, created_by_binding)
-		SELECT $1::uuid, 'MCPServer', s.namespace, s.name, s.uid, s.published_version, s.pending_version, `+liveContentSQL+`, `+liveMetaSQL+`, $4
+		content_hash, created_by_binding)
+		SELECT $1::uuid, 'MCPServer', s.namespace, s.name, s.uid, s.published_version, s.pending_version, `+liveContentSQL+`, $4
 		FROM servers s WHERE s.namespace = $2 AND s.name = $3
 		ON CONFLICT (binding_uid, kind, namespace, name) DO UPDATE SET object_uid = EXCLUDED.object_uid,
 			published_generation = EXCLUDED.published_generation, pending_generation = EXCLUDED.pending_generation,
-			content_hash = EXCLUDED.content_hash, managed_meta_hash = EXCLUDED.managed_meta_hash, updated_at = now()`,
+			content_hash = EXCLUDED.content_hash, updated_at = now()`,
 		uid, ns, name, created)
 	return err
 }
@@ -584,50 +630,70 @@ func invalidateProposals(ctx context.Context, tx pgx.Tx, c caller, row serverRow
 	return auditV1(ctx, tx, c, "deletion_proposal_invalidated", "MCPServer", row.NS, row.Name, &gen, map[string]any{"origin": originCI})
 }
 
-// proposeDeletions is decision 4: an object this binding created whose latest generation is from this binding
-// through CI, and which the apply no longer has, is Extra and gets one open deletion proposal on its uid and
-// latest generation. A server made or last changed in /fleet is never proposed. A server recreated under the
-// same name has another uid and is not this binding's object.
-func proposeDeletions(ctx context.Context, tx pgx.Tx, c caller, uid, sha string, objs []applyObject) ([]driftOut, error) {
+type extraCandidate struct {
+	ns, name, objUID string
+	row              *serverRow // locked; nil when the server is gone
+}
+
+// extraCandidates reads, before any lock, the objects this binding created that the apply no longer has,
+// sorted by name. proposeDeletions decides on them only after they are locked.
+func extraCandidates(ctx context.Context, tx pgx.Tx, uid string, objs []applyObject) ([]extraCandidate, error) {
 	present := make([]string, len(objs))
 	for i, o := range objs {
 		present[i] = o.sv.Namespace + "/" + o.sv.Name
 	}
-	rows, err := tx.Query(ctx, `SELECT s.namespace, s.name, s.uid::text, v.version FROM binding_objects bo
-		JOIN servers s ON s.namespace = bo.namespace AND s.name = bo.name AND s.uid = bo.object_uid
-		JOIN LATERAL (SELECT version, origin, binding_uid FROM server_versions x WHERE x.namespace = s.namespace AND x.name = s.name
-			ORDER BY version DESC LIMIT 1) v ON true
-		WHERE bo.binding_uid = $1::uuid AND bo.kind = 'MCPServer' AND bo.created_by_binding AND s.status <> 'revoked'
-			AND v.origin = 'ci' AND v.binding_uid = $1::uuid AND NOT (s.namespace || '/' || s.name = ANY($2))
-		ORDER BY s.namespace, s.name`, uid, present)
+	rows, err := tx.Query(ctx, `SELECT namespace, name, object_uid::text FROM binding_objects
+		WHERE binding_uid = $1::uuid AND kind = 'MCPServer' AND created_by_binding AND NOT (namespace || '/' || name = ANY($2))
+		ORDER BY name`, uid, present)
 	if err != nil {
 		return nil, err
 	}
-	type extra struct {
-		ns, name, uid string
-		gen           int
-	}
-	found, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (extra, error) {
-		var e extra
-		return e, r.Scan(&e.ns, &e.name, &e.uid, &e.gen)
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (extraCandidate, error) {
+		var e extraCandidate
+		return e, r.Scan(&e.ns, &e.name, &e.objUID)
 	})
-	if err != nil {
-		return nil, err
-	}
+}
+
+// proposeDeletions is decision 4 on the locked candidates: still the same object (uid), not revoked, with a
+// live generation (pending, else published), and its latest generation from this binding through CI. Each
+// gets one open deletion proposal on its uid and live generation. A server made or last changed in /fleet is
+// never proposed; one recreated under the same name has another uid.
+func proposeDeletions(ctx context.Context, tx pgx.Tx, c caller, uid, sha string, cands []extraCandidate) ([]driftOut, error) {
 	out := []driftOut{}
-	for _, e := range found {
+	for _, e := range cands {
+		r := e.row
+		if r == nil || r.UID != e.objUID || r.Status == "revoked" || r.Latest == 0 {
+			continue
+		}
+		live := r.Pending
+		if live == nil {
+			live = r.Published
+		}
+		if live == nil {
+			continue
+		}
+		var origin string
+		var by *string
+		if err := tx.QueryRow(ctx, `SELECT origin, binding_uid::text FROM server_versions WHERE namespace = $1 AND name = $2 AND version = $3`,
+			r.NS, r.Name, r.Latest).Scan(&origin, &by); err != nil {
+			return nil, err
+		}
+		if origin != originCI || by == nil || *by != uid {
+			continue
+		}
 		tag, err := tx.Exec(ctx, `INSERT INTO deletion_proposals (object_uid, observed_generation, binding_uid, kind, namespace, name, sha)
 			VALUES ($1::uuid, $2, $3::uuid, 'MCPServer', $4, $5, $6) ON CONFLICT (object_uid) WHERE invalidated_at IS NULL DO NOTHING`,
-			e.uid, e.gen, uid, e.ns, e.name, sha)
+			r.UID, *live, uid, r.NS, r.Name, sha)
 		if err != nil {
 			return nil, err
 		}
 		if tag.RowsAffected() == 1 {
-			if err = auditV1(ctx, tx, c, "deletion_proposed", "MCPServer", e.ns, e.name, &e.gen, map[string]any{"origin": originCI}); err != nil {
+			if err = auditV1(ctx, tx, c, "deletion_proposed", "MCPServer", r.NS, r.Name, live, map[string]any{"origin": originCI}); err != nil {
 				return nil, err
 			}
 		}
-		out = append(out, driftOut{APIVersion: apiGroupVersion, Kind: "MCPServer", Namespace: e.ns, Name: e.name, Type: "Extra", LiveGeneration: &e.gen})
+		// liveGeneration is what serves in fleet: omitted when nothing is published.
+		out = append(out, driftOut{APIVersion: apiGroupVersion, Kind: "MCPServer", Namespace: r.NS, Name: r.Name, Type: "Extra", LiveGeneration: r.Published})
 	}
 	return out, nil
 }
