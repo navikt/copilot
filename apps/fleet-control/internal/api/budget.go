@@ -50,7 +50,7 @@ func jobSpend(ctx context.Context, tx pgx.Tx, jobID int64) (used int64, err erro
 // caller holds the job row lock.
 func killOverBudget(ctx context.Context, tx pgx.Tx, jobID int64, team string, detail map[string]any) error {
 	var before, after string
-	err := tx.QueryRow(ctx, `UPDATE runtime_jobs j SET command = 'kill', updated_at = now(),
+	err := tx.QueryRow(ctx, `UPDATE runtime_jobs j SET command = 'kill', updated_at = now(), `+systemStop("j", keepKill, stopBudgetExceeded, "''", true)+`,
 			state = CASE j.state WHEN 'queued' THEN 'killed' ELSE j.state END
 		FROM runtime_jobs o WHERE o.id = j.id AND j.id = $1 AND j.state IN ('queued', 'leased') AND j.command <> 'kill'
 		RETURNING o.state, j.state`, jobID).Scan(&before, &after)

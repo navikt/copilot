@@ -178,6 +178,14 @@ Kill switches in `runtime_kill_switches`, scope `global` or `team:<name>`
 (`004_runtime_jobs.sql:39-40`). Conditions: `Queued`, `Running`, `Succeeded`, `Failed` (also for `cancelled`, reason `Cancelled`), `Killed`
 (`scanJob` in `api/apis_jobs.go`).
 
+A stopped job's true condition has the cause as reason and the stop request's reason (at most 500
+characters) as message: `Cancelled`, `Killed`, `KillSwitch`, `SandboxRejected`, `BudgetExceeded`,
+`DeadlineExceeded`, `BindingNarrowed`, `BindingRevoked`, `ProfilePrincipalChanged`, `ProfileNotLive`.
+`status.stoppedBy` is the Actor: a person (`displayName` when known, and `team`), an app (`clientID`,
+`team`), or `System` when fleet-control stopped it. It never holds an ident or oid. The first stop
+wins, except that a kill replaces a cancel and a sandbox rejection replaces a pending cancel.
+Jobs stopped before `runtime_jobs.stop` existed keep the state name as reason and have no `stoppedBy`.
+
 ### Transitions
 
 | # | From | Event | To | Actor | Preconditions | Audit | HTTP |

@@ -187,6 +187,13 @@ func TestRealPostgresAgentJobPerson(t *testing.T) {
 	if condOfV1(done.Status.Conditions, "Failed").Status != "True" || done.Status.CompletionTime == nil || done.Metadata.ResourceVersion == j.Metadata.ResourceVersion {
 		t.Fatalf("cancelled: %+v", done)
 	}
+	if c := condOfV1(done.Status.Conditions, "Failed"); c.Reason != "Cancelled" || c.Message != "test" {
+		t.Errorf("cancelled condition: %+v", c)
+	}
+	if by := done.Status.StoppedBy; by == nil || by.Kind != "User" || by.Team != "team-a" || by.Name != "" {
+		t.Errorf("stoppedBy: %+v", by)
+	}
+	noIdentInActor(t, done.Status.StoppedBy)
 	e.wantReason(409, ReasonJobNotActive, "POST", base+"/first/termination", person("A111111"), `{"mode":"Kill"}`)
 	// Both job actions keep the oid next to the NAVident (#2763).
 	var missing int

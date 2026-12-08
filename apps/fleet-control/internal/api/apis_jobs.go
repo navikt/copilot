@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -62,6 +63,9 @@ type AgentJobStatus struct {
 	AgentProfile *BoundProfile `json:"agentProfile,omitempty"`
 	// Mcp is the person's MCP access for the job (#3744); absent when none was set up.
 	Mcp *McpStatus `json:"mcp,omitempty"`
+	// StoppedBy is who cancelled or killed the job; System for fleet-control itself. Absent on
+	// jobs stopped before it was recorded. Never carries an ident or oid.
+	StoppedBy *Actor `json:"stoppedBy,omitempty"`
 }
 
 // AgentJob is the AgentJob resource.
@@ -270,7 +274,8 @@ func ordererKey(c caller) (string, string) {
 
 const jobCols = `j.id, j.name, j.kind, j.params::text, j.state, j.on_expiry, j.attempts, j.max_attempts, j.result::text,
 	j.created_by, j.created_by_kind, COALESCE(j.created_by_client_id, ''), j.created_by_oid IS NOT NULL AND j.created_by_kind IS NOT NULL, j.orderer_client_id, j.submitted_spec::text, j.agent_profile_generation,
-	j.resource_version, j.created_at, j.updated_at, (SELECT min(l.created_at) FROM runtime_leases l WHERE l.job_id = j.id), j.mcp_until, j.mcp_reason, EXISTS (SELECT 1 FROM runtime_orderer_tokens t WHERE t.job_id = j.id)`
+	j.resource_version, j.created_at, j.updated_at, (SELECT min(l.created_at) FROM runtime_leases l WHERE l.job_id = j.id), j.mcp_until, j.mcp_reason, EXISTS (SELECT 1 FROM runtime_orderer_tokens t WHERE t.job_id = j.id),
+	j.stop, (SELECT n.name FROM person_names n WHERE j.stop->>'kind' = 'User' AND n.ident = j.stop->>'by')`
 
 // jobWhere selects the caller's own jobs in a team: $1 team, $2 client, $3 subject.
 const jobWhere = ` FROM runtime_jobs j WHERE j.team = $1 AND j.orderer_client_id = $2 AND j.orderer_subject = $3`
@@ -341,8 +346,10 @@ func scanJob(row pgx.Row, ns string) (int64, AgentJob, error) {
 		started, mcpUntil     *time.Time
 		mcpReason             *string
 		mcpStored             bool
+		stop                  *jobStop
+		stopName              *string
 	)
-	err := row.Scan(&id, &name, &kind, &params, &state, &onExpiry, &attempts, &maxAttempts, &result, &by, &byKind, &byAzp, &byKnown, &client, &spec, &profileGen, &rv, &created, &updated, &started, &mcpUntil, &mcpReason, &mcpStored)
+	err := row.Scan(&id, &name, &kind, &params, &state, &onExpiry, &attempts, &maxAttempts, &result, &by, &byKind, &byAzp, &byKnown, &client, &spec, &profileGen, &rv, &created, &updated, &started, &mcpUntil, &mcpReason, &mcpStored, &stop, &stopName)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, AgentJob{}, errV1NotFound
 	}
@@ -394,7 +401,42 @@ func scanJob(row pgx.Row, ns string) (int64, AgentJob, error) {
 		cond("Failed", state == "failed" || state == "cancelled", reason, 1, updated),
 		cond("Killed", state == "killed", reason, 1, updated),
 	}
+	// A stopped job's true condition says why; a row from before the stop was recorded keeps the state name.
+	if done && state != "succeeded" && stop != nil && stop.Cause != "" {
+		c := &st.Conditions[3]
+		if state == "killed" {
+			c = &st.Conditions[4]
+		}
+		c.Reason, c.Message = stop.Cause, stop.Message
+		st.StoppedBy = stop.actor(ns, stopName)
+	}
 	return id, j, nil
+}
+
+// jobStop is runtime_jobs.stop. By is the person's ident or the app and is never sent.
+type jobStop struct {
+	Cause   string `json:"cause"`
+	Kind    string `json:"kind"`
+	By      string `json:"by"`
+	Client  string `json:"client"`
+	Message string `json:"message"`
+}
+
+// actor is who stopped the job in team ns: a person by name and team, an app by client id, or fleet-control.
+func (s jobStop) actor(ns string, name *string) *Actor {
+	switch s.Kind {
+	case "System":
+		return &Actor{Kind: "System", Name: "fleet-control"}
+	case "Application":
+		return &Actor{Kind: "Application", Name: cmp.Or(s.Client, s.By), ClientID: cmp.Or(s.Client, s.By), Team: ns}
+	case "User":
+		a := &Actor{Kind: "User", ClientID: s.Client, Team: ns}
+		if name != nil {
+			a.DisplayName = *name
+		}
+		return a
+	}
+	return nil
 }
 
 func upperFirst(s string) string {

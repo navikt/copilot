@@ -204,6 +204,9 @@ func TestPublish_PrincipalChange_CancelsNonFinal(t *testing.T) {
 	if n := e.count(`SELECT count(*) FROM audit_events WHERE action = 'job_cancel' AND detail->>'reason' = $1`, ReasonProfilePrincipalChanged); n != 1 {
 		t.Fatalf("cancel audit rows: %d", n)
 	}
+	var id int64
+	_ = e.db.pool.QueryRow(context.Background(), `SELECT id FROM runtime_jobs`).Scan(&id)
+	wantStopped(t, e.db, id, "Failed", ReasonProfilePrincipalChanged, "System", "")
 }
 
 // Threat 8: a lease whose job principal is not the profile's is not live.

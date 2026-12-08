@@ -24,8 +24,8 @@ type Metadata = {
   annotations?: Record<string, string>;
 };
 export type Condition = { type: string; status: string; reason: string; message?: string; lastTransitionTime?: string };
-// name is the NAVident; displayName is the person's name, absent on older rows.
-type Actor = { kind?: string; name: string; displayName?: string };
+// name is the NAVident; displayName is the person's name, absent on older rows. team is the team they acted in.
+type Actor = { kind?: string; name: string; displayName?: string; team?: string; clientID?: string };
 export type ServerRef = { group: string; kind: string; namespace: string; name: string };
 
 export type MCPServerSpec = {

@@ -550,12 +550,12 @@ func lockWorkloads(ctx context.Context, tx pgx.Tx, ns, name string, gen int) err
 // cancelBindingJobs stops the binding's queued and leased jobs. With keep set,
 // only jobs whose client id is not a workload in generation keep.
 func cancelBindingJobs(ctx context.Context, tx pgx.Tx, c caller, ns, name string, keep *int, reason string) error {
-	rows, err := tx.Query(ctx, `UPDATE runtime_jobs j SET command = 'cancel', state = CASE WHEN j.state = 'queued' THEN 'cancelled' ELSE j.state END, updated_at = now()
+	rows, err := tx.Query(ctx, `UPDATE runtime_jobs j SET command = 'cancel', state = CASE WHEN j.state = 'queued' THEN 'cancelled' ELSE j.state END, updated_at = now(), `+stopSet("j", keepAny, "$4", "'System'", "'fleet-control'", "''", "''", false)+`
 		FROM workload_binding_resources br
-		WHERE br.namespace = $1 AND br.name = $2 AND j.workload_binding_uid = br.uid AND j.state IN ('queued', 'leased')
+		WHERE br.namespace = $1 AND br.name = $2 AND j.workload_binding_uid = br.uid AND j.state IN ('queued', 'leased') AND j.command <> 'kill'
 		  AND ($3::int IS NULL OR NOT EXISTS (SELECT 1 FROM workload_binding_workloads bw
 			WHERE bw.namespace = $1 AND bw.name = $2 AND bw.generation = $3 AND bw.client_id = j.workload_client_id))
-		RETURNING j.id, j.team`, ns, name, keep)
+		RETURNING j.id, j.team`, ns, name, keep, reason)
 	if err != nil {
 		return err
 	}
