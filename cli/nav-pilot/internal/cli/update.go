@@ -887,7 +887,6 @@ func applyE2ESeams(info *BuildInfo) {
 	// copilot version, the MCP policy went unchecked. No journey relies on
 	// these deadlines firing.
 	cpltCommandTimeout = 30 * time.Second
-	providerpkg.IsCpltTimeout = 30 * time.Second
 	providerpkg.MCPPolicyTimeout = 30 * time.Second
 	if tok := os.Getenv("NAV_PILOT_E2E_KEYCHAIN_TOKEN"); tok != "" {
 		_ = saveToken(storedToken{AccessToken: tok})

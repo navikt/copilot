@@ -369,6 +369,65 @@ func TestCopilotProbeVector(t *testing.T) {
 	}
 }
 
+func TestCpltVersionRejectsAliasToCopilot(t *testing.T) {
+	previous := cpltVersionOut
+	cpltVersionOut = ""
+	t.Cleanup(func() { cpltVersionOut = previous })
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	marker := filepath.Join(dir, "probed")
+	t.Setenv("PROBE_MARKER", marker)
+	if err := testhome.WriteExec(filepath.Join(dir, "copilot"), "#!/bin/sh\n: > \"$PROBE_MARKER\"\necho 'GitHub Copilot CLI 1.0.81'\n"); err != nil {
+		t.Fatal(err)
+	}
+	for _, link := range [][2]string{{"cplt", "hop"}, {"hop", "copilot"}} {
+		if err := os.Symlink(link[1], filepath.Join(dir, link[0])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out, err := probeCpltVersion(); !errors.Is(err, errCpltNotFound) || out != "" {
+		t.Errorf("cplt version = %q, %v; want missing cplt", out, err)
+	}
+	if cpltVersionOut != "" {
+		t.Errorf("cplt cache contains %q", cpltVersionOut)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("plain Copilot was probed: %v", err)
+	}
+}
+
+func TestCpltVersionRejectsNpmCopilotAlias(t *testing.T) {
+	previous := cpltVersionOut
+	cpltVersionOut = ""
+	t.Cleanup(func() { cpltVersionOut = previous })
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	marker := filepath.Join(dir, "probed")
+	t.Setenv("PROBE_MARKER", marker)
+	loader := filepath.Join(dir, "node_modules", "@github", "copilot", "npm-loader.js")
+	if err := os.MkdirAll(filepath.Dir(loader), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := testhome.WriteExec(loader, "#!/bin/sh\n: > \"$PROBE_MARKER\"\necho 'GitHub Copilot CLI 1.0.81'\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(loader, filepath.Join(dir, "copilot")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("copilot", filepath.Join(dir, "cplt")); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := probeCpltVersion(); !errors.Is(err, errCpltNotFound) || out != "" {
+		t.Errorf("cplt version = %q, %v; want missing cplt", out, err)
+	}
+	if cpltVersionOut != "" {
+		t.Errorf("cplt cache contains %q", cpltVersionOut)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("Copilot's npm loader was probed: %v", err)
+	}
+}
+
 // fakeCpltOnPath puts an inert executable named cplt at the front of PATH, so
 // vector tests resolve a binary without any real cplt being installed.
 func fakeCpltOnPath(t *testing.T) {
@@ -552,9 +611,6 @@ func TestCheckPakkeClientCompatibility(t *testing.T) {
 	})
 }
 
-// The Tier 1 probe has to run the binary the launch runs. Probing through cplt
-// regardless refused a valid Tier 1 launch — plain `copilot` on PATH, no cplt
-// anywhere — with "cplt not found in PATH" (#815 review).
 func TestLaunchProbeFollowsTheSelectedBinary(t *testing.T) {
 	capture := func(t *testing.T) (*string, *[]string) {
 		t.Helper()
@@ -570,17 +626,14 @@ func TestLaunchProbeFollowsTheSelectedBinary(t *testing.T) {
 		return &name, &args
 	}
 
-	t.Run("plain copilot is probed directly", func(t *testing.T) {
+	t.Run("plain copilot is not probed without cplt", func(t *testing.T) {
 		fakeCopilotOnPath(t)
-		name, args := capture(t)
-		if _, err := probeLaunchClientVersion("copilot"); err != nil {
-			t.Fatalf("probeLaunchClientVersion: %v", err)
+		name, _ := capture(t)
+		if _, err := probeLaunchClientVersion("copilot"); err == nil || !strings.Contains(err.Error(), "install cplt to launch Copilot") {
+			t.Errorf("probeLaunchClientVersion = %v, want the cplt install hint", err)
 		}
-		if filepath.Base(*name) != "copilot" {
-			t.Errorf("probe ran %q, want the plain copilot binary", *name)
-		}
-		if !slices.Equal(*args, []string{"--version"}) {
-			t.Errorf("probe args = %v, want just --version", *args)
+		if *name != "" {
+			t.Errorf("unexpected version probe for %q", *name)
 		}
 	})
 
@@ -618,8 +671,7 @@ func TestLaunchProbeFollowsTheSelectedBinary(t *testing.T) {
 }
 
 // fakeCopilotOnPath puts a plain, non-cplt `copilot` on an otherwise empty PATH:
-// the Tier 1 install the review is about. FindCopilotCLI runs it to tell the two
-// apart, so the version output must not look like cplt's.
+// the Tier 1 install the review is about.
 func fakeCopilotOnPath(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()

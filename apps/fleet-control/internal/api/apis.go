@@ -21,7 +21,7 @@ import (
 // API v1alpha1 (#2748, design: copilot-intern fleet/api-v1alpha1.md v0.6).
 // Kubernetes-shaped JSON over REST on Postgres. Writing a spec proposes it;
 // another person in the owner team approves the exact content by generation
-// and contentHash. /admin/v1 runs beside it until PR 4.
+// and contentHash.
 
 const (
 	apiGroup        = "fleet.nav.no"
@@ -38,13 +38,16 @@ type apisRequest struct {
 // Actor is who did something. Name is the NAVident for a User. The Entra
 // oid is stored but never part of an Actor.
 type Actor struct {
-	// Kind is empty only for rows written before 005 or by /admin/v1: the
+	// Kind is empty only for rows written before 005: the
 	// code never guesses it from the name.
 	Kind     string `json:"kind,omitempty"`
 	Name     string `json:"name"`
 	ClientID string `json:"clientID,omitempty"`
 	// DisplayName is the person's name from person_names, empty when unknown.
 	DisplayName string `json:"displayName,omitempty"`
+	// Team is the team the actor acted in, so a person without a known name
+	// still has something to show (#3717).
+	Team string `json:"team,omitempty"`
 }
 
 // ObjectMeta is the metadata every resource carries. On POST and PUT the
@@ -186,6 +189,28 @@ type caller struct {
 	// Azp is the authenticated token's azp on every route, recorded in the
 	// audit row's actor_client_id.
 	Azp string
+	// CI marks a CI submission (the fleet-deploy applyset path): its origin
+	// is CI even when a person's identity comes with it.
+	CI bool
+	// BindingUID and CIActorID identify a CI submission: the repository
+	// binding it came through and GitHub's numeric actor_id.
+	BindingUID string
+	CIActorID  int64
+	// CIAudit is added to every audit row a CI caller writes (sha, run_id, ...).
+	CIAudit map[string]any
+}
+
+// An MCPServer generation's origin: a person in /fleet, or CI. CI is never
+// self-approved (design part 9 B3).
+const originPerson, originCI = "person", "ci"
+
+// origin is person only for a person via my-copilot (kind User, no app
+// client, not marked CI); anything else is CI.
+func (c caller) origin() string {
+	if c.Kind == "" && c.ClientID == "" && c.Oid != "" && !c.CI {
+		return originPerson
+	}
+	return originCI
 }
 
 func (c caller) in(team string) bool { return slices.Contains(c.Teams, team) }
@@ -224,6 +249,10 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
 		ident, email, oid, azp, displayName, err := a.Orderer(ctx, r.Header.Get("Authorization"), adminClientID, delegated)
+		if errors.Is(err, auth.ErrAppToken) && kind == "repositorybindings" {
+			writeStatus(w, r, kind, stErr(http.StatusUnauthorized, ReasonPersonTokenRequired, "repository bindings take a person's token, not an app token"))
+			return
+		}
 		if errors.Is(err, auth.ErrUnauthorized) {
 			writeStatus(w, r, kind, stErr(http.StatusUnauthorized, ReasonPersonTokenRequired, "a person's token with NAVident and oid is required"))
 			return
@@ -268,7 +297,7 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 	}
 }
 
-// apisRoutes mounts v1alpha1. Like /admin/v1 it needs the admin client.
+// apisRoutes mounts v1alpha1. It needs the admin client.
 func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID string, teams auth.TeamDirectory) {
 	if adminClientID == "" {
 		return
@@ -305,9 +334,28 @@ func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID str
 		{"POST " + ns + "agentprofiles/{name}/approval", "agentprofiles", approveProfile},
 		{"POST " + ns + "agentprofiles/{name}/revocation", "agentprofiles", s.revokeProfile},
 		{"GET " + ns + "agentprofiles/{name}/history", "agentprofiles", historyOf("AgentProfile", agentActionsV1, s.teamReader)},
+		{"GET " + ns + "workloadbindings", "workloadbindings", s.listBindingsNS},
+		{"POST " + ns + "workloadbindings", "workloadbindings", s.createWB},
+		{"GET " + ns + "workloadbindings/{name}", "workloadbindings", s.getBinding},
+		{"PUT " + ns + "workloadbindings/{name}", "workloadbindings", s.putBinding},
+		{"DELETE " + ns + "workloadbindings/{name}", "workloadbindings", methodNotAllowed},
+		{"POST " + ns + "workloadbindings/{name}/approval", "workloadbindings", s.approveBindingAs(roleTeam)},
+		{"POST " + ns + "workloadbindings/{name}/revocation", "workloadbindings", s.revokeBindingHTTP},
+		{"GET " + ns + "workloadbindings/{name}/history", "workloadbindings", historyOf("WorkloadBinding", nil, s.teamReader)},
+		{"GET " + ns + "repositorybindings", "repositorybindings", listRepoBindings},
+		{"POST " + ns + "repositorybindings", "repositorybindings", s.createBinding},
+		{"GET " + ns + "repositorybindings/{name}", "repositorybindings", getRepoBinding},
+		{"PUT " + ns + "repositorybindings/{name}", "repositorybindings", bindingNotAllowed},
+		{"DELETE " + ns + "repositorybindings/{name}", "repositorybindings", bindingNotAllowed},
+		{"POST " + ns + "repositorybindings/{name}/approval", "repositorybindings", s.approveBinding},
+		{"POST " + ns + "repositorybindings/{name}/revocation", "repositorybindings", revokeBinding},
 	}
 	for _, rt := range routes {
-		mux.HandleFunc(rt.pattern, s.apis(a, adminClientID, teams, rt.kind, rt.h))
+		h := s.apis(a, adminClientID, teams, rt.kind, rt.h)
+		if rt.pattern == "GET "+apisPrefix+"/agentprofiles" {
+			h = s.withProfileQueue(h)
+		}
+		mux.HandleFunc(rt.pattern, h)
 	}
 	for pattern, h := range map[string]apisHandler{
 		"GET " + ns + "agentjobs":                     listJobsV1,
@@ -316,6 +364,18 @@ func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID str
 		"POST " + ns + "agentjobs/{name}/termination": terminateJobV1,
 	} {
 		mux.HandleFunc(pattern, s.apisFor(a, adminClientID, teams, "agentjobs", true, h))
+	}
+}
+
+// withProfileQueue sends ?awaitingOperatorApproval to the operator group's queue, behind its own
+// group check. Without the operator group configured the team list answers, which refuses it with 400.
+func (s *server) withProfileQueue(team http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if q := s.profileQueue; q != nil && r.URL.Query().Has("awaitingOperatorApproval") {
+			q(w, r)
+			return
+		}
+		team(w, r)
 	}
 }
 
@@ -333,7 +393,9 @@ func discovery(w http.ResponseWriter, _ *http.Request, _ caller, _ *DB) error {
 			res("mcpservers", "MCPServer", "get", "list", "create", "update"),
 			res("mcpservercatalogentries", "MCPServerCatalogEntry", "get", "list"),
 			res("agentprofiles", "AgentProfile", "get", "list", "create", "update"),
+			res("workloadbindings", "WorkloadBinding", "get", "list", "create", "update"),
 			res("agentjobs", "AgentJob", "get", "list", "create"),
+			res("repositorybindings", "RepositoryBinding", "get", "list", "create"),
 		},
 	})
 	return nil
@@ -470,7 +532,7 @@ type AuditEvent struct {
 	Detail     json.RawMessage `json:"detail,omitempty"`
 }
 
-var agentActionsV1 = []string{"agent_profile_submitted", "agent_profile_access_granted", "agent_profile_team_approved", "agent_profile_app_approved", "agent_profile_published", "agent_profile_revoked", "agent_profile_access_revoked", "metadata_updated", "approval_expired"}
+var agentActionsV1 = []string{"agent_profile_submitted", "agent_profile_access_granted", "agent_profile_team_approved", "agent_profile_published", "agent_profile_revoked", "agent_profile_access_revoked", "metadata_updated", "approval_expired"}
 
 // historyOf serves the audit trail to whoever may read the resource: for an
 // MCPServer also the platform team, which approves it.

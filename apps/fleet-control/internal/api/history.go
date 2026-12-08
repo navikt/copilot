@@ -17,8 +17,11 @@ func (d *DB) rememberName(ctx context.Context, ident, name string) error {
 // history returns the newest events for one resource, and whether it exists.
 func (d *DB) history(ctx context.Context, kind, ns, name string, legacy []string, limit int) ([]AuditEvent, bool, error) {
 	table := "servers"
-	if kind == "AgentProfile" {
+	switch kind {
+	case "AgentProfile":
 		table = "agent_profile_resources"
+	case "WorkloadBinding":
+		table = "workload_binding_resources"
 	}
 	var found bool
 	if err := d.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+table+` WHERE namespace = $1 AND name = $2)`, ns, name).Scan(&found); err != nil || !found {

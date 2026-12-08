@@ -18,16 +18,21 @@ func tableRoutes(t *testing.T) http.Handler {
 	s := newServer()
 	s.leaseLookup = true
 	s.operatorGroup = operatorGroupID
+	s.orderer = testOrderer()
 	a := testAuthz(t)
 	if err := a.WithRuntimeGateway(runtimeGatewayID, "dev-gcp"); err != nil {
 		t.Fatal(err)
 	}
+	if err := a.WithFleetCI(fleetCIID); err != nil {
+		t.Fatal(err)
+	}
+	s.ci, _ = testCIVerifier(t)
 	return s.routes(a, adminID, testTeams, testRuntimeAuth(t))
 }
 
 func tablePath(pattern string) (method, path string) {
 	method, path, _ = strings.Cut(pattern, " ")
-	return method, strings.NewReplacer("{namespace}", "team-a", "{name}", "x").Replace(path)
+	return method, strings.NewReplacer("{namespace}", "team-a", "{name}", "x", "{jobId}", "1").Replace(path)
 }
 
 // Each row admits exactly its callers: the others get 401 (wrong token kind) or 403 (an app the row does not list).
@@ -38,31 +43,38 @@ func TestRouteTableMatrix(t *testing.T) {
 		callerRegistry:       registryID,
 		callerRuntimeGateway: runtimeGatewayID,
 		callerRuntimeWorker:  runtimeID,
+		callerFleetCI:        ciEntra,
 		callerOperatorGroup:  groupTok(adminID, "A111111", operatorGroupID),
 		"person-no-group":    groupTok(adminID, "A111111"),
 		"unknown-app":        otherRuntimeID,
 	}
 	// Written out here, not read from routeTable, so a widened row turns this test red.
 	want := map[string][]callerType{
-		"GET /internal/v1/snapshots/routes":                                                        {callerGateway},
-		"GET /internal/v1/snapshots/registry":                                                      {callerRegistry},
-		"GET /internal/v1/runtime/leases":                                                          {callerRuntimeGateway},
-		"POST /runtime/v1/claim":                                                                   {callerRuntimeWorker},
-		"POST /runtime/v1/heartbeat":                                                               {callerRuntimeWorker},
-		"POST /runtime/v1/complete":                                                                {callerRuntimeWorker},
-		"POST /runtime/v1/fail":                                                                    {callerRuntimeWorker},
-		"GET /apis/fleet.nav.no/v1alpha1/killswitches":                                             {callerOperatorGroup},
-		"POST /apis/fleet.nav.no/v1alpha1/killswitches/global/engage":                              {callerOperatorGroup},
-		"POST /apis/fleet.nav.no/v1alpha1/killswitches/global/release":                             {callerOperatorGroup},
-		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/killswitches/team/engage":         {callerOperatorGroup},
-		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/killswitches/team/release":        {callerOperatorGroup},
-		"GET /apis/fleet.nav.no/v1alpha1/runtimebindings":                                          {callerOperatorGroup},
-		"POST /apis/fleet.nav.no/v1alpha1/runtimebindings":                                         {callerOperatorGroup},
-		"GET /apis/fleet.nav.no/v1alpha1/runtimebindings/{name}":                                   {callerOperatorGroup},
-		"POST /apis/fleet.nav.no/v1alpha1/runtimebindings/{name}/approval":                         {callerOperatorGroup},
-		"POST /apis/fleet.nav.no/v1alpha1/runtimebindings/{name}/revocation":                       {callerOperatorGroup},
-		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentprofiles/{name}/appapproval":  {callerOperatorGroup},
-		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentprofiles/{name}/appapproval": {callerOperatorGroup},
+		"GET /internal/v1/snapshots/routes":                                                                {callerGateway},
+		"GET /internal/v1/snapshots/registry":                                                              {callerRegistry},
+		"GET /internal/v1/runtime/leases":                                                                  {callerRuntimeGateway, callerGateway},
+		"POST /internal/v1/runtime/leases/{jobId}/budget":                                                  {callerRuntimeGateway},
+		"GET /internal/v1/runtime/orderertokens":                                                           {callerGateway},
+		"POST /runtime/v1/claim":                                                                           {callerRuntimeWorker},
+		"POST /runtime/v1/heartbeat":                                                                       {callerRuntimeWorker},
+		"POST /runtime/v1/complete":                                                                        {callerRuntimeWorker},
+		"POST /runtime/v1/fail":                                                                            {callerRuntimeWorker},
+		"POST /apis/fleet.nav.no/v1alpha1/applysets":                                                       {callerFleetCI},
+		"GET /apis/fleet.nav.no/v1alpha1/killswitches":                                                     {callerOperatorGroup},
+		"POST /apis/fleet.nav.no/v1alpha1/killswitches/global/engage":                                      {callerOperatorGroup},
+		"POST /apis/fleet.nav.no/v1alpha1/killswitches/global/release":                                     {callerOperatorGroup},
+		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/killswitches/team/engage":                 {callerOperatorGroup},
+		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/killswitches/team/release":                {callerOperatorGroup},
+		"GET /apis/fleet.nav.no/v1alpha1/runtimebindings":                                                  {callerOperatorGroup},
+		"POST /apis/fleet.nav.no/v1alpha1/runtimebindings":                                                 {callerOperatorGroup},
+		"GET /apis/fleet.nav.no/v1alpha1/runtimebindings/{name}":                                           {callerOperatorGroup},
+		"POST /apis/fleet.nav.no/v1alpha1/runtimebindings/{name}/approval":                                 {callerOperatorGroup},
+		"POST /apis/fleet.nav.no/v1alpha1/runtimebindings/{name}/revocation":                               {callerOperatorGroup},
+		"GET /apis/fleet.nav.no/v1alpha1/workloadbindings":                                                 {callerOperatorGroup},
+		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/workloadbindings/{name}/operatorapproval":  {callerOperatorGroup},
+		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/workloadbindings/{name}/operatorapproval": {callerOperatorGroup},
+		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentprofiles/{name}/operatorapproval":     {callerOperatorGroup},
+		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentprofiles/{name}/operatorapproval":    {callerOperatorGroup},
 	}
 	if len(want) != len(routeTable) {
 		t.Errorf("routeTable has %d routes, want %d", len(routeTable), len(want))
@@ -80,9 +92,23 @@ func TestRouteTableMatrix(t *testing.T) {
 		for typ, tok := range tokens {
 			got := do(t, h, method, path, tok, "{}").Code
 			switch {
+			// fleet-ci passes the gate, then lacks the GitHub token: 401. Every other caller there: 403.
+			case allowed[0] == callerFleetCI:
+				want := http.StatusForbidden
+				if typ == callerFleetCI {
+					want = http.StatusUnauthorized
+				}
+				if got != want {
+					t.Errorf("%s as %s: status %d, want %d", pattern, typ, got, want)
+				}
 			case slices.Contains(allowed, typ):
 				if got == http.StatusUnauthorized || got == http.StatusForbidden || got == http.StatusNotFound {
 					t.Errorf("%s as %s: status %d, want admitted", pattern, typ, got)
+				}
+			// ciGuard keeps fleet-ci off every other route, person routes included.
+			case typ == callerFleetCI:
+				if got != http.StatusForbidden {
+					t.Errorf("%s as %s: status %d, want 403", pattern, typ, got)
 				}
 			case personRoute != isPerson(typ):
 				if got != http.StatusUnauthorized {

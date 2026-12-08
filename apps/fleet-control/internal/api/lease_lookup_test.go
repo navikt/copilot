@@ -83,8 +83,8 @@ func TestLeaseLookupAuth(t *testing.T) {
 		want        int
 	}{
 		{"missing", "", http.StatusUnauthorized},
-		// Only the Vertex proxy may look up leases (#3575); the fleet-gateway row was removed.
-		{"gateway", gatewayID, http.StatusForbidden},
+		// The Vertex proxy (#3575) and fleet-gateway's agent ingress (#3768); no database here, so 503 past the guard.
+		{"gateway", gatewayID, http.StatusServiceUnavailable},
 		{"registry", registryID, http.StatusForbidden},
 		{"profile", appClientID, http.StatusForbidden},
 		{"audience", rtClaims + `"aud":"unexpected"}`, http.StatusUnauthorized},
@@ -137,6 +137,7 @@ func claimedLeaseForLookup(t *testing.T) (*jobEnv, Lease, string) {
 	e.h = s.routes(runtimeGatewayAuthz(t), adminID, testTeams, testRuntimeAuth(t))
 	e.srv = s
 	id := e.createJob(`{"kind":"review","params":{"repo":"navikt/lease-test"},"max_attempts":3}`)
+	bindApp(t, e.db, id)
 	token := tok(1)
 	code, l := e.claim(token)
 	if code != http.StatusOK || l.JobID != id || l.LeaseID == "" {
@@ -156,11 +157,11 @@ func TestRealPostgresLeaseLookupHappyPath(t *testing.T) {
 	if json.Unmarshal(r.Body.Bytes(), &l) != nil || json.Unmarshal(r.Body.Bytes(), &fields) != nil {
 		t.Fatal("invalid lease JSON")
 	}
-	if _, ok := fields["claim_token"]; ok || len(fields) != 8 || fields["params"] != nil || l.Command != "continue" {
+	if _, ok := fields["claim_token"]; ok || len(fields) != 11 || fields["params"] != nil || l.Command != "continue" {
 		t.Fatalf("lookup returned fields outside the lease contract: %s", r.Body)
 	}
-	if l.Attempt != 1 || l.ProfileClientID != appClientID {
-		t.Errorf("attempt %d, profile client %q; want 1 and the profile's published client", l.Attempt, l.ProfileClientID)
+	if l.Attempt != 1 || l.WorkloadClientID == nil || *l.WorkloadClientID != appClientID {
+		t.Errorf("attempt %d, workload client %v; want 1 and the job's client", l.Attempt, l.WorkloadClientID)
 	}
 	if l.JobID != claim.JobID || l.Team != claim.Team || l.LeaseID != claim.LeaseID ||
 		!l.LeaseExpiresAt.Equal(claim.LeaseExpiresAt) || l.LeaseTTLSeconds <= 0 || l.LeaseTTLSeconds > claim.LeaseTTLSeconds {
@@ -168,13 +169,42 @@ func TestRealPostgresLeaseLookupHappyPath(t *testing.T) {
 	}
 }
 
-// The profile client comes from the core's own profile row; a profile that is not live answers 404 like no lease.
+// fleet-gateway reads the job's principal and its pinned profile generation's grants from the same answer (#3768).
+func TestRealPostgresLeaseLookupGrants(t *testing.T) {
+	e, claim, _ := claimedLeaseForLookup(t)
+	var ns, name, uid string
+	var gen int
+	var grants string
+	if err := e.db.pool.QueryRow(t.Context(), `SELECT j.submitted_spec->'agentProfile'->>'namespace', j.submitted_spec->'agentProfile'->>'name', j.agent_profile_generation, g.spec->'grants', r.uid::text
+		FROM runtime_jobs j JOIN agent_profile_generations g ON g.namespace = j.submitted_spec->'agentProfile'->>'namespace'
+		AND g.name = j.submitted_spec->'agentProfile'->>'name' AND g.generation = j.agent_profile_generation
+		JOIN agent_profile_resources r ON r.namespace = g.namespace AND r.name = g.name WHERE j.id = $1`, claim.JobID).Scan(&ns, &name, &gen, &grants, &uid); err != nil {
+		t.Fatal(err)
+	}
+	var spec []AgentGrantV1
+	if err := json.Unmarshal([]byte(grants), &spec); err != nil || len(spec) == 0 {
+		t.Fatalf("fixture has no grants: %s", grants)
+	}
+	r := lookupLease(t, e.h, claim.JobID, gatewayID)
+	var l ActiveLease
+	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &l) != nil {
+		t.Fatalf("gateway lookup = %d %s, want 200", r.Code, r.Body)
+	}
+	if l.Principal != PrincipalDelegated || uid == "" || l.Profile != (LeaseProfile{ns, name, gen, uid}) || len(l.Grants) != len(spec) {
+		t.Fatalf("principal %q profile %+v grants %+v; want Delegated %s/%s gen %d and %d grants", l.Principal, l.Profile, l.Grants, ns, name, gen, len(spec))
+	}
+	if g := l.Grants[0]; g.Route != spec[0].ServerRef.key() || g.MaxRisk != strings.ToLower(spec[0].MaxRisk) || strings.Join(g.Tools, ",") != strings.Join(spec[0].AllowedTools, ",") {
+		t.Errorf("grant %+v does not match the generation's %+v", g, spec[0])
+	}
+}
+
+// A profile or binding that is not live answers 404 like no lease.
 func TestRealPostgresLeaseLookupProfile(t *testing.T) {
 	for _, tc := range []struct{ name, sql string }{
-		{"unverified", `UPDATE agent_profile_generations SET identity_verified_at = NULL`},
-		{"generation_client_mismatch", `UPDATE agent_profile_generations SET entra_client_id = '66666666-6666-4666-8666-666666666666'`},
-		{"published_client_missing", `UPDATE agent_profile_resources SET published_client_id = NULL`},
 		{"already_revoked", `UPDATE agent_profile_resources SET revoked = true`},
+		{"binding_profile_changed", `UPDATE workload_binding_generations SET spec = jsonb_set(spec, '{profileRef,name}', '"other"')`},
+		{"job_client_not_live", `UPDATE runtime_jobs SET workload_client_id = '66666666-6666-4666-8666-666666666666'`},
+		{"app_job_without_binding", `UPDATE runtime_jobs SET workload_binding_uid = NULL, workload_client_id = NULL, orderer_client_id = '` + appClientID + `'`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e, l, _ := claimedLeaseForLookup(t)
@@ -272,13 +302,13 @@ func TestRealPostgresLeaseLookupFinished(t *testing.T) {
 func TestRealPostgresLeaseLookupKilled(t *testing.T) {
 	e, l, _ := claimedLeaseForLookup(t)
 	by := caller{Ident: "A111111"}
-	if err := e.db.SetKillSwitch(t.Context(), by, "team:team-a", true, "test", false); err != nil {
+	if err := e.db.SetKillSwitch(t.Context(), by, "team:team-a", true, "test"); err != nil {
 		t.Fatal(err)
 	}
 	if code, cmd := e.heartbeat(l.LeaseID); code != http.StatusOK || cmd != cmdKill {
 		t.Fatalf("heartbeat = %d %q, want 200 kill", code, cmd)
 	}
-	if err := e.db.SetKillSwitch(t.Context(), by, "team:team-a", false, "", false); err != nil {
+	if err := e.db.SetKillSwitch(t.Context(), by, "team:team-a", false, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := lookupLease(t, e.h, l.JobID, runtimeGatewayID).Code; got != http.StatusNotFound {
@@ -304,11 +334,10 @@ func TestRealPostgresLeaseLookupProfileChangesBetweenReads(t *testing.T) {
 			e.exec(`UPDATE agent_profile_resources SET revoked = true`)
 		})
 	})
-	// The profile stays live under a new identity; the client check in the lease read rejects it.
-	// One column at a time, so each predicate has its own test.
+	// The profile stays live but the binding stops; the binding check in the lease read rejects it.
 	for name, sql := range map[string]string{
-		"published_client_changes":  `UPDATE agent_profile_resources SET published_client_id = '66666666-6666-4666-8666-666666666666'`,
-		"generation_client_changes": `UPDATE agent_profile_generations SET entra_client_id = '66666666-6666-4666-8666-666666666666'`,
+		"binding_revoked":  `UPDATE workload_binding_resources SET revoked = true`,
+		"workload_removed": `UPDATE workload_binding_workloads SET live = false`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			e, l, _ := claimedLeaseForLookup(t)

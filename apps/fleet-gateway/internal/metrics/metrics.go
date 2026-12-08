@@ -132,7 +132,7 @@ func ObserveRateLimited(endpoint string) {
 }
 
 // denyReasons is the closed set of reason values on decision="deny".
-var denyReasons = []string{policy.ReasonNotListed, policy.ReasonAmbiguous, policy.ReasonHeaderMismatch, policy.ReasonRisk, "user_cap", "user_sse_cap"}
+var denyReasons = []string{policy.ReasonNotListed, policy.ReasonAmbiguous, policy.ReasonHeaderMismatch, policy.ReasonRisk, policy.ReasonAgentMethod, "user_cap", "user_sse_cap"}
 
 // ObserveMCPRequest bounds both extra labels: reason only on deny and only from
 // denyReasons; tool only when on the route's explicit list, else "other"

@@ -16,9 +16,6 @@ var dataCategories = []string{"Aapen", "Intern", "Fortrolig"}
 
 // validateServerSpec returns the normalised spec and the Server used to write the snapshot columns.
 func validateServerSpec(cluster, platform, ns, name string, spec MCPServerSpec) (MCPServerSpec, model.Server, error) {
-	if len(spec.Authorization) > 0 {
-		return spec, model.Server{}, invalid("spec.authorization", "spec.authorization is reserved and not supported in v1alpha1")
-	}
 	switch {
 	case spec.DataCategory == "StrengtFortrolig":
 		return spec, model.Server{}, invalid("spec.dataCategory", "StrengtFortrolig needs its own risk assessment and approval first")
@@ -79,8 +76,7 @@ func validateServerSpec(cluster, platform, ns, name string, spec MCPServerSpec) 
 	if err := registryKeyCase(spec.Registry); err != nil {
 		return spec, model.Server{}, err
 	}
-	var draft draftSpec
-	draft.Registry = spec.Registry
+	var route *model.Route
 	if u := spec.Upstream; u != nil {
 		if !dnsLabelRegex.MatchString(u.App) {
 			return spec, model.Server{}, invalid("spec.upstream.app", "must be a lowercase DNS label")
@@ -89,16 +85,11 @@ func validateServerSpec(cluster, platform, ns, name string, spec MCPServerSpec) 
 			return spec, model.Server{}, invalid("spec.allowedTools", "upstream needs at least one allowed tool")
 		}
 		spec.AllowedTools = slices.Sorted(slices.Values(spec.AllowedTools))
-		draft.Route = &struct {
-			Target      string   `json:"target"`
-			UpstreamURL string   `json:"upstream_url"`
-			Enabled     *bool    `json:"enabled"`
-			Tools       []string `json:"tools"`
-		}{Target: cluster + ":" + ns + ":" + u.App, UpstreamURL: u.URL, Tools: spec.AllowedTools}
+		route = &model.Route{Target: cluster + ":" + ns + ":" + u.App, UpstreamURL: u.URL, Enabled: true, Tools: spec.AllowedTools}
 	} else if len(spec.AllowedTools) > 0 {
 		return spec, model.Server{}, invalid("spec.allowedTools", "allowedTools needs upstream")
 	}
-	sv, err := validateDraft(cluster, ns, name, draft)
+	sv, err := validateServer(cluster, ns, name, route, spec.Registry)
 	if err != nil {
 		return spec, model.Server{}, invalid("spec", "%v", err)
 	}
@@ -176,7 +167,7 @@ var registryKeys = func() any {
 // encoding/json there would decode it, while reviewers and the approval view read the exact key.
 func registryKeyCase(raw json.RawMessage) error {
 	var v any
-	_ = json.Unmarshal(raw, &v) // unparsable: validateDraft refuses it
+	_ = json.Unmarshal(raw, &v) // unparsable: validateServer refuses it
 	return keyCase("spec.registry", v, registryKeys)
 }
 

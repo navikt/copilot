@@ -31,12 +31,7 @@
             }
           }
         ],
-        "identity": {
-          "app": "app-a",
-          "cluster": "dev-gcp",
-          "entraClientID": "00000000-0000-4000-8000-000000000001"
-        },
-        "mode": "Delegated",
+        "principal": "Delegated",
         "quota": {
           "dailyCalls": 2000,
           "dailyCallsPerUser": 200,
@@ -78,13 +73,6 @@
           {
             "lastTransitionTime": "2026-01-01T00:00:00Z",
             "observedGeneration": 1,
-            "reason": "ClientIDMatchesApp",
-            "status": "True",
-            "type": "IdentityVerified"
-          },
-          {
-            "lastTransitionTime": "2026-01-01T00:00:00Z",
-            "observedGeneration": 1,
             "reason": "Serving",
             "status": "True",
             "type": "Ready"
@@ -93,7 +81,7 @@
         "expiresAt": "2026-01-01T00:00:00Z",
         "grants": [
           {
-            "contentHash": "v1:sha256:0ae017a2be7b4a8ced6e7f3bd015ffaf4c5eecb775249c3f600ecca2af9afcc8",
+            "contentHash": "v1:sha256:bfabf9820810e807729a3dbf23d2853f31ca8a7833c82d897f6c4157d6a08461",
             "granted": true,
             "grantedAt": "2026-01-01T00:00:00Z",
             "grantedBy": {
@@ -108,9 +96,8 @@
             }
           }
         ],
-        "identityVerifiedAt": "2026-01-01T00:00:00Z",
         "observedGeneration": 1,
-        "publishedContentHash": "v1:sha256:98ba30770abedf80de08aa0d7202da9f4dbe24e52e5412ae2f2a0db7ce02bb8f",
+        "publishedContentHash": "v1:sha256:8542316f7bec8b220350d66721cf02385249afe77ad40c5fc78549780f351cf9",
         "publishedGeneration": 1,
         "submittedBy": {
           "kind": "User",

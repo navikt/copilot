@@ -49,7 +49,7 @@ func TestSetupDBRevokesReGrant(t *testing.T) {
 	t.Setenv("READWRITE_PGUSER", "fleet_login_test")
 	t.Setenv("READWRITE_PGPASSWORD", "test")
 	t.Setenv("READWRITE_PGSSLMODE", "disable")
-	rt, err := setupDB(ctx, "prod-gcp")
+	rt, err := setupDB(ctx)
 	if err != nil {
 		t.Fatalf("setupDB after re-grant: %v", err)
 	}
@@ -75,12 +75,12 @@ func TestSetupDBRefusesOwnerFallbackInNais(t *testing.T) {
 	t.Setenv("DB_URL", os.Getenv("TEST_DATABASE_URL"))
 	t.Setenv("READWRITE_PGHOST", "")
 	t.Setenv("NAIS_CLUSTER_NAME", "dev-gcp")
-	if db, err := setupDB(context.Background(), "prod-gcp"); err == nil {
+	if db, err := setupDB(context.Background()); err == nil {
 		db.Close()
 		t.Fatal("setupDB in Nais without READWRITE_PGHOST must fail")
 	}
 	t.Setenv("NAIS_CLUSTER_NAME", "")
-	db, err := setupDB(context.Background(), "prod-gcp")
+	db, err := setupDB(context.Background())
 	if err != nil {
 		t.Fatalf("local owner fallback: %v", err)
 	}

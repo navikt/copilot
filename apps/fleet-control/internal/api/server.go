@@ -40,6 +40,11 @@ type Config struct {
 	ProdCallerRoutes string
 	// ProdCallerSubs is FLEET_PROD_CALLER_SUBS, see parseProdSubs. Empty: nobody.
 	ProdCallerSubs string
+	// GitHubOrgID is FLEET_GITHUB_ORG_ID, the navikt organisation's numeric
+	// id. Zero: no repository binding can be created.
+	GitHubOrgID int64
+	// FleetCI verifies the GitHub token fleet-ci forwards. Nil: POST applysets is not mounted.
+	FleetCI *auth.GitHubVerifier
 }
 
 // API is the wired HTTP layer. The database arrives later, through Connect.
@@ -76,6 +81,10 @@ func New(cfg Config) (*API, error) {
 		slog.Warn("no Console service account bound: team lookups answer 503")
 	}
 	srv.operatorTeam = cfg.OperatorTeam
+	srv.ci = cfg.FleetCI
+	if srv.githubOrgID = cfg.GitHubOrgID; srv.githubOrgID == 0 {
+		slog.Warn("FLEET_GITHUB_ORG_ID empty: repository bindings cannot be created")
+	}
 	if cfg.OperatorGroupID != "" && !uuidRegex.MatchString(cfg.OperatorGroupID) {
 		return nil, errors.New("FLEET_CONTROL_OPERATOR_GROUP_ID must be a lowercase UUID")
 	}
@@ -91,6 +100,12 @@ func New(cfg Config) (*API, error) {
 	sweepEvery, err := sweepIntervalFromEnv()
 	if err != nil {
 		return nil, err
+	}
+	if srv.orderer, err = ordererTokensFromEnv(); err != nil {
+		return nil, err
+	}
+	if srv.orderer != nil && ra == nil {
+		return nil, errors.New("FLEET_ORDERER_TOKEN_KMS_KEY needs FLEET_RUNTIME_CLIENT_IDS, whose sweep deletes the tokens")
 	}
 	nodstopp, err := nodstoppFromEnv()
 	if err != nil {
@@ -108,7 +123,7 @@ func (a *API) Handler() http.Handler { return a.handler }
 // Connect retries the database until ctx ends, then serves from it and starts
 // the job sweep when the runtime API is enabled.
 func (a *API) Connect(ctx context.Context) {
-	db, err := connect(ctx, a.srv.cluster)
+	db, err := connect(ctx)
 	if err != nil {
 		slog.Error("database setup failed; snapshots stay unavailable", "error", err)
 		return
@@ -144,9 +159,9 @@ func newHTTPServer(port string, h http.Handler) *http.Server {
 
 // connect migrates and seeds as the owner role, then opens the runtime pool
 // (Nais READWRITE_ role when present). It retries until ctx ends.
-func connect(ctx context.Context, cluster string) (*DB, error) {
+func connect(ctx context.Context) (*DB, error) {
 	for delay := time.Second; ; delay = min(delay*2, 30*time.Second) {
-		db, err := setupDB(ctx, cluster)
+		db, err := setupDB(ctx)
 		if err == nil {
 			return db, nil
 		}
@@ -159,16 +174,13 @@ func connect(ctx context.Context, cluster string) (*DB, error) {
 	}
 }
 
-func setupDB(ctx context.Context, cluster string) (*DB, error) {
+func setupDB(ctx context.Context) (*DB, error) {
 	owner, err := OpenDB(ctx, os.Getenv("DB_URL"))
 	if err != nil {
 		return nil, err
 	}
 	defer owner.Close()
 	if err := owner.Migrate(ctx); err != nil {
-		return nil, err
-	}
-	if err := seedFromEnv(ctx, owner, cluster); err != nil {
 		return nil, err
 	}
 	// Every start: fills spec and spec_hash on published versions written
@@ -237,35 +249,6 @@ func ownerFallbackAllowed(cluster string) error {
 	return nil
 }
 
-// seedFromEnv imports routes only into an empty database.
-func seedFromEnv(ctx context.Context, db *DB, cluster string) error {
-	routesPath := os.Getenv("SEED_ROUTES_FILE")
-	if routesPath == "" {
-		return nil
-	}
-	populated, err := db.HasServers(ctx)
-	if err != nil {
-		return err
-	}
-	if populated {
-		return nil
-	}
-	routes, err := os.ReadFile(routesPath) //nolint:gosec // operator-set path baked into the image
-	if err != nil {
-		return err
-	}
-	servers, err := seedServers(cluster, routes)
-	if err != nil {
-		return fmt.Errorf("seed: %w", err)
-	}
-	seeded, err := db.Seed(ctx, servers, routesPath)
-	if err != nil {
-		return fmt.Errorf("seed: %w", err)
-	}
-	slog.Info("seed", "imported", seeded, "servers", len(servers))
-	return nil
-}
-
 // storeBox lets atomic.Pointer hold an interface.
 type storeBox struct{ snapshotStore }
 
@@ -279,6 +262,8 @@ type snapshotStore interface {
 }
 
 type server struct {
+	// profileQueue is the operator group's AgentProfile queue; nil without the operator group.
+	profileQueue http.HandlerFunc
 	// prodCaller is what the prod my-copilot client may call here, by mux
 	// pattern (FLEET_PROD_CALLER_ROUTES, default whoami only).
 	prodCaller map[string][]string
@@ -294,10 +279,16 @@ type server struct {
 	devPublish bool
 	// operatorTeam is the platform team; see Config.OperatorTeam.
 	operatorTeam string
+	// githubOrgID is Config.GitHubOrgID.
+	githubOrgID int64
 	// operatorGroup is Config.OperatorGroupID, set only with operatorTeam.
 	operatorGroup string
 	leaseLookup   bool
-	store         atomic.Pointer[storeBox]
+	// ci is Config.FleetCI.
+	ci *auth.GitHubVerifier
+	// orderer stores the person's token for MCP in agent jobs (#3744); nil is off.
+	orderer *ordererTokens
+	store   atomic.Pointer[storeBox]
 	// lastGood holds the last served snapshot per kind, so a database outage
 	// keeps serving it; after a restart there is none and the answer is 503.
 	lastGood map[string]*atomic.Pointer[model.Snapshot]

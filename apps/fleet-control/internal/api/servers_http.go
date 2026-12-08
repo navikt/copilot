@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -75,26 +76,9 @@ type serverCursor struct {
 }
 
 func writeServerList(w http.ResponseWriter, r *http.Request, db *DB, teams []string) error {
-	query, err := url.ParseQuery(r.URL.RawQuery)
+	limit, after, err := parsePage(r, "cursor")
 	if err != nil {
-		return stErr(http.StatusBadRequest, ReasonBadRequest, "invalid query parameters")
-	}
-	limit := defaultServerPageSize
-	if query.Has("limit") {
-		value, parseErr := strconv.ParseUint(query.Get("limit"), 10, 64)
-		if parseErr != nil || value < 1 || value > 200 {
-			return stErr(http.StatusBadRequest, ReasonBadRequest, "limit must be an integer from 1 to 200")
-		}
-		limit = int(value)
-	}
-	var after serverCursor
-	if query.Has("cursor") {
-		encoded := query.Get("cursor")
-		raw, decodeErr := base64.RawURLEncoding.DecodeString(encoded)
-		if decodeErr != nil || base64.RawURLEncoding.EncodeToString(raw) != encoded || json.Unmarshal(raw, &after) != nil ||
-			!dnsLabelRegex.MatchString(after.Namespace) || !dnsLabelRegex.MatchString(after.Name) {
-			return stErr(http.StatusBadRequest, ReasonBadRequest, "invalid cursor")
-		}
+		return err
 	}
 	items, err := db.serverObjects(r.Context(), teams, after, limit+1)
 	if err != nil {
@@ -282,7 +266,7 @@ func (s *server) operatorOr(c caller, ns string) (string, error) {
 }
 
 func reasonText(raw string) (string, error) {
-	if t := strings.TrimSpace(raw); t != "" && len(t) <= 500 {
+	if t := strings.TrimSpace(raw); t != "" && utf8.RuneCountInString(t) <= 500 {
 		return t, nil
 	}
 	return "", stErr(http.StatusBadRequest, ReasonReasonRequired, "reason must be 1 to 500 characters")
@@ -355,4 +339,30 @@ func writeServerFor(ctx context.Context, w http.ResponseWriter, db *DB, c caller
 	}
 	writeObject(w, http.StatusOK, obj)
 	return nil
+}
+
+// parsePage reads limit and the cursor named param (ADR 0002 paging).
+func parsePage(r *http.Request, param string) (int, serverCursor, error) {
+	var after serverCursor
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return 0, after, stErr(http.StatusBadRequest, ReasonBadRequest, "invalid query parameters")
+	}
+	limit := defaultServerPageSize
+	if query.Has("limit") {
+		value, parseErr := strconv.ParseUint(query.Get("limit"), 10, 64)
+		if parseErr != nil || value < 1 || value > 200 {
+			return 0, after, stErr(http.StatusBadRequest, ReasonBadRequest, "limit must be an integer from 1 to 200")
+		}
+		limit = int(value)
+	}
+	if query.Has(param) {
+		encoded := query.Get(param)
+		raw, decodeErr := base64.RawURLEncoding.DecodeString(encoded)
+		if decodeErr != nil || base64.RawURLEncoding.EncodeToString(raw) != encoded || json.Unmarshal(raw, &after) != nil ||
+			!dnsLabelRegex.MatchString(after.Namespace) || !dnsLabelRegex.MatchString(after.Name) {
+			return 0, after, stErr(http.StatusBadRequest, ReasonBadRequest, "invalid cursor")
+		}
+	}
+	return limit, after, nil
 }

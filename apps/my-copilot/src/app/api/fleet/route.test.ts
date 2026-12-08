@@ -97,14 +97,14 @@ describe("POST /api/fleet", () => {
   });
 
   it.each([
-    [403, "SelfApproval", /En annen i operatørgruppen må godkjenne/],
-    [403, "NotOperatorTeam", /Bare operatørgruppen/],
+    [403, "SelfApproval", /En annen på team copilot må godkjenne/],
+    [403, "NotOperatorTeam", /Bare team copilot/],
     [403, "ApproverNoOid", /objekt-ID/],
     [409, "GenerationNotPending", /Last inn siden på nytt og se over/],
     [409, "GenerationRevoked", /allerede fjernet/],
     [409, "AlreadyExists", /før du foreslår en endring/],
-    [409, "ClientIDInUse", /har allerede en tilgang/],
-    [422, "UnknownClient", /FLEET_RUNTIME_CLIENT_IDS/],
+    [409, "ClientIDInUse", /har allerede en Runtime-tilgang/],
+    [422, "UnknownClient", /kjenner ikke denne klient-ID-en/],
     [404, "NotFound", /Fant ikke tilgangen/],
   ])("maps a runtime binding %i %s to Norwegian", async (code, reason, text) => {
     fetch.mockResolvedValueOnce(
@@ -144,7 +144,7 @@ describe("POST /api/fleet", () => {
     );
     const res = await post({ action: "engage", namespace: "", reason: "x" });
     expect(res.status).toBe(403);
-    await expect(res.json()).resolves.toMatchObject({ error: "Bare operatørgruppen kan bruke pausen." });
+    await expect(res.json()).resolves.toMatchObject({ error: "Bare team copilot kan bruke pausen." });
   });
 
   it("approves with the generation and content hash, and answers with the page", async () => {
@@ -336,7 +336,7 @@ describe("POST /api/fleet", () => {
         "Det finnes allerede en MCP-server som heter docs i team-a. Velg et annet navn, eller åpne den som finnes.",
     });
     fetch.mockResolvedValueOnce(
-      status(409, "Conflict", "generation 3 is not the one awaiting approval", ["generation"])
+      status(409, "GenerationNotPending", "generation 3 is not the one awaiting approval", ["generation"])
     );
     await expect((await post(approve)).json()).resolves.toMatchObject({ error: expect.stringMatching(/Noen andre/) });
   });
@@ -352,21 +352,13 @@ describe("POST /api/fleet", () => {
     await expect((await post(approve)).json()).resolves.toMatchObject({
       error: "Team copilot godkjenner MCP-servere. Versjon 3 venter på dem.",
     });
-    fetch.mockResolvedValueOnce(status(403, "Forbidden", "only the platform team approves MCP server versions"));
-    await expect((await post(approve)).json()).resolves.toMatchObject({
-      error: expect.stringMatching(/^Team copilot/),
-    });
     fetch.mockResolvedValueOnce(status(403, "Forbidden", "not a member"));
     await expect((await post(approve)).json()).resolves.toMatchObject({ error: expect.stringMatching(/Nais Console/) });
   });
 
-  it("falls back to the message from a fleet-control without reasons", async () => {
-    fetch.mockResolvedValueOnce(
-      status(403, "Forbidden", "the pending generation has no person as submitter; a person must submit it again")
-    );
-    await expect((await post(approve)).json()).resolves.toMatchObject({ error: expect.stringMatching(/Ingen person/) });
+  it("reads only the reason, never the message (#3086)", async () => {
     fetch.mockResolvedValueOnce(status(403, "Forbidden", "the approver has no object id"));
-    await expect((await post(approve)).json()).resolves.toMatchObject({ error: expect.stringMatching(/Logg ut/) });
+    await expect((await post(approve)).json()).resolves.toMatchObject({ error: expect.stringMatching(/Nais Console/) });
   });
 
   it("matches only reasons fleet-control defines", () => {
@@ -374,7 +366,7 @@ describe("POST /api/fleet", () => {
       readFileSync(join(__dirname, "../../../../../fleet-control/internal/api/reasons.json"), "utf8")
     );
     const used = [
-      ...readFileSync(join(__dirname, "../../../lib/fleet-errors.ts"), "utf8").matchAll(/reason === "(\w+)"/g),
+      ...readFileSync(join(__dirname, "../../../lib/fleet/errors.ts"), "utf8").matchAll(/reason === "(\w+)"/g),
     ].map((m) => m[1]);
     expect(used.length).toBeGreaterThan(0);
     for (const r of used) if (r !== "Forbidden") expect(pinned).toContain(r);
@@ -383,7 +375,7 @@ describe("POST /api/fleet", () => {
   it("marks the field from details.causes, and falls back to the detail for unknown fields", async () => {
     fetch.mockResolvedValueOnce(status(422, "Invalid", "route.upstream_url: host must be docs.team-a", ["spec"]));
     let out = await (await post(register)).json();
-    expect(out.fields.url).toMatch(/intern(e)? adresse/i);
+    expect(out.fields.url).toMatch(/intern(e)? URL/i);
     expect(out.detail).toBeUndefined();
     fetch.mockResolvedValueOnce(
       status(422, "Invalid", "StrengtFortrolig needs its own risk assessment and approval first", ["spec.dataCategory"])
@@ -503,7 +495,7 @@ describe("POST /api/fleet", () => {
   ])("rejects route and tool fields %j based on the held pending spec", async (fields) => {
     const res = await externalEdit({ ...external, ...fields }, true);
     expect(res.status).toBe(400);
-    expect(await res.json()).toMatchObject({ error: expect.stringMatching(/^En MCP-server uten rute/) });
+    expect(await res.json()).toMatchObject({ error: expect.stringMatching(/^En MCP-server uten URL/) });
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
@@ -611,7 +603,9 @@ describe("POST /api/fleet", () => {
   ])("rejects a gateway address %s for a registry-only server", async (url) => {
     const res = await externalEdit({ ...external, registry: { ...external.registry, remotes: [{ url }] } });
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: "En adresse via fleet-gateway krever at MCP-serveren har en rute." });
+    expect(await res.json()).toEqual({
+      error: "En URL via fleet-gateway krever at MCP-serveren kjører gjennom Fleet.",
+    });
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
@@ -621,7 +615,8 @@ describe("POST /api/fleet", () => {
       const res = await externalEdit({ ...external, registry });
       expect(res.status).toBe(400);
       expect(await res.json()).toEqual({
-        error: "En MCP-server uten rute må ha en oppføring i registeret. Bruk «Avpubliser» for å fjerne den.",
+        error:
+          "En MCP-server uten URL i fleet-gateway må ha en oppføring i registeret. Bruk «Avpubliser» for å fjerne den.",
       });
       expect(fetch).toHaveBeenCalledTimes(1);
     }
@@ -630,7 +625,7 @@ describe("POST /api/fleet", () => {
   it("requires at least one address for a registry-only server", async () => {
     const res = await externalEdit({ ...external, registry: { ...external.registry, remotes: [] } });
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: "Skriv minst én adresse." });
+    expect(await res.json()).toEqual({ error: "Skriv minst én URL." });
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
@@ -814,11 +809,7 @@ describe("POST /api/fleet", () => {
   it("maps grant errors to the MCP server's team", async () => {
     fetch.mockResolvedValueOnce(status(403, "SelfApproval", "reworded"));
     await expect((await post(grant)).json()).resolves.toMatchObject({
-      error: "Du sendte inn agentprofilen selv. En annen på team-a må gi tilgang.",
-    });
-    fetch.mockResolvedValueOnce(status(403, "Forbidden", "the submitter cannot grant access to their own profile"));
-    await expect((await post(grant)).json()).resolves.toMatchObject({
-      error: expect.stringMatching(/agentprofilen selv/),
+      error: "Du sendte inn agentprofilen selv. En annen på team-a må godkjenne tilgangen.",
     });
     fetch.mockResolvedValueOnce(status(403, "Forbidden", "only the owner team of MCP server team-a/docs can act"));
     await expect((await post(grant)).json()).resolves.toMatchObject({ error: expect.stringMatching(/team-a/) });
@@ -850,7 +841,7 @@ describe("POST /api/fleet", () => {
     [409, "ContentHashMismatch", "Profilen er endret. Last inn siden på nytt og se over endringene."],
     [409, "GenerationNotPending", "Profilen er endret. Last inn siden på nytt og se over endringene."],
     [409, "AlreadyGranted", "Profilen er allerede godkjent av teamet."],
-    [410, "Expired", "Versjonen er utløpt. Noen på teamet må sende inn profilen på nytt."],
+    [410, "PendingExpired", "Versjonen er utløpt. Noen på teamet må sende inn profilen på nytt."],
     [422, "ContentBlocked", "Innholdet er sperret og kan ikke godkjennes. Send inn en endret profil."],
   ])("maps team approval %i %s", async (code, reason, error) => {
     fetch.mockResolvedValueOnce(status(code, reason, "x"));
@@ -859,25 +850,139 @@ describe("POST /api/fleet", () => {
     await expect(res.json()).resolves.toMatchObject({ error });
   });
 
+  const opApprove = { ...teamApprove, action: "profileOperatorApprove" };
+
+  it("approves for team copilot with the generation and hash the page showed", async () => {
+    await expect((await post(opApprove)).json()).resolves.toEqual({ href: "/fleet/app-tilgang" });
+    const [url, init] = fetch.mock.calls[0];
+    expect(url).toBe("http://fc/apis/fleet.nav.no/v1alpha1/namespaces/team-a/agentprofiles/agent/operatorapproval");
+    expect(JSON.parse(init.body)).toEqual({ generation: 3, contentHash: "h3" });
+    expect((await post({ ...opApprove, contentHash: "" })).status).toBe(400);
+    expect((await post({ ...opApprove, generation: "0" })).status).toBe(400);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [
+      409,
+      "GenerationNotPending",
+      "Versjon 3 er endret, allerede godkjent, eller ikke godkjent av team-a ennå. Last inn siden på nytt.",
+    ],
+    [
+      409,
+      "OperatorApprovalNotNeeded",
+      "Endringen trenger ikke godkjenning fra team copilot. team-a godkjenner den alene.",
+    ],
+    [403, "SelfApproval", "Du sendte inn eller godkjente versjon 3. En annen på team copilot må godkjenne den."],
+    [403, "NotOperatorTeam", "Bare team copilot kan godkjenne dette."],
+    [404, "NotFound", "Agentprofilen venter ikke lenger på team copilot. Last inn siden på nytt."],
+    [418, "SomethingNew", "Vi får ikke kontakt med Fleet akkurat nå. Prøv igjen om litt."],
+  ])("maps team copilot approval %i %s", async (code, reason, error) => {
+    fetch.mockResolvedValueOnce(status(code, reason, "x"));
+    const res = await post(opApprove);
+    await expect(res.json()).resolves.toMatchObject({ error });
+  });
+
+  const wbApprove = { ...teamApprove, action: "wbApprove", name: "app" };
+  const WB = "http://fc/apis/fleet.nav.no/v1alpha1/namespaces/team-a/workloadbindings/app";
+
+  it("approves App-tilgang with the generation and hash the page showed, never refetched", async () => {
+    await expect((await post(wbApprove)).json()).resolves.toEqual({ href: "/fleet/app-tilgang/team-a/app" });
+    await expect((await post({ ...wbApprove, action: "wbOperatorApprove" })).json()).resolves.toEqual({
+      href: "/fleet/app-tilgang",
+    });
+    expect(fetch.mock.calls.map((c) => c[0])).toEqual([`${WB}/approval`, `${WB}/operatorapproval`]);
+    for (const [, init] of fetch.mock.calls)
+      expect(JSON.parse(init.body)).toEqual({ generation: 3, contentHash: "h3" });
+    expect((await post({ ...wbApprove, contentHash: "" })).status).toBe(400);
+    for (const generation of ["", "0", "1.5", undefined])
+      expect((await post({ ...wbApprove, generation })).status).toBe(400);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  const wbSubmit = {
+    action: "wbSubmit",
+    namespace: "team-a",
+    name: "app",
+    profile: "agent",
+    workloads: ["dev-gcp/web", "prod-gcp/web"],
+  };
+
+  it("submits App-tilgang in the team's namespace, and edits with the loaded resourceVersion", async () => {
+    await expect((await post(wbSubmit)).json()).resolves.toEqual({ href: "/fleet/app-tilgang/team-a/app" });
+    await post({ ...wbSubmit, workloads: "dev-gcp/web", edit: "true", resourceVersion: "7" });
+    const [[u1, i1], [u2, i2]] = fetch.mock.calls;
+    expect([u1, i1.method, u2, i2.method]).toEqual([WB.replace("/app", ""), "POST", WB, "PUT"]);
+    expect(JSON.parse(i1.body).spec).toEqual({
+      profileRef: { name: "agent" },
+      workloads: [
+        { cluster: "dev-gcp", namespace: "team-a", app: "web" },
+        { cluster: "prod-gcp", namespace: "team-a", app: "web" },
+      ],
+    });
+    expect(JSON.parse(i2.body).metadata.resourceVersion).toBe("7");
+    for (const bad of [
+      { workloads: [] },
+      { workloads: ["dev-gcp/web", "dev-gcp/web"] },
+      { workloads: ["team-b/x/web"] },
+      { workloads: Array.from({ length: 21 }, (_, i) => `dev-gcp/a${i}`) },
+      { profile: "" },
+      { edit: "true", resourceVersion: "" },
+      { name: "ny" },
+    ])
+      expect((await post({ ...wbSubmit, ...bad })).status).toBe(400);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("revokes App-tilgang with a reason counted in bytes", async () => {
+    await post({ action: "wbRevoke", namespace: "team-a", name: "app", reason: "ikke i bruk" });
+    expect(fetch.mock.calls[0][0]).toBe(`${WB}/revocation`);
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ reason: "ikke i bruk" });
+    expect((await post({ action: "wbRevoke", namespace: "team-a", name: "app", reason: "æ".repeat(251) })).status).toBe(
+      400
+    );
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [409, "ContentHashMismatch", "App-tilgangen er endret siden du åpnet siden."],
+    [409, "GenerationNotPending", "Versjonen er endret eller allerede godkjent av en annen."],
+    [409, "ClientIDChanged", "Klient-ID-en til en av appene er endret siden versjon 3 ble sendt inn."],
+    [409, "WorkloadInUse", "En av appene har allerede App-tilgang med en annen agentprofil."],
+    [409, "AppAlreadyKnown", "så godkjenningen fra team-a er nok."],
+    [
+      403,
+      "SelfApproval",
+      "Du sendte inn eller har allerede godkjent versjon 3. En annen på team-a eller team copilot må godkjenne den.",
+    ],
+    [403, "SomethingNew", "Bare medlemmer av team-a kan gjøre dette."],
+    [409, "SomethingNew", "Noen andre har endret App-tilgangen. Last inn siden på nytt."],
+    [500, "SomethingNew", "Vi får ikke kontakt med Fleet akkurat nå."],
+  ])("maps App-tilgang approval %i %s, never the raw reason", async (code, reason, error) => {
+    fetch.mockResolvedValueOnce(status(code, reason, "x"));
+    const res = await post(wbApprove);
+    const body = await res.json();
+    expect(body.error).toContain(error);
+    expect(body.error).not.toContain("SomethingNew");
+  });
+
+  it("names team copilot when an operator approval is refused", async () => {
+    fetch.mockResolvedValueOnce(status(403, "SomethingNew", "x"));
+    const res = await post({ ...wbApprove, action: "wbOperatorApprove" });
+    expect((await res.json()).error).toBe("Bare team copilot kan godkjenne dette.");
+  });
+
   it("maps a failed edit: stale resourceVersion is a conflict, a bad field is marked", async () => {
     const edit = { ...editForm, resourceVersion: "7" };
     fetch.mockResolvedValueOnce(Response.json(current));
-    fetch.mockResolvedValueOnce(status(409, "Conflict", "resourceVersion is stale", ["metadata.resourceVersion"]));
+    fetch.mockResolvedValueOnce(
+      status(409, "StaleResourceVersion", "resourceVersion is stale", ["metadata.resourceVersion"])
+    );
     let res = await post(edit);
     expect(res.status).toBe(409);
     await expect(res.json()).resolves.toMatchObject({ error: expect.stringMatching(/Noen andre har endret/) });
     fetch.mockResolvedValueOnce(Response.json(current));
-    fetch.mockResolvedValueOnce(status(409, "StaleResourceVersion", "modified", ["metadata.resourceVersion"]));
-    await expect((await post(edit)).json()).resolves.toMatchObject({
-      error: "Noen andre har endret dette. Last inn siden på nytt.",
-    });
-    fetch.mockResolvedValueOnce(Response.json(current));
     fetch.mockResolvedValueOnce(status(409, "RegistryNameTaken", "taken", ["spec.registry.name"]));
-    await expect((await post(edit)).json()).resolves.toMatchObject({
-      error: "Registernavnet er allerede i bruk av en annen MCP-server.",
-    });
-    fetch.mockResolvedValueOnce(Response.json(current));
-    fetch.mockResolvedValueOnce(status(409, "Conflict", "registry name is used", ["spec.registry.name"]));
     await expect((await post(edit)).json()).resolves.toMatchObject({
       error: "Registernavnet er allerede i bruk av en annen MCP-server.",
     });

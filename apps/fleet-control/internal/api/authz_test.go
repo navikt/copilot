@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -73,6 +74,15 @@ func fakeTexas(t *testing.T) *httptest.Server {
 		case "user-token":
 			_, _ = w.Write([]byte(`{"active":true,"azp":"` + gatewayID + `","NAVident":"Z999999"}`))
 		default:
+			// A JWT-shaped token answers with its own payload, marked active.
+			if parts := strings.Split(in.Token, "."); len(parts) == 3 {
+				claims := map[string]any{}
+				b, _ := base64.RawURLEncoding.DecodeString(parts[1])
+				_ = json.Unmarshal(b, &claims)
+				claims["active"] = true
+				_ = json.NewEncoder(w).Encode(claims)
+				return
+			}
 			// "claims:<json>" returns exactly those claims, marked active.
 			if raw, ok := strings.CutPrefix(in.Token, "claims:"); ok {
 				claims := map[string]any{}

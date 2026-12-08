@@ -39,6 +39,9 @@ function submittedAgo(s: MCPServer): string | undefined {
   return Number.isNaN(n) ? undefined : n < 1 ? "i dag" : `for ${days(n)} siden`;
 }
 
+/** True once the approval deadline has passed; no or unreadable expiresAt is not expired. */
+const isExpired = (expiresAt?: string) => Date.parse(expiresAt ?? "") <= Date.now();
+
 /** Days left before the pending version can no longer be approved (#2731). */
 function expiryText(expiresAt?: string): string | undefined {
   if (!expiresAt) return undefined;
@@ -60,7 +63,7 @@ function InboxApprove({ server }: { server: MCPServer }) {
       <VStack gap="space-8">
         <ActionError error={approve.error} />
         <Button loading={approve.busy} className="w-full md:w-auto">
-          Godkjenn
+          Godkjenn versjon {p.generation}
         </Button>
       </VStack>
     </form>
@@ -124,7 +127,9 @@ export function ServerInbox({
           const ago = submittedAgo(s);
           const expiry = expiryText(p.expiresAt);
           // The UI only hides the button; fleet-control still decides. Team copilot may approve its own version.
-          const canApprove = !!approver && !!p.contentHash;
+          // fleet-control answers 410 on an expired version, so no «Godkjenn»; the team sends it in again.
+          const expired = isExpired(p.expiresAt);
+          const canApprove = !!approver && !!p.contentHash && !expired;
           return (
             <Box
               as="li"
@@ -143,7 +148,7 @@ export function ServerInbox({
                 <VStack gap="space-8" className="min-w-0">
                   <HStack gap="space-8" align="center">
                     <Tag size="small" variant="warning" className="whitespace-nowrap">
-                      Venter på godkjenning
+                      {expired ? "Utløpt" : "Venter på team copilot"}
                     </Tag>
                     {showTeam && (
                       <Tag size="small" variant="neutral" className="whitespace-nowrap">
@@ -166,8 +171,14 @@ export function ServerInbox({
                     </BodyShort>
                   </HStack>
                   <BodyShort size="small">
-                    <strong>{mine && !approver ? "Venter på:" : "Hvem kan godkjenne:"}</strong> {APPROVER}
-                    {expiry && <> · {expiry}</>}
+                    {expired ? (
+                      `Utløpt. ${s.metadata.namespace} må sende inn versjonen på nytt.`
+                    ) : (
+                      <>
+                        <strong>{mine && !approver ? "Venter på:" : "Hvem kan godkjenne:"}</strong> {APPROVER}
+                        {expiry && <> · {expiry}</>}
+                      </>
+                    )}
                   </BodyShort>
                 </VStack>
                 <Stack
@@ -243,7 +254,9 @@ export function GrantAccess({
         <input type="hidden" name="contentHash" value={hash} />
         <ActionError error={grant.error} />
         <Button variant="secondary" loading={grant.busy}>
-          {withServerName ? `Gi tilgang til ${serverRef.name}` : "Gi tilgang"}
+          {withServerName
+            ? `Godkjenn tilgang for ${profile.metadata.name} til ${serverRef.name}`
+            : `Godkjenn tilgang for ${profile.metadata.name}`}
         </Button>
       </VStack>
     </form>
@@ -261,7 +274,7 @@ export function WaitingForAccess({ server, agents }: { server: MCPServer; agents
         Venter på tilgang
       </Heading>
       <BodyShort>
-        Disse agentprofilene vil bruke MCP-serveren. Når du gir tilgang, kan agentene bruke verktøyene.
+        Disse agentprofilene vil bruke MCP-serveren. Når du godkjenner tilgangen, kan agentene bruke verktøyene.
       </BodyShort>
       <Show below="md">
         <VStack as="ul" gap="space-16" aria-label="Agentprofiler som venter på tilgang">
@@ -322,7 +335,7 @@ export function PendingInbox({ agents, grantNamespace }: { agents: AgentProfile[
   return (
     <VStack gap="space-8">
       <Heading id="venter-pa-tilgang" level="2" size="medium">
-        Venter på at dere gir tilgang
+        Venter på at dere godkjenner tilgang
       </Heading>
       {agents.length === 0 ? (
         <BodyShort>Ingen agentprofiler venter på teamene dine.</BodyShort>

@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -50,7 +51,65 @@ type fakeNais struct {
 	lookups, metaHits, iamHits  atomic.Int32
 	gateHeld                    chan struct{}
 	lastTarget, lastLeaseBearer atomic.Value
-	iamExpiry                   atomic.Value // time.Time
+	key                         *ecdsa.PrivateKey // signs actor JWTs for the issuer above
+	targets                     sync.Map          // every Texas target asked for
+	iamExpiry                   atomic.Value      // time.Time
+	budget                      fakeLedger
+	cacheStatus                 atomic.Int32
+	cacheBody                   atomic.Value // string: the cacheConfig answer
+}
+
+// fakeLedger plays fleet-control's budget endpoint: a cap per job, reservations counted once by ID.
+type fakeLedger struct {
+	mu     sync.Mutex
+	used   map[string]int64          // job
+	rows   map[string]map[string]any // reservation ID: request
+	fail   []int                     // statuses to answer before the real one
+	calls  []map[string]any
+	bearer string
+}
+
+func (l *fakeLedger) serve(w http.ResponseWriter, r *http.Request, job string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var in map[string]any
+	_ = json.NewDecoder(r.Body).Decode(&in)
+	l.calls = append(l.calls, in)
+	l.bearer = r.Header.Get("Authorization")
+	if len(l.fail) > 0 {
+		st := l.fail[0]
+		l.fail = l.fail[1:]
+		w.WriteHeader(st)
+		_, _ = io.WriteString(w, `{"code":"forbidden"}`) // a JSON code that is not budget_exceeded
+		return
+	}
+	id, _ := in["reservation_id"].(string)
+	amount := int64(in["amount_micro_usd"].(float64))
+	if l.used == nil {
+		l.used, l.rows = map[string]int64{}, map[string]map[string]any{}
+	}
+	switch in["op"] {
+	case "reserve":
+		if l.used[job]+amount > 5_000_000 {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = io.WriteString(w, `{"code":"budget_exceeded"}`)
+			return
+		}
+		l.rows[id] = in
+		l.used[job] += amount
+	case "settle", "release":
+		row := l.rows[id]
+		if row != nil && row["closed"] != nil && row["closed"] == fmt.Sprint(in["op"], amount) {
+			break // the same close again is a no-op, as in fleet-control
+		}
+		if row == nil || row["closed"] != nil {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+		row["closed"] = fmt.Sprint(in["op"], amount)
+		l.used[job] += amount - int64(row["amount_micro_usd"].(float64))
+	}
+	_, _ = io.WriteString(w, `{}`)
 }
 
 func newFakeNais(t *testing.T) *fakeNais {
@@ -66,6 +125,8 @@ func newFakeNais(t *testing.T) *fakeNais {
 	f.providers.Store("")
 	f.attempt.Store(1)
 	f.iamExpiry.Store(time.Now().Add(15 * time.Minute))
+	f.cacheStatus.Store(200)
+	f.cacheBody.Store(`{"name":"projects/copilot-dev-e17a/cacheConfig","disableCache":true}`)
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/token":
@@ -77,7 +138,12 @@ func newFakeNais(t *testing.T) *fakeNais {
 				return
 			}
 			f.lastTarget.Store(in["target"])
-			_, _ = io.WriteString(w, `{"access_token":"`+m2mToken+`","expires_in":3600}`)
+			f.targets.Store(in["target"], true)
+			tok := m2mToken
+			if in["target"] != fleetControlAPI { // a distinct token per other target, so a mix-up shows
+				tok = "token-for-" + in["target"]
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"access_token": tok, "expires_in": 3600})
 		case "/internal/v1/runtime/leases":
 			f.lookups.Add(1)
 			f.lastLeaseBearer.Store(r.Header.Get("Authorization"))
@@ -112,7 +178,9 @@ func newFakeNais(t *testing.T) *fakeNais {
 				_, _ = io.WriteString(w, raw)
 				return
 			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"job_id": f.leaseJob.Load(), "team": f.team.Load(), "attempt": f.attempt.Load(), "profile_client_id": profileID, "lease_id": f.leaseID.Load(), "lease_ttl_seconds": f.leaseTTL.Load(), "command": f.command.Load()})
+			_ = json.NewEncoder(w).Encode(map[string]any{"job_id": f.leaseJob.Load(), "team": f.team.Load(), "attempt": f.attempt.Load(), "workload_client_id": profileID, "lease_id": f.leaseID.Load(), "lease_ttl_seconds": f.leaseTTL.Load(), "command": f.command.Load()})
+		case "/internal/v1/runtime/leases/42/budget":
+			f.budget.serve(w, r, "42")
 		case "/meta":
 			f.metaHits.Add(1)
 			if r.Header.Get("Metadata-Flavor") != "Google" {
@@ -120,6 +188,13 @@ func newFakeNais(t *testing.T) *fakeNais {
 				return
 			}
 			_, _ = io.WriteString(w, `{"access_token":"pod-token","expires_in":3600}`)
+		case "/cache":
+			if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer sa-token" {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			w.WriteHeader(int(f.cacheStatus.Load()))
+			_, _ = io.WriteString(w, f.cacheBody.Load().(string))
 		case "/iam":
 			f.iamHits.Add(1)
 			if r.Header.Get("Authorization") != "Bearer pod-token" {
@@ -133,6 +208,7 @@ func newFakeNais(t *testing.T) *fakeNais {
 	}))
 	t.Cleanup(f.srv.Close)
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	f.key = key
 	f.iss = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case f.issDown.Load():
@@ -152,7 +228,7 @@ func newFakeNais(t *testing.T) *fakeNais {
 }
 
 func (f *fakeNais) seams() seams {
-	return seams{client: f.srv.Client(), issuerClient: f.iss.Client(), fleetControl: f.srv.URL, metadata: f.srv.URL + "/meta", iamCredential: f.srv.URL + "/iam"}
+	return seams{client: f.srv.Client(), issuerClient: f.iss.Client(), fleetControl: f.srv.URL, metadata: f.srv.URL + "/meta", iamCredential: f.srv.URL + "/iam", cacheConfig: f.srv.URL + "/cache"}
 }
 
 func (f *fakeNais) env(extra map[string]string) func(string) string {
@@ -206,6 +282,43 @@ func TestNewVertexProxyFailsClosed(t *testing.T) {
 	}
 }
 
+func TestNewVertexProxyRequiresCacheDisabled(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status int32
+		body   string
+		ok     bool
+	}{
+		"disabled":      {200, `{"name":"projects/copilot-dev-e17a/cacheConfig","disableCache":true}`, true},
+		"enabled":       {200, `{"name":"projects/copilot-dev-e17a/cacheConfig","disableCache":false}`, false},
+		"missing field": {200, `{"name":"projects/copilot-dev-e17a/cacheConfig"}`, false},
+		"malformed":     {200, `{"disableCache":true`, false},
+		"forbidden":     {403, `{"disableCache":true}`, false},
+		"other case":    {200, `{"DisableCache":true}`, false},
+		"string true":   {200, `{"disableCache":"true"}`, false},
+		"null":          {200, `{"disableCache":null}`, false},
+	} {
+		f := newFakeNais(t)
+		f.cacheStatus.Store(tc.status)
+		f.cacheBody.Store(tc.body)
+		_, err := newVertexProxy(t.Context(), f.env(nil), f.seams())
+		if (err == nil) != tc.ok {
+			t.Errorf("%s: err = %v, want ok %v", name, err, tc.ok)
+		}
+	}
+	f := newFakeNais(t)
+	s := f.seams()
+	s.cacheConfig = "http://127.0.0.1:1/cache" // read error
+	if _, err := newVertexProxy(t.Context(), f.env(nil), s); err == nil {
+		t.Error("read error: proxy built")
+	}
+	f = newFakeNais(t)
+	s = f.seams()
+	s.metadata = f.srv.URL + "/nope" // token error
+	if _, err := newVertexProxy(t.Context(), f.env(nil), s); err == nil {
+		t.Error("token error: proxy built")
+	}
+}
+
 func TestMuxMountsProxyOnlyWhenOn(t *testing.T) {
 	f := newFakeNais(t)
 	h, err := newVertexProxy(t.Context(), f.env(nil), f.seams())
@@ -215,12 +328,12 @@ func TestMuxMountsProxyOnlyWhenOn(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/v1/models/gemini-4-neon:generateContent", strings.NewReader("{}"))
 	req.Header.Set("Content-Type", "application/json")
-	newMux(h).ServeHTTP(rec, req)
+	newMux(h, nil).ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnauthorized { // reached the proxy, which wants a token
 		t.Errorf("proxy on: %d, want 401", rec.Code)
 	}
 	rec = httptest.NewRecorder()
-	newMux(nil).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/models/gemini-4-neon:generateContent", strings.NewReader("{}")))
+	newMux(nil, nil).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/models/gemini-4-neon:generateContent", strings.NewReader("{}")))
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("proxy off: %d, want 404", rec.Code)
 	}
@@ -244,7 +357,7 @@ func TestLeaseAuthz(t *testing.T) {
 	f := newFakeNais(t)
 	a := newLeaseAuthz(f)
 	g, err := a.Authorize(ctx, act42, "gemini-4-neon")
-	if err != nil || g.Lease == nil || g != (vertexproxy.Grant{Team: "copilot", JobID: "42", Attempt: "1", LeaseID: "lease-1", Profile: profileID, Lease: g.Lease}) {
+	if err != nil || g.Lease == nil || g != (vertexproxy.Grant{Team: "copilot", JobID: "42", Attempt: "1", LeaseID: "lease-1", Workload: profileID, Lease: g.Lease}) {
 		t.Fatalf("grant = %+v, %v", g, err)
 	}
 	if f.lastTarget.Load() != fleetControlAPI || f.lastLeaseBearer.Load() != "Bearer "+m2mToken {
@@ -300,6 +413,16 @@ func TestLeaseAuthz(t *testing.T) {
 	f.command.Store("continue")
 }
 
+// A person's job from my-copilot answers workload_client_id null: authorized, with no workload (#3756).
+func TestLeaseAnswerPersonJob(t *testing.T) {
+	f := newFakeNais(t)
+	f.rawLease.Store(`{"job_id":42,"team":"copilot","attempt":1,"workload_client_id":null,"lease_id":"lease-1","lease_ttl_seconds":60,"command":"continue"}`)
+	g, err := newLeaseAuthz(f).Authorize(context.Background(), act42, "gemini-4-neon")
+	if err != nil || g.Workload != "" || g.Lease == nil {
+		t.Fatalf("person job: %+v %v", g, err)
+	}
+}
+
 // Guard: the answer must be for the token's own attempt, team and job. fleet-control filters on them; the proxy
 // refuses an answer that does not match, so a wrong or stale answer never admits a call.
 func TestLeaseAnswerMustMatchAttempt(t *testing.T) {
@@ -307,11 +430,11 @@ func TestLeaseAnswerMustMatchAttempt(t *testing.T) {
 		"other attempt": func(f *fakeNais) { f.attempt.Store(2) },
 		"other team":    func(f *fakeNais) { f.team.Store("other") },
 		"other job":     func(f *fakeNais) { f.leaseJob.Store(43) },
-		"no profile": func(f *fakeNais) {
+		"no workload key": func(f *fakeNais) {
 			f.rawLease.Store(`{"job_id":42,"team":"copilot","attempt":1,"lease_id":"lease-1","lease_ttl_seconds":60,"command":"continue"}`)
 		},
-		"profile not uuid": func(f *fakeNais) {
-			f.rawLease.Store(`{"job_id":42,"team":"copilot","attempt":1,"profile_client_id":"app-1","lease_id":"lease-1","lease_ttl_seconds":60,"command":"continue"}`)
+		"workload not uuid": func(f *fakeNais) {
+			f.rawLease.Store(`{"job_id":42,"team":"copilot","attempt":1,"workload_client_id":"app-1","lease_id":"lease-1","lease_ttl_seconds":60,"command":"continue"}`)
 		},
 	} {
 		f := newFakeNais(t)
@@ -465,7 +588,7 @@ func TestRevalidateStopsAtLocalExpiry(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Unknown lease: never authorized here.
-	if err := a.Revalidate(context.Background(), vertexproxy.Grant{Team: "copilot", JobID: "42", Attempt: "1", LeaseID: "other", Profile: profileID}); !errors.Is(err, vertexproxy.ErrNoAccess) {
+	if err := a.Revalidate(context.Background(), vertexproxy.Grant{Team: "copilot", JobID: "42", Attempt: "1", LeaseID: "other", Workload: profileID}); !errors.Is(err, vertexproxy.ErrNoAccess) {
 		t.Errorf("unknown lease: %v", err)
 	}
 	// Fleet-control hangs: the lookup may not outlive the last confirmed expiry.
@@ -534,7 +657,7 @@ func TestLimitInFlight(t *testing.T) {
 func TestMuxCapsVertexCalls(t *testing.T) {
 	release := make(chan struct{})
 	var entered, done sync.WaitGroup
-	mux := newMux(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { entered.Done(); <-release }))
+	mux := newMux(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { entered.Done(); <-release }), nil)
 	path := "/v1/models/gemini-4-neon:generateContent"
 	entered.Add(maxVertexInFlight)
 	for range maxVertexInFlight {
@@ -596,7 +719,7 @@ func TestLeaseAnswerEffects(t *testing.T) {
 		"timeout":             {func(f *fakeNais) { f.leaseDelay.Store(int64(5 * time.Second)) }, none},
 		"malformed json":      {func(f *fakeNais) { f.rawLease.Store(`{"job_id":`) }, none},
 		"ttl missing": {func(f *fakeNais) {
-			f.rawLease.Store(`{"job_id":42,"team":"copilot","attempt":1,"profile_client_id":"` + profileID + `","lease_id":"lease-1","command":"continue"}`)
+			f.rawLease.Store(`{"job_id":42,"team":"copilot","attempt":1,"workload_client_id":"` + profileID + `","lease_id":"lease-1","command":"continue"}`)
 		}, none},
 		"ttl negative":    {func(f *fakeNais) { f.leaseTTL.Store(-1) }, none},
 		"ttl huge":        {func(f *fakeNais) { f.leaseTTL.Store(7200) }, none},
@@ -688,4 +811,66 @@ func TestLookupsSerializedPerJob(t *testing.T) {
 		t.Error("cancelled waiter ran")
 	}
 	unlock()
+}
+
+func newFleetBudget(f *fakeNais) *fleetBudget {
+	return &fleetBudget{authz: &leaseAuthz{base: f.srv.URL, texas: f.srv.URL + "/token", client: f.srv.Client()}}
+}
+
+func TestFleetBudgetReserve(t *testing.T) {
+	f := newFakeNais(t)
+	b := newFleetBudget(f)
+	ctx := context.Background()
+	if err := b.Reserve(ctx, "42", "lease-1", "r1", 4_000_000); err != nil {
+		t.Fatal(err)
+	}
+	if f.budget.bearer != "Bearer "+m2mToken || f.budget.calls[0]["lease_id"] != "lease-1" {
+		t.Errorf("bearer %q, request %v", f.budget.bearer, f.budget.calls[0])
+	}
+	if err := b.Reserve(ctx, "42", "lease-1", "r2", 2_000_000); !errors.Is(err, vertexproxy.ErrCapExceeded) {
+		t.Errorf("over the cap: %v", err)
+	}
+	for _, st := range []int{403, 404, 500} {
+		f.budget.fail = []int{st}
+		n := len(f.budget.calls)
+		if err := b.Reserve(ctx, "42", "lease-1", "r3", 1); err == nil || errors.Is(err, vertexproxy.ErrCapExceeded) || len(f.budget.calls) != n+1 {
+			t.Errorf("status %d: %v after %d tries, want one failed try", st, err, len(f.budget.calls)-n)
+		}
+	}
+}
+
+// A failed settle is retried with the same reservation ID; a definitive answer is not retried.
+func TestFleetBudgetSettleRetriesSameID(t *testing.T) {
+	f := newFakeNais(t)
+	b := newFleetBudget(f)
+	ctx := context.Background()
+	if err := b.Reserve(ctx, "42", "lease-1", "r1", 1_000_000); err != nil {
+		t.Fatal(err)
+	}
+	f.budget.fail = []int{503}
+	if err := b.Settle(ctx, "42", "r1", 600_000); err != nil {
+		t.Fatal(err)
+	}
+	c := f.budget.calls
+	if len(c) != 3 || c[1]["reservation_id"] != "r1" || c[2]["reservation_id"] != "r1" || c[2]["op"] != "settle" {
+		t.Fatalf("calls %v", c)
+	}
+	if err := b.Settle(ctx, "42", "r1", 600_000); err != nil {
+		t.Errorf("identical settle retry: %v", err)
+	}
+	if err := b.Settle(ctx, "42", "r1", 700_000); err == nil || len(f.budget.calls) != 5 {
+		t.Errorf("409 on a changed amount retried or accepted: %v after %d calls", err, len(f.budget.calls))
+	}
+}
+
+// The spend lives in fleet-control, so a restarted proxy (a new fleetBudget) is stopped by the same cap.
+func TestFleetBudgetSurvivesProxyRestart(t *testing.T) {
+	f := newFakeNais(t)
+	ctx := context.Background()
+	if err := newFleetBudget(f).Reserve(ctx, "42", "lease-1", "r1", 4_000_000); err != nil {
+		t.Fatal(err)
+	}
+	if err := newFleetBudget(f).Reserve(ctx, "42", "lease-2", "r2", 2_000_000); !errors.Is(err, vertexproxy.ErrCapExceeded) {
+		t.Errorf("restarted proxy passed the job cap: %v", err)
+	}
 }

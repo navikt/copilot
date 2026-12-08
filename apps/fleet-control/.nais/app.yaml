@@ -70,8 +70,6 @@ spec:
     - name: FLEET_NODSTOPP
       value: "on"
 {{/if}}
-    - name: SEED_ROUTES_FILE
-      value: /app/seed/pilot-routes.{{env}}.yaml
     # Agent profile drafts, dev only (#2582). Empty: no seed.
     - name: SEED_AGENTS_FILE
       value: "{{ seed_agents_file }}"
@@ -93,6 +91,9 @@ spec:
     # global job kill switch (#2634, #2752). Empty: nobody can approve.
     - name: FLEET_CONTROL_OPERATOR_TEAM
       value: "{{ operator_team }}"
+    # navikt's public GitHub org id: `gh api orgs/navikt -q .id`. Same in dev and prod.
+    - name: FLEET_GITHUB_ORG_ID
+      value: "11848947"
 {{#if operator_group_id}}
     # Entra group whose direct members engage and release the kill switch from
     # /fleet (#3589). Unset: the routes are not mounted.
