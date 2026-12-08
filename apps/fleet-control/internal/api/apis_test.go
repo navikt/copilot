@@ -1103,6 +1103,12 @@ func TestRealPostgresGrantProfileRefusesPreRevokePending(t *testing.T) {
 		WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 2 ON CONFLICT DO NOTHING`, testOid("A555555")); err != nil {
 		t.Fatal(err)
 	}
+	// Generation 1 is revoked, so the app is new again (#3715): the operator group approved generation 2.
+	if _, err := e.db.pool.Exec(ctx, `INSERT INTO agent_profile_app_approvals (namespace, name, generation, content_hash, approved_by, approved_by_oid)
+		SELECT namespace, name, generation, spec_hash, 'O777777', $1::uuid FROM agent_profile_generations
+		WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 2`, testOid("O777777")); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_resources SET published_generation = 2, pending_generation = $1, revoked = true WHERE namespace = 'aksel-studio' AND name = 'assistant'`, int(gen3.Metadata.Generation)); err != nil {
 		t.Fatal(err)
 	}

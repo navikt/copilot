@@ -140,7 +140,7 @@ func TestRealPostgresApprovalModel(t *testing.T) {
 		}
 	}
 	// #3715 S7: a /fleet submission is person origin; a CI submission is never self-approved, by another person it is.
-	m = decodeServer(t, e.want(201, "POST", nsBase+"team-a/mcpservers", person("A111111"), readServerJSON("team-a", "ci", "", "", "t1")))
+	ciSrv := decodeServer(t, e.want(201, "POST", nsBase+"team-a/mcpservers", person("A111111"), readServerJSON("team-a", "ci", "", "", "t1")))
 	var origin string
 	if err := e.db.pool.QueryRow(ctx, `SELECT origin FROM server_versions WHERE namespace = 'team-a' AND name = 'ci'`).Scan(&origin); err != nil || origin != originPerson {
 		t.Fatalf("a /fleet submission must be person origin: %q %v", origin, err)
@@ -148,8 +148,8 @@ func TestRealPostgresApprovalModel(t *testing.T) {
 	if _, err := e.db.pool.Exec(ctx, `UPDATE server_versions SET origin = 'ci' WHERE namespace = 'team-a' AND name = 'ci'`); err != nil {
 		t.Fatal(err)
 	}
-	e.wantReason(403, ReasonSelfApproval, "POST", nsBase+"team-a/mcpservers/ci/approval", person("A111111"), approval(1, m.Status.Pending.ContentHash))
-	e.want(200, "POST", nsBase+"team-a/mcpservers/ci/approval", person("C222222"), approval(1, m.Status.Pending.ContentHash))
+	e.wantReason(403, ReasonSelfApproval, "POST", nsBase+"team-a/mcpservers/ci/approval", person("A111111"), approval(1, ciSrv.Status.Pending.ContentHash))
+	e.want(200, "POST", nsBase+"team-a/mcpservers/ci/approval", person("C222222"), approval(1, ciSrv.Status.Pending.ContentHash))
 	// The database refuses a self-approved CI row from an older replica.
 	if _, err := e.db.pool.Exec(ctx, `UPDATE server_versions SET self_approved = true, approved_by = submitted_by, approved_by_oid = submitted_by_oid WHERE namespace = 'team-a' AND name = 'ci'`); err == nil {
 		t.Error("the database accepted a self-approved CI generation")
