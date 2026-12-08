@@ -114,13 +114,12 @@ export function operatorApprovalFailure(err: unknown, team: string, name: string
   const fce = err instanceof FleetControlError ? err : null;
   const status = fce?.status ?? 0;
   const reason = fce?.reason ?? "";
-  const ctx = { team, name, generation };
   if (status === 403 && reason === "SelfApproval")
     return fail(`Du sendte inn versjon ${generation}. En annen på team copilot må godkjenne den.`, 403);
   if (status === 403) return fail("Bare team copilot kan godkjenne dette.", 403);
   if (status === 404) return fail("Agentprofilen venter ikke lenger på team copilot. Last inn siden på nytt.", 404);
   if (status === 409 && reason === "OperatorApprovalNotNeeded")
-    return fail(REASONS.OperatorApprovalNotNeeded.text(ctx), 409);
+    return fail(REASONS.OperatorApprovalNotNeeded.text(), 409);
   if (status === 409)
     return fail(`Versjon ${generation} er endret eller allerede godkjent. Last inn siden på nytt.`, 409);
   if (status === 410) return fail(`Versjonen er utløpt. Noen på ${team} må sende inn agentprofilen på nytt.`, 410);

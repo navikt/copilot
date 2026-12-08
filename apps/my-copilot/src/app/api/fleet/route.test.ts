@@ -843,11 +843,7 @@ describe("POST /api/fleet", () => {
 
   it.each([
     [409, "GenerationNotPending", "Versjon 3 er endret eller allerede godkjent. Last inn siden på nytt."],
-    [
-      409,
-      "OperatorApprovalNotNeeded",
-      "Endringen trenger ikke godkjenning fra team copilot. Den gjelder fra team-a sendte den inn.",
-    ],
+    [409, "OperatorApprovalNotNeeded", "Endringen trenger ikke godkjenning fra team copilot."],
     [403, "SelfApproval", "Du sendte inn versjon 3. En annen på team copilot må godkjenne den."],
     [403, "NotOperatorTeam", "Bare team copilot kan godkjenne dette."],
     [404, "NotFound", "Agentprofilen venter ikke lenger på team copilot. Last inn siden på nytt."],

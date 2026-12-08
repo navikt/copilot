@@ -231,7 +231,7 @@ func (d *DB) grantProfile(ctx context.Context, c caller, ns, name string, gen in
 			return err
 		}
 		// The owner team sees its grant under its own server too: it cannot read the profile's history.
-		if ref.Namespace != ns {
+		if !c.in(ns) {
 			if err := auditV1(ctx, tx, c, "agent_profile_access_granted", "MCPServer", ref.Namespace, ref.Name, nil, map[string]any{"agentProfile": ns + "/" + name, "generation": gen}); err != nil {
 				return err
 			}
@@ -336,7 +336,7 @@ const profileWidensSQL = `COALESCE((SELECT
 		OR n.spec->'sandbox'->'image' IS DISTINCT FROM p.spec->'sandbox'->'image'
 		OR n.spec->'harness'->'image' IS DISTINCT FROM p.spec->'harness'->'image'
 	FROM agent_profile_resources r
-	JOIN agent_profile_generations p ON p.namespace = r.namespace AND p.name = r.name AND p.generation = r.published_generation AND NOT r.revoked
+	JOIN agent_profile_generations p ON p.namespace = r.namespace AND p.name = r.name AND p.generation = r.published_generation
 	JOIN agent_profile_generations n ON n.namespace = r.namespace AND n.name = r.name AND n.generation = $3
 	WHERE r.namespace = $1 AND r.name = $2), false)`
 
@@ -449,7 +449,7 @@ func (d *DB) revokeProfileV1(ctx context.Context, c caller, by, ns, name, reason
 				return err
 			}
 			role := revokeRole(by)
-			if role == "team-self" && !c.in(ns) {
+			if role == "team-self" && ref.Namespace != ns {
 				role = "owner"
 			}
 			if err := queueNotice(ctx, tx, "AgentProfile", ns, name, *row.Published, "access-revoked", role); err != nil {

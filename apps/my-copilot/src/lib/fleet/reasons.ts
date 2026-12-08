@@ -160,7 +160,7 @@ export const REASONS = {
   NotTeamMember: {},
   OperationConflict: {},
   OperatorApprovalNotNeeded: {
-    text: (c) => `Endringen trenger ikke godkjenning fra team copilot. Den gjelder fra ${c.team} sendte den inn.`,
+    text: () => "Endringen trenger ikke godkjenning fra team copilot.",
   },
   OverSnapshotBudget: {},
   OverTeamBudget: { v1: [429, "rate_limited"] },

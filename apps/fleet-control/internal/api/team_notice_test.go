@@ -41,6 +41,9 @@ func TestRealPostgresGrantRevokedNotifiesBothTeams(t *testing.T) {
 	}
 	e.want(200, "POST", base+"mixed/approval", person("B444444"), grantBody(1, "team-b/kodeverk", cross))
 	e.exec(`UPDATE notice_outbox SET delivered_at = now()`)
+	// In both teams, the revoker still acts as the server's owner team.
+	apisTeams["aksel-studio"] = append(apisTeams["aksel-studio"], "B444444")
+	t.Cleanup(func() { apisTeams["aksel-studio"] = apisTeams["aksel-studio"][:len(apisTeams["aksel-studio"])-1] })
 
 	e.want(200, "POST", base+"mixed/revocation", person("B444444"), `{"reason":"x","serverRef":{"group":"fleet.nav.no","kind":"MCPServer","namespace":"team-b","name":"kodeverk"}}`)
 	if n := e.count(`SELECT count(*) FROM notice_outbox WHERE delivered_at IS NULL AND change = 'access-revoked' AND role = 'owner' AND generation = 1
