@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -67,7 +68,7 @@ func killOverBudget(ctx context.Context, tx pgx.Tx, jobID int64, team string, de
 // reservations are serialised and cannot pass the cap together. A refusal over the cap, a single hold above
 // the cap included, kills the job. An unknown job, an ended lease, another job's lease and another job's
 // reservation ID all get the same 404. Retrying an open reservation with the same values on the same live
-// lease returns the job's spend without a second charge.
+// lease returns the job's spend without a second charge. A lease ActiveLease would refuse (profile, RuntimeBinding, WorkloadBinding, principal) is an ended lease.
 func (d *DB) Reserve(ctx context.Context, jobID int64, leaseID, reservationID string, amount int64) (used int64, err error) {
 	if amount <= 0 || amount > 1<<40 || validLease(leaseID) != nil || validLease(reservationID) != nil {
 		return 0, refuse(http.StatusBadRequest, ReasonInvalid, "invalid reservation")
@@ -96,12 +97,23 @@ func (d *DB) Reserve(ctx context.Context, jobID int64, leaseID, reservationID st
 				return err
 			}
 		}
+		// Share-locked like Claim and before the wall-clock checks, so a RuntimeBinding revocation (FOR UPDATE) waits for this reservation or is seen.
+		var served int
+		err = tx.QueryRow(ctx, `SELECT 1 FROM runtime_bindings b JOIN runtime_leases l ON b.client_id = l.runtime JOIN runtime_jobs j ON j.id = l.job_id
+			WHERE l.id = $2::uuid AND j.id = $1 AND b.state = 'approved' AND j.team = ANY(b.teams) FOR SHARE OF b`, jobID, leaseID).Scan(&served)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errV1NotFound
+		}
+		if err != nil {
+			return err
+		}
 		var live bool
 		err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM runtime_leases l JOIN runtime_jobs j ON j.id = l.job_id
 			WHERE l.id = $2::uuid AND l.job_id = $1 AND l.ended_at IS NULL AND l.expires_at > clock_timestamp()
 			  AND COALESCE(`+d.deadline("j")+` > clock_timestamp(), true)
 			  AND j.state = 'leased' AND j.command = 'continue'
-			  AND NOT EXISTS (SELECT 1 FROM runtime_kill_switches k WHERE k.scope IN ('global', 'team:' || j.team)))`, jobID, leaseID).Scan(&live)
+			  AND NOT EXISTS (SELECT 1 FROM runtime_kill_switches k WHERE k.scope IN ('global', 'team:' || j.team))
+			  AND EXISTS (`+strings.Replace(jobProfileLive, "g.expires_at > now()", "g.expires_at > clock_timestamp()", 1)+`))`, jobID, leaseID).Scan(&live)
 		if err != nil {
 			return err
 		}

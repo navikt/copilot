@@ -30,6 +30,7 @@
   "Invalid",
   "InvalidSnapshot",
   "IssuerNotConfigured",
+  "JobNameAmbiguous",
   "JobNotActive",
   "KillSwitchOn",
   "KindMismatch",
