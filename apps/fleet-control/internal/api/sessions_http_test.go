@@ -354,8 +354,9 @@ func TestRealPostgresSessionEventStream(t *testing.T) {
 	if len(page.Items) != 1 || page.Items[0].ID != "3" {
 		t.Errorf("next page = %s, want event 3", rec.Body)
 	}
-	if got := strings.Join(streamIDs(t, e, "s1", "3"), ","); got != "" {
-		t.Errorf("reconnect after session.closed = %s, want nothing and the end", got)
+	start := time.Now()
+	if got := strings.Join(streamIDs(t, e, "s1", "3"), ","); got != "" || time.Since(start) > 2*time.Second {
+		t.Errorf("reconnect after session.closed = %q after %s, want nothing and an end before the 3 s cap", got, time.Since(start))
 	}
 	if rec := do(t, e.h, http.MethodGet, sessBase+"/s1/events?after=x", delegated("A111111"), ""); rec.Code != http.StatusBadRequest {
 		t.Errorf("after=x = %d, want 400", rec.Code)

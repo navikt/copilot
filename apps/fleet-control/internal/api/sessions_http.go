@@ -603,10 +603,10 @@ func (s *server) postMessage(w http.ResponseWriter, r *http.Request, c caller, d
 		return err
 	}
 	var m SessionMessage
-	if err := decodeBody(w, r, &m); err != nil {
+	if err = decodeBody(w, r, &m); err != nil {
 		return err
 	}
-	if err := validMessage(m); err != nil {
+	if err = validMessage(m); err != nil {
 		return err
 	}
 	peek, err := db.sessionByName(ctx, ns, name, false)
@@ -669,7 +669,7 @@ func (s *server) decideInput(w http.ResponseWriter, r *http.Request, c caller, d
 		return err
 	}
 	var req DecisionRequest
-	if err := decodeBody(w, r, &req); err != nil {
+	if err = decodeBody(w, r, &req); err != nil {
 		return err
 	}
 	if (req.Decision != "Approve" && req.Decision != "Reject") || len(req.Reason) > 500 || !sha256Hex.MatchString(req.ArgumentsHash) {
@@ -964,8 +964,8 @@ func (s *server) sessionEvents(w http.ResponseWriter, r *http.Request, c caller,
 		}
 		if len(events) == 0 {
 			// Caught up on a closed agentøkt (also one reconnecting after session.closed): nothing more comes.
-			now, err := db.sessionByName(ctx, ns, name, false)
-			if err != nil || now.UID != sess.UID || now.ClosedAt != nil {
+			now, nowErr := db.sessionByName(ctx, ns, name, false)
+			if nowErr != nil || now.UID != sess.UID || now.ClosedAt != nil {
 				return nil
 			}
 		}
