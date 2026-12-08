@@ -140,13 +140,14 @@ func status(w http.ResponseWriter, code int, reason string) {
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	code, a, g, route := h.serve(w, r)
-	// Metadata only: never a token, header value or body. Only values that passed validation are logged:
-	// route after the segment check, job and attempt as numbers, team and lease ID as DNS-label-like text,
-	// method as one of three constants. The logger is slog's JSON handler, which escapes control characters too.
-	job, _ := strconv.ParseInt(a.JobID, 10, 64)
-	attempt, _ := strconv.ParseInt(a.Attempt, 10, 64)
-	h.d.Log.Info("mcp call", "team", logSafe(a.Team), "job", job, "attempt", attempt, "lease", logSafe(g.LeaseID),
+	code, _, g, route := h.serve(w, r)
+	// Metadata only: never a token, header value or body. Team, job and attempt come from fleet-control's grant
+	// (checked equal to the token's), never read from the token here, so nothing from a request header is logged;
+	// a call refused before the grant logs them empty. Route only after the segment check, method as one of three
+	// constants. The logger is slog's JSON handler, which escapes control characters too.
+	job, _ := strconv.ParseInt(g.JobID, 10, 64)
+	attempt, _ := strconv.ParseInt(g.Attempt, 10, 64)
+	h.d.Log.Info("mcp call", "team", logSafe(g.Team), "job", job, "attempt", attempt, "lease", logSafe(g.LeaseID),
 		"route", logSafe(route), "method", methodName(r.Method), "status", code)
 }
 
