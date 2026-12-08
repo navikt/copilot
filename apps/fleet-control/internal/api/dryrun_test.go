@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -47,6 +48,7 @@ type dryAnswer struct {
 	body      map[string]any
 	approval  string
 	approvals string
+	raw       string
 }
 
 func (e *apisEnv) dryDo(method, path, tok, body string) dryAnswer {
@@ -61,7 +63,7 @@ func (e *apisEnv) dryDo(method, path, tok, body string) dryAnswer {
 	raw, _ := io.ReadAll(resp.Body)
 	var m map[string]any
 	_ = json.Unmarshal(raw, &m)
-	return dryAnswer{resp.StatusCode, stripVolatile(m), resp.Header.Get("Fleet-Requires-Approval"), resp.Header.Get("Fleet-Approvals")}
+	return dryAnswer{resp.StatusCode, stripVolatile(m), resp.Header.Get("Fleet-Requires-Approval"), resp.Header.Get("Fleet-Approvals"), string(raw)}
 }
 
 // stripVolatile drops what differs between two writes of the same content: the uid, timestamps
@@ -129,6 +131,7 @@ func TestRealPostgresDryRunMatchesRealWrite(t *testing.T) {
 		{"repository binding create", "POST", rbBase, a1, func() string { return bindingJSON("team-a", "app", 101, testOrgID) }},
 		{"repository binding already bound", "POST", rbBase, a1, func() string { return bindingJSON("team-a", "app2", 101, testOrgID) }},
 	}
+	covered := map[string]bool{}
 	for _, c := range cases {
 		body := c.body()
 		before := dbFingerprint(t, e)
@@ -140,6 +143,17 @@ func TestRealPostgresDryRunMatchesRealWrite(t *testing.T) {
 			}
 		}
 		wrote := e.dryDo(c.method, c.path, c.tok, body)
+		// #3816: write answers, dry or real, hold no ident or oid either.
+		checkActors(t, c.name+" (dryRun)", dry.raw)
+		checkActors(t, c.name, wrote.raw)
+		covered[c.method+" "+regexp.MustCompile(`namespaces/[^/]+/([a-z]+)(/[^/]+)?$`).ReplaceAllStringFunc(c.path, func(m string) string {
+			parts := strings.Split(m, "/")
+			out := "namespaces/{namespace}/" + parts[2]
+			if len(parts) > 3 {
+				out += "/{name}"
+			}
+			return out
+		})] = true
 		if dry.code != wrote.code || dry.approval != wrote.approval || dry.approvals != wrote.approvals || !reflect.DeepEqual(dry.body, wrote.body) {
 			t.Fatalf("%s: dry run differs from the real write:\ndry  %d %s %q %v\nreal %d %s %q %v", c.name,
 				dry.code, dry.approval, dry.approvals, dry.body, wrote.code, wrote.approval, wrote.approvals, wrote.body)
@@ -148,6 +162,11 @@ func TestRealPostgresDryRunMatchesRealWrite(t *testing.T) {
 			t.Fatalf("%s: no Fleet-Requires-Approval header", c.name)
 		}
 		t.Logf("%s: %d approval=%s %s", c.name, wrote.code, wrote.approval, wrote.approvals)
+	}
+	for pattern := range dryRunnable {
+		if !covered[pattern] {
+			t.Errorf("%s has no case here", pattern)
+		}
 	}
 }
 

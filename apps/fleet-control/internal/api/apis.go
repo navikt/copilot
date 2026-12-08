@@ -319,6 +319,7 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 			writeStatus(w, r, kind, errDBUnavailable)
 			return
 		}
+		ctx = context.WithValue(ctx, actorCtxKey{}, actorCtx{oid, s.operatorTeam})
 		dry, err := parseDryRun(r, dryOK)
 		if err != nil {
 			writeStatus(w, r, kind, err)
@@ -343,7 +344,7 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 				slog.WarnContext(ctx, "store display name failed", "error", err)
 			}
 		}
-		writeStatus(w, r, kind, h(w, r.WithContext(context.WithValue(ctx, actorCtxKey{}, actorCtx{oid, s.operatorTeam})), c, db))
+		writeStatus(w, r, kind, h(w, r.WithContext(ctx), c, db))
 	}
 }
 
