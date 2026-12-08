@@ -144,8 +144,10 @@ func TestRealPostgresDryRunMatchesRealWrite(t *testing.T) {
 		}
 		wrote := e.dryDo(c.method, c.path, c.tok, body)
 		// #3816: write answers, dry or real, hold no ident or oid either.
-		checkActors(t, c.name+" (dryRun)", dry.raw)
-		checkActors(t, c.name, wrote.raw)
+		// The uid is random hex and can look like an ident (e537872e).
+		noUID := regexp.MustCompile(`"uid":"[^"]*"`)
+		checkActors(t, c.name+" (dryRun)", noUID.ReplaceAllString(dry.raw, ""))
+		checkActors(t, c.name, noUID.ReplaceAllString(wrote.raw, ""))
 		covered[c.method+" "+regexp.MustCompile(`namespaces/[^/]+/([a-z]+)(/[^/]+)?$`).ReplaceAllStringFunc(c.path, func(m string) string {
 			parts := strings.Split(m, "/")
 			out := "namespaces/{namespace}/" + parts[2]
