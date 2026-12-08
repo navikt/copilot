@@ -67,6 +67,7 @@ var allowedUpstreamResponseHeaders = map[string]bool{
 	"Mcp-Session-Id":       true,
 	"Mcp-Protocol-Version": true,
 	"Last-Event-Id":        true,
+	"Retry-After":          true, // an MCP server's 429 or 503 reaches the caller (#3768)
 }
 
 var hopByHopHeaders = map[string]bool{
