@@ -19,14 +19,7 @@ import {
 } from "@/lib/fleet-wizard";
 import { isName, isSameOrigin } from "@/lib/fleet-names";
 import { jsonObject } from "@/lib/fleet/decode";
-import {
-  bindingFailure,
-  fail,
-  failure,
-  operatorApprovalFailure,
-  teamApprovalFailure,
-  workloadFailure,
-} from "@/lib/fleet/errors";
+import { bindingFailure, fail, failure, operatorApprovalFailure, workloadFailure } from "@/lib/fleet/errors";
 
 /**
  * Writes for /fleet: register, edit, approve, roll back and unpublish an MCP server, and «gi tilgang» to an agent profile. A route
@@ -267,13 +260,12 @@ async function workloadBinding(b: Body, ns: string, name: string) {
         }
         return NextResponse.json({ href });
       }
-      case "wbApprove":
       case "wbOperatorApprove": {
         const hash = str(b, "contentHash");
         if (!(Number.isSafeInteger(generation) && generation > 0) || !hash) return fail(BAD_FORM, 400);
-        await (operator ? fleetApi.approveBindingAsOperator : fleetApi.approveBinding)(ns, name, generation, hash);
+        await fleetApi.approveBindingAsOperator(ns, name, generation, hash);
         // Once approved, team copilot's view of the binding is gone: back to the queue.
-        return NextResponse.json({ href: operator ? "/fleet/app-tilgang" : href });
+        return NextResponse.json({ href: "/fleet/app-tilgang" });
       }
       default: {
         const reason = reasonOf(b);
@@ -303,8 +295,7 @@ export async function POST(request: Request) {
   const [ns, name] = [str(b, "namespace"), str(b, "name")];
   if (!isName(ns) || !isName(name))
     return fail("Team og navn må være små bokstaver, tall og bindestrek, høyst 63 tegn.", 400);
-  if (["wbSubmit", "wbApprove", "wbOperatorApprove", "wbRevoke"].includes(b.action as string))
-    return workloadBinding(b, ns, name);
+  if (["wbSubmit", "wbOperatorApprove", "wbRevoke"].includes(b.action as string)) return workloadBinding(b, ns, name);
   const href = `/fleet/mcp-servere/${ns}/${name}`;
   try {
     switch (b.action) {
@@ -384,22 +375,8 @@ export async function POST(request: Request) {
         }
         return NextResponse.json({ href: `/fleet/agenter/${ns}/${name}` });
       }
-      case "teamApprove": {
-        // The generation and hash the approver saw, never refetched: a stale view must get 409.
-        const raw: unknown = b.generation;
-        const generation =
-          typeof raw === "number" ? raw : typeof raw === "string" && /^[1-9]\d*$/.test(raw) ? Number(raw) : NaN;
-        const hash = str(b, "contentHash");
-        if (!(Number.isSafeInteger(generation) && generation > 0) || !hash) return fail(BAD_FORM, 400);
-        try {
-          await fleetApi.approveProfile(ns, name, generation, hash);
-        } catch (err) {
-          return teamApprovalFailure(err, ns, name, generation);
-        }
-        return NextResponse.json({ href: `/fleet/agenter/${ns}/${name}` });
-      }
       case "profileOperatorApprove": {
-        // Same as teamApprove: the version the approver saw, never refetched.
+        // The generation and hash the approver saw, never refetched: a stale view must get 409.
         const raw: unknown = b.generation;
         const generation =
           typeof raw === "number" ? raw : typeof raw === "string" && /^[1-9]\d*$/.test(raw) ? Number(raw) : NaN;

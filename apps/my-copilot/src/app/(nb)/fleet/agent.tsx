@@ -239,48 +239,6 @@ function SpecSummary({ spec }: { spec: AgentProfileSpec }) {
   );
 }
 
-/** Another member of the profile's team approves the pending generation (#3583). The submitter never sees the button. */
-function TeamApproval({ profile: p, me, teams }: { profile: AgentProfile; me?: string; teams: string[] }) {
-  const approve = useFleetPost("teamApprove");
-  const pending = p.status.pending;
-  const waiting = p.status.conditions?.some((c) => c.reason === "AwaitingTeamApproval");
-  // Only another member of the profile's team can approve, and never a draft no person submitted.
-  if (!waiting || !pending?.spec || !pending.contentHash || resubmitRequired(p)) return null;
-  if (!teams.includes(p.metadata.namespace)) return null;
-  const own = !!me && !!pending.submittedBy?.self;
-  return (
-    <VStack gap="space-8">
-      <Heading level="2" size="medium">
-        Godkjenning fra teamet
-      </Heading>
-      <BodyLong>
-        Alle team bak MCP-serverne har godkjent tilgangen. Se over versjon {pending.generation} før du godkjenner.
-      </BodyLong>
-      <SpecSummary spec={pending.spec} />
-      {own ? (
-        <Alert variant="info" size="small">
-          Du sendte inn denne versjonen. En annen på {p.metadata.namespace} må godkjenne den.
-        </Alert>
-      ) : (
-        <ConfirmForm
-          onSubmit={approve.onSubmit}
-          heading={`Godkjenne agentprofilen ${p.metadata.name} for ${p.metadata.namespace}?`}
-          question={`Versjon ${pending.generation} tas i bruk med en gang. Agenten får tilgangene og kvoten som står over.`}
-          confirm="Godkjenn agentprofilen"
-          variant="secondary"
-          busy={approve.busy}
-        >
-          <input type="hidden" name="namespace" value={p.metadata.namespace} />
-          <input type="hidden" name="name" value={p.metadata.name} />
-          <input type="hidden" name="generation" value={pending.generation} />
-          <input type="hidden" name="contentHash" value={pending.contentHash} />
-          <ActionError error={approve.error} />
-        </ConfirmForm>
-      )}
-    </VStack>
-  );
-}
-
 /** spec.principal as a person reads it, with what the platform allows each type. An unknown value is never guessed. */
 export function principalInfo(principal: string | undefined): { label: string; text: string } {
   switch (principal) {
@@ -318,8 +276,8 @@ function PrincipalSection({ profile: p }: { profile: AgentProfile }) {
 }
 
 /**
- * Team copilot approves a profile that becomes «På vegne av team» for the first time (F154), after the team. Shown only
- * with team copilot's view (fleet-control gives it to the group alone), and never to the submitter or team approver.
+ * Team copilot approves a profile that becomes «På vegne av team» for the first time (F154). Shown only with team
+ * copilot's view (fleet-control gives it to the group alone), and never to the submitter.
  */
 export function OperatorApproval({ profile: p, me }: { profile: AgentProfile; me?: string }) {
   const approve = useFleetPost("profileOperatorApprove");
@@ -327,20 +285,20 @@ export function OperatorApproval({ profile: p, me }: { profile: AgentProfile; me
   const waiting =
     p.status.awaitingOperatorApproval && p.status.conditions?.some((c) => c.reason === "AwaitingOperatorApproval");
   if (!waiting || !pending?.spec || !pending.contentHash) return null;
-  const own = !me || [pending.submittedBy, p.status.teamApprovedBy].some((a) => a?.self);
+  const own = !me || !!pending.submittedBy?.self;
   return (
     <VStack gap="space-8">
       <Heading level="2" size="medium">
         Godkjenning fra team copilot
       </Heading>
       <BodyLong>
-        {p.metadata.namespace} har godkjent versjon {pending.generation}. Agentprofilen blir «På vegne av team» for
-        første gang, så team copilot må også godkjenne.
+        {p.metadata.namespace} har sendt inn versjon {pending.generation}. Agentprofilen blir «På vegne av team» for
+        første gang, så team copilot må godkjenne.
       </BodyLong>
       <SpecSummary spec={pending.spec} />
       {own ? (
         <Alert variant="info" size="small">
-          Du sendte inn eller godkjente versjon {pending.generation}. En annen på team copilot må godkjenne den.
+          Du sendte inn versjon {pending.generation}. En annen på team copilot må godkjenne den.
         </Alert>
       ) : (
         <ConfirmForm
@@ -366,17 +324,14 @@ export function AgentDetailView({
   profile: p,
   events,
   me,
-  teams,
   operatorView = false,
 }: {
   profile: AgentProfile;
   events: AuditEvent[] | null;
   /** Team copilot's view loaded: fleet-control gives it only to the group, while the profile waits for it. */
   operatorView?: boolean;
-  /** The signed-in NAVident, to hide team approval from the submitter. */
+  /** The signed-in NAVident, to hide team copilot's approval from the submitter. */
   me?: string;
-  /** The viewer's teams; team approval shows only in the profile's own team. */
-  teams: string[];
 }) {
   const grants = p.status.grants ?? [];
   // Show what waits for approval, since status.grants describe that generation.
@@ -386,17 +341,9 @@ export function AgentDetailView({
       <VStack gap="space-8">
         <BodyLong>
           En agentprofil sier hvilke MCP-servere en KI-agent i teamet får bruke. Teamet bak hver MCP-server godkjenner
-          tilgangen.
+          tilgangen. Endringer teamet gjør selv, gjelder med en gang og vises i historikken.
         </BodyLong>
         <BodyLong>Neste steg: {agentNextStep(p)}</BodyLong>
-        {p.status.teamApprovedBy && (
-          <BodyShort>
-            Godkjent av teamet:{" "}
-            {[person(p.status.teamApprovedBy), p.status.teamApprovedAt && date(p.status.teamApprovedAt)]
-              .filter(Boolean)
-              .join(", ")}
-          </BodyShort>
-        )}
         {p.status.operatorApprovedBy && (
           <BodyShort>Godkjent for team copilot av {person(p.status.operatorApprovedBy)}</BodyShort>
         )}
@@ -408,7 +355,6 @@ export function AgentDetailView({
           nytt.
         </Alert>
       )}
-      <TeamApproval profile={p} me={me} teams={teams} />
       {operatorView && <OperatorApproval profile={p} me={me} />}
       <VStack gap="space-8">
         <Heading level="2" size="medium">

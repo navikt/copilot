@@ -22,8 +22,6 @@ export type V1Code =
 type Entry = {
   /** MCP server and agent profile pages; absent keeps the message picked by HTTP status. */
   text?: (c: ReasonContext) => string;
-  /** Team approval of an agent profile, where it differs from text. */
-  team?: (c: ReasonContext) => string;
   /** App-tilgang (WorkloadBinding, #3762): submit, approve and Fjern tilgang. */
   workload?: (c: ReasonContext) => string;
   /** Runtime bindings (fleet-control runtimebinding.go). */
@@ -43,12 +41,11 @@ export const REASONS = {
   },
   AlreadyGranted: {
     workload: (c) => `Versjon ${c.generation} er allerede godkjent.`,
-    team: () => "Profilen er allerede godkjent av teamet.",
     v1: [409, "already_exists"],
   },
   AppAlreadyKnown: {
-    workload: (c) => `Appene har App-tilgang med samme klient-ID fra før, så godkjenningen fra ${c.team} er nok.`,
-    text: () => "Workloaden er allerede i bruk med samme klient-ID. Teamets godkjenning er nok.",
+    workload: () => "Appene har App-tilgang med samme klient-ID fra før, så team copilot trenger ikke godkjenne.",
+    text: () => "Workloaden er allerede i bruk med samme klient-ID. Team copilot trenger ikke godkjenne.",
   },
   AppNotPreAuthorized: {
     text: () =>
@@ -163,7 +160,7 @@ export const REASONS = {
   NotTeamMember: {},
   OperationConflict: {},
   OperatorApprovalNotNeeded: {
-    text: (c) => `Endringen trenger ikke godkjenning fra team copilot. ${c.team} godkjenner den alene.`,
+    text: (c) => `Endringen trenger ikke godkjenning fra team copilot. Den gjelder fra ${c.team} sendte den inn.`,
   },
   OverSnapshotBudget: {},
   OverTeamBudget: { v1: [429, "rate_limited"] },
@@ -222,10 +219,8 @@ export const REASONS = {
     v1: [400, "invalid_request"],
   },
   SelfApproval: {
-    workload: (c) =>
-      `Du sendte inn eller har allerede godkjent versjon ${c.generation}. En annen på ${c.team} eller team copilot må godkjenne den.`,
+    workload: (c) => `Du sendte inn versjon ${c.generation}. En annen på team copilot må godkjenne den.`,
     text: (c) => `Du sendte inn agentprofilen selv. En annen på ${c.team} må godkjenne tilgangen.`,
-    team: (c) => `Du sendte inn denne versjonen selv. En annen på ${c.team} må godkjenne den.`,
     binding: "Du foreslo denne Runtime-tilgangen selv. En annen på team copilot må godkjenne den.",
     v1: [403, "forbidden"],
   },
