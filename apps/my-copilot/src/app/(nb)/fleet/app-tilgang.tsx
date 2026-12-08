@@ -189,8 +189,7 @@ export function BindingDetail({
   const s = bindingState(b);
   const p = b.status.pending;
   const reason = cond(b, "PendingApproval")?.reason;
-  const hasRole =
-    !me || [p?.submittedBy, b.status.teamApprovedBy, b.status.operatorApprovedBy].some((a) => a?.name === me);
+  const hasRole = !me || [p?.submittedBy, b.status.teamApprovedBy, b.status.operatorApprovedBy].some((a) => a?.self);
   const approvable = !!p?.contentHash && !!p.spec && !isExpired(b);
   const teamCan = member && approvable && reason === "AwaitingTeamApproval";
   const operatorCan = operatorView && approvable && reason === "AwaitingOperatorApproval";

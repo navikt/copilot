@@ -35,19 +35,55 @@ type apisRequest struct {
 	environment, correlationID string
 }
 
-// Actor is who did something. Name is the NAVident for a User. The Entra
-// oid is stored but never part of an Actor.
+// Actor is who did something. A User is shown by displayName and team, never
+// by NAVident or oid (#3717); Name is set only for an Application or System.
 type Actor struct {
-	// Kind is empty only for rows written before 005: the
-	// code never guesses it from the name.
-	Kind     string `json:"kind,omitempty"`
-	Name     string `json:"name"`
+	Kind     string `json:"kind"`
+	Name     string `json:"name,omitempty"`
 	ClientID string `json:"clientID,omitempty"`
 	// DisplayName is the person's name from person_names, empty when unknown.
 	DisplayName string `json:"displayName,omitempty"`
 	// Team is the team the actor acted in, so a person without a known name
 	// still has something to show (#3717).
 	Team string `json:"team,omitempty"`
+	// Self is true when the actor is the caller, so the UI can spot its own submissions without the NAVident.
+	Self bool `json:"self,omitempty"`
+}
+
+// identInDetail finds a NAVident anywhere in a string, also after _ - or . (Kari_A123456), but not inside a
+// longer run of letters and digits such as a content hash.
+var identInDetail = regexp.MustCompile(`(?:^|[^A-Za-z0-9])[A-Za-z][0-9]{6}(?:$|[^0-9])`)
+
+// identInText is identInDetail or a UUID; a stored name holding either is not shown.
+var identInText = regexp.MustCompile(identInDetail.String() + `|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-`)
+
+// actorCtx is what newActor needs from the request: the caller's oid, to set Self, and the operator team,
+// the team an operator approval was made in.
+type actorCtx struct{ oid, operatorTeam string }
+
+type actorCtxKey struct{}
+
+func operatorTeamOf(ctx context.Context) string {
+	a, _ := ctx.Value(actorCtxKey{}).(actorCtx)
+	return a.operatorTeam
+}
+
+// newActor is the public Actor for a stored actor: kind, ident or app name, the oid (only to set Self), the name from person_names and
+// the team it acted in. An unknown kind (rows before 005) gives nil, so the Actor is left out, never guessed.
+func newActor(ctx context.Context, kind, name, oid, display, team string) *Actor {
+	switch kind {
+	case "User":
+		if identInText.MatchString(display) {
+			display = ""
+		}
+		a, _ := ctx.Value(actorCtxKey{}).(actorCtx)
+		return &Actor{Kind: kind, DisplayName: display, Team: team, Self: a.oid != "" && a.oid == oid}
+	case "Application", "CI":
+		return &Actor{Kind: "Application", Name: name, Team: team}
+	case "System":
+		return &Actor{Kind: kind, Name: name}
+	}
+	return nil
 }
 
 // ObjectMeta is the metadata every resource carries. On POST and PUT the
@@ -288,12 +324,12 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 			return
 		}
 		if r.Method != http.MethodGet && displayName != "" {
-			// A missing name only costs the UI a fallback to the ident; never block the write.
+			// A missing name only costs the UI a fallback to the team; never block the write.
 			if err := db.rememberName(ctx, ident, displayName); err != nil {
 				slog.WarnContext(ctx, "store display name failed", "error", err)
 			}
 		}
-		writeStatus(w, r, kind, h(w, r.WithContext(ctx), c, db))
+		writeStatus(w, r, kind, h(w, r.WithContext(context.WithValue(ctx, actorCtxKey{}, actorCtx{oid, s.operatorTeam})), c, db))
 	}
 }
 
@@ -526,7 +562,7 @@ func jsonText(v any) string {
 // AuditEvent is one history entry. The actor's oid is never shown.
 type AuditEvent struct {
 	At         time.Time       `json:"at"`
-	Actor      Actor           `json:"actor"`
+	Actor      *Actor          `json:"actor,omitempty"`
 	Action     string          `json:"action"`
 	Generation *int            `json:"generation,omitempty"`
 	Detail     json.RawMessage `json:"detail,omitempty"`

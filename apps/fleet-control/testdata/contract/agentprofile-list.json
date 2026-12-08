@@ -86,7 +86,7 @@
             "grantedAt": "2026-01-01T00:00:00Z",
             "grantedBy": {
               "kind": "User",
-              "name": "B444444"
+              "team": "team-b"
             },
             "serverRef": {
               "group": "fleet.nav.no",
@@ -101,12 +101,13 @@
         "publishedGeneration": 1,
         "submittedBy": {
           "kind": "User",
-          "name": "A111111"
+          "team": "team-c"
         },
         "teamApprovedAt": "2026-01-01T00:00:00Z",
         "teamApprovedBy": {
           "kind": "User",
-          "name": "A555555"
+          "self": true,
+          "team": "team-c"
         }
       }
     }

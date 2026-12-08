@@ -1693,6 +1693,20 @@ func TestRealPostgresRuntimeFailsClosedOnOldRows(t *testing.T) {
 	}
 }
 
+// New wires devPublish from the cluster name: only dev-* publishes without
+// approval; prod, an unknown cluster and an empty value fail closed.
+func TestNewSetsDevPublishFromCluster(t *testing.T) {
+	for cluster, want := range map[string]bool{"dev-gcp": true, "prod-gcp": false, "": false, "staging-gcp": false} {
+		a, err := New(Config{Cluster: cluster, OperatorTeam: "team-b"})
+		if err != nil {
+			t.Fatalf("New(%q): %v", cluster, err)
+		}
+		if a.srv.devPublish != want {
+			t.Errorf("cluster %q: devPublish = %v, want %v", cluster, a.srv.devPublish, want)
+		}
+	}
+}
+
 // A sandbox rejection reported on fail ends the job for good (#3566): no
 // requeue, no new claim, a retry gets 410, and cancel does not hide it.
 func TestRealPostgresSandboxRejectionEndsJob(t *testing.T) {
@@ -2300,7 +2314,7 @@ func TestRealPostgresOperatorKillSwitch(t *testing.T) {
 		t.Errorf("release without the group: %d", c)
 	}
 	rec := do(t, e.h, http.MethodGet, apisPrefix+"/killswitches", op, "")
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"scope":"global"`) || !strings.Contains(rec.Body.String(), `"setBy":"C111111"`) {
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"scope":"global"`) || !strings.Contains(rec.Body.String(), `"setBy":{"kind":"User","team":"team-b"}`) {
 		t.Fatalf("list: %d %s", rec.Code, rec.Body)
 	}
 	if c := do(t, e.h, http.MethodGet, apisPrefix+"/killswitches", wrong, "").Code; c != 403 {

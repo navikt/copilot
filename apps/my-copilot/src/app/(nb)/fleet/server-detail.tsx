@@ -517,7 +517,7 @@ function ServerActions({
   const approve = useFleetPost("approve");
   const { namespace, name } = server.metadata;
   const pending = server.status.pending;
-  const ownVersion = !!me && pending?.submittedBy?.name === me;
+  const ownVersion = !!me && !!pending?.submittedBy?.self;
   const ids = (
     <>
       <input type="hidden" name="namespace" value={namespace} />
@@ -673,12 +673,14 @@ function Versions({
                     </ExpansionCard.Title>
                     {event && event !== reused && (
                       <ExpansionCard.Description>
-                        {ACTIONS[event.action]} {date(event.at)} av {actorName(event.actor)}
+                        {ACTIONS[event.action]} {date(event.at)}
+                        {event.actor && ` av ${actorName(event.actor)}`}
                       </ExpansionCard.Description>
                     )}
                     {reused && (
                       <ExpansionCard.Description>
-                        Tatt i bruk igjen {date(reused.at)} av {actorName(reused.actor)}
+                        Tatt i bruk igjen {date(reused.at)}
+                        {reused.actor && ` av ${actorName(reused.actor)}`}
                         {reused.detail?.reason ? `: ${reused.detail.reason}` : ""}
                       </ExpansionCard.Description>
                     )}

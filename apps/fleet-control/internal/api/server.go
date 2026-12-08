@@ -73,8 +73,9 @@ func New(cfg Config) (*API, error) {
 		return nil, err
 	}
 	srv.prodSubs = subs
+	// Operator approvals are shown with this team; without it an Actor would have nothing to show (#3717).
 	if cfg.OperatorTeam == "" {
-		slog.Warn("FLEET_CONTROL_OPERATOR_TEAM empty: nobody can approve MCP servers")
+		return nil, errors.New("FLEET_CONTROL_OPERATOR_TEAM is required")
 	}
 	srv.notifier = newSlackNotifier(cfg.SlackWebhookURL)
 	if _, ok := cfg.Teams.(auth.UnboundTeams); ok {
