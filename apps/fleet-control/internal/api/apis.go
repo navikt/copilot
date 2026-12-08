@@ -288,7 +288,15 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 			return
 		}
 		if dry {
-			writeStatus(w, r, kind, dryRun(ctx, db, func(ctx context.Context, tx *DB) error { return h(w, r.WithContext(ctx), c, tx) }))
+			writeStatus(w, r, kind, dryRun(ctx, w, r, db, func(ctx context.Context, w http.ResponseWriter, r *http.Request, tx *DB) error {
+				if displayName != "" {
+					// The same display name a real write stores, so the answer shows it too; rolled back with the rest.
+					if err := tx.rememberName(ctx, ident, displayName); err != nil {
+						return err
+					}
+				}
+				return h(w, r.WithContext(ctx), c, tx)
+			}))
 			return
 		}
 		if r.Method != http.MethodGet && displayName != "" {
@@ -307,13 +315,6 @@ func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID str
 		return
 	}
 	ns := apisPrefix + "/namespaces/{namespace}/"
-	// dryRunnable are the writes that take ?dryRun=All; every other route refuses it.
-	dryRunnable := map[string]bool{
-		"POST " + ns + "mcpservers": true, "PUT " + ns + "mcpservers/{name}": true,
-		"POST " + ns + "agentprofiles": true, "PUT " + ns + "agentprofiles/{name}": true,
-		"POST " + ns + "workloadbindings": true, "PUT " + ns + "workloadbindings/{name}": true,
-		"POST " + ns + "repositorybindings": true,
-	}
 	routes := []struct {
 		pattern, kind string
 		h             apisHandler

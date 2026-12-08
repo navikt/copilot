@@ -1,8 +1,13 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"io"
+	"maps"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -20,10 +25,35 @@ type dryRunKey struct{}
 
 func isDryRun(ctx context.Context) bool { v, _ := ctx.Value(dryRunKey{}).(bool); return v }
 
+// dryRunnable are the routes that take ?dryRun=All; every other route refuses it.
+var dryRunnable = func() map[string]bool {
+	ns := apisPrefix + "/namespaces/{namespace}/"
+	return map[string]bool{
+		"POST " + ns + "mcpservers": true, "PUT " + ns + "mcpservers/{name}": true,
+		"POST " + ns + "agentprofiles": true, "PUT " + ns + "agentprofiles/{name}": true,
+		"POST " + ns + "workloadbindings": true, "PUT " + ns + "workloadbindings/{name}": true,
+		"POST " + ns + "repositorybindings": true,
+	}
+}()
+
 // parseDryRun accepts no dryRun or exactly dryRun=All, and only where dryOK.
-// Anywhere else it is 400, so a client never believes a write was dry when it was not.
+// Anything else is 400, so a client never believes a write was dry when it was
+// not: a query Go cannot parse (it would drop the pair), several values, or a
+// key that differs from dryRun only in case.
 func parseDryRun(r *http.Request, dryOK bool) (bool, error) {
-	v, ok := r.URL.Query()["dryRun"]
+	if !strings.Contains(strings.ToLower(r.URL.RawQuery), "dryrun") {
+		return false, nil
+	}
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return false, stErr(http.StatusBadRequest, ReasonBadRequest, "the query string cannot be parsed")
+	}
+	for k := range q {
+		if strings.EqualFold(k, "dryRun") && k != "dryRun" {
+			return false, stErr(http.StatusBadRequest, ReasonBadRequest, "the parameter is dryRun")
+		}
+	}
+	v, ok := q["dryRun"]
 	switch {
 	case !ok:
 		return false, nil
@@ -35,15 +65,52 @@ func parseDryRun(r *http.Request, dryOK bool) (bool, error) {
 	return true, nil
 }
 
+// dryRunGuard refuses dryRun before any route runs, so routes outside apisFor
+// (operator, CI, runtime) never write on a request meant to be dry.
+func dryRunGuard(next http.Handler, mux *http.ServeMux) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, pattern := mux.Handler(r)
+		if _, err := parseDryRun(r, dryRunnable[pattern]); err != nil {
+			writeStatus(w, r, "", err)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // dryRun runs h against a DB whose queries go to one transaction, then rolls it back.
-// A sequence value (audit_events.id) taken in it is not given back; no answer shows those ids.
-func dryRun(ctx context.Context, db *DB, h func(context.Context, *DB) error) error {
-	tx, err := db.pool.Begin(ctx)
-	if err != nil {
-		return err
+// The body is read and the answer buffered outside the transaction, so a slow
+// client never holds a connection or a row lock.
+// A sequence value (resource_version, audit_events.id) taken in it is not given back.
+func dryRun(ctx context.Context, w http.ResponseWriter, r *http.Request, db *DB, h func(context.Context, http.ResponseWriter, *http.Request, *DB) error) error {
+	body, readErr := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	r2 := r.Clone(ctx)
+	// The handler sees the same bytes and the same error, so a 413 stays a 413.
+	r2.Body = io.NopCloser(io.MultiReader(bytes.NewReader(body), errReader{readErr}))
+	rec := httptest.NewRecorder()
+	err := func() error {
+		tx, err := db.pool.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+		return h(context.WithValue(ctx, dryRunKey{}, true), rec, r2, &DB{pool: tx, maxRuntime: db.maxRuntime})
+	}()
+	maps.Copy(w.Header(), rec.Header())
+	if rec.Body.Len() > 0 || rec.Code != http.StatusOK || err == nil {
+		w.WriteHeader(rec.Code)
+		_, _ = w.Write(rec.Body.Bytes())
 	}
-	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
-	return h(context.WithValue(ctx, dryRunKey{}, true), &DB{pool: tx, maxRuntime: db.maxRuntime})
+	return err
+}
+
+type errReader struct{ err error }
+
+func (e errReader) Read([]byte) (int, error) {
+	if e.err == nil {
+		return 0, io.EOF
+	}
+	return 0, e.err
 }
 
 // Decision says whether the resource now waits for approval, and whose.

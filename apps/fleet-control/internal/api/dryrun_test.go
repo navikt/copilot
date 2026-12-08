@@ -162,6 +162,8 @@ func TestRealPostgresDryRunRefusals(t *testing.T) {
 		srvBase + "?dryRun=",
 		srvBase + "?dryRun=All&dryRun=All",
 		srvBase + "/svc/revocation?dryRun=All",
+		srvBase + "?dryrun=All",
+		srvBase + "?dryRun=All;x=1",
 	} {
 		body := serverJSON("team-a", "new", "", "t1")
 		if strings.Contains(path, "revocation") {
@@ -170,6 +172,9 @@ func TestRealPostgresDryRunRefusals(t *testing.T) {
 		e.wantReason(http.StatusBadRequest, ReasonBadRequest, "POST", path, a1, body)
 	}
 	e.wantReason(http.StatusBadRequest, ReasonBadRequest, "GET", srvBase+"/svc?dryRun=All", a1, "")
+	// Routes outside apisFor refuse it too, before they run.
+	e.wantReason(http.StatusBadRequest, ReasonBadRequest, "POST", nsBase+"team-a/agentprofiles/x/operatorapproval?dryRun=All", appOpTok, `{}`)
+	e.want(http.StatusRequestEntityTooLarge, "POST", srvBase+"?dryRun=All", a1, `{"x":"`+strings.Repeat("a", 1<<20)+`"}`)
 	after := dbFingerprint(t, e)
 	if !reflect.DeepEqual(before, after) {
 		t.Fatal("a refused dry run changed the database")
