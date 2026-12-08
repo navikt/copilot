@@ -394,6 +394,36 @@ func TestRealPostgresMCPServerLifecycle(t *testing.T) {
 	}
 	e.want(404, "GET", base+"/svc/history", person("B444444"), "")
 	e.want(404, "GET", base+"/nope/history", person("A111111"), "")
+	// History pages newest first with limit and continue; the cursor is the event id, so pages never overlap.
+	var events []string
+	for path, seen := base+"/svc/history?limit=1", map[string]bool{}; len(events) < 50; {
+		var page struct {
+			Metadata struct{ Continue string }
+			Items    []AuditEvent
+		}
+		if err := json.Unmarshal([]byte(e.want(200, "GET", path, person("A111111"), "")), &page); err != nil || len(page.Items) != 1 {
+			t.Fatalf("history page: %v %+v", err, page)
+		}
+		events = append(events, page.Items[0].Action)
+		if page.Metadata.Continue == "" {
+			break
+		}
+		if seen[page.Metadata.Continue] {
+			t.Fatalf("history repeats cursor %s", page.Metadata.Continue)
+		}
+		seen[page.Metadata.Continue] = true
+		path = base + "/svc/history?limit=1&continue=" + page.Metadata.Continue
+	}
+	var whole struct{ Items []AuditEvent }
+	_ = json.Unmarshal([]byte(e.want(200, "GET", base+"/svc/history", person("A111111"), "")), &whole)
+	var all []string
+	for _, ev := range whole.Items {
+		all = append(all, ev.Action)
+	}
+	if len(events) < 2 || !slices.Equal(events, all) {
+		t.Fatalf("paged history %v, whole %v", events, all)
+	}
+	e.wantReason(400, ReasonBadRequest, "GET", base+"/svc/history?limit=500", person("A111111"), "")
 	// The platform team approves, so it reads the history the server page shows.
 	e.want(200, "GET", base+"/svc/history", person("P999999"), "")
 	g := decodeServer(t, e.want(200, "GET", base+"/svc/generations/1", person("A111111"), ""))
@@ -1139,15 +1169,15 @@ func TestRealPostgresSeededProfileNeedsPerson(t *testing.T) {
 		t.Fatalf("seeding twice must be a no-op: %v", err)
 	}
 	got := decodeProfile(t, e.want(200, "GET", nsBase+"aksel-studio/agentprofiles/studio-assistant", person("A555555"), ""))
-	if got.Status.Pending.SubmittedBy.Kind != "System" || !got.Status.NeedsResubmit {
+	if got.Status.Pending.SubmittedBy.Kind != "System" || !resubmitRequired(got) {
 		t.Fatalf("seeded submitter: %+v", got.Status.Pending.SubmittedBy)
 	}
 	// The granting team sees the flag too, on GET and in its inbox.
-	if ex := decodeProfile(t, e.want(200, "GET", nsBase+"aksel-studio/agentprofiles/studio-assistant", person("C222222"), "")); !ex.Status.NeedsResubmit {
-		t.Fatalf("excerpt drops needsResubmit: %+v", ex.Status)
+	if ex := decodeProfile(t, e.want(200, "GET", nsBase+"aksel-studio/agentprofiles/studio-assistant", person("C222222"), "")); !resubmitRequired(ex) || len(ex.Status.Conditions) != 1 {
+		t.Fatalf("excerpt drops ResubmitRequired or shows more: %+v", ex.Status)
 	}
-	if inbox := e.want(200, "GET", apisPrefix+"/agentprofiles?awaitingApprovalBy=me", person("C222222"), ""); !strings.Contains(inbox, `"needsResubmit":true`) {
-		t.Fatalf("inbox drops needsResubmit: %s", inbox)
+	if inbox := e.want(200, "GET", apisPrefix+"/agentprofiles?awaitingApprovalBy=me", person("C222222"), ""); !strings.Contains(inbox, `{"type":"ResubmitRequired","status":"True","reason":"SubmitterNotPerson"`) {
+		t.Fatalf("inbox drops ResubmitRequired: %s", inbox)
 	}
 	e.wantReason(403, ReasonSubmitterNotPerson, "POST", nsBase+"aksel-studio/agentprofiles/studio-assistant/approval", person("C222222"), grantBody(1, "copilot/dolly", got.Status.Grants[0].ContentHash))
 	// The real reason comes before a hash conflict, so the granter knows what to do.
@@ -1173,7 +1203,7 @@ func TestRealPostgresServerReadmeRoundTrip(t *testing.T) {
 	e.want(422, "POST", nsBase+"team-a/mcpservers", person("A111111"), strings.Replace(serverJSON("team-a", "big", "", "a"), `"allowedTools"`, `"readme":"`+strings.Repeat("x", maxReadmeBytes+1)+`","allowedTools"`, 1))
 	e.publish("copilot", "dolly", "C222222", "hent")
 	e.want(201, "POST", nsBase+"aksel-studio/agentprofiles", person("A555555"), profileJSON("aksel-studio", "p", "", "copilot/dolly=hent"))
-	if got := decodeProfile(t, e.want(200, "GET", nsBase+"aksel-studio/agentprofiles/p", person("A555555"), "")); got.Status.Pending == nil || got.Status.NeedsResubmit {
+	if got := decodeProfile(t, e.want(200, "GET", nsBase+"aksel-studio/agentprofiles/p", person("A555555"), "")); got.Status.Pending == nil || resubmitRequired(got) {
 		t.Fatalf("a person's draft needs no resubmit: %+v", got.Status)
 	}
 }
@@ -1416,4 +1446,8 @@ func TestRealPostgresActorDisplayName(t *testing.T) {
 	if !strings.Contains(out, `"displayName":"Kari-Testesen","team":"team-a"`) {
 		t.Fatalf("history: %s", out)
 	}
+}
+
+func resubmitRequired(p AgentProfileV1) bool {
+	return slices.ContainsFunc(p.Status.Conditions, func(c Condition) bool { return c.Type == "ResubmitRequired" && c.Status == "True" })
 }

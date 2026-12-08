@@ -56,7 +56,17 @@ describe("team approval on the agent profile", () => {
 
   it("hides the button for a draft no person submitted, and outside the profile's team", () => {
     const { unmount } = render(
-      <AgentDetailView profile={profile({ needsResubmit: true })} events={null} me="B222222" teams={["team-a"]} />
+      <AgentDetailView
+        profile={profile({
+          conditions: [
+            { type: "PendingApproval", status: "True", reason: "AwaitingTeamApproval" },
+            { type: "ResubmitRequired", status: "True", reason: "SubmitterNotPerson" },
+          ],
+        })}
+        events={null}
+        me="B222222"
+        teams={["team-a"]}
+      />
     );
     expect(screen.queryByRole("button", { name: "Godkjenn agentprofilen" })).toBeNull();
     unmount();

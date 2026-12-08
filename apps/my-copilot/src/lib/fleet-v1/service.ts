@@ -212,7 +212,7 @@ async function read(request: Request, ctx: Context, resource?: { team: string; n
             return answer;
           }
           const params = new URLSearchParams({ limit: String(limit) });
-          if (after) params.set("cursor", after);
+          if (after) params.set("continue", after);
           const page = await call(`${collection}?${params}`);
           if (
             !jsonObject(page) ||
@@ -379,12 +379,23 @@ export async function readTeamApps(environment: Environment, team: string): Prom
   if (!localUrl || !validName(team)) throw unavailable();
   const caller = identity().then((principal) => ({ ...principal, localUrl }));
   return dispatch(caller, environment, false, async (call) => {
-    const list = await call(`${API}/namespaces/${team}/apps`);
-    if (!jsonObject(list) || !Array.isArray(list.items)) throw unavailable();
-    return list.items.map((item: unknown) => {
-      if (!jsonObject(item) || !validName(item.name) || !validName(item.environment)) throw unavailable();
-      return { name: item.name, environment: item.environment };
-    });
+    const apps: TeamApp[] = [];
+    // fleet-control pages every list; a team rarely has more than one page, and 20 caps a looping backend.
+    for (let next = "", page = 0; page < 20; page++) {
+      const list = await call(`${API}/namespaces/${team}/apps${next && `?continue=${encodeURIComponent(next)}`}`);
+      if (!jsonObject(list) || !Array.isArray(list.items)) throw unavailable();
+      for (const item of list.items as unknown[]) {
+        if (!jsonObject(item) || !validName(item.name) || !validName(item.environment)) throw unavailable();
+        apps.push({ name: item.name, environment: item.environment });
+      }
+      if (list.metadata !== undefined && !jsonObject(list.metadata)) throw unavailable();
+      const more = list.metadata?.continue;
+      if (more !== undefined && typeof more !== "string") throw unavailable();
+      if (!more) return apps;
+      if (more === next) throw unavailable();
+      next = more;
+    }
+    throw unavailable();
   });
 }
 
