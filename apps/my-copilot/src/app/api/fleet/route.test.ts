@@ -336,7 +336,7 @@ describe("POST /api/fleet", () => {
         "Det finnes allerede en MCP-server som heter docs i team-a. Velg et annet navn, eller åpne den som finnes.",
     });
     fetch.mockResolvedValueOnce(
-      status(409, "Conflict", "generation 3 is not the one awaiting approval", ["generation"])
+      status(409, "GenerationNotPending", "generation 3 is not the one awaiting approval", ["generation"])
     );
     await expect((await post(approve)).json()).resolves.toMatchObject({ error: expect.stringMatching(/Noen andre/) });
   });
@@ -847,25 +847,57 @@ describe("POST /api/fleet", () => {
     await expect(res.json()).resolves.toMatchObject({ error });
   });
 
+  const appApprove = { ...teamApprove, action: "appApprove" };
+
+  it("approves a new app with the generation and hash the page showed", async () => {
+    await expect((await post(appApprove)).json()).resolves.toEqual({ href: "/fleet" });
+    const [url, init] = fetch.mock.calls[0];
+    expect(url).toBe("http://fc/apis/fleet.nav.no/v1alpha1/namespaces/team-a/agentprofiles/agent/appapproval");
+    expect(JSON.parse(init.body)).toEqual({ generation: 3, contentHash: "h3" });
+    expect((await post({ ...appApprove, contentHash: "" })).status).toBe(400);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [409, "AppAlreadyKnown", "Appen har allerede en publisert profil, så teamets godkjenning er nok."],
+    [409, "GenerationNotPending", "Versjonen er endret eller allerede avgjort, kanskje av en annen i operatørgruppen."],
+    [409, "ContentHashMismatch", "Profilen er endret siden du åpnet siden."],
+    [409, "AlreadyGranted", "Appen er allerede godkjent."],
+    [
+      409,
+      "ProfileRevoked",
+      "Profilen er avpublisert og kan ikke godkjennes. Noen på team-a må sende inn en ny versjon.",
+    ],
+    [403, "SelfApproval", "Du sendte inn denne versjonen selv. En annen i operatørgruppen må godkjenne appen."],
+    [403, "SubmitterNotPerson", "Ingen person sendte inn versjon 3. Noen på team-a må sende den inn på nytt."],
+    [403, "NotOperatorTeam", "Bare operatørgruppen kan godkjenne nye apper."],
+    [410, "Expired", "Versjonen er utløpt. Noen på team-a må sende inn profilen på nytt."],
+    [
+      422,
+      "ContentBlocked",
+      "Innholdet er sperret og kan ikke godkjennes. Noen på team-a må sende inn en endret profil.",
+    ],
+    [401, "PersonTokenRequired", "Fleet kjenner ikke igjen innloggingen din. Logg ut, logg inn og prøv igjen."],
+    [409, "SomethingNew", "Fleet avviste endringen (SomethingNew). Last inn siden på nytt og prøv igjen."],
+    [403, "SomethingNew", "Bare operatørgruppen kan godkjenne nye apper."],
+  ])("maps app approval %i %s", async (code, reason, error) => {
+    fetch.mockResolvedValueOnce(status(code, reason, "x"));
+    const res = await post(appApprove);
+    expect(res.status).toBe(code);
+    expect((await res.json()).error).toContain(error);
+  });
+
   it("maps a failed edit: stale resourceVersion is a conflict, a bad field is marked", async () => {
     const edit = { ...editForm, resourceVersion: "7" };
     fetch.mockResolvedValueOnce(Response.json(current));
-    fetch.mockResolvedValueOnce(status(409, "Conflict", "resourceVersion is stale", ["metadata.resourceVersion"]));
+    fetch.mockResolvedValueOnce(
+      status(409, "StaleResourceVersion", "resourceVersion is stale", ["metadata.resourceVersion"])
+    );
     let res = await post(edit);
     expect(res.status).toBe(409);
     await expect(res.json()).resolves.toMatchObject({ error: expect.stringMatching(/Noen andre har endret/) });
     fetch.mockResolvedValueOnce(Response.json(current));
-    fetch.mockResolvedValueOnce(status(409, "StaleResourceVersion", "modified", ["metadata.resourceVersion"]));
-    await expect((await post(edit)).json()).resolves.toMatchObject({
-      error: "Noen andre har endret dette. Last inn siden på nytt.",
-    });
-    fetch.mockResolvedValueOnce(Response.json(current));
     fetch.mockResolvedValueOnce(status(409, "RegistryNameTaken", "taken", ["spec.registry.name"]));
-    await expect((await post(edit)).json()).resolves.toMatchObject({
-      error: "Registernavnet er allerede i bruk av en annen MCP-server.",
-    });
-    fetch.mockResolvedValueOnce(Response.json(current));
-    fetch.mockResolvedValueOnce(status(409, "Conflict", "registry name is used", ["spec.registry.name"]));
     await expect((await post(edit)).json()).resolves.toMatchObject({
       error: "Registernavnet er allerede i bruk av en annen MCP-server.",
     });

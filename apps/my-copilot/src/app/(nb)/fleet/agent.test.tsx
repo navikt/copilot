@@ -100,3 +100,76 @@ describe("team approval on the agent profile", () => {
     expect(screen.getByText(/Godkjent av teamet: Kari Nordmann, 1\. des\. 2026/)).toBeTruthy();
   });
 });
+
+describe("app approval by the operator group", () => {
+  let fetch: ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    fetch = vi.fn(async () => Response.json({ href: "/fleet/agenter/team-a/agent" }));
+    vi.stubGlobal("fetch", fetch);
+  });
+  const app = (over: Partial<AgentProfile["status"]> = {}) =>
+    profile({
+      teamApprovedBy: { name: "B222222", displayName: "Kari Nordmann" },
+      conditions: [{ type: "PendingApproval", status: "True", reason: "AwaitingAppApproval" }],
+      pending: {
+        generation: 3,
+        spec,
+        contentHash: "v1:sha256:shown",
+        submittedBy: { kind: "User", name: "A111111", displayName: "Ola Nordmann" },
+      },
+      ...over,
+    });
+  const view = (me: string, a: AgentProfile | null = app()) =>
+    render(<AgentDetailView profile={app()} app={a} events={null} teams={[]} me={me} />);
+  const button = () => screen.queryByRole("button", { name: "Godkjenn app" });
+
+  it("shows app, team, submitter and grants without NAVident", () => {
+    const { container } = view("C333333");
+    expect(screen.getAllByText("dev-gcp/team-a/app-a").length).toBeGreaterThan(0);
+    expect(screen.getByText(/Sendt inn av Ola Nordmann/)).toBeTruthy();
+    expect(screen.getAllByText(/team-b\/kodeverk: lookup/).length).toBeGreaterThan(0);
+    expect(container.textContent).not.toMatch(/A111111|B222222|C333333/);
+  });
+
+  it("hides the button from the submitter, compared by NAVident", () => {
+    view("A111111");
+    expect(button()).toBeNull();
+    expect(screen.getByText(/En annen i operatørgruppen må godkjenne appen/)).toBeTruthy();
+  });
+
+  it("hides the button outside the operator group, and when whoami failed", () => {
+    const { unmount } = view("C333333", null);
+    expect(button()).toBeNull();
+    unmount();
+    view("");
+    expect(button()).toBeNull();
+  });
+
+  it("sends the generation and hash shown, once on a double click", async () => {
+    view("C333333");
+    fireEvent.click(button()!);
+    const confirm = within(screen.getByRole("dialog")).getByRole("button", { name: "Godkjenn app" });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
+      action: "appApprove",
+      namespace: "team-a",
+      name: "agent",
+      generation: "3",
+      contentHash: "v1:sha256:shown",
+    });
+  });
+
+  it("shows a stale generation as the server's 409 text, not success", async () => {
+    const error =
+      "Versjonen er endret eller allerede avgjort, kanskje av en annen i operatørgruppen. Last inn siden på nytt.";
+    fetch.mockResolvedValueOnce(Response.json({ error }, { status: 409 }));
+    view("C333333");
+    fireEvent.click(button()!);
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Godkjenn app" }));
+    expect((await screen.findByRole("alert")).textContent).toContain(error);
+    expect(router.push).not.toHaveBeenCalledWith("/fleet/agenter/team-a/agent");
+  });
+});
