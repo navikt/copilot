@@ -25,6 +25,11 @@ func main() {
 	os.Exit(run(context.Background(), os.Getenv, d, os.Stdout))
 }
 
+// builtFrom is the navikt/copilot commit the binary was built from, set with -ldflags -X.
+var builtFrom string
+
+const workflowRefPrefix = "navikt/copilot/.github/workflows/fleet-deploy.yaml@"
+
 var shaRe = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 // newHTTPClient is the client for both credentialed requests.
@@ -55,6 +60,9 @@ func decide(ctx context.Context, getenv func(string) string, d deps, log io.Writ
 		return fail(*v, txtProdClosed, txtProdClosed.text)
 	}
 	v.cluster = c
+	if !shaRe.MatchString(builtFrom) {
+		return fail(*v, txtClient, txtClient.text)
+	}
 	reqURL, reqToken := getenv("ACTIONS_ID_TOKEN_REQUEST_URL"), getenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
 	if reqURL == "" || reqToken == "" {
 		return fail(*v, txtPermissions, txtPermissions.text)

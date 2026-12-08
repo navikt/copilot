@@ -36,6 +36,8 @@ type fake struct {
 	masked   []string
 	slept    []time.Duration
 	sha      string
+	wfSHA    string // job_workflow_sha; defaults to builtFrom
+	wfRef    string // job_workflow_ref; defaults to the allowed workflow at v1
 	tokRedir bool
 }
 
@@ -64,7 +66,14 @@ func (f *fake) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		jti := fmt.Sprintf("jti-%d", n)
-		tok := jwt(map[string]any{"repository_id": "42", "sha": f.sha, "jti": jti})
+		wfSHA, wfRef := builtFrom, workflowRefPrefix+"refs/tags/v1"
+		if f.wfSHA != "" {
+			wfSHA = f.wfSHA
+		}
+		if f.wfRef != "" {
+			wfRef = f.wfRef
+		}
+		tok := jwt(map[string]any{"repository_id": "42", "sha": f.sha, "jti": jti, "job_workflow_sha": wfSHA, "job_workflow_ref": wfRef})
 		f.mu.Lock()
 		f.issued[tok] = jti
 		f.mu.Unlock()
@@ -219,3 +228,5 @@ func mustNotContain(t *testing.T, s, bad string) {
 		t.Errorf("found %q in:\n%s", bad, s)
 	}
 }
+
+func init() { builtFrom = strings.Repeat("c", 40) }
