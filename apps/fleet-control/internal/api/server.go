@@ -40,6 +40,9 @@ type Config struct {
 	ProdCallerRoutes string
 	// ProdCallerSubs is FLEET_PROD_CALLER_SUBS, see parseProdSubs. Empty: nobody.
 	ProdCallerSubs string
+	// GitHubOrgID is FLEET_GITHUB_ORG_ID, the navikt organisation's numeric
+	// id. Zero: no repository binding can be created.
+	GitHubOrgID int64
 }
 
 // API is the wired HTTP layer. The database arrives later, through Connect.
@@ -76,6 +79,9 @@ func New(cfg Config) (*API, error) {
 		slog.Warn("no Console service account bound: team lookups answer 503")
 	}
 	srv.operatorTeam = cfg.OperatorTeam
+	if srv.githubOrgID = cfg.GitHubOrgID; srv.githubOrgID == 0 {
+		slog.Warn("FLEET_GITHUB_ORG_ID empty: repository bindings cannot be created")
+	}
 	if cfg.OperatorGroupID != "" && !uuidRegex.MatchString(cfg.OperatorGroupID) {
 		return nil, errors.New("FLEET_CONTROL_OPERATOR_GROUP_ID must be a lowercase UUID")
 	}
@@ -262,6 +268,8 @@ type server struct {
 	devPublish bool
 	// operatorTeam is the platform team; see Config.OperatorTeam.
 	operatorTeam string
+	// githubOrgID is Config.GitHubOrgID.
+	githubOrgID int64
 	// operatorGroup is Config.OperatorGroupID, set only with operatorTeam.
 	operatorGroup string
 	leaseLookup   bool
