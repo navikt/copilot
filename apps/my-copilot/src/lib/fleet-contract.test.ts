@@ -69,11 +69,17 @@ describe("fleet-control contract", () => {
     const outOfScope = [
       "BindingNarrowed",
       "BindingRevoked",
+      "ChangedOutsideGit",
+      "Conflict",
+      "ExistsOutsideGit",
       "KillSwitchOn",
       "LeaseEnded",
       "McpUnavailable",
       "NotTeamMember",
+      "OperationConflict",
       "OverSnapshotBudget",
+      "PersonDraftPending",
+      "StaleRun",
     ];
     for (const r of reasons) {
       const e = REASONS[r as Reason] as { text?: unknown; binding?: unknown; v1?: unknown } | undefined;

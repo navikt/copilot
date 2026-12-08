@@ -32,25 +32,25 @@ const validateTeam = (data: FormData): FieldErrors => {
   return { ...validateReason(data), namespace: problem };
 };
 
-const label = (scope: string) => (scope === "global" ? "alle team" : `team ${scope.slice("team:".length)}`);
+const label = (team: string) => (team ? `team ${team}` : "alle team");
 
 function Release({ s }: { s: KillSwitch }) {
   const release = useFleetPost("release", true, true);
-  const team = s.scope === "global" ? "" : s.scope.slice("team:".length);
+  const team = s.metadata.namespace ?? "";
   return (
     <Alert variant="warning">
       <VStack gap="space-12" align="start">
         <Heading level="2" size="small">
-          Pauset for {label(s.scope)}
+          Pauset for {label(team)}
         </Heading>
-        <BodyShort>{s.reason}</BodyShort>
+        <BodyShort>{s.status.reason}</BodyShort>
         <BodyShort size="small">
-          Satt {s.setBy && `av ${actorName(s.setBy)} `}
-          {date(s.setAt)}
+          Satt {s.status.setBy && `av ${actorName(s.status.setBy)} `}
+          {s.status.setAt && date(s.status.setAt)}
         </BodyShort>
         <ConfirmForm
           onSubmit={release.onSubmit}
-          heading={`Fortsette jobbene for ${label(s.scope)}?`}
+          heading={`Fortsette jobbene for ${label(team)}?`}
           question="Dette avslutter bare denne pausen. Andre pauser gjelder fortsatt. Jobber som ble stoppet, starter ikke av seg selv."
           confirm="Fortsett…"
           confirmModal="Fortsett"
@@ -111,13 +111,13 @@ function Engage({ team }: { team: boolean }) {
 
 /** Active switches first, each with its own release; engage stays available, since engage is idempotent. */
 export function KillSwitches({ items }: { items: KillSwitch[] }) {
-  const global = items.some((s) => s.scope === "global");
+  const global = items.some((s) => s.metadata.name === "global");
   return (
     <VStack gap="space-32">
       {items.length > 0 && (
         <VStack gap="space-12">
           {items.map((s) => (
-            <Release key={s.scope} s={s} />
+            <Release key={`${s.metadata.name}/${s.metadata.namespace ?? ""}`} s={s} />
           ))}
         </VStack>
       )}

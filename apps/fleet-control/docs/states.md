@@ -172,7 +172,7 @@ stateDiagram-v2
 ### States
 
 `agent_runs.state IN ('Queued','Running','Succeeded','Failed','Killed')` with a
-`reason` from the cause catalogue (`store/migrations/20261209T1200_agent_sessions.sql`).
+`reason` from the cause catalogue (`store/migrations/20261209T1300_agent_sessions.sql`).
 One lease per kjøring in `run_leases`, at most one live kjøring per agentøkt
 (`agent_runs_one_live`). A kjøring is never retried. Kill switches in
 `runtime_kill_switches`, scope `global` or `team:<name>`. The public agentøkt
