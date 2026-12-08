@@ -103,7 +103,7 @@ Det er fleet som avgjør hva som er prøvekjøring og publisering, ut fra hendel
 
 ## Godkjenning
 
-Noen endringer må godkjennes av en annen på teamet før de blir publisert. Da står det «Venter på godkjenning fra en annen på team-a», med lenke til /fleet. Jobben er likevel grønn. I en PR står det «Må godkjennes av en annen på team-a etter merge».
+Noen endringer må godkjennes av en annen på teamet før de blir publisert. Da står det «Venter på godkjenning fra en annen på team-a», med lenke til /fleet. Jobben er likevel grønn. I en PR står det «Må godkjennes av en annen på team-a etter merge». Må endringen godkjennes av team copilot, for eksempel en ny app- eller klient-ID, står det «Venter på godkjenning fra team copilot». Jobben er grønn også da.
 
 ## Slette
 
