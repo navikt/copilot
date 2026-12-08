@@ -120,7 +120,7 @@ func TestRealPostgresOperatorKillSwitch(t *testing.T) {
 		t.Errorf("list without the group: %d", c)
 	}
 
-	// A team switch the operator group set, a team member cannot clear.
+	// The operator group sets a team switch.
 	if c := do(t, e.h, http.MethodPost, apisPrefix+"/namespaces/team-a/killswitches/team/engage", op, reason).Code; c != 200 {
 		t.Fatalf("team engage: %d", c)
 	}

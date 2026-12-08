@@ -39,6 +39,7 @@ func TestRouteTableMatrix(t *testing.T) {
 		callerRuntimeGateway: runtimeGatewayID,
 		callerRuntimeWorker:  runtimeID,
 		callerOperatorGroup:  groupTok(adminID, "A111111", operatorGroupID),
+		"person-no-group":    groupTok(adminID, "A111111"),
 		"unknown-app":        otherRuntimeID,
 	}
 	// Written out here, not read from routeTable, so a widened row turns this test red.
@@ -72,7 +73,7 @@ func TestRouteTableMatrix(t *testing.T) {
 	}
 	for pattern, allowed := range want {
 		method, path := tablePath(pattern)
-		isPerson := func(c callerType) bool { return c == callerOperatorGroup }
+		isPerson := func(c callerType) bool { return c == callerOperatorGroup || c == "person-no-group" }
 		personRoute := isPerson(allowed[0])
 		for typ, tok := range tokens {
 			got := do(t, h, method, path, tok, "{}").Code
@@ -101,7 +102,7 @@ func TestRouteTableMatrix(t *testing.T) {
 func TestRouteTableOperatorNeedsAdminOBO(t *testing.T) {
 	h := tableRoutes(t)
 	method, path := tablePath("POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/killswitches/team/engage")
-	for _, tok := range []string{delegated("A111111"), adminID} {
+	for _, tok := range []string{delegated("A111111"), claimsTok(map[string]any{"idtyp": "app"}, adminID, "A111111", operatorGroupID)} {
 		if got := do(t, h, method, path, tok, "{}").Code; got != http.StatusUnauthorized {
 			t.Errorf("token %s: status %d, want 401", tok, got)
 		}

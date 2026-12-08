@@ -148,7 +148,6 @@ var (
 // jobStore is implemented by *DB.
 type jobStore interface {
 	SetJobCommand(ctx context.Context, by caller, team string, id int64, cmd, reason string) error
-	SetKillSwitch(ctx context.Context, by caller, scope string, on bool, reason string, byOperator bool) error
 	Claim(ctx context.Context, runtime, token string, ttl time.Duration) (*Lease, error)
 	ActiveLease(ctx context.Context, clientID string, jobID int64) (*ActiveLease, error)
 	Heartbeat(ctx context.Context, runtime, leaseID string, ttl time.Duration) (HeartbeatResponse, error)
