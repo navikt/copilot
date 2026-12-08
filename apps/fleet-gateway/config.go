@@ -6,11 +6,13 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -96,7 +98,7 @@ type Config struct {
 	FleetControlAudience string
 	TexasTokenEndpoint   string // M2M token for fleet-control
 	// Agent ingress (#3768): all three set mounts /agent/v1/mcp, all empty is off.
-	AgentClientIDs   string // AGENT_INGRESS_CLIENT_IDS: azp of fleet-gateway-runtime's app
+	AgentClientIDs   string // resolved from AGENT_INGRESS_APPS via AZURE_APP_PRE_AUTHORIZED_APPS
 	ActorJWTIssuer   string
 	ActorJWTAudience string
 	// AGENT_ASSERTION_KMS_KEYS (#3745): Cloud KMS key versions for Fleet-Agent-Assertion, the first signs.
@@ -160,6 +162,9 @@ type Config struct {
 }
 
 func loadConfigFromEnv() (*Config, error) {
+	if _, set := os.LookupEnv("AGENT_INGRESS_CLIENT_IDS"); set {
+		return nil, errors.New("AGENT_INGRESS_CLIENT_IDS is removed: set AGENT_INGRESS_APPS to cluster:namespace:app")
+	}
 	baseURL := strings.TrimRight(strings.TrimSpace(os.Getenv("BASE_URL")), "/")
 	clientIDs := config.CSVSet(os.Getenv("ALLOWED_CLIENT_IDS"))
 	redirectURIs := config.CSVSet(os.Getenv("ALLOWED_REDIRECT_URIS"))
@@ -210,6 +215,10 @@ func loadConfigFromEnv() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	agentClientIDs, err := agentClientIDsFromApps(os.Getenv("AGENT_INGRESS_APPS"), os.Getenv("AZURE_APP_PRE_AUTHORIZED_APPS"))
+	if err != nil {
+		return nil, err
+	}
 	disabledRoutes, malformedDisabledRoutes := parseDisabledRoutes(os.Getenv("GATEWAY_DISABLED_ROUTES"))
 
 	// The user's Entra access token must be issued to fleet-gateway itself:
@@ -243,7 +252,7 @@ func loadConfigFromEnv() (*Config, error) {
 		FleetControlURL:         strings.TrimRight(strings.TrimSpace(os.Getenv("FLEET_CONTROL_URL")), "/"),
 		FleetControlAudience:    strings.TrimSpace(os.Getenv("FLEET_CONTROL_AUDIENCE")),
 		TexasTokenEndpoint:      strings.TrimSpace(os.Getenv("NAIS_TOKEN_ENDPOINT")),
-		AgentClientIDs:          strings.TrimSpace(os.Getenv("AGENT_INGRESS_CLIENT_IDS")),
+		AgentClientIDs:          agentClientIDs,
 		ActorJWTIssuer:          strings.TrimSpace(os.Getenv("ACTOR_JWT_ISSUER")),
 		ActorJWTAudience:        strings.TrimSpace(os.Getenv("ACTOR_JWT_AUDIENCE")),
 		AgentAssertionKMSKeys:   strings.TrimSpace(os.Getenv("AGENT_ASSERTION_KMS_KEYS")),
@@ -669,4 +678,55 @@ func parseDisabledRoutes(raw string) (map[string]bool, []string) {
 	}
 	slices.Sort(malformed)
 	return out, malformed
+}
+
+var lowerUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// agentClientIDsFromApps resolves each cluster:namespace:app in apps to its client id in Nais's
+// AZURE_APP_PRE_AUTHORIZED_APPS, so the allowed azp follows accessPolicy.inbound instead of a hand-copied id.
+// Names match exactly; a missing, duplicated or malformed entry stops startup.
+func agentClientIDsFromApps(apps, preAuthorized string) (string, error) {
+	if strings.TrimSpace(apps) == "" {
+		return "", nil
+	}
+	var entries []struct {
+		Name     string `json:"name"`
+		ClientID string `json:"clientId"`
+	}
+	if err := json.Unmarshal([]byte(preAuthorized), &entries); err != nil {
+		return "", fmt.Errorf("parse AZURE_APP_PRE_AUTHORIZED_APPS: %w", err)
+	}
+	var ids, names []string
+	for name := range strings.SplitSeq(apps, ",") {
+		name = strings.TrimSpace(name)
+		if parts := strings.Split(name, ":"); len(parts) != 3 || slices.Contains(parts, "") {
+			return "", fmt.Errorf("AGENT_INGRESS_APPS: %q is not cluster:namespace:app", name)
+		}
+		if slices.Contains(names, name) {
+			return "", fmt.Errorf("AGENT_INGRESS_APPS: %s is listed twice", name)
+		}
+		names = append(names, name)
+		var found []string
+		for _, e := range entries {
+			if e.Name == name {
+				found = append(found, e.ClientID)
+			}
+		}
+		switch {
+		case len(found) == 0:
+			return "", fmt.Errorf("AGENT_INGRESS_APPS: %s is not in AZURE_APP_PRE_AUTHORIZED_APPS; add it to accessPolicy.inbound", name)
+		case len(found) > 1:
+			return "", fmt.Errorf("AZURE_APP_PRE_AUTHORIZED_APPS: %s has more than one client id", name)
+		case !lowerUUID.MatchString(found[0]):
+			return "", fmt.Errorf("AZURE_APP_PRE_AUTHORIZED_APPS: %s has a client id that is not a lowercase UUID", name)
+		}
+		// azp is all the request check sees: an ID shared with another app would admit that app too.
+		for _, e := range entries {
+			if e.ClientID == found[0] && e.Name != name {
+				return "", fmt.Errorf("AZURE_APP_PRE_AUTHORIZED_APPS: %s shares its client id with %s", name, e.Name)
+			}
+		}
+		ids = append(ids, found[0])
+	}
+	return strings.Join(ids, ","), nil
 }

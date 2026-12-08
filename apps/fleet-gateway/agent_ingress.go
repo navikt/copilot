@@ -49,7 +49,7 @@ type actorVerifier interface {
 	Verify(ctx context.Context, bearer string) (actorjwt.Claims, error)
 }
 
-// agentIngress holds the agent path's trust anchors. It exists only when AGENT_INGRESS_CLIENT_IDS is set.
+// agentIngress holds the agent path's trust anchors. It exists only when AGENT_INGRESS_APPS is set.
 type agentIngress struct {
 	introspectURL string
 	issuer        string // Entra issuer of the runtime's app token
@@ -75,7 +75,7 @@ func agentConfig(cfg *Config) (clients map[string]bool, issuer, audience string,
 		return nil, "", "", nil
 	}
 	if ids == "" || cfg.ActorJWTIssuer == "" || cfg.ActorJWTAudience == "" {
-		return nil, "", "", errors.New("agent ingress needs AGENT_INGRESS_CLIENT_IDS, ACTOR_JWT_ISSUER and ACTOR_JWT_AUDIENCE together")
+		return nil, "", "", errors.New("agent ingress needs AGENT_INGRESS_APPS, ACTOR_JWT_ISSUER and ACTOR_JWT_AUDIENCE together")
 	}
 	for name, u := range map[string]string{"NAIS_TOKEN_INTROSPECTION_ENDPOINT": cfg.TexasIntrospectEndpoint, "NAIS_TOKEN_ENDPOINT": cfg.TexasTokenEndpoint, "FLEET_CONTROL_URL": cfg.FleetControlURL} {
 		if err := config.ValidateHTTPURL(u, false); err != nil {
@@ -93,7 +93,7 @@ func agentConfig(cfg *Config) (clients map[string]bool, issuer, audience string,
 	for id := range strings.SplitSeq(ids, ",") {
 		id = strings.TrimSpace(id)
 		if id == "" || id == cfg.AzureClientID {
-			return nil, "", "", errors.New("AGENT_INGRESS_CLIENT_IDS must list client ids other than fleet-gateway's own")
+			return nil, "", "", errors.New("AGENT_INGRESS_APPS must name apps other than fleet-gateway's own")
 		}
 		clients[id] = true
 	}
