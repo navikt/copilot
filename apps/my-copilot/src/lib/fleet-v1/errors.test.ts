@@ -14,6 +14,7 @@ const outOfScope = [
   "BindingNotReady",
   "BindingRevoked",
   "ClientIDChanged",
+  "JobNameAmbiguous",
   "JobNotActive",
   "KillSwitchOn",
   "LeaseEnded",
