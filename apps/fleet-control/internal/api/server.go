@@ -262,6 +262,8 @@ type snapshotStore interface {
 }
 
 type server struct {
+	// profileQueue is the operator group's AgentProfile queue; nil without the operator group.
+	profileQueue http.HandlerFunc
 	// prodCaller is what the prod my-copilot client may call here, by mux
 	// pattern (FLEET_PROD_CALLER_ROUTES, default whoami only).
 	prodCaller map[string][]string
