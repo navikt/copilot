@@ -63,11 +63,13 @@ func (e *apisEnv) submitBinding(code int, name, rv, profile string, workloads ..
 	return decodeWB(e.t, e.want(code, method, path, person("A111111"), wbJSON(name, rv, profile, workloads...)))
 }
 
-// publishBinding submits a new binding and approves it as the team (A555555) and the operator group.
+// publishBinding submits a new binding and has the operator group approve it when it waits for them.
 func (e *apisEnv) publishBinding(name string, workloads ...string) WorkloadBindingV1 {
 	e.t.Helper()
 	b := e.submitBinding(201, name, "", "assistant", workloads...)
-	e.want(200, "POST", wbBase+"/"+name+"/approval", person("A555555"), teamBody(b.Status.Pending.Generation, b.Status.Pending.ContentHash))
+	if b.Status.Pending == nil {
+		return b
+	}
 	b = decodeWB(e.t, e.want(200, "POST", wbBase+"/"+name+"/operatorapproval", appOpTok, teamBody(b.Status.Pending.Generation, b.Status.Pending.ContentHash)))
 	if b.Status.PublishedGeneration == 0 {
 		e.t.Fatalf("binding %s not published: %+v", name, b.Status)
@@ -111,18 +113,14 @@ func TestWB_ParallelFirstBinding_OneWins(t *testing.T) {
 	}
 }
 
-// approveRace gives every pending binding the operator group's approval,
-// then the team's approvals at once, so the publishes race.
+// approveRace gives every pending binding the operator group's approval at once, so the publishes race.
 func approveRace(e *apisEnv, pending map[string]*Pending[WorkloadBindingSpec]) map[int]int {
-	for name, p := range pending {
-		e.want(200, "POST", wbBase+"/"+name+"/operatorapproval", appOpTok, teamBody(p.Generation, p.ContentHash))
-	}
 	codes := map[int]int{}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for name, p := range pending {
 		wg.Go(func() {
-			code, _ := e.do("POST", wbBase+"/"+name+"/approval", person("A555555"), teamBody(p.Generation, p.ContentHash))
+			code, _ := e.do("POST", wbBase+"/"+name+"/operatorapproval", appOpTok, teamBody(p.Generation, p.ContentHash))
 			mu.Lock()
 			codes[code]++
 			mu.Unlock()
@@ -217,7 +215,6 @@ func TestWB_NewClientIDKnownKey_NeedsOperator(t *testing.T) {
 	e.want(200, "POST", wbBase+"/c/revocation", person("A555555"), `{"reason":"test"}`)
 	c := decodeWB(t, e.want(200, "GET", wbBase+"/c", person("A555555"), ""))
 	c = e.submitBinding(200, "c", c.Metadata.ResourceVersion, "assistant", "dev-gcp:aksel-studio:twin-api")
-	e.want(200, "POST", wbBase+"/c/approval", person("A555555"), teamBody(c.Status.Pending.Generation, c.Status.Pending.ContentHash))
 	if c = decodeWB(t, e.want(200, "GET", wbBase+"/c", person("A555555"), "")); condOfV1(c.Status.Conditions, "PendingApproval").Reason != "AwaitingOperatorApproval" {
 		t.Fatalf("recreate after revoke skipped the operator group: %+v", c.Status)
 	}
@@ -228,7 +225,6 @@ func TestWB_Trigger_BlocksOldReplicaPublish(t *testing.T) {
 	e := newWBEnv(t)
 	b := e.submitBinding(201, "b", "", "assistant", studioWL)
 	p := b.Status.Pending
-	e.want(200, "POST", wbBase+"/b/approval", person("A555555"), teamBody(p.Generation, p.ContentHash))
 	publish := `UPDATE workload_binding_resources SET published_generation = 1, pending_generation = NULL WHERE name = 'b'`
 	if _, err := e.db.pool.Exec(context.Background(), publish); err == nil || !strings.Contains(err.Error(), "without operator approval") {
 		t.Fatalf("publish without the operator group: %v", err)
@@ -269,7 +265,6 @@ func TestWB_SubmitterCannotApprove(t *testing.T) {
 func TestWB_OnePersonOneRole(t *testing.T) {
 	e := newWBEnv(t)
 	p := e.submitBinding(201, "b", "", "assistant", studioWL).Status.Pending
-	e.want(200, "POST", wbBase+"/b/approval", person("A555555"), teamBody(p.Generation, p.ContentHash))
 	e.wantReason(403, ReasonSelfApproval, "POST", wbBase+"/b/operatorapproval", groupTok(adminID, "A555555", operatorGroupID), teamBody(p.Generation, p.ContentHash))
 	e.wantReason(403, ReasonSelfApproval, "POST", wbBase+"/b/operatorapproval", claimsTok(map[string]any{"oid": testOid("A555555")}, adminID, "O777777", operatorGroupID), teamBody(p.Generation, p.ContentHash))
 	if b := decodeWB(t, e.want(200, "GET", wbBase+"/b", person("A555555"), "")); b.Status.PublishedGeneration != 0 {
@@ -426,7 +421,6 @@ func TestWB_DuplicateClientID_409(t *testing.T) {
 	e.exec(`UPDATE workload_binding_generations SET spec_hash = 'v1:sha256:` + strings.Repeat("1", 64) + `' WHERE name = 'second'`)
 	hash := "v1:sha256:" + strings.Repeat("1", 64)
 	e.apps.set("dev-gcp:aksel-studio:twin-api", seedClientID, nil)
-	e.want(200, "POST", wbBase+"/second/approval", person("A555555"), teamBody(p.Generation, hash))
 	e.wantReason(409, ReasonClientIDInUse, "POST", wbBase+"/second/operatorapproval", appOpTok, teamBody(p.Generation, hash))
 }
 
@@ -434,7 +428,6 @@ func TestWB_DuplicateClientID_409(t *testing.T) {
 func TestWB_ClientIDChangedBeforePublish_Pends(t *testing.T) {
 	e := newWBEnv(t)
 	p := e.submitBinding(201, "b", "", "assistant", studioWL).Status.Pending
-	e.want(200, "POST", wbBase+"/b/approval", person("A555555"), teamBody(p.Generation, p.ContentHash))
 	e.apps.set(studioWL, otherClientID, nil)
 	e.wantReason(409, ReasonClientIDChanged, "POST", wbBase+"/b/operatorapproval", appOpTok, teamBody(p.Generation, p.ContentHash))
 	b := decodeWB(t, e.want(200, "GET", wbBase+"/b", person("A555555"), ""))
@@ -484,8 +477,7 @@ func TestWB_OperatorGetOnlyWhileAwaiting(t *testing.T) {
 	e := newWBEnv(t)
 	e.publishBinding("a", studioWL)
 	e.want(404, "GET", wbBase+"/a/operatorapproval", appOpTok, "")
-	c := e.submitBinding(201, "c", "", "assistant", "dev-gcp:aksel-studio:twin-api")
-	e.want(200, "POST", wbBase+"/c/approval", person("A555555"), teamBody(c.Status.Pending.Generation, c.Status.Pending.ContentHash))
+	e.submitBinding(201, "c", "", "assistant", "dev-gcp:aksel-studio:twin-api")
 	e.want(200, "GET", wbBase+"/c/operatorapproval", appOpTok, "")
 	e.exec(`UPDATE workload_binding_generations SET created_at = now() - interval '31 days' WHERE name = 'c'`)
 	e.want(404, "GET", wbBase+"/c/operatorapproval", appOpTok, "")
@@ -544,7 +536,7 @@ func TestLease_NarrowedThenAddedBack_Cancelled(t *testing.T) {
 		if err := e.db.pool.QueryRow(ctx, `SELECT namespace, name, max(generation) FROM workload_binding_generations GROUP BY namespace, name`).Scan(&ns, &name, &gen); err != nil {
 			t.Fatal(err)
 		}
-		if err := pgx.BeginFunc(ctx, e.db.pool, func(tx pgx.Tx) error { return publishBinding(ctx, tx, caller{}, ns, name, gen) }); err != nil {
+		if err := pgx.BeginFunc(ctx, e.db.pool, func(tx pgx.Tx) error { return publishBinding(ctx, tx, caller{}, ns, name, gen, "team-self") }); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -584,24 +576,18 @@ func TestWB_SwapWorkloads_NoDeadlock(t *testing.T) {
 		a := e.publishBinding(an, x)
 		b := e.publishBinding(bn, y)
 		// Pending generations that swap the workloads; submit refuses a live workload, so swap the rows in SQL.
+		// New client ids at submit keep them pending; the swap writes the known ones back.
+		e.apps.set(x, "99999992-9999-4999-8999-999999999999", nil)
+		e.apps.set(y, "99999993-9999-4999-8999-999999999999", nil)
 		a = e.submitBinding(200, an, a.Metadata.ResourceVersion, "other", x)
 		b = e.submitBinding(200, bn, b.Metadata.ResourceVersion, "other", y)
+		e.apps.set(x, "99999990-9999-4999-8999-999999999999", nil)
+		e.apps.set(y, "99999991-9999-4999-8999-999999999999", nil)
 		e.exec(fmt.Sprintf(`UPDATE workload_binding_workloads SET app = CASE app WHEN 'x-api' THEN 'y-api' ELSE 'x-api' END,
 			client_id = CASE app WHEN 'x-api' THEN '99999991-9999-4999-8999-999999999999'::uuid ELSE '99999990-9999-4999-8999-999999999999'::uuid END
 			WHERE NOT live AND name IN ('%s', '%s') AND generation = 2`, an, bn))
-		// Both workloads are known with the same client id, so the team approval alone publishes.
-		codes := map[int]int{}
-		var mu sync.Mutex
-		var wg sync.WaitGroup
-		for name, p := range map[string]*Pending[WorkloadBindingSpec]{an: a.Status.Pending, bn: b.Status.Pending} {
-			wg.Go(func() {
-				code, _ := e.do("POST", wbBase+"/"+name+"/approval", person("A555555"), teamBody(p.Generation, p.ContentHash))
-				mu.Lock()
-				codes[code]++
-				mu.Unlock()
-			})
-		}
-		wg.Wait()
+		// Both approvals take the workload locks of old and new rows at once.
+		codes := approveRace(e, map[string]*Pending[WorkloadBindingSpec]{an: a.Status.Pending, bn: b.Status.Pending})
 		if codes[500] != 0 || codes[200]+codes[409] != 2 {
 			t.Fatalf("round %d: deadlock or error: %v", round, codes)
 		}

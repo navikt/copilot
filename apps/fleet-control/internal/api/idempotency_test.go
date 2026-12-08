@@ -181,7 +181,6 @@ func TestRealPostgresIdempotencyConcurrentAndSideEffects(t *testing.T) {
 		w.WriteHeader(200)
 	}))
 	t.Cleanup(slack.Close)
-	e.srv.devPublish = true
 	e.srv.notifier = newSlackNotifier(slack.URL)
 	h := idemHandler(t, e.srv, apisTeams)
 	entered, release := make(chan struct{}), make(chan struct{})

@@ -36,7 +36,6 @@ func liveProfile(t *testing.T, db *DB, ns, name, clientID, risk string) {
 		`INSERT INTO agent_profile_generations (namespace, name, generation, spec, spec_hash, submitted_by, submitted_by_kind, submitted_by_oid,
 			approved_at, expires_at, grant_hashes) VALUES ($1, $2, 1, $3::jsonb, 'v1:x', 'A111111', 'User', '` + testOid("A111111") + `', now(), now() + interval '1 day', '{"copilot/dolly":"v1:grant-dolly"}')`,
 		`INSERT INTO agent_profile_grants (namespace, name, generation, server, content_hash, granted_by, granted_at) VALUES ($1, $2, 1, 'copilot/dolly', 'v1:grant-dolly', 'A222222', now())`,
-		`INSERT INTO agent_profile_team_approvals (namespace, name, generation, content_hash, approved_by, approved_by_oid) VALUES ($1, $2, 1, 'v1:x', 'A555555', '` + testOid("A555555") + `')`,
 		`UPDATE agent_profile_resources SET published_generation = 1 WHERE namespace = $1 AND name = $2`,
 	} {
 		args := []any{ns, name}

@@ -136,7 +136,7 @@ CREATE INDEX notice_outbox_due ON notice_outbox (next_attempt_at) WHERE delivere
 DO $$
 DECLARE
     r RECORD;
-    g agent_profile_generations%ROWTYPE;
+    ap agent_profile_generations%ROWTYPE;
     missing_cross BOOLEAN;
     missing_own BOOLEAN;
     needs_op BOOLEAN;
@@ -166,19 +166,19 @@ BEGIN
 
     FOR r IN SELECT namespace, name, pending_generation AS gen FROM agent_profile_resources
             WHERE pending_generation IS NOT NULL ORDER BY namespace, name LOOP
-        SELECT * INTO g FROM agent_profile_generations WHERE namespace = r.namespace AND name = r.name AND generation = r.gen;
+        SELECT * INTO ap FROM agent_profile_generations WHERE namespace = r.namespace AND name = r.name AND generation = r.gen;
         SELECT COALESCE(bool_or(s.ns <> r.namespace), false), COALESCE(bool_or(s.ns = r.namespace), false) INTO missing_cross, missing_own
             FROM (SELECT x->'serverRef'->>'namespace' AS ns, (x->'serverRef'->>'namespace') || '/' || (x->'serverRef'->>'name') AS k
-                  FROM jsonb_array_elements(COALESCE(g.spec->'grants', '[]'::jsonb)) x) s
+                  FROM jsonb_array_elements(COALESCE(ap.spec->'grants', '[]'::jsonb)) x) s
             WHERE NOT EXISTS (SELECT 1 FROM agent_profile_grants a WHERE a.namespace = r.namespace AND a.name = r.name AND a.generation = r.gen AND a.server = s.k);
         needs_op := agent_profile_needs_operator(r.namespace, r.name, r.gen) AND NOT EXISTS (SELECT 1 FROM agent_profile_operator_approvals o
-            WHERE o.namespace = r.namespace AND o.name = r.name AND o.generation = r.gen AND o.content_hash = g.spec_hash);
-        IF (missing_cross OR needs_op) AND (NOT missing_own OR (g.submitted_by_kind = 'User' AND g.submitted_by_oid IS NOT NULL)) THEN
+            WHERE o.namespace = r.namespace AND o.name = r.name AND o.generation = r.gen AND o.content_hash = ap.spec_hash);
+        IF (missing_cross OR needs_op) AND (NOT missing_own OR (ap.submitted_by_kind = 'User' AND ap.submitted_by_oid IS NOT NULL)) THEN
             -- Still waits for a grant or team copilot: its own team's grants are given at submit now.
             INSERT INTO agent_profile_grants (namespace, name, generation, server, content_hash, granted_by, granted_by_kind, granted_by_oid, granted_at)
-                SELECT r.namespace, r.name, r.gen, k, g.grant_hashes->>k, g.submitted_by, 'User', g.submitted_by_oid, clock_timestamp()
+                SELECT r.namespace, r.name, r.gen, k, ap.grant_hashes->>k, ap.submitted_by, 'User', ap.submitted_by_oid, clock_timestamp()
                 FROM (SELECT (x->'serverRef'->>'namespace') || '/' || (x->'serverRef'->>'name') AS k
-                      FROM jsonb_array_elements(COALESCE(g.spec->'grants', '[]'::jsonb)) x WHERE x->'serverRef'->>'namespace' = r.namespace) s
+                      FROM jsonb_array_elements(COALESCE(ap.spec->'grants', '[]'::jsonb)) x WHERE x->'serverRef'->>'namespace' = r.namespace) s
                 ON CONFLICT DO NOTHING;
             CONTINUE;
         END IF;

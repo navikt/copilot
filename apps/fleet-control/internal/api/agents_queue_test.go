@@ -43,7 +43,7 @@ func queueNames(t *testing.T, l profileList) []string {
 // awaitOperator creates name as Autonomous and approves it as the team, so it waits for team copilot.
 func (e *apisEnv) awaitOperator(name string) AgentProfileV1 {
 	e.t.Helper()
-	return e.teamOK(name, decodeProfile(e.t, e.want(201, "POST", apBase, person("A111111"), autonomousJSON(name, ""))))
+	return decodeProfile(e.t, e.want(201, "POST", apBase, person("A111111"), autonomousJSON(name, "")))
 }
 
 func TestProfileQueue_OnlyOperatorGroup(t *testing.T) {

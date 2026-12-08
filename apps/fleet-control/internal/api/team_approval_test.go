@@ -6,67 +6,102 @@ import (
 	"testing"
 )
 
-// A profile publishes only when every grant is given and another member of its
-// own team has approved the whole generation, never the submitter (#3583).
-func TestRealPostgresProfileTeamApproval(t *testing.T) {
+// outbox lists the notice_outbox rows as "kind ns/name gen change role", oldest first.
+func (e *apisEnv) outbox() []string {
+	e.t.Helper()
+	rows, err := e.db.pool.Query(context.Background(), `SELECT kind || ' ' || namespace || '/' || name || ' ' || generation || ' ' || change || ' ' || role FROM notice_outbox ORDER BY id`)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			e.t.Fatal(err)
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// F180: the team publishes a profile alone, and access to its own MCP servers
+// is given by submitting. Another team's server still needs that team.
+func TestRealPostgresProfilePublishesWithoutTeamApproval(t *testing.T) {
 	e := newApisEnv(t)
+	e.publish("aksel-studio", "egen", "A555555", "les")
 	e.publish("team-b", "kodeverk", "B444444", "lookup")
-	base := nsBase + "aksel-studio/agentprofiles/assistant"
-	p := decodeProfile(t, e.want(201, "POST", nsBase+"aksel-studio/agentprofiles", person("A111111"), profileJSON("aksel-studio", "assistant", "", "team-b/kodeverk=lookup")))
-	whole, grant := p.Status.Pending.ContentHash, p.Status.Grants[0].ContentHash
+	base := nsBase + "aksel-studio/agentprofiles/"
 
-	// Every grant given is not enough.
-	e.want(200, "POST", base+"/approval", person("B444444"), grantBody(1, "team-b/kodeverk", grant))
-	got := decodeProfile(t, e.want(200, "GET", base, person("A555555"), ""))
-	if got.Status.PublishedGeneration != 0 || got.Status.Pending == nil {
-		t.Fatalf("a profile without the team's approval must not publish: %+v", got.Status)
+	p := decodeProfile(t, e.want(201, "POST", nsBase+"aksel-studio/agentprofiles", person("A111111"), profileJSON("aksel-studio", "own", "", "aksel-studio/egen=les")))
+	if p.Status.PublishedGeneration != 1 || p.Status.Pending != nil {
+		t.Fatalf("a profile on the team's own server must publish at submit: %+v", p.Status)
 	}
-	if r := condOfV1(got.Status.Conditions, "PendingApproval").Reason; r != "AwaitingTeamApproval" {
-		t.Fatalf("PendingApproval reason: %q", r)
+	if got := e.outbox(); len(got) != 1 || got[0] != "AgentProfile aksel-studio/own 1 published team-self" {
+		t.Fatalf("outbox after the team's own publish: %q", got)
 	}
+	// The team's own approval of a whole generation is gone.
+	e.wantReason(422, ReasonInvalid, "POST", base+"own/approval", person("A555555"), approval(1, p.Status.PublishedContentHash))
 
-	// The database refuses the same publish from a replica on the previous version.
-	if _, err := e.db.pool.Exec(context.Background(), `UPDATE agent_profile_resources SET published_generation = 1, pending_generation = NULL
-		WHERE namespace = 'aksel-studio' AND name = 'assistant'`); err == nil || !strings.Contains(err.Error(), "no team approval") {
-		t.Fatalf("publishing without team approval must fail in the database: %v", err)
+	q := decodeProfile(t, e.want(201, "POST", nsBase+"aksel-studio/agentprofiles", person("A111111"),
+		profileJSON("aksel-studio", "mixed", "", "aksel-studio/egen=les", "team-b/kodeverk=lookup")))
+	if q.Status.PublishedGeneration != 0 || condOfV1(q.Status.Conditions, "PendingApproval").Reason != "AwaitingGrant" {
+		t.Fatalf("another team's server needs that team: %+v", q.Status)
 	}
+	var cross string
+	for _, g := range q.Status.Grants {
+		if g.ServerRef.Namespace == "team-b" {
+			cross = g.ContentHash
+		} else if !g.Granted {
+			t.Fatalf("the team's own server must be granted at submit: %+v", g)
+		}
+	}
+	// G5: the submitter never grants another team's server, also when in that team.
+	apisTeams["team-b"] = append(apisTeams["team-b"], "A111111")
+	t.Cleanup(func() { apisTeams["team-b"] = apisTeams["team-b"][:len(apisTeams["team-b"])-1] })
+	e.wantReason(403, ReasonSelfApproval, "POST", base+"mixed/approval", person("A111111"), grantBody(1, "team-b/kodeverk", cross))
+	e.want(200, "POST", base+"mixed/approval", person("B444444"), grantBody(1, "team-b/kodeverk", cross))
+	if got := e.outbox(); len(got) != 2 || got[1] != "AgentProfile aksel-studio/mixed 1 published grant" {
+		t.Fatalf("outbox after the owner team's grant: %q", got)
+	}
+	// The owner team sees its grant in its own server's history.
+	if h := e.want(200, "GET", nsBase+"team-b/mcpservers/kodeverk/history", person("B444444"), ""); !strings.Contains(h, `"agent_profile_access_granted"`) || !strings.Contains(h, "aksel-studio/mixed") {
+		t.Fatalf("server history lacks the grant: %s", h)
+	}
+}
 
-	// Only the profile's team: the route owner and the platform team get 404.
-	e.want(404, "POST", base+"/approval", person("B555555"), teamBody(1, whole))
-	e.want(404, "POST", base+"/approval", person("P999999"), teamBody(1, whole))
-	// Never the submitter: by oid under another NAVident, or by NAVident with another oid.
-	e.wantReason(403, ReasonSelfApproval, "POST", base+"/approval", person("A111111"), teamBody(1, whole))
-	e.wantReason(403, ReasonSelfApproval, "POST", base+"/approval", person("A555555")+":A555555:"+testOid("A111111"), teamBody(1, whole))
-	e.wantReason(403, ReasonSelfApproval, "POST", base+"/approval", person("A111111")+":A111111:"+testOid("A555555"), teamBody(1, whole))
-	// The whole generation's hash, not a grant's; the pending generation only.
-	e.wantReason(409, ReasonContentHashMismatch, "POST", base+"/approval", person("A555555"), teamBody(1, grant))
-	e.wantReason(409, ReasonGenerationNotPending, "POST", base+"/approval", person("A555555"), teamBody(2, whole))
+// A seeded draft has no person as author: nothing is granted, and it stays pending.
+func TestRealPostgresSeededProfileStaysPending(t *testing.T) {
+	e := newApisEnv(t)
+	e.publish("aksel-studio", "egen", "A555555", "les")
+	if err := e.db.seedProfileV1(context.Background(), AgentProfile{Namespace: "aksel-studio", Name: "seeded",
+		Grants: []AgentGrant{{Route: "aksel-studio/egen", Tools: []string{"les"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	var grants int
+	var pending, published *int
+	if err := e.db.pool.QueryRow(context.Background(), `SELECT (SELECT count(*) FROM agent_profile_grants), pending_generation, published_generation
+		FROM agent_profile_resources WHERE name = 'seeded'`).Scan(&grants, &pending, &published); err != nil {
+		t.Fatal(err)
+	}
+	if grants != 0 || pending == nil || published != nil {
+		t.Fatalf("seeded draft: grants=%d pending=%v published=%v", grants, pending, published)
+	}
+}
 
-	// Team approval last publishes.
-	e.want(200, "POST", base+"/approval", person("A555555"), teamBody(1, whole))
-	got = decodeProfile(t, e.want(200, "GET", base, person("A555555"), ""))
-	if got.Status.PublishedGeneration != 1 || got.Status.TeamApprovedBy == nil || !got.Status.TeamApprovedBy.Self {
-		t.Fatalf("team approval after every grant must publish: %+v", got.Status)
+// The publish triggers ask for no team approval: a replica writing the
+// publish directly succeeds once every grant is there (mutation g).
+func TestRealPostgresTriggersNeedNoTeam(t *testing.T) {
+	e := newWBEnv(t)
+	ctx := context.Background()
+	e.exec(`UPDATE agent_profile_resources SET published_generation = NULL WHERE name = 'assistant'`)
+	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_resources SET published_generation = 1 WHERE name = 'assistant'`); err != nil {
+		t.Fatalf("profile publish without team approval: %v", err)
 	}
-	if ex := e.want(200, "GET", base, person("B444444"), ""); strings.Contains(ex, "teamApproved") || strings.Contains(ex, "A555555") {
-		t.Fatalf("excerpt shows who approved for the team: %s", ex)
-	}
-	if h := e.want(200, "GET", base+"/history", person("A555555"), ""); !strings.Contains(h, "agent_profile_team_approved") {
-		t.Fatalf("history lacks the team approval: %s", h)
-	}
-
-	// Team approval first: once only, and the last grant publishes.
-	// Revoking the first profile frees the app's client id.
-	e.want(200, "POST", base+"/revocation", person("P999999"), `{"reason":"x"}`)
-	sbase := nsBase + "aksel-studio/agentprofiles/second"
-	q := decodeProfile(t, e.want(201, "POST", nsBase+"aksel-studio/agentprofiles", person("A111111"), profileJSON("aksel-studio", "second", "", "team-b/kodeverk=lookup")))
-	e.teamApprove(sbase, 1, q.Status.Pending.ContentHash)
-	e.wantReason(409, ReasonAlreadyGranted, "POST", sbase+"/approval", person("A555555"), teamBody(1, q.Status.Pending.ContentHash))
-	if got = decodeProfile(t, e.want(200, "GET", sbase, person("A555555"), "")); got.Status.PublishedGeneration != 0 {
-		t.Fatalf("team approval alone must not publish: %+v", got.Status)
-	}
-	e.want(200, "POST", sbase+"/approval", person("B444444"), grantBody(1, "team-b/kodeverk", q.Status.Grants[0].ContentHash))
-	if got = decodeProfile(t, e.want(200, "GET", sbase, person("A555555"), "")); got.Status.PublishedGeneration != 1 {
-		t.Fatalf("the last grant after team approval must publish: %+v", got.Status)
+	first := e.publishBinding("b", "dev-gcp:aksel-studio:studio-api")
+	// A narrower or equal generation of known workloads: a direct publish needs nobody.
+	e.exec(`UPDATE workload_binding_resources SET published_generation = NULL, revoked = false WHERE name = 'b'`)
+	if _, err := e.db.pool.Exec(ctx, `UPDATE workload_binding_resources SET published_generation = $1 WHERE name = 'b'`, first.Status.PublishedGeneration); err == nil {
+		t.Fatal("a workload that is not live anywhere must still need team copilot")
 	}
 }

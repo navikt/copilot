@@ -290,7 +290,6 @@ func TestRealPostgresDBApproveRefusesNonPlatform(t *testing.T) {
 func TestRealPostgresDevAutoPublish(t *testing.T) {
 	e := newApisEnv(t)
 	e.srv.cluster = "dev-gcp"
-	e.srv.devPublish = true
 	e.srv.operatorTeam = "copilot"
 	ctx := context.Background()
 	base := nsBase + "team-b/mcpservers"

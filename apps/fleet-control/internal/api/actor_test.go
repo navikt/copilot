@@ -90,8 +90,7 @@ func TestRealPostgresNoIdentInAnyAnswer(t *testing.T) {
 	// A stored name that is itself an ident is free text that must not pass through.
 	e.exec(`INSERT INTO runtime_kill_switches (scope, reason, set_by, set_by_operator) VALUES ('team:team-a', 'test', 'P999999', true)`)
 	e.exec(`INSERT INTO person_names (ident, name) VALUES ('A555555', 'Kari_A555555')`)
-	b := e.submitBinding(201, "b2", "", "assistant", "dev-gcp:aksel-studio:twin-api")
-	e.want(200, "POST", wbBase+"/b2/approval", person("A555555"), teamBody(b.Status.Pending.Generation, b.Status.Pending.ContentHash))
+	e.submitBinding(201, "b2", "", "assistant", "dev-gcp:aksel-studio:twin-api")
 
 	// whoami is the caller's own identity by design.
 	skip := map[string]string{apisPrefix + "/whoami": "own identity"}
@@ -189,17 +188,20 @@ func TestNewNeedsOperatorTeam(t *testing.T) {
 	}
 }
 
-// The team approver sees self and the team on their own Actor; another member does not see self.
+// The submitter sees self and the team on their own Actor; another member does not see self.
 func TestRealPostgresActorSelfAndTeam(t *testing.T) {
 	e := newWBEnv(t)
-	b := e.submitBinding(201, "b2", "", "assistant", "dev-gcp:aksel-studio:twin-api")
-	e.want(200, "POST", wbBase+"/b2/approval", person("A555555"), teamBody(b.Status.Pending.Generation, b.Status.Pending.ContentHash))
+	e.submitBinding(201, "b2", "", "assistant", "dev-gcp:aksel-studio:twin-api")
 	// self follows the oid: a changed NAVident on the stored row does not change who it is.
-	e.exec(`UPDATE workload_binding_approvals SET approved_by = 'X000000'`)
-	for tok, self := range map[string]bool{person("A555555"): true, person("A111111"): false} {
-		b = decodeWB(t, e.want(200, "GET", wbBase+"/b2", tok, ""))
-		if tm := b.Status.TeamApprovedBy; tm == nil || tm.Self != self || tm.Team != "aksel-studio" {
-			t.Fatalf("team approver, self=%v: %+v", self, tm)
+	e.exec(`UPDATE workload_binding_generations SET submitted_by = 'X000000'`)
+	for tok, self := range map[string]bool{person("A111111"): true, person("A555555"): false} {
+		b := decodeWB(t, e.want(200, "GET", wbBase+"/b2", tok, ""))
+		sb := b.Status.SubmittedBy
+		if b.Status.Pending != nil {
+			sb = b.Status.Pending.SubmittedBy
+		}
+		if sb == nil || sb.Self != self || sb.Team != "aksel-studio" {
+			t.Fatalf("submitter, self=%v: %+v", self, sb)
 		}
 	}
 	e.exec(`INSERT INTO runtime_kill_switches (scope, reason, set_by, set_by_operator) VALUES ('global', 'test', 'O777777', true)`)
