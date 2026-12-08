@@ -91,7 +91,7 @@ func newActor(ctx context.Context, kind, name, oid, display, team string) *Actor
 // server ignores uid, generation and creationTimestamp from the client.
 type ObjectMeta struct {
 	Name              string            `json:"name"`
-	Namespace         string            `json:"namespace"`
+	Namespace         string            `json:"namespace,omitempty"`
 	UID               string            `json:"uid,omitempty"`
 	ResourceVersion   string            `json:"resourceVersion,omitempty"`
 	Generation        int64             `json:"generation,omitempty"`

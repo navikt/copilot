@@ -170,9 +170,12 @@ Teams queue jobs through `/apis` `namespaces/{ns}/agentjobs`, which requires an 
 
 The kill switch routes are under `/apis/fleet.nav.no/v1alpha1`, for the button in `/fleet`, and are mounted only when `FLEET_CONTROL_OPERATOR_GROUP_ID` is set (dev today; prod has no job runtime yet, #3609). While a switch is on, no job in scope is claimed or created, and every leased one gets kill on its next heartbeat. They need a person's OBO token from my-copilot whose `groups` claim holds `FLEET_CONTROL_OPERATOR_GROUP_ID`, and do no Nais Console lookup, so a Console outage cannot block a stop. A token without the group is 403, also when the claim is missing. The group must be listed under `azure.application.claims.groups` in the manifest; Nais then sends it for direct members only.
 
-- `POST killswitches/global/engage` and `POST namespaces/{ns}/killswitches/team/engage` with `{"reason": "..."}`: turn the switch on and answer with the active switches. Never takes a `resourceVersion` and never answers 409, so two operators or an old tab can always stop. The switch is marked as set by the operator team.
-- `POST .../release` with `{"reason": "..."}`: turn it off, same answer.
-- `GET killswitches`: the active switches. A read error is 503, never an empty list.
+Each switch is a `KillSwitch` resource: `killswitches/global` (cluster-scoped) and `namespaces/{ns}/killswitches/team`. `status` has `engaged`, and while engaged also `reason`, `setAt`, `setByOperator` and `setBy`, an `Actor` with the operator's name from the token (stored on every write), never the NAVident.
+
+- `POST killswitches/global/engage` and `POST namespaces/{ns}/killswitches/team/engage` with `{"reason": "..."}`: turn the switch on and answer with that switch. Never takes a `resourceVersion` and never answers 409, so two operators or an old tab can always stop. The switch is marked as set by the operator team.
+- `POST .../release` with `{"reason": "..."}`: turn it off and answer with the switch, `status: {"engaged": false}`.
+- `GET killswitches/global` and `GET namespaces/{ns}/killswitches/team`: one switch. A switch that is off answers 200 with `engaged: false`.
+- `GET killswitches`: `KillSwitchList` with the engaged switches. A read error is 503, never an empty list.
 
 `RuntimeBinding` (#3603) decides which teams' jobs a fleet-runtime client may claim. The same group routes, cluster-scoped:
 
@@ -258,7 +261,7 @@ UPDATE nodstopp_signals SET acked_at = now(), acked_by = '<your NAV ident>'
 WHERE acked_at IS NULL AND criterion = 'security_incident' AND ref IN ('<ref>', '<ref>');
 ```
 
-Both answer 200 with the active switches, or with a success `Status` if the change committed but the list could not be read; `-f` makes curl fail on 401, 403 or 503. 200 confirms the switch is in the requested state. A request that changes it writes a `kill_switch` row to `audit_events`; turning off a switch that is already off writes none. To stop one team only, use `namespaces/<team>/killswitches/team/engage` and `.../release`.
+Both answer 200 with the switch as it is after the change, or with a success `Status` if the change committed but the switch could not be read; `-f` makes curl fail on 401, 403 or 503. 200 confirms the write succeeded; another operator can change the switch before the read, and a success `Status` reports no state. A request that changes it writes a `kill_switch` row to `audit_events`; turning off a switch that is already off writes none. To stop one team only, use `namespaces/<team>/killswitches/team/engage` and `.../release`.
 
 Not built yet: the public ingress fleet-runtime will reach this through (#2686), LISTEN/NOTIFY instead of polling every second, a four-eyes step for jobs, and a read API for job status.
 

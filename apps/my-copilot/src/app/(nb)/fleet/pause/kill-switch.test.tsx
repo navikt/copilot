@@ -25,11 +25,15 @@ describe("pause", () => {
       <KillSwitches
         items={[
           {
-            scope: "team:aura",
-            reason: "r",
-            setBy: { kind: "User", team: "aura" },
-            setAt: "2026-12-01T10:00:00Z",
-          } as never,
+            metadata: { name: "team", namespace: "aura" },
+            status: {
+              engaged: true,
+              reason: "r",
+              setBy: { kind: "User", team: "aura" },
+              setAt: "2026-12-01T10:00:00Z",
+              setByOperator: true,
+            },
+          },
         ]}
       />
     );

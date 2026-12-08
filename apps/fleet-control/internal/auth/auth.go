@@ -319,21 +319,21 @@ func (a *Authz) Orderer(ctx context.Context, header, adminClientID string, deleg
 // admin client obtained by OBO and whose groups claim holds groupID. No
 // Nais Console lookup: the kill switch must work while Console is down.
 // A missing claim, an empty groupID or a group not listed is ErrForbidden.
-func (a *Authz) Operator(ctx context.Context, header, adminClientID, groupID string) (ident, oid string, err error) {
+func (a *Authz) Operator(ctx context.Context, header, adminClientID, groupID string) (ident, oid, name string, err error) {
 	claims, err := a.Introspect(ctx, header)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	if !uuidRe.MatchString(claims.Oid) {
-		return "", "", ErrUnauthorized
+		return "", "", "", ErrUnauthorized
 	}
 	if ident, _, err = a.checkUser(claims, adminClientID, false); err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	if groupID == "" || !slices.Contains(claims.Groups, groupID) {
-		return "", "", ErrForbidden
+		return "", "", "", ErrForbidden
 	}
-	return ident, claims.Oid, nil
+	return ident, claims.Oid, strings.TrimSpace(claims.Name), nil
 }
 
 // Introspect validates the bearer token with Texas and returns its claims
