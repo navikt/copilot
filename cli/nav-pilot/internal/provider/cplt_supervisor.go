@@ -52,7 +52,6 @@ func PrepareCpltSupervision() func() {
 		supervision = &cpltSupervision{err: fmt.Errorf("Kunne ikke opprette røret som overvåker cplt: %w", err)}
 		return func() { supervision = nil }
 	}
-	_, _ = unix.FcntlInt(writer.Fd(), unix.F_SETFD, 0)
 	pipe := &cpltSupervision{reader: reader, writer: writer}
 	supervision = pipe
 	return func() {
