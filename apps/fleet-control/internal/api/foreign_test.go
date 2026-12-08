@@ -38,7 +38,9 @@ func TestRealPostgresForeignEqualsMissing(t *testing.T) {
 				}
 				fc, fb := e.do(method, at(existing), stranger, body)
 				mc, mb := e.do(method, at("does-not-exist"), stranger, body)
-				if fc != 404 || fc != mc || fb != mb {
+				// details.name echoes the requested name; the rest must match. 400 is a body refused before any lookup.
+				fb = strings.ReplaceAll(fb, `"name":"`+existing+`"`, `"name":"does-not-exist"`)
+				if (fc != 404 && fc != 400) || fc != mc || fb != mb {
 					t.Errorf("%s %s: foreign %d %s, missing %d %s", method, path, fc, fb, mc, mb)
 				}
 			}
