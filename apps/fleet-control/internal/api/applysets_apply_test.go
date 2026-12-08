@@ -446,7 +446,7 @@ func TestRealPostgresApplySetAuditFailureRollsBack(t *testing.T) {
 	e := newApplySetEnv(t)
 	e.srv.devPublish = true
 	var sent atomic.Int32
-	slack := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { sent.Add(1) }))
+	slack := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { sent.Add(1) }))
 	t.Cleanup(slack.Close)
 	done := make(chan struct{}, 4)
 	e.boundBinding("team-a", "app", ciRepo)
