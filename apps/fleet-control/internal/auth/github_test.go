@@ -82,6 +82,7 @@ func ghClaims(now time.Time) map[string]any {
 		"jti": "jti-1", "repository_id": "123", "repository_owner_id": "11848947", "repository": "navikt/x",
 		"ref": "refs/heads/main", "ref_type": "branch", "sha": "0123456789abcdef0123456789abcdef01234567",
 		"event_name": "push", "job_workflow_ref": testGHWorkflow, "job_workflow_sha": testGHSHA,
+		"runner_environment": "github-hosted",
 	}
 }
 
@@ -180,10 +181,12 @@ func TestGitHubVerifyRefuses(t *testing.T) {
 		"pull_request_target": {rs, func(c map[string]any) {
 			c["event_name"], c["ref"] = "pull_request_target", "refs/pull/42/merge"
 		}, ErrGitHubForbidden},
-		"workflow_run":   {rs, func(c map[string]any) { c["event_name"] = "workflow_run" }, ErrGitHubForbidden},
-		"push to tag":    {rs, func(c map[string]any) { c["ref"], c["ref_type"] = "refs/tags/v1", "tag" }, ErrGitHubForbidden},
-		"pr head ref":    {rs, func(c map[string]any) { c["event_name"], c["ref"] = "pull_request", "refs/pull/42/head" }, ErrGitHubForbidden},
-		"other workflow": {rs, func(c map[string]any) { c["job_workflow_ref"] = "navikt/x/.github/workflows/apply.yml@refs/heads/main" }, ErrWorkflowNotAllowed},
+		"workflow_run":       {rs, func(c map[string]any) { c["event_name"] = "workflow_run" }, ErrGitHubForbidden},
+		"push to tag":        {rs, func(c map[string]any) { c["ref"], c["ref_type"] = "refs/tags/v1", "tag" }, ErrGitHubForbidden},
+		"pr head ref":        {rs, func(c map[string]any) { c["event_name"], c["ref"] = "pull_request", "refs/pull/42/head" }, ErrGitHubForbidden},
+		"other workflow":     {rs, func(c map[string]any) { c["job_workflow_ref"] = "navikt/x/.github/workflows/apply.yml@refs/heads/main" }, ErrWorkflowNotAllowed},
+		"self-hosted runner": {rs, func(c map[string]any) { c["runner_environment"] = "self-hosted" }, ErrGitHubForbidden},
+		"no runner claim":    {rs, func(c map[string]any) { delete(c, "runner_environment") }, ErrGitHubForbidden},
 		"workflow other ref": {rs, func(c map[string]any) {
 			c["job_workflow_ref"] = "navikt/fleet-ci/.github/workflows/apply.yml@refs/tags/v2"
 		}, ErrWorkflowNotAllowed},

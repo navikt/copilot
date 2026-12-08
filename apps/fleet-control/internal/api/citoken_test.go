@@ -64,7 +64,8 @@ func ciToken(jti string, mut func(map[string]any)) string {
 	now := time.Now()
 	c := map[string]any{"iss": auth.GitHubIssuer, "aud": testCIAud, "iat": now.Unix(), "nbf": now.Unix(), "exp": now.Add(5 * time.Minute).Unix(),
 		"jti": jti, "repository_id": "123", "repository_owner_id": "11848947", "ref": "refs/heads/main", "ref_type": "branch",
-		"sha": "0123456789abcdef0123456789abcdef01234567", "event_name": "push", "job_workflow_ref": testCIWorkflow, "job_workflow_sha": testCISHA}
+		"sha": "0123456789abcdef0123456789abcdef01234567", "event_name": "push", "job_workflow_ref": testCIWorkflow, "job_workflow_sha": testCISHA,
+		"runner_environment": "github-hosted"}
 	if mut != nil {
 		mut(c)
 	}
@@ -147,6 +148,7 @@ func TestApplySetsCIToken(t *testing.T) {
 		"person with the header":      {403, "user:" + adminID + ":A111111", []string{ciToken("person", nil)}},
 		"event gate":                  {403, ciEntra, []string{ciToken("ev", func(c map[string]any) { c["event_name"] = "pull_request_target" })}},
 		"other workflow":              {403, ciEntra, []string{ciToken("wf", func(c map[string]any) { c["job_workflow_ref"] = "navikt/x/.github/workflows/a.yml@refs/tags/v1" })}},
+		"self-hosted runner":          {403, ciEntra, []string{ciToken("rn", func(c map[string]any) { c["runner_environment"] = "self-hosted" })}},
 		"same ref, other sha":         {403, ciEntra, []string{ciToken("sha", func(c map[string]any) { c["job_workflow_sha"] = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" })}},
 		"aud array":                   {401, ciEntra, []string{ciToken("aud", func(c map[string]any) { c["aud"] = []string{testCIAud} })}},
 		"other org":                   {401, ciEntra, []string{ciToken("org", func(c map[string]any) { c["repository_owner_id"] = "1" })}},

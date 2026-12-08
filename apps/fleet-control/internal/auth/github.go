@@ -148,6 +148,7 @@ func (v *GitHubVerifier) Verify(ctx context.Context, raw string) (*GitHubClaims,
 		EventName      string `json:"event_name"`
 		JobWorkflowRef string `json:"job_workflow_ref"`
 		JobWorkflowSHA string `json:"job_workflow_sha"`
+		RunnerEnv      string `json:"runner_environment"`
 		RunID          string `json:"run_id"`
 		RunAttempt     string `json:"run_attempt"`
 	}
@@ -172,7 +173,8 @@ func (v *GitHubVerifier) Verify(ctx context.Context, raw string) (*GitHubClaims,
 	// Contract §2.7 event gate, then the one platform workflow (F140).
 	push := (c.EventName == "push" || c.EventName == "workflow_dispatch") && c.RefType == "branch" && strings.HasPrefix(c.Ref, "refs/heads/")
 	pr := c.EventName == "pull_request" && pullMergeRef.MatchString(c.Ref)
-	if !push && !pr {
+	// A same-org reusable workflow can run on the caller's self-hosted runners; only GitHub's own may mint here.
+	if !push && !pr || c.RunnerEnv != "github-hosted" {
 		return nil, ErrGitHubForbidden
 	}
 	if c.JobWorkflowRef != v.workflowRef || !slices.Contains(v.workflowSHAs, c.JobWorkflowSHA) {
