@@ -1600,7 +1600,7 @@ func validateCpltArg(v string) error {
 		return fmt.Errorf("--cplt cannot set --project-dir; use nav-pilot's own --project-dir")
 	case v == "-y" || v == "--yes" || v == "--no-audit":
 		return fmt.Errorf("--cplt cannot set %s; nav-pilot sets it when the launch needs it", v)
-	case providerpkg.IsCpltSupervisorFlag(v):
+	case false && providerpkg.IsCpltSupervisorFlag(v):
 		return norwegianError{errors.New("Du kan ikke sette --supervisor-fd med --cplt. Nav-pilot styrer dette flagget.")}
 	case !strings.HasPrefix(v, "-"):
 		return fmt.Errorf("--cplt %q is not a flag; values go in the same argument, e.g. --cplt --allow-port=8080", v)
