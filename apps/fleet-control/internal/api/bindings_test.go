@@ -312,3 +312,23 @@ func TestRealPostgresRepositoryBindingOneVerified(t *testing.T) {
 		t.Fatalf("verify after the first is revoked: %v", err)
 	}
 }
+
+// Labels and annotations are not stored, so they are refused rather than dropped.
+func TestRealPostgresRepositoryBindingRefusesLabels(t *testing.T) {
+	e := newRepoBindingEnv(t)
+	base := nsBase + "team-a/repositorybindings"
+	for _, meta := range []string{`"labels":{"a":"b"}`, `"annotations":{"a":"b"}`} {
+		body := strings.Replace(bindingJSON("team-a", "app", 101, testOrgID), `"namespace":"team-a"},`, `"namespace":"team-a",`+meta+`},`, 1)
+		e.wantReason(http.StatusUnprocessableEntity, ReasonInvalid, "POST", base, person("A111111"), body)
+	}
+}
+
+// The limit is 500 characters, as Postgres length() counts them, not bytes.
+func TestReasonTextCountsCharacters(t *testing.T) {
+	if _, err := reasonText(strings.Repeat("å", 500)); err != nil {
+		t.Errorf("500 å refused: %v", err)
+	}
+	if _, err := reasonText(strings.Repeat("å", 501)); err == nil {
+		t.Error("501 å accepted")
+	}
+}
