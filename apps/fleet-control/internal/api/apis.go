@@ -224,16 +224,11 @@ func (c caller) actor() Actor {
 
 type apisHandler func(w http.ResponseWriter, r *http.Request, c caller, db *DB) error
 
-// apis guards a person route. Every step fails closed: a token without a
+// apisFor guards a person route. Every step fails closed: a token without a
 // person, an oid or the right azp is 401; Texas, the team lookup or the
 // database unavailable is 503. Membership is checked by the handler, before
-// any lookup.
-func (s *server) apis(a *auth.Authz, adminClientID string, teams auth.TeamDirectory, kind string, h apisHandler) http.HandlerFunc {
-	return s.apisFor(a, adminClientID, teams, kind, false, false, h)
-}
-
-// apisFor is apis; delegated also lets a person's token from another app
-// through, with caller.ClientID set. Teams are looked up for both, so an
+// any lookup. delegated also lets a person's token from another app
+// through, with caller.ClientID set. dryOK allows ?dryRun=All. Teams are looked up for both, so an
 // order through the app can require membership of the profile's team (F148).
 func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDirectory, kind string, delegated, dryOK bool, h apisHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

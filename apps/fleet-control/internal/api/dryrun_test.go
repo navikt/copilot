@@ -139,15 +139,15 @@ func TestRealPostgresDryRunMatchesRealWrite(t *testing.T) {
 				t.Fatalf("%s: the dry run changed table %s", c.name, tb)
 			}
 		}
-		real := e.dryDo(c.method, c.path, c.tok, body)
-		if dry.code != real.code || dry.approval != real.approval || dry.approvals != real.approvals || !reflect.DeepEqual(dry.body, real.body) {
+		wrote := e.dryDo(c.method, c.path, c.tok, body)
+		if dry.code != wrote.code || dry.approval != wrote.approval || dry.approvals != wrote.approvals || !reflect.DeepEqual(dry.body, wrote.body) {
 			t.Fatalf("%s: dry run differs from the real write:\ndry  %d %s %q %v\nreal %d %s %q %v", c.name,
-				dry.code, dry.approval, dry.approvals, dry.body, real.code, real.approval, real.approvals, real.body)
+				dry.code, dry.approval, dry.approvals, dry.body, wrote.code, wrote.approval, wrote.approvals, wrote.body)
 		}
-		if real.code < 300 && real.approval == "" {
+		if wrote.code < 300 && wrote.approval == "" {
 			t.Fatalf("%s: no Fleet-Requires-Approval header", c.name)
 		}
-		t.Logf("%s: %d approval=%s %s", c.name, real.code, real.approval, real.approvals)
+		t.Logf("%s: %d approval=%s %s", c.name, wrote.code, wrote.approval, wrote.approvals)
 	}
 }
 

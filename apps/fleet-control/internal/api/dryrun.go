@@ -119,9 +119,9 @@ func DecideWrite(ctx context.Context, q dbConn, kind, ns, name string) (Decision
 		// needsOperator takes advisory locks: inside a transaction, released with it.
 		var op bool
 		if err = pgx.BeginFunc(ctx, q, func(tx pgx.Tx) error {
-			var err error
-			op, err = needsOperator(ctx, tx, ns, name, *gen)
-			return err
+			var opErr error
+			op, opErr = needsOperator(ctx, tx, ns, name, *gen)
+			return opErr
 		}); err != nil {
 			return d, err
 		}
