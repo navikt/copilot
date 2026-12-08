@@ -26,6 +26,7 @@
   "GenerationRevoked",
   "GrantNotInGeneration",
   "GrantRevokedSinceApproval",
+  "HarnessNotSupported",
   "IdentityLookupFailed",
   "Invalid",
   "InvalidSnapshot",

@@ -20,6 +20,14 @@ func validateProfileSpec(spec AgentProfileSpec) (AgentProfileSpec, error) {
 		}
 		spec.Sandbox = nil
 	}
+	if h := spec.Harness; h != nil {
+		if (h.Preset != nil && !slices.Contains(harnessPresets, *h.Preset)) || h.Image != nil {
+			return spec, refuse(http.StatusBadRequest, ReasonHarnessNotSupported, "spec.harness: only preset opencode or openai-agents is supported")
+		}
+		if h.Preset == nil {
+			spec.Harness = nil // {}: Fleet chooses per run type
+		}
+	}
 	pol, ok := principalDefaults[spec.Principal]
 	switch {
 	case !ok:
