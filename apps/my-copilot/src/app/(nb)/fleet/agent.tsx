@@ -210,9 +210,8 @@ function GrantTag({ given }: { given: string }) {
 }
 
 /** The pending spec in a few lines, so the approver sees what they approve. */
-function SpecSummary({ spec, namespace }: { spec: AgentProfileSpec; namespace: string }) {
+function SpecSummary({ spec }: { spec: AgentProfileSpec }) {
   const rows: [string, string][] = [
-    ["App", `${spec.identity.cluster}/${namespace}/${spec.identity.app}`],
     [
       "MCP-servere",
       (spec.grants ?? []).map((g) => `${refKey(g.serverRef)}: ${g.allowedTools.join(", ")}`).join("; ") || "Ingen",
@@ -251,7 +250,7 @@ function TeamApproval({ profile: p, me, teams }: { profile: AgentProfile; me?: s
         Godkjenning fra teamet
       </Heading>
       <BodyLong>Alle eierteamene har gitt tilgang. Se over versjon {pending.generation} før du godkjenner.</BodyLong>
-      <SpecSummary spec={pending.spec} namespace={p.metadata.namespace} />
+      <SpecSummary spec={pending.spec} />
       {own ? (
         <Alert variant="info" size="small">
           Du sendte inn denne versjonen. En annen på {p.metadata.namespace} må godkjenne den.
@@ -394,7 +393,6 @@ export function AgentDetailView({
       <Detaljer
         rows={[
           ["Team", p.metadata.namespace],
-          ["App", `${spec.identity.cluster}/${p.metadata.namespace}/${spec.identity.app}`],
           [
             "Kvote",
             `${n(spec.quota.requestsPerMinute)} kall i minuttet, ${n(spec.quota.dailyCalls)} kall i døgnet, ${n(spec.quota.dailyCallsPerUser)} per bruker i døgnet, ${n(spec.quota.maxInFlight)} samtidige kall. fleet-gateway avviser kall over kvoten.`,

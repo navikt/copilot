@@ -2,10 +2,6 @@
   "environment": "dev-gcp",
   "team": "team-a",
   "name": "agent",
-  "spec": {
-    "identity": {
-      "cluster": "dev-gcp"
-    }
-  },
+  "spec": {},
   "status": {}
 }

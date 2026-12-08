@@ -49,7 +49,7 @@ func (f *fakeAuthz) publish(g Grant) *Lease {
 	if !ok {
 		end = time.Now().Add(time.Hour)
 	}
-	return f.leases.Publish(g.Profile+"\x00"+g.JobID, g.LeaseID, g.Team, end)
+	return f.leases.Publish(g.Workload+"\x00"+g.JobID, g.LeaseID, g.Team, end)
 }
 
 func (f *fakeAuthz) Authorize(_ context.Context, a Actor, alias string) (Grant, error) {
@@ -138,7 +138,7 @@ func newEnv(t *testing.T) *env {
 		MaxOutputTokens: 1000, CallDeadline: 5 * time.Second, RevalidateEvery: 10 * time.Millisecond, Now: func() time.Time { return t0 }}
 	e.ver = &fakeVerifier{cl: Claims{Issuer: "iss", Audience: []string{"aud"}, Subject: "actor/fleet-copilot/j-7-1",
 		NotBefore: t0.Add(-5 * time.Minute), Expires: t0.Add(time.Hour)}}
-	e.authz = &fakeAuthz{grant: Grant{Team: "copilot", JobID: "7", Attempt: "1", LeaseID: "lease-1", Profile: "app-1"}}
+	e.authz = &fakeAuthz{grant: Grant{Team: "copilot", JobID: "7", Attempt: "1", LeaseID: "lease-1", Workload: "app-1"}}
 	e.build(t)
 	return e
 }
@@ -678,11 +678,12 @@ type tokenFunc func() (string, error)
 
 func (f tokenFunc) Token(context.Context) (string, error) { return f() }
 
-func TestGrantMustCarryProfile(t *testing.T) {
+// A person's job from my-copilot has no workload client id; its live lease is enough (#3756).
+func TestGrantWithoutWorkloadIsPersonJob(t *testing.T) {
 	e := newEnv(t)
-	e.authz.grant.Profile = ""
-	if w := e.do(goodPath, goodBody, nil); w.Code != 503 || e.hits.Load() != 0 {
-		t.Fatalf("%d", w.Code)
+	e.authz.grant.Workload = ""
+	if w := e.do(goodPath, goodBody, nil); w.Code != 200 || e.hits.Load() != 1 {
+		t.Fatalf("%d hits=%d", w.Code, e.hits.Load())
 	}
 }
 

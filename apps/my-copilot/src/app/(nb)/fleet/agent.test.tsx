@@ -9,7 +9,6 @@ import { AgentDetailView } from "./agent";
 
 // Fake values only: the repo is public.
 const spec = {
-  identity: { app: "app-a", cluster: "dev-gcp" },
   mode: "Delegated",
   grants: [
     {

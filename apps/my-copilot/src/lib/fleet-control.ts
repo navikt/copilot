@@ -79,7 +79,6 @@ export type MCPServer = {
 export type Generation = { spec?: MCPServerSpec; submitted: boolean; approved: boolean; imported: boolean } | null;
 
 export type AgentProfileSpec = {
-  identity: { app: string; cluster: string };
   mode: string;
   grants?: { serverRef: ServerRef; allowedTools: string[]; maxRisk: string }[];
   quota: { maxInFlight: number; requestsPerMinute: number; dailyCallsPerUser: number; dailyCalls: number };

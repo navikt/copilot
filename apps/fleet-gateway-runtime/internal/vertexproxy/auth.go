@@ -38,12 +38,13 @@ type Verifier interface {
 }
 
 // Grant is what Authz returns for an allowed call. Team is the only value used for labels and the ledger.
-// Profile is the agent profile's client ID from fleet-control's lease answer, never from the token.
+// Workload is the client ID of the app that ordered the job, from fleet-control's lease answer, never from
+// the token; empty for a person's job from my-copilot.
 // Lease is the generation the call was admitted on; the call runs only while it is live. A grant without one
 // is refused.
 type Grant struct {
-	Team, JobID, Attempt, LeaseID, Profile string
-	Lease                                  *Lease
+	Team, JobID, Attempt, LeaseID, Workload string
+	Lease                                   *Lease
 }
 
 // Authz resolves the actor's attempt to its live lease and keeps checking it during a call.

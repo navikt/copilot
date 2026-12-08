@@ -167,7 +167,7 @@ func newFakeNais(t *testing.T) *fakeNais {
 				_, _ = io.WriteString(w, raw)
 				return
 			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"job_id": f.leaseJob.Load(), "team": f.team.Load(), "attempt": f.attempt.Load(), "profile_client_id": profileID, "lease_id": f.leaseID.Load(), "lease_ttl_seconds": f.leaseTTL.Load(), "command": f.command.Load()})
+			_ = json.NewEncoder(w).Encode(map[string]any{"job_id": f.leaseJob.Load(), "team": f.team.Load(), "attempt": f.attempt.Load(), "workload_client_id": profileID, "lease_id": f.leaseID.Load(), "lease_ttl_seconds": f.leaseTTL.Load(), "command": f.command.Load()})
 		case "/internal/v1/runtime/leases/42/budget":
 			f.budget.serve(w, r, "42")
 		case "/meta":
@@ -301,7 +301,7 @@ func TestLeaseAuthz(t *testing.T) {
 	f := newFakeNais(t)
 	a := newLeaseAuthz(f)
 	g, err := a.Authorize(ctx, act42, "gemini-4-neon")
-	if err != nil || g.Lease == nil || g != (vertexproxy.Grant{Team: "copilot", JobID: "42", Attempt: "1", LeaseID: "lease-1", Profile: profileID, Lease: g.Lease}) {
+	if err != nil || g.Lease == nil || g != (vertexproxy.Grant{Team: "copilot", JobID: "42", Attempt: "1", LeaseID: "lease-1", Workload: profileID, Lease: g.Lease}) {
 		t.Fatalf("grant = %+v, %v", g, err)
 	}
 	if f.lastTarget.Load() != fleetControlAPI || f.lastLeaseBearer.Load() != "Bearer "+m2mToken {
@@ -357,6 +357,16 @@ func TestLeaseAuthz(t *testing.T) {
 	f.command.Store("continue")
 }
 
+// A person's job from my-copilot answers workload_client_id null: authorized, with no workload (#3756).
+func TestLeaseAnswerPersonJob(t *testing.T) {
+	f := newFakeNais(t)
+	f.rawLease.Store(`{"job_id":42,"team":"copilot","attempt":1,"workload_client_id":null,"lease_id":"lease-1","lease_ttl_seconds":60,"command":"continue"}`)
+	g, err := newLeaseAuthz(f).Authorize(context.Background(), act42, "gemini-4-neon")
+	if err != nil || g.Workload != "" || g.Lease == nil {
+		t.Fatalf("person job: %+v %v", g, err)
+	}
+}
+
 // Guard: the answer must be for the token's own attempt, team and job. fleet-control filters on them; the proxy
 // refuses an answer that does not match, so a wrong or stale answer never admits a call.
 func TestLeaseAnswerMustMatchAttempt(t *testing.T) {
@@ -364,11 +374,11 @@ func TestLeaseAnswerMustMatchAttempt(t *testing.T) {
 		"other attempt": func(f *fakeNais) { f.attempt.Store(2) },
 		"other team":    func(f *fakeNais) { f.team.Store("other") },
 		"other job":     func(f *fakeNais) { f.leaseJob.Store(43) },
-		"no profile": func(f *fakeNais) {
+		"no workload key": func(f *fakeNais) {
 			f.rawLease.Store(`{"job_id":42,"team":"copilot","attempt":1,"lease_id":"lease-1","lease_ttl_seconds":60,"command":"continue"}`)
 		},
-		"profile not uuid": func(f *fakeNais) {
-			f.rawLease.Store(`{"job_id":42,"team":"copilot","attempt":1,"profile_client_id":"app-1","lease_id":"lease-1","lease_ttl_seconds":60,"command":"continue"}`)
+		"workload not uuid": func(f *fakeNais) {
+			f.rawLease.Store(`{"job_id":42,"team":"copilot","attempt":1,"workload_client_id":"app-1","lease_id":"lease-1","lease_ttl_seconds":60,"command":"continue"}`)
 		},
 	} {
 		f := newFakeNais(t)
@@ -522,7 +532,7 @@ func TestRevalidateStopsAtLocalExpiry(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Unknown lease: never authorized here.
-	if err := a.Revalidate(context.Background(), vertexproxy.Grant{Team: "copilot", JobID: "42", Attempt: "1", LeaseID: "other", Profile: profileID}); !errors.Is(err, vertexproxy.ErrNoAccess) {
+	if err := a.Revalidate(context.Background(), vertexproxy.Grant{Team: "copilot", JobID: "42", Attempt: "1", LeaseID: "other", Workload: profileID}); !errors.Is(err, vertexproxy.ErrNoAccess) {
 		t.Errorf("unknown lease: %v", err)
 	}
 	// Fleet-control hangs: the lookup may not outlive the last confirmed expiry.
@@ -653,7 +663,7 @@ func TestLeaseAnswerEffects(t *testing.T) {
 		"timeout":             {func(f *fakeNais) { f.leaseDelay.Store(int64(5 * time.Second)) }, none},
 		"malformed json":      {func(f *fakeNais) { f.rawLease.Store(`{"job_id":`) }, none},
 		"ttl missing": {func(f *fakeNais) {
-			f.rawLease.Store(`{"job_id":42,"team":"copilot","attempt":1,"profile_client_id":"` + profileID + `","lease_id":"lease-1","command":"continue"}`)
+			f.rawLease.Store(`{"job_id":42,"team":"copilot","attempt":1,"workload_client_id":"` + profileID + `","lease_id":"lease-1","command":"continue"}`)
 		}, none},
 		"ttl negative":    {func(f *fakeNais) { f.leaseTTL.Store(-1) }, none},
 		"ttl huge":        {func(f *fakeNais) { f.leaseTTL.Store(7200) }, none},

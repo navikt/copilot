@@ -41,7 +41,7 @@ export const REASONS = {
   AlreadyGranted: { team: () => "Profilen er allerede godkjent av teamet.", v1: [409, "already_exists"] },
   AlreadyKilling: {},
   AppAlreadyKnown: {
-    text: () => "Appen har allerede en publisert profil. Send inn profilen på nytt; teamets godkjenning er nok.",
+    text: () => "Workloaden er allerede i bruk med samme klient-ID. Teamets godkjenning er nok.",
   },
   AppNotPreAuthorized: {
     text: () =>
@@ -54,9 +54,17 @@ export const REASONS = {
     v1: [403, "forbidden"],
   },
   BadRequest: { v1: [400, "invalid_request"] },
+  BindingNotReady: {
+    text: () =>
+      "Agentprofilen til workloaden er ikke publisert med aktive tilganger. Be teamet få agentprofilen godkjent før appen bestiller jobber.",
+  },
+  ClientIDChanged: {
+    text: () =>
+      "Klient-ID-en til en workload er endret siden bindingen ble sendt inn. Send inn bindingen på nytt, og be teamet godkjenne den nye klient-ID-en.",
+  },
   ClientIDInUse: {
     binding: "Klient-ID-en har allerede en tilgang. Fjern den gamle tilgangen før du foreslår en ny.",
-    v1: [409, "registry_name_taken", "spec.identity.clientId"],
+    v1: [409, "registry_name_taken", "spec.workloads"],
   },
   ConsoleUnavailable: { v1: [503, "dependency_unavailable"] },
   ContentBlocked: { v1: [409, "blocked"] },
@@ -150,6 +158,10 @@ export const REASONS = {
   SubmitterNotPerson: {
     text: (c) => `Ingen person sendte inn versjon ${c.generation}. Noen på ${c.team} må sende den inn på nytt.`,
     v1: [403, "forbidden"],
+  },
+  WorkloadInUse: {
+    text: () =>
+      "Workloaden er allerede knyttet til en agentprofil i en annen binding. Fjern den fra den andre bindingen først.",
   },
   UnknownClient: {
     binding: "Klient-ID-en står ikke i FLEET_RUNTIME_CLIENT_IDS for fleet-control. Legg den til der med en PR først.",

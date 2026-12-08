@@ -483,7 +483,7 @@ type lateRevokeAuthz struct{ *fakeAuthz }
 
 func (a lateRevokeAuthz) Revalidate(ctx context.Context, g Grant) error {
 	err := a.fakeAuthz.Revalidate(ctx, g)
-	a.leases.Revoke(g.Profile + "\x00" + g.JobID)
+	a.leases.Revoke(g.Workload + "\x00" + g.JobID)
 	return err
 }
 
