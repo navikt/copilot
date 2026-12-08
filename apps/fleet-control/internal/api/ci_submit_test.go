@@ -181,8 +181,16 @@ func TestRealPostgresCISubmitOutcomes(t *testing.T) {
 		raw, _ := json.Marshal(m)
 		return string(raw)
 	}
+	state := func() (rv int64, audits int) {
+		_ = e.db.pool.QueryRow(ctx, `SELECT resource_version, (SELECT count(*) FROM audit_events) FROM servers WHERE name = 'svc'`).Scan(&rv, &audits)
+		return rv, audits
+	}
+	rv0, a0 := state()
 	if res, err = ciSubmit(t, e, "team-b", "svc", body); err != nil || res.Outcome != outcomeUnchanged || res.Generation != 1 {
 		t.Fatalf("same content and metadata: %+v %v", res, err)
+	}
+	if rv1, a1 := state(); rv1 != rv0 || a1 != a0 {
+		t.Errorf("identical CI retry wrote: resourceVersion %d -> %d, audit rows %d -> %d", rv0, rv1, a0, a1)
 	}
 	labelled := with(func(m map[string]any) { m["metadata"].(map[string]any)["labels"] = map[string]string{"a": "b"} })
 	if res, err = ciSubmit(t, e, "team-b", "svc", labelled); err != nil || res.Outcome != outcomeMetadataUpdated || res.Generation != 1 {
@@ -197,7 +205,8 @@ func TestRealPostgresCISubmitOutcomes(t *testing.T) {
 	if res, err = ciSubmit(t, e, "team-b", "svc", draft); err != nil || res.Outcome != outcomeAwaitingApproval || res.Generation != 2 {
 		t.Fatalf("CI draft: %+v %v", res, err)
 	}
-	if res, err = ciSubmit(t, e, "team-b", "svc", labelled); err != nil || res.Outcome != outcomeUnchanged {
+	// The revert also drops the labels: still unchanged (design.md:87).
+	if res, err = ciSubmit(t, e, "team-b", "svc", body); err != nil || res.Outcome != outcomeUnchanged {
 		t.Fatalf("revert to published: %+v %v", res, err)
 	}
 	var drafts int
@@ -238,20 +247,29 @@ func TestRealPostgresCISubmitOutcomes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var audits int
-	_ = e.db.pool.QueryRow(ctx, `SELECT count(*) FROM audit_events`).Scan(&audits)
-	err = pgx.BeginFunc(ctx, e.db.pool, func(tx pgx.Tx) error {
-		row, lerr := lockServerRow(ctx, tx, "team-b", "svc2")
-		if lerr != nil {
-			return lerr
+	in.Metadata.Labels = map[string]string{"x": "y"} // a metadata change, so a missing check would write
+	for _, bad := range []caller{
+		{Kind: "Application", Ident: "fleet-ci", CI: true},
+		{Kind: "Application", Ident: "fleet-ci", CI: true, BindingUID: "not-a-uuid", CIActorID: 1},
+		{Kind: "Application", Ident: "fleet-ci", CI: true, BindingUID: testBindingUID, CIActorID: -1},
+	} {
+		var audits int
+		_ = e.db.pool.QueryRow(ctx, `SELECT count(*) FROM audit_events`).Scan(&audits)
+		var res SubmitResult
+		err = pgx.BeginFunc(ctx, e.db.pool, func(tx pgx.Tx) error {
+			row, lerr := lockServerRow(ctx, tx, "team-b", "svc2")
+			if lerr != nil {
+				return lerr
+			}
+			var serr error
+			res, serr = submitServerTx(ctx, tx, bad, row, in.Metadata, spec, sv, false, false)
+			return serr
+		})
+		var after int
+		_ = e.db.pool.QueryRow(ctx, `SELECT count(*) FROM audit_events`).Scan(&after)
+		if err == nil || after != audits || res.Outcome != "" {
+			t.Errorf("CI %q/%d on a matching pending hash: err=%v, outcome %q, audit rows %d -> %d", bad.BindingUID, bad.CIActorID, err, res.Outcome, audits, after)
 		}
-		_, serr := submitServerTx(ctx, tx, caller{Kind: "Application", Ident: "fleet-ci", CI: true}, row, in.Metadata, spec, sv, false, false)
-		return serr
-	})
-	var after int
-	_ = e.db.pool.QueryRow(ctx, `SELECT count(*) FROM audit_events`).Scan(&after)
-	if err == nil || after != audits {
-		t.Errorf("CI without binding/actor on a matching hash: err=%v, audit rows %d -> %d", err, audits, after)
 	}
 
 	// The CI audit hook adds its detail to every row.

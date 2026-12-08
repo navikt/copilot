@@ -200,7 +200,7 @@ func decideSubmit(ctx context.Context, tx pgx.Tx, c caller, row serverRow, spec 
 // means this transaction inserted the row. The caller checks resourceVersion;
 // CI (applysets) checks its expected state instead.
 func submitServerTx(ctx context.Context, tx pgx.Tx, c caller, row serverRow, m ObjectMeta, spec MCPServerSpec, sv model.Server, created, dev bool) (SubmitResult, error) {
-	if c.CI && (c.BindingUID == "" || c.CIActorID == 0) {
+	if c.CI && (!uuidRegex.MatchString(c.BindingUID) || c.CIActorID <= 0) {
 		return SubmitResult{}, errors.New("a CI submission needs a binding uid and an actor id")
 	}
 	d, err := decideSubmit(ctx, tx, c, row, spec, created, dev)
@@ -210,25 +210,35 @@ func submitServerTx(ctx context.Context, tx pgx.Tx, c caller, row serverRow, m O
 	}
 	metaChanged := false
 	if !created {
-		if err = tx.QueryRow(ctx, `UPDATE servers SET labels = $3::jsonb, annotations = $4::jsonb WHERE namespace = $1 AND name = $2
-			RETURNING labels IS DISTINCT FROM $5::jsonb OR annotations IS DISTINCT FROM $6::jsonb`,
-			sv.Namespace, sv.Name, jsonText(m.Labels), jsonText(m.Annotations), row.Labels, row.Annots).Scan(&metaChanged); err != nil {
+		if err = tx.QueryRow(ctx, `SELECT $1::jsonb IS DISTINCT FROM $3::jsonb OR $2::jsonb IS DISTINCT FROM $4::jsonb`,
+			row.Labels, row.Annots, jsonText(m.Labels), jsonText(m.Annotations)).Scan(&metaChanged); err != nil {
 			return res, err
+		}
+		// A CI retry with the same metadata writes nothing: no resourceVersion bump, no audit row.
+		if metaChanged || !c.CI {
+			if _, err = tx.Exec(ctx, `UPDATE servers SET labels = $3::jsonb, annotations = $4::jsonb WHERE namespace = $1 AND name = $2`,
+				sv.Namespace, sv.Name, jsonText(m.Labels), jsonText(m.Annotations)); err != nil {
+				return res, err
+			}
 		}
 	}
 	if d.Match != 0 {
+		superseded := false
+		if !d.MatchPending && c.CI && row.Pending != nil {
+			if superseded, err = supersedeCIDraft(ctx, tx, c, row); err != nil {
+				return res, err
+			}
+		}
 		switch {
 		case d.MatchPending:
 			res.Outcome = outcomeAwaitingApproval
-		case metaChanged:
+		case metaChanged && !superseded: // design.md:87: a revert is unchanged, even with new labels
 			res.Outcome = outcomeMetadataUpdated
 		default:
 			res.Outcome = outcomeUnchanged
 		}
-		if !d.MatchPending && c.CI && row.Pending != nil {
-			if err = supersedeCIDraft(ctx, tx, c, row); err != nil {
-				return res, err
-			}
+		if c.CI && !metaChanged {
+			return res, nil
 		}
 		return res, auditV1(ctx, tx, c, "metadata_updated", "MCPServer", sv.Namespace, sv.Name, nil, map[string]any{"labels": m.Labels, "annotations": m.Annotations})
 	}
@@ -260,14 +270,14 @@ func submitServerTx(ctx context.Context, tx pgx.Tx, c caller, row serverRow, m O
 // supersedeCIDraft drops the pending generation when CI reverts to the
 // published content and that draft came from the same binding. A person's
 // draft stays (applysets refuses it with PersonDraftPending).
-func supersedeCIDraft(ctx context.Context, tx pgx.Tx, c caller, row serverRow) error {
+func supersedeCIDraft(ctx context.Context, tx pgx.Tx, c caller, row serverRow) (bool, error) {
 	tag, err := tx.Exec(ctx, `UPDATE servers s SET pending_version = NULL, updated_at = now()
 		FROM server_versions v WHERE s.namespace = $1 AND s.name = $2 AND v.namespace = s.namespace AND v.name = s.name
 		AND v.version = s.pending_version AND v.submitted_by_kind = 'CI' AND v.binding_uid = $3::uuid`, row.NS, row.Name, c.BindingUID)
 	if err != nil || tag.RowsAffected() == 0 {
-		return err
+		return false, err
 	}
-	return auditV1(ctx, tx, c, "draft_superseded", "MCPServer", row.NS, row.Name, row.Pending, map[string]any{"origin": originCI})
+	return true, auditV1(ctx, tx, c, "draft_superseded", "MCPServer", row.NS, row.Name, row.Pending, map[string]any{"origin": originCI})
 }
 
 // insertServerVersion stores a new generation. A CI caller (applysets) is
