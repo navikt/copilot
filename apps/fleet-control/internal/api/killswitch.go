@@ -75,7 +75,7 @@ func setKillSwitch(scope string, on bool) func(http.ResponseWriter, *http.Reques
 		if target == "team" {
 			target = "team:" + r.PathValue("namespace")
 		}
-		if err := db.SetKillSwitch(r.Context(), c, target, on, body.Reason, true); err != nil {
+		if err := db.SetKillSwitch(r.Context(), c, target, on, body.Reason); err != nil {
 			return err
 		}
 		// The change is committed: a failed read afterwards must not look like a failed stop.

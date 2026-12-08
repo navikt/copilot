@@ -168,9 +168,6 @@ func setupDB(ctx context.Context, cluster string) (*DB, error) {
 	if err := owner.Migrate(ctx); err != nil {
 		return nil, err
 	}
-	if err := seedFromEnv(ctx, owner, cluster); err != nil {
-		return nil, err
-	}
 	// Every start: fills spec and spec_hash on published versions written
 	// before 005 or by an older pod.
 	if n, err := owner.BackfillSpecs(ctx); err != nil {
@@ -234,35 +231,6 @@ func ownerFallbackAllowed(cluster string) error {
 	if cluster != "" {
 		return errors.New("READWRITE_PGHOST is not set; in Nais fleet-control refuses to run as the owner role")
 	}
-	return nil
-}
-
-// seedFromEnv imports routes only into an empty database.
-func seedFromEnv(ctx context.Context, db *DB, cluster string) error {
-	routesPath := os.Getenv("SEED_ROUTES_FILE")
-	if routesPath == "" {
-		return nil
-	}
-	populated, err := db.HasServers(ctx)
-	if err != nil {
-		return err
-	}
-	if populated {
-		return nil
-	}
-	routes, err := os.ReadFile(routesPath) //nolint:gosec // operator-set path baked into the image
-	if err != nil {
-		return err
-	}
-	servers, err := seedServers(cluster, routes)
-	if err != nil {
-		return fmt.Errorf("seed: %w", err)
-	}
-	seeded, err := db.Seed(ctx, servers, routesPath)
-	if err != nil {
-		return fmt.Errorf("seed: %w", err)
-	}
-	slog.Info("seed", "imported", seeded, "servers", len(servers))
 	return nil
 }
 

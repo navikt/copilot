@@ -132,16 +132,16 @@ func TestStoreIfNewerNeverGoesBack(t *testing.T) {
 	}
 }
 
-func TestReadyAfterRouteOnlySeed(t *testing.T) {
-	servers, err := seedServers("prod-gcp", readSeedRoutes(t, "prod"))
-	if err != nil {
-		t.Fatal(err)
+func TestReadyWithRoutesOnly(t *testing.T) {
+	servers := testServers(3)
+	for i := range servers {
+		servers[i].RegistryName, servers[i].Registry = "", nil
 	}
 	srv := newServer()
 	srv.store.Store(&storeBox{&fakeStore{servers: servers, snapshots: map[string]*model.Snapshot{}}})
 	h := srv.routes(testAuthz(t), "", nil, nil)
 	if rec := get(t, h, "/ready", ""); rec.Code != http.StatusOK {
-		t.Fatalf("readiness after seeding routes alone: %d %s", rec.Code, rec.Body)
+		t.Fatalf("readiness with routes alone: %d %s", rec.Code, rec.Body)
 	}
 }
 
@@ -524,9 +524,9 @@ func (lookupFails) LatestSnapshot(context.Context, string) (*model.Snapshot, err
 }
 
 func TestReadyFailsWhenEmptyRegistryAndDatabaseDown(t *testing.T) {
-	servers, err := seedServers("prod-gcp", readSeedRoutes(t, "prod"))
-	if err != nil {
-		t.Fatal(err)
+	servers := testServers(3)
+	for i := range servers {
+		servers[i].RegistryName, servers[i].Registry = "", nil
 	}
 	srv := newServer()
 	srv.store.Store(&storeBox{lookupFails{&fakeStore{servers: servers, snapshots: map[string]*model.Snapshot{}}}})

@@ -1,6 +1,6 @@
 # #3320 contract design: /api/fleet/v1 over two fleet-controls
 
-Scope: public schema, handles, errors, envelope, paging, policy. Reference implementation: Go package `apps/fleet-control/fleetv1` (types, codec, merge, policy, black-box suite). No traffic, no ingress, no UI. Fixtures in `apps/fleet-control/testdata/v1/` pin the wire shape for the later TS adapter (#3322).
+Scope: public schema, handles, errors, envelope, paging, policy. Implementation: `apps/my-copilot/src/lib/fleet-v1/` behind `/api/fleet/v1`. Fixtures in `apps/my-copilot/src/lib/fleet-v1/testdata/` pin the wire shape.
 
 ## 1. Environment is a field
 
