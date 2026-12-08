@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jackc/pgx/v5"
 	"log/slog"
 	"net/http"
 	"regexp"
@@ -291,8 +292,9 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 			writeStatus(w, r, kind, dryRun(ctx, w, r, db, func(ctx context.Context, w http.ResponseWriter, r *http.Request, tx *DB) error {
 				if displayName != "" {
 					// The same display name a real write stores, so the answer shows it too; rolled back with the rest.
-					if err := tx.rememberName(ctx, ident, displayName); err != nil {
-						return err
+					// In a savepoint: a failure is logged and the write goes on, as without dryRun.
+					if err := pgx.BeginFunc(ctx, tx.pool, func(sp pgx.Tx) error { return (&DB{pool: sp}).rememberName(ctx, ident, displayName) }); err != nil {
+						slog.WarnContext(ctx, "store display name failed", "error", err)
 					}
 				}
 				return h(w, r.WithContext(ctx), c, tx)

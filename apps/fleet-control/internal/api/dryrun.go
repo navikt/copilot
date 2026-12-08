@@ -41,7 +41,8 @@ var dryRunnable = func() map[string]bool {
 // not: a query Go cannot parse (it would drop the pair), several values, or a
 // key that differs from dryRun only in case.
 func parseDryRun(r *http.Request, dryOK bool) (bool, error) {
-	if !strings.Contains(strings.ToLower(r.URL.RawQuery), "dryrun") {
+	// Unescaped first, so dry%52un is caught; a bad escape is parsed strictly too.
+	if un, err := url.QueryUnescape(r.URL.RawQuery); err == nil && !strings.Contains(strings.ToLower(un), "dryrun") {
 		return false, nil
 	}
 	q, err := url.ParseQuery(r.URL.RawQuery)

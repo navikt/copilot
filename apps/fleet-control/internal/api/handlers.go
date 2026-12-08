@@ -66,7 +66,7 @@ func (s *server) routes(a *auth.Authz, adminClientID string, teams auth.TeamDire
 	if s.ci != nil {
 		g.handle("POST /apis/fleet.nav.no/v1alpha1/applysets", s.ciRoute(s.applySets))
 	}
-	return metrics.Instrument(dryRunGuard(ciGuard(a, s.ci != nil, mux), mux))
+	return metrics.Instrument(ciGuard(a, s.ci != nil, dryRunGuard(mux, mux)))
 }
 
 // ready accepts empty snapshots so a fresh database can take its first route

@@ -163,6 +163,7 @@ func TestRealPostgresDryRunRefusals(t *testing.T) {
 		srvBase + "?dryRun=All&dryRun=All",
 		srvBase + "/svc/revocation?dryRun=All",
 		srvBase + "?dryrun=All",
+		srvBase + "?dry%52un=all",
 		srvBase + "?dryRun=All;x=1",
 	} {
 		body := serverJSON("team-a", "new", "", "t1")
