@@ -76,6 +76,7 @@ func TestRealPostgresOverdueQueuedJobFails(t *testing.T) {
 	if st, _ := e.state(job); st != "failed" {
 		t.Errorf("overdue queued job: %s", st)
 	}
+	wantStopped(t, e.db, job, "Failed", stopDeadline, "System", "")
 }
 
 func TestRealPostgresHeartbeatAndFinishAfterDeadlineRefused(t *testing.T) {

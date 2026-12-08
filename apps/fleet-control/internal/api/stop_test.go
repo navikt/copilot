@@ -66,11 +66,31 @@ func noIdentInActor(t *testing.T, a *Actor) {
 }
 
 func TestNoIdentInActorCatches(t *testing.T) {
-	ft := &testing.T{}
-	noIdentInActor(ft, &Actor{Kind: "User", Name: "A123456"})
-	noIdentInActor(ft, &Actor{Kind: "User", DisplayName: "00000000-0000-4000-8000-000000000001"})
-	if !ft.Failed() {
-		t.Fatal("an ident in stoppedBy passed")
+	for _, a := range []*Actor{{Kind: "User", Name: "A123456"}, {Kind: "User", DisplayName: "00000000-0000-4000-8000-000000000001"}} {
+		ft := &testing.T{}
+		noIdentInActor(ft, a)
+		if !ft.Failed() {
+			t.Errorf("%+v passed", a)
+		}
+	}
+}
+
+// A person's name comes from person_names; a switch after a person's kill keeps the person.
+func TestRealPostgresStoppedByNameAndKillBeforeSwitch(t *testing.T) {
+	e := newJobEnv(t)
+	id := e.createJob(`{"kind":"review"}`)
+	_, l := e.claim(tok(1))
+	e.exec(`INSERT INTO person_names (ident, name) VALUES ('A222222', 'Kari Nordmann')`)
+	if err := e.db.SetJobCommand(context.Background(), caller{Ident: "A222222"}, "team-a", id, cmdKill, "stopp"); err != nil {
+		t.Fatal(err)
+	}
+	if c := e.sw("B111111", "global", true, "incident"); c != 204 {
+		t.Fatalf("switch: %d", c)
+	}
+	e.heartbeat(l.LeaseID)
+	wantStopped(t, e.db, id, "Killed", stopKilled, "User", "stopp")
+	if by := mustJob(t, e.db, id).Status.StoppedBy; by.DisplayName != "Kari Nordmann" {
+		t.Errorf("displayName %q", by.DisplayName)
 	}
 }
 
@@ -100,5 +120,20 @@ func TestRealPostgresOldStopRowShowsWhatIsKnown(t *testing.T) {
 	}
 	if c := condOfV1(j.Status.Conditions, "Killed"); c.Reason != "Killed" || c.Message != "" || j.Status.StoppedBy != nil {
 		t.Fatalf("old row: %+v %+v", c, j.Status.StoppedBy)
+	}
+}
+
+// A kill pending from before the stop was recorded is not blamed on a switch that is also on.
+func TestRealPostgresOldKillNotBlamedOnSwitch(t *testing.T) {
+	e := newJobEnv(t)
+	id := e.createJob(`{"kind":"review"}`)
+	_, l := e.claim(tok(1))
+	e.exec(`UPDATE runtime_jobs SET command = 'kill', stop = NULL WHERE id = $1`, id)
+	if c := e.sw("B111111", "global", true, "incident"); c != 204 {
+		t.Fatalf("switch: %d", c)
+	}
+	e.heartbeat(l.LeaseID)
+	if j := mustJob(t, e.db, id); j.Status.StoppedBy != nil {
+		t.Fatalf("old kill blamed on %+v", j.Status.StoppedBy)
 	}
 }

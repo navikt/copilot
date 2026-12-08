@@ -249,6 +249,10 @@ func TestRealPostgresHeartbeatAfterGenerationReplaced(t *testing.T) {
 	if code, cmd := e.heartbeat(l.LeaseID); code != 200 || cmd != cmdCancel {
 		t.Fatalf("heartbeat on a replaced generation: %d %s", code, cmd)
 	}
+	if rec := do(t, e.h, http.MethodPost, "/runtime/v1/fail", runtimeID, `{"lease_id":"`+l.LeaseID+`","code":"cancelled"}`); rec.Code != 204 {
+		t.Fatalf("fail: %d %s", rec.Code, rec.Body)
+	}
+	wantStopped(t, e.db, l.JobID, "Failed", stopProfileNotLive, "System", "")
 }
 
 // An expired lease on a dead profile is cancelled, not requeued.
@@ -1369,7 +1373,7 @@ func TestRealPostgresExpiryDuringKillSwitchKillsJob(t *testing.T) {
 		if st, _ := e.state(id); st != "killed" {
 			t.Fatalf("job state after in-flight switch: %s, want killed", st)
 		}
-		if c := condOfV1(mustJob(t, e.db, id).Status.Conditions, "Killed"); c.Reason != stopKillSwitch {
+		if c := condOfV1(mustJob(t, e.db, id).Status.Conditions, "Killed"); c.Reason != stopKillSwitch || c.Message != "x" {
 			t.Errorf("killed by the switch during expiry: %+v", c)
 		}
 	})

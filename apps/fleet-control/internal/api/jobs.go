@@ -205,9 +205,9 @@ func switchReason(a string) string {
 	return `(SELECT k.reason FROM runtime_kill_switches k WHERE k.scope IN ('global', 'team:' || ` + a + `.team) ORDER BY k.scope = 'global' LIMIT 1)`
 }
 
-// stampStop records a stop fleet-control decided after the job's state changed.
+// stampStop records a stop fleet-control decided after the job's state changed; message is plain text.
 func stampStop(ctx context.Context, tx pgx.Tx, id int64, keep, cause, message string, kill bool) error {
-	_, err := tx.Exec(ctx, `UPDATE runtime_jobs j SET `+systemStop("j", keep, cause, message, kill)+` WHERE j.id = $1`, id)
+	_, err := tx.Exec(ctx, `UPDATE runtime_jobs j SET `+systemStop("j", keep, cause, "$2", kill)+` WHERE j.id = $1`, id, message)
 	return err
 }
 
@@ -381,11 +381,15 @@ func (d *DB) expireLeases(ctx context.Context, tx pgx.Tx) (int, error) {
 		var stamp error
 		switch {
 		case overdue:
-			stamp = stampStop(ctx, tx, e.job, stampAlways, stopDeadline, "''", false)
+			stamp = stampStop(ctx, tx, e.job, stampAlways, stopDeadline, "", false)
 		case state == "killed" && cmd != cmdKill:
-			stamp = stampStop(ctx, tx, e.job, keepKill, stopKillSwitch, switchReason("j"), true)
+			// The shared kill-switch lock is held, so the switch that killed the job is still there.
+			var reason *string
+			if stamp = tx.QueryRow(ctx, `SELECT `+switchReason("t")+` FROM (SELECT $1::text AS team) t`, team).Scan(&reason); stamp == nil {
+				stamp = stampStop(ctx, tx, e.job, keepKill, stopKillSwitch, deref(reason), true)
+			}
 		case state == "cancelled" && cmd != cmdCancel:
-			stamp = stampStop(ctx, tx, e.job, keepAny, stopProfileNotLive, "''", false)
+			stamp = stampStop(ctx, tx, e.job, keepAny, stopProfileNotLive, "", false)
 		}
 		if stamp != nil {
 			return 0, stamp
@@ -431,7 +435,7 @@ func (d *DB) failOverdueQueued(ctx context.Context, tx pgx.Tx) error {
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(`+killSwitchLock+`)`); err != nil {
 		return err
 	}
-	rows, err := tx.Query(ctx, `UPDATE runtime_jobs SET state = 'failed', result = jsonb_build_object('code', $1::text), updated_at = now()
+	rows, err := tx.Query(ctx, `UPDATE runtime_jobs j SET state = 'failed', result = jsonb_build_object('code', $1::text), updated_at = now(), `+systemStop("j", stampAlways, stopDeadline, "''", false)+`
 		WHERE id IN (SELECT q.id FROM runtime_jobs q WHERE q.state = 'queued' AND `+d.deadline("q")+` <= clock_timestamp() ORDER BY q.id FOR UPDATE SKIP LOCKED)
 		RETURNING id, team`, reasonMaxRuntime)
 	if err != nil {
@@ -727,10 +731,13 @@ func (d *DB) Heartbeat(ctx context.Context, runtime, leaseID string, ttl time.Du
 		if err != nil {
 			return err
 		}
-		var switched bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM runtime_kill_switches WHERE scope IN ('global', 'team:' || $1))`, team).Scan(&switched); err != nil {
+		// The reason is read with the check, so a switch released in between still names its reason.
+		var swReason *string
+		if err := tx.QueryRow(ctx, `SELECT `+switchReason("t")+` FROM (SELECT $1::text AS team) t`, team).Scan(&swReason); err != nil {
 			return err
 		}
+		switched, swMsg := swReason != nil, deref(swReason)
+		byCommand := cmd == cmdKill
 		if switched {
 			cmd = cmdKill
 		}
@@ -758,8 +765,8 @@ func (d *DB) Heartbeat(ctx context.Context, runtime, leaseID string, ttl time.Du
 			if _, err := tx.Exec(ctx, `UPDATE runtime_jobs SET state = 'killed', command = 'kill', updated_at = now() WHERE id = $1`, job); err != nil {
 				return err
 			}
-			if switched {
-				if err := stampStop(ctx, tx, job, keepKill, stopKillSwitch, switchReason("j"), true); err != nil {
+			if switched && !byCommand {
+				if err := stampStop(ctx, tx, job, keepKill, stopKillSwitch, swMsg, true); err != nil {
 					return err
 				}
 			}
@@ -796,10 +803,12 @@ func (d *DB) Finish(ctx context.Context, runtime, leaseID string, ok bool, code,
 		if err != nil {
 			return err
 		}
-		var switched bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM runtime_kill_switches WHERE scope IN ('global', 'team:' || $1))`, team).Scan(&switched); err != nil {
+		// The reason is read with the check, so a switch released in between still names its reason.
+		var swReason *string
+		if err := tx.QueryRow(ctx, `SELECT `+switchReason("t")+` FROM (SELECT $1::text AS team) t`, team).Scan(&swReason); err != nil {
 			return err
 		}
+		switched, swMsg := swReason != nil, deref(swReason)
 		live, liveErr := jobLive(ctx, tx, job)
 		if liveErr != nil {
 			return liveErr
@@ -831,11 +840,11 @@ func (d *DB) Finish(ctx context.Context, runtime, leaseID string, ok bool, code,
 		var stamp error
 		switch {
 		case state == "killed" && cmd != cmdKill:
-			stamp = stampStop(ctx, tx, job, keepKill, stopKillSwitch, switchReason("j"), true)
+			stamp = stampStop(ctx, tx, job, keepKill, stopKillSwitch, swMsg, true)
 		case state == "failed" && code == codeSandboxRejected:
-			stamp = stampStop(ctx, tx, job, stampAlways, stopSandboxRejected, "''", false)
+			stamp = stampStop(ctx, tx, job, stampAlways, stopSandboxRejected, "", false)
 		case state == "cancelled" && cmd != cmdCancel:
-			stamp = stampStop(ctx, tx, job, keepAny, stopProfileNotLive, "''", false)
+			stamp = stampStop(ctx, tx, job, keepAny, stopProfileNotLive, "", false)
 		}
 		if stamp != nil {
 			return stamp

@@ -623,6 +623,26 @@ func TestWB_Trigger_ComputesWidening(t *testing.T) {
 }
 
 // Revoking a binding cancels its app's jobs at once (BindingRevoked).
+// Revoking never turns a pending kill into a cancel.
+func TestWB_RevokeKeepsKill(t *testing.T) {
+	e, l, _ := claimedLeaseForLookup(t)
+	ctx := context.Background()
+	var ns, name string
+	if err := e.db.pool.QueryRow(ctx, `SELECT namespace, name FROM workload_binding_resources`).Scan(&ns, &name); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.db.SetJobCommand(ctx, caller{Ident: "A111111"}, l.Team, l.JobID, cmdKill, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.db.revokeWB(ctx, caller{}, "owner", ns, name, "test"); err != nil {
+		t.Fatal(err)
+	}
+	var command string
+	if err := e.db.pool.QueryRow(ctx, `SELECT command FROM runtime_jobs WHERE id = $1`, l.JobID).Scan(&command); err != nil || command != "kill" {
+		t.Fatalf("revoke turned the kill into %q %v", command, err)
+	}
+}
+
 func TestWB_RevokeCancelsJobs(t *testing.T) {
 	e, l, _ := claimedLeaseForLookup(t)
 	ctx := context.Background()
@@ -637,6 +657,8 @@ func TestWB_RevokeCancelsJobs(t *testing.T) {
 	if err := e.db.pool.QueryRow(ctx, `SELECT command FROM runtime_jobs WHERE id = $1`, l.JobID).Scan(&command); err != nil || command != "cancel" {
 		t.Fatalf("revoked binding left the job running: %q %v", command, err)
 	}
+	e.exec(`UPDATE runtime_jobs SET state = 'cancelled' WHERE id = $1`, l.JobID)
+	wantStopped(t, e.db, l.JobID, "Failed", ReasonBindingRevoked, "System", "")
 }
 
 // F146: allowApplicationTokens is gone from WorkloadBinding; it is an unknown field.
