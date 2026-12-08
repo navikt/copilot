@@ -32,12 +32,19 @@ func getRoutes(t *testing.T) []string {
 	return out
 }
 
+// identInAnswer is identInDetail, but not inside a longer token: a random uid or hash such as
+// "e537872e-..." holds a letter and six digits followed by a letter, and failed ~1 in 8 runs.
+// The production filter stays the wider identInDetail, which fails closed.
+var identInAnswer = regexp.MustCompile(`(?:^|[^A-Za-z0-9])[A-Za-z][0-9]{6}(?:$|[^A-Za-z0-9])`)
+
 // checkActors fails on anything in body that looks like a NAVident or a person's oid, and on a User
 // Actor with a name or with neither displayName nor team.
 func checkActors(t *testing.T, where, body string) {
 	t.Helper()
-	if identLike.MatchString(body) || identInDetail.MatchString(body) {
-		t.Errorf("%s: answer holds an ident or oid: %s", where, body)
+	for _, re := range []*regexp.Regexp{identLike, identInAnswer} {
+		if m := re.FindString(body); m != "" {
+			t.Errorf("%s: answer holds an ident or oid (%q): %s", where, m, body)
+		}
 	}
 	var walk func(v any)
 	walk = func(v any) {
@@ -143,11 +150,24 @@ func TestCheckActorsCatches(t *testing.T) {
 		`{"actor":{"kind":"User","name":"kari"}}`,
 		`{"actor":{"kind":"User"}}`,
 		`{"detail":{"submittedBy":"A123456"}}`,
+		`{"displayName":"Kari_a123456"}`,
+		`{"detail":{"list":[{"by":"x.a123456"}]}}`,
 	} {
 		ft := &testing.T{}
 		checkActors(ft, "x", body)
 		if !ft.Failed() {
 			t.Errorf("%s passed", body)
+		}
+	}
+	// Random hex in a uid or hash is not an ident.
+	for _, body := range []string{
+		`{"uid":"e537872e-0463-40ce-aacc-d14bf0ed0b14"}`,
+		`{"contentHash":"v1:sha256:a123456b3803301c"}`,
+	} {
+		ft := &testing.T{}
+		checkActors(ft, "x", body)
+		if ft.Failed() {
+			t.Errorf("%s failed", body)
 		}
 	}
 }
