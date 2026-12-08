@@ -128,6 +128,44 @@ type Handler struct {
 	// RiskCaller identifies the tools/call caller for the risk check; nil means a
 	// logged-in human (#2964).
 	RiskCaller func(*http.Request) policy.Caller
+	// AgentOnly makes this the agent path's handler (#3745): the caller comes only
+	// from the Agent in the request context, never from a bearer or session, and a
+	// request without one is refused. A person handler ignores any Agent.
+	AgentOnly bool
+}
+
+// Agent is a call the agent ingress verified (#3745). Every field comes from the
+// verified actor JWT, fleet-control's lease and the person's token, never from a header.
+type Agent struct {
+	Caller identity.Caller
+	Owner  string // the person's NAVident: per-user caps and MCP session owner
+	Risk   policy.Caller
+	Tools  map[string]bool // the grant's tools; ANDed with the route's
+	Until  time.Time       // the lease's end: no upstream call starts after it
+	// Token is the upstream (OBO) token for route; Assert signs Fleet-Agent-Assertion for one call.
+	Token  func(ctx context.Context, route routing.Route) (string, error)
+	Assert func(ctx context.Context, route routing.Route, tool, upstreamToken string) (string, error)
+}
+
+type agentKey struct{}
+
+// WithAgent returns ctx carrying a verified agent call.
+func WithAgent(ctx context.Context, a *Agent) context.Context {
+	return context.WithValue(ctx, agentKey{}, a)
+}
+
+// HeaderAgentAssertion is the signed agent header the gateway adds upstream (mcp-pilot-design part 12).
+const HeaderAgentAssertion = "Fleet-Agent-Assertion"
+
+// agentTools is the route's allowlist ANDed with the grant: never nil, so an agent never passes all tools.
+func agentTools(route, grant map[string]bool) map[string]bool {
+	out := map[string]bool{}
+	for t := range grant {
+		if route == nil || route[t] {
+			out[t] = true
+		}
+	}
+	return out
 }
 
 // writeOverCapacity answers 503 with Retry-After instead of queueing.
@@ -243,62 +281,77 @@ func (g *Handler) MCP(route routing.Route) http.HandlerFunc {
 			return
 		}
 
-		token, ok := extractBearerToken(r.Header.Get("Authorization"))
-		if !ok {
-			outcome = "unauthorized"
-			writeUnauthorized(w, prmURL, bearerPresented(r.Header.Get("Authorization")))
-			return
-		}
+		var (
+			ag         *Agent
+			tokenHash  string
+			ownerIdent string // NAVident: caps and MCP session owner
+			rc         policy.Caller
+		)
+		if g.AgentOnly {
+			ag, _ = r.Context().Value(agentKey{}).(*Agent)
+			if ag == nil || ag.Owner == "" || !ag.Risk.Agent || !ag.Risk.AgentComplete() || ag.Token == nil || ag.Assert == nil {
+				outcome = "agent_identity_incomplete"
+				httpx.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden", "message": "no verified agent call"})
+				return
+			}
+			caller, ownerIdent, rc = ag.Caller, ag.Owner, ag.Risk
+		} else {
+			token, ok := extractBearerToken(r.Header.Get("Authorization"))
+			if !ok {
+				outcome = "unauthorized"
+				writeUnauthorized(w, prmURL, bearerPresented(r.Header.Get("Authorization")))
+				return
+			}
 
-		tokenHash := oauth.HashToken(token)
-		sess, ok, err := g.GetSession(r.Context(), tokenHash)
-		if err != nil {
-			outcome = "store_error"
-			slog.Warn("session lookup failed", "route", route.Route, "error", err)
-			httpx.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{
-				"error":   "temporarily_unavailable",
-				"message": "session store unavailable",
-			})
-			return
-		}
-		if !ok || !g.Now().Before(sess.Expiry) {
-			outcome = "unauthorized"
-			writeUnauthorized(w, prmURL, true)
-			return
-		}
+			tokenHash = oauth.HashToken(token)
+			sess, ok, err := g.GetSession(r.Context(), tokenHash)
+			if err != nil {
+				outcome = "store_error"
+				slog.Warn("session lookup failed", "route", route.Route, "error", err)
+				httpx.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{
+					"error":   "temporarily_unavailable",
+					"message": "session store unavailable",
+				})
+				return
+			}
+			if !ok || !g.Now().Before(sess.Expiry) {
+				outcome = "unauthorized"
+				writeUnauthorized(w, prmURL, true)
+				return
+			}
 
-		// Identity comes from the validated session only, never from a header.
-		caller, err = identity.SessionResolver{}.Resolve(identity.Session{NAVIdent: sess.NAVIdent, ClientID: sess.ClientID})
-		if err != nil {
-			outcome = "unauthorized"
-			writeUnauthorized(w, prmURL, true)
-			return
-		}
+			// Identity comes from the validated session only, never from a header.
+			caller, err = identity.SessionResolver{}.Resolve(identity.Session{NAVIdent: sess.NAVIdent, ClientID: sess.ClientID})
+			if err != nil {
+				outcome = "unauthorized"
+				writeUnauthorized(w, prmURL, true)
+				return
+			}
 
-		if sess.Resource != fullRouteURL {
-			outcome = "forbidden_resource"
-			httpx.WriteJSON(w, http.StatusForbidden, map[string]string{
-				"error":   "invalid_target",
-				"message": "token is not bound to this route",
-			})
-			return
-		}
+			if sess.Resource != fullRouteURL {
+				outcome = "forbidden_resource"
+				httpx.WriteJSON(w, http.StatusForbidden, map[string]string{
+					"error":   "invalid_target",
+					"message": "token is not bound to this route",
+				})
+				return
+			}
 
-		// TODO(#3745): RiskCaller does not identify agent runs yet; nil means a
-		// logged-in human. An agent caller without its run or max_risk is refused.
-		rc := policy.Caller{}
-		if g.RiskCaller != nil {
-			rc = g.RiskCaller(r)
+			// An agent caller without its run or max_risk is refused.
+			if g.RiskCaller != nil {
+				rc = g.RiskCaller(r)
+			}
+			if rc.Agent && !rc.AgentComplete() {
+				outcome = "agent_identity_incomplete"
+				httpx.WriteJSON(w, http.StatusForbidden, map[string]string{
+					"error":   "forbidden",
+					"message": "agent caller has no profile, job, attempt or max_risk",
+				})
+				return
+			}
+			ownerIdent = sess.NAVIdent
 		}
-		if rc.Agent && !rc.AgentComplete() {
-			outcome = "agent_identity_incomplete"
-			httpx.WriteJSON(w, http.StatusForbidden, map[string]string{
-				"error":   "forbidden",
-				"message": "agent caller has no profile, job, attempt or max_risk",
-			})
-			return
-		}
-		sessionOwner := rc.SessionOwner(sess.NAVIdent)
+		sessionOwner := rc.SessionOwner(ownerIdent)
 
 		if len(r.Header.Values("Mcp-Session-Id")) > 1 {
 			outcome = "bad_request"
@@ -369,7 +422,7 @@ func (g *Handler) MCP(route routing.Route) http.HandlerFunc {
 		// since the cap bounds buffered memory. The per-user cap comes first so
 		// one user cannot fill a route or pod; the route cap comes next so one
 		// slow upstream cannot hold every global slot.
-		userKey := g.MCPSessionUserKey(sess.NAVIdent)
+		userKey := g.MCPSessionUserKey(ownerIdent)
 		releaseUserSlot, ok := g.UserInFlight.TryAcquire(userKey)
 		if !ok {
 			outcome = "user_cap"
@@ -438,7 +491,11 @@ func (g *Handler) MCP(route routing.Route) http.HandlerFunc {
 			return
 		}
 
-		pd := policy.Decide(r.Method, route.AllowedTools, route.Extensions, r.Header, reqBody, rc.Agent)
+		allowed := route.AllowedTools
+		if ag != nil {
+			allowed = agentTools(route.AllowedTools, ag.Tools)
+		}
+		pd := policy.Decide(r.Method, allowed, route.Extensions, r.Header, reqBody, rc.Agent)
 		rpcMethod, toolName, scanIncomplete, headerMismatch = pd.Method, pd.Tool, pd.ScanIncomplete, pd.HeaderMismatch
 		rawTool = pd.RawTool
 		decision, decisionReason = "allow", pd.Reason
@@ -464,6 +521,11 @@ func (g *Handler) MCP(route routing.Route) http.HandlerFunc {
 		case !pd.Allow:
 			outcome = "tool_denied"
 			writeToolDenied(w, pd.Reason)
+			return
+		case ag != nil && pd.Method == "batch":
+			// Fleet-Agent-Assertion binds one tool per call; a batch would carry calls the header does not name.
+			outcome, decision, decisionReason = "tool_denied", "deny", "agent_batch"
+			writeToolDenied(w, "agent_batch")
 			return
 		}
 
@@ -515,7 +577,7 @@ func (g *Handler) MCP(route routing.Route) http.HandlerFunc {
 			streamReserved = true
 		}
 
-		if g.TeamTokens == nil {
+		if ag == nil && g.TeamTokens == nil {
 			outcome = "upstream_token_error"
 			httpx.WriteJSON(w, http.StatusBadGateway, map[string]string{
 				"error":   "upstream_token_error",
@@ -524,7 +586,12 @@ func (g *Handler) MCP(route routing.Route) http.HandlerFunc {
 			return
 		}
 
-		teamToken, err := g.TeamTokens.TeamToken(r.Context(), tokenHash, route)
+		var teamToken string
+		if ag != nil {
+			teamToken, err = ag.Token(r.Context(), route)
+		} else {
+			teamToken, err = g.TeamTokens.TeamToken(r.Context(), tokenHash, route)
+		}
 		if err != nil {
 			var missingAccess *teamtoken.AccessMissingError
 			if errors.As(err, &missingAccess) {
@@ -583,6 +650,23 @@ func (g *Handler) MCP(route routing.Route) http.HandlerFunc {
 		copyAllowlistedHeaders(upReq.Header, r.Header, allowedUpstreamRequestHeaders)
 		copyMCPParamHeaders(upReq.Header, r.Header)
 		upReq.Header.Set("Authorization", "Bearer "+teamToken)
+		if ag != nil {
+			assertion, signErr := ag.Assert(r.Context(), route, pd.RawTool, teamToken)
+			if signErr != nil {
+				outcome = "agent_assertion_error"
+				slog.Error("agent assertion signing failed", "route", route.Route, "error", signErr)
+				w.Header().Set("Retry-After", "5")
+				httpx.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "temporarily_unavailable", "message": "agent assertion unavailable"})
+				return
+			}
+			// Texas and KMS took time: the lease is checked once more right before the call leaves.
+			if !g.Now().Before(ag.Until) {
+				outcome = "agent_lease_ended"
+				httpx.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden", "message": "no access"})
+				return
+			}
+			upReq.Header.Set(HeaderAgentAssertion, assertion)
+		}
 
 		client := g.Client
 		if client == nil {
@@ -616,7 +700,7 @@ func (g *Handler) MCP(route routing.Route) http.HandlerFunc {
 			}
 			// Count live rows: a counter drifted when session rows expired without decrementing.
 			// shortcut: count-then-put is not atomic across pods, so the cap is approximate; fine as defence in depth.
-			userKey := g.MCPSessionUserKey(sess.NAVIdent)
+			userKey := g.MCPSessionUserKey(ownerIdent)
 			count, cntErr := g.Store.CountPrefix(r.Context(), session.KindMCPSessionUser, userKey+":")
 			if cntErr != nil {
 				slog.Warn("mcp session bind skipped: count failed", "route", route.Route, "error", cntErr)
@@ -640,7 +724,7 @@ func (g *Handler) MCP(route routing.Route) http.HandlerFunc {
 			if _, removed, delErr := g.Store.Pop(r.Context(), session.KindMCPSession, key); delErr != nil {
 				slog.Warn("mcp session unbind failed", "route", route.Route, "error", delErr)
 			} else if removed {
-				_ = g.Store.Delete(r.Context(), session.KindMCPSessionUser, g.MCPSessionUserKey(sess.NAVIdent)+":"+key)
+				_ = g.Store.Delete(r.Context(), session.KindMCPSessionUser, g.MCPSessionUserKey(ownerIdent)+":"+key)
 			}
 		}
 		// Bind only ids the upstream issued on a successful response (MCP streamable HTTP).

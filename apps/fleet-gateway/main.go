@@ -173,16 +173,26 @@ func newGateway(cfg *Config, now func() time.Time) (*Gateway, error) {
 		}
 	}
 	gw.riskCaller = agentCallerFromContext
-	if clients, iss, aud, err := agentConfig(cfg); err != nil {
+	clients, iss, aud, err := agentConfig(cfg)
+	if err == nil && cfg.AgentAssertionKMSKeys != "" {
+		if clients == nil {
+			err = errors.New("AGENT_ASSERTION_KMS_KEYS needs the agent ingress (AGENT_INGRESS_CLIENT_IDS)")
+		} else {
+			err = assertionConfigErr(cfg)
+		}
+	}
+	if err != nil {
 		if ownedStore {
 			store.Close()
 		}
 		return nil, err
-	} else if clients != nil {
+	}
+	if clients != nil {
 		gw.agent = &agentIngress{
 			introspectURL: cfg.TexasIntrospectEndpoint, issuer: cfg.AzureIssuer, audience: cfg.AzureClientID, clients: clients,
 			actorIssuer: iss, actorAudience: aud, fleetControl: &fleetControlRoutes{cfg: cfg, client: cfg.HTTPClient},
 			client: cfg.HTTPClient, now: now,
+			exchangeURL: cfg.TexasExchangeEndpoint, tokens: ttlmap.New[personToken](personTokenCacheMax, now),
 		}
 	}
 	gw.routeTable.Store(table)
@@ -297,6 +307,9 @@ func (g *Gateway) routes() http.Handler {
 	mux.HandleFunc("/mcp/{ns}/{name}", g.routeDispatch)
 	if g.agent != nil {
 		mux.HandleFunc("/agent/v1/mcp/{ns}/{name}", g.agentDispatch)
+		if g.agent.signer != nil {
+			mux.HandleFunc("GET /.well-known/jwks.json", g.agent.signer.jwksHandler)
+		}
 	}
 	mux.HandleFunc("/mcp/{name}", g.oldRoutePathHandler)
 	return g.loggingMiddleware(mux)
@@ -322,6 +335,22 @@ func (g *Gateway) routeDispatch(w http.ResponseWriter, r *http.Request) {
 
 // mcpHandler builds the proxy handler per request, so it reads g.cfg as it is now.
 func (g *Gateway) mcpHandler(route routing.Route) http.HandlerFunc {
+	return g.proxyHandler(route, false)
+}
+
+// enableAgentUpstream lets verified agent calls through to the MCP server, signed by signer (#3745).
+func (g *Gateway) enableAgentUpstream(signer *assertionSigner) {
+	g.agent.signer = signer
+	g.agentUpstream = func(w http.ResponseWriter, r *http.Request, route routing.Route) {
+		g.proxyHandler(route, true).ServeHTTP(w, r)
+	}
+}
+
+func (g *Gateway) proxyHandler(route routing.Route, agentOnly bool) http.HandlerFunc {
+	riskCaller := g.riskCaller
+	if agentOnly {
+		riskCaller = nil
+	}
 	h := &proxy.Handler{
 		Cfg: proxy.Config{
 			BaseURL:              g.cfg.BaseURL,
@@ -348,7 +377,8 @@ func (g *Gateway) mcpHandler(route routing.Route) http.HandlerFunc {
 		UserSSE:           g.userSSE,
 		RouteInFlight:     g.routeInFlight,
 		TeamTokens:        g.TeamTokens,
-		RiskCaller:        g.riskCaller,
+		RiskCaller:        riskCaller,
+		AgentOnly:         agentOnly,
 	}
 	return h.MCP(route)
 }
@@ -536,6 +566,17 @@ func main() {
 			slog.Error("Failed to load the actor JWT issuer for the agent ingress", "error", err)
 			gw.store.Close()
 			os.Exit(1)
+		}
+		if cfg.AgentAssertionKMSKeys != "" {
+			vctx, vcancel := context.WithTimeout(context.Background(), 30*time.Second)
+			signer, err := loadAssertionSigner(vctx, cfg)
+			vcancel()
+			if err != nil {
+				slog.Error("Failed to load the agent assertion keys", "error", err)
+				gw.store.Close()
+				os.Exit(1)
+			}
+			gw.enableAgentUpstream(signer)
 		}
 	}
 	defer gw.store.Close()

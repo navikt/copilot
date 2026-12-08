@@ -3,6 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,7 +19,12 @@ import (
 
 	"github.com/navikt/copilot/fleet-gateway/internal/config"
 	"github.com/navikt/copilot/fleet-gateway/internal/httpx"
+	"github.com/navikt/copilot/fleet-gateway/internal/identity"
 	"github.com/navikt/copilot/fleet-gateway/internal/policy"
+	"github.com/navikt/copilot/fleet-gateway/internal/proxy"
+	"github.com/navikt/copilot/fleet-gateway/internal/routing"
+	"github.com/navikt/copilot/fleet-gateway/internal/teamtoken"
+	"github.com/navikt/copilot/fleet-gateway/internal/ttlmap"
 	"github.com/navikt/copilot/lib/actorjwt"
 )
 
@@ -52,6 +60,9 @@ type agentIngress struct {
 	fleetControl  *fleetControlRoutes
 	client        *http.Client
 	now           func() time.Time
+	exchangeURL   string                   // Texas OBO for the upstream token
+	tokens        *ttlmap.Map[personToken] // person tokens by team, job and attempt (#3745)
+	signer        *assertionSigner         // nil: no call goes upstream
 }
 
 // agentConfig reads the agent ingress variables. All empty is off; anything partial stops startup.
@@ -91,7 +102,30 @@ type agentCall struct {
 	caller  policy.Caller
 	team    string
 	leaseID string
-	tools   map[string]bool // the grant's tools for this route; the proxy must AND them with the route's (#3745)
+	tools   map[string]bool // the grant's tools for this route; the proxy ANDs them with the route's
+}
+
+// upstreamAgent is what the agent handler in the proxy needs: who, which tools, until when, and how to get the
+// upstream token and sign Fleet-Agent-Assertion. Nothing in it comes from a request header.
+func (a *agentIngress) upstreamAgent(call *agentCall, act actorjwt.Actor, l *agentLease, pt personToken) *proxy.Agent {
+	actorID := "actor/fleet-" + act.Team + "/j-" + act.JobID + "-" + act.Attempt
+	return &proxy.Agent{
+		Caller: identity.Caller{Issuer: identity.IssuerSession, Subject: pt.navIdent, Actor: actorID, ActorType: "agent_job", Chain: []string{actorID}, Assurance: "orderer_obo+lease"},
+		Owner:  pt.navIdent, Risk: call.caller, Tools: call.tools, Until: l.validUntil,
+		Token: func(ctx context.Context, route routing.Route) (string, error) {
+			return teamtoken.ExchangeOBO(ctx, a.client, a.exchangeURL, route.Target, route.App, pt.token)
+		},
+		Assert: func(ctx context.Context, route routing.Route, tool, upstreamToken string) (string, error) {
+			now := a.now()
+			ath := sha256.Sum256([]byte(upstreamToken))
+			return a.signer.sign(ctx, assertionClaims{
+				Iss: a.signer.iss, Aud: route.ParsedURL.String(), Iat: now.Unix(), Nbf: now.Unix(), Exp: now.Add(assertionLifetime).Unix(),
+				Jti: rand.Text(), Job: act.JobID, Attempt: act.Attempt, Profile: l.Profile.Namespace + "/" + l.Profile.Name,
+				ProfileUID: l.Profile.UID, Principal: l.Principal, Team: act.Team, Tool: tool,
+				Ath: base64.RawURLEncoding.EncodeToString(ath[:]),
+			})
+		},
+	}
 }
 
 type agentCallKey struct{}
@@ -198,6 +232,7 @@ func (g *Gateway) agentDispatch(w http.ResponseWriter, r *http.Request) {
 	lease, err := a.lookupLease(ctx, actor)
 	switch {
 	case errors.Is(err, errNoAgentLease):
+		a.forgetPersonToken(actor)
 		agentStatus(w, http.StatusForbidden, "Forbidden", "no access")
 		return
 	case err != nil:
@@ -207,6 +242,7 @@ func (g *Gateway) agentDispatch(w http.ResponseWriter, r *http.Request) {
 	}
 	// cancel or kill: the job is stopping, and a lease past its TTL counts from the send time is no verdict either and starts no new MCP call. Checked before the principal, so it says nothing more.
 	if lease.Command != "continue" || !a.now().Before(lease.validUntil) {
+		a.forgetPersonToken(actor)
 		agentStatus(w, http.StatusForbidden, "Forbidden", "no access")
 		return
 	}
@@ -237,10 +273,21 @@ func (g *Gateway) agentDispatch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if g.agentUpstream == nil {
-		// shortcut: no person token yet, so no call goes upstream; #3745 adds the fetch, OBO and Fleet-Agent-Assertion.
+		// AGENT_ASSERTION_KMS_KEYS is not set: no call goes upstream.
 		agentStatus(w, http.StatusForbidden, "McpUnavailable", "MCP is not available for this job yet")
 		return
 	}
+	pt, err := a.personToken(ctx, actor, lease)
+	switch {
+	case errors.Is(err, errNoPersonToken):
+		agentStatus(w, http.StatusForbidden, "McpUnavailable", "MCP is not available for this job")
+		return
+	case err != nil:
+		slog.Error("agent ingress: person token unavailable", "error", err)
+		agentStatus(w, http.StatusServiceUnavailable, "ServiceUnavailable", "fleet-control unavailable")
+		return
+	}
+	r = r.WithContext(proxy.WithAgent(r.Context(), a.upstreamAgent(call, actor, lease, pt)))
 	// The lease may have run out while the call was checked; the last check is right before the handoff.
 	if !a.now().Before(lease.validUntil) {
 		agentStatus(w, http.StatusForbidden, "Forbidden", "no access")
@@ -308,6 +355,7 @@ type agentLease struct {
 		Namespace  string `json:"namespace"`
 		Name       string `json:"name"`
 		Generation int    `json:"generation"`
+		UID        string `json:"uid"`
 	} `json:"profile"`
 	Grants []struct {
 		Route   string   `json:"route"`
@@ -390,7 +438,7 @@ func (a *agentIngress) lookupLease(ctx context.Context, act actorjwt.Actor) (*ag
 		routes[g.Route] = true
 	}
 	if strconv.FormatInt(l.JobID, 10) != act.JobID || l.Team != act.Team || strconv.Itoa(l.Attempt) != act.Attempt ||
-		l.LeaseID == "" || l.TTL == nil || *l.TTL < 0 || l.Profile.Namespace == "" || l.Profile.Name == "" || l.Profile.Generation <= 0 ||
+		l.LeaseID == "" || l.TTL == nil || *l.TTL < 0 || l.Profile.Namespace == "" || l.Profile.Name == "" || l.Profile.Generation <= 0 || l.Profile.UID == "" ||
 		(l.Command != "continue" && l.Command != "cancel" && l.Command != "kill") || (l.Principal != "Delegated" && l.Principal != "Autonomous") {
 		return nil, errors.New("lease lookup: malformed answer")
 	}

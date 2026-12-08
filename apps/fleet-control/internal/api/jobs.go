@@ -108,6 +108,8 @@ type LeaseProfile struct {
 	Namespace  string `json:"namespace"`
 	Name       string `json:"name"`
 	Generation int    `json:"generation"`
+	// UID is the profile resource's uid; a profile deleted and created again gets a new one (#3745).
+	UID string `json:"uid"`
 }
 
 // LeaseGrant is one MCP grant of that generation: route "<namespace>/<name>", its tools and max_risk (lower case).
@@ -573,11 +575,12 @@ func (d *DB) ActiveLease(ctx context.Context, team string, jobID int64, attempt 
 	// a reclaim or a profile or binding change cannot slip between reads.
 	err := d.pool.QueryRow(ctx, `SELECT LEAST(l.expires_at, `+d.deadline("j")+`), `+strings.ReplaceAll(ttlSQL, "expires_at", "LEAST(l.expires_at, "+d.deadline("j")+")")+`, j.id, j.team, j.attempts, l.id::text, j.command, j.workload_client_id::text,
 		j.principal, j.submitted_spec->'agentProfile'->>'namespace', j.submitted_spec->'agentProfile'->>'name', j.agent_profile_generation,
+		(SELECT r.uid::text FROM agent_profile_resources r WHERE r.namespace = j.submitted_spec->'agentProfile'->>'namespace' AND r.name = j.submitted_spec->'agentProfile'->>'name'),
 		(SELECT COALESCE(pg.spec->'grants', '[]') FROM agent_profile_generations pg WHERE pg.namespace = j.submitted_spec->'agentProfile'->>'namespace'
 		   AND pg.name = j.submitted_spec->'agentProfile'->>'name' AND pg.generation = j.agent_profile_generation)::text
 		`+d.activeLeaseFrom(), jobID, team, attempt).
 		Scan(&l.LeaseExpiresAt, &l.LeaseTTLSeconds, &l.JobID, &l.Team, &l.Attempt, &l.LeaseID, &l.Command, &l.WorkloadClientID,
-			&l.Principal, &l.Profile.Namespace, &l.Profile.Name, &l.Profile.Generation, &grants)
+			&l.Principal, &l.Profile.Namespace, &l.Profile.Name, &l.Profile.Generation, &l.Profile.UID, &grants)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errV1NotFound
 	}
