@@ -131,7 +131,7 @@ func TestRealPostgresApplySetPreview(t *testing.T) {
 		t.Fatalf("preview: %d %s", code, raw)
 	}
 	allowed := map[string]bool{"apiVersion": true, "kind": true, "status": true, "results": true, "causes": true,
-		"namespace": true, "name": true, "result": true, "contentHash": true, "field": true, "reason": true}
+		"namespace": true, "name": true, "result": true, "contentHash": true, "requiresApproval": true, "approvals": true, "field": true, "reason": true}
 	var walk func(v any)
 	walk = func(v any) {
 		switch v := v.(type) {
@@ -200,20 +200,85 @@ func TestRealPostgresApplySetPreviewRevokedAfterResolution(t *testing.T) {
 	}
 }
 
-// The preview runs in a READ ONLY, REPEATABLE READ transaction, asserted inside it.
-func TestRealPostgresApplySetPreviewReadOnly(t *testing.T) {
+// #3818: the preview runs the write path in the dry-run transaction. It changes no row in any table (the
+// rate count is its own, earlier transaction), sends no notice, and never commits.
+func TestRealPostgresApplySetPreviewRollsBack(t *testing.T) {
 	e := newApplySetEnv(t)
 	verifiedBinding(t, e)
-	var ro, iso string
+	e.srv.devPublish = true
+	// The second object publishes on a real apply, the one path that sends a Slack notice.
+	e.applyAt(http.StatusCreated, "", shaN(1), "", readServerJSON("team-a", "svc", "", "", "t1"))
+	f := &fakeSlack{code: 200}
+	n, wg := f.start(t)
+	e.srv.notifier = n
+	var dry bool
 	previewTxHook = func(ctx context.Context, tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT current_setting('transaction_read_only'), current_setting('transaction_isolation')`).Scan(&ro, &iso)
+		_, dry = tx.(rollbackOnly)
+		return nil
 	}
 	t.Cleanup(func() { previewTxHook = nil })
-	if code, _, raw := e.postApplyRaw(applyBody("team-a", "app"), prToken); code != http.StatusOK {
+	commits := dryRunCommits.Load()
+	before := dbFingerprint(t, e)
+	code, _, raw := e.postApplyRaw(applySetJSON(ciSHA, "team-a", "app", readServerJSON("team-a", "svc", "", "v2", "t1"),
+		readServerJSON("team-a", "zz", "", "", "t1")), prToken)
+	if code != http.StatusOK || strings.Count(raw, `"result":"published"`) != 2 {
 		t.Fatalf("preview: %d %s", code, raw)
 	}
-	if ro != "on" || iso != "repeatable read" {
-		t.Fatalf("preview tx: read_only %q, isolation %q", ro, iso)
+	after := dbFingerprint(t, e)
+	for tb := range before {
+		if tb != "ci_rate" && tb != "ci_token_jti" && before[tb] != after[tb] {
+			t.Errorf("the preview changed table %s", tb)
+		}
+	}
+	if !dry {
+		t.Error("the preview did not run in the rollback-only transaction")
+	}
+	if got := dryRunCommits.Load() - commits; got != 0 {
+		t.Errorf("the preview transaction was committed %d times", got)
+	}
+	wg.Wait()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.texts) != 0 {
+		t.Errorf("the preview sent notices: %q", f.texts)
+	}
+}
+
+// #3818: the preview's requiresApproval and approvals are what DecideWrite reads after the real apply of
+// the same input.
+func TestRealPostgresApplySetPreviewApprovalMatchesApply(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		dev       bool
+		requires  bool
+		approvals []string
+	}{
+		{"new server waits for team copilot", false, true, []string{"Operator"}},
+		{"published server", true, false, []string{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newApplySetEnv(t)
+			verifiedBinding(t, e)
+			e.srv.devPublish = tc.dev
+			code, _, raw := e.postApplyRaw(applyBody("team-a", "app"), prToken)
+			var o previewOut
+			if err := json.Unmarshal([]byte(raw), &o); err != nil || code != http.StatusOK || o.Status.Results == nil || len(*o.Status.Results) != 1 {
+				t.Fatalf("preview: %d %s", code, raw)
+			}
+			p := (*o.Status.Results)[0]
+			e.applyAt(http.StatusCreated, "", shaN(1), "")
+			d, err := DecideWrite(context.Background(), e.db.pool, "mcpservers", "team-a", "svc")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if d.Approvals == nil {
+				d.Approvals = []string{}
+			}
+			if p.RequiresApproval != tc.requires || !reflect.DeepEqual(p.Approvals, tc.approvals) ||
+				d.RequiresApproval != p.RequiresApproval || !reflect.DeepEqual(d.Approvals, p.Approvals) {
+				t.Fatalf("preview %v %q, apply %v %q, want %v %q", p.RequiresApproval, p.Approvals, d.RequiresApproval, d.Approvals, tc.requires, tc.approvals)
+			}
+		})
 	}
 }
 
