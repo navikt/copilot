@@ -217,6 +217,12 @@ function SpecSummary({ spec, namespace }: { spec: AgentProfileSpec; namespace: s
       "MCP-servere",
       (spec.grants ?? []).map((g) => `${refKey(g.serverRef)}: ${g.allowedTools.join(", ")}`).join("; ") || "Ingen",
     ],
+    [
+      "Bestilling",
+      spec.mode === "DelegatedAndApplication"
+        ? "Appen kan også bestille agentjobber selv, uten en innlogget person"
+        : "Bare på vegne av en innlogget person",
+    ],
     ["Kvote", `${n(spec.quota.requestsPerMinute)} kall i minuttet, ${n(spec.quota.dailyCalls)} kall i døgnet`],
     ...(spec.dpia ? [["DPIA", spec.dpia.reference] as [string, string]] : []),
   ];

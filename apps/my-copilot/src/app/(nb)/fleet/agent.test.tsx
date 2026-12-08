@@ -42,6 +42,17 @@ describe("team approval on the agent profile", () => {
     vi.stubGlobal("fetch", fetch);
   });
 
+  it("shows whether the approver lets the app order jobs by itself", () => {
+    const own = { ...spec, mode: "DelegatedAndApplication" };
+    const p = profile();
+    p.status.pending = { ...p.status.pending!, spec: own };
+    const { unmount } = render(<AgentDetailView profile={p} events={null} teams={["team-a"]} me="B222222" />);
+    expect(screen.getByText(/Appen kan også bestille agentjobber selv/)).toBeInTheDocument();
+    unmount();
+    render(<AgentDetailView profile={profile()} events={null} teams={["team-a"]} me="B222222" />);
+    expect(screen.getByText("Bare på vegne av en innlogget person")).toBeInTheDocument();
+  });
+
   it("hides the button from the submitter", () => {
     render(<AgentDetailView profile={profile()} events={null} teams={["team-a"]} me="A111111" />);
     expect(screen.queryByRole("button", { name: "Godkjenn" })).toBeNull();

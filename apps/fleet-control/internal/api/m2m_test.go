@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/navikt/copilot/fleet-control/internal/auth"
 )
@@ -77,12 +79,14 @@ func TestRealPostgresM2M_SystemCallerAzp_401(t *testing.T) {
 	if err := a.WithAdmins(extraID); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("FLEET_RUNTIME_CLIENT_IDS", runtimeID+"=team-a")
+	// The second runtime id is configured in uppercase; its token's azp is lowercase.
+	const upperRuntimeID = "abcdef01-0000-4000-8000-0000000000ab"
+	t.Setenv("FLEET_RUNTIME_CLIENT_IDS", runtimeID+"=team-a,"+strings.ToUpper(upperRuntimeID)+"=team-a")
 	if _, err := runtimeAuthFromEnv(a); err != nil {
 		t.Fatal(err)
 	}
 	e := newApisEnvWith(t, a)
-	for i, id := range map[string]string{"gateway": gatewayID, "registry": registryID, "my-copilot": adminID, "extra admin": extraID, "runtime": runtimeID, "self": testAud} {
+	for i, id := range map[string]string{"gateway": gatewayID, "registry": registryID, "my-copilot": adminID, "extra admin": extraID, "runtime": runtimeID, "runtime upper": upperRuntimeID, "self": testAud} {
 		ns := "sys-" + strings.ReplaceAll(i, " ", "-")
 		e.apps.set("dev-gcp:"+ns+":studio-api", id, nil)
 		liveProfileMode(t, e.db, ns, "studio", id, "Read", "DelegatedAndApplication")
@@ -215,11 +219,16 @@ func TestRealPostgresM2M_ForeignProfileRef_422(t *testing.T) {
 	e.wantReason(422, ReasonInvalid, "POST", jobsA, appTok, jobJSON("team-a", "x", `,"agentProfile":{"namespace":"team-a","name":"other"}`))
 }
 
-// Threat 8. Guard: appProfileByLookup refuses an app that two profiles name.
+// Threat 8. Guard: appProfileByLookup refuses an app that two profiles name, also when only one of
+// them opts in: ambiguity is decided over every profile before the mode.
 func TestRealPostgresM2M_AmbiguousClient_Refused(t *testing.T) {
-	e := m2mEnv(t)
-	liveProfileMode(t, e.db, "team-a", "studio-two", otherClientID, "Read", "DelegatedAndApplication")
-	e.wantReason(409, ReasonClientIDInUse, "POST", jobsA, appTok, jobJSON("team-a", "x", ""))
+	for _, mode := range []string{"DelegatedAndApplication", "Delegated"} {
+		t.Run(mode, func(t *testing.T) {
+			e := m2mEnv(t)
+			liveProfileMode(t, e.db, "team-a", "studio-two", otherClientID, "Read", mode)
+			e.wantReason(409, ReasonClientIDInUse, "POST", jobsA, appTok, jobJSON("team-a", "x", ""))
+		})
+	}
 }
 
 // Threat 9. Guard: ordererKey (azp, oid). The app, a person through the same app (OBO) and a person
@@ -297,7 +306,9 @@ func TestRealPostgresRouteTable_ApplicationDeniedEverywhereElse(t *testing.T) {
 	checked := 0
 	for _, p := range patterns {
 		method, route, _ := strings.Cut(p, " ")
-		if strings.Contains(route, "/agentjobs") {
+		switch p {
+		case "GET " + apisPrefix + "/namespaces/{namespace}/agentjobs", "POST " + apisPrefix + "/namespaces/{namespace}/agentjobs",
+			"GET " + apisPrefix + "/namespaces/{namespace}/agentjobs/{name}", "POST " + apisPrefix + "/namespaces/{namespace}/agentjobs/{name}/termination":
 			continue
 		}
 		code, body := e.do(method, path.Replace(route), appTok, "{}")
@@ -495,22 +506,88 @@ func TestRealPostgresApprovals_ApplicationKindRefused(t *testing.T) {
 	}
 }
 
-// The team stops one app-ordered job (decision on #3707). Guard: jobFilter lets a member name the app
-// with ?orderer; nobody else may.
+// The team stops one app-ordered job (decision on #3707). Guard: jobFilter lets a team member name the
+// app with ?orderer on termination only; nobody else may, and it never reaches another orderer's job.
 func TestRealPostgresM2M_TeamStopsAppJob(t *testing.T) {
 	e := m2mEnv(t)
 	e.want(201, "POST", jobsA, appTok, jobJSON("team-a", "first", ""))
 	e.want(201, "POST", jobsA, delegated("A111111"), jobJSON("team-a", "obo", ""))
 	q := "?orderer=" + appClientID
-	if list := e.want(200, "GET", jobsA+q, person("A222222"), ""); !strings.Contains(list, `"first"`) || strings.Contains(list, `"obo"`) {
-		t.Fatalf("team view: %s", list)
-	}
-	e.want(404, "GET", nsBase+"team-a/agentjobs/first"+q, person("B444444"), "")
-	e.want(400, "GET", jobsA+q, delegated("A111111"), "")
-	e.want(400, "GET", jobsA+q, appTok, "")
-	e.want(404, "POST", jobsA+"/obo/termination"+q, person("A222222"), `{"mode":"Kill"}`)
-	j := decodeJob(t, e.want(200, "POST", jobsA+"/first/termination"+q, person("A222222"), `{"mode":"Cancel"}`))
+	stop := `{"mode":"Cancel"}`
+	// Reading the app's jobs is not part of the decision.
+	e.want(400, "GET", jobsA+q, person("A222222"), "")
+	e.want(400, "GET", jobsA+"/first"+q, person("A222222"), "")
+	e.want(404, "POST", jobsA+"/first/termination"+q, person("B444444"), stop)
+	e.want(400, "POST", jobsA+"/first/termination"+q, delegated("A111111"), stop)
+	e.want(400, "POST", jobsA+"/first/termination"+q, appTok, stop)
+	e.want(400, "POST", jobsA+"/first/termination?orderer=not-a-uuid", person("A222222"), stop)
+	e.want(404, "POST", jobsA+"/obo/termination"+q, person("A222222"), stop)
+	j := decodeJob(t, e.want(200, "POST", jobsA+"/first/termination"+q, person("A222222"), stop))
 	if condOf(j.Status.Conditions, "Failed").Reason != "Cancelled" {
 		t.Fatalf("not cancelled: %+v", j.Status.Conditions)
+	}
+	// Two service principals of the app with the same job name: refused, never guessed.
+	e.want(201, "POST", jobsA, appToken(appClientID, map[string]any{"oid": "77777777-7777-4777-8777-0000000000aa"}), jobJSON("team-a", "first", ""))
+	e.want(201, "POST", jobsA, appTok, jobJSON("team-a", "twin", ""))
+	e.want(201, "POST", jobsA, appToken(appClientID, map[string]any{"oid": "77777777-7777-4777-8777-0000000000aa"}), jobJSON("team-a", "twin", ""))
+	e.wantReason(409, ReasonAlreadyExists, "POST", jobsA+"/twin/termination"+q, person("A222222"), stop)
+}
+
+// The mode validator accepts the opt-in value. Guard: validateProfileSpec.
+func TestValidateProfileSpecMode(t *testing.T) {
+	for mode, ok := range map[string]bool{"Delegated": true, "DelegatedAndApplication": true, "Application": false, "": false} {
+		spec := studioSpec(t)
+		spec.Mode = mode
+		_, err := validateProfileSpec(spec)
+		se, isStatus := errors.AsType[*statusError](err)
+		modeRefused := isStatus && len(se.causes) > 0 && se.causes[0].Field == "spec.mode"
+		if modeRefused == ok {
+			t.Errorf("mode %q: err %v", mode, err)
+		}
+	}
+}
+
+// Same-name retries that both miss the first lookup, at the active cap: the one that waited for the
+// profile lock gets the twin back (200), not 429. Guard: the twin check before takeAppOrder.
+func TestRealPostgresM2M_ConcurrentRetryAtCap(t *testing.T) {
+	e := m2mEnv(t)
+	for i := range appMaxActiveJobs - 1 {
+		e.want(201, "POST", jobsA, appTok, jobJSON("team-a", fmt.Sprintf("j%d", i), ""))
+	}
+	ctx := t.Context()
+	tx, err := e.db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM agent_profile_resources WHERE namespace = 'team-a' AND name = 'studio' FOR UPDATE`); err != nil {
+		t.Fatal(err)
+	}
+	codes := make([]int, 2)
+	var wg sync.WaitGroup
+	for i := range codes {
+		wg.Go(func() { codes[i], _ = e.do("POST", jobsA, appTok, jobJSON("team-a", "same", "")) })
+	}
+	// The second waiter queues behind the first, so count every backend waiting on a lock, not only those the holder blocks.
+	for waited := 0; ; waited++ {
+		var n int
+		if err := e.db.pool.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n >= 2 {
+			break
+		}
+		if waited > 500 {
+			t.Fatal("the two orders never both waited for the profile lock")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	wg.Wait()
+	slices.Sort(codes)
+	if codes[0] != http.StatusOK || codes[1] != http.StatusCreated {
+		t.Fatalf("concurrent retries at the cap: %v, want one 201 and one 200", codes)
 	}
 }

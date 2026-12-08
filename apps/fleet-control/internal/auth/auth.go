@@ -138,7 +138,8 @@ func (a *Authz) AddRuntimeClient(id string) {
 	if a.runtimes == nil {
 		a.runtimes = map[string]struct{}{}
 	}
-	a.runtimes[id] = struct{}{}
+	// Entra sends azp in lowercase; a configured id in another case must still be refused as an orderer.
+	a.runtimes[strings.ToLower(id)] = struct{}{}
 }
 
 // Application returns azp and oid of a client-credentials token: an app ordering as itself (#3707).

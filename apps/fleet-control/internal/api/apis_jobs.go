@@ -85,6 +85,7 @@ type boundProfile struct {
 	BoundProfile
 	write    bool // some grant allows more than Read
 	identity AgentIdentityV1
+	mode     string
 }
 
 // orderableProfileSQL is liveProfileSQL without the identity check: a job
@@ -165,6 +166,7 @@ func scanLiveProfile(row pgx.Row) (*boundProfile, error) {
 		return nil, err
 	}
 	p.identity = spec.Identity
+	p.mode = spec.Mode
 	for _, g := range spec.Grants {
 		// Ranked read < propose < write; anything above read, unknown included, is write.
 		p.write = p.write || riskRank[strings.ToLower(g.MaxRisk)] != riskRank["read"]
@@ -256,7 +258,7 @@ func hasReason(err error, reason string) bool {
 // whose id changed. Two matches are ambiguous and refused.
 func (s *server) appProfileByLookup(ctx context.Context, db *DB, c caller, ns string) (*boundProfile, error) {
 	clientID := c.ClientID
-	rows, err := db.pool.Query(ctx, orderableProfileSQL+modeSQL(c)+`r.namespace = $1 ORDER BY r.name`, ns)
+	rows, err := db.pool.Query(ctx, orderableProfileSQL+`r.namespace = $1 ORDER BY r.name`, ns)
 	if err != nil {
 		return nil, err
 	}
@@ -281,7 +283,8 @@ func (s *server) appProfileByLookup(ctx context.Context, db *DB, c caller, ns st
 		}
 		match = p
 	}
-	if match != nil {
+	// Ambiguity is decided over every profile, then an app's own token needs the one match to opt in.
+	if match != nil && (c.Kind != kindApplication || match.mode == "DelegatedAndApplication") {
 		return match, nil
 	}
 	return nil, stErr(http.StatusUnauthorized, ReasonUnknownClient, "the token's client is not a published agent profile")
@@ -326,14 +329,17 @@ const jobCols = `j.id, j.name, j.kind, j.params::text, j.state, j.on_expiry, j.a
 // jobWhere selects the caller's own jobs in a team: $1 team, $2 client, $3 subject.
 const jobWhere = ` FROM runtime_jobs j WHERE j.team = $1 AND j.orderer_client_id = $2 AND j.orderer_subject = $3`
 
-// jobWhereApp selects one app's own jobs (Application) in a team, for a team member who names the app
-// with ?orderer=<client id> (#3707). $3 is unused (”), so byName stays $4.
+// jobWhereApp selects one app's own jobs (Application) in a team, for a team member who stops one of
+// them with ?orderer=<client id> (#3707). $3 is unused and empty, so byName stays $4.
 const jobWhereApp = ` FROM runtime_jobs j WHERE j.team = $1 AND j.orderer_client_id = $2 AND j.created_by_kind = 'Application' AND $3::text = ''`
 
-// jobFilter is the caller's own jobs, or with ?orderer the named app's jobs; only a team member
-// (person via my-copilot) may name an app.
+// jobFilter is the caller's own jobs, or with ?orderer the named app's jobs. Only a team member
+// (person via my-copilot) may name an app, and only to stop a job (decision on #3707).
 func jobFilter(r *http.Request, c caller) (where, client, subject string, err error) {
 	app := r.URL.Query().Get("orderer")
+	if app != "" && !strings.HasSuffix(r.URL.Path, "/termination") {
+		return "", "", "", stErr(http.StatusBadRequest, ReasonBadRequest, "orderer is only accepted on termination")
+	}
 	if app == "" {
 		client, subject = ordererKey(c)
 		return jobWhere, client, subject, nil
@@ -626,6 +632,14 @@ func (s *server) createJobV1(w http.ResponseWriter, r *http.Request, c caller, d
 			return invalid("spec.agentProfile", "%s/%s is not a published agent profile with active grants", p.Namespace, p.Name)
 		}
 		if c.Kind == kindApplication {
+			// A same-name twin that committed while this order waited for the profile lock is a retry, not a new order.
+			var twin bool
+			if twinErr := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1`+jobWhere+byName+`)`, ns, client, subject, name).Scan(&twin); twinErr != nil {
+				return twinErr
+			}
+			if twin {
+				return pgx.ErrNoRows
+			}
 			if limitErr := takeAppOrder(ctx, tx, c.ClientID); limitErr != nil {
 				return limitErr
 			}
@@ -679,14 +693,22 @@ func terminateJobV1(w http.ResponseWriter, r *http.Request, c caller, db *DB) er
 	if err != nil {
 		return err
 	}
-	var id int64
-	err = db.pool.QueryRow(ctx, `SELECT j.id`+where+byName, ns, client, subject, r.PathValue("name")).Scan(&id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return errV1NotFound
-	}
+	rows, err := db.pool.Query(ctx, `SELECT j.id`+where+byName+` LIMIT 2`, ns, client, subject, r.PathValue("name"))
 	if err != nil {
 		return err
 	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return err
+	}
+	switch {
+	case len(ids) == 0:
+		return errV1NotFound
+	case len(ids) > 1:
+		// Two service principals of one app ordered the same name; never guess which to stop.
+		return stErr(http.StatusConflict, ReasonAlreadyExists, "more than one job of the app is named %s", r.PathValue("name"))
+	}
+	id := ids[0]
 	if err = db.SetJobCommand(ctx, caller{Ident: c.Ident, Kind: c.actor().Kind, Oid: c.Oid, ClientID: c.Azp}, ns, id, cmd, req.Reason); err != nil {
 		return err
 	}
