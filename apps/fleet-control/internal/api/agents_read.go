@@ -239,6 +239,13 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 		exp := g.pendingExpiresAt()
 		st.Pending = &Pending[AgentProfileSpec]{Generation: g.Gen, ContentHash: g.Hash, SubmittedBy: g.submitter(), ExpiresAt: &exp, Spec: &spec}
 		st.NeedsResubmit = g.SubKind != "User" || g.SubOid == nil
+		var approved bool
+		if err := d.pool.QueryRow(ctx, `SELECT agent_profile_needs_operator($1, $2, $3), EXISTS (SELECT 1 FROM agent_profile_operator_approvals
+			WHERE namespace = $1 AND name = $2 AND generation = $3 AND content_hash = $4)`, row.NS, row.Name, g.Gen, g.Hash).Scan(&st.AwaitingOperatorApproval, &approved); err != nil {
+			return obj, err
+		}
+		// Team copilot comes after the team, as for a binding.
+		st.AwaitingOperatorApproval = st.AwaitingOperatorApproval && g.team != nil && !approved && row.Now.Before(exp)
 		if pub == nil {
 			obj.Spec = g.Spec
 		}
@@ -256,6 +263,14 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 		if t := shown.team; t != nil {
 			at := t.At.UTC()
 			st.TeamApprovedBy, st.TeamApprovedAt = &Actor{Kind: t.Kind, Name: t.By, DisplayName: deref(t.Display)}, &at
+		}
+		var opBy, opName *string
+		if err := d.pool.QueryRow(ctx, `SELECT o.approved_by, (SELECT n.name FROM person_names n WHERE n.ident = o.approved_by) FROM agent_profile_operator_approvals o
+			WHERE o.namespace = $1 AND o.name = $2 AND o.generation = $3 AND o.content_hash = $4`, row.NS, row.Name, shown.Gen, shown.Hash).Scan(&opBy, &opName); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return obj, err
+		}
+		if opBy != nil {
+			st.OperatorApprovedBy = &Actor{Kind: "User", Name: *opBy, DisplayName: deref(opName)}
 		}
 	}
 	ev, err := lastEvents(ctx, d.pool, "AgentProfile", row.NS, row.Name, nil)
@@ -277,8 +292,11 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 	if pend != nil {
 		pendReason = "AwaitingGrant"
 		if !slices.ContainsFunc(st.Grants, func(g GrantStatus) bool { return !g.Granted }) {
-			if pend.team == nil {
+			switch {
+			case pend.team == nil:
 				pendReason = "AwaitingTeamApproval"
+			case st.AwaitingOperatorApproval:
+				pendReason = "AwaitingOperatorApproval"
 			}
 		}
 	}
@@ -296,7 +314,7 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 	case row.Revoked:
 		readyReason = "Revoked"
 	case expired:
-		readyReason = "Expired"
+		readyReason = "ApprovalExpired"
 	case published:
 		ready, readyReason = true, "Serving"
 		if pend == nil && slices.ContainsFunc(st.Grants, func(g GrantStatus) bool { return len(g.MissingTools) > 0 }) {
@@ -316,4 +334,51 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 		cond("Ready", ready, readyReason, gen, pubAt),
 	}
 	return obj, nil
+}
+
+// operatorQueue returns up to limit profiles after the cursor whose newest generation waits for
+// team copilot, and whether more follow. buildProfile decides, so the queue and
+// the operatorapproval routes agree; the SQL only narrows the scan to first
+// Autonomous generations the team approved and team copilot has not.
+func (d *DB) operatorQueue(ctx context.Context, after serverCursor, limit int) ([]AgentProfileV1, bool, error) {
+	const batch = 100
+	var out []AgentProfileV1
+	for {
+		rows, err := d.pool.Query(ctx, `SELECT `+profileRowCols+` FROM agent_profile_resources r
+			WHERE r.pending_generation IS NOT NULL AND (r.namespace, r.name) > ($1, $2)
+			  AND agent_profile_needs_operator(r.namespace, r.name, r.pending_generation)
+			  AND EXISTS (SELECT 1 FROM agent_profile_team_approvals t
+			      WHERE t.namespace = r.namespace AND t.name = r.name AND t.generation = r.pending_generation)
+			  AND NOT EXISTS (SELECT 1 FROM agent_profile_operator_approvals o JOIN agent_profile_generations g
+			      ON g.namespace = o.namespace AND g.name = o.name AND g.generation = o.generation AND g.spec_hash = o.content_hash
+			      WHERE o.namespace = r.namespace AND o.name = r.name AND o.generation = r.pending_generation)
+			ORDER BY r.namespace, r.name LIMIT $3`, after.Namespace, after.Name, batch)
+		if err != nil {
+			return nil, false, err
+		}
+		list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (profileRow, error) { return scanProfileRow(row) })
+		if err != nil {
+			return nil, false, err
+		}
+		for _, row := range list {
+			after = serverCursor{Namespace: row.NS, Name: row.Name}
+			if *row.Pending != row.Latest {
+				continue
+			}
+			obj, err := d.buildProfile(ctx, row)
+			if err != nil {
+				return nil, false, err
+			}
+			if !obj.Status.AwaitingOperatorApproval {
+				continue
+			}
+			if len(out) == limit {
+				return out, true, nil
+			}
+			out = append(out, obj)
+		}
+		if len(list) < batch {
+			return out, false, nil
+		}
+	}
 }

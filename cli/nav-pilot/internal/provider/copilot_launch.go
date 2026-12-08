@@ -27,10 +27,17 @@ const CopilotInstallCommand = "curl -fsSL https://gh.io/copilot-install | bash"
 
 // FindCopilotCLI returns the path to cplt or copilot CLI.
 // Prefers cplt (unambiguous GitHub Copilot CLI).
-// If the "copilot" binary is actually cplt (aliased), it's treated as cplt.
+// A copilot symlink to cplt is treated as cplt without a version probe.
 func FindCopilotCLI() (path, name string) {
 	if p, err := exec.LookPath("cplt"); err == nil {
-		return p, "cplt"
+		// Keep version-manager shims usable, but don't treat plain Copilot as cplt.
+		if target, err := filepath.EvalSymlinks(p); err == nil {
+			switch filepath.Base(target) {
+			case "copilot", "npm-loader.js": // Copilot's npm entry resolves to npm-loader.js.
+			default:
+				return p, "cplt"
+			}
+		}
 	}
 	if p, err := exec.LookPath("copilot"); err == nil {
 		if IsCplt(p) {
@@ -70,19 +77,10 @@ func CopilotMissingBehindCplt() string {
 	return "the Copilot CLI (copilot) is not on PATH; cplt is the sandbox, not the Copilot CLI. Install the Copilot CLI: " + domain.Bold(CopilotInstallCommand)
 }
 
-// IsCpltTimeout bounds IsCplt's first ask: the runtime gate's budget, since
-// at 2 s a busy Mac read a healthy cplt as a plain copilot. A var so the e2e
-// build can give its fakes, shell scripts, more time on a loaded machine.
-var IsCpltTimeout = cpltProbeTimeout
-
-// IsCplt checks if a binary is actually cplt (Copilot Sandbox) by inspecting
-// its version output. Returns true if the binary identifies as cplt/sandbox.
-// The answer comes from cachedVersion, so a launch asks a plain copilot for
-// its version once, however many times FindCopilotCLI runs.
+// IsCplt reports whether the resolved binary path ends in cplt without running it.
 func IsCplt(binPath string) bool {
-	out, err := cachedVersion(binPath, IsCpltTimeout)
-	s := strings.ToLower(out)
-	return err == nil && (strings.Contains(s, "cplt") || strings.Contains(s, "copilot-sandbox"))
+	target, err := filepath.EvalSymlinks(binPath)
+	return err == nil && filepath.Base(target) == "cplt"
 }
 
 // copilotSessionIDSince is the first Copilot CLI that takes --session-id.
@@ -94,6 +92,9 @@ var copilotSessionIDSince = semver3{1, 0, 51}
 // unreadable, a cplt installed as copilot among it, answers false, and the
 // launch goes without the flag.
 func CopilotTakesSessionID() bool {
+	if _, name := FindCopilotCLI(); name != "cplt" {
+		return false
+	}
 	out, err := cachedVersion("copilot", clientProbeTimeout)
 	return err == nil && copilotTakesSessionID(out)
 }
@@ -115,11 +116,8 @@ var versionCache sync.Map
 // (runStagedProbe), and asked once per binary per process. One launch used to
 // spawn a plain copilot eight times for it, at about a second each.
 //
-// timeout bounds the first ask: 2s where the answer only tells a disguised
-// cplt apart (IsCplt), clientProbeTimeout where the launch waits on it. A
-// failure is kept only for callers with the same budget or less: IsCplt runs
-// first, and its 2s timeout used to come back to the launch gate, which gives
-// the same binary 30s, as a fatal "still running after 2s".
+// A failure is kept only for callers with the same timeout or less, so a
+// short probe cannot deny a launch that gives the binary more time.
 func cachedVersion(bin string, timeout time.Duration) (string, error) {
 	if v, ok := versionCache.Load(bin); ok {
 		if a := v.(versionAnswer); a.err == nil || a.timeout >= timeout {

@@ -160,6 +160,11 @@ Jobben blir rød ved feil. Oppsummeringen viser hva som er galt og hva du gjør.
 
 Jobben som kaller workflowen, må ha `permissions: id-token: write` og `contents: read`. Fikk jobben ikke token fra GitHub, kjør den på nytt.
 
+<a id="feil-klient"></a>
+### Klienten er ikke bygd fra workflowen
+
+Workflowen bygger fleet-klienten fra commiten til workflowen som kjører. Viser tokenet fra GitHub en annen workflow eller commit, sender klienten ingenting. Meld fra i #ki-produktutvikling-diskusjon.
+
 <a id="feil-filer"></a>
 ### En fil kan ikke brukes
 

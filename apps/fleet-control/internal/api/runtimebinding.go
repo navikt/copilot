@@ -259,9 +259,9 @@ func decideBinding(manifest map[string][]string, approve bool) func(http.Respons
 		name := r.PathValue("name")
 		var out runtimeBinding
 		err := pgx.BeginFunc(r.Context(), db.pool, func(tx pgx.Tx) error {
-			var state, proposerOid, client string
+			var state, proposer, proposerOid, client string
 			var gen int64
-			err := tx.QueryRow(r.Context(), `SELECT state, generation, proposed_by_oid, client_id FROM runtime_bindings WHERE name = $1 FOR UPDATE`, name).Scan(&state, &gen, &proposerOid, &client)
+			err := tx.QueryRow(r.Context(), `SELECT state, generation, proposed_by, proposed_by_oid, client_id FROM runtime_bindings WHERE name = $1 FOR UPDATE`, name).Scan(&state, &gen, &proposer, &proposerOid, &client)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return errV1NotFound
 			}
@@ -271,7 +271,7 @@ func decideBinding(manifest map[string][]string, approve bool) func(http.Respons
 			action, next := "runtime_binding_revoked", "revoked"
 			if approve {
 				action, next = "runtime_binding_approved", "approved"
-				if proposerOid == c.Oid {
+				if proposerOid == c.Oid || proposer == c.Ident {
 					return stErr(http.StatusForbidden, ReasonSelfApproval, "another operator than the proposer must approve")
 				}
 				if state != "proposed" || gen != body.Generation {

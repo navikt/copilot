@@ -705,19 +705,23 @@ func proposeDeletions(ctx context.Context, tx pgx.Tx, c caller, uid, sha string,
 }
 
 // ciSafe gives fleet-wide refusals from the shared submit path a fixed text: their message can name another
-// team's server. The detail goes to the log only.
+// team's server. Only the constant reason is logged, never the message.
 func ciSafe(err error) error {
-	code, reason, msg := 0, "", ""
+	code, reason := 0, ""
 	if se, ok := errors.AsType[*statusError](err); ok {
-		code, reason, msg = se.code, se.reason, se.msg
+		code, reason = se.code, se.reason
 	} else if ae, ok := errors.AsType[*apiError](err); ok {
 		// routesFit (snapshot.go) refuses with apiError.
-		code, reason, msg = ae.code, ae.reason, ae.msg
+		code, reason = ae.code, ae.reason
 	}
-	if reason != ReasonInvalidSnapshot && reason != ReasonOverSnapshotBudget {
+	switch reason {
+	case ReasonInvalidSnapshot:
+		slog.Warn("applyset refused by a fleet-wide check", "reason", ReasonInvalidSnapshot)
+	case ReasonOverSnapshotBudget:
+		slog.Warn("applyset refused by a fleet-wide check", "reason", ReasonOverSnapshotBudget)
+	default:
 		return err
 	}
-	slog.Warn("applyset refused by a fleet-wide check", "reason", reason, "detail", strings.NewReplacer("\n", " ", "\r", " ").Replace(msg))
 	return stErr(code, reason, "the change does not fit the fleet's route table or budget; ask the platform team")
 }
 

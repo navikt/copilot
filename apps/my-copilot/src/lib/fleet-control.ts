@@ -24,8 +24,8 @@ type Metadata = {
   annotations?: Record<string, string>;
 };
 export type Condition = { type: string; status: string; reason: string; message?: string; lastTransitionTime?: string };
-// name is the NAVident; displayName is the person's name, absent on older rows.
-type Actor = { kind?: string; name: string; displayName?: string };
+// name is the NAVident; displayName is the person's name, absent on older rows. team is the team they acted in.
+type Actor = { kind?: string; name: string; displayName?: string; team?: string; clientID?: string };
 export type ServerRef = { group: string; kind: string; namespace: string; name: string };
 
 export type MCPServerSpec = {
@@ -79,7 +79,7 @@ export type MCPServer = {
 export type Generation = { spec?: MCPServerSpec; submitted: boolean; approved: boolean; imported: boolean } | null;
 
 export type AgentProfileSpec = {
-  mode: string;
+  principal: string;
   grants?: { serverRef: ServerRef; allowedTools: string[]; maxRisk: string }[];
   quota: { maxInFlight: number; requestsPerMinute: number; dailyCallsPerUser: number; dailyCalls: number };
   dpia?: { owner: string; reference: string };
@@ -106,6 +106,8 @@ export type AgentProfile = {
     }[];
     // Another member of the profile's team who approved it (#3583); owner team only.
     teamApprovedBy?: Actor;
+    awaitingOperatorApproval?: boolean;
+    operatorApprovedBy?: Actor;
     teamApprovedAt?: string;
     conditions?: Condition[];
   };
@@ -322,12 +324,12 @@ export const API = "/apis/fleet.nav.no/v1alpha1";
 const ns = (namespace: string) => `${API}/namespaces/${seg(namespace)}`;
 
 // fleet-control pages lists (50 by default); follow metadata.continue so no page is silently dropped.
-async function fleetPaged<T>(path: string, decode: (v: unknown) => List<T> | null): Promise<List<T>> {
+async function fleetPaged<T>(path: string, decode: (v: unknown) => List<T> | null, param = "cursor"): Promise<List<T>> {
   const items: T[] = [];
   const seen = new Set<string>();
   let cursor = "";
   for (;;) {
-    const query = cursor ? `${path.includes("?") ? "&" : "?"}cursor=${encodeURIComponent(cursor)}` : "";
+    const query = cursor ? `${path.includes("?") ? "&" : "?"}${param}=${encodeURIComponent(cursor)}` : "";
     const list = await fleetGet(`${path}${query}`, "GET", undefined, decode);
     items.push(...list.items);
     cursor = list.metadata?.continue ?? "";
@@ -369,7 +371,17 @@ export const fleetApi = {
   agents: (namespace: string) => fleetGet(`${ns(namespace)}/agentprofiles`, "GET", undefined, agentList),
   agent: (namespace: string, name: string) =>
     fleetGet(`${ns(namespace)}/agentprofiles/${seg(name)}`, "GET", undefined, decodeAgentProfile),
+  /** Team copilot's view; 403 outside the group, 404 unless the profile waits for team copilot. */
+  operatorProfile: (namespace: string, name: string) =>
+    fleetGet(`${ns(namespace)}/agentprofiles/${seg(name)}/operatorapproval`, "GET", undefined, decodeAgentProfile),
+  approveProfileAsOperator: (namespace: string, name: string, generation: number, contentHash: string) =>
+    fleetGet<AgentProfile>(`${ns(namespace)}/agentprofiles/${seg(name)}/operatorapproval`, "POST", {
+      generation,
+      contentHash,
+    }),
   pending: () => fleetGet(`${API}/agentprofiles?awaitingApprovalBy=me`, "GET", undefined, agentList),
+  // Team copilot only; agentprofiles pages with ?continue=, unlike servers and bindings.
+  operatorQueue: () => fleetPaged(`${API}/agentprofiles?awaitingOperatorApproval=true`, agentList, "continue"),
   history: (kind: "mcpservers" | "agentprofiles", namespace: string, name: string) =>
     fleetGet<List<AuditEvent>>(`${ns(namespace)}/${kind}/${seg(name)}/history`),
   createServer: (namespace: string, name: string, spec: MCPServerSpec) =>

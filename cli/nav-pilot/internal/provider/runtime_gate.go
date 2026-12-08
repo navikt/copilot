@@ -33,9 +33,8 @@ import (
 // The compatibility range is enforced on the Tier 1 / legacy path too, through
 // [CheckPakkeClientCompatibility] at the common launch boundary: a range on a
 // Tier 1 client entry used to validate, install and then do nothing (#800).
-// The cplt floor stays a Tier 2 requirement — a Tier 1 launch stages no
-// payload — and the Tier 1 probe runs the binary that launch will really run,
-// not cplt (see probeLaunchClientVersion).
+// The cplt floor stays a Tier 2 requirement because a Tier 1 launch stages
+// no payload.
 //
 // Everything uncertain is fatal here, not a warning. This is past the tier
 // gate, where fail-closed is the rule (agentpakke-beslutninger.md §4), and a
@@ -86,12 +85,12 @@ const stagedProbeWaitDelay = 2 * time.Second
 var probeCpltVersion = func() (string, error) {
 	cpltVersionMu.Lock()
 	defer cpltVersionMu.Unlock()
-	if cpltVersionOut != "" {
-		return cpltVersionOut, nil
-	}
 	path, err := stagedCpltPath()
 	if err != nil {
 		return "", err
+	}
+	if cpltVersionOut != "" {
+		return cpltVersionOut, nil
 	}
 	// The on-disk version cache: only the first launch after a cplt install
 	// or upgrade spawns cplt --version.
@@ -202,28 +201,17 @@ var probeClientVersion = func(client string) (string, error) {
 		"--project-dir", dir, "--", "--version")
 }
 
-// probeLaunchClientVersion probes the binary a non-staged launch is about to
-// run. Which binary that is differs from the staged path, and probing through
-// cplt regardless refused a perfectly valid Tier 1 launch with "cplt not found
-// in PATH" (#815 review): FindCopilotCLI selects the plain `copilot` binary
-// when cplt is absent, and LaunchCopilotResolved then runs it directly.
-//
-// So: copilot is probed through whichever binary FindCopilotCLI selects —
-// sandboxed via probeClientVersion when that is cplt, because the launch is
-// sandboxed too, and directly when it is the plain CLI. Every other client is
-// launched under its own name and probed the same way.
+// probeLaunchClientVersion uses the sandboxed probe for Copilot because its
+// launcher requires cplt. Other clients are probed under their own names.
 var probeLaunchClientVersion = func(client string) (string, error) {
 	if client != "copilot" {
 		return cachedVersion(client, clientProbeTimeout)
 	}
-	path, name := FindCopilotCLI()
-	if path == "" {
-		return "", errors.New("neither cplt nor copilot found in PATH")
+	out, err := probeClientVersion(client)
+	if errors.Is(err, errCpltNotFound) {
+		return "", ErrCpltMissing("Copilot")
 	}
-	if name == "cplt" {
-		return probeClientVersion(client)
-	}
-	return cachedVersion(path, clientProbeTimeout)
+	return out, err
 }
 
 // errCpltNotFound is stagedCpltPath's error when cplt is not on PATH.
@@ -265,9 +253,14 @@ func stagedCpltPath() (string, error) {
 // is what keeps a broken probe vector from passing the suite on a machine with
 // no cplt installed.
 var runStagedProbe = func(timeout time.Duration, name string, args ...string) (string, error) {
+	return runStagedProbeAs(timeout, name, name, args...)
+}
+
+func runStagedProbeAs(timeout time.Duration, path, argv0 string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.Args[0] = argv0
 	// Not the repo: the probed client runs on the host, and the repo's
 	// contents are attacker-controlled (#2789).
 	// No temp dir, no probe: the version stays unknown, never the repo cwd.
@@ -284,7 +277,7 @@ var runStagedProbe = func(timeout time.Duration, name string, args ...string) (s
 	if err != nil && ctx.Err() == nil {
 		// cmd.Path, not name: it is the path exec actually tried, and the only
 		// thing that can tell an absent client from a broken one.
-		err = probeFailure(name, cmd.Path, err)
+		err = probeFailure(argv0, cmd.Path, err)
 	}
 	if ctx.Err() != nil {
 		// This gate is fatal, so the message has to carry both halves: what
@@ -293,7 +286,7 @@ var runStagedProbe = func(timeout time.Duration, name string, args ...string) (s
 		// slow path (#462 review, finding 4).
 		return "", fmt.Errorf(
 			"the %s version probe was still running after %s and was stopped — the first probe after a cplt upgrade unpacks the client runtime and can be slow, so run the same command again; if it times out twice, check %s",
-			name, timeout, domain.Bold("cplt doctor"))
+			argv0, timeout, domain.Bold("cplt doctor"))
 	}
 	return string(out), err
 }
@@ -422,7 +415,17 @@ func cpltUpgradeHint() string {
 // baseline, or on one whose version cannot be read at all. Mirrors the
 // reference's fatal check_cplt (grillmester.py lines 987-1005).
 func checkCpltFloor() error {
+	if supervision != nil {
+		if path, err := stagedCpltPath(); err == nil {
+			if _, err := checkCpltSupervision(path); err != nil {
+				return err
+			}
+		}
+	}
 	out, err := probeCpltVersion()
+	if errors.Is(err, errCpltNotFound) {
+		return ErrCpltMissing("the staged agentpakke")
+	}
 	if err != nil {
 		return fmt.Errorf(
 			"could not read the cplt version, which a staged agentpakke launch requires to be %s or newer: %w\n\n  Upgrade it: %s",
@@ -606,8 +609,7 @@ func parseClientVersion(client, out string) (semver3, error) {
 // compatibility range on a Tier 1 client entry validated, installed, and then
 // did nothing — the schema promised a gate that only half the tiers had (#800).
 // The cplt floor is deliberately not checked here: that is a Tier 2 requirement,
-// and a Tier 1 launch does not stage a payload. The probe is the launch-path one
-// for the same reason: this path runs the client cplt may not be in front of.
+// and a Tier 1 launch does not stage a payload.
 func CheckPakkeClientCompatibility(client string) error {
 	compatibility := pakkeCompatibility(client)
 	if compatibility == "" {

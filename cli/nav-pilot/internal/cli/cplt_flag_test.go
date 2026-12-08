@@ -19,6 +19,16 @@ func TestValidateCpltArg(t *testing.T) {
 	}
 }
 
+func TestCpltSupervisorPassthroughRejectedBeforeProbes(t *testing.T) {
+	for _, flag := range []string{"--supervisor-fd=3", "--supervisor-fd"} {
+		args := []string{"--cplt", flag, "--cplt", flag, "--", "-p", "test"}
+		err := runWithStartup(args, func() { t.Fatal("probes ran before rejecting --supervisor-fd") })
+		if err == nil || !strings.Contains(err.Error(), "Du kan ikke sette --supervisor-fd med --cplt.") {
+			t.Fatalf("%s: %v", flag, err)
+		}
+	}
+}
+
 // A value as its own word gets the "=" hint, not "unknown command".
 func TestCpltValueAsSeparateWord(t *testing.T) {
 	err := run([]string{"--cplt", "--pass-env", "FOO"})

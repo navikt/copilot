@@ -40,9 +40,51 @@ Run the tests with `mise run test` in this directory.
 | Google token | `TokenSource` | Added at the outbound call only; the sandbox never sees it |
 | Price and config | platform | Missing price, wrong project, off switch: `New` fails |
 
+## MCP proxy (#3747)
+
+`internal/mcpproxy` is the agent's MCP path. Off unless `FLEET_MCP_PROXY=on`; unset or empty is off, any other value fails startup. With it on, startup also fails outside `dev-gcp`, without `ACTOR_JWT_ISSUER`, with `ACTOR_JWT_MCP_AUDIENCE` empty, padded with spaces or equal to `ACTOR_JWT_AUDIENCE`, with a `FLEET_GATEWAY_URL` that is neither exactly `http://fleet-gateway` (in-cluster, behind a Cilium policy) nor a bare `https://` origin (no path, query, fragment or userinfo), or when the issuer cannot be read. The manifest does not turn it on.
+
+- The sandbox calls `GET|POST|DELETE /mcp/<namespace>/<name>` with its actor JWT in `Authorization`. Each segment is a DNS label; encoded paths are 404, any query is 400, other methods 405.
+- The token must have `aud` exactly `[ACTOR_JWT_MCP_AUDIENCE]`, so a token for the Vertex proxy gets 401 here and the reverse. Otherwise the same checks as the Vertex proxy (`lib/actorjwt`).
+- fleet-control's lease lookup admits the call (no lease: 403, outage: 503), is asked again right before the request leaves, and every 2.5 s while it is open, with no cached answer. A new lease generation, a lease end, token expiry, any failed revalidation, or no confirmed answer within 5 s (counted from when that lookup started; lookups start every 2.5 s on a fixed schedule) ends the call. Once the response streams, ending it also sets a past write deadline, so a client that stopped reading cannot hold it.
+- The outbound request to `<FLEET_GATEWAY_URL>/agent/v1/mcp/<namespace>/<name>` has fresh headers only: `Authorization` with the runtime's own Entra token for `api://dev-gcp.copilot.fleet-gateway/.default`, `Fleet-Actor-Token` with the actor JWT byte for byte, `Fleet-Actor-Binding: none`, and from the sandbox only `Content-Type`, `Accept`, `Mcp-Session-Id`, `Mcp-Protocol-Version`, `Last-Event-Id`, `Mcp-Method`, `Mcp-Name` (a second copy of any of these, or of `Authorization`, is 400) and `Mcp-Param-*`. Never `Fleet-Agent-Assertion`, cookies or forwarding headers. The proxy never fetches a person's token.
+- Own client: no redirects followed, no proxy from the environment, 10 s to response headers, no overall timeout. The response keeps its status and body; only `Content-Type`, `Cache-Control`, `Mcp-Session-Id`, `Mcp-Protocol-Version`, `Last-Event-Id` and `Retry-After` pass. The gateway's `metav1.Status` answers reach the sandbox unchanged.
+- Calls end after 15 minutes or at the token's `exp`, whichever is first. A request body is at most 1 MiB, read within 10 s; GET and DELETE take none. At most 16 calls at a time; the 17th gets a `metav1.Status` 503 with `Retry-After: 5`. One SSE event is at most 10 MiB (fleet-gateway's cap on a whole non-SSE answer); SSE headers are flushed before the first event. An upstream read error, an oversized event or a failed write cuts the response instead of ending it cleanly, and the log line says `interrupted`.
+- One JSON log line per call (slog's JSON handler): team, job, attempt, lease, route, method and status. Only validated values are logged; a rejected route is logged empty. No token, header or body.
+
 ## IAM (dev, by hand)
 
 Custom role `fleetGatewayRuntimePredict` (`aiplatform.endpoints.predict` only) on service account `fleet-gateway-runtime@copilot-dev-e17a`. The Nais app's own Google service account has `roles/iam.serviceAccountTokenCreator` on that one service account and nothing else. No prod grants.
+
+## Zero data retention: implicit caching off (owner step)
+
+With `FLEET_VERTEX_PROXY=on`, startup reads `cacheConfig` for `copilot-dev-e17a` with the service account token and refuses to start unless `disableCache` is `true`. A read error, a non-200 answer, malformed JSON, a missing field or `false` all refuse. Until both steps below are done, the dev deploy fails closed. Egress to the global `aiplatform.googleapis.com` (cacheConfig is a project-wide resource without a location) is in `.nais/app.yaml`; model calls stay on the EU endpoint.
+
+1. Turn caching off. This needs `aiplatform.cacheConfigs.update`; Google's page names `roles/aiplatform.admin`:
+
+   ```sh
+   gcloud auth print-access-token | sed 's/^/Authorization: Bearer /' |
+     curl -sS -X PATCH --header @- \
+       --header 'Content-Type: application/json' \
+       --data '{"name":"projects/copilot-dev-e17a/cacheConfig","disableCache":true}' \
+       https://aiplatform.googleapis.com/v1/projects/copilot-dev-e17a/cacheConfig
+   ```
+
+   Check it:
+
+   ```sh
+   gcloud auth print-access-token | sed 's/^/Authorization: Bearer /' |
+     curl -sS --header @- \
+       https://aiplatform.googleapis.com/v1/projects/copilot-dev-e17a/cacheConfig
+   ```
+
+   The token goes through a pipe, never into argv. `--header @-` needs curl 7.55 or newer.
+
+   The answer must contain `"disableCache": true`.
+
+2. Let `fleet-gateway-runtime@copilot-dev-e17a` read it: permission `aiplatform.cacheConfigs.get`. Add it to the custom role `fleetGatewayRuntimePredict`, which then holds `aiplatform.endpoints.predict` and `aiplatform.cacheConfigs.get`. The narrowest predefined role that holds it is `roles/aiplatform.viewer` (Agent Platform Viewer), which also grants read access to the rest of Vertex in the project.
+
+Sources: [data governance, turn off caching](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/data-governance), [access control](https://docs.cloud.google.com/vertex-ai/docs/general/access-control).
 
 ## Not built yet
 

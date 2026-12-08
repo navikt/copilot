@@ -236,6 +236,33 @@ describe("fleet-control client", () => {
     await expect(fleetApi.bindingQueue()).rejects.toMatchObject({ status: 502 });
   });
 
+  it("reads team copilot's agent profile queue with ?continue=, tolerates unknown fields, stops on a repeated cursor", async () => {
+    vi.stubEnv("FLEET_CONTROL_URL", "http://fc");
+    const ap = (name: string) => ({
+      metadata: { namespace: "team-a", name },
+      spec: { principal: "Autonomous" },
+      status: { pending: { generation: 2 }, futureField: true },
+      extra: 1,
+    });
+    const fetch = vi.fn<(url: string) => Promise<Response>>(async (url) =>
+      url.includes("continue=c1")
+        ? json({ items: [ap("b")] })
+        : json({ items: [ap("a")], metadata: { continue: "c1" } })
+    );
+    vi.stubGlobal("fetch", fetch);
+    const list = await fleetApi.operatorQueue();
+    expect(list.items.map((p) => p.metadata.name)).toEqual(["a", "b"]);
+    expect(fetch.mock.calls.map((c) => c[0])).toEqual([
+      "http://fc/apis/fleet.nav.no/v1alpha1/agentprofiles?awaitingOperatorApproval=true",
+      "http://fc/apis/fleet.nav.no/v1alpha1/agentprofiles?awaitingOperatorApproval=true&continue=c1",
+    ]);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => json({ items: [ap("a")], metadata: { continue: "same" } }))
+    );
+    await expect(fleetApi.operatorQueue()).rejects.toMatchObject({ status: 503 });
+  });
+
   it("only HTTP 409 is a conflict, whatever the Status reason says", () => {
     expect(fleetProblem(new FleetControlError(403, "Conflict"))).toBe("forbidden");
     expect(fleetProblem(new FleetControlError(503, "Conflict"))).toBe("unavailable");

@@ -1,6 +1,9 @@
 package api
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // TypedRef points at another resource, as targetRefs in Gateway API.
 type TypedRef struct {
@@ -36,10 +39,19 @@ type AgentDPIAV1 struct {
 // AgentProfileSpec is the spec of an AgentProfile resource: what an agent
 // may do. Which workloads may use it is a WorkloadBinding (#3756).
 type AgentProfileSpec struct {
-	Mode   string         `json:"mode"`
-	Grants []AgentGrantV1 `json:"grants,omitempty"`
-	Quota  AgentQuotaV1   `json:"quota"`
-	DPIA   *AgentDPIAV1   `json:"dpia,omitempty"`
+	Principal string         `json:"principal"`
+	Grants    []AgentGrantV1 `json:"grants,omitempty"`
+	Quota     AgentQuotaV1   `json:"quota"`
+	DPIA      *AgentDPIAV1   `json:"dpia,omitempty"`
+	Sandbox   *AgentSandbox  `json:"sandbox,omitempty"`
+}
+
+// AgentSandbox is reserved (#3717 point 10): exactly one of preset, toolchain or image.
+// Only an empty object or preset standard is accepted yet; both mean no sandbox field.
+type AgentSandbox struct {
+	Preset    *string         `json:"preset,omitempty"`
+	Toolchain json.RawMessage `json:"toolchain,omitempty"`
+	Image     json.RawMessage `json:"image,omitempty"`
 }
 
 // GrantStatus is the approval state of one grant.
@@ -68,9 +80,12 @@ type AgentProfileStatus struct {
 	NeedsResubmit bool          `json:"needsResubmit,omitempty"`
 	Grants        []GrantStatus `json:"grants,omitempty"`
 	// TeamApprovedBy: the other member of the profile's team who approved the shown generation (#3583).
-	TeamApprovedBy *Actor      `json:"teamApprovedBy,omitempty"`
-	TeamApprovedAt *time.Time  `json:"teamApprovedAt,omitempty"`
-	Conditions     []Condition `json:"conditions,omitempty"`
+	TeamApprovedBy *Actor     `json:"teamApprovedBy,omitempty"`
+	TeamApprovedAt *time.Time `json:"teamApprovedAt,omitempty"`
+	// AwaitingOperatorApproval: the pending generation makes the profile Autonomous for the first time, and team copilot has not approved it (F154).
+	AwaitingOperatorApproval bool        `json:"awaitingOperatorApproval,omitempty"`
+	OperatorApprovedBy       *Actor      `json:"operatorApprovedBy,omitempty"`
+	Conditions               []Condition `json:"conditions,omitempty"`
 }
 
 // AgentProfileV1 is the AgentProfile resource.

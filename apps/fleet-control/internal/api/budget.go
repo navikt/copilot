@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -15,6 +16,10 @@ import (
 // 50 USD per month in vertexproxy, so one job cannot spend a team's month (night review B1, S2).
 // shortcut: same cap for every job; teams cannot raise it, the operator group changes it here. Make it configurable only if the owner decides so.
 const JobBudgetCapMicroUSD int64 = 5_000_000
+
+// AutonomousAppDailyCapMicroUSD caps what one «På vegne av team» app spends over the last 24 hours, across
+// all its jobs (F155). Team copilot changes it here, like JobBudgetCapMicroUSD.
+const AutonomousAppDailyCapMicroUSD int64 = 25_000_000
 
 // budgetSweepGrace leaves the proxy time to settle a call itself after its lease ends: it cuts open calls at
 // the lease end, so a reservation still open this long after is from a proxy that died.
@@ -45,7 +50,7 @@ func jobSpend(ctx context.Context, tx pgx.Tx, jobID int64) (used int64, err erro
 // caller holds the job row lock.
 func killOverBudget(ctx context.Context, tx pgx.Tx, jobID int64, team string, detail map[string]any) error {
 	var before, after string
-	err := tx.QueryRow(ctx, `UPDATE runtime_jobs j SET command = 'kill', updated_at = now(),
+	err := tx.QueryRow(ctx, `UPDATE runtime_jobs j SET command = 'kill', updated_at = now(), `+systemStop("j", keepKill, stopBudgetExceeded, "''", true)+`,
 			state = CASE j.state WHEN 'queued' THEN 'killed' ELSE j.state END
 		FROM runtime_jobs o WHERE o.id = j.id AND j.id = $1 AND j.state IN ('queued', 'leased') AND j.command <> 'kill'
 		RETURNING o.state, j.state`, jobID).Scan(&before, &after)
@@ -63,7 +68,7 @@ func killOverBudget(ctx context.Context, tx pgx.Tx, jobID int64, team string, de
 // reservations are serialised and cannot pass the cap together. A refusal over the cap, a single hold above
 // the cap included, kills the job. An unknown job, an ended lease, another job's lease and another job's
 // reservation ID all get the same 404. Retrying an open reservation with the same values on the same live
-// lease returns the job's spend without a second charge.
+// lease returns the job's spend without a second charge. A lease ActiveLease would refuse (profile, RuntimeBinding, WorkloadBinding, principal) is an ended lease.
 func (d *DB) Reserve(ctx context.Context, jobID int64, leaseID, reservationID string, amount int64) (used int64, err error) {
 	if amount <= 0 || amount > 1<<40 || validLease(leaseID) != nil || validLease(reservationID) != nil {
 		return 0, refuse(http.StatusBadRequest, ReasonInvalid, "invalid reservation")
@@ -76,7 +81,26 @@ func (d *DB) Reserve(ctx context.Context, jobID int64, leaseID, reservationID st
 		if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(`+killSwitchLock+`)`); err != nil {
 			return err
 		}
-		err = tx.QueryRow(ctx, `SELECT j.team FROM runtime_jobs j WHERE j.id = $1 FOR UPDATE`, jobID).Scan(&team)
+		var principal string
+		var app *string
+		err = tx.QueryRow(ctx, `SELECT j.team, j.principal, j.workload_client_id::text FROM runtime_jobs j WHERE j.id = $1 FOR UPDATE`, jobID).Scan(&team, &principal, &app)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errV1NotFound
+		}
+		if err != nil {
+			return err
+		}
+		// Serialises the app's reservations across its jobs, whose row locks do not block each other; before the
+		// lease check, so a lease that expires while waiting is refused.
+		if principal != PrincipalDelegated && app != nil {
+			if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('fleet-app-budget:' || $1, 0))`, *app); err != nil {
+				return err
+			}
+		}
+		// Share-locked like Claim and before the wall-clock checks, so a RuntimeBinding revocation (FOR UPDATE) waits for this reservation or is seen.
+		var served int
+		err = tx.QueryRow(ctx, `SELECT 1 FROM runtime_bindings b JOIN runtime_leases l ON b.client_id = l.runtime JOIN runtime_jobs j ON j.id = l.job_id
+			WHERE l.id = $2::uuid AND j.id = $1 AND b.state = 'approved' AND j.team = ANY(b.teams) FOR SHARE OF b`, jobID, leaseID).Scan(&served)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errV1NotFound
 		}
@@ -88,7 +112,8 @@ func (d *DB) Reserve(ctx context.Context, jobID int64, leaseID, reservationID st
 			WHERE l.id = $2::uuid AND l.job_id = $1 AND l.ended_at IS NULL AND l.expires_at > clock_timestamp()
 			  AND COALESCE(`+d.deadline("j")+` > clock_timestamp(), true)
 			  AND j.state = 'leased' AND j.command = 'continue'
-			  AND NOT EXISTS (SELECT 1 FROM runtime_kill_switches k WHERE k.scope IN ('global', 'team:' || j.team)))`, jobID, leaseID).Scan(&live)
+			  AND NOT EXISTS (SELECT 1 FROM runtime_kill_switches k WHERE k.scope IN ('global', 'team:' || j.team))
+			  AND EXISTS (`+strings.Replace(jobProfileLive, "g.expires_at > now()", "g.expires_at > clock_timestamp()", 1)+`))`, jobID, leaseID).Scan(&live)
 		if err != nil {
 			return err
 		}
@@ -117,6 +142,20 @@ func (d *DB) Reserve(ctx context.Context, jobID int64, leaseID, reservationID st
 		if used > JobBudgetCapMicroUSD-amount { // no overflow: amount <= 1<<40
 			over = true
 			return killOverBudget(ctx, tx, jobID, team, map[string]any{"used_micro_usd": used, "requested_micro_usd": amount})
+		}
+		if principal != PrincipalDelegated {
+			// Anything but Delegated is an app's job: no app on the row is over the cap at once.
+			appUsed := AutonomousAppDailyCapMicroUSD
+			if app != nil {
+				if err = tx.QueryRow(ctx, `SELECT COALESCE(SUM(b.charged), 0) FROM runtime_budget_reservations b JOIN runtime_jobs j ON j.id = b.job_id
+					WHERE j.workload_client_id = $1::uuid AND j.principal <> 'Delegated' AND b.created_at > now() - interval '24 hours'`, *app).Scan(&appUsed); err != nil {
+					return err
+				}
+			}
+			if appUsed > AutonomousAppDailyCapMicroUSD-amount {
+				over = true
+				return killOverBudget(ctx, tx, jobID, team, map[string]any{"app_used_micro_usd": appUsed, "requested_micro_usd": amount, "cap": "app_daily"})
+			}
 		}
 		// Another job may insert the same ID at once (its own row lock does not block this one).
 		tag, insErr := tx.Exec(ctx, `INSERT INTO runtime_budget_reservations (reservation_id, job_id, lease_id, reserved, charged)

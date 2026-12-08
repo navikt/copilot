@@ -249,6 +249,10 @@ func TestRealPostgresHeartbeatAfterGenerationReplaced(t *testing.T) {
 	if code, cmd := e.heartbeat(l.LeaseID); code != 200 || cmd != cmdCancel {
 		t.Fatalf("heartbeat on a replaced generation: %d %s", code, cmd)
 	}
+	if rec := do(t, e.h, http.MethodPost, "/runtime/v1/fail", runtimeID, `{"lease_id":"`+l.LeaseID+`","code":"cancelled"}`); rec.Code != 204 {
+		t.Fatalf("fail: %d %s", rec.Code, rec.Body)
+	}
+	wantStopped(t, e.db, l.JobID, "Failed", stopProfileNotLive, "System", "")
 }
 
 // An expired lease on a dead profile is cancelled, not requeued.
@@ -266,6 +270,7 @@ func TestRealPostgresExpiryAfterProfileRevoked(t *testing.T) {
 	if st, _ := e.state(id); st != "cancelled" {
 		t.Fatalf("job after expiry: %s", st)
 	}
+	wantStopped(t, e.db, id, "Failed", stopProfileNotLive, "System", "")
 }
 
 // A job that reports success after its profile was revoked is cancelled.
@@ -280,6 +285,7 @@ func TestRealPostgresFinishAfterProfileRevoked(t *testing.T) {
 	if st, _ := e.state(id); st != "cancelled" {
 		t.Fatalf("job after complete: %s", st)
 	}
+	wantStopped(t, e.db, id, "Failed", stopProfileNotLive, "System", "")
 }
 
 // A leased job whose profile is revoked gets cancel on its next heartbeat.
@@ -579,6 +585,7 @@ func TestRealPostgresHeartbeatAndKill(t *testing.T) {
 	if got := fmt.Sprint(e.audit(id)); got != "[job_created job_claimed job_kill kill_delivered]" {
 		t.Errorf("audit: %s", got)
 	}
+	wantStopped(t, e.db, id, "Killed", stopKilled, "User", "")
 }
 
 func TestRealPostgresCancel(t *testing.T) {
@@ -594,6 +601,7 @@ func TestRealPostgresCancel(t *testing.T) {
 	if st, _ := e.state(queued); st != "cancelled" {
 		t.Errorf("queued job cancelled at once: %s", st)
 	}
+	wantStopped(t, e.db, queued, "Failed", stopCancelled, "User", "")
 	if c, cmd := e.heartbeat(l.LeaseID); c != 200 || cmd != cmdCancel {
 		t.Fatalf("cancel delivery: %d %s", c, cmd)
 	}
@@ -619,6 +627,7 @@ func TestRealPostgresKillSwitches(t *testing.T) {
 	if got := fmt.Sprint(e.audit(queued)); got != "[job_created job_cancel]" {
 		t.Errorf("queued job audit: %s", got)
 	}
+	wantStopped(t, e.db, queued, "Failed", stopKillSwitch, "System", "incident")
 	if c, cmd := e.heartbeat(l.LeaseID); c != 200 || cmd != cmdKill {
 		t.Errorf("team switch delivery: %d %s", c, cmd)
 	}
@@ -653,6 +662,7 @@ func TestRealPostgresKillSwitches(t *testing.T) {
 	if st, _ := e.state(after); st != "killed" {
 		t.Errorf("after state %s", st)
 	}
+	wantStopped(t, e.db, id, "Killed", stopKillSwitch, "System", "incident")
 }
 
 // stubRuntime is the runtime side of the contract, as fleet-runtime must
@@ -986,6 +996,7 @@ func TestRealPostgresKillWinsOverFinish(t *testing.T) {
 	if st, _ := e.state(id); st != "killed" {
 		t.Errorf("kill switch: state %s, want killed", st)
 	}
+	wantStopped(t, e.db, id, "Killed", stopKillSwitch, "System", "x")
 }
 
 // A lease that expires while a call waits for its row lock is gone: expiry is
@@ -1361,6 +1372,9 @@ func TestRealPostgresExpiryDuringKillSwitchKillsJob(t *testing.T) {
 		}
 		if st, _ := e.state(id); st != "killed" {
 			t.Fatalf("job state after in-flight switch: %s, want killed", st)
+		}
+		if c := condOfV1(mustJob(t, e.db, id).Status.Conditions, "Killed"); c.Reason != stopKillSwitch || c.Message != "x" {
+			t.Errorf("killed by the switch during expiry: %+v", c)
 		}
 	})
 }
@@ -1794,6 +1808,7 @@ func TestRealPostgresSandboxRejectionEndsJob(t *testing.T) {
 		if err := e.db.pool.QueryRow(context.Background(), `SELECT detail->>'code' FROM audit_events WHERE action = 'job_failed' AND name = $1`, fmt.Sprintf("job/%d", id)).Scan(&code); err != nil || code != codeSandboxRejected {
 			t.Fatalf("audit code %q %v", code, err)
 		}
+		wantStopped(t, e.db, id, "Failed", stopSandboxRejected, "System", "")
 	})
 	t.Run("beats cancel", func(t *testing.T) {
 		e := newJobEnv(t)
@@ -1808,6 +1823,7 @@ func TestRealPostgresSandboxRejectionEndsJob(t *testing.T) {
 		if st, _ := e.state(id); st != "failed" {
 			t.Fatalf("state %s, want failed", st)
 		}
+		wantStopped(t, e.db, id, "Failed", stopSandboxRejected, "System", "")
 	})
 	t.Run("revoked profile stays failed", func(t *testing.T) {
 		e := newJobEnv(t)

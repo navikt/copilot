@@ -45,6 +45,9 @@ type Actor struct {
 	ClientID string `json:"clientID,omitempty"`
 	// DisplayName is the person's name from person_names, empty when unknown.
 	DisplayName string `json:"displayName,omitempty"`
+	// Team is the team the actor acted in, so a person without a known name
+	// still has something to show (#3717).
+	Team string `json:"team,omitempty"`
 }
 
 // ObjectMeta is the metadata every resource carries. On POST and PUT the
@@ -247,7 +250,7 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 		defer cancel()
 		ident, email, oid, azp, displayName, err := a.Orderer(ctx, r.Header.Get("Authorization"), adminClientID, delegated)
 		if errors.Is(err, auth.ErrAppToken) && kind == "repositorybindings" {
-			writeStatus(w, r, kind, stErr(http.StatusForbidden, ReasonPersonTokenRequired, "repository bindings take a person's token, not an app token"))
+			writeStatus(w, r, kind, stErr(http.StatusUnauthorized, ReasonPersonTokenRequired, "repository bindings take a person's token, not an app token"))
 			return
 		}
 		if errors.Is(err, auth.ErrUnauthorized) {
@@ -348,7 +351,11 @@ func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID str
 		{"POST " + ns + "repositorybindings/{name}/revocation", "repositorybindings", revokeBinding},
 	}
 	for _, rt := range routes {
-		mux.HandleFunc(rt.pattern, s.apis(a, adminClientID, teams, rt.kind, rt.h))
+		h := s.apis(a, adminClientID, teams, rt.kind, rt.h)
+		if rt.pattern == "GET "+apisPrefix+"/agentprofiles" {
+			h = s.withProfileQueue(h)
+		}
+		mux.HandleFunc(rt.pattern, h)
 	}
 	for pattern, h := range map[string]apisHandler{
 		"GET " + ns + "agentjobs":                     listJobsV1,
@@ -357,6 +364,18 @@ func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID str
 		"POST " + ns + "agentjobs/{name}/termination": terminateJobV1,
 	} {
 		mux.HandleFunc(pattern, s.apisFor(a, adminClientID, teams, "agentjobs", true, h))
+	}
+}
+
+// withProfileQueue sends ?awaitingOperatorApproval to the operator group's queue, behind its own
+// group check. Without the operator group configured the team list answers, which refuses it with 400.
+func (s *server) withProfileQueue(team http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if q := s.profileQueue; q != nil && r.URL.Query().Has("awaitingOperatorApproval") {
+			q(w, r)
+			return
+		}
+		team(w, r)
 	}
 }
 

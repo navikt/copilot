@@ -25,7 +25,7 @@ func TestCheckSwitches(t *testing.T) {
 		"vertex_garbage":    {map[string]string{"FLEET_VERTEX_PROXY": "true"}, true},
 		"vertex_empty":      {map[string]string{"FLEET_VERTEX_PROXY": ""}, false},
 	} {
-		if _, err := checkSwitches(env(tc.env)); (err != nil) != tc.wantErr {
+		if _, _, err := checkSwitches(env(tc.env)); (err != nil) != tc.wantErr {
 			t.Errorf("%s: err = %v, wantErr %v", name, err, tc.wantErr)
 		}
 	}
@@ -34,14 +34,14 @@ func TestCheckSwitches(t *testing.T) {
 func TestMuxServesOnlyHealth(t *testing.T) {
 	for path, want := range map[string]int{"/health": 200, "/ready": 200, "/": 404, "/runtime/v1/claim": 404, "/v1/models/gemini-4-neon:generateContent": 404} {
 		rec := httptest.NewRecorder()
-		newMux(nil).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		newMux(nil, nil).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		if rec.Code != want {
 			t.Errorf("%s: %d, want %d", path, rec.Code, want)
 		}
 	}
 	for _, p := range []string{"/health", "/ready"} {
 		rec := httptest.NewRecorder()
-		newMux(nil).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, p, nil))
+		newMux(nil, nil).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, p, nil))
 		if rec.Code != http.StatusMethodNotAllowed {
 			t.Errorf("POST %s: %d", p, rec.Code)
 		}
@@ -68,8 +68,9 @@ func TestManifestStaysOff(t *testing.T) {
 	if strings.Count(m, "- application:") != 1 || !strings.Contains(m, "outbound:\n      rules:\n        - application: fleet-control\n          namespace: copilot\n") {
 		t.Error("accessPolicy must hold exactly one outbound rule, to copilot/fleet-control")
 	}
-	if strings.Count(m, "- host:") != 2 || !strings.Contains(m, "- host: iamcredentials.googleapis.com\n") || !strings.Contains(m, "- host: aiplatform.eu.rep.googleapis.com\n") {
-		t.Error("external hosts must be exactly IAM Credentials and the Vertex EU endpoint")
+	if strings.Count(m, "- host:") != 3 || !strings.Contains(m, "- host: iamcredentials.googleapis.com\n") || !strings.Contains(m, "- host: aiplatform.eu.rep.googleapis.com\n") ||
+		!strings.Contains(m, "- host: aiplatform.googleapis.com\n") {
+		t.Error("external hosts must be exactly IAM Credentials, the Vertex EU endpoint and the cacheConfig endpoint")
 	}
 	if !strings.Contains(m, "azure:\n    application:\n      enabled: true\n      tenant: nav.no\n") {
 		t.Error("azure.application must be enabled for Texas")

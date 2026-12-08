@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,7 +21,7 @@ func delegated(ident string) string { return "user:" + appClientID + ":" + ident
 // workload binding of the same name for dev-gcp:<ns>:studio-api.
 func liveProfile(t *testing.T, db *DB, ns, name, clientID, risk string) {
 	t.Helper()
-	spec := `{"mode":"Delegated","grants":[{"serverRef":{"group":"fleet.nav.no","kind":"MCPServer","namespace":"copilot","name":"dolly"},"allowedTools":["hent"],"maxRisk":"` + risk + `"}],"quota":{}}`
+	spec := `{"principal":"Delegated","grants":[{"serverRef":{"group":"fleet.nav.no","kind":"MCPServer","namespace":"copilot","name":"dolly"},"allowedTools":["hent"],"maxRisk":"` + risk + `"}],"quota":{}}`
 	ctx := context.Background()
 	if _, err := db.pool.Exec(ctx, `INSERT INTO servers (namespace, name, published_version, status) VALUES ('copilot', 'dolly', 1, 'published') ON CONFLICT DO NOTHING`); err != nil {
 		t.Fatal(err)
@@ -155,7 +156,7 @@ func TestRealPostgresAgentJobPerson(t *testing.T) {
 	e.wantReason(422, ReasonInvalid, "POST", base, person("A111111"), jobJSON("team-a", "first", studioRef+`,"maxAttempts":11`))
 
 	j := decodeJob(t, e.want(201, "POST", base, person("A111111"), body))
-	if j.Spec.MaxAttempts != 3 || j.Spec.OnExpiry != "Requeue" || j.Status.CreatedBy != (Actor{Kind: "User", Name: "A111111", ClientID: adminID}) || j.Status.Orderer != nil ||
+	if j.Spec.MaxAttempts != 3 || j.Spec.OnExpiry != "Requeue" || !createdByTeam(j, adminID) || j.Status.Orderer != nil ||
 		j.Status.AgentProfile == nil || j.Status.AgentProfile.Generation != 1 || condOfV1(j.Status.Conditions, "Running").Reason != "Queued" {
 		t.Fatalf("created: %+v", j)
 	}
@@ -186,6 +187,13 @@ func TestRealPostgresAgentJobPerson(t *testing.T) {
 	if condOfV1(done.Status.Conditions, "Failed").Status != "True" || done.Status.CompletionTime == nil || done.Metadata.ResourceVersion == j.Metadata.ResourceVersion {
 		t.Fatalf("cancelled: %+v", done)
 	}
+	if c := condOfV1(done.Status.Conditions, "Failed"); c.Reason != "Cancelled" || c.Message != "test" {
+		t.Errorf("cancelled condition: %+v", c)
+	}
+	if by := done.Status.StoppedBy; by == nil || by.Kind != "User" || by.Team != "team-a" || by.Name != "" {
+		t.Errorf("stoppedBy: %+v", by)
+	}
+	noIdentInActor(t, done.Status.StoppedBy)
 	e.wantReason(409, ReasonJobNotActive, "POST", base+"/first/termination", person("A111111"), `{"mode":"Kill"}`)
 	// Both job actions keep the oid next to the NAVident (#2763).
 	var missing int
@@ -204,7 +212,7 @@ func TestRealPostgresAgentJobOwnerPerPerson(t *testing.T) {
 	base := nsBase + "team-a/agentjobs"
 	// A status.createdBy in the body is ignored: the person comes from the token.
 	forged := strings.Replace(jobJSON("team-a", "own", studioRef), `"spec"`, `"status":{"createdBy":{"name":"A222222","clientID":"forged"}},"spec"`, 1)
-	if j := decodeJob(t, e.want(201, "POST", base, person("A111111"), forged)); j.Status.CreatedBy != (Actor{Kind: "User", Name: "A111111", ClientID: adminID}) {
+	if j := decodeJob(t, e.want(201, "POST", base, person("A111111"), forged)); !createdByTeam(j, adminID) {
 		t.Fatalf("createdBy from the body: %+v", j.Status.CreatedBy)
 	}
 	var team, azp, oid string
@@ -215,7 +223,7 @@ func TestRealPostgresAgentJobOwnerPerPerson(t *testing.T) {
 		t.Fatalf("owner (team, azp, oid) = (%q, %q, %q)", team, azp, oid)
 	}
 	// A colleague sees and stops it; the audit names the colleague.
-	if got := decodeJob(t, e.want(200, "GET", base+"/own", person("A222222"), "")); got.Status.CreatedBy.Name != "A111111" {
+	if got := decodeJob(t, e.want(200, "GET", base+"/own", person("A222222"), "")); !createdByTeam(got, adminID) {
 		t.Fatalf("colleague sees: %+v", got.Status.CreatedBy)
 	}
 	e.want(200, "POST", base+"/own/termination", person("A222222"), `{"mode":"Cancel","reason":"gått hjem"}`)
@@ -227,19 +235,19 @@ func TestRealPostgresAgentJobOwnerPerPerson(t *testing.T) {
 	if err := e.db.pool.QueryRow(ctx, `SELECT actor FROM audit_events WHERE action = 'job_cancel' AND actor_oid::text = $2 AND actor_client_id = $1`, adminID, testOid("A222222")).Scan(&stopper); err != nil || stopper != "A222222" {
 		t.Fatalf("stopper audit: %q, %v", stopper, err)
 	}
-	// An old job with no recorded person shows as unknown and the team stops it.
+	// An old job with no recorded person has no createdBy and the team stops it.
 	if _, err := e.db.pool.Exec(ctx, `INSERT INTO runtime_jobs (team, kind, params, created_by, name) VALUES ('team-a', 'kodeprototype', '{}', 'A333333', 'old')`); err != nil {
 		t.Fatal(err)
 	}
-	if got := decodeJob(t, e.want(200, "GET", base+"/old", person("A222222"), "")); got.Status.CreatedBy != (Actor{Kind: "Unknown"}) {
+	if got := decodeJob(t, e.want(200, "GET", base+"/old", person("A222222"), "")); got.Status.CreatedBy != nil {
 		t.Fatalf("old job createdBy: %+v", got.Status.CreatedBy)
 	}
 	e.want(200, "POST", base+"/old/termination", person("A222222"), `{"mode":"Kill"}`)
-	// A row backfilled with an oid but no actor kind (009) is still unknown.
+	// A row backfilled with an oid but no actor kind (009) still has none.
 	if _, err := e.db.pool.Exec(ctx, `INSERT INTO runtime_jobs (team, kind, params, created_by, created_by_oid, name) VALUES ('team-a', 'kodeprototype', '{}', 'A333333', $1::uuid, 'backfilled')`, testOid("A333333")); err != nil {
 		t.Fatal(err)
 	}
-	if got := decodeJob(t, e.want(200, "GET", base+"/backfilled", person("A222222"), "")); got.Status.CreatedBy != (Actor{Kind: "Unknown"}) {
+	if got := decodeJob(t, e.want(200, "GET", base+"/backfilled", person("A222222"), "")); got.Status.CreatedBy != nil {
 		t.Fatalf("backfilled job createdBy: %+v", got.Status.CreatedBy)
 	}
 	e.noOidLeak()
@@ -277,7 +285,7 @@ func TestRealPostgresAgentJobDelegated(t *testing.T) {
 	e.wantReason(403, ReasonNotTeamMember, "POST", base, delegated("B444444"), jobJSON("team-a", "first", ""))
 	// A member of the team orders through the app.
 	j := decodeJob(t, e.want(201, "POST", base, delegated("A333333"), jobJSON("team-a", "first", "")))
-	if j.Status.Orderer == nil || j.Status.Orderer.ClientID != appClientID || j.Status.Orderer.Kind != "Application" || j.Status.CreatedBy != (Actor{Kind: "User", Name: "A333333", ClientID: appClientID}) || j.Spec.AgentProfile == nil {
+	if j.Status.Orderer == nil || j.Status.Orderer.ClientID != appClientID || j.Status.Orderer.Kind != "Application" || j.Status.Orderer.Team != "team-a" || !createdByTeam(j, appClientID) || j.Spec.AgentProfile == nil {
 		t.Fatalf("delegated: %+v", j.Status)
 	}
 	e.want(200, "POST", base, delegated("A333333"), jobJSON("team-a", "first", studioRef))
@@ -340,10 +348,10 @@ func TestRealPostgresMigration007OldImage(t *testing.T) {
 		t.Fatal(err)
 	}
 	j := decodeJob(t, e.want(200, "GET", nsBase+"team-a/agentjobs/job-1", person("A111111"), ""))
-	if j.Spec.Type != "k" || j.Spec.OnExpiry != "Requeue" || j.Status.CreatedBy != (Actor{Kind: "Unknown"}) {
+	if j.Spec.Type != "k" || j.Spec.OnExpiry != "Requeue" || j.Status.CreatedBy != nil {
 		t.Fatalf("old row: %+v", j)
 	}
-	if list := e.want(200, "GET", nsBase+"team-a/agentjobs", person("A111111"), ""); strings.Count(list, `"job-`) != 3 {
+	if list := e.want(200, "GET", nsBase+"team-a/agentjobs", person("A111111"), ""); strings.Count(list, `"name":"job-`) != 3 {
 		t.Fatalf("list: %s", list)
 	}
 }
@@ -405,16 +413,16 @@ func TestRealPostgresProfileStatusExpiredByDBTime(t *testing.T) {
 	ready := func() Condition {
 		return condOfV1(decodeProfile(t, e.want(200, "GET", nsBase+"team-a/agentprofiles/studio", person("A111111"), "")).Status.Conditions, "Ready")
 	}
-	if c := ready(); c.Reason == "Expired" {
+	if c := ready(); c.Reason == "ApprovalExpired" {
 		t.Fatalf("live profile shows %+v", c)
 	}
 	if _, err := e.db.pool.Exec(context.Background(), `UPDATE agent_profile_generations SET expires_at = now() - interval '1 second'`); err != nil {
 		t.Fatal(err)
 	}
-	if c := ready(); c.Reason != "Expired" {
-		t.Errorf("expired profile shows %+v, want Expired", c)
+	if c := ready(); c.Reason != "ApprovalExpired" {
+		t.Errorf("expired profile shows %+v, want ApprovalExpired", c)
 	}
-	// A DB clock a day ahead of the pod: only the DB-time path calls an hour-away expiry Expired.
+	// A DB clock a day ahead of the pod: only the DB-time path calls an hour-away expiry ApprovalExpired.
 	ctx := context.Background()
 	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_generations SET expires_at = now() + interval '1 hour'`); err != nil {
 		t.Fatal(err)
@@ -428,8 +436,8 @@ func TestRealPostgresProfileStatusExpiredByDBTime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c := condOfV1(obj.Status.Conditions, "Ready"); c.Reason != "Expired" {
-		t.Errorf("status ignores the DB clock: %+v, want Expired", c)
+	if c := condOfV1(obj.Status.Conditions, "Ready"); c.Reason != "ApprovalExpired" {
+		t.Errorf("status ignores the DB clock: %+v, want ApprovalExpired", c)
 	}
 }
 
@@ -631,4 +639,63 @@ func TestRealPostgresAgentJobDelegatedTeamLookupFailsClosed(t *testing.T) {
 	if rec := do(t, h, "POST", nsBase+"team-a/agentjobs", delegated("A333333"), jobJSON("team-a", "first", "")); rec.Code != 503 {
 		t.Fatalf("team lookup down: want 503, got %d %s", rec.Code, rec.Body)
 	}
+}
+
+// W3 (#3760): the team in /fleet sees and stops jobs ordered through its app.
+func TestRealPostgresTeamSeesAndStopsAppJobs(t *testing.T) {
+	e := newApisEnv(t)
+	base := nsBase + "team-a/agentjobs"
+	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
+	e.want(201, "POST", base, delegated("A333333"), jobJSON("team-a", "app", ""))
+	if list := e.want(200, "GET", base, person("A222222"), ""); !strings.Contains(list, `"app"`) {
+		t.Fatalf("team list misses the app's job: %s", list)
+	}
+	e.want(200, "GET", base+"/app", person("A222222"), "")
+	e.want(200, "POST", base+"/app/termination", person("A222222"), `{"mode":"Kill","reason":"gått hjem"}`)
+	// Two app jobs with one name and none of the person's own: 409, never a guess; job-<id> names one.
+	e.want(201, "POST", base, delegated("A111111"), jobJSON("team-a", "app", ""))
+	e.wantReason(409, ReasonJobNameAmbiguous, "POST", base+"/app/termination", person("A222222"), `{"mode":"Kill"}`)
+	// metadata.uid from the list names each one, for the team and for the app's own orderer.
+	var list struct{ Items []AgentJob }
+	if err := json.Unmarshal([]byte(e.want(200, "GET", base, person("A222222"), "")), &list); err != nil {
+		t.Fatal(err)
+	}
+	for _, j := range list.Items {
+		if j.Metadata.UID == "" {
+			t.Fatalf("job without metadata.uid: %+v", j.Metadata)
+		}
+		if j.Status.StoppedBy == nil {
+			e.want(200, "GET", base+"/"+j.Metadata.UID, delegated("A111111"), "")
+			e.want(200, "POST", base+"/"+j.Metadata.UID+"/termination", person("A222222"), `{"mode":"Kill"}`)
+		}
+	}
+	// The person's own job wins over the app's.
+	e.want(201, "POST", base, person("A222222"), jobJSON("team-a", "app", studioRef+`,"maxAttempts":2`))
+	if got := decodeJob(t, e.want(200, "GET", base+"/app", person("A222222"), "")); got.Status.Orderer != nil {
+		t.Fatalf("an app job won over the person's own: %+v", got.Status)
+	}
+}
+
+// W3 (#3760, F148): a member removed from the team no longer lists, reads or stops jobs through the app.
+func TestRealPostgresRemovedMemberLosesAppJobs(t *testing.T) {
+	e := newApisEnv(t)
+	base := nsBase + "team-a/agentjobs"
+	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
+	e.want(201, "POST", base, delegated("A333333"), jobJSON("team-a", "mine", ""))
+	members := apisTeams["team-a"]
+	apisTeams["team-a"] = slices.DeleteFunc(slices.Clone(members), func(m string) bool { return m == "A333333" })
+	t.Cleanup(func() { apisTeams["team-a"] = members })
+	e.wantReason(403, ReasonNotTeamMember, "GET", base, delegated("A333333"), "")
+	e.wantReason(403, ReasonNotTeamMember, "GET", base+"/mine", delegated("A333333"), "")
+	e.wantReason(403, ReasonNotTeamMember, "POST", base+"/mine/termination", delegated("A333333"), `{"mode":"Kill"}`)
+}
+
+// createdByTeam: the creator is a User in team-a with the given azp, and no Actor field holds an ident or oid (#3717).
+func createdByTeam(j AgentJob, azp string) bool {
+	a := j.Status.CreatedBy
+	if a == nil || a.Kind != "User" || a.Team != "team-a" || a.ClientID != azp {
+		return false
+	}
+	b, _ := json.Marshal(a)
+	return !identLike.Match(b)
 }

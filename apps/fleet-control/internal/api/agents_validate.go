@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"net/http"
 	"slices"
 	"strings"
 
@@ -13,10 +14,19 @@ import (
 // validateProfileSpec checks spec on its own and returns it normalised:
 // grants sorted by serverRef, tools sorted.
 func validateProfileSpec(spec AgentProfileSpec) (AgentProfileSpec, error) {
+	if sb := spec.Sandbox; sb != nil {
+		if (sb.Preset != nil && *sb.Preset != "standard") || sb.Toolchain != nil || sb.Image != nil {
+			return spec, refuse(http.StatusBadRequest, ReasonSandboxNotSupported, "spec.sandbox: only preset standard is supported")
+		}
+		spec.Sandbox = nil
+	}
+	pol, ok := principalDefaults[spec.Principal]
 	switch {
-	case spec.Mode != "Delegated":
-		return spec, invalid("spec.mode", "must be Delegated in phase 1")
-	case len(spec.Grants) == 0 || len(spec.Grants) > 20:
+	case !ok:
+		return spec, invalid("spec.principal", "must be Delegated or Autonomous")
+	case !pol.AllowMCP && len(spec.Grants) > 0:
+		return spec, invalid("spec.grants", "a profile with principal %s grants no MCP tools", spec.Principal).because(ReasonAutonomousNoMCP)
+	case pol.AllowMCP && (len(spec.Grants) == 0 || len(spec.Grants) > 20):
 		return spec, invalid("spec.grants", "must list 1 to 20 grants")
 	}
 	grants := make([]AgentGrantV1, 0, len(spec.Grants))
@@ -38,8 +48,9 @@ func validateProfileSpec(spec AgentProfileSpec) (AgentProfileSpec, error) {
 				return spec, invalid("spec.grants.allowedTools", "grant %s: %q is not a tool name, or is listed twice", ref.key(), t)
 			}
 		}
-		if g.MaxRisk != "Read" {
-			return spec, invalid("spec.grants.maxRisk", "must be Read in phase 1")
+		// Exact spelling: the hash covers it, and a blocked spec must not come back in another case.
+		if r := riskRank[strings.ToLower(g.MaxRisk)]; r == 0 || g.MaxRisk != upperFirst(strings.ToLower(g.MaxRisk)) || r > riskRank[strings.ToLower(pol.MaxRisk)] {
+			return spec, invalid("spec.grants.maxRisk", "must be at most %s for principal %s", pol.MaxRisk, spec.Principal)
 		}
 		g.AllowedTools = slices.Sorted(slices.Values(g.AllowedTools))
 		grants = append(grants, g)
@@ -60,14 +71,14 @@ func validateProfileSpec(spec AgentProfileSpec) (AgentProfileSpec, error) {
 	return spec, nil
 }
 
-// grantHash covers what the server's owner team sees: mode, quota and
+// grantHash covers what the server's owner team sees: principal, quota and
 // their one grant (owner decision 13).
 func grantHash(spec AgentProfileSpec, g AgentGrantV1) (string, error) {
 	return canon.Hash(struct {
-		Mode  string       `json:"mode"`
-		Quota AgentQuotaV1 `json:"quota"`
-		Grant AgentGrantV1 `json:"grant"`
-	}{spec.Mode, spec.Quota, g})
+		Principal string       `json:"principal"`
+		Quota     AgentQuotaV1 `json:"quota"`
+		Grant     AgentGrantV1 `json:"grant"`
+	}{spec.Principal, spec.Quota, g})
 }
 
 // checkGrantServers requires every grant to name a published, unrevoked

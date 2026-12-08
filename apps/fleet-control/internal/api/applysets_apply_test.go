@@ -21,15 +21,6 @@ import (
 
 const ciSHA2 = "1111111111111111111111111111111111111111"
 
-func (e *apisEnv) count(sql string) int {
-	e.t.Helper()
-	var n int
-	if err := e.db.pool.QueryRow(context.Background(), sql).Scan(&n); err != nil {
-		e.t.Fatal(err)
-	}
-	return n
-}
-
 func withSHA(sha string) func(map[string]any) { return func(c map[string]any) { c["sha"] = sha } }
 
 // A2 and the core limits: each refusal is 422 before any binding is read.

@@ -134,6 +134,10 @@ func TestRealPostgresOrdererTokenServed(t *testing.T) {
 	if json.Unmarshal(r.Body.Bytes(), &out) != nil || !strings.HasSuffix(out.Token, "."+tokenMarker) || out.OrdererOid != ordererOid {
 		t.Fatalf("fetch body = %s", r.Body)
 	}
+	var leaseID string
+	if err := e.db.pool.QueryRow(t.Context(), `SELECT id::text FROM runtime_leases WHERE job_id = $1`, id).Scan(&leaseID); err != nil || out.LeaseID != leaseID {
+		t.Fatalf("lease_id = %q, want the live lease %q (%v)", out.LeaseID, leaseID, err)
+	}
 	if bytes.Contains(sealed, []byte(tokenMarker)) || bytes.Contains(sealed, []byte(strings.Split(out.Token, ".")[1])) {
 		t.Fatal("token stored in plaintext")
 	}
@@ -526,6 +530,7 @@ func TestRealPostgresOrdererTokenChangedDuringFetch(t *testing.T) {
 	for name, change := range map[string]string{
 		"oid":    `UPDATE runtime_jobs SET created_by_oid = '00000000-0000-4000-8000-0000000000b2'`,
 		"expiry": `UPDATE runtime_orderer_tokens SET expires_at = expires_at + interval '1 hour'`,
+		"lease":  `UPDATE runtime_leases SET id = gen_random_uuid()`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			e, o, id := ordererEnv(t)
