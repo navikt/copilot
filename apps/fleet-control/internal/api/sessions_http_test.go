@@ -420,3 +420,21 @@ func TestMayDecideProfileTeamNeedsMember(t *testing.T) {
 		t.Error("an unknown approverPolicy is allowed")
 	}
 }
+
+// sessionVisibility is for Autonomous profiles only, Team or ApproverOnly (F177).
+func TestSessionVisibilityValidation(t *testing.T) {
+	base := AgentProfileSpec{Principal: PrincipalAutonomous, Quota: AgentQuotaV1{MaxInFlight: 1, RequestsPerMinute: 1, DailyCallsPerUser: 1, DailyCalls: 1}, DPIA: &AgentDPIAV1{Owner: "team-a", Reference: "x"}}
+	for v, ok := range map[string]bool{"": true, VisibilityTeam: true, VisibilityApproverOnly: true, "Public": false} {
+		spec := base
+		spec.SessionVisibility = v
+		if _, err := validateProfileSpec(spec); (err == nil) != ok {
+			t.Errorf("Autonomous %q: err = %v", v, err)
+		}
+	}
+	spec := base
+	spec.Principal, spec.SessionVisibility = PrincipalDelegated, VisibilityTeam
+	spec.Grants = []AgentGrantV1{{ServerRef: TypedRef{Group: apiGroup, Kind: "MCPServer", Namespace: "copilot", Name: "dolly"}, AllowedTools: []string{"hent"}, MaxRisk: "Read"}}
+	if _, err := validateProfileSpec(spec); err == nil || !strings.Contains(err.Error(), "sessionVisibility") {
+		t.Errorf("Delegated with sessionVisibility: err = %v", err)
+	}
+}

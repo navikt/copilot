@@ -39,9 +39,9 @@ func validateProfileSpec(spec AgentProfileSpec) (AgentProfileSpec, error) {
 	}
 	switch {
 	case spec.SessionVisibility != "" && spec.Principal != PrincipalAutonomous:
-		return spec, invalid("spec.sessionVisibility", "only an Autonomous profile has sessionVisibility; a Delegated agentøkt is for its person and app only")
+		return spec, refuse(http.StatusBadRequest, ReasonBadRequest, "spec.sessionVisibility: only an Autonomous profile has it; a Delegated agentøkt is for its person and app only")
 	case spec.SessionVisibility != "" && spec.SessionVisibility != VisibilityTeam && spec.SessionVisibility != VisibilityApproverOnly:
-		return spec, invalid("spec.sessionVisibility", "must be Team or ApproverOnly")
+		return spec, refuse(http.StatusBadRequest, ReasonBadRequest, "spec.sessionVisibility must be Team or ApproverOnly")
 	}
 	grants := make([]AgentGrantV1, 0, len(spec.Grants))
 	seen := map[string]bool{}
