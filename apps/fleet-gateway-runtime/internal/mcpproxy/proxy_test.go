@@ -90,6 +90,7 @@ type rig struct {
 	t       *testing.T
 	gw      *httptest.Server
 	gwHits  atomic.Int32
+	rtCalls atomic.Int32 // requests the proxy's client tried to send, counted at its RoundTripper
 	authz   *fakeAuthz
 	log     *bytes.Buffer
 	proxy   *httptest.Server
@@ -116,7 +117,7 @@ func newRig(t *testing.T, gw http.HandlerFunc, readTimeout, writeTimeout time.Du
 		}},
 		Authz:  r.authz,
 		Token:  func(ctx context.Context) (string, error) { return r.token(ctx) },
-		Client: NewClient(&tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}),
+		Client: countingClient(NewClient(&tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}), &r.rtCalls),
 		Log:    slog.New(slog.NewJSONHandler(lockedWriter{&r.verbose, r.log}, nil)),
 	})
 	if err != nil {
@@ -629,16 +630,66 @@ func TestOverloadRefused(t *testing.T) {
 	}
 }
 
-// Guard: the check before dispatch is bounded; a success after its deadline sends nothing upstream (503).
+type countRT struct {
+	inner http.RoundTripper
+	n     *atomic.Int32
+}
+
+func (c countRT) RoundTrip(r *http.Request) (*http.Response, error) {
+	c.n.Add(1)
+	return c.inner.RoundTrip(r)
+}
+
+func countingClient(c *http.Client, n *atomic.Int32) *http.Client {
+	c.Transport = countRT{c.Transport, n}
+	return c
+}
+
+// noWatcher takes the lease watcher out of play, so only the guards before Client.Do stand in the way.
+func noWatcher(t *testing.T) {
+	old := watchLease
+	watchLease = func(context.Context, context.CancelFunc, vertexproxy.Authz, vertexproxy.Grant, time.Time, *http.ResponseController, *atomic.Bool) func() {
+		return func() {}
+	}
+	t.Cleanup(func() { watchLease = old })
+}
+
+// Guard: a pre-send check that succeeds after its deadline sends nothing upstream (503). The watcher is off, so
+// removing the late-success check lets the request reach the client's RoundTripper.
 func TestLatePreSendSuccessSendsNothing(t *testing.T) {
 	fastRevalidate(t)
+	noWatcher(t)
 	r := newRig(t, ok, 0, 0)
 	r.authz.slow.Store(int64(150 * time.Millisecond))
 	if c := r.do(http.MethodPost, "/mcp/team/srv", jwt, nil, "{}").StatusCode; c != 503 {
 		t.Errorf("status %d, want 503", c)
 	}
-	if r.gwHits.Load() != 0 {
-		t.Error("gateway reached after a late check")
+	if n := r.rtCalls.Load(); n != 0 {
+		t.Errorf("%d requests sent after a late check", n)
+	}
+}
+
+// Guard: a pre-send check that hangs is ended by its deadline: 503 within the interval, nothing sent. Removing the
+// deadline leaves the call waiting on the request's own deadline.
+func TestHangingPreSendCheckEnds(t *testing.T) {
+	fastRevalidate(t)
+	noWatcher(t)
+	r := newRig(t, ok, 0, 0)
+	r.authz.hang.Store(true)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, r.proxy.URL+"/mcp/team/srv", strings.NewReader("{}"))
+	req.Header.Set("Authorization", "Bearer "+jwt)
+	resp, err := http.DefaultTransport.RoundTrip(req)
+	if err != nil {
+		t.Fatalf("no answer within 2 s: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != 503 || resp.Header.Get("Retry-After") != "5" {
+		t.Errorf("status %d, retry %q; want 503 with Retry-After", resp.StatusCode, resp.Header.Get("Retry-After"))
+	}
+	if n := r.rtCalls.Load(); n != 0 {
+		t.Errorf("%d requests sent", n)
 	}
 }
 

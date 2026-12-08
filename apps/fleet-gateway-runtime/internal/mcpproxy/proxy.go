@@ -37,6 +37,9 @@ const (
 // revalidateEvery is a fresh lease lookup per open call (no cache), so a verdict reaches a stream within 5 s.
 var revalidateEvery = 5 * time.Second
 
+// watchLease is watch; tests replace it to check the guards before dispatch on their own.
+var watchLease = watch
+
 // bodyReadTimeout bounds the request body read; a var for tests.
 var bodyReadTimeout = 10 * time.Second
 
@@ -312,17 +315,18 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) (code int, g ver
 	// The check, lock wait included, must answer within one interval; a later success is an outage (503), like any
 	// other lookup failure that is not a verdict.
 	checked := time.Now()
-	pctx, pcancel := context.WithDeadline(ctx, checked.Add(revalidateEvery))
+	preDeadline := checked.Add(revalidateEvery)
+	pctx, pcancel := context.WithDeadline(ctx, preDeadline)
 	err = h.d.Authz.Revalidate(pctx, g)
 	pcancel()
 	if errors.Is(err, vertexproxy.ErrNoAccess) {
 		return fail(http.StatusForbidden, "Forbidden")
 	}
-	if err != nil || !time.Now().Before(checked.Add(revalidateEvery)) {
+	if err != nil || !time.Now().Before(preDeadline) {
 		return fail(http.StatusServiceUnavailable, "ServiceUnavailable")
 	}
 	var streaming atomic.Bool
-	stop := watch(ctx, cancel, h.d.Authz, g, checked, rc, &streaming)
+	stop := watchLease(ctx, cancel, h.d.Authz, g, checked, rc, &streaming)
 	defer stop()
 	if _, _, live := g.Lease.State(); !live || ctx.Err() != nil {
 		return fail(http.StatusForbidden, "Forbidden")
