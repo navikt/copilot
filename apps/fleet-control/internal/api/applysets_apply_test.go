@@ -3,11 +3,20 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"os"
+	"reflect"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/navikt/copilot/fleet-control/internal/auth"
 )
 
 const ciSHA2 = "1111111111111111111111111111111111111111"
@@ -44,6 +53,8 @@ func TestRealPostgresApplySetLimits(t *testing.T) {
 		"duplicate":      applySetJSON(ciSHA, "team-a", "app", srv, srv),
 		"other sha":      applySetJSON(ciSHA2, "team-a", "app", srv),
 		"other repo":     strings.Replace(applyBody("team-a", "app"), `"repositoryID":123`, `"repositoryID":999`, 1),
+		"reserved label": applySetJSON(ciSHA, "team-a", "app", strings.Replace(srv, `"namespace":"team-a"`, `"namespace":"team-a","labels":{"fleet.nav.no/x":"y"}`, 1)),
+		"bad name":       applySetJSON(ciSHA, "team-a", "app", readServerJSON("team-a", "Bad_Name", "", "", "t1")),
 	} {
 		if code, reason := e.postApply(body, nil); code != http.StatusUnprocessableEntity || reason != ReasonInvalid {
 			t.Errorf("%s: %d %s", name, code, reason)
@@ -59,7 +70,15 @@ func TestRealPostgresApplySetPullRequestWritesNothing(t *testing.T) {
 	e := newApplySetEnv(t)
 	e.boundBinding("team-a", "app", ciRepo)
 	code, _, raw := e.postApplyRaw(applyBody("team-a", "app"), func(c map[string]any) { c["event_name"], c["ref"] = "pull_request", "refs/pull/1/merge" })
-	if code != http.StatusOK || strings.Contains(raw, "generation") {
+	// fleet-deploy-action's TestValidationOnlyDryRun renders the same fixture.
+	fixture, err := os.ReadFile("testdata/applyset-validated.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got, want any
+	_ = json.Unmarshal([]byte(raw), &got)
+	_ = json.Unmarshal(fixture, &want)
+	if code != http.StatusOK || !reflect.DeepEqual(got, want) {
 		t.Fatalf("pull_request: %d %s", code, raw)
 	}
 	if n := e.count(`SELECT (SELECT count(*) FROM servers) + (SELECT count(*) FROM applyset_operations) + (SELECT count(*) FROM binding_apply_state)`); n != 0 || e.verifiedAt("team-a", "app") != nil {
@@ -126,8 +145,6 @@ func TestRealPostgresApplySetReplay(t *testing.T) {
 		t.Errorf("replay made %d versions", n)
 	}
 	e.wantApply(http.StatusConflict, ReasonOperationConflict, applySetJSON(ciSHA, "team-a", "app", readServerJSON("team-a", "svc", "", "other", "t1")), nil)
-	e.want(http.StatusOK, "POST", nsBase+"team-a/repositorybindings/app/revocation", person("A111111"), `{"reason":"gone"}`)
-	e.wantApply(http.StatusForbidden, ReasonForbidden, body, nil)
 }
 
 // Same key at once: the advisory lock makes one apply and one replay.
@@ -175,7 +192,10 @@ func TestRealPostgresApplySetRateLimit(t *testing.T) {
 	e := newApplySetEnv(t)
 	uid := verifiedBinding(t, e)
 	e.exec(fmt.Sprintf(`INSERT INTO ci_rate VALUES ('%s', date_trunc('hour', now()), %d)`, uid, ciRatePerHour))
-	e.wantApply(http.StatusTooManyRequests, ReasonRateLimited, applyBody("team-a", "app"), nil)
+	code, reason, _, hdr := e.postApplyResp(applyBody("team-a", "app"), nil)
+	if secs, err := strconv.Atoi(hdr.Get("Retry-After")); code != http.StatusTooManyRequests || reason != ReasonRateLimited || err != nil || secs < 1 || secs > 3601 {
+		t.Fatalf("rate limited: %d %s Retry-After %q", code, reason, hdr.Get("Retry-After"))
+	}
 	if e.count(`SELECT count(*) FROM servers`) != 0 {
 		t.Error("a rate-limited apply stored a server")
 	}
@@ -187,8 +207,9 @@ func TestRealPostgresApplySetSourcesAndAudit(t *testing.T) {
 	e.boundBinding("team-a", "app", ciRepo)
 	srv := strings.Replace(readServerJSON("team-a", "svc", "", "", "t1"), `"spec":{`, `"source":{"path":".nais/fleet/svc.yaml","blob":"bbbb"},"spec":{`, 1)
 	e.wantApply(http.StatusCreated, "", applySetJSON(ciSHA, "team-a", "app", srv), nil)
-	if e.count(`SELECT count(*) FROM applyset_operations WHERE sources->0->'source'->>'blob' = 'bbbb'`) != 1 {
-		t.Error("source not stored")
+	if e.count(`SELECT count(*) FROM applyset_operations WHERE sources->1->'source'->>'blob' = 'bbbb'
+		AND sources->0->>'kind' = 'RepositoryBinding' AND sources->0->'source'->>'path' = '.nais/fleet/repositorybinding.yaml'`) != 1 {
+		t.Error("object or declaration source not stored")
 	}
 	if e.count(`SELECT count(*) FROM audit_events WHERE action = 'applyset_applied' AND detail->>'ci_actor_id' = '4242'`) != 1 {
 		t.Error("no applyset_applied audit")
@@ -213,5 +234,262 @@ func TestRealPostgresApplySetSelfApproval(t *testing.T) {
 	err := e.db.approveServer(context.Background(), c, "platform", "team-a", "svc", r.Generation, r.ContentHash)
 	if se, ok := err.(*statusError); !ok || se.reason != ReasonSelfApproval {
 		t.Fatalf("self-approval through applysets: %v", err)
+	}
+	// Q1: any eligible person in its real form approves it. Whether that person is the committer is not
+	// knowable (no GitHub-to-Entra link): the accepted limit in the PR body.
+	e.want(http.StatusOK, "POST", nsBase+"team-a/mcpservers/svc/approval", person("P999999"), approval(r.Generation, r.ContentHash))
+}
+
+// waitForLockWait returns once another backend waits on a lock, or fails after 10 s.
+func (e *apisEnv) waitForLockWait() {
+	e.t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for e.count(`SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'`) == 0 {
+		if time.Now().After(deadline) {
+			e.t.Fatal("no backend waited on a lock")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func shaN(i int) string { return fmt.Sprintf("%040d", i) }
+
+func (e *apisEnv) applyAt(code int, reason, sha, readme string, objs ...string) string {
+	e.t.Helper()
+	if objs == nil {
+		objs = []string{readServerJSON("team-a", "svc", "", readme, "t1")}
+	}
+	gotCode, gotReason, raw := e.postApplyRaw(applySetJSON(sha, "team-a", "app", objs...), withSHA(sha))
+	if gotCode != code || reason != "" && !strings.Contains(raw, reason) {
+		e.t.Fatalf("apply %s: %d %s %s, want %d %s", sha[:4], gotCode, gotReason, raw, code, reason)
+	}
+	return raw
+}
+
+func (e *apisEnv) pending(name string) (int, string) {
+	e.t.Helper()
+	var gen int
+	var hash string
+	if err := e.db.pool.QueryRow(context.Background(), `SELECT v.version, v.spec_hash FROM servers s JOIN server_versions v
+		ON v.namespace = s.namespace AND v.name = s.name AND v.version = s.pending_version WHERE s.namespace = 'team-a' AND s.name = $1`, name).Scan(&gen, &hash); err != nil {
+		e.t.Fatal(err)
+	}
+	return gen, hash
+}
+
+// A revoked server, or a published pointer moved in /fleet without a new generation, is a change outside Git.
+// Approval of this binding's own draft is expected.
+func TestRealPostgresApplySetRevokedOrRolledBack(t *testing.T) {
+	e := newApplySetEnv(t)
+	e.boundBinding("team-a", "app", ciRepo)
+	e.applyAt(http.StatusCreated, "", shaN(1), "v1")
+	gen, hash := e.pending("svc")
+	e.want(http.StatusOK, "POST", nsBase+"team-a/mcpservers/svc/approval", person("P999999"), approval(gen, hash))
+	e.applyAt(http.StatusCreated, "", shaN(2), "v2")
+	e.exec(`UPDATE servers SET published_version = 1, pending_version = NULL`)
+	e.applyAt(http.StatusConflict, ReasonChangedOutsideGit, shaN(3), "v3")
+	e.exec(`UPDATE servers SET status = 'revoked'`)
+	e.applyAt(http.StatusConflict, ReasonChangedOutsideGit, shaN(4), "v1")
+}
+
+// CI never writes labels or annotations: a /fleet label edit survives the next apply.
+func TestRealPostgresApplySetKeepsLabels(t *testing.T) {
+	e := newApplySetEnv(t)
+	e.boundBinding("team-a", "app", ciRepo)
+	e.applyAt(http.StatusCreated, "", shaN(1), "v1")
+	e.exec(`UPDATE servers SET labels = '{"owner":"person"}'`)
+	srv := strings.Replace(readServerJSON("team-a", "svc", "", "v2", "t1"), `"namespace":"team-a"`, `"namespace":"team-a","labels":{"owner":"ci"}`, 1)
+	e.applyAt(http.StatusCreated, "", shaN(2), "", srv)
+	if e.count(`SELECT count(*) FROM servers WHERE labels = '{"owner":"person"}'`) != 1 {
+		t.Error("CI overwrote a person's labels")
+	}
+}
+
+// Recovery: the repo made equal to a person's published edit applies, and the next Git change is not stopped.
+func TestRealPostgresApplySetRecoveryThenChange(t *testing.T) {
+	e := newApplySetEnv(t)
+	e.boundBinding("team-a", "app", ciRepo)
+	e.applyAt(http.StatusCreated, "", shaN(1), "v1")
+	e.exec(`UPDATE server_versions SET created_at = now() - interval '40 days'`)
+	m := decodeServer(t, e.want(http.StatusOK, "GET", nsBase+"team-a/mcpservers/svc", person("A111111"), ""))
+	e.want(http.StatusOK, "PUT", nsBase+"team-a/mcpservers/svc", person("A111111"), readServerJSON("team-a", "svc", m.Metadata.ResourceVersion, "fleet edit", "t1"))
+	gen, hash := e.pending("svc")
+	e.want(http.StatusOK, "POST", nsBase+"team-a/mcpservers/svc/approval", person("P999999"), approval(gen, hash))
+	e.applyAt(http.StatusConflict, ReasonChangedOutsideGit, shaN(2), "other")
+	e.applyAt(http.StatusOK, "", shaN(3), "fleet edit")
+	e.applyAt(http.StatusCreated, "", shaN(4), "next git change")
+}
+
+// Replay re-checks the binding under its lock: a revoke that holds the lock while the retry waits wins.
+func TestRealPostgresApplySetReplayRevokedWhileWaiting(t *testing.T) {
+	e := newApplySetEnv(t)
+	e.boundBinding("team-a", "app", ciRepo)
+	body := applyBody("team-a", "app")
+	e.wantApply(http.StatusCreated, "", body, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	tx, err := e.db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err = tx.Exec(ctx, `UPDATE repository_bindings SET revoked_at = now(), revoked_by = 'A111111', revoked_reason = 'gone' WHERE namespace = 'team-a' AND name = 'app'`); err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan [2]any, 1)
+	go func() {
+		code, reason := e.postApply(body, nil)
+		got <- [2]any{code, reason}
+	}()
+	e.waitForLockWait()
+	if err = tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if r := <-got; r[0] != http.StatusForbidden || r[1] != ReasonForbidden {
+		t.Fatalf("replay after revoke: %v", r)
+	}
+}
+
+// The kill switch is re-read under the shared lock: engaged while an apply waits, the apply is refused.
+func TestRealPostgresApplySetKillSwitchWhileWaiting(t *testing.T) {
+	e := newApplySetEnv(t)
+	e.boundBinding("team-a", "app", ciRepo)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	tx, err := e.db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(`+killSwitchLock+`)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO runtime_kill_switches (scope, reason, set_by) VALUES ('global', 'test', 'op')`); err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan [2]any, 1)
+	go func() {
+		code, reason := e.postApply(applyBody("team-a", "app"), nil)
+		got <- [2]any{code, reason}
+	}()
+	e.waitForLockWait()
+	if err = tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if r := <-got; r[0] != http.StatusServiceUnavailable || r[1] != ReasonKillSwitchOn || e.count(`SELECT count(*) FROM servers`) != 0 {
+		t.Fatalf("apply after the switch: %v", r)
+	}
+}
+
+// A replay is refused once the token's workflow SHA has left the allow-list.
+func TestRealPostgresApplySetReplayRechecksWorkflow(t *testing.T) {
+	e := newApplySetEnv(t)
+	e.boundBinding("team-a", "app", ciRepo)
+	ctx := context.Background()
+	body := applyBody("team-a", "app")
+	run := func(ok bool) error {
+		gh := ciClaims(func(c *auth.GitHubClaims) { c.IssuedAt = time.Now() })
+		in, objs, err := parseApplySet([]byte(body), gh)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := e.db.resolveBinding(ctx, gh, in.Spec.Declaration)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range objs {
+			if err = e.srv.validateApplyObject(b, &objs[i]); err != nil {
+				t.Fatal(err)
+			}
+		}
+		c := caller{Kind: "Application", Ident: "fleet-ci", CI: true, BindingUID: b.Metadata.UID, CIActorID: gh.ActorID}
+		_, err = e.db.applyObjects(ctx, c, gh, b.Metadata.UID, "h", in.Spec.Declaration, objs, "", false, func() bool { return ok })
+		return err
+	}
+	if err := run(true); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(false); !errors.Is(err, auth.ErrWorkflowNotAllowed) {
+		t.Fatalf("replay with an expired workflow SHA: %v", err)
+	}
+}
+
+// A batch against approvals of its own drafts: no deadlock, every request ends within the lock timeout.
+func TestRealPostgresApplySetBatchVersusApproval(t *testing.T) {
+	e := newApplySetEnv(t)
+	e.boundBinding("team-a", "app", ciRepo)
+	set := func(v int) []string {
+		// A new tool each round escalates, so b always has a draft to approve.
+		tool := fmt.Sprintf("t%d", v)
+		return []string{readServerJSON("team-a", "a", "", "", tool), readServerJSON("team-a", "b", "", "", tool)}
+	}
+	e.applyAt(http.StatusCreated, "", shaN(0), "", set(0)...)
+	for i := 1; i <= 10; i++ {
+		gen, hash := e.pending("b")
+		var wg sync.WaitGroup
+		var applyCode, approveCode int
+		wg.Go(func() {
+			applyCode, _, _ = e.postApplyRaw(applySetJSON(shaN(i), "team-a", "app", set(i)...), withSHA(shaN(i)))
+		})
+		wg.Go(func() {
+			approveCode, _ = e.do("POST", nsBase+"team-a/mcpservers/b/approval", person("P999999"), approval(gen, hash))
+		})
+		wg.Wait()
+		if applyCode/100 != 2 || approveCode != http.StatusOK && approveCode != http.StatusConflict {
+			t.Fatalf("round %d: apply %d, approve %d", i, applyCode, approveCode)
+		}
+	}
+}
+
+// A failure on the last insert rolls the whole set back, and no notice goes out; without it, one does.
+func TestRealPostgresApplySetAuditFailureRollsBack(t *testing.T) {
+	e := newApplySetEnv(t)
+	e.srv.devPublish = true
+	var sent atomic.Int32
+	slack := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { sent.Add(1) }))
+	t.Cleanup(slack.Close)
+	done := make(chan struct{}, 4)
+	e.boundBinding("team-a", "app", ciRepo)
+	e.srv.notifier = &slackNotifier{url: slack.URL, client: slack.Client(), done: func() { done <- struct{}{} }}
+	e.exec(`CREATE FUNCTION fail_applyset_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected'; END $$`)
+	e.exec(`CREATE TRIGGER fail_applyset_audit BEFORE INSERT ON audit_events FOR EACH ROW WHEN (NEW.action = 'applyset_applied') EXECUTE FUNCTION fail_applyset_audit()`)
+	e.wantApply(http.StatusServiceUnavailable, ReasonServiceUnavailable, applyBody("team-a", "app"), nil)
+	if n := e.count(`SELECT (SELECT count(*) FROM servers) + (SELECT count(*) FROM applyset_operations) + (SELECT count(*) FROM binding_objects)`); n != 0 || e.verifiedAt("team-a", "app") != nil {
+		t.Fatalf("failed apply kept %d rows or the slot", n)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if sent.Load() != 0 {
+		t.Fatal("a rolled-back apply sent a notice")
+	}
+	e.exec(`DROP TRIGGER fail_applyset_audit ON audit_events`)
+	e.wantApply(http.StatusCreated, "", applyBody("team-a", "app"), nil)
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no notice after a committed publish")
+	}
+	if sent.Load() != 1 {
+		t.Fatalf("notices: %d", sent.Load())
+	}
+}
+
+// Phase A refusals: another namespace 403, an oversized body 413, broken JSON 400.
+func TestRealPostgresApplySetPhaseARefusals(t *testing.T) {
+	e := newApplySetEnv(t)
+	e.boundBinding("team-a", "app", ciRepo)
+	e.wantApply(http.StatusForbidden, ReasonNamespaceMismatch, applySetJSON(ciSHA, "team-a", "app", readServerJSON("team-b", "svc", "", "", "t1")), nil)
+	e.wantApply(http.StatusRequestEntityTooLarge, ReasonRequestTooLarge, applyBody("team-a", "app")+strings.Repeat(" ", applySetMaxBody), nil)
+	e.wantApply(http.StatusBadRequest, ReasonBadRequest, `{"apiVersion":`, nil)
+}
+
+// Fleet-wide refusals reach CI with a fixed text; the detail, which can name another team, stays in the log.
+func TestCISafeFleetWideErrors(t *testing.T) {
+	err := ciSafe(stErr(http.StatusUnprocessableEntity, ReasonInvalidSnapshot, "route /x is used by team-b/secret"))
+	se, ok := errors.AsType[*statusError](err)
+	if !ok || se.reason != ReasonInvalidSnapshot || strings.Contains(se.msg, "team-b") {
+		t.Fatalf("fleet-wide error: %v", err)
+	}
+	if other := invalid("spec", "x"); ciSafe(other) != error(other) {
+		t.Error("a team's own validation error was rewritten")
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"regexp"
 	"strconv"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -93,15 +94,18 @@ func (s *server) applySets(w http.ResponseWriter, r *http.Request) {
 	c := caller{Kind: "Application", Ident: "fleet-ci", Azp: tc.azp, CI: true, BindingUID: b.Metadata.UID, CIActorID: claims.ActorID}
 	c.CIAudit = map[string]any{"origin": originCI, "sha": claims.SHA, "run_id": claims.RunID, "run_attempt": claims.RunAttempt,
 		"ci_actor_id": claims.ActorID, "repository_id": claims.RepositoryID, "binding_uid": b.Metadata.UID, "request_id": requestID(r)}
-	out, err := db.applyObjects(r.Context(), c, claims, b.Metadata.UID, hex.EncodeToString(sum[:]), objs, requestID(r), s.devPublish)
+	out, err := db.applyObjects(r.Context(), c, claims, b.Metadata.UID, hex.EncodeToString(sum[:]), in.Spec.Declaration, objs, requestID(r),
+		s.devPublish, func() bool { return s.ci.WorkflowAllowed(claims.JobWorkflowSHA) })
 	if err != nil {
 		writeCIStatus(w, r, err)
 		return
 	}
 	writeObject(w, out.code, json.RawMessage(out.body))
-	// Only after commit, never on replay.
+	// Only after commit, never on replay; a client that hangs up does not cancel them.
+	nctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+	defer cancel()
 	for _, p := range out.published {
-		s.notifyServer(r.Context(), db, "auto", p.ns, p.name, "owner", p.changed...)
+		s.notifyServer(nctx, db, "auto", p.ns, p.name, "owner", p.changed...)
 	}
 }
 

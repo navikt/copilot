@@ -29,3 +29,18 @@ CREATE TABLE ci_rate (
     count        INT         NOT NULL,
     PRIMARY KEY (binding_uid, window_start)
 );
+
+-- What the last apply through a binding left on each object: the expected
+-- state of the next apply. #3599 part 3 adds content and metadata hashes.
+CREATE TABLE binding_objects (
+    binding_uid          UUID        NOT NULL,
+    kind                 TEXT        NOT NULL,
+    namespace            TEXT        NOT NULL,
+    name                 TEXT        NOT NULL,
+    object_uid           UUID        NOT NULL,
+    published_generation INT,
+    pending_generation   INT,
+    created_by_binding   BOOLEAN     NOT NULL,
+    updated_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (binding_uid, kind, namespace, name)
+);

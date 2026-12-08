@@ -108,6 +108,12 @@ func (e *apisEnv) postApply(body string, mut func(map[string]any)) (code int, re
 
 func (e *apisEnv) postApplyRaw(body string, mut func(map[string]any)) (int, string, string) {
 	e.t.Helper()
+	code, reason, raw, _ := e.postApplyResp(body, mut)
+	return code, reason, raw
+}
+
+func (e *apisEnv) postApplyResp(body string, mut func(map[string]any)) (int, string, string, http.Header) {
+	e.t.Helper()
 	jti := fmt.Sprintf("apply-%d", jtiSeq.Add(1))
 	req, _ := http.NewRequest(http.MethodPost, e.url+applySetsPath, strings.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+ciEntra)
@@ -126,7 +132,7 @@ func (e *apisEnv) postApplyRaw(body string, mut func(map[string]any)) (int, stri
 	raw, _ := io.ReadAll(resp.Body)
 	var st struct{ Reason string }
 	_ = json.Unmarshal(raw, &st)
-	return resp.StatusCode, st.Reason, string(raw)
+	return resp.StatusCode, st.Reason, string(raw), resp.Header
 }
 
 func (e *apisEnv) wantApply(code int, reason, body string, mut func(map[string]any)) {

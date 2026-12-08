@@ -133,6 +133,8 @@ type applyStatus struct {
 		Results  []applyResult `json:"results"`
 		Drift    []drift       `json:"drift"`
 		Replayed bool          `json:"replayed"`
+		// Causes without results is a validation-only dry run: the core checked the set, nothing is live.
+		Causes *[]json.RawMessage `json:"causes"`
 	} `json:"status"`
 }
 
@@ -258,6 +260,14 @@ func renderSuccess(v view, resp *response, submitted []object) summary {
 	var as applyStatus
 	if json.Unmarshal(resp.body, &as) != nil || as.Status == nil {
 		return fail(v, txtUnexpected, txtUnexpected.text)
+	}
+	if v.dryRun && as.Status.Results == nil && as.Status.Causes != nil && len(*as.Status.Causes) == 0 {
+		s := summary{ok: true}
+		s.title(v)
+		s.b.WriteString("Sjekket, ingen endring publisert.\n")
+		ignoredList(&s, v)
+		s.footer(v)
+		return s
 	}
 	want := map[ident]bool{}
 	for _, o := range submitted {

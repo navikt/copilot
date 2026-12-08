@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -129,6 +130,13 @@ func (s *server) validateApplyObject(b bindingRow, o *applyObject) error {
 	if o.Metadata.Namespace != b.Metadata.Namespace {
 		return stErr(http.StatusForbidden, ReasonNamespaceMismatch, "%s: every object must be in the binding's namespace", o.field())
 	}
+	// The same 422 as PUT. CI never writes labels or annotations, but a set PUT would refuse is refused here too.
+	if !dnsLabelRegex.MatchString(o.Metadata.Name) {
+		return invalid("metadata.name", "must be a lowercase DNS label")
+	}
+	if err := validateMeta(o.Metadata); err != nil {
+		return err
+	}
 	spec, sv, err := validateServerSpec(s.cluster, s.operatorTeam, o.Metadata.Namespace, o.Metadata.Name, o.Spec)
 	if err != nil {
 		return err
@@ -143,9 +151,13 @@ func (s *server) validateApplyObject(b bindingRow, o *applyObject) error {
 
 // ciKillSwitch refuses while the global switch is on. shortcut: scope ci comes with #3601; until then only
 // global stops CI. A failed read is an error, never "off".
-func (d *DB) ciKillSwitch(ctx context.Context) error {
+func (d *DB) ciKillSwitch(ctx context.Context) error { return ciKillSwitchIn(ctx, d.pool) }
+
+func ciKillSwitchIn(ctx context.Context, q interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}) error {
 	var on bool
-	if err := d.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM runtime_kill_switches WHERE scope IN ('global', 'ci'))`).Scan(&on); err != nil {
+	if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM runtime_kill_switches WHERE scope IN ('global', 'ci'))`).Scan(&on); err != nil {
 		return err
 	}
 	if on {
@@ -206,12 +218,21 @@ type applyOutcome struct {
 // applyObjects is design phase B: one transaction for the whole set. The advisory lock on (binding, sha)
 // comes before the binding lock, the replay check after it; every server row is locked, sorted, before
 // submitServerTx can take the route lock.
-func (d *DB) applyObjects(ctx context.Context, c caller, gh *auth.GitHubClaims, uid, bodyHash string, objs []applyObject,
-	requestID string, dev bool) (applyOutcome, error) {
+// workflowOK re-checks the token's workflow SHA against the allow-list before a stored result is returned.
+func (d *DB) applyObjects(ctx context.Context, c caller, gh *auth.GitHubClaims, uid, bodyHash string, decl *declaration, objs []applyObject,
+	requestID string, dev bool, workflowOK func() bool) (applyOutcome, error) {
 	var out applyOutcome
 	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
 		out = applyOutcome{}
 		if err := startApplyTx(ctx, tx); err != nil {
+			return err
+		}
+		// Shared kill-switch lock first (lock order as for jobs): an engage waits for this apply, and an apply
+		// that waited for an engage sees the switch on.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(`+killSwitchLock+`)`); err != nil {
+			return busy(err)
+		}
+		if err := ciKillSwitchIn(ctx, tx); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "applyset:"+uid+":"+gh.SHA); err != nil {
@@ -229,6 +250,8 @@ func (d *DB) applyObjects(ctx context.Context, c caller, gh *auth.GitHubClaims, 
 		switch {
 		case err == nil && storedHash != bodyHash:
 			return conflict("spec", ReasonOperationConflict, "this commit was applied with a different body")
+		case err == nil && !workflowOK():
+			return auth.ErrWorkflowNotAllowed
 		case err == nil:
 			var o applySetOut
 			if err = json.Unmarshal(stored, &o); err != nil {
@@ -255,8 +278,8 @@ func (d *DB) applyObjects(ctx context.Context, c caller, gh *auth.GitHubClaims, 
 		rows := make([]serverRow, len(objs))
 		created := make([]bool, len(objs))
 		for i, o := range objs {
-			tag, ierr := tx.Exec(ctx, `INSERT INTO servers (namespace, name, status, labels, annotations) VALUES ($1, $2, 'draft', $3::jsonb, $4::jsonb) ON CONFLICT DO NOTHING`,
-				o.sv.Namespace, o.sv.Name, jsonText(o.Metadata.Labels), jsonText(o.Metadata.Annotations))
+			tag, ierr := tx.Exec(ctx, `INSERT INTO servers (namespace, name, status, labels, annotations) VALUES ($1, $2, 'draft', '{}', '{}') ON CONFLICT DO NOTHING`,
+				o.sv.Namespace, o.sv.Name)
 			if ierr != nil {
 				return busy(ierr)
 			}
@@ -270,7 +293,7 @@ func (d *DB) applyObjects(ctx context.Context, c caller, gh *auth.GitHubClaims, 
 			if created[i] {
 				continue
 			}
-			reason, gerr := outsideGit(ctx, tx, uid, rows[i], o.hash)
+			reason, gerr := expectedState(ctx, tx, uid, rows[i], o.hash)
 			if gerr != nil {
 				return gerr
 			}
@@ -287,8 +310,17 @@ func (d *DB) applyObjects(ctx context.Context, c caller, gh *auth.GitHubClaims, 
 		code := http.StatusOK
 		var counts = map[string]int{}
 		for i, o := range objs {
-			r, serr := submitServerTx(ctx, tx, c, rows[i], o.Metadata, o.Spec, o.sv, created[i], dev)
+			// CI never manages labels or annotations: the row keeps what /fleet set.
+			m := o.Metadata
+			m.Labels, m.Annotations = nil, nil
+			if jerr := errors.Join(json.Unmarshal([]byte(rows[i].Labels), &m.Labels), json.Unmarshal([]byte(rows[i].Annots), &m.Annotations)); jerr != nil {
+				return jerr
+			}
+			r, serr := submitServerTx(ctx, tx, c, rows[i], m, o.Spec, o.sv, created[i], dev)
 			if serr != nil {
+				return ciSafe(serr)
+			}
+			if serr = recordObject(ctx, tx, uid, o.sv.Namespace, o.sv.Name, created[i]); serr != nil {
 				return serr
 			}
 			if r.Outcome != outcomeUnchanged {
@@ -305,9 +337,10 @@ func (d *DB) applyObjects(ctx context.Context, c caller, gh *auth.GitHubClaims, 
 			ON CONFLICT (binding_uid) DO UPDATE SET last_sha = $2, last_iat = $3, updated_at = now()`, uid, gh.SHA, gh.IssuedAt); err != nil {
 			return err
 		}
-		sources := make([]any, len(objs))
-		for i, o := range objs {
-			sources[i] = map[string]any{"kind": "MCPServer", "namespace": o.sv.Namespace, "name": o.sv.Name, "source": o.Source}
+		// Unverified until #3772.
+		sources := []any{map[string]any{"kind": bindingKind, "namespace": decl.Metadata.Namespace, "name": decl.Metadata.Name, "source": decl.Source}}
+		for _, o := range objs {
+			sources = append(sources, map[string]any{"kind": "MCPServer", "namespace": o.sv.Namespace, "name": o.sv.Name, "source": o.Source})
 		}
 		if out.body, err = json.Marshal(res); err != nil {
 			return err
@@ -341,17 +374,17 @@ var outsideGitText = map[string]string{
 	ReasonChangedOutsideGit:  "Gjør repoet likt /fleet, eller angre endringen i /fleet.",
 }
 
-// outsideGit is the expected-state guard on a locked row this transaction did not create. A live pending
-// draft from a person with other content: PersonDraftPending. No generation ever came through this binding:
-// ExistsOutsideGit (never adopted). The newest generation is not this binding's and the content is not what
-// is live: ChangedOutsideGit. shortcut: generations only, not labels or uid; binding_objects replaces this
-// in #3599 part 3.
-func outsideGit(ctx context.Context, tx pgx.Tx, uid string, row serverRow, hash string) (string, error) {
+// expectedState is the interim expected-state guard on a locked row this transaction did not create;
+// binding_objects gets content and metadata hashes in #3599 part 3. A live pending draft from a person with
+// other content: PersonDraftPending. No row for this binding: ExistsOutsideGit (never adopted). Revoked, or
+// uid, published or pending pointer unlike what the last apply left (a /fleet edit, rollback or recreate):
+// ChangedOutsideGit, unless the content equals what is published (recovery; the state is then recorded).
+// Approval of this binding's pending generation since then is expected.
+func expectedState(ctx context.Context, tx pgx.Tx, uid string, row serverRow, hash string) (string, error) {
 	now, err := txNow(ctx, tx)
 	if err != nil {
 		return "", err
 	}
-	live := false
 	if row.Pending != nil {
 		var h *string
 		var origin string
@@ -360,29 +393,60 @@ func outsideGit(ctx context.Context, tx pgx.Tx, uid string, row serverRow, hash 
 			row.NS, row.Name, *row.Pending).Scan(&h, &origin, &at); err != nil {
 			return "", err
 		}
-		if now.Before(at.Add(pendingValidity)) {
-			if origin == originPerson && deref(h) != hash {
-				return ReasonPersonDraftPending, nil
-			}
-			live = deref(h) == hash
+		if now.Before(at.Add(pendingValidity)) && origin == originPerson && deref(h) != hash {
+			return ReasonPersonDraftPending, nil
 		}
 	}
-	var ours, newestOurs bool
-	var published *string
-	if err = tx.QueryRow(ctx, `SELECT
-			EXISTS (SELECT 1 FROM server_versions WHERE namespace = $1 AND name = $2 AND binding_uid = $3::uuid),
-			COALESCE((SELECT binding_uid = $3::uuid FROM server_versions WHERE namespace = $1 AND name = $2 ORDER BY version DESC LIMIT 1), false),
-			(SELECT spec_hash FROM server_versions WHERE namespace = $1 AND name = $2 AND version = $4)`,
-		row.NS, row.Name, uid, row.Published).Scan(&ours, &newestOurs, &published); err != nil {
-		return "", err
-	}
-	switch {
-	case !ours:
-		return ReasonExistsOutsideGit, nil
-	case !newestOurs && !live && deref(published) != hash:
+	if row.Status == "revoked" {
 		return ReasonChangedOutsideGit, nil
 	}
-	return "", nil
+	var objUID string
+	var pub, pend *int
+	err = tx.QueryRow(ctx, `SELECT object_uid::text, published_generation, pending_generation FROM binding_objects
+		WHERE binding_uid = $1::uuid AND kind = 'MCPServer' AND namespace = $2 AND name = $3`, uid, row.NS, row.Name).Scan(&objUID, &pub, &pend)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ReasonExistsOutsideGit, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	same := func(a, b *int) bool { return a == nil && b == nil || a != nil && b != nil && *a == *b }
+	approved := pend != nil && same(row.Published, pend) && row.Pending == nil
+	if objUID == row.UID && (same(row.Published, pub) && same(row.Pending, pend) || approved) {
+		return "", nil
+	}
+	var published *string
+	if row.Published != nil {
+		if err = tx.QueryRow(ctx, `SELECT spec_hash FROM server_versions WHERE namespace = $1 AND name = $2 AND version = $3`,
+			row.NS, row.Name, *row.Published).Scan(&published); err != nil {
+			return "", err
+		}
+	}
+	if published != nil && *published == hash {
+		return "", nil
+	}
+	return ReasonChangedOutsideGit, nil
+}
+
+// recordObject stores the row as this apply left it: the expected state of the next apply.
+func recordObject(ctx context.Context, tx pgx.Tx, uid, ns, name string, created bool) error {
+	_, err := tx.Exec(ctx, `INSERT INTO binding_objects (binding_uid, kind, namespace, name, object_uid, published_generation, pending_generation, created_by_binding)
+		SELECT $1::uuid, 'MCPServer', s.namespace, s.name, s.uid, s.published_version, s.pending_version, $4 FROM servers s WHERE s.namespace = $2 AND s.name = $3
+		ON CONFLICT (binding_uid, kind, namespace, name) DO UPDATE SET object_uid = EXCLUDED.object_uid,
+			published_generation = EXCLUDED.published_generation, pending_generation = EXCLUDED.pending_generation, updated_at = now()`,
+		uid, ns, name, created)
+	return err
+}
+
+// ciSafe gives fleet-wide refusals from the shared submit path a fixed text: their message can name another
+// team's server. The detail goes to the log only.
+func ciSafe(err error) error {
+	se, ok := errors.AsType[*statusError](err)
+	if !ok || se.reason != ReasonInvalidSnapshot && se.reason != ReasonOverSnapshotBudget {
+		return err
+	}
+	slog.Warn("applyset refused by a fleet-wide check", "reason", se.reason, "detail", strings.NewReplacer("\n", " ", "\r", " ").Replace(se.msg))
+	return stErr(se.code, se.reason, "the change does not fit the fleet's route table or budget; ask the platform team")
 }
 
 // resultOf maps an outcome to the contract's results: a labels-only change is unchanged content.

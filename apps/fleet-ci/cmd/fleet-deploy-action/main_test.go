@@ -643,3 +643,22 @@ func TestNonUTF8FileNameFails(t *testing.T) {
 	}
 	mustContain(t, out.summary, "UTF-8")
 }
+
+// The core's validation-only dry-run answer, from the fixture fleet-control's handler test also asserts.
+func TestValidationOnlyDryRun(t *testing.T) {
+	body, err := os.ReadFile("../../../fleet-control/internal/api/testdata/applyset-validated.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")})
+	out := newFake(t, reply(200, string(body))).run(t, ws, map[string]string{"GITHUB_EVENT_NAME": "pull_request"})
+	if out.code != 0 {
+		t.Fatal(out.summary)
+	}
+	mustContain(t, out.summary, "Sjekket, ingen endring publisert")
+	// The same answer on a push is not a result.
+	out = newFake(t, reply(200, string(body))).run(t, ws, nil)
+	if out.code == 0 {
+		t.Fatal("a push run accepted a validation-only answer")
+	}
+}
