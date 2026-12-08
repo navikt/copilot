@@ -227,17 +227,21 @@ func TestRealPostgresCISubmitOutcomes(t *testing.T) {
 		t.Error("CI dropped a person's draft")
 	}
 
-	// CI identity is checked before anything, also when the content matches.
+	// CI identity is checked before anything, also when the content matches (a pending CI draft here).
+	other := registryServerJSON("team-b", "svc2", "no.nav.team-b/svc2")
+	if _, err = ciSubmit(t, e, "team-b", "svc2", other); err != nil {
+		t.Fatal(err)
+	}
 	var in resourceIn[MCPServerSpec]
-	_ = json.Unmarshal([]byte(labelled), &in)
-	spec, sv, err := validateServerSpec(e.srv.cluster, e.srv.operatorTeam, "team-b", "svc", in.Spec)
+	_ = json.Unmarshal([]byte(other), &in)
+	spec, sv, err := validateServerSpec(e.srv.cluster, e.srv.operatorTeam, "team-b", "svc2", in.Spec)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var audits int
 	_ = e.db.pool.QueryRow(ctx, `SELECT count(*) FROM audit_events`).Scan(&audits)
 	err = pgx.BeginFunc(ctx, e.db.pool, func(tx pgx.Tx) error {
-		row, lerr := lockServerRow(ctx, tx, "team-b", "svc")
+		row, lerr := lockServerRow(ctx, tx, "team-b", "svc2")
 		if lerr != nil {
 			return lerr
 		}
