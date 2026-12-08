@@ -24,7 +24,7 @@ const nsBase = apisPrefix + "/namespaces/"
 // Every person below has an oid from testOid. A111111 is in two teams, so
 // it can be both submitter and server owner.
 var apisTeams = staticTeams{
-	"team-a":       {"A111111", "A222222"},
+	"team-a":       {"A111111", "A222222", "A333333"},
 	"copilot":      {"A111111", "C222222"},
 	"aksel-studio": {"A111111", "A555555"},
 	"team-b":       {"B444444", "B555555"},

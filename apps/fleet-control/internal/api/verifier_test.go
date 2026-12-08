@@ -56,17 +56,17 @@ func TestRealPostgresDelegatedOrderResolvesIdentity(t *testing.T) {
 	e.exec(`UPDATE agent_profile_resources SET published_client_id = NULL`)
 	e.exec(`UPDATE agent_profile_generations SET identity_verified_at = NULL, entra_client_id = NULL, identity_issuer = NULL, identity_subject = NULL`)
 	orders := nsBase + "team-a/agentjobs"
-	e.want(201, "POST", orders, delegated("B444444"), jobJSON("team-a", "first", ""))
+	e.want(201, "POST", orders, delegated("A333333"), jobJSON("team-a", "first", ""))
 
 	const rotated = "66666666-6666-4666-8666-666666666666"
 	e.apps.set("dev-gcp:team-a:studio-api", rotated, nil)
-	e.wantReason(401, ReasonUnknownClient, "POST", orders, delegated("B444444"), jobJSON("team-a", "moved", ""))
+	e.wantReason(401, ReasonUnknownClient, "POST", orders, delegated("A333333"), jobJSON("team-a", "moved", ""))
 	// The app's new id finds the profile although the old one is published.
-	e.want(201, "POST", orders, "user:"+rotated+":B444444", jobJSON("team-a", "rotated", ""))
+	e.want(201, "POST", orders, "user:"+rotated+":A333333", jobJSON("team-a", "rotated", ""))
 
 	// Two profiles for the same app are ambiguous.
 	liveProfile(t, e.db, "team-a", "twin", "77777777-7777-4777-8777-777777777777", "Read")
-	e.wantReason(409, ReasonClientIDInUse, "POST", orders, "user:"+rotated+":B444444", jobJSON("team-a", "twin", ""))
+	e.wantReason(409, ReasonClientIDInUse, "POST", orders, "user:"+rotated+":A333333", jobJSON("team-a", "twin", ""))
 }
 
 // The team does not choose the client id: a typed one is replaced by the
