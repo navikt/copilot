@@ -90,15 +90,15 @@ func TestRealPostgresNoIdentInAnyAnswer(t *testing.T) {
 	// A stored name that is itself an ident is free text that must not pass through.
 	e.exec(`INSERT INTO runtime_kill_switches (scope, reason, set_by, set_by_operator) VALUES ('team:team-a', 'test', 'P999999', true)`)
 	e.exec(`INSERT INTO person_names (ident, name) VALUES ('A555555', 'Kari_A555555')`)
-	// An agentøkt of A111111 via /fleet with one event and one input request, so its content routes answer 200.
+	// An Autonomous agentøkt of team-a with one event and one input request, so its content routes answer 200.
 	if _, err := e.db.pool.Exec(t.Context(), `WITH s AS (INSERT INTO agent_sessions (namespace, name, profile_namespace, profile_name, profile_generation, message, created_by, orderer, person_oid,
 			trace_id, idle_expires_at, expires_at, runs, last_event_id, created_by_azp)
-		VALUES ('team-a', 'svc', 'team-a', 'p', 1, '{"text":"hei"}', $1::jsonb, $1::jsonb, $2, md5('svc'), now() + interval '7 days', now() + interval '30 days', 1, 1, $3) RETURNING uid),
+		VALUES ('team-a', 'svc', 'team-a', 'p', 1, '{"text":"hei"}', $1::jsonb, $1::jsonb, $2::text, md5('svc'), now() + interval '7 days', now() + interval '30 days', 1, 1, $3) RETURNING uid),
 		r AS (INSERT INTO agent_runs (session_uid, n, trigger, profile_generation, deadline, state) SELECT uid, 1, 'Create', 1, now(), 'Succeeded' FROM s RETURNING uid, session_uid),
 		ev AS (INSERT INTO agent_session_events (session_uid, id, type, source, data) SELECT uid, 1, 'message.completed', 'Fleet', '{"role":"user","text":"hei"}' FROM s)
 		INSERT INTO agent_input_requests (session_uid, run_uid, profile_generation, arguments_hash, approver_policy, tool, arguments, state, decided_by)
-		SELECT session_uid, uid, 1, repeat('a', 64), 'SessionPrincipal', 'opprett', '{}', 'Approved', $1::jsonb FROM r`,
-		`{"kind":"User","team":"team-a","oid":"`+testOid("A111111")+`"}`, testOid("A111111"), adminID); err != nil {
+		SELECT session_uid, uid, 1, repeat('a', 64), 'ProfileTeam', 'opprett', '{}', 'Approved', $1::jsonb FROM r`,
+		`{"kind":"User","team":"team-a","oid":"`+testOid("A111111")+`"}`, nil, adminID); err != nil {
 		t.Fatal(err)
 	}
 	b := e.submitBinding(201, "b2", "", "assistant", "dev-gcp:aksel-studio:twin-api")

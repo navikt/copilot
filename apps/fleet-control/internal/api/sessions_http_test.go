@@ -222,6 +222,10 @@ func TestRealPostgresDecisionDelegated(t *testing.T) {
 	if rec := decide(e, delegated("A111111"), "dec", id, strings.Repeat("b", 64)); rec.Code != http.StatusConflict {
 		t.Errorf("other hash = %d, want 409", rec.Code)
 	}
+	wrong := e.pendingRequestOnNewRun("dec", "ProfileTeam")
+	if rec := decide(e, delegated("A222222"), "dec", wrong, argsHash); rec.Code != http.StatusNotFound {
+		t.Errorf("ProfileTeam request on a Delegated agentøkt = %d, want 404", rec.Code)
+	}
 	if rec := decide(e, userTok("A222222"), "dec", id, argsHash); rec.Code != http.StatusNotFound {
 		t.Errorf("team member = %d, want 404", rec.Code)
 	}
@@ -301,8 +305,8 @@ func streamIDs(t *testing.T, e *runEnv, name, lastID string) []string {
 	}
 	rec := httptest.NewRecorder()
 	e.h.ServeHTTP(rec, req)
-	if rec.Code != 200 {
-		t.Fatalf("stream = %d %s", rec.Code, rec.Body)
+	if rec.Code != 200 || rec.Result().Header.Get("Content-Type") != "text/event-stream" || rec.Result().Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("stream = %d %v %s", rec.Code, rec.Result().Header, rec.Body)
 	}
 	var ids []string
 	for _, m := range sseID.FindAllStringSubmatch(rec.Body.String(), -1) {
@@ -342,7 +346,16 @@ func TestRealPostgresSessionEventStream(t *testing.T) {
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &page)
 	if rec.Code != 200 || len(page.Items) != 1 || page.Items[0].ID != "2" || page.Metadata["continue"] == "" {
-		t.Errorf("JSON page = %d %s", rec.Code, rec.Body)
+		t.Fatalf("JSON page = %d %s", rec.Code, rec.Body)
+	}
+	rec = do(t, e.h, http.MethodGet, sessBase+"/s1/events?limit=1&continue="+page.Metadata["continue"], delegated("A111111"), "")
+	page.Items = nil
+	_ = json.Unmarshal(rec.Body.Bytes(), &page)
+	if len(page.Items) != 1 || page.Items[0].ID != "3" {
+		t.Errorf("next page = %s, want event 3", rec.Body)
+	}
+	if got := strings.Join(streamIDs(t, e, "s1", "3"), ","); got != "" {
+		t.Errorf("reconnect after session.closed = %s, want nothing and the end", got)
 	}
 	if rec := do(t, e.h, http.MethodGet, sessBase+"/s1/events?after=x", delegated("A111111"), ""); rec.Code != http.StatusBadRequest {
 		t.Errorf("after=x = %d, want 400", rec.Code)
@@ -353,6 +366,8 @@ func TestRealPostgresSessionEventStream(t *testing.T) {
 func TestRealPostgresSessionTermination(t *testing.T) {
 	e := sessEnv(t)
 	e.create(delegated("A111111"), "k1", "studio")
+	e.exec(`INSERT INTO agent_input_requests (session_uid, run_uid, profile_generation, arguments_hash, approver_policy, tool, arguments)
+		SELECT session_uid, uid, 1, repeat('a', 64), 'SessionPrincipal', 'x', '{}' FROM agent_runs WHERE session_uid = $1`, e.sessionUID("k1"))
 	if rec := do(t, e.h, http.MethodPost, sessBase+"/k1/termination", userTok("C333333"), `{"mode":"Cancel"}`); rec.Code != http.StatusNotFound {
 		t.Errorf("other team = %d, want 404", rec.Code)
 	}
@@ -364,6 +379,9 @@ func TestRealPostgresSessionTermination(t *testing.T) {
 	}
 	if got := e.scalar(`SELECT count(*)::text FROM run_tokens t JOIN agent_runs r ON r.uid = t.run_uid JOIN agent_sessions s ON s.uid = r.session_uid WHERE s.name = 'k1'`); got != "0" {
 		t.Errorf("tokens left = %s", got)
+	}
+	if got := e.scalar(`SELECT string_agg(state, ',') FROM agent_input_requests WHERE session_uid = $1`, e.sessionUID("k1")); got != "Expired" {
+		t.Errorf("pending request after termination = %s, want Expired", got)
 	}
 	if rec := do(t, e.h, http.MethodPost, sessBase+"/k1/messages", delegated("A111111"), `{"text":"hei"}`); rec.Code != http.StatusConflict {
 		t.Errorf("message to a closed agentøkt = %d, want 409", rec.Code)
@@ -437,4 +455,14 @@ func TestSessionVisibilityValidation(t *testing.T) {
 	if _, err := validateProfileSpec(spec); err == nil || !strings.Contains(err.Error(), "sessionVisibility") {
 		t.Errorf("Delegated with sessionVisibility: err = %v", err)
 	}
+}
+
+// pendingRequestOnNewRun stores a pending request on a fresh ended run (one pending request per run).
+func (e *runEnv) pendingRequestOnNewRun(name, policy string) string {
+	e.t.Helper()
+	uid := e.sessionUID(name)
+	return e.scalar(`WITH r AS (INSERT INTO agent_runs (session_uid, n, trigger, profile_generation, deadline, state)
+			SELECT $1, (SELECT max(n) + 100 FROM agent_runs WHERE session_uid = $1), 'Message', 1, now(), 'Succeeded' RETURNING uid)
+		INSERT INTO agent_input_requests (session_uid, run_uid, profile_generation, arguments_hash, approver_policy, tool, arguments)
+		SELECT $1, r.uid, 1, $2, $3, 'opprett', '{}' FROM r RETURNING id::text`, uid, argsHash, policy)
 }

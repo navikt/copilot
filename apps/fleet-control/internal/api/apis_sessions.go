@@ -17,7 +17,7 @@ type AgentSessionSpec struct {
 	AgentProfile SessionProfileRef `json:"agentProfile"`
 	Execution    string            `json:"execution,omitempty"`
 	Title        string            `json:"title,omitempty"`
-	Message      SessionMessage    `json:"message"`
+	Message      *SessionMessage   `json:"message,omitempty"`
 }
 
 // SessionMessage is the text a person sends; attachments name artifacts (lane 2).

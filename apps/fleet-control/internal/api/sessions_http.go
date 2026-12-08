@@ -210,7 +210,8 @@ func (s sessionRow) object(ctx context.Context, content bool) AgentSession {
 			out.Spec.Title = *s.Title
 		}
 		if s.Message != nil {
-			_ = json.Unmarshal([]byte(*s.Message), &out.Spec.Message)
+			out.Spec.Message = &SessionMessage{}
+			_ = json.Unmarshal([]byte(*s.Message), out.Spec.Message)
 		}
 	}
 	return out
@@ -250,6 +251,15 @@ func (d *DB) auditContentRead(ctx context.Context, c caller, s sessionRow, what 
 	return pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
 		return sessionAudit(ctx, tx, c, "session_content_read", s, "", map[string]any{"read": what})
 	})
+}
+
+// closeSessionExtras finishes closing an agentøkt: pending input requests expire (part 2) and the stream
+// gets session.closed, which ends every open SSE connection.
+func closeSessionExtras(ctx context.Context, tx pgx.Tx, sessionUID, reason string) error {
+	if _, err := tx.Exec(ctx, `UPDATE agent_input_requests SET state = 'Expired' WHERE session_uid = $1 AND state = 'Pending'`, sessionUID); err != nil {
+		return err
+	}
+	return appendEvent(ctx, tx, sessionUID, "", "session.closed", map[string]any{"reason": reason})
 }
 
 // appendEvent stores one event; ids only grow per agentøkt (part 3).
@@ -353,7 +363,7 @@ func (s *server) listSessions(w http.ResponseWriter, r *http.Request, c caller, 
 	}
 	// An app lists only what it started; via /fleet the team and team copilot list all, as metadata.
 	rows, err := db.pool.Query(r.Context(), `SELECT `+sessionCols+` FROM agent_sessions s
-		WHERE s.namespace = $1 AND s.name > $2 AND ($3 = '' OR s.created_by_azp = $3) ORDER BY s.name LIMIT $4`, ns, after.Name, c.ClientID, limit+1)
+		WHERE s.namespace = $1 AND s.name > $2 AND ($3 = '' OR (s.created_by_azp = $3 AND s.person_oid = $5)) ORDER BY s.name LIMIT $4`, ns, after.Name, c.ClientID, limit+1, c.Oid)
 	if err != nil {
 		return err
 	}
@@ -436,7 +446,10 @@ func (s *server) createSession(w http.ResponseWriter, r *http.Request, c caller,
 	case len(spec.Title) > 200:
 		return invalid("spec.title", "at most 200 bytes")
 	}
-	if err = validMessage(spec.Message); err != nil {
+	if spec.Message == nil {
+		return invalid("spec.message.text", "is required")
+	}
+	if err = validMessage(*spec.Message); err != nil {
 		return err
 	}
 	var gen int64
@@ -484,15 +497,8 @@ func (s *server) createSession(w http.ResponseWriter, r *http.Request, c caller,
 			return err
 		}
 		if b != nil {
-			if _, err = tx.Exec(ctx, `SELECT 1 FROM workload_binding_resources WHERE namespace = $1 AND name = $2 FOR UPDATE`, b.NS, b.Name); err != nil {
+			if err = lockLiveBinding(ctx, tx, b); err != nil {
 				return err
-			}
-			var bound bool
-			if err = tx.QueryRow(ctx, `SELECT EXISTS (`+liveBindingSQL+` AND r.uid = $2::uuid AND r.published_generation = $3)`, b.ClientID, b.UID, b.Gen).Scan(&bound); err != nil {
-				return err
-			}
-			if !bound {
-				return stErr(http.StatusForbidden, ReasonBindingNotReady, "workload binding %s no longer binds this app", b.Name)
 			}
 		}
 		if err = checkProfileLive(ctx, tx, sess); err != nil {
@@ -529,7 +535,7 @@ func (s *server) createSession(w http.ResponseWriter, r *http.Request, c caller,
 	}
 	created, err := db.sessionByName(ctx, ns, sess.Name, false)
 	if err == nil {
-		writeObject(w, http.StatusCreated, created.object(ctx, true))
+		writeObject(w, http.StatusCreated, created.object(ctx, created.contentFor(c)))
 	}
 	return err
 }
@@ -550,9 +556,50 @@ func actableSession(ctx context.Context, tx pgx.Tx, ns, name string) (sessionRow
 	return sess, nil
 }
 
+// lockForRun takes the locks a new kjøring needs, in the order create, publish and revoke take them: the
+// kill-switch lock, the app's binding (rechecked live and still on this profile), the profile (rechecked
+// live at the agentøkt's generation), then the agentøkt row. Under the agentøkt lock no other run can start.
+func lockForRun(ctx context.Context, tx pgx.Tx, b *boundBinding, peek sessionRow) (sessionRow, error) {
+	if err := lockSwitchAndCheck(ctx, tx, peek.NS); err != nil {
+		return peek, err
+	}
+	if b != nil {
+		if err := lockLiveBinding(ctx, tx, b); err != nil {
+			return peek, err
+		}
+		if b.Profile != peek.ProfileName {
+			return peek, stErr(http.StatusForbidden, ReasonBindingNotReady, "workload binding %s now binds this app to another agent profile", b.Name)
+		}
+	}
+	if err := checkProfileLive(ctx, tx, peek); err != nil {
+		return peek, err
+	}
+	sess, err := actableSession(ctx, tx, peek.NS, peek.Name)
+	if err == nil && sess.UID != peek.UID {
+		err = errV1NotFound
+	}
+	return sess, err
+}
+
+// lockLiveBinding locks the app's binding and refuses if it no longer binds the app at the same generation.
+func lockLiveBinding(ctx context.Context, tx pgx.Tx, b *boundBinding) error {
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM workload_binding_resources WHERE namespace = $1 AND name = $2 FOR UPDATE`, b.NS, b.Name); err != nil {
+		return err
+	}
+	var bound bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (`+liveBindingSQL+` AND r.uid = $2::uuid AND r.published_generation = $3)`, b.ClientID, b.UID, b.Gen).Scan(&bound); err != nil {
+		return err
+	}
+	if !bound {
+		return stErr(http.StatusForbidden, ReasonBindingNotReady, "workload binding %s no longer binds this app", b.Name)
+	}
+	return nil
+}
+
 func (s *server) postMessage(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
 	ctx, ns, name := r.Context(), r.PathValue("namespace"), r.PathValue("name")
-	if _, err := sessionScope(ctx, db, c, ns); err != nil {
+	b, err := sessionScope(ctx, db, c, ns)
+	if err != nil {
 		return err
 	}
 	var m SessionMessage
@@ -575,29 +622,19 @@ func (s *server) postMessage(w http.ResponseWriter, r *http.Request, c caller, d
 	tok := s.runToken(ctx, r, peek, c, runUID, deadline)
 	var sess sessionRow
 	err = pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
-		if err = lockSwitchAndCheck(ctx, tx, ns); err != nil {
-			return err
-		}
-		if sess, err = actableSession(ctx, tx, ns, name); err != nil {
+		if sess, err = lockForRun(ctx, tx, b, peek); err != nil {
 			return err
 		}
 		switch {
-		case sess.UID != peek.UID:
-			return errV1NotFound
 		case sess.CurrentRun != nil:
 			return conflict("", ReasonRunInProgress, "a kjøring is in progress; interrupt it or wait")
 		case sess.Pending:
 			return conflict("", ReasonConflict, "an input request is waiting for a decision")
 		}
-		if err = checkProfileLive(ctx, tx, sess); err != nil {
-			return err
-		}
 		if err = startRun(ctx, tx, c, sess, runUID, TriggerMessage, "", deadline, tok); err != nil {
 			return err
 		}
-		if _, err = tx.Exec(ctx, `UPDATE agent_sessions SET message = $2::jsonb WHERE uid = $1`, sess.UID, mustJSON(m)); err != nil {
-			return err
-		}
+		// spec.message stays the first message (spec is locked); later turns live in the event stream.
 		return appendEvent(ctx, tx, sess.UID, runUID, "message.completed", map[string]any{"role": "user", "text": m.Text})
 	})
 	if err == nil {
@@ -627,7 +664,8 @@ func (s *server) decideInput(w http.ResponseWriter, r *http.Request, c caller, d
 	if !uuidRegex.MatchString(id) {
 		return errV1NotFound
 	}
-	if _, err := sessionScope(ctx, db, c, ns); err != nil {
+	b, err := sessionScope(ctx, db, c, ns)
+	if err != nil {
 		return err
 	}
 	var req DecisionRequest
@@ -655,26 +693,28 @@ func (s *server) decideInput(w http.ResponseWriter, r *http.Request, c caller, d
 	deadline := time.Now().Add(db.maxRuntimeOrDefault())
 	var tok *sealedToken
 	if policy == "SessionPrincipal" {
-		tok = s.runToken(ctx, r, peek, c, runUID, deadline)
+		// The approved call runs as the person: without a sealed token the approval would be spent for nothing.
+		if tok = s.runToken(ctx, r, peek, c, runUID, deadline); tok == nil || tok.cause != "" {
+			return stErr(http.StatusServiceUnavailable, ReasonServiceUnavailable, "the person's token for the approved call could not be stored; try again")
+		}
 	}
 	var sess sessionRow
 	err = pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
-		if err = lockSwitchAndCheck(ctx, tx, ns); err != nil {
+		if sess, err = lockForRun(ctx, tx, b, peek); err != nil {
 			return err
 		}
-		if sess, err = actableSession(ctx, tx, ns, name); err != nil {
-			return err
-		}
-		var state, hash string
+		var state, hash, lockedPolicy string
 		var gen int64
-		if err = tx.QueryRow(ctx, `SELECT state, arguments_hash, profile_generation FROM agent_input_requests WHERE id = $1 AND session_uid = $2 FOR UPDATE`, id, sess.UID).
-			Scan(&state, &hash, &gen); err != nil {
+		if err = tx.QueryRow(ctx, `SELECT state, arguments_hash, profile_generation, approver_policy FROM agent_input_requests WHERE id = $1 AND session_uid = $2 FOR UPDATE`, id, sess.UID).
+			Scan(&state, &hash, &gen, &lockedPolicy); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return errV1NotFound
 			}
 			return err
 		}
 		switch {
+		case lockedPolicy != policy:
+			return errV1NotFound
 		case state != "Pending":
 			return conflict("", ReasonConflict, "the input request is %s, not Pending", state)
 		case hash != req.ArgumentsHash:
@@ -683,9 +723,6 @@ func (s *server) decideInput(w http.ResponseWriter, r *http.Request, c caller, d
 			return conflict("", ReasonProfileChanged, "the agent profile changed after the request; start again")
 		case sess.CurrentRun != nil:
 			return conflict("", ReasonRunInProgress, "a kjøring is in progress")
-		}
-		if err = checkProfileLive(ctx, tx, sess); err != nil {
-			return err
 		}
 		if err = startRun(ctx, tx, c, sess, runUID, TriggerDecision, id, deadline, tok); err != nil {
 			return err
@@ -710,14 +747,21 @@ func (s *server) decideInput(w http.ResponseWriter, r *http.Request, c caller, d
 func mayDecide(s sessionRow, policy string, c caller) error {
 	switch policy {
 	case "SessionPrincipal":
-		if s.delegated() && c.Oid == *s.PersonOid && c.Azp == s.CreatedByAzp {
+		if !s.delegated() {
+			return errV1NotFound
+		}
+		// Approval happens in the team's app, never in /fleet (part 5, 14.11).
+		if c.ClientID != "" && c.Oid == *s.PersonOid && c.Azp == s.CreatedByAzp {
 			return nil
 		}
-		if s.delegated() && c.Oid == *s.PersonOid {
+		if c.Oid == *s.PersonOid {
 			// The person, through another app or /fleet: approval happens in the app that started it.
 			return stErr(http.StatusForbidden, ReasonForbidden, "answer this request in the app that started the agentøkt")
 		}
 	case "ProfileTeam":
+		if s.delegated() {
+			return errV1NotFound
+		}
 		// Membership now, from this request's team lookup; apisFor has already refused an app token.
 		if c.in(s.NS) {
 			return nil
@@ -760,6 +804,17 @@ func (s *server) stopSession(terminate bool) apisHandler {
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return err
 			}
+			// A message or decision inserts its run under the agentøkt lock; once we hold it, read again so a run
+			// that started after the scan above is stopped too.
+			if _, err = tx.Exec(ctx, `SELECT 1 FROM agent_sessions WHERE uid = $1 FOR UPDATE`, sess.UID); err != nil {
+				return err
+			}
+			if run == "" {
+				err = tx.QueryRow(ctx, `SELECT uid::text FROM agent_runs WHERE session_uid = $1 AND state IN ('Queued', 'Running') FOR UPDATE`, sess.UID).Scan(&run)
+				if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+					return err
+				}
+			}
 			// shortcut: Cancel ends the kjøring at once like Kill; the adapter's 30 s to save state comes with the runtime's cancel delivery.
 			if run != "" {
 				if _, err = tx.Exec(ctx, `UPDATE agent_runs SET stopped_by = $2::jsonb WHERE uid = $1`, run, by); err != nil {
@@ -775,7 +830,7 @@ func (s *server) stopSession(terminate bool) apisHandler {
 					return updErr
 				}
 				if tag.RowsAffected() == 1 {
-					if err = appendEvent(ctx, tx, sess.UID, "", "session.closed", map[string]any{"reason": closed}); err != nil {
+					if err = closeSessionExtras(ctx, tx, sess.UID, closed); err != nil {
 						return err
 					}
 				}
@@ -787,7 +842,7 @@ func (s *server) stopSession(terminate bool) apisHandler {
 		}
 		sess, err = db.sessionByName(ctx, ns, name, false)
 		if err == nil {
-			writeObject(w, http.StatusOK, sess.object(ctx, sess.contentFor(c)))
+			writeObject(w, http.StatusOK, sess.object(ctx, false))
 		}
 		return err
 	}
@@ -858,9 +913,14 @@ func (s *server) sessionEvents(w http.ResponseWriter, r *http.Request, c caller,
 		return err
 	}
 	if !strings.Contains(r.Header.Get("Accept"), "text/event-stream") {
-		limit, _, pageErr := parsePage(r)
-		if pageErr != nil {
+		limit, cur, pageErr := parsePage(r)
+		switch {
+		case pageErr != nil:
 			return pageErr
+		case cur.Name != "" || cur.Namespace != "":
+			return stErr(http.StatusBadRequest, ReasonBadRequest, "invalid continue")
+		case cur.ID > 0:
+			after = max(after, cur.ID)
 		}
 		events, evErr := db.eventsAfter(ctx, sess, after, limit+1)
 		if evErr != nil {
@@ -870,13 +930,13 @@ func (s *server) sessionEvents(w http.ResponseWriter, r *http.Request, c caller,
 		return nil
 	}
 	rc := http.NewResponseController(w)
-	if err = rc.Flush(); err != nil {
-		return stErr(http.StatusNotAcceptable, ReasonBadRequest, "streaming is not supported on this connection")
-	}
+	// Headers before the first flush: a flush commits them.
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
-	_ = rc.Flush()
+	if err = rc.Flush(); err != nil {
+		return nil
+	}
 	poll, keepAlive, access := time.NewTicker(ssePoll), time.NewTicker(sseKeepAlive), time.NewTicker(sseAccessInterval)
 	defer poll.Stop()
 	defer keepAlive.Stop()
@@ -901,6 +961,13 @@ func (s *server) sessionEvents(w http.ResponseWriter, r *http.Request, c caller,
 		_ = rc.Flush()
 		if len(events) == eventPageSize {
 			continue
+		}
+		if len(events) == 0 {
+			// Caught up on a closed agentøkt (also one reconnecting after session.closed): nothing more comes.
+			now, err := db.sessionByName(ctx, ns, name, false)
+			if err != nil || now.UID != sess.UID || now.ClosedAt != nil {
+				return nil
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -943,14 +1010,15 @@ func (s *server) listInputRequests(w http.ResponseWriter, r *http.Request, c cal
 		return err
 	}
 	approverOnly := !sess.delegated() && sess.Visibility == VisibilityApproverOnly && c.ClientID == "" && c.in(sess.NS)
-	if !sess.contentFor(c) && !approverOnly {
+	// /fleet never shows the arguments of a Delegated agentøkt (part 14.11), even to its person.
+	if (!sess.contentFor(c) && !approverOnly) || (sess.delegated() && c.ClientID == "") {
 		return errV1NotFound
 	}
 	if err = db.auditContentRead(ctx, c, sess, "inputrequests"); err != nil {
 		return err
 	}
 	rows, err := db.pool.Query(ctx, `SELECT id::text, state, run_uid::text, tool, arguments::text, arguments_hash, approver_policy, profile_generation, created_at
-		FROM agent_input_requests WHERE session_uid = $1 AND ($2 = false OR state = 'Pending') ORDER BY created_at, id`, sess.UID, approverOnly && !sess.contentFor(c))
+		FROM agent_input_requests WHERE session_uid = $1 AND ($2 = false OR (state = 'Pending' AND approver_policy = 'ProfileTeam')) ORDER BY created_at, id`, sess.UID, approverOnly && !sess.contentFor(c))
 	if err != nil {
 		return err
 	}

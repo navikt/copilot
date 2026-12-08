@@ -553,8 +553,12 @@ func lockWorkloads(ctx context.Context, tx pgx.Tx, ns, name string, gen int) err
 // narrows (gen set) or is revoked (gen nil). A revoked binding also closes those agentøkter: the app that
 // owns them can no longer reach them.
 func cancelBindingJobs(ctx context.Context, tx pgx.Tx, c caller, ns, name string, gen *int, reason string) error {
+	// A narrowing (gen set) stops only the apps that are no longer live in generation gen.
 	rows, err := tx.Query(ctx, `SELECT r.uid::text FROM agent_runs r JOIN agent_sessions s ON s.uid = r.session_uid
-		WHERE s.binding_namespace = $1 AND s.binding_name = $2 AND r.state IN ('Queued', 'Running') ORDER BY r.uid FOR UPDATE OF r`, ns, name)
+		WHERE s.binding_namespace = $1 AND s.binding_name = $2 AND r.state IN ('Queued', 'Running')
+		  AND ($3::int IS NULL OR NOT EXISTS (SELECT 1 FROM workload_binding_workloads w WHERE w.namespace = $1 AND w.name = $2
+		      AND w.generation = $3 AND w.client_id::text = s.created_by_azp))
+		ORDER BY r.uid FOR UPDATE OF r`, ns, name, gen)
 	if err != nil {
 		return err
 	}
@@ -570,9 +574,21 @@ func cancelBindingJobs(ctx context.Context, tx pgx.Tx, c caller, ns, name string
 	if gen != nil {
 		return nil
 	}
-	_, err = tx.Exec(ctx, `UPDATE agent_sessions SET closed_at = now(), closed_reason = 'Killed', stopped_by = $3::jsonb
-		WHERE binding_namespace = $1 AND binding_name = $2 AND closed_at IS NULL`, ns, name, mustJSON(map[string]string{"kind": "System", "name": "fleet-control", "reason": reason}))
-	return err
+	rows, err = tx.Query(ctx, `UPDATE agent_sessions SET closed_at = now(), closed_reason = 'Killed', stopped_by = $3::jsonb
+		WHERE binding_namespace = $1 AND binding_name = $2 AND closed_at IS NULL RETURNING uid::text`, ns, name, mustJSON(map[string]string{"kind": "System", "name": "fleet-control", "reason": reason}))
+	if err != nil {
+		return err
+	}
+	closed, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, uid := range closed {
+		if err = closeSessionExtras(ctx, tx, uid, "Killed"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // revokeWB stops the binding at once: its workloads are no longer live,

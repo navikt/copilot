@@ -241,9 +241,21 @@ func killProfileRuns(ctx context.Context, tx pgx.Tx, c caller, ns, name, closedR
 			return endErr
 		}
 	}
-	_, err = tx.Exec(ctx, `UPDATE agent_sessions SET closed_at = now(), closed_reason = $3
-		WHERE profile_namespace = $1 AND profile_name = $2 AND closed_at IS NULL`, ns, name, closedReason)
-	return err
+	rows, err = tx.Query(ctx, `UPDATE agent_sessions SET closed_at = now(), closed_reason = $3
+		WHERE profile_namespace = $1 AND profile_name = $2 AND closed_at IS NULL RETURNING uid::text`, ns, name, closedReason)
+	if err != nil {
+		return err
+	}
+	closed, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, uid := range closed {
+		if err = closeSessionExtras(ctx, tx, uid, closedReason); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Claim leases the oldest claimable run of the teams runtime's approved RuntimeBinding names. A
