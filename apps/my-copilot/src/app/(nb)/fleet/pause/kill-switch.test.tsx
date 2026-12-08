@@ -22,7 +22,16 @@ describe("pause", () => {
 
   it("focuses the first field when the dialog opens", async () => {
     render(
-      <KillSwitches items={[{ scope: "team:aura", reason: "r", setBy: "x", setAt: "2026-12-01T10:00:00Z" } as never]} />
+      <KillSwitches
+        items={[
+          {
+            scope: "team:aura",
+            reason: "r",
+            setBy: { kind: "User", team: "aura" },
+            setAt: "2026-12-01T10:00:00Z",
+          } as never,
+        ]}
+      />
     );
     fireEvent.click(screen.getByRole("button", { name: "Fortsett…" }));
     const reason = (await screen.findAllByLabelText(/Begrunnelse/))[0];

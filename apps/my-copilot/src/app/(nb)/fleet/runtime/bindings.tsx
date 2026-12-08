@@ -65,7 +65,7 @@ function Revoke({ b }: { b: RuntimeBinding }) {
 function Binding({ b, me }: { b: RuntimeBinding; me?: string }) {
   const s = b.status;
   // Fail closed: without whoami we cannot tell the proposer apart, so no button.
-  const own = me === undefined || s.proposedBy.name === me;
+  const own = me === undefined || !!s.proposedBy.self;
   return (
     <Box as="li" padding="space-16" borderWidth="1" borderColor="neutral-subtle" borderRadius="12">
       <VStack gap="space-8">

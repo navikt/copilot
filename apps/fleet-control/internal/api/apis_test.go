@@ -347,7 +347,7 @@ func TestRealPostgresMCPServerLifecycle(t *testing.T) {
 	if m.Status.PublishedGeneration != 1 || m.Status.Pending != nil || condOfV1(m.Status.Conditions, "Ready").Status != "True" || m.Status.Route.Path != "/mcp/team-a/svc" {
 		t.Fatalf("approved: %+v", m.Status)
 	}
-	if m.Status.ApprovedBy.Name != "P999999" || m.Status.SubmittedBy.Kind != "User" {
+	if !m.Status.ApprovedBy.Self || m.Status.ApprovedBy.Team != "platform" || m.Status.SubmittedBy.Kind != "User" || m.Status.SubmittedBy.Team != "team-a" {
 		t.Fatalf("actors: %+v %+v", m.Status.SubmittedBy, m.Status.ApprovedBy)
 	}
 	servers, _ := e.db.Servers(context.Background())
@@ -1386,20 +1386,20 @@ func has(members []string, id string) bool {
 }
 
 // The name claim of the caller's own token is stored on a write and returned
-// next to the NAVident; a person with no stored name keeps only the ident.
+// with the team; a person with no stored name has only the team. The NAVident is never sent.
 func TestRealPostgresActorDisplayName(t *testing.T) {
 	e := newApisEnv(t)
 	named := `claims:{"azp":"` + adminID + `","NAVident":"A111111","preferred_username":"A111111","tid":"` + testTenant + `","oid":"` + testOid("A111111") + `","name":"Kari-Testesen"}`
 	m := decodeServer(t, e.want(201, "POST", nsBase+"team-a/mcpservers", named, serverJSON("team-a", "svc", "", "t")))
-	if got := m.Status.Pending.SubmittedBy; got.Name != "A111111" || got.DisplayName != "Kari-Testesen" {
+	if got := m.Status.Pending.SubmittedBy; got.Name != "" || got.DisplayName != "Kari-Testesen" || got.Team != "team-a" {
 		t.Fatalf("submitter: %+v", got)
 	}
 	m = decodeServer(t, e.want(200, "POST", nsBase+"team-a/mcpservers/svc/approval", person("P999999"), approval(1, m.Status.Pending.ContentHash)))
-	if got := m.Status.ApprovedBy; got.Name != "P999999" || got.DisplayName != "" {
-		t.Fatalf("approver without a name claim keeps only the ident: %+v", got)
+	if got := m.Status.ApprovedBy; got.Name != "" || got.DisplayName != "" || got.Team != "platform" {
+		t.Fatalf("approver without a name claim has only the team: %+v", got)
 	}
 	out := e.want(200, "GET", nsBase+"team-a/mcpservers/svc/history", person("A111111"), "")
-	if !strings.Contains(out, `"displayName":"Kari-Testesen"}`) {
+	if !strings.Contains(out, `"displayName":"Kari-Testesen","team":"team-a"`) {
 		t.Fatalf("history: %s", out)
 	}
 }

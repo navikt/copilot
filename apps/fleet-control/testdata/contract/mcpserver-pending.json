@@ -69,7 +69,8 @@
       },
       "submittedBy": {
         "kind": "User",
-        "name": "A111111"
+        "self": true,
+        "team": "team-a"
       }
     },
     "route": {

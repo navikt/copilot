@@ -144,7 +144,7 @@ func (s *server) getServerGeneration(w http.ResponseWriter, r *http.Request, c c
 	}
 	obj.Spec = v.Spec
 	obj.Metadata.Generation = int64(n)
-	obj.Status = MCPServerStatus{ObservedGeneration: obj.Status.ObservedGeneration, ContentHash: deref(v.Hash), SubmittedBy: v.submitter(), ApprovedBy: v.approver(), ApprovedAt: v.ApprovedAt}
+	obj.Status = MCPServerStatus{ObservedGeneration: obj.Status.ObservedGeneration, ContentHash: deref(v.Hash), SubmittedBy: v.submitter(r.Context()), ApprovedBy: v.approver(r.Context()), ApprovedAt: v.ApprovedAt}
 	writeObject(w, http.StatusOK, obj)
 	return nil
 }

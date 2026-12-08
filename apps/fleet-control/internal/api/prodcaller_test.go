@@ -220,7 +220,7 @@ func TestParseProdSubs(t *testing.T) {
 	if _, err := New(Config{Authz: testAuthz(t), Teams: apisTeams, ProdCallerSubs: "junk"}); err == nil || !strings.Contains(err.Error(), "FLEET_PROD_CALLER_SUBS") {
 		t.Errorf("New must fail on a malformed list, got %v", err)
 	}
-	a, err := New(Config{Authz: testAuthz(t), Teams: apisTeams, ProdCallerSubs: h})
+	a, err := New(Config{Authz: testAuthz(t), Teams: apisTeams, ProdCallerSubs: h, OperatorTeam: "team-b"})
 	if err != nil {
 		t.Fatal(err)
 	}
