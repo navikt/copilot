@@ -44,7 +44,6 @@ var allowedUpstreamRequestHeaders = map[string]bool{
 	"Mcp-Session-Id":       true,
 	"Mcp-Protocol-Version": true,
 	"Last-Event-Id":        true,
-	"Retry-After":          true, // an MCP server's 429 or 503 reaches the caller (#3768)
 	// MCP 2026-07-28 Streamable HTTP request metadata; upstream validates them against the body.
 	"Mcp-Method": true,
 	"Mcp-Name":   true,
