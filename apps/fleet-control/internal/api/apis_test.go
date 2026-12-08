@@ -702,7 +702,7 @@ func profileJSON(ns, name, rv string, grants ...string) string {
 		meta["resourceVersion"] = rv
 	}
 	raw, _ := json.Marshal(map[string]any{"apiVersion": apiGroupVersion, "kind": "AgentProfile", "metadata": meta, "spec": map[string]any{
-		"mode": "Delegated", "grants": gs,
+		"principal": "Delegated", "grants": gs,
 		"quota": map[string]any{"maxInFlight": 4, "requestsPerMinute": 30, "dailyCallsPerUser": 200, "dailyCalls": 2000},
 		"dpia":  map[string]any{"owner": ns, "reference": "PVK"},
 	}})
@@ -756,7 +756,7 @@ func TestRealPostgresAgentProfileV1(t *testing.T) {
 		}
 	}
 	// The identity moved to WorkloadBinding (#3756): a profile with one is refused.
-	e.want(400, "POST", base, person("A111111"), strings.Replace(body, `"mode"`, `"identity":{"app":"studio-api","cluster":"dev-gcp"},"mode"`, 1))
+	e.want(400, "POST", base, person("A111111"), strings.Replace(body, `"principal"`, `"identity":{"app":"studio-api","cluster":"dev-gcp"},"principal"`, 1))
 	p := decodeProfile(t, e.want(201, "POST", base, person("A111111"), body))
 	if p.Status.Pending == nil || len(p.Status.Grants) != 2 || condOfV1(p.Status.Conditions, "PendingApproval").Reason != "AwaitingGrant" || condOfV1(p.Status.Conditions, "IdentityVerified").Type != "" {
 		t.Fatalf("created: %+v", p.Status)

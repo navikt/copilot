@@ -79,7 +79,7 @@ export type MCPServer = {
 export type Generation = { spec?: MCPServerSpec; submitted: boolean; approved: boolean; imported: boolean } | null;
 
 export type AgentProfileSpec = {
-  mode: string;
+  principal: string;
   grants?: { serverRef: ServerRef; allowedTools: string[]; maxRisk: string }[];
   quota: { maxInFlight: number; requestsPerMinute: number; dailyCallsPerUser: number; dailyCalls: number };
   dpia?: { owner: string; reference: string };
@@ -106,6 +106,8 @@ export type AgentProfile = {
     }[];
     // Another member of the profile's team who approved it (#3583); owner team only.
     teamApprovedBy?: Actor;
+    awaitingOperatorApproval?: boolean;
+    operatorApprovedBy?: Actor;
     teamApprovedAt?: string;
     conditions?: Condition[];
   };

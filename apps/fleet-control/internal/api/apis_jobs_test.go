@@ -20,7 +20,7 @@ func delegated(ident string) string { return "user:" + appClientID + ":" + ident
 // workload binding of the same name for dev-gcp:<ns>:studio-api.
 func liveProfile(t *testing.T, db *DB, ns, name, clientID, risk string) {
 	t.Helper()
-	spec := `{"mode":"Delegated","grants":[{"serverRef":{"group":"fleet.nav.no","kind":"MCPServer","namespace":"copilot","name":"dolly"},"allowedTools":["hent"],"maxRisk":"` + risk + `"}],"quota":{}}`
+	spec := `{"principal":"Delegated","grants":[{"serverRef":{"group":"fleet.nav.no","kind":"MCPServer","namespace":"copilot","name":"dolly"},"allowedTools":["hent"],"maxRisk":"` + risk + `"}],"quota":{}}`
 	ctx := context.Background()
 	if _, err := db.pool.Exec(ctx, `INSERT INTO servers (namespace, name, published_version, status) VALUES ('copilot', 'dolly', 1, 'published') ON CONFLICT DO NOTHING`); err != nil {
 		t.Fatal(err)

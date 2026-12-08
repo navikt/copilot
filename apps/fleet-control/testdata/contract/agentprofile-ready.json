@@ -28,7 +28,7 @@
         }
       }
     ],
-    "mode": "Delegated",
+    "principal": "Delegated",
     "quota": {
       "dailyCalls": 2000,
       "dailyCallsPerUser": 200,
@@ -78,7 +78,7 @@
     "expiresAt": "2026-01-01T00:00:00Z",
     "grants": [
       {
-        "contentHash": "v1:sha256:7d147d35595febfcc689ae9753b63351bd25487c1acf2328cf74d5ea52456b24",
+        "contentHash": "v1:sha256:bfabf9820810e807729a3dbf23d2853f31ca8a7833c82d897f6c4157d6a08461",
         "granted": true,
         "grantedAt": "2026-01-01T00:00:00Z",
         "grantedBy": {
@@ -94,7 +94,7 @@
       }
     ],
     "observedGeneration": 1,
-    "publishedContentHash": "v1:sha256:a2451a79836595d442f462c1baae7c0943d523a1d124d4ee3d9026ae269e3621",
+    "publishedContentHash": "v1:sha256:8542316f7bec8b220350d66721cf02385249afe77ad40c5fc78549780f351cf9",
     "publishedGeneration": 1,
     "submittedBy": {
       "kind": "User",

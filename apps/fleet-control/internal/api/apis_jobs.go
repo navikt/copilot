@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/navikt/copilot/fleet-control/internal/auth"
+	"github.com/navikt/copilot/fleet-control/internal/store"
 )
 
 // AgentJob on v1alpha1 (#2748 PR 3a). A job is ordered by a person in the
@@ -84,7 +85,8 @@ var legacyJobName = regexp.MustCompile(`^job-[0-9]+$`)
 // boundProfile is a published, live agent profile.
 type boundProfile struct {
 	BoundProfile
-	write bool // some grant allows more than Read
+	write     bool // some grant allows more than Read
+	Principal string
 }
 
 // orderableProfileSQL selects a published, live profile generation.
@@ -157,6 +159,7 @@ func scanLiveProfile(row pgx.Row) (*boundProfile, error) {
 	if err := json.Unmarshal([]byte(raw), &spec); err != nil {
 		return nil, err
 	}
+	p.Principal = spec.Principal
 	for _, g := range spec.Grants {
 		// Ranked read < propose < write; anything above read, unknown included, is write.
 		p.write = p.write || riskRank[strings.ToLower(g.MaxRisk)] != riskRank["read"]
@@ -179,7 +182,11 @@ const liveBindingSQL = `SELECT r.namespace, r.name, r.uid::text, r.published_gen
 	FROM workload_binding_workloads w
 	JOIN workload_binding_resources r ON r.namespace = w.namespace AND r.name = w.name AND r.published_generation = w.generation
 	JOIN workload_binding_generations g ON g.namespace = w.namespace AND g.name = w.name AND g.generation = w.generation
-	WHERE w.live AND NOT r.revoked AND g.revoked_at IS NULL AND w.client_id = $1::uuid`
+	WHERE w.live AND NOT r.revoked AND g.revoked_at IS NULL AND w.client_id = $1::uuid AND w.principal = 'Delegated' AND NOT ` + bindingStaleSQL
+
+// bindingStaleSQL: the binding generation g was approved before its profile last changed type (F154).
+const bindingStaleSQL = `EXISTS (SELECT 1 FROM agent_profile_resources spr WHERE spr.namespace = g.namespace
+	AND spr.name = g.spec->'profileRef'->>'name' AND spr.principal_changed_at IS NOT NULL AND (g.approved_at IS NULL OR g.approved_at <= spr.principal_changed_at))`
 
 // jobScope checks that c may use agent jobs in ns. A person must be a
 // member (404 otherwise). A delegated app must be a workload in a live
@@ -195,6 +202,14 @@ func jobScope(ctx context.Context, db *DB, c caller, ns string) (*boundBinding, 
 	var b boundBinding
 	err := db.pool.QueryRow(ctx, liveBindingSQL, c.ClientID).Scan(&b.NS, &b.Name, &b.UID, &b.Gen, &b.Profile, &b.ClientID, &b.Cluster, &b.App)
 	if errors.Is(err, pgx.ErrNoRows) {
+		// A person's token through an app bound only for «På vegne av team».
+		var other bool
+		if qErr := db.pool.QueryRow(ctx, `SELECT EXISTS (`+strings.Replace(liveBindingSQL, "w.principal = 'Delegated'", "w.principal <> 'Delegated'", 1)+`)`, c.ClientID).Scan(&other); qErr != nil {
+			return nil, qErr
+		}
+		if other {
+			return nil, errPrincipalMismatch
+		}
 		return nil, stErr(http.StatusUnauthorized, ReasonUnknownClient, "the token's client is not a workload in a workload binding")
 	}
 	if err != nil {
@@ -204,6 +219,17 @@ func jobScope(ctx context.Context, db *DB, c caller, ns string) (*boundBinding, 
 		return nil, errV1NotFound
 	}
 	return &b, nil
+}
+
+var errPrincipalMismatch = stErr(http.StatusForbidden, ReasonPrincipalMismatch, "Agentprofilen er «På vegne av team» og tar ikke imot bestillinger på vegne av en person.")
+
+// publishedPrincipal is the principal of the profile's published generation, "" if none.
+func publishedPrincipal(ctx context.Context, q store.Querier, ns, name string) (string, error) {
+	var principal string
+	err := q.QueryRow(ctx, `SELECT COALESCE((SELECT g.spec->>'principal' FROM agent_profile_resources r JOIN agent_profile_generations g
+		ON g.namespace = r.namespace AND g.name = r.name AND g.generation = r.published_generation
+		WHERE r.namespace = $1 AND r.name = $2 AND NOT r.revoked), '')`, ns, name).Scan(&principal)
+	return principal, err
 }
 
 // appClientID resolves an agent app's client id on every call (00 del 9 S6).
@@ -397,7 +423,15 @@ func canonJobSpec(spec AgentJobSpec, p *boundProfile) (AgentJobSpec, error) {
 	default:
 		return spec, invalid("spec.onExpiry", "must be Requeue or Fail")
 	}
+	pol, ok := principalDefaults[p.Principal]
+	if !ok {
+		return spec, errPrincipalMismatch
+	}
 	switch {
+	case pol.MaxAttempts > 0 && spec.MaxAttempts == 0:
+		spec.MaxAttempts = pol.MaxAttempts
+	case pol.MaxAttempts > 0 && spec.MaxAttempts > pol.MaxAttempts:
+		return spec, invalid("spec.maxAttempts", "must be at most %d for principal %s", pol.MaxAttempts, p.Principal)
 	case spec.MaxAttempts == 0 && p.write:
 		spec.MaxAttempts = 1
 	case spec.MaxAttempts == 0:
@@ -442,6 +476,14 @@ func (s *server) createJobV1(w http.ResponseWriter, r *http.Request, c caller, d
 		return invalid("spec.agentProfile", "is required")
 	case ref.Namespace != ns:
 		return invalid("spec.agentProfile", "must be a profile in %s", ns)
+	}
+	// Every order today is a person's (F154): a «På vegne av team» profile is 403, not 404.
+	principal, err := publishedPrincipal(ctx, db.pool, ref.Namespace, ref.Name)
+	if err != nil {
+		return err
+	}
+	if principal != "" && principal != PrincipalDelegated {
+		return errPrincipalMismatch
 	}
 	p, err := scanLiveProfile(db.pool.QueryRow(ctx, orderableProfileSQL+profileGrantsLiveSQL+` AND r.namespace = $1 AND r.name = $2`, ref.Namespace, ref.Name))
 	switch {
@@ -512,7 +554,7 @@ func (s *server) createJobV1(w http.ResponseWriter, r *http.Request, c caller, d
 	// Before the insert, so the token never outlives created_at + max runtime.
 	orderedAt := time.Now()
 	// Only a person via my-copilot: app-ordered jobs get no MCP in the pilot (design part 8).
-	mcp := s.orderer != nil && client == ""
+	mcp := s.orderer != nil && client == "" && principalDefaults[p.Principal].AllowMCP
 	// The id is reserved and the token sealed before any lock: KMS latency never holds the kill switch
 	// or profile locks. The checks below run under the locks as before.
 	var reserved int64
@@ -543,7 +585,7 @@ func (s *server) createJobV1(w http.ResponseWriter, r *http.Request, c caller, d
 				return lockErr
 			}
 			var bound bool
-			if liveErr := tx.QueryRow(ctx, `SELECT EXISTS (`+liveBindingSQL+` AND r.uid = $2::uuid AND g.spec->'profileRef'->>'name' = $3 AND r.published_generation = $4)`, b.ClientID, b.UID, b.Profile, b.Gen).Scan(&bound); liveErr != nil {
+			if liveErr := tx.QueryRow(ctx, `SELECT EXISTS (`+liveBindingSQL+` AND r.uid = $2::uuid AND g.spec->'profileRef'->>'name' = $3 AND r.published_generation = $4 AND g.principal = $5)`, b.ClientID, b.UID, b.Profile, b.Gen, p.Principal).Scan(&bound); liveErr != nil {
 				return liveErr
 			}
 			if !bound {
@@ -554,20 +596,25 @@ func (s *server) createJobV1(w http.ResponseWriter, r *http.Request, c caller, d
 			return lockErr
 		}
 		var live bool
-		if liveErr := tx.QueryRow(ctx, `SELECT EXISTS (`+orderableProfileSQL+profileGrantsLiveSQL+` AND r.namespace = $1 AND r.name = $2 AND g.generation = $3)`, p.Namespace, p.Name, p.Generation).Scan(&live); liveErr != nil {
+		if liveErr := tx.QueryRow(ctx, `SELECT EXISTS (`+orderableProfileSQL+profileGrantsLiveSQL+` AND r.namespace = $1 AND r.name = $2 AND g.generation = $3 AND g.spec->>'principal' = $4)`, p.Namespace, p.Name, p.Generation, PrincipalDelegated).Scan(&live); liveErr != nil {
 			return liveErr
+		}
+		if now, prErr := publishedPrincipal(ctx, tx, p.Namespace, p.Name); prErr != nil {
+			return prErr
+		} else if now != "" && now != PrincipalDelegated {
+			return errPrincipalMismatch
 		}
 		if !live {
 			return invalid("spec.agentProfile", "%s/%s is not a published agent profile with active grants", p.Namespace, p.Name)
 		}
 		insErr := tx.QueryRow(ctx, `INSERT INTO runtime_jobs (id, team, kind, params, on_expiry, max_attempts, created_by, created_by_kind, created_by_client_id, created_by_oid,
 				name, submitted_spec, orderer_client_id, orderer_subject, agent_profile_generation, orderer_issuer, orderer_client, orderer_sub,
-				workload_binding_uid, workload_binding_generation, workload_client_id)
+				workload_binding_uid, workload_binding_generation, workload_client_id, principal)
 			VALUES (COALESCE(NULLIF($16::bigint, 0), nextval(pg_get_serial_sequence('runtime_jobs', 'id'))), $1, $2, $3::jsonb, $4, $5, $6, $7, $15, $9::uuid, $10, $11::jsonb, $8, $12, $13,
-				CASE WHEN $8 <> '' THEN $14 END, NULLIF($8, ''), CASE WHEN $8 <> '' THEN $12 END, $17::uuid, $18, $19::uuid)
+				CASE WHEN $8 <> '' THEN $14 END, NULLIF($8, ''), CASE WHEN $8 <> '' THEN $12 END, $17::uuid, $18, $19::uuid, $20)
 			ON CONFLICT (team, orderer_client_id, orderer_subject, name) WHERE name IS NOT NULL DO NOTHING RETURNING id`,
 			ns, spec.Type, string(spec.Params), strings.ToLower(spec.OnExpiry), spec.MaxAttempts, actor.Name, actor.Kind, client, c.Oid,
-			name, string(specJSON), subject, p.Generation, entraIssuer, c.Azp, reserved, bindingUID, bindingGen, workloadClient).Scan(&id)
+			name, string(specJSON), subject, p.Generation, entraIssuer, c.Azp, reserved, bindingUID, bindingGen, workloadClient, p.Principal).Scan(&id)
 		if insErr != nil {
 			return insErr
 		}

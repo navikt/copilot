@@ -83,7 +83,7 @@ func excerpt(obj AgentProfileV1, c caller) (AgentProfileV1, bool) {
 		spec = *p.Spec
 	}
 	out := AgentProfileV1{APIVersion: obj.APIVersion, Kind: obj.Kind, Metadata: ObjectMeta{Name: obj.Metadata.Name, Namespace: obj.Metadata.Namespace}}
-	out.Spec = AgentProfileSpec{Mode: spec.Mode, Quota: spec.Quota}
+	out.Spec = AgentProfileSpec{Principal: spec.Principal, Quota: spec.Quota}
 	for _, g := range spec.Grants {
 		if c.in(g.ServerRef.Namespace) {
 			out.Spec.Grants = append(out.Spec.Grants, g)
@@ -268,4 +268,47 @@ func writeProfileFor(ctx context.Context, w http.ResponseWriter, db *DB, c calle
 	}
 	writeObject(w, http.StatusOK, obj)
 	return nil
+}
+
+// getProfileForOperator shows team copilot the whole profile, only while it
+// waits for team copilot; otherwise 404, as for a profile that does not exist.
+func getProfileForOperator(w http.ResponseWriter, r *http.Request, _ caller, db *DB) error {
+	ns, name := r.PathValue("namespace"), r.PathValue("name")
+	obj, err := db.profileObject(r.Context(), ns, name)
+	if err != nil {
+		return err
+	}
+	if !obj.Status.AwaitingOperatorApproval {
+		return stErr(http.StatusNotFound, ReasonNotFound, "agent profile %s is not waiting for team copilot", name)
+	}
+	w.Header().Set("ETag", `"`+obj.Metadata.ResourceVersion+`"`)
+	writeObject(w, http.StatusOK, obj)
+	return nil
+}
+
+func operatorApproveProfileHTTP(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
+	ns, name := r.PathValue("namespace"), r.PathValue("name")
+	var body struct {
+		Generation  int    `json:"generation"`
+		ContentHash string `json:"contentHash"`
+	}
+	if err := decodeBody(w, r, &body); err != nil {
+		return err
+	}
+	if err := db.operatorApproveProfile(r.Context(), c, ns, name, body.Generation, body.ContentHash); err != nil {
+		return err
+	}
+	obj, err := db.profileObject(r.Context(), ns, name)
+	if err != nil {
+		return err
+	}
+	writeObject(w, http.StatusOK, obj)
+	return nil
+}
+
+// profileOperatorRoutes mounts team copilot's approval of a first Autonomous profile (F154).
+func (s *server) profileOperatorRoutes(g gate) {
+	base := apisPrefix + "/namespaces/{namespace}/agentprofiles/{name}/operatorapproval"
+	g.handle("GET "+base, s.operatorKind("agentprofiles", getProfileForOperator))
+	g.handle("POST "+base, s.operatorKind("agentprofiles", operatorApproveProfileHTTP))
 }

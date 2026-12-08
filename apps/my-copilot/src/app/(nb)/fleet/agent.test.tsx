@@ -9,7 +9,7 @@ import { AgentDetailView } from "./agent";
 
 // Fake values only: the repo is public.
 const spec = {
-  mode: "Delegated",
+  principal: "Delegated",
   grants: [
     {
       serverRef: { group: "fleet.nav.no", kind: "MCPServer", namespace: "team-b", name: "kodeverk" },

@@ -103,7 +103,7 @@ func validateBindingSpec(ns string, spec WorkloadBindingSpec) (WorkloadBindingSp
 
 // bindingHash covers the spec and the resolved client ids, so an approval is
 // for the exact client ids.
-func bindingHash(spec WorkloadBindingSpec, resolved []BoundWorkload) (string, error) {
+func bindingHash(spec WorkloadBindingSpec, principal string, resolved []BoundWorkload) (string, error) {
 	type pair struct {
 		Workload string `json:"workload"`
 		ClientID string `json:"clientID"`
@@ -113,9 +113,10 @@ func bindingHash(spec WorkloadBindingSpec, resolved []BoundWorkload) (string, er
 		pairs = append(pairs, pair{w.key(), w.ClientID})
 	}
 	return canon.Hash(struct {
-		Spec     WorkloadBindingSpec `json:"spec"`
-		Resolved []pair              `json:"resolved"`
-	}{spec, pairs})
+		Spec      WorkloadBindingSpec `json:"spec"`
+		Principal string              `json:"principal"`
+		Resolved  []pair              `json:"resolved"`
+	}{spec, principal, pairs})
 }
 
 // widens is true unless next only narrows prev: every (workload, client id)
@@ -180,6 +181,7 @@ type bindingGen struct {
 	Spec               WorkloadBindingSpec
 	Hash               string
 	Widening           bool
+	Principal          string
 	SubName, SubKind   string
 	SubOid, SubDisplay *string
 	CreatedAt          time.Time
@@ -197,10 +199,10 @@ func (g bindingGen) pendingExpiresAt() time.Time { return g.CreatedAt.Add(pendin
 func loadBindingGen(ctx context.Context, q store.Querier, ns, name string, gen int) (bindingGen, error) {
 	g := bindingGen{Gen: gen}
 	var spec string
-	err := q.QueryRow(ctx, `SELECT spec::text, spec_hash, widening, submitted_by, submitted_by_kind, submitted_by_oid::text, created_at, approved_at,
+	err := q.QueryRow(ctx, `SELECT spec::text, spec_hash, widening, principal, submitted_by, submitted_by_kind, submitted_by_oid::text, created_at, approved_at,
 		(SELECT n.name FROM person_names n WHERE n.ident = submitted_by)
 		FROM workload_binding_generations WHERE namespace = $1 AND name = $2 AND generation = $3`, ns, name, gen).
-		Scan(&spec, &g.Hash, &g.Widening, &g.SubName, &g.SubKind, &g.SubOid, &g.CreatedAt, &g.ApprovedAt, &g.SubDisplay)
+		Scan(&spec, &g.Hash, &g.Widening, &g.Principal, &g.SubName, &g.SubKind, &g.SubOid, &g.CreatedAt, &g.ApprovedAt, &g.SubDisplay)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return g, errV1NotFound
 	}
@@ -257,13 +259,13 @@ func needsOperator(ctx context.Context, q store.Querier, ns, name string, gen in
 }
 
 // liveConflict is 409 when a workload or client id is live in another binding.
-func liveConflict(ctx context.Context, tx pgx.Tx, ns, name string, resolved []BoundWorkload) error {
+func liveConflict(ctx context.Context, tx pgx.Tx, ns, name, principal string, resolved []BoundWorkload) error {
 	for _, w := range resolved {
 		var keyTaken, idTaken bool
 		if err := tx.QueryRow(ctx, `SELECT
-			EXISTS (SELECT 1 FROM workload_binding_workloads WHERE live AND cluster = $1 AND workload_namespace = $2 AND app = $3 AND NOT (namespace = $5 AND name = $6)),
-			EXISTS (SELECT 1 FROM workload_binding_workloads WHERE live AND client_id = $4::uuid AND NOT (namespace = $5 AND name = $6))`,
-			w.Cluster, w.Namespace, w.App, w.ClientID, ns, name).Scan(&keyTaken, &idTaken); err != nil {
+			EXISTS (SELECT 1 FROM workload_binding_workloads WHERE live AND principal = $7 AND cluster = $1 AND workload_namespace = $2 AND app = $3 AND NOT (namespace = $5 AND name = $6)),
+			EXISTS (SELECT 1 FROM workload_binding_workloads WHERE live AND principal = $7 AND client_id = $4::uuid AND NOT (namespace = $5 AND name = $6))`,
+			w.Cluster, w.Namespace, w.App, w.ClientID, ns, name, principal).Scan(&keyTaken, &idTaken); err != nil {
 			return err
 		}
 		switch {
@@ -279,10 +281,6 @@ func liveConflict(ctx context.Context, tx pgx.Tx, ns, name string, resolved []Bo
 // submitBinding stores a new generation. A generation that only narrows the
 // published one publishes at once; anything else waits for approval.
 func (d *DB) submitBinding(ctx context.Context, c caller, m ObjectMeta, spec WorkloadBindingSpec, resolved []BoundWorkload, create bool) error {
-	hash, err := bindingHash(spec, resolved)
-	if err != nil {
-		return err
-	}
 	ns, name := m.Namespace, m.Name
 	return pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
 		if create {
@@ -299,6 +297,23 @@ func (d *DB) submitBinding(ctx context.Context, c caller, m ObjectMeta, spec Wor
 		if err != nil {
 			return err
 		}
+		// The profile's principal now, in the hash: approvers see it, and a type change makes the same spec new (F154).
+		// FOR SHARE: a profile publish waits, so the principal cannot change under this submit.
+		var principal string
+		err = tx.QueryRow(ctx, `SELECT g.spec->>'principal' FROM agent_profile_resources r
+			JOIN agent_profile_generations g ON g.namespace = r.namespace AND g.name = r.name
+			WHERE r.namespace = $1 AND r.name = $2 ORDER BY (g.generation = r.published_generation AND NOT r.revoked) DESC, g.generation DESC LIMIT 1 FOR SHARE OF r`,
+			ns, spec.ProfileRef.Name).Scan(&principal)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return invalid("spec.profileRef.name", "there is no agent profile %s in %s", spec.ProfileRef.Name, ns)
+		}
+		if err != nil {
+			return err
+		}
+		hash, err := bindingHash(spec, principal, resolved)
+		if err != nil {
+			return err
+		}
 		if !create {
 			if err := requireResourceVersion(m.ResourceVersion, row.RV); err != nil {
 				return err
@@ -308,8 +323,9 @@ func (d *DB) submitBinding(ctx context.Context, c caller, m ObjectMeta, spec Wor
 				return err
 			}
 			var same bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM workload_binding_generations WHERE namespace = $1 AND name = $2 AND spec_hash = $5
-				AND (generation = $4 OR (generation = $3 AND created_at > now() - $6::interval)))`,
+			// A published generation approved before the profile's type change does not count: the spec goes for approval again.
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM workload_binding_generations g WHERE g.namespace = $1 AND g.name = $2 AND g.spec_hash = $5
+				AND ((g.generation = $4 AND NOT `+bindingStaleSQL+`) OR (g.generation = $3 AND g.created_at > now() - $6::interval)))`,
 				ns, name, row.Pending, row.Published, hash, pendingValidity).Scan(&same); err != nil {
 				return err
 			}
@@ -338,32 +354,41 @@ func (d *DB) submitBinding(ctx context.Context, c caller, m ObjectMeta, spec Wor
 		if !profileExists {
 			return invalid("spec.profileRef.name", "there is no agent profile %s in %s", spec.ProfileRef.Name, ns)
 		}
-		if err := liveConflict(ctx, tx, ns, name, resolved); err != nil {
+		if err := liveConflict(ctx, tx, ns, name, principal, resolved); err != nil {
 			return err
 		}
 		var prev *WorkloadBindingSpec
 		var prevResolved []BoundWorkload
+		prevPrincipal := principal
 		if row.Published != nil && !row.Revoked {
 			pg, err := loadBindingGen(ctx, tx, ns, name, *row.Published)
 			if err != nil {
 				return err
 			}
-			prev, prevResolved = &pg.Spec, pg.Workloads
+			prev, prevResolved, prevPrincipal = &pg.Spec, pg.Workloads, pg.Principal
+			var stale bool
+			if err := tx.QueryRow(ctx, `SELECT `+bindingStaleSQL+` FROM workload_binding_generations g WHERE g.namespace = $1 AND g.name = $2 AND g.generation = $3`,
+				ns, name, pg.Gen).Scan(&stale); err != nil {
+				return err
+			}
+			if stale {
+				prevPrincipal = "" // approved before the profile's type change: anything now is a widening
+			}
 		}
-		widening := widens(prev, prevResolved, spec, resolved)
+		widening := widens(prev, prevResolved, spec, resolved) || prevPrincipal != principal
 		gen := row.Latest + 1
 		specJSON, _ := json.Marshal(spec)
 		var oid *string
 		if c.Oid != "" {
 			oid = &c.Oid
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO workload_binding_generations (namespace, name, generation, spec, spec_hash, widening, submitted_by, submitted_by_kind, submitted_by_oid)
-			VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9::uuid)`, ns, name, gen, string(specJSON), hash, widening, c.Ident, c.actor().Kind, oid); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO workload_binding_generations (namespace, name, generation, spec, spec_hash, widening, submitted_by, submitted_by_kind, submitted_by_oid, principal)
+			VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9::uuid, $10)`, ns, name, gen, string(specJSON), hash, widening, c.Ident, c.actor().Kind, oid, principal); err != nil {
 			return err
 		}
 		for _, w := range resolved {
-			if _, err := tx.Exec(ctx, `INSERT INTO workload_binding_workloads (namespace, name, generation, cluster, workload_namespace, app, client_id, verified_at)
-				VALUES ($1, $2, $3, $4, $5, $6, $7::uuid, clock_timestamp())`, ns, name, gen, w.Cluster, w.Namespace, w.App, w.ClientID); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO workload_binding_workloads (namespace, name, generation, cluster, workload_namespace, app, client_id, verified_at, principal)
+				VALUES ($1, $2, $3, $4, $5, $6, $7::uuid, clock_timestamp(), $8)`, ns, name, gen, w.Cluster, w.Namespace, w.App, w.ClientID, principal); err != nil {
 				return err
 			}
 		}
@@ -391,7 +416,14 @@ func publishBinding(ctx context.Context, tx pgx.Tx, c caller, ns, name string, g
 			return conflict("spec.workloads", ReasonWorkloadInUse, "a workload is already in another workload binding")
 		case ok && pgErr.ConstraintName == "workload_binding_workloads_live_client":
 			return conflict("spec.workloads", ReasonClientIDInUse, "a client id is already bound to another workload")
+		case ok && pgErr.ConstraintName == "workload_binding_principal_current":
+			return conflict("spec.profileRef", ReasonProfilePrincipalChanged, "the agent profile changed type after the workload binding was submitted; submit it again")
 		}
+		return err
+	}
+	// Profile before any job row, as a profile publish does: a type change waits for this publish, or this one sees it.
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM agent_profile_resources r JOIN workload_binding_generations g ON r.namespace = g.namespace AND r.name = g.spec->'profileRef'->>'name'
+		WHERE g.namespace = $1 AND g.name = $2 AND g.generation = $3 FOR SHARE OF r`, ns, name, gen); err != nil {
 		return err
 	}
 	if err := lockWorkloads(ctx, tx, ns, name, gen); err != nil {
@@ -681,6 +713,19 @@ func (d *DB) buildBinding(ctx context.Context, row wbRow) (WorkloadBindingV1, er
 		ready, readyReason = ok, "Serving"
 		if !ok {
 			readyReason = "AgentProfileNotReady"
+		}
+		{
+			var current string
+			var stale bool
+			if err := d.pool.QueryRow(ctx, `SELECT COALESCE((SELECT pg.spec->>'principal' FROM agent_profile_resources r JOIN agent_profile_generations pg
+				ON pg.namespace = r.namespace AND pg.name = r.name AND pg.generation = r.published_generation WHERE r.namespace = $1 AND r.name = $2), ''),
+				(SELECT `+bindingStaleSQL+` FROM workload_binding_generations g WHERE g.namespace = $1 AND g.name = $3 AND g.generation = $4)`,
+				row.NS, pub.Spec.ProfileRef.Name, row.Name, pub.Gen).Scan(&current, &stale); err != nil {
+				return obj, err
+			}
+			if stale || (current != "" && current != pub.Principal) {
+				ready, readyReason = false, ReasonProfilePrincipalChanged
+			}
 		}
 	}
 	pendReason := "NothingPending"
