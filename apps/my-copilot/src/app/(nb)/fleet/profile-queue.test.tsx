@@ -33,4 +33,20 @@ describe("ProfileQueue", () => {
     expect(row).toHaveTextContent("På vegne av team. Versjon 4, sendt inn av Ola Nordmann.");
     expect(document.body).not.toHaveTextContent("A111111");
   });
+
+  it("falls back to «en person» without a display name, never the ident", () => {
+    const p = profile("Delegated");
+    p.status.pending!.submittedBy = { kind: "User", name: "A111111" };
+    render(<ProfileQueue result={{ data: { items: [p] } }} />);
+    expect(screen.getByText(/Team: team-a/)).toHaveTextContent(
+      "På vegne av person. Versjon 4, sendt inn av en person."
+    );
+    expect(document.body).not.toHaveTextContent("A111111");
+  });
+
+  it("shows other errors under the heading", () => {
+    render(<ProfileQueue result={{ problem: "unavailable" }} />);
+    expect(screen.getByRole("heading", { name: "Agentprofiler som venter på team copilot" })).toBeInTheDocument();
+    expect(screen.getByText("Vi får ikke kontakt med Fleet akkurat nå")).toBeInTheDocument();
+  });
 });

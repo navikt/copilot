@@ -10,7 +10,7 @@ import { ENV_LABEL } from "../fleet-status";
 import { ProfileQueue } from "../profile-queue";
 
 const TITLE = "App-tilgang til godkjenning";
-const DESCRIPTION = "Apper som er nye i Fleet, og agentprofiler, som venter på team copilot. Bare for team copilot.";
+const DESCRIPTION = "Nye apper og agentprofiler som venter på team copilot. Bare for team copilot.";
 
 export const metadata: Metadata = { title: `${TITLE} – Fleet`, robots: fleetRobots };
 
