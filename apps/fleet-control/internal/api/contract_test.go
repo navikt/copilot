@@ -82,7 +82,6 @@ func TestRealPostgresContract(t *testing.T) {
 	pbase := nsBase + "aksel-studio/agentprofiles"
 	p := decodeProfile(t, e.want(201, "POST", pbase, person("A111111"), profileJSON("aksel-studio", "assistant", "", "team-b/kodeverk=lookup")))
 	golden(t, "agentprofile-pending.json", e.want(200, "GET", pbase+"/assistant", person("A555555"), ""))
-	e.teamApprove(pbase+"/assistant", 1, p.Status.Pending.ContentHash)
 	e.want(200, "POST", pbase+"/assistant/approval", person("B444444"), grantBody(1, "team-b/kodeverk", p.Status.Grants[0].ContentHash))
 	golden(t, "agentprofile-ready.json", e.want(200, "GET", pbase+"/assistant", person("A555555"), ""))
 	golden(t, "agentprofile-list.json", e.want(200, "GET", pbase, person("A555555"), ""))

@@ -395,7 +395,7 @@ func TestRealPostgresApplySetReplayRechecksWorkflow(t *testing.T) {
 			}
 		}
 		c := caller{Kind: "Application", Ident: "fleet-ci", CI: true, BindingUID: b.Metadata.UID, CIActorID: gh.ActorID}
-		_, err = e.db.applyObjects(ctx, c, gh, b.Metadata.UID, "h", in.Spec.Declaration, objs, "", false, func() bool { return ok })
+		_, err = e.db.applyObjects(ctx, c, gh, b.Metadata.UID, "h", in.Spec.Declaration, objs, "", func() bool { return ok })
 		return err
 	}
 	if err := run(true); err != nil {
@@ -436,31 +436,40 @@ func TestRealPostgresApplySetBatchVersusApproval(t *testing.T) {
 // A failure on the last insert rolls the whole set back, and no notice goes out; without it, one does.
 func TestRealPostgresApplySetAuditFailureRollsBack(t *testing.T) {
 	e := newApplySetEnv(t)
-	e.srv.devPublish = true
 	var sent atomic.Int32
 	slack := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { sent.Add(1) }))
 	t.Cleanup(slack.Close)
 	done := make(chan struct{}, 4)
 	e.boundBinding("team-a", "app", ciRepo)
 	e.srv.notifier = &slackNotifier{url: slack.URL, client: slack.Client(), done: func() { done <- struct{}{} }}
+	wait := func(what string) {
+		t.Helper()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("no notice after " + what)
+		}
+	}
+	// F181: a first version waits for the platform team in dev too; its approval is the first notice.
+	e.wantApply(http.StatusCreated, "", applyBody("team-a", "app"), nil)
+	srv := decodeServer(t, e.want(http.StatusOK, "GET", nsBase+"team-a/mcpservers/svc", person("A111111"), ""))
+	e.want(http.StatusOK, "POST", nsBase+"team-a/mcpservers/svc/approval", person("P999999"), approval(srv.Status.Pending.Generation, srv.Status.Pending.ContentHash))
+	wait("the approval")
+	readme := applySetJSON(ciSHA2, "team-a", "app", readServerJSON("team-a", "svc", "", "ny", "t1"))
 	e.exec(`CREATE FUNCTION fail_applyset_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected'; END $$`)
 	e.exec(`CREATE TRIGGER fail_applyset_audit BEFORE INSERT ON audit_events FOR EACH ROW WHEN (NEW.action = 'applyset_applied') EXECUTE FUNCTION fail_applyset_audit()`)
-	e.wantApply(http.StatusServiceUnavailable, ReasonServiceUnavailable, applyBody("team-a", "app"), nil)
-	if n := e.count(`SELECT (SELECT count(*) FROM servers) + (SELECT count(*) FROM applyset_operations) + (SELECT count(*) FROM binding_objects)`); n != 0 || e.verifiedAt("team-a", "app") != nil {
-		t.Fatalf("failed apply kept %d rows or the slot", n)
+	e.wantApply(http.StatusServiceUnavailable, ReasonServiceUnavailable, readme, withSHA(ciSHA2))
+	if n := e.count(`SELECT count(*) FROM server_versions WHERE namespace = 'team-a' AND name = 'svc'`); n != 1 {
+		t.Fatalf("failed apply kept a generation: %d", n)
 	}
 	time.Sleep(200 * time.Millisecond)
-	if sent.Load() != 0 {
+	if sent.Load() != 1 {
 		t.Fatal("a rolled-back apply sent a notice")
 	}
 	e.exec(`DROP TRIGGER fail_applyset_audit ON audit_events`)
-	e.wantApply(http.StatusCreated, "", applyBody("team-a", "app"), nil)
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("no notice after a committed publish")
-	}
-	if sent.Load() != 1 {
+	e.wantApply(http.StatusCreated, "", readme, withSHA(ciSHA2))
+	wait("a committed publish")
+	if sent.Load() != 2 {
 		t.Fatalf("notices: %d", sent.Load())
 	}
 }

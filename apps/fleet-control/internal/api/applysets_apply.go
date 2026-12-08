@@ -244,7 +244,7 @@ type applyOutcome struct {
 // submitServerTx can take the route lock.
 // workflowOK re-checks the token's workflow SHA against the allow-list before a stored result is returned.
 func (d *DB) applyObjects(ctx context.Context, c caller, gh *auth.GitHubClaims, uid, bodyHash string, decl *declaration, objs []applyObject,
-	requestID string, dev bool, workflowOK func() bool) (applyOutcome, error) {
+	requestID string, workflowOK func() bool) (applyOutcome, error) {
 	var out applyOutcome
 	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
 		out = applyOutcome{}
@@ -360,7 +360,7 @@ func (d *DB) applyObjects(ctx context.Context, c caller, gh *auth.GitHubClaims, 
 			if jerr := errors.Join(json.Unmarshal([]byte(rows[i].Labels), &m.Labels), json.Unmarshal([]byte(rows[i].Annots), &m.Annotations)); jerr != nil {
 				return jerr
 			}
-			r, serr := submitServerTx(ctx, tx, c, rows[i], m, o.Spec, o.sv, created[i], dev)
+			r, serr := submitServerTx(ctx, tx, c, rows[i], m, o.Spec, o.sv, created[i])
 			if serr != nil {
 				return ciSafe(serr)
 			}
@@ -465,7 +465,7 @@ var previewTxHook func(context.Context, pgx.Tx) error
 // can neither write nor lock and sees one snapshot: the binding re-checked (same uid, the token's repository
 // and owner, approved, verified, not revoked), then per object the expected-state guard and decideSubmit. An
 // object the apply would refuse is a cause with its reason only, never a live value.
-func (d *DB) previewApply(ctx context.Context, c caller, gh *auth.GitHubClaims, uid string, objs []applyObject, dev bool) (previewOut, error) {
+func (d *DB) previewApply(ctx context.Context, c caller, gh *auth.GitHubClaims, uid string, objs []applyObject) (previewOut, error) {
 	out := previewOut{APIVersion: apiGroupVersion, Kind: "ApplySet", Status: previewStatus{Causes: []previewCause{}}}
 	results := []previewResultOut{}
 	out.Status.Results = &results
@@ -508,7 +508,7 @@ func (d *DB) previewApply(ctx context.Context, c caller, gh *auth.GitHubClaims, 
 					continue
 				}
 			}
-			dec, err := decideSubmit(ctx, tx, c, row, o.Spec, created, dev)
+			dec, err := decideSubmit(ctx, tx, c, row, o.Spec, created)
 			if err != nil {
 				code, reason := 0, ""
 				if se, ok := errors.AsType[*statusError](ciSafe(err)); ok {

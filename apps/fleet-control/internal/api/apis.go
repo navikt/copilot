@@ -391,7 +391,6 @@ func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID str
 		{"GET " + ns + "workloadbindings/{name}", "workloadbindings", s.getBinding},
 		{"PUT " + ns + "workloadbindings/{name}", "workloadbindings", s.putBinding},
 		{"DELETE " + ns + "workloadbindings/{name}", "workloadbindings", methodNotAllowed},
-		{"POST " + ns + "workloadbindings/{name}/approval", "workloadbindings", s.approveBindingAs(roleTeam)},
 		{"POST " + ns + "workloadbindings/{name}/revocation", "workloadbindings", s.revokeBindingHTTP},
 		{"GET " + ns + "workloadbindings/{name}/history", "workloadbindings", historyOf("WorkloadBinding", nil, s.teamReader)},
 		{"GET " + ns + "repositorybindings", "repositorybindings", listRepoBindings},
@@ -399,8 +398,8 @@ func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID str
 		{"GET " + ns + "repositorybindings/{name}", "repositorybindings", getRepoBinding},
 		{"PUT " + ns + "repositorybindings/{name}", "repositorybindings", bindingNotAllowed},
 		{"DELETE " + ns + "repositorybindings/{name}", "repositorybindings", bindingNotAllowed},
-		{"POST " + ns + "repositorybindings/{name}/approval", "repositorybindings", s.approveBinding},
 		{"POST " + ns + "repositorybindings/{name}/revocation", "repositorybindings", revokeBinding},
+		{"GET " + ns + "repositorybindings/{name}/history", "repositorybindings", historyOf(bindingKind, nil, bindingGuard)},
 	}
 	for _, rt := range routes {
 		// routeTable decides who may call: a route without a person row is never mounted.
