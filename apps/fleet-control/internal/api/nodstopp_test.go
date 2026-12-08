@@ -212,6 +212,21 @@ func TestRealPostgresNodstoppSecurityIncident(t *testing.T) {
 	if h := check(hourAgo); len(h) != 0 {
 		t.Fatalf("allowed claim met: %v", h)
 	}
+	// The sweeper failing a requeued job past its deadline is not a runtime row (#3670).
+	e.exec(`UPDATE runtime_leases SET expires_at = now() - interval '1 second'`)
+	if _, err := e.db.SweepLeases(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	e.exec(`UPDATE runtime_jobs SET deadline_at = now() - interval '1 second' WHERE state = 'queued'`)
+	if _, err := e.db.SweepLeases(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.count(`SELECT count(*) FROM audit_events WHERE action = 'job_failed' AND actor = 'fleet-control'`); n != 1 {
+		t.Fatalf("sweeper job_failed rows: %d, want 1", n)
+	}
+	if h := check(hourAgo); len(h) != 0 {
+		t.Fatalf("sweeper job_failed met: %v", h)
+	}
 	e.exec(`INSERT INTO audit_events (actor, actor_kind, action, namespace, name, at) VALUES ($1, 'Application', 'job_claimed', 'team-y', '1', now() - interval '2 hours')`, runtimeID)
 	if h := check(hourAgo); len(h) != 0 {
 		t.Fatalf("row before since met: %v", h)
@@ -221,10 +236,10 @@ func TestRealPostgresNodstoppSecurityIncident(t *testing.T) {
 	if h := check(hourAgo); len(h) != 0 {
 		t.Fatalf("lease_expired met: %v", h)
 	}
-	e.exec(`INSERT INTO audit_events (actor, actor_kind, action, namespace, name) VALUES ($1, 'Application', 'job_claimed', 'team-x', '1'), ('unknown-app', 'Application', 'kill_delivered', 'team-x', '1'), ($1, 'Application', 'job_succeeded', 'team-x', '1')`, runtimeID)
+	e.exec(`INSERT INTO audit_events (actor, actor_kind, action, namespace, name) VALUES ($1, 'Application', 'job_claimed', 'team-x', '1'), ('unknown-app', 'Application', 'kill_delivered', 'team-x', '1'), ($1, 'Application', 'job_succeeded', 'team-x', '1'), ($1, 'Application', 'job_failed', 'team-x', '1')`, runtimeID)
 	h := check(hourAgo)
-	if len(h) != 3 || h[0].Team != "team-x" || h[0].Ref == h[1].Ref {
-		t.Fatalf("rows outside allowlist: %v, want three team-x hits", h)
+	if len(h) != 4 || h[0].Team != "team-x" || h[0].Ref == h[1].Ref {
+		t.Fatalf("rows outside allowlist: %v, want four team-x hits", h)
 	}
 }
 

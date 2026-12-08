@@ -386,7 +386,9 @@ func (d *DB) failOverdueQueued(ctx context.Context, tx pgx.Tx) error {
 		return err
 	}
 	for _, j := range jobs {
-		if err := jobAudit(ctx, tx, caller{Kind: "Application", Ident: "fleet-control"}, "job_failed", j.team, j.id, map[string]any{"before": "queued", "after": "failed", "reason": reasonMaxRuntime}); err != nil {
+		// System, not Application: the security_incident detector reads every
+		// Application row with a runtime action as a runtime's own (#3670).
+		if err := jobAudit(ctx, tx, caller{Kind: "System", Ident: "fleet-control"}, "job_failed", j.team, j.id, map[string]any{"before": "queued", "after": "failed", "reason": reasonMaxRuntime}); err != nil {
 			return err
 		}
 	}
