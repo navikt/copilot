@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"mime"
@@ -63,25 +62,8 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	o := s.handle(w, r, reqID)
 	s.requests.WithLabelValues(o.verdict, o.reason).Inc()
 	attrs := []any{"request_id", reqID, "verdict", o.verdict, "reason", o.reason, "latency_ms", s.now().Sub(start).Milliseconds()}
-	if o.c != nil {
-		// Only typed or constant values from the token: the sha is in fleet-control's audit row.
-		runID, _ := strconv.ParseInt(o.c.RunID, 10, 64)
-		attrs = append(attrs, "repository_id", o.c.RepositoryID, "run_id", runID, "event_name", eventLabel(o.c.EventName))
-	}
+	// No value from the token: fleet-control's audit row has repository, run and sha under the same request_id.
 	s.log.Info("request", attrs...)
-}
-
-// eventLabel maps the token's event to a fixed label for logs.
-func eventLabel(e string) string {
-	switch e {
-	case "push":
-		return "push"
-	case "workflow_dispatch":
-		return "workflow_dispatch"
-	case "pull_request":
-		return "pull_request"
-	}
-	return "other"
 }
 
 // handle runs the checks of contract §2 in order. Each returns early and fails closed.
@@ -218,7 +200,7 @@ func (s *server) forward(w http.ResponseWriter, r *http.Request, reqID, ghToken 
 	w.WriteHeader(resp.StatusCode)
 	_, _ = w.Write(b)
 	if resp.StatusCode >= 500 {
-		return outcome{"error", "core_" + strconv.Itoa(resp.StatusCode), c}
+		return outcome{"error", "core_5xx", c}
 	}
 	return outcome{"forwarded", "core_" + statusClass(resp.StatusCode), c}
 }
@@ -233,14 +215,42 @@ func copyCoreHeaders(w http.ResponseWriter, resp *http.Response) {
 
 // statusClass keeps the metric's reason label bounded.
 func statusClass(code int) string {
-	if code >= 200 && code < 300 {
-		return strconv.Itoa(code)
-	}
+	// Literal labels only: the code comes from the core's response.
 	switch code {
-	case 400, 401, 403, 404, 409, 413, 415, 422, 429:
-		return strconv.Itoa(code)
+	case 200:
+		return "200"
+	case 201:
+		return "201"
+	case 202:
+		return "202"
+	case 204:
+		return "204"
+	case 400:
+		return "400"
+	case 401:
+		return "401"
+	case 403:
+		return "403"
+	case 404:
+		return "404"
+	case 409:
+		return "409"
+	case 413:
+		return "413"
+	case 415:
+		return "415"
+	case 422:
+		return "422"
+	case 429:
+		return "429"
 	}
-	return fmt.Sprintf("%dxx", code/100)
+	switch {
+	case code >= 200 && code < 300:
+		return "2xx"
+	case code >= 400 && code < 500:
+		return "4xx"
+	}
+	return "other"
 }
 
 // isStatus reports whether b is a metav1.Status failure for HTTP status code.
