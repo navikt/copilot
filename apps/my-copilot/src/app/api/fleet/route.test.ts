@@ -336,7 +336,7 @@ describe("POST /api/fleet", () => {
         "Det finnes allerede en MCP-server som heter docs i team-a. Velg et annet navn, eller åpne den som finnes.",
     });
     fetch.mockResolvedValueOnce(
-      status(409, "StaleResourceVersion", "generation 3 is not the one awaiting approval", ["generation"])
+      status(409, "GenerationNotPending", "generation 3 is not the one awaiting approval", ["generation"])
     );
     await expect((await post(approve)).json()).resolves.toMatchObject({ error: expect.stringMatching(/Noen andre/) });
   });
@@ -856,11 +856,6 @@ describe("POST /api/fleet", () => {
     let res = await post(edit);
     expect(res.status).toBe(409);
     await expect(res.json()).resolves.toMatchObject({ error: expect.stringMatching(/Noen andre har endret/) });
-    fetch.mockResolvedValueOnce(Response.json(current));
-    fetch.mockResolvedValueOnce(status(409, "StaleResourceVersion", "modified", ["metadata.resourceVersion"]));
-    await expect((await post(edit)).json()).resolves.toMatchObject({
-      error: "Noen andre har endret dette. Last inn siden på nytt.",
-    });
     fetch.mockResolvedValueOnce(Response.json(current));
     fetch.mockResolvedValueOnce(status(409, "RegistryNameTaken", "taken", ["spec.registry.name"]));
     await expect((await post(edit)).json()).resolves.toMatchObject({
