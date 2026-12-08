@@ -464,7 +464,7 @@ func launchViaCplt(spec cpltLaunch) error {
 	}
 
 	if supervision != nil && checked.path == "" {
-		fmt.Fprintln(os.Stderr, cpltSupervisorWarning)
+		fmt.Fprintln(os.Stderr, cpltSupervisorWarning())
 	}
 	cmd := exec.Command(cliPath, args...)
 	cmd.Stdin = os.Stdin

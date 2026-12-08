@@ -24,7 +24,10 @@ const (
 var ErrCpltChanged = errors.New("cplt ble byttet ut under oppstart. Prøv igjen.")
 
 // cpltSupervisorWarning is printed when a launch without a terminal runs an older cplt unsupervised.
-const cpltSupervisorWarning = "cplt er eldre enn " + cpltSupervisorFloor + ", så kjøring uten terminal er ikke beskyttet mot foreldreløse prosesser. Oppdater med: brew upgrade cplt"
+// Call it only on that path: the upgrade hint looks up cplt on PATH.
+func cpltSupervisorWarning() string {
+	return "cplt er eldre enn " + cpltSupervisorFloor + ", så kjøring uten terminal er ikke beskyttet mot foreldreløse prosesser. Oppdater med: " + cpltUpgradeHint()
+}
 
 type cpltSupervision struct {
 	reader *os.File

@@ -138,7 +138,7 @@ func TestCpltSupervisorNewCpltGetsPipe(t *testing.T) {
 	if !strings.HasPrefix(args, "--supervisor-fd=") {
 		t.Fatalf("pipe not passed: %q", args)
 	}
-	if strings.Contains(stderr, cpltSupervisorWarning) {
+	if strings.Contains(stderr, cpltSupervisorWarning()) {
 		t.Fatalf("unexpected warning: %q", stderr)
 	}
 }
@@ -155,7 +155,7 @@ func TestCpltSupervisorOldCpltWarnsAndLaunches(t *testing.T) {
 			if strings.Contains(args, cpltSupervisorFlag) {
 				t.Fatalf("old cplt got the supervisor flag: %q", args)
 			}
-			if n := strings.Count(stderr, cpltSupervisorWarning+"\n"); n != 1 {
+			if n := strings.Count(stderr, cpltSupervisorWarning()+"\n"); n != 1 {
 				t.Fatalf("want the warning once, got %d: %q", n, stderr)
 			}
 		})
@@ -164,7 +164,7 @@ func TestCpltSupervisorOldCpltWarnsAndLaunches(t *testing.T) {
 
 func TestCpltSupervisorTTYLaunchUnchanged(t *testing.T) {
 	args, stderr := launchSupervised(t, "echo 'cplt 2026.12.08-081232-8c7c175'", false)
-	if strings.Contains(args, cpltSupervisorFlag) || strings.Contains(stderr, cpltSupervisorWarning) {
+	if strings.Contains(args, cpltSupervisorFlag) || strings.Contains(stderr, cpltSupervisorWarning()) {
 		t.Fatalf("TTY launch changed: args %q stderr %q", args, stderr)
 	}
 }
