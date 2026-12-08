@@ -31,15 +31,15 @@ const (
 // routeTable is the core's one table of who may call the snapshot, lease, runtime, kill switch and applysets
 // routes (#3602). A route missing here cannot be mounted, and a caller missing from its row is refused.
 var routeTable = map[string][]callerType{
-	"GET /internal/v1/snapshots/routes":               {callerGateway},
-	"GET /internal/v1/snapshots/registry":             {callerRegistry},
-	"GET /internal/v1/runtime/leases":                 {callerRuntimeGateway, callerGateway},
-	"POST /internal/v1/runtime/leases/{jobId}/budget": {callerRuntimeGateway},
-	"GET /internal/v1/runtime/orderertokens":          {callerGateway},
-	"POST /runtime/v1/claim":                          {callerRuntimeWorker},
-	"POST /runtime/v1/heartbeat":                      {callerRuntimeWorker},
-	"POST /runtime/v1/complete":                       {callerRuntimeWorker},
-	"POST /runtime/v1/fail":                           {callerRuntimeWorker},
+	"GET /internal/v1/snapshots/routes":       {callerGateway},
+	"GET /internal/v1/snapshots/registry":     {callerRegistry},
+	"GET /internal/v1/runtime/leases":         {callerRuntimeGateway, callerGateway},
+	"POST /internal/v1/runtime/leases/budget": {callerRuntimeGateway},
+	"GET /internal/v1/runtime/orderertokens":  {callerGateway},
+	"POST /runtime/v1/claim":                  {callerRuntimeWorker},
+	"POST /runtime/v1/heartbeat":              {callerRuntimeWorker},
+	"POST /runtime/v1/complete":               {callerRuntimeWorker},
+	"POST /runtime/v1/fail":                   {callerRuntimeWorker},
 	// Mounted only when fleet-ci is configured; the GitHub token is checked in ciRoute.
 	"POST " + apisPrefix + "/applysets": {callerFleetCI},
 	// Mounted only when the operator group is configured.

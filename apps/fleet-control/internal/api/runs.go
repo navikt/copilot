@@ -116,7 +116,7 @@ var (
 // finish, sweep and the budget ledger hold it shared.
 //
 // Lock order for every transaction that takes more than one: the kill-switch lock, then agent_runs
-// rows, then run_leases rows, then run_budget_reservations rows.
+// rows, then agent_sessions rows, then run_leases rows, then run_budget_reservations and run_budget_calls rows.
 const killSwitchLock = `hashtextextended('fleet-control/kill-switch', 0)`
 
 // runSwitchOn is true when a kill switch covers session alias s.
@@ -150,7 +150,8 @@ func runAudit(ctx context.Context, tx pgx.Tx, by caller, action, runUID string, 
 
 var runSystem = caller{Kind: "System", Ident: "fleet-control"}
 
-// endRun ends a live run: state and reason set, lease ended, person token deleted (part 14.16).
+// endRun ends a live run: state and reason set, lease ended, person token deleted (part 14.16),
+// budget reservation settled.
 // It reports false when the run had already ended, so two paths never end one run twice.
 func endRun(ctx context.Context, tx pgx.Tx, by caller, runUID, state, reason, message string, detail map[string]any) (bool, error) {
 	tag, err := tx.Exec(ctx, `UPDATE agent_runs SET state = $2, reason = $3, message = NULLIF($4, ''), finished_at = now()
@@ -162,6 +163,9 @@ func endRun(ctx context.Context, tx pgx.Tx, by caller, runUID, state, reason, me
 		return false, err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM run_tokens WHERE run_uid = $1`, runUID); err != nil {
+		return false, err
+	}
+	if err := settleRun(ctx, tx, runUID); err != nil {
 		return false, err
 	}
 	if detail == nil {
@@ -252,6 +256,7 @@ func (d *DB) Claim(ctx context.Context, runtime, token string, ttl time.Duration
 	if _, err := d.SweepLeases(ctx); err != nil {
 		return nil, err
 	}
+	overBudget := false
 	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
 		// Serialise claims per token so a racing twin cannot skip-lock past the oldest run.
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1 || '/' || $2, 0))`, runtime, token); err != nil {
@@ -283,17 +288,32 @@ func (d *DB) Claim(ctx context.Context, runtime, token string, ttl time.Duration
 		if err != nil {
 			return err
 		}
+		// Budget before the lease: a run with nothing left is killed without consuming the claim token.
+		by := caller{Kind: "Application", Ident: runtime}
 		var leaseID string
-		if err := tx.QueryRow(ctx, `INSERT INTO run_leases (run_uid, runtime, claim_token, expires_at)
-			SELECT $1, $2, $3, LEAST(clock_timestamp() + $4 * interval '1 millisecond', r.deadline) FROM agent_runs r WHERE r.uid = $1 RETURNING lease_id::text`,
-			uid, runtime, token, ttl.Milliseconds()).Scan(&leaseID); err != nil {
+		if err = tx.QueryRow(ctx, `SELECT gen_random_uuid()::text`).Scan(&leaseID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE agent_runs SET state = 'Running', started_at = now() WHERE uid = $1`, uid); err != nil {
+		var ok bool
+		ok, err = reserveRun(ctx, tx, by, uid, leaseID)
+		if err != nil || !ok {
+			overBudget = err == nil
 			return err
 		}
-		return runAudit(ctx, tx, caller{Kind: "Application", Ident: runtime}, "run_claimed", uid, map[string]any{"lease_id": leaseID})
+		if _, err = tx.Exec(ctx, `INSERT INTO run_leases (lease_id, run_uid, runtime, claim_token, expires_at)
+			SELECT $5::uuid, $1, $2, $3, LEAST(clock_timestamp() + $4 * interval '1 millisecond', r.deadline) FROM agent_runs r WHERE r.uid = $1`,
+			uid, runtime, token, ttl.Milliseconds(), leaseID); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `UPDATE agent_runs SET state = 'Running', started_at = now() WHERE uid = $1`, uid); err != nil {
+			return err
+		}
+		err = runAudit(ctx, tx, by, "run_claimed", uid, map[string]any{"lease_id": leaseID})
+		return err
 	})
+	if err == nil && overBudget {
+		return nil, errNoRun // killed BudgetExceeded and committed; the worker claims again
+	}
 	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" {
 		return d.leaseByToken(ctx, runtime, token)
 	}
@@ -465,7 +485,6 @@ func (d *DB) SweepLeases(ctx context.Context) (int, error) {
 				n++
 			}
 		}
-		// shortcut: budget settlement of abandoned reservations returns with lane (c) (run_budget_reservations).
 		return nil
 	})
 	return n, err

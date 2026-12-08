@@ -65,8 +65,8 @@ func (e *runEnv) scalar(sql string, args ...any) string {
 func (e *runEnv) queueRun(ns, name string, deadline time.Duration) (session, run string) {
 	e.t.Helper()
 	ctx := context.Background()
-	if err := e.db.pool.QueryRow(ctx, `INSERT INTO agent_sessions (namespace, name, profile_namespace, profile_name, profile_generation, message, created_by, orderer, person_oid, trace_id, budget_limit_cents, idle_expires_at, expires_at, runs)
-		VALUES ($1, $2, 'team-a', 'studio', 1, '{"text":"hei"}', '{"kind":"User"}', '{"kind":"User"}', $3, md5($2), 2500, now() + interval '7 days', now() + interval '30 days', 1) RETURNING uid::text`,
+	if err := e.db.pool.QueryRow(ctx, `INSERT INTO agent_sessions (namespace, name, profile_namespace, profile_name, profile_generation, message, created_by, orderer, person_oid, trace_id, idle_expires_at, expires_at, runs)
+		VALUES ($1, $2, 'team-a', 'studio', 1, '{"text":"hei"}', '{"kind":"User"}', '{"kind":"User"}', $3, md5($2), now() + interval '7 days', now() + interval '30 days', 1) RETURNING uid::text`,
 		ns, name, runPersonOid).Scan(&session); err != nil {
 		e.t.Fatal(err)
 	}

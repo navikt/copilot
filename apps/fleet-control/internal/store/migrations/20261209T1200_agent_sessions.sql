@@ -21,7 +21,8 @@ CREATE TABLE agent_sessions (
     -- Person behind a Delegated session; NULL for Autonomous (F154).
     person_oid TEXT,
     trace_id TEXT NOT NULL CHECK (trace_id ~ '^[0-9a-f]{32}$'),
-    budget_limit_cents BIGINT NOT NULL,
+    -- Set only by fleet-control; budget limits are looked up by it (Production only in stage 1).
+    purpose TEXT NOT NULL DEFAULT 'Production' CHECK (purpose IN ('Production', 'Test')),
     last_event_id BIGINT NOT NULL DEFAULT 0,
     runs INT NOT NULL DEFAULT 0,
     idle_expires_at TIMESTAMPTZ NOT NULL,
@@ -48,7 +49,7 @@ CREATE TABLE agent_runs (
     deadline TIMESTAMPTZ NOT NULL,
     mcp_until TIMESTAMPTZ,
     mcp_reason TEXT,
-    budget_used_cents BIGINT NOT NULL DEFAULT 0,
+    budget_used_micro_usd BIGINT NOT NULL DEFAULT 0 CHECK (budget_used_micro_usd >= 0),
     stopped_by JSONB,
     started_at TIMESTAMPTZ,
     finished_at TIMESTAMPTZ,
@@ -82,15 +83,27 @@ CREATE TABLE run_tokens (
 );
 
 CREATE TABLE run_budget_reservations (
-    id TEXT PRIMARY KEY,
-    run_uid UUID NOT NULL REFERENCES agent_runs (uid),
+    run_uid UUID PRIMARY KEY REFERENCES agent_runs (uid),
     session_uid UUID NOT NULL REFERENCES agent_sessions (uid),
     lease_id UUID NOT NULL,
-    reserved_cents BIGINT NOT NULL CHECK (reserved_cents >= 0),
-    settled_cents BIGINT,
+    reserved_micro_usd BIGINT NOT NULL CHECK (reserved_micro_usd > 0),
+    settled_micro_usd BIGINT CHECK (settled_micro_usd >= 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    closed_at TIMESTAMPTZ,
+    CHECK ((closed_at IS NULL) = (settled_micro_usd IS NULL))
+);
+-- One row per model call the Vertex proxy holds against its run's reservation.
+CREATE TABLE run_budget_calls (
+    id UUID PRIMARY KEY,
+    run_uid UUID NOT NULL REFERENCES run_budget_reservations (run_uid),
+    lease_id UUID NOT NULL,
+    reserved_micro_usd BIGINT NOT NULL CHECK (reserved_micro_usd > 0),
+    charged_micro_usd BIGINT NOT NULL CHECK (charged_micro_usd >= 0),
+    outcome TEXT CHECK (outcome IN ('settled', 'released')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     closed_at TIMESTAMPTZ
 );
+CREATE INDEX run_budget_calls_run ON run_budget_calls (run_uid);
 CREATE INDEX run_budget_reservations_session ON run_budget_reservations (session_uid);
 
 -- Hook for lane 3 (approval); empty in stage 1 until decision/consume land.
