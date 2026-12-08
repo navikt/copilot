@@ -97,6 +97,16 @@ func (d *DB) Reserve(ctx context.Context, jobID int64, leaseID, reservationID st
 				return err
 			}
 		}
+		// Share-locked like Claim and before the wall-clock checks, so a RuntimeBinding revocation (FOR UPDATE) waits for this reservation or is seen.
+		var served int
+		err = tx.QueryRow(ctx, `SELECT 1 FROM runtime_bindings b JOIN runtime_leases l ON b.client_id = l.runtime JOIN runtime_jobs j ON j.id = l.job_id
+			WHERE l.id = $2::uuid AND j.id = $1 AND b.state = 'approved' AND j.team = ANY(b.teams) FOR SHARE OF b`, jobID, leaseID).Scan(&served)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errV1NotFound
+		}
+		if err != nil {
+			return err
+		}
 		var live bool
 		err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM runtime_leases l JOIN runtime_jobs j ON j.id = l.job_id
 			WHERE l.id = $2::uuid AND l.job_id = $1 AND l.ended_at IS NULL AND l.expires_at > clock_timestamp()
@@ -109,16 +119,6 @@ func (d *DB) Reserve(ctx context.Context, jobID int64, leaseID, reservationID st
 		}
 		if !live {
 			return errV1NotFound
-		}
-		// Share-locked like Claim, so a RuntimeBinding revocation (FOR UPDATE) waits for this reservation or is seen.
-		var served int
-		err = tx.QueryRow(ctx, `SELECT 1 FROM runtime_bindings b JOIN runtime_leases l ON b.client_id = l.runtime JOIN runtime_jobs j ON j.id = l.job_id
-			WHERE l.id = $2::uuid AND j.id = $1 AND b.state = 'approved' AND j.team = ANY(b.teams) FOR SHARE OF b`, jobID, leaseID).Scan(&served)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return errV1NotFound
-		}
-		if err != nil {
-			return err
 		}
 		var oldJob, oldAmount int64
 		var oldLease string
