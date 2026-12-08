@@ -21,7 +21,9 @@ import (
 // team through my-copilot, or by a person through an app (delegated, OBO).
 // The orderer is (orderer_client_id, orderer_subject): ('', '') for a person
 // via my-copilot, (azp, oid) for a delegated job. Names are unique per
-// orderer, and a caller only ever sees its own orderer's jobs.
+// orderer, and a caller only ever sees its own orderer's jobs. The person
+// behind every job, (team, azp, oid), is recorded from the token for audit
+// (#3646): created_by_client_id and created_by_oid.
 
 // ProfileRef names an agent profile.
 type ProfileRef struct {
@@ -52,7 +54,9 @@ type AgentJobStatus struct {
 	StartTime      *time.Time      `json:"startTime,omitempty"`
 	CompletionTime *time.Time      `json:"completionTime,omitempty"`
 	Result         json.RawMessage `json:"result,omitempty"`
-	CreatedBy      Actor           `json:"createdBy"`
+	// CreatedBy is the person, with the token's azp as clientID. Kind is
+	// Unknown, with no name, for a job without a recorded person (#3646).
+	CreatedBy Actor `json:"createdBy"`
 	// Orderer is the app for a delegated job; absent for a person via my-copilot.
 	Orderer      *Actor        `json:"orderer,omitempty"`
 	AgentProfile *BoundProfile `json:"agentProfile,omitempty"`
@@ -277,7 +281,7 @@ func ordererKey(c caller) (string, string) {
 }
 
 const jobCols = `j.id, j.name, j.kind, j.params::text, j.state, j.on_expiry, j.attempts, j.max_attempts, j.result::text,
-	j.created_by, j.created_by_kind, j.orderer_client_id, j.submitted_spec::text, j.agent_profile_generation,
+	j.created_by, j.created_by_kind, COALESCE(j.created_by_client_id, ''), j.created_by_oid IS NOT NULL AND j.created_by_kind IS NOT NULL, j.orderer_client_id, j.submitted_spec::text, j.agent_profile_generation,
 	j.resource_version, j.created_at, j.updated_at, (SELECT min(l.created_at) FROM runtime_leases l WHERE l.job_id = j.id)`
 
 // jobWhere selects the caller's own jobs in a team: $1 team, $2 client, $3 subject.
@@ -293,6 +297,8 @@ func scanJob(row pgx.Row, ns string) (int64, AgentJob, error) {
 		kind, params, state   string
 		onExpiry, by          string
 		byKind                *string
+		byAzp                 string
+		byKnown               bool
 		attempts, maxAttempts int
 		client                string
 		profileGen            *int
@@ -300,7 +306,7 @@ func scanJob(row pgx.Row, ns string) (int64, AgentJob, error) {
 		created, updated      time.Time
 		started               *time.Time
 	)
-	err := row.Scan(&id, &name, &kind, &params, &state, &onExpiry, &attempts, &maxAttempts, &result, &by, &byKind, &client, &spec, &profileGen, &rv, &created, &updated, &started)
+	err := row.Scan(&id, &name, &kind, &params, &state, &onExpiry, &attempts, &maxAttempts, &result, &by, &byKind, &byAzp, &byKnown, &client, &spec, &profileGen, &rv, &created, &updated, &started)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, AgentJob{}, errV1NotFound
 	}
@@ -322,9 +328,12 @@ func scanJob(row pgx.Row, ns string) (int64, AgentJob, error) {
 	}
 	st := &j.Status
 	st.Attempts, st.StartTime = attempts, started
-	st.CreatedBy = Actor{Name: by}
+	st.CreatedBy = Actor{Name: by, ClientID: byAzp}
 	if byKind != nil {
 		st.CreatedBy.Kind = *byKind
+	}
+	if !byKnown {
+		st.CreatedBy = Actor{Kind: "Unknown"}
 	}
 	if client != "" {
 		st.Orderer = &Actor{Kind: "Application", Name: client, ClientID: client}
@@ -495,6 +504,10 @@ func (s *server) createJobV1(w http.ResponseWriter, r *http.Request, c caller, d
 	if client != "" && (entraIssuer == "" || subject == "") {
 		return stErr(http.StatusServiceUnavailable, ReasonOrdererUnknown, "the orderer's issuer or subject is unknown")
 	}
+	// Every job records its person from the token, never from the body (#3646).
+	if c.Oid == "" || c.Azp == "" {
+		return stErr(http.StatusServiceUnavailable, ReasonOrdererUnknown, "the token's oid or azp is unknown")
+	}
 	// The name check comes before the kill switch: a retry of a job that
 	// exists gets it back even while the switch is on.
 	existing := func() error {
@@ -547,15 +560,15 @@ func (s *server) createJobV1(w http.ResponseWriter, r *http.Request, c caller, d
 		}
 		insErr := tx.QueryRow(ctx, `INSERT INTO runtime_jobs (team, kind, params, on_expiry, max_attempts, created_by, created_by_kind, created_by_client_id, created_by_oid,
 				name, submitted_spec, orderer_client_id, orderer_subject, agent_profile_generation, orderer_issuer, orderer_client, orderer_sub)
-			VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, NULLIF($8, ''), $9::uuid, $10, $11::jsonb, $8, $12, $13,
+			VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, $15, $9::uuid, $10, $11::jsonb, $8, $12, $13,
 				CASE WHEN $8 <> '' THEN $14 END, NULLIF($8, ''), CASE WHEN $8 <> '' THEN $12 END)
 			ON CONFLICT (team, orderer_client_id, orderer_subject, name) WHERE name IS NOT NULL DO NOTHING RETURNING id`,
 			ns, spec.Type, string(spec.Params), strings.ToLower(spec.OnExpiry), spec.MaxAttempts, actor.Name, actor.Kind, client, c.Oid,
-			name, string(specJSON), subject, p.Generation, entraIssuer).Scan(&id)
+			name, string(specJSON), subject, p.Generation, entraIssuer, c.Azp).Scan(&id)
 		if insErr != nil {
 			return insErr
 		}
-		return jobAudit(ctx, tx, caller{Ident: actor.Name, Kind: actor.Kind, Oid: c.Oid, ClientID: client}, "job_created", ns, id, map[string]any{"name": name, "type": spec.Type, "orderer": client, "agent_profile": p.Namespace + "/" + p.Name, "generation": p.Generation})
+		return jobAudit(ctx, tx, caller{Ident: actor.Name, Kind: actor.Kind, Oid: c.Oid, ClientID: c.Azp}, "job_created", ns, id, map[string]any{"name": name, "type": spec.Type, "orderer": client, "agent_profile": p.Namespace + "/" + p.Name, "generation": p.Generation})
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		// A twin with the same name won the insert.
@@ -593,7 +606,7 @@ func terminateJobV1(w http.ResponseWriter, r *http.Request, c caller, db *DB) er
 	if err != nil {
 		return err
 	}
-	if err = db.SetJobCommand(ctx, caller{Ident: c.Ident, Kind: c.actor().Kind, Oid: c.Oid, ClientID: c.ClientID}, ns, id, cmd, req.Reason); err != nil {
+	if err = db.SetJobCommand(ctx, caller{Ident: c.Ident, Kind: c.actor().Kind, Oid: c.Oid, ClientID: c.Azp}, ns, id, cmd, req.Reason); err != nil {
 		return err
 	}
 	_, j, err := scanJob(db.pool.QueryRow(ctx, `SELECT `+jobCols+` FROM runtime_jobs j WHERE j.id = $1`, id), ns)
