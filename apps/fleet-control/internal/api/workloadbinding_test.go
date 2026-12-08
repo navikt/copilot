@@ -82,8 +82,7 @@ func TestWB_WorkloadOtherNamespace_422(t *testing.T) {
 // Threat 2: profileRef to another namespace.
 func TestWB_CrossNamespaceProfileRef_422(t *testing.T) {
 	e := newWBEnv(t)
-	liveProfile(t, e.db, "team-a", "studio", "", "Read")
-	body := strings.Replace(bindingJSON("b", "", "studio", false, studioWL), `"profileRef":{"name":"studio"}`, `"profileRef":{"name":"studio","namespace":"team-a"}`, 1)
+	body := strings.Replace(bindingJSON("b", "", "assistant", false, studioWL), `"profileRef":{"name":"assistant"}`, `"profileRef":{"name":"assistant","namespace":"team-a"}`, 1)
 	e.wantReason(422, ReasonInvalid, "POST", wbBase, person("A111111"), body)
 }
 
@@ -99,10 +98,7 @@ func TestWB_ParallelFirstBinding_OneWins(t *testing.T) {
 	e := newWBEnv(t)
 	a := e.submitBinding(201, "a", "", false, studioWL)
 	b := e.submitBinding(201, "b", "", false, studioWL)
-	for name, p := range map[string]*Pending[WorkloadBindingSpec]{"a": a.Status.Pending, "b": b.Status.Pending} {
-		e.want(200, "POST", wbBase+"/"+name+"/approval", person("A555555"), teamBody(p.Generation, p.ContentHash))
-	}
-	codes := raceOperator(e, map[string]*Pending[WorkloadBindingSpec]{"a": a.Status.Pending, "b": b.Status.Pending})
+	codes := approveRace(e, map[string]*Pending[WorkloadBindingSpec]{"a": a.Status.Pending, "b": b.Status.Pending})
 	if codes[200] != 1 || codes[409] != 1 {
 		t.Fatalf("want one publish and one 409: %v", codes)
 	}
@@ -112,13 +108,18 @@ func TestWB_ParallelFirstBinding_OneWins(t *testing.T) {
 	}
 }
 
-func raceOperator(e *apisEnv, pending map[string]*Pending[WorkloadBindingSpec]) map[int]int {
+// approveRace gives every pending binding the operator group's approval,
+// then the team's approvals at once, so the publishes race.
+func approveRace(e *apisEnv, pending map[string]*Pending[WorkloadBindingSpec]) map[int]int {
+	for name, p := range pending {
+		e.want(200, "POST", wbBase+"/"+name+"/operatorapproval", appOpTok, teamBody(p.Generation, p.ContentHash))
+	}
 	codes := map[int]int{}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for name, p := range pending {
 		wg.Go(func() {
-			code, _ := e.do("POST", wbBase+"/"+name+"/operatorapproval", appOpTok, teamBody(p.Generation, p.ContentHash))
+			code, _ := e.do("POST", wbBase+"/"+name+"/approval", person("A555555"), teamBody(p.Generation, p.ContentHash))
 			mu.Lock()
 			codes[code]++
 			mu.Unlock()
@@ -450,15 +451,11 @@ func TestWB_ParallelOverlappingKeys_NoDeadlock(t *testing.T) {
 	for i, a := range apps {
 		e.apps.set("dev-gcp:aksel-studio:"+a, fmt.Sprintf("9999999%d-9999-4999-8999-999999999999", i), nil)
 	}
-	for round := range 5 {
+	for round := range 10 {
 		x, y, z := "dev-gcp:aksel-studio:x-api", "dev-gcp:aksel-studio:y-api", "dev-gcp:aksel-studio:z-api"
 		a := e.submitBinding(201, fmt.Sprintf("a%d", round), "", false, x, y)
 		b := e.submitBinding(201, fmt.Sprintf("b%d", round), "", false, z, y, x)
-		pending := map[string]*Pending[WorkloadBindingSpec]{a.Metadata.Name: a.Status.Pending, b.Metadata.Name: b.Status.Pending}
-		for name, p := range pending {
-			e.want(200, "POST", wbBase+"/"+name+"/approval", person("A555555"), teamBody(p.Generation, p.ContentHash))
-		}
-		codes := raceOperator(e, pending)
+		codes := approveRace(e, map[string]*Pending[WorkloadBindingSpec]{a.Metadata.Name: a.Status.Pending, b.Metadata.Name: b.Status.Pending})
 		if codes[200] != 1 || codes[409] != 1 {
 			t.Fatalf("round %d: want one publish and one 409, no deadlock: %v", round, codes)
 		}
