@@ -365,3 +365,25 @@ func TestRealPostgresExtraCandidatesByteOrder(t *testing.T) {
 		t.Fatalf("candidates not in byte order: %v %+v", err, cands)
 	}
 }
+
+// #3818: the preview locks rows like an apply. Behind a running apply it answers 503 with Retry-After once
+// the lock timeout passes, never a partial result.
+func TestRealPostgresApplySetPreviewBusyBehindApply(t *testing.T) {
+	e := newApplySetEnv(t)
+	verifiedBinding(t, e)
+	e.applyAt(http.StatusCreated, "", shaN(1), "")
+	ctx := context.Background()
+	tx, err := e.db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	// What an apply holds on the server row until it commits.
+	if _, err = tx.Exec(ctx, `SELECT 1 FROM servers WHERE namespace = 'team-a' AND name = 'svc' FOR UPDATE`); err != nil {
+		t.Fatal(err)
+	}
+	code, reason, raw, h := e.postApplyResp(applySetJSON(ciSHA, "team-a", "app", readServerJSON("team-a", "svc", "", "v2", "t1")), prToken)
+	if code != http.StatusServiceUnavailable || reason != ReasonServiceUnavailable || h.Get("Retry-After") == "" || strings.Contains(raw, "results") {
+		t.Fatalf("preview behind an apply: %d %s %q %s", code, reason, h.Get("Retry-After"), raw)
+	}
+}

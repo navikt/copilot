@@ -385,7 +385,8 @@ func TestPullRequestIgnoresDrift(t *testing.T) {
 	mustContain(t, out.summary, "Fleet: prøvekjøring")
 	mustNotContain(t, out.summary, "Sletteforslag")
 	mustContain(t, out.summary, "Ignorerte filer")
-	mustContain(t, out.summary, "Må godkjennes av en annen på <code>team-a</code> etter merge")
+	mustContain(t, out.summary, "Blir ikke publisert ennå")
+	mustNotContain(t, out.summary, "en annen på")
 	mustContain(t, out.log, "contract breach")
 }
 
@@ -701,8 +702,9 @@ func TestDryRunPreview(t *testing.T) {
 	mustNotContain(t, out.summary, "SENTINEL")
 	plain := strings.Replace(string(body), `"requiresApproval":true`, `"requiresApproval":false`, 1)
 	out = newFake(t, reply(200, plain)).run(t, ws, pr)
-	mustContain(t, out.summary, "Må godkjennes av en annen")
-	mustNotContain(t, out.summary, "team copilot")
+	// requiresApproval is the only source of an approval text on pull_request.
+	mustContain(t, out.summary, "Blir ikke publisert ennå")
+	mustNotContain(t, out.summary, "godkjenning")
 	refused := `{"status":{"results":[],"causes":[{"field":"spec.objects[0]","reason":"ContentBlocked"}]}}`
 	if out = newFake(t, reply(200, refused)).run(t, ws, pr); out.code == 0 {
 		t.Fatal("a refused object passed the dry run")

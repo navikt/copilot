@@ -96,6 +96,10 @@ func (s *server) applySets(w http.ResponseWriter, r *http.Request) {
 		}
 		out, perr := db.previewApply(r.Context(), c, claims, b.Metadata.UID, objs, s.devPublish)
 		if perr != nil {
+			// The preview locks rows like an apply (#3818): busy behind one is a retry, never a partial answer.
+			if se, ok := errors.AsType[*statusError](perr); ok && se.code == http.StatusServiceUnavailable {
+				w.Header().Set("Retry-After", "5")
+			}
 			writeCIStatus(w, r, perr)
 			return
 		}
