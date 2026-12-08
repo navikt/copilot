@@ -285,7 +285,7 @@ func TestRealPostgresAgentJobDelegated(t *testing.T) {
 	e.wantReason(403, ReasonNotTeamMember, "POST", base, delegated("B444444"), jobJSON("team-a", "first", ""))
 	// A member of the team orders through the app.
 	j := decodeJob(t, e.want(201, "POST", base, delegated("A333333"), jobJSON("team-a", "first", "")))
-	if j.Status.Orderer == nil || j.Status.Orderer.ClientID != appClientID || j.Status.Orderer.Kind != "Application" || !createdByTeam(j, appClientID) || j.Spec.AgentProfile == nil {
+	if j.Status.Orderer == nil || j.Status.Orderer.ClientID != appClientID || j.Status.Orderer.Kind != "Application" || j.Status.Orderer.Team != "team-a" || !createdByTeam(j, appClientID) || j.Spec.AgentProfile == nil {
 		t.Fatalf("delegated: %+v", j.Status)
 	}
 	e.want(200, "POST", base, delegated("A333333"), jobJSON("team-a", "first", studioRef))
