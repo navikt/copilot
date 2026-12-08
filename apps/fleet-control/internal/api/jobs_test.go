@@ -1796,3 +1796,67 @@ func TestNewSetsDevPublishFromCluster(t *testing.T) {
 		}
 	}
 }
+
+// A sandbox rejection reported on fail ends the job for good (#3566): no
+// requeue, no new claim, a retry gets 410, and cancel does not hide it.
+func TestRealPostgresSandboxRejectionEndsJob(t *testing.T) {
+	rejected := func(l Lease) string {
+		return `{"lease_id":"` + l.LeaseID + `","code":"` + codeSandboxRejected + `"}`
+	}
+	t.Run("final", func(t *testing.T) {
+		e := newJobEnv(t)
+		id := e.createJob(`{"kind":"review","on_expiry":"requeue","max_attempts":3}`)
+		_, l := e.claim(tok(1))
+		if rec := do(t, e.h, http.MethodPost, "/runtime/v1/fail", secondRuntimeID, rejected(l)); rec.Code < 400 {
+			t.Fatalf("fail by another runtime: %d", rec.Code)
+		}
+		if st, _ := e.state(id); st != "leased" {
+			t.Fatalf("state after foreign fail %s, want leased", st)
+		}
+		if rec := do(t, e.h, http.MethodPost, "/runtime/v1/fail", runtimeID, rejected(l)); rec.Code != 204 {
+			t.Fatalf("fail: %d %s", rec.Code, rec.Body)
+		}
+		if rec := do(t, e.h, http.MethodPost, "/runtime/v1/fail", runtimeID, rejected(l)); rec.Code != 410 {
+			t.Fatalf("repeat fail: %d, want 410", rec.Code)
+		}
+		e.exec(`UPDATE runtime_leases SET expires_at = now() - interval '1 second'`)
+		if n, err := e.db.SweepLeases(context.Background()); err != nil || n != 0 {
+			t.Fatalf("sweep: %d %v", n, err)
+		}
+		if c, _ := e.claim(tok(2)); c == 200 {
+			t.Fatal("rejected job was claimed again")
+		}
+		if st, attempts := e.state(id); st != "failed" || attempts != 1 {
+			t.Fatalf("state %s attempts %d, want failed 1", st, attempts)
+		}
+		var code string
+		if err := e.db.pool.QueryRow(context.Background(), `SELECT detail->>'code' FROM audit_events WHERE action = 'job_failed' AND name = $1`, fmt.Sprintf("job/%d", id)).Scan(&code); err != nil || code != codeSandboxRejected {
+			t.Fatalf("audit code %q %v", code, err)
+		}
+	})
+	t.Run("beats cancel", func(t *testing.T) {
+		e := newJobEnv(t)
+		id := e.createJob(`{"kind":"review"}`)
+		_, l := e.claim(tok(1))
+		if err := e.command("team-a", "A111111", id, cmdCancel); err != nil {
+			t.Fatalf("cancel: %v", err)
+		}
+		if rec := do(t, e.h, http.MethodPost, "/runtime/v1/fail", runtimeID, rejected(l)); rec.Code != 204 {
+			t.Fatalf("fail: %d %s", rec.Code, rec.Body)
+		}
+		if st, _ := e.state(id); st != "failed" {
+			t.Fatalf("state %s, want failed", st)
+		}
+	})
+	t.Run("not on complete", func(t *testing.T) {
+		e := newJobEnv(t)
+		id := e.createJob(`{"kind":"review"}`)
+		_, l := e.claim(tok(1))
+		if rec := do(t, e.h, http.MethodPost, "/runtime/v1/complete", runtimeID, rejected(l)); rec.Code != 400 {
+			t.Fatalf("complete: %d, want 400", rec.Code)
+		}
+		if st, _ := e.state(id); st != "leased" {
+			t.Fatalf("state %s, want leased", st)
+		}
+	})
+}

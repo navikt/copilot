@@ -38,6 +38,8 @@ const (
 	defaultMaxRuntime = time.Hour
 	// reasonMaxRuntime is the result code of a job ended by its deadline.
 	reasonMaxRuntime = "max_runtime_exceeded"
+	// codeSandboxRejected on /runtime/v1/fail means the sandbox refused or stopped the actor (#3566).
+	codeSandboxRejected = "sandbox_rejected"
 	// claimWait is the longest a claim waits for a job. It stays below common
 	// proxy idle timeouts; the server sets no WriteTimeout, so nothing cuts it.
 	claimWait = 25 * time.Second
@@ -698,6 +700,8 @@ func (d *DB) Finish(ctx context.Context, runtime, leaseID string, ok bool, code,
 		switch {
 		case cmd == cmdKill || switched:
 			state = "killed"
+		// A sandbox rejection stays failed, never cancelled, so the security signal survives.
+		case code == codeSandboxRejected:
 		case cmd == cmdCancel || !live:
 			state = "cancelled"
 		case ok:
@@ -932,6 +936,9 @@ func finish(ok bool) runtimeHandler {
 		}
 		if !codeRegex.MatchString(req.Code) || len(req.Message) > 500 {
 			return refuse(http.StatusBadRequest, ReasonBadRequest, "code must match [a-z0-9_]{1,64} and message be at most 500 characters")
+		}
+		if ok && req.Code == codeSandboxRejected {
+			return refuse(http.StatusBadRequest, ReasonBadRequest, "sandbox_rejected is a failure; send it to /runtime/v1/fail")
 		}
 		ctx, cancel := dbCtx(r)
 		defer cancel()
