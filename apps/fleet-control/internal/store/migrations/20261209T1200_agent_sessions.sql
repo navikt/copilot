@@ -121,3 +121,59 @@ ALTER TABLE audit_events
     ADD COLUMN session_uid UUID,
     ADD COLUMN run_uid UUID,
     ADD COLUMN trace_id TEXT;
+
+-- Break-glass on kjøringer (the old body cancelled rows of runtime_jobs, dropped above): like
+-- SetKillSwitch it kills every queued and running run in scope, ends its lease, deletes its person
+-- token, settles its budget at what its calls charged, and writes one run_ended row each.
+CREATE OR REPLACE FUNCTION public.fleet_break_glass_engage(p_scope TEXT, p_ident TEXT, p_reason TEXT) RETURNS INT
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+    v_team TEXT;
+    v_reason TEXT := btrim(p_reason);
+    v_killed INT;
+BEGIN
+    IF p_scope IS NULL OR (p_scope <> 'global' AND p_scope !~ '^team:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$') THEN
+        RAISE EXCEPTION 'scope must be global or team:<name>';
+    END IF;
+    IF p_ident IS NULL OR p_ident !~ '^[A-Z][0-9]{6}$' THEN
+        RAISE EXCEPTION 'ident must be your NAVident';
+    END IF;
+    IF v_reason IS NULL OR length(v_reason) NOT BETWEEN 1 AND 500 THEN
+        RAISE EXCEPTION 'reason must be 1 to 500 characters';
+    END IF;
+    IF p_scope <> 'global' THEN
+        v_team := substr(p_scope, 6);
+    END IF;
+    -- The same lock SetKillSwitch takes: claim, heartbeat, finish, sweep and the budget ledger see it.
+    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('fleet-control/kill-switch', 0));
+    INSERT INTO public.runtime_kill_switches (scope, reason, set_by, set_by_operator) VALUES (p_scope, v_reason, p_ident, true)
+        ON CONFLICT (scope) DO UPDATE SET reason = v_reason, set_by = p_ident, set_at = now(), set_by_operator = true;
+    INSERT INTO public.audit_events (actor, actor_kind, action, namespace, name, detail)
+        VALUES (p_ident, 'User', 'kill_switch', v_team, p_scope,
+                jsonb_build_object('scope', p_scope, 'on', true, 'reason', v_reason, 'via', 'break-glass', 'db_user', session_user::text));
+    WITH k AS (
+        SELECT r.uid, s.uid AS session_uid, s.namespace, s.name, s.trace_id
+        FROM public.agent_runs r JOIN public.agent_sessions s ON s.uid = r.session_uid
+        WHERE r.state IN ('Queued', 'Running') AND (p_scope = 'global' OR 'team:' || s.namespace = p_scope)
+        ORDER BY r.uid FOR UPDATE OF r
+    ), runs AS (
+        UPDATE public.agent_runs r SET state = 'Killed', reason = 'KillSwitch', message = v_reason, finished_at = now(),
+            budget_used_micro_usd = (SELECT COALESCE(SUM(c.charged_micro_usd), 0) FROM public.run_budget_calls c WHERE c.run_uid = r.uid)
+        WHERE r.uid IN (SELECT uid FROM k) RETURNING r.uid
+    ), leases AS (
+        UPDATE public.run_leases SET ended_at = now() WHERE ended_at IS NULL AND run_uid IN (SELECT uid FROM k) RETURNING 1
+    ), tokens AS (
+        DELETE FROM public.run_tokens WHERE run_uid IN (SELECT uid FROM k) RETURNING 1
+    ), budget AS (
+        UPDATE public.run_budget_reservations b
+            SET settled_micro_usd = (SELECT COALESCE(SUM(c.charged_micro_usd), 0) FROM public.run_budget_calls c WHERE c.run_uid = b.run_uid), closed_at = now()
+        WHERE b.closed_at IS NULL AND b.run_uid IN (SELECT uid FROM k) RETURNING 1
+    ), a AS (
+        INSERT INTO public.audit_events (actor, actor_kind, action, resource_kind, namespace, name, session_uid, run_uid, trace_id, detail)
+        SELECT p_ident, 'User', 'run_ended', 'AgentRun', k.namespace, k.name, k.session_uid, k.uid, k.trace_id,
+               jsonb_build_object('state', 'Killed', 'reason', 'KillSwitch', 'kill_switch', p_scope, 'via', 'break-glass')
+        FROM k RETURNING 1
+    )
+    SELECT count(*) INTO v_killed FROM a;
+    RETURN v_killed;
+END $$;

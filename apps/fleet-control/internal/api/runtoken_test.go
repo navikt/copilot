@@ -293,3 +293,37 @@ func TestRealPostgresRunTokenNotLogged(t *testing.T) {
 		t.Error("a log line holds the token or the person's oid")
 	}
 }
+
+// Guard: break-glass, run as the database function, kills the queued and running kjøringer in its
+// scope like the button does: lease ended, token deleted, budget settled, one run_ended row each.
+func TestRealPostgresBreakGlassKillsRuns(t *testing.T) {
+	e, run, lease := tokenEnv(t)
+	_, queued := e.queueRun("team-a", "okt-queued", time.Hour)
+	_, other := e.queueRun("team-b", "okt-other", time.Hour)
+	if n := e.scalar(`SELECT fleet_break_glass_engage('team:team-a', 'A123456', 'drill')::text`); n != "2" {
+		t.Fatalf("break-glass killed %s runs, want 2", n)
+	}
+	for _, r := range []string{run, queued} {
+		if s := e.scalar(`SELECT state || '/' || reason FROM agent_runs WHERE uid = $1`, r); s != "Killed/KillSwitch" {
+			t.Errorf("run %s = %s, want Killed/KillSwitch", r, s)
+		}
+	}
+	if s := e.scalar(`SELECT state FROM agent_runs WHERE uid = $1`, other); s != "Queued" {
+		t.Errorf("run in another team = %s, want Queued", s)
+	}
+	if code, _ := e.heartbeat(run, lease); code != http.StatusGone {
+		t.Errorf("heartbeat after break-glass = %d, want 410", code)
+	}
+	if n := e.scalar(`SELECT count(*)::text FROM run_leases WHERE ended_at IS NULL`); n != "0" {
+		t.Errorf("%s leases still live", n)
+	}
+	if n := e.scalar(`SELECT count(*)::text FROM run_tokens`); n != "0" {
+		t.Errorf("%s tokens left", n)
+	}
+	if n := e.scalar(`SELECT count(*)::text FROM run_budget_reservations WHERE closed_at IS NULL`); n != "0" {
+		t.Errorf("%s budget reservations left open", n)
+	}
+	if n := e.scalar(`SELECT count(*)::text FROM audit_events WHERE action = 'run_ended' AND detail->>'via' = 'break-glass' AND run_uid IS NOT NULL AND session_uid IS NOT NULL AND trace_id IS NOT NULL`); n != "2" {
+		t.Errorf("%s break-glass run_ended rows with ids, want 2", n)
+	}
+}
