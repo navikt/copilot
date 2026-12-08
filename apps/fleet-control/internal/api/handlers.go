@@ -21,10 +21,8 @@ import (
 // only through routeTable (authtable.go). Prod has no ingress; dev exposes only the
 // /apis/fleet.nav.no/v1alpha1 prefix (#3317). accessPolicy.inbound
 // admits only its callers, and each /internal route also needs that caller's
-// Entra app token (#2623). The /apis person routes exist only when
-// adminClientID is set, and need a person's token obtained by that primary
-// client; extra admin clients (Authz.WithAdmins) may only call
-// GET /apis/fleet.nav.no/v1alpha1/whoami.
+// Entra app token (#2623). The /apis routes exist only when adminClientID
+// is set; which callers each admits is in apis.go.
 //
 // The /runtime routes exist only when ra is set (FLEET_RUNTIME_CLIENT_IDS),
 // and need an Entra app token from an allowlisted fleet-runtime client with an
