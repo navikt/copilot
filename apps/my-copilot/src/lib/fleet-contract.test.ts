@@ -28,7 +28,10 @@ describe("fleet-control contract", () => {
     expect(pending.metadata.resourceVersion).toEqual(expect.any(String));
     expect(pending.spec?.upstream?.app).toBe("svc");
     expect(pending.spec?.allowedTools).toEqual(["fetch", "search"]);
-    expect(pending.status.pending).toMatchObject({ generation: 1, submittedBy: { name: "A111111" } });
+    expect(pending.status.pending).toMatchObject({
+      generation: 1,
+      submittedBy: { kind: "User", team: "team-a", self: true },
+    });
     expect(pending.status.pending?.contentHash).toMatch(/^v1:sha256:/);
     expect(pending.status.pending?.expiresAt).toEqual(expect.any(String));
     expect(cond(pending.status.conditions, "PendingApproval")?.reason).toEqual(expect.any(String));
@@ -44,7 +47,7 @@ describe("fleet-control contract", () => {
     expect(agentWaiting.status.grants?.[0].contentHash).toMatch(/^v1:sha256:/);
     expect(agent.spec.grants?.[0]).toMatchObject({ allowedTools: ["lookup"], maxRisk: "Read" });
     expect(agent.spec.dpia).toMatchObject({ owner: "team-c" });
-    expect(agent.status.grants?.[0]).toMatchObject({ granted: true, grantedBy: { name: "B444444" } });
+    expect(agent.status.grants?.[0]).toMatchObject({ granted: true, grantedBy: { kind: "User", team: "team-b" } });
     expect(agent.status.grants?.[0].grantedAt).toEqual(expect.any(String));
     expect(agent.status.expiresAt).toEqual(expect.any(String));
     expect(cond(agent.status.conditions, "Ready")).toMatchObject({ status: "True" });

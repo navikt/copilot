@@ -177,6 +177,7 @@ func lockWorkloadBinding(ctx context.Context, tx pgx.Tx, ns, name string) (wbRow
 }
 
 type bindingGen struct {
+	NS                 string
 	Gen                int
 	Spec               WorkloadBindingSpec
 	Hash               string
@@ -190,14 +191,14 @@ type bindingGen struct {
 	team, operator     *Actor
 }
 
-func (g bindingGen) submitter() *Actor {
-	return &Actor{Kind: g.SubKind, Name: g.SubName, DisplayName: deref(g.SubDisplay)}
+func (g bindingGen) submitter(ctx context.Context) *Actor {
+	return newActor(ctx, g.SubKind, g.SubName, deref(g.SubOid), deref(g.SubDisplay), g.NS)
 }
 
 func (g bindingGen) pendingExpiresAt() time.Time { return g.CreatedAt.Add(pendingValidity) }
 
 func loadBindingGen(ctx context.Context, q store.Querier, ns, name string, gen int) (bindingGen, error) {
-	g := bindingGen{Gen: gen}
+	g := bindingGen{NS: ns, Gen: gen}
 	var spec string
 	err := q.QueryRow(ctx, `SELECT spec::text, spec_hash, widening, principal, submitted_by, submitted_by_kind, submitted_by_oid::text, created_at, approved_at,
 		(SELECT n.name FROM person_names n WHERE n.ident = submitted_by)
@@ -228,20 +229,19 @@ func loadBindingGen(ctx context.Context, q store.Querier, ns, name string, gen i
 	if err != nil {
 		return g, err
 	}
-	rows, err = q.Query(ctx, `SELECT role, approved_by, (SELECT n.name FROM person_names n WHERE n.ident = approved_by) FROM workload_binding_approvals
+	rows, err = q.Query(ctx, `SELECT role, approved_by, approved_by_oid::text, (SELECT n.name FROM person_names n WHERE n.ident = approved_by) FROM workload_binding_approvals
 		WHERE namespace = $1 AND name = $2 AND generation = $3 AND content_hash = $4`, ns, name, gen, g.Hash)
 	if err != nil {
 		return g, err
 	}
 	_, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (struct{}, error) {
-		var role, by string
+		var role, by, oid string
 		var display *string
-		scanErr := row.Scan(&role, &by, &display)
-		a := &Actor{Kind: "User", Name: by, DisplayName: deref(display)}
+		scanErr := row.Scan(&role, &by, &oid, &display)
 		if role == "team" {
-			g.team = a
+			g.team = newActor(ctx, "User", by, oid, deref(display), ns)
 		} else {
-			g.operator = a
+			g.operator = newActor(ctx, "User", by, oid, deref(display), operatorTeamOf(ctx))
 		}
 		return struct{}{}, scanErr
 	})
@@ -671,7 +671,7 @@ func (d *DB) buildBinding(ctx context.Context, row wbRow) (WorkloadBindingV1, er
 		}
 		pub = &g
 		obj.Spec = g.Spec
-		st.PublishedGeneration, st.PublishedContentHash, st.SubmittedBy = g.Gen, g.Hash, g.submitter()
+		st.PublishedGeneration, st.PublishedContentHash, st.SubmittedBy = g.Gen, g.Hash, g.submitter(ctx)
 		if !row.Revoked {
 			st.Workloads = g.Workloads
 		}
@@ -684,7 +684,7 @@ func (d *DB) buildBinding(ctx context.Context, row wbRow) (WorkloadBindingV1, er
 		}
 		pend = &g
 		spec, exp := g.Spec, g.pendingExpiresAt()
-		st.Pending = &Pending[WorkloadBindingSpec]{Generation: g.Gen, ContentHash: g.Hash, SubmittedBy: g.submitter(), ExpiresAt: &exp, Spec: &spec}
+		st.Pending = &Pending[WorkloadBindingSpec]{Generation: g.Gen, ContentHash: g.Hash, SubmittedBy: g.submitter(ctx), ExpiresAt: &exp, Spec: &spec}
 		st.PendingWorkloads = g.Workloads
 		st.TeamApprovedBy, st.OperatorApprovedBy = g.team, g.operator
 		if pub == nil {

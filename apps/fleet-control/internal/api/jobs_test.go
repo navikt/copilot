@@ -1760,7 +1760,7 @@ func TestRealPostgresRuntimeFailsClosedOnOldRows(t *testing.T) {
 // approval; prod, an unknown cluster and an empty value fail closed.
 func TestNewSetsDevPublishFromCluster(t *testing.T) {
 	for cluster, want := range map[string]bool{"dev-gcp": true, "prod-gcp": false, "": false, "staging-gcp": false} {
-		a, err := New(Config{Cluster: cluster})
+		a, err := New(Config{Cluster: cluster, OperatorTeam: "team-b"})
 		if err != nil {
 			t.Fatalf("New(%q): %v", cluster, err)
 		}

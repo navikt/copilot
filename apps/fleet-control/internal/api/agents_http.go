@@ -163,7 +163,7 @@ func (s *server) getProfileGeneration(w http.ResponseWriter, r *http.Request, c 
 	}
 	obj.Spec = g.Spec
 	obj.Metadata.Generation = int64(n)
-	obj.Status = AgentProfileStatus{ObservedGeneration: obj.Status.ObservedGeneration, ContentHash: g.Hash, SubmittedBy: g.submitter(), ApprovedAt: g.ApprovedAt,
+	obj.Status = AgentProfileStatus{ObservedGeneration: obj.Status.ObservedGeneration, ContentHash: g.Hash, SubmittedBy: g.submitter(r.Context()), ApprovedAt: g.ApprovedAt,
 		ExpiresAt: g.ExpiresAt, Grants: grantHashStatus(g)}
 	writeObject(w, http.StatusOK, obj)
 	return nil

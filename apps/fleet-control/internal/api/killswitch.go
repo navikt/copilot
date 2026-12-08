@@ -53,7 +53,7 @@ func (s *server) operatorKind(kind string, h func(http.ResponseWriter, *http.Req
 			writeStatus(w, r, kind, errDBUnavailable)
 			return
 		}
-		writeStatus(w, r, kind, h(w, r.WithContext(ctx), caller{Ident: c.ident, Oid: c.oid, Azp: c.azp}, db))
+		writeStatus(w, r, kind, h(w, r.WithContext(context.WithValue(ctx, actorCtxKey{}, actorCtx{c.oid, s.operatorTeam})), caller{Ident: c.ident, Oid: c.oid, Azp: c.azp}, db))
 	}
 }
 
@@ -92,17 +92,25 @@ func listKillSwitches(w http.ResponseWriter, r *http.Request, _ caller, db *DB) 
 	type item struct {
 		Scope         string    `json:"scope"`
 		Reason        string    `json:"reason"`
-		SetBy         string    `json:"setBy"`
+		SetBy         *Actor    `json:"setBy,omitempty"`
 		SetAt         time.Time `json:"setAt"`
 		SetByOperator bool      `json:"setByOperator"`
 	}
-	rows, err := db.pool.Query(r.Context(), `SELECT scope, reason, set_by, set_at, set_by_operator FROM runtime_kill_switches ORDER BY scope`)
+	rows, err := db.pool.Query(r.Context(), `SELECT k.scope, k.reason, k.set_by, COALESCE((SELECT p.name FROM person_names p WHERE p.ident = k.set_by), ''), k.set_at, k.set_by_operator
+		FROM runtime_kill_switches k ORDER BY k.scope`)
 	if err != nil {
 		return err
 	}
 	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (item, error) {
 		var i item
-		return i, row.Scan(&i.Scope, &i.Reason, &i.SetBy, &i.SetAt, &i.SetByOperator)
+		var by, display string
+		scanErr := row.Scan(&i.Scope, &i.Reason, &by, &display, &i.SetAt, &i.SetByOperator)
+		team, _ := strings.CutPrefix(i.Scope, "team:")
+		if i.SetByOperator || i.Scope == "global" {
+			team = operatorTeamOf(r.Context())
+		}
+		i.SetBy = newActor(r.Context(), "User", by, "", display, team)
+		return i, scanErr
 	})
 	if err != nil {
 		return err

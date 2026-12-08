@@ -122,7 +122,7 @@ export function ServerInbox({
       <VStack as="ul" aria-label="MCP-servere til godkjenning">
         {waiting.map((s, i) => {
           const p = s.status.pending!;
-          const mine = !!me && p.submittedBy?.name === me;
+          const mine = !!me && !!p.submittedBy?.self;
           const href = `/fleet/mcp-servere/${refKey(s.metadata)}`;
           const ago = submittedAgo(s);
           const expiry = expiryText(p.expiresAt);

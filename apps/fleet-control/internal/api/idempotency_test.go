@@ -296,7 +296,7 @@ func TestRealPostgresIdempotencyTTL(t *testing.T) {
 	idemExec(t, e.db, `UPDATE idempotency_keys SET expires_at = now()`)
 	validation := strings.Replace(body, `"Intern"`, `"unsupported"`, 1)
 	idemStatus(t, idemCall(h, "POST", idemCollection, actor, validation, idemKey), 422, ReasonInvalid)
-	idemCount(t, e.db, `SELECT count(*) FROM idempotency_keys WHERE key = 'key.a_B~1-2'`, 1)
+	idemCount(t, e.db, `SELECT count(*) FROM idempotency_keys WHERE key = 'v2:key.a_B~1-2'`, 1)
 	second := call(idemKey)
 	idemStatus(t, second, 409, ReasonAlreadyExists)
 	idemReplay(t, second, call(idemKey))
@@ -655,5 +655,17 @@ func TestRealPostgresIdempotencyReplayOnly(t *testing.T) {
 			h.ServeHTTP(w, r)
 			idemBadKey(t, w)
 		})
+	}
+}
+
+// A stored answer from before the Actor change (#3717) held a NAVident; it is never replayed.
+func TestRealPostgresIdempotencyOldShapeNotReplayed(t *testing.T) {
+	e := newApisEnv(t)
+	h := idemHandler(t, e.srv, apisTeams)
+	body := serverJSON("team-a", "svc", "", "lookup")
+	idemStatus(t, idemCall(h, "POST", idemCollection, person("A111111"), body, idemKey), 201, "")
+	idemExec(t, e.db, `UPDATE idempotency_keys SET key = 'key.a_B~1-2', response = '{"submittedBy":{"name":"A111111"}}'`)
+	if w := idemCall(h, "POST", idemCollection, person("A111111"), body, idemKey); strings.Contains(w.Body.String(), "A111111") {
+		t.Fatalf("old shape replayed: %s", w.Body)
 	}
 }
