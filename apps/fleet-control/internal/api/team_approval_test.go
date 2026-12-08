@@ -244,8 +244,8 @@ func TestRealPostgresApprovalsHeaderF180(t *testing.T) {
 		{"binding of an unknown app", "POST", wbBase, wbJSON("n", "", "assistant", "dev-gcp:aksel-studio:twin-api"), "true", "Operator"},
 	} {
 		dry := e.dryDo(c.method, c.path+"?dryRun=All", person("A111111"), c.body)
-		real := e.dryDo(c.method, c.path, person("A111111"), c.body)
-		for what, a := range map[string]dryAnswer{"dry": dry, "real": real} {
+		wet := e.dryDo(c.method, c.path, person("A111111"), c.body)
+		for what, a := range map[string]dryAnswer{"dry": dry, "real": wet} {
 			if a.code/100 != 2 || a.approval != c.approval || a.approvals != c.approvals {
 				t.Errorf("%s (%s): %d %q %q, want %q %q: %s", c.name, what, a.code, a.approval, a.approvals, c.approval, c.approvals, a.raw)
 			}
