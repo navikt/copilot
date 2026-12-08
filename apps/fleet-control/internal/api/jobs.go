@@ -83,26 +83,18 @@ type Lease struct {
 	Attempt        int             `json:"attempt"`
 }
 
-// ActiveLease gives the gateway the lease credentials without exposing job content.
+// ActiveLease is the live lease of one job attempt, for the Vertex proxy (#3575). It carries no claim token.
+// ProfileClientID comes from the job's published profile row, never from the caller.
 type ActiveLease struct {
 	JobID           int64     `json:"job_id"`
 	Team            string    `json:"team"`
+	Attempt         int       `json:"attempt"`
 	LeaseID         string    `json:"lease_id"`
-	ClaimToken      string    `json:"claim_token"`
+	ProfileClientID string    `json:"profile_client_id"`
 	LeaseTTLSeconds int       `json:"lease_ttl_seconds"`
 	LeaseExpiresAt  time.Time `json:"lease_expires_at"`
 	// Command is continue or cancel (kill never matches). The Vertex proxy starts no call while it is cancel (#3369).
 	Command string `json:"command"`
-}
-
-// runtimeLease is ActiveLease without claim_token, for the runtime gateway (#3369).
-type runtimeLease struct {
-	JobID           int64     `json:"job_id"`
-	Team            string    `json:"team"`
-	LeaseID         string    `json:"lease_id"`
-	LeaseTTLSeconds int       `json:"lease_ttl_seconds"`
-	LeaseExpiresAt  time.Time `json:"lease_expires_at"`
-	Command         string    `json:"command"`
 }
 
 // HeartbeatRequest is POST /runtime/v1/heartbeat.
@@ -151,7 +143,7 @@ var (
 type jobStore interface {
 	SetJobCommand(ctx context.Context, by caller, team string, id int64, cmd, reason string) error
 	Claim(ctx context.Context, runtime, token string, ttl time.Duration) (*Lease, error)
-	ActiveLease(ctx context.Context, clientID string, jobID int64) (*ActiveLease, error)
+	ActiveLease(ctx context.Context, team string, jobID int64, attempt int) (*ActiveLease, error)
 	Heartbeat(ctx context.Context, runtime, leaseID string, ttl time.Duration) (HeartbeatResponse, error)
 	Finish(ctx context.Context, runtime, leaseID string, ok bool, code, message string) error
 }
@@ -530,30 +522,26 @@ func (d *DB) Claim(ctx context.Context, runtime, token string, ttl time.Duration
 	return d.leaseByToken(ctx, runtime, token)
 }
 
-// ActiveLease treats out-of-scope leases as missing so clients cannot infer which jobs exist.
-func (d *DB) ActiveLease(ctx context.Context, clientID string, jobID int64) (*ActiveLease, error) {
-	p, err := scanLiveProfile(d.pool.QueryRow(ctx, liveProfileSQL+`r.published_client_id = $1::uuid AND g.entra_client_id = $1::uuid`, clientID))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, stErr(http.StatusUnauthorized, ReasonUnknownClient, "the client is not a published agent profile")
-	}
-	if err != nil {
-		return nil, err
-	}
-
+// ActiveLease answers one attempt only: an unknown team, no live lease and a stale attempt are the same
+// errV1NotFound, so the caller cannot tell which jobs exist or how far a job has come.
+func (d *DB) ActiveLease(ctx context.Context, team string, jobID int64, attempt int) (*ActiveLease, error) {
 	var l ActiveLease
-	// The client id is checked again here: the profile may change identity between the two statements.
-	// Read the expiry and check it in the same statement so a heartbeat cannot change it between reads.
-	err = d.pool.QueryRow(ctx, `SELECT l.claim_token, LEAST(l.expires_at, `+d.deadline("j")+`), `+strings.ReplaceAll(ttlSQL, "expires_at", "LEAST(l.expires_at, "+d.deadline("j")+")")+`, j.id, j.team, l.id::text, j.command
+	// One statement: the expiry, the attempt and the profile row are read together, so a heartbeat,
+	// a reclaim or a profile change cannot slip between reads.
+	err := d.pool.QueryRow(ctx, `SELECT LEAST(l.expires_at, `+d.deadline("j")+`), `+strings.ReplaceAll(ttlSQL, "expires_at", "LEAST(l.expires_at, "+d.deadline("j")+")")+`, j.id, j.team, j.attempts, l.id::text, j.command, p.client_id
 		FROM runtime_leases l JOIN runtime_jobs j ON j.id = l.job_id
-		WHERE j.id = $1 AND l.ended_at IS NULL AND l.expires_at > clock_timestamp()
+		CROSS JOIN LATERAL (SELECT r.published_client_id::text AS client_id FROM (`+jobProfileLive+`) live
+			JOIN agent_profile_resources r ON r.namespace = live.namespace AND r.name = live.name
+			JOIN agent_profile_generations g ON g.namespace = r.namespace AND g.name = r.name AND g.generation = live.generation
+			WHERE r.published_client_id IS NOT NULL AND g.entra_client_id = r.published_client_id) p
+		WHERE j.id = $1 AND j.team = $2 AND j.attempts = $3
+		  AND l.ended_at IS NULL AND l.expires_at > clock_timestamp()
 		  AND COALESCE(`+d.deadline("j")+` > clock_timestamp(), true)
 		  AND j.state = 'leased' AND j.command <> 'kill'
 		  AND NOT EXISTS (SELECT 1 FROM runtime_kill_switches k WHERE k.scope IN ('global', 'team:' || j.team))
 		  AND `+bindingServes+`
-		  AND j.team = $2 AND j.submitted_spec->'agentProfile'->>'namespace' = $2
-		  AND j.submitted_spec->'agentProfile'->>'name' = $3 AND j.agent_profile_generation = $4
-		  AND EXISTS (`+jobProfileLive+` AND r.published_client_id = $5::uuid AND g.entra_client_id = $5::uuid)`, jobID, p.Namespace, p.Name, p.Generation, clientID).
-		Scan(&l.ClaimToken, &l.LeaseExpiresAt, &l.LeaseTTLSeconds, &l.JobID, &l.Team, &l.LeaseID, &l.Command)
+		  AND j.submitted_spec->'agentProfile'->>'namespace' = $2`, jobID, team, attempt).
+		Scan(&l.LeaseExpiresAt, &l.LeaseTTLSeconds, &l.JobID, &l.Team, &l.Attempt, &l.LeaseID, &l.Command, &l.ProfileClientID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errV1NotFound
 	}
@@ -829,17 +817,25 @@ func (s *server) jobs() jobStore {
 	return nil
 }
 
+// teamRe is a Kubernetes namespace name (DNS-1123 label).
+var teamRe = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
+
 func (s *server) activeLease(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	q := r.URL.Query()
 	jobID, err := strconv.ParseInt(q.Get("job_id"), 10, 64)
-	if err != nil || jobID <= 0 {
+	if err != nil || jobID <= 0 || strconv.FormatInt(jobID, 10) != q.Get("job_id") {
 		http.Error(w, "job_id must be a positive integer", http.StatusBadRequest)
 		return
 	}
-	clientID := q.Get("client_id")
-	if !uuidRe.MatchString(clientID) {
-		http.Error(w, "client_id must be a lowercase UUID", http.StatusBadRequest)
+	attempt, err := strconv.Atoi(q.Get("attempt"))
+	if err != nil || attempt <= 0 || strconv.Itoa(attempt) != q.Get("attempt") {
+		http.Error(w, "attempt must be a positive integer", http.StatusBadRequest)
+		return
+	}
+	team := q.Get("team")
+	if !teamRe.MatchString(team) {
+		http.Error(w, "team must be a namespace name", http.StatusBadRequest)
 		return
 	}
 	js := s.jobs()
@@ -849,16 +845,9 @@ func (s *server) activeLease(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := dbCtx(r)
 	defer cancel()
-	l, err := js.ActiveLease(ctx, clientID, jobID)
+	l, err := js.ActiveLease(ctx, team, jobID, attempt)
 	if err != nil {
 		writeAPIError(w, "active lease lookup", err)
-		return
-	}
-	// Allowlist: only the gateway gets the worker's claim token. Any other caller, or a handler reached
-	// outside Require (no caller in the context), gets the lease without it.
-	if auth.CallerFrom(r.Context()) != auth.CallerGateway {
-		writeJSON(w, runtimeLease{JobID: l.JobID, Team: l.Team, LeaseID: l.LeaseID, LeaseTTLSeconds: l.LeaseTTLSeconds,
-			LeaseExpiresAt: l.LeaseExpiresAt, Command: l.Command})
 		return
 	}
 	writeJSON(w, l)

@@ -162,7 +162,7 @@ func TestRealPostgresNarrowedBindingStopsLease(t *testing.T) {
 	if code, _ := e.claim(token); code != http.StatusForbidden {
 		t.Fatalf("claim retry for a team outside the binding: %d, want 403", code)
 	}
-	if r := lookupLease(t, e.h, l.JobID, appClientID, gatewayID); r.Code != http.StatusNotFound {
+	if r := lookupLease(t, e.h, l.JobID, runtimeGatewayID); r.Code != http.StatusNotFound {
 		t.Fatalf("lease lookup for a team outside the binding: %d, want 404", r.Code)
 	}
 }
