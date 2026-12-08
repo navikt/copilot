@@ -196,6 +196,7 @@ func TestNewFailsClosed(t *testing.T) {
 		"no price":      func(c *Config) { c.Price = Price{} },
 		"no aud":        func(c *Config) { c.Audience = "" },
 		"long deadline": func(c *Config) { c.CallDeadline = time.Hour },
+		"hold over cap": func(c *Config) { c.Price.InputPerMTok = 100_000_000 },
 	} {
 		c := e.cfg
 		mut(&c)
@@ -504,6 +505,17 @@ func TestCapDenialAtHandler(t *testing.T) {
 	hits := e.hits.Load()
 	if w := e.do(goodPath, goodBody, nil); w.Code != 403 || e.hits.Load() != hits {
 		t.Fatalf("cap not enforced: %d hits %d->%d", w.Code, hits, e.hits.Load())
+	}
+}
+
+func TestLostReserveAnswerReleases(t *testing.T) {
+	e := newEnv(t)
+	e.budget.lostAnswer = errors.New("job budget: status 502")
+	if w := e.do(goodPath, goodBody, nil); w.Code != 503 || e.hits.Load() != 0 {
+		t.Fatalf("status %d, %d upstream hits", w.Code, e.hits.Load())
+	}
+	if r := e.budget.only(t); r.op != "release" || r.paid != 0 {
+		t.Fatalf("committed reservation left open after a lost answer: %+v", r)
 	}
 }
 
@@ -964,6 +976,7 @@ type fakeBudget struct {
 	mu         sync.Mutex
 	rows       map[string]*budgetRow
 	reserveErr error
+	lostAnswer error // Reserve commits the row, then answers with this error
 }
 
 func (f *fakeBudget) Reserve(_ context.Context, job, lease, id string, amount int64) error {
@@ -973,7 +986,7 @@ func (f *fakeBudget) Reserve(_ context.Context, job, lease, id string, amount in
 		return f.reserveErr
 	}
 	f.rows[id] = &budgetRow{job: job, lease: lease, reserved: amount, paid: amount}
-	return nil
+	return f.lostAnswer
 }
 
 func (f *fakeBudget) close(job, id, op string, paid int64) error {

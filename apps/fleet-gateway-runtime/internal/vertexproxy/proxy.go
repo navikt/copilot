@@ -225,15 +225,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Model: ModelNeon, Project: h.cfg.Project, Region: Location, RequestBytes: len(out), ReservedMicro: reserve}
 	// Admission is recorded in the same commit as the hold. No record, no hold, no call.
 	// The job's cap in fleet-control first; no 200 there, no call.
+	detached := context.WithoutCancel(r.Context())
 	if err := h.d.Budget.Reserve(r.Context(), g.JobID, g.LeaseID, callID, reserve); err != nil {
 		if errors.Is(err, ErrCapExceeded) {
-			forbidden(w)
+			forbidden(w) // a definite refusal: no reservation exists
 			return
 		}
+		// The answer may be lost after fleet-control committed; release so the sweeper does not charge the full hold.
+		_ = h.d.Budget.Release(detached, g.JobID, callID) // a 404 means nothing was committed
 		reply(w, http.StatusServiceUnavailable, "unavailable")
 		return
 	}
-	detached := context.WithoutCancel(r.Context())
 	err = h.d.Ledger.Reserve(r.Context(), g.Team, callID, reserve, start, func() error {
 		if !h.audit(r.Context(), rec, "admitted", "ok", start) {
 			return errors.New("audit unavailable")
