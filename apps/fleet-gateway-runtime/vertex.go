@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -38,6 +39,7 @@ var uuidRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4
 type seams struct {
 	client                                *http.Client
 	issuerClient                          *http.Client // reaches the actor JWT issuer; nil is client
+	gatewayTLS                            *tls.Config  // the MCP proxy's TLS to fleet-gateway; nil is the system pool
 	fleetControl, metadata, iamCredential string
 }
 

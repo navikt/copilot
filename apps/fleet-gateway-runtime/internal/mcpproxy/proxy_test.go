@@ -53,6 +53,7 @@ type fakeAuthz struct {
 	ended    atomic.Bool
 	revalErr atomic.Value // error
 	revals   atomic.Int32
+	hang     atomic.Bool // Revalidate waits for its context, like a lookup stuck on the job lock
 }
 
 func (a *fakeAuthz) Authorize(context.Context, vertexproxy.Actor, string) (vertexproxy.Grant, error) {
@@ -63,8 +64,12 @@ func (a *fakeAuthz) Authorize(context.Context, vertexproxy.Actor, string) (verte
 	return vertexproxy.Grant{Team: "team", JobID: "42", Attempt: "1", LeaseID: "lease-1", Lease: g}, nil
 }
 
-func (a *fakeAuthz) Revalidate(_ context.Context, g vertexproxy.Grant) error {
+func (a *fakeAuthz) Revalidate(ctx context.Context, g vertexproxy.Grant) error {
 	a.revals.Add(1)
+	if a.hang.Load() {
+		<-ctx.Done()
+		return ctx.Err()
+	}
 	if e, _ := a.revalErr.Load().(error); e != nil {
 		return e
 	}
@@ -438,9 +443,167 @@ func TestRejectedRouteNotLogged(t *testing.T) {
 func TestValidateGatewayURL(t *testing.T) {
 	for u, good := range map[string]bool{"https://gw.example": true, "https://gw.example/": true, "http://gw": false, "http://fleet-gateway": true, "http://fleet-gateway/": true,
 		"http://fleet-gateway:8080": false, "http://fleet-gateway.evil": false, "http://fleet-gateway/x": false, "https://gw/x": false,
-		"https://gw?x": false, "https://gw#f": false, "https://u@gw": false, "": false, "https:gw": false} {
+		"https://gw?x": false, "https://gw.example#": false, "https://:443": false, "https://gw#f": false, "https://u@gw": false, "": false, "https:gw": false} {
 		if (ValidateGatewayURL(u) == nil) != good {
 			t.Errorf("%q: good=%v", u, !good)
 		}
+	}
+}
+
+func fastRevalidate(t *testing.T) {
+	old := revalidateEvery
+	revalidateEvery = 100 * time.Millisecond
+	t.Cleanup(func() { revalidateEvery = old })
+}
+
+// readsToEnd reads the body in the background and reports how it ended, or fails after 5 s.
+func readsToEnd(t *testing.T, resp *http.Response) (string, error) {
+	t.Helper()
+	type out struct {
+		b   []byte
+		err error
+	}
+	c := make(chan out, 1)
+	go func() { b, err := io.ReadAll(resp.Body); c <- out{b, err} }()
+	select {
+	case o := <-c:
+		return string(o.b), o.err
+	case <-time.After(5 * time.Second):
+		t.Fatal("stream still open")
+		return "", nil
+	}
+}
+
+// Guard: the stream ends when no revalidation has succeeded within one interval plus a tick, even while one is
+// still pending (MUST 1). Dropping the staleness check keeps the stream open.
+func TestPendingRevalidationEndsStream(t *testing.T) {
+	fastRevalidate(t)
+	r := newRig(t, sse(20*time.Millisecond, 10, 0), 0, 0)
+	resp := r.do(http.MethodGet, "/mcp/team/srv", jwt, nil, "")
+	r.authz.hang.Store(true)
+	_, _ = readsToEnd(t, resp)
+}
+
+// Guard: an upstream read error is not a clean end (MUST 2). The client gets a cut response and the log says
+// interrupted. Treating the error as EOF ends the response cleanly and fails this.
+func TestUpstreamErrorAbortsResponse(t *testing.T) {
+	r := newRig(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "1000")
+		w.WriteHeader(200)
+		_, _ = io.WriteString(w, "partial")
+		w.(http.Flusher).Flush()
+		conn, _, _ := http.NewResponseController(w).Hijack()
+		_ = conn.Close()
+	}, 0, 0)
+	resp := r.do(http.MethodPost, "/mcp/team/srv", jwt, nil, "{}")
+	if _, err := readsToEnd(t, resp); err == nil {
+		t.Error("response ended cleanly after an upstream error")
+	}
+	<-r.served
+	r.verbose.Lock()
+	defer r.verbose.Unlock()
+	if !strings.Contains(r.log.String(), `"interrupted":true`) || strings.Contains(r.log.String(), "partial") {
+		t.Errorf("log: %s", r.log.String())
+	}
+}
+
+// Guard: SSE headers are flushed before the first upstream read (MUST 2). Without the flush the client waits
+// for the first event.
+func TestSSEHeadersFlushedFirst(t *testing.T) {
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	r := newRig(t, func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(200)
+		w.(http.Flusher).Flush()
+		select {
+		case <-release:
+		case <-req.Context().Done():
+		}
+	}, 0, 0)
+	got := make(chan int, 1)
+	go func() {
+		req, _ := http.NewRequest(http.MethodGet, r.proxy.URL+"/mcp/team/srv", nil)
+		req.Header.Set("Authorization", "Bearer "+jwt)
+		if resp, err := http.DefaultTransport.RoundTrip(req); err == nil {
+			got <- resp.StatusCode
+			_ = resp.Body.Close()
+		}
+	}()
+	select {
+	case c := <-got:
+		if c != 200 {
+			t.Errorf("status %d", c)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("headers not flushed before the first event")
+	}
+}
+
+// Guard: one SSE event is capped across reads (MUST 3); events split over many reads still pass.
+func TestSSEEventCap(t *testing.T) {
+	old := maxEventBytes
+	maxEventBytes = 100
+	t.Cleanup(func() { maxEventBytes = old })
+	pieces := func(chunks ...string) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.WriteHeader(200)
+			for _, c := range chunks {
+				_, _ = io.WriteString(w, c)
+				w.(http.Flusher).Flush()
+				time.Sleep(5 * time.Millisecond)
+			}
+		}
+	}
+	ok80 := "data: " + strings.Repeat("y", 74)
+	var valid []string
+	for range 10 {
+		valid = append(valid, ok80[:30], ok80[30:], "\r\n", "\r\n")
+	}
+	r := newRig(t, pieces(valid...), 0, 0)
+	body, err := readsToEnd(t, r.do(http.MethodGet, "/mcp/team/srv", jwt, nil, ""))
+	if err != nil || strings.Count(body, "data: ") != 10 {
+		t.Errorf("valid events: %d, err %v", strings.Count(body, "data: "), err)
+	}
+	big := "data: " + strings.Repeat("z", 150)
+	r = newRig(t, pieces(big[:60], big[60:120], big[120:], "\n\n", "data: after\n\n"), 0, 0)
+	if body, err := readsToEnd(t, r.do(http.MethodGet, "/mcp/team/srv", jwt, nil, "")); err == nil || strings.Contains(body, "after") {
+		t.Errorf("oversized event passed: err %v", err)
+	}
+}
+
+// Guard: the 17th concurrent call gets a metav1.Status 503 with Retry-After and is audited (SHOULD 4).
+func TestOverloadRefused(t *testing.T) {
+	release := make(chan struct{})
+	r := newRig(t, func(w http.ResponseWriter, req *http.Request) {
+		select {
+		case <-release:
+		case <-req.Context().Done():
+		}
+	}, 0, 0)
+	for range MaxInFlight {
+		go func() {
+			req, _ := http.NewRequest(http.MethodPost, r.proxy.URL+"/mcp/team/srv", strings.NewReader("{}"))
+			req.Header.Set("Authorization", "Bearer "+jwt)
+			if resp, err := http.DefaultTransport.RoundTrip(req); err == nil {
+				_ = resp.Body.Close()
+			}
+		}()
+	}
+	for r.gwHits.Load() < MaxInFlight {
+		time.Sleep(5 * time.Millisecond)
+	}
+	resp := r.do(http.MethodPost, "/mcp/team/srv", jwt, nil, "{}")
+	b, _ := io.ReadAll(resp.Body)
+	close(release)
+	if resp.StatusCode != 503 || resp.Header.Get("Retry-After") != "5" || !strings.Contains(string(b), `"kind":"Status"`) {
+		t.Errorf("17th: %d %q %s", resp.StatusCode, resp.Header.Get("Retry-After"), b)
+	}
+	<-r.served
+	r.verbose.Lock()
+	defer r.verbose.Unlock()
+	if !strings.Contains(r.log.String(), `"status":503`) {
+		t.Errorf("refusal not audited: %s", r.log.String())
 	}
 }

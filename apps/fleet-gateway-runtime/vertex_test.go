@@ -51,7 +51,9 @@ type fakeNais struct {
 	lookups, metaHits, iamHits  atomic.Int32
 	gateHeld                    chan struct{}
 	lastTarget, lastLeaseBearer atomic.Value
-	iamExpiry                   atomic.Value // time.Time
+	key                         *ecdsa.PrivateKey // signs actor JWTs for the issuer above
+	targets                     sync.Map          // every Texas target asked for
+	iamExpiry                   atomic.Value      // time.Time
 	budget                      fakeLedger
 }
 
@@ -132,6 +134,7 @@ func newFakeNais(t *testing.T) *fakeNais {
 				return
 			}
 			f.lastTarget.Store(in["target"])
+			f.targets.Store(in["target"], true)
 			_, _ = io.WriteString(w, `{"access_token":"`+m2mToken+`","expires_in":3600}`)
 		case "/internal/v1/runtime/leases":
 			f.lookups.Add(1)
@@ -190,6 +193,7 @@ func newFakeNais(t *testing.T) *fakeNais {
 	}))
 	t.Cleanup(f.srv.Close)
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	f.key = key
 	f.iss = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case f.issDown.Load():

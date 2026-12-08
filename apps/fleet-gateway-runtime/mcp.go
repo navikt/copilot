@@ -14,9 +14,6 @@ import (
 // fleetGatewayAPI is the Texas target for the runtime's app token to fleet-gateway's agent ingress (dev only).
 const fleetGatewayAPI = "api://" + devCluster + ".copilot.fleet-gateway/.default"
 
-// maxMCPInFlight bounds open MCP calls and streams; each holds at most a 1 MiB request body and a 32 KiB buffer.
-const maxMCPInFlight = 16
-
 // newMCPProxy builds the proxy for FLEET_MCP_PROXY=on. Dev cluster only, and every missing or unsafe setting
 // refuses startup: the MCP audience must be set and differ from the Vertex proxy's, so a token for one is never
 // accepted by the other.
@@ -49,6 +46,6 @@ func newMCPProxy(ctx context.Context, getenv func(string) string, s seams) (*mcp
 		Verifier: ver,
 		Authz:    &leaseAuthz{base: s.fleetControl, texas: tokenURL, client: s.client},
 		Token:    func(ctx context.Context) (string, error) { return texasToken(ctx, s.client, tokenURL, fleetGatewayAPI) },
-		Client:   mcpproxy.NewClient(nil),
+		Client:   mcpproxy.NewClient(s.gatewayTLS),
 	})
 }

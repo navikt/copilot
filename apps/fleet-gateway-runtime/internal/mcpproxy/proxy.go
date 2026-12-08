@@ -54,12 +54,18 @@ func ParseSwitch(v string) (bool, error) {
 // ValidateGatewayURL accepts an https origin, or exactly http://fleet-gateway (in-cluster, behind a Cilium policy;
 // R5 amended 2026-12-08). No path, query, fragment or userinfo.
 func ValidateGatewayURL(s string) error {
+	_, err := gatewayOrigin(s)
+	return err
+}
+
+// gatewayOrigin validates s and returns the origin rebuilt from its scheme and host only.
+func gatewayOrigin(s string) (string, error) {
 	u, err := url.Parse(s)
-	if err != nil || (u.Scheme != "https" && (u.Scheme != "http" || u.Host != "fleet-gateway")) || u.Host == "" || u.Opaque != "" || u.User != nil ||
+	if err != nil || strings.Contains(s, "#") || (u.Scheme != "https" && (u.Scheme != "http" || u.Host != "fleet-gateway")) || u.Hostname() == "" || u.Opaque != "" || u.User != nil ||
 		(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-		return errors.New("FLEET_GATEWAY_URL must be http://fleet-gateway or an https origin, with no path, query, fragment or userinfo")
+		return "", errors.New("FLEET_GATEWAY_URL must be http://fleet-gateway or an https origin, with no path, query, fragment or userinfo")
 	}
-	return nil
+	return u.Scheme + "://" + u.Host, nil
 }
 
 // NewClient is the proxy's own client: no overall timeout (streams), 10 s to the response headers, no proxy from the
@@ -93,11 +99,20 @@ type Deps struct {
 type Handler struct {
 	gateway, issuer, audience string
 	d                         Deps
+	slots                     chan struct{}
 }
+
+// MaxInFlight bounds open MCP calls and streams; each holds at most a 1 MiB request body and a 32 KiB buffer.
+const MaxInFlight = 16
+
+// maxEventBytes caps one SSE event across reads. It is fleet-gateway's cap on a whole non-SSE MCP answer
+// (MaxMCPResponseBodyBytes, 10 MiB, apps/fleet-gateway/internal/proxy/proxy.go): one event is never larger. A var for tests.
+var maxEventBytes = 10 << 20
 
 // New takes the validated gateway origin and the actor JWT issuer and MCP audience.
 func New(gateway, issuer, audience string, d Deps) (*Handler, error) {
-	if err := ValidateGatewayURL(gateway); err != nil {
+	origin, err := gatewayOrigin(gateway)
+	if err != nil {
 		return nil, err
 	}
 	if issuer == "" || strings.TrimSpace(audience) == "" || audience != strings.TrimSpace(audience) {
@@ -112,7 +127,7 @@ func New(gateway, issuer, audience string, d Deps) (*Handler, error) {
 	if d.Now == nil {
 		d.Now = time.Now
 	}
-	return &Handler{gateway: strings.TrimSuffix(gateway, "/"), issuer: issuer, audience: audience, d: d}, nil
+	return &Handler{gateway: origin, issuer: issuer, audience: audience, d: d, slots: make(chan struct{}, MaxInFlight)}, nil
 }
 
 // segRe is a DNS-1123 label: Nais namespace and app names.
@@ -140,7 +155,18 @@ func status(w http.ResponseWriter, code int, reason string) {
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	code, _, g, route := h.serve(w, r)
+	var code int
+	var g vertexproxy.Grant
+	var route string
+	aborted := false
+	select {
+	case h.slots <- struct{}{}:
+		code, g, route, aborted = h.serve(w, r)
+		<-h.slots
+	default:
+		status(w, http.StatusServiceUnavailable, "ServiceUnavailable") // all slots taken, before any work
+		code = http.StatusServiceUnavailable
+	}
 	// Metadata only: never a token, header value or body. Team, job and attempt come from fleet-control's grant
 	// (checked equal to the token's), never read from the token here, so nothing from a request header is logged;
 	// a call refused before the grant logs them empty. Route only after the segment check, method as one of three
@@ -148,7 +174,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	job, _ := strconv.ParseInt(g.JobID, 10, 64)
 	attempt, _ := strconv.ParseInt(g.Attempt, 10, 64)
 	h.d.Log.Info("mcp call", "team", logSafe(g.Team), "job", job, "attempt", attempt, "lease", logSafe(g.LeaseID),
-		"route", logSafe(route), "method", methodName(r.Method), "status", code)
+		"route", logSafe(route), "method", methodName(r.Method), "status", code, "interrupted", aborted)
+	if aborted {
+		panic(http.ErrAbortHandler) // the client sees a cut response, never a clean end of a broken stream
+	}
 }
 
 var logSafeRe = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,128}$`)
@@ -174,13 +203,12 @@ func methodName(m string) string {
 }
 
 // serve returns the route only once it has passed validation; empty when the request was rejected before that.
-func (h *Handler) serve(w http.ResponseWriter, r *http.Request) (int, vertexproxy.Actor, vertexproxy.Grant, string) {
+// aborted means the response was cut after its headers were sent.
+func (h *Handler) serve(w http.ResponseWriter, r *http.Request) (code int, g vertexproxy.Grant, route string, aborted bool) {
 	var act vertexproxy.Actor
-	var g vertexproxy.Grant
-	var route string
-	fail := func(code int, reason string) (int, vertexproxy.Actor, vertexproxy.Grant, string) {
+	fail := func(code int, reason string) (int, vertexproxy.Grant, string, bool) {
 		status(w, code, reason)
-		return code, act, g, route
+		return code, g, route, false
 	}
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
 	// RawPath is set for encoded forms such as %2e or %2f; none are accepted, and nothing of the query goes upstream.
@@ -306,7 +334,9 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) (int, vertexprox
 			w.Header()[k] = append([]string(nil), v...)
 		}
 	}
-	if mt, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type")); mt == "text/event-stream" {
+	mt, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	sse := mt == "text/event-stream"
+	if sse {
 		_ = rc.SetWriteDeadline(time.Time{}) // a stream lives until the call deadline; watch cuts a stalled client
 	}
 	// Store, then check: either watch sees streaming and cuts the writer, or this sees the cancelled call.
@@ -314,20 +344,58 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) (int, vertexprox
 		return fail(http.StatusServiceUnavailable, "ServiceUnavailable")
 	}
 	w.WriteHeader(resp.StatusCode)
+	if sse && rc.Flush() != nil {
+		return resp.StatusCode, g, route, true
+	}
+	var ev eventLimit
 	buf := make([]byte, 32<<10)
 	for {
 		n, rerr := resp.Body.Read(buf)
 		if n > 0 {
-			if _, werr := w.Write(buf[:n]); werr != nil {
-				break
+			if sse && !ev.fits(buf[:n]) {
+				return resp.StatusCode, g, route, true
 			}
-			_ = rc.Flush()
+			if _, werr := w.Write(buf[:n]); werr != nil {
+				return resp.StatusCode, g, route, true
+			}
+			if rc.Flush() != nil {
+				return resp.StatusCode, g, route, true
+			}
+		}
+		if rerr == io.EOF {
+			return resp.StatusCode, g, route, false
 		}
 		if rerr != nil {
-			break
+			return resp.StatusCode, g, route, true
 		}
 	}
-	return resp.StatusCode, act, g, route
+}
+
+// eventLimit counts the bytes of the current SSE event across reads. An event ends at an empty line; CR, LF and
+// CRLF all end a line.
+type eventLimit struct {
+	n, line int
+	prevCR  bool
+}
+
+func (e *eventLimit) fits(p []byte) bool {
+	for _, b := range p {
+		switch {
+		case b == '\n' && e.prevCR:
+		case b == '\n' || b == '\r':
+			if e.line == 0 {
+				e.n = 0
+			}
+			e.line = 0
+		default:
+			e.line++
+			if e.n++; e.n > maxEventBytes {
+				return false
+			}
+		}
+		e.prevCR = b == '\r'
+	}
+	return true
 }
 
 // watch cancels the call when the lease generation ends, changes to another, or a revalidation every 5 s does not
@@ -338,7 +406,10 @@ func watch(ctx context.Context, cancel context.CancelFunc, authz vertexproxy.Aut
 	quit, done := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(done)
-		t := time.NewTicker(revalidateEvery)
+		// Ticks five times per interval: a revalidation starts once per interval, and the stream ends once the last
+		// confirmed answer is older than one interval plus one tick. The age counts from when that Revalidate
+		// started, so time spent waiting for the job's lookup lock counts too.
+		t := time.NewTicker(revalidateEvery / 5)
 		defer t.Stop()
 		end := time.NewTimer(time.Hour)
 		defer end.Stop()
@@ -355,8 +426,13 @@ func watch(ctx context.Context, cancel context.CancelFunc, authz vertexproxy.Aut
 		if !arm() {
 			cancel()
 		}
-		res := make(chan error, 1)
+		type result struct {
+			err     error
+			started time.Time
+		}
+		res := make(chan result, 1)
 		busy := false
+		confirmed, launched := time.Now(), time.Now()
 		for {
 			select {
 			case <-quit:
@@ -367,17 +443,22 @@ func watch(ctx context.Context, cancel context.CancelFunc, authz vertexproxy.Aut
 				}
 				return
 			case <-t.C:
-				if !busy {
-					busy = true
-					go func() { res <- authz.Revalidate(ctx, g) }()
-				}
-				continue
-			case err := <-res:
-				busy = false
-				if err != nil {
+				if time.Since(confirmed) > revalidateEvery+revalidateEvery/5 {
 					cancel()
 					continue
 				}
+				if !busy && time.Since(launched) >= revalidateEvery {
+					busy, launched = true, time.Now()
+					go func(started time.Time) { res <- result{authz.Revalidate(ctx, g), started} }(launched)
+				}
+				continue
+			case r := <-res:
+				busy = false
+				if r.err != nil {
+					cancel()
+					continue
+				}
+				confirmed = r.started
 			case <-end.C:
 			case <-changed:
 			}

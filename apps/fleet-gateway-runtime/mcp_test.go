@@ -1,9 +1,19 @@
 package main
 
 import (
+	"crypto/ecdsa"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 )
 
 func mcpEnv(f *fakeNais, extra map[string]string) func(string) string {
@@ -71,9 +81,52 @@ func TestMuxMountsMCPOnlyWhenOn(t *testing.T) {
 	}
 }
 
-// The gateway token is asked for fleet-gateway, never fleet-control's audience.
+// signActor makes an ES256 actor JWT from f's issuer key.
+func signActor(t *testing.T, f *fakeNais, aud string) string {
+	t.Helper()
+	enc := base64.RawURLEncoding
+	now := time.Now().Unix()
+	h, _ := json.Marshal(map[string]string{"alg": "ES256", "kid": "k1", "typ": "JWT"})
+	c, _ := json.Marshal(map[string]any{"iss": f.iss.URL, "sub": "actor/fleet-copilot/j-42-1", "aud": aud, "nbf": now - 10, "iat": now, "exp": now + 600})
+	in := enc.EncodeToString(h) + "." + enc.EncodeToString(c)
+	d := sha256.Sum256([]byte(in))
+	r, s, err := ecdsa.Sign(rand.Reader, f.key, d[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return in + "." + enc.EncodeToString(append(r.FillBytes(make([]byte, 32)), s.FillBytes(make([]byte, 32))...))
+}
+
+// End to end through newMux: Texas is asked for fleet-gateway's target (never fleet-control's), and the gateway
+// gets that token in Authorization and the actor JWT byte for byte.
 func TestMCPTokenTarget(t *testing.T) {
-	if fleetGatewayAPI != "api://dev-gcp.copilot.fleet-gateway/.default" || fleetGatewayAPI == fleetControlAPI {
-		t.Errorf("target %q", fleetGatewayAPI)
+	f := newFakeNais(t)
+	var gotAuth, gotActor string
+	gw := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth, gotActor = r.Header.Get("Authorization"), r.Header.Get("Fleet-Actor-Token")
+		_, _ = io.WriteString(w, "{}")
+	}))
+	t.Cleanup(gw.Close)
+	pool := x509.NewCertPool()
+	pool.AddCert(gw.Certificate())
+	s := f.seams()
+	s.gatewayTLS = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+	h, err := newMCPProxy(t.Context(), mcpEnv(f, map[string]string{"FLEET_GATEWAY_URL": gw.URL}), s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok := signActor(t, f, "gw-aud")
+	req := httptest.NewRequest(http.MethodPost, "/mcp/team/srv", strings.NewReader("{}"))
+	req.Header.Set("Authorization", "Bearer "+tok)
+	rec := httptest.NewRecorder()
+	newMux(nil, h).ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body)
+	}
+	if _, ok := f.targets.Load("api://dev-gcp.copilot.fleet-gateway/.default"); !ok {
+		t.Error("texas never asked for fleet-gateway's target")
+	}
+	if gotAuth != "Bearer "+m2mToken || gotActor != tok {
+		t.Errorf("gateway got Authorization %q, actor token equal: %v", gotAuth, gotActor == tok)
 	}
 }

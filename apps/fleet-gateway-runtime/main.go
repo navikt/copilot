@@ -51,7 +51,7 @@ func newMux(vertex, mcp http.Handler) *http.ServeMux {
 		mux.Handle("/v1/models/", limitInFlight(vertex, maxVertexInFlight))
 	}
 	if mcp != nil {
-		mux.Handle("/mcp/{namespace}/{name}", limitInFlight(mcp, maxMCPInFlight))
+		mux.Handle("/mcp/{namespace}/{name}", mcp) // the handler bounds itself (mcpproxy.MaxInFlight) and audits refusals
 	}
 	return mux
 }
