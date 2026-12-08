@@ -42,6 +42,10 @@ func writeCIStatus(w http.ResponseWriter, r *http.Request, err error) {
 		writeStatus(w, r, "", stErr(http.StatusUnauthorized, ReasonUnauthorized, ""))
 	case errors.Is(err, auth.ErrGitHubForbidden):
 		writeStatus(w, r, "", stErr(http.StatusForbidden, ReasonForbidden, ""))
+	case errors.Is(err, auth.ErrWorkflowNotAllowed):
+		// Says only what the team's own workflow file must say, so nothing leaks.
+		writeStatus(w, r, "", stErr(http.StatusForbidden, ReasonWorkflowNotAllowed,
+			"bruk navikt/copilot/.github/workflows/fleet-deploy.yaml@v1"))
 	default:
 		writeStatus(w, r, "", err)
 	}

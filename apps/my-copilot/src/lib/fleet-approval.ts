@@ -93,4 +93,5 @@ export const REASON_TEXT: Record<string, ((c: ReasonContext) => string) | null> 
     `Ingen person sendte inn versjon ${c.generation}. Noen på ${c.team} må sende den inn på nytt.`,
   Unauthorized: null,
   UnknownClient: null,
+  WorkflowNotAllowed: null,
 };

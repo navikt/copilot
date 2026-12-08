@@ -182,6 +182,22 @@ func TestApplySetsCIToken(t *testing.T) {
 		t.Errorf("401 body %s, headers %v", rec.Body, rec.Header())
 	}
 
+	// A wrong workflow commit says what to use; the event gate says nothing.
+	for _, tc := range []struct {
+		name, reason, msg string
+		mut               func(map[string]any)
+	}{
+		{"wsha", "WorkflowNotAllowed", "bruk navikt/copilot/.github/workflows/fleet-deploy.yaml@v1", func(c map[string]any) { c["job_workflow_sha"] = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }},
+		{"wev", "Forbidden", "", func(c map[string]any) { c["event_name"] = "pull_request_target" }},
+	} {
+		rec = doCI(t, h, http.MethodPost, applySetsPath, ciEntra, ciToken(tc.name, tc.mut))
+		body = map[string]any{}
+		_ = json.Unmarshal(rec.Body.Bytes(), &body)
+		if rec.Code != http.StatusForbidden || body["reason"] != tc.reason || body["message"] != tc.msg {
+			t.Errorf("%s: %d %s", tc.name, rec.Code, rec.Body)
+		}
+	}
+
 	js.err = errors.New("db down")
 	if got := post(ciEntra, ciToken("db-down", nil)); got != http.StatusServiceUnavailable {
 		t.Errorf("jti store down: %d, want 503", got)

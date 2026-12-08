@@ -162,7 +162,7 @@ func TestGitHubVerifyRefuses(t *testing.T) {
 		"crit":               {map[string]any{"alg": "RS256", "kid": "k1", "crit": []string{"x"}}, nil, ErrUnauthorized},
 		"iss":                {rs, func(c map[string]any) { c["iss"] = GitHubIssuer + "/" }, ErrUnauthorized},
 		"aud array":          {rs, func(c map[string]any) { c["aud"] = []string{testGHAud, "https://fleet-deploy.nav.no"} }, ErrUnauthorized},
-		"workflow other sha": {rs, func(c map[string]any) { c["job_workflow_sha"] = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }, ErrGitHubForbidden},
+		"workflow other sha": {rs, func(c map[string]any) { c["job_workflow_sha"] = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }, ErrWorkflowNotAllowed},
 		"aud other env":      {rs, func(c map[string]any) { c["aud"] = "https://fleet-deploy.nav.no" }, ErrUnauthorized},
 		"expired past skew": {rs, func(c map[string]any) {
 			c["exp"] = now.Add(-61 * time.Second).Unix()
@@ -183,10 +183,10 @@ func TestGitHubVerifyRefuses(t *testing.T) {
 		"workflow_run":   {rs, func(c map[string]any) { c["event_name"] = "workflow_run" }, ErrGitHubForbidden},
 		"push to tag":    {rs, func(c map[string]any) { c["ref"], c["ref_type"] = "refs/tags/v1", "tag" }, ErrGitHubForbidden},
 		"pr head ref":    {rs, func(c map[string]any) { c["event_name"], c["ref"] = "pull_request", "refs/pull/42/head" }, ErrGitHubForbidden},
-		"other workflow": {rs, func(c map[string]any) { c["job_workflow_ref"] = "navikt/x/.github/workflows/apply.yml@refs/heads/main" }, ErrGitHubForbidden},
+		"other workflow": {rs, func(c map[string]any) { c["job_workflow_ref"] = "navikt/x/.github/workflows/apply.yml@refs/heads/main" }, ErrWorkflowNotAllowed},
 		"workflow other ref": {rs, func(c map[string]any) {
 			c["job_workflow_ref"] = "navikt/fleet-ci/.github/workflows/apply.yml@refs/tags/v2"
-		}, ErrGitHubForbidden},
+		}, ErrWorkflowNotAllowed},
 	}
 	for name, tc := range cases {
 		c := ghClaims(now)
@@ -359,7 +359,7 @@ func TestGitHubWorkflowSHAAllowList(t *testing.T) {
 		t.Fatal(err)
 	}
 	v.now = func() time.Time { return now }
-	for sha, want := range map[string]error{testGHSHA: nil, old: nil, "dddddddddddddddddddddddddddddddddddddddd": ErrGitHubForbidden} {
+	for sha, want := range map[string]error{testGHSHA: nil, old: nil, "dddddddddddddddddddddddddddddddddddddddd": ErrWorkflowNotAllowed} {
 		c := ghClaims(now)
 		c["job_workflow_sha"] = sha
 		if _, err := v.Verify(context.Background(), ghToken(c)); !errors.Is(err, want) {

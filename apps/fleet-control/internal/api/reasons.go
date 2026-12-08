@@ -18,6 +18,7 @@ const (
 	ReasonContentHashMismatch       = "ContentHashMismatch"
 	ReasonContentRefused            = "ContentRefused"
 	ReasonForbidden                 = "Forbidden"
+	ReasonWorkflowNotAllowed        = "WorkflowNotAllowed"
 	ReasonExpired                   = "Expired"
 	ReasonFromGenerationMismatch    = "FromGenerationMismatch"
 	ReasonGenerationBlocked         = "GenerationBlocked"

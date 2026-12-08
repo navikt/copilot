@@ -37,6 +37,8 @@ const (
 var (
 	// ErrGitHubForbidden is a genuine GitHub token from an event, ref or workflow the core does not accept (403).
 	ErrGitHubForbidden = errors.New("github token not allowed here")
+	// ErrWorkflowNotAllowed is a genuine GitHub token from another workflow, or a commit of it not on the allow-list (403).
+	ErrWorkflowNotAllowed = errors.New("github workflow not allowed")
 	// ErrJWKSUnavailable means no valid JWKS cache and the fetch failed (503).
 	ErrJWKSUnavailable = errors.New("github jwks unavailable")
 
@@ -170,8 +172,11 @@ func (v *GitHubVerifier) Verify(ctx context.Context, raw string) (*GitHubClaims,
 	// Contract §2.7 event gate, then the one platform workflow (F140).
 	push := (c.EventName == "push" || c.EventName == "workflow_dispatch") && c.RefType == "branch" && strings.HasPrefix(c.Ref, "refs/heads/")
 	pr := c.EventName == "pull_request" && pullMergeRef.MatchString(c.Ref)
-	if !push && !pr || c.JobWorkflowRef != v.workflowRef || !slices.Contains(v.workflowSHAs, c.JobWorkflowSHA) {
+	if !push && !pr {
 		return nil, ErrGitHubForbidden
+	}
+	if c.JobWorkflowRef != v.workflowRef || !slices.Contains(v.workflowSHAs, c.JobWorkflowSHA) {
+		return nil, ErrWorkflowNotAllowed
 	}
 	return &GitHubClaims{JTI: c.JTI, RepositoryID: repoID, RepositoryOwnerID: ownerID, Repository: c.Repository, Ref: c.Ref,
 		RefType: c.RefType, SHA: c.SHA, EventName: c.EventName, JobWorkflowRef: c.JobWorkflowRef, JobWorkflowSHA: c.JobWorkflowSHA,

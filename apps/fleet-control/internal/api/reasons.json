@@ -57,5 +57,6 @@
   "StaleResourceVersion",
   "SubmitterNotPerson",
   "Unauthorized",
-  "UnknownClient"
+  "UnknownClient",
+  "WorkflowNotAllowed"
 ]
