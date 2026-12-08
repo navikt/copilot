@@ -597,3 +597,44 @@ func TestRealPostgresCreateJobFailsClosedOnMalformedRows(t *testing.T) {
 		})
 	}
 }
+
+// Each stored state shows exactly one true condition from the design's set (#3581).
+func TestRealPostgresAgentJobConditions(t *testing.T) {
+	e := newApisEnv(t)
+	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
+	base := nsBase + "team-a/agentjobs"
+	e.want(201, "POST", base, person("A111111"), jobJSON("team-a", "first", studioRef))
+	for _, c := range []struct{ state, want, reason string }{
+		{"queued", "Queued", "Queued"},
+		{"leased", "Running", "Leased"},
+		{"succeeded", "Succeeded", "Succeeded"},
+		{"failed", "Failed", "Failed"},
+		{"cancelled", "Failed", "Cancelled"},
+		{"killed", "Killed", "Killed"},
+	} {
+		if _, err := e.db.pool.Exec(t.Context(), `UPDATE runtime_jobs SET state = $1`, c.state); err != nil {
+			t.Fatal(err)
+		}
+		j := decodeJob(t, e.want(200, "GET", base+"/first", person("A111111"), ""))
+		var trues []string
+		for _, cd := range j.Status.Conditions {
+			if cd.Status == "True" {
+				trues = append(trues, cd.Type)
+			}
+		}
+		if len(j.Status.Conditions) != 5 || len(trues) != 1 || trues[0] != c.want || condOf(j.Status.Conditions, c.want).Reason != c.reason {
+			t.Fatalf("%s: true %v, conditions %+v", c.state, trues, j.Status.Conditions)
+		}
+	}
+}
+
+// Revoking a profile stops new jobs at once; profiles cannot be deleted (#3581).
+func TestRealPostgresAgentJobStopsAfterProfileRevocation(t *testing.T) {
+	e := newApisEnv(t)
+	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
+	base := nsBase + "team-a/agentjobs"
+	e.want(201, "POST", base, person("A111111"), jobJSON("team-a", "first", studioRef))
+	e.want(200, "POST", nsBase+"team-a/agentprofiles/studio/revocation", person("A111111"), `{"reason":"test"}`)
+	e.wantReason(422, ReasonInvalid, "POST", base, person("A111111"), jobJSON("team-a", "second", studioRef))
+	e.want(405, "DELETE", nsBase+"team-a/agentprofiles/studio", person("A111111"), "")
+}
