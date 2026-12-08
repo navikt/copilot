@@ -1,0 +1,90 @@
+// Command fleet-deploy-action is the one platform step in
+// .github/workflows/fleet-deploy.yaml. It reads .nais/fleet/*.yaml as data,
+// sends an ApplySet to fleet-ci and writes the job summary.
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+func main() {
+	d := deps{
+		http:    &http.Client{Timeout: postTimeout + 5*time.Second},
+		timeout: postTimeout,
+		sleep:   time.Sleep,
+		now:     time.Now,
+		mask:    func(t string) { fmt.Printf("::add-mask::%s\n", t) },
+	}
+	os.Exit(run(context.Background(), os.Getenv, d, os.Stdout))
+}
+
+// run returns the exit code: 0 green, 1 red.
+func run(ctx context.Context, getenv func(string) string, d deps, log io.Writer) int {
+	v := view{dryRun: getenv("GITHUB_EVENT_NAME") == "pull_request", now: d.now(), sha: getenv("GITHUB_SHA")}
+	s := decide(ctx, getenv, d, log, &v)
+	write(getenv, log, s.b.String())
+	if s.ok {
+		return 0
+	}
+	return 1
+}
+
+func decide(ctx context.Context, getenv func(string) string, d deps, log io.Writer, v *view) summary {
+	c, ok := clusters[getenv("FLEET_CLUSTER")]
+	if !ok {
+		return fail(*v, txtCluster, txtCluster.text)
+	}
+	if !c.open {
+		return fail(*v, txtProdClosed, txtProdClosed.text)
+	}
+	v.cluster = c
+	reqURL, reqToken := getenv("ACTIONS_ID_TOKEN_REQUEST_URL"), getenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
+	if reqURL == "" || reqToken == "" {
+		return fail(*v, txtPermissions, txtPermissions.text)
+	}
+	root := getenv("GITHUB_WORKSPACE")
+	if root == "" || !filepath.IsAbs(root) {
+		return fail(*v, txtInventory, txtInventory.text)
+	}
+	objects, ignored, decls, err := readInventoryDecl(root)
+	v.ignored = ignored
+	v.decls = decls
+	if err != nil {
+		ie, _ := err.(*inventoryError)
+		line := ""
+		if ie != nil {
+			line = code(ie.file) + ": " + ie.text + "." // ie.text is fixed text
+		}
+		return fail(*v, txtInventory, txtInventory.text, line)
+	}
+	r, _ := apply(ctx, d, c, reqURL, reqToken, objects)
+	if r.resp != nil {
+		v.requestID = r.resp.requestID
+		_, _ = fmt.Fprintf(log, "fleet: HTTP %d, X-Request-Id %q\n", r.resp.code, r.resp.requestID)
+	}
+	if v.dryRun && r.resp != nil && hasDrift(r.resp.body) {
+		_, _ = fmt.Fprintln(log, "fleet: contract breach: status.drift on pull_request, ignored")
+	}
+	return renderResult(*v, r, objects)
+}
+
+func write(getenv func(string) string, log io.Writer, md string) {
+	p := getenv("GITHUB_STEP_SUMMARY")
+	if p == "" {
+		_, _ = io.WriteString(log, md)
+		return
+	}
+	f, err := os.OpenFile(p, os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0o600) // #nosec G304 -- path from the runner
+	if err != nil {
+		_, _ = fmt.Fprintln(log, "fleet: could not write the job summary")
+		return
+	}
+	defer func() { _ = f.Close() }()
+	_, _ = io.WriteString(f, md)
+}

@@ -1,0 +1,461 @@
+package main
+
+import (
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestClusterTableCheckedFirst(t *testing.T) {
+	for name, tc := range map[string]struct{ value, want string }{
+		"missing": {"", txtCluster.text},
+		"unknown": {"dev-fss", txtCluster.text},
+		"case":    {"DEV-GCP", txtCluster.text},
+		"prod":    {"prod-gcp", txtProdClosed.text},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFake(t, noFleet(t))
+			out := f.run(t, workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")}), map[string]string{"FLEET_CLUSTER": tc.value})
+			if out.code != 1 || len(f.tokens) != 0 || len(f.posts) != 0 {
+				t.Fatalf("code %d, tokens %d, posts %d", out.code, len(f.tokens), len(f.posts))
+			}
+			mustContain(t, out.summary, tc.want)
+		})
+	}
+}
+
+func TestDevHostAndAudience(t *testing.T) {
+	f := newFake(t, reply(201, results(res("MCPServer", "team-a", "x", "published", 3))))
+	out := f.run(t, workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")}), nil)
+	if out.code != 0 {
+		t.Fatalf("code %d\n%s", out.code, out.summary)
+	}
+	if f.tokens[0] != "https://fleet-deploy.ekstern.dev.nav.no" {
+		t.Errorf("aud %q", f.tokens[0])
+	}
+	if h := f.posts[0].Host; h != "fleet-deploy.ekstern.dev.nav.no" || f.posts[0].URL.Path != applySetPath {
+		t.Errorf("posted to %s%s", h, f.posts[0].URL.Path)
+	}
+	mustContain(t, out.summary, "Publisert, versjon 3")
+	mustContain(t, out.summary, "https://ki-utvikling.ekstern.dev.nav.no/fleet")
+}
+
+func TestMissingIDTokenPermission(t *testing.T) {
+	f := newFake(t, noFleet(t))
+	out := f.run(t, workspace(t, nil), map[string]string{"ACTIONS_ID_TOKEN_REQUEST_URL": ""})
+	if out.code != 1 || len(f.tokens) != 0 {
+		t.Fatal(out)
+	}
+	mustContain(t, out.summary, "id-token: write")
+}
+
+func TestSymlinksAlongThePathFail(t *testing.T) {
+	cases := map[string]func(root string){
+		"file":   func(r string) { must(t, os.Symlink("/etc/passwd", filepath.Join(r, ".nais/fleet/x.yaml"))) },
+		"readme": func(r string) { must(t, os.Symlink("/etc/passwd", filepath.Join(r, ".nais/fleet/README"))) },
+		"fleet": func(r string) {
+			must(t, os.RemoveAll(filepath.Join(r, ".nais/fleet")))
+			must(t, os.Symlink("/", filepath.Join(r, ".nais/fleet")))
+		},
+		"nais": func(r string) {
+			must(t, os.RemoveAll(filepath.Join(r, ".nais")))
+			must(t, os.Symlink("..", filepath.Join(r, ".nais")))
+		},
+	}
+	for name, setup := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newFake(t, noFleet(t))
+			ws := workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")})
+			setup(ws)
+			out := f.run(t, ws, nil)
+			if out.code != 1 || len(f.tokens) != 0 {
+				t.Fatalf("code %d tokens %d", out.code, len(f.tokens))
+			}
+			mustContain(t, out.summary, "symbolsk lenke")
+		})
+	}
+}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStrictFiles(t *testing.T) {
+	for name, tc := range map[string]struct{ body, want string }{
+		"dup top":    {obj("MCPServer", "team-a", "x") + "kind: AgentProfile\n", "samme nøkkel"},
+		"dup nested": {"apiVersion: fleet.nav.no/v1alpha1\nkind: MCPServer\nmetadata:\n  namespace: a\n  name: x\n  name: y\n", "samme nøkkel"},
+		"multi doc":  {obj("MCPServer", "team-a", "x") + "---\n" + obj("MCPServer", "team-a", "y"), "mer enn ett"},
+		"empty":      {"", "tom"},
+		"bad kind":   {obj("Secret", "team-a", "x"), "kind"},
+		"no name":    {"apiVersion: fleet.nav.no/v1alpha1\nkind: MCPServer\nmetadata:\n  namespace: a\n", "metadata.name"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFake(t, noFleet(t))
+			out := f.run(t, workspace(t, map[string]string{"a.yaml": tc.body}), nil)
+			if out.code != 1 || len(f.tokens) != 0 {
+				t.Fatalf("code %d tokens %d", out.code, len(f.tokens))
+			}
+			mustContain(t, out.summary, tc.want)
+		})
+	}
+}
+
+func TestUnreadableFileFails(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads anything")
+	}
+	ws := workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")})
+	must(t, os.Chmod(filepath.Join(ws, ".nais/fleet/a.yaml"), 0))
+	f := newFake(t, noFleet(t))
+	out := f.run(t, ws, nil)
+	if out.code != 1 || len(f.posts) != 0 {
+		t.Fatal(out)
+	}
+	mustContain(t, out.summary, "kunne ikke leses")
+}
+
+func TestDuplicateIdentityFails(t *testing.T) {
+	f := newFake(t, noFleet(t))
+	out := f.run(t, workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x"), "b.yaml": obj("MCPServer", "team-a", "x")}), nil)
+	if out.code != 1 || len(f.tokens) != 0 {
+		t.Fatal(out)
+	}
+	mustContain(t, out.summary, "samme kind")
+}
+
+func TestYmlIgnoredAndShown(t *testing.T) {
+	f := newFake(t, reply(200, results(res("MCPServer", "team-a", "x", "unchanged", 1))))
+	ws := workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x"), "b.yml": obj("MCPServer", "team-a", "y")})
+	out := f.run(t, ws, nil)
+	if out.code != 0 {
+		t.Fatal(out.summary)
+	}
+	mustContain(t, out.summary, "Ignorerte filer i `.nais/fleet/`")
+	mustContain(t, out.summary, "<code>b\\.yml</code>")
+	mustNotContain(t, string(f.bodies[0]), `"y"`)
+}
+
+func TestRepositoryBindingNeverSent(t *testing.T) {
+	f := newFake(t, reply(200, results(res("MCPServer", "team-a", "x", "unchanged", 1))))
+	ws := workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x"), "repositorybinding.yaml": obj("RepositoryBinding", "team-a", "repo")})
+	out := f.run(t, ws, nil)
+	if out.code != 0 {
+		t.Fatal(out.summary)
+	}
+	mustNotContain(t, string(f.bodies[0]), "RepositoryBinding")
+	mustContain(t, out.summary, "Erklæring: <code>team-a</code>/<code>repo</code>")
+	mustNotContain(t, out.summary, "Ignorerte")
+}
+
+func TestBodySnapshotSortedNoHashNoMode(t *testing.T) {
+	f := newFake(t, reply(200, results(res("AgentProfile", "team-a", "p", "unchanged", 1), res("MCPServer", "team-a", "x", "unchanged", 1))))
+	ws := workspace(t, map[string]string{"z.yaml": obj("AgentProfile", "team-a", "p"), "a.yaml": obj("MCPServer", "team-a", "x")})
+	if out := f.run(t, ws, nil); out.code != 0 {
+		t.Fatal(out.summary)
+	}
+	want := `{"apiVersion":"fleet.nav.no/v1alpha1","kind":"ApplySet","spec":{"repositoryID":42,"sha":"` + testSHA + `","objects":[{"kind":"AgentProfile","metadata":{"namespace":"team-a","name":"p"}},{"kind":"MCPServer","metadata":{"namespace":"team-a","name":"x"}}]}}`
+	if got := string(f.bodies[0]); got != want {
+		t.Errorf("body\n%s\nwant\n%s", got, want)
+	}
+	if q := f.posts[0].URL.RawQuery; q != "" {
+		t.Errorf("query %q", q)
+	}
+}
+
+func TestEmptyDirSendsEmptyArrayAndRends422(t *testing.T) {
+	f := newFake(t, reply(422, `{"kind":"Status","code":422,"reason":"Invalid","details":{"causes":[{"field":"spec.objects","reason":"Required","message":"x"}]}}`))
+	out := f.run(t, workspace(t, nil), nil)
+	if out.code != 1 || len(f.bodies) != 1 {
+		t.Fatal(out)
+	}
+	mustContain(t, string(f.bodies[0]), `"objects":[]`)
+	mustContain(t, out.summary, "Ugyldig innhold")
+	mustContain(t, out.summary, "<code>spec\\.objects</code>: <code>Required</code>")
+}
+
+func TestExactlyOneResultPerIdentity(t *testing.T) {
+	ws := func(t *testing.T) string {
+		return workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x"), "b.yaml": obj("MCPServer", "team-a", "y")})
+	}
+	x, y := res("MCPServer", "team-a", "x", "published", 1), res("MCPServer", "team-a", "y", "published", 1)
+	for name, body := range map[string]string{
+		"missing":    results(x),
+		"duplicate":  results(x, x, y),
+		"unexpected": results(x, y, res("MCPServer", "team-b", "z", "published", 1)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFake(t, reply(201, body))
+			out := f.run(t, ws(t), nil)
+			if out.code != 1 {
+				t.Fatal(out.summary)
+			}
+			mustContain(t, out.summary, txtUnexpected.text)
+		})
+	}
+}
+
+func TestUnknown2xxIsRed(t *testing.T) {
+	x := res("MCPServer", "team-a", "x", "published", 1)
+	for name, tc := range map[string]struct {
+		code int
+		body string
+	}{
+		"empty object":   {200, `{}`},
+		"not json":       {200, `ok`},
+		"unknown result": {200, results(res("MCPServer", "team-a", "x", "deleted", 1))},
+		"no generation":  {200, results(`{"kind":"MCPServer","namespace":"team-a","name":"x","result":"published"}`)},
+		"202":            {202, results(x)},
+		"unknown drift":  {201, `{"status":{"results":[` + x + `],"drift":[{"kind":"MCPServer","namespace":"team-a","name":"q","type":"Gone"}]}}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFake(t, reply(tc.code, tc.body))
+			out := f.run(t, workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")}), nil)
+			if out.code != 1 {
+				t.Fatal(out.summary)
+			}
+			mustContain(t, out.summary, txtUnexpected.text)
+		})
+	}
+}
+
+func TestLostResponseIsUnknownAndNotRetried(t *testing.T) {
+	f := newFake(t, func(int, http.ResponseWriter, *http.Request) { time.Sleep(3 * time.Second) })
+	out := f.run(t, workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")}), nil)
+	if out.code != 1 || len(f.posts) != 1 {
+		t.Fatalf("code %d posts %d", out.code, len(f.posts))
+	}
+	mustContain(t, out.summary, "Utfallet er ukjent")
+}
+
+func TestRetryOnce503WithFreshToken(t *testing.T) {
+	f := newFake(t, reply(503, statusBody(503, "ServiceUnavailable"), "Retry-After", "2"))
+	out := f.run(t, workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")}), nil)
+	if out.code != 1 || len(f.posts) != 2 {
+		t.Fatalf("code %d posts %d", out.code, len(f.posts))
+	}
+	if f.jtis[0] == f.jtis[1] {
+		t.Errorf("same jti on retry: %v", f.jtis)
+	}
+	if len(f.slept) != 1 || f.slept[0] != 2*time.Second {
+		t.Errorf("slept %v", f.slept)
+	}
+	mustContain(t, out.summary, "Fleet er utilgjengelig eller satt på pause. Prøv igjen om 2 sekunder.")
+}
+
+func TestRetryThenSuccess(t *testing.T) {
+	ok := reply(201, results(res("MCPServer", "team-a", "x", "published", 1)))
+	f := newFake(t, func(n int, w http.ResponseWriter, r *http.Request) {
+		if n == 0 {
+			reply(503, statusBody(503, "ServiceUnavailable"))(n, w, r)
+			return
+		}
+		ok(n, w, r)
+	})
+	if out := f.run(t, workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")}), nil); out.code != 0 {
+		t.Fatal(out.summary)
+	}
+	if len(f.slept) != 1 || f.slept[0] != 5*time.Second {
+		t.Errorf("missing Retry-After should wait 5 s, slept %v", f.slept)
+	}
+}
+
+func TestRetryOnConnectionErrorBeforeSend(t *testing.T) {
+	f := newFake(t, reply(201, results(res("MCPServer", "team-a", "x", "published", 1))))
+	f.dialFail.Store(1)
+	out := f.run(t, workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")}), nil)
+	if out.code != 0 || len(f.tokens) != 2 || len(f.posts) != 1 {
+		t.Fatalf("code %d tokens %d posts %d\n%s", out.code, len(f.tokens), len(f.posts), out.summary)
+	}
+}
+
+func TestRetryAfterOver30NoRetry(t *testing.T) {
+	f := newFake(t, reply(503, statusBody(503, "ServiceUnavailable"), "Retry-After", "31"))
+	out := f.run(t, workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")}), nil)
+	if len(f.posts) != 1 || len(f.slept) != 0 {
+		t.Fatalf("posts %d slept %v", len(f.posts), f.slept)
+	}
+	mustContain(t, out.summary, "Prøv igjen om 31 sekunder")
+}
+
+func TestRetryAfterParsing(t *testing.T) {
+	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	for in, want := range map[string]int{
+		"":                              5,
+		"7":                             7,
+		"garbage":                       5,
+		"-3":                            5,
+		"Tue, 08 Dec 2026 12:00:20 GMT": 20,
+		"Tue, 08 Dec 2026 11:00:00 GMT": 0,
+	} {
+		if got := retryAfterSeconds(in, now); got != want {
+			t.Errorf("%q: got %d want %d", in, got, want)
+		}
+	}
+}
+
+func Test429NoRetry(t *testing.T) {
+	f := newFake(t, reply(429, statusBody(429, "TooManyRequests"), "Retry-After", "12"))
+	out := f.run(t, workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")}), nil)
+	if out.code != 1 || len(f.posts) != 1 {
+		t.Fatal(out)
+	}
+	mustContain(t, out.summary, "For mange forespørsler. Prøv igjen om 12 sekunder.")
+}
+
+func TestSanitize(t *testing.T) {
+	for _, in := range []string{"a|b", "](http://x)", "<img src=x>", "a\r\nb", "x\u2028y", "www.evil.example", "`code`", "$x$", "a@b.no"} {
+		out := sanitize(in)
+		// Remove every escaped character; what is left must hold no active syntax.
+		bare := regexp.MustCompile(`\\.`).ReplaceAllString(out, "")
+		for _, bad := range []string{"<", "\r", "\n", "\u2028", "]", "(", "|", ":", "`", "$", "@", "."} {
+			if strings.Contains(bare, bad) {
+				t.Errorf("sanitize(%q) = %q leaves %q", in, out, bad)
+			}
+		}
+	}
+	long := sanitize(strings.Repeat("a", 1000))
+	if !strings.HasSuffix(long, "…") || len([]rune(long)) != maxShown {
+		t.Errorf("not capped: %d runes", len([]rune(long)))
+	}
+}
+
+func TestHostileNamesRenderInert(t *testing.T) {
+	name := "x|y](http://evil)<img>"
+	f := newFake(t, reply(201, results(res("MCPServer", "team-a", name, "published", 1))))
+	ws := workspace(t, map[string]string{"a.yaml": "apiVersion: fleet.nav.no/v1alpha1\nkind: MCPServer\nmetadata:\n  namespace: team-a\n  name: \"x|y](http://evil)<img>\"\n"})
+	out := f.run(t, ws, nil)
+	if out.code != 0 {
+		t.Fatal(out.summary)
+	}
+	for _, bad := range []string{"x|y", "](http", "<img", "http://evil"} {
+		mustNotContain(t, out.summary, bad)
+	}
+}
+
+func TestNoServerProseRendered(t *testing.T) {
+	f := newFake(t, reply(422, `{"kind":"Status","code":422,"reason":"Invalid","message":"SECRET-1","details":{"causes":[{"field":"spec.objects[0].metadata.name","reason":"FieldValueInvalid","message":"SECRET-2"},{"field":"spec.live.token","reason":"X","message":"SECRET-3"}]}}`))
+	out := f.run(t, workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")}), nil)
+	for _, s := range []string{"SECRET-1", "SECRET-2", "SECRET-3", "spec\\.live"} {
+		mustNotContain(t, out.summary+out.log, s)
+	}
+	mustContain(t, out.summary, "et felt: <code>X</code>")
+	mustContain(t, out.summary, "<code>spec\\.objects\\[0\\]\\.metadata\\.name</code>")
+
+	g := newFake(t, reply(201, `{"status":{"results":[{"kind":"MCPServer","namespace":"team-a","name":"x","result":"published","generation":1,"contentHash":"SECRET-4","extra":"SECRET-5"}],"drift":[{"kind":"MCPServer","namespace":"team-a","name":"q","type":"Changed","liveGeneration":4,"liveContentHash":"SECRET-6"}]}}`))
+	out = g.run(t, workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")}), nil)
+	if out.code != 0 {
+		t.Fatal(out.summary)
+	}
+	for _, s := range []string{"SECRET-4", "SECRET-5", "SECRET-6"} {
+		mustNotContain(t, out.summary+out.log, s)
+	}
+	mustContain(t, out.summary, "Endret utenfor Git")
+}
+
+func TestTokenMaskedNeverPrinted(t *testing.T) {
+	f := newFake(t, reply(401, statusBody(401, "Unauthorized")))
+	out := f.run(t, workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")}), nil)
+	if len(f.masked) != 1 {
+		t.Fatalf("masked %d", len(f.masked))
+	}
+	mustNotContain(t, out.summary+out.log, f.masked[0])
+	mustNotContain(t, out.summary+out.log, "req-token")
+}
+
+func TestErrorTexts(t *testing.T) {
+	for name, tc := range map[string]struct {
+		code         int
+		reason, want string
+	}{
+		"forbidden": {403, "Forbidden", "Hendelsen eller branchen er ikke tillatt"},
+		"workflow":  {403, "WorkflowNotAllowed", "Kjør hele workflowen på nytt (ikke bare feilede jobber)"},
+		"413":       {413, "RequestEntityTooLarge", "Forespørselen (ApplySet) er over 256 KiB"},
+		"404":       {404, "NotFound", "Fant ingen repo-tilgang"},
+		"409":       {409, "Conflict", "Commiten er eldre"},
+		"other 403": {403, "NamespaceMismatch", txtOther.text},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFake(t, reply(tc.code, statusBody(tc.code, tc.reason)))
+			out := f.run(t, workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")}), nil)
+			if out.code != 1 {
+				t.Fatal(out.summary)
+			}
+			mustContain(t, out.summary, tc.want)
+			mustNotContain(t, out.summary, "server prose")
+		})
+	}
+	f := newFake(t, reply(403, statusBody(403, "Forbidden")))
+	if out := f.run(t, workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")}), nil); strings.Contains(out.summary, "ikke godkjent") {
+		t.Error("Forbidden shows the WorkflowNotAllowed text")
+	}
+}
+
+func TestLocalOversizeIs413BeforePost(t *testing.T) {
+	files := map[string]string{}
+	for i := 0; i < 2600; i++ {
+		n := strings.Repeat("n", 60) + string(rune('a'+i%26)) + strings.Repeat("x", i/26%10) + "-" + itoa(i)
+		files[n+".yaml"] = obj("MCPServer", "team-a", n)
+	}
+	f := newFake(t, noFleet(t))
+	out := f.run(t, workspace(t, files), nil)
+	if out.code != 1 || len(f.posts) != 0 {
+		t.Fatalf("code %d posts %d", out.code, len(f.posts))
+	}
+	mustContain(t, out.summary, "over 256 KiB")
+}
+
+func itoa(i int) string {
+	return strings.TrimSpace(strings.Repeat(" ", 0) + string(rune('0'+i/1000%10)) + string(rune('0'+i/100%10)) + string(rune('0'+i/10%10)) + string(rune('0'+i%10)))
+}
+
+func TestPullRequestIgnoresDrift(t *testing.T) {
+	body := `{"status":{"results":[` + res("MCPServer", "team-a", "x", "awaitingApproval", 1) + `],"drift":[{"kind":"MCPServer","namespace":"team-a","name":"q","type":"Extra"}]}}`
+	f := newFake(t, reply(200, body))
+	ws := workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x"), "old.yml": "x"})
+	out := f.run(t, ws, map[string]string{"GITHUB_EVENT_NAME": "pull_request"})
+	if out.code != 0 {
+		t.Fatal(out.summary)
+	}
+	mustContain(t, out.summary, "Fleet: prøvekjøring")
+	mustNotContain(t, out.summary, "Sletteforslag")
+	mustContain(t, out.summary, "Ignorerte filer")
+	mustContain(t, out.summary, "Må godkjennes av en annen på <code>team-a</code> etter merge")
+	mustContain(t, out.log, "contract breach")
+}
+
+func TestApplyShowsDeletionProposalBesideIgnored(t *testing.T) {
+	body := `{"status":{"results":[` + res("MCPServer", "team-a", "x", "awaitingApproval", 1) + `],"drift":[{"kind":"MCPServer","namespace":"team-a","name":"old","type":"Extra"}]}}`
+	f := newFake(t, reply(201, body))
+	out := f.run(t, workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x"), "old.yml": "x"}), nil)
+	if out.code != 0 {
+		t.Fatal(out.summary)
+	}
+	mustContain(t, out.summary, "Sletteforslag opprettet")
+	mustContain(t, out.summary, "Ignorerte filer")
+	mustContain(t, out.summary, "Venter på godkjenning fra en annen på <code>team-a</code>")
+}
+
+func TestReplayedBanner(t *testing.T) {
+	f := newFake(t, reply(200, `{"status":{"replayed":true,"results":[`+res("MCPServer", "team-a", "x", "published", 2)+`]}}`))
+	out := f.run(t, workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")}), nil)
+	mustContain(t, out.summary, "Lagret resultat fra en tidligere kjøring")
+}
+
+func TestEveryErrorCodeIsRed(t *testing.T) {
+	for _, c := range []int{400, 401, 403, 404, 409, 413, 415, 422, 429, 500, 503} {
+		f := newFake(t, reply(c, statusBody(c, "X"), "Retry-After", "0"))
+		if out := f.run(t, workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")}), nil); out.code != 1 {
+			t.Errorf("HTTP %d gave exit %d", c, out.code)
+		}
+	}
+	f := newFake(t, reply(400, "not a status"))
+	out := f.run(t, workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")}), nil)
+	mustContain(t, out.summary, txtUnexpected.text)
+}
