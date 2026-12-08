@@ -19,7 +19,7 @@ import {
 } from "@/lib/fleet-wizard";
 import { isName, isSameOrigin } from "@/lib/fleet-names";
 import { jsonObject } from "@/lib/fleet/decode";
-import { bindingFailure, fail, failure, teamApprovalFailure } from "@/lib/fleet/errors";
+import { appApprovalFailure, bindingFailure, fail, failure, teamApprovalFailure } from "@/lib/fleet/errors";
 
 /**
  * Writes for /fleet: register, edit, approve, roll back and unpublish an MCP server, and «gi tilgang» to an agent profile. A route
@@ -310,17 +310,19 @@ export async function POST(request: Request) {
         }
         return NextResponse.json({ href: `/fleet/agenter/${ns}/${name}` });
       }
-      case "teamApprove": {
+      case "teamApprove":
+      case "appApprove": {
         // The generation and hash the approver saw, never refetched: a stale view must get 409.
         const raw: unknown = b.generation;
         const generation =
           typeof raw === "number" ? raw : typeof raw === "string" && /^[1-9]\d*$/.test(raw) ? Number(raw) : NaN;
         const hash = str(b, "contentHash");
         if (!(Number.isSafeInteger(generation) && generation > 0) || !hash) return fail(BAD_FORM, 400);
+        const app = b.action === "appApprove";
         try {
-          await fleetApi.approveProfile(ns, name, generation, hash);
+          await (app ? fleetApi.approveApp : fleetApi.approveProfile)(ns, name, generation, hash);
         } catch (err) {
-          return teamApprovalFailure(err, ns, name, generation);
+          return (app ? appApprovalFailure : teamApprovalFailure)(err, ns, name, generation);
         }
         return NextResponse.json({ href: `/fleet/agenter/${ns}/${name}` });
       }

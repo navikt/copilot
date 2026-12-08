@@ -16,16 +16,28 @@ export default async function AgentPage({ params }: Props) {
   if (!isName(namespace) || !isName(name)) notFound();
   const navFor = teamNavLoader(namespace);
   const result = await fleetLoad(async () => {
-    const [profile, me] = await Promise.all([fleetApi.agent(namespace, name), fleetApi.whoami()]);
+    const hidden = (err: unknown) => err instanceof FleetControlError && (err.status === 404 || err.status === 403);
+    const [read, me] = await Promise.all([
+      fleetApi.agent(namespace, name).then(
+        (p) => ({ p }),
+        (err) => ({ err })
+      ),
+      fleetApi.whoami(),
+    ]);
+    // The operator group is in no team: for a new app that waits, the appapproval view is the profile it may read.
+    const awaiting = "err" in read || read.p.status.conditions?.some((c) => c.reason === "AwaitingAppApproval");
+    const app = awaiting ? await fleetApi.appApproval(namespace, name).catch(() => null) : null;
+    if ("err" in read && (!app || !hidden(read.err))) throw read.err;
+    const profile = "p" in read ? read.p : app!;
     // The history is for the owner team and the platform team: an MCP server's owner team sees the profile without it.
     const events = await fleetApi.history("agentprofiles", namespace, name).then(
       (h) => h.items,
       (err) => {
-        if (err instanceof FleetControlError && err.status === 404) return null;
+        if (err instanceof FleetControlError && (err.status === 404 || (app && err.status === 403))) return null;
         throw err;
       }
     );
-    return { profile, events, teams: me.teams, me: me.name };
+    return { profile, events, teams: me.teams, me: me.name, app };
   });
 
   return (
@@ -47,6 +59,7 @@ export default async function AgentPage({ params }: Props) {
           events={result.data.events}
           me={result.data.me}
           teams={result.data.teams}
+          app={result.data.app}
         />
       )}
     </FleetFrame>
