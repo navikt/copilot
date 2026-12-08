@@ -104,7 +104,7 @@ func (n *slackNotifier) send(text string) error {
 
 // notifyServer reads the committed generation and sends the notice.
 func (s *server) notifyServer(ctx context.Context, db *DB, action, ns, name, by string, changed ...string) {
-	if s.notifier == nil {
+	if s.notifier == nil || isDryRun(ctx) {
 		return
 	}
 	obj, err := db.serverObject(ctx, ns, name)
