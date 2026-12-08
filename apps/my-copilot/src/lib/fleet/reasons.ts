@@ -72,6 +72,7 @@ export const REASONS = {
   },
   BindingRevoked: {},
   BranchNotProtected: { v1: [403, "forbidden"] },
+  ChangedOutsideGit: {},
   ClientIDChanged: {
     text: () =>
       "Klient-ID-en til en workload er endret siden bindingen ble sendt inn. Send inn bindingen på nytt, og be teamet godkjenne den nye klient-ID-en.",
@@ -83,6 +84,7 @@ export const REASONS = {
     workload: () => "Klient-ID-en til en av appene er allerede knyttet til en annen app. Ta kontakt med team copilot.",
     v1: [409, "registry_name_taken", "spec.workloads"],
   },
+  Conflict: {},
   ConsoleUnavailable: { v1: [503, "dependency_unavailable"] },
   ContentBlocked: {
     v1: [409, "blocked"],
@@ -98,6 +100,7 @@ export const REASONS = {
   },
   DeclarationMismatch: { v1: [403, "forbidden"] },
   DeclarationMissing: { v1: [403, "forbidden"] },
+  ExistsOutsideGit: {},
   Expired: {
     workload: (c) => `Versjon ${c.generation} er utløpt. Noen på ${c.team} må sende inn App-tilgangen på nytt.`,
     v1: [410, "approval_expired"],
@@ -160,15 +163,18 @@ export const REASONS = {
   },
   NotServerOwnerTeam: { v1: [403, "forbidden"] },
   NotTeamMember: {},
+  OperationConflict: {},
   OrdererUnknown: {},
   OverSnapshotBudget: {},
   OverTeamBudget: { v1: [429, "rate_limited"] },
+  PersonDraftPending: {},
   PersonTokenRequired: {
     v1: [401, "invalid_credentials"],
   },
   ProfileRevoked: {
     v1: [409, "blocked"],
   },
+  RateLimited: { v1: [429, "rate_limited"] },
   ReasonRequired: { v1: [400, "invalid_request"] },
   RegistryNameNotYours: { v1: [409, "registry_name_taken", "spec.registry.name"] },
   RegistryNameTaken: {
@@ -208,6 +214,7 @@ export const REASONS = {
     workload: () => "Noen andre har endret App-tilgangen. Last inn siden på nytt.",
     v1: [409, "stale_precondition"],
   },
+  StaleRun: {},
   SubmitterNotPerson: {
     workload: (c) => `Ingen person sendte inn versjon ${c.generation}. Noen på ${c.team} må sende den inn på nytt.`,
     text: (c) => `Ingen person sendte inn versjon ${c.generation}. Noen på ${c.team} må sende den inn på nytt.`,
