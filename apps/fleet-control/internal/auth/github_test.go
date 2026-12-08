@@ -261,6 +261,7 @@ func TestNewGitHubVerifierNeedsConfig(t *testing.T) {
 		{testGHAud, testGHWorkflow, testGHSHA + ",main", testGHOrg},
 		{testGHAud, testGHWorkflow, testGHSHA + ",", testGHOrg},
 		{testGHAud, testGHWorkflow, testGHSHA + "@2027-13-01", testGHOrg},
+		{testGHAud, testGHWorkflow, testGHSHA + "@0000-12-31", testGHOrg},
 		{testGHAud, testGHWorkflow, testGHSHA + "," + testGHSHA, testGHOrg},
 		{testGHAud, "navikt/fleet-ci/.github/workflows/apply.yml@refs/heads/main", testGHSHA, testGHOrg},
 		{testGHAud, "navikt/fleet-ci/.github/workflows/apply.yml", testGHSHA, testGHOrg},

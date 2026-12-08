@@ -100,7 +100,8 @@ func NewGitHubVerifier(jwksURL, audience, workflow, workflowSHA string, orgID in
 		var end time.Time
 		if dated {
 			d, err := time.Parse(time.DateOnly, until)
-			if err != nil {
+			// The year bound also keeps end off the zero time, which means "no end".
+			if err != nil || d.Year() < 2000 {
 				return nil, errors.New("FLEET_CI_WORKFLOW_SHAS: an expiry must be sha@YYYY-MM-DD")
 			}
 			end = d.AddDate(0, 0, 1)
