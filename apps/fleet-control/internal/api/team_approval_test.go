@@ -21,7 +21,7 @@ func TestRealPostgresProfileTeamApproval(t *testing.T) {
 	if got.Status.PublishedGeneration != 0 || got.Status.Pending == nil {
 		t.Fatalf("a profile without the team's approval must not publish: %+v", got.Status)
 	}
-	if r := condOf(got.Status.Conditions, "PendingApproval").Reason; r != "AwaitingTeamApproval" {
+	if r := condOfV1(got.Status.Conditions, "PendingApproval").Reason; r != "AwaitingTeamApproval" {
 		t.Fatalf("PendingApproval reason: %q", r)
 	}
 

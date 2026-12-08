@@ -156,7 +156,7 @@ func TestRealPostgresAgentJobPerson(t *testing.T) {
 
 	j := decodeJob(t, e.want(201, "POST", base, person("A111111"), body))
 	if j.Spec.MaxAttempts != 3 || j.Spec.OnExpiry != "Requeue" || j.Status.CreatedBy != (Actor{Kind: "User", Name: "A111111", ClientID: adminID}) || j.Status.Orderer != nil ||
-		j.Status.AgentProfile == nil || j.Status.AgentProfile.Generation != 1 || condOf(j.Status.Conditions, "Running").Reason != "Queued" {
+		j.Status.AgentProfile == nil || j.Status.AgentProfile.Generation != 1 || condOfV1(j.Status.Conditions, "Running").Reason != "Queued" {
 		t.Fatalf("created: %+v", j)
 	}
 	// Defaults written out give the same job; another spec is 409.
@@ -183,7 +183,7 @@ func TestRealPostgresAgentJobPerson(t *testing.T) {
 	e.want(400, "POST", base+"/first/termination", person("A111111"), `{"mode":"Stop"}`)
 	e.want(404, "POST", base+"/nope/termination", person("A111111"), `{"mode":"Cancel"}`)
 	done := decodeJob(t, e.want(200, "POST", base+"/first/termination", person("A111111"), `{"mode":"Cancel","reason":"test"}`))
-	if condOf(done.Status.Conditions, "Failed").Status != "True" || done.Status.CompletionTime == nil || done.Metadata.ResourceVersion == j.Metadata.ResourceVersion {
+	if condOfV1(done.Status.Conditions, "Failed").Status != "True" || done.Status.CompletionTime == nil || done.Metadata.ResourceVersion == j.Metadata.ResourceVersion {
 		t.Fatalf("cancelled: %+v", done)
 	}
 	e.wantReason(409, ReasonJobNotActive, "POST", base+"/first/termination", person("A111111"), `{"mode":"Kill"}`)
@@ -292,7 +292,7 @@ func TestRealPostgresAgentJobDelegated(t *testing.T) {
 		t.Fatalf("list: %s", list)
 	}
 	e.want(200, "POST", base+"/first/termination", delegated("A222222"), `{"mode":"Kill"}`)
-	if got := decodeJob(t, e.want(200, "GET", base+"/first", delegated("A333333"), "")); condOf(got.Status.Conditions, "Running").Reason != "Queued" {
+	if got := decodeJob(t, e.want(200, "GET", base+"/first", delegated("A333333"), "")); condOfV1(got.Status.Conditions, "Running").Reason != "Queued" {
 		t.Fatalf("another person's kill reached this job: %+v", got.Status)
 	}
 	// Revoking the workload binding shuts the app out.
@@ -403,7 +403,7 @@ func TestRealPostgresProfileStatusExpiredByDBTime(t *testing.T) {
 	e := newApisEnv(t)
 	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
 	ready := func() Condition {
-		return condOf(decodeProfile(t, e.want(200, "GET", nsBase+"team-a/agentprofiles/studio", person("A111111"), "")).Status.Conditions, "Ready")
+		return condOfV1(decodeProfile(t, e.want(200, "GET", nsBase+"team-a/agentprofiles/studio", person("A111111"), "")).Status.Conditions, "Ready")
 	}
 	if c := ready(); c.Reason == "Expired" {
 		t.Fatalf("live profile shows %+v", c)
@@ -428,7 +428,7 @@ func TestRealPostgresProfileStatusExpiredByDBTime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c := condOf(obj.Status.Conditions, "Ready"); c.Reason != "Expired" {
+	if c := condOfV1(obj.Status.Conditions, "Ready"); c.Reason != "Expired" {
 		t.Errorf("status ignores the DB clock: %+v, want Expired", c)
 	}
 }
@@ -606,7 +606,7 @@ func TestRealPostgresAgentJobConditions(t *testing.T) {
 				trues = append(trues, cd.Type)
 			}
 		}
-		if len(j.Status.Conditions) != 5 || len(trues) != 1 || trues[0] != c.want || condOf(j.Status.Conditions, c.want).Reason != c.reason {
+		if len(j.Status.Conditions) != 5 || len(trues) != 1 || trues[0] != c.want || condOfV1(j.Status.Conditions, c.want).Reason != c.reason {
 			t.Fatalf("%s: true %v, conditions %+v", c.state, trues, j.Status.Conditions)
 		}
 	}

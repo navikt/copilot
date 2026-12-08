@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // The threat list in the WorkloadBinding design (#3756, part 8): one test
@@ -186,7 +188,7 @@ func TestWB_NewKey_NeedsOperator(t *testing.T) {
 	b := e.submitBinding(201, "b", "", false, studioWL)
 	p := b.Status.Pending
 	b = decodeBinding(t, e.want(200, "POST", wbBase+"/b/approval", person("A555555"), teamBody(p.Generation, p.ContentHash)))
-	if b.Status.PublishedGeneration != 0 || condOf(b.Status.Conditions, "PendingApproval").Reason != "AwaitingOperatorApproval" {
+	if b.Status.PublishedGeneration != 0 || condOfV1(b.Status.Conditions, "PendingApproval").Reason != "AwaitingOperatorApproval" {
 		t.Fatalf("a new workload published on the team's approval alone: %+v", b.Status)
 	}
 	if list := e.want(200, "GET", apisPrefix+"/workloadbindings", appOpTok, ""); !strings.Contains(list, `"name":"b"`) {
@@ -209,7 +211,7 @@ func TestWB_NewClientIDKnownKey_NeedsOperator(t *testing.T) {
 		t.Fatalf("new client id did not pend: %+v", b.Status)
 	}
 	b = decodeBinding(t, e.want(200, "POST", wbBase+"/b/approval", person("A555555"), teamBody(p.Generation, p.ContentHash)))
-	if b.Status.PublishedGeneration != 1 || condOf(b.Status.Conditions, "PendingApproval").Reason != "AwaitingOperatorApproval" {
+	if b.Status.PublishedGeneration != 1 || condOfV1(b.Status.Conditions, "PendingApproval").Reason != "AwaitingOperatorApproval" {
 		t.Fatalf("a new client id published without the operator group: %+v", b.Status)
 	}
 	// Revoke and recreate: the operator group again, even for the same client id.
@@ -218,7 +220,7 @@ func TestWB_NewClientIDKnownKey_NeedsOperator(t *testing.T) {
 	c := decodeBinding(t, e.want(200, "GET", wbBase+"/c", person("A555555"), ""))
 	c = e.submitBinding(200, "c", c.Metadata.ResourceVersion, false, "dev-gcp:aksel-studio:twin-api")
 	e.want(200, "POST", wbBase+"/c/approval", person("A555555"), teamBody(c.Status.Pending.Generation, c.Status.Pending.ContentHash))
-	if c = decodeBinding(t, e.want(200, "GET", wbBase+"/c", person("A555555"), "")); condOf(c.Status.Conditions, "PendingApproval").Reason != "AwaitingOperatorApproval" {
+	if c = decodeBinding(t, e.want(200, "GET", wbBase+"/c", person("A555555"), "")); condOfV1(c.Status.Conditions, "PendingApproval").Reason != "AwaitingOperatorApproval" {
 		t.Fatalf("recreate after revoke skipped the operator group: %+v", c.Status)
 	}
 }
@@ -329,15 +331,15 @@ func TestOrder_NotTeamMember_403(t *testing.T) {
 func TestInbound_OnlyReadyBindings(t *testing.T) {
 	e := newWBEnv(t)
 	b := e.submitBinding(201, "b", "", false, studioWL)
-	if len(b.Status.Workloads) != 0 || condOf(b.Status.Conditions, "Ready").Status != "False" {
+	if len(b.Status.Workloads) != 0 || condOfV1(b.Status.Conditions, "Ready").Status != "False" {
 		t.Fatalf("pending binding shows workloads: %+v", b.Status)
 	}
 	b = e.publishBinding("c", "dev-gcp:aksel-studio:twin-api")
-	if len(b.Status.Workloads) != 1 || condOf(b.Status.Conditions, "Ready").Status != "True" {
+	if len(b.Status.Workloads) != 1 || condOfV1(b.Status.Conditions, "Ready").Status != "True" {
 		t.Fatalf("published binding: %+v", b.Status)
 	}
 	b = decodeBinding(t, e.want(200, "POST", wbBase+"/c/revocation", person("A555555"), `{"reason":"test"}`))
-	if len(b.Status.Workloads) != 0 || condOf(b.Status.Conditions, "Ready").Status != "False" || condOf(b.Status.Conditions, "Revoked").Status != "True" {
+	if len(b.Status.Workloads) != 0 || condOfV1(b.Status.Conditions, "Ready").Status != "False" || condOfV1(b.Status.Conditions, "Revoked").Status != "True" {
 		t.Fatalf("revoked binding shows workloads: %+v", b.Status)
 	}
 }
@@ -392,7 +394,7 @@ func TestWB_ProfileGone_NotReady(t *testing.T) {
 	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
 	e.exec(`UPDATE agent_profile_resources SET revoked = true`)
 	b := decodeBinding(t, e.want(200, "GET", nsBase+"team-a/workloadbindings/studio", person("A111111"), ""))
-	if c := condOf(b.Status.Conditions, "Ready"); c.Status != "False" || c.Reason != "AgentProfileNotReady" {
+	if c := condOfV1(b.Status.Conditions, "Ready"); c.Status != "False" || c.Reason != "AgentProfileNotReady" {
 		t.Fatalf("Ready with the profile revoked: %+v", c)
 	}
 	e.wantReason(403, ReasonBindingNotReady, "POST", nsBase+"team-a/agentjobs", delegated("A333333"), jobJSON("team-a", "x", ""))
@@ -498,5 +500,119 @@ func TestWB_ReapplyPublishedWithdrawsPending(t *testing.T) {
 	a = e.submitBinding(200, "a", a.Metadata.ResourceVersion, false, studioWL)
 	if a.Status.Pending != nil {
 		t.Fatalf("re-applying the published spec left the widening pending: %+v", a.Status.Pending)
+	}
+}
+
+// Delegated reads end once the binding's profile is revoked.
+func TestOrder_DelegatedReadAfterProfileRevoked_404(t *testing.T) {
+	e := newApisEnv(t)
+	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
+	base := nsBase + "team-a/agentjobs"
+	e.want(201, "POST", base, delegated("A333333"), jobJSON("team-a", "app-job", ""))
+	e.exec(`UPDATE agent_profile_resources SET revoked = true`)
+	e.want(404, "GET", base, delegated("A333333"), "")
+	e.want(404, "GET", base+"/app-job", delegated("A333333"), "")
+	e.want(200, "GET", base, person("A111111"), "")
+}
+
+// narrowedGen adds generation published+1 to the job's binding: a copy of the
+// published one, with its workloads only when keep is set.
+func narrowedGen(keep bool) string {
+	sql := `INSERT INTO workload_binding_generations (namespace, name, generation, spec, spec_hash, widening, submitted_by, submitted_by_kind)
+		SELECT g.namespace, g.name, g.generation + 1, g.spec, g.spec_hash, false, g.submitted_by, g.submitted_by_kind
+		FROM workload_binding_generations g JOIN workload_binding_resources r ON r.namespace = g.namespace AND r.name = g.name AND r.published_generation = g.generation;`
+	if keep {
+		sql += `INSERT INTO workload_binding_workloads (namespace, name, generation, cluster, workload_namespace, app, client_id, verified_at)
+			SELECT w.namespace, w.name, w.generation + 1, w.cluster, w.workload_namespace, w.app, w.client_id, w.verified_at
+			FROM workload_binding_workloads w WHERE w.live;`
+	}
+	return sql
+}
+
+// Threat 3 (round 3): a published generation without the job's workload
+// cancels the job (BindingNarrowed), and adding the workload back later does
+// not revive it.
+func TestLease_NarrowedThenAddedBack_Cancelled(t *testing.T) {
+	e, l, _ := claimedLeaseForLookup(t)
+	ctx := context.Background()
+	publish := func() {
+		t.Helper()
+		var ns, name string
+		var gen int
+		if err := e.db.pool.QueryRow(ctx, `SELECT namespace, name, max(generation) FROM workload_binding_generations GROUP BY namespace, name`).Scan(&ns, &name, &gen); err != nil {
+			t.Fatal(err)
+		}
+		if err := pgx.BeginFunc(ctx, e.db.pool, func(tx pgx.Tx) error { return publishBinding(ctx, tx, caller{}, ns, name, gen) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.exec(narrowedGen(false))
+	publish()
+	var state, command string
+	if err := e.db.pool.QueryRow(ctx, `SELECT state, command FROM runtime_jobs WHERE id = $1`, l.JobID).Scan(&state, &command); err != nil {
+		t.Fatal(err)
+	}
+	if command != "cancel" {
+		t.Fatalf("narrowed binding left the job running: state %s command %s", state, command)
+	}
+	// Add it back, and undo the cancellation, so only the liveness check stands between.
+	e.exec(narrowedGen(false) + `UPDATE runtime_jobs SET command = 'continue'`)
+	e.exec(`INSERT INTO workload_binding_workloads (namespace, name, generation, cluster, workload_namespace, app, client_id, verified_at)
+		SELECT w.namespace, w.name, (SELECT max(generation) FROM workload_binding_generations), w.cluster, w.workload_namespace, w.app, w.client_id, w.verified_at
+		FROM workload_binding_workloads w WHERE w.generation = 1`)
+	e.exec(`SET session_replication_role = replica; UPDATE workload_binding_resources SET published_generation = published_generation + 1;
+		UPDATE workload_binding_workloads SET live = (generation = (SELECT max(generation) FROM workload_binding_generations)); SET session_replication_role = DEFAULT`)
+	if code := lookupLease(t, e.h, l.JobID, runtimeGatewayID).Code; code != http.StatusNotFound {
+		t.Fatalf("workload added back revived the job's lease: %d", code)
+	}
+}
+
+// Threat 17 (round 3): two bindings that swap workloads take the locks in one
+// sorted pass over old and new together, so their approvals never deadlock.
+func TestWB_SwapWorkloads_NoDeadlock(t *testing.T) {
+	e := newWBEnv(t)
+	x, y := "dev-gcp:aksel-studio:x-api", "dev-gcp:aksel-studio:y-api"
+	e.apps.set(x, "99999990-9999-4999-8999-999999999999", nil)
+	e.apps.set(y, "99999991-9999-4999-8999-999999999999", nil)
+	for round := range 10 {
+		an, bn := fmt.Sprintf("a%d", round), fmt.Sprintf("b%d", round)
+		a := e.publishBinding(an, x)
+		b := e.publishBinding(bn, y)
+		// Pending generations that swap the workloads; submit refuses a live workload, so swap the rows in SQL.
+		a = e.submitBinding(200, an, a.Metadata.ResourceVersion, true, x)
+		b = e.submitBinding(200, bn, b.Metadata.ResourceVersion, true, y)
+		e.exec(fmt.Sprintf(`UPDATE workload_binding_workloads SET app = CASE app WHEN 'x-api' THEN 'y-api' ELSE 'x-api' END,
+			client_id = CASE app WHEN 'x-api' THEN '99999991-9999-4999-8999-999999999999'::uuid ELSE '99999990-9999-4999-8999-999999999999'::uuid END
+			WHERE NOT live AND name IN ('%s', '%s') AND generation = 2`, an, bn))
+		// Both workloads are known with the same client id, so the team approval alone publishes.
+		codes := map[int]int{}
+		var mu sync.Mutex
+		var wg sync.WaitGroup
+		for name, p := range map[string]*Pending[WorkloadBindingSpec]{an: a.Status.Pending, bn: b.Status.Pending} {
+			wg.Go(func() {
+				code, _ := e.do("POST", wbBase+"/"+name+"/approval", person("A555555"), teamBody(p.Generation, p.ContentHash))
+				mu.Lock()
+				codes[code]++
+				mu.Unlock()
+			})
+		}
+		wg.Wait()
+		if codes[500] != 0 || codes[200]+codes[409] != 2 {
+			t.Fatalf("round %d: deadlock or error: %v", round, codes)
+		}
+		e.exec(`UPDATE workload_binding_resources SET revoked = true, pending_generation = NULL; UPDATE workload_binding_workloads SET live = false`)
+	}
+}
+
+// The trigger decides widening itself: a writer that marks turning tokens on
+// as a narrowing cannot publish it without the team.
+func TestWB_Trigger_ComputesWidening(t *testing.T) {
+	e := newWBEnv(t)
+	a := e.publishBinding("a", studioWL)
+	a = e.submitBinding(200, "a", a.Metadata.ResourceVersion, true, studioWL)
+	_, err := e.db.pool.Exec(context.Background(), `UPDATE workload_binding_generations SET widening = false WHERE generation = 2;
+		UPDATE workload_binding_resources SET published_generation = 2 WHERE name = 'a'`)
+	if err == nil || !strings.Contains(err.Error(), "no team approval") {
+		t.Fatalf("trigger published a widening marked as narrowing: %v", err)
 	}
 }

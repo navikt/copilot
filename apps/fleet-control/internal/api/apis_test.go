@@ -329,7 +329,7 @@ func TestRealPostgresMCPServerLifecycle(t *testing.T) {
 		}
 	}
 	m := decodeServer(t, e.want(201, "POST", base, person("A111111"), serverJSON("team-a", "svc", "", "search", "fetch")))
-	if m.Metadata.Generation != 1 || m.Status.Pending == nil || condOf(m.Status.Conditions, "PendingApproval").Status != "True" || condOf(m.Status.Conditions, "Ready").Reason != "PendingApproval" {
+	if m.Metadata.Generation != 1 || m.Status.Pending == nil || condOfV1(m.Status.Conditions, "PendingApproval").Status != "True" || condOfV1(m.Status.Conditions, "Ready").Reason != "PendingApproval" {
 		t.Fatalf("created: %+v", m)
 	}
 	if !slices.Equal(m.Spec.AllowedTools, []string{"fetch", "search"}) || !strings.HasPrefix(m.Status.Pending.ContentHash, "v1:sha256:") {
@@ -344,7 +344,7 @@ func TestRealPostgresMCPServerLifecycle(t *testing.T) {
 	e.wantReason(409, ReasonContentHashMismatch, "POST", base+"/svc/approval", person("P999999"), approval(1, "v1:sha256:00"))
 	e.wantReason(409, ReasonGenerationNotPending, "POST", base+"/svc/approval", person("P999999"), approval(2, hash))
 	m = decodeServer(t, e.want(200, "POST", base+"/svc/approval", person("P999999"), approval(1, hash)))
-	if m.Status.PublishedGeneration != 1 || m.Status.Pending != nil || condOf(m.Status.Conditions, "Ready").Status != "True" || m.Status.Route.Path != "/mcp/team-a/svc" {
+	if m.Status.PublishedGeneration != 1 || m.Status.Pending != nil || condOfV1(m.Status.Conditions, "Ready").Status != "True" || m.Status.Route.Path != "/mcp/team-a/svc" {
 		t.Fatalf("approved: %+v", m.Status)
 	}
 	if m.Status.ApprovedBy.Name != "P999999" || m.Status.SubmittedBy.Kind != "User" {
@@ -581,20 +581,20 @@ func TestRealPostgresMCPServerRevokeRollbackBlock(t *testing.T) {
 	}
 	// The platform team may stop it, and its answer holds no owner-only parts.
 	code, out := revoke("P999999", `{"reason":"incident","block":true}`)
-	if m := decodeServer(t, out); code != 200 || condOf(m.Status.Conditions, "Revoked").Reason != "Blocked" || m.Spec.Upstream != nil || m.Status.SubmittedBy != nil {
+	if m := decodeServer(t, out); code != 200 || condOfV1(m.Status.Conditions, "Revoked").Reason != "Blocked" || m.Spec.Upstream != nil || m.Status.SubmittedBy != nil {
 		t.Fatalf("platform revoke: %d %s", code, out)
 	}
 	// A revocation older than 90 days survives retention (#2762).
-	revokedAt := condOf(decodeServer(t, e.want(200, "GET", base, person("A111111"), "")).Status.Conditions, "Revoked").LastTransitionTime
+	revokedAt := condOfV1(decodeServer(t, e.want(200, "GET", base, person("A111111"), "")).Status.Conditions, "Revoked").LastTransitionTime
 	// A second server revoked by the platform without block shows by_role.
 	e.publish("team-a", "svc2", "A111111", "one")
 	e.want(200, "POST", nsBase+"team-a/mcpservers/svc2/revocation", person("P999999"), `{"reason":"incident"}`)
 	ageAudit(t, e.db)
-	if m := decodeServer(t, e.want(200, "GET", nsBase+"team-a/mcpservers/svc2", person("A111111"), "")); condOf(m.Status.Conditions, "Revoked").Reason != "RevokedByPlatform" {
+	if m := decodeServer(t, e.want(200, "GET", nsBase+"team-a/mcpservers/svc2", person("A111111"), "")); condOfV1(m.Status.Conditions, "Revoked").Reason != "RevokedByPlatform" {
 		t.Fatalf("svc2 after prune: %+v", m.Status.Conditions)
 	}
-	if m := decodeServer(t, e.want(200, "GET", base, person("A111111"), "")); condOf(m.Status.Conditions, "Revoked").Reason != "Blocked" || condOf(m.Status.Conditions, "Revoked").Status != "True" ||
-		!condOf(m.Status.Conditions, "Revoked").LastTransitionTime.Equal(revokedAt) {
+	if m := decodeServer(t, e.want(200, "GET", base, person("A111111"), "")); condOfV1(m.Status.Conditions, "Revoked").Reason != "Blocked" || condOfV1(m.Status.Conditions, "Revoked").Status != "True" ||
+		!condOfV1(m.Status.Conditions, "Revoked").LastTransitionTime.Equal(revokedAt) {
 		t.Fatalf("after prune: %+v", m.Status.Conditions)
 	}
 	if code, out := rollback(`{"fromGeneration":4,"reason":"x"}`); code != 409 || !strings.Contains(out, `"reason":"RollbackRevoked"`) {
@@ -611,7 +611,7 @@ func TestRealPostgresMCPServerRevokeRollbackBlock(t *testing.T) {
 		t.Fatalf("restart must give a new generation: %+v", m.Metadata)
 	}
 	m = decodeServer(t, e.want(200, "POST", base+"/approval", person("P999999"), approval(5, m.Status.Pending.ContentHash)))
-	if condOf(m.Status.Conditions, "Revoked").Status != "False" || m.Status.PublishedGeneration != 5 {
+	if condOfV1(m.Status.Conditions, "Revoked").Status != "False" || m.Status.PublishedGeneration != 5 {
 		t.Fatalf("a new approved generation lifts Revoked: %+v", m.Status)
 	}
 	// Generation 4 was revoked, generation 3 has its content: both refused, no skip to 2.
@@ -758,7 +758,7 @@ func TestRealPostgresAgentProfileV1(t *testing.T) {
 	// The identity moved to WorkloadBinding (#3756): a profile with one is refused.
 	e.want(400, "POST", base, person("A111111"), strings.Replace(body, `"mode"`, `"identity":{"app":"studio-api","cluster":"dev-gcp"},"mode"`, 1))
 	p := decodeProfile(t, e.want(201, "POST", base, person("A111111"), body))
-	if p.Status.Pending == nil || len(p.Status.Grants) != 2 || condOf(p.Status.Conditions, "PendingApproval").Reason != "AwaitingGrant" || condOf(p.Status.Conditions, "IdentityVerified").Type != "" {
+	if p.Status.Pending == nil || len(p.Status.Grants) != 2 || condOfV1(p.Status.Conditions, "PendingApproval").Reason != "AwaitingGrant" || condOfV1(p.Status.Conditions, "IdentityVerified").Type != "" {
 		t.Fatalf("created: %+v", p.Status)
 	}
 	hashFor := map[string]string{}
@@ -812,7 +812,7 @@ func TestRealPostgresAgentProfileV1(t *testing.T) {
 		t.Fatalf("the granting team's answer must be an excerpt: %s", ex)
 	}
 	p = decodeProfile(t, e.want(200, "GET", base+"/assistant", person("A555555"), ""))
-	if p.Status.PublishedGeneration != 1 || condOf(p.Status.Conditions, "Ready").Status != "True" || p.Status.ExpiresAt == nil {
+	if p.Status.PublishedGeneration != 1 || condOfV1(p.Status.Conditions, "Ready").Status != "True" || p.Status.ExpiresAt == nil {
 		t.Fatalf("all grants given must publish: %+v", p.Status)
 	}
 	// Every signed-in person sees which agent profiles use a server, by name only (#2981).
@@ -845,11 +845,11 @@ func TestRealPostgresAgentProfileV1(t *testing.T) {
 		t.Fatalf("a revoked grant is not a consumer: %s", c)
 	}
 	p = decodeProfile(t, e.want(200, "POST", base+"/assistant/revocation", person("P999999"), `{"reason":"incident"}`))
-	if condOf(p.Status.Conditions, "Revoked").Reason != "RevokedByPlatform" {
+	if condOfV1(p.Status.Conditions, "Revoked").Reason != "RevokedByPlatform" {
 		t.Fatalf("platform revoke: %+v", p.Status.Conditions)
 	}
 	ageAudit(t, e.db)
-	if p = decodeProfile(t, e.want(200, "GET", base+"/assistant", person("A555555"), "")); condOf(p.Status.Conditions, "Revoked").Reason != "RevokedByPlatform" {
+	if p = decodeProfile(t, e.want(200, "GET", base+"/assistant", person("A555555"), "")); condOfV1(p.Status.Conditions, "Revoked").Reason != "RevokedByPlatform" {
 		t.Fatalf("platform revoke after prune: %+v", p.Status.Conditions)
 	}
 	e.noOidLeak()
@@ -922,7 +922,7 @@ func TestRealPostgresRevokeProfileBlocksAndClearsPending(t *testing.T) {
 	e.teamApprove(base, int(gen3.Metadata.Generation), gen3.Status.Pending.ContentHash)
 	e.want(200, "POST", base+"/approval", person("B444444"), grantBody(int(gen3.Metadata.Generation), "team-b/kodeverk", gen3.Status.Grants[0].ContentHash))
 	pub := decodeProfile(t, e.want(200, "GET", base, person("A555555"), ""))
-	if pub.Status.PublishedGeneration != int(gen3.Metadata.Generation) || condOf(pub.Status.Conditions, "Revoked").Status != "False" {
+	if pub.Status.PublishedGeneration != int(gen3.Metadata.Generation) || condOfV1(pub.Status.Conditions, "Revoked").Status != "False" {
 		t.Fatalf("restart with new content must publish: %+v", pub.Status)
 	}
 

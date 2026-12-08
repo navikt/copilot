@@ -39,6 +39,8 @@ const (
 	ReasonNamespaceMismatch         = "NamespaceMismatch"
 	ReasonNoActiveGrant             = "NoActiveGrant"
 	ReasonNotFound                  = "NotFound"
+	ReasonBindingNarrowed           = "BindingNarrowed"
+	ReasonBindingRevoked            = "BindingRevoked"
 	ReasonNotOperatorTeam           = "NotOperatorTeam"
 	ReasonNotPlatformTeam           = "NotPlatformTeam"
 	ReasonNotPublished              = "NotPublished"

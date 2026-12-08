@@ -18,9 +18,9 @@ ALTER TABLE agent_profile_generations
     DROP COLUMN identity_issuer,
     DROP COLUMN identity_subject;
 
--- A grant the MCP server's team gave while the profile named one app covered
--- that app only. Every live grant is revoked; the server's team grants again.
-UPDATE agent_profile_grants SET revoked_at = now() WHERE revoked_at IS NULL;
+-- An app's job from before the binding can never be live again: stop it.
+UPDATE runtime_jobs SET command = 'cancel', state = CASE WHEN state = 'queued' THEN 'cancelled' ELSE state END, updated_at = now()
+    WHERE orderer_client_id <> '' AND state IN ('queued', 'leased');
 
 CREATE TABLE workload_binding_resources (
     namespace TEXT NOT NULL CHECK (namespace ~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'),
@@ -116,19 +116,32 @@ DECLARE
     g workload_binding_generations%ROWTYPE;
     w RECORD;
     needs_operator BOOLEAN := false;
+    prev workload_binding_generations%ROWTYPE;
+    widening BOOLEAN;
 BEGIN
     IF NEW.published_generation IS NULL OR NEW.published_generation IS NOT DISTINCT FROM OLD.published_generation THEN
         RETURN NEW;
     END IF;
     SELECT * INTO g FROM workload_binding_generations
         WHERE namespace = NEW.namespace AND name = NEW.name AND generation = NEW.published_generation;
+    -- Widening is decided here too, never taken from the writer: anything but a
+    -- narrowing of the live generation (same profile, tokens not turned on,
+    -- every workload and client id already in it) needs the team.
+    SELECT * INTO prev FROM workload_binding_generations
+        WHERE namespace = NEW.namespace AND name = NEW.name AND generation = OLD.published_generation;
+    widening := g.widening OR OLD.published_generation IS NULL OR OLD.revoked OR prev.revoked_at IS NOT NULL
+        OR (g.spec->'profileRef') IS DISTINCT FROM (prev.spec->'profileRef')
+        OR (COALESCE((g.spec->>'allowApplicationTokens')::boolean, false) AND NOT COALESCE((prev.spec->>'allowApplicationTokens')::boolean, false))
+        OR EXISTS (SELECT 1 FROM workload_binding_workloads n WHERE n.namespace = g.namespace AND n.name = g.name AND n.generation = g.generation
+            AND NOT EXISTS (SELECT 1 FROM workload_binding_workloads o WHERE o.namespace = prev.namespace AND o.name = prev.name AND o.generation = prev.generation
+                AND o.cluster = n.cluster AND o.app = n.app AND o.client_id = n.client_id));
     FOR w IN SELECT cluster, workload_namespace, app, client_id FROM workload_binding_workloads
             WHERE namespace = g.namespace AND name = g.name AND generation = g.generation ORDER BY cluster, workload_namespace, app LOOP
         IF NOT workload_binding_known(w.cluster, w.workload_namespace, w.app, w.client_id) THEN
             needs_operator := true;
         END IF;
     END LOOP;
-    IF (g.widening OR needs_operator) AND NOT EXISTS (SELECT 1 FROM workload_binding_approvals a
+    IF (widening OR needs_operator) AND NOT EXISTS (SELECT 1 FROM workload_binding_approvals a
             WHERE a.namespace = g.namespace AND a.name = g.name AND a.generation = g.generation AND a.role = 'team'
               AND a.content_hash = g.spec_hash AND a.approved_by_oid IS DISTINCT FROM g.submitted_by_oid AND a.approved_by <> g.submitted_by) THEN
         RAISE EXCEPTION 'workload binding %/% generation % has no team approval', g.namespace, g.name, g.generation

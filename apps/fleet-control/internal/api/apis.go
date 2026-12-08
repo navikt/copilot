@@ -328,7 +328,7 @@ func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID str
 		{"DELETE " + ns + "workloadbindings/{name}", "workloadbindings", methodNotAllowed},
 		{"POST " + ns + "workloadbindings/{name}/approval", "workloadbindings", s.approveBindingAs(roleTeam)},
 		{"POST " + ns + "workloadbindings/{name}/revocation", "workloadbindings", s.revokeBindingHTTP},
-		{"GET " + ns + "workloadbindings/{name}/history", "workloadbindings", historyOf("WorkloadBinding", bindingActions, s.teamReader)},
+		{"GET " + ns + "workloadbindings/{name}/history", "workloadbindings", historyOf("WorkloadBinding", nil, s.teamReader)},
 	}
 	for _, rt := range routes {
 		mux.HandleFunc(rt.pattern, s.apis(a, adminClientID, teams, rt.kind, rt.h))

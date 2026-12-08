@@ -76,7 +76,7 @@ type WorkloadBindingV1 struct {
 }
 
 var bindingActions = []string{"workload_binding_submitted", "workload_binding_team_approved", "workload_binding_operator_approved",
-	"workload_binding_published", "workload_binding_revoked", "metadata_updated"}
+	"workload_binding_published", "workload_binding_revoked", "workload_binding_withdrawn", "metadata_updated"}
 
 // validateBindingSpec checks spec on its own and returns it with workloads sorted.
 func validateBindingSpec(ns string, spec WorkloadBindingSpec) (WorkloadBindingSpec, error) {
@@ -321,10 +321,18 @@ func (d *DB) submitBinding(ctx context.Context, c caller, m ObjectMeta, spec Wor
 			}
 			if same && !row.Revoked {
 				// Re-applying the published spec withdraws a different pending generation.
-				if _, err := tx.Exec(ctx, `UPDATE workload_binding_resources r SET pending_generation = NULL WHERE namespace = $1 AND name = $2
-					AND pending_generation IS NOT NULL AND NOT EXISTS (SELECT 1 FROM workload_binding_generations g
-					WHERE g.namespace = r.namespace AND g.name = r.name AND g.generation = r.pending_generation AND g.spec_hash = $3)`, ns, name, hash); err != nil {
-					return err
+				if row.Pending != nil {
+					tag, err := tx.Exec(ctx, `UPDATE workload_binding_resources r SET pending_generation = NULL WHERE namespace = $1 AND name = $2
+						AND pending_generation IS NOT NULL AND NOT EXISTS (SELECT 1 FROM workload_binding_generations g
+						WHERE g.namespace = r.namespace AND g.name = r.name AND g.generation = r.pending_generation AND g.spec_hash = $3)`, ns, name, hash)
+					if err != nil {
+						return err
+					}
+					if tag.RowsAffected() == 1 {
+						if err := auditV1(ctx, tx, c, "workload_binding_withdrawn", "WorkloadBinding", ns, name, row.Pending, nil); err != nil {
+							return err
+						}
+					}
 				}
 				return auditV1(ctx, tx, c, "metadata_updated", "WorkloadBinding", ns, name, nil, map[string]any{"labels": m.Labels, "annotations": m.Annotations})
 			}
@@ -392,7 +400,10 @@ func publishBinding(ctx context.Context, tx pgx.Tx, c caller, ns, name string, g
 		}
 		return err
 	}
-	if err := lockLiveWorkloads(ctx, tx, ns, name); err != nil {
+	if err := lockWorkloads(ctx, tx, ns, name, gen); err != nil {
+		return err
+	}
+	if err := cancelBindingJobs(ctx, tx, c, ns, name, &gen, ReasonBindingNarrowed); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE workload_binding_resources SET published_generation = $3, pending_generation = NULL, revoked = false
@@ -454,6 +465,9 @@ func (d *DB) approveBinding(ctx context.Context, c caller, role, ns, name string
 		case *g.SubOid == c.Oid || g.SubName == c.Ident:
 			return stErr(http.StatusForbidden, ReasonSelfApproval, "the person who submitted the workload binding cannot approve it")
 		}
+		if err := lockWorkloads(ctx, tx, ns, name, gen); err != nil {
+			return err
+		}
 		op, err := needsOperator(ctx, tx, ns, name, gen)
 		if err != nil {
 			return err
@@ -495,14 +509,44 @@ func (d *DB) approveBinding(ctx context.Context, c caller, role, ns, name string
 	return err
 }
 
-// lockLiveWorkloads takes the workload locks of the binding's live rows, in
-// the order workload_binding_known uses, before they stop being live: a
+// lockWorkloads takes the workload locks of the binding's live rows and of
+// generation gen together, in one sorted pass, in the order
+// workload_binding_known uses. Every writer takes them before any other
+// workload lock, so two bindings that swap workloads cannot deadlock, and a
 // publish elsewhere that counts one of them as known waits for the change.
-func lockLiveWorkloads(ctx context.Context, tx pgx.Tx, ns, name string) error {
+func lockWorkloads(ctx context.Context, tx pgx.Tx, ns, name string, gen int) error {
 	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('fleet-workload:' || cluster || ':' || workload_namespace || ':' || app, 0))
-		FROM (SELECT cluster, workload_namespace, app FROM workload_binding_workloads WHERE namespace = $1 AND name = $2 AND live
-		ORDER BY cluster, workload_namespace, app) w`, ns, name)
+		FROM (SELECT DISTINCT cluster, workload_namespace, app FROM workload_binding_workloads WHERE namespace = $1 AND name = $2 AND (live OR generation = $3)
+		ORDER BY cluster, workload_namespace, app) w`, ns, name, gen)
 	return err
+}
+
+// cancelBindingJobs stops the binding's queued and leased jobs. With keep set,
+// only jobs whose client id is not a workload in generation keep.
+func cancelBindingJobs(ctx context.Context, tx pgx.Tx, c caller, ns, name string, keep *int, reason string) error {
+	rows, err := tx.Query(ctx, `UPDATE runtime_jobs j SET command = 'cancel', state = CASE WHEN j.state = 'queued' THEN 'cancelled' ELSE j.state END, updated_at = now()
+		FROM workload_binding_resources br
+		WHERE br.namespace = $1 AND br.name = $2 AND j.workload_binding_uid = br.uid AND j.state IN ('queued', 'leased')
+		  AND ($3::int IS NULL OR NOT EXISTS (SELECT 1 FROM workload_binding_workloads bw
+			WHERE bw.namespace = $1 AND bw.name = $2 AND bw.generation = $3 AND bw.client_id = j.workload_client_id))
+		RETURNING j.id, j.team`, ns, name, keep)
+	if err != nil {
+		return err
+	}
+	var audits []store.AuditRow
+	for rows.Next() {
+		var id int64
+		var team string
+		if err := rows.Scan(&id, &team); err != nil {
+			rows.Close()
+			return err
+		}
+		audits = append(audits, jobAuditRow(c, "job_cancel", team, id, map[string]any{"after": "cancelled", "reason": reason, "workloadBinding": ns + "/" + name}))
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	return store.InsertAudits(ctx, tx, audits)
 }
 
 // revokeBinding stops the binding at once: its workloads are no longer live,
@@ -516,7 +560,10 @@ func (d *DB) revokeBinding(ctx context.Context, c caller, by, ns, name, reason s
 		if row.Published == nil || row.Revoked {
 			return conflict("", ReasonNotPublished, "workload binding is not published")
 		}
-		if err := lockLiveWorkloads(ctx, tx, ns, name); err != nil {
+		if err := lockWorkloads(ctx, tx, ns, name, *row.Published); err != nil {
+			return err
+		}
+		if err := cancelBindingJobs(ctx, tx, c, ns, name, nil, ReasonBindingRevoked); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE workload_binding_resources SET revoked = true, pending_generation = NULL WHERE namespace = $1 AND name = $2`, ns, name); err != nil {
@@ -824,7 +871,8 @@ func getBindingForOperator(w http.ResponseWriter, r *http.Request, _ caller, db 
 	if err != nil {
 		return err
 	}
-	if condOf(obj.Status.Conditions, "PendingApproval").Reason != "AwaitingOperatorApproval" {
+	p := obj.Status.Pending
+	if condOfV1(obj.Status.Conditions, "PendingApproval").Reason != "AwaitingOperatorApproval" || p == nil || p.ExpiresAt == nil || !time.Now().Before(*p.ExpiresAt) {
 		return stErr(http.StatusNotFound, ReasonNotFound, "workload binding %s is not waiting for the operator group", obj.Metadata.Name)
 	}
 	w.Header().Set("ETag", `"`+obj.Metadata.ResourceVersion+`"`)
@@ -838,14 +886,4 @@ func (s *server) bindingOperatorRoutes(g gate) {
 	base := apisPrefix + "/namespaces/{namespace}/workloadbindings/{name}/operatorapproval"
 	g.handle("GET "+base, s.operatorKind("workloadbindings", getBindingForOperator))
 	g.handle("POST "+base, s.operatorKind("workloadbindings", s.approveBindingAs(roleOperator)))
-}
-
-// condOf returns the condition of type typ, or a zero one.
-func condOf(conds []Condition, typ string) Condition {
-	for _, c := range conds {
-		if c.Type == typ {
-			return c
-		}
-	}
-	return Condition{}
 }

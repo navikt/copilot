@@ -322,9 +322,25 @@ func upperFirst(s string) string {
 	return strings.ToUpper(s[:1]) + s[1:]
 }
 
+// jobReadScope is jobScope for reading jobs: a delegated app reads nothing
+// once its binding's profile is revoked, blocked or expired. A revoked grant
+// alone keeps reads open, so the app can see why its jobs stopped.
+func jobReadScope(ctx context.Context, db *DB, c caller, ns string) error {
+	b, err := jobScope(ctx, db, c, ns)
+	if err != nil || b == nil {
+		return err
+	}
+	var ok bool
+	err = db.pool.QueryRow(ctx, `SELECT EXISTS (`+orderableProfileSQL+`r.namespace = $1 AND r.name = $2)`, b.NS, b.Profile).Scan(&ok)
+	if err == nil && !ok {
+		return errV1NotFound
+	}
+	return err
+}
+
 func listJobsV1(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
 	ns := r.PathValue("namespace")
-	if _, err := jobScope(r.Context(), db, c, ns); err != nil {
+	if err := jobReadScope(r.Context(), db, c, ns); err != nil {
 		return err
 	}
 	client, subject := ordererKey(c)
@@ -345,7 +361,7 @@ func listJobsV1(w http.ResponseWriter, r *http.Request, c caller, db *DB) error 
 
 func getJobV1(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
 	ns := r.PathValue("namespace")
-	if _, err := jobScope(r.Context(), db, c, ns); err != nil {
+	if err := jobReadScope(r.Context(), db, c, ns); err != nil {
 		return err
 	}
 	client, subject := ordererKey(c)
