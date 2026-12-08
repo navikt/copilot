@@ -151,6 +151,9 @@ func bindingLive(b bindingRow) bool {
 func (d *DB) applyBinding(ctx context.Context, c caller, gh *auth.GitHubClaims, uid, requestID string,
 	effects func(context.Context, pgx.Tx, bindingRow) error) error {
 	return pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
+		if err := startApplyTx(ctx, tx); err != nil {
+			return err
+		}
 		b, err := lockBindingForApply(ctx, tx, gh, uid)
 		if err != nil {
 			return err
@@ -162,12 +165,16 @@ func (d *DB) applyBinding(ctx context.Context, c caller, gh *auth.GitHubClaims, 
 	})
 }
 
-// lockBindingForApply is design B2: the binding row FOR UPDATE (5 s lock timeout: 503), re-authorised against
-// the token, and the token's ref must be the locked row's default branch, protected.
+// startApplyTx is the first statement of an apply transaction: every lock after it (advisory, FOR UPDATE)
+// waits at most 5 s, then lockBindingForApply answers 503.
+func startApplyTx(ctx context.Context, tx pgx.Tx) error {
+	_, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '5s'`)
+	return err
+}
+
+// lockBindingForApply is design B2: the binding row FOR UPDATE, re-authorised against the token, and the
+// token's ref must be the locked row's default branch, protected. The caller ran startApplyTx first.
 func lockBindingForApply(ctx context.Context, tx pgx.Tx, gh *auth.GitHubClaims, uid string) (bindingRow, error) {
-	if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '5s'`); err != nil {
-		return bindingRow{}, err
-	}
 	b, err := scanBindingRow(tx.QueryRow(ctx, `SELECT `+repoBindingCols+` FROM repository_bindings WHERE uid = $1::uuid FOR UPDATE`, uid))
 	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "55P03" {
 		return b, stErr(http.StatusServiceUnavailable, ReasonServiceUnavailable, "the repository binding is busy; retry with a fresh token")

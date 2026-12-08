@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/navikt/copilot/fleet-control/internal/auth"
 )
@@ -356,12 +357,15 @@ func verifiedBinding(t *testing.T, e *apisEnv) string {
 	return b.Metadata.UID
 }
 
-// FOR UPDATE holds the binding for the whole apply: a revoke waits until the apply ends.
+// FOR UPDATE holds the binding for the whole apply: another transaction cannot lock it until the apply ends.
 func TestRealPostgresApplySetHoldsBindingLock(t *testing.T) {
 	e := newApplySetEnv(t)
 	ctx := context.Background()
 	uid := verifiedBinding(t, e)
 	inside, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	done := func() { once.Do(func() { close(release) }) }
+	defer done()
 	applied := make(chan error, 1)
 	go func() {
 		applied <- e.db.applyBinding(ctx, ciCaller, ciClaims(nil), uid, "", func(context.Context, pgx.Tx, bindingRow) error {
@@ -370,20 +374,26 @@ func TestRealPostgresApplySetHoldsBindingLock(t *testing.T) {
 			return nil
 		})
 	}()
-	<-inside
-	revoked := make(chan error, 1)
-	go func() { revoked <- e.db.revokeBinding(ctx, caller{Ident: "A111111", Oid: testOid("A111111")}, "team-a", "app", "moved") }()
 	select {
-	case err := <-revoked:
-		t.Fatalf("revoke finished while the apply held the binding: %v", err)
-	case <-time.After(500 * time.Millisecond):
+	case <-inside:
+	case err := <-applied:
+		t.Fatalf("apply ended before its effects: %v", err)
 	}
-	close(release)
+	probe := func() error {
+		return pgx.BeginFunc(ctx, e.db.pool, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `SELECT 1 FROM repository_bindings WHERE uid = $1::uuid FOR UPDATE NOWAIT`, uid)
+			return err
+		})
+	}
+	if pgErr, ok := errors.AsType[*pgconn.PgError](probe()); !ok || pgErr.Code != "55P03" {
+		t.Fatal("the binding was not locked while the apply ran")
+	}
+	done()
 	if err := <-applied; err != nil {
 		t.Fatal(err)
 	}
-	if err := <-revoked; err != nil {
-		t.Fatalf("revoke after the apply: %v", err)
+	if err := probe(); err != nil {
+		t.Fatalf("lock after the apply: %v", err)
 	}
 }
 
@@ -401,7 +411,9 @@ func TestRealPostgresApplySetLockTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 	var se *statusError
-	err = e.db.applyBinding(ctx, ciCaller, ciClaims(nil), uid, "", commit)
+	actx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	err = e.db.applyBinding(actx, ciCaller, ciClaims(nil), uid, "", commit)
 	if !errors.As(err, &se) || se.code != http.StatusServiceUnavailable {
 		t.Fatalf("held binding: %v", err)
 	}
