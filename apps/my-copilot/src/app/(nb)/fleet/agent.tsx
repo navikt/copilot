@@ -299,7 +299,7 @@ function AppApproval({ app, me }: { app: AgentProfile; me?: string }) {
         Team: {team}
         {pending.submittedBy?.displayName && `. Sendt inn av ${pending.submittedBy.displayName}`}
       </BodyShort>
-      <SpecSummary spec={pending.spec} namespace={team} />
+      <SpecSummary spec={pending.spec} />
       {own ? (
         <Alert variant="info" size="small">
           Du sendte inn denne versjonen. En annen i operatørgruppen må godkjenne appen.
@@ -307,7 +307,7 @@ function AppApproval({ app, me }: { app: AgentProfile; me?: string }) {
       ) : (
         <ConfirmForm
           onSubmit={approve.onSubmit}
-          heading={`Godkjenne appen ${pending.spec.identity.app}?`}
+          heading={`Godkjenne appen til agentprofilen ${app.metadata.name}?`}
           question={`Versjon ${pending.generation} tas i bruk med en gang. Agenten får tilgangene og kvoten som står over.`}
           confirm="Godkjenn app"
           variant="secondary"

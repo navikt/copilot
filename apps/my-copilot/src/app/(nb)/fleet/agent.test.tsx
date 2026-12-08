@@ -123,9 +123,8 @@ describe("app approval by the operator group", () => {
     render(<AgentDetailView profile={app()} app={a} events={null} teams={[]} me={me} />);
   const button = () => screen.queryByRole("button", { name: "Godkjenn app" });
 
-  it("shows app, team, submitter and grants without NAVident", () => {
+  it("shows team, submitter and grants without NAVident", () => {
     const { container } = view("C333333");
-    expect(screen.getAllByText("dev-gcp/team-a/app-a").length).toBeGreaterThan(0);
     expect(screen.getByText(/Sendt inn av Ola Nordmann/)).toBeTruthy();
     expect(screen.getAllByText(/team-b\/kodeverk: lookup/).length).toBeGreaterThan(0);
     expect(container.textContent).not.toMatch(/A111111|B222222|C333333/);
