@@ -16,7 +16,9 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -788,20 +790,43 @@ func TestBadJSONFromForeignOwnerIs401(t *testing.T) {
 func TestColdStartConcurrentMissesShareOneFetch(t *testing.T) {
 	f := newFixture(t)
 	f.jwksGate = make(chan struct{})
+	release := sync.OnceFunc(func() { close(f.jwksGate) })
+	t.Cleanup(release) // jwksSrv.Close waits for a handler held at the gate
+	waiting := make(chan struct{}, 2)
+	f.s.jwks.onWait = func() { waiting <- struct{}{} }
 	errs := make(chan error, 2)
-	go func() { _, err := verify(context.Background(), f.s.jwks, f.ok(), testAud, f.clock); errs <- err }()
+	call := func() { _, err := verify(context.Background(), f.s.jwks, f.ok(), testAud, f.clock); errs <- err }
+	go call()
 	for f.jwksHits.Load() < 1 {
-		time.Sleep(time.Millisecond)
+		runtime.Gosched()
 	}
-	go func() { _, err := verify(context.Background(), f.s.jwks, f.ok(), testAud, f.clock); errs <- err }()
-	time.Sleep(50 * time.Millisecond)
-	close(f.jwksGate)
+	go call()
+	select {
+	case <-waiting:
+	case err := <-errs:
+		t.Fatalf("second miss did not wait for the fetch in flight: %v", err)
+	}
+	release()
 	for range 2 {
 		if err := <-errs; err != nil {
 			t.Fatalf("concurrent cold-start miss: %v", err)
 		}
 	}
-	if f.jwksHits.Load() != 1 {
-		t.Fatalf("jwks hits %d, want 1", f.jwksHits.Load())
+	if n := f.jwksHits.Load(); n != 1 {
+		t.Fatalf("jwks hits %d, want 1", n)
+	}
+}
+
+func TestUnknownKidAfterFailedFetchIs503(t *testing.T) {
+	f := newFixture(t)
+	f.post(f.ok())
+	f.jwksDown.Store(true)
+	f.clock = f.clock.Add(jwksRefetchGap)
+	bad := sign(map[string]any{"alg": "RS256", "kid": "new"}, f.claims())
+	if w := f.post(bad); w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("unknown kid, fetch failed: %d", w.Code)
+	}
+	if w := f.post(f.ok()); w.Code != http.StatusCreated {
+		t.Fatalf("known kid from cache: %d", w.Code)
 	}
 }

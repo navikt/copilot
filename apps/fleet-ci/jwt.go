@@ -67,11 +67,13 @@ type jwks struct {
 	now    func() time.Time
 
 	fetching chan struct{} // capacity 1: the fetch in progress
+	onWait   func()        // test hook: called when a miss starts waiting for a fetch
 
-	mu        sync.Mutex
-	keys      map[string]*rsa.PublicKey
-	fetchedAt time.Time // last successful fetch
-	triedAt   time.Time // last attempt, successful or not
+	mu         sync.Mutex
+	keys       map[string]*rsa.PublicKey
+	fetchedAt  time.Time // last successful fetch
+	triedAt    time.Time // last attempt, successful or not
+	lastFailed bool      // the last attempt failed
 }
 
 func (j *jwks) key(ctx context.Context, kid string) (*rsa.PublicKey, error) {
@@ -90,7 +92,8 @@ func (j *jwks) key(ctx context.Context, kid string) (*rsa.PublicKey, error) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	k, ok = j.keys[kid]
-	if j.fetchedAt.IsZero() || now.Sub(j.fetchedAt) >= jwksMaxAge {
+	// A kid is unknown only if the last fetch succeeded and lacks it.
+	if j.fetchedAt.IsZero() || now.Sub(j.fetchedAt) >= jwksMaxAge || (!ok && j.lastFailed) {
 		return nil, errJWKSUnavailable
 	}
 	if !ok {
@@ -107,6 +110,9 @@ func (j *jwks) refresh(ctx context.Context, now time.Time) error {
 	select {
 	case j.fetching <- struct{}{}:
 	default:
+		if j.onWait != nil {
+			j.onWait()
+		}
 		select {
 		case j.fetching <- struct{}{}:
 		case <-ctx.Done():
@@ -122,11 +128,12 @@ func (j *jwks) refresh(ctx context.Context, now time.Time) error {
 	j.triedAt = now
 	j.mu.Unlock()
 	keys, err := j.fetch(context.WithoutCancel(ctx))
+	j.mu.Lock()
+	j.lastFailed = err != nil
 	if err == nil {
-		j.mu.Lock()
 		j.keys, j.fetchedAt = keys, now
-		j.mu.Unlock()
 	}
+	j.mu.Unlock()
 	return nil
 }
 
