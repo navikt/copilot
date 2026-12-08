@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -74,10 +76,20 @@ func (s *server) applySets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := caller{Kind: "Application", Ident: "fleet-ci", Azp: tc.azp, CI: true}
-	writeCIStatus(w, r, db.applyBinding(r.Context(), c, claims, b.Metadata.UID, func(context.Context, pgx.Tx, bindingRow) error {
+	writeCIStatus(w, r, db.applyBinding(r.Context(), c, claims, b.Metadata.UID, requestID(r), func(context.Context, pgx.Tx, bindingRow) error {
 		return errApplyPending
 	}))
 }
+
+// requestID is fleet-ci's X-Request-Id for the audit row, dropped unless short and plain.
+func requestID(r *http.Request) string {
+	if id := r.Header.Get("X-Request-Id"); requestIDRe.MatchString(id) {
+		return id
+	}
+	return ""
+}
+
+var requestIDRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 
 // db is the store as *DB, or nil when it is down or not a database.
 func (s *server) db() *DB {
@@ -112,11 +124,12 @@ func (d *DB) resolveBinding(ctx context.Context, gh *auth.GitHubClaims, decl *de
 		return bindingRow{}, stErr(http.StatusNotFound, ReasonNotFound, "no repository binding for this repository")
 	case live == 0:
 		return bindingRow{}, stErr(http.StatusForbidden, ReasonForbidden, "the repository binding is revoked")
-	case decl == nil || decl.Metadata.Namespace == "" || decl.Metadata.Name == "":
+	case decl == nil:
 		return bindingRow{}, stErr(http.StatusForbidden, ReasonDeclarationMissing,
 			"the repository has no .nais/fleet/repositorybinding.yaml on this commit")
-	case decl.APIVersion != apiGroupVersion || decl.Kind != bindingKind:
-		return bindingRow{}, invalid("spec.declaration", "apiVersion must be %s and kind %s", apiGroupVersion, bindingKind)
+	case decl.APIVersion != apiGroupVersion || decl.Kind != bindingKind || decl.Metadata.Namespace == "" || decl.Metadata.Name == "":
+		return bindingRow{}, invalid("spec.declaration", "must be apiVersion %s, kind %s, with metadata.namespace and metadata.name",
+			apiGroupVersion, bindingKind)
 	}
 	for _, b := range all {
 		if b.Metadata.Namespace == decl.Metadata.Namespace && b.Metadata.Name == decl.Metadata.Name && bindingLive(b) {
@@ -132,38 +145,56 @@ func bindingLive(b bindingRow) bool {
 	return b.Status.RevokedAt == nil && len(b.Status.Conditions) == 1 && b.Status.Conditions[0].Status == "True"
 }
 
-// applyBinding is design B2 and B4 in one transaction: lock the binding, re-authorise it against the token,
-// require its default branch, protected, and on first use take the repository's global slot. effects runs in
-// the same transaction; its error rolls everything back, the slot included.
-func (d *DB) applyBinding(ctx context.Context, c caller, gh *auth.GitHubClaims, uid string,
+// applyBinding is the PR1 transaction: lock and re-check the binding, then on first use take the repository's
+// global slot. effects runs in the same transaction; its error rolls everything back, the slot included. #3599
+// puts the advisory lock before lockBindingForApply and the replay check between the two.
+func (d *DB) applyBinding(ctx context.Context, c caller, gh *auth.GitHubClaims, uid, requestID string,
 	effects func(context.Context, pgx.Tx, bindingRow) error) error {
 	return pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
-		b, err := scanBindingRow(tx.QueryRow(ctx, `SELECT `+repoBindingCols+` FROM repository_bindings WHERE uid = $1::uuid FOR UPDATE`, uid))
-		if errors.Is(err, errV1NotFound) || err == nil && (b.Spec.RepositoryID != gh.RepositoryID ||
-			b.Spec.RepositoryOwnerID != gh.RepositoryOwnerID || !bindingLive(b)) {
-			return stErr(http.StatusForbidden, ReasonForbidden, "the repository binding is no longer approved")
-		}
+		b, err := lockBindingForApply(ctx, tx, gh, uid)
 		if err != nil {
 			return err
 		}
-		// Checked on the locked row: a branch read before the lock may be stale.
-		if gh.Ref != "refs/heads/"+b.Spec.DefaultBranch || !gh.RefProtected {
-			return stErr(http.StatusForbidden, ReasonBranchNotProtected,
-				"apply runs only from the binding's default branch %q, and that branch must be protected", b.Spec.DefaultBranch)
-		}
-		if b.Status.DeclarationVerifiedAt == nil {
-			if err := verifyDeclaration(ctx, tx, c, gh, b); err != nil {
-				return err
-			}
+		if err := verifyDeclaration(ctx, tx, c, gh, b, requestID); err != nil {
+			return err
 		}
 		return effects(ctx, tx, b)
 	})
 }
 
-// verifyDeclaration sets declaration_verified_at; the partial unique index gives one verified binding per
-// repository, and the loser gets 409 RepositoryAlreadyBound.
-func verifyDeclaration(ctx context.Context, tx pgx.Tx, c caller, gh *auth.GitHubClaims, b bindingRow) error {
-	_, err := tx.Exec(ctx, `UPDATE repository_bindings SET declaration_verified_at = clock_timestamp(), resource_version = resource_version + 1
+// lockBindingForApply is design B2: the binding row FOR UPDATE (5 s lock timeout: 503), re-authorised against
+// the token, and the token's ref must be the locked row's default branch, protected.
+func lockBindingForApply(ctx context.Context, tx pgx.Tx, gh *auth.GitHubClaims, uid string) (bindingRow, error) {
+	if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '5s'`); err != nil {
+		return bindingRow{}, err
+	}
+	b, err := scanBindingRow(tx.QueryRow(ctx, `SELECT `+repoBindingCols+` FROM repository_bindings WHERE uid = $1::uuid FOR UPDATE`, uid))
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "55P03" {
+		return b, stErr(http.StatusServiceUnavailable, ReasonServiceUnavailable, "the repository binding is busy; retry with a fresh token")
+	}
+	if errors.Is(err, errV1NotFound) || err == nil && (b.Spec.RepositoryID != gh.RepositoryID ||
+		b.Spec.RepositoryOwnerID != gh.RepositoryOwnerID || !bindingLive(b)) {
+		return b, stErr(http.StatusForbidden, ReasonForbidden, "the repository binding is no longer approved")
+	}
+	if err != nil {
+		return b, err
+	}
+	// Checked on the locked row: a branch read before the lock may be stale.
+	if gh.Ref != "refs/heads/"+b.Spec.DefaultBranch || !gh.RefProtected {
+		return b, stErr(http.StatusForbidden, ReasonBranchNotProtected,
+			"apply runs only from the binding's default branch %q, and that branch must be protected", b.Spec.DefaultBranch)
+	}
+	return b, nil
+}
+
+// verifyDeclaration is design B4 on the row lockBindingForApply locked: the first verification sets
+// declaration_verified_at; the partial unique index gives one verified binding per repository, and the loser
+// gets 409 RepositoryAlreadyBound. Already verified: nothing to do.
+func verifyDeclaration(ctx context.Context, tx pgx.Tx, c caller, gh *auth.GitHubClaims, b bindingRow, requestID string) error {
+	if b.Status.DeclarationVerifiedAt != nil {
+		return nil
+	}
+	tag, err := tx.Exec(ctx, `UPDATE repository_bindings SET declaration_verified_at = clock_timestamp(), resource_version = resource_version + 1
 		WHERE uid = $1::uuid AND declaration_verified_at IS NULL AND revoked_at IS NULL AND approved_generation = generation`, b.Metadata.UID)
 	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" && pgErr.ConstraintName == "repository_bindings_one_verified" {
 		return conflict("spec.declaration", ReasonRepositoryAlreadyBound, "another team's binding already holds this repository")
@@ -171,7 +202,11 @@ func verifyDeclaration(ctx context.Context, tx pgx.Tx, c caller, gh *auth.GitHub
 	if err != nil {
 		return err
 	}
+	if tag.RowsAffected() != 1 {
+		return fmt.Errorf("verify binding %s: %d rows updated, want 1", b.Metadata.UID, tag.RowsAffected())
+	}
 	g := int(b.Metadata.Generation)
 	return auditV1(ctx, tx, c, "binding_declaration_verified", bindingKind, b.Metadata.Namespace, b.Metadata.Name, &g,
-		map[string]any{"origin": originCI, "sha": gh.SHA, "run_id": gh.RunID, "ci_actor_id": gh.ActorID, "repository_id": gh.RepositoryID})
+		map[string]any{"origin": originCI, "sha": gh.SHA, "run_id": gh.RunID, "run_attempt": gh.RunAttempt, "ci_actor_id": gh.ActorID,
+			"repository_id": gh.RepositoryID, "binding_uid": b.Metadata.UID, "request_id": requestID})
 }

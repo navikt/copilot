@@ -63,7 +63,12 @@ func applyBody(ns, name string) string {
 var jtiSeq atomic.Int64
 
 // postApply sends body as fleet-ci with a fresh GitHub token changed by mut; returns code and reason.
-func (e *apisEnv) postApply(body string, mut func(map[string]any)) (int, string) {
+func (e *apisEnv) postApply(body string, mut func(map[string]any)) (code int, reason string) {
+	code, reason, _ = e.postApplyRaw(body, mut)
+	return code, reason
+}
+
+func (e *apisEnv) postApplyRaw(body string, mut func(map[string]any)) (int, string, string) {
 	e.t.Helper()
 	jti := fmt.Sprintf("apply-%d", jtiSeq.Add(1))
 	req, _ := http.NewRequest(http.MethodPost, e.url+applySetsPath, strings.NewReader(body))
@@ -77,7 +82,7 @@ func (e *apisEnv) postApply(body string, mut func(map[string]any)) (int, string)
 	raw, _ := io.ReadAll(resp.Body)
 	var st struct{ Reason string }
 	_ = json.Unmarshal(raw, &st)
-	return resp.StatusCode, st.Reason
+	return resp.StatusCode, st.Reason, string(raw)
 }
 
 func (e *apisEnv) wantApply(code int, reason, body string, mut func(map[string]any)) {
@@ -164,7 +169,7 @@ func TestRealPostgresApplySetBranchFromLockedRow(t *testing.T) {
 	}
 	e.exec(`UPDATE repository_bindings SET default_branch = 'release' WHERE namespace = 'team-a' AND name = 'app'`)
 	var se *statusError
-	if err := e.db.applyBinding(ctx, ciCaller, gh, b.Metadata.UID, commit); !errors.As(err, &se) || se.reason != ReasonBranchNotProtected {
+	if err := e.db.applyBinding(ctx, ciCaller, gh, b.Metadata.UID, "req-1", commit); !errors.As(err, &se) || se.reason != ReasonBranchNotProtected {
 		t.Fatalf("branch changed after resolution: %v", err)
 	}
 	if e.verifiedAt("team-a", "app") != nil {
@@ -206,7 +211,7 @@ func TestRealPostgresApplySetDeclaredBindingVerifies(t *testing.T) {
 		t.Fatal(err)
 	}
 	boom := errors.New("third object refused")
-	if err := e.db.applyBinding(ctx, ciCaller, gh, b.Metadata.UID, func(context.Context, pgx.Tx, bindingRow) error { return boom }); !errors.Is(err, boom) {
+	if err := e.db.applyBinding(ctx, ciCaller, gh, b.Metadata.UID, "req-1", func(context.Context, pgx.Tx, bindingRow) error { return boom }); !errors.Is(err, boom) {
 		t.Fatalf("failing apply: %v", err)
 	}
 	var audits int
@@ -214,7 +219,7 @@ func TestRealPostgresApplySetDeclaredBindingVerifies(t *testing.T) {
 	if e.verifiedAt("team-b", "app") != nil || audits != 0 {
 		t.Fatalf("failing apply kept the slot or its audit (%d)", audits)
 	}
-	if err := e.db.applyBinding(ctx, ciCaller, gh, b.Metadata.UID, commit); err != nil {
+	if err := e.db.applyBinding(ctx, ciCaller, gh, b.Metadata.UID, "req-1", commit); err != nil {
 		t.Fatal(err)
 	}
 	if e.verifiedAt("team-b", "app") == nil || e.verifiedAt("team-a", "app") != nil {
@@ -241,7 +246,7 @@ func TestRealPostgresApplySetSlotRace(t *testing.T) {
 			t.Fatal(err)
 		}
 		wg.Go(func() {
-			errs[i] = e.db.applyBinding(ctx, ciCaller, gh, b.Metadata.UID, func(context.Context, pgx.Tx, bindingRow) error {
+			errs[i] = e.db.applyBinding(ctx, ciCaller, gh, b.Metadata.UID, "req-1", func(context.Context, pgx.Tx, bindingRow) error {
 				time.Sleep(200 * time.Millisecond)
 				return nil
 			})
@@ -264,5 +269,140 @@ func TestRealPostgresApplySetSlotRace(t *testing.T) {
 	_ = e.db.pool.QueryRow(ctx, `SELECT count(*) FROM repository_bindings WHERE declaration_verified_at IS NOT NULL`).Scan(&verified)
 	if ok != 1 || lost != 1 || verified != 1 {
 		t.Fatalf("race: %d won, %d lost, %d verified", ok, lost, verified)
+	}
+}
+
+func declBody(d string) string {
+	return `{"apiVersion":"fleet.nav.no/v1alpha1","kind":"ApplySet","spec":{"declaration":` + d + `,"objects":[]}}`
+}
+
+// A null declaration is missing (403); one that is there but malformed is 422.
+func TestRealPostgresApplySetDeclarationShape(t *testing.T) {
+	e := newApplySetEnv(t)
+	e.boundBinding("team-a", "app", ciRepo)
+	e.wantApply(http.StatusForbidden, ReasonDeclarationMissing, declBody("null"), nil)
+	for _, d := range []string{
+		`{"apiVersion":"v1","kind":"RepositoryBinding","metadata":{"namespace":"team-a","name":"app"}}`,
+		`{"apiVersion":"fleet.nav.no/v1alpha1","kind":"MCPServer","metadata":{"namespace":"team-a","name":"app"}}`,
+		`{"apiVersion":"fleet.nav.no/v1alpha1","kind":"RepositoryBinding","metadata":{"namespace":"","name":"app"}}`,
+		`{"apiVersion":"fleet.nav.no/v1alpha1","kind":"RepositoryBinding","metadata":{"namespace":"team-a"}}`,
+	} {
+		e.wantApply(http.StatusUnprocessableEntity, ReasonInvalid, declBody(d), nil)
+	}
+}
+
+// A binding of the same repository id under another owner is not this repository: 404, and the answer is the
+// same whether the declaration names that binding or an invented one.
+func TestRealPostgresApplySetOtherOwner404(t *testing.T) {
+	e := newApplySetEnv(t)
+	e.exec(`INSERT INTO repository_bindings (namespace, name, repository_id, repository_owner_id, proposed_by, proposed_by_oid,
+		approved_by, approved_by_oid, approved_generation, approved_at)
+		VALUES ('team-b', 'app', 123, 5555, 'B444444', '00000000-0000-4000-8000-000000000001', 'B555555', '00000000-0000-4000-8000-000000000002', 1, now())`)
+	c1, r1, b1 := e.postApplyRaw(applyBody("team-b", "app"), nil)
+	c2, _, b2 := e.postApplyRaw(applyBody("team-x", "invented"), nil)
+	if c1 != http.StatusNotFound || r1 != ReasonNotFound || c1 != c2 || b1 != b2 {
+		t.Fatalf("foreign binding %d %s, invented %d %s", c1, b1, c2, b2)
+	}
+}
+
+// The audit row names the binding, the run and fleet-ci's request id.
+func TestRealPostgresApplySetAuditDetail(t *testing.T) {
+	e := newApplySetEnv(t)
+	ctx := context.Background()
+	e.boundBinding("team-a", "app", ciRepo)
+	gh := ciClaims(func(c *auth.GitHubClaims) { c.RunAttempt = "2" })
+	b, err := e.db.resolveBinding(ctx, gh, decl("team-a", "app"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.db.applyBinding(ctx, ciCaller, gh, b.Metadata.UID, "req-1", commit); err != nil {
+		t.Fatal(err)
+	}
+	var uid, req, attempt string
+	if err := e.db.pool.QueryRow(ctx, `SELECT detail->>'binding_uid', detail->>'request_id', detail->>'run_attempt' FROM audit_events
+		WHERE action = 'binding_declaration_verified'`).Scan(&uid, &req, &attempt); err != nil {
+		t.Fatal(err)
+	}
+	if uid != b.Metadata.UID || req != "req-1" || attempt != "2" {
+		t.Errorf("audit detail: %q %q %q", uid, req, attempt)
+	}
+}
+
+// The verification must update exactly the locked row; anything else rolls back without an audit row.
+func TestRealPostgresVerifyDeclarationRowsAffected(t *testing.T) {
+	e := newApplySetEnv(t)
+	ctx := context.Background()
+	var b bindingRow
+	b.Metadata.UID = "00000000-0000-4000-8000-0000000000ff"
+	err := pgx.BeginFunc(ctx, e.db.pool, func(tx pgx.Tx) error { return verifyDeclaration(ctx, tx, ciCaller, ciClaims(nil), b, "") })
+	var n int
+	_ = e.db.pool.QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE action = 'binding_declaration_verified'`).Scan(&n)
+	if err == nil || n != 0 {
+		t.Fatalf("verify of no row: %v, %d audit rows", err, n)
+	}
+}
+
+// verifiedBinding binds team-a/app and takes its slot, so later applies only lock the row.
+func verifiedBinding(t *testing.T, e *apisEnv) string {
+	t.Helper()
+	e.boundBinding("team-a", "app", ciRepo)
+	b, err := e.db.resolveBinding(context.Background(), ciClaims(nil), decl("team-a", "app"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.db.applyBinding(context.Background(), ciCaller, ciClaims(nil), b.Metadata.UID, "", commit); err != nil {
+		t.Fatal(err)
+	}
+	return b.Metadata.UID
+}
+
+// FOR UPDATE holds the binding for the whole apply: a revoke waits until the apply ends.
+func TestRealPostgresApplySetHoldsBindingLock(t *testing.T) {
+	e := newApplySetEnv(t)
+	ctx := context.Background()
+	uid := verifiedBinding(t, e)
+	inside, release := make(chan struct{}), make(chan struct{})
+	applied := make(chan error, 1)
+	go func() {
+		applied <- e.db.applyBinding(ctx, ciCaller, ciClaims(nil), uid, "", func(context.Context, pgx.Tx, bindingRow) error {
+			close(inside)
+			<-release
+			return nil
+		})
+	}()
+	<-inside
+	revoked := make(chan error, 1)
+	go func() { revoked <- e.db.revokeBinding(ctx, caller{Ident: "A111111", Oid: testOid("A111111")}, "team-a", "app", "moved") }()
+	select {
+	case err := <-revoked:
+		t.Fatalf("revoke finished while the apply held the binding: %v", err)
+	case <-time.After(500 * time.Millisecond):
+	}
+	close(release)
+	if err := <-applied; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-revoked; err != nil {
+		t.Fatalf("revoke after the apply: %v", err)
+	}
+}
+
+// A binding held longer than the lock timeout answers 503, not a hung request.
+func TestRealPostgresApplySetLockTimeout(t *testing.T) {
+	e := newApplySetEnv(t)
+	ctx := context.Background()
+	uid := verifiedBinding(t, e)
+	tx, err := e.db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM repository_bindings WHERE uid = $1::uuid FOR UPDATE`, uid); err != nil {
+		t.Fatal(err)
+	}
+	var se *statusError
+	err = e.db.applyBinding(ctx, ciCaller, ciClaims(nil), uid, "", commit)
+	if !errors.As(err, &se) || se.code != http.StatusServiceUnavailable {
+		t.Fatalf("held binding: %v", err)
 	}
 }
