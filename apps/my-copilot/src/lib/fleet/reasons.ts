@@ -24,6 +24,8 @@ type Entry = {
   text?: (c: ReasonContext) => string;
   /** Team approval of an agent profile, where it differs from text. */
   team?: (c: ReasonContext) => string;
+  /** The operator group's approval of a new app (#3674). */
+  app?: (c: ReasonContext) => string;
   /** Runtime bindings (fleet-control runtimebinding.go). */
   binding?: string;
   /** fleet-v1 status, code and cause field; absent means out of v1's scope. */
@@ -38,9 +40,15 @@ export const REASONS = {
       "Det finnes allerede en tilgang for denne klient-ID-en. Fjern den gamle tilgangen før du foreslår en endring.",
     v1: [409, "already_exists"],
   },
-  AlreadyGranted: { team: () => "Profilen er allerede godkjent av teamet.", v1: [409, "already_exists"] },
+  AlreadyGranted: {
+    app: () => "Appen er allerede godkjent.",
+    team: () => "Profilen er allerede godkjent av teamet.",
+    v1: [409, "already_exists"],
+  },
   AlreadyKilling: {},
   AppAlreadyKnown: {
+    app: () =>
+      "Appen har allerede en publisert profil, så teamets godkjenning er nok. Operatørgruppen trenger ikke godkjenne den.",
     text: () => "Appen har allerede en publisert profil. Send inn profilen på nytt; teamets godkjenning er nok.",
   },
   AppNotPreAuthorized: {
@@ -59,14 +67,23 @@ export const REASONS = {
     v1: [409, "registry_name_taken", "spec.identity.clientId"],
   },
   ConsoleUnavailable: { v1: [503, "dependency_unavailable"] },
-  ContentBlocked: { v1: [409, "blocked"] },
-  ContentHashMismatch: { v1: [409, "stale_precondition"] },
+  ContentBlocked: {
+    app: (c) => `Innholdet er sperret og kan ikke godkjennes. Noen på ${c.team} må sende inn en endret profil.`,
+    v1: [409, "blocked"],
+  },
+  ContentHashMismatch: {
+    app: () => "Profilen er endret siden du åpnet siden. Last inn siden på nytt og se over endringene.",
+    v1: [409, "stale_precondition"],
+  },
   ContentRefused: {
     text: (c) =>
       `Versjon ${c.generation} har samme innhold som en versjon som er avpublisert eller sperret. Velg en annen versjon.`,
     v1: [409, "blocked"],
   },
-  Expired: { v1: [410, "approval_expired"] },
+  Expired: {
+    app: (c) => `Versjonen er utløpt. Noen på ${c.team} må sende inn profilen på nytt.`,
+    v1: [410, "approval_expired"],
+  },
   FromGenerationMismatch: {
     text: () => "Den publiserte versjonen er endret siden du åpnet siden. Last inn siden på nytt.",
     v1: [409, "stale_precondition"],
@@ -76,6 +93,8 @@ export const REASONS = {
     v1: [409, "blocked"],
   },
   GenerationNotPending: {
+    app: () =>
+      "Versjonen er endret eller allerede avgjort, kanskje av en annen i operatørgruppen. Last inn siden på nytt.",
     text: () => "Noen andre har endret eller avgjort denne versjonen. Last inn siden på nytt.",
     binding: "Forslaget er endret eller avgjort siden du lastet siden. Last inn siden på nytt og se over det.",
     v1: [409, "stale_precondition"],
@@ -100,7 +119,11 @@ export const REASONS = {
   NamespaceMismatch: { v1: [400, "invalid_request"] },
   NoActiveGrant: { v1: [404, "not_found"] },
   NotFound: { binding: "Fant ikke tilgangen. Last inn siden på nytt.", v1: [404, "not_found"] },
-  NotOperatorTeam: { binding: "Bare operatørgruppen kan endre tilgangen for runtime-apper.", v1: [403, "forbidden"] },
+  NotOperatorTeam: {
+    app: () => "Bare operatørgruppen kan godkjenne nye apper.",
+    binding: "Bare operatørgruppen kan endre tilgangen for runtime-apper.",
+    v1: [403, "forbidden"],
+  },
   NotPlatformTeam: {
     text: (c) => `Team copilot godkjenner MCP-servere. Versjon ${c.generation} venter på dem.`,
     v1: [403, "forbidden"],
@@ -111,8 +134,14 @@ export const REASONS = {
   OrdererUnknown: {},
   OverSnapshotBudget: {},
   OverTeamBudget: { v1: [429, "rate_limited"] },
-  PersonTokenRequired: { v1: [401, "invalid_credentials"] },
-  ProfileRevoked: { v1: [409, "blocked"] },
+  PersonTokenRequired: {
+    app: () => "Fleet kjenner ikke igjen innloggingen din. Logg ut, logg inn og prøv igjen.",
+    v1: [401, "invalid_credentials"],
+  },
+  ProfileRevoked: {
+    app: (c) => `Profilen er avpublisert og kan ikke godkjennes. Noen på ${c.team} må sende inn en ny versjon.`,
+    v1: [409, "blocked"],
+  },
   ReasonRequired: { v1: [400, "invalid_request"] },
   RegistryNameNotYours: { v1: [409, "registry_name_taken", "spec.registry.name"] },
   RegistryNameTaken: {
@@ -137,6 +166,7 @@ export const REASONS = {
   },
   RosRequired: { v1: [422, "invalid_spec", "spec.rosRef"] },
   SelfApproval: {
+    app: () => "Du sendte inn denne versjonen selv. En annen i operatørgruppen må godkjenne appen.",
     text: (c) => `Du sendte inn agentprofilen selv. En annen på ${c.team} må gi tilgang.`,
     team: (c) => `Du sendte inn denne versjonen selv. En annen på ${c.team} må godkjenne den.`,
     binding: "Du foreslo denne tilgangen selv. En annen i operatørgruppen må godkjenne den.",
@@ -149,6 +179,7 @@ export const REASONS = {
     v1: [409, "stale_precondition"],
   },
   SubmitterNotPerson: {
+    app: (c) => `Ingen person sendte inn versjon ${c.generation}. Noen på ${c.team} må sende den inn på nytt.`,
     text: (c) => `Ingen person sendte inn versjon ${c.generation}. Noen på ${c.team} må sende den inn på nytt.`,
     v1: [403, "forbidden"],
   },

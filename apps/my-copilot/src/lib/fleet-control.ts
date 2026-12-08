@@ -380,6 +380,14 @@ export const fleetApi = {
   /** Team approval (#3583): no serverRef, the generation and hash the approver saw. */
   approveProfile: (namespace: string, name: string, generation: number, contentHash: string) =>
     fleetGet<AgentProfile>(`${ns(namespace)}/agentprofiles/${seg(name)}/approval`, "POST", { generation, contentHash }),
+  /** The operator group's whole view of a profile that waits for app approval (#3674); 403 outside the group, 404 when nothing waits. */
+  appApproval: (namespace: string, name: string) =>
+    fleetGet(`${ns(namespace)}/agentprofiles/${seg(name)}/appapproval`, "GET", undefined, decodeAgentProfile),
+  approveApp: (namespace: string, name: string, generation: number, contentHash: string) =>
+    fleetGet<AgentProfile>(`${ns(namespace)}/agentprofiles/${seg(name)}/appapproval`, "POST", {
+      generation,
+      contentHash,
+    }),
   /** The operator group only (groups claim in the token, no Console lookup). */
   killSwitches: () => fleetGet<unknown>(`${API}/killswitches`).then(killSwitchList),
   runtimeBindings: () => fleetGet<List<RuntimeBinding>>(`${API}/runtimebindings`),

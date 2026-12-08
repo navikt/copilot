@@ -125,6 +125,15 @@ export function teamApprovalFailure(err: unknown, team: string, name: string, ge
   return failure(err, team, name, generation, "agentprofilen");
 }
 
+/** The operator group's approval of a new app (#3674): the reason picks the message; anything else falls back to failure. */
+export function appApprovalFailure(err: unknown, team: string, name: string, generation: number) {
+  const fce = err instanceof FleetControlError ? err : null;
+  const text = reasonEntry(fce?.reason)?.app?.({ team, name, generation });
+  if (fce && text) return fail(text, fce.status);
+  if (fce?.status === 403) return fail(REASONS.NotOperatorTeam.app(), 403);
+  return failure(err, team, name, generation, "agentprofilen");
+}
+
 export function bindingFailure(err: unknown) {
   const fce = err instanceof FleetControlError ? err : null;
   const status = fce?.status ?? 0;
