@@ -27,6 +27,8 @@ const (
 	fleetControlAPI = "api://dev-gcp.copilot.fleet-control/.default"
 	metadataToken   = "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token"
 	iamCredentials  = "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/" + vertexSA + ":generateAccessToken"
+	// Project-level setting; a project-wide resource on the global host, per the v1 discovery doc. Reading it moves no prompt data.
+	cacheConfigURL = "https://aiplatform.googleapis.com/v1/projects/" + vertexproxy.DevProject + "/cacheConfig"
 	// proxyWriteSlack covers the rest of a call: token checks and lookups (10 s client timeouts), the body read
 	// (10 s), reservation and audit before the call; settle, audit and the reply after it.
 	proxyWriteSlack = 2 * time.Minute
@@ -39,11 +41,12 @@ type seams struct {
 	client                                *http.Client
 	issuerClient                          *http.Client // reaches the actor JWT issuer; nil is client
 	fleetControl, metadata, iamCredential string
+	cacheConfig                           string
 }
 
 func defaultSeams() seams {
 	return seams{client: &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
-		fleetControl: fleetControlURL, metadata: metadataToken, iamCredential: iamCredentials}
+		fleetControl: fleetControlURL, metadata: metadataToken, iamCredential: iamCredentials, cacheConfig: cacheConfigURL}
 }
 
 // newVertexProxy builds the proxy for FLEET_VERTEX_PROXY=on. Dev cluster only; every missing setting refuses startup,
@@ -77,6 +80,10 @@ func newVertexProxy(ctx context.Context, getenv func(string) string, s seams) (*
 	if err != nil {
 		return nil, err
 	}
+	tokens := &saTokens{metadata: s.metadata, iam: s.iamCredential, client: s.client}
+	if err := requireCacheDisabled(ctx, s.client, s.cacheConfig, tokens); err != nil {
+		return nil, err
+	}
 	authz := &leaseAuthz{base: s.fleetControl, texas: tokenURL, client: s.client}
 	return vertexproxy.New(cfg, vertexproxy.Deps{
 		Verifier: ver,
@@ -84,8 +91,38 @@ func newVertexProxy(ctx context.Context, getenv func(string) string, s seams) (*
 		Budget:   &fleetBudget{authz: authz, retryWait: time.Second},
 		Ledger:   vertexproxy.NewMemLedger(), // shortcut: team cap in memory, one replica; the job cap is in fleet-control (fleetBudget)
 		Audit:    &stdoutAudit{w: os.Stdout},
-		Tokens:   &saTokens{metadata: s.metadata, iam: s.iamCredential, client: s.client},
+		Tokens:   tokens,
 	})
+}
+
+// requireCacheDisabled refuses startup unless the project's cacheConfig says disableCache: true (zero data retention).
+func requireCacheDisabled(ctx context.Context, c *http.Client, u string, tokens vertexproxy.TokenSource) error {
+	tok, err := tokens.Token(ctx)
+	if err != nil {
+		return fmt.Errorf("cacheConfig: token: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
+	resp, err := c.Do(req)
+	if err != nil {
+		return fmt.Errorf("cacheConfig: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("cacheConfig: status %d", resp.StatusCode)
+	}
+	// A map, not a struct: struct decoding matches keys case-insensitively.
+	var cc map[string]any
+	if err := decodeLimited(resp.Body, &cc); err != nil {
+		return fmt.Errorf("cacheConfig: %w", err)
+	}
+	if cc["disableCache"] != true {
+		return fmt.Errorf("cacheConfig: implicit caching is not disabled in %s; zero data retention requires disableCache: true", vertexproxy.DevProject)
+	}
+	return nil
 }
 
 func postJSON(ctx context.Context, c *http.Client, u string, body any, header http.Header) (*http.Response, error) {
