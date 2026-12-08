@@ -118,7 +118,7 @@ type SubmitResult struct {
 	ContentHash string
 	// Changed lists the top-level spec fields that differ from the published generation.
 	Changed []string
-	// Stored is true when this submission wrote a new generation.
+	// Stored is true when this submission wrote a new generation or superseded a CI draft.
 	Stored bool
 }
 
@@ -230,6 +230,7 @@ func submitServerTx(ctx context.Context, tx pgx.Tx, c caller, row serverRow, m O
 			if superseded, err = supersedeCIDraft(ctx, tx, c, row); err != nil {
 				return res, err
 			}
+			res.Stored = superseded
 		}
 		switch {
 		case d.MatchPending:

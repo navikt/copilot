@@ -40,6 +40,15 @@ func TestRealPostgresApplySetCodeFollowsWrites(t *testing.T) {
 		t.Fatal("no deletion proposal for b")
 	}
 	e.applyAt(http.StatusOK, "", shaN(5), "", a)
+	// Re-adding b invalidates its proposal: stored.
+	e.applyAt(http.StatusCreated, "", shaN(6), "", a, b)
+	// A CI draft for a, then a revert to the published content supersedes it: stored.
+	a2 := readServerJSON("team-a", "a", "", "", "t1", "t2")
+	e.applyAt(http.StatusCreated, "", shaN(7), "", a2, b)
+	e.applyAt(http.StatusCreated, "", shaN(8), "", a, b)
+	if e.count(`SELECT count(*) FROM servers WHERE name = 'a' AND pending_version IS NULL`) != 1 {
+		t.Fatal("revert left a's draft pending")
+	}
 }
 
 // Ownership first: a server this binding never managed is ExistsOutsideGit, also when revoked or with a person draft.
@@ -194,7 +203,7 @@ func TestRealPostgresApplySetRevertVersusApproval(t *testing.T) {
 	}
 	t.Run("revert first", func(t *testing.T) {
 		e, gen, hash := setup(t)
-		e.applyAt(http.StatusOK, "", shaN(3), "v1")
+		e.applyAt(http.StatusCreated, "", shaN(3), "v1")
 		if e.count(`SELECT count(*) FROM servers WHERE pending_version IS NULL AND published_version = 1`) != 1 {
 			t.Fatal("revert left the draft pending")
 		}

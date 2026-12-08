@@ -367,8 +367,12 @@ func (d *DB) applyObjects(ctx context.Context, c caller, gh *auth.GitHubClaims, 
 			if serr = recordObject(ctx, tx, uid, o.sv.Namespace, o.sv.Name, created[i]); serr != nil {
 				return serr
 			}
-			if serr = invalidateProposals(ctx, tx, c, rows[i]); serr != nil {
+			invalidated, serr := invalidateProposals(ctx, tx, c, rows[i])
+			if serr != nil {
 				return serr
+			}
+			if invalidated {
+				code = http.StatusCreated
 			}
 			if r.Outcome == outcomeAwaitingApproval {
 				d := driftOut{APIVersion: apiGroupVersion, Kind: "MCPServer", Namespace: o.sv.Namespace, Name: o.sv.Name, Type: "Missing"}
@@ -624,17 +628,17 @@ func recordObject(ctx context.Context, tx pgx.Tx, uid, ns, name string, created 
 }
 
 // invalidateProposals voids the open deletion proposal for an object an apply has again (decision 4).
-func invalidateProposals(ctx context.Context, tx pgx.Tx, c caller, row serverRow) error {
+func invalidateProposals(ctx context.Context, tx pgx.Tx, c caller, row serverRow) (bool, error) {
 	var gen int
 	err := tx.QueryRow(ctx, `UPDATE deletion_proposals SET invalidated_at = now() WHERE object_uid = $1::uuid AND invalidated_at IS NULL
 		RETURNING observed_generation`, row.UID).Scan(&gen)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
+		return false, nil
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
-	return auditV1(ctx, tx, c, "deletion_proposal_invalidated", "MCPServer", row.NS, row.Name, &gen, map[string]any{"origin": originCI})
+	return true, auditV1(ctx, tx, c, "deletion_proposal_invalidated", "MCPServer", row.NS, row.Name, &gen, map[string]any{"origin": originCI})
 }
 
 type extraCandidate struct {

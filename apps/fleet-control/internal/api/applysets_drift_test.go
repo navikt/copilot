@@ -79,7 +79,7 @@ func TestRealPostgresApplySetExtraAndReAdd(t *testing.T) {
 	if e.count(`SELECT count(*) FROM audit_events WHERE action = 'deletion_proposed'`) != 1 {
 		t.Error("deletion_proposed audited more than once")
 	}
-	e.applyAt(http.StatusOK, "", shaN(4), "", a, b)
+	e.applyAt(http.StatusCreated, "", shaN(4), "", a, b)
 	if e.openProposals() != 0 || e.count(`SELECT count(*) FROM audit_events WHERE action = 'deletion_proposal_invalidated'`) != 1 {
 		t.Error("re-adding b did not invalidate its proposal")
 	}
