@@ -544,17 +544,20 @@ func TestAgent_RevokedBetweenCalls(t *testing.T) {
 func TestAgent_LeaseEndsBeforeHandoff(t *testing.T) {
 	e := newAgentEnv(t, actorSub, agentMCPAud)
 	base := e.te.gw.now()
-	n := 0
-	e.te.gw.agent.now = func() time.Time { n++; return base }
-	e.do(t, nil)
-	last := n
-	e.upstream, n = nil, 0
+	after := 0
+	// The first clock read after the lookup (the command check) is on time; every later one is past the TTL.
 	e.te.gw.agent.now = func() time.Time {
-		n++
-		if n == last {
-			return base.Add(time.Hour)
+		e.mu.Lock()
+		served := len(e.lookups) > 0
+		e.mu.Unlock()
+		if !served {
+			return base
 		}
-		return base
+		after++
+		if after == 1 {
+			return base
+		}
+		return base.Add(time.Hour)
 	}
 	wantStatus(t, e.do(t, nil), http.StatusForbidden, "Forbidden")
 	if e.upstream != nil {
