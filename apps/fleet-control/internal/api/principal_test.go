@@ -420,3 +420,31 @@ func TestWB_StalePublished_KeepsPendingMatch(t *testing.T) {
 		t.Fatalf("re-applying the pending spec replaced it: %+v", b.Status.Pending)
 	}
 }
+
+// W2 (#3760): whoever granted access in a generation is not also its operator approver, matched on oid or
+// NAVident. Autonomous has no grants today, so the grant row is written directly, as an older replica could.
+func TestProfile_GrantorIsNotOperator(t *testing.T) {
+	for name, grant := range map[string]string{
+		"oid":      `INSERT INTO agent_profile_grants (namespace, name, generation, server, content_hash, granted_by, granted_by_oid) VALUES ('aksel-studio', 'a', 1, 'copilot/x', 'h', 'X000000', $1::uuid)`,
+		"NAVident": `INSERT INTO agent_profile_grants (namespace, name, generation, server, content_hash, granted_by) VALUES ('aksel-studio', 'a', 1, 'copilot/x', 'h', 'O777777') RETURNING $1::text`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newApisEnv(t)
+			p := e.teamOK("a", decodeProfile(t, e.want(201, "POST", apBase, person("A111111"), autonomousJSON("a", ""))))
+			if _, err := e.db.pool.Exec(context.Background(), grant, testOid("O777777")); err != nil {
+				t.Fatal(err)
+			}
+			e.wantReason(403, ReasonSelfApproval, "POST", apBase+"/a/operatorapproval", appOpTok, teamBody(p.Status.Pending.Generation, p.Status.Pending.ContentHash))
+			// The trigger refuses the same publish when the approval row is written directly.
+			ctx := context.Background()
+			if _, err := e.db.pool.Exec(ctx, `INSERT INTO agent_profile_operator_approvals (namespace, name, generation, content_hash, approved_by, approved_by_oid)
+				SELECT namespace, name, generation, spec_hash, 'O777777', $1::uuid FROM agent_profile_generations WHERE name = 'a' AND generation = 1`, testOid("O777777")); err != nil {
+				t.Fatal(err)
+			}
+			_, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_resources SET published_generation = 1, pending_generation = NULL WHERE name = 'a'`)
+			if err == nil || !strings.Contains(err.Error(), "no operator approval") {
+				t.Fatalf("trigger let the grantor approve: %v", err)
+			}
+		})
+	}
+}

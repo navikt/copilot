@@ -514,3 +514,21 @@ func TestRealPostgresBudgetLockOrder(t *testing.T) {
 		t.Errorf("used %d, want the late actual", e.used(job))
 	}
 }
+
+// W4 (#3760): revoking the profile or the RuntimeBinding mid-lease ends the lease for Reserve, the same 404.
+func TestRealPostgresReserveRefusedAfterProfileOrBindingRevoked(t *testing.T) {
+	for name, revoke := range map[string]string{
+		"profile": `UPDATE agent_profile_resources SET revoked = true`,
+		"binding": `UPDATE runtime_bindings SET state = 'revoked'`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newJobEnv(t)
+			job, lease := e.leased()
+			e.reserve(job, lease, usd)
+			e.exec(revoke)
+			if _, err := e.db.Reserve(context.Background(), job, lease, resID(), usd); !isNotFound(err) {
+				t.Errorf("reserve after %s revoked: %v", name, err)
+			}
+		})
+	}
+}

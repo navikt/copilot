@@ -36,6 +36,7 @@ const (
 	ReasonInvalid                   = "Invalid"
 	ReasonInvalidSnapshot           = "InvalidSnapshot"
 	ReasonIssuerNotConfigured       = "IssuerNotConfigured"
+	ReasonJobNameAmbiguous          = "JobNameAmbiguous"
 	ReasonJobNotActive              = "JobNotActive"
 	ReasonKillSwitchOn              = "KillSwitchOn"
 	ReasonKindMismatch              = "KindMismatch"

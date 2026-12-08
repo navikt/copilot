@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -631,4 +633,44 @@ func TestRealPostgresAgentJobDelegatedTeamLookupFailsClosed(t *testing.T) {
 	if rec := do(t, h, "POST", nsBase+"team-a/agentjobs", delegated("A333333"), jobJSON("team-a", "first", "")); rec.Code != 503 {
 		t.Fatalf("team lookup down: want 503, got %d %s", rec.Code, rec.Body)
 	}
+}
+
+// W3 (#3760): the team in /fleet sees and stops jobs ordered through its app.
+func TestRealPostgresTeamSeesAndStopsAppJobs(t *testing.T) {
+	e := newApisEnv(t)
+	base := nsBase + "team-a/agentjobs"
+	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
+	e.want(201, "POST", base, delegated("A333333"), jobJSON("team-a", "app", ""))
+	if list := e.want(200, "GET", base, person("A222222"), ""); !strings.Contains(list, `"app"`) {
+		t.Fatalf("team list misses the app's job: %s", list)
+	}
+	e.want(200, "GET", base+"/app", person("A222222"), "")
+	e.want(200, "POST", base+"/app/termination", person("A222222"), `{"mode":"Kill","reason":"gått hjem"}`)
+	// Two app jobs with one name and none of the person's own: 409, never a guess; job-<id> names one.
+	e.want(201, "POST", base, delegated("A111111"), jobJSON("team-a", "app", ""))
+	e.wantReason(409, ReasonJobNameAmbiguous, "POST", base+"/app/termination", person("A222222"), `{"mode":"Kill"}`)
+	var id int64
+	if err := e.db.pool.QueryRow(context.Background(), `SELECT max(id) FROM runtime_jobs`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	e.want(200, "GET", base+"/job-"+strconv.FormatInt(id, 10), person("A222222"), "")
+	// The person's own job wins over the app's.
+	e.want(201, "POST", base, person("A222222"), jobJSON("team-a", "app", studioRef+`,"maxAttempts":2`))
+	if got := decodeJob(t, e.want(200, "GET", base+"/app", person("A222222"), "")); got.Status.Orderer != nil {
+		t.Fatalf("an app job won over the person's own: %+v", got.Status)
+	}
+}
+
+// W3 (#3760, F148): a member removed from the team no longer lists, reads or stops jobs through the app.
+func TestRealPostgresRemovedMemberLosesAppJobs(t *testing.T) {
+	e := newApisEnv(t)
+	base := nsBase + "team-a/agentjobs"
+	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
+	e.want(201, "POST", base, delegated("A333333"), jobJSON("team-a", "mine", ""))
+	members := apisTeams["team-a"]
+	apisTeams["team-a"] = slices.DeleteFunc(slices.Clone(members), func(m string) bool { return m == "A333333" })
+	t.Cleanup(func() { apisTeams["team-a"] = members })
+	e.wantReason(403, ReasonNotTeamMember, "GET", base, delegated("A333333"), "")
+	e.wantReason(403, ReasonNotTeamMember, "GET", base+"/mine", delegated("A333333"), "")
+	e.wantReason(403, ReasonNotTeamMember, "POST", base+"/mine/termination", delegated("A333333"), `{"mode":"Kill"}`)
 }

@@ -191,6 +191,8 @@ const bindingStaleSQL = `EXISTS (SELECT 1 FROM agent_profile_resources spr WHERE
 // jobScope checks that c may use agent jobs in ns. A person must be a
 // member (404 otherwise). A delegated app must be a workload in a live
 // WorkloadBinding (401 otherwise), and that binding must be in ns (404).
+// The person behind a delegated token must still be a member of ns (403,
+// F148), so one who left the team neither orders, reads nor stops jobs.
 // The returned binding is the app's, nil for a person.
 func jobScope(ctx context.Context, db *DB, c caller, ns string) (*boundBinding, error) {
 	if c.ClientID == "" {
@@ -217,6 +219,9 @@ func jobScope(ctx context.Context, db *DB, c caller, ns string) (*boundBinding, 
 	}
 	if b.NS != ns {
 		return nil, errV1NotFound
+	}
+	if !c.in(b.NS) {
+		return nil, stErr(http.StatusForbidden, ReasonNotTeamMember, "Du er ikke medlem av team %s. Bare medlemmer av teamet kan bruke agentjobber gjennom appen.", b.NS)
 	}
 	return &b, nil
 }
@@ -269,6 +274,52 @@ const jobCols = `j.id, j.name, j.kind, j.params::text, j.state, j.on_expiry, j.a
 
 // jobWhere selects the caller's own jobs in a team: $1 team, $2 client, $3 subject.
 const jobWhere = ` FROM runtime_jobs j WHERE j.team = $1 AND j.orderer_client_id = $2 AND j.orderer_subject = $3`
+
+// teamJobs is the jobs c sees in team $1: a person in /fleet sees every job in the team, an app's
+// included, since the team answers for them (#3707); a delegated app only its own (jobWhere, $2, $3).
+func teamJobs(c caller) string {
+	if c.ClientID == "" {
+		return ` FROM runtime_jobs j WHERE j.team = $1 AND $2 = '' AND $3 = ''`
+	}
+	return jobWhere
+}
+
+// jobID finds the job c names in ns. Names are unique per orderer, so in /fleet a name can match an app's
+// jobs too: the person's own job wins, then a single app job; several app jobs and none of the person's own
+// is 409, never a guess. job-<id> names any one job.
+func jobID(ctx context.Context, db *DB, c caller, ns, name string) (int64, error) {
+	client, subject := ordererKey(c)
+	if c.ClientID != "" {
+		var id int64
+		err := db.pool.QueryRow(ctx, `SELECT j.id`+jobWhere+byName, ns, client, subject, name).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return 0, errV1NotFound
+		}
+		return id, err
+	}
+	rows, err := db.pool.Query(ctx, `SELECT j.id, j.orderer_client_id = '' FROM runtime_jobs j WHERE j.team = $1
+		AND (j.name = $2 OR 'job-' || j.id = $2) ORDER BY j.orderer_client_id <> '', j.id LIMIT 2`, ns, name)
+	if err != nil {
+		return 0, err
+	}
+	type hit struct {
+		id  int64
+		own bool
+	}
+	hits, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (hit, error) {
+		var h hit
+		return h, r.Scan(&h.id, &h.own)
+	})
+	switch {
+	case err != nil:
+		return 0, err
+	case len(hits) == 0:
+		return 0, errV1NotFound
+	case len(hits) == 2 && !hits[0].own:
+		return 0, conflict("metadata.name", ReasonJobNameAmbiguous, "several jobs ordered through apps in team %s are named %s; name one as job-<id>", ns, name)
+	}
+	return hits[0].id, nil
+}
 
 // byName matches a job by name, or an unnamed old job by job-<id>: $4.
 const byName = ` AND (j.name = $4 OR (j.name IS NULL AND 'job-' || j.id = $4))`
@@ -375,7 +426,7 @@ func listJobsV1(w http.ResponseWriter, r *http.Request, c caller, db *DB) error 
 		return err
 	}
 	client, subject := ordererKey(c)
-	rows, err := db.pool.Query(r.Context(), `SELECT `+jobCols+jobWhere+` ORDER BY j.id`, ns, client, subject)
+	rows, err := db.pool.Query(r.Context(), `SELECT `+jobCols+teamJobs(c)+` ORDER BY j.id`, ns, client, subject)
 	if err != nil {
 		return err
 	}
@@ -395,8 +446,11 @@ func getJobV1(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
 	if err := jobReadScope(r.Context(), db, c, ns); err != nil {
 		return err
 	}
-	client, subject := ordererKey(c)
-	_, j, err := scanJob(db.pool.QueryRow(r.Context(), `SELECT `+jobCols+jobWhere+byName, ns, client, subject, r.PathValue("name")), ns)
+	id, err := jobID(r.Context(), db, c, ns, r.PathValue("name"))
+	if err != nil {
+		return err
+	}
+	_, j, err := scanJob(db.pool.QueryRow(r.Context(), `SELECT `+jobCols+` FROM runtime_jobs j WHERE j.id = $1`, id), ns)
 	if err == nil {
 		writeObject(w, http.StatusOK, j)
 	}
@@ -450,10 +504,6 @@ func (s *server) createJobV1(w http.ResponseWriter, r *http.Request, c caller, d
 	b, err := jobScope(ctx, db, c, ns)
 	if err != nil {
 		return err
-	}
-	// F148: only members of the binding's team order through its workloads.
-	if b != nil && !c.in(b.NS) {
-		return stErr(http.StatusForbidden, ReasonNotTeamMember, "Du er ikke medlem av team %s. Bare medlemmer av teamet kan bestille agentjobber gjennom appen.", b.NS)
 	}
 	in, err := decodeResource[AgentJobSpec](w, r, "AgentJob", ns, "")
 	if err != nil {
@@ -652,12 +702,7 @@ func terminateJobV1(w http.ResponseWriter, r *http.Request, c caller, db *DB) er
 	if cmd == "" || len(req.Reason) > 500 {
 		return stErr(http.StatusBadRequest, ReasonBadRequest, "mode must be Cancel or Kill, and reason at most 500 characters")
 	}
-	client, subject := ordererKey(c)
-	var id int64
-	err := db.pool.QueryRow(ctx, `SELECT j.id`+jobWhere+byName, ns, client, subject, r.PathValue("name")).Scan(&id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return errV1NotFound
-	}
+	id, err := jobID(ctx, db, c, ns, r.PathValue("name"))
 	if err != nil {
 		return err
 	}

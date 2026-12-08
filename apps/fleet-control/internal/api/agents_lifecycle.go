@@ -560,11 +560,12 @@ func (d *DB) operatorApproveProfile(ctx context.Context, c caller, ns, name stri
 			expired = true
 			return auditV1(ctx, tx, c, "approval_expired", "AgentProfile", ns, name, &gen, map[string]any{"outcome": "expired", "role": "operator", "contentHash": g.Hash})
 		}
-		var needsOp, wasTeam, teamDone bool
+		var needsOp, wasTeam, wasGrantor, teamDone bool
 		if err = tx.QueryRow(ctx, `SELECT agent_profile_needs_operator($1, $2, $3), EXISTS (SELECT 1 FROM agent_profile_team_approvals
 			WHERE namespace = $1 AND name = $2 AND generation = $3 AND (approved_by_oid = $4::uuid OR approved_by = $5)),
+			EXISTS (SELECT 1 FROM agent_profile_grants WHERE namespace = $1 AND name = $2 AND generation = $3 AND (granted_by_oid = $4::uuid OR granted_by = $5)),
 			EXISTS (SELECT 1 FROM agent_profile_team_approvals WHERE namespace = $1 AND name = $2 AND generation = $3 AND content_hash = $6)`,
-			ns, name, gen, c.Oid, c.Ident, g.Hash).Scan(&needsOp, &wasTeam, &teamDone); err != nil {
+			ns, name, gen, c.Oid, c.Ident, g.Hash).Scan(&needsOp, &wasTeam, &wasGrantor, &teamDone); err != nil {
 			return err
 		}
 		switch {
@@ -574,6 +575,8 @@ func (d *DB) operatorApproveProfile(ctx context.Context, c caller, ns, name stri
 			return stErr(http.StatusForbidden, ReasonSelfApproval, "the submitter cannot approve their own profile")
 		case wasTeam:
 			return stErr(http.StatusForbidden, ReasonSelfApproval, "you already approved generation %d for the team; team copilot needs another person", gen)
+		case wasGrantor: // W2 (#3760): Autonomous has no grants today; defence in depth with the trigger.
+			return stErr(http.StatusForbidden, ReasonSelfApproval, "you granted access in generation %d; team copilot needs another person", gen)
 		case !needsOp:
 			return conflict("spec.principal", ReasonOperatorApprovalNotNeeded, "generation %d does not make the profile Autonomous for the first time; team %s approves it alone", gen, ns)
 		case !teamDone:

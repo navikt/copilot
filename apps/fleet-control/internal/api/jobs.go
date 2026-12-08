@@ -429,8 +429,12 @@ func sweepIntervalFromEnv() (time.Duration, error) {
 // remain live. A job without a profile or a bound generation (rows from
 // before v1alpha1) is never live. An app's job also needs its workload
 // binding (jobBindingLive).
-const jobProfileLive = orderableProfileSQL + `r.namespace = j.submitted_spec->'agentProfile'->>'namespace' AND r.name = j.submitted_spec->'agentProfile'->>'name'
-	AND g.generation = j.agent_profile_generation AND g.spec->>'principal' = j.principal AND ` + profileGrantsLiveSQL + ` AND ` + jobBindingLive
+const jobProfileLive = jobProfileOrderable + ` AND g.spec->>'principal' = j.principal AND ` + jobBindingLive
+
+// jobProfileOrderable is jobProfileLive without the principal and workload binding checks: the bound
+// generation is published, unrevoked, unblocked, unexpired and its grants live.
+const jobProfileOrderable = orderableProfileSQL + `r.namespace = j.submitted_spec->'agentProfile'->>'namespace' AND r.name = j.submitted_spec->'agentProfile'->>'name'
+	AND g.generation = j.agent_profile_generation AND ` + profileGrantsLiveSQL
 
 // jobBindingLive: a person's job from my-copilot has no binding. An app's
 // job needs its binding unrevoked, still naming the job's profile, and the

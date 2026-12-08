@@ -135,6 +135,7 @@ export const REASONS = {
   Invalid: { v1: [400, "invalid_request"] },
   InvalidSnapshot: { v1: [422, "invalid_spec"] },
   IssuerNotConfigured: { v1: [503, "dependency_unavailable"] },
+  JobNameAmbiguous: {},
   JobNotActive: {},
   KillSwitchOn: {},
   KindMismatch: { v1: [400, "invalid_request"] },
