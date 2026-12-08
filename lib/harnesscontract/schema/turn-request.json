@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.nav.no/schemas/harness/v1/turn-request.json",
+  "title": "POST /turns request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contractVersion", "run", "turnID", "trigger", "deadline"],
+  "properties": {
+    "contractVersion": {"const": 1},
+    "run": {"type": "string", "format": "uuid"},
+    "turnID": {"type": "string", "format": "uuid"},
+    "trigger": {"enum": ["Create", "Message", "Decision"]},
+    "message": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text"],
+      "properties": {
+        "text": {"type": "string"},
+        "attachments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "mediaType"],
+            "properties": {
+              "path": {"type": "string", "minLength": 1},
+              "mediaType": {"type": "string", "minLength": 1}
+            }
+          }
+        }
+      }
+    },
+    "resume": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["inputRequest", "suspendedRun", "decision"],
+      "properties": {
+        "inputRequest": {"type": "string", "minLength": 1},
+        "suspendedRun": {"type": "string", "format": "uuid"},
+        "decision": {"enum": ["Approve", "Reject"]},
+        "reason": {"type": "string", "maxLength": 2048},
+        "toolCall": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["server", "tool", "argumentsCanonical"],
+          "properties": {
+            "server": {"type": "string", "minLength": 1},
+            "tool": {"type": "string", "minLength": 1},
+            "argumentsCanonical": {"type": "string", "contentEncoding": "base64", "minLength": 1}
+          }
+        }
+      },
+      "if": {"properties": {"decision": {"const": "Approve"}}},
+      "then": {"required": ["toolCall"]},
+      "else": {"not": {"required": ["toolCall"]}}
+    },
+    "deadline": {"type": "string", "format": "date-time"},
+    "mcpUntil": {"type": ["string", "null"], "format": "date-time"}
+  },
+  "if": {"properties": {"trigger": {"const": "Decision"}}},
+  "then": {"required": ["resume"], "not": {"required": ["message"]}},
+  "else": {"required": ["message"], "not": {"required": ["resume"]}}
+}

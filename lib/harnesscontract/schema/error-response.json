@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.nav.no/schemas/harness/v1/error-response.json",
+  "title": "4xx response of POST /turns and POST /cancel",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["reason"],
+  "properties": {
+    "reason": {"enum": ["InvalidField", "TurnConflict", "TurnInProgress", "RunFinished"]},
+    "field": {"type": "string", "minLength": 1}
+  },
+  "if": {"properties": {"reason": {"const": "InvalidField"}}},
+  "then": {"required": ["field"]}
+}

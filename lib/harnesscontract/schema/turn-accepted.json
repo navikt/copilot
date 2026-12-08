@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.nav.no/schemas/harness/v1/turn-accepted.json",
+  "title": "POST /turns 202 response",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["turnID"],
+  "properties": {"turnID": {"type": "string", "format": "uuid"}}
+}
