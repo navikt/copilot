@@ -36,8 +36,10 @@ type Change struct {
 
 // Classify compares two MCPServer specs as JSON objects. prev nil means no
 // published generation: always an escalation. It fails closed: an
-// unparsable spec or an unknown field that changed escalates.
-func Classify(prev, next json.RawMessage) (c Change) {
+// unparsable spec or an unknown field that changed escalates. ci marks a
+// generation from fleet-deploy: there description and title also escalate
+// (F129), since text shown to users comes from a repo no person approved here.
+func Classify(prev, next json.RawMessage, ci bool) (c Change) {
 	esc := func(f string, a ...any) { c.Reasons = append(c.Reasons, fmt.Sprintf(f, a...)) }
 	defer func() { c.Escalates = len(c.Reasons) > 0 }()
 	var p, n map[string]json.RawMessage
@@ -111,7 +113,7 @@ func Classify(prev, next json.RawMessage) (c Change) {
 				}
 			}
 		case "registry":
-			for _, r := range registryEscalations(p[k], n[k]) {
+			for _, r := range registryEscalations(p[k], n[k], ci) {
 				esc("%s", r)
 			}
 			c.Identity = c.Identity || registryIdentityChanged(p[k], n[k])
@@ -184,7 +186,7 @@ func registryIdentityChanged(prev, next json.RawMessage) bool {
 	return !ok1 || !ok2 || !sameJSON(p["name"], n["name"]) || !sameJSON(p["remotes"], n["remotes"])
 }
 
-func registryEscalations(prev, next json.RawMessage) []string {
+func registryEscalations(prev, next json.RawMessage, ci bool) []string {
 	var p, n map[string]json.RawMessage
 	if len(prev) > 0 && json.Unmarshal(prev, &p) != nil || len(next) > 0 && json.Unmarshal(next, &n) != nil {
 		return []string{"registry cannot be compared"}
@@ -198,7 +200,8 @@ func registryEscalations(prev, next json.RawMessage) []string {
 		keys[k] = true
 	}
 	for _, k := range sortedKeys(keys) {
-		if !safeRegistryFields[k] && !sameJSON(p[k], n[k]) {
+		safe := safeRegistryFields[k] && !(ci && (k == "description" || k == "title"))
+		if !safe && !sameJSON(p[k], n[k]) {
 			out = append(out, "registry "+k+" changed")
 		}
 	}

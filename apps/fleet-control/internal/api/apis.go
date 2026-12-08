@@ -189,6 +189,10 @@ type caller struct {
 	// CI marks a CI submission (the fleet-deploy applyset path): its origin
 	// is CI even when a person's identity comes with it.
 	CI bool
+	// BindingUID and CIActorID identify a CI submission: the repository
+	// binding it came through and GitHub's numeric actor_id.
+	BindingUID string
+	CIActorID  int64
 }
 
 // An MCPServer generation's origin: a person in /fleet, or CI. CI is never
