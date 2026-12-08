@@ -65,7 +65,11 @@ nais app set env fleet-gateway GATEWAY_DISABLED_ROUTES=/mcp/copilot/kodeverk -t 
 
 To make it stick across deploys, set `disabled_routes: "/mcp/copilot/kodeverk"` in `.nais/<env>.yaml` and deploy. Undo: empty the value and deploy (or `GATEWAY_DISABLED_ROUTES-` for the break-glass path).
 
-A malformed entry (not `/mcp/<namespace>/<name>`) is logged as a WARN at startup and skipped; valid entries in the same list still apply. Startup does not fail, so a typo cannot block the deploy that disables a route. Check the startup log line `routes disabled by GATEWAY_DISABLED_ROUTES` lists what you meant, then confirm with the `curl` below.
+A malformed entry (not `/mcp/<namespace>/<name>`) is logged as a WARN at startup and skipped; valid entries in the same list still apply. Startup does not fail, so a typo cannot block the deploy that disables a route. Check the startup log line `routes disabled by GATEWAY_DISABLED_ROUTES` lists what you meant, then confirm:
+
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' -X POST $URL/mcp/<namespace>/<name>   # prints 503
+```
 
 **Normal path, fleet-control (dev and prod):** the owner team or team copilot clicks «Avpubliser» on the server's page in `/fleet`. The route stays in the next routes snapshot with `enabled: false`, which pods poll every 30 s, and the gateway answers `503` on it; only the registry snapshot drops it. While fleet-control is down a revoked route keeps serving; use the fast path.
 
@@ -356,7 +360,7 @@ See "Availability burn rate".
 Run in dev first (`kubectl config use-context dev-gcp`, `URL=https://fleet-gateway.intern.dev.nav.no`), then prod in a quiet window with the pilot team told. Use a stopwatch; write each time below and in #2317.
 
 - [x] Baseline (prod, 2026-11-24, 15:51:24Z): kodeverk 401, `/ready` 200.
-- [ ] Route: set `enabled: false` on a dev route, open PR. Same-repo PRs deploy to dev before merge, so the route may already be 503. Start the clock at the shutdown decision (PR opened), not at merge. Stop when the rollout is complete, no old replica serves, and each current pod returns `503` when probed directly (`kubectl port-forward`). Record decision-to-503 and merge-to-503. Prod (kodeverk, #2844), time to first 503 seen at the ingress; rollout complete and the per-pod direct probe not measured in prod: decision (PR opened) 15:52:26Z, merged 16:03:31Z (11 min 5 s), first 503 at 16:10:35Z. Merge-to-503 7 min 4 s, decision-to-503 18 min 9 s. The other 3 prod routes stayed 401.
+- [ ] Route (next drill): close one dev route with `GATEWAY_DISABLED_ROUTES` (see «Close one route») or «Avpubliser» in `/fleet`. Start the clock at the decision, stop when the rollout is complete and each current pod returns `503` when probed directly (`kubectl port-forward`). Earlier prod run with the route file, which is gone (kodeverk, #2844): decision 15:52:26Z, merged 16:03:31Z, first 503 at 16:10:35Z, decision-to-503 18 min 9 s.
 - [x] Re-enable via PR (prod, #2845 revert merged 16:10:48Z): first 401 at 16:42:33Z, 31 min 45 s. Slow because the fleet-gateway build-deploy failed at the Docker build step and needed a re-run. Expect about 7 min when the deploy succeeds. Lesson: watch the deploy job and re-run it if it fails, because a failed deploy extends the outage.
 - [x] Global (dev, 2026-11-18, `nais app set env`): 34 s to every pod 503. Start at the command, stop only after the rollout completes and each current pod returns `503` when probed directly; repeated ingress requests do not show which replica answered. Time: 34 s. Prod (2026-11-24, `nais app set env ... GATEWAY_DISABLED=true -e prod-gcp` at 16:45:08Z): prod: 56 s to first 503 seen at the ingress on all 4 routes, rollout complete at 56 s (`kubectl rollout status`), per-pod direct probe not measured in prod, `/ready` and metadata stayed 200.
 - [x] Confirm `/health`, `/ready`, metadata and login still respond.
