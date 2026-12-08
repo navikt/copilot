@@ -64,9 +64,24 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.requests.WithLabelValues(o.verdict, o.reason).Inc()
 	attrs := []any{"request_id", reqID, "verdict", o.verdict, "reason", o.reason, "latency_ms", s.now().Sub(start).Milliseconds()}
 	if o.c != nil {
-		attrs = append(attrs, "repository_id", o.c.RepositoryID, "run_id", o.c.RunID, "sha", o.c.SHA, "event_name", o.c.EventName)
+		// Only typed or constant values from the token: the sha is in fleet-control's audit row.
+		runID, _ := strconv.ParseInt(o.c.RunID, 10, 64)
+		attrs = append(attrs, "repository_id", o.c.RepositoryID, "run_id", runID, "event_name", eventLabel(o.c.EventName))
 	}
 	s.log.Info("request", attrs...)
+}
+
+// eventLabel maps the token's event to a fixed label for logs.
+func eventLabel(e string) string {
+	switch e {
+	case "push":
+		return "push"
+	case "workflow_dispatch":
+		return "workflow_dispatch"
+	case "pull_request":
+		return "pull_request"
+	}
+	return "other"
 }
 
 // handle runs the checks of contract §2 in order. Each returns early and fails closed.
