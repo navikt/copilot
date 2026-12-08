@@ -620,3 +620,20 @@ func TestWB_Trigger_ComputesWidening(t *testing.T) {
 		t.Fatalf("trigger published a widening marked as narrowing: %v", err)
 	}
 }
+
+// Revoking a binding cancels its app's jobs at once (BindingRevoked).
+func TestWB_RevokeCancelsJobs(t *testing.T) {
+	e, l, _ := claimedLeaseForLookup(t)
+	ctx := context.Background()
+	var ns, name string
+	if err := e.db.pool.QueryRow(ctx, `SELECT namespace, name FROM workload_binding_resources`).Scan(&ns, &name); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.db.revokeBinding(ctx, caller{}, "owner", ns, name, "test"); err != nil {
+		t.Fatal(err)
+	}
+	var command string
+	if err := e.db.pool.QueryRow(ctx, `SELECT command FROM runtime_jobs WHERE id = $1`, l.JobID).Scan(&command); err != nil || command != "cancel" {
+		t.Fatalf("revoked binding left the job running: %q %v", command, err)
+	}
+}
