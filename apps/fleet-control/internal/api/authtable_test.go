@@ -42,7 +42,7 @@ func TestRouteTableMatrix(t *testing.T) {
 		callerRegistry:       registryID,
 		callerRuntimeGateway: runtimeGatewayID,
 		callerRuntimeWorker:  runtimeID,
-		callerFleetCI:        fleetCIID,
+		callerFleetCI:        ciEntra,
 		callerOperatorGroup:  groupTok(adminID, "A111111", operatorGroupID),
 		"person-no-group":    groupTok(adminID, "A111111"),
 		"unknown-app":        otherRuntimeID,
@@ -98,6 +98,11 @@ func TestRouteTableMatrix(t *testing.T) {
 			case slices.Contains(allowed, typ):
 				if got == http.StatusUnauthorized || got == http.StatusForbidden || got == http.StatusNotFound {
 					t.Errorf("%s as %s: status %d, want admitted", pattern, typ, got)
+				}
+			// ciGuard keeps fleet-ci off every other route, person routes included.
+			case typ == callerFleetCI:
+				if got != http.StatusForbidden {
+					t.Errorf("%s as %s: status %d, want 403", pattern, typ, got)
 				}
 			case personRoute != isPerson(typ):
 				if got != http.StatusUnauthorized {

@@ -60,7 +60,7 @@ func (s *server) routes(a *auth.Authz, adminClientID string, teams auth.TeamDire
 	if s.ci != nil {
 		g.handle("POST /apis/fleet.nav.no/v1alpha1/applysets", s.ciRoute(applySetsPending))
 	}
-	return metrics.Instrument(ciHeaderGuard(mux))
+	return metrics.Instrument(ciGuard(a, s.ci != nil, mux))
 }
 
 // ready accepts an empty registry so Fleet can publish its first entry.

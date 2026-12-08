@@ -2,6 +2,9 @@ package api
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
+	"strings"
 	"errors"
 	"net/http"
 	"time"
@@ -44,11 +47,18 @@ func writeCIStatus(w http.ResponseWriter, r *http.Request, err error) {
 	}
 }
 
-// ciHeaderGuard refuses the GitHub token header on every route but POST applysets, before any token check.
-// On applysets, authorizeFleetCI refuses every caller but fleet-ci.
-func ciHeaderGuard(next http.Handler) http.Handler {
+// ciGuard keeps fleet-ci on POST applysets, and only while that route is mounted: elsewhere the GitHub token
+// header, or a bearer token naming fleet-ci's azp, is 403 on every route, probes included. The azp is read
+// without verification: it can only refuse, and costs no Texas call. On applysets, authorizeFleetCI refuses
+// every caller but fleet-ci.
+func ciGuard(a *auth.Authz, mounted bool, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := r.Header[ciTokenHeader]; ok && (r.Method != http.MethodPost || r.URL.Path != applySetsPath) {
+		if mounted && r.Method == http.MethodPost && r.URL.Path == applySetsPath {
+			next.ServeHTTP(w, r)
+			return
+		}
+		_, hdr := r.Header[ciTokenHeader]
+		if hdr || a.IsFleetCI(unverifiedAzp(r)) {
 			writeCIStatus(w, r, auth.ErrGitHubForbidden)
 			return
 		}
@@ -112,4 +122,23 @@ func (d *DB) ReserveJTI(ctx context.Context, jti string, until time.Time) (bool,
 		return false, err
 	}
 	return tag.RowsAffected() == 1, nil
+}
+
+// unverifiedAzp is the azp claim of every bearer token on r, joined; only for refusing, never for admitting.
+func unverifiedAzp(r *http.Request) []string {
+	var azps []string
+	for _, h := range r.Header.Values("Authorization") {
+		tok, _ := strings.CutPrefix(h, "Bearer ")
+		parts := strings.Split(tok, ".")
+		if len(parts) != 3 {
+			continue
+		}
+		var c struct {
+			Azp string `json:"azp"`
+		}
+		if b, err := base64.RawURLEncoding.DecodeString(parts[1]); err == nil && json.Unmarshal(b, &c) == nil {
+			azps = append(azps, c.Azp)
+		}
+	}
+	return azps
 }

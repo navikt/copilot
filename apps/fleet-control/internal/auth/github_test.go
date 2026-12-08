@@ -22,6 +22,7 @@ const (
 	testGHAud      = "https://fleet-deploy.ekstern.dev.nav.no"
 	testGHWorkflow = "navikt/fleet-ci/.github/workflows/apply.yml@refs/tags/v1"
 	testGHOrg      = 11848947
+	testGHSHA      = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 )
 
 var testGHKey = func() *rsa.PrivateKey {
@@ -37,6 +38,15 @@ type ghJWKS struct {
 	*httptest.Server
 	fetches atomic.Int32
 	down    atomic.Bool
+	// keys replaces the served key list when set; hold, when set, blocks each fetch until closed.
+	keys atomic.Pointer[[]map[string]string]
+	hold chan struct{}
+}
+
+func ghJWK(kid string, pub *rsa.PublicKey) map[string]string {
+	return map[string]string{"kty": "RSA", "kid": kid, "use": "sig", "alg": "RS256",
+		"n": base64.RawURLEncoding.EncodeToString(pub.N.Bytes()),
+		"e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(pub.E)).Bytes())}
 }
 
 func newTestJWKS(t *testing.T) *ghJWKS {
@@ -44,6 +54,13 @@ func newTestJWKS(t *testing.T) *ghJWKS {
 	j := &ghJWKS{}
 	j.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		j.fetches.Add(1)
+		if j.hold != nil {
+			<-j.hold
+		}
+		if k := j.keys.Load(); k != nil {
+			_ = json.NewEncoder(w).Encode(map[string]any{"keys": *k})
+			return
+		}
 		if j.down.Load() {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
@@ -63,7 +80,7 @@ func ghClaims(now time.Time) map[string]any {
 		"iss": GitHubIssuer, "aud": testGHAud, "iat": now.Unix(), "nbf": now.Unix(), "exp": now.Add(5 * time.Minute).Unix(),
 		"jti": "jti-1", "repository_id": "123", "repository_owner_id": "11848947", "repository": "navikt/x",
 		"ref": "refs/heads/main", "ref_type": "branch", "sha": "0123456789abcdef0123456789abcdef01234567",
-		"event_name": "push", "job_workflow_ref": testGHWorkflow,
+		"event_name": "push", "job_workflow_ref": testGHWorkflow, "job_workflow_sha": testGHSHA,
 	}
 }
 
@@ -92,7 +109,7 @@ func ghToken(claims map[string]any) string {
 
 func testVerifier(t *testing.T, j *ghJWKS, now time.Time) *GitHubVerifier {
 	t.Helper()
-	v, err := NewGitHubVerifier(j.URL, testGHAud, testGHWorkflow, testGHOrg)
+	v, err := NewGitHubVerifier(j.URL, testGHAud, testGHWorkflow, testGHSHA, testGHOrg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,8 +159,9 @@ func TestGitHubVerifyRefuses(t *testing.T) {
 		"alg HS256":       {map[string]any{"alg": "HS256", "kid": "k1"}, nil, ErrUnauthorized},
 		"alg RS512 label": {map[string]any{"alg": "RS512", "kid": "k1"}, nil, ErrUnauthorized},
 		"crit":            {map[string]any{"alg": "RS256", "kid": "k1", "crit": []string{"x"}}, nil, ErrUnauthorized},
-		"unknown kid":     {map[string]any{"alg": "RS256", "kid": "k2"}, nil, ErrUnauthorized},
 		"iss":             {rs, func(c map[string]any) { c["iss"] = GitHubIssuer + "/" }, ErrUnauthorized},
+		"aud array":          {rs, func(c map[string]any) { c["aud"] = []string{testGHAud, "https://fleet-deploy.nav.no"} }, ErrUnauthorized},
+		"workflow other sha": {rs, func(c map[string]any) { c["job_workflow_sha"] = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }, ErrGitHubForbidden},
 		"aud other env":   {rs, func(c map[string]any) { c["aud"] = "https://fleet-deploy.nav.no" }, ErrUnauthorized},
 		"expired past skew": {rs, func(c map[string]any) {
 			c["exp"] = now.Add(-61 * time.Second).Unix()
@@ -228,17 +246,97 @@ func TestGitHubJWKSUnavailable(t *testing.T) {
 
 func TestNewGitHubVerifierNeedsConfig(t *testing.T) {
 	for _, tc := range []struct {
-		aud, wf string
-		org     int64
+		aud, wf, sha string
+		org          int64
 	}{
-		{"", testGHWorkflow, testGHOrg},
-		{testGHAud, "", testGHOrg},
-		{testGHAud, testGHWorkflow, 0},
-		{testGHAud, "navikt/fleet-ci/.github/workflows/apply.yml@refs/heads/main", testGHOrg},
-		{testGHAud, "navikt/fleet-ci/.github/workflows/apply.yml", testGHOrg},
+		{"", testGHWorkflow, testGHSHA, testGHOrg},
+		{testGHAud, "", testGHSHA, testGHOrg},
+		{testGHAud, testGHWorkflow, testGHSHA, 0},
+		{testGHAud, testGHWorkflow, "", testGHOrg},
+		{testGHAud, testGHWorkflow, "main", testGHOrg},
+		{testGHAud, "navikt/fleet-ci/.github/workflows/apply.yml@refs/heads/main", testGHSHA, testGHOrg},
+		{testGHAud, "navikt/fleet-ci/.github/workflows/apply.yml", testGHSHA, testGHOrg},
 	} {
-		if _, err := NewGitHubVerifier(GitHubJWKSURL, tc.aud, tc.wf, tc.org); err == nil {
+		if _, err := NewGitHubVerifier(GitHubJWKSURL, tc.aud, tc.wf, tc.sha, tc.org); err == nil {
 			t.Errorf("accepted %+v", tc)
+		}
+	}
+}
+
+// A warm cache keeps serving its keys, but a kid it lacks is 503 when the refresh failed or is cooling down:
+// the key may be new, so the verifier cannot call the token invalid.
+func TestGitHubUnknownKidWithoutFreshJWKS(t *testing.T) {
+	j := newTestJWKS(t)
+	now := time.Unix(1_800_000_000, 0)
+	v := testVerifier(t, j, now)
+	newKid := func() string { return ghSign(map[string]any{"alg": "RS256", "kid": "k2"}, ghClaims(now)) }
+	if _, err := v.Verify(context.Background(), newKid()); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("unknown kid after a fresh fetch: %v, want 401", err)
+	}
+	if _, err := v.Verify(context.Background(), newKid()); !errors.Is(err, ErrJWKSUnavailable) {
+		t.Errorf("unknown kid in the cooldown: %v, want 503", err)
+	}
+	j.down.Store(true)
+	now = now.Add(2 * time.Minute)
+	v.now = func() time.Time { return now }
+	if _, err := v.Verify(context.Background(), newKid()); !errors.Is(err, ErrJWKSUnavailable) {
+		t.Errorf("unknown kid after a failed refresh: %v, want 503", err)
+	}
+	if _, err := v.Verify(context.Background(), ghToken(ghClaims(now))); err != nil {
+		t.Errorf("cached key after a failed refresh: %v", err)
+	}
+}
+
+// A caller that gives up during the refresh does not burn the once-a-minute fetch.
+func TestGitHubJWKSRefreshSurvivesCancel(t *testing.T) {
+	j := newTestJWKS(t)
+	j.hold = make(chan struct{})
+	now := time.Unix(1_800_000_000, 0)
+	v := testVerifier(t, j, now)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { _, _ = v.Verify(ctx, ghToken(ghClaims(now))); close(done) }()
+	for j.fetches.Load() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	time.Sleep(20 * time.Millisecond)
+	close(j.hold)
+	<-done
+	if _, err := v.Verify(context.Background(), ghToken(ghClaims(now))); err != nil || j.fetches.Load() != 1 {
+		t.Errorf("after a cancelled caller: err %v, fetches %d; want the fetched key, 1 fetch", err, j.fetches.Load())
+	}
+}
+
+// Weak, duplicate or non-signing keys are never used: with nothing else, the JWKS is unavailable.
+func TestGitHubJWKSParserHardening(t *testing.T) {
+	small, err := rsa.GenerateKey(rand.Reader, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	with := func(k map[string]string, kv ...string) map[string]string {
+		m := map[string]string{}
+		for a, b := range k {
+			m[a] = b
+		}
+		for i := 0; i < len(kv); i += 2 {
+			m[kv[i]] = kv[i+1]
+		}
+		return m
+	}
+	good := ghJWK("k1", &testGHKey.PublicKey)
+	for name, keys := range map[string][]map[string]string{
+		"under 2048 bits": {ghJWK("k1", &small.PublicKey)},
+		"duplicate kid":   {good, good},
+		"use enc":         {with(good, "use", "enc")},
+		"alg RS512":       {with(good, "alg", "RS512")},
+		"kty EC":          {with(good, "kty", "EC")},
+	} {
+		j := newTestJWKS(t)
+		j.keys.Store(&keys)
+		now := time.Unix(1_800_000_000, 0)
+		if _, err := testVerifier(t, j, now).Verify(context.Background(), ghToken(ghClaims(now))); !errors.Is(err, ErrJWKSUnavailable) {
+			t.Errorf("%s: err = %v, want ErrJWKSUnavailable", name, err)
 		}
 	}
 }

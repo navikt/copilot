@@ -120,7 +120,7 @@ func fleetCIFromEnv(authz *auth.Authz, orgID int64) (*auth.GitHubVerifier, error
 		return nil, err
 	}
 	v, err := auth.NewGitHubVerifier(auth.GitHubJWKSURL, strings.TrimSpace(os.Getenv("FLEET_CI_GITHUB_AUDIENCE")),
-		strings.TrimSpace(os.Getenv("FLEET_CI_WORKFLOW_REF")), orgID)
+		strings.TrimSpace(os.Getenv("FLEET_CI_WORKFLOW_REF")), strings.TrimSpace(os.Getenv("FLEET_CI_WORKFLOW_SHA")), orgID)
 	if err != nil {
 		return nil, err
 	}

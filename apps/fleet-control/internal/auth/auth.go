@@ -170,6 +170,16 @@ func (a *Authz) WithFleetCI(id string) error {
 	return nil
 }
 
+// IsFleetCI reports whether any of azps is fleet-ci's client id.
+func (a *Authz) IsFleetCI(azps []string) bool {
+	for _, azp := range azps {
+		if azp != "" && a.callers[azp] == CallerFleetCI {
+			return true
+		}
+	}
+	return false
+}
+
 // WithAdmins sets the admin clients before the guard starts serving requests.
 func (a *Authz) WithAdmins(ids ...string) error {
 	admins := make(map[string]struct{}, len(ids))

@@ -25,7 +25,11 @@ const (
 	fleetCIID      = "77777777-7777-4777-8777-777777777777"
 	testCIAud      = "https://fleet-deploy.ekstern.dev.nav.no"
 	testCIWorkflow = "navikt/fleet-ci/.github/workflows/apply.yml@refs/tags/v1"
+	testCISHA      = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 )
+
+// ciEntra is fleet-ci's Entra app token as a JWT, so ciGuard can read its azp; fakeTexas answers with its payload.
+var ciEntra = "e30." + base64.RawURLEncoding.EncodeToString([]byte(`{"idtyp":"app","azp":"`+fleetCIID+`"}`)) + ".sig"
 
 var ciKey = func() *rsa.PrivateKey {
 	k, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -49,7 +53,7 @@ func testCIVerifier(t *testing.T) (*auth.GitHubVerifier, *atomic.Bool) {
 			"e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(ciKey.E)).Bytes())}}})
 	}))
 	t.Cleanup(srv.Close)
-	v, err := auth.NewGitHubVerifier(srv.URL, testCIAud, testCIWorkflow, 11848947)
+	v, err := auth.NewGitHubVerifier(srv.URL, testCIAud, testCIWorkflow, testCISHA, 11848947)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +64,7 @@ func ciToken(jti string, mut func(map[string]any)) string {
 	now := time.Now()
 	c := map[string]any{"iss": auth.GitHubIssuer, "aud": testCIAud, "iat": now.Unix(), "nbf": now.Unix(), "exp": now.Add(5 * time.Minute).Unix(),
 		"jti": jti, "repository_id": "123", "repository_owner_id": "11848947", "ref": "refs/heads/main", "ref_type": "branch",
-		"sha": "0123456789abcdef0123456789abcdef01234567", "event_name": "push", "job_workflow_ref": testCIWorkflow}
+		"sha": "0123456789abcdef0123456789abcdef01234567", "event_name": "push", "job_workflow_ref": testCIWorkflow, "job_workflow_sha": testCISHA}
 	if mut != nil {
 		mut(c)
 	}
@@ -124,7 +128,7 @@ func TestApplySetsCIToken(t *testing.T) {
 	h, js, _ := ciServer(t)
 	post := func(tok string, gh ...string) int { return doCI(t, h, http.MethodPost, applySetsPath, tok, gh...).Code }
 
-	if got := post(fleetCIID, ciToken("ok-1", nil)); got != http.StatusNotFound {
+	if got := post(ciEntra, ciToken("ok-1", nil)); got != http.StatusNotFound {
 		t.Fatalf("fleet-ci with a valid token: %d, want 404 until #3599", got)
 	}
 	cases := map[string]struct {
@@ -132,19 +136,21 @@ func TestApplySetsCIToken(t *testing.T) {
 		tok  string
 		gh   []string
 	}{
-		"jti reused":                  {401, fleetCIID, []string{ciToken("ok-1", nil)}},
-		"no github token":             {401, fleetCIID, nil},
-		"empty github token":          {401, fleetCIID, []string{""}},
-		"two github tokens":           {401, fleetCIID, []string{ciToken("two-a", nil), ciToken("two-b", nil)}},
-		"entra token as github token": {401, fleetCIID, []string{fleetCIID}},
+		"jti reused":                  {401, ciEntra, []string{ciToken("ok-1", nil)}},
+		"no github token":             {401, ciEntra, nil},
+		"empty github token":          {401, ciEntra, []string{""}},
+		"two github tokens":           {401, ciEntra, []string{ciToken("two-a", nil), ciToken("two-b", nil)}},
+		"entra token as github token": {401, ciEntra, []string{ciEntra}},
 		"no entra token":              {401, "", []string{ciToken("no-entra", nil)}},
 		"inactive entra token":        {401, "inactive", []string{ciToken("inactive", nil)}},
 		"other app with the header":   {403, gatewayID, []string{ciToken("gw", nil)}},
 		"person with the header":      {403, "user:" + adminID + ":A111111", []string{ciToken("person", nil)}},
-		"event gate":                  {403, fleetCIID, []string{ciToken("ev", func(c map[string]any) { c["event_name"] = "pull_request_target" })}},
-		"other workflow":              {403, fleetCIID, []string{ciToken("wf", func(c map[string]any) { c["job_workflow_ref"] = "navikt/x/.github/workflows/a.yml@refs/tags/v1" })}},
-		"other org":                   {401, fleetCIID, []string{ciToken("org", func(c map[string]any) { c["repository_owner_id"] = "1" })}},
-		"expired": {401, fleetCIID, []string{ciToken("exp", func(c map[string]any) {
+		"event gate":                  {403, ciEntra, []string{ciToken("ev", func(c map[string]any) { c["event_name"] = "pull_request_target" })}},
+		"other workflow":              {403, ciEntra, []string{ciToken("wf", func(c map[string]any) { c["job_workflow_ref"] = "navikt/x/.github/workflows/a.yml@refs/tags/v1" })}},
+		"same ref, other sha":         {403, ciEntra, []string{ciToken("sha", func(c map[string]any) { c["job_workflow_sha"] = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" })}},
+		"aud array":                   {401, ciEntra, []string{ciToken("aud", func(c map[string]any) { c["aud"] = []string{testCIAud} })}},
+		"other org":                   {401, ciEntra, []string{ciToken("org", func(c map[string]any) { c["repository_owner_id"] = "1" })}},
+		"expired": {401, ciEntra, []string{ciToken("exp", func(c map[string]any) {
 			c["exp"] = time.Now().Add(-2 * time.Minute).Unix()
 			c["iat"] = time.Now().Add(-5 * time.Minute).Unix()
 		})}},
@@ -158,8 +164,8 @@ func TestApplySetsCIToken(t *testing.T) {
 
 	// Two Authorization headers are two Entra tokens: 401.
 	req := httptest.NewRequest(http.MethodPost, applySetsPath, nil)
-	req.Header.Add("Authorization", "Bearer "+fleetCIID)
-	req.Header.Add("Authorization", "Bearer "+fleetCIID)
+	req.Header.Add("Authorization", "Bearer "+ciEntra)
+	req.Header.Add("Authorization", "Bearer "+ciEntra)
 	req.Header.Set("X-Fleet-GitHub-Token", ciToken("two-auth", nil))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -168,7 +174,7 @@ func TestApplySetsCIToken(t *testing.T) {
 	}
 
 	// The 401 says nothing about which check failed.
-	rec = doCI(t, h, http.MethodPost, applySetsPath, fleetCIID, ciToken("ok-1", nil))
+	rec = doCI(t, h, http.MethodPost, applySetsPath, ciEntra, ciToken("ok-1", nil))
 	var body map[string]any
 	_ = json.Unmarshal(rec.Body.Bytes(), &body)
 	if body["kind"] != "Status" || body["reason"] != "Unauthorized" || body["message"] != "" || body["details"] != nil ||
@@ -177,12 +183,12 @@ func TestApplySetsCIToken(t *testing.T) {
 	}
 
 	js.err = errors.New("db down")
-	if got := post(fleetCIID, ciToken("db-down", nil)); got != http.StatusServiceUnavailable {
+	if got := post(ciEntra, ciToken("db-down", nil)); got != http.StatusServiceUnavailable {
 		t.Errorf("jti store down: %d, want 503", got)
 	}
 	fresh, _, freshDown := ciServer(t)
 	freshDown.Store(true)
-	if got := doCI(t, fresh, http.MethodPost, applySetsPath, fleetCIID, ciToken("jwks", nil)).Code; got != http.StatusServiceUnavailable {
+	if got := doCI(t, fresh, http.MethodPost, applySetsPath, ciEntra, ciToken("jwks", nil)).Code; got != http.StatusServiceUnavailable {
 		t.Errorf("JWKS down without cache: %d, want 503", got)
 	}
 }
@@ -192,25 +198,41 @@ func TestCIHeaderRefusedElsewhere(t *testing.T) {
 	h, _, _ := ciServer(t)
 	for _, tc := range []struct{ method, path, tok string }{
 		{http.MethodGet, "/internal/v1/snapshots/routes", gatewayID},
-		{http.MethodGet, "/internal/v1/snapshots/routes", fleetCIID},
+		{http.MethodGet, "/internal/v1/snapshots/routes", ciEntra},
 		{http.MethodGet, apisPrefix + "/namespaces/team-a/mcpservers", "user:" + adminID + ":A111111"},
-		{http.MethodGet, applySetsPath, fleetCIID},
+		{http.MethodGet, applySetsPath, ciEntra},
 		{http.MethodGet, "/health", ""},
 	} {
 		if got := doCI(t, h, tc.method, tc.path, tc.tok, ciToken("x", nil)).Code; got != http.StatusForbidden {
 			t.Errorf("%s %s as %s with the header: %d, want 403", tc.method, tc.path, tc.tok, got)
 		}
 	}
-	if got := doCI(t, h, http.MethodGet, "/health", "").Code; got != http.StatusOK {
-		t.Errorf("/health without the header: %d", got)
+	// fleet-ci's Entra token alone is 403 everywhere but POST applysets, probes and person routes included.
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodGet, "/health"}, {http.MethodGet, "/ready"}, {http.MethodGet, "/metrics"},
+		{http.MethodGet, "/internal/v1/snapshots/routes"}, {http.MethodGet, apisPrefix + "/namespaces/team-a/mcpservers"},
+		{http.MethodGet, apisPrefix + "/whoami"}, {http.MethodGet, applySetsPath},
+	} {
+		if got := doCI(t, h, tc.method, tc.path, ciEntra).Code; got != http.StatusForbidden {
+			t.Errorf("%s %s as fleet-ci without the header: %d, want 403", tc.method, tc.path, got)
+		}
+	}
+	for _, p := range []string{"/health", "/metrics"} {
+		if got := doCI(t, h, http.MethodGet, p, "").Code; got != http.StatusOK {
+			t.Errorf("%s without a token: %d", p, got)
+		}
 	}
 }
 
 // Without fleet-ci configured the route does not exist, and ciRoute refuses anything but fleet-ci.
 func TestApplySetsNotMountedWithoutFleetCI(t *testing.T) {
 	h := newServer().routes(testAuthz(t), adminID, testTeams, nil)
-	if got := do(t, h, http.MethodPost, applySetsPath, fleetCIID, "{}").Code; got == http.StatusOK || got == http.StatusUnauthorized {
+	if got := do(t, h, http.MethodPost, applySetsPath, ciEntra, "{}").Code; got == http.StatusOK || got == http.StatusUnauthorized {
 		t.Errorf("unconfigured applysets: %d", got)
+	}
+	// Not mounted: the header is refused on applysets too.
+	if got := doCI(t, h, http.MethodPost, applySetsPath, gatewayID, ciToken("off", nil)).Code; got != http.StatusForbidden {
+		t.Errorf("unconfigured applysets with the header: %d, want 403", got)
 	}
 	s := newServer()
 	s.ci, _ = testCIVerifier(t)

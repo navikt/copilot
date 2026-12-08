@@ -67,6 +67,7 @@ type GitHubVerifier struct {
 	jwksURL     string
 	audience    string
 	workflowRef string
+	workflowSHA string
 	orgID       int64
 	client      *http.Client
 	now         func() time.Time
@@ -78,15 +79,19 @@ type GitHubVerifier struct {
 }
 
 // NewGitHubVerifier needs the per-environment audience, the one platform workflow at a pinned ref
-// (owner/repo/.github/workflows/x.yml@refs/tags/v1, F140) and the org id. Any of them missing is an error.
-func NewGitHubVerifier(jwksURL, audience, workflow string, orgID int64) (*GitHubVerifier, error) {
+// (owner/repo/.github/workflows/x.yml@refs/tags/v1, F140), the commit that ref must resolve to (a tag can move)
+// and the org id. Any of them missing is an error.
+func NewGitHubVerifier(jwksURL, audience, workflow, workflowSHA string, orgID int64) (*GitHubVerifier, error) {
 	if audience == "" || orgID <= 0 {
 		return nil, errors.New("fleet-ci needs FLEET_CI_GITHUB_AUDIENCE and FLEET_GITHUB_ORG_ID")
 	}
 	if !workflowRef.MatchString(workflow) {
 		return nil, errors.New("FLEET_CI_WORKFLOW_REF must be owner/repo/.github/workflows/<file>.yml@refs/tags/<tag> or @<commit sha>")
 	}
-	return &GitHubVerifier{jwksURL: jwksURL, audience: audience, workflowRef: workflow, orgID: orgID,
+	if !sha40.MatchString(workflowSHA) {
+		return nil, errors.New("FLEET_CI_WORKFLOW_SHA must be the workflow's 40-hex commit sha")
+	}
+	return &GitHubVerifier{jwksURL: jwksURL, audience: audience, workflowRef: workflow, workflowSHA: workflowSHA, orgID: orgID,
 		client: &http.Client{Timeout: githubTimeout}, now: time.Now}, nil
 }
 
@@ -119,7 +124,7 @@ func (v *GitHubVerifier) Verify(ctx context.Context, raw string) (*GitHubClaims,
 	}
 	var c struct {
 		Iss            string          `json:"iss"`
-		Aud            json.RawMessage `json:"aud"`
+		Aud            string          `json:"aud"` // one string only: an array could name dev and prod
 		Exp            int64           `json:"exp"`
 		Nbf            int64           `json:"nbf"`
 		Iat            int64           `json:"iat"`
@@ -144,7 +149,7 @@ func (v *GitHubVerifier) Verify(ctx context.Context, raw string) (*GitHubClaims,
 	repoID, err1 := strconv.ParseInt(c.RepositoryID, 10, 64)
 	ownerID, err2 := strconv.ParseInt(c.OwnerID, 10, 64)
 	switch {
-	case c.Iss != GitHubIssuer, !hasAudience(c.Aud, v.audience),
+	case c.Iss != GitHubIssuer, c.Aud != v.audience,
 		c.Exp <= 0 || c.Iat <= 0 || c.Nbf <= 0,
 		now > c.Exp+skew, now < c.Nbf-skew, now < c.Iat-skew,
 		c.Exp <= c.Iat || c.Exp-c.Iat > int64(githubMaxLife/time.Second),
@@ -157,7 +162,7 @@ func (v *GitHubVerifier) Verify(ctx context.Context, raw string) (*GitHubClaims,
 	// Contract §2.7 event gate, then the one platform workflow (F140).
 	push := (c.EventName == "push" || c.EventName == "workflow_dispatch") && c.RefType == "branch" && strings.HasPrefix(c.Ref, "refs/heads/")
 	pr := c.EventName == "pull_request" && pullMergeRef.MatchString(c.Ref)
-	if !push && !pr || c.JobWorkflowRef != v.workflowRef {
+	if !push && !pr || c.JobWorkflowRef != v.workflowRef || c.JobWorkflowSHA != v.workflowSHA {
 		return nil, ErrGitHubForbidden
 	}
 	return &GitHubClaims{JTI: c.JTI, RepositoryID: repoID, RepositoryOwnerID: ownerID, Repository: c.Repository, Ref: c.Ref,
@@ -180,6 +185,7 @@ func (v *GitHubVerifier) key(ctx context.Context, kid string) (*rsa.PublicKey, e
 	if k, ok := v.keys[kid]; ok && valid {
 		return k, nil
 	}
+	fetchedNow := false
 	if v.lastTry.IsZero() || now.Sub(v.lastTry) >= jwksRefetchGap {
 		v.lastTry = now
 		// Detached from the request: a cancelled caller must not burn the once-a-minute fetch.
@@ -189,7 +195,7 @@ func (v *GitHubVerifier) key(ctx context.Context, kid string) (*rsa.PublicKey, e
 		if err != nil {
 			slog.Warn("github jwks fetch failed", "error", err)
 		} else {
-			v.keys, v.fetched, valid = keys, now, true
+			v.keys, v.fetched, valid, fetchedNow = keys, now, true, true
 		}
 	}
 	if !valid {
@@ -197,6 +203,10 @@ func (v *GitHubVerifier) key(ctx context.Context, kid string) (*rsa.PublicKey, e
 	}
 	if k, ok := v.keys[kid]; ok {
 		return k, nil
+	}
+	// Unknown only if a fresh JWKS lacks it; after a failed fetch or in the cooldown the key may be new: 503.
+	if !fetchedNow {
+		return nil, ErrJWKSUnavailable
 	}
 	return nil, ErrUnauthorized
 }
